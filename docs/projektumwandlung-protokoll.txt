@@ -344,3 +344,24 @@ Tests:      make ci grün. Round-Trip (Snapshot → JSON → Wiederherstellen �
             EQ/Tempo/ReplayGain), Datei-I/O und Versionen, Fortsetzen exakt am gespeicherten Frame.
             CLI-Praxistest auf alsa:null: Wiedergabe → q → Datei geschrieben → Fortsetzen ohne
             Eingaben mit Playlist und Modus.
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 3, Schritt C2: vorläufige Terminal-Oberfläche · Stand Phase 3
+----------------------------------------------------------------------
+Lösung:     apps/jamplayer/src/tui.rs mit ratatui 0.30 (nur crossterm-Backend, MIT): Registerkarten
+            der Playlists, Liste (Nummer, Name, Warteschlangenposition, Dauer, ▶ beim hörbaren
+            Titel), Wiedergabeblock (Fortschritt, Lautstärke, Modi), Fußzeile (Suche, Meldungen,
+            Tastenhilfe). Tasten: Enter spielen, Leertaste Pause, n/b, x Stopp, ←/→ ±5 s, +/-,
+            q Warteschlange an/aus, / Suche (F3 weiter), Entf löschen (beachtet Sperre), l Sperre,
+            r/z Modi, k nach Titel anhalten, m Lesezeichen, g zum hörbaren Titel, Tab/Umschalt+Tab
+            Playlist, Strg+Q/F10 Ende. Startet, wenn Ein- und Ausgabe ein Terminal sind; sonst
+            oder mit --line Zeilenmodus. Zustand/Tastenlogik ohne Terminal testbar.
+            „q“ = Warteschlange folgt der bekannten Tastenbelegung des Originals [UNBESTÄTIGT].
+Komponent.: apps/jamplayer (tui.rs, main.rs, Cargo.toml), BUILD.md, docs.
+Tests:      make ci grün. 2 Oberflächentests (TestBackend: Zeichnen; Tasten für Cursor,
+            Warteschlange, Suche/F3, Sperre/Löschen, Registerkarten, Modi, Beenden). Praxistest im
+            Pseudo-Terminal (script, 110×24, alsa:null): Anzeige, Taste r, Strg+Q, Sitzung mit
+            repeat=playlist gespeichert.
+Stand Ph.3: fertig bis auf Gruppierung/Anzeigevorlagen und das AIMP-Playlist-Format (AIMPPL) –
+            beide brauchen Specs aus eigenen Beispieldateien. Echtzeitwiedergabe auf Hardware
+            weiterhin ungetestet.

@@ -8,6 +8,8 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod tui;
+
 use jam_audio::{list_devices, Player};
 use jam_core::{AudioSpec, PlaybackSettings, PlayerEvent, PlayerState, ReplayGainMode};
 use jam_dsp::{builtin_presets, DspSettings, VolumeCurve, BANDS, BAND_FREQS};
@@ -52,6 +54,7 @@ Optionen:
   --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
   --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
   --no-session         Sitzung weder laden noch speichern
+  --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -60,7 +63,8 @@ Optionen:
   -h, --help           Diese Hilfe
   -V, --version        Version
 
-Steuerung während der Wiedergabe (Eingabe + Enter):
+Im Terminal startet eine Oberfläche (Tastenhilfe in der Fußzeile, Ende mit Strg+Q).
+Zeilenmodus (--line oder ohne Terminal), Eingabe + Enter:
   p  Pause/Fortsetzen   n / b  nächster / vorheriger Titel   j NR  Titel NR spielen
   s SEK  springen       + / -  Lautstärke   l  Playlist zeigen   r  Wiederholmodus wechseln
   z  Zufall an/aus      k  nach diesem Titel anhalten   m  Lesezeichen setzen   q  Beenden
@@ -76,6 +80,7 @@ struct Given {
 
 struct Args {
     files: Vec<OsString>,
+    line: bool,
     given: Given,
     session_file: Option<PathBuf>,
     mode: PlayMode,
@@ -95,6 +100,7 @@ struct Args {
 fn parse_args() -> Result<Option<Args>, String> {
     let mut a = Args {
         files: Vec::new(),
+        line: false,
         given: Given::default(),
         session_file: jam_session::state::default_path(),
         mode: PlayMode::default(),
@@ -279,6 +285,7 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--save-playlist" => a.save_playlist = Some(value("--save-playlist")?.into()),
             "--session" => a.session_file = Some(value("--session")?.into()),
             "--no-session" => a.session_file = None,
+            "--line" => a.line = true,
             _ if s.starts_with("--") => return Err(format!("unbekannte Option {s}")),
             _ => a.files.push(arg),
         }
@@ -488,7 +495,13 @@ fn run_play(args: &Args) -> Result<(), String> {
         }
         s
     };
-    let result = play_loop(&mut session, list_id);
+    use std::io::IsTerminal;
+    let result = if !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+    {
+        tui::run(&mut session)
+    } else {
+        play_loop(&mut session, list_id)
+    };
     if let Some(path) = &args.session_file {
         match session.snapshot().save(path) {
             Ok(()) => println!("Sitzung gespeichert: {}", path.display()),

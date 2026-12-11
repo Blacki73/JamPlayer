@@ -57,6 +57,8 @@ jamplayer --list-devices                    # Geräte auflisten
 jamplayer --device ID DATEI...              # bestimmtes Gerät
 jamplayer --render aus.wav [--rate 48000] DATEI...   # ohne Gerät rendern (z. B. in Containern)
 ```
-Während der Wiedergabe: `p` Pause, `n`/`b` nächster/vorheriger Titel, `j 3` Titel 3, `s 42`
+Im Terminal startet eine vorläufige Oberfläche (Playlists als Registerkarten, Liste, Suche mit
+`/`, Warteschlange mit `q`, Tastenhilfe in der Fußzeile, Ende mit Strg+Q). Ohne Terminal oder mit
+`--line` gilt der Zeilenmodus: `p` Pause, `n`/`b` nächster/vorheriger Titel, `j 3` Titel 3, `s 42`
 springen, `+`/`-` Lautstärke, `l` Playlist, `r` Wiederholmodus, `z` Zufall, `k` nach diesem Titel
 anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.
