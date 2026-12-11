@@ -28,9 +28,12 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 ## Playlists & Bibliothek
 | Funktion | Phase | Status |
 |---|---|---|
-| Mehrere Playlists, Sperren, Gruppierung per Vorlage, 1-/2-zeilige Ansicht | 3 | ☐ |
-| Suche über alle Playlists, Warteschlange, Lesezeichen | 3 | ☐ |
-| Import/Export M3U/M3U8/PLS/XSPF/CUE/AIMPPL4 | 3 | ☐ |
+| Mehrere Playlists (anlegen, umbenennen, duplizieren, verschieben), Sperren, Sortieren (natürlich), Mischen, Duplikate/fehlende entfernen | 3 | ☑ (Modell) |
+| Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ☐ (Vorlagensyntax braucht Spec) |
+| Suche (in einer und über alle Playlists) | 3 | ☑ |
+| Warteschlange, Lesezeichen | 3 | ☐ |
+| Import/Export M3U/M3U8/PLS/XSPF, Import CUE (Codepage-Fallback, relative Pfade) | 3 | ☑ |
+| AIMP-Playlist-Format (AIMPPL4) | 3 | ☐ (braucht Spec aus eigenen Beispieldateien) |
 | Musikbibliothek, Statistik, Bewertung, Auto-Bewertung | 7 | ☐ |
 | Smart-Playlists (DB oder Ordner, Filter, Gruppierung) | 7 | ☐ |
 | Cloud-Quellen (WebDAV, weitere Anbieter) | 11 | ☐ |

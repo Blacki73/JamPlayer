@@ -1,0 +1,267 @@
+//! Playlist-Formate lesen und schreiben.
+
+pub mod cue;
+pub mod m3u;
+pub mod pls;
+pub mod xspf;
+
+use std::path::{Component, Path, PathBuf};
+
+use encoding_rs::Encoding;
+
+use crate::entry::{Entry, Location};
+use crate::text;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// M3U (Vorgabe-Kodierung bei fehlendem BOM/ungültigem UTF-8: Fallback).
+    M3u,
+    /// M3U8 (immer UTF-8).
+    M3u8,
+    Pls,
+    Xspf,
+    Cue,
+}
+
+impl Format {
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        Some(match ext.as_str() {
+            "m3u" => Format::M3u,
+            "m3u8" => Format::M3u8,
+            "pls" => Format::Pls,
+            "xspf" => Format::Xspf,
+            "cue" => Format::Cue,
+            _ => return None,
+        })
+    }
+
+    /// Lässt sich dieses Format schreiben? (CUE wird nur gelesen.)
+    pub fn writable(self) -> bool {
+        !matches!(self, Format::Cue)
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    UnknownFormat,
+    NotWritable,
+    Parse(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Io(e) => write!(f, "{e}"),
+            Error::UnknownFormat => f.write_str("unbekanntes Playlist-Format"),
+            Error::NotWritable => f.write_str("Format kann nicht geschrieben werden"),
+            Error::Parse(m) => write!(f, "Formatfehler: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
+    }
+}
+
+/// Liest eine Playlist-Datei. Relative Pfade beziehen sich auf ihren Ordner.
+pub fn read(path: &Path, fallback: &'static Encoding) -> Result<Vec<Entry>, Error> {
+    let format = Format::from_path(path).ok_or(Error::UnknownFormat)?;
+    let bytes = std::fs::read(path)?;
+    let text = if format == Format::M3u8 {
+        text::decode(&bytes, encoding_rs::UTF_8)
+    } else {
+        text::decode(&bytes, fallback)
+    };
+    let base = path.parent().unwrap_or(Path::new(""));
+    parse(format, &text, base)
+}
+
+pub fn parse(format: Format, text: &str, base: &Path) -> Result<Vec<Entry>, Error> {
+    match format {
+        Format::M3u | Format::M3u8 => Ok(m3u::parse(text, base)),
+        Format::Pls => Ok(pls::parse(text, base)),
+        Format::Xspf => xspf::parse(text, base),
+        Format::Cue => Ok(cue::parse(text, base)),
+    }
+}
+
+/// Schreibt eine Playlist (UTF-8). Dateien unterhalb des Playlist-Ordners werden relativ
+/// gespeichert, Abschnitte (CUE-Titel) ohne Abschnittsangabe – Formate ohne diese Möglichkeit
+/// verweisen dann auf die ganze Datei.
+pub fn write(path: &Path, entries: &[Entry]) -> Result<(), Error> {
+    let format = Format::from_path(path).ok_or(Error::UnknownFormat)?;
+    let base = path.parent().unwrap_or(Path::new(""));
+    let text = render(format, entries, base)?;
+    std::fs::write(path, text)?;
+    Ok(())
+}
+
+pub fn render(format: Format, entries: &[Entry], base: &Path) -> Result<String, Error> {
+    Ok(match format {
+        Format::M3u | Format::M3u8 => m3u::render(entries, base),
+        Format::Pls => pls::render(entries, base),
+        Format::Xspf => xspf::render(entries, base),
+        Format::Cue => return Err(Error::NotWritable),
+    })
+}
+
+/// Deutet einen Verweis aus einer Playlist: URL, `file://`-URL, absoluter oder relativer Pfad
+/// (Windows-Trennzeichen werden bei relativen Pfaden umgewandelt).
+pub fn resolve(reference: &str, base: &Path) -> Option<Location> {
+    let r = reference.trim();
+    if r.is_empty() {
+        return None;
+    }
+    if let Some(rest) = strip_prefix_ci(r, "file://") {
+        // file:///pfad oder file://localhost/pfad
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        return Some(Location::File(PathBuf::from(percent_decode(rest))));
+    }
+    if is_url(r) {
+        return Some(Location::Url(r.to_owned()));
+    }
+    let is_windows_abs =
+        r.len() >= 3 && r.as_bytes()[1] == b':' && matches!(r.as_bytes()[2], b'\\' | b'/')
+            || r.starts_with("\\\\");
+    if is_windows_abs {
+        return Some(Location::File(PathBuf::from(r)));
+    }
+    let p = PathBuf::from(r.replace('\\', "/"));
+    Some(Location::File(if p.is_absolute() {
+        p
+    } else {
+        normalize(&base.join(p))
+    }))
+}
+
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    s.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &s[prefix.len()..])
+}
+
+fn is_url(s: &str) -> bool {
+    match s.find("://") {
+        Some(i) if i > 0 => s[..i]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')),
+        _ => false,
+    }
+}
+
+/// Entfernt `.` und `..` rein lexikalisch.
+fn normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Pfad für das Schreiben: relativ, wenn unterhalb von `base`, sonst absolut; URLs unverändert.
+pub(crate) fn reference(loc: &Location, base: &Path) -> String {
+    match loc {
+        Location::Url(u) => u.clone(),
+        Location::File(p) => match p.strip_prefix(base) {
+            Ok(rel) if !base.as_os_str().is_empty() => rel.to_string_lossy().into_owned(),
+            _ => p.to_string_lossy().into_owned(),
+        },
+    }
+}
+
+/// Titeltext für Formate ohne eigenes Interpretenfeld: „Interpret – Titel“ oder nur Titel.
+pub(crate) fn title_text(e: &Entry) -> String {
+    match (&e.artist, &e.title) {
+        (Some(a), Some(t)) => format!("{a} – {t}"),
+        (_, Some(t)) => t.clone(),
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub(crate) fn percent_encode_path(p: &Path) -> String {
+    let mut out = String::from("file://");
+    for &c in p.to_string_lossy().as_bytes() {
+        if c.is_ascii_alphanumeric() || b"/-_.~".contains(&c) {
+            out.push(c as char);
+        } else {
+            out.push_str(&format!("%{c:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_references() {
+        let base = Path::new("/music/lists");
+        let f = |s| resolve(s, base);
+        assert_eq!(
+            f("a.flac"),
+            Some(Location::File("/music/lists/a.flac".into()))
+        );
+        assert_eq!(
+            f("..\\Album\\b.mp3"),
+            Some(Location::File("/music/Album/b.mp3".into()))
+        );
+        assert_eq!(f("/abs/c.ogg"), Some(Location::File("/abs/c.ogg".into())));
+        assert_eq!(
+            f("file:///x/Gr%C3%BC%C3%9Fe%20d.flac"),
+            Some(Location::File("/x/Grüße d.flac".into()))
+        );
+        assert_eq!(
+            f("http://radio/stream"),
+            Some(Location::Url("http://radio/stream".into()))
+        );
+        assert_eq!(
+            f("C:\\Music\\x.mp3"),
+            Some(Location::File("C:\\Music\\x.mp3".into()))
+        );
+        assert_eq!(f("   "), None);
+        assert_eq!(
+            f("Привет.mp3"),
+            Some(Location::File("/music/lists/Привет.mp3".into()))
+        );
+        assert_eq!(percent_decode("a%ü%4"), "a%ü%4");
+        assert_eq!(percent_decode("%41%zz%"), "A%zz%");
+        assert_eq!(
+            percent_encode_path(Path::new("/x/Grüße d.flac")),
+            "file:///x/Gr%C3%BC%C3%9Fe%20d.flac"
+        );
+    }
+}

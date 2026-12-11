@@ -245,3 +245,27 @@ Tests:      make ci grün. 5 Matrix-Tests (Stereo-Identität, 5.1→2.0 mit/ohne
 Nicht getestet: 5.1/7.1-Ausgabe auf echtem Mehrkanalgerät.
 Stand Ph.2: abgeschlossen bis auf zurückgestellte Punkte (bit-perfect/64 Bit/768 kHz, native
             PipeWire, Import der Original-EQ-Presets – braucht Spec).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 3, Schritt A: Playlist-Modell und Formate
+----------------------------------------------------------------------
+Entscheid.: Projektinhaber („ja“): Phase 3 starten. Branch phase-3-playlist (von phase-2-dsp).
+Lösung:     jam-playlist (neue Abhängigkeiten encoding_rs, quick-xml; beide MIT/Apache):
+             - Entry/Location/Range (Abschnitt für CUE), Playlist (Kennungen, Einfügen, Entfernen,
+               Verschieben, stabile natürliche Sortierung, Umkehren, Mischen, Duplikate, Suche über
+               alle Wörter, Sperre schützt Inhalt/Reihenfolge, Metadaten bleiben änderbar).
+             - PlaylistSet: mehrere Playlists, aktive Playlist, Umbenennen, Duplizieren,
+               Verschieben, Entfernen, Suche über alle.
+             - Formate: M3U/M3U8 (#EXTINF), PLS, XSPF lesen+schreiben; CUE lesen (INDEX 01 bis
+               INDEX 01 des Folgetitels, REM GENRE/DATE, Album-/Titel-PERFORMER).
+             - Text: BOM → UTF-8 → Codepage-Fallback (Vorgabe Windows-1252, [UNBESTÄTIGT]).
+             - Pfade: relativ zum Playlist-Ordner, Windows-Trenner, file://-URLs, URLs; Schreiben
+               relativ, wenn unterhalb des Playlist-Ordners.
+            AIMPPL4 bewusst nicht umgesetzt: braucht Spec aus eigenen Beispieldateien.
+Gefunden+behoben (durch neue Tests, nie committet): Absturz bei Mehrbyte-Zeichen am Pfadanfang
+            (Präfixvergleich schnitt in ein Zeichen) und in der Prozentdekodierung; XSPF-Verweise
+            ohne Schema wurden nicht prozentdekodiert.
+Komponent.: crates/jam-playlist, docs/FEATURES.md.
+Tests:      make ci grün. 16 Unit-Tests (Modell, Sortierung, Sperre, Verschieben, Formate, CUE-Zeiten
+            und -Abschnitte, Pfadauflösung), 2 Dateitests (Windows-1251-M3U, Round-Trip aller
+            schreibbaren Formate mit Umlauten).
