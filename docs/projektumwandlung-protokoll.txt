@@ -416,3 +416,18 @@ Ergebnis:   docs/spec/skin-binary-xml.md: gemeinsames Datenmodell, Art-Bitmaske 
             (alle 1324 Verweise aufgelöst). Auswahlregel für DPI-Varianten [UNBESTÄTIGT].
 Komponent.: docs/spec/, Protokoll.
 Tests:      Testfälle in der Spec. make ci grün (keine Codeänderung).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 4, Spec: Skin-Skripte (FSXMLBIN) · Rolle Spec-Team
+----------------------------------------------------------------------
+Vorgehen:   85 Skriptressourcen aus 10 Katalog-Skins (ACS4/ACS5) als Daten analysiert
+            (Erlaubnis PLAN.md §6). Ergebnis: kein Bytecode, sondern serialisierter Syntaxbaum
+            eines Pascal-Dialekts mit Quellpositionen. Knotenmodell durch exaktes Parsen aller
+            Dateien bestätigt; Kinderfolgen aller 29 Knotentypen automatisch ausgewertet.
+            Keine AIMP-Programmdateien, keine Bibliotheksquellen Dritter.
+Ergebnis:   docs/spec/skin-script.md: Serialisierung, Knotenkatalog, flache Infix-Ausdrücke mit
+            Pascal-Vorrang, Designator-Ketten, Einstiegspunkt Execute (5 beobachtete Signaturen),
+            Liste der beobachteten Laufzeit-Bezeichner. Laufzeit-API → neue geplante Spec
+            skin-script-runtime.md.
+Komponent.: docs/spec/, Protokoll.
+Tests:      Testfälle in der Spec. make ci grün (keine Codeänderung).

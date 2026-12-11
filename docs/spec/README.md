@@ -16,7 +16,8 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-object-model.md` | Elementklassen (TASE…), Eigenschaften, Ereignisse | offen |
 | `skin-data-providers.md` | Datenprovider (prv…), Access Points | offen |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | offen |
-| `skin-script.md` | Skriptsprache, Laufzeit-API, kompiliertes Format in ACS5 | offen |
+| `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1 (2026-12-11), Laufzeit-API offen |
+| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | offen |
 | `skin-resources.md` | Ressourcen-Repository, Texturen, Farben, DPI-Varianten, Masken | offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |
