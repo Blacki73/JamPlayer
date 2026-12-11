@@ -1,0 +1,10 @@
+[package]
+name = "jam-tags"
+description = "Tag-Lesen/-Schreiben (ID3v1/v2, APE, Vorbis, MP4) und Cover"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).

@@ -1,0 +1,10 @@
+[package]
+name = "jam-plugin-api"
+description = "Plugin-Schnittstelle (Rust-native, stabile ABI-Schicht)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).

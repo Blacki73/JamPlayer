@@ -1,0 +1,10 @@
+[package]
+name = "jam-render"
+description = "2D-Rendering (Texturen, Masken, Blur, Text), Fenster und Eingabe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).

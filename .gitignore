@@ -1,0 +1,13 @@
+/target
+**/*.rs.bk
+*.swp
+.idea/
+.vscode/
+# Fremde Skins niemals einchecken (Urheberrecht der Skin-Autoren)
+/testdata/thirdparty/
+*.acs
+*.acs2
+*.acs3
+*.acs4
+*.acs5
+!/testdata/own/**

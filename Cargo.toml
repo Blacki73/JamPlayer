@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "apps/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.85"
+# Lizenz noch offen (siehe docs/PLAN.md, Abschnitt "Offene Entscheidungen")
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"

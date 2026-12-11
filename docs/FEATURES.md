@@ -1,0 +1,53 @@
+# Funktionsumfang (Referenz: AIMP 5.40, öffentliche Feature-Seite, Stand 2026-12-11)
+
+Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md`.
+
+## Wiedergabe & Klang
+| Funktion | Phase | Status |
+|---|---|---|
+| Formate: MP1/2/3, AAC/M4A/M4B, OGG, OPUS, SPX, FLAC, WAV, AIFF, APE, WV, MPC, TTA, TAK, OFR, WMA, AC3, DTS, MKA/WebM, DSF/DFF, AA3/AT3/OMA, MIDI/RMI | 1/9 | ☐ |
+| Tracker: MOD, XM, IT, S3M, MTM, UMX, MO3, MDZ/ITZ/S3Z/XMZ | 9 | ☐ |
+| Audio-CD (CDA), CUE-Sheets | 1/8 | ☐ |
+| 32-/64-Bit-Float-Pipeline, bis 768 kHz | 1 | ☐ |
+| Ausgabe: ALSA, PipeWire, PulseAudio; Exklusivmodus (ALSA hw) als Pendant zu WASAPI exclusive | 1 | ☐ |
+| Gapless, Fade in/out, Crossfade, Pause zwischen Titeln, Stilleentferner | 2 | ☐ |
+| 20-Band-EQ, Presets, Auto-EQ | 2 | ☐ |
+| Effekte: Reverb, Flanger, Chorus, Pitch, Tempo, Echo, Speed, Bass, Enhancer, Voice Remover | 2 | ☐ |
+| Normalisierung (Peak, ReplayGain), log./loudness-kompensierte Lautstärke | 2 | ☐ |
+| Kanal-Remapping (bis 7.1) | 2 | ☐ |
+| DSP-Plugin-Kette (Reihenfolge änderbar), LV2/VST3 statt Winamp/VST2 | 10 | ☐ |
+
+## Playlists & Bibliothek
+| Funktion | Phase | Status |
+|---|---|---|
+| Mehrere Playlists, Sperren, Gruppierung per Vorlage, 1-/2-zeilige Ansicht | 3 | ☐ |
+| Suche über alle Playlists, Warteschlange, Lesezeichen | 3 | ☐ |
+| Import/Export M3U/M3U8/PLS/XSPF/CUE/AIMPPL4 | 3 | ☐ |
+| Musikbibliothek, Statistik, Bewertung, Auto-Bewertung | 7 | ☐ |
+| Smart-Playlists (DB oder Ordner, Filter, Gruppierung) | 7 | ☐ |
+| Cloud-Quellen (WebDAV, weitere Anbieter) | 11 | ☐ |
+| Podcasts | 11 | ☐ |
+
+## Skins & Oberfläche
+| Funktion | Phase | Status |
+|---|---|---|
+| ACS5-Skins laden | 4 | ☐ |
+| ACS3/ACS4-Skins laden (inkl. Umwandlung in ACS5) | 4 | ☐ |
+| Skin-Engine: alle Elementklassen, Provider, Bindings, Skripte | 5 | ☐ |
+| Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
+| Visualisierungen | 5 | ☐ |
+| Andocken/Transformer-Skins, Mini-Player, Tray, Kontextmenüs | 6 | ☐ |
+| Lokale & globale Hotkeys, MPRIS | 6 | ☐ |
+| Mehrsprachigkeit | 6 | ☐ |
+| Skin-/Theme-Editor (Struktur, Inspektor, Ressourcen, Texturen, Skripte, Export ACS5) | 12 | ☐ |
+
+## Werkzeuge & Netz
+| Funktion | Phase | Status |
+|---|---|---|
+| Tag-Editor (ID3v1/v2, APE, Vorbis, MP4; Batch, Umbenennen, Auto-Nummerierung, ReplayGain, BPM, Kapitel/CUE) | 8 | ☐ |
+| Konverter (multithreaded, 3 Modi, Encoder FLAC/WAV/OGG/OPUS/MP3/…, externe CLI-Encoder) | 8 | ☐ |
+| CD-Grabber | 8 | ☐ |
+| Scheduler & Wecker | 8 | ☐ |
+| Internetradio inkl. Aufnahme | 11 | ☐ |
+| Scrobbling: Last.fm, Libre.fm, ListenBrainz | 11 | ☐ |
+| Plugin-System | 10 | ☐ |

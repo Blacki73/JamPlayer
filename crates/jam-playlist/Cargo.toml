@@ -1,0 +1,10 @@
+[package]
+name = "jam-playlist"
+description = "Playlists, Warteschlange, Lesezeichen, CUE, M3U/PLS/XSPF/AIMPPL"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).

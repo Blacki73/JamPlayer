@@ -1,0 +1,146 @@
+# JamPlayer – Umsetzungsplan
+
+Stand: 2026-12-11 · Referenzversion: AIMP 5.40 (Windows; unter Linux offiziell nur über Wine)
+
+## 1. Ziel
+
+Eine Cleanroom-Neuimplementierung von AIMP in Rust, zunächst nur für Linux:
+
+1. alle Funktionen des Originals (Liste: `docs/FEATURES.md`),
+2. originale Skins (ACS5, ACS4, ACS3) unverändert nutzbar,
+3. alle gängigen Audioformate,
+4. ein eigener Skin-/Theme-Editor, ebenfalls in Rust.
+
+**Was „100 % kompatibel“ hier konkret heißt (Abnahmekriterium):** Ein Skin gilt als kompatibel, wenn
+er ohne Fehler lädt, alle Elemente funktionieren und der Screenshot-Vergleich mit AIMP unter Wine
+(gleiche DPI, gleicher Zustand) unter einer festgelegten Pixel-Toleranz liegt. Gemessen wird über
+eine Testsuite aus Katalog-Skins (lokal, nicht im Repo). Pixelgenaue Gleichheit bei Schrift-Rendering
+und Blur ist nicht erreichbar, weil Windows-GDI/DirectWrite anders rendert. Diese Abweichungen werden
+als Toleranz dokumentiert.
+
+## 2. Informationslage (öffentliche Quellen)
+
+Fest steht:
+- Skin-Container ACS5 (ab AIMP 5): jede Ressource ist einzeln komprimiert, nicht „solid“. Texturen
+  werden erst beim ersten Zugriff entpackt. Einfarbige Texturen werden als Farbwert gespeichert.
+  Skripte und Binding-Ausdrücke liegen **vorkompiliert** im Container.
+  Quelle: aimp.ru/blogs/?p=1025
+- Ältere Container (ACS4 und früher) sind solid komprimiert. AIMP 5 packt sie beim ersten Laden in
+  ACS5 um. Zum Skin gehört eine Einstellung für die Kompatibilitätsversion der Skin-Engine.
+- Skin-Engine: Elementklassen mit Präfix `TASE…` (z. B. Playlist, Rating, TextDisplay(Ex),
+  StateDisplay, SeekBar mit Waveform, PageSelector, LayoutDockSite, Animator, CoverArtDisplay),
+  Datenprovider `prv…` mit „Access Points“, ein Ressourcen-Repository für Bilder und Farben
+  (Referenz über ID, auch zur Laufzeit per Skript berechnet), Ereignisse wie OnClick und
+  OnHyperlinkClick, Hi-DPI-Varianten (96/120/144/192 DPI), Masken, Stack-Blur, Animationen.
+- Funktionsumfang laut aimp.ru/?do=features: siehe `docs/FEATURES.md`.
+
+Nicht öffentlich und deshalb Aufgabe des Spec-Teams (`docs/spec/`):
+- Binärlayout von ACS3/4/5 (Header, Index, Kompressionsverfahren)
+- Grammatik der Binding-Ausdrücke, Skriptsprache, Bytecode-Format der kompilierten Skripte
+- vollständige Liste der Elementklassen, Eigenschaften, Provider und Access Points
+  (die Hilfe des offiziellen Skin-Editors dokumentiert sie; ob sie für das Spec-Team als Quelle
+  zulässig ist, wird geprüft, siehe R1)
+- Format der nativen Playlist (AIMPPL4) und der Konfigurationsdateien
+
+Die Engine muss außerdem **unkompilierte** Skripte und Ausdrücke (ACS3/ACS4) und **kompilierte**
+(ACS5) ausführen können. Es braucht also Parser *und* Bytecode-Lader.
+
+## 3. Architektur
+
+```
+apps/jamplayer ─┬─ jam-skin-engine ── jam-skin-format
+                ├─ jam-render (Fenster, 2D, Eingabe)
+                ├─ jam-audio ── jam-dsp
+                ├─ jam-playlist ── jam-tags
+                ├─ jam-library
+                ├─ jam-net, jam-tools, jam-plugin-api
+                └─ jam-core (Typen, Ereignisbus, Konfiguration)
+apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
+```
+
+- **Threads:** Audio-Thread (echtzeitfähig, ohne Allokation und ohne Locks) ↔ Ringpuffer ↔
+  Decoder-Thread; UI-Thread mit Skin-Engine; Hintergrund-Worker für Bibliothek, Tags und Netz.
+  Kommunikation über einen typisierten Ereignisbus in `jam-core`.
+- **Skin-Engine = Datenbindungsmodell:** Provider stellen Werte bereit (Titel, Position,
+  EQ-Bänder …). Elemente binden sich über Ausdrücke daran. Skripte reagieren auf Ereignisse.
+  Der Player-Kern kennt keine Skins, nur Provider. Darum lässt sich die Engine isoliert testen.
+- **Rendering:** CPU-Rasterisierung (ARGB/PARGB) für exakte Kontrolle über Blending, Masken und
+  9-Slice/Kachelung. GPU-Pfad optional, erst später.
+
+### Geplante Abhängigkeiten (reines Rust bevorzugt)
+
+| Bereich | Kandidat | Anmerkung |
+|---|---|---|
+| Dekodierung | `symphonia` | MP3, AAC, FLAC, Vorbis, WAV, AIFF, ALAC, MKV/WebM |
+| Opus | Rust-Opus-Decoder [UNBESTÄTIGT: Reifegrad prüfen] | sonst Eigenimplementierung nach RFC 6716 |
+| APE, WV, MPC, TTA, TAK, OFR, WMA, DSD, AC3/DTS | Eigenimplementierung pro Format (öffentliche Spezifikationen bzw. offene Referenzimplementierungen) | größter Aufwand, Phase 9 |
+| Tracker-Module | Eigenimplementierung [MO3: Format prüfen] | Phase 9 |
+| MIDI | Rust-Synthesizer mit SoundFont (z. B. `rustysynth`) | |
+| Resampling | `rubato` | |
+| FFT (Visualisierung, Waveform) | `rustfft` | |
+| Tags | `lofty` | |
+| Ausgabe | ALSA/PipeWire | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. |
+| Fenster/Eingabe | `winit` + `softbuffer` | X11 und Wayland; geformte und transparente Fenster prüfen (R4) |
+| 2D | `tiny-skia` + eigene Blend-, Masken- und Blur-Routinen | |
+| Text | `cosmic-text` / `swash` | |
+| Bilder | `png`, `image` | |
+| Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
+| Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |
+| HTTP/Streams | `ureq` oder `reqwest` + `rustls` | |
+| D-Bus (MPRIS, globale Hotkeys) | `zbus` | |
+
+## 4. Phasen
+
+Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Protokolleintrag.
+
+| # | Phase | Ergebnis / Abnahme |
+|---|---|---|
+| **0** | **Fundament** *(erledigt: Gerüst)* | Workspace, Makefile, Containerfile, Cleanroom-Prozess, Doku. Noch offen: CI-Pipeline, Lizenzentscheidung |
+| **1** | **Audio-Kern** | `jam-audio`: Decoder-Abstraktion, symphonia-Formate, Float-Pipeline, Resampler, ALSA- und PipeWire-Ausgabe, Seek, Gapless. Abnahme: CLI spielt alle symphonia-Formate gapless ab, Bit-Vergleichstests gegen Referenz-WAVs |
+| **2** | **DSP** | 20-Band-EQ (Biquad-Kette) mit Presets, alle 10 Effekte, ReplayGain/Peak-Normalisierung, Fades und Crossfade, Stilleentferner, Kanal-Remapping. Abnahme: Frequenzgang- und Golden-File-Tests |
+| **3** | **Playlist & Kern-App** | Playlists, Queue, Lesezeichen, Suche, Gruppierung, CUE, M3U/PLS/XSPF, Wiedergabemodi; Player-Zustandsmaschine; vorläufige Debug-Oberfläche ohne Skin |
+| **4** | **Skin-Container** *(braucht Specs)* | `jam-skin-format`: ACS5-Leser (Lazy-Dekompression, mmap), ACS3/ACS4-Leser, ACS5-Schreiber. Abnahme: alle lokalen Katalog-Skins öffnen, Round-Trip ACS5 → ACS5 bitgleich auf Inhaltsebene |
+| **5** | **Skin-Engine & Rendering** | Objektmodell aller Elementklassen, Ressourcen-Repository, DPI-Varianten, Provider und Access Points, Ausdrucks-Parser und Bytecode-VM, Skript-Interpreter, Animationen, Masken, Blur, Visualisierungen. Abnahme: Screenshot-Vergleichssuite (siehe Abschnitt 1) für die drei mitgelieferten Skin-Typen von AIMP und 20 Katalog-Skins |
+| **6** | **Desktop-Integration** | Andocken, Transformer- und Mini-Modi, Tray, Kontextmenüs, lokale und globale Hotkeys, MPRIS, Drag & Drop, Mehrsprachigkeit (Sprachdateien), Mehrbenutzermodus, Einstellungsdialoge (als eigene Skin-Elemente) |
+| **7** | **Musikbibliothek** | Indexierung, Dateisystem-Überwachung, Statistik, Bewertungen, Auto-Bewertung, Smart-Playlists |
+| **8** | **Werkzeuge** | Tag-Editor (alle Funktionen), Konverter (3 Modi, multithreaded, externe Encoder), CD-Grabber, Scheduler und Wecker (Aufwecken über RTC/systemd) |
+| **9** | **Formatabdeckung** | restliche Decoder: APE, WV, MPC, TTA, TAK, OFR, WMA, DSD, AC3/DTS, Tracker, MIDI. Encoder für den Konverter |
+| **10** | **Plugins** | stabile Plugin-API (`jam-plugin-api`, C-ABI-Schicht für dynamische Bibliotheken), DSP-Kette, LV2/VST3-Host |
+| **11** | **Netz** | Internetradio (ICY-Metadaten, HLS/DASH), Stream-Aufnahme, Scrobbling (Last.fm, Libre.fm, ListenBrainz), Podcasts, WebDAV und weitere Cloud-Quellen |
+| **12** | **Skin-/Theme-Editor** | Strukturansicht mit Filter, Objektinspektor (Eigenschaften und Ereignisse), Ressourcen-Repository mit Abhängigkeitssuche, Textur-Editor (Skalierung, DPI-Import/-Export), Skript-Editor, Live-Vorschau mit der echten Engine, Kopieren/Klonen mit Link-Korrektur, Export nach ACS5, **Undo** (fehlt im Original) |
+| **13** | **Härtung & Release** | Fuzzing der Container- und Formatparser (`cargo-fuzz`), Performance (Speicherbedarf großer 4K-Skins), Paketierung (Flatpak, .deb, AppImage) |
+
+**Parallelisierung:** Das Spec-Team arbeitet ab sofort an den Specs für Phase 4/5. Das ist der
+kritische Pfad. Die Phasen 1–3 brauchen keine AIMP-Specs und laufen parallel dazu.
+
+### Nächste konkrete Schritte
+1. Offene Entscheidungen klären (Abschnitt 6).
+2. CI einrichten (GitHub Actions → `make container-ci`).
+3. Spec-Team: Referenzumgebung (AIMP 5.40 unter Wine, festgelegtes Wine-Prefix, DPI-Profile),
+   eigene Test-Skins mit dem offiziellen Skin-Editor, Analyse von `skin-container-acs5.md`.
+4. Implementierung: Phase 1 beginnen (`jam-core`-Typen: `SampleFormat`, `TrackInfo`, Ereignisbus;
+   `jam-audio`: Decoder-Trait, symphonia-Backend, ALSA-Ausgabe; Systempaket `libasound2-dev`
+   ins Containerfile aufnehmen).
+
+## 5. Risiken
+
+| ID | Risiko | Gegenmaßnahme |
+|---|---|---|
+| R1 | Die EULA von AIMP bzw. Skin-Editor verbietet möglicherweise Reverse Engineering. Rechtslage (EU: Art. 6 RL 2009/24/EG, Interoperabilität) ist zu prüfen. | Rechtliche Prüfung **vor** der Formatanalyse. Bis dahin nur öffentliche Quellen und Analyse selbst erzeugter Dateien. |
+| R2 | Bytecode-Format der kompilierten Skripte ist komplex oder ändert sich zwischen AIMP-Versionen | Specs pro Engine-Version führen. Fallback: unkompilierte Quellen aus ACS3/ACS4 |
+| R3 | Pixelgenaues Text-Rendering wie unter Windows nicht erreichbar | Toleranz im Screenshot-Vergleich, Font-Fallback-Tabelle |
+| R4 | Wayland erlaubt keine frei positionierten bzw. angedockten Fenster und keine globalen Hotkeys | X11/XWayland als Primärziel für Andock-Skins; Wayland über Portals; Einschränkungen dokumentieren |
+| R5 | Proprietäre und seltene Codecs (WMA Pro, TAK, OFR, MO3) haben keine offene Spezifikation | Priorisierung nach Verbreitung; Cleanroom-Specs nur aus öffentlichen Quellen |
+| R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
+| R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
+
+## 6. Offene Entscheidungen (für den Projektinhaber)
+
+1. **Lizenz** des Projekts (z. B. GPL-3.0-or-later oder MIT/Apache-2.0).
+2. **Produktname** „JamPlayer“ (aus dem Repository-Namen übernommen) bestätigen.
+3. **Rechtliche Prüfung** zu R1: wer übernimmt sie, und welche Quellen sind für das Spec-Team zulässig
+   (Skin-Editor-Hilfe, Analyse eigener Testdateien)?
+4. **Audio-Ausgabe:** Ist FFI auf libasound/libpipewire akzeptabel, oder ist ein reiner Rust-Pfad
+   Pflicht? Der reine Pfad kostet mehr Aufwand und bedeutet mehr `unsafe`-Code für ioctls.
+5. **Plugin-Kompatibilität:** Sollen Windows-Plugins für AIMP oder Winamp (DLL) über Wine-Bridges
+   unterstützt werden, oder nur native Linux-Plugins (LV2/VST3)?

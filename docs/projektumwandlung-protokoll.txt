@@ -1,0 +1,22 @@
+JamPlayer – Arbeitsprotokoll
+============================
+Neue Einträge unten anhängen. Format: Datum · Änderung · Ursache/Zweck · betroffene Komponenten · Tests.
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 0: Projektgerüst
+----------------------------------------------------------------------
+Zweck:      Start des Projekts gemäß AGENT.md (Cleanroom-Neuimplementierung von AIMP in Rust, Linux).
+Recherche:  Öffentliche Quellen gelesen: aimp.ru/blogs/?p=1025 (ACS5/Skin-Engine),
+            aimp.ru/blogs/?p=1054 (Skin-Editor), aimp.ru/?do=features, Skin-Katalog.
+            Ergebnis in docs/PLAN.md §2 und docs/FEATURES.md.
+Angelegt:   Cargo-Workspace (12 Bibliotheks-Crates unter crates/, 2 Binaries unter apps/),
+            Makefile, Containerfile, rust-toolchain.toml, .gitignore, README.md, BUILD.md,
+            BUGS.md, CLAUDE.md, docs/PLAN.md, docs/FEATURES.md, docs/cleanroom/PROCESS.md,
+            docs/spec/README.md.
+Entscheid.: Produktname „JamPlayer“ (aus Repo-Name Blacki73/JamPlayer) – Bestätigung offen.
+            Interne Crate-Abhängigkeiten im Gerüst entfernt (Cargo meldet sonst „unused dependency“);
+            werden phasenweise ergänzt.
+Systempak.: keine installiert. Hinweis: rustup-Toolchain liegt in ~/.cargo/bin (nicht im PATH) –
+            Makefile ergänzt den PATH.
+Tests:      make ci → fmt-check ok, clippy -D warnings ok, 12 Tests grün; make run startet Platzhalter.
+Offen:      Lizenz, rechtliche Prüfung (R1), CI-Pipeline, Entscheidungen in docs/PLAN.md §6.

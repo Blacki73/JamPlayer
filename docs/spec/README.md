@@ -1,0 +1,19 @@
+# Spezifikationen (Spec-Team)
+
+Einzige Informationsquelle des Implementierungs-Teams für AIMP-Kompatibilität.
+Vorlage pro Datei: Zweck · Quellen (mit Datum) · Spezifikation · offene Punkte · Testfälle.
+
+Geplante Specs (Reihenfolge = Priorität):
+
+| Datei | Inhalt | Status |
+|---|---|---|
+| `skin-container-acs5.md` | Containerlayout ACS5, Index, Kompression pro Ressource | offen |
+| `skin-container-acs3-acs4.md` | Ältere Container (Solid-Kompression) | offen |
+| `skin-object-model.md` | Elementklassen (TASE…), Eigenschaften, Ereignisse | offen |
+| `skin-data-providers.md` | Datenprovider (prv…), Access Points | offen |
+| `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | offen |
+| `skin-script.md` | Skriptsprache, Laufzeit-API, kompiliertes Format in ACS5 | offen |
+| `skin-resources.md` | Ressourcen-Repository, Texturen, Farben, DPI-Varianten, Masken | offen |
+| `playlist-aimppl4.md` | Natives Playlist-Format | offen |
+| `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |
+| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | offen |
