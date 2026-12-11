@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use jam_core::channels::output_layout;
 use jam_core::{
-    AudioSpec, OutputOrder, PlaybackSettings, PlayerEvent, PlayerState, Speaker, TrackId, TrackInfo,
+    AudioSpec, OutputOrder, PlaybackSettings, PlayerEvent, PlayerState, Speaker, TrackId,
+    TrackInfo, TrackSource,
 };
 use jam_dsp::stretch::TempoPitch;
 use jam_dsp::{DspDesign, DspSettings};
@@ -31,8 +32,9 @@ const IDLE_WAIT: Duration = Duration::from_millis(5);
 const SILENCE_HOLD_CAP_SECONDS: usize = 30;
 
 enum Command {
-    Load(Vec<PathBuf>),
-    Enqueue(Vec<PathBuf>),
+    Load(Vec<TrackSource>),
+    Enqueue(Vec<TrackSource>),
+    SetQueue(Vec<TrackSource>),
     Play,
     Pause,
     Stop,
@@ -114,12 +116,23 @@ impl Player {
     }
 
     /// Ersetzt die Warteschlange und startet die Wiedergabe mit dem ersten Titel.
-    pub fn load(&self, paths: Vec<PathBuf>) {
-        self.send(Command::Load(paths));
+    /// Ersetzt alles und spielt die Quellen ab (Dateien oder Abschnitte).
+    pub fn load<S: Into<TrackSource>>(&self, items: impl IntoIterator<Item = S>) {
+        self.send(Command::Load(items.into_iter().map(Into::into).collect()));
     }
     /// Hängt Titel an die Warteschlange an (lückenlos nach dem aktuellen Titel).
-    pub fn enqueue(&self, paths: Vec<PathBuf>) {
-        self.send(Command::Enqueue(paths));
+    pub fn enqueue<S: Into<TrackSource>>(&self, items: impl IntoIterator<Item = S>) {
+        self.send(Command::Enqueue(
+            items.into_iter().map(Into::into).collect(),
+        ));
+    }
+
+    /// Ersetzt die noch nicht geöffneten Titel der Warteschlange (der laufende und ein bereits
+    /// für den lückenlosen Übergang vorgelesener Titel bleiben).
+    pub fn set_queue<S: Into<TrackSource>>(&self, items: impl IntoIterator<Item = S>) {
+        self.send(Command::SetQueue(
+            items.into_iter().map(Into::into).collect(),
+        ));
     }
     pub fn play(&self) {
         self.send(Command::Play);
@@ -223,6 +236,10 @@ pub fn render_until_finished(
 struct Decoding {
     dec: FileDecoder,
     info: TrackInfo,
+    /// Abschnitt in Frames der Quelle; `frame` = nächstes zu dekodierendes Frame.
+    start_frame: u64,
+    end_frame: Option<u64>,
+    frame: u64,
 }
 
 /// Titelgrenze im Ausgabestrom: ab Sample `at` ist `info` ab Position `offset` hörbar.
@@ -251,7 +268,7 @@ struct Engine {
     shared: Arc<SharedState>,
     events: Sender<PlayerEvent>,
     settings: PlaybackSettings,
-    queue: VecDeque<PathBuf>,
+    queue: VecDeque<TrackSource>,
     next_id: u64,
     decoding: Option<Decoding>,
     converter: Option<Converter>,
@@ -267,7 +284,7 @@ struct Engine {
     written: u64,
     marks: VecDeque<Mark>,
     audible: Option<Mark>,
-    stopped_track: Option<PathBuf>,
+    stopped_track: Option<TrackSource>,
     state: PlayerState,
     active: bool,
     last_position: Instant,
@@ -355,13 +372,20 @@ impl Engine {
 
     fn handle(&mut self, cmd: Command) -> bool {
         match cmd {
-            Command::Load(paths) => {
+            Command::Load(items) => {
                 self.reset_pipeline();
                 self.decoding = None;
-                self.queue = paths.into();
+                self.queue = items.into();
                 self.start_queue();
             }
-            Command::Enqueue(paths) => self.queue.extend(paths),
+            Command::Enqueue(items) => {
+                self.queue.extend(items);
+                self.resume_queue();
+            }
+            Command::SetQueue(items) => {
+                self.queue = items.into();
+                self.resume_queue();
+            }
             Command::Play => match self.state {
                 PlayerState::Paused => self.set_state(PlayerState::Playing),
                 PlayerState::Stopped => {
@@ -382,8 +406,8 @@ impl Engine {
                 self.stopped_track = self
                     .audible
                     .as_ref()
-                    .map(|m| m.info.path.clone())
-                    .or_else(|| self.decoding.as_ref().map(|d| d.info.path.clone()));
+                    .map(|m| m.info.source())
+                    .or_else(|| self.decoding.as_ref().map(|d| d.info.source()));
                 self.reset_pipeline();
                 self.decoding = None;
                 self.active = false;
@@ -419,6 +443,14 @@ impl Engine {
         true
     }
 
+    /// Der Decoder war schon am Ende der Warteschlange, die Ausgabe läuft aber noch: neu
+    /// eingereihte Titel direkt anschließen.
+    fn resume_queue(&mut self) {
+        if self.active && self.decoding.is_none() && self.state != PlayerState::Stopped {
+            self.advance();
+        }
+    }
+
     fn start_queue(&mut self) {
         self.active = true;
         self.advance();
@@ -447,26 +479,58 @@ impl Engine {
         if let (Some(a), Some(d)) = (audible_id, &self.decoding) {
             if d.info.id != a {
                 let d = self.decoding.take().expect("geprüft");
-                self.queue.push_front(d.info.path);
+                self.queue.push_front(d.info.source());
             }
         }
     }
 
-    fn open(&mut self, path: PathBuf, id: Option<TrackId>) -> Option<Decoding> {
+    fn open(&mut self, source: TrackSource, id: Option<TrackId>) -> Option<Decoding> {
         let id = id.unwrap_or_else(|| {
             self.next_id += 1;
             TrackId(self.next_id - 1)
         });
-        match FileDecoder::open(&path, id) {
-            Ok((dec, info)) => Some(Decoding { dec, info }),
+        match Self::open_source(&source, id) {
+            Ok(d) => Some(d),
             Err(e) => {
                 self.emit(PlayerEvent::TrackError {
-                    path,
+                    path: source.path,
+                    tag: source.tag,
                     message: e.to_string(),
                 });
                 None
             }
         }
+    }
+
+    fn open_source(source: &TrackSource, id: TrackId) -> crate::error::Result<Decoding> {
+        let (mut dec, mut info) = FileDecoder::open(&source.path, id)?;
+        let spec = dec.spec();
+        let start_frame = spec.nearest_frame(source.start);
+        let end_frame = source.end.map(|e| spec.nearest_frame(e));
+        if end_frame.is_some_and(|e| e <= start_frame) {
+            return Err(AudioError::Unsupported("leerer Abschnitt".into()));
+        }
+        let frame = if start_frame > 0 {
+            dec.seek_frame(start_frame)?
+        } else {
+            0
+        };
+        info.start = source.start;
+        info.end = source.end;
+        info.tag = source.tag;
+        info.duration = match end_frame {
+            Some(e) => Some(spec.duration_of_frames(e - start_frame)),
+            None => info
+                .duration
+                .map(|d| d.saturating_sub(spec.duration_of_frames(start_frame))),
+        };
+        Ok(Decoding {
+            dec,
+            info,
+            start_frame,
+            end_frame,
+            frame,
+        })
     }
 
     fn make_converter(&self, d: &Decoding) -> crate::error::Result<Converter> {
@@ -566,8 +630,8 @@ impl Engine {
         let next = loop {
             match self.queue.pop_front() {
                 None => break None,
-                Some(path) => {
-                    if let Some(d) = self.open(path, None) {
+                Some(source) => {
+                    if let Some(d) = self.open(source, None) {
                         break Some(d);
                     }
                 }
@@ -583,6 +647,7 @@ impl Engine {
                 if let Err(e) = c.flush(&mut self.converted) {
                     let _ = self.events.send(PlayerEvent::TrackError {
                         path: PathBuf::new(),
+                        tag: 0,
                         message: e.to_string(),
                     });
                 }
@@ -612,6 +677,7 @@ impl Engine {
                 Err(e) => {
                     self.emit(PlayerEvent::TrackError {
                         path: d.info.path.clone(),
+                        tag: d.info.tag,
                         message: e.to_string(),
                     });
                     self.advance();
@@ -631,6 +697,10 @@ impl Engine {
         }
         self.shaper = Some(self.new_shaper(&d.info, true));
         self.ensure_stretch();
+        self.emit(PlayerEvent::TrackOpened {
+            track: d.info.id,
+            tag: d.info.tag,
+        });
         self.marks.push_back(Mark {
             at: self.write_head(),
             info: d.info.clone(),
@@ -657,19 +727,27 @@ impl Engine {
         self.rewind_lookahead();
         if self.decoding.as_ref().map(|d| d.info.id) != Some(target.info.id) {
             if let Some(d) = self.decoding.take() {
-                self.queue.push_front(d.info.path);
+                self.queue.push_front(d.info.source());
             }
-            self.decoding = self.open(target.info.path.clone(), Some(target.info.id));
+            self.decoding = self.open(target.info.source(), Some(target.info.id));
         }
         self.reset_pipeline();
         let Some(d) = self.decoding.as_mut() else {
             self.advance();
             return;
         };
-        match d.dec.seek(pos) {
-            Ok(reached) => {
+        let spec = d.dec.spec();
+        let target_frame = d.start_frame + spec.nearest_frame(pos);
+        let result = if d.end_frame.is_some_and(|e| target_frame >= e) {
+            Err(AudioError::Decode("hinter dem Abschnittsende".into()))
+        } else {
+            d.dec.seek_frame(target_frame)
+        };
+        match result {
+            Ok(frame) => {
+                d.frame = frame;
+                let reached = spec.duration_of_frames(frame.saturating_sub(d.start_frame));
                 let info = d.info.clone();
-                let spec = d.dec.spec();
                 self.converter = self.converter_for(spec, &info.channel_layout).ok();
                 self.shaper = Some(self.new_shaper(&info, false));
                 self.ensure_stretch();
@@ -721,6 +799,21 @@ impl Engine {
             self.decoded.clear();
             let result = d.dec.decode_next(&mut self.decoded);
             let path = d.info.path.clone();
+            let tag = d.info.tag;
+            let mut section_end = false;
+            if let Ok(true) = result {
+                let src_ch = usize::from(d.dec.spec().channels);
+                let mut n = (self.decoded.len() / src_ch) as u64;
+                if let Some(end) = d.end_frame {
+                    let left = end.saturating_sub(d.frame);
+                    if n >= left {
+                        n = left;
+                        self.decoded.truncate(left as usize * src_ch);
+                        section_end = true;
+                    }
+                }
+                d.frame += n;
+            }
             match result {
                 Ok(true) => {
                     let r = match self.converter.as_mut() {
@@ -728,10 +821,17 @@ impl Engine {
                         None => Ok(()),
                     };
                     match r {
-                        Ok(()) => self.emit_converted(),
+                        Ok(()) => {
+                            self.emit_converted();
+                            if section_end {
+                                self.decoding = None;
+                                self.advance();
+                            }
+                        }
                         Err(e) => {
                             self.emit(PlayerEvent::TrackError {
                                 path,
+                                tag,
                                 message: e.to_string(),
                             });
                             self.decoding = None;
@@ -746,6 +846,7 @@ impl Engine {
                 Err(e) => {
                     self.emit(PlayerEvent::TrackError {
                         path,
+                        tag,
                         message: e.to_string(),
                     });
                     self.decoding = None;

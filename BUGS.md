@@ -36,3 +36,15 @@ Vorlage:
   Schritt E wurden einzeln geprüft (vorhanden).
 - Tests: `channel_settings_survive_seek`, `channel_change_applies_immediately`
   (jam-audio/tests/engine.rs).
+
+## BUG-002: Nachträglich eingereihter Titel wird nicht gespielt, Wiedergabe hängt
+- Status: behoben (verifiziert am 2026-12-11; Test ohne Korrektur rot)
+- Komponente(n): crates/jam-audio/src/player.rs (`Command::Enqueue`), seit Phase 1
+- Symptom: Wird ein Titel eingereiht, nachdem der Decoder den letzten Titel schon fertig gelesen
+  hat (z. B. kurze Titel unter 1 s Puffer), startet er nie; `QueueFinished` kommt nicht, die
+  Wiedergabe bleibt stehen.
+- Ursache: `fill()` dekodiert nur einen bereits geöffneten Titel; die Warteschlange wird nur beim
+  Titelende (`advance`) gelesen. Ist der Decoder schon fertig, fragt niemand mehr nach.
+- Lösung: `resume_queue()` nach `Enqueue`/`SetQueue`: aktiv, nicht gestoppt, kein Decoder →
+  sofort `advance()` (lückenloser Anschluss an das bereits Gepufferte).
+- Tests: `late_enqueue_after_decoder_finished_still_plays` (jam-audio/tests/engine.rs).

@@ -79,7 +79,32 @@ pub fn read(path: &Path, fallback: &'static Encoding) -> Result<Vec<Entry>, Erro
         text::decode(&bytes, fallback)
     };
     let base = path.parent().unwrap_or(Path::new(""));
-    parse(format, &text, base)
+    let mut entries = parse(format, &text, base)?;
+    if format == Format::Cue {
+        for e in &mut entries {
+            e.cue_sheet = Some(path.to_path_buf());
+        }
+        return Ok(entries);
+    }
+    // Verweise auf CUE-Sheets durch deren Titel ersetzen (eine Ebene, keine Rekursion)
+    let mut out = Vec::with_capacity(entries.len());
+    for e in entries {
+        let cue = e
+            .location
+            .as_ref()
+            .and_then(Location::as_path)
+            .filter(|p| Format::from_path(p) == Some(Format::Cue))
+            .map(Path::to_path_buf);
+        match cue {
+            Some(cue) => match read(&cue, fallback) {
+                Ok(tracks) => out.extend(tracks),
+                // fehlendes Sheet als Eintrag behalten (wird beim Abspielen gemeldet)
+                Err(_) => out.push(e),
+            },
+            None => out.push(e),
+        }
+    }
+    Ok(out)
 }
 
 pub fn parse(format: Format, text: &str, base: &Path) -> Result<Vec<Entry>, Error> {
@@ -103,12 +128,35 @@ pub fn write(path: &Path, entries: &[Entry]) -> Result<(), Error> {
 }
 
 pub fn render(format: Format, entries: &[Entry], base: &Path) -> Result<String, Error> {
+    let entries = &collapse_cue(entries);
     Ok(match format {
         Format::M3u | Format::M3u8 => m3u::render(entries, base),
         Format::Pls => pls::render(entries, base),
         Format::Xspf => xspf::render(entries, base),
         Format::Cue => return Err(Error::NotWritable),
     })
+}
+
+/// Formate ohne Abschnitte: aufeinanderfolgende Titel desselben CUE-Sheets werden zu einem
+/// Verweis auf das Sheet. Abschnitte ohne bekanntes Sheet verweisen auf die ganze Datei.
+fn collapse_cue(entries: &[Entry]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
+    let mut last_sheet: Option<&Path> = None;
+    for e in entries {
+        match (&e.range, &e.cue_sheet) {
+            (Some(_), Some(sheet)) => {
+                if last_sheet != Some(sheet.as_path()) {
+                    out.push(Entry::file(sheet.clone()));
+                }
+                last_sheet = Some(sheet);
+            }
+            _ => {
+                out.push(e.clone());
+                last_sheet = None;
+            }
+        }
+    }
+    out
 }
 
 /// Deutet einen Verweis aus einer Playlist: URL, `file://`-URL, absoluter oder relativer Pfad

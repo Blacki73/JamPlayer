@@ -58,3 +58,35 @@ fn write_read_all_writable_formats() {
     assert!(formats::write(&d.join("x.cue"), &entries).is_err());
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn cue_tracks_export_as_sheet_reference() {
+    let d = tmp("cue");
+    std::fs::write(
+        d.join("disc.cue"),
+        "FILE \"disc.flac\" WAVE\n TRACK 01 AUDIO\n  TITLE \"A\"\n  INDEX 01 00:00:00\n TRACK 02 AUDIO\n  TITLE \"B\"\n  INDEX 01 01:00:00\n",
+    )
+    .unwrap();
+    let mut entries =
+        formats::read(&d.join("disc.cue"), jam_playlist::text::DEFAULT_FALLBACK).unwrap();
+    assert_eq!(
+        entries[0].cue_sheet.as_deref(),
+        Some(d.join("disc.cue").as_path())
+    );
+    entries.insert(1, Entry::file(d.join("dazwischen.ogg")));
+    entries.push(Entry::file(d.join("danach.ogg")));
+    for ext in ["m3u8", "pls", "xspf"] {
+        let p = d.join(format!("l.{ext}"));
+        formats::write(&p, &entries).unwrap();
+        let back = formats::read(&p, jam_playlist::text::DEFAULT_FALLBACK).unwrap();
+        let names: Vec<String> = back.iter().map(|e| e.display_name()).collect();
+        // A, Zwischentitel, dann wieder das ganze Sheet (A, B), danach
+        assert_eq!(
+            names,
+            ["A", "B", "dazwischen.ogg", "A", "B", "danach.ogg"],
+            "{ext}"
+        );
+        assert!(back[1].range.is_some());
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

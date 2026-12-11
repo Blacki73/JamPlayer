@@ -299,6 +299,17 @@ name = "jam-render"
 version = "0.0.1"
 
 [[package]]
+name = "jam-session"
+version = "0.0.1"
+dependencies = [
+ "encoding_rs",
+ "hound",
+ "jam-audio",
+ "jam-core",
+ "jam-playlist",
+]
+
+[[package]]
 name = "jam-skin-editor"
 version = "0.0.1"
 
@@ -322,10 +333,13 @@ version = "0.0.1"
 name = "jamplayer"
 version = "0.0.1"
 dependencies = [
+ "encoding_rs",
  "hound",
  "jam-audio",
  "jam-core",
  "jam-dsp",
+ "jam-playlist",
+ "jam-session",
 ]
 
 [[package]]

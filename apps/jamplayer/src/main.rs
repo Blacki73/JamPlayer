@@ -1,21 +1,28 @@
-//! JamPlayer – Kommandozeilen-Player (Phase 1). Die Skin-Oberfläche folgt ab Phase 3/5.
+//! JamPlayer – Kommandozeilen-Player. Die Skin-Oberfläche folgt ab Phase 5.
 #![forbid(unsafe_code)]
 
-use std::io::BufRead;
+use std::ffi::OsString;
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use jam_audio::{list_devices, render_until_finished, Player};
+use jam_audio::{list_devices, Player};
 use jam_core::{AudioSpec, PlaybackSettings, PlayerEvent, PlayerState, ReplayGainMode};
 use jam_dsp::{builtin_presets, DspSettings, VolumeCurve, BANDS, BAND_FREQS};
+use jam_playlist::{formats, ItemRef, PlayMode, PlaylistId, Repeat};
+use jam_session::collect::collect;
+use jam_session::Session;
 
 const HELP: &str = "\
-JamPlayer – Audioplayer (Entwicklungsstand: Phase 1, Kommandozeile)
+JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
 
 Aufruf:
-  jamplayer [OPTIONEN] DATEI...
+  jamplayer [OPTIONEN] EINGABE...
+
+EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
+(.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
 
 Optionen:
   --device ID          Ausgabegerät (siehe --list-devices), sonst Standardgerät
@@ -38,6 +45,10 @@ Optionen:
   --mono               Alle Kanäle zu Mono zusammenmischen
   --swap-lr            Links und rechts vertauschen
   --mix-lfe            Tieftonkanal beim Heruntermischen einmischen
+  --shuffle            Zufällige Reihenfolge
+  --repeat M           off | track | all
+  --codepage NAME      Kodierung älterer Playlists ohne UTF-8 (Standard windows-1252)
+  --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -47,11 +58,16 @@ Optionen:
   -V, --version        Version
 
 Steuerung während der Wiedergabe (Eingabe + Enter):
-  p  Pause/Fortsetzen   n  nächster Titel   s SEK  springen   + / -  Lautstärke   q  Beenden
+  p  Pause/Fortsetzen   n / b  nächster / vorheriger Titel   j NR  Titel NR spielen
+  s SEK  springen       + / -  Lautstärke   l  Playlist zeigen   r  Wiederholmodus wechseln
+  z  Zufall an/aus      k  nach diesem Titel anhalten   m  Lesezeichen setzen   q  Beenden
 ";
 
 struct Args {
-    files: Vec<PathBuf>,
+    files: Vec<OsString>,
+    mode: PlayMode,
+    codepage: &'static encoding_rs::Encoding,
+    save_playlist: Option<PathBuf>,
     device: Option<String>,
     volume: f32,
     list_devices: bool,
@@ -66,6 +82,9 @@ struct Args {
 fn parse_args() -> Result<Option<Args>, String> {
     let mut a = Args {
         files: Vec::new(),
+        mode: PlayMode::default(),
+        codepage: jam_playlist::text::DEFAULT_FALLBACK,
+        save_playlist: None,
         device: None,
         volume: 1.0,
         list_devices: false,
@@ -215,8 +234,25 @@ fn parse_args() -> Result<Option<Args>, String> {
                     .parse()
                     .map_err(|_| "--channels: Zahl erwartet")?
             }
+            "--shuffle" => a.mode.shuffle = true,
+            "--repeat" => {
+                a.mode.repeat = match value("--repeat")?.to_string_lossy().as_ref() {
+                    "off" => Repeat::Off,
+                    "track" => Repeat::Track,
+                    "all" => Repeat::Playlist,
+                    v => return Err(format!("--repeat: unbekannter Modus {v}")),
+                }
+            }
+            "--codepage" => {
+                let v = value("--codepage")?;
+                a.codepage = encoding_rs::Encoding::for_label(v.to_string_lossy().as_bytes())
+                    .ok_or_else(|| {
+                        format!("--codepage: unbekannte Kodierung {}", v.to_string_lossy())
+                    })?;
+            }
+            "--save-playlist" => a.save_playlist = Some(value("--save-playlist")?.into()),
             _ if s.starts_with("--") => return Err(format!("unbekannte Option {s}")),
-            _ => a.files.push(arg.into()),
+            _ => a.files.push(arg),
         }
     }
     Ok(Some(a))
@@ -284,27 +320,63 @@ fn run_list_presets() {
     }
 }
 
-fn print_event(ev: &PlayerEvent) {
+fn print_event(ev: &PlayerEvent, session: &Session) {
     match ev {
         PlayerEvent::TrackStarted(i) => {
             let dur = i.duration.map(fmt_time).unwrap_or_else(|| "?".into());
+            let name = session
+                .now_playing_entry()
+                .map(|e| e.display_name())
+                .unwrap_or_else(|| i.display_name());
             println!(
-                "\n▶ {}  [{dur}, {}, {} Bit]",
-                i.display_name(),
+                "\n▶ {name}  [{dur}, {}, {} Bit]",
                 i.source_spec,
                 i.bits_per_sample.map_or("?".into(), |b| b.to_string())
             );
         }
-        PlayerEvent::TrackError { path, message } => {
+        PlayerEvent::TrackError { path, message, .. } => {
             eprintln!("\n✗ {}: {message}", path.display())
         }
         _ => {}
     }
 }
 
+/// Playlist aus den Eingaben zusammenstellen.
+fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), String> {
+    player.set_dsp(args.dsp);
+    player.set_playback(args.playback);
+    player.set_volume(args.volume);
+    let mut session = Session::new(player, seed());
+    session.nav.set_mode(args.mode);
+    let c = collect(&args.files, args.codepage);
+    for (p, e) in &c.errors {
+        eprintln!("✗ {}: {e}", p.display());
+    }
+    if c.entries.is_empty() {
+        return Err("keine abspielbaren Einträge gefunden".into());
+    }
+    let id = session.playlists.create("Standard");
+    let list = session.playlists.get_mut(id).map_err(|e| e.to_string())?;
+    list.add(c.entries).map_err(|e| e.to_string())?;
+    if let Some(out) = &args.save_playlist {
+        formats::write(out, list.entries()).map_err(|e| format!("{}: {e}", out.display()))?;
+        println!("Playlist gespeichert: {}", out.display());
+    }
+    Ok((session, id))
+}
+
+fn seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1)
+        ^ u64::from(std::process::id())
+}
+
 fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
     let spec = AudioSpec::new(args.rate, args.channels);
     let (player, mut pipe) = Player::offline(spec);
+    let (mut session, _) = build_session(args, player)?;
     let ws = hound::WavSpec {
         channels: spec.channels,
         sample_rate: spec.sample_rate,
@@ -312,22 +384,30 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
         sample_format: hound::SampleFormat::Float,
     };
     let mut writer = hound::WavWriter::create(out, ws).map_err(|e| e.to_string())?;
-    let mut werr = None;
-    player.set_dsp(args.dsp);
-    player.set_playback(args.playback);
-    player.set_volume(args.volume);
-    player.load(args.files.clone());
-    let events = render_until_finished(&player, &mut pipe, Duration::from_secs(30), |s| {
-        for &x in s {
-            if let Err(e) = writer.write_sample(x) {
-                werr.get_or_insert(e);
+    if !session.play() {
+        return Err("nichts abspielbar".into());
+    }
+    let mut buf = vec![0.0f32; 4096 * usize::from(spec.channels)];
+    let mut idle = std::time::Instant::now();
+    'outer: loop {
+        let n = pipe.pull(&mut buf);
+        for &x in &buf[..n] {
+            writer.write_sample(x).map_err(|e| e.to_string())?;
+        }
+        while let Some(ev) = session.poll_one() {
+            print_event(&ev, &session);
+            if ev == PlayerEvent::QueueFinished {
+                break 'outer;
             }
         }
-    })
-    .map_err(|e| e.to_string())?;
-    events.iter().for_each(print_event);
-    if let Some(e) = werr {
-        return Err(e.to_string());
+        if n > 0 {
+            idle = std::time::Instant::now();
+        } else {
+            if idle.elapsed() > Duration::from_secs(30) {
+                return Err("Zeitüberschreitung beim Offline-Rendering".into());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
     let frames = writer.duration();
     writer.finalize().map_err(|e| e.to_string())?;
@@ -339,13 +419,42 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
+fn print_playlist(session: &Session, id: PlaylistId) {
+    let Some(list) = session.playlists.get(id) else {
+        return;
+    };
+    let playing = session.now_playing().map(|n| n.0.entry);
+    println!();
+    for (i, e) in list.entries().iter().enumerate() {
+        let mark = if Some(e.id) == playing { "▶" } else { " " };
+        let q = session
+            .nav
+            .queue_position(ItemRef {
+                playlist: id,
+                entry: e.id,
+            })
+            .map(|q| format!("[{q}] "))
+            .unwrap_or_default();
+        let dur = e.duration.map(fmt_time).unwrap_or_default();
+        println!("{mark}{:>4}. {q}{}  {dur}", i + 1, e.display_name());
+    }
+    let mode = session.nav.mode();
+    println!(
+        "  {} Einträge, {}  ·  Wiederholen: {:?}  ·  Zufall: {}",
+        list.len(),
+        fmt_time(list.total_duration()),
+        mode.repeat,
+        if mode.shuffle { "an" } else { "aus" }
+    );
+}
+
 fn run_play(args: &Args) -> Result<(), String> {
     let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
     println!("Ausgabe: {}", player.output_spec());
-    player.set_dsp(args.dsp);
-    player.set_playback(args.playback);
-    player.set_volume(args.volume);
-    player.load(args.files.clone());
+    let (mut session, list_id) = build_session(args, player)?;
+    if !session.play() {
+        return Err("nichts abspielbar".into());
+    }
 
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
@@ -357,50 +466,113 @@ fn run_play(args: &Args) -> Result<(), String> {
         }
     });
 
-    let mut state = PlayerState::Stopped;
     loop {
         while let Ok(line) = rx.try_recv() {
             let mut parts = line.split_whitespace();
             match parts.next() {
                 Some("q") => return Ok(()),
-                Some("p") => {
-                    if state == PlayerState::Playing {
-                        player.pause()
-                    } else {
-                        player.play()
+                Some("p") => session.toggle_pause(),
+                Some("n") => {
+                    session.next_track();
+                }
+                Some("b") => {
+                    session.previous_track();
+                }
+                Some("j") => {
+                    let n = parts.next().and_then(|v| v.parse::<usize>().ok());
+                    let entry = n.and_then(|n| {
+                        session
+                            .playlists
+                            .get(list_id)?
+                            .entries()
+                            .get(n.checked_sub(1)?)
+                            .map(|e| e.id)
+                    });
+                    match entry {
+                        Some(entry) => {
+                            session.play_item(ItemRef {
+                                playlist: list_id,
+                                entry,
+                            });
+                        }
+                        None => eprintln!("j NUMMER (siehe l)"),
                     }
                 }
-                Some("n") => player.next(),
                 Some("s") => match parts.next().and_then(|v| v.parse::<f64>().ok()) {
-                    Some(sec) if sec >= 0.0 => player.seek(Duration::from_secs_f64(sec)),
+                    Some(sec) if sec >= 0.0 => session.seek(Duration::from_secs_f64(sec)),
                     _ => eprintln!("s SEKUNDEN"),
                 },
-                Some("+") => player.set_volume((player.volume() + 0.1).min(1.0)),
-                Some("-") => player.set_volume((player.volume() - 0.1).max(0.0)),
+                Some("+") => {
+                    let p = session.player();
+                    p.set_volume((p.volume() + 0.1).min(1.0))
+                }
+                Some("-") => {
+                    let p = session.player();
+                    p.set_volume((p.volume() - 0.1).max(0.0))
+                }
+                Some("l") => print_playlist(&session, list_id),
+                Some("r") => {
+                    let mut m = session.nav.mode();
+                    m.repeat = match m.repeat {
+                        Repeat::Off => Repeat::Playlist,
+                        Repeat::Playlist => Repeat::Track,
+                        Repeat::Track => Repeat::Off,
+                    };
+                    session.nav.set_mode(m);
+                    session.refresh();
+                    println!("\nWiederholen: {:?}", m.repeat);
+                }
+                Some("z") => {
+                    let mut m = session.nav.mode();
+                    m.shuffle = !m.shuffle;
+                    session.nav.set_mode(m);
+                    session.refresh();
+                    println!("\nZufall: {}", if m.shuffle { "an" } else { "aus" });
+                }
+                Some("k") => {
+                    session.nav.stop_after_current = !session.nav.stop_after_current;
+                    session.refresh();
+                    println!(
+                        "\nNach diesem Titel anhalten: {}",
+                        if session.nav.stop_after_current {
+                            "ja"
+                        } else {
+                            "nein"
+                        }
+                    );
+                }
+                Some("m") if session.add_bookmark(None) => {
+                    let b = session.bookmarks.all().last().expect("eben angelegt");
+                    println!("\nLesezeichen: {} bei {}", b.name, fmt_time(b.position));
+                }
                 _ => {}
             }
         }
-        match player.events().recv_timeout(Duration::from_millis(50)) {
-            Ok(PlayerEvent::Position {
-                position, duration, ..
-            }) => {
-                let dur = duration.map(fmt_time).unwrap_or_else(|| "?".into());
-                print!(
-                    "\r  {} / {dur}  Lautstärke {:>3} %   ",
-                    fmt_time(position),
-                    (player.volume() * 100.0).round()
-                );
-                use std::io::Write;
-                let _ = std::io::stdout().flush();
+        while let Some(ev) = session.poll_one() {
+            match ev {
+                PlayerEvent::Position {
+                    position, duration, ..
+                } => {
+                    let dur = duration.map(fmt_time).unwrap_or_else(|| "?".into());
+                    let paused = if session.state() == PlayerState::Paused {
+                        "  (Pause)"
+                    } else {
+                        ""
+                    };
+                    print!(
+                        "\r  {} / {dur}  Lautstärke {:>3} %{paused}   ",
+                        fmt_time(position),
+                        (session.player().volume() * 100.0).round()
+                    );
+                    let _ = std::io::stdout().flush();
+                }
+                PlayerEvent::QueueFinished => {
+                    println!();
+                    return Ok(());
+                }
+                ev => print_event(&ev, &session),
             }
-            Ok(PlayerEvent::StateChanged(s)) => state = s,
-            Ok(PlayerEvent::QueueFinished) => {
-                println!();
-                return Ok(());
-            }
-            Ok(ev) => print_event(&ev),
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
         }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }

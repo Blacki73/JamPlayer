@@ -1,0 +1,17 @@
+[package]
+name = "jam-session"
+description = "Wiedergabesitzung: Player, Playlists, Reihenfolge, Lesezeichen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+jam-core = { path = "../jam-core" }
+jam-audio = { path = "../jam-audio" }
+jam-playlist = { path = "../jam-playlist" }
+encoding_rs = "0.8"
+
+[dev-dependencies]
+hound = "3.5"

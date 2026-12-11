@@ -50,6 +50,7 @@ Die Engine muss außerdem **unkompilierte** Skripte und Ausdrücke (ACS3/ACS4) u
 apps/jamplayer ─┬─ jam-skin-engine ── jam-skin-format
                 ├─ jam-render (Fenster, 2D, Eingabe)
                 ├─ jam-audio ── jam-dsp
+                ├─ jam-session ── jam-audio, jam-playlist (Wiedergabesitzung)
                 ├─ jam-playlist ── jam-tags
                 ├─ jam-library
                 ├─ jam-net, jam-tools, jam-plugin-api

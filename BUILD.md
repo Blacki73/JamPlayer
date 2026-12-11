@@ -46,12 +46,16 @@ Containern) startet man es mit `APPIMAGE_EXTRACT_AND_RUN=1`.
 das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut daraufhin beide
 Pakete und hängt sie an ein GitHub-Release.
 
-## Player über die Kommandozeile (Phase 1)
+## Player über die Kommandozeile
 
 ```
-jamplayer DATEI...                          # Wiedergabe auf dem Standardgerät
+jamplayer EINGABE...                        # Dateien, Ordner, Playlists (.m3u/.pls/.xspf/.cue)
+jamplayer --shuffle --repeat all ~/Musik    # Wiedergabemodi
+jamplayer --save-playlist l.m3u8 ~/Musik    # zusammengestellte Playlist speichern
 jamplayer --list-devices                    # Geräte auflisten
 jamplayer --device ID DATEI...              # bestimmtes Gerät
 jamplayer --render aus.wav [--rate 48000] DATEI...   # ohne Gerät rendern (z. B. in Containern)
 ```
-Während der Wiedergabe: `p` Pause, `n` nächster Titel, `s 42` springen, `+`/`-` Lautstärke, `q` Ende.
+Während der Wiedergabe: `p` Pause, `n`/`b` nächster/vorheriger Titel, `j 3` Titel 3, `s 42`
+springen, `+`/`-` Lautstärke, `l` Playlist, `r` Wiederholmodus, `z` Zufall, `k` nach diesem Titel
+anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.

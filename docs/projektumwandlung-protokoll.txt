@@ -282,3 +282,41 @@ Lösung:     converter_for() in seek(); Kanaleinstellungen lösen Neuberechnung 
             Prüfung (assert), wie in den übrigen Schritten.
 Tests:      channel_settings_survive_seek, channel_change_applies_immediately (beide ohne
             Korrektur rot, mit Korrektur grün); Engine-Tests 10× stabil; make ci grün.
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 3, Schritt B: Abschnitte, Wiedergabemodi, Sitzung · BUG-002
+----------------------------------------------------------------------
+Vorher gelesen: BUGS.md (BUG-001 behoben), Protokoll.
+Lösung:     jam-core: TrackSource (Datei + Abschnitt + Kennung), TrackInfo.start/end/tag,
+            AudioSpec::nearest_frame, PlayerEvent::TrackOpened (Decoder hat Titel übernommen),
+            TrackError.tag.
+            jam-audio: Abschnittswiedergabe (Start per FileDecoder::seek_frame exakt, Ende auf
+            das Frame genau), Position/Dauer relativ zum Abschnitt, Player::set_queue,
+            load/enqueue für Pfade oder TrackSource.
+            jam-playlist: Navigator (Wiederholen aus/Titel/Playlist, Zufall in Runden, Verlauf
+            für Zurück, Warteschlange mit Vorrang, nach Titel/Warteschlange anhalten,
+            Vorabfrage = spätere Weiterschaltung), Bookmarks; Entry.cue_sheet: CUE-Titel werden
+            in M3U/PLS/XSPF als Verweis auf das Sheet exportiert und beim Lesen wieder aufgelöst.
+            Neues Crate jam-session: Session verbindet Player, Playlists, Navigator, Lesezeichen;
+            hält der Engine genau einen Titel voraus. Navigation folgt dem Decoder (TrackOpened),
+            Anzeige dem hörbaren Titel (TrackStarted); Benutzeraktionen gleichen vorher ab.
+            Sammeln von Eingaben (Ordner rekursiv, natürlich sortiert; CUE ersetzt Abbilddatei).
+            jamplayer: Ordner/Playlists/CUE als Eingabe, --shuffle, --repeat, --codepage,
+            --save-playlist; Tasten b, j, l, r, z, k, m.
+BUG-002:    Nachträglich eingereihter Titel startete nicht, wenn der Decoder schon fertig war
+            (seit Phase 1). Behoben (resume_queue), Test vorher rot. Details: BUGS.md.
+Entwurfsfehler unterwegs (nicht committet): Sitzung setzte die Navigation beim hörbaren Titel
+            zurück, obwohl der Decoder schon weiter war → Titel doppelt; Lösung: TrackOpened.
+            Wettlauf bei sehr kurzem Titel vor fehlerhaftem Titel (Engine fertig, bevor der
+            Nachfolger kam) → Sitzung setzt fort und unterdrückt die Ende-Meldung.
+Bekannt:    Wird ein CUE-Titel zwischen andere Einträge verschoben, exportieren M3U/PLS/XSPF
+            jeweils das ganze Sheet (Formate kennen keine Abschnitte). Zurück im Zufallsmodus
+            kann einen nur vorgelesenen (nie hörbaren) Titel im Verlauf enthalten.
+Komponent.: crates/jam-core, jam-audio, jam-playlist, jam-session (neu), apps/jamplayer, Doku.
+Tests:      make ci + make test-formats grün. Neu: Abschnitte bit-genau aneinandergereiht (WAV
+            und FLAC mit CUE-Zeiten), Sprung im Abschnitt, fehlerhafter Abschnitt, späte
+            Einreihung, 5 Navigator-Tests, CUE-Export-Round-Trip, 5 Sitzungstests (lückenlos mit
+            kurzen Titeln, Titel-Wiederholung lückenlos, Warteschlange + Anhalten, fehlerhafter
+            Eintrag, Weiter/Zurück/Lesezeichen, Ordner mit CUE). jam-audio + jam-session 20×
+            stabil. CLI-Praxistest: Ordner mit CUE → Playlist speichern → wieder laden (4 s,
+            richtige Titel).

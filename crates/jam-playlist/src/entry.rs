@@ -56,6 +56,8 @@ pub struct Entry {
     pub date: Option<String>,
     pub track_number: Option<u32>,
     pub duration: Option<Duration>,
+    /// CUE-Sheet, aus dem der Eintrag stammt (für den Export in Formate ohne Abschnitte).
+    pub cue_sheet: Option<PathBuf>,
 }
 
 impl Entry {

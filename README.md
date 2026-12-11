@@ -9,7 +9,8 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Phase 1 – Audio-Kern** (Wiedergabe über die Kommandozeile, noch ohne Oberfläche). Plan: [docs/PLAN.md](docs/PLAN.md) ·
+Status: **Phase 3 – Playlists** (Wiedergabe mit Playlists, DSP und Wiedergabemodi über die
+Kommandozeile, noch ohne Skin-Oberfläche). Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
 Build: [BUILD.md](BUILD.md)
 
@@ -22,7 +23,8 @@ crates/jam-core        Typen, Ereignisbus, Konfiguration
 crates/jam-audio       Decoder, Pipeline, Ausgabe
 crates/jam-dsp         EQ, Effekte, ReplayGain, Crossfade
 crates/jam-tags        Tags & Cover
-crates/jam-playlist    Playlists, Queue, CUE, Playlist-Formate
+crates/jam-playlist    Playlists, Wiedergabereihenfolge, Queue, CUE, Playlist-Formate
+crates/jam-session     Wiedergabesitzung (Player + Playlists + Navigation)
 crates/jam-library     Musikbibliothek
 crates/jam-skin-format Skin-Container (Cleanroom)
 crates/jam-skin-engine Skin-Objektmodell, Provider, Bindings, Skripte

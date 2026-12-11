@@ -8,7 +8,8 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Formate über symphonia: MP1/2/3, AAC-LC (M4A/M4B/ADTS), ALAC, FLAC, Ogg Vorbis, WAV, AIFF, CAF, MKA/WebM (mit diesen Codecs) | 1 | ☑ (MP3, FLAC, Vorbis, WAV automatisch getestet) |
 | Formate offen: OPUS, SPX, HE-AAC/AAC+, APE, WV, MPC, TTA, TAK, OFR, WMA, AC3, DTS, DSF/DFF, AA3/AT3/OMA, MIDI/RMI | 9 | ☐ |
 | Tracker: MOD, XM, IT, S3M, MTM, UMX, MO3, MDZ/ITZ/S3Z/XMZ | 9 | ☐ |
-| Audio-CD (CDA), CUE-Sheets | 1/8 | ☐ |
+| CUE-Sheets | 3 | ☑ |
+| Audio-CD (CDA) | 8 | ☐ |
 | 32-Bit-Float-Pipeline, Resampling auf Geräterate (FFT, rubato) | 1 | ☑ |
 | 64-Bit-Pipeline, bis 768 kHz, Ausgabe in Quellrate (bit-perfect) | 2 | ☐ |
 | Ausgabe ALSA (über deren Plugins auch PipeWire/PulseAudio), Geräteauswahl | 1 | ◐ (Echtzeit auf echter Hardware noch ungetestet) |
@@ -31,7 +32,10 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Mehrere Playlists (anlegen, umbenennen, duplizieren, verschieben), Sperren, Sortieren (natürlich), Mischen, Duplikate/fehlende entfernen | 3 | ☑ (Modell) |
 | Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ☐ (Vorlagensyntax braucht Spec) |
 | Suche (in einer und über alle Playlists) | 3 | ☑ |
-| Warteschlange, Lesezeichen | 3 | ☐ |
+| Warteschlange (mit „nach Warteschlange anhalten“), Lesezeichen, „nach diesem Titel anhalten“ | 3 | ☑ |
+| Wiedergabemodi: Wiederholen (aus/Titel/Playlist), Zufall in Runden, Zurück über Verlauf | 3 | ☑ |
+| CUE-Titel abspielen (sampelgenaue Abschnitte, lückenlos), Export als Verweis auf das Sheet | 3 | ☑ |
+| Ordner rekursiv hinzufügen (CUE-Sheets ersetzen ihre Abbilddatei) | 3 | ☑ |
 | Import/Export M3U/M3U8/PLS/XSPF, Import CUE (Codepage-Fallback, relative Pfade) | 3 | ☑ |
 | AIMP-Playlist-Format (AIMPPL4) | 3 | ☐ (braucht Spec aus eigenen Beispieldateien) |
 | Musikbibliothek, Statistik, Bewertung, Auto-Bewertung | 7 | ☐ |

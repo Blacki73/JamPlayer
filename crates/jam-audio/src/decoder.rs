@@ -108,6 +108,9 @@ impl FileDecoder {
             album: None,
             replay_gain: ReplayGain::default(),
             channel_layout,
+            start: Duration::ZERO,
+            end: None,
+            tag: 0,
         };
         read_tags(format.as_mut(), &mut info);
 
@@ -170,6 +173,22 @@ impl FileDecoder {
     }
 
     /// Springt sample-genau an `pos`. Gibt die erreichte Position zurück.
+    /// Springt exakt zu Frame `target` (Ausgabe beginnt genau dort). Liefert das erreichte Frame
+    /// (nur größer als `target`, wenn das Format nicht genauer suchen kann).
+    pub fn seek_frame(&mut self, target: u64) -> Result<u64> {
+        let rate = f64::from(self.spec.sample_rate);
+        // knapp davor zielen, Rest exakt überspringen
+        let t = (target as f64 - 0.5).max(0.0) / rate;
+        let reached = self.seek(Duration::from_secs_f64(t))?;
+        let reached = (reached.as_secs_f64() * rate).round() as u64;
+        if reached < target {
+            self.skip_frames += target - reached;
+            Ok(target)
+        } else {
+            Ok(reached)
+        }
+    }
+
     pub fn seek(&mut self, pos: Duration) -> Result<Duration> {
         let time = Time::try_from_secs_f64(pos.as_secs_f64())
             .ok_or_else(|| AudioError::Decode("ungültige Zielposition".into()))?;

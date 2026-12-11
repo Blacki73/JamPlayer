@@ -650,3 +650,102 @@ fn channel_change_applies_immediately() {
     let f = &buf[buf.len() - 2..];
     assert!(f[0] < 0.0 && f[1] > 0.0, "sofort getauscht: {f:?}");
 }
+
+fn section(path: &Path, start: usize, end: Option<usize>, tag: u64) -> jam_core::TrackSource {
+    // Grenzen absichtlich über Duration (ungerade Nanosekunden) angeben
+    let d = |f: usize| Duration::from_nanos(f as u64 * 1_000_000_000 / 44_100);
+    jam_core::TrackSource {
+        path: path.to_path_buf(),
+        start: d(start),
+        end: end.map(d),
+        tag,
+    }
+}
+
+#[test]
+fn sections_concatenate_bit_exact() {
+    let dir = TempDir::new("sections");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 30_000, ramp(0));
+    let (player, mut pipe) = exact(CD);
+    player.load([
+        section(&a, 0, Some(10_007), 1),
+        section(&a, 10_007, Some(20_011), 2),
+        section(&a, 20_011, None, 3),
+    ]);
+    let (out, events) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(30_000, 0));
+    let started: Vec<(u64, Option<Duration>, Duration)> = events
+        .iter()
+        .filter_map(|e| match e {
+            PlayerEvent::TrackStarted(i) => Some((i.tag, i.duration, i.start)),
+            _ => None,
+        })
+        .collect();
+    let d = |f: u64| CD.duration_of_frames(f);
+    assert_eq!(started.len(), 3);
+    assert_eq!((started[0].0, started[0].1), (1, Some(d(10_007))));
+    assert_eq!((started[1].0, started[1].1), (2, Some(d(10_004))));
+    assert_eq!((started[2].0, started[2].1), (3, Some(d(9_989))));
+}
+
+#[test]
+fn seek_inside_section_is_relative() {
+    let dir = TempDir::new("secseek");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 40_000, ramp(0));
+    let (player, mut pipe) = exact(CD);
+    player.load([section(&a, 10_000, Some(30_000), 7)]);
+    player.seek(CD.duration_of_frames(5_000));
+    let (out, events) = render_all(&player, &mut pipe);
+    // Ende: genau bis Frame 30 000 der Datei
+    let want = expected(30_000, 0);
+    assert_eq!(&out[out.len() - 2 * 15_000..], &want[2 * 15_000..]);
+    for e in &events {
+        if let PlayerEvent::Position {
+            position, duration, ..
+        } = e
+        {
+            assert_eq!(*duration, Some(CD.duration_of_frames(20_000)));
+            assert!(*position <= CD.duration_of_frames(20_000), "{position:?}");
+        }
+    }
+    // Sprung hinter das Abschnittsende → fertig
+    let (player, mut pipe) = exact(CD);
+    player.load([section(&a, 10_000, Some(30_000), 7)]);
+    player.seek(CD.duration_of_frames(25_000));
+    let (_, events) = render_all(&player, &mut pipe);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, PlayerEvent::QueueFinished)));
+}
+
+#[test]
+fn bad_section_reports_tag_and_continues() {
+    let dir = TempDir::new("badsec");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 3000, ramp(0));
+    let (player, mut pipe) = exact(CD);
+    player.load([section(&a, 2000, Some(1000), 41), section(&a, 0, None, 42)]);
+    let (out, events) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(3000, 0));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, PlayerEvent::TrackError { tag: 41, .. })));
+}
+
+#[test]
+fn late_enqueue_after_decoder_finished_still_plays() {
+    let dir = TempDir::new("late");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    write_wav16(&a, CD, 2000, ramp(0));
+    write_wav16(&b, CD, 3000, ramp(2000));
+    let (player, mut pipe) = exact(CD);
+    player.load(vec![a]);
+    // a ist kürzer als der Puffer: nach sync ist er komplett dekodiert, aber nicht ausgegeben
+    player.sync();
+    std::thread::sleep(Duration::from_millis(50));
+    player.enqueue(vec![b]);
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(5000, 0), "lückenlos angehängt");
+}

@@ -251,3 +251,37 @@ fn flac_replay_gain_tags_are_read_and_applied() {
     assert_eq!(rendered.len(), want.len());
     assert!(max_err < 1e-6, "Abweichung {max_err}");
 }
+
+/// CUE-artige Abschnitte (Zeiten in 1/75 s) einer FLAC-Datei ergeben aneinandergereiht
+/// bit-genau die ganze Datei – prüft das exakte Springen per Seektabelle.
+#[test]
+#[ignore = "braucht flac (make test-formats)"]
+fn flac_cue_sections_bit_exact() {
+    let dir = TempDir::new("cue");
+    let wav = dir.path("cd.wav");
+    let frames = 44_100 * 10;
+    write_wav(&wav, frames, 0);
+    let flac = to_flac(&wav);
+    let cue = |f: u64| Duration::from_nanos(f * 1_000_000_000 / 75);
+    let bounds = [0u64, 150, 337, 601];
+    let mut sources = Vec::new();
+    for (i, b) in bounds.iter().enumerate() {
+        sources.push(jam_core::TrackSource {
+            path: flac.clone(),
+            start: cue(*b),
+            end: bounds.get(i + 1).map(|e| cue(*e)),
+            tag: i as u64,
+        });
+    }
+    let (player, mut pipe) = exact(CD);
+    player.load(sources);
+    let mut out = Vec::new();
+    render_until_finished(&player, &mut pipe, Duration::from_secs(30), |s| {
+        out.extend_from_slice(s)
+    })
+    .unwrap();
+    assert_eq!(out.len(), frames * 2);
+    let want = reference(frames, 0);
+    let first_diff = out.iter().zip(&want).position(|(a, b)| a != b);
+    assert_eq!(first_diff, None, "Abweichung ab Sample {first_diff:?}");
+}

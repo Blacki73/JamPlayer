@@ -12,3 +12,6 @@ jam-core = { path = "../../crates/jam-core" }
 jam-audio = { path = "../../crates/jam-audio" }
 jam-dsp = { path = "../../crates/jam-dsp" }
 hound = "3.5"
+jam-playlist = { path = "../../crates/jam-playlist" }
+jam-session = { path = "../../crates/jam-session" }
+encoding_rs = "0.8"

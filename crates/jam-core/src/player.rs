@@ -15,6 +15,12 @@ pub enum PlayerState {
 /// Ereignisse, die die Wiedergabe-Engine an die Oberfläche meldet.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
+    /// Der Decoder hat den Titel geöffnet und liest ihn (bis zu einer Pufferlänge, bevor er
+    /// hörbar wird). Ab hier ist er für den Übergang fest eingeplant.
+    TrackOpened {
+        track: TrackId,
+        tag: u64,
+    },
     /// Der Titel ist ab jetzt hörbar (Zeitpunkt der Ausgabe, nicht der Dekodierung).
     TrackStarted(TrackInfo),
     /// Aktuelle Wiedergabeposition des hörbaren Titels.
@@ -27,6 +33,8 @@ pub enum PlayerEvent {
     /// Ein Titel konnte nicht geöffnet oder dekodiert werden; die Wiedergabe geht mit dem nächsten weiter.
     TrackError {
         path: PathBuf,
+        /// [`crate::TrackSource::tag`] der fehlerhaften Quelle (0, wenn unbekannt).
+        tag: u64,
         message: String,
     },
     /// Alle Titel der Warteschlange wurden vollständig ausgegeben.

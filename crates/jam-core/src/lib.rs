@@ -14,4 +14,4 @@ pub use playback::{
     PlaybackSettings, ReplayGain, ReplayGainMode, ReplayGainSettings, SilenceSettings,
 };
 pub use player::{PlayerEvent, PlayerState};
-pub use track::{TrackId, TrackInfo};
+pub use track::{TrackId, TrackInfo, TrackSource};

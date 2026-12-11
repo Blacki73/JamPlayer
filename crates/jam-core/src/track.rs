@@ -24,9 +24,58 @@ pub struct TrackInfo {
     pub replay_gain: ReplayGain,
     /// Lautsprecherbelegung der Quelle (Reihenfolge der Kanäle).
     pub channel_layout: Vec<crate::Speaker>,
+    /// Beginn des abgespielten Abschnitts in der Datei (0 = ganze Datei).
+    pub start: Duration,
+    /// Ende des Abschnitts (`None` = Dateiende).
+    pub end: Option<Duration>,
+    /// Kennung des Aufrufers aus [`TrackSource::tag`].
+    pub tag: u64,
+}
+
+/// Was abgespielt werden soll: eine Datei oder ein Abschnitt daraus (z. B. CUE-Titel).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TrackSource {
+    pub path: PathBuf,
+    pub start: Duration,
+    pub end: Option<Duration>,
+    /// Frei wählbare Kennung (z. B. Playlist-Eintrag); kommt in [`TrackInfo::tag`] zurück.
+    pub tag: u64,
+}
+
+impl TrackSource {
+    pub fn file(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            start: Duration::ZERO,
+            end: None,
+            tag: 0,
+        }
+    }
+}
+
+impl From<PathBuf> for TrackSource {
+    fn from(path: PathBuf) -> Self {
+        Self::file(path)
+    }
+}
+
+impl From<&std::path::Path> for TrackSource {
+    fn from(path: &std::path::Path) -> Self {
+        Self::file(path)
+    }
 }
 
 impl TrackInfo {
+    /// Quelle, aus der dieser Titel geöffnet wurde.
+    pub fn source(&self) -> TrackSource {
+        TrackSource {
+            path: self.path.clone(),
+            start: self.start,
+            end: self.end,
+            tag: self.tag,
+        }
+    }
+
     /// Anzeigename: „Interpret – Titel“, sonst der Dateiname.
     pub fn display_name(&self) -> String {
         match (&self.artist, &self.title) {

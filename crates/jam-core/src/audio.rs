@@ -36,6 +36,12 @@ impl AudioSpec {
     }
 
     /// Anzahl der Frames (abgerundet) für die Spieldauer.
+    /// Frame, das einer Zeit am nächsten liegt (für Abschnittsgrenzen: CUE-Zeiten werden so
+    /// exakt getroffen, obwohl `Duration` Nanosekunden abschneidet).
+    pub fn nearest_frame(&self, d: Duration) -> u64 {
+        ((d.as_nanos() * u128::from(self.sample_rate) + 500_000_000) / 1_000_000_000) as u64
+    }
+
     pub fn frames_of_duration(&self, d: Duration) -> u64 {
         (d.as_nanos() * u128::from(self.sample_rate) / 1_000_000_000) as u64
     }
