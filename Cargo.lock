@@ -250,6 +250,9 @@ version = "0.0.1"
 [[package]]
 name = "jam-dsp"
 version = "0.0.1"
+dependencies = [
+ "rubato",
+]
 
 [[package]]
 name = "jam-library"

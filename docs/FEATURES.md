@@ -18,7 +18,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | 20-Band-EQ (31 Hz–22 kHz, ±15 dB, Vorverstärkung, Überlappungsausgleich), eigene Presets | 2 | ☑ (Bandraster/Bereich des Originals [UNBESTÄTIGT]) |
 | Import von EQ-Presets des Originals, Auto-EQ | 2/6 | ☐ (Dateiformat braucht Spec) |
 | Effekte: Reverb, Flanger, Chorus, Echo, Bass, Enhancer, Voice Remover (sofort wirksam) | 2 | ☑ (Parameterbereiche [UNBESTÄTIGT]) |
-| Effekte: Pitch, Tempo, Speed | 2 | ☐ |
+| Effekte: Tempo (WSOLA), Tonhöhe (±12 Halbtöne), Geschwindigkeit, sofort wirksam | 2 | ☑ (Bereiche [UNBESTÄTIGT]) |
 | Lautstärke-Kennlinien linear / logarithmisch / Loudness, gleitende Änderung, Begrenzer | 2 | ☑ |
 | ReplayGain (Titel/Album, Vorverstärkung, Ersatzwert, Übersteuerungsschutz per Peak), sofort wirksam | 2 | ☑ |
 | Peak-Normalisierung ohne Tags (Analyse der Datei) | 7/8 | ☐ (braucht Hintergrundanalyse) |

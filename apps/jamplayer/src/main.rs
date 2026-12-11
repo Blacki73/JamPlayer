@@ -32,6 +32,9 @@ Optionen:
   --skip-silence       Stille am Titelanfang und -ende entfernen
   --replaygain M       off | track | album
   --rg-preamp DB       Zusatzverstärkung für Titel mit ReplayGain-Tags
+  --tempo F            Tempo ohne Tonhöhenänderung (0.5–2.0)
+  --pitch HT           Tonhöhe in Halbtönen ohne Tempoänderung (−12–12)
+  --speed F            Geschwindigkeit, Tempo und Tonhöhe gemeinsam (0.5–2.0)
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -110,6 +113,18 @@ fn parse_args() -> Result<Option<Args>, String> {
                         "album" => ReplayGainMode::Album,
                         other => return Err(format!("--replaygain: unbekannt „{other}“")),
                     }
+            }
+            "--tempo" | "--pitch" | "--speed" => {
+                let name = s.clone();
+                let v: f32 = value(&name)?
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| format!("{name}: Zahl erwartet"))?;
+                match name.as_str() {
+                    "--tempo" => a.playback.tempo = v,
+                    "--pitch" => a.playback.pitch_semitones = v,
+                    _ => a.playback.speed = v,
+                }
             }
             "--rg-preamp" => {
                 a.playback.replay_gain.preamp_db =

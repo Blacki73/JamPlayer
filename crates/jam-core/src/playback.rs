@@ -108,6 +108,12 @@ pub struct PlaybackSettings {
     pub pause_fade_ms: u32,
     /// Kurzes Aus-/Einblenden bei Springen, Stopp und manuellem Titelwechsel gegen Knackser (ms).
     pub declick_ms: u32,
+    /// Tempo ohne Tonhöhenänderung (1.0 = normal, 0.5–2.0).
+    pub tempo: f32,
+    /// Tonhöhe in Halbtönen ohne Tempoänderung (−12 – +12).
+    pub pitch_semitones: f32,
+    /// Geschwindigkeit, Tempo und Tonhöhe gemeinsam (1.0 = normal, 0.5–2.0).
+    pub speed: f32,
 }
 
 impl Default for PlaybackSettings {
@@ -119,6 +125,9 @@ impl Default for PlaybackSettings {
             gap_ms: 0,
             pause_fade_ms: 15,
             declick_ms: 5,
+            tempo: 1.0,
+            pitch_semitones: 0.0,
+            speed: 1.0,
         }
     }
 }
@@ -140,7 +149,19 @@ impl PlaybackSettings {
         gap_ms: 0,
         pause_fade_ms: 0,
         declick_ms: 0,
+        tempo: 1.0,
+        pitch_semitones: 0.0,
+        speed: 1.0,
     };
+
+    fn stretch_key(&self) -> (f32, f32, f32) {
+        (self.tempo, self.pitch_semitones, self.speed)
+    }
+
+    /// Unterscheiden sich Tempo, Tonhöhe oder Geschwindigkeit?
+    pub fn stretch_differs(&self, other: &PlaybackSettings) -> bool {
+        self.stretch_key() != other.stretch_key()
+    }
 }
 
 #[cfg(test)]

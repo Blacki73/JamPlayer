@@ -10,6 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use jam_core::{AudioSpec, PlaybackSettings, PlayerEvent, PlayerState, TrackId, TrackInfo};
+use jam_dsp::stretch::TempoPitch;
 use jam_dsp::{DspDesign, DspSettings};
 
 use crate::convert::Converter;
@@ -217,6 +218,15 @@ struct Mark {
     info: TrackInfo,
     offset: Duration,
     announce: bool,
+    /// Wiedergabefaktor (Tempo · Geschwindigkeit) für die Positionsberechnung.
+    rate: f64,
+}
+
+impl Mark {
+    fn position(&self, spec: AudioSpec, consumed: u64) -> Duration {
+        let frames = spec.frames_of(consumed.saturating_sub(self.at));
+        self.offset + spec.duration_of_frames(frames).mul_f64(self.rate)
+    }
 }
 
 struct Engine {
@@ -231,9 +241,11 @@ struct Engine {
     decoding: Option<Decoding>,
     converter: Option<Converter>,
     shaper: Option<TrackShaper>,
+    stretch: Option<TempoPitch>,
     xfade: Crossfader,
     decoded: Vec<f32>,
     converted: Vec<f32>,
+    stretched: Vec<f32>,
     shaped: Vec<f32>,
     pending: Vec<f32>,
     pending_pos: usize,
@@ -268,8 +280,10 @@ impl Engine {
             decoding: None,
             converter: None,
             shaper: None,
+            stretch: None,
             decoded: Vec::new(),
             converted: Vec::new(),
+            stretched: Vec::new(),
             shaped: Vec::new(),
             pending: Vec::new(),
             pending_pos: 0,
@@ -368,7 +382,8 @@ impl Engine {
             }
             Command::Seek(pos) => self.seek(pos),
             Command::SetPlayback(s) => {
-                let rg_changed = s.replay_gain != self.settings.replay_gain;
+                let rg_changed =
+                    s.replay_gain != self.settings.replay_gain || s.stretch_differs(&self.settings);
                 self.settings = s;
                 self.xfade
                     .set_len(Self::ms_samples(self.spec, s.crossfade_ms));
@@ -400,6 +415,7 @@ impl Engine {
         self.audible = None;
         self.converter = None;
         self.shaper = None;
+        self.stretch = None;
         self.xfade.clear();
         self.shared
             .discard_until
@@ -455,17 +471,56 @@ impl Engine {
         self.written + (self.pending.len() - self.pending_pos) as u64
     }
 
-    /// Schickt konvertierte Daten durch Shaper (Verstärkung, Stille) und Überblendung.
+    fn current_rate(&self) -> f64 {
+        if self.stretch.is_some() {
+            TempoPitch::rate(self.settings.tempo, self.settings.speed)
+        } else {
+            1.0
+        }
+    }
+
+    fn ensure_stretch(&mut self) {
+        let s = &self.settings;
+        if self.stretch.is_none() && !TempoPitch::is_neutral(s.tempo, s.pitch_semitones, s.speed) {
+            self.stretch = Some(TempoPitch::new(
+                self.spec.sample_rate as f32,
+                self.ch,
+                s.tempo,
+                s.pitch_semitones,
+                s.speed,
+            ));
+        }
+    }
+
+    /// Schickt konvertierte Daten durch Tempo/Tonhöhe, Shaper (Verstärkung, Stille) und
+    /// Überblendung.
     fn emit_converted(&mut self) {
         if self.converted.is_empty() {
             return;
         }
+        let mut buf = std::mem::take(&mut self.converted);
+        if let Some(st) = self.stretch.as_mut() {
+            let mut out = std::mem::take(&mut self.stretched);
+            out.clear();
+            st.process(&buf, &mut out);
+            self.emit_shaped(&mut out);
+            self.stretched = out;
+        } else {
+            self.emit_shaped(&mut buf);
+        }
+        buf.clear();
+        self.converted = buf;
+    }
+
+    fn emit_shaped(&mut self, buf: &mut [f32]) {
+        if buf.is_empty() {
+            return;
+        }
         self.shaped.clear();
         match self.shaper.as_mut() {
-            Some(sh) => sh.process(&mut self.converted, &mut self.shaped),
-            None => self.shaped.extend_from_slice(&self.converted),
+            Some(sh) => sh.process(buf, &mut self.shaped),
+            None => self.shaped.extend_from_slice(buf),
         }
-        self.converted.clear();
         self.xfade.push(&mut self.shaped, &mut self.pending);
     }
 
@@ -495,6 +550,13 @@ impl Engine {
             }
             self.emit_converted();
             self.converter = None;
+        }
+        if next.is_none() {
+            if let Some(mut st) = self.stretch.take() {
+                let mut tail = Vec::new();
+                st.flush(&mut tail);
+                self.emit_shaped(&mut tail);
+            }
         }
         if let Some(sh) = self.shaper.as_mut() {
             sh.finish();
@@ -529,11 +591,13 @@ impl Engine {
             }
         }
         self.shaper = Some(self.new_shaper(&d.info, true));
+        self.ensure_stretch();
         self.marks.push_back(Mark {
             at: self.write_head(),
             info: d.info.clone(),
             offset: Duration::ZERO,
             announce: true,
+            rate: self.current_rate(),
         });
         self.decoding = Some(d);
     }
@@ -542,8 +606,7 @@ impl Engine {
     fn audible_position(&self) -> Option<Duration> {
         let a = self.audible.as_ref()?;
         let consumed = self.shared.consumed.load(Ordering::Acquire);
-        let frames = self.spec.frames_of(consumed.saturating_sub(a.at));
-        Some(a.offset + self.spec.duration_of_frames(frames))
+        Some(a.position(self.spec, consumed))
     }
 
     fn seek(&mut self, pos: Duration) {
@@ -569,11 +632,13 @@ impl Engine {
                 let info = d.info.clone();
                 self.converter = Converter::new(d.dec.spec(), self.spec).ok();
                 self.shaper = Some(self.new_shaper(&info, false));
+                self.ensure_stretch();
                 self.marks.push_back(Mark {
                     at: self.written,
                     info,
                     offset: reached,
                     announce: !was_audible,
+                    rate: self.current_rate(),
                 });
                 self.last_position = Instant::now() - POSITION_INTERVAL;
             }
@@ -664,8 +729,7 @@ impl Engine {
             if self.state == PlayerState::Playing
                 && self.last_position.elapsed() >= POSITION_INTERVAL
             {
-                let frames = self.spec.frames_of(consumed.saturating_sub(a.at));
-                let mut position = a.offset + self.spec.duration_of_frames(frames);
+                let mut position = a.position(self.spec, consumed);
                 if let Some(d) = a.info.duration {
                     position = position.min(d);
                 }

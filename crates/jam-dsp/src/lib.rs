@@ -8,6 +8,7 @@ pub mod effects;
 pub mod eq;
 pub mod limiter;
 pub mod settings;
+pub mod stretch;
 pub mod volume;
 
 pub use chain::{DspChain, DspDesign};

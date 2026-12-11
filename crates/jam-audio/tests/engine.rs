@@ -509,3 +509,50 @@ fn seek_declicks_without_jumps() {
     assert!(max_jump < 0.01, "größter Sprung {max_jump}");
     assert!(left.last().unwrap() > &0.8, "neue Position erreicht");
 }
+
+#[test]
+fn tempo_shortens_output_and_scales_position() {
+    let dir = TempDir::new("tempo");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 44_100 * 2, |i, _| {
+        ((i as f32 * std::f32::consts::TAU * 440.0 / 44_100.0).sin() * 10_000.0) as i16
+    });
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        tempo: 2.0,
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a]);
+    let (out, events) = render_all(&player, &mut pipe);
+    assert_eq!(out.len(), 44_100 * 2, "2 s bei Tempo 2 → 1 s");
+    let last_pos = events
+        .iter()
+        .rev()
+        .filter_map(|e| match e {
+            PlayerEvent::Position { position, .. } => Some(*position),
+            _ => None,
+        })
+        .next()
+        .unwrap_or_default();
+    // Position läuft in Titelzeit (doppelt so schnell wie die Ausgabe)
+    assert!(
+        last_pos > Duration::from_millis(1000),
+        "Position {last_pos:?}"
+    );
+}
+
+#[test]
+fn neutral_tempo_stays_bit_exact_after_change_back() {
+    let dir = TempDir::new("tempo0");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 3000, ramp(0));
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        pitch_semitones: 3.0,
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.set_playback(jam_core::PlaybackSettings::EXACT);
+    player.load(vec![a]);
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(3000, 0));
+}
