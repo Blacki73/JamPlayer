@@ -8,6 +8,8 @@ Verbindliche Projektregeln stehen in **AGENT.md** – zuerst lesen.
 - Vor Fehlerbehebungen und größeren Änderungen `BUGS.md` lesen und pflegen.
 - Vor Änderungen `docs/projektumwandlung-protokoll.txt` lesen, danach Eintrag ergänzen.
 - Installierte Systempakete im `Containerfile` nachtragen.
+- Git: Agenten dürfen nur committen, Branches anlegen und Versions-Tags (`v<version>`) setzen.
+  **Nicht pushen** (auch keine Tags) – das macht der Projektinhaber.
 
 ## Cleanroom (nicht verhandelbar, siehe `docs/cleanroom/PROCESS.md`)
 - **Kein Reverse Engineering der AIMP-Programmdateien** (EXE/DLL/Plugins/Skin-Editor): kein Disassemblieren,

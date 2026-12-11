@@ -76,3 +76,9 @@ Entscheid.: Projektinhaber bestätigt: Skin-Dateien (ACS3/4/5) inkl. kompilierte
             dürfen als Daten analysiert werden. AIMP-Programmdateien bleiben ausgeschlossen.
 Geändert:   docs/cleanroom/PROCESS.md (Erlaubt-Liste), docs/PLAN.md §6.
 Tests:      entfällt (nur Doku).
+
+----------------------------------------------------------------------
+2026-12-11 · Git-Regel
+----------------------------------------------------------------------
+Entscheid.: Agenten dürfen nur committen, Branches anlegen und Versions-Tags setzen; Pushen macht
+            ausschließlich der Projektinhaber. In CLAUDE.md eingetragen.
