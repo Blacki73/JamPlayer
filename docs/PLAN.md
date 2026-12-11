@@ -143,5 +143,6 @@ Getroffen am 2026-12-11 durch den Projektinhaber:
 | Lizenz | GPL-3.0 (im Projekt als `GPL-3.0-or-later` eingetragen) | Alle Abhängigkeiten müssen GPL-3-kompatibel sein (MIT, Apache-2.0, BSD, MPL-2.0, LGPL, GPL-3). Prüfung per `cargo-deny`, sobald es Abhängigkeiten gibt. |
 | Name | JamPlayer | – |
 | Quellen | Alle öffentlich verfügbaren Informationen | Skin-Editor-Hilfe, Foren, Blog und SDK-*Dokumentation* sind Spec-Quellen. Keine Disassemblierung von AIMP-Binärdateien (Cleanroom). |
+| Skin-Dateien | Analyse als Daten erlaubt, auch der kompilierten Skripte und Ausdrücke in ACS5 | Spec-Team darf Bytecode-Format aus Skin-Dateien ableiten (Phase 4/5, Risiko R2 entschärft). AIMP-Programmdateien bleiben tabu. |
 | Native Bibliotheken | Erlaubt, wenn keine brauchbare Rust-Alternative existiert | Jede C-Abhängigkeit wird mit Begründung in §3 eingetragen. Erste Fälle: libasound (ALSA), libpipewire. |
 | Plugins | Vorerst nur native Linux-Plugins | Phase 10: Rust-/C-ABI-Plugins (`.so`) sowie LV2/VST3 (Linux). Keine Windows-DLLs, keine Wine-Brücke. |

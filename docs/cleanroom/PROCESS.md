@@ -25,6 +25,8 @@ Erlaubt:
 - **Datendateien** analysieren, die die Programme lesen oder schreiben: Skins (ACS3/4/5, auch die
   darin enthaltenen kompilierten Skripte als Dateiformat), Playlists, Konfiguration, Presets.
   Dazu zählen Hexdump, Strukturvergleich und Variantenvergleich zwischen selbst erzeugten Dateien.
+  Der Projektinhaber hat am 2026-12-11 ausdrücklich bestätigt, dass Skin-Dateien einschließlich der
+  kompilierten Skripte und Ausdrücke als Daten analysiert werden dürfen.
 - Öffentliche Dokumentation: Skin-Editor-Hilfe, Blog, Foren, SDK-*Dokumentation*
 
 Im Zweifel gilt etwas als verboten, bis der Projektinhaber es freigibt.

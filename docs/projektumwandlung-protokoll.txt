@@ -68,3 +68,11 @@ Lösung:     docs/cleanroom/PROCESS.md: neue Grundregel mit Verbotsliste (Disass
             Spec-Vorlage verlangt Herkunftserklärung. CLAUDE.md entsprechend ergänzt.
 Komponent.: docs/cleanroom/PROCESS.md, docs/spec/README.md, CLAUDE.md (nur Doku).
 Tests:      entfällt (keine Codeänderung).
+
+----------------------------------------------------------------------
+2026-12-11 · Entscheidung: Skin-Dateien als Daten analysieren
+----------------------------------------------------------------------
+Entscheid.: Projektinhaber bestätigt: Skin-Dateien (ACS3/4/5) inkl. kompilierter Skripte/Ausdrücke
+            dürfen als Daten analysiert werden. AIMP-Programmdateien bleiben ausgeschlossen.
+Geändert:   docs/cleanroom/PROCESS.md (Erlaubt-Liste), docs/PLAN.md §6.
+Tests:      entfällt (nur Doku).
