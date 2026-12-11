@@ -3,11 +3,13 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+pub mod channels;
 pub mod playback;
 pub mod player;
 pub mod track;
 
 pub use audio::AudioSpec;
+pub use channels::{ChannelMode, ChannelSettings, OutputOrder, Speaker};
 pub use playback::{
     PlaybackSettings, ReplayGain, ReplayGainMode, ReplayGainSettings, SilenceSettings,
 };

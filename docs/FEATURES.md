@@ -22,7 +22,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Lautstärke-Kennlinien linear / logarithmisch / Loudness, gleitende Änderung, Begrenzer | 2 | ☑ |
 | ReplayGain (Titel/Album, Vorverstärkung, Ersatzwert, Übersteuerungsschutz per Peak), sofort wirksam | 2 | ☑ |
 | Peak-Normalisierung ohne Tags (Analyse der Datei) | 7/8 | ☐ (braucht Hintergrundanalyse) |
-| Kanal-Remapping (bis 7.1) | 2 | ☐ |
+| Kanalzuordnung nach Lautsprecherpositionen (bis 7.1, ITU-Downmix, WAVE→ALSA-Reihenfolge), Mono, L/R tauschen, LFE einmischen | 2 | ☑ (freie Zuordnungstabelle wie im Original: [UNBESTÄTIGT], braucht Spec) |
 | DSP-Plugin-Kette (Reihenfolge änderbar), nur Linux-Plugins: LV2/VST3, native `.so` | 10 | ☐ |
 
 ## Playlists & Bibliothek

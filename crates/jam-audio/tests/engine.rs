@@ -556,3 +556,48 @@ fn neutral_tempo_stays_bit_exact_after_change_back() {
     let (out, _) = render_all(&player, &mut pipe);
     assert_eq!(out, expected(3000, 0));
 }
+
+#[test]
+fn surround_file_is_downmixed_and_reordered() {
+    use jam_core::{OutputOrder, Speaker};
+    let dir = TempDir::new("surround");
+    let a = dir.path("51.wav");
+    let six = AudioSpec::new(44_100, 6);
+    // jeder Kanal trägt einen eigenen konstanten Wert: FL .1, FR .2, FC .3, LFE .4, BL .5, BR .6
+    write_wav16(&a, six, 1000, |_, c| {
+        (3276.8 * (c + 1) as f32).round() as i16
+    });
+    let (_, info) = FileDecoder::open(&a, TrackId(1)).unwrap();
+    assert_eq!(
+        info.channel_layout,
+        vec![
+            Speaker::FrontLeft,
+            Speaker::FrontRight,
+            Speaker::FrontCenter,
+            Speaker::Lfe,
+            Speaker::BackLeft,
+            Speaker::BackRight
+        ]
+    );
+
+    // Stereo: L = (FL + 0,707·FC + 0,707·BL) / (1 + 2·0,707)
+    let (player, mut pipe) = exact(CD);
+    player.load(vec![a.clone()]);
+    let (out, _) = render_all(&player, &mut pipe);
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let n = 1.0 + 2.0 * h;
+    let v = |x: f32| (x * 32768.0 / 10.0).round() / 32768.0 * 10.0; // Quantisierung wie in der Datei
+    let want_l = (v(0.1) + h * v(0.3) + h * v(0.5)) / n;
+    let want_r = (v(0.2) + h * v(0.3) + h * v(0.6)) / n;
+    assert_eq!(out.len(), 2000);
+    assert!((out[0] - want_l).abs() < 1e-3, "L {} vs {want_l}", out[0]);
+    assert!((out[1] - want_r).abs() < 1e-3, "R {} vs {want_r}", out[1]);
+
+    // 5.1-Gerät in ALSA-Reihenfolge: FL FR RL RR FC LFE
+    let (player, mut pipe) = Player::offline_with_order(six, OutputOrder::Alsa);
+    player.set_playback(jam_core::PlaybackSettings::EXACT);
+    player.load(vec![a]);
+    let (out, _) = render_all(&player, &mut pipe);
+    let frame: Vec<f32> = out[..6].iter().map(|x| (x * 10.0).round() / 10.0).collect();
+    assert_eq!(frame, vec![0.1, 0.2, 0.5, 0.6, 0.3, 0.4]);
+}

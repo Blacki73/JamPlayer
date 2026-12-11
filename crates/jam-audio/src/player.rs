@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use jam_core::{AudioSpec, PlaybackSettings, PlayerEvent, PlayerState, TrackId, TrackInfo};
+use jam_core::channels::output_layout;
+use jam_core::{
+    AudioSpec, OutputOrder, PlaybackSettings, PlayerEvent, PlayerState, Speaker, TrackId, TrackInfo,
+};
 use jam_dsp::stretch::TempoPitch;
 use jam_dsp::{DspDesign, DspSettings};
 
@@ -54,7 +57,7 @@ impl Player {
     /// Startet die Engine auf einem Ausgabegerät (`None` = Standardgerät).
     pub fn open_device(device_id: Option<&str>) -> Result<Self> {
         let mut device = DeviceOutput::open(device_id)?;
-        let (mut player, pipe) = Self::offline(device.spec());
+        let (mut player, pipe) = Self::offline_with_order(device.spec(), OutputOrder::Alsa);
         device.start(pipe)?;
         player.device = Some(device);
         Ok(player)
@@ -63,12 +66,23 @@ impl Player {
     /// Startet die Engine ohne Gerät. Die Ausgabe wird über die zurückgegebene
     /// [`OutputPipe`] gelesen (Offline-Rendering, Tests, Konverter).
     pub fn offline(spec: AudioSpec) -> (Self, OutputPipe) {
+        Self::offline_with_order(spec, OutputOrder::Wave)
+    }
+
+    /// Wie [`Player::offline`], mit gewählter Kanalreihenfolge der Ausgabe.
+    pub fn offline_with_order(spec: AudioSpec, order: OutputOrder) -> (Self, OutputPipe) {
         let capacity = spec.sample_rate as usize * usize::from(spec.channels) * BUFFER_SECONDS;
         let (producer, consumer) = rtrb::RingBuffer::new(capacity.max(4096));
         let shared = SharedState::new(spec);
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (ev_tx, ev_rx) = mpsc::channel();
-        let engine = Engine::new(spec, producer, shared.clone(), ev_tx);
+        let engine = Engine::new(
+            spec,
+            output_layout(spec.channels, order),
+            producer,
+            shared.clone(),
+            ev_tx,
+        );
         let thread = std::thread::Builder::new()
             .name("jam-audio-engine".into())
             .spawn(move || engine.run(cmd_rx))
@@ -231,6 +245,7 @@ impl Mark {
 
 struct Engine {
     spec: AudioSpec,
+    out_layout: Vec<Speaker>,
     ch: usize,
     producer: rtrb::Producer<f32>,
     shared: Arc<SharedState>,
@@ -261,6 +276,7 @@ struct Engine {
 impl Engine {
     fn new(
         spec: AudioSpec,
+        out_layout: Vec<Speaker>,
         producer: rtrb::Producer<f32>,
         shared: Arc<SharedState>,
         events: Sender<PlayerEvent>,
@@ -269,6 +285,7 @@ impl Engine {
         let ch = usize::from(spec.channels);
         Self {
             spec,
+            out_layout,
             ch,
             producer,
             shared,
@@ -451,6 +468,16 @@ impl Engine {
         }
     }
 
+    fn make_converter(&self, d: &Decoding) -> crate::error::Result<Converter> {
+        Converter::with_layouts(
+            d.dec.spec(),
+            &d.info.channel_layout,
+            self.spec,
+            &self.out_layout,
+            &self.settings.channels,
+        )
+    }
+
     fn new_shaper(&self, info: &TrackInfo, trim_start: bool) -> TrackShaper {
         let gain = self.settings.replay_gain.gain(&info.replay_gain);
         let thr = self
@@ -537,9 +564,12 @@ impl Engine {
                 }
             }
         };
-        let next_spec = next.as_ref().map(|d| d.dec.spec());
         // Resampler-Rest gehört noch zum alten Titel, wenn sich das Format ändert.
-        if self.converter.as_ref().map(|c| c.input_spec()) != next_spec {
+        let reusable = match (&self.converter, &next) {
+            (Some(c), Some(d)) => c.accepts(d.dec.spec(), &d.info.channel_layout),
+            _ => false,
+        };
+        if !reusable {
             if let Some(c) = self.converter.as_mut() {
                 if let Err(e) = c.flush(&mut self.converted) {
                     let _ = self.events.send(PlayerEvent::TrackError {
@@ -568,7 +598,7 @@ impl Engine {
             return;
         };
         if self.converter.is_none() {
-            match Converter::new(d.dec.spec(), self.spec) {
+            match self.make_converter(&d) {
                 Ok(c) => self.converter = Some(c),
                 Err(e) => {
                     self.emit(PlayerEvent::TrackError {

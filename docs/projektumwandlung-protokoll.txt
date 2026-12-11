@@ -221,3 +221,27 @@ Tests:      make ci grün. jam-dsp: Tempo 0,5/0,8/1,25/2,0 → Länge exakt, Ton
             Engine-Tests 30/30 stabil. Durchsatz (Release): Tempo 77×, Tonhöhe 35×, Speed 218× Echtzeit.
 Offen Ph.2: Kanal-Remapping (Lautsprecherpositionen), 64-Bit-Pipeline/Ausgabe in Quellrate
             (bit-perfect), native PipeWire-Ausgabe, Import der EQ-Presets des Originals (braucht Spec).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 2, Schritt E: Kanalzuordnung · Abschluss Phase 2
+----------------------------------------------------------------------
+Entscheid.: Projektinhaber: Kanalzuordnung noch in Phase 2; bit-perfect/64 Bit und native PipeWire
+            zurückstellen, bis auf echter Hardware getestet werden kann. Danach Phase 3.
+Lösung:     jam-core/channels.rs: Speaker, Standardbelegungen (WAVE-Reihenfolge), Ausgabebelegung
+            (WAVE oder ALSA-Reihenfolge), ChannelSettings (Auto/Mono, L/R tauschen, LFE einmischen),
+            mix_matrix (ITU-R-BS.775-artiger Downmix, Normierung gegen Übersteuerung).
+            TrackInfo.channel_layout; PlaybackSettings.channels.
+            jam-audio: Decoder liest Lautsprecherpositionen (Bitfeld, aufsteigend); Converter nutzt
+            die Mischmatrix (Identität → unverändert durchreichen) und wird nur bei gleichem Format
+            und gleicher Belegung über Titelgrenzen weiterverwendet. Geräteausgabe nutzt
+            ALSA-Reihenfolge, Offline-Rendering WAVE-Reihenfolge (Player::offline_with_order).
+            Änderung der Kanaleinstellungen wirkt sofort (Neuberechnung ab aktueller Position).
+            jamplayer: --mono, --swap-lr, --mix-lfe.
+Komponent.: crates/jam-core (channels.rs, playback.rs, track.rs, lib.rs), crates/jam-audio
+            (decoder.rs, convert.rs, player.rs, Tests), apps/jamplayer, docs.
+Tests:      make ci grün. 5 Matrix-Tests (Stereo-Identität, 5.1→2.0 mit/ohne LFE, WAVE→ALSA-5.1
+            umsortiert, Mono/Tausch/Upmix, 7.1→5.1). Ende-zu-Ende: 6-Kanal-WAV → Belegung erkannt,
+            Stereo-Downmix exakt, 5.1-Ausgabe in ALSA-Reihenfolge.
+Nicht getestet: 5.1/7.1-Ausgabe auf echtem Mehrkanalgerät.
+Stand Ph.2: abgeschlossen bis auf zurückgestellte Punkte (bit-perfect/64 Bit/768 kHz, native
+            PipeWire, Import der Original-EQ-Presets – braucht Spec).

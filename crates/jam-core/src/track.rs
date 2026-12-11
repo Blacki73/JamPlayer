@@ -22,6 +22,8 @@ pub struct TrackInfo {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub replay_gain: ReplayGain,
+    /// Lautsprecherbelegung der Quelle (Reihenfolge der Kanäle).
+    pub channel_layout: Vec<crate::Speaker>,
 }
 
 impl TrackInfo {

@@ -114,6 +114,8 @@ pub struct PlaybackSettings {
     pub pitch_semitones: f32,
     /// Geschwindigkeit, Tempo und Tonhöhe gemeinsam (1.0 = normal, 0.5–2.0).
     pub speed: f32,
+    /// Kanalzuordnung (Heruntermischen, Mono, Seiten tauschen).
+    pub channels: crate::ChannelSettings,
 }
 
 impl Default for PlaybackSettings {
@@ -128,6 +130,11 @@ impl Default for PlaybackSettings {
             tempo: 1.0,
             pitch_semitones: 0.0,
             speed: 1.0,
+            channels: crate::ChannelSettings {
+                mode: crate::ChannelMode::Auto,
+                swap_left_right: false,
+                mix_lfe: false,
+            },
         }
     }
 }
@@ -152,6 +159,11 @@ impl PlaybackSettings {
         tempo: 1.0,
         pitch_semitones: 0.0,
         speed: 1.0,
+        channels: crate::ChannelSettings {
+            mode: crate::ChannelMode::Auto,
+            swap_left_right: false,
+            mix_lfe: false,
+        },
     };
 
     fn stretch_key(&self) -> (f32, f32, f32) {

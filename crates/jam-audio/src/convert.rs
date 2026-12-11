@@ -3,19 +3,24 @@
 //! Der Konverter bleibt über Titelgrenzen hinweg bestehen, solange sich das Quellformat
 //! nicht ändert. Dadurch bleibt auch die Wiedergabe mit Resampling lückenlos (gapless).
 
-use jam_core::AudioSpec;
+use jam_core::channels::{default_layout, mix_matrix};
+use jam_core::{AudioSpec, ChannelSettings, Speaker};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
 use crate::error::{AudioError, Result};
 
 const CHUNK_FRAMES: usize = 1024;
+#[cfg(test)]
 const SQRT_HALF: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 /// Wandelt verschachtelte `f32`-Samples von `input`- nach `output`-Format.
 pub struct Converter {
     input: AudioSpec,
+    input_layout: Vec<Speaker>,
     output: AudioSpec,
+    /// Mischmatrix `[Ausgang][Eingang]`; `None` = Kanäle unverändert durchreichen.
+    matrix: Option<Vec<Vec<f32>>>,
     mapped: Vec<f32>,
     resampler: Option<ResampleState>,
 }
@@ -33,10 +38,38 @@ struct ResampleState {
 }
 
 impl Converter {
+    /// Wandler mit Standardbelegungen (WAVE-Reihenfolge) und Standard-Kanaleinstellungen.
     pub fn new(input: AudioSpec, output: AudioSpec) -> Result<Self> {
+        Self::with_layouts(
+            input,
+            &default_layout(input.channels),
+            output,
+            &default_layout(output.channels),
+            &ChannelSettings::default(),
+        )
+    }
+
+    pub fn with_layouts(
+        input: AudioSpec,
+        input_layout: &[Speaker],
+        output: AudioSpec,
+        output_layout: &[Speaker],
+        channels: &ChannelSettings,
+    ) -> Result<Self> {
         if input.channels == 0 || output.channels == 0 {
             return Err(AudioError::Unsupported("0 Kanäle".into()));
         }
+        if input_layout.len() != usize::from(input.channels)
+            || output_layout.len() != usize::from(output.channels)
+        {
+            return Err(AudioError::Unsupported("Kanalbelegung passt nicht".into()));
+        }
+        let m = mix_matrix(input_layout, output_layout, channels);
+        let identity = m.len() == input_layout.len()
+            && m.iter()
+                .enumerate()
+                .all(|(o, row)| row.iter().enumerate().all(|(i, g)| *g == f32::from(o == i)));
+        let matrix = (!identity).then_some(m);
         let resampler = if input.sample_rate != output.sample_rate {
             let ch = usize::from(output.channels);
             let fft = Fft::<f32>::new(
@@ -63,7 +96,9 @@ impl Converter {
         };
         Ok(Self {
             input,
+            input_layout: input_layout.to_vec(),
             output,
+            matrix,
             mapped: Vec::new(),
             resampler,
         })
@@ -71,6 +106,11 @@ impl Converter {
 
     pub fn input_spec(&self) -> AudioSpec {
         self.input
+    }
+
+    /// Passt dieser Wandler (ohne Neuanlage) zu einer Quelle mit Format und Belegung?
+    pub fn accepts(&self, spec: AudioSpec, layout: &[Speaker]) -> bool {
+        self.input == spec && self.input_layout == layout
     }
 
     pub fn output_spec(&self) -> AudioSpec {
@@ -82,12 +122,10 @@ impl Converter {
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) -> Result<()> {
         let mut mapped = std::mem::take(&mut self.mapped);
         mapped.clear();
-        map_channels(
-            input,
-            usize::from(self.input.channels),
-            usize::from(self.output.channels),
-            &mut mapped,
-        );
+        match &self.matrix {
+            None => mapped.extend_from_slice(input),
+            Some(m) => apply_matrix(m, input, usize::from(self.input.channels), &mut mapped),
+        }
         let r = match &mut self.resampler {
             None => {
                 out.extend_from_slice(&mapped);
@@ -186,42 +224,12 @@ impl ResampleState {
     }
 }
 
-/// Einfache Kanalanpassung (Phase 1). Vollständiges Remapping mit Lautsprecherpositionen folgt in jam-dsp.
-fn map_channels(input: &[f32], in_ch: usize, out_ch: usize, out: &mut Vec<f32>) {
-    if in_ch == out_ch {
-        out.extend_from_slice(input);
-        return;
-    }
-    out.reserve(input.len() / in_ch * out_ch);
+/// Wendet die Mischmatrix auf verschachtelte Frames an.
+fn apply_matrix(m: &[Vec<f32>], input: &[f32], in_ch: usize, out: &mut Vec<f32>) {
+    out.reserve(input.len() / in_ch * m.len());
     for frame in input.chunks_exact(in_ch) {
-        match (in_ch, out_ch) {
-            (1, _) => {
-                out.push(frame[0]);
-                out.push(frame[0]);
-                out.extend(std::iter::repeat_n(0.0, out_ch - 2));
-            }
-            (_, 1) => out.push(frame.iter().sum::<f32>() / in_ch as f32),
-            (i, 2) if i > 2 => {
-                // Annahme: Reihenfolge FL, FR, FC, LFE, BL, BR, SL, SR (WAVE/FLAC-Standard). LFE entfällt.
-                let c = frame[2] * SQRT_HALF;
-                let mut l = frame[0] + c;
-                let mut r = frame[1] + c;
-                for (k, s) in frame.iter().enumerate().skip(4) {
-                    if k % 2 == 0 {
-                        l += s * SQRT_HALF;
-                    } else {
-                        r += s * SQRT_HALF;
-                    }
-                }
-                let norm = 1.0 / (1.0 + SQRT_HALF + SQRT_HALF * ((i - 4) / 2) as f32);
-                out.push(l * norm);
-                out.push(r * norm);
-            }
-            _ => {
-                let n = in_ch.min(out_ch);
-                out.extend_from_slice(&frame[..n]);
-                out.extend(std::iter::repeat_n(0.0, out_ch - n));
-            }
+        for row in m {
+            out.push(row.iter().zip(frame).map(|(g, s)| g * s).sum());
         }
     }
 }

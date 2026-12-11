@@ -4,7 +4,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jam_core::{AudioSpec, ReplayGain, TrackId, TrackInfo};
+use jam_core::channels::default_layout;
+use jam_core::{AudioSpec, ReplayGain, Speaker, TrackId, TrackInfo};
+use symphonia::core::audio::Channels;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
@@ -74,6 +76,10 @@ impl FileDecoder {
             .ok_or_else(|| AudioError::Unsupported("Kanalzahl unbekannt".into()))?;
         let channels = u16::try_from(channels)
             .map_err(|_| AudioError::Unsupported(format!("{channels} Kanäle")))?;
+        let channel_layout = match params.channels.as_ref() {
+            Some(Channels::Positioned(pos)) => speakers_from_bits(pos.bits()),
+            _ => default_layout(channels),
+        };
         let duration = match (time_base, track.duration) {
             (Some(tb), Some(d)) => tb
                 .calc_duration(d)
@@ -101,6 +107,7 @@ impl FileDecoder {
             artist: None,
             album: None,
             replay_gain: ReplayGain::default(),
+            channel_layout,
         };
         read_tags(format.as_mut(), &mut info);
 
@@ -233,4 +240,25 @@ fn read_tags(format: &mut dyn FormatReader, info: &mut TrackInfo) {
             _ => {}
         }
     }
+}
+
+/// Kanäle liegen in aufsteigender Bitreihenfolge vor (wie bei WAVE_FORMAT_EXTENSIBLE).
+fn speakers_from_bits(bits: u64) -> Vec<Speaker> {
+    (0..64u8)
+        .filter(|b| bits & (1u64 << b) != 0)
+        .map(|b| match b {
+            0 => Speaker::FrontLeft,
+            1 => Speaker::FrontRight,
+            2 => Speaker::FrontCenter,
+            3 | 18 => Speaker::Lfe,
+            4 => Speaker::BackLeft,
+            5 => Speaker::BackRight,
+            6 => Speaker::FrontLeftCenter,
+            7 => Speaker::FrontRightCenter,
+            8 => Speaker::BackCenter,
+            9 => Speaker::SideLeft,
+            10 => Speaker::SideRight,
+            n => Speaker::Other(n),
+        })
+        .collect()
 }

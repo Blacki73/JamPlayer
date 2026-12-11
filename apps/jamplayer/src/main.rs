@@ -35,6 +35,9 @@ Optionen:
   --tempo F            Tempo ohne Tonhöhenänderung (0.5–2.0)
   --pitch HT           Tonhöhe in Halbtönen ohne Tempoänderung (−12–12)
   --speed F            Geschwindigkeit, Tempo und Tonhöhe gemeinsam (0.5–2.0)
+  --mono               Alle Kanäle zu Mono zusammenmischen
+  --swap-lr            Links und rechts vertauschen
+  --mix-lfe            Tieftonkanal beim Heruntermischen einmischen
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -93,6 +96,9 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--list-presets" => a.list_presets = true,
             "--no-limiter" => a.dsp.limiter = false,
             "--skip-silence" => a.playback.silence.enabled = true,
+            "--mono" => a.playback.channels.mode = jam_core::ChannelMode::Mono,
+            "--swap-lr" => a.playback.channels.swap_left_right = true,
+            "--mix-lfe" => a.playback.channels.mix_lfe = true,
             "--crossfade" => {
                 a.playback.crossfade_ms = value("--crossfade")?
                     .to_string_lossy()
