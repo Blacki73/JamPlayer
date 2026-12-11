@@ -13,7 +13,8 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-container-acs3-acs4.md` | Ältere Container ACS3/ACS4 (Solid-Kompression), Anhang ACS2 | v1 (2026-12-11) |
 | `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg: Pixel, Einzelbilder, Ränder, DPI | v1 (2026-12-11) |
 | `skin-binary-xml.md` | Kodierung BXML/SXML/Text-XML, Bildsätze `imageSet` (DPI-Varianten) | v1 (2026-12-11) |
-| `skin-object-model.md` | Elementklassen (TASE…), Eigenschaften, Ereignisse | offen |
+| `skin-object-model.md` (+ `-katalog.md`) | Struktur: Objekte, Eigenschaften, Platzierung, Bindings, Provider; Katalog aller Klassen/Quellen | v0.1 (2026-12-11), Verhalten offen |
+| `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`) | offen |
 | `skin-data-providers.md` | Datenprovider (prv…), Access Points | offen |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | offen |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1 (2026-12-11), Laufzeit-API offen |

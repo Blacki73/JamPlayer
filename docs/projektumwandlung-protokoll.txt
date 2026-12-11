@@ -451,3 +451,17 @@ Tests:      Shell-Syntax geprüft, make -n spec-ref-run geprüft. Image-Bau in d
             möglich (kein podman/docker vorhanden) → vom Inhaber zu bauen. make ci grün.
             Installer-Prüfsumme gegen die Downloadseite bestätigt; Prüfsumme der ZIP-Datei beim
             ersten Abruf ermittelt (auf der Seite nicht angegeben).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 4/5, Spec: Objektmodell (Struktur) und Katalog · Rolle Spec-Team
+----------------------------------------------------------------------
+Vorgehen:   197 Layout-/Schema-Dokumente aus 21 Katalog-Skins strukturell ausgewertet (Eltern/
+            Kinder/Attribute, Eigenschaften je Klasse mit Wertarten, Binding-Quellen und Pins).
+            Keine AIMP-Programmdateien.
+Ergebnis:   docs/spec/skin-object-model.md (v0.1: Dokumentarten, Schema, beide Layout-Dialekte,
+            Eigenschaften und Wertformate, Platzierung, Bindings, Verweis auf Skripte; Verhalten
+            [UNBESTÄTIGT]) und docs/spec/skin-object-model-katalog.md (automatisch erzeugt:
+            47 Klassen mit Eigenschaften, 82 eingebaute Binding-Quellen mit Pins).
+            Neu geplant: skin-templates.md. Verhalten wird in der Referenzumgebung beobachtet.
+Komponent.: docs/spec/, Protokoll.
+Tests:      make ci grün (keine Codeänderung).
