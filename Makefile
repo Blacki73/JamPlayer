@@ -71,3 +71,16 @@ appimage: dist-build
 
 dist: deb appimage
 	cd dist && sha256sum *.deb *.AppImage > SHA256SUMS && cat SHA256SUMS
+
+# --- Referenzumgebung des Spec-Teams (AIMP unter Wine), siehe docs/cleanroom/REFERENZUMGEBUNG.md
+REF_IMAGE ?= jam-spec-ref
+REF_DPI ?= 96
+REF_MODE ?= aimp
+.PHONY: spec-ref-image spec-ref-run
+spec-ref-image:
+	$(CONTAINER) build -t $(REF_IMAGE) -f containers/spec-reference/Containerfile containers/spec-reference
+
+spec-ref-run: spec-ref-image
+	mkdir -p spec-ref
+	$(CONTAINER) run --rm -it --name jam-spec-ref -p 127.0.0.1:5900:5900 -e REF_DPI=$(REF_DPI) \
+		-v $(CURDIR)/spec-ref:/ref:Z $(REF_IMAGE) run.sh $(REF_MODE)

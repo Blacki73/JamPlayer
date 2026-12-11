@@ -54,3 +54,9 @@ der Implementierungsagent erhält nur `docs/spec/**`.
    Skin-, Playlist- und Konfigurations*dateien* als Daten. Weiterhin verboten: Disassemblieren oder
    Dekompilieren von AIMP-Programmcode und das Kopieren von Code aus dem AIMP-SDK.
 5. Unsicherheiten in Specs werden mit **[UNBESTÄTIGT]** markiert.
+6. Referenzumgebung (AIMP unter Wine, eigener Container) und ihre Zusatzregeln:
+   `docs/cleanroom/REFERENZUMGEBUNG.md`.
+7. KI-Implementierungsagenten arbeiten in einem eigenen Git-Worktree (ohne nicht eingecheckte
+   Daten wie `testdata/thirdparty/`) mit der Anweisung, nur `docs/spec/**` als Formatquelle zu
+   lesen; Rückfragen an das Spec-Team gehen nach `docs/cleanroom/rueckfragen.md`
+   (Entscheidung des Projektinhabers vom 2026-12-11).

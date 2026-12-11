@@ -431,3 +431,23 @@ Ergebnis:   docs/spec/skin-script.md: Serialisierung, Knotenkatalog, flache Infi
             skin-script-runtime.md.
 Komponent.: docs/spec/, Protokoll.
 Tests:      Testfälle in der Spec. make ci grün (keine Codeänderung).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 4: Referenzumgebung und Ablauf der Umsetzung · Entscheidungen des Inhabers
+----------------------------------------------------------------------
+Entscheid.: (1b) jam-skin-format wird von einem KI-Unteragenten umgesetzt, in eigenem Git-Worktree
+            (ohne testdata/thirdparty), Anweisung: nur docs/spec/** als Formatquelle, Rückfragen
+            nach docs/cleanroom/rueckfragen.md, Branch phase-4-skin-format, kein Push.
+            (2) Referenzumgebung AIMP unter Wine in eigenem Container.
+Lösung:     containers/spec-reference/ (Containerfile Debian bookworm: wine/wine64/wine32, Xvfb,
+            x11vnc, xdotool, imagemagick, Schriften; fetch.sh lädt AIMP 5.40.2731 x64 ohne
+            Installer und Skin Editor 5.40.1435 von aimp.ru ins Volume und prüft SHA-256; run.sh
+            startet Xvfb+VNC und AIMP bzw. Skin Editor mit wählbarer DPI; shot.sh macht
+            Bildschirmfotos). WINEDEBUG=-all fest (keine Traces). Makefile: spec-ref-image,
+            spec-ref-run. .gitignore: /spec-ref/. Regeln: docs/cleanroom/REFERENZUMGEBUNG.md,
+            Verweis in PROCESS.md (Regeln 6 und 7).
+Komponent.: containers/spec-reference/, Makefile, .gitignore, docs/cleanroom/.
+Tests:      Shell-Syntax geprüft, make -n spec-ref-run geprüft. Image-Bau in dieser Umgebung nicht
+            möglich (kein podman/docker vorhanden) → vom Inhaber zu bauen. make ci grün.
+            Installer-Prüfsumme gegen die Downloadseite bestätigt; Prüfsumme der ZIP-Datei beim
+            ersten Abruf ermittelt (auf der Seite nicht angegeben).

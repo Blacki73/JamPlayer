@@ -1,0 +1,38 @@
+# Referenzumgebung des Spec-Teams (AIMP unter Wine)
+
+Entscheidung des Projektinhabers vom 2026-12-11: Das Spec-Team darf Wine und die offiziellen
+AIMP-Downloads verwenden, in einem **eigenen Container** (nicht im Build-Container).
+
+## Zweck
+Offene Punkte der Specs ([UNBESTÄTIGT]) durch **Benutzen und Beobachten** klären: Darstellung von
+Skins (Zeichenarten, Einzelbilder, Ränder, DPI-Auswahl), Verhalten von Skripten und Bindings,
+Menüs, Tastenkürzel. Außerdem eigene Test-Skins mit dem offiziellen Skin Editor erstellen und
+deren Dateien als Daten analysieren.
+
+## Regeln (Ergänzung zur Grundregel in `PROCESS.md`)
+- Erlaubt: Programme starten und bedienen, Bildschirmfotos, Messungen am sichtbaren/hörbaren
+  Verhalten, selbst erstellte Dateien (Skins, Playlists, Einstellungen) als Daten analysieren.
+- Verboten: Debugger (auch `winedbg`), Wine-Ablaufverfolgung (`WINEDEBUG` bleibt `-all`; keine
+  Relay-/API-Traces), Speicherabbilder, Hooks/DLL-Overrides zum Mitschneiden, Lesen oder
+  Extrahieren von Ressourcen aus EXE/DLL-Dateien, Disassemblieren/Dekompilieren.
+- Die AIMP-Dateien werden nicht ins Image gebaut und nicht eingecheckt; sie liegen nur im Volume.
+- Nur Mitglieder des Spec-Teams nutzen die Umgebung; das Implementierungs-Team nicht.
+- Jede Beobachtung, die in eine Spec einfließt, nennt Programmversion, DPI-Einstellung, Datum
+  und ggf. den Namen des Bildschirmfotos.
+
+## Versionen (Downloads von aimp.ru, Stand 2026-12-11)
+| Datei | Quelle | SHA-256 |
+|---|---|---|
+| `aimp_5.40.2731_w64_no-installer.zip` | `https://aimp.ru/?do=download.file&id=31` | `46eefcf1…7b681` (beim ersten Abruf ermittelt) |
+| `aimp_se_5.40.1435_w64.zip` (Skin Editor) | `https://aimp.ru/?do=download.file&id=28` | `a6ff51c1…270bb` (laut Downloadseite) |
+
+## Benutzung
+```sh
+make spec-ref-image                      # Image bauen (podman)
+make spec-ref-run                        # AIMP starten, VNC auf localhost:5900
+make spec-ref-run REF_DPI=144            # mit 150 % Skalierung
+make spec-ref-run REF_MODE=editor        # Skin Editor
+podman exec -it jam-spec-ref shot.sh name   # Bildschirmfoto nach ./spec-ref/shots/name.png
+```
+Das Volume `./spec-ref/` (Wine-Präfix, Downloads, Bildschirmfotos) ist in `.gitignore`.
+Bildschirmfotos werden nicht eingecheckt; Specs beschreiben das Beobachtete in Worten/Maßen.
