@@ -10,6 +10,14 @@ use jam_core::{AudioSpec, TrackId};
 
 const CD: AudioSpec = AudioSpec::new(44_100, 2);
 
+/// Player ohne jede Signalformung (Ein-/Ausblenden aus) für Bit-Vergleiche.
+fn exact(spec: AudioSpec) -> (Player, jam_audio::OutputPipe) {
+    let (p, pipe) = Player::offline(spec);
+    p.set_playback(jam_core::PlaybackSettings::EXACT);
+    p.sync();
+    (p, pipe)
+}
+
 struct TempDir(PathBuf);
 impl TempDir {
     fn new(name: &str) -> Self {
@@ -134,7 +142,7 @@ fn snr_db(reference: &[f32], test: &[f32]) -> f64 {
 }
 
 fn render(files: Vec<PathBuf>) -> Vec<f32> {
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(files);
     let mut out = Vec::new();
     render_until_finished(&player, &mut pipe, Duration::from_secs(10), |s| {
@@ -193,4 +201,53 @@ fn mp3_has_exact_length_and_good_quality() {
     assert_eq!(out.len(), 44_100 * 2, "MP3: Länge (LAME-Gapless-Header)");
     let snr = snr_db(&reference(44_100, 0), &out);
     assert!(snr > 20.0, "MP3 SNR {snr:.1} dB");
+}
+
+#[test]
+#[ignore = "benötigt Encoder: make test-formats"]
+fn flac_replay_gain_tags_are_read_and_applied() {
+    let dir = TempDir::new("rgflac");
+    let a = dir.path("a.wav");
+    write_wav(&a, 44_100, 0);
+    let out = a.with_extension("flac");
+    encode(
+        "flac",
+        &[
+            "-s",
+            "-f",
+            "--tag=REPLAYGAIN_TRACK_GAIN=-6.02 dB",
+            "--tag=REPLAYGAIN_TRACK_PEAK=0.366211",
+            "--tag=REPLAYGAIN_ALBUM_GAIN=-3.00 dB",
+            "-o",
+            out.to_str().unwrap(),
+            a.to_str().unwrap(),
+        ],
+    );
+    let (_, info) = FileDecoder::open(&out, TrackId(1)).unwrap();
+    assert_eq!(info.replay_gain.track_gain_db, Some(-6.02));
+    assert_eq!(info.replay_gain.track_peak, Some(0.366_211));
+    assert_eq!(info.replay_gain.album_gain_db, Some(-3.0));
+
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        replay_gain: jam_core::ReplayGainSettings {
+            mode: jam_core::ReplayGainMode::Track,
+            ..Default::default()
+        },
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![out]);
+    let mut rendered = Vec::new();
+    render_until_finished(&player, &mut pipe, Duration::from_secs(10), |s| {
+        rendered.extend_from_slice(s)
+    })
+    .unwrap();
+    let g = 10f32.powf(-6.02 / 20.0);
+    let want: Vec<f32> = reference(44_100, 0).iter().map(|v| v * g).collect();
+    let max_err = rendered
+        .iter()
+        .zip(&want)
+        .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert_eq!(rendered.len(), want.len());
+    assert!(max_err < 1e-6, "Abweichung {max_err}");
 }

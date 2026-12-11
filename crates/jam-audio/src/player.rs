@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use jam_core::{AudioSpec, PlayerEvent, PlayerState, TrackId, TrackInfo};
+use jam_core::{AudioSpec, PlaybackSettings, PlayerEvent, PlayerState, TrackId, TrackInfo};
 use jam_dsp::{DspDesign, DspSettings};
 
 use crate::convert::Converter;
@@ -17,11 +17,14 @@ use crate::decoder::FileDecoder;
 use crate::error::{AudioError, Result};
 use crate::output::DeviceOutput;
 use crate::pipe::{OutputPipe, SharedState};
+use crate::transitions::{Crossfader, TrackShaper};
 
 /// Puffergröße in Sekunden (Vorlauf für lückenlose Übergänge).
 const BUFFER_SECONDS: usize = 1;
 const POSITION_INTERVAL: Duration = Duration::from_millis(100);
 const IDLE_WAIT: Duration = Duration::from_millis(5);
+/// Längere Stille gilt nicht mehr als Titelende (Stilleentferner).
+const SILENCE_HOLD_CAP_SECONDS: usize = 30;
 
 enum Command {
     Load(Vec<PathBuf>),
@@ -31,6 +34,7 @@ enum Command {
     Stop,
     Next,
     Seek(Duration),
+    SetPlayback(PlaybackSettings),
     Barrier(Sender<()>),
     Shutdown,
 }
@@ -132,6 +136,14 @@ impl Player {
     pub fn dsp(&self) -> DspSettings {
         self.shared.dsp_settings()
     }
+
+    /// Setzt ReplayGain, Überblendung, Pausen, Stilleentferner und Ein-/Ausblendzeiten.
+    /// Eine geänderte ReplayGain-Einstellung wirkt sofort (Neuberechnung ab aktueller Position).
+    pub fn set_playback(&self, settings: PlaybackSettings) {
+        self.shared
+            .set_fades(settings.pause_fade_ms, settings.declick_ms);
+        self.send(Command::SetPlayback(settings));
+    }
     pub fn volume(&self) -> f32 {
         self.shared.volume()
     }
@@ -213,11 +225,16 @@ struct Engine {
     producer: rtrb::Producer<f32>,
     shared: Arc<SharedState>,
     events: Sender<PlayerEvent>,
+    settings: PlaybackSettings,
     queue: VecDeque<PathBuf>,
     next_id: u64,
     decoding: Option<Decoding>,
     converter: Option<Converter>,
+    shaper: Option<TrackShaper>,
+    xfade: Crossfader,
     decoded: Vec<f32>,
+    converted: Vec<f32>,
+    shaped: Vec<f32>,
     pending: Vec<f32>,
     pending_pos: usize,
     written: u64,
@@ -236,17 +253,24 @@ impl Engine {
         shared: Arc<SharedState>,
         events: Sender<PlayerEvent>,
     ) -> Self {
+        let settings = PlaybackSettings::default();
+        let ch = usize::from(spec.channels);
         Self {
             spec,
-            ch: usize::from(spec.channels),
+            ch,
             producer,
             shared,
             events,
+            xfade: Crossfader::new(Self::ms_samples(spec, settings.crossfade_ms), ch),
+            settings,
             queue: VecDeque::new(),
             next_id: 1,
             decoding: None,
             converter: None,
+            shaper: None,
             decoded: Vec::new(),
+            converted: Vec::new(),
+            shaped: Vec::new(),
             pending: Vec::new(),
             pending_pos: 0,
             written: 0,
@@ -257,6 +281,10 @@ impl Engine {
             active: false,
             last_position: Instant::now(),
         }
+    }
+
+    fn ms_samples(spec: AudioSpec, ms: u32) -> usize {
+        (u64::from(ms) * u64::from(spec.sample_rate) / 1000) as usize * usize::from(spec.channels)
     }
 
     fn run(mut self, rx: Receiver<Command>) {
@@ -297,10 +325,8 @@ impl Engine {
     fn handle(&mut self, cmd: Command) -> bool {
         match cmd {
             Command::Load(paths) => {
-                self.discard_output();
+                self.reset_pipeline();
                 self.decoding = None;
-                self.converter = None;
-                self.audible = None;
                 self.queue = paths.into();
                 self.start_queue();
             }
@@ -327,24 +353,31 @@ impl Engine {
                     .as_ref()
                     .map(|m| m.info.path.clone())
                     .or_else(|| self.decoding.as_ref().map(|d| d.info.path.clone()));
-                self.discard_output();
+                self.reset_pipeline();
                 self.decoding = None;
-                self.converter = None;
-                self.audible = None;
                 self.active = false;
                 self.set_state(PlayerState::Stopped);
             }
             Command::Next => {
                 if self.active {
                     self.rewind_lookahead();
-                    self.discard_output();
+                    self.reset_pipeline();
                     self.decoding = None;
-                    self.converter = None;
-                    self.audible = None;
-                    self.open_next();
+                    self.advance();
                 }
             }
             Command::Seek(pos) => self.seek(pos),
+            Command::SetPlayback(s) => {
+                let rg_changed = s.replay_gain != self.settings.replay_gain;
+                self.settings = s;
+                self.xfade
+                    .set_len(Self::ms_samples(self.spec, s.crossfade_ms));
+                if rg_changed && self.state != PlayerState::Stopped {
+                    if let Some(pos) = self.audible_position() {
+                        self.seek(pos);
+                    }
+                }
+            }
             Command::Barrier(tx) => {
                 let _ = tx.send(());
             }
@@ -355,15 +388,19 @@ impl Engine {
 
     fn start_queue(&mut self) {
         self.active = true;
-        self.open_next();
+        self.advance();
         self.set_state(PlayerState::Playing);
     }
 
-    /// Alles bereits Geschriebene wird von der Ausgabe verworfen.
-    fn discard_output(&mut self) {
+    /// Verwirft alles Geschriebene und Zwischengespeicherte (Seek, Stopp, Weiter, Laden).
+    fn reset_pipeline(&mut self) {
         self.pending.clear();
         self.pending_pos = 0;
         self.marks.clear();
+        self.audible = None;
+        self.converter = None;
+        self.shaper = None;
+        self.xfade.clear();
         self.shared
             .discard_until
             .store(self.written, Ordering::Release);
@@ -398,54 +435,115 @@ impl Engine {
         }
     }
 
+    fn new_shaper(&self, info: &TrackInfo, trim_start: bool) -> TrackShaper {
+        let gain = self.settings.replay_gain.gain(&info.replay_gain);
+        let thr = self
+            .settings
+            .silence
+            .enabled
+            .then(|| 10f32.powf(self.settings.silence.threshold_db / 20.0));
+        let cap = SILENCE_HOLD_CAP_SECONDS * self.spec.sample_rate as usize * self.ch;
+        let mut s = TrackShaper::new(self.ch, gain, thr, cap);
+        if !trim_start {
+            s = s.without_start_trim();
+        }
+        s
+    }
+
     /// Ausgabeposition (in Samples) hinter allen bereits erzeugten Daten.
     fn write_head(&self) -> u64 {
         self.written + (self.pending.len() - self.pending_pos) as u64
     }
 
-    /// Öffnet den nächsten Titel der Warteschlange und setzt die Titelgrenze.
-    fn open_next(&mut self) {
-        while let Some(path) = self.queue.pop_front() {
-            let Some(d) = self.open(path.clone(), None) else {
-                continue;
-            };
-            let src = d.dec.spec();
-            if self.converter.as_ref().map(|c| c.input_spec()) != Some(src) {
-                self.flush_converter();
-                match Converter::new(src, self.spec) {
-                    Ok(c) => self.converter = Some(c),
-                    Err(e) => {
-                        self.emit(PlayerEvent::TrackError {
-                            path,
-                            message: e.to_string(),
-                        });
-                        continue;
+    /// Schickt konvertierte Daten durch Shaper (Verstärkung, Stille) und Überblendung.
+    fn emit_converted(&mut self) {
+        if self.converted.is_empty() {
+            return;
+        }
+        self.shaped.clear();
+        match self.shaper.as_mut() {
+            Some(sh) => sh.process(&mut self.converted, &mut self.shaped),
+            None => self.shaped.extend_from_slice(&self.converted),
+        }
+        self.converted.clear();
+        self.xfade.push(&mut self.shaped, &mut self.pending);
+    }
+
+    /// Titelwechsel: nächsten abspielbaren Titel öffnen, Übergang (lückenlos, Pause oder
+    /// Überblendung) herstellen und die Titelgrenze setzen.
+    fn advance(&mut self) {
+        let next = loop {
+            match self.queue.pop_front() {
+                None => break None,
+                Some(path) => {
+                    if let Some(d) = self.open(path, None) {
+                        break Some(d);
                     }
                 }
             }
-            self.marks.push_back(Mark {
-                at: self.write_head(),
-                info: d.info.clone(),
-                offset: Duration::ZERO,
-                announce: true,
-            });
-            self.decoding = Some(d);
-            return;
+        };
+        let next_spec = next.as_ref().map(|d| d.dec.spec());
+        // Resampler-Rest gehört noch zum alten Titel, wenn sich das Format ändert.
+        if self.converter.as_ref().map(|c| c.input_spec()) != next_spec {
+            if let Some(c) = self.converter.as_mut() {
+                if let Err(e) = c.flush(&mut self.converted) {
+                    let _ = self.events.send(PlayerEvent::TrackError {
+                        path: PathBuf::new(),
+                        message: e.to_string(),
+                    });
+                }
+            }
+            self.emit_converted();
+            self.converter = None;
         }
-        // Warteschlange leer: Resampler-Rest ausgeben.
-        self.flush_converter();
-        self.converter = None;
-    }
+        if let Some(sh) = self.shaper.as_mut() {
+            sh.finish();
+        }
+        self.shaper = None;
 
-    fn flush_converter(&mut self) {
-        if let Some(c) = self.converter.as_mut() {
-            if let Err(e) = c.flush(&mut self.pending) {
-                let _ = self.events.send(PlayerEvent::TrackError {
-                    path: PathBuf::new(),
-                    message: e.to_string(),
-                });
+        let Some(d) = next else {
+            self.xfade.flush(&mut self.pending);
+            return;
+        };
+        if self.converter.is_none() {
+            match Converter::new(d.dec.spec(), self.spec) {
+                Ok(c) => self.converter = Some(c),
+                Err(e) => {
+                    self.emit(PlayerEvent::TrackError {
+                        path: d.info.path.clone(),
+                        message: e.to_string(),
+                    });
+                    self.advance();
+                    return;
+                }
             }
         }
+        let had_previous = self.marks.back().is_some() || self.audible.is_some();
+        if had_previous {
+            if self.xfade.enabled() {
+                self.xfade.track_ended_with_next(&mut self.pending);
+            } else {
+                self.xfade.flush(&mut self.pending);
+                let gap = Self::ms_samples(self.spec, self.settings.gap_ms);
+                self.pending.extend(std::iter::repeat_n(0.0, gap));
+            }
+        }
+        self.shaper = Some(self.new_shaper(&d.info, true));
+        self.marks.push_back(Mark {
+            at: self.write_head(),
+            info: d.info.clone(),
+            offset: Duration::ZERO,
+            announce: true,
+        });
+        self.decoding = Some(d);
+    }
+
+    /// Aktuelle hörbare Position.
+    fn audible_position(&self) -> Option<Duration> {
+        let a = self.audible.as_ref()?;
+        let consumed = self.shared.consumed.load(Ordering::Acquire);
+        let frames = self.spec.frames_of(consumed.saturating_sub(a.at));
+        Some(a.offset + self.spec.duration_of_frames(frames))
     }
 
     fn seek(&mut self, pos: Duration) {
@@ -461,30 +559,28 @@ impl Engine {
             }
             self.decoding = self.open(target.info.path.clone(), Some(target.info.id));
         }
-        self.discard_output();
+        self.reset_pipeline();
         let Some(d) = self.decoding.as_mut() else {
-            self.open_next();
+            self.advance();
             return;
         };
         match d.dec.seek(pos) {
             Ok(reached) => {
-                self.converter = Converter::new(d.dec.spec(), self.spec).ok();
                 let info = d.info.clone();
+                self.converter = Converter::new(d.dec.spec(), self.spec).ok();
+                self.shaper = Some(self.new_shaper(&info, false));
                 self.marks.push_back(Mark {
                     at: self.written,
                     info,
                     offset: reached,
                     announce: !was_audible,
                 });
-                self.audible = None;
                 self.last_position = Instant::now() - POSITION_INTERVAL;
             }
             Err(_) => {
                 // Hinter dem Ende oder nicht suchbar: weiter mit dem nächsten Titel.
                 self.decoding = None;
-                self.converter = None;
-                self.audible = None;
-                self.open_next();
+                self.advance();
             }
         }
     }
@@ -518,32 +614,37 @@ impl Engine {
                 return;
             };
             self.decoded.clear();
-            match d.dec.decode_next(&mut self.decoded) {
+            let result = d.dec.decode_next(&mut self.decoded);
+            let path = d.info.path.clone();
+            match result {
                 Ok(true) => {
-                    if let Some(c) = self.converter.as_mut() {
-                        if let Err(e) = c.process(&self.decoded, &mut self.pending) {
-                            let path = d.info.path.clone();
+                    let r = match self.converter.as_mut() {
+                        Some(c) => c.process(&self.decoded, &mut self.converted),
+                        None => Ok(()),
+                    };
+                    match r {
+                        Ok(()) => self.emit_converted(),
+                        Err(e) => {
                             self.emit(PlayerEvent::TrackError {
                                 path,
                                 message: e.to_string(),
                             });
                             self.decoding = None;
-                            self.open_next();
+                            self.advance();
                         }
                     }
                 }
                 Ok(false) => {
                     self.decoding = None;
-                    self.open_next();
+                    self.advance();
                 }
                 Err(e) => {
-                    let path = d.info.path.clone();
                     self.emit(PlayerEvent::TrackError {
                         path,
                         message: e.to_string(),
                     });
                     self.decoding = None;
-                    self.open_next();
+                    self.advance();
                 }
             }
         }

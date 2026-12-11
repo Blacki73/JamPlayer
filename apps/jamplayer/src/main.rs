@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use jam_audio::{list_devices, render_until_finished, Player};
-use jam_core::{AudioSpec, PlayerEvent, PlayerState};
+use jam_core::{AudioSpec, PlaybackSettings, PlayerEvent, PlayerState, ReplayGainMode};
 use jam_dsp::{builtin_presets, DspSettings, VolumeCurve, BANDS, BAND_FREQS};
 
 const HELP: &str = "\
@@ -27,6 +27,11 @@ Optionen:
   --fx LISTE           Effekte einschalten (Standardwerte), kommagetrennt:
                        echo, reverb, chorus, flanger, bass, enhancer, voice
   --no-limiter         Begrenzer gegen Übersteuerung ausschalten
+  --crossfade MS       Überblendung zwischen Titeln (0 = lückenlos)
+  --gap MS             Pause zwischen Titeln
+  --skip-silence       Stille am Titelanfang und -ende entfernen
+  --replaygain M       off | track | album
+  --rg-preamp DB       Zusatzverstärkung für Titel mit ReplayGain-Tags
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -48,6 +53,7 @@ struct Args {
     rate: u32,
     channels: u16,
     dsp: DspSettings,
+    playback: PlaybackSettings,
     list_presets: bool,
 }
 
@@ -61,6 +67,7 @@ fn parse_args() -> Result<Option<Args>, String> {
         rate: 44_100,
         channels: 2,
         dsp: DspSettings::default(),
+        playback: PlaybackSettings::default(),
         list_presets: false,
     };
     let mut it = std::env::args_os().skip(1);
@@ -82,6 +89,35 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--list-devices" => a.list_devices = true,
             "--list-presets" => a.list_presets = true,
             "--no-limiter" => a.dsp.limiter = false,
+            "--skip-silence" => a.playback.silence.enabled = true,
+            "--crossfade" => {
+                a.playback.crossfade_ms = value("--crossfade")?
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--crossfade: Millisekunden erwartet")?
+            }
+            "--gap" => {
+                a.playback.gap_ms = value("--gap")?
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--gap: Millisekunden erwartet")?
+            }
+            "--replaygain" => {
+                a.playback.replay_gain.mode =
+                    match value("--replaygain")?.to_string_lossy().as_ref() {
+                        "off" => ReplayGainMode::Off,
+                        "track" => ReplayGainMode::Track,
+                        "album" => ReplayGainMode::Album,
+                        other => return Err(format!("--replaygain: unbekannt „{other}“")),
+                    }
+            }
+            "--rg-preamp" => {
+                a.playback.replay_gain.preamp_db =
+                    value("--rg-preamp")?
+                        .to_string_lossy()
+                        .parse()
+                        .map_err(|_| "--rg-preamp: Zahl in dB erwartet")?
+            }
             "--curve" => {
                 a.dsp.volume_curve = match value("--curve")?.to_string_lossy().as_ref() {
                     "linear" => VolumeCurve::Linear,
@@ -257,6 +293,7 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
     let mut writer = hound::WavWriter::create(out, ws).map_err(|e| e.to_string())?;
     let mut werr = None;
     player.set_dsp(args.dsp);
+    player.set_playback(args.playback);
     player.set_volume(args.volume);
     player.load(args.files.clone());
     let events = render_until_finished(&player, &mut pipe, Duration::from_secs(30), |s| {
@@ -285,6 +322,7 @@ fn run_play(args: &Args) -> Result<(), String> {
     let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
     println!("Ausgabe: {}", player.output_spec());
     player.set_dsp(args.dsp);
+    player.set_playback(args.playback);
     player.set_volume(args.volume);
     player.load(args.files.clone());
 

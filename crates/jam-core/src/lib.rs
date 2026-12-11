@@ -3,9 +3,13 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+pub mod playback;
 pub mod player;
 pub mod track;
 
 pub use audio::AudioSpec;
+pub use playback::{
+    PlaybackSettings, ReplayGain, ReplayGainMode, ReplayGainSettings, SilenceSettings,
+};
 pub use player::{PlayerEvent, PlayerState};
 pub use track::{TrackId, TrackInfo};

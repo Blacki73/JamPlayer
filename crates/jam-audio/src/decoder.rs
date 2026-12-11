@@ -4,7 +4,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jam_core::{AudioSpec, TrackId, TrackInfo};
+use jam_core::{AudioSpec, ReplayGain, TrackId, TrackInfo};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
@@ -100,6 +100,7 @@ impl FileDecoder {
             title: None,
             artist: None,
             album: None,
+            replay_gain: ReplayGain::default(),
         };
         read_tags(format.as_mut(), &mut info);
 
@@ -217,6 +218,18 @@ fn read_tags(format: &mut dyn FormatReader, info: &mut TrackInfo) {
                 info.artist = Some(v.to_string())
             }
             Some(StandardTag::Album(v)) if info.album.is_none() => info.album = Some(v.to_string()),
+            Some(StandardTag::ReplayGainTrackGain(v)) => {
+                info.replay_gain.track_gain_db = ReplayGain::parse_value(v)
+            }
+            Some(StandardTag::ReplayGainTrackPeak(v)) => {
+                info.replay_gain.track_peak = ReplayGain::parse_value(v)
+            }
+            Some(StandardTag::ReplayGainAlbumGain(v)) => {
+                info.replay_gain.album_gain_db = ReplayGain::parse_value(v)
+            }
+            Some(StandardTag::ReplayGainAlbumPeak(v)) => {
+                info.replay_gain.album_peak = ReplayGain::parse_value(v)
+            }
             _ => {}
         }
     }

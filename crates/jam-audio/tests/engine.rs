@@ -71,6 +71,14 @@ fn render_all(player: &Player, pipe: &mut OutputPipe) -> (Vec<f32>, Vec<PlayerEv
 
 const CD: AudioSpec = AudioSpec::new(44_100, 2);
 
+/// Player ohne jede Signalformung (Ein-/Ausblenden aus) für Bit-Vergleiche.
+fn exact(spec: AudioSpec) -> (Player, jam_audio::OutputPipe) {
+    let (p, pipe) = Player::offline(spec);
+    p.set_playback(jam_core::PlaybackSettings::EXACT);
+    p.sync();
+    (p, pipe)
+}
+
 #[test]
 fn decoder_is_bit_exact_for_pcm16() {
     let dir = TempDir::new("exact");
@@ -108,7 +116,7 @@ fn gapless_concatenation_is_exact() {
     // ungerade Längen, damit keine Blockgrenzen zufällig passen
     write_wav16(&a, CD, 12_345, ramp(0));
     write_wav16(&b, CD, 23_456, ramp(12_345));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![a, b]);
     let (out, events) = render_all(&player, &mut pipe);
     assert_eq!(out.len(), (12_345 + 23_456) * 2);
@@ -140,7 +148,7 @@ fn resampled_and_upmixed_output_has_exact_length() {
     });
     write_wav16(&b, CD, 44_100, ramp(0));
     let out_spec = AudioSpec::new(48_000, 2);
-    let (player, mut pipe) = Player::offline(out_spec);
+    let (player, mut pipe) = exact(out_spec);
     player.load(vec![a, b]);
     let (out, _) = render_all(&player, &mut pipe);
     // je 1 s Quelle → je 1 s Ausgabe bei 48 kHz, Stereo
@@ -156,7 +164,7 @@ fn missing_file_is_reported_and_skipped() {
     let dir = TempDir::new("missing");
     let a = dir.path("a.wav");
     write_wav16(&a, CD, 1000, ramp(0));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![dir.path("gibt-es-nicht.mp3"), a]);
     let (out, events) = render_all(&player, &mut pipe);
     assert_eq!(out, expected(1000, 0));
@@ -170,7 +178,7 @@ fn volume_scales_output() {
     let dir = TempDir::new("volume");
     let a = dir.path("a.wav");
     write_wav16(&a, CD, 2000, ramp(0));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.set_dsp(jam_dsp::DspSettings {
         volume_curve: jam_dsp::VolumeCurve::Linear,
         ..Default::default()
@@ -187,7 +195,7 @@ fn pause_stops_consumption_and_play_resumes() {
     let dir = TempDir::new("pause");
     let a = dir.path("a.wav");
     write_wav16(&a, CD, 5000, ramp(0));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![a]);
     player.pause();
     player.sync();
@@ -209,23 +217,36 @@ fn seek_jumps_to_exact_sample() {
     let dir = TempDir::new("pseek");
     let a = dir.path("a.wav");
     write_wav16(&a, CD, 44_100 * 3, ramp(0));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![a]);
     player.seek(Duration::from_secs(2));
     player.sync();
     let (out, events) = render_all(&player, &mut pipe);
     assert_eq!(out, expected(44_100 * 3, 0)[44_100 * 2 * 2..].to_vec());
-    // TrackStarted genau einmal, Positionen ab 2 s
+    // TrackStarted genau einmal. Vor dem Sprung darf (je nach Thread-Zeitpunkt) noch
+    // „Position 0“ gemeldet werden; ab der ersten Position ≥ 2 s darf keine kleinere folgen.
     let starts = events
         .iter()
         .filter(|e| matches!(e, PlayerEvent::TrackStarted(_)))
         .count();
     assert_eq!(starts, 1);
-    for e in &events {
-        if let PlayerEvent::Position { position, .. } = e {
-            assert!(*position >= Duration::from_secs(2), "Position {position:?}");
-        }
-    }
+    let positions: Vec<Duration> = events
+        .iter()
+        .filter_map(|e| match e {
+            PlayerEvent::Position { position, .. } => Some(*position),
+            _ => None,
+        })
+        .collect();
+    let first_after = positions
+        .iter()
+        .position(|p| *p >= Duration::from_secs(2))
+        .expect("Position nach dem Sprung");
+    assert!(positions[..first_after]
+        .iter()
+        .all(|p| *p < Duration::from_millis(100)));
+    assert!(positions[first_after..]
+        .iter()
+        .all(|p| *p >= Duration::from_secs(2)));
 }
 
 #[test]
@@ -234,7 +255,7 @@ fn next_skips_to_following_track() {
     let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
     write_wav16(&a, CD, 44_100 * 2, ramp(0));
     write_wav16(&b, CD, 3000, ramp(500));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![a, b]);
     player.next();
     player.sync();
@@ -247,7 +268,7 @@ fn stop_then_play_restarts_track() {
     let dir = TempDir::new("stop");
     let a = dir.path("a.wav");
     write_wav16(&a, CD, 4000, ramp(0));
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![a]);
     player.sync();
     let mut buf = vec![0.0; 1000];
@@ -271,7 +292,7 @@ fn dsp_changes_apply_immediately_during_playback() {
     write_wav16(&a, CD, 44_100 * 2, |i, _| {
         ((i as f32 * 0.2).sin() * 10_000.0) as i16
     });
-    let (player, mut pipe) = Player::offline(CD);
+    let (player, mut pipe) = exact(CD);
     player.load(vec![a]);
     player.sync();
     let mut before = vec![0.0f32; 8192];
@@ -286,11 +307,205 @@ fn dsp_changes_apply_immediately_during_playback() {
     player.set_dsp(s);
     assert_eq!(player.dsp(), s);
     // Der Ringpuffer enthält bereits ~1 s Audio; die Änderung muss trotzdem sofort wirken.
-    let mut after = vec![0.0f32; 8192];
-    let n = pipe.pull(&mut after);
-    assert!(n > 0);
+    let after = pull_some(&mut pipe, 8192);
+    assert!(!after.is_empty());
     assert!(
-        after[..n].iter().all(|v| v.abs() < 1e-6),
+        after.iter().all(|v| v.abs() < 1e-6),
         "Mitte sofort entfernt"
     );
+}
+
+fn constant_wav(path: &Path, frames: usize, value: i16) {
+    write_wav16(path, CD, frames, |_, _| value);
+}
+
+fn pull_some(pipe: &mut OutputPipe, max: usize) -> Vec<f32> {
+    let mut buf = vec![0.0f32; max];
+    for _ in 0..2000 {
+        let n = pipe.pull(&mut buf);
+        if n > 0 {
+            buf.truncate(n);
+            return buf;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Vec::new()
+}
+
+#[test]
+fn crossfade_overlaps_tracks() {
+    let dir = TempDir::new("xfade");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    constant_wav(&a, 44_100, 16_384); // 0,5
+    constant_wav(&b, 44_100, -16_384); // −0,5
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        crossfade_ms: 500,
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a, b]);
+    let (out, events) = render_all(&player, &mut pipe);
+    let frames = out.len() / 2;
+    assert_eq!(frames, 44_100 * 2 - 22_050, "Überlappung 0,5 s");
+    assert_eq!(out[0], 0.5);
+    assert_eq!(out[(frames - 1) * 2], -0.5);
+    // in der Mitte der Überblendung heben sich ±0,5 (gleiche Leistung) etwa auf
+    let mid = out[(22_050 + 11_025) * 2];
+    assert!(mid.abs() < 0.01, "Mitte {mid}");
+    // monoton fallend während der Überblendung
+    let fade = &out[22_050 * 2..44_100 * 2];
+    assert!(fade
+        .chunks(2)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .all(|w| w[1][0] <= w[0][0] + 1e-6));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, PlayerEvent::TrackStarted(_)))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn gap_inserts_silence_between_tracks() {
+    let dir = TempDir::new("gap");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    constant_wav(&a, 1000, 16_384);
+    constant_wav(&b, 1000, 16_384);
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        gap_ms: 100,
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a, b]);
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out.len(), (1000 + 4410 + 1000) * 2);
+    assert!(out[2000..2000 + 8820].iter().all(|v| *v == 0.0));
+    assert!(out[..2000].iter().chain(&out[10_820..]).all(|v| *v == 0.5));
+}
+
+#[test]
+fn silence_remover_trims_track_edges() {
+    let dir = TempDir::new("silence");
+    let a = dir.path("a.wav");
+    // 0,5 s Stille, 1000 Frames Signal, 0,5 s Stille
+    write_wav16(&a, CD, 22_050 * 2 + 1000, |i, _| {
+        if (22_050..22_050 + 1000).contains(&i) {
+            8000
+        } else {
+            0
+        }
+    });
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        silence: jam_core::SilenceSettings {
+            enabled: true,
+            threshold_db: -60.0,
+        },
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a]);
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out.len(), 1000 * 2);
+}
+
+#[test]
+fn replay_gain_fallback_and_live_change() {
+    let dir = TempDir::new("rg");
+    let a = dir.path("a.wav");
+    constant_wav(&a, 44_100 * 3, 16_384);
+    let (player, mut pipe) = exact(CD);
+    player.load(vec![a]);
+    player.sync();
+    let before = pull_some(&mut pipe, 4096);
+    assert!(before.iter().all(|v| *v == 0.5));
+    // Datei ohne Tags → Ersatzwert −6,0206 dB (= ×0,5); muss sofort wirken
+    player.set_playback(jam_core::PlaybackSettings {
+        replay_gain: jam_core::ReplayGainSettings {
+            mode: jam_core::ReplayGainMode::Track,
+            fallback_db: -6.020_6,
+            ..Default::default()
+        },
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.sync();
+    let after = pull_some(&mut pipe, 4096);
+    assert!(!after.is_empty());
+    assert!(
+        after.iter().all(|v| (v - 0.25).abs() < 1e-4),
+        "{:?}",
+        &after[..4]
+    );
+}
+
+#[test]
+fn pause_fades_out_and_resume_fades_in() {
+    let dir = TempDir::new("pfade");
+    let a = dir.path("a.wav");
+    constant_wav(&a, 44_100 * 3, 16_384);
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        pause_fade_ms: 10, // 441 Frames
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a]);
+    player.sync();
+    let start = pull_some(&mut pipe, 2048);
+    assert!(start[0] < 0.01, "Start blendet ein");
+    let _ = pull_some(&mut pipe, 4096);
+    player.pause();
+    player.sync();
+    let mut faded = Vec::new();
+    let mut buf = vec![0.0f32; 256];
+    loop {
+        let n = pipe.pull(&mut buf);
+        if n == 0 {
+            break;
+        }
+        faded.extend_from_slice(&buf[..n]);
+    }
+    assert_eq!(faded.len(), 441 * 2, "Ausblenden dauert genau 10 ms");
+    assert!(faded
+        .chunks(2)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .all(|w| w[1][0] < w[0][0]));
+    assert!(faded[faded.len() - 1].abs() < 1e-6);
+    assert_eq!(pipe.pull(&mut buf), 0, "danach keine Ausgabe");
+    player.play();
+    player.sync();
+    let resumed = pull_some(&mut pipe, 2048);
+    assert!(resumed[0] < 0.01 && resumed[resumed.len() - 1] > 0.49);
+}
+
+#[test]
+fn seek_declicks_without_jumps() {
+    let dir = TempDir::new("declick");
+    let a = dir.path("a.wav");
+    // Rampe: zwischen Anfang und 2 s liegt ein großer Wertesprung
+    write_wav16(&a, CD, 44_100 * 3, |i, _| {
+        ((i % 44_100) as f32 / 44_100.0 * 30_000.0) as i16
+    });
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        declick_ms: 5,
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a]);
+    player.sync();
+    let mut out = pull_some(&mut pipe, 20_000);
+    player.seek(Duration::from_millis(2900)); // Wert ≈ 0,82
+    player.sync();
+    for _ in 0..10 {
+        out.extend(pull_some(&mut pipe, 1024));
+    }
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+    let max_jump = left
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0f32, f32::max);
+    assert!(max_jump < 0.01, "größter Sprung {max_jump}");
+    assert!(left.last().unwrap() > &0.8, "neue Position erreicht");
 }

@@ -20,6 +20,8 @@ pub struct SharedState {
     /// Aktuelle Klangeinstellungen; der Echtzeitpfad greift nur mit `try_lock` zu.
     dsp: Mutex<DspDesign>,
     dsp_version: AtomicU64,
+    pause_fade_ms: AtomicU32,
+    declick_ms: AtomicU32,
 }
 
 impl SharedState {
@@ -30,6 +32,8 @@ impl SharedState {
                 spec.sample_rate as f32,
             )),
             dsp_version: AtomicU64::new(0),
+            pause_fade_ms: AtomicU32::new(jam_core::PlaybackSettings::default().pause_fade_ms),
+            declick_ms: AtomicU32::new(jam_core::PlaybackSettings::default().declick_ms),
             consumed: AtomicU64::new(0),
             discard_until: AtomicU64::new(0),
             paused: AtomicBool::new(true),
@@ -58,6 +62,11 @@ impl SharedState {
         self.dsp_version.fetch_add(1, Ordering::Release);
     }
 
+    pub(crate) fn set_fades(&self, pause_fade_ms: u32, declick_ms: u32) {
+        self.pause_fade_ms.store(pause_fade_ms, Ordering::Relaxed);
+        self.declick_ms.store(declick_ms, Ordering::Relaxed);
+    }
+
     pub(crate) fn dsp_settings(&self) -> DspSettings {
         self.dsp.lock().unwrap_or_else(|e| e.into_inner()).settings
     }
@@ -70,6 +79,13 @@ pub struct OutputPipe {
     spec: AudioSpec,
     chain: DspChain,
     dsp_version: u64,
+    /// Hüllkurve für Pause/Fortsetzen (0 = stumm, 1 = voll).
+    env: f32,
+    /// Restliche Frames der Einblendung nach einem Verwerfen (Seek/Stopp/Weiter).
+    fadein_left: usize,
+    fadein_len: usize,
+    /// Es wurde zuletzt hörbar ausgegeben (dann wird vor dem Verwerfen ausgeblendet).
+    sounding: bool,
 }
 
 impl OutputPipe {
@@ -88,7 +104,19 @@ impl OutputPipe {
             spec,
             chain,
             dsp_version: 0,
+            env: 0.0,
+            fadein_left: 0,
+            fadein_len: 0,
+            sounding: false,
         }
+    }
+
+    pub fn spec(&self) -> AudioSpec {
+        self.spec
+    }
+
+    fn ms_frames(&self, ms: u32) -> usize {
+        (u64::from(ms) * u64::from(self.spec.sample_rate) / 1000) as usize
     }
 
     /// Übernimmt geänderte Klangeinstellungen, ohne zu blockieren.
@@ -100,10 +128,6 @@ impl OutputPipe {
                 self.dsp_version = v;
             }
         }
-    }
-
-    pub fn spec(&self) -> AudioSpec {
-        self.spec
     }
 
     /// Verwirft Samples, die nach einem Seek/Stopp nicht mehr hörbar sein sollen.
@@ -123,29 +147,96 @@ impl OutputPipe {
         }
     }
 
-    /// Liest bis zu `out.len()` Samples (ganze Frames), wendet Klangbearbeitung und Lautstärke
-    /// an und gibt die Anzahl gelesener Samples zurück. Im Pausenzustand wird nichts gelesen.
+    fn pop(&mut self, out: &mut [f32]) -> usize {
+        let (filled, _) = self.consumer.pop_partial_slice(out);
+        let n = filled.len();
+        self.shared.consumed.fetch_add(n as u64, Ordering::Release);
+        n
+    }
+
+    /// Liest bis zu `out.len()` Samples (ganze Frames), wendet Ein-/Ausblendungen,
+    /// Klangbearbeitung und Lautstärke an und gibt die Anzahl gelesener Samples zurück.
+    /// Im Pausenzustand wird nach dem Ausblenden nichts mehr gelesen.
     pub fn pull(&mut self, out: &mut [f32]) -> usize {
-        if self.shared.paused.load(Ordering::Acquire) {
-            return 0;
-        }
-        self.discard_stale();
-        let until = self.shared.discard_until.load(Ordering::Acquire);
-        if self.shared.consumed.load(Ordering::Relaxed) < until {
-            // Zu verwerfende Daten noch nicht vollständig geschrieben.
-            return 0;
-        }
+        self.sync_dsp();
         let ch = usize::from(self.spec.channels);
-        let want = out.len().min(self.consumer.slots()) / ch * ch;
+        let paused = self.shared.paused.load(Ordering::Acquire);
+        let pause_frames = self.ms_frames(self.shared.pause_fade_ms.load(Ordering::Relaxed));
+        if paused && (pause_frames == 0 || self.env <= 0.0) {
+            self.env = 0.0;
+            return 0;
+        }
+        let vol = self.shared.volume();
+
+        // Veraltete Daten (Seek/Stopp/Weiter): kurz ausblenden, dann verwerfen.
+        let until = self.shared.discard_until.load(Ordering::Acquire);
+        let consumed = self.shared.consumed.load(Ordering::Relaxed);
+        if consumed < until {
+            let declick = self.ms_frames(self.shared.declick_ms.load(Ordering::Relaxed));
+            if self.sounding && declick > 0 && self.env > 0.0 {
+                let k = (declick * ch)
+                    .min((until - consumed) as usize)
+                    .min(self.consumer.slots())
+                    .min(out.len())
+                    / ch
+                    * ch;
+                if k > 0 {
+                    let n = self.pop(&mut out[..k]);
+                    let frames = n / ch;
+                    for (i, frame) in out[..n].chunks_exact_mut(ch).enumerate() {
+                        let g = self.env * (1.0 - (i + 1) as f32 / frames as f32);
+                        frame.iter_mut().for_each(|s| *s *= g);
+                    }
+                    self.discard_stale();
+                    self.sounding = false;
+                    self.fadein_len = declick;
+                    self.fadein_left = declick;
+                    self.chain.process(&mut out[..n], ch, vol);
+                    return n;
+                }
+            }
+            self.discard_stale();
+            self.sounding = false;
+            if self.shared.consumed.load(Ordering::Relaxed) < until {
+                return 0;
+            }
+        }
+
+        let mut want = out.len().min(self.consumer.slots()) / ch * ch;
+        if paused {
+            // nur noch so viel lesen, wie die Ausblendung dauert
+            let remaining = (self.env * pause_frames as f32).ceil() as usize;
+            want = want.min(remaining.max(1) * ch);
+        }
         if want == 0 {
             return 0;
         }
-        let (filled, _) = self.consumer.pop_partial_slice(&mut out[..want]);
-        let n = filled.len();
-        self.sync_dsp();
-        let vol = self.shared.volume();
+        let n = self.pop(&mut out[..want]);
+        let step = if pause_frames == 0 {
+            1.0
+        } else {
+            1.0 / pause_frames as f32
+        };
+        let shaping = paused || self.env < 1.0 || self.fadein_left > 0;
+        if shaping {
+            for frame in out[..n].chunks_exact_mut(ch) {
+                self.env = if paused {
+                    (self.env - step).max(0.0)
+                } else {
+                    (self.env + step).min(1.0)
+                };
+                let mut g = self.env;
+                if self.fadein_left > 0 {
+                    g *= 1.0 - self.fadein_left as f32 / self.fadein_len as f32;
+                    self.fadein_left -= 1;
+                }
+                if g != 1.0 {
+                    frame.iter_mut().for_each(|s| *s *= g);
+                }
+            }
+        }
+        self.sounding = n > 0;
         self.chain.process(&mut out[..n], ch, vol);
-        self.shared.consumed.fetch_add(n as u64, Ordering::Release);
         n
     }
 

@@ -159,3 +159,41 @@ Tests:      make ci grün. jam-dsp 24 Unit-Tests (Filter analytisch und gemessen
 Bekannt:    Hall-/Echofahnen werden am Ende der Warteschlange abgeschnitten (Ausgabe endet mit dem
             letzten Titel). Pause friert Fahnen ein.
 Annahmen [UNBESTÄTIGT]: Bandraster, ±15 dB, Effektparameter, Lautstärkekennlinie des Originals.
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 2, Schritt C: ReplayGain, Übergänge, Stille, Ein-/Ausblenden
+----------------------------------------------------------------------
+Lösung:     jam-core/playback.rs: PlaybackSettings (ReplayGain, Stilleentferner, Crossfade, Pause
+            zwischen Titeln, Pause-Ausblendzeit, Entknacksen), ReplayGain-Tagwerte + Parser,
+            PlaybackSettings::EXACT (ohne Signalformung). TrackInfo.replay_gain.
+            jam-audio:
+             - decoder.rs     liest REPLAYGAIN_TRACK/ALBUM_GAIN/PEAK
+             - transitions.rs TrackShaper (Verstärkung, Stille am Anfang abschneiden, am Ende
+                              zurückhalten; > 30 s Stille gilt nicht als Ende), Crossfader
+                              (Ende von A zurückhalten, mit Anfang von B mischen, gleiche Leistung)
+             - player.rs      Engine neu strukturiert: advance() für Titelwechsel (Resampler-Rest
+                              gehört zum alten Titel), reset_pipeline() für Seek/Stopp/Weiter/Laden.
+                              ReplayGain-Änderung rechnet ab aktueller Position neu (sofort hörbar).
+                              Player::set_playback.
+             - pipe.rs        Hüllkurve für Pause/Fortsetzen/Start (liest beim Pausieren nur noch die
+                              Ausblendlänge), Entknacksen: veraltete Daten kurz ausblenden, dann
+                              verwerfen, neue einblenden.
+            jamplayer: --crossfade, --gap, --skip-silence, --replaygain, --rg-preamp.
+Testfix:    Zwei sporadisch fehlschlagende Tests (6/30 Läufe) untersucht – beides Testannahmen,
+            keine Engine-Fehler:
+             - DSP-Test las nach dem Umschalten genau einmal; der Puffer war unter Last kurz leer
+               → liest jetzt wiederholt.
+             - Seek-Test verlangte, dass nie „Position 0“ gemeldet wird; unter Last verarbeitet die
+               Engine „Laden“ und meldet Position 0, bevor „Springen“ ankommt (korrektes Verhalten).
+               Latent schon in Phase 1 vorhanden. → prüft jetzt: ab dem Sprung nur Positionen ≥ 2 s.
+            Danach 50/50 Läufe grün.
+Komponent.: crates/jam-core (playback.rs, track.rs), crates/jam-audio (decoder, transitions, player,
+            pipe, Tests), apps/jamplayer, docs/FEATURES.md.
+Tests:      make ci grün. Neu: 5 Unit-Tests transitions, 2 jam-core (Tagparser, Gain-Auswahl/Clipping),
+            6 Engine-Tests (Crossfade Länge/Mitte/Monotonie, Pause zwischen Titeln exakt, Stille-
+            entferner, ReplayGain-Ersatzwert sofort wirksam, Pause blendet in exakt 10 ms aus und
+            wieder ein, Seek ohne Sprünge > 0,01), 1 Formattest (FLAC-ReplayGain-Tags gelesen und
+            exakt angewandt). CLI: Crossfade 1 s → 3 s Ausgabe, Pause 500 ms → 4,5 s.
+Bekannt:    Bei gleichbleibendem Format bleibt der Resampler über Titelgrenzen bestehen; dessen
+            Latenzrest (< 1024 Frames) des alten Titels erhält bereits die Verstärkung des neuen.
+            Crossfade nur bei automatischem Titelwechsel (nicht bei „Weiter“).

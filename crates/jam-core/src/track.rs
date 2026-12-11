@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::AudioSpec;
+use crate::{AudioSpec, ReplayGain};
 
 /// Eindeutige Kennung eines Titels innerhalb einer Player-Sitzung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -21,6 +21,7 @@ pub struct TrackInfo {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    pub replay_gain: ReplayGain,
 }
 
 impl TrackInfo {

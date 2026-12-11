@@ -12,6 +12,7 @@
 pub mod convert;
 pub mod decoder;
 pub mod error;
+pub mod transitions;
 
 pub use convert::Converter;
 pub use decoder::FileDecoder;
