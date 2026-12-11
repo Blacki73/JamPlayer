@@ -56,3 +56,15 @@ Tests:      make dist → jamplayer_0.0.1-1_amd64.deb (Depends libc6 >= 2.34) un
             make ci grün.
 Nicht getestet: Release-Workflow auf GitHub (noch nicht gepusht), Containerfile-Build (kein podman/docker),
             Installation auf echtem Ubuntu/Mint, AppImage mit FUSE auf einem Desktop.
+
+----------------------------------------------------------------------
+2026-12-11 · Cleanroom-Grundregel geschärft
+----------------------------------------------------------------------
+Zweck:      Vorgabe des Projektinhabers: kein Reverse Engineering durch Dekompilieren der Original-Binaries.
+Lösung:     docs/cleanroom/PROCESS.md: neue Grundregel mit Verbotsliste (Disassembler/Decompiler,
+            Debugger/Tracer an AIMP-Prozessen, Hooks/Injection, Speicherabbilder, Ressourcen-Extraktion,
+            Informationen Dritter aus Dekompilierung) und Erlaubt-Liste (Benutzung/Beobachtung,
+            Analyse von Datendateien wie Skins/Playlists, öffentliche Doku). Im Zweifel verboten.
+            Spec-Vorlage verlangt Herkunftserklärung. CLAUDE.md entsprechend ergänzt.
+Komponent.: docs/cleanroom/PROCESS.md, docs/spec/README.md, CLAUDE.md (nur Doku).
+Tests:      entfällt (keine Codeänderung).

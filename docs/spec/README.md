@@ -2,7 +2,8 @@
 
 Einzige Informationsquelle des Implementierungs-Teams für AIMP-Kompatibilität.
 Zulässige Quellen für Specs: alle öffentlich verfügbaren Informationen (siehe `docs/cleanroom/PROCESS.md`, Regel 4).
-Vorlage pro Datei: Zweck · Quellen (mit Datum) · Spezifikation · offene Punkte · Testfälle.
+Vorlage pro Datei: Zweck · Quellen (mit Datum) · Erklärung „keine Quelle beruht auf Analyse von
+AIMP-Programmdateien“ · Spezifikation · offene Punkte · Testfälle.
 
 Geplante Specs (Reihenfolge = Priorität):
 

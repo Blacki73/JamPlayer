@@ -10,7 +10,10 @@ Verbindliche Projektregeln stehen in **AGENT.md** – zuerst lesen.
 - Installierte Systempakete im `Containerfile` nachtragen.
 
 ## Cleanroom (nicht verhandelbar, siehe `docs/cleanroom/PROCESS.md`)
-- Keine Disassemblierung/Dekompilierung von AIMP-Binärdateien, kein Einsehen von AIMP-Quellcode oder SDK-Code.
+- **Kein Reverse Engineering der AIMP-Programmdateien** (EXE/DLL/Plugins/Skin-Editor): kein Disassemblieren,
+  kein Dekompilieren, keine Debugger/Tracer, keine Hooks, keine Speicherabbilder, keine Ressourcen-Extraktion,
+  keine Informationen Dritter, die darauf beruhen. Details: Grundregel in `docs/cleanroom/PROCESS.md`.
+- Kein Einsehen von AIMP-Quellcode oder SDK-*Code*.
 - Implementierung nur auf Basis von `docs/spec/**`, öffentlicher Doku und beobachtbarem Verhalten.
 - Keine fremden Skins/Assets ins Repo; Testdaten nur selbst erstellt (`testdata/own/`).
 - Name „AIMP“ nicht als Produktname, Crate-Name oder Logo verwenden.
