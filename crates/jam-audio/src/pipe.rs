@@ -1,9 +1,10 @@
 //! Echtzeitseitige Ausgabe: liest aus dem Ringpuffer, ohne Allokation und ohne Locks.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use jam_core::AudioSpec;
+use jam_dsp::{DspChain, DspDesign, DspSettings};
 
 /// Zwischen Engine-Thread und Ausgabe geteilter Zustand (nur Atomics).
 #[derive(Debug)]
@@ -16,11 +17,19 @@ pub struct SharedState {
     volume_bits: AtomicU32,
     /// Anzahl der Ausgabeblöcke mit zu wenig Daten (Diagnose).
     pub(crate) underruns: AtomicU64,
+    /// Aktuelle Klangeinstellungen; der Echtzeitpfad greift nur mit `try_lock` zu.
+    dsp: Mutex<DspDesign>,
+    dsp_version: AtomicU64,
 }
 
 impl SharedState {
-    pub(crate) fn new() -> Arc<Self> {
+    pub(crate) fn new(spec: AudioSpec) -> Arc<Self> {
         Arc::new(Self {
+            dsp: Mutex::new(DspDesign::new(
+                &DspSettings::default(),
+                spec.sample_rate as f32,
+            )),
+            dsp_version: AtomicU64::new(0),
             consumed: AtomicU64::new(0),
             discard_until: AtomicU64::new(0),
             paused: AtomicBool::new(true),
@@ -41,6 +50,17 @@ impl SharedState {
     pub fn underruns(&self) -> u64 {
         self.underruns.load(Ordering::Relaxed)
     }
+
+    /// Hinterlegt neue Klangeinstellungen (Steuerseite; Filterentwurf läuft hier, nicht im Callback).
+    pub(crate) fn set_dsp(&self, design: DspDesign) {
+        let mut d = self.dsp.lock().unwrap_or_else(|e| e.into_inner());
+        *d = design;
+        self.dsp_version.fetch_add(1, Ordering::Release);
+    }
+
+    pub(crate) fn dsp_settings(&self) -> DspSettings {
+        self.dsp.lock().unwrap_or_else(|e| e.into_inner()).settings
+    }
 }
 
 /// Lese-Ende der Wiedergabekette. Wird vom Gerätecallback oder beim Offline-Rendering benutzt.
@@ -48,6 +68,8 @@ pub struct OutputPipe {
     consumer: rtrb::Consumer<f32>,
     shared: Arc<SharedState>,
     spec: AudioSpec,
+    chain: DspChain,
+    dsp_version: u64,
 }
 
 impl OutputPipe {
@@ -56,10 +78,27 @@ impl OutputPipe {
         shared: Arc<SharedState>,
         spec: AudioSpec,
     ) -> Self {
+        let mut chain = DspChain::new(spec.sample_rate as f32, usize::from(spec.channels));
+        if let Ok(d) = shared.dsp.lock() {
+            chain.set_design(&d);
+        }
         Self {
             consumer,
             shared,
             spec,
+            chain,
+            dsp_version: 0,
+        }
+    }
+
+    /// Übernimmt geänderte Klangeinstellungen, ohne zu blockieren.
+    fn sync_dsp(&mut self) {
+        let v = self.shared.dsp_version.load(Ordering::Acquire);
+        if v != self.dsp_version {
+            if let Ok(d) = self.shared.dsp.try_lock() {
+                self.chain.set_design(&d);
+                self.dsp_version = v;
+            }
         }
     }
 
@@ -84,8 +123,8 @@ impl OutputPipe {
         }
     }
 
-    /// Liest bis zu `out.len()` Samples (ganze Frames), wendet die Lautstärke an und gibt
-    /// die Anzahl gelesener Samples zurück. Im Pausenzustand wird nichts gelesen.
+    /// Liest bis zu `out.len()` Samples (ganze Frames), wendet Klangbearbeitung und Lautstärke
+    /// an und gibt die Anzahl gelesener Samples zurück. Im Pausenzustand wird nichts gelesen.
     pub fn pull(&mut self, out: &mut [f32]) -> usize {
         if self.shared.paused.load(Ordering::Acquire) {
             return 0;
@@ -103,10 +142,9 @@ impl OutputPipe {
         }
         let (filled, _) = self.consumer.pop_partial_slice(&mut out[..want]);
         let n = filled.len();
+        self.sync_dsp();
         let vol = self.shared.volume();
-        if vol != 1.0 {
-            out[..n].iter_mut().for_each(|s| *s *= vol);
-        }
+        self.chain.process(&mut out[..n], ch, vol);
         self.shared.consumed.fetch_add(n as u64, Ordering::Release);
         n
     }

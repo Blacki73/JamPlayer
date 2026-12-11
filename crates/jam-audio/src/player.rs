@@ -10,6 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use jam_core::{AudioSpec, PlayerEvent, PlayerState, TrackId, TrackInfo};
+use jam_dsp::{DspDesign, DspSettings};
 
 use crate::convert::Converter;
 use crate::decoder::FileDecoder;
@@ -30,7 +31,6 @@ enum Command {
     Stop,
     Next,
     Seek(Duration),
-    SetVolume(f32),
     Barrier(Sender<()>),
     Shutdown,
 }
@@ -60,7 +60,7 @@ impl Player {
     pub fn offline(spec: AudioSpec) -> (Self, OutputPipe) {
         let capacity = spec.sample_rate as usize * usize::from(spec.channels) * BUFFER_SECONDS;
         let (producer, consumer) = rtrb::RingBuffer::new(capacity.max(4096));
-        let shared = SharedState::new();
+        let shared = SharedState::new(spec);
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (ev_tx, ev_rx) = mpsc::channel();
         let engine = Engine::new(spec, producer, shared.clone(), ev_tx);
@@ -117,9 +117,20 @@ impl Player {
     pub fn seek(&self, position: Duration) {
         self.send(Command::Seek(position));
     }
-    /// Lautstärke linear 0.0–1.0 (Kennlinien folgen in jam-dsp, Phase 2).
+    /// Reglerstellung der Lautstärke 0.0–1.0; die Kennlinie steht in [`DspSettings::volume_curve`].
+    /// Wirkt sofort (im Ausgabepfad, gleitend).
     pub fn set_volume(&self, volume: f32) {
-        self.send(Command::SetVolume(volume));
+        self.shared.set_volume(volume);
+    }
+
+    /// Setzt Equalizer, Effekte, Lautstärke-Kennlinie und Begrenzer. Wirkt sofort.
+    pub fn set_dsp(&self, settings: DspSettings) {
+        self.shared
+            .set_dsp(DspDesign::new(&settings, self.spec.sample_rate as f32));
+    }
+
+    pub fn dsp(&self) -> DspSettings {
+        self.shared.dsp_settings()
     }
     pub fn volume(&self) -> f32 {
         self.shared.volume()
@@ -334,7 +345,6 @@ impl Engine {
                 }
             }
             Command::Seek(pos) => self.seek(pos),
-            Command::SetVolume(v) => self.shared.set_volume(v),
             Command::Barrier(tx) => {
                 let _ = tx.send(());
             }

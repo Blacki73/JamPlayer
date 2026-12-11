@@ -1,15 +1,16 @@
-//! Equalizer (20 Bänder), Effekte, Normalisierung, Crossfade
-//!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Klangbearbeitung von JamPlayer: Equalizer, Effekte, Lautstärke-Kennlinien, Begrenzer.
+//! Alle Algorithmen sind eigene Umsetzungen öffentlich dokumentierter Verfahren.
 #![forbid(unsafe_code)]
 
-/// Name dieses Crates, für Diagnosezwecke.
-pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
+pub mod biquad;
+pub mod chain;
+pub mod effects;
+pub mod eq;
+pub mod limiter;
+pub mod settings;
+pub mod volume;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_name_is_set() {
-        assert_eq!(super::CRATE_NAME, "jam-dsp");
-    }
-}
+pub use chain::{DspChain, DspDesign};
+pub use eq::{EqDesign, EqSettings, BANDS, BAND_FREQS, GAIN_RANGE_DB};
+pub use settings::{builtin_presets, DspSettings, EqPreset};
+pub use volume::VolumeCurve;

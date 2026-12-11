@@ -124,3 +124,38 @@ Nicht getestet: Echtzeitwiedergabe auf echter Hardware (Container hat keine Soun
 Hinweise:   Titelgrenzen-Ereignisse können bei aktivem Resampling um die Filterlatenz (< 1024 Frames,
             ca. 20 ms) vom hörbaren Wechsel abweichen – Audio selbst ist exakt.
 Offen:      Phase 2 (DSP); native PipeWire-Ausgabe prüfen; Formate aus Phase 9.
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 2, Schritt A+B: Equalizer, Effekte, Lautstärke (Branch phase-2-dsp)
+----------------------------------------------------------------------
+Vorab:      BUGS.md gelesen (leer). Branch phase-2-dsp von phase-1-audio abgezweigt
+            (Phase 1 ist noch nicht auf main).
+Lösung:     jam-dsp (neu, reines Rust, ohne Fremdabhängigkeiten):
+             - biquad.rs   RBJ-Cookbook-Filter (Peaking, Shelves, LP/HP), f64-Zustand, Frequenzgang
+             - eq.rs       20-Band-EQ 31 Hz–22 kHz (Halboktav-Raster), ±15 dB, Vorverstärkung.
+                           EqDesign gleicht die Überlappung benachbarter Bänder iterativ aus
+                           (Q = √2): „alle Bänder +6 dB“ ergibt 5,65–6,10 dB statt bis zu 9,5 dB.
+                           Bänder über 0,45·fs als Kuhschwanz. Entwurf auf Steuerseite, nicht im Callback.
+             - volume.rs   Kennlinien linear / logarithmisch (60 dB) / Loudness (Tiefen/Höhen-Anhebung)
+             - limiter.rs  Begrenzer (Schwelle 0,98, sofortige Absenkung, 100 ms Rückkehr)
+             - effects/    Echo, Hall (Schroeder/Moorer, Freeverb-Zeiten), Chorus/Flanger (LFO-Delay),
+                           Bass (Kuhschwanz), Enhancer (Exciter), Stimmentferner (L−R, Bass bleibt)
+             - settings.rs DspSettings, eigene EQ-Presets (keine Werte des Originals übernommen)
+             - chain.rs    DspChain (Echtzeit, ohne Allokation), gleitende Lautstärkeänderung
+            jam-audio: DSP-Kette im Ausgabepfad (OutputPipe) → Änderungen wirken sofort, trotz 1 s Puffer.
+            Übergabe an den Echtzeit-Thread: Mutex + Versionszähler, Callback nur mit try_lock.
+            Player::set_dsp/dsp; set_volume wirkt jetzt direkt (Atomic) statt über den Befehlskanal.
+            jamplayer: --curve, --eq-preset, --eq, --preamp, --fx, --no-limiter, --list-presets.
+Gefunden+behoben (während der Entwicklung, nie committet):
+            - EQ: Bänder addierten sich (alle +6 dB → 9,5 dB) → Überlappungsausgleich.
+            - Begrenzer: Rückkehr blieb in f32 kurz vor 1,0 stehen (Schritt < Rechengenauigkeit) → f64.
+Komponent.: crates/jam-dsp (neu), crates/jam-audio (pipe.rs, player.rs, Tests), apps/jamplayer, docs/FEATURES.md.
+Tests:      make ci grün. jam-dsp 24 Unit-Tests (Filter analytisch und gemessen, EQ-Bandgenauigkeit
+            < 0,1 dB, Ebenheit, Zickzack ±6 dB, Stabilität bei ±15 dB, Kennlinien, Begrenzer nie über
+            Schwelle, Echo-Impulsantwort exakt, Hall klingt ab, Modulation begrenzt, Enhancer lässt
+            Tiefen in Ruhe, Stimmentferner, Gesamtkette alles an → endlich und begrenzt,
+            Standardkette bit-genau). jam-audio: neuer Test „DSP-Änderung wirkt sofort trotz vollem Puffer“.
+            CLI: --list-presets, --render mit Preset + Hall + Echo ok.
+Bekannt:    Hall-/Echofahnen werden am Ende der Warteschlange abgeschnitten (Ausgabe endet mit dem
+            letzten Titel). Pause friert Fahnen ein.
+Annahmen [UNBESTÄTIGT]: Bandraster, ±15 dB, Effektparameter, Lautstärkekennlinie des Originals.

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use jam_audio::{list_devices, render_until_finished, Player};
 use jam_core::{AudioSpec, PlayerEvent, PlayerState};
+use jam_dsp::{builtin_presets, DspSettings, VolumeCurve, BANDS, BAND_FREQS};
 
 const HELP: &str = "\
 JamPlayer – Audioplayer (Entwicklungsstand: Phase 1, Kommandozeile)
@@ -19,6 +20,14 @@ Aufruf:
 Optionen:
   --device ID          Ausgabegerät (siehe --list-devices), sonst Standardgerät
   --volume 0-100       Lautstärke in Prozent (Standard 100)
+  --curve K            Lautstärke-Kennlinie: linear | log (Standard) | loudness
+  --eq-preset NAME     Equalizer-Voreinstellung (siehe --list-presets)
+  --eq G1,...,G20      Equalizer: 20 Werte in dB (31 Hz … 22 kHz)
+  --preamp DB          Equalizer-Vorverstärkung in dB
+  --fx LISTE           Effekte einschalten (Standardwerte), kommagetrennt:
+                       echo, reverb, chorus, flanger, bass, enhancer, voice
+  --no-limiter         Begrenzer gegen Übersteuerung ausschalten
+  --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
   --rate HZ            Abtastrate für --render (Standard 44100)
@@ -38,6 +47,8 @@ struct Args {
     render: Option<PathBuf>,
     rate: u32,
     channels: u16,
+    dsp: DspSettings,
+    list_presets: bool,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -49,6 +60,8 @@ fn parse_args() -> Result<Option<Args>, String> {
         render: None,
         rate: 44_100,
         channels: 2,
+        dsp: DspSettings::default(),
+        list_presets: false,
     };
     let mut it = std::env::args_os().skip(1);
     while let Some(arg) = it.next() {
@@ -67,6 +80,63 @@ fn parse_args() -> Result<Option<Args>, String> {
                 return Ok(None);
             }
             "--list-devices" => a.list_devices = true,
+            "--list-presets" => a.list_presets = true,
+            "--no-limiter" => a.dsp.limiter = false,
+            "--curve" => {
+                a.dsp.volume_curve = match value("--curve")?.to_string_lossy().as_ref() {
+                    "linear" => VolumeCurve::Linear,
+                    "log" => VolumeCurve::Logarithmic,
+                    "loudness" => VolumeCurve::Loudness,
+                    other => return Err(format!("--curve: unbekannt „{other}“")),
+                }
+            }
+            "--eq-preset" => {
+                let name = value("--eq-preset")?.to_string_lossy().into_owned();
+                let p = builtin_presets()
+                    .into_iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(&name))
+                    .ok_or_else(|| format!("--eq-preset: unbekannt „{name}“"))?;
+                a.dsp.eq.enabled = true;
+                a.dsp.eq.preamp_db = p.preamp_db;
+                a.dsp.eq.gains_db = p.gains_db;
+            }
+            "--eq" => {
+                let v = value("--eq")?.to_string_lossy().into_owned();
+                let gains: Vec<f32> = v
+                    .split(',')
+                    .map(|x| x.trim().parse::<f32>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| "--eq: Zahlen in dB erwartet")?;
+                if gains.len() != BANDS {
+                    return Err(format!(
+                        "--eq: {BANDS} Werte erwartet, {} erhalten",
+                        gains.len()
+                    ));
+                }
+                a.dsp.eq.enabled = true;
+                a.dsp.eq.gains_db.copy_from_slice(&gains);
+            }
+            "--preamp" => {
+                a.dsp.eq.enabled = true;
+                a.dsp.eq.preamp_db = value("--preamp")?
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--preamp: Zahl in dB erwartet")?;
+            }
+            "--fx" => {
+                for fx in value("--fx")?.to_string_lossy().split(',') {
+                    match fx.trim() {
+                        "echo" => a.dsp.echo.enabled = true,
+                        "reverb" => a.dsp.reverb.enabled = true,
+                        "chorus" => a.dsp.chorus.enabled = true,
+                        "flanger" => a.dsp.flanger.enabled = true,
+                        "bass" => a.dsp.bass.enabled = true,
+                        "enhancer" => a.dsp.enhancer.enabled = true,
+                        "voice" => a.dsp.voice_remover.enabled = true,
+                        other => return Err(format!("--fx: unbekannter Effekt „{other}“")),
+                    }
+                }
+            }
             "--device" => a.device = Some(value("--device")?.to_string_lossy().into_owned()),
             "--render" => a.render = Some(value("--render")?.into()),
             "--volume" => {
@@ -109,7 +179,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let result = if args.list_devices {
+    let result = if args.list_presets {
+        run_list_presets();
+        Ok(())
+    } else if args.list_devices {
         run_list()
     } else if args.files.is_empty() {
         eprint!("Keine Dateien angegeben.\n\n{HELP}");
@@ -134,6 +207,24 @@ fn run_list() -> Result<(), String> {
         println!("{mark} {:<30} {}", d.id, d.name);
     }
     Ok(())
+}
+
+fn run_list_presets() {
+    let freqs: Vec<String> = BAND_FREQS
+        .iter()
+        .map(|f| {
+            if *f >= 1000.0 {
+                format!("{}k", f / 1000.0)
+            } else {
+                f.to_string()
+            }
+        })
+        .collect();
+    println!("{:<12} {:>6}  {}", "Name", "Vorv.", freqs.join(" "));
+    for p in builtin_presets() {
+        let g: Vec<String> = p.gains_db.iter().map(|g| format!("{g:+.1}")).collect();
+        println!("{:<12} {:>+6.1}  {}", p.name, p.preamp_db, g.join(" "));
+    }
 }
 
 fn print_event(ev: &PlayerEvent) {
@@ -165,6 +256,7 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
     };
     let mut writer = hound::WavWriter::create(out, ws).map_err(|e| e.to_string())?;
     let mut werr = None;
+    player.set_dsp(args.dsp);
     player.set_volume(args.volume);
     player.load(args.files.clone());
     let events = render_until_finished(&player, &mut pipe, Duration::from_secs(30), |s| {
@@ -192,6 +284,7 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
 fn run_play(args: &Args) -> Result<(), String> {
     let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
     println!("Ausgabe: {}", player.output_spec());
+    player.set_dsp(args.dsp);
     player.set_volume(args.volume);
     player.load(args.files.clone());
 

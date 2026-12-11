@@ -1,6 +1,6 @@
 [package]
 name = "jam-dsp"
-description = "Equalizer (20 Bänder), Effekte, Normalisierung, Crossfade"
+description = "Equalizer (20 Bänder), Effekte, Lautstärke-Kennlinien, Begrenzer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,4 +8,3 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).

@@ -237,6 +237,7 @@ dependencies = [
  "cpal",
  "hound",
  "jam-core",
+ "jam-dsp",
  "rtrb",
  "rubato",
  "symphonia",
@@ -297,6 +298,7 @@ dependencies = [
  "hound",
  "jam-audio",
  "jam-core",
+ "jam-dsp",
 ]
 
 [[package]]

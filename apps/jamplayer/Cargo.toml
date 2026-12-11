@@ -10,4 +10,5 @@ publish = false
 [dependencies]
 jam-core = { path = "../../crates/jam-core" }
 jam-audio = { path = "../../crates/jam-audio" }
+jam-dsp = { path = "../../crates/jam-dsp" }
 hound = "3.5"

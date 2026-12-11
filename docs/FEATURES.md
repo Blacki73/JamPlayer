@@ -15,9 +15,12 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Native PipeWire-/PulseAudio-Ausgabe; Exklusivmodus (ALSA hw) als Pendant zu WASAPI exclusive | 2 | ☐ |
 | Gapless (auch mit Resampling), sample-genaues Springen, Pause, Stopp, Weiter | 1 | ☑ |
 | Fade in/out, Crossfade, Pause zwischen Titeln, Stilleentferner | 2 | ☐ |
-| 20-Band-EQ, Presets, Auto-EQ | 2 | ☐ |
-| Effekte: Reverb, Flanger, Chorus, Pitch, Tempo, Echo, Speed, Bass, Enhancer, Voice Remover | 2 | ☐ |
-| Normalisierung (Peak, ReplayGain), log./loudness-kompensierte Lautstärke | 2 | ☐ |
+| 20-Band-EQ (31 Hz–22 kHz, ±15 dB, Vorverstärkung, Überlappungsausgleich), eigene Presets | 2 | ☑ (Bandraster/Bereich des Originals [UNBESTÄTIGT]) |
+| Import von EQ-Presets des Originals, Auto-EQ | 2/6 | ☐ (Dateiformat braucht Spec) |
+| Effekte: Reverb, Flanger, Chorus, Echo, Bass, Enhancer, Voice Remover (sofort wirksam) | 2 | ☑ (Parameterbereiche [UNBESTÄTIGT]) |
+| Effekte: Pitch, Tempo, Speed | 2 | ☐ |
+| Lautstärke-Kennlinien linear / logarithmisch / Loudness, gleitende Änderung, Begrenzer | 2 | ☑ |
+| Normalisierung (Peak, ReplayGain) | 2 | ☐ |
 | Kanal-Remapping (bis 7.1) | 2 | ☐ |
 | DSP-Plugin-Kette (Reihenfolge änderbar), nur Linux-Plugins: LV2/VST3, native `.so` | 10 | ☐ |
 

@@ -171,6 +171,10 @@ fn volume_scales_output() {
     let a = dir.path("a.wav");
     write_wav16(&a, CD, 2000, ramp(0));
     let (player, mut pipe) = Player::offline(CD);
+    player.set_dsp(jam_dsp::DspSettings {
+        volume_curve: jam_dsp::VolumeCurve::Linear,
+        ..Default::default()
+    });
     player.set_volume(0.5);
     player.load(vec![a]);
     let (out, _) = render_all(&player, &mut pipe);
@@ -257,4 +261,36 @@ fn stop_then_play_restarts_track() {
     player.sync();
     let (out, _) = render_all(&player, &mut pipe);
     assert_eq!(out, expected(4000, 0), "Play nach Stopp beginnt von vorn");
+}
+
+#[test]
+fn dsp_changes_apply_immediately_during_playback() {
+    let dir = TempDir::new("dsp");
+    let a = dir.path("mitte.wav");
+    // identisches Signal auf beiden Kanälen = „Stimme in der Mitte“
+    write_wav16(&a, CD, 44_100 * 2, |i, _| {
+        ((i as f32 * 0.2).sin() * 10_000.0) as i16
+    });
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![a]);
+    player.sync();
+    let mut before = vec![0.0f32; 8192];
+    while pipe.pull(&mut before) == 0 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(before.iter().any(|v| v.abs() > 0.2), "vorher hörbar");
+
+    let mut s = jam_dsp::DspSettings::default();
+    s.voice_remover.enabled = true;
+    s.voice_remover.keep_bass_hz = 0.0;
+    player.set_dsp(s);
+    assert_eq!(player.dsp(), s);
+    // Der Ringpuffer enthält bereits ~1 s Audio; die Änderung muss trotzdem sofort wirken.
+    let mut after = vec![0.0f32; 8192];
+    let n = pipe.pull(&mut after);
+    assert!(n > 0);
+    assert!(
+        after[..n].iter().all(|v| v.abs() < 1e-6),
+        "Mitte sofort entfernt"
+    );
 }
