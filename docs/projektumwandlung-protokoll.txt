@@ -365,3 +365,25 @@ Tests:      make ci grün. 2 Oberflächentests (TestBackend: Zeichnen; Tasten f�
 Stand Ph.3: fertig bis auf Gruppierung/Anzeigevorlagen und das AIMP-Playlist-Format (AIMPPL) –
             beide brauchen Specs aus eigenen Beispieldateien. Echtzeitwiedergabe auf Hardware
             weiterhin ungetestet.
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 4, Spec: Skin-Container ACS2/ACS3/ACS4/ACS5 · Rolle Spec-Team
+----------------------------------------------------------------------
+Anlass:     Phase 4 braucht das Containerlayout. Inhaber hat am 2026-12-11 erlaubt, Skins aus dem
+            öffentlichen Katalog herunterzuladen (nur lokal, nie eingecheckt).
+Vorgehen:   28 Katalog-Skins (ACS2 5, ACS3 11, ACS4 7, ACS5 3) nach testdata/thirdparty/skins/
+            (gitignored). Ausschließlich Analyse der Skin-Dateien als Daten (Hexdump, Entropie,
+            Spaltenstatistik, Strukturvergleich, Probe-Entpacken). Keine AIMP-Programmdateien
+            betrachtet, keine Informationen Dritter verwendet. Analyseskripte nur im Scratchpad
+            (nicht im Repo, nicht für das Implementierungs-Team).
+Ergebnis:   docs/spec/skin-container-acs5.md (XOR mit 16-Byte-Schlüssel aus dem Kopf, Info-Block,
+            Ressourcen mit Typ/Größe/zlib je Ressource) und docs/spec/skin-container-acs3-acs4.md
+            (zwei ACS3-Varianten und ACS4: 4-Byte-XOR aus Kopfwort, Info-Block, ein zlib-Strom mit
+            Archiv und Inhaltsverzeichnis; Anhang ACS2). Modell an allen 28 Dateien geprüft:
+            vollständig gelesen, 0 Restbytes, alle Adler-32-Prüfsummen und Größen stimmen.
+            Unsichere Punkte mit [UNBESTÄTIGT] markiert.
+Komponent.: docs/spec/ (2 neue Specs, README-Status), Protokoll.
+Tests:      Specs enthalten Testfälle für synthetische Dateien (testdata/own/) und erwartete Werte
+            für den lokalen Kompatibilitätstest. make ci grün (keine Codeänderung).
+Nächstes:   Implementierung von jam-skin-format in getrennter Sitzung, die nur docs/spec/** sieht;
+            danach Specs für die Ressourcenformate (ACLIMG32, SXML/BXML, FSXM, MySk/ASEI).
