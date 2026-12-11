@@ -403,3 +403,16 @@ Ergebnis:   docs/spec/skin-image-formats.md: Chunkformat ACLIMG32 (bits/bitz/lay
             Kopfbytes ist [UNBESTÄTIGT] und braucht Beobachtung in der Referenzumgebung.
 Komponent.: docs/spec/, Protokoll.
 Tests:      Testfälle für synthetische Dateien in der Spec. make ci grün (keine Codeänderung).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 4, Spec: binäres XML (BXML/SXML) und imageSet · Rolle Spec-Team
+----------------------------------------------------------------------
+Vorgehen:   Layout-/Schema-/Bildsatz-Ressourcen der Katalog-Skins als Daten analysiert;
+            Hypothesen durch vollständiges, exaktes Parsen aller 132 BXML- und 369 SXML-Dateien
+            geprüft; Vergleich mit 78 Text-XML-Dateien aus ACS3. Keine AIMP-Programmdateien.
+Ergebnis:   docs/spec/skin-binary-xml.md: gemeinsames Datenmodell, Art-Bitmaske (Attribute/Kinder/
+            Text), BXML mit Längenpräfixen, SXML mit LEB128-Varints und Namenstabelle (Reihenfolge
+            des ersten Auftretens belegt), Wurzelelemente, imageSet als DPI-Variantentabelle
+            (alle 1324 Verweise aufgelöst). Auswahlregel für DPI-Varianten [UNBESTÄTIGT].
+Komponent.: docs/spec/, Protokoll.
+Tests:      Testfälle in der Spec. make ci grün (keine Codeänderung).
