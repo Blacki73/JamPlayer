@@ -17,7 +17,7 @@ jobs:
       - name: Rust-Toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - name: Systempakete (siehe Containerfile)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends make pkg-config binutils ca-certificates curl file
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends make pkg-config binutils ca-certificates curl file libasound2-dev flac vorbis-tools lame
       - name: Prüfen
         run: make ci
       - name: Pakete bauen

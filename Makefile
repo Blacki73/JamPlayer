@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: dist-build deb appimage dist all build release test test-formats check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -20,6 +20,10 @@ release:
 
 test:
 	$(CARGO) test --workspace
+
+# Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame – siehe Containerfile)
+test-formats:
+	$(CARGO) test -p jam-audio --test formats -- --ignored
 
 check:
 	$(CARGO) check --workspace --all-targets
@@ -44,7 +48,7 @@ editor:
 doc:
 	$(CARGO) doc --workspace --no-deps
 
-ci: fmt-check clippy test
+ci: fmt-check clippy test test-formats
 
 clean:
 	$(CARGO) clean

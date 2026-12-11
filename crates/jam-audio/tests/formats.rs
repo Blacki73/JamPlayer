@@ -1,0 +1,196 @@
+//! Formattests mit selbst erzeugten Dateien (flac, oggenc, lame).
+//! Laufen über `make test-formats` (benötigt die Encoder, siehe Containerfile).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use jam_audio::{render_until_finished, FileDecoder, Player};
+use jam_core::{AudioSpec, TrackId};
+
+const CD: AudioSpec = AudioSpec::new(44_100, 2);
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("jam-fmt-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+    fn path(&self, f: &str) -> PathBuf {
+        self.0.join(f)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn sine(i: usize, c: usize) -> i16 {
+    let f = if c == 0 { 440.0 } else { 660.0 };
+    ((2.0 * std::f64::consts::PI * f * i as f64 / 44_100.0).sin() * 12_000.0) as i16
+}
+
+fn write_wav(path: &Path, frames: usize, offset: usize) {
+    let ws = hound::WavSpec {
+        channels: 2,
+        sample_rate: 44_100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, ws).unwrap();
+    for i in 0..frames {
+        for c in 0..2 {
+            w.write_sample(sine(i + offset, c)).unwrap();
+        }
+    }
+    w.finalize().unwrap();
+}
+
+fn reference(frames: usize, offset: usize) -> Vec<f32> {
+    (0..frames)
+        .flat_map(|i| [sine(i + offset, 0), sine(i + offset, 1)])
+        .map(|s| f32::from(s) / 32768.0)
+        .collect()
+}
+
+fn encode(tool: &str, args: &[&str]) {
+    let st = Command::new(tool)
+        .args(args)
+        .output()
+        .unwrap_or_else(|e| panic!("{tool} nicht ausführbar ({e}) – siehe Containerfile"));
+    assert!(
+        st.status.success(),
+        "{tool}: {}",
+        String::from_utf8_lossy(&st.stderr)
+    );
+}
+
+fn to_flac(wav: &Path) -> PathBuf {
+    let out = wav.with_extension("flac");
+    encode(
+        "flac",
+        &[
+            "-s",
+            "-f",
+            "--best",
+            "-o",
+            out.to_str().unwrap(),
+            wav.to_str().unwrap(),
+        ],
+    );
+    out
+}
+
+fn to_ogg(wav: &Path) -> PathBuf {
+    let out = wav.with_extension("ogg");
+    encode(
+        "oggenc",
+        &[
+            "-Q",
+            "-q",
+            "6",
+            "-o",
+            out.to_str().unwrap(),
+            wav.to_str().unwrap(),
+        ],
+    );
+    out
+}
+
+fn to_mp3(wav: &Path) -> PathBuf {
+    let out = wav.with_extension("mp3");
+    encode(
+        "lame",
+        &[
+            "--quiet",
+            "-V",
+            "2",
+            wav.to_str().unwrap(),
+            out.to_str().unwrap(),
+        ],
+    );
+    out
+}
+
+fn decode_all(p: &Path) -> Vec<f32> {
+    let (mut d, info) = FileDecoder::open(p, TrackId(1)).unwrap();
+    assert_eq!(info.source_spec, CD);
+    let mut out = Vec::new();
+    while d.decode_next(&mut out).unwrap() {}
+    out
+}
+
+/// Signal-Rausch-Abstand in dB.
+fn snr_db(reference: &[f32], test: &[f32]) -> f64 {
+    let (mut s, mut n) = (0.0f64, 0.0f64);
+    for (r, t) in reference.iter().zip(test) {
+        s += f64::from(*r).powi(2);
+        n += f64::from(r - t).powi(2);
+    }
+    10.0 * (s / n.max(1e-20)).log10()
+}
+
+fn render(files: Vec<PathBuf>) -> Vec<f32> {
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(files);
+    let mut out = Vec::new();
+    render_until_finished(&player, &mut pipe, Duration::from_secs(10), |s| {
+        out.extend_from_slice(s)
+    })
+    .unwrap();
+    out
+}
+
+#[test]
+#[ignore = "benötigt Encoder: make test-formats"]
+fn flac_is_lossless_and_gapless() {
+    let dir = TempDir::new("flac");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    write_wav(&a, 30_001, 0);
+    write_wav(&b, 17_777, 30_001);
+    let (fa, fb) = (to_flac(&a), to_flac(&b));
+    assert_eq!(decode_all(&fa), reference(30_001, 0));
+    assert_eq!(render(vec![fa, fb]), reference(30_001 + 17_777, 0));
+}
+
+#[test]
+#[ignore = "benötigt Encoder: make test-formats"]
+fn flac_seek_is_sample_accurate() {
+    let dir = TempDir::new("flacseek");
+    let a = dir.path("a.wav");
+    write_wav(&a, 44_100 * 3, 0);
+    let fa = to_flac(&a);
+    let (mut d, _) = FileDecoder::open(&fa, TrackId(1)).unwrap();
+    d.seek(Duration::from_millis(1700)).unwrap();
+    let mut out = Vec::new();
+    d.decode_next(&mut out).unwrap();
+    let start = 74_970; // 1,7 s · 44100
+    assert_eq!(&out[..8], &reference(start + 4, 0)[start * 2..]);
+}
+
+#[test]
+#[ignore = "benötigt Encoder: make test-formats"]
+fn vorbis_has_exact_length_and_good_quality() {
+    let dir = TempDir::new("ogg");
+    let a = dir.path("a.wav");
+    write_wav(&a, 44_100, 0);
+    let out = decode_all(&to_ogg(&a));
+    assert_eq!(out.len(), 44_100 * 2, "Vorbis: Länge (gapless)");
+    let snr = snr_db(&reference(44_100, 0), &out);
+    assert!(snr > 30.0, "Vorbis SNR {snr:.1} dB");
+}
+
+#[test]
+#[ignore = "benötigt Encoder: make test-formats"]
+fn mp3_has_exact_length_and_good_quality() {
+    let dir = TempDir::new("mp3");
+    let a = dir.path("a.wav");
+    write_wav(&a, 44_100, 0);
+    let out = decode_all(&to_mp3(&a));
+    assert_eq!(out.len(), 44_100 * 2, "MP3: Länge (LAME-Gapless-Header)");
+    let snr = snr_db(&reference(44_100, 0), &out);
+    assert!(snr > 20.0, "MP3 SNR {snr:.1} dB");
+}

@@ -70,15 +70,16 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 
 | Bereich | Kandidat | Anmerkung |
 |---|---|---|
-| Dekodierung | `symphonia` | MP3, AAC, FLAC, Vorbis, WAV, AIFF, ALAC, MKV/WebM |
+| Dekodierung | `symphonia` 0.6 (MPL-2.0) | im Einsatz: MP1/2/3, AAC-**LC**, ALAC, FLAC, Vorbis, PCM/ADPCM; Container WAV, AIFF, CAF, MP4, MKV/WebM, Ogg. **Fehlt:** HE-AAC/AAC+ (wichtig für Radio, Phase 11), Opus, alle übrigen Formate aus Phase 9 |
 | Opus | Rust-Opus-Decoder [UNBESTÄTIGT: Reifegrad prüfen] | sonst Eigenimplementierung nach RFC 6716 |
 | APE, WV, MPC, TTA, TAK, OFR, WMA, DSD, AC3/DTS | Eigenimplementierung pro Format (öffentliche Spezifikationen bzw. offene Referenzimplementierungen) | größter Aufwand, Phase 9 |
 | Tracker-Module | Eigenimplementierung [MO3: Format prüfen] | Phase 9 |
 | MIDI | Rust-Synthesizer mit SoundFont (z. B. `rustysynth`) | |
-| Resampling | `rubato` | |
+| Resampling | `rubato` 5 (MIT/Apache) | im Einsatz: synchroner FFT-Resampler, Latenz ausgeglichen, exakte Ausgabelänge |
+| Ringpuffer | `rtrb` (MIT/Apache) | lock-frei, Echtzeit-tauglich |
 | FFT (Visualisierung, Waveform) | `rustfft` | |
 | Tags | `lofty` | |
-| Ausgabe | ALSA/PipeWire | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. |
+| Ausgabe | `cpal` 0.18 (Apache-2.0), Host ALSA → **C-Bibliothek libasound** (keine brauchbare Rust-Alternative). cpal hat optionale Hosts `pipewire`/`pulseaudio`, die werden in Phase 2 geprüft | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. |
 | Fenster/Eingabe | `winit` + `softbuffer` | X11 und Wayland; geformte und transparente Fenster prüfen (R4) |
 | 2D | `tiny-skia` + eigene Blend-, Masken- und Blur-Routinen | |
 | Text | `cosmic-text` / `swash` | |
@@ -95,7 +96,7 @@ Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Pr
 | # | Phase | Ergebnis / Abnahme |
 |---|---|---|
 | **0** | **Fundament** *(erledigt: Gerüst)* | Workspace, Makefile, Containerfile, Cleanroom-Prozess, Doku. Lizenz GPL-3.0-or-later. Release-Pakete .deb und AppImage (`make dist`, Release-Workflow). Noch offen: CI-Pipeline für Pull Requests |
-| **1** | **Audio-Kern** | `jam-audio`: Decoder-Abstraktion, symphonia-Formate, Float-Pipeline, Resampler, ALSA- und PipeWire-Ausgabe, Seek, Gapless. Abnahme: CLI spielt alle symphonia-Formate gapless ab, Bit-Vergleichstests gegen Referenz-WAVs |
+| **1** | **Audio-Kern** *(Branch `phase-1-audio`: Kern fertig, Echtzeittest auf Hardware offen)* | `jam-audio`: Decoder-Abstraktion, symphonia-Formate, Float-Pipeline, Resampler, ALSA- und PipeWire-Ausgabe, Seek, Gapless. Abnahme: CLI spielt alle symphonia-Formate gapless ab, Bit-Vergleichstests gegen Referenz-WAVs |
 | **2** | **DSP** | 20-Band-EQ (Biquad-Kette) mit Presets, alle 10 Effekte, ReplayGain/Peak-Normalisierung, Fades und Crossfade, Stilleentferner, Kanal-Remapping. Abnahme: Frequenzgang- und Golden-File-Tests |
 | **3** | **Playlist & Kern-App** | Playlists, Queue, Lesezeichen, Suche, Gruppierung, CUE, M3U/PLS/XSPF, Wiedergabemodi; Player-Zustandsmaschine; vorläufige Debug-Oberfläche ohne Skin |
 | **4** | **Skin-Container** *(braucht Specs)* | `jam-skin-format`: ACS5-Leser (Lazy-Dekompression, mmap), ACS3/ACS4-Leser, ACS5-Schreiber. Abnahme: alle lokalen Katalog-Skins öffnen, Round-Trip ACS5 → ACS5 bitgleich auf Inhaltsebene |

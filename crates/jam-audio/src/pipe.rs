@@ -1,0 +1,124 @@
+//! Echtzeitseitige Ausgabe: liest aus dem Ringpuffer, ohne Allokation und ohne Locks.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+
+use jam_core::AudioSpec;
+
+/// Zwischen Engine-Thread und Ausgabe geteilter Zustand (nur Atomics).
+#[derive(Debug)]
+pub struct SharedState {
+    /// Gesamtzahl verbrauchter Samples (gelesen oder verworfen) seit Start.
+    pub(crate) consumed: AtomicU64,
+    /// Samples bis zu diesem Zählerstand werden verworfen (Seek/Stopp/Titelwechsel).
+    pub(crate) discard_until: AtomicU64,
+    pub(crate) paused: AtomicBool,
+    volume_bits: AtomicU32,
+    /// Anzahl der Ausgabeblöcke mit zu wenig Daten (Diagnose).
+    pub(crate) underruns: AtomicU64,
+}
+
+impl SharedState {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            consumed: AtomicU64::new(0),
+            discard_until: AtomicU64::new(0),
+            paused: AtomicBool::new(true),
+            volume_bits: AtomicU32::new(1.0f32.to_bits()),
+            underruns: AtomicU64::new(0),
+        })
+    }
+
+    pub fn volume(&self) -> f32 {
+        f32::from_bits(self.volume_bits.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn set_volume(&self, v: f32) {
+        self.volume_bits
+            .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn underruns(&self) -> u64 {
+        self.underruns.load(Ordering::Relaxed)
+    }
+}
+
+/// Lese-Ende der Wiedergabekette. Wird vom Gerätecallback oder beim Offline-Rendering benutzt.
+pub struct OutputPipe {
+    consumer: rtrb::Consumer<f32>,
+    shared: Arc<SharedState>,
+    spec: AudioSpec,
+}
+
+impl OutputPipe {
+    pub(crate) fn new(
+        consumer: rtrb::Consumer<f32>,
+        shared: Arc<SharedState>,
+        spec: AudioSpec,
+    ) -> Self {
+        Self {
+            consumer,
+            shared,
+            spec,
+        }
+    }
+
+    pub fn spec(&self) -> AudioSpec {
+        self.spec
+    }
+
+    /// Verwirft Samples, die nach einem Seek/Stopp nicht mehr hörbar sein sollen.
+    fn discard_stale(&mut self) {
+        let until = self.shared.discard_until.load(Ordering::Acquire);
+        let mut consumed = self.shared.consumed.load(Ordering::Relaxed);
+        while consumed < until {
+            let n = ((until - consumed) as usize).min(self.consumer.slots());
+            if n == 0 {
+                break;
+            }
+            if let Ok(chunk) = self.consumer.read_chunk(n) {
+                chunk.commit_all();
+            }
+            consumed += n as u64;
+            self.shared.consumed.store(consumed, Ordering::Release);
+        }
+    }
+
+    /// Liest bis zu `out.len()` Samples (ganze Frames), wendet die Lautstärke an und gibt
+    /// die Anzahl gelesener Samples zurück. Im Pausenzustand wird nichts gelesen.
+    pub fn pull(&mut self, out: &mut [f32]) -> usize {
+        if self.shared.paused.load(Ordering::Acquire) {
+            return 0;
+        }
+        self.discard_stale();
+        let until = self.shared.discard_until.load(Ordering::Acquire);
+        if self.shared.consumed.load(Ordering::Relaxed) < until {
+            // Zu verwerfende Daten noch nicht vollständig geschrieben.
+            return 0;
+        }
+        let ch = usize::from(self.spec.channels);
+        let want = out.len().min(self.consumer.slots()) / ch * ch;
+        if want == 0 {
+            return 0;
+        }
+        let (filled, _) = self.consumer.pop_partial_slice(&mut out[..want]);
+        let n = filled.len();
+        let vol = self.shared.volume();
+        if vol != 1.0 {
+            out[..n].iter_mut().for_each(|s| *s *= vol);
+        }
+        self.shared.consumed.fetch_add(n as u64, Ordering::Release);
+        n
+    }
+
+    /// Füllt `out` vollständig (fehlende Daten als Stille). Für den Gerätecallback.
+    pub fn render(&mut self, out: &mut [f32]) {
+        let n = self.pull(out);
+        if n < out.len() {
+            if !self.shared.paused.load(Ordering::Relaxed) && n > 0 {
+                self.shared.underruns.fetch_add(1, Ordering::Relaxed);
+            }
+            out[n..].fill(0.0);
+        }
+    }
+}

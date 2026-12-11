@@ -8,4 +8,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-core = { path = "../jam-core" }
+symphonia = { version = "0.6", features = ["all"] }
+rubato = "5"
+rtrb = "0.4"
+cpal = "0.18"
+
+[dev-dependencies]
+hound = "3.5"

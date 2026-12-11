@@ -1,0 +1,260 @@
+//! Integrationstests der Wiedergabe-Engine mit zur Laufzeit erzeugten WAV-Dateien.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use jam_audio::{render_until_finished, FileDecoder, OutputPipe, Player};
+use jam_core::{AudioSpec, PlayerEvent, PlayerState, TrackId};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("jam-audio-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+    fn path(&self, f: &str) -> PathBuf {
+        self.0.join(f)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Schreibt eine 16-Bit-WAV; Sample i jedes Kanals = f(i, kanal).
+fn write_wav16(path: &Path, spec: AudioSpec, frames: usize, f: impl Fn(usize, usize) -> i16) {
+    let ws = hound::WavSpec {
+        channels: spec.channels,
+        sample_rate: spec.sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, ws).unwrap();
+    for i in 0..frames {
+        for c in 0..usize::from(spec.channels) {
+            w.write_sample(f(i, c)).unwrap();
+        }
+    }
+    w.finalize().unwrap();
+}
+
+/// Eindeutiges, aber gut prüfbares Signal: Zähler modulo 30000, Kanal 1 negiert.
+fn ramp(offset: usize) -> impl Fn(usize, usize) -> i16 {
+    move |i, c| {
+        let v = ((i + offset) % 30_000) as i16;
+        if c == 0 {
+            v
+        } else {
+            -v
+        }
+    }
+}
+
+fn expected(frames: usize, offset: usize) -> Vec<f32> {
+    let f = ramp(offset);
+    (0..frames)
+        .flat_map(|i| [f(i, 0), f(i, 1)])
+        .map(|s| f32::from(s) / 32768.0)
+        .collect()
+}
+
+fn render_all(player: &Player, pipe: &mut OutputPipe) -> (Vec<f32>, Vec<PlayerEvent>) {
+    let mut out = Vec::new();
+    let ev = render_until_finished(player, pipe, TIMEOUT, |s| out.extend_from_slice(s)).unwrap();
+    (out, ev)
+}
+
+const CD: AudioSpec = AudioSpec::new(44_100, 2);
+
+#[test]
+fn decoder_is_bit_exact_for_pcm16() {
+    let dir = TempDir::new("exact");
+    let p = dir.path("a.wav");
+    write_wav16(&p, CD, 10_000, ramp(0));
+    let (mut dec, info) = FileDecoder::open(&p, TrackId(7)).unwrap();
+    assert_eq!(info.source_spec, CD);
+    assert_eq!(info.bits_per_sample, Some(16));
+    assert_eq!(info.id, TrackId(7));
+    let d = info.duration.unwrap().as_secs_f64();
+    assert!((d - 10_000.0 / 44_100.0).abs() < 1e-3, "Dauer {d}");
+    let mut out = Vec::new();
+    while dec.decode_next(&mut out).unwrap() {}
+    assert_eq!(out, expected(10_000, 0));
+}
+
+#[test]
+fn decoder_seek_is_sample_accurate() {
+    let dir = TempDir::new("seek");
+    let p = dir.path("a.wav");
+    write_wav16(&p, CD, 44_100 * 2, ramp(0));
+    let (mut dec, _) = FileDecoder::open(&p, TrackId(1)).unwrap();
+    let reached = dec.seek(Duration::from_millis(1250)).unwrap();
+    assert_eq!(reached, Duration::from_millis(1250));
+    let mut out = Vec::new();
+    dec.decode_next(&mut out).unwrap();
+    let first = 55_125; // 1,25 s · 44100
+    assert_eq!(&out[..4], &expected(first + 2, 0)[first * 2..]);
+}
+
+#[test]
+fn gapless_concatenation_is_exact() {
+    let dir = TempDir::new("gapless");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    // ungerade Längen, damit keine Blockgrenzen zufällig passen
+    write_wav16(&a, CD, 12_345, ramp(0));
+    write_wav16(&b, CD, 23_456, ramp(12_345));
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![a, b]);
+    let (out, events) = render_all(&player, &mut pipe);
+    assert_eq!(out.len(), (12_345 + 23_456) * 2);
+    assert_eq!(
+        out,
+        expected(12_345 + 23_456, 0),
+        "Übergang nicht lückenlos"
+    );
+
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            PlayerEvent::TrackStarted(i) => Some(i.path.file_name().unwrap().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["a.wav", "b.wav"]);
+    assert!(events.contains(&PlayerEvent::StateChanged(PlayerState::Playing)));
+    assert_eq!(events.last(), Some(&PlayerEvent::QueueFinished));
+}
+
+#[test]
+fn resampled_and_upmixed_output_has_exact_length() {
+    let dir = TempDir::new("resample");
+    let a = dir.path("mono22.wav");
+    let b = dir.path("stereo44.wav");
+    write_wav16(&a, AudioSpec::new(22_050, 1), 22_050, |i, _| {
+        ((i as f32 * 0.05).sin() * 8000.0) as i16
+    });
+    write_wav16(&b, CD, 44_100, ramp(0));
+    let out_spec = AudioSpec::new(48_000, 2);
+    let (player, mut pipe) = Player::offline(out_spec);
+    player.load(vec![a, b]);
+    let (out, _) = render_all(&player, &mut pipe);
+    // je 1 s Quelle → je 1 s Ausgabe bei 48 kHz, Stereo
+    assert_eq!(out.len(), 2 * 48_000 * 2);
+    // Mono wurde auf beide Kanäle verteilt
+    let first: Vec<_> = out[..2 * 48_000].chunks(2).collect();
+    assert!(first.iter().all(|f| (f[0] - f[1]).abs() < 1e-6));
+    assert!(first.iter().any(|f| f[0].abs() > 0.1));
+}
+
+#[test]
+fn missing_file_is_reported_and_skipped() {
+    let dir = TempDir::new("missing");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 1000, ramp(0));
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![dir.path("gibt-es-nicht.mp3"), a]);
+    let (out, events) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(1000, 0));
+    assert!(
+        matches!(&events[0], PlayerEvent::TrackError { path, .. } if path.ends_with("gibt-es-nicht.mp3"))
+    );
+}
+
+#[test]
+fn volume_scales_output() {
+    let dir = TempDir::new("volume");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 2000, ramp(0));
+    let (player, mut pipe) = Player::offline(CD);
+    player.set_volume(0.5);
+    player.load(vec![a]);
+    let (out, _) = render_all(&player, &mut pipe);
+    let want: Vec<f32> = expected(2000, 0).iter().map(|s| s * 0.5).collect();
+    assert_eq!(out, want);
+}
+
+#[test]
+fn pause_stops_consumption_and_play_resumes() {
+    let dir = TempDir::new("pause");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 5000, ramp(0));
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![a]);
+    player.pause();
+    player.sync();
+    let mut buf = vec![0.0; 1024];
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        pipe.pull(&mut buf),
+        0,
+        "im Pausenzustand darf nichts gelesen werden"
+    );
+    player.play();
+    player.sync();
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(5000, 0));
+}
+
+#[test]
+fn seek_jumps_to_exact_sample() {
+    let dir = TempDir::new("pseek");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 44_100 * 3, ramp(0));
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![a]);
+    player.seek(Duration::from_secs(2));
+    player.sync();
+    let (out, events) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(44_100 * 3, 0)[44_100 * 2 * 2..].to_vec());
+    // TrackStarted genau einmal, Positionen ab 2 s
+    let starts = events
+        .iter()
+        .filter(|e| matches!(e, PlayerEvent::TrackStarted(_)))
+        .count();
+    assert_eq!(starts, 1);
+    for e in &events {
+        if let PlayerEvent::Position { position, .. } = e {
+            assert!(*position >= Duration::from_secs(2), "Position {position:?}");
+        }
+    }
+}
+
+#[test]
+fn next_skips_to_following_track() {
+    let dir = TempDir::new("next");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    write_wav16(&a, CD, 44_100 * 2, ramp(0));
+    write_wav16(&b, CD, 3000, ramp(500));
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![a, b]);
+    player.next();
+    player.sync();
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(3000, 500));
+}
+
+#[test]
+fn stop_then_play_restarts_track() {
+    let dir = TempDir::new("stop");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 4000, ramp(0));
+    let (player, mut pipe) = Player::offline(CD);
+    player.load(vec![a]);
+    player.sync();
+    let mut buf = vec![0.0; 1000];
+    while pipe.pull(&mut buf) == 0 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    player.stop();
+    player.sync();
+    assert_eq!(pipe.pull(&mut buf), 0, "nach Stopp keine Ausgabe");
+    player.play();
+    player.sync();
+    let (out, _) = render_all(&player, &mut pipe);
+    assert_eq!(out, expected(4000, 0), "Play nach Stopp beginnt von vorn");
+}

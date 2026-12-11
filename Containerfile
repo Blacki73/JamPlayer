@@ -9,13 +9,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         file \
+        libasound2-dev \
+        flac \
+        vorbis-tools \
+        lame \
     && rm -rf /var/lib/apt/lists/*
 
 # binutils/curl/file: Paketbau (.deb via dpkg-deb, AppImage via appimagetool).
-# Geplant, sobald jam-audio/jam-render echte Backends bekommen (Phase 1/3):
-#   libasound2-dev      – ALSA-Header für die Audioausgabe
-#   libpipewire-0.3-dev – optionales PipeWire-Backend
-#   libxkbcommon-dev, libwayland-dev – Fenster/Eingabe (winit)
+# libasound2-dev: ALSA-Ausgabe (cpal, jam-audio).
+# flac/vorbis-tools/lame: erzeugen Testdateien für `make test-formats` (nur Test, nicht im Paket).
+# Geplant:
+#   libpipewire-0.3-dev – optionales PipeWire-Backend (cpal-Feature „pipewire“)
+#   libxkbcommon-dev, libwayland-dev – Fenster/Eingabe (winit, Phase 3/5)
 
 RUN rustup component add rustfmt clippy
 WORKDIR /src

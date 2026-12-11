@@ -1,0 +1,118 @@
+//! Geräteausgabe über cpal (ALSA; unter PipeWire/PulseAudio über deren ALSA-Plugins).
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
+use jam_core::AudioSpec;
+
+use crate::error::{AudioError, Result};
+use crate::pipe::OutputPipe;
+
+/// Ein Ausgabegerät mit gewähltem Format; nach [`DeviceOutput::start`] läuft der Datenstrom.
+pub struct DeviceOutput {
+    device: cpal::Device,
+    config: StreamConfig,
+    format: SampleFormat,
+    stream: Option<cpal::Stream>,
+}
+
+/// Name und Kennung eines Ausgabegeräts.
+#[derive(Debug, Clone)]
+pub struct DeviceEntry {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+fn out_err(e: impl std::fmt::Display) -> AudioError {
+    AudioError::Output(e.to_string())
+}
+
+/// Listet die Ausgabegeräte des Standard-Hosts (ALSA).
+pub fn list_devices() -> Result<Vec<DeviceEntry>> {
+    let host = cpal::default_host();
+    let default_id = host.default_output_device().and_then(|d| d.id().ok());
+    let mut list = Vec::new();
+    for d in host.output_devices().map_err(out_err)? {
+        let Ok(id) = d.id() else { continue };
+        let name = d
+            .description()
+            .map(|desc| desc.to_string())
+            .unwrap_or_else(|_| id.to_string());
+        list.push(DeviceEntry {
+            is_default: Some(&id) == default_id.as_ref(),
+            id: id.to_string(),
+            name,
+        });
+    }
+    Ok(list)
+}
+
+impl DeviceOutput {
+    /// Öffnet das Gerät `id` (siehe [`list_devices`]) oder das Standardgerät.
+    pub fn open(id: Option<&str>) -> Result<Self> {
+        let host = cpal::default_host();
+        let device = match id {
+            Some(id) => {
+                let parsed = id.parse().map_err(out_err)?;
+                host.device_by_id(&parsed)
+            }
+            None => host.default_output_device(),
+        }
+        .ok_or_else(|| AudioError::Output("kein Ausgabegerät gefunden".into()))?;
+        let default = device.default_output_config().map_err(out_err)?;
+        Ok(Self {
+            format: default.sample_format(),
+            config: default.into(),
+            device,
+            stream: None,
+        })
+    }
+
+    /// Format, in dem das Gerät Daten erwartet.
+    pub fn spec(&self) -> AudioSpec {
+        AudioSpec::new(self.config.sample_rate, self.config.channels)
+    }
+
+    pub fn start(&mut self, pipe: OutputPipe) -> Result<()> {
+        let stream = match self.format {
+            SampleFormat::F32 => self.build::<f32>(pipe),
+            SampleFormat::F64 => self.build::<f64>(pipe),
+            SampleFormat::I16 => self.build::<i16>(pipe),
+            SampleFormat::I32 => self.build::<i32>(pipe),
+            SampleFormat::U16 => self.build::<u16>(pipe),
+            SampleFormat::U8 => self.build::<u8>(pipe),
+            SampleFormat::I8 => self.build::<i8>(pipe),
+            other => Err(AudioError::Output(format!(
+                "Sampleformat {other} nicht unterstützt"
+            ))),
+        }?;
+        stream.play().map_err(out_err)?;
+        self.stream = Some(stream);
+        Ok(())
+    }
+
+    fn build<T>(&self, mut pipe: OutputPipe) -> Result<cpal::Stream>
+    where
+        T: SizedSample + FromSample<f32>,
+    {
+        // Vorab reserviert; wächst nur, falls das Gerät größere Blöcke anfordert.
+        let mut scratch = vec![0.0f32; 16_384];
+        self.device
+            .build_output_stream(
+                self.config,
+                move |data: &mut [T], _| {
+                    if scratch.len() < data.len() {
+                        scratch.resize(data.len(), 0.0);
+                    }
+                    let buf = &mut scratch[..data.len()];
+                    pipe.render(buf);
+                    for (d, s) in data.iter_mut().zip(buf.iter()) {
+                        *d = T::from_sample(*s);
+                    }
+                },
+                |e| eprintln!("Audioausgabe: {e}"),
+                None,
+            )
+            .map_err(out_err)
+    }
+}

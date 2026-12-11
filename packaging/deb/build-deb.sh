@@ -51,6 +51,17 @@ gzip -9n -c "$work/changelog" > "$doc/changelog.Debian.gz"
 chmod 644 "$doc"/*
 
 glibc="$("$common/min-glibc.sh" "${bins[@]/#/$bindir/}")"
+# Weitere Laufzeitbibliotheken aus den NEEDED-Einträgen der Binaries ableiten.
+# Alternativen decken Debian 12 / Ubuntu 22.04 (libasound2) und Ubuntu 24.04+ / Debian 13 (libasound2t64) ab.
+depends="libc6 (>= $glibc), libgcc-s1"
+needed="$(objdump -p "${bins[@]/#/$bindir/}" | awk '/NEEDED/ {print $2}' | sort -u)"
+while read -r lib; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|librt.so.1|ld-linux*|libgcc_s.so.1|"") ;;
+    libasound.so.2) depends="$depends, libasound2 | libasound2t64" ;;
+    *) echo "unbekannte Laufzeitbibliothek $lib – Zuordnung in build-deb.sh ergänzen" >&2; exit 1 ;;
+  esac
+done <<< "$needed"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 
 install -d "$pkg/DEBIAN"
@@ -60,7 +71,7 @@ Version: $version-$rev
 Architecture: $arch
 Maintainer: JamPlayer contributors <noreply@github.com>
 Installed-Size: $size_kb
-Depends: libc6 (>= $glibc), libgcc-s1
+Depends: $depends
 Section: sound
 Priority: optional
 Homepage: https://github.com/Blacki73/JamPlayer
@@ -74,4 +85,4 @@ chmod 644 "$pkg/DEBIAN/control" "$pkg/DEBIAN/md5sums"
 mkdir -p "$outdir"
 out="$outdir/jamplayer_${version}-${rev}_${arch}.deb"
 dpkg-deb --root-owner-group -Zxz --build "$pkg" "$out" >/dev/null
-echo "$out (Depends: libc6 >= $glibc)"
+echo "$out (Depends: $depends)"

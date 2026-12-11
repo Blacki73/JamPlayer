@@ -8,4 +8,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-core = { path = "../../crates/jam-core" }
+jam-audio = { path = "../../crates/jam-audio" }
+hound = "3.5"

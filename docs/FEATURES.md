@@ -5,12 +5,16 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 ## Wiedergabe & Klang
 | Funktion | Phase | Status |
 |---|---|---|
-| Formate: MP1/2/3, AAC/M4A/M4B, OGG, OPUS, SPX, FLAC, WAV, AIFF, APE, WV, MPC, TTA, TAK, OFR, WMA, AC3, DTS, MKA/WebM, DSF/DFF, AA3/AT3/OMA, MIDI/RMI | 1/9 | ☐ |
+| Formate über symphonia: MP1/2/3, AAC-LC (M4A/M4B/ADTS), ALAC, FLAC, Ogg Vorbis, WAV, AIFF, CAF, MKA/WebM (mit diesen Codecs) | 1 | ☑ (MP3, FLAC, Vorbis, WAV automatisch getestet) |
+| Formate offen: OPUS, SPX, HE-AAC/AAC+, APE, WV, MPC, TTA, TAK, OFR, WMA, AC3, DTS, DSF/DFF, AA3/AT3/OMA, MIDI/RMI | 9 | ☐ |
 | Tracker: MOD, XM, IT, S3M, MTM, UMX, MO3, MDZ/ITZ/S3Z/XMZ | 9 | ☐ |
 | Audio-CD (CDA), CUE-Sheets | 1/8 | ☐ |
-| 32-/64-Bit-Float-Pipeline, bis 768 kHz | 1 | ☐ |
-| Ausgabe: ALSA, PipeWire, PulseAudio; Exklusivmodus (ALSA hw) als Pendant zu WASAPI exclusive | 1 | ☐ |
-| Gapless, Fade in/out, Crossfade, Pause zwischen Titeln, Stilleentferner | 2 | ☐ |
+| 32-Bit-Float-Pipeline, Resampling auf Geräterate (FFT, rubato) | 1 | ☑ |
+| 64-Bit-Pipeline, bis 768 kHz, Ausgabe in Quellrate (bit-perfect) | 2 | ☐ |
+| Ausgabe ALSA (über deren Plugins auch PipeWire/PulseAudio), Geräteauswahl | 1 | ◐ (Echtzeit auf echter Hardware noch ungetestet) |
+| Native PipeWire-/PulseAudio-Ausgabe; Exklusivmodus (ALSA hw) als Pendant zu WASAPI exclusive | 2 | ☐ |
+| Gapless (auch mit Resampling), sample-genaues Springen, Pause, Stopp, Weiter | 1 | ☑ |
+| Fade in/out, Crossfade, Pause zwischen Titeln, Stilleentferner | 2 | ☐ |
 | 20-Band-EQ, Presets, Auto-EQ | 2 | ☐ |
 | Effekte: Reverb, Flanger, Chorus, Pitch, Tempo, Echo, Speed, Bass, Enhancer, Voice Remover | 2 | ☐ |
 | Normalisierung (Peak, ReplayGain), log./loudness-kompensierte Lautstärke | 2 | ☐ |

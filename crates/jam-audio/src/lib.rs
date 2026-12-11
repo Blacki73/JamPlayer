@@ -1,15 +1,25 @@
-//! Dekodierung, Audio-Pipeline und Ausgabe (ALSA/PipeWire)
+//! Audio-Kern von JamPlayer: Dekodierung, Formatanpassung, Ringpuffer und Ausgabe.
 //!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Aufbau (siehe docs/PLAN.md, Phase 1):
+//! ```text
+//! Datei ─► FileDecoder ─► Converter ─► Ringpuffer ─► OutputPipe ─► Gerät (cpal/ALSA)
+//!          (symphonia)    (Kanäle,      (rtrb,         (Lautstärke,     oder Offline-
+//!                          Resampling)   lock-frei)     Pause, Seek)     Rendering
+//! ```
+//! Steuerung und Ereignisse laufen über [`Player`].
 #![forbid(unsafe_code)]
 
-/// Name dieses Crates, für Diagnosezwecke.
-pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
+pub mod convert;
+pub mod decoder;
+pub mod error;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_name_is_set() {
-        assert_eq!(super::CRATE_NAME, "jam-audio");
-    }
-}
+pub use convert::Converter;
+pub use decoder::FileDecoder;
+pub use error::{AudioError, Result};
+pub mod output;
+pub mod pipe;
+pub mod player;
+
+pub use output::{list_devices, DeviceEntry, DeviceOutput};
+pub use pipe::OutputPipe;
+pub use player::{render_until_finished, Player};

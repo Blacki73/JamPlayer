@@ -1,15 +1,11 @@
-//! Gemeinsame Typen, Ereignisbus, Konfiguration und Pfade
-//!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Gemeinsame Typen für alle JamPlayer-Crates: Audioformat, Titelinformationen,
+//! Player-Zustand und -Ereignisse.
 #![forbid(unsafe_code)]
 
-/// Name dieses Crates, für Diagnosezwecke.
-pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
+pub mod audio;
+pub mod player;
+pub mod track;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_name_is_set() {
-        assert_eq!(super::CRATE_NAME, "jam-core");
-    }
-}
+pub use audio::AudioSpec;
+pub use player::{PlayerEvent, PlayerState};
+pub use track::{TrackId, TrackInfo};

@@ -9,7 +9,7 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Phase 0 – Gerüst.** Plan: [docs/PLAN.md](docs/PLAN.md) ·
+Status: **Phase 1 – Audio-Kern** (Wiedergabe über die Kommandozeile, noch ohne Oberfläche). Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
 Build: [BUILD.md](BUILD.md)
 

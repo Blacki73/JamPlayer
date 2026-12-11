@@ -1,0 +1,223 @@
+//! Dateidekodierung über symphonia (reines Rust).
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use jam_core::{AudioSpec, TrackId, TrackInfo};
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::{MetadataOptions, StandardTag};
+use symphonia::core::units::{Time, TimeBase};
+
+use crate::error::{AudioError, Result};
+
+/// Dekodiert eine Datei in verschachtelte `f32`-Samples im Quellformat.
+pub struct FileDecoder {
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn AudioDecoder>,
+    track_id: u32,
+    time_base: Option<TimeBase>,
+    spec: AudioSpec,
+    /// Nach einem Seek zu verwerfende Frames bis zur exakten Zielposition.
+    skip_frames: u64,
+    scratch: Vec<f32>,
+}
+
+fn sym_err(e: SymError) -> AudioError {
+    match e {
+        SymError::IoError(io) => AudioError::Io(io),
+        SymError::Unsupported(m) => AudioError::Unsupported(m.to_string()),
+        other => AudioError::Decode(other.to_string()),
+    }
+}
+
+impl FileDecoder {
+    /// Öffnet `path`. `id` wird in die zurückgegebenen Titelinformationen übernommen.
+    pub fn open(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
+        let file = File::open(path)?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+        let mut format = symphonia::default::get_probe()
+            .probe(
+                &hint,
+                mss,
+                FormatOptions::default(),
+                MetadataOptions::default(),
+            )
+            .map_err(sym_err)?;
+
+        let track = format
+            .default_track(TrackType::Audio)
+            .ok_or_else(|| AudioError::Unsupported("keine Audiospur".into()))?;
+        let params = track
+            .codec_params
+            .as_ref()
+            .and_then(|p| p.audio())
+            .ok_or_else(|| AudioError::Unsupported("keine Audio-Codec-Parameter".into()))?
+            .clone();
+        let track_id = track.id;
+        let time_base = track.time_base;
+        let sample_rate = params
+            .sample_rate
+            .ok_or_else(|| AudioError::Unsupported("Abtastrate unbekannt".into()))?;
+        let channels = params
+            .channels
+            .as_ref()
+            .map(|c| c.count())
+            .ok_or_else(|| AudioError::Unsupported("Kanalzahl unbekannt".into()))?;
+        let channels = u16::try_from(channels)
+            .map_err(|_| AudioError::Unsupported(format!("{channels} Kanäle")))?;
+        let duration = match (time_base, track.duration) {
+            (Some(tb), Some(d)) => tb
+                .calc_duration(d)
+                .map(|t| Duration::from_secs_f64(t.as_secs_f64().max(0.0))),
+            _ => None,
+        }
+        .or_else(|| {
+            track
+                .num_frames
+                .map(|n| AudioSpec::new(sample_rate, channels).duration_of_frames(n))
+        });
+
+        let decoder = symphonia::default::get_codecs()
+            .make_audio_decoder(&params, &AudioDecoderOptions::default().gapless(true))
+            .map_err(sym_err)?;
+
+        let spec = AudioSpec::new(sample_rate, channels);
+        let mut info = TrackInfo {
+            id,
+            path: PathBuf::from(path),
+            source_spec: spec,
+            bits_per_sample: params.bits_per_sample,
+            duration,
+            title: None,
+            artist: None,
+            album: None,
+        };
+        read_tags(format.as_mut(), &mut info);
+
+        Ok((
+            Self {
+                format,
+                decoder,
+                track_id,
+                time_base,
+                spec,
+                skip_frames: 0,
+                scratch: Vec::new(),
+            },
+            info,
+        ))
+    }
+
+    pub fn spec(&self) -> AudioSpec {
+        self.spec
+    }
+
+    /// Hängt die Samples des nächsten Pakets an `out` an. `Ok(false)` am Dateiende.
+    pub fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(Some(p)) => p,
+                Ok(None) => return Ok(false),
+                Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok(false)
+                }
+                Err(e) => return Err(sym_err(e)),
+            };
+            if packet.track_id != self.track_id {
+                continue;
+            }
+            let buf = match self.decoder.decode(&packet) {
+                Ok(b) => b,
+                // Einzelne beschädigte Pakete überspringen (wie übliche Player).
+                Err(SymError::DecodeError(_)) => continue,
+                Err(e) => return Err(sym_err(e)),
+            };
+            if buf.frames() == 0 {
+                continue;
+            }
+            if buf.spec().channels().count() != usize::from(self.spec.channels) {
+                return Err(AudioError::Unsupported(
+                    "Kanalzahl ändert sich innerhalb der Datei".into(),
+                ));
+            }
+            buf.copy_to_vec_interleaved(&mut self.scratch);
+            let ch = usize::from(self.spec.channels);
+            let frames = self.scratch.len() / ch;
+            let skip = (self.skip_frames as usize).min(frames);
+            self.skip_frames -= skip as u64;
+            if skip < frames {
+                out.extend_from_slice(&self.scratch[skip * ch..]);
+                return Ok(true);
+            }
+        }
+    }
+
+    /// Springt sample-genau an `pos`. Gibt die erreichte Position zurück.
+    pub fn seek(&mut self, pos: Duration) -> Result<Duration> {
+        let time = Time::try_from_secs_f64(pos.as_secs_f64())
+            .ok_or_else(|| AudioError::Decode("ungültige Zielposition".into()))?;
+        let seeked = self
+            .format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time,
+                    track_id: Some(self.track_id),
+                },
+            )
+            .map_err(sym_err)?;
+        self.decoder.reset();
+        let delta = seeked.required_ts.get() - seeked.actual_ts.get();
+        self.skip_frames = match self.time_base {
+            Some(tb) if delta > 0 => {
+                let secs = tb
+                    .calc_duration(symphonia::core::units::Duration::new(delta as u64))
+                    .map(|t| t.as_secs_f64())
+                    .unwrap_or(0.0);
+                (secs * f64::from(self.spec.sample_rate)).round() as u64
+            }
+            _ => 0,
+        };
+        let reached = match self.time_base {
+            Some(tb) => tb
+                .calc_time(seeked.required_ts)
+                .map(|t| Duration::from_secs_f64(t.as_secs_f64().max(0.0)))
+                .unwrap_or(pos),
+            None => pos,
+        };
+        Ok(reached)
+    }
+}
+
+fn read_tags(format: &mut dyn FormatReader, info: &mut TrackInfo) {
+    let mut meta = format.metadata();
+    let Some(rev) = meta.skip_to_latest() else {
+        return;
+    };
+    let tags = rev
+        .media
+        .tags
+        .iter()
+        .chain(rev.per_track.iter().flat_map(|t| t.metadata.tags.iter()));
+    for tag in tags {
+        match &tag.std {
+            Some(StandardTag::TrackTitle(v)) if info.title.is_none() => {
+                info.title = Some(v.to_string())
+            }
+            Some(StandardTag::Artist(v)) if info.artist.is_none() => {
+                info.artist = Some(v.to_string())
+            }
+            Some(StandardTag::Album(v)) if info.album.is_none() => info.album = Some(v.to_string()),
+            _ => {}
+        }
+    }
+}

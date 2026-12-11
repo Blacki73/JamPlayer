@@ -8,7 +8,8 @@ Alle Abläufe laufen über das `Makefile`.
 | `make release` | Release-Build |
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
-| `make ci` | lint + test (wie CI) |
+| `make test-formats` | Formattests (FLAC/Vorbis/MP3) mit Dateien, die `flac`, `oggenc` und `lame` zur Laufzeit erzeugen |
+| `make ci` | lint + test + test-formats (wie CI) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
 | `make deb` | Debian-Paket → `dist/jamplayer_<ver>-1_amd64.deb` |
@@ -44,3 +45,13 @@ Containern) startet man es mit `APPIMAGE_EXTRACT_AND_RUN=1`.
 `packaging/common/io.github.blacki73.JamPlayer.metainfo.xml` (`<releases>`) anheben, committen und
 das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut daraufhin beide
 Pakete und hängt sie an ein GitHub-Release.
+
+## Player über die Kommandozeile (Phase 1)
+
+```
+jamplayer DATEI...                          # Wiedergabe auf dem Standardgerät
+jamplayer --list-devices                    # Geräte auflisten
+jamplayer --device ID DATEI...              # bestimmtes Gerät
+jamplayer --render aus.wav [--rate 48000] DATEI...   # ohne Gerät rendern (z. B. in Containern)
+```
+Während der Wiedergabe: `p` Pause, `n` nächster Titel, `s 42` springen, `+`/`-` Lautstärke, `q` Ende.

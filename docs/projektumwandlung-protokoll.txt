@@ -82,3 +82,45 @@ Tests:      entfällt (nur Doku).
 ----------------------------------------------------------------------
 Entscheid.: Agenten dürfen nur committen, Branches anlegen und Versions-Tags setzen; Pushen macht
             ausschließlich der Projektinhaber. In CLAUDE.md eingetragen.
+
+----------------------------------------------------------------------
+2026-12-11 · Tag v0.0.1 · Phase 1: Audio-Kern (Branch phase-1-audio)
+----------------------------------------------------------------------
+Git:        Annotiertes Tag v0.0.1 auf main (3397c82). Arbeit auf Branch phase-1-audio.
+            Nichts gepusht (Regel: Pushen macht der Projektinhaber).
+Vorab:      BUGS.md gelesen – keine bekannten Fehler.
+Lösung:     jam-core: AudioSpec, TrackId/TrackInfo, PlayerState, PlayerEvent.
+            jam-audio:
+             - decoder.rs  FileDecoder (symphonia 0.6, gapless an, sample-genaues Seek, Tags)
+             - convert.rs  Converter: Kanalanpassung (Mono↔Stereo, Downmix >2→2) + FFT-Resampling
+                           (rubato 5), Latenz kompensiert, exakte Ausgabelänge; bleibt über
+                           Titelgrenzen gleichen Formats bestehen → gapless auch mit Resampling
+             - pipe.rs     OutputPipe: lock-freies Lesen aus rtrb-Ringpuffer, Lautstärke, Pause,
+                           Verwerfen veralteter Daten über Atomics (Seek/Stopp/Weiter)
+             - output.rs   DeviceOutput über cpal 0.18 (ALSA), alle gängigen Sampleformate, Geräteliste
+             - player.rs   Player/Engine: Steuerthread, Warteschlange, Titelgrenzen-Marken für
+                           TrackStarted/Position zum Zeitpunkt der *Ausgabe*, Load/Enqueue/Play/
+                           Pause/Stop/Next/Seek/Volume/sync; render_until_finished (offline)
+            apps/jamplayer: Kommandozeilen-Player (Gerät oder --render in WAV), Steuerung über stdin.
+Systempak.: libasound2-dev (Build), flac, vorbis-tools, lame (nur Testdateien) per apt installiert →
+            Containerfile und release.yml ergänzt.
+Paketbau:   build-deb.sh leitet Depends aus NEEDED-Einträgen ab:
+            libc6 (>= 2.34), libgcc-s1, libasound2 | libasound2t64 (Risiko R8 umgesetzt).
+            AppImage bündelt libasound bewusst nicht (muss zu den ALSA-Plugins des Systems passen).
+Komponent.: crates/jam-core, crates/jam-audio, apps/jamplayer, Makefile (test-formats, ci),
+            Containerfile, .github/workflows/release.yml, packaging/deb/build-deb.sh,
+            BUILD.md, README.md, docs/PLAN.md, docs/FEATURES.md.
+Tests:      make ci grün: 4 Converter-Unit-Tests (Länge, Tonhöhe, Amplitude, Phase beim Resampling),
+            10 Engine-Tests (bit-exakter PCM-Decoder, sample-genaues Seek, gapless Verkettung bit-exakt,
+            Resampling+Upmix-Länge, fehlende Datei, Lautstärke, Pause, Seek, Weiter, Stopp/Play),
+            4 Formattests (FLAC verlustfrei+gapless+Seek, Vorbis und MP3 exakte Länge + SNR).
+            Engine-Tests 30× hintereinander ohne Fehlschlag (Thread-Races).
+            CLI: --render mit FLAC+fehlender Datei+MP3 (Resampling 44,1→48 kHz, Mono→Stereo, Tags) ok;
+            ohne Soundkarte saubere Fehlermeldung; Gerätepfad über ALSA „null“ funktioniert.
+            make dist → .deb installiert und rendert, AppImage rendert.
+Nicht getestet: Echtzeitwiedergabe auf echter Hardware (Container hat keine Soundkarte; das ALSA-
+            null-Gerät verbraucht Daten ohne Echtzeit-Takt, daher keine Aussage über Timing/Unterläufe).
+            Ausgabe über PipeWire/PulseAudio (läuft über deren ALSA-Plugins).
+Hinweise:   Titelgrenzen-Ereignisse können bei aktivem Resampling um die Filterlatenz (< 1024 Frames,
+            ca. 20 ms) vom hörbaren Wechsel abweichen – Audio selbst ist exakt.
+Offen:      Phase 2 (DSP); native PipeWire-Ausgabe prüfen; Formate aus Phase 9.
