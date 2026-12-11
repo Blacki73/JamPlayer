@@ -15,7 +15,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Effekte: Reverb, Flanger, Chorus, Pitch, Tempo, Echo, Speed, Bass, Enhancer, Voice Remover | 2 | ☐ |
 | Normalisierung (Peak, ReplayGain), log./loudness-kompensierte Lautstärke | 2 | ☐ |
 | Kanal-Remapping (bis 7.1) | 2 | ☐ |
-| DSP-Plugin-Kette (Reihenfolge änderbar), LV2/VST3 statt Winamp/VST2 | 10 | ☐ |
+| DSP-Plugin-Kette (Reihenfolge änderbar), nur Linux-Plugins: LV2/VST3, native `.so` | 10 | ☐ |
 
 ## Playlists & Bibliothek
 | Funktion | Phase | Status |

@@ -20,6 +20,8 @@ der Implementierungsagent erhält nur `docs/spec/**`.
 3. Testfixtures: nur selbst erstellte Dateien (`testdata/own/`) mit Herkunftsvermerk. Fremde Skins
    aus dem Katalog dürfen lokal zum Kompatibilitätstest benutzt, aber **nicht** eingecheckt werden
    (`testdata/thirdparty/` ist in `.gitignore`).
-4. Lizenzbedingungen (EULA) von AIMP und AIMP Skin-Editor werden vor Beginn der Formatanalyse
-   rechtlich geprüft (siehe PLAN.md, Risiko R1). Bis dahin: nur öffentliche Informationen.
+4. Zulässig sind alle öffentlich verfügbaren Informationen (Entscheidung vom 2026-12-11, siehe
+   PLAN.md §6): Doku, Skin-Editor-Hilfe, Foren, Blogs, SDK-Dokumentation sowie die Analyse von
+   Skin-, Playlist- und Konfigurations*dateien* als Daten. Weiterhin verboten: Disassemblieren oder
+   Dekompilieren von AIMP-Programmcode und das Kopieren von Code aus dem AIMP-SDK.
 5. Unsicherheiten in Specs werden mit **[UNBESTÄTIGT]** markiert.

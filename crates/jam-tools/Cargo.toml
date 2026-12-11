@@ -4,6 +4,7 @@ description = "Konverter, CD-Grabber, Scheduler/Wecker, Tag-Editor-Logik"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

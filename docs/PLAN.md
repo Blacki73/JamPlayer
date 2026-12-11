@@ -38,8 +38,7 @@ Nicht öffentlich und deshalb Aufgabe des Spec-Teams (`docs/spec/`):
 - Binärlayout von ACS3/4/5 (Header, Index, Kompressionsverfahren)
 - Grammatik der Binding-Ausdrücke, Skriptsprache, Bytecode-Format der kompilierten Skripte
 - vollständige Liste der Elementklassen, Eigenschaften, Provider und Access Points
-  (die Hilfe des offiziellen Skin-Editors dokumentiert sie; ob sie für das Spec-Team als Quelle
-  zulässig ist, wird geprüft, siehe R1)
+  (die Hilfe des offiziellen Skin-Editors dokumentiert sie und ist als öffentliche Quelle zulässig)
 - Format der nativen Playlist (AIMPPL4) und der Konfigurationsdateien
 
 Die Engine muss außerdem **unkompilierte** Skripte und Ausdrücke (ACS3/ACS4) und **kompilierte**
@@ -95,7 +94,7 @@ Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Pr
 
 | # | Phase | Ergebnis / Abnahme |
 |---|---|---|
-| **0** | **Fundament** *(erledigt: Gerüst)* | Workspace, Makefile, Containerfile, Cleanroom-Prozess, Doku. Noch offen: CI-Pipeline, Lizenzentscheidung |
+| **0** | **Fundament** *(erledigt: Gerüst)* | Workspace, Makefile, Containerfile, Cleanroom-Prozess, Doku. Lizenz GPL-3.0-or-later. Noch offen: CI-Pipeline |
 | **1** | **Audio-Kern** | `jam-audio`: Decoder-Abstraktion, symphonia-Formate, Float-Pipeline, Resampler, ALSA- und PipeWire-Ausgabe, Seek, Gapless. Abnahme: CLI spielt alle symphonia-Formate gapless ab, Bit-Vergleichstests gegen Referenz-WAVs |
 | **2** | **DSP** | 20-Band-EQ (Biquad-Kette) mit Presets, alle 10 Effekte, ReplayGain/Peak-Normalisierung, Fades und Crossfade, Stilleentferner, Kanal-Remapping. Abnahme: Frequenzgang- und Golden-File-Tests |
 | **3** | **Playlist & Kern-App** | Playlists, Queue, Lesezeichen, Suche, Gruppierung, CUE, M3U/PLS/XSPF, Wiedergabemodi; Player-Zustandsmaschine; vorläufige Debug-Oberfläche ohne Skin |
@@ -126,7 +125,7 @@ kritische Pfad. Die Phasen 1–3 brauchen keine AIMP-Specs und laufen parallel d
 
 | ID | Risiko | Gegenmaßnahme |
 |---|---|---|
-| R1 | Die EULA von AIMP bzw. Skin-Editor verbietet möglicherweise Reverse Engineering. Rechtslage (EU: Art. 6 RL 2009/24/EG, Interoperabilität) ist zu prüfen. | Rechtliche Prüfung **vor** der Formatanalyse. Bis dahin nur öffentliche Quellen und Analyse selbst erzeugter Dateien. |
+| R1 | EULA von AIMP bzw. Skin-Editor kann Reverse Engineering der *Programme* untersagen | Entschieden (2026-12-11): alle öffentlich verfügbaren Informationen sind zulässig (Doku, Skin-Editor-Hilfe, Foren, Analyse von Skin-/Playlist-*Dateien* als Daten). Programmcode von AIMP wird weiterhin nicht disassembliert oder dekompiliert. |
 | R2 | Bytecode-Format der kompilierten Skripte ist komplex oder ändert sich zwischen AIMP-Versionen | Specs pro Engine-Version führen. Fallback: unkompilierte Quellen aus ACS3/ACS4 |
 | R3 | Pixelgenaues Text-Rendering wie unter Windows nicht erreichbar | Toleranz im Screenshot-Vergleich, Font-Fallback-Tabelle |
 | R4 | Wayland erlaubt keine frei positionierten bzw. angedockten Fenster und keine globalen Hotkeys | X11/XWayland als Primärziel für Andock-Skins; Wayland über Portals; Einschränkungen dokumentieren |
@@ -134,13 +133,14 @@ kritische Pfad. Die Phasen 1–3 brauchen keine AIMP-Specs und laufen parallel d
 | R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
 | R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
 
-## 6. Offene Entscheidungen (für den Projektinhaber)
+## 6. Entscheidungen
 
-1. **Lizenz** des Projekts (z. B. GPL-3.0-or-later oder MIT/Apache-2.0).
-2. **Produktname** „JamPlayer“ (aus dem Repository-Namen übernommen) bestätigen.
-3. **Rechtliche Prüfung** zu R1: wer übernimmt sie, und welche Quellen sind für das Spec-Team zulässig
-   (Skin-Editor-Hilfe, Analyse eigener Testdateien)?
-4. **Audio-Ausgabe:** Ist FFI auf libasound/libpipewire akzeptabel, oder ist ein reiner Rust-Pfad
-   Pflicht? Der reine Pfad kostet mehr Aufwand und bedeutet mehr `unsafe`-Code für ioctls.
-5. **Plugin-Kompatibilität:** Sollen Windows-Plugins für AIMP oder Winamp (DLL) über Wine-Bridges
-   unterstützt werden, oder nur native Linux-Plugins (LV2/VST3)?
+Getroffen am 2026-12-11 durch den Projektinhaber:
+
+| Thema | Entscheidung | Folge |
+|---|---|---|
+| Lizenz | GPL-3.0 (im Projekt als `GPL-3.0-or-later` eingetragen) | Alle Abhängigkeiten müssen GPL-3-kompatibel sein (MIT, Apache-2.0, BSD, MPL-2.0, LGPL, GPL-3). Prüfung per `cargo-deny`, sobald es Abhängigkeiten gibt. |
+| Name | JamPlayer | – |
+| Quellen | Alle öffentlich verfügbaren Informationen | Skin-Editor-Hilfe, Foren, Blog und SDK-*Dokumentation* sind Spec-Quellen. Keine Disassemblierung von AIMP-Binärdateien (Cleanroom). |
+| Native Bibliotheken | Erlaubt, wenn keine brauchbare Rust-Alternative existiert | Jede C-Abhängigkeit wird mit Begründung in §3 eingetragen. Erste Fälle: libasound (ALSA), libpipewire. |
+| Plugins | Vorerst nur native Linux-Plugins | Phase 10: Rust-/C-ABI-Plugins (`.so`) sowie LV2/VST3 (Linux). Keine Windows-DLLs, keine Wine-Brücke. |

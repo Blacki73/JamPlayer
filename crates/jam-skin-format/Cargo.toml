@@ -4,6 +4,7 @@ description = "Cleanroom-Leser/-Schreiber für Skin-Container (ACS3/ACS4/ACS5)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

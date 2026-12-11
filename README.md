@@ -4,6 +4,8 @@ Skinfähiger Audioplayer für Linux in reinem Rust – eine **Cleanroom-Neuimple
 des Funktionsumfangs von AIMP, inklusive Unterstützung der originalen AIMP-Skins
 (ACS3/ACS4/ACS5) und eines eigenen Skin-/Theme-Editors.
 
+Lizenz: [GPL-3.0-or-later](LICENSE).
+
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 

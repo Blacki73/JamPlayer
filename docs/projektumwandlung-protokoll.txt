@@ -20,3 +20,17 @@ Systempak.: keine installiert. Hinweis: rustup-Toolchain liegt in ~/.cargo/bin (
             Makefile ergänzt den PATH.
 Tests:      make ci → fmt-check ok, clippy -D warnings ok, 12 Tests grün; make run startet Platzhalter.
 Offen:      Lizenz, rechtliche Prüfung (R1), CI-Pipeline, Entscheidungen in docs/PLAN.md §6.
+
+----------------------------------------------------------------------
+2026-12-11 · Entscheidungen des Projektinhabers eingearbeitet
+----------------------------------------------------------------------
+Zweck:      Klärung der offenen Punkte aus docs/PLAN.md §6.
+Entscheid.: Lizenz GPL-3 (eingetragen als GPL-3.0-or-later) · Name JamPlayer bestätigt ·
+            alle öffentlich verfügbaren Informationen zulässig (kein Disassemblieren von AIMP-Code) ·
+            native Bibliotheken erlaubt, wenn keine brauchbare Rust-Alternative existiert ·
+            Plugins vorerst nur für Linux (LV2/VST3, native .so).
+Geändert:   LICENSE (GPL-3-Text aus /usr/share/common-licenses/GPL-3), Cargo.toml (+license, in allen
+            Crates geerbt), docs/PLAN.md (§2, Phase 0, R1, §6 → „Entscheidungen“),
+            docs/cleanroom/PROCESS.md (Regel 4), docs/spec/README.md, docs/FEATURES.md, README.md.
+Tests:      make ci → grün.
+Offen:      CI-Pipeline (GitHub Actions), Start Phase 1 (Audio-Kern) und Specs für Phase 4.
