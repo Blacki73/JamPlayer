@@ -269,3 +269,16 @@ Komponent.: crates/jam-playlist, docs/FEATURES.md.
 Tests:      make ci grün. 16 Unit-Tests (Modell, Sortierung, Sperre, Verschieben, Formate, CUE-Zeiten
             und -Abschnitte, Pfadauflösung), 2 Dateitests (Windows-1251-M3U, Round-Trip aller
             schreibbaren Formate mit Umlauten).
+
+----------------------------------------------------------------------
+2026-12-11 · BUG-001 behoben: Kanaleinstellungen nach Sprung / bei Änderung
+----------------------------------------------------------------------
+Vorher gelesen: BUGS.md (leer), Protokoll Phase 2 E.
+Ursache:    In Phase 2 E wurden zwei Ersetzungen per Skript ohne Prüfung ausgeführt und trafen nach
+            rustfmt-Umformatierung nicht: seek() nutzte weiter Converter::new (Standardbelegung),
+            SetPlayback verglich die Kanaleinstellungen nicht. Details: BUGS.md BUG-001.
+Lösung:     converter_for() in seek(); Kanaleinstellungen lösen Neuberechnung aus. Alle übrigen
+            Ersetzungen aus Phase 2 E einzeln nachgeprüft. Künftig: Ersetzungsskripte immer mit
+            Prüfung (assert), wie in den übrigen Schritten.
+Tests:      channel_settings_survive_seek, channel_change_applies_immediately (beide ohne
+            Korrektur rot, mit Korrektur grün); Engine-Tests 10× stabil; make ci grün.

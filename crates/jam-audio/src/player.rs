@@ -399,8 +399,9 @@ impl Engine {
             }
             Command::Seek(pos) => self.seek(pos),
             Command::SetPlayback(s) => {
-                let rg_changed =
-                    s.replay_gain != self.settings.replay_gain || s.stretch_differs(&self.settings);
+                let rg_changed = s.replay_gain != self.settings.replay_gain
+                    || s.channels != self.settings.channels
+                    || s.stretch_differs(&self.settings);
                 self.settings = s;
                 self.xfade
                     .set_len(Self::ms_samples(self.spec, s.crossfade_ms));
@@ -469,9 +470,17 @@ impl Engine {
     }
 
     fn make_converter(&self, d: &Decoding) -> crate::error::Result<Converter> {
+        self.converter_for(d.dec.spec(), &d.info.channel_layout)
+    }
+
+    fn converter_for(
+        &self,
+        spec: AudioSpec,
+        layout: &[Speaker],
+    ) -> crate::error::Result<Converter> {
         Converter::with_layouts(
-            d.dec.spec(),
-            &d.info.channel_layout,
+            spec,
+            layout,
             self.spec,
             &self.out_layout,
             &self.settings.channels,
@@ -660,7 +669,8 @@ impl Engine {
         match d.dec.seek(pos) {
             Ok(reached) => {
                 let info = d.info.clone();
-                self.converter = Converter::new(d.dec.spec(), self.spec).ok();
+                let spec = d.dec.spec();
+                self.converter = self.converter_for(spec, &info.channel_layout).ok();
                 self.shaper = Some(self.new_shaper(&info, false));
                 self.ensure_stretch();
                 self.marks.push_back(Mark {

@@ -601,3 +601,52 @@ fn surround_file_is_downmixed_and_reordered() {
     let frame: Vec<f32> = out[..6].iter().map(|x| (x * 10.0).round() / 10.0).collect();
     assert_eq!(frame, vec![0.1, 0.2, 0.5, 0.6, 0.3, 0.4]);
 }
+
+#[test]
+fn channel_settings_survive_seek() {
+    let dir = TempDir::new("swapseek");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 20_000, ramp(0));
+    let (player, mut pipe) = exact(CD);
+    player.set_playback(jam_core::PlaybackSettings {
+        channels: jam_core::ChannelSettings {
+            swap_left_right: true,
+            ..Default::default()
+        },
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.load(vec![a]);
+    player.seek(Duration::from_nanos(10_000 * 1_000_000_000 / 44_100 + 1));
+    let (out, _) = render_all(&player, &mut pipe);
+    let want = expected(20_000, 0);
+    // nach dem Sprung: Frames ab 10 000, Kanäle vertauscht
+    let tail = &out[out.len() - 2 * 10_000..];
+    for (i, f) in tail.chunks(2).enumerate() {
+        let src = &want[(10_000 + i) * 2..(10_000 + i) * 2 + 2];
+        assert_eq!(f, [src[1], src[0]], "Frame {i}");
+    }
+}
+
+#[test]
+fn channel_change_applies_immediately() {
+    let dir = TempDir::new("swaplive");
+    let a = dir.path("a.wav");
+    write_wav16(&a, CD, 88_200, ramp(0));
+    let (player, mut pipe) = exact(CD);
+    player.load(vec![a]);
+    let head = pull_some(&mut pipe, 2 * 4410);
+    assert!(head[0] >= 0.0 && head[1] <= 0.0, "anfangs nicht getauscht");
+    player.set_playback(jam_core::PlaybackSettings {
+        channels: jam_core::ChannelSettings {
+            swap_left_right: true,
+            ..Default::default()
+        },
+        ..jam_core::PlaybackSettings::EXACT
+    });
+    player.sync();
+    // gepufferte Daten (1 s) werden verworfen; der nächste Block ist schon getauscht
+    let buf = pull_some(&mut pipe, 2 * 4410);
+    assert!(!buf.is_empty());
+    let f = &buf[buf.len() - 2..];
+    assert!(f[0] < 0.0 && f[1] > 0.0, "sofort getauscht: {f:?}");
+}
