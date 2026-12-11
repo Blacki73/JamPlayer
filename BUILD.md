@@ -52,6 +52,7 @@ Pakete und hängt sie an ein GitHub-Release.
 jamplayer EINGABE...                        # Dateien, Ordner, Playlists (.m3u/.pls/.xspf/.cue)
 jamplayer --shuffle --repeat all ~/Musik    # Wiedergabemodi
 jamplayer --save-playlist l.m3u8 ~/Musik    # zusammengestellte Playlist speichern
+jamplayer                                   # letzte Sitzung fortsetzen (~/.config/jamplayer/session.json)
 jamplayer --list-devices                    # Geräte auflisten
 jamplayer --device ID DATEI...              # bestimmtes Gerät
 jamplayer --render aus.wav [--rate 48000] DATEI...   # ohne Gerät rendern (z. B. in Containern)

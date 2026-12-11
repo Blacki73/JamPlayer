@@ -1,0 +1,406 @@
+//! Sitzungszustand speichern und wiederherstellen (eigenes JSON-Format, Version 1).
+//!
+//! Gespeichert werden Playlists (mit Sperre und zwischengespeicherten Metadaten), aktive
+//! Playlist, aktueller Titel mit Position, Wiedergabemodus, Warteschlange, Lesezeichen,
+//! Lautstärke sowie DSP- und Wiedergabeeinstellungen. Pfade, die kein gültiges UTF-8 sind,
+//! werden als Bytefolge gespeichert und bleiben so verlustfrei.
+
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use jam_core::PlaybackSettings;
+use jam_dsp::DspSettings;
+use jam_playlist::{Bookmark, Entry, ItemRef, Location, PlayMode, PlaylistSet, Range, Repeat};
+use serde::{Deserialize, Serialize};
+
+use crate::Session;
+
+pub const VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum PathRepr {
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+impl From<&Path> for PathRepr {
+    fn from(p: &Path) -> Self {
+        match p.to_str() {
+            Some(s) => PathRepr::Text(s.to_owned()),
+            None => PathRepr::Bytes(p.as_os_str().as_bytes().to_vec()),
+        }
+    }
+}
+
+impl PathRepr {
+    fn to_path(&self) -> PathBuf {
+        match self {
+            PathRepr::Text(s) => PathBuf::from(s),
+            PathRepr::Bytes(b) => PathBuf::from(OsStr::from_bytes(b)),
+        }
+    }
+}
+
+fn ns(d: Duration) -> u64 {
+    u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct EntryState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<PathRepr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_ns: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_ns: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    album: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    genre: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    track: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ns: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cue_sheet: Option<PathRepr>,
+}
+
+impl From<&Entry> for EntryState {
+    fn from(e: &Entry) -> Self {
+        let (file, url) = match &e.location {
+            Some(Location::File(p)) => (Some(PathRepr::from(p.as_path())), None),
+            Some(Location::Url(u)) => (None, Some(u.clone())),
+            None => (None, None),
+        };
+        Self {
+            file,
+            url,
+            start_ns: e.range.map(|r| ns(r.start)),
+            end_ns: e.range.and_then(|r| r.end).map(ns),
+            title: e.title.clone(),
+            artist: e.artist.clone(),
+            album: e.album.clone(),
+            genre: e.genre.clone(),
+            date: e.date.clone(),
+            track: e.track_number,
+            duration_ns: e.duration.map(ns),
+            cue_sheet: e.cue_sheet.as_deref().map(PathRepr::from),
+        }
+    }
+}
+
+impl EntryState {
+    fn location(&self) -> Option<Location> {
+        match (&self.file, &self.url) {
+            (Some(f), _) => Some(Location::File(f.to_path())),
+            (None, Some(u)) => Some(Location::Url(u.clone())),
+            _ => None,
+        }
+    }
+
+    fn range(&self) -> Option<Range> {
+        self.start_ns.map(|s| Range {
+            start: Duration::from_nanos(s),
+            end: self.end_ns.map(Duration::from_nanos),
+        })
+    }
+
+    fn to_entry(&self) -> Entry {
+        Entry {
+            location: self.location(),
+            range: self.range(),
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            genre: self.genre.clone(),
+            date: self.date.clone(),
+            track_number: self.track,
+            duration: self.duration_ns.map(Duration::from_nanos),
+            cue_sheet: self.cue_sheet.as_ref().map(PathRepr::to_path),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct PlaylistState {
+    name: String,
+    locked: bool,
+    entries: Vec<EntryState>,
+}
+
+/// Verweis über Positionen (Kennungen werden beim Laden neu vergeben).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct Slot {
+    playlist: usize,
+    entry: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RepeatState {
+    #[default]
+    Off,
+    Track,
+    Playlist,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct BookmarkState {
+    name: String,
+    #[serde(flatten)]
+    source: EntryState,
+    position_ns: u64,
+}
+
+/// Gesamter gespeicherter Zustand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionState {
+    pub version: u32,
+    playlists: Vec<PlaylistState>,
+    active: Option<usize>,
+    current: Option<Slot>,
+    position_ns: u64,
+    repeat: RepeatState,
+    shuffle: bool,
+    queue: Vec<Slot>,
+    bookmarks: Vec<BookmarkState>,
+    pub volume: f32,
+    pub dsp: DspSettings,
+    pub playback: PlaybackSettings,
+}
+
+impl Default for SessionState {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            playlists: Vec::new(),
+            active: None,
+            current: None,
+            position_ns: 0,
+            repeat: RepeatState::Off,
+            shuffle: false,
+            queue: Vec::new(),
+            bookmarks: Vec::new(),
+            volume: 1.0,
+            dsp: DspSettings::default(),
+            playback: PlaybackSettings::default(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Format(String),
+    /// Neuere Version, die diese Ausgabe nicht kennt.
+    Version(u32),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Io(e) => write!(f, "{e}"),
+            Error::Format(e) => write!(f, "Sitzungsdatei fehlerhaft: {e}"),
+            Error::Version(v) => write!(f, "Sitzungsdatei hat unbekannte Version {v}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn slot(set: &PlaylistSet, item: ItemRef) -> Option<Slot> {
+    let playlist = set.all().iter().position(|p| p.id == item.playlist)?;
+    let entry = set.all()[playlist].index_of(item.entry)?;
+    Some(Slot { playlist, entry })
+}
+
+fn item(set: &PlaylistSet, s: Slot) -> Option<ItemRef> {
+    let p = set.all().get(s.playlist)?;
+    let e = p.entries().get(s.entry)?;
+    Some(ItemRef {
+        playlist: p.id,
+        entry: e.id,
+    })
+}
+
+impl SessionState {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("Zustand ist immer serialisierbar")
+    }
+
+    pub fn from_json(text: &str) -> Result<Self, Error> {
+        let s: SessionState =
+            serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))?;
+        if s.version > VERSION {
+            return Err(Error::Version(s.version));
+        }
+        Ok(s)
+    }
+
+    /// Schreibt atomar (temporäre Datei, dann umbenennen).
+    pub fn save(&self, path: &Path) -> Result<(), Error> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(Error::Io)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, self.to_json()).map_err(Error::Io)?;
+        std::fs::rename(&tmp, path).map_err(Error::Io)
+    }
+
+    /// Liest den Zustand; `Ok(None)`, wenn es noch keine Datei gibt.
+    pub fn load(path: &Path) -> Result<Option<Self>, Error> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::from_json(&text).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Error::Io(e)),
+        }
+    }
+
+    pub fn position(&self) -> Duration {
+        Duration::from_nanos(self.position_ns)
+    }
+}
+
+/// Standardort: `$XDG_CONFIG_HOME/jamplayer/session.json`, sonst `~/.config/jamplayer/…`.
+pub fn default_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("jamplayer").join("session.json"))
+}
+
+impl Session {
+    /// Aktuellen Zustand erfassen (Position = hörbare Position).
+    pub fn snapshot(&self) -> SessionState {
+        let set = &self.playlists;
+        let current_item = self
+            .now_playing()
+            .map(|n| n.0)
+            .or_else(|| self.nav.current());
+        let mode = self.nav.mode();
+        SessionState {
+            version: VERSION,
+            playlists: set
+                .all()
+                .iter()
+                .map(|p| PlaylistState {
+                    name: p.name.clone(),
+                    locked: p.is_locked(),
+                    entries: p.entries().iter().map(EntryState::from).collect(),
+                })
+                .collect(),
+            active: set
+                .active()
+                .and_then(|a| set.all().iter().position(|p| p.id == a)),
+            current: current_item.and_then(|i| slot(set, i)),
+            position_ns: if self.now_playing().is_some() {
+                ns(self.position())
+            } else {
+                0
+            },
+            repeat: match mode.repeat {
+                Repeat::Off => RepeatState::Off,
+                Repeat::Track => RepeatState::Track,
+                Repeat::Playlist => RepeatState::Playlist,
+            },
+            shuffle: mode.shuffle,
+            queue: self.nav.queue().filter_map(|q| slot(set, *q)).collect(),
+            bookmarks: self
+                .bookmarks
+                .all()
+                .iter()
+                .map(|b| BookmarkState {
+                    name: b.name.clone(),
+                    source: EntryState::from(&Entry {
+                        location: Some(b.location.clone()),
+                        range: b.range,
+                        ..Default::default()
+                    }),
+                    position_ns: ns(b.position),
+                })
+                .collect(),
+            volume: self.player().volume(),
+            dsp: self.player().dsp(),
+            playback: self.player().playback(),
+        }
+    }
+
+    /// Zustand übernehmen (ersetzt Playlists, Warteschlange, Lesezeichen und Einstellungen).
+    /// Startet keine Wiedergabe; danach z. B. [`Session::resume`].
+    pub fn restore(&mut self, state: &SessionState) {
+        self.stop();
+        self.playlists = PlaylistSet::new();
+        for p in &state.playlists {
+            let id = self.playlists.create(p.name.clone());
+            if let Ok(list) = self.playlists.get_mut(id) {
+                let _ = list.add(p.entries.iter().map(EntryState::to_entry));
+                list.set_locked(p.locked);
+            }
+        }
+        if let Some(a) = state.active.and_then(|i| self.playlists.all().get(i)) {
+            let id = a.id;
+            let _ = self.playlists.set_active(id);
+        }
+        self.nav = jam_playlist::Navigator::new(self.next_tag ^ 0x9E37_79B9_7F4A_7C15);
+        self.nav.set_mode(PlayMode {
+            repeat: match state.repeat {
+                RepeatState::Off => Repeat::Off,
+                RepeatState::Track => Repeat::Track,
+                RepeatState::Playlist => Repeat::Playlist,
+            },
+            shuffle: state.shuffle,
+        });
+        for q in &state.queue {
+            if let Some(i) = item(&self.playlists, *q) {
+                self.nav.enqueue(i);
+            }
+        }
+        if let Some(cur) = state.current.and_then(|c| item(&self.playlists, c)) {
+            self.nav.resync(cur, &self.playlists);
+        }
+        self.resume_position = state.position();
+        self.bookmarks = Default::default();
+        for b in &state.bookmarks {
+            if let Some(location) = b.source.location() {
+                self.bookmarks.add(Bookmark {
+                    name: b.name.clone(),
+                    location,
+                    range: b.source.range(),
+                    position: Duration::from_nanos(b.position_ns),
+                });
+            }
+        }
+        let p = self.player();
+        p.set_volume(state.volume);
+        p.set_dsp(state.dsp);
+        p.set_playback(state.playback);
+    }
+
+    /// Wiedergabe des wiederhergestellten Titels ab der gespeicherten Position.
+    pub fn resume(&mut self) -> bool {
+        let pos = std::mem::take(&mut self.resume_position);
+        if !self.play() {
+            return false;
+        }
+        if pos > Duration::ZERO {
+            self.seek(pos);
+        }
+        true
+    }
+}

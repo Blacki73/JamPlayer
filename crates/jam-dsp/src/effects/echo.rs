@@ -4,7 +4,8 @@ use super::delay::DelayLine;
 
 pub const MAX_DELAY_MS: f32 = 2000.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct EchoSettings {
     pub enabled: bool,
     /// Verzögerung in ms (1–2000).

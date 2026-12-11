@@ -87,7 +87,7 @@ pub fn output_layout(channels: u16, order: OutputOrder) -> Vec<Speaker> {
 }
 
 /// Wie Kanäle zusammengeführt werden.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ChannelMode {
     /// Automatisch nach Lautsprecherpositionen.
     #[default]
@@ -96,7 +96,8 @@ pub enum ChannelMode {
     Mono,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ChannelSettings {
     pub mode: ChannelMode,
     /// Links und rechts vertauschen.

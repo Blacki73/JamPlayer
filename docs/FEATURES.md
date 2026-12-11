@@ -36,6 +36,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Wiedergabemodi: Wiederholen (aus/Titel/Playlist), Zufall in Runden, Zurück über Verlauf | 3 | ☑ |
 | CUE-Titel abspielen (sampelgenaue Abschnitte, lückenlos), Export als Verweis auf das Sheet | 3 | ☑ |
 | Ordner rekursiv hinzufügen (CUE-Sheets ersetzen ihre Abbilddatei) | 3 | ☑ |
+| Sitzung speichern/fortsetzen (Playlists, Position, Modi, Warteschlange, Lesezeichen, Einstellungen) | 3 | ☑ (eigenes JSON-Format; Konfigurationsformat des Originals: Phase 6, braucht Spec) |
 | Import/Export M3U/M3U8/PLS/XSPF, Import CUE (Codepage-Fallback, relative Pfade) | 3 | ☑ |
 | AIMP-Playlist-Format (AIMPPL4) | 3 | ☐ (braucht Spec aus eigenen Beispieldateien) |
 | Musikbibliothek, Statistik, Bewertung, Auto-Bewertung | 7 | ☐ |

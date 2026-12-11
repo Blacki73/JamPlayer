@@ -22,7 +22,8 @@ pub const GAIN_RANGE_DB: f32 = 15.0;
 const BAND_Q: f64 = std::f64::consts::SQRT_2;
 
 /// Einstellungen des Equalizers (reine Daten, kopierbar).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct EqSettings {
     pub enabled: bool,
     /// Vorverstärkung in dB.

@@ -53,6 +53,8 @@ pub struct Player {
     spec: AudioSpec,
     thread: Option<JoinHandle<()>>,
     device: Option<DeviceOutput>,
+    /// Zuletzt gesetzte Wiedergabeeinstellungen (für [`Player::playback`]).
+    playback: std::sync::Mutex<PlaybackSettings>,
 }
 
 impl Player {
@@ -96,6 +98,7 @@ impl Player {
             spec,
             thread: Some(thread),
             device: None,
+            playback: std::sync::Mutex::new(PlaybackSettings::default()),
         };
         (player, OutputPipe::new(consumer, shared, spec))
     }
@@ -168,12 +171,19 @@ impl Player {
     /// Setzt ReplayGain, Überblendung, Pausen, Stilleentferner und Ein-/Ausblendzeiten.
     /// Eine geänderte ReplayGain-Einstellung wirkt sofort (Neuberechnung ab aktueller Position).
     pub fn set_playback(&self, settings: PlaybackSettings) {
+        if let Ok(mut p) = self.playback.lock() {
+            *p = settings;
+        }
         self.shared
             .set_fades(settings.pause_fade_ms, settings.declick_ms);
         self.send(Command::SetPlayback(settings));
     }
     pub fn volume(&self) -> f32 {
         self.shared.volume()
+    }
+
+    pub fn playback(&self) -> PlaybackSettings {
+        self.playback.lock().map(|p| *p).unwrap_or_default()
     }
     /// Anzahl der Pufferunterläufe seit Start (Diagnose).
     pub fn underruns(&self) -> u64 {

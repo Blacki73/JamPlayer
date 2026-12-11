@@ -2,7 +2,7 @@
 
 use super::delay::DelayLine;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModSettings {
     pub enabled: bool,
     /// Grundverzögerung in ms.

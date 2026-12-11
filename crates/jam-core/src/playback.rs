@@ -19,7 +19,7 @@ impl ReplayGain {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ReplayGainMode {
     #[default]
     Off,
@@ -29,7 +29,8 @@ pub enum ReplayGainMode {
     Album,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ReplayGainSettings {
     pub mode: ReplayGainMode,
     /// Zusätzliche Verstärkung für Titel mit ReplayGain-Tags (dB).
@@ -79,7 +80,8 @@ impl ReplayGainSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SilenceSettings {
     pub enabled: bool,
     /// Schwelle in dBFS, darunter gilt ein Frame als still.
@@ -95,7 +97,8 @@ impl Default for SilenceSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PlaybackSettings {
     pub replay_gain: ReplayGainSettings,
     /// Stille am Anfang und Ende jedes Titels entfernen.

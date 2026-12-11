@@ -7,7 +7,8 @@ use crate::eq::{EqSettings, BANDS};
 use crate::volume::VolumeCurve;
 
 /// Alle Einstellungen der Echtzeit-Kette (reine Daten, kopierbar).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct DspSettings {
     pub eq: EqSettings,
     pub bass: BassSettings,

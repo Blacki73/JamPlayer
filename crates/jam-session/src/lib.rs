@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod collect;
+pub mod state;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -27,6 +28,8 @@ pub struct Session {
     playing: Option<(ItemRef, TrackInfo)>,
     state: PlayerState,
     position: Duration,
+    /// Position für [`Session::resume`] nach dem Wiederherstellen.
+    resume_position: Duration,
 }
 
 /// Quelle für die Engine; `None` für nicht (noch nicht) abspielbare Orte (URLs, Phase 11).
@@ -55,6 +58,7 @@ impl Session {
             playing: None,
             state: PlayerState::Stopped,
             position: Duration::ZERO,
+            resume_position: Duration::ZERO,
         }
     }
 

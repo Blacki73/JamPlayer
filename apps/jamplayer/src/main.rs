@@ -20,6 +20,7 @@ JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
 
 Aufruf:
   jamplayer [OPTIONEN] EINGABE...
+  jamplayer [OPTIONEN]            letzte Sitzung fortsetzen (Wiedergabe mit Gerät)
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -49,6 +50,8 @@ Optionen:
   --repeat M           off | track | all
   --codepage NAME      Kodierung älterer Playlists ohne UTF-8 (Standard windows-1252)
   --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
+  --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
+  --no-session         Sitzung weder laden noch speichern
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -63,8 +66,18 @@ Steuerung während der Wiedergabe (Eingabe + Enter):
   z  Zufall an/aus      k  nach diesem Titel anhalten   m  Lesezeichen setzen   q  Beenden
 ";
 
+/// Welche Einstellungsgruppen ausdrücklich angegeben wurden (gelten auch beim Fortsetzen).
+#[derive(Default)]
+struct Given {
+    volume: bool,
+    dsp: bool,
+    playback: bool,
+}
+
 struct Args {
     files: Vec<OsString>,
+    given: Given,
+    session_file: Option<PathBuf>,
     mode: PlayMode,
     codepage: &'static encoding_rs::Encoding,
     save_playlist: Option<PathBuf>,
@@ -82,6 +95,8 @@ struct Args {
 fn parse_args() -> Result<Option<Args>, String> {
     let mut a = Args {
         files: Vec::new(),
+        given: Given::default(),
+        session_file: jam_session::state::default_path(),
         mode: PlayMode::default(),
         codepage: jam_playlist::text::DEFAULT_FALLBACK,
         save_playlist: None,
@@ -98,6 +113,17 @@ fn parse_args() -> Result<Option<Args>, String> {
     let mut it = std::env::args_os().skip(1);
     while let Some(arg) = it.next() {
         let s = arg.to_string_lossy().into_owned();
+        match s.as_str() {
+            "--volume" => a.given.volume = true,
+            "--curve" | "--eq-preset" | "--eq" | "--preamp" | "--fx" | "--no-limiter" => {
+                a.given.dsp = true
+            }
+            "--skip-silence" | "--mono" | "--swap-lr" | "--mix-lfe" | "--crossfade" | "--gap"
+            | "--replaygain" | "--tempo" | "--pitch" | "--speed" | "--rg-preamp" => {
+                a.given.playback = true
+            }
+            _ => {}
+        }
         let mut value = |name: &str| {
             it.next()
                 .ok_or_else(|| format!("{name} erwartet einen Wert"))
@@ -251,6 +277,8 @@ fn parse_args() -> Result<Option<Args>, String> {
                     })?;
             }
             "--save-playlist" => a.save_playlist = Some(value("--save-playlist")?.into()),
+            "--session" => a.session_file = Some(value("--session")?.into()),
+            "--no-session" => a.session_file = None,
             _ if s.starts_with("--") => return Err(format!("unbekannte Option {s}")),
             _ => a.files.push(arg),
         }
@@ -277,7 +305,7 @@ fn main() -> ExitCode {
         Ok(())
     } else if args.list_devices {
         run_list()
-    } else if args.files.is_empty() {
+    } else if args.files.is_empty() && (args.render.is_some() || args.session_file.is_none()) {
         eprint!("Keine Dateien angegeben.\n\n{HELP}");
         return ExitCode::from(2);
     } else if let Some(out) = &args.render {
@@ -451,11 +479,61 @@ fn print_playlist(session: &Session, id: PlaylistId) {
 fn run_play(args: &Args) -> Result<(), String> {
     let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
     println!("Ausgabe: {}", player.output_spec());
-    let (mut session, list_id) = build_session(args, player)?;
-    if !session.play() {
+    let (mut session, list_id) = if args.files.is_empty() {
+        restore_session(args, player)?
+    } else {
+        let mut s = build_session(args, player)?;
+        if !s.0.play() {
+            return Err("nichts abspielbar".into());
+        }
+        s
+    };
+    let result = play_loop(&mut session, list_id);
+    if let Some(path) = &args.session_file {
+        match session.snapshot().save(path) {
+            Ok(()) => println!("Sitzung gespeichert: {}", path.display()),
+            Err(e) => eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display()),
+        }
+    }
+    result
+}
+
+/// Letzte Sitzung laden; ausdrücklich angegebene Einstellungen gelten zusätzlich.
+fn restore_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), String> {
+    let path = args.session_file.as_ref().ok_or("keine Sitzungsdatei")?;
+    let state = jam_session::state::SessionState::load(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .ok_or_else(|| {
+            format!(
+                "keine Eingaben und keine gespeicherte Sitzung ({})",
+                path.display()
+            )
+        })?;
+    let mut session = Session::new(player, seed());
+    session.restore(&state);
+    if args.given.volume {
+        session.player().set_volume(args.volume);
+    }
+    if args.given.dsp {
+        session.player().set_dsp(args.dsp);
+    }
+    if args.given.playback {
+        session.player().set_playback(args.playback);
+    }
+    let list_id = session
+        .now_playing()
+        .map(|n| n.0.playlist)
+        .or_else(|| session.nav.current().map(|c| c.playlist))
+        .or_else(|| session.playlists.active())
+        .ok_or("gespeicherte Sitzung ist leer")?;
+    if !session.resume() {
         return Err("nichts abspielbar".into());
     }
+    println!("Sitzung fortgesetzt: {}", path.display());
+    Ok((session, list_id))
+}
 
+fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -510,7 +588,7 @@ fn run_play(args: &Args) -> Result<(), String> {
                     let p = session.player();
                     p.set_volume((p.volume() - 0.1).max(0.0))
                 }
-                Some("l") => print_playlist(&session, list_id),
+                Some("l") => print_playlist(session, list_id),
                 Some("r") => {
                     let mut m = session.nav.mode();
                     m.repeat = match m.repeat {
@@ -570,7 +648,7 @@ fn run_play(args: &Args) -> Result<(), String> {
                     println!();
                     return Ok(());
                 }
-                ev => print_event(&ev, &session),
+                ev => print_event(&ev, session),
             }
         }
         std::thread::sleep(Duration::from_millis(50));

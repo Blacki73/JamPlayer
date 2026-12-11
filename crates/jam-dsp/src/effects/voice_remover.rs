@@ -2,7 +2,8 @@
 
 use crate::biquad::{Coeffs, State};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct VoiceRemoverSettings {
     pub enabled: bool,
     /// Bis zu dieser Frequenz bleibt der Mittenanteil erhalten (Bass, Bassdrum), 0 = aus.

@@ -320,3 +320,27 @@ Tests:      make ci + make test-formats grün. Neu: Abschnitte bit-genau aneinan
             Eintrag, Weiter/Zurück/Lesezeichen, Ordner mit CUE). jam-audio + jam-session 20×
             stabil. CLI-Praxistest: Ordner mit CUE → Playlist speichern → wieder laden (4 s,
             richtige Titel).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 3, Schritt C1: Sitzung speichern und fortsetzen
+----------------------------------------------------------------------
+Lösung:     jam-session/state.rs: SessionState (JSON, Version 1, unbekannte Felder mit
+            Standardwerten, neuere Versionen abgelehnt), atomares Schreiben (tmp + rename),
+            Standardort $XDG_CONFIG_HOME/jamplayer/session.json. Gespeichert: Playlists (Sperre,
+            Metadaten, Abschnitte in ns, CUE-Herkunft), aktive Playlist, aktueller Titel,
+            hörbare Position, Modus, Warteschlange, Lesezeichen, Lautstärke, DSP und Wiedergabe.
+            Pfade ohne gültiges UTF-8 als Bytefolge (verlustfrei). Session::snapshot/restore/
+            resume (Fortsetzen ab gespeicherter Position).
+            serde-Ableitungen für die Einstellungstypen in jam-core und jam-dsp (mit
+            Standardwerten für fehlende Felder). Player::playback() liefert die zuletzt
+            gesetzten Wiedergabeeinstellungen.
+            jamplayer: ohne Eingaben letzte Sitzung fortsetzen, beim Beenden speichern;
+            --session, --no-session; ausdrücklich angegebene Einstellungen gelten auch beim
+            Fortsetzen (je Gruppe Lautstärke/DSP/Wiedergabe).
+            Neue Abhängigkeiten: serde, serde_json (MIT/Apache).
+Komponent.: crates/jam-core, jam-dsp, jam-audio (player.rs), jam-session, apps/jamplayer, Doku.
+Tests:      make ci grün. Round-Trip (Snapshot → JSON → Wiederherstellen → identischer Snapshot,
+            inkl. Pfad mit 0xFF, CUE-Abschnitt, gesperrter Playlist, Warteschlange, Lesezeichen,
+            EQ/Tempo/ReplayGain), Datei-I/O und Versionen, Fortsetzen exakt am gespeicherten Frame.
+            CLI-Praxistest auf alsa:null: Wiedergabe → q → Datei geschrieben → Fortsetzen ohne
+            Eingaben mit Playlist und Modus.
