@@ -11,3 +11,7 @@
 *.acs4
 *.acs5
 !/testdata/own/**
+
+# Build-Artefakte für Pakete
+/build/
+/dist/

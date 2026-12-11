@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=JamPlayer Skin Editor
+Name[de]=JamPlayer Skin-Editor
+Comment=Create and edit JamPlayer skins
+Comment[de]=Skins für JamPlayer erstellen und bearbeiten
+Exec=jam-skin-editor %F
+Icon=io.github.blacki73.JamPlayer
+Terminal=false
+Categories=Graphics;AudioVideo;
+Keywords=skin;theme;editor;
+StartupWMClass=jam-skin-editor

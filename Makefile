@@ -5,7 +5,10 @@ CARGO ?= cargo
 CONTAINER ?= podman
 IMAGE ?= jamplayer-build
 
-.PHONY: all build release test check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+# Pakete: target/dist enthält die gestrippten Release-Binaries
+DIST_BINDIR := target/dist
+
+.PHONY: dist-build deb appimage dist all build release test check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -45,9 +48,22 @@ ci: fmt-check clippy test
 
 clean:
 	$(CARGO) clean
+	rm -rf dist build
 
 container-image:
 	$(CONTAINER) build -t $(IMAGE) -f Containerfile .
 
 container-ci: container-image
 	$(CONTAINER) run --rm -v $(CURDIR):/src:Z -w /src $(IMAGE) make ci
+
+dist-build:
+	$(CARGO) build --workspace --profile dist --locked
+
+deb: dist-build
+	BINDIR=$(DIST_BINDIR) packaging/deb/build-deb.sh
+
+appimage: dist-build
+	BINDIR=$(DIST_BINDIR) packaging/appimage/build-appimage.sh
+
+dist: deb appimage
+	cd dist && sha256sum *.deb *.AppImage > SHA256SUMS && cat SHA256SUMS

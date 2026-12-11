@@ -34,3 +34,25 @@ Geändert:   LICENSE (GPL-3-Text aus /usr/share/common-licenses/GPL-3), Cargo.to
             docs/cleanroom/PROCESS.md (Regel 4), docs/spec/README.md, docs/FEATURES.md, README.md.
 Tests:      make ci → grün.
 Offen:      CI-Pipeline (GitHub Actions), Start Phase 1 (Audio-Kern) und Specs für Phase 4.
+
+----------------------------------------------------------------------
+2026-12-11 · Release-Pakete: .deb und AppImage
+----------------------------------------------------------------------
+Zweck:      Anforderung des Projektinhabers: Debian-Paket (Debian, Ubuntu, Mint …) und AppImage.
+Lösung:     packaging/common (Desktop-Dateien, eigenes SVG-Icon, AppStream-Metainfo, version.sh,
+            min-glibc.sh), packaging/deb/build-deb.sh (dpkg-deb, ohne root, libc6-Abhängigkeit aus den
+            Binaries ermittelt), packaging/appimage/build-appimage.sh (appimagetool 1.9.1 + Type-2-Runtime
+            20251108, fest versioniert in tools.lock, SHA-256 geprüft, ohne FUSE baubar).
+            Cargo-Profil „dist“ (gestrippt). Makefile-Ziele dist-build, deb, appimage, dist.
+            GitHub-Workflow .github/workflows/release.yml (Tag v* → make ci + make dist → Release).
+            .gitignore: /build/, /dist/.
+Systempak.: file (von appimagetool benötigt) per apt installiert. Ins Containerfile eingetragen:
+            file, curl, ca-certificates, binutils.
+Komponent.: Makefile, Cargo.toml, Containerfile, packaging/**, .github/workflows/release.yml,
+            BUILD.md, docs/PLAN.md (Phase 0/13, Risiko R8).
+Tests:      make dist → jamplayer_0.0.1-1_amd64.deb (Depends libc6 >= 2.34) und
+            JamPlayer-0.0.1-x86_64.AppImage. dpkg -i, beide Programme gestartet, dpkg -r ok.
+            AppImage: Player und --skin-editor starten (APPIMAGE_EXTRACT_AND_RUN=1, kein FUSE im Container).
+            make ci grün.
+Nicht getestet: Release-Workflow auf GitHub (noch nicht gepusht), Containerfile-Build (kein podman/docker),
+            Installation auf echtem Ubuntu/Mint, AppImage mit FUSE auf einem Desktop.

@@ -11,6 +11,9 @@ Alle Abläufe laufen über das `Makefile`.
 | `make ci` | lint + test (wie CI) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
+| `make deb` | Debian-Paket → `dist/jamplayer_<ver>-1_amd64.deb` |
+| `make appimage` | AppImage → `dist/JamPlayer-<ver>-x86_64.AppImage` |
+| `make dist` | beide Pakete + `dist/SHA256SUMS` |
 | `make container-ci` | `make ci` im Container (`Containerfile`, podman/docker via `CONTAINER=`) |
 
 ## Voraussetzungen
@@ -19,3 +22,25 @@ Alle Abläufe laufen über das `Makefile`.
 - Systempakete: siehe `Containerfile` (einzige gepflegte Liste)
 
 Das Makefile ergänzt `~/.cargo/bin` im `PATH`, falls rustup dort installiert ist.
+
+## Release-Pakete
+
+Die Pakete entstehen aus dem Cargo-Profil `dist` (Release, gestrippt). Die Skripte liegen in `packaging/`:
+
+| Datei | Zweck |
+|---|---|
+| `packaging/common/` | `.desktop`-Dateien, Icon (SVG), AppStream-Metainfo, Hilfsskripte |
+| `packaging/deb/build-deb.sh` | baut das `.deb` mit `dpkg-deb` (ohne root). `Depends: libc6 (>= X)` wird aus den Binaries ermittelt |
+| `packaging/appimage/build-appimage.sh` | baut das AppImage. `appimagetool` und der Runtime sind in `tools.lock` fest versioniert und per SHA-256 geprüft, Ablage in `build/tools/`. Braucht kein FUSE |
+
+**Zielsysteme:** glibc ≥ 2.34 (Wert steht in der Ausgabe des Bauskripts), also Debian 12+,
+Ubuntu 22.04+, Linux Mint 21+ (.deb). Das AppImage läuft zusätzlich auf anderen Distributionen mit
+glibc ≥ 2.34. Derzeit nur x86_64/amd64.
+
+Das AppImage startet mit `--skin-editor` als erstem Argument den Skin-Editor. Ohne FUSE (z. B. in
+Containern) startet man es mit `APPIMAGE_EXTRACT_AND_RUN=1`.
+
+**Release erstellen:** Version in `Cargo.toml` (`[workspace.package]`) und in
+`packaging/common/io.github.blacki73.JamPlayer.metainfo.xml` (`<releases>`) anheben, committen und
+das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut daraufhin beide
+Pakete und hängt sie an ein GitHub-Release.

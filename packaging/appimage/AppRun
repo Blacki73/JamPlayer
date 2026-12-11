@@ -1,0 +1,9 @@
+#!/bin/sh
+# Einstieg des AppImages. "--skin-editor" als erstes Argument startet den Skin-Editor.
+HERE="$(dirname "$(readlink -f "$0")")"
+export PATH="$HERE/usr/bin:$PATH"
+if [ "$1" = "--skin-editor" ]; then
+  shift
+  exec "$HERE/usr/bin/jam-skin-editor" "$@"
+fi
+exec "$HERE/usr/bin/jamplayer" "$@"

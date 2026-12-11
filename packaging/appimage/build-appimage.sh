@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Baut dist/JamPlayer-<version>-<arch>.AppImage aus den Binaries in target/dist.
+# Lädt appimagetool und den Type-2-Runtime gemäß tools.lock (SHA-256 geprüft) nach build/tools.
+# Läuft ohne FUSE (APPIMAGE_EXTRACT_AND_RUN), also auch in Containern/CI.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+common="$root/packaging/common"
+here="$root/packaging/appimage"
+bindir="${BINDIR:-$root/target/dist}"
+outdir="${OUTDIR:-$root/dist}"
+tools="$root/build/tools"
+version="$("$common/version.sh")"
+arch="$(uname -m)"
+app_id="io.github.blacki73.JamPlayer"
+bins=(jamplayer jam-skin-editor)
+
+[[ "$arch" == x86_64 ]] || { echo "AppImage-Bau derzeit nur für x86_64 (tools.lock)" >&2; exit 1; }
+for b in "${bins[@]}"; do
+  [[ -x "$bindir/$b" ]] || { echo "fehlt: $bindir/$b (zuerst 'make dist-build')" >&2; exit 1; }
+done
+
+fetch() { # name url sha256 -> Pfad
+  local name="$1" url="$2" sum="$3" dir="$tools/${3:0:16}"
+  if [[ ! -f "$dir/$name" ]]; then
+    mkdir -p "$dir"
+    curl -fsSL --retry 3 -o "$dir/$name.part" "$url"
+    echo "$sum  $dir/$name.part" | sha256sum -c --quiet - >&2
+    mv "$dir/$name.part" "$dir/$name"
+  fi
+  echo "$sum  $dir/$name" | sha256sum -c --quiet - >&2
+  chmod +x "$dir/$name"
+  echo "$dir/$name"
+}
+declare -A tool
+while read -r name url sum; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  tool[$name]="$(fetch "$name" "$url" "$sum")"
+done < "$here/tools.lock"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+appdir="$work/JamPlayer.AppDir"
+
+install -Dm755 -t "$appdir/usr/bin" "${bins[@]/#/$bindir/}"
+install -Dm755 "$here/AppRun" "$appdir/AppRun"
+install -Dm644 "$common/$app_id.desktop" "$appdir/$app_id.desktop"
+install -Dm644 -t "$appdir/usr/share/applications" "$common/$app_id.desktop"
+install -Dm644 "$common/icons/$app_id.svg" "$appdir/$app_id.svg"
+install -Dm644 "$common/icons/$app_id.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
+install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/jamplayer/LICENSE"
+ln -s "$app_id.svg" "$appdir/.DirIcon"
+
+mkdir -p "$outdir"
+out="$outdir/JamPlayer-${version}-${arch}.AppImage"
+rm -f "$out"
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" VERSION="$version" \
+  "${tool[appimagetool-x86_64.AppImage]}" --no-appstream \
+  --runtime-file "${tool[runtime-x86_64]}" \
+  "$appdir" "$out" >"$work/appimagetool.log" 2>&1 \
+  || { cat "$work/appimagetool.log" >&2; exit 1; }
+glibc="$("$common/min-glibc.sh" "${bins[@]/#/$bindir/}")"
+echo "$out (benötigt glibc >= $glibc)"

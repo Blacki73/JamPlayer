@@ -94,7 +94,7 @@ Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Pr
 
 | # | Phase | Ergebnis / Abnahme |
 |---|---|---|
-| **0** | **Fundament** *(erledigt: Gerüst)* | Workspace, Makefile, Containerfile, Cleanroom-Prozess, Doku. Lizenz GPL-3.0-or-later. Noch offen: CI-Pipeline |
+| **0** | **Fundament** *(erledigt: Gerüst)* | Workspace, Makefile, Containerfile, Cleanroom-Prozess, Doku. Lizenz GPL-3.0-or-later. Release-Pakete .deb und AppImage (`make dist`, Release-Workflow). Noch offen: CI-Pipeline für Pull Requests |
 | **1** | **Audio-Kern** | `jam-audio`: Decoder-Abstraktion, symphonia-Formate, Float-Pipeline, Resampler, ALSA- und PipeWire-Ausgabe, Seek, Gapless. Abnahme: CLI spielt alle symphonia-Formate gapless ab, Bit-Vergleichstests gegen Referenz-WAVs |
 | **2** | **DSP** | 20-Band-EQ (Biquad-Kette) mit Presets, alle 10 Effekte, ReplayGain/Peak-Normalisierung, Fades und Crossfade, Stilleentferner, Kanal-Remapping. Abnahme: Frequenzgang- und Golden-File-Tests |
 | **3** | **Playlist & Kern-App** | Playlists, Queue, Lesezeichen, Suche, Gruppierung, CUE, M3U/PLS/XSPF, Wiedergabemodi; Player-Zustandsmaschine; vorläufige Debug-Oberfläche ohne Skin |
@@ -107,7 +107,7 @@ Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Pr
 | **10** | **Plugins** | stabile Plugin-API (`jam-plugin-api`, C-ABI-Schicht für dynamische Bibliotheken), DSP-Kette, LV2/VST3-Host |
 | **11** | **Netz** | Internetradio (ICY-Metadaten, HLS/DASH), Stream-Aufnahme, Scrobbling (Last.fm, Libre.fm, ListenBrainz), Podcasts, WebDAV und weitere Cloud-Quellen |
 | **12** | **Skin-/Theme-Editor** | Strukturansicht mit Filter, Objektinspektor (Eigenschaften und Ereignisse), Ressourcen-Repository mit Abhängigkeitssuche, Textur-Editor (Skalierung, DPI-Import/-Export), Skript-Editor, Live-Vorschau mit der echten Engine, Kopieren/Klonen mit Link-Korrektur, Export nach ACS5, **Undo** (fehlt im Original) |
-| **13** | **Härtung & Release** | Fuzzing der Container- und Formatparser (`cargo-fuzz`), Performance (Speicherbedarf großer 4K-Skins), Paketierung (Flatpak, .deb, AppImage) |
+| **13** | **Härtung & Release** | Fuzzing der Container- und Formatparser (`cargo-fuzz`), Performance (Speicherbedarf großer 4K-Skins), Paketierung: .deb und AppImage gibt es schon seit Phase 0 (`make dist`). Hier kommen Flatpak, arm64 und automatische Updates per zsync dazu |
 
 **Parallelisierung:** Das Spec-Team arbeitet ab sofort an den Specs für Phase 4/5. Das ist der
 kritische Pfad. Die Phasen 1–3 brauchen keine AIMP-Specs und laufen parallel dazu.
@@ -131,6 +131,7 @@ kritische Pfad. Die Phasen 1–3 brauchen keine AIMP-Specs und laufen parallel d
 | R4 | Wayland erlaubt keine frei positionierten bzw. angedockten Fenster und keine globalen Hotkeys | X11/XWayland als Primärziel für Andock-Skins; Wayland über Portals; Einschränkungen dokumentieren |
 | R5 | Proprietäre und seltene Codecs (WMA Pro, TAK, OFR, MO3) haben keine offene Spezifikation | Priorisierung nach Verbreitung; Cleanroom-Specs nur aus öffentlichen Quellen |
 | R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
+| R8 | Paketabhängigkeiten auf C-Bibliotheken unterscheiden sich je nach Distribution (z. B. `libasound2` auf Debian 12 und Ubuntu 22.04, `libasound2t64` auf Ubuntu 24.04) | Sobald die erste C-Bibliothek dazukommt: alternative Abhängigkeiten (`libasound2 \| libasound2t64`) in `build-deb.sh` eintragen und das AppImage auf Debian 12, Ubuntu 22.04/24.04 und Mint testen |
 | R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
 
 ## 6. Entscheidungen

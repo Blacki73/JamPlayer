@@ -12,3 +12,9 @@ license = "GPL-3.0-or-later"
 lto = "thin"
 codegen-units = 1
 debug = "line-tables-only"
+
+# Für .deb/AppImage: wie release, aber ohne Debug-Infos und gestrippt.
+[profile.dist]
+inherits = "release"
+debug = false
+strip = true
