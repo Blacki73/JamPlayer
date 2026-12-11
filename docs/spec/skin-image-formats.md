@@ -1,0 +1,172 @@
+# Spec: Bildressourcen in Skins (ACLIMG32, ASEIMG32, MySknImg)
+
+**Zweck:** Byte-Layout und – soweit belegbar – Bedeutung der Bildressourcen in den Skin-Containern
+(siehe `skin-container-acs5.md`, `skin-container-acs3-acs4.md`). Ein Bild ist ein Pixelraster mit
+optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
+und Zeicheneinstellungen.
+
+**Stand:** 2026-12-11 · Spec-Team · Version 1
+
+## Quellen
+- Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
+  Plausibilitätsprüfungen, Umwandlung in PNG und Sichtprüfung). Stichprobe und Erlaubnis wie in
+  `skin-container-acs3-acs4.md`: lokal, nicht eingecheckt, heruntergeladen am 2026-12-11.
+  Umfang: 9704 `ACLIMG32` (ACS4/ACS5), 853 `ASEIMG32` (ACS3 Variante B), 1686 `MySknImg`
+  (ACS3 Variante A).
+- Öffentliches Entwickler-Blog von aimp.ru, gelesen am 2026-12-11:
+  - <https://www.aimp.ru/blogs/?p=1025> („AIMP5: Skin Engine“, 16.02.2021): Füllmodus „tile“,
+    einfarbige Texturen werden durch eine einfache Farbe ersetzt, Texturen für ungenutzte
+    Skalierungen werden nicht entpackt.
+  - <https://www.aimp.ru/blogs/?p=1054> („AIMP5: Skin Editor“, 26.03.2021): Texturen-Editor mit
+    Umwandlung „PARGB to ARGB“ beim Import, Import/Export aller Auflösungen einer Textur.
+
+**Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
+(EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
+
+## Konventionen
+Little-Endian; `u8/u16/u32` vorzeichenlos, `i32` mit Vorzeichen.
+
+## 1. Gemeinsames Pixelformat (alle drei Formate)
+
+- 4 Bytes pro Pixel in der Reihenfolge **B, G, R, A**.
+- **Vormultipliziertes Alpha** (PARGB): In keiner der rund 12 000 Proben ist ein Farbkanal größer
+  als Alpha. Belegt auch durch das Blog („PARGB“). Ein Leser soll die Daten unverändert als
+  vormultipliziert behandeln.
+- Zeilen **von oben nach unten**, ohne Auffüllung am Zeilenende (Zeilenlänge = 4·Breite).
+  Durch Sichtprüfung bestätigt.
+- Breite oder Höhe 0 kommt vor (leeres Bild). Das ist kein Fehler.
+
+## 2. Einzelbilder (gemeinsame Semantik)
+
+Ein Bild enthält **n ≥ 1 Einzelbilder** gleicher Größe, die je nach Ausrichtung
+**nebeneinander** (Einzelbildbreite = ⌊Breite/n⌋, volle Höhe) oder **untereinander**
+(Einzelbildhöhe = ⌊Höhe/n⌋, volle Breite) liegen. Einzelbild k beginnt bei k·Einzelbildgröße.
+Ist die Größe nicht durch n teilbar (≈ 1 % der Proben), bleiben die Restpixel am Ende ungenutzt
+[UNBESTÄTIGT: Verhalten des Originals].
+
+Welches Einzelbild welchen Zustand darstellt (normal/hover/gedrückt/deaktiviert …), bestimmt das
+nutzende Element, nicht das Bild. Das gehört in `skin-object-model.md`.
+
+## 3. Ränder (9-Slice)
+
+„Ränder A“ = vier Werte **links, oben, rechts, unten** in Pixeln, bezogen auf ein Einzelbild. Sind
+alle 0, wird das Einzelbild als Ganzes gezeichnet. Sonst wird es in 9 Felder geteilt: Ecken in
+Originalgröße, Kanten nur in einer Richtung skaliert, Mitte in beiden. Die Reihenfolge der Werte
+ist an Fenster-Texturen mit ungleichen Rändern durch Sichtprüfung bestätigt. Ob gestreckt oder
+gekachelt wird, regelt vermutlich der Zeichenmodus (§4.3) [UNBESTÄTIGT].
+
+## 4. ACLIMG32 (ACS4, ACS5)
+
+```
+8 Bytes  "ACLIMG32"
+u32      Version          (in allen Proben 1)
+u32      C                Anzahl Chunks
+C ×      { 4 Bytes Kennung; u32 Größe; Größe Bytes Daten }
+```
+
+Die Chunks füllen die Ressource genau aus (geprüft an allen 9704 Proben). Beobachtete Reihenfolgen:
+`bits draw layt fram XDPI`, `bitz draw layt ifam XDPI`, `bits draw layt ifam XDPI`,
+`draw layt ifam XDPI` (ohne Pixel). Ein Leser soll Chunks unabhängig von der Reihenfolge erkennen,
+unbekannte Chunks überspringen und für das Neuschreiben aufbewahren.
+
+### 4.1 Pixel: `bits` (unkomprimiert) oder `bitz` (komprimiert)
+```
+bits:  u32 Format; u32 Breite; u32 Höhe; Breite·Höhe·4 Bytes Pixel
+bitz:  u32 Format; u32 Breite; u32 Höhe; u32 L; L Bytes zlib-Strom → Breite·Höhe·4 Bytes Pixel
+```
+- Format 2: alle Alphawerte 255 (deckendes Bild); Format 3: Bild mit Transparenz. Andere Werte
+  kamen nicht vor. Format 2 darf deshalb ohne Alpha-Mischung gezeichnet werden.
+- Fehlt der Pixelchunk, ist das Bild leer bzw. eine einfarbige Fläche (Blog: „einfarbige Texturen
+  werden durch eine einfache Farbe ersetzt“). Siehe `ifam`.
+
+### 4.2 `layt` (54 Bytes) – Anordnung
+| Offset | Typ | Inhalt |
+|---|---|---|
+| 0 | u8 | Ausrichtung: 0 = nebeneinander, 1 = untereinander (bestätigt über Teilbarkeit bei ≈ 3000 Proben) |
+| 1 | u32 | n = Anzahl Einzelbilder |
+| 5 | 4 × u32 | Ränder A (§3) |
+| 21 | 4 × i32 | Ränder B: in 3 % der Proben gesetzt, teils größer als das Bild. Vermutlich Innenabstand des Inhalts [UNBESTÄTIGT] |
+| 37 | u8 | Kennzeichen C (0/1) [UNBESTÄTIGT] |
+| 38 | 4 × i32 | Rechteck D, meist 0, oft gesetzt, wenn C = 1 [UNBESTÄTIGT] |
+
+### 4.3 `draw` (5 Bytes) – Zeicheneinstellungen
+`u32 Modus; u8 Option`. Modus: 1 (93 %), 3, 5, 0. Option: 0, 1, 2.
+Vermutung: Modus = Füllart (Strecken/Kacheln/…), Option = Qualität oder Spiegelung
+[UNBESTÄTIGT, braucht Beobachtung in der Referenzumgebung]. Bis dahin: Modus 1 = Strecken.
+
+### 4.4 `fram` – Wert pro Einzelbild (kurz)
+`u8 A; u32 B; n × u8 Wert`. Länge = 5 + n (geprüft an allen Proben). A ∈ {0, 1, 2},
+B ∈ 0..5 und meist < n, die Werte ∈ {0, 1, 2}. Bedeutung [UNBESTÄTIGT]. Vermutung: B ist der Index
+eines Einzelbilds (z. B. Standardbild), die Werte sind Zeichen- bzw. Füllart pro Einzelbild.
+
+### 4.5 `ifam` – Werte pro Einzelbild (erweitert)
+`u8 A; u32 B; n × { u32 X; u32 Y }`. Länge = 5 + 8·n (geprüft an allen Proben). X und Y sind
+entweder kleine Codes (0, 1, 2, selten 4) oder **ARGB-Farben** (`0xAARRGGBB`, z. B. `0xFF1D1E1F`).
+- Bilder ohne Pixelchunk haben überall X = Y = 0 (leer, transparent).
+- Ist ein Einzelbild einfarbig, ist X und/oder Y meist genau diese Farbe. Daraus folgt die
+  Vermutung, dass eine Farbe die Fläche ersetzt oder füllt [UNBESTÄTIGT].
+- Bei 9-Slice-Fenstertexturen ist X oft die Farbe der Mitte, Y ein Code. Bei Registerkarten ist Y
+  eine Akzentfarbe aus dem Bild (z. B. Schriftfarbe je Zustand?) [UNBESTÄTIGT].
+- Unterscheidung Code/Farbe: Werte ≤ 4 als Code werten [UNBESTÄTIGT, theoretisch mehrdeutig].
+
+### 4.6 `XDPI` (2 Bytes)
+`u16` Auflösung, für die das Bild gezeichnet wurde: 96 (90 %), 120, 144, 192 dpi, also 100, 125,
+150 und 200 %. Passt zu den Namensendungen `-120`, `-144`, `-192` im Container. Ein Bild wird mit
+Faktor `Ziel-dpi / XDPI` skaliert. Gibt es eine Variante für die Ziel-dpi, wird diese bevorzugt
+[UNBESTÄTIGT, Auswahlregel gehört in `skin-resources.md`].
+
+## 5. ASEIMG32 (ACS3 Variante B) und MySknImg (ACS3 Variante A)
+
+Beide haben denselben festen Kopf von 70 Bytes:
+
+| Offset | Typ | Inhalt |
+|---|---|---|
+| 0 | 8 Bytes | `ASEIMG32` bzw. `MySknImg` |
+| 8 | u32 | Version (immer 1) |
+| 12 | u32 | P = Pixelbytes = Breite·Höhe·4 (immer erfüllt) |
+| 16 | u8 | meist 1 [UNBESTÄTIGT] |
+| 17 | u8 | 0/1 [UNBESTÄTIGT]. Bei ASEIMG32 stimmt der Wert 1 mit dem Wert 2 in der Bildtabelle überein, vermutlich verwandt mit `fram` A |
+| 18 | u16 | n = Anzahl Einzelbilder |
+| 20 | 2 Bytes | 0 |
+| 22 | u8 | 0/1/2, vermutlich wie `draw` Modus/Option [UNBESTÄTIGT] |
+| 23 | u8 | 0, 4, 1, 3, 24, 6 … [UNBESTÄTIGT, evtl. Animationstakt] |
+| 24 | 3 Bytes | 0 |
+| 27 | u8 | Ausrichtung: 0 = nebeneinander, 1 = untereinander (sagt Teilbarkeit in 100 % der eindeutigen Proben vorher) |
+| 28 | 4 × u32 | Ränder A (§3) |
+| 44 | u8 | Kennzeichen C, entspricht `layt` Offset 37 |
+| 45 | 4 × i32 | Rechteck D, entspricht `layt` Offset 38 |
+| 61 | u8 | meist 0 [UNBESTÄTIGT] |
+| 62 | u32 | Breite |
+| 66 | u32 | Höhe |
+| 70 | P Bytes | Pixel (§1) |
+
+- **ASEIMG32:** Danach folgen genau n Bytes, ein Wert pro Einzelbild (1 oder 2), wie bei `fram`.
+- **MySknImg:** Danach folgt nichts.
+- Ränder B fehlen in beiden alten Formaten; beim Umwandeln nach ACLIMG32 werden sie 0.
+
+## 6. Umwandlung in ACLIMG32 (für ACS3 → ACS5)
+Pixel unverändert in `bits` (bzw. `bitz`) übernehmen. Format 2 genau dann, wenn alle Alphawerte 255
+sind, sonst 3 [UNBESTÄTIGT: genügt dem Original]. `layt` aus Ausrichtung, n, Ränder A, C und D
+bilden. `fram` aus Byte 17 und der Bildtabelle (ASEIMG32) bzw. Werten 0 (MySknImg)
+[UNBESTÄTIGT]. `XDPI` = 96. `draw` = (1, 0), solange die Abbildung von Byte 22/23 offen ist.
+
+## Offene Punkte (Beobachtung in der Referenzumgebung nötig)
+1. `draw`: Bedeutung von Modus und Option.
+2. `fram`/`ifam`: Bedeutung von A, B und der Werte bzw. Codes pro Einzelbild.
+3. `layt`: Ränder B, Kennzeichen C, Rechteck D.
+4. Alte Formate: Bytes 16, 17, 22, 23, 61.
+5. Verhalten bei nicht teilbarer Größe.
+
+## Testfälle (synthetische Dateien in `testdata/own/`)
+1. ACLIMG32 mit `bits` Format 3, 2×1 Pixel mit bekannten vormultiplizierten Werten, n = 1 → Pixel
+   exakt, Zeile 0 oben.
+2. `bitz` mit zlib → identisch zu `bits`; falsches L oder falsche Entpacklänge → Fehler.
+3. n = 4 nebeneinander und untereinander → Einzelbild-Rechtecke korrekt; Breite 25, n = 12 →
+   Einzelbildbreite 2, Rest ignoriert.
+4. Ränder (2, 3, 4, 5) → 9 Teilrechtecke korrekt.
+5. Ohne Pixelchunk, `ifam` mit (0, 0) → leeres Bild, kein Fehler.
+6. Unbekannter Chunk → übersprungen, beim Schreiben erhalten (Lesen → Schreiben → Lesen identisch).
+7. `fram`/`ifam` mit falscher Länge, Chunkgröße über das Ende → Fehler ohne Panik.
+8. ASEIMG32 und MySknImg mit n = 3 → gleiche Einzelbilder und Ränder wie das entsprechende
+   ACLIMG32; Umwandlung nach §6.
+9. Riesige Breite/Höhe (Produkt überläuft) → Fehler ohne Allokation.

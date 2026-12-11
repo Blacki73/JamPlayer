@@ -11,6 +11,7 @@ Geplante Specs (Reihenfolge = Priorität):
 |---|---|---|
 | `skin-container-acs5.md` | Containerlayout ACS5, Index, Kompression pro Ressource | v1 (2026-12-11) |
 | `skin-container-acs3-acs4.md` | Ältere Container ACS3/ACS4 (Solid-Kompression), Anhang ACS2 | v1 (2026-12-11) |
+| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg: Pixel, Einzelbilder, Ränder, DPI | v1 (2026-12-11) |
 | `skin-object-model.md` | Elementklassen (TASE…), Eigenschaften, Ereignisse | offen |
 | `skin-data-providers.md` | Datenprovider (prv…), Access Points | offen |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | offen |

@@ -387,3 +387,19 @@ Tests:      Specs enthalten Testfälle für synthetische Dateien (testdata/own/)
             für den lokalen Kompatibilitätstest. make ci grün (keine Codeänderung).
 Nächstes:   Implementierung von jam-skin-format in getrennter Sitzung, die nur docs/spec/** sieht;
             danach Specs für die Ressourcenformate (ACLIMG32, SXML/BXML, FSXM, MySk/ASEI).
+
+----------------------------------------------------------------------
+2026-12-11 · Phase 4, Spec: Bildressourcen (ACLIMG32, ASEIMG32, MySknImg) · Rolle Spec-Team
+----------------------------------------------------------------------
+Vorgehen:   Ressourcen der Katalog-Skins nach den Container-Specs lokal entpackt (Scratchpad).
+            Analyse als Daten: Statistik über alle Felder von ~12 000 Bildern, Prüfung von
+            Größen/Teilbarkeit/Alpha, Umwandlung einzelner Bilder in PNG zur Sichtprüfung.
+            Zusätzlich öffentliches Entwickler-Blog (aimp.ru/blogs ?p=1025, ?p=1054) gelesen.
+            Keine AIMP-Programmdateien betrachtet.
+Ergebnis:   docs/spec/skin-image-formats.md: Chunkformat ACLIMG32 (bits/bitz/layt/draw/fram/ifam/
+            XDPI), fester 70-Byte-Kopf der alten Formate, BGRA vormultipliziert, Zeilen oben
+            beginnend, Einzelbilder nebeneinander/untereinander, 9-Slice-Ränder, DPI-Varianten,
+            Umwandlungsregel nach ACLIMG32. Bedeutung von draw, fram/ifam-Codes und einigen
+            Kopfbytes ist [UNBESTÄTIGT] und braucht Beobachtung in der Referenzumgebung.
+Komponent.: docs/spec/, Protokoll.
+Tests:      Testfälle für synthetische Dateien in der Spec. make ci grün (keine Codeänderung).
