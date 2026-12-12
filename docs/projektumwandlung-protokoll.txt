@@ -643,3 +643,21 @@ Lösung:     Fast-Forward nach phase-4-skin-spec. make skin-compat über 26 Kata
             BUG-003 und BUG-004 nach Verifikation aus BUGS.md entfernt.
 Komponent.: BUGS.md, Protokoll.
 Tests:      make skin-compat, skin-dump --verify, make ci.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Spec v1.3 Bildformat: Beobachtung im Textureditor · Rolle Spec-Team
+----------------------------------------------------------------------
+Rolle:      Spec-Team, Referenzumgebung (Skin Editor 5.40 unter Wine, chroot). Nur Bedienung
+            über xdotool und Vergleich der erzeugten Skin-Dateien (Ausgabedaten).
+Ursache:    Offene Zuordnungen in skin-image-formats.md (draw, layt B/C/D).
+Lösung:     Textur Skin.Item.RatingStars schrittweise geändert, je Schritt „Build skin as…“
+            nach spec-ref/own/*.acs5 und Vergleich mit dem vorherigen Build:
+            Stretch/Tile/Center → draw Byte 4 = 0/1/2; Size Mode „Tile Areas“ → draw Bit 2,
+            layt C = Richtung (0 horizontal, 1 vertikal), D = (Pos1, Len1, Pos2, Len2);
+            Content Offsets → layt B (links, oben, rechts, unten); Margins → layt A (l, o, r, u)
+            und draw Bit 1; „Allow users to change hue“ → property-Attribut AllowColoration,
+            „Adjust for unsupported scale factors“ → Scalable. Skin-ID wird je Build neu erzeugt.
+            skin-image-formats.md v1.3, skin-object-model.md ergänzt.
+Komponent.: docs/spec/skin-image-formats.md, docs/spec/skin-object-model.md, Protokoll.
+Tests:      Stichprobe gegen die neuen Regeln geprüft (draw-Flags ↔ A/D); make ci.
+Hinweis:    Hilfsskripte für die Editor-Bedienung liegen nur im Scratchpad (nicht im Repo).

@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 1.2 (v1.1: §5; v1.2: §4.7, §7)
+**Stand:** 2026-12-12 · Spec-Team · Version 1.3 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -25,6 +25,10 @@ und Zeicheneinstellungen.
   (`editor_skinimage`, Beispiele) mit Bildschirmfoto der Texturdialoge. Nur sinngemäß verwendet.
 - Selbst mit dem Skin Editor erzeugter Skin (`Build skin as…`, Standardprojekt, 2026-12-12) als
   Daten. Er dient als zusätzlicher Prüfling, nicht als Bildquelle.
+- v1.3: Beobachtung im Skin Editor (Referenzumgebung, 2026-12-12). An der Textur
+  `Skin.Item.RatingStars` (12×96, 8 Einzelbilder) wurde je eine Einstellung geändert, danach
+  „Build skin as…“ ausgeführt und die erzeugte ACS5-Datei mit der vorherigen verglichen.
+  Ausgewertet wurden nur Ausgabedateien.
 
 **Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
 (EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
@@ -59,7 +63,8 @@ nutzende Element, nicht das Bild. Das gehört in `skin-object-model.md`.
 alle 0, wird das Einzelbild als Ganzes gezeichnet. Sonst wird es in 9 Felder geteilt: Ecken in
 Originalgröße, Kanten nur in einer Richtung skaliert, Mitte in beiden. Die Reihenfolge der Werte
 ist an Fenster-Texturen mit ungleichen Rändern durch Sichtprüfung bestätigt. Ob gestreckt oder
-gekachelt wird, regelt vermutlich der Zeichenmodus (§4.3) [UNBESTÄTIGT].
+gekachelt wird, regelt der Streckmodus (§4.3, bestätigt v1.3). Ob er auch für Kanten und
+Center gilt, ist [UNBESTÄTIGT].
 
 ## 4. ACLIMG32 (ACS4, ACS5)
 
@@ -90,15 +95,27 @@ bitz:  u32 Format; u32 Breite; u32 Höhe; u32 L; L Bytes zlib-Strom → Breite·
 |---|---|---|
 | 0 | u8 | Ausrichtung: 0 = nebeneinander, 1 = untereinander (bestätigt über Teilbarkeit bei ≈ 3000 Proben) |
 | 1 | u32 | n = Anzahl Einzelbilder |
-| 5 | 4 × u32 | Ränder A (§3) |
-| 21 | 4 × i32 | Ränder B: in 3 % der Proben gesetzt, teils größer als das Bild. Vermutlich Innenabstand des Inhalts [UNBESTÄTIGT] |
-| 37 | u8 | Kennzeichen C (0/1) [UNBESTÄTIGT] |
-| 38 | 4 × i32 | Rechteck D, meist 0, oft gesetzt, wenn C = 1 [UNBESTÄTIGT] |
+| 5 | 4 × u32 | Ränder A (§3) = Editor „Margins“, Reihenfolge **links, oben, rechts, unten** (bestätigt v1.3) |
+| 21 | 4 × i32 | Ränder B = Editor „Content Offsets“ (Innenabstand für automatische Größe), Reihenfolge **links, oben, rechts, unten** (bestätigt v1.3) |
+| 37 | u8 | C = Kachelrichtung der „Tile Areas“: 0 = horizontal, 1 = vertikal (bestätigt v1.3) |
+| 38 | 4 × i32 | D = „Tile Areas“: Bereich 1 (Position, Länge), Bereich 2 (Position, Länge) in Pixeln entlang der Richtung C (bestätigt v1.3) |
+
+Ränder B, C und D gelten nur für das Bild der jeweiligen DPI-Variante; der Editor ändert sie nur
+in der bearbeiteten Variante. Der Editor lässt C und D stehen, wenn man auf „Margins“ zurückschaltet.
+Ob „Tile Areas“ gilt, entscheidet daher allein `draw` Bit 2 (§4.3), nicht C oder D.
 
 ### 4.3 `draw` (5 Bytes) – Zeicheneinstellungen
-`u32 Modus; u8 Option`. Modus: 1 (93 %), 3, 5, 0. Option: 0, 1, 2.
-Vermutung: Modus = Füllart (Strecken/Kacheln/…), Option = Qualität oder Spiegelung
-[UNBESTÄTIGT, braucht Beobachtung in der Referenzumgebung]. Bis dahin: Modus 1 = Strecken.
+`u32 Flags; u8 Streckmodus` (v1.3, durch Beobachtung bestätigt):
+- **Streckmodus** = Editor „Stretch Mode“: 0 = Stretch (strecken), 1 = Tile (kacheln),
+  2 = Center (mittig, ohne Skalierung).
+- **Flags**, beobachtet: 0, 1, 3, 5.
+  - **Bit 2 (4)** = Size Mode „Tile Areas“. Dann gilt D aus `layt`, sonst gelten die Ränder A
+    („Margins“). Bestätigt; in der Stichprobe haben 62 von 63 Bildern mit Bit 2 ein gesetztes D.
+  - **Bit 1 (2)** setzt der Editor, sobald Ränder A eingetragen werden (1 → 3). In älteren Skins
+    fehlt es oft trotz gesetzter Ränder (1538 Proben). Ein Leser wertet A deshalb **unabhängig**
+    von Bit 1 aus [UNBESTÄTIGT: genaue Bedeutung].
+  - **Bit 0 (1)** ist fast immer gesetzt; 18 Proben mit Pixeln haben 0 [UNBESTÄTIGT: Bedeutung].
+  - Schreiber: Bit 0 setzen, Bit 1 bei A ≠ 0, Bit 2 bei Tile Areas.
 
 ### 4.4 `fram` – Wert pro Einzelbild (kurz)
 `u8 A; u32 B; n × u8 Wert`. Länge = 5 + n (geprüft an allen Proben). A ∈ {0, 1, 2},
@@ -122,11 +139,15 @@ soweit sie aus Hilfe **und** Daten folgt:
 | Einstellung im Editor | Feld | Beleg |
 |---|---|---|
 | Frames: Reihenfolge (horizontal/vertikal), Anzahl | `layt` Ausrichtung, n | Hilfe + Teilbarkeit (bestätigt) |
-| Sizing: Size Mode „Margins“ (4 Werte) | `layt` Ränder A, C = 0 | Hilfe; A ist in den Daten die 9-Slice-Grenze |
-| Sizing: Size Mode „Tile Params“: zwei Füllbereiche mit je Koordinate und Länge | `layt` C = 1, D = (Pos₁, Länge₁, Pos₂, Länge₂) | In 100 von 100 Proben mit C = 1 gilt Pos₁ + Länge₁ ≤ Pos₂ (geordnet). In 87 liegen beide Bereiche im Einzelbild, und zwar entlang der langen Achse. [UNBESTÄTIGT: Achse, 13 Proben ragen hinaus] |
-| Sizing: Stretch Mode „Stretch“/„Tile“/„Center“ | vermutlich `draw` Modus | nur Hilfe; Zuordnung der Werte 0/1/3/5 [UNBESTÄTIGT] |
-| Content Offsets (4 Werte, für automatische Größe) | vermutlich `layt` Ränder B | passt zu „teils größer als das Bild“ nicht vollständig [UNBESTÄTIGT] |
-| „Allow users to change hue“ | vermutlich `draw` Option oder `fram`/`ifam` A [UNBESTÄTIGT] | nur Hilfe |
+| Sizing: Size Mode „Margins“ (4 Werte) | `layt` Ränder A; `draw` Bit 2 = 0 | beobachtet (v1.3) |
+| Sizing: Size Mode „Tile Areas“: Richtung, zwei Bereiche (Position, Länge) | `draw` Bit 2 = 1; `layt` C = Richtung, D = Bereiche | beobachtet (v1.3) |
+| Sizing: Stretch Mode „Stretch“/„Tile“/„Center“ | `draw` Byte 4 = 0/1/2 | beobachtet (v1.3) |
+| Content Offsets (4 Werte, für automatische Größe) | `layt` Ränder B | beobachtet (v1.3) |
+| „Allow users to change hue“ | **nicht im Bild**: Attribut `AllowColoration="1"` am `property`-Element, das die Textur verwendet; fehlt = aus | beobachtet (v1.3) |
+| „Adjust for unsupported scale factors“ | **nicht im Bild**: Attribut `Scalable="1"` am `property`-Element; fehlt = aus | beobachtet (v1.3) |
+
+Die Margins-Felder begrenzt der Editor auf die Größe des Einzelbilds (links + rechts ≤ Breite,
+oben + unten ≤ Höhe).
 
 Laut Hilfe gehören **nicht** zur Textur, sondern zur Eigenschaft, die die Textur verwendet
 (→ `skin-object-model.md` §4):
@@ -140,8 +161,8 @@ Die Zeichenreihenfolge eines Elements ist laut Hilfe Hintergrund, Inhalt, Abdeck
 die Zusatzattribute `HitTestMode`/`HitTestMask`, `MaskFrame` und `CoverFrame`, die in den Daten am
 `property`-Element stehen.
 
-Klärung der offenen Zuordnungen: im Skin Editor je Einstellung eine Textur speichern und die
-erzeugten Chunks vergleichen (Referenzumgebung, Ausgabedaten, kein Programmcode).
+Die Zuordnungen wurden so geklärt (v1.3): im Skin Editor je Einstellung ändern, den Skin bauen,
+die erzeugten Chunks vergleichen (Referenzumgebung, Ausgabedaten, kein Programmcode).
 
 ### 4.6 `XDPI` (2 Bytes)
 `u16` Auflösung, für die das Bild gezeichnet wurde: 96 (90 %), 120, 144, 192 dpi, also 100, 125,
@@ -219,12 +240,12 @@ Zuvor (bis v1.1) war BMP nicht spezifiziert. Der Kompatibilitätstest scheiterte
 mit 8 Bit.
 
 ## Offene Punkte (Beobachtung in der Referenzumgebung nötig)
-1. `draw`: Bedeutung von Modus und Option.
+1. `draw`: Bedeutung der Flags Bit 0 und Bit 1.
 2. `fram`/`ifam`: Bedeutung von A, B und der Werte bzw. Codes pro Einzelbild.
-3. `layt`: Ränder B, Kennzeichen C, Rechteck D.
+3. Wie „Tile Areas“ genau zeichnet (welche Teile gestreckt/gekachelt werden) und warum 13 Proben
+   Bereiche außerhalb des Einzelbilds haben.
 4. Alte Formate: Bytes 16, 17, 22, 23, 61.
 5. Verhalten bei nicht teilbarer Größe.
-6. Zuordnungen in §4.7 (Stretch Mode ↔ `draw`, Content Offsets ↔ Ränder B, Achse der Tile Params).
 7. BMP: Alpha-Regel und Schlüsselfarbe (§7).
 
 ## Testfälle (synthetische Dateien in `testdata/own/`)

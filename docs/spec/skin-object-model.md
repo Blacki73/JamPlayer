@@ -27,7 +27,7 @@ Eigenschaften und Binding-Quellen: `skin-object-model-katalog.md`.
 
 ## 2. Schema (`skin`)
 Attribute: `target` (Ziel-Engine, z. B. `450`), `edition`, `ID` (Kennung, Hex-Text),
-`AllowColoration` (0/1, Einfärben durch den Benutzer erlaubt), optional `CompatibilityMode`,
+`AllowColoration` (0/1, Einfärben durch den Benutzer erlaubt). `ID` erzeugt der Skin Editor bei jedem Bauen neu (128 Bit, 32 Hex-Ziffern, beobachtet), optional `CompatibilityMode`,
 `ScaleFactors`, `AutoAdjustForInBetweenScaleFactors`, `AutoAdjustForUnsupportedScaleFactors`.
 Kinder:
 - `properties` mit Gruppen `menu`/`Menu`, `hint`/`Hint`, `blur`, `resources`, `misc`: je
@@ -83,7 +83,10 @@ auf den neuen Dialekt: `Align`→`Alignment`, `AlignLevel`→`AlignmentLevel`,
 - **Zusatzattribute** am `property`-Element: `AllowColoration` (Einfärbung für diese Ressource),
   `link` (Wert wird aus einer Ressource/einem anderen Objekt übernommen [UNBESTÄTIGT]),
   `HitTestMode`/`HitTestMask`, `MaskFrame`, `CoverFrame`, `ColorMode`/`ColorID`, `ShadowColor`,
-  `Scalable`. `PlaceInfo` trägt seine Werte nur als Attribute (§5).
+  `Scalable`.
+  Beobachtet im Skin Editor (2026-12-12): Textureinstellung „Allow users to change hue“ =
+  `AllowColoration="1"`, „Adjust for unsupported scale factors“ = `Scalable="1"`; fehlendes
+  Attribut = aus (Details: `skin-image-formats.md` §4.7). `PlaceInfo` trägt seine Werte nur als Attribute (§5).
 - **Wertformate** (aus allen Vorkommen abgeleitet): Ganzzahl; Bool `True`/`False` (vereinzelt
   klein geschrieben → ohne Beachtung der Groß-/Kleinschreibung lesen); Paare/Listen mit Komma
   (`SizeMinimal="210,220"`, `AlignmentMargins="l,o,r,u"`); Aufzählungen mit Präfix
