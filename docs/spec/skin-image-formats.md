@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-11 · Spec-Team · Version 1
+**Stand:** 2026-12-12 · Spec-Team · Version 1.2 (v1.1: §5; v1.2: §4.7, §7)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -19,6 +19,12 @@ und Zeicheneinstellungen.
     Skalierungen werden nicht entpackt.
   - <https://www.aimp.ru/blogs/?p=1054> („AIMP5: Skin Editor“, 26.03.2021): Texturen-Editor mit
     Umwandlung „PARGB to ARGB“ beim Import, Import/Export aller Auflösungen einer Textur.
+
+- Hilfe des AIMP Skin Editors 5.40 (mitgelieferte HTML-Hilfe, gelesen am 2026-12-12 in der
+  Referenzumgebung, öffentliche Dokumentation, PROCESS.md Regel 4), Seiten „Texture editor“
+  (`editor_skinimage`, Beispiele) mit Bildschirmfoto der Texturdialoge. Nur sinngemäß verwendet.
+- Selbst mit dem Skin Editor erzeugter Skin (`Build skin as…`, Standardprojekt, 2026-12-12) als
+  Daten. Er dient als zusätzlicher Prüfling, nicht als Bildquelle.
 
 **Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
 (EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
@@ -109,6 +115,34 @@ entweder kleine Codes (0, 1, 2, selten 4) oder **ARGB-Farben** (`0xAARRGGBB`, z.
   eine Akzentfarbe aus dem Bild (z. B. Schriftfarbe je Zustand?) [UNBESTÄTIGT].
 - Unterscheidung Code/Farbe: Werte ≤ 4 als Code werten [UNBESTÄTIGT, theoretisch mehrdeutig].
 
+### 4.7 Abgleich mit den Einstellungen des Textureditors (v1.2)
+Die Hilfe des Skin Editors zeigt, welche Einstellungen eine Textur hat. Abbildung auf die Felder,
+soweit sie aus Hilfe **und** Daten folgt:
+
+| Einstellung im Editor | Feld | Beleg |
+|---|---|---|
+| Frames: Reihenfolge (horizontal/vertikal), Anzahl | `layt` Ausrichtung, n | Hilfe + Teilbarkeit (bestätigt) |
+| Sizing: Size Mode „Margins“ (4 Werte) | `layt` Ränder A, C = 0 | Hilfe; A ist in den Daten die 9-Slice-Grenze |
+| Sizing: Size Mode „Tile Params“: zwei Füllbereiche mit je Koordinate und Länge | `layt` C = 1, D = (Pos₁, Länge₁, Pos₂, Länge₂) | In 100 von 100 Proben mit C = 1 gilt Pos₁ + Länge₁ ≤ Pos₂ (geordnet). In 87 liegen beide Bereiche im Einzelbild, und zwar entlang der langen Achse. [UNBESTÄTIGT: Achse, 13 Proben ragen hinaus] |
+| Sizing: Stretch Mode „Stretch“/„Tile“/„Center“ | vermutlich `draw` Modus | nur Hilfe; Zuordnung der Werte 0/1/3/5 [UNBESTÄTIGT] |
+| Content Offsets (4 Werte, für automatische Größe) | vermutlich `layt` Ränder B | passt zu „teils größer als das Bild“ nicht vollständig [UNBESTÄTIGT] |
+| „Allow users to change hue“ | vermutlich `draw` Option oder `fram`/`ifam` A [UNBESTÄTIGT] | nur Hilfe |
+
+Laut Hilfe gehören **nicht** zur Textur, sondern zur Eigenschaft, die die Textur verwendet
+(→ `skin-object-model.md` §4):
+- Einfärbung (Tint, Hue, Coloration)
+- Hit-Test-Ebene: ein Einzelbild, dessen Alpha festlegt, wo das Element auf die Maus reagiert;
+  Pixel unter 50 % Deckkraft gelten als durchlässig
+- Masken-Ebene: ein Einzelbild, das auf das ganze Element oder nur auf den Inhalt wirkt
+- Abdeck-Ebene (Cover): ein Einzelbild, das über dem Inhalt gezeichnet wird
+
+Die Zeichenreihenfolge eines Elements ist laut Hilfe Hintergrund, Inhalt, Abdeckung. Dazu passen
+die Zusatzattribute `HitTestMode`/`HitTestMask`, `MaskFrame` und `CoverFrame`, die in den Daten am
+`property`-Element stehen.
+
+Klärung der offenen Zuordnungen: im Skin Editor je Einstellung eine Textur speichern und die
+erzeugten Chunks vergleichen (Referenzumgebung, Ausgabedaten, kein Programmcode).
+
 ### 4.6 `XDPI` (2 Bytes)
 `u16` Auflösung, für die das Bild gezeichnet wurde: 96 (90 %), 120, 144, 192 dpi, also 100, 125,
 150 und 200 %. Passt zu den Namensendungen `-120`, `-144`, `-192` im Container. Ein Bild wird mit
@@ -153,12 +187,45 @@ sind, sonst 3 [UNBESTÄTIGT: genügt dem Original]. `layt` aus Ausrichtung, n, R
 bilden. `fram` aus Byte 17 und der Bildtabelle (ASEIMG32) bzw. Werten 0 (MySknImg)
 [UNBESTÄTIGT]. `XDPI` = 96. `draw` = (1, 0), solange die Abbildung von Byte 22/23 offen ist.
 
+## 7. Windows-Bitmaps (BMP) in ACS2 und ACS3 (v1.2)
+Ressourcen mit Datenanfang `BM` sind Windows-Bitmaps im öffentlich dokumentierten Format
+(Dateikopf 14 Bytes, danach `BITMAPINFOHEADER`). In der Stichprobe kamen vor:
+
+| Container | Kopfgröße | Bit/Pixel | Kompression | Zeilenrichtung | Anzahl |
+|---|---|---|---|---|---|
+| ACS2 | 40 | 8, Farbtabelle mit 256 Einträgen | 0 (keine) | von unten | 95 |
+| ACS2 | 40 | 24 | 0 | von unten | 382 |
+| ACS2 | 40 | 32 | 0 | von unten | 20 |
+| ACS3 | 40 | 32 | 0 | von unten | 34 |
+
+Ein Leser **muss** 8, 24 und 32 Bit ohne Kompression lesen, beide Zeilenrichtungen (Höhe < 0 =
+von oben) und Zeilen, die auf 4 Bytes aufgefüllt sind. 1 und 4 Bit mit Farbtabelle sowie RLE
+kamen nicht vor. Ein Leser sollte sie nach der öffentlichen Formatbeschreibung unterstützen.
+Andernfalls meldet er „nicht unterstützt“ als Warnung für diese eine Ressource, und der Skin
+bleibt lesbar.
+
+Alpha bei 32 Bit:
+- ACS2: 9 Bilder haben überall Alpha 0, 11 Bilder gemischte Werte.
+- ACS3: 16 Bilder haben überall 255, 18 Bilder gemischte Werte.
+
+Regel [UNBESTÄTIGT]: Ist Alpha überall 0, gilt das Bild als deckend (Alpha = 255). Sonst ist Alpha
+**nicht** vormultipliziert und wird für das gemeinsame Pixelformat (§1) vormultipliziert.
+8 und 24 Bit sind deckend.
+
+Ob eine Schlüsselfarbe (z. B. Magenta) Transparenz bedeutet, etwa bei Menü- und Tray-Symbolen,
+ist [UNBESTÄTIGT].
+
+Zuvor (bis v1.1) war BMP nicht spezifiziert. Der Kompatibilitätstest scheiterte deshalb an 2 ACS2-Proben, beide
+mit 8 Bit.
+
 ## Offene Punkte (Beobachtung in der Referenzumgebung nötig)
 1. `draw`: Bedeutung von Modus und Option.
 2. `fram`/`ifam`: Bedeutung von A, B und der Werte bzw. Codes pro Einzelbild.
 3. `layt`: Ränder B, Kennzeichen C, Rechteck D.
 4. Alte Formate: Bytes 16, 17, 22, 23, 61.
 5. Verhalten bei nicht teilbarer Größe.
+6. Zuordnungen in §4.7 (Stretch Mode ↔ `draw`, Content Offsets ↔ Ränder B, Achse der Tile Params).
+7. BMP: Alpha-Regel und Schlüsselfarbe (§7).
 
 ## Testfälle (synthetische Dateien in `testdata/own/`)
 1. ACLIMG32 mit `bits` Format 3, 2×1 Pixel mit bekannten vormultiplizierten Werten, n = 1 → Pixel
@@ -173,3 +240,5 @@ bilden. `fram` aus Byte 17 und der Bildtabelle (ASEIMG32) bzw. Werten 0 (MySknIm
 8. ASEIMG32 und MySknImg mit n = 3 → gleiche Einzelbilder und Ränder wie das entsprechende
    ACLIMG32; Umwandlung nach §6.
 9. Riesige Breite/Höhe (Produkt überläuft) → Fehler ohne Allokation.
+10. BMP 8 Bit mit Farbtabelle, 24 Bit mit Zeilenauffüllung (Breite 3), 32 Bit mit Alpha 0 und
+    gemischtem Alpha, Höhe < 0 → Pixel exakt; RLE → Warnung, kein Fehler für den Skin.

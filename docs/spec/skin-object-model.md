@@ -127,7 +127,7 @@ auf den neuen Dialekt: `Align`→`Alignment`, `AlignLevel`→`AlignmentLevel`,
 ## 7. Skripte
 Objekte und Provider verweisen auf Skriptressourcen über Eigenschaften (z. B. `OnClick` =
 Ressourcenname, Provider `ScriptableEventHandler`/`ScriptableOperatorCounter`). Format:
-`skin-script.md`. Aufrufkonvention: `skin-script-runtime.md` (offen).
+`skin-script.md`. Aufrufkonvention und API: `skin-script-runtime.md`.
 
 ## Offene Punkte
 1. Layout-Algorithmus (§5) und Vorgabewerte aller Eigenschaften.

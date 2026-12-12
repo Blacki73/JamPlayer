@@ -48,3 +48,24 @@ Vorlage:
 - Lösung: `resume_queue()` nach `Enqueue`/`SetQueue`: aktiv, nicht gestoppt, kein Decoder →
   sofort `advance()` (lückenloser Anschluss an das bereits Gepufferte).
 - Tests: `late_enqueue_after_decoder_finished_still_plays` (jam-audio/tests/engine.rs).
+
+## BUG-003: ACS2-Skins mit 8-Bit-BMP werden als fehlerhaft gemeldet
+- Status: offen
+- Komponente(n): crates/jam-skin-format/src/image.rs (`decode_bmp`)
+- Symptom: `make skin-compat` meldet 2 von 28 Proben fehlerhaft („Black Reflection Style v1.04“,
+  „Breeze v1.2.1“, beide ACS2): „nicht unterstützt: BMP mit 8 Bit/Kompression 0“.
+- Ursache: BMP war bis Spec v1.1 nicht spezifiziert; der Leser kennt nur 24/32 Bit. 95 BMPs der
+  Stichprobe haben 8 Bit mit Farbtabelle. Zudem bricht eine nicht unterstützte Ressource die
+  Prüfung des ganzen Skins ab statt nur dieser Ressource.
+- Lösung: `skin-image-formats.md` v1.2 §7 umsetzen (8/24/32 Bit, Alpha-Regel; Unbekanntes als
+  Warnung je Ressource).
+- Tests: Testfall 10 in `skin-image-formats.md`; danach `make skin-compat` 28/28.
+
+## BUG-004: Skript mit `try … finally` wird als fehlerhaft gemeldet
+- Status: offen
+- Komponente(n): crates/jam-skin-format/src/script.rs (`read_fsxml`)
+- Symptom: Der vom Skin Editor 5.40 erzeugte Standard-Skin meldet für das Skript
+  „ThemeAppearanceSwitcher“ den unbekannten Knotentyp „trystmt“.
+- Ursache: `trystmt`/`finallystmt` kamen in der Katalog-Stichprobe nicht vor, fehlten in der Spec.
+- Lösung: `skin-script.md` v1.2 umsetzen.
+- Tests: Testfall 7 in `skin-script.md`; skin-dump `--verify` auf dem Editor-Skin fehlerfrei.

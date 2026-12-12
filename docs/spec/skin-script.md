@@ -6,7 +6,7 @@ Syntaxbaum eines Pascal-Dialekts mit Quellpositionen. Ein Interpreter kann ihn d
 Die Laufzeit-API (Objekte und Funktionen der Skin-Engine) ist nur als beobachtete Liste
 enthalten (Anhang A). Ihre Semantik braucht eine eigene Spec.
 
-**Stand:** 2026-12-11 · Spec-Team · Version 1 (Format und Syntaxbaum; Laufzeit-API offen)
+**Stand:** 2026-12-12 · Spec-Team · Version 1.2 (Format und Syntaxbaum; v1.2: `try`/`finally`; Laufzeit-API → `skin-script-runtime.md`)
 
 ## Quellen
 - Analyse von 85 Skriptressourcen aus 10 Katalog-Skins (ACS4: EuphoriaLux ×2, WMP8, WMP9,
@@ -14,6 +14,10 @@ enthalten (Anhang A). Ihre Semantik braucht eine eigene Spec.
   `docs/PLAN.md` §6 („Analyse der kompilierten Skripte in ACS5 als Daten“). Geprüft durch
   vollständiges, exaktes Parsen aller 85 Dateien und Auswertung aller Knotenformen.
 - Allgemein bekannte Semantik der Sprache Pascal (Operatorvorrang, Anweisungen).
+
+- v1.2: Skripte des Standard-Skins in einer selbst mit dem Skin Editor 5.40 erzeugten ACS5-Datei
+  (`Build skin as…`, 2026-12-12), als Daten analysiert. Darin kommt `try … finally` vor, das in
+  der Katalog-Stichprobe fehlte.
 
 **Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
 (EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
@@ -78,8 +82,12 @@ Beobachtete Typen: `Integer`, `String`, `Double`, `Single`, `Variant`, `TCompone
 | `forstmt` | `ident expr expr Anweisung` | `for ident := expr to expr do …`. `downto` nicht beobachtet [UNBESTÄTIGT] |
 | `with` | `dsgn Anweisung` | `with Objekt do …` |
 | `exit` | – | Routine verlassen |
+| `trystmt` | `Anweisung* finallystmt` | `try … finally … end` (v1.2). Die Anweisungen des `try`-Teils stehen **flach** als Kinder, nicht in einem `compoundstmt`; das letzte Kind ist `finallystmt` |
+| `finallystmt` | `Anweisung*` | `finally`-Teil, wird immer ausgeführt, auch nach `exit` oder Laufzeitfehler im `try`-Teil (Pascal-Semantik) |
 
-`Anweisung` ist einer von: `compoundstmt assignstmt callstmt ifstmt casestmt forstmt with exit`.
+`Anweisung` ist einer von: `compoundstmt assignstmt callstmt ifstmt casestmt forstmt with exit trystmt`.
+`try … except` wurde nicht beobachtet [UNBESTÄTIGT: Knotenname vermutlich `exceptstmt`]. Ein Leser
+meldet unbekannte Anweisungsknoten als Fehler **dieses Skripts**, der Skin bleibt lesbar.
 Ein `else`-Zweig in `case` wurde nicht beobachtet.
 
 ### Ausdrücke
@@ -163,3 +171,5 @@ Semantik: [UNBESTÄTIGT] → Folge-Spec `skin-script-runtime.md`.
 5. Maskierung: Attributzeile mit `&#60;` → `<`.
 6. Fehler: Kinderzahl über das Dateiende, unbekannter Knotentyp, fehlerhafte Attributzeile,
    unausgeglichene Klammern im Ausdruck → Fehler mit Position, keine Panik.
+7. (v1.2) `trystmt` mit zwei flachen Anweisungen und `finallystmt` → Baum korrekt, Lesen/Schreiben
+   bytegleich. Semantik (mit dem Interpreter): `finally` läuft nach normalem Ende und nach `exit`.

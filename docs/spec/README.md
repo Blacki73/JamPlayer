@@ -11,14 +11,14 @@ Geplante Specs (Reihenfolge = Priorität):
 |---|---|---|
 | `skin-container-acs5.md` | Containerlayout ACS5, Index, Kompression pro Ressource | v1 (2026-12-11) |
 | `skin-container-acs3-acs4.md` | Ältere Container ACS3/ACS4 (Solid-Kompression), Anhang ACS2 | v1 (2026-12-11) |
-| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg: Pixel, Einzelbilder, Ränder, DPI | v1 (2026-12-11) |
+| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg/BMP: Pixel, Einzelbilder, Ränder, DPI | v1.2 (2026-12-12) |
 | `skin-binary-xml.md` | Kodierung BXML/SXML/Text-XML, Bildsätze `imageSet` (DPI-Varianten) | v1 (2026-12-11) |
 | `skin-object-model.md` (+ `-katalog.md`) | Struktur: Objekte, Eigenschaften, Platzierung, Bindings, Provider; Katalog aller Klassen/Quellen | v0.1 (2026-12-11), Verhalten offen |
-| `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`) | offen |
+| `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`), BB-Codes | v0.1 (2026-12-12), Titelmakro-Liste offen |
 | `skin-data-providers.md` | Datenprovider (prv…), Access Points | offen |
-| `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | offen |
-| `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1 (2026-12-11), Laufzeit-API offen |
-| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | offen |
+| `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
+| `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.2 (2026-12-12) |
+| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.1 (2026-12-12), Aufrufzeitpunkte offen |
 | `skin-resources.md` | Ressourcen-Repository, Texturen, Farben, DPI-Varianten, Masken | offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |

@@ -573,3 +573,34 @@ Tests:      neue/angepasste Tests: synthetisches ACS2 v3 mit zwei <item> oberste
             Ausrichtung/n = 0 bei alten Bildformaten. Gesamt 57 Integrationstests + 1 Doctest.
             make ci grün. make skin-compat nicht ausgeführt (Aufgabe des Spec-Teams).
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Spec v1.2 und neue Specs aus der Skin-Editor-Hilfe · Rolle Spec-Team
+----------------------------------------------------------------------
+Rolle:      Spec-Team. Quellen: Skin-Editor-Hilfe 5.40 und AIMP-Hilfe (öffentliche Doku,
+            PROCESS.md Regel 4; mit 7z/html2text in der Referenzumgebung als Text gelesen,
+            nur sinngemäß verwendet, nicht eingecheckt: spec-ref/help/), Skin-Dateien als Daten,
+            ein mit dem Skin Editor selbst erzeugter Skin (Ausgabedatei, spec-ref/own/base.acs5).
+            Keine Analyse von Programmdateien.
+Ursache:    Phase-4-Format (Umsetzung v1.1) per Fast-Forward nach phase-4-skin-spec übernommen.
+            make skin-compat mit 26 Katalog-Proben + 2 mitgelieferten AIMP-Skins (Bliss 4K,
+            Pandemic, lokal in testdata/thirdparty): 26 ok, 2 fehlerhaft (ACS2 mit 8-Bit-BMP).
+            Editor-Skin: Skriptknoten trystmt unbekannt.
+Lösung:     - skin-image-formats.md v1.2: §4.7 Abgleich mit dem Textureditor (Frames,
+              Margins/Tile Params ↔ layt C/D, Stretch Mode, Content Offsets; Hit-Test/Maske/
+              Cover gehören zur Eigenschaft), §7 BMP (8/24/32 Bit, Alpha-Regel [UNBESTÄTIGT]).
+            - skin-script.md v1.2: trystmt/finallystmt.
+            - neu: skin-script-runtime.md v0.1 (Einstiegspunkte, TComponent, TASEBindings,
+              globale Funktionen), skin-binding-expressions.md v0.1 (Grammatik, Operatoren,
+              Variablen, 122 Formen aus Daten), skin-templates.md v0.1 (Funktionsmakros,
+              %time, BB-Codes; Titelmakro-Liste offen).
+            - BUGS.md: BUG-003 (8-Bit-BMP), BUG-004 (trystmt).
+            - Referenzumgebung: Skin Editor gestartet (Sprachdialog → English), „Build skin
+              as…“ über xdotool; Hinweis: Bildschirmfotos einzelner Fenster mit
+              `import -window <id>` sind zuverlässiger als ganze Bildschirme.
+Komponent.: docs/spec/*, BUGS.md, containers/spec-reference/setup.sh (p7zip-full, html2text),
+            Protokoll.
+Tests:      Testfälle in den Specs ergänzt (Bild 10, Skript 7, neue Specs je eigene Liste).
+            make ci vor dem Commit.
+Nächstes:   Umsetzung v1.2 durch das Implementierungs-Team (BUG-003/004); Zuordnungen in
+            skin-image-formats.md §4.7 im Textureditor beobachten; Titelmakro-Liste aus AIMP.
