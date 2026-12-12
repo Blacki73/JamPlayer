@@ -1424,3 +1424,8 @@ Tests:      tests/layout_v10.rs (4): Testfall 20 (Docked eingebettet/allein), Do
             (120 und 80 nebeneinander, Mindestgröße 160×50), BUG-003 (8 Formulare: genau 8
             Dokumente, < 5 s; vorher > 60 s). jam-skin-engine 50 Tests, Workspace 257.
             make ci grün. BUG-003 auf „behoben, Verifikation ausstehend“.
+
+2026-12-12 · Phase 5, Schritt 2h gemergt, BUG-003 verifiziert · Rolle Spec-Team
+Vergleich nach 2h (15 Skins, je ≤ 1 s): 0,000 % Pandemic, WMP12BetaX, Snow Pie, Gilly;
+            Fantasy 0,063 %, Obsidian 0,235 %, EuphoriaLux_NY/Shine 0,79 %, WMP11 1,14 %,
+            WMP8 4,0 %, WMP9 8,4 %, WMP11Beta 10,1 %, GPM 14,5 %, Bliss 4K 14,9 %, M5 26,0 %.

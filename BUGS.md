@@ -50,7 +50,7 @@ Vorlage:
 - Tests: `late_enqueue_after_decoder_finished_still_plays` (jam-audio/tests/engine.rs).
 
 ## BUG-003: skin-render braucht für manche Skins Minuten
-- Status: behoben, Verifikation durch den Koordinator ausstehend
+- Status: behoben (verifiziert am 2026-12-12: WMP11, WMP12BetaX, M5 und WMP11Beta je ≤ 1 s statt > 150 s)
 - Komponente(n): crates/jam-skin-engine (Formular laden), seit Phase 5 Schritt 2f/2g
 - Symptom: `skin-render` für WMP11, WMP12BetaX und M5 bricht nach 400 s nicht ab. WMP11 braucht
   allein über 150 s und läuft dabei voll auf der CPU. WMP11Beta braucht 228 s. Andere Skins
