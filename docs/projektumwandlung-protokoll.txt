@@ -690,3 +690,31 @@ Lösung:     Tabellenstruktur der HTML-Hilfeseiten maschinell gelesen (Pins, Die
 Komponent.: docs/spec/skin-data-providers.md, docs/spec/skin-data-providers-katalog.md,
             docs/spec/README.md, docs/spec/skin-object-model.md, Protokoll.
 Tests:      make ci.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: Rundreise-Prüfung (Abnahme) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** und docs/cleanroom/rueckfragen.md.
+            Eigene Dateien nur unter target/ im Worktree.
+Zweck:      Abnahmekriterium Phase 4 (docs/PLAN.md): „Round-Trip ACS5 → ACS5 bitgleich auf
+            Inhaltsebene“, auch aus ACS2/ACS3/ACS4 als Quelle.
+Lösung:     - container/roundtrip.rs: roundtrip(daten, schlüssel) → RoundTripReport (Quellformat,
+              verglichene Ressourcen, weggelassene Ressourcen ohne ACS5-Typ, Abweichungen) und
+              compare_content (Name, Autor, Beschreibung, Vorschau; Anzahl, Namen, Arten,
+              Daten bytegleich). Ablauf: Quelle → ACS5 (Datei 2) → lesen und vergleichen;
+              Datei 2 → ACS5 (Datei 3): inhaltsgleich und mit festem Schlüssel bytegleich;
+              zusätzlich mit Zufallsschlüssel inhaltsgleich. Weggelassene Ressourcen werden
+              gezählt und gemeldet, sind kein Fehler.
+            - skin-dump --roundtrip: Zusammenfassung, Exit-Code 1 bei Abweichung.
+            - Makefile skin-compat: je Skin zusätzlich --roundtrip, eigene Zählung ok/fehlerhaft;
+              Ziel schlägt fehl, wenn eine der beiden Zählungen Fehler enthält.
+Komponent.: crates/jam-skin-format (src/container/roundtrip.rs, lib.rs, examples/skin-dump.rs,
+            tests/roundtrip.rs), Makefile, Protokoll.
+Tests:      tests/roundtrip.rs (5 Tests): ACS5 mit allen Typen inkl. unbekanntem Typ und leerer
+            Ressource; ohne Info-Block; ACS3 A/B und ACS4 mit 3 übernommenen und 3 weggelassenen
+            Ressourcen (.bmp/.ini/.txt); ACS2 v3; Erkennung von Abweichungen; unlesbare Quelle,
+            Fuzz. skin-dump --roundtrip auf eigener synthetischer Datei (target/own-test/):
+            0 Abweichungen. Gesamt 70 Integrationstests + 1 Doctest. make ci grün.
+            make skin-compat nicht ausgeführt (Spec-Team). BUGS.md gelesen; keine neuen Fehler.
+Hinweis:    Spec v1.3 (skin-image-formats.md §4.3) benennt draw als Flags + Streckmodus; das
+            Modell heißt noch Draw { mode, option } (inhaltlich gleich, Umbenennung offen).

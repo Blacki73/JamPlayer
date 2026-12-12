@@ -1,9 +1,17 @@
-//! `skin-dump <datei> [--verify]`: zeigt Format, Info, Ressourcen und Warnungen einer Skin-Datei.
+//! `skin-dump <datei> [--verify] [--roundtrip]`: zeigt Format, Info, Ressourcen und Warnungen
+//! einer Skin-Datei.
 //!
 //! Mit `--verify` wird zusätzlich jede Ressource nach ihrem Format geparst (Bild, XML, Skript,
 //! BMP, Bildsatz) und eine Zusammenfassung je Art ausgegeben. Fehler einer Ressource brechen die
-//! Prüfung der übrigen nicht ab. Exit-Code 0 = alles in Ordnung,
-//! 1 = Lesefehler oder fehlerhafte Ressourcen, 2 = Aufruffehler.
+//! Prüfung der übrigen nicht ab.
+//!
+//! Mit `--roundtrip` wird der Skin als ACS5 geschrieben, wieder gelesen und verglichen
+//! (Metadaten, Anzahl/Namen/Arten der Ressourcen, Daten bytegleich), danach ACS5 → ACS5 → ACS5
+//! (inhaltsgleich, mit festem Schlüssel bytegleich). Ressourcen ohne ACS5-Typ werden gezählt und
+//! gemeldet, sind aber kein Fehler (siehe `jam_skin_format::roundtrip`).
+//!
+//! Exit-Code 0 = alles in Ordnung, 1 = Lesefehler, fehlerhafte Ressourcen oder Abweichung bei der
+//! Rundreise, 2 = Aufruffehler.
 
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -11,10 +19,10 @@ use std::process::ExitCode;
 use jam_skin_format::image::{decode_bmp, read_image_with_warnings};
 use jam_skin_format::script::read_program;
 use jam_skin_format::xml::{read_any, ImageSet};
-use jam_skin_format::{read_skin, DataFormat, Error, Resource, ResourceKind, Skin};
+use jam_skin_format::{read_skin, roundtrip, DataFormat, Error, Resource, ResourceKind, Skin};
 
 fn usage() -> ExitCode {
-    eprintln!("Aufruf: skin-dump <datei> [--verify]");
+    eprintln!("Aufruf: skin-dump <datei> [--verify] [--roundtrip]");
     ExitCode::from(2)
 }
 
@@ -74,9 +82,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut path = None;
     let mut do_verify = false;
+    let mut do_roundtrip = false;
     for a in &args {
         match a.as_str() {
             "--verify" => do_verify = true,
+            "--roundtrip" => do_roundtrip = true,
             "-h" | "--help" => return usage(),
             p if path.is_none() => path = Some(p.to_owned()),
             _ => return usage(),
@@ -164,6 +174,43 @@ fn main() -> ExitCode {
             println!("  {kind:<24} ok {ok:>5}  fehlerhaft {bad:>5}");
         }
         println!("  nicht geprüft (Schrift/Sprache/sonstig): {unchecked}");
+    }
+    if do_roundtrip {
+        // Fester Schlüssel: Datei 2 und 3 müssen dann bytegleich sein.
+        let key: Vec<u8> = (0..16u8)
+            .map(|i| i.wrapping_mul(37).wrapping_add(11))
+            .collect();
+        match roundtrip(&data, &key) {
+            Ok(rep) => {
+                println!(
+                    "Rundreise (Quelle {}, dann ACS5 → ACS5 → ACS5):",
+                    rep.source_format
+                );
+                println!("  verglichen:   {} Ressourcen", rep.compared);
+                println!(
+                    "  weggelassen:  {} (ohne ACS5-Typ, kein Fehler)",
+                    rep.omitted.len()
+                );
+                for w in &rep.omitted {
+                    println!("    {w}");
+                }
+                println!("  Abweichungen: {}", rep.differences.len());
+                for d in &rep.differences {
+                    println!("Abweichung: {d}");
+                }
+                if rep.is_ok() {
+                    println!(
+                        "  Ergebnis: inhaltsgleich; ACS5 → ACS5 mit festem Schlüssel bytegleich"
+                    );
+                } else {
+                    failed = true;
+                }
+            }
+            Err(e) => {
+                println!("Rundreise: Fehler: {e}");
+                failed = true;
+            }
+        }
     }
     if failed {
         ExitCode::from(1)

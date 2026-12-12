@@ -37,8 +37,9 @@ pub mod xml;
 mod zlib;
 
 pub use container::{
-    classify, detect_format, random_key, read_skin, sniff, write_acs5, write_acs5_with_random_key,
-    Acs5Output, ContainerFormat, DataFormat, LoadedSkin, Resource, ResourceKind, Skin, SkinInfo,
+    classify, detect_format, random_key, read_skin, roundtrip, sniff, write_acs5,
+    write_acs5_with_random_key, Acs5Output, ContainerFormat, DataFormat, LoadedSkin, Resource,
+    ResourceKind, RoundTripReport, Skin, SkinInfo,
 };
 pub use error::{Error, Result, Warning};
 

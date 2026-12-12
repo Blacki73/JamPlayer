@@ -96,14 +96,19 @@ spec-ref-chroot-run:
 spec-ref-chroot-stop:
 	containers/spec-reference/chroot.sh stop
 
-# Lokaler Kompatibilitätstest des Skin-Lesers gegen fremde Skins (nur lokal, nicht in ci):
+# Lokaler Kompatibilitätstest des Skin-Lesers gegen fremde Skins (nur lokal, nicht in ci);
+# je Skin skin-dump --verify und skin-dump --roundtrip (Rundreise nach ACS5):
 #   make skin-compat SKINS=/pfad/zu/testdata/thirdparty/skins
 SKINS ?= testdata/thirdparty/skins
 .PHONY: skin-compat
 skin-compat:
 	cargo build --release -p jam-skin-format --example skin-dump
 	@find "$(SKINS)" -type f -iname '*.acs[2345]' -print0 | sort -z | \
-	  { ok=0; bad=0; while IFS= read -r -d '' f; do \
+	  { ok=0; bad=0; rok=0; rbad=0; while IFS= read -r -d '' f; do \
 	    if target/release/examples/skin-dump "$$f" --verify > /dev/null 2>&1; then ok=$$((ok+1)); \
-	    else bad=$$((bad+1)); echo "FEHLER: $$f"; fi; done; \
-	    echo "skin-compat: $$ok ok, $$bad fehlerhaft"; [ $$bad -eq 0 ]; }
+	    else bad=$$((bad+1)); echo "FEHLER: $$f"; fi; \
+	    if target/release/examples/skin-dump "$$f" --roundtrip > /dev/null 2>&1; then rok=$$((rok+1)); \
+	    else rbad=$$((rbad+1)); echo "FEHLER (Rundreise): $$f"; fi; done; \
+	    echo "skin-compat: $$ok ok, $$bad fehlerhaft"; \
+	    echo "skin-compat (Rundreise): $$rok ok, $$rbad fehlerhaft"; \
+	    [ $$bad -eq 0 ] && [ $$rbad -eq 0 ]; }

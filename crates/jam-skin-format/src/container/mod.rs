@@ -6,8 +6,10 @@
 mod acs2;
 mod acs3;
 mod acs5;
+mod roundtrip;
 
 pub use acs5::{random_key, write_acs5, write_acs5_with_random_key, Acs5Output, ACS5_KEY_LEN};
+pub use roundtrip::{compare_content, roundtrip, RoundTripReport};
 
 use crate::error::{Error, Result, Warning};
 
