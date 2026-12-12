@@ -4,8 +4,8 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1 (Entwurf; Regeln mit [UNBESTÄTIGT] werden über
-den Bildvergleich, §6, geprüft und in v0.2 bestätigt oder korrigiert)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (Entwurf; erster Bildvergleich in §7, Regeln mit
+[UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, gelesen am 2026-12-12 in der Referenzumgebung (öffentliche
@@ -159,8 +159,54 @@ nur bei 100 % und nimmt die Variante mit `XDPI` 96 bzw. die Grundvariante.
   - Text, Spektrum und Zeitanzeigen werden in Schritt 1 ausgeblendet (Maskenrechtecke je
     Referenz).
   - Ziel für Schritt 1: weniger als 0,5 % verschiedene Pixel.
+  - Durchsichtige Pixel des Prüflings werden vor dem Vergleich auf Schwarz gelegt, weil die
+    Referenz dort den (schwarzen) Desktop zeigt.
+  - Gerendert wird in der Größe des Referenzfensters. Liegt ein anderes Formular angedockt im
+    selben Fenster, wird nur der Bereich des geprüften Formulars verglichen.
 - Abweichungen wertet das Spec-Team aus. Daraus entstehen Korrekturen dieser Spec. Das
   Implementierungs-Team bekommt keine Referenzbilder, sondern nur die Spec.
+
+## 7. Ergebnisse des ersten Bildvergleichs (v0.2)
+Stand der Implementierung: Phase 5, Schritt 1 (Commit `ed0f7ec`).
+
+| Skin (Format) | Formular, Größe | verschieden | Ursache der Rest-Abweichung |
+|---|---|---|---|
+| mitgelieferter Skin, dunkles Hauptfenster mit angedockter Playlist (ACS5) | Hauptformular 369×198 | 0,07 % | Kantenpixel; erfüllt |
+| älterer Skin mit festem Fenster (ACS3 B, umgewandelt) | Hauptformular 491×418 | 0,54 % | nur Text in der unteren Leiste (Text folgt später) |
+| mitgelieferter Skin mit Farbressourcen (ACS5) | Hauptformular 920×640 | 98 % | `Color.ID` nicht aufgelöst (§7.1), falsche Mindestgröße |
+| eigener umgewandelter ACS4-Skin, großes Fenster | Hauptformular 964×593 | 58 % | Mindestgröße (§7.2), danach Folgefehler |
+
+Die Regeln der §§ 2–4 sind damit für einfache Formulare bestätigt; bestätigt ist insbesondere
+9-Slice mit Ecken, Einzelbild 0 von Schaltflächen und ZOrder. Folgende Punkte werden korrigiert
+bzw. neu aufgenommen:
+
+### 7.1 Farben aus dem Ressourcen-Verzeichnis
+- Eine Farbe kann statt `value` ein Unterelement `ID` tragen (`<property name="Color"><property
+  name="ID" value="Skin.Color.…"/></property>`). Die ID verweist auf einen Eintrag im
+  Ressourcen-Verzeichnis des Schemas (`skin/properties/resources/item`, Eigenschaften `ID`,
+  `ResourceClassName`, `Resource`).
+- Einträge der Klasse `TACLResourceColor` enthalten unter `Resource` entweder `Value` (ARGB)
+  oder wieder eine `ID` (Verweis auf einen anderen Farbeintrag, auch mehrstufig).
+- Das Verzeichnis enthält außerdem Schriften (`TACLResourceFont`, `TASEFont`) und Texturen
+  (`TACLResourceTexture`, `TASETexture` mit `value`/`link` und Zusatzattributen).
+- Die vollständige Beschreibung folgt in `skin-resources.md` (Phase 5, Schritt 2). Bis dahin:
+  Farb-IDs über die `Value`/`ID`-Kette auflösen; unbekannte ID → keine Fläche.
+
+### 7.2 Mindestgröße des Fensters
+- Beobachtung: Ein Hauptformular, dessen `laBottom`-Kinder `SizeMinimal` mit großer Breite
+  (z. B. 1150) und dessen `laRight`-Kinder `SizeMinimal` mit großer Höhe (z. B. 766) tragen,
+  lässt sich in AIMP auf 964×593 verkleinern, also kleiner als diese Werte.
+- Regel [UNBESTÄTIGT]: Bei `laTop`/`laBottom` zählt für den Platzbedarf des Elternobjekts nur die
+  Höhe aus `SizeMinimal`, bei `laLeft`/`laRight` nur die Breite. Die Ausdehnung quer zur
+  Ausrichtung folgt dem Elternobjekt. Das korrigiert die Übergangslösung zu Rückfrage 32.
+- Woraus sich 964×593 genau ergibt, ist noch offen (passt zu den Texturgrößen der Rahmenteile).
+  Das Spec-Team prüft es mit einem eigenen Testskin.
+
+### 7.3 Anfangsgröße
+- Ein Formular im Schema kann `InitialSize` tragen (`value="B,H"`). AIMP öffnet das Fenster in
+  dieser Größe, begrenzt auf Mindest- und Höchstgröße (Beispiel: `InitialSize` 920,640 bei einer
+  Höchstbreite von 369 ergibt 369×640). Ohne `InitialSize` gilt die Mindestgröße [UNBESTÄTIGT].
+- `skin-render` ohne `--size` soll daher die Anfangsgröße verwenden.
 
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und

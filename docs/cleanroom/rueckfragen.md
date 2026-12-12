@@ -110,3 +110,9 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 | 35 | 2026-12-12 | `skin-layout.md` §4.1, `skin-object-model.md` §4 | `Color` mit `Color.ID` (Ressourcen-Repository), `Color.Opacity`, `ColorMode`: Wie wirken sie? Wird `Color` bei Steuerelementen (z. B. `Panel`) ebenfalls als Fläche gezeichnet? | Nur `Color`/`Color.Value` als ARGB; Fläche bei Alpha > 0, auch bei Steuerelementen; `ID`/`Opacity`/`ColorMode` noch nicht ausgewertet. |
 | 36 | 2026-12-12 | `skin-layout.md` §3 | Steuerelement ohne `PlaceInfo` (z. B. `control link=…`): Wo liegt es? `ZOrder` gemischt mit Elementen ohne `ZOrder`? | Ohne `PlaceInfo`: Anker L,O, Ränder 0, Größe 0 (Warnung). Fehlendes `ZOrder` zählt als 0; bei Gleichstand Dokumentreihenfolge. |
 
+
+### Antworten des Spec-Teams zu 30–36 (2026-12-12, nach dem ersten Bildvergleich)
+- **30, 33, 34, 36:** Die Übergangslösungen bleiben vorerst gültig; im Bildvergleich fiel dazu keine Abweichung auf.
+- **31:** Bleibt offen (`AutoHide`); wird mit einem eigenen Testskin geklärt.
+- **32:** Korrigiert, siehe `skin-layout.md` v0.2 §7.2: `SizeMinimal` zählt bei `laTop`/`laBottom` nur in der Höhe, bei `laLeft`/`laRight` nur in der Breite [UNBESTÄTIGT].
+- **35:** `Color.ID` verweist auf das Ressourcen-Verzeichnis des Schemas, siehe `skin-layout.md` v0.2 §7.1; die vollständige Beschreibung folgt in `skin-resources.md`. `Opacity`/`ColorMode` bleiben offen.

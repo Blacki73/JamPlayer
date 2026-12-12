@@ -1049,3 +1049,15 @@ Tests:      jam-render/tests/render.rs: Testfall 3 (9-Slice, Stretch und Tile), 
             Pixeln, Ladefehler. skin-render/png-compare von Hand mit der synthetischen Datei
             geprüft. make ci grün. BUGS.md gelesen; keine neuen Fehler.
 
+
+2026-12-12 · Phase 5, erster Bildvergleich, skin-layout.md v0.2 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl (ed0f7ec) per Fast-Forward nach phase-5-skin-engine;
+            make ci grün. Neues Make-Ziel `skin-tools` baut skin-render und png-compare.
+Referenzen: AIMP-Fotos (lokal, spec-ref/shots/ref/, nicht im Repo) für 6 Skins; Fenster
+            frisch geöffnet, Geometrie notiert, Mindest-/Höchstgröße durch Größenänderung
+            des Fensters beobachtet (nur Bedienung, keine Analyse der Programmdateien).
+Ergebnis:   Einfache Formulare erfüllen das Ziel (0,07 % bzw. 0,54 %, Rest nur Text).
+            Fehlend: Farben aus dem Ressourcen-Verzeichnis (Color.ID), Mindestgröße bei
+            SizeMinimal quer zur Ausrichtung, Anfangsgröße (InitialSize).
+Spec:       skin-layout.md v0.2 (§6 Vergleichsablauf ergänzt, neuer §7), Antworten zu
+            Rückfragen 30–36. Nächster Spec-Schritt: skin-resources.md.

@@ -112,3 +112,9 @@ skin-compat:
 	    echo "skin-compat: $$ok ok, $$bad fehlerhaft"; \
 	    echo "skin-compat (Rundreise): $$rok ok, $$rbad fehlerhaft"; \
 	    [ $$bad -eq 0 ] && [ $$rbad -eq 0 ]; }
+
+# Werkzeuge für den Bildvergleich (Phase 5): skin-render, png-compare
+.PHONY: skin-tools
+skin-tools:
+	cargo build --release -p jam-skin-engine --example skin-render
+	cargo build --release -p jam-render --example png-compare
