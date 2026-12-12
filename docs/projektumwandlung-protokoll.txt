@@ -1440,3 +1440,39 @@ Versuche:   Testskins JAMTEST-DockA bis -DockH (lokal) in AIMP fotografiert. Bes
             Formular-Eigenschaften keinen Einfluss haben.
 Spec:       skin-layout.md v0.11: §2.1 ldDefault korrigiert, §7.5 Auswertung der Reihe nach,
             §7.12 ContentExtends, §7.13 ScrollBar, Testfälle 21–24; skin-data-providers.md v0.8.
+
+2026-12-12 · Phase 5, Schritt 2i: skin-layout.md v0.11, Ruhezustand v0.8 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.11 §2.1, §7.5,
+            §7.12, §7.13, Testfälle 21–24; skin-data-providers.md v0.8 §10) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl10 ab a49d878.
+Lösung:     jam-skin-engine/form.rs:
+            - §2.1: ldDefault nach der Hilfe-Regel (oben/unten nebeneinander, links/rechts
+              untereinander, sonst berechnete Richtung des Elternobjekts); Wurzel ldHorizontal.
+              Ersetzt die Übergangslösung 57(b).
+            - §7.5 Schritt 3: Bindings auf Visibility der Reihe nach in Dokumentreihenfolge mit
+              sofort aktualisierten Werten; die Tabbed-Group-Regel (§7.6) gilt dabei sofort.
+              Nach einem Abbruch wegen der Grenze wird mit den letzten Werten noch einmal
+              angeordnet.
+            - §7.12: ContentExtends (L,T,R,B) am Dock-Bereich vergrößert das Rechteck, in dem das
+              eingebettete Formular angeordnet wird; gezeichnet wird weiter nur im Dock-Rechteck.
+              Die Rechtecke (Form::docked_form, skin-render --dump-rects) sind unbeschnitten.
+            - §7.13: ScrollBar im Ruhebild: Skin als Hintergrund (wie bisher), dazu
+              SkinButtonUp/SkinButtonDown mit Einzelbild 0, ein Einzelbild lang, quer gestreckt;
+              Orientation oVertical (Vorgabe) bzw. oHorizontal; kein Schieber. Die Knopfbilder
+              werden vorab geladen.
+            - data-providers v0.8 §10: <SearchEdit>.Text = leerer Text (als Zahl 0).
+            Rückfrage 58 in rueckfragen.md.
+Tests-Anp.: tests/layout_v10.rs Testfall 21 auf v0.11 umgestellt (Wurzel nebeneinander,
+            laLeft-Container untereinander, laClient-Kette unter laTop nebeneinander).
+Abweichung: keine über Rückfrage 58 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, examples/skin-render.rs, tests/layout_v10.rs,
+            tests/layout_v11.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v11.rs (7): Testfall 22 (A unsichtbar, B sichtbar, stabil, Layout
+            passt), Kette in einem Durchlauf, Abbruch mit passendem Layout, Testfall 23 (Rot
+            x 18–87, y 16–95 relativ zum Dock, außerhalb nichts, unbeschnittene Rechtecke),
+            Testfall 24 (17×100, Pfeile y 0–23 und 76–99, Einzelbild 0, kein Schieber),
+            waagerechte Leiste, SearchEdit.Text. jam-skin-engine 57 Tests, Workspace 264.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler.

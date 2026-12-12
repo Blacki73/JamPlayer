@@ -8,7 +8,8 @@
 //!
 //! `--dump-rects` gibt die berechneten Rechtecke aller Objekte aus (Einrückung = Tiefe). Objekte
 //! eines in einen sichtbaren Dock-Bereich eingebetteten Formulars (§7.12) stehen eingerückt unter
-//! dem Dock-Bereich, mit absoluten Koordinaten im Fenster.
+//! dem Dock-Bereich, mit absoluten Koordinaten im Fenster; bei `ContentExtends` (§7.12) die
+//! tatsächlichen, nicht auf das Dock beschnittenen Rechtecke.
 //!
 //! Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt.
 

@@ -674,6 +674,14 @@ impl Form {
         if pin.eq_ignore_ascii_case("Visibility") {
             return Some(ExprValue::Int(i64::from(visible)));
         }
+        // `skin-data-providers.md` §10 v0.8: Suchfeld im Ruhezustand leer (als Zahl 0)
+        if pin.eq_ignore_ascii_case("Text")
+            && self
+                .object_class(source)
+                .is_some_and(|c| c.eq_ignore_ascii_case("SearchEdit"))
+        {
+            return Some(ExprValue::Text(String::new()));
+        }
         self.pin_source.object_pin(source, pin)
     }
 
@@ -684,14 +692,16 @@ impl Form {
     fn update_visibility(&mut self) -> bool {
         let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
         let mut missing = Vec::new();
-        let mut next = Vec::with_capacity(self.nodes.len());
-        for n in &self.nodes {
+        // §7.5 Schritt 3 (v0.11): der Reihe nach in Dokumentreihenfolge; jedes Binding sieht
+        // die schon aktualisierten Werte der vorher ausgewerteten Objekte
+        let mut next = snapshot.clone();
+        for (i, n) in self.nodes.iter().enumerate() {
             let mut result: Option<bool> = None;
             for b in &n.bindings {
                 if !b.target_pin.eq_ignore_ascii_case("Visibility") {
                     continue;
                 }
-                match self.source_value(&b.source, &b.source_pin, &snapshot) {
+                match self.source_value(&b.source, &b.source_pin, &next) {
                     Some(v) => {
                         let v = b.apply(v);
                         result = Some(result.unwrap_or(true) && v.is_true());
@@ -699,7 +709,17 @@ impl Form {
                     None => missing.push(format!("{}.{}", b.source, b.source_pin)),
                 }
             }
-            next.push(result.unwrap_or(n.static_visible) && !n.auto_hidden);
+            next[i] = result.unwrap_or(n.static_visible) && !n.auto_hidden;
+            // LayoutTabbedGroup (§7.6): eine Seite nach der ersten sichtbaren ist inaktiv; das
+            // gilt sofort, damit spätere Bindings den Wert 0 sehen
+            if let Some(p) = n.parent.filter(|&p| self.is_tabbed_group(p)) {
+                let items = &self.nodes[p].items;
+                if let Some(pos) = items.iter().position(|&c| c == i) {
+                    if items[..pos].iter().any(|&c| next[c]) {
+                        next[i] = false;
+                    }
+                }
+            }
         }
         // LayoutTabbedGroup (§7.6): nur das erste sichtbare Kind bleibt sichtbar
         for (g, n) in self.nodes.iter().enumerate() {
@@ -731,7 +751,7 @@ impl Form {
                     .rev()
                     .filter(|b| b.target_pin.eq_ignore_ascii_case("State"))
                     .find_map(|b| {
-                        self.source_value(&b.source, &b.source_pin, &snapshot)
+                        self.source_value(&b.source, &b.source_pin, &next)
                             .map(|v| b.apply(v).as_int())
                     })
             })
@@ -739,7 +759,7 @@ impl Form {
         let available: Vec<bool> = self
             .nodes
             .iter()
-            .map(|n| self.node_available(n, &snapshot))
+            .map(|n| self.node_available(n, &next))
             .collect();
         let mut changed = false;
         for (((n, v), f), a) in self.nodes.iter_mut().zip(next).zip(frames).zip(available) {
@@ -833,6 +853,12 @@ impl Form {
         for i in 0..self.nodes.len() {
             if let Some(t) = self.texture_of(i) {
                 names.push(t.image);
+            }
+            // Pfeilknöpfe der `ScrollBar` (§7.13)
+            for p in ["SkinButtonUp", "SkinButtonDown"] {
+                if let Some(t) = self.texture_prop(i, p) {
+                    names.push(t.image);
+                }
             }
         }
         let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
@@ -1191,12 +1217,20 @@ impl Form {
             .collect()
     }
 
-    /// Richtung, in der die Client-Kinder von `i` liegen (§2.1): `ldDefault` wirkt wie
-    /// `ldHorizontal` (v0.10), auch an der Wurzel.
+    /// Richtung, in der die Client-Kinder von `i` liegen (§2.1 v0.11): `ldDefault` bei
+    /// oben/unten nebeneinander, bei links/rechts untereinander, sonst die berechnete Richtung
+    /// des Elternobjekts; an der Wurzel `layout` waagerecht.
     fn client_direction(&self, i: usize) -> LayoutDirection {
-        match self.nodes[i].background.unwrap_or_default().direction {
-            LayoutDirection::Vertical => LayoutDirection::Vertical,
-            LayoutDirection::Default | LayoutDirection::Horizontal => LayoutDirection::Horizontal,
+        let n = &self.nodes[i];
+        let bg = n.background.unwrap_or_default();
+        match bg.direction {
+            LayoutDirection::Default => match (bg.alignment, n.parent) {
+                (_, None) => LayoutDirection::Horizontal,
+                (Alignment::Top | Alignment::Bottom, _) => LayoutDirection::Horizontal,
+                (Alignment::Left | Alignment::Right, _) => LayoutDirection::Vertical,
+                (Alignment::Client, Some(p)) => self.client_direction(p),
+            },
+            d => d,
         }
     }
 
@@ -1315,10 +1349,19 @@ impl Form {
                 break;
             }
         }
+        if !stable {
+            // das gezeichnete Layout passt zu den letzten Sichtbarkeiten (§7.5 v0.11)
+            self.layout_node(0, root);
+        }
         for k in 0..self.docked.len() {
             let n = &self.nodes[self.docked[k].node];
             if n.visible {
-                let rect = n.rect;
+                // ContentExtends (§7.12 v0.11): L, T, R, B über das Dock-Rechteck hinaus
+                let [l, t, r, b] = props::value(&n.properties, "ContentExtends")
+                    .and_then(props::parse_list::<4>)
+                    .unwrap_or([0; 4]);
+                let d = n.rect;
+                let rect = Rect::new(d.x - l, d.y - t, d.w + l + r, d.h + t + b);
                 self.docked[k].form.layout_in(rect);
             }
         }
@@ -1544,6 +1587,9 @@ impl Form {
                 }
             }
         }
+        if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
+            self.render_scrollbar(i, s, clip);
+        }
         // §7.12: eingebettetes Formular über dem Hintergrund des Dock-Bereichs, auf dessen
         // Rechteck beschnitten (eigenes Fenster)
         if let Some(f) = self.docked_form(i) {
@@ -1576,6 +1622,51 @@ impl Form {
 }
 
 /// Eingefärbte Kopie eines Skin-Bildes.
+impl Form {
+    /// Bildeigenschaft `property` von Objekt `i`, aufgelöst (z. B. `SkinButtonUp`).
+    fn texture_prop(&self, i: usize, property: &str) -> Option<ResolvedTexture> {
+        let t = props::find(&self.nodes[i].properties, property).map(TextureRef::parse)?;
+        if !t.is_set() {
+            return None;
+        }
+        self.resources.resolve_texture(&t)
+    }
+
+    /// `ScrollBar` im Ruhebild (§7.13): Pfeilknöpfe mit Einzelbild 0 an den Enden, ein
+    /// Einzelbild lang, quer auf die Leiste gestreckt [UNBESTÄTIGT]; kein Schieber (nichts zu
+    /// blättern). Der Hintergrund `Skin` ist schon gezeichnet.
+    fn render_scrollbar(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let horizontal = props::value(&n.properties, "Orientation")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("oHorizontal"));
+        let r = n.rect;
+        for (property, at_start) in [("SkinButtonUp", true), ("SkinButtonDown", false)] {
+            let Some(tex) = self.texture_prop(i, property) else {
+                continue;
+            };
+            let Some(img) = self.image_named(&tex.image) else {
+                continue;
+            };
+            let Some(fr) = img.frame_rect(0) else {
+                continue;
+            };
+            let (fw, fh) = (fr.width as i32, fr.height as i32);
+            let dst = match (horizontal, at_start) {
+                (false, true) => Rect::new(r.x, r.y, r.w, fh),
+                (false, false) => Rect::new(r.x, r.bottom() - fh, r.w, fh),
+                (true, true) => Rect::new(r.x, r.y, fw, r.h),
+                (true, false) => Rect::new(r.right() - fw, r.y, fw, r.h),
+            };
+            match self.tint_color(&tex) {
+                Some((mode, color)) => {
+                    draw_skin_image(s, &tint_image(img, mode, color), 0, dst, clip)
+                }
+                None => draw_skin_image(s, img, 0, dst, clip),
+            }
+        }
+    }
+}
+
 fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
     let mut out = img.clone();
     if let Some(px) = &mut out.pixels {

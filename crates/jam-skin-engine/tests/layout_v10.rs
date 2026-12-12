@@ -1,5 +1,5 @@
-//! `docs/spec/skin-layout.md` v0.10: Pin `Docked` (§7.12, Testfall 20), `ldDefault` wie
-//! `ldHorizontal` (§2.1, Testfall 21) und BUG-003 (Formulare für Quellen aus anderen
+//! `docs/spec/skin-layout.md` v0.10: Pin `Docked` (§7.12, Testfall 20), `ldDefault`
+//! (§2.1, Testfall 21 in der Fassung v0.11) und BUG-003 (Formulare für Quellen aus anderen
 //! Formularen, §7.9, höchstens einmal laden). Testfall 19 (v0.10) steht in `layout_v09.rs`.
 //! Alle Daten synthetisch.
 
@@ -175,31 +175,51 @@ fn docked_pin_in_main_form() {
     assert_eq!(make("False"), (false, false));
 }
 
-/// Testfall 21: `ldDefault` legt zwei `laClient`-Kinder nebeneinander.
+/// Testfall 21 (v0.11): `ldDefault` an der Wurzel nebeneinander, in einem `laLeft`-Container
+/// untereinander (Hilfe-Regel, §2.1).
 #[test]
-fn case21_ld_default_is_horizontal() {
-    let c = item("LayoutContainer", "C", &[("Alignment", "laClient")], vec![]);
-    let mut items = Element::new("items");
-    items.children = vec![
+fn case21_ld_default() {
+    let client = |name: &str, size: &str| {
         item(
             "LayoutContainer",
-            "A",
-            &[("Alignment", "laClient"), ("SizeMinimal", "100,50")],
+            name,
+            &[("Alignment", "laClient"), ("SizeMinimal", size)],
             vec![],
-        ),
-        item(
-            "LayoutContainer",
-            "B",
-            &[("Alignment", "laClient"), ("SizeMinimal", "60,50")],
-            vec![],
-        ),
-    ];
-    let s = skin(vec![("Main".into(), layout(vec![c.child(items)]))]);
+        )
+    };
+    // Wurzel: ldHorizontal
+    let s = skin(vec![(
+        "Main".into(),
+        layout(vec![client("A", "100,50"), client("B", "60,50")]),
+    )]);
     let mut f = Form::load(&s, "Main").unwrap();
     assert_eq!(f.min_size(), (160, 50));
     f.layout((200, 50));
     assert_eq!(rect(&f, "A"), Rect::new(0, 0, 120, 50));
     assert_eq!(rect(&f, "B"), Rect::new(120, 0, 80, 50));
+    // laLeft-Container: untereinander; ein laClient-Kind darin erbt die berechnete Richtung
+    let mut inner = Element::new("items");
+    inner.children = vec![client("C", "50,100"), client("D", "50,60")];
+    let left = item("LayoutContainer", "L", &[("Alignment", "laLeft")], vec![]).child(inner);
+    let s = skin(vec![("Main".into(), layout(vec![left]))]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    assert_eq!(f.min_size(), (50, 160));
+    f.layout((50, 200));
+    assert_eq!(rect(&f, "L"), Rect::new(0, 0, 50, 200));
+    assert_eq!(rect(&f, "C"), Rect::new(0, 0, 50, 120));
+    assert_eq!(rect(&f, "D"), Rect::new(0, 120, 50, 80));
+    // laClient-Kette unter laTop: erbt nebeneinander
+    let mut deep = Element::new("items");
+    deep.children = vec![client("E", "30,10"), client("G", "20,10")];
+    let mid = item("LayoutContainer", "M", &[("Alignment", "laClient")], vec![]).child(deep);
+    let mut mids = Element::new("items");
+    mids.children = vec![mid];
+    let top = item("LayoutContainer", "T", &[], vec![]).child(mids);
+    let s = skin(vec![("Main".into(), layout(vec![top]))]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    f.layout((100, 10));
+    assert_eq!(rect(&f, "E"), Rect::new(0, 0, 55, 10));
+    assert_eq!(rect(&f, "G"), Rect::new(55, 0, 45, 10));
 }
 
 /// Skin mit `n` Formularen; jedes bindet `per` Objekte an Container aller anderen Formulare
