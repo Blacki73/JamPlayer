@@ -1,0 +1,30 @@
+# Rückfragen des Implementierungs-Teams an das Spec-Team
+
+Offene oder unklare Punkte, die beim Umsetzen der Specs aufgefallen sind. Je Eintrag: Datum,
+Spec-Datei und Abschnitt, Frage, gewählte Übergangslösung im Code (`crates/jam-skin-format`).
+Das Implementierungs-Team hat dazu **nicht** recherchiert; es gilt die in der Spec empfohlene bzw.
+tolerante Variante.
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 1 | 2026-12-11 | `skin-container-acs3-acs4.md` §6 | Ein Eintrag, dessen Bereich über das Ende des Datenbereichs reicht, ist „ein Fehler“. Soll der ganze Skin abgelehnt oder nur der Eintrag übersprungen werden? | Ganzer Skin wird mit Fehler (Name des Eintrags im Kontext) abgelehnt. |
+| 2 | 2026-12-11 | `skin-container-acs3-acs4.md` §6 | Doppelte Namen: „ersten Eintrag verwenden“. Sollen spätere Einträge erhalten bleiben (z. B. für verlustfreies Umwandeln)? | Spätere Einträge werden mit Warnung verworfen; Vergleich exakt (mit Groß-/Kleinschreibung). |
+| 3 | 2026-12-11 | `skin-container-acs3-acs4.md` §6 | Die Art einer Ressource ohne Typfeld (ACS2/3/4) ergibt sich aus Endung und Datenanfang. Gibt es eine verbindliche Zuordnung (insb. `.imgset` → Typ 2, `.xml` → Typ 3, BMP-Bilder → Typ 1)? | `classify()`: Endungen `.imgset`/`.script`/`.lng`/`.ttf` vorrangig, sonst Datenanfang; unbestimmbare Einträge (`.ini`, `.txt`, `.system`) erhalten `Unclassified` und lassen sich nicht als ACS5 schreiben. |
+| 4 | 2026-12-11 | `skin-container-acs3-acs4.md` Anhang ACS2 | Zeichensatz der 8-Bit-Namen (Windows-1252?) und genaue Feldgrenze Name/Autor. | Name = Bytes 5..0x25, Autor = 0x25..0x48, jeweils bis zum ersten Nullbyte; Bytes ≥ 0x80 als Latin-1. |
+| 5 | 2026-12-11 | `skin-container-acs5.md` §4, `skin-container-acs3-acs4.md` §4 | Vorschau-Kennzeichen = 1, aber Block endet direkt danach (leeres Bild): zulässig? | Wird als vorhandene, leere Vorschau (`Some(vec![])`) geliefert; Kennzeichen 0 → keine Vorschau, Rest ignoriert. Schreiber: Kennzeichen 0, wenn keine Vorschau vorhanden. |
+| 6 | 2026-12-11 | `skin-container-acs5.md` §5 | Namen mit ungültigem UTF-16 (einzelne Surrogate): Fehler oder tolerant? | Container: Ersetzung (U+FFFD) mit Warnung. In BXML/SXML/FSXMLBIN: Fehler. |
+| 7 | 2026-12-11 | `skin-container-acs5.md` §6 | Unbekannte Typen (≠ 1–4, 6, 7) beim Neuschreiben: gespeichert oder komprimiert? | Alle Typen ≠ 1 werden komprimiert (wie beobachtet für 2–7). |
+| 8 | 2026-12-11 | `skin-image-formats.md` §4 | Doppelte Chunks gleicher Kennung (z. B. zweimal `layt`): welcher gilt? | Der erste wird ausgewertet, weitere werden wie unbekannte Chunks erhalten. |
+| 9 | 2026-12-11 | `skin-image-formats.md` §4.4/§4.5 | Länge von `fram`/`ifam` bezieht sich auf n aus `layt`. Was gilt ohne `layt`? | n = 1, wenn kein `layt` vorhanden ist; abweichende Länge ist ein Fehler. |
+| 10 | 2026-12-11 | `skin-image-formats.md` §4.2/§5 | Ausrichtungswerte außer 0/1 und n = 0. | Andere Werte werden roh erhalten und für Rechtecke wie „nebeneinander“ behandelt; n = 0 wird für Rechtecke wie n = 1 behandelt, aber unverändert geschrieben. |
+| 11 | 2026-12-11 | `skin-image-formats.md` §5 | Überzählige Bytes nach Pixeln (MySknImg) bzw. nach der Bildtabelle (ASEIMG32). | Fehler. |
+| 12 | 2026-12-11 | `skin-image-formats.md` §6 | Umwandlung: Wert B von `fram` bei alten Formaten. | B = 0. `fram` A = Byte 17, Werte = Bildtabelle (ASEIMG32) bzw. 0 (MySknImg). |
+| 13 | 2026-12-11 | `skin-binary-xml.md` §3 | Rumpf mit w ≠ 1 Wurzelelementen (offener Punkt 2). | Fehler („genau 1 erwartet“); Lesen liefert genau ein Wurzelelement. |
+| 14 | 2026-12-11 | `skin-binary-xml.md` §1 | Art-Bit „Attribute“ gesetzt, aber k = 0 (bzw. Kinder mit c = 0): gültig? | Wird gelesen; der Schreiber setzt die Bits nur bei nicht leeren Listen (dann nicht bytegleich). Text `Some("")` setzt Bit 4. |
+| 15 | 2026-12-11 | `skin-binary-xml.md` §4 | Text-XML: Wie sind Text und Kinder zugleich (Art 6) sowie Zeilenumbrüche in Attributwerten zu behandeln? | Text zwischen Kindern wird aneinandergehängt, reiner Leerraum verworfen; Attributwerte werden nach XML 1.0 normalisiert, der Schreiber maskiert `\n`, `\r`, `\t` als Zeichenreferenz. |
+| 16 | 2026-12-11 | `skin-binary-xml.md` §2 | BXML-Version ≠ 1. | Fehler. |
+| 17 | 2026-12-11 | `skin-script.md` §1 | Mehrere Leerzeichen zwischen Attributpaaren, unbekannte Entitäten. | Mehrere Leerzeichen werden toleriert; unbekannte Entitäten und fehlende Leerzeichen zwischen Paaren sind Fehler. |
+| 18 | 2026-12-11 | `skin-script.md` §2 | Ist `-`/`+` an Operandenposition (statt `unminus`) möglich? Gibt es Zeichencodes `#13` in Zeichenkettenliteralen? | Beides tolerant unterstützt: `-`/`+` vor einem Operanden = einstellig; `'a'#13'b'` wird zusammengesetzt. |
+| 19 | 2026-12-11 | `skin-script.md` §2 | Leerer `thenstmt`/`elsestmt` (z. B. `if x then ;`). | Wird als leere `begin … end`-Anweisung gelesen. |
+| 20 | 2026-12-11 | `skin-script.md` §2 | Inhalt von `types` (laut Spec immer leer). | Wird ignoriert. |
+| 21 | 2026-12-11 | `skin-script.md` „Testfälle“ 2–4 | Die Testfälle nennen Auswertungsergebnisse (z. B. for-Summe 15, `var`-Parameter). | In diesem Crate nur Strukturtests und ein Test-Auswerter für Ausdrücke; Semantiktests folgen mit dem Interpreter in `jam-skin-engine`. |

@@ -48,8 +48,8 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 ## Skins & Oberfläche
 | Funktion | Phase | Status |
 |---|---|---|
-| ACS5-Skins laden | 4 | ☐ |
-| ACS3/ACS4-Skins laden (inkl. Umwandlung in ACS5) | 4 | ☐ |
+| ACS5-Skins laden | 4 | ◐ (Container/Ressourcen lesbar und schreibbar: `jam-skin-format`; Engine fehlt) |
+| ACS3/ACS4-Skins laden (inkl. Umwandlung in ACS5) | 4 | ◐ (ACS2/ACS3/ACS4 lesbar, Bilder nach ACLIMG32 umwandelbar, Schreiben als ACS5; Engine fehlt) |
 | Skin-Engine: alle Elementklassen, Provider, Bindings, Skripte | 5 | ☐ |
 | Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
 | Visualisierungen | 5 | ☐ |
