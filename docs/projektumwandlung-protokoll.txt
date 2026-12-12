@@ -632,3 +632,14 @@ Tests:      Testfall 10 (BMP 1/4/8/24/32 Bit, Auffüllung, Alpha-Regeln, Höhe <
             (target/own-test/) prüft alle Ressourcen, RLE als Warnung, Exit-Code 1 wegen des
             kaputten Skripts. Gesamt 65 Integrationstests + 1 Doctest. make ci grün.
             make skin-compat nicht ausgeführt (Spec-Team).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Verifikation Spec v1.2 · Rolle Spec-Team
+----------------------------------------------------------------------
+Ursache:    Implementierungs-Team meldet BUG-003 (BMP) und BUG-004 (trystmt) behoben (9b033c6).
+Lösung:     Fast-Forward nach phase-4-skin-spec. make skin-compat über 26 Katalog-Skins und
+            2 mitgelieferte AIMP-Skins: 28 ok, 0 fehlerhaft. skin-dump --verify auf dem mit dem
+            Skin Editor erzeugten Standard-Skin: 727 Bilder, 13 Skripte, 164 XML fehlerfrei.
+            BUG-003 und BUG-004 nach Verifikation aus BUGS.md entfernt.
+Komponent.: BUGS.md, Protokoll.
+Tests:      make skin-compat, skin-dump --verify, make ci.
