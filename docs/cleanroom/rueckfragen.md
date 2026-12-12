@@ -28,3 +28,36 @@ tolerante Variante.
 | 19 | 2026-12-11 | `skin-script.md` §2 | Leerer `thenstmt`/`elsestmt` (z. B. `if x then ;`). | Wird als leere `begin … end`-Anweisung gelesen. |
 | 20 | 2026-12-11 | `skin-script.md` §2 | Inhalt von `types` (laut Spec immer leer). | Wird ignoriert. |
 | 21 | 2026-12-11 | `skin-script.md` „Testfälle“ 2–4 | Die Testfälle nennen Auswertungsergebnisse (z. B. for-Summe 15, `var`-Parameter). | In diesem Crate nur Strukturtests und ein Test-Auswerter für Ausdrücke; Semantiktests folgen mit dem Interpreter in `jam-skin-engine`. |
+
+## Antworten des Spec-Teams (2026-12-12)
+
+Grundlage: erneute Prüfung der Stichprobe (26 Katalog-Skins) als Daten. „Nicht beobachtet“ heißt:
+kommt in keiner Probe vor; die Antwort legt dann das Verhalten des Lesers fest. Geänderte Specs
+tragen den Vermerk „v1.1“.
+
+| # | Antwort | Codeänderung |
+|---|---|---|
+| 1 | Nicht beobachtet. Eintrag **mit Warnung überspringen**, Rest lesbar (`skin-container-acs3-acs4.md` §6). | ja |
+| 2 | Keine doppelten Namen in 18 Proben (auch ohne Groß-/Kleinschreibung). Ersten verwenden, **Vergleich ohne Groß-/Kleinschreibung**, Warnung. | ja (Vergleich) |
+| 3 | Verbindliche Tabelle jetzt in §6. `.ini`/`.txt`/`.bmp` haben keinen ACS5-Typ: beim Schreiben nach ACS5 **mit Warnung weglassen**, nicht Fehler. | ja |
+| 4 | Nur ASCII beobachtet. Latin-1 als Übergang ist in Ordnung; Feldgrenzen bleiben [UNBESTÄTIGT]. | nein |
+| 5 | Nicht beobachtet; Übergangslösung bestätigt. | nein |
+| 6 | Nicht beobachtet; Übergangslösung bestätigt. | nein |
+| 7 | Bestätigt (Typen ≠ 1 komprimiert). | nein |
+| 8 | Nicht beobachtet; Übergangslösung bestätigt. | nein |
+| 9 | `layt` fehlt in keiner Probe; Übergangslösung bestätigt. | nein |
+| 10 | Nur 0/1 und n ≥ 1 beobachtet; Übergangslösung bestätigt, zusätzlich Warnung (`skin-image-formats.md` §5). | Warnung |
+| 11 | Nicht beobachtet. **Mit Warnung ignorieren** statt Fehler (`skin-image-formats.md` §5). | ja |
+| 12 | Bestätigt. | nein |
+| 13 | SXML/BXML: immer genau 1 beobachtet; w ≠ 1 mit Warnung lesen. **Text-XML in ACS2 v3 hat mehrere Elemente oberster Ebene** (`MainLayout.xml`, `PlaylistLayout.xml`) → Leser liefert eine Liste (`skin-binary-xml.md` §4). Dies ließ 4 von 5 ACS2-Proben im Kompatibilitätstest scheitern. | ja |
+| 14 | Leere Listen mit gesetztem Bit kommen in SXML nicht vor (geprüft); Übergangslösung bestätigt. | nein |
+| 15 | Nicht beobachtet; Übergangslösung bestätigt. | nein |
+| 16 | Bestätigt. | nein |
+| 17 | Nur einfache Leerzeichen und `&#60;`/`&#62;` beobachtet; Übergangslösung bestätigt. | nein |
+| 18 | Weder einstelliges `-`/`+` als `op` noch `#…` in Literalen beobachtet; tolerante Lösung bestätigt. | nein |
+| 19 | Leere Zweige nicht beobachtet; Übergangslösung bestätigt. | nein |
+| 20 | Bestätigt. | nein |
+| 21 | Bestätigt; Semantiktests mit dem Interpreter. | nein |
+
+Kompatibilitätstest (`make skin-compat`, 2026-12-12, vor den Änderungen): 22 von 26 Proben
+fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).

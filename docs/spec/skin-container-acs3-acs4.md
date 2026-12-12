@@ -124,14 +124,36 @@ N ×      { str16 Name; u32 Offset; u32 Größe }     Inhaltsverzeichnis
 - Mehrere Einträge dürfen dieselben Daten (gleicher Offset und Größe) teilen; in den Proben häufig
   (z. B. 185 Einträge, 121 verschiedene Offsets). Ein Leser darf nicht annehmen, dass Bereiche
   disjunkt oder sortiert sind.
-- In allen Proben gilt: `max(Offset + Größe)` = Länge des Datenbereichs. Bereiche über das Ende
-  hinaus sind ein Fehler.
+- In allen Proben gilt: `max(Offset + Größe)` = Länge des Datenbereichs. Ein Eintrag, dessen
+  Bereich über das Ende hinausreicht, wurde nie beobachtet; er wird **mit Warnung übersprungen**,
+  die übrigen Einträge bleiben lesbar (v1.1).
 - Es gibt kein Typfeld; die Art der Ressource ergibt sich aus der Namensendung (z. B. `.myimg`,
   `.img`, `.xml`, `.bmp`, `.lng`, `.script`, `.ttf`) und dem Datenanfang (Tabelle in Abschnitt 1).
   Beispiele: Variante B `TI_Icon_Title.Skin.myimg`, `DropWheel.xml`; ACS4 `LyricsFrame.xml`
   (Inhalt binär, beginnt mit `BXML`), Endungen `img`, `lng`, `script`, `xml`.
-- Namen sind innerhalb einer Datei eindeutig [UNBESTÄTIGT: nicht geprüft]; doppelte Namen soll ein
-  Leser melden und den ersten Eintrag verwenden.
+- Namen sind in allen 18 Proben eindeutig, auch ohne Beachtung der Groß-/Kleinschreibung (geprüft,
+  v1.1). Doppelte Namen soll ein Leser melden und den ersten Eintrag verwenden; der Vergleich erfolgt
+  **ohne** Beachtung der Groß-/Kleinschreibung, wie bei allen Namen im Skin.
+
+**Art der Ressource nach Endung (v1.1, an allen 18 Proben belegt; Endung ohne Beachtung der
+Groß-/Kleinschreibung, Datenanfang zur Kontrolle):**
+
+| Variante | Endung | Datenanfang | Art (ACS5-Typ bei Umwandlung) |
+|---|---|---|---|
+| A, B | `.myimg` | `MySknImg` / `ASEIMG32` | Bild (1) |
+| ACS4 | `.img` | `ACLIMG32` | Bild (1) |
+| ACS4 | `.imgset` | `BXML` | Bildsatz (2) |
+| A, B | `.xml` | `<?xml` | Layout/Schema (3) |
+| ACS4 | `.xml` | `BXML` | Layout/Schema (3) |
+| A, B | `.ttf` | `00 01 00 00` | Schrift (4) |
+| ACS4 | `.lng` | `FF FE [` | Sprache (6) |
+| ACS4 | `.script` | `FSXMLBIN` | Skript (7) |
+| A | `.ini` (`main.ini`) | `FF FE [` | Einstellungen des alten Skins, UTF-16-INI [UNBESTÄTIGT: Inhalt] |
+| A | `.txt` (`info.txt`) | `FF FE` | Infotext, UTF-16 |
+| A, B | `.bmp` (`preview`, `menu`, `MenuImages`, `trayicons`, `imglist`) | `BM` | Windows-Bitmap für Vorschau/Menü-/Tray-Symbole [UNBESTÄTIGT: Verwendung] |
+
+Einträge der letzten drei Zeilen haben keinen ACS5-Typ: Beim Umwandeln nach ACS5 werden sie **mit
+Warnung weggelassen** (kein Fehler), bis ihre Verwendung geklärt ist.
 
 ## 7. Schreiben
 Nicht erforderlich: JamPlayer und sein Skin-Editor schreiben nur ACS5. Ältere Container werden nur

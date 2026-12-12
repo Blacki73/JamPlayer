@@ -524,3 +524,21 @@ Tests:      52 Integrationstests + 1 Doctest, synthetische Daten im Testcode (ei
             make ci grün. BUGS.md gelesen; keine neuen Fehler gefunden.
 Offen:      Semantik (Interpreter, Elementklassen) → jam-skin-engine; lokaler
             Kompatibilitätstest mit Katalog-Skins durch das Spec-Team (skin-dump --verify).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4: Zusammenführung, Kompatibilitätstest, Antworten auf Rückfragen · Spec-Team
+----------------------------------------------------------------------
+Lösung:     phase-4-skin-format in phase-4-skin-spec gemergt (Konflikte nur Anhänge in Makefile
+            und Protokoll). Neues Ziel make skin-compat (skin-dump --verify über fremde Skins,
+            nur lokal). Ergebnis: 22/26 fehlerfrei; 4 Fehler = ACS2-v3-Layouts als XML-Fragmente
+            mit mehreren Elementen oberster Ebene (Lücke der Spec, nicht der Umsetzung).
+            21 Rückfragen beantwortet (docs/cleanroom/rueckfragen.md), Specs auf v1.1 ergänzt:
+            skin-binary-xml.md §4 (Fragmente), skin-container-acs3-acs4.md §6 (Überlauf →
+            überspringen, Namensvergleich, verbindliche Endungstabelle), skin-image-formats.md §5.
+Korrektur:  Die Stichprobe umfasst 26 Katalog-Skins (ACS2 5, ACS3 11, ACS4 7, ACS5 3), nicht 28
+            wie im Eintrag „Spec: Skin-Container“ vom 2026-12-11 und im damaligen Bericht genannt.
+Cleanroom:  Der Implementierungsagent hat für eigene synthetische Testdateien kurz das
+            Sitzungs-Scratchpad benutzt, das auch die Analyseskripte des Spec-Teams enthält; laut
+            seinem Bericht ohne diese zu lesen oder aufzulisten. Künftig erhält er ein eigenes
+            Arbeitsverzeichnis (target/ im Worktree) und das Scratchpad ausdrücklich verboten.
+Tests:      make ci grün (168 Tests).

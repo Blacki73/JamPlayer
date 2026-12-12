@@ -87,10 +87,18 @@ Art & 2:  var c; c × Element
 Der Rumpf muss genau R Bytes umfassen und die Namenstabelle genau bis zum Dateiende reichen.
 Sonst ist die Ressource fehlerhaft.
 
-## 4. Text-XML (ACS3)
+## 4. Text-XML (ACS3, ACS2)
 Normales XML 1.0 mit Deklaration `<?xml version="1.0" encoding="utf-8"?>`, Einrückung mit
 Tabulatoren. Leerraum zwischen Elementen ist bedeutungslos. Umwandlung in das Datenmodell:
 Elemente, Attribute und Text übernehmen. Text, der nur aus Leerraum besteht, wird verworfen.
+
+**Fragmente (v1.1, 2026-12-12):** Die Layout-Dateien in ACS2 Version 3 (`MainLayout.xml`,
+`PlaylistLayout.xml`) haben **mehrere Elemente auf oberster Ebene** und kein gemeinsames
+Wurzelelement, z. B. mehrere `<item Align="top" Level="0" Control="…"/>` hintereinander. Ein Leser
+muss daher allgemein eine **Liste** von Elementen oberster Ebene liefern. ACS3 und alle BXML/SXML
+der Stichprobe haben genau eines. Mehrere Elemente oberster Ebene sind bei Text-XML gültig; bei
+BXML/SXML wurden sie nicht beobachtet und sollen mit Warnung gelesen werden (SXML kodiert die
+Anzahl w ohnehin).
 
 ## 5. Wurzelelemente (beobachtet)
 | Ressource | Wurzel |

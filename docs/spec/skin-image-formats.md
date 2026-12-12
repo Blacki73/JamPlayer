@@ -142,6 +142,9 @@ Beide haben denselben festen Kopf von 70 Bytes:
 
 - **ASEIMG32:** Danach folgen genau n Bytes, ein Wert pro Einzelbild (1 oder 2), wie bei `fram`.
 - **MySknImg:** Danach folgt nichts.
+- Überzählige Bytes kamen in keiner Probe vor; ein Leser soll sie **mit Warnung ignorieren** (v1.1).
+- Ausrichtung war in allen Proben 0 oder 1, n immer ≥ 1. Andere Werte: Warnung, Behandlung wie
+  „nebeneinander“ bzw. n = 1 (v1.1).
 - Ränder B fehlen in beiden alten Formaten; beim Umwandeln nach ACLIMG32 werden sie 0.
 
 ## 6. Umwandlung in ACLIMG32 (für ACS3 → ACS5)
