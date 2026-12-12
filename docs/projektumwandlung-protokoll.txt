@@ -972,3 +972,16 @@ Tests:      neu scrollbar_orientation_and_offsets (Orientation-Vorgabe, Offsets 
             ohne Offsets). 82 Integrationstests + 1 Doctest. make ci grün. make skin-compat nicht
             ausgeführt. BUGS.md gelesen; keine neuen Fehler.
 
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Gegenprobe v0.4 bestanden · Rolle Spec-Team
+----------------------------------------------------------------------
+Lösung:     6da946a per Fast-Forward übernommen. make skin-compat: 28/28 Prüfung und
+            Rundreise.
+Gegenprobe: Mit skin-dump --write-acs5 umgewandelte Skins in AIMP 5.40 angewendet.
+            - Obsidian AIO (ACS3 B): Pixelvergleich mit der AIMP-eigenen Umwandlung,
+              0 Pixel verschieden.
+            - EuphoriaLux_NY (ACS4): gleich (Gegenprobe v0.2).
+            Die Umwandlung der Stufen 2 und 4 ist damit für beide Proben bestätigt. Stufe 1
+            ist als Entwurf skin-legacy-aimp2.md v0.1 offen.
+            BUGS.md gelesen; keine neuen Fehler.
