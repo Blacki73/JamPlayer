@@ -72,3 +72,14 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 | 25 | 2026-12-12 | `skin-migration.md` §4.7 | Sind `RegisterInMenu = True` und `PreventExceedScreenEdges="1"` (Stufe 2) Umwandlungsregeln oder AIMP-Vorgaben nach §6.2? Gleiches für `AllowColoration="1"`/`ID=""`. | `RegisterInMenu`/`PreventExceedScreenEdges` werden **nicht** ergänzt (wie §6.2). `AllowColoration="1"` und `ID=""` werden nur ergänzt, wenn sie fehlen. Listen-Stile (§4.7, [UNBESTÄTIGT]) und `StyleTreeList` nicht umgesetzt. |
 | 26 | 2026-12-12 | `skin-migration.md` §4.5 | Ist `Shadow/Color` immer eine Unter-Eigenschaft `Color` mit `value`? Fehlt `ColorAlpha`, gilt A = 255? | Ja, beides; `ColorAlpha` wird nur entfernt, wenn `Color` vorhanden ist. Andere Farbschreibweisen (kompakte Schrift `Name,Farbe,…`, `ShadowColor`) bleiben unverändert. |
 | 27 | 2026-12-12 | `skin-migration.md` §2 | Typ 8 (`info.txt`) gibt es nur bei Stufe 1. Was geschieht mit `.ini`/`.txt` in Stufe 2/4? BMP: Typ 5 auch in Stufe 2/4? | `.ini`/`.txt` werden wie bisher beim Schreiben mit Warnung weggelassen; BMP (Endung oder Datenanfang) wird in Stufe 2/4 Typ 5 (`ResourceKind::Bitmap`). |
+
+### Antworten des Spec-Teams zu 22–27 (`skin-migration.md` v0.2, §7a)
+
+| # | Antwort | Codeänderung | Umsetzung |
+|---|---|---|---|
+| 22 | Jede Verknüpfung mit `SourcePin="Scrolling"` wird `Viewport`, ohne Bedingung (§4.6). | ja | umgesetzt (siehe Protokoll v0.2) |
+| 23 | `AllowedForms` mit `value="X" default="X"` und Kindelement `<form name="X"/>` (§4.6). | ja | umgesetzt (siehe Protokoll v0.2) |
+| 24 | Übergangslösung gilt; Bildsätze bleiben unverändert. | nein | beantwortet, keine Änderung nötig |
+| 25 | Übergangslösung gilt (`RegisterInMenu`/`PreventExceedScreenEdges` sind Vorgaben nach §6.2). | nein | beantwortet, keine Änderung nötig |
+| 26 | Übergangslösung gilt. | nein | beantwortet, keine Änderung nötig |
+| 27 | `.ini`/`.txt` nur bei Stufe 1; Weglassen mit Warnung bleibt; BMP in allen Stufen Typ 5. | nein | beantwortet, keine Änderung nötig |

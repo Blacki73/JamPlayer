@@ -253,8 +253,8 @@ fn classes_and_clip_children() {
     assert_eq!(lbl[1].get_attr("SourcePin"), Some("Time"));
     assert_eq!(
         lbl[2].get_attr("SourcePin"),
-        Some("Scrolling"),
-        "Quelle keine Playlist"
+        Some("Viewport"),
+        "v0.2: ohne Bedingung an die Quelle"
     );
     // ClipChildren
     let clip = |n: &str| {
@@ -286,20 +286,35 @@ fn classes_and_clip_children() {
         ]
     );
     // Umbenennungen und Farben
-    let c7 = find(&d, "C7").unwrap();
+    // v0.2: AllowedForms mit default und Kindelement form
+    let af = prop(find(&d, "C7").unwrap(), "AllowedForms").unwrap();
     assert_eq!(
-        prop(c7, "AllowedForms").unwrap().get_attr("value"),
-        Some("F1")
+        af.attributes,
+        vec![
+            ("name".to_owned(), "AllowedForms".to_owned()),
+            ("value".into(), "F1".into()),
+            ("default".into(), "F1".into())
+        ]
     );
+    assert_eq!(af.children, vec![Element::new("form").attr("name", "F1")]);
+    assert!(write_text_xml(af).contains("default=\"F1\">\r\n\t<form name=\"F1\"/>\r\n</property>"));
+    // v0.2: PopupMenu bleibt bei Stufe 4
     let sp = find(&d, "Sp").unwrap();
     assert_eq!(
         props(sp),
         vec![
             ("PeakColumnsSegmentation".to_owned(), "2".to_owned()),
+            ("PopupMenu".into(), "pm".into()),
             ("Color".into(), "-23458".into()),
             ("PeakColor".into(), "4294967295".into())
         ]
     );
+    // … und entfällt bei Stufe 2
+    let mut s2 = s.clone();
+    s2.format = ContainerFormat::Acs3B;
+    let d2 = doc(&migrate_skin(&s2).unwrap().skin, "Main");
+    assert!(prop(find(&d2, "Sp").unwrap(), "PopupMenu").is_none());
+    assert!(prop(find(&d2, "Sp").unwrap(), "PeakColumnsSegmentation").is_some());
     let eq = find(&d, "Eq").unwrap();
     assert_eq!(
         prop(eq, "ColorCurve").unwrap().get_attr("value"),
@@ -615,4 +630,73 @@ fn broken_resources_are_kept() {
     // Text-XML-Ausgabe ist wieder lesbar
     let t = write_text_xml(&Element::new("a").attr("b", "c"));
     assert_eq!(read_text_xml(&t).unwrap().roots.len(), 1);
+}
+
+/// §4.7 (v0.2): Abschnitt `misc` nur mit vorhandenen Ressourcen, nur wenn er fehlt.
+#[test]
+fn schema_misc_section() {
+    let bmp = bmp32(1, 1);
+    let res = |schema: &str, extra: bool| {
+        let mut v = vec![
+            (ResourceKind::Layout, "Schema.xml", xml(schema)),
+            (ResourceKind::Image, "FloatArrow.img", ase(1, 0, 0)),
+            (ResourceKind::Unclassified, "trayicons.bmp", bmp.clone()),
+        ];
+        if extra {
+            v.push((ResourceKind::Image, "FLOATARROWVERT", ase(1, 0, 0)));
+        }
+        v
+    };
+    let misc_of = |s: &Skin| {
+        let m = migrate_skin(s).unwrap();
+        let sc = doc(&m.skin, "Schema");
+        let props = sc.children_named("properties").next().unwrap().clone();
+        props
+    };
+    // ohne misc: am Ende von properties ergänzt, FloatArrowVert fehlt
+    let s = skin_of(
+        ContainerFormat::Acs4,
+        res(r#"<skin><properties><menu/></properties></skin>"#, false),
+    );
+    let p = misc_of(&s);
+    assert_eq!(p.children.len(), 2);
+    assert_eq!(p.children[0].name, "menu");
+    assert_eq!(
+        p.children[1],
+        Element::new("misc")
+            .child(
+                Element::new("property")
+                    .attr("name", "FloatArrow")
+                    .attr("value", "FloatArrow")
+            )
+            .child(
+                Element::new("property")
+                    .attr("name", "TrayIcons")
+                    .attr("value", "TrayIcons")
+            )
+    );
+    // alle drei vorhanden (Groß-/Kleinschreibung egal), Stufe 2
+    let mut s = skin_of(
+        ContainerFormat::Acs3B,
+        res(r#"<skin><properties/></skin>"#, true),
+    );
+    let names: Vec<_> = misc_of(&s).children[0]
+        .children
+        .iter()
+        .map(|c| c.get_attr("name").unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["FloatArrow", "FloatArrowVert", "TrayIcons"]);
+    // vorhandenes misc bleibt unverändert
+    s.resources[0].data =
+        xml(r#"<skin><properties><misc><property name="X" value="Y"/></misc></properties></skin>"#);
+    let p = misc_of(&s);
+    assert_eq!(p.children.len(), 1);
+    assert_eq!(p.children[0].children.len(), 1);
+    // ohne passende Ressourcen kein misc; Schema ohne properties bleibt ohne
+    let s = skin_of(
+        ContainerFormat::Acs4,
+        vec![(ResourceKind::Layout, "Schema.xml", xml("<skin/>"))],
+    );
+    let m = migrate_skin(&s).unwrap();
+    assert!(doc(&m.skin, "Schema").children.is_empty());
 }

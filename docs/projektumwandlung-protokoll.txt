@@ -850,3 +850,28 @@ Hinweis:    Mein Auftrag an das Implementierungs-Team erlaubte fälschlich, frem
             unverändert.
 Offen:      Umsetzung v0.2; danach Gegenprobe mit EuphoriaLux_NY (ACS4) und Obsidian AIO
             (ACS3 B). BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: skin-migration.md v0.2 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-migration.md v0.2) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins gelesen (Koordinator hat den
+            gegenteiligen Hinweis zurückgenommen); Testdaten synthetisch, eigene Dateien nur
+            unter target/.
+Zweck:      Ergebnisse der Gegenprobe (§7b: Playlist nicht eingedockt) und Antworten 22–27 (§7a)
+            umsetzen.
+Lösung:     migrate:
+            - §4.6 AllowedForms: value="X" default="X" mit Kindelement <form name="X"/>
+              (default und form nur, wenn sie fehlen).
+            - §4.6 SourcePin="Scrolling" → "Viewport" bei jeder Verknüpfung (Klassen-
+              Nachschlagetabelle entfernt).
+            - §4.6 SpectrumDisplay.PopupMenu entfällt nur bei Stufe 2.
+            - §4.7 misc: fehlt der Abschnitt, wird er am Ende von properties ergänzt, nur mit
+              FloatArrow/FloatArrowVert/TrayIcons, deren Ressource vorhanden ist (Skin::resolve:
+              ohne Endung, ohne Groß-/Kleinschreibung); ohne passende Ressource kein misc.
+            rueckfragen.md: 22–27 als beantwortet markiert (Antworttabelle).
+Komponent.: crates/jam-skin-format (src/migrate.rs, tests/migrate.rs), rueckfragen.md, Protokoll.
+Tests:      classes_and_clip_children angepasst (AllowedForms mit form, Scrolling ohne Bedingung,
+            PopupMenu Stufe 4 bleibt / Stufe 2 entfällt); neu schema_misc_section. 79
+            Integrationstests + 1 Doctest. make ci grün. make skin-compat nicht ausgeführt.
+            BUGS.md gelesen; keine neuen Fehler.

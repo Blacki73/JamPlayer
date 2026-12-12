@@ -1,6 +1,6 @@
 //! Umwandlung alter Skins (ACS3 Variante B, ACS4) in das ACS5-Modell.
 //!
-//! Grundlage: `docs/spec/skin-migration.md` v0.1. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
+//! Grundlage: `docs/spec/skin-migration.md` v0.2. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
 //! (Namen ohne Endung, Typen, Sortierung, Verweise), §3 (Dokumente als Text-XML), §4.1–§4.7
 //! (Regeln für Layout- und Schema-Dokumente, ohne die [UNBESTÄTIGT]-Teile) und §5 (Bilder nach
 //! ACLIMG32). AIMP-eigene Ergänzungen und Vorgabewerte (§6) werden **nicht** eingefügt.
@@ -74,8 +74,6 @@ struct Ctx<'a> {
     skin: &'a Skin,
     /// Originalname (klein) → Bildinfo.
     images: HashMap<String, ImageInfo>,
-    /// Objektname (klein) → Klasse (vor der Umwandlung).
-    classes: HashMap<String, String>,
     /// Originalname (klein) → Name ohne Endung, nur wo verschieden.
     refs: HashMap<String, String>,
     warnings: Vec<Warning>,
@@ -113,7 +111,6 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
         stage,
         skin,
         images: HashMap::new(),
-        classes: HashMap::new(),
         refs: HashMap::new(),
         warnings: Vec::new(),
         resource: String::new(),
@@ -143,12 +140,7 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
             continue;
         }
         match read_any(&r.data) {
-            Ok((_, doc)) => {
-                for root in &doc.roots {
-                    collect_classes(root, &mut ctx.classes);
-                }
-                docs.push(Some(doc.roots));
-            }
+            Ok((_, doc)) => docs.push(Some(doc.roots)),
             Err(e) => {
                 ctx.warnings.push(Warning::new(
                     Some(&r.name),
@@ -232,15 +224,6 @@ fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
             ));
             r.data.clone()
         }
-    }
-}
-
-fn collect_classes(el: &Element, map: &mut HashMap<String, String>) {
-    if let (Some(n), Some(c)) = (el.get_attr("name"), el.get_attr("class")) {
-        map.entry(n.to_lowercase()).or_insert_with(|| c.to_owned());
-    }
-    for c in &el.children {
-        collect_classes(c, map);
     }
 }
 
@@ -357,7 +340,7 @@ fn walk(el: &mut Element, ctx: &mut Ctx<'_>) {
         }
     }
     if el.name == "link" {
-        migrate_link(el, ctx);
+        migrate_link(el);
     }
     if let Some(name) = prop_name(el).map(str::to_owned) {
         if is(&name, "Shadow") {
@@ -380,8 +363,11 @@ fn walk(el: &mut Element, ctx: &mut Ctx<'_>) {
 }
 
 /// §4.6: Binding-Quelle `prvSleepTime` → `prvScheduler`; `SourcePin="Scrolling"` →
-/// `"Viewport"`, wenn die Quelle ein Objekt der Klasse `Playlist` oder `PlaylistTabs*` ist.
-fn migrate_link(el: &mut Element, ctx: &Ctx<'_>) {
+/// `"Viewport"` bei jeder Verknüpfung (v0.2).
+fn migrate_link(el: &mut Element) {
+    if el.get_attr("SourcePin").is_some_and(|p| is(p, "Scrolling")) {
+        rename_attr_value(el, "SourcePin", "Viewport");
+    }
     let Some(src) = el.get_attr("Source").map(str::to_owned) else {
         return;
     };
@@ -395,12 +381,6 @@ fn migrate_link(el: &mut Element, ctx: &Ctx<'_>) {
             None => "prvScheduler".to_owned(),
         };
         rename_attr_value(el, "Source", &new);
-    }
-    if el.get_attr("SourcePin").is_some_and(|p| is(p, "Scrolling")) {
-        let class = ctx.classes.get(&src.to_lowercase()).map(String::as_str);
-        if class.is_some_and(|c| is(c, "Playlist") || c.starts_with("PlaylistTabs")) {
-            rename_attr_value(el, "SourcePin", "Viewport");
-        }
     }
 }
 
@@ -452,8 +432,11 @@ fn migrate_object(obj: &mut Element, ctx: &mut Ctx<'_>) {
     if is(c, "SpectrumDisplay") && properties(obj).is_some() {
         let p = properties_mut(obj);
         rename_prop(p, "PeakSegmentation", "PeakColumnsSegmentation");
-        if let Some(i) = find_prop(p, "PopupMenu") {
-            p.children.remove(i);
+        // v0.2: `PopupMenu` entfällt nur bei Stufe 2.
+        if ctx.stage == 2 {
+            if let Some(i) = find_prop(p, "PopupMenu") {
+                p.children.remove(i);
+            }
         }
         convert_prop_color(p, "Color");
         convert_prop_color(p, "PeakColor");
@@ -464,7 +447,18 @@ fn migrate_object(obj: &mut Element, ctx: &mut Ctx<'_>) {
         convert_prop_color(p, "ColorPreamp");
     }
     if is(c, "LayoutDockSite") && has_prop(obj, "ControlName") {
-        rename_prop(properties_mut(obj), "ControlName", "AllowedForms");
+        // v0.2: `<property name="AllowedForms" value="X" default="X"><form name="X"/></property>`
+        let p = properties_mut(obj);
+        rename_prop(p, "ControlName", "AllowedForms");
+        if let Some(i) = find_prop(p, "AllowedForms") {
+            let af = &mut p.children[i];
+            if let Some(x) = af.get_attr("value").map(str::to_owned) {
+                add_attr_if_missing(af, "default", &x);
+                if !af.children.iter().any(|c| c.name == "form") {
+                    af.children.push(Element::new("form").attr("name", x));
+                }
+            }
+        }
     }
     // §4.3 FramesPerState (nur Stufe 2)
     if ctx.stage == 2 && (is(c, "Button") || is(c, "Switch")) && !has_prop(obj, "FramesPerState") {
@@ -586,6 +580,33 @@ fn migrate_schema_root(root: &mut Element, ctx: &mut Ctx<'_>) {
         add_attr_if_missing(root, "ID", "");
     }
     schema_renames(root);
+    add_misc(root, ctx);
+}
+
+/// Einträge des Schema-Abschnitts `misc` (§4.7, v0.2): Name = Wert = Ressourcenname.
+const MISC_ENTRIES: [&str; 3] = ["FloatArrow", "FloatArrowVert", "TrayIcons"];
+
+/// §4.7 (v0.2): Fehlt `misc`, wird er am Ende von `properties` ergänzt, nur mit Einträgen, deren
+/// Ressource im Skin vorhanden ist (ohne Endung, ohne Groß-/Kleinschreibung).
+fn add_misc(root: &mut Element, ctx: &Ctx<'_>) {
+    let entries: Vec<Element> = MISC_ENTRIES
+        .iter()
+        .filter(|n| ctx.skin.resolve(None, n).is_some())
+        .map(|n| new_prop(n, n))
+        .collect();
+    if entries.is_empty() {
+        return;
+    }
+    let props = properties_mut(root);
+    let has_misc = props
+        .children
+        .iter()
+        .any(|c| is(&c.name, "misc") || prop_name(c).is_some_and(|n| is(n, "misc")));
+    if !has_misc {
+        let mut misc = Element::new("misc");
+        misc.children = entries;
+        props.children.push(misc);
+    }
 }
 
 fn schema_renames(el: &mut Element) {
