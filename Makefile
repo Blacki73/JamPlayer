@@ -71,3 +71,15 @@ appimage: dist-build
 
 dist: deb appimage
 	cd dist && sha256sum *.deb *.AppImage > SHA256SUMS && cat SHA256SUMS
+
+# Lokaler Kompatibilitätstest des Skin-Lesers gegen fremde Skins (nur lokal, nicht in ci):
+#   make skin-compat SKINS=/pfad/zu/testdata/thirdparty/skins
+SKINS ?= testdata/thirdparty/skins
+.PHONY: skin-compat
+skin-compat:
+	cargo build --release -p jam-skin-format --example skin-dump
+	@find "$(SKINS)" -type f -iname '*.acs[2345]' -print0 | sort -z | \
+	  { ok=0; bad=0; while IFS= read -r -d '' f; do \
+	    if target/release/examples/skin-dump "$$f" --verify > /dev/null 2>&1; then ok=$$((ok+1)); \
+	    else bad=$$((bad+1)); echo "FEHLER: $$f"; fi; done; \
+	    echo "skin-compat: $$ok ok, $$bad fehlerhaft"; [ $$bad -eq 0 ]; }
