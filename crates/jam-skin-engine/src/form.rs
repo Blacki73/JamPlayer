@@ -12,6 +12,7 @@ use crate::expr::ExprValue;
 use crate::props;
 use crate::providers::{Binding, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
+use crate::reststate::{PinSource, RestState};
 use crate::EngineError;
 
 /// Art eines Objekts.
@@ -202,6 +203,10 @@ pub struct Form {
     form_props: Vec<Element>,
     /// `layout`-Attribute `AllowResizeByWidth`/`ByHeight`.
     allow_resize: (bool, bool),
+    /// Eingebaute Quellen (Vorgabe: Ruhezustand, `skin-data-providers.md` §10).
+    pin_source: Arc<dyn PinSource>,
+    /// Namen der Formulare (Schema und dieses Formular) für `<Formular>.Pin`.
+    form_names: Vec<String>,
 }
 
 /// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
@@ -248,6 +253,15 @@ impl Form {
             }
             None => Default::default(),
         };
+        let mut form_names = vec![res.name.clone()];
+        if let Some(sc) = &schema {
+            form_names.extend(
+                sc.children_named("forms")
+                    .flat_map(|f| f.children_named("form"))
+                    .filter_map(|f| f.get_attr("name"))
+                    .map(str::to_owned),
+            );
+        }
         let mut form = Form {
             name: res.name.clone(),
             nodes: Vec::new(),
@@ -257,6 +271,8 @@ impl Form {
             providers,
             form_props,
             allow_resize: (true, true),
+            pin_source: Arc::new(RestState::default()),
+            form_names,
         };
         let layout = doc
             .roots
@@ -332,21 +348,46 @@ impl Form {
         }
     }
 
-    /// Wert eines Pins: zuerst Provider des Skins, dann Objekte des Formulars (Pin
-    /// `Visibility`, §7.5) [UNBESTÄTIGT, Rückfrage 48: Vorrang bei Namensgleichheit].
+    /// Ersetzt die eingebauten Quellen (Vorgabe: [`RestState`]) und wertet die Bindings neu
+    /// aus.
+    pub fn set_pin_source(&mut self, source: Arc<dyn PinSource>) {
+        self.pin_source = source;
+        self.refresh_bindings();
+    }
+
+    /// Eingebaute Quellen.
+    pub fn pin_source(&self) -> &Arc<dyn PinSource> {
+        &self.pin_source
+    }
+
+    /// Wert eines Pins. Reihenfolge: Provider des Skins, eingebaute Quellen, Formulare, Objekte
+    /// des Formulars (`Visibility` aus der Engine, §7.5; sonst [`PinSource::object_pin`])
+    /// [UNBESTÄTIGT, Rückfragen 48 und 50: Vorrang bei Namensgleichheit].
     fn source_value(&self, source: &str, pin: &str, snapshot: &[bool]) -> Option<ExprValue> {
         if let Some(v) = self.providers.pin_value(source, pin) {
             return Some(v);
         }
-        if !pin.eq_ignore_ascii_case("Visibility") {
-            return None;
+        if let Some(v) = self.pin_source.builtin(source, pin) {
+            return Some(v);
+        }
+        if self
+            .form_names
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(source))
+        {
+            if let Some(v) = self.pin_source.form_pin(source, pin) {
+                return Some(v);
+            }
         }
         let k = self.nodes.iter().position(|n| {
             n.name
                 .as_deref()
                 .is_some_and(|x| x.eq_ignore_ascii_case(source))
         })?;
-        Some(ExprValue::Int(i64::from(snapshot[k])))
+        if pin.eq_ignore_ascii_case("Visibility") {
+            return Some(ExprValue::Int(i64::from(snapshot[k])));
+        }
+        self.pin_source.object_pin(source, pin)
     }
 
     /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.

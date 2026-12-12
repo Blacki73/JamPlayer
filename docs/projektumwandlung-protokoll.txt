@@ -1214,3 +1214,35 @@ Vergleich:  Fantasy 0,063 % (Ziel erreicht), Pandemic 0,07 % (mit Randmaske). Bl
             sind bei uns sichtbar, in AIMP nicht.
 Spec:       skin-data-providers.md v0.3 §10 (Werte im Ruhezustand), skin-layout.md v0.6
             (§7.2 nutzt §10, Testfall 11).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2d: Ruhezustand eingebauter Quellen · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-data-providers.md v0.3 §10,
+            skin-layout.md v0.6 §7.2) und docs/cleanroom/rueckfragen.md. Keine fremden Skins,
+            keine Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl5 ab e6631bc.
+Lösung:     jam-skin-engine:
+            - reststate.rs (neu): Schnittstelle PinSource (eingebaute Quellen, Formular-Pins,
+              Objekt-Pins außer Visibility) und RestState als austauschbare Tabelle mit den
+              Werten aus §10: prvPlayerState.State/TrackBuffering,
+              prvPlayingFileInfo.CoverArt/MarkAvailable/WaveformEnabled,
+              prvScheduler.State/DisplayValue/Time, State der fünf Aktionen = 0,
+              acPlayerRadioCapture/acPlayerStopAtEnd.Action = 0; Formular: Maximize 0, Active 1,
+              Visible 1; Objekt: IsActive 0. Groß-/Kleinschreibung egal.
+            - form.rs: Quellen in der Reihenfolge Provider des Skins → PinSource.builtin →
+              Formular (Namen aus dem Schema und das gerenderte Formular) → Objekte
+              (Visibility aus der Engine, sonst PinSource.object_pin). Form::set_pin_source
+              ersetzt die Tabelle (später echte Provider) und wertet die Bindings neu aus.
+              Quellen ohne Eintrag bleiben bei der Übergangslösung §7.2 (sichtbar, Warnung).
+            Rückfrage 50 in rueckfragen.md.
+Abweichung: keine über Rückfrage 50 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/reststate.rs, src/form.rs, src/lib.rs,
+            tests/reststate.rs, tests/resources.rs), rueckfragen.md, Protokoll.
+Tests:      tests/reststate.rs (3): Testfall 11 (State → unsichtbar, NOT Value → sichtbar,
+            X.IsActive → unsichtbar), weitere Tabelleneinträge inkl. Formular-Pins, Austausch
+            der Tabelle. In tests/resources.rs ist die Beispielquelle für „nicht angeboten“
+            jetzt prvSleepTime.Time statt prvPlayerState.State (hat jetzt einen Wert).
+            jam-skin-engine 33 Tests, Workspace 240. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.

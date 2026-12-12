@@ -792,7 +792,7 @@ fn visibility_sources() {
             // nicht angebotene Quelle: sichtbar (Übergangslösung §7.2), auch wenn Visible=False
             top(
                 "Unknown",
-                vec![binding("prvPlayerState", "State", "Visibility", "Value=1")],
+                vec![binding("prvSleepTime", "Time", "Visibility", "Value=1")],
             ),
             // fehlerhafter Ausdruck: Verknüpfung ohne Ausdruck (Wert 2 → sichtbar)
             top(
@@ -818,10 +818,7 @@ fn visibility_sources() {
     assert!(vis("Broken"));
     assert!(!vis("Hidden"));
     let w = f.warnings();
-    assert!(
-        w.iter().any(|w| w.contains("prvPlayerState.State")),
-        "{w:?}"
-    );
+    assert!(w.iter().any(|w| w.contains("prvSleepTime.Time")), "{w:?}");
     assert!(w.iter().any(|w| w.contains("Value +")), "{w:?}");
     assert_eq!(f.min_size(), (10, 40));
 }

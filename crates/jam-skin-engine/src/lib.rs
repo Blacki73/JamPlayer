@@ -23,6 +23,7 @@ mod form;
 mod props;
 pub mod providers;
 pub mod resources;
+pub mod reststate;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
@@ -34,6 +35,7 @@ pub use resources::{
     ColorRef, FontSpec, FontStyle, ResolvedTexture, ResourceClass, ResourceEntry, Resources,
     ShadowSpec, TextureRef,
 };
+pub use reststate::{PinSource, RestState};
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
