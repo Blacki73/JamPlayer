@@ -5,9 +5,13 @@ use super::{
     SkinImage,
 };
 use crate::bytes::Reader;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Warning};
 
-pub(super) fn read(data: &[u8], format: ImageFormat) -> Result<SkinImage> {
+pub(super) fn read(
+    data: &[u8],
+    format: ImageFormat,
+    warnings: &mut Vec<Warning>,
+) -> Result<SkinImage> {
     let ctx = match format {
         ImageFormat::Aseimg32 => "ASEIMG32",
         _ => "MySknImg",
@@ -47,10 +51,14 @@ pub(super) fn read(data: &[u8], format: ImageFormat) -> Result<SkinImage> {
         ImageFormat::Aseimg32 => r.bytes(n as usize).map_err(|e| e.within(ctx))?.to_vec(),
         _ => vec![0; n as usize],
     };
+    // Überzählige Bytes: mit Warnung ignorieren (Spec §5, v1.1).
     if !r.is_empty() {
-        return Err(Error::invalid(
-            ctx,
-            format!("{} überzählige Bytes am Ende", r.remaining()),
+        warnings.push(Warning::new(
+            None,
+            format!(
+                "{ctx}: {} überzählige Bytes am Ende ignoriert",
+                r.remaining()
+            ),
         ));
     }
     Ok(SkinImage {

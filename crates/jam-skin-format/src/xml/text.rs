@@ -3,7 +3,7 @@
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
-use super::{Element, MAX_DEPTH};
+use super::{Element, XmlDocument, MAX_DEPTH};
 use crate::error::{Error, Result};
 
 fn xml_err(reader: &Reader<&[u8]>, msg: impl std::fmt::Display) -> Error {
@@ -28,22 +28,11 @@ fn start_element(reader: &Reader<&[u8]>, s: &BytesStart<'_>) -> Result<Element> 
     Ok(el)
 }
 
-fn close(
-    stack: &mut [(Element, String)],
-    root: &mut Option<Element>,
-    el: Element,
-    reader: &Reader<&[u8]>,
-) -> Result<()> {
+fn close(stack: &mut [(Element, String)], roots: &mut Vec<Element>, el: Element) {
     match stack.last_mut() {
         Some((parent, _)) => parent.children.push(el),
-        None => {
-            if root.is_some() {
-                return Err(xml_err(reader, "mehr als ein Wurzelelement"));
-            }
-            *root = Some(el);
-        }
+        None => roots.push(el),
     }
-    Ok(())
 }
 
 /// Text, der nur aus Leerraum besteht, wird verworfen (Spec §4).
@@ -56,15 +45,17 @@ fn finish(mut el: Element, text: String) -> Element {
 
 /// Liest ein Text-XML-Dokument in das Datenmodell.
 ///
-/// Genau ein Wurzelelement; Kommentare, Verarbeitungsanweisungen und die Deklaration werden
-/// ignoriert. Text aus reinem Leerraum wird verworfen, sonstiger Text unverändert übernommen.
-pub fn read_text_xml(text: &str) -> Result<Element> {
+/// Liefert die Liste der Elemente oberster Ebene: ACS3 hat genau eines, die Layouts in ACS2
+/// Version 3 mehrere (Fragmente, Spec §4 v1.1; gültig, keine Warnung). Mindestens ein Element ist
+/// erforderlich. Kommentare, Verarbeitungsanweisungen und die Deklaration werden ignoriert. Text
+/// aus reinem Leerraum wird verworfen, sonstiger Text unverändert übernommen.
+pub fn read_text_xml(text: &str) -> Result<XmlDocument> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut reader = Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     // Stapel aus (Element, gesammelter Text)
     let mut stack: Vec<(Element, String)> = Vec::new();
-    let mut root: Option<Element> = None;
+    let mut roots: Vec<Element> = Vec::new();
 
     loop {
         let ev = reader.read_event().map_err(|e| xml_err(&reader, e))?;
@@ -76,21 +67,18 @@ pub fn read_text_xml(text: &str) -> Result<Element> {
                         format!("Verschachtelung tiefer als {MAX_DEPTH} Ebenen"),
                     ));
                 }
-                if stack.is_empty() && root.is_some() {
-                    return Err(xml_err(&reader, "mehr als ein Wurzelelement"));
-                }
                 let el = start_element(&reader, &s)?;
                 stack.push((el, String::new()));
             }
             Event::Empty(s) => {
                 let el = start_element(&reader, &s)?;
-                close(&mut stack, &mut root, el, &reader)?;
+                close(&mut stack, &mut roots, el);
             }
             Event::End(_) => {
                 let (el, t) = stack
                     .pop()
                     .ok_or_else(|| xml_err(&reader, "End-Tag ohne Start-Tag"))?;
-                close(&mut stack, &mut root, finish(el, t), &reader)?;
+                close(&mut stack, &mut roots, finish(el, t));
             }
             Event::Text(t) => {
                 let s = t.xml10_content();
@@ -134,7 +122,13 @@ pub fn read_text_xml(text: &str) -> Result<Element> {
             "Dokument endet vor dem Schließen aller Elemente",
         ));
     }
-    root.ok_or_else(|| Error::invalid("Text-XML", "kein Wurzelelement"))
+    if roots.is_empty() {
+        return Err(Error::invalid("Text-XML", "kein Element"));
+    }
+    Ok(XmlDocument {
+        roots,
+        warnings: Vec::new(),
+    })
 }
 
 fn escape(s: &str, attr: bool) -> String {
@@ -158,8 +152,15 @@ fn escape(s: &str, attr: bool) -> String {
 ///
 /// Hinweis: Text aus reinem Leerraum geht beim Wiedereinlesen verloren (Spec §4).
 pub fn write_text_xml(root: &Element) -> String {
+    write_text_xml_fragment(std::slice::from_ref(root))
+}
+
+/// Schreibt mehrere Elemente oberster Ebene als Text-XML (Fragment wie in ACS2 Version 3).
+pub fn write_text_xml_fragment(roots: &[Element]) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
-    write_el(&mut out, root, 0);
+    for root in roots {
+        write_el(&mut out, root, 0);
+    }
     out
 }
 

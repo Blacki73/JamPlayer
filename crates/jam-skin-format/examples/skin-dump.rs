@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 
-use jam_skin_format::image::{decode_bmp, read_image};
+use jam_skin_format::image::{decode_bmp, read_image_with_warnings};
 use jam_skin_format::script::read_program;
 use jam_skin_format::xml::{read_any, ImageSet};
 use jam_skin_format::{read_skin, DataFormat, Resource, ResourceKind, Skin};
@@ -17,36 +17,48 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+/// Ergebnis der Prüfung einer Ressource: Art, Ergebnis (Fehlertext), Warnungen.
+type Check = (&'static str, Result<(), String>, Vec<String>);
+
 /// Prüft eine Ressource; `None` = Format nicht prüfbar (z. B. Schrift, Sprachdatei).
-fn verify(skin: &Skin, r: &Resource) -> Option<(&'static str, Result<(), String>)> {
+fn verify(skin: &Skin, r: &Resource) -> Option<Check> {
     let fmt = r.data_format();
     let res = match fmt {
-        DataFormat::Aclimg32 | DataFormat::Aseimg32 | DataFormat::MySknImg => (
-            "Bild",
-            read_image(&r.data).map(|_| ()).map_err(|e| e.to_string()),
-        ),
+        DataFormat::Aclimg32 | DataFormat::Aseimg32 | DataFormat::MySknImg => {
+            match read_image_with_warnings(&r.data) {
+                Ok((_, w)) => ("Bild", Ok(()), w.iter().map(|w| w.to_string()).collect()),
+                Err(e) => ("Bild", Err(e.to_string()), Vec::new()),
+            }
+        }
         DataFormat::Bmp => (
             "BMP",
             decode_bmp(&r.data).map(|_| ()).map_err(|e| e.to_string()),
+            Vec::new(),
         ),
-        DataFormat::Sxml | DataFormat::Bxml | DataFormat::TextXml => {
-            let res = read_any(&r.data)
-                .map_err(|e| e.to_string())
-                .and_then(|(_, el)| {
-                    if el.name == "imageSet" || r.kind == ResourceKind::ImageSet {
-                        let set = ImageSet::from_element(&el).map_err(|e| e.to_string())?;
-                        let warnings = set.check(skin, &r.name);
-                        if let Some(w) = warnings.first() {
-                            return Err(w.to_string());
-                        }
-                    }
+        DataFormat::Sxml | DataFormat::Bxml | DataFormat::TextXml => match read_any(&r.data) {
+            Err(e) => ("XML", Err(e.to_string()), Vec::new()),
+            Ok((_, doc)) => {
+                let warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
+                let is_set = r.kind == ResourceKind::ImageSet
+                    || doc.root().is_some_and(|e| e.name == "imageSet");
+                let res = if is_set {
+                    doc.single_root()
+                        .ok_or_else(|| "Bildsatz ohne eindeutige Wurzel".to_owned())
+                        .and_then(|el| ImageSet::from_element(el).map_err(|e| e.to_string()))
+                        .and_then(|set| match set.check(skin, &r.name).first() {
+                            Some(w) => Err(w.to_string()),
+                            None => Ok(()),
+                        })
+                } else {
                     Ok(())
-                });
-            ("XML", res)
-        }
+                };
+                ("XML", res, warnings)
+            }
+        },
         DataFormat::FsxmlBin => (
             "Skript",
             read_program(&r.data).map(|_| ()).map_err(|e| e.to_string()),
+            Vec::new(),
         ),
         DataFormat::TrueType | DataFormat::Utf16Text | DataFormat::Unknown => return None,
     };
@@ -126,9 +138,15 @@ fn main() -> ExitCode {
         let mut summary: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
         let mut unchecked = 0usize;
         for r in &skin.resources {
-            match verify(skin, r) {
-                Some((kind, Ok(()))) => summary.entry(kind).or_default().0 += 1,
-                Some((kind, Err(e))) => {
+            let check = verify(skin, r);
+            if let Some((_, _, warnings)) = &check {
+                for w in warnings {
+                    println!("Warnung: {} „{}“: {w}", r.kind.label(), r.name);
+                }
+            }
+            match check {
+                Some((kind, Ok(()), _)) => summary.entry(kind).or_default().0 += 1,
+                Some((kind, Err(e), _)) => {
                     summary.entry(kind).or_default().1 += 1;
                     println!("Fehler:  {} „{}“: {e}", r.kind.label(), r.name);
                     failed = true;

@@ -4,7 +4,8 @@ mod common;
 use common::*;
 
 use jam_skin_format::image::{
-    frame_rect, nine_slice, read_image, write_aclimg32, ImageFormat, Margins, Orientation, Rect,
+    frame_rect, nine_slice, read_image, read_image_with_warnings, write_aclimg32, ImageFormat,
+    Margins, Orientation, Rect,
 };
 
 #[test]
@@ -317,14 +318,63 @@ fn legacy_formats_match_aclimg() {
     .unwrap()
     .to_aclimg32();
     assert_eq!(o.pixels.unwrap().format, 2);
-    // Fehler: P passt nicht, Tabelle fehlt, Restbytes
+    // Fehler: P passt nicht, Tabelle fehlt
     let mut bad = ase.clone();
     bad[12] ^= 4;
     assert!(read_image(&bad).is_err());
     assert!(read_image(&ase[..ase.len() - 1]).is_err());
-    let mut extra = my.clone();
-    extra.push(0);
-    assert!(read_image(&extra).is_err());
+    // v1.1: überzählige Bytes mit Warnung ignorieren
+    for (src, img) in [(&my, &im), (&ase, &ia)] {
+        let mut extra = src.clone();
+        extra.extend_from_slice(&[0, 7, 9]);
+        let (got, w) = read_image_with_warnings(&extra).unwrap();
+        assert_eq!(&got, img);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].message.contains("3 überzählige Bytes"));
+        assert!(read_image_with_warnings(src).unwrap().1.is_empty());
+    }
+}
+
+#[test]
+fn legacy_orientation_and_n_zero_warnings() {
+    let px = test_pixels(6, 2);
+    // Ausrichtung 2 → Warnung, Behandlung wie nebeneinander
+    let d = legacy_img(b"MySknImg", 6, 2, 3, 2, [0; 4], 0, [0; 4], 0, &px, &[]);
+    let (img, w) = read_image_with_warnings(&d).unwrap();
+    assert_eq!(img.orientation(), Orientation::Other(2));
+    assert_eq!(
+        img.frame_rect(1),
+        Some(Rect {
+            x: 2,
+            y: 0,
+            width: 2,
+            height: 2
+        })
+    );
+    assert_eq!(w.len(), 1);
+    assert!(w[0].message.contains("Ausrichtung 2"));
+    // n = 0 → Warnung, Behandlung wie n = 1
+    let d = legacy_img(b"ASEIMG32", 6, 2, 0, 1, [0; 4], 0, [0; 4], 0, &px, &[]);
+    let (img, w) = read_image_with_warnings(&d).unwrap();
+    assert_eq!(img.frame_count(), 1);
+    assert_eq!(
+        img.frame_rect(0),
+        Some(Rect {
+            x: 0,
+            y: 0,
+            width: 6,
+            height: 2
+        })
+    );
+    assert_eq!(w.len(), 1);
+    assert!(w[0].message.contains("n = 0"));
+    // gleiches für ACLIMG32-layt
+    let d = aclimg(&[
+        (b"bits", bits(3, 6, 2, &px)),
+        (b"layt", layt(5, 0, [0; 4], [0; 4], 0, [0; 4])),
+    ]);
+    let (_, w) = read_image_with_warnings(&d).unwrap();
+    assert_eq!(w.len(), 2);
 }
 
 #[test]

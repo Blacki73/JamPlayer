@@ -7,7 +7,7 @@ mod acs2;
 mod acs3;
 mod acs5;
 
-pub use acs5::{random_key, write_acs5, write_acs5_with_random_key, ACS5_KEY_LEN};
+pub use acs5::{random_key, write_acs5, write_acs5_with_random_key, Acs5Output, ACS5_KEY_LEN};
 
 use crate::error::{Error, Result, Warning};
 
@@ -47,7 +47,7 @@ impl std::fmt::Display for ContainerFormat {
 /// dort wird die Art aus Namensendung und Datenanfang abgeleitet ([`classify`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ResourceKind {
-    /// Typ 1: Bild/Textur (`ACLIMG32`; in älteren Containern auch `ASEIMG32`, `MySknImg`, BMP).
+    /// Typ 1: Bild/Textur (`ACLIMG32`; in älteren Containern auch `ASEIMG32`, `MySknImg`).
     Image,
     /// Typ 2: Bildbeschreibung (`imageSet`).
     ImageSet,
@@ -61,7 +61,8 @@ pub enum ResourceKind {
     Script,
     /// Unbekanntes ACS5-Typbyte (wird für verlustfreies Neuschreiben erhalten).
     Unknown(u8),
-    /// Ältere Container: Art nicht bestimmbar (z. B. `.ini`, `.txt`).
+    /// Ältere Container: kein ACS5-Typ (z. B. `.ini`, `.txt`, `.bmp`); wird beim Schreiben als ACS5
+    /// mit Warnung weggelassen.
     Unclassified,
 }
 
@@ -168,25 +169,31 @@ pub fn sniff(data: &[u8]) -> DataFormat {
 }
 
 /// Leitet die Art einer Ressource ohne Typfeld (ACS2/ACS3/ACS4) aus Name und Daten ab.
+///
+/// Verbindlich ist die Endungstabelle der Spec (`skin-container-acs3-acs4.md` §6, v1.1; Endung
+/// ohne Beachtung der Groß-/Kleinschreibung): `.myimg`/`.img` → Bild, `.imgset` → Bildsatz,
+/// `.xml` → Layout, `.ttf` → Schrift, `.lng` → Sprache, `.script` → Skript; `.ini`, `.txt` und
+/// `.bmp` haben keinen ACS5-Typ ([`ResourceKind::Unclassified`]). Andere Endungen werden nach dem
+/// Datenanfang eingeordnet (BMP-Daten ebenfalls ohne ACS5-Typ).
 pub fn classify(name: &str, data: &[u8]) -> ResourceKind {
-    let lower = name.to_ascii_lowercase();
+    let lower = name.to_lowercase();
     let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     match ext {
+        "myimg" | "img" => return ResourceKind::Image,
         "imgset" => return ResourceKind::ImageSet,
-        "script" => return ResourceKind::Script,
+        "xml" => return ResourceKind::Layout,
+        "ttf" => return ResourceKind::Font,
         "lng" => return ResourceKind::Language,
-        "ttf" | "otf" => return ResourceKind::Font,
+        "script" => return ResourceKind::Script,
+        "ini" | "txt" | "bmp" => return ResourceKind::Unclassified,
         _ => {}
     }
     match sniff(data) {
-        DataFormat::Aclimg32 | DataFormat::Aseimg32 | DataFormat::MySknImg | DataFormat::Bmp => {
-            ResourceKind::Image
-        }
+        DataFormat::Aclimg32 | DataFormat::Aseimg32 | DataFormat::MySknImg => ResourceKind::Image,
         DataFormat::Sxml | DataFormat::Bxml | DataFormat::TextXml => ResourceKind::Layout,
         DataFormat::FsxmlBin => ResourceKind::Script,
         DataFormat::TrueType => ResourceKind::Font,
-        DataFormat::Utf16Text => ResourceKind::Language,
-        DataFormat::Unknown => ResourceKind::Unclassified,
+        DataFormat::Bmp | DataFormat::Utf16Text | DataFormat::Unknown => ResourceKind::Unclassified,
     }
 }
 

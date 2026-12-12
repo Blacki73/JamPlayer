@@ -21,7 +21,7 @@
 //!     name: "Deutsch".into(),
 //!     data: vec![0xFF, 0xFE, b'[', 0],
 //! });
-//! let bytes = write_acs5(&skin, &[7u8; 16]).unwrap();
+//! let bytes = write_acs5(&skin, &[7u8; 16]).unwrap().data;
 //! let loaded = read_skin(&bytes).unwrap();
 //! assert_eq!(loaded.skin, skin);
 //! ```
@@ -38,7 +38,7 @@ mod zlib;
 
 pub use container::{
     classify, detect_format, random_key, read_skin, sniff, write_acs5, write_acs5_with_random_key,
-    ContainerFormat, DataFormat, LoadedSkin, Resource, ResourceKind, Skin, SkinInfo,
+    Acs5Output, ContainerFormat, DataFormat, LoadedSkin, Resource, ResourceKind, Skin, SkinInfo,
 };
 pub use error::{Error, Result, Warning};
 

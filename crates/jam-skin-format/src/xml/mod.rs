@@ -7,11 +7,11 @@ mod binary;
 mod imageset;
 mod text;
 
-pub use binary::{read_bxml, read_sxml, write_bxml, write_sxml};
+pub use binary::{read_bxml, read_sxml, write_bxml, write_sxml, write_sxml_document};
 pub use imageset::{ImageSet, ImageSetVariant};
-pub use text::{read_text_xml, write_text_xml};
+pub use text::{read_text_xml, write_text_xml, write_text_xml_fragment};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Warning};
 
 /// Größte erlaubte Verschachtelungstiefe beim Lesen (Schutz vor Stapelüberlauf).
 pub const MAX_DEPTH: usize = 256;
@@ -91,6 +91,43 @@ impl Element {
     }
 }
 
+/// Gelesenes Dokument: Liste der Elemente oberster Ebene (Spec §4, v1.1) und Warnungen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XmlDocument {
+    /// Elemente oberster Ebene (Text-XML mindestens eines; BXML/SXML normalerweise genau eines).
+    pub roots: Vec<Element>,
+    /// Warnungen (z. B. BXML/SXML mit w ≠ 1).
+    pub warnings: Vec<Warning>,
+}
+
+impl XmlDocument {
+    /// Erstes Element oberster Ebene (bei ACS3/ACS4/ACS5 die Wurzel).
+    pub fn root(&self) -> Option<&Element> {
+        self.roots.first()
+    }
+
+    /// Das einzige Element oberster Ebene; `None`, wenn es nicht genau eines gibt.
+    pub fn single_root(&self) -> Option<&Element> {
+        match self.roots.as_slice() {
+            [r] => Some(r),
+            _ => None,
+        }
+    }
+
+    /// Übernimmt die Wurzel; Fehler, wenn es nicht genau ein Element oberster Ebene gibt.
+    pub fn into_single_root(self) -> Result<Element> {
+        let n = self.roots.len();
+        let mut it = self.roots.into_iter();
+        match (it.next(), n) {
+            (Some(r), 1) => Ok(r),
+            _ => Err(Error::invalid(
+                "XML",
+                format!("{n} Elemente oberster Ebene, genau 1 erwartet"),
+            )),
+        }
+    }
+}
+
 /// Erkannte Kodierung eines XML-Dokuments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum XmlEncoding {
@@ -103,7 +140,7 @@ pub enum XmlEncoding {
 }
 
 /// Liest ein Dokument in beliebiger der drei Kodierungen (Erkennung an der Signatur).
-pub fn read_any(data: &[u8]) -> Result<(XmlEncoding, Element)> {
+pub fn read_any(data: &[u8]) -> Result<(XmlEncoding, XmlDocument)> {
     if data.starts_with(b"SXML") {
         Ok((XmlEncoding::Sxml, read_sxml(data)?))
     } else if data.starts_with(b"BXML") {

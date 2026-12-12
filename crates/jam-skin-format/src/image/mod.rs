@@ -10,7 +10,7 @@ mod legacy;
 pub use aclimg::write_aclimg32;
 pub use bmp::{decode_bmp, DecodedBmp};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Warning};
 
 /// Herkunftsformat eines Bildes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -385,17 +385,41 @@ pub fn nine_slice(r: Rect, m: Margins) -> [Rect; 9] {
     out
 }
 
-/// Liest ein Bild in einem der drei Formate (anhand der Signatur).
+/// Liest ein Bild in einem der drei Formate (anhand der Signatur); Warnungen werden verworfen.
+/// Siehe [`read_image_with_warnings`].
 pub fn read_image(data: &[u8]) -> Result<SkinImage> {
-    if data.starts_with(b"ACLIMG32") {
-        aclimg::read(data)
+    read_image_with_warnings(data).map(|(img, _)| img)
+}
+
+/// Liest ein Bild und liefert zusätzlich Warnungen (Spec §5, v1.1): überzählige Bytes bei
+/// ASEIMG32/MySknImg, Ausrichtung ∉ {0, 1} (behandelt wie „nebeneinander“), n = 0 (behandelt
+/// wie n = 1).
+pub fn read_image_with_warnings(data: &[u8]) -> Result<(SkinImage, Vec<Warning>)> {
+    let mut warnings = Vec::new();
+    let img = if data.starts_with(b"ACLIMG32") {
+        aclimg::read(data)?
     } else if data.starts_with(b"ASEIMG32") {
-        legacy::read(data, ImageFormat::Aseimg32)
+        legacy::read(data, ImageFormat::Aseimg32, &mut warnings)?
     } else if data.starts_with(b"MySknImg") {
-        legacy::read(data, ImageFormat::MySknImg)
+        legacy::read(data, ImageFormat::MySknImg, &mut warnings)?
     } else {
-        Err(Error::Unsupported("unbekanntes Bildformat".into()))
+        return Err(Error::Unsupported("unbekanntes Bildformat".into()));
+    };
+    if let Some(l) = img.layout {
+        if let Orientation::Other(o) = l.orientation {
+            warnings.push(Warning::new(
+                None,
+                format!("Ausrichtung {o} unbekannt, behandelt wie „nebeneinander“"),
+            ));
+        }
+        if l.frame_count == 0 {
+            warnings.push(Warning::new(
+                None,
+                "Anzahl Einzelbilder n = 0, behandelt wie n = 1",
+            ));
+        }
     }
+    Ok((img, warnings))
 }
 
 /// Pixelbytes für Breite×Höhe (Fehler bei Überlauf).

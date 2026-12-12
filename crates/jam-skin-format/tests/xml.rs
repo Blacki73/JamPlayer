@@ -3,11 +3,19 @@
 mod common;
 use common::fuzz;
 
+use jam_skin_format::xml::XmlDocument;
 use jam_skin_format::xml::{
-    read_any, read_bxml, read_sxml, read_text_xml, write_bxml, write_sxml, write_text_xml, Element,
-    ImageSet, XmlEncoding,
+    read_any, read_bxml, read_sxml, read_text_xml, write_bxml, write_sxml, write_sxml_document,
+    write_text_xml, write_text_xml_fragment, Element, ImageSet, XmlEncoding,
 };
 use jam_skin_format::{Resource, ResourceKind, Skin};
+
+/// Genau ein Element oberster Ebene, keine Warnungen.
+fn one(doc: jam_skin_format::Result<XmlDocument>) -> Element {
+    let doc = doc.unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    doc.into_single_root().unwrap()
+}
 
 fn sample() -> Element {
     Element::new("layout")
@@ -39,14 +47,14 @@ const TEXT: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<layout ID=\"Mai
 #[test]
 fn same_document_three_encodings() {
     let el = sample();
-    let t = read_text_xml(TEXT).unwrap();
+    let t = one(read_text_xml(TEXT));
     assert_eq!(t, el);
-    let b = read_bxml(&write_bxml(&el).unwrap()).unwrap();
+    let b = one(read_bxml(&write_bxml(&el).unwrap()));
     assert_eq!(b, el);
-    let s = read_sxml(&write_sxml(&el).unwrap()).unwrap();
+    let s = one(read_sxml(&write_sxml(&el).unwrap()));
     assert_eq!(s, el);
     let (enc, a) = read_any(TEXT.as_bytes()).unwrap();
-    assert_eq!((enc, a), (XmlEncoding::Text, el.clone()));
+    assert_eq!((enc, one(Ok(a))), (XmlEncoding::Text, el.clone()));
     assert_eq!(
         read_any(&write_sxml(&el).unwrap()).unwrap().0,
         XmlEncoding::Sxml
@@ -56,7 +64,7 @@ fn same_document_three_encodings() {
         XmlEncoding::Bxml
     );
     // Text-XML-Schreiber
-    assert_eq!(read_text_xml(&write_text_xml(&el)).unwrap(), el);
+    assert_eq!(one(read_text_xml(&write_text_xml(&el))), el);
 }
 
 #[test]
@@ -90,7 +98,7 @@ fn bxml_layout_by_hand() {
     d.push(b'x');
     d.extend_from_slice(&1u16.to_le_bytes());
     d.extend_from_slice(&[0xE9, 0]);
-    let e = read_bxml(&d).unwrap();
+    let e = one(read_bxml(&d));
     assert_eq!(e, Element::new("a").attr("x", "é").with_text("Hi"));
     assert_eq!(write_bxml(&e).unwrap(), d);
 }
@@ -125,7 +133,7 @@ fn sxml_multibyte_varints() {
         el.children.push(Element::new(format!("c{i}")));
     }
     let d = write_sxml(&el).unwrap();
-    let back = read_sxml(&d).unwrap();
+    let back = one(read_sxml(&d));
     assert_eq!(back, el);
     assert_eq!(back.get_attr("v").unwrap().chars().count(), 200);
     assert_eq!(write_sxml(&back).unwrap(), d, "bytegleich");
@@ -171,14 +179,47 @@ fn sxml_errors() {
     v.extend_from_slice(&[0]);
     let e = read_sxml(&v).unwrap_err();
     assert!(e.to_string().contains("Varint"), "{e}");
-    // zwei Wurzeln
+    // w-Zähler größer als der Rumpf
+    let mut v = b"SXML".to_vec();
+    let body = [0xFFu8, 0xFF, 0x03, 0, 0];
+    v.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    v.extend_from_slice(&0u32.to_le_bytes());
+    v.extend_from_slice(&body);
+    v.extend_from_slice(&[1, 1, b'a']);
+    assert!(read_sxml(&v).is_err());
+}
+
+#[test]
+fn sxml_w_not_one_is_a_warning() {
+    // zwei Wurzeln (v1.1: mit Warnung lesen)
     let mut v = b"SXML".to_vec();
     let body = [2u8, 0, 0, 0, 0];
     v.extend_from_slice(&(body.len() as u32).to_le_bytes());
     v.extend_from_slice(&0u32.to_le_bytes());
     v.extend_from_slice(&body);
     v.extend_from_slice(&[1, 1, b'a']);
-    assert!(read_sxml(&v).is_err());
+    let doc = read_sxml(&v).unwrap();
+    assert_eq!(doc.roots, vec![Element::new("a"), Element::new("a")]);
+    assert_eq!(doc.warnings.len(), 1);
+    assert!(doc.clone().into_single_root().is_err());
+    // Schreiber für mehrere Elemente erzeugt dieselben Bytes
+    assert_eq!(write_sxml_document(&doc.roots).unwrap(), v);
+    // w = 0
+    let empty = write_sxml_document(&[]).unwrap();
+    let doc = read_sxml(&empty).unwrap();
+    assert!(doc.roots.is_empty());
+    assert_eq!(doc.warnings.len(), 1);
+}
+
+#[test]
+fn bxml_trailing_element_is_a_warning() {
+    let mut d = write_bxml(&Element::new("a")).unwrap();
+    let second = write_bxml(&Element::new("b").attr("x", "1")).unwrap();
+    d.extend_from_slice(&second[8..]);
+    let doc = read_bxml(&d).unwrap();
+    assert_eq!(doc.roots.len(), 2);
+    assert_eq!(doc.roots[1].name, "b");
+    assert_eq!(doc.warnings.len(), 1);
 }
 
 #[test]
@@ -212,13 +253,28 @@ fn deep_nesting_is_rejected_without_overflow() {
 #[test]
 fn text_xml_errors_and_whitespace() {
     assert!(read_text_xml("<a><b></a>").is_err());
-    assert!(read_text_xml("<a/><b/>").is_err());
+    // v1.1: mehrere Elemente oberster Ebene sind gültig (ACS2-v3-Fragmente)
+    let doc = read_text_xml("<a/><b x=\"1\">t</b>").unwrap();
+    assert!(doc.warnings.is_empty());
+    assert_eq!(
+        doc.roots,
+        vec![
+            Element::new("a"),
+            Element::new("b").attr("x", "1").with_text("t")
+        ]
+    );
+    assert_eq!(
+        read_text_xml(&write_text_xml_fragment(&doc.roots)).unwrap(),
+        doc
+    );
+    assert!(read_text_xml("<?xml version=\"1.0\"?><!-- nur Kommentar -->").is_err());
+    assert!(read_text_xml("<a/>Text").is_err());
     assert!(read_text_xml("").is_err());
     assert!(read_text_xml("<a>").is_err());
-    let e = read_text_xml("<a>\n\t  \n<b>  x </b></a>").unwrap();
+    let e = one(read_text_xml("<a>\n\t  \n<b>  x </b></a>"));
     assert_eq!(e.text, None);
     assert_eq!(e.children[0].text.as_deref(), Some("  x "));
-    let e = read_text_xml("<a v=\"&#1046;&#x416;\">&lt;&#65;</a>").unwrap();
+    let e = one(read_text_xml("<a v=\"&#1046;&#x416;\">&lt;&#65;</a>"));
     assert_eq!(e.get_attr("v"), Some("ЖЖ"));
     assert_eq!(e.text.as_deref(), Some("<A"));
 }
@@ -267,7 +323,7 @@ fn image_sets() {
     assert_eq!(four.select(300).unwrap().dpi, 192);
     assert_eq!(four.select(72).unwrap().dpi, 96);
     // SXML-Round-Trip
-    let back = read_sxml(&write_sxml(&four_el).unwrap()).unwrap();
+    let back = self::one(read_sxml(&write_sxml(&four_el).unwrap()));
     assert_eq!(ImageSet::from_element(&back).unwrap(), four);
     // fehlende Zielressource → Warnung
     let s = skin_with_images(&["B.Skin", "B.Skin-120", "B.Skin-192"]);

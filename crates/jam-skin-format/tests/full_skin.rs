@@ -93,7 +93,7 @@ fn build() -> Skin {
 #[test]
 fn full_skin_all_resources_parse() {
     let s = build();
-    let bytes = write_acs5(&s, &[0x42; 16]).unwrap();
+    let bytes = write_acs5(&s, &[0x42; 16]).unwrap().data;
     if let Ok(p) = std::env::var("JAM_SKIN_TEST_OUT") {
         std::fs::write(p, &bytes).unwrap();
     }
@@ -101,7 +101,10 @@ fn full_skin_all_resources_parse() {
     assert!(l.warnings.is_empty());
     let sk = &l.skin;
     assert_eq!(sk, &s);
-    let set = read_sxml(&sk.get(ResourceKind::ImageSet, "Btn.Skin").unwrap().data).unwrap();
+    let set = read_sxml(&sk.get(ResourceKind::ImageSet, "Btn.Skin").unwrap().data)
+        .unwrap()
+        .into_single_root()
+        .unwrap();
     let set = ImageSet::from_element(&set).unwrap();
     assert!(set.check(sk, "Btn.Skin").is_empty());
     let chosen = set.select(144).unwrap();

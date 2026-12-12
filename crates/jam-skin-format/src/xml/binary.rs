@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::{Element, MAX_DEPTH};
+use super::{Element, XmlDocument, MAX_DEPTH};
 use crate::bytes::{len_u32, utf16_len, Reader, WriteLe};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Warning};
 
 fn check_kind(kind: u8, r: &Reader<'_>) -> Result<()> {
     if kind & !7 != 0 {
@@ -24,7 +24,11 @@ fn too_deep(r: &Reader<'_>) -> Error {
 // ---------------------------------------------------------------- BXML
 
 /// Liest ein `BXML`-Dokument (ACS4).
-pub fn read_bxml(data: &[u8]) -> Result<Element> {
+///
+/// BXML enthält genau ein Wurzelelement. Folgen danach weitere vollständige Elemente, werden sie
+/// mit Warnung als weitere Elemente oberster Ebene gelesen (Spec §4, v1.1); sonstige Restbytes
+/// sind ein Fehler.
+pub fn read_bxml(data: &[u8]) -> Result<XmlDocument> {
     let mut r = Reader::new(data, "BXML");
     if r.bytes(4)? != b"BXML" {
         return Err(Error::invalid("BXML", "Signatur fehlt"));
@@ -33,11 +37,19 @@ pub fn read_bxml(data: &[u8]) -> Result<Element> {
     if version != 1 {
         return Err(Error::invalid("BXML", format!("Version {version} statt 1")));
     }
-    let root = bxml_element(&mut r, 0)?;
-    if !r.is_empty() {
-        return Err(r.invalid(format!("{} Bytes nach dem Wurzelelement", r.remaining())));
+    let mut roots = vec![bxml_element(&mut r, 0)?];
+    while !r.is_empty() {
+        let el = bxml_element(&mut r, 0).map_err(|e| e.within("Bytes nach dem Wurzelelement"))?;
+        roots.push(el);
     }
-    Ok(root)
+    let mut warnings = Vec::new();
+    if roots.len() != 1 {
+        warnings.push(Warning::new(
+            None,
+            format!("BXML mit {} Elementen oberster Ebene", roots.len()),
+        ));
+    }
+    Ok(XmlDocument { roots, warnings })
 }
 
 fn bxml_element(r: &mut Reader<'_>, depth: usize) -> Result<Element> {
@@ -157,9 +169,8 @@ fn put_varint(out: &mut Vec<u8>, mut v: u32) {
     }
 }
 
-/// Liest ein `SXML`-Dokument (ACS5). Mehr als eine Wurzel wird abgelehnt
-/// (siehe `docs/cleanroom/rueckfragen.md`).
-pub fn read_sxml(data: &[u8]) -> Result<Element> {
+/// Liest ein `SXML`-Dokument (ACS5). w ≠ 1 Elemente oberster Ebene werden mit Warnung gelesen.
+pub fn read_sxml(data: &[u8]) -> Result<XmlDocument> {
     let mut r = Reader::new(data, "SXML");
     if r.bytes(4)? != b"SXML" {
         return Err(Error::invalid("SXML", "Signatur fehlt"));
@@ -184,18 +195,30 @@ pub fn read_sxml(data: &[u8]) -> Result<Element> {
         return Err(t.invalid(format!("{} Bytes nach der Namenstabelle", t.remaining())));
     }
     let mut b = Reader::new(body, "SXML-Rumpf");
-    let w = varint(&mut b)?;
-    if w != 1 {
-        return Err(b.invalid(format!("{w} Wurzelelemente (erwartet genau 1)")));
+    let w = varint(&mut b)? as usize;
+    // Jedes Element belegt mindestens 2 Bytes.
+    if w > b.remaining() / 2 {
+        return Err(b.invalid(format!("Elementanzahl w = {w} über Rumpfende")));
     }
-    let root = sxml_element(&mut b, &names, 0)?;
+    let mut roots = Vec::new();
+    for _ in 0..w {
+        roots.push(sxml_element(&mut b, &names, 0)?);
+    }
     if !b.is_empty() {
         return Err(b.invalid(format!(
-            "Rumpf länger als das Wurzelelement ({} Bytes übrig)",
+            "Rumpf länger als die Elemente ({} Bytes übrig)",
             b.remaining()
         )));
     }
-    Ok(root)
+    let mut warnings = Vec::new();
+    if w != 1 {
+        // Nicht beobachtet; mit Warnung lesen (Spec §4, v1.1).
+        warnings.push(Warning::new(
+            None,
+            format!("SXML mit {w} Elementen oberster Ebene (erwartet 1)"),
+        ));
+    }
+    Ok(XmlDocument { roots, warnings })
 }
 
 fn name_at(names: &[String], r: &mut Reader<'_>) -> Result<String> {
@@ -247,11 +270,18 @@ fn sxml_element(r: &mut Reader<'_>, names: &[String], depth: usize) -> Result<El
 /// Schreibt ein `SXML`-Dokument nach Spec §7: Namenstabelle in der Reihenfolge des ersten
 /// Auftretens (Tiefensuche, Element vor seinen Attributen), Varints minimal, Feld bei Offset 8 = 0.
 pub fn write_sxml(root: &Element) -> Result<Vec<u8>> {
+    write_sxml_document(std::slice::from_ref(root))
+}
+
+/// Schreibt mehrere Elemente oberster Ebene als `SXML` (w = Anzahl); sonst wie [`write_sxml`].
+pub fn write_sxml_document(roots: &[Element]) -> Result<Vec<u8>> {
     let mut names: Vec<&str> = Vec::new();
     let mut index: HashMap<&str, u32> = HashMap::new();
     let mut body = Vec::new();
-    put_varint(&mut body, 1);
-    sxml_write(&mut body, root, &mut names, &mut index)?;
+    put_varint(&mut body, len_u32(roots.len(), "SXML-Elemente")?);
+    for root in roots {
+        sxml_write(&mut body, root, &mut names, &mut index)?;
+    }
 
     let mut out = Vec::new();
     out.extend_from_slice(b"SXML");

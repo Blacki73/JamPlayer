@@ -147,9 +147,11 @@ pub(super) fn read(data: &[u8]) -> Result<LoadedSkin> {
 /// Schreibt einen Skin als ACS5 mit dem gegebenen Schlüssel (Länge 1–255; Spec empfiehlt 16).
 ///
 /// Typ 1 (Bild) wird unkomprimiert, alle anderen Typen zlib-komprimiert gespeichert
-/// (beobachtete Kombination, Spec §6). Ressourcen der Art [`ResourceKind::Unclassified`] lassen
-/// sich nicht schreiben (Fehler). Fehlt der Info-Block, wird ein leerer ohne Vorschau geschrieben.
-pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Vec<u8>> {
+/// (beobachtete Kombination, Spec §6). Ressourcen ohne ACS5-Typ ([`ResourceKind::Unclassified`],
+/// z. B. `.ini`/`.txt`/`.bmp` aus älteren Containern) werden mit Warnung weggelassen
+/// (Spec `skin-container-acs3-acs4.md` §6, v1.1). Fehlt der Info-Block, wird ein leerer ohne
+/// Vorschau geschrieben.
+pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Acs5Output> {
     let k = u8::try_from(key.len())
         .ok()
         .filter(|&k| k > 0)
@@ -171,13 +173,20 @@ pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Vec<u8>> {
     }
     payload.put_u32(len_u32(block.len(), "Info-Block")?);
     payload.extend_from_slice(&block);
-    payload.put_u32(len_u32(skin.resources.len(), "Ressourcenanzahl")?);
+    let mut warnings = Vec::new();
+    let mut written = Vec::new();
     for res in &skin.resources {
+        match res.kind.code() {
+            Some(ty) => written.push((ty, res)),
+            None => warnings.push(Warning::new(
+                Some(&res.name),
+                "kein ACS5-Typ, beim Schreiben weggelassen",
+            )),
+        }
+    }
+    payload.put_u32(len_u32(written.len(), "Ressourcenanzahl")?);
+    for (ty, res) in written {
         let ctx = format!("Ressource „{}“", res.name);
-        let ty = res
-            .kind
-            .code()
-            .ok_or_else(|| Error::invalid(&ctx, "Art nicht bestimmt, als ACS5 nicht schreibbar"))?;
         put_str16(&mut payload, &res.name, &ctx)?;
         payload.put_u8(ty);
         payload.put_u32(len_u32(res.data.len(), &ctx)?);
@@ -207,11 +216,23 @@ pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Vec<u8>> {
             .enumerate()
             .map(|(i, b)| b ^ key[(start + i) % kl]),
     );
-    Ok(out)
+    Ok(Acs5Output {
+        data: out,
+        warnings,
+    })
+}
+
+/// Ergebnis von [`write_acs5`]: Dateiinhalt und Warnungen (weggelassene Ressourcen).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acs5Output {
+    /// Inhalt der ACS5-Datei.
+    pub data: Vec<u8>,
+    /// Weggelassene Ressourcen u. Ä.
+    pub warnings: Vec<Warning>,
 }
 
 /// Schreibt einen Skin als ACS5 mit einem zufälligen 16-Byte-Schlüssel ([`random_key`]).
-pub fn write_acs5_with_random_key(skin: &Skin) -> Result<Vec<u8>> {
+pub fn write_acs5_with_random_key(skin: &Skin) -> Result<Acs5Output> {
     write_acs5(skin, &random_key())
 }
 

@@ -150,19 +150,22 @@ fn parse_archive(archive: &[u8], warnings: &mut Vec<Warning>) -> Result<Vec<Reso
     for (idx, (name, off, size)) in entries.into_iter().enumerate() {
         let end = off.checked_add(size).filter(|&e| e <= area.len());
         let Some(end) = end else {
-            return Err(Error::invalid(
-                format!("Eintrag {idx} „{name}“"),
+            warnings.push(Warning::new(
+                Some(&name),
                 format!(
-                    "Bereich {off}+{size} über das Ende des Datenbereichs ({} Bytes)",
+                    "Eintrag {idx}: Bereich {off}+{size} über das Ende des Datenbereichs \
+                     ({} Bytes), übersprungen",
                     area.len()
                 ),
             ));
+            continue;
         };
         max_end = max_end.max(end);
-        if !seen.insert(name.clone()) {
+        // Namen werden ohne Beachtung der Groß-/Kleinschreibung verglichen (Spec §6, v1.1).
+        if !seen.insert(name.to_lowercase()) {
             warnings.push(Warning::new(
                 Some(&name),
-                "doppelter Name, erster Eintrag wird verwendet",
+                "doppelter Name (ohne Groß-/Kleinschreibung), erster Eintrag wird verwendet",
             ));
             continue;
         }

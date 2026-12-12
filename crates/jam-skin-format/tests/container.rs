@@ -220,13 +220,13 @@ fn sample_skin() -> Skin {
 #[test]
 fn acs5_round_trip() {
     let s = sample_skin();
-    let a = write_acs5(&s, &KEY).unwrap();
+    let a = write_acs5(&s, &KEY).unwrap().data;
     let l = read_skin(&a).unwrap();
     assert_eq!(l.skin, s);
-    let b = write_acs5(&l.skin, &KEY).unwrap();
+    let b = write_acs5(&l.skin, &KEY).unwrap().data;
     assert_eq!(a, b, "gleicher Schlüssel → gleiche Bytes");
     // Zufallsschlüssel: Kopf wie beobachtet
-    let r = write_acs5_with_random_key(&s).unwrap();
+    let r = write_acs5_with_random_key(&s).unwrap().data;
     assert_eq!(&r[..11], &[b'A', b'C', b'S', b'5', 0, 0xF4, 1, 0, 0, 0, 16]);
     assert_eq!(read_skin(&r).unwrap().skin, s);
     // Zufallsschlüssel unterscheiden sich
@@ -234,22 +234,29 @@ fn acs5_round_trip() {
 }
 
 #[test]
-fn acs5_writer_rejects_unclassified_and_empty_key() {
+fn acs5_writer_skips_unclassified_and_rejects_empty_key() {
     let mut s = sample_skin();
     assert!(write_acs5(&s, &[]).is_err());
-    s.resources.push(Resource {
-        kind: ResourceKind::Unclassified,
-        name: "x.ini".into(),
-        data: vec![],
-    });
-    assert!(write_acs5(&s, &KEY).is_err());
+    let expected = s.clone();
+    s.resources.insert(
+        2,
+        Resource {
+            kind: ResourceKind::Unclassified,
+            name: "x.ini".into(),
+            data: vec![1, 2],
+        },
+    );
+    let out = write_acs5(&s, &KEY).unwrap();
+    assert_eq!(out.warnings.len(), 1);
+    assert_eq!(out.warnings[0].resource.as_deref(), Some("x.ini"));
+    assert_eq!(read_skin(&out.data).unwrap().skin, expected);
 }
 
 #[test]
 fn acs5_fuzz_never_panics() {
     let mut s = sample_skin();
     s.info.as_mut().unwrap().preview = Some(bmp32(2, 2));
-    let f = write_acs5(&s, &KEY).unwrap();
+    let f = write_acs5(&s, &KEY).unwrap().data;
     fuzz(&f, 1, read_skin);
     fuzz(&acs5_file(&KEY, &all_types_payload()), 1, read_skin);
 }
@@ -371,8 +378,19 @@ fn acs4_errors() {
         arc2.len() as u32,
         &zlib(&arc2),
     );
-    let e = read_skin(&f).unwrap_err();
-    assert!(e.to_string().contains("„b“"), "{e}");
+    // v1.1: Eintrag mit Warnung überspringen, Rest lesbar
+    let l = read_skin(&f).unwrap();
+    assert_eq!(l.skin.resources.len(), 1);
+    assert_eq!(l.skin.resources[0].data, b"abcd");
+    assert!(l
+        .warnings
+        .iter()
+        .any(|w| w.resource.as_deref() == Some("b")));
+    // Überlauf von Offset + Größe
+    let arc3 = archive(&[("a", u32::MAX, 2), ("c", 0, 6)], b"abcdef");
+    let l = read_skin(&acs3_file(Variant::A, 7, None, 0, &zlib(&arc3))).unwrap();
+    assert_eq!(l.skin.resources.len(), 1);
+    assert_eq!(l.skin.resources[0].name, "c");
     // abgeschnittener Strom
     let f = acs3_file(Variant::B, 7, Some(&info), 0, &z[..z.len() - 5]);
     assert!(read_skin(&f).is_err());
@@ -453,6 +471,52 @@ fn acs3_duplicate_names_first_wins() {
     assert_eq!(l.skin.resources.len(), 1);
     assert_eq!(l.skin.resources[0].data, b"<x");
     assert_eq!(l.warnings.len(), 1);
+    // v1.1: Vergleich ohne Groß-/Kleinschreibung
+    let arc = archive(
+        &[
+            ("Main.XML", 0, 2),
+            ("main.xml", 2, 2),
+            ("Äb.xml", 0, 1),
+            ("äB.xml", 1, 1),
+        ],
+        b"<x/>",
+    );
+    let l = read_skin(&acs3_file(Variant::A, 3, None, 0, &zlib(&arc))).unwrap();
+    let names: Vec<_> = l.skin.resources.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Main.XML", "Äb.xml"]);
+    assert_eq!(l.warnings.len(), 2);
+}
+
+#[test]
+fn extension_table_v11() {
+    use jam_skin_format::classify;
+    let cases: [(&str, &[u8], ResourceKind); 14] = [
+        ("Btn.Skin.myimg", b"MySknImg", ResourceKind::Image),
+        ("Btn.Skin.MYIMG", b"ASEIMG32", ResourceKind::Image),
+        ("Btn.Skin.img", b"ACLIMG32", ResourceKind::Image),
+        ("Btn.Skin.imgset", b"BXML", ResourceKind::ImageSet),
+        ("DropWheel.xml", b"<?xml", ResourceKind::Layout),
+        ("LyricsFrame.xml", b"BXML", ResourceKind::Layout),
+        ("Font.ttf", &[0, 1, 0, 0], ResourceKind::Font),
+        (
+            "Deutsch.lng",
+            &[0xFF, 0xFE, b'[', 0],
+            ResourceKind::Language,
+        ),
+        ("X_Handler.script", b"FSXMLBIN", ResourceKind::Script),
+        (
+            "main.ini",
+            &[0xFF, 0xFE, b'[', 0],
+            ResourceKind::Unclassified,
+        ),
+        ("info.txt", &[0xFF, 0xFE], ResourceKind::Unclassified),
+        ("preview.bmp", b"BM", ResourceKind::Unclassified),
+        ("ohne_endung", b"BM", ResourceKind::Unclassified),
+        ("ohne_endung", b"ACLIMG32", ResourceKind::Image),
+    ];
+    for (name, data, kind) in cases {
+        assert_eq!(classify(name, data), kind, "{name}");
+    }
 }
 
 #[test]
@@ -485,8 +549,26 @@ fn old_container_converts_to_acs5() {
     let l = read_skin(&acs3_file(Variant::B, 1, Some(&info), 0, &zlib(&arc))).unwrap();
     let mut s = l.skin.clone();
     s.format = ContainerFormat::Acs5;
-    let back = read_skin(&write_acs5(&s, &KEY).unwrap()).unwrap();
+    let out = write_acs5(&s, &KEY).unwrap();
+    assert!(out.warnings.is_empty());
+    let back = read_skin(&out.data).unwrap();
     assert_eq!(back.skin, s);
+    // .bmp/.ini/.txt werden beim Umwandeln mit Warnung weggelassen
+    let arc = archive(
+        &[
+            ("Main.xml", 0, 4),
+            ("preview.bmp", 4, 2),
+            ("main.ini", 6, 2),
+            ("info.txt", 6, 2),
+        ],
+        &[b'<', b'x', b'/', b'>', b'B', b'M', 0xFF, 0xFE],
+    );
+    let l = read_skin(&acs3_file(Variant::A, 1, None, 0, &zlib(&arc))).unwrap();
+    let out = write_acs5(&l.skin, &KEY).unwrap();
+    assert_eq!(out.warnings.len(), 3);
+    let back = read_skin(&out.data).unwrap();
+    assert_eq!(back.skin.resources.len(), 1);
+    assert_eq!(back.skin.resources[0].name, "Main.xml");
 }
 
 // ------------------------------------------------------------ ACS2
@@ -537,4 +619,24 @@ fn acs2_both_versions() {
     assert_eq!(l3.skin.resources[1].data, b"<l/>");
     fuzz(&acs2_file(3, &e), 1, read_skin);
     fuzz(&acs2_file(2, &e), 1, read_skin);
+}
+
+#[test]
+fn acs2_v3_layout_fragment_with_two_top_level_items() {
+    use jam_skin_format::xml::{read_any, XmlEncoding};
+    let layout = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n\
+        <item Align=\"top\" Level=\"0\" Control=\"Titel\"/>\r\n\
+        <item Align=\"client\" Level=\"0\" Control=\"Liste\">\r\n\t<sub/>\r\n</item>\r\n";
+    let e: [(&str, &[u8]); 2] = [("MainLayout.xml", layout.as_bytes()), ("Main.bmp", b"BMxx")];
+    let l = read_skin(&acs2_file(3, &e)).unwrap();
+    let r = l.skin.get_by_name("mainlayout.xml").unwrap();
+    assert_eq!(r.kind, ResourceKind::Layout);
+    let (enc, doc) = read_any(&r.data).unwrap();
+    assert_eq!(enc, XmlEncoding::Text);
+    assert!(doc.warnings.is_empty());
+    assert_eq!(doc.roots.len(), 2);
+    assert!(doc.roots.iter().all(|i| i.name == "item"));
+    assert_eq!(doc.roots[0].get_attr("Control"), Some("Titel"));
+    assert_eq!(doc.roots[1].children[0].name, "sub");
+    assert!(doc.single_root().is_none());
 }
