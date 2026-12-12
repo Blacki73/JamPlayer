@@ -98,3 +98,15 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 | 28 | Vorzeichenbehaftet ist richtig (AIMP schreibt `-14606047`). | nein | beantwortet, Übergangslösung gilt |
 | 29 | `Draw::for_new_image` bleibt für neu erzeugte Bilder (Skin-Editor, Phase 9); bei Umwandlungen nicht verwendet. | ja | umgesetzt: ACLIMG32 ohne `draw` erhält bei der Umwandlung (1, 0) (siehe Protokoll v0.4) |
 
+## Rückfragen zu `skin-layout.md` v0.1 (2026-12-12, Phase 5 Schritt 1)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 30 | 2026-12-12 | `skin-layout.md` §2.1 | `ldDefault` bei der Wurzel und bei `laClient`-Objekten ohne explizite Richtung im Elternobjekt: Welche Richtung gilt ganz oben? | Wurzel: untereinander; `laClient`-Kinder erben die Richtung ihres Elternobjekts. |
+| 31 | 2026-12-12 | `skin-layout.md` §2.2 Schritt 1 | „Kinder ohne `Visibility`“: Welche Eigenschaft(en) steuern die Sichtbarkeit im Ruhezustand? Wie wirkt `AutoHide` + `AutoHideParentSizeThreshold` (Breite oder Höhe des Elternobjekts)? | `Visible = False` oder `InitialVisible = False` blendet aus (Layout und Zeichnen); `AutoHide` noch nicht umgesetzt. |
+| 32 | 2026-12-12 | `skin-layout.md` §2.2 Schritt 3/4 | `laTop`/`laBottom`: Gilt `SizeMinimal`/`SizeMaximal` auch für die Breite (volle Breite des Rests)? Mehrere Client-Kinder: Wer bekommt den Rundungsrest? | Ja, die volle Breite wird auf Min/Max begrenzt (das Minimum gewinnt, 0 = unbegrenzt); bei `AllowResizeBy… = False` gilt die Wunschgröße. Rundungsrest geht an die ersten wachsenden Kinder. |
+| 33 | 2026-12-12 | `skin-layout.md` §1/§2.3 | Mehrere `item` direkt unter `layout/items` bzw. `controls` direkt unter `layout`: kommt das vor? Mindestgröße der Wurzel ohne `SizeMinimal` und ohne Textur? | Erstes `item` ist die Wurzel, Rest mit Warnung ignoriert. Ohne Wunschgröße gilt der Platzbedarf der Kinder (Summen wie bei `AutoSize`). |
+| 34 | 2026-12-12 | `skin-layout.md` §4.2 | Strecken: nächster Nachbar mit Abtastung in der Pixelmitte oder an der linken Kante? Tile Areas: Wie wird der Platzunterschied auf die zwei Bereiche verteilt, und was gilt quer zur Richtung? Gilt der Streckmodus bei 9-Slice für die Ecken? | Abtastung in der Pixelmitte; Unterschied zu gleichen Teilen (zweiter Bereich erhält den Rest), quer gestreckt; Ecken unverändert, gekürzte Ecken gestreckt. |
+| 35 | 2026-12-12 | `skin-layout.md` §4.1, `skin-object-model.md` §4 | `Color` mit `Color.ID` (Ressourcen-Repository), `Color.Opacity`, `ColorMode`: Wie wirken sie? Wird `Color` bei Steuerelementen (z. B. `Panel`) ebenfalls als Fläche gezeichnet? | Nur `Color`/`Color.Value` als ARGB; Fläche bei Alpha > 0, auch bei Steuerelementen; `ID`/`Opacity`/`ColorMode` noch nicht ausgewertet. |
+| 36 | 2026-12-12 | `skin-layout.md` §3 | Steuerelement ohne `PlaceInfo` (z. B. `control link=…`): Wo liegt es? `ZOrder` gemischt mit Elementen ohne `ZOrder`? | Ohne `PlaceInfo`: Anker L,O, Ränder 0, Größe 0 (Warnung). Fehlendes `ZOrder` zählt als 0; bei Gleichstand Dokumentreihenfolge. |
+

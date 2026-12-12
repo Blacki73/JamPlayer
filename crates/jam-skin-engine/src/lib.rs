@@ -1,10 +1,54 @@
-//! Skin-Objektmodell, Datenprovider, Binding-Ausdrücke, Skript-Interpreter
+//! Skin-Engine: Formular-Objektbaum, Layout und Zeichnen ohne Fenster (Phase 5, Schritt 1).
 //!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Grundlage: `docs/spec/skin-layout.md` v0.1, `skin-object-model.md`, `skin-image-formats.md`
+//! §3/§4 und `skin-binary-xml.md` (imageSet). Datenprovider, Bindings und Skripte folgen später.
+//!
+//! ```no_run
+//! # fn demo(skin: &jam_skin_format::Skin) -> Result<(), jam_skin_engine::EngineError> {
+//! use jam_skin_engine::Form;
+//! let mut form = Form::load(skin, "AIMPMainForm")?;
+//! let size = form.min_size();
+//! form.layout(size);
+//! let mut surface = jam_render::Surface::new(size.0, size.1).unwrap();
+//! form.render(&mut surface);
+//! # Ok(()) }
+//! ```
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod form;
+mod props;
+
+pub use form::{
+    draw_skin_image, Alignment, BackgroundProps, Form, LayoutDirection, Node, NodeKind, PlaceInfo,
+    MAX_FORM_SIZE,
+};
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
+
+/// Fehler beim Laden eines Formulars.
+#[derive(Debug)]
+pub enum EngineError {
+    /// Ressource nicht gefunden.
+    NotFound(String),
+    /// Ressource nicht lesbar.
+    Format(jam_skin_format::Error),
+    /// Struktur unzulässig.
+    Invalid(String),
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EngineError::NotFound(s) => write!(f, "{s} nicht gefunden"),
+            EngineError::Format(e) => write!(f, "{e}"),
+            EngineError::Invalid(s) => write!(f, "{s}"),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
 
 #[cfg(test)]
 mod tests {

@@ -84,7 +84,7 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | Fenster/Eingabe | `winit` + `softbuffer` | X11 und Wayland; geformte und transparente Fenster prüfen (R4) |
 | 2D | `tiny-skia` + eigene Blend-, Masken- und Blur-Routinen | |
 | Text | `cosmic-text` / `swash` | |
-| Bilder | `png`, `image` | |
+| Bilder | `png` 0.17 (MIT OR Apache-2.0), später ggf. `image` | `png` im Einsatz in `jam-render` (PNG-Ausgabe, Bildvergleich, Phase 5 Schritt 1) |
 | Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
 | Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |
 | HTTP/Streams | `ureq` oder `reqwest` + `rustls` | |

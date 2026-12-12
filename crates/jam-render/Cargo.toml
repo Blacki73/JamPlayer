@@ -8,4 +8,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+# PNG lesen/schreiben (Bildvergleich, skin-render); Lizenz: MIT OR Apache-2.0
+png = "0.17"

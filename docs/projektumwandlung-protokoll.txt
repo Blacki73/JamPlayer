@@ -1005,3 +1005,47 @@ Phase 5:    Branch phase-5-skin-engine ab main. Schrittplan:
             layout_*) und der Statistik der Layout-Eigenschaften in der Stichprobe (laTop nie
             gespeichert, also Vorgabe).
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 1: Layout und Zeichnen ohne Fenster · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-layout.md v0.1,
+            skin-object-model.md, skin-image-formats.md §3/§4, skin-binary-xml.md imageSet) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine Referenzbilder; Testdaten
+            synthetisch, eigene Dateien nur unter target/.
+Branch:     phase-5-skin-engine-impl ab 4517369.
+Zweck:      Formular eines Skins ohne Fenster als PNG rendern, damit das Spec-Team es mit
+            AIMP-Referenzen vergleichen kann (skin-layout.md §6).
+Lösung:     jam-render (neu befüllt): Surface (BGRA vormultipliziert), Pargb, blend_over
+            („source over“, exakt gerundet), fill_rect, draw_image (Stretch = nächster Nachbar in
+            Pixelmitte, Tile ab links oben, Center), draw_nine_slice (Ränder anteilig gekürzt),
+            draw_tile_areas (zwei Bereiche entlang C, Rest fest), Clip-Rechteck bei allen
+            Zeichenbefehlen, PNG lesen/schreiben (Crate png), compare (Schwelle in % je Kanal,
+            Masken, Differenzbild).
+            jam-skin-engine (neu befüllt): Form::load (Layout-Dokument über Skin::resolve, Wurzel
+            = erstes item), Objektbaum mit Hintergrundobjekten/Steuerelementen und Eigenschaften
+            mit Vorgaben aus §2.1 (laTop, AllowResizeBy… True, AutoSize False, ldDefault),
+            Bildauflösung Bildsatz → 96-dpi-Variante → Bild; Layout §2.2 (Gruppen und Level,
+            AlignmentMargins, Min/Max, AllowResizeBy…, mehrere Client-Kinder nach
+            LayoutDirection), Wunsch-/Mindestgröße §2.3 (AutoSize/csWidth/csHeight),
+            PlaceInfo-Tabelle §3 (verschachtelte controls); Zeichnen §4 (Color, Texture/Skin mit
+            Einzelbild 0 bzw. State, 9-Slice/Tile Areas/Streckmodus, ZOrder, ClipChildren).
+            API: Form::min_size, Form::layout(size), Form::render(&mut Surface), Form::nodes()/
+            find() mit berechneten Rechtecken.
+            Beispiele: skin-render (jam-skin-engine; ältere Skins werden vorher umgewandelt,
+            Stufe 1 → Exit 3; --dump-rects) und png-compare (jam-render).
+            Rückfragen 30–36 in rueckfragen.md (Übergangslösungen dort).
+Abhängig.:  png 0.17 (MIT OR Apache-2.0) in jam-render; Plan §3 nachgetragen. Keine
+            Systempakete (Containerfile unverändert).
+Komponent.: crates/jam-render, crates/jam-skin-engine (Cargo.toml, src, examples, tests),
+            docs/PLAN.md, rueckfragen.md, Protokoll.
+Tests:      jam-render/tests/render.rs: Testfall 3 (9-Slice, Stretch und Tile), Testfall 4
+            (PARGB-Mischung), Streckmodi, Tile Areas, Beschneiden, PNG/Vergleich, Fehlerfälle;
+            Einheitentest Rundung div255 (alle Werte).
+            jam-skin-engine/tests/engine.rs: Testfall 1 (laTop/laLeft/laClient), weitere
+            Alignment-Regeln, Testfall 2 (PlaceInfo-Tabelle inkl. Spec-Beispiel x = 125,
+            verschachtelt), Testfall 5 (ClipChildren an/aus), synthetisches ACS5 (Bildsatz,
+            9-Slice, Button-Einzelbild 0, Kacheln mit Halbtransparenz, ZOrder) mit erwarteten
+            Pixeln, Ladefehler. skin-render/png-compare von Hand mit der synthetischen Datei
+            geprüft. make ci grün. BUGS.md gelesen; keine neuen Fehler.
+

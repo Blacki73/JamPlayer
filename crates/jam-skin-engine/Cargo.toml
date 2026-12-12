@@ -8,4 +8,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-skin-format = { path = "../jam-skin-format" }
+jam-render = { path = "../jam-render" }
