@@ -756,3 +756,31 @@ Tests:      draw_fields_and_writer_rule (Rohwerte inkl. unbekannter Bits/Werte b
             Datei (target/own-test/): geschriebene Datei mit --verify/--roundtrip fehlerfrei.
             Gesamt 71 Integrationstests + 1 Doctest. make ci grün. make skin-compat nicht
             ausgeführt. BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Spec skin-migration.md v0.1 und Gegenprobe in AIMP · Rolle Spec-Team
+----------------------------------------------------------------------
+Gegenprobe: Von JamPlayer geschriebenes ACS5 (Pandemic, --write-acs5) lädt AIMP 5.40 und stellt
+            es korrekt dar; der Container-Schreiber ist damit bestätigt. Unser aus EuphoriaLux_NY
+            (ACS4) umgewandeltes ACS5 zeigt AIMP mit Vorschau in der Liste an. Beim Anwenden
+            meldet AIMP einen Fehler, weil die Inhalte unverändert übernommen werden (BXML,
+            alte Klassen). Daraus folgt Spec skin-migration.md.
+Quellen:    23 alte Skins der Stichprobe (5 ACS2, 11 ACS3, 7 ACS4) über die Oberfläche in AIMP
+            angewendet (Einstellungen → Skins → Anwenden, xdotool). AIMP legt dabei eine eigene
+            ACS5-Umwandlung im Profilordner ab. Nur diese Ausgabedateien wurden als Daten mit den
+            Originalen verglichen (PROCESS.md). Keine Analyse von Programmdateien.
+Lösung:     skin-migration.md v0.1:
+            - Kompatibilitätsstufe 1/2/4 nach Ausgangsformat (23/23 eindeutig).
+            - Namen ohne Endung; Text-XML; Klassen Slider*/ScrollBar*/PlaylistTabs mit
+              Orientation bzw. SeekBar-Regel; ClipChildren; FramesPerState aus dem ASEIMG32-Kopf
+              (296/296); TColor → ARGB; Umbenennungen (prvSleepTime → prvScheduler,
+              Scrolling → Viewport …); Schema-Anpassungen; Beobachtung zum Chunk ifam.
+            - Von AIMP ergänzte Inhalte (Medienbibliothek, Sprachen, Stil-Vorgaben) dürfen
+              nicht übernommen werden; JamPlayer liefert eigene Vorgaben.
+            - Stufe 1 (AIMP2-Generation): AIMP erzeugt das Layout neu; Regeln offen, Folge-Spec
+              skin-legacy-aimp2.md; bis dahin ablehnen.
+Hilfsmittel: Vergleichsskripte nur im Scratchpad. Die umgewandelten Dateien liegen in
+            spec-ref/ (gitignored). JAM-Testdateien sind aus dem AIMP-Skins-Ordner nach
+            spec-ref/own/ verschoben.
+Offen:      Umsetzung durch das Implementierungs-Team. Danach Gegenprobe (Testfall 5).
+            BUGS.md gelesen; keine neuen Fehler.

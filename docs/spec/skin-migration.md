@@ -1,0 +1,280 @@
+# Spec: Umwandlung alter Skins (ACS2/ACS3/ACS4) in das ACS5-Modell
+
+**Zweck:** Regeln, nach denen ein Skin älterer Generation in das aktuelle Objektmodell überführt
+wird. Das gilt beim Laden in der Skin-Engine und beim Schreiben einer ACS5-Datei
+(`skin-dump --write-acs5`). Container, Bilder und Skripte regeln `skin-container-*.md`,
+`skin-image-formats.md` und `skin-script.md`. Diese Spec behandelt die **Inhalte**: Namen,
+Dokumente, Eigenschaften und Kompatibilitätsstufe.
+
+**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+
+## Quellen
+- 23 alte Skins der Stichprobe (lokal, nicht eingecheckt; Erlaubnis wie in
+  `skin-container-acs3-acs4.md`): 5 ACS2, 11 ACS3, 7 ACS4.
+- Für jeden dieser Skins die ACS5-Datei, die AIMP 5.40 in der Referenzumgebung **selbst** erzeugt
+  hat. AIMP legt sie beim ersten Anwenden eines alten Skins im Profilordner `Skins/` ab und
+  benennt das Original in `*.bak` um. Laut öffentlichem Entwickler-Blog wandelt AIMP alte Skins
+  beim Laden um. Ausgelöst wurde jeweils nur über die Oberfläche (Einstellungen → Skins →
+  Anwenden). Ausgewertet wurden nur diese **Ausgabedateien als Daten**, wie die Ausgaben des
+  Skin Editors (PROCESS.md: Ausgabedateien als Daten, Beobachtung der Oberfläche).
+- Vergleich Original ↔ Umwandlung mit eigenen Skripten: Ressourcennamen, Typen, XML-Bäume,
+  Bildchunks.
+
+**Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
+(EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
+
+**Wichtig, Urheberrecht:** AIMP fügt beim Umwandeln **eigene Inhalte** hinzu: Bilder, Layouts,
+Sprachdateien, Vorgabewerte (§6). Diese Inhalte sind nicht Teil des alten Skins. JamPlayer darf
+sie **nicht** übernehmen, auch nicht als Testdaten. JamPlayer liefert stattdessen eigene,
+selbst erstellte Vorgaben (§6.3).
+
+## 1. Kompatibilitätsstufe
+AIMP vermerkt in der Wurzel des Schema-Dokuments (`<skin …>`) das Attribut `CompatibilityMode`.
+Die Stufe hängt nur vom Ausgangsformat ab (alle 23 Proben eindeutig):
+
+| Ausgangsformat | Kennzeichen | `CompatibilityMode` | Umfang der Umwandlung |
+|---|---|---|---|
+| ACS2 (`ACSP`) | — | 1 | Layout wird **neu erzeugt** (§7) |
+| ACS3 Variante A | enthält `main.ini`, Bilder `MySknImg` | 1 | wie ACS2 (§7) |
+| ACS3 Variante B | Bilder `ASEIMG32`, kein `main.ini` | 2 | Dokumente übernommen und angepasst (§3–§5) |
+| ACS4 | — | 4 | Dokumente übernommen und angepasst (§3–§5) |
+| ACS5 | — | Attribut fehlt | keine |
+
+- Stufe 1 entspricht der AIMP2-Generation, Stufe 2 AIMP3, Stufe 4 AIMP4. Die Zuordnung zu
+  Programmversionen ist [UNBESTÄTIGT], passt aber zu `target="350"` bzw. `target="450"` im Schema.
+- Ein Leser soll die Stufe im Modell festhalten (`compatibility_mode: Option<u8>`). Fehlt das
+  Attribut, gilt der Skin als nativ.
+- Das Attribut bleibt in der ACS5-Datei stehen. Ob AIMP es beim Laden auswertet, ist
+  [UNBESTÄTIGT]. JamPlayer schreibt es beim Umwandeln mit.
+
+## 2. Ressourcen und Namen
+- **Namen ohne Endung:** AIMP entfernt die Dateiendung: `.xml`, `.img`, `.myimg`, `.imgset`,
+  `.script`, `.lng`, `.ttf`, `.bmp`. Beispiele: `AIMPMainForm.xml` → `AIMPMainForm`,
+  `X.Skin.img` → `X.Skin`, `English.lng` → `English`. Die Schreibweise bleibt erhalten.
+- Gleichnamige Ressourcen verschiedener Art (z. B. `AIMPMainForm.xml` und
+  `AIMPMainForm.script`) stören sich nicht, weil der ACS5-Index nach `Typ_Name` schlüsselt
+  (`skin-container-acs5.md`).
+- **Typen:** wie in `skin-container-acs5.md`. Bilder → 1, Bildsätze → 2, XML-Dokumente → 3,
+  Schriften → 4, BMP → 5, Sprachdateien → 6, Skripte → 7, `info.txt` (Stufe 1) → 8.
+- **Reihenfolge:** In der AIMP-Ausgabe sind die Ressourcen nach Typ aufsteigend sortiert. Innerhalb
+  eines Typs ist die Reihenfolge weder alphabetisch noch die des Originals [UNBESTÄTIGT]. Ein
+  Leser darf sich auf keine Reihenfolge verlassen. Ein Schreiber sortiert nach Typ und behält
+  innerhalb eines Typs die Reihenfolge der Quelle.
+- **Verweise:** Werte wie `Skin="X.Skin"` oder `default="English.lng"` werden ebenfalls ohne
+  Endung geschrieben. Beobachtet: `localizations default="English.lng"` → `"English"`. Allgemein
+  gilt: Ein Verweis wird beim Auflösen zuerst exakt gesucht, dann ohne Endung, beides **ohne**
+  Beachtung der Groß-/Kleinschreibung [UNBESTÄTIGT, Vorschlag].
+
+## 3. Dokumente
+- **Kodierung:** AIMP schreibt alle Dokumente (Typ 3) als **Text-XML**, UTF-8 mit Kopf
+  `<?xml version="1.0" encoding="utf-8"?>`, Zeilenende CR LF, Einrückung mit Tabulatoren. Das
+  gilt auch für ACS4-Dokumente, die im Original BXML waren. Bildsätze (Typ 2) bleiben BXML.
+- JamPlayer darf ebenso SXML schreiben (`skin-binary-xml.md`). Für die Gegenprobe in AIMP ist
+  Text-XML die sichere Wahl, weil sie genau der AIMP-Ausgabe entspricht.
+- **Neue Dokumente:** Fehlende Standarddokumente ergänzt AIMP (§6). Beobachtet: `LyricsFrame`,
+  `MusicLibraryFrame` (Stufe 2) und alle Formulare bei Stufe 1.
+- Skripte (FSXMLBIN), Sprachdateien und BMP bleiben **bytegleich**. Bei ACS3 Variante B kommen
+  Sprachdateien hinzu (§6).
+
+## 4. Regeln für Layout-Dokumente (Stufe 2 und 4)
+Die Regeln gelten für jedes `item`/`control` in jedem Layout-Dokument. Wo nichts anderes steht,
+wurden sie bei Stufe 2 und Stufe 4 gleich beobachtet. Die Zahlen nennen die Vorkommen in den
+Proben.
+
+### 4.1 Klassen
+| Alte Klasse | Neue Klasse | Zusätzliche Eigenschaft | Vorkommen |
+|---|---|---|---|
+| `SliderHorizontal` | `Slider`, oder `SeekBar` (siehe unten) | `Orientation = oHorizontal` | 183 |
+| `SliderVertical` | `Slider`, oder `SeekBar` (siehe unten) | `Orientation = oVertical` | 230 |
+| `ScrollBarHorizontal` | `ScrollBar` | `Orientation = oHorizontal` | 7 |
+| `ScrollBarVertical` | `ScrollBar` | `Orientation = oVertical` | 21 |
+| `PlaylistTabs` | `TabControl` | Binding, siehe unten | 5 |
+
+- **SeekBar:** Ein Schieberegler wird zu `SeekBar`, wenn eine seiner Binding-Verknüpfungen die
+  Quelle `prvPlayerState` hat. In allen 34 Fällen so, kein Gegenbeispiel.
+- **PlaylistTabs → TabControl:** In die Bindings wird
+  `<link Source="prvPlaylistManager" SourcePin="Action" TargetPin="Action"/>` eingefügt.
+- Die neue Eigenschaft `Orientation` wird hinten an `properties` angehängt.
+
+### 4.2 `ClipChildren`
+Jedes Layout-Element erhält `ClipChildren = True`, wenn es die Eigenschaft noch nicht hat. Das
+betrifft die Klassen `LayoutContainer`, `LayoutTexture`, `LayoutItem`, `LayoutTabbedGroup`,
+`LayoutScrollView`, `LayoutSplitView` und `LayoutDockSite`; zusammen 1003 Fälle.
+- Eine falsch geschriebene Eigenschaft `ClipChildrens` (1 Fall) wird zu `ClipChildren` mit ihrem
+  Wert (`False`).
+- **Bedeutung für die Engine:** Alte Skins setzen implizit voraus, dass Kinder an den Grenzen des
+  Elternelements abgeschnitten werden. Die Engine muss ab Stufe 2 so zeichnen, auch ohne
+  Umwandlung.
+
+### 4.3 `FramesPerState` bei Button und Switch (nur Stufe 2)
+ACS3-Skins haben die Eigenschaft nie. AIMP ergänzt sie aus dem Kopf des zugehörigen ASEIMG32-Bildes
+(`skin-image-formats.md` §5): n = Anzahl Einzelbilder, Byte 22 und Byte 23.
+
+```
+m = (Byte22 == 1) ? Byte23 : n
+FramesPerState = 3, wenn m > 3 und m mod 3 = 0 und m mod 4 ≠ 0
+FramesPerState = 4 sonst
+```
+Diese Regel trifft auf alle 296 Fälle zu, z. B.:
+- n = 4 → 4; n = 3 → 4; n = 6 → 3; n = 8 → 4
+- Byte22 = 1 mit Byte23 = 4 (n = 5) → 4; Byte23 = 8 (n = 9) → 4; Byte23 = 6 (n = 7) → 3
+
+Bei Byte22 = 1 hat das Bild also Byte23 Zustandsbilder und danach weitere Einzelbilder, vermutlich
+für das Blinken (`Flashing`) [UNBESTÄTIGT]. Die Regel selbst ist abgeleitet, nicht dokumentiert
+[UNBESTÄTIGT als allgemeine Regel]. Bei Stufe 4 übernimmt AIMP einen vorhandenen Wert unverändert
+und ergänzt keinen.
+
+### 4.4 Zusatzattribute an `Skin` (nur Stufe 2)
+| Klasse | Bild | ergänzte Attribute an `<property name="Skin" …>` | Fälle |
+|---|---|---|---|
+| `CoverArtDisplay` | 3 Einzelbilder | `CoverFrame="2" MaskFrame="3" MaskMode="1"` | 11 |
+| `RunningLine` | 2 Einzelbilder | `CoverFrame="1"` | 8 |
+| `VisualDisplay` | 2 Einzelbilder | `CoverFrame="1"` | 6 |
+
+Bedeutung [UNBESTÄTIGT]: Einzelbild 1 ist der Hintergrund. Das Einzelbild mit Nummer
+`CoverFrame` (1-basiert) liegt über dem Inhalt, `MaskFrame` begrenzt das Cover als Maske. Bei
+anderen Bildanzahlen ist nichts beobachtet; dann wird nichts ergänzt.
+
+Zusätzlich ergänzt AIMP bei Stufe 2 an manchen Elementen ohne `Skin` eine Standardtextur
+(`Rating` → `QFIRating`, `TextDisplay` → `QFIFileInfo`, `ScrollBar` → `PlaylistScroll`). Diese
+Texturen stammen aus den hinzugefügten AIMP-Inhalten (§6) und werden **nicht** nachgebildet.
+
+### 4.5 Farben
+Alte Skins speichern Farben als Delphi-`TColor`: eine Dezimalzahl `0x00BBGGRR`. Neue Skins
+speichern ARGB `0xAARRGGBB`.
+
+```
+r = c & 0xFF;  g = (c >> 8) & 0xFF;  b = (c >> 16) & 0xFF
+neu = (A << 24) | (r << 16) | (g << 8) | b
+```
+- A = 255, außer bei `Shadow`: Dort ist A der Wert der alten Untereigenschaft `ColorAlpha`, die
+  danach entfällt. Belegt mit 155 Fällen à 255 und einem mit 189.
+- **Schreibweise:** Bei `Shadow/Color` vorzeichenlos (`4288256409`), bei
+  `SpectrumDisplay.Color`/`PeakColor`, `EqualizerDisplay.ColorCurve`/`ColorPreamp` und
+  `Resources/BackgroundColor` als vorzeichenbehaftete 32-Bit-Zahl (`-14606047`). Ein Leser muss
+  beides annehmen: Wert modulo 2³².
+- Beobachtet an den genannten Eigenschaften (Stufen 2 und 4). Ob weitere Farb-Eigenschaften
+  betroffen sind, ist [UNBESTÄTIGT]. Regel für den Leser: Eine Farbe in einem Dokument mit Stufe
+  2 oder 4 und ohne gesetztes Alpha-Byte, also Wert < 2²⁴ und nicht negativ, ist `TColor`. Ab
+  2²⁴ oder bei negativem Wert gilt ARGB.
+
+### 4.6 Umbenennungen
+| Ort | alt | neu | Fälle |
+|---|---|---|---|
+| Binding-Quelle | `prvSleepTime` | `prvScheduler` (Pins unverändert: `Time`, `Flashing`) | 72 |
+| Binding-Pin an `Playlist`/`PlaylistTabs*` | `SourcePin="Scrolling"` | `SourcePin="Viewport"` | 16 |
+| `SpectrumDisplay` | `PeakSegmentation` | `PeakColumnsSegmentation` (Wert gleich) | 22 |
+| `SpectrumDisplay` | `PopupMenu` | entfällt | 22 |
+| `LayoutDockSite` | `ControlName` | `AllowedForms` (Wert gleich, zusätzlich `default`) | 4 |
+| Font-`Shadow` | `ColorAlpha` | entfällt, geht in `Color` auf (§4.5) | 155 |
+
+### 4.7 Schema-Dokument
+Beobachtet bei Stufe 2 und 4:
+- Wurzel: `CompatibilityMode` (§1). Bei Stufe 2 außerdem `AllowColoration="1"` und eine leere
+  `ID=""`.
+- `localizations/@default` ohne Endung (§2).
+- **Menü:** `TextureScrollBar` → `TextureListScrollBar`, `TextureScrollBarThumb` →
+  `TextureListScrollBarThumb`. Neu hinzu kommen `CornerRadius`, `Borders`, `Glyphs =
+  MenuImages`, `TextureScrollBarButtons` sowie bei Stufe 2 `TextureScrollBar` und
+  `TextureScrollBarThumb`; ihre Werte sind AIMP-Vorgaben (§6).
+- **Listen-Stile (`Style`):** alte Namen → neue Namen:
+  - `ColorBorder` → `BorderColor`
+  - `ColorContent` → `BackgroundColor`
+  - `ColorContentDisabled` → `BackgroundColorDisabled`
+  - `ColorText` → `RowColorText`
+
+  Diese Zuordnung ist aus den Namen erschlossen [UNBESTÄTIGT]. Bei `ColorTextDisabled` →
+  `RowColorDisabledText` ist sie wahrscheinlich, aber unsicher. Dazu kommen rund 20 neue
+  Stil-Eigenschaften (`RowColor*`, `GroupHeader*`, `GridColor`, `SelectionRectColor` …) mit
+  AIMP-Vorgaben.
+- `StyleFilterBox/StyleButton`: `TextColor*` → `ColorText*` (`Hover`, `Pressed`, `Disabled`).
+  `StyleTreeListBackground`, `StyleTreeListCheckBox` und `StyleTreeListContent` werden zu einem
+  `StyleTreeList` zusammengefasst [UNBESTÄTIGT: Abbildung im Einzelnen].
+- Stufe 2: Formulare erhalten `RegisterInMenu = True`. `Placement` erhält
+  `PreventExceedScreenEdges="1"`. Playlist-`Resources`: `Skin` → `Background`, `SkinMarks` →
+  `ItemMarks`, `SkinSwitches` → `ItemSwitches`, dazu Farb- und Schriftlisten. Neu sind die
+  Formulare `LyricsFrame` und `MusicLibraryFrame` (`master="AIMPMainForm"`) sowie Provider für die
+  Medienbibliothek. Diese Teile gehören zu den Ergänzungen nach §6.
+
+## 5. Bilder
+- ASEIMG32 und MySknImg werden zu ACLIMG32 nach `skin-image-formats.md` §6. Die bestehende Regel
+  bleibt gültig.
+- **Beobachtung an der AIMP-Ausgabe** (alle Stufen): AIMP schreibt keinen `XDPI`-Chunk, packt die
+  Pixel meist in `bitz` und ersetzt `fram` durch einen Chunk `ifam`:
+  `u8 A, u32 n, dann n × (u32 X, u32 Y)`.
+  - Pro Einzelbild steht ein Code für den Inhalt: 0 = ganz durchsichtig oder leer, 1 = teilweise
+    durchsichtig, 2 = deckend. Ist das Einzelbild einfarbig, steht dort stattdessen die Farbe als
+    ARGB.
+  - Für 567 von 640 Einzelbildern stimmen X und Y mit diesem Code für das ganze Einzelbild
+    überein. Den Rest erklärt das Modell nicht vollständig. Vermutlich gilt Y für den Bereich
+    innerhalb der Ränder [UNBESTÄTIGT].
+  - Laut Blog ersetzt AIMP einfarbige Texturen durch eine Farbe; `ifam` ist dafür wahrscheinlich
+    ein vorberechneter Zwischenspeicher.
+- **Für JamPlayer:** `ifam` lesen und beim Neuschreiben bytegleich erhalten. Beim Umwandeln
+  weiterhin `fram`/`XDPI` schreiben: AIMP lädt ACS5-Dateien mit `fram` nachweislich (Gegenprobe
+  mit Pandemic, Protokoll 2026-12-12). Die Engine berechnet Deckkraft und Einfarbigkeit bei Bedarf
+  selbst. `ifam` dient nur als Hinweis und ist nie Voraussetzung.
+- Bilder von AIMP-Ergänzungen (§6) gibt es in JamPlayer nicht.
+
+## 6. Ergänzungen durch AIMP (nicht nachbilden)
+### 6.1 Beobachtet
+- **Stufe 2:** Etwa 100 Bilder kommen hinzu: `MLGroupingTree.*`, `MLTable.*`, `clf*` (Medienbibliothek),
+  `MenuImages`. Dazu die Dokumente `LyricsFrame` und `MusicLibraryFrame` und die Sprachdateien
+  `English`, `Italian`, `Polish` und `Russian`. Es sind bei allen vier Proben dieselben
+  Ressourcen.
+- **Stufe 4:** Stil-Vorgaben im Schema (§4.7). Dazu bei Skins ohne diese Bereiche `LyricsFrame`,
+  `MusicLibraryFrame` usw. (3 bzw. 2 Fälle).
+- **Stufe 1:** alle Formulare (§7).
+
+### 6.2 Regel
+Diese Inhalte sind AIMP-eigene Gestaltung. Sie dürfen weder in das Repo noch in eine von JamPlayer
+geschriebene Datei gelangen (PROCESS.md, CLAUDE.md). Auch Namen und Werte der Vorgaben (z. B.
+Farben, `GroupDetailsWidth = 132`) übernimmt JamPlayer nicht als Daten. Die Namen der Eigenschaften
+sind Teil des Objektmodells und erlaubt.
+
+### 6.3 Vorgabe für JamPlayer
+- **Engine:** Fehlt einem Skin ein Bereich, also Formular, Stil oder Textur, verwendet die Engine
+  eine **eigene Vorgabe-Gestaltung** von JamPlayer. Sie liegt als eigener Skin-Teil unter
+  `assets/` (Phase 5) und wird zur Laufzeit ergänzt, nicht in die Datei geschrieben.
+- **`--write-acs5`:** Schreibt nur Inhalte des Quell-Skins, umgewandelt nach §2–§5. Fehlende
+  Bereiche bleiben weg. Ob AIMP eine solche Datei vollständig anwendet, ist [UNBESTÄTIGT]; die
+  Gegenprobe steht aus (Testfall 5).
+
+## 7. Stufe 1 (ACS2 und ACS3 Variante A)
+- AIMP erzeugt für diese Skins **alle** Layout-Dokumente neu: `AIMPMainForm`, `PlaylistFrame`,
+  `EqualizerFrame`, `QFI`, `DropWheel`, `TrayControl*`, `Schema`.
+- Wurzel ist `<item class="Item">` statt `<layout>`. Grundlage sind offenbar die alten
+  Beschreibungen in `main.ini`, `*.xml` (`MainLayout`, `MainFrame`, `EqFrame` …) und die Bilder.
+- `MainLayout` und `PlaylistLayout` bleiben als Dokumente erhalten. `info.txt` wird zur Ressource
+  Typ 8 `info`. `menu.bmp`, `trayicons.bmp` und `preview.bmp` bleiben BMP (Typ 5). `imglist.bmp`
+  geht in `MenuImages` auf.
+- **Offen:** Die Erzeugungsregeln für Stufe 1 sind ein eigenes, großes Thema. Folge-Spec:
+  `skin-legacy-aimp2.md`, Quelle `main.ini` und die erzeugten Dokumente als Daten. Bis dahin
+  gilt: Die Engine lädt Stufe-1-Skins nicht und meldet „Skin der AIMP2-Generation, noch nicht
+  unterstützt“. `--write-acs5` lehnt sie mit derselben Meldung ab (Exit-Code 3).
+
+## 8. Offene Punkte
+- §1 Wirkung von `CompatibilityMode` auf das Zeichnen, außer `ClipChildren` (§4.2).
+- §4.3 Bedeutung von ASEIMG32 Byte 22/23 (Blinkbilder?) und Fälle mit m ∉ {3,4,5,6,8,9}.
+- §4.4 Weitere Bildanzahlen bei `CoverArtDisplay`.
+- §4.5 Vollständige Liste der Farb-Eigenschaften.
+- §4.7 Vollständige Abbildung der Listen- und Filter-Stile.
+- §5 Regel für `ifam` X ≠ Y.
+- §7 Stufe 1 insgesamt.
+
+## Testfälle
+1. **Namen:** Ein synthetischer ACS4 mit `A.xml`, `A.script`, `B.Skin.img` und `English.lng` wird
+   umgewandelt zu `3_A`, `7_A`, `1_B.Skin` und `6_English`, mit Typen nach Typ sortiert. Ein
+   Verweis `Skin="B.Skin.img"` löst sich auf.
+2. **Klassen und ClipChildren:** Synthetische Layouts mit jedem Fall aus §4.1/§4.2, darunter ein
+   `SliderHorizontal` mit `prvPlayerState`-Link → `SeekBar` und ein vorhandenes
+   `ClipChildren=False`, das erhalten bleibt.
+3. **FramesPerState:** ASEIMG32-Köpfe mit (n, Byte22, Byte23) = (4,0,0)→4, (3,0,0)→4, (6,0,0)→3,
+   (8,0,0)→4, (5,1,4)→4, (9,1,8)→4, (7,1,6)→3.
+4. **Farben:** `TColor` 6202623 → `-23458`; 0 → `-16777216`; Shadow 16119285 mit `ColorAlpha=189`
+   → `3187013109`; ein bereits ARGB-Wert bleibt unverändert.
+5. **Gegenprobe (Spec-Team, Referenzumgebung):** `--write-acs5` aus je einem ACS3-B- und einem
+   ACS4-Skin der Stichprobe erzeugen, in AIMP anwenden, Fehlermeldung bzw. Darstellung
+   festhalten. Ergebnis ins Protokoll.
+6. **Stufe 1:** ACS2- oder ACS3-A-Datei → Meldung aus §7, kein Absturz, Exit-Code 3.
+7. **Bytegleichheit:** Skripte, Sprachdateien und BMP sind nach der Umwandlung unverändert.
