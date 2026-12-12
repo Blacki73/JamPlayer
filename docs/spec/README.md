@@ -21,6 +21,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.4 (2026-12-12) |
 | `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.1 (2026-12-12), Aufrufzeitpunkte offen |
+| `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.1 Entwurf (2026-12-12) |
 | `skin-resources.md` | Ressourcen-Repository, Texturen, Farben, DPI-Varianten, Masken | offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |

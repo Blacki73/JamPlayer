@@ -985,3 +985,23 @@ Gegenprobe: Mit skin-dump --write-acs5 umgewandelte Skins in AIMP 5.40 angewende
             Die Umwandlung der Stufen 2 und 4 ist damit für beide Proben bestätigt. Stufe 1
             ist als Entwurf skin-legacy-aimp2.md v0.1 offen.
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Merge nach main, Start Phase 5 (Skin-Engine & Rendering) · Rolle Spec-Team
+----------------------------------------------------------------------
+Freigabe:   Der Projektinhaber gibt den Merge nach main und Phase 5 frei (2026-12-12).
+            Tag v0.1.0 ist nicht freigegeben und nicht gesetzt.
+Merge:      main per Fast-Forward auf 00a77d4 (enthält phase-1-audio, phase-2-dsp,
+            phase-3-playlist, phase-4-skin-format/-spec). make ci auf main grün. Nicht gepusht.
+Phase 5:    Branch phase-5-skin-engine ab main. Schrittplan:
+            (1) Layout und Zeichnen ohne Fenster, Formular als PNG, Bildvergleich mit
+                AIMP-Referenzen durch das Spec-Team.
+            (2) Provider, Binding-Ausdrücke und Zustände.
+            (3) Skripte.
+            (4) Text.
+            (5) Animationen, Masken, Blur, Visualisierungen.
+            (6) Fenster (winit/softbuffer).
+            Neue Spec skin-layout.md v0.1 (Entwurf) aus der Skin-Editor-Hilfe (editor_placeinfo,
+            layout_*) und der Statistik der Layout-Eigenschaften in der Stichprobe (laTop nie
+            gespeichert, also Vorgabe).
+            BUGS.md gelesen; keine neuen Fehler.
