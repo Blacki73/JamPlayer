@@ -1255,3 +1255,30 @@ Vergleich:  Das Vergleichsskript maskiert jetzt auch `control link=…` (eingebu
             Übergang zur angedockten Playlist nutzt ein Binding auf State.
 Spec:       skin-layout.md v0.7 §7.7 (State an Hintergrundobjekten, Testfall 12),
             skin-data-providers.md v0.4 §10 (PlaylistFrameSite.Visibility, Formular-Visible).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2e: State an Hintergrundobjekten, Ruhezustand v0.4 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.7 §7.7,
+            skin-data-providers.md v0.4 §10) und docs/cleanroom/rueckfragen.md. Keine fremden
+            Skins, keine Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl6 ab a4248e5.
+Lösung:     jam-skin-engine:
+            - form.rs: Bindings mit TargetPin State an Hintergrundobjekten werden bei jeder
+              Auswertung der Sichtbarkeit mitberechnet (Node::bound_frame). Beim Zeichnen wird
+              der Wert auf 0 … Anzahl−1 begrenzt und wählt das Einzelbild der Textur. Ohne
+              Binding mit angebotener Quelle gilt weiter Einzelbild State bzw. 0.
+              AIMPMainForm und PlaylistFrame gelten immer als Formulare.
+            - reststate.rs: PlaylistFrameSite.Visibility = 1. <Formular>.Visible = 1 nur für
+              AIMPMainForm und PlaylistFrame, sonst 0 (neu: set_named_form_pin). Damit ist die
+              Übergangslösung zu Rückfrage 50 (b) ersetzt.
+            Rückfrage 51 in rueckfragen.md.
+Abweichung: keine über Rückfrage 51 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/reststate.rs, tests/reststate.rs),
+            rueckfragen.md, Protokoll.
+Tests:      Testfall 12 (zwei Einzelbilder untereinander; Binding mit Wert 1 → grün, ohne →
+            rot; Begrenzung nach oben/unten; nicht angebotene Quelle → State-Eigenschaft).
+            rest_state_table an v0.4 angepasst (eigenes Formular Visible 0, NOT Value → sichtbar,
+            Standardformulare 1, PlaylistFrameSite.Visibility 1). jam-skin-engine 34 Tests,
+            Workspace 241. make ci grün. BUGS.md gelesen; keine neuen Fehler.

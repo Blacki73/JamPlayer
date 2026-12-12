@@ -1,4 +1,4 @@
-//! Werte eingebauter Quellen (`skin-data-providers.md` v0.3 §10, `skin-layout.md` v0.6 §7.2).
+//! Werte eingebauter Quellen (`skin-data-providers.md` v0.4 §10, `skin-layout.md` v0.6 §7.2).
 //!
 //! Die Engine fragt eingebaute Quellen über die Schnittstelle [`PinSource`] ab. Bis es echte
 //! Provider gibt, liefert [`RestState`] die Werte des Ruhezustands aus einer Tabelle. Ein echter
@@ -27,6 +27,7 @@ pub trait PinSource: Debug + Send + Sync {
 pub struct RestState {
     builtin: HashMap<(String, String), ExprValue>,
     form: HashMap<String, ExprValue>,
+    form_named: HashMap<(String, String), ExprValue>,
     object: HashMap<String, ExprValue>,
 }
 
@@ -58,12 +59,15 @@ impl Default for RestState {
                 r.set_builtin(source, pin, zero.clone());
             }
         }
+        // Playlist angedockt und sichtbar (v0.4)
+        r.set_builtin("PlaylistFrameSite", "Visibility", ExprValue::Int(1));
         r.set_form_pin("Maximize", zero.clone());
         // Hauptfenster hat nach dem Anwenden den Fokus [UNBESTÄTIGT]
         r.set_form_pin("Active", ExprValue::Int(1));
-        // angedockte Formulare sichtbar (beobachtet) [UNBESTÄTIGT für alle Formulare,
-        // Rückfrage 50]
-        r.set_form_pin("Visible", ExprValue::Int(1));
+        // Visible: 1 nur für AIMPMainForm und PlaylistFrame, sonst 0 (v0.4)
+        r.set_form_pin("Visible", zero.clone());
+        r.set_named_form_pin("AIMPMainForm", "Visible", ExprValue::Int(1));
+        r.set_named_form_pin("PlaylistFrame", "Visible", ExprValue::Int(1));
         // weder Fokus noch Maus
         r.set_object_pin("IsActive", zero);
         r
@@ -76,6 +80,7 @@ impl RestState {
         RestState {
             builtin: HashMap::new(),
             form: HashMap::new(),
+            form_named: HashMap::new(),
             object: HashMap::new(),
         }
     }
@@ -90,6 +95,12 @@ impl RestState {
         self.form.insert(key(pin), v);
     }
 
+    /// Setzt den Wert eines Pins für ein bestimmtes Formular (Vorrang vor
+    /// [`RestState::set_form_pin`]).
+    pub fn set_named_form_pin(&mut self, form: &str, pin: &str, v: ExprValue) {
+        self.form_named.insert((key(form), key(pin)), v);
+    }
+
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
     pub fn set_object_pin(&mut self, pin: &str, v: ExprValue) {
         self.object.insert(key(pin), v);
@@ -101,8 +112,11 @@ impl PinSource for RestState {
         self.builtin.get(&(key(source), key(pin))).cloned()
     }
 
-    fn form_pin(&self, _form: &str, pin: &str) -> Option<ExprValue> {
-        self.form.get(&key(pin)).cloned()
+    fn form_pin(&self, form: &str, pin: &str) -> Option<ExprValue> {
+        self.form_named
+            .get(&(key(form), key(pin)))
+            .or_else(|| self.form.get(&key(pin)))
+            .cloned()
     }
 
     fn object_pin(&self, _object: &str, pin: &str) -> Option<ExprValue> {

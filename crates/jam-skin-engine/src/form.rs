@@ -186,6 +186,9 @@ pub struct Node {
     pub color: Option<ColorRef>,
     /// Einzelbild im Ruhezustand (`State` bei Hintergrundobjekten, sonst 0).
     pub frame: u32,
+    /// Einzelbild aus einem Binding auf `State` (Hintergrundobjekte, `skin-layout.md` §7.7);
+    /// beim Zeichnen auf 0 … Anzahl−1 begrenzt. `None` = kein Binding mit angebotener Quelle.
+    pub bound_frame: Option<i64>,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
 }
@@ -253,7 +256,12 @@ impl Form {
             }
             None => Default::default(),
         };
-        let mut form_names = vec![res.name.clone()];
+        // Standardformulare des Players gelten immer als Formulare [UNBESTÄTIGT, Rückfrage 51]
+        let mut form_names: Vec<String> = ["AIMPMainForm", "PlaylistFrame"]
+            .iter()
+            .map(|s| s.to_string())
+            .chain([res.name.clone()])
+            .collect();
         if let Some(sc) = &schema {
             form_names.extend(
                 sc.children_named("forms")
@@ -429,10 +437,30 @@ impl Form {
                 }
             }
         }
+        // Binding auf State an Hintergrundobjekten wählt das Einzelbild (§7.7); mehrere
+        // Bindings: das letzte mit angebotener Quelle gilt [UNBESTÄTIGT, Rückfrage 51]
+        let frames: Vec<Option<i64>> = self
+            .nodes
+            .iter()
+            .map(|n| {
+                if n.kind != NodeKind::Background {
+                    return None;
+                }
+                n.bindings
+                    .iter()
+                    .rev()
+                    .filter(|b| b.target_pin.eq_ignore_ascii_case("State"))
+                    .find_map(|b| {
+                        self.source_value(&b.source, &b.source_pin, &snapshot)
+                            .map(|v| b.apply(v).as_int())
+                    })
+            })
+            .collect();
         let mut changed = false;
-        for (n, v) in self.nodes.iter_mut().zip(next) {
+        for ((n, v), f) in self.nodes.iter_mut().zip(next).zip(frames) {
             changed |= n.visible != v;
             n.visible = v;
+            n.bound_frame = f;
         }
         missing.sort();
         missing.dedup();
@@ -700,6 +728,7 @@ impl Form {
             color,
             texture,
             frame,
+            bound_frame: None,
             background,
             place,
             properties: props,
@@ -1110,12 +1139,19 @@ impl Form {
         }
         if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
+                let frame = match n.bound_frame {
+                    Some(v) => {
+                        let last = i64::from(img.frame_count().max(1) - 1);
+                        v.clamp(0, last) as u32
+                    }
+                    None => n.frame,
+                };
                 match self.tint_color(&tex) {
                     Some((mode, color)) => {
                         let tinted = tint_image(img, mode, color);
-                        draw_skin_image(s, &tinted, n.frame, n.rect, clip);
+                        draw_skin_image(s, &tinted, frame, n.rect, clip);
                     }
-                    None => draw_skin_image(s, img, n.frame, n.rect, clip),
+                    None => draw_skin_image(s, img, frame, n.rect, clip),
                 }
             }
         }
