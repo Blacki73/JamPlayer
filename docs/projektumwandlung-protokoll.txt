@@ -1429,3 +1429,14 @@ Tests:      tests/layout_v10.rs (4): Testfall 20 (Docked eingebettet/allein), Do
 Vergleich nach 2h (15 Skins, je ≤ 1 s): 0,000 % Pandemic, WMP12BetaX, Snow Pie, Gilly;
             Fantasy 0,063 %, Obsidian 0,235 %, EuphoriaLux_NY/Shine 0,79 %, WMP11 1,14 %,
             WMP8 4,0 %, WMP9 8,4 %, WMP11Beta 10,1 %, GPM 14,5 %, Bliss 4K 14,9 %, M5 26,0 %.
+
+2026-12-12 · Phase 5, skin-layout.md v0.11 · Rolle Spec-Team
+Analyse: Die Restabweichungen nach 2h wurden den Objekten zugeordnet. Häufigste Ursache ist die
+            fehlende Bildlaufleiste der Playlist (5 Skins). Dazu kommen eingebettete Formulare
+            ohne `ContentExtends` (Bliss, M5), gegenseitige Sichtbarkeits-Bindings (GPM) und der
+            leere Text von Suchfeldern.
+Versuche:   Testskins JAMTEST-DockA bis -DockH (lokal) in AIMP fotografiert. Bestätigt sind die
+            Reihenfolge von `ContentExtends` (L,T,R,B), das Beschneiden auf das Dock und dass die
+            Formular-Eigenschaften keinen Einfluss haben.
+Spec:       skin-layout.md v0.11: §2.1 ldDefault korrigiert, §7.5 Auswertung der Reihe nach,
+            §7.12 ContentExtends, §7.13 ScrollBar, Testfälle 21–24; skin-data-providers.md v0.8.

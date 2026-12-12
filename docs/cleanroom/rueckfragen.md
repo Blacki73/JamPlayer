@@ -207,3 +207,11 @@ Mit v0.10 entfallen: die Übergangslösung zu Rückfrage 30 (`ldDefault` wirkt j
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 57 | 2026-12-12 | `skin-layout.md` §7.12, §2.1, §7.9; `skin-data-providers.md` §10 | (a) `Docked` eines Formulars, das man eigenständig rendert, das in AIMP im Ruhezustand aber angedockt ist (z. B. `PlaylistFrame`, vgl. `PlaylistFrameSite.Visibility` = 1)? (b) Wirkt `ldDefault` = `ldHorizontal` auch an der Wurzel `layout` und bei Containern, die selbst `laLeft`/`laRight` sind? (c) Ist das eingebettete Formular größer als der Dock-Bereich: anordnen und abschneiden? (d) BUG-003: Der Ruhezustand eines anderen Formulars (§7.9) hängt davon ab, welche Formulare beim ersten Berechnen gerade geladen wurden (Zyklenschutz). Darf er je Ladevorgang einmal berechnet und wiederverwendet werden? | (a) Wörtlich nach §10 v0.7: 0. Nur ein tatsächlich eingebettetes Formular (in sich selbst und im Hauptformular) liefert 1. (b) Ja, überall; eine `LayoutDirection` ohne Angabe ist immer waagerecht. (c) Ja: Die Wurzel des Formulars bekommt das Rechteck des Dock-Bereichs, Kinder mit größerem `SizeMinimal` ragen hinaus und werden am Dock-Rechteck abgeschnitten. (d) Ja: Jedes Formular wird je `Form::load` höchstens einmal geladen und im Ruhezustand berechnet; spätere Anfragen nutzen das Ergebnis, auch wenn sich der Zyklenschutz inzwischen unterscheidet. |
+
+### Antworten des Spec-Teams zu 55–57 (2026-12-12, nach dem Bildvergleich von Schritt 2h)
+
+| # | Antwort |
+|---|---|
+| 55 | Die Übergangslösungen (a) bis (e) gelten weiter. Neu ist `ContentExtends` am Dock-Bereich (`skin-layout.md` v0.11 §7.12): Das eingebettete Formular wird in einem größeren Rechteck angeordnet und auf das Dock beschnitten. |
+| 56 | Die Übergangslösungen (a) bis (d) gelten weiter. |
+| 57 | (a), (c) und (d) gelten weiter. (b) ist korrigiert: `ldDefault` folgt der Hilfe-Regel aus §2.1 (oben/unten ergibt nebeneinander, links/rechts untereinander, sonst die berechnete Richtung des Elternobjekts). An der Wurzel gilt `ldHorizontal`. Meine Regel aus v0.10, „überall horizontal“, war zu grob. |

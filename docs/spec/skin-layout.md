@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.10 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.11 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -39,7 +39,7 @@ ohne Fenster als Bild rendern und mit AIMP vergleichen.
 | `AllowResizeByWidth`/`ByHeight` | darf in dieser Richtung wachsen | True |
 | `AutoSize` | Mindest-/Höchstgröße aus den Kindern berechnen; Werte `True`/`False` oder Menge aus `csWidth`, `csHeight` | False [UNBESTÄTIGT] |
 | `SizeMinimal`/`SizeMaximal` | `B,H`; mit Textur ist das Minimum mindestens die Texturgröße | — |
-| `LayoutDirection` | `ldHorizontal`, `ldVertical`, `ldDefault`: Wie mehrere `laClient`-Kinder nebeneinander bzw. untereinander liegen. `ldDefault` wirkt wie `ldHorizontal` (v0.10, beobachtet: zwei Dock-Bereiche ohne Angabe liegen in AIMP nebeneinander) | `ldDefault` |
+| `LayoutDirection` | `ldHorizontal`, `ldVertical`, `ldDefault`: Wie mehrere `laClient`-Kinder nebeneinander bzw. untereinander liegen. `ldDefault` nach der Hilfe-Regel unten; an der Wurzel `layout` gilt `ldHorizontal` (v0.11, korrigiert v0.10: beobachtet sind zwei Dock-Bereiche in einer Kette aus `laClient`-Containern bis zur Wurzel, die in AIMP nebeneinander liegen) | `ldDefault` |
 | `ZOrder` | Zeichenreihenfolge unter Geschwistern; größer = weiter oben | Dokumentreihenfolge |
 | `ClipChildren` (Container) | Kinder an den Grenzen abschneiden | False; bei umgewandelten Skins True (`skin-migration.md` §4.2) |
 | `Texture`, `Color` | Hintergrundbild bzw. -farbe hinter dem Bild | — |
@@ -52,7 +52,8 @@ Laut Hilfe wachsen `laTop`/`laBottom` nur in der Breite, `laLeft`/`laRight` nur 
 `ldDefault` bedeutet laut Hilfe:
 - Bei Ausrichtung oben/unten liegen die Client-Kinder nebeneinander.
 - Bei links/rechts liegen sie untereinander.
-- Sonst gilt die Richtung des Elternobjekts.
+- Sonst gilt die Richtung des Elternobjekts. Das ist die berechnete Richtung, nicht dessen
+  Angabe. Ganz oben, an der Wurzel `layout`, gilt `ldHorizontal` (v0.11).
 
 ### 2.2 Algorithmus [UNBESTÄTIGT, Vorschlag nach dem bekannten Andock-Modell]
 Gegeben ist das Innenrechteck R des Elternobjekts.
@@ -282,7 +283,16 @@ bzw. neu aufgenommen:
 - **Ablauf:**
   1. Layout mit den Sichtbarkeiten aus §7.2 berechnen.
   2. `AutoHide` mit den berechneten Elterngrößen auswerten.
-  3. Bindings, die die Sichtbarkeit von Objekten als Quelle nehmen, neu auswerten.
+  3. Bindings, die die Sichtbarkeit von Objekten als Quelle nehmen, neu auswerten (v0.11):
+     **der Reihe nach** in Dokumentreihenfolge. Jedes Binding sieht die schon aktualisierten
+     Werte der vorher ausgewerteten Objekte, nicht die Werte vom Anfang des Durchlaufs.
+     - Beobachtet: Zwei Container binden sich gegenseitig (`Main`: `Main2.Visibility`,
+       `Value=0`; `Main2`: `Main.Visibility`, `Value=0`), `Main` steht zuerst. AIMP zeigt
+       `Main2`, nicht `Main`. Der Reihe nach ausgewertet ergibt sich: `Main` = 0, weil
+       `Main2` anfangs 1 ist; dann `Main2` = 1. Das ist stabil.
+     - Gleichzeitig ausgewertet würden beide Werte bei jedem Durchlauf kippen.
+     - Das Layout, das gezeichnet wird, muss zu den Sichtbarkeiten am Ende passen. Auch nach
+       einem Abbruch wegen der Grenze wird mit den letzten Werten noch einmal angeordnet.
   4. Hat sich eine Sichtbarkeit geändert, Layout neu berechnen und ab Schritt 2 wiederholen.
      Höchstens 4 Durchläufe, dann mit Warnung abbrechen.
 
@@ -405,6 +415,42 @@ bzw. neu aufgenommen:
   maskierten Klassen des Bildvergleichs. Gezeichnet werden müssen Hintergründe, Texturen und
   Knöpfe.
 - Ein Formular, das in einem Dock-Bereich eingebettet ist, öffnet kein eigenes Fenster.
+- **`ContentExtends` (v0.11)** am Dock-Bereich: `value="L,T,R,B"`, ohne Angabe 0,0,0,0.
+  - Das eingebettete Formular wird in einem Rechteck angeordnet, das um diese Werte über das
+    Rechteck des Dock-Bereichs hinausgeht: links um L, oben um T, rechts um R, unten um B.
+  - Gezeichnet wird nur, was im Rechteck des Dock-Bereichs liegt.
+  - Zweck laut Hilfe (`layout_docksite`, sinngemäß): Der Rand zwischen Fensterkante und
+    Inhalt, etwa ein Schatten, soll nach dem Andocken nicht zu sehen sein.
+  - Beobachtet mit Testskins in AIMP: Ein Dock-Bereich hat `ContentExtends` 6,6,6,6. Das
+    Formular hat einen Wurzel-Container mit einem `laTop`-Kind der Höhe 10 und einem
+    `laClient`-Kind mit Rand 20. Sichtbar sind 4 Pixel des oberen Kindes, das Client-Kind
+    beginnt 14 Pixel innerhalb des Docks.
+  - Mit 2,4,8,16 beginnt das Client-Kind 18, 16, 12 und 4 Pixel innerhalb, links, oben,
+    rechts und unten. Damit ist die Reihenfolge bestätigt.
+  - `BorderWidth`, `SizingHitTestAreaWidth` und `MagnetRectOffsets` des Formulars haben
+    darauf keinen Einfluss (beobachtet).
+  - Die Wunschgröße des Dock-Bereichs bleibt `SizeMinimal` (siehe oben).
+
+### 7.13 `ScrollBar` im Ruhebild (v0.11)
+- Eigenschaften laut Hilfe (`controls_scrollbar`, sinngemäß):
+  - `Skin` ist der Hintergrund.
+  - `SkinButtonUp` und `SkinButtonDown` sind die Pfeilknöpfe, `SkinThumb` ist der Schieber.
+  - Einzelbilder des Schiebers: normal, Maus darüber, gedrückt, nicht verfügbar.
+- `Orientation`: `oVertical` oder `oHorizontal`. Ohne Angabe gilt `oVertical` [UNBESTÄTIGT];
+  alle beobachteten Leisten ohne Angabe sind senkrecht.
+- **Zeichnen:**
+  1. `Skin` als Textur über das ganze Rechteck des Elements, nach den Regeln für Texturen
+     (`skin-image-formats.md`). Beobachtet: gestreckt über die volle Höhe, auch unter den Knöpfen.
+  2. `SkinButtonUp` oben bzw. links, `SkinButtonDown` unten bzw. rechts. Größe je Knopf ist ein
+     Einzelbild, quer zur Richtung auf die Breite bzw. Höhe der Leiste gestreckt [UNBESTÄTIGT].
+     Einzelbilder wie bei Schaltflächen (`skin-data-providers.md` §5).
+  3. Der Schieber wird nur gezeichnet, wenn es etwas zu blättern gibt.
+- **Ruhezustand:** Die Playlist ist leer, also gibt es keinen Schieber.
+  - Die Knöpfe zeigen Einzelbild 0. In allen beobachteten Skins sind Bild 0 und Bild 3
+    („nicht verfügbar“) gleich, ob AIMP 0 oder 3 wählt, lässt sich nicht unterscheiden.
+    Gezeichnet wird 0.
+  - Beobachtet an zwei Skins: Die Pfeile von AIMP stimmen pixelgenau mit Einzelbild 0 überein.
+- Bilder, die im Skin fehlen, werden nicht gezeichnet.
 
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
@@ -460,5 +506,15 @@ bzw. neu aufgenommen:
     Erwartet: Wunschgröße des Docks 50×50; F2 wird in 50×50 angeordnet.
 20. `Docked` (§7.12): F2 hat einen Container `T` mit `F2.Docked` → `Visibility`, `NOT Value`.
     In F1 eingebettet ist T unsichtbar; F2 allein gerendert ist T sichtbar.
-21. `ldDefault` (§2.2): Container ohne `LayoutDirection` mit zwei `laClient`-Kindern
-    (100,50 und 60,50) in 200×50. Erwartet: nebeneinander, Breiten 120 und 80.
+21. `ldDefault` (§2.1, v0.11): Wurzel mit zwei `laClient`-Kindern (100,50 und 60,50) in 200×50.
+    Erwartet: nebeneinander, Breiten 120 und 80. Dasselbe in einem `laLeft`-Container der
+    Größe 50×200 mit zwei `laClient`-Kindern: untereinander.
+22. Sichtbarkeit der Reihe nach (§7.5, v0.11): `A` mit Binding `B.Visibility`, `Value=0`, danach
+    `B` mit Binding `A.Visibility`, `Value=0`. Erwartet: A unsichtbar, B sichtbar. Das
+    Layout passt dazu, und B hat seine Wunschgröße.
+23. `ContentExtends` (§7.12): Dock 100×100 mit `ContentExtends` 2,4,8,16. F2 hat ein
+    `laClient`-Kind mit Rand 20 in roter Farbe. Erwartet: Rot von x = 18 bis 87, y = 16 bis 95
+    (jeweils einschließlich, relativ zum Dock); außerhalb des Docks nichts.
+24. `ScrollBar` (§7.13): Leiste 17×100, `SkinButtonUp`/`SkinButtonDown` je 4 Einzelbilder zu
+    17×24, Hintergrund 17×10. Erwartet: Hintergrund gestreckt auf 17×100, Pfeil oben y 0–23,
+    Pfeil unten y 76–99, jeweils Einzelbild 0, kein Schieber.
