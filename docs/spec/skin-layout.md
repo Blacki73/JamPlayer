@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.4 (Entwurf; §2.3 korrigiert; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.5 (Entwurf; §2.3 korrigiert, §7.6 Tabbed Group; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -266,6 +266,25 @@ bzw. neu aufgenommen:
   4. Hat sich eine Sichtbarkeit geändert, Layout neu berechnen und ab Schritt 2 wiederholen.
      Höchstens 4 Durchläufe, dann mit Warnung abbrechen.
 
+### 7.6 `LayoutTabbedGroup` (v0.5)
+- Laut Hilfe (`layout_tabbedgroup`, sinngemäß) ist von den Containern in einer Tabbed Group immer
+  nur einer sichtbar. Die Gruppe steuert dabei nicht die Sichtbarkeit anderer Hintergrundobjekte.
+- **Regel:**
+  - Aktive Seite ist das erste Kind in Dokumentreihenfolge, das nach §7.2/§7.5 sichtbar ist.
+    Alle anderen Kinder sind unsichtbar.
+  - Die aktive Seite bekommt das ganze Innenrechteck der Gruppe, unabhängig von ihrer
+    `Alignment`.
+  - Der Platzbedarf der Gruppe ist der der aktiven Seite [UNBESTÄTIGT].
+  - Der Pin `Visibility` der übrigen Kinder liefert 0.
+- **Beobachtet:** Bei einem älteren Skin hat die Gruppe vier Kinder ohne Bindings. AIMP zeigt nur
+  das erste, die Playlist, über die volle Fläche.
+- **Daten:** 33 Gruppen in der ACS5-Stichprobe.
+  - 17 Gruppen haben Kinder, die alle ein Binding auf `Visibility` tragen. So schaltet der Skin
+    die Seiten um.
+  - 16 Gruppen haben Kinder ohne solche Bindings; dort gilt das erste Kind.
+- `Animation` und `AnimationTime` betreffen nur den Seitenwechsel und haben im Ruhebild keine
+  Wirkung.
+
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
    `AlignmentLevel` 1, ein `laClient`-Kind.
@@ -289,3 +308,7 @@ bzw. neu aufgenommen:
    Binding `Visibility` von `S.Visibility` mit `NOT Value`).
    - Bei 600 Breite sind S und A sichtbar, B nicht.
    - Bei 400 Breite sind S und A unsichtbar, B sichtbar.
+10. `LayoutTabbedGroup` (§7.6), 300×100:
+    - Mit drei Kindern ohne Bindings, je mit `SizeMinimal` 50,50 und eigener Farbe, wird nur
+      das erste gezeichnet, und zwar 300×100.
+    - Hat das erste Kind ein Binding `Visibility` = 0, wird das zweite gezeichnet.

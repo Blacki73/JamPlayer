@@ -1176,3 +1176,10 @@ Tests:      tests/layout_v04.rs (6): Testfall 8 (399×160 und Maße), Details zu
             Durchläufen, Objekt-Ketten vor dem Layout. Bestehende Tests unverändert grün.
             jam-skin-engine 28 Tests, Workspace 235. make ci grün. BUGS.md gelesen; keine neuen
             Fehler.
+
+2026-12-12 · Phase 5, Schritt 2b übernommen, skin-layout.md v0.5 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl3 (ed4feb0) per Fast-Forward; make ci grün.
+Vergleich:  Obsidian 54 % → 41 %, Bliss 4K 79 % → 77 %, M5 85 % → 83 %. Fantasy ist jetzt 1390
+            statt 491 breit: Die Seiten einer LayoutTabbedGroup wurden nebeneinander gelegt.
+Quellen:    Hilfe layout_tabbedgroup (sinngemäß); AIMP-Foto zeigt nur die erste Seite.
+Spec:       skin-layout.md v0.5 (§7.6, Testfall 10).
