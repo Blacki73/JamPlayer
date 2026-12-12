@@ -48,3 +48,16 @@ Vorlage:
 - Lösung: `resume_queue()` nach `Enqueue`/`SetQueue`: aktiv, nicht gestoppt, kein Decoder →
   sofort `advance()` (lückenloser Anschluss an das bereits Gepufferte).
 - Tests: `late_enqueue_after_decoder_finished_still_plays` (jam-audio/tests/engine.rs).
+
+## BUG-003: skin-render braucht für manche Skins Minuten
+- Status: offen
+- Komponente(n): crates/jam-skin-engine (Formular laden), seit Phase 5 Schritt 2f/2g
+- Symptom: `skin-render` für WMP11, WMP12BetaX und M5 bricht nach 400 s nicht ab. WMP11 braucht
+  allein über 150 s und läuft dabei voll auf der CPU. WMP11Beta braucht 228 s. Andere Skins
+  brauchen unter 30 s. Vor Schritt 2f lag WMP11 im Bereich von Sekunden.
+- Ursache: [UNBESTÄTIGT] Die Quellen aus anderen Formularen (skin-layout.md §7.9) werden
+  wiederholt geladen und angeordnet, für jedes Binding neu statt einmal je Formular. Die
+  betroffenen Skins binden Hunderte Objekte an Container des Formulars `QFI`.
+- Lösung: offen. Vorschlag: Jedes fremde Formular höchstens einmal laden und seinen
+  Ruhezustand zwischenspeichern.
+- Tests: offen (Laufzeitgrenze für ein synthetisches Formular mit vielen fremden Quellen)

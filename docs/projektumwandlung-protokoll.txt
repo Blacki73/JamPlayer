@@ -1386,3 +1386,10 @@ Tests:      tests/layout_v09.rs (8): Testfall 16 (300×600, B 300×550), Testfal
             <Formular>.Visible im Haupt- und eingebetteten Formular, Zyklus.
             jam-skin-engine 46 Tests, Workspace 253. make ci grün. BUGS.md gelesen; keine neuen
             Fehler.
+
+2026-12-12 · Phase 5, Schritt 2g gemergt, skin-layout.md v0.10 · Rolle Spec-Team
+Vergleich nach 2g (Referenzgröße): Snow Pie 0,000 %, Fantasy 0,063 %, Obsidian 0,235 %, WMP8 4,0 %,
+            GPM 4,6 %, Gilly 7,6 %, WMP9 8,4 %, WMP11Beta 10,1 %, Pandemic 12,3 %, Bliss 4K 24,4 %.
+            EuphoriaLux 380×430 statt 406. WMP11, WMP12BetaX und M5 über 400 s (BUG-003).
+Spec:       skin-layout.md v0.10: Dock-Wunschgröße nur SizeMinimal (v0.9 widerlegt), Pin
+            Formular.Docked, ldDefault = horizontal, Testfälle 19–21; skin-data-providers.md v0.7.

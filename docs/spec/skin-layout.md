@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.9 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.10 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -39,7 +39,7 @@ ohne Fenster als Bild rendern und mit AIMP vergleichen.
 | `AllowResizeByWidth`/`ByHeight` | darf in dieser Richtung wachsen | True |
 | `AutoSize` | Mindest-/Höchstgröße aus den Kindern berechnen; Werte `True`/`False` oder Menge aus `csWidth`, `csHeight` | False [UNBESTÄTIGT] |
 | `SizeMinimal`/`SizeMaximal` | `B,H`; mit Textur ist das Minimum mindestens die Texturgröße | — |
-| `LayoutDirection` | `ldHorizontal`, `ldVertical`, `ldDefault`: Wie mehrere `laClient`-Kinder nebeneinander bzw. untereinander liegen | `ldDefault` |
+| `LayoutDirection` | `ldHorizontal`, `ldVertical`, `ldDefault`: Wie mehrere `laClient`-Kinder nebeneinander bzw. untereinander liegen. `ldDefault` wirkt wie `ldHorizontal` (v0.10, beobachtet: zwei Dock-Bereiche ohne Angabe liegen in AIMP nebeneinander) | `ldDefault` |
 | `ZOrder` | Zeichenreihenfolge unter Geschwistern; größer = weiter oben | Dokumentreihenfolge |
 | `ClipChildren` (Container) | Kinder an den Grenzen abschneiden | False; bei umgewandelten Skins True (`skin-migration.md` §4.2) |
 | `Texture`, `Color` | Hintergrundbild bzw. -farbe hinter dem Bild | — |
@@ -386,10 +386,16 @@ bzw. neu aufgenommen:
   an dieser Stelle gezeichnet, über dem Hintergrund des Dock-Bereichs.
   - Es gelten dieselben Regeln wie für ein eigenes Fenster: Ruhezustand, Masken, `ClipChildren`.
   - Die Fensterrahmen-Funktionen (Ziehen, Größe ändern) entfallen [UNBESTÄTIGT].
-- **Wunschgröße des Dock-Bereichs:** das Maximum aus seiner eigenen Vorgabe (`SizeMinimal`) und
-  der Mindestgröße des eingebetteten Formulars [UNBESTÄTIGT].
-  - Beobachtet: EuphoriaLux_NY mit `Main` 380×190 und einem Dock mit `SizeMinimal` 380,216
-    ergibt 380×406. Die Formel trifft das, sofern die Mindestgröße der Playlist ≤ 380×216 ist.
+- **Wunschgröße des Dock-Bereichs (v0.10, korrigiert):** nur seine eigene Vorgabe
+  (`SizeMinimal`). Die Mindestgröße des eingebetteten Formulars zählt **nicht**; ist sie größer,
+  wird das Formular trotzdem auf das Rechteck des Dock-Bereichs angeordnet.
+  - Beobachtet: EuphoriaLux_NY mit `Main` 380×190 und Dock (`SizeMinimal` 380,216) hat in AIMP
+    380×406. Die eingebettete Playlist hat für sich eine Mindesthöhe von 240; mit der Regel
+    aus v0.9 entstünden 380×430.
+- **Pin `Docked` des Formulars (v0.10):** 1, solange das Formular in einem Dock-Bereich
+  eingebettet ist, sonst 0. Skins blenden damit die eigene Titelleiste des Formulars aus
+  (`Source="PlaylistFrame" SourcePin="Docked" TargetPin="Visibility" Expression="NOT Value"`).
+  Werte im Ruhezustand: `skin-data-providers.md` §10 v0.7.
 - **Sichtbarkeit:** Der Dock-Bereich zeigt sein Formular, wenn er selbst sichtbar ist.
   - Das Formular gilt dann im Ruhezustand als sichtbar (`<Formular>.Visible` = 1, siehe
     `skin-data-providers.md` §10 v0.6).
@@ -450,5 +456,9 @@ bzw. neu aufgenommen:
     default `f2`) und Formular `F2`, dessen Wurzel eine Farbe zeichnet. F1 in 200×100 rendern.
     Erwartet: Die Farbe von F2 füllt das Rechteck des Dock-Bereichs; F2 bekommt kein eigenes
     Fenster.
-19. Dock-Wunschgröße (§7.12): `SizeMinimal` des Docks 50,50, Mindestgröße von F2 120,80.
-    Erwartet: Wunschgröße des Docks 120×80.
+19. Dock-Wunschgröße (§7.12 v0.10): `SizeMinimal` des Docks 50,50, Mindestgröße von F2 120,80.
+    Erwartet: Wunschgröße des Docks 50×50; F2 wird in 50×50 angeordnet.
+20. `Docked` (§7.12): F2 hat einen Container `T` mit `F2.Docked` → `Visibility`, `NOT Value`.
+    In F1 eingebettet ist T unsichtbar; F2 allein gerendert ist T sichtbar.
+21. `ldDefault` (§2.2): Container ohne `LayoutDirection` mit zwei `laClient`-Kindern
+    (100,50 und 60,50) in 200×50. Erwartet: nebeneinander, Breiten 120 und 80.
