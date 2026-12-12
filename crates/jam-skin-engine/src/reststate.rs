@@ -1,4 +1,5 @@
-//! Werte eingebauter Quellen (`skin-data-providers.md` v0.4 §10, `skin-layout.md` v0.6 §7.2).
+//! Werte eingebauter Quellen (`skin-data-providers.md` v0.5 §10, `skin-layout.md` v0.8 §7.2,
+//! §7.10).
 //!
 //! Die Engine fragt eingebaute Quellen über die Schnittstelle [`PinSource`] ab. Bis es echte
 //! Provider gibt, liefert [`RestState`] die Werte des Ruhezustands aus einer Tabelle. Ein echter
@@ -19,6 +20,9 @@ pub trait PinSource: Debug + Send + Sync {
     /// Pins eines Objekts des Formulars außer `Visibility`, das die Engine selbst berechnet
     /// (z. B. `IsActive`).
     fn object_pin(&self, object: &str, pin: &str) -> Option<ExprValue>;
+    /// Ist die über `TargetPin="Action"` gebundene Aktion `source.pin` verfügbar?
+    /// `object_class` ist die Klasse, wenn `source` ein Objekt des Skins ist.
+    fn action_available(&self, source: &str, pin: &str, object_class: Option<&str>) -> bool;
 }
 
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
@@ -29,6 +33,8 @@ pub struct RestState {
     form: HashMap<String, ExprValue>,
     form_named: HashMap<(String, String), ExprValue>,
     object: HashMap<String, ExprValue>,
+    /// Nicht verfügbare Aktionen von Objekten: (Klasse, Pin).
+    unavailable_object_actions: Vec<(String, String)>,
 }
 
 fn key(s: &str) -> String {
@@ -70,6 +76,13 @@ impl Default for RestState {
         r.set_named_form_pin("PlaylistFrame", "Visible", ExprValue::Int(1));
         // weder Fokus noch Maus
         r.set_object_pin("IsActive", zero);
+        // eine Playlist, nichts zu blättern (v0.5); Registerleisten-Klassen [UNBESTÄTIGT,
+        // Rückfrage 54]
+        for class in ["TabControl", "PlaylistTabs"] {
+            for pin in ["ScrollUp", "ScrollDown"] {
+                r.set_object_action_unavailable(class, pin);
+            }
+        }
         r
     }
 }
@@ -82,6 +95,7 @@ impl RestState {
             form: HashMap::new(),
             form_named: HashMap::new(),
             object: HashMap::new(),
+            unavailable_object_actions: Vec::new(),
         }
     }
 
@@ -99,6 +113,11 @@ impl RestState {
     /// [`RestState::set_form_pin`]).
     pub fn set_named_form_pin(&mut self, form: &str, pin: &str, v: ExprValue) {
         self.form_named.insert((key(form), key(pin)), v);
+    }
+
+    /// Markiert eine Aktion von Objekten der Klasse `class` als nicht verfügbar.
+    pub fn set_object_action_unavailable(&mut self, class: &str, pin: &str) {
+        self.unavailable_object_actions.push((key(class), key(pin)));
     }
 
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
@@ -121,5 +140,20 @@ impl PinSource for RestState {
 
     fn object_pin(&self, _object: &str, pin: &str) -> Option<ExprValue> {
         self.object.get(&key(pin)).cloned()
+    }
+
+    /// Eingetragene Werte (z. B. `acPlayerRadioCapture.Action` = 0) entscheiden; Objekt-Aktionen
+    /// nach Klasse; alle anderen Aktionen sind verfügbar (§10 v0.5 [UNBESTÄTIGT]).
+    fn action_available(&self, source: &str, pin: &str, object_class: Option<&str>) -> bool {
+        if let Some(v) = self.builtin(source, pin) {
+            return v.is_true();
+        }
+        if let Some(class) = object_class {
+            let k = (key(class), key(pin));
+            if self.unavailable_object_actions.contains(&k) {
+                return false;
+            }
+        }
+        true
     }
 }

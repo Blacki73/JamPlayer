@@ -189,8 +189,24 @@ pub struct Node {
     /// Einzelbild aus einem Binding auf `State` (Hintergrundobjekte, `skin-layout.md` §7.7);
     /// beim Zeichnen auf 0 … Anzahl−1 begrenzt. `None` = kein Binding mit angebotener Quelle.
     pub bound_frame: Option<i64>,
+    /// Verfügbar (`skin-layout.md` §7.10): `false`, wenn ein Binding auf `Accessibility` 0
+    /// liefert oder die über `Action` gebundene Aktion nicht verfügbar ist.
+    pub available: bool,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
+}
+
+/// Sichtbarkeit eines Objekts eines anderen Formulars im Ruhezustand (`skin-layout.md` §7.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignObject {
+    /// Formular.
+    pub form: String,
+    /// Objektname.
+    pub name: String,
+    /// Klasse.
+    pub class: String,
+    /// Sichtbar im Ruhezustand jenes Formulars.
+    pub visible: bool,
 }
 
 /// Ein Formular (Layout-Dokument) mit aufgelösten Bildern.
@@ -210,6 +226,8 @@ pub struct Form {
     pin_source: Arc<dyn PinSource>,
     /// Namen der Formulare (Schema und dieses Formular) für `<Formular>.Pin`.
     form_names: Vec<String>,
+    /// Objekte anderer Formulare, die als Quelle gebraucht werden (§7.9).
+    foreign: Vec<ForeignObject>,
 }
 
 /// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
@@ -239,6 +257,12 @@ pub const MAX_FORM_SIZE: u32 = 16384;
 impl Form {
     /// Lädt das Formular `name` (Layout-Dokument, Typ 3) aus einem Skin.
     pub fn load(skin: &Skin, name: &str) -> Result<Form, EngineError> {
+        Self::load_with(skin, name, &mut Vec::new())
+    }
+
+    /// Wie [`Form::load`]; `visited` enthält die Formulare, die gerade geladen werden
+    /// (Schutz vor Zyklen bei formularübergreifenden Quellen, §7.9).
+    fn load_with(skin: &Skin, name: &str, visited: &mut Vec<String>) -> Result<Form, EngineError> {
         let res = skin
             .resolve(Some(ResourceKind::Layout), name)
             .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
@@ -281,37 +305,160 @@ impl Form {
             allow_resize: (true, true),
             pin_source: Arc::new(RestState::default()),
             form_names,
+            foreign: Vec::new(),
         };
         let layout = doc
             .roots
             .iter()
             .find(|e| e.name == "layout")
             .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
-        let mut tops = layout
+        // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
+        // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
+        let has_children = layout
             .children_named("items")
-            .flat_map(|i| i.children_named("item"));
-        let root = tops
-            .next()
-            .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat kein `item`")))?;
-        let extra = tops.count();
-        if extra > 0 {
-            form.warnings.push(format!(
-                "{extra} weitere `item` oberster Ebene ignoriert (Wurzel = erstes `item`)"
-            ));
-        }
-        if layout.children_named("controls").next().is_some() {
-            form.warnings
-                .push("`controls` direkt unter `layout` ignoriert".into());
+            .any(|i| i.children_named("item").next().is_some())
+            || layout
+                .children_named("controls")
+                .any(|i| i.children_named("control").next().is_some());
+        if !has_children {
+            return Err(EngineError::Invalid(format!(
+                "„{name}“ hat weder `item` noch `control`"
+            )));
         }
         let la = |n: &str| layout.get_attr(n).and_then(props::parse_bool);
         form.allow_resize = (
             la("AllowResizeByWidth").unwrap_or(true),
             la("AllowResizeByHeight").unwrap_or(true),
         );
-        form.build(root, None, 0);
+        let mut root_props = Element::new("properties");
+        for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
+            if let Some(v) = layout.get_attr(a) {
+                root_props =
+                    root_props.child(Element::new("property").attr("name", a).attr("value", v));
+            }
+        }
+        let mut root = Element::new("item")
+            .attr("class", "layout")
+            .child(root_props);
+        root.children.extend(
+            layout
+                .children
+                .iter()
+                .filter(|c| c.name == "items" || c.name == "controls")
+                .cloned(),
+        );
+        form.build(&root, None, 0);
         form.preload_images(skin);
         form.refresh_bindings();
+        visited.push(form.name.clone());
+        if let Some(sc) = &schema {
+            form.load_foreign(skin, sc, visited);
+        }
+        visited.pop();
+        form.refresh_bindings();
         Ok(form)
+    }
+
+    /// Quellen in anderen Formularen (§7.9): Werden Objekte gebraucht, die es hier nicht gibt,
+    /// werden die übrigen Formulare in Schema-Reihenfolge im Ruhezustand berechnet (Layout in
+    /// ihrer Mindestgröße), bis alle gefunden sind.
+    fn load_foreign(&mut self, skin: &Skin, schema: &Element, visited: &mut Vec<String>) {
+        let mut missing: Vec<String> = Vec::new();
+        for n in &self.nodes {
+            for b in &n.bindings {
+                if !self.resolves_locally(&b.source, &b.source_pin) {
+                    missing.push(b.source.to_ascii_lowercase());
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        if missing.is_empty() {
+            return;
+        }
+        let names: Vec<String> = schema
+            .children_named("forms")
+            .flat_map(|f| f.children_named("form"))
+            .filter_map(|f| f.get_attr("name"))
+            .map(str::to_owned)
+            .collect();
+        for fname in names {
+            if missing.is_empty() {
+                break;
+            }
+            let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+            if visited.iter().any(|v| stem(v) == stem(&fname)) {
+                continue;
+            }
+            let mut other = match Form::load_with(skin, &fname, visited) {
+                Ok(f) => f,
+                Err(_) => continue,
+            };
+            let size = other.min_size();
+            other.layout(size);
+            let mut found = false;
+            for n in other.nodes() {
+                let Some(name) = &n.name else { continue };
+                let lc = name.to_ascii_lowercase();
+                if let Some(k) = missing.iter().position(|m| *m == lc) {
+                    missing.remove(k);
+                    found = true;
+                    self.foreign.push(ForeignObject {
+                        form: other.name.clone(),
+                        name: name.clone(),
+                        class: n.class.clone(),
+                        visible: n.visible,
+                    });
+                }
+            }
+            if found {
+                self.warnings.extend(
+                    other
+                        .warnings
+                        .iter()
+                        .filter(|w| w.contains("nicht stabil"))
+                        .map(|w| format!("{}: {w}", other.name)),
+                );
+            }
+        }
+    }
+
+    /// Lässt sich die Quelle ohne andere Formulare auflösen?
+    fn resolves_locally(&self, source: &str, pin: &str) -> bool {
+        self.providers.get(source).is_some()
+            || self.pin_source.builtin(source, pin).is_some()
+            || self
+                .form_names
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(source))
+            || self.local_index(source).is_some()
+    }
+
+    fn local_index(&self, source: &str) -> Option<usize> {
+        self.nodes.iter().position(|n| {
+            n.name
+                .as_deref()
+                .is_some_and(|x| x.eq_ignore_ascii_case(source))
+        })
+    }
+
+    fn foreign_object(&self, source: &str) -> Option<&ForeignObject> {
+        self.foreign
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case(source))
+    }
+
+    /// Objekte anderer Formulare, die als Quelle dienen (§7.9).
+    pub fn foreign_objects(&self) -> &[ForeignObject] {
+        &self.foreign
+    }
+
+    /// Klasse eines Objekts (dieses oder anderes Formular), falls `source` ein Objekt ist.
+    fn object_class(&self, source: &str) -> Option<&str> {
+        match self.local_index(source) {
+            Some(k) => Some(self.nodes[k].class.as_str()),
+            None => self.foreign_object(source).map(|f| f.class.as_str()),
+        }
     }
 
     /// Ressourcen-Verzeichnis des Skins.
@@ -387,13 +534,13 @@ impl Form {
                 return Some(v);
             }
         }
-        let k = self.nodes.iter().position(|n| {
-            n.name
-                .as_deref()
-                .is_some_and(|x| x.eq_ignore_ascii_case(source))
-        })?;
+        let visible = match self.local_index(source) {
+            Some(k) => snapshot[k],
+            // §7.9: Objekt eines anderen Formulars, im Ruhezustand jenes Formulars
+            None => self.foreign_object(source)?.visible,
+        };
         if pin.eq_ignore_ascii_case("Visibility") {
-            return Some(ExprValue::Int(i64::from(snapshot[k])));
+            return Some(ExprValue::Int(i64::from(visible)));
         }
         self.pin_source.object_pin(source, pin)
     }
@@ -443,7 +590,8 @@ impl Form {
             .nodes
             .iter()
             .map(|n| {
-                if n.kind != NodeKind::Background {
+                // Hintergrundobjekte (§7.7) und Schaltflächen/Umschalter (§7.10)
+                if n.kind != NodeKind::Background && !is_button_class(&n.class) {
                     return None;
                 }
                 n.bindings
@@ -456,11 +604,17 @@ impl Form {
                     })
             })
             .collect();
+        let available: Vec<bool> = self
+            .nodes
+            .iter()
+            .map(|n| self.node_available(n, &snapshot))
+            .collect();
         let mut changed = false;
-        for ((n, v), f) in self.nodes.iter_mut().zip(next).zip(frames) {
+        for (((n, v), f), a) in self.nodes.iter_mut().zip(next).zip(frames).zip(available) {
             changed |= n.visible != v;
             n.visible = v;
             n.bound_frame = f;
+            n.available = a;
         }
         missing.sort();
         missing.dedup();
@@ -472,6 +626,25 @@ impl Form {
             }
         }
         changed
+    }
+
+    /// Verfügbarkeit eines Elements (§7.10): ein Binding auf `Accessibility` mit Wert 0 oder
+    /// eine über `Action` gebundene, nicht verfügbare Aktion macht es unverfügbar.
+    fn node_available(&self, n: &Node, snapshot: &[bool]) -> bool {
+        n.bindings.iter().all(|b| {
+            if b.target_pin.eq_ignore_ascii_case("Accessibility") {
+                self.source_value(&b.source, &b.source_pin, snapshot)
+                    .is_none_or(|v| b.apply(v).is_true())
+            } else if b.target_pin.eq_ignore_ascii_case("Action") {
+                self.pin_source.action_available(
+                    &b.source,
+                    &b.source_pin,
+                    self.object_class(&b.source),
+                )
+            } else {
+                true
+            }
+        })
     }
 
     /// `AutoHide` mit den berechneten Elterngrößen auswerten (§7.5). Bei `laLeft`/`laRight`
@@ -570,7 +743,15 @@ impl Form {
     /// Rückfrage 41].
     pub fn max_size(&self) -> (Option<u32>, Option<u32>) {
         let min = self.min_size();
-        let bg = self.nodes[0].background.unwrap_or_default();
+        // Wurzel ist `layout` (§7.8); bei genau einem Objekt oberster Ebene gelten dessen
+        // SizeMaximal und AllowResizeBy… wie bis v0.7 [UNBESTÄTIGT, Rückfrage 52]
+        let mut bg = self.nodes[0].background.unwrap_or_default();
+        if let [only] = self.nodes[0].items[..] {
+            let c = self.nodes[only].background.unwrap_or_default();
+            bg.size_max = c.size_max;
+            bg.allow_width &= c.allow_width;
+            bg.allow_height &= c.allow_height;
+        }
         let mx = bg.size_max.unwrap_or((0, 0));
         let pick = |allow: bool, m: i32, lo: u32| {
             if !allow {
@@ -729,6 +910,7 @@ impl Form {
             texture,
             frame,
             bound_frame: None,
+            available: true,
             background,
             place,
             properties: props,
@@ -1139,12 +1321,16 @@ impl Form {
         }
         if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
-                let frame = match n.bound_frame {
-                    Some(v) => {
-                        let last = i64::from(img.frame_count().max(1) - 1);
-                        v.clamp(0, last) as u32
+                let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
+                    button_frame(n, img.frame_count())
+                } else {
+                    match n.bound_frame {
+                        Some(v) => {
+                            let last = i64::from(img.frame_count().max(1) - 1);
+                            v.clamp(0, last) as u32
+                        }
+                        None => n.frame,
                     }
-                    None => n.frame,
                 };
                 match self.tint_color(&tex) {
                     Some((mode, color)) => {
@@ -1258,6 +1444,28 @@ fn clamp_dim(v: i32, min: Option<i32>, max: Option<i32>) -> i32 {
         v = v.max(mn);
     }
     v
+}
+
+/// Schaltflächen und Umschalter (`skin-layout.md` §7.10).
+fn is_button_class(class: &str) -> bool {
+    class.eq_ignore_ascii_case("Button") || class.eq_ignore_ascii_case("Switch")
+}
+
+/// Einzelbild einer Schaltfläche im Ruhezustand (`skin-data-providers.md` §5,
+/// `skin-layout.md` §7.10): Gruppe = `State`, darin „normal“ (0) oder „nicht verfügbar“ (3).
+/// Gruppengröße: `FramesPerState`, sonst 4, wenn die Anzahl durch 4 teilbar ist, sonst 3.
+fn button_frame(n: &Node, count: u32) -> u32 {
+    let count = count.max(1);
+    let per = props::value(&n.properties, "FramesPerState")
+        .and_then(props::parse_int)
+        .filter(|&v| v > 0)
+        .map(|v| v as u32)
+        .unwrap_or(if count % 4 == 0 { 4 } else { 3 });
+    let groups = (count / per).max(1);
+    let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
+    // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]
+    let offset = if !n.available && per >= 4 { 3 } else { 0 };
+    (state * per + offset).min(count - 1)
 }
 
 /// Reihenfolge von §2.2 Schritt 2: Gruppe, dann `AlignmentLevel`, dann Dokumentreihenfolge.

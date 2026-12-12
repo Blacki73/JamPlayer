@@ -1298,3 +1298,43 @@ Vergleich:  WMP12BetaX 0,000 %, WMP11 1,55 % (Knopfzustände), WMP11Beta 11 %, G
             oberster Ebene (nur das erste wurde genommen); formularübergreifende Objekt-
             Quellen; Einzelbild „nicht verfügbar“.
 Spec:       skin-layout.md v0.8 (§7.8–§7.10, Testfälle 13–15), skin-data-providers.md v0.5 §10.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2f: skin-layout.md v0.8, Ruhezustand v0.5 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.8 §7.8–§7.10,
+            skin-data-providers.md v0.5 §10, §5) und docs/cleanroom/rueckfragen.md. Keine fremden
+            Skins, keine Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl7 ab 004cb6c.
+Lösung:     jam-skin-engine/form.rs:
+            - §7.8: `layout` ist der Wurzel-Container (Knoten 0, Klasse „layout“). Alle `item` und
+              `control` darunter sind seine Kinder; die layout-Attribute AllowResizeBy… gelten
+              für ihn. Damit ist Rückfrage 33 beantwortet. Höchstgröße: Rückfrage 52.
+            - §7.9: Quellen, die lokal nicht aufgelöst werden, werden in den übrigen Formularen
+              gesucht: Schema-Reihenfolge, Laden über Skin::resolve, Layout in der Mindestgröße,
+              Zyklenschutz. Die Ergebnisse stehen in Form::foreign_objects. skin-render braucht
+              dafür keine Änderung, Form::load lädt die Formulare selbst.
+            - §7.10: Button/Switch zeichnen das Einzelbild state·Gruppe + (nicht verfügbar ? 3 : 0).
+              Der Zustand kommt aus dem Binding auf State, sonst 0. Nicht verfügbar über
+              Accessibility = 0 oder eine nicht verfügbare Aktion an TargetPin Action
+              (Node::available).
+            reststate.rs: PinSource::action_available. RestState: Einträge der Tabelle entscheiden
+            (acPlayerRadioCapture.Action = 0 usw.); TabControl/PlaylistTabs ScrollUp/ScrollDown
+            nicht verfügbar; alle anderen Aktionen verfügbar (§10 v0.5).
+            Rückfragen 52–54 in rueckfragen.md.
+Tests-Anp.: Durch §7.8 füllt ein einzelnes laTop-Objekt oberster Ebene ein größeres Formular
+            nicht mehr. Zwei Tests in tests/engine.rs (Testfall 1 und 2) und der Formular-Helfer
+            in tests/layout_v04.rs geben ihrem Wurzelobjekt deshalb laClient. Die Testabsicht
+            „Wurzel füllt das Formular“ bleibt erhalten.
+Abweichung: keine über Rückfragen 52–54 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/reststate.rs, src/lib.rs,
+            tests/layout_v08.rs, tests/engine.rs, tests/layout_v04.rs), rueckfragen.md,
+            Protokoll.
+Tests:      tests/layout_v08.rs (4): Testfall 13 (100×80, Reihenfolge, Wachsen, controls unter
+            layout); ein einziges Kind und layout-Attribute; Testfall 14 (Tabbed Group in F2,
+            Schema-Reihenfolge, Rückverweis ohne Zyklus); Testfall 15 (Bild 3 bei Blättern einer
+            TabControl, ohne Binding 0) plus Aktionen aus der Tabelle, Accessibility, Umschalter
+            mit Zustand aus einem Zähler, Registerleiste in einem anderen Formular, Begrenzung,
+            Gruppen zu 3, FramesPerState. jam-skin-engine 38 Tests, Workspace 245. make ci grün.
+            BUGS.md gelesen; keine neuen Fehler.

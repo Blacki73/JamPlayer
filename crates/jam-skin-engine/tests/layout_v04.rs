@@ -79,7 +79,21 @@ fn image(w: u32, h: u32) -> Vec<u8> {
     write_aclimg32(&img).unwrap()
 }
 
-fn form(root: Element, extra: Vec<Resource>) -> Form {
+/// Formular mit einem Objekt oberster Ebene. Ohne eigene `Alignment` wird es `laClient`, damit
+/// es das ganze Formular füllt (`skin-layout.md` §7.8: `layout` ist der Wurzel-Container).
+fn form(mut root: Element, extra: Vec<Resource>) -> Form {
+    let props = root
+        .children
+        .iter_mut()
+        .find(|c| c.name == "properties")
+        .expect("properties");
+    if !props
+        .children
+        .iter()
+        .any(|p| p.get_attr("name") == Some("Alignment"))
+    {
+        props.children.push(prop("Alignment", "laClient"));
+    }
     let mut layout = Element::new("layout");
     layout.children.push(Element::new("items").child(root));
     let mut s = Skin::new(None);

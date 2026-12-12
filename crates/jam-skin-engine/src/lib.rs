@@ -27,8 +27,8 @@ pub mod reststate;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
-    draw_skin_image, load_schema, Alignment, BackgroundProps, Form, LayoutDirection, Node,
-    NodeKind, PlaceInfo, MAX_FORM_SIZE, MAX_LAYOUT_PASSES,
+    draw_skin_image, load_schema, Alignment, BackgroundProps, ForeignObject, Form, LayoutDirection,
+    Node, NodeKind, PlaceInfo, MAX_FORM_SIZE, MAX_LAYOUT_PASSES,
 };
 pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 pub use resources::{

@@ -128,7 +128,7 @@ fn rect_of(f: &Form, name: &str) -> Rect {
 #[test]
 fn alignment_basic() {
     let root = items(
-        item("LayoutContainer", "Root", &[]),
+        item("LayoutContainer", "Root", &[("Alignment", "laClient")]),
         vec![
             item("LayoutContainer", "Client", &[("Alignment", "laClient")]),
             item(
@@ -275,7 +275,7 @@ fn place_info_table() {
     assert_eq!(p([true, true, true, false]).place((150, 40)).w, 0);
     // im Formular: Steuerelemente relativ zum Elternobjekt, verschachtelt
     let root = controls(
-        item("LayoutContainer", "Root", &[]),
+        item("LayoutContainer", "Root", &[("Alignment", "laClient")]),
         vec![controls(
             control("Panel", "P", ("1,1,1,1", "10,10,10,10", "0,0"), &[]),
             vec![control(
