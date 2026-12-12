@@ -5,7 +5,8 @@ use common::*;
 
 use jam_skin_format::image::{
     decode_bmp, frame_rect, nine_slice, read_image, read_image_with_warnings, write_aclimg32,
-    DecodedBmp, ImageFormat, Margins, Orientation, Rect,
+    ContentOffsets, DecodedBmp, Draw, DrawFlags, ImageFormat, Margins, Orientation, Rect,
+    StretchMode, TileArea, TileDirection,
 };
 
 #[test]
@@ -209,8 +210,35 @@ fn unknown_chunk_preserved() {
     ]);
     let img = read_image(&d).unwrap();
     assert_eq!(img.extra_chunks.len(), 2);
-    assert_eq!(img.layout.unwrap().margins_b, [1, -2, 3, -4]);
-    assert_eq!(img.layout.unwrap().rect_d, [5, 6, -7, 8]);
+    let l = img.layout.unwrap();
+    assert_eq!(
+        l.content_offsets,
+        ContentOffsets {
+            left: 1,
+            top: -2,
+            right: 3,
+            bottom: -4
+        }
+    );
+    assert_eq!(l.tile_direction, TileDirection::Vertical);
+    assert_eq!(
+        l.tile_areas,
+        [
+            TileArea {
+                position: 5,
+                length: 6
+            },
+            TileArea {
+                position: -7,
+                length: 8
+            }
+        ]
+    );
+    // draw(5, 2): Bit 0 und Bit 2 (Tile Areas), Streckmodus Center
+    let dr = img.draw.unwrap();
+    assert!(dr.flags.bit0() && !dr.flags.margins_flag() && dr.flags.tile_areas());
+    assert_eq!(dr.stretch, StretchMode::Center);
+    assert!(img.uses_tile_areas());
     let w = write_aclimg32(&img).unwrap();
     assert_eq!(w, d);
     assert_eq!(read_image(&w).unwrap(), img);
@@ -263,9 +291,10 @@ fn legacy_formats_match_aclimg() {
     let d = [0, 1, 2, 3];
     let ase = legacy_img(b"ASEIMG32", w, h, 3, 0, a, 1, d, 1, &px, &[1, 2, 2]);
     let my = legacy_img(b"MySknImg", w, h, 3, 0, a, 1, d, 0, &px, &[]);
+    // Schreiberregel für neu erzeugte draw-Chunks: Bit 0 + Bit 1 (Margins ≠ 0) = 3, Stretch
     let acl = aclimg(&[
         (b"bits", bits(3, w, h, &px)),
-        (b"draw", draw(1, 0)),
+        (b"draw", draw(3, 0)),
         (b"layt", layt(0, 3, a, [0; 4], 1, d)),
         (b"fram", fram(1, 0, &[1, 2, 2])),
         (b"XDPI", xdpi(96)),
@@ -296,8 +325,14 @@ fn legacy_formats_match_aclimg() {
     let cm = im.to_aclimg32();
     assert_eq!(cm.fram.as_ref().unwrap().values, vec![0, 0, 0]);
     assert_eq!(cm.xdpi, Some(96));
-    assert_eq!(cm.draw.unwrap().mode, 1);
-    assert_eq!(cm.layout.unwrap().margins_b, [0; 4]);
+    assert_eq!(cm.draw.unwrap().flags, DrawFlags(3));
+    assert_eq!(cm.draw.unwrap().stretch, StretchMode::Stretch);
+    assert!(!cm.uses_tile_areas());
+    assert_eq!(
+        cm.layout.unwrap().content_offsets,
+        ContentOffsets::default()
+    );
+    assert_eq!(cm.layout.unwrap().tile_direction, TileDirection::Vertical);
     let back = read_image(&write_aclimg32(&cm).unwrap()).unwrap();
     assert_eq!(back.pixels.unwrap().data, px);
     // deckendes Bild → Format 2
@@ -571,4 +606,50 @@ fn bmp_errors_and_fuzz() {
     fuzz(&b8, 1, decode_bmp);
     let b1 = bmp_file(1, 9, 2, 0, &pal[..2], &[vec![0xAA, 0x80], vec![0x55, 0]]);
     fuzz(&b1, 1, decode_bmp);
+}
+
+#[test]
+fn draw_fields_and_writer_rule() {
+    // Rohwerte werden beim Neuschreiben unverändert erhalten (auch unbekannte Bits/Werte)
+    for (flags, stretch) in [(0u32, 0u8), (1, 1), (3, 2), (5, 0), (0x80, 7)] {
+        let d = aclimg(&[
+            (b"draw", draw(flags, stretch)),
+            (b"layt", layt(0, 1, [0; 4], [0; 4], 0, [0; 4])),
+        ]);
+        let img = read_image(&d).unwrap();
+        assert_eq!(img.draw.unwrap().flags.0, flags);
+        assert_eq!(img.draw.unwrap().stretch.to_byte(), stretch);
+        assert_eq!(write_aclimg32(&img).unwrap(), d, "bytegleich");
+        // vorhandenes draw bleibt auch bei der Umwandlung unverändert
+        assert_eq!(img.to_aclimg32().draw, img.draw);
+    }
+    assert_eq!(StretchMode::from_byte(1), StretchMode::Tile);
+    assert_eq!(StretchMode::from_byte(9), StretchMode::Other(9));
+    // Schreiberregel
+    let m = Margins {
+        left: 1,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    assert_eq!(
+        Draw::for_new_image(Margins::default(), false, StretchMode::Stretch).flags,
+        DrawFlags(1)
+    );
+    assert_eq!(
+        Draw::for_new_image(m, false, StretchMode::Tile).flags,
+        DrawFlags(3)
+    );
+    assert_eq!(
+        Draw::for_new_image(m, true, StretchMode::Center),
+        Draw {
+            flags: DrawFlags(7),
+            stretch: StretchMode::Center
+        }
+    );
+    // altes Bild ohne Margins → Flags 1
+    let px = test_pixels(2, 2);
+    let my = legacy_img(b"MySknImg", 2, 2, 1, 0, [0; 4], 0, [0; 4], 0, &px, &[]);
+    let c = read_image(&my).unwrap().to_aclimg32();
+    assert_eq!(c.draw.unwrap(), Draw::default());
 }

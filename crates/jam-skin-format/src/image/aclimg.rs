@@ -1,8 +1,8 @@
 //! ACLIMG32 (Spec `skin-image-formats.md` §4).
 
 use super::{
-    pixel_bytes, Draw, FrameColors, FrameValues, ImageFormat, Layout, Margins, Orientation, Pixels,
-    RawChunk, SkinImage,
+    pixel_bytes, ContentOffsets, Draw, DrawFlags, FrameColors, FrameValues, ImageFormat, Layout,
+    Margins, Orientation, Pixels, RawChunk, SkinImage, StretchMode, TileArea, TileDirection,
 };
 use crate::bytes::{len_u32, Reader, WriteLe};
 use crate::error::{Error, Result};
@@ -64,8 +64,8 @@ pub(super) fn read(data: &[u8]) -> Result<SkinImage> {
                     return Err(chunk_err(&id, format!("Länge {} statt 5", body.len())));
                 }
                 img.draw = Some(Draw {
-                    mode: u32::from_le_bytes([body[0], body[1], body[2], body[3]]),
-                    option: body[4],
+                    flags: DrawFlags(u32::from_le_bytes([body[0], body[1], body[2], body[3]])),
+                    stretch: StretchMode::from_byte(body[4]),
                 });
                 true
             }
@@ -199,16 +199,30 @@ fn read_layout(body: &[u8]) -> Result<Layout> {
         right: c.u32()?,
         bottom: c.u32()?,
     };
-    let margins_b = [c.i32()?, c.i32()?, c.i32()?, c.i32()?];
-    let flag_c = c.u8()?;
-    let rect_d = [c.i32()?, c.i32()?, c.i32()?, c.i32()?];
+    let content_offsets = ContentOffsets {
+        left: c.i32()?,
+        top: c.i32()?,
+        right: c.i32()?,
+        bottom: c.i32()?,
+    };
+    let tile_direction = TileDirection::from_byte(c.u8()?);
+    let tile_areas = [
+        TileArea {
+            position: c.i32()?,
+            length: c.i32()?,
+        },
+        TileArea {
+            position: c.i32()?,
+            length: c.i32()?,
+        },
+    ];
     Ok(Layout {
         orientation,
         frame_count,
         margins,
-        margins_b,
-        flag_c,
-        rect_d,
+        content_offsets,
+        tile_direction,
+        tile_areas,
     })
 }
 
@@ -254,12 +268,14 @@ fn typed_chunk(img: &SkinImage, slot: &[u8; 4]) -> Result<Option<([u8; 4], Vec<u
             ] {
                 b.put_u32(v);
             }
-            for v in l.margins_b {
+            let o = l.content_offsets;
+            for v in [o.left, o.top, o.right, o.bottom] {
                 b.put_i32(v);
             }
-            b.put_u8(l.flag_c);
-            for v in l.rect_d {
-                b.put_i32(v);
+            b.put_u8(l.tile_direction.to_byte());
+            for a in l.tile_areas {
+                b.put_i32(a.position);
+                b.put_i32(a.length);
             }
             *b"layt"
         }
@@ -267,8 +283,8 @@ fn typed_chunk(img: &SkinImage, slot: &[u8; 4]) -> Result<Option<([u8; 4], Vec<u
             let Some(d) = &img.draw else {
                 return Ok(None);
             };
-            b.put_u32(d.mode);
-            b.put_u8(d.option);
+            b.put_u32(d.flags.0);
+            b.put_u8(d.stretch.to_byte());
             *b"draw"
         }
         b"fram" => {

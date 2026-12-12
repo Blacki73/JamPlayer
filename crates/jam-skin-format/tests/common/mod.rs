@@ -227,10 +227,11 @@ pub fn layt(orient: u8, n: u32, a: [u32; 4], bm: [i32; 4], c: u8, d: [i32; 4]) -
     b
 }
 
-pub fn draw(mode: u32, opt: u8) -> Vec<u8> {
+/// `draw`: u32 Flags, u8 Streckmodus (Spec §4.3).
+pub fn draw(flags: u32, stretch: u8) -> Vec<u8> {
     let mut b = Vec::new();
-    u32le(&mut b, mode);
-    b.push(opt);
+    u32le(&mut b, flags);
+    b.push(stretch);
     b
 }
 
