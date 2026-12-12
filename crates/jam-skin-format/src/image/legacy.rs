@@ -1,8 +1,8 @@
 //! ASEIMG32 und MySknImg (Spec `skin-image-formats.md` §5): fester 70-Byte-Kopf.
 
 use super::{
-    pixel_bytes, FrameValues, ImageFormat, Layout, LegacyHeader, Margins, Orientation, Pixels,
-    SkinImage,
+    pixel_bytes, ContentOffsets, FrameValues, ImageFormat, Layout, LegacyHeader, Margins,
+    Orientation, Pixels, SkinImage, TileArea, TileDirection,
 };
 use crate::bytes::Reader;
 use crate::error::{Error, Result, Warning};
@@ -34,8 +34,17 @@ pub(super) fn read(
         right: r.u32()?,
         bottom: r.u32()?,
     };
-    let flag_c = r.u8()?;
-    let rect_d = [r.i32()?, r.i32()?, r.i32()?, r.i32()?];
+    let tile_direction = TileDirection::from_byte(r.u8()?);
+    let tile_areas = [
+        TileArea {
+            position: r.i32()?,
+            length: r.i32()?,
+        },
+        TileArea {
+            position: r.i32()?,
+            length: r.i32()?,
+        },
+    ];
     let byte61 = r.u8()?;
     let width = r.u32()?;
     let height = r.u32()?;
@@ -75,9 +84,9 @@ pub(super) fn read(
             orientation,
             frame_count: u32::from(n),
             margins,
-            margins_b: [0; 4],
-            flag_c,
-            rect_d,
+            content_offsets: ContentOffsets::default(),
+            tile_direction,
+            tile_areas,
         }),
         draw: None,
         fram: Some(FrameValues {

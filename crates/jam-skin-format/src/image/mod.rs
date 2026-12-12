@@ -88,21 +88,76 @@ pub struct Rect {
     pub height: u32,
 }
 
-/// Anordnung (`layt`, bzw. Felder des festen Kopfs der alten Formate).
+/// Ränder B = „Content Offsets“ (Innenabstand für automatische Größe), mit Vorzeichen
+/// (Spec §4.2, v1.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ContentOffsets {
+    /// links
+    pub left: i32,
+    /// oben
+    pub top: i32,
+    /// rechts
+    pub right: i32,
+    /// unten
+    pub bottom: i32,
+}
+
+/// C = Kachelrichtung der „Tile Areas“ (Spec §4.2, v1.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TileDirection {
+    /// 0 = horizontal.
+    #[default]
+    Horizontal,
+    /// 1 = vertikal.
+    Vertical,
+    /// Anderer Wert (roh erhalten).
+    Other(u8),
+}
+
+impl TileDirection {
+    /// Aus dem Rohbyte.
+    pub fn from_byte(b: u8) -> Self {
+        match b {
+            0 => TileDirection::Horizontal,
+            1 => TileDirection::Vertical,
+            o => TileDirection::Other(o),
+        }
+    }
+
+    /// Rohbyte.
+    pub fn to_byte(self) -> u8 {
+        match self {
+            TileDirection::Horizontal => 0,
+            TileDirection::Vertical => 1,
+            TileDirection::Other(o) => o,
+        }
+    }
+}
+
+/// Ein Bereich der „Tile Areas“: Position und Länge in Pixeln entlang der Kachelrichtung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TileArea {
+    /// Position.
+    pub position: i32,
+    /// Länge.
+    pub length: i32,
+}
+
+/// Anordnung (`layt`, bzw. Felder des festen Kopfs der alten Formate); Spec §4.2, v1.3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Layout {
     /// Ausrichtung der Einzelbilder.
     pub orientation: Orientation,
     /// Anzahl Einzelbilder n.
     pub frame_count: u32,
-    /// Ränder A (links, oben, rechts, unten).
+    /// Ränder A = „Margins“ (links, oben, rechts, unten), 9-Slice-Grenzen.
     pub margins: Margins,
-    /// Ränder B (Bedeutung [UNBESTÄTIGT], vermutlich Innenabstand).
-    pub margins_b: [i32; 4],
-    /// Kennzeichen C (Bedeutung [UNBESTÄTIGT]).
-    pub flag_c: u8,
-    /// Rechteck D (Bedeutung [UNBESTÄTIGT]).
-    pub rect_d: [i32; 4],
+    /// Ränder B = „Content Offsets“ (links, oben, rechts, unten).
+    pub content_offsets: ContentOffsets,
+    /// C = Kachelrichtung der „Tile Areas“.
+    pub tile_direction: TileDirection,
+    /// D = zwei „Tile Areas“ (gelten nur, wenn [`DrawFlags::tile_areas`] gesetzt ist).
+    pub tile_areas: [TileArea; 2],
 }
 
 /// Pixeldaten (`bits`/`bitz` bzw. Pixel der alten Formate).
@@ -141,18 +196,108 @@ impl Pixels {
     }
 }
 
-/// Zeicheneinstellungen (`draw`; Bedeutung [UNBESTÄTIGT], Modus 1 = Strecken).
+/// Flags des `draw`-Chunks (Spec §4.3, v1.3). Unbekannte Bits bleiben erhalten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct DrawFlags(pub u32);
+
+impl DrawFlags {
+    /// Bit 0 (Wert 1): fast immer gesetzt, Bedeutung [UNBESTÄTIGT].
+    pub const BIT0: u32 = 1;
+    /// Bit 1 (Wert 2): vom Editor gesetzt, sobald Margins eingetragen sind.
+    pub const MARGINS: u32 = 2;
+    /// Bit 2 (Wert 4): Size Mode „Tile Areas“.
+    pub const TILE_AREAS: u32 = 4;
+
+    /// Bit 0 gesetzt.
+    pub fn bit0(self) -> bool {
+        self.0 & Self::BIT0 != 0
+    }
+
+    /// Bit 1 gesetzt (Margins eingetragen). Ein Leser wertet die Margins **unabhängig** davon
+    /// aus (Spec §4.3).
+    pub fn margins_flag(self) -> bool {
+        self.0 & Self::MARGINS != 0
+    }
+
+    /// Bit 2 gesetzt: es gelten die „Tile Areas“ (`layt` C/D), sonst die Margins.
+    pub fn tile_areas(self) -> bool {
+        self.0 & Self::TILE_AREAS != 0
+    }
+}
+
+/// Streckmodus = Editor „Stretch Mode“ (Spec §4.3, v1.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum StretchMode {
+    /// 0 = strecken.
+    #[default]
+    Stretch,
+    /// 1 = kacheln.
+    Tile,
+    /// 2 = mittig, ohne Skalierung.
+    Center,
+    /// Anderer Wert (roh erhalten).
+    Other(u8),
+}
+
+impl StretchMode {
+    /// Aus dem Rohbyte.
+    pub fn from_byte(b: u8) -> Self {
+        match b {
+            0 => StretchMode::Stretch,
+            1 => StretchMode::Tile,
+            2 => StretchMode::Center,
+            o => StretchMode::Other(o),
+        }
+    }
+
+    /// Rohbyte.
+    pub fn to_byte(self) -> u8 {
+        match self {
+            StretchMode::Stretch => 0,
+            StretchMode::Tile => 1,
+            StretchMode::Center => 2,
+            StretchMode::Other(o) => o,
+        }
+    }
+}
+
+/// Zeicheneinstellungen (`draw`: `u32 Flags; u8 Streckmodus`, Spec §4.3, v1.3).
+///
+/// Beim Neuschreiben eines gelesenen Bildes bleiben die Werte unverändert; die Schreiberregel
+/// gilt nur für neu erzeugte Bilder ([`Draw::for_new_image`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Draw {
-    /// Modus (Füllart).
-    pub mode: u32,
-    /// Option.
-    pub option: u8,
+    /// Flags.
+    pub flags: DrawFlags,
+    /// Streckmodus.
+    pub stretch: StretchMode,
+}
+
+impl Draw {
+    /// Schreiberregel für neu erzeugte Bilder (Spec §4.3): Bit 0 setzen, Bit 1 bei Margins ≠ 0,
+    /// Bit 2 bei „Tile Areas“; Streckmodus wie angegeben.
+    pub fn for_new_image(margins: Margins, tile_areas: bool, stretch: StretchMode) -> Self {
+        let mut f = DrawFlags::BIT0;
+        if !margins.is_zero() {
+            f |= DrawFlags::MARGINS;
+        }
+        if tile_areas {
+            f |= DrawFlags::TILE_AREAS;
+        }
+        Draw {
+            flags: DrawFlags(f),
+            stretch,
+        }
+    }
 }
 
 impl Default for Draw {
+    /// Flags 1 (Bit 0), Streckmodus „Stretch“.
     fn default() -> Self {
-        Draw { mode: 1, option: 0 }
+        Draw {
+            flags: DrawFlags(DrawFlags::BIT0),
+            stretch: StretchMode::Stretch,
+        }
     }
 }
 
@@ -263,6 +408,16 @@ impl SkinImage {
         self.layout.map_or(Margins::default(), |l| l.margins)
     }
 
+    /// Flags des `draw`-Chunks (Standard ohne `draw`: nur Bit 0).
+    pub fn draw_flags(&self) -> DrawFlags {
+        self.draw.unwrap_or_default().flags
+    }
+
+    /// `true`, wenn die „Tile Areas“ (`layt` C/D) statt der Margins gelten (`draw` Bit 2).
+    pub fn uses_tile_areas(&self) -> bool {
+        self.draw_flags().tile_areas()
+    }
+
     /// Rechteck des Einzelbilds `k` (0-basiert), `None` für k ≥ n.
     ///
     /// Einzelbildgröße = ⌊Größe/n⌋; Restpixel am Ende bleiben ungenutzt (Spec §2).
@@ -284,8 +439,10 @@ impl SkinImage {
     /// Umwandlung in ein ACLIMG32-Modell (Spec §6).
     ///
     /// Pixel unverändert (Format aus den Alphawerten neu bestimmt), `layt` aus den Kopfdaten
-    /// (Ränder B = 0 bei alten Formaten), `fram` übernommen bzw. aus Byte 17 und Werten 0
-    /// (MySknImg), `XDPI` = 96 und `draw` = (1, 0), falls nicht vorhanden.
+    /// (Content Offsets = 0 bei alten Formaten), `fram` übernommen bzw. aus Byte 17 und Werten 0
+    /// (MySknImg), `XDPI` = 96, falls nicht vorhanden. Fehlt `draw`, wird es nach der
+    /// Schreiberregel erzeugt ([`Draw::for_new_image`]: Bit 0, Bit 1 bei Margins ≠ 0, Stretch);
+    /// ein vorhandenes `draw` bleibt unverändert.
     pub fn to_aclimg32(&self) -> SkinImage {
         let pixels = self.pixels.as_ref().map(|p| Pixels {
             format: Pixels::detect_format(&p.data),
@@ -304,7 +461,11 @@ impl SkinImage {
             version: 1,
             pixels,
             layout,
-            draw: Some(self.draw.unwrap_or_default()),
+            // Vorhandene Werte bleiben; neu erzeugt nach der Schreiberregel (§4.3). Ob ein altes
+            // Bild „Tile Areas“ nutzt, ist nicht spezifiziert (Bytes 22/23 offen) → nein.
+            draw: Some(self.draw.unwrap_or_else(|| {
+                Draw::for_new_image(self.margins(), false, StretchMode::Stretch)
+            })),
             fram: self.fram.clone(),
             ifam: self.ifam.clone(),
             xdpi: Some(self.xdpi.unwrap_or(96)),

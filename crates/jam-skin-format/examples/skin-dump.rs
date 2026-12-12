@@ -1,5 +1,8 @@
-//! `skin-dump <datei> [--verify] [--roundtrip]`: zeigt Format, Info, Ressourcen und Warnungen
-//! einer Skin-Datei.
+//! `skin-dump <datei> [--verify] [--roundtrip] [--write-acs5 <ausgabe>]`: zeigt Format, Info,
+//! Ressourcen und Warnungen einer Skin-Datei.
+//!
+//! Mit `--write-acs5 <ausgabe>` wird der gelesene Skin (jedes Format) mit zufälligem Schlüssel als
+//! ACS5 geschrieben; weggelassene Ressourcen (ohne ACS5-Typ) werden als Warnung ausgegeben.
 //!
 //! Mit `--verify` wird zusätzlich jede Ressource nach ihrem Format geparst (Bild, XML, Skript,
 //! BMP, Bildsatz) und eine Zusammenfassung je Art ausgegeben. Fehler einer Ressource brechen die
@@ -19,10 +22,13 @@ use std::process::ExitCode;
 use jam_skin_format::image::{decode_bmp, read_image_with_warnings};
 use jam_skin_format::script::read_program;
 use jam_skin_format::xml::{read_any, ImageSet};
-use jam_skin_format::{read_skin, roundtrip, DataFormat, Error, Resource, ResourceKind, Skin};
+use jam_skin_format::{
+    read_skin, roundtrip, write_acs5_with_random_key, DataFormat, Error, Resource, ResourceKind,
+    Skin,
+};
 
 fn usage() -> ExitCode {
-    eprintln!("Aufruf: skin-dump <datei> [--verify] [--roundtrip]");
+    eprintln!("Aufruf: skin-dump <datei> [--verify] [--roundtrip] [--write-acs5 <ausgabe>]");
     ExitCode::from(2)
 }
 
@@ -83,10 +89,16 @@ fn main() -> ExitCode {
     let mut path = None;
     let mut do_verify = false;
     let mut do_roundtrip = false;
-    for a in &args {
+    let mut write_to: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "--verify" => do_verify = true,
             "--roundtrip" => do_roundtrip = true,
+            "--write-acs5" => match it.next() {
+                Some(out) if write_to.is_none() => write_to = Some(out.clone()),
+                _ => return usage(),
+            },
             "-h" | "--help" => return usage(),
             p if path.is_none() => path = Some(p.to_owned()),
             _ => return usage(),
@@ -174,6 +186,32 @@ fn main() -> ExitCode {
             println!("  {kind:<24} ok {ok:>5}  fehlerhaft {bad:>5}");
         }
         println!("  nicht geprüft (Schrift/Sprache/sonstig): {unchecked}");
+    }
+    if let Some(out) = &write_to {
+        // Zufälliger Schlüssel wie im Skin-Editor (Spec ACS5 §6).
+        match write_acs5_with_random_key(skin) {
+            Ok(written) => {
+                for w in &written.warnings {
+                    println!("Warnung (ACS5 schreiben): {w}");
+                }
+                match std::fs::write(out, &written.data) {
+                    Ok(()) => println!(
+                        "ACS5 geschrieben: {out} ({} Bytes, {} Ressourcen, {} weggelassen)",
+                        written.data.len(),
+                        skin.resources.len() - written.warnings.len(),
+                        written.warnings.len()
+                    ),
+                    Err(e) => {
+                        println!("ACS5 schreiben: {out}: {e}");
+                        failed = true;
+                    }
+                }
+            }
+            Err(e) => {
+                println!("ACS5 schreiben: Fehler: {e}");
+                failed = true;
+            }
+        }
     }
     if do_roundtrip {
         // Fester Schlüssel: Datei 2 und 3 müssen dann bytegleich sein.

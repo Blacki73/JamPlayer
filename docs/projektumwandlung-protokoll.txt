@@ -728,3 +728,31 @@ Lösung:     56ee686 per Fast-Forward übernommen. make skin-compat über 28 Ski
             Schlüssel bytegleich. Abnahmekriterium Phase 4 (PLAN.md) damit erfüllt; offen ist
             noch die Gegenprobe, ob AIMP von JamPlayer geschriebene ACS5 lädt.
 Tests:      make skin-compat, skin-dump --roundtrip, make ci.
+2026-12-12 · Phase 4, Format: skin-dump --write-acs5, draw/layt nach Spec v1.3 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-image-formats.md v1.3 §4.2/§4.3/
+            §4.7) und docs/cleanroom/rueckfragen.md. Eigene Dateien nur unter target/.
+Zweck:      (1) Das Spec-Team prüft in der Referenzumgebung, ob das Original die von uns
+            geschriebenen ACS5-Dateien lädt. (2) Bedeutung von draw/layt ist durch Beobachtung
+            bestätigt (v1.3); das Modell soll sprechende Felder haben.
+Lösung:     - skin-dump --write-acs5 <ausgabe>: liest jedes Format, schreibt mit
+              write_acs5_with_random_key, gibt Warnungen (weggelassene Ressourcen) und eine
+              Zusammenfassung aus; Exit-Code 1 bei Schreibfehler, 2 bei fehlendem Ziel.
+            - image: Draw { flags: DrawFlags, stretch: StretchMode } (bisher { mode, option });
+              DrawFlags mit bit0/margins_flag/tile_areas; StretchMode Stretch/Tile/Center/Other.
+              Layout: margins (A), content_offsets (B, ContentOffsets), tile_direction (C,
+              TileDirection), tile_areas (D, [TileArea; 2]). SkinImage::uses_tile_areas.
+            - Schreiberregel (§4.3) nur für neu erzeugte draw-Chunks: Draw::for_new_image
+              (Bit 0, Bit 1 bei Margins ≠ 0, Bit 2 bei Tile Areas). Verwendet in
+              to_aclimg32 für alte Formate ohne draw (Tile Areas dort nicht spezifiziert → aus).
+              Vorhandene draw-Werte bleiben beim Neuschreiben unverändert (Rundreise bytegleich).
+            API-Änderung: Felder von Draw und Layout umbenannt (siehe oben).
+Komponent.: crates/jam-skin-format (src/image/{mod,aclimg,legacy}.rs, examples/skin-dump.rs,
+            tests/image.rs, tests/common/mod.rs), Protokoll.
+Tests:      draw_fields_and_writer_rule (Rohwerte inkl. unbekannter Bits/Werte bytegleich,
+            Schreiberregel, Umwandlung ohne Margins → Flags 1); angepasst:
+            unknown_chunk_preserved (benannte Felder, Tile Areas), legacy_formats_match_aclimg
+            (Umwandlung mit Margins → Flags 3). skin-dump --write-acs5 auf eigener synthetischer
+            Datei (target/own-test/): geschriebene Datei mit --verify/--roundtrip fehlerfrei.
+            Gesamt 71 Integrationstests + 1 Doctest. make ci grün. make skin-compat nicht
+            ausgeführt. BUGS.md gelesen; keine neuen Fehler.
