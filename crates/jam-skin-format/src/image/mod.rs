@@ -276,6 +276,9 @@ pub struct Draw {
 impl Draw {
     /// Schreiberregel für neu erzeugte Bilder (Spec §4.3): Bit 0 setzen, Bit 1 bei Margins ≠ 0,
     /// Bit 2 bei „Tile Areas“; Streckmodus wie angegeben.
+    ///
+    /// Gilt **nicht** für die Umwandlung von ASEIMG32 (Spec §6, v1.4: dort Flags 1). Intern nur
+    /// noch für ACLIMG32-Bilder ohne `draw`-Chunk verwendet.
     pub fn for_new_image(margins: Margins, tile_areas: bool, stretch: StretchMode) -> Self {
         let mut f = DrawFlags::BIT0;
         if !margins.is_zero() {
@@ -354,6 +357,9 @@ pub struct LegacyHeader {
     /// Byte 23: Anzahl der Zustandsbilder, wenn Byte 22 = 1; danach folgen weitere Einzelbilder
     /// (vermutlich Blinkbilder, [UNBESTÄTIGT]).
     pub state_frames: u8,
+    /// Byte 44: Streckmodus (Spec §5, v1.4). ASEIMG32 wie `draw` Byte 4; MySknImg mit anderer
+    /// Abbildung (§6, nur Stufe 1, [UNBESTÄTIGT]).
+    pub stretch_mode: StretchMode,
     /// Byte 61.
     pub byte61: u8,
 }
@@ -466,9 +472,9 @@ impl SkinImage {
     ///
     /// Pixel unverändert (Format aus den Alphawerten neu bestimmt), `layt` aus den Kopfdaten
     /// (Content Offsets = 0 bei alten Formaten), `fram` übernommen bzw. aus Byte 17 und Werten 0
-    /// (MySknImg), `XDPI` = 96, falls nicht vorhanden. Fehlt `draw`, wird es nach der
-    /// Schreiberregel erzeugt ([`Draw::for_new_image`]: Bit 0, Bit 1 bei Margins ≠ 0, Stretch);
-    /// ein vorhandenes `draw` bleibt unverändert.
+    /// (MySknImg), `XDPI` = 96, falls nicht vorhanden. `draw` nach Spec §6 v1.4: ASEIMG32 →
+    /// (Flags 1, Streckmodus = Byte 44), Kachelrichtung C = 0; ein vorhandenes `draw` bleibt
+    /// unverändert.
     pub fn to_aclimg32(&self) -> SkinImage {
         let pixels = self.pixels.as_ref().map(|p| Pixels {
             format: Pixels::detect_format(&p.data),
@@ -487,11 +493,7 @@ impl SkinImage {
             version: 1,
             pixels,
             layout,
-            // Vorhandene Werte bleiben; neu erzeugt nach der Schreiberregel (§4.3). Ob ein altes
-            // Bild „Tile Areas“ nutzt, ist nicht spezifiziert (Bytes 22/23 offen) → nein.
-            draw: Some(self.draw.unwrap_or_else(|| {
-                Draw::for_new_image(self.margins(), false, StretchMode::Stretch)
-            })),
+            draw: Some(self.converted_draw()),
             fram: self.fram.clone(),
             ifam: self.ifam.clone(),
             xdpi: Some(self.xdpi.unwrap_or(96)),
@@ -506,6 +508,31 @@ impl SkinImage {
             } else {
                 Vec::new()
             },
+        }
+    }
+
+    /// `draw` für die Umwandlung (Spec §6, v1.4): ein vorhandenes `draw` bleibt; ASEIMG32 →
+    /// (Flags 1, Streckmodus = Byte 44); MySknImg (nur Stufe 1, informativ) → Byte 44 = 2 ergibt
+    /// (1, 1), sonst (1, 0); ACLIMG32 ohne `draw` → Schreiberregel ([`Draw::for_new_image`]).
+    fn converted_draw(&self) -> Draw {
+        if let Some(d) = self.draw {
+            return d;
+        }
+        let flags = DrawFlags(DrawFlags::BIT0);
+        match (self.source, self.legacy) {
+            (ImageFormat::Aseimg32, Some(h)) => Draw {
+                flags,
+                stretch: h.stretch_mode,
+            },
+            (ImageFormat::MySknImg, Some(h)) => Draw {
+                flags,
+                stretch: if h.stretch_mode.to_byte() == 2 {
+                    StretchMode::Tile
+                } else {
+                    StretchMode::Stretch
+                },
+            },
+            _ => Draw::for_new_image(self.margins(), false, StretchMode::Stretch),
         }
     }
 }

@@ -894,3 +894,33 @@ Ursachen:   - ASEIMG32 Byte 44 ist der Streckmodus. Bisher wurde er für die Kac
               QuickSearch-Link; clNone wird zu 0.
             → skin-image-formats.md v1.4 (§5, §6), skin-migration.md v0.3.
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: skin-image-formats.md v1.4, skin-migration.md v0.3 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** und docs/cleanroom/rueckfragen.md.
+            Keine fremden Skins gelesen; Testdaten synthetisch, eigene Dateien nur unter target/.
+Zweck:      Ergebnisse der Gegenprobe 2 (§7c): gestreifte Scrollleiste (draw), fehlende
+            Tab-Pfeile, fehlender Platzhaltertext im Suchfeld.
+Lösung:     image: ASEIMG32/MySknImg Byte 44 = Streckmodus (LegacyHeader.stretch_mode), nicht mehr
+            Kachelrichtung; alte Bilder haben tile_direction = 0. to_aclimg32: ASEIMG32 →
+            draw (Flags 1, Byte 44), auch bei Rändern ≠ 0; MySknImg (nur Stufe 1, informativ)
+            Byte 44 = 2 → (1, 1), sonst (1, 0). Draw::for_new_image wird für die Umwandlung
+            nicht mehr verwendet; einzige verbleibende Verwendung: ACLIMG32 ohne draw-Chunk
+            (Schreiberregel §4.3, Rückfrage 29); als öffentliche API für neu erzeugte Bilder
+            behalten.
+            migrate: §4.1 <control link="PlaylistSearch"> ohne class → class="SearchEdit",
+            name="QuickSearchEdit", Link Playlist/QuickSearch → Action vor die Bindings (bei
+            Bedarf angelegt), Color nach §4.5 (vorzeichenbehaftet, Rückfrage 28). §4.5 clNone
+            536870911 → 0; andere Sonderwerte 0x1F000000…0x1FFFFFFE unverändert mit Warnung.
+            MySknImg in Stufe 2/4: Warnung, Umwandlung nach der informativen Regel (Stufe 1
+            wird ohnehin abgelehnt).
+            API-Änderung: LegacyHeader.stretch_mode neu; Layout.tile_direction alter Bilder = 0.
+Komponent.: crates/jam-skin-format (src/image/{mod,legacy}.rs, src/migrate.rs, tests/image.rs,
+            tests/migrate.rs), rueckfragen.md, Protokoll.
+Tests:      legacy_formats_match_aclimg angepasst (draw (1, 1), layt C = 0, MySknImg (1, 0));
+            neu legacy_byte44_stretch_mode (Byte 44 = 0/1/2/7, ASEIMG32 und MySknImg) und
+            quick_search_and_cl_none (Schnellsuche mit/ohne Bindings, clNone, Sonderwert mit
+            Warnung, Bildumwandlung im Skin). 81 Integrationstests + 1 Doctest. make ci grün.
+            make skin-compat nicht ausgeführt. BUGS.md gelesen; keine neuen Fehler.
+

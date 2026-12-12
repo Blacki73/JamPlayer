@@ -1,6 +1,6 @@
 //! Umwandlung alter Skins (ACS3 Variante B, ACS4) in das ACS5-Modell.
 //!
-//! Grundlage: `docs/spec/skin-migration.md` v0.2. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
+//! Grundlage: `docs/spec/skin-migration.md` v0.3. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
 //! (Namen ohne Endung, Typen, Sortierung, Verweise), §3 (Dokumente als Text-XML), §4.1–§4.7
 //! (Regeln für Layout- und Schema-Dokumente, ohne die [UNBESTÄTIGT]-Teile) und §5 (Bilder nach
 //! ACLIMG32). AIMP-eigene Ergänzungen und Vorgabewerte (§6) werden **nicht** eingefügt.
@@ -47,10 +47,23 @@ pub fn parse_color(value: &str) -> Option<(u32, bool)> {
     Some((v as u32, (0..(1i64 << 24)).contains(&v)))
 }
 
+/// Delphi-Sonderwert `clNone` (§4.5, v0.3): wird zu 0 (ganz durchsichtig).
+pub const CL_NONE: u32 = 0x1FFF_FFFF;
+
 /// Wandelt einen `TColor`-Wert in ARGB um; ARGB-Werte und Nicht-Zahlen bleiben (`None`).
+/// `clNone` → 0; andere Delphi-Sonderwerte (0x1F000000 … 0x1FFFFFFE) bleiben mit Warnung.
 /// `signed` wählt die Schreibweise (§4.5).
-fn convert_color(value: &str, alpha: u8, signed: bool) -> Option<String> {
+fn convert_color(value: &str, alpha: u8, signed: bool, ctx: &mut Ctx<'_>) -> Option<String> {
     let (c, is_tcolor) = parse_color(value)?;
+    if c == CL_NONE {
+        return Some("0".to_owned());
+    }
+    if (0x1F00_0000..CL_NONE).contains(&c) {
+        ctx.warn(format!(
+            "Farbe {value}: Delphi-Sonderwert ohne Regel, unverändert übernommen"
+        ));
+        return None;
+    }
     if !is_tcolor {
         return None;
     }
@@ -209,7 +222,11 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
 /// ASEIMG32/MySknImg → ACLIMG32 (`skin-image-formats.md` §6); ACLIMG32 bleibt bytegleich.
 fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
     match sniff(&r.data) {
-        DataFormat::Aseimg32 | DataFormat::MySknImg => {}
+        DataFormat::Aseimg32 => {}
+        // MySknImg gehört zu Stufe 1 (abgelehnt); die Abbildung in Spec §6 ist nur informativ.
+        DataFormat::MySknImg => ctx.warn(
+            "MySknImg in Stufe 2/4 unerwartet; Umwandlung nach der informativen Regel (Spec §6)",
+        ),
         _ => return r.data.clone(),
     }
     let converted = read_image(&r.data).and_then(|img| {
@@ -307,12 +324,13 @@ fn rename_prop(props: &mut Element, old: &str, new: &str) {
 }
 
 /// Wandelt den `value` einer Eigenschaft um (TColor → ARGB, vorzeichenbehaftet).
-fn convert_prop_color(props: &mut Element, name: &str) {
+fn convert_prop_color(props: &mut Element, name: &str, ctx: &mut Ctx<'_>) {
     if let Some(i) = find_prop(props, name) {
         let p = &mut props.children[i];
         if let Some(v) = p
             .get_attr("value")
-            .and_then(|v| convert_color(v, 255, true))
+            .map(str::to_owned)
+            .and_then(|v| convert_color(&v, 255, true, ctx))
         {
             set_attr(p, "value", v);
         }
@@ -344,9 +362,9 @@ fn walk(el: &mut Element, ctx: &mut Ctx<'_>) {
     }
     if let Some(name) = prop_name(el).map(str::to_owned) {
         if is(&name, "Shadow") {
-            migrate_shadow(el);
+            migrate_shadow(el, ctx);
         } else if is(&name, "Resources") {
-            convert_prop_color(el, "BackgroundColor");
+            convert_prop_color(el, "BackgroundColor", ctx);
             if ctx.stage == 2 {
                 rename_prop(el, "Skin", "Background");
                 rename_prop(el, "SkinMarks", "ItemMarks");
@@ -356,6 +374,11 @@ fn walk(el: &mut Element, ctx: &mut Ctx<'_>) {
     }
     if matches!(el.name.as_str(), "item" | "control") && el.get_attr("class").is_some() {
         migrate_object(el, ctx);
+    } else if el.name == "control"
+        && el.get_attr("class").is_none()
+        && el.get_attr("link").is_some_and(|l| is(l, "PlaylistSearch"))
+    {
+        migrate_quick_search(el, ctx);
     }
     for c in &mut el.children {
         walk(c, ctx);
@@ -386,7 +409,7 @@ fn migrate_link(el: &mut Element) {
 
 /// §4.5: Font-`Shadow`: `Color` mit Alpha aus `ColorAlpha` (danach entfällt `ColorAlpha`),
 /// vorzeichenlose Schreibweise.
-fn migrate_shadow(shadow: &mut Element) {
+fn migrate_shadow(shadow: &mut Element, ctx: &mut Ctx<'_>) {
     let last = |c: &Element, n: &str| {
         prop_name(c).is_some_and(|p| is(p.rsplit('.').next().unwrap_or(p), n))
     };
@@ -401,13 +424,39 @@ fn migrate_shadow(shadow: &mut Element) {
     let color = &mut shadow.children[color_idx];
     if let Some(v) = color
         .get_attr("value")
-        .and_then(|v| convert_color(v, alpha, false))
+        .map(str::to_owned)
+        .and_then(|v| convert_color(&v, alpha, false, ctx))
     {
         set_attr(color, "value", v);
     }
     if let Some(i) = alpha_idx {
         shadow.children.remove(i);
     }
+}
+
+/// §4.1 (v0.3): `<control link="PlaylistSearch">` ohne Klasse → `SearchEdit` mit Namen
+/// `QuickSearchEdit`; Link `Playlist/QuickSearch → Action` vor die vorhandenen Bindings
+/// (Bindings bei Bedarf angelegt); `Color` nach §4.5 (vorzeichenbehaftet).
+fn migrate_quick_search(el: &mut Element, ctx: &mut Ctx<'_>) {
+    set_attr(el, "class", "SearchEdit");
+    set_attr(el, "name", "QuickSearchEdit");
+    let p = properties_mut(el);
+    let i = match find_prop(p, "Bindings") {
+        Some(i) => i,
+        None => {
+            p.children
+                .push(Element::new("property").attr("name", "Bindings"));
+            p.children.len() - 1
+        }
+    };
+    p.children[i].children.insert(
+        0,
+        Element::new("link")
+            .attr("Source", "Playlist")
+            .attr("SourcePin", "QuickSearch")
+            .attr("TargetPin", "Action"),
+    );
+    convert_prop_color(p, "Color", ctx);
 }
 
 const LAYOUT_CLASSES: [&str; 7] = [
@@ -438,13 +487,13 @@ fn migrate_object(obj: &mut Element, ctx: &mut Ctx<'_>) {
                 p.children.remove(i);
             }
         }
-        convert_prop_color(p, "Color");
-        convert_prop_color(p, "PeakColor");
+        convert_prop_color(p, "Color", ctx);
+        convert_prop_color(p, "PeakColor", ctx);
     }
     if is(c, "EqualizerDisplay") && properties(obj).is_some() {
         let p = properties_mut(obj);
-        convert_prop_color(p, "ColorCurve");
-        convert_prop_color(p, "ColorPreamp");
+        convert_prop_color(p, "ColorCurve", ctx);
+        convert_prop_color(p, "ColorPreamp", ctx);
     }
     if is(c, "LayoutDockSite") && has_prop(obj, "ControlName") {
         // v0.2: `<property name="AllowedForms" value="X" default="X"><form name="X"/></property>`

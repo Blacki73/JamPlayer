@@ -83,3 +83,11 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 | 25 | Übergangslösung gilt (`RegisterInMenu`/`PreventExceedScreenEdges` sind Vorgaben nach §6.2). | nein | beantwortet, keine Änderung nötig |
 | 26 | Übergangslösung gilt. | nein | beantwortet, keine Änderung nötig |
 | 27 | `.ini`/`.txt` nur bei Stufe 1; Weglassen mit Warnung bleibt; BMP in allen Stufen Typ 5. | nein | beantwortet, keine Änderung nötig |
+
+## Rückfragen zu `skin-migration.md` v0.3 / `skin-image-formats.md` v1.4 (2026-12-12)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 28 | 2026-12-12 | `skin-migration.md` §4.1/§4.5 | Schreibweise der umgerechneten `Color` des Suchfelds: vorzeichenbehaftet (wie `SpectrumDisplay.Color`) oder vorzeichenlos (wie `Shadow/Color`)? Gilt die Regel auch bei Stufe 4? | Vorzeichenbehaftet; Regel gilt in Stufe 2 und 4. |
+| 29 | 2026-12-12 | `skin-image-formats.md` §6 | Bekommt ein ACLIMG32-Bild ohne `draw`-Chunk beim Neuschreiben weiter ein `draw` nach der Schreiberregel §4.3? | Ja (`Draw::for_new_image`, Flags 1 bzw. 3, Stretch); ASEIMG32 nach v1.4 mit (1, Byte 44). |
+

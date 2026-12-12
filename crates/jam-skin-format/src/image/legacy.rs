@@ -2,7 +2,7 @@
 
 use super::{
     pixel_bytes, ContentOffsets, FrameValues, ImageFormat, Layout, LegacyHeader, Margins,
-    Orientation, Pixels, SkinImage, TileArea, TileDirection,
+    Orientation, Pixels, SkinImage, StretchMode, TileArea, TileDirection,
 };
 use crate::bytes::Reader;
 use crate::error::{Error, Result, Warning};
@@ -34,7 +34,8 @@ pub(super) fn read(
         right: r.u32()?,
         bottom: r.u32()?,
     };
-    let tile_direction = TileDirection::from_byte(r.u8()?);
+    // Byte 44 = Streckmodus (Spec v1.4), nicht Kachelrichtung C.
+    let stretch_mode = StretchMode::from_byte(r.u8()?);
     let tile_areas = [
         TileArea {
             position: r.i32()?,
@@ -85,7 +86,8 @@ pub(super) fn read(
             frame_count: u32::from(n),
             margins,
             content_offsets: ContentOffsets::default(),
-            tile_direction,
+            // Die alten Formate haben keine Kachelrichtung; C = 0 (Spec §6, v1.4).
+            tile_direction: TileDirection::Horizontal,
             tile_areas,
         }),
         draw: None,
@@ -101,6 +103,7 @@ pub(super) fn read(
             byte17,
             state_frames_flag: byte22,
             state_frames: byte23,
+            stretch_mode,
             byte61,
         }),
         extra_chunks: Vec::new(),

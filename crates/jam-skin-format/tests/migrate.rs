@@ -700,3 +700,73 @@ fn schema_misc_section() {
     let m = migrate_skin(&s).unwrap();
     assert!(doc(&m.skin, "Schema").children.is_empty());
 }
+
+/// §4.1/§4.5 (v0.3): Schnellsuche, `clNone`, Delphi-Sonderwerte; §5: ASEIMG32 mit Byte 44.
+#[test]
+fn quick_search_and_cl_none() {
+    let layout = xml(concat!(
+        r#"<layout><controls>"#,
+        r#"<control link="PlaylistSearch"><properties><property name="Color" value="255"/><property name="Bindings"><link Source="A" SourcePin="B" TargetPin="C"/></property></properties></control>"#,
+        r#"<control link="playlistsearch"/>"#,
+        r#"<control link="Other"/>"#,
+        r#"<control class="SpectrumDisplay" name="Sp"><properties><property name="Color" value="536870911"/><property name="PeakColor" value="520093696"/></properties></control>"#,
+        r#"<control class="Label" name="L"><properties><property name="Font"><property name="Shadow"><property name="Color" value="536870911"/><property name="ColorAlpha" value="100"/></property></property></properties></control>"#,
+        r#"</controls></layout>"#
+    ));
+    let mut img = ase(2, 0, 0);
+    img[44] = 1; // Streckmodus Tile
+    let s = skin_of(
+        ContainerFormat::Acs3B,
+        vec![
+            (ResourceKind::Layout, "Main.xml", layout),
+            (ResourceKind::Image, "Scroll.img", img),
+        ],
+    );
+    let m = migrate_skin(&s).unwrap();
+    let d = doc(&m.skin, "Main");
+    let controls = &d.children[0].children;
+    let q = &controls[0];
+    assert_eq!(q.get_attr("link"), Some("PlaylistSearch"));
+    assert_eq!(q.get_attr("class"), Some("SearchEdit"));
+    assert_eq!(q.get_attr("name"), Some("QuickSearchEdit"));
+    assert_eq!(prop(q, "Color").unwrap().get_attr("value"), Some("-65536"));
+    let links: Vec<_> = prop(q, "Bindings").unwrap().children.clone();
+    assert_eq!(
+        links[0],
+        Element::new("link")
+            .attr("Source", "Playlist")
+            .attr("SourcePin", "QuickSearch")
+            .attr("TargetPin", "Action")
+    );
+    assert_eq!(
+        links[1].get_attr("Source"),
+        Some("A"),
+        "vorhandene Links dahinter"
+    );
+    // ohne Bindings: wird angelegt
+    let q2 = &controls[1];
+    assert_eq!(q2.get_attr("class"), Some("SearchEdit"));
+    assert_eq!(prop(q2, "Bindings").unwrap().children.len(), 1);
+    assert_eq!(controls[2].get_attr("class"), None, "anderer link bleibt");
+    // clNone → 0; anderer Sonderwert bleibt mit Warnung
+    let sp = find(&d, "Sp").unwrap();
+    assert_eq!(prop(sp, "Color").unwrap().get_attr("value"), Some("0"));
+    assert_eq!(
+        prop(sp, "PeakColor").unwrap().get_attr("value"),
+        Some("520093696")
+    );
+    let shadow = &prop(find(&d, "L").unwrap(), "Font").unwrap().children[0];
+    assert_eq!(shadow.children.len(), 1);
+    assert_eq!(shadow.children[0].get_attr("value"), Some("0"));
+    let special: Vec<_> = m
+        .warnings
+        .iter()
+        .filter(|w| w.message.contains("Sonderwert"))
+        .collect();
+    assert_eq!(special.len(), 1, "{:?}", m.warnings);
+    // Bild: draw (1, Byte 44), layt C = 0
+    let i = read_image(&m.skin.get(ResourceKind::Image, "Scroll").unwrap().data).unwrap();
+    assert_eq!(i.draw.unwrap().flags.0, 1);
+    assert_eq!(i.draw.unwrap().stretch.to_byte(), 1);
+    assert_eq!(i.layout.unwrap().tile_direction.to_byte(), 0);
+}

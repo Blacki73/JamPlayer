@@ -291,11 +291,12 @@ fn legacy_formats_match_aclimg() {
     let d = [0, 1, 2, 3];
     let ase = legacy_img(b"ASEIMG32", w, h, 3, 0, a, 1, d, 1, &px, &[1, 2, 2]);
     let my = legacy_img(b"MySknImg", w, h, 3, 0, a, 1, d, 0, &px, &[]);
-    // Schreiberregel für neu erzeugte draw-Chunks: Bit 0 + Bit 1 (Margins ≠ 0) = 3, Stretch
+    // Spec §6 v1.4: ASEIMG32 → draw (Flags 1, Streckmodus = Byte 44 = 1 „Tile“), auch bei
+    // Rändern ≠ 0; layt C = 0
     let acl = aclimg(&[
         (b"bits", bits(3, w, h, &px)),
-        (b"draw", draw(3, 0)),
-        (b"layt", layt(0, 3, a, [0; 4], 1, d)),
+        (b"draw", draw(1, 1)),
+        (b"layt", layt(0, 3, a, [0; 4], 0, d)),
         (b"fram", fram(1, 0, &[1, 2, 2])),
         (b"XDPI", xdpi(96)),
     ]);
@@ -325,14 +326,16 @@ fn legacy_formats_match_aclimg() {
     let cm = im.to_aclimg32();
     assert_eq!(cm.fram.as_ref().unwrap().values, vec![0, 0, 0]);
     assert_eq!(cm.xdpi, Some(96));
-    assert_eq!(cm.draw.unwrap().flags, DrawFlags(3));
+    assert_eq!(ia.legacy.unwrap().stretch_mode, StretchMode::Tile);
+    // MySknImg (informativ, Stufe 1): Byte 44 = 1 → (1, 0)
+    assert_eq!(cm.draw.unwrap().flags, DrawFlags(1));
     assert_eq!(cm.draw.unwrap().stretch, StretchMode::Stretch);
     assert!(!cm.uses_tile_areas());
     assert_eq!(
         cm.layout.unwrap().content_offsets,
         ContentOffsets::default()
     );
-    assert_eq!(cm.layout.unwrap().tile_direction, TileDirection::Vertical);
+    assert_eq!(cm.layout.unwrap().tile_direction, TileDirection::Horizontal);
     let back = read_image(&write_aclimg32(&cm).unwrap()).unwrap();
     assert_eq!(back.pixels.unwrap().data, px);
     // deckendes Bild → Format 2
@@ -652,4 +655,67 @@ fn draw_fields_and_writer_rule() {
     let my = legacy_img(b"MySknImg", 2, 2, 1, 0, [0; 4], 0, [0; 4], 0, &px, &[]);
     let c = read_image(&my).unwrap().to_aclimg32();
     assert_eq!(c.draw.unwrap(), Draw::default());
+}
+
+/// Spec §5/§6 v1.4: Byte 44 = Streckmodus; Umwandlung draw = (1, Byte 44) bzw. MySknImg
+/// (informativ) 2 → (1, 1), sonst (1, 0); layt C immer 0.
+#[test]
+fn legacy_byte44_stretch_mode() {
+    let px = test_pixels(2, 2);
+    let a = [1, 1, 1, 1];
+    for (b44, ase_stretch, my_stretch) in [
+        (0u8, StretchMode::Stretch, StretchMode::Stretch),
+        (1, StretchMode::Tile, StretchMode::Stretch),
+        (2, StretchMode::Center, StretchMode::Tile),
+        (7, StretchMode::Other(7), StretchMode::Stretch),
+    ] {
+        let ase = read_image(&legacy_img(
+            b"ASEIMG32",
+            2,
+            2,
+            1,
+            0,
+            a,
+            b44,
+            [1, 2, 3, 4],
+            1,
+            &px,
+            &[1],
+        ))
+        .unwrap();
+        assert_eq!(ase.legacy.unwrap().stretch_mode, ase_stretch);
+        let c = ase.to_aclimg32();
+        let want = Draw {
+            flags: DrawFlags(1),
+            stretch: ase_stretch,
+        };
+        assert_eq!(c.draw, Some(want), "Flags 1 trotz Rändern ≠ 0");
+        let l = c.layout.unwrap();
+        assert_eq!(l.tile_direction, TileDirection::Horizontal);
+        assert_eq!(
+            l.tile_areas[0],
+            TileArea {
+                position: 1,
+                length: 2
+            }
+        );
+        // geschrieben und wieder gelesen
+        let back = read_image(&write_aclimg32(&c).unwrap()).unwrap();
+        assert_eq!(back.draw, Some(want));
+        let my = read_image(&legacy_img(
+            b"MySknImg",
+            2,
+            2,
+            1,
+            0,
+            a,
+            b44,
+            [0; 4],
+            0,
+            &px,
+            &[],
+        ))
+        .unwrap();
+        assert_eq!(my.to_aclimg32().draw.unwrap().stretch, my_stretch);
+    }
 }
