@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 1.3 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt)
+**Stand:** 2026-12-12 · Spec-Team · Version 1.4 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -188,7 +188,7 @@ Beide haben denselben festen Kopf von 70 Bytes:
 | 24 | 3 Bytes | 0 |
 | 27 | u8 | Ausrichtung: 0 = nebeneinander, 1 = untereinander (sagt Teilbarkeit in 100 % der eindeutigen Proben vorher) |
 | 28 | 4 × u32 | Ränder A (§3) |
-| 44 | u8 | Kennzeichen C, entspricht `layt` Offset 37 |
+| 44 | u8 | **Streckmodus** (v1.4): ASEIMG32 0 = Stretch, 1 = Tile, 2 = Center, wie `draw` Byte 4. Bisher fälschlich mit `layt` Offset 37 gleichgesetzt. MySknImg: Abbildung anders, siehe §6 |
 | 45 | 4 × i32 | Rechteck D, entspricht `layt` Offset 38 |
 | 61 | u8 | meist 0 [UNBESTÄTIGT] |
 | 62 | u32 | Breite |
@@ -204,9 +204,24 @@ Beide haben denselben festen Kopf von 70 Bytes:
 
 ## 6. Umwandlung in ACLIMG32 (für ACS3 → ACS5)
 Pixel unverändert in `bits` (bzw. `bitz`) übernehmen. Format 2 genau dann, wenn alle Alphawerte 255
-sind, sonst 3 [UNBESTÄTIGT: genügt dem Original]. `layt` aus Ausrichtung, n, Ränder A, C und D
-bilden. `fram` aus Byte 17 und der Bildtabelle (ASEIMG32) bzw. Werten 0 (MySknImg)
-[UNBESTÄTIGT]. `XDPI` = 96. `draw` = (1, 0), solange die Abbildung von Byte 22/23 offen ist.
+sind, sonst 3 [UNBESTÄTIGT: genügt dem Original]. `fram` aus Byte 17 und der Bildtabelle
+(ASEIMG32) bzw. Werten 0 (MySknImg) [UNBESTÄTIGT]. `XDPI` = 96.
+
+**v1.4, beobachtet an den ACS5-Dateien, die AIMP selbst aus alten Skins erzeugt**
+(`skin-migration.md`, Quellen):
+- **ASEIMG32** (853 Bilder aus 4 Skins, alle passend):
+  - `draw` = Flags **1**, Streckmodus = **Byte 44**. Flags 1 gilt auch bei Rändern ≠ 0: AIMP setzt
+    Bit 1 hier nicht, die Ränder wirken trotzdem (§4.3, Leserregel).
+  - `layt`: Ausrichtung, n, Ränder A und Rechteck D übernehmen, Ränder B = 0,
+    **Kachelrichtung C = 0**.
+  - `Draw::for_new_image` gilt für diese Umwandlung nicht mehr; Grund ist die Gegenprobe:
+    Mit Flags 3 und Streckmodus 0 zeichnete AIMP gekachelte Teile (Scrollleisten) gestreckt und
+    damit sichtbar falsch.
+- **MySknImg** (nur Stufe 1, `skin-migration.md` §7), 1633 Bilder aus 7 Skins:
+  - Byte 44 = 0 oder 1 → `draw` (1, 0).
+  - Byte 44 = 2 → `draw` (1, 1).
+  - `layt` C ist meist 0, in 4 Fällen 1.
+  Die Regel gehört zur Folge-Spec für Stufe 1 [UNBESTÄTIGT].
 
 ## 7. Windows-Bitmaps (BMP) in ACS2 und ACS3 (v1.2)
 Ressourcen mit Datenanfang `BM` sind Windows-Bitmaps im öffentlich dokumentierten Format

@@ -6,7 +6,7 @@ wird. Das gilt beim Laden in der Skin-Engine und beim Schreiben einer ACS5-Datei
 `skin-image-formats.md` und `skin-script.md`. Diese Spec behandelt die **Inhalte**: Namen,
 Dokumente, Eigenschaften und Kompatibilitätsstufe.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27; v0.3: Schnellsuche §4.1, `clNone` §4.5, Bilder §5, Gegenprobe 2)
 
 ## Quellen
 - 23 alte Skins der Stichprobe (lokal, nicht eingecheckt; Erlaubnis wie in
@@ -89,11 +89,17 @@ Proben.
 | `ScrollBarHorizontal` | `ScrollBar` | `Orientation = oHorizontal` | 7 |
 | `ScrollBarVertical` | `ScrollBar` | `Orientation = oVertical` | 21 |
 | `PlaylistTabs` | `TabControl` | Binding, siehe unten | 5 |
+| ohne Klasse, `link="PlaylistSearch"` | `SearchEdit` mit `name="QuickSearchEdit"` (v0.3) | Binding, siehe unten | 4 |
 
 - **SeekBar:** Ein Schieberegler wird zu `SeekBar`, wenn eine seiner Binding-Verknüpfungen die
   Quelle `prvPlayerState` hat. In allen 34 Fällen so, kein Gegenbeispiel.
 - **PlaylistTabs → TabControl:** In die Bindings wird
   `<link Source="prvPlaylistManager" SourcePin="Action" TargetPin="Action"/>` eingefügt.
+- **Schnellsuche (v0.3, nur Stufe 2 beobachtet):** Ein `<control link="PlaylistSearch">` ohne
+  `class` erhält `class="SearchEdit"` und `name="QuickSearchEdit"`. Vor die vorhandenen
+  Bindings wird `<link Source="Playlist" SourcePin="QuickSearch" TargetPin="Action"/>`
+  eingefügt; fehlt `Bindings`, wird es angelegt. Die Eigenschaft `Color` wird nach §4.5
+  umgerechnet. Gegenprobe: Ohne diese Regel zeigt AIMP im Suchfeld keinen Platzhaltertext.
 - Die neue Eigenschaft `Orientation` wird hinten an `properties` angehängt.
 
 ### 4.2 `ClipChildren`
@@ -153,6 +159,10 @@ neu = (A << 24) | (r << 16) | (g << 8) | b
   `SpectrumDisplay.Color`/`PeakColor`, `EqualizerDisplay.ColorCurve`/`ColorPreamp` und
   `Resources/BackgroundColor` als vorzeichenbehaftete 32-Bit-Zahl (`-14606047`). Ein Leser muss
   beides annehmen: Wert modulo 2³².
+- `Color` des Suchfelds (§4.1) wird ebenso umgerechnet (4 Fälle, v0.3).
+- **Sonderwert `clNone`** (v0.3): 536870911 (0x1FFFFFFF) wird zu **0**, also ganz
+  durchsichtig (1 Fall). Andere Delphi-Sonderwerte ≥ 0x1F000000 sind nicht beobachtet
+  [UNBESTÄTIGT]. Vorschlag: unverändert lassen, mit Warnung.
 - Beobachtet an den genannten Eigenschaften (Stufen 2 und 4). Ob weitere Farb-Eigenschaften
   betroffen sind, ist [UNBESTÄTIGT]. Regel für den Leser: Eine Farbe in einem Dokument mit Stufe
   2 oder 4 und ohne gesetztes Alpha-Byte, also Wert < 2²⁴ und nicht negativ, ist `TColor`. Ab
@@ -220,8 +230,9 @@ Beobachtet bei Stufe 2 und 4:
   Medienbibliothek. Diese Teile gehören zu den Ergänzungen nach §6.
 
 ## 5. Bilder
-- ASEIMG32 und MySknImg werden zu ACLIMG32 nach `skin-image-formats.md` §6. Die bestehende Regel
-  bleibt gültig.
+- ASEIMG32 und MySknImg werden zu ACLIMG32 nach `skin-image-formats.md` §6 (v1.4, v0.3):
+  - `draw` = (1, Byte 44)
+  - `layt` C = 0
 - **Beobachtung an der AIMP-Ausgabe** (alle Stufen): AIMP schreibt keinen `XDPI`-Chunk, packt die
   Pixel meist in `bitz` und ersetzt `fram` durch einen Chunk `ifam`:
   `u8 A, u32 n, dann n × (u32 X, u32 Y)`.
@@ -287,6 +298,17 @@ sind Teil des Objektmodells und erlaubt.
 - **26:** Die Übergangslösung gilt.
 - **27:** `.ini` und `.txt` kommen in Stufe 2/4 nicht vor, in den Proben nur bei Stufe 1.
   Weglassen mit Warnung bleibt die Regel. BMP wird in allen Stufen Typ 5.
+
+## 7c. Gegenprobe v0.2 (2026-12-12)
+- **EuphoriaLux_NY (ACS4):** Das Fenster wird mit eingedockter Playlist dargestellt (380×406).
+  Das Bildschirmfoto gleicht dem der AIMP-eigenen Umwandlung.
+- **Obsidian AIO (ACS3 B):** Wird angewendet und vollständig dargestellt. Im Pixelvergleich mit
+  der AIMP-eigenen Umwandlung weichen nur drei Stellen ab:
+  1. Die Scrollleiste der Playlist ist gestreift (Kachelmodus, §5).
+  2. Die Pfeile der Tab-Liste fehlen, vermutlich ebenfalls wegen §5 [UNBESTÄTIGT].
+  3. Im Suchfeld fehlt der Platzhaltertext (§4.1).
+  
+  Alle drei sind in v0.3 geregelt.
 
 ## 7b. Gegenprobe v0.1 (2026-12-12)
 - `--write-acs5` mit EuphoriaLux_NY (ACS4) und Umwandlung nach v0.1: AIMP wendet den Skin ohne

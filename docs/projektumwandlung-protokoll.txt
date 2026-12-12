@@ -875,3 +875,22 @@ Tests:      classes_and_clip_children angepasst (AllowedForms mit form, Scrollin
             PopupMenu Stufe 4 bleibt / Stufe 2 entfällt); neu schema_misc_section. 79
             Integrationstests + 1 Doctest. make ci grün. make skin-compat nicht ausgeführt.
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Gegenprobe Umwandlung v0.2, Specs migration v0.3 / Bildformate v1.4 · Rolle Spec-Team
+----------------------------------------------------------------------
+Lösung:     b50b6d4 per Fast-Forward übernommen. make skin-compat: 28/28 Prüfung und Rundreise.
+Gegenprobe: In AIMP angewendet:
+            - EuphoriaLux_NY (ACS4): Playlist eingedockt, das Bildschirmfoto gleicht der
+              AIMP-eigenen Umwandlung.
+            - Obsidian AIO (ACS3 B): vollständig dargestellt. Der Pixelvergleich mit der
+              AIMP-eigenen Umwandlung (compare im Referenzcontainer) zeigt drei Abweichungen:
+              Scrollleiste gestreift, Pfeile der Tab-Liste fehlen, Platzhalter der
+              Schnellsuche fehlt.
+Ursachen:   - ASEIMG32 Byte 44 ist der Streckmodus. Bisher wurde er für die Kachelrichtung in
+              layt gehalten; 853/853 Bilder passen zur neuen Deutung. AIMP schreibt draw
+              Flags 1.
+            - Das Suchfeld ohne Klasse (link=PlaylistSearch) wird zu SearchEdit mit
+              QuickSearch-Link; clNone wird zu 0.
+            → skin-image-formats.md v1.4 (§5, §6), skin-migration.md v0.3.
+            BUGS.md gelesen; keine neuen Fehler.
