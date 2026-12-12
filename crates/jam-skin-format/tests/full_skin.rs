@@ -114,3 +114,32 @@ fn full_skin_all_resources_parse() {
     let prog = read_program(&sk.get(ResourceKind::Script, "AIMPMainForm").unwrap().data).unwrap();
     assert!(prog.entry_point().is_some());
 }
+
+/// Skin mit einer fehlerhaften und einer nicht unterstützten Ressource neben gültigen.
+/// Mit `JAM_SKIN_TEST_OUT_MIXED=<pfad>` wird er geschrieben (skin-dump --verify muss alle
+/// Ressourcen prüfen, RLE-BMP nur als Warnung melden und wegen des Skripts Exit-Code 1 liefern).
+#[test]
+fn mixed_skin_for_dump() {
+    let mut s = build();
+    let mut rle = bmp32(2, 1);
+    rle[30..34].copy_from_slice(&1u32.to_le_bytes()); // Kompression 1 (RLE8)
+    s.resources.push(Resource {
+        kind: ResourceKind::Unknown(9),
+        name: "menu.bmp".into(),
+        data: rle,
+    });
+    let broken =
+        Node::new("program").child(Node::new("compoundstmt").child(Node::new("whilestmt")));
+    s.resources.push(Resource {
+        kind: ResourceKind::Script,
+        name: "Kaputt".into(),
+        data: write_fsxml(&broken).unwrap(),
+    });
+    let bytes = write_acs5(&s, &[0x24; 16]).unwrap().data;
+    if let Ok(p) = std::env::var("JAM_SKIN_TEST_OUT_MIXED") {
+        std::fs::write(p, &bytes).unwrap();
+    }
+    let l = read_skin(&bytes).unwrap();
+    assert_eq!(l.skin.resources.len(), s.resources.len());
+    assert!(read_program(&l.skin.get_by_name("Kaputt").unwrap().data).is_err());
+}

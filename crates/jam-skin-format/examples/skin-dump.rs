@@ -1,7 +1,8 @@
 //! `skin-dump <datei> [--verify]`: zeigt Format, Info, Ressourcen und Warnungen einer Skin-Datei.
 //!
 //! Mit `--verify` wird zusätzlich jede Ressource nach ihrem Format geparst (Bild, XML, Skript,
-//! BMP, Bildsatz) und eine Zusammenfassung je Art ausgegeben. Exit-Code 0 = alles in Ordnung,
+//! BMP, Bildsatz) und eine Zusammenfassung je Art ausgegeben. Fehler einer Ressource brechen die
+//! Prüfung der übrigen nicht ab. Exit-Code 0 = alles in Ordnung,
 //! 1 = Lesefehler oder fehlerhafte Ressourcen, 2 = Aufruffehler.
 
 use std::collections::BTreeMap;
@@ -10,7 +11,7 @@ use std::process::ExitCode;
 use jam_skin_format::image::{decode_bmp, read_image_with_warnings};
 use jam_skin_format::script::read_program;
 use jam_skin_format::xml::{read_any, ImageSet};
-use jam_skin_format::{read_skin, DataFormat, Resource, ResourceKind, Skin};
+use jam_skin_format::{read_skin, DataFormat, Error, Resource, ResourceKind, Skin};
 
 fn usage() -> ExitCode {
     eprintln!("Aufruf: skin-dump <datei> [--verify]");
@@ -30,11 +31,15 @@ fn verify(skin: &Skin, r: &Resource) -> Option<Check> {
                 Err(e) => ("Bild", Err(e.to_string()), Vec::new()),
             }
         }
-        DataFormat::Bmp => (
-            "BMP",
-            decode_bmp(&r.data).map(|_| ()).map_err(|e| e.to_string()),
-            Vec::new(),
-        ),
+        // Nicht unterstützte BMP-Varianten (z. B. RLE) sind nur eine Warnung für diese
+        // Ressource (Spec `skin-image-formats.md` §7).
+        DataFormat::Bmp => match decode_bmp(&r.data) {
+            Ok(_) => ("BMP", Ok(()), Vec::new()),
+            Err(e @ Error::Unsupported(_)) => {
+                ("BMP (nicht unterstützt)", Ok(()), vec![e.to_string()])
+            }
+            Err(e) => ("BMP", Err(e.to_string()), Vec::new()),
+        },
         DataFormat::Sxml | DataFormat::Bxml | DataFormat::TextXml => match read_any(&r.data) {
             Err(e) => ("XML", Err(e.to_string()), Vec::new()),
             Ok((_, doc)) => {
@@ -156,7 +161,7 @@ fn main() -> ExitCode {
         }
         println!("Prüfung:");
         for (kind, (ok, bad)) in &summary {
-            println!("  {kind:<7} ok {ok:>5}  fehlerhaft {bad:>5}");
+            println!("  {kind:<24} ok {ok:>5}  fehlerhaft {bad:>5}");
         }
         println!("  nicht geprüft (Schrift/Sprache/sonstig): {unchecked}");
     }

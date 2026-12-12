@@ -1,22 +1,31 @@
-//! Einfacher BMP-Leser für Vorschaubilder (Info-Block der Container).
+//! Windows-Bitmaps (BMP): Vorschaubilder im Info-Block und BMP-Ressourcen in ACS2/ACS3
+//! (Spec `skin-image-formats.md` §7, v1.2).
 //!
-//! Unterstützt unkomprimierte 24- und 32-Bit-Bilder (Kompression 0 oder 3 bei 32 Bit), unten
-//! oder oben beginnend. Abgeschnittene Pixeldaten sind erlaubt (Spec ACS3/ACS4 §4): fehlende
-//! Pixel bleiben transparent (0). Maßgeblich ist die tatsächliche Datenlänge, nie `bfSize`.
+//! Unterstützt `BITMAPINFOHEADER` (und größere Köpfe) mit 1, 4 und 8 Bit (Farbtabelle) sowie 24
+//! und 32 Bit, ohne Kompression (bei 32 Bit auch Kompression 3 mit Standardmasken), beide
+//! Zeilenrichtungen und auf 4 Bytes aufgefüllte Zeilen. RLE und andere Varianten liefern
+//! [`Error::Unsupported`]; das betrifft nur diese eine Ressource.
+//!
+//! Abgeschnittene Pixeldaten sind erlaubt (Spec ACS3/ACS4 §4): fehlende Pixel bleiben transparent
+//! (0). Maßgeblich ist die tatsächliche Datenlänge, nie `bfSize`.
 
 use crate::bytes::Reader;
 use crate::error::{Error, Result};
 
-/// Dekodiertes BMP.
+/// Dekodiertes BMP im gemeinsamen Pixelformat (Spec §1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodedBmp {
     /// Breite.
     pub width: u32,
     /// Höhe.
     pub height: u32,
-    /// Bits pro Pixel der Quelle (24 oder 32).
+    /// Bits pro Pixel der Quelle (1, 4, 8, 24 oder 32).
     pub bits_per_pixel: u16,
-    /// BGRA, Zeilen von oben. Bei 24 Bit ist Alpha 255; bei 32 Bit wie gespeichert.
+    /// BGRA mit vormultipliziertem Alpha, Zeilen von oben.
+    ///
+    /// Alpha-Regel (§7, [UNBESTÄTIGT]): 1–24 Bit sind deckend. Bei 32 Bit gilt das Bild als deckend,
+    /// wenn Alpha überall 0 ist; sonst wird das (nicht vormultiplizierte) Alpha übernommen und die
+    /// Farbkanäle werden vormultipliziert.
     pub data: Vec<u8>,
     /// Anzahl vollständig vorhandener Zeilen (kleiner als `height`, wenn abgeschnitten).
     pub complete_rows: u32,
@@ -27,6 +36,11 @@ impl DecodedBmp {
     pub fn is_truncated(&self) -> bool {
         self.complete_rows < self.height
     }
+}
+
+/// Vormultipliziert einen Farbkanal (gerundet).
+fn premul(c: u8, a: u8) -> u8 {
+    ((u16::from(c) * u16::from(a) + 127) / 255) as u8
 }
 
 /// Dekodiert ein (evtl. abgeschnittenes) BMP.
@@ -49,11 +63,37 @@ pub fn decode_bmp(data: &[u8]) -> Result<DecodedBmp> {
     let _planes = r.u16()?;
     let bpp = r.u16()?;
     let compression = r.u32()?;
-    let ok = matches!((bpp, compression), (24, 0) | (32, 0) | (32, 3));
-    if !ok {
-        return Err(Error::Unsupported(format!(
-            "BMP mit {bpp} Bit/Kompression {compression}"
-        )));
+    let _image_size = r.u32()?;
+    let _xppm = r.i32()?;
+    let _yppm = r.i32()?;
+    let clr_used = r.u32()?;
+    match (bpp, compression) {
+        (1 | 4 | 8 | 24 | 32, 0) => {}
+        (32, 3) => {
+            // BI_BITFIELDS: nur die Standardmasken (BGRA-Reihenfolge) werden unterstützt.
+            // Masken folgen dem 40-Byte-Kopf bzw. stehen bei größeren Köpfen an derselben Stelle.
+            let masks = data.get(54..66);
+            let ok = masks.is_some_and(|m| {
+                m[0..4] == 0x00FF_0000u32.to_le_bytes()
+                    && m[4..8] == 0x0000_FF00u32.to_le_bytes()
+                    && m[8..12] == 0x0000_00FFu32.to_le_bytes()
+            });
+            if !ok {
+                return Err(Error::Unsupported(
+                    "BMP mit 32 Bit und abweichenden Farbmasken".into(),
+                ));
+            }
+        }
+        (b, 1 | 2) => {
+            return Err(Error::Unsupported(format!(
+                "BMP mit RLE-Kompression ({b} Bit)"
+            )))
+        }
+        (b, c) => {
+            return Err(Error::Unsupported(format!(
+                "BMP mit {b} Bit/Kompression {c}"
+            )))
+        }
     }
     if w < 0 || h == i32::MIN {
         return Err(Error::invalid("BMP", "ungültige Abmessungen"));
@@ -61,41 +101,107 @@ pub fn decode_bmp(data: &[u8]) -> Result<DecodedBmp> {
     let width = w as u32;
     let height = h.unsigned_abs();
     let top_down = h < 0;
-    let bytes_pp = usize::from(bpp / 8);
-    let stride = (width as usize * bytes_pp).div_ceil(4) * 4;
+
+    // Farbtabelle (B, G, R, reserviert) direkt nach dem Infokopf.
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    if bpp <= 8 {
+        let max = 1usize << bpp;
+        let count = if clr_used == 0 {
+            max
+        } else {
+            (clr_used as usize).min(max)
+        };
+        let start = 14usize.saturating_add(header_size as usize);
+        for i in 0..count {
+            let p = start + i * 4;
+            match data.get(p..p + 3) {
+                Some(c) => palette.push([c[0], c[1], c[2]]),
+                None => break,
+            }
+        }
+    }
+
+    let stride = ((width as u64) * u64::from(bpp)).div_ceil(32) * 4;
     let total = (width as u64) * (height as u64) * 4;
-    // Schutz vor großen Allokationen aus ungeprüften Kopffeldern.
-    let cap = (data.len() as u64).saturating_mul(2) + (1 << 20);
+    // Schutz vor großen Allokationen aus ungeprüften Kopffeldern: das Ergebnis darf die
+    // Pixeldaten höchstens um den Faktor 32 (1 Bit → 32 Bit) plus Reserve übersteigen.
+    let cap = (data.len() as u64).saturating_mul(64) + (1 << 20);
     if total > cap {
         return Err(Error::invalid(
             "BMP",
             format!("Abmessungen {width}×{height} passen nicht zur Dateigröße"),
         ));
     }
-    let mut out = vec![0u8; total as usize];
+    let stride = stride as usize;
+    let row_bytes = ((width as usize) * usize::from(bpp)).div_ceil(8);
     let pixels = data.get(off..).unwrap_or(&[]);
-    let mut complete_rows = if width == 0 { height } else { 0 };
     let rows = if width == 0 { 0 } else { height as usize };
+
+    // Alpha-Regel für 32 Bit: alle vorhandenen Alphawerte 0 → deckend.
+    let alpha_all_zero = bpp == 32 && {
+        let mut all_zero = true;
+        'outer: for row in 0..rows {
+            let avail = pixels.get(row * stride..).unwrap_or(&[]);
+            for x in 0..width as usize {
+                match avail.get(x * 4 + 3) {
+                    Some(0) => {}
+                    Some(_) => {
+                        all_zero = false;
+                        break 'outer;
+                    }
+                    None => break,
+                }
+            }
+        }
+        all_zero
+    };
+
+    let mut out = vec![0u8; total as usize];
+    let mut complete_rows = if width == 0 { height } else { 0 };
     for row in 0..rows {
-        let src_row = row * stride;
         let dst_y = if top_down {
             row
         } else {
             height as usize - 1 - row
         };
-        let avail = pixels.get(src_row..).unwrap_or(&[]);
-        if avail.len() >= width as usize * bytes_pp {
+        let avail = pixels.get(row * stride..).unwrap_or(&[]);
+        if avail.len() >= row_bytes {
             complete_rows += 1;
         }
         for x in 0..width as usize {
-            let Some(p) = avail.get(x * bytes_pp..x * bytes_pp + bytes_pp) else {
-                break;
+            let bgra = match bpp {
+                32 => {
+                    let Some(p) = avail.get(x * 4..x * 4 + 4) else {
+                        break;
+                    };
+                    if alpha_all_zero {
+                        [p[0], p[1], p[2], 255]
+                    } else {
+                        let a = p[3];
+                        [premul(p[0], a), premul(p[1], a), premul(p[2], a), a]
+                    }
+                }
+                24 => {
+                    let Some(p) = avail.get(x * 3..x * 3 + 3) else {
+                        break;
+                    };
+                    [p[0], p[1], p[2], 255]
+                }
+                _ => {
+                    let bits = usize::from(bpp);
+                    let bit_pos = x * bits;
+                    let Some(&byte) = avail.get(bit_pos / 8) else {
+                        break;
+                    };
+                    let shift = 8 - bits - (bit_pos % 8);
+                    let idx = usize::from((byte >> shift) & ((1u16 << bits) - 1) as u8);
+                    // Index außerhalb der Farbtabelle: schwarz (deckend).
+                    let c = palette.get(idx).copied().unwrap_or([0, 0, 0]);
+                    [c[0], c[1], c[2], 255]
+                }
             };
             let d = (dst_y * width as usize + x) * 4;
-            out[d] = p[0];
-            out[d + 1] = p[1];
-            out[d + 2] = p[2];
-            out[d + 3] = if bytes_pp == 4 { p[3] } else { 255 };
+            out[d..d + 4].copy_from_slice(&bgra);
         }
     }
     Ok(DecodedBmp {

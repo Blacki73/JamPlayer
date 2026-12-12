@@ -462,3 +462,99 @@ fn script_fuzz_never_panics() {
     fuzz(&b, 3, read_program);
     fuzz(&b[..200.min(b.len())], 1, read_fsxml);
 }
+
+// ------------------------------------------------------------ v1.2: try … finally (Testfall 7)
+
+fn try_program() -> Node {
+    let call = |name: &str| Node::new("callstmt").child(id(name));
+    let try_stmt = Node::new("trystmt")
+        .attr("pos", "3:3")
+        .child(call("BeginUpdateResources"))
+        .child(
+            Node::new("assignstmt")
+                .child(id("State"))
+                .child(expr(vec![num("1")])),
+        )
+        .child(
+            Node::new("finallystmt")
+                .attr("pos", "6:3")
+                .child(call("EndUpdateResources")),
+        );
+    program(vec![
+        Node::new("procedure")
+            .child(t("name", "Execute"))
+            .child(compound(vec![try_stmt])),
+        compound(vec![]),
+        Node::new("types"),
+    ])
+}
+
+#[test]
+fn try_finally_structure_and_byte_identity() {
+    let bytes = write_fsxml(&try_program()).unwrap();
+    let node = read_fsxml(&bytes).unwrap();
+    assert_eq!(node, try_program());
+    assert_eq!(write_fsxml(&node).unwrap(), bytes, "bytegleich");
+    let p = Program::from_node(&node).unwrap();
+    match &p.entry_point().unwrap().body[0] {
+        Statement::TryFinally { body, finally } => {
+            assert_eq!(body.len(), 2, "zwei flache Anweisungen");
+            assert!(matches!(&body[0], Statement::Call(d) if d.path() == "BeginUpdateResources"));
+            assert!(matches!(&body[1], Statement::Assign { .. }));
+            assert_eq!(finally.len(), 1);
+            assert!(matches!(&finally[0], Statement::Call(d) if d.path() == "EndUpdateResources"));
+        }
+        s => panic!("{s:?}"),
+    }
+    // leerer try- und finally-Teil
+    let empty = Node::new("trystmt").child(Node::new("finallystmt"));
+    let p = Program::from_node(&program(vec![compound(vec![empty])])).unwrap();
+    assert_eq!(
+        p.main[0],
+        Statement::TryFinally {
+            body: vec![],
+            finally: vec![]
+        }
+    );
+}
+
+#[test]
+fn try_errors_only_affect_this_script() {
+    // ohne finallystmt bzw. finallystmt nicht am Ende
+    for t in [
+        Node::new("trystmt"),
+        Node::new("trystmt").child(Node::new("exit")),
+        Node::new("trystmt")
+            .child(Node::new("finallystmt"))
+            .child(Node::new("exit")),
+    ] {
+        assert!(Program::from_node(&program(vec![compound(vec![t])])).is_err());
+    }
+    // finallystmt allein ist keine Anweisung; exceptstmt (nicht spezifiziert) ist unbekannt
+    let bad = Node::new("trystmt")
+        .child(Node::new("exceptstmt").attr("pos", "9:1"))
+        .child(Node::new("finallystmt"));
+    let e = Program::from_node(&program(vec![compound(vec![bad])])).unwrap_err();
+    assert!(
+        e.to_string().contains("exceptstmt") && e.to_string().contains("9:1"),
+        "{e}"
+    );
+    assert!(Program::from_node(&program(vec![compound(vec![Node::new("finallystmt")])])).is_err());
+    // Ein fehlerhaftes Skript macht den Skin nicht unlesbar: der Container prüft keine Skripte.
+    use jam_skin_format::{read_skin, write_acs5, Resource, ResourceKind, Skin};
+    let mut s = Skin::new(None);
+    let broken = write_fsxml(&program(vec![compound(vec![Node::new("whilestmt")])])).unwrap();
+    for (name, data) in [
+        ("Kaputt", broken),
+        ("Gut", write_fsxml(&try_program()).unwrap()),
+    ] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: name.into(),
+            data,
+        });
+    }
+    let l = read_skin(&write_acs5(&s, &[9; 16]).unwrap().data).unwrap();
+    assert!(read_program(&l.skin.get_by_name("Kaputt").unwrap().data).is_err());
+    assert!(read_program(&l.skin.get_by_name("Gut").unwrap().data).is_ok());
+}

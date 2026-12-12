@@ -431,7 +431,8 @@ fn acs3_truncated_preview_is_accepted() {
     // Unterste Dateizeile = oberste Bildzeile fehlt teilweise → oben transparent, unten gesetzt
     assert_eq!(&p.data[(119 * 4)..(120 * 4)], &[0, 0, 0, 0]);
     let last = ((89 * 120) * 4) as usize;
-    assert_eq!(&p.data[last..last + 4], &[0x80; 4]);
+    // Alpha 0x80 nicht vormultipliziert → Farbkanäle 0x80·0x80/255 ≈ 64 (Spec §7)
+    assert_eq!(&p.data[last..last + 4], &[64, 64, 64, 0x80]);
 }
 
 #[test]

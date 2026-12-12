@@ -4,8 +4,8 @@ mod common;
 use common::*;
 
 use jam_skin_format::image::{
-    frame_rect, nine_slice, read_image, read_image_with_warnings, write_aclimg32, ImageFormat,
-    Margins, Orientation, Rect,
+    decode_bmp, frame_rect, nine_slice, read_image, read_image_with_warnings, write_aclimg32,
+    DecodedBmp, ImageFormat, Margins, Orientation, Rect,
 };
 
 #[test]
@@ -418,4 +418,157 @@ fn image_fuzz_never_panics() {
     fuzz(&ase, 1, read_image);
     let bmp = bmp32(3, 2);
     fuzz(&bmp, 1, jam_skin_format::image::decode_bmp);
+}
+
+// ------------------------------------------------------------ BMP (Spec §7, Testfall 10)
+
+/// BMP mit 40-Byte-Kopf; `rows` sind die Dateizeilen in Dateireihenfolge (ohne Auffüllung).
+fn bmp_file(
+    bpp: u16,
+    w: i32,
+    h: i32,
+    compression: u32,
+    palette: &[[u8; 4]],
+    rows: &[Vec<u8>],
+) -> Vec<u8> {
+    let stride = ((w as usize) * bpp as usize).div_ceil(32) * 4;
+    let off = 14 + 40 + palette.len() * 4;
+    let mut b = b"BM".to_vec();
+    u32le(&mut b, (off + stride * rows.len()) as u32);
+    u32le(&mut b, 0);
+    u32le(&mut b, off as u32);
+    u32le(&mut b, 40);
+    b.extend_from_slice(&w.to_le_bytes());
+    b.extend_from_slice(&h.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&bpp.to_le_bytes());
+    u32le(&mut b, compression);
+    u32le(&mut b, (stride * rows.len()) as u32);
+    u32le(&mut b, 2835);
+    u32le(&mut b, 2835);
+    u32le(&mut b, palette.len() as u32);
+    u32le(&mut b, 0);
+    for p in palette {
+        b.extend_from_slice(p);
+    }
+    for r in rows {
+        let mut r = r.clone();
+        r.resize(stride, 0xEE); // Auffüllbytes dürfen beliebig sein
+        b.extend_from_slice(&r);
+    }
+    b
+}
+
+fn px(d: &DecodedBmp, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * d.width + x) * 4) as usize;
+    [d.data[i], d.data[i + 1], d.data[i + 2], d.data[i + 3]]
+}
+
+#[test]
+fn bmp_8bit_palette_bottom_up() {
+    let mut pal = vec![[0u8, 0, 0, 0]; 256];
+    pal[1] = [10, 20, 30, 0];
+    pal[2] = [40, 50, 60, 0];
+    pal[255] = [1, 2, 3, 0];
+    // 3×2, von unten: Dateizeile 0 = untere Bildzeile
+    let b = bmp_file(8, 3, 2, 0, &pal, &[vec![2, 255, 1], vec![1, 2, 0]]);
+    let d = decode_bmp(&b).unwrap();
+    assert_eq!((d.width, d.height, d.bits_per_pixel), (3, 2, 8));
+    assert!(!d.is_truncated());
+    assert_eq!(px(&d, 0, 0), [10, 20, 30, 255]);
+    assert_eq!(px(&d, 1, 0), [40, 50, 60, 255]);
+    assert_eq!(px(&d, 2, 0), [0, 0, 0, 255]);
+    assert_eq!(px(&d, 0, 1), [40, 50, 60, 255]);
+    assert_eq!(px(&d, 1, 1), [1, 2, 3, 255]);
+    // kleinere Farbtabelle (biClrUsed = 3), Index außerhalb → schwarz
+    let b = bmp_file(8, 1, 1, 0, &pal[..3], &[vec![200]]);
+    assert_eq!(px(&decode_bmp(&b).unwrap(), 0, 0), [0, 0, 0, 255]);
+}
+
+#[test]
+fn bmp_1_and_4_bit() {
+    let pal = [[0u8, 0, 0, 0], [255, 255, 255, 0]];
+    let b = bmp_file(1, 10, 1, 0, &pal, &[vec![0b1010_0000, 0b1100_0000]]);
+    let d = decode_bmp(&b).unwrap();
+    let whites: Vec<u8> = (0..10).map(|x| px(&d, x, 0)[0]).collect();
+    assert_eq!(whites, [255, 0, 255, 0, 0, 0, 0, 0, 255, 255]);
+    let pal: Vec<[u8; 4]> = (0..16).map(|i| [i * 16, 0, 0, 0]).collect();
+    let b = bmp_file(4, 3, 1, 0, &pal, &[vec![0x1F, 0x70]]);
+    let d = decode_bmp(&b).unwrap();
+    assert_eq!(
+        [px(&d, 0, 0)[0], px(&d, 1, 0)[0], px(&d, 2, 0)[0]],
+        [16, 240, 112]
+    );
+}
+
+#[test]
+fn bmp_24bit_padding_width_3() {
+    // Breite 3 → 9 Bytes je Zeile, aufgefüllt auf 12
+    let rows = vec![
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9],
+        vec![11, 12, 13, 14, 15, 16, 17, 18, 19],
+    ];
+    let d = decode_bmp(&bmp_file(24, 3, 2, 0, &[], &rows)).unwrap();
+    assert_eq!(px(&d, 0, 1), [1, 2, 3, 255]);
+    assert_eq!(px(&d, 2, 1), [7, 8, 9, 255]);
+    assert_eq!(px(&d, 0, 0), [11, 12, 13, 255]);
+    assert_eq!(px(&d, 2, 0), [17, 18, 19, 255]);
+}
+
+#[test]
+fn bmp_32bit_alpha_rules_and_top_down() {
+    // Alpha überall 0 → deckend
+    let rows = vec![vec![10, 20, 30, 0, 40, 50, 60, 0]];
+    let d = decode_bmp(&bmp_file(32, 2, 1, 0, &[], &rows)).unwrap();
+    assert_eq!(px(&d, 0, 0), [10, 20, 30, 255]);
+    assert_eq!(px(&d, 1, 0), [40, 50, 60, 255]);
+    // gemischtes Alpha → vormultipliziert
+    let rows = vec![vec![200, 100, 50, 255, 200, 100, 50, 128, 200, 100, 50, 0]];
+    let d = decode_bmp(&bmp_file(32, 3, 1, 0, &[], &rows)).unwrap();
+    assert_eq!(px(&d, 0, 0), [200, 100, 50, 255]);
+    assert_eq!(px(&d, 1, 0), [100, 50, 25, 128]);
+    assert_eq!(px(&d, 2, 0), [0, 0, 0, 0]);
+    // Höhe < 0: von oben
+    let rows = vec![vec![1, 1, 1, 255], vec![2, 2, 2, 255]];
+    let d = decode_bmp(&bmp_file(32, 1, -2, 0, &[], &rows)).unwrap();
+    assert_eq!(px(&d, 0, 0), [1, 1, 1, 255]);
+    assert_eq!(px(&d, 0, 1), [2, 2, 2, 255]);
+    let d = decode_bmp(&bmp_file(32, 1, 2, 0, &[], &rows)).unwrap();
+    assert_eq!(px(&d, 0, 0), [2, 2, 2, 255]);
+}
+
+#[test]
+fn bmp_rle_is_unsupported_but_skin_stays_readable() {
+    use jam_skin_format::{read_skin, Error, ResourceKind};
+    let pal = vec![[0u8; 4]; 256];
+    let rle = bmp_file(8, 2, 1, 1, &pal, &[vec![2, 1, 0, 1]]);
+    assert!(matches!(decode_bmp(&rle), Err(Error::Unsupported(_))));
+    let rle4 = bmp_file(4, 2, 1, 2, &pal[..16], &[vec![2, 0x12, 0, 1]]);
+    assert!(matches!(decode_bmp(&rle4), Err(Error::Unsupported(_))));
+    // im Container: Skin lesbar, Ressource erhalten (Prüfung erst bei der Verwendung)
+    let arc = archive(&[("menu.bmp", 0, rle.len() as u32)], &rle);
+    let l = read_skin(&acs3_file(Variant::A, 5, None, 0, &zlib(&arc))).unwrap();
+    assert_eq!(l.skin.resources[0].kind, ResourceKind::Unclassified);
+    assert_eq!(l.skin.resources[0].data, rle);
+}
+
+#[test]
+fn bmp_errors_and_fuzz() {
+    let pal = vec![[7u8, 8, 9, 0]; 256];
+    let b8 = bmp_file(8, 5, 3, 0, &pal, &[vec![1; 5], vec![2; 5], vec![3; 5]]);
+    // abgeschnitten → fehlende Pixel transparent
+    let d = decode_bmp(&b8[..b8.len() - 8]).unwrap();
+    assert!(d.is_truncated());
+    assert_eq!(px(&d, 4, 0), [0, 0, 0, 0]);
+    // riesige Abmessungen → Fehler ohne Allokation
+    let mut big = b8.clone();
+    big[18..22].copy_from_slice(&i32::MAX.to_le_bytes());
+    big[22..26].copy_from_slice(&i32::MAX.to_le_bytes());
+    assert!(decode_bmp(&big).is_err());
+    // 16 Bit: nicht unterstützt
+    let b16 = bmp_file(16, 1, 1, 0, &[], &[vec![0, 0]]);
+    assert!(decode_bmp(&b16).is_err());
+    fuzz(&b8, 1, decode_bmp);
+    let b1 = bmp_file(1, 9, 2, 0, &pal[..2], &[vec![0xAA, 0x80], vec![0x55, 0]]);
+    fuzz(&b1, 1, decode_bmp);
 }

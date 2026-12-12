@@ -329,6 +329,14 @@ pub enum Statement {
     },
     /// `exit`
     Exit,
+    /// `try … finally … end` (Spec v1.2): Knoten `trystmt` mit flachen Anweisungen und
+    /// `finallystmt` als letztem Kind.
+    TryFinally {
+        /// Anweisungen des `try`-Teils.
+        body: Vec<Statement>,
+        /// Anweisungen des `finally`-Teils (laufen immer).
+        finally: Vec<Statement>,
+    },
 }
 
 fn compound(node: &Node) -> Result<Vec<Statement>> {
@@ -420,6 +428,29 @@ impl Statement {
                 }
             }
             "exit" => Statement::Exit,
+            "trystmt" => {
+                let (last, body) = node
+                    .children
+                    .split_last()
+                    .ok_or_else(|| err(node, "„finallystmt“ fehlt"))?;
+                if last.name != "finallystmt" {
+                    return Err(err(
+                        last,
+                        "letztes Kind von „trystmt“ muss „finallystmt“ sein",
+                    ));
+                }
+                Statement::TryFinally {
+                    body: body
+                        .iter()
+                        .map(Statement::from_node)
+                        .collect::<Result<_>>()?,
+                    finally: last
+                        .children
+                        .iter()
+                        .map(Statement::from_node)
+                        .collect::<Result<_>>()?,
+                }
+            }
             other => return Err(err(node, format!("unbekannter Knotentyp „{other}“"))),
         })
     }

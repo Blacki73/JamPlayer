@@ -604,3 +604,31 @@ Tests:      Testfälle in den Specs ergänzt (Bild 10, Skript 7, neue Specs je e
             make ci vor dem Commit.
 Nächstes:   Umsetzung v1.2 durch das Implementierungs-Team (BUG-003/004); Zuordnungen in
             skin-image-formats.md §4.7 im Textureditor beobachten; Titelmakro-Liste aus AIMP.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: Umsetzung Spec v1.2 (BUG-003, BUG-004) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-image-formats.md §7,
+            skin-script.md v1.2) und BUGS.md. Eigene Dateien nur unter target/ im Worktree.
+            skin-script-runtime.md, skin-binding-expressions.md, skin-templates.md nur zur
+            Kenntnis (spätere Phase jam-skin-engine), nicht umgesetzt.
+Ursache:    BUG-003: decode_bmp kannte nur 24/32 Bit (8-Bit-BMPs in ACS2). BUG-004: Knoten
+            trystmt/finallystmt fehlten im typisierten Syntaxbaum.
+Lösung:     - image/bmp.rs: 1/4/8 Bit mit Farbtabelle, 24/32 Bit, beide Zeilenrichtungen,
+              Zeilenauffüllung, 32 Bit auch mit BI_BITFIELDS (Standardmasken); Ausgabe im
+              gemeinsamen Pixelformat (vormultipliziert); Alpha-Regel §7 (überall 0 → deckend,
+              sonst vormultiplizieren); RLE/Sonstiges → Error::Unsupported. Allokationsgrenze an
+              die Dateigröße gekoppelt.
+            - script/ast.rs: Statement::TryFinally { body, finally }; Fehler nur für das Skript.
+            - skin-dump --verify: nicht unterstützte BMP = Warnung je Ressource (eigene Zeile in
+              der Zusammenfassung); Fehler einzelner Ressourcen brechen die Prüfung nicht ab
+              (war schon so, jetzt im Test mit gemischtem Skin bestätigt).
+            API-Änderung: DecodedBmp.data ist jetzt vormultipliziert (bisher Alpha unverändert).
+Komponent.: crates/jam-skin-format (image/bmp.rs, script/ast.rs, examples/skin-dump.rs, Tests),
+            BUGS.md (BUG-003/004 „in Arbeit“ mit Lösung), Protokoll.
+Tests:      Testfall 10 (BMP 1/4/8/24/32 Bit, Auffüllung, Alpha-Regeln, Höhe < 0, RLE → nicht
+            unterstützt, Skin lesbar, Fuzz) und Testfall 7 (trystmt: Struktur, bytegleich, Fehler);
+            mixed_skin_for_dump: skin-dump --verify auf eigener synthetischer Datei
+            (target/own-test/) prüft alle Ressourcen, RLE als Warnung, Exit-Code 1 wegen des
+            kaputten Skripts. Gesamt 65 Integrationstests + 1 Doctest. make ci grün.
+            make skin-compat nicht ausgeführt (Spec-Team).
