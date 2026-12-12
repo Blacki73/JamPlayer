@@ -5,15 +5,8 @@
 # ein Volume geladen (keine Weiterverbreitung).
 FROM docker.io/library/debian:bookworm-slim
 
-RUN dpkg --add-architecture i386 \
- && apt-get update \
- && apt-get install -y --no-install-recommends \
-      wine wine64 wine32:i386 \
-      xvfb x11vnc xdotool imagemagick \
-      fonts-dejavu-core fonts-liberation \
-      unzip curl ca-certificates \
-      pulseaudio-utils alsa-utils \
- && rm -rf /var/lib/apt/lists/*
+COPY setup.sh /usr/local/bin/setup.sh
+RUN sh /usr/local/bin/setup.sh
 
 # Wine ohne jede Protokollierung/Ablaufverfolgung (Cleanroom: kein Tracing).
 ENV WINEDEBUG=-all \

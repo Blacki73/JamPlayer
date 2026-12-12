@@ -34,5 +34,23 @@ make spec-ref-run REF_DPI=144            # mit 150 % Skalierung
 make spec-ref-run REF_MODE=editor        # Skin Editor
 podman exec -it jam-spec-ref shot.sh name   # Bildschirmfoto nach ./spec-ref/shots/name.png
 ```
+### Variante ohne Container-Laufzeit (unshare + chroot)
+In Umgebungen ohne `CAP_SYS_ADMIN` (z. B. Agenten-Sandbox), wo podman zwar Images laden, aber
+keine Container starten kann (`/proc` nicht einhängbar), gilt dieselbe Umgebung als
+Debian-Root-Dateisystem unter `/var/lib/jam-spec-ref/rootfs` (außerhalb des Repos):
+```sh
+make spec-ref-chroot-setup               # Rootfs aus debian:bookworm-slim + setup.sh (einmalig)
+make spec-ref-chroot-run [REF_DPI=…] [REF_MODE=…]
+containers/spec-reference/chroot.sh shot.sh name     # Bildschirmfoto
+containers/spec-reference/chroot.sh xdotool …         # Bedienung
+make spec-ref-chroot-stop
+```
+Paketinstallation läuft per einfachem `chroot` (voller UID-Bereich für dpkg), der Betrieb per
+`unshare -Urm` mit Bind-Mounts von `/proc`, `/sys`, `/dev` und dem Volume. Containerfile und
+chroot-Variante nutzen dasselbe `setup.sh`. Erstinbetriebnahme am 2026-12-12 in der
+Agenten-Sandbox: Prüfsummen beider Downloads OK, AIMP 5.40.2731 startet (Hauptfenster und
+Ersteinrichtungsdialog sichtbar). In der Sandbox dafür installiert (nicht Teil des
+Build-Containers): `podman`, `uidmap`.
+
 Das Volume `./spec-ref/` (Wine-Präfix, Downloads, Bildschirmfotos) ist in `.gitignore`.
 Bildschirmfotos werden nicht eingecheckt; Specs beschreiben das Beobachtete in Worten/Maßen.

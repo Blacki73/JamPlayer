@@ -465,3 +465,21 @@ Ergebnis:   docs/spec/skin-object-model.md (v0.1: Dokumentarten, Schema, beide L
             Neu geplant: skin-templates.md. Verhalten wird in der Referenzumgebung beobachtet.
 Komponent.: docs/spec/, Protokoll.
 Tests:      make ci grün (keine Codeänderung).
+
+----------------------------------------------------------------------
+2026-12-12 · Referenzumgebung in der Agenten-Sandbox in Betrieb (Entscheidung des Inhabers: b)
+----------------------------------------------------------------------
+Anlass:     Kein podman/docker in der Sandbox; Inhaber wählt „podman hier installieren“.
+Befund:     podman installiert, Images laden geht, Container starten nicht (kein CAP_SYS_ADMIN,
+            „mount proc: Operation not permitted“; mehrteilige UID-Abbildung ebenfalls verboten).
+Lösung:     containers/spec-reference/chroot.sh: Rootfs aus debian:bookworm-slim (podman save,
+            Ebenen entpackt) unter /var/lib/jam-spec-ref/rootfs; Pakete per chroot (setup.sh,
+            gemeinsam mit dem Containerfile, das nun setup.sh aufruft); Betrieb per unshare -Urm
+            + Bind-Mounts. Befehle bootstrap/build/run/stop; Makefile: spec-ref-chroot-setup,
+            spec-ref-chroot-run, spec-ref-chroot-stop. Doku in REFERENZUMGEBUNG.md.
+            In der Sandbox installiert: podman, uidmap (nur für die Referenzumgebung, nicht Teil
+            des Build-Containers).
+Tests:      Downloads mit SHA-256 geprüft (beide OK); AIMP 5.40.2731 startet unter Wine 8 im
+            virtuellen Bildschirm, Fensterliste per xdotool, Bildschirmfoto erstellt (nicht
+            eingecheckt); Stopp beendet alle Prozesse. Fehler unterwegs: pkill -f traf die
+            eigene Shell → exakte Prozessnamen. make ci grün.
