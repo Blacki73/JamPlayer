@@ -134,9 +134,10 @@ Ressourcenname, Provider `ScriptableEventHandler`/`ScriptableOperatorCounter`). 
 
 ## Offene Punkte
 1. Layout-Algorithmus (§5) und Vorgabewerte aller Eigenschaften.
-2. Zustände der Steuerelemente ↔ Einzelbilder (Button: normal/hot/pressed/disabled?).
-3. Semantik der Provider/Aktionen und ihrer Pins (→ `skin-data-providers.md`; Quelle: Hilfe des
-   Skin Editors in der Referenzumgebung, öffentliche Doku).
+2. Zustände der Steuerelemente ↔ Einzelbilder: für Buttons geklärt in `skin-data-providers.md` §5;
+   übrige Elementklassen offen.
+3. Semantik der Provider/Aktionen: `skin-data-providers.md` (+ Katalog); offen sind die Quellen
+   ohne Hilfeseite.
 4. Ziel von `control link`.
 5. Ausdruckssprache der Bindings und Textvorlagen (eigene Specs).
 

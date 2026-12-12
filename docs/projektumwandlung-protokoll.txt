@@ -673,3 +673,20 @@ Lösung:     AIMP 5.40 in der Referenzumgebung gestartet, Einstellungen → Play
             [UNBESTÄTIGT].
 Komponent.: docs/spec/skin-templates.md, docs/spec/README.md, Protokoll.
 Tests:      make ci.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, skin-data-providers.md v0.1 + Katalog · Rolle Spec-Team
+----------------------------------------------------------------------
+Quellen:    Skin-Editor-Hilfe 5.40 (25 Provider-, 142 Aktionsseiten, Binding-Beispiele),
+            öffentliche Doku nach PROCESS.md Regel 4; Binding-Quellen der Stichprobe als Daten.
+Lösung:     Tabellenstruktur der HTML-Hilfeseiten maschinell gelesen (Pins, Dienste,
+            Eigenschaften, Vorgaben); alle 152 Beschreibungen und 166 Seitentexte von Hand
+            sinngemäß auf Deutsch gefasst (keine wörtliche Übernahme). Generator und
+            Übersetzungstabelle liegen nur im Scratchpad. Katalog abgeglichen mit der
+            Stichprobe: 1 benutzter Pin ohne Hilfe (prvQFI.FileName), 6 Quellen ohne Hilfeseite
+            (prvMusicLibraryManager, prvSleepTime, DSPPluginInfo, Playlist, MLTable,
+            MLGroupingTree). skin-data-providers.md: Dienstarten, Wertfluss, Positionsmodell,
+            Button-Einzelbilder je Zustand (4·N), Element-Pins, Vorgaben für JamPlayer.
+Komponent.: docs/spec/skin-data-providers.md, docs/spec/skin-data-providers-katalog.md,
+            docs/spec/README.md, docs/spec/skin-object-model.md, Protokoll.
+Tests:      make ci.

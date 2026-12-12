@@ -1,0 +1,171 @@
+# Spec: Datenprovider, Aktionen und Bindings zur Laufzeit
+
+**Zweck:** Was hinter den Binding-Quellen steckt (`skin-object-model.md` §6). Die Spec beschreibt
+- Provider (`prv…`) und Aktionen (`ac…`) mit ihren Pins und Diensten,
+- wie Werte zwischen Provider und Element fließen,
+- wie Elemente Zustände auf Einzelbilder abbilden.
+
+Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
+
+**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+
+## Quellen
+- Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
+  2026-12-12 in der Referenzumgebung. Inhalt sinngemäß wiedergegeben; Namen von Providern, Pins
+  und Diensten als Schnittstellenangaben übernommen. Benutzte Seiten:
+  - 25 Provider- und 142 Aktionsseiten
+  - `bindings`, `bindings_service_types`, `editor_bindings`
+  - Beispiele `bindings_button_example1`–`7`, `_slider_`, `_text_`, `_digits_`, `_gauge_`,
+    `_scrollbar_`, `_animator_`
+- Binding-Quellen und Pins der Stichprobe (`skin-object-model-katalog.md` Abschnitt B), als Daten.
+
+**Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
+(EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
+
+## 1. Begriffe
+- **Element:** ein Objekt des Skins.
+  - Es hat Eigenschaften mit festen Werten aus dem Skin.
+  - Es hat **Zugangspunkte** (Pins), deren Werte sich zur Laufzeit ändern, z. B. `Action`,
+    `State`, `DisplayValue`, `Visibility`.
+- **Provider:** Schnittstelle zu einem Teil des Players, z. B. `prvPlayerState` oder `prvVolume`.
+  Auch eine **Aktion** (`ac…`) ist ein Provider: Sie hat den Pin `Action` und meist `State`.
+- **Pin eines Providers:** hat einen oder mehrere **Dienste** (§2).
+- **Verknüpfung (`link`):** Ein Pin des Elements (`TargetPin`) wird mit einem Pin einer Quelle
+  (`Source.SourcePin`) verbunden. Welcher Dienst genutzt wird, hängt vom Zielpin ab (§3).
+- **Quellen** sind eingebaute Provider und Aktionen, Skin-eigene Provider (`skin-object-model.md`
+  §2) sowie andere Elemente des Skins, etwa ein Container mit dem Pin `IsActive`.
+
+Laut Editorhilfe kann eine Verknüpfung in eine Richtung laufen (Provider → Element oder
+Element → Provider) oder in beide. Die Richtung ergibt sich aus Ziel- und Dienstart (§3);
+gespeichert wird sie nicht [UNBESTÄTIGT: kein Attribut in den Daten].
+
+## 2. Dienstarten
+| Dienst | Richtung | Wert |
+|---|---|---|
+| `Action` | Element → Provider | löst die Aktion aus |
+| `Action: Slider` | beidseitig | wie `Action`, für Schieberegler; Position über §4 |
+| `Action: Scroll` | beidseitig | wie `Action`, für Bildlaufleisten |
+| `Accessibility` | Provider → Element | Bool: ob der Pin verfügbar ist, z. B. weil ein Plugin fehlt. Fehlt der Dienst, gilt die Verfügbarkeit von `Action` |
+| `Data: Boolean` | Provider → Element | 0/1 |
+| `Data: Integer` | Provider → Element | Ganzzahl ohne Formatierung |
+| `Data: Text` | Provider → Element | Text; in der Vorlage des Elements steht `%v` für den Wert |
+| `Data: Text (Formatting supports)` | Provider → Element | wie Text; zusätzlich gelten die Titelmakros (`skin-templates.md`) über `TextFormat` |
+| `Data: Text (Formatted)` | Provider → Element | Zeitwerte; Format über `%time` in `TextFormat` |
+| `Data: Image` | Provider → Element | Bild, z. B. Cover oder Visualisierung |
+| `Data: Range` | Provider → Element | Bereich, z. B. die A-B-Auswahl |
+| `Data: Rating` | beidseitig | Bewertung anzeigen und ändern (Element `Rating`) |
+| `Data: Region` | Provider → Element | Punktliste, die mit Farbe oder Textur gefüllt wird |
+| `Hint` | Provider → Element | Tooltip-Text |
+| `ContextMenu` | Provider → Element | Kontextmenü bei Rechtsklick. Fehlt der Dienst, gilt das Menü von `Action` |
+| `TabControl` | beidseitig | Registerkarten (Playlists) |
+| `Event` | Provider → Skript | ruft einen gebundenen `ScriptableEventHandler` auf, z. B. bei `OnTrackStarted` |
+
+**Standarddienste einer Aktion:** Der Pin `Action` hat `Action`, `Accessibility`, `Hint` und
+`ContextMenu`. `State` liefert `Data: Integer`; bei Aktionen ohne Zustand ist er laut Hilfe
+ungenutzt (Vorschlag: 0). Viele Umschalt-Aktionen haben zusätzlich `Flashing`: Solange die
+Funktion aktiv ist, wechselt der Wert per Timer zwischen 0 und 1 [UNBESTÄTIGT: Takt; Vorschlag
+500 ms].
+
+**Abkürzung beim Binden:** Wird nur `Action` eines Elements mit `Action` einer Quelle verbunden,
+übernimmt das Element `Accessibility` und `ContextMenu` automatisch von dort.
+
+## 3. Wertfluss
+1. Der Provider liefert den Rohwert des Dienstes, den der Zielpin braucht.
+2. Ist `Expression` gesetzt, wird der Wert umgerechnet (`skin-binding-expressions.md`, Variable
+   `Value`).
+3. Bei Textzielen wird `TextFormat` bzw. die Vorlage des Elements angewandt (`skin-templates.md`).
+4. Das Element übernimmt den Wert:
+   - `Visibility`: 0 = verborgen, sonst sichtbar.
+   - `State`: Index der Bildgruppe (§5).
+   - `DisplayValue`: anzuzeigender Wert.
+   - `Accessibility` am Animator: 1 = läuft, 0 = steht.
+5. Bei `Action` löst das Element beim Klicken die Aktion aus. Bei `ActionOnHold` (Spulen) wird sie
+   wiederholt, solange die Taste gedrückt ist [UNBESTÄTIGT: Wiederholrate].
+   - Mit `Expression` schreibt das Element den umgerechneten Wert zurück.
+   - Beispiel Registerkarten: `(value + 1) mod X` schaltet in einer Gruppe mit X Seiten zur
+     nächsten Seite.
+   - Beispiel Spulen: `Value + ScrollDelta` spult um die eingestellte Schrittweite.
+
+Aktualisierung: Der Provider meldet Änderungen, und alle verbundenen Pins werden neu berechnet. Wann
+ein Provider meldet, etwa wie oft sich die Wiedergabeposition ändert, ist [UNBESTÄTIGT]. Vorschlag:
+Position 4× pro Sekunde, Visualisierung mit der Bildrate, alles andere bei Änderung.
+
+## 4. Positionsmodell (`Action: Slider`)
+Provider mit Schieberegler, z. B. Lautstärke, Position, Tempo und Effekte, haben dieselben
+Eigenschaften für Skripte:
+
+| Eigenschaft | Bedeutung |
+|---|---|
+| `Position` | aktueller Wert |
+| `PositionMin`, `PositionMax` | Bereich, nur lesbar |
+| `PositionDefault` | Vorgabewert, etwa beim Zurücksetzen |
+| `PositionImmediateChanging` | True = sofort übernehmen, False = erst beim Loslassen |
+| `PositionSmallChange` | Schritt pro Taste oder Mausrad |
+
+Die drei letzten gelten laut Hilfe für alle Skins der laufenden Sitzung. Für den Pin `Progress`
+gilt: `Data: Integer` = Prozent zwischen Min und Max, `Data: Text` = formatierter Wert. Bereiche
+und Vorgaben je Provider stehen im Katalog, z. B. `prvVolume` 0.0–1.0 und `prvPitch`
+−10…+10 Halbtöne.
+
+## 5. Einzelbilder und Zustände (Button-artige Elemente)
+Aus den Beispielen der Hilfe:
+- **Einfacher Button:** 4 Einzelbilder in dieser Reihenfolge: normal, Maus darüber, gedrückt,
+  nicht verfügbar. „Nicht verfügbar“ gilt, wenn `Accessibility` = 0 ist.
+- **Umschalter und Button mit Zustand:** Der Wert am Pin `State` wählt eine Gruppe von
+  Einzelbildern, Gruppe = `State`.
+  - Gruppen mit 4 Bildern: n = 4·N bei N Zuständen. Beispiele sind 8 Bilder für an/aus und 12 für
+    die A-B-Wiederholung (0 = aus, 1 = A gesetzt, 2 = B gesetzt).
+  - Gruppen mit 3 Bildern: n = 6 für an/aus. Die Hilfe nennt diese Form ausdrücklich, ohne zu
+    sagen, welcher Zustand entfällt [UNBESTÄTIGT: vermutlich „nicht verfügbar“].
+  - Regel für andere n: Gruppengröße 4, wenn n durch 4 teilbar ist, sonst 3 [UNBESTÄTIGT].
+- **Blinken:** Ist `Flashing` an `State` gebunden, wechselt der Button zwischen Gruppe 0 und 1.
+- **Registerkarten-Button:** `State` = Index der sichtbaren Seite (Z-Order), eine Gruppe je Seite.
+
+## 6. Element-Pins (Auswahl aus den Beispielen)
+| Pin | Bedeutung |
+|---|---|
+| `Action` | Aktion beim Klicken |
+| `ActionOnHold` | Aktion wiederholt, solange gedrückt |
+| `State` | Zustand bzw. Bildgruppe |
+| `Visibility` | sichtbar (≠ 0) |
+| `DisplayValue` | Anzeigewert von Text-, Ziffern-, Pegel- und Bildanzeigen |
+| `IsActive` | Container: 1, solange die Maus über ihm oder einem Kind ist (Quelle für andere Elemente) |
+| `Accessibility` | Animator: läuft (1) oder steht (0); sonst Verfügbarkeit |
+
+Die vollständige Pin-Liste je Elementklasse ist Teil der Element-Specs (offen).
+
+## 7. Interne Quellen ohne Hilfeseite
+Diese Quellen benutzt die Stichprobe, die Hilfe beschreibt sie aber nicht (Katalog Abschnitt C):
+- `prvMusicLibraryManager`
+- `prvSleepTime`
+- `DSPPluginInfo`
+- die Namen `Playlist`, `MLTable` und `MLGroupingTree`; vermutlich eingebaute Elemente der
+  Standardformulare: Playlist und Tabelle bzw. Baum der Musikbibliothek [UNBESTÄTIGT]
+
+Ihre Pins lassen sich nur aus den Namen erschließen, z. B. `Count`, `Duration`, `QuickSearch`
+oder `Time`. Beobachtung in AIMP nötig.
+
+## 8. Vorgaben für JamPlayer
+- Ein Pin, den der Player nicht kennt oder nicht anbietet, liefert `Accessibility` = 0, Zahl 0
+  bzw. leeren Text und erzeugt einmal pro Skin eine Warnung im Protokoll. Das betrifft z. B.
+  Scrobbler, Musikbibliothek und Plugins, die es unter Linux noch nicht gibt.
+- Aktionen, die Dialoge öffnen (`acOptions…`, `acMainDSPManager…`), öffnen die entsprechende
+  JamPlayer-Seite. Fehlt sie, ist die Aktion nicht verfügbar.
+- Laut Hilfe ist „automatisch zum nächsten Titel“ (`acPlayerAutoJumpToNextTrack.State`) bei 0 an.
+  Das widerspricht der üblichen Konvention und ist in AIMP zu beobachten [UNBESTÄTIGT].
+
+## Offene Punkte
+1. Takt von `Flashing`, Aktualisierungsrate der Provider, Wiederholrate von `ActionOnHold`.
+2. Bildgruppen bei 6 Einzelbildern; Verhalten bei n, das weder durch 3 noch durch 4 teilbar ist.
+3. Quellen ohne Hilfeseite (§7).
+4. Pin-Listen je Elementklasse.
+
+## Testfälle
+1. Test-Provider mit `Data: Integer`, Verknüpfung mit `Expression` `(value + 1) MOD 3` → Werte am
+   Zielpin.
+2. Button mit 4, 8 und 12 Einzelbildern: Zustände normal/hot/gedrückt/nicht verfügbar × `State`
+   ergeben das richtige Einzelbild.
+3. `Flashing` an `State` → abwechselnd Gruppe 0 und 1.
+4. Unbekannte Quelle bzw. unbekannter Pin → `Accessibility` = 0, Warnung, kein Absturz.
+5. Schieberegler an `prvVolume.Action`: Ziehen setzt `Position` zwischen 0.0 und 1.0; mit
+   `PositionImmediateChanging` = False erst beim Loslassen.
