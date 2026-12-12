@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.8 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.10; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.9 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -353,6 +353,53 @@ bzw. neu aufgenommen:
   Bild „nicht verfügbar“.
 - Verfügbarkeit im Ruhezustand: `skin-data-providers.md` §10.
 
+### 7.11 Höchstgröße aus den Kindern (v0.9)
+- **Eigene Höchstgröße** eines Objekts je Richtung:
+  - `SizeMaximal`, falls gesetzt, sonst unbegrenzt.
+  - Bei `AllowResizeBy… = False` gilt in dieser Richtung die Wunschgröße (§2.3).
+- **Begrenzung durch Kinder:** Ein Kind kann seinen Container nur quer zu der Seite begrenzen,
+  an der es liegt. In seiner Stapelrichtung kann der Container wachsen, der Rest bleibt leer.
+  - Ein sichtbares `laTop`/`laBottom`-Kind begrenzt die Breite des Containers auf seine
+    Höchstbreite + linken + rechten Rand.
+  - Ein sichtbares `laLeft`/`laRight`-Kind begrenzt die Höhe sinngemäß.
+  - Ein sichtbares `laClient`-Kind begrenzt beide Richtungen: seine Höchstgröße plus den Platz,
+    den die Rand-Kinder in dieser Richtung belegen (wie §2.3).
+  - Die Höchstgröße des Containers ist das Minimum aus seiner eigenen und allen
+    Begrenzungen. Sie ist nie kleiner als seine Wunschgröße.
+- Die **Höchstgröße des Formulars** ist die Höchstgröße des Wurzel-Containers `layout`
+  (§7.8). `InitialSize` wird darauf begrenzt (§7.3).
+- **Beobachtet:**
+  - Pandemic hat oben `Main` (Vorgabe `laTop`, `AllowResizeByWidth = False`, Wunschbreite 369)
+    und darunter ein `laClient`-Dock.
+  - `InitialSize` ist 920,640, das Fenster in AIMP hat 369×640.
+- Ob die Begrenzung auch tiefer im Baum wirkt, ist nur aus der Formularebene abgeleitet
+  [UNBESTÄTIGT].
+- Das ersetzt die Übergangslösung zu Rückfrage 52.
+
+### 7.12 Eingebettete Formulare in `LayoutDockSite` (v0.9)
+- Ein `LayoutDockSite` zeigt das Formular, das in `AllowedForms` als `default` steht.
+  - Der Name ist der Name des Layout-Dokuments im Skin, z. B. `PlaylistFrame`,
+    `MusicLibraryFrame`.
+  - Groß- und Kleinschreibung werden beim Vergleich ignoriert [UNBESTÄTIGT]. Ein Skin nutzt
+    `playlistframe` und `ml`, und so heißen dort auch die Dokumente.
+- Das Formular wird mit dem Rechteck des Dock-Bereichs als Fenstergröße angeordnet (§2.2) und
+  an dieser Stelle gezeichnet, über dem Hintergrund des Dock-Bereichs.
+  - Es gelten dieselben Regeln wie für ein eigenes Fenster: Ruhezustand, Masken, `ClipChildren`.
+  - Die Fensterrahmen-Funktionen (Ziehen, Größe ändern) entfallen [UNBESTÄTIGT].
+- **Wunschgröße des Dock-Bereichs:** das Maximum aus seiner eigenen Vorgabe (`SizeMinimal`) und
+  der Mindestgröße des eingebetteten Formulars [UNBESTÄTIGT].
+  - Beobachtet: EuphoriaLux_NY mit `Main` 380×190 und einem Dock mit `SizeMinimal` 380,216
+    ergibt 380×406. Die Formel trifft das, sofern die Mindestgröße der Playlist ≤ 380×216 ist.
+- **Sichtbarkeit:** Der Dock-Bereich zeigt sein Formular, wenn er selbst sichtbar ist.
+  - Das Formular gilt dann im Ruhezustand als sichtbar (`<Formular>.Visible` = 1, siehe
+    `skin-data-providers.md` §10 v0.6).
+  - Beobachtet: Bliss 4K zeigt beim ersten Anwenden die Musikbibliothek und die Playlist
+    nebeneinander in den beiden Dock-Bereichen des Hauptfensters.
+- Dynamische Inhalte des eingebetteten Formulars (Playlist-Einträge, Texte) gehören zu den
+  maskierten Klassen des Bildvergleichs. Gezeichnet werden müssen Hintergründe, Texturen und
+  Knöpfe.
+- Ein Formular, das in einem Dock-Bereich eingebettet ist, öffnet kein eigenes Fenster.
+
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
    `AlignmentLevel` 1, ein `laClient`-Kind.
@@ -394,3 +441,14 @@ bzw. neu aufgenommen:
 15. Einzelbild „nicht verfügbar“ (§7.10): Button mit 4 Einzelbildern und Binding
     `X.ScrollDown` → `Action`, X ist ein `TabControl`. Gezeichnet wird Einzelbild 3. Ohne
     Binding Einzelbild 0.
+16. Höchstgröße (§7.11): `layout` mit `A` (Vorgabe `laTop`, `SizeMinimal` 300,50,
+    `AllowResizeByWidth = False`) und `B` (`laClient`, 100,100), `InitialSize` 900,600.
+    Erwartet: Fenster 300×600, B ist 300×550.
+17. Höchstgröße bei laClient (§7.11): Wurzel mit einem `laClient`-Kind mit `SizeMaximal`
+    400,300 und einem `laTop`-Kind der Höhe 20. Erwartet: Formular höchstens 400×320.
+18. Dock-Bereich (§7.12): Formular `F1` mit `LayoutDockSite` (`laClient`, `AllowedForms`
+    default `f2`) und Formular `F2`, dessen Wurzel eine Farbe zeichnet. F1 in 200×100 rendern.
+    Erwartet: Die Farbe von F2 füllt das Rechteck des Dock-Bereichs; F2 bekommt kein eigenes
+    Fenster.
+19. Dock-Wunschgröße (§7.12): `SizeMinimal` des Docks 50,50, Mindestgröße von F2 120,80.
+    Erwartet: Wunschgröße des Docks 120×80.

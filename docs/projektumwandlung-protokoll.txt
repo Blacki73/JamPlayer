@@ -1338,3 +1338,10 @@ Tests:      tests/layout_v08.rs (4): Testfall 13 (100×80, Reihenfolge, Wachsen,
             mit Zustand aus einem Zähler, Registerleiste in einem anderen Formular, Begrenzung,
             Gruppen zu 3, FramesPerState. jam-skin-engine 38 Tests, Workspace 245. make ci grün.
             BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-12 · Phase 5, Schritt 2f gemergt, skin-layout.md v0.9 · Rolle Spec-Team
+Vergleich nach 2f: Fantasy 0,063 %, Obsidian 0,235 %. EuphoriaLux_NY/Shine 58 %, Bliss 4K 76 %:
+            Die Dock-Bereiche werden jetzt angeordnet, ihre Formulare aber nicht gezeichnet.
+            Pandemic 920 statt 369 breit: Für die Höchstgröße bei mehreren Wurzelobjekten fehlte eine Regel.
+Spec:       skin-layout.md v0.9 §7.11 (Höchstgröße aus Kindern), §7.12 (eingebettete Formulare),
+            Testfälle 16–19; skin-data-providers.md v0.6 §10; Antworten auf Rückfragen 52–54.
