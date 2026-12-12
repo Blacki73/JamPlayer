@@ -74,6 +74,8 @@ impl Default for RestState {
         r.set_form_pin("Visible", zero.clone());
         r.set_named_form_pin("AIMPMainForm", "Visible", ExprValue::Int(1));
         r.set_named_form_pin("PlaylistFrame", "Visible", ExprValue::Int(1));
+        // Docked: 0; die Engine setzt 1 für Formulare in sichtbaren Dock-Bereichen (v0.7)
+        r.set_form_pin("Docked", zero.clone());
         // weder Fokus noch Maus
         r.set_object_pin("IsActive", zero);
         // eine Playlist, nichts zu blättern (v0.5); Registerleisten-Klassen [UNBESTÄTIGT,

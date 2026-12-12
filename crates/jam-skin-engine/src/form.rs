@@ -231,6 +231,27 @@ pub struct Form {
     /// Dieses Formular ist in einen Dock-Bereich eingebettet und gilt als sichtbar
     /// (`skin-data-providers.md` §10 v0.6).
     embedded: bool,
+    /// Zahl der beim Laden gelesenen Layout-Dokumente (BUG-003).
+    documents_loaded: usize,
+}
+
+/// Zustand eines Ladevorgangs (über alle verschachtelten Formulare).
+#[derive(Debug, Default)]
+struct LoadCtx {
+    /// Formulare, die gerade geladen werden (Zyklenschutz, §7.9, §7.12).
+    visited: Vec<String>,
+    /// Gelesene Layout-Dokumente.
+    loads: usize,
+    /// Ruhezustand der für §7.9 berechneten Formulare (Schlüssel: Name ohne Endung, klein);
+    /// `None` = nicht ladbar. Jedes Formular wird so höchstens einmal geladen (BUG-003).
+    rest: HashMap<String, Option<RestForm>>,
+}
+
+/// Ruhezustand eines anderen Formulars (§7.9): benannte Objekte und Warnungen.
+#[derive(Debug, Clone)]
+struct RestForm {
+    objects: Vec<ForeignObject>,
+    unstable: Vec<String>,
 }
 
 /// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
@@ -268,12 +289,22 @@ pub const MAX_FORM_SIZE: u32 = 16384;
 impl Form {
     /// Lädt das Formular `name` (Layout-Dokument, Typ 3) aus einem Skin.
     pub fn load(skin: &Skin, name: &str) -> Result<Form, EngineError> {
-        Self::load_with(skin, name, &mut Vec::new())
+        let mut ctx = LoadCtx::default();
+        let mut form = Self::load_with(skin, name, &mut ctx)?;
+        form.documents_loaded = ctx.loads;
+        Ok(form)
+    }
+
+    /// Zahl der Layout-Dokumente, die [`Form::load`] für dieses Formular geladen hat (es
+    /// selbst, eingebettete Formulare und Formulare für Quellen nach §7.9; BUG-003).
+    pub fn documents_loaded(&self) -> usize {
+        self.documents_loaded
     }
 
     /// Wie [`Form::load`]; `visited` enthält die Formulare, die gerade geladen werden
     /// (Schutz vor Zyklen bei formularübergreifenden Quellen, §7.9).
-    fn load_with(skin: &Skin, name: &str, visited: &mut Vec<String>) -> Result<Form, EngineError> {
+    fn load_with(skin: &Skin, name: &str, ctx: &mut LoadCtx) -> Result<Form, EngineError> {
+        ctx.loads += 1;
         let res = skin
             .resolve(Some(ResourceKind::Layout), name)
             .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
@@ -318,6 +349,7 @@ impl Form {
             foreign: Vec::new(),
             docked: Vec::new(),
             embedded: false,
+            documents_loaded: 1,
         };
         let layout = doc
             .roots
@@ -357,19 +389,19 @@ impl Form {
         form.build(&root, None, 0);
         form.preload_images(skin);
         form.refresh_bindings();
-        visited.push(form.name.clone());
-        form.load_docked(skin, visited);
+        ctx.visited.push(form.name.clone());
+        form.load_docked(skin, ctx);
         if let Some(sc) = &schema {
-            form.load_foreign(skin, sc, visited);
+            form.load_foreign(skin, sc, ctx);
         }
-        visited.pop();
+        ctx.visited.pop();
         form.refresh_bindings();
         Ok(form)
     }
 
     /// Eingebettete Formulare (§7.12): Jedes `LayoutDockSite` zeigt das Formular, das in
     /// `AllowedForms` als `default` steht (Name ohne Beachtung der Groß-/Kleinschreibung).
-    fn load_docked(&mut self, skin: &Skin, visited: &mut Vec<String>) {
+    fn load_docked(&mut self, skin: &Skin, ctx: &mut LoadCtx) {
         let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
         for i in 0..self.nodes.len() {
             let n = &self.nodes[i];
@@ -386,13 +418,13 @@ impl Form {
             else {
                 continue;
             };
-            if visited.iter().any(|v| stem(v) == stem(&fname)) {
+            if ctx.visited.iter().any(|v| stem(v) == stem(&fname)) {
                 self.warnings.push(format!(
                     "„{label}“: Formular „{fname}“ wird bereits geladen (Zyklus), Dock-Bereich bleibt leer"
                 ));
                 continue;
             }
-            match Form::load_with(skin, &fname, visited) {
+            match Form::load_with(skin, &fname, ctx) {
                 Ok(mut f) => {
                     f.embedded = true;
                     f.refresh_bindings();
@@ -429,7 +461,7 @@ impl Form {
     /// Quellen in anderen Formularen (§7.9): Werden Objekte gebraucht, die es hier nicht gibt,
     /// werden die übrigen Formulare in Schema-Reihenfolge im Ruhezustand berechnet (Layout in
     /// ihrer Mindestgröße), bis alle gefunden sind.
-    fn load_foreign(&mut self, skin: &Skin, schema: &Element, visited: &mut Vec<String>) {
+    fn load_foreign(&mut self, skin: &Skin, schema: &Element, ctx: &mut LoadCtx) {
         let mut missing: Vec<String> = Vec::new();
         for n in &self.nodes {
             for b in &n.bindings {
@@ -454,38 +486,52 @@ impl Form {
                 break;
             }
             let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
-            if visited.iter().any(|v| stem(v) == stem(&fname)) {
+            if ctx.visited.iter().any(|v| stem(v) == stem(&fname)) {
                 continue;
             }
-            let mut other = match Form::load_with(skin, &fname, visited) {
-                Ok(f) => f,
-                Err(_) => continue,
+            // BUG-003: jedes Formular höchstens einmal je Ladevorgang berechnen
+            let key = stem(&fname);
+            if !ctx.rest.contains_key(&key) {
+                let rest = Form::load_with(skin, &fname, ctx).ok().map(|mut other| {
+                    let size = other.min_size();
+                    other.layout(size);
+                    RestForm {
+                        objects: other
+                            .nodes
+                            .iter()
+                            .filter_map(|n| {
+                                Some(ForeignObject {
+                                    form: other.name.clone(),
+                                    name: n.name.clone()?,
+                                    class: n.class.clone(),
+                                    visible: n.visible,
+                                })
+                            })
+                            .collect(),
+                        unstable: other
+                            .warnings
+                            .iter()
+                            .filter(|w| w.contains("nicht stabil"))
+                            .map(|w| format!("{}: {w}", other.name))
+                            .collect(),
+                    }
+                });
+                ctx.rest.insert(key.clone(), rest);
+            }
+            let Some(Some(rest)) = ctx.rest.get(&key) else {
+                continue;
             };
-            let size = other.min_size();
-            other.layout(size);
             let mut found = false;
-            for n in other.nodes() {
-                let Some(name) = &n.name else { continue };
-                let lc = name.to_ascii_lowercase();
+            for o in &rest.objects {
+                let lc = o.name.to_ascii_lowercase();
                 if let Some(k) = missing.iter().position(|m| *m == lc) {
                     missing.remove(k);
                     found = true;
-                    self.foreign.push(ForeignObject {
-                        form: other.name.clone(),
-                        name: name.clone(),
-                        class: n.class.clone(),
-                        visible: n.visible,
-                    });
+                    self.foreign.push(o.clone());
                 }
             }
             if found {
-                self.warnings.extend(
-                    other
-                        .warnings
-                        .iter()
-                        .filter(|w| w.contains("nicht stabil"))
-                        .map(|w| format!("{}: {w}", other.name)),
-                );
+                self.warnings.extend(rest.unstable.iter().cloned());
             }
         }
     }
@@ -499,7 +545,7 @@ impl Form {
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(source))
             || self.local_index(source).is_some()
-            || (pin.eq_ignore_ascii_case("Visible")
+            || ((pin.eq_ignore_ascii_case("Visible") || pin.eq_ignore_ascii_case("Docked"))
                 && self.docked.iter().any(|d| {
                     jam_skin_format::strip_extension(&d.form.name)
                         .eq_ignore_ascii_case(jam_skin_format::strip_extension(source))
@@ -599,7 +645,8 @@ impl Form {
         }
         // §7.12, `skin-data-providers.md` §10 v0.6: Formulare in sichtbaren Dock-Bereichen
         // (und ein eingebettetes Formular selbst) gelten als sichtbar
-        if pin.eq_ignore_ascii_case("Visible") {
+        // v0.10: `Docked` ebenso (`skin-data-providers.md` §10 v0.7); sonst 0 aus der Tabelle
+        if pin.eq_ignore_ascii_case("Visible") || pin.eq_ignore_ascii_case("Docked") {
             let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
             let shown = (self.embedded && stem(&self.name) == stem(source))
                 || self
@@ -1144,20 +1191,12 @@ impl Form {
             .collect()
     }
 
-    /// Richtung, in der die Client-Kinder von `i` liegen (§2.1, `ldDefault`).
+    /// Richtung, in der die Client-Kinder von `i` liegen (§2.1): `ldDefault` wirkt wie
+    /// `ldHorizontal` (v0.10), auch an der Wurzel.
     fn client_direction(&self, i: usize) -> LayoutDirection {
-        let n = &self.nodes[i];
-        let bg = n.background.unwrap_or_default();
-        match bg.direction {
-            // Wurzel ohne Elternobjekt: untereinander [UNBESTÄTIGT, Rückfrage 30]
-            LayoutDirection::Default if n.parent.is_none() => LayoutDirection::Vertical,
-            LayoutDirection::Default => match (bg.alignment, n.parent) {
-                (Alignment::Top | Alignment::Bottom, _) => LayoutDirection::Horizontal,
-                (Alignment::Left | Alignment::Right, _) => LayoutDirection::Vertical,
-                (Alignment::Client, Some(p)) => self.client_direction(p),
-                (Alignment::Client, None) => LayoutDirection::Vertical,
-            },
-            d => d,
+        match self.nodes[i].background.unwrap_or_default().direction {
+            LayoutDirection::Vertical => LayoutDirection::Vertical,
+            LayoutDirection::Default | LayoutDirection::Horizontal => LayoutDirection::Horizontal,
         }
     }
 
@@ -1176,14 +1215,8 @@ impl Form {
         let bg = n.background.unwrap_or_default();
         let tex = self.image_size(i);
         let min = bg.size_min.unwrap_or((0, 0));
-        let (mut cw, mut ch) = self.children_size(i);
-        // Dock-Bereich: mindestens die Mindestgröße des eingebetteten Formulars
-        // (§7.12 [UNBESTÄTIGT])
-        if let Some(f) = self.docked_form(i) {
-            let (fw, fh) = f.min_size();
-            cw = cw.max(fw as i32);
-            ch = ch.max(fh as i32);
-        }
+        // Dock-Bereich: die Mindestgröße des eingebetteten Formulars zählt nicht (§7.12 v0.10)
+        let (cw, ch) = self.children_size(i);
         (
             min.0.max(tex.0).max(cw).max(0),
             min.1.max(tex.1).max(ch).max(0),

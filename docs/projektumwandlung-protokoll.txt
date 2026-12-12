@@ -1393,3 +1393,34 @@ Vergleich nach 2g (Referenzgröße): Snow Pie 0,000 %, Fantasy 0,063 %, Obsidian
             EuphoriaLux 380×430 statt 406. WMP11, WMP12BetaX und M5 über 400 s (BUG-003).
 Spec:       skin-layout.md v0.10: Dock-Wunschgröße nur SizeMinimal (v0.9 widerlegt), Pin
             Formular.Docked, ldDefault = horizontal, Testfälle 19–21; skin-data-providers.md v0.7.
+
+2026-12-12 · Phase 5, Schritt 2h: skin-layout.md v0.10, Ruhezustand v0.7, BUG-003 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.10 §2.1, §7.12,
+            Testfälle 19–21; skin-data-providers.md v0.7 §10), docs/cleanroom/rueckfragen.md
+            und BUGS.md. Keine fremden Skins; BUG-003 an einem synthetischen Skin gemessen.
+Branch:     phase-5-skin-engine-impl9 ab 9ad7583.
+Lösung:     jam-skin-engine/form.rs:
+            - §7.12 v0.10: Die Wunschgröße des Dock-Bereichs ist nur noch seine eigene
+              (SizeMinimal); das eingebettete Formular wird trotzdem im Dock-Rechteck angeordnet.
+            - Pin <Formular>.Docked: 1 für Formulare in sichtbaren Dock-Bereichen (im
+              Hauptformular) und für den eigenen Namen im eingebetteten Formular; sonst 0 aus
+              der Ruhezustandstabelle (reststate.rs: Formular-Pin Docked = 0).
+            - §2.1 v0.10: ldDefault wirkt wie ldHorizontal, überall. Die Übergangslösung zu
+              Rückfrage 30 entfällt.
+            - BUG-003: Ursache gemessen. Die Formulare für §7.9 luden ihrerseits rekursiv alle
+              übrigen Formulare; die Zahl der Ladevorgänge wuchs etwa wie (n−1)!. Ein Ladekontext
+              (LoadCtx) speichert jetzt den Ruhezustand jedes Formulars einmal je Form::load.
+              Form::documents_loaded() zählt die gelesenen Dokumente. Details in BUGS.md.
+            Rückfrage 57 in rueckfragen.md.
+Tests-Anp.: tests/layout_v09.rs Testfall 19 auf v0.10 umgestellt (Dock 50×50, Wurzel von F2
+            in 50×50).
+Abweichung: keine über Rückfrage 57 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/reststate.rs, tests/layout_v09.rs,
+            tests/layout_v10.rs), BUGS.md, rueckfragen.md, Protokoll.
+Tests:      tests/layout_v10.rs (4): Testfall 20 (Docked eingebettet/allein), Docked im
+            Hauptformular (sichtbarer und unsichtbarer Dock, fremdes Formular), Testfall 21
+            (120 und 80 nebeneinander, Mindestgröße 160×50), BUG-003 (8 Formulare: genau 8
+            Dokumente, < 5 s; vorher > 60 s). jam-skin-engine 50 Tests, Workspace 257.
+            make ci grün. BUG-003 auf „behoben, Verifikation ausstehend“.

@@ -50,14 +50,24 @@ Vorlage:
 - Tests: `late_enqueue_after_decoder_finished_still_plays` (jam-audio/tests/engine.rs).
 
 ## BUG-003: skin-render braucht für manche Skins Minuten
-- Status: offen
+- Status: behoben, Verifikation durch den Koordinator ausstehend
 - Komponente(n): crates/jam-skin-engine (Formular laden), seit Phase 5 Schritt 2f/2g
 - Symptom: `skin-render` für WMP11, WMP12BetaX und M5 bricht nach 400 s nicht ab. WMP11 braucht
   allein über 150 s und läuft dabei voll auf der CPU. WMP11Beta braucht 228 s. Andere Skins
   brauchen unter 30 s. Vor Schritt 2f lag WMP11 im Bereich von Sekunden.
-- Ursache: [UNBESTÄTIGT] Die Quellen aus anderen Formularen (skin-layout.md §7.9) werden
-  wiederholt geladen und angeordnet, für jedes Binding neu statt einmal je Formular. Die
-  betroffenen Skins binden Hunderte Objekte an Container des Formulars `QFI`.
-- Lösung: offen. Vorschlag: Jedes fremde Formular höchstens einmal laden und seinen
-  Ruhezustand zwischenspeichern.
-- Tests: offen (Laufzeitgrenze für ein synthetisches Formular mit vielen fremden Quellen)
+- Ursache (gemessen an einem synthetischen Skin, Schritt 2h): Nicht das wiederholte Laden je
+  Binding, sondern die Rekursion. Für §7.9 lädt `Form::load_foreign` jedes andere Formular mit
+  `Form::load_with`, und dieses sucht seine eigenen fremden Quellen wieder in allen übrigen
+  Formularen. Der Zyklenschutz (`visited`) sperrt nur die Formulare auf dem aktuellen Pfad. Die
+  Zahl der Ladevorgänge wächst deshalb etwa wie (n−1)! mit der Zahl n der Formulare, die
+  gegenseitig Quellen brauchen. Messung (n Formulare, je 5 Quellen in jedem anderen Formular und
+  eine Quelle, die es nirgends gibt; Debug-Build): n = 4: 16 Ladevorgänge, 19 ms; n = 5: 65,
+  99 ms; n = 6: 326, 0,64 s. n = 8 lief nach 60 s noch.
+- Lösung: Ein Ladekontext (`LoadCtx`) gilt für den ganzen `Form::load`. Er speichert den
+  Ruhezustand jedes für §7.9 berechneten Formulars (benannte Objekte, Sichtbarkeit, Warnungen)
+  und lädt jedes Formular höchstens einmal; auch nicht ladbare Formulare werden vermerkt.
+  `Form::documents_loaded()` zählt die gelesenen Layout-Dokumente. Danach: n = 8 lädt
+  8 Dokumente, Test in 0,17 s (Debug). Folge: Rückfrage 57 (d).
+- Tests: `bug003_foreign_forms_loaded_once` (jam-skin-engine/tests/layout_v10.rs): 8 Formulare
+  mit je 20 Quellen in jedem anderen Formular; erwartet genau 8 geladene Dokumente, alle
+  140 fremden Objekte gefunden, Laufzeit unter 5 s.
