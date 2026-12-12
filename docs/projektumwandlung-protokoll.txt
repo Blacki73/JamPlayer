@@ -483,3 +483,44 @@ Tests:      Downloads mit SHA-256 geprüft (beide OK); AIMP 5.40.2731 startet un
             virtuellen Bildschirm, Fensterliste per xdotool, Bildschirmfoto erstellt (nicht
             eingecheckt); Stopp beendet alle Prozesse. Fehler unterwegs: pkill -f traf die
             eigene Shell → exakte Prozessnamen. make ci grün.
+
+2026-12-11 · Phase 4, Format: crates/jam-skin-format · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-container-acs5.md,
+            skin-container-acs3-acs4.md, skin-image-formats.md, skin-binary-xml.md,
+            skin-script.md). Keine Skin-Dateien Dritter, keine AIMP-Programmdateien, keine
+            Analyseskripte des Spec-Teams, keine Websuche zu den Formaten.
+Lösung:     Bibliothek jam-skin-format mit Modulen
+            - container: ACS5 lesen/schreiben (XOR nach absoluter Position, zlib je Ressource,
+              Schreiben mit K = 16 und Zufallsschlüssel oder Schlüssel als Parameter), ACS4,
+              ACS3 Variante A/B und ACS2 lesen; einheitliches Modell Skin/SkinInfo/Resource,
+              Zugriff nach (Art, Name) und Name ohne Groß-/Kleinschreibung; fehlerhafte
+              ACS5-Ressourcen (zlib/Adler-32/Größe) werden als Warnung übersprungen.
+            - image: ACLIMG32 (alle Chunks, unbekannte Chunks und Reihenfolge erhalten),
+              ASEIMG32, MySknImg → SkinImage; Einzelbild-Rechtecke, 9-Slice, Umwandlung nach
+              ACLIMG32 (Spec §6), ACLIMG32 schreiben; BMP-Leser für (abgeschnittene) Vorschauen.
+            - xml: Element-Modell, Leser Text-XML/BXML/SXML, Schreiber SXML (Spec §7), BXML,
+              Text-XML; imageSet mit DPI-Auswahl (Vorschlag der Spec) und Prüfung auf fehlende
+              Bilder.
+            - script: FSXMLBIN als Knotenbaum (Attributzeile mit Maskierung) lesen/schreiben,
+              typisierter Syntaxbaum (Programm, Routinen, Anweisungen, Designatoren),
+              Shunting-Yard nach Pascal-Vorrang der Spec. Kein Interpreter.
+            - examples/skin-dump.rs: Format, Info, Ressourcen, Warnungen; --verify parst jede
+              Ressource, Zusammenfassung je Art, Exit-Code 1 bei Fehlern.
+            Robustheit: geprüfte Leser ohne Panik, keine Vorab-Allokation aus ungeprüften
+            Längen (Zähler gegen Restlänge geprüft, zlib-Ausgabe wächst begrenzt),
+            Verschachtelungstiefe begrenzt (256).
+Abhängigk.: miniz_oxide 0.8 (MIT OR Zlib OR Apache-2.0, reines Rust) für zlib;
+            quick-xml 0.42 (MIT, im Workspace schon verwendet) für Text-XML.
+            Keine Systempakete.
+Rückfragen: docs/cleanroom/rueckfragen.md (21 Punkte mit gewählter Übergangslösung).
+Komponent.: crates/jam-skin-format (src/, tests/, examples/), docs/cleanroom/rueckfragen.md,
+            docs/FEATURES.md (ACS5 und ACS3/ACS4 auf ◐), Protokoll.
+Tests:      52 Integrationstests + 1 Doctest, synthetische Daten im Testcode (eigene
+            Byte-Builder und Schreiber, keine Dateien in testdata/): alle Testfälle der fünf
+            Specs; Präfixe an jeder Position und 300 Bitkipper je synthetischer Datei (keine
+            Panik); Round-Trips ACS5, ACLIMG32, SXML, FSXMLBIN (bytegleich bzw. modellgleich
+            bei bitz). skin-dump nur auf eigener synthetischer Datei ausgeführt.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler gefunden.
+Offen:      Semantik (Interpreter, Elementklassen) → jam-skin-engine; lokaler
+            Kompatibilitätstest mit Katalog-Skins durch das Spec-Team (skin-dump --verify).

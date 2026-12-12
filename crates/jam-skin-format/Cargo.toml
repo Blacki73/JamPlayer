@@ -1,6 +1,6 @@
 [package]
 name = "jam-skin-format"
-description = "Cleanroom-Leser/-Schreiber für Skin-Container (ACS3/ACS4/ACS5)"
+description = "Cleanroom-Leser/-Schreiber für Skin-Container (ACS2/ACS3/ACS4/ACS5) und ihre Ressourcen"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,4 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+# zlib (RFC 1950) in reinem Rust; Lizenz: MIT OR Zlib OR Apache-2.0
+miniz_oxide = "0.8"
+# Text-XML (ACS3-Layouts); Lizenz: MIT; im Workspace bereits verwendet (jam-playlist)
+quick-xml = "0.42"
