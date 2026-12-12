@@ -661,3 +661,15 @@ Lösung:     Textur Skin.Item.RatingStars schrittweise geändert, je Schritt „
 Komponent.: docs/spec/skin-image-formats.md, docs/spec/skin-object-model.md, Protokoll.
 Tests:      Stichprobe gegen die neuen Regeln geprüft (draw-Flags ↔ A/D); make ci.
 Hinweis:    Hilfsskripte für die Editor-Bedienung liegen nur im Scratchpad (nicht im Repo).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, skin-templates.md v0.2: Makroliste aus AIMP · Rolle Spec-Team
+----------------------------------------------------------------------
+Ursache:    Liste der Titelmakros war offen (Hilfe verweist auf die Oberfläche).
+Lösung:     AIMP 5.40 in der Referenzumgebung gestartet, Einstellungen → Playlist → Templates
+            → Info-Knopf; alle sieben Untermenüs per Bildschirmfoto abgelesen (nur
+            Benutzeroberfläche). Makronamen und Argumente in skin-templates.md §3 übernommen,
+            Beschreibungen sinngemäß. Kurzformen der Skins (%A, %T, %R, %Y) bleiben
+            [UNBESTÄTIGT].
+Komponent.: docs/spec/skin-templates.md, docs/spec/README.md, Protokoll.
+Tests:      make ci.

@@ -3,7 +3,7 @@
 **Zweck:** Vorlagen, mit denen Text-Ausgänge formatiert werden: das Attribut `TextFormat` an
 Bindings, Vorlagen-Eigenschaften von Elementen und die BB-Codes in Textfeldern.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (v0.2: Makroliste aus AIMP, §3)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, gelesen am 2026-12-12 in der Referenzumgebung (öffentliche
@@ -16,6 +16,10 @@ Bindings, Vorlagen-Eigenschaften von Elementen und die BB-Codes in Textfeldern.
 - AIMP-Hilfe, Seite `faq_templates`: Die vollständige Makroliste zeigt das Programm im
   Kontextmenü jedes Vorlagenfelds.
 - Alle `TextFormat`-Werte der Stichprobe als Daten: 16 verschiedene.
+- v0.2: Makroliste, die AIMP 5.40 im Einstellungsdialog anzeigt (Playlist → Templates,
+  Info-Knopf; Untermenüs General, Case, Conditions, Strings, Meta, File, Stats). Abgelesen am
+  2026-12-12 in der Referenzumgebung per Bildschirmfoto der Benutzeroberfläche. Namen und
+  Argumente übernommen, Beschreibungen sinngemäß.
 
 **Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
 (EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
@@ -66,16 +70,88 @@ nicht beobachtet.
 Ob Zahl oder Text verglichen wird, wenn beide Argumente wie Zahlen aussehen, ist [UNBESTÄTIGT].
 Vorschlag: numerisch.
 
-## 3. Titelmakros (Auswahl, aus Daten und Hilfe)
-Beobachtet sind `%T` und `%Title`, `%A` und `%Artist`, `%AlbumArtist`, `%R`, `%Y`, `%Comment`,
-`%FileName` und `%UserTemplate1`, außerdem `%v` für den Rohwert.
+## 3. Makros laut AIMP-Oberfläche (v0.2)
+Die Liste stammt aus dem Vorlagenfeld der Playlist-Sortierung. Dass in Skin-Vorlagen dieselben
+Makros gelten, ist [UNBESTÄTIGT], liegt aber nahe; die Hilfe verweist für die Liste auf genau diese
+Oberfläche.
 
-`%A`/`%T` sind offenbar Kurzformen von `%Artist`/`%Title`. `%Y` ist das Jahr, `%R` vermutlich das
-Genre. Wie sich die Kurz- und Langformen genau zuordnen, und die vollständige Liste: [UNBESTÄTIGT].
-Quelle dafür ist die Makroliste im Kontextmenü eines Vorlagenfelds in AIMP (Referenzumgebung).
-Sie wird in `skin-templates-makros.md` nachgetragen.
+**Titeldaten (Meta):**
 
-Werte mit mehreren Einträgen trennt `;`. Dafür steht in den Daten `%Replace(…,;, / )`.
+| Makro | Inhalt |
+|---|---|
+| `%Album` | Album |
+| `%AlbumArtist` | Album-Interpret |
+| `%Artist` | Interpret |
+| `%BitDepth` | Bittiefe |
+| `%Bitrate` | Bitrate |
+| `%BPM` | Schläge pro Minute |
+| `%Channels` | Kanalzahl |
+| `%Comment` | Kommentar |
+| `%Composer` | Komponist |
+| `%DiskNumber` | Nummer der CD |
+| `%Duration` | Dauer |
+| `%Genre` | Genre |
+| `%Index` | Position in der Liste |
+| `%Lyricist` | Textdichter |
+| `%Mood` | Stimmung |
+| `%Publisher` | Verlag |
+| `%SampleRate` | Abtastrate |
+| `%Title` | Titel |
+| `%Total` | Anzahl Einträge der Liste |
+| `%TrackNumber` | Titelnummer |
+| `%Year` | Erscheinungsjahr |
+
+**Statistik (Stats):**
+
+| Makro | Inhalt |
+|---|---|
+| `%LastPlayDate` | Datum der letzten Wiedergabe |
+| `%LastPlayTime` | Uhrzeit der letzten Wiedergabe |
+| `%Mark` | Bewertung durch den Benutzer |
+| `%PlayCount` | Anzahl Wiedergaben |
+| `%Rating` | automatische Bewertung |
+
+**Datei (File):**
+
+| Makro | Inhalt |
+|---|---|
+| `%ExtractFileExt(A)` | Endung des Dateinamens A |
+| `%RemoveFileExt(A)` | A ohne Endung |
+| `%FileCreatedDate`, `%FileCreatedTime`, `%FileCreatedDateAndTime` | Erstellungszeitpunkt der Datei |
+| `%FileModifiedDate`, `%FileModifiedTime`, `%FileModifiedDateAndTime` | Änderungszeitpunkt der Datei |
+| `%FileDir(..)` | Pfad des Elternverzeichnisses |
+| `%FileParentDir(..)` | Name des Elternverzeichnisses; mit Argument die Verschachtelungsebene |
+| `%FileFormat` | Dateiformat |
+| `%FileName(..)` | Dateiname |
+| `%FileSize` | Dateigröße |
+
+Ergänzungen zu §2:
+
+| Makro | Inhalt |
+|---|---|
+| `%Custom` | (General) [UNBESTÄTIGT: Bedeutung] |
+| `%Dec(A,B)` | A um B vermindert |
+| `%Inc(A,B)` | A um B erhöht |
+| `%Random(..)` | Zufallszahl von 1 bis zum Argument |
+| `%Today(..)` | aktuelles Datum und Uhrzeit, Vorgabeformat `yyyy.MM.dd hh:mm:ss` |
+| `%Caps2(A)` | wie `%Caps`, ignoriert aber die Schreibweise der Quelle (alles außer Wortanfängen klein) |
+| `%PrefixToTail(A)` | Artikel „The“ bzw. „A“ vom Anfang ans Ende verschieben |
+| `%PrefixTrim(A)` | Artikel „The“ bzw. „A“ am Anfang entfernen |
+| `%Remove(A, B1, B2, …)` | alle Bᵢ aus A entfernen |
+| `%ReplaceEx(A, B1, C1, B2, C2, …)` | mehrere Ersetzungen Bᵢ → Cᵢ |
+| `%StrTrimDiacritic(A)` | diakritische Zeichen entfernen |
+
+Beim Sortieren kehrt `%!` vor einem Makro die Reihenfolge um.
+
+**Kurzformen in Skins:**
+- In der Stichprobe stehen außerdem `%A`, `%T`, `%R`, `%Y`, `%v` und `%UserTemplate1`. Die
+  Oberfläche nennt sie nicht.
+- `%A`, `%T` und `%Y` entsprechen vermutlich `%Artist`, `%Title` und `%Year`
+  [UNBESTÄTIGT, naheliegend].
+- `%R` wird in den Daten an `;` getrennt wie ein mehrwertiges Feld, etwa das Genre
+  [UNBESTÄTIGT].
+- Regel für den Leser: Der **längste** bekannte Makroname gewinnt, z. B. `%Rating` vor `%R`.
+  Das ist [UNBESTÄTIGT].
 
 ## 4. Zeitmakro `%time(Teile;Trenner;Schalter)`
 Gilt nur für zeitbasierte Dienste, etwa Wiedergabeposition und Systemzeit. Ohne Vorlage ist die
