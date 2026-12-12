@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (§9 Zähler-Provider ergänzt)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (§9 Zähler-Provider, §10 Ruhezustand)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -165,6 +165,31 @@ bestätigt (`skin-layout.md` §7.2).
 - **Anfangswert:** `PositionDefault`, Vorgabe 0.
 - Ob AIMP die Position über einen Neustart hinweg speichert, ist [UNBESTÄTIGT]. Für den
   Bildvergleich gilt der frische Zustand.
+
+## 10. Ruhezustand (Referenzzustand für den Bildvergleich)
+Der Ruhezustand ist der Zustand des Players direkt nach dem Start:
+- frisches Profil, kein Titel geladen, Wiedergabe gestoppt;
+- Standardeinstellungen, Fenster nicht maximiert, Maus nicht über dem Fenster.
+
+In diesem Zustand fotografiert das Spec-Team die Referenzbilder. Werte der Pins, soweit sie die
+Sichtbarkeit in der Stichprobe steuern:
+
+| Quelle.Pin | Wert | Grundlage |
+|---|---|---|
+| `prvPlayerState.State` | 0 (gestoppt) | §5; AIMP blendet bei einem Skin Symbole aus, die daran hängen |
+| `prvPlayerState.TrackBuffering` | 0 | nichts geladen |
+| `prvPlayingFileInfo.CoverArt`, `.MarkAvailable` | 0 | kein Titel |
+| `prvPlayingFileInfo.WaveformEnabled` | 0 [UNBESTÄTIGT] | kein Titel |
+| `prvScheduler.State`, `.DisplayValue`, `.Time` | 0 | Zeitplaner aus |
+| `acPlayerRepeat.State`, `acPlayerShuffle.State`, `acPlayerVolumeMute.State`, `acPlayerPlayPause.State`, `acOptionShutdown.State` | 0 | Standardeinstellungen aus bzw. gestoppt |
+| `acPlayerRadioCapture.Action`, `acPlayerStopAtEnd.Action` | 0 (nicht verfügbar) [UNBESTÄTIGT] | kein Radiostream bzw. nichts geladen |
+| `<Formular>.Maximize` | 0 | nicht maximiert |
+| `<Formular>.Active` | 1 [UNBESTÄTIGT] | Hauptfenster hat nach dem Anwenden des Skins den Fokus |
+| `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
+| `<Formular>.Visible` / `…Site.Visibility` | wie beobachtet: angedockte Playlist sichtbar | Referenzfotos |
+
+- Andere eingebaute Quellen ohne Eintrag liefern weiterhin den Wert nach §8, also 0. Für die
+  Sichtbarkeit gilt die Übergangslösung aus `skin-layout.md` §7.2: Das Objekt bleibt sichtbar.
 
 ## Offene Punkte
 1. Takt von `Flashing`, Aktualisierungsrate der Provider, Wiederholrate von `ActionOnHold`.

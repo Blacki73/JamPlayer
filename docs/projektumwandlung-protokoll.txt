@@ -1205,3 +1205,12 @@ Tests:      Testfall 10 (300×100, nur erste Seite rot über die volle Fläche; 
             Binding unsichtbar → zweites, grün) und Visibility inaktiver Seiten als Quelle (0).
             jam-skin-engine 30 Tests, Workspace 237. make ci grün. BUGS.md gelesen; keine neuen
             Fehler.
+
+2026-12-12 · Phase 5, Schritt 2c übernommen, Ruhezustand · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl4 (df16cf6) per Fast-Forward; make ci grün.
+Vergleich:  Fantasy 0,063 % (Ziel erreicht), Pandemic 0,07 % (mit Randmaske). Bliss 4K: Kopfzeile
+            richtig, Rest ist die eingebettete Musikbibliothek/Playlist (andere Formulare,
+            später). Obsidian 41 %: Objekte, die an prvPlayerState.State bzw. IsActive hängen,
+            sind bei uns sichtbar, in AIMP nicht.
+Spec:       skin-data-providers.md v0.3 §10 (Werte im Ruhezustand), skin-layout.md v0.6
+            (§7.2 nutzt §10, Testfall 11).

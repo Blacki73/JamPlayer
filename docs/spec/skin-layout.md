@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.5 (Entwurf; §2.3 korrigiert, §7.6 Tabbed Group; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.6 (Entwurf; §2.3 korrigiert, §7.6 Tabbed Group, §7.2 Ruhezustand; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -223,8 +223,10 @@ bzw. neu aufgenommen:
     Anfangswert der Quelle als `Value`.
   - Quellen:
     - Provider des Skins (`skin/providers`) liefern ihren Anfangswert (§9 der Provider-Spec).
-    - Quellen, die die Engine noch nicht anbietet, lassen das Objekt in Schritt 2 sichtbar.
-      Das ist eine Übergangslösung und weicht von `skin-data-providers.md` §8 ab.
+    - Eingebaute Quellen mit einem Eintrag in `skin-data-providers.md` §10 (Ruhezustand)
+      liefern diesen Wert (v0.6). Dazu gehört `IsActive` von Objekten (0).
+    - Andere Quellen, die die Engine noch nicht anbietet, lassen das Objekt sichtbar. Das ist
+      eine Übergangslösung und weicht von `skin-data-providers.md` §8 ab.
 
 ### 7.3 Anfangsgröße
 - Ein Formular im Schema kann `InitialSize` tragen (`value="B,H"`). AIMP öffnet das Fenster in
@@ -312,3 +314,6 @@ bzw. neu aufgenommen:
     - Mit drei Kindern ohne Bindings, je mit `SizeMinimal` 50,50 und eigener Farbe, wird nur
       das erste gezeichnet, und zwar 300×100.
     - Hat das erste Kind ein Binding `Visibility` = 0, wird das zweite gezeichnet.
+11. Ruhezustand (§7.2 v0.6): Ein Objekt mit Binding `Visibility` von `prvPlayerState.State` ist
+    unsichtbar. Mit `NOT Value` ist es sichtbar. Ein Objekt mit Binding von `X.IsActive`
+    (X ist ein Objekt des Formulars) ist unsichtbar.
