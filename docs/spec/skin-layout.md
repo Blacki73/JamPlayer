@@ -189,6 +189,24 @@ Stand der Implementierung: Phase 5, Schritt 1 (Commit `ed0f7ec`).
 | mitgelieferter Skin mit Farbressourcen (ACS5) | Hauptformular 920×640 | 98 % | `Color.ID` nicht aufgelöst (§7.1), falsche Mindestgröße |
 | eigener umgewandelter ACS4-Skin, großes Fenster | Hauptformular 964×593 | 58 % | Sichtbarkeit über Bindings nicht ausgewertet (§7.2), daher falsche Mindestgröße |
 
+**Stand nach Schritt 2e** (Commit `93a3ef5`), mit zusätzlich maskierten Einbindungen
+(`control link=…`) und Animationen:
+
+| Skin (Format) | Formular, Größe | verschieden |
+|---|---|---|
+| mitgelieferter Skin, dunkles Hauptfenster (ACS5) | Hauptformular 369×198 | 0,000 % |
+| älterer Skin mit festem Fenster (ACS3 B) | Hauptformular 491×418 | 0,063 % (Text) |
+| eigener umgewandelter ACS4-Skin, großes Fenster | Hauptformular 964×593 | 0,249 % |
+| eigener umgewandelter ACS4-Skin mit Lichteranimation | Hauptformular 380×190 | 0,000 % (Animation maskiert) |
+| mitgelieferter Skin mit Farbressourcen | Hauptformular 920×640 | 76 % |
+| fremder ACS5-Skin, Fenster mit vielen Bereichen | Hauptformular 752×511 | 83 % |
+
+- Bei den beiden letzten Skins ist die Kopfzeile richtig. Die Abweichung kommt vom Inhalt
+  eingebetteter Formulare (Musikbibliothek, Playlist) und vom Text. Beides folgt in späteren
+  Schritten.
+- **Ergänzung zu §6:** Masken gelten auch für `control link=…` und für Bereiche, die Timer oder
+  Skripte animieren.
+
 Die Regeln der §§ 2–4 sind damit für einfache Formulare bestätigt; bestätigt ist insbesondere
 9-Slice mit Ecken, Einzelbild 0 von Schaltflächen und ZOrder. Folgende Punkte werden korrigiert
 bzw. neu aufgenommen:

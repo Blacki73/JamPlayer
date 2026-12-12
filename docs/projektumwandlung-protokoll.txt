@@ -1282,3 +1282,10 @@ Tests:      Testfall 12 (zwei Einzelbilder untereinander; Binding mit Wert 1 →
             rest_state_table an v0.4 angepasst (eigenes Formular Visible 0, NOT Value → sichtbar,
             Standardformulare 1, PlaylistFrameSite.Visibility 1). jam-skin-engine 34 Tests,
             Workspace 241. make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-12 · Phase 5, Schritt 2e übernommen, Zwischenstand Bildvergleich · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl6 (93a3ef5) per Fast-Forward; make ci grün.
+Vergleich:  Pandemic 0,000 %, Fantasy 0,063 %, Obsidian 0,249 %, EuphoriaLux 0,000 % (Lichter-
+            animation über Timer/Skripte maskiert): Ziel < 0,5 % erreicht. Bliss 4K 76 %, M5
+            83 %: Inhalt eingebetteter Formulare und Text, folgt später.
+Spec:       skin-layout.md §7 Ergebnistabelle ergänzt.
