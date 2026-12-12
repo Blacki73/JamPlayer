@@ -49,26 +49,3 @@ pub(crate) fn parse_list<const N: usize>(s: &str) -> Option<[i32; N]> {
     let v: Vec<i32> = s.split(',').map(parse_int).collect::<Option<_>>()?;
     v.try_into().ok()
 }
-
-/// Farbe als ARGB (Wert modulo 2³², vorzeichenbehaftet oder vorzeichenlos).
-pub(crate) fn parse_color(s: &str) -> Option<u32> {
-    let v: i64 = s.trim().parse().ok()?;
-    (-(1i64 << 31)..(1i64 << 32))
-        .contains(&v)
-        .then_some(v as u32)
-}
-
-/// `Color` als einfache Eigenschaft (`value`) oder zusammengesetzt (`Color.Value`).
-pub(crate) fn color(props: &[Element], name: &str) -> Option<u32> {
-    let p = find(props, name)?;
-    if let Some(v) = p.get_attr("value") {
-        return parse_color(v);
-    }
-    p.children_named("property")
-        .find(|c| {
-            c.get_attr("name")
-                .is_some_and(|n| n.eq_ignore_ascii_case("Value"))
-        })
-        .and_then(|c| c.get_attr("value"))
-        .and_then(parse_color)
-}

@@ -3,12 +3,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use jam_render::{FillMode, ImageView, Pargb, Rect, Surface, TileAreas};
+use jam_render::{tint_pixels, FillMode, ImageView, Pargb, Rect, Surface, TileAreas, TintMode};
 use jam_skin_format::image::{read_image, SkinImage, StretchMode, TileDirection};
 use jam_skin_format::xml::{read_any, Element, ImageSet};
 use jam_skin_format::{ResourceKind, Skin};
 
 use crate::props;
+use crate::providers::{Binding, SkinProviders};
+use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
 use crate::EngineError;
 
 /// Art eines Objekts.
@@ -161,14 +163,19 @@ pub struct Node {
     pub place: Option<PlaceInfo>,
     /// `ZOrder`
     pub zorder: Option<i32>,
-    /// Sichtbar (`Visible`/`InitialVisible` ≠ False).
+    /// Sichtbar: Ergebnis der Bindings auf `Visibility`, sonst [`Node::static_visible`]
+    /// (`skin-layout.md` §7.2).
     pub visible: bool,
+    /// Sichtbar laut Eigenschaften (`Visible`/`InitialVisible` ≠ False).
+    pub static_visible: bool,
+    /// Verknüpfungen (`Bindings`).
+    pub bindings: Vec<Binding>,
     /// `ClipChildren`
     pub clip_children: bool,
-    /// Bildverweis (`Texture` bzw. `Skin`).
-    pub image: Option<String>,
-    /// Hintergrundfarbe (ARGB).
-    pub color: Option<u32>,
+    /// Bildeigenschaft (`Texture` bzw. `Skin`), unaufgelöst (`skin-resources.md` §4.1).
+    pub texture: Option<TextureRef>,
+    /// Hintergrundfarbe, unaufgelöst (`skin-resources.md` §3).
+    pub color: Option<ColorRef>,
     /// Einzelbild im Ruhezustand (`State` bei Hintergrundobjekten, sonst 0).
     pub frame: u32,
     /// Berechnetes Rechteck (absolut, in Pixeln).
@@ -182,6 +189,30 @@ pub struct Form {
     nodes: Vec<Node>,
     images: HashMap<String, Option<Arc<SkinImage>>>,
     warnings: Vec<String>,
+    resources: Resources,
+    providers: SkinProviders,
+    /// Eigenschaften des Formulars im Schema (`skin/forms/form`).
+    form_props: Vec<Element>,
+    /// `layout`-Attribute `AllowResizeByWidth`/`ByHeight`.
+    allow_resize: (bool, bool),
+}
+
+/// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
+pub fn load_schema(skin: &Skin) -> Option<Element> {
+    let root_of = |data: &[u8]| {
+        read_any(data)
+            .ok()
+            .and_then(|(_, d)| d.roots.into_iter().find(|e| e.name == "skin"))
+    };
+    if let Some(r) = skin.resolve(Some(ResourceKind::Layout), "Schema") {
+        if let Some(e) = root_of(&r.data) {
+            return Some(e);
+        }
+    }
+    skin.resources
+        .iter()
+        .filter(|r| r.kind == ResourceKind::Layout)
+        .find_map(|r| root_of(&r.data))
 }
 
 /// Größte erlaubte Formulargröße je Richtung.
@@ -194,11 +225,28 @@ impl Form {
             .resolve(Some(ResourceKind::Layout), name)
             .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
         let (_, doc) = read_any(&res.data).map_err(EngineError::Format)?;
+        let mut warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
+        let schema = load_schema(skin);
+        let (resources, providers, form_props) = match &schema {
+            Some(sc) => {
+                let r = Resources::from_schema(sc, &mut warnings);
+                let p = SkinProviders::from_schema(sc, &mut warnings);
+                let f = schema_form(sc, &res.name)
+                    .map(props::properties)
+                    .unwrap_or_default();
+                (r, p, f)
+            }
+            None => Default::default(),
+        };
         let mut form = Form {
             name: res.name.clone(),
             nodes: Vec::new(),
             images: HashMap::new(),
-            warnings: doc.warnings.iter().map(|w| w.to_string()).collect(),
+            warnings,
+            resources,
+            providers,
+            form_props,
+            allow_resize: (true, true),
         };
         let layout = doc
             .roots
@@ -221,8 +269,154 @@ impl Form {
             form.warnings
                 .push("`controls` direkt unter `layout` ignoriert".into());
         }
-        form.build(root, None, 0, skin);
+        let la = |n: &str| layout.get_attr(n).and_then(props::parse_bool);
+        form.allow_resize = (
+            la("AllowResizeByWidth").unwrap_or(true),
+            la("AllowResizeByHeight").unwrap_or(true),
+        );
+        form.build(root, None, 0);
+        form.preload_images(skin);
+        form.refresh_bindings();
         Ok(form)
+    }
+
+    /// Ressourcen-Verzeichnis des Skins.
+    pub fn resources(&self) -> &Resources {
+        &self.resources
+    }
+
+    /// Ändert das Ressourcen-Verzeichnis zur Laufzeit (`skin-resources.md` §7). Die Änderung
+    /// wirkt beim nächsten [`Form::layout`] bzw. [`Form::render`]; neu verwendete Bilder werden
+    /// aus `skin` nachgeladen.
+    pub fn update_resources(&mut self, skin: &Skin, f: impl FnOnce(&mut Resources)) {
+        self.resources.begin_update();
+        f(&mut self.resources);
+        self.resources.end_update();
+        self.warnings.extend(self.resources.check());
+        self.preload_images(skin);
+    }
+
+    /// Provider des Skins.
+    pub fn providers(&self) -> &SkinProviders {
+        &self.providers
+    }
+
+    /// Ändert Provider des Skins; danach werden die Bindings neu ausgewertet
+    /// ([`Form::refresh_bindings`]).
+    pub fn update_providers(&mut self, f: impl FnOnce(&mut SkinProviders)) {
+        f(&mut self.providers);
+        self.refresh_bindings();
+    }
+
+    /// Wertet die Bindings auf `Visibility` aus (`skin-layout.md` §7.2). Quellen, die noch nicht
+    /// angeboten werden, lassen das Objekt sichtbar (Übergangslösung); mehrere Bindings auf
+    /// `Visibility` müssen alle ≠ 0 sein [UNBESTÄTIGT, Rückfrage 38].
+    pub fn refresh_bindings(&mut self) {
+        let mut missing = Vec::new();
+        for n in &mut self.nodes {
+            let mut result: Option<bool> = None;
+            for b in &n.bindings {
+                if !b.target_pin.eq_ignore_ascii_case("Visibility") {
+                    continue;
+                }
+                match b.value(&self.providers) {
+                    Some(v) => result = Some(result.unwrap_or(true) && v.is_true()),
+                    None => missing.push(format!("{}.{}", b.source, b.source_pin)),
+                }
+            }
+            n.visible = result.unwrap_or(n.static_visible);
+        }
+        missing.sort();
+        missing.dedup();
+        for m in missing {
+            let w =
+                format!("Quelle „{m}“ für Visibility noch nicht angeboten, Objekt bleibt sichtbar");
+            if !self.warnings.contains(&w) {
+                self.warnings.push(w);
+            }
+        }
+    }
+
+    /// Aufgelöste Hintergrundfarbe von Objekt `i` (ARGB).
+    pub fn color_of(&self, i: usize) -> Option<u32> {
+        self.resources.resolve_color(self.nodes[i].color.as_ref()?)
+    }
+
+    /// Aufgelöste Bildeigenschaft von Objekt `i`.
+    pub fn texture_of(&self, i: usize) -> Option<ResolvedTexture> {
+        self.resources
+            .resolve_texture(self.nodes[i].texture.as_ref()?)
+    }
+
+    /// Aufgelöste Schrift `property` (z. B. `Font`) von Objekt `i` (`skin-resources.md` §5).
+    pub fn font_of(&self, i: usize, property: &str) -> Option<FontSpec> {
+        let p = props::find(&self.nodes[i].properties, property)?;
+        Some(self.resources.resolve_font(p))
+    }
+
+    /// Lädt alle Bilder, die Objekte oder Texturen-Einträge nennen.
+    fn preload_images(&mut self, skin: &Skin) {
+        let mut names: Vec<String> = Vec::new();
+        for i in 0..self.nodes.len() {
+            if let Some(t) = self.texture_of(i) {
+                names.push(t.image);
+            }
+        }
+        let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
+        for id in ids {
+            let t = TextureRef {
+                link: Some(id),
+                ..TextureRef::default()
+            };
+            if let Some(r) = self.resources.resolve_texture(&t) {
+                names.push(r.image);
+            }
+        }
+        for n in names {
+            self.load_image(skin, &n);
+        }
+    }
+
+    /// Anfangsgröße (`skin-layout.md` §7.3): `InitialSize` aus dem Schema, begrenzt auf
+    /// Mindest- und Höchstgröße; ohne `InitialSize` die Mindestgröße.
+    pub fn initial_size(&self) -> (u32, u32) {
+        let min = self.min_size();
+        let Some([w, h]) =
+            props::value(&self.form_props, "InitialSize").and_then(props::parse_list::<2>)
+        else {
+            return min;
+        };
+        let max = self.max_size();
+        let fit = |v: i32, lo: u32, hi: Option<u32>| {
+            let mut v = v.max(0) as u32;
+            if let Some(hi) = hi {
+                v = v.min(hi);
+            }
+            v.max(lo).min(MAX_FORM_SIZE)
+        };
+        (fit(w, min.0, max.0), fit(h, min.1, max.1))
+    }
+
+    /// Höchstgröße je Richtung (`None` = unbegrenzt): `SizeMaximal` der Wurzel; bei
+    /// `AllowResizeBy… = False` (Wurzel oder `layout`) die Mindestgröße [UNBESTÄTIGT,
+    /// Rückfrage 41].
+    pub fn max_size(&self) -> (Option<u32>, Option<u32>) {
+        let min = self.min_size();
+        let bg = self.nodes[0].background.unwrap_or_default();
+        let mx = bg.size_max.unwrap_or((0, 0));
+        let pick = |allow: bool, m: i32, lo: u32| {
+            if !allow {
+                Some(lo)
+            } else if m > 0 {
+                Some((m as u32).max(lo))
+            } else {
+                None
+            }
+        };
+        (
+            pick(self.allow_resize.0 && bg.allow_width, mx.0, min.0),
+            pick(self.allow_resize.1 && bg.allow_height, mx.1, min.1),
+        )
     }
 
     /// Name des Formulars (Ressourcenname).
@@ -245,7 +439,7 @@ impl Form {
         &self.warnings
     }
 
-    fn build(&mut self, el: &Element, parent: Option<usize>, depth: usize, skin: &Skin) -> usize {
+    fn build(&mut self, el: &Element, parent: Option<usize>, depth: usize) -> usize {
         let kind = if el.name == "item" {
             NodeKind::Background
         } else {
@@ -262,10 +456,17 @@ impl Form {
             NodeKind::Background => "Texture",
             NodeKind::Control => "Skin",
         };
-        let image = props::value(&props, image_prop)
-            .map(str::to_owned)
-            .filter(|s| !s.trim().is_empty());
         let mut warnings = Vec::new();
+        let texture = props::find(&props, image_prop)
+            .map(TextureRef::parse)
+            .filter(TextureRef::is_set);
+        let color = props::find(&props, "Color").and_then(|p| {
+            let mut w = Vec::new();
+            let c = ColorRef::parse_property(p, &mut w);
+            warnings.extend(w.into_iter().map(|w| format!("„{label}“: {w}")));
+            c
+        });
+        let bindings = Binding::parse_all(&props, &label, &mut warnings);
         let background = (kind == NodeKind::Background).then(|| {
             let alignment = match props::value(&props, "Alignment") {
                 None => Alignment::Top,
@@ -348,9 +549,11 @@ impl Form {
             controls: Vec::new(),
             zorder: props::value(&props, "ZOrder").and_then(props::parse_int),
             visible,
+            static_visible: visible,
+            bindings,
             clip_children: bool_prop("ClipChildren").unwrap_or(false),
-            color: props::color(&props, "Color"),
-            image: image.clone(),
+            color,
+            texture,
             frame,
             background,
             place,
@@ -358,9 +561,6 @@ impl Form {
             rect: Rect::default(),
         };
         self.warnings.extend(warnings);
-        if let Some(r) = &image {
-            self.load_image(skin, r);
-        }
         let idx = self.nodes.len();
         self.nodes.push(node);
         if kind == NodeKind::Background {
@@ -368,7 +568,7 @@ impl Form {
                 .children_named("items")
                 .flat_map(|i| i.children_named("item"))
             {
-                let ci = self.build(c, Some(idx), depth + 1, skin);
+                let ci = self.build(c, Some(idx), depth + 1);
                 self.nodes[idx].items.push(ci);
             }
         }
@@ -376,7 +576,7 @@ impl Form {
             .children_named("controls")
             .flat_map(|i| i.children_named("control"))
         {
-            let ci = self.build(c, Some(idx), depth + 1, skin);
+            let ci = self.build(c, Some(idx), depth + 1);
             self.nodes[idx].controls.push(ci);
         }
         idx
@@ -420,9 +620,12 @@ impl Form {
         self.images.insert(key, img);
     }
 
+    fn image_named(&self, name: &str) -> Option<&SkinImage> {
+        self.images.get(&name.to_lowercase())?.as_deref()
+    }
+
     fn image_of(&self, i: usize) -> Option<&SkinImage> {
-        let r = self.nodes[i].image.as_ref()?;
-        self.images.get(&r.to_lowercase())?.as_deref()
+        self.image_named(&self.texture_of(i)?.image)
     }
 
     /// Größe eines Einzelbilds des Bildes von Objekt `i`.
@@ -721,13 +924,23 @@ impl Form {
         if !n.visible || clip.is_empty() {
             return;
         }
-        if let Some(c) = n.color {
+        // Steuerelemente zeichnen ihre Farbe ebenfalls als Fläche (belegt für `Panel`,
+        // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
+        if let Some(c) = self.color_of(i) {
             if c >> 24 != 0 {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
         }
-        if let Some(img) = self.image_of(i) {
-            draw_skin_image(s, img, n.frame, n.rect, clip);
+        if let Some(tex) = self.texture_of(i) {
+            if let Some(img) = self.image_named(&tex.image) {
+                match self.tint_color(&tex) {
+                    Some((mode, color)) => {
+                        let tinted = tint_image(img, mode, color);
+                        draw_skin_image(s, &tinted, n.frame, n.rect, clip);
+                    }
+                    None => draw_skin_image(s, img, n.frame, n.rect, clip),
+                }
+            }
         }
         let child_clip = if n.clip_children {
             clip.intersect(&n.rect)
@@ -742,6 +955,39 @@ impl Form {
             }
         }
     }
+}
+
+impl Form {
+    /// Einfärbung einer Textur (`skin-resources.md` §4.3): Modus und aufgelöste Farbe von
+    /// `ColorID`. `None` = unverändert (keine Farbe oder unbekannter Modus).
+    fn tint_color(&self, tex: &ResolvedTexture) -> Option<(TintMode, u32)> {
+        let color = self.resources.color(tex.color_id()?)?;
+        // unbekannter Modus (z. B. 3): Bild unverändert [UNBESTÄTIGT, Rückfrage 42]
+        let mode = TintMode::from_code(tex.color_mode())?;
+        Some((mode, color))
+    }
+}
+
+/// Eingefärbte Kopie eines Skin-Bildes.
+fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
+    let mut out = img.clone();
+    if let Some(px) = &mut out.pixels {
+        tint_pixels(&mut px.data, mode, color);
+    }
+    out
+}
+
+/// Formular `name` im Schema (`skin/forms/form`), Vergleich ohne Groß-/Kleinschreibung und
+/// ohne Dateiendung.
+fn schema_form<'a>(schema: &'a Element, name: &str) -> Option<&'a Element> {
+    let stem = jam_skin_format::strip_extension(name);
+    schema
+        .children_named("forms")
+        .flat_map(|f| f.children_named("form"))
+        .find(|f| {
+            f.get_attr("name")
+                .is_some_and(|n| jam_skin_format::strip_extension(n).eq_ignore_ascii_case(stem))
+        })
 }
 
 /// Zeichnet Einzelbild `frame` eines Skin-Bildes in `dst` (§4.2): Tile Areas bei `draw` Bit 2,

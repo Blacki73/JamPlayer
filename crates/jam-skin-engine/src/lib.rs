@@ -1,13 +1,15 @@
-//! Skin-Engine: Formular-Objektbaum, Layout und Zeichnen ohne Fenster (Phase 5, Schritt 1).
+//! Skin-Engine: Formular-Objektbaum, Layout und Zeichnen ohne Fenster (Phase 5, Schritte 1–2).
 //!
-//! Grundlage: `docs/spec/skin-layout.md` v0.1, `skin-object-model.md`, `skin-image-formats.md`
-//! §3/§4 und `skin-binary-xml.md` (imageSet). Datenprovider, Bindings und Skripte folgen später.
+//! Grundlage: `docs/spec/skin-layout.md` v0.3, `skin-resources.md` v0.1 (Ressourcen-Verzeichnis,
+//! Farben, Einfärben, Schriften), `skin-binding-expressions.md` (Ausdrücke),
+//! `skin-data-providers.md` v0.2 §9 (`LogicalOperatorCounter`), `skin-object-model.md`,
+//! `skin-image-formats.md` §3/§4 und `skin-binary-xml.md` (imageSet). Skripte folgen später.
 //!
 //! ```no_run
 //! # fn demo(skin: &jam_skin_format::Skin) -> Result<(), jam_skin_engine::EngineError> {
 //! use jam_skin_engine::Form;
 //! let mut form = Form::load(skin, "AIMPMainForm")?;
-//! let size = form.min_size();
+//! let size = form.initial_size();
 //! form.layout(size);
 //! let mut surface = jam_render::Surface::new(size.0, size.1).unwrap();
 //! form.render(&mut surface);
@@ -16,12 +18,21 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod expr;
 mod form;
 mod props;
+pub mod providers;
+pub mod resources;
 
+pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
-    draw_skin_image, Alignment, BackgroundProps, Form, LayoutDirection, Node, NodeKind, PlaceInfo,
-    MAX_FORM_SIZE,
+    draw_skin_image, load_schema, Alignment, BackgroundProps, Form, LayoutDirection, Node,
+    NodeKind, PlaceInfo, MAX_FORM_SIZE,
+};
+pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};
+pub use resources::{
+    ColorRef, FontSpec, FontStyle, ResolvedTexture, ResourceClass, ResourceEntry, Resources,
+    ShadowSpec, TextureRef,
 };
 
 /// Name dieses Crates, für Diagnosezwecke.

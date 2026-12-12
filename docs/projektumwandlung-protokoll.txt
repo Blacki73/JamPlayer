@@ -1077,3 +1077,54 @@ Hinweis:    Nach einem Ladefehler („Range check error“ bei negativem Value) 
             Neustart aufgenommene Fotos waren unbrauchbar und sind verworfen.
 Spec:       skin-resources.md v0.1 (neu), skin-layout.md v0.3, skin-data-providers.md v0.2 (§9),
             Nachtrag zu Rückfragen 32 und 35.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2: Ressourcen, Farben, Sichtbarkeit über Bindings · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-resources.md v0.1, skin-layout.md
+            v0.3 §7, skin-binding-expressions.md v0.1, skin-data-providers.md v0.2 §9,
+            skin-object-model.md) und docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine
+            Referenzbilder, keine Internetrecherche. Testdaten synthetisch, Hilfsdateien nur unter
+            target/.
+Branch:     phase-5-skin-engine-impl2 ab phase-5-skin-engine (4ff1151).
+Zweck:      Farben aus dem Ressourcen-Verzeichnis, Einfärben von Texturen, Sichtbarkeit über
+            Bindings und Anfangsgröße für den zweiten Bildvergleich.
+Lösung:     jam-render: tint.rs, Einfärben nach ColorMode 0/1/2 (§4.3) ohne Vormultiplikation,
+            Alpha bleibt; HSL im Doppelkegelmodell.
+            jam-skin-engine:
+            - resources.rs: Verzeichnis aus skin/properties/resources (Gruppe ohne Groß-/Klein-
+              schreibung, IDs mit; doppelte IDs: erster gilt, Warnung). Einträge bleiben
+              unaufgelöst; Farben, Texturen und Schriften werden erst bei der Abfrage aufgelöst
+              (§7). set/remove/begin_update/end_update mit Generationszähler.
+              Vererbung mit Zyklusschutz: ein Verweis in die eigene Kette wird ignoriert (§2).
+              Farben (§3): Attribut vorzeichenbehaftet (≥ 2³¹ nicht gesetzt, Warnung), Unterwert
+              Value vorzeichenlos (negativ: Warnung, modulo 2³²), Opacity auf jeder Stufe.
+              Texturen per link mit Zusatzattributen (§4.1). Schriften als Datenmodell FontSpec
+              (§5, ColorID vor Color, Shadow).
+            - expr.rs: Übersetzer und Auswerter für Binding-Ausdrücke (Grammatik §2,
+              Variablen §3, Operatoren und If/Round/Abs/Log10 §4, Fehler §5).
+            - providers.rs: Provider des Skins, LogicalOperatorCounter mit Anfangswert
+              PositionDefault (§9), signal/set_position; Bindings mit Ausdruck.
+            - form.rs: Schema-Suche (Ressource „Schema“, sonst erstes Dokument mit Wurzel
+              skin). Farben und Texturen werden beim Zeichnen bzw. Layout aufgelöst, Texturen mit
+              ColorID eingefärbt. Sichtbarkeit über Bindings auf Visibility vor dem Layout
+              (refresh_bindings); nicht angebotene Quellen lassen das Objekt sichtbar
+              (Übergangslösung §7.2, Warnung). initial_size/max_size (§7.3), update_resources,
+              update_providers, font_of.
+            skin-render: ohne --size die Anfangsgröße.
+            Rückfragen 37–45 in rueckfragen.md (Übergangslösungen dort).
+Abweichung: Steuerelemente aller Klassen zeichnen Color weiter als Fläche (Übergangslösung zu
+            Rückfrage 35; belegt ist nur Panel). Kompakte Schriftform nicht ausgewertet
+            (Rückfrage 45). AllowColoration, Masken, Cover und HitTest wie vorgesehen noch nicht.
+            Bestehende Tests mit Elementfarben ≥ 2³¹ im Attribut auf die vorzeichenbehaftete
+            Schreibweise umgestellt (nach §3.2 zeichnen sie sonst nichts).
+Abhängig.:  keine neuen Crates, keine Systempakete (PLAN.md und Containerfile unverändert).
+Komponent.: crates/jam-render (src/tint.rs, src/lib.rs), crates/jam-skin-engine (src/expr.rs,
+            src/resources.rs, src/providers.rs, src/form.rs, src/props.rs, src/lib.rs,
+            examples/skin-render.rs, tests/resources.rs, tests/expressions.rs, tests/engine.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/resources.rs (11): skin-resources Testfälle 1–6, Laufzeitänderung (§7),
+            skin-layout Testfälle 6 und 7, Quellen/Ausdrucksfehler bei Visibility, Anfangsgröße.
+            tests/expressions.rs (4): Formen aus §1, Testfälle 2–4 der Ausdrucks-Spec.
+            Einheitentest HSL-Rundreise (jam-render). jam-skin-engine jetzt 22 Tests, jam-render
+            9; Workspace 229 bestandene Tests. make ci grün. BUGS.md gelesen; keine neuen Fehler.

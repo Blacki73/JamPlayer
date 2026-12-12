@@ -297,7 +297,7 @@ fn place_info_table() {
 #[test]
 fn clip_children() {
     for clip in [true, false] {
-        let red = ("Color", "4294901760"); // 0xFFFF0000
+        let red = ("Color", "-65536"); // 0xFFFF0000, vorzeichenbehaftet (skin-resources.md §3.2)
         let child = controls(
             item(
                 "LayoutContainer",
@@ -377,7 +377,7 @@ fn render_synthetic_acs5() {
             item(
                 "LayoutContainer",
                 "Root",
-                &[("SizeMinimal", "40,30"), ("Color", "4278190335")], // 0xFF0000FF
+                &[("SizeMinimal", "40,30"), ("Color", "-16776961")], // 0xFF0000FF
             ),
             vec![
                 item(
@@ -412,7 +412,7 @@ fn render_synthetic_acs5() {
                 "Panel",
                 "Under",
                 ("0,0,1,1", "0,0,9,9", "6,6"),
-                &[("Color", "4294967295"), ("ZOrder", "-1")],
+                &[("Color", "-1"), ("ZOrder", "-1")],
             ),
         ],
     );

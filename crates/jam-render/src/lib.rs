@@ -1,5 +1,6 @@
 //! 2D-Rendering ohne Fenster: PARGB-Bildpuffer, „source over“, Bilder in Rechtecke zeichnen
-//! (Strecken, Kacheln, Zentrieren, 9-Slice, Tile Areas), Beschneiden, PNG lesen und schreiben.
+//! (Strecken, Kacheln, Zentrieren, 9-Slice, Tile Areas), Beschneiden, Einfärben (`ColorMode`),
+//! PNG lesen und schreiben.
 //!
 //! Grundlage: `docs/spec/skin-layout.md` §4 und `docs/spec/skin-image-formats.md` §3/§4.
 //! Fenster und Eingabe folgen in einem späteren Schritt (docs/PLAN.md §3).
@@ -12,10 +13,12 @@
 mod compare;
 mod draw;
 mod png_io;
+mod tint;
 
 pub use compare::{compare, CompareResult};
 pub use draw::{FillMode, ImageView, TileAreas};
 pub use png_io::{decode_png, encode_png, PngError, RgbaImage};
+pub use tint::{hsl_to_rgb, rgb_to_hsl, tint_pixels, TintMode};
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

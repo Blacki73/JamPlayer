@@ -1,0 +1,110 @@
+//! Binding-Ausdrücke (`docs/spec/skin-binding-expressions.md` v0.1, Testfälle 1 (Auswahl der
+//! Formen aus §1), 2, 3 und 4). Alle Ausdrücke synthetisch.
+
+use jam_skin_engine::{ExprContext, ExprValue, Expression};
+
+fn run(src: &str, value: i64) -> ExprValue {
+    Expression::parse(src)
+        .unwrap_or_else(|e| panic!("{src}: {e}"))
+        .eval(&ExprContext::with_value(ExprValue::Int(value)))
+}
+
+fn int(src: &str, value: i64) -> i64 {
+    match run(src, value) {
+        ExprValue::Int(v) => v,
+        other => panic!("{src}: {other:?}"),
+    }
+}
+
+/// Testfall 1 (Auswahl): Formen aus §1 für Value = 0, 1, 2, 7.
+#[test]
+fn observed_forms() {
+    let cases: &[(&str, [i64; 4])] = &[
+        ("(value + 1) MOD 3", [1, 2, 0, 2]),
+        ("(Value + 1) mod 2", [1, 0, 1, 0]),
+        ("NOT Value", [1, 0, 0, 0]),
+        (" NOT Value", [1, 0, 0, 0]),
+        ("Value = 1", [0, 1, 0, 0]),
+        ("Value=1", [0, 1, 0, 0]),
+        ("Value <> 0", [0, 1, 1, 1]),
+        ("Value + 1", [1, 2, 3, 8]),
+        ("If(Value = 100,0,Value)", [0, 1, 2, 7]),
+        ("0", [0; 4]),
+        ("2", [2; 4]),
+        ("(Value> 1) AND (Value <3)", [0, 0, 1, 0]),
+        ("Value DIV 2", [0, 0, 1, 3]),
+        ("Value * 2 - 1", [-1, 1, 3, 13]),
+        ("Value <= 1", [1, 1, 0, 0]),
+        ("Value >= 2", [0, 0, 1, 1]),
+        ("Abs(Value - 2)", [2, 1, 0, 5]),
+        ("Round(Value / 2)", [0, 1, 1, 4]),
+        ("Value OR 8", [8, 9, 10, 15]),
+        ("Value XOR 1", [1, 0, 3, 6]),
+    ];
+    for (src, want) in cases {
+        for (k, v) in [0, 1, 2, 7].iter().enumerate() {
+            assert_eq!(int(src, *v), want[k], "{src} mit Value = {v}");
+        }
+    }
+}
+
+/// Testfall 2: Operatoren.
+#[test]
+fn operators() {
+    assert_eq!(int("NOT 3", 0), 0);
+    assert_eq!(int("NOT 0", 0), 1);
+    assert_eq!(int("5 AND 3", 0), 1);
+    assert_eq!(int("(1>0) AND (2>1)", 0), 1);
+    assert_eq!(int("7 DIV 2", 0), 3);
+    assert_eq!(int("-7 DIV 2", 0), -3);
+    assert_eq!(int("-7 MOD 2", 0), -1);
+    // Rangfolge wie in Pascal
+    assert_eq!(int("1 + 2 * 3", 0), 7);
+    assert_eq!(int("1 + 2 = 3", 0), 1);
+    // Division durch 0 und MOD 0 ergeben 0 (§5)
+    assert_eq!(int("Value DIV 0", 5), 0);
+    assert_eq!(int("Value MOD 0", 5), 0);
+    assert_eq!(int("Value / 0", 5), 0);
+    // „/“ und Log10 liefern Gleitkommazahlen
+    assert_eq!(run("7 / 2", 0), ExprValue::Float(3.5));
+    assert_eq!(run("Log10(Value)", 100), ExprValue::Float(2.0));
+    assert_eq!(run("1.5 + 1", 0), ExprValue::Float(2.5));
+    // Variablen ohne Belegung gelten als 0
+    assert_eq!(int("Value + ScrollDelta", 4), 4);
+    let ctx = ExprContext {
+        value: ExprValue::Int(4),
+        scroll_delta: Some(ExprValue::Int(-2)),
+        current_value: Some(ExprValue::Int(9)),
+    };
+    let e = Expression::parse("value + scrolldelta + CURRENTVALUE").unwrap();
+    assert_eq!(e.eval(&ctx), ExprValue::Int(11));
+    // Zeichenketten [UNBESTÄTIGT]
+    assert_eq!(run("If('', 1, 2)", 0), ExprValue::Int(2));
+    assert_eq!(run("'a''b'", 0), ExprValue::Text("a'b".into()));
+}
+
+/// Testfall 3: If.
+#[test]
+fn if_function() {
+    assert_eq!(int("If(Value = 100,0,Value)", 100), 0);
+    assert_eq!(int("If(Value = 100,0,Value)", 50), 50);
+    assert_eq!(int("if(value, 10, 20)", 0), 20);
+}
+
+/// Testfall 4: Fehler beim Übersetzen, kein Absturz.
+#[test]
+fn errors() {
+    for src in [
+        "Value +",
+        "Foo + 1",
+        "(Value + 1",
+        "Value + 1)",
+        "If(Value, 1)",
+        "Bar(1)",
+        "Value $ 1",
+        "'offen",
+        "",
+    ] {
+        assert!(Expression::parse(src).is_err(), "{src}");
+    }
+}

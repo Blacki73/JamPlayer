@@ -1,8 +1,9 @@
 //! `skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects]`
 //!
 //! Rendert ein Formular eines Skins ohne Fenster als PNG (`docs/spec/skin-layout.md`, Phase 5
-//! Schritt 1): Ruhezustand, Einzelbild 0, ohne Text und dynamische Inhalte. Ohne `--size` gilt
-//! die Mindestgröße der Wurzel. Ältere Skins (ACS3 B, ACS4) werden vorher nach
+//! Schritte 1–2): Ruhezustand, Einzelbild 0, ohne Text und dynamische Inhalte. Ohne `--size` gilt
+//! die Anfangsgröße (`skin-layout.md` §7.3: `InitialSize` aus dem Schema, begrenzt auf Mindest-
+//! und Höchstgröße; ohne `InitialSize` die Mindestgröße). Ältere Skins (ACS3 B, ACS4) werden vorher nach
 //! `skin-migration.md` umgewandelt; Stufe 1 wird abgelehnt.
 //!
 //! `--dump-rects` gibt die berechneten Rechtecke aller Objekte aus (Einrückung = Tiefe).
@@ -92,7 +93,7 @@ fn main() -> ExitCode {
     for w in form.warnings() {
         eprintln!("Warnung: {w}");
     }
-    let size = size.unwrap_or_else(|| form.min_size());
+    let size = size.unwrap_or_else(|| form.initial_size());
     form.layout(size);
     let Some(mut surface) = Surface::new(size.0, size.1) else {
         eprintln!("Größe {}×{} zu groß", size.0, size.1);
