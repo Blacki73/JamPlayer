@@ -1,0 +1,92 @@
+//! ASEIMG32 und MySknImg (Spec `skin-image-formats.md` §5): fester 70-Byte-Kopf.
+
+use super::{
+    pixel_bytes, FrameValues, ImageFormat, Layout, LegacyHeader, Margins, Orientation, Pixels,
+    SkinImage,
+};
+use crate::bytes::Reader;
+use crate::error::{Error, Result};
+
+pub(super) fn read(data: &[u8], format: ImageFormat) -> Result<SkinImage> {
+    let ctx = match format {
+        ImageFormat::Aseimg32 => "ASEIMG32",
+        _ => "MySknImg",
+    };
+    let mut r = Reader::new(data, "Bildkopf");
+    r.bytes(8)?;
+    let version = r.u32()?;
+    let p = r.u32()? as usize;
+    let byte16 = r.u8()?;
+    let byte17 = r.u8()?;
+    let n = r.u16()?;
+    r.bytes(2)?;
+    let byte22 = r.u8()?;
+    let byte23 = r.u8()?;
+    r.bytes(3)?;
+    let orientation = Orientation::from_byte(r.u8()?);
+    let margins = Margins {
+        left: r.u32()?,
+        top: r.u32()?,
+        right: r.u32()?,
+        bottom: r.u32()?,
+    };
+    let flag_c = r.u8()?;
+    let rect_d = [r.i32()?, r.i32()?, r.i32()?, r.i32()?];
+    let byte61 = r.u8()?;
+    let width = r.u32()?;
+    let height = r.u32()?;
+    let expected = pixel_bytes(width, height, ctx)?;
+    if p != expected {
+        return Err(Error::invalid(
+            ctx,
+            format!("Pixelbytes P = {p} ≠ Breite·Höhe·4 = {expected}"),
+        ));
+    }
+    let pixels = r.bytes(p).map_err(|e| e.within(ctx))?.to_vec();
+    let values = match format {
+        ImageFormat::Aseimg32 => r.bytes(n as usize).map_err(|e| e.within(ctx))?.to_vec(),
+        _ => vec![0; n as usize],
+    };
+    if !r.is_empty() {
+        return Err(Error::invalid(
+            ctx,
+            format!("{} überzählige Bytes am Ende", r.remaining()),
+        ));
+    }
+    Ok(SkinImage {
+        source: format,
+        version,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&pixels),
+            width,
+            height,
+            data: pixels,
+            compressed: false,
+        }),
+        layout: Some(Layout {
+            orientation,
+            frame_count: u32::from(n),
+            margins,
+            margins_b: [0; 4],
+            flag_c,
+            rect_d,
+        }),
+        draw: None,
+        fram: Some(FrameValues {
+            a: byte17,
+            b: 0,
+            values,
+        }),
+        ifam: None,
+        xdpi: None,
+        legacy: Some(LegacyHeader {
+            byte16,
+            byte17,
+            byte22,
+            byte23,
+            byte61,
+        }),
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    })
+}

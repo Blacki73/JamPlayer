@@ -1,15 +1,46 @@
-//! Cleanroom-Leser/-Schreiber für Skin-Container (ACS3/ACS4/ACS5)
+//! Cleanroom-Leser/-Schreiber für Skin-Container und ihre Ressourcen.
 //!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Einzige Formatquelle sind die Specs unter `docs/spec/` (Cleanroom-Prozess,
+//! `docs/cleanroom/PROCESS.md`). Module:
+//!
+//! - [`container`]: ACS5, ACS4, ACS3 (Varianten A/B), ACS2 lesen → [`Skin`]; ACS5 schreiben.
+//! - [`image`]: `ACLIMG32`, `ASEIMG32`, `MySknImg` → [`image::SkinImage`]; Einzelbilder,
+//!   9-Slice, Umwandlung und Schreiben als `ACLIMG32`; BMP-Vorschau.
+//! - [`xml`]: Text-XML, `BXML`, `SXML` → [`xml::Element`]; Schreiben SXML/Text-XML; `imageSet`.
+//! - [`script`]: `FSXMLBIN` lesen/schreiben, typisierter Syntaxbaum mit Ausdrucksbäumen.
+//!
+//! Alle Leser sind gegen fehlerhafte Eingaben abgesichert: keine Panik, keine großen
+//! Vorab-Allokationen aus ungeprüften Längenfeldern, begrenzte Verschachtelungstiefe.
+//!
+//! ```
+//! use jam_skin_format::{read_skin, write_acs5, Resource, ResourceKind, Skin, SkinInfo};
+//!
+//! let mut skin = Skin::new(Some(SkinInfo { name: "Demo".into(), ..SkinInfo::default() }));
+//! skin.resources.push(Resource {
+//!     kind: ResourceKind::Language,
+//!     name: "Deutsch".into(),
+//!     data: vec![0xFF, 0xFE, b'[', 0],
+//! });
+//! let bytes = write_acs5(&skin, &[7u8; 16]).unwrap();
+//! let loaded = read_skin(&bytes).unwrap();
+//! assert_eq!(loaded.skin, skin);
+//! ```
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod bytes;
+pub mod container;
+mod error;
+pub mod image;
+pub mod script;
+pub mod xml;
+mod zlib;
+
+pub use container::{
+    classify, detect_format, random_key, read_skin, sniff, write_acs5, write_acs5_with_random_key,
+    ContainerFormat, DataFormat, LoadedSkin, Resource, ResourceKind, Skin, SkinInfo,
+};
+pub use error::{Error, Result, Warning};
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_name_is_set() {
-        assert_eq!(super::CRATE_NAME, "jam-skin-format");
-    }
-}
