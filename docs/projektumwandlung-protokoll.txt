@@ -1128,3 +1128,13 @@ Tests:      tests/resources.rs (11): skin-resources Testfälle 1–6, Laufzeitä
             tests/expressions.rs (4): Formen aus §1, Testfälle 2–4 der Ausdrucks-Spec.
             Einheitentest HSL-Rundreise (jam-render). jam-skin-engine jetzt 22 Tests, jam-render
             9; Workspace 229 bestandene Tests. make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-12 · Phase 5, Schritt 2 übernommen, skin-layout.md v0.4 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl2 (17bbc5d) per Fast-Forward; make ci grün.
+Vergleich:  Bliss 4K: Farben jetzt richtig, Rest von 98 % auf 79 %. Obsidian hat jetzt die
+            richtige Größe; die Seitenleisten fehlen noch (Breite 0).
+Testskin:   Ein Formular mit Containern ohne eigene Größe ergibt in AIMP 399×160: Container
+            übernehmen immer den Platzbedarf ihrer Kinder (nicht nur bei AutoSize).
+Daten:      Bliss 4K schaltet die Kopfzeile über AutoHide (Schwelle 890) und ein Binding auf die
+            Sichtbarkeit eines Objekts um; bei laRight zählt die Breite des Elternobjekts.
+Spec:       skin-layout.md v0.4 (§2.3 korrigiert, §7.4, §7.5, Testfälle 8–9), Antworten zu 31.

@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (Entwurf; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.4 (Entwurf; §2.3 korrigiert; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -74,11 +74,22 @@ Gegeben ist das Innenrechteck R des Elternobjekts.
    bleibt die Wunschgröße in dieser Richtung fest.
 
 ### 2.3 Wunschgröße und Mindestgröße
-- **Wunschgröße** eines Hintergrundobjekts:
-  - `SizeMinimal`, falls gesetzt, sonst die Größe eines Einzelbilds seiner `Texture`, sonst 0.
-  - Mit `AutoSize` (bzw. `csWidth`/`csHeight` für die jeweilige Richtung) wird zusätzlich aus
-    den Kindern gerechnet. Bei `laTop`/`laBottom`-Kindern summieren sich die Höhen, bei
-    `laLeft`/`laRight` die Breiten; dazu kommen Client-Kinder und Ränder [UNBESTÄTIGT].
+- **Wunschgröße** eines Hintergrundobjekts (v0.4, beobachtet in AIMP, §7.4): je Richtung das
+  Maximum aus
+  - der eigenen Vorgabe: `SizeMinimal`, falls gesetzt, sonst die Größe eines Einzelbilds seiner
+    `Texture`, sonst 0, und
+  - dem **Platzbedarf der sichtbaren Kinder**. Er gilt immer, nicht nur bei `AutoSize`.
+- **Platzbedarf der Kinder:** Die Kinder werden in umgekehrter Reihenfolge von §2.2 Schritt 2
+  verarbeitet, also von innen nach außen.
+  1. Start mit dem Bedarf der Client-Kinder. Bei mehreren summiert er sich in `LayoutDirection`;
+     quer dazu gilt das Maximum. Ohne Client-Kind: 0×0.
+  2. Für jedes `laTop`/`laBottom`-Kind: Höhe += Wunschhöhe des Kindes + oberer + unterer Rand;
+     Breite = max(Breite, Wunschbreite + linker + rechter Rand).
+  3. Für jedes `laLeft`/`laRight`-Kind sinngemäß mit vertauschten Richtungen.
+- `SizeMaximal` begrenzt das Ergebnis, außer wenn es kleiner als das Ergebnis ist [UNBESTÄTIGT].
+  Die Bedeutung von `AutoSize` ist damit offen; vermutlich schrumpft das Objekt dann auf den
+  Bedarf der Kinder, statt zu wachsen [UNBESTÄTIGT].
+- Die **Mindestgröße des Formulars** ist die Wunschgröße der Wurzel.
 - **Formular:** Die Wurzel ist das oberste `item`. Die Fenstergröße beim ersten Anwenden ist ihre
   Mindestgröße [UNBESTÄTIGT].
   - Beobachtung: EuphoriaLux_NY mit eingedockter Playlist hat 380×406, die Playlist allein
@@ -221,6 +232,40 @@ bzw. neu aufgenommen:
   Höchstbreite von 369 ergibt 369×640). Ohne `InitialSize` gilt die Mindestgröße [UNBESTÄTIGT].
 - `skin-render` ohne `--size` soll daher die Anfangsgröße verwenden.
 
+### 7.4 Platzbedarf der Kinder (v0.4)
+- Testformular, Wurzel ohne Vorgaben, Kinder in dieser Reihenfolge:
+  - `T`: `laTop`, ohne Größe, mit einem `laLeft`-Kind 30×60;
+  - `L`: `laLeft`, ohne Größe, mit einem `laTop`-Kind 150×40;
+  - `L2`: `laLeft`, ohne Größe, mit einem `laTop`-Kind ohne Größe, aber mit einer Textur von
+    29×38;
+  - `L3`: `laLeft` mit `SizeMinimal` 50,0, mit einem `laTop`-Kind 120×20;
+  - `Cc`: `laClient` 100×100.
+- AIMP: Mindestgröße 399×160. T ist 60 hoch, L 150, L2 29 und L3 120 breit; Cc ist 100 hoch.
+  Das entspricht genau §2.3 v0.4. Insbesondere überwiegt der Bedarf der Kinder `SizeMinimal`.
+- Nebenbefund [UNBESTÄTIGT]: Bei beiden Testformularen ließ sich das Fenster in der Höhe nicht
+  über die Mindesthöhe vergrößern, in der Breite schon. Das Anfangsmaß aus `InitialSize`
+  wurde in der Höhe ebenso begrenzt. Ursache offen; mitgelieferte Skins wachsen in der Höhe
+  über die angedockte Playlist.
+
+### 7.5 `AutoHide` und Bindings zwischen Objekten (v0.4)
+- **Bindings zwischen Objekten:** Die Quelle eines Bindings kann auch ein Objekt des Formulars
+  sein, gesucht über seinen Namen. Beispiel:
+  `<link Source="mwCaptionLayoutSwitcher" SourcePin="Visibility" TargetPin="Visibility" Expression="NOT Value"/>`.
+  Der Pin `Visibility` eines Objekts liefert 1, wenn es nach §2.2 Schritt 1 sichtbar ist, sonst 0.
+- **`AutoHide`** = True mit `AutoHideParentSizeThreshold` = N: Das Objekt ist unsichtbar, wenn
+  die Ausdehnung seines Elternobjekts kleiner als N ist.
+  - Bei `laLeft`/`laRight` zählt die Breite des Elternobjekts. Beobachtet an einem
+    mitgelieferten Skin: Elternbreite 910, Höhe 153, N = 890; AIMP zeigt das Objekt.
+  - Bei `laTop`/`laBottom` zählt sinngemäß die Höhe [UNBESTÄTIGT].
+  - Ein Objekt mit `AutoHide` zählt nicht zur Mindestgröße des Elternobjekts [UNBESTÄTIGT];
+    sonst könnte das Fenster nie unter N schrumpfen.
+- **Ablauf:**
+  1. Layout mit den Sichtbarkeiten aus §7.2 berechnen.
+  2. `AutoHide` mit den berechneten Elterngrößen auswerten.
+  3. Bindings, die die Sichtbarkeit von Objekten als Quelle nehmen, neu auswerten.
+  4. Hat sich eine Sichtbarkeit geändert, Layout neu berechnen und ab Schritt 2 wiederholen.
+     Höchstens 4 Durchläufe, dann mit Warnung abbrechen.
+
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
    `AlignmentLevel` 1, ein `laClient`-Kind.
@@ -237,3 +282,10 @@ bzw. neu aufgenommen:
    Mindestbreite 100; nur das erste Kind wird gezeichnet.
 7. `Panel` mit `Color`/`Value` `0xFFFF0000` → rote Fläche. Hintergrundobjekt mit
    `Color value="4278190335"` (≥ 2³¹) → keine Fläche.
+8. Platzbedarf der Kinder (§2.3 v0.4): das Testformular aus §7.4 ergibt die Mindestgröße
+   399×160 und die dort genannten Maße.
+9. `AutoHide` (§7.5): Container 600 breit. Kinder: `S` (`laRight`, 10 breit, `AutoHide`,
+   Schwelle 500); `A` (`laClient`, Binding `Visibility` von `S.Visibility`); `B` (`laClient`,
+   Binding `Visibility` von `S.Visibility` mit `NOT Value`).
+   - Bei 600 Breite sind S und A sichtbar, B nicht.
+   - Bei 400 Breite sind S und A unsichtbar, B sichtbar.

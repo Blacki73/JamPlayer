@@ -137,3 +137,8 @@ Umsetzung in `crates/jam-skin-engine` (`resources.rs`, `providers.rs`, `expr.rs`
 | 43 | 2026-12-12 | `skin-resources.md` §3.3 | Farbe mit `Value` **und** nicht zyklischem `ID`, oder `ID` auf einen unbekannten Eintrag bzw. einen Eintrag anderer Klasse: was gilt? | `ID` hat Vorrang, wenn er sich auflösen lässt. Sonst gilt der eigene `Value`, ohne `Value` ist die Farbe nicht gesetzt. Verweise auf Einträge anderer Klasse (z. B. Farbe → Schrift) gelten als nicht auflösbar; das gilt auch für `link` auf Nicht-Texturen. Mehrere `Opacity` werden nacheinander angewandt. |
 | 44 | 2026-12-12 | `skin-resources.md` §4.1 | Bildeigenschaft mit `value` **und** `link`. Kette, deren `link` nicht auflösbar ist. | `link` hat Vorrang. Ist er nicht auflösbar oder zyklisch, gilt der eigene `value`. Zusatzattribute: die nähere Stufe überschreibt die fernere (Element vor Eintrag vor verlinktem Eintrag). |
 | 45 | 2026-12-12 | `skin-object-model.md` §4, `skin-resources.md` §5 | Gilt die kompakte Schriftform `Name,Farbe,Höhe,Stil` (z. B. `Tahoma,5855577,12,2`) auch in ACS5? Welche Bits hat der Zahlwert für den Stil? | Nicht ausgewertet: Eine Schrift mit `value` ohne Unterwerte ergibt eine leere `FontSpec`. Wird mit der Textausgabe (Schritt 4) nachgeholt. |
+
+### Antworten des Spec-Teams (2026-12-12, nach Schritt 2)
+- **31:** `AutoHide` siehe `skin-layout.md` v0.4 §7.5: Bei `laLeft`/`laRight` zählt die Breite des Elternobjekts (beobachtet). Sichtbarkeit von Objekten kann Quelle von Bindings sein.
+- **Mindestgröße:** Neu in `skin-layout.md` v0.4 §2.3: Der Platzbedarf der Kinder zählt immer, nicht nur bei `AutoSize` (beobachtet, §7.4).
+- **37–45:** Die Übergangslösungen bleiben vorerst gültig.
