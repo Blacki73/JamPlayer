@@ -91,3 +91,10 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 | 28 | 2026-12-12 | `skin-migration.md` §4.1/§4.5 | Schreibweise der umgerechneten `Color` des Suchfelds: vorzeichenbehaftet (wie `SpectrumDisplay.Color`) oder vorzeichenlos (wie `Shadow/Color`)? Gilt die Regel auch bei Stufe 4? | Vorzeichenbehaftet; Regel gilt in Stufe 2 und 4. |
 | 29 | 2026-12-12 | `skin-image-formats.md` §6 | Bekommt ein ACLIMG32-Bild ohne `draw`-Chunk beim Neuschreiben weiter ein `draw` nach der Schreiberregel §4.3? | Ja (`Draw::for_new_image`, Flags 1 bzw. 3, Stretch); ASEIMG32 nach v1.4 mit (1, Byte 44). |
 
+### Antworten des Spec-Teams zu 28/29 (`skin-migration.md` v0.4, §7d)
+
+| # | Antwort | Codeänderung | Umsetzung |
+|---|---|---|---|
+| 28 | Vorzeichenbehaftet ist richtig (AIMP schreibt `-14606047`). | nein | beantwortet, Übergangslösung gilt |
+| 29 | `Draw::for_new_image` bleibt für neu erzeugte Bilder (Skin-Editor, Phase 9); bei Umwandlungen nicht verwendet. | ja | umgesetzt: ACLIMG32 ohne `draw` erhält bei der Umwandlung (1, 0) (siehe Protokoll v0.4) |
+

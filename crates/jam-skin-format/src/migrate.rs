@@ -1,8 +1,8 @@
 //! Umwandlung alter Skins (ACS3 Variante B, ACS4) in das ACS5-Modell.
 //!
-//! Grundlage: `docs/spec/skin-migration.md` v0.3. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
+//! Grundlage: `docs/spec/skin-migration.md` v0.4. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
 //! (Namen ohne Endung, Typen, Sortierung, Verweise), §3 (Dokumente als Text-XML), §4.1–§4.7
-//! (Regeln für Layout- und Schema-Dokumente, ohne die [UNBESTÄTIGT]-Teile) und §5 (Bilder nach
+//! (Regeln für Layout- und Schema-Dokumente, §4.8 Offsets → Bild, ohne die [UNBESTÄTIGT]-Teile) und §5 (Bilder nach
 //! ACLIMG32). AIMP-eigene Ergänzungen und Vorgabewerte (§6) werden **nicht** eingefügt.
 //!
 //! Stufe 1 (ACS2, ACS3 Variante A) wird abgelehnt ([`STAGE1_MESSAGE`], §7).
@@ -14,7 +14,7 @@ use crate::container::{
     ResourceKind, Skin,
 };
 use crate::error::{Error, Result, Warning};
-use crate::image::{read_image, write_aclimg32, ImageFormat, LegacyHeader};
+use crate::image::{read_image, write_aclimg32, ContentOffsets, ImageFormat, LegacyHeader};
 use crate::xml::{read_any, write_text_xml_fragment, Element};
 
 /// Meldung für Skins der Stufe 1 (`skin-migration.md` §7).
@@ -91,6 +91,8 @@ struct Ctx<'a> {
     refs: HashMap<String, String>,
     warnings: Vec<Warning>,
     resource: String,
+    /// §4.8: Originalname des Bildes (klein) → Content Offsets (l, t, r, b) und Element.
+    offsets: HashMap<String, ([i32; 4], String)>,
 }
 
 impl Ctx<'_> {
@@ -127,6 +129,7 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
         refs: HashMap::new(),
         warnings: Vec::new(),
         resource: String::new(),
+        offsets: HashMap::new(),
     };
     for r in &skin.resources {
         let stem = strip_extension(&r.name);
@@ -160,6 +163,18 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
                     format!("Dokument nicht lesbar, unverändert übernommen: {e}"),
                 ));
                 docs.push(None);
+            }
+        }
+    }
+
+    // §4.8 (nur Stufe 2): Offsets der Elemente vor der Umwandlung einsammeln.
+    if stage == 2 {
+        for (r, doc) in skin.resources.iter().zip(&docs) {
+            if let Some(roots) = doc {
+                ctx.resource = r.name.clone();
+                for root in roots {
+                    collect_offsets(root, &mut ctx);
+                }
             }
         }
     }
@@ -223,15 +238,26 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
 fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
     match sniff(&r.data) {
         DataFormat::Aseimg32 => {}
+        DataFormat::Aclimg32 => return apply_offsets_aclimg(r, ctx),
         // MySknImg gehört zu Stufe 1 (abgelehnt); die Abbildung in Spec §6 ist nur informativ.
         DataFormat::MySknImg => ctx.warn(
             "MySknImg in Stufe 2/4 unerwartet; Umwandlung nach der informativen Regel (Spec §6)",
         ),
         _ => return r.data.clone(),
     }
+    let offsets = ctx.offsets.get(&r.name.to_lowercase()).map(|(o, _)| *o);
     let converted = read_image(&r.data).and_then(|img| {
         debug_assert!(img.source != ImageFormat::Aclimg32);
-        write_aclimg32(&img.to_aclimg32())
+        let mut c = img.to_aclimg32();
+        if let (Some([left, top, right, bottom]), Some(l)) = (offsets, c.layout.as_mut()) {
+            l.content_offsets = ContentOffsets {
+                left,
+                top,
+                right,
+                bottom,
+            };
+        }
+        write_aclimg32(&c)
     });
     match converted {
         Ok(d) => d,
@@ -241,6 +267,85 @@ fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
             ));
             r.data.clone()
         }
+    }
+}
+
+/// §4.8 für ein bereits vorhandenes ACLIMG32: B nur setzen, wenn es noch 0 ist; sonst Warnung.
+/// Ohne Offsets bleibt das Bild bytegleich.
+fn apply_offsets_aclimg(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
+    let Some(([left, top, right, bottom], obj)) = ctx.offsets.get(&r.name.to_lowercase()).cloned()
+    else {
+        return r.data.clone();
+    };
+    let new = ContentOffsets {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let Ok(mut img) = read_image(&r.data) else {
+        return r.data.clone();
+    };
+    let Some(l) = img.layout.as_mut() else {
+        return r.data.clone();
+    };
+    if l.content_offsets == new {
+        return r.data.clone();
+    }
+    if l.content_offsets != ContentOffsets::default() {
+        ctx.warn(format!(
+            "Content Offsets des Bildes schon gesetzt, Werte von „{obj}“ nicht übernommen"
+        ));
+        return r.data.clone();
+    }
+    l.content_offsets = new;
+    write_aclimg32(&img).unwrap_or_else(|_| r.data.clone())
+}
+
+/// §4.8: `SkinThumbOffsets` an `ScrollBar`/`ScrollBarVertical` → Bild aus `SkinThumb`;
+/// `ContentOffsets` an `CoverArtDisplay` → Bild aus `Skin`. Bei abweichenden Werten für dasselbe
+/// Bild gilt das erste Element (Warnung).
+fn collect_offsets(el: &Element, ctx: &mut Ctx<'_>) {
+    if matches!(el.name.as_str(), "item" | "control") {
+        let class = el.get_attr("class").unwrap_or_default();
+        let pair = if is(class, "ScrollBar") || is(class, "ScrollBarVertical") {
+            Some(("SkinThumbOffsets", "SkinThumb"))
+        } else if is(class, "CoverArtDisplay") {
+            Some(("ContentOffsets", "Skin"))
+        } else {
+            None
+        };
+        if let Some((offs_prop, img_prop)) = pair {
+            let obj = el.get_attr("name").unwrap_or(class).to_owned();
+            if let (Some(v), Some(img)) = (prop_value(el, offs_prop), prop_value(el, img_prop)) {
+                let parsed: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                let target = ctx
+                    .skin
+                    .resolve(Some(ResourceKind::Image), img)
+                    .map(|r| r.name.to_lowercase());
+                match (<[i32; 4]>::try_from(parsed), target) {
+                    (Ok(o), Some(t)) => match ctx.offsets.get(&t) {
+                        None => {
+                            ctx.offsets.insert(t, (o, obj));
+                        }
+                        Some((prev, first)) if *prev != o => {
+                            let msg = format!(
+                                "{offs_prop} von „{obj}“ weicht von „{first}“ ab; das erste Element gilt"
+                            );
+                            ctx.warn(msg);
+                        }
+                        Some(_) => {}
+                    },
+                    (Err(_), _) => ctx.warn(format!(
+                        "{offs_prop} „{v}“ von „{obj}“ ist kein Wert l,t,r,b; ignoriert"
+                    )),
+                    (Ok(_), None) => {}
+                }
+            }
+        }
+    }
+    for c in &el.children {
+        collect_offsets(c, ctx);
     }
 }
 
@@ -596,6 +701,12 @@ fn migrate_object(obj: &mut Element, ctx: &mut Ctx<'_>) {
                     .attr("TargetPin", "Action"),
             );
         }
+    }
+    // §4.1 (v0.4): vorhandene Klasse `ScrollBar` ohne `Orientation` → senkrecht
+    if new_class.is_none() && is(c, "ScrollBar") && !has_prop(obj, "Orientation") {
+        properties_mut(obj)
+            .children
+            .push(new_prop("Orientation", "oVertical"));
     }
     // §4.2 ClipChildren
     if LAYOUT_CLASSES.iter().any(|l| is(c, l)) && !has_prop(obj, "ClipChildren") {

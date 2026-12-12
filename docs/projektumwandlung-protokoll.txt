@@ -945,3 +945,30 @@ Stufe 1:    Neue Spec skin-legacy-aimp2.md v0.1 (Entwurf) und automatisch erzeug
             ACS2-Struktur, Fenster- und Listenabschnitte und links.system. Die Umsetzung
             von Stufe 1 ist noch nicht beauftragt.
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: skin-migration.md v0.4 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** und docs/cleanroom/rueckfragen.md.
+            Keine fremden Skins gelesen; Testdaten synthetisch, eigene Dateien nur unter target/.
+            skin-legacy-aimp2.md (Entwurf) nicht umgesetzt.
+Zweck:      Gegenprobe 3 (§7d): gestreifter Schieber der Scrollleiste.
+Lösung:     migrate:
+            - §4.1: vorhandene Klasse ScrollBar ohne Orientation → Orientation = oVertical
+              (hinten an properties), Stufe 2 und 4.
+            - §4.8 (nur Stufe 2): SkinThumbOffsets an ScrollBar/ScrollBarVertical → layt B des
+              Bildes aus SkinThumb; ContentOffsets an CoverArtDisplay → layt B des Bildes aus Skin.
+              Werte werden vor der Umwandlung eingesammelt; die Eigenschaft am Element bleibt.
+              Abweichende Werte für dasselbe Bild: erstes Element gilt, Warnung. Vorhandenes
+              ACLIMG32 mit B ≠ 0: unverändert, Warnung; ohne Offsets bleibt ACLIMG32 bytegleich.
+              Ungültiges Format (nicht l,t,r,b): Warnung, ignoriert.
+            image: Draw::for_new_image wird bei Umwandlungen nicht mehr verwendet (Rückfrage 29);
+            ACLIMG32 ohne draw erhält (1, 0).
+            rueckfragen.md: 28/29 als beantwortet markiert.
+Komponent.: crates/jam-skin-format (src/migrate.rs, src/image/mod.rs, tests/migrate.rs),
+            rueckfragen.md, Protokoll.
+Tests:      neu scrollbar_orientation_and_offsets (Orientation-Vorgabe, Offsets in ASEIMG32-
+            Umwandlung, Konflikt, B schon gesetzt, ungültiger Wert, TextOffsets unberührt, Stufe 4
+            ohne Offsets). 82 Integrationstests + 1 Doctest. make ci grün. make skin-compat nicht
+            ausgeführt. BUGS.md gelesen; keine neuen Fehler.
+

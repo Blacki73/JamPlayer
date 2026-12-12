@@ -770,3 +770,78 @@ fn quick_search_and_cl_none() {
     assert_eq!(i.draw.unwrap().stretch.to_byte(), 1);
     assert_eq!(i.layout.unwrap().tile_direction.to_byte(), 0);
 }
+
+/// §4.1 (v0.4): `ScrollBar` ohne `Orientation` → senkrecht; §4.8: Offsets → `layt` B des Bildes.
+#[test]
+fn scrollbar_orientation_and_offsets() {
+    let layout = xml(concat!(
+        r#"<layout><controls>"#,
+        r#"<control class="ScrollBar" name="S1"><properties><property name="SkinThumb" value="Thumb.img"/><property name="SkinThumbOffsets" value="1,2,3,4"/></properties></control>"#,
+        r#"<control class="ScrollBar" name="S2"><properties><property name="Orientation" value="oHorizontal"/></properties></control>"#,
+        r#"<control class="ScrollBarVertical" name="S3"><properties><property name="SkinThumb" value="Thumb"/><property name="SkinThumbOffsets" value="9,9,9,9"/></properties></control>"#,
+        r#"<control class="ScrollBarVertical" name="S4"><properties><property name="SkinThumb" value="Thumb2"/><property name="SkinThumbOffsets" value="5, 6, 7, 8"/></properties></control>"#,
+        r#"<control class="CoverArtDisplay" name="C"><properties><property name="Skin" value="Cover"/><property name="ContentOffsets" value="-1,0,2,0"/></properties></control>"#,
+        r#"<control class="CoverArtDisplay" name="Bad"><properties><property name="Skin" value="Cover"/><property name="ContentOffsets" value="1,2"/></properties></control>"#,
+        r#"<control class="PlaylistTabs" name="T"><properties><property name="Skin" value="Tabs"/><property name="TextOffsets" value="1,1,1,1"/></properties></control>"#,
+        r#"</controls></layout>"#
+    ));
+    // vorhandenes ACLIMG32 mit B ≠ 0 bleibt bytegleich
+    let acl_set = aclimg(&[
+        (b"bits", bits(3, 1, 1, &test_pixels(1, 1))),
+        (b"layt", layt(0, 1, [0; 4], [7, 7, 7, 7], 0, [0; 4])),
+    ]);
+    let res = vec![
+        (ResourceKind::Layout, "Main.xml", layout),
+        (ResourceKind::Image, "Thumb.img", ase(1, 0, 0)),
+        (ResourceKind::Image, "Thumb2.img", acl_set.clone()),
+        (ResourceKind::Image, "Cover.img", ase(3, 0, 0)),
+        (ResourceKind::Image, "Tabs.img", ase(1, 0, 0)),
+    ];
+    let s = skin_of(ContainerFormat::Acs3B, res.clone());
+    let m = migrate_skin(&s).unwrap();
+    let d = doc(&m.skin, "Main");
+    let orient = |n: &str| {
+        prop(find(&d, n).unwrap(), "Orientation")
+            .and_then(|p| p.get_attr("value"))
+            .map(str::to_owned)
+    };
+    assert_eq!(orient("S1").as_deref(), Some("oVertical"));
+    assert_eq!(
+        orient("S2").as_deref(),
+        Some("oHorizontal"),
+        "vorhandene bleibt"
+    );
+    // Eigenschaft am Element bleibt
+    assert_eq!(
+        prop(find(&d, "S1").unwrap(), "SkinThumbOffsets")
+            .unwrap()
+            .get_attr("value"),
+        Some("1,2,3,4")
+    );
+    let b = |name: &str| {
+        let i = read_image(&m.skin.get(ResourceKind::Image, name).unwrap().data).unwrap();
+        let o = i.layout.unwrap().content_offsets;
+        [o.left, o.top, o.right, o.bottom]
+    };
+    assert_eq!(b("Thumb"), [1, 2, 3, 4], "erstes Element gilt");
+    assert_eq!(b("Cover"), [-1, 0, 2, 0]);
+    assert_eq!(b("Tabs"), [0; 4], "TextOffsets bleibt unberührt");
+    assert_eq!(
+        m.skin.get(ResourceKind::Image, "Thumb2").unwrap().data,
+        acl_set,
+        "B schon gesetzt: unverändert"
+    );
+    let msgs: Vec<&str> = m.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(msgs.len(), 4, "{msgs:?}"); // S3 abweichend, Thumb2 gesetzt, Bad, kein Schema
+    assert!(msgs
+        .iter()
+        .any(|w| w.contains("„S3“") && w.contains("„S1“")));
+    assert!(msgs.iter().any(|w| w.contains("schon gesetzt")));
+    assert!(msgs.iter().any(|w| w.contains("„Bad“")));
+    // Stufe 4: keine Offsets ins Bild (§4.8 nur Stufe 2), Orientation trotzdem
+    let m4 = migrate_skin(&skin_of(ContainerFormat::Acs4, res)).unwrap();
+    let t = read_image(&m4.skin.get(ResourceKind::Image, "Thumb").unwrap().data).unwrap();
+    assert_eq!(t.layout.unwrap().content_offsets, Default::default());
+    let d4 = doc(&m4.skin, "Main");
+    assert!(prop(find(&d4, "S1").unwrap(), "Orientation").is_some());
+}

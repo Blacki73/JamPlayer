@@ -277,8 +277,8 @@ impl Draw {
     /// Schreiberregel für neu erzeugte Bilder (Spec §4.3): Bit 0 setzen, Bit 1 bei Margins ≠ 0,
     /// Bit 2 bei „Tile Areas“; Streckmodus wie angegeben.
     ///
-    /// Gilt **nicht** für die Umwandlung von ASEIMG32 (Spec §6, v1.4: dort Flags 1). Intern nur
-    /// noch für ACLIMG32-Bilder ohne `draw`-Chunk verwendet.
+    /// Nur für neu erzeugte Bilder (Skin-Editor, Phase 9); bei Umwandlungen wird es nicht
+    /// verwendet (`skin-migration.md` §7d, Rückfrage 29).
     pub fn for_new_image(margins: Margins, tile_areas: bool, stretch: StretchMode) -> Self {
         let mut f = DrawFlags::BIT0;
         if !margins.is_zero() {
@@ -513,7 +513,7 @@ impl SkinImage {
 
     /// `draw` für die Umwandlung (Spec §6, v1.4): ein vorhandenes `draw` bleibt; ASEIMG32 →
     /// (Flags 1, Streckmodus = Byte 44); MySknImg (nur Stufe 1, informativ) → Byte 44 = 2 ergibt
-    /// (1, 1), sonst (1, 0); ACLIMG32 ohne `draw` → Schreiberregel ([`Draw::for_new_image`]).
+    /// (1, 1), sonst (1, 0); ACLIMG32 ohne `draw` → (1, 0).
     fn converted_draw(&self) -> Draw {
         if let Some(d) = self.draw {
             return d;
@@ -532,7 +532,8 @@ impl SkinImage {
                     StretchMode::Stretch
                 },
             },
-            _ => Draw::for_new_image(self.margins(), false, StretchMode::Stretch),
+            // Bei Umwandlungen nie die Schreiberregel (Rückfrage 29): (1, Stretch).
+            _ => Draw::default(),
         }
     }
 }
