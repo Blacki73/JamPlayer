@@ -6,7 +6,9 @@
 //! und Höchstgröße; ohne `InitialSize` die Mindestgröße). Ältere Skins (ACS3 B, ACS4) werden vorher nach
 //! `skin-migration.md` umgewandelt; Stufe 1 wird abgelehnt.
 //!
-//! `--dump-rects` gibt die berechneten Rechtecke aller Objekte aus (Einrückung = Tiefe).
+//! `--dump-rects` gibt die berechneten Rechtecke aller Objekte aus (Einrückung = Tiefe). Objekte
+//! eines in einen sichtbaren Dock-Bereich eingebetteten Formulars (§7.12) stehen eingerückt unter
+//! dem Dock-Bereich, mit absoluten Koordinaten im Fenster.
 //!
 //! Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt.
 
@@ -101,23 +103,7 @@ fn main() -> ExitCode {
     };
     form.render(&mut surface);
     if dump {
-        for n in form.nodes() {
-            let kind = match n.kind {
-                NodeKind::Background => "item",
-                NodeKind::Control => "control",
-            };
-            println!(
-                "{}{kind} {} „{}“ ({},{},{},{}){}",
-                "  ".repeat(n.depth),
-                if n.class.is_empty() { "-" } else { &n.class },
-                n.name.as_deref().unwrap_or(""),
-                n.rect.x,
-                n.rect.y,
-                n.rect.w,
-                n.rect.h,
-                if n.visible { "" } else { " unsichtbar" }
-            );
-        }
+        dump_rects(&form, 0);
     }
     let png = match surface.to_png() {
         Ok(p) => p,
@@ -132,4 +118,31 @@ fn main() -> ExitCode {
     }
     println!("{} {}×{} → {out}", form.name(), size.0, size.1);
     ExitCode::SUCCESS
+}
+
+/// Gibt die Rechtecke aller Objekte aus (Einrückung = Tiefe). Objekte eines in einen
+/// Dock-Bereich eingebetteten Formulars (§7.12) folgen eingerückt unter dem Dock-Bereich, mit
+/// absoluten Koordinaten im Fenster.
+fn dump_rects(form: &Form, indent: usize) {
+    for (i, n) in form.nodes().iter().enumerate() {
+        let kind = match n.kind {
+            NodeKind::Background => "item",
+            NodeKind::Control => "control",
+        };
+        println!(
+            "{}{kind} {} „{}“ ({},{},{},{}){}",
+            "  ".repeat(indent + n.depth),
+            if n.class.is_empty() { "-" } else { &n.class },
+            n.name.as_deref().unwrap_or(""),
+            n.rect.x,
+            n.rect.y,
+            n.rect.w,
+            n.rect.h,
+            if n.visible { "" } else { " unsichtbar" }
+        );
+        // eingebettetes Formular: seine Wurzel `layout` eine Ebene unter dem Dock-Bereich
+        if let Some(f) = form.docked_form(i).filter(|_| n.visible) {
+            dump_rects(f, indent + n.depth + 1);
+        }
+    }
 }

@@ -1345,3 +1345,44 @@ Vergleich nach 2f: Fantasy 0,063 %, Obsidian 0,235 %. EuphoriaLux_NY/Shine 58 %,
             Pandemic 920 statt 369 breit: Für die Höchstgröße bei mehreren Wurzelobjekten fehlte eine Regel.
 Spec:       skin-layout.md v0.9 §7.11 (Höchstgröße aus Kindern), §7.12 (eingebettete Formulare),
             Testfälle 16–19; skin-data-providers.md v0.6 §10; Antworten auf Rückfragen 52–54.
+
+2026-12-12 · Phase 5, Schritt 2g: skin-layout.md v0.9, Ruhezustand v0.6 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.9 §7.11, §7.12,
+            Testfälle 16–19; skin-data-providers.md v0.6 §10; skin-migration.md §4.6 für die
+            Form von AllowedForms) und docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine
+            Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl8 ab 0995e16.
+Lösung:     jam-skin-engine/form.rs:
+            - §7.11: Form::node_max_size berechnet die Höchstgröße je Objekt rekursiv: eigene
+              (SizeMaximal; Wunschgröße bei AllowResizeBy… = False), begrenzt durch sichtbare
+              Kinder quer zu ihrer Seite (laTop/laBottom → Breite, laLeft/laRight → Höhe,
+              laClient → beide plus Platz der Rand-Kinder), nie kleiner als die Wunschgröße.
+              Form::max_size = Höchstgröße der Wurzel `layout`. Die Übergangslösung zu
+              Rückfrage 52 und das Feld allow_resize entfallen.
+            - §7.12: LayoutDockSite lädt das Formular aus AllowedForms@default (Skin::resolve,
+              ohne Groß-/Kleinschreibung) und bettet es ein (Form::docked_form,
+              docked_form_names, is_embedded). Wunschgröße des Docks = Maximum aus eigener
+              und der Mindestgröße des Formulars. Layout im Rechteck des Dock-Bereichs (Rechtecke
+              absolut im Fenster), Zeichnen über dem Hintergrund des Docks, beschnitten auf
+              dessen Rechteck; unsichtbarer Dock → nichts. Zyklen werden mit Warnung übersprungen.
+            - data-providers v0.6 §10: <Formular>.Visible = 1 für Formulare in sichtbaren
+              Dock-Bereichen (über die Sichtbarkeit des Docks im Durchlauf) und im eingebetteten
+              Formular für den eigenen Namen.
+            examples/skin-render.rs: --dump-rects listet die Objekte eines eingebetteten
+            Formulars (ab seiner Wurzel `layout`) eingerückt unter dem sichtbaren Dock-Bereich,
+            mit absoluten Koordinaten im Hauptfenster.
+            Rückfragen 55–56 in rueckfragen.md.
+Tests-Anp.: tests/resources.rs initial_size: Eine feste Höhe an einem laTop-Objekt begrenzt
+            nach §7.11 die Formularhöhe nicht mehr. Der Fall verwendet jetzt laClient; ein
+            zusätzlicher Fall prüft, dass laTop die Höhe frei lässt.
+Abweichung: keine über Rückfragen 55–56 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, examples/skin-render.rs, tests/layout_v09.rs,
+            tests/resources.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v09.rs (8): Testfall 16 (300×600, B 300×550), Testfall 17 (400×320),
+            Ränder/Tiefe/unsichtbare Kinder, Testfall 18 (Farbe von F2 im Dock, Panel absolut,
+            kein eigenes Fenster), Dock mit Versatz und unsichtbarer Dock, Testfall 19 (120×80),
+            <Formular>.Visible im Haupt- und eingebetteten Formular, Zyklus.
+            jam-skin-engine 46 Tests, Workspace 253. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.

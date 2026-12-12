@@ -882,7 +882,17 @@ fn initial_size() {
     // ohne InitialSize: Mindestgröße
     let f = make(vec![], vec![prop("SizeMinimal", "100,100")]);
     assert_eq!(f.initial_size(), (100, 100));
-    // feste Höhe
+    // feste Höhe eines laClient-Objekts begrenzt die Formularhöhe (§7.11)
+    let f = make(
+        vec![prop("InitialSize", "300,300")],
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", "100,100"),
+            prop("AllowResizeByHeight", "False"),
+        ],
+    );
+    assert_eq!(f.initial_size(), (300, 100));
+    // laTop-Objekt: begrenzt nur die Breite, die Höhe bleibt frei (§7.11)
     let f = make(
         vec![prop("InitialSize", "300,300")],
         vec![
@@ -890,5 +900,5 @@ fn initial_size() {
             prop("AllowResizeByHeight", "False"),
         ],
     );
-    assert_eq!(f.initial_size(), (300, 100));
+    assert_eq!(f.initial_size(), (300, 300));
 }

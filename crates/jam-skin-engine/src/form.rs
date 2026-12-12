@@ -220,14 +220,25 @@ pub struct Form {
     providers: SkinProviders,
     /// Eigenschaften des Formulars im Schema (`skin/forms/form`).
     form_props: Vec<Element>,
-    /// `layout`-Attribute `AllowResizeByWidth`/`ByHeight`.
-    allow_resize: (bool, bool),
     /// Eingebaute Quellen (Vorgabe: Ruhezustand, `skin-data-providers.md` §10).
     pin_source: Arc<dyn PinSource>,
     /// Namen der Formulare (Schema und dieses Formular) für `<Formular>.Pin`.
     form_names: Vec<String>,
     /// Objekte anderer Formulare, die als Quelle gebraucht werden (§7.9).
     foreign: Vec<ForeignObject>,
+    /// In `LayoutDockSite`-Objekte eingebettete Formulare (§7.12).
+    docked: Vec<DockedForm>,
+    /// Dieses Formular ist in einen Dock-Bereich eingebettet und gilt als sichtbar
+    /// (`skin-data-providers.md` §10 v0.6).
+    embedded: bool,
+}
+
+/// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
+#[derive(Debug, Clone)]
+struct DockedForm {
+    /// Index des `LayoutDockSite`-Objekts.
+    node: usize,
+    form: Box<Form>,
 }
 
 /// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
@@ -302,10 +313,11 @@ impl Form {
             resources,
             providers,
             form_props,
-            allow_resize: (true, true),
             pin_source: Arc::new(RestState::default()),
             form_names,
             foreign: Vec::new(),
+            docked: Vec::new(),
+            embedded: false,
         };
         let layout = doc
             .roots
@@ -325,11 +337,6 @@ impl Form {
                 "„{name}“ hat weder `item` noch `control`"
             )));
         }
-        let la = |n: &str| layout.get_attr(n).and_then(props::parse_bool);
-        form.allow_resize = (
-            la("AllowResizeByWidth").unwrap_or(true),
-            la("AllowResizeByHeight").unwrap_or(true),
-        );
         let mut root_props = Element::new("properties");
         for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
             if let Some(v) = layout.get_attr(a) {
@@ -351,12 +358,72 @@ impl Form {
         form.preload_images(skin);
         form.refresh_bindings();
         visited.push(form.name.clone());
+        form.load_docked(skin, visited);
         if let Some(sc) = &schema {
             form.load_foreign(skin, sc, visited);
         }
         visited.pop();
         form.refresh_bindings();
         Ok(form)
+    }
+
+    /// Eingebettete Formulare (§7.12): Jedes `LayoutDockSite` zeigt das Formular, das in
+    /// `AllowedForms` als `default` steht (Name ohne Beachtung der Groß-/Kleinschreibung).
+    fn load_docked(&mut self, skin: &Skin, visited: &mut Vec<String>) {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            if n.kind != NodeKind::Background || !n.class.eq_ignore_ascii_case("LayoutDockSite") {
+                continue;
+            }
+            let label = n.name.clone().unwrap_or_else(|| n.class.clone());
+            // nur `default`; ohne `default` bleibt der Bereich leer [UNBESTÄTIGT, Rückfrage 55]
+            let Some(fname) = props::find(&n.properties, "AllowedForms")
+                .and_then(|p| p.get_attr("default"))
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if visited.iter().any(|v| stem(v) == stem(&fname)) {
+                self.warnings.push(format!(
+                    "„{label}“: Formular „{fname}“ wird bereits geladen (Zyklus), Dock-Bereich bleibt leer"
+                ));
+                continue;
+            }
+            match Form::load_with(skin, &fname, visited) {
+                Ok(mut f) => {
+                    f.embedded = true;
+                    f.refresh_bindings();
+                    self.warnings
+                        .extend(f.warnings.iter().map(|w| format!("{}: {w}", f.name)));
+                    self.docked.push(DockedForm {
+                        node: i,
+                        form: Box::new(f),
+                    });
+                }
+                Err(e) => self
+                    .warnings
+                    .push(format!("„{label}“: eingebettetes Formular: {e}")),
+            }
+        }
+    }
+
+    /// Das in Objekt `i` (`LayoutDockSite`) eingebettete Formular (§7.12). Seine Rechtecke
+    /// sind nach [`Form::layout`] absolut im Fenster dieses Formulars.
+    pub fn docked_form(&self, i: usize) -> Option<&Form> {
+        self.docked.iter().find(|d| d.node == i).map(|d| &*d.form)
+    }
+
+    /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
+    pub fn docked_form_names(&self) -> Vec<&str> {
+        self.docked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// Ist dieses Formular in einen Dock-Bereich eingebettet?
+    pub fn is_embedded(&self) -> bool {
+        self.embedded
     }
 
     /// Quellen in anderen Formularen (§7.9): Werden Objekte gebraucht, die es hier nicht gibt,
@@ -432,6 +499,11 @@ impl Form {
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(source))
             || self.local_index(source).is_some()
+            || (pin.eq_ignore_ascii_case("Visible")
+                && self.docked.iter().any(|d| {
+                    jam_skin_format::strip_extension(&d.form.name)
+                        .eq_ignore_ascii_case(jam_skin_format::strip_extension(source))
+                }))
     }
 
     fn local_index(&self, source: &str) -> Option<usize> {
@@ -524,6 +596,19 @@ impl Form {
         }
         if let Some(v) = self.pin_source.builtin(source, pin) {
             return Some(v);
+        }
+        // §7.12, `skin-data-providers.md` §10 v0.6: Formulare in sichtbaren Dock-Bereichen
+        // (und ein eingebettetes Formular selbst) gelten als sichtbar
+        if pin.eq_ignore_ascii_case("Visible") {
+            let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+            let shown = (self.embedded && stem(&self.name) == stem(source))
+                || self
+                    .docked
+                    .iter()
+                    .any(|d| snapshot[d.node] && stem(&d.form.name) == stem(source));
+            if shown {
+                return Some(ExprValue::Int(1));
+            }
         }
         if self
             .form_names
@@ -738,34 +823,93 @@ impl Form {
         (fit(w, min.0, max.0), fit(h, min.1, max.1))
     }
 
-    /// Höchstgröße je Richtung (`None` = unbegrenzt): `SizeMaximal` der Wurzel; bei
-    /// `AllowResizeBy… = False` (Wurzel oder `layout`) die Mindestgröße [UNBESTÄTIGT,
-    /// Rückfrage 41].
+    /// Höchstgröße des Formulars je Richtung (`None` = unbegrenzt): Höchstgröße des
+    /// Wurzel-Containers `layout` nach §7.11 (v0.9), nie kleiner als die Mindestgröße.
     pub fn max_size(&self) -> (Option<u32>, Option<u32>) {
         let min = self.min_size();
-        // Wurzel ist `layout` (§7.8); bei genau einem Objekt oberster Ebene gelten dessen
-        // SizeMaximal und AllowResizeBy… wie bis v0.7 [UNBESTÄTIGT, Rückfrage 52]
-        let mut bg = self.nodes[0].background.unwrap_or_default();
-        if let [only] = self.nodes[0].items[..] {
-            let c = self.nodes[only].background.unwrap_or_default();
-            bg.size_max = c.size_max;
-            bg.allow_width &= c.allow_width;
-            bg.allow_height &= c.allow_height;
-        }
-        let mx = bg.size_max.unwrap_or((0, 0));
-        let pick = |allow: bool, m: i32, lo: u32| {
+        let (mw, mh) = self.node_max_size(0);
+        let fit = |m: Option<i32>, lo: u32| m.map(|v| (v.max(0) as u32).clamp(lo, MAX_FORM_SIZE));
+        (fit(mw, min.0), fit(mh, min.1))
+    }
+
+    /// Höchstgröße eines Hintergrundobjekts je Richtung (§7.11): eigene (`SizeMaximal`;
+    /// Wunschgröße bei `AllowResizeBy… = False`), begrenzt durch die sichtbaren Kinder quer zu
+    /// ihrer Seite; nie kleiner als die Wunschgröße. Gilt rekursiv für den ganzen Baum
+    /// [UNBESTÄTIGT].
+    pub fn node_max_size(&self, i: usize) -> (Option<i32>, Option<i32>) {
+        let bg = self.nodes[i].background.unwrap_or_default();
+        let pref = self.preferred_size(i);
+        let own = |allow: bool, m: Option<i32>, p: i32| {
             if !allow {
-                Some(lo)
-            } else if m > 0 {
-                Some((m as u32).max(lo))
+                Some(p)
             } else {
-                None
+                m.filter(|&v| v > 0)
             }
         };
-        (
-            pick(self.allow_resize.0 && bg.allow_width, mx.0, min.0),
-            pick(self.allow_resize.1 && bg.allow_height, mx.1, min.1),
-        )
+        let mut w = own(bg.allow_width, bg.size_max.map(|s| s.0), pref.0);
+        let mut h = own(bg.allow_height, bg.size_max.map(|s| s.1), pref.1);
+        let lim = |cur: &mut Option<i32>, v: Option<i32>| {
+            if let Some(v) = v {
+                *cur = Some(cur.map_or(v, |c| c.min(v)));
+            }
+        };
+        let items: Vec<usize> = self
+            .visible_items(i)
+            .into_iter()
+            .filter(|&c| !self.nodes[c].background.unwrap_or_default().auto_hide)
+            .collect();
+        if self.is_tabbed_group(i) {
+            // die aktive Seite bekommt das ganze Rechteck (§7.6), sie begrenzt beide Richtungen
+            if let Some(&c) = items.first() {
+                let (cw, ch) = self.node_max_size(c);
+                lim(&mut w, cw);
+                lim(&mut h, ch);
+            }
+        } else {
+            // Platz der Rand-Kinder je Richtung (wie §2.3)
+            let (mut edge_w, mut edge_h) = (0, 0);
+            let mut clients = Vec::new();
+            for &c in &items {
+                let cbg = self.nodes[c].background.unwrap_or_default();
+                let [ml, mt, mr, mb] = cbg.margins;
+                let (cw, ch) = self.node_max_size(c);
+                let (pw, ph) = self.outer_size(c);
+                match cbg.alignment {
+                    Alignment::Top | Alignment::Bottom => {
+                        edge_h += ph;
+                        lim(&mut w, cw.map(|v| v + ml + mr));
+                    }
+                    Alignment::Left | Alignment::Right => {
+                        edge_w += pw;
+                        lim(&mut h, ch.map(|v| v + mt + mb));
+                    }
+                    Alignment::Client => clients.push((c, cbg.margins, cw, ch)),
+                }
+            }
+            // Client-Kinder: quer zur LayoutDirection begrenzt jedes, in LayoutDirection die
+            // Summe, sofern alle begrenzt sind [UNBESTÄTIGT, Rückfrage 56]
+            let horizontal = self.client_direction(i) == LayoutDirection::Horizontal;
+            let mut along: Option<i32> = Some(0);
+            for &(_, [ml, mt, mr, mb], cw, ch) in &clients {
+                let ow = cw.map(|v| v + ml + mr);
+                let oh = ch.map(|v| v + mt + mb);
+                let (a, across) = if horizontal { (ow, oh) } else { (oh, ow) };
+                along = along.zip(a).map(|(s, v)| s + v);
+                if horizontal {
+                    lim(&mut h, across.map(|v| v + edge_h));
+                } else {
+                    lim(&mut w, across.map(|v| v + edge_w));
+                }
+            }
+            if !clients.is_empty() {
+                if horizontal {
+                    lim(&mut w, along.map(|v| v + edge_w));
+                } else {
+                    lim(&mut h, along.map(|v| v + edge_h));
+                }
+            }
+        }
+        (w.map(|v| v.max(pref.0)), h.map(|v| v.max(pref.1)))
     }
 
     /// Name des Formulars (Ressourcenname).
@@ -1032,7 +1176,14 @@ impl Form {
         let bg = n.background.unwrap_or_default();
         let tex = self.image_size(i);
         let min = bg.size_min.unwrap_or((0, 0));
-        let (cw, ch) = self.children_size(i);
+        let (mut cw, mut ch) = self.children_size(i);
+        // Dock-Bereich: mindestens die Mindestgröße des eingebetteten Formulars
+        // (§7.12 [UNBESTÄTIGT])
+        if let Some(f) = self.docked_form(i) {
+            let (fw, fh) = f.min_size();
+            cw = cw.max(fw as i32);
+            ch = ch.max(fh as i32);
+        }
         (
             min.0.max(tex.0).max(cw).max(0),
             min.1.max(tex.1).max(ch).max(0),
@@ -1113,14 +1264,33 @@ impl Form {
             size.0.min(MAX_FORM_SIZE) as i32,
             size.1.min(MAX_FORM_SIZE) as i32,
         );
+        self.layout_in(Rect::new(0, 0, w, h));
+    }
+
+    /// Layout mit dem Wurzel-Rechteck `root` (eingebettete Formulare: Rechteck des
+    /// Dock-Bereichs, §7.12), danach die eingebetteten Formulare.
+    fn layout_in(&mut self, root: Rect) {
+        let (w, h) = (root.w, root.h);
         self.refresh_bindings();
+        let mut stable = false;
         for _ in 0..MAX_LAYOUT_PASSES {
-            self.layout_node(0, Rect::new(0, 0, w, h));
+            self.layout_node(0, root);
             let mut changed = self.apply_auto_hide();
             changed |= self.update_visibility();
             if !changed {
-                return;
+                stable = true;
+                break;
             }
+        }
+        for k in 0..self.docked.len() {
+            let n = &self.nodes[self.docked[k].node];
+            if n.visible {
+                let rect = n.rect;
+                self.docked[k].form.layout_in(rect);
+            }
+        }
+        if stable {
+            return;
         }
         let msg = format!(
             "Layout {w}×{h}: Sichtbarkeit nach {MAX_LAYOUT_PASSES} Durchläufen nicht stabil"
@@ -1340,6 +1510,11 @@ impl Form {
                     None => draw_skin_image(s, img, frame, n.rect, clip),
                 }
             }
+        }
+        // §7.12: eingebettetes Formular über dem Hintergrund des Dock-Bereichs, auf dessen
+        // Rechteck beschnitten (eigenes Fenster)
+        if let Some(f) = self.docked_form(i) {
+            f.render_node(0, s, &clip.intersect(&n.rect));
         }
         let child_clip = if n.clip_children {
             clip.intersect(&n.rect)
