@@ -16,7 +16,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-object-model.md` (+ `-katalog.md`) | Struktur: Objekte, Eigenschaften, Platzierung, Bindings, Provider; Katalog aller Klassen/Quellen | v0.1 (2026-12-11), Verhalten offen |
 | `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`), Makroliste, BB-Codes | v0.2 (2026-12-12) |
 | `skin-data-providers.md` (+ `-katalog.md`) | Datenprovider (prv…), Aktionen (ac…), Dienste, Wertfluss, Button-Zustände; Katalog aller Pins | v0.1 (2026-12-12) |
-| `skin-migration.md` | Umwandlung alter Skins (ACS2/3/4) ins ACS5-Modell: Kompatibilitätsstufen, Namen, Klassen, Farben, FramesPerState | v0.1 (2026-12-12), Stufe 1 offen |
+| `skin-migration.md` | Umwandlung alter Skins (ACS2/3/4) ins ACS5-Modell: Kompatibilitätsstufen, Namen, Klassen, Farben, FramesPerState | v0.2 (2026-12-12), Stufe 1 offen |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.2 (2026-12-12) |
 | `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.1 (2026-12-12), Aufrufzeitpunkte offen |

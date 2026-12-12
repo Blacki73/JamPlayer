@@ -6,7 +6,7 @@ wird. Das gilt beim Laden in der Skin-Engine und beim Schreiben einer ACS5-Datei
 `skin-image-formats.md` und `skin-script.md`. Diese Spec behandelt die **Inhalte**: Namen,
 Dokumente, Eigenschaften und Kompatibilitätsstufe.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27)
 
 ## Quellen
 - 23 alte Skins der Stichprobe (lokal, nicht eingecheckt; Erlaubnis wie in
@@ -162,11 +162,22 @@ neu = (A << 24) | (r << 16) | (g << 8) | b
 | Ort | alt | neu | Fälle |
 |---|---|---|---|
 | Binding-Quelle | `prvSleepTime` | `prvScheduler` (Pins unverändert: `Time`, `Flashing`) | 72 |
-| Binding-Pin an `Playlist`/`PlaylistTabs*` | `SourcePin="Scrolling"` | `SourcePin="Viewport"` | 16 |
+| jede Binding-Verknüpfung | `SourcePin="Scrolling"` | `SourcePin="Viewport"`, ohne Bedingung an Quelle oder Klasse (v0.2) | 28 |
 | `SpectrumDisplay` | `PeakSegmentation` | `PeakColumnsSegmentation` (Wert gleich) | 22 |
-| `SpectrumDisplay` | `PopupMenu` | entfällt | 22 |
-| `LayoutDockSite` | `ControlName` | `AllowedForms` (Wert gleich, zusätzlich `default`) | 4 |
+| `SpectrumDisplay` | `PopupMenu` | entfällt, **nur Stufe 2**; bei Stufe 4 bleibt es (140 Fälle) (v0.2) | 22 |
+| `LayoutDockSite` | `ControlName = X` | `AllowedForms`, genaue Form siehe unten (v0.2) | 4 |
 | Font-`Shadow` | `ColorAlpha` | entfällt, geht in `Color` auf (§4.5) | 155 |
+
+**`AllowedForms` (v0.2):** Aus `<property name="ControlName" value="X"/>` wird
+```
+<property name="AllowedForms" value="X" default="X">
+	<form name="X"/>
+</property>
+```
+Das Kindelement `form` ist nötig. Gegenprobe: Ohne das Kindelement wendet AIMP den Skin zwar an,
+die Playlist wird aber nicht in das Hauptfenster eingedockt, sondern erscheint als eigenes
+Fenster. `default` nennt vermutlich das Formular, das beim ersten Start angedockt wird
+[UNBESTÄTIGT].
 
 ### 4.7 Schema-Dokument
 Beobachtet bei Stufe 2 und 4:
@@ -190,6 +201,18 @@ Beobachtet bei Stufe 2 und 4:
 - `StyleFilterBox/StyleButton`: `TextColor*` → `ColorText*` (`Hover`, `Pressed`, `Disabled`).
   `StyleTreeListBackground`, `StyleTreeListCheckBox` und `StyleTreeListContent` werden zu einem
   `StyleTreeList` zusammengefasst [UNBESTÄTIGT: Abbildung im Einzelnen].
+- **`misc` (v0.2):** Hat das Schema keinen Abschnitt `misc`, ergänzt AIMP am Ende von
+  `properties` (bei allen 11 Proben der Stufen 2 und 4):
+  ```
+  <misc>
+  	<property name="FloatArrow" value="FloatArrow"/>
+  	<property name="FloatArrowVert" value="FloatArrowVert"/>
+  	<property name="TrayIcons" value="TrayIcons"/>
+  </misc>
+  ```
+  JamPlayer schreibt nur die Einträge, deren Ressource im Skin vorhanden ist (Vergleich ohne
+  Endung und ohne Groß-/Kleinschreibung; `trayicons.bmp` zählt). AIMP schreibt alle drei, auch
+  wenn ein Bild fehlt (Snow Pie ohne `FloatArrowVert`); dann greift ein AIMP-eigenes Bild (§6).
 - Stufe 2: Formulare erhalten `RegisterInMenu = True`. `Placement` erhält
   `PreventExceedScreenEdges="1"`. Playlist-`Resources`: `Skin` → `Background`, `SkinMarks` →
   `ItemMarks`, `SkinSwitches` → `ItemSwitches`, dazu Farb- und Schriftlisten. Neu sind die
@@ -252,6 +275,27 @@ sind Teil des Objektmodells und erlaubt.
   `skin-legacy-aimp2.md`, Quelle `main.ini` und die erzeugten Dokumente als Daten. Bis dahin
   gilt: Die Engine lädt Stufe-1-Skins nicht und meldet „Skin der AIMP2-Generation, noch nicht
   unterstützt“. `--write-acs5` lehnt sie mit derselben Meldung ab (Exit-Code 3).
+
+## 7a. Antworten auf Rückfragen 22–27 (v0.2)
+- **22:** siehe §4.6. Jede Verknüpfung mit `SourcePin="Scrolling"` wird umbenannt. In keiner
+  AIMP-Ausgabe kommt `Scrolling` noch vor.
+- **23:** siehe §4.6, `AllowedForms` mit `default` und Kindelement `form`.
+- **24:** Die Übergangslösung gilt. Bildsätze bleiben unverändert.
+- **25:** Die Übergangslösung gilt. `RegisterInMenu` und `PreventExceedScreenEdges` sind
+  Vorgaben nach §6.2 und werden nicht ergänzt. `AllowColoration` und `ID=""` werden nur ergänzt,
+  wenn sie fehlen.
+- **26:** Die Übergangslösung gilt.
+- **27:** `.ini` und `.txt` kommen in Stufe 2/4 nicht vor, in den Proben nur bei Stufe 1.
+  Weglassen mit Warnung bleibt die Regel. BMP wird in allen Stufen Typ 5.
+
+## 7b. Gegenprobe v0.1 (2026-12-12)
+- `--write-acs5` mit EuphoriaLux_NY (ACS4) und Umwandlung nach v0.1: AIMP wendet den Skin ohne
+  Fehlermeldung an. Das Hauptfenster stimmt im Bildschirmfoto mit der AIMP-eigenen Umwandlung
+  überein.
+- Abweichung: Die Playlist erscheint als eigenes Fenster statt eingedockt. Ursache ist
+  `AllowedForms` (§4.6).
+- Vergleich der Dokumente mit der AIMP-Umwandlung: Es bleiben nur die Punkte, die v0.2 regelt,
+  dazu die ausdrücklich nicht übernommenen Vorgaben (§6) und die [UNBESTÄTIGT]-Listen-Stile.
 
 ## 8. Offene Punkte
 - §1 Wirkung von `CompatibilityMode` auf das Zeichnen, außer `ClipChildren` (§4.2).

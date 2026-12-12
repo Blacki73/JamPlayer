@@ -830,3 +830,23 @@ Tests:      tests/migrate.rs: Testfälle 1 (Namen/Sortierung/Verweise, ACS4-Date
             synthetischer ACS4-Datei → ACS5 mit CompatibilityMode 4, Rundreise fehlerfrei; ACS3 A
             → Exit-Code 3. make ci grün. make skin-compat nicht ausgeführt. BUGS.md gelesen;
             keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Gegenprobe Umwandlung v0.1, Spec skin-migration.md v0.2 · Rolle Spec-Team
+----------------------------------------------------------------------
+Lösung:     d7f0b64 per Fast-Forward übernommen. make skin-compat: Prüfung 28 ok, Rundreise
+            28 ok.
+Gegenprobe: skin-dump --write-acs5 auf EuphoriaLux_NY (ACS4), Datei in AIMP angewendet.
+            - Kein Fehler mehr, das Hauptfenster wird korrekt dargestellt.
+            - Abweichung: Die Playlist wird nicht eingedockt.
+            Die Dokumente habe ich mit der AIMP-eigenen Umwandlung verglichen; dafür wurden
+            die AIMP-Ausgaben nach spec-ref/aimpconv/ verschoben (gitignored). Ursache ist
+            AllowedForms ohne Kindelement form. Weitere Abweichungen: SourcePin Scrolling →
+            Viewport gilt ohne Bedingung; SpectrumDisplay.PopupMenu entfällt nur bei Stufe 2;
+            Schema-Abschnitt misc fehlt.
+            → skin-migration.md v0.2, Rückfragen 22–27 dort in §7a beantwortet.
+Hinweis:    Mein Auftrag an das Implementierungs-Team erlaubte fälschlich, fremde Skins zu
+            lesen. Das Team hat das zu Recht abgelehnt; die Vorgabe aus PROCESS.md gilt
+            unverändert.
+Offen:      Umsetzung v0.2; danach Gegenprobe mit EuphoriaLux_NY (ACS4) und Obsidian AIO
+            (ACS3 B). BUGS.md gelesen; keine neuen Fehler.
