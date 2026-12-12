@@ -373,6 +373,21 @@ impl Form {
             }
             next.push(result.unwrap_or(n.static_visible) && !n.auto_hidden);
         }
+        // LayoutTabbedGroup (§7.6): nur das erste sichtbare Kind bleibt sichtbar
+        for (g, n) in self.nodes.iter().enumerate() {
+            if !self.is_tabbed_group(g) {
+                continue;
+            }
+            let mut active = false;
+            for &c in &n.items {
+                if next[c] {
+                    if active {
+                        next[c] = false;
+                    }
+                    active = true;
+                }
+            }
+        }
         let mut changed = false;
         for (n, v) in self.nodes.iter_mut().zip(next) {
             changed |= n.visible != v;
@@ -750,6 +765,12 @@ impl Form {
         }
     }
 
+    /// Ist Objekt `i` eine `LayoutTabbedGroup` (§7.6)?
+    fn is_tabbed_group(&self, i: usize) -> bool {
+        let n = &self.nodes[i];
+        n.kind == NodeKind::Background && n.class.eq_ignore_ascii_case("LayoutTabbedGroup")
+    }
+
     /// Wunschgröße eines Hintergrundobjekts (§2.3 v0.4): je Richtung das Maximum aus der
     /// eigenen Vorgabe (`SizeMinimal`, mindestens die Größe eines Einzelbilds der `Texture`)
     /// und dem Platzbedarf der sichtbaren Kinder. `SizeMaximal` verkleinert die Wunschgröße
@@ -769,6 +790,13 @@ impl Form {
     /// Platzbedarf der sichtbaren Hintergrund-Kinder (§2.3 v0.4): von innen nach außen, also in
     /// umgekehrter Reihenfolge von §2.2 Schritt 2. Objekte mit `AutoHide` zählen nicht (§7.5).
     fn children_size(&self, i: usize) -> (i32, i32) {
+        if self.is_tabbed_group(i) {
+            // Platzbedarf der aktiven Seite (§7.6 [UNBESTÄTIGT]); ohne Ränder, wie im Layout
+            return self
+                .visible_items(i)
+                .first()
+                .map_or((0, 0), |&c| self.preferred_size(c));
+        }
         let mut items: Vec<usize> = self
             .visible_items(i)
             .into_iter()
@@ -852,6 +880,15 @@ impl Form {
 
     fn layout_node(&mut self, i: usize, rect: Rect) {
         self.nodes[i].rect = rect;
+        if self.is_tabbed_group(i) {
+            // aktive Seite bekommt das ganze Innenrechteck, unabhängig von Alignment (§7.6);
+            // Ränder und Min/Max der Seite wirken nicht [UNBESTÄTIGT, Rückfrage 49]
+            if let Some(&c) = self.visible_items(i).first() {
+                self.layout_node(c, rect);
+            }
+            self.layout_controls(i);
+            return;
+        }
         let mut items = self.visible_items(i);
         sort_for_layout(&self.nodes, &mut items);
         let mut r = rect;

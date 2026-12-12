@@ -1,5 +1,6 @@
-//! `docs/spec/skin-layout.md` v0.4: Platzbedarf der Kinder (§2.3, Testfall 8), `AutoHide` und
-//! Bindings zwischen Objekten mit iterativem Ablauf (§7.5, Testfall 9). Alle Daten synthetisch.
+//! `docs/spec/skin-layout.md` v0.4/v0.5: Platzbedarf der Kinder (§2.3, Testfall 8), `AutoHide`
+//! und Bindings zwischen Objekten mit iterativem Ablauf (§7.5, Testfall 9), `LayoutTabbedGroup`
+//! (§7.6, Testfall 10). Alle Daten synthetisch.
 
 use jam_render::Rect;
 use jam_skin_engine::{Form, MAX_LAYOUT_PASSES};
@@ -331,4 +332,110 @@ fn object_binding_chain_before_layout() {
     let f = form(root, vec![]);
     assert!(!visible(&f, "P") && !visible(&f, "Q") && visible(&f, "R"));
     assert_eq!(f.min_size(), (11, 11));
+}
+
+fn tabbed(mut group: Element) -> Element {
+    group.attributes[0].1 = "LayoutTabbedGroup".into();
+    group
+}
+
+/// Testfall 10 (v0.5 §7.6): nur die erste sichtbare Seite, über das ganze Innenrechteck.
+#[test]
+fn case10_tabbed_group() {
+    let page = |name: &str, color: &str, align: &str, extra: Vec<Element>| {
+        item(
+            name,
+            &[
+                ("SizeMinimal", "50,50"),
+                ("Color", color),
+                ("Alignment", align),
+            ],
+            vec![],
+            extra,
+        )
+    };
+    let build = |first_binding: bool| {
+        // Binding auf ein unsichtbares Objekt: Value = 0
+        let extra = if first_binding {
+            vec![vis_binding("Off", "")]
+        } else {
+            vec![]
+        };
+        let root = item(
+            "Root",
+            &[],
+            vec![
+                leaf("Off", &[("Visible", "False")]),
+                tabbed(item(
+                    "G",
+                    &[("Alignment", "laClient")],
+                    vec![
+                        page("P1", "-65536", "laTop", extra),
+                        page("P2", "-16711936", "laLeft", vec![]),
+                        page("P3", "-16776961", "laClient", vec![]),
+                    ],
+                    vec![],
+                )),
+            ],
+            vec![],
+        );
+        form(root, vec![])
+    };
+    let mut f = build(false);
+    assert!(f.warnings().is_empty(), "{:?}", f.warnings());
+    assert!(visible(&f, "P1") && !visible(&f, "P2") && !visible(&f, "P3"));
+    // Platzbedarf der Gruppe = der der aktiven Seite
+    assert_eq!(f.min_size(), (50, 50));
+    f.layout((300, 100));
+    assert_eq!(rect(&f, "G"), Rect::new(0, 0, 300, 100));
+    assert_eq!(rect(&f, "P1"), Rect::new(0, 0, 300, 100));
+    let mut s = jam_render::Surface::new(300, 100).unwrap();
+    f.render(&mut s);
+    for (x, y) in [(0, 0), (150, 50), (299, 99)] {
+        assert_eq!(s.pixel(x, y), Some([0, 0, 255, 255]), "nur P1 (rot)");
+    }
+    // erstes Kind per Binding unsichtbar: zweites Kind
+    let mut f = build(true);
+    assert!(!visible(&f, "P1") && visible(&f, "P2") && !visible(&f, "P3"));
+    f.layout((300, 100));
+    assert_eq!(rect(&f, "P2"), Rect::new(0, 0, 300, 100));
+    let mut s = jam_render::Surface::new(300, 100).unwrap();
+    f.render(&mut s);
+    assert_eq!(s.pixel(150, 50), Some([0, 255, 0, 255]), "nur P2 (grün)");
+    assert_eq!(s.pixel(299, 99), Some([0, 255, 0, 255]));
+}
+
+/// §7.6: Visibility der inaktiven Seiten liefert 0 (Quelle für andere Objekte).
+#[test]
+fn tabbed_group_inactive_pages_report_zero() {
+    let root = item(
+        "Root",
+        &[],
+        vec![
+            tabbed(item(
+                "G",
+                &[("SizeMinimal", "10,10")],
+                vec![leaf("A", &[]), leaf("B", &[])],
+                vec![],
+            )),
+            item(
+                "ShowsB",
+                &[("SizeMinimal", "0,5")],
+                vec![],
+                vec![vis_binding("B", "")],
+            ),
+            item(
+                "ShowsA",
+                &[("SizeMinimal", "0,7")],
+                vec![],
+                vec![vis_binding("A", "")],
+            ),
+        ],
+        vec![],
+    );
+    let mut f = form(root, vec![]);
+    assert!(!visible(&f, "ShowsB") && visible(&f, "ShowsA"));
+    f.layout((20, 20));
+    assert!(!visible(&f, "ShowsB") && visible(&f, "ShowsA"));
+    assert_eq!(f.min_size(), (10, 17));
 }

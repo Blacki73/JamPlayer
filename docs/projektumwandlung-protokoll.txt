@@ -1183,3 +1183,25 @@ Vergleich:  Obsidian 54 % → 41 %, Bliss 4K 79 % → 77 %, M5 85 % → 83 %. Fa
             statt 491 breit: Die Seiten einer LayoutTabbedGroup wurden nebeneinander gelegt.
 Quellen:    Hilfe layout_tabbedgroup (sinngemäß); AIMP-Foto zeigt nur die erste Seite.
 Spec:       skin-layout.md v0.5 (§7.6, Testfall 10).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2c: LayoutTabbedGroup (skin-layout.md v0.5 §7.6) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.5 §7.6) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine Referenzbilder; Testdaten
+            synthetisch.
+Branch:     phase-5-skin-engine-impl4 ab 759f532.
+Lösung:     jam-skin-engine/form.rs: In jeder Auswertung der Sichtbarkeit bleibt in einer
+            LayoutTabbedGroup nur das erste Kind sichtbar, das nach §7.2/§7.5 sichtbar ist
+            (Dokumentreihenfolge). Die übrigen sind unsichtbar, ihr Pin Visibility liefert 0.
+            Die aktive Seite bekommt im Layout das ganze Rechteck der Gruppe, unabhängig von
+            Alignment. Der Platzbedarf der Gruppe ist die Wunschgröße der aktiven Seite.
+            Rückfrage 49 in rueckfragen.md.
+Abweichung: keine über Rückfrage 49 hinaus; Animation/AnimationTime ohne Wirkung (wie §7.6).
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/layout_v04.rs), rueckfragen.md,
+            Protokoll.
+Tests:      Testfall 10 (300×100, nur erste Seite rot über die volle Fläche; erstes Kind per
+            Binding unsichtbar → zweites, grün) und Visibility inaktiver Seiten als Quelle (0).
+            jam-skin-engine 30 Tests, Workspace 237. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.
