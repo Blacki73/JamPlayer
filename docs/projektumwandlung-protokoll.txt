@@ -718,3 +718,13 @@ Tests:      tests/roundtrip.rs (5 Tests): ACS5 mit allen Typen inkl. unbekanntem
             make skin-compat nicht ausgeführt (Spec-Team). BUGS.md gelesen; keine neuen Fehler.
 Hinweis:    Spec v1.3 (skin-image-formats.md §4.3) benennt draw als Flags + Streckmodus; das
             Modell heißt noch Draw { mode, option } (inhaltlich gleich, Umbenennung offen).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Verifikation Rundreise (Abnahmekriterium) · Rolle Spec-Team
+----------------------------------------------------------------------
+Lösung:     56ee686 per Fast-Forward übernommen. make skin-compat über 28 Skins (26 Katalog,
+            2 mitgelieferte AIMP-Skins): Prüfung 28 ok, Rundreise 28 ok. Dazu skin-dump
+            --roundtrip auf zwei mit dem Skin Editor erzeugten ACS5: inhaltsgleich, mit festem
+            Schlüssel bytegleich. Abnahmekriterium Phase 4 (PLAN.md) damit erfüllt; offen ist
+            noch die Gegenprobe, ob AIMP von JamPlayer geschriebene ACS5 lädt.
+Tests:      make skin-compat, skin-dump --roundtrip, make ci.
