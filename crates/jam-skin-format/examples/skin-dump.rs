@@ -1,8 +1,10 @@
 //! `skin-dump <datei> [--verify] [--roundtrip] [--write-acs5 <ausgabe>]`: zeigt Format, Info,
 //! Ressourcen und Warnungen einer Skin-Datei.
 //!
-//! Mit `--write-acs5 <ausgabe>` wird der gelesene Skin (jedes Format) mit zufälligem Schlüssel als
-//! ACS5 geschrieben; weggelassene Ressourcen (ohne ACS5-Typ) werden als Warnung ausgegeben.
+//! Mit `--write-acs5 <ausgabe>` wird der gelesene Skin nach `docs/spec/skin-migration.md`
+//! umgewandelt (`jam_skin_format::migrate`) und mit zufälligem Schlüssel als ACS5 geschrieben;
+//! Warnungen der Umwandlung und weggelassene Ressourcen (ohne ACS5-Typ) werden ausgegeben.
+//! Skins der Stufe 1 (ACS2, ACS3 Variante A) werden mit Exit-Code 3 abgelehnt.
 //!
 //! Mit `--verify` wird zusätzlich jede Ressource nach ihrem Format geparst (Bild, XML, Skript,
 //! BMP, Bildsatz) und eine Zusammenfassung je Art ausgegeben. Fehler einer Ressource brechen die
@@ -14,21 +16,33 @@
 //! gemeldet, sind aber kein Fehler (siehe `jam_skin_format::roundtrip`).
 //!
 //! Exit-Code 0 = alles in Ordnung, 1 = Lesefehler, fehlerhafte Ressourcen oder Abweichung bei der
-//! Rundreise, 2 = Aufruffehler.
+//! Rundreise, 2 = Aufruffehler, 3 = Stufe 1 (`--write-acs5`) nicht unterstützt.
 
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use jam_skin_format::image::{decode_bmp, read_image_with_warnings};
+use jam_skin_format::migrate::{migrate_skin, STAGE1_MESSAGE};
 use jam_skin_format::script::read_program;
 use jam_skin_format::xml::{read_any, ImageSet};
 use jam_skin_format::{
-    read_skin, roundtrip, write_acs5_with_random_key, DataFormat, Error, Resource, ResourceKind,
-    Skin,
+    compatibility_mode_of, read_skin, roundtrip, write_acs5_with_random_key, DataFormat, Error,
+    Resource, ResourceKind, Skin,
 };
 
+const USAGE: &str = "\
+Aufruf: skin-dump <datei> [--verify] [--roundtrip] [--write-acs5 <ausgabe>]
+
+  --verify               jede Ressource nach ihrem Format prüfen
+  --roundtrip            Rundreise ACS5 → ACS5 → ACS5 prüfen
+  --write-acs5 <ausgabe> Skin umwandeln (skin-migration.md) und mit zufälligem Schlüssel
+                         als ACS5 schreiben; Skins der Stufe 1 (ACS2, ACS3 A): Exit-Code 3
+  -h, --help             diese Hilfe
+
+Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt";
+
 fn usage() -> ExitCode {
-    eprintln!("Aufruf: skin-dump <datei> [--verify] [--roundtrip] [--write-acs5 <ausgabe>]");
+    eprintln!("{USAGE}");
     ExitCode::from(2)
 }
 
@@ -99,7 +113,10 @@ fn main() -> ExitCode {
                 Some(out) if write_to.is_none() => write_to = Some(out.clone()),
                 _ => return usage(),
             },
-            "-h" | "--help" => return usage(),
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
             p if path.is_none() => path = Some(p.to_owned()),
             _ => return usage(),
         }
@@ -124,6 +141,10 @@ fn main() -> ExitCode {
     let skin = &loaded.skin;
     println!("Datei:   {path}");
     println!("Format:  {}", skin.format);
+    match skin.compatibility_mode {
+        Some(m) => println!("Stufe:   CompatibilityMode {m}"),
+        None => println!("Stufe:   nativ (ohne CompatibilityMode)"),
+    }
     match &skin.info {
         Some(i) => {
             println!("Name:    {}", i.name);
@@ -188,6 +209,21 @@ fn main() -> ExitCode {
         println!("  nicht geprüft (Schrift/Sprache/sonstig): {unchecked}");
     }
     if let Some(out) = &write_to {
+        if compatibility_mode_of(skin.format) == Some(1) {
+            println!("ACS5 schreiben: {STAGE1_MESSAGE}");
+            return ExitCode::from(3);
+        }
+        let migrated = match migrate_skin(skin) {
+            Ok(m) => m,
+            Err(e) => {
+                println!("Umwandlung: Fehler: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        for w in &migrated.warnings {
+            println!("Warnung (Umwandlung): {w}");
+        }
+        let skin = &migrated.skin;
         // Zufälliger Schlüssel wie im Skin-Editor (Spec ACS5 §6).
         match write_acs5_with_random_key(skin) {
             Ok(written) => {

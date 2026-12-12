@@ -312,12 +312,14 @@ pub struct FrameValues {
     pub values: Vec<u8>,
 }
 
-/// `ifam`: zwei 32-Bit-Werte pro Einzelbild (Codes oder ARGB-Farben, [UNBESTÄTIGT]).
+/// `ifam`: `u8 A, u32 n, n × (u32 X, u32 Y)` (`skin-migration.md` §5). Pro Einzelbild ein Code
+/// (0 = durchsichtig/leer, 1 = teilweise durchsichtig, 2 = deckend) oder bei einfarbigen
+/// Einzelbildern die Farbe als ARGB. Nur Hinweis; wird beim Neuschreiben bytegleich erhalten.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FrameColors {
     /// Feld A.
     pub a: u8,
-    /// Feld B.
+    /// Feld n (Anzahl Einzelbilder, wie gespeichert).
     pub b: u32,
     /// n Paare (X, Y).
     pub entries: Vec<(u32, u32)>,
@@ -339,19 +341,43 @@ pub struct RawChunk {
     pub data: Vec<u8>,
 }
 
-/// Felder der alten Formate ohne geklärte Bedeutung (Spec §5).
+/// Felder der alten Formate, deren Bedeutung (noch) nicht ganz geklärt ist (Spec §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct LegacyHeader {
     /// Byte 16.
     pub byte16: u8,
     /// Byte 17 (vermutlich wie `fram` A).
     pub byte17: u8,
-    /// Byte 22.
-    pub byte22: u8,
-    /// Byte 23.
-    pub byte23: u8,
+    /// Byte 22: bei 1 gibt Byte 23 die Anzahl der Zustandsbilder an (`skin-migration.md` §4.3);
+    /// weitere Werte (0, 2) ohne geklärte Bedeutung.
+    pub state_frames_flag: u8,
+    /// Byte 23: Anzahl der Zustandsbilder, wenn Byte 22 = 1; danach folgen weitere Einzelbilder
+    /// (vermutlich Blinkbilder, [UNBESTÄTIGT]).
+    pub state_frames: u8,
     /// Byte 61.
     pub byte61: u8,
+}
+
+impl LegacyHeader {
+    /// Anzahl der Zustandsbilder m: Byte 23, wenn Byte 22 = 1, sonst n (`skin-migration.md` §4.3).
+    pub fn state_image_count(&self, frame_count: u32) -> u32 {
+        if self.state_frames_flag == 1 {
+            u32::from(self.state_frames)
+        } else {
+            frame_count
+        }
+    }
+
+    /// `FramesPerState` für Button/Switch nach `skin-migration.md` §4.3: 3, wenn m > 3,
+    /// m durch 3 und nicht durch 4 teilbar ist, sonst 4 ([UNBESTÄTIGT als allgemeine Regel]).
+    pub fn frames_per_state(&self, frame_count: u32) -> u32 {
+        let m = self.state_image_count(frame_count);
+        if m > 3 && m % 3 == 0 && m % 4 != 0 {
+            3
+        } else {
+            4
+        }
+    }
 }
 
 /// Gemeinsames Bildmodell.

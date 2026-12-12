@@ -99,8 +99,8 @@ pub(super) fn read(
         legacy: Some(LegacyHeader {
             byte16,
             byte17,
-            byte22,
-            byte23,
+            state_frames_flag: byte22,
+            state_frames: byte23,
             byte61,
         }),
         extra_chunks: Vec::new(),

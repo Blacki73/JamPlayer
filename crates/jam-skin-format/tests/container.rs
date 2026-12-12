@@ -550,6 +550,9 @@ fn old_container_converts_to_acs5() {
     let l = read_skin(&acs3_file(Variant::B, 1, Some(&info), 0, &zlib(&arc))).unwrap();
     let mut s = l.skin.clone();
     s.format = ContainerFormat::Acs5;
+    // ohne Schema-Dokument: beim Wiederlesen keine Stufe
+    assert_eq!(s.compatibility_mode, Some(2));
+    s.compatibility_mode = None;
     let out = write_acs5(&s, &KEY).unwrap();
     assert!(out.warnings.is_empty());
     let back = read_skin(&out.data).unwrap();

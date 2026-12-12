@@ -1,0 +1,612 @@
+//! Umwandlung alter Skins (ACS3 Variante B, ACS4) in das ACS5-Modell.
+//!
+//! Grundlage: `docs/spec/skin-migration.md` v0.1. Umgesetzt sind §1 (Kompatibilitätsstufe), §2
+//! (Namen ohne Endung, Typen, Sortierung, Verweise), §3 (Dokumente als Text-XML), §4.1–§4.7
+//! (Regeln für Layout- und Schema-Dokumente, ohne die [UNBESTÄTIGT]-Teile) und §5 (Bilder nach
+//! ACLIMG32). AIMP-eigene Ergänzungen und Vorgabewerte (§6) werden **nicht** eingefügt.
+//!
+//! Stufe 1 (ACS2, ACS3 Variante A) wird abgelehnt ([`STAGE1_MESSAGE`], §7).
+
+use std::collections::HashMap;
+
+use crate::container::{
+    compatibility_mode_of, eq_ci, sniff, strip_extension, ContainerFormat, DataFormat, Resource,
+    ResourceKind, Skin,
+};
+use crate::error::{Error, Result, Warning};
+use crate::image::{read_image, write_aclimg32, ImageFormat, LegacyHeader};
+use crate::xml::{read_any, write_text_xml_fragment, Element};
+
+/// Meldung für Skins der Stufe 1 (`skin-migration.md` §7).
+pub const STAGE1_MESSAGE: &str = "Skin der AIMP2-Generation, noch nicht unterstützt";
+
+/// Ergebnis der Umwandlung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Migrated {
+    /// Umgewandelter Skin (Format ACS5, `compatibility_mode` = Stufe der Quelle).
+    pub skin: Skin,
+    /// Nicht fatale Auffälligkeiten (z. B. nicht lesbare Dokumente, doppelte Namen).
+    pub warnings: Vec<Warning>,
+}
+
+/// TColor `0x00BBGGRR` → ARGB `0xAARRGGBB` (`skin-migration.md` §4.5).
+pub fn tcolor_to_argb(tcolor: u32, alpha: u8) -> u32 {
+    let r = tcolor & 0xFF;
+    let g = (tcolor >> 8) & 0xFF;
+    let b = (tcolor >> 16) & 0xFF;
+    (u32::from(alpha) << 24) | (r << 16) | (g << 8) | b
+}
+
+/// Liest einen Farbwert (vorzeichenlos oder vorzeichenbehaftet, modulo 2³²) und meldet, ob er als
+/// `TColor` gilt (0 ≤ Wert < 2²⁴). `None` = keine Ganzzahl.
+pub fn parse_color(value: &str) -> Option<(u32, bool)> {
+    let v: i64 = value.trim().parse().ok()?;
+    if !(-(1i64 << 31)..(1i64 << 32)).contains(&v) {
+        return None;
+    }
+    Some((v as u32, (0..(1i64 << 24)).contains(&v)))
+}
+
+/// Wandelt einen `TColor`-Wert in ARGB um; ARGB-Werte und Nicht-Zahlen bleiben (`None`).
+/// `signed` wählt die Schreibweise (§4.5).
+fn convert_color(value: &str, alpha: u8, signed: bool) -> Option<String> {
+    let (c, is_tcolor) = parse_color(value)?;
+    if !is_tcolor {
+        return None;
+    }
+    let argb = tcolor_to_argb(c, alpha);
+    Some(if signed {
+        (argb as i32).to_string()
+    } else {
+        argb.to_string()
+    })
+}
+
+/// Eigenschaften eines Bildes, die für die Regeln gebraucht werden.
+#[derive(Debug, Clone, Copy)]
+struct ImageInfo {
+    frame_count: u32,
+    legacy: Option<LegacyHeader>,
+}
+
+struct Ctx<'a> {
+    stage: u8,
+    skin: &'a Skin,
+    /// Originalname (klein) → Bildinfo.
+    images: HashMap<String, ImageInfo>,
+    /// Objektname (klein) → Klasse (vor der Umwandlung).
+    classes: HashMap<String, String>,
+    /// Originalname (klein) → Name ohne Endung, nur wo verschieden.
+    refs: HashMap<String, String>,
+    warnings: Vec<Warning>,
+    resource: String,
+}
+
+impl Ctx<'_> {
+    fn image(&self, reference: &str) -> Option<ImageInfo> {
+        let r = self.skin.resolve(Some(ResourceKind::Image), reference)?;
+        self.images.get(&r.name.to_lowercase()).copied()
+    }
+
+    fn warn(&mut self, msg: impl Into<String>) {
+        let w = Warning::new(Some(&self.resource), msg);
+        self.warnings.push(w);
+    }
+}
+
+/// Wandelt einen Skin der Stufe 2 oder 4 in das ACS5-Modell um (`skin-migration.md` §2–§5).
+///
+/// ACS5-Skins werden unverändert zurückgegeben. Stufe 1 ergibt
+/// [`Error::Unsupported`] mit [`STAGE1_MESSAGE`].
+pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
+    let stage = match compatibility_mode_of(skin.format) {
+        None => {
+            return Ok(Migrated {
+                skin: skin.clone(),
+                warnings: Vec::new(),
+            })
+        }
+        Some(1) => return Err(Error::Unsupported(STAGE1_MESSAGE.into())),
+        Some(s) => s,
+    };
+    let mut ctx = Ctx {
+        stage,
+        skin,
+        images: HashMap::new(),
+        classes: HashMap::new(),
+        refs: HashMap::new(),
+        warnings: Vec::new(),
+        resource: String::new(),
+    };
+    for r in &skin.resources {
+        let stem = strip_extension(&r.name);
+        if stem != r.name {
+            ctx.refs.insert(r.name.to_lowercase(), stem.to_owned());
+        }
+        if r.kind == ResourceKind::Image {
+            if let Ok(img) = read_image(&r.data) {
+                ctx.images.insert(
+                    r.name.to_lowercase(),
+                    ImageInfo {
+                        frame_count: img.frame_count(),
+                        legacy: img.legacy,
+                    },
+                );
+            }
+        }
+    }
+    // Dokumente lesen (Typ 3); nicht lesbare bleiben unverändert.
+    let mut docs: Vec<Option<Vec<Element>>> = Vec::with_capacity(skin.resources.len());
+    for r in &skin.resources {
+        if r.kind != ResourceKind::Layout {
+            docs.push(None);
+            continue;
+        }
+        match read_any(&r.data) {
+            Ok((_, doc)) => {
+                for root in &doc.roots {
+                    collect_classes(root, &mut ctx.classes);
+                }
+                docs.push(Some(doc.roots));
+            }
+            Err(e) => {
+                ctx.warnings.push(Warning::new(
+                    Some(&r.name),
+                    format!("Dokument nicht lesbar, unverändert übernommen: {e}"),
+                ));
+                docs.push(None);
+            }
+        }
+    }
+
+    let mut schema_seen = false;
+    let mut out: Vec<Resource> = Vec::with_capacity(skin.resources.len());
+    for (r, doc) in skin.resources.iter().zip(docs) {
+        ctx.resource = r.name.clone();
+        let kind = match r.kind {
+            ResourceKind::Unclassified
+                if sniff(&r.data) == DataFormat::Bmp || r.name.to_lowercase().ends_with(".bmp") =>
+            {
+                ResourceKind::Bitmap
+            }
+            k => k,
+        };
+        let name = strip_extension(&r.name).to_owned();
+        let data = match (kind, doc) {
+            (ResourceKind::Layout, Some(mut roots)) => {
+                for root in &mut roots {
+                    if root.name == "skin" {
+                        schema_seen = true;
+                        migrate_schema_root(root, &mut ctx);
+                    }
+                    walk(root, &mut ctx);
+                }
+                write_text_xml_fragment(&roots).into_bytes()
+            }
+            (ResourceKind::Image, _) => convert_image(r, &mut ctx),
+            _ => r.data.clone(),
+        };
+        if out.iter().any(|o| o.kind == kind && eq_ci(&o.name, &name)) {
+            ctx.warn(format!(
+                "Name „{name}“ nach Entfernen der Endung doppelt, Ressource weggelassen"
+            ));
+            continue;
+        }
+        out.push(Resource { kind, name, data });
+    }
+    if !schema_seen {
+        ctx.resource.clear();
+        ctx.warnings.push(Warning::new(
+            None,
+            "kein Schema-Dokument (Wurzel `skin`), CompatibilityMode nicht vermerkt",
+        ));
+    }
+    // Nach Typ sortieren, innerhalb eines Typs Reihenfolge der Quelle (§2).
+    out.sort_by_key(|r| r.kind.code().map_or(256, u16::from));
+    Ok(Migrated {
+        skin: Skin {
+            format: ContainerFormat::Acs5,
+            compatibility_mode: Some(stage),
+            info: skin.info.clone(),
+            resources: out,
+        },
+        warnings: ctx.warnings,
+    })
+}
+
+/// ASEIMG32/MySknImg → ACLIMG32 (`skin-image-formats.md` §6); ACLIMG32 bleibt bytegleich.
+fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
+    match sniff(&r.data) {
+        DataFormat::Aseimg32 | DataFormat::MySknImg => {}
+        _ => return r.data.clone(),
+    }
+    let converted = read_image(&r.data).and_then(|img| {
+        debug_assert!(img.source != ImageFormat::Aclimg32);
+        write_aclimg32(&img.to_aclimg32())
+    });
+    match converted {
+        Ok(d) => d,
+        Err(e) => {
+            ctx.warn(format!(
+                "Bild nicht umwandelbar, unverändert übernommen: {e}"
+            ));
+            r.data.clone()
+        }
+    }
+}
+
+fn collect_classes(el: &Element, map: &mut HashMap<String, String>) {
+    if let (Some(n), Some(c)) = (el.get_attr("name"), el.get_attr("class")) {
+        map.entry(n.to_lowercase()).or_insert_with(|| c.to_owned());
+    }
+    for c in &el.children {
+        collect_classes(c, map);
+    }
+}
+
+fn is(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+fn prop_name(el: &Element) -> Option<&str> {
+    (el.name == "property")
+        .then(|| el.get_attr("name"))
+        .flatten()
+}
+
+fn set_attr(el: &mut Element, name: &str, value: impl Into<String>) {
+    let value = value.into();
+    match el.attributes.iter_mut().find(|(k, _)| k == name) {
+        Some((_, v)) => *v = value,
+        None => el.attributes.push((name.to_owned(), value)),
+    }
+}
+
+fn add_attr_if_missing(el: &mut Element, name: &str, value: &str) {
+    if el.get_attr(name).is_none() {
+        el.attributes.push((name.to_owned(), value.to_owned()));
+    }
+}
+
+fn rename_attr_value(el: &mut Element, attr: &str, new: &str) {
+    if let Some((_, v)) = el.attributes.iter_mut().find(|(k, _)| k == attr) {
+        *v = new.to_owned();
+    }
+}
+
+fn new_prop(name: &str, value: &str) -> Element {
+    Element::new("property")
+        .attr("name", name)
+        .attr("value", value)
+}
+
+/// Index des Unterelements `property` mit diesem Namen (ohne Groß-/Kleinschreibung).
+fn find_prop(parent: &Element, name: &str) -> Option<usize> {
+    parent
+        .children
+        .iter()
+        .position(|c| prop_name(c).is_some_and(|n| is(n, name)))
+}
+
+/// `properties`-Kind eines Objekts (wird bei Bedarf vorn angelegt).
+fn properties_mut(obj: &mut Element) -> &mut Element {
+    let i = match obj.children.iter().position(|c| c.name == "properties") {
+        Some(i) => i,
+        None => {
+            obj.children.insert(0, Element::new("properties"));
+            0
+        }
+    };
+    &mut obj.children[i]
+}
+
+fn properties(obj: &Element) -> Option<&Element> {
+    obj.children.iter().find(|c| c.name == "properties")
+}
+
+fn prop_value<'a>(obj: &'a Element, name: &str) -> Option<&'a str> {
+    let props = properties(obj)?;
+    props.children[find_prop(props, name)?].get_attr("value")
+}
+
+fn has_prop(obj: &Element, name: &str) -> bool {
+    properties(obj).is_some_and(|p| find_prop(p, name).is_some())
+}
+
+/// Benennt eine Eigenschaft um (falls vorhanden und das Ziel noch fehlt).
+fn rename_prop(props: &mut Element, old: &str, new: &str) {
+    if find_prop(props, new).is_some() {
+        return;
+    }
+    if let Some(i) = find_prop(props, old) {
+        set_attr(&mut props.children[i], "name", new);
+    }
+}
+
+/// Wandelt den `value` einer Eigenschaft um (TColor → ARGB, vorzeichenbehaftet).
+fn convert_prop_color(props: &mut Element, name: &str) {
+    if let Some(i) = find_prop(props, name) {
+        let p = &mut props.children[i];
+        if let Some(v) = p
+            .get_attr("value")
+            .and_then(|v| convert_color(v, 255, true))
+        {
+            set_attr(p, "value", v);
+        }
+    }
+}
+
+fn walk(el: &mut Element, ctx: &mut Ctx<'_>) {
+    // Verweise ohne Endung (§2): nur Werte, die genau einem Ressourcennamen mit Endung entsprechen.
+    for (k, v) in &mut el.attributes {
+        if k == "name" || k == "class" {
+            continue;
+        }
+        if let Some(s) = ctx.refs.get(&v.to_lowercase()) {
+            *v = s.clone();
+        }
+    }
+    if let Some(t) = &mut el.text {
+        if let Some(s) = ctx.refs.get(&t.to_lowercase()) {
+            *t = s.clone();
+        }
+    }
+    if el.name == "localizations" {
+        if let Some((_, v)) = el.attributes.iter_mut().find(|(k, _)| k == "default") {
+            *v = strip_extension(v).to_owned();
+        }
+    }
+    if el.name == "link" {
+        migrate_link(el, ctx);
+    }
+    if let Some(name) = prop_name(el).map(str::to_owned) {
+        if is(&name, "Shadow") {
+            migrate_shadow(el);
+        } else if is(&name, "Resources") {
+            convert_prop_color(el, "BackgroundColor");
+            if ctx.stage == 2 {
+                rename_prop(el, "Skin", "Background");
+                rename_prop(el, "SkinMarks", "ItemMarks");
+                rename_prop(el, "SkinSwitches", "ItemSwitches");
+            }
+        }
+    }
+    if matches!(el.name.as_str(), "item" | "control") && el.get_attr("class").is_some() {
+        migrate_object(el, ctx);
+    }
+    for c in &mut el.children {
+        walk(c, ctx);
+    }
+}
+
+/// §4.6: Binding-Quelle `prvSleepTime` → `prvScheduler`; `SourcePin="Scrolling"` →
+/// `"Viewport"`, wenn die Quelle ein Objekt der Klasse `Playlist` oder `PlaylistTabs*` ist.
+fn migrate_link(el: &mut Element, ctx: &Ctx<'_>) {
+    let Some(src) = el.get_attr("Source").map(str::to_owned) else {
+        return;
+    };
+    let (head, tail) = match src.split_once('.') {
+        Some((h, t)) => (h, Some(t)),
+        None => (src.as_str(), None),
+    };
+    if is(head, "prvSleepTime") {
+        let new = match tail {
+            Some(t) => format!("prvScheduler.{t}"),
+            None => "prvScheduler".to_owned(),
+        };
+        rename_attr_value(el, "Source", &new);
+    }
+    if el.get_attr("SourcePin").is_some_and(|p| is(p, "Scrolling")) {
+        let class = ctx.classes.get(&src.to_lowercase()).map(String::as_str);
+        if class.is_some_and(|c| is(c, "Playlist") || c.starts_with("PlaylistTabs")) {
+            rename_attr_value(el, "SourcePin", "Viewport");
+        }
+    }
+}
+
+/// §4.5: Font-`Shadow`: `Color` mit Alpha aus `ColorAlpha` (danach entfällt `ColorAlpha`),
+/// vorzeichenlose Schreibweise.
+fn migrate_shadow(shadow: &mut Element) {
+    let last = |c: &Element, n: &str| {
+        prop_name(c).is_some_and(|p| is(p.rsplit('.').next().unwrap_or(p), n))
+    };
+    let alpha_idx = shadow.children.iter().position(|c| last(c, "ColorAlpha"));
+    let Some(color_idx) = shadow.children.iter().position(|c| last(c, "Color")) else {
+        return;
+    };
+    let alpha = alpha_idx
+        .and_then(|i| shadow.children[i].get_attr("value"))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map_or(255, |a| a.min(255) as u8);
+    let color = &mut shadow.children[color_idx];
+    if let Some(v) = color
+        .get_attr("value")
+        .and_then(|v| convert_color(v, alpha, false))
+    {
+        set_attr(color, "value", v);
+    }
+    if let Some(i) = alpha_idx {
+        shadow.children.remove(i);
+    }
+}
+
+const LAYOUT_CLASSES: [&str; 7] = [
+    "LayoutContainer",
+    "LayoutTexture",
+    "LayoutItem",
+    "LayoutTabbedGroup",
+    "LayoutScrollView",
+    "LayoutSplitView",
+    "LayoutDockSite",
+];
+
+fn migrate_object(obj: &mut Element, ctx: &mut Ctx<'_>) {
+    let class = obj.get_attr("class").unwrap_or_default().to_owned();
+    let c = class.as_str();
+
+    // §4.2 Schreibfehler `ClipChildrens`
+    if has_prop(obj, "ClipChildrens") {
+        rename_prop(properties_mut(obj), "ClipChildrens", "ClipChildren");
+    }
+    // §4.6 / §4.5 klassenbezogen
+    if is(c, "SpectrumDisplay") && properties(obj).is_some() {
+        let p = properties_mut(obj);
+        rename_prop(p, "PeakSegmentation", "PeakColumnsSegmentation");
+        if let Some(i) = find_prop(p, "PopupMenu") {
+            p.children.remove(i);
+        }
+        convert_prop_color(p, "Color");
+        convert_prop_color(p, "PeakColor");
+    }
+    if is(c, "EqualizerDisplay") && properties(obj).is_some() {
+        let p = properties_mut(obj);
+        convert_prop_color(p, "ColorCurve");
+        convert_prop_color(p, "ColorPreamp");
+    }
+    if is(c, "LayoutDockSite") && has_prop(obj, "ControlName") {
+        rename_prop(properties_mut(obj), "ControlName", "AllowedForms");
+    }
+    // §4.3 FramesPerState (nur Stufe 2)
+    if ctx.stage == 2 && (is(c, "Button") || is(c, "Switch")) && !has_prop(obj, "FramesPerState") {
+        match prop_value(obj, "Skin").map(|s| (s.to_owned(), ctx.image(s))) {
+            Some((
+                _,
+                Some(ImageInfo {
+                    frame_count,
+                    legacy: Some(h),
+                }),
+            )) => {
+                let v = h.frames_per_state(frame_count).to_string();
+                properties_mut(obj)
+                    .children
+                    .push(new_prop("FramesPerState", &v));
+            }
+            Some((s, None)) => ctx.warn(format!(
+                "{c}: Bild „{s}“ nicht gefunden, FramesPerState nicht ergänzt"
+            )),
+            _ => {}
+        }
+    }
+    // §4.4 Zusatzattribute an `Skin` (nur Stufe 2)
+    if ctx.stage == 2 {
+        let extra: &[(&str, &str)] = match prop_value(obj, "Skin").and_then(|s| ctx.image(s)) {
+            Some(i) if is(c, "CoverArtDisplay") && i.frame_count == 3 => {
+                &[("CoverFrame", "2"), ("MaskFrame", "3"), ("MaskMode", "1")]
+            }
+            Some(i) if (is(c, "RunningLine") || is(c, "VisualDisplay")) && i.frame_count == 2 => {
+                &[("CoverFrame", "1")]
+            }
+            _ => &[],
+        };
+        if !extra.is_empty() {
+            let p = properties_mut(obj);
+            if let Some(i) = find_prop(p, "Skin") {
+                for (k, v) in extra {
+                    add_attr_if_missing(&mut p.children[i], k, v);
+                }
+            }
+        }
+    }
+    // §4.1 Klassen
+    let new_class = if is(c, "SliderHorizontal") || is(c, "SliderVertical") {
+        Some(if has_player_state_link(obj) {
+            "SeekBar"
+        } else {
+            "Slider"
+        })
+    } else if is(c, "ScrollBarHorizontal") || is(c, "ScrollBarVertical") {
+        Some("ScrollBar")
+    } else if is(c, "PlaylistTabs") {
+        Some("TabControl")
+    } else {
+        None
+    };
+    if let Some(nc) = new_class {
+        set_attr(obj, "class", nc);
+        let lower = c.to_ascii_lowercase();
+        let orientation = if lower.ends_with("horizontal") {
+            Some("oHorizontal")
+        } else if lower.ends_with("vertical") {
+            Some("oVertical")
+        } else {
+            None
+        };
+        let p = properties_mut(obj);
+        if let Some(o) = orientation {
+            if find_prop(p, "Orientation").is_none() {
+                p.children.push(new_prop("Orientation", o));
+            }
+        }
+        if nc == "TabControl" {
+            let i = match find_prop(p, "Bindings") {
+                Some(i) => i,
+                None => {
+                    p.children
+                        .push(Element::new("property").attr("name", "Bindings"));
+                    p.children.len() - 1
+                }
+            };
+            p.children[i].children.push(
+                Element::new("link")
+                    .attr("Source", "prvPlaylistManager")
+                    .attr("SourcePin", "Action")
+                    .attr("TargetPin", "Action"),
+            );
+        }
+    }
+    // §4.2 ClipChildren
+    if LAYOUT_CLASSES.iter().any(|l| is(c, l)) && !has_prop(obj, "ClipChildren") {
+        properties_mut(obj)
+            .children
+            .push(new_prop("ClipChildren", "True"));
+    }
+}
+
+/// Hat das Objekt eine Binding-Verknüpfung mit der Quelle `prvPlayerState` (§4.1)?
+fn has_player_state_link(obj: &Element) -> bool {
+    let Some(p) = properties(obj) else {
+        return false;
+    };
+    let Some(i) = find_prop(p, "Bindings") else {
+        return false;
+    };
+    p.children[i].children_named("link").any(|l| {
+        l.get_attr("Source").is_some_and(|s| {
+            let head = s.split('.').next().unwrap_or(s);
+            is(head, "prvPlayerState")
+        })
+    })
+}
+
+/// §4.7: Wurzel des Schema-Dokuments, Menü- und Filter-Stil-Umbenennungen.
+fn migrate_schema_root(root: &mut Element, ctx: &mut Ctx<'_>) {
+    set_attr(root, "CompatibilityMode", ctx.stage.to_string());
+    if ctx.stage == 2 {
+        add_attr_if_missing(root, "AllowColoration", "1");
+        add_attr_if_missing(root, "ID", "");
+    }
+    schema_renames(root);
+}
+
+fn schema_renames(el: &mut Element) {
+    let is_menu = is(&el.name, "menu") || prop_name(el).is_some_and(|n| is(n, "menu"));
+    if is_menu {
+        rename_prop(el, "TextureScrollBar", "TextureListScrollBar");
+        rename_prop(el, "TextureScrollBarThumb", "TextureListScrollBarThumb");
+    }
+    if prop_name(el).is_some_and(|n| is(n, "StyleFilterBox")) {
+        if let Some(i) = find_prop(el, "StyleButton") {
+            let b = &mut el.children[i];
+            for suffix in ["", "Hover", "Pressed", "Disabled"] {
+                rename_prop(
+                    b,
+                    &format!("TextColor{suffix}"),
+                    &format!("ColorText{suffix}"),
+                );
+            }
+        }
+    }
+    for c in &mut el.children {
+        schema_renames(c);
+    }
+}

@@ -7,6 +7,7 @@
 //! - [`image`]: `ACLIMG32`, `ASEIMG32`, `MySknImg` → [`image::SkinImage`]; Einzelbilder,
 //!   9-Slice, Umwandlung und Schreiben als `ACLIMG32`; BMP-Vorschau.
 //! - [`xml`]: Text-XML, `BXML`, `SXML` → [`xml::Element`]; Schreiben SXML/Text-XML; `imageSet`.
+//! - [`migrate`]: Umwandlung alter Skins (ACS3 B, ACS4) in das ACS5-Modell.
 //! - [`script`]: `FSXMLBIN` lesen/schreiben, typisierter Syntaxbaum mit Ausdrucksbäumen.
 //!
 //! Alle Leser sind gegen fehlerhafte Eingaben abgesichert: keine Panik, keine großen
@@ -32,14 +33,15 @@ mod bytes;
 pub mod container;
 mod error;
 pub mod image;
+pub mod migrate;
 pub mod script;
 pub mod xml;
 mod zlib;
 
 pub use container::{
-    classify, detect_format, random_key, read_skin, roundtrip, sniff, write_acs5,
-    write_acs5_with_random_key, Acs5Output, ContainerFormat, DataFormat, LoadedSkin, Resource,
-    ResourceKind, RoundTripReport, Skin, SkinInfo,
+    classify, compatibility_mode_of, detect_format, random_key, read_skin, roundtrip, sniff,
+    strip_extension, write_acs5, write_acs5_with_random_key, Acs5Output, ContainerFormat,
+    DataFormat, LoadedSkin, Resource, ResourceKind, RoundTripReport, Skin, SkinInfo,
 };
 pub use error::{Error, Result, Warning};
 

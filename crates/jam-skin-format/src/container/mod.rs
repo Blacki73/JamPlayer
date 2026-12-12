@@ -57,6 +57,8 @@ pub enum ResourceKind {
     Layout,
     /// Typ 4: Schrift (TrueType).
     Font,
+    /// Typ 5: Windows-Bitmap (BMP), z. B. aus umgewandelten ACS3-Skins (`skin-migration.md` §2).
+    Bitmap,
     /// Typ 6: Sprachdatei (UTF-16LE mit BOM).
     Language,
     /// Typ 7: Skript (`FSXMLBIN`).
@@ -76,6 +78,7 @@ impl ResourceKind {
             2 => ResourceKind::ImageSet,
             3 => ResourceKind::Layout,
             4 => ResourceKind::Font,
+            5 => ResourceKind::Bitmap,
             6 => ResourceKind::Language,
             7 => ResourceKind::Script,
             c => ResourceKind::Unknown(c),
@@ -89,6 +92,7 @@ impl ResourceKind {
             ResourceKind::ImageSet => Some(2),
             ResourceKind::Layout => Some(3),
             ResourceKind::Font => Some(4),
+            ResourceKind::Bitmap => Some(5),
             ResourceKind::Language => Some(6),
             ResourceKind::Script => Some(7),
             ResourceKind::Unknown(c) => Some(c),
@@ -103,6 +107,7 @@ impl ResourceKind {
             ResourceKind::ImageSet => "Bildsatz".into(),
             ResourceKind::Layout => "Layout".into(),
             ResourceKind::Font => "Schrift".into(),
+            ResourceKind::Bitmap => "BMP".into(),
             ResourceKind::Language => "Sprache".into(),
             ResourceKind::Script => "Skript".into(),
             ResourceKind::Unknown(c) => format!("Typ {c}"),
@@ -236,6 +241,9 @@ impl Resource {
 pub struct Skin {
     /// Herkunftsformat.
     pub format: ContainerFormat,
+    /// Kompatibilitätsstufe (`skin-migration.md` §1): 1 = ACS2/ACS3 A, 2 = ACS3 B, 4 = ACS4;
+    /// bei ACS5 aus dem Attribut `CompatibilityMode` des Schema-Dokuments, `None` = nativ.
+    pub compatibility_mode: Option<u8>,
     /// Info-Block, falls vorhanden.
     pub info: Option<SkinInfo>,
     /// Ressourcen in Dateireihenfolge.
@@ -247,6 +255,7 @@ impl Skin {
     pub fn new(info: Option<SkinInfo>) -> Self {
         Skin {
             format: ContainerFormat::Acs5,
+            compatibility_mode: None,
             info,
             resources: Vec::new(),
         }
@@ -270,6 +279,30 @@ impl Skin {
         self.resources.iter().filter(move |r| eq_ci(&r.name, name))
     }
 
+    /// Löst einen Verweis auf eine Ressource auf (`skin-migration.md` §2, Vorschlag): zuerst
+    /// exakt, dann ohne Groß-/Kleinschreibung, dann beide Seiten ohne Dateiendung
+    /// ([`strip_extension`]). `kind = None` = beliebige Art.
+    pub fn resolve(&self, kind: Option<ResourceKind>, reference: &str) -> Option<&Resource> {
+        let ok = |r: &&Resource| kind.is_none_or(|k| r.kind == k);
+        let reference_stem = strip_extension(reference);
+        self.resources
+            .iter()
+            .filter(ok)
+            .find(|r| r.name == reference)
+            .or_else(|| {
+                self.resources
+                    .iter()
+                    .filter(ok)
+                    .find(|r| eq_ci(&r.name, reference))
+            })
+            .or_else(|| {
+                self.resources
+                    .iter()
+                    .filter(ok)
+                    .find(|r| eq_ci(strip_extension(&r.name), reference_stem))
+            })
+    }
+
     /// Erste Ressource mit diesem Namen (exakter Treffer bevorzugt).
     pub fn get_by_name<'a>(&'a self, name: &'a str) -> Option<&'a Resource> {
         self.resources
@@ -279,8 +312,59 @@ impl Skin {
     }
 }
 
+/// Dateiendungen, die beim Umwandeln aus Ressourcennamen entfernt werden
+/// (`skin-migration.md` §2).
+pub const STRIPPED_EXTENSIONS: [&str; 8] = [
+    "xml", "img", "myimg", "imgset", "script", "lng", "ttf", "bmp",
+];
+
+/// Name ohne Dateiendung aus [`STRIPPED_EXTENSIONS`] (Groß-/Kleinschreibung der Endung egal);
+/// andere Namen bleiben unverändert. `X.Skin.img` → `X.Skin`.
+pub fn strip_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, ext))
+            if !stem.is_empty()
+                && STRIPPED_EXTENSIONS
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(ext)) =>
+        {
+            stem
+        }
+        _ => name,
+    }
+}
+
+/// Kompatibilitätsstufe eines Ausgangsformats (`skin-migration.md` §1); `None` bei ACS5.
+pub fn compatibility_mode_of(format: ContainerFormat) -> Option<u8> {
+    match format {
+        ContainerFormat::Acs2 { .. } | ContainerFormat::Acs3A => Some(1),
+        ContainerFormat::Acs3B => Some(2),
+        ContainerFormat::Acs4 => Some(4),
+        ContainerFormat::Acs5 => None,
+    }
+}
+
+/// Liest `CompatibilityMode` aus dem Schema-Dokument (Typ 3, Wurzel `skin`); `None`, wenn es
+/// fehlt oder nicht lesbar ist.
+pub(crate) fn schema_compatibility_mode(resources: &[Resource]) -> Option<u8> {
+    resources
+        .iter()
+        .filter(|r| r.kind == ResourceKind::Layout)
+        .filter_map(|r| crate::xml::read_any(&r.data).ok())
+        .find_map(|(_, doc)| {
+            let root = doc.roots.into_iter().find(|e| e.name == "skin")?;
+            Some(
+                root.get_attr("CompatibilityMode")?
+                    .trim()
+                    .parse::<u8>()
+                    .ok(),
+            )
+        })
+        .flatten()
+}
+
 /// Vergleich ohne Beachtung der Groß-/Kleinschreibung (Unicode-Kleinschreibung).
-fn eq_ci(a: &str, b: &str) -> bool {
+pub(crate) fn eq_ci(a: &str, b: &str) -> bool {
     a.chars()
         .flat_map(char::to_lowercase)
         .eq(b.chars().flat_map(char::to_lowercase))

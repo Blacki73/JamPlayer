@@ -784,3 +784,49 @@ Hilfsmittel: Vergleichsskripte nur im Scratchpad. Die umgewandelten Dateien lieg
             spec-ref/own/ verschoben.
 Offen:      Umsetzung durch das Implementierungs-Team. Danach Gegenprobe (Testfall 5).
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: Umwandlung alter Skins (skin-migration.md v0.1) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-migration.md v0.1,
+            skin-object-model.md, skin-image-formats.md) und docs/cleanroom/rueckfragen.md.
+            Fremde Skins (testdata/thirdparty/) wurden NICHT gelesen; alle Testdaten synthetisch,
+            eigene Dateien nur unter target/.
+Zweck:      ACS3-B- und ACS4-Skins für --write-acs5 in das ACS5-Modell überführen, damit das
+            Spec-Team die Gegenprobe (Testfall 5) in der Referenzumgebung machen kann.
+Lösung:     - Neues Modul migrate: migrate_skin(&Skin) → Migrated { skin, warnings }.
+              §1 Stufe aus dem Format (ACS2/ACS3 A = 1 → Error::Unsupported mit
+              STAGE1_MESSAGE, ACS3 B = 2, ACS4 = 4, ACS5 unverändert); Skin.compatibility_mode
+              (ACS5: aus CompatibilityMode der Schema-Wurzel `skin`); CompatibilityMode wird
+              beim Umwandeln ins Schema geschrieben.
+              §2 Namen ohne Endung (strip_extension), BMP → Typ 5 (ResourceKind::Bitmap),
+              stabile Sortierung nach Typ, Verweise ohne Endung, Skin::resolve (exakt, ohne
+              Groß-/Kleinschreibung, ohne Endung); doppelte Namen → Warnung.
+              §3 Layout-/Schema-Dokumente als Text-XML (UTF-8, CR LF, Tabs); Bildsätze, Skripte,
+              Sprachdateien, Schriften, BMP bytegleich.
+              §4.1 Klassen inkl. SeekBar-Regel und TabControl-Link; §4.2 ClipChildren
+              (+ ClipChildrens); §4.3 FramesPerState aus ASEIMG32 Byte 22/23 (im Bildmodell
+              LegacyHeader.state_frames_flag/state_frames, frames_per_state); §4.4
+              CoverFrame/MaskFrame/MaskMode; §4.5 TColor → ARGB (Shadow mit ColorAlpha,
+              vorzeichenlos; SpectrumDisplay/EqualizerDisplay/Resources.BackgroundColor
+              vorzeichenbehaftet); §4.6 Umbenennungen; §4.7 Schema-Wurzel, Menü-Texturen,
+              StyleFilterBox/StyleButton, Playlist-Resources (Stufe 2).
+              Nicht umgesetzt: [UNBESTÄTIGT]-Teile (Listen-Stile, StyleTreeList) und alle
+              AIMP-Vorgaben/Ergänzungen (§6.2), auch RegisterInMenu/PreventExceedScreenEdges.
+              §5 ASEIMG32/MySknImg → ACLIMG32 mit fram/XDPI; ACLIMG32 (auch mit ifam) bytegleich.
+            - skin-dump: --write-acs5 nutzt migrate_skin, gibt Umwandlungswarnungen aus;
+              Stufe 1 → Meldung und Exit-Code 3. --help zeigt alle Optionen (stdout, Exit 0).
+              Ausgabe zeigt die Stufe.
+            API-Änderungen: Skin.compatibility_mode (neues Feld), ResourceKind::Bitmap,
+            LegacyHeader.byte22/byte23 umbenannt.
+            Rückfragen 22–27 in docs/cleanroom/rueckfragen.md.
+Komponent.: crates/jam-skin-format (src/migrate.rs neu, src/container/{mod,acs2,acs3,acs5}.rs,
+            src/image/{mod,legacy}.rs, src/lib.rs, examples/skin-dump.rs, tests/migrate.rs neu,
+            tests/container.rs), rueckfragen.md, Protokoll.
+Tests:      tests/migrate.rs: Testfälle 1 (Namen/Sortierung/Verweise, ACS4-Datei, Wiederlesen
+            mit Stufe), 2 (Klassen, ClipChildren, Umbenennungen), 3 (FramesPerState alle 7 Fälle,
+            Zusatzattribute, Stufe 4 ohne Ergänzung), 4 (Farben, Schema), 6 (Stufe 1),
+            7 (Bytegleichheit inkl. ifam), dazu Robustheit. skin-dump --write-acs5 auf eigener
+            synthetischer ACS4-Datei → ACS5 mit CompatibilityMode 4, Rundreise fehlerfrei; ACS3 A
+            → Exit-Code 3. make ci grün. make skin-compat nicht ausgeführt. BUGS.md gelesen;
+            keine neuen Fehler.

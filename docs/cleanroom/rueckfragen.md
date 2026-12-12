@@ -61,3 +61,14 @@ tragen den Vermerk „v1.1“.
 
 Kompatibilitätstest (`make skin-compat`, 2026-12-12, vor den Änderungen): 22 von 26 Proben
 fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
+
+## Rückfragen zu `skin-migration.md` v0.1 (2026-12-12)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 22 | 2026-12-12 | `skin-migration.md` §4.6 | `SourcePin="Scrolling"` → `"Viewport"` „an `Playlist`/`PlaylistTabs*`“: Ist die **Quelle** des Links ein solches Objekt gemeint oder das Objekt, das den Link enthält? | Umbenannt wird, wenn das Quellobjekt (Name aus `Source`, gesucht in allen Dokumenten des Skins) die Klasse `Playlist` oder `PlaylistTabs*` hat. |
+| 23 | 2026-12-12 | `skin-migration.md` §4.6 | `LayoutDockSite`: `ControlName` → `AllowedForms` „(Wert gleich, zusätzlich `default`)“. Was genau kommt hinzu (Listeneintrag, Attribut)? | Nur umbenannt, Wert unverändert; nichts ergänzt. |
+| 24 | 2026-12-12 | `skin-migration.md` §2 | Gelten „Verweise ohne Endung“ auch für Bildsätze (Typ 2, bleiben bytegleich) und für andere Attribute als `Skin`/`default`? | In Layout-/Schema-Dokumenten wird jeder Attributwert (außer `name`/`class`) und Text, der genau einem Ressourcennamen mit entfernbarer Endung entspricht, ohne Endung geschrieben; `localizations/@default` immer. Bildsätze bleiben unverändert; Auflösung tolerant (`Skin::resolve`). |
+| 25 | 2026-12-12 | `skin-migration.md` §4.7 | Sind `RegisterInMenu = True` und `PreventExceedScreenEdges="1"` (Stufe 2) Umwandlungsregeln oder AIMP-Vorgaben nach §6.2? Gleiches für `AllowColoration="1"`/`ID=""`. | `RegisterInMenu`/`PreventExceedScreenEdges` werden **nicht** ergänzt (wie §6.2). `AllowColoration="1"` und `ID=""` werden nur ergänzt, wenn sie fehlen. Listen-Stile (§4.7, [UNBESTÄTIGT]) und `StyleTreeList` nicht umgesetzt. |
+| 26 | 2026-12-12 | `skin-migration.md` §4.5 | Ist `Shadow/Color` immer eine Unter-Eigenschaft `Color` mit `value`? Fehlt `ColorAlpha`, gilt A = 255? | Ja, beides; `ColorAlpha` wird nur entfernt, wenn `Color` vorhanden ist. Andere Farbschreibweisen (kompakte Schrift `Name,Farbe,…`, `ShadowColor`) bleiben unverändert. |
+| 27 | 2026-12-12 | `skin-migration.md` §2 | Typ 8 (`info.txt`) gibt es nur bei Stufe 1. Was geschieht mit `.ini`/`.txt` in Stufe 2/4? BMP: Typ 5 auch in Stufe 2/4? | `.ini`/`.txt` werden wie bisher beim Schreiben mit Warnung weggelassen; BMP (Endung oder Datenanfang) wird in Stufe 2/4 Typ 5 (`ResourceKind::Bitmap`). |
