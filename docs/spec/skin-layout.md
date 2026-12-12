@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.7 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6 Tabbed Group, §7.7 State; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.8 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.10; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -318,6 +318,41 @@ bzw. neu aufgenommen:
 - Ohne Binding bleibt es bei Einzelbild 0 (§4). Andere `TargetPin` an Hintergrundobjekten
   (`Action`, `Accessibility`) haben im Ruhebild keine Wirkung.
 
+### 7.8 Mehrere Objekte oberster Ebene (v0.8)
+- `layout` selbst ist der Wurzel-Container des Formulars. Die `item`-Elemente unter
+  `layout/items` sind seine Kinder und werden nach §2.2 angeordnet; die Vorgabe ist wie
+  überall `laTop`.
+- `layout`-Attribute wie `AllowResizeByWidth`/`AllowResizeByHeight` gelten für diesen
+  Container. Die Mindestgröße des Formulars ist seine Wunschgröße (§2.3).
+- Bei einem einzigen Kind ändert sich nichts gegenüber v0.7: Das Kind bekommt die volle
+  Breite und seine Wunschhöhe, und das Formular ist genau so groß. Ein `laClient`-Kind füllt
+  alles. Damit ist Rückfrage 33 beantwortet.
+- **Daten:** Vier Katalog-Skins haben 2 bis 4 Objekte oberster Ebene. Ein Beispiel sind oben
+  `Top_area` und `CoverArt_area` (Vorgabe `laTop`), dann `Playlist_area` (`laClient`) und
+  `Bottom_area` (`laBottom`). Der Bildvergleich nach der Umsetzung prüft die Regel.
+
+### 7.9 Objektnamen gelten für den ganzen Skin (v0.8)
+- Die Quelle eines Bindings kann ein Objekt eines **anderen** Formulars sein. Beispiel: Knöpfe
+  des Hauptformulars hängen an `Tus1.Visibility`, `Tus1` ist ein Container im Formular `QFI`.
+- Der Wert wird im Ruhezustand jenes Formulars berechnet (Layout in seiner Mindestgröße, §7.2,
+  §7.5, §7.6). Das gilt unabhängig davon, ob sein Fenster offen ist.
+- **Beobachtet:** Das QFI-Fenster ist zu, `Tus1` ist die erste Seite einer Tabbed Group. Der an
+  `Tus1.Visibility` gebundene Hilfe-Knopf ist in AIMP sichtbar.
+- Suchreihenfolge: das eigene Formular, dann die übrigen Formulare in Schema-Reihenfolge
+  [UNBESTÄTIGT].
+
+### 7.10 Einzelbilder von Steuerelementen im Ruhebild (v0.8)
+- Schaltflächen und Umschalter zeichnen das Einzelbild nach `skin-data-providers.md` §5.
+  - Der Zustand kommt aus dem Binding auf `State`, sonst ist er 0.
+  - Ist das Element nicht verfügbar, wird das Bild „nicht verfügbar“ gezeichnet, sonst
+    „normal“. Maus und Druck gibt es im Ruhezustand nicht.
+- Nicht verfügbar ist ein Element, wenn ein Binding auf `Accessibility` 0 liefert oder wenn
+  die über `TargetPin="Action"` gebundene Aktion nicht verfügbar ist.
+- **Beobachtet:** Die Blätterknöpfe einer Registerleiste hängen an
+  `PlaylistTabs1.ScrollDown`/`ScrollUp` → `Action`. Mit nur einer Playlist zeigt AIMP sie im
+  Bild „nicht verfügbar“.
+- Verfügbarkeit im Ruhezustand: `skin-data-providers.md` §10.
+
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
    `AlignmentLevel` 1, ein `laClient`-Kind.
@@ -350,3 +385,12 @@ bzw. neu aufgenommen:
     (X ist ein Objekt des Formulars) ist unsichtbar.
 12. `State` an Hintergrundobjekten (§7.7): Textur mit zwei Einzelbildern (oben rot, unten
     grün). Ein Binding auf `State` mit Wert 1 aus dem Ruhezustand ergibt grün, ohne Binding rot.
+13. Mehrere Objekte oberster Ebene (§7.8): `layout` mit `A` (Vorgabe `laTop`, 0,20),
+    `B` (`laClient`, 100,50) und `C` (`laBottom`, 0,10). Mindestgröße 100×80. A liegt oben, C
+    unten, B dazwischen.
+14. Formularübergreifende Quelle (§7.9): Formular `F2` mit einer Tabbed Group aus `P1` und `P2`.
+    Im Hauptformular sind Objekte an `P1.Visibility` bzw. `P2.Visibility` gebunden. Erwartet:
+    das erste sichtbar, das zweite nicht.
+15. Einzelbild „nicht verfügbar“ (§7.10): Button mit 4 Einzelbildern und Binding
+    `X.ScrollDown` → `Action`, X ist ein `TabControl`. Gezeichnet wird Einzelbild 3. Ohne
+    Binding Einzelbild 0.

@@ -1289,3 +1289,12 @@ Vergleich:  Pandemic 0,000 %, Fantasy 0,063 %, Obsidian 0,249 %, EuphoriaLux 0,0
             animation über Timer/Skripte maskiert): Ziel < 0,5 % erreicht. Bliss 4K 76 %, M5
             83 %: Inhalt eingebetteter Formulare und Text, folgt später.
 Spec:       skin-layout.md §7 Ergebnistabelle ergänzt.
+
+2026-12-12 · Phase 5, Referenzen für 9 Katalog-Skins, skin-layout.md v0.8 · Rolle Spec-Team
+Referenzen: AIMP-Fotos (lokal) für WMP8/9/11/11Beta/12BetaX, Google Play Music, Snow Pie, Gilly,
+            EuphoriaLux_Shine_NY. Stufe-1-Skins (12) noch nicht renderbar.
+Vergleich:  WMP12BetaX 0,000 %, WMP11 1,55 % (Knopfzustände), WMP11Beta 11 %, Gilly 50 %,
+            Snow Pie 63 %, WMP8 66 %, GPM 92 %, WMP9 93 %. Hauptursache: mehrere Objekte
+            oberster Ebene (nur das erste wurde genommen); formularübergreifende Objekt-
+            Quellen; Einzelbild „nicht verfügbar“.
+Spec:       skin-layout.md v0.8 (§7.8–§7.10, Testfälle 13–15), skin-data-providers.md v0.5 §10.
