@@ -6,7 +6,7 @@ wird. Das gilt beim Laden in der Skin-Engine und beim Schreiben einer ACS5-Datei
 `skin-image-formats.md` und `skin-script.md`. Diese Spec behandelt die **Inhalte**: Namen,
 Dokumente, Eigenschaften und Kompatibilitätsstufe.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27; v0.3: Schnellsuche §4.1, `clNone` §4.5, Bilder §5, Gegenprobe 2)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27; v0.3: Schnellsuche §4.1, `clNone` §4.5, Bilder §5, Gegenprobe 2; v0.4: §4.1 Orientation-Vorgabe, §4.8 Offsets → Bild, Gegenprobe 3, Rückfragen 28/29)
 
 ## Quellen
 - 23 alte Skins der Stichprobe (lokal, nicht eingecheckt; Erlaubnis wie in
@@ -101,6 +101,9 @@ Proben.
   eingefügt; fehlt `Bindings`, wird es angelegt. Die Eigenschaft `Color` wird nach §4.5
   umgerechnet. Gegenprobe: Ohne diese Regel zeigt AIMP im Suchfeld keinen Platzhaltertext.
 - Die neue Eigenschaft `Orientation` wird hinten an `properties` angehängt.
+- **v0.4:** Hat ein Element schon die Klasse `ScrollBar`, aber keine `Orientation`, erhält es
+  `Orientation = oVertical` (3 Fälle, alle senkrecht). Für `Slider` ist dieser Fall nicht
+  beobachtet [UNBESTÄTIGT].
 
 ### 4.2 `ClipChildren`
 Jedes Layout-Element erhält `ClipChildren = True`, wenn es die Eigenschaft noch nicht hat. Das
@@ -188,6 +191,24 @@ Das Kindelement `form` ist nötig. Gegenprobe: Ohne das Kindelement wendet AIMP 
 die Playlist wird aber nicht in das Hauptfenster eingedockt, sondern erscheint als eigenes
 Fenster. `default` nennt vermutlich das Formular, das beim ersten Start angedockt wird
 [UNBESTÄTIGT].
+
+### 4.8 Offsets → Content Offsets des Bildes (v0.4, Stufe 2)
+Manche alten Elemente geben Innenabstände am Element an. AIMP kopiert diese Werte in die Content
+Offsets (`layt` B, `skin-image-formats.md` §4) des zugehörigen Bildes. Die Eigenschaft am
+Element bleibt stehen.
+
+| Eigenschaft am Element | Bild | Fälle |
+|---|---|---|
+| `SkinThumbOffsets` (`ScrollBar`, `ScrollBarVertical`) | das Bild in `SkinThumb` | 3 |
+| `ContentOffsets` (`CoverArtDisplay`) | das Bild in `Skin` | 1 |
+
+- Das Format ist `"l,t,r,b"` und entspricht B in derselben Reihenfolge.
+- Eigenschaften ohne zugehöriges Bild bleiben unberührt, z. B. `TextOffsets` an `PlaylistTabs`.
+- Ist das Bild schon mit B ≠ 0 eingetragen oder nutzen es mehrere Elemente mit
+  unterschiedlichen Werten: Es gilt das erste Element in Dokumentreihenfolge, mit Warnung
+  [Vorschlag, nicht beobachtet].
+- Gegenprobe: Ohne diese Regel zeichnet AIMP den Schieber der Scrollleiste gestreift über die
+  ganze Höhe.
 
 ### 4.7 Schema-Dokument
 Beobachtet bei Stufe 2 und 4:
@@ -298,6 +319,15 @@ sind Teil des Objektmodells und erlaubt.
 - **26:** Die Übergangslösung gilt.
 - **27:** `.ini` und `.txt` kommen in Stufe 2/4 nicht vor, in den Proben nur bei Stufe 1.
   Weglassen mit Warnung bleibt die Regel. BMP wird in allen Stufen Typ 5.
+
+## 7d. Gegenprobe v0.3 und Rückfragen 28/29 (v0.4)
+- **Obsidian AIO:** Die Pfeile der Tab-Liste und der Platzhalter der Schnellsuche stimmen jetzt
+  mit der AIMP-Umwandlung überein. Es bleibt nur die gestreifte Scrollleiste, Ursache §4.8 und
+  die fehlende `Orientation` (§4.1).
+- **28:** Vorzeichenbehaftet ist richtig. AIMP schreibt die Farbe des Suchfelds so
+  (`-14606047`).
+- **29:** `Draw::for_new_image` bleibt für neu erzeugte Bilder (Skin-Editor, Phase 9). Bei
+  Umwandlungen wird es nicht verwendet.
 
 ## 7c. Gegenprobe v0.2 (2026-12-12)
 - **EuphoriaLux_NY (ACS4):** Das Fenster wird mit eingedockter Playlist dargestellt (380×406).

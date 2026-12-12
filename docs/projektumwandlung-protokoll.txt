@@ -924,3 +924,24 @@ Tests:      legacy_formats_match_aclimg angepasst (draw (1, 1), layt C = 0, MySk
             Warnung, Bildumwandlung im Skin). 81 Integrationstests + 1 Doctest. make ci grün.
             make skin-compat nicht ausgeführt. BUGS.md gelesen; keine neuen Fehler.
 
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Gegenprobe v0.3, skin-migration.md v0.4, Entwurf skin-legacy-aimp2.md v0.1 · Rolle Spec-Team
+----------------------------------------------------------------------
+Lösung:     3708bde per Fast-Forward übernommen. make skin-compat: 28/28 Prüfung und
+            Rundreise.
+Gegenprobe: Obsidian AIO erneut in AIMP angewendet und pixelweise mit der AIMP-eigenen
+            Umwandlung verglichen. Pfeile der Tab-Liste und Schnellsuche stimmen jetzt. Nur
+            die Scrollleiste weicht noch ab. Ursache: SkinThumbOffsets/ContentOffsets
+            überträgt AIMP in layt B des Bildes (4/4); ScrollBar ohne Orientation wird
+            oVertical (3/3). → skin-migration.md v0.4 (§4.1, §4.8). Rückfragen 28/29 in §7d
+            beantwortet.
+Stufe 1:    Neue Spec skin-legacy-aimp2.md v0.1 (Entwurf) und automatisch erzeugter Katalog
+            skin-legacy-aimp2-katalog.md (149 Objektnamen; ohne die Bereiche, die AIMP
+            selbst ergänzt). Quellen sind die 12 Stufe-1-Skins und ihre AIMP-Umwandlungen,
+            nur als Daten.
+            Belegt sind Lage (ACS3 A 744/744, ACS2 269/269), Klassen-Codes aus
+            CustomObjects, Klone (67/71) und Struktur aus dem alten Layout-XML. Offen sind
+            ACS2-Struktur, Fenster- und Listenabschnitte und links.system. Die Umsetzung
+            von Stufe 1 ist noch nicht beauftragt.
+            BUGS.md gelesen; keine neuen Fehler.
