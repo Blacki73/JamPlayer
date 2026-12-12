@@ -542,3 +542,34 @@ Cleanroom:  Der Implementierungsagent hat für eigene synthetische Testdateien k
             seinem Bericht ohne diese zu lesen oder aufzulisten. Künftig erhält er ein eigenes
             Arbeitsverzeichnis (target/ im Worktree) und das Scratchpad ausdrücklich verboten.
 Tests:      make ci grün (168 Tests).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 4, Format: Umsetzung Spec v1.1 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (v1.1) und die Antworten in
+            docs/cleanroom/rueckfragen.md. Eigene Dateien nur unter target/ im Worktree.
+Ursache:    Antworten des Spec-Teams auf die 21 Rückfragen; Kompatibilitätstest des Spec-Teams:
+            4 von 5 ACS2-Proben scheiterten, weil Text-XML in ACS2 v3 mehrere Elemente oberster
+            Ebene hat (Rückfrage 13).
+Lösung:     - xml: neuer Typ XmlDocument (roots + warnings); read_text_xml liefert eine Liste
+              (Fragmente gültig), read_bxml/read_sxml lesen w ≠ 1 mit Warnung; neue Schreiber
+              write_sxml_document und write_text_xml_fragment; read_any liefert XmlDocument.
+            - container: ACS3/ACS4-Eintrag über das Datenende → Warnung und überspringen;
+              doppelte Namen ohne Groß-/Kleinschreibung; classify nach der verbindlichen
+              Endungstabelle (.ini/.txt/.bmp ohne ACS5-Typ); write_acs5 liefert Acs5Output
+              (data + warnings) und lässt Ressourcen ohne ACS5-Typ mit Warnung weg.
+            - image: read_image_with_warnings; überzählige Bytes bei ASEIMG32/MySknImg mit
+              Warnung ignoriert; Warnung bei Ausrichtung ∉ {0,1} und n = 0.
+            - skin-dump: --verify zeigt Ressourcen-Warnungen; Bildsätze brauchen eine Wurzel.
+            API-Änderungen: read_text_xml/read_bxml/read_sxml/read_any liefern XmlDocument,
+            write_acs5/write_acs5_with_random_key liefern Acs5Output.
+Komponent.: crates/jam-skin-format (container, image, xml, examples/skin-dump.rs, Tests),
+            docs/cleanroom/rueckfragen.md (Spalte „Umsetzung“), Protokoll.
+Tests:      neue/angepasste Tests: synthetisches ACS2 v3 mit zwei <item> oberster Ebene in
+            MainLayout.xml; Text-XML-Fragmente inkl. Round-Trip; SXML mit w = 2 und w = 0,
+            BXML mit Folgeelement (Warnung); ACS3/ACS4-Überlauf (auch Offset+Größe > u32);
+            Namensvergleich ohne Groß-/Kleinschreibung (inkl. Umlaut); Endungstabelle;
+            Weglassen von .bmp/.ini/.txt beim Schreiben als ACS5; überzählige Bytes und
+            Ausrichtung/n = 0 bei alten Bildformaten. Gesamt 57 Integrationstests + 1 Doctest.
+            make ci grün. make skin-compat nicht ausgeführt (Aufgabe des Spec-Teams).
+            BUGS.md gelesen; keine neuen Fehler.
