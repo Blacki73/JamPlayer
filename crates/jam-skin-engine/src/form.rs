@@ -8,6 +8,7 @@ use jam_skin_format::image::{read_image, SkinImage, StretchMode, TileDirection};
 use jam_skin_format::xml::{read_any, Element, ImageSet};
 use jam_skin_format::{ResourceKind, Skin};
 
+use crate::expr::ExprValue;
 use crate::props;
 use crate::providers::{Binding, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
@@ -103,6 +104,10 @@ pub struct BackgroundProps {
     pub size_max: Option<(i32, i32)>,
     /// `LayoutDirection`
     pub direction: LayoutDirection,
+    /// `AutoHide`
+    pub auto_hide: bool,
+    /// `AutoHideParentSizeThreshold`
+    pub auto_hide_threshold: i32,
 }
 
 /// `PlaceInfo` eines Steuerelements (`skin-layout.md` §3).
@@ -164,10 +169,12 @@ pub struct Node {
     /// `ZOrder`
     pub zorder: Option<i32>,
     /// Sichtbar: Ergebnis der Bindings auf `Visibility`, sonst [`Node::static_visible`]
-    /// (`skin-layout.md` §7.2).
+    /// (`skin-layout.md` §7.2, §7.5); `false`, solange [`Node::auto_hidden`].
     pub visible: bool,
     /// Sichtbar laut Eigenschaften (`Visible`/`InitialVisible` ≠ False).
     pub static_visible: bool,
+    /// Durch `AutoHide` ausgeblendet (`skin-layout.md` §7.5), Stand des letzten Layouts.
+    pub auto_hidden: bool,
     /// Verknüpfungen (`Bindings`).
     pub bindings: Vec<Binding>,
     /// `ClipChildren`
@@ -214,6 +221,9 @@ pub fn load_schema(skin: &Skin) -> Option<Element> {
         .filter(|r| r.kind == ResourceKind::Layout)
         .find_map(|r| root_of(&r.data))
 }
+
+/// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
+pub const MAX_LAYOUT_PASSES: usize = 4;
 
 /// Größte erlaubte Formulargröße je Richtung.
 pub const MAX_FORM_SIZE: u32 = 16384;
@@ -308,23 +318,65 @@ impl Form {
         self.refresh_bindings();
     }
 
-    /// Wertet die Bindings auf `Visibility` aus (`skin-layout.md` §7.2). Quellen, die noch nicht
-    /// angeboten werden, lassen das Objekt sichtbar (Übergangslösung); mehrere Bindings auf
-    /// `Visibility` müssen alle ≠ 0 sein [UNBESTÄTIGT, Rückfrage 38].
+    /// Wertet die Bindings auf `Visibility` ohne Layout aus (`skin-layout.md` §7.2, §7.5):
+    /// `AutoHide` wird zurückgesetzt, Bindings mit Objekten als Quelle werden wiederholt
+    /// ausgewertet, bis sich nichts mehr ändert (höchstens [`MAX_LAYOUT_PASSES`] Durchläufe).
     pub fn refresh_bindings(&mut self) {
-        let mut missing = Vec::new();
         for n in &mut self.nodes {
+            n.auto_hidden = false;
+        }
+        for _ in 0..MAX_LAYOUT_PASSES {
+            if !self.update_visibility() {
+                return;
+            }
+        }
+    }
+
+    /// Wert eines Pins: zuerst Provider des Skins, dann Objekte des Formulars (Pin
+    /// `Visibility`, §7.5) [UNBESTÄTIGT, Rückfrage 48: Vorrang bei Namensgleichheit].
+    fn source_value(&self, source: &str, pin: &str, snapshot: &[bool]) -> Option<ExprValue> {
+        if let Some(v) = self.providers.pin_value(source, pin) {
+            return Some(v);
+        }
+        if !pin.eq_ignore_ascii_case("Visibility") {
+            return None;
+        }
+        let k = self.nodes.iter().position(|n| {
+            n.name
+                .as_deref()
+                .is_some_and(|x| x.eq_ignore_ascii_case(source))
+        })?;
+        Some(ExprValue::Int(i64::from(snapshot[k])))
+    }
+
+    /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
+    /// Quellen, die noch nicht angeboten werden, lassen das Objekt sichtbar (Übergangslösung
+    /// §7.2); mehrere Bindings müssen alle ≠ 0 sein [UNBESTÄTIGT, Rückfrage 38].
+    /// Liefert, ob sich eine Sichtbarkeit geändert hat.
+    fn update_visibility(&mut self) -> bool {
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        let mut missing = Vec::new();
+        let mut next = Vec::with_capacity(self.nodes.len());
+        for n in &self.nodes {
             let mut result: Option<bool> = None;
             for b in &n.bindings {
                 if !b.target_pin.eq_ignore_ascii_case("Visibility") {
                     continue;
                 }
-                match b.value(&self.providers) {
-                    Some(v) => result = Some(result.unwrap_or(true) && v.is_true()),
+                match self.source_value(&b.source, &b.source_pin, &snapshot) {
+                    Some(v) => {
+                        let v = b.apply(v);
+                        result = Some(result.unwrap_or(true) && v.is_true());
+                    }
                     None => missing.push(format!("{}.{}", b.source, b.source_pin)),
                 }
             }
-            n.visible = result.unwrap_or(n.static_visible);
+            next.push(result.unwrap_or(n.static_visible) && !n.auto_hidden);
+        }
+        let mut changed = false;
+        for (n, v) in self.nodes.iter_mut().zip(next) {
+            changed |= n.visible != v;
+            n.visible = v;
         }
         missing.sort();
         missing.dedup();
@@ -335,6 +387,38 @@ impl Form {
                 self.warnings.push(w);
             }
         }
+        changed
+    }
+
+    /// `AutoHide` mit den berechneten Elterngrößen auswerten (§7.5). Bei `laLeft`/`laRight`
+    /// zählt die Breite des Elternobjekts, bei `laTop`/`laBottom` die Höhe, bei `laClient` die
+    /// Breite [UNBESTÄTIGT, Rückfrage 47]. Liefert, ob sich eine Sichtbarkeit geändert hat.
+    fn apply_auto_hide(&mut self) -> bool {
+        let mut changed = false;
+        for i in 0..self.nodes.len() {
+            let (Some(bg), Some(p)) = (self.nodes[i].background, self.nodes[i].parent) else {
+                continue;
+            };
+            if !bg.auto_hide {
+                continue;
+            }
+            let pr = self.nodes[p].rect;
+            let extent = match bg.alignment {
+                Alignment::Top | Alignment::Bottom => pr.h,
+                Alignment::Left | Alignment::Right | Alignment::Client => pr.w,
+            };
+            let hidden = extent < bg.auto_hide_threshold;
+            let n = &mut self.nodes[i];
+            if n.auto_hidden != hidden {
+                n.auto_hidden = hidden;
+                changed = true;
+            }
+            if hidden && n.visible {
+                n.visible = false;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Aufgelöste Hintergrundfarbe von Objekt `i` (ARGB).
@@ -510,6 +594,10 @@ impl Form {
                 size_min: pair("SizeMinimal"),
                 size_max: pair("SizeMaximal"),
                 direction,
+                auto_hide: bool_prop("AutoHide").unwrap_or(false),
+                auto_hide_threshold: props::value(&props, "AutoHideParentSizeThreshold")
+                    .and_then(props::parse_int)
+                    .unwrap_or(0),
             }
         });
         let place = (kind == NodeKind::Control).then(|| {
@@ -550,6 +638,7 @@ impl Form {
             zorder: props::value(&props, "ZOrder").and_then(props::parse_int),
             visible,
             static_visible: visible,
+            auto_hidden: false,
             bindings,
             clip_children: bool_prop("ClipChildren").unwrap_or(false),
             color,
@@ -661,100 +750,110 @@ impl Form {
         }
     }
 
-    /// Wunschgröße eines Hintergrundobjekts (§2.3).
+    /// Wunschgröße eines Hintergrundobjekts (§2.3 v0.4): je Richtung das Maximum aus der
+    /// eigenen Vorgabe (`SizeMinimal`, mindestens die Größe eines Einzelbilds der `Texture`)
+    /// und dem Platzbedarf der sichtbaren Kinder. `SizeMaximal` verkleinert die Wunschgröße
+    /// nicht [UNBESTÄTIGT, Rückfrage 46]; `AutoSize` wird nicht ausgewertet.
     pub fn preferred_size(&self, i: usize) -> (i32, i32) {
         let n = &self.nodes[i];
         let bg = n.background.unwrap_or_default();
         let tex = self.image_size(i);
         let min = bg.size_min.unwrap_or((0, 0));
-        let mut w = min.0.max(tex.0);
-        let mut h = min.1.max(tex.1);
-        if bg.auto_width || bg.auto_height {
-            let (aw, ah) = self.children_size(i);
-            if bg.auto_width {
-                w = w.max(aw);
-            }
-            if bg.auto_height {
-                h = h.max(ah);
-            }
-        }
-        clamp_size((w, h), bg)
+        let (cw, ch) = self.children_size(i);
+        (
+            min.0.max(tex.0).max(cw).max(0),
+            min.1.max(tex.1).max(ch).max(0),
+        )
     }
 
-    /// Platzbedarf der Hintergrund-Kinder (§2.3, [UNBESTÄTIGT]).
+    /// Platzbedarf der sichtbaren Hintergrund-Kinder (§2.3 v0.4): von innen nach außen, also in
+    /// umgekehrter Reihenfolge von §2.2 Schritt 2. Objekte mit `AutoHide` zählen nicht (§7.5).
     fn children_size(&self, i: usize) -> (i32, i32) {
-        let mut sum_tb_h = 0;
-        let mut max_tb_w = 0;
-        let mut sum_lr_w = 0;
-        let mut max_lr_h = 0;
-        let mut clients = Vec::new();
-        for c in self.visible_items(i) {
-            let bg = self.nodes[c].background.unwrap_or_default();
-            let (w, h) = self.preferred_size(c);
-            let [ml, mt, mr, mb] = bg.margins;
-            let (w, h) = (w + ml + mr, h + mt + mb);
-            match bg.alignment {
+        let mut items: Vec<usize> = self
+            .visible_items(i)
+            .into_iter()
+            .filter(|&c| !self.nodes[c].background.unwrap_or_default().auto_hide)
+            .collect();
+        sort_for_layout(&self.nodes, &mut items);
+        let horizontal = self.client_direction(i) == LayoutDirection::Horizontal;
+        let (mut w, mut h) = (0, 0);
+        // 1. Client-Kinder: Summe in LayoutDirection, quer dazu Maximum
+        for &c in items.iter().filter(|&&c| {
+            self.nodes[c].background.unwrap_or_default().alignment == Alignment::Client
+        }) {
+            let (cw, ch) = self.outer_size(c);
+            if horizontal {
+                w += cw;
+                h = h.max(ch);
+            } else {
+                w = w.max(cw);
+                h += ch;
+            }
+        }
+        // 2./3. übrige Kinder von innen nach außen
+        for &c in items.iter().rev() {
+            let (cw, ch) = self.outer_size(c);
+            match self.nodes[c].background.unwrap_or_default().alignment {
                 Alignment::Top | Alignment::Bottom => {
-                    sum_tb_h += h;
-                    max_tb_w = max_tb_w.max(w);
+                    h += ch;
+                    w = w.max(cw);
                 }
                 Alignment::Left | Alignment::Right => {
-                    sum_lr_w += w;
-                    max_lr_h = max_lr_h.max(h);
+                    w += cw;
+                    h = h.max(ch);
                 }
-                Alignment::Client => clients.push((w, h)),
+                Alignment::Client => {}
             }
         }
-        let (cw, ch) = if self.client_direction(i) == LayoutDirection::Horizontal {
-            (
-                clients.iter().map(|c| c.0).sum(),
-                clients.iter().map(|c| c.1).max().unwrap_or(0),
-            )
-        } else {
-            (
-                clients.iter().map(|c| c.0).max().unwrap_or(0),
-                clients.iter().map(|c| c.1).sum(),
-            )
-        };
-        (max_tb_w.max(sum_lr_w + cw), sum_tb_h + max_lr_h.max(ch))
+        (w, h)
     }
 
-    /// Mindestgröße des Formulars = Wunschgröße der Wurzel (§2.3); ist sie in einer Richtung 0,
-    /// gilt dort der Platzbedarf der Kinder.
+    /// Wunschgröße plus `AlignmentMargins`.
+    fn outer_size(&self, c: usize) -> (i32, i32) {
+        let [ml, mt, mr, mb] = self.nodes[c].background.unwrap_or_default().margins;
+        let (w, h) = self.preferred_size(c);
+        (w + ml + mr, h + mt + mb)
+    }
+
+    /// Mindestgröße des Formulars = Wunschgröße der Wurzel (§2.3 v0.4).
     pub fn min_size(&self) -> (u32, u32) {
-        let (mut w, mut h) = self.preferred_size(0);
-        if w <= 0 || h <= 0 {
-            let (cw, ch) = self.children_size(0);
-            if w <= 0 {
-                w = cw;
-            }
-            if h <= 0 {
-                h = ch;
-            }
-        }
+        let (w, h) = self.preferred_size(0);
         (
             (w.max(1) as u32).min(MAX_FORM_SIZE),
             (h.max(1) as u32).min(MAX_FORM_SIZE),
         )
     }
 
-    /// Berechnet alle Rechtecke für die Formulargröße `size` (Wurzel = (0, 0, B, H)).
+    /// Berechnet alle Rechtecke für die Formulargröße `size` (Wurzel = (0, 0, B, H)) im
+    /// iterativen Ablauf von §7.5: Layout, `AutoHide` auswerten, Bindings mit Objekten als
+    /// Quelle neu auswerten, bei geänderter Sichtbarkeit erneut; höchstens
+    /// [`MAX_LAYOUT_PASSES`] Layout-Durchläufe, dann Abbruch mit Warnung.
     pub fn layout(&mut self, size: (u32, u32)) {
         let (w, h) = (
             size.0.min(MAX_FORM_SIZE) as i32,
             size.1.min(MAX_FORM_SIZE) as i32,
         );
-        self.layout_node(0, Rect::new(0, 0, w, h));
+        self.refresh_bindings();
+        for _ in 0..MAX_LAYOUT_PASSES {
+            self.layout_node(0, Rect::new(0, 0, w, h));
+            let mut changed = self.apply_auto_hide();
+            changed |= self.update_visibility();
+            if !changed {
+                return;
+            }
+        }
+        let msg = format!(
+            "Layout {w}×{h}: Sichtbarkeit nach {MAX_LAYOUT_PASSES} Durchläufen nicht stabil"
+        );
+        if !self.warnings.contains(&msg) {
+            self.warnings.push(msg);
+        }
     }
 
     fn layout_node(&mut self, i: usize, rect: Rect) {
         self.nodes[i].rect = rect;
         let mut items = self.visible_items(i);
-        // Hintergrund-Kinder: Gruppe, dann AlignmentLevel, dann Dokumentreihenfolge
-        items.sort_by_key(|&c| {
-            let bg = self.nodes[c].background.unwrap_or_default();
-            (bg.alignment.group(), bg.level)
-        });
+        sort_for_layout(&self.nodes, &mut items);
         let mut r = rect;
         let mut clients = Vec::new();
         let mut placed = Vec::new();
@@ -1047,9 +1146,10 @@ fn clamp_dim(v: i32, min: Option<i32>, max: Option<i32>) -> i32 {
     v
 }
 
-fn clamp_size(s: (i32, i32), bg: BackgroundProps) -> (i32, i32) {
-    let mx = bg.size_max.unwrap_or((0, 0));
-    let w = if mx.0 > 0 { s.0.min(mx.0) } else { s.0 };
-    let h = if mx.1 > 0 { s.1.min(mx.1) } else { s.1 };
-    (w.max(0), h.max(0))
+/// Reihenfolge von §2.2 Schritt 2: Gruppe, dann `AlignmentLevel`, dann Dokumentreihenfolge.
+fn sort_for_layout(nodes: &[Node], items: &mut [usize]) {
+    items.sort_by_key(|&c| {
+        let bg = nodes[c].background.unwrap_or_default();
+        (bg.alignment.group(), bg.level)
+    });
 }

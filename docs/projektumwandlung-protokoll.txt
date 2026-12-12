@@ -1138,3 +1138,41 @@ Testskin:   Ein Formular mit Containern ohne eigene Größe ergibt in AIMP 399×
 Daten:      Bliss 4K schaltet die Kopfzeile über AutoHide (Schwelle 890) und ein Binding auf die
             Sichtbarkeit eines Objekts um; bei laRight zählt die Breite des Elternobjekts.
 Spec:       skin-layout.md v0.4 (§2.3 korrigiert, §7.4, §7.5, Testfälle 8–9), Antworten zu 31.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2b: skin-layout.md v0.4 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.4 §2.3, §7.4,
+            §7.5) und docs/cleanroom/rueckfragen.md (Antworten nach Schritt 2). Keine fremden
+            Skins, keine Referenzbilder. Testdaten synthetisch, Hilfsdateien nur unter target/.
+Branch:     phase-5-skin-engine-impl3 ab 4beeea1.
+Zweck:      Mindestgröße aus dem Platzbedarf der Kinder; AutoHide und Bindings zwischen
+            Objekten für den nächsten Bildvergleich.
+Lösung:     jam-skin-engine/form.rs:
+            - §2.3 v0.4: Wunschgröße = je Richtung Maximum aus eigener Vorgabe (SizeMinimal,
+              Textur) und Platzbedarf der sichtbaren Kinder, immer. Platzbedarf von innen nach
+              außen: Client-Kinder (Summe in LayoutDirection, quer Maximum), dann laTop/laBottom
+              bzw. laLeft/laRight in umgekehrter Layout-Reihenfolge. SizeMaximal verkleinert die
+              Wunschgröße nicht, AutoSize wird nicht mehr ausgewertet (Rückfrage 46).
+              min_size = Wunschgröße der Wurzel.
+            - §7.5: Quelle eines Bindings kann ein Objekt des Formulars sein (Pin Visibility,
+              1/0). AutoHide + AutoHideParentSizeThreshold: unsichtbar, wenn die Breite
+              (laLeft/laRight/laClient) bzw. Höhe (laTop/laBottom) des Elternobjekts < N ist.
+              Objekte mit AutoHide zählen nicht zum Platzbedarf.
+            - layout(): iterativer Ablauf (Layout → AutoHide → Bindings), höchstens
+              MAX_LAYOUT_PASSES = 4 Durchläufe, dann Warnung. refresh_bindings wertet
+              Objekt-Bindings schon vor dem Layout aus.
+            providers.rs: Binding::apply.
+            Rückfragen 46–48 in rueckfragen.md.
+Abweichung: siehe Rückfragen 46–48 (wörtliche Auslegung von SizeMaximal, AutoHide bei laClient).
+            Nebenbefund §7.4 (Höhe nicht über die Mindesthöhe vergrößerbar) nicht umgesetzt,
+            da Ursache offen.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/providers.rs, src/lib.rs,
+            tests/layout_v04.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v04.rs (6): Testfall 8 (399×160 und Maße), Details zum Platzbedarf
+            (mehrere Client-Kinder, Ränder, SizeMaximal, unsichtbare Kinder), Testfall 9
+            (600/400/500/499 Breite), AutoHide bei laTop und ohne Schwelle, Abbruch nach 4
+            Durchläufen, Objekt-Ketten vor dem Layout. Bestehende Tests unverändert grün.
+            jam-skin-engine 28 Tests, Workspace 235. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.

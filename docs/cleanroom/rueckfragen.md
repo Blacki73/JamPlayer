@@ -142,3 +142,13 @@ Umsetzung in `crates/jam-skin-engine` (`resources.rs`, `providers.rs`, `expr.rs`
 - **31:** `AutoHide` siehe `skin-layout.md` v0.4 §7.5: Bei `laLeft`/`laRight` zählt die Breite des Elternobjekts (beobachtet). Sichtbarkeit von Objekten kann Quelle von Bindings sein.
 - **Mindestgröße:** Neu in `skin-layout.md` v0.4 §2.3: Der Platzbedarf der Kinder zählt immer, nicht nur bei `AutoSize` (beobachtet, §7.4).
 - **37–45:** Die Übergangslösungen bleiben vorerst gültig.
+
+## Rückfragen zu `skin-layout.md` v0.4 (2026-12-12, Phase 5 Schritt 2b)
+
+Rückfrage 31 (`AutoHide`) ist mit v0.4 §7.5 umgesetzt. Die Übergangslösung zu `Visible`/`InitialVisible` bleibt.
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 46 | 2026-12-12 | `skin-layout.md` §2.3 | „`SizeMaximal` begrenzt das Ergebnis, außer wenn es kleiner als das Ergebnis ist“: Wörtlich begrenzt `SizeMaximal` die Wunschgröße damit nie. Ist das gemeint? Was bewirkt `AutoSize` jetzt? | Wörtlich umgesetzt: `SizeMaximal` verkleinert die Wunschgröße nicht. Es begrenzt weiter nur das Wachsen im Layout (§2.2 Schritt 4); `SizeMinimal` gewinnt. Die Textur zählt wie bisher als Untergrenze neben `SizeMinimal`. `AutoSize` wird gelesen, aber nicht ausgewertet. |
+| 47 | 2026-12-12 | `skin-layout.md` §7.5 | Welche Ausdehnung des Elternobjekts zählt bei `AutoHide` an `laClient`? Was gilt ohne oder mit Schwelle 0? `AutoHide` an Steuerelementen? | `laClient`: Breite. Unsichtbar bei Ausdehnung < N, streng kleiner; ohne Schwelle (0) also nie. Ein Objekt mit `AutoHide` zählt nie zum Platzbedarf, auch wenn es sichtbar ist. Nur Hintergrundobjekte werden ausgewertet. |
+| 48 | 2026-12-12 | `skin-layout.md` §7.5 | (a) Haben ein Provider des Skins und ein Objekt denselben Namen: wer ist die Quelle? (b) Liefert ein Objekt in einem unsichtbaren Elternobjekt `Visibility` = 1? (c) Welcher Zustand gilt nach dem Abbruch nach 4 Durchläufen? (d) Werden Objekt-Bindings schon vor dem ersten Layout ausgewertet (für die Mindestgröße)? | (a) Der Provider hat Vorrang; Objektnamen ohne Beachtung der Groß-/Kleinschreibung. (b) Es zählt die eigene Sichtbarkeit, das Elternobjekt nicht. (c) Rechtecke des 4. Durchlaufs, Sichtbarkeiten nach der letzten Auswertung, dazu eine Warnung. (d) Ja: ohne `AutoHide`, mit bis zu 4 Auswertungen, bis sich nichts mehr ändert. Jedes Layout beginnt so; `AutoHide` wird dabei zurückgesetzt. |

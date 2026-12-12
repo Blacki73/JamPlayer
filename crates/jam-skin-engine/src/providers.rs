@@ -176,9 +176,14 @@ impl Binding {
     /// Quelle nicht angeboten wird.
     pub fn value(&self, providers: &SkinProviders) -> Option<ExprValue> {
         let v = providers.pin_value(&self.source, &self.source_pin)?;
-        Some(match &self.expression {
+        Some(self.apply(v))
+    }
+
+    /// Rechnet einen Quellwert mit dem Ausdruck um (ohne Ausdruck unverändert).
+    pub fn apply(&self, v: ExprValue) -> ExprValue {
+        match &self.expression {
             Some(e) => e.eval(&ExprContext::with_value(v)),
             None => v,
-        })
+        }
     }
 }
