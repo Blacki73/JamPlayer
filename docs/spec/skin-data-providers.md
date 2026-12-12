@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (§9 Zähler-Provider, §10 Ruhezustand)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.4 (§9 Zähler-Provider, §10 Ruhezustand)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -186,7 +186,8 @@ Sichtbarkeit in der Stichprobe steuern:
 | `<Formular>.Maximize` | 0 | nicht maximiert |
 | `<Formular>.Active` | 1 [UNBESTÄTIGT] | Hauptfenster hat nach dem Anwenden des Skins den Fokus |
 | `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
-| `<Formular>.Visible` / `…Site.Visibility` | wie beobachtet: angedockte Playlist sichtbar | Referenzfotos |
+| `PlaylistFrameSite.Visibility` | 1 (Playlist angedockt und sichtbar) | Referenzfotos der mitgelieferten Skins; Hilfebeispiel „visibility control“ (v0.4) |
+| `<Formular>.Visible` | 1 für `AIMPMainForm` und `PlaylistFrame`; 0 für alle anderen Formulare, insbesondere für eigene Formulare des Skins (`form` mit `master`) (v0.4) | beobachtet: Ein Knopf mit `PL_Win.Visible` und `NOT Value` ist in AIMP sichtbar |
 
 - Andere eingebaute Quellen ohne Eintrag liefern weiterhin den Wert nach §8, also 0. Für die
   Sichtbarkeit gilt die Übergangslösung aus `skin-layout.md` §7.2: Das Objekt bleibt sichtbar.

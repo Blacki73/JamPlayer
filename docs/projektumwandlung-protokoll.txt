@@ -1246,3 +1246,12 @@ Tests:      tests/reststate.rs (3): Testfall 11 (State → unsichtbar, NOT Value
             jetzt prvSleepTime.Time statt prvPlayerState.State (hat jetzt einen Wert).
             jam-skin-engine 33 Tests, Workspace 240. make ci grün. BUGS.md gelesen; keine neuen
             Fehler.
+
+2026-12-12 · Phase 5, Schritt 2d übernommen, skin-layout.md v0.7 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl5 (a2568d5) per Fast-Forward; make ci grün.
+Vergleich:  Das Vergleichsskript maskiert jetzt auch `control link=…` (eingebundene Playlist).
+            Obsidian 0,249 % (Ziel erreicht). Fantasy 0,62 %: ein Knopf an `PL_Win.Visible`
+            (eigenes Formular des Skins, beim Start geschlossen). Pandemic/EuphoriaLux: Der
+            Übergang zur angedockten Playlist nutzt ein Binding auf State.
+Spec:       skin-layout.md v0.7 §7.7 (State an Hintergrundobjekten, Testfall 12),
+            skin-data-providers.md v0.4 §10 (PlaylistFrameSite.Visibility, Formular-Visible).

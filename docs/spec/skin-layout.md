@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.6 (Entwurf; §2.3 korrigiert, §7.6 Tabbed Group, §7.2 Ruhezustand; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.7 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6 Tabbed Group, §7.7 State; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -287,6 +287,19 @@ bzw. neu aufgenommen:
 - `Animation` und `AnimationTime` betreffen nur den Seitenwechsel und haben im Ruhebild keine
   Wirkung.
 
+### 7.7 Binding auf `State` an Hintergrundobjekten (v0.7)
+- Ein Binding mit `TargetPin="State"` an einem Hintergrundobjekt wählt das Einzelbild seiner
+  `Texture`: Einzelbild = Wert, begrenzt auf 0 … Anzahl−1. Das ist sinngemäß das Hilfebeispiel
+  „background objects visibility control (Method 1)“: Die Textur hat zwei Einzelbilder, das
+  Binding schaltet beim Andocken der Playlist um.
+- **Beobachtet:** Ein mitgelieferter Skin hat ein Hintergrundobjekt mit zwei Einzelbildern und
+  dem Binding `PlaylistFrameSite.Visibility` → `State`. Im Referenzfoto ist die Playlist
+  angedockt und Einzelbild 1 zu sehen.
+- In den Daten gibt es 231 solche Bindings an Hintergrundobjekten, 11 davon mit der Quelle
+  `PlaylistFrameSite`.
+- Ohne Binding bleibt es bei Einzelbild 0 (§4). Andere `TargetPin` an Hintergrundobjekten
+  (`Action`, `Accessibility`) haben im Ruhebild keine Wirkung.
+
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
    `AlignmentLevel` 1, ein `laClient`-Kind.
@@ -317,3 +330,5 @@ bzw. neu aufgenommen:
 11. Ruhezustand (§7.2 v0.6): Ein Objekt mit Binding `Visibility` von `prvPlayerState.State` ist
     unsichtbar. Mit `NOT Value` ist es sichtbar. Ein Objekt mit Binding von `X.IsActive`
     (X ist ein Objekt des Formulars) ist unsichtbar.
+12. `State` an Hintergrundobjekten (§7.7): Textur mit zwei Einzelbildern (oben rot, unten
+    grün). Ein Binding auf `State` mit Wert 1 aus dem Ruhezustand ergibt grün, ohne Binding rot.
