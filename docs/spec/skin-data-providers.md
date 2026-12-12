@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (§9 Zähler-Provider ergänzt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -154,11 +154,24 @@ oder `Time`. Beobachtung in AIMP nötig.
 - Laut Hilfe ist „automatisch zum nächsten Titel“ (`acPlayerAutoJumpToNextTrack.State`) bei 0 an.
   Das widerspricht der üblichen Konvention und ist in AIMP zu beobachten [UNBESTÄTIGT].
 
+## 9. Provider des Skins: `LogicalOperatorCounter`
+Quelle: Hilfeseite `LogicalOperatorCounter`, sinngemäß; Anfangszustand in AIMP indirekt
+bestätigt (`skin-layout.md` §7.2).
+- Ein Zähler mit `Module` Zuständen (mindestens 1). Jedes Steuersignal, z. B. ein Klick auf eine
+  gebundene Schaltfläche, erhöht die Position um 1. Nach dem letzten Zustand folgt wieder 0.
+- Pin `Position`: `Data: Integer` bzw. `Data: Text` liefert die Position, `Action: …` lässt sie
+  über Schaltfläche, Schieberegler oder Bildlaufleiste weiterschalten.
+- Eigenschaften (auch aus Skripten): `Module`, `Position`, `PositionDefault`.
+- **Anfangswert:** `PositionDefault`, Vorgabe 0.
+- Ob AIMP die Position über einen Neustart hinweg speichert, ist [UNBESTÄTIGT]. Für den
+  Bildvergleich gilt der frische Zustand.
+
 ## Offene Punkte
 1. Takt von `Flashing`, Aktualisierungsrate der Provider, Wiederholrate von `ActionOnHold`.
 2. Bildgruppen bei 6 Einzelbildern; Verhalten bei n, das weder durch 3 noch durch 4 teilbar ist.
 3. Quellen ohne Hilfeseite (§7).
 4. Pin-Listen je Elementklasse.
+5. Speicherung der Zählerposition (§9).
 
 ## Testfälle
 1. Test-Provider mit `Data: Integer`, Verknüpfung mit `Expression` `(value + 1) MOD 3` → Werte am

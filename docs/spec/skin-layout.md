@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (Entwurf; erster Bildvergleich in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (Entwurf; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -15,6 +15,8 @@ ohne Fenster als Bild rendern und mit AIMP vergleichen.
 - Häufigkeit der Layout-Eigenschaften in den ACS5-Skins der Stichprobe (5 Dateien, 58 Dokumente),
   als Daten.
 - Beobachtung in AIMP: Fenstergrößen umgewandelter Skins (`skin-migration.md` §7c).
+- Beobachtung in AIMP mit eigenen Testskins und Bildvergleich (2026-12-12, §7). Die Testskins und
+  Fotos bleiben lokal.
 
 **Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
 (EXE/DLL/Plugins/Skin-Editor) oder auf Informationen Dritter, die daraus gewonnen wurden.
@@ -174,33 +176,44 @@ Stand der Implementierung: Phase 5, Schritt 1 (Commit `ed0f7ec`).
 | mitgelieferter Skin, dunkles Hauptfenster mit angedockter Playlist (ACS5) | Hauptformular 369×198 | 0,07 % | Kantenpixel; erfüllt |
 | älterer Skin mit festem Fenster (ACS3 B, umgewandelt) | Hauptformular 491×418 | 0,54 % | nur Text in der unteren Leiste (Text folgt später) |
 | mitgelieferter Skin mit Farbressourcen (ACS5) | Hauptformular 920×640 | 98 % | `Color.ID` nicht aufgelöst (§7.1), falsche Mindestgröße |
-| eigener umgewandelter ACS4-Skin, großes Fenster | Hauptformular 964×593 | 58 % | Mindestgröße (§7.2), danach Folgefehler |
+| eigener umgewandelter ACS4-Skin, großes Fenster | Hauptformular 964×593 | 58 % | Sichtbarkeit über Bindings nicht ausgewertet (§7.2), daher falsche Mindestgröße |
 
 Die Regeln der §§ 2–4 sind damit für einfache Formulare bestätigt; bestätigt ist insbesondere
 9-Slice mit Ecken, Einzelbild 0 von Schaltflächen und ZOrder. Folgende Punkte werden korrigiert
 bzw. neu aufgenommen:
 
 ### 7.1 Farben aus dem Ressourcen-Verzeichnis
-- Eine Farbe kann statt `value` ein Unterelement `ID` tragen (`<property name="Color"><property
-  name="ID" value="Skin.Color.…"/></property>`). Die ID verweist auf einen Eintrag im
-  Ressourcen-Verzeichnis des Schemas (`skin/properties/resources/item`, Eigenschaften `ID`,
-  `ResourceClassName`, `Resource`).
-- Einträge der Klasse `TACLResourceColor` enthalten unter `Resource` entweder `Value` (ARGB)
-  oder wieder eine `ID` (Verweis auf einen anderen Farbeintrag, auch mehrstufig).
-- Das Verzeichnis enthält außerdem Schriften (`TACLResourceFont`, `TASEFont`) und Texturen
-  (`TACLResourceTexture`, `TASETexture` mit `value`/`link` und Zusatzattributen).
-- Die vollständige Beschreibung folgt in `skin-resources.md` (Phase 5, Schritt 2). Bis dahin:
-  Farb-IDs über die `Value`/`ID`-Kette auflösen; unbekannte ID → keine Fläche.
+- Eine Farbe kann statt eines Werts einen Verweis `ID` auf das Ressourcen-Verzeichnis tragen.
+  Auflösung, Deckkraft (`Opacity`) und die Schreibweise der Zahlen stehen in
+  `skin-resources.md` §3. Wichtig für das Zeichnen:
+  - Die Elementfarbe im Attribut `value` ist vorzeichenbehaftet; ein Wert ≥ 2³¹ zeichnet nichts.
+  - Alpha 0 zeichnet nichts.
+- Steuerelemente der Klasse `Panel` zeichnen ihre `Color` als Fläche (beobachtet). Für andere
+  Steuerelementklassen bleibt das offen (Rückfrage 35).
+- Texturen mit `ColorMode`/`ColorID` werden vor dem Zeichnen eingefärbt
+  (`skin-resources.md` §4.3).
 
-### 7.2 Mindestgröße des Fensters
-- Beobachtung: Ein Hauptformular, dessen `laBottom`-Kinder `SizeMinimal` mit großer Breite
-  (z. B. 1150) und dessen `laRight`-Kinder `SizeMinimal` mit großer Höhe (z. B. 766) tragen,
-  lässt sich in AIMP auf 964×593 verkleinern, also kleiner als diese Werte.
-- Regel [UNBESTÄTIGT]: Bei `laTop`/`laBottom` zählt für den Platzbedarf des Elternobjekts nur die
-  Höhe aus `SizeMinimal`, bei `laLeft`/`laRight` nur die Breite. Die Ausdehnung quer zur
-  Ausrichtung folgt dem Elternobjekt. Das korrigiert die Übergangslösung zu Rückfrage 32.
-- Woraus sich 964×593 genau ergibt, ist noch offen (passt zu den Texturgrößen der Rahmenteile).
-  Das Spec-Team prüft es mit einem eigenen Testskin.
+### 7.2 Mindestgröße und Sichtbarkeit über Bindings
+- **Korrektur zu v0.2:** `SizeMinimal` zählt auch quer zur Ausrichtung. Die Regel aus §2.3 gilt
+  unverändert, die Übergangslösung zu Rückfrage 32 ist richtig.
+  - Beobachtet mit einem eigenen Testformular: `laTop` 0,30; `laBottom` 600,20; `laRight` 40,500;
+    `laLeft` 30,400; `laClient` 100,100.
+  - AIMP lässt sich nicht unter 600×550 verkleinern. Das ist genau der Wert nach §2.3.
+- **Ursache der Abweichung beim großen ACS4-Skin:** Die Rahmenteile mit großem `SizeMinimal`
+  sind dort per Binding unsichtbar:
+  `<link Source="SkinSize" SourcePin="Position" TargetPin="Visibility" Expression="Value=1"/>`.
+  - `SkinSize` ist ein Provider des Skins der Klasse `LogicalOperatorCounter` mit `Module` = 3.
+  - Seine Anfangsposition ist `PositionDefault`, Vorgabe 0 (`skin-data-providers.md` §9).
+  - Also sind nur die Teile mit `Value=0` sichtbar.
+- **Neue Regel:** Vor dem Layout wird für jedes Objekt mit einem Binding auf den Pin
+  `Visibility` der Anfangswert ermittelt. Bei 0 ist das Objekt unsichtbar und zählt weder für
+  das Layout noch für die Mindestgröße.
+  - Der Ausdruck (`Expression`) wird nach `skin-binding-expressions.md` ausgewertet, mit dem
+    Anfangswert der Quelle als `Value`.
+  - Quellen:
+    - Provider des Skins (`skin/providers`) liefern ihren Anfangswert (§9 der Provider-Spec).
+    - Quellen, die die Engine noch nicht anbietet, lassen das Objekt in Schritt 2 sichtbar.
+      Das ist eine Übergangslösung und weicht von `skin-data-providers.md` §8 ab.
 
 ### 7.3 Anfangsgröße
 - Ein Formular im Schema kann `InitialSize` tragen (`value="B,H"`). AIMP öffnet das Fenster in
@@ -218,3 +231,9 @@ bzw. neu aufgenommen:
    Original, die Kanten gestreckt bzw. gekachelt je Streckmodus.
 4. PARGB-Mischung: halbtransparentes Rot über Blau ergibt den erwarteten Wert.
 5. `ClipChildren`: Ein Kind ragt über die Elterngrenze und wird beschnitten bzw. nicht.
+6. Sichtbarkeit über Binding (§7.2): Provider `Z` der Klasse `LogicalOperatorCounter` mit
+   `Module` 3. Drei `laBottom`-Kinder mit `SizeMinimal` 100,10, 300,10 und 500,10 und den
+   Bindings `Visibility` = `Value=0`, `Value=1` bzw. `Value=2` auf `Z.Position`. Erwartet:
+   Mindestbreite 100; nur das erste Kind wird gezeichnet.
+7. `Panel` mit `Color`/`Value` `0xFFFF0000` → rote Fläche. Hintergrundobjekt mit
+   `Color value="4278190335"` (≥ 2³¹) → keine Fläche.

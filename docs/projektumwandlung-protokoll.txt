@@ -1061,3 +1061,19 @@ Ergebnis:   Einfache Formulare erfüllen das Ziel (0,07 % bzw. 0,54 %, Rest nur 
             SizeMinimal quer zur Ausrichtung, Anfangsgröße (InitialSize).
 Spec:       skin-layout.md v0.2 (§6 Vergleichsablauf ergänzt, neuer §7), Antworten zu
             Rückfragen 30–36. Nächster Spec-Schritt: skin-resources.md.
+
+2026-12-12 · Phase 5, Testskins für Farben und Mindestgröße, skin-resources.md v0.1 · Rolle Spec-Team
+Quellen:    Hilfe des Skin Editors (ResourceRepository, ResourceProperties, LogicalOperatorCounter,
+            CustomVariables), sinngemäß. Ressourcen-Verzeichnisse der ACS5-Stichprobe als Daten.
+Versuche:   Eigene Testskins in AIMP angewendet und fotografiert (lokal, nicht im Repo). Dafür
+            ein vorhandener Skin als Hülle, Testobjekte ergänzt, mit einem Hilfsprogramm im
+            Scratchpad (nutzt jam-skin-format) als ACS5 geschrieben. Ergebnisse: Schreibweise
+            und Deckkraft von Farben, Einfärbemodi 0/1/2 mit Formeln, Groß-/Kleinschreibung der
+            IDs, Panel-Fläche, Mindestgröße 600×550 wie nach §2.3.
+Korrektur:  skin-layout.md v0.2 §7.2 war falsch (SizeMinimal quer zur Ausrichtung zählt doch).
+            Ursache der Obsidian-Abweichung: per Binding unsichtbare Objekte. v0.3 korrigiert.
+Hinweis:    Nach einem Ladefehler („Range check error“ bei negativem Value) übernimmt AIMP auch
+            gültige Skins erst nach einem Neustart (make spec-ref-chroot-stop/-run). Vor dem
+            Neustart aufgenommene Fotos waren unbrauchbar und sind verworfen.
+Spec:       skin-resources.md v0.1 (neu), skin-layout.md v0.3, skin-data-providers.md v0.2 (§9),
+            Nachtrag zu Rückfragen 32 und 35.

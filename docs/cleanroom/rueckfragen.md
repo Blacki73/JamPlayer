@@ -116,3 +116,7 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 - **31:** Bleibt offen (`AutoHide`); wird mit einem eigenen Testskin geklärt.
 - **32:** Korrigiert, siehe `skin-layout.md` v0.2 §7.2: `SizeMinimal` zählt bei `laTop`/`laBottom` nur in der Höhe, bei `laLeft`/`laRight` nur in der Breite [UNBESTÄTIGT].
 - **35:** `Color.ID` verweist auf das Ressourcen-Verzeichnis des Schemas, siehe `skin-layout.md` v0.2 §7.1; die vollständige Beschreibung folgt in `skin-resources.md`. `Opacity`/`ColorMode` bleiben offen.
+
+### Nachtrag des Spec-Teams zu 32 und 35 (2026-12-12, eigene Testskins in AIMP)
+- **32:** Die Korrektur vom selben Tag ist zurückgenommen. `SizeMinimal` zählt auch quer zur Ausrichtung; die Übergangslösung ist richtig (`skin-layout.md` v0.3 §7.2). Die Abweichung kam von Objekten, die per Binding auf `Visibility` unsichtbar sind; neue Regel in §7.2.
+- **35:** `Color.ID`, `Opacity` und die Schreibweise der Werte stehen in `skin-resources.md` v0.1 §3. `ColorMode` beschreibt §4.3 dort; er betrifft das Einfärben von Texturen, nicht Flächen. `Panel` zeichnet `Color` als Fläche (beobachtet); für andere Steuerelemente bleibt es offen.
