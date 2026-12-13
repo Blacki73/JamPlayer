@@ -1519,3 +1519,11 @@ Tests:      tests/layout_v12.rs (5): Testfall 25 (750/250; 1000/0), Rundung und 
             einfarbiges Einzelbild mit Streckmodus „mittig“ füllt das Ziel (mehrfarbig bleibt
             mittig). jam-skin-engine 63 Tests, Workspace 270. make ci grün. BUGS.md gelesen;
             keine neuen Fehler.
+
+2026-12-13 · Phase 5, Schritt 2j gemergt · Rolle Spec-Team
+Vergleich nach 2j: 0,000 % Pandemic, WMP11, WMP12BetaX, Snow Pie, Gilly, EuphoriaLux_NY und Shine
+            (Lichter per Skript animiert, im Vergleich ausgeblendet); Fantasy 0,063 %, Obsidian 0,220 %;
+            Bliss 4K 0,58 %, WMP8 0,59 %, GPM 0,89 %, WMP9 1,8 %, WMP11Beta 5,1 %, M5 15,9 %.
+            GPM hat jetzt ohne Größenvorgabe die richtige Fenstergröße (296×497).
+Rest:       Beschriftungen von Knöpfen (Text), Schieber der Bildlaufleiste (offen, §7.13),
+            skriptgesteuerte Provider (M5). Testfall-21-Text an §2.2 v0.12 angepasst.

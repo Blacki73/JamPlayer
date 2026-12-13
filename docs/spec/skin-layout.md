@@ -74,8 +74,8 @@ Gegeben ist das Innenrechteck R des Elternobjekts.
        alle Wunschgröße 0, wird gleich verteilt [UNBESTÄTIGT].
        - Beobachtet: Wunschbreiten 579 und 318 bei 13 freien Pixeln ergeben in AIMP etwa
          +8 und +5.
-       - Wunschbreiten 579 und 128 bei 203 freien Pixeln ergeben 745 und 166, ebenso bei
-         einem Testskin.
+       - Wunschbreiten 579 und 128 bei 203 freien Pixeln ergeben 745 und etwa 165 (Messung
+         an der Kante ±1 Pixel), ebenso bei einem Testskin.
        - Ein leeres `laClient`-Objekt neben einem anderen bekommt die Breite 0.
        - Rundung: Bruchteile abschneiden, der Rest geht an das letzte Kind [UNBESTÄTIGT].
      - Quer zu `LayoutDirection` bekommt jedes Client-Kind die volle Ausdehnung.
@@ -468,6 +468,15 @@ bzw. neu aufgenommen:
      Einzelbild, quer zur Richtung auf die Breite bzw. Höhe der Leiste gestreckt [UNBESTÄTIGT].
      Einzelbilder wie bei Schaltflächen (`skin-data-providers.md` §5).
   3. Der Schieber wird nur gezeichnet, wenn es etwas zu blättern gibt.
+     - **Offen (v0.12):** Ein Skin zeigt im Ruhezustand doch einen Schieber über die ganze Bahn
+       zwischen den Knöpfen. Sein `SkinThumb` hat 4 Einzelbilder, die abgerundeten Enden
+       bleiben unverzerrt.
+     - In den Skins ohne sichtbaren Schieber hat `SkinThumb` nur 1 Einzelbild.
+     - Vermutung: Ohne Blätterbedarf zeichnet AIMP den Schieber im Bild „nicht verfügbar“
+       (Nr. 3), auf die ganze Bahn, mit geschützten Enden [UNBESTÄTIGT]. Fehlt dieses Bild, wird
+       nichts gezeichnet.
+     - Ein Pixelvergleich mit gestreckten Einzelbildern passt nicht (≈ 12 %). Klärung per
+       Testskin steht aus.
 - **Ruhezustand:** Die Playlist ist leer, also gibt es keinen Schieber.
   - Die Knöpfe zeigen Einzelbild 0. In allen beobachteten Skins sind Bild 0 und Bild 3
     („nicht verfügbar“) gleich, ob AIMP 0 oder 3 wählt, lässt sich nicht unterscheiden.
@@ -532,7 +541,7 @@ bzw. neu aufgenommen:
 20. `Docked` (§7.12): F2 hat einen Container `T` mit `F2.Docked` → `Visibility`, `NOT Value`.
     In F1 eingebettet ist T unsichtbar; F2 allein gerendert ist T sichtbar.
 21. `ldDefault` (§2.1, v0.11): Wurzel mit zwei `laClient`-Kindern (100,50 und 60,50) in 200×50.
-    Erwartet: nebeneinander, Breiten 120 und 80. Dasselbe in einem `laLeft`-Container der
+    Erwartet: nebeneinander, Breiten 125 und 75 (Verteilung nach §2.2 v0.12). Dasselbe in einem `laLeft`-Container der
     Größe 50×200 mit zwei `laClient`-Kindern: untereinander.
 22. Sichtbarkeit der Reihe nach (§7.5, v0.11): `A` mit Binding `B.Visibility`, `Value=0`, danach
     `B` mit Binding `A.Visibility`, `Value=0`. Erwartet: A unsichtbar, B sichtbar. Das
