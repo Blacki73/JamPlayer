@@ -260,6 +260,8 @@ struct DockedForm {
     /// Index des `LayoutDockSite`-Objekts.
     node: usize,
     form: Box<Form>,
+    /// Mindestgröße des Formulars im angedockten Zustand (§7.12 v0.12).
+    docked_min: (i32, i32),
 }
 
 /// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
@@ -427,12 +429,13 @@ impl Form {
             match Form::load_with(skin, &fname, ctx) {
                 Ok(mut f) => {
                     f.embedded = true;
-                    f.refresh_bindings();
+                    let docked_min = f.docked_min_size();
                     self.warnings
                         .extend(f.warnings.iter().map(|w| format!("{}: {w}", f.name)));
                     self.docked.push(DockedForm {
                         node: i,
                         form: Box::new(f),
+                        docked_min,
                     });
                 }
                 Err(e) => self
@@ -440,6 +443,13 @@ impl Form {
                     .push(format!("„{label}“: eingebettetes Formular: {e}")),
             }
         }
+    }
+
+    /// `ContentExtends` (L, T, R, B) von Objekt `i` (§7.12 v0.11); ohne Angabe 0.
+    fn content_extends(&self, i: usize) -> [i32; 4] {
+        props::value(&self.nodes[i].properties, "ContentExtends")
+            .and_then(props::parse_list::<4>)
+            .unwrap_or([0; 4])
     }
 
     /// Das in Objekt `i` (`LayoutDockSite`) eingebettete Formular (§7.12). Seine Rechtecke
@@ -451,6 +461,24 @@ impl Form {
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
     pub fn docked_form_names(&self) -> Vec<&str> {
         self.docked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// Mindestgröße im angedockten Zustand (§7.12 v0.12): `Docked` = 1, §7.5 vollständig
+    /// angewandt. Angeordnet wird in der jeweils aktuellen Mindestgröße, bis sie sich nicht
+    /// mehr ändert (höchstens [`MAX_LAYOUT_PASSES`] Runden) [UNBESTÄTIGT, Rückfrage 59].
+    fn docked_min_size(&mut self) -> (i32, i32) {
+        self.refresh_bindings();
+        let mut size = self.min_size();
+        for _ in 0..MAX_LAYOUT_PASSES {
+            self.layout(size);
+            let next = self.min_size();
+            if next == size {
+                break;
+            }
+            size = next;
+        }
+        let (w, h) = self.preferred_size(0);
+        (w.max(0), h.max(0))
     }
 
     /// Ist dieses Formular in einen Dock-Bereich eingebettet?
@@ -1249,7 +1277,15 @@ impl Form {
         let bg = n.background.unwrap_or_default();
         let tex = self.image_size(i);
         let min = bg.size_min.unwrap_or((0, 0));
-        // Dock-Bereich: die Mindestgröße des eingebetteten Formulars zählt nicht (§7.12 v0.10)
+        // Dock-Bereich mit eingebettetem Formular (§7.12 v0.12): dessen Mindestgröße im
+        // angedockten Zustand minus ContentExtends; SizeMinimal und Textur zählen dann nicht
+        if let Some(d) = self.docked.iter().find(|d| d.node == i) {
+            let [l, t, r, b] = self.content_extends(i);
+            return (
+                (d.docked_min.0 - l - r).max(0),
+                (d.docked_min.1 - t - b).max(0),
+            );
+        }
         let (cw, ch) = self.children_size(i);
         (
             min.0.max(tex.0).max(cw).max(0),
@@ -1357,10 +1393,8 @@ impl Form {
             let n = &self.nodes[self.docked[k].node];
             if n.visible {
                 // ContentExtends (§7.12 v0.11): L, T, R, B über das Dock-Rechteck hinaus
-                let [l, t, r, b] = props::value(&n.properties, "ContentExtends")
-                    .and_then(props::parse_list::<4>)
-                    .unwrap_or([0; 4]);
-                let d = n.rect;
+                let [l, t, r, b] = self.content_extends(self.docked[k].node);
+                let d = self.nodes[self.docked[k].node].rect;
                 let rect = Rect::new(d.x - l, d.y - t, d.w + l + r, d.h + t + b);
                 self.docked[k].form.layout_in(rect);
             }
@@ -1443,95 +1477,135 @@ impl Form {
             };
             placed.push((c, cr));
         }
-        // Client-Kinder teilen den Rest (§2.2 Schritt 3)
-        if clients.len() == 1 {
-            let c = clients[0];
-            let bg = self.nodes[c].background.unwrap_or_default();
-            let (pw, ph) = self.preferred_size(c);
-            let a = shrink(r, bg.margins);
-            let w = if bg.allow_width {
-                clamp_dim(a.w, bg.size_min.map(|s| s.0), bg.size_max.map(|s| s.0))
-            } else {
-                pw
-            };
-            let h = if bg.allow_height {
-                clamp_dim(a.h, bg.size_min.map(|s| s.1), bg.size_max.map(|s| s.1))
-            } else {
-                ph
-            };
-            placed.push((c, Rect::new(a.x, a.y, w, h)));
-        } else if !clients.is_empty() {
+        // Client-Kinder teilen den Rest (§2.2 Schritt 3, v0.12)
+        if !clients.is_empty() {
             let horizontal = self.client_direction(i) == LayoutDirection::Horizontal;
-            let infos: Vec<(usize, BackgroundProps, (i32, i32))> = clients
-                .iter()
-                .map(|&c| {
-                    (
-                        c,
-                        self.nodes[c].background.unwrap_or_default(),
-                        self.preferred_size(c),
-                    )
-                })
-                .collect();
-            let along = |bg: &BackgroundProps, p: (i32, i32)| {
-                let [ml, mt, mr, mb] = bg.margins;
-                if horizontal {
-                    p.0 + ml + mr
-                } else {
-                    p.1 + mt + mb
-                }
-            };
-            let total = if horizontal { r.w } else { r.h };
-            let used: i32 = infos.iter().map(|(_, bg, p)| along(bg, *p)).sum();
-            let growers: Vec<usize> = infos
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, bg, _))| {
-                    if horizontal {
-                        bg.allow_width
-                    } else {
-                        bg.allow_height
-                    }
-                })
-                .map(|(k, _)| k)
-                .collect();
-            let rest = total - used;
-            let mut extra = vec![0; infos.len()];
-            if !growers.is_empty() {
-                let k = growers.len() as i32;
-                let (share, rem) = (rest.div_euclid(k), rest.rem_euclid(k));
-                for (n, &g) in growers.iter().enumerate() {
-                    extra[g] = share + i32::from((n as i32) < rem);
-                }
-            }
-            let mut pos = if horizontal { r.x } else { r.y };
-            for (k, (c, bg, p)) in infos.iter().enumerate() {
-                let [ml, mt, mr, mb] = bg.margins;
-                let len = (along(bg, *p) + extra[k]).max(0);
-                let rc = if horizontal {
-                    let w = (len - ml - mr).max(0);
-                    let h = if bg.allow_height {
-                        (r.h - mt - mb).max(0)
-                    } else {
-                        p.1
-                    };
-                    Rect::new(pos + ml, r.y + mt, w, h)
-                } else {
-                    let h = (len - mt - mb).max(0);
-                    let w = if bg.allow_width {
-                        (r.w - ml - mr).max(0)
-                    } else {
-                        p.0
-                    };
-                    Rect::new(r.x + ml, pos + mt, w, h)
-                };
-                pos += len;
-                placed.push((*c, rc));
-            }
+            placed.extend(self.place_clients(&clients, r, horizontal));
         }
         for (c, rc) in placed {
             self.layout_node(c, rc);
         }
         self.layout_controls(i);
+    }
+
+    /// Client-Kinder im Restrechteck `r` (§2.2 v0.12): Jedes bekommt in `LayoutDirection`
+    /// seine Wunschgröße plus einen Anteil am Rest im Verhältnis der Wunschgrößen (nur Kinder,
+    /// die in dieser Richtung wachsen dürfen; Bruchteile abgeschnitten, der Rest an das letzte
+    /// Kind mit Gewicht; alle Gewichte 0 → gleich verteilt). Quer dazu die volle Ausdehnung.
+    /// Ist `SizeMaximal` kleiner als der zugeteilte Platz, wird das Kind darin mittig gesetzt.
+    fn place_clients(&self, clients: &[usize], r: Rect, horizontal: bool) -> Vec<(usize, Rect)> {
+        let infos: Vec<(usize, BackgroundProps, (i32, i32))> = clients
+            .iter()
+            .map(|&c| {
+                (
+                    c,
+                    self.nodes[c].background.unwrap_or_default(),
+                    self.preferred_size(c),
+                )
+            })
+            .collect();
+        let pick = |p: (i32, i32)| if horizontal { p.0 } else { p.1 };
+        let along = |bg: &BackgroundProps, p: (i32, i32)| {
+            let [ml, mt, mr, mb] = bg.margins;
+            if horizontal {
+                p.0 + ml + mr
+            } else {
+                p.1 + mt + mb
+            }
+        };
+        let grows = |bg: &BackgroundProps| {
+            if horizontal {
+                bg.allow_width
+            } else {
+                bg.allow_height
+            }
+        };
+        let total = if horizontal { r.w } else { r.h };
+        let used: i32 = infos.iter().map(|(_, bg, p)| along(bg, *p)).sum();
+        let rest = total - used;
+        let growers: Vec<usize> = (0..infos.len()).filter(|&k| grows(&infos[k].1)).collect();
+        let mut extra = vec![0i32; infos.len()];
+        let weight = |k: usize| i64::from(pick(infos[k].2).max(0));
+        let wsum: i64 = growers.iter().map(|&k| weight(k)).sum();
+        if wsum > 0 {
+            let mut given = 0;
+            let last = *growers.iter().rev().find(|&&k| weight(k) > 0).unwrap_or(&0);
+            for &k in &growers {
+                if k == last {
+                    continue;
+                }
+                let share = (i64::from(rest) * weight(k) / wsum) as i32;
+                extra[k] = share;
+                given += share;
+            }
+            extra[last] = rest - given;
+        } else if let Some((&last, others)) = growers.split_last() {
+            // alle Gewichte 0: gleich verteilt, Rest an das letzte Kind [UNBESTÄTIGT]
+            let share = rest / growers.len() as i32;
+            for &g in others {
+                extra[g] = share;
+            }
+            extra[last] = rest - share * others.len() as i32;
+        }
+        // Länge in einer Richtung: fest bei AllowResizeBy… = False, sonst Platz, begrenzt auf
+        // SizeMinimal; SizeMaximal (> 0) kleiner als der Platz → mittig
+        let fit = |slot: i32, allow: bool, pref: i32, min: Option<i32>, max: Option<i32>| {
+            if !allow {
+                return (0, pref);
+            }
+            let mut v = slot.max(0);
+            if let Some(mn) = min {
+                v = v.max(mn);
+            }
+            match max.filter(|&m| m > 0) {
+                Some(mx) if v > mx => ((slot - mx).max(0).div_euclid(2), mx),
+                _ => (0, v),
+            }
+        };
+        let mut out = Vec::with_capacity(infos.len());
+        let mut pos = if horizontal { r.x } else { r.y };
+        for (k, (c, bg, p)) in infos.iter().enumerate() {
+            let [ml, mt, mr, mb] = bg.margins;
+            let len = (along(bg, *p) + extra[k]).max(0);
+            let min = bg.size_min;
+            let max = bg.size_max;
+            let rc = if horizontal {
+                let (ox, w) = fit(
+                    len - ml - mr,
+                    bg.allow_width,
+                    p.0,
+                    min.map(|s| s.0),
+                    max.map(|s| s.0),
+                );
+                let (oy, h) = fit(
+                    r.h - mt - mb,
+                    bg.allow_height,
+                    p.1,
+                    min.map(|s| s.1),
+                    max.map(|s| s.1),
+                );
+                Rect::new(pos + ml + ox, r.y + mt + oy, w, h)
+            } else {
+                let (oy, h) = fit(
+                    len - mt - mb,
+                    bg.allow_height,
+                    p.1,
+                    min.map(|s| s.1),
+                    max.map(|s| s.1),
+                );
+                let (ox, w) = fit(
+                    r.w - ml - mr,
+                    bg.allow_width,
+                    p.0,
+                    min.map(|s| s.0),
+                    max.map(|s| s.0),
+                );
+                Rect::new(r.x + ml + ox, pos + mt + oy, w, h)
+            };
+            pos += len;
+            out.push((*c, rc));
+        }
+        out
     }
 
     fn layout_controls(&mut self, i: usize) {
@@ -1702,6 +1776,12 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         return;
     };
     let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
+    // `skin-image-formats.md` §4.5 v1.5: einfarbiges Einzelbild → Farbfläche über das ganze
+    // Zielrechteck, unabhängig von Streckmodus und Rändern
+    if let Some(c) = uniform_color(px.width, &px.data, src) {
+        s.fill_rect(dst, Pargb(c), clip);
+        return;
+    }
     let mode = match img.draw.map(|d| d.stretch) {
         Some(StretchMode::Tile) => FillMode::Tile,
         Some(StretchMode::Center) => FillMode::Center,
@@ -1721,6 +1801,28 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
     } else {
         s.draw_image(&view, src, dst, mode, clip);
     }
+}
+
+/// Farbe (BGRA, vormultipliziert), wenn alle Pixel des Ausschnitts `src` gleich sind.
+fn uniform_color(width: u32, data: &[u8], src: Rect) -> Option<[u8; 4]> {
+    if src.w <= 0 || src.h <= 0 {
+        return None;
+    }
+    let stride = width as usize * 4;
+    let px = |x: i32, y: i32| -> Option<[u8; 4]> {
+        let i = y as usize * stride + x as usize * 4;
+        data.get(i..i + 4).map(|p| [p[0], p[1], p[2], p[3]])
+    };
+    let first = px(src.x, src.y)?;
+    for y in src.y..src.y + src.h {
+        let row = y as usize * stride;
+        let a = row + src.x as usize * 4;
+        let b = a + src.w as usize * 4;
+        if data.get(a..b)?.chunks_exact(4).any(|p| p != first) {
+            return None;
+        }
+    }
+    Some(first)
 }
 
 fn shrink(r: Rect, m: [i32; 4]) -> Rect {

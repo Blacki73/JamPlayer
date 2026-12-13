@@ -298,22 +298,35 @@ fn dock_site_offset_and_invisible() {
     assert_eq!(pixel(&sf, 0, 30), [0, 0, 0, 0]);
 }
 
-/// Testfall 19 (v0.10): Wunschgröße des Docks = nur `SizeMinimal`; F2 wird trotzdem im
-/// Rechteck des Docks angeordnet.
+/// Testfall 19 (v0.12): Wunschgröße des Docks = Mindestgröße von F2 im angedockten Zustand
+/// minus `ContentExtends`; `SizeMinimal` des Docks zählt nicht.
 #[test]
 fn case19_dock_preferred_size() {
     let f1 = layout(vec![item(
         "LayoutDockSite",
         "Dock",
-        &[("Alignment", "laClient"), ("SizeMinimal", "50,50")],
+        &[
+            ("Alignment", "laClient"),
+            ("SizeMinimal", "50,50"),
+            ("ContentExtends", "2,4,8,16"),
+        ],
         vec![allowed_forms("F2")],
     )]);
-    let f2 = layout(vec![item(
-        "LayoutContainer",
-        "F2Root",
-        &[("Alignment", "laClient"), ("SizeMinimal", "120,80")],
-        vec![],
-    )]);
+    let f2 = layout(vec![
+        // Titelleiste, angedockt ausgeblendet: zählt nicht mit
+        item(
+            "LayoutContainer",
+            "Title",
+            &[("SizeMinimal", "0,30")],
+            vec![visibility_link("F2", "Docked", "NOT Value")],
+        ),
+        item(
+            "LayoutContainer",
+            "F2Root",
+            &[("Alignment", "laClient"), ("SizeMinimal", "120,80")],
+            vec![],
+        ),
+    ]);
     let s = skin(vec![("F1", f1), ("F2", f2)], &[]);
     let mut f = Form::load(&s, "F1").unwrap();
     let dock = f
@@ -321,16 +334,32 @@ fn case19_dock_preferred_size() {
         .iter()
         .position(|n| n.class == "LayoutDockSite")
         .unwrap();
-    assert_eq!(f.docked_form(dock).unwrap().min_size(), (120, 80));
-    assert_eq!(f.preferred_size(dock), (50, 50));
-    assert_eq!(f.min_size(), (50, 50));
-    f.layout((50, 50));
-    assert_eq!(f.nodes()[dock].rect, Rect::new(0, 0, 50, 50));
-    // Wurzel `layout` von F2 = Rechteck des Dock-Bereichs
-    assert_eq!(
-        f.docked_form(dock).unwrap().nodes()[0].rect,
-        Rect::new(0, 0, 50, 50)
-    );
+    assert_eq!(f.preferred_size(dock), (110, 60));
+    assert_eq!(f.min_size(), (110, 60));
+    // allein gerendert ist F2 mit Titelleiste 120×110
+    let alone = Form::load(&s, "F2").unwrap();
+    assert_eq!(alone.min_size(), (120, 110));
+    f.layout((110, 60));
+    assert_eq!(f.nodes()[dock].rect, Rect::new(0, 0, 110, 60));
+    // F2 im um ContentExtends vergrößerten Rechteck: genau seine Mindestgröße
+    let f2 = f.docked_form(dock).unwrap();
+    assert_eq!(f2.nodes()[0].rect, Rect::new(-2, -4, 120, 80));
+    assert!(!f2.find("Title").unwrap().visible);
+}
+
+/// Dock ohne eingebettetes Formular (kein `default`): `SizeMinimal` wie bei jedem
+/// Hintergrundobjekt.
+#[test]
+fn dock_without_form_uses_size_minimal() {
+    let f1 = layout(vec![item(
+        "LayoutDockSite",
+        "Dock",
+        &[("Alignment", "laClient"), ("SizeMinimal", "50,40")],
+        vec![],
+    )]);
+    let s = skin(vec![("F1", f1)], &[]);
+    let f = Form::load(&s, "F1").unwrap();
+    assert_eq!(f.min_size(), (50, 40));
 }
 
 /// `skin-data-providers.md` v0.6 §10: Formulare in sichtbaren Dock-Bereichen gelten als

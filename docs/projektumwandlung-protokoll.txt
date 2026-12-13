@@ -1486,3 +1486,36 @@ Versuche:   JAMTEST-EuPL300/-EuPL100 (lokal): Die Mindestgröße des eingebettet
 Spec:       §2.2 Restplatz im Verhältnis der Wunschgrößen, SizeMaximal mittig; §7.12 Dock-Wunschgröße
             im angedockten Zustand minus ContentExtends; Testfälle 19 (neu), 25, 26.
             skin-image-formats.md v1.5: einfarbige Einzelbilder füllen das ganze Zielrechteck.
+
+2026-12-13 · Phase 5, Schritt 2j: skin-layout.md v0.12, skin-image-formats.md v1.5 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.12 §2.2, §7.12,
+            Testfälle 19, 25, 26; skin-image-formats.md v1.5 §4.5) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl11 ab f9de775.
+Lösung:     jam-skin-engine/form.rs:
+            - §2.2: Client-Kinder werden in Form::place_clients angeordnet. Der Rest in
+              LayoutDirection wird im Verhältnis der Wunschgrößen verteilt (Bruchteile
+              abgeschnitten, Rest an das letzte Kind; alle Gewichte 0 → gleich). Ist
+              SizeMaximal (> 0) kleiner als der zugeteilte Platz, sitzt das Kind mittig, in
+              beiden Richtungen. Ein einzelnes Client-Kind läuft über denselben Weg.
+            - §7.12: Die Wunschgröße eines Dock-Bereichs mit eingebettetem Formular ist dessen
+              Mindestgröße im angedockten Zustand (beim Laden: Docked = 1, Layout in der
+              Mindestgröße, bis sie stabil ist) minus ContentExtends; SizeMinimal zählt dann
+              nicht. Ohne Formular gilt SizeMinimal.
+            - image-formats §4.5: draw_skin_image zeichnet ein einfarbiges Einzelbild (alle
+              Pixel gleich) als Farbfläche über das ganze Ziel, unabhängig von Streckmodus und
+              Rändern; die Prüfung erfolgt auf den Pixeln, gilt also auch für ACS3/ACS4.
+            Rückfrage 59 in rueckfragen.md.
+Tests-Anp.: tests/layout_v09.rs Testfall 19 auf v0.12 (110×60, Titelleiste mit Docked zählt
+            nicht), dazu Dock ohne Formular. tests/layout_v10.rs Testfall 21: Erwartung nach
+            §2.2 v0.12 (125/75 statt 120/80, Rückfrage 59 (a)).
+Abweichung: Testfall 21 wie in Rückfrage 59 (a); sonst keine über Rückfrage 59 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/layout_v09.rs, tests/layout_v10.rs,
+            tests/layout_v12.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v12.rs (5): Testfall 25 (750/250; 1000/0), Rundung und Gewichte 0,
+            Testfall 26 (x = 100, 300×100), SizeMaximal mittig unter mehreren Client-Kindern,
+            einfarbiges Einzelbild mit Streckmodus „mittig“ füllt das Ziel (mehrfarbig bleibt
+            mittig). jam-skin-engine 63 Tests, Workspace 270. make ci grün. BUGS.md gelesen;
+            keine neuen Fehler.

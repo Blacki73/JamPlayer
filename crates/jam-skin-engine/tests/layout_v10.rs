@@ -195,8 +195,9 @@ fn case21_ld_default() {
     let mut f = Form::load(&s, "Main").unwrap();
     assert_eq!(f.min_size(), (160, 50));
     f.layout((200, 50));
-    assert_eq!(rect(&f, "A"), Rect::new(0, 0, 120, 50));
-    assert_eq!(rect(&f, "B"), Rect::new(120, 0, 80, 50));
+    // Rest 40 im Verhältnis 100:60 (§2.2 v0.12; Testfall 21 nennt noch 120/80, Rückfrage 59)
+    assert_eq!(rect(&f, "A"), Rect::new(0, 0, 125, 50));
+    assert_eq!(rect(&f, "B"), Rect::new(125, 0, 75, 50));
     // laLeft-Container: untereinander; ein laClient-Kind darin erbt die berechnete Richtung
     let mut inner = Element::new("items");
     inner.children = vec![client("C", "50,100"), client("D", "50,60")];
@@ -206,8 +207,8 @@ fn case21_ld_default() {
     assert_eq!(f.min_size(), (50, 160));
     f.layout((50, 200));
     assert_eq!(rect(&f, "L"), Rect::new(0, 0, 50, 200));
-    assert_eq!(rect(&f, "C"), Rect::new(0, 0, 50, 120));
-    assert_eq!(rect(&f, "D"), Rect::new(0, 120, 50, 80));
+    assert_eq!(rect(&f, "C"), Rect::new(0, 0, 50, 125));
+    assert_eq!(rect(&f, "D"), Rect::new(0, 125, 50, 75));
     // laClient-Kette unter laTop: erbt nebeneinander
     let mut deep = Element::new("items");
     deep.children = vec![client("E", "30,10"), client("G", "20,10")];
@@ -218,8 +219,8 @@ fn case21_ld_default() {
     let s = skin(vec![("Main".into(), layout(vec![top]))]);
     let mut f = Form::load(&s, "Main").unwrap();
     f.layout((100, 10));
-    assert_eq!(rect(&f, "E"), Rect::new(0, 0, 55, 10));
-    assert_eq!(rect(&f, "G"), Rect::new(55, 0, 45, 10));
+    assert_eq!(rect(&f, "E"), Rect::new(0, 0, 60, 10));
+    assert_eq!(rect(&f, "G"), Rect::new(60, 0, 40, 10));
 }
 
 /// Skin mit `n` Formularen; jedes bindet `per` Objekte an Container aller anderen Formulare
