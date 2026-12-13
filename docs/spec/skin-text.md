@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-13 · Spec-Team · Version 0.3 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`)
+**Stand:** 2026-12-13 · Spec-Team · Version 0.4 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -12,7 +12,8 @@ geprüft wird.
   Schriften), `ResourceRepository` (Schrift-Verweise), `custom_localizations`, `prvLocalization`.
 - Skin-Dateien als Daten (Katalog-Skins, lokal).
 - Beobachtung in AIMP 5.40 unter Wine (Referenzumgebung, 96 DPI), mit eigenen Testskins
-  `JAMTEST-Text1` (12 Textzeilen in bekannten Schriften und Höhen) und Referenzfotos.
+  `JAMTEST-Text1` (12 Textzeilen in bekannten Schriften und Höhen) und `JAMTEST-Text2`
+  (Kurzform der Schriftangabe) mit Referenzfotos.
 - Schriftdateien der Referenzumgebung (Tabellen `head`, `OS/2`, `hhea`): Metriken sind Daten.
 - Kein Programmcode von AIMP, keine Binäranalyse.
 
@@ -53,6 +54,41 @@ geprüft wird.
   Zustand, gilt `Normal` [UNBESTÄTIGT].
 - Fehlen Name oder Höhe nach der Auflösung: `Tahoma`, Höhe −11 [UNBESTÄTIGT; häufigster Wert in
   den Daten].
+
+### 2.1 Kurzform `Font="Name,Farbe,Höhe,Stil"` (v0.4)
+- Vorkommen: ältere Skins (ACS3/ACS4) und daraus umgewandelte, z. B. `Tahoma,5855577,13,2`.
+  Die Kurzform steht als Wert der Eigenschaft `Font` (bzw. eines `Fonts`-Zustands) statt
+  Unterwerten. Sie ersetzt Übergangslösung 60(i).
+- Vier durch Komma getrennte Felder, beobachtet mit `JAMTEST-Text2` (12 Zeilen):
+
+| Feld | Bedeutung | Beobachtung |
+|---|---|---|
+| Name | Familienname, Suche nach §3 | – |
+| Farbe | Ganzzahl im Windows-Format 0x00BBGGRR, deckend | 255 → Rot, 65280 → Grün, 16711680 → Blau |
+| Höhe | wie `Height` (§4) | 20 und −20 ergeben dieselbe Tinte wie in der Langform |
+| Stil | Bitmenge: 1 = kursiv, 2 = fett, 4 = unterstrichen, 8 = durchgestrichen | 2 → Tinte 111 breit wie `fsBold`, 1 → schräg |
+
+- **Systemfarben:** Werte mit gesetztem höchstem Byte 0xFF (negativ, z. B. −16777208 =
+  0xFF000008) sind Windows-Systemfarben; das unterste Byte ist der Index.
+  - Index 8 (Fenstertext) ergibt Schwarz (beobachtet: 1,1,1 auf Grau).
+  - Andere Indizes: Schwarz [UNBESTÄTIGT].
+- **Attribut `ShadowColor`** am selben Element (Farbe im selben Format): Schatten mit
+  Size 1 nach rechts unten, Blur 0.
+  - Beobachtet (Tahoma −20, Weiß, Schatten Rot): Der Schatten liegt um (+1, +1) versetzt
+    unter dem Text.
+  - Der Text selbst liegt dabei 1 Pixel höher als ohne Schatten (Tinte y 7…28 statt 8…29),
+    waagerecht unverändert. Erklärung [UNBESTÄTIGT]: Der Block aus Text und Schatten
+    (1 Pixel höher) wird senkrecht zentriert, mit Abrunden.
+  - Fehlt `ShadowColor`, gibt es keinen Schatten. `ShadowColor="0"` ist ein schwarzer Schatten.
+- Weitere Felder nach dem vierten werden ignoriert [UNBESTÄTIGT]. Weniger als vier Felder:
+  fehlende gelten als fehlend nach §2.
+
+### 2.2 Schriftangabe ohne Name oder Höhe (v0.4)
+- Beobachtet: `Font` nur mit `Color` ergibt dieselbe Tinte wie Tahoma −11 (51×12 für
+  `HHxgp|ÄW`). Die Vorgabe aus §2 ist damit bestätigt für Name und Höhe.
+- Mit `Style` = `fsBold` und ohne Name ist die Tinte 58 breit und geglättet. Mit Name `Tahoma`
+  und Höhe −11 fett ist sie 60 breit und ungeglättet. Der Unterschied liegt innerhalb der
+  Toleranz von §7; JamPlayer zeichnet beide wie Tahoma −11 fett.
 
 ## 3. Schriftsuche
 Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
@@ -195,6 +231,11 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
    Pixel unterhalb der Tinte.
 7. `--dump-rects` enthält für Testfall 2 eine Zeile `text „H“ (…)`.
 8. `--no-text`: Testfall 2 ohne Text ergibt ein einfarbiges Feld; ein Button mit Textur zeigt nur die Textur.
+9. Kurzform `Tahoma,255,-20,0` auf Schwarz: roter Text, dieselbe Tinte wie Testfall 2.
+10. Kurzform mit Stil 1, 2, 4 und 8: kursiv, fett, unterstrichen, durchgestrichen.
+11. Kurzform `Tahoma,16777215,-20,0` mit `ShadowColor="255"` in einem 400×36-Feld: weiße Tinte
+    y 7…28, rote Schattenpixel bis 1 Pixel rechts und unter der weißen Tinte.
+12. Kurzform mit Farbe −16777208 auf Grau: schwarzer Text.
 
 ## Offene Punkte
 1. Ruhewerte der Vorlagen-Makros für `TextDisplay` (→ Folgeversion, mit `skin-templates.md`).

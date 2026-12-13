@@ -71,3 +71,16 @@ Vorlage:
 - Tests: `bug003_foreign_forms_loaded_once` (jam-skin-engine/tests/layout_v10.rs): 8 Formulare
   mit je 20 Quellen in jedem anderen Formular; erwartet genau 8 geladene Dokumente, alle
   140 fremden Objekte gefunden, Laufzeit unter 5 s.
+
+## BUG-004: Leere Textur mit 2 Einzelbildern zeichnet fremde Pixel
+- Status: offen
+- Komponente(n): crates/jam-skin-engine (Textur zeichnen), seit Phase 5 Schritt 3 sichtbar
+- Symptom: WMP8, `TextDisplay27` (120,15,120,20). Bei x 117…128 erscheint ein abgeschnittenes
+  Stück des Symbols des links daneben liegenden Knopfs `MenuBtn`. In AIMP ist dort nur der
+  Hintergrund zu sehen. Das Stück erscheint auch mit `--no-text`. Im Hauptvergleich war es
+  verdeckt, weil die Textmaske das Rechteck abdeckt; erst die Textprüfung (Hintergrund aus
+  `--no-text`) zeigte es.
+- Daten: `TextDisplay27.Skin` ist ein ACLIMG32-Bild 0×0 (Chunk `bits` mit Breite 0, Höhe 0)
+  mit `fram` = 2. Nach skin-image-formats.md ist es leer und transparent; es darf nichts zeichnen.
+- Vermutung [UNBESTÄTIGT]: Das „Glas“-Bild 2 (skin-text.md §6) wird aus einem leeren Bild mit
+  einer Höhe ≤ 0 berechnet, oder ein Zeichenpuffer wird nicht geleert.

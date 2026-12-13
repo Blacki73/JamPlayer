@@ -1616,3 +1616,10 @@ Tests:      tests/text.rs (+2): Testfall 8 (Feld ohne Text einfarbig, auch mit S
             Tahoma wie Testfall 2; Button zeigt nur die Textur; Rechteckliste gleich) und
             eingebettetes Formular ohne Text. jam-skin-engine 80 Tests, Workspace 287.
             make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-13 · Schritt 3b gemergt, skin-text.md v0.4, BUG-004 · Rolle Spec-Team
+Schritt 3b (`--no-text`, 86790b8) gemergt, make ci grün. Textprüfung der Katalog-Skins mit
+Hintergrund aus `--no-text`: Abweichungen in Gilly, Obsidian (Kurzform `Font="Name,Farbe,Höhe,Stil"`
+nicht ausgewertet) und WMP8 (BUG-004). Testskin JAMTEST-Text2 (12 Zeilen, Kurzform, Stil-Bits,
+ShadowColor, Systemfarbe, Schrift ohne Namen) in AIMP fotografiert und ausgewertet → §2.1, §2.2,
+Testfälle 9–12.
