@@ -240,6 +240,8 @@ pub struct Form {
     fonts: Arc<FontDb>,
     /// Sprachtabellen (`skin-text.md` §1.1).
     localization: Localization,
+    /// Text zeichnen (`skin-render --no-text` schaltet ab, `skin-text.md` §7 v0.3).
+    text_enabled: bool,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -377,6 +379,7 @@ impl Form {
                 .get_or_insert_with(|| Arc::new(FontDb::from_skin(skin)))
                 .clone(),
             localization: Localization::from_skin(skin, schema.as_ref()),
+            text_enabled: true,
         };
         let layout = doc
             .roots
@@ -513,6 +516,21 @@ impl Form {
         for d in &mut self.docked {
             d.form.set_language(language);
         }
+    }
+
+    /// Text und Textschatten zeichnen oder weglassen (`skin-text.md` §7 v0.3, `--no-text`);
+    /// gilt auch für eingebettete Formulare. Alles andere, auch [`Form::texts`] und
+    /// [`Form::dump_rects`], bleibt unverändert.
+    pub fn set_text_enabled(&mut self, enabled: bool) {
+        self.text_enabled = enabled;
+        for d in &mut self.docked {
+            d.form.set_text_enabled(enabled);
+        }
+    }
+
+    /// Wird Text gezeichnet?
+    pub fn text_enabled(&self) -> bool {
+        self.text_enabled
     }
 
     /// Sprachtabellen.
@@ -1709,7 +1727,7 @@ impl Form {
             self.render_scrollbar(i, s, clip);
         }
         // Text (`skin-text.md` §6): Schatten unter dem Text
-        if let Some((_, t)) = self.text_layout(i) {
+        if let Some((_, t)) = self.text_layout(i).filter(|_| self.text_enabled) {
             if let Some((m, c)) = &t.shadow {
                 text::draw_mask(s, m, *c, clip);
             }

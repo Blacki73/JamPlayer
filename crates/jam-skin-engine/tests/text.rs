@@ -882,3 +882,174 @@ fn text_display_glass_frame() {
     let sf = glass([0, 255, 0, 255]);
     assert_eq!(pixel(&sf, 5, 20), [0, 255, 0, 255]);
 }
+
+/// Alle Pixel gleich?
+fn uniform(s: &Surface) -> bool {
+    s.data().chunks_exact(4).all(|p| p == &s.data()[0..4])
+}
+
+/// Formular wie `form_doc`, Wurzel-Container mit Farbe (deckend blau).
+fn colored_doc(controls: Vec<Element>) -> Element {
+    let mut items = Element::new("items");
+    items.children = vec![Element::new("item")
+        .attr("class", "LayoutContainer")
+        .attr("name", "Root")
+        .child(
+            Element::new("properties")
+                .child(prop("Alignment", "laClient"))
+                .child(prop("Color", "-16776961")),
+        )];
+    let mut c = Element::new("controls");
+    c.children = controls;
+    Element::new("layout").child(items).child(c)
+}
+
+fn render_with(s: &Skin, size: (u32, u32), text: bool) -> (Form, Surface) {
+    let mut f = Form::load(s, "Main").unwrap();
+    f.layout(size);
+    f.set_text_enabled(text);
+    let mut sf = Surface::new(size.0, size.1).unwrap();
+    f.render(&mut sf);
+    (f, sf)
+}
+
+/// Testfall 8: `--no-text` – Testfall 2 ohne Text ist ein einfarbiges Feld; ein Button mit
+/// Textur zeigt nur die Textur; Textschatten fehlt ebenso; `--dump-rects` bleibt.
+#[test]
+fn case8_no_text() {
+    // mit synthetischer Schrift (immer vorhanden), mit Schatten
+    let shadow = font(
+        "Shadow",
+        &[
+            ("Color", "4294901760"),
+            ("Direction", "mzBottom"),
+            ("Size", "3"),
+        ],
+        vec![],
+    );
+    let doc = colored_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 100, 40),
+        vec![
+            prop("Template", "HH"),
+            font(
+                "Font",
+                &[("Name", "Foo"), ("Height", "-20"), ("Color", "-1")],
+                vec![shadow],
+            ),
+        ],
+    )]);
+    let s = skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")]);
+    let (f, with) = render_with(&s, (100, 40), true);
+    assert!(!uniform(&with));
+    let (f2, without) = render_with(&s, (100, 40), false);
+    assert!(!f2.text_enabled());
+    assert!(uniform(&without));
+    assert_eq!(pixel(&without, 5, 20), [255, 0, 0, 255]);
+    // Rechteckliste unverändert, auch die Textzeilen
+    assert_eq!(f.dump_rects(), f2.dump_rects());
+    assert!(f2.dump_rects().contains("text „HH“ ("));
+
+    // Testfall 2 (Tahoma −20) ohne Text
+    if fonts_present(&[TAHOMA]) {
+        let doc = colored_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 400, 40),
+            vec![
+                prop("Template", "H"),
+                font(
+                    "Font",
+                    &[("Name", "Tahoma"), ("Height", "-20"), ("Color", "-1")],
+                    vec![],
+                ),
+            ],
+        )]);
+        let s = skin(doc, vec![], vec![]);
+        assert!(!uniform(&render_with(&s, (400, 40), true).1));
+        assert!(uniform(&render_with(&s, (400, 40), false).1));
+    }
+
+    // Button mit Textur: nur die Textur
+    let doc = form_doc(vec![control(
+        "Button",
+        "B",
+        (0, 0, 78, 26),
+        vec![
+            prop("Skin", "BtnImg"),
+            prop("Caption", "HH"),
+            nested(
+                "Fonts",
+                vec![font(
+                    "Normal",
+                    &[("Name", "Foo"), ("Height", "-20"), ("Color", "-1")],
+                    vec![],
+                )],
+            ),
+        ],
+    )]);
+    let s = skin(
+        doc,
+        vec![],
+        vec![
+            image("BtnImg", 78, 26, ContentOffsets::default()),
+            font_resource("foo.ttf", "Foo"),
+        ],
+    );
+    assert!(!uniform(&render_with(&s, (78, 26), true).1));
+    let sf = render_with(&s, (78, 26), false).1;
+    assert!(uniform(&sf));
+    assert_eq!(pixel(&sf, 39, 13), [40, 40, 40, 255]);
+}
+
+/// `--no-text` gilt auch für eingebettete Formulare (§7.12).
+#[test]
+fn no_text_in_docked_forms() {
+    let mut main_items = Element::new("items");
+    main_items.children = vec![Element::new("item")
+        .attr("class", "LayoutDockSite")
+        .attr("name", "Dock")
+        .child(
+            Element::new("properties")
+                .child(prop("Alignment", "laClient"))
+                .child(
+                    Element::new("property")
+                        .attr("name", "AllowedForms")
+                        .attr("value", "Inner")
+                        .attr("default", "Inner")
+                        .child(Element::new("form").attr("name", "Inner")),
+                ),
+        )];
+    let main = Element::new("layout").child(main_items);
+    let inner = colored_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 100, 40),
+        vec![
+            prop("Template", "HH"),
+            font(
+                "Font",
+                &[("Name", "Foo"), ("Height", "-20"), ("Color", "-1")],
+                vec![],
+            ),
+        ],
+    )]);
+    let mut s = skin(main, vec![], vec![font_resource("foo.ttf", "Foo")]);
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "Inner".into(),
+        data: write_sxml(&inner).unwrap(),
+    });
+    let (_, with) = render_with(&s, (100, 40), true);
+    assert!(!uniform(&with));
+    let (f, without) = render_with(&s, (100, 40), false);
+    assert!(uniform(&without));
+    assert_eq!(pixel(&without, 5, 20), [255, 0, 0, 255]);
+    let dock = f
+        .nodes()
+        .iter()
+        .position(|n| n.class == "LayoutDockSite")
+        .unwrap();
+    assert!(!f.docked_form(dock).unwrap().text_enabled());
+}

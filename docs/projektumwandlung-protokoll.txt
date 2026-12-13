@@ -1597,3 +1597,22 @@ Referenzen: alle 15 mit Wine-Schriften neu aufgenommen. Beim ersten Durchgang ha
 Vergleich:  Grafik unverändert. Textprüfung: Auf Texturen ist der Hintergrund aus dem Rand des
             Rechtecks unbrauchbar, daher §7 v0.3 mit `--no-text`.
 Spec:       skin-text.md v0.3; Antworten 58–60.
+
+2026-12-13 · Phase 5, Schritt 3b: skin-text.md v0.3 §7 (--no-text) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.3 §7, Testfall 8)
+            und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl13 ab 8bb81e0.
+Lösung:     form.rs: Form::set_text_enabled/text_enabled; ohne Text werden Text und
+            Textschatten nicht gezeichnet, auch in eingebetteten Formularen. Alles andere
+            (Texturen, Glas-Einzelbild, Rechteckliste mit Textzeilen) bleibt gleich.
+            examples/skin-render.rs: Option --no-text.
+            Rückfrage 61 in rueckfragen.md.
+Abweichung: keine über Rückfrage 61 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, examples/skin-render.rs, tests/text.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+2): Testfall 8 (Feld ohne Text einfarbig, auch mit Schatten und mit
+            Tahoma wie Testfall 2; Button zeigt nur die Textur; Rechteckliste gleich) und
+            eingebettetes Formular ohne Text. jam-skin-engine 80 Tests, Workspace 287.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler.

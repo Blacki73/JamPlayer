@@ -1,4 +1,4 @@
-//! `skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects]`
+//! `skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects] [--no-text]`
 //!
 //! Rendert ein Formular eines Skins ohne Fenster als PNG (`docs/spec/skin-layout.md`, Phase 5
 //! Schritte 1–2): Ruhezustand, Einzelbild 0, ohne Text und dynamische Inhalte. Ohne `--size` gilt
@@ -13,6 +13,10 @@
 //! unter dem Element eine Zeile `text „…“ (x,y,b,h)` mit dem Hüllrechteck der Tinte
 //! (`skin-text.md` §7).
 //!
+//! `--no-text` zeichnet dasselbe Formular ohne Text und ohne Textschatten, auch in eingebetteten
+//! Formularen; alles andere bleibt gleich (Hintergrund für die Textprüfung, `skin-text.md` §7
+//! v0.3). `--dump-rects` gibt die Textzeilen trotzdem aus.
+//!
 //! Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt.
 
 use std::process::ExitCode;
@@ -22,7 +26,8 @@ use jam_skin_engine::Form;
 use jam_skin_format::migrate::{migrate_skin, STAGE1_MESSAGE};
 use jam_skin_format::{compatibility_mode_of, read_skin};
 
-const USAGE: &str = "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects]";
+const USAGE: &str =
+    "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects] [--no-text]";
 
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
@@ -41,6 +46,7 @@ fn main() -> ExitCode {
     let mut size = None;
     let mut out = None;
     let mut dump = false;
+    let mut no_text = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -53,6 +59,7 @@ fn main() -> ExitCode {
                 None => return usage(),
             },
             "--dump-rects" => dump = true,
+            "--no-text" => no_text = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return ExitCode::SUCCESS;
@@ -104,6 +111,7 @@ fn main() -> ExitCode {
         eprintln!("Größe {}×{} zu groß", size.0, size.1);
         return ExitCode::from(1);
     };
+    form.set_text_enabled(!no_text);
     form.render(&mut surface);
     if dump {
         print!("{}", form.dump_rects());

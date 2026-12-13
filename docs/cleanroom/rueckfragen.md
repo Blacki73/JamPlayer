@@ -245,3 +245,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 58 | Die Übergangslösungen (a) bis (e) gelten weiter. |
 | 59 | (a): Testfall 21 ist an §2.2 v0.12 angepasst (125/75). (b): Die Messung „166“ hat ±1 Pixel Unsicherheit; Abschneiden ist richtig. (c) bis (f) gelten weiter. |
 | 60 | (a) bis (j) gelten weiter. (g): Das Hüllrechteck mit Schatten bleibt so, denn der Vergleich erfasst im Referenzbild den Schatten ebenso. Neu ist §7 v0.3: `skin-render --no-text` liefert den Hintergrund für die Textprüfung. |
+
+## Rückfragen zu `skin-text.md` v0.3 (2026-12-13, Phase 5 Schritt 3b)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 61 | 2026-12-13 | `skin-text.md` §7 v0.3 | (a) Soll `--dump-rects` zusammen mit `--no-text` die Zeilen `text „…“` weiter ausgeben? (b) Gehört das zweite Einzelbild einer `TextDisplay`-Textur („Glas“ über dem Text) zum Text? | (a) Ja: Die Rechteckliste ist mit und ohne `--no-text` gleich, so passen beide Läufe zusammen. (b) Nein: Es ist Teil der Textur und wird auch mit `--no-text` gezeichnet. Weggelassen werden nur Text und Textschatten. |
