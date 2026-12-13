@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-13 · Spec-Team · Version 0.1 (Entwurf)
+**Stand:** 2026-12-13 · Spec-Team · Version 0.3 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -161,8 +161,22 @@ abweichen (siehe `docs/PLAN.md` §1). Text wird deshalb getrennt geprüft:
 3. Getrennter Textvergleich je Rechteck:
    - Im Referenzbild wird das Hüllrechteck der Pixel bestimmt, die sich vom Hintergrund
      unterscheiden (Schwelle 6 %). Gesucht wird im Rechteck, um 4 Pixel vergrößert.
-   - Bestanden, wenn x und y auf ±1 Pixel stimmen, Breite und Höhe auf ±max(2 Pixel, 10 %),
-     und die häufigste Textfarbe auf ±6 % je Kanal.
+   - **Hintergrund (v0.3):** das Bild von `skin-render --no-text`. Das ist dasselbe Formular,
+     nur ohne Text und ohne Textschatten, alles andere gleich.
+     - Begründung: Auf Texturen hält eine Schätzung aus dem Rand des Rechtecks Texturpixel für
+       Tinte. In mehreren Katalog-Skins wurde das Hüllrechteck dadurch genau um die 4 Pixel
+       Suchrand zu groß.
+     - In unserem Bild ist die Tinte ebenso: Pixel, die sich vom Bild ohne Text unterscheiden.
+   - Bestanden (v0.2), wenn:
+     - die linke und die rechte Kante auf ±max(2 Pixel, 5 % der Breite) stimmen,
+     - die obere und die untere Kante auf ±2 Pixel stimmen,
+     - die Textfarbe auf ±6 % je Kanal stimmt.
+   - Textfarbe ist die häufigste Farbe unter den Tintenpixeln, deren Abstand zum Hintergrund
+     (Summe über die Kanäle) mindestens 80 % des größten Abstands erreicht. So wird ein Schatten
+     nicht für die Schrift gehalten.
+   - Begründung: Mit Hinting rundet Wine Akzente und Vorschübe anders. Beobachtet: Die Punkte
+     von `Ä` liegen 2 Pixel tiefer, die Mitte zentrierten Texts liegt 3 Pixel daneben, die
+     Unterkante stimmt.
 
 ## 8. Testfälle (synthetisch)
 Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberation`,
@@ -180,6 +194,7 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
 6. Schatten `mzBottom`, Size 3, Blur 0, Rot: Unter dem weißen Text liegen rote Pixel bis 3
    Pixel unterhalb der Tinte.
 7. `--dump-rects` enthält für Testfall 2 eine Zeile `text „H“ (…)`.
+8. `--no-text`: Testfall 2 ohne Text ergibt ein einfarbiges Feld; ein Button mit Textur zeigt nur die Textur.
 
 ## Offene Punkte
 1. Ruhewerte der Vorlagen-Makros für `TextDisplay` (→ Folgeversion, mit `skin-templates.md`).

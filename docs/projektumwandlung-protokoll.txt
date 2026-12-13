@@ -1589,3 +1589,11 @@ Tests:      tests/text.rs (15): Testfälle 1–7 (Höhe, Lage, Button mit Conten
             Schrift „Disabled“, Glas-Einzelbild. Tests mit Systemschriften überspringen sich
             mit Hinweis, wenn die Datei fehlt. jam-skin-engine 78 Tests, Workspace 285.
             make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-13 · Phase 5, Schritt 3 gemergt, Referenzen neu, skin-text.md v0.3 · Rolle Spec-Team
+Referenzen: alle 15 mit Wine-Schriften neu aufgenommen. Beim ersten Durchgang hatte AIMP statt
+            JAM-EuphoriaLux_NY den Skin EuphoriaLux_Shine_NY angewendet; der Namensfilter trifft
+            beide. NY wurde daher über den Eintrag `Skin=` in AIMP.ini gesetzt und neu aufgenommen.
+Vergleich:  Grafik unverändert. Textprüfung: Auf Texturen ist der Hintergrund aus dem Rand des
+            Rechtecks unbrauchbar, daher §7 v0.3 mit `--no-text`.
+Spec:       skin-text.md v0.3; Antworten 58–60.
