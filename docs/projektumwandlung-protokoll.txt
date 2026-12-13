@@ -1527,3 +1527,12 @@ Vergleich nach 2j: 0,000 % Pandemic, WMP11, WMP12BetaX, Snow Pie, Gilly, Euphori
             GPM hat jetzt ohne Größenvorgabe die richtige Fenstergröße (296×497).
 Rest:       Beschriftungen von Knöpfen (Text), Schieber der Bildlaufleiste (offen, §7.13),
             skriptgesteuerte Provider (M5). Testfall-21-Text an §2.2 v0.12 angepasst.
+
+2026-12-13 · Phase 5, Textausgabe: skin-text.md v0.1, Schriftsatz der Referenzumgebung · Rolle Spec-Team
+Befund:     In der Referenzumgebung fehlten Wine-Schriften; AIMP zeichnete Tahoma als Liberation Sans.
+Änderung:   fonts-wine in containers/spec-reference/setup.sh; run.sh kopiert die Schriften in den
+            Präfix. Containerfile (Build/Tests): fonts-dejavu-core, fonts-liberation, fonts-wine.
+            Referenzfotos aller 15 Skins neu (alte unter spec-ref/shots/ref-old, lokal).
+Versuche:   JAMTEST-Text1 (12 Zeilen): Height wie Windows (negativ = em, positiv = Zellenhöhe),
+            Vorgaben der Ausrichtung, Graustufen-Glättung, Schatten mzBottom/mzClient.
+Spec:       skin-text.md v0.1 (neu), README-Eintrag.

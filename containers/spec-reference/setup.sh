@@ -7,7 +7,7 @@ apt-get update
 apt-get install -y --no-install-recommends \
   wine wine64 wine32:i386 \
   xvfb x11vnc xdotool imagemagick \
-  fonts-dejavu-core fonts-liberation \
+  fonts-dejavu-core fonts-liberation fonts-wine \
   unzip curl ca-certificates p7zip-full html2text \
   pulseaudio-utils alsa-utils
 rm -rf /var/lib/apt/lists/*

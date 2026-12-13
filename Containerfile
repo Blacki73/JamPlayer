@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         file \
         libasound2-dev \
         flac \
+        fonts-dejavu-core \
+        fonts-liberation \
+        fonts-wine \
         vorbis-tools \
         lame \
     && rm -rf /var/lib/apt/lists/*

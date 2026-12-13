@@ -1,0 +1,190 @@
+# Spec: Textausgabe (Schriften, Beschriftungen, Textanzeigen)
+
+**Zweck:** Wie die Skin-Engine Text zeichnet: woher der Text kommt, welche Schrift in welcher
+Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
+geprüft wird.
+
+**Stand:** 2026-12-13 · Spec-Team · Version 0.1 (Entwurf)
+
+## Quellen
+- Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
+  `controls_text` (TextDisplay), `controls_button` (Caption, Alignment), `font` (eingebettete
+  Schriften), `ResourceRepository` (Schrift-Verweise), `custom_localizations`, `prvLocalization`.
+- Skin-Dateien als Daten (Katalog-Skins, lokal).
+- Beobachtung in AIMP 5.40 unter Wine (Referenzumgebung, 96 DPI), mit eigenen Testskins
+  `JAMTEST-Text1` (12 Textzeilen in bekannten Schriften und Höhen) und Referenzfotos.
+- Schriftdateien der Referenzumgebung (Tabellen `head`, `OS/2`, `hhea`): Metriken sind Daten.
+- Kein Programmcode von AIMP, keine Binäranalyse.
+
+## 1. Texte im Ruhezustand
+- **`Button.Caption`:** wörtlicher Text oder Makro `@Lng:N;` (§1.1). Leer → kein Text.
+- **`TextDisplay.Template`** (und `TextDisplayEx`): Vorlage nach `skin-templates.md`. Werte der
+  Provider im Ruhezustand nach `skin-data-providers.md` §10.
+  - In v0.1 bleiben Textanzeigen im Bildvergleich maskiert. Der Ruhewert der Vorlagen-Makros
+    (Titel, Zeit, Bitrate …) wird in einer Folgeversion festgelegt.
+  - Wörtliche Vorlagen ohne Makro (z. B. `Kbps`) werden schon gezeichnet. Beobachtet: Eine
+    Vorlage `HHxgp|ÄW` erscheint in AIMP genau so.
+- Weitere Texte (Platzhalter von Suchfeldern, Playlist-Inhalt, Registerkarten) folgen später.
+  Bis dahin sind sie maskiert.
+
+### 1.1 Lokalisierte Texte `@Lng:N;`
+- Laut Hilfe (`custom_localizations`, sinngemäß): N ist die Zeilennummer in der
+  Sprachtabelle des Skins. Die Tabelle wird nach der Sprache des Players gewählt; ihr Name
+  entspricht dem Dateinamen der Sprachdatei des Players ohne Endung, Groß- und Kleinschreibung
+  egal.
+- Fehlt diese Sprache im Skin, gilt `localizations/@default` aus dem Schema.
+- **Daten:** Die Tabellen sind Ressourcen vom Typ 6 (`skin-container-acs5.md`): UTF-16LE mit
+  BOM, INI-artig, Abschnitt `[SkinCustoms]`, Zeilen `N=Text`.
+  - Beispiel: `1=MENU`, `2=Music Library`.
+  - Die Liste der Sprachen steht im Schema unter `<localizations default="English">` mit
+    `<item>Name</item>`.
+- JamPlayer: Spracheinstellung des Players, Vorgabe `english`. Die Referenzumgebung nutzt
+  `LangFile=english.lng`. Ein Skin mit Tabelle `English` liefert für `@Lng:1;` also `MENU`
+  (beobachtet).
+- Unbekanntes N oder fehlende Tabelle: Das Makro wird durch leeren Text ersetzt [UNBESTÄTIGT].
+- Text außerhalb des Makros bleibt stehen, mehrere Makros in einem Feld sind erlaubt
+  [UNBESTÄTIGT].
+
+## 2. Schriftangabe am Element
+- `TextDisplay`: Eigenschaft `Font`. `Button`: Eigenschaft `Fonts` mit den Zuständen
+  `Normal`, `Hot`, `Pressed`, `Disabled`. Jeder Zustand ist eine Schriftangabe.
+- Auflösung (Verweis `ID`, Überschreiben von Unterwerten): `skin-resources.md` §5.
+- Im Ruhezustand gilt `Normal`, bei einem nicht verfügbaren Element `Disabled`. Fehlt der
+  Zustand, gilt `Normal` [UNBESTÄTIGT].
+- Fehlen Name oder Höhe nach der Auflösung: `Tahoma`, Höhe −11 [UNBESTÄTIGT; häufigster Wert in
+  den Daten].
+
+## 3. Schriftsuche
+Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
+1. **Im Skin eingebettete Schriften:** Ressourcen vom Typ 4, TrueType oder OpenType. Der
+   Familienname kommt aus der `name`-Tabelle der Schrift (ID 16, sonst ID 1), nicht aus dem
+   Ressourcennamen.
+   - Laut Hilfe (`font`) sollen eingebettete Schriften den Stil auch dort erhalten, wo die
+     Schrift nicht installiert ist.
+2. **Installierte Schriften** des Systems (unter Linux über fontconfig).
+3. **Ersatz:** feste Tabelle, dann eine Rückfallschrift.
+
+| Familie im Skin | Ersatz | Beleg |
+|---|---|---|
+| `Tahoma` | Tahoma aus `fonts-wine` (LGPL) | Referenzumgebung |
+| `MS Sans Serif`, `Microsoft Sans Serif` | `MS Sans Serif` aus `fonts-wine` [UNBESTÄTIGT] | – |
+| alle übrigen, z. B. `Segoe UI`, `Arial`, `Calibri`, `Verdana` | `Liberation Sans` | beobachtet für `Segoe UI`: pixelgleich mit `Liberation Sans` |
+
+- Die Ersatztabelle bildet nach, was AIMP in der Referenzumgebung zeichnet. Die
+  Referenzumgebung enthält genau `fonts-dejavu-core`, `fonts-liberation` und `fonts-wine`.
+  Die Wine-Schriften liegen zusätzlich im Fonts-Ordner des Präfixes, sonst ersetzt Wine
+  `Tahoma` durch `Liberation Sans` (beobachtet).
+- JamPlayer-Pakete bringen dieselben Schriften mit: .deb über Abhängigkeiten, AppImage
+  gebündelt.
+- **Fett:** Gibt es einen fetten Schnitt der Familie (z. B. `tahomabd.ttf`), wird er benutzt,
+  sonst künstlich verbreitert [UNBESTÄTIGT]. Kursiv sinngemäß.
+- **Fehlendes Zeichen** (z. B. Symbolschriften wie `Segoe Fluent Icons`, die nicht vorhanden
+  sind und deren Zeichen im privaten Bereich liegen): Es wird nichts gezeichnet [UNBESTÄTIGT].
+  Diese Beschriftungen bleiben bis zur Klärung im Bildvergleich maskiert.
+
+## 4. Größe
+Die Bedeutung von `Height` entspricht der Höhenangabe einer Windows-Schrift (beobachtet,
+Tabelle unten):
+- `Height` < 0: Die **Geviertgröße** (em) ist |Height| Pixel.
+- `Height` > 0: Die **Zellenhöhe** ist Height Pixel. Daraus folgt
+  em = Height · unitsPerEm / (usWinAscent + usWinDescent), mit Werten aus `head` und `OS/2`.
+- `Height` = 0: Vorgabe wie §2 [UNBESTÄTIGT].
+- Abmessungen der Zeile: Skalierung s = em / unitsPerEm, Aufstieg a = usWinAscent · s,
+  Abstieg d = usWinDescent · s, Zeilenhöhe h = a + d.
+- Bei DPI ≠ 96 wird mit DPI/96 skaliert [UNBESTÄTIGT].
+
+**Beobachtet** (Tahoma aus `fonts-wine`: unitsPerEm 2048, usWinAscent 2049, usWinDescent 423;
+Text `HHxgp|ÄW` in einem 40 Pixel hohen Feld, senkrecht mittig):
+
+| Height | em | Hüllrechteck der Tinte (y, Höhe) | erwartet nach §4/§5 |
+|---|---|---|---|
+| −20 | 20 | 10, 22 | Grundlinie 28, Unterlänge bis 32 |
+| 20 | 16,6 | 11, 18 | Grundlinie 26,6, Unterlänge bis 30 |
+| 15 | 12,4 | 14, 13 | – |
+| −11 | 11 | 14, 12 | – |
+
+## 5. Lage im Element
+- **Textrechteck:** das Elementrechteck abzüglich der „Content Offsets“ der Skin-Textur. Das
+  sind die Ränder B in `layt` (`skin-image-formats.md` §4.2) des gezeichneten Einzelbilds.
+  - Ohne Textur ist es das Elementrechteck.
+  - Laut Hilfe (`controls_button`, sinngemäß): Die Lage der Beschriftung wird aus den Content
+    Offsets der Textur berechnet.
+- **Zeile:** Text wird einzeilig gesetzt. Die Zeilenbox ist h hoch, die Grundlinie liegt a
+  unter ihrer Oberkante.
+- **Waagerecht** (`Alignment`: `taLeftJustify`, `taCenter`, `taRightJustify`): Die Breite der
+  Zeile ist die Summe der Vorschubweiten.
+- **Senkrecht** (`AlignmentVertical`: `taAlignTop`, `taVerticalCenter`, `taAlignBottom`):
+  Gemeint ist die Zeilenbox. Bei Mitte gilt Oberkante = (Höhe − h) / 2, abgerundet
+  [UNBESTÄTIGT].
+- **Vorgaben ohne Angabe** (beobachtet):
+  - `TextDisplay`: links, senkrecht mittig. Beispiel Tahoma −20 in 400×40: Tinte ab x = 1,
+    y = 10.
+  - `Button`: waagerecht und senkrecht mittig. Beispiel Knopf 78×26, Content Offsets links 25:
+    `MENU` steht mittig in den restlichen 53×26.
+- Mit `taCenter` (beobachtet): Tahoma −20 in 920 Breite, Tinte 95 breit bei x = 410, Mitte 457,5.
+- **Überlauf:** Text, der nicht passt, wird am Textrechteck abgeschnitten [UNBESTÄTIGT; ob AIMP
+  „…“ anhängt, ist offen].
+- `AutoSize` (`csWidth`, `csHeight`): Laut Hilfe passt sich das Element an den Text an. Die
+  Umsetzung folgt mit `skin-layout.md` (offen).
+
+## 6. Zeichnen
+- **Farbe:** `Color` der aufgelösten Schrift (ARGB). Der Alphawert wirkt als Deckkraft
+  [UNBESTÄTIGT].
+- **Kantenglättung:** Graustufen, mit Abdeckung als Alpha. Beobachtet:
+  - Ohne `Quality` und mit `fqAntialiased` ist das Ergebnis pixelgleich.
+  - Weiß auf Schwarz ergibt 16 Graustufen, Vollton 254.
+- **Kleine Größen:** Die Glättung folgt der `gasp`-Tabelle der Schrift.
+  - Beobachtet: Liberation Sans mit Zellenhöhe 13 erscheint ohne Glättung (einfarbig).
+  - Tahoma mit em 20 erscheint geglättet.
+- Ob Hinting wie unter Windows/Wine nachgebildet wird, ist eine Entscheidung der Umsetzung.
+  Pixelgleichheit wird nicht verlangt (§7).
+- **Fett** (`fsBold`): fetter Schnitt. Beobachtet: Tahoma −20 fett, Tinte 111 statt 95 breit.
+  Kursiv, Unterstrichen und Durchgestrichen sinngemäß [UNBESTÄTIGT].
+- **Schatten** (`Shadow`, nur `TASEFont`): `Color`, `Size`, `Blur`, `Direction`.
+  - Der Schatten wird unter den Text gezeichnet.
+  - `Direction` = `mzClient`: Der Schatten wird ringsum um `Size` Pixel verbreitert.
+    Beobachtet bei Size 1, Blur 0: Tinte ringsum +1.
+  - Andere Richtungen (`mzBottom`, …) verschieben ihn um `Size` Pixel in diese Richtung.
+    Beobachtet bei `mzBottom`, Size 3, Blur 0: Tinte unten +3.
+  - Ohne `Size` gilt 1 [UNBESTÄTIGT].
+  - `Blur` ist ein Weichzeichner mit Radius Blur Pixel [UNBESTÄTIGT, Form offen].
+- **Textur mit 2 Einzelbildern** (TextDisplay, laut Hilfe): Bild 1 ist der Hintergrund, Bild 2
+  eine Abdeckung über dem Text („Glas“).
+
+## 7. Bildvergleich für Text
+Pixelgleicher Text ist nicht erreichbar, weil Hinting und Rasterung von Windows-GDI/Wine
+abweichen (siehe `docs/PLAN.md` §1). Text wird deshalb getrennt geprüft:
+1. `skin-render --dump-rects` gibt für jeden gezeichneten Text eine Zeile aus:
+   `text „<Text>“ (x,y,b,h)` mit dem Hüllrechteck der Tinte (Pixel mit Deckung > 0), eingerückt
+   unter dem Element.
+2. Im Hauptvergleich werden diese Rechtecke, um 2 Pixel vergrößert, maskiert.
+3. Getrennter Textvergleich je Rechteck:
+   - Im Referenzbild wird das Hüllrechteck der Pixel bestimmt, die sich vom Hintergrund
+     unterscheiden (Schwelle 6 %). Gesucht wird im Rechteck, um 4 Pixel vergrößert.
+   - Bestanden, wenn x und y auf ±1 Pixel stimmen, Breite und Höhe auf ±max(2 Pixel, 10 %),
+     und die häufigste Textfarbe auf ±6 % je Kanal.
+
+## 8. Testfälle (synthetisch)
+Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberation`,
+`fonts-wine`, siehe `Containerfile`). Fehlt eine, wird der Test mit Hinweis übersprungen.
+1. Höhe: Tahoma −20 → em 20; Tahoma 20 → em 16,57 (±0,01); Zeilenhöhe bei −20 = 24,14.
+2. Lage: TextDisplay 400×40 ohne Ausrichtung, Text `H` in Tahoma −20. Erwartet: Grundlinie
+   y = 28 (±1), Tinte beginnt bei x ≤ 2.
+3. Button 78×26 mit Textur, Content Offsets (25,0,0,0), Beschriftung `MENU`: Tinte waagerecht
+   mittig in x 25…78 (±1).
+4. `@Lng:2;` mit Tabelle `English` (`1=MENU`, `2=Music Library`) und Sprache `english`:
+   Text `Music Library`. Mit Sprache `russian` ohne eigene Tabelle und Vorgabe `English`:
+   ebenfalls `Music Library`.
+5. Schriftsuche: `Segoe UI` ohne eingebettete Schrift → Liberation Sans; eingebettete Schrift
+   mit Familie `Foo` und Angabe `foo` → die eingebettete.
+6. Schatten `mzBottom`, Size 3, Blur 0, Rot: Unter dem weißen Text liegen rote Pixel bis 3
+   Pixel unterhalb der Tinte.
+7. `--dump-rects` enthält für Testfall 2 eine Zeile `text „H“ (…)`.
+
+## Offene Punkte
+1. Ruhewerte der Vorlagen-Makros für `TextDisplay` (→ Folgeversion, mit `skin-templates.md`).
+2. Fehlende Zeichen und Symbolschriften (§3).
+3. Überlauf: abschneiden oder „…“ (§5).
+4. Schatten: Wirkung von `Blur`, Vorgabe von `Size` (§6).
+5. Content Offsets bei `TextDisplay` (laut Hilfe nur für `Button` genannt).
+6. DPI-Skalierung (§4).

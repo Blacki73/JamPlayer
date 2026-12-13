@@ -54,3 +54,11 @@ Build-Containers): `podman`, `uidmap`.
 
 Das Volume `./spec-ref/` (Wine-Präfix, Downloads, Bildschirmfotos) ist in `.gitignore`.
 Bildschirmfotos werden nicht eingecheckt; Specs beschreiben das Beobachtete in Worten/Maßen.
+
+## Schriften (seit 2026-12-13)
+Die Referenzumgebung hat einen festen Schriftsatz: `fonts-dejavu-core`, `fonts-liberation` und
+`fonts-wine` (in `setup.sh`). `run.sh` kopiert die Wine-Schriften zusätzlich in
+`C:\windows\Fonts` des Präfixes. Ohne diesen Schritt ersetzt Wine `Tahoma` durch
+`Liberation Sans` (beobachtet). Referenzfotos von vor diesem Datum zeigen Tahoma-Text deshalb
+in Liberation Sans. Sie wurden neu aufgenommen; die alten liegen unter `shots/ref-old/`.
+Begründung und Ersatztabelle: `docs/spec/skin-text.md` §3.
