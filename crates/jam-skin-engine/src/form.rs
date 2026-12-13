@@ -13,6 +13,9 @@ use crate::props;
 use crate::providers::{Binding, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
 use crate::reststate::{PinSource, RestState};
+use crate::text::{
+    self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
+};
 use crate::EngineError;
 
 /// Art eines Objekts.
@@ -233,6 +236,21 @@ pub struct Form {
     embedded: bool,
     /// Zahl der beim Laden gelesenen Layout-Dokumente (BUG-003).
     documents_loaded: usize,
+    /// Schriften des Skins (`skin-text.md` §3).
+    fonts: Arc<FontDb>,
+    /// Sprachtabellen (`skin-text.md` §1.1).
+    localization: Localization,
+}
+
+/// Ein gezeichneter Text (`skin-text.md` §7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextItem {
+    /// Objekt (Index in [`Form::nodes`]).
+    pub node: usize,
+    /// Text nach `@Lng`-Ersetzung.
+    pub text: String,
+    /// Satz und Abdeckung.
+    pub layout: TextLayout,
 }
 
 /// Zustand eines Ladevorgangs (über alle verschachtelten Formulare).
@@ -242,6 +260,8 @@ struct LoadCtx {
     visited: Vec<String>,
     /// Gelesene Layout-Dokumente.
     loads: usize,
+    /// Schriften des Skins, einmal je Ladevorgang gelesen.
+    fonts: Option<Arc<FontDb>>,
     /// Ruhezustand der für §7.9 berechneten Formulare (Schlüssel: Name ohne Endung, klein);
     /// `None` = nicht ladbar. Jedes Formular wird so höchstens einmal geladen (BUG-003).
     rest: HashMap<String, Option<RestForm>>,
@@ -352,6 +372,11 @@ impl Form {
             docked: Vec::new(),
             embedded: false,
             documents_loaded: 1,
+            fonts: ctx
+                .fonts
+                .get_or_insert_with(|| Arc::new(FontDb::from_skin(skin)))
+                .clone(),
+            localization: Localization::from_skin(skin, schema.as_ref()),
         };
         let layout = doc
             .roots
@@ -479,6 +504,25 @@ impl Form {
         }
         let (w, h) = self.preferred_size(0);
         (w.max(0), h.max(0))
+    }
+
+    /// Sprache des Players für `@Lng:N;` (`skin-text.md` §1.1), Vorgabe `english`; gilt auch
+    /// für eingebettete Formulare.
+    pub fn set_language(&mut self, language: &str) {
+        self.localization.set_language(language);
+        for d in &mut self.docked {
+            d.form.set_language(language);
+        }
+    }
+
+    /// Sprachtabellen.
+    pub fn localization(&self) -> &Localization {
+        &self.localization
+    }
+
+    /// Schriften des Skins.
+    pub fn fonts(&self) -> &FontDb {
+        &self.fonts
     }
 
     /// Ist dieses Formular in einen Dock-Bereich eingebettet?
@@ -1664,6 +1708,32 @@ impl Form {
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
             self.render_scrollbar(i, s, clip);
         }
+        // Text (`skin-text.md` §6): Schatten unter dem Text
+        if let Some((_, t)) = self.text_layout(i) {
+            if let Some((m, c)) = &t.shadow {
+                text::draw_mask(s, m, *c, clip);
+            }
+            text::draw_mask(s, &t.mask, t.color, clip);
+        }
+        // TextDisplay mit 2 Einzelbildern: Bild 2 als Abdeckung über dem Text (§6, Hilfe)
+        if n.kind == NodeKind::Control
+            && (n.class.eq_ignore_ascii_case("TextDisplay")
+                || n.class.eq_ignore_ascii_case("TextDisplayEx"))
+        {
+            if let Some(tex) = self.texture_of(i) {
+                if let Some(img) = self
+                    .image_named(&tex.image)
+                    .filter(|m| m.frame_count() == 2)
+                {
+                    match self.tint_color(&tex) {
+                        Some((mode, color)) => {
+                            draw_skin_image(s, &tint_image(img, mode, color), 1, n.rect, clip)
+                        }
+                        None => draw_skin_image(s, img, 1, n.rect, clip),
+                    }
+                }
+            }
+        }
         // §7.12: eingebettetes Formular über dem Hintergrund des Dock-Bereichs, auf dessen
         // Rechteck beschnitten (eigenes Fenster)
         if let Some(f) = self.docked_form(i) {
@@ -1697,6 +1767,207 @@ impl Form {
 
 /// Eingefärbte Kopie eines Skin-Bildes.
 impl Form {
+    /// Text von Objekt `i` im Ruhezustand (`skin-text.md` §1): `Button.Caption`, wörtliche
+    /// `TextDisplay`-Vorlagen ohne Makro; `@Lng:N;` ersetzt.
+    pub fn text_of(&self, i: usize) -> Option<String> {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control {
+            return None;
+        }
+        let raw = if n.class.eq_ignore_ascii_case("Button") {
+            props::value(&n.properties, "Caption")?
+        } else if n.class.eq_ignore_ascii_case("TextDisplay")
+            || n.class.eq_ignore_ascii_case("TextDisplayEx")
+        {
+            let t = props::value(&n.properties, "Template")?;
+            if text::has_macro(t) {
+                return None;
+            }
+            t
+        } else {
+            return None;
+        };
+        let t = self.localization.localize(raw);
+        (!t.is_empty()).then_some(t)
+    }
+
+    /// Schriftangabe des Texts von Objekt `i` (`skin-text.md` §2): `TextDisplay` → `Font`,
+    /// `Button` → `Fonts` im Zustand `Normal` bzw. `Disabled` (fehlt er: `Normal`).
+    pub fn text_font_of(&self, i: usize) -> FontSpec {
+        let n = &self.nodes[i];
+        if n.class.eq_ignore_ascii_case("Button") {
+            let Some(fonts) = props::find(&n.properties, "Fonts") else {
+                return FontSpec::default();
+            };
+            let state = |name: &str| {
+                fonts.children_named("property").find(|c| {
+                    c.get_attr("name")
+                        .is_some_and(|x| x.eq_ignore_ascii_case(name))
+                })
+            };
+            let el = if n.available {
+                state("Normal")
+            } else {
+                state("Disabled").or_else(|| state("Normal"))
+            };
+            el.map(|e| self.resources.resolve_font(e))
+                .unwrap_or_default()
+        } else {
+            self.font_of(i, "Font").unwrap_or_default()
+        }
+    }
+
+    /// Textrechteck (`skin-text.md` §5): Elementrechteck minus Content Offsets der Textur.
+    pub fn text_rect(&self, i: usize) -> Rect {
+        let r = self.nodes[i].rect;
+        let Some(img) = self.texture_of(i).and_then(|t| self.image_named(&t.image)) else {
+            return r;
+        };
+        let c = img.layout.map(|l| l.content_offsets).unwrap_or_default();
+        Rect::new(
+            r.x + c.left,
+            r.y + c.top,
+            (r.w - c.left - c.right).max(0),
+            (r.h - c.top - c.bottom).max(0),
+        )
+    }
+
+    /// Setzt den Text von Objekt `i` (§4–§6); `None` ohne Text oder ohne Schrift.
+    pub fn text_layout(&self, i: usize) -> Option<(String, TextLayout)> {
+        let txt = self.text_of(i)?;
+        let n = &self.nodes[i];
+        let f = self.text_font_of(i);
+        let st = f.style.unwrap_or_default();
+        let button = n.class.eq_ignore_ascii_case("Button");
+        let halign = props::value(&n.properties, "Alignment")
+            .and_then(HAlign::parse)
+            .unwrap_or(if button { HAlign::Center } else { HAlign::Left });
+        let valign = props::value(&n.properties, "AlignmentVertical")
+            .and_then(VAlign::parse)
+            .unwrap_or(VAlign::Center);
+        // Schatten, wenn eine Schattenfarbe gesetzt ist; Size ohne Angabe 1 [UNBESTÄTIGT]
+        let shadow = f.shadow.color.map(|color| ShadowStyle {
+            color,
+            size: f.shadow.size.unwrap_or(1),
+            blur: f.shadow.blur.unwrap_or(0),
+            direction: ShadowDir::parse(f.shadow.direction.as_deref()),
+        });
+        let style = TextStyle {
+            family: f
+                .name
+                .clone()
+                .unwrap_or_else(|| text::DEFAULT_FONT_NAME.to_owned()),
+            height: f
+                .height
+                .filter(|&h| h != 0)
+                .unwrap_or(text::DEFAULT_FONT_HEIGHT),
+            // ohne Farbe schwarz [UNBESTÄTIGT, Rückfrage 60]
+            color: f.color.unwrap_or(0xFF00_0000),
+            bold: st.bold,
+            italic: st.italic,
+            underline: st.underline,
+            strikeout: st.strikeout,
+            shadow,
+            halign,
+            valign,
+        };
+        let layout = text::layout_text(&self.fonts, &style, &txt, self.text_rect(i), n.rect)?;
+        Some((txt, layout))
+    }
+
+    /// Alle Texte, die [`Form::render`] zeichnet, in Zeichenreihenfolge, beschnitten wie beim
+    /// Zeichnen auf das Wurzelrechteck (§7). Texte eingebetteter Formulare liefert deren
+    /// [`Form::texts_in`] mit dem Rechteck des Dock-Bereichs.
+    pub fn texts(&self) -> Vec<TextItem> {
+        self.texts_in(self.nodes[0].rect)
+    }
+
+    /// Rechteckliste für `skin-render --dump-rects`: je Objekt `item|control Klasse „Name“
+    /// (x,y,b,h)` (Einrückung = Tiefe), darunter je gezeichnetem Text `text „…“ (x,y,b,h)`
+    /// mit dem Hüllrechteck der Tinte (`skin-text.md` §7) und die Objekte eingebetteter
+    /// Formulare (§7.12, unbeschnitten).
+    pub fn dump_rects(&self) -> String {
+        let mut out = String::new();
+        self.dump_into(&mut out, 0, self.nodes[0].rect);
+        out
+    }
+
+    fn dump_into(&self, out: &mut String, indent: usize, clip: Rect) {
+        use std::fmt::Write;
+        let texts = self.texts_in(clip);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let kind = match n.kind {
+                NodeKind::Background => "item",
+                NodeKind::Control => "control",
+            };
+            let r = n.rect;
+            let _ = writeln!(
+                out,
+                "{}{kind} {} „{}“ ({},{},{},{}){}",
+                "  ".repeat(indent + n.depth),
+                if n.class.is_empty() { "-" } else { &n.class },
+                n.name.as_deref().unwrap_or(""),
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                if n.visible { "" } else { " unsichtbar" }
+            );
+            for t in texts.iter().filter(|t| t.node == i) {
+                if let Some(ink) = t.layout.ink() {
+                    let _ = writeln!(
+                        out,
+                        "{}text „{}“ ({},{},{},{})",
+                        "  ".repeat(indent + n.depth + 1),
+                        t.text,
+                        ink.x,
+                        ink.y,
+                        ink.w,
+                        ink.h
+                    );
+                }
+            }
+            // eingebettetes Formular: seine Wurzel `layout` eine Ebene unter dem Dock-Bereich
+            if let Some(f) = self.docked_form(i).filter(|_| n.visible) {
+                f.dump_into(out, indent + n.depth + 1, clip.intersect(&r));
+            }
+        }
+    }
+
+    /// Wie [`Form::texts`], beschnitten auf `clip`.
+    pub fn texts_in(&self, clip: Rect) -> Vec<TextItem> {
+        let mut out = Vec::new();
+        self.collect_texts(0, &clip, &mut out);
+        out
+    }
+
+    fn collect_texts(&self, i: usize, clip: &Rect, out: &mut Vec<TextItem>) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() {
+            return;
+        }
+        if let Some((text, mut layout)) = self.text_layout(i) {
+            layout.clip_to(clip);
+            out.push(TextItem {
+                node: i,
+                text,
+                layout,
+            });
+        }
+        let child_clip = if n.clip_children {
+            clip.intersect(&n.rect)
+        } else {
+            *clip
+        };
+        for list in [&n.items, &n.controls] {
+            let mut order: Vec<usize> = list.clone();
+            order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
+            for c in order {
+                self.collect_texts(c, &child_clip, out);
+            }
+        }
+    }
+
     /// Bildeigenschaft `property` von Objekt `i`, aufgelöst (z. B. `SkinButtonUp`).
     fn texture_prop(&self, i: usize, property: &str) -> Option<ResolvedTexture> {
         let t = props::find(&self.nodes[i].properties, property).map(TextureRef::parse)?;

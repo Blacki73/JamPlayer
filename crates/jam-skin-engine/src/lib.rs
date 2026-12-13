@@ -24,11 +24,12 @@ mod props;
 pub mod providers;
 pub mod resources;
 pub mod reststate;
+pub mod text;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
     draw_skin_image, load_schema, Alignment, BackgroundProps, ForeignObject, Form, LayoutDirection,
-    Node, NodeKind, PlaceInfo, MAX_FORM_SIZE, MAX_LAYOUT_PASSES,
+    Node, NodeKind, PlaceInfo, TextItem, MAX_FORM_SIZE, MAX_LAYOUT_PASSES,
 };
 pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 pub use resources::{

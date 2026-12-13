@@ -525,14 +525,14 @@ impl FontStyle {
 }
 
 /// Schatten einer Schrift (`TASEFont`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShadowSpec {
     /// `Blur`
     pub blur: Option<i32>,
     /// `Color` (ARGB)
     pub color: Option<u32>,
-    /// `Direction`
-    pub direction: Option<i32>,
+    /// `Direction` (`mzClient`, `mzTop`, `mzBottom` …)
+    pub direction: Option<String>,
     /// `Size`
     pub size: Option<i32>,
 }
@@ -577,7 +577,9 @@ impl FontSpec {
         let shadow = sub(el, "Shadow").map_or_else(ShadowSpec::default, |s| ShadowSpec {
             blur: int(s, "Blur"),
             color: font_color(s, "Color"),
-            direction: int(s, "Direction"),
+            direction: sub_value(s, "Direction")
+                .map(|d| d.trim().to_owned())
+                .filter(|d| !d.is_empty()),
             size: int(s, "Size"),
         });
         FontSpec {

@@ -1,0 +1,884 @@
+//! `docs/spec/skin-text.md` v0.1, Testfälle 1–7 und Ergänzungen. Schriftdateien kommen aus
+//! den Systempaketen (`fonts-dejavu-core`, `fonts-liberation`, `fonts-wine`); fehlt eine, wird
+//! der Test mit Hinweis übersprungen. Eingebettete Schriften werden im Test synthetisch
+//! erzeugt (minimale TrueType-Datei).
+
+use std::path::Path;
+
+use jam_render::{Rect, Surface};
+use jam_skin_engine::text::{self, FontDb, ShadowDir};
+use jam_skin_engine::Form;
+use jam_skin_format::image::{
+    write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels,
+    SkinImage, StretchMode,
+};
+use jam_skin_format::xml::{write_sxml, Element};
+use jam_skin_format::{Resource, ResourceKind, Skin};
+
+const TAHOMA: &str = "/usr/share/wine/fonts/tahoma.ttf";
+const TAHOMA_BOLD: &str = "/usr/share/wine/fonts/tahomabd.ttf";
+const LIBERATION: &str = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
+
+/// Prüft, ob die Schriftdateien da sind; sonst Hinweis und `false`.
+fn fonts_present(paths: &[&str]) -> bool {
+    let missing: Vec<&&str> = paths.iter().filter(|p| !Path::new(p).exists()).collect();
+    if missing.is_empty() {
+        true
+    } else {
+        eprintln!("übersprungen: Schriftdatei(en) fehlen: {missing:?} (siehe Containerfile)");
+        false
+    }
+}
+
+fn prop(name: &str, value: &str) -> Element {
+    Element::new("property")
+        .attr("name", name)
+        .attr("value", value)
+}
+
+fn nested(name: &str, children: Vec<Element>) -> Element {
+    let mut p = Element::new("property").attr("name", name);
+    p.children = children;
+    p
+}
+
+/// Schriftangabe mit Unterwerten.
+fn font(name: &str, list: &[(&str, &str)], extra: Vec<Element>) -> Element {
+    let mut c: Vec<Element> = list.iter().map(|(n, v)| prop(n, v)).collect();
+    c.extend(extra);
+    nested(name, c)
+}
+
+fn control(class: &str, name: &str, place: (i32, i32, i32, i32), props: Vec<Element>) -> Element {
+    let (x, y, w, h) = place;
+    let mut p = Element::new("properties").child(
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}")),
+    );
+    p.children.extend(props);
+    Element::new("control")
+        .attr("class", class)
+        .attr("name", name)
+        .child(p)
+}
+
+/// Formular mit einem `laClient`-Container und Steuerelementen.
+fn form_doc(controls: Vec<Element>) -> Element {
+    let mut items = Element::new("items");
+    items.children = vec![Element::new("item")
+        .attr("class", "LayoutContainer")
+        .attr("name", "Root")
+        .child(Element::new("properties").child(prop("Alignment", "laClient")))];
+    let mut c = Element::new("controls");
+    c.children = controls;
+    Element::new("layout").child(items).child(c)
+}
+
+fn skin(doc: Element, schema_extra: Vec<Element>, extra: Vec<Resource>) -> Skin {
+    let mut sk = Element::new("skin")
+        .child(Element::new("forms").child(Element::new("form").attr("name", "Main")));
+    sk.children.extend(schema_extra);
+    let mut s = Skin::new(None);
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "Schema".into(),
+        data: write_sxml(&sk).unwrap(),
+    });
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "Main".into(),
+        data: write_sxml(&doc).unwrap(),
+    });
+    s.resources.extend(extra);
+    s
+}
+
+fn load(s: &Skin, size: (u32, u32)) -> (Form, Surface) {
+    let mut f = Form::load(s, "Main").unwrap();
+    f.layout(size);
+    let mut sf = Surface::new(size.0, size.1).unwrap();
+    f.render(&mut sf);
+    (f, sf)
+}
+
+fn node(f: &Form, name: &str) -> usize {
+    f.nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some(name))
+        .unwrap()
+}
+
+fn pixel(s: &Surface, x: i32, y: i32) -> [u8; 4] {
+    let i = ((y as u32 * s.width() + x as u32) * 4) as usize;
+    let d = s.data();
+    [d[i], d[i + 1], d[i + 2], d[i + 3]]
+}
+
+// ---------------------------------------------------------------------------------------
+// Minimale TrueType-Datei (synthetisch): Glyph 1 = Rechteck für 'A' und 'H', Familie frei.
+
+fn be16(v: &mut Vec<u8>, x: u16) {
+    v.extend_from_slice(&x.to_be_bytes());
+}
+
+fn be32(v: &mut Vec<u8>, x: u32) {
+    v.extend_from_slice(&x.to_be_bytes());
+}
+
+/// TrueType mit unitsPerEm 1000, usWinAscent 800, usWinDescent 200; Zeichen 'A' und 'H' →
+/// Rechteck x 100…500, y 0…700, Vorschub 600.
+fn synthetic_ttf(family: &str, bold: bool) -> Vec<u8> {
+    let mut head = Vec::new();
+    be32(&mut head, 0x0001_0000);
+    be32(&mut head, 0x0001_0000);
+    be32(&mut head, 0);
+    be32(&mut head, 0x5F0F_3CF5);
+    be16(&mut head, 0);
+    be16(&mut head, 1000);
+    head.extend_from_slice(&[0; 16]);
+    for v in [0u16, 0, 600, 800] {
+        be16(&mut head, v);
+    }
+    be16(&mut head, u16::from(bold)); // macStyle
+    be16(&mut head, 8);
+    be16(&mut head, 2);
+    be16(&mut head, 0); // indexToLocFormat: kurz
+    be16(&mut head, 0);
+
+    let mut hhea = Vec::new();
+    be32(&mut hhea, 0x0001_0000);
+    be16(&mut hhea, 800);
+    be16(&mut hhea, (-200i16) as u16);
+    be16(&mut hhea, 0);
+    be16(&mut hhea, 600);
+    hhea.extend_from_slice(&[0; 22]);
+    be16(&mut hhea, 2); // numberOfHMetrics
+
+    let mut maxp = Vec::new();
+    be32(&mut maxp, 0x0000_5000);
+    be16(&mut maxp, 2);
+
+    let mut os2 = vec![0u8; 86];
+    os2[0..2].copy_from_slice(&1u16.to_be_bytes());
+    os2[4..6].copy_from_slice(&(if bold { 700u16 } else { 400 }).to_be_bytes());
+    os2[62..64].copy_from_slice(&(if bold { 0x20u16 } else { 0x40 }).to_be_bytes());
+    os2[68..70].copy_from_slice(&800u16.to_be_bytes()); // sTypoAscender
+    os2[70..72].copy_from_slice(&(-200i16).to_be_bytes());
+    os2[74..76].copy_from_slice(&800u16.to_be_bytes()); // usWinAscent
+    os2[76..78].copy_from_slice(&200u16.to_be_bytes()); // usWinDescent
+
+    let fam: Vec<u8> = family
+        .encode_utf16()
+        .flat_map(|u| u.to_be_bytes())
+        .collect();
+    let mut name = Vec::new();
+    be16(&mut name, 0);
+    be16(&mut name, 1);
+    be16(&mut name, 18);
+    for v in [3u16, 1, 0x409, 1, fam.len() as u16, 0] {
+        be16(&mut name, v);
+    }
+    name.extend_from_slice(&fam);
+
+    let mut cmap = Vec::new();
+    be16(&mut cmap, 0);
+    be16(&mut cmap, 1);
+    be16(&mut cmap, 3);
+    be16(&mut cmap, 1);
+    be32(&mut cmap, 12);
+    // Format 4: Segmente 'A', 'H', 0xFFFF
+    let segs: [(u16, u16); 3] = [(0x41, 0x41), (0x48, 0x48), (0xFFFF, 0xFFFF)];
+    be16(&mut cmap, 4);
+    be16(&mut cmap, (16 + 8 * segs.len()) as u16);
+    be16(&mut cmap, 0);
+    be16(&mut cmap, (segs.len() * 2) as u16);
+    for v in [4u16, 1, 2] {
+        be16(&mut cmap, v);
+    }
+    for s in segs {
+        be16(&mut cmap, s.1);
+    }
+    be16(&mut cmap, 0);
+    for s in segs {
+        be16(&mut cmap, s.0);
+    }
+    for s in segs {
+        let delta = if s.0 == 0xFFFF {
+            1
+        } else {
+            1u16.wrapping_sub(s.0)
+        };
+        be16(&mut cmap, delta);
+    }
+    for _ in segs {
+        be16(&mut cmap, 0);
+    }
+
+    let mut hmtx = Vec::new();
+    for (adv, lsb) in [(500u16, 0u16), (600, 100)] {
+        be16(&mut hmtx, adv);
+        be16(&mut hmtx, lsb);
+    }
+
+    let mut glyf = Vec::new();
+    be16(&mut glyf, 1);
+    for v in [100i16, 0, 500, 700] {
+        be16(&mut glyf, v as u16);
+    }
+    be16(&mut glyf, 3);
+    be16(&mut glyf, 0);
+    glyf.extend_from_slice(&[1, 1, 1, 1]);
+    for v in [100i16, 400, 0, -400] {
+        be16(&mut glyf, v as u16);
+    }
+    for v in [0i16, 0, 700, 0] {
+        be16(&mut glyf, v as u16);
+    }
+    if glyf.len() % 2 == 1 {
+        glyf.push(0);
+    }
+    let mut loca = Vec::new();
+    for v in [0u16, 0, (glyf.len() / 2) as u16] {
+        be16(&mut loca, v);
+    }
+
+    let tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
+        (b"OS/2", os2),
+        (b"cmap", cmap),
+        (b"glyf", glyf),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"hmtx", hmtx),
+        (b"loca", loca),
+        (b"maxp", maxp),
+        (b"name", name),
+    ];
+    let mut out = Vec::new();
+    be32(&mut out, 0x0001_0000);
+    be16(&mut out, tables.len() as u16);
+    for v in [128u16, 3, 16] {
+        be16(&mut out, v);
+    }
+    let mut offset = 12 + 16 * tables.len();
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        out.extend_from_slice(*tag);
+        be32(&mut out, 0);
+        be32(&mut out, offset as u32);
+        be32(&mut out, data.len() as u32);
+        body.extend_from_slice(data);
+        while body.len() % 4 != 0 {
+            body.push(0);
+        }
+        offset = 12 + 16 * tables.len() + body.len();
+    }
+    out.extend_from_slice(&body);
+    out
+}
+
+fn font_resource(name: &str, family: &str) -> Resource {
+    Resource {
+        kind: ResourceKind::Font,
+        name: name.into(),
+        data: synthetic_ttf(family, false),
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+
+/// Testfall 1: Höhe in Windows-Semantik.
+#[test]
+fn case1_height() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let m = FontDb::default().find("Tahoma", false, false).unwrap();
+    assert!(m.file.origin.ends_with("tahoma.ttf"), "{}", m.file.origin);
+    let fm = text::metrics(&m).unwrap();
+    assert_eq!(
+        (fm.units_per_em, fm.win_ascent, fm.win_descent),
+        (2048.0, 2049.0, 423.0)
+    );
+    assert_eq!(fm.em_for_height(-20), 20.0);
+    assert!((fm.em_for_height(20) - 16.57).abs() <= 0.01);
+    let (_, _, h) = fm.line(20.0);
+    assert!((h - 24.14).abs() <= 0.01, "{h}");
+    // Höhe 0: Vorgabe −11
+    assert_eq!(fm.em_for_height(0), 11.0);
+}
+
+/// TextDisplay 400×40 mit Text `H` in Tahoma −20.
+fn case2_skin() -> Skin {
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 400, 40),
+        vec![
+            prop("Template", "H"),
+            font(
+                "Font",
+                &[("Name", "Tahoma"), ("Height", "-20"), ("Color", "-1")],
+                vec![],
+            ),
+        ],
+    )]);
+    skin(doc, vec![], vec![])
+}
+
+/// Testfall 2: Lage ohne Ausrichtung.
+#[test]
+fn case2_position() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let (f, sf) = load(&case2_skin(), (400, 40));
+    let (txt, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert_eq!(txt, "H");
+    assert!((t.baseline - 28).abs() <= 1, "Grundlinie {}", t.baseline);
+    let ink = t.ink().unwrap();
+    assert!(ink.x <= 2, "{ink:?}");
+    // H steht auf der Grundlinie
+    assert!((ink.bottom() - t.baseline).abs() <= 1, "{ink:?}");
+    // gezeichnet: weiße Pixel in der Tinte
+    let mut white = false;
+    for y in ink.y..ink.bottom() {
+        for x in ink.x..ink.right() {
+            white |= pixel(&sf, x, y) == [255, 255, 255, 255];
+        }
+    }
+    assert!(white);
+}
+
+/// Bild w×h, ein Einzelbild, einfarbig, mit Content Offsets.
+fn image(name: &str, w: u32, h: u32, offsets: ContentOffsets) -> Resource {
+    let data: Vec<u8> = [40u8, 40, 40, 255].repeat((w * h) as usize);
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: w,
+            height: h,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: 1,
+            content_offsets: offsets,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// Testfall 3: Button mit Content Offsets, Beschriftung waagerecht mittig im Rest.
+#[test]
+fn case3_button_content_offsets() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let doc = form_doc(vec![control(
+        "Button",
+        "B",
+        (0, 0, 78, 26),
+        vec![
+            prop("Skin", "BtnImg"),
+            prop("Caption", "MENU"),
+            nested(
+                "Fonts",
+                vec![font(
+                    "Normal",
+                    &[("Name", "Tahoma"), ("Height", "-11"), ("Color", "-1")],
+                    vec![],
+                )],
+            ),
+        ],
+    )]);
+    let offsets = ContentOffsets {
+        left: 25,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    let s = skin(doc, vec![], vec![image("BtnImg", 78, 26, offsets)]);
+    let (f, _) = load(&s, (78, 26));
+    let b = node(&f, "B");
+    assert_eq!(f.text_rect(b), Rect::new(25, 0, 53, 26));
+    let ink = f.text_layout(b).unwrap().1.ink().unwrap();
+    let mid = (ink.x * 2 + ink.w) as f32 / 2.0;
+    assert!((mid - 51.5).abs() <= 1.0, "Mitte {mid}, {ink:?}");
+    // senkrecht mittig
+    let vmid = (ink.y * 2 + ink.h) as f32 / 2.0;
+    assert!((vmid - 13.0).abs() <= 2.0, "{ink:?}");
+}
+
+/// Sprachtabelle als UTF-16LE mit BOM.
+fn language(name: &str, body: &str) -> Resource {
+    let mut data = vec![0xFF, 0xFE];
+    data.extend(body.encode_utf16().flat_map(|u| u.to_le_bytes()));
+    Resource {
+        kind: ResourceKind::Language,
+        name: name.into(),
+        data,
+    }
+}
+
+/// Testfall 4: `@Lng:N;` aus der Sprachtabelle, Vorgabe aus dem Schema.
+#[test]
+fn case4_localized_caption() {
+    let doc = form_doc(vec![
+        control(
+            "Button",
+            "B",
+            (0, 0, 100, 20),
+            vec![prop("Caption", "@Lng:2;")],
+        ),
+        control(
+            "Button",
+            "Mixed",
+            (0, 20, 100, 20),
+            vec![prop("Caption", "<@Lng:1;|@lng:9;|@Lng:x;>")],
+        ),
+        control(
+            "Button",
+            "Unknown",
+            (0, 40, 100, 20),
+            vec![prop("Caption", "@Lng:7;")],
+        ),
+    ]);
+    let schema = vec![Element::new("localizations")
+        .attr("default", "English")
+        .child(Element::new("item").with_text("English"))];
+    let s = skin(
+        doc,
+        schema,
+        vec![language(
+            "English",
+            "[Info]\r\n1=nicht\r\n[SkinCustoms]\r\n1=MENU\r\n2=Music Library\r\n",
+        )],
+    );
+    let (mut f, _) = load(&s, (100, 60));
+    assert_eq!(f.localization().language(), "english");
+    assert_eq!(f.text_of(node(&f, "B")).as_deref(), Some("Music Library"));
+    assert_eq!(
+        f.text_of(node(&f, "Mixed")).as_deref(),
+        Some("<MENU||@Lng:x;>")
+    );
+    assert_eq!(f.text_of(node(&f, "Unknown")), None);
+    // Sprache ohne eigene Tabelle: Vorgabe English
+    f.set_language("russian.lng");
+    assert_eq!(f.text_of(node(&f, "B")).as_deref(), Some("Music Library"));
+    // ohne Vorgabe und ohne passende Tabelle: leer
+    let s2 = skin(
+        form_doc(vec![control(
+            "Button",
+            "B",
+            (0, 0, 100, 20),
+            vec![prop("Caption", "@Lng:2;")],
+        )]),
+        vec![],
+        vec![language("English", "[SkinCustoms]\r\n2=Music Library\r\n")],
+    );
+    let (mut f2, _) = load(&s2, (100, 20));
+    f2.set_language("Russian");
+    assert_eq!(f2.text_of(node(&f2, "B")), None);
+}
+
+/// Testfall 5: Schriftsuche – Ersatz für `Segoe UI`, eingebettete Familie vor allem anderen.
+#[test]
+fn case5_font_lookup() {
+    let s = skin(
+        form_doc(vec![]),
+        vec![],
+        vec![font_resource("whatever.ttf", "Foo")],
+    );
+    let db = FontDb::from_skin(&s);
+    assert_eq!(db.embedded().len(), 1);
+    assert_eq!(db.embedded()[0].family, "foo");
+    let m = db.find("foo", false, false).unwrap();
+    assert_eq!(m.file.origin, "whatever.ttf");
+    // fett gewünscht, kein fetter Schnitt: künstlich
+    assert!(db.find("FOO", true, false).unwrap().synthetic_bold);
+    if fonts_present(&[LIBERATION]) {
+        let m = db.find("Segoe UI", false, false).unwrap();
+        assert!(
+            m.file.origin.contains("LiberationSans-Regular"),
+            "{}",
+            m.file.origin
+        );
+        let m = db.find("Arial", true, false).unwrap();
+        assert!(
+            m.file.origin.contains("LiberationSans-Bold"),
+            "{}",
+            m.file.origin
+        );
+        assert!(!m.synthetic_bold);
+    }
+    if fonts_present(&[TAHOMA, TAHOMA_BOLD]) {
+        let m = db.find("tahoma", true, false).unwrap();
+        assert!(m.file.origin.ends_with("tahomabd.ttf"), "{}", m.file.origin);
+    }
+}
+
+/// Synthetische Schrift im Formular: Text „HH“ in `Foo`, Höhe −20 (em 20 → Rechteck 8×14).
+fn foo_text_skin(
+    font_extra: Vec<Element>,
+    list: &[(&str, &str)],
+    place: (i32, i32, i32, i32),
+) -> Skin {
+    let mut fl = vec![("Name", "Foo"), ("Height", "-20"), ("Color", "-1")];
+    fl.extend(list.iter().copied());
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        place,
+        vec![
+            prop("Template", "HH"),
+            font("Font", &fl, font_extra),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")])
+}
+
+/// Geometrie mit der synthetischen Schrift: em 20, Aufstieg 16, Zeilenhöhe 20.
+#[test]
+fn synthetic_font_geometry() {
+    let s = foo_text_skin(vec![], &[], (0, 0, 100, 40));
+    let (f, sf) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert_eq!(t.font_origin, "foo.ttf");
+    // Zeilenbox 20 hoch, mittig in 40: Oberkante 10, Grundlinie 10 + 16
+    assert_eq!((t.line_top, t.baseline), (10, 26));
+    // Rechteck 100…500 bei Vorschub 600 → x 2…10 und 14…22, y 26−14 = 12 … 26
+    assert_eq!(t.ink(), Some(Rect::new(2, 12, 20, 14)));
+    assert_eq!(pixel(&sf, 5, 20), [255, 255, 255, 255]);
+    assert_eq!(pixel(&sf, 12, 20), [0, 0, 0, 0]);
+}
+
+/// Testfall 6: Schatten `mzBottom`, Size 3, Blur 0, rot, unter weißem Text.
+#[test]
+fn case6_shadow_bottom() {
+    let shadow = font(
+        "Shadow",
+        &[
+            ("Color", "4294901760"),
+            ("Direction", "mzBottom"),
+            ("Size", "3"),
+            ("Blur", "0"),
+        ],
+        vec![],
+    );
+    let s = foo_text_skin(vec![shadow], &[], (0, 0, 100, 40));
+    let (f, sf) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    let text_ink = t.mask.ink().unwrap();
+    assert_eq!(text_ink, Rect::new(2, 12, 20, 14));
+    let red = [0, 0, 255, 255];
+    // unter dem Text bis 3 Pixel unterhalb der Tinte rot, darunter nichts
+    for dy in 0..3 {
+        assert_eq!(pixel(&sf, 5, text_ink.bottom() + dy), red, "dy={dy}");
+    }
+    assert_eq!(pixel(&sf, 5, text_ink.bottom() + 3), [0, 0, 0, 0]);
+    // Text liegt über dem Schatten
+    assert_eq!(pixel(&sf, 5, text_ink.bottom() - 1), [255, 255, 255, 255]);
+    // Hüllrechteck umfasst den Schatten
+    assert_eq!(t.ink(), Some(Rect::new(2, 12, 20, 17)));
+}
+
+/// Schatten `mzClient`: ringsum um Size verbreitert.
+#[test]
+fn shadow_around() {
+    let shadow = font(
+        "Shadow",
+        &[
+            ("Color", "-16777216"),
+            ("Direction", "mzClient"),
+            ("Size", "1"),
+        ],
+        vec![],
+    );
+    let s = foo_text_skin(vec![shadow], &[], (0, 0, 100, 40));
+    let (f, _) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert_eq!(t.ink(), Some(Rect::new(1, 11, 22, 16)));
+    assert_eq!(
+        text::ShadowDir::parse(Some("mzTop")),
+        ShadowDir::Offset(0, -1)
+    );
+}
+
+/// Testfall 7: `--dump-rects` enthält eine Zeile `text „H“ (…)` unter dem Element.
+#[test]
+fn case7_dump_rects() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let (f, _) = load(&case2_skin(), (400, 40));
+    let dump = f.dump_rects();
+    let lines: Vec<&str> = dump.lines().collect();
+    let k = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with("control TextDisplay „T“"))
+        .unwrap();
+    let t = lines[k + 1];
+    assert!(t.trim_start().starts_with("text „H“ ("), "{dump}");
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    assert_eq!(indent(t), indent(lines[k]) + 2);
+    let ink = f.text_layout(node(&f, "T")).unwrap().1.ink().unwrap();
+    assert!(t.ends_with(&format!("({},{},{},{})", ink.x, ink.y, ink.w, ink.h)));
+}
+
+/// Vorlagen mit Makro zeichnen nichts; wörtliche schon (§1).
+#[test]
+fn templates_with_macros_are_not_drawn() {
+    let doc = form_doc(vec![
+        control(
+            "TextDisplay",
+            "Lit",
+            (0, 0, 100, 20),
+            vec![prop("Template", "Kbps")],
+        ),
+        control(
+            "TextDisplay",
+            "Mac",
+            (0, 20, 100, 20),
+            vec![prop("Template", "%Title")],
+        ),
+        control(
+            "TextDisplay",
+            "Pct",
+            (0, 40, 100, 20),
+            vec![prop("Template", "100 %")],
+        ),
+    ]);
+    let s = skin(doc, vec![], vec![]);
+    let (f, _) = load(&s, (100, 60));
+    assert_eq!(f.text_of(node(&f, "Lit")).as_deref(), Some("Kbps"));
+    assert_eq!(f.text_of(node(&f, "Mac")), None);
+    assert_eq!(f.text_of(node(&f, "Pct")).as_deref(), Some("100 %"));
+}
+
+/// Überlauf wird am Textrechteck abgeschnitten (§5); rechtsbündig.
+#[test]
+fn overflow_is_clipped_and_right_aligned() {
+    let s = foo_text_skin(vec![], &[], (0, 0, 15, 40));
+    let (f, _) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert_eq!(t.ink(), Some(Rect::new(2, 12, 13, 14)));
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 100, 40),
+        vec![
+            prop("Template", "H"),
+            font("Font", &[("Name", "Foo"), ("Height", "-20")], vec![]),
+            prop("Alignment", "taRightJustify"),
+            prop("AlignmentVertical", "taAlignTop"),
+        ],
+    )]);
+    let s = skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")]);
+    let (f, sf) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    // Vorschub 12: Zeile x 88…100, Rechteck x 90…98; oben: Grundlinie 16
+    assert_eq!(t.ink(), Some(Rect::new(90, 2, 8, 14)));
+    // ohne Farbe: schwarz, deckend
+    assert_eq!(pixel(&sf, 92, 8), [0, 0, 0, 255]);
+}
+
+/// `gasp`: Liberation Sans mit Zellenhöhe 13 einfarbig, Tahoma em 20 geglättet (§6).
+#[test]
+fn gasp_controls_antialiasing() {
+    if !fonts_present(&[TAHOMA, LIBERATION]) {
+        return;
+    }
+    let cov = |name: &str, height: &str| {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 300, 40),
+            vec![
+                prop("Template", "HHxgp|ÄW"),
+                font("Font", &[("Name", name), ("Height", height)], vec![]),
+            ],
+        )]);
+        let s = skin(doc, vec![], vec![]);
+        let (f, _) = load(&s, (300, 40));
+        f.text_layout(node(&f, "T")).unwrap().1.mask.cov
+    };
+    let lib = cov("Liberation Sans", "13");
+    assert!(lib.iter().all(|&c| c == 0.0 || c == 1.0));
+    assert!(lib.contains(&1.0));
+    let tah = cov("Tahoma", "-20");
+    assert!(tah.iter().any(|&c| c > 0.0 && c < 1.0));
+    // 16 Graustufen
+    assert!(tah
+        .iter()
+        .all(|&c| ((c * 16.0).round() - c * 16.0).abs() < 1e-4));
+}
+
+/// Fett: eigener Schnitt, breiter (beobachtet 111 statt 95 bei `HHxgp|ÄW`).
+#[test]
+fn bold_is_wider() {
+    if !fonts_present(&[TAHOMA, TAHOMA_BOLD]) {
+        return;
+    }
+    let width = |style: &str| {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 400, 40),
+            vec![
+                prop("Template", "HHxgp|ÄW"),
+                font(
+                    "Font",
+                    &[("Name", "Tahoma"), ("Height", "-20"), ("Style", style)],
+                    vec![],
+                ),
+            ],
+        )]);
+        let s = skin(doc, vec![], vec![]);
+        let (f, _) = load(&s, (400, 40));
+        let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+        assert!(t.font_origin.ends_with(if style.is_empty() {
+            "tahoma.ttf"
+        } else {
+            "tahomabd.ttf"
+        }));
+        t.ink().unwrap().w
+    };
+    let (n, b) = (width(""), width("fsBold"));
+    assert!((n - 95).abs() <= 4, "normal {n}");
+    assert!((b - 111).abs() <= 4, "fett {b}");
+}
+
+/// Nicht verfügbarer Knopf: Schrift `Disabled`, fehlt sie, `Normal`.
+#[test]
+fn disabled_button_font() {
+    let fonts = |with_disabled: bool| {
+        let mut states = vec![font(
+            "Normal",
+            &[("Name", "Foo"), ("Height", "-20"), ("Color", "-1")],
+            vec![],
+        )];
+        if with_disabled {
+            states.push(font(
+                "Disabled",
+                &[("Name", "Foo"), ("Height", "-10"), ("Color", "-8355712")],
+                vec![],
+            ));
+        }
+        nested("Fonts", states)
+    };
+    let mk = |with_disabled: bool| {
+        let mut bind = Element::new("property").attr("name", "Bindings");
+        bind.children = vec![Element::new("link")
+            .attr("Source", "acPlayerRadioCapture")
+            .attr("SourcePin", "Action")
+            .attr("TargetPin", "Action")];
+        let doc = form_doc(vec![control(
+            "Button",
+            "B",
+            (0, 0, 100, 40),
+            vec![prop("Caption", "H"), fonts(with_disabled), bind],
+        )]);
+        let s = skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")]);
+        let (f, _) = load(&s, (100, 40));
+        let b = node(&f, "B");
+        assert!(!f.nodes()[b].available);
+        f.text_font_of(b)
+    };
+    assert_eq!(mk(true).height, Some(-10));
+    assert_eq!(mk(false).height, Some(-20));
+}
+
+/// Zwei Einzelbilder 1×1 nebeneinander (BGRA).
+fn two_frames(name: &str, c0: [u8; 4], c1: [u8; 4]) -> Resource {
+    let data: Vec<u8> = [c0, c1].concat();
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: 2,
+            height: 1,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: 2,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// TextDisplay mit 2 Einzelbildern: Bild 1 Hintergrund, Bild 2 Abdeckung über dem Text (§6).
+#[test]
+fn text_display_glass_frame() {
+    let glass = |c1: [u8; 4]| {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 100, 40),
+            vec![
+                prop("Skin", "Glass"),
+                prop("Template", "HH"),
+                font(
+                    "Font",
+                    &[("Name", "Foo"), ("Height", "-20"), ("Color", "-1")],
+                    vec![],
+                ),
+            ],
+        )]);
+        let s = skin(
+            doc,
+            vec![],
+            vec![
+                font_resource("foo.ttf", "Foo"),
+                two_frames("Glass", [255, 0, 0, 255], c1),
+            ],
+        );
+        load(&s, (100, 40)).1
+    };
+    // durchsichtige Abdeckung: Hintergrund blau, Text weiß
+    let sf = glass([0, 0, 0, 0]);
+    assert_eq!(pixel(&sf, 50, 2), [255, 0, 0, 255]);
+    assert_eq!(pixel(&sf, 5, 20), [255, 255, 255, 255]);
+    // deckende Abdeckung (grün) liegt über dem Text
+    let sf = glass([0, 255, 0, 255]);
+    assert_eq!(pixel(&sf, 5, 20), [0, 255, 0, 255]);
+}

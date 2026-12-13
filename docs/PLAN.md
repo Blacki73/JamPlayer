@@ -83,7 +83,7 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | Ausgabe | `cpal` 0.18 (Apache-2.0), Host ALSA → **C-Bibliothek libasound** (keine brauchbare Rust-Alternative). cpal hat optionale Hosts `pipewire`/`pulseaudio`, die werden in Phase 2 geprüft | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. |
 | Fenster/Eingabe | `winit` + `softbuffer` | X11 und Wayland; geformte und transparente Fenster prüfen (R4) |
 | 2D | `tiny-skia` + eigene Blend-, Masken- und Blur-Routinen | |
-| Text | `cosmic-text` / `swash` | |
+| Text | `ttf-parser` 0.25 (MIT OR Apache-2.0, ohne Standard-Features außer `std`) + `ab_glyph_rasterizer` 0.1 (Apache-2.0) | im Einsatz in `jam-skin-engine` (Phase 5 Schritt 3, `skin-text.md`): Tabellen (`name`, `OS/2`, `head`, `gasp`) und Konturen lesen, Abdeckung rastern; reines Rust, keine weiteren Abhängigkeiten. Schriftsuche ohne fontconfig (Schriftverzeichnisse selbst durchsucht). Mehrzeiliger Satz/Bidi später ggf. `cosmic-text`/`swash` |
 | Bilder | `png` 0.17 (MIT OR Apache-2.0), später ggf. `image` | `png` im Einsatz in `jam-render` (PNG-Ausgabe, Bildvergleich, Phase 5 Schritt 1) |
 | Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
 | Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |

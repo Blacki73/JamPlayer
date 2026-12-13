@@ -1536,3 +1536,56 @@ Befund:     In der Referenzumgebung fehlten Wine-Schriften; AIMP zeichnete Tahom
 Versuche:   JAMTEST-Text1 (12 Zeilen): Height wie Windows (negativ = em, positiv = Zellenhöhe),
             Vorgaben der Ausrichtung, Graustufen-Glättung, Schatten mzBottom/mzClient.
 Spec:       skin-text.md v0.1 (neu), README-Eintrag.
+
+2026-12-13 · Phase 5, Schritt 3: skin-text.md v0.1 (Textausgabe) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.1, dazu
+            skin-resources.md §5, skin-templates.md §1, skin-image-formats.md §4.2) und
+            docs/cleanroom/rueckfragen.md. Schriftdateien nur aus den Systempaketen
+            (fonts-dejavu-core, fonts-liberation, fonts-wine); eingebettete Schriften in den
+            Tests synthetisch (minimale TrueType-Datei im Testcode).
+Branch:     phase-5-skin-engine-impl12 ab 20c4cd2.
+Abhängig.:  ttf-parser 0.25 (MIT OR Apache-2.0; nur Feature `std`) und ab_glyph_rasterizer 0.1
+            (Apache-2.0), beide reines Rust ohne weitere Abhängigkeiten. Begründung: ttf-parser
+            liest alle gebrauchten Tabellen (name, OS/2, head, gasp, post) und Konturen ohne
+            Kopien, auch Sammlungen; ab_glyph_rasterizer liefert die Abdeckung (Graustufen)
+            einer Kontur. Zusammen genügt das für einzeiligen Text ohne Hinting (verlangt ist
+            keines); swash/cosmic-text wären für mehrzeiligen Satz und Shaping deutlich größer.
+            fontconfig (C) wird nicht gebraucht: Die Schriftverzeichnisse werden selbst
+            durchsucht. Eingetragen in docs/PLAN.md; keine neuen Systempakete (die Schriften
+            stehen schon im Containerfile).
+Lösung:     jam-skin-engine/src/text.rs (neu):
+            - §3: FontDb (eingebettete Schriften, Typ 4; Familie aus name ID 16/1), installierte
+              Schriften (Verzeichnisse, einmal je Prozess), Ersatztabelle (Tahoma und MS Sans
+              Serif aus fonts-wine, sonst Liberation Sans), Rückfallschrift; fetter/kursiver
+              Schnitt, sonst künstlich.
+            - §4: FontMetrics, Height < 0 = em, > 0 = Zellenhöhe (usWinAscent+usWinDescent).
+            - §5/§6: layout_text setzt einzeilig im Textrechteck (Ausrichtung, Vorgaben je
+              Klasse), rastert mit Graustufen (16 Stufen) oder einfarbig nach gasp, fett,
+              kursiv, Unter-/Durchstreichen, Schatten (mzClient ringsum, sonst verschoben,
+              Blur als Kastenweichzeichner), Überlauf abgeschnitten.
+            - §1.1: Localization (Typ 6, UTF-16LE, [SkinCustoms]), Sprache english, Vorgabe
+              localizations/@default; @Lng:N; ersetzt.
+            form.rs: Button.Caption und TextDisplay(Ex).Template ohne Makro werden gezeichnet
+            (Schatten unter dem Text; TextDisplay mit 2 Einzelbildern: Bild 2 darüber).
+            Schrift: Font bzw. Fonts.Normal/Disabled. Textrechteck = Element minus Content
+            Offsets. Neu: Form::text_of, text_font_of, text_rect, text_layout, texts,
+            texts_in, dump_rects, set_language, localization, fonts; TextItem.
+            resources.rs: Shadow.Direction als Text (mzClient …) statt Zahl.
+            examples/skin-render.rs: --dump-rects über Form::dump_rects, mit Zeilen
+            `text „…“ (x,y,b,h)` (Hüllrechteck der Tinte) eingerückt unter dem Element.
+            Rückfrage 60 in rueckfragen.md.
+Abweichung: keine über Rückfrage 60 hinaus. Nicht umgesetzt (laut Spec offen oder später):
+            AutoSize nach Text, Ruhewerte der Vorlagen-Makros, DPI-Skalierung, Paket-
+            abhängigkeiten der Schriften im .deb/AppImage.
+Komponent.: crates/jam-skin-engine (Cargo.toml, src/text.rs, src/form.rs, src/resources.rs,
+            src/lib.rs, examples/skin-render.rs, tests/text.rs), Cargo.lock, docs/PLAN.md,
+            rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (15): Testfälle 1–7 (Höhe, Lage, Button mit Content Offsets,
+            @Lng mit Vorgabesprache, Schriftsuche mit eingebetteter Schrift und Ersatz,
+            Schatten mzBottom, --dump-rects), dazu Geometrie mit synthetischer Schrift,
+            Schatten mzClient, Vorlagen mit Makro, Überlauf und rechtsbündig, gasp
+            (Liberation 13 einfarbig, Tahoma −20 geglättet), fett breiter (≈ 95 → 111),
+            Schrift „Disabled“, Glas-Einzelbild. Tests mit Systemschriften überspringen sich
+            mit Hinweis, wenn die Datei fehlt. jam-skin-engine 78 Tests, Workspace 285.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler.
