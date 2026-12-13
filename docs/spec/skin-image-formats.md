@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 1.4 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung)
+**Stand:** 2026-12-12 · Spec-Team · Version 1.5 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -126,8 +126,18 @@ eines Einzelbilds (z. B. Standardbild), die Werte sind Zeichen- bzw. Füllart pr
 `u8 A; u32 B; n × { u32 X; u32 Y }`. Länge = 5 + 8·n (geprüft an allen Proben). X und Y sind
 entweder kleine Codes (0, 1, 2, selten 4) oder **ARGB-Farben** (`0xAARRGGBB`, z. B. `0xFF1D1E1F`).
 - Bilder ohne Pixelchunk haben überall X = Y = 0 (leer, transparent).
-- Ist ein Einzelbild einfarbig, ist X und/oder Y meist genau diese Farbe. Daraus folgt die
-  Vermutung, dass eine Farbe die Fläche ersetzt oder füllt [UNBESTÄTIGT].
+- Ist ein Einzelbild einfarbig, ist X und/oder Y meist genau diese Farbe.
+- **Einfarbige Einzelbilder (v1.5):** Ein Einzelbild, dessen Pixel alle gleich sind, wird als
+  Farbfläche über das ganze Zielrechteck gezeichnet, unabhängig von Streckmodus und Rändern.
+  - Das gilt auch beim Lesen von ACS3/ACS4. Dort fehlt `ifam`, der Leser prüft die Pixel
+    selbst.
+  - Beobachtet: Eine 16×76 große einfarbige Textur mit Streckmodus 2 („mittig“) füllt in AIMP
+    eine 16×320 große Fläche ganz.
+  - AIMPs eigene Umwandlung dieses ACS4-Skins nach ACS5 speichert dazu `ifam` mit
+    X = Y = genau dieser Farbe.
+  - Passt zur Blog-Aussage „einfarbige Texturen werden durch eine einfache Farbe ersetzt“.
+  - Nur bei Streckmodus 2 sieht man einen Unterschied. Bei 0 und 1 ist das Ergebnis ohnehin
+    gleich.
 - Bei 9-Slice-Fenstertexturen ist X oft die Farbe der Mitte, Y ein Code. Bei Registerkarten ist Y
   eine Akzentfarbe aus dem Bild (z. B. Schriftfarbe je Zustand?) [UNBESTÄTIGT].
 - Unterscheidung Code/Farbe: Werte ≤ 4 als Code werten [UNBESTÄTIGT, theoretisch mehrdeutig].

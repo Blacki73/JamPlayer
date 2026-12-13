@@ -1476,3 +1476,13 @@ Tests:      tests/layout_v11.rs (7): Testfall 22 (A unsichtbar, B sichtbar, stab
             Testfall 24 (17×100, Pfeile y 0–23 und 76–99, Einzelbild 0, kein Schieber),
             waagerechte Leiste, SearchEdit.Text. jam-skin-engine 57 Tests, Workspace 264.
             make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-13 · Phase 5, Schritt 2i gemergt, skin-layout.md v0.12, skin-image-formats.md v1.5 · Rolle Spec-Team
+Vergleich nach 2i: 0,000 % Pandemic, WMP11, WMP12BetaX, Snow Pie, Gilly; Fantasy 0,063 %,
+            Obsidian 0,220 %; EuphoriaLux_NY/Shine 0,533 % (Rest: Lichteranimation), GPM 0,89 %,
+            Bliss 4K 2,1 %, WMP8 3,7 %, WMP9 7,5 %, WMP11Beta 9,5 %, M5 14,7 % (braucht Skript-VM).
+Versuche:   JAMTEST-EuPL300/-EuPL100 (lokal): Die Mindestgröße des eingebetteten Formulars
+            bestimmt die Dock-Größe, `SizeMinimal` des Docks nicht. v0.10 war falsch.
+Spec:       §2.2 Restplatz im Verhältnis der Wunschgrößen, SizeMaximal mittig; §7.12 Dock-Wunschgröße
+            im angedockten Zustand minus ContentExtends; Testfälle 19 (neu), 25, 26.
+            skin-image-formats.md v1.5: einfarbige Einzelbilder füllen das ganze Zielrechteck.

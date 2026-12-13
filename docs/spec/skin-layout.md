@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.11 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-12 · Spec-Team · Version 0.12 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -69,8 +69,22 @@ Gegeben ist das Innenrechteck R des Elternobjekts.
    - **`laClient`:**
      - Ein Client-Kind bekommt das verbleibende R abzüglich seiner Ränder.
      - Mehrere Client-Kinder teilen R in `LayoutDirection`.
-     - Jedes bekommt seine Wunschgröße; der Rest geht zu gleichen Teilen an die Kinder, die
-       wachsen dürfen [UNBESTÄTIGT].
+     - Jedes bekommt seine Wunschgröße. Der Rest in `LayoutDirection` wird **im Verhältnis
+       der Wunschgrößen** verteilt (v0.12). Ein Kind mit Wunschgröße 0 bekommt nichts. Haben
+       alle Wunschgröße 0, wird gleich verteilt [UNBESTÄTIGT].
+       - Beobachtet: Wunschbreiten 579 und 318 bei 13 freien Pixeln ergeben in AIMP etwa
+         +8 und +5.
+       - Wunschbreiten 579 und 128 bei 203 freien Pixeln ergeben 745 und 166, ebenso bei
+         einem Testskin.
+       - Ein leeres `laClient`-Objekt neben einem anderen bekommt die Breite 0.
+       - Rundung: Bruchteile abschneiden, der Rest geht an das letzte Kind [UNBESTÄTIGT].
+     - Quer zu `LayoutDirection` bekommt jedes Client-Kind die volle Ausdehnung.
+     - **`SizeMaximal` kleiner als der zugeteilte Platz (v0.12):** Das Kind bekommt seine
+       Höchstgröße und wird im zugeteilten Platz **mittig** gesetzt. Der Überschuss bleibt
+       leer. Ein Wert 0 in `SizeMaximal` heißt „unbegrenzt“ in dieser Richtung.
+       - Beobachtet: Container `laClient` mit `SizeMinimal` = `SizeMaximal` = 310,0 auf 510
+         Pixeln Platz. In AIMP liegen seine Knöpfe 100 Pixel weiter rechts als am linken
+         Rand.
 4. Die Größe wird auf `SizeMinimal` und `SizeMaximal` begrenzt. Bei `AllowResizeBy… = False`
    bleibt die Wunschgröße in dieser Richtung fest.
 
@@ -396,12 +410,21 @@ bzw. neu aufgenommen:
   an dieser Stelle gezeichnet, über dem Hintergrund des Dock-Bereichs.
   - Es gelten dieselben Regeln wie für ein eigenes Fenster: Ruhezustand, Masken, `ClipChildren`.
   - Die Fensterrahmen-Funktionen (Ziehen, Größe ändern) entfallen [UNBESTÄTIGT].
-- **Wunschgröße des Dock-Bereichs (v0.10, korrigiert):** nur seine eigene Vorgabe
-  (`SizeMinimal`). Die Mindestgröße des eingebetteten Formulars zählt **nicht**; ist sie größer,
-  wird das Formular trotzdem auf das Rechteck des Dock-Bereichs angeordnet.
-  - Beobachtet: EuphoriaLux_NY mit `Main` 380×190 und Dock (`SizeMinimal` 380,216) hat in AIMP
-    380×406. Die eingebettete Playlist hat für sich eine Mindesthöhe von 240; mit der Regel
-    aus v0.9 entstünden 380×430.
+- **Wunschgröße des Dock-Bereichs (v0.12, ersetzt v0.9 und v0.10):**
+  - Mit eingebettetem Formular: dessen Mindestgröße, berechnet **im angedockten Zustand**
+    (`<Formular>.Docked` = 1, §7.5 vollständig angewandt). Davon werden die `ContentExtends`
+    abgezogen, in der Breite L + R, in der Höhe T + B. `SizeMinimal` des Dock-Bereichs zählt
+    dann nicht.
+  - Ohne eingebettetes Formular: `SizeMinimal` wie bei jedem Hintergrundobjekt.
+  - Beobachtet mit Testskins (EuphoriaLux_NY: `Main` 190 hoch, Dock mit `SizeMinimal` 380,216):
+    - Eingebettetes Formular mit Mindestgröße 300,300: Das Fenster wird 380×490.
+    - Mit 100,100: Das Fenster wird 380×290. Die 216 des Docks zählen also nicht.
+  - Das Original hat 380×406. Allein gerendert ist die Playlist 240 hoch, weil ihre Leiste
+    `PlsTopDock` (24, `Docked` mit `NOT Value`) sichtbar ist. Angedockt fehlt sie: 216. Die
+    Regel aus v0.9 war richtig, nur der Zustand war falsch; v0.10 war falsch.
+  - Abzug der `ContentExtends`: abgeleitet aus der Aufteilung nach §2.2 (v0.12) in zwei
+    Testskins (Mindestbreite 140, Extends 6+6 bzw. 2+8 ergeben die Gewichte 128 bzw. 130)
+    [teilweise beobachtet].
 - **Pin `Docked` des Formulars (v0.10):** 1, solange das Formular in einem Dock-Bereich
   eingebettet ist, sonst 0. Skins blenden damit die eigene Titelleiste des Formulars aus
   (`Source="PlaylistFrame" SourcePin="Docked" TargetPin="Visibility" Expression="NOT Value"`).
@@ -429,7 +452,7 @@ bzw. neu aufgenommen:
     rechts und unten. Damit ist die Reihenfolge bestätigt.
   - `BorderWidth`, `SizingHitTestAreaWidth` und `MagnetRectOffsets` des Formulars haben
     darauf keinen Einfluss (beobachtet).
-  - Die Wunschgröße des Dock-Bereichs bleibt `SizeMinimal` (siehe oben).
+  - Die Wunschgröße des Dock-Bereichs: siehe oben (v0.12).
 
 ### 7.13 `ScrollBar` im Ruhebild (v0.11)
 - Eigenschaften laut Hilfe (`controls_scrollbar`, sinngemäß):
@@ -502,8 +525,10 @@ bzw. neu aufgenommen:
     default `f2`) und Formular `F2`, dessen Wurzel eine Farbe zeichnet. F1 in 200×100 rendern.
     Erwartet: Die Farbe von F2 füllt das Rechteck des Dock-Bereichs; F2 bekommt kein eigenes
     Fenster.
-19. Dock-Wunschgröße (§7.12 v0.10): `SizeMinimal` des Docks 50,50, Mindestgröße von F2 120,80.
-    Erwartet: Wunschgröße des Docks 50×50; F2 wird in 50×50 angeordnet.
+19. Dock-Wunschgröße (§7.12 v0.12): `SizeMinimal` des Docks 50,50, Mindestgröße von F2 120,80,
+    `ContentExtends` 2,4,8,16. Erwartet: Wunschgröße des Docks 110×60. Zusatz: In F2 ist
+    ein Container der Höhe 30 mit `F2.Docked` → `Visibility`, `NOT Value` oben angeordnet.
+    Er zählt nicht mit, weil angedockt gerechnet wird.
 20. `Docked` (§7.12): F2 hat einen Container `T` mit `F2.Docked` → `Visibility`, `NOT Value`.
     In F1 eingebettet ist T unsichtbar; F2 allein gerendert ist T sichtbar.
 21. `ldDefault` (§2.1, v0.11): Wurzel mit zwei `laClient`-Kindern (100,50 und 60,50) in 200×50.
@@ -518,3 +543,7 @@ bzw. neu aufgenommen:
 24. `ScrollBar` (§7.13): Leiste 17×100, `SkinButtonUp`/`SkinButtonDown` je 4 Einzelbilder zu
     17×24, Hintergrund 17×10. Erwartet: Hintergrund gestreckt auf 17×100, Pfeil oben y 0–23,
     Pfeil unten y 76–99, jeweils Einzelbild 0, kein Schieber.
+25. Verteilung nach Wunschgröße (§2.2 v0.12): Wurzel 1000 breit mit zwei `laClient`-Kindern,
+    Wunschbreiten 600 und 200. Erwartet: 750 und 250. Mit 600 und 0: 1000 und 0.
+26. `SizeMaximal` mittig (§2.2 v0.12): Wurzel 500×100 mit einem `laClient`-Kind, `SizeMaximal`
+    300,0. Erwartet: Kind bei x = 100, 300×100.
