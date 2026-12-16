@@ -646,24 +646,34 @@ pub fn layout_text(
         })
         .collect();
     let width: i32 = glyphs.iter().map(|g| g.1).sum();
+    // Ausrichtung des Blocks aus Zeilenbox und Schatten (§6 v0.6): Der Block ist um den
+    // Schattenversatz in dessen Richtung größer (`mzClient`: ringsum um Size); der Text liegt
+    // um die Erweiterung links bzw. oben im Block. Waagerecht nur bei mittiger und
+    // rechtsbündiger Ausrichtung (Rückfrage 65 b).
+    let [ext_l, ext_t, ext_r, ext_b] = style.shadow.map_or([0; 4], |sh| {
+        let n = sh.size.max(0);
+        match sh.direction {
+            ShadowDir::Around => [n; 4],
+            ShadowDir::Offset(dx, dy) => [
+                (-dx).max(0) * n,
+                (-dy).max(0) * n,
+                dx.max(0) * n,
+                dy.max(0) * n,
+            ],
+        }
+    });
     let x0 = match style.halign {
         HAlign::Left => rect.x,
-        HAlign::Center => rect.x + (rect.w - width).div_euclid(2),
-        HAlign::Right => rect.right() - width,
+        HAlign::Center => rect.x + (rect.w - (width + ext_l + ext_r)).div_euclid(2) + ext_l,
+        HAlign::Right => rect.right() - ext_r - width,
     };
-    // Der Schatten der Kurzform (`ShadowColor`, schräg nach rechts unten) vergrößert den
-    // Block, der senkrecht gesetzt wird (`skin-text.md` §2.1, beobachtet). Schatten über
-    // `Direction` verschieben nur senkrecht oder waagerecht und lassen die Lage unverändert.
-    let block = lh
-        + style.shadow.map_or(0.0, |sh| match sh.direction {
-            ShadowDir::Offset(dx, dy) if dx != 0 && dy > 0 => (dy * sh.size.max(0)) as f32,
-            _ => 0.0,
-        });
-    let top = match style.valign {
+    let block = lh + (ext_t + ext_b) as f32;
+    let block_top = match style.valign {
         VAlign::Top => rect.y,
         VAlign::Center => rect.y + ((rect.h as f32 - block) / 2.0).floor() as i32,
         VAlign::Bottom => rect.y + (rect.h as f32 - block).floor() as i32,
     };
+    let top = block_top + ext_t;
     let baseline = (top as f32 + asc).round() as i32;
     let slant = if m.synthetic_italic {
         SYNTHETIC_SLANT

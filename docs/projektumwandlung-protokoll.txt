@@ -1715,3 +1715,21 @@ WMP9 1,31 % (vorher 1,70 %). Bitmap-Texte (` bitmap`) ungemaskt: WMP11, WMP12Bet
 JAMTEST-Text1/-Text2 weiter 0,000 % → pixelgleich. JAMTEST-Text1 Zeile 9 (mzBottom 3): AIMP hebt
 den Text um 2 Pixel; Regel „Block aus Text und Schatten wird ausgerichtet, Oberkante abgerundet“
 erklärt alle drei Schattenfälle → §6 v0.6, Testfall 15, Antwort 64.
+
+2026-12-16 · Phase 5, Schritt 3e: skin-text.md v0.6 §6 (Ausrichtung mit Schatten) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.6 §6,
+            Testfall 15) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl16 ab 1963265.
+Lösung:     text.rs: Ausgerichtet wird der Block aus Zeilenbox und Schatten, erweitert um Size
+            in Richtung des Versatzes (mzClient ringsum, Kurzform +1/+1); Oberkante des Blocks
+            abgerundet, Text um die obere Erweiterung tiefer. Ersetzt die Sonderregel nur für
+            den Kurzform-Schatten (62 d überholt). Waagerecht bei mittig/rechtsbündig ebenso,
+            linksbündig unverändert (Rückfrage 65 b).
+Abweichung: keine; Übergangslösungen in Rückfrage 65.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/text.rs, tests/text.rs), rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+2): Testfall 15 (Tahoma −20: 28 / mzBottom 3 → 26 / mzClient 1 → 28 /
+            mzTop 3 → 29) und waagerechte Ausrichtung mit Schatten (synthetische Schrift).
+            Geändert: case6_shadow_bottom (Grundlinie 24 statt 26 nach §6 v0.6).
+            jam-skin-engine 96 Tests, Workspace 303. make ci grün.

@@ -288,3 +288,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 64 | Die Übergangslösungen (a) bis (d) gelten. Ergänzend gilt die Bestätigung aus dem Bildvergleich: Die Bitmap-Texte in WMP11, WMP12BetaX und Gilly sind ungemaskt pixelgleich mit AIMP, ebenso in JAMTEST-Text1 und -Text2. Neu ist skin-text.md v0.6 §6: Ausgerichtet wird der Block aus Text und Schatten, auch bei `Shadow.Direction`. Damit ist die Übergangslösung 62 (d) überholt. |
+
+## Rückfragen zu `skin-text.md` v0.6 (2026-12-16, Phase 5 Schritt 3e)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 65 | 2026-12-16 | `skin-text.md` §6 v0.6, Testfall 15 | (a) Vergrößert `Blur` den Block ebenfalls (die Tinte des Schattens wird um Blur breiter)? (b) „Waagerecht sinngemäß, bei linksbündigem Text ohne Wirkung“: Heißt das, dass linksbündiger Text auch mit `mzLeft`/`mzClient` an der linken Kante bleibt, mittiger und rechtsbündiger aber mit dem Block ausgerichtet wird? (c) Gilt die Blockausrichtung auch für `AlignmentVertical` oben und unten (Text um die obere Erweiterung tiefer bzw. um die untere höher)? | (a) Nein, nur `Size` in Richtung des Versatzes (`mzClient`: ringsum). (b) Ja: Linksbündig bleibt der Stift an der linken Kante. Mittig: Blockkante links = abgerundet((Breite − Blockbreite) / 2), Text um die linke Erweiterung rechts davon. Rechtsbündig: Text endet um die rechte Erweiterung vor der rechten Kante. (c) Ja: oben liegt die Blockoberkante an der Kante, unten die Blockunterkante (abgerundet wie bisher). |

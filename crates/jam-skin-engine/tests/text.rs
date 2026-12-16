@@ -602,8 +602,10 @@ fn case6_shadow_bottom() {
     let s = foo_text_skin(vec![shadow], &[], (0, 0, 100, 40));
     let (f, sf) = load(&s, (100, 40));
     let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    // Block aus Zeile (20) und Schatten (3) = 23 in 40: Oberkante 8, Grundlinie 24 (§6 v0.6)
+    assert_eq!((t.line_top, t.baseline), (8, 24));
     let text_ink = t.mask.ink().unwrap();
-    assert_eq!(text_ink, Rect::new(2, 12, 20, 14));
+    assert_eq!(text_ink, Rect::new(2, 10, 20, 14));
     let red = [0, 0, 255, 255];
     // unter dem Text bis 3 Pixel unterhalb der Tinte rot, darunter nichts
     for dy in 0..3 {
@@ -613,7 +615,7 @@ fn case6_shadow_bottom() {
     // Text liegt über dem Schatten
     assert_eq!(pixel(&sf, 5, text_ink.bottom() - 1), [255, 255, 255, 255]);
     // Hüllrechteck umfasst den Schatten
-    assert_eq!(t.ink(), Some(Rect::new(2, 12, 20, 17)));
+    assert_eq!(t.ink(), Some(Rect::new(2, 10, 20, 17)));
 }
 
 /// Schatten `mzClient`: ringsum um Size verbreitert.
@@ -1674,4 +1676,89 @@ fn tahoma_strikes() {
     assert!(t.mask.cov.iter().all(|&c| c == 0.0 || c == 1.0));
     assert!(run("20").bitmap);
     assert!(!run("-14").bitmap);
+}
+
+// ---------------------------------------------------------------------------------------
+// skin-text.md v0.6 §6: Ausrichtung des Blocks aus Text und Schatten
+
+fn shadow_el(direction: &str, size: &str) -> Element {
+    font(
+        "Shadow",
+        &[
+            ("Color", "4294901760"),
+            ("Direction", direction),
+            ("Size", size),
+            ("Blur", "0"),
+        ],
+        vec![],
+    )
+}
+
+/// Testfall 15: Tahoma −20, `H`, 400×40: Grundlinie 28 ohne Schatten, 26 mit `mzBottom` 3,
+/// 28 mit `mzClient` 1, 29 mit `mzTop` 3.
+#[test]
+fn case15_alignment_with_shadow() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let baseline = |shadow: Option<(&str, &str)>| {
+        let extra: Vec<Element> = shadow.map(|(d, n)| shadow_el(d, n)).into_iter().collect();
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 400, 40),
+            vec![
+                prop("Template", "H"),
+                font(
+                    "Font",
+                    &[("Name", "Tahoma"), ("Height", "-20"), ("Color", "-1")],
+                    extra,
+                ),
+            ],
+        )]);
+        let (f, _) = load(&skin(doc, vec![], vec![]), (400, 40));
+        let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+        (t.line_top, t.baseline)
+    };
+    assert_eq!(baseline(None), (8, 28));
+    assert_eq!(baseline(Some(("mzBottom", "3"))), (6, 26));
+    assert_eq!(baseline(Some(("mzClient", "1"))), (8, 28));
+    assert_eq!(baseline(Some(("mzTop", "3"))), (9, 29));
+}
+
+/// Waagerecht (Rückfrage 65 b): mittig und rechtsbündig mit dem Block, linksbündig ohne
+/// Wirkung. Synthetische Schrift: `HH` 24 breit, Tinte ab Stift + 2.
+#[test]
+fn horizontal_alignment_with_shadow() {
+    let ink_x = |align: &str, shadow: Option<(&str, &str)>| {
+        let extra: Vec<Element> = shadow.map(|(d, n)| shadow_el(d, n)).into_iter().collect();
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 100, 40),
+            vec![
+                prop("Template", "HH"),
+                font(
+                    "Font",
+                    &[("Name", "Foo"), ("Height", "-20"), ("Color", "-1")],
+                    extra,
+                ),
+                prop("Alignment", align),
+            ],
+        )]);
+        let s = skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")]);
+        let (f, _) = load(&s, (100, 40));
+        let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+        t.mask.ink().unwrap().x
+    };
+    // mittig: (100 − 24) / 2 = 38 → Tinte 40; Block 28 → 36 → Tinte 38
+    assert_eq!(ink_x("taCenter", None), 40);
+    assert_eq!(ink_x("taCenter", Some(("mzRight", "4"))), 38);
+    assert_eq!(ink_x("taCenter", Some(("mzLeft", "4"))), 42);
+    // rechtsbündig: 100 − 24 = 76 → Tinte 78; mit mzRight 4 → 72 → Tinte 74
+    assert_eq!(ink_x("taRightJustify", None), 78);
+    assert_eq!(ink_x("taRightJustify", Some(("mzRight", "4"))), 74);
+    // linksbündig: unverändert
+    assert_eq!(ink_x("taLeftJustify", Some(("mzLeft", "4"))), 2);
+    assert_eq!(ink_x("taLeftJustify", Some(("mzClient", "2"))), 2);
 }
