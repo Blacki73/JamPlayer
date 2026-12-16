@@ -13,6 +13,8 @@ use ab_glyph_rasterizer::{point, Point, Rasterizer};
 use jam_render::Rect;
 use jam_skin_format::xml::Element;
 use jam_skin_format::{strip_extension, ResourceKind, Skin};
+
+use crate::sbit;
 use ttf_parser::{name_id, Face, OutlineBuilder, Tag};
 
 /// Vorgabeschrift, wenn Name oder Höhe fehlen (§2 [UNBESTÄTIGT]).
@@ -409,6 +411,8 @@ pub struct TextStyle {
     pub halign: HAlign,
     /// senkrecht
     pub valign: VAlign,
+    /// Eingebettete Bitmaps erlaubt (§6 v0.5; nicht bei einer Schriftangabe ohne Name, §2.2).
+    pub bitmaps: bool,
 }
 
 /// Abdeckung (0…1) in einem Rechteck mit absoluter Lage.
@@ -483,6 +487,8 @@ pub struct TextLayout {
     pub line_top: i32,
     /// Grundlinie (absolut).
     pub baseline: i32,
+    /// Ganz aus eingebetteten Bitmaps gezeichnet (§6 v0.5, `--dump-rects` ` bitmap`).
+    pub bitmap: bool,
 }
 
 impl TextLayout {
@@ -602,14 +608,39 @@ pub fn layout_text(
     let (asc, lh) = (asc_f.round(), asc_f.round() + desc_f.round());
     let s = em / fm.units_per_em;
     let extra = i32::from(m.synthetic_bold);
+    let hmtx_advance = |g: ttf_parser::GlyphId| {
+        (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
+    };
+    // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = abgerundete Geviertgröße, Bittiefe 1.
+    // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
+    // ohne Strike-Eintrag rücken nach `hmtx` vor (Rückfrage 64 a). Nicht bei künstlich fett
+    // oder kursiv (Rückfrage 64 b).
+    let bitmap_glyphs: Option<Vec<Option<sbit::BitGlyph>>> =
+        (style.bitmaps && !m.synthetic_bold && !m.synthetic_italic && (1.0..256.0).contains(&em))
+            .then(|| sbit::Strike::find(&face, em.floor() as u16))
+            .flatten()
+            .and_then(|st| {
+                text.chars()
+                    .map(|c| match face.glyph_index(c) {
+                        None => Some(None),
+                        Some(g) => match st.glyph(g.0) {
+                            Some(b) => Some(Some(b)),
+                            None if face.glyph_bounding_box(g).is_none() => Some(None),
+                            None => None,
+                        },
+                    })
+                    .collect()
+            });
     // Glyphen und Vorschübe (ganze Pixel wie GDI, ohne Unterschneidung) [UNBESTÄTIGT]
     let glyphs: Vec<(Option<ttf_parser::GlyphId>, i32)> = text
         .chars()
-        .map(|c| match face.glyph_index(c) {
-            Some(g) => {
-                let adv = f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s;
-                (Some(g), adv.round() as i32 + extra)
-            }
+        .enumerate()
+        .map(|(k, c)| match face.glyph_index(c) {
+            Some(g) => match bitmap_glyphs.as_ref().and_then(|b| b[k].as_ref()) {
+                Some(b) => (Some(g), b.advance),
+                None if bitmap_glyphs.is_some() => (Some(g), hmtx_advance(g)),
+                None => (Some(g), hmtx_advance(g) + extra),
+            },
             // fehlendes Zeichen: nichts zeichnen, kein Vorschub (§3 [UNBESTÄTIGT])
             None => (None, 0),
         })
@@ -648,7 +679,7 @@ pub fn layout_text(
     );
     let mut r = Rasterizer::new(mrect.w as usize, mrect.h as usize);
     let mut pen = x0;
-    for (g, adv) in &glyphs {
+    for (g, adv) in glyphs.iter().filter(|_| bitmap_glyphs.is_none()) {
         if let Some(g) = g {
             let mut b = Builder {
                 r: &mut r,
@@ -677,6 +708,27 @@ pub fn layout_text(
         };
         mask.cov[y as usize * mrect.w as usize + x as usize] = v;
     });
+    if let Some(bg) = &bitmap_glyphs {
+        // jedes gesetzte Bit ein voll deckendes Pixel, Lage aus bearingX/bearingY
+        let mut pen = x0;
+        for (b, (_, adv)) in bg.iter().zip(&glyphs) {
+            if let Some(b) = b {
+                for y in 0..b.h {
+                    for x in 0..b.w {
+                        if !b.bits[(y * b.w + x) as usize] {
+                            continue;
+                        }
+                        let lx = pen + b.bearing_x + x - mrect.x;
+                        let ly = baseline - b.bearing_y + y - mrect.y;
+                        if lx >= 0 && ly >= 0 && lx < mrect.w && ly < mrect.h {
+                            mask.cov[(ly * mrect.w + lx) as usize] = 1.0;
+                        }
+                    }
+                }
+            }
+            pen += adv;
+        }
+    }
     if m.synthetic_bold {
         // künstlich fett: um ein Pixel nach rechts verbreitern (§3 [UNBESTÄTIGT])
         let w = mrect.w as usize;
@@ -726,6 +778,7 @@ pub fn layout_text(
         em,
         line_top: top,
         baseline,
+        bitmap: bitmap_glyphs.is_some(),
     })
 }
 

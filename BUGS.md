@@ -92,7 +92,7 @@ Vorlage:
 - Umsetzung (Schritt 3d): `SkinImage::uses_tile_areas` (jam-skin-format) liefert auch ohne
   `draw` Bit 2 `true`, wenn alle Ränder A 0 sind und ein Bereich in D eine Länge > 0 hat.
   `draw_skin_image` zeichnet solche Bilder mit `draw_tile_areas`. Aufteilung des Zuwachses auf
-  die Bereiche unverändert (hälftig, Rückfrage 63 a).
+  die Bereiche unverändert (hälftig, bestätigt mit Antwort 63 a).
 - Tests: `case11_tile_areas_without_bit2`, `case11_margins_win_over_tile_areas`,
   `empty_tile_areas_stretch` (jam-skin-engine/tests/image_v16.rs); der Regressionstest
   `bug004_empty_two_frame_texture_draws_nothing` bleibt.

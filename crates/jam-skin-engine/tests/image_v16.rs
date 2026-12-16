@@ -81,8 +81,8 @@ fn source_columns(img: &SkinImage) -> Vec<u32> {
 
 /// Testfall 11: D gilt ohne Bit 2, wenn A = 0. Die Bereiche teilen sich den Zuwachs von
 /// 20 Pixeln wie bisher hälftig (Streckmodus 0 = strecken): Spalten 0…9 und die letzten 20
-/// Spalten (Bildspalten 20…39) 1:1, dazwischen nur Bildspalten 10…19. Die Spec erwartet
-/// die letzten 25 Spalten 1:1 (Rückfrage 63 a).
+/// Spalten (Bildspalten 20…39) 1:1, dazwischen nur Bildspalten 10…19 (Testfall 11 nach
+/// Antwort 63 a).
 #[test]
 fn case11_tile_areas_without_bit2() {
     let img = image(Margins::default());

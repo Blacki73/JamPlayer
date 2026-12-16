@@ -1891,6 +1891,8 @@ impl Form {
             shadow,
             halign,
             valign,
+            // Schriftangabe ohne Name: keine Bitmaps (`skin-text.md` §6 v0.5)
+            bitmaps: f.name.is_some(),
         };
         let layout = text::layout_text(&self.fonts, &style, &txt, self.text_rect(i), n.rect)?;
         Some((txt, layout))
@@ -1938,13 +1940,14 @@ impl Form {
                 if let Some(ink) = t.layout.ink() {
                     let _ = writeln!(
                         out,
-                        "{}text „{}“ ({},{},{},{})",
+                        "{}text „{}“ ({},{},{},{}){}",
                         "  ".repeat(indent + n.depth + 1),
                         t.text,
                         ink.x,
                         ink.y,
                         ink.w,
-                        ink.h
+                        ink.h,
+                        if t.layout.bitmap { " bitmap" } else { "" }
                     );
                 }
             }

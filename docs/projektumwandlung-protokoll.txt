@@ -1669,16 +1669,42 @@ Namen nutzt keine Bitmaps. §7: Bitmap-Texte werden pixelgenau verglichen.
 ----------------------------------------------------------------------
 Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-image-formats.md v1.6 §4.2,
             Testfall 11), docs/cleanroom/rueckfragen.md und BUGS.md. Testdaten synthetisch.
-Branch:     phase-5-skin-engine-impl15 ab 7cef215.
+Branch:     phase-5-skin-engine-impl15, angelegt ab 7cef215, umgesetzt auf 7fbb698 und dann
+            auf 6f433d7.
 Lösung:     jam-skin-format: SkinImage::uses_tile_areas gilt auch ohne draw Bit 2, wenn alle
             Ränder A 0 sind und ein Bereich in D eine Länge > 0 hat. Die Engine zeichnet über
             draw_skin_image damit automatisch die Kachelbereiche. Antworten 61–62 eingearbeitet
             (62 a und c entsprachen schon der Umsetzung aus Schritt 3c).
 BUG-004:    behoben über v1.6 §4.2; Status „behoben, Verifikation durch Spec-Team ausstehend“.
-Abweichung: Testfall 11 erwartet die letzten 25 Spalten 1:1; mit der bisherigen hälftigen
-            Aufteilung sind es 20 (Rückfrage 63 a). Der Test prüft die 20.
+Abweichung: keine. Testfall 11 erwartete zuerst die letzten 25 Spalten 1:1; nach Rückfrage
+            63 a ist die Spec auf 20 korrigiert, wie umgesetzt.
 Abhängig.:  keine neuen Crates, keine Systempakete.
 Komponent.: crates/jam-skin-format (src/image/mod.rs), crates/jam-skin-engine
             (tests/image_v16.rs), BUGS.md, rueckfragen.md, Protokoll.
 Tests:      tests/image_v16.rs (+3): Testfall 11 (D ohne Bit 2; A ≠ 0 → 9-Slice) und D ohne
             Länge → Strecken. jam-skin-engine 91 Tests, Workspace 298. make ci grün.
+
+2026-12-16 · Phase 5, Schritt 3d (Ergänzung): skin-text.md v0.5 §6/§7, Testfälle 13–14 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.5 §6, §7,
+            Testfälle 13–14) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl15 (Basis 6f433d7).
+Lösung:     Neues Modul sbit.rs: eigener Leser für EBLC/EBDT (Indexformate 1–5, Bildformate
+            1, 2, 5, 6, 7, Bittiefe 1). Begründung gegen ttf-parser: Face::glyph_raster_image
+            liest EBDT zwar, liefert aber keinen Vorschub aus dem Strike (§6 verlangt ihn) und
+            wählt den nächstliegenden Strike statt ppemY = abgerundete Geviertgröße. Die
+            Tabellen kommen über ttf-parser (raw_face), keine neue Abhängigkeit.
+            text.rs: Strike-Wahl mit em abgerundet; nur wenn jedes Zeichen mit Kontur im Strike
+            steht, sonst der ganze Text als Kontur; Bits als voll deckende Pixel, Lage aus
+            bearingX/bearingY, Vorschub aus dem Strike. TextStyle.bitmaps (aus, wenn die
+            Schriftangabe keinen Namen hat, §2.2), TextLayout.bitmap.
+            form.rs: --dump-rects hängt „ bitmap“ an.
+            PLAN.md (Zeile Text) ergänzt.
+Abweichung: keine; Übergangslösungen in Rückfrage 64.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/sbit.rs, src/text.rs, src/form.rs, src/lib.rs,
+            tests/text.rs), docs/PLAN.md, rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+3): Testfall 13 (synthetische Schrift mit Strikes ppem 11 und 9:
+            Bitmuster exakt, 13 → em 11,6 → Strike 11, −12 geglättete Kontur, „ bitmap“ in
+            --dump-rects), Testfall 14 (ohne Name keine Bitmaps), Wine-Tahoma −11/20 aus
+            Strikes, −14 nicht. jam-skin-engine 94 Tests, Workspace 301. make ci grün.

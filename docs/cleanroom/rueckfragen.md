@@ -276,3 +276,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 63 | (a) Deine Umsetzung ist richtig. Testfall 11 war falsch und ist korrigiert: Es gelten die letzten 20 Spalten, und Verteilung und Streckmodus sind wie bei gesetztem Bit 2. Für WMP8 lässt sich die Verteilung nicht unterscheiden, weil die Bereiche einfarbig sind. (b) Die Übergangslösung gilt. |
+
+## Rückfragen zu `skin-text.md` v0.5 (2026-12-16, Phase 5 Schritt 3d)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 64 | 2026-12-16 | `skin-text.md` §6 v0.5 | (a) Zeichen ohne Kontur (Leerzeichen) stehen in Strikes oft nicht oder ohne Bilddaten. Führt das dazu, dass der ganze Text als Kontur gezeichnet wird? (b) Gilt der Strike auch bei künstlich fett oder kursiv (keine passende Schriftdatei)? (c) Unter- und Durchstreichung bei Bitmap-Texten: Lage und Dicke wie bei Konturen? Bleibt die Zeile dann ` bitmap`? (d) Zusammengesetzte Bitmaps (EBDT-Formate 8, 9) und Strikes mit Bittiefe > 1? | (a) Nein: Ein Zeichen ohne Kontur, das im Strike fehlt, rückt um seinen gerundeten `hmtx`-Vorschub vor, und der Text bleibt aus Bitmaps. Nur ein fehlendes Zeichen mit Kontur führt zur Kontur für den ganzen Text. Zeichen, die die Schrift gar nicht hat, zeichnen wie bisher nichts und rücken nicht vor. (b) Nein: Künstlich fett oder kursiv wird ohne Bitmaps gezeichnet. (c) Ja, wie bei Konturen aus `post`/`OS/2`; die Zeile bleibt ` bitmap`. (d) Gelten als fehlende Zeichen, also Kontur; nur Bittiefe 1 wird benutzt. |

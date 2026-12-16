@@ -1,4 +1,4 @@
-//! `docs/spec/skin-text.md` v0.4, Testfälle 1–12 und Ergänzungen, BUG-004. Schriftdateien kommen aus
+//! `docs/spec/skin-text.md` v0.5, Testfälle 1–14 und Ergänzungen, BUG-004. Schriftdateien kommen aus
 //! den Systempaketen (`fonts-dejavu-core`, `fonts-liberation`, `fonts-wine`); fehlt eine, wird
 //! der Test mit Hinweis übersprungen. Eingebettete Schriften werden im Test synthetisch
 //! erzeugt (minimale TrueType-Datei).
@@ -131,6 +131,16 @@ fn be32(v: &mut Vec<u8>, x: u32) {
 /// TrueType mit unitsPerEm 1000, usWinAscent 800, usWinDescent 200; Zeichen 'A' und 'H' →
 /// Rechteck x 100…500, y 0…700, Vorschub 600.
 fn synthetic_ttf(family: &str, bold: bool) -> Vec<u8> {
+    synthetic_ttf_ext(family, bold, (800, 200), Vec::new())
+}
+
+/// Wie [`synthetic_ttf`] mit usWinAscent/usWinDescent `win` und weiteren Tabellen.
+fn synthetic_ttf_ext(
+    family: &str,
+    bold: bool,
+    win: (u16, u16),
+    extra: Vec<(&'static [u8; 4], Vec<u8>)>,
+) -> Vec<u8> {
     let mut head = Vec::new();
     be32(&mut head, 0x0001_0000);
     be32(&mut head, 0x0001_0000);
@@ -167,8 +177,8 @@ fn synthetic_ttf(family: &str, bold: bool) -> Vec<u8> {
     os2[62..64].copy_from_slice(&(if bold { 0x20u16 } else { 0x40 }).to_be_bytes());
     os2[68..70].copy_from_slice(&800u16.to_be_bytes()); // sTypoAscender
     os2[70..72].copy_from_slice(&(-200i16).to_be_bytes());
-    os2[74..76].copy_from_slice(&800u16.to_be_bytes()); // usWinAscent
-    os2[76..78].copy_from_slice(&200u16.to_be_bytes()); // usWinDescent
+    os2[74..76].copy_from_slice(&win.0.to_be_bytes()); // usWinAscent
+    os2[76..78].copy_from_slice(&win.1.to_be_bytes()); // usWinDescent
 
     let fam: Vec<u8> = family
         .encode_utf16()
@@ -245,7 +255,7 @@ fn synthetic_ttf(family: &str, bold: bool) -> Vec<u8> {
         be16(&mut loca, v);
     }
 
-    let tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
+    let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
         (b"OS/2", os2),
         (b"cmap", cmap),
         (b"glyf", glyf),
@@ -256,6 +266,8 @@ fn synthetic_ttf(family: &str, bold: bool) -> Vec<u8> {
         (b"maxp", maxp),
         (b"name", name),
     ];
+    tables.extend(extra);
+    tables.sort_by_key(|t| *t.0);
     let mut out = Vec::new();
     be32(&mut out, 0x0001_0000);
     be16(&mut out, tables.len() as u16);
@@ -1455,4 +1467,211 @@ fn short_form_in_button_fonts() {
     assert_eq!(t.font_origin, "foo.ttf");
     assert_eq!(t.color, 0xFFFF_0000);
     assert_eq!(t.mask.ink().unwrap().h, 14);
+}
+
+// ---------------------------------------------------------------------------------------
+// skin-text.md v0.5 §6: eingebettete Bitmaps (EBLC/EBDT)
+
+/// Bitmuster des `H` im Strike ppem 11 (6×8, bearingX 1, bearingY 8, Vorschub 8); bewusst
+/// unsymmetrisch, damit Spiegelungen auffallen.
+const H11: [&str; 8] = [
+    "110001", "110001", "110001", "111111", "110001", "110001", "110001", "110011",
+];
+/// Strike ppem 9 (5×6, bearingX 0, bearingY 6, Vorschub 6), über Indexformat 2/Bildformat 5.
+const H9: [&str; 6] = ["10001", "10001", "11111", "10001", "10001", "10011"];
+
+fn pack_bits(rows: &[&str]) -> Vec<u8> {
+    let bits: Vec<bool> = rows
+        .iter()
+        .flat_map(|r| r.bytes().map(|b| b == b'1'))
+        .collect();
+    bits.chunks(8)
+        .map(|c| {
+            c.iter()
+                .enumerate()
+                .fold(0u8, |a, (i, &b)| a | (u8::from(b) << (7 - i)))
+        })
+        .collect()
+}
+
+/// EBLC/EBDT mit zwei Strikes für Glyph 1 (`A`, `H`): ppem 11 (Index 1, Bild 2, kleine
+/// Metriken) und ppem 9 (Index 2, Bild 5, große Metriken in EBLC).
+fn bitmap_tables() -> Vec<(&'static [u8; 4], Vec<u8>)> {
+    let mut ebdt = Vec::new();
+    be16(&mut ebdt, 2);
+    be16(&mut ebdt, 0);
+    let off11 = ebdt.len() as u32;
+    ebdt.extend_from_slice(&[8, 6, 1, 8, 8]);
+    ebdt.extend_from_slice(&pack_bits(&H11));
+    let len11 = ebdt.len() as u32 - off11;
+    let off9 = ebdt.len() as u32;
+    let img9 = pack_bits(&H9);
+    ebdt.extend_from_slice(&img9);
+
+    let mut eblc = Vec::new();
+    be16(&mut eblc, 2);
+    be16(&mut eblc, 0);
+    be32(&mut eblc, 2);
+    let size = |eblc: &mut Vec<u8>, array: u32, ppem: u8| {
+        be32(eblc, array);
+        be32(eblc, 24);
+        be32(eblc, 1);
+        be32(eblc, 0);
+        eblc.extend_from_slice(&[0; 24]);
+        be16(eblc, 1);
+        be16(eblc, 1);
+        eblc.extend_from_slice(&[ppem, ppem, 1, 1]);
+    };
+    size(&mut eblc, 104, 11);
+    size(&mut eblc, 128, 9);
+    // ppem 11: Feld bei 104, Untertabelle bei 112
+    for v in [1u16, 1] {
+        be16(&mut eblc, v);
+    }
+    be32(&mut eblc, 8);
+    be16(&mut eblc, 1);
+    be16(&mut eblc, 2);
+    be32(&mut eblc, off11);
+    be32(&mut eblc, 0);
+    be32(&mut eblc, len11);
+    // ppem 9: Feld bei 128, Untertabelle bei 136
+    assert_eq!(eblc.len(), 128);
+    for v in [1u16, 1] {
+        be16(&mut eblc, v);
+    }
+    be32(&mut eblc, 8);
+    be16(&mut eblc, 2);
+    be16(&mut eblc, 5);
+    be32(&mut eblc, off9);
+    be32(&mut eblc, img9.len() as u32);
+    eblc.extend_from_slice(&[6, 5, 0, 6, 6, 0, 0, 0]);
+    vec![(b"EBDT", ebdt), (b"EBLC", eblc)]
+}
+
+/// Schrift mit Bitmaps; usWinAscent/Descent 900/221 (Höhe 13 → em 11,6).
+fn bitmap_font(name: &str, family: &str) -> Resource {
+    Resource {
+        kind: ResourceKind::Font,
+        name: name.into(),
+        data: synthetic_ttf_ext(family, false, (900, 221), bitmap_tables()),
+    }
+}
+
+fn bitmap_skin(font_list: &[(&str, &str)], family: &str) -> Skin {
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 100, 40),
+        vec![
+            prop("Template", "HH"),
+            font("Font", font_list, vec![]),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    skin(doc, vec![], vec![bitmap_font("bm.ttf", family)])
+}
+
+/// Prüft, dass die Maske genau das Bitmuster zweimal (Abstand `adv`) enthält.
+fn assert_bitmap(t: &TextLayout, rows: &[&str], bx: i32, by: i32, adv: i32) {
+    let m = &t.mask;
+    for y in m.rect.y..m.rect.bottom() {
+        for x in m.rect.x..m.rect.right() {
+            let c = m.cov[((y - m.rect.y) * m.rect.w + (x - m.rect.x)) as usize];
+            let ry = y - (t.baseline - by);
+            let set = (0..2).any(|k| {
+                let rx = x - (k * adv + bx);
+                ry >= 0
+                    && (ry as usize) < rows.len()
+                    && rx >= 0
+                    && (rx as usize) < rows[0].len()
+                    && rows[ry as usize].as_bytes()[rx as usize] == b'1'
+            });
+            assert_eq!(c, if set { 1.0 } else { 0.0 }, "({x},{y})");
+        }
+    }
+}
+
+/// Testfall 13: Strike ppem 11 bei −11 und bei 13 (em 11,6); −12 → Kontur, geglättet.
+#[test]
+fn case13_embedded_bitmaps() {
+    let run = |height: &str| {
+        let s = bitmap_skin(&[("Name", "Bm"), ("Height", height), ("Color", "-1")], "Bm");
+        let (f, sf) = load(&s, (100, 40));
+        let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+        (f, sf, t)
+    };
+    let (f, sf, t) = run("-11");
+    assert_eq!(t.font_origin, "bm.ttf");
+    assert!(t.bitmap);
+    assert_bitmap(&t, &H11, 1, 8, 8);
+    assert_eq!(pixel(&sf, 1, t.baseline - 8), [255, 255, 255, 255]);
+    assert_eq!(pixel(&sf, 3, t.baseline - 8), [0, 0, 0, 0]);
+    let dump = f.dump_rects();
+    assert!(
+        dump.contains("text „HH“ (") && dump.contains(") bitmap\n"),
+        "{dump}"
+    );
+
+    let (_, _, t13) = run("13");
+    assert!((t13.em - 11.6).abs() < 0.01, "{}", t13.em);
+    assert!(t13.bitmap);
+    assert_bitmap(&t13, &H11, 1, 8, 8);
+
+    let (f12, _, t12) = run("-12");
+    assert!(!t12.bitmap);
+    assert!(
+        t12.mask.cov.iter().any(|&c| c > 0.0 && c < 1.0),
+        "geglättet"
+    );
+    assert!(!f12.dump_rects().contains("bitmap"));
+
+    // Indexformat 2 / Bildformat 5
+    let (_, _, t9) = run("-9");
+    assert!(t9.bitmap);
+    assert_bitmap(&t9, &H9, 0, 6, 6);
+}
+
+/// Testfall 14: Schriftangabe ohne Name (§2.2) nutzt keine Bitmaps, auch wenn die
+/// Vorgabeschrift (`Tahoma`, hier eingebettet) einen passenden Strike hat.
+#[test]
+fn case14_no_bitmaps_without_name() {
+    let s = bitmap_skin(&[("Height", "-11"), ("Color", "-1")], "Tahoma");
+    let (f, _) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert_eq!(t.font_origin, "bm.ttf");
+    assert!(!t.bitmap);
+    let s = bitmap_skin(
+        &[("Name", "Tahoma"), ("Height", "-11"), ("Color", "-1")],
+        "Tahoma",
+    );
+    let (f, _) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert!(t.bitmap);
+}
+
+/// Wine-Tahoma (`fonts-wine`) hat Strikes für ppem 8–16 ohne 14: −11 und 20 (em 16,57 →
+/// Strike 16) aus Bitmaps, −14 nicht.
+#[test]
+fn tahoma_strikes() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let run = |h: &str| {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 400, 40),
+            vec![
+                prop("Template", "HHxgp|ÄW"),
+                font("Font", &[("Name", "Tahoma"), ("Height", h)], vec![]),
+            ],
+        )]);
+        let (f, _) = load(&skin(doc, vec![], vec![]), (400, 40));
+        f.text_layout(node(&f, "T")).unwrap().1
+    };
+    let t = run("-11");
+    assert!(t.bitmap);
+    assert!(t.mask.cov.iter().all(|&c| c == 0.0 || c == 1.0));
+    assert!(run("20").bitmap);
+    assert!(!run("-14").bitmap);
 }
