@@ -250,16 +250,16 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
    Pixel unterhalb der Tinte.
 7. `--dump-rects` enthält für Testfall 2 eine Zeile `text „H“ (…)`.
 8. `--no-text`: Testfall 2 ohne Text ergibt ein einfarbiges Feld; ein Button mit Textur zeigt nur die Textur.
-13. (v0.5) Eingebettete Bitmaps: synthetische TrueType-Schrift mit Strike ppem 11 (1 Bit) für
-    `H` (Bitmuster bekannt, advance 8) und Kontur für alle Größen. Höhe −11 → Pixel genau das
-    Bitmuster ohne Graustufen, zweites `H` um 8 versetzt; `--dump-rects` mit ` bitmap`.
-    Höhe −12 → Kontur, geglättet nach `gasp`. Höhe 13 mit em 11,6 → Strike 11.
-14. (v0.5) Dieselbe Schrift ohne Name im Element (§2.2) → keine Bitmaps.
 9. Kurzform `Tahoma,255,-20,0` auf Schwarz: roter Text, dieselbe Tinte wie Testfall 2.
 10. Kurzform mit Stil 1, 2, 4 und 8: kursiv, fett, unterstrichen, durchgestrichen.
 11. Kurzform `Tahoma,16777215,-20,0` mit `ShadowColor="255"` in einem 400×36-Feld: weiße Tinte
     y 7…28, rote Schattenpixel bis 1 Pixel rechts und unter der weißen Tinte.
 12. Kurzform mit Farbe −16777208 auf Grau: schwarzer Text.
+13. (v0.5) Eingebettete Bitmaps: synthetische TrueType-Schrift mit Strike ppem 11 (1 Bit) für
+    `H` (Bitmuster bekannt, advance 8) und Kontur für alle Größen. Höhe −11 → Pixel genau das
+    Bitmuster ohne Graustufen, zweites `H` um 8 versetzt; `--dump-rects` mit ` bitmap`.
+    Höhe −12 → Kontur, geglättet nach `gasp`. Höhe 13 mit em 11,6 → Strike 11.
+14. (v0.5) Dieselbe Schrift ohne Name im Element (§2.2) → keine Bitmaps.
 
 ## Offene Punkte
 1. Ruhewerte der Vorlagen-Makros für `TextDisplay` (→ Folgeversion, mit `skin-templates.md`).
