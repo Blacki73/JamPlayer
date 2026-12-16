@@ -1750,3 +1750,21 @@ Rändern A → 9-Slice gestreckt (image v1.7 §3, Testfall 12; einziges Bild die
 WMP9 `Co11`: Ränder A (292 + 300) breiter als das Bild (569). Unsere Engine ließ eine Lücke, AIMP
 nicht. Regel für zu breite Ränder (anteilig kürzen, eine Mittelspalte) als [UNBESTÄTIGT]
 festgelegt; betrifft im Katalog zwei nicht leere Bilder. Testfall 13.
+2026-12-16 · Phase 5, Schritt 3f: skin-layout.md v0.13 §7.12, skin-image-formats.md v1.7 §3 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.13 §7.12,
+            Testfall 27; skin-image-formats.md v1.7 §3, Testfall 12) und
+            docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl17 ab 1f9b42e.
+Lösung:     form.rs: Form::layout_background – ein Dock-Bereich mit eingebettetem Formular hat
+            beim Anordnen (Rand- und Client-Kinder, §2.2) keine Untergrenze SizeMinimal mehr.
+            draw_skin_image: Streckmodus 2 mit Rändern A zeichnet 9-Slice gestreckt wie
+            Streckmodus 0; ohne Ränder bleibt er mittig.
+Abweichung: keine; Übergangslösungen in Rückfrage 66.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/layout_v13.rs neu, tests/image_v16.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/layout_v13.rs (+2): Testfall 27 (Fenster 100×150, Dock (0,50,100,100)) und Dock
+            ohne Formular mit Untergrenze; tests/image_v16.rs (+2): Testfall 12 (8×8 aus 4×4,
+            Ecken 1:1, Mitte gestreckt) und Streckmodus 2 ohne Ränder mittig.
+            jam-skin-engine 100 Tests, Workspace 307. make ci grün.

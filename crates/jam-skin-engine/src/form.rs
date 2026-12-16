@@ -1489,7 +1489,7 @@ impl Form {
         let mut clients = Vec::new();
         let mut placed = Vec::new();
         for &c in &items {
-            let bg = self.nodes[c].background.unwrap_or_default();
+            let bg = self.layout_background(c);
             let [ml, mt, mr, mb] = bg.margins;
             let avail = shrink(r, bg.margins);
             let (pw, ph) = self.preferred_size(c);
@@ -1555,16 +1555,20 @@ impl Form {
     /// die in dieser Richtung wachsen dürfen; Bruchteile abgeschnitten, der Rest an das letzte
     /// Kind mit Gewicht; alle Gewichte 0 → gleich verteilt). Quer dazu die volle Ausdehnung.
     /// Ist `SizeMaximal` kleiner als der zugeteilte Platz, wird das Kind darin mittig gesetzt.
+    /// Platzierungswerte von `c` für das Anordnen: Ein Dock-Bereich mit eingebettetem Formular
+    /// hat keine Untergrenze `SizeMinimal` (§7.12 v0.13).
+    fn layout_background(&self, c: usize) -> BackgroundProps {
+        let mut bg = self.nodes[c].background.unwrap_or_default();
+        if self.docked.iter().any(|d| d.node == c) {
+            bg.size_min = None;
+        }
+        bg
+    }
+
     fn place_clients(&self, clients: &[usize], r: Rect, horizontal: bool) -> Vec<(usize, Rect)> {
         let infos: Vec<(usize, BackgroundProps, (i32, i32))> = clients
             .iter()
-            .map(|&c| {
-                (
-                    c,
-                    self.nodes[c].background.unwrap_or_default(),
-                    self.preferred_size(c),
-                )
-            })
+            .map(|&c| (c, self.layout_background(c), self.preferred_size(c)))
             .collect();
         let pick = |p: (i32, i32)| if horizontal { p.0 } else { p.1 };
         let along = |bg: &BackgroundProps, p: (i32, i32)| {
@@ -2092,6 +2096,13 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         s.draw_tile_areas(&view, src, &areas, dst, mode, clip);
     } else if !m.is_zero() {
         let margins = [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32);
+        // Streckmodus 2 („Center“) mit Rändern A: 9-Slice wie Streckmodus 0
+        // (`skin-image-formats.md` §3 v1.7)
+        let mode = if mode == FillMode::Center {
+            FillMode::Stretch
+        } else {
+            mode
+        };
         s.draw_nine_slice(&view, src, margins, dst, mode, clip);
     } else {
         s.draw_image(&view, src, dst, mode, clip);

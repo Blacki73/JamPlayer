@@ -1,5 +1,5 @@
 //! `docs/spec/skin-image-formats.md` v1.6 §4.2: Kachelbereiche D ohne `draw` Bit 2, wenn alle
-//! Ränder A 0 sind (Testfall 11, BUG-004).
+//! Ränder A 0 sind (Testfall 11, BUG-004); v1.7 §3: Streckmodus 2 mit Rändern A (Testfall 12).
 
 use jam_render::{Rect, Surface};
 use jam_skin_engine::draw_skin_image;
@@ -128,4 +128,95 @@ fn empty_tile_areas_stretch() {
         l.tile_areas = [TileArea::default(); 2];
     }
     assert!(!img.uses_tile_areas());
+}
+
+/// ACLIMG32 4×4 mit Streckmodus 2 („Center“) und Rändern A; Pixel (x, y) = `col(x + 4·y)`.
+fn center_image(margins: Margins) -> SkinImage {
+    let mut data = Vec::new();
+    for y in 0..4 {
+        for x in 0..4 {
+            data.extend_from_slice(&col(x + 4 * y));
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: 4,
+            height: 4,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: 1,
+            margins,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(3),
+            stretch: StretchMode::Center,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    read_image(&write_aclimg32(&img).unwrap()).unwrap()
+}
+
+/// Quellpixel (x, y) je Zielpixel einer 8×8-Ausgabe; `None` = nichts gezeichnet.
+fn source_pixels(img: &SkinImage) -> Vec<Vec<Option<(u32, u32)>>> {
+    let mut s = Surface::new(8, 8).unwrap();
+    let r = Rect::new(0, 0, 8, 8);
+    draw_skin_image(&mut s, img, 0, r, &r);
+    let d = s.data();
+    (0..8)
+        .map(|y| {
+            (0..8)
+                .map(|x| {
+                    let i = (y * 8 + x) * 4;
+                    let p = [d[i], d[i + 1], d[i + 2], d[i + 3]];
+                    (0..16).find(|&c| col(c) == p).map(|c| (c % 4, c / 4))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Testfall 12 (v1.7 §3): Streckmodus 2 mit Rändern A → 9-Slice gestreckt, Ecken 1:1.
+#[test]
+fn case12_center_with_margins_is_nine_slice() {
+    let img = center_image(Margins {
+        left: 1,
+        top: 1,
+        right: 1,
+        bottom: 1,
+    });
+    let src = source_pixels(&img);
+    // Mitte 1…6 aus Bildspalten/-zeilen 1…2 gestreckt: 1–3 → 1, 4–6 → 2
+    let map = |v: usize| match v {
+        0 => 0,
+        7 => 3,
+        1..=3 => 1,
+        _ => 2,
+    };
+    for (y, row) in src.iter().enumerate() {
+        for (x, p) in row.iter().enumerate() {
+            assert_eq!(*p, Some((map(x), map(y))), "({x},{y})");
+        }
+    }
+}
+
+/// Streckmodus 2 ohne Ränder bleibt mittig (4×4 in der Mitte von 8×8).
+#[test]
+fn center_without_margins_stays_centered() {
+    let src = source_pixels(&center_image(Margins::default()));
+    assert_eq!(src[0][0], None);
+    assert_eq!(src[2][2], Some((0, 0)));
+    assert_eq!(src[5][5], Some((3, 3)));
+    assert_eq!(src[6][6], None);
 }

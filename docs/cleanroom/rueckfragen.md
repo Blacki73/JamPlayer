@@ -300,3 +300,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 65 | Die Übergangslösungen (a) bis (c) gelten. Zu (a): Blur ist noch nicht beobachtet; bleibt [UNBESTÄTIGT]. Bildvergleich nach 3e: JAMTEST-Text1 hat alle Zeilen in Ordnung, JAMTEST-Text2 alle bis auf Zeile 9 (fett ohne Schriftnamen, offener Punkt aus §6). |
+
+## Rückfragen zu `skin-layout.md` v0.13 / `skin-image-formats.md` v1.7 (2026-12-16, Phase 5 Schritt 3f)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 66 | 2026-12-16 | `skin-layout.md` §7.12 v0.13, Testfall 27; `skin-image-formats.md` §3 v1.7, Testfall 12 | (a) Gilt „keine Untergrenze“ für beide Richtungen (Breite und Höhe) und bleibt `SizeMaximal` des Dock-Bereichs eine Obergrenze? (b) Was gilt, wenn das eingebettete Formular nicht geladen werden kann (z. B. Zyklus)? (c) Streckmodus 2 mit Kachelbereichen (Bit 2 oder D nach v1.6): mittig in den Bereichen oder ebenfalls wie Streckmodus 0? | (a) Beide Richtungen; `SizeMaximal` gilt weiter. (b) Dann ist kein Formular eingebettet, und `SizeMinimal` gilt wie bei jedem Hintergrundobjekt. (c) Unverändert: Die Bereiche werden mit Streckmodus 2 behandelt wie bisher (mittig); nur 9-Slice mit Rändern A wird gestreckt. |
