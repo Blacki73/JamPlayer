@@ -1893,3 +1893,8 @@ Tests:      tests/text.rs (+2): Testfall 16 (Dateiinfo leer, Zeiten 00:00:00 / 0
             mit Makro ohne Bindung leer) und gebundene Zeit in --dump-rects (Tahoma);
             src/template.rs (+2): %time-Beispiele aus skin-templates.md §4, render.
             jam-skin-engine 110 Tests, Workspace 317. make ci grün.
+
+2026-12-16 · Schritt 3i gemergt · Rolle Spec-Team
+Schritt 3i (6e8c027, skin-text v0.7 §1.2, %time) gemergt, make ci grün, Workspace 317 Tests.
+JAMTEST-TD: 0,000 %, alle Texte als Bitmap-Text pixelgleich. Offen: Rückfrage 69 beantworten;
+TextDisplay/TextDisplayEx aus der Maskenliste von shotcmp nehmen und alle Skins neu vergleichen.
