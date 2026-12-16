@@ -294,3 +294,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 65 | 2026-12-16 | `skin-text.md` §6 v0.6, Testfall 15 | (a) Vergrößert `Blur` den Block ebenfalls (die Tinte des Schattens wird um Blur breiter)? (b) „Waagerecht sinngemäß, bei linksbündigem Text ohne Wirkung“: Heißt das, dass linksbündiger Text auch mit `mzLeft`/`mzClient` an der linken Kante bleibt, mittiger und rechtsbündiger aber mit dem Block ausgerichtet wird? (c) Gilt die Blockausrichtung auch für `AlignmentVertical` oben und unten (Text um die obere Erweiterung tiefer bzw. um die untere höher)? | (a) Nein, nur `Size` in Richtung des Versatzes (`mzClient`: ringsum). (b) Ja: Linksbündig bleibt der Stift an der linken Kante. Mittig: Blockkante links = abgerundet((Breite − Blockbreite) / 2), Text um die linke Erweiterung rechts davon. Rechtsbündig: Text endet um die rechte Erweiterung vor der rechten Kante. (c) Ja: oben liegt die Blockoberkante an der Kante, unten die Blockunterkante (abgerundet wie bisher). |
+
+### Antworten des Spec-Teams zu 65 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 65 | Die Übergangslösungen (a) bis (c) gelten. Zu (a): Blur ist noch nicht beobachtet; bleibt [UNBESTÄTIGT]. Bildvergleich nach 3e: JAMTEST-Text1 hat alle Zeilen in Ordnung, JAMTEST-Text2 alle bis auf Zeile 9 (fett ohne Schriftnamen, offener Punkt aus §6). |

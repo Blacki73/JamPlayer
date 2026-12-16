@@ -1733,3 +1733,8 @@ Tests:      tests/text.rs (+2): Testfall 15 (Tahoma −20: 28 / mzBottom 3 → 2
             mzTop 3 → 29) und waagerechte Ausrichtung mit Schatten (synthetische Schrift).
             Geändert: case6_shadow_bottom (Grundlinie 24 statt 26 nach §6 v0.6).
             jam-skin-engine 96 Tests, Workspace 303. make ci grün.
+
+2026-12-16 · Schritt 3e gemergt · Rolle Spec-Team
+Schritt 3e (36965ca, Ausrichtung mit Schatten) gemergt, make ci grün, Workspace 303 Tests.
+JAMTEST-Text1: alle Zeilen in Ordnung; JAMTEST-Text2: alle bis auf „fett ohne Namen“ (offen).
+Antwort 65.
