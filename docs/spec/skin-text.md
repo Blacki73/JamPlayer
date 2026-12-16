@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-13 · Spec-Team · Version 0.4 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.5 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -169,7 +169,23 @@ Text `HHxgp|ÄW` in einem 40 Pixel hohen Feld, senkrecht mittig):
 - **Kantenglättung:** Graustufen, mit Abdeckung als Alpha. Beobachtet:
   - Ohne `Quality` und mit `fqAntialiased` ist das Ergebnis pixelgleich.
   - Weiß auf Schwarz ergibt 16 Graustufen, Vollton 254.
-- **Kleine Größen:** Die Glättung folgt der `gasp`-Tabelle der Schrift.
+- **Eingebettete Bitmaps (v0.5, vor allen anderen Regeln):** Hat die Schriftdatei die Tabellen
+  `EBLC`/`EBDT` mit einem Strike der Bittiefe 1 und ppemY = ganzzahlige Geviertgröße (§4,
+  abgerundet), werden die Zeichen aus diesem Strike gezeichnet:
+  - Jedes gesetzte Bit ist ein voll deckendes Pixel in der Textfarbe, keine Glättung.
+  - Lage je Zeichen aus den Glyphmetriken des Strikes (bearingX, bearingY), Vorschub aus dem
+    Strike (`advance`), nicht aus `hmtx`. Keine Unterschneidung.
+  - Fehlt ein Zeichen im Strike, wird der ganze Text ohne Bitmaps gezeichnet [UNBESTÄTIGT].
+  - **Beobachtet, pixelgleich** (`HHxgp|ÄW`, Tahoma aus `fonts-wine`, die Strikes für ppem 8
+    bis 16 ohne 14 hat): Tahoma −11, Tahoma −11 fett (`tahomabd.ttf`), Tahoma 15 (em 12,43 →
+    Strike 12), Tahoma 20 (em 16,57 → Strike 16). Jeweils 0 abweichende Tintenpixel bei
+    Versatz 0, Grundlinie nach §5.
+  - Daraus: Die Geviertgröße für die Strike-Wahl wird **abgerundet** (16,57 → 16).
+  - Ausnahme: Eine Schriftangabe **ohne Name** (§2.2) erscheint in AIMP nicht aus den Bitmaps
+    (101 bzw. 183 abweichende Pixel), obwohl das Hüllrechteck gleich ist. Sie wird ohne
+    Bitmaps gezeichnet [UNBESTÄTIGT: welche Schrift AIMP hier nutzt].
+  - Das ersetzt die frühere Deutung „ungeglättet wegen `gasp`“ für Tahoma bis 16 Pixel.
+- **Kleine Größen ohne Bitmaps:** Die Glättung folgt der `gasp`-Tabelle der Schrift.
   - Beobachtet: Liberation Sans mit Zellenhöhe 13 erscheint ohne Glättung (einfarbig).
   - Tahoma mit em 20 erscheint geglättet.
 - Ob Hinting wie unter Windows/Wine nachgebildet wird, ist eine Entscheidung der Umsetzung.
@@ -193,6 +209,9 @@ abweichen (siehe `docs/PLAN.md` §1). Text wird deshalb getrennt geprüft:
 1. `skin-render --dump-rects` gibt für jeden gezeichneten Text eine Zeile aus:
    `text „<Text>“ (x,y,b,h)` mit dem Hüllrechteck der Tinte (Pixel mit Deckung > 0), eingerückt
    unter dem Element.
+   - **(v0.5)** Wurde der Text ganz aus eingebetteten Bitmaps gezeichnet (§6), endet die Zeile
+     mit ` bitmap`. Solche Texte werden im Hauptvergleich **nicht** maskiert, sondern
+     pixelgenau mit verglichen, weil AIMP sie gleich rastert.
 2. Im Hauptvergleich werden diese Rechtecke, um 2 Pixel vergrößert, maskiert.
 3. Getrennter Textvergleich je Rechteck:
    - Im Referenzbild wird das Hüllrechteck der Pixel bestimmt, die sich vom Hintergrund
@@ -231,6 +250,11 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
    Pixel unterhalb der Tinte.
 7. `--dump-rects` enthält für Testfall 2 eine Zeile `text „H“ (…)`.
 8. `--no-text`: Testfall 2 ohne Text ergibt ein einfarbiges Feld; ein Button mit Textur zeigt nur die Textur.
+13. (v0.5) Eingebettete Bitmaps: synthetische TrueType-Schrift mit Strike ppem 11 (1 Bit) für
+    `H` (Bitmuster bekannt, advance 8) und Kontur für alle Größen. Höhe −11 → Pixel genau das
+    Bitmuster ohne Graustufen, zweites `H` um 8 versetzt; `--dump-rects` mit ` bitmap`.
+    Höhe −12 → Kontur, geglättet nach `gasp`. Höhe 13 mit em 11,6 → Strike 11.
+14. (v0.5) Dieselbe Schrift ohne Name im Element (§2.2) → keine Bitmaps.
 9. Kurzform `Tahoma,255,-20,0` auf Schwarz: roter Text, dieselbe Tinte wie Testfall 2.
 10. Kurzform mit Stil 1, 2, 4 und 8: kursiv, fett, unterstrichen, durchgestrichen.
 11. Kurzform `Tahoma,16777215,-20,0` mit `ShadowColor="255"` in einem 400×36-Feld: weiße Tinte

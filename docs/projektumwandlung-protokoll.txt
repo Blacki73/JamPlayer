@@ -1657,3 +1657,10 @@ von WMP8 eingegrenzt (Elemente entfernt, gerendert): Das Symbol stammt aus `Main
 die wir strecken. Spaltenabgleich mit dem Referenzfoto: links 1:1, rechts 1:1 um 83 Pixel
 verschoben → AIMP nutzt die Kachelbereiche D, obwohl `draw` Bit 2 fehlt. Katalogzählung:
 D ohne Bit 2 und ohne A in 41 ACS4- und 4 ACS5-Bildern. Spec v1.6 §4.2 mit Testfall 11.
+
+2026-12-16 · skin-text.md v0.5 (eingebettete Bitmaps) · Rolle Spec-Team
+Textabweichungen in Katalog-Skins (Breite ±2…4 Pixel) untersucht. Die Wine-Tahoma enthält
+1-Bit-Strikes (EBLC/EBDT, ppem 8–16 ohne 14). Eigener Leser im Scratchpad, Bitmaps mit den
+Referenzfotos von JAMTEST-Text1/-Text2 verglichen: Tahoma −11, −11 fett, 15, 20 jeweils
+pixelgleich (0 abweichende Pixel). Strike-Wahl mit abgerundeter Geviertgröße. Schrift ohne
+Namen nutzt keine Bitmaps. §7: Bitmap-Texte werden pixelgenau verglichen.
