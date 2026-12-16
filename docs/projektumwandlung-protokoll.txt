@@ -1810,3 +1810,11 @@ Tests:      tests/image_v16.rs: Testfall 12 neu gefasst (4×4 mittig mit und ohn
             gleichen Zeilen auf 4×10; 3×4 mit gleichen Spalten auf 10×4) und gleiche Zeilen mit
             mittiger Breite; die beiden v1.7-Tests entfallen (netto +2).
             jam-skin-engine 103 Tests, Workspace 310. make ci grün.
+
+2026-12-16 · Schritt 3g gemergt · Rolle Spec-Team
+Schritt 3g (d303f46, image v1.9) gemergt, make ci grün, Workspace 310 Tests. Vergleich:
+Bliss 4K wieder 0,522 %; unter 0,5 %: Pandemic, Fantasy, Obsidian, EuphoriaLux_NY, Shine, WMP8,
+WMP9, WMP11, WMP12BetaX, GPM, Snow Pie, Gilly (12 von 15). Offen: Bliss 4K 0,52 %, WMP11Beta
+0,82 %, M5 14,9 % (Skript-VM; Anstieg von 13,6 % durch die Dock-Regel v0.13, solange die
+Skriptwerte fehlen, nicht aussagekräftig). JAMTEST-Text1/-Text2 0,000 %.
+Antwort 67.
