@@ -73,7 +73,7 @@ Vorlage:
   140 fremden Objekte gefunden, Laufzeit unter 5 s.
 
 ## BUG-004: WMP8 zeigt neben dem Menüknopf ein zweites, abgeschnittenes Symbol
-- Status: behoben (Phase 5 Schritt 3d), Verifikation durch Spec-Team ausstehend
+- Status: behoben (verifiziert am 2026-12-16: WMP8 Grafik 0,489 % → 0,086 %, Symbol weg; WMP9 1,70 % → 1,31 %)
 - Komponente(n): crates/jam-skin-engine (Textur zeichnen, Size Mode), sichtbar seit Phase 5 Schritt 3
 - Symptom: WMP8, bei x 117…130, y 15…37 erscheint ein abgeschnittenes Stück eines blauen Symbols
   rechts neben `MenuBtn` (96,15,21,22). In AIMP ist dort nur die Leiste zu sehen. Im Hauptvergleich

@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.5 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.6 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -77,8 +77,7 @@ geprüft wird.
   - Beobachtet (Tahoma −20, Weiß, Schatten Rot): Der Schatten liegt um (+1, +1) versetzt
     unter dem Text.
   - Der Text selbst liegt dabei 1 Pixel höher als ohne Schatten (Tinte y 7…28 statt 8…29),
-    waagerecht unverändert. Erklärung [UNBESTÄTIGT]: Der Block aus Text und Schatten
-    (1 Pixel höher) wird senkrecht zentriert, mit Abrunden.
+    waagerecht unverändert. Erklärung: Ausrichtung des Blocks aus Text und Schatten (§6, v0.6).
   - Fehlt `ShadowColor`, gibt es keinen Schatten. `ShadowColor="0"` ist ein schwarzer Schatten.
 - Weitere Felder nach dem vierten werden ignoriert [UNBESTÄTIGT]. Weniger als vier Felder:
   fehlende gelten als fehlend nach §2.
@@ -198,6 +197,16 @@ Text `HHxgp|ÄW` in einem 40 Pixel hohen Feld, senkrecht mittig):
     Beobachtet bei Size 1, Blur 0: Tinte ringsum +1.
   - Andere Richtungen (`mzBottom`, …) verschieben ihn um `Size` Pixel in diese Richtung.
     Beobachtet bei `mzBottom`, Size 3, Blur 0: Tinte unten +3.
+  - **Ausrichtung mit Schatten (v0.6):** Ausgerichtet wird der Block aus Zeilenbox und
+    Schatten. Er ist um den Schattenversatz in dessen Richtung größer (`mzClient`: ringsum um
+    `Size`). Senkrecht mittig gilt: Oberkante des Blocks = abgerundet((Höhe des Textrechtecks −
+    Blockhöhe) / 2). Mit gerundetem Auf- und Abstieg (Antwort 62 c):
+    - Tahoma −20 (Zeile 24) in 40 Pixeln ohne Schatten: Oberkante 8, Grundlinie 28.
+    - Mit `mzBottom` Size 3: Block 27, Oberkante 6, Grundlinie 26. Beobachtet: Oberkante des
+      `H` 12 statt 14.
+    - Mit `mzClient` Size 1: Block 26, ringsum gleich; Text unverändert (beobachtet).
+    - Kurzform-Schatten (+1, +1) in 36 Pixeln: Block 25, Oberkante 5 statt 6 (beobachtet, §2.1).
+    - Waagerecht sinngemäß [UNBESTÄTIGT; bei linksbündigem Text ohne Wirkung].
   - Ohne `Size` gilt 1 [UNBESTÄTIGT].
   - `Blur` ist ein Weichzeichner mit Radius Blur Pixel [UNBESTÄTIGT, Form offen].
 - **Textur mit 2 Einzelbildern** (TextDisplay, laut Hilfe): Bild 1 ist der Hintergrund, Bild 2
@@ -260,6 +269,9 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
     Bitmuster ohne Graustufen, zweites `H` um 8 versetzt; `--dump-rects` mit ` bitmap`.
     Höhe −12 → Kontur, geglättet nach `gasp`. Höhe 13 mit em 11,6 → Strike 11.
 14. (v0.5) Dieselbe Schrift ohne Name im Element (§2.2) → keine Bitmaps.
+15. (v0.6) TextDisplay 400×40, Tahoma −20, Text `H`, Schatten `mzBottom` Size 3 Blur 0: Grundlinie 26
+    (ohne Schatten 28). Mit `mzClient` Size 1: Grundlinie 28. Mit `mzTop` Size 3: Block 27, Text
+    3 Pixel unter der Blockoberkante, Grundlinie 29 [UNBESTÄTIGT, aus der Regel abgeleitet].
 
 ## Offene Punkte
 1. Ruhewerte der Vorlagen-Makros für `TextDisplay` (→ Folgeversion, mit `skin-templates.md`).

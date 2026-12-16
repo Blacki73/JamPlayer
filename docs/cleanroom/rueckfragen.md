@@ -282,3 +282,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 64 | 2026-12-16 | `skin-text.md` §6 v0.5 | (a) Zeichen ohne Kontur (Leerzeichen) stehen in Strikes oft nicht oder ohne Bilddaten. Führt das dazu, dass der ganze Text als Kontur gezeichnet wird? (b) Gilt der Strike auch bei künstlich fett oder kursiv (keine passende Schriftdatei)? (c) Unter- und Durchstreichung bei Bitmap-Texten: Lage und Dicke wie bei Konturen? Bleibt die Zeile dann ` bitmap`? (d) Zusammengesetzte Bitmaps (EBDT-Formate 8, 9) und Strikes mit Bittiefe > 1? | (a) Nein: Ein Zeichen ohne Kontur, das im Strike fehlt, rückt um seinen gerundeten `hmtx`-Vorschub vor, und der Text bleibt aus Bitmaps. Nur ein fehlendes Zeichen mit Kontur führt zur Kontur für den ganzen Text. Zeichen, die die Schrift gar nicht hat, zeichnen wie bisher nichts und rücken nicht vor. (b) Nein: Künstlich fett oder kursiv wird ohne Bitmaps gezeichnet. (c) Ja, wie bei Konturen aus `post`/`OS/2`; die Zeile bleibt ` bitmap`. (d) Gelten als fehlende Zeichen, also Kontur; nur Bittiefe 1 wird benutzt. |
+
+### Antworten des Spec-Teams zu 64 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 64 | Die Übergangslösungen (a) bis (d) gelten. Ergänzend gilt die Bestätigung aus dem Bildvergleich: Die Bitmap-Texte in WMP11, WMP12BetaX und Gilly sind ungemaskt pixelgleich mit AIMP, ebenso in JAMTEST-Text1 und -Text2. Neu ist skin-text.md v0.6 §6: Ausgerichtet wird der Block aus Text und Schatten, auch bei `Shadow.Direction`. Damit ist die Übergangslösung 62 (d) überholt. |
