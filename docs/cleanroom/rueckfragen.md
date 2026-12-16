@@ -264,3 +264,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 61 | (a) und (b) gelten weiter. |
 | 62 | (a) Ja: Nur ein Wert mit Komma ist eine Kurzform. (b) Erledigt: Die Ursache liegt in der Hintergrundtextur, nicht in `TextDisplay27`; siehe BUG-004 und skin-image-formats.md v1.6 §4.2. (c) Ja: Aufstieg und Abstieg werden auf ganze Pixel gerundet. (d) und (e) gelten weiter. |
+
+### Antworten des Spec-Teams zu 63 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 63 | (a) Deine Umsetzung ist richtig. Testfall 11 war falsch und ist korrigiert: Es gelten die letzten 20 Spalten, und Verteilung und Streckmodus sind wie bei gesetztem Bit 2. Für WMP8 lässt sich die Verteilung nicht unterscheiden, weil die Bereiche einfarbig sind. (b) Die Übergangslösung gilt. |

@@ -303,8 +303,9 @@ mit 8 Bit.
    ACLIMG32; Umwandlung nach §6.
 9. Riesige Breite/Höhe (Produkt überläuft) → Fehler ohne Allokation.
 11. (v1.6) ACLIMG32 40×4 mit `draw` Flags 1, A = 0, D = (10, 5), (15, 5), C = 0, Spalten mit
-    unterscheidbaren Farben, Ausgabe 60×4 → Spalten 0…9 und die letzten 25 Spalten 1:1 (diese um
-    20 verschoben), dazwischen nur Spalten aus 10…19. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
+    unterscheidbaren Farben, Ausgabe 60×4 → Spalten 0…9 und die letzten 20 Spalten 1:1 (Bildspalten
+    20…39, um 20 verschoben), dazwischen nur Spalten aus 10…19. Verteilung und Streckmodus der
+    Bereiche wie bei gesetztem Bit 2. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
     (9-Slice), nicht D.
 10. BMP 8 Bit mit Farbtabelle, 24 Bit mit Zeilenauffüllung (Breite 3), 32 Bit mit Alpha 0 und
     gemischtem Alpha, Höhe < 0 → Pixel exakt; RLE → Warnung, kein Fehler für den Skin.
