@@ -336,3 +336,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 68 | Die Übergangslösungen (a) bis (d) gelten. (e) gilt mit dem Zusatz: In AIMP ist der Text vermutlich übersetzt; beobachtet ist nur `english` [UNBESTÄTIGT]. Bildvergleich nach 3h: Bliss 4K 0,175 %, WMP11Beta 0,271 %, JAMTEST-Actions 0,000 %. Damit liegen 14 von 15 Katalog-Skins unter 0,5 %, alle außer M5 (Skript-VM). |
+
+## Rückfragen zu `skin-text.md` v0.7 §1.2 (2026-12-16, Phase 5 Schritt 3i)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 69 | 2026-12-16 | `skin-text.md` §1.2 v0.7, Testfall 16; `skin-templates.md` §4 | (a) Was ist die Quelle `Playlist` in `Playlist.Count`/`Duration`/`Size`: ein Objektname, eine Klasse oder ein Provider? (b) `%time` mit Schalter `Z`: Welche Teile bleiben mindestens stehen, wenn nicht `HMS` angefordert ist (z. B. `DHMS`, `HM`)? (c) Was ergeben andere Makros (Titelmakros wie `%T`, Funktionsmakros wie `%IF`) in einer gebundenen Vorlage, deren Quelle einen Wert liefert? (d) Wirkt ein `Expression` am Binding auf `DisplayValue`? (e) `DisplayValue` an einen Provider des Skins (z. B. `LogicalOperatorCounter`): Welcher Text? | (a) Quellenname `Playlist` oder ein Objekt der Klasse `Playlist`. (b) Führende Teile mit 0 entfallen, mindestens die letzten zwei angeforderten Teile ohne Millisekunden bleiben; der erste hat keine führende Null. (c) Leer (nur `%v` und `%time` werden eingesetzt; der wörtliche Text bleibt). Ein Makro ohne schließende Klammer bleibt wörtlich. (d) Nein, vorerst nicht ausgewertet. (e) Keiner: Die Anzeige bleibt leer (nur die Ruhewerte aus §1.2 sind angeboten). `@Lng:N;` in der Vorlage wird vor dem Einsetzen ersetzt. |

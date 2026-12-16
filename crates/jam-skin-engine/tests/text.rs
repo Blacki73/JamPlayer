@@ -1,4 +1,4 @@
-//! `docs/spec/skin-text.md` v0.5, Testfälle 1–14 und Ergänzungen, BUG-004. Schriftdateien kommen aus
+//! `docs/spec/skin-text.md` v0.7, Testfälle 1–16 und Ergänzungen, BUG-004. Schriftdateien kommen aus
 //! den Systempaketen (`fonts-dejavu-core`, `fonts-liberation`, `fonts-wine`); fehlt eine, wird
 //! der Test mit Hinweis übersprungen. Eingebettete Schriften werden im Test synthetisch
 //! erzeugt (minimale TrueType-Datei).
@@ -1761,4 +1761,117 @@ fn horizontal_alignment_with_shadow() {
     // linksbündig: unverändert
     assert_eq!(ink_x("taLeftJustify", Some(("mzLeft", "4"))), 2);
     assert_eq!(ink_x("taLeftJustify", Some(("mzClient", "2"))), 2);
+}
+
+// ---------------------------------------------------------------------------------------
+// skin-text.md v0.7 §1.2: Ruhewerte gebundener Textanzeigen
+
+fn display_binding(source: &str, pin: &str) -> Element {
+    let mut b = Element::new("property").attr("name", "Bindings");
+    b.children = vec![Element::new("link")
+        .attr("Source", source)
+        .attr("SourcePin", pin)
+        .attr("TargetPin", "DisplayValue")];
+    b
+}
+
+/// Text einer TextDisplay mit optionaler Bindung und Vorlage im Ruhezustand.
+fn rest_text(binding: Option<(&str, &str)>, template: Option<&str>) -> (Option<String>, String) {
+    let mut props = Vec::new();
+    if let Some(t) = template {
+        props.push(prop("Template", t));
+    }
+    if let Some((s, p)) = binding {
+        props.push(display_binding(s, p));
+    }
+    let doc = form_doc(vec![control("TextDisplay", "T", (0, 0, 200, 20), props)]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (200, 20));
+    (f.text_of(node(&f, "T")), f.dump_rects())
+}
+
+/// Testfall 16 (v0.7).
+#[test]
+fn case16_bound_text_displays_at_rest() {
+    // Dateiinfo ohne Datei: leer, auch der wörtliche Text der Vorlage entfällt
+    let (t, dump) = rest_text(Some(("prvPlayingFileInfo", "FileInfo")), Some("T=[%T]"));
+    assert_eq!(t, None);
+    assert!(!dump.contains("text „"), "{dump}");
+    assert_eq!(
+        rest_text(Some(("prvQFI", "FileInfo")), Some("v=[%v]")).0,
+        None
+    );
+    assert_eq!(rest_text(Some(("prvQFI", "FileName")), None).0, None);
+    // Zeiten
+    let pos = Some(("prvPlayerState", "TrackPosition"));
+    assert_eq!(rest_text(pos, None).0.as_deref(), Some("00:00:00"));
+    assert_eq!(
+        rest_text(pos, Some("%time(HMS;:;Z)")).0.as_deref(),
+        Some("0:00")
+    );
+    assert_eq!(
+        rest_text(pos, Some("<%time(HMS;:;Z)>")).0.as_deref(),
+        Some("<0:00>")
+    );
+    assert_eq!(
+        rest_text(pos, Some("pv=[%v]")).0.as_deref(),
+        Some("pv=[00:00:00]")
+    );
+    for pin in ["TrackDuration", "TrackPositionRemaining"] {
+        assert_eq!(
+            rest_text(Some(("prvPlayerState", pin)), None).0.as_deref(),
+            Some("00:00:00")
+        );
+    }
+    // Texte
+    assert_eq!(
+        rest_text(Some(("prvEqualizer", "Preset")), None)
+            .0
+            .as_deref(),
+        Some("User defined preset")
+    );
+    assert_eq!(
+        rest_text(Some(("prvPlaylistManager", "ActivePlaylistName")), None)
+            .0
+            .as_deref(),
+        Some("Default")
+    );
+    for (s, p) in [
+        ("prvSleepTime", "Time"),
+        ("prvMusicLibraryManager", "BackgroundTask"),
+        ("prvScheduler", "DisplayValue"),
+        ("prvUnknown", "Whatever"),
+    ] {
+        assert_eq!(rest_text(Some((s, p)), None).0, None, "{s}.{p}");
+    }
+    // Playlist
+    assert_eq!(
+        rest_text(Some(("Playlist", "Count")), None).0.as_deref(),
+        Some("0")
+    );
+    assert_eq!(
+        rest_text(Some(("Playlist", "Duration")), None).0.as_deref(),
+        Some("00:00:00:00")
+    );
+    assert_eq!(
+        rest_text(Some(("Playlist", "Size")), None).0.as_deref(),
+        Some("0 B")
+    );
+    // ohne Bindung: Vorlage mit Makro leer, ohne Makro wörtlich
+    let (t, dump) = rest_text(None, Some("X=[%T]"));
+    assert_eq!(t, None);
+    assert!(!dump.contains("text „"), "{dump}");
+    assert_eq!(rest_text(None, Some("Kbps")).0.as_deref(), Some("Kbps"));
+}
+
+/// Mit Tahoma: die gebundene Zeit erscheint als Text in `--dump-rects`.
+#[test]
+fn bound_time_is_drawn() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let (_, dump) = rest_text(
+        Some(("prvPlayerState", "TrackPosition")),
+        Some("%time(HMS;:;Z)"),
+    );
+    assert!(dump.contains("text „0:00“ ("), "{dump}");
 }

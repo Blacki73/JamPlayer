@@ -1868,3 +1868,28 @@ prvQFI.FileInfo 125, TrackPosition 86). Testskin JAMTEST-TD mit 22 Textanzeigen 
 fotografiert: Dateiinfo ohne Datei → ganz leer (auch wörtlicher Text); Zeiten 00:00:00 bzw.
 `%time(HMS;:;Z)` → 0:00; Equalizer „User defined preset“; Playlistname „Default“; ungebundene
 Vorlage mit Makro → leer. §1.2, Testfall 16; TextDisplay/TextDisplayEx nicht mehr maskiert.
+
+2026-12-16 · Phase 5, Schritt 3i: skin-text.md v0.7 §1.2 (Ruhewerte gebundener Textanzeigen) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.7 §1.2,
+            Testfall 16; skin-templates.md §1, §4) und docs/cleanroom/rueckfragen.md. Testdaten
+            synthetisch.
+Branch:     phase-5-skin-engine-impl20 ab f72f457.
+Lösung:     Neues Modul template.rs: TextValue (Text, Zahl, Zeit mit/ohne Tage), Grundform
+            (HH:MM:SS bzw. DD:HH:MM:SS), format_time nach skin-templates.md §4 (Teile D/H/M/S/Z,
+            Trenner, Schalter Z, größte Einheit ohne Überlauf), render (%v, %time; andere Makros
+            leer). PinSource::display_value (Standard: kein Wert); RestState mit Ruhewerten:
+            Zeiten 0, Equalizer „User defined preset“, aktive Playlist „Default“,
+            GroupingPresets „No grouping“, Playlist.Count/Duration/Size 0 / 00:00:00:00 / 0 B.
+            form.rs text_of: TextDisplay mit Binding auf DisplayValue → ohne Wert leer (auch
+            der wörtliche Text der Vorlage), sonst Vorlage bzw. Grundform; ohne Binding wie
+            bisher (Makro → leer, sonst wörtlich).
+Abweichung: keine; Übergangslösungen in Rückfrage 69.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/template.rs neu, src/reststate.rs, src/form.rs,
+            src/lib.rs, tests/text.rs), rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+2): Testfall 16 (Dateiinfo leer, Zeiten 00:00:00 / 0:00 / pv=[…],
+            Equalizer, aktive Playlist, leere Quellen, Playlist.Count/Duration/Size, Vorlage
+            mit Makro ohne Bindung leer) und gebundene Zeit in --dump-rects (Tahoma);
+            src/template.rs (+2): %time-Beispiele aus skin-templates.md §4, render.
+            jam-skin-engine 110 Tests, Workspace 317. make ci grün.

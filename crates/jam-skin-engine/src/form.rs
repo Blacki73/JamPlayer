@@ -13,6 +13,7 @@ use crate::props;
 use crate::providers::{Binding, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
 use crate::reststate::{PinSource, RestState};
+use crate::template;
 use crate::text::{
     self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
 };
@@ -1807,6 +1808,29 @@ impl Form {
         } else if n.class.eq_ignore_ascii_case("TextDisplay")
             || n.class.eq_ignore_ascii_case("TextDisplayEx")
         {
+            // gebundener `DisplayValue` (`skin-text.md` §1.2 v0.7): ohne Wert leer, sonst
+            // Vorlage mit `%v`/`%time` oder ohne Vorlage die Grundform des Werts
+            if let Some(b) = n
+                .bindings
+                .iter()
+                .rev()
+                .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
+            {
+                let v = self.pin_source.display_value(
+                    &b.source,
+                    self.object_class(&b.source),
+                    &b.source_pin,
+                )?;
+                let template = props::value(&n.properties, "Template")
+                    .map(|t| self.localization.localize(t))
+                    .unwrap_or_default();
+                let t = if template.is_empty() {
+                    v.display()
+                } else {
+                    template::render(&template, &v)
+                };
+                return (!t.is_empty()).then_some(t);
+            }
             let t = props::value(&n.properties, "Template")?;
             if text::has_macro(t) {
                 return None;

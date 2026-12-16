@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 
 use crate::expr::ExprValue;
+use crate::template::TextValue;
 
 /// Quelle für Pins, die nicht vom Skin selbst kommen. `None` = Quelle bzw. Pin wird (noch) nicht
 /// angeboten; für `Visibility` gilt dann die Übergangslösung aus `skin-layout.md` §7.2.
@@ -23,6 +24,17 @@ pub trait PinSource: Debug + Send + Sync {
     /// Ist die über `TargetPin="Action"` gebundene Aktion `source.pin` verfügbar?
     /// `object_class` ist die Klasse, wenn `source` ein Objekt des Skins ist.
     fn action_available(&self, source: &str, pin: &str, object_class: Option<&str>) -> bool;
+    /// Wert für eine Textanzeige, deren `DisplayValue` an `source.pin` gebunden ist
+    /// (`skin-text.md` §1.2); `None` = die Quelle liefert keinen Wert (Anzeige leer).
+    /// `object_class` ist die Klasse, wenn `source` ein Objekt des Skins ist.
+    fn display_value(
+        &self,
+        _source: &str,
+        _object_class: Option<&str>,
+        _pin: &str,
+    ) -> Option<TextValue> {
+        None
+    }
 }
 
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
@@ -39,6 +51,8 @@ pub struct RestState {
     unavailable_object_actions: Vec<(String, String)>,
     /// Präfixe eingebauter Aktionen, deren `Action` nicht verfügbar ist (z. B. `acPlayableFile`).
     unavailable_action_prefixes: Vec<String>,
+    /// Werte für Textanzeigen: (Quelle oder Klasse, Pin) → Wert (§1.2 von `skin-text.md`).
+    display: HashMap<(String, String), TextValue>,
 }
 
 fn key(s: &str) -> String {
@@ -82,6 +96,35 @@ impl Default for RestState {
             "GroupingPresets",
             ExprValue::Text("No grouping".into()),
         );
+        // Ruhewerte gebundener Textanzeigen (`skin-text.md` §1.2 v0.7); Dateiinfo, Dateiname,
+        // Einschlafzeit, Hintergrundaufgabe und Zeitplaner liefern keinen Wert (leer)
+        let zero_time = TextValue::Time { ms: 0, days: false };
+        for pin in ["TrackPosition", "TrackDuration", "TrackPositionRemaining"] {
+            r.set_display("prvPlayerState", pin, zero_time.clone());
+        }
+        r.set_display(
+            "prvEqualizer",
+            "Preset",
+            TextValue::Text("User defined preset".into()),
+        );
+        r.set_display(
+            "prvPlaylistManager",
+            "ActivePlaylistName",
+            TextValue::Text("Default".into()),
+        );
+        r.set_display(
+            "prvMusicLibraryManager",
+            "GroupingPresets",
+            TextValue::Text("No grouping".into()),
+        );
+        // `Playlist` als Quellenname oder Klasse (Rückfrage 69 a)
+        r.set_display("Playlist", "Count", TextValue::Number(0));
+        r.set_display(
+            "Playlist",
+            "Duration",
+            TextValue::Time { ms: 0, days: true },
+        );
+        r.set_display("Playlist", "Size", TextValue::Text("0 B".into()));
         // Playlist angedockt und sichtbar (v0.4)
         r.set_builtin("PlaylistFrameSite", "Visibility", ExprValue::Int(1));
         r.set_form_pin("Maximize", zero.clone());
@@ -119,6 +162,7 @@ impl RestState {
             object_class: HashMap::new(),
             unavailable_object_actions: Vec::new(),
             unavailable_action_prefixes: Vec::new(),
+            display: HashMap::new(),
         }
     }
 
@@ -154,6 +198,12 @@ impl RestState {
         self.object_class.insert((key(class), key(pin)), v);
     }
 
+    /// Setzt den Wert einer Textanzeige, die an `source.pin` gebunden ist; `source` ist der
+    /// Name einer Quelle oder die Klasse eines Objekts.
+    pub fn set_display(&mut self, source: &str, pin: &str, v: TextValue) {
+        self.display.insert((key(source), key(pin)), v);
+    }
+
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
     pub fn set_object_pin(&mut self, pin: &str, v: ExprValue) {
         self.object.insert(key(pin), v);
@@ -185,6 +235,18 @@ impl PinSource for RestState {
         class
             .and_then(|c| self.object_class.get(&(key(c), key(pin))))
             .or_else(|| self.object.get(&key(pin)))
+            .cloned()
+    }
+
+    fn display_value(
+        &self,
+        source: &str,
+        object_class: Option<&str>,
+        pin: &str,
+    ) -> Option<TextValue> {
+        self.display
+            .get(&(key(source), key(pin)))
+            .or_else(|| object_class.and_then(|c| self.display.get(&(key(c), key(pin)))))
             .cloned()
     }
 

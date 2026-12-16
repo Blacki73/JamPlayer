@@ -25,6 +25,7 @@ pub mod providers;
 pub mod resources;
 pub mod reststate;
 mod sbit;
+pub mod template;
 pub mod text;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
