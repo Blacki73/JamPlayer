@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 1.7 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.8 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -65,6 +65,18 @@ Originalgröße, Kanten nur in einer Richtung skaliert, Mitte in beiden. Die Rei
 ist an Fenster-Texturen mit ungleichen Rändern durch Sichtprüfung bestätigt. Ob gestreckt oder
 gekachelt wird, regelt der Streckmodus (§4.3, bestätigt v1.3). Ob er auch für Kanten und
 Center gilt, ist [UNBESTÄTIGT].
+
+**Ränder breiter als das Einzelbild (v1.8):** Ist L + R ≥ Breite des Einzelbilds (bzw.
+O + U ≥ Höhe), werden die beiden Ränder dieser Richtung anteilig gekürzt:
+L' = abgerundet(L · (Breite − 1) / (L + R)), R' = Breite − 1 − L'. Die übrige Mittelspalte
+(bzw. -zeile) wird wie die Mitte gezeichnet.
+- Beobachtet: WMP9, `Co11.Texture` (569×37, A = 292,22,300,8) in einem 600×40 großen Rechteck.
+  AIMP zeichnet die Fläche ohne Lücke. Eine Umsetzung ohne Kürzung ließ bei x 275…300 eine
+  schwarze Lücke.
+- Welche Bildspalten AIMP genau nimmt, lässt sich nicht bestimmen, weil die Textur an dieser
+  Stelle einfarbig ist [UNBESTÄTIGT: Formel].
+- Im Katalog betrifft das nur zwei nicht leere Bilder: dieses und `clfButtonMenu.Skin` in
+  WMP11Beta (18×16, L = 25, R = 1). Bei leeren Bildern (0×0) ist es ohne Wirkung.
 
 **Streckmodus 2 („Center“) mit Rändern A (v1.7):** Sind Ränder A gesetzt, wird 9-Slice
 gezeichnet wie bei Streckmodus 0 (Kanten und Mitte gestreckt), nicht mittig.
@@ -315,7 +327,9 @@ mit 8 Bit.
     20…39, um 20 verschoben), dazwischen nur Spalten aus 10…19. Verteilung und Streckmodus der
     Bereiche wie bei gesetztem Bit 2.
 12. (v1.7) ACLIMG32 4×4 mit Streckmodus 2 und A = (1,1,1,1), Ausgabe 8×8 → 9-Slice gestreckt,
-    Ecken 1:1, nicht mittig. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
+    Ecken 1:1, nicht mittig.
+13. (v1.8) ACLIMG32 10×1 mit A = (6,0,6,0), Ausgabe 20×1 → L' = 4, R' = 5: Bildspalten 0…3 bei
+    x 0…3, Bildspalte 4 gestreckt auf x 4…14, Bildspalten 5…9 bei x 15…19. Keine Lücke. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
     (9-Slice), nicht D.
 10. BMP 8 Bit mit Farbtabelle, 24 Bit mit Zeilenauffüllung (Breite 3), 32 Bit mit Alpha 0 und
     gemischtem Alpha, Höhe < 0 → Pixel exakt; RLE → Warnung, kein Fehler für den Skin.

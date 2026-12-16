@@ -1745,3 +1745,8 @@ angedockten Playlist (321) → §7.12: SizeMinimal ist mit eingebettetem Formula
 Anordnen keine Untergrenze (Testfall 27). WMP11Beta: der vermeintliche Schieber ist der
 Hintergrund der Leiste (Zeilen pixelgleich mit `PlaylistScrollBar.Skin`), Streckmodus 2 mit
 Rändern A → 9-Slice gestreckt (image v1.7 §3, Testfall 12; einziges Bild dieser Art im Katalog).
+
+2026-12-16 · skin-image-formats.md v1.8 · Rolle Spec-Team
+WMP9 `Co11`: Ränder A (292 + 300) breiter als das Bild (569). Unsere Engine ließ eine Lücke, AIMP
+nicht. Regel für zu breite Ränder (anteilig kürzen, eine Mittelspalte) als [UNBESTÄTIGT]
+festgelegt; betrifft im Katalog zwei nicht leere Bilder. Testfall 13.
