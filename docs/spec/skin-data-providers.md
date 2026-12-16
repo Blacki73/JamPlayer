@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.9 (§9 Zähler-Provider, §10 Ruhezustand; v0.9: §10 Verfügbarkeit der Aktionen beobachtet)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.10 (§9 Zähler-Provider, §10 Ruhezustand; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -190,6 +190,9 @@ Sichtbarkeit in der Stichprobe steuern:
 | `<Formular>.Active` | 1 [UNBESTÄTIGT] | Hauptfenster hat nach dem Anwenden des Skins den Fokus |
 | `<TabControl>.ScrollUp`, `.ScrollDown` (als Aktion) | nicht verfügbar (v0.5) | eine Playlist, nichts zu blättern; beobachtet |
 | alle anderen Aktionen (`ac…`, Pins `Action`) | verfügbar (v0.5; v0.9 beobachtet für die 39 übrigen Aktionen des Katalogs, darunter `acPlayerNextTrack`, `acPlayerPrevTrack`, `acPlayerStop`, `acPlayerPlay`, `acPlayerSeekForward`, `acPlaylistNext`, `acUtilsTagEditor`) | Testskin `JAMTEST-Actions`: 48 Knöpfe mit einem 4-Bild-Skin, je an eine Aktion gebunden; „nicht verfügbar“ zeigt pixelgleich Einzelbild 3 |
+| `prvMusicLibraryManager.BackgroundTaskCount` | 0 (v0.10) | keine Hintergrundaufgabe. Beobachtet: In einem Referenzfoto war der daran gebundene Abbrechen-Knopf von Bliss 4K sichtbar, in einem anderen nicht; es hängt davon ab, ob AIMP gerade die Bibliothek durchsucht. Solche Elemente werden im Bildvergleich maskiert |
+| `prvMusicLibraryManager.GroupingPresets` als `DisplayValue` | Text `No grouping` (v0.10, beobachtet bei Sprache `english`) | Name der Gruppierungsvorlage; ein Button zeigt einen gebundenen `DisplayValue` als Beschriftung statt `Caption` [UNBESTÄTIGT: Vorrang] |
+| `<TabControl>.Viewport` (z. B. Registerkarten der Playlist bzw. Bibliothek) | 0 (v0.10, beobachtet) | alle Registerkarten passen. Beobachtet: Bliss 4K blendet die daran gebundenen Listen-Knöpfe aus, der Stern rückt nach rechts |
 | `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
 | `PlaylistFrameSite.Visibility` | 1 (Playlist angedockt und sichtbar) | Referenzfotos der mitgelieferten Skins; Hilfebeispiel „visibility control“ (v0.4) |
 | `<SearchEdit>.Text` (Suchfeld, z. B. Schnellsuche) | leerer Text; als Zahl (etwa für `Visibility`) 0 (v0.8) | Ruhezustand: nichts eingegeben. Beobachtet: Der an `Text` gebundene Löschknopf eines Suchfelds ist in AIMP nicht zu sehen |
@@ -217,3 +220,6 @@ Sichtbarkeit in der Stichprobe steuern:
    `PositionImmediateChanging` = False erst beim Loslassen.
 6. (v0.9) Ruhezustand: Button mit 4 Einzelbildern an `acPlayableFileShowQTE.Action` → Einzelbild 3;
    an `acPlayerNextTrack.Action` → Einzelbild 0; an `acPlayerRepeatPartAB.Action` → Einzelbild 3.
+7. (v0.10) Ruhezustand: Container mit Binding `T.Viewport` → `Visibility`, T ist ein `TabControl` → unsichtbar.
+   Button mit Binding `prvMusicLibraryManager.GroupingPresets` → `DisplayValue` → Beschriftung `No grouping`
+   (`--dump-rects` mit `text „No grouping“`).

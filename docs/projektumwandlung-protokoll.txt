@@ -1826,3 +1826,9 @@ JAMTEST-Actions (aus WMP11Beta über `--write-acs5`, eigenes Layout: 48 Knöpfe 
 (Skin über AIMP.ini gesetzt; Maus vom Fenster weg, sonst Hover-Bild). Ergebnis: 9 nicht
 verfügbar (acPlayableFile… ×5, acPlaylistFocusedItemShowQTE, acPlaylistOpenFolderWithSelectedFile,
 acPlayerRepeatPartAB, acPlayerRadioCapture), 39 verfügbar. §10 ergänzt, Testfall 6.
+
+2026-12-16 · skin-data-providers.md v0.10 · Rolle Spec-Team
+Bliss 4K Restabweichungen: Listen-Knöpfe hängen an `<TabControl>.Viewport` (Ruhewert 0),
+„No grouping“ ist `DisplayValue` von `prvMusicLibraryManager.GroupingPresets`, der Abbrechen-Knopf
+der Bibliothek hängt an `BackgroundTaskCount` und ist zwischen zwei Referenzfotos verschieden
+(Ruhewert 0, im Vergleich per Maskenliste maskiert). §10 und Testfall 7.
