@@ -1861,3 +1861,10 @@ Tests:      tests/providers_v10.rs (+3): Testfall 6 (9 Knöpfe: acPlayableFile�
 Schritt 3h (591c77e, providers v0.9/v0.10) gemergt, make ci grün, Workspace 313 Tests.
 Vergleich: Bliss 4K 0,175 % (vorher 0,522 %), WMP11Beta 0,271 % (0,815 %), JAMTEST-Actions
 0,000 %. 14 von 15 Katalog-Skins unter 0,5 %; offen nur M5 (Skript-VM). Antwort 68.
+
+2026-12-16 · skin-text.md v0.7 (Ruhewerte gebundener Textanzeigen) · Rolle Spec-Team
+Katalogzählung der Bindungen an Textanzeigen (häufigste: prvPlayingFileInfo.FileInfo 314,
+prvQFI.FileInfo 125, TrackPosition 86). Testskin JAMTEST-TD mit 22 Textanzeigen in AIMP
+fotografiert: Dateiinfo ohne Datei → ganz leer (auch wörtlicher Text); Zeiten 00:00:00 bzw.
+`%time(HMS;:;Z)` → 0:00; Equalizer „User defined preset“; Playlistname „Default“; ungebundene
+Vorlage mit Makro → leer. §1.2, Testfall 16; TextDisplay/TextDisplayEx nicht mehr maskiert.

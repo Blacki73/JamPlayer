@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.6 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.7 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -21,12 +21,44 @@ geprüft wird.
 - **`Button.Caption`:** wörtlicher Text oder Makro `@Lng:N;` (§1.1). Leer → kein Text.
 - **`TextDisplay.Template`** (und `TextDisplayEx`): Vorlage nach `skin-templates.md`. Werte der
   Provider im Ruhezustand nach `skin-data-providers.md` §10.
-  - In v0.1 bleiben Textanzeigen im Bildvergleich maskiert. Der Ruhewert der Vorlagen-Makros
-    (Titel, Zeit, Bitrate …) wird in einer Folgeversion festgelegt.
+  - Ruhewerte der Vorlagen-Makros: §1.2 (v0.7). Ab v0.7 werden `TextDisplay` und
+    `TextDisplayEx` im Bildvergleich nicht mehr als Klasse maskiert; ihr Text wird nach §7
+    geprüft.
   - Wörtliche Vorlagen ohne Makro (z. B. `Kbps`) werden schon gezeichnet. Beobachtet: Eine
     Vorlage `HHxgp|ÄW` erscheint in AIMP genau so.
 - Weitere Texte (Platzhalter von Suchfeldern, Playlist-Inhalt, Registerkarten) folgen später.
   Bis dahin sind sie maskiert.
+
+### 1.2 Ruhewerte gebundener Textanzeigen (v0.7)
+Beobachtet mit dem Testskin `JAMTEST-TD` (22 Textanzeigen, Tahoma −11 weiß) in AIMP 5.40, Sprache
+`english`, leere Playlist, nichts geladen. Der Text ergibt sich aus Bindung (`DisplayValue`) und
+`Template`:
+
+| Bindung (Quelle.Pin) | Vorlage | angezeigter Text |
+|---|---|---|
+| `prvPlayingFileInfo.FileInfo`, `prvQFI.FileInfo` | jede, auch mit wörtlichem Text (`T=[%T] …`, `v=[%v]`) oder ohne | leer |
+| `prvQFI.FileName` | ohne | leer |
+| `prvPlayerState.TrackPosition`, `.TrackDuration`, `.TrackPositionRemaining` | ohne | `00:00:00` |
+| `prvPlayerState.TrackPosition` | `%time(HMS;:;Z)` | `0:00` (mit wörtlichem Text davor und danach: dieser bleibt) |
+| `prvPlayerState.TrackPosition` | `pv=[%v]` | `pv=[00:00:00]` |
+| `prvEqualizer.Preset` | ohne | `User defined preset` |
+| `prvPlaylistManager.ActivePlaylistName` | ohne | `Default` |
+| `prvSleepTime.Time`, `prvMusicLibraryManager.BackgroundTask`, `prvScheduler.DisplayValue` | ohne | leer |
+| keine Bindung | Vorlage mit Makros (`X=[%T] [%v]`) | leer |
+| keine Bindung | Vorlage ohne Makro (`Kbps`) | die Vorlage (§1) |
+| `Playlist.Count` | ohne | `0` (Katalog-Fotos: Obsidian, EuphoriaLux, GPM) |
+| `Playlist.Duration` | ohne | `00:00:00:00` (Katalog-Fotos) |
+| `Playlist.Size` | ohne | `0 B` (Katalog-Fotos) |
+
+Regeln daraus:
+- Liefert die Quelle **keinen Wert** (Dateiinfo ohne Datei, Einschlafzeit aus), ist die Anzeige
+  leer, unabhängig vom wörtlichen Text der Vorlage.
+- Zeitwerte liefern 0. Ohne Vorlage und für `%v` lautet die Form `HH:MM:SS`; `%time` nach
+  `skin-templates.md` §4 (`HMS` mit `Z` → `0:00`).
+- Ohne Vorlage wird `%v` angezeigt.
+- Andere Quellen ohne Eintrag hier: leer [UNBESTÄTIGT].
+- `TimeDisplay` zeichnet Ziffern aus Bildern; ohne `Skin` erscheint nichts. Seine Regeln folgen
+  in einer eigenen Spec; bis dahin bleibt `TimeDisplay` maskiert.
 
 ### 1.1 Lokalisierte Texte `@Lng:N;`
 - Laut Hilfe (`custom_localizations`, sinngemäß): N ist die Zeilennummer in der
@@ -272,9 +304,13 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
 15. (v0.6) TextDisplay 400×40, Tahoma −20, Text `H`, Schatten `mzBottom` Size 3 Blur 0: Grundlinie 26
     (ohne Schatten 28). Mit `mzClient` Size 1: Grundlinie 28. Mit `mzTop` Size 3: Block 27, Text
     3 Pixel unter der Blockoberkante, Grundlinie 29 [UNBESTÄTIGT, aus der Regel abgeleitet].
+16. (v0.7) TextDisplay mit Binding `prvPlayingFileInfo.FileInfo` und Vorlage `T=[%T]` → kein Text
+    (keine `text`-Zeile in `--dump-rects`). Mit `prvPlayerState.TrackPosition` ohne Vorlage →
+    `00:00:00`; mit `%time(HMS;:;Z)` → `0:00`; mit `pv=[%v]` → `pv=[00:00:00]`. Mit
+    `prvEqualizer.Preset` → `User defined preset`. Ohne Bindung mit `X=[%T]` → kein Text.
 
 ## Offene Punkte
-1. Ruhewerte der Vorlagen-Makros für `TextDisplay` (→ Folgeversion, mit `skin-templates.md`).
+1. Ruhewerte weiterer Quellen und `TimeDisplay` (§1.2).
 2. Fehlende Zeichen und Symbolschriften (§3).
 3. Überlauf: abschneiden oder „…“ (§5).
 4. Schatten: Wirkung von `Blur`, Vorgabe von `Size` (§6).
