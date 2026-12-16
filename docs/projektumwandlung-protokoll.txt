@@ -1790,3 +1790,23 @@ WMP9 0,113 % (1,31 %), WMP11Beta 0,815 % (5,15 %). Rückschritt Bliss 4K 0,522 �
 mit Streckmodus 2 und A = 1,1,1,1 bleiben in AIMP mittig → v1.7 falsch. Katalogzählung: unter allen
 Bildern mit Streckmodus 2 ist nur das WMP11Beta-Bild zeilengleich mit Rändern → v1.9: gleiche
 Zeilen/Spalten füllen Höhe/Breite. Antwort 66.
+
+2026-12-16 · Phase 5, Schritt 3g: skin-image-formats.md v1.9 §3 (ersetzt v1.7) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-image-formats.md v1.9 §3,
+            Testfall 12 neu) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl18 ab b01bcd1.
+Lösung:     form.rs draw_skin_image: v1.7 zurückgenommen – Streckmodus 2 zeichnet das ganze
+            Einzelbild mittig, auch mit Rändern A. Neu: Sind alle Zeilen (Spalten) eines
+            Einzelbilds gleich und weicht die Zielhöhe (-breite) ab, wird ein Zwischenbild in
+            Zielhöhe (-breite) aus der wiederholten Zeile (Spalte) gezeichnet; Ränder dieser
+            Richtung entfallen, in der anderen Richtung gelten Streckmodus, Ränder und Tile
+            Areas wie sonst. Hilfsfunktion draw_frame.
+Abweichung: keine; Übergangslösungen in Rückfrage 67.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/image_v16.rs), rueckfragen.md,
+            Protokoll.
+Tests:      tests/image_v16.rs: Testfall 12 neu gefasst (4×4 mittig mit und ohne Ränder; 4×3 mit
+            gleichen Zeilen auf 4×10; 3×4 mit gleichen Spalten auf 10×4) und gleiche Zeilen mit
+            mittiger Breite; die beiden v1.7-Tests entfallen (netto +2).
+            jam-skin-engine 103 Tests, Workspace 310. make ci grün.

@@ -1,5 +1,5 @@
 //! `docs/spec/skin-image-formats.md` v1.6 §4.2: Kachelbereiche D ohne `draw` Bit 2, wenn alle
-//! Ränder A 0 sind (Testfall 11, BUG-004); v1.7 §3: Streckmodus 2 mit Rändern A (Testfall 12).
+//! Ränder A 0 sind (Testfall 11, BUG-004); v1.9 §3: gleiche Zeilen/Spalten, Streckmodus 2 mit Rändern A mittig (Testfall 12).
 
 use jam_render::{Rect, Surface};
 use jam_skin_engine::draw_skin_image;
@@ -130,12 +130,12 @@ fn empty_tile_areas_stretch() {
     assert!(!img.uses_tile_areas());
 }
 
-/// ACLIMG32 4×4 mit Streckmodus 2 („Center“) und Rändern A; Pixel (x, y) = `col(x + 4·y)`.
-fn center_image(margins: Margins) -> SkinImage {
+/// ACLIMG32 w×h mit Streckmodus 2 („Center“) und Rändern A; Pixel (x, y) = `col(code(x, y))`.
+fn center_image(w: u32, h: u32, code: impl Fn(u32, u32) -> u32, margins: Margins) -> SkinImage {
     let mut data = Vec::new();
-    for y in 0..4 {
-        for x in 0..4 {
-            data.extend_from_slice(&col(x + 4 * y));
+    for y in 0..h {
+        for x in 0..w {
+            data.extend_from_slice(&col(code(x, y)));
         }
     }
     let img = SkinImage {
@@ -143,8 +143,8 @@ fn center_image(margins: Margins) -> SkinImage {
         version: 1,
         pixels: Some(Pixels {
             format: Pixels::detect_format(&data),
-            width: 4,
-            height: 4,
+            width: w,
+            height: h,
             data,
             compressed: true,
         }),
@@ -168,57 +168,87 @@ fn center_image(margins: Margins) -> SkinImage {
     read_image(&write_aclimg32(&img).unwrap()).unwrap()
 }
 
-/// Quellpixel (x, y) je Zielpixel einer 8×8-Ausgabe; `None` = nichts gezeichnet.
-fn source_pixels(img: &SkinImage) -> Vec<Vec<Option<(u32, u32)>>> {
-    let mut s = Surface::new(8, 8).unwrap();
-    let r = Rect::new(0, 0, 8, 8);
+const ONES: Margins = Margins {
+    left: 1,
+    top: 1,
+    right: 1,
+    bottom: 1,
+};
+
+/// Farbcode je Zielpixel einer w×h-Ausgabe; `None` = nichts gezeichnet.
+fn drawn_codes(img: &SkinImage, w: usize, h: usize) -> Vec<Vec<Option<u32>>> {
+    let mut s = Surface::new(w as u32, h as u32).unwrap();
+    let r = Rect::new(0, 0, w as i32, h as i32);
     draw_skin_image(&mut s, img, 0, r, &r);
     let d = s.data();
-    (0..8)
+    (0..h)
         .map(|y| {
-            (0..8)
+            (0..w)
                 .map(|x| {
-                    let i = (y * 8 + x) * 4;
+                    let i = (y * w + x) * 4;
                     let p = [d[i], d[i + 1], d[i + 2], d[i + 3]];
-                    (0..16).find(|&c| col(c) == p).map(|c| (c % 4, c / 4))
+                    (0..16).find(|&c| col(c) == p)
                 })
                 .collect()
         })
         .collect()
 }
 
-/// Testfall 12 (v1.7 §3): Streckmodus 2 mit Rändern A → 9-Slice gestreckt, Ecken 1:1.
+/// Testfall 12 (v1.9 §3, ersetzt v1.7): Streckmodus 2 mit Rändern A und unterschiedlichen
+/// Zeilen bleibt mittig wie ohne Ränder.
 #[test]
-fn case12_center_with_margins_is_nine_slice() {
-    let img = center_image(Margins {
-        left: 1,
-        top: 1,
-        right: 1,
-        bottom: 1,
-    });
-    let src = source_pixels(&img);
-    // Mitte 1…6 aus Bildspalten/-zeilen 1…2 gestreckt: 1–3 → 1, 4–6 → 2
-    let map = |v: usize| match v {
-        0 => 0,
-        7 => 3,
-        1..=3 => 1,
-        _ => 2,
-    };
-    for (y, row) in src.iter().enumerate() {
-        for (x, p) in row.iter().enumerate() {
-            assert_eq!(*p, Some((map(x), map(y))), "({x},{y})");
+fn case12_center_with_margins_stays_centered() {
+    for margins in [ONES, Margins::default()] {
+        let img = center_image(4, 4, |x, y| x + 4 * y, margins);
+        let got = drawn_codes(&img, 8, 8);
+        for (y, row) in got.iter().enumerate() {
+            for (x, c) in row.iter().enumerate() {
+                let inside = (2..6).contains(&x) && (2..6).contains(&y);
+                let want = inside.then(|| (x as u32 - 2) + 4 * (y as u32 - 2));
+                assert_eq!(*c, want, "({x},{y}) {margins:?}");
+            }
         }
     }
 }
 
-/// Streckmodus 2 ohne Ränder bleibt mittig (4×4 in der Mitte von 8×8).
+/// Testfall 12, zweiter Teil: 4×3 mit drei gleichen Zeilen → alle 10 Zeilen einer 4×10-Ausgabe
+/// gleich der Bildzeile (auch mit Streckmodus 2 und Rändern A).
 #[test]
-fn center_without_margins_stays_centered() {
-    let src = source_pixels(&center_image(Margins::default()));
-    assert_eq!(src[0][0], None);
-    assert_eq!(src[2][2], Some((0, 0)));
-    assert_eq!(src[5][5], Some((3, 3)));
-    assert_eq!(src[6][6], None);
+fn case12_equal_rows_fill_height() {
+    let img = center_image(4, 3, |x, _| x, ONES);
+    let got = drawn_codes(&img, 4, 10);
+    for (y, row) in got.iter().enumerate() {
+        let want: Vec<Option<u32>> = (0..4).map(Some).collect();
+        assert_eq!(*row, want, "Zeile {y}");
+    }
+}
+
+/// Testfall 12, dritter Teil: 3×4 mit drei gleichen Spalten → alle 10 Spalten einer
+/// 10×4-Ausgabe gleich der Bildspalte.
+#[test]
+fn case12_equal_columns_fill_width() {
+    let img = center_image(3, 4, |_, y| y, ONES);
+    let got = drawn_codes(&img, 10, 4);
+    for (y, row) in got.iter().enumerate() {
+        assert!(
+            row.iter().all(|&c| c == Some(y as u32)),
+            "Zeile {y}: {row:?}"
+        );
+    }
+}
+
+/// Gleiche Zeilen in einer breiteren Ausgabe: senkrecht gefüllt, waagerecht mittig
+/// (Streckmodus 2 gilt in der anderen Richtung weiter).
+#[test]
+fn equal_rows_other_direction_keeps_mode() {
+    let img = center_image(4, 3, |x, _| x, Margins::default());
+    let got = drawn_codes(&img, 8, 6);
+    for row in &got {
+        let want: Vec<Option<u32>> = (0..8)
+            .map(|x| (2..6).contains(&x).then(|| x as u32 - 2))
+            .collect();
+        assert_eq!(*row, want);
+    }
 }
 
 /// Testfall 13 (v1.8 §3): Ränder breiter als das Bild werden anteilig gekürzt. 10×1 mit

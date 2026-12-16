@@ -2087,25 +2087,76 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         _ => FillMode::Stretch,
     };
     let m = img.margins();
-    if img.uses_tile_areas() {
+    let mut margins = [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32);
+    let tile_areas = img.uses_tile_areas();
+    // `skin-image-formats.md` §3 v1.9: lauter gleiche Zeilen (Spalten) → das Einzelbild füllt
+    // die ganze Höhe (Breite), unabhängig von Streckmodus und Rändern; in der anderen Richtung
+    // gelten sie wie sonst. Umgesetzt über ein Zwischenbild in Zielhöhe (-breite).
+    let (w, h) = (src.w as usize, src.h as usize);
+    let stride = px.width as usize * 4;
+    let at = |x: usize, y: usize| {
+        let i = (src.y as usize + y) * stride + (src.x as usize + x) * 4;
+        &px.data[i..i + 4]
+    };
+    let rows_equal = (1..h).all(|y| (0..w).all(|x| at(x, y) == at(x, 0)));
+    let cols_equal = (1..w).all(|x| (0..h).all(|y| at(x, y) == at(0, y)));
+    let fill_h = rows_equal && dst.h > 0 && dst.h as usize != h;
+    let fill_w = !fill_h && cols_equal && dst.w > 0 && dst.w as usize != w;
+    if fill_h || fill_w {
+        let (tw, th) = if fill_h {
+            (w, dst.h as usize)
+        } else {
+            (dst.w as usize, h)
+        };
+        let mut data = Vec::with_capacity(tw * th * 4);
+        for y in 0..th {
+            for x in 0..tw {
+                let (sx, sy) = if fill_h { (x, 0) } else { (0, y) };
+                data.extend_from_slice(at(sx, sy));
+            }
+        }
+        if fill_h {
+            margins[1] = 0;
+            margins[3] = 0;
+        } else {
+            margins[0] = 0;
+            margins[2] = 0;
+        }
+        let Some(view) = ImageView::new(tw as u32, th as u32, &data) else {
+            return;
+        };
+        let src = Rect::new(0, 0, tw as i32, th as i32);
+        draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+        return;
+    }
+    draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+}
+
+/// Zeichnet `src` nach `dst`: Tile Areas, sonst 9-Slice bei Rändern A (nicht bei Streckmodus 2,
+/// der mittig bleibt, §3 v1.9), sonst ganzes Einzelbild nach dem Streckmodus.
+#[allow(clippy::too_many_arguments)]
+fn draw_frame(
+    s: &mut Surface,
+    view: &ImageView<'_>,
+    src: Rect,
+    img: &SkinImage,
+    mode: FillMode,
+    margins: [i32; 4],
+    tile_areas: bool,
+    dst: Rect,
+    clip: &Rect,
+) {
+    if tile_areas {
         let l = img.layout.unwrap_or_default();
         let areas = TileAreas {
             vertical: l.tile_direction == TileDirection::Vertical,
             areas: l.tile_areas.map(|a| (a.position, a.length)),
         };
-        s.draw_tile_areas(&view, src, &areas, dst, mode, clip);
-    } else if !m.is_zero() {
-        let margins = [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32);
-        // Streckmodus 2 („Center“) mit Rändern A: 9-Slice wie Streckmodus 0
-        // (`skin-image-formats.md` §3 v1.7)
-        let mode = if mode == FillMode::Center {
-            FillMode::Stretch
-        } else {
-            mode
-        };
-        s.draw_nine_slice(&view, src, margins, dst, mode, clip);
+        s.draw_tile_areas(view, src, &areas, dst, mode, clip);
+    } else if margins != [0; 4] && mode != FillMode::Center {
+        s.draw_nine_slice(view, src, margins, dst, mode, clip);
     } else {
-        s.draw_image(&view, src, dst, mode, clip);
+        s.draw_image(view, src, dst, mode, clip);
     }
 }
 

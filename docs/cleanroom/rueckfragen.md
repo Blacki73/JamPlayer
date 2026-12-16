@@ -312,3 +312,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 66 | (a), (b) und (d): Die Übergangslösungen gelten. (c) ist durch skin-image-formats.md v1.9 überholt: v1.7 war falsch und ist ersetzt; Streckmodus 2 bleibt auch mit Rändern A mittig. Neu: Einzelbilder mit lauter gleichen Zeilen bzw. Spalten füllen die ganze Höhe bzw. Breite. |
+
+## Rückfragen zu `skin-image-formats.md` v1.9 (2026-12-16, Phase 5 Schritt 3g)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 67 | 2026-12-16 | `skin-image-formats.md` §3 v1.9, Testfall 12 | (a) Gilt ein Einzelbild mit nur einer Zeile (Spalte) als „lauter gleiche Zeilen (Spalten)“? Mit Streckmodus 2 füllte es dann die ganze Höhe (Breite) statt mittig zu stehen. (b) Gilt die Regel auch bei Tile Areas (Bit 2 oder D nach v1.6)? (c) Sind Zeilen und Spalten zugleich gleich, gilt §4.5 (Farbfläche). Ist es richtig, dass bei Zeilen- und Spaltengleichheit in nur einer Richtung zuerst die Zeilen geprüft werden? (d) Streckmodus 2 mit Rändern A: Wird das ganze Einzelbild mittig gezeichnet (Ränder ohne Wirkung) oder 9-Slice mit mittiger Mitte? | (a) Ja: Ein Einzelbild mit einer Zeile (Spalte) füllt die ganze Höhe (Breite). (b) Ja, die Bereiche wirken dann nur in der anderen Richtung. (c) Ja; der andere Fall ist dann die Farbfläche nach §4.5. (d) Das ganze Einzelbild mittig wie ohne Ränder (Testfall 12); die Ränder wirken mit Streckmodus 2 nicht. |
