@@ -772,7 +772,8 @@ impl Form {
         {
             return Some(ExprValue::Text(String::new()));
         }
-        self.pin_source.object_pin(source, pin)
+        self.pin_source
+            .object_pin(source, self.object_class(source), pin)
     }
 
     /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
@@ -1797,6 +1798,11 @@ impl Form {
             return None;
         }
         let raw = if n.class.eq_ignore_ascii_case("Button") {
+            // gebundener `DisplayValue` als Beschriftung statt `Caption`
+            // (`skin-data-providers.md` §10 v0.10 [UNBESTÄTIGT: Vorrang])
+            if let Some(t) = self.bound_display_value(i) {
+                return (!t.is_empty()).then_some(t);
+            }
             props::value(&n.properties, "Caption")?
         } else if n.class.eq_ignore_ascii_case("TextDisplay")
             || n.class.eq_ignore_ascii_case("TextDisplayEx")
@@ -1811,6 +1817,25 @@ impl Form {
         };
         let t = self.localization.localize(raw);
         (!t.is_empty()).then_some(t)
+    }
+
+    /// Wert eines Bindings auf `DisplayValue` von Objekt `i` als Text (das letzte mit
+    /// angebotener Quelle, wie bei `State`); Zahlen in Dezimalschreibweise.
+    fn bound_display_value(&self, i: usize) -> Option<String> {
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        self.nodes[i]
+            .bindings
+            .iter()
+            .rev()
+            .filter(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
+            .find_map(|b| {
+                self.source_value(&b.source, &b.source_pin, &snapshot)
+                    .map(|v| match b.apply(v) {
+                        ExprValue::Text(t) => t,
+                        ExprValue::Int(n) => n.to_string(),
+                        ExprValue::Float(f) => f.to_string(),
+                    })
+            })
     }
 
     /// Schriftangabe des Texts von Objekt `i` (`skin-text.md` §2): `TextDisplay` → `Font`,

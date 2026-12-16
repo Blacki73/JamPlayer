@@ -18,8 +18,8 @@ pub trait PinSource: Debug + Send + Sync {
     /// Pins eines Formulars (`<Formular>.Maximize`, `.Active`, `.Visible`).
     fn form_pin(&self, form: &str, pin: &str) -> Option<ExprValue>;
     /// Pins eines Objekts des Formulars außer `Visibility`, das die Engine selbst berechnet
-    /// (z. B. `IsActive`).
-    fn object_pin(&self, object: &str, pin: &str) -> Option<ExprValue>;
+    /// (z. B. `IsActive`, `<TabControl>.Viewport`); `class` ist die Klasse des Objekts.
+    fn object_pin(&self, object: &str, class: Option<&str>, pin: &str) -> Option<ExprValue>;
     /// Ist die über `TargetPin="Action"` gebundene Aktion `source.pin` verfügbar?
     /// `object_class` ist die Klasse, wenn `source` ein Objekt des Skins ist.
     fn action_available(&self, source: &str, pin: &str, object_class: Option<&str>) -> bool;
@@ -33,8 +33,12 @@ pub struct RestState {
     form: HashMap<String, ExprValue>,
     form_named: HashMap<(String, String), ExprValue>,
     object: HashMap<String, ExprValue>,
+    /// Objekt-Pins nach Klasse: (Klasse, Pin) → Wert (Vorrang vor `object`).
+    object_class: HashMap<(String, String), ExprValue>,
     /// Nicht verfügbare Aktionen von Objekten: (Klasse, Pin).
     unavailable_object_actions: Vec<(String, String)>,
+    /// Präfixe eingebauter Aktionen, deren `Action` nicht verfügbar ist (z. B. `acPlayableFile`).
+    unavailable_action_prefixes: Vec<String>,
 }
 
 fn key(s: &str) -> String {
@@ -57,14 +61,27 @@ impl Default for RestState {
             ("acPlayerVolumeMute", &["State"][..]),
             ("acPlayerPlayPause", &["State"][..]),
             ("acOptionShutdown", &["State"][..]),
-            // nicht verfügbar [UNBESTÄTIGT]
+            // nicht verfügbar: beobachtet (v0.9) bzw. [UNBESTÄTIGT] für StopAtEnd
             ("acPlayerRadioCapture", &["Action"][..]),
             ("acPlayerStopAtEnd", &["Action"][..]),
+            ("acPlayerRepeatPartAB", &["Action"][..]),
+            ("acPlaylistFocusedItemShowQTE", &["Action"][..]),
+            ("acPlaylistOpenFolderWithSelectedFile", &["Action"][..]),
+            // keine Hintergrundaufgabe der Bibliothek (v0.10)
+            ("prvMusicLibraryManager", &["BackgroundTaskCount"][..]),
         ] {
             for pin in pins {
                 r.set_builtin(source, pin, zero.clone());
             }
         }
+        // alle `acPlayableFile…`-Aktionen: kein Titel geladen (v0.9)
+        r.set_action_prefix_unavailable("acPlayableFile");
+        // Name der Gruppierungsvorlage (v0.10, Sprache `english`)
+        r.set_builtin(
+            "prvMusicLibraryManager",
+            "GroupingPresets",
+            ExprValue::Text("No grouping".into()),
+        );
         // Playlist angedockt und sichtbar (v0.4)
         r.set_builtin("PlaylistFrameSite", "Visibility", ExprValue::Int(1));
         r.set_form_pin("Maximize", zero.clone());
@@ -84,6 +101,8 @@ impl Default for RestState {
             for pin in ["ScrollUp", "ScrollDown"] {
                 r.set_object_action_unavailable(class, pin);
             }
+            // alle Registerkarten passen (v0.10)
+            r.set_object_class_pin(class, "Viewport", ExprValue::Int(0));
         }
         r
     }
@@ -97,7 +116,9 @@ impl RestState {
             form: HashMap::new(),
             form_named: HashMap::new(),
             object: HashMap::new(),
+            object_class: HashMap::new(),
             unavailable_object_actions: Vec::new(),
+            unavailable_action_prefixes: Vec::new(),
         }
     }
 
@@ -122,6 +143,17 @@ impl RestState {
         self.unavailable_object_actions.push((key(class), key(pin)));
     }
 
+    /// Markiert `Action` aller eingebauten Aktionen mit diesem Namenspräfix als nicht verfügbar
+    /// (Wert 0).
+    pub fn set_action_prefix_unavailable(&mut self, prefix: &str) {
+        self.unavailable_action_prefixes.push(key(prefix));
+    }
+
+    /// Setzt den Wert eines Pins für alle Objekte der Klasse `class`.
+    pub fn set_object_class_pin(&mut self, class: &str, pin: &str, v: ExprValue) {
+        self.object_class.insert((key(class), key(pin)), v);
+    }
+
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
     pub fn set_object_pin(&mut self, pin: &str, v: ExprValue) {
         self.object.insert(key(pin), v);
@@ -130,7 +162,16 @@ impl RestState {
 
 impl PinSource for RestState {
     fn builtin(&self, source: &str, pin: &str) -> Option<ExprValue> {
-        self.builtin.get(&(key(source), key(pin))).cloned()
+        let (s, p) = (key(source), key(pin));
+        if let Some(v) = self.builtin.get(&(s.clone(), p.clone())) {
+            return Some(v.clone());
+        }
+        (p == "action"
+            && self
+                .unavailable_action_prefixes
+                .iter()
+                .any(|x| s.starts_with(x.as_str())))
+        .then_some(ExprValue::Int(0))
     }
 
     fn form_pin(&self, form: &str, pin: &str) -> Option<ExprValue> {
@@ -140,8 +181,11 @@ impl PinSource for RestState {
             .cloned()
     }
 
-    fn object_pin(&self, _object: &str, pin: &str) -> Option<ExprValue> {
-        self.object.get(&key(pin)).cloned()
+    fn object_pin(&self, _object: &str, class: Option<&str>, pin: &str) -> Option<ExprValue> {
+        class
+            .and_then(|c| self.object_class.get(&(key(c), key(pin))))
+            .or_else(|| self.object.get(&key(pin)))
+            .cloned()
     }
 
     /// Eingetragene Werte (z. B. `acPlayerRadioCapture.Action` = 0) entscheiden; Objekt-Aktionen

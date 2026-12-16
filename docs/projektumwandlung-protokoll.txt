@@ -1832,3 +1832,27 @@ Bliss 4K Restabweichungen: Listen-Knöpfe hängen an `<TabControl>.Viewport` (Ru
 „No grouping“ ist `DisplayValue` von `prvMusicLibraryManager.GroupingPresets`, der Abbrechen-Knopf
 der Bibliothek hängt an `BackgroundTaskCount` und ist zwischen zwei Referenzfotos verschieden
 (Ruhewert 0, im Vergleich per Maskenliste maskiert). §10 und Testfall 7.
+
+2026-12-16 · Phase 5, Schritt 3h: skin-data-providers.md v0.9/v0.10 §10 (Ruhezustand) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-data-providers.md v0.9,
+            v0.10 §10, Testfälle 6 und 7) und docs/cleanroom/rueckfragen.md. Testdaten
+            synthetisch.
+Branch:     phase-5-skin-engine-impl19 ab 652ea6a.
+Lösung:     reststate.rs: Action = 0 für acPlayerRepeatPartAB, acPlaylistFocusedItemShowQTE,
+            acPlaylistOpenFolderWithSelectedFile und über ein Präfix für alle acPlayableFile…
+            (set_action_prefix_unavailable); prvMusicLibraryManager.BackgroundTaskCount = 0,
+            .GroupingPresets = Text „No grouping“; Objekt-Pins nach Klasse
+            (set_object_class_pin): Viewport = 0 für TabControl und PlaylistTabs.
+            PinSource::object_pin erhält die Klasse des Objekts.
+            form.rs: Button zeigt einen gebundenen DisplayValue (letztes Binding mit
+            angebotener Quelle) als Beschriftung statt Caption (bound_display_value).
+Abweichung: keine; Übergangslösungen in Rückfrage 68.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/reststate.rs, src/form.rs, tests/providers_v10.rs neu),
+            rueckfragen.md, Protokoll.
+Tests:      tests/providers_v10.rs (+3): Testfall 6 (9 Knöpfe: acPlayableFile…, RepeatPartAB,
+            FocusedItemShowQTE, OpenFolderWithSelectedFile, RadioCapture → Bild 3; NextTrack,
+            Play → Bild 0), Testfall 7 (Viewport und BackgroundTaskCount blenden aus;
+            GroupingPresets → Beschriftung und --dump-rects „No grouping“, ohne Binding Caption).
+            jam-skin-engine 106 Tests, Workspace 313. make ci grün.
