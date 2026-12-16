@@ -159,9 +159,9 @@ impl Surface {
             return;
         }
         let [l, t, r, b] = margins.map(|m| m.max(0));
-        // Ränder auf das Quellbild begrenzen
-        let (l, r) = fit(l, r, src.w);
-        let (t, b) = fit(t, b, src.h);
+        // Ränder auf das Quellbild begrenzen (`skin-image-formats.md` §3 v1.8)
+        let (l, r) = fit_src(l, r, src.w);
+        let (t, b) = fit_src(t, b, src.h);
         // Ränder im Ziel ggf. anteilig kürzen
         let (dl, dr) = fit(l, r, dst.w);
         let (dt, db) = fit(t, b, dst.h);
@@ -274,6 +274,18 @@ impl Surface {
 }
 
 /// Zwei Randbreiten so kürzen, dass ihre Summe höchstens `total` ist (anteilig).
+/// Ränder im Quellbild (`skin-image-formats.md` §3 v1.8): Ist a + b ≥ Länge, werden beide
+/// anteilig gekürzt, a' = ⌊a·(Länge − 1)/(a + b)⌋, b' = Länge − 1 − a'; eine Mittelspalte bzw.
+/// -zeile bleibt übrig.
+fn fit_src(a: i32, b: i32, total: i32) -> (i32, i32) {
+    let total = total.max(0);
+    if a + b < total || a + b == 0 || total == 0 {
+        return (a.min(total), b.min(total));
+    }
+    let na = scaled(a, a + b, total - 1);
+    (na, total - 1 - na)
+}
+
 fn fit(a: i32, b: i32, total: i32) -> (i32, i32) {
     let total = total.max(0);
     if a + b <= total {

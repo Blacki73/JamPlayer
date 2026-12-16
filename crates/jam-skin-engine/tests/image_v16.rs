@@ -220,3 +220,63 @@ fn center_without_margins_stays_centered() {
     assert_eq!(src[5][5], Some((3, 3)));
     assert_eq!(src[6][6], None);
 }
+
+/// Testfall 13 (v1.8 §3): Ränder breiter als das Bild werden anteilig gekürzt. 10×1 mit
+/// A = (6, 0, 6, 0) auf 20×1: L' = 4, R' = 5, Bildspalte 4 gestreckt auf x 4…14, keine Lücke.
+#[test]
+fn case13_margins_wider_than_image() {
+    let data: Vec<u8> = (0..10).flat_map(col).collect();
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: 10,
+            height: 1,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: 1,
+            margins: Margins {
+                left: 6,
+                top: 0,
+                right: 6,
+                bottom: 0,
+            },
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(3),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    let img = read_image(&write_aclimg32(&img).unwrap()).unwrap();
+    let mut s = Surface::new(20, 1).unwrap();
+    let r = Rect::new(0, 0, 20, 1);
+    draw_skin_image(&mut s, &img, 0, r, &r);
+    let d = s.data();
+    let src: Vec<Option<u32>> = (0..20)
+        .map(|x| {
+            let p = [d[4 * x], d[4 * x + 1], d[4 * x + 2], d[4 * x + 3]];
+            (0..10).find(|&c| col(c) == p)
+        })
+        .collect();
+    let expected: Vec<Option<u32>> = (0..20u32)
+        .map(|x| {
+            Some(match x {
+                0..=3 => x,
+                4..=14 => 4,
+                _ => x - 10,
+            })
+        })
+        .collect();
+    assert_eq!(src, expected);
+}
