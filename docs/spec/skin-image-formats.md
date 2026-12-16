@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 1.5 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.6 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -102,7 +102,23 @@ bitz:  u32 Format; u32 Breite; u32 Höhe; u32 L; L Bytes zlib-Strom → Breite·
 
 Ränder B, C und D gelten nur für das Bild der jeweiligen DPI-Variante; der Editor ändert sie nur
 in der bearbeiteten Variante. Der Editor lässt C und D stehen, wenn man auf „Margins“ zurückschaltet.
-Ob „Tile Areas“ gilt, entscheidet daher allein `draw` Bit 2 (§4.3), nicht C oder D.
+Ob „Tile Areas“ gilt, entscheidet daher in erster Linie `draw` Bit 2 (§4.3).
+
+**Ausnahme (v1.6): D ohne Bit 2 und ohne Ränder A.** Ist Bit 2 nicht gesetzt, sind alle Ränder A
+gleich 0 und hat mindestens ein Bereich in D eine Länge > 0, dann gilt ebenfalls „Tile Areas“
+mit D.
+- Beobachtet: WMP8, `MainClient.Texture` (670×38, `draw` Flags 1, Streckmodus 0, A = 0,
+  D = (208, 30), (238, 30), C = 0). Gezeichnet auf 753 Pixel Breite:
+  - Spalten 0 bis etwa 200 erscheinen 1:1,
+  - Spalten ab etwa 460 erscheinen 1:1 um genau 83 Pixel (753 − 670) nach rechts verschoben,
+  - dazwischen gleichmäßig die Farbe der Kachelbereiche.
+  - Ein Strecken des ganzen Bilds hätte das Symbol bei Bildspalte 98…116 auf 110…130 verschoben.
+    AIMP zeigt es unverändert unter dem Knopf `MenuBtn` (96…117).
+- Häufigkeit im Katalog (Bilder mit D ≠ 0, Bit 2 = 0, A = 0): 41 in ACS4, 4 in ACS5.
+  Mit A ≠ 0 (105 in ACS4, 1 in ACS5) gilt weiterhin A; dort ist D vermutlich ein Rest aus dem
+  Editor, wie oben beschrieben.
+- Die Regel ist nur an diesem einen Bild beobachtet [UNBESTÄTIGT für ACS5 und für
+  Bilder, deren Ausgabe kleiner ist als das Bild].
 
 ### 4.3 `draw` (5 Bytes) – Zeicheneinstellungen
 `u32 Flags; u8 Streckmodus` (v1.3, durch Beobachtung bestätigt):
@@ -286,5 +302,9 @@ mit 8 Bit.
 8. ASEIMG32 und MySknImg mit n = 3 → gleiche Einzelbilder und Ränder wie das entsprechende
    ACLIMG32; Umwandlung nach §6.
 9. Riesige Breite/Höhe (Produkt überläuft) → Fehler ohne Allokation.
+11. (v1.6) ACLIMG32 40×4 mit `draw` Flags 1, A = 0, D = (10, 5), (15, 5), C = 0, Spalten mit
+    unterscheidbaren Farben, Ausgabe 60×4 → Spalten 0…9 und die letzten 25 Spalten 1:1 (diese um
+    20 verschoben), dazwischen nur Spalten aus 10…19. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
+    (9-Slice), nicht D.
 10. BMP 8 Bit mit Farbtabelle, 24 Bit mit Zeilenauffüllung (Breite 3), 32 Bit mit Alpha 0 und
     gemischtem Alpha, Höhe < 0 → Pixel exakt; RLE → Warnung, kein Fehler für den Skin.

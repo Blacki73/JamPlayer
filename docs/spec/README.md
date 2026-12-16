@@ -11,7 +11,7 @@ Geplante Specs (Reihenfolge = Priorität):
 |---|---|---|
 | `skin-container-acs5.md` | Containerlayout ACS5, Index, Kompression pro Ressource | v1 (2026-12-11) |
 | `skin-container-acs3-acs4.md` | Ältere Container ACS3/ACS4 (Solid-Kompression), Anhang ACS2 | v1 (2026-12-11) |
-| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg/BMP: Pixel, Einzelbilder, Ränder, DPI | v1.5 (2026-12-13) |
+| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg/BMP: Pixel, Einzelbilder, Ränder, DPI | v1.6 (2026-12-16) |
 | `skin-binary-xml.md` | Kodierung BXML/SXML/Text-XML, Bildsätze `imageSet` (DPI-Varianten) | v1 (2026-12-11) |
 | `skin-object-model.md` (+ `-katalog.md`) | Struktur: Objekte, Eigenschaften, Platzierung, Bindings, Provider; Katalog aller Klassen/Quellen | v0.1 (2026-12-11), Verhalten offen |
 | `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`), Makroliste, BB-Codes | v0.2 (2026-12-12) |

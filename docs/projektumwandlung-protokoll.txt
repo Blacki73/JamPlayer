@@ -1650,3 +1650,10 @@ Komponent.: crates/jam-skin-engine (src/resources.rs, src/text.rs, src/form.rs,
 Tests:      tests/text.rs (+8): Testfälle 9–12, Kurzform lesen, Wert ohne Komma, Kurzform in
             Fonts eines Knopfs, BUG-004-Nachbau. jam-skin-engine 88 Tests, Workspace 295.
             make ci grün. BUGS.md gelesen und BUG-004 ergänzt.
+
+2026-12-16 · Schritt 3c gemergt, skin-image-formats.md v1.6, BUG-004 Ursache · Rolle Spec-Team
+Schritt 3c (5a3aa83, Kurzform der Schriftangabe) gemergt, make ci grün. BUG-004 an einer Kopie
+von WMP8 eingegrenzt (Elemente entfernt, gerendert): Das Symbol stammt aus `MainClient.Texture`,
+die wir strecken. Spaltenabgleich mit dem Referenzfoto: links 1:1, rechts 1:1 um 83 Pixel
+verschoben → AIMP nutzt die Kachelbereiche D, obwohl `draw` Bit 2 fehlt. Katalogzählung:
+D ohne Bit 2 und ohne A in 41 ACS4- und 4 ACS5-Bildern. Spec v1.6 §4.2 mit Testfall 11.

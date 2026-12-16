@@ -72,33 +72,20 @@ Vorlage:
   mit je 20 Quellen in jedem anderen Formular; erwartet genau 8 geladene Dokumente, alle
   140 fremden Objekte gefunden, Laufzeit unter 5 s.
 
-## BUG-004: Leere Textur mit 2 Einzelbildern zeichnet fremde Pixel
-- Status: offen (synthetisch nicht reproduzierbar, Rückfrage 62 b)
-- Komponente(n): crates/jam-skin-engine (Textur zeichnen), seit Phase 5 Schritt 3 sichtbar
-- Symptom: WMP8, `TextDisplay27` (120,15,120,20). Bei x 117…128 erscheint ein abgeschnittenes
-  Stück des Symbols des links daneben liegenden Knopfs `MenuBtn`. In AIMP ist dort nur der
-  Hintergrund zu sehen. Das Stück erscheint auch mit `--no-text`. Im Hauptvergleich war es
-  verdeckt, weil die Textmaske das Rechteck abdeckt; erst die Textprüfung (Hintergrund aus
-  `--no-text`) zeigte es.
-- Daten: `TextDisplay27.Skin` ist ein ACLIMG32-Bild 0×0 (Chunk `bits` mit Breite 0, Höhe 0)
-  mit `fram` = 2. Nach skin-image-formats.md ist es leer und transparent; es darf nichts zeichnen.
-- Vermutung [UNBESTÄTIGT]: Das „Glas“-Bild 2 (skin-text.md §6) wird aus einem leeren Bild mit
-  einer Höhe ≤ 0 berechnet, oder ein Zeichenpuffer wird nicht geleert.
-- Untersuchung (Phase 5 Schritt 3c, Implementierungs-Team): synthetisch nicht reproduzierbar.
-  - Nachbau: ACLIMG32 0×0 (`bits` 0×0, `layt` n = 2, `fram` mit 2 Werten) als `Skin` einer
-    `TextDisplay` (120,15,120,20), links daneben ein Knopf `MenuBtn` (100,15,20,20) mit
-    Symbol, Formular auf Farbe. Bild mit und ohne `Skin` an der TextDisplay ist pixelgleich;
-    keine Warnung. Das Bild wird gelesen (0×0, n = 2), Einzelbild 0 und das Glas-Einzelbild 1
-    sind leere Rechtecke, `draw_image`/`draw_nine_slice`/`draw_tile_areas` kehren bei leerer
-    Quelle sofort zurück; `uniform_color` liefert bei leerer Quelle keine Farbe. Kein
-    Zwischenpuffer: Texturen werden direkt ins Ziel gezeichnet.
-  - Jede Textur wird auf das Rechteck ihres Elements beschnitten. Die Pixel bei x 117…119
-    liegen links von der TextDisplay (ab x 120) und können daher nicht von ihrer Textur
-    stammen. Sie gehören zum Rechteck von `MenuBtn` oder eines anderen Elements. Vermutung:
-    Der Knopf ist bei uns breiter oder anders gelegt als in AIMP und überdeckt den Anfang der
-    TextDisplay (Anordnung, nicht Zeichnen), oder AIMP füllt das Rechteck der TextDisplay mit
-    dem Hintergrund des Elternelements und verdeckt so den überstehenden Knopf.
-  - Rückfrage 62 (b) erbittet die `--dump-rects`-Zeilen von `MenuBtn`, `TextDisplay27` und
-    ihren Eltern sowie ein Bild mit entferntem `Skin` an `TextDisplay27`.
-- Tests: `bug004_empty_two_frame_texture_draws_nothing` (jam-skin-engine/tests/text.rs):
-  Nachbau wie oben; erwartet ein pixelgleiches Bild mit und ohne leere Textur.
+## BUG-004: WMP8 zeigt neben dem Menüknopf ein zweites, abgeschnittenes Symbol
+- Status: Ursache gefunden (2026-12-16), Lösung über skin-image-formats.md v1.6 §4.2 ausstehend
+- Komponente(n): crates/jam-skin-engine (Textur zeichnen, Size Mode), sichtbar seit Phase 5 Schritt 3
+- Symptom: WMP8, bei x 117…130, y 15…37 erscheint ein abgeschnittenes Stück eines blauen Symbols
+  rechts neben `MenuBtn` (96,15,21,22). In AIMP ist dort nur die Leiste zu sehen. Im Hauptvergleich
+  war es verdeckt, weil die Textmaske von `TextDisplay27` die Stelle abdeckt; erst die Textprüfung
+  (Hintergrund aus `--no-text`) zeigte es.
+- Erste Vermutung (falsch): leere Textur `TextDisplay27.Skin` (0×0, `fram` = 2). Der Agent hat
+  gezeigt, dass eine leere Textur nichts zeichnet (Regressionstest
+  `bug004_empty_two_frame_texture_draws_nothing`).
+- Ursache (Spec-Team, Ausschlussversuche an einer Kopie des Skins): Das Symbol gehört zur
+  Hintergrundtextur `MainClient.Texture` (670×38). Ohne `Animator27` und ohne `MenuBtn` bleibt
+  es, vollständig, bei x 110…130. Die Engine streckt das Bild auf 753 Pixel, weil `draw` Bit 2
+  fehlt. AIMP kachelt dagegen die Bereiche D und lässt das Symbol bei Bildspalte 98…116 unter dem
+  Knopf. Das war eine Lücke der Spec, kein Fehler der Umsetzung.
+- Lösung: skin-image-formats.md v1.6 §4.2 (D gilt auch ohne Bit 2, wenn alle Ränder A 0 sind).
+  Betrifft auch WMP9 (`MainClient`, `LayoutContainer4`, `LayoutContainer6`, `SeekBar` …).
