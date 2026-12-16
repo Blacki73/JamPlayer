@@ -265,6 +265,12 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 61 | (a) und (b) gelten weiter. |
 | 62 | (a) Ja: Nur ein Wert mit Komma ist eine Kurzform. (b) Erledigt: Die Ursache liegt in der Hintergrundtextur, nicht in `TextDisplay27`; siehe BUG-004 und skin-image-formats.md v1.6 §4.2. (c) Ja: Aufstieg und Abstieg werden auf ganze Pixel gerundet. (d) und (e) gelten weiter. |
 
+## Rückfragen zu `skin-image-formats.md` v1.6 (2026-12-16, Phase 5 Schritt 3d)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 63 | 2026-12-16 | `skin-image-formats.md` §4.2 v1.6, Testfall 11; `skin-layout.md` §4.2 | (a) Testfall 11 erwartet die letzten 25 Spalten 1:1 (Bildspalten 15…39). Bildspalten 15…19 sind aber Bereich 2 von D. Mit der bisherigen Aufteilung (Zuwachs hälftig auf beide Bereiche, im Streckmodus 0 gestreckt) wird Bereich 2 auf 15 Pixel gestreckt; 1:1 sind dann nur die letzten 20 Spalten (Bildspalten 20…39). Die 25 Spalten ergäben sich, wenn nur Bereich 1 wächst oder wenn die Bereiche immer gekachelt werden. Wie wird der Zuwachs verteilt, und gilt der Streckmodus für die Bereiche? (b) Gilt die Ausnahme auch, wenn die Ausgabe kleiner als das Bild ist? | (a) Aufteilung unverändert: hälftig, Bereiche nach dem Streckmodus. Der Test prüft die letzten 20 Spalten 1:1 und dazwischen nur Bildspalten 10…19 (Bereich 1 → 10…14, Bereich 2 → 15…19). (b) Ja, wie bei Bit 2: Die Bereiche schrumpfen hälftig, höchstens auf 0. |
+
 ### Antworten des Spec-Teams zu 63 (2026-12-16)
 
 | # | Antwort |

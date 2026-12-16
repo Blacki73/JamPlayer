@@ -1664,3 +1664,21 @@ Textabweichungen in Katalog-Skins (Breite ±2…4 Pixel) untersucht. Die Wine-Ta
 Referenzfotos von JAMTEST-Text1/-Text2 verglichen: Tahoma −11, −11 fett, 15, 20 jeweils
 pixelgleich (0 abweichende Pixel). Strike-Wahl mit abgerundeter Geviertgröße. Schrift ohne
 Namen nutzt keine Bitmaps. §7: Bitmap-Texte werden pixelgenau verglichen.
+
+2026-12-16 · Phase 5, Schritt 3d: skin-image-formats.md v1.6 §4.2, BUG-004 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-image-formats.md v1.6 §4.2,
+            Testfall 11), docs/cleanroom/rueckfragen.md und BUGS.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl15 ab 7cef215.
+Lösung:     jam-skin-format: SkinImage::uses_tile_areas gilt auch ohne draw Bit 2, wenn alle
+            Ränder A 0 sind und ein Bereich in D eine Länge > 0 hat. Die Engine zeichnet über
+            draw_skin_image damit automatisch die Kachelbereiche. Antworten 61–62 eingearbeitet
+            (62 a und c entsprachen schon der Umsetzung aus Schritt 3c).
+BUG-004:    behoben über v1.6 §4.2; Status „behoben, Verifikation durch Spec-Team ausstehend“.
+Abweichung: Testfall 11 erwartet die letzten 25 Spalten 1:1; mit der bisherigen hälftigen
+            Aufteilung sind es 20 (Rückfrage 63 a). Der Test prüft die 20.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-format (src/image/mod.rs), crates/jam-skin-engine
+            (tests/image_v16.rs), BUGS.md, rueckfragen.md, Protokoll.
+Tests:      tests/image_v16.rs (+3): Testfall 11 (D ohne Bit 2; A ≠ 0 → 9-Slice) und D ohne
+            Länge → Strecken. jam-skin-engine 91 Tests, Workspace 298. make ci grün.

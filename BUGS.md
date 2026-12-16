@@ -73,7 +73,7 @@ Vorlage:
   140 fremden Objekte gefunden, Laufzeit unter 5 s.
 
 ## BUG-004: WMP8 zeigt neben dem Menüknopf ein zweites, abgeschnittenes Symbol
-- Status: Ursache gefunden (2026-12-16), Lösung über skin-image-formats.md v1.6 §4.2 ausstehend
+- Status: behoben (Phase 5 Schritt 3d), Verifikation durch Spec-Team ausstehend
 - Komponente(n): crates/jam-skin-engine (Textur zeichnen, Size Mode), sichtbar seit Phase 5 Schritt 3
 - Symptom: WMP8, bei x 117…130, y 15…37 erscheint ein abgeschnittenes Stück eines blauen Symbols
   rechts neben `MenuBtn` (96,15,21,22). In AIMP ist dort nur die Leiste zu sehen. Im Hauptvergleich
@@ -89,3 +89,10 @@ Vorlage:
   Knopf. Das war eine Lücke der Spec, kein Fehler der Umsetzung.
 - Lösung: skin-image-formats.md v1.6 §4.2 (D gilt auch ohne Bit 2, wenn alle Ränder A 0 sind).
   Betrifft auch WMP9 (`MainClient`, `LayoutContainer4`, `LayoutContainer6`, `SeekBar` …).
+- Umsetzung (Schritt 3d): `SkinImage::uses_tile_areas` (jam-skin-format) liefert auch ohne
+  `draw` Bit 2 `true`, wenn alle Ränder A 0 sind und ein Bereich in D eine Länge > 0 hat.
+  `draw_skin_image` zeichnet solche Bilder mit `draw_tile_areas`. Aufteilung des Zuwachses auf
+  die Bereiche unverändert (hälftig, Rückfrage 63 a).
+- Tests: `case11_tile_areas_without_bit2`, `case11_margins_win_over_tile_areas`,
+  `empty_tile_areas_stretch` (jam-skin-engine/tests/image_v16.rs); der Regressionstest
+  `bug004_empty_two_frame_texture_draws_nothing` bleibt.
