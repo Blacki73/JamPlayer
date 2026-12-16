@@ -478,8 +478,8 @@ bzw. neu aufgenommen:
   3. Der Schieber wird nur gezeichnet, wenn es etwas zu blättern gibt.
      - **Geklärt (v0.13):** Der vermeintliche Schieber über die ganze Bahn in WMP11Beta ist der
        Hintergrund `Skin`. Seine Pixel stimmen Zeile für Zeile mit dem Bild überein, nicht mit
-       einem Einzelbild von `SkinThumb`. Er füllt die Leiste nach `skin-image-formats.md` v1.7
-       §3, „Center mit Rändern“. Im Ruhezustand gibt es also in keinem beobachteten Skin einen
+       einem Einzelbild von `SkinThumb`. Er füllt die Leiste nach `skin-image-formats.md` v1.9
+       §3 (alle Zeilen gleich). Im Ruhezustand gibt es also in keinem beobachteten Skin einen
        Schieber.
 - **Ruhezustand:** Die Playlist ist leer, also gibt es keinen Schieber.
   - Die Knöpfe zeigen Einzelbild 0. In allen beobachteten Skins sind Bild 0 und Bild 3

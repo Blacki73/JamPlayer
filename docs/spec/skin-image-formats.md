@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 1.8 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.9 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder; v1.9: §3 gleiche Zeilen/Spalten, ersetzt v1.7)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -78,13 +78,19 @@ L' = abgerundet(L · (Breite − 1) / (L + R)), R' = Breite − 1 − L'. Die ü
 - Im Katalog betrifft das nur zwei nicht leere Bilder: dieses und `clfButtonMenu.Skin` in
   WMP11Beta (18×16, L = 25, R = 1). Bei leeren Bildern (0×0) ist es ohne Wirkung.
 
-**Streckmodus 2 („Center“) mit Rändern A (v1.7):** Sind Ränder A gesetzt, wird 9-Slice
-gezeichnet wie bei Streckmodus 0 (Kanten und Mitte gestreckt), nicht mittig.
-- Beobachtet: WMP11Beta, `PlaylistScrollBar.Skin` (16×12, Streckmodus 2, A = 0,2,0,2) füllt in
-  AIMP die ganze 16×300 große Leiste. Jede Zeile der Leiste ist gleich der Bildzeile; mittig
-  gezeichnet wären es nur 12 Zeilen.
-- Es ist das einzige Bild dieser Art im Katalog. Seine Zeilen sind alle gleich, deshalb sind
-  Strecken und Kacheln nicht zu unterscheiden [UNBESTÄTIGT: Kacheln wäre ebenso möglich].
+**Einzelbilder mit lauter gleichen Zeilen oder Spalten (v1.9, ersetzt v1.7):** Sind alle Zeilen
+eines Einzelbilds gleich, füllt es die ganze Höhe des Ziels; die Zeile wird wiederholt. Sind alle
+Spalten gleich, füllt es entsprechend die ganze Breite. Das gilt unabhängig von Streckmodus und
+Rändern A, wie §4.5 v1.5 für einfarbige Einzelbilder, nur in einer Richtung. In der anderen
+Richtung gelten Streckmodus und Ränder wie sonst.
+- Beobachtet: WMP11Beta, `PlaylistScrollBar.Skin` (16×12, alle Zeilen gleich, Streckmodus 2,
+  A = 0,2,0,2) füllt in AIMP die ganze 16×300 große Leiste, jede Zeile gleich der Bildzeile.
+- **v1.7 war falsch:** „Streckmodus 2 mit Rändern A wird gestreckt“ widerspricht Bliss 4K.
+  Dort haben 73 Bilder Streckmodus 2 mit A = 1,1,1,1, etwa die Symbole der Knöpfe. AIMP zeichnet
+  sie unverändert mittig, z. B. den Stern von `pwbBookmarks`. Mit v1.7 stieg die Abweichung von
+  Bliss 4K von 0,52 % auf 0,61 %.
+- Streckmodus 2 mit Rändern A bleibt also mittig, wie vor v1.7. Unter allen Bildern mit
+  Streckmodus 2 im Katalog ist das WMP11Beta-Bild das einzige mit Rändern und gleichen Zeilen.
 
 ## 4. ACLIMG32 (ACS4, ACS5)
 
@@ -326,8 +332,10 @@ mit 8 Bit.
     unterscheidbaren Farben, Ausgabe 60×4 → Spalten 0…9 und die letzten 20 Spalten 1:1 (Bildspalten
     20…39, um 20 verschoben), dazwischen nur Spalten aus 10…19. Verteilung und Streckmodus der
     Bereiche wie bei gesetztem Bit 2.
-12. (v1.7) ACLIMG32 4×4 mit Streckmodus 2 und A = (1,1,1,1), Ausgabe 8×8 → 9-Slice gestreckt,
-    Ecken 1:1, nicht mittig.
+12. (v1.9, ersetzt v1.7) ACLIMG32 4×4 mit Streckmodus 2 und A = (1,1,1,1), unterschiedliche
+    Zeilen, Ausgabe 8×8 → mittig wie ohne Ränder. Dasselbe Bild 4×3 mit drei gleichen Zeilen,
+    Ausgabe 4×10 → alle 10 Zeilen gleich der Bildzeile. Mit drei gleichen Spalten (3×4),
+    Ausgabe 10×4 → alle 10 Spalten gleich der Bildspalte.
 13. (v1.8) ACLIMG32 10×1 mit A = (6,0,6,0), Ausgabe 20×1 → L' = 4, R' = 5: Bildspalten 0…3 bei
     x 0…3, Bildspalte 4 gestreckt auf x 4…14, Bildspalten 5…9 bei x 15…19. Keine Lücke. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
     (9-Slice), nicht D.
