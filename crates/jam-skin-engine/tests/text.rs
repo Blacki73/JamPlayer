@@ -1,4 +1,4 @@
-//! `docs/spec/skin-text.md` v0.1, Testfälle 1–7 und Ergänzungen. Schriftdateien kommen aus
+//! `docs/spec/skin-text.md` v0.4, Testfälle 1–12 und Ergänzungen, BUG-004. Schriftdateien kommen aus
 //! den Systempaketen (`fonts-dejavu-core`, `fonts-liberation`, `fonts-wine`); fehlt eine, wird
 //! der Test mit Hinweis übersprungen. Eingebettete Schriften werden im Test synthetisch
 //! erzeugt (minimale TrueType-Datei).
@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use jam_render::{Rect, Surface};
-use jam_skin_engine::text::{self, FontDb, ShadowDir};
-use jam_skin_engine::Form;
+use jam_skin_engine::text::{self, FontDb, ShadowDir, TextLayout};
+use jam_skin_engine::{FontSpec, Form, ShadowSpec};
 use jam_skin_format::image::{
     write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels,
     SkinImage, StretchMode,
@@ -1052,4 +1052,407 @@ fn no_text_in_docked_forms() {
         .position(|n| n.class == "LayoutDockSite")
         .unwrap();
     assert!(!f.docked_form(dock).unwrap().text_enabled());
+}
+
+/// ACLIMG32 0×0 mit `n` Einzelbildern und `fram` (leer, transparent).
+fn empty_image(name: &str, n: u32) -> Resource {
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: 3,
+            width: 0,
+            height: 0,
+            data: Vec::new(),
+            compressed: false,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: n,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: Some(jam_skin_format::image::FrameValues {
+            a: 0,
+            b: 0,
+            values: vec![0; n as usize],
+        }),
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// Knopfbild 4 Einzelbilder zu 20×20 mit einem Symbol (weißes Quadrat 6…13) auf Grau.
+fn symbol_image(name: &str) -> Resource {
+    let (fw, fh, n) = (20u32, 20u32, 4u32);
+    let mut data = Vec::new();
+    for y in 0..fh {
+        for x in 0..fw * n {
+            let lx = x % fw;
+            let on = (6..14).contains(&lx) && (6..14).contains(&y);
+            data.extend_from_slice(if on {
+                &[255, 255, 255, 255]
+            } else {
+                &[90, 90, 90, 255]
+            });
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: fw * n,
+            height: fh,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: n,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// BUG-004: Eine leere Textur (0×0, 2 Einzelbilder, `fram`) an einer TextDisplay zeichnet
+/// nichts; links daneben ein Knopf mit Symbol (Lage wie in der Meldung).
+#[test]
+fn bug004_empty_two_frame_texture_draws_nothing() {
+    let make = |with_skin: bool| {
+        let mut td = vec![prop("Template", "")];
+        if with_skin {
+            td.push(prop("Skin", "Empty"));
+        }
+        let doc = colored_doc(vec![
+            control(
+                "Button",
+                "MenuBtn",
+                (100, 15, 20, 20),
+                vec![prop("Skin", "Menu")],
+            ),
+            control("TextDisplay", "TextDisplay27", (120, 15, 120, 20), td),
+        ]);
+        let s = skin(
+            doc,
+            vec![],
+            vec![symbol_image("Menu"), empty_image("Empty", 2)],
+        );
+        let (f, sf) = render_with(&s, (260, 50), false);
+        assert!(
+            f.warnings().iter().all(|w| !w.contains("Empty")),
+            "{:?}",
+            f.warnings()
+        );
+        sf
+    };
+    let with = make(true);
+    let without = make(false);
+    for y in 0..50 {
+        for x in 0..260 {
+            assert_eq!(pixel(&with, x, y), pixel(&without, x, y), "({x},{y})");
+        }
+    }
+    // Hintergrund im Rechteck der TextDisplay
+    assert_eq!(pixel(&with, 121, 20), [255, 0, 0, 255]);
+}
+
+// ---------------------------------------------------------------------------------------
+// skin-text.md v0.4 §2.1: Kurzform `Font="Name,Farbe,Höhe,Stil"`
+
+/// Formular mit Hintergrundfarbe `color` (ARGB als Dezimalwert) und einer TextDisplay.
+fn short_form_skin(
+    font_el: Element,
+    text: &str,
+    root_color: &str,
+    place: (i32, i32, i32, i32),
+) -> Skin {
+    let mut items = Element::new("items");
+    items.children = vec![Element::new("item")
+        .attr("class", "LayoutContainer")
+        .attr("name", "Root")
+        .child(
+            Element::new("properties")
+                .child(prop("Alignment", "laClient"))
+                .child(prop("Color", root_color)),
+        )];
+    let mut c = Element::new("controls");
+    c.children = vec![control(
+        "TextDisplay",
+        "T",
+        place,
+        vec![
+            prop("Template", text),
+            font_el,
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )];
+    skin(Element::new("layout").child(items).child(c), vec![], vec![])
+}
+
+const BLACK: &str = "-16777216";
+const GREY: &str = "-8355712";
+
+fn layout_of(s: &Skin, size: (u32, u32)) -> (Form, Surface, TextLayout) {
+    let (f, sf) = load(s, size);
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    (f, sf, t)
+}
+
+#[test]
+fn short_form_parsing() {
+    let f = FontSpec::parse_short("Tahoma,5855577,13,2", None);
+    assert_eq!(f.name.as_deref(), Some("Tahoma"));
+    // 5855577 = 0x595959 → (89,89,89)
+    assert_eq!(f.color, Some(0xFF59_5959));
+    assert_eq!(f.height, Some(13));
+    assert!(f.style.unwrap().bold && !f.style.unwrap().italic);
+    assert_eq!(f.shadow, ShadowSpec::default());
+    // Windows-Format 0x00BBGGRR
+    assert_eq!(
+        FontSpec::parse_short("A,255,1,0", None).color,
+        Some(0xFFFF_0000)
+    );
+    assert_eq!(
+        FontSpec::parse_short("A,65280,1,0", None).color,
+        Some(0xFF00_FF00)
+    );
+    assert_eq!(
+        FontSpec::parse_short("A,16711680,1,0", None).color,
+        Some(0xFF00_00FF)
+    );
+    // Systemfarben → Schwarz
+    assert_eq!(
+        FontSpec::parse_short("A,-16777208,1,0", None).color,
+        Some(0xFF00_0000)
+    );
+    assert_eq!(
+        FontSpec::parse_short("A,-16777201,1,0", None).color,
+        Some(0xFF00_0000)
+    );
+    // Stil-Bits
+    let st = FontSpec::parse_short("A,0,1,15", None).style.unwrap();
+    assert!(st.italic && st.bold && st.underline && st.strikeout);
+    // weniger Felder: fehlend; weitere Felder ignoriert
+    let f = FontSpec::parse_short("Arial,,", None);
+    assert_eq!(
+        (f.name.as_deref(), f.color, f.height, f.style),
+        (Some("Arial"), None, None, None)
+    );
+    assert_eq!(
+        FontSpec::parse_short("A,0,-20,0,99,x", None).height,
+        Some(-20)
+    );
+    // Schatten aus `ShadowColor`
+    let f = FontSpec::parse_short("A,0,1,0", Some("0"));
+    assert_eq!(f.shadow.color, Some(0xFF00_0000));
+    assert_eq!(
+        (f.shadow.size, f.shadow.blur, f.shadow.offset),
+        (Some(1), Some(0), Some((1, 1)))
+    );
+}
+
+/// Wert ohne Komma (z. B. `Font.Main`) ist keine Kurzform (Rückfrage 62a).
+#[test]
+fn simple_value_without_comma_is_default_font() {
+    let s = short_form_skin(prop("Font", "Font.Main"), "H", BLACK, (0, 0, 100, 40));
+    let f = Form::load(&s, "Main").unwrap();
+    let spec = f.font_of(node(&f, "T"), "Font").unwrap();
+    assert_eq!(spec.name, None);
+}
+
+/// Testfall 9: `Tahoma,255,-20,0` auf Schwarz: roter Text, Tinte wie Testfall 2.
+#[test]
+fn case9_short_form_red() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let s = short_form_skin(
+        prop("Font", "Tahoma,255,-20,0"),
+        "H",
+        BLACK,
+        (0, 0, 400, 40),
+    );
+    let (_, sf, t) = layout_of(&s, (400, 40));
+    assert!(t.font_origin.ends_with("tahoma.ttf"), "{}", t.font_origin);
+    let (_, _, long) = layout_of(&case2_skin(), (400, 40));
+    assert_eq!(t.mask, long.mask);
+    let ink = t.ink().unwrap();
+    let mut red = false;
+    for y in ink.y..ink.bottom() {
+        for x in ink.x..ink.right() {
+            let p = pixel(&sf, x, y);
+            red |= p == [0, 0, 255, 255];
+            assert_eq!((p[0], p[1]), (0, 0), "nur Rot ({x},{y})");
+        }
+    }
+    assert!(red);
+}
+
+/// Testfall 10: Stil 1, 2, 4, 8 wie `fsItalic`, `fsBold`, `fsUnderline`, `fsStrikeOut`.
+#[test]
+fn case10_short_form_styles() {
+    if !fonts_present(&[TAHOMA, TAHOMA_BOLD]) {
+        return;
+    }
+    let text = "HHxgp|ÄW";
+    let short = |bits: u32| {
+        let s = short_form_skin(
+            prop("Font", &format!("Tahoma,16777215,-20,{bits}")),
+            text,
+            BLACK,
+            (0, 0, 400, 40),
+        );
+        layout_of(&s, (400, 40)).2
+    };
+    let long = |style: &str| {
+        let s = short_form_skin(
+            font(
+                "Font",
+                &[
+                    ("Name", "Tahoma"),
+                    ("Height", "-20"),
+                    ("Color", "-1"),
+                    ("Style", style),
+                ],
+                vec![],
+            ),
+            text,
+            BLACK,
+            (0, 0, 400, 40),
+        );
+        layout_of(&s, (400, 40)).2
+    };
+    let plain = short(0);
+    assert_eq!(plain.mask, long("").mask);
+    for (bits, style) in [
+        (1, "fsItalic"),
+        (2, "fsBold"),
+        (4, "fsUnderline"),
+        (8, "fsStrikeOut"),
+    ] {
+        let t = short(bits);
+        assert_eq!(t.mask, long(style).mask, "{style}");
+        assert_ne!(t.mask, plain.mask, "{style}");
+    }
+    let b = short(2);
+    assert!(b.font_origin.ends_with("tahomabd.ttf"));
+    assert!((b.ink().unwrap().w - 111).abs() <= 4, "{:?}", b.ink());
+}
+
+/// Testfall 11: `Tahoma,16777215,-20,0` mit `ShadowColor="255"` in 400×36: weiße Tinte
+/// y 7…28 (1 Pixel höher als ohne Schatten), roter Schatten um (+1, +1) versetzt.
+#[test]
+fn case11_short_form_shadow() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let text = "HHxgp|ÄW";
+    let mk = |shadow: bool| {
+        let mut el = prop("Font", "Tahoma,16777215,-20,0");
+        if shadow {
+            el = el.attr("ShadowColor", "255");
+        }
+        let s = short_form_skin(el, text, BLACK, (0, 0, 400, 36));
+        layout_of(&s, (400, 36))
+    };
+    let (_, _, plain) = mk(false);
+    let (_, sf, t) = mk(true);
+    let ink = t.mask.ink().unwrap();
+    let ink0 = plain.mask.ink().unwrap();
+    assert_eq!(ink.y, ink0.y - 1, "{ink:?} / {ink0:?}");
+    assert_eq!(ink.x, ink0.x);
+    assert!(
+        (ink.y - 7).abs() <= 1 && (ink.bottom() - 1 - 28).abs() <= 1,
+        "{ink:?}"
+    );
+    let (sm, sc) = t.shadow.as_ref().unwrap();
+    assert_eq!(
+        sm.ink().unwrap(),
+        Rect::new(ink.x + 1, ink.y + 1, ink.w, ink.h)
+    );
+    assert_eq!(*sc, 0xFFFF_0000);
+    // rote Pixel rechts unten neben der Tinte, nichts weiter außen
+    let mut red_edge = false;
+    for y in ink.y..=ink.bottom() {
+        for x in ink.x..=ink.right() {
+            let p = pixel(&sf, x, y);
+            if x == ink.right() || y == ink.bottom() {
+                red_edge |= p[2] > 0 && p[0] == 0 && p[1] == 0;
+            }
+        }
+        assert_eq!(pixel(&sf, ink.right() + 1, y), [0, 0, 0, 255]);
+    }
+    assert!(red_edge);
+}
+
+/// Testfall 12: Systemfarbe −16777208 (Fenstertext) auf Grau: schwarzer Text.
+#[test]
+fn case12_short_form_system_color() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let s = short_form_skin(
+        prop("Font", "Tahoma,-16777208,-20,0"),
+        "H",
+        GREY,
+        (0, 0, 400, 40),
+    );
+    let (_, sf, t) = layout_of(&s, (400, 40));
+    assert_eq!(t.color, 0xFF00_0000);
+    let ink = t.ink().unwrap();
+    let mut black = false;
+    for y in ink.y..ink.bottom() {
+        for x in ink.x..ink.right() {
+            black |= pixel(&sf, x, y) == [0, 0, 0, 255];
+        }
+    }
+    assert!(black);
+    assert_eq!(pixel(&sf, 300, 20), [128, 128, 128, 255]);
+}
+
+/// Kurzform in den `Fonts`-Zuständen eines Knopfs (§2.1).
+#[test]
+fn short_form_in_button_fonts() {
+    let doc = form_doc(vec![control(
+        "Button",
+        "B",
+        (0, 0, 100, 40),
+        vec![
+            prop("Caption", "HH"),
+            nested("Fonts", vec![prop("Normal", "Foo,255,-20,0")]),
+        ],
+    )]);
+    let s = skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")]);
+    let (f, _) = load(&s, (100, 40));
+    let (_, t) = f.text_layout(node(&f, "B")).unwrap();
+    assert_eq!(t.font_origin, "foo.ttf");
+    assert_eq!(t.color, 0xFFFF_0000);
+    assert_eq!(t.mask.ink().unwrap().h, 14);
 }

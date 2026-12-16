@@ -1868,7 +1868,10 @@ impl Form {
             color,
             size: f.shadow.size.unwrap_or(1),
             blur: f.shadow.blur.unwrap_or(0),
-            direction: ShadowDir::parse(f.shadow.direction.as_deref()),
+            direction: match f.shadow.offset {
+                Some((dx, dy)) => ShadowDir::Offset(dx, dy),
+                None => ShadowDir::parse(f.shadow.direction.as_deref()),
+            },
         });
         let style = TextStyle {
             family: f

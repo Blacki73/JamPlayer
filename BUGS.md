@@ -73,7 +73,7 @@ Vorlage:
   140 fremden Objekte gefunden, Laufzeit unter 5 s.
 
 ## BUG-004: Leere Textur mit 2 Einzelbildern zeichnet fremde Pixel
-- Status: offen
+- Status: offen (synthetisch nicht reproduzierbar, Rückfrage 62 b)
 - Komponente(n): crates/jam-skin-engine (Textur zeichnen), seit Phase 5 Schritt 3 sichtbar
 - Symptom: WMP8, `TextDisplay27` (120,15,120,20). Bei x 117…128 erscheint ein abgeschnittenes
   Stück des Symbols des links daneben liegenden Knopfs `MenuBtn`. In AIMP ist dort nur der
@@ -84,3 +84,21 @@ Vorlage:
   mit `fram` = 2. Nach skin-image-formats.md ist es leer und transparent; es darf nichts zeichnen.
 - Vermutung [UNBESTÄTIGT]: Das „Glas“-Bild 2 (skin-text.md §6) wird aus einem leeren Bild mit
   einer Höhe ≤ 0 berechnet, oder ein Zeichenpuffer wird nicht geleert.
+- Untersuchung (Phase 5 Schritt 3c, Implementierungs-Team): synthetisch nicht reproduzierbar.
+  - Nachbau: ACLIMG32 0×0 (`bits` 0×0, `layt` n = 2, `fram` mit 2 Werten) als `Skin` einer
+    `TextDisplay` (120,15,120,20), links daneben ein Knopf `MenuBtn` (100,15,20,20) mit
+    Symbol, Formular auf Farbe. Bild mit und ohne `Skin` an der TextDisplay ist pixelgleich;
+    keine Warnung. Das Bild wird gelesen (0×0, n = 2), Einzelbild 0 und das Glas-Einzelbild 1
+    sind leere Rechtecke, `draw_image`/`draw_nine_slice`/`draw_tile_areas` kehren bei leerer
+    Quelle sofort zurück; `uniform_color` liefert bei leerer Quelle keine Farbe. Kein
+    Zwischenpuffer: Texturen werden direkt ins Ziel gezeichnet.
+  - Jede Textur wird auf das Rechteck ihres Elements beschnitten. Die Pixel bei x 117…119
+    liegen links von der TextDisplay (ab x 120) und können daher nicht von ihrer Textur
+    stammen. Sie gehören zum Rechteck von `MenuBtn` oder eines anderen Elements. Vermutung:
+    Der Knopf ist bei uns breiter oder anders gelegt als in AIMP und überdeckt den Anfang der
+    TextDisplay (Anordnung, nicht Zeichnen), oder AIMP füllt das Rechteck der TextDisplay mit
+    dem Hintergrund des Elternelements und verdeckt so den überstehenden Knopf.
+  - Rückfrage 62 (b) erbittet die `--dump-rects`-Zeilen von `MenuBtn`, `TextDisplay27` und
+    ihren Eltern sowie ein Bild mit entferntem `Skin` an `TextDisplay27`.
+- Tests: `bug004_empty_two_frame_texture_draws_nothing` (jam-skin-engine/tests/text.rs):
+  Nachbau wie oben; erwartet ein pixelgleiches Bild mit und ohne leere Textur.

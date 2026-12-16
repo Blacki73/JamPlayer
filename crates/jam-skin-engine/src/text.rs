@@ -597,7 +597,9 @@ pub fn layout_text(
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
     let em = fm.em_for_height(style.height);
-    let (asc, _desc, lh) = fm.line(em);
+    // Zeilenbox mit ganzzahligem Auf- und Abstieg wie GDI (Rückfrage 62)
+    let (asc_f, desc_f, _) = fm.line(em);
+    let (asc, lh) = (asc_f.round(), asc_f.round() + desc_f.round());
     let s = em / fm.units_per_em;
     let extra = i32::from(m.synthetic_bold);
     // Glyphen und Vorschübe (ganze Pixel wie GDI, ohne Unterschneidung) [UNBESTÄTIGT]
@@ -618,10 +620,18 @@ pub fn layout_text(
         HAlign::Center => rect.x + (rect.w - width).div_euclid(2),
         HAlign::Right => rect.right() - width,
     };
+    // Der Schatten der Kurzform (`ShadowColor`, schräg nach rechts unten) vergrößert den
+    // Block, der senkrecht gesetzt wird (`skin-text.md` §2.1, beobachtet). Schatten über
+    // `Direction` verschieben nur senkrecht oder waagerecht und lassen die Lage unverändert.
+    let block = lh
+        + style.shadow.map_or(0.0, |sh| match sh.direction {
+            ShadowDir::Offset(dx, dy) if dx != 0 && dy > 0 => (dy * sh.size.max(0)) as f32,
+            _ => 0.0,
+        });
     let top = match style.valign {
         VAlign::Top => rect.y,
-        VAlign::Center => rect.y + ((rect.h as f32 - lh) / 2.0).floor() as i32,
-        VAlign::Bottom => rect.y + (rect.h as f32 - lh).floor() as i32,
+        VAlign::Center => rect.y + ((rect.h as f32 - block) / 2.0).floor() as i32,
+        VAlign::Bottom => rect.y + (rect.h as f32 - block).floor() as i32,
     };
     let baseline = (top as f32 + asc).round() as i32;
     let slant = if m.synthetic_italic {

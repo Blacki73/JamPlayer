@@ -1623,3 +1623,30 @@ Hintergrund aus `--no-text`: Abweichungen in Gilly, Obsidian (Kurzform `Font="Na
 nicht ausgewertet) und WMP8 (BUG-004). Testskin JAMTEST-Text2 (12 Zeilen, Kurzform, Stil-Bits,
 ShadowColor, Systemfarbe, Schrift ohne Namen) in AIMP fotografiert und ausgewertet → §2.1, §2.2,
 Testfälle 9–12.
+
+2026-12-13 · Phase 5, Schritt 3c: skin-text.md v0.4 §2.1/§2.2, BUG-004 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.4 §2.1, §2.2,
+            Testfälle 9–12), docs/cleanroom/rueckfragen.md und BUGS.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl14 ab 9ca7180.
+Lösung:     resources.rs: FontSpec::parse_short (Kurzform Name,Farbe,Höhe,Stil; Farbe im
+            Windows-Format 0x00BBGGRR, Systemfarben → Schwarz; Stil-Bits 1/2/4/8; Attribut
+            ShadowColor → Schatten Size 1, Blur 0, Versatz (+1,+1)); windows_color;
+            ShadowSpec.offset. Ein Font-Wert mit Komma und ohne Unterwerte ist eine Kurzform,
+            auch in Fonts-Zuständen; ersetzt 60 (i) (Werte ohne Komma: Rückfrage 62 a).
+            text.rs: Zeilenbox aus gerundetem Auf- und Abstieg; der schräge Schatten vergrößert
+            den senkrecht zentrierten Block (Text 1 Pixel höher, Rückfrage 62 c/d).
+            form.rs: Schattenrichtung aus ShadowSpec.offset.
+            §2.2: Vorgabe Tahoma −11 galt schon; nichts zu ändern.
+BUG-004:    Synthetisch nachgebaut (leere ACLIMG32-Textur 0×0, n = 2, fram, an einer
+            TextDisplay neben einem Knopf mit Symbol): Das Bild ist pixelgleich mit dem ohne
+            Textur, nicht reproduzierbar. Die Pixel bei x 117…119 liegen außerhalb der
+            TextDisplay, können also nicht von ihrer Textur stammen. Analyse in BUGS.md, Bitte um
+            Daten in Rückfrage 62 b. Status offen, Test bleibt als Regressionstest.
+Abweichung: BUG-004 nicht behoben (keine Ursache im Zeichnen gefunden); Rückfrage 62.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/resources.rs, src/text.rs, src/form.rs,
+            tests/text.rs), BUGS.md, rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+8): Testfälle 9–12, Kurzform lesen, Wert ohne Komma, Kurzform in
+            Fonts eines Knopfs, BUG-004-Nachbau. jam-skin-engine 88 Tests, Workspace 295.
+            make ci grün. BUGS.md gelesen und BUG-004 ergänzt.

@@ -535,6 +535,9 @@ pub struct ShadowSpec {
     pub direction: Option<String>,
     /// `Size`
     pub size: Option<i32>,
+    /// Feste Verschiebung je `Size` (dx, dy) statt `Direction`: Attribut `ShadowColor`
+    /// (`skin-text.md` §2.1 v0.4, rechts unten).
+    pub offset: Option<(i32, i32)>,
 }
 
 /// Aufgelöste Schriftangabe (§5). Nicht gesetzte Werte sind `None`.
@@ -556,6 +559,22 @@ pub struct FontSpec {
     pub shadow: ShadowSpec,
 }
 
+/// Windows-Farbe (`skin-text.md` §2.1): 0x00BBGGRR → deckendes ARGB; höchstes Byte 0xFF
+/// (negativ) = Systemfarbe, Index im untersten Byte; alle Systemfarben ergeben Schwarz
+/// (Index 8 beobachtet, übrige [UNBESTÄTIGT]).
+pub fn windows_color(s: &str) -> Option<u32> {
+    let v: i64 = s.trim().parse().ok()?;
+    if !(-(1i64 << 31)..(1i64 << 32)).contains(&v) {
+        return None;
+    }
+    let u = v as u32;
+    if u >> 24 == 0xFF {
+        return Some(0xFF00_0000);
+    }
+    let (r, g, b) = (u & 0xFF, (u >> 8) & 0xFF, (u >> 16) & 0xFF);
+    Some(0xFF00_0000 | (r << 16) | (g << 8) | b)
+}
+
 /// Farbe in Schriften und Schatten: Wert modulo 2³², Attribut oder Unterwert `Value` (§3.2).
 fn font_color(el: &Element, name: &str) -> Option<u32> {
     let p = sub(el, name)?;
@@ -565,7 +584,51 @@ fn font_color(el: &Element, name: &str) -> Option<u32> {
 }
 
 impl FontSpec {
+    /// Kurzform `Name,Farbe,Höhe,Stil` (`skin-text.md` §2.1 v0.4): Farbe im Windows-Format
+    /// 0x00BBGGRR (deckend; Systemfarben 0xFF0000nn → Schwarz), Stil als Bitmenge
+    /// (1 kursiv, 2 fett, 4 unterstrichen, 8 durchgestrichen). `shadow_color` (Attribut
+    /// `ShadowColor`, selbes Format): Schatten Size 1 nach rechts unten, Blur 0. Fehlende oder
+    /// unlesbare Felder bleiben ungesetzt (§2), Felder nach dem vierten werden ignoriert.
+    pub fn parse_short(value: &str, shadow_color: Option<&str>) -> FontSpec {
+        let f: Vec<&str> = value.split(',').map(str::trim).collect();
+        let field = |k: usize| f.get(k).copied().filter(|s| !s.is_empty());
+        let style = field(3)
+            .and_then(|s| s.parse::<i64>().ok())
+            .map(|b| FontStyle {
+                italic: b & 1 != 0,
+                bold: b & 2 != 0,
+                underline: b & 4 != 0,
+                strikeout: b & 8 != 0,
+            });
+        let shadow = match shadow_color.and_then(windows_color) {
+            Some(c) => ShadowSpec {
+                blur: Some(0),
+                color: Some(c),
+                direction: None,
+                size: Some(1),
+                offset: Some((1, 1)),
+            },
+            None => ShadowSpec::default(),
+        };
+        FontSpec {
+            name: field(0).map(str::to_owned),
+            height: field(2).and_then(props::parse_int),
+            color: field(1).and_then(windows_color),
+            style,
+            quality: None,
+            allow_coloration: None,
+            shadow,
+        }
+    }
+
     fn parse_stage(el: &Element, res: &Resources) -> FontSpec {
+        // Kurzform `Name,Farbe,Höhe,Stil` als Wert ohne Unterwerte (`skin-text.md` §2.1). Ein
+        // Wert ohne Komma (z. B. `Font.Main`) bleibt wie bisher ohne Wirkung (Rückfrage 62a)
+        if el.children_named("property").next().is_none() {
+            if let Some(v) = el.get_attr("value").filter(|v| v.contains(',')) {
+                return FontSpec::parse_short(v, el.get_attr("ShadowColor"));
+            }
+        }
         let int = |e: &Element, n: &str| sub_value(e, n).and_then(props::parse_int);
         let text = |n: &str| sub_value(el, n).map(|s| s.trim().to_owned());
         // ColorID hat Vorrang vor Color derselben Stufe (§5 [UNBESTÄTIGT])
@@ -581,6 +644,7 @@ impl FontSpec {
                 .map(|d| d.trim().to_owned())
                 .filter(|d| !d.is_empty()),
             size: int(s, "Size"),
+            offset: None,
         });
         FontSpec {
             name: text("Name").filter(|s| !s.is_empty()),
@@ -607,6 +671,7 @@ impl FontSpec {
                 color: self.shadow.color.or(base.shadow.color),
                 direction: self.shadow.direction.or(base.shadow.direction),
                 size: self.shadow.size.or(base.shadow.size),
+                offset: self.shadow.offset.or(base.shadow.offset),
             },
         }
     }
