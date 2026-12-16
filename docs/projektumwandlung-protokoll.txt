@@ -1738,3 +1738,10 @@ Tests:      tests/text.rs (+2): Testfall 15 (Tahoma −20: 28 / mzBottom 3 → 2
 Schritt 3e (36965ca, Ausrichtung mit Schatten) gemergt, make ci grün, Workspace 303 Tests.
 JAMTEST-Text1: alle Zeilen in Ordnung; JAMTEST-Text2: alle bis auf „fett ohne Namen“ (offen).
 Antwort 65.
+
+2026-12-16 · skin-layout.md v0.13, skin-image-formats.md v1.7 · Rolle Spec-Team
+GPM: Dock-Bereich wurde mit seinem SizeMinimal (381) angeordnet, AIMP nutzt die Mindestgröße der
+angedockten Playlist (321) → §7.12: SizeMinimal ist mit eingebettetem Formular auch beim
+Anordnen keine Untergrenze (Testfall 27). WMP11Beta: der vermeintliche Schieber ist der
+Hintergrund der Leiste (Zeilen pixelgleich mit `PlaylistScrollBar.Skin`), Streckmodus 2 mit
+Rändern A → 9-Slice gestreckt (image v1.7 §3, Testfall 12; einziges Bild dieser Art im Katalog).

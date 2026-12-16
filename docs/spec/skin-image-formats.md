@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 1.6 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.7 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -65,6 +65,14 @@ Originalgröße, Kanten nur in einer Richtung skaliert, Mitte in beiden. Die Rei
 ist an Fenster-Texturen mit ungleichen Rändern durch Sichtprüfung bestätigt. Ob gestreckt oder
 gekachelt wird, regelt der Streckmodus (§4.3, bestätigt v1.3). Ob er auch für Kanten und
 Center gilt, ist [UNBESTÄTIGT].
+
+**Streckmodus 2 („Center“) mit Rändern A (v1.7):** Sind Ränder A gesetzt, wird 9-Slice
+gezeichnet wie bei Streckmodus 0 (Kanten und Mitte gestreckt), nicht mittig.
+- Beobachtet: WMP11Beta, `PlaylistScrollBar.Skin` (16×12, Streckmodus 2, A = 0,2,0,2) füllt in
+  AIMP die ganze 16×300 große Leiste. Jede Zeile der Leiste ist gleich der Bildzeile; mittig
+  gezeichnet wären es nur 12 Zeilen.
+- Es ist das einzige Bild dieser Art im Katalog. Seine Zeilen sind alle gleich, deshalb sind
+  Strecken und Kacheln nicht zu unterscheiden [UNBESTÄTIGT: Kacheln wäre ebenso möglich].
 
 ## 4. ACLIMG32 (ACS4, ACS5)
 
@@ -305,7 +313,9 @@ mit 8 Bit.
 11. (v1.6) ACLIMG32 40×4 mit `draw` Flags 1, A = 0, D = (10, 5), (15, 5), C = 0, Spalten mit
     unterscheidbaren Farben, Ausgabe 60×4 → Spalten 0…9 und die letzten 20 Spalten 1:1 (Bildspalten
     20…39, um 20 verschoben), dazwischen nur Spalten aus 10…19. Verteilung und Streckmodus der
-    Bereiche wie bei gesetztem Bit 2. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
+    Bereiche wie bei gesetztem Bit 2.
+12. (v1.7) ACLIMG32 4×4 mit Streckmodus 2 und A = (1,1,1,1), Ausgabe 8×8 → 9-Slice gestreckt,
+    Ecken 1:1, nicht mittig. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
     (9-Slice), nicht D.
 10. BMP 8 Bit mit Farbtabelle, 24 Bit mit Zeilenauffüllung (Breite 3), 32 Bit mit Alpha 0 und
     gemischtem Alpha, Höhe < 0 → Pixel exakt; RLE → Warnung, kein Fehler für den Skin.

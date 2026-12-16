@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.12 (Entwurf; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-16 · Spec-Team · Version 0.13 (Entwurf; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -415,6 +415,14 @@ bzw. neu aufgenommen:
     (`<Formular>.Docked` = 1, §7.5 vollständig angewandt). Davon werden die `ContentExtends`
     abgezogen, in der Breite L + R, in der Höhe T + B. `SizeMinimal` des Dock-Bereichs zählt
     dann nicht.
+  - **(v0.13)** „Zählt nicht“ gilt überall: auch beim Anordnen (§2.2) ist `SizeMinimal` des
+    Dock-Bereichs keine Untergrenze für sein Rechteck, solange ein Formular eingebettet ist.
+    - Beobachtet: Google Play Music V (ACS3, `ControlName` = `PlaylistFrame`, `SizeMinimal`
+      296,381, `laClient`). Die Playlist braucht angedockt 296×321 (40 + 25 + 40 + 200 + 16).
+      Das Fenster ist 296×497, der Dock-Bereich in AIMP 321 hoch (y 176…496); die untere
+      Leiste der Playlist liegt bei y 440…480 im Bild.
+    - Ein Dock-Bereich mit 381 Pixeln ragte über das Fenster hinaus, und die untere Leiste
+      fehlte.
   - Ohne eingebettetes Formular: `SizeMinimal` wie bei jedem Hintergrundobjekt.
   - Beobachtet mit Testskins (EuphoriaLux_NY: `Main` 190 hoch, Dock mit `SizeMinimal` 380,216):
     - Eingebettetes Formular mit Mindestgröße 300,300: Das Fenster wird 380×490.
@@ -468,15 +476,11 @@ bzw. neu aufgenommen:
      Einzelbild, quer zur Richtung auf die Breite bzw. Höhe der Leiste gestreckt [UNBESTÄTIGT].
      Einzelbilder wie bei Schaltflächen (`skin-data-providers.md` §5).
   3. Der Schieber wird nur gezeichnet, wenn es etwas zu blättern gibt.
-     - **Offen (v0.12):** Ein Skin zeigt im Ruhezustand doch einen Schieber über die ganze Bahn
-       zwischen den Knöpfen. Sein `SkinThumb` hat 4 Einzelbilder, die abgerundeten Enden
-       bleiben unverzerrt.
-     - In den Skins ohne sichtbaren Schieber hat `SkinThumb` nur 1 Einzelbild.
-     - Vermutung: Ohne Blätterbedarf zeichnet AIMP den Schieber im Bild „nicht verfügbar“
-       (Nr. 3), auf die ganze Bahn, mit geschützten Enden [UNBESTÄTIGT]. Fehlt dieses Bild, wird
-       nichts gezeichnet.
-     - Ein Pixelvergleich mit gestreckten Einzelbildern passt nicht (≈ 12 %). Klärung per
-       Testskin steht aus.
+     - **Geklärt (v0.13):** Der vermeintliche Schieber über die ganze Bahn in WMP11Beta ist der
+       Hintergrund `Skin`. Seine Pixel stimmen Zeile für Zeile mit dem Bild überein, nicht mit
+       einem Einzelbild von `SkinThumb`. Er füllt die Leiste nach `skin-image-formats.md` v1.7
+       §3, „Center mit Rändern“. Im Ruhezustand gibt es also in keinem beobachteten Skin einen
+       Schieber.
 - **Ruhezustand:** Die Playlist ist leer, also gibt es keinen Schieber.
   - Die Knöpfe zeigen Einzelbild 0. In allen beobachteten Skins sind Bild 0 und Bild 3
     („nicht verfügbar“) gleich, ob AIMP 0 oder 3 wählt, lässt sich nicht unterscheiden.
@@ -556,3 +560,6 @@ bzw. neu aufgenommen:
     Wunschbreiten 600 und 200. Erwartet: 750 und 250. Mit 600 und 0: 1000 und 0.
 26. `SizeMaximal` mittig (§2.2 v0.12): Wurzel 500×100 mit einem `laClient`-Kind, `SizeMaximal`
     300,0. Erwartet: Kind bei x = 100, 300×100.
+27. Dock-Bereich ohne Untergrenze (§7.12 v0.13): Wurzel mit `laTop`-Kind der Höhe 50 und einem
+    `LayoutDockSite` (`laClient`, `SizeMinimal` 100,300) mit eingebettetem Formular der
+    Mindestgröße 100,100. Erwartet: Formular 100×150, Dock-Bereich (0,50,100,100).
