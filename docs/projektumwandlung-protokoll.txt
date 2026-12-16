@@ -1856,3 +1856,8 @@ Tests:      tests/providers_v10.rs (+3): Testfall 6 (9 Knöpfe: acPlayableFile�
             Play → Bild 0), Testfall 7 (Viewport und BackgroundTaskCount blenden aus;
             GroupingPresets → Beschriftung und --dump-rects „No grouping“, ohne Binding Caption).
             jam-skin-engine 106 Tests, Workspace 313. make ci grün.
+
+2026-12-16 · Schritt 3h gemergt · Rolle Spec-Team
+Schritt 3h (591c77e, providers v0.9/v0.10) gemergt, make ci grün, Workspace 313 Tests.
+Vergleich: Bliss 4K 0,175 % (vorher 0,522 %), WMP11Beta 0,271 % (0,815 %), JAMTEST-Actions
+0,000 %. 14 von 15 Katalog-Skins unter 0,5 %; offen nur M5 (Skript-VM). Antwort 68.

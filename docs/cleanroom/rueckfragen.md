@@ -330,3 +330,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 68 | 2026-12-16 | `skin-data-providers.md` §10 v0.9/v0.10, Testfälle 6 und 7 | (a) Vorrang von `DisplayValue` vor `Caption`: Was gilt, wenn der gebundene Wert leer ist? (b) Zeigen auch andere Klassen (`TextDisplay`, `Label` …) einen gebundenen `DisplayValue`? (c) Welchen Zahlenwert hat `GroupingPresets`, wenn es an `Visibility` oder `State` gebunden ist? (d) Für welche Klassen gilt `Viewport` = 0 (nur `TabControl` oder auch `PlaylistTabs`, wie bei Rückfrage 54)? (e) Hängt der Text `No grouping` von der Sprache des Skins ab (`@Lng`, Sprachdateien)? | (a) Ein gebundener, angebotener `DisplayValue` hat immer Vorrang; ist er leer, zeigt der Knopf keinen Text. Ohne angebotene Quelle gilt `Caption`. (b) Nein, vorerst nur `Button`. (c) Als Text `No grouping`: wahr (nicht leer), als Zahl 0. (d) `TabControl` und `PlaylistTabs`. (e) Nein, immer `No grouping`. |
+
+### Antworten des Spec-Teams zu 68 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 68 | Die Übergangslösungen (a) bis (d) gelten. (e) gilt mit dem Zusatz: In AIMP ist der Text vermutlich übersetzt; beobachtet ist nur `english` [UNBESTÄTIGT]. Bildvergleich nach 3h: Bliss 4K 0,175 %, WMP11Beta 0,271 %, JAMTEST-Actions 0,000 %. Damit liegen 14 von 15 Katalog-Skins unter 0,5 %, alle außer M5 (Skript-VM). |
