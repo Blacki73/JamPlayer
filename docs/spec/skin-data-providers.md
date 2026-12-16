@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.8 (§9 Zähler-Provider, §10 Ruhezustand)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.9 (§9 Zähler-Provider, §10 Ruhezustand; v0.9: §10 Verfügbarkeit der Aktionen beobachtet)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -182,11 +182,14 @@ Sichtbarkeit in der Stichprobe steuern:
 | `prvPlayingFileInfo.WaveformEnabled` | 0 [UNBESTÄTIGT] | kein Titel |
 | `prvScheduler.State`, `.DisplayValue`, `.Time` | 0 | Zeitplaner aus |
 | `acPlayerRepeat.State`, `acPlayerShuffle.State`, `acPlayerVolumeMute.State`, `acPlayerPlayPause.State`, `acOptionShutdown.State` | 0 | Standardeinstellungen aus bzw. gestoppt |
-| `acPlayerRadioCapture.Action`, `acPlayerStopAtEnd.Action` | 0 (nicht verfügbar) [UNBESTÄTIGT] | kein Radiostream bzw. nichts geladen |
+| `acPlayerRadioCapture.Action` | nicht verfügbar (beobachtet, v0.9) | kein Radiostream |
+| `acPlayerStopAtEnd.Action` | 0 (nicht verfügbar) [UNBESTÄTIGT] | nichts geladen |
+| `acPlayerRepeatPartAB.Action`, `acPlaylistFocusedItemShowQTE.Action`, `acPlaylistOpenFolderWithSelectedFile.Action` | nicht verfügbar (beobachtet, v0.9) | kein Titel geladen, kein Eintrag markiert |
+| `acPlayableFile….Action` (alle mit diesem Präfix; beobachtet: `ShowQTE`, `CopyFileToClipboard`, `CopyInfoToClipboard`, `ShowFileInfoAtCursor`, `Folder`) | nicht verfügbar (beobachtet, v0.9) | kein Titel geladen |
 | `<Formular>.Maximize` | 0 | nicht maximiert |
 | `<Formular>.Active` | 1 [UNBESTÄTIGT] | Hauptfenster hat nach dem Anwenden des Skins den Fokus |
 | `<TabControl>.ScrollUp`, `.ScrollDown` (als Aktion) | nicht verfügbar (v0.5) | eine Playlist, nichts zu blättern; beobachtet |
-| alle anderen Aktionen (`ac…`, Pins `Action`) | verfügbar (v0.5) [UNBESTÄTIGT] | Ausnahmen nach Beobachtung ergänzen |
+| alle anderen Aktionen (`ac…`, Pins `Action`) | verfügbar (v0.5; v0.9 beobachtet für die 39 übrigen Aktionen des Katalogs, darunter `acPlayerNextTrack`, `acPlayerPrevTrack`, `acPlayerStop`, `acPlayerPlay`, `acPlayerSeekForward`, `acPlaylistNext`, `acUtilsTagEditor`) | Testskin `JAMTEST-Actions`: 48 Knöpfe mit einem 4-Bild-Skin, je an eine Aktion gebunden; „nicht verfügbar“ zeigt pixelgleich Einzelbild 3 |
 | `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
 | `PlaylistFrameSite.Visibility` | 1 (Playlist angedockt und sichtbar) | Referenzfotos der mitgelieferten Skins; Hilfebeispiel „visibility control“ (v0.4) |
 | `<SearchEdit>.Text` (Suchfeld, z. B. Schnellsuche) | leerer Text; als Zahl (etwa für `Visibility`) 0 (v0.8) | Ruhezustand: nichts eingegeben. Beobachtet: Der an `Text` gebundene Löschknopf eines Suchfelds ist in AIMP nicht zu sehen |
@@ -212,3 +215,5 @@ Sichtbarkeit in der Stichprobe steuern:
 4. Unbekannte Quelle bzw. unbekannter Pin → `Accessibility` = 0, Warnung, kein Absturz.
 5. Schieberegler an `prvVolume.Action`: Ziehen setzt `Position` zwischen 0.0 und 1.0; mit
    `PositionImmediateChanging` = False erst beim Loslassen.
+6. (v0.9) Ruhezustand: Button mit 4 Einzelbildern an `acPlayableFileShowQTE.Action` → Einzelbild 3;
+   an `acPlayerNextTrack.Action` → Einzelbild 0; an `acPlayerRepeatPartAB.Action` → Einzelbild 3.

@@ -1818,3 +1818,11 @@ WMP9, WMP11, WMP12BetaX, GPM, Snow Pie, Gilly (12 von 15). Offen: Bliss 4K 0,52 
 0,82 %, M5 14,9 % (Skript-VM; Anstieg von 13,6 % durch die Dock-Regel v0.13, solange die
 Skriptwerte fehlen, nicht aussagekräftig). JAMTEST-Text1/-Text2 0,000 %.
 Antwort 67.
+
+2026-12-16 · skin-data-providers.md v0.9 · Rolle Spec-Team
+WMP11Beta: Rest an Knöpfen, die AIMP im Ruhezustand als „nicht verfügbar“ zeigt. Testskin
+JAMTEST-Actions (aus WMP11Beta über `--write-acs5`, eigenes Layout: 48 Knöpfe mit dem 4-Bild-Skin
+`Button73.Skin`, je an eine der 48 Aktionen des Katalogs gebunden) in AIMP fotografiert
+(Skin über AIMP.ini gesetzt; Maus vom Fenster weg, sonst Hover-Bild). Ergebnis: 9 nicht
+verfügbar (acPlayableFile… ×5, acPlaylistFocusedItemShowQTE, acPlaylistOpenFolderWithSelectedFile,
+acPlayerRepeatPartAB, acPlayerRadioCapture), 39 verfügbar. §10 ergänzt, Testfall 6.
