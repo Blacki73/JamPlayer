@@ -2276,3 +2276,7 @@ Maske zeigt WMP12BetaX 7,4 %: Steuerelemente eines äußeren Containers liegen i
 Steuerelementen innerer Container. Belegt mit eigenem Test-Skin JAMTEST-ZO → skin-layout v0.15
 §4.1 (zwei Durchgänge). skin-list-controls v0.4 §1.5: Reitertext nur auf die Karte beschnitten
 (Bliss 4K). Antworten 94–95.
+
+2026-12-17 · skin-text.md v0.13 · Rolle Spec-Team
+§6 Konturen: Größe ppem und gehinteter Vorschub statt em und hmtx (WMP8 Hinweistext in
+Liberation Sans, Tinte 71 = Summe der gehinteten Vorschübe bei ppem 12).

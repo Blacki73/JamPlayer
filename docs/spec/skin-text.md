@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.12 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.13 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -264,6 +264,13 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
     (101 bzw. 183 abweichende Pixel), obwohl das Hüllrechteck gleich ist. Sie wird ohne
     Bitmaps gezeichnet [UNBESTÄTIGT: welche Schrift AIMP hier nutzt].
   - Das ersetzt die frühere Deutung „ungeglättet wegen `gasp`“ für Tahoma bis 16 Pixel.
+- **Konturen (v0.13):** Ohne eingebettete Bitmaps wird die Kontur mit der Pixelgröße
+  **ppem** (§4) gezeichnet, nicht mit dem ungerundeten em. Jedes Zeichen rückt um seinen
+  **gehinteten** Vorschub vor (wie im Textmaß §5.1, ohne k).
+  - Beobachtet: WMP8, `Segoe UI` 13 (→ Liberation Sans, ppem 12, em 11,64), Hinweistext
+    `Quick search`. AIMP: Tinte 71 breit; Summe der gehinteten Vorschübe bei ppem 12 = 71. Mit
+    em 11,64 und ungehinteten Vorschüben wären es 66–67 (so zeichnete JamPlayer bis v0.12).
+  - Die senkrechten Maße (Aufstieg, Abstieg, Zeilenbox, §4) bleiben bei em [UNBESTÄTIGT].
 - **Kleine Größen ohne Bitmaps:** Die Glättung folgt der `gasp`-Tabelle der Schrift.
   - Beobachtet: Liberation Sans mit Zellenhöhe 13 erscheint ohne Glättung (einfarbig).
   - Tahoma mit em 20 erscheint geglättet.
