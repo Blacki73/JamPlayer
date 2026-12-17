@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.11 (§9 Zähler-Provider, §10 Ruhezustand; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.12 (§9 Zähler-Provider, §10 Ruhezustand; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -166,6 +166,34 @@ bestätigt (`skin-layout.md` §7.2).
 - Ob AIMP die Position über einen Neustart hinweg speichert, ist [UNBESTÄTIGT]. Für den
   Bildvergleich gilt der frische Zustand.
 
+### 9.1 Weitere Operator-Provider des Skins (v0.12)
+Quelle: Hilfeseiten `ScriptableOperatorCounter`, `LogicalOperatorCommutator`,
+`LogicalOperatorMultiplexer`, `LogicalOperatorDelayer`, `LogicalOperatorTimer`,
+`StringOperatorConcatenator`, `StringOperatorConcatenatorNotificator` (sinngemäß); Ruhewerte
+abgeleitet [UNBESTÄTIGT, wo nicht anders vermerkt]. Eingänge werden über `Bindings` mit
+`TargetPin` = Eingangsname belegt. Ein unbelegter Eingang hat den Wert 0 bzw. leeren Text.
+
+| Klasse | Eingänge | Ausgang | Wert |
+|---|---|---|---|
+| `ScriptableOperatorCounter` | wie `LogicalOperatorCounter`, dazu ein Binding auf `Position` | `Position` | Zähler nach §9 (`Module`, `PositionDefault`). Ist `Position` gebunden, gilt der Wert der Quelle (mit `Expression`). Das Skript (`Script`) läuft nach `skin-script-runtime.md` §2.1 (beobachtet) |
+| `LogicalOperatorCommutator` | `Value1`…`Value9` | `Result` | `Expression` mit den Namen `Value1`…`Value9`, ausgewertet nach `skin-binding-expressions.md`. Beispiel aus der Hilfe: `Value1-Value2`. Im Katalog: `If(Value1=0,Value2,Value1=2)`, `Value1 or Value2` |
+| `LogicalOperatorMultiplexer` | `Switch`, `Value1`…`Value9` | `Result` | Wert von `Value<Switch>`, Switch 1…9; außerhalb 0 |
+| `LogicalOperatorDelayer` | `Value1` | `Result` | `Value1`, Änderungen werden erst nach `Interval` ms gemeldet. Im Ruhezustand (Foto nach Ablauf aller Verzögerungen): `Value1` |
+| `LogicalOperatorTimer` | `Accessibility`, `Action` | `Data` (Bool, an/aus) | löst `Action` alle `Interval` ms aus. Ruhezustand: `Data` = 1, solange `Accessibility` nicht 0 ist; ausgelöste Aktionen werden für das Ruhefoto nicht ausgeführt |
+| `StringOperatorConcatenator` | `Value1`…`Value9` | `Result` (Text) | `Expression` ist eine Formatzeile ohne Rechnen. `%TextValueN` wird durch den Text des Eingangs N ersetzt, `%ValueN` durch seinen Zahlenwert. Längere Namen zuerst, damit `%Value1` nicht `%Value10` trifft. Beispiel aus M5: `%TextValue1 / %TextValue2` |
+| `StringOperatorConcatenatorNotificator` | wie oben | `Result` | wie `StringOperatorConcatenator`, dazu Benachrichtigungen bei Änderungen (Lautstärke, Zufall …). Ruhezustand: wie oben, keine Benachrichtigung |
+
+Element- und Formular-Pins als Quellen im Ruhezustand:
+- `<Element>.Visibility` = 1, wenn das Element sichtbar ist, sonst 0.
+- `<Formular>.Visible` = 1 für sichtbare Formulare.
+- `<Formular>.Docked` = 1, wenn das Formular an einem `LayoutDockSite` angedockt ist
+  (`skin-layout.md` §7.12).
+- `AIMPMainForm.NightMode` = 0 (beobachtet, `JAMTEST-SC2`).
+- `<Element>.IsActive` = 0 [UNBESTÄTIGT].
+Grund für v0.12: M5 bindet die Sichtbarkeit der Leisten des Layouts „Modern“ an
+`ThemeSettingLayout.Position` (ein `ScriptableOperatorCounter`, `Module` 3, Vorgabe 0). Fehlt der
+Provider, bleiben diese Leisten sichtbar; AIMP zeigt sie im Ruhezustand nicht.
+
 ## 10. Ruhezustand (Referenzzustand für den Bildvergleich)
 Der Ruhezustand ist der Zustand des Players direkt nach dem Start:
 - frisches Profil, kein Titel geladen, Wiedergabe gestoppt;
@@ -225,3 +253,7 @@ Sichtbarkeit in der Stichprobe steuern:
    Button mit Binding `prvMusicLibraryManager.GroupingPresets` → `DisplayValue` → Beschriftung `No grouping`
    (`--dump-rects` mit `text „No grouping“`).
 8. (v0.11) TextDisplay mit 2-Bild-Textur und Binding `X.ActivePage` → `Action` mit Ausdruck → Einzelbild 0.
+9. (v0.12) `ScriptableOperatorCounter` `Module` 3 ohne Vorgabe; Container mit Binding
+   `Position` → `Visibility`, `Expression="Value = 1"` → unsichtbar. Commutator mit `Value1`=1,
+   `Value2`=0 und `Value1 or Value2` → 1. Concatenator `%TextValue1 / %TextValue2` mit Texten „a“
+   und „b“ → „a / b“. Delayer mit `Value1`=1 → 1.

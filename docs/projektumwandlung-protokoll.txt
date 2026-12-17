@@ -2025,3 +2025,9 @@ Formularskript läuft beim Laden einmal (EventData = Formular); Hauptblock nie; 
 bei Positionswechsel; Binding an Position: 0 → Quellwert. Folge: In M5 laufen im Ruhezustand
 keine wirksamen Skripte. Die M5-Abweichung (17,9 %) kommt aus dem Andocken der Formulare ml und
 playlistframe und aus den Symbolschriften (AIMP zeigt Kästchen) → nächster Untersuchungspunkt.
+
+2026-12-17 · skin-data-providers.md v0.12 (Operator-Provider) · Rolle Spec-Team
+M5-Ursache: 17 Bindungsquellen nicht angeboten (10× ScriptableOperatorCounter.Position,
+4× LogicalOperatorCommutator.Result, 2× LogicalOperatorDelayer.Result) → Leisten des Layouts
+„Modern“ bleiben sichtbar. §9.1 nach den Hilfeseiten: ScriptableOperatorCounter, Commutator,
+Multiplexer, Delayer, Timer, Concatenator(+Notificator); Element-/Formular-Pins im Ruhezustand.
