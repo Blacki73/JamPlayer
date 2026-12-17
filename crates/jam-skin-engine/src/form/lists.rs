@@ -1,6 +1,7 @@
 //! Verknüpfte Listen (`control link="…"`) im Ruhezustand (`skin-list-controls.md` v0.3 §3):
 //! `MLTable` mit Vorgabe-Spalten, Kopf, Filterknöpfen und waagerechter Bildlaufleiste,
-//! `MLGroupingTree` mit Alphabet-Index; `Playlist` (leer) und `DropWheel_*` zeichnen nichts.
+//! `MLGroupingTree` mit Alphabet-Index; die leere `Playlist` nur ihren Hintergrund aus
+//! `Resources` (v0.5 §3.5); `DropWheel_*` zeichnet nichts.
 
 use jam_render::{Pargb, Rect, Surface};
 use jam_skin_format::image::SkinImage;
@@ -91,10 +92,45 @@ impl Form {
         self.make_style(&f, h, v)
     }
 
+    /// Eigenschaft `name` unter `Resources` (Playlist, §3.5).
+    fn resources_prop(&self, i: usize, name: &str) -> Option<&Element> {
+        let r = find_in(&self.nodes[i].properties, "Resources")?;
+        find_in(&r.children, name)
+    }
+
+    /// Hintergrund der leeren Playlist (§3.5): `Resources.BackgroundColor`, dann
+    /// `Resources.Background` (Einzelbild 0) über die ganze Fläche.
+    fn playlist_ops(&self, i: usize) -> Vec<Op> {
+        let r = self.nodes[i].rect;
+        let mut ops = Vec::new();
+        let color = self
+            .resources_prop(i, "BackgroundColor")
+            .and_then(|p| ColorRef::parse_property(p, &mut Vec::new()))
+            .and_then(|c| self.resources.resolve_color(&c));
+        if let Some(c) = color {
+            ops.push(Op::Fill(r, c, r));
+        }
+        if let Some(t) = self.playlist_background(i) {
+            ops.push(Op::Image(t, 0, r, r));
+        }
+        ops
+    }
+
+    fn playlist_background(&self, i: usize) -> Option<ResolvedTexture> {
+        let t = TextureRef::parse(self.resources_prop(i, "Background")?);
+        if !t.is_set() {
+            return None;
+        }
+        self.resources.resolve_texture(&t)
+    }
+
     /// Bilder einer Liste (zum Vorladen).
     pub(super) fn list_textures(&self, i: usize) -> Vec<ResolvedTexture> {
         if self.nodes[i].link.is_none() {
             return Vec::new();
+        }
+        if let Some(t) = self.playlist_background(i) {
+            return vec![t];
         }
         [
             "ColumnHeader",
@@ -116,6 +152,9 @@ impl Form {
         let Some(link) = n.link.as_deref() else {
             return Vec::new();
         };
+        if link.eq_ignore_ascii_case("Playlist") {
+            return self.playlist_ops(i);
+        }
         let table = link.eq_ignore_ascii_case("MLTable");
         if !table && !link.eq_ignore_ascii_case("MLGroupingTree") {
             return Vec::new();

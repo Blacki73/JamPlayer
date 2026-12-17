@@ -6,8 +6,8 @@ use std::path::Path;
 use jam_render::{Rect, Surface};
 use jam_skin_engine::Form;
 use jam_skin_format::image::{
-    write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels,
-    SkinImage, StretchMode,
+    write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Margins, Orientation,
+    Pixels, SkinImage, StretchMode,
 };
 use jam_skin_format::xml::{write_sxml, Element};
 use jam_skin_format::{Resource, ResourceKind, Skin};
@@ -613,4 +613,142 @@ fn draw_order_two_passes() {
         let pos = |s: &str| dump.find(s).unwrap();
         assert!(pos("„Outer“") < pos("„Inner“"));
     }
+}
+
+// ------------------------------------------------------ Playlist-Hintergrund (v0.5 §3.5)
+
+/// 20×40, 2 Einzelbilder untereinander, Ränder A 4,4,4,4: Bild 0 Rand rot, Mitte durchsichtig;
+/// Bild 1 ganz grün.
+fn playlist_bg(name: &str) -> Resource {
+    let mut data = Vec::new();
+    for y in 0..40u32 {
+        for x in 0..20u32 {
+            let p = if y >= 20 {
+                GREEN
+            } else if !(4..16).contains(&x) || !(4..16).contains(&y) {
+                RED
+            } else {
+                [0, 0, 0, 0]
+            };
+            data.extend_from_slice(&p);
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: 20,
+            height: 40,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Vertical,
+            frame_count: 2,
+            margins: Margins {
+                left: 4,
+                top: 4,
+                right: 4,
+                bottom: 4,
+            },
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// Testfall 18: `BackgroundColor` FF102030, darüber `Background` Einzelbild 0 (Rand rot,
+/// Mitte durchsichtig); Einzelbild 1 nirgends. Ressource anders benannt als die Eigenschaft.
+#[test]
+fn case18_playlist_background() {
+    let p = control(
+        ("link", "Playlist"),
+        "P",
+        (0, 0, 100, 80),
+        vec![nested(
+            "Resources",
+            vec![
+                color("BackgroundColor", px(16, 32, 48)),
+                prop("Background", "Playlist.Resources.Skin"),
+            ],
+        )],
+    );
+    let (f, sf) = load(
+        &skin(vec![p], vec![playlist_bg("Playlist.Resources.Skin")]),
+        (100, 80),
+        true,
+    );
+    for (x, y) in [(0, 0), (3, 40), (99, 79), (50, 76), (96, 10), (50, 0)] {
+        assert_eq!(at(&sf, x, y), RED, "({x},{y})");
+    }
+    for (x, y) in [(4, 4), (95, 75), (50, 40), (4, 75), (95, 4)] {
+        assert_eq!(at(&sf, x, y), px(16, 32, 48), "({x},{y})");
+    }
+    for y in 0..80 {
+        for x in 0..100 {
+            assert_ne!(at(&sf, x, y), GREEN, "({x},{y})");
+        }
+    }
+    // kein Text
+    assert!(f.texts().is_empty());
+}
+
+/// Testfall 19: ohne `Resources` nichts; darunter der Hintergrund des Elternobjekts.
+#[test]
+fn case19_playlist_without_resources() {
+    let p = control(("link", "Playlist"), "P", (10, 10, 50, 50), vec![]);
+    let mut c = Element::new("controls");
+    c.children = vec![p];
+    let root = Element::new("item")
+        .attr("class", "LayoutContainer")
+        .attr("name", "Root")
+        .child(
+            Element::new("properties")
+                .child(prop("Alignment", "laClient"))
+                .child(color("Color", YELLOW)),
+        )
+        .child(c);
+    let (_, sf) = load(&skin_items(vec![root], vec![]), (80, 80), true);
+    for (x, y) in [(10, 10), (35, 35), (59, 59), (0, 0)] {
+        assert_eq!(at(&sf, x, y), YELLOW, "({x},{y})");
+    }
+}
+
+/// `BackgroundColor` mit Alpha 0 zeichnet nichts; halbdurchsichtig wird gemischt.
+#[test]
+fn playlist_background_color_alpha() {
+    let pl = |argb: u32| {
+        let p = control(
+            ("link", "Playlist"),
+            "P",
+            (0, 0, 20, 20),
+            vec![nested(
+                "Resources",
+                vec![nested(
+                    "BackgroundColor",
+                    vec![prop("Value", &argb.to_string())],
+                )],
+            )],
+        );
+        load(&skin(vec![p], vec![]), (20, 20), true).1
+    };
+    assert_eq!(at(&pl(0x00FF_0000), 5, 5)[3], 0);
+    let half = at(&pl(0x80FF_0000), 5, 5);
+    assert_eq!(half[3], 128);
+    assert_eq!(half[2], 128);
 }
