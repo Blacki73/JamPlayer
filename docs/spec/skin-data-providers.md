@@ -222,6 +222,6 @@ Sichtbarkeit in der Stichprobe steuern:
 6. (v0.9) Ruhezustand: Button mit 4 Einzelbildern an `acPlayableFileShowQTE.Action` → Einzelbild 3;
    an `acPlayerNextTrack.Action` → Einzelbild 0; an `acPlayerRepeatPartAB.Action` → Einzelbild 3.
 7. (v0.10) Ruhezustand: Container mit Binding `T.Viewport` → `Visibility`, T ist ein `TabControl` → unsichtbar.
-8. (v0.11) TextDisplay mit 2-Bild-Textur und Binding `X.ActivePage` → `Action` mit Ausdruck → Einzelbild 0.
    Button mit Binding `prvMusicLibraryManager.GroupingPresets` → `DisplayValue` → Beschriftung `No grouping`
    (`--dump-rects` mit `text „No grouping“`).
+8. (v0.11) TextDisplay mit 2-Bild-Textur und Binding `X.ActivePage` → `Action` mit Ausdruck → Einzelbild 0.
