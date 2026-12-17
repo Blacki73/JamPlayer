@@ -369,7 +369,7 @@ impl Form {
             resources,
             providers,
             form_props,
-            pin_source: Arc::new(RestState::for_format(&skin.format)),
+            pin_source: Arc::new(RestState::for_skin(skin)),
             form_names,
             foreign: Vec::new(),
             docked: Vec::new(),

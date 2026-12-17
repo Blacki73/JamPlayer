@@ -1972,3 +1972,28 @@ ppem = größtes p mit round(p·(winAsc+winDesc)/upem) ≤ Height → §4 v0.9. 
 wird mit M + 1 ausgerichtet und beschnitten (Gilly) → §5.1. (3) Implementierungsfehler: Gilly
 zeigt die ACS3-Einschlafzeit nicht (Format geht vermutlich bei der Umwandlung verloren).
 Rückfrage 72 beantwortet.
+
+2026-12-17 · Phase 5 Schritt 3k (skin-text v0.9, BUG-005) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl22 (Basis 680fc32).
+Inhalt:     - §4 v0.9: ppem bei Height > 0 = größtes p mit round(p·(winAscent+winDescent)/upem)
+              ≤ Height (FontMetrics::ppem_for_height), bei Height < 0 = |Height|; gilt für
+              Strike-Wahl und Textmaß (ersetzt floor bzw. Runden von em). gasp unverändert
+              (Rückfrage 73 a).
+            - §5.1 v0.9: Ausrichtung und Beschnitt über den Block aus Text und Schatten,
+              Breite M + Schattenerweiterung (ShadowColor: M + 1); Text- und Schattenmaske auf
+              [Stift − links, Stift + M + rechts) beschnitten (Mask::clip_columns).
+            - BUG-005 (Gilly, prvSleepTime.Time leer): zwei Ursachen – migrate_skin verlor das
+              Ursprungsformat, und die Umwandlung benennt prvSleepTime in prvScheduler um.
+              Neues Feld Skin::source_format (von migrate_skin gesetzt), RestState::for_skin;
+              bei ACS3-Ursprung zeigen prvSleepTime.Time und prvScheduler.Time 00:00:00.
+Abweichung: Testfall 13 nach v0.9 angepasst (Höhe 12 → ppem 11 mit Strike, Höhe 13 → ppem 12
+            ohne Strike).
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-format (container/mod.rs, acs2.rs, acs3.rs, acs5.rs, migrate.rs),
+            crates/jam-skin-engine (src/text.rs, src/reststate.rs, src/form.rs, tests/text.rs),
+            BUGS.md (BUG-005), rueckfragen.md (73), Protokoll.
+Tests:      tests/text.rs (+3): ppem-Tabelle §4 (Tahoma/Tahoma Bold Height 9…20, −11, 0, Strike
+            bei 20 und 12 fett), Schatten-Blockbreite (Gilly-Fall: mittig in 62/56 → Stift 8/5,
+            46 Spalten), bug005_sleep_time_after_migration (ACS3 B durch migrate_skin →
+            00:00:00, ACS5 → leer); Testfall 13 angepasst.
+            jam-skin-engine 118 Tests, Workspace 325. make ci grün.

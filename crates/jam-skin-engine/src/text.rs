@@ -269,11 +269,30 @@ impl FontMetrics {
         }
     }
 
-    /// Ganzzahlige ppem für Textmaß und Hinting: Geviertgröße auf ganze Pixel gerundet
-    /// (`skin-text.md` §5.1, Antwort 70 a). Tahoma 12 → 10, 15 → 12, 20 → 17. Die Strike-Wahl
-    /// (§6) rundet dagegen ab.
+    /// Ganzzahlige Pixelgröße ppem (`skin-text.md` §4 v0.9) für Strike-Wahl und Textmaß:
+    /// `Height` < 0 → |Height|; `Height` > 0 → die größte ganze Zahl p mit
+    /// round(p · (usWinAscent + usWinDescent) / unitsPerEm) ≤ Height (mindestens 1).
+    /// Tahoma: 10 → 8, 12 → 10, 15 → 12, 17 → 14, 20 → 16.
     pub fn ppem_for_height(&self, height: i32) -> u32 {
-        self.em_for_height(height).round().clamp(1.0, 65535.0) as u32
+        let height = if height == 0 {
+            DEFAULT_FONT_HEIGHT
+        } else {
+            height
+        };
+        if height < 0 {
+            return height.unsigned_abs().clamp(1, 65535);
+        }
+        let cell = (self.win_ascent + self.win_descent).max(1.0);
+        let fits = |p: u32| (p as f32 * cell / self.units_per_em).round() <= height as f32;
+        // Startwert aus em, dann nach oben bzw. unten korrigieren
+        let mut p = (self.em_for_height(height).floor() as u32).clamp(1, 65535);
+        while p < 65535 && fits(p + 1) {
+            p += 1;
+        }
+        while p > 1 && !fits(p) {
+            p -= 1;
+        }
+        p
     }
 
     /// Geviertgröße in Pixeln zu `Height` (§4): < 0 = em, > 0 = Zellenhöhe, 0 = Vorgabe.
@@ -432,6 +451,22 @@ pub struct Mask {
 }
 
 impl Mask {
+    /// Setzt die Abdeckung außerhalb der Spalten [lo, hi) (absolut) auf 0.
+    fn clip_columns(&mut self, lo: i32, hi: i32) {
+        let w = self.rect.w.max(0) as usize;
+        if w == 0 {
+            return;
+        }
+        for row in self.cov.chunks_mut(w) {
+            for (x, c) in row.iter_mut().enumerate() {
+                let ax = self.rect.x + x as i32;
+                if ax < lo || ax >= hi {
+                    *c = 0.0;
+                }
+            }
+        }
+    }
+
     fn new(rect: Rect) -> Mask {
         let n = (rect.w.max(0) as usize) * (rect.h.max(0) as usize);
         Mask {
@@ -622,13 +657,15 @@ pub fn layout_text(
     let hmtx_advance = |g: ttf_parser::GlyphId| {
         (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
     };
-    // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = abgerundete Geviertgröße, Bittiefe 1.
+    // Ganzzahlige Pixelgröße für Strike und Textmaß (§4 v0.9)
+    let ppem = fm.ppem_for_height(style.height);
+    // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = ppem (§4 v0.9), Bittiefe 1.
     // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
     // ohne Strike-Eintrag rücken nach `hmtx` vor (Rückfrage 64 a). Nicht bei künstlich fett
     // oder kursiv (Rückfrage 64 b).
     let bitmap_glyphs: Option<Vec<Option<sbit::BitGlyph>>> =
         (style.bitmaps && !m.synthetic_bold && !m.synthetic_italic && (1.0..256.0).contains(&em))
-            .then(|| sbit::Strike::find(&face, em.floor() as u16))
+            .then(|| sbit::Strike::find(&face, ppem.min(u32::from(u16::MAX)) as u16))
             .flatten()
             .and_then(|st| {
                 text.chars()
@@ -659,7 +696,6 @@ pub fn layout_text(
     let width: i32 = glyphs.iter().map(|g| g.1).sum();
     // Textmaß M (§5.1 v0.8): Summe der gehinteten Outline-Vorschübe + k; k aus ppem und
     // Stärke. Ausgerichtet wird nach M, gezeichnet nur in [Stift, Stift + M).
-    let ppem = fm.ppem_for_height(style.height);
     let gids: Vec<u16> = glyphs.iter().filter_map(|g| g.0.map(|g| g.0)).collect();
     let hinted = hint::hinted_advances(&m.file.data, m.file.index, ppem, &gids);
     let measured: i32 = gids
@@ -808,22 +844,15 @@ pub fn layout_text(
         });
         line(p, t);
     }
-    // Beschnitt auf die Spalten [Stift, Stift + M) (§5.1), vor dem Schatten (Rückfrage 70 c)
-    {
-        let w = mrect.w as usize;
-        for row in mask.cov.chunks_mut(w) {
-            for (x, c) in row.iter_mut().enumerate() {
-                let ax = mrect.x + x as i32;
-                if ax < x0 || ax >= x0 + measure {
-                    *c = 0.0;
-                }
-            }
-        }
-    }
-    // Schatten aus der (nur auf M beschnittenen) Abdeckung
-    let shadow = style
-        .shadow
-        .map(|sh| (shadow_mask(&mask, &sh, &shadow_clip), sh.color));
+    // Beschnitt auf den Block aus Text und Schatten, Breite M + Schattenerweiterung
+    // (§5.1 v0.8/v0.9: [Stift, Stift + M), mit `ShadowColor` M + 1); Text und Schatten
+    let (cut_lo, cut_hi) = (x0 - ext_l, x0 + measure + ext_r);
+    mask.clip_columns(cut_lo, cut_hi);
+    let shadow = style.shadow.map(|sh| {
+        let mut sm = shadow_mask(&mask, &sh, &shadow_clip);
+        sm.clip_columns(cut_lo, cut_hi);
+        (sm, sh.color)
+    });
     mask.clip_to(&rect);
     Some(TextLayout {
         mask,

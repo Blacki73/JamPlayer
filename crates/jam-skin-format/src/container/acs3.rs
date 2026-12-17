@@ -107,6 +107,7 @@ pub(super) fn read(data: &[u8], format: ContainerFormat) -> Result<LoadedSkin> {
         skin: Skin {
             format,
             compatibility_mode: super::compatibility_mode_of(format),
+            source_format: None,
             info,
             resources,
         },

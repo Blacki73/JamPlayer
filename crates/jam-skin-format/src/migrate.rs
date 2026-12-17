@@ -227,6 +227,8 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
         skin: Skin {
             format: ContainerFormat::Acs5,
             compatibility_mode: Some(stage),
+            // Ursprungsformat durchreichen (BUG-005)
+            source_format: Some(skin.source_format.unwrap_or(skin.format)),
             info: skin.info.clone(),
             resources: out,
         },

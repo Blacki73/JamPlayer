@@ -13,6 +13,7 @@ use jam_skin_format::image::{
     write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels,
     SkinImage, StretchMode,
 };
+use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::xml::{write_sxml, Element};
 use jam_skin_format::{Resource, ResourceKind, Skin};
 
@@ -1625,10 +1626,14 @@ fn case13_embedded_bitmaps() {
         "{dump}"
     );
 
+    // positive Höhe: ppem nach §4 v0.9 (Zelle/em = 13/11,6): Höhe 12 → ppem 11 (Strike),
+    // Höhe 13 → ppem 12 (round(12 · 1,1207) = 13 ≤ 13), also kein Strike
+    let (_, _, t12p) = run("12");
+    assert!(t12p.bitmap);
+    assert_bitmap(&t12p, &H11, 1, 8, 8);
     let (_, _, t13) = run("13");
     assert!((t13.em - 11.6).abs() < 0.01, "{}", t13.em);
-    assert!(t13.bitmap);
-    assert_bitmap(&t13, &H11, 1, 8, 8);
+    assert!(!t13.bitmap);
 
     let (f12, _, t12) = run("-12");
     assert!(!t12.bitmap);
@@ -1997,4 +2002,100 @@ fn case18_rest_text_supplements() {
         sleep(Some(ContainerFormat::Acs3B)).as_deref(),
         Some("00:00:00")
     );
+}
+
+/// BUG-005: Ein ACS3-Skin (Variante B) durch `migrate_skin` behält sein Ursprungsformat;
+/// `prvSleepTime.Time` zeigt danach weiter `00:00:00` (`skin-text.md` §1.2 v0.8).
+#[test]
+fn bug005_sleep_time_after_migration() {
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 20),
+        vec![display_binding("prvSleepTime", "Time")],
+    )]);
+    let mut s = skin(doc, vec![], vec![]);
+    s.format = ContainerFormat::Acs3B;
+    s.compatibility_mode = Some(2);
+    let m = migrate_skin(&s).unwrap().skin;
+    assert_eq!(m.format, ContainerFormat::Acs5);
+    assert_eq!(m.source_format, Some(ContainerFormat::Acs3B));
+    let (f, _) = load(&m, (200, 20));
+    assert_eq!(f.text_of(node(&f, "T")).as_deref(), Some("00:00:00"));
+    // ein nativer ACS5-Skin durch die Umwandlung: unverändert, leer
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 20),
+        vec![display_binding("prvSleepTime", "Time")],
+    )]);
+    let m = migrate_skin(&skin(doc, vec![], vec![])).unwrap().skin;
+    assert_eq!(m.source_format, None);
+    let (f, _) = load(&m, (200, 20));
+    assert_eq!(f.text_of(node(&f, "T")), None);
+}
+
+/// §4 v0.9: ppem bei positiver Höhe, Tabelle für Tahoma und Tahoma Bold (Height 9 … 20).
+#[test]
+fn ppem_for_positive_height_table() {
+    if !fonts_present(&[TAHOMA, TAHOMA_BOLD]) {
+        return;
+    }
+    let table = [
+        (9, 7),
+        (10, 8),
+        (11, 9),
+        (12, 10),
+        (13, 11),
+        (14, 12),
+        (15, 12),
+        (16, 13),
+        (17, 14),
+        (18, 15),
+        (19, 16),
+        (20, 16),
+    ];
+    for bold in [false, true] {
+        let m = FontDb::default().find("Tahoma", bold, false).unwrap();
+        let fm = text::metrics(&m).unwrap();
+        for (h, p) in table {
+            assert_eq!(fm.ppem_for_height(h), p, "Höhe {h}, fett {bold}");
+        }
+        assert_eq!(fm.ppem_for_height(-11), 11);
+        assert_eq!(fm.ppem_for_height(0), 11);
+    }
+    // Strike-Wahl folgt ppem: Tahoma 20 → Strike 16, Tahoma 12 fett → Strike 10
+    assert!(tahoma_line("20", "HH", false, "taLeftJustify", 200).bitmap);
+    assert!(tahoma_line("12", "00", true, "taLeftJustify", 200).bitmap);
+}
+
+/// §5.1 v0.9 mit `ShadowColor` (Schatten +1, +1): Block der Breite M + 1 wird ausgerichtet
+/// und beschnitten. Tahoma Bold Höhe 12 (ppem 10, M = 45) mittig in 62 bzw. 56: Stift 8 bzw.
+/// 5, sichtbar 46 Spalten (Text und Schatten zusammen).
+#[test]
+fn measure_with_short_form_shadow() {
+    if !fonts_present(&[TAHOMA_BOLD]) {
+        return;
+    }
+    for (w, pen) in [(62, 8), (56, 5)] {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, w, 30),
+            vec![
+                prop("Template", "00:00:00"),
+                prop("Font", "Tahoma,16777215,12,2").attr("ShadowColor", "0"),
+                prop("Alignment", "taCenter"),
+            ],
+        )]);
+        let (f, _) = load(&skin(doc, vec![], vec![]), (w as u32, 30));
+        let t = f.text_layout(node(&f, "T")).unwrap().1;
+        assert_eq!((t.measure, t.pen), (45, pen), "Breite {w}");
+        let text_ink = t.ink().unwrap();
+        let shadow_ink = t.shadow.as_ref().unwrap().0.ink().unwrap();
+        let lo = text_ink.x.min(shadow_ink.x);
+        let hi = text_ink.right().max(shadow_ink.right());
+        assert!(lo >= pen && hi <= pen + 46, "{text_ink:?} {shadow_ink:?}");
+        assert_eq!(hi - pen, 46, "{text_ink:?} {shadow_ink:?}");
+    }
 }

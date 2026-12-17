@@ -374,3 +374,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 72 | (a) Ja, gemeint ist der Standardweg von FreeType einschließlich des Wechsels zum automatischen Hinter bei Schriften ohne Hinting-Programme; deine Wahl `AutoFallback` mit Ziel Normal gilt. (b) Ja, ±3 ist in Ordnung. |
+
+## Rückfragen zu `skin-text.md` v0.9 (2026-12-17, Phase 5 Schritt 3k)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 73 | 2026-12-17 | `skin-text.md` §4/§5.1/§6 v0.9; `skin-text.md` §1.2 v0.8 mit `skin-migration.md` §4.6 (BUG-005) | (a) Gilt die ppem-Regel aus §4 auch für die Wahl der Glättung nach `gasp` (bisher em gerundet)? Für Tahoma Height 9…24 ergeben beide dieselbe Größe, für andere Schriften nicht unbedingt. (b) Schatten mit `mzClient` (ringsum) oder Size > 1: Ist die Blockbreite M + Erweiterung links + Erweiterung rechts (wie bei der Ausrichtung nach v0.6) und wird auch links beschnitten? (c) Ein umgewandelter ACS3-Skin, als ACS5-Datei gespeichert und neu geladen, trägt nur noch `CompatibilityMode` 2, nicht das Ursprungsformat. Soll `CompatibilityMode` 2 (oder 1) in einem ACS5-Skin ebenfalls als „ACS3“ für `prvSleepTime.Time` gelten? (d) Nach der Umwandlung heißt die Quelle `prvScheduler.Time`. Zeigt ein **nativer** ACS5-Skin mit `prvScheduler.Time` → `DisplayValue` ebenfalls leer (wie `prvSleepTime.Time`)? | (a) Nein, `gasp` bleibt bei gerundetem em. (b) Ja: Block [Stift − links, Stift + M + rechts), Text und Schatten werden darauf beschnitten. (c) Nein: nur das beim Laden bekannte Ursprungsformat (`Skin::source_format`) bzw. das Containerformat zählt. (d) Ja, leer; `00:00:00` nur bei ACS3-Ursprung (für beide Quellnamen). |

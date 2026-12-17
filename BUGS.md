@@ -96,3 +96,21 @@ Vorlage:
 - Tests: `case11_tile_areas_without_bit2`, `case11_margins_win_over_tile_areas`,
   `empty_tile_areas_stretch` (jam-skin-engine/tests/image_v16.rs); der Regressionstest
   `bug004_empty_two_frame_texture_draws_nothing` bleibt.
+
+## BUG-005: Gilly (ACS3) zeigt `prvSleepTime.Time` nicht
+- Status: behoben (Schritt 3k), Verifikation durch Spec-Team (Bildvergleich Gilly) ausstehend
+- Komponente(n): crates/jam-skin-format (Umwandlung `migrate_skin`), crates/jam-skin-engine
+  (Ruhezustand `RestState`)
+- Symptom: `MAIN_TextDisplay_SleepTime_OFF` in Gilly bleibt leer; AIMP zeigt `00:00:00`
+  (`skin-text.md` §1.2 v0.8: ACS3 → `00:00:00`).
+- Ursache (zwei Teile):
+  1. `migrate_skin` liefert einen ACS5-Skin (`format = Acs5`); `RestState::for_format` sah
+     damit nicht mehr, dass der Skin aus ACS3 stammt.
+  2. Die Umwandlung benennt die Binding-Quelle `prvSleepTime` in `prvScheduler` um
+     (`skin-migration.md` §4.6). Der Ruhewert war nur für `prvSleepTime.Time` eingetragen.
+- Lösung: neues Feld `Skin::source_format` (Ursprungsformat vor der Umwandlung, von
+  `migrate_skin` gesetzt, nicht in Dateien geschrieben); `RestState::for_skin` nutzt es,
+  `Form::load` ruft `for_skin`. Bei ACS3-Ursprung zeigen `prvSleepTime.Time` und
+  `prvScheduler.Time` als Textwert `00:00:00`.
+- Test: `bug005_sleep_time_after_migration` (jam-skin-engine/tests/text.rs): synthetischer
+  ACS3-B-Skin durch `migrate_skin` → `00:00:00`; nativer ACS5-Skin → leer.

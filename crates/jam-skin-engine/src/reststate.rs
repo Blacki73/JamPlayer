@@ -158,6 +158,12 @@ impl Default for RestState {
 }
 
 impl RestState {
+    /// Ruhezustand für einen Skin (`skin-text.md` §1.2 v0.8): maßgeblich ist das
+    /// Ursprungsformat vor einer Umwandlung (`Skin::source_format`, BUG-005), sonst `format`.
+    pub fn for_skin(skin: &jam_skin_format::Skin) -> Self {
+        Self::for_format(&skin.source_format.unwrap_or(skin.format))
+    }
+
     /// Ruhezustand für einen Skin im Containerformat `format` (`skin-text.md` §1.2 v0.8):
     /// in ACS3 zeigt `prvSleepTime.Time` `00:00:00`, sonst bleibt es leer
     /// [UNBESTÄTIGT für ACS4].
@@ -165,11 +171,11 @@ impl RestState {
         use jam_skin_format::container::ContainerFormat as F;
         let mut r = RestState::default();
         if matches!(format, F::Acs3A | F::Acs3B) {
-            r.set_display(
-                "prvSleepTime",
-                "Time",
-                TextValue::Time { ms: 0, days: false },
-            );
+            // Die Umwandlung benennt die Quelle in `prvScheduler` um (`skin-migration.md`
+            // §4.6); beide Namen zeigen den Ruhewert (BUG-005)
+            for source in ["prvSleepTime", "prvScheduler"] {
+                r.set_display(source, "Time", TextValue::Time { ms: 0, days: false });
+            }
         }
         r
     }
