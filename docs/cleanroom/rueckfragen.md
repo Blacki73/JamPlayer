@@ -507,6 +507,7 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 102 | Wie umgesetzt [UNBESTÄTIGT]. |
 | 103 | Wie umgesetzt: die ganze Kontur bei ppem [UNBESTÄTIGT]; Prüfung über den Bildvergleich. |
+
 ## Rückfragen zu `skin-list-controls.md` v0.5 §3.5 (2026-12-17, Phase 5 Schritt 3t)
 
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
