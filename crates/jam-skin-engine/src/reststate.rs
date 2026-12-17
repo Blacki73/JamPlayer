@@ -37,6 +37,14 @@ pub trait PinSource: Debug + Send + Sync {
     }
 }
 
+/// Aktions-Schnittstelle des Players: führt eine Aktion (`ac…`) aus, z. B. nach `Execute` in
+/// einem Skript (`skin-script-runtime.md` §3.1) oder einem Klick auf ein Element mit
+/// `Action`-Binding. Liefert, ob die Aktion ausgeführt wurde.
+pub trait ActionHandler: Debug + Send + Sync {
+    /// Aktion `name` ausführen.
+    fn execute(&self, name: &str) -> bool;
+}
+
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
 /// maximiert, Maus nicht über dem Fenster. Schlüssel ohne Beachtung der Groß-/Kleinschreibung.
 #[derive(Debug, Clone, PartialEq)]

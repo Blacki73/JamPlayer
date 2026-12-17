@@ -52,6 +52,10 @@ pub enum Obj {
     Link(usize, usize),
     /// Typname als Wert (für `TASEBindings.Create`).
     Type(String),
+    /// Verknüpfungen eines Host-Objekts (`Obj.Get('Bindings')`, runtime §3.2).
+    HostBindings(HostRef),
+    /// Verknüpfung eines Host-Objekts: Besitzer und Eingang (`TargetPin`).
+    HostLink(HostRef, String),
 }
 
 /// Wert (`Variant`).

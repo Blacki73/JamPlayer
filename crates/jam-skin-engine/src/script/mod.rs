@@ -45,6 +45,34 @@ pub trait ScriptHost {
     fn config_get(&mut self, key: &str) -> Option<Value>;
     /// `ConfigSet`.
     fn config_set(&mut self, key: &str, value: Value);
+    /// Methode der Verknüpfungen eines Host-Objekts (`LinkAdd`, `LinkFind`, `LinkDelete`,
+    /// `GetDataAs…`, `ExecuteAction`; runtime §3.2). `LinkAdd`/`LinkFind` liefern
+    /// [`Obj::HostLink`] bzw. `nil`.
+    fn bindings_call(
+        &mut self,
+        owner: &HostRef,
+        method: &str,
+        _args: &[Value],
+    ) -> Result<Value, String> {
+        Err(format!(
+            "„{}“: Bindings.{method} nicht unterstützt",
+            owner.name
+        ))
+    }
+    /// Eigenschaft einer Verknüpfung eines Host-Objekts lesen (runtime §3.3).
+    fn link_get(&mut self, owner: &HostRef, pin: &str, prop: &str) -> Result<Value, String> {
+        Err(format!("„{}“.{pin}: {prop} nicht lesbar", owner.name))
+    }
+    /// Eigenschaft einer Verknüpfung eines Host-Objekts setzen (runtime §3.3).
+    fn link_set(
+        &mut self,
+        owner: &HostRef,
+        pin: &str,
+        prop: &str,
+        _value: &Value,
+    ) -> Result<(), String> {
+        Err(format!("„{}“.{pin}: {prop} nicht setzbar", owner.name))
+    }
     /// Protokoll (`OutputDebugString`, Hinweise).
     fn log(&mut self, message: &str);
     /// Jetzt als `TDateTime`.

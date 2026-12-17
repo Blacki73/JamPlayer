@@ -462,6 +462,12 @@ impl<'p, 'h> Interp<'p, 'h> {
                 self.host.set(&h, name, &v).map_err(|m| err(m, pos))
             }
             Value::Obj(Obj::Link(s, k)) => builtins::link_set(self, *s, *k, name, &v, pos),
+            Value::Obj(Obj::HostLink(h, pin)) => {
+                let (h, pin) = (h.clone(), pin.clone());
+                self.host
+                    .link_set(&h, &pin, name, &v)
+                    .map_err(|m| err(m, pos))
+            }
             Value::Nil => fail(format!("Zugriff auf nil („{name}“)"), pos),
             other => fail(
                 format!("{} hat keine Eigenschaft „{name}“", other.type_name()),
@@ -748,6 +754,36 @@ impl<'p, 'h> Interp<'p, 'h> {
                         Ok(Value::Nil)
                     }
                     ("free", []) => Ok(Value::Nil),
+                    _ => fail(format!("Verknüpfung: unbekannt „{}“", p.name), pos),
+                }
+            }
+            Value::Obj(Obj::HostBindings(h)) => {
+                let args = self.eval_args(&p.args)?;
+                if name == "free" {
+                    return Ok(Value::Nil);
+                }
+                self.host
+                    .bindings_call(&h, &p.name, &args)
+                    .map_err(|m| err(m, pos))
+            }
+            Value::Obj(Obj::HostLink(h, pin)) => {
+                let args = self.eval_args(&p.args)?;
+                match (name.as_str(), args.as_slice()) {
+                    ("get", [prop]) => self
+                        .host
+                        .link_get(&h, &pin, &prop.to_text())
+                        .map_err(|m| err(m, pos)),
+                    ("set", [prop, v]) => {
+                        self.host
+                            .link_set(&h, &pin, &prop.to_text(), v)
+                            .map_err(|m| err(m, pos))?;
+                        Ok(Value::Nil)
+                    }
+                    ("free", []) => Ok(Value::Nil),
+                    (_, []) => self
+                        .host
+                        .link_get(&h, &pin, &p.name)
+                        .map_err(|m| err(m, pos)),
                     _ => fail(format!("Verknüpfung: unbekannt „{}“", p.name), pos),
                 }
             }

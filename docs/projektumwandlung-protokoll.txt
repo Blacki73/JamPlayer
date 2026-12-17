@@ -2143,3 +2143,37 @@ Zählerskripte) 0,000 %. In T-SC2/-SC3 fand FindObject den Provider statt der gl
 Textanzeige. JAMTEST-SC2/-SC7: AIMP löst Element vor Provider auf (FindObject und Binding);
 Providernamen N1/N2 werden nicht aufgelöst (vermutlich intern, nicht nachgebildet). Rückfragen
 75–80 beantwortet.
+
+2026-12-17 · Phase 5 Schritt 3o (Namensauflösung, Skript-Interpreter Teil 2; skin-script-runtime.md v0.4) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl26 (Basis ab05348).
+Inhalt:     - Namensauflösung v0.4 §2.1: Ein Element des Formulars verdeckt einen gleichnamigen
+              Provider, bei FindObject und bei Binding-Quellen (auch Provider-Eingänge und
+              DisplayValue). Prüffall K1 (Anzeige) / K1 (Zähler) als Test.
+            - Get('Bindings') an Elementen: TASEBindings mit LinkAdd (1 oder 3 Argumente),
+              LinkFind, LinkDelete, GetDataAs*, ExecuteAction; TASEBindingLink Get/Set auf
+              Source/SourcePin/TargetPin/Expression/TextFormat. Änderungen schreiben die
+              Eigenschaft Bindings des Elements und übersetzen sie neu.
+            - BeginUpdate/EndUpdate mit Wirkung: ohne sie wird nach jedem Set neu berechnet
+              (Bindings und Layout des Formulars, Get liefert den neuen Stand); dazwischen erst
+              beim letzten EndUpdate bzw. am Ende des Aufrufs.
+            - ConfigGet/ConfigSet mit Datei $XDG_CONFIG_HOME/jamplayer/skins/<Skin>.ini (Name
+              aus dem Info-Block, sonst nur im Speicher); Format [Config] Schlüssel=Typ:Wert;
+              Form::set_config_path/config_path, skin_config_path.
+            - Eingabeereignisse: Form::fire_event(Element, Ereignis, Argumente), click (OnClick,
+              dann Action-Binding), mouse_down/mouse_up (OnMouseDown/OnMouseUp mit X, Y,
+              Button; MouseButton). Ziel: Skriptressource oder ScriptableEventHandler.
+            - Aktionen: Trait ActionHandler, Form::set_action_handler/execute_action; Execute an
+              Aktionen und ExecuteAction gehen dorthin, Protokoll im Skriptprotokoll.
+            - ScriptableVisualizationHandler: Form::run_visualization(VisData).
+            - Dock/Undock (§7.12): Form::dock/undock/undocked_form_names und aus Skripten
+              (FindObject('F2').Undock, Set('Docked', …)); Dock-Bereich danach leer bzw. wieder
+              belegt, Docked-Pin folgt. ApplySkin und Auswahldialoge bleiben protokolliert.
+Abweichung: keine; Übergangslösungen in Rückfragen 81–87.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/form/script_host.rs,
+            src/form/script_config.rs neu, src/script/{interp,mod,value}.rs, src/reststate.rs,
+            src/lib.rs, tests/script_v04.rs neu), rueckfragen.md (81–87), Protokoll.
+Tests:      tests/script_v04.rs (+7): Namensauflösung K1, Element-Bindings aus Skripten,
+            BeginUpdate/EndUpdate, Konfigurationsdatei (zwei Ladevorgänge, Format,
+            Vorgabepfad), Ereignisse und Aktionen, Visualisierung, Undock/Dock; Unit-Tests
+            script_config (+2). jam-skin-engine 153 Tests, Workspace 360. make ci grün.

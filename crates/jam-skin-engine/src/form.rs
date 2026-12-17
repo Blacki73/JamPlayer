@@ -12,14 +12,18 @@ use crate::expr::ExprValue;
 use crate::props;
 use crate::providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
-use crate::reststate::{PinSource, RestState};
+use crate::reststate::{ActionHandler, PinSource, RestState};
 use crate::template::{self, TextValue};
 use crate::text::{
     self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
 };
 use crate::EngineError;
 
+mod script_config;
 mod script_host;
+
+pub use script_config::skin_config_path;
+pub use script_host::MouseButton;
 
 /// Art eines Objekts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -247,6 +251,12 @@ pub struct Form {
     text_enabled: bool,
     /// Skripte (`skin-script-runtime.md` §2.1): Programme, Zustand, Protokoll.
     scripts: script_host::ScriptState,
+    /// Abgedockte Formulare (Skript `Undock`, §7.12); `Dock` bettet sie wieder ein.
+    undocked: Vec<DockedForm>,
+    /// Wurzel-Rechteck des letzten Layouts (Neuberechnung nach Skriptänderungen).
+    last_root: Option<Rect>,
+    /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
+    actions: Option<Arc<dyn ActionHandler>>,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -389,6 +399,9 @@ impl Form {
             localization: Localization::from_skin(skin, schema.as_ref()),
             text_enabled: true,
             scripts: Default::default(),
+            undocked: Vec::new(),
+            last_root: None,
+            actions: None,
         };
         let layout = doc
             .roots
@@ -638,7 +651,7 @@ impl Form {
 
     /// Lässt sich die Quelle ohne andere Formulare auflösen?
     fn resolves_locally(&self, source: &str, pin: &str) -> bool {
-        self.providers.get(source).is_some()
+        self.skin_provider(source).is_some()
             || self.pin_source.builtin(source, pin).is_some()
             || self
                 .form_names
@@ -650,6 +663,15 @@ impl Form {
                     jam_skin_format::strip_extension(&d.form.name)
                         .eq_ignore_ascii_case(jam_skin_format::strip_extension(source))
                 }))
+    }
+
+    /// Provider des Skins für eine Quelle bzw. `FindObject`: Hat ein Element des Formulars
+    /// denselben Namen, gilt das Element (`skin-script-runtime.md` v0.4 §2.1), also `None`.
+    fn skin_provider(&self, name: &str) -> Option<&SkinProvider> {
+        if self.local_index(name).is_some() {
+            return None;
+        }
+        self.providers.get(name)
     }
 
     fn local_index(&self, source: &str) -> Option<usize> {
@@ -735,6 +757,116 @@ impl Form {
         self.refresh_bindings();
     }
 
+    /// Setzt die Aktions-Schnittstelle des Players (`Execute` an Aktionen aus Skripten und
+    /// Eingabeereignissen); gilt auch für eingebettete Formulare.
+    pub fn set_action_handler(&mut self, handler: Arc<dyn ActionHandler>) {
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_action_handler(handler.clone());
+        }
+        self.actions = Some(handler);
+    }
+
+    /// Führt die Aktion `name` aus (`ac…`): Protokoll, dann Weitergabe an die
+    /// Aktions-Schnittstelle. Liefert deren Ergebnis (`false` ohne Schnittstelle).
+    pub fn execute_action(&mut self, name: &str) -> bool {
+        let done = self.actions.as_ref().is_some_and(|a| a.execute(name));
+        let how = if self.actions.is_none() {
+            " (ohne Aktions-Schnittstelle)"
+        } else if done {
+            ""
+        } else {
+            " (nicht ausgeführt)"
+        };
+        self.scripts_log(format!("Aktion „{name}“ ausgeführt{how}"));
+        done
+    }
+
+    /// Bettet ein abgedocktes Formular wieder in seinen Dock-Bereich ein (Skript `Dock`,
+    /// `skin-layout.md` §7.12) und ordnet neu an. `false`, wenn es kein abgedocktes Formular
+    /// dieses Namens gibt.
+    pub fn dock(&mut self, form: &str) -> bool {
+        let ok = self.dock_only(form);
+        if ok {
+            self.relayout();
+        }
+        ok
+    }
+
+    fn dock_only(&mut self, form: &str) -> bool {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let Some(k) = self
+            .undocked
+            .iter()
+            .position(|d| stem(&d.form.name) == stem(form))
+        else {
+            return false;
+        };
+        let mut d = self.undocked.remove(k);
+        d.form.embedded = true;
+        self.docked.push(d);
+        self.docked.sort_by_key(|d| d.node);
+        true
+    }
+
+    /// Löst ein eingebettetes Formular aus seinem Dock-Bereich (Skript `Undock`, §7.12): Der
+    /// Bereich ist danach leer (Wunschgröße wieder `SizeMinimal`), `<Formular>.Docked` und
+    /// `.Visible` gelten nicht mehr als 1. Danach wird neu angeordnet. `false`, wenn das
+    /// Formular nicht eingebettet ist.
+    pub fn undock(&mut self, form: &str) -> bool {
+        let ok = self.undock_only(form);
+        if ok {
+            self.relayout();
+        }
+        ok
+    }
+
+    fn undock_only(&mut self, form: &str) -> bool {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let Some(k) = self
+            .docked
+            .iter()
+            .position(|d| stem(&d.form.name) == stem(form))
+        else {
+            return false;
+        };
+        let mut d = self.docked.remove(k);
+        d.form.embedded = false;
+        self.undocked.push(d);
+        true
+    }
+
+    /// Namen der abgedockten Formulare.
+    pub fn undocked_form_names(&self) -> Vec<&str> {
+        self.undocked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// Bindings und Layout neu berechnen (nach Änderungen durch Skripte oder Ereignisse), mit
+    /// dem Wurzel-Rechteck des letzten Layouts; ohne Layout nur die Bindings.
+    fn relayout(&mut self) {
+        match self.last_root {
+            Some(root) => self.layout_in(root),
+            None => self.refresh_bindings(),
+        }
+    }
+
+    /// Bindings und Layout dieses Formulars neu berechnen, ohne Skripte und ohne eingebettete
+    /// Formulare (Neuberechnung nach `Set`, bzw. nach `EndUpdate`).
+    fn recompute(&mut self) {
+        self.refresh_bindings();
+        let Some(root) = self.last_root else {
+            return;
+        };
+        for _ in 0..MAX_LAYOUT_PASSES {
+            self.layout_node(0, root);
+            let mut changed = self.apply_auto_hide();
+            changed |= self.update_visibility();
+            if !changed {
+                break;
+            }
+        }
+        self.layout_node(0, root);
+    }
+
     /// Eingebaute Quellen.
     pub fn pin_source(&self) -> &Arc<dyn PinSource> {
         &self.pin_source
@@ -744,7 +876,7 @@ impl Form {
     /// des Formulars (`Visibility` aus der Engine, §7.5; sonst [`PinSource::object_pin`])
     /// [UNBESTÄTIGT, Rückfragen 48 und 50: Vorrang bei Namensgleichheit].
     fn source_value(&self, source: &str, pin: &str, snapshot: &[bool]) -> Option<ExprValue> {
-        if let Some(p) = self.providers.get(source) {
+        if let Some(p) = self.skin_provider(source) {
             if let Some(v) = self.provider_output(p, pin, snapshot, 0) {
                 return Some(v);
             }
@@ -825,7 +957,7 @@ impl Form {
             None if text_inputs => Some(ExprValue::Text(String::new())),
             None => Some(ExprValue::Int(0)),
             Some(b) => {
-                let v = match self.providers.get(&b.source) {
+                let v = match self.skin_provider(&b.source) {
                     Some(q) => self
                         .provider_output(q, &b.source_pin, snapshot, depth + 1)
                         .or_else(|| {
@@ -1515,6 +1647,7 @@ impl Form {
     /// Dock-Bereichs, §7.12), danach die eingebetteten Formulare.
     fn layout_in(&mut self, root: Rect) {
         let (w, h) = (root.w, root.h);
+        self.last_root = Some(root);
         self.refresh_bindings();
         let mut stable = false;
         for _ in 0..MAX_LAYOUT_PASSES {
@@ -1898,7 +2031,7 @@ impl Form {
                     return Some(template);
                 }
                 // Provider des Skins (§9.1 v0.12, z. B. Concatenator) vor den eingebauten
-                let from_provider = self.providers.get(&b.source).and_then(|p| {
+                let from_provider = self.skin_provider(&b.source).and_then(|p| {
                     let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
                     self.provider_output(p, &b.source_pin, &snapshot, 0)
                 });

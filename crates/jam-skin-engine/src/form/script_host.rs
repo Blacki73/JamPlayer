@@ -3,17 +3,20 @@
 //! über `Execute`, und die Verbindung zum Skin ([`ScriptHost`]).
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use jam_skin_format::script::{read_program, Program};
 use jam_skin_format::xml::Element;
 use jam_skin_format::{ResourceKind, Skin};
 
+use super::script_config::{skin_config_path, ConfigStore};
 use super::Form;
 use crate::expr::{ExprValue, Expression};
 use crate::props;
 use crate::providers::{Binding, ProviderState};
-use crate::script::{self, EntryArg, HostKind, HostRef, Limits, Value};
+use crate::script::{self, args_object, EntryArg, HostKind, HostRef, Limits, Obj, Value, VisData};
 use crate::template::{self, TextValue};
 
 /// Höchstzahl der Runden „Skripte ausführen → Bindings neu auswerten“ je Layout.
@@ -22,34 +25,6 @@ const MAX_SCRIPT_ROUNDS: usize = 8;
 const MAX_SCRIPT_NESTING: usize = 8;
 /// Startwert für `Random` (reproduzierbar; `Randomize` setzt ihn neu).
 const SCRIPT_SEED: u64 = 0x4A41_4D50_4C41_5952;
-
-/// Gespeicherter Konfigurationswert (`ConfigSet`, vorerst nur im Speicher).
-#[derive(Debug, Clone, PartialEq)]
-enum ConfigValue {
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Text(String),
-}
-
-impl ConfigValue {
-    fn of(v: &Value) -> ConfigValue {
-        match v {
-            Value::Bool(b) => ConfigValue::Bool(*b),
-            Value::Int(i) => ConfigValue::Int(*i),
-            Value::Float(f) => ConfigValue::Float(*f),
-            other => ConfigValue::Text(other.to_text()),
-        }
-    }
-    fn value(&self) -> Value {
-        match self {
-            ConfigValue::Bool(b) => Value::Bool(*b),
-            ConfigValue::Int(i) => Value::Int(*i),
-            ConfigValue::Float(f) => Value::Float(*f),
-            ConfigValue::Text(t) => Value::Str(t.clone()),
-        }
-    }
-}
 
 /// Skriptzustand eines Formulars.
 #[derive(Debug, Clone, Default)]
@@ -62,8 +37,8 @@ pub(super) struct ScriptState {
     counter_positions: HashMap<String, i64>,
     /// Protokoll (`OutputDebugString`, Aufrufe, Laufzeitfehler).
     log: Vec<String>,
-    /// `ConfigGet`/`ConfigSet` (Übergangslösung: im Speicher).
-    config: HashMap<String, ConfigValue>,
+    /// `ConfigGet`/`ConfigSet` (Datei je Skin, runtime offene Punkte Nr. 5).
+    config: ConfigStore,
     /// Zufallszustand.
     seed: u64,
 }
@@ -86,9 +61,18 @@ impl ScriptState {
             };
             programs.insert(stem(&r.name), p);
         }
+        // Datei je Skin; ohne Skinnamen (z. B. Testskins) nur im Speicher
+        let path = skin.info.as_ref().and_then(|i| {
+            skin_config_path(
+                &i.name,
+                std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+                std::env::var_os("HOME").as_deref(),
+            )
+        });
         ScriptState {
             programs,
             seed: SCRIPT_SEED,
+            config: ConfigStore::with_path(path),
             ..ScriptState::default()
         }
     }
@@ -145,6 +129,179 @@ impl Form {
         &self.scripts.log
     }
 
+    /// Eintrag im Skriptprotokoll.
+    pub(super) fn scripts_log(&mut self, msg: String) {
+        self.scripts.log.push(msg);
+    }
+
+    /// Datei für `ConfigGet`/`ConfigSet` setzen (`None` = nur im Speicher). Vorgabe beim Laden:
+    /// [`crate::skin_config_path`] mit dem Namen des Skins, ohne Namen nur im Speicher.
+    /// Bereits gelesene Werte werden verworfen.
+    pub fn set_config_path(&mut self, path: Option<PathBuf>) {
+        self.scripts.config = ConfigStore::with_path(path);
+    }
+
+    /// Datei für `ConfigGet`/`ConfigSet`, falls gesetzt.
+    pub fn config_path(&self) -> Option<&Path> {
+        self.scripts.config.path()
+    }
+
+    /// Eingabeereignis `event` (z. B. `Click`, `MouseDown`) an Element `element`: Das Skript in
+    /// der Eigenschaft `On<event>` läuft mit `Sender` = Element und `Arguments` (`nil` ohne
+    /// Argumente). Die Eigenschaft nennt eine Skriptressource oder einen
+    /// `ScriptableEventHandler` [UNBESTÄTIGT, Rückfrage 81]. Danach wird neu angeordnet.
+    /// Liefert, ob ein Skript lief; `Err`, wenn es das Element oder das genannte Skript nicht
+    /// gibt.
+    pub fn fire_event(
+        &mut self,
+        element: &str,
+        event: &str,
+        arguments: Vec<(String, Value)>,
+    ) -> Result<bool, String> {
+        let ran = self.run_element_event(element, event, arguments)?;
+        if ran {
+            self.relayout();
+        }
+        Ok(ran)
+    }
+
+    fn run_element_event(
+        &mut self,
+        element: &str,
+        event: &str,
+        arguments: Vec<(String, Value)>,
+    ) -> Result<bool, String> {
+        let k = self
+            .local_index(element)
+            .ok_or_else(|| format!("Element „{element}“ fehlt"))?;
+        let n = &self.nodes[k];
+        let name = n.name.clone().unwrap_or_default();
+        let Some(handler) = props::value(&n.properties, &format!("On{event}"))
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .map(str::to_owned)
+        else {
+            return Ok(false);
+        };
+        let sender = Value::Obj(Obj::Host(HostRef {
+            kind: HostKind::Element,
+            name: name.clone(),
+        }));
+        let args = if arguments.is_empty() {
+            Value::Nil
+        } else {
+            args_object(arguments)
+        };
+        if let Some(prog) = self.program(&handler) {
+            let label = format!("Skript „{handler}“ ({name}.On{event})");
+            self.run_program(
+                &prog,
+                &label,
+                sender.clone(),
+                vec![EntryArg::Value(sender), EntryArg::Value(args)],
+                0,
+            );
+            return Ok(true);
+        }
+        if self
+            .providers
+            .get(&handler)
+            .is_some_and(|p| p.class.eq_ignore_ascii_case("ScriptableEventHandler"))
+        {
+            self.run_event_handler_nested(&handler, sender, args, 0)?;
+            return Ok(true);
+        }
+        Err(format!("„{name}“.On{event}: Skript „{handler}“ fehlt"))
+    }
+
+    /// Klick auf Element `element`: `OnClick`-Skript ([`Form::fire_event`]) und die über
+    /// `TargetPin="Action"` gebundene Aktion ([`Form::execute_action`]), falls verfügbar.
+    /// Liefert, ob etwas ausgeführt wurde.
+    pub fn click(&mut self, element: &str) -> Result<bool, String> {
+        let k = self
+            .local_index(element)
+            .ok_or_else(|| format!("Element „{element}“ fehlt"))?;
+        let ran = self.run_element_event(element, "Click", Vec::new())?;
+        let action = self.nodes[k]
+            .bindings
+            .iter()
+            .rev()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.is_empty())
+            .map(|b| b.source.clone());
+        let mut acted = false;
+        if let Some(a) = action {
+            if self.nodes[k].available {
+                self.execute_action(&a);
+                acted = true;
+            }
+        }
+        if ran || acted {
+            self.relayout();
+        }
+        Ok(ran || acted)
+    }
+
+    /// Maustaste gedrückt über Element `element` an (`x`, `y`) relativ zum Element:
+    /// `OnMouseDown` mit `Arguments` `X`, `Y`, `Button` (runtime §2.1).
+    pub fn mouse_down(
+        &mut self,
+        element: &str,
+        x: i32,
+        y: i32,
+        button: MouseButton,
+    ) -> Result<bool, String> {
+        self.fire_event(element, "MouseDown", mouse_args(x, y, button))
+    }
+
+    /// Maustaste losgelassen: `OnMouseUp` wie [`Form::mouse_down`].
+    pub fn mouse_up(
+        &mut self,
+        element: &str,
+        x: i32,
+        y: i32,
+        button: MouseButton,
+    ) -> Result<bool, String> {
+        self.fire_event(element, "MouseUp", mouse_args(x, y, button))
+    }
+
+    /// Visualisierungsdaten an alle `ScriptableVisualizationHandler` (runtime §2, §3.4):
+    /// `Execute(Data)`. Liefert die Zahl der aufgerufenen Skripte; danach wird neu angeordnet,
+    /// falls ein Skript etwas geändert hat.
+    pub fn run_visualization(&mut self, data: VisData) -> usize {
+        let handlers: Vec<(String, String)> = self
+            .providers
+            .iter()
+            .filter(|p| {
+                p.class
+                    .eq_ignore_ascii_case("ScriptableVisualizationHandler")
+            })
+            .filter_map(|p| Some((p.name.clone(), p.script.clone()?)))
+            .collect();
+        let data = Value::Obj(Obj::Vis(Rc::new(data)));
+        let mut count = 0;
+        let mut dirty = false;
+        for (name, script) in handlers {
+            let Some(prog) = self.program(&script) else {
+                let msg = format!("Skript „{script}“ von „{name}“ fehlt oder ist fehlerhaft");
+                if !self.warnings.contains(&msg) {
+                    self.warnings.push(msg);
+                }
+                continue;
+            };
+            let owner = Value::Obj(Obj::Host(HostRef {
+                kind: HostKind::Provider,
+                name: name.clone(),
+            }));
+            let label = format!("Skript „{script}“ von „{name}“");
+            dirty |= self.run_program(&prog, &label, owner, vec![EntryArg::Value(data.clone())], 0);
+            count += 1;
+        }
+        if dirty {
+            self.relayout();
+        }
+        count
+    }
+
     /// Führt die Skripte des Ruhezustands aus (runtime §2.1): beim ersten Mal das
     /// Formularskript, danach die Skripte der `ScriptableOperatorCounter`, deren Position sich
     /// geändert hat. Liefert, ob ein Skript etwas am Formular geändert hat.
@@ -199,6 +356,8 @@ impl Form {
             form: self,
             dirty: false,
             nesting,
+            update_depth: 0,
+            pending: false,
         };
         let r = script::run(
             p,
@@ -210,6 +369,10 @@ impl Form {
             Limits::default(),
         );
         let dirty = host.dirty;
+        if host.pending {
+            // BeginUpdate ohne EndUpdate: Neuberechnung am Ende des Aufrufs
+            host.form.recompute();
+        }
         self.scripts.seed = self
             .scripts
             .seed
@@ -301,8 +464,7 @@ impl Form {
     ) -> Result<(), String> {
         let changed = self.run_event_handler_nested(provider, sender, arguments, 0)?;
         if changed {
-            self.refresh_bindings();
-            let _ = self.run_scripts();
+            self.relayout();
         }
         Ok(())
     }
@@ -347,8 +509,70 @@ impl Form {
 /// Verbindung des Interpreters zum Formular.
 struct FormHost<'a> {
     form: &'a mut Form,
+    /// Das Skript hat etwas geändert.
     dirty: bool,
     nesting: usize,
+    /// Tiefe von `BeginUpdate` (runtime §3.1, verschachtelbar).
+    update_depth: u32,
+    /// Änderung während `BeginUpdate`, Neuberechnung bei `EndUpdate`.
+    pending: bool,
+}
+
+/// Maustaste (`Arguments.Get('Button')`, runtime §2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    /// `mbLeft`
+    Left,
+    /// `mbRight`
+    Right,
+    /// `mbMiddle` [UNBESTÄTIGT]
+    Middle,
+}
+
+impl MouseButton {
+    /// Name im Skript.
+    pub fn script_name(self) -> &'static str {
+        match self {
+            MouseButton::Left => "mbLeft",
+            MouseButton::Right => "mbRight",
+            MouseButton::Middle => "mbMiddle",
+        }
+    }
+}
+
+fn mouse_args(x: i32, y: i32, button: MouseButton) -> Vec<(String, Value)> {
+    vec![
+        ("X".into(), Value::Int(i64::from(x))),
+        ("Y".into(), Value::Int(i64::from(y))),
+        ("Button".into(), Value::str(button.script_name())),
+    ]
+}
+
+/// Setzt ein Attribut (Name ohne Beachtung der Groß-/Kleinschreibung).
+fn set_attr(el: &mut Element, name: &str, value: &str) {
+    el.attributes.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+    el.attributes.push((name.to_owned(), value.to_owned()));
+}
+
+fn get_attr_ci<'a>(el: &'a Element, name: &str) -> Option<&'a str> {
+    el.attributes
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+/// Name einer Verknüpfungseigenschaft (runtime §3.3) als Attributname.
+fn link_attr(prop: &str) -> Result<&'static str, String> {
+    [
+        "Source",
+        "SourcePin",
+        "TargetPin",
+        "Expression",
+        "TextFormat",
+    ]
+    .into_iter()
+    .find(|a| a.eq_ignore_ascii_case(prop))
+    .ok_or_else(|| format!("Verknüpfung: unbekannte Eigenschaft „{prop}“"))
 }
 
 impl FormHost<'_> {
@@ -356,11 +580,71 @@ impl FormHost<'_> {
         self.form.scripts.log.push(msg);
     }
 
+    /// Das Skript hat etwas geändert: sofort neu berechnen, innerhalb von
+    /// `BeginUpdate`/`EndUpdate` erst am Ende (runtime §3.1).
+    fn changed(&mut self) {
+        self.dirty = true;
+        if self.update_depth == 0 {
+            self.form.recompute();
+        } else {
+            self.pending = true;
+        }
+    }
+
+    fn element_index(&self, name: &str) -> Result<usize, String> {
+        self.form
+            .local_index(name)
+            .ok_or_else(|| format!("Objekt „{name}“ fehlt"))
+    }
+
+    /// Verknüpfungen (`link`) unter der Eigenschaft `Bindings` von Element `k`.
+    fn links(&self, k: usize) -> Vec<Element> {
+        props::find(&self.form.nodes[k].properties, "Bindings")
+            .map(|b| b.children_named("link").cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Ändert die Verknüpfungen von Element `k` und übersetzt sie neu.
+    fn edit_links(&mut self, k: usize, f: impl FnOnce(&mut Vec<Element>)) {
+        let n = &mut self.form.nodes[k];
+        let label = n.name.clone().unwrap_or_else(|| n.class.clone());
+        let pos = n.properties.iter().position(|p| {
+            p.get_attr("name")
+                .is_some_and(|x| x.eq_ignore_ascii_case("Bindings"))
+        });
+        let pos = pos.unwrap_or_else(|| {
+            n.properties
+                .push(Element::new("property").attr("name", "Bindings"));
+            n.properties.len() - 1
+        });
+        f(&mut n.properties[pos].children);
+        let mut warnings = Vec::new();
+        n.bindings = Binding::parse_all(&n.properties, &label, &mut warnings);
+        for w in warnings {
+            if !self.form.warnings.contains(&w) {
+                self.form.warnings.push(w);
+            }
+        }
+        self.changed();
+    }
+
+    fn link_pos(links: &[Element], pin: &str) -> Option<usize> {
+        links.iter().rposition(|l| {
+            l.name == "link"
+                && get_attr_ci(l, "TargetPin").is_some_and(|t| t.trim().eq_ignore_ascii_case(pin))
+        })
+    }
+
     fn get_element(&self, k: usize, prop: &str) -> Result<Value, String> {
         let n = &self.form.nodes[k];
         let is = |x: &str| prop.eq_ignore_ascii_case(x);
         Ok(if is("Name") {
             Value::str(n.name.clone().unwrap_or_default())
+        } else if is("Bindings") {
+            Value::Obj(Obj::HostBindings(HostRef {
+                kind: HostKind::Element,
+                name: n.name.clone().unwrap_or_default(),
+            }))
         } else if is("Visible") {
             Value::Bool(n.visible)
         } else if is("Width") {
@@ -425,7 +709,7 @@ impl FormHost<'_> {
             };
             set_prop(&mut n.properties, prop, &text);
         }
-        self.dirty = true;
+        self.changed();
         Ok(())
     }
 
@@ -444,6 +728,12 @@ impl FormHost<'_> {
         }
         if is("Script") {
             return Ok(Value::str(p.script.clone().unwrap_or_default()));
+        }
+        if is("Bindings") {
+            // Verknüpfungen von Providern: Teil 3 [UNBESTÄTIGT, Rückfrage 82]
+            return Err(format!(
+                "„{name}“: Bindings von Providern nicht unterstützt"
+            ));
         }
         if let (true, ProviderState::Counter { module, .. }) = (is("Module"), &p.state) {
             return Ok(Value::Int(*module));
@@ -484,7 +774,7 @@ impl FormHost<'_> {
                         p.expression_source = src;
                         p.expression = None;
                         self.note(msg);
-                        self.dirty = true;
+                        self.changed();
                         return Ok(());
                     }
                 };
@@ -493,7 +783,7 @@ impl FormHost<'_> {
             ProviderState::Concatenator if is("Expression") => p.expression_source = v.to_text(),
             _ => return Err(format!("„{name}“: Eigenschaft „{prop}“ nicht setzbar")),
         }
-        self.dirty = true;
+        self.changed();
         Ok(())
     }
 
@@ -544,7 +834,7 @@ impl FormHost<'_> {
         };
         set_prop(&mut e.resource.children, name, &text);
         self.form.resources.set(e);
-        self.dirty = true;
+        self.changed();
         Ok(())
     }
 }
@@ -552,10 +842,11 @@ impl FormHost<'_> {
 impl script::ScriptHost for FormHost<'_> {
     fn find_object(&mut self, name: &str) -> Option<HostRef> {
         let f = &self.form;
-        let kind = if f.providers.get(name).is_some() {
-            HostKind::Provider
-        } else if f.local_index(name).is_some() {
+        // Element vor Provider bei gleichem Namen (runtime v0.4 §2.1)
+        let kind = if f.local_index(name).is_some() {
             HostKind::Element
+        } else if f.providers.get(name).is_some() {
+            HostKind::Provider
         } else if f.form_names.iter().any(|x| x.eq_ignore_ascii_case(name))
             || stem(&f.name) == stem(name)
         {
@@ -639,9 +930,13 @@ impl script::ScriptHost for FormHost<'_> {
             }
             HostKind::Provider => self.set_provider(&obj.name, prop, value),
             HostKind::Resource => self.resource_set(&obj.name, prop, value),
+            HostKind::Form if prop.eq_ignore_ascii_case("Docked") => {
+                let m = if value.to_bool()? { "Dock" } else { "Undock" };
+                self.call(obj, m, &[]).map(|_| ())
+            }
             HostKind::Form | HostKind::Action => {
-                // Formulareigenschaften (`Restriction`, `RegisterInMenu`, `Docked` …):
-                // protokollieren und ignorieren (Teil 1)
+                // übrige Formulareigenschaften (`Restriction`, `RegisterInMenu` …):
+                // protokollieren und ignorieren
                 self.note(format!(
                     "{}.Set('{prop}', {}) ignoriert",
                     obj.name,
@@ -655,7 +950,18 @@ impl script::ScriptHost for FormHost<'_> {
     fn call(&mut self, obj: &HostRef, method: &str, _args: &[Value]) -> Result<Value, String> {
         let m = method.to_ascii_lowercase();
         match (obj.kind, m.as_str()) {
-            (_, "beginupdate" | "endupdate" | "free") => Ok(Value::Nil),
+            (_, "beginupdate") => {
+                self.update_depth += 1;
+                Ok(Value::Nil)
+            }
+            (_, "endupdate") => {
+                self.update_depth = self.update_depth.saturating_sub(1);
+                if self.update_depth == 0 && std::mem::take(&mut self.pending) {
+                    self.form.recompute();
+                }
+                Ok(Value::Nil)
+            }
+            (_, "free") => Ok(Value::Nil),
             (HostKind::Provider, "execute") => {
                 let is_handler = self
                     .form
@@ -676,11 +982,23 @@ impl script::ScriptHost for FormHost<'_> {
                 Ok(Value::Nil)
             }
             (HostKind::Action, "execute") => {
-                self.note(format!("Aktion „{}“ ausgeführt (ohne Wirkung)", obj.name));
+                self.form.execute_action(&obj.name);
                 Ok(Value::Nil)
             }
             (HostKind::Form, "dock" | "undock") => {
-                self.note(format!("{}.{method} ignoriert", obj.name));
+                // eingebettete Formulare dieses Formulars (§7.12); das Formular selbst kennt
+                // seinen Dock-Bereich nicht [UNBESTÄTIGT, Rückfrage 83]
+                let done = if m == "dock" {
+                    self.form.dock_only(&obj.name)
+                } else {
+                    self.form.undock_only(&obj.name)
+                };
+                if done {
+                    self.note(format!("{}.{method}", obj.name));
+                    self.changed();
+                } else {
+                    self.note(format!("{}.{method}: ohne Wirkung", obj.name));
+                }
                 Ok(Value::Nil)
             }
             _ => Err(format!("„{}“ hat keine Methode „{method}“", obj.name)),
@@ -728,18 +1046,152 @@ impl script::ScriptHost for FormHost<'_> {
 
     fn end_update_resources(&mut self) {
         self.form.resources.end_update();
-        self.dirty = true;
+        self.changed();
     }
 
     fn config_get(&mut self, key: &str) -> Option<Value> {
-        self.form.scripts.config.get(key).map(ConfigValue::value)
+        let s = &mut self.form.scripts;
+        s.config.get(key, &mut s.log)
     }
 
     fn config_set(&mut self, key: &str, value: Value) {
-        self.form
-            .scripts
-            .config
-            .insert(key.to_owned(), ConfigValue::of(&value));
+        let s = &mut self.form.scripts;
+        s.config.set(key, &value, &mut s.log);
+    }
+
+    fn bindings_call(
+        &mut self,
+        owner: &HostRef,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, String> {
+        if owner.kind != HostKind::Element {
+            return Err(format!("„{}“: Bindings nicht unterstützt", owner.name));
+        }
+        let k = self.element_index(&owner.name)?;
+        let m = method.to_ascii_lowercase();
+        let link = |pin: String| Value::Obj(Obj::HostLink(owner.clone(), pin));
+        match (m.as_str(), args) {
+            ("linkadd", [pin]) => {
+                let pin = pin.to_text();
+                if Self::link_pos(&self.links(k), &pin).is_none() {
+                    let p = pin.clone();
+                    self.edit_links(k, |l| l.push(Element::new("link").attr("TargetPin", p)));
+                }
+                Ok(link(pin))
+            }
+            ("linkadd", [source, source_pin, pin]) => {
+                let pin = pin.to_text();
+                let (src, sp, p) = (source.to_text(), source_pin.to_text(), pin.clone());
+                self.edit_links(k, move |l| {
+                    let i = match Self::link_pos(l, &p) {
+                        Some(i) => i,
+                        None => {
+                            l.push(Element::new("link").attr("TargetPin", p.as_str()));
+                            l.len() - 1
+                        }
+                    };
+                    set_attr(&mut l[i], "Source", &src);
+                    set_attr(&mut l[i], "SourcePin", &sp);
+                });
+                Ok(link(pin))
+            }
+            ("linkfind", [pin]) => {
+                let pin = pin.to_text();
+                Ok(match Self::link_pos(&self.links(k), &pin) {
+                    Some(_) => link(pin),
+                    None => Value::Nil,
+                })
+            }
+            ("linkdelete", [pin]) => {
+                let pin = pin.to_text();
+                if Self::link_pos(&self.links(k), &pin).is_some() {
+                    self.edit_links(k, |l| {
+                        l.retain(|x| {
+                            !(x.name == "link"
+                                && get_attr_ci(x, "TargetPin")
+                                    .is_some_and(|t| t.trim().eq_ignore_ascii_case(&pin)))
+                        })
+                    });
+                }
+                Ok(Value::Nil)
+            }
+            ("getdataasboolean" | "getdataasinteger" | "getdataastext", [pin]) => {
+                let pin = pin.to_text();
+                let links = self.links(k);
+                let l = Self::link_pos(&links, &pin)
+                    .map(|i| links[i].clone())
+                    .ok_or_else(|| format!("„{}“: kein Eingang „{pin}“", owner.name))?;
+                let a = |n: &str| get_attr_ci(&l, n).unwrap_or_default().trim().to_owned();
+                let v = self.binding_value(
+                    &a("Source"),
+                    &a("SourcePin"),
+                    &a("Expression"),
+                    &a("TextFormat"),
+                )?;
+                Ok(match &m["getdataas".len()..] {
+                    "boolean" => Value::Bool(v.to_bool()?),
+                    "integer" => Value::Int(v.to_int()?),
+                    _ => Value::Str(v.to_text()),
+                })
+            }
+            ("executeaction", [pin]) => {
+                let pin = pin.to_text();
+                let links = self.links(k);
+                let source = Self::link_pos(&links, &pin)
+                    .and_then(|i| get_attr_ci(&links[i], "Source").map(|s| s.trim().to_owned()))
+                    .filter(|s| !s.is_empty());
+                match source {
+                    Some(s) => {
+                        self.form.execute_action(&s);
+                    }
+                    None => self.note(format!(
+                        "„{}“.ExecuteAction(„{pin}“): keine Verknüpfung",
+                        owner.name
+                    )),
+                }
+                Ok(Value::Nil)
+            }
+            _ => Err(format!("TASEBindings: unbekannt „{method}“")),
+        }
+    }
+
+    fn link_get(&mut self, owner: &HostRef, pin: &str, prop: &str) -> Result<Value, String> {
+        let k = self.element_index(&owner.name)?;
+        let attr = link_attr(prop)?;
+        let links = self.links(k);
+        let i = Self::link_pos(&links, pin)
+            .ok_or_else(|| format!("„{}“: Verknüpfung „{pin}“ gelöscht", owner.name))?;
+        Ok(Value::str(get_attr_ci(&links[i], attr).unwrap_or_default()))
+    }
+
+    fn link_set(
+        &mut self,
+        owner: &HostRef,
+        pin: &str,
+        prop: &str,
+        value: &Value,
+    ) -> Result<(), String> {
+        let k = self.element_index(&owner.name)?;
+        let attr = link_attr(prop)?;
+        let i = Self::link_pos(&self.links(k), pin)
+            .ok_or_else(|| format!("„{}“: Verknüpfung „{pin}“ gelöscht", owner.name))?;
+        let text = value.to_text();
+        self.edit_links(k, |l| {
+            // `l` enthält nur `link`-Kinder an denselben Stellen wie `links`, falls die
+            // Eigenschaft weitere Kinder hat, über die Position unter den `link`-Kindern
+            let mut seen = 0;
+            for el in l.iter_mut() {
+                if el.name == "link" {
+                    if seen == i {
+                        set_attr(el, attr, &text);
+                        break;
+                    }
+                    seen += 1;
+                }
+            }
+        });
+        Ok(())
     }
 
     fn log(&mut self, message: &str) {
