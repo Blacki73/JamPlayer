@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.14 (Entwurf; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-17 · Spec-Team · Version 0.15 (Entwurf; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -145,11 +145,31 @@ Waagerecht, für die Elternbreite W (senkrecht entsprechend mit O/U, o/u, H):
 
 ## 4. Zeichnen
 ### 4.1 Reihenfolge
-Ein Objekt wird so gezeichnet:
-1. Seine `Color`, falls gesetzt.
-2. Seine `Texture` bzw. `Skin` (§4.2).
-3. Seine Hintergrund-Kinder (in der Reihenfolge von §3).
-4. Seine Steuerelemente.
+**(v0.15, ersetzt die frühere Reihenfolge „Hintergrund, Hintergrund-Kinder, Steuerelemente“ je
+Objekt.)** Ein Formular wird in **zwei Durchgängen** über den ganzen Baum gezeichnet:
+1. **Hintergründe:** Für jedes Hintergrundobjekt (Layout-Element), Eltern vor Kindern, Kinder in
+   der Reihenfolge von §3:
+   - seine `Color`, falls gesetzt;
+   - seine `Texture` bzw. `Skin` (§4.2).
+2. **Steuerelemente:** Für jedes Hintergrundobjekt in derselben Reihenfolge (Eltern vor
+   Kindern) seine Steuerelemente (untereinander nach `ZOrder`, sonst Dokumentreihenfolge).
+   Steuerelemente eines Elternobjekts liegen damit **unter** den Steuerelementen seiner
+   Hintergrund-Kinder, aber **über** deren Hintergründen.
+
+Beobachtet (`JAMTEST-ZO`):
+- Container `Outer` mit einem Kind `Inner` (`laLeft`, gelb) und eigenen Steuerelementen
+  (`Panel` rot, `Animator` blau).
+- `Inner` hat ein `Panel` (grün).
+- AIMP zeigt Rot und Blau über Gelb, Grün über Rot und Blau.
+- Die Reihenfolge im Dokument (`items` vor `controls`) ändert daran nichts.
+
+Katalog: WMP12BetaX legt deckende `Animator`-Elemente des äußeren Containers über die Fläche der
+Registerkarten, Schnellsuche und Knöpfe in inneren Containern. AIMP zeigt die inneren
+Steuerelemente darüber.
+- Ein Steuerelement mit eigenen `controls` zeichnet diese direkt nach sich selbst
+  [UNBESTÄTIGT].
+- Eingedockte Formulare (§7.12) gelten als Hintergrund-Kinder des Dock-Bereichs
+  [UNBESTÄTIGT].
 
 Mit `ClipChildren` werden Kinder auf das eigene Rechteck beschnitten.
 

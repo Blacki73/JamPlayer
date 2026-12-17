@@ -2268,3 +2268,11 @@ Filterknöpfe, Zeilen, Gitter, waagerechte Bildlaufleiste), MLGroupingTree (Alph
 mit und ohne Texturen), Pins. Grundlage: eigene Test-Skins JAMTEST-ML bis -ML6 (eigenes
 Hauptformular mit Dock-Bereich, Bibliotheksframe mit kodierten Texturen), Referenzfotos
 Bliss 4K/M5, Vorgabe-Einstellungen Profile/AIMP.ini (als Daten).
+
+2026-12-17 · Schritt 3q gemergt; skin-layout v0.15, skin-list-controls v0.4 · Rolle Spec-Team
+3q (d53d91e) gemergt, make ci grün, 384 Tests. Bliss 4K 5,37 → 0,43 %, T-TC2 30 → 0,6 %.
+Vergleichsskript korrigiert: unsichtbare Elemente werden nicht mehr maskiert. Ohne Animator-
+Maske zeigt WMP12BetaX 7,4 %: Steuerelemente eines äußeren Containers liegen in AIMP unter den
+Steuerelementen innerer Container. Belegt mit eigenem Test-Skin JAMTEST-ZO → skin-layout v0.15
+§4.1 (zwei Durchgänge). skin-list-controls v0.4 §1.5: Reitertext nur auf die Karte beschnitten
+(Bliss 4K). Antworten 94–95.

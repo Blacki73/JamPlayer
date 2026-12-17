@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.3 (Entwurf; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.4 (Entwurf; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -144,6 +144,10 @@ Alles wird auf das Elementrechteck beschnitten.
     - B = 38: `Loca...`, `Book...`, `My C...`, `Podc...`.
   - Ob ein Leerzeichen am Ende von p entfernt wird, ist offen [UNBESTÄTIGT].
 - Gezeichnet wird nach `skin-text.md` §6 (eingebettete Bitmaps, Schatten der Schrift).
+- **Beschnitt (v0.4):** Der Text wird auf das **Kartenrechteck** (und das Element) beschnitten,
+  nicht auf das Textrechteck. Das Textrechteck bestimmt nur Lage und Kürzung.
+  - Beobachtet: Bliss 4K, Karte 35 hoch mit TextOffsets 16,16,16,16 (Textrechteck 3 hoch).
+    AIMP zeigt den Text ganz (Tinte 10 Zeilen hoch), senkrecht um das Textrechteck mittig.
 
 ## 2. SearchEdit
 
