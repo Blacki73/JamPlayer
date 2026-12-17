@@ -2068,3 +2068,10 @@ Schätzung Interpreter: AST (Program/Statement/Expr) liegt in jam-skin-format vo
             nach Änderungen) ca. 300 Zeilen; Tests ca. 600 Zeilen. Zusammen etwa 2,5–3 k Zeilen,
             2–3 Schritte im Umfang von 3c–3m. Risiko: offene Punkte der Runtime-Spec
             (Rückschreiben von State, Eigenschaftsnamen bei Get/Set, Fehlerverhalten).
+
+2026-12-17 · Schritt 3m gemergt; skin-script-runtime.md v0.3 · Rolle Spec-Team
+3m (773d264) gemergt, make ci grün, 331 Tests. M5: 17,9 → 2,275 %. Rest: Bibliothek/Playlist-Inhalte
+(Tabelle, Registerkarten, Suchfelder; Klassen maskiert oder nicht umgesetzt), Symbolschrift
+„Segoe Fluent Icons“ (AIMP zeigt in der Referenzumgebung Kästchen), fehlende Element-Pins.
+JAMTEST-SC3..SC5: State := 2 im Zählerskript ohne weiteren Aufruf; Anzeige an Zählerposition
+namensabhängig leer (ungeklärt, offen notiert). Rückfrage 74 beantwortet.
