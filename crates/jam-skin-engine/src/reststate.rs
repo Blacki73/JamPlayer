@@ -145,6 +145,8 @@ impl Default for RestState {
         r.set_named_form_pin("PlaylistFrame", "Visible", ExprValue::Int(1));
         // Docked: 0; die Engine setzt 1 für Formulare in sichtbaren Dock-Bereichen (v0.7)
         r.set_form_pin("Docked", zero.clone());
+        // Nachtmodus aus (`skin-data-providers.md` §9.1 v0.12, beobachtet)
+        r.set_form_pin("NightMode", zero.clone());
         // weder Fokus noch Maus
         r.set_object_pin("IsActive", zero);
         // eine Playlist, nichts zu blättern (v0.5); Registerleisten-Klassen [UNBESTÄTIGT,

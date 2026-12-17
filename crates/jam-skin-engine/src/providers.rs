@@ -1,9 +1,10 @@
 //! Provider des Skins (`skin/providers`) und Bindings (`skin-data-providers.md` v0.2,
 //! `skin-object-model.md` §6).
 //!
-//! Umgesetzt ist der Zähler `LogicalOperatorCounter` (§9). Weitere Provider kommen als neue
-//! Varianten von [`ProviderState`] hinzu; eingebaute Provider des Players (`prv…`, `ac…`) als
-//! weitere Quelle in [`SkinProviders::pin_value`].
+//! Umgesetzt sind der Zähler `LogicalOperatorCounter` (§9) und die Operator-Provider aus §9.1
+//! (v0.12). Die Ausgänge der Operatoren hängen von ihren Eingängen ab (Bindings auf
+//! `Value1`…`Value9`, `Switch`, `Position`, `Accessibility`); ausgewertet werden sie in
+//! [`crate::Form`], weil die Eingänge beliebige Quellen sein können.
 
 use jam_skin_format::xml::Element;
 
@@ -13,19 +14,30 @@ use crate::props;
 /// Zustand eines Providers des Skins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProviderState {
-    /// `LogicalOperatorCounter`: Zähler mit `module` Zuständen (§9).
+    /// `LogicalOperatorCounter` und `ScriptableOperatorCounter`: Zähler mit `module`
+    /// Zuständen (§9, §9.1).
     Counter {
         /// `Module` (mindestens 1)
         module: i64,
         /// `Position`
         position: i64,
     },
+    /// `LogicalOperatorCommutator`: `Expression` über `Value1`…`Value9` → `Result`.
+    Commutator,
+    /// `LogicalOperatorMultiplexer`: `Value<Switch>` → `Result`.
+    Multiplexer,
+    /// `LogicalOperatorDelayer`: Ruhewert `Value1` → `Result`.
+    Delayer,
+    /// `LogicalOperatorTimer`: `Data` = 1, solange `Accessibility` nicht 0 ist.
+    Timer,
+    /// `StringOperatorConcatenator` und `…Notificator`: Formatzeile → `Result` (Text).
+    Concatenator,
     /// Klasse noch nicht umgesetzt.
     Unsupported,
 }
 
 /// Ein Provider des Skins.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SkinProvider {
     /// `name`
     pub name: String,
@@ -33,10 +45,36 @@ pub struct SkinProvider {
     pub class: String,
     /// Zustand
     pub state: ProviderState,
+    /// Eingänge (`Bindings`, `TargetPin` = Eingangsname).
+    pub inputs: Vec<Binding>,
+    /// Eigenschaft `Expression` als Text (Commutator: Ausdruck, Concatenator: Formatzeile).
+    pub expression_source: String,
+    /// `Expression` übersetzt (nur Commutator).
+    pub expression: Option<Expression>,
+    /// Name der Skriptressource (`Script`, nur `ScriptableOperatorCounter`).
+    pub script: Option<String>,
+    /// Liegt in einem Zyklus von Providern (Eingang hängt über Provider von sich selbst ab);
+    /// liefert dann keinen Wert.
+    pub cyclic: bool,
+}
+
+impl SkinProvider {
+    /// Binding auf den Eingang `name`; das letzte gilt.
+    pub fn input(&self, name: &str) -> Option<&Binding> {
+        self.inputs
+            .iter()
+            .rev()
+            .find(|b| b.target_pin.eq_ignore_ascii_case(name))
+    }
+
+    /// Ist `ScriptableOperatorCounter`?
+    pub fn is_scriptable(&self) -> bool {
+        self.class.eq_ignore_ascii_case("ScriptableOperatorCounter")
+    }
 }
 
 /// Alle Provider des Skins.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SkinProviders {
     list: Vec<SkinProvider>,
 }
@@ -55,23 +93,112 @@ impl SkinProviders {
             };
             let class = p.get_attr("class").unwrap_or_default();
             let ps = props::properties(p);
-            let state = if class.eq_ignore_ascii_case("LogicalOperatorCounter") {
+            let is = |c: &str| class.eq_ignore_ascii_case(c);
+            let expression_source = props::value(&ps, "Expression")
+                .unwrap_or_default()
+                .to_owned();
+            let mut expression = None;
+            let state = if is("LogicalOperatorCounter") || is("ScriptableOperatorCounter") {
                 let int = |n: &str| props::value(&ps, n).and_then(props::parse_int);
                 let module = i64::from(int("Module").unwrap_or(1).max(1));
                 // Anfangswert = PositionDefault, Vorgabe 0 (§9); außerhalb des Bereichs
                 // modulo Module [UNBESTÄTIGT, Rückfrage 40]
                 let position = i64::from(int("PositionDefault").unwrap_or(0)).rem_euclid(module);
                 ProviderState::Counter { module, position }
+            } else if is("LogicalOperatorCommutator") {
+                match Expression::parse(expression_source.trim()) {
+                    Ok(e) => expression = Some(e),
+                    Err(e) => warnings.push(format!(
+                        "Provider „{name}“: Ausdruck „{expression_source}“ fehlerhaft ({e}), Ergebnis 0"
+                    )),
+                }
+                ProviderState::Commutator
+            } else if is("LogicalOperatorMultiplexer") {
+                ProviderState::Multiplexer
+            } else if is("LogicalOperatorDelayer") {
+                ProviderState::Delayer
+            } else if is("LogicalOperatorTimer") {
+                ProviderState::Timer
+            } else if is("StringOperatorConcatenator")
+                || is("StringOperatorConcatenatorNotificator")
+            {
+                ProviderState::Concatenator
             } else {
                 ProviderState::Unsupported
             };
+            let inputs = Binding::parse_all(&ps, name, warnings);
+            let script = props::value(&ps, "Script")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             list.push(SkinProvider {
                 name: name.to_owned(),
                 class: class.to_owned(),
                 state,
+                inputs,
+                expression_source,
+                expression,
+                script,
+                cyclic: false,
             });
         }
-        SkinProviders { list }
+        let mut providers = SkinProviders { list };
+        providers.mark_cycles(warnings);
+        providers
+    }
+
+    /// Markiert Provider, die über ihre Eingänge (an andere Provider gebunden) von sich selbst
+    /// abhängen, und warnt einmal je Zyklus.
+    fn mark_cycles(&mut self, warnings: &mut Vec<String>) {
+        let n = self.list.len();
+        let index = |name: &str| {
+            self.list
+                .iter()
+                .position(|p| p.name.eq_ignore_ascii_case(name))
+        };
+        let edges: Vec<Vec<usize>> = self
+            .list
+            .iter()
+            .map(|p| p.inputs.iter().filter_map(|b| index(&b.source)).collect())
+            .collect();
+        // erreichbar(a, b) per Tiefensuche; n ist klein (Provider eines Skins)
+        let reaches = |from: usize, to: usize| {
+            let mut seen = vec![false; n];
+            let mut stack = edges[from].clone();
+            while let Some(k) = stack.pop() {
+                if k == to {
+                    return true;
+                }
+                if !std::mem::replace(&mut seen[k], true) {
+                    stack.extend(edges[k].iter().copied());
+                }
+            }
+            false
+        };
+        let cyclic: Vec<bool> = (0..n).map(|k| reaches(k, k)).collect();
+        let mut reported = vec![false; n];
+        for k in 0..n {
+            if !cyclic[k] || reported[k] {
+                continue;
+            }
+            let members: Vec<usize> = (0..n)
+                .filter(|&j| cyclic[j] && (j == k || (reaches(k, j) && reaches(j, k))))
+                .collect();
+            for &j in &members {
+                reported[j] = true;
+            }
+            let names: Vec<&str> = members
+                .iter()
+                .map(|&j| self.list[j].name.as_str())
+                .collect();
+            warnings.push(format!(
+                "Provider im Zyklus ({}): keine Werte",
+                names.join(", ")
+            ));
+        }
+        for (p, c) in self.list.iter_mut().zip(cyclic) {
+            p.cyclic = c;
+        }
     }
 
     /// Provider nach Namen (ohne Beachtung der Groß-/Kleinschreibung).
@@ -90,13 +217,72 @@ impl SkinProviders {
         self.list.iter()
     }
 
-    /// Wert eines Pins (`Data: Integer`); `None`, wenn Quelle oder Pin noch nicht angeboten
-    /// werden.
+    /// Gespeicherte Position eines Zählers (ohne Binding auf `Position`); `None`, wenn Quelle
+    /// oder Pin nicht angeboten werden. Die Ausgänge aller Provider mit ihren Eingängen
+    /// liefert [`crate::Form`] über [`SkinProviders::output`].
     pub fn pin_value(&self, source: &str, pin: &str) -> Option<ExprValue> {
         let p = self.get(source)?;
         match p.state {
             ProviderState::Counter { position, .. } if pin.eq_ignore_ascii_case("Position") => {
                 Some(ExprValue::Int(position))
+            }
+            _ => None,
+        }
+    }
+
+    /// Ausgang eines Operator-Providers aus seinen Eingangswerten (§9.1, Ruhezustand).
+    /// `input(name)` liefert den Wert des Eingangs `name` (unbelegt: `Some(0)`), `None`, wenn
+    /// die gebundene Quelle nicht angeboten wird. `None` = Pin nicht angeboten.
+    pub fn output(
+        p: &SkinProvider,
+        pin: &str,
+        input: &mut dyn FnMut(&str) -> Option<ExprValue>,
+    ) -> Option<ExprValue> {
+        let is = |n: &str| pin.eq_ignore_ascii_case(n);
+        let values = |input: &mut dyn FnMut(&str) -> Option<ExprValue>| {
+            (1..=9)
+                .map(|k| input(&format!("Value{k}")))
+                .collect::<Option<Vec<_>>>()
+        };
+        match p.state {
+            ProviderState::Counter { module, position } if is("Position") => {
+                if p.is_scriptable() && p.input("Position").is_some() {
+                    // Binding auf `Position`: Wert der Quelle, modulo `Module`
+                    // [UNBESTÄTIGT, Rückfrage 74 a]
+                    Some(ExprValue::Int(
+                        input("Position")?.as_int().rem_euclid(module),
+                    ))
+                } else {
+                    Some(ExprValue::Int(position))
+                }
+            }
+            ProviderState::Commutator if is("Result") => {
+                let inputs = values(input)?;
+                Some(match &p.expression {
+                    Some(e) => {
+                        let mut ctx = ExprContext::with_value(inputs[0].clone());
+                        ctx.inputs = inputs;
+                        e.eval(&ctx)
+                    }
+                    None => ExprValue::Int(0),
+                })
+            }
+            ProviderState::Multiplexer if is("Result") => {
+                let k = input("Switch")?.as_int();
+                if (1..=9).contains(&k) {
+                    input(&format!("Value{k}"))
+                } else {
+                    Some(ExprValue::Int(0))
+                }
+            }
+            ProviderState::Delayer if is("Result") => input("Value1"),
+            ProviderState::Timer if is("Data") => {
+                let on = p.input("Accessibility").is_none() || input("Accessibility")?.is_true();
+                Some(ExprValue::Int(i64::from(on)))
+            }
+            ProviderState::Concatenator if is("Result") => {
+                let inputs = values(input)?;
+                Some(ExprValue::Text(concatenate(&p.expression_source, &inputs)))
             }
             _ => None,
         }
@@ -186,4 +372,21 @@ impl Binding {
             None => v,
         }
     }
+}
+
+/// Formatzeile des Concatenators (§9.1): `%TextValueN` → Text des Eingangs N, `%ValueN` → sein
+/// Zahlenwert. Längere Namen zuerst.
+pub fn concatenate(format: &str, inputs: &[ExprValue]) -> String {
+    let mut out = format.to_owned();
+    for (k, v) in inputs.iter().enumerate().rev() {
+        out = out.replace(&format!("%TextValue{}", k + 1), &v.to_string());
+    }
+    for (k, v) in inputs.iter().enumerate().rev() {
+        let num = match v {
+            ExprValue::Float(f) => f.to_string(),
+            other => other.as_int().to_string(),
+        };
+        out = out.replace(&format!("%Value{}", k + 1), &num);
+    }
+    out
 }

@@ -2031,3 +2031,40 @@ M5-Ursache: 17 Bindungsquellen nicht angeboten (10× ScriptableOperatorCounter.P
 4× LogicalOperatorCommutator.Result, 2× LogicalOperatorDelayer.Result) → Leisten des Layouts
 „Modern“ bleiben sichtbar. §9.1 nach den Hilfeseiten: ScriptableOperatorCounter, Commutator,
 Multiplexer, Delayer, Timer, Concatenator(+Notificator); Element-/Formular-Pins im Ruhezustand.
+
+2026-12-17 · Phase 5 Schritt 3m (skin-data-providers v0.12 §9.1, skin-script-runtime v0.2 §2.1) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl24 (Basis 59f7a16).
+Inhalt:     - Operator-Provider: ScriptableOperatorCounter (Zähler, Binding auf Position modulo
+              Module), LogicalOperatorCommutator (Expression über Value1…Value9; expr.rs kennt
+              jetzt die Variablen Value1…Value9), LogicalOperatorMultiplexer (Value<Switch>,
+              außerhalb 1…9 → 0), LogicalOperatorDelayer (Ruhewert Value1), LogicalOperatorTimer
+              (Data 1, 0 bei Accessibility 0), StringOperatorConcatenator(+Notificator)
+              (%TextValueN, %ValueN). Unbelegte Eingänge 0 bzw. leerer Text.
+            - Abhängigkeiten: Eingänge werden rekursiv aufgelöst (Abhängigkeitsreihenfolge);
+              Zyklen zwischen Providern werden beim Laden erkannt (Warnung „Provider im Zyklus
+              (…): keine Werte“), betroffene Provider liefern keinen Wert; Tiefe zusätzlich
+              begrenzt.
+            - Pins: AIMPMainForm.NightMode = 0 (Formular-Pin), Visibility/Visible/Docked/
+              IsActive wie bisher. Ruhetexte (skin-text §1.2) als Texteingänge; TextDisplay an
+              einem Provider-Ausgang zeigt diesen. Form::pin_value (öffentlich).
+            - Skripte: kein Interpreter. Gemeldet als Warnung „Skript … nicht ausgeführt“:
+              Formularskript (Skriptressource mit Formularnamen) einmal, Zählerskripte je
+              Positionswechsel beim Start (Vorgabe → 0 → Quellwert).
+            - Prüffall M5: nicht selbst geprüft – testdata/thirdparty/ ist für das
+              Implementierungs-Team gesperrt; Prüfung bitte durch das Spec-Team.
+Abweichung: keine; Übergangslösungen in Rückfrage 74.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/providers.rs, src/form.rs, src/expr.rs,
+            src/reststate.rs, tests/providers_v12.rs neu, tests/expressions.rs),
+            rueckfragen.md (74), Protokoll.
+Tests:      tests/providers_v12.rs (+5): Testfall 9, weitere Operatoren und Pins, Multiplexer
+            außerhalb, Ketten und Zyklen, gemeldete Skriptaufrufe; tests/expressions.rs (+1):
+            Value1…Value9. jam-skin-engine 124 Tests, Workspace 331. make ci grün.
+Schätzung Interpreter: AST (Program/Statement/Expr) liegt in jam-skin-format vor. Interpreter
+            (Werte, Gültigkeitsbereiche, var-Parameter, alle Anweisungen inkl. try/finally,
+            Ausdrücke) ca. 700–900 Zeilen; Laufzeit-API (TComponent Get/Set auf Elementen und
+            Providern, Bindings-Objekte, ~45 globale Funktionen aus runtime §4) ca. 800–1100
+            Zeilen; Anbindung an Form (Formularskript beim Laden, Zählerskripte, Neuauswertung
+            nach Änderungen) ca. 300 Zeilen; Tests ca. 600 Zeilen. Zusammen etwa 2,5–3 k Zeilen,
+            2–3 Schritte im Umfang von 3c–3m. Risiko: offene Punkte der Runtime-Spec
+            (Rückschreiben von State, Eigenschaftsnamen bei Get/Set, Fehlerverhalten).

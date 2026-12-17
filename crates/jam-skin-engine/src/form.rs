@@ -10,10 +10,10 @@ use jam_skin_format::{ResourceKind, Skin};
 
 use crate::expr::ExprValue;
 use crate::props;
-use crate::providers::{Binding, SkinProviders};
+use crate::providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
 use crate::reststate::{PinSource, RestState};
-use crate::template;
+use crate::template::{self, TextValue};
 use crate::text::{
     self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
 };
@@ -243,6 +243,10 @@ pub struct Form {
     localization: Localization,
     /// Text zeichnen (`skin-render --no-text` schaltet ab, `skin-text.md` §7 v0.3).
     text_enabled: bool,
+    /// Skriptaufrufe des Ruhezustands schon gemeldet (`skin-script-runtime.md` §2.1).
+    scripts_logged: bool,
+    /// Skriptressourcen (Namen), für das Formularskript.
+    script_names: Vec<String>,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -307,6 +311,9 @@ pub fn load_schema(skin: &Skin) -> Option<Element> {
 
 /// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
 pub const MAX_LAYOUT_PASSES: usize = 4;
+
+/// Höchste Verschachtelung von Providern, deren Eingänge an andere Provider gebunden sind.
+const MAX_PROVIDER_DEPTH: usize = 64;
 
 /// Größte erlaubte Formulargröße je Richtung.
 pub const MAX_FORM_SIZE: u32 = 16384;
@@ -381,6 +388,13 @@ impl Form {
                 .clone(),
             localization: Localization::from_skin(skin, schema.as_ref()),
             text_enabled: true,
+            scripts_logged: false,
+            script_names: skin
+                .resources
+                .iter()
+                .filter(|r| r.kind == ResourceKind::Script)
+                .map(|r| r.name.clone())
+                .collect(),
         };
         let layout = doc
             .roots
@@ -691,6 +705,13 @@ impl Form {
         &self.providers
     }
 
+    /// Wert einer Quelle `source.pin` mit den aktuellen Sichtbarkeiten (Provider des Skins,
+    /// eingebaute Quellen, Formulare, Objekte); `None`, wenn nicht angeboten.
+    pub fn pin_value(&self, source: &str, pin: &str) -> Option<ExprValue> {
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        self.source_value(source, pin, &snapshot)
+    }
+
     /// Ändert Provider des Skins; danach werden die Bindings neu ausgewertet
     /// ([`Form::refresh_bindings`]).
     pub fn update_providers(&mut self, f: impl FnOnce(&mut SkinProviders)) {
@@ -728,9 +749,21 @@ impl Form {
     /// des Formulars (`Visibility` aus der Engine, §7.5; sonst [`PinSource::object_pin`])
     /// [UNBESTÄTIGT, Rückfragen 48 und 50: Vorrang bei Namensgleichheit].
     fn source_value(&self, source: &str, pin: &str, snapshot: &[bool]) -> Option<ExprValue> {
-        if let Some(v) = self.providers.pin_value(source, pin) {
-            return Some(v);
+        if let Some(p) = self.providers.get(source) {
+            if let Some(v) = self.provider_output(p, pin, snapshot, 0) {
+                return Some(v);
+            }
         }
+        self.source_value_after_providers(source, pin, snapshot)
+    }
+
+    /// [`Form::source_value`] ohne die Provider des Skins.
+    fn source_value_after_providers(
+        &self,
+        source: &str,
+        pin: &str,
+        snapshot: &[bool],
+    ) -> Option<ExprValue> {
         if let Some(v) = self.pin_source.builtin(source, pin) {
             return Some(v);
         }
@@ -775,6 +808,101 @@ impl Form {
         }
         self.pin_source
             .object_pin(source, self.object_class(source), pin)
+    }
+
+    /// Ausgang eines Providers des Skins (`skin-data-providers.md` §9, §9.1 v0.12). Eingänge
+    /// werden rekursiv aufgelöst, also in Abhängigkeitsreihenfolge; Provider in einem Zyklus
+    /// liefern keinen Wert (Warnung beim Laden, [`SkinProviders::from_schema`]). `depth`
+    /// begrenzt die Tiefe zusätzlich.
+    fn provider_output(
+        &self,
+        p: &SkinProvider,
+        pin: &str,
+        snapshot: &[bool],
+        depth: usize,
+    ) -> Option<ExprValue> {
+        if p.cyclic || depth > MAX_PROVIDER_DEPTH {
+            return None;
+        }
+        let text_inputs = matches!(p.state, ProviderState::Concatenator);
+        let mut input = |name: &str| match p.input(name) {
+            // unbelegt: 0 bzw. leerer Text (§9.1)
+            None if text_inputs => Some(ExprValue::Text(String::new())),
+            None => Some(ExprValue::Int(0)),
+            Some(b) => {
+                let v = match self.providers.get(&b.source) {
+                    Some(q) => self
+                        .provider_output(q, &b.source_pin, snapshot, depth + 1)
+                        .or_else(|| {
+                            self.source_value_after_providers(&b.source, &b.source_pin, snapshot)
+                        }),
+                    None => self.source_value_after_providers(&b.source, &b.source_pin, snapshot),
+                };
+                // Textquellen (Ruhewerte für Textanzeigen, `skin-text.md` §1.2) als Text,
+                // z. B. für `%TextValueN` [UNBESTÄTIGT, Rückfrage 74 c]
+                let v = v.or_else(|| {
+                    self.pin_source
+                        .display_value(&b.source, self.object_class(&b.source), &b.source_pin)
+                        .map(|t| ExprValue::Text(t.display()))
+                });
+                v.map(|v| b.apply(v))
+            }
+        };
+        SkinProviders::output(p, pin, &mut input)
+    }
+
+    /// Meldet die Skriptaufrufe des Ruhezustands einmal (`skin-script-runtime.md` §2.1 v0.2):
+    /// das Formularskript (Skriptressource mit dem Namen des Formulars) beim Laden und
+    /// `ScriptableOperatorCounter`-Skripte je Positionswechsel (Start: Vorgabe → 0 → Wert der
+    /// gebundenen Quelle). Es gibt noch keinen Interpreter: „Skript nicht ausgeführt“.
+    fn log_script_calls(&mut self) {
+        if self.scripts_logged {
+            return;
+        }
+        self.scripts_logged = true;
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let mut msgs = Vec::new();
+        if let Some(script) = self
+            .script_names
+            .iter()
+            .find(|n| stem(n) == stem(&self.name))
+        {
+            msgs.push(format!(
+                "Skript „{script}“ nicht ausgeführt (Formularskript, Execute beim Laden; kein Interpreter)"
+            ));
+        }
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        for p in self.providers.iter() {
+            let (Some(script), ProviderState::Counter { module, position }) = (&p.script, &p.state)
+            else {
+                continue;
+            };
+            if !p.is_scriptable() || p.input("Position").is_none() {
+                continue;
+            }
+            let Some(target) = self
+                .provider_output(p, "Position", &snapshot, 0)
+                .map(|v| v.as_int())
+            else {
+                continue;
+            };
+            // Vorgabe → 0 → Quelle; jeder Wechsel ein Aufruf
+            let mut current = *position;
+            for next in [0, target.rem_euclid(*module)] {
+                if next != current {
+                    msgs.push(format!(
+                        "Skript „{script}“ von „{}“ nicht ausgeführt (Execute(State = {next}); kein Interpreter)",
+                        p.name
+                    ));
+                    current = next;
+                }
+            }
+        }
+        for m in msgs {
+            if !self.warnings.contains(&m) {
+                self.warnings.push(m);
+            }
+        }
     }
 
     /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
@@ -1461,6 +1589,7 @@ impl Form {
             // das gezeichnete Layout passt zu den letzten Sichtbarkeiten (§7.5 v0.11)
             self.layout_node(0, root);
         }
+        self.log_script_calls();
         for k in 0..self.docked.len() {
             let n = &self.nodes[self.docked[k].node];
             if n.visible {
@@ -1815,11 +1944,20 @@ impl Form {
                 if !template.is_empty() && !text::has_macro(&template) {
                     return Some(template);
                 }
-                let v = self.pin_source.display_value(
-                    &b.source,
-                    self.object_class(&b.source),
-                    &b.source_pin,
-                )?;
+                // Provider des Skins (§9.1 v0.12, z. B. Concatenator) vor den eingebauten
+                let from_provider = self.providers.get(&b.source).and_then(|p| {
+                    let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+                    self.provider_output(p, &b.source_pin, &snapshot, 0)
+                });
+                let v = match from_provider {
+                    Some(ExprValue::Int(k)) => TextValue::Number(k),
+                    Some(other) => TextValue::Text(other.to_string()),
+                    None => self.pin_source.display_value(
+                        &b.source,
+                        self.object_class(&b.source),
+                        &b.source_pin,
+                    )?,
+                };
                 let t = if template.is_empty() {
                     v.display()
                 } else {

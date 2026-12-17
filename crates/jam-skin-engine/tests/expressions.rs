@@ -75,6 +75,7 @@ fn operators() {
         value: ExprValue::Int(4),
         scroll_delta: Some(ExprValue::Int(-2)),
         current_value: Some(ExprValue::Int(9)),
+        inputs: Vec::new(),
     };
     let e = Expression::parse("value + scrolldelta + CURRENTVALUE").unwrap();
     assert_eq!(e.eval(&ctx), ExprValue::Int(11));
@@ -107,4 +108,18 @@ fn errors() {
     ] {
         assert!(Expression::parse(src).is_err(), "{src}");
     }
+}
+
+/// `Value1`…`Value9` (Operator-Provider, `skin-data-providers.md` §9.1 v0.12).
+#[test]
+fn input_variables() {
+    let mut ctx = ExprContext::with_value(ExprValue::Int(0));
+    ctx.inputs = vec![ExprValue::Int(1), ExprValue::Int(0), ExprValue::Int(2)];
+    let e = |s: &str| Expression::parse(s).unwrap().eval(&ctx);
+    assert_eq!(e("Value1 or Value2"), ExprValue::Int(1));
+    assert_eq!(e("Value1-Value2"), ExprValue::Int(1));
+    assert_eq!(e("If(Value1=0,Value2,Value3=2)"), ExprValue::Int(1));
+    assert_eq!(e("value9"), ExprValue::Int(0));
+    assert!(Expression::parse("Value0").is_err());
+    assert!(Expression::parse("Value10").is_err());
 }

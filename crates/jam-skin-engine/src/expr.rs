@@ -70,6 +70,9 @@ pub struct ExprContext {
     pub scroll_delta: Option<ExprValue>,
     /// `CurrentValue`
     pub current_value: Option<ExprValue>,
+    /// `Value1`…`Value9` (Eingänge von Operator-Providern, `skin-data-providers.md` §9.1);
+    /// Index 0 = `Value1`, fehlende gelten als 0.
+    pub inputs: Vec<ExprValue>,
 }
 
 impl ExprContext {
@@ -79,6 +82,7 @@ impl ExprContext {
             value,
             scroll_delta: None,
             current_value: None,
+            inputs: Vec::new(),
         }
     }
 }
@@ -106,6 +110,8 @@ enum Var {
     Value,
     ScrollDelta,
     CurrentValue,
+    /// `Value1`…`Value9` (Index 0…8)
+    Input(u8),
 }
 
 /// Funktionen (§4).
@@ -474,6 +480,12 @@ impl Parser {
                     "value" => Var::Value,
                     "scrolldelta" => Var::ScrollDelta,
                     "currentvalue" => Var::CurrentValue,
+                    n if n.len() == 6
+                        && n.starts_with("value")
+                        && (b'1'..=b'9').contains(&n.as_bytes()[5]) =>
+                    {
+                        Var::Input(n.as_bytes()[5] - b'1')
+                    }
                     _ => {
                         return Err(ExprError {
                             pos: at,
@@ -497,6 +509,7 @@ fn eval(e: &Expr, ctx: &ExprContext) -> ExprValue {
         Expr::Var(Var::Value) => ctx.value.clone(),
         Expr::Var(Var::ScrollDelta) => ctx.scroll_delta.clone().unwrap_or(Int(0)),
         Expr::Var(Var::CurrentValue) => ctx.current_value.clone().unwrap_or(Int(0)),
+        Expr::Var(Var::Input(k)) => ctx.inputs.get(usize::from(*k)).cloned().unwrap_or(Int(0)),
         // NOT ist logisch (§4): NOT 3 = 0, NOT 0 = 1
         Expr::Not(a) => ExprValue::bool(!eval(a, ctx).is_true()),
         Expr::Neg(a) => match eval(a, ctx) {
