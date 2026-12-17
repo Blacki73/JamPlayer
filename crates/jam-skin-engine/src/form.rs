@@ -21,6 +21,9 @@ use crate::EngineError;
 
 mod script_config;
 mod script_host;
+mod tabs;
+
+pub use tabs::TabItem;
 
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
@@ -321,6 +324,9 @@ pub fn load_schema(skin: &Skin) -> Option<Element> {
 
 /// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
 pub const MAX_LAYOUT_PASSES: usize = 4;
+
+/// Hinweistext eines leeren `SearchEdit` (`skin-list-controls.md` §2.1, Sprache `english`).
+pub const SEARCH_HINT: &str = "Quick search";
 
 /// Höchste Verschachtelung von Providern, deren Eingänge an andere Provider gebunden sind.
 const MAX_PROVIDER_DEPTH: usize = 64;
@@ -1161,6 +1167,10 @@ impl Form {
                     names.push(t.image);
                 }
             }
+            // Registertextur `TabsOptions.Skin` (`skin-list-controls.md` §1.3)
+            if let Some(t) = self.tab_texture(i) {
+                names.push(t.image);
+            }
         }
         let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
         for id in ids {
@@ -1925,7 +1935,9 @@ impl Form {
         }
         // Steuerelemente zeichnen ihre Farbe ebenfalls als Fläche (belegt für `Panel`,
         // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
-        if let Some(c) = self.color_of(i) {
+        // SearchEdit: `Color` nur ohne `Skin` (`skin-list-controls.md` §2.1)
+        let skip_color = n.class.eq_ignore_ascii_case("SearchEdit") && self.texture_of(i).is_some();
+        if let Some(c) = self.color_of(i).filter(|_| !skip_color) {
             if c >> 24 != 0 {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
@@ -1954,6 +1966,9 @@ impl Form {
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
             self.render_scrollbar(i, s, clip);
+        }
+        if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("TabControl") {
+            self.render_tabs(i, s, clip);
         }
         // Text (`skin-text.md` §6): Schatten unter dem Text
         if let Some((_, t)) = self.text_layout(i).filter(|_| self.text_enabled) {
@@ -2004,6 +2019,10 @@ impl Form {
         let n = &self.nodes[i];
         if n.kind != NodeKind::Control {
             return None;
+        }
+        // `skin-list-controls.md` §2.1: leeres Suchfeld zeigt den Hinweistext (`english`)
+        if n.class.eq_ignore_ascii_case("SearchEdit") {
+            return Some(SEARCH_HINT.to_owned());
         }
         let raw = if n.class.eq_ignore_ascii_case("Button") {
             // gebundener `DisplayValue` als Beschriftung statt `Caption`
@@ -2079,6 +2098,14 @@ impl Form {
                         ExprValue::Int(n) => n.to_string(),
                         ExprValue::Float(f) => f.to_string(),
                     })
+                    // BUG-006: Ruhetexte (`skin-text.md` §1.2, z. B.
+                    // `prvPlaylistManager.ActivePlaylistName` = `Default`) gelten auch für den
+                    // `DisplayValue` eines Buttons (`skin-data-providers.md` §10)
+                    .or_else(|| {
+                        self.pin_source
+                            .display_value(&b.source, self.object_class(&b.source), &b.source_pin)
+                            .map(|t| t.display())
+                    })
             })
     }
 
@@ -2127,15 +2154,45 @@ impl Form {
     pub fn text_layout(&self, i: usize) -> Option<(String, TextLayout)> {
         let txt = self.text_of(i)?;
         let n = &self.nodes[i];
-        let f = self.text_font_of(i);
-        let st = f.style.unwrap_or_default();
+        let mut f = self.text_font_of(i);
         let button = n.class.eq_ignore_ascii_case("Button");
-        let halign = props::value(&n.properties, "Alignment")
-            .and_then(HAlign::parse)
-            .unwrap_or(if button { HAlign::Center } else { HAlign::Left });
-        let valign = props::value(&n.properties, "AlignmentVertical")
-            .and_then(VAlign::parse)
-            .unwrap_or(VAlign::Center);
+        let search = n.class.eq_ignore_ascii_case("SearchEdit");
+        let halign = if search {
+            // `skin-list-controls.md` §2.2: `TextAlign`, Vorgabe links
+            props::value(&n.properties, "TextAlign")
+                .and_then(HAlign::parse)
+                .unwrap_or(HAlign::Left)
+        } else {
+            props::value(&n.properties, "Alignment")
+                .and_then(HAlign::parse)
+                .unwrap_or(if button { HAlign::Center } else { HAlign::Left })
+        };
+        let valign = if search {
+            VAlign::Center
+        } else {
+            props::value(&n.properties, "AlignmentVertical")
+                .and_then(VAlign::parse)
+                .unwrap_or(VAlign::Center)
+        };
+        if search {
+            // Hinweistext: `HintTextColor`, wenn sein Alpha > 0 ist, sonst die Schriftfarbe
+            // (§2.2); Alpha wirkt als Deckkraft
+            let hint = props::find(&n.properties, "HintTextColor")
+                .and_then(|p| ColorRef::parse_property(p, &mut Vec::new()))
+                .and_then(|c| self.resources.resolve_color(&c))
+                .filter(|c| c >> 24 != 0);
+            if hint.is_some() {
+                f.color = hint;
+            }
+        }
+        let style = self.make_style(&f, halign, valign);
+        let layout = text::layout_text(&self.fonts, &style, &txt, self.text_rect(i), n.rect)?;
+        Some((txt, layout))
+    }
+
+    /// Schriftangabe → Satzangaben (§2–§6).
+    fn make_style(&self, f: &FontSpec, halign: HAlign, valign: VAlign) -> TextStyle {
+        let st = f.style.unwrap_or_default();
         // Schatten, wenn eine Schattenfarbe gesetzt ist; Size ohne Angabe 1 [UNBESTÄTIGT]
         let shadow = f.shadow.color.map(|color| ShadowStyle {
             color,
@@ -2146,7 +2203,7 @@ impl Form {
                 None => ShadowDir::parse(f.shadow.direction.as_deref()),
             },
         });
-        let style = TextStyle {
+        TextStyle {
             family: f
                 .name
                 .clone()
@@ -2166,9 +2223,7 @@ impl Form {
             valign,
             // Schriftangabe ohne Name: keine Bitmaps (`skin-text.md` §6 v0.5)
             bitmaps: f.name.is_some(),
-        };
-        let layout = text::layout_text(&self.fonts, &style, &txt, self.text_rect(i), n.rect)?;
-        Some((txt, layout))
+        }
     }
 
     /// Alle Texte, die [`Form::render`] zeichnet, in Zeichenreihenfolge, beschnitten wie beim
@@ -2250,6 +2305,19 @@ impl Form {
                 text,
                 layout,
             });
+        }
+        // Beschriftungen der Registerkarten in Zeichenreihenfolge (`skin-list-controls.md` §4)
+        if n.kind == NodeKind::Control {
+            for t in self.tabs(i) {
+                if let Some((text, mut layout)) = t.text {
+                    layout.clip_to(clip);
+                    out.push(TextItem {
+                        node: i,
+                        text,
+                        layout,
+                    });
+                }
+            }
         }
         let child_clip = if n.clip_children {
             clip.intersect(&n.rect)

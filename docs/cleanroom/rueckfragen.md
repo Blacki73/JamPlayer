@@ -438,3 +438,14 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 81–87 | Die Übergangslösungen gelten [UNBESTÄTIGT]. Ereignisse nach Benutzereingaben werden beobachtet, sobald die Bedienung (Phase 6) ansteht; bis dahin bleibt dein Stand. Zu 87: nur Elemente des eigenen Formulars, wie umgesetzt. |
+
+## Rückfragen zu `skin-list-controls.md` v0.1 und `skin-text.md` v0.11 (2026-12-17, Phase 5 Schritt 3p)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 88 | 2026-12-17 | `skin-list-controls.md` §1.4; Katalog `TabControl` | `FillTheWidth` steht nicht im Katalog. Ist es `TabsOptions.FillTheWidth` oder eine Element-Eigenschaft? Und wohin geht der Rest bei Breite / Anzahl mit Rest? | `TabsOptions.FillTheWidth`. Rest je 1 Pixel an die letzten Karten (§1.4 [UNBESTÄTIGT]). Mit `FillTheWidth` und `AutoSize` gilt `FillTheWidth` (Breite) und fh (Höhe). |
+| 89 | 2026-12-17 | `skin-list-controls.md` §1.5 (Kürzung) | Wird ein Leerzeichen am Ende des Präfixes vor "..." entfernt (`Local ...` oder `Local...`)? | Nicht entfernt: Präfix zeichenweise, wie es ist. |
+| 90 | 2026-12-17 | `skin-list-controls.md` §1.1 | (a) Welche Karte ist aktiv, wenn `ActivePlaylistName` sich ändert? Gilt im Ruhezustand immer die erste? (b) Mehrere Bindings auf `Action`, oder ein Binding auf eine andere Quelle (z. B. Klasse `PlaylistTabs`)? (c) Senkrecht: gilt `AutoSizeMaxWidth` oder die Kürzung nach M? | (a) Immer Karte 0. (b) Das letzte Binding auf `Action` mit bekannter Quelle (`prvPlaylistManager.Action`, `prvMusicLibraryManager.DataSources`); sonst keine Karten (nur der Hintergrund). (c) Senkrecht Breite = Fläche (AutoSize) bzw. fw; Kürzung nach der Breite des Textrechtecks wie waagerecht. |
+| 91 | 2026-12-17 | `skin-list-controls.md` §2.1, §2.2 | (a) Wird `Color` auch gezeichnet, wenn `Skin` gesetzt ist, das Bild aber fehlt? (b) Was gilt, wenn die Schriftfarbe selbst Alpha 0 hat (Hinweistext unsichtbar)? (c) `HintTextColor` als einfacher Wert (`value="…"`) statt geschachtelt? | (a) Nein: mit gesetztem `Skin` nie `Color`. (b) Unsichtbar (Alpha als Deckkraft). (c) Beide Formen werden gelesen (wie andere Farbeigenschaften). |
+| 92 | 2026-12-17 | `skin-list-controls.md` §1.3, Offene Punkte | `AutoAlignTabs`, `SkinFillMode`: im Ruhezustand ohne Wirkung? Gilt die Färbung (`Skin` mit Farbton) auch für die Registertextur? | Beide ignoriert. Färbung wie bei anderen Texturen angewendet. |
+| 93 | 2026-12-17 | `skin-list-controls.md` §4 | Reihenfolge der Texte eines Elements in `--dump-rects`? | Zeichenreihenfolge der Karten (übrige nach `ZOrderSorting`, aktive zuletzt); `SearchEdit` mit einem Text. |

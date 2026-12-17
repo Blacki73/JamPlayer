@@ -2201,3 +2201,31 @@ MLTable.Count/Duration/Size wie Playlist (Bliss 4K, M5: "0 / 00:00:00:00 / 0 B")
 Button-Beschriftung aus gebundenem DisplayValue (ActivePlaylistName) fehlt in WMP8/9/11Beta.
 Offen für skin-list-controls §3: leere MLTable zeichnet Spaltenkopf, gestreifte Zeilen und
 Bildlaufleiste.
+
+2026-12-17 · Phase 5 Schritt 3p · Rolle Implementierungs-Team
+Auftrag: TabControl und SearchEdit im Ruhezustand nach skin-list-controls.md v0.1; dazu
+(Merge 0bd9a79) skin-text.md v0.11 MLTable-Ruhewerte und BUG-006. Branch
+phase-5-skin-engine-impl27 (von c110858, 0bd9a79 hineingemergt).
+Umgesetzt:
+  - src/form/tabs.rs neu: Form::tabs(i) -> Vec<TabItem> (Karten in Zeichenreihenfolge) und
+    render_tabs. Datenquelle über PinSource::tabs (prvPlaylistManager.Action → Default,
+    prvMusicLibraryManager.DataSources → vier Karten), aktiv = Karte 0. Anordnung waagerecht und
+    senkrecht (TabsOffset, AutoSize, AutoSizeMaxWidth, FillTheWidth, IndentBetweenTabs,
+    Sichtbarkeit, ShowPartiallyVisibleTabs), Überdeckung nach ZOrderSorting mit aktiver Karte
+    oben, Einzelbild 0/1 (fehlt 1 → 0), Beschnitt aufs Elementrechteck. Beschriftung mit
+    Font/FontActive, TextOffsets(Active) mit Vorgaben (0,0,0,0)/(0,1,0,0), TextAlignment
+    (Vorgabe taCenter), senkrecht mittig, Kürzung mit "...". TabsOptions.Skin wird vorgeladen.
+  - text.rs: text::measure (Textmaß M) für AutoSize und Kürzung.
+  - form.rs: SearchEdit zeigt "Quick search" (SEARCH_HINT), TextAlign (Vorgabe links), immer
+    senkrecht mittig, Farbe HintTextColor bei Alpha > 0 sonst Schriftfarbe (Alpha = Deckkraft),
+    Color nur ohne Skin; Textstil in make_style ausgelagert. collect_texts liefert auch die
+    Kartentexte, damit stehen sie in --dump-rects (§4).
+  - reststate.rs: MLTable.Count/Duration/Size = 0, 00:00:00:00, 0 B (skin-text v0.11 §1.2).
+  - BUG-006 behoben: bound_display_value fällt auf die Ruhetexte (display_value) zurück, damit
+    zeigt ein Button mit ActivePlaylistName → DisplayValue "Default".
+Rückfragen: 88–93 (FillTheWidth-Ort und Rest, Leerzeichen vor "...", aktive Karte und
+            Datenquellen, SearchEdit-Farbfälle, AutoAlignTabs/SkinFillMode, Reihenfolge im Dump).
+Abweichungen: keine bekannten zu den Testfällen 1–13; AutoAlignTabs und SkinFillMode ignoriert.
+Tests:      tests/list_controls.rs neu (+17): Testfälle 1–13, SearchEdit-Überlauf und
+            gesperrt, --dump-rects, MLTable über Concatenator, BUG-006; Unit-Test Kürzung (+1).
+            jam-skin-engine 171 Tests, Workspace 378. make ci grün.

@@ -633,6 +633,24 @@ pub fn gasp_gray(face: &Face<'_>, ppem: u16) -> bool {
     true
 }
 
+/// Textmaß M (§5.1) von `text` mit `style`; `None` ohne Schrift oder bei leerem Text.
+pub fn measure(db: &FontDb, style: &TextStyle, text: &str) -> Option<i32> {
+    let mut st = style.clone();
+    st.halign = HAlign::Left;
+    st.valign = VAlign::Top;
+    st.shadow = None;
+    st.underline = false;
+    st.strikeout = false;
+    layout_text(
+        db,
+        &st,
+        text,
+        Rect::new(0, 0, 1 << 20, 1 << 10),
+        Rect::new(0, 0, 0, 0),
+    )
+    .map(|l| l.measure)
+}
+
 /// Setzt `text` einzeilig im Textrechteck `rect` und rastert Text und Schatten (§5, §6).
 /// Alles außerhalb von `rect` wird abgeschnitten (§5 Überlauf), der Schatten an `shadow_clip`.
 pub fn layout_text(

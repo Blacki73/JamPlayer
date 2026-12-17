@@ -35,6 +35,11 @@ pub trait PinSource: Debug + Send + Sync {
     ) -> Option<TextValue> {
         None
     }
+    /// Registerkarten eines `TabControl`, dessen `Action` an `source.pin` gebunden ist
+    /// (`skin-list-controls.md` §1.1); die erste ist aktiv. `None` = keine Karten.
+    fn tabs(&self, _source: &str, _pin: &str) -> Option<Vec<String>> {
+        None
+    }
 }
 
 /// Aktions-Schnittstelle des Players: führt eine Aktion (`ac…`) aus, z. B. nach `Execute` in
@@ -133,6 +138,10 @@ impl Default for RestState {
             TextValue::Time { ms: 0, days: true },
         );
         r.set_display("Playlist", "Size", TextValue::Text("0 B".into()));
+        // v0.11: Bibliothekstabelle wie die Playlist (`skin-text.md` §1.2)
+        r.set_display("MLTable", "Count", TextValue::Number(0));
+        r.set_display("MLTable", "Duration", TextValue::Time { ms: 0, days: true });
+        r.set_display("MLTable", "Size", TextValue::Text("0 B".into()));
         // v0.10: Zeitplaner-Zeit immer 00:00:00 (auch nach Umwandlung aus ACS3, wo
         // `prvSleepTime` zu `prvScheduler` wird, BUG-005); `prvSleepTime.Time` bleibt leer
         r.set_display("prvScheduler", "Time", zero_time.clone());
@@ -255,6 +264,19 @@ impl PinSource for RestState {
             .and_then(|c| self.object_class.get(&(key(c), key(pin))))
             .or_else(|| self.object.get(&key(pin)))
             .cloned()
+    }
+
+    /// `skin-list-controls.md` §1.1: eine Playlist „Default“ bzw. vier Datenquellen der
+    /// Bibliothek (Sprache `english`).
+    fn tabs(&self, source: &str, pin: &str) -> Option<Vec<String>> {
+        let names: &[&str] = match (key(source).as_str(), key(pin).as_str()) {
+            ("prvplaylistmanager", "action") => &["Default"],
+            ("prvmusiclibrarymanager", "datasources") => {
+                &["Local files", "Bookmarks", "My Clouds", "Podcasts"]
+            }
+            _ => return None,
+        };
+        Some(names.iter().map(|s| (*s).to_owned()).collect())
     }
 
     fn display_value(
