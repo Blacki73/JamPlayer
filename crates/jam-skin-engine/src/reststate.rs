@@ -125,6 +125,12 @@ impl Default for RestState {
             TextValue::Time { ms: 0, days: true },
         );
         r.set_display("Playlist", "Size", TextValue::Text("0 B".into()));
+        // v0.8: Inhaltsangabe Anzahl / Dauer / Größe
+        r.set_display(
+            "Playlist",
+            "ContentInfo",
+            TextValue::Text("0 / 00:00:00:00 / 0 B".into()),
+        );
         // Playlist angedockt und sichtbar (v0.4)
         r.set_builtin("PlaylistFrameSite", "Visibility", ExprValue::Int(1));
         r.set_form_pin("Maximize", zero.clone());
@@ -152,6 +158,22 @@ impl Default for RestState {
 }
 
 impl RestState {
+    /// Ruhezustand für einen Skin im Containerformat `format` (`skin-text.md` §1.2 v0.8):
+    /// in ACS3 zeigt `prvSleepTime.Time` `00:00:00`, sonst bleibt es leer
+    /// [UNBESTÄTIGT für ACS4].
+    pub fn for_format(format: &jam_skin_format::container::ContainerFormat) -> Self {
+        use jam_skin_format::container::ContainerFormat as F;
+        let mut r = RestState::default();
+        if matches!(format, F::Acs3A | F::Acs3B) {
+            r.set_display(
+                "prvSleepTime",
+                "Time",
+                TextValue::Time { ms: 0, days: false },
+            );
+        }
+        r
+    }
+
     /// Leere Tabelle (alle Quellen „nicht angeboten“).
     pub fn empty() -> Self {
         RestState {

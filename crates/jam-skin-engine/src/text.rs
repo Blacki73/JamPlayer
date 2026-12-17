@@ -14,7 +14,7 @@ use jam_render::Rect;
 use jam_skin_format::xml::Element;
 use jam_skin_format::{strip_extension, ResourceKind, Skin};
 
-use crate::sbit;
+use crate::{hint, sbit};
 use ttf_parser::{name_id, Face, OutlineBuilder, Tag};
 
 /// Vorgabeschrift, wenn Name oder Höhe fehlen (§2 [UNBESTÄTIGT]).
@@ -269,6 +269,12 @@ impl FontMetrics {
         }
     }
 
+    /// Ganzzahlige ppem für Textmaß, Hinting und Strike-Wahl: abgerundete Geviertgröße
+    /// (`skin-text.md` §5.1/§6, Rückfrage 70 a). Tahoma 12 → 9, 15 → 12, 20 → 16.
+    pub fn ppem_for_height(&self, height: i32) -> u32 {
+        self.em_for_height(height).floor().clamp(1.0, 65535.0) as u32
+    }
+
     /// Geviertgröße in Pixeln zu `Height` (§4): < 0 = em, > 0 = Zellenhöhe, 0 = Vorgabe.
     pub fn em_for_height(&self, height: i32) -> f32 {
         let height = if height == 0 {
@@ -489,6 +495,10 @@ pub struct TextLayout {
     pub baseline: i32,
     /// Ganz aus eingebetteten Bitmaps gezeichnet (§6 v0.5, `--dump-rects` ` bitmap`).
     pub bitmap: bool,
+    /// Stift am Zeilenanfang (absolut, nach Ausrichtung).
+    pub pen: i32,
+    /// Textmaß M (§5.1 v0.8).
+    pub measure: i32,
 }
 
 impl TextLayout {
@@ -646,6 +656,28 @@ pub fn layout_text(
         })
         .collect();
     let width: i32 = glyphs.iter().map(|g| g.1).sum();
+    // Textmaß M (§5.1 v0.8): Summe der gehinteten Outline-Vorschübe + k; k aus ppem und
+    // Stärke. Ausgerichtet wird nach M, gezeichnet nur in [Stift, Stift + M).
+    let ppem = fm.ppem_for_height(style.height);
+    let gids: Vec<u16> = glyphs.iter().filter_map(|g| g.0.map(|g| g.0)).collect();
+    let hinted = hint::hinted_advances(&m.file.data, m.file.index, ppem, &gids);
+    let measured: i32 = gids
+        .iter()
+        .enumerate()
+        .map(|(k, &g)| {
+            hinted
+                .as_ref()
+                .and_then(|h| h[k])
+                .unwrap_or_else(|| hmtx_advance(ttf_parser::GlyphId(g)))
+        })
+        .sum();
+    let p = ppem as i32;
+    let k = if m.file.bold || m.synthetic_bold {
+        (p + 1).div_euclid(3)
+    } else {
+        (p - 1).div_euclid(3)
+    };
+    let measure = measured + k.max(0);
     // Ausrichtung des Blocks aus Zeilenbox und Schatten (§6 v0.6): Der Block ist um den
     // Schattenversatz in dessen Richtung größer (`mzClient`: ringsum um Size); der Text liegt
     // um die Erweiterung links bzw. oben im Block. Waagerecht nur bei mittiger und
@@ -664,8 +696,8 @@ pub fn layout_text(
     });
     let x0 = match style.halign {
         HAlign::Left => rect.x,
-        HAlign::Center => rect.x + (rect.w - (width + ext_l + ext_r)).div_euclid(2) + ext_l,
-        HAlign::Right => rect.right() - ext_r - width,
+        HAlign::Center => rect.x + (rect.w - (measure + ext_l + ext_r)).div_euclid(2) + ext_l,
+        HAlign::Right => rect.right() - ext_r - measure,
     };
     let block = lh + (ext_t + ext_b) as f32;
     let block_top = match style.valign {
@@ -775,7 +807,19 @@ pub fn layout_text(
         });
         line(p, t);
     }
-    // Schatten aus der ungeschnittenen Abdeckung
+    // Beschnitt auf die Spalten [Stift, Stift + M) (§5.1), vor dem Schatten (Rückfrage 70 c)
+    {
+        let w = mrect.w as usize;
+        for row in mask.cov.chunks_mut(w) {
+            for (x, c) in row.iter_mut().enumerate() {
+                let ax = mrect.x + x as i32;
+                if ax < x0 || ax >= x0 + measure {
+                    *c = 0.0;
+                }
+            }
+        }
+    }
+    // Schatten aus der (nur auf M beschnittenen) Abdeckung
     let shadow = style
         .shadow
         .map(|sh| (shadow_mask(&mask, &sh, &shadow_clip), sh.color));
@@ -789,6 +833,8 @@ pub fn layout_text(
         line_top: top,
         baseline,
         bitmap: bitmap_glyphs.is_some(),
+        pen: x0,
+        measure,
     })
 }
 

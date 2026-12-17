@@ -335,3 +335,66 @@ fn case7_grouping_presets_display_value() {
 }
 
 const TAHOMA: &str = "/usr/share/wine/fonts/tahoma.ttf";
+
+/// Testfall 8 (v0.11): Binding auf `TargetPin="Action"` mit `SourcePin` ≠ `Action` (hier
+/// `X.ActivePage` mit Ausdruck) lässt die TextDisplay verfügbar → Einzelbild 0, ohne
+/// Abdeckung durch Bild 1 (Rückfrage 71). Zum Vergleich: eine nicht verfügbare Aktion über
+/// `Action` macht das Element nicht verfügbar.
+#[test]
+fn case8_action_binding_from_other_pin_keeps_available() {
+    let two = Resource {
+        kind: ResourceKind::Image,
+        name: "Two".into(),
+        data: frames(&[color(0), color(1)]),
+    };
+    let controls = vec![
+        placed("TabControl", "X", 0, &[], vec![]),
+        placed(
+            "TextDisplay",
+            "TD",
+            10,
+            &[("Skin", "Two")],
+            vec![bindings(vec![link(
+                "X",
+                "ActivePage",
+                "Action",
+                "(value + 1) MOD 7",
+            )])],
+        ),
+        placed(
+            "TextDisplay",
+            "Gone",
+            20,
+            &[("Skin", "Two")],
+            vec![bindings(vec![link(
+                "acPlayerRadioCapture",
+                "Action",
+                "Action",
+                "",
+            )])],
+        ),
+    ];
+    // Wert-Pin einer eingebauten Quelle (Ruhewert 0) auf `Action`: ebenfalls verfügbar
+    let mut controls = controls;
+    controls.push(placed(
+        "Button",
+        "Repeat",
+        30,
+        &[],
+        vec![bindings(vec![link(
+            "acPlayerRepeat",
+            "State",
+            "Action",
+            "",
+        )])],
+    ));
+    let s = bar_form(controls, 40, 10, vec![two]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    f.layout((40, 10));
+    let mut surf = Surface::new(40, 10).unwrap();
+    f.render(&mut surf);
+    assert_eq!(surf.pixel(15, 5), Some(color(0)), "TD: Einzelbild 0");
+    assert!(f.find("TD").unwrap().available);
+    assert!(!f.find("Gone").unwrap().available);
+    assert!(f.find("Repeat").unwrap().available);
+}

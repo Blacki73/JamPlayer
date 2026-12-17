@@ -8,6 +8,7 @@ use std::path::Path;
 use jam_render::{Rect, Surface};
 use jam_skin_engine::text::{self, FontDb, ShadowDir, TextLayout};
 use jam_skin_engine::{FontSpec, Form, ShadowSpec};
+use jam_skin_format::container::ContainerFormat;
 use jam_skin_format::image::{
     write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels,
     SkinImage, StretchMode,
@@ -434,9 +435,13 @@ fn case3_button_content_offsets() {
     let (f, _) = load(&s, (78, 26));
     let b = node(&f, "B");
     assert_eq!(f.text_rect(b), Rect::new(25, 0, 53, 26));
-    let ink = f.text_layout(b).unwrap().1.ink().unwrap();
+    let t = f.text_layout(b).unwrap().1;
+    let ink = t.ink().unwrap();
+    // v0.8 §5.1: mittig nach dem Textmaß M (mit Zuschlag k = 3 bei ppem 11), nicht nach der
+    // Tinte; die Tintenmitte liegt deshalb um bis zu 2 links von 51,5 (Rückfrage 70 d)
+    assert_eq!(t.pen, 25 + (53 - t.measure).div_euclid(2), "{ink:?}");
     let mid = (ink.x * 2 + ink.w) as f32 / 2.0;
-    assert!((mid - 51.5).abs() <= 1.0, "Mitte {mid}, {ink:?}");
+    assert!((mid - 51.5).abs() <= 2.5, "Mitte {mid}, {ink:?}");
     // senkrecht mittig
     let vmid = (ink.y * 2 + ink.h) as f32 / 2.0;
     assert!((vmid - 13.0).abs() <= 2.0, "{ink:?}");
@@ -712,10 +717,12 @@ fn overflow_is_clipped_and_right_aligned() {
     let s = skin(doc, vec![], vec![font_resource("foo.ttf", "Foo")]);
     let (f, sf) = load(&s, (100, 40));
     let (_, t) = f.text_layout(node(&f, "T")).unwrap();
-    // Vorschub 12: Zeile x 88…100, Rechteck x 90…98; oben: Grundlinie 16
-    assert_eq!(t.ink(), Some(Rect::new(90, 2, 8, 14)));
+    // Vorschub 12, M = 12 + k (ppem 20 → 6) = 18 (§5.1 v0.8): Stift 82, Rechteck x 84…92;
+    // oben: Grundlinie 16
+    assert_eq!((t.pen, t.measure), (82, 18));
+    assert_eq!(t.ink(), Some(Rect::new(84, 2, 8, 14)));
     // ohne Farbe: schwarz, deckend
-    assert_eq!(pixel(&sf, 92, 8), [0, 0, 0, 255]);
+    assert_eq!(pixel(&sf, 86, 8), [0, 0, 0, 255]);
 }
 
 /// `gasp`: Liberation Sans mit Zellenhöhe 13 einfarbig, Tahoma em 20 geglättet (§6).
@@ -860,7 +867,9 @@ fn two_frames(name: &str, c0: [u8; 4], c1: [u8; 4]) -> Resource {
     }
 }
 
-/// TextDisplay mit 2 Einzelbildern: Bild 1 Hintergrund, Bild 2 Abdeckung über dem Text (§6).
+/// TextDisplay mit 2 Einzelbildern: Bild 1 ist der Hintergrund. Die Abdeckung mit Bild 2 (§6,
+/// laut Hilfe) widerspricht der Beobachtung in `skin-data-providers.md` §10 v0.11 (AIMP zeigt
+/// Bild 0, das weiße Bild 1 nicht) und entfällt (Rückfrage 71).
 #[test]
 fn text_display_glass_frame() {
     let glass = |c1: [u8; 4]| {
@@ -892,9 +901,10 @@ fn text_display_glass_frame() {
     let sf = glass([0, 0, 0, 0]);
     assert_eq!(pixel(&sf, 50, 2), [255, 0, 0, 255]);
     assert_eq!(pixel(&sf, 5, 20), [255, 255, 255, 255]);
-    // deckende Abdeckung (grün) liegt über dem Text
+    // deckendes Bild 2 (grün) wird nicht gezeichnet: Text und Hintergrund bleiben
     let sf = glass([0, 255, 0, 255]);
-    assert_eq!(pixel(&sf, 5, 20), [0, 255, 0, 255]);
+    assert_eq!(pixel(&sf, 5, 20), [255, 255, 255, 255]);
+    assert_eq!(pixel(&sf, 50, 2), [255, 0, 0, 255]);
 }
 
 /// Alle Pixel gleich?
@@ -1727,7 +1737,7 @@ fn case15_alignment_with_shadow() {
 }
 
 /// Waagerecht (Rückfrage 65 b): mittig und rechtsbündig mit dem Block, linksbündig ohne
-/// Wirkung. Synthetische Schrift: `HH` 24 breit, Tinte ab Stift + 2.
+/// Wirkung. Synthetische Schrift: `HH` Vorschub 24, Tinte ab Stift + 2.
 #[test]
 fn horizontal_alignment_with_shadow() {
     let ink_x = |align: &str, shadow: Option<(&str, &str)>| {
@@ -1751,13 +1761,14 @@ fn horizontal_alignment_with_shadow() {
         let (_, t) = f.text_layout(node(&f, "T")).unwrap();
         t.mask.ink().unwrap().x
     };
-    // mittig: (100 − 24) / 2 = 38 → Tinte 40; Block 28 → 36 → Tinte 38
-    assert_eq!(ink_x("taCenter", None), 40);
-    assert_eq!(ink_x("taCenter", Some(("mzRight", "4"))), 38);
-    assert_eq!(ink_x("taCenter", Some(("mzLeft", "4"))), 42);
-    // rechtsbündig: 100 − 24 = 76 → Tinte 78; mit mzRight 4 → 72 → Tinte 74
-    assert_eq!(ink_x("taRightJustify", None), 78);
-    assert_eq!(ink_x("taRightJustify", Some(("mzRight", "4"))), 74);
+    // Textmaß M = 24 + k (ppem 20 → 6) = 30 (§5.1 v0.8)
+    // mittig: (100 − 30) / 2 = 35 → Tinte 37; Block 34 → 33 → Tinte 35
+    assert_eq!(ink_x("taCenter", None), 37);
+    assert_eq!(ink_x("taCenter", Some(("mzRight", "4"))), 35);
+    assert_eq!(ink_x("taCenter", Some(("mzLeft", "4"))), 39);
+    // rechtsbündig: 100 − 30 = 70 → Tinte 72; mit mzRight 4 → 66 → Tinte 68
+    assert_eq!(ink_x("taRightJustify", None), 72);
+    assert_eq!(ink_x("taRightJustify", Some(("mzRight", "4"))), 68);
     // linksbündig: unverändert
     assert_eq!(ink_x("taLeftJustify", Some(("mzLeft", "4"))), 2);
     assert_eq!(ink_x("taLeftJustify", Some(("mzClient", "2"))), 2);
@@ -1874,4 +1885,115 @@ fn bound_time_is_drawn() {
         Some("%time(HMS;:;Z)"),
     );
     assert!(dump.contains("text „0:00“ ("), "{dump}");
+}
+
+// ---------------------------------------------------------------------------------------
+// skin-text.md v0.8 §5.1: Textmaß M und Beschnitt
+
+/// Satz einer Tahoma-Zeile in einer TextDisplay w×30.
+fn tahoma_line(height: &str, text: &str, bold: bool, align: &str, w: i32) -> TextLayout {
+    let mut fl = vec![("Name", "Tahoma"), ("Height", height), ("Color", "-1")];
+    if bold {
+        fl.push(("Style", "fsBold"));
+    }
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, w, 30),
+        vec![
+            prop("Template", text),
+            font("Font", &fl, vec![]),
+            prop("Alignment", align),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (w as u32, 30));
+    f.text_layout(node(&f, "T")).unwrap().1
+}
+
+/// Testfall 17 (v0.8).
+#[test]
+fn case17_text_measure_and_clipping() {
+    if !fonts_present(&[TAHOMA, TAHOMA_BOLD]) {
+        return;
+    }
+    // ppem 12 normal, rechtsbündig in 200: M = 8·3 + 3 = 27, Stift 173, Bitmaps (Vorschub 2)
+    let t = tahoma_line("-12", "iiiiiiii", false, "taRightJustify", 200);
+    assert!(t.bitmap);
+    assert_eq!((t.measure, t.pen), (27, 173));
+    let ink = t.ink().unwrap();
+    assert!(ink.x >= 173 && ink.right() <= 173 + 16, "{ink:?}");
+    // fett, Höhe 12: M = 45, nur die Spalten 0…44 sichtbar. em 9,94 → ppem 9 (abgerundet wie
+    // die Strike-Wahl, Rückfrage 70 a): gehintet 6·6 + 2·3 = 42, k = 3
+    let t = tahoma_line("12", "00:00:00", true, "taLeftJustify", 200);
+    assert!(t.bitmap);
+    assert_eq!((t.measure, t.pen), (45, 0));
+    assert_eq!(t.ink().unwrap().right(), 45);
+    // mittig in 120: Stift = floor((120 − M) / 2)
+    let t = tahoma_line("12", "00:00:00", true, "taCenter", 120);
+    assert_eq!(t.pen, (120 - 45) / 2);
+    assert!(t.ink().unwrap().right() <= t.pen + 45);
+}
+
+/// Zuschlag k: normal floor((ppem − 1)/3), fett floor((ppem + 1)/3), unabhängig vom Text.
+#[test]
+fn measure_surcharge_k() {
+    if !fonts_present(&[TAHOMA, TAHOMA_BOLD]) {
+        return;
+    }
+    for (ppem, kn, kb) in [(8, 2, 3), (11, 3, 4), (13, 4, 4), (16, 5, 5)] {
+        let h = format!("-{ppem}");
+        let one = tahoma_line(&h, "i", false, "taLeftJustify", 300);
+        let two = tahoma_line(&h, "ii", false, "taLeftJustify", 300);
+        // M(ii) − M(i) = ein Vorschub; M(i) − Vorschub = k
+        let adv = two.measure - one.measure;
+        assert_eq!(one.measure - adv, kn, "normal ppem {ppem}");
+        let one = tahoma_line(&h, "i", true, "taLeftJustify", 300);
+        let two = tahoma_line(&h, "ii", true, "taLeftJustify", 300);
+        let adv = two.measure - one.measure;
+        assert_eq!(one.measure - adv, kb, "fett ppem {ppem}");
+    }
+}
+
+/// Testfall 18 (v0.8): gebundene Vorlage ohne Makro, `Playlist.ContentInfo`,
+/// `prvSleepTime.Time` in ACS3.
+#[test]
+fn case18_rest_text_supplements() {
+    let info = Some(("prvPlayingFileInfo", "FileInfo"));
+    // Vorlage ohne Makro: angezeigt, obwohl die Quelle keinen Wert liefert
+    let (t, dump) = rest_text(info, Some("Kein Titel"));
+    assert_eq!(t.as_deref(), Some("Kein Titel"));
+    assert!(dump.contains("text „Kein Titel“"), "{dump}");
+    // mit Makro: kein Text
+    assert_eq!(rest_text(info, Some("T=[%T]")).0, None);
+    // Inhaltsangabe der Playlist
+    assert_eq!(
+        rest_text(Some(("Playlist", "ContentInfo")), None)
+            .0
+            .as_deref(),
+        Some("0 / 00:00:00:00 / 0 B")
+    );
+    // Einschlafzeit: ACS3 → 00:00:00, ACS5 leer
+    let sleep = |format: Option<ContainerFormat>| {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 200, 20),
+            vec![display_binding("prvSleepTime", "Time")],
+        )]);
+        let mut s = skin(doc, vec![], vec![]);
+        if let Some(fmt) = format {
+            s.format = fmt;
+        }
+        let (f, _) = load(&s, (200, 20));
+        f.text_of(node(&f, "T"))
+    };
+    assert_eq!(sleep(None), None);
+    assert_eq!(
+        sleep(Some(ContainerFormat::Acs3A)).as_deref(),
+        Some("00:00:00")
+    );
+    assert_eq!(
+        sleep(Some(ContainerFormat::Acs3B)).as_deref(),
+        Some("00:00:00")
+    );
 }

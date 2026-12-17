@@ -20,6 +20,7 @@
 
 pub mod expr;
 mod form;
+mod hint;
 mod props;
 pub mod providers;
 pub mod resources;

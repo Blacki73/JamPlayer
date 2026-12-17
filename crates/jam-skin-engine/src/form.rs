@@ -369,7 +369,7 @@ impl Form {
             resources,
             providers,
             form_props,
-            pin_source: Arc::new(RestState::default()),
+            pin_source: Arc::new(RestState::for_format(&skin.format)),
             form_names,
             foreign: Vec::new(),
             docked: Vec::new(),
@@ -873,13 +873,21 @@ impl Form {
     }
 
     /// Verfügbarkeit eines Elements (§7.10): ein Binding auf `Accessibility` mit Wert 0 oder
-    /// eine über `Action` gebundene, nicht verfügbare Aktion macht es unverfügbar.
+    /// eine über `Action` gebundene, nicht verfügbare Aktion macht es unverfügbar. Ein Binding
+    /// auf `Action`, dessen `SourcePin` nicht `Action` ist, wählt nur die auszulösende Aktion
+    /// und lässt das Element verfügbar (`skin-data-providers.md` §10 v0.11) – außer der Pin ist
+    /// eine Aktion eines Skin-Objekts (`<TabControl>.ScrollDown`, `skin-layout.md` Testfall 15;
+    /// Rückfrage 71): solche Pins fragt weiter `action_available` (Wert-Pins wie `ActivePage`
+    /// sind dort immer verfügbar).
     fn node_available(&self, n: &Node, snapshot: &[bool]) -> bool {
         n.bindings.iter().all(|b| {
             if b.target_pin.eq_ignore_ascii_case("Accessibility") {
                 self.source_value(&b.source, &b.source_pin, snapshot)
                     .is_none_or(|v| b.apply(v).is_true())
-            } else if b.target_pin.eq_ignore_ascii_case("Action") {
+            } else if b.target_pin.eq_ignore_ascii_case("Action")
+                && (b.source_pin.eq_ignore_ascii_case("Action")
+                    || self.object_class(&b.source).is_some())
+            {
                 self.pin_source.action_available(
                     &b.source,
                     &b.source_pin,
@@ -1739,25 +1747,9 @@ impl Form {
             }
             text::draw_mask(s, &t.mask, t.color, clip);
         }
-        // TextDisplay mit 2 Einzelbildern: Bild 2 als Abdeckung über dem Text (§6, Hilfe)
-        if n.kind == NodeKind::Control
-            && (n.class.eq_ignore_ascii_case("TextDisplay")
-                || n.class.eq_ignore_ascii_case("TextDisplayEx"))
-        {
-            if let Some(tex) = self.texture_of(i) {
-                if let Some(img) = self
-                    .image_named(&tex.image)
-                    .filter(|m| m.frame_count() == 2)
-                {
-                    match self.tint_color(&tex) {
-                        Some((mode, color)) => {
-                            draw_skin_image(s, &tint_image(img, mode, color), 1, n.rect, clip)
-                        }
-                        None => draw_skin_image(s, img, 1, n.rect, clip),
-                    }
-                }
-            }
-        }
+        // TextDisplay mit 2 Einzelbildern: keine Abdeckung mit Bild 2 (`skin-text.md` §6 laut
+        // Hilfe) – AIMP zeigt laut `skin-data-providers.md` §10 v0.11 nur Bild 0
+        // [Übergangslösung, Rückfrage 71]
         // §7.12: eingebettetes Formular über dem Hintergrund des Dock-Bereichs, auf dessen
         // Rechteck beschnitten (eigenes Fenster)
         if let Some(f) = self.docked_form(i) {
@@ -1816,14 +1808,18 @@ impl Form {
                 .rev()
                 .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
             {
+                let template = props::value(&n.properties, "Template")
+                    .map(|t| self.localization.localize(t))
+                    .unwrap_or_default();
+                // v0.8: Vorlage ohne Makro (nach `@Lng`) wird immer angezeigt
+                if !template.is_empty() && !text::has_macro(&template) {
+                    return Some(template);
+                }
                 let v = self.pin_source.display_value(
                     &b.source,
                     self.object_class(&b.source),
                     &b.source_pin,
                 )?;
-                let template = props::value(&n.properties, "Template")
-                    .map(|t| self.localization.localize(t))
-                    .unwrap_or_default();
                 let t = if template.is_empty() {
                     v.display()
                 } else {

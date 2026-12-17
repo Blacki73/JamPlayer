@@ -1908,3 +1908,37 @@ TextDisplay/TextDisplayEx im Bildvergleich nicht mehr maskiert. Neue Abweichunge
   prvSleepTime.Time in ACS3 → 00:00:00 (Gilly), in ACS5 leer (JAMTEST-TS).
 - Action-Binding mit anderem SourcePin → verfügbar (WMP11 TextDisplay101 zeigte weißes Bild 1).
 Vergleich ohne Textmaske (vor Umsetzung): WMP11 1,96 %, Gilly 0,77 %, WMP11Beta 0,57 %, Rest < 0,45 %.
+
+2026-12-17 · Phase 5 Schritt 3j (skin-text v0.8, skin-data-providers v0.11) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl21 (Basis e270b4b).
+Inhalt:     - Textmaß M (skin-text §5.1): Σ gehintete Outline-Vorschübe bei ppem + k (normal
+              floor((ppem−1)/3), fett floor((ppem+1)/3)); Ausrichtung nach M (rechts B−M, mittig
+              floor((B−M)/2), mit Schattenblock wie v0.6); Abdeckung auf [Stift, Stift+M) und
+              Textrechteck beschnitten, auch bei Bitmap-Glyphen. TextLayout.pen/.measure.
+              ppem = abgerundete Geviertgröße wie bei der Strike-Wahl (Rückfrage 70 a).
+            - §1.2 v0.8: gebundene Vorlage ohne Makro (nach @Lng) wird immer angezeigt;
+              Playlist.ContentInfo = „0 / 00:00:00:00 / 0 B“; prvSleepTime.Time = 00:00:00 nur in
+              ACS3-Skins (RestState::for_format, Form::load wählt nach Skin::format).
+            - providers §10 v0.11: Binding auf Action mit SourcePin ≠ Action macht nicht mehr
+              unverfügbar; Aktions-Pins von Skin-Objekten (TabControl.ScrollDown, skin-layout
+              Testfall 15) zählen weiter (Rückfrage 71 b).
+            - Prüffall WMP11 TextDisplay101: Ursache war nicht die Verfügbarkeit, sondern die
+              Glas-Abdeckung mit Bild 2 (skin-text §6 laut Hilfe). Abdeckung entfernt
+              (Übergangslösung Rückfrage 71 a).
+Abweichung: Testfall 3 (MENU mittig ±1) gilt nach Ausrichtung nach M nur noch mit ±2,5;
+            Test auf „Stift nach M“ umgestellt (Rückfrage 70 d). Erwartungen in
+            overflow_is_clipped_and_right_aligned und horizontal_alignment_with_shadow auf M
+            angepasst (synthetische Schrift ppem 20 → k = 6).
+Abhängig.:  neu skrifa 0.44 (MIT OR Apache-2.0, default-features aus, nur „std“) mit read-fonts,
+            font-types, bytemuck_derive, once_cell – reines Rust, TrueType-Interpreter für die
+            gehinteten Vorschübe; ttf-parser hintet nicht, ein eigener Interpreter wäre
+            unverhältnismäßig. In docs/PLAN.md (Zeile Text) eingetragen. Keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/hint.rs neu, src/text.rs, src/form.rs, src/reststate.rs,
+            src/lib.rs, Cargo.toml, tests/text.rs, tests/providers_v10.rs), Cargo.lock,
+            docs/PLAN.md, rueckfragen.md (70, 71), Protokoll.
+Tests:      tests/text.rs (+3): Testfall 17 (iiiiiiii M 27 Stift 173, fett 00:00:00 M 45 und
+            mittig in 120), Zuschlag k für ppem 8/11/13/16 normal und fett, Testfall 18 (Kein
+            Titel, T=[%T] leer, ContentInfo, SleepTime ACS3A/ACS3B/ACS5); Glas-Test umgestellt.
+            tests/providers_v10.rs (+1): Testfall 8 (TextDisplay X.ActivePage → Action: Bild 0,
+            verfügbar; acPlayerRepeat.State → Action verfügbar; RadioCapture unverfügbar).
+            jam-skin-engine 114 Tests, Workspace 321. make ci grün.
