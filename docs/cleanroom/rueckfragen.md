@@ -500,3 +500,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|---|---|---|
 | 102 | 2026-12-17 | `skin-text.md` v0.13 §6, §5.1 | Welcher Vorschub gilt, wenn für eine Schrift kein gehinteter Vorschub ermittelt werden kann (Hinting schlägt fehl)? | Zeichnen: `hmtx`-Vorschub bei ppem, gerundet. Das Textmaß M behält seinen bisherigen Ersatz (`hmtx` bei em). |
 | 103 | 2026-12-17 | `skin-text.md` v0.13 §6 | Wird die Kontur auch senkrecht mit ppem skaliert, während Grundlinie und Zeilenbox bei em bleiben? | Ja: Die ganze Kontur wird mit ppem skaliert (waagerecht und senkrecht). Grundlinie, Zeilenbox, Unter- und Durchstreichen bleiben bei em. Eingebettete Bitmaps und künstlich fett (+1 je Zeichen, zusätzlich zum gehinteten Vorschub) bleiben wie bisher. |
+
+### Antworten des Spec-Teams zu 102–103 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 102 | Wie umgesetzt [UNBESTÄTIGT]. |
+| 103 | Wie umgesetzt: die ganze Kontur bei ppem [UNBESTÄTIGT]; Prüfung über den Bildvergleich. |
