@@ -1728,20 +1728,11 @@ impl Form {
             let [ml, mt, mr, mb] = bg.margins;
             let avail = shrink(r, bg.margins);
             let (pw, ph) = self.preferred_size(c);
-            let width = |full: i32| {
-                if bg.allow_width {
-                    clamp_dim(full, bg.size_min.map(|s| s.0), bg.size_max.map(|s| s.0))
-                } else {
-                    pw
-                }
-            };
-            let height = |full: i32| {
-                if bg.allow_height {
-                    clamp_dim(full, bg.size_min.map(|s| s.1), bg.size_max.map(|s| s.1))
-                } else {
-                    ph
-                }
-            };
+            // Quer zur Ausrichtung die volle Ausdehnung, ohne SizeMinimal/SizeMaximal (§2.2
+            // Schritt 4 v0.14); `AllowResizeBy…` = False hält weiter die Wunschgröße
+            // [UNBESTÄTIGT, Rückfrage 94]
+            let width = |full: i32| if bg.allow_width { full } else { pw };
+            let height = |full: i32| if bg.allow_height { full } else { ph };
             let cr = match bg.alignment {
                 Alignment::Top => {
                     let rc = Rect::new(avail.x, avail.y, width(avail.w), ph);
@@ -1935,9 +1926,9 @@ impl Form {
         }
         // Steuerelemente zeichnen ihre Farbe ebenfalls als Fläche (belegt für `Panel`,
         // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
-        // SearchEdit: `Color` nur ohne `Skin` (`skin-list-controls.md` §2.1)
-        let skip_color = n.class.eq_ignore_ascii_case("SearchEdit") && self.texture_of(i).is_some();
-        if let Some(c) = self.color_of(i).filter(|_| !skip_color) {
+        // `Color` (Alpha > 0) zuerst, die Textur darüber (SearchEdit: `skin-list-controls.md`
+        // v0.2 §2.1)
+        if let Some(c) = self.color_of(i) {
             if c >> 24 != 0 {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
@@ -2527,18 +2518,6 @@ fn shrink(r: Rect, m: [i32; 4]) -> Rect {
         (r.w - l - rr).max(0),
         (r.h - t - b).max(0),
     )
-}
-
-/// Begrenzt auf Minimum und Maximum (0 = unbegrenzt); das Minimum gewinnt.
-fn clamp_dim(v: i32, min: Option<i32>, max: Option<i32>) -> i32 {
-    let mut v = v.max(0);
-    if let Some(mx) = max.filter(|&m| m > 0) {
-        v = v.min(mx);
-    }
-    if let Some(mn) = min {
-        v = v.max(mn);
-    }
-    v
 }
 
 /// Schaltflächen und Umschalter (`skin-layout.md` §7.10).

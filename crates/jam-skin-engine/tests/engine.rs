@@ -225,8 +225,9 @@ fn alignment_more() {
     assert_eq!(rect_of(&f, "T1"), Rect::new(1, 2, 96, 10));
     assert_eq!(rect_of(&f, "T2"), Rect::new(0, 16, 100, 5));
     assert_eq!(rect_of(&f, "B"), Rect::new(0, 53, 100, 7));
-    // R: Höhe auf SizeMaximal 20 begrenzt
-    assert_eq!(rect_of(&f, "R"), Rect::new(92, 21, 8, 20));
+    // R: quer zur Ausrichtung volle Höhe trotz SizeMaximal 0,20 (skin-layout.md v0.14 §2.2
+    // Schritt 4; vorher auf 20 begrenzt)
+    assert_eq!(rect_of(&f, "R"), Rect::new(92, 21, 8, 32));
     // Rest 92×32: C2 fest 20, C1 bekommt den Rest
     assert_eq!(rect_of(&f, "C1"), Rect::new(0, 21, 72, 32));
     assert_eq!(rect_of(&f, "C2"), Rect::new(72, 21, 20, 32));

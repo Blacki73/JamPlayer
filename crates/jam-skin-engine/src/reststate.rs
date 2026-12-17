@@ -142,6 +142,12 @@ impl Default for RestState {
         r.set_display("MLTable", "Count", TextValue::Number(0));
         r.set_display("MLTable", "Duration", TextValue::Time { ms: 0, days: true });
         r.set_display("MLTable", "Size", TextValue::Text("0 B".into()));
+        // v0.12: Inhaltsangabe der Bibliothekstabelle wie `Playlist.ContentInfo`
+        r.set_display(
+            "MLTable",
+            "ContentInfo",
+            TextValue::Text("0 / 00:00:00:00 / 0 B".into()),
+        );
         // v0.10: Zeitplaner-Zeit immer 00:00:00 (auch nach Umwandlung aus ACS3, wo
         // `prvSleepTime` zu `prvScheduler` wird, BUG-005); `prvSleepTime.Time` bleibt leer
         r.set_display("prvScheduler", "Time", zero_time.clone());
