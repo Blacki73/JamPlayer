@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.4 (Entwurf; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.5 (Entwurf; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -202,7 +202,7 @@ Skin legt nur Lage und Aussehen fest.
 
 | `link` | Inhalt | Ruhezustand |
 |---|---|---|
-| `Playlist` | Einträge der aktiven Playlist | leer: es wird nichts gezeichnet, nur der Hintergrund des Elternelements (beobachtet: kein Unterschied in 6 Skins) |
+| `Playlist` | Einträge der aktiven Playlist | leer: Hintergrund nach §3.5 (v0.5; die frühere Angabe „nichts“ war falsch, die Fläche war im Vergleich maskiert) |
 | `MLTable` | Tabelle der Musikbibliothek | Kopfzeile, leere Zeilen, waagerechte Bildlaufleiste (§3.2) |
 | `MLGroupingTree` | Gruppierungsbaum der Bibliothek | Alphabet-Index mit Zelle `*`, leere Zeilen (§3.3) |
 | `DropWheel_*` | Auswahlrad beim Ziehen | im Ruhezustand nicht sichtbar [UNBESTÄTIGT] |
@@ -331,6 +331,39 @@ Inhalt schmaler als 1166 ist.
 | `MLTable.GroupMode` | 0 (Tabelle ohne Gruppen) | Vorgabe-Einstellung `TableViewMode=0` [UNBESTÄTIGT: Abbildung der Werte 0/1/2] |
 | `MLTable.QuickSearch`, `Playlist.QuickSearch` (als Aktion) | verfügbar | Ziel der Schnellsuche |
 
+### 3.5 Playlist im Ruhezustand (v0.5)
+Die leere Playlist zeichnet nur ihren Hintergrund, in dieser Reihenfolge über die ganze Fläche des
+Elements:
+1. `Resources` → `BackgroundColor` als Fläche, mit Alpha gemischt. Ohne Eintrag oder bei
+   Alpha 0 nichts.
+2. `Resources` → `Background` (Textur): **Einzelbild 0**, mit Rändern A und Streckmodus wie jede
+   Textur (`skin-layout.md` §4.2). Ein leeres Bild (0×0) zeichnet nichts.
+
+Was nicht gezeichnet wird:
+- Keine Einträge, kein Fokusrahmen und kein Text, auch kein Hinweis auf eine leere Playlist.
+- Die Eigenschaft `Skin` der Playlist (in allen Proben ein leeres Bild): zeichnen wie die übrigen
+  Steuerelemente, vor Schritt 1 [UNBESTÄTIGT, nicht beobachtbar].
+- `ParentBackground` ändert an der Reihenfolge nichts; der Hintergrund des Elternobjekts liegt
+  ohnehin darunter (`skin-layout.md` §4.1).
+
+Ältere Skins nennen die Textur anders: In Obsidian AIO heißt die Ressource
+`Playlist.Resources.Skin`, verwiesen wird sie über die Eigenschaft `Background`. Maßgeblich ist
+der Eigenschaftsname `Background`, nicht der Ressourcenname.
+
+Beobachtet: Simulation nach dieser Regel gegen die AIMP-Referenz, Fläche des Elements, Schwelle 6.
+
+| Skin | Bild, Einzelbilder, Ränder A | BackgroundColor | abweichend |
+|---|---|---|---|
+| Pandemic | 327×366, 2 untereinander, 0,115,12,45 | FF222222 | 0 |
+| WMP11Beta | 38×39, 1, 2,2,2,2 | FFFFFFFF | 0 |
+| WMP9 | 570×310, 2, keine (gestreckt auf 298×320) | FFFFFFFF | 0 |
+| WMP11 | 570×310, 2, keine (gestreckt auf 368×327) | FF202121 | 0,5 % (Kanten der Streckung) |
+| Obsidian AIO | 484×636, 2, 30,30,30,30 | FF000000 | 0 |
+| EuphoriaLux | leer | FF1F1F1F | 0 |
+
+Einzelbild 1 (z. B. Pandemic: nur ein halbdurchsichtiger Rand) ist vermutlich der Fokuszustand
+[UNBESTÄTIGT].
+
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.
 - Ihr Text wird wie anderer Text nach `skin-text.md` §7 geprüft (Hüllrechteck je Text in
@@ -381,6 +414,12 @@ Inhalt schmaler als 1166 ist.
     - Zeilen ohne Lücke.
 17. MLGroupingTree 160×200 mit Index-Texturen (Tahoma −11, Abstand 5): Index 25 hoch, Zelle
     35×15 (Einzelbild 2), erste Zeile darunter.
+18. Playlist 100×80, `BackgroundColor` FF102030, `Background` 20×20 mit 2 Einzelbildern
+    untereinander, Ränder A 4,4,4,4, Einzelbild 0 Rand rot und Mitte durchsichtig:
+    - Rand 4 Pixel rot;
+    - Mitte x 4..95, y 4..75 in (16, 32, 48);
+    - Einzelbild 1 nirgends sichtbar.
+19. Playlist ohne `Resources`: nichts gezeichnet, darunter der Hintergrund des Elternobjekts.
 
 ## Offene Punkte
 - `AutoAlignTabs`, `SkinFillMode`, Hervorhebung und „spielend“ (nicht Ruhezustand).

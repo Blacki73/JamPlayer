@@ -2338,3 +2338,12 @@ Tests:      tests/text.rs (+2):
               - künstlich fett: Vorschub normal + 1 je Zeichen (synthetische Schrift).
             Alle bisherigen Texttests unverändert grün.
             jam-skin-engine 188 Tests, Workspace 396. make ci grün.
+
+2026-12-17 · Schritt 3s gemergt; skin-list-controls v0.5 · Rolle Spec-Team
+3s (5391901) per Fast-forward übernommen, make ci grün, 396 Tests. Nach 3r heißen verknüpfte
+Listen in --dump-rects `link:<Name>`; das Vergleichsskript maskierte sie dadurch nicht mehr.
+Ergebnis: Die Playlist-Fläche ist in JamPlayer durchsichtig, in AIMP nicht. Die Angabe „leere
+Playlist zeichnet nichts“ (v0.3) beruhte auf maskierten Vergleichen und war falsch.
+Neu §3.5: BackgroundColor, dann Resources.Background Einzelbild 0 mit Rändern A. Simulation
+gegen sechs Referenzen (Pandemic, WMP11Beta, WMP9, WMP11, Obsidian, EuphoriaLux): fünfmal 0
+Abweichungen, WMP11 0,5 % an Streckkanten.
