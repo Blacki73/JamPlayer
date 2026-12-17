@@ -2480,3 +2480,18 @@ Tests:      tests/text.rs (+2):
             Übersprungen ohne Schrift. Bestehende TextStyle-Literale in Tests um
             `smooth: false` ergänzt.
             jam-skin-engine 202 Tests, Workspace 410. make ci grün.
+
+2026-12-17 · Zwischenstand vor Pause (Schritt 3x gemergt) · Rolle Spec-Team
+3x (0483c7d) gemergt, make ci grün, 410 Tests; WMP8 jetzt 6/6 Texte. Antwort 111.
+Offene Untersuchung „Schriftketten“ mit eigenen Test-Skins JAMTEST-FC und JAMTEST-FC2 (Referenzen
+T-FC, T-FC2; Hintergrund schwarz, Text HHxgp|ÄW):
+- TASEFont-Ressourcen: Inline-Unterwerte am Element gewinnen immer, auch bei Ketten (R → R1,
+  R mit eigener Höhe, Nachbau des M5-Falls Normaln → Normaln.Light). Eigener Wert einer
+  Kettenstufe überschreibt die tiefere Stufe. JamPlayer stimmt hier überall überein.
+- TACLResourceFont als Verweisziel: ihre Werte (auch eigene Farbe, eigene Höhe) und die ihres
+  Verweises werden NICHT übernommen. Nur die Inline-Werte gelten, sonst Vorgaben (Tahoma −11,
+  Farbe vermutlich Schwarz → auf schwarzem Grund unsichtbar). Beobachtet: E10 (nur Inline-Farbe
+  grün) = Tahoma −11 grün, 51×12; E6/E8/E9/E11 unsichtbar. JamPlayer zeichnet E6 sichtbar.
+- Nächster Schritt: Gegenprobe auf hellem Grund (Vorgabefarbe Schwarz bestätigen), dann
+  skin-resources.md §5 ergänzen und an den Implementierungsagenten geben (Schritt 3y). Danach
+  prüfen, ob das die M5-Abweichungen (Indexzelle, Symbolknöpfe, Suchfeldschrift) erklärt.
