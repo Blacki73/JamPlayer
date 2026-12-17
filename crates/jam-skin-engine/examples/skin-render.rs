@@ -107,6 +107,10 @@ fn main() -> ExitCode {
     }
     let size = size.unwrap_or_else(|| form.initial_size());
     form.layout(size);
+    // Skripte des Ruhezustands (Aufrufe, OutputDebugString, Laufzeitfehler)
+    for l in form.script_log() {
+        eprintln!("Skript: {l}");
+    }
     let Some(mut surface) = Surface::new(size.0, size.1) else {
         eprintln!("Größe {}×{} zu groß", size.0, size.1);
         return ExitCode::from(1);

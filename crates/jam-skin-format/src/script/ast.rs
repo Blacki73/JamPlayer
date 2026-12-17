@@ -308,8 +308,10 @@ pub enum Statement {
         selector: Expr,
         /// Zweige.
         branches: Vec<CaseBranch>,
+        /// `else`-Zweig (Knoten `elsestmt` als letztes Kind, nicht beobachtet [UNBESTÄTIGT]).
+        else_branch: Option<Box<Statement>>,
     },
-    /// `for var := from to to do body`
+    /// `for var := from to|downto to do body`
     For {
         /// Laufvariable.
         var: Ident,
@@ -319,6 +321,24 @@ pub enum Statement {
         to: Expr,
         /// Rumpf.
         body: Box<Statement>,
+        /// `downto` (Attribut `text="downto"` am `forstmt`, nicht beobachtet [UNBESTÄTIGT]).
+        downto: bool,
+    },
+    /// `while cond do body` (Knoten `whilestmt` mit `expr Anweisung`, nicht beobachtet
+    /// [UNBESTÄTIGT]).
+    While {
+        /// Bedingung.
+        cond: Expr,
+        /// Rumpf.
+        body: Box<Statement>,
+    },
+    /// `repeat … until cond` (Knoten `repeatstmt` mit `Anweisung* expr`, nicht beobachtet
+    /// [UNBESTÄTIGT]).
+    Repeat {
+        /// Rumpf.
+        body: Vec<Statement>,
+        /// Abbruchbedingung.
+        until: Expr,
     },
     /// `with Objekt do …`
     With {
@@ -386,7 +406,15 @@ impl Statement {
             "casestmt" => {
                 let selector = expr_from_node(child(node, 0, "expr")?)?;
                 let mut branches = Vec::new();
-                for sel in &node.children[1..] {
+                let mut else_branch = None;
+                let mut sels = &node.children[1..];
+                if let Some((last, rest)) = sels.split_last() {
+                    if last.name == "elsestmt" {
+                        else_branch = Some(Box::new(branch(last, "elsestmt")?));
+                        sels = rest;
+                    }
+                }
+                for sel in sels {
                     expect_name(sel, "caseselector")?;
                     expect_count(sel, 2)?;
                     let set = &sel.children[0];
@@ -407,7 +435,11 @@ impl Statement {
                 if branches.is_empty() {
                     return Err(err(node, "case ohne Zweige"));
                 }
-                Statement::Case { selector, branches }
+                Statement::Case {
+                    selector,
+                    branches,
+                    else_branch,
+                }
             }
             "forstmt" => {
                 expect_count(node, 4)?;
@@ -418,6 +450,29 @@ impl Statement {
                     from: expr_from_node(&node.children[1])?,
                     to: expr_from_node(&node.children[2])?,
                     body: Box::new(Statement::from_node(&node.children[3])?),
+                    downto: node
+                        .text()
+                        .is_some_and(|t| t.eq_ignore_ascii_case("downto")),
+                }
+            }
+            "whilestmt" => {
+                expect_count(node, 2)?;
+                Statement::While {
+                    cond: expr_from_node(&node.children[0])?,
+                    body: Box::new(Statement::from_node(&node.children[1])?),
+                }
+            }
+            "repeatstmt" => {
+                let (last, body) = node
+                    .children
+                    .split_last()
+                    .ok_or_else(|| err(node, "Abbruchbedingung fehlt"))?;
+                Statement::Repeat {
+                    body: body
+                        .iter()
+                        .map(Statement::from_node)
+                        .collect::<Result<_>>()?,
+                    until: expr_from_node(last)?,
                 }
             }
             "with" => {

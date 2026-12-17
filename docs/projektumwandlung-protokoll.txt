@@ -2075,3 +2075,64 @@ Schätzung Interpreter: AST (Program/Statement/Expr) liegt in jam-skin-format vo
 „Segoe Fluent Icons“ (AIMP zeigt in der Referenzumgebung Kästchen), fehlende Element-Pins.
 JAMTEST-SC3..SC5: State := 2 im Zählerskript ohne weiteren Aufruf; Anzeige an Zählerposition
 namensabhängig leer (ungeklärt, offen notiert). Rückfrage 74 beantwortet.
+
+2026-12-17 · Phase 5 Schritt 3n (Skript-Interpreter, Teil 1; skin-script.md, skin-script-runtime.md v0.3) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl25 (Basis dd6afc4).
+Inhalt:     - Syntaxbaum (jam-skin-format): whilestmt, repeatstmt, forstmt downto (Attribut
+              text="downto"), casestmt mit elsestmt; Knotennamen [UNBESTÄTIGT], Rückfrage 75.
+            - Interpreter (jam-skin-engine, neues Modul script): Werte (Variant: nil, Bool,
+              Int64, Double, String, Objektverweise), Gültigkeitsbereiche mit statischer Kette
+              für verschachtelte Routinen, var-Parameter (geteilte Speicherplätze, auch für
+              eingebaute Funktionen wie Inc/Delete/DecodeDate), Result und Funktionsname als
+              Ergebnis, alle Anweisungen (Zuweisung, Aufruf, if, case mit else, for to/downto,
+              while, repeat, with, exit, try/finally), Typumwandlung Typname(x) ohne Wirkung,
+              Operatoren nach runtime §1 (div/mod ganzzahlig, / Gleitkomma, and/or/xor/not
+              logisch bzw. bitweise, ohne Kurzschluss). Hauptblock läuft nie.
+            - Fehlerverhalten §5: Laufzeitfehler brechen den Aufruf ab, finally läuft, Meldung
+              mit Position als Warnung und im Skriptprotokoll; Schrittgrenze 1 000 000 und
+              Aufruftiefe 200 gegen Endlosschleifen/Rekursion.
+            - Laufzeit §4.1–§4.7: FindObject, Self, OutputDebugString (Protokoll),
+              ConfigGet/ConfigSet (im Speicher), IsFadingEnabled, BindingsGetDataAs*(2/3),
+              FindResource, Begin/EndUpdateResources, Zeichenketten, Umwandlung (Format,
+              FormatFloat, FormatMaskText, URLEscape …), Mathematik (Random deterministisch je
+              Startwert, Randomize), Datum/Zeit (TDateTime, FormatDateTime …), Farben
+              (ARGB/HSL/HSV). ApplySkin und Farb-/Schriftdialoge: protokolliert, False.
+              Freistehende Verknüpfungssätze TASEBindings.Create/LinkAdd(1 oder 3
+              Argumente)/LinkFind/LinkDelete/GetDataAs*/ExecuteAction/Free, Link Get/Set;
+              TVisualizationData Spectrum[k, i]/Waveform[k, i].
+            - Formular: Skriptressourcen werden beim Laden gelesen. Formularskript einmal beim
+              ersten Layout mit EventData = Formular; ScriptableOperatorCounter-Skripte je
+              Positionswechsel (Start: Vorgabe → 0 → Quelle, danach jede Änderung), State als
+              var-Parameter ohne Rückschreiben; ScriptableEventHandler über Execute aus Skripten
+              (Sender = nil) und Form::run_event_handler(Name, Sender, Arguments). Ändert ein
+              Skript etwas, werden Bindings und Layout neu berechnet (höchstens 8 Runden).
+              Get/Set: Elemente (Visible, Template und übrige Eigenschaften, Width/Height,
+              Name), Provider (Position, Module, PositionDefault, Expression, Ausgänge),
+              Ressourcen (Set('ID') verweist den Eintrag um, Color/Value), Formulare
+              (Name, Größe, Pins; Restriction/RegisterInMenu/Docked/Dock/Undock protokolliert
+              und ignoriert). Form::script_log; skin-render gibt das Protokoll nach dem Layout
+              aus. Die Meldung „Skript nicht ausgeführt“ aus 3m entfällt.
+Abweichung: keine; Übergangslösungen in Rückfragen 75–80.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-format (src/script/ast.rs), crates/jam-skin-engine (src/script/
+            {mod,value,interp,builtins,fmt}.rs neu, src/form/script_host.rs neu, src/form.rs,
+            src/providers.rs, examples/skin-render.rs, tests/common/pascal.rs neu,
+            tests/script_interp.rs neu, tests/script_form.rs neu, tests/providers_v12.rs),
+            rueckfragen.md (75–80), Protokoll.
+Tests:      tests/common/pascal.rs: kleiner Übersetzer Pascal-Quelltext → Knotenbaum → FSXMLBIN
+            (eigener Schreiber), Testskripte werden darüber gelesen. tests/script_interp.rs
+            (+14): runtime Testfälle 1–5 (Zeichenketten, Umwandlung/Format, Mathematik, Datum,
+            Farben; FindObject → nil und Fehler; Arguments.Get; Spectrum-Summe;
+            BindingsGetDataAsText2 und freistehender Satz), Anweisungen, exit/finally,
+            Schrittgrenze, Self/Config/Ressourcen, FSXMLBIN-Rundlauf. tests/script_form.rs
+            (+6): Ruhezustand Zähler 0 → 1 setzt per Set('Template') einen Text, --dump-rects
+            zeigt „Pos 1;“; Vorgabe 3/Quelle 3 → zwei Aufrufe; Formularskript einmal
+            (Visible, Width, Formulareigenschaft ignoriert); Laufzeitfehler mit finally;
+            ScriptableEventHandler; Provider/Ressourcen/Config. providers_v12 auf echte
+            Ausführung umgestellt. jam-skin-engine 144 Tests, Workspace 351. make ci grün.
+Offen (Teil 2): Get('Bindings') an Host-Objekten (TASEBindings eines Elements),
+            SetupResource/GetResourceName, Formular Dock/Undock mit Wirkung, ConfigGet/Set als
+            Datei ($XDG_CONFIG_HOME/jamplayer/skins/<Skin>.ini), Ereignisse aus Eingaben
+            (OnClick, MouseDown/MouseUp mit X/Y/Button), ScriptableVisualizationHandler mit
+            Daten von prvVisual, ApplySkin, Farb-/Schriftdialoge, Array-Literale (Rückfrage
+            76), BeginUpdate/EndUpdate mit Wirkung.

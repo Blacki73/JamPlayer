@@ -206,7 +206,7 @@ impl SkinProviders {
         self.list.iter().find(|p| p.name.eq_ignore_ascii_case(name))
     }
 
-    fn get_mut(&mut self, name: &str) -> Option<&mut SkinProvider> {
+    pub(crate) fn get_mut(&mut self, name: &str) -> Option<&mut SkinProvider> {
         self.list
             .iter_mut()
             .find(|p| p.name.eq_ignore_ascii_case(name))

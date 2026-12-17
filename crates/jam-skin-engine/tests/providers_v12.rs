@@ -2,6 +2,9 @@
 //! Abhängigkeiten zwischen Providern, Zyklen, Element- und Formular-Pins, gemeldete
 //! Skriptaufrufe (`skin-script-runtime.md` v0.2 §2.1). Alle Daten synthetisch.
 
+#[path = "common/pascal.rs"]
+mod pascal;
+
 use jam_skin_engine::{ExprValue, Form};
 use jam_skin_format::xml::{write_sxml, Element};
 use jam_skin_format::{Resource, ResourceKind, Skin};
@@ -337,13 +340,24 @@ fn provider_chains_and_cycles() {
 }
 
 /// `skin-script-runtime.md` §2.1: Formularskript einmal beim Laden, Zählerskript je
-/// Positionswechsel (Vorgabe → 0 → Quelle); ohne Interpreter als „nicht ausgeführt“ gemeldet.
+/// Positionswechsel (Vorgabe → 0 → Quelle); seit Schritt 3n ausgeführt (Protokoll).
 #[test]
 fn script_calls_are_logged() {
     let script = |name: &str| Resource {
         kind: ResourceKind::Script,
         name: name.into(),
-        data: Vec::new(),
+        data: pascal::fsxml(&format!(
+            "procedure Execute(var State: Integer);
+             begin OutputDebugString('{name} ' + IntToStr(State)); end;"
+        )),
+    };
+    let form_script = Resource {
+        kind: ResourceKind::Script,
+        name: "Main".into(),
+        data: pascal::fsxml(
+            "procedure Execute(EventData: TComponent);
+             begin OutputDebugString('Formular ' + EventData.Get('Name')); end;",
+        ),
     };
     let providers = vec![
         // Quelle 1, keine Vorgabe: ein Aufruf mit 1
@@ -382,26 +396,34 @@ fn script_calls_are_logged() {
     let s = skin(
         providers,
         vec![bar("One", vec![])],
-        vec![script("Main"), script("Other")],
+        vec![
+            form_script,
+            script("Other"),
+            script("s1"),
+            script("s0"),
+            script("s3"),
+            script("free"),
+        ],
     );
     let mut f = load(&s);
     f.layout((120, 100));
-    let calls: Vec<&String> = f
-        .warnings()
+    let out: Vec<&str> = f
+        .script_log()
         .iter()
-        .filter(|w| w.contains("nicht ausgeführt"))
+        .map(String::as_str)
+        .filter(|l| !l.contains("Execute"))
+        .collect();
+    assert_eq!(out, ["Formular Main", "s1 1", "s3 0", "s3 3"]);
+    let calls: Vec<&String> = f
+        .script_log()
+        .iter()
+        .filter(|w| w.contains("Execute"))
         .collect();
     assert_eq!(calls.len(), 4, "{calls:?}");
     assert!(calls[0].contains("„Main“") && calls[0].contains("Formularskript"));
     assert!(calls
         .iter()
         .any(|w| w.contains("„S1“") && w.contains("State = 1")));
-    assert!(calls
-        .iter()
-        .any(|w| w.contains("„S3“") && w.contains("State = 0")));
-    assert!(calls
-        .iter()
-        .any(|w| w.contains("„S3“") && w.contains("State = 3")));
     assert!(!calls
         .iter()
         .any(|w| w.contains("„S0“") || w.contains("„Free“")));

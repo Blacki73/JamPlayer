@@ -26,6 +26,7 @@ pub mod providers;
 pub mod resources;
 pub mod reststate;
 mod sbit;
+pub mod script;
 pub mod template;
 pub mod text;
 

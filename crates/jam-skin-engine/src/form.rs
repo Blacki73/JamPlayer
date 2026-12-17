@@ -19,6 +19,8 @@ use crate::text::{
 };
 use crate::EngineError;
 
+mod script_host;
+
 /// Art eines Objekts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NodeKind {
@@ -243,10 +245,8 @@ pub struct Form {
     localization: Localization,
     /// Text zeichnen (`skin-render --no-text` schaltet ab, `skin-text.md` §7 v0.3).
     text_enabled: bool,
-    /// Skriptaufrufe des Ruhezustands schon gemeldet (`skin-script-runtime.md` §2.1).
-    scripts_logged: bool,
-    /// Skriptressourcen (Namen), für das Formularskript.
-    script_names: Vec<String>,
+    /// Skripte (`skin-script-runtime.md` §2.1): Programme, Zustand, Protokoll.
+    scripts: script_host::ScriptState,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -388,13 +388,7 @@ impl Form {
                 .clone(),
             localization: Localization::from_skin(skin, schema.as_ref()),
             text_enabled: true,
-            scripts_logged: false,
-            script_names: skin
-                .resources
-                .iter()
-                .filter(|r| r.kind == ResourceKind::Script)
-                .map(|r| r.name.clone())
-                .collect(),
+            scripts: Default::default(),
         };
         let layout = doc
             .roots
@@ -431,6 +425,7 @@ impl Form {
                 .filter(|c| c.name == "items" || c.name == "controls")
                 .cloned(),
         );
+        form.scripts = script_host::ScriptState::from_skin(skin, &mut form.warnings);
         form.build(&root, None, 0);
         form.preload_images(skin);
         form.refresh_bindings();
@@ -849,60 +844,6 @@ impl Form {
             }
         };
         SkinProviders::output(p, pin, &mut input)
-    }
-
-    /// Meldet die Skriptaufrufe des Ruhezustands einmal (`skin-script-runtime.md` §2.1 v0.2):
-    /// das Formularskript (Skriptressource mit dem Namen des Formulars) beim Laden und
-    /// `ScriptableOperatorCounter`-Skripte je Positionswechsel (Start: Vorgabe → 0 → Wert der
-    /// gebundenen Quelle). Es gibt noch keinen Interpreter: „Skript nicht ausgeführt“.
-    fn log_script_calls(&mut self) {
-        if self.scripts_logged {
-            return;
-        }
-        self.scripts_logged = true;
-        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
-        let mut msgs = Vec::new();
-        if let Some(script) = self
-            .script_names
-            .iter()
-            .find(|n| stem(n) == stem(&self.name))
-        {
-            msgs.push(format!(
-                "Skript „{script}“ nicht ausgeführt (Formularskript, Execute beim Laden; kein Interpreter)"
-            ));
-        }
-        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
-        for p in self.providers.iter() {
-            let (Some(script), ProviderState::Counter { module, position }) = (&p.script, &p.state)
-            else {
-                continue;
-            };
-            if !p.is_scriptable() || p.input("Position").is_none() {
-                continue;
-            }
-            let Some(target) = self
-                .provider_output(p, "Position", &snapshot, 0)
-                .map(|v| v.as_int())
-            else {
-                continue;
-            };
-            // Vorgabe → 0 → Quelle; jeder Wechsel ein Aufruf
-            let mut current = *position;
-            for next in [0, target.rem_euclid(*module)] {
-                if next != current {
-                    msgs.push(format!(
-                        "Skript „{script}“ von „{}“ nicht ausgeführt (Execute(State = {next}); kein Interpreter)",
-                        p.name
-                    ));
-                    current = next;
-                }
-            }
-        }
-        for m in msgs {
-            if !self.warnings.contains(&m) {
-                self.warnings.push(m);
-            }
-        }
     }
 
     /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
@@ -1589,7 +1530,19 @@ impl Form {
             // das gezeichnete Layout passt zu den letzten Sichtbarkeiten (§7.5 v0.11)
             self.layout_node(0, root);
         }
-        self.log_script_calls();
+        // Skripte des Ruhezustands (`skin-script-runtime.md` §2.1); haben sie etwas geändert,
+        // wird das Layout mit den neuen Werten wiederholt
+        if self.run_scripts() {
+            for _ in 0..MAX_LAYOUT_PASSES {
+                self.layout_node(0, root);
+                let mut changed = self.apply_auto_hide();
+                changed |= self.update_visibility();
+                if !changed {
+                    break;
+                }
+            }
+            self.layout_node(0, root);
+        }
         for k in 0..self.docked.len() {
             let n = &self.nodes[self.docked[k].node];
             if n.visible {
