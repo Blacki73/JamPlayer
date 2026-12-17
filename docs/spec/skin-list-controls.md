@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.5 (Entwurf; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.6 (Entwurf; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -228,6 +228,14 @@ Eigenschaften unter `Style` (Farben als ARGB, Alpha als Deckkraft):
   letzte Zeile wird beschnitten.
   - Zeilenhöhe = h(`Font`) + `Style.RowContentOffsets` oben + unten. Beobachtet: Tahoma −11,
     Abstände 2/2 → 17.
+  - **Format von `RowContentOffsets` (v0.6):** In allen Katalog-Skins (36 Fundstellen) als
+    Unterelemente `Left`, `Top`, `Right`, `Bottom` mit `value`, teils zusätzlich `All`:
+    `<property name="RowContentOffsets"><property name="Top" value="2"/>…</property>`.
+    - Fehlende Seiten gelten als 0; `All` gilt für Seiten ohne eigenen Eintrag [UNBESTÄTIGT];
+      in den Proben steht `All` immer auf 0 neben eigenen Einträgen.
+    - Eine Wertliste `value="l,o,r,u"` ist zusätzlich erlaubt [UNBESTÄTIGT, nicht beobachtet].
+    - Beobachtet (`JAMTEST-ML`, Unterelemente 3,2,3,2, Tahoma −11): Zeile 17 hoch
+      (h 13 + 2 + 2), Gitterlinie danach.
   - Farbe: Zeile 0, 2, 4, … `Style.RowColor1`; Zeile 1, 3, … `Style.RowColor2`. Mit Alpha 0
     scheint der Hintergrund durch (beobachtet).
 - **Gitterlinien** (`GridLines`), Farbe `Style.GridColor`, je 1 Pixel:
@@ -318,8 +326,13 @@ Inhalt schmaler als 1166 ist.
       - Tahoma −11 (h 13), B 0, Abstand 5 → Zelle 35×15, Index 25;
       - Tahoma −11, B 4,2,4,2, Abstand 0 → Zelle 38×19, Index 19.
   - **Ohne Texturen** (beobachtet, Tahoma −11):
-    - Index 27 hoch: oberste Zeile weiß, dann 24 Zeilen Verlauf von (246, 246, 246) nach
-      (188, 188, 188), dann 2 Zeilen weiß.
+    - Index 27 hoch, über die ganze Breite gleich. Grauwerte je Zeile (v0.6, ersetzt den
+      „Verlauf von 246 nach 188“ aus v0.3, der so nicht beobachtet ist):
+
+      | Zeile | 0 | 1–9 | 10 | 11–22 | 23 | 24 | 25–26 |
+      |---|---|---|---|---|---|---|---|
+      | Grau | 255 | 246 | 243 | 240 | 232 | 188 | 255 |
+
     - Zelle 39×19 bei (+2, +2) mit 1 Pixel schwarzem Rand, Fläche (255, 178, 47), `*` dunkel.
     - Regel für andere Größen [UNBESTÄTIGT].
 
@@ -420,6 +433,10 @@ Einzelbild 1 (z. B. Pandemic: nur ein halbdurchsichtiger Rand) ist vermutlich de
     - Mitte x 4..95, y 4..75 in (16, 32, 48);
     - Einzelbild 1 nirgends sichtbar.
 19. Playlist ohne `Resources`: nichts gezeichnet, darunter der Hintergrund des Elternobjekts.
+20. Wie 15, `RowContentOffsets` als Unterelemente `Left` 3, `Top` 2, `Right` 3, `Bottom` 2:
+    Zeilenhöhe 17. Mit nur `Top` 2: Zeilenhöhe 15.
+21. MLGroupingTree ohne Index-Texturen, Tahoma −11: Index 27 hoch, Grauwerte je Zeile nach der
+    Tabelle in §3.3.
 
 ## Offene Punkte
 - `AutoAlignTabs`, `SkinFillMode`, Hervorhebung und „spielend“ (nicht Ruhezustand).

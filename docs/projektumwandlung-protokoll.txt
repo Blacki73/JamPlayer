@@ -2366,3 +2366,9 @@ Tests:      tests/lists_v03.rs (+3):
               - Testfall 19: ohne Resources der Elternhintergrund;
               - BackgroundColor mit Alpha 0 bzw. 0x80.
             jam-skin-engine 191 Tests, Workspace 399. make ci grün.
+
+2026-12-17 · Schritt 3t gemergt; skin-list-controls v0.6 · Rolle Spec-Team
+3t (0fe9907) gemergt, make ci grün, 399 Tests. Bildvergleich: Pandemic 0,007 %, WMP11 0,009 %,
+EuphoriaLux, WMP8, WMP12BetaX, GPM, SnowPie, Gilly 0 %. Eigene Test-Skins JAMTEST-ML* noch
+3–7 %: RowContentOffsets steht in Skins als Unterelemente (36 Fundstellen im Katalog), JamPlayer
+las nur eine Wertliste → v0.6 §3.1. Index-Leiste ohne Texturen genau vermessen → §3.3.
