@@ -2112,6 +2112,7 @@ fn plain_style(family: &str, height: i32, bold: bool) -> text::TextStyle {
         halign: text::HAlign::Left,
         valign: text::VAlign::Top,
         bitmaps: false,
+        smooth: false,
     }
 }
 
@@ -2193,4 +2194,74 @@ fn line_metrics_at_ppem() {
     )
     .unwrap();
     assert_eq!((l.line_top, l.baseline), (8, 19));
+}
+
+// ---------------------------------------------------- skin-text v0.15 §2.2 fett ohne Name
+
+const LIBERATION_BOLD: &str = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf";
+
+/// TextDisplay „AIMP Player“ mit `Font`-Angaben `list`; Satz des Texts.
+fn player_text(list: &[(&str, &str)]) -> TextLayout {
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 20),
+        vec![
+            prop("Template", "AIMP Player"),
+            font("Font", list, vec![]),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (200, 20));
+    f.text_layout(node(&f, "T")).unwrap().1
+}
+
+/// Testfall 19 (v0.15): `Font` nur mit `Style` = `fsBold` → Liberation Sans Bold ppem 11,
+/// geglättet, Summe der Vorschübe 62. Mit `Name` Tahoma: Tahoma fett. Ohne Namen nicht fett:
+/// Tahoma.
+#[test]
+fn case19_bold_without_name() {
+    if !fonts_present(&[LIBERATION_BOLD, TAHOMA, TAHOMA_BOLD]) {
+        return;
+    }
+    let l = player_text(&[("Style", "fsBold")]);
+    assert!(
+        l.font_origin.contains("LiberationSans-Bold"),
+        "{}",
+        l.font_origin
+    );
+    assert_eq!(l.advance, 62);
+    assert!(!l.bitmap);
+    // geglättet: Zwischenstufen in der Abdeckung
+    assert!(l.mask.cov.iter().any(|&c| c > 0.0 && c < 1.0));
+    let t = player_text(&[("Name", "Tahoma"), ("Style", "fsBold")]);
+    assert!(t.font_origin.ends_with("tahomabd.ttf"), "{}", t.font_origin);
+    let n = player_text(&[("Color", "-1")]);
+    assert!(n.font_origin.ends_with("tahoma.ttf"), "{}", n.font_origin);
+}
+
+/// Kurzform ohne Name mit Stil-Bit 2 (fett) → ebenso Liberation Sans Bold.
+#[test]
+fn bold_without_name_short_form() {
+    if !fonts_present(&[LIBERATION_BOLD]) {
+        return;
+    }
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 20),
+        vec![
+            prop("Template", "AIMP Player"),
+            prop("Font", ",-1,0,2"),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (200, 20));
+    let l = f.text_layout(node(&f, "T")).unwrap().1;
+    assert!(
+        l.font_origin.contains("LiberationSans-Bold"),
+        "{}",
+        l.font_origin
+    );
+    assert_eq!(l.advance, 62);
 }

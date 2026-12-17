@@ -2461,3 +2461,22 @@ aktuellem Umwandler neu erzeugt) 0,10 % und 8/8 Texte. Fette Vorgabeschrift ohne
 AIMP Liberation Sans Bold 11 px (WMP8, JAMTEST) → v0.15 §2.2. Restliche Textfehler in M5 (Symbole,
 Suchfeld, Indexzelle) und Bliss (klassische Suchleiste) hängen an Skripten (ThemeSwitcher,
 MainWindowSeekBarHelper) → Punkt „Skripte“. Antworten 109–110.
+
+2026-12-17 · Phase 5 Schritt 3x · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.15 §2.2 (fette Vorgabeschrift). Branch phase-5-skin-engine-impl35 von
+5e71aae.
+Umgesetzt:
+  - form.rs make_style: Fehlt nach der Auflösung der Name und ist der Stil fett (auch
+    Kurzform Bit 2) oder kursiv, gilt die Familie Liberation Sans. Der Stil bleibt
+    (fett → Bold), die Höhe wie angegeben, sonst −11 (ppem 11). Keine Bitmaps; Kontur immer
+    geglättet. Ohne Namen und nicht fett/kursiv weiter Tahoma −11.
+  - text.rs: DEFAULT_BOLD_FONT_NAME; neues Feld TextStyle::smooth erzwingt Graustufen
+    unabhängig von gasp.
+Rückfragen: 111.
+Tests:      tests/text.rs (+2):
+              - Testfall 19: `AIMP Player` mit nur fsBold → LiberationSans-Bold, Vorschübe 62,
+                geglättet; mit Name Tahoma → tahomabd; ohne Stil → Tahoma;
+              - Kurzform `,-1,0,2` → Liberation Sans Bold, 62.
+            Übersprungen ohne Schrift. Bestehende TextStyle-Literale in Tests um
+            `smooth: false` ergänzt.
+            jam-skin-engine 202 Tests, Workspace 410. make ci grün.

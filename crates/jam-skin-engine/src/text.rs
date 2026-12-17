@@ -19,6 +19,8 @@ use ttf_parser::{name_id, Face, OutlineBuilder, Tag};
 
 /// Vorgabeschrift, wenn Name oder Höhe fehlen (§2 [UNBESTÄTIGT]).
 pub const DEFAULT_FONT_NAME: &str = "Tahoma";
+/// Vorgabeschrift ohne Name bei fettem (oder kursivem) Stil (§2.2 v0.15).
+pub const DEFAULT_BOLD_FONT_NAME: &str = "Liberation Sans";
 /// Vorgabehöhe (§2 [UNBESTÄTIGT]).
 pub const DEFAULT_FONT_HEIGHT: i32 = -11;
 /// Verzeichnis der Wine-Schriften (`fonts-wine`) für die Ersatztabelle (§3).
@@ -439,6 +441,8 @@ pub struct TextStyle {
     pub valign: VAlign,
     /// Eingebettete Bitmaps erlaubt (§6 v0.5; nicht bei einer Schriftangabe ohne Name, §2.2).
     pub bitmaps: bool,
+    /// Kontur immer geglättet, unabhängig von `gasp` (fette Vorgabeschrift, §2.2 v0.15).
+    pub smooth: bool,
 }
 
 /// Abdeckung (0…1) in einem Rechteck mit absoluter Lage.
@@ -835,7 +839,7 @@ pub fn layout_text_in(
         pen += adv;
     }
     let mut mask = Mask::new(mrect);
-    let gray = gasp_gray(&face, em.round().clamp(0.0, 65535.0) as u16);
+    let gray = style.smooth || gasp_gray(&face, em.round().clamp(0.0, 65535.0) as u16);
     r.for_each_pixel_2d(|x, y, a| {
         let a = a.clamp(0.0, 1.0);
         let v = if gray {

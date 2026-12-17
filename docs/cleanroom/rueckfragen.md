@@ -556,3 +556,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 109 | Wie umgesetzt [UNBESTÄTIGT]. |
 | 110 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-text.md` v0.15 §2.2 (2026-12-17, Phase 5 Schritt 3x)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 111 | 2026-12-17 | `skin-text.md` v0.15 §2.2 | (a) Kursiv ohne Namen „wie fett“: heißt das Liberation Sans **Bold**, oder Liberation Sans mit dem verlangten Stil (kursiv → Liberation Sans Italic)? (b) Gilt die Regel auch, wenn der Name aus einem Verzeichniseintrag (`link`/`ID`) leer bleibt? (c) Was gilt, wenn Liberation Sans fehlt? | (a) Familie Liberation Sans mit dem verlangten Stil (fett → Bold, kursiv → Italic, beides → Bold Italic), Kontur geglättet. (b) Ja: maßgeblich ist der Name nach der Auflösung. (c) Normale Schriftsuche mit Ersatz für „Liberation Sans“ (§3); die Glättung bleibt erzwungen. |
