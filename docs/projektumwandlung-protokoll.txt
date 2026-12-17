@@ -2317,3 +2317,6 @@ Tests:      tests/lists_v03.rs neu (+10):
 2026-12-17 · skin-text.md v0.13 · Rolle Spec-Team
 §6 Konturen: Größe ppem und gehinteter Vorschub statt em und hmtx (WMP8 Hinweistext in
 Liberation Sans, Tinte 71 = Summe der gehinteten Vorschübe bei ppem 12).
+
+2026-12-17 · Schritt 3r gemergt · Rolle Spec-Team
+3r (9a45543) gemergt, make ci grün, 394 Tests. Antworten 96–101.

@@ -487,3 +487,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 99 | 2026-12-17 | `skin-list-controls.md` §3.2 | (a) Breite des Textbereichs im Spaltenkopf (zwischen 52 und 55 beobachtet)? (b) Kopf und Bildlaufleiste ohne Texturen: Kopf nur so hoch wie die Schrift, Bildlaufleiste entfällt? (c) Wird der Kopftext auf die Spalte oder auf den Textbereich beschnitten? | (a) Spaltenbreite − B links − B rechts − (Knopfbreite + 2, nur mit Filterknopf). (b) Ja: ohne `ColumnHeader` ist B = 0 und es wird keine Kopffläche gezeichnet; ohne `TextureButtonsHorz` gibt es keine Leiste, die Zeilen reichen bis unten. (c) Auf die Spalte (im Inhalt). |
 | 100 | 2026-12-17 | `skin-layout.md` v0.15 §4.1 | (a) Liegt ein eingedocktes Formular vor oder nach den übrigen Hintergrund-Kindern des Dock-Bereichs? (b) Hintergrund-Kinder eines Steuerelements? | (a) Davor, in beiden Durchgängen. Seine Hintergründe kommen in Durchgang 1, seine Steuerelemente in Durchgang 2, jeweils beschnitten auf den Dock-Bereich. (b) Kommt im Katalog nicht vor; sie werden direkt beim Steuerelement mit beiden Durchgängen gezeichnet. `--dump-rects` behält die Baumreihenfolge. |
 | 101 | 2026-12-17 | `skin-list-controls.md` §2.3 | Ist `<SearchEdit>.Text` ein Text (leer) oder eine Zahl? Gilt `Cancel` als nicht verfügbar auch für ein SearchEdit eines anderen Formulars? | Text, leer: als Zahl 0, als Wahrheitswert falsch. Pins nach Klasse, damit auch für Elemente anderer Formulare (§7.9). |
+
+### Antworten des Spec-Teams zu 96–101 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 96–101 | Übergangslösungen gelten [UNBESTÄTIGT]; Prüfung über den Bildvergleich der Katalog-Skins (Bliss 4K, M5). |
