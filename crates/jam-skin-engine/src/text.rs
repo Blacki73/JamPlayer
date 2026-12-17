@@ -671,7 +671,8 @@ pub fn line_height(db: &FontDb, style: &TextStyle) -> Option<i32> {
     let m = db.find(&style.family, style.bold, style.italic)?;
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
-    let (asc, desc, _) = fm.line(fm.em_for_height(style.height));
+    // Zeilenmaße bei ppem (§4 v0.14)
+    let (asc, desc, _) = fm.line(fm.ppem_for_height(style.height) as f32);
     Some((asc.round() + desc.round()) as i32)
 }
 
@@ -692,16 +693,16 @@ pub fn layout_text_in(
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
     let em = fm.em_for_height(style.height);
-    // Zeilenbox mit ganzzahligem Auf- und Abstieg wie GDI (Rückfrage 62)
-    let (asc_f, desc_f, _) = fm.line(em);
+    // Ganzzahlige Pixelgröße für Strike, Textmaß, Konturen und Zeilenmaße (§4 v0.9/v0.14)
+    let ppem = fm.ppem_for_height(style.height);
+    // Zeilenbox mit ganzzahligem Auf- und Abstieg wie GDI (Rückfrage 62), bei ppem (§4 v0.14)
+    let (asc_f, desc_f, _) = fm.line(ppem as f32);
     let (asc, lh) = (asc_f.round(), asc_f.round() + desc_f.round());
     let s = em / fm.units_per_em;
     let extra = i32::from(m.synthetic_bold);
     let hmtx_advance = |g: ttf_parser::GlyphId| {
         (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
     };
-    // Ganzzahlige Pixelgröße für Strike und Textmaß (§4 v0.9)
-    let ppem = fm.ppem_for_height(style.height);
     // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = ppem (§4 v0.9), Bittiefe 1.
     // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
     // ohne Strike-Eintrag rücken nach `hmtx` vor (Rückfrage 64 a). Nicht bei künstlich fett

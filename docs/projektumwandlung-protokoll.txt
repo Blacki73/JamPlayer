@@ -2402,3 +2402,27 @@ Suchfeld-Hinweistext: GPM zeigt „Quick se.“ = gekürzt mit „...“, Punkte
 Hinweistext im SearchEdit wird mit „...“ gekürzt (M5, GPM); GPM-Feinheit offen. M5 bettet
 Segoe UI ein; Schriftgrößen in M5 werden teils vom Skript ThemeSwitcher (SetupResource) umgestellt
 → Suchfeld- und Indexzellen-Schrift erst mit den Skripten auswerten. Antworten 104–106.
+
+2026-12-17 · Phase 5 Schritt 3v · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.14 §4 (Zeilenmaße bei ppem), skin-list-controls.md v0.7 §3.3
+(Indexzelle) und v0.8 §2.2 (Kürzung im Suchfeld). Branch phase-5-skin-engine-impl33 von 56d182a.
+Umgesetzt:
+  - text.rs: a = round(usWinAscent · ppem / upem), d = round(usWinDescent · ppem / upem),
+    h = a + d. Gilt in layout_text_in (senkrechte Ausrichtung, Grundlinie) und in line_height
+    (Listenzeilen, Indexzellen, Spaltenköpfe). Unter-/Durchstreichen bleiben bei em
+    (Rückfrage 107).
+  - form/lists.rs: Indexzelle an der Inhaltsecke plus B links/oben der Index-Textur, nicht um
+    den Abstand eingerückt. Indexhöhe = B oben + Zellenhöhe + 2 · Abstand + B unten.
+  - form.rs text_layout: Hinweistext des SearchEdit mit "..." gekürzt (tabs::ellipsize, Breite
+    des Textrechtecks), danach wie bisher auf das Textrechteck beschnitten.
+Angepasste Tests:
+  - list_controls.rs search_overflow_and_disabled: 47 breit, erwartet jetzt `Quick ...`
+    statt des ungekürzten `Quick search` (v0.8 ersetzt „ohne ...“).
+  - lists_v03.rs case17_grouping_tree_textures: Zelle bei (0, 0) statt (5, 5) (v0.7).
+    Neu gefasst über tree_with_textures/check_tree.
+  - Keine bestehenden Tests erwarteten h nach em mit abweichendem Wert (Tahoma −11 und die
+    synthetischen Schriften haben ppem = em); keine Anpassung nötig.
+Rückfragen: 107, 108.
+Tests:      lists_v03.rs (+3: Testfälle 22, 23, 24), text.rs (+1: Liberation Sans 13 → h 14,
+            Oberkante 8 in 31).
+            jam-skin-engine 197 Tests, Workspace 405. make ci grün.

@@ -2169,3 +2169,28 @@ fn synthetic_bold_adds_one_per_char() {
     // Vorschub 600/1000 · 20 = 12 je Zeichen
     assert_eq!(n.advance, 24);
 }
+
+// ------------------------------------------------------ skin-text v0.14 §4 Zeilenmaße
+
+/// §4 v0.14: Zeilenmaße bei ppem. Liberation Sans Height 13: ppem 12 → a = round(1854 · 12 /
+/// 2048) = 11, d = round(434 · 12 / 2048) = 3, h = 14 (nach em 11,64 wären es 13).
+#[test]
+fn line_metrics_at_ppem() {
+    if !fonts_present(&[LIBERATION]) {
+        return;
+    }
+    let db = FontDb::default();
+    let mut st = plain_style("Liberation Sans", 13, false);
+    assert_eq!(text::line_height(&db, &st), Some(14));
+    // senkrecht mittig in 31: Oberkante floor((31 − 14) / 2) = 8 (nach em: 9), Grundlinie 8 + 11
+    st.valign = text::VAlign::Center;
+    let l = text::layout_text(
+        &db,
+        &st,
+        "Quick",
+        Rect::new(0, 0, 100, 31),
+        Rect::new(0, 0, 100, 31),
+    )
+    .unwrap();
+    assert_eq!((l.line_top, l.baseline), (8, 19));
+}

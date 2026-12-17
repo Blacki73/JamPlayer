@@ -528,3 +528,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 104 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
 | 105 | Wie umgesetzt; der Katalog-Abgleich ist nicht nötig. |
 | 106 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-text.md` v0.14 und `skin-list-controls.md` v0.7/v0.8 (2026-12-17, Phase 5 Schritt 3v)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 107 | 2026-12-17 | `skin-text.md` v0.14 §4, §6 | Folgen auch Lage und Dicke von Unter- und Durchstreichung ppem, oder bleiben sie bei em? | Sie bleiben bei em (bisher). Zeilenbox, Aufstieg und Grundlinie folgen ppem. |
+| 108 | 2026-12-17 | `skin-list-controls.md` v0.8 §2.2 | (a) Bleibt ein Leerzeichen am Ende von p vor "..." stehen (wie Rückfrage 89 beim Reitertext)? (b) Wird bei `taCenter`/`taRightJustify` nach dem gekürzten Text ausgerichtet? | (a) Ja. Tahoma −11 in 47 Breite ergibt `Quick ...`. (b) Ja: Ausgerichtet wird nach M des gekürzten Texts, danach wird auf das Textrechteck beschnitten. |

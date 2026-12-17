@@ -420,12 +420,8 @@ fn mltable_header_truncation_and_rest() {
 
 // ------------------------------------------------------------------------- Testfall 17
 
-/// Testfall 17: Baum mit Index-Texturen: Index 25 hoch, Zelle 35×15 (Einzelbild 2).
-#[test]
-fn case17_grouping_tree_textures() {
-    if !fonts_present() {
-        return;
-    }
+/// Baum mit Index-Texturen (Tahoma −11, Abstand 5); Index-Textur mit Innenabständen `b`.
+fn tree_with_textures(b: [i32; 4]) -> (Form, Surface) {
     let t = control(
         ("link", "MLGroupingTree"),
         "G",
@@ -451,24 +447,61 @@ fn case17_grouping_tree_textures() {
     let s = skin(
         vec![t],
         vec![
-            image("ix", 4, 4, &[GRAY], [0; 4]),
+            image("ix", 4, 4, &[GRAY], b),
             image("ce", 4, 4, &[RED, GREEN, BLUE], [0; 4]),
         ],
     );
-    let (f, sf) = load(&s, (160, 200), false);
-    assert_eq!(at(&sf, 5, 5), BLUE);
-    assert_eq!(at(&sf, 39, 19), BLUE);
-    assert_eq!(at(&sf, 40, 10), GRAY);
-    assert_eq!(at(&sf, 4, 10), GRAY);
-    assert_eq!(at(&sf, 100, 24), GRAY);
-    assert_eq!(at(&sf, 100, 25), ROW1);
+    load(&s, (160, 200), false)
+}
+
+/// Prüft Zelle (Einzelbild 2, 35×15) bei (cx, cy), Index `ih` hoch, erste Zeile darunter.
+fn check_tree(f: &Form, sf: &Surface, cx: i32, cy: i32, ih: i32) {
+    assert_eq!(at(sf, cx, cy), BLUE);
+    assert_eq!(at(sf, cx + 34, cy + 14), BLUE);
+    assert_eq!(at(sf, cx + 35, cy + 5), GRAY);
+    assert_eq!(at(sf, cx + 5, cy + 15), GRAY);
+    assert_eq!(at(sf, 100, ih - 1), GRAY);
+    assert_eq!(at(sf, 100, ih), ROW1);
     // keine Gitterfarbe, Zeilen 17 hoch
-    assert_eq!(at(&sf, 100, 41), ROW1);
-    assert_eq!(at(&sf, 100, 42), ROW2);
+    assert_eq!(at(sf, 100, ih + 16), ROW1);
+    assert_eq!(at(sf, 100, ih + 17), ROW2);
     let star = f.texts().into_iter().find(|t| t.text == "*").unwrap();
     let ink = star.layout.ink().unwrap();
-    assert!(Rect::new(5, 5, 35, 15).contains(ink.x, ink.y), "{ink:?}");
+    assert!(Rect::new(cx, cy, 35, 15).contains(ink.x, ink.y), "{ink:?}");
     assert!(f.dump_rects().contains("text „*“ ("));
+}
+
+/// Testfall 17: Index 25 hoch, Zelle 35×15 (Einzelbild 2), erste Zeile darunter. Seit v0.7
+/// liegt die Zelle an der Inhaltsecke (vorher um den Abstand 5 eingerückt bei (5, 5)).
+#[test]
+fn case17_grouping_tree_textures() {
+    if !fonts_present() {
+        return;
+    }
+    let (f, sf) = tree_with_textures([0; 4]);
+    check_tree(&f, &sf, 0, 0, 25);
+}
+
+/// Testfall 22: Index-Textur B 2,2,2,10: Zelle bei (+2, +2), Index 2 + 15 + 10 + 10 = 37.
+#[test]
+fn case22_index_texture_offsets() {
+    if !fonts_present() {
+        return;
+    }
+    let (f, sf) = tree_with_textures([2, 2, 2, 10]);
+    check_tree(&f, &sf, 2, 2, 37);
+}
+
+/// Testfall 23: Index-Textur B 0: Zelle bei (+0, +0), Index 25; der Abstand rückt nicht ein.
+#[test]
+fn case23_index_no_indent() {
+    if !fonts_present() {
+        return;
+    }
+    let (_, sf) = tree_with_textures([0; 4]);
+    assert_eq!(at(&sf, 0, 0), BLUE);
+    assert_eq!(at(&sf, 35, 0), GRAY);
+    assert_eq!(at(&sf, 0, 15), GRAY);
 }
 
 /// Baum ohne Texturen (§3.3): Index 27 hoch mit Verlauf, Zelle 39×19 bei (+2, +2).
@@ -836,4 +869,49 @@ fn case21_index_grays() {
         }
     }
     assert_eq!(at(&sf, 100, 27)[3], 0);
+}
+
+// --------------------------------------------------------- list-controls v0.8 §2.2
+
+/// Testfall 24: SearchEdit 60 breit ohne Textur, Tahoma −11, links: das längste p mit
+/// M(p + "...") ≤ 60, gefolgt von `...`.
+#[test]
+fn case24_search_hint_ellipsis() {
+    if !fonts_present() {
+        return;
+    }
+    let s = control(
+        ("class", "SearchEdit"),
+        "S",
+        (0, 0, 60, 16),
+        vec![font("Font")],
+    );
+    let (f, _) = load(&skin(vec![s], vec![]), (100, 16), true);
+    let i = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("S"))
+        .unwrap();
+    let (text, l) = f.text_layout(i).unwrap();
+    let st = jam_skin_engine::text::TextStyle {
+        family: "Tahoma".into(),
+        height: -11,
+        color: 0xFF00_0000,
+        bold: false,
+        italic: false,
+        underline: false,
+        strikeout: false,
+        shadow: None,
+        halign: jam_skin_engine::text::HAlign::Left,
+        valign: jam_skin_engine::text::VAlign::Center,
+        bitmaps: true,
+    };
+    let db = jam_skin_engine::text::FontDb::default();
+    let m = |t: &str| jam_skin_engine::text::measure(&db, &st, t).unwrap();
+    let p = text.strip_suffix("...").expect(&text);
+    assert!(m(&text) <= 60, "{text}");
+    let next: String = "Quick search".chars().take(p.chars().count() + 1).collect();
+    assert!(m(&(next + "...")) > 60, "{text}");
+    assert_eq!(l.pen, 0);
+    assert!(l.ink().unwrap().right() <= 60);
 }

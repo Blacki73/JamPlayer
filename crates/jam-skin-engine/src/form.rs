@@ -2247,7 +2247,15 @@ impl Form {
             }
         }
         let style = self.make_style(&f, halign, valign);
-        let layout = text::layout_text(&self.fonts, &style, &txt, self.text_rect(i), n.rect)?;
+        let rect = self.text_rect(i);
+        // Hinweistext wie der Reitertext mit "..." gekürzt, dann auf das Textrechteck
+        // beschnitten (`skin-list-controls.md` v0.8 §2.2)
+        let txt = if search {
+            tabs::ellipsize(&txt, rect.w, &|s| text::measure(&self.fonts, &style, s))
+        } else {
+            txt
+        };
+        let layout = text::layout_text(&self.fonts, &style, &txt, rect, n.rect)?;
         Some((txt, layout))
     }
 

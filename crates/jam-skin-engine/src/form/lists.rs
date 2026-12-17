@@ -375,13 +375,19 @@ impl Form {
                 let b = im.layout.map(|l| l.content_offsets).unwrap_or_default();
                 let ch = ch_font + 2 + b.top + b.bottom;
                 let cw = 2 * ch + indent;
-                let ih = ch + 2 * indent;
+                // Index-Textur: Innenabstände B bestimmen Lage der Zelle und Indexhöhe (v0.7)
+                let index_img = self.limg(i, "AlphabeticIndex");
+                let ib = index_img
+                    .as_ref()
+                    .and_then(|(_, im)| im.layout.map(|l| l.content_offsets))
+                    .unwrap_or_default();
+                let ih = ib.top + ch + 2 * indent + ib.bottom;
                 let index = Rect::new(content.x, content.y, content.w, ih);
-                if let Some(t) = self.ltex(i, "AlphabeticIndex") {
+                if let Some((t, _)) = index_img {
                     ops.push(Op::Image(t, 0, index, content));
                 }
-                // Zelle oben links im Index, um den Zellenabstand eingerückt [UNBESTÄTIGT]
-                let cell = Rect::new(content.x + indent, content.y + indent, cw, ch);
+                // Zelle an der Inhaltsecke plus B links/oben, nicht um den Abstand eingerückt
+                let cell = Rect::new(content.x + ib.left, content.y + ib.top, cw, ch);
                 ops.push(Op::Image(ct.clone(), 2, cell, content));
                 (ih, cell)
             } else {
