@@ -752,3 +752,88 @@ fn playlist_background_color_alpha() {
     assert_eq!(half[3], 128);
     assert_eq!(half[2], 128);
 }
+
+// --------------------------------------------------------------- v0.6 §3.1, §3.3
+
+fn offsets_el(sides: &[(&str, &str)]) -> Element {
+    nested(
+        "RowContentOffsets",
+        sides.iter().map(|(n, v)| prop(n, v)).collect(),
+    )
+}
+
+/// Testfall 20: `RowContentOffsets` als Unterelemente: 3,2,3,2 → Zeilenhöhe 17; nur `Top` 2
+/// → 15. `All` gilt für Seiten ohne eigenen Eintrag.
+#[test]
+fn case20_row_content_offsets_subelements() {
+    if !fonts_present() {
+        return;
+    }
+    let first_line = |offsets: Element| {
+        let t = control(
+            ("link", "MLTable"),
+            "L",
+            (0, 0, 300, 200),
+            vec![
+                font("Font"),
+                nested(
+                    "Style",
+                    vec![
+                        color("RowColor1", ROW1),
+                        color("RowColor2", ROW2),
+                        color("GridColor", BLUE),
+                        font("ColumnHeaderFont"),
+                        offsets,
+                    ],
+                ),
+            ],
+        );
+        let (_, sf) = load(&skin(vec![t], vec![]), (300, 200), false);
+        // Zeilen ab y = 15 (Rahmen 2 + Kopf 13); erste Linie bei 15 + Zeilenhöhe
+        assert_eq!(at(&sf, 50, 15), ROW1);
+        (15..200).find(|&y| at(&sf, 50, y) == BLUE).unwrap() - 15
+    };
+    let four = [("Left", "3"), ("Top", "2"), ("Right", "3"), ("Bottom", "2")];
+    assert_eq!(first_line(offsets_el(&four)), 17);
+    assert_eq!(first_line(offsets_el(&[("Top", "2")])), 15);
+    // `All` 0 neben eigenen Einträgen (wie in den Proben)
+    let with_all = [("All", "0"), ("Top", "2"), ("Bottom", "2")];
+    assert_eq!(first_line(offsets_el(&with_all)), 17);
+    // `All` für Seiten ohne eigenen Eintrag: oben 1, unten 4
+    assert_eq!(first_line(offsets_el(&[("All", "4"), ("Top", "1")])), 18);
+    // Wertliste weiter erlaubt
+    assert_eq!(first_line(prop("RowContentOffsets", "3,2,3,2")), 17);
+}
+
+/// Testfall 21: Baum ohne Index-Texturen: Index 27 hoch, Grauwerte je Zeile nach §3.3 v0.6.
+#[test]
+fn case21_index_grays() {
+    if !fonts_present() {
+        return;
+    }
+    let t = control(
+        ("link", "MLGroupingTree"),
+        "G",
+        (0, 0, 160, 100),
+        vec![prop("Borders", ""), font("AlphabeticIndexCellFont")],
+    );
+    let (_, sf) = load(&skin(vec![t], vec![]), (160, 100), false);
+    let gray = |y: i32| -> u8 {
+        match y {
+            0 | 25 | 26 => 255,
+            1..=9 => 246,
+            10 => 243,
+            11..=22 => 240,
+            23 => 232,
+            _ => 188,
+        }
+    };
+    for y in 0..27 {
+        let g = gray(y);
+        // über die ganze Breite gleich (rechts der Zelle)
+        for x in [45, 100, 159] {
+            assert_eq!(at(&sf, x, y), px(g, g, g), "({x},{y})");
+        }
+    }
+    assert_eq!(at(&sf, 100, 27)[3], 0);
+}

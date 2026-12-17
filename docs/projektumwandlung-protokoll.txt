@@ -2372,3 +2372,20 @@ Tests:      tests/lists_v03.rs (+3):
 EuphoriaLux, WMP8, WMP12BetaX, GPM, SnowPie, Gilly 0 %. Eigene Test-Skins JAMTEST-ML* noch
 3–7 %: RowContentOffsets steht in Skins als Unterelemente (36 Fundstellen im Katalog), JamPlayer
 las nur eine Wertliste → v0.6 §3.1. Index-Leiste ohne Texturen genau vermessen → §3.3.
+
+2026-12-17 · Phase 5 Schritt 3u · Rolle Implementierungs-Team
+Auftrag: skin-list-controls.md v0.6 (RowContentOffsets-Format, Index ohne Texturen). Branch
+phase-5-skin-engine-impl32 von 9bc424c.
+Umgesetzt (form/lists.rs):
+  - offsets4: Unterelemente Left/Top/Right/Bottom mit value, All für Seiten ohne eigenen
+    Eintrag, fehlende Seiten 0; oder Wertliste. Wird für RowContentOffsets genutzt.
+  - index_gray: Grauwerte je Zeile nach der Tabelle §3.3 statt des linearen Verlaufs. Andere
+    Höhen nach Rückfrage 106.
+  - Prüfung der übrigen Abstände: Im Katalog sind alle liste4; RowContentOffsets fehlt dort
+    (Rückfrage 105). Keine weiteren Änderungen.
+Rückfragen: 105, 106.
+Tests:      tests/lists_v03.rs (+2):
+              - Testfall 20: Unterelemente 17; nur Top 15; All 0 daneben 17; All 4 mit Top 1
+                ergibt 18; Wertliste 17;
+              - Testfall 21: Grauwerte je Zeile über die Breite.
+            jam-skin-engine 193 Tests, Workspace 401. make ci grün.

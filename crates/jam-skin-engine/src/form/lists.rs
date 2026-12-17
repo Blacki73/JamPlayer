@@ -44,6 +44,41 @@ fn find_in<'a>(list: &'a [Element], name: &str) -> Option<&'a Element> {
     })
 }
 
+/// Grauwert der Zeile `k` der Index-Leiste ohne Texturen (§3.3 v0.6, beobachtet bei Höhe 27:
+/// 0 → 255, 1–9 → 246, 10 → 243, 11–22 → 240, 23 → 232, 24 → 188, 25–26 → 255). Andere Höhen:
+/// die letzten fünf Zeilen wie dort, davor 246/243/240 [UNBESTÄTIGT, Rückfrage 106].
+pub(crate) fn index_gray(k: i32, ih: i32) -> u32 {
+    match k {
+        0 => 255,
+        _ if k >= ih - 2 => 255,
+        _ if k == ih - 3 => 188,
+        _ if k == ih - 4 => 232,
+        1..=9 => 246,
+        10 => 243,
+        _ => 240,
+    }
+}
+
+/// Vier Abstände (links, oben, rechts, unten) einer Eigenschaft (§3.1 v0.6): Unterelemente
+/// `Left`/`Top`/`Right`/`Bottom` mit `value`, `All` für Seiten ohne eigenen Eintrag, fehlende
+/// Seiten 0; oder eine Wertliste `value="l,o,r,u"`.
+pub(crate) fn offsets4(el: &Element) -> Option<[i32; 4]> {
+    if let Some(v) = el.get_attr("value").filter(|v| !v.trim().is_empty()) {
+        return props::parse_list::<4>(v);
+    }
+    let side = |n: &str| {
+        find_in(&el.children, n)
+            .and_then(|p| p.get_attr("value"))
+            .and_then(props::parse_int)
+    };
+    let all = side("All");
+    let any = all.is_some()
+        || ["Left", "Top", "Right", "Bottom"]
+            .iter()
+            .any(|n| side(n).is_some());
+    any.then(|| ["Left", "Top", "Right", "Bottom"].map(|n| side(n).or(all).unwrap_or(0)))
+}
+
 fn shrink(r: Rect, k: i32) -> Rect {
     Rect::new(r.x + k, r.y + k, (r.w - 2 * k).max(0), (r.h - 2 * k).max(0))
 }
@@ -198,8 +233,8 @@ impl Form {
         let row_style = self.lstyle(i, "Font", HAlign::Left, VAlign::Center);
         let h = text::line_height(&self.fonts, &row_style).unwrap_or(0);
         let [_, ot, _, ob] = self
-            .lvalue(i, "RowContentOffsets")
-            .and_then(props::parse_list::<4>)
+            .lprop(i, "RowContentOffsets")
+            .and_then(offsets4)
             .unwrap_or([0; 4]);
         let rh = (h + ot + ob).max(1);
         let rows_area;
@@ -361,12 +396,11 @@ impl Form {
                     white,
                     content,
                 ));
-                let steps = (ih - 3).max(1);
-                for k in 0..steps {
-                    let v = 246 - ((58 * k) as f32 / (steps - 1).max(1) as f32).round() as u32;
+                for k in 1..ih {
+                    let v = index_gray(k, ih);
                     let c = 0xFF00_0000 | v << 16 | v << 8 | v;
                     ops.push(Op::Fill(
-                        Rect::new(content.x, content.y + 1 + k, content.w, 1),
+                        Rect::new(content.x, content.y + k, content.w, 1),
                         c,
                         content,
                     ));
