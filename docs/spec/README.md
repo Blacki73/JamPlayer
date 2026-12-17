@@ -21,7 +21,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-legacy-aimp2.md` (+ `-katalog.md`) | Skins der AIMP2-Generation (Stufe 1): INI-Objekte → Objektmodell, Lage, Klassen-Codes; Katalog von 149 Objektnamen | v0.1 Entwurf (2026-12-12) |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.5 (2026-12-13) |
-| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.3 (2026-12-17), Aufrufzeitpunkte im Ruhezustand |
+| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.4 (2026-12-17), Aufrufzeitpunkte im Ruhezustand, Namensauflösung |
 | `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.13 Entwurf (2026-12-16) |
 | `skin-resources.md` | Ressourcen-Verzeichnis: Farben (Schreibweise, Opacity), Texturen, Einfärben (ColorMode), Schriften | v0.1 Entwurf (2026-12-12); Masken/HitTest offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |

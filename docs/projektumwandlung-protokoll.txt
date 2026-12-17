@@ -2136,3 +2136,10 @@ Offen (Teil 2): Get('Bindings') an Host-Objekten (TASEBindings eines Elements),
             (OnClick, MouseDown/MouseUp mit X/Y/Button), ScriptableVisualizationHandler mit
             Daten von prvVisual, ApplySkin, Farb-/Schriftdialoge, Array-Literale (Rückfrage
             76), BeginUpdate/EndUpdate mit Wirkung.
+
+2026-12-17 · Schritt 3n gemergt; skin-script-runtime.md v0.4 · Rolle Spec-Team
+3n (24646a8) gemergt, make ci grün, 351 Tests. Keine Rückschritte; T-SC (Formular- und
+Zählerskripte) 0,000 %. In T-SC2/-SC3 fand FindObject den Provider statt der gleichnamigen
+Textanzeige. JAMTEST-SC2/-SC7: AIMP löst Element vor Provider auf (FindObject und Binding);
+Providernamen N1/N2 werden nicht aufgelöst (vermutlich intern, nicht nachgebildet). Rückfragen
+75–80 beantwortet.

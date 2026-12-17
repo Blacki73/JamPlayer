@@ -3,7 +3,7 @@
 **Zweck:** Was ein Skin-Skript (Format: `skin-script.md`) zur Laufzeit vorfindet: Einstiegspunkte,
 globale Funktionen, Objekte und ihre Methoden. Grundlage für den Interpreter in `jam-skin-engine`.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.3 (API-Umfang aus der Hilfe; v0.2: §2.1 Aufrufzeitpunkte
+**Stand:** 2026-12-17 · Spec-Team · Version 0.4 (API-Umfang aus der Hilfe; v0.4: Namensauflösung; v0.2: §2.1 Aufrufzeitpunkte
 beobachtet; v0.3: `State` ohne Rückwirkung; Verhalten sonst [UNBESTÄTIGT])
 
 ## Quellen
@@ -75,10 +75,14 @@ Profil, Foto direkt nach dem Start):
 - **`State` im Skript ändern** (`JAMTEST-SC3`, v0.3): `State := 2` im Skript eines über Binding
   auf 1 gesetzten Zählers führt zu keinem weiteren Aufruf. JamPlayer schreibt `State` daher
   **nicht** zurück; die Position bleibt der Quellwert [UNBESTÄTIGT: Wert der Position danach].
-- Offen: Anzeigen an `<Zähler>.Position` blieben in `JAMTEST-SC2` bis `-SC4` leer, in
-  `JAMTEST-SC` nicht. Allein das Umbenennen von `C2` in `N2` (Provider und Binding,
-  `JAMTEST-SC5`) macht die Anzeige leer. Ursache unbekannt [UNBESTÄTIGT]; für JamPlayer gilt
-  bis zur Klärung: Die Anzeige zeigt die Position.
+- **Namensauflösung (v0.4, beobachtet):** Haben ein Element und ein Provider denselben Namen,
+  liefern `FindObject` **und** die Binding-Quelle (`Source=`) das **Element**. Beobachtet in
+  `JAMTEST-SC2`: Textanzeige `K1` und Zähler `K1`. `FindObject('K1').Set('Template', …)` ändert
+  die Anzeige; eine Anzeige mit `Source="K1" SourcePin="Position"` bleibt leer, weil das
+  Element keinen Pin `Position` hat.
+- Einzelne Providernamen werden in AIMP nicht aufgelöst: `N1` und `N2` (`JAMTEST-SC7`; `A2`,
+  `B2`, `C9`, `D2`, `M2`, `Zz`, `Cx`, `Ca2` funktionieren). Vermutlich sind es interne Namen
+  [UNBESTÄTIGT]. JamPlayer bildet das nicht nach.
 - Folge für M5 im Ruhezustand: `ThemeSettingLayout`, `ThemeSwitcher` (Quelle 0) und
   `TabPosition` laufen beim Start nicht. `ClassicViewScriptsMLUndockHelper` läuft, falls `ml`
   angedockt ist, mit 1 und hat dann keine Wirkung.

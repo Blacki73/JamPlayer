@@ -409,3 +409,14 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 78 | 2026-12-17 | `skin-script-runtime.md` §4.1 (`FindObject`) | Welche Namen findet `FindObject` außer Elementen und Providern: Formulare, eingebaute Quellen (`prv…`), Aktionen (`ac…`)? Vorrang bei gleichem Namen? Was bewirkt `Execute` an einer Aktion im Ruhezustand? | Reihenfolge: Provider des Skins, Elemente des Formulars, Formulare, dann Namen mit Präfix `ac`/`prv` als Aktion bzw. Quelle (`Get` liefert deren Pin-Wert); sonst `nil`. `Execute` an Aktionen wird protokolliert, ohne Wirkung. |
 | 79 | 2026-12-17 | `skin-script-runtime.md` §1, §4.4, §4.6 | (a) Variant-Semantik bei gemischten Operanden: `'3' + 4` = 7 oder `'34'`? `nil + 'x'`? (b) `DateToStr`/`TimeToStr`/`StrToDate` „nach Systemformat“: welches Format gilt für JamPlayer? (c) Wertebereich von Alpha bei `HSLToColorA`/`ColorToHSLA` (0…255 oder 0.0…1.0)? (d) Zeitzone von `Now`/`Date`/`Time`. | (a) Text, der eine Zahl ist, rechnet numerisch (`'3' + 4` = 7), sonst Verkettung; `nil` gilt als 0 bzw. leerer Text. Vergleiche: Zahl mit Zahl-Text numerisch, sonst Text. (b) ISO: `yyyy-mm-dd`, `hh:nn:ss`; `StrToDate` liest zusätzlich `dd.mm.yyyy`. (c) 0…255 als Ganzzahl. (d) UTC (Systemzeit ohne Zeitzone), Lokalzeit folgt mit der Laufzeitumgebung. |
 | 80 | 2026-12-17 | `skin-script-runtime.md` §2.1, §5 | (a) Eine Endlosschleife im Skript: Abbruch nach wie vielen Schritten, mit Meldung? (b) Wiederholt sich nach einem Skript, das Bindings ändert, die Zähler-Auswertung (neue Positionswechsel in derselben Runde)? (c) Wird ein Laufzeitfehler im Formularskript beim nächsten Laden erneut gemeldet? | (a) 1 000 000 Schritte (Anweisungen, Schleifendurchläufe, Aufrufe) bzw. Aufruftiefe 200, dann Laufzeitfehler mit Warnung. (b) Ja, höchstens 8 Runden je Layout; danach Layout neu. (c) Ja, jede Meldung einmal je geladenem Formular (Warnung und Skriptprotokoll). |
+
+### Antworten des Spec-Teams zu 75–80 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 75 | Übergangslösung gilt [UNBESTÄTIGT]. Die Knotennamen werden später mit Skripten bestimmt, die mit dem Skin Editor übersetzt und als Daten gelesen werden. |
+| 76 | Übergangslösung gilt, bis der Knoten beobachtet ist (wie 75). |
+| 77 | Übergangslösungen gelten. |
+| 78 | **Ergänzung:** Bei gleichem Namen liefert `FindObject` das Element vor dem Provider; dasselbe gilt für Binding-Quellen (runtime v0.4 §2.1, beobachtet). Sonst gilt die Übergangslösung. |
+| 79 | Übergangslösungen gelten; `'3' + 4` = 7 entspricht der Variant-Konvention. Datumsformat ISO bleibt [UNBESTÄTIGT]. |
+| 80 | Übergangslösungen gelten. |
