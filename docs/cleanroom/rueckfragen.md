@@ -461,3 +461,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 92 | Wie umgesetzt. |
 | 93 | Wie umgesetzt. |
 
+
+## Rückfragen zu `skin-layout.md` v0.14 und `skin-image-formats.md` v1.10 (2026-12-17, Phase 5 Schritt 3q)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 94 | 2026-12-17 | `skin-layout.md` v0.14 §2.2 Schritt 4 | Gilt „nur in der Richtung der Ausrichtung“ auch für `AllowResizeBy…` = False? Bekommt also ein `laTop`-Kind mit `AllowResizeByWidth` = False trotzdem die volle Breite? | Nein: quer zur Ausrichtung entfallen nur `SizeMinimal`/`SizeMaximal`; `AllowResizeBy…` = False hält dort weiter die Wunschgröße (bisheriges Verhalten). Der eigene Test `alignment_more` (engine.rs) erwartete für `laRight` mit `SizeMaximal` 0,20 die Höhe 20 und ist auf die volle Höhe 32 angepasst. |
+| 95 | 2026-12-17 | `skin-image-formats.md` v1.10 §4.1 | Gilt die Regel für überzählige Bytes auch für `bitz` (entpackter Strom länger als Breite·Höhe·4 oder Bytes nach dem zlib-Strom)? Und soll das Neuschreiben die überzähligen Bytes erhalten (bytegleich)? | `bitz` bleibt streng (Fehler wie bisher). Überzählige `bits`-Bytes werden verworfen; Neuschreiben ist für solche Bilder nicht bytegleich. |

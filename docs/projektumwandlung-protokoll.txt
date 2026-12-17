@@ -2240,3 +2240,24 @@ Hintergrund aus `Color` fehlt. Korrekturen:
   - skin-layout v0.14: laTop/laBottom quer zur Ausrichtung immer voll (JAMTEST-TC2).
   - skin-image-formats v1.10: überzählige Pixelbytes werden ignoriert.
 Antworten 88–93.
+
+2026-12-17 · Phase 5 Schritt 3q · Rolle Implementierungs-Team
+Auftrag: Korrekturen nach 3p (Antworten 88–93). Branch phase-5-skin-engine-impl28 von 4a394e9.
+Umgesetzt:
+  - skin-list-controls.md v0.2 §2.1: SearchEdit zeichnet `Color` (Alpha > 0) zuerst, die
+    Textur darüber (ersetzt Übergangslösung 91 a); form.rs render_node.
+  - skin-text.md v0.12 §1.2: Ruhewert MLTable.ContentInfo = "0 / 00:00:00:00 / 0 B"
+    (reststate.rs).
+  - skin-layout.md v0.14 §2.2 Schritt 4: laTop/laBottom bekommen quer immer die volle Breite,
+    laLeft/laRight die volle Höhe; SizeMinimal/SizeMaximal nur in Ausrichtungsrichtung
+    (form.rs layout_node, clamp_dim entfällt). AllowResizeBy… = False quer bleibt fest
+    (Rückfrage 94). Eigener Test engine.rs alignment_more an die neue Regel angepasst
+    (laRight mit SizeMaximal 0,20: Höhe 32 statt 20).
+  - skin-image-formats.md v1.10 §4.1: `bits` mit mehr als Breite·Höhe·4 Bytes wird nicht mehr
+    verworfen, die ersten Breite·Höhe·4 Bytes gelten; zu wenige weiter Fehler
+    (jam-skin-format image/aclimg.rs). `bitz` unverändert streng (Rückfrage 95).
+Rückfragen: 94, 95.
+Tests:      layout_v14.rs neu (+3: laTop 200,30 in 400 → 400 breit, laBottom unter
+            SizeMinimal, laLeft/laRight volle Höhe), list_controls.rs (+2: Color unter Skin,
+            MLTable.ContentInfo), jam-skin-format image.rs (+1: überzählige bits-Bytes).
+            jam-skin-engine 176 Tests, Workspace 384. make ci grün.

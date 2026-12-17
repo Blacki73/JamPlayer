@@ -53,11 +53,18 @@ fn font(name: &str, height: &str, style: &str) -> Element {
 
 /// Bild mit `n` einfarbigen Einzelbildern fw × fh nebeneinander (Farben [`FRAME`]).
 fn frames(name: &str, fw: u32, fh: u32, n: u32) -> Resource {
+    let colors: Vec<[u8; 4]> = (0..n).map(|k| FRAME[k as usize % 2]).collect();
+    colored(name, fw, fh, &colors)
+}
+
+/// Bild mit einfarbigen Einzelbildern fw × fh (BGRA, vormultipliziert) nebeneinander.
+fn colored(name: &str, fw: u32, fh: u32, colors: &[[u8; 4]]) -> Resource {
+    let n = colors.len() as u32;
     let w = fw * n;
     let mut data = Vec::new();
     for _y in 0..fh {
         for x in 0..w {
-            data.extend_from_slice(&FRAME[(x / fw) as usize % 2]);
+            data.extend_from_slice(&colors[(x / fw) as usize]);
         }
     }
     let img = SkinImage {
@@ -700,5 +707,52 @@ fn bug006_button_shows_active_playlist_name() {
     assert_eq!(
         f.text_of(node(&f, "PlaylistBox")).as_deref(),
         Some("Default")
+    );
+}
+
+// ------------------------------------------------- Schritt 3q: list-controls v0.2, text v0.12
+
+/// `skin-list-controls.md` v0.2 §2.1: `Color` zuerst, die Textur darüber. Ganz durchsichtige
+/// Textur → Feld in `Color`; deckende Textur → Textur.
+#[test]
+fn search_color_under_skin() {
+    let draw = |c: [u8; 4]| {
+        let s = skin(
+            vec![search(
+                40,
+                10,
+                vec![
+                    prop("Skin", "s"),
+                    nested("Color", vec![prop("Value", &0xFF00_FF00u32.to_string())]),
+                ],
+            )],
+            vec![],
+            vec![colored("s", 40, 10, &[c, [0, 0, 0, 255]])],
+        );
+        load(&s, (40, 10)).1
+    };
+    // durchsichtig (nicht einfarbig, damit kein Farbflächen-Ersatz greift)
+    let s = draw([0, 0, 0, 0]);
+    assert_eq!(rgb(&s, 5, 5), (0, 255, 0));
+    let s = draw(FRAME[0]);
+    assert_eq!(rgb(&s, 5, 5), (200, 0, 0));
+}
+
+/// `skin-text.md` v0.12 §1.2: `MLTable.ContentInfo` ohne Vorlage → `0 / 00:00:00:00 / 0 B`.
+#[test]
+fn mltable_content_info() {
+    let d = control(
+        "TextDisplay",
+        "D",
+        (0, 0, 200, 20),
+        vec![nested(
+            "Bindings",
+            vec![link("MLTable", "ContentInfo", "DisplayValue")],
+        )],
+    );
+    let (f, _) = load(&skin(vec![d], vec![], vec![]), (200, 20));
+    assert_eq!(
+        f.text_of(node(&f, "D")).as_deref(),
+        Some("0 / 00:00:00:00 / 0 B")
     );
 }
