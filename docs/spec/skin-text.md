@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.13 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.14 (Entwurf; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -176,8 +176,16 @@ Tabelle unten):
     ungeglättete Kontur), 18→15, 19→16, 20→16; Height 9→7 (kein Strike). Ab Height 21 erscheint
     geglättete Kontur.
   - Weder Abrunden noch Runden von em erklärt alle Werte (em 9,94 → 10, aber em 16,57 → 16).
-- Abmessungen der Zeile: Skalierung s = em / unitsPerEm, Aufstieg a = usWinAscent · s,
-  Abstieg d = usWinDescent · s, Zeilenhöhe h = a + d.
+- **Abmessungen der Zeile (v0.14, ersetzt em durch ppem):** Skalierung s = ppem / unitsPerEm,
+  Aufstieg a = round(usWinAscent · s), Abstieg d = round(usWinDescent · s), Zeilenhöhe
+  h = a + d. Das gilt überall, wo h gebraucht wird: senkrechte Ausrichtung (§5), Zeilenhöhe von
+  Listen, Indexzellen, Spaltenköpfe (`skin-list-controls.md`).
+  - Beobachtet: M5, `Segoe UI` Height 13 (→ Liberation Sans, ppem 12, em 11,64). Listenzeilen
+    sind 32 bzw. 34 hoch bei Abständen 9+9 bzw. 10+10, also h = 14 = 11 + 3. Mit em wäre
+    h = 11 + 2 = 13.
+  - Für Tahoma ändert sich gegenüber em nur bei einzelnen Größen etwas. Die Zeile „Height 20“
+    der Tabelle unten (Tinte bis y 28, nach em erwartet bis 30) passt zu ppem 16: h = 16 + 3.
+  - Bei Liberation Sans weichen ppem und em für Height 8, 13, 18, 24, 29 voneinander ab.
 - Bei DPI ≠ 96 wird mit DPI/96 skaliert [UNBESTÄTIGT].
 
 **Beobachtet** (Tahoma aus `fonts-wine`: unitsPerEm 2048, usWinAscent 2049, usWinDescent 423;
@@ -270,7 +278,7 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
   - Beobachtet: WMP8, `Segoe UI` 13 (→ Liberation Sans, ppem 12, em 11,64), Hinweistext
     `Quick search`. AIMP: Tinte 71 breit; Summe der gehinteten Vorschübe bei ppem 12 = 71. Mit
     em 11,64 und ungehinteten Vorschüben wären es 66–67 (so zeichnete JamPlayer bis v0.12).
-  - Die senkrechten Maße (Aufstieg, Abstieg, Zeilenbox, §4) bleiben bei em [UNBESTÄTIGT].
+  - Die senkrechten Maße folgen seit v0.14 ebenfalls ppem (§4).
 - **Kleine Größen ohne Bitmaps:** Die Glättung folgt der `gasp`-Tabelle der Schrift.
   - Beobachtet: Liberation Sans mit Zellenhöhe 13 erscheint ohne Glättung (einfarbig).
   - Tahoma mit em 20 erscheint geglättet.

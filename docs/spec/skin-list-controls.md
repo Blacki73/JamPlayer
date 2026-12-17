@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.6 (Entwurf; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.7 (Entwurf; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -315,16 +315,26 @@ Inhalt schmaler als 1166 ist.
   - **Mit Texturen** (`Style.AlphabeticIndex`, `Style.AlphabeticIndexCell`):
     - Index = Einzelbild 0 von `AlphabeticIndex`, gestreckt über (Inhaltsbreite ×
       Indexhöhe).
-    - Zelle = Einzelbild 2 von `AlphabeticIndexCell` (ausgewählt), gestreckt, oben links im
-      Index.
+    - Zelle = Einzelbild 2 von `AlphabeticIndexCell` (ausgewählt), gestreckt.
+    - **Lage der Zelle (v0.7):** linke obere Ecke des Inhalts plus Innenabstände B links/oben
+      der Index-Textur `AlphabeticIndex`. Der Abstand `AlphabeticIndexIndentBetweenCells`
+      verschiebt die Zelle **nicht**.
+      - Beobachtet: `JAMTEST-ML4` (Index-B 0, Abstand 5): Zelle bei (Inhalt + 0, Inhalt + 0),
+        darunter 10 Zeilen Index.
+      - Beobachtet: M5 (Index-B 2,2,2,10, Abstand 5): Zelle bei (+2, +2).
     - Text `*` mit `AlphabeticIndexCellFontSelected`, mittig in der Zelle.
     - Größen, beobachtet an zwei Fällen und als Regel [UNBESTÄTIGT]:
       - Zellenhöhe = h(`AlphabeticIndexCellFont`) + 2 + B oben + B unten der Zellentextur;
       - Zellenbreite = 2 · Zellenhöhe + `AlphabeticIndexIndentBetweenCells`;
-      - Indexhöhe = Zellenhöhe + 2 · `AlphabeticIndexIndentBetweenCells`.
+      - Indexhöhe = B oben + Zellenhöhe + 2 · `AlphabeticIndexIndentBetweenCells` + B unten,
+        mit B der Index-Textur (v0.7; mit B 0 wie bisher). Beobachtet M5: 2 + 18 + 10 + 10 = 40.
+        Die Trennlinie in M5 ist Teil der Index-Textur (unterer Rand A 8).
     - Fälle:
       - Tahoma −11 (h 13), B 0, Abstand 5 → Zelle 35×15, Index 25;
-      - Tahoma −11, B 4,2,4,2, Abstand 0 → Zelle 38×19, Index 19.
+      - Tahoma −11, B 4,2,4,2, Abstand 0 → Zelle 38×19, Index 19;
+      - M5: Zelle 41×18 (Breite passt: 2 · 18 + 5). Die Höhe 18 passt nicht zur Regel: Die
+        Zellenschrift ist über eine Kette von Schriftverweisen `Segoe UI` 13 (h 14), die Regel
+        ergäbe 14 + 2 + 2 + 2 = 20. Offen [UNBESTÄTIGT]; nicht nachbauen, bis geklärt.
   - **Ohne Texturen** (beobachtet, Tahoma −11):
     - Index 27 hoch, über die ganze Breite gleich. Grauwerte je Zeile (v0.6, ersetzt den
       „Verlauf von 246 nach 188“ aus v0.3, der so nicht beobachtet ist):
@@ -437,6 +447,9 @@ Einzelbild 1 (z. B. Pandemic: nur ein halbdurchsichtiger Rand) ist vermutlich de
     Zeilenhöhe 17. Mit nur `Top` 2: Zeilenhöhe 15.
 21. MLGroupingTree ohne Index-Texturen, Tahoma −11: Index 27 hoch, Grauwerte je Zeile nach der
     Tabelle in §3.3.
+22. Wie 17 (Abstand 5) mit Index-Textur B 2,2,2,10: Zelle bei (Inhalt + 2, Inhalt + 2),
+    35×15; Index 2 + 15 + 10 + 10 = 37 hoch; erste Zeile darunter.
+23. Wie 17, Index-Textur B 0: Zelle bei (Inhalt + 0, Inhalt + 0); Index 25.
 
 ## Offene Punkte
 - `AutoAlignTabs`, `SkinFillMode`, Hervorhebung und „spielend“ (nicht Ruhezustand).

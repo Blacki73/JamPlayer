@@ -2389,3 +2389,11 @@ Tests:      tests/lists_v03.rs (+2):
                 ergibt 18; Wertliste 17;
               - Testfall 21: Grauwerte je Zeile über die Breite.
             jam-skin-engine 193 Tests, Workspace 401. make ci grün.
+
+2026-12-17 · Schritt 3u gemergt; skin-text v0.14, skin-list-controls v0.7 · Rolle Spec-Team
+3u (1dafe26) übernommen, make ci grün, 401 Tests. JAMTEST-ML 7,1 → 0,04 %, ML6 → 0,007 %.
+M5 vermessen: Listenzeilen 1 Pixel höher als nach em → Zeilenmaße bei ppem (skin-text v0.14).
+Indexzelle sitzt an der Inhaltsecke plus B der Index-Textur, nicht um den Abstand eingerückt
+(JAMTEST-ML4, M5) → skin-list-controls v0.7. Zellhöhe in M5 (18) noch ungeklärt.
+Suchfeld-Hinweistext: GPM zeigt „Quick se.“ = gekürzt mit „...“, Punkte abgeschnitten; M5 zeigt
+„Quick sea...“. Die Angabe „ohne ...“ in §2.2 ist falsch → folgt in v0.8 nach Klärung der Breite.
