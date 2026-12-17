@@ -549,3 +549,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|---|---|---|
 | 109 | 2026-12-17 | `skin-layout.md` §7.14, §2.3 | Zählt die Dicke der Teilerspur zur Wunsch- bzw. Mindestgröße des `LayoutSplitView`? | Nein: Die Wunschgröße bleibt wie beim einfachen Container. Die Spur nimmt dem `laClient`-Kind Platz, bis zu dessen Restgröße (nie negativ). |
 | 110 | 2026-12-17 | `skin-layout.md` §7.14 | (a) Liegt die Spur hinter den `AlignmentMargins` des Nicht-Client-Kinds und quer über das ganze Rechteck des SplitView, auch über Ränder? (b) Wird die Spur auf `ClipChildren` des SplitView beschnitten? (c) Unsichtbarer SplitView: keine Spur? | (a) Ja: direkt hinter dem Kind samt seinen Rändern, quer über das ganze Rechteck des SplitView. (b) Sie gehört zum SplitView selbst und wird wie sein Hintergrund nur auf den Beschnitt des Elternobjekts geschnitten. (c) Keine Spur, auch nicht in `--dump-rects`. |
+
+### Antworten des Spec-Teams zu 109–110 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 109 | Wie umgesetzt [UNBESTÄTIGT]. |
+| 110 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
