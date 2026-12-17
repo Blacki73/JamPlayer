@@ -660,7 +660,29 @@ pub fn layout_text(
     rect: Rect,
     shadow_clip: Rect,
 ) -> Option<TextLayout> {
-    if text.is_empty() || rect.w <= 0 || rect.h <= 0 {
+    layout_text_in(db, style, text, rect, rect, shadow_clip)
+}
+
+/// Zeilenhöhe h (§4/§5: gerundeter Auf- plus Abstieg) der Schrift von `style`.
+pub fn line_height(db: &FontDb, style: &TextStyle) -> Option<i32> {
+    let m = db.find(&style.family, style.bold, style.italic)?;
+    let face = m.file.face()?;
+    let fm = FontMetrics::of(&face);
+    let (asc, desc, _) = fm.line(fm.em_for_height(style.height));
+    Some((asc.round() + desc.round()) as i32)
+}
+
+/// Wie [`layout_text`]: Lage nach `rect`, beschnitten aber auf `clip` statt auf `rect`
+/// (Registerkarten, `skin-list-controls.md` v0.4 §1.5). `rect` darf leer sein.
+pub fn layout_text_in(
+    db: &FontDb,
+    style: &TextStyle,
+    text: &str,
+    rect: Rect,
+    clip: Rect,
+    shadow_clip: Rect,
+) -> Option<TextLayout> {
+    if text.is_empty() || clip.w <= 0 || clip.h <= 0 {
         return None;
     }
     let m = db.find(&style.family, style.bold, style.italic)?;
@@ -871,7 +893,7 @@ pub fn layout_text(
         sm.clip_columns(cut_lo, cut_hi);
         (sm, sh.color)
     });
-    mask.clip_to(&rect);
+    mask.clip_to(&clip);
     Some(TextLayout {
         mask,
         shadow,

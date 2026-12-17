@@ -19,9 +19,12 @@ use crate::text::{
 };
 use crate::EngineError;
 
+mod lists;
 mod script_config;
 mod script_host;
 mod tabs;
+
+pub use lists::ML_COLUMNS;
 
 pub use tabs::TabItem;
 
@@ -164,6 +167,8 @@ pub struct Node {
     pub kind: NodeKind,
     /// Klasse (`class`; leer bei `control link=…` ohne Klasse).
     pub class: String,
+    /// Eingebaute Liste (`control link="…"`, `skin-list-controls.md` §3), z. B. `MLTable`.
+    pub link: Option<String>,
     /// Name (`name`), falls vorhanden.
     pub name: Option<String>,
     /// Tiefe im Baum (Wurzel = 0).
@@ -1171,6 +1176,8 @@ impl Form {
             if let Some(t) = self.tab_texture(i) {
                 names.push(t.image);
             }
+            // Texturen der verknüpften Listen (`skin-list-controls.md` §3)
+            names.extend(self.list_textures(i).into_iter().map(|t| t.image));
         }
         let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
         for id in ids {
@@ -1324,6 +1331,11 @@ impl Form {
         };
         let props = props::properties(el);
         let class = el.get_attr("class").unwrap_or_default().to_owned();
+        let link = el
+            .get_attr("link")
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned);
         let name = el.get_attr("name").map(str::to_owned);
         let label = name.clone().unwrap_or_else(|| class.clone());
         let bool_prop = |n: &str| props::value(&props, n).and_then(props::parse_bool);
@@ -1423,6 +1435,7 @@ impl Form {
         let node = Node {
             kind,
             class,
+            link,
             name,
             depth,
             parent,
@@ -1912,18 +1925,89 @@ impl Form {
         }
     }
 
-    /// Zeichnet das Formular (Ruhezustand, Einzelbild 0) in den Puffer (§4). Text, Spektrum und
-    /// andere dynamische Inhalte werden in Schritt 1 nicht gezeichnet.
+    /// Zeichnet das Formular (Ruhezustand, Einzelbild 0) in den Puffer (§4) in zwei
+    /// Durchgängen (`skin-layout.md` v0.15 §4.1): erst alle Hintergründe des Baums, dann alle
+    /// Steuerelemente (die eines Elternobjekts vor denen seiner Hintergrund-Kinder).
     pub fn render(&self, surface: &mut Surface) {
         let clip = surface.bounds();
-        self.render_node(0, surface, &clip);
+        self.render_backgrounds(0, surface, &clip);
+        self.render_controls(0, surface, &clip);
     }
 
-    fn render_node(&self, i: usize, s: &mut Surface, clip: &Rect) {
+    /// Beschnitt für die Kinder von `i` (`ClipChildren`).
+    fn child_clip(&self, i: usize, clip: &Rect) -> Rect {
+        let n = &self.nodes[i];
+        if n.clip_children {
+            clip.intersect(&n.rect)
+        } else {
+            *clip
+        }
+    }
+
+    /// Kinder einer Liste nach `ZOrder` (stabil, sonst Dokumentreihenfolge).
+    fn by_zorder(&self, list: &[usize]) -> Vec<usize> {
+        let mut order = list.to_vec();
+        order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
+        order
+    }
+
+    /// Durchgang 1: `Color` und `Texture` der Hintergrundobjekte, Eltern vor Kindern. Ein
+    /// eingedocktes Formular gilt als (erstes) Hintergrund-Kind des Dock-Bereichs (§4.1
+    /// [UNBESTÄTIGT]) und ist auf dessen Rechteck beschnitten (§7.12).
+    fn render_backgrounds(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() || n.kind != NodeKind::Background {
+            return;
+        }
+        self.paint_node(i, s, clip);
+        if let Some(f) = self.docked_form(i) {
+            f.render_backgrounds(0, s, &clip.intersect(&n.rect));
+        }
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.items) {
+            self.render_backgrounds(c, s, &cc);
+        }
+    }
+
+    /// Durchgang 2: die Steuerelemente jedes Hintergrundobjekts, Eltern vor Kindern.
+    fn render_controls(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() || n.kind != NodeKind::Background {
+            return;
+        }
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.controls) {
+            self.render_control(c, s, &cc);
+        }
+        if let Some(f) = self.docked_form(i) {
+            f.render_controls(0, s, &clip.intersect(&n.rect));
+        }
+        for c in self.by_zorder(&n.items) {
+            self.render_controls(c, s, &cc);
+        }
+    }
+
+    /// Ein Steuerelement, danach direkt seine eigenen Steuerelemente (§4.1 [UNBESTÄTIGT]).
+    fn render_control(&self, i: usize, s: &mut Surface, clip: &Rect) {
         let n = &self.nodes[i];
         if !n.visible || clip.is_empty() {
             return;
         }
+        self.paint_node(i, s, clip);
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.controls) {
+            self.render_control(c, s, &cc);
+        }
+        // Hintergrund-Kinder eines Steuerelements (kommt nicht vor): beide Durchgänge hier
+        for c in self.by_zorder(&n.items) {
+            self.render_backgrounds(c, s, &cc);
+            self.render_controls(c, s, &cc);
+        }
+    }
+
+    /// Zeichnet Objekt `i` selbst (ohne Kinder): Farbe, Bild, klassenabhängige Inhalte, Text.
+    fn paint_node(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
         // Steuerelemente zeichnen ihre Farbe ebenfalls als Fläche (belegt für `Panel`,
         // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
         // `Color` (Alpha > 0) zuerst, die Textur darüber (SearchEdit: `skin-list-controls.md`
@@ -1961,6 +2045,9 @@ impl Form {
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("TabControl") {
             self.render_tabs(i, s, clip);
         }
+        if n.kind == NodeKind::Control && n.link.is_some() {
+            self.render_list(i, s, clip);
+        }
         // Text (`skin-text.md` §6): Schatten unter dem Text
         if let Some((_, t)) = self.text_layout(i).filter(|_| self.text_enabled) {
             if let Some((m, c)) = &t.shadow {
@@ -1971,23 +2058,6 @@ impl Form {
         // TextDisplay mit 2 Einzelbildern: keine Abdeckung mit Bild 2 (`skin-text.md` §6 laut
         // Hilfe) – AIMP zeigt laut `skin-data-providers.md` §10 v0.11 nur Bild 0
         // [Übergangslösung, Rückfrage 71]
-        // §7.12: eingebettetes Formular über dem Hintergrund des Dock-Bereichs, auf dessen
-        // Rechteck beschnitten (eigenes Fenster)
-        if let Some(f) = self.docked_form(i) {
-            f.render_node(0, s, &clip.intersect(&n.rect));
-        }
-        let child_clip = if n.clip_children {
-            clip.intersect(&n.rect)
-        } else {
-            *clip
-        };
-        for list in [&n.items, &n.controls] {
-            let mut order: Vec<usize> = list.clone();
-            order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
-            for c in order {
-                self.render_node(c, s, &child_clip);
-            }
-        }
     }
 }
 
@@ -2247,7 +2317,12 @@ impl Form {
                 out,
                 "{}{kind} {} „{}“ ({},{},{},{}){}",
                 "  ".repeat(indent + n.depth),
-                if n.class.is_empty() { "-" } else { &n.class },
+                // verknüpfte Listen als `link:<Name>` (`skin-list-controls.md` v0.3)
+                match (&n.link, n.class.is_empty()) {
+                    (Some(l), true) => format!("link:{l}"),
+                    (_, true) => "-".to_owned(),
+                    _ => n.class.clone(),
+                },
                 n.name.as_deref().unwrap_or(""),
                 r.x,
                 r.y,
@@ -2299,15 +2374,15 @@ impl Form {
         }
         // Beschriftungen der Registerkarten in Zeichenreihenfolge (`skin-list-controls.md` §4)
         if n.kind == NodeKind::Control {
-            for t in self.tabs(i) {
-                if let Some((text, mut layout)) = t.text {
-                    layout.clip_to(clip);
-                    out.push(TextItem {
-                        node: i,
-                        text,
-                        layout,
-                    });
-                }
+            let tab_texts = self.tabs(i).into_iter().filter_map(|t| t.text);
+            // Spaltenköpfe und `*` der Listen (`skin-list-controls.md` v0.3 §3)
+            for (text, mut layout) in tab_texts.chain(self.list_texts(i)) {
+                layout.clip_to(clip);
+                out.push(TextItem {
+                    node: i,
+                    text,
+                    layout,
+                });
             }
         }
         let child_clip = if n.clip_children {

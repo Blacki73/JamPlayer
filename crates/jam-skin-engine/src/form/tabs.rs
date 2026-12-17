@@ -238,10 +238,12 @@ impl Form {
             );
             let st = style(act);
             let shown = ellipsize(name, trect.w, &|s| text::measure(&self.fonts, &st, s));
-            let text = text::layout_text(&self.fonts, &st, &shown, trect, clip).map(|mut t| {
-                t.clip_to(&clip);
-                (shown.clone(), t)
-            });
+            // Beschnitt auf Karte und Element, nicht auf das Textrechteck (v0.4 §1.5)
+            let text =
+                text::layout_text_in(&self.fonts, &st, &shown, trect, clip, clip).map(|mut t| {
+                    t.clip_to(&clip);
+                    (shown.clone(), t)
+                });
             items.push(TabItem {
                 index: k,
                 name: name.clone(),

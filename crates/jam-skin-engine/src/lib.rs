@@ -34,7 +34,7 @@ pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
     draw_skin_image, load_schema, skin_config_path, Alignment, BackgroundProps, ForeignObject,
     Form, LayoutDirection, MouseButton, Node, NodeKind, PlaceInfo, TabItem, TextItem,
-    MAX_FORM_SIZE, MAX_LAYOUT_PASSES, SEARCH_HINT,
+    MAX_FORM_SIZE, MAX_LAYOUT_PASSES, ML_COLUMNS, SEARCH_HINT,
 };
 pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 pub use resources::{
