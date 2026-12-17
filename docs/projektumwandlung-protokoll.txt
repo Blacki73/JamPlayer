@@ -2240,3 +2240,11 @@ Hintergrund aus `Color` fehlt. Korrekturen:
   - skin-layout v0.14: laTop/laBottom quer zur Ausrichtung immer voll (JAMTEST-TC2).
   - skin-image-formats v1.10: überzählige Pixelbytes werden ignoriert.
 Antworten 88–93.
+
+2026-12-17 · Spec skin-list-controls.md v0.3 · Rolle Spec-Team
+§2.3 Pins des SearchEdit (Text, Focused, Cancel nicht verfügbar → gesperrter Knopf, M5).
+§3 Listen-Elemente: Playlist leer, MLTable (Rahmen, Kopf, Vorgabe-Spalten mit Breiten,
+Filterknöpfe, Zeilen, Gitter, waagerechte Bildlaufleiste), MLGroupingTree (Alphabet-Index
+mit und ohne Texturen), Pins. Grundlage: eigene Test-Skins JAMTEST-ML bis -ML6 (eigenes
+Hauptformular mit Dock-Bereich, Bibliotheksframe mit kodierten Texturen), Referenzfotos
+Bliss 4K/M5, Vorgabe-Einstellungen Profile/AIMP.ini (als Daten).

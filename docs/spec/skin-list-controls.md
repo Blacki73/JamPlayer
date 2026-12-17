@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.2 (Entwurf; v0.2: §2.1 `Color` unter der Textur)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.3 (Entwurf; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -177,9 +177,155 @@ Das Feld ist leer. Gezeichnet wird:
 - **Überlauf:** wird am Textrechteck abgeschnitten, ohne „...“. Beobachtet: GPM, 47 breit:
   `Quick se` und ein Rest.
 
-## 3. Listen-Elemente (offen)
-`Playlist`, `MLTable`, `MLGroupingTree` (Steuerelemente mit `link="…"`) und `DropWheel_*` sind
-noch nicht beschrieben. Bis dahin werden sie im Bildvergleich maskiert.
+### 2.3 Pins des SearchEdit im Ruhezustand (v0.3)
+Quelle ist der Name des SearchEdit-Elements (Binding `Source="<Name>"`).
+
+| Pin | Ruhewert | Beleg |
+|---|---|---|
+| `Text` | leer; als Zahl 0 (→ `Visibility` unsichtbar) | M5 |
+| `Focused` | 0 | M5 |
+| `Cancel` | Aktion **nicht verfügbar**; als Zahl 0 | M5 |
+
+- Ein Button mit `<SearchEdit>.Cancel` → `Action` zeigt im Ruhezustand sein Einzelbild für
+  „nicht verfügbar“, wie bei einer nicht verfügbaren Aktion (`skin-data-providers.md` §10). Das
+  ist eine Ausnahme von der Zeile „SourcePin nicht `Action` → verfügbar“.
+  - Beobachtet: M5 `mlbTableSearchCancel` zeigt die Lupe grau.
+- Mit Text wird `Cancel` verfügbar [UNBESTÄTIGT, nicht Ruhezustand].
+
+## 3. Listen-Elemente (v0.3)
+Steuerelemente mit `link="…"` statt `class` sind fest eingebaute Listen der Anwendung. Die
+Skin legt nur Lage und Aussehen fest.
+
+| `link` | Inhalt | Ruhezustand |
+|---|---|---|
+| `Playlist` | Einträge der aktiven Playlist | leer: es wird nichts gezeichnet, nur der Hintergrund des Elternelements (beobachtet: kein Unterschied in 6 Skins) |
+| `MLTable` | Tabelle der Musikbibliothek | Kopfzeile, leere Zeilen, waagerechte Bildlaufleiste (§3.2) |
+| `MLGroupingTree` | Gruppierungsbaum der Bibliothek | Alphabet-Index mit Zelle `*`, leere Zeilen (§3.3) |
+| `DropWheel_*` | Auswahlrad beim Ziehen | im Ruhezustand nicht sichtbar [UNBESTÄTIGT] |
+
+Quellen dieses Abschnitts:
+- eigene Test-Skins `JAMTEST-ML` bis `JAMTEST-ML6`: Bibliotheksframe mit `MLTable` und
+  `MLGroupingTree`, reine Farben und kodierte Texturen, eingedockt in ein eigenes Hauptformular;
+- Referenzfotos von Bliss 4K und M5;
+- Vorgabe-Einstellungen der Referenzumgebung (`Profile/AIMP.ini`, als Daten gelesen).
+
+### 3.1 Gemeinsamer Aufbau von MLTable und MLGroupingTree
+Eigenschaften unter `Style` (Farben als ARGB, Alpha als Deckkraft):
+
+- **Rahmen** (`Borders`):
+  - Fehlt die Eigenschaft: 1 Pixel Rahmen ringsum in `Style.BorderColor`, darin 1 Pixel
+    `Style.BackgroundColor`. Beobachtet: Element 300×200 → Inhalt (2, 2, 296, 196).
+  - `Borders` = "" (Katalog): kein Rahmen, kein Innenabstand.
+  - Andere Werte [UNBESTÄTIGT, im Katalog nicht vorhanden].
+- **Hintergrund:** `Style.BackgroundColor` über den Inhalt.
+  - Mit `ParentBackground` = True nicht gezeichnet [UNBESTÄTIGT; alle Katalog-Skins setzen
+    True].
+- **Zeilen:** Sie füllen den ganzen Zeilenbereich, auch ohne Einträge. Eine angeschnittene
+  letzte Zeile wird beschnitten.
+  - Zeilenhöhe = h(`Font`) + `Style.RowContentOffsets` oben + unten. Beobachtet: Tahoma −11,
+    Abstände 2/2 → 17.
+  - Farbe: Zeile 0, 2, 4, … `Style.RowColor1`; Zeile 1, 3, … `Style.RowColor2`. Mit Alpha 0
+    scheint der Hintergrund durch (beobachtet).
+- **Gitterlinien** (`GridLines`), Farbe `Style.GridColor`, je 1 Pixel:
+  - Fehlt die Eigenschaft: waagerecht und senkrecht.
+  - `tlglVertical`: nur senkrecht.
+  - "": keine.
+  - Andere Werte [UNBESTÄTIGT].
+  - Waagerecht: nach jeder Zeile eine Linie; der Zeilenabstand ist dann Zeilenhöhe + 1.
+    Beobachtet: Zeilen bei y = 25, 43, 61, … (Höhe 17), Linien bei 42, 60, …
+  - Senkrecht (nur Tabelle): auf dem letzten Pixel jeder Spalte (x = Spaltenrand rechts − 1),
+    über den ganzen Zeilenbereich.
+
+### 3.2 MLTable
+**Spalten (Vorgabe der Anwendung).** Die Tabelle zeigt die Spalten der Vorgabe-Ansicht, in
+dieser Reihenfolge und Breite:
+
+| # | Spaltenkopf | Breite | Filterknopf |
+|---|---|---|---|
+| 1 | `#` | 100 | ja |
+| 2 | `File Name` | 100 | nein |
+| 3 | `Title` | 100 | ja |
+| 4 | `Album` | 100 | ja |
+| 5 | `Artist` | 100 | ja |
+| 6 | `Genre` | 100 | ja |
+| 7 | `Year` | 100 | ja |
+| 8 | `Labels` | 100 | ja |
+| 9 | `Duration` | 100 | nein |
+| 10 | `Rating` | 100 | ja |
+| 11 | `User Rating` | 66 | ja |
+| 12 | `Last playback` | 100 | ja |
+
+Summe 1166.
+- Beobachtet in `JAMTEST-ML`, `-ML2` und `-ML3`, auch über ein links hinausragendes Element.
+- Die Vorgabe-Einstellung `TableView.Default` nennt für alle Spalten 100. Die Breite 66 von
+  `User Rating` ist beobachtet [UNBESTÄTIGT: Herkunft, vermutlich fest oder aus `Style.Marks`].
+- Die Spalten beginnen am linken Rand des Inhalts (bei Bildlaufposition 0).
+
+**Kopfzeile:**
+- Höhe = h(`Style.ColumnHeaderFont`) + Content Offsets (Ränder B) oben + unten des
+  Einzelbilds 0 von `Style.ColumnHeader`. Beobachtet: 13 (B = 0) und 20 (B oben 3, unten 4).
+- Jede Spalte zeichnet Einzelbild 0 von `Style.ColumnHeader` über ihr Rechteck (Spalte ×
+  Kopfhöhe), gestreckt nach den üblichen Regeln.
+- Rechts der letzten Spalte wird die Textur über den Rest der Breite gezeichnet (beobachtet).
+- **Text:** `Style.ColumnHeaderFont`.
+  - Stift bei Spalte links + B links, senkrecht mittig im Kopf abzüglich B oben/unten.
+  - Beobachtet: B = 0 → Tinte von `#`, `File Name` ab dem Spaltenrand; B links 5 → ab +5.
+  - Zu lange Texte werden mit `...` gekürzt wie §1.5. Beobachtet: `User Ra...` in 66 Breite
+    mit Filterknopf 10. Die genaue Breite des Textbereichs liegt zwischen 52 und 55
+    [UNBESTÄTIGT: vermutlich Spaltenbreite − B links − B rechts − Knopfbreite − 2].
+- **Filterknopf:** Einzelbild 0 von `Style.ColumnHeaderFilterButton` in Originalgröße.
+  - Rechtsbündig an Spalte rechts − B rechts.
+  - Senkrecht mittig im Kopf (beobachtet: Kopf 13, Knopf 10 → +1).
+  - Nur bei Spalten mit „ja“ in der Tabelle.
+- Sortierpfeile erscheinen im Ruhezustand nicht.
+
+**Zeilenbereich:** vom unteren Rand der Kopfzeile bis zum oberen Rand der Bildlaufleiste. Zeilen
+und Gitter nach §3.1.
+
+**Waagerechte Bildlaufleiste** (`StyleScrollBox`). Sie wird gezeichnet, wenn die Summe der
+Spaltenbreiten größer als die Inhaltsbreite ist. Im Ruhezustand ist das immer so, wenn der
+Inhalt schmaler als 1166 ist.
+- Höhe = Höhe eines Einzelbilds von `TextureButtonsHorz` [UNBESTÄTIGT: beobachtet nur mit
+  gleich hohen Texturen, 10], am unteren Rand des Inhalts, volle Inhaltsbreite.
+- Links Knopf „links“ (Einzelbild 0), rechts Knopf „rechts“ (Einzelbild 4), jeweils in
+  Einzelbildbreite.
+- Dazwischen die Spur mit `TextureBackgroundHorz` (Einzelbild 0, gestreckt).
+- Schieber `TextureThumbHorz` (Einzelbild 0, gestreckt) am linken Ende der Spur.
+  - Länge = Spurlänge · Inhaltsbreite / 1166, abgerundet.
+  - Beobachtet: Spur 276, Inhalt 296 → 70.
+- Eine senkrechte Bildlaufleiste gibt es im Ruhezustand nicht (keine Einträge).
+
+### 3.3 MLGroupingTree
+- Rahmen, Hintergrund, Zeilen und waagerechte Gitterlinien wie §3.1. Keine Spalten, kein Kopf,
+  keine Bildlaufleiste.
+- **Alphabet-Index** oben im Inhalt, volle Breite. Er enthält im Ruhezustand eine einzige
+  Zelle `*` (ausgewählt). Die Zeilen beginnen direkt unter dem Index.
+  - **Mit Texturen** (`Style.AlphabeticIndex`, `Style.AlphabeticIndexCell`):
+    - Index = Einzelbild 0 von `AlphabeticIndex`, gestreckt über (Inhaltsbreite ×
+      Indexhöhe).
+    - Zelle = Einzelbild 2 von `AlphabeticIndexCell` (ausgewählt), gestreckt, oben links im
+      Index.
+    - Text `*` mit `AlphabeticIndexCellFontSelected`, mittig in der Zelle.
+    - Größen, beobachtet an zwei Fällen und als Regel [UNBESTÄTIGT]:
+      - Zellenhöhe = h(`AlphabeticIndexCellFont`) + 2 + B oben + B unten der Zellentextur;
+      - Zellenbreite = 2 · Zellenhöhe + `AlphabeticIndexIndentBetweenCells`;
+      - Indexhöhe = Zellenhöhe + 2 · `AlphabeticIndexIndentBetweenCells`.
+    - Fälle:
+      - Tahoma −11 (h 13), B 0, Abstand 5 → Zelle 35×15, Index 25;
+      - Tahoma −11, B 4,2,4,2, Abstand 0 → Zelle 38×19, Index 19.
+  - **Ohne Texturen** (beobachtet, Tahoma −11):
+    - Index 27 hoch: oberste Zeile weiß, dann 24 Zeilen Verlauf von (246, 246, 246) nach
+      (188, 188, 188), dann 2 Zeilen weiß.
+    - Zelle 39×19 bei (+2, +2) mit 1 Pixel schwarzem Rand, Fläche (255, 178, 47), `*` dunkel.
+    - Regel für andere Größen [UNBESTÄTIGT].
+
+### 3.4 Pins im Ruhezustand
+
+| Pin | Ruhewert | Beleg |
+|---|---|---|
+| `MLTable.Count`, `.Duration`, `.Size`, `.ContentInfo` | siehe `skin-text.md` §1.2 | Bliss 4K, M5 |
+| `MLTable.GroupMode` | 0 (Tabelle ohne Gruppen) | Vorgabe-Einstellung `TableViewMode=0` [UNBESTÄTIGT: Abbildung der Werte 0/1/2] |
+| `MLTable.QuickSearch`, `Playlist.QuickSearch` (als Aktion) | verfügbar | Ziel der Schnellsuche |
 
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.
@@ -215,6 +361,23 @@ noch nicht beschrieben. Bis dahin werden sie im Bildvergleich maskiert.
     ±1.
 13. SearchEdit `taCenter`, Tahoma 12, 120 breit: Stift bei 29.
 
+14. SearchEdit-Pins: Button mit `S.Cancel` → `Action` und Textur mit Einzelbild für „nicht
+    verfügbar“ zeigt dieses Einzelbild; `S.Focused` → `Visibility` mit `NOT Value` → sichtbar.
+15. MLTable 300×200 ohne `Borders`, Tahoma −11, RowContentOffsets 3,2,3,2, Kopftextur ohne B,
+    Knopftexturen 10×10:
+    - Rahmen bei x = 0 und 299, Hintergrund-Pixel bei 1;
+    - Kopf y = 2…14;
+    - Spalten bei x = 2, 102, 202; Filterknöpfe bei x = 92 und 292, nicht bei 192;
+    - Zeilen ab y = 15, 17 hoch, Linien bei y = 32, 50, …; senkrechte Linien bei x = 101, 201;
+    - Bildlaufleiste y = 188…197: Knopf 2…11, Schieber 12…81, Spur bis 287, Knopf 288…297.
+16. Wie 15 mit `Borders` = "", `GridLines` = `tlglVertical` und Kopftextur mit B 5,3,6,4:
+    - Kopf 20 hoch;
+    - Text ab x + 5;
+    - Filterknopf endet 6 vor dem Spaltenrand;
+    - Zeilen ohne Lücke.
+17. MLGroupingTree 160×200 mit Index-Texturen (Tahoma −11, Abstand 5): Index 25 hoch, Zelle
+    35×15 (Einzelbild 2), erste Zeile darunter.
+
 ## Offene Punkte
 - `AutoAlignTabs`, `SkinFillMode`, Hervorhebung und „spielend“ (nicht Ruhezustand).
-- Listen-Elemente (§3).
+- Listen-Elemente: Einträge, Auswahl, Gruppen, Vorschaubilder (außerhalb des Ruhezustands).
