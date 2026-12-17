@@ -2426,3 +2426,10 @@ Rückfragen: 107, 108.
 Tests:      lists_v03.rs (+3: Testfälle 22, 23, 24), text.rs (+1: Liberation Sans 13 → h 14,
             Oberkante 8 in 31).
             jam-skin-engine 197 Tests, Workspace 405. make ci grün.
+
+2026-12-17 · Schritt 3v gemergt; skin-layout v0.16 · Rolle Spec-Team
+3v (527a46c) übernommen, make ci grün, 405 Tests; keine Verschlechterung im Bildvergleich
+(Bliss 0,53 %, M5 0,98 %, JAMTEST-ML4 0,04 %). Bliss: Teilerlinie zwischen Bibliotheksbaum und
+Tabelle sowie zwischen Bibliothek und Playlist kommt aus `TextureSplitter` des LayoutSplitView;
+der Teiler belegt eine eigene Spur (Tabelle in AIMP 1 Pixel weiter rechts) → §7.14.
+Antworten 107–108.

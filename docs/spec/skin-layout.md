@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.15 (Entwurf; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-17 · Spec-Team · Version 0.16 (Entwurf; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -515,6 +515,31 @@ bzw. neu aufgenommen:
   - Beobachtet an zwei Skins: Die Pfeile von AIMP stimmen pixelgenau mit Einzelbild 0 überein.
 - Bilder, die im Skin fehlen, werden nicht gezeichnet.
 
+### 7.14 `LayoutSplitView` (v0.16)
+Ein `LayoutSplitView` mit genau zwei sichtbaren Kindern, von denen eines `laClient` ist,
+legt zwischen beide eine **Teilerspur** (Hilfe `layout_splitview`: „fixed mode“).
+- Das andere Kind (z. B. `laLeft`) wird wie in einem einfachen Container gelegt (§2.2) und
+  behält seine Größe.
+- Direkt anschließend, auf der Seite des `laClient`-Kinds, folgt die Teilerspur. Ihre Dicke ist
+  bei `laLeft`/`laRight` die **Breite**, bei `laTop`/`laBottom` die **Höhe** von Einzelbild 0
+  der Textur `TextureSplitter`. Quer dazu reicht sie über den ganzen Inhalt des SplitView.
+- Das `laClient`-Kind bekommt den Rest.
+- Gezeichnet wird `TextureSplitter` (Einzelbild 0, Ränder A, Streckmodus wie §4.2) in die
+  Teilerspur, im Durchgang der Hintergründe (§4.1) nach `Color`/`Texture` des SplitView.
+- Ohne `TextureSplitter` oder mit leerem Bild ist die Spur 0 dick [UNBESTÄTIGT].
+- Beide Kinder `laClient` („float mode“), ein Kind unsichtbar oder mehr als zwei Kinder: wie ein
+  einfacher Container [UNBESTÄTIGT für „float mode“].
+
+Beobachtet (Bliss 4K, `TextureSplitter` → 1×37, oben 4 Zeilen (222, 226, 226), darunter
+(64, 64, 64), Ränder A 0,0,0,35):
+- `mlClientArea` (4, 192, 589, 444):
+  - `mlTreePane` (`laLeft`) 4..203;
+  - Teiler bei x 204 über y 192..635, davon 192..602 hell, 603..635 dunkel;
+  - `mlTablePane` (`laClient`) ab x 205; Spalten, Filterknöpfe und Texte der Tabelle liegen in
+    AIMP 1 Pixel weiter rechts als ohne Spur.
+- `mwDockSites` (5, 158, 910, 477): Teiler bei x 592 über die volle Höhe (444 hell, 33 dunkel),
+  Playlist-Dock ab x 593.
+
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
    `AlignmentLevel` 1, ein `laClient`-Kind.
@@ -590,3 +615,6 @@ bzw. neu aufgenommen:
 27. Dock-Bereich ohne Untergrenze (§7.12 v0.13): Wurzel mit `laTop`-Kind der Höhe 50 und einem
     `LayoutDockSite` (`laClient`, `SizeMinimal` 100,300) mit eingebettetem Formular der
     Mindestgröße 100,100. Erwartet: Formular 100×150, Dock-Bereich (0,50,100,100).
+28. SplitView 300×100, Kind A `laLeft` 100 breit, Kind B `laClient`, `TextureSplitter` 3×10
+   einfarbig rot: A = (0, 0, 100, 100), Teiler rot bei x 100..102, B = (103, 0, 197, 100). Ohne
+   `TextureSplitter`: B = (100, 0, 200, 100).
