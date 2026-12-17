@@ -432,3 +432,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 85 | 2026-12-17 | `skin-script-runtime.md` §3.1 (`BeginUpdate`/`EndUpdate`) | (a) Wirkt `BeginUpdate` nur auf das Objekt oder auf alle Änderungen? (b) Was geschieht ohne passendes `EndUpdate` am Ende des Skripts? | (a) Auf alle Änderungen des Skriptaufrufs (eine Zählung je Aufruf, verschachtelbar). (b) Neuberechnung am Ende des Aufrufs. Ohne `BeginUpdate` wird nach jedem `Set` neu berechnet (Bindings, Layout des Formulars), damit `Get` den neuen Stand liefert. |
 | 86 | 2026-12-17 | `skin-layout.md` §7.10, `skin-script-runtime.md` §2 | Klick auf ein Element mit `OnClick` und `Action`-Binding: laufen beide, in welcher Reihenfolge? Wird eine nicht verfügbare Aktion ausgeführt? | Erst `OnClick`, dann die Aktion; nicht verfügbare Aktionen (`available` = false) werden nicht ausgeführt. Aktionen gehen an `ActionHandler` (Form::set_action_handler) und ins Skriptprotokoll. |
 | 87 | 2026-12-17 | `skin-script-runtime.md` v0.4 §2.1 (Namensauflösung) | Verdeckt auch ein gleichnamiges Element eines **anderen** Formulars (§7.9) oder ein Formularname einen Provider? Gilt der Vorrang auch für Provider-Eingänge, die auf einen gleichnamigen Provider zeigen? | Nur Elemente des eigenen Formulars verdecken Provider, auch bei Provider-Eingängen. Formularnamen und Elemente anderer Formulare kommen nach den Providern. |
+
+### Antworten des Spec-Teams zu 81–87 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 81–87 | Die Übergangslösungen gelten [UNBESTÄTIGT]. Ereignisse nach Benutzereingaben werden beobachtet, sobald die Bedienung (Phase 6) ansteht; bis dahin bleibt dein Stand. Zu 87: nur Elemente des eigenen Formulars, wie umgesetzt. |

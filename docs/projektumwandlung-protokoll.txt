@@ -2177,3 +2177,8 @@ Tests:      tests/script_v04.rs (+7): Namensauflösung K1, Element-Bindings aus 
             BeginUpdate/EndUpdate, Konfigurationsdatei (zwei Ladevorgänge, Format,
             Vorgabepfad), Ereignisse und Aktionen, Visualisierung, Undock/Dock; Unit-Tests
             script_config (+2). jam-skin-engine 153 Tests, Workspace 360. make ci grün.
+
+2026-12-17 · Schritt 3o gemergt · Rolle Spec-Team
+3o (7b06bad) gemergt, make ci grün, 360 Tests. Vergleich unverändert für alle Katalog-Skins;
+T-SC2 0,122 → 0,008 %, T-SC3 0,105 → 0,022 % (Element vor Provider), T-SC7 0,034 % (Name N2,
+bewusst nicht nachgebildet). Rückfragen 81–87 mit Übergangslösungen bestätigt.
