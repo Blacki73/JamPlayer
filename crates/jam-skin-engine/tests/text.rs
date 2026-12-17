@@ -2096,3 +2096,76 @@ fn measure_with_short_form_shadow() {
         assert_eq!(hi - pen, 46, "{text_ink:?} {shadow_ink:?}");
     }
 }
+
+// ------------------------------------------------------------- skin-text v0.13 §6 Konturen
+
+fn plain_style(family: &str, height: i32, bold: bool) -> text::TextStyle {
+    text::TextStyle {
+        family: family.into(),
+        height,
+        color: 0xFFFF_FFFF,
+        bold,
+        italic: false,
+        underline: false,
+        strikeout: false,
+        shadow: None,
+        halign: text::HAlign::Left,
+        valign: text::VAlign::Top,
+        bitmaps: false,
+    }
+}
+
+/// §6 v0.13: Liberation Sans, Height 13 (ppem 12, em ≈ 11,64): Konturen bei ppem, gehintete
+/// Vorschübe; `Quick search` → Summe der Vorschübe 71, Tinte höchstens so breit.
+#[test]
+fn outlines_at_ppem_with_hinted_advances() {
+    if !fonts_present(&[LIBERATION]) {
+        return;
+    }
+    let db = FontDb::default();
+    let st = plain_style("Liberation Sans", 13, false);
+    let l = text::layout_text(
+        &db,
+        &st,
+        "Quick search",
+        Rect::new(0, 0, 200, 30),
+        Rect::new(0, 0, 200, 30),
+    )
+    .unwrap();
+    assert!(
+        l.font_origin.contains("LiberationSans-Regular"),
+        "{}",
+        l.font_origin
+    );
+    assert_eq!(l.advance, 71);
+    // senkrecht weiter bei em: Zeilenbox wie bisher (oben 0)
+    assert_eq!(l.line_top, 0);
+    let ink = l.mask.ink().unwrap();
+    assert!((69..=72).contains(&ink.w), "{ink:?}");
+}
+
+/// Künstlich fett (kein fetter Schnitt): weiter +1 je Zeichen gegenüber normal.
+#[test]
+fn synthetic_bold_adds_one_per_char() {
+    let s = skin(
+        form_doc(vec![]),
+        vec![],
+        vec![font_resource("foo.ttf", "Foo")],
+    );
+    let db = FontDb::from_skin(&s);
+    assert!(db.find("Foo", true, false).unwrap().synthetic_bold);
+    let lay = |bold: bool| {
+        text::layout_text(
+            &db,
+            &plain_style("Foo", -20, bold),
+            "HH",
+            Rect::new(0, 0, 200, 40),
+            Rect::new(0, 0, 200, 40),
+        )
+        .unwrap()
+    };
+    let (n, b) = (lay(false), lay(true));
+    assert_eq!(b.advance, n.advance + 2);
+    // Vorschub 600/1000 · 20 = 12 je Zeichen
+    assert_eq!(n.advance, 24);
+}

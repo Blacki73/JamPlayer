@@ -2320,3 +2320,21 @@ Liberation Sans, Tinte 71 = Summe der gehinteten Vorschübe bei ppem 12).
 
 2026-12-17 · Schritt 3r gemergt · Rolle Spec-Team
 3r (9a45543) gemergt, make ci grün, 394 Tests. Antworten 96–101.
+
+2026-12-17 · Phase 5 Schritt 3s · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.13 §6 Konturen mit ppem. Branch phase-5-skin-engine-impl30 von
+7f49e43.
+Umgesetzt (text.rs layout_text_in):
+  - Ohne eingebettete Bitmaps wird die Kontur mit ppem/unitsPerEm skaliert (statt em).
+  - Jedes Zeichen rückt um seinen gehinteten Vorschub bei ppem vor, dieselben Werte wie im
+    Textmaß, ohne k. Ersatz ohne Hinting: hmtx bei ppem gerundet (Rückfrage 102).
+  - Künstlich fett weiter +1 je Zeichen.
+  - Senkrechte Maße bleiben bei em.
+  - Neues Feld TextLayout::advance (Summe der Vorschübe).
+Rückfragen: 102, 103.
+Tests:      tests/text.rs (+2):
+              - Liberation Sans Height 13, `Quick search`: Vorschub 71, Tinte 69–72 breit;
+                übersprungen ohne Schrift;
+              - künstlich fett: Vorschub normal + 1 je Zeichen (synthetische Schrift).
+            Alle bisherigen Texttests unverändert grün.
+            jam-skin-engine 188 Tests, Workspace 396. make ci grün.

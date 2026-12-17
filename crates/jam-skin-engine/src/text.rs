@@ -535,6 +535,9 @@ pub struct TextLayout {
     pub pen: i32,
     /// Textmaß M (§5.1 v0.8).
     pub measure: i32,
+    /// Summe der Vorschübe beim Zeichnen (§6 v0.13: gehintet bei ppem; künstlich fett +1 je
+    /// Zeichen; eingebettete Bitmaps: deren Vorschübe).
+    pub advance: i32,
 }
 
 impl TextLayout {
@@ -719,16 +722,35 @@ pub fn layout_text_in(
                     })
                     .collect()
             });
+    // Gehintete Vorschübe bei ppem (§5.1 v0.8), je vorhandenem Zeichen
+    let gids: Vec<u16> = text
+        .chars()
+        .filter_map(|c| face.glyph_index(c).map(|g| g.0))
+        .collect();
+    let hinted = hint::hinted_advances(&m.file.data, m.file.index, ppem, &gids);
+    // Konturen (§6 v0.13): bei ppem gezeichnet, Vorschub gehintet (ohne Hinting: hmtx bei
+    // ppem gerundet [UNBESTÄTIGT, Rückfrage 102]); künstlich fett weiter +1 je Zeichen
+    let s_outline = ppem as f32 / fm.units_per_em;
+    let ppem_advance = |k: usize, g: ttf_parser::GlyphId| {
+        hinted.as_ref().and_then(|h| h[k]).unwrap_or_else(|| {
+            (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s_outline).round() as i32
+        })
+    };
     // Glyphen und Vorschübe (ganze Pixel wie GDI, ohne Unterschneidung) [UNBESTÄTIGT]
+    let mut gk = 0usize;
     let glyphs: Vec<(Option<ttf_parser::GlyphId>, i32)> = text
         .chars()
         .enumerate()
         .map(|(k, c)| match face.glyph_index(c) {
-            Some(g) => match bitmap_glyphs.as_ref().and_then(|b| b[k].as_ref()) {
-                Some(b) => (Some(g), b.advance),
-                None if bitmap_glyphs.is_some() => (Some(g), hmtx_advance(g)),
-                None => (Some(g), hmtx_advance(g) + extra),
-            },
+            Some(g) => {
+                let hk = gk;
+                gk += 1;
+                match bitmap_glyphs.as_ref().and_then(|b| b[k].as_ref()) {
+                    Some(b) => (Some(g), b.advance),
+                    None if bitmap_glyphs.is_some() => (Some(g), hmtx_advance(g)),
+                    None => (Some(g), ppem_advance(hk, g) + extra),
+                }
+            }
             // fehlendes Zeichen: nichts zeichnen, kein Vorschub (§3 [UNBESTÄTIGT])
             None => (None, 0),
         })
@@ -736,8 +758,6 @@ pub fn layout_text_in(
     let width: i32 = glyphs.iter().map(|g| g.1).sum();
     // Textmaß M (§5.1 v0.8): Summe der gehinteten Outline-Vorschübe + k; k aus ppem und
     // Stärke. Ausgerichtet wird nach M, gezeichnet nur in [Stift, Stift + M).
-    let gids: Vec<u16> = glyphs.iter().filter_map(|g| g.0.map(|g| g.0)).collect();
-    let hinted = hint::hinted_advances(&m.file.data, m.file.index, ppem, &gids);
     let measured: i32 = gids
         .iter()
         .enumerate()
@@ -802,7 +822,7 @@ pub fn layout_text_in(
         if let Some(g) = g {
             let mut b = Builder {
                 r: &mut r,
-                s,
+                s: s_outline,
                 ox: (pen - mrect.x) as f32,
                 oy: (baseline - mrect.y) as f32,
                 slant,
@@ -905,6 +925,7 @@ pub fn layout_text_in(
         bitmap: bitmap_glyphs.is_some(),
         pen: x0,
         measure,
+        advance: width,
     })
 }
 
