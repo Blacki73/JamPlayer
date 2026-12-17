@@ -212,6 +212,9 @@ pub struct Node {
     pub available: bool,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
+    /// Teilerspur eines `LayoutSplitView` (`skin-layout.md` v0.16 §7.14), Stand des letzten
+    /// Layouts; `None` ohne Teilung.
+    pub splitter: Option<Rect>,
 }
 
 /// Sichtbarkeit eines Objekts eines anderen Formulars im Ruhezustand (`skin-layout.md` §7.9).
@@ -1167,7 +1170,7 @@ impl Form {
                 names.push(t.image);
             }
             // Pfeilknöpfe der `ScrollBar` (§7.13)
-            for p in ["SkinButtonUp", "SkinButtonDown"] {
+            for p in ["SkinButtonUp", "SkinButtonDown", "TextureSplitter"] {
                 if let Some(t) = self.texture_prop(i, p) {
                     names.push(t.image);
                 }
@@ -1456,6 +1459,7 @@ impl Form {
             place,
             properties: props,
             rect: Rect::default(),
+            splitter: None,
         };
         self.warnings.extend(warnings);
         let idx = self.nodes.len();
@@ -1722,6 +1726,7 @@ impl Form {
 
     fn layout_node(&mut self, i: usize, rect: Rect) {
         self.nodes[i].rect = rect;
+        self.nodes[i].splitter = None;
         if self.is_tabbed_group(i) {
             // aktive Seite bekommt das ganze Innenrechteck, unabhängig von Alignment (§7.6);
             // Ränder und Min/Max der Seite wirken nicht [UNBESTÄTIGT, Rückfrage 49]
@@ -1777,6 +1782,43 @@ impl Form {
                 }
             };
             placed.push((c, cr));
+        }
+        // `LayoutSplitView` mit genau zwei sichtbaren Kindern, eines `laClient` (§7.14 v0.16):
+        // Teilerspur direkt nach dem anderen Kind, auf der Seite des Client-Kinds, quer über
+        // den ganzen Inhalt; Dicke aus Einzelbild 0 von `TextureSplitter` (ohne Bild 0)
+        if self.nodes[i].class.eq_ignore_ascii_case("LayoutSplitView")
+            && items.len() == 2
+            && clients.len() == 1
+        {
+            let other = items.iter().copied().find(|c| !clients.contains(c));
+            let align = other.map(|c| self.layout_background(c).alignment);
+            let (tw, th) = self.splitter_size(i);
+            let sp = match align {
+                Some(Alignment::Left) => {
+                    let sp = Rect::new(r.x, rect.y, tw.min(r.w), rect.h);
+                    r.x += sp.w;
+                    r.w -= sp.w;
+                    Some(sp)
+                }
+                Some(Alignment::Right) => {
+                    let w = tw.min(r.w);
+                    r.w -= w;
+                    Some(Rect::new(r.right(), rect.y, w, rect.h))
+                }
+                Some(Alignment::Top) => {
+                    let sp = Rect::new(rect.x, r.y, rect.w, th.min(r.h));
+                    r.y += sp.h;
+                    r.h -= sp.h;
+                    Some(sp)
+                }
+                Some(Alignment::Bottom) => {
+                    let h = th.min(r.h);
+                    r.h -= h;
+                    Some(Rect::new(rect.x, r.bottom(), rect.w, h))
+                }
+                _ => None,
+            };
+            self.nodes[i].splitter = sp;
         }
         // Client-Kinder teilen den Rest (§2.2 Schritt 3, v0.12)
         if !clients.is_empty() {
@@ -1960,12 +2002,40 @@ impl Form {
             return;
         }
         self.paint_node(i, s, clip);
+        self.render_splitter(i, s, clip);
         if let Some(f) = self.docked_form(i) {
             f.render_backgrounds(0, s, &clip.intersect(&n.rect));
         }
         let cc = self.child_clip(i, clip);
         for c in self.by_zorder(&n.items) {
             self.render_backgrounds(c, s, &cc);
+        }
+    }
+
+    /// Größe von Einzelbild 0 der Textur `TextureSplitter` (§7.14); ohne Bild (0, 0).
+    fn splitter_size(&self, i: usize) -> (i32, i32) {
+        self.texture_prop(i, "TextureSplitter")
+            .and_then(|t| self.image_named(&t.image))
+            .and_then(|img| img.frame_rect(0))
+            .map_or((0, 0), |f| (f.width as i32, f.height as i32))
+    }
+
+    /// Zeichnet `TextureSplitter` (Einzelbild 0) in die Teilerspur von `i` (§7.14).
+    fn render_splitter(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let Some(sp) = self.nodes[i].splitter.filter(|r| !r.is_empty()) else {
+            return;
+        };
+        let Some(tex) = self.texture_prop(i, "TextureSplitter") else {
+            return;
+        };
+        if let Some(img) = self.image_named(&tex.image) {
+            match self.tint_color(&tex) {
+                Some((mode, color)) => {
+                    let tinted = tint_image(img, mode, color);
+                    draw_skin_image(s, &tinted, 0, sp, clip);
+                }
+                None => draw_skin_image(s, img, 0, sp, clip),
+            }
         }
     }
 
@@ -2338,6 +2408,18 @@ impl Form {
                 r.h,
                 if n.visible { "" } else { " unsichtbar" }
             );
+            // Teilerspur eines SplitView als eigene Zeile (§7.14)
+            if let Some(sp) = n.splitter.filter(|_| n.visible) {
+                let _ = writeln!(
+                    out,
+                    "{}splitter ({},{},{},{})",
+                    "  ".repeat(indent + n.depth + 1),
+                    sp.x,
+                    sp.y,
+                    sp.w,
+                    sp.h
+                );
+            }
             for t in texts.iter().filter(|t| t.node == i) {
                 if let Some(ink) = t.layout.ink() {
                     let _ = writeln!(
