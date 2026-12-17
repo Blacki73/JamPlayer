@@ -2347,3 +2347,22 @@ Playlist zeichnet nichts“ (v0.3) beruhte auf maskierten Vergleichen und war fa
 Neu §3.5: BackgroundColor, dann Resources.Background Einzelbild 0 mit Rändern A. Simulation
 gegen sechs Referenzen (Pandemic, WMP11Beta, WMP9, WMP11, Obsidian, EuphoriaLux): fünfmal 0
 Abweichungen, WMP11 0,5 % an Streckkanten.
+
+2026-12-17 · Phase 5 Schritt 3t · Rolle Implementierungs-Team
+Auftrag: Hintergrund der leeren Playlist (skin-list-controls.md v0.5 §3.5). Branch
+phase-5-skin-engine-impl31 von f585302.
+Umgesetzt (form/lists.rs):
+  - link="Playlist" zeichnet über die ganze Elementfläche zuerst Resources.BackgroundColor
+    (gemischt; Alpha 0 nichts), dann Resources.Background mit Einzelbild 0 (Ränder A,
+    Streckmodus, Einfärbung wie jede Textur).
+  - Maßgeblich ist der Eigenschaftsname, die Ressource darf anders heißen. Die Textur wird
+    vorgeladen.
+  - Die eigene `Skin` zeichnet paint_node wie bei anderen Steuerelementen davor.
+  - Sonst nichts: kein Text, keine Einträge.
+Rückfragen: 104.
+Tests:      tests/lists_v03.rs (+3):
+              - Testfall 18: Rand rot, Mitte (16, 32, 48), Einzelbild 1 nirgends, Ressource
+                `Playlist.Resources.Skin`;
+              - Testfall 19: ohne Resources der Elternhintergrund;
+              - BackgroundColor mit Alpha 0 bzw. 0x80.
+            jam-skin-engine 191 Tests, Workspace 399. make ci grün.

@@ -507,3 +507,8 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 102 | Wie umgesetzt [UNBESTÄTIGT]. |
 | 103 | Wie umgesetzt: die ganze Kontur bei ppem [UNBESTÄTIGT]; Prüfung über den Bildvergleich. |
+## Rückfragen zu `skin-list-controls.md` v0.5 §3.5 (2026-12-17, Phase 5 Schritt 3t)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 104 | 2026-12-17 | `skin-list-controls.md` §3.5 | (a) Gilt für `Resources.Background` die Einfärbung (`ColorID`/`ColorMode`) wie bei anderen Texturen? (b) Werden weitere Einträge unter `Resources` (z. B. Farben für Einträge, Fokus) im Ruhezustand gebraucht? (c) Gilt `Resources` auch für `MLTable`/`MLGroupingTree`? | (a) Ja, wie jede Textur. Beschnitten wird auf das Elementrechteck. (b) Nein, nur `BackgroundColor` und `Background`. (c) Nein, dort gelten weiter §3.1–§3.3. |
