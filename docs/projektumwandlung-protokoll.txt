@@ -2454,3 +2454,10 @@ Tests:      tests/layout_v16.rs neu (+3):
               - laTop (Dicke = Höhe) und laRight;
               - drei Kinder → keine Spur.
             jam-skin-engine 200 Tests, Workspace 408. make ci grün.
+
+2026-12-17 · Schritt 3w gemergt; skin-text v0.15 · Rolle Spec-Team
+3w (2f95c5c) gemergt, make ci grün, 408 Tests. Bliss 0,45 %, M5 0,84 %, Obsidian (Testdatei mit
+aktuellem Umwandler neu erzeugt) 0,10 % und 8/8 Texte. Fette Vorgabeschrift ohne Namen ist in
+AIMP Liberation Sans Bold 11 px (WMP8, JAMTEST) → v0.15 §2.2. Restliche Textfehler in M5 (Symbole,
+Suchfeld, Indexzelle) und Bliss (klassische Suchleiste) hängen an Skripten (ThemeSwitcher,
+MainWindowSeekBarHelper) → Punkt „Skripte“. Antworten 109–110.

@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.14 (Entwurf; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.15 (Entwurf; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -130,8 +130,14 @@ Regeln daraus:
 - Beobachtet: `Font` nur mit `Color` ergibt dieselbe Tinte wie Tahoma −11 (51×12 für
   `HHxgp|ÄW`). Die Vorgabe aus §2 ist damit bestätigt für Name und Höhe.
 - Mit `Style` = `fsBold` und ohne Name ist die Tinte 58 breit und geglättet. Mit Name `Tahoma`
-  und Höhe −11 fett ist sie 60 breit und ungeglättet. Der Unterschied liegt innerhalb der
-  Toleranz von §7; JamPlayer zeichnet beide wie Tahoma −11 fett.
+  und Höhe −11 fett ist sie 60 breit und ungeglättet.
+- **Fett ohne Name (v0.15, ersetzt „wie Tahoma −11 fett“):** Fehlt der Name und ist der Stil
+  fett, gilt **Liberation Sans Bold** mit ppem 11 (bzw. der Höhe, falls angegeben),
+  Kontur geglättet.
+  - Beobachtet: `HHxgp|ÄW` Tinte 58 (Summe der Vorschübe 57); WMP8 `AIMP Player` Tinte 63
+    (Vorschübe 62). Tahoma fett ergäbe 60 bzw. 70.
+  - Ohne Namen und nicht fett bleibt es bei Tahoma −11 (oben). Kursiv ohne Namen
+    [UNBESTÄTIGT, wie fett behandeln].
 
 ## 3. Schriftsuche
 Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
@@ -378,6 +384,8 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
     linksbündig: sichtbar nur die Spalten 0…44. Mittig in 120: Stift = floor((120 − M)/2).
 18. (v0.8) TextDisplay an `prvPlayingFileInfo.FileInfo` mit Vorlage `Kein Titel` → „Kein Titel“;
     mit `T=[%T]` → kein Text. `Playlist.ContentInfo` → `0 / 00:00:00:00 / 0 B`.
+19. (v0.15) TextDisplay mit `Font` nur `Style` = `fsBold`, Text `AIMP Player`: gezeichnet mit
+    Liberation Sans Bold ppem 11, Summe der Vorschübe 62. Mit `Name` Tahoma: Tahoma fett.
 
 ## Offene Punkte
 1. Ruhewerte weiterer Quellen und `TimeDisplay` (§1.2).
