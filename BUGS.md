@@ -112,5 +112,10 @@ Vorlage:
   `migrate_skin` gesetzt, nicht in Dateien geschrieben); `RestState::for_skin` nutzt es,
   `Form::load` ruft `for_skin`. Bei ACS3-Ursprung zeigen `prvSleepTime.Time` und
   `prvScheduler.Time` als Textwert `00:00:00`.
+- Nachtrag (Schritt 3l, skin-text v0.10, Antwort 73 d): Die Formatabhängigkeit entfällt.
+  `prvScheduler.Time` zeigt immer `00:00:00`, `prvSleepTime.Time` bleibt leer; Gilly ist
+  abgedeckt, weil die Umwandlung die Quelle umbenennt. `RestState::for_skin`/`for_format`
+  entfernt, `Form::load` nutzt wieder `RestState::default()`; `Skin::source_format` bleibt.
 - Test: `bug005_sleep_time_after_migration` (jam-skin-engine/tests/text.rs): synthetischer
-  ACS3-B-Skin durch `migrate_skin` → `00:00:00`; nativer ACS5-Skin → leer.
+  ACS3-B-Skin durch `migrate_skin` → `00:00:00` (über `prvScheduler.Time`); nativer
+  ACS5-Skin mit `prvSleepTime.Time` → leer.

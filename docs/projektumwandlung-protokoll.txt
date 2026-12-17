@@ -2003,3 +2003,17 @@ Tests:      tests/text.rs (+3): ppem-Tabelle §4 (Tahoma/Tahoma Bold Height 9…
 Snow Pie, GPM, WMP12BetaX, T-TA, T-TK 0,000 %; Fantasy 0,045 %, WMP11 0,030 %, WMP8 0,065 %,
 WMP9 0,086 %, Obsidian 0,198 %, WMP11Beta 0,212 %, Bliss 0,318 %. Rückfrage 73: prvScheduler.Time
 zeigt auch in ACS5 00:00:00 (JAMTEST-TS) → Formatregel entfällt.
+
+2026-12-17 · Phase 5 Schritt 3l (skin-text v0.10 §1.2, Antwort 73) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl23 (Basis 9faa796).
+Inhalt:     Ruhezustand ohne Formatabhängigkeit: prvScheduler.Time → 00:00:00 immer (auch
+            nativ ACS5), prvSleepTime.Time → leer. RestState::for_skin/for_format entfernt,
+            Form::load nutzt RestState::default(); Skin::source_format bleibt (Antwort 73 d).
+Abweichung: keine.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/reststate.rs, src/form.rs, tests/text.rs), BUGS.md
+            (BUG-005 Nachtrag), Protokoll.
+Tests:      Testfall 18: prvScheduler.Time 00:00:00 und prvSleepTime.Time leer für ACS5,
+            ACS3 A, ACS3 B; bug005_sleep_time_after_migration weiter (ACS3 B durch
+            migrate_skin → 00:00:00 über prvScheduler, nativ ACS5 prvSleepTime → leer).
+            jam-skin-engine 118 Tests, Workspace 325. make ci grün.

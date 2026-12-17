@@ -1978,13 +1978,13 @@ fn case18_rest_text_supplements() {
             .as_deref(),
         Some("0 / 00:00:00:00 / 0 B")
     );
-    // Einschlafzeit: ACS3 → 00:00:00, ACS5 leer
-    let sleep = |format: Option<ContainerFormat>| {
+    // v0.10: Zeitplaner-Zeit unabhängig vom Format 00:00:00, Einschlafzeit leer
+    let shown = |source: &str, format: Option<ContainerFormat>| {
         let doc = form_doc(vec![control(
             "TextDisplay",
             "T",
             (0, 0, 200, 20),
-            vec![display_binding("prvSleepTime", "Time")],
+            vec![display_binding(source, "Time")],
         )]);
         let mut s = skin(doc, vec![], vec![]);
         if let Some(fmt) = format {
@@ -1993,28 +1993,31 @@ fn case18_rest_text_supplements() {
         let (f, _) = load(&s, (200, 20));
         f.text_of(node(&f, "T"))
     };
-    assert_eq!(sleep(None), None);
-    assert_eq!(
-        sleep(Some(ContainerFormat::Acs3A)).as_deref(),
-        Some("00:00:00")
-    );
-    assert_eq!(
-        sleep(Some(ContainerFormat::Acs3B)).as_deref(),
-        Some("00:00:00")
-    );
+    for fmt in [
+        None,
+        Some(ContainerFormat::Acs3A),
+        Some(ContainerFormat::Acs3B),
+    ] {
+        assert_eq!(shown("prvScheduler", fmt).as_deref(), Some("00:00:00"));
+        assert_eq!(shown("prvSleepTime", fmt), None);
+    }
 }
 
-/// BUG-005: Ein ACS3-Skin (Variante B) durch `migrate_skin` behält sein Ursprungsformat;
-/// `prvSleepTime.Time` zeigt danach weiter `00:00:00` (`skin-text.md` §1.2 v0.8).
+/// BUG-005: Gilly (ACS3) bindet `prvSleepTime.Time`; die Umwandlung benennt die Quelle in
+/// `prvScheduler` um (`skin-migration.md` §4.6), und `prvScheduler.Time` zeigt `00:00:00`
+/// (`skin-text.md` §1.2 v0.10). Das Ursprungsformat wird weiter durchgereicht.
 #[test]
 fn bug005_sleep_time_after_migration() {
-    let doc = form_doc(vec![control(
-        "TextDisplay",
-        "T",
-        (0, 0, 200, 20),
-        vec![display_binding("prvSleepTime", "Time")],
-    )]);
-    let mut s = skin(doc, vec![], vec![]);
+    let mk = || {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 200, 20),
+            vec![display_binding("prvSleepTime", "Time")],
+        )]);
+        skin(doc, vec![], vec![])
+    };
+    let mut s = mk();
     s.format = ContainerFormat::Acs3B;
     s.compatibility_mode = Some(2);
     let m = migrate_skin(&s).unwrap().skin;
@@ -2022,14 +2025,8 @@ fn bug005_sleep_time_after_migration() {
     assert_eq!(m.source_format, Some(ContainerFormat::Acs3B));
     let (f, _) = load(&m, (200, 20));
     assert_eq!(f.text_of(node(&f, "T")).as_deref(), Some("00:00:00"));
-    // ein nativer ACS5-Skin durch die Umwandlung: unverändert, leer
-    let doc = form_doc(vec![control(
-        "TextDisplay",
-        "T",
-        (0, 0, 200, 20),
-        vec![display_binding("prvSleepTime", "Time")],
-    )]);
-    let m = migrate_skin(&skin(doc, vec![], vec![])).unwrap().skin;
+    // nativer ACS5-Skin: keine Umbenennung, `prvSleepTime.Time` bleibt leer
+    let m = migrate_skin(&mk()).unwrap().skin;
     assert_eq!(m.source_format, None);
     let (f, _) = load(&m, (200, 20));
     assert_eq!(f.text_of(node(&f, "T")), None);

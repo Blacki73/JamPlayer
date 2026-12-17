@@ -125,6 +125,9 @@ impl Default for RestState {
             TextValue::Time { ms: 0, days: true },
         );
         r.set_display("Playlist", "Size", TextValue::Text("0 B".into()));
+        // v0.10: Zeitplaner-Zeit immer 00:00:00 (auch nach Umwandlung aus ACS3, wo
+        // `prvSleepTime` zu `prvScheduler` wird, BUG-005); `prvSleepTime.Time` bleibt leer
+        r.set_display("prvScheduler", "Time", zero_time.clone());
         // v0.8: Inhaltsangabe Anzahl / Dauer / Größe
         r.set_display(
             "Playlist",
@@ -158,28 +161,6 @@ impl Default for RestState {
 }
 
 impl RestState {
-    /// Ruhezustand für einen Skin (`skin-text.md` §1.2 v0.8): maßgeblich ist das
-    /// Ursprungsformat vor einer Umwandlung (`Skin::source_format`, BUG-005), sonst `format`.
-    pub fn for_skin(skin: &jam_skin_format::Skin) -> Self {
-        Self::for_format(&skin.source_format.unwrap_or(skin.format))
-    }
-
-    /// Ruhezustand für einen Skin im Containerformat `format` (`skin-text.md` §1.2 v0.8):
-    /// in ACS3 zeigt `prvSleepTime.Time` `00:00:00`, sonst bleibt es leer
-    /// [UNBESTÄTIGT für ACS4].
-    pub fn for_format(format: &jam_skin_format::container::ContainerFormat) -> Self {
-        use jam_skin_format::container::ContainerFormat as F;
-        let mut r = RestState::default();
-        if matches!(format, F::Acs3A | F::Acs3B) {
-            // Die Umwandlung benennt die Quelle in `prvScheduler` um (`skin-migration.md`
-            // §4.6); beide Namen zeigen den Ruhewert (BUG-005)
-            for source in ["prvSleepTime", "prvScheduler"] {
-                r.set_display(source, "Time", TextValue::Time { ms: 0, days: false });
-            }
-        }
-        r
-    }
-
     /// Leere Tabelle (alle Quellen „nicht angeboten“).
     pub fn empty() -> Self {
         RestState {
