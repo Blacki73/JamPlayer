@@ -437,11 +437,12 @@ fn case3_button_content_offsets() {
     assert_eq!(f.text_rect(b), Rect::new(25, 0, 53, 26));
     let t = f.text_layout(b).unwrap().1;
     let ink = t.ink().unwrap();
-    // v0.8 §5.1: mittig nach dem Textmaß M (mit Zuschlag k = 3 bei ppem 11), nicht nach der
-    // Tinte; die Tintenmitte liegt deshalb um bis zu 2 links von 51,5 (Rückfrage 70 d)
-    assert_eq!(t.pen, 25 + (53 - t.measure).div_euclid(2), "{ink:?}");
+    // v0.8 §5.1: mittig nach dem Textmaß M, nicht nach der Tinte. ppem 11: gehintet
+    // M 9 + E 6 + N 8 + U 7 = 30, k = 3 → M = 33, Stift 25 + 10 = 35; die Bitmap-Tinte (27
+    // breit) hat ihre Mitte deshalb bei 48,5, 3 links von 51,5 (Antwort 70 d, Rückfrage 72)
+    assert_eq!((t.measure, t.pen), (33, 35), "{ink:?}");
     let mid = (ink.x * 2 + ink.w) as f32 / 2.0;
-    assert!((mid - 51.5).abs() <= 2.5, "Mitte {mid}, {ink:?}");
+    assert!((mid - 51.5).abs() <= 3.0, "Mitte {mid}, {ink:?}");
     // senkrecht mittig
     let vmid = (ink.y * 2 + ink.h) as f32 / 2.0;
     assert!((vmid - 13.0).abs() <= 2.0, "{ink:?}");
@@ -1922,8 +1923,8 @@ fn case17_text_measure_and_clipping() {
     assert_eq!((t.measure, t.pen), (27, 173));
     let ink = t.ink().unwrap();
     assert!(ink.x >= 173 && ink.right() <= 173 + 16, "{ink:?}");
-    // fett, Höhe 12: M = 45, nur die Spalten 0…44 sichtbar. em 9,94 → ppem 9 (abgerundet wie
-    // die Strike-Wahl, Rückfrage 70 a): gehintet 6·6 + 2·3 = 42, k = 3
+    // fett, Höhe 12: M = 45, nur die Spalten 0…44 sichtbar. em 9,94 → ppem 10 (gerundet,
+    // Antwort 70 a): gehintet 6·6 + 2·3 = 42, k = 3; Strike 9 (abgerundet, §6)
     let t = tahoma_line("12", "00:00:00", true, "taLeftJustify", 200);
     assert!(t.bitmap);
     assert_eq!((t.measure, t.pen), (45, 0));

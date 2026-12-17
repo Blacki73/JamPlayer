@@ -1942,3 +1942,23 @@ Tests:      tests/text.rs (+3): Testfall 17 (iiiiiiii M 27 Stift 173, fett 00:00
             tests/providers_v10.rs (+1): Testfall 8 (TextDisplay X.ActivePage → Action: Bild 0,
             verfügbar; acPlayerRepeat.State → Action verfügbar; RadioCapture unverfügbar).
             jam-skin-engine 114 Tests, Workspace 321. make ci grün.
+
+2026-12-17 · Phase 5 Schritt 3j Nachtrag (Antworten 70/71) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl21, e9ca20d hineingemergt (Konflikt in rueckfragen.md: beide
+Seiten behalten).
+Inhalt:     - ppem für Textmaß/Hinting = gerundete Geviertgröße (Höhe 12 → 10); Strike-Wahl
+              (§6) bleibt abgerundet.
+            - Hinting-Engine wie FreeType-Standardpfad: skrifa Engine::AutoFallback, Ziel
+              normal. Ursache der Abweichung (44 statt 42): Tahoma aus fonts-wine hat keine
+              Glyph-Instruktionen, FreeType autohintet dann; der reine Interpreter liefert nur
+              gerundete lineare Vorschübe. Mono/Light/LCD und pedantisch geprüft: nur
+              AutoFallback + normal trifft alle Referenzwerte. Je Glyphe gerundet.
+Abweichung: Testfall 3: Tintenmitte jetzt 48,5 (3 links von 51,5), Test prüft Stift 35 nach
+            M = 33 und Mitte ±3 (Rückfrage 72 b).
+Abhängig.:  keine neuen (skrifa bereits seit 3j); PLAN.md-Zeile Text präzisiert.
+Komponent.: crates/jam-skin-engine (src/hint.rs, src/text.rs, tests/text.rs), PLAN.md,
+            rueckfragen.md (72), Protokoll.
+Tests:      src/hint.rs (+1): Referenzvorschübe Tahoma Bold ppem 9/10 je Glyphe
+            (0 : H x g p A W |), Summen 00:00:00 = 42, HHxgp|AW = 57/51, Tahoma ppem 12 i 3, W 11.
+            Testfall 17 (M 45 jetzt bei ppem 10) und Testfall 3 angepasst.
+            jam-skin-engine 115 Tests, Workspace 322. make ci grün.

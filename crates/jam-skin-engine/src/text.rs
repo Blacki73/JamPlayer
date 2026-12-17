@@ -269,10 +269,11 @@ impl FontMetrics {
         }
     }
 
-    /// Ganzzahlige ppem für Textmaß, Hinting und Strike-Wahl: abgerundete Geviertgröße
-    /// (`skin-text.md` §5.1/§6, Rückfrage 70 a). Tahoma 12 → 9, 15 → 12, 20 → 16.
+    /// Ganzzahlige ppem für Textmaß und Hinting: Geviertgröße auf ganze Pixel gerundet
+    /// (`skin-text.md` §5.1, Antwort 70 a). Tahoma 12 → 10, 15 → 12, 20 → 17. Die Strike-Wahl
+    /// (§6) rundet dagegen ab.
     pub fn ppem_for_height(&self, height: i32) -> u32 {
-        self.em_for_height(height).floor().clamp(1.0, 65535.0) as u32
+        self.em_for_height(height).round().clamp(1.0, 65535.0) as u32
     }
 
     /// Geviertgröße in Pixeln zu `Height` (§4): < 0 = em, > 0 = Zellenhöhe, 0 = Vorgabe.
