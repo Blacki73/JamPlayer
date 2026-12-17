@@ -1997,3 +1997,9 @@ Tests:      tests/text.rs (+3): ppem-Tabelle §4 (Tahoma/Tahoma Bold Height 9…
             46 Spalten), bug005_sleep_time_after_migration (ACS3 B durch migrate_skin →
             00:00:00, ACS5 → leer); Testfall 13 angepasst.
             jam-skin-engine 118 Tests, Workspace 325. make ci grün.
+
+2026-12-17 · Schritt 3k gemergt, BUG-005 verifiziert; skin-text.md v0.10 · Rolle Spec-Team
+3k (f81f172) gemergt, make ci grün, 325 Tests. Vergleich: Gilly, Pandemic, EuphoriaLux, Shine,
+Snow Pie, GPM, WMP12BetaX, T-TA, T-TK 0,000 %; Fantasy 0,045 %, WMP11 0,030 %, WMP8 0,065 %,
+WMP9 0,086 %, Obsidian 0,198 %, WMP11Beta 0,212 %, Bliss 0,318 %. Rückfrage 73: prvScheduler.Time
+zeigt auch in ACS5 00:00:00 (JAMTEST-TS) → Formatregel entfällt.

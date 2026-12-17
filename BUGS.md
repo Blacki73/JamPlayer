@@ -98,7 +98,7 @@ Vorlage:
   `bug004_empty_two_frame_texture_draws_nothing` bleibt.
 
 ## BUG-005: Gilly (ACS3) zeigt `prvSleepTime.Time` nicht
-- Status: behoben (Schritt 3k), Verifikation durch Spec-Team (Bildvergleich Gilly) ausstehend
+- Status: behoben (Schritt 3k), verifiziert 2026-12-17 (Gilly 0,380 → 0,000 %)
 - Komponente(n): crates/jam-skin-format (Umwandlung `migrate_skin`), crates/jam-skin-engine
   (Ruhezustand `RestState`)
 - Symptom: `MAIN_TextDisplay_SleepTime_OFF` in Gilly bleibt leer; AIMP zeigt `00:00:00`
