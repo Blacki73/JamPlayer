@@ -142,6 +142,8 @@ impl Default for RestState {
         r.set_display("MLTable", "Count", TextValue::Number(0));
         r.set_display("MLTable", "Duration", TextValue::Time { ms: 0, days: true });
         r.set_display("MLTable", "Size", TextValue::Text("0 B".into()));
+        // `skin-list-controls.md` §3.4: Tabelle ohne Gruppen
+        r.set_builtin("MLTable", "GroupMode", ExprValue::Int(0));
         // v0.12: Inhaltsangabe der Bibliothekstabelle wie `Playlist.ContentInfo`
         r.set_display(
             "MLTable",
@@ -174,6 +176,11 @@ impl Default for RestState {
         r.set_object_pin("IsActive", zero);
         // eine Playlist, nichts zu blättern (v0.5); Registerleisten-Klassen [UNBESTÄTIGT,
         // Rückfrage 54]
+        // `skin-list-controls.md` §2.3: leeres Suchfeld ohne Fokus; `Cancel` nicht verfügbar
+        r.set_object_class_pin("SearchEdit", "Text", ExprValue::Text(String::new()));
+        r.set_object_class_pin("SearchEdit", "Focused", ExprValue::Int(0));
+        r.set_object_class_pin("SearchEdit", "Cancel", ExprValue::Int(0));
+        r.set_object_action_unavailable("SearchEdit", "Cancel");
         for class in ["TabControl", "PlaylistTabs"] {
             for pin in ["ScrollUp", "ScrollDown"] {
                 r.set_object_action_unavailable(class, pin);

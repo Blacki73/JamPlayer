@@ -2277,6 +2277,43 @@ Steuerelementen innerer Container. Belegt mit eigenem Test-Skin JAMTEST-ZO → s
 §4.1 (zwei Durchgänge). skin-list-controls v0.4 §1.5: Reitertext nur auf die Karte beschnitten
 (Bliss 4K). Antworten 94–95.
 
+2026-12-17 · Phase 5 Schritt 3r · Rolle Implementierungs-Team
+Auftrag: Zeichenreihenfolge (skin-layout v0.15 §4.1), Reitertext-Beschnitt (list-controls v0.4
+§1.5), SearchEdit-Pins (v0.3 §2.3), verknüpfte Listen (v0.3 §3). Branch
+phase-5-skin-engine-impl29 von 5222246.
+Umgesetzt:
+  - form.rs: render() in zwei Durchgängen. render_backgrounds zeichnet Color und Texture aller
+    Hintergrundobjekte, Eltern vor Kindern. render_controls zeichnet die Steuerelemente je
+    Hintergrundobjekt vor denen der Kinder; eigene controls eines Steuerelements direkt danach
+    (render_control). ClipChildren wird in beiden Durchgängen gleich angewendet. Ein
+    eingedocktes Formular nimmt am Dock-Bereich an beiden Durchgängen teil (Rückfrage 100).
+    paint_node enthält das bisherige Zeichnen eines Objekts ohne Kinder. --dump-rects
+    unverändert in Baumreihenfolge.
+  - text.rs: layout_text_in (Lage nach Textrechteck, Beschnitt auf eigenes Rechteck) und
+    line_height. tabs.rs beschneidet den Reitertext auf Karte und Element.
+  - reststate.rs:
+      - SearchEdit-Pins nach Klasse: Text "", Focused 0, Cancel 0 und nicht verfügbar. Ein
+        Button mit <S>.Cancel → Action zeigt damit das Bild „nicht verfügbar“.
+      - MLTable.GroupMode 0.
+  - Node::link (control link="…"); --dump-rects zeigt `link:<Name>` statt `-`.
+  - form/lists.rs neu:
+      - MLTable: Rahmen und Hintergrund, Zeilen im Wechsel, Gitter, die 12 Vorgabe-Spalten
+        (ML_COLUMNS, Summe 1166), Kopf mit Texten (Kürzung "..."), Filterknöpfen und Resttextur,
+        waagerechte Bildlaufleiste mit Knöpfen, Spur und Schieber.
+      - MLGroupingTree: Alphabet-Index mit und ohne Texturen, Zelle `*`.
+      - Playlist und DropWheel_* zeichnen nichts.
+      - Kopftexte und `*` stehen in texts()/--dump-rects. Die Texturen werden vorgeladen.
+Rückfragen: 96–101.
+Abweichungen: keine zu den Testfällen 14–17.
+Tests:      tests/lists_v03.rs neu (+10):
+              - Testfälle 14–17;
+              - MLTable.GroupMode;
+              - Kürzung `User Ra...` und Resttextur im Kopf;
+              - Baum ohne Texturen;
+              - Playlist-Link;
+              - Reitertext-Beschnitt;
+              - Zeichenreihenfolge JAMTEST-ZO (beide Dokumentreihenfolgen).
+            jam-skin-engine 186 Tests, Workspace 394. make ci grün.
 2026-12-17 · skin-text.md v0.13 · Rolle Spec-Team
 §6 Konturen: Größe ppem und gehinteter Vorschub statt em und hmtx (WMP8 Hinweistext in
 Liberation Sans, Tinte 71 = Summe der gehinteten Vorschübe bei ppem 12).
