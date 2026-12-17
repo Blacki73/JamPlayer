@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.8 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.9 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -165,6 +165,14 @@ Tabelle unten):
 - `Height` > 0: Die **Zellenhöhe** ist Height Pixel. Daraus folgt
   em = Height · unitsPerEm / (usWinAscent + usWinDescent), mit Werten aus `head` und `OS/2`.
 - `Height` = 0: Vorgabe wie §2 [UNBESTÄTIGT].
+- **Ganzzahlige Pixelgröße ppem (v0.9):** bei `Height` < 0 ist ppem = |Height|. Bei `Height` > 0
+  ist ppem die **größte** ganze Zahl p mit round(p · (usWinAscent + usWinDescent) / unitsPerEm)
+  ≤ Height. ppem gilt für die Wahl des Bitmap-Strikes (§6) und für das Textmaß (§5.1).
+  - Beobachtet (`JAMTEST-TP`, Tahoma und Tahoma Bold, Height 9 bis 24, jeweils pixelgleich mit
+    dem Strike): Height 10→8, 11→9, 12→10, 13→11, 14→12, 15→12, 16→13, 17→14 (kein Strike,
+    ungeglättete Kontur), 18→15, 19→16, 20→16; Height 9→7 (kein Strike). Ab Height 21 erscheint
+    geglättete Kontur.
+  - Weder Abrunden noch Runden von em erklärt alle Werte (em 9,94 → 10, aber em 16,57 → 16).
 - Abmessungen der Zeile: Skalierung s = em / unitsPerEm, Aufstieg a = usWinAscent · s,
   Abstieg d = usWinDescent · s, Zeilenhöhe h = a + d.
 - Bei DPI ≠ 96 wird mit DPI/96 skaliert [UNBESTÄTIGT].
@@ -211,6 +219,10 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
   Bold, Höhe 12 (ppem 10), „00:00:00“ linksbündig: Bitmap-Breite 48, M = 42 + 3 = 45; das letzte
   „0“ ist nach 45 Spalten abgeschnitten (sichtbar in den Katalogfotos von Snow Pie und Gilly).
 - Ist M größer als die gezeichnete Breite, bleibt rechts entsprechend Platz.
+- **Mit Schatten (v0.9):** Ausgerichtet und beschnitten wird der Block aus Text und Schatten mit
+  der Breite M + Schattenversatz (bei `ShadowColor` 1). Beobachtet: Gilly, Tahoma Bold Höhe 12
+  (ppem 10, M = 45) mit `ShadowColor`, mittig in 62 bzw. 56 px: Stift bei 8 bzw. 5, sichtbar sind
+  46 Spalten.
 - Es ist zu erwarten, dass dieses Verhalten an die Textmessung der Referenzumgebung (Wine)
   gebunden ist [UNBESTÄTIGT unter Windows]; maßgeblich für JamPlayer ist das beobachtete
   Verhalten.
@@ -235,8 +247,7 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
   - Ohne `Quality` und mit `fqAntialiased` ist das Ergebnis pixelgleich.
   - Weiß auf Schwarz ergibt 16 Graustufen, Vollton 254.
 - **Eingebettete Bitmaps (v0.5, vor allen anderen Regeln):** Hat die Schriftdatei die Tabellen
-  `EBLC`/`EBDT` mit einem Strike der Bittiefe 1 und ppemY = ganzzahlige Geviertgröße (§4,
-  abgerundet), werden die Zeichen aus diesem Strike gezeichnet:
+  `EBLC`/`EBDT` mit einem Strike der Bittiefe 1 und ppemY = ppem (§4, v0.9), werden die Zeichen aus diesem Strike gezeichnet:
   - Jedes gesetzte Bit ist ein voll deckendes Pixel in der Textfarbe, keine Glättung.
   - Lage je Zeichen aus den Glyphmetriken des Strikes (bearingX, bearingY), Vorschub aus dem
     Strike (`advance`), nicht aus `hmtx`. Keine Unterschneidung.
@@ -245,7 +256,7 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
     bis 16 ohne 14 hat): Tahoma −11, Tahoma −11 fett (`tahomabd.ttf`), Tahoma 15 (em 12,43 →
     Strike 12), Tahoma 20 (em 16,57 → Strike 16). Jeweils 0 abweichende Tintenpixel bei
     Versatz 0, Grundlinie nach §5.
-  - Daraus: Die Geviertgröße für die Strike-Wahl wird **abgerundet** (16,57 → 16).
+  - Die frühere Folgerung „abgerundet“ (v0.5) ist durch die ppem-Regel in §4 (v0.9) ersetzt.
   - Ausnahme: Eine Schriftangabe **ohne Name** (§2.2) erscheint in AIMP nicht aus den Bitmaps
     (101 bzw. 183 abweichende Pixel), obwohl das Hüllrechteck gleich ist. Sie wird ohne
     Bitmaps gezeichnet [UNBESTÄTIGT: welche Schrift AIMP hier nutzt].
@@ -333,7 +344,8 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
 13. (v0.5) Eingebettete Bitmaps: synthetische TrueType-Schrift mit Strike ppem 11 (1 Bit) für
     `H` (Bitmuster bekannt, advance 8) und Kontur für alle Größen. Höhe −11 → Pixel genau das
     Bitmuster ohne Graustufen, zweites `H` um 8 versetzt; `--dump-rects` mit ` bitmap`.
-    Höhe −12 → Kontur, geglättet nach `gasp`. Höhe 13 mit em 11,6 → Strike 11.
+    Höhe −12 → Kontur, geglättet nach `gasp`. Positive Höhe → Strike nach der ppem-Regel in §4
+    (v0.9; z. B. Tahoma Höhe 20 → 16, Höhe 12 → 10).
 14. (v0.5) Dieselbe Schrift ohne Name im Element (§2.2) → keine Bitmaps.
 15. (v0.6) TextDisplay 400×40, Tahoma −20, Text `H`, Schatten `mzBottom` Size 3 Blur 0: Grundlinie 26
     (ohne Schatten 28). Mit `mzClient` Size 1: Grundlinie 28. Mit `mzTop` Size 3: Block 27, Text

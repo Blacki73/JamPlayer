@@ -1962,3 +1962,13 @@ Tests:      src/hint.rs (+1): Referenzvorschübe Tahoma Bold ppem 9/10 je Glyphe
             (0 : H x g p A W |), Summen 00:00:00 = 42, HHxgp|AW = 57/51, Tahoma ppem 12 i 3, W 11.
             Testfall 17 (M 45 jetzt bei ppem 10) und Testfall 3 angepasst.
             jam-skin-engine 115 Tests, Workspace 322. make ci grün.
+
+2026-12-17 · Schritt 3j gemergt; skin-text.md v0.9 · Rolle Spec-Team
+3j (b1e7247, cd49218) gemergt, make ci grün, 322 Tests. Vergleich: WMP11 1,96 → 0,030 %,
+Snow Pie 0,000 %, WMP11Beta 0,212 %, Gilly 0,380 %, Pandemic 0,328 %, EuphoriaLux 0,338 %,
+Bliss 0,318 %, Fantasy 0,307 %; T-TK/T-TL/T-TD 0,000 %.
+Restursachen: (1) Strike-Wahl bei positiver Höhe falsch (floor). JAMTEST-TP (32 Zeilen) ergibt
+ppem = größtes p mit round(p·(winAsc+winDesc)/upem) ≤ Height → §4 v0.9. (2) Mit ShadowColor
+wird mit M + 1 ausgerichtet und beschnitten (Gilly) → §5.1. (3) Implementierungsfehler: Gilly
+zeigt die ACS3-Einschlafzeit nicht (Format geht vermutlich bei der Umwandlung verloren).
+Rückfrage 72 beantwortet.

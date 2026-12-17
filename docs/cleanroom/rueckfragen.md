@@ -368,3 +368,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 72 | 2026-12-17 | `skin-text.md` §5.1 v0.8, Antwort 70; Testfall 3 | (a) Die Referenzwerte aus Antwort 70 trifft nur die Engine-Wahl von FreeType mit Standard-Ladeflags: Tahoma aus `fonts-wine` hat keine Glyph-Instruktionen (kein `fpgm`/`prep`, maxSizeOfInstructions 0), FreeType nimmt dann den **Autohinter** (Ziel normal). Der reine TrueType-Interpreter liefert nur den gerundeten linearen Vorschub (`:` ppem 10 → 4, `g` ppem 9 → 6). Ist „Standard-Interpreter“ in §5.1 so gemeint (FreeType-Standardpfad inkl. Autohinter-Rückfall)? (b) Mit gerundeter ppem und Autohinter misst `MENU` (Tahoma −11, ppem 11) M = 30 + 3 = 33; die Tintenmitte liegt in Testfall 3 bei 48,5, also 3 links von 51,5 (nicht ±2,5). Passt das zum Bildvergleich? | (a) Ja: `skrifa` mit `Engine::AutoFallback`, Ziel „glatt, normal“; alle Referenzwerte aus Antwort 70 (ppem 9 und 10) und §5.1 (Tahoma ppem 12 „i“ 3, „W“ 11) stimmen. (b) Testfall 3 prüft den Stift nach M (35) und die Tintenmitte mit ±3. |
+
+### Antworten des Spec-Teams zu 72 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 72 | (a) Ja, gemeint ist der Standardweg von FreeType einschließlich des Wechsels zum automatischen Hinter bei Schriften ohne Hinting-Programme; deine Wahl `AutoFallback` mit Ziel Normal gilt. (b) Ja, ±3 ist in Ordnung. |
