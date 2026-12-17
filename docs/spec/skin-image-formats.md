@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 1.9 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder; v1.9: §3 gleiche Zeilen/Spalten, ersetzt v1.7)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.10 (v1.10: §4.1 überzählige Pixelbytes; v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder; v1.9: §3 gleiche Zeilen/Spalten, ersetzt v1.7)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -111,6 +111,10 @@ unbekannte Chunks überspringen und für das Neuschreiben aufbewahren.
 bits:  u32 Format; u32 Breite; u32 Höhe; Breite·Höhe·4 Bytes Pixel
 bitz:  u32 Format; u32 Breite; u32 Höhe; u32 L; L Bytes zlib-Strom → Breite·Höhe·4 Bytes Pixel
 ```
+- **(v1.10) Überzählige Pixelbytes:** Enthält `bits` mehr als Breite·Höhe·4 Bytes, nutzt AIMP
+  die ersten Breite·Höhe·4 Bytes und ignoriert den Rest. Ein Leser soll das Bild deshalb nicht
+  verwerfen. Beobachtet an einem eigenen Testbild (Kopf 80×24, Daten für 80×48): AIMP zeigt die
+  oberen 24 Zeilen. Zu wenige Bytes: offen [UNBESTÄTIGT, Bild verwerfen].
 - Format 2: alle Alphawerte 255 (deckendes Bild); Format 3: Bild mit Transparenz. Andere Werte
   kamen nicht vor. Format 2 darf deshalb ohne Alpha-Mischung gezeichnet werden.
 - Fehlt der Pixelchunk, ist das Bild leer bzw. eine einfarbige Fläche (Blog: „einfarbige Texturen

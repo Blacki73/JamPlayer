@@ -11,19 +11,19 @@ Geplante Specs (Reihenfolge = Priorität):
 |---|---|---|
 | `skin-container-acs5.md` | Containerlayout ACS5, Index, Kompression pro Ressource | v1 (2026-12-11) |
 | `skin-container-acs3-acs4.md` | Ältere Container ACS3/ACS4 (Solid-Kompression), Anhang ACS2 | v1 (2026-12-11) |
-| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg/BMP: Pixel, Einzelbilder, Ränder, DPI | v1.9 (2026-12-16) |
+| `skin-image-formats.md` | Bildressourcen ACLIMG32/ASEIMG32/MySknImg/BMP: Pixel, Einzelbilder, Ränder, DPI | v1.10 (2026-12-17) |
 | `skin-binary-xml.md` | Kodierung BXML/SXML/Text-XML, Bildsätze `imageSet` (DPI-Varianten) | v1 (2026-12-11) |
 | `skin-object-model.md` (+ `-katalog.md`) | Struktur: Objekte, Eigenschaften, Platzierung, Bindings, Provider; Katalog aller Klassen/Quellen | v0.1 (2026-12-11), Verhalten offen |
 | `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`), Makroliste, BB-Codes | v0.2 (2026-12-12) |
-| `skin-text.md` | Textausgabe: Schriftsuche und Ersatz, Höhe (Windows-Semantik), Lage im Element, Rasterung, Schatten, `@Lng:`-Texte, Textvergleich | v0.11 Entwurf (2026-12-17) |
+| `skin-text.md` | Textausgabe: Schriftsuche und Ersatz, Höhe (Windows-Semantik), Lage im Element, Rasterung, Schatten, `@Lng:`-Texte, Textvergleich | v0.12 Entwurf (2026-12-17) |
 | `skin-data-providers.md` (+ `-katalog.md`) | Datenprovider (prv…), Aktionen (ac…), Dienste, Wertfluss, Button-Zustände; Katalog aller Pins | v0.12 (2026-12-17) |
 | `skin-migration.md` | Umwandlung alter Skins (ACS2/3/4) ins ACS5-Modell: Kompatibilitätsstufen, Namen, Klassen, Farben, FramesPerState | v0.4 (2026-12-12), Stufe 1 in `skin-legacy-aimp2.md` |
 | `skin-legacy-aimp2.md` (+ `-katalog.md`) | Skins der AIMP2-Generation (Stufe 1): INI-Objekte → Objektmodell, Lage, Klassen-Codes; Katalog von 149 Objektnamen | v0.1 Entwurf (2026-12-12) |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.5 (2026-12-13) |
 | `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.4 (2026-12-17), Aufrufzeitpunkte im Ruhezustand, Namensauflösung |
-| `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.13 Entwurf (2026-12-16) |
-| `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`) im Ruhezustand; Listen-Elemente offen | v0.1 Entwurf (2026-12-17) |
+| `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.14 Entwurf (2026-12-17) |
+| `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`) im Ruhezustand; Listen-Elemente offen | v0.2 Entwurf (2026-12-17) |
 | `skin-resources.md` | Ressourcen-Verzeichnis: Farben (Schreibweise, Opacity), Texturen, Einfärben (ColorMode), Schriften | v0.1 Entwurf (2026-12-12); Masken/HitTest offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |

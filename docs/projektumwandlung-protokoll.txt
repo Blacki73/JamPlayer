@@ -2229,3 +2229,14 @@ Abweichungen: keine bekannten zu den Testfällen 1–13; AutoAlignTabs und SkinF
 Tests:      tests/list_controls.rs neu (+17): Testfälle 1–13, SearchEdit-Überlauf und
             gesperrt, --dump-rects, MLTable über Concatenator, BUG-006; Unit-Test Kürzung (+1).
             jam-skin-engine 171 Tests, Workspace 378. make ci grün.
+
+2026-12-17 · Schritt 3p gemergt, Specs korrigiert · Rolle Spec-Team
+3p (66cfb85) gemergt, make ci grün, 378 Tests. Vergleich mit unmaskiertem TabControl und
+SearchEdit: Pandemic 0,000, EuphoriaLux 0,000, GPM 0,000, WMP8 0,016, WMP9 0,010, WMP11Beta
+0,106, Fantasy 0,241, ObsidianAIO 0,158, M5 1,834 %. Bliss 4K 5,369 %, weil der SearchEdit-
+Hintergrund aus `Color` fehlt. Korrekturen:
+  - skin-list-controls v0.2: `Color` unter der Textur (Antwort 91 a).
+  - skin-text v0.12: Ruhewert MLTable.ContentInfo.
+  - skin-layout v0.14: laTop/laBottom quer zur Ausrichtung immer voll (JAMTEST-TC2).
+  - skin-image-formats v1.10: überzählige Pixelbytes werden ignoriert.
+Antworten 88–93.

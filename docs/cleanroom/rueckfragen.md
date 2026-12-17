@@ -449,3 +449,15 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 91 | 2026-12-17 | `skin-list-controls.md` §2.1, §2.2 | (a) Wird `Color` auch gezeichnet, wenn `Skin` gesetzt ist, das Bild aber fehlt? (b) Was gilt, wenn die Schriftfarbe selbst Alpha 0 hat (Hinweistext unsichtbar)? (c) `HintTextColor` als einfacher Wert (`value="…"`) statt geschachtelt? | (a) Nein: mit gesetztem `Skin` nie `Color`. (b) Unsichtbar (Alpha als Deckkraft). (c) Beide Formen werden gelesen (wie andere Farbeigenschaften). |
 | 92 | 2026-12-17 | `skin-list-controls.md` §1.3, Offene Punkte | `AutoAlignTabs`, `SkinFillMode`: im Ruhezustand ohne Wirkung? Gilt die Färbung (`Skin` mit Farbton) auch für die Registertextur? | Beide ignoriert. Färbung wie bei anderen Texturen angewendet. |
 | 93 | 2026-12-17 | `skin-list-controls.md` §4 | Reihenfolge der Texte eines Elements in `--dump-rects`? | Zeichenreihenfolge der Karten (übrige nach `ZOrderSorting`, aktive zuletzt); `SearchEdit` mit einem Text. |
+
+### Antworten des Spec-Teams zu 88–93 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 88 | Ja, `TabsOptions.FillTheWidth`. Rest und Kombination mit AutoSize wie umgesetzt [UNBESTÄTIGT]. |
+| 89 | Offen; bleibt wie umgesetzt (nicht entfernen) [UNBESTÄTIGT]. |
+| 90 | Wie umgesetzt. |
+| 91 | (a) **Nein, korrigiert in `skin-list-controls.md` v0.2 §2.1:** `Color` (Alpha > 0) wird immer zuerst gezeichnet, die Textur darüber. Beobachtet an Bliss 4K, wo Einzelbild 0 der Textur ganz durchsichtig ist und das Feld aus `Color` kommt. (b), (c) wie umgesetzt. |
+| 92 | Wie umgesetzt. |
+| 93 | Wie umgesetzt. |
+

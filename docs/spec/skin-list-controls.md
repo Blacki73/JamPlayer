@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.1 (Entwurf)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.2 (Entwurf; v0.2: §2.1 `Color` unter der Textur)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -149,9 +149,12 @@ Alles wird auf das Elementrechteck beschnitten.
 
 ### 2.1 Ruhezustand
 Das Feld ist leer. Gezeichnet wird:
-1. Hintergrund:
-   - mit `Skin`: Einzelbild 0 über das Elementrechteck;
-   - sonst die Fläche in `Color`, falls deren Alphawert > 0 ist.
+1. Hintergrund (v0.2, ersetzt „Skin, sonst Color“):
+   - zuerst die Fläche in `Color` über das Elementrechteck, falls deren Alphawert > 0 ist;
+   - dann `Skin` (Einzelbild 0) darüber.
+   - Beobachtet bei Bliss 4K: Einzelbild 0 von `Skin.TextureEx.EditBox` ist ganz
+     durchsichtig. Das dunkle Feld kommt aus `Color` (`Skin.Color.EditBox.Background`).
+   - Pandemic (`Color` leer), WMP8 und EuphoriaLux (`Color` 0): nur die Textur.
 2. **Hinweistext** `Quick search` (Sprache `english`), beobachtet in allen 6 geprüften Skins.
    Das gilt auch, wenn das Element über `Accessibility` gesperrt ist (Pandemic:
    `Playlist.Count` → `Accessibility`, Ruhewert 0).

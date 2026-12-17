@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.13 (Entwurf; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-17 · Spec-Team · Version 0.14 (Entwurf; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -87,6 +87,13 @@ Gegeben ist das Innenrechteck R des Elternobjekts.
          Rand.
 4. Die Größe wird auf `SizeMinimal` und `SizeMaximal` begrenzt. Bei `AllowResizeBy… = False`
    bleibt die Wunschgröße in dieser Richtung fest.
+   - **(v0.14)** Das gilt nur **in der Richtung der Ausrichtung**: bei `laTop`/`laBottom` für die
+     Höhe, bei `laLeft`/`laRight` für die Breite. Quer dazu bekommt das Kind immer die volle
+     Ausdehnung von R, auch wenn `SizeMaximal` (oder `SizeMinimal`) dort kleiner ist.
+     - Beobachtet (`JAMTEST-TC2`): `laTop`-Container mit `SizeMinimal` = `SizeMaximal` = 200,30
+       in 400 Breite. In AIMP ist er 400 breit: vier Registerkarten zu 80 sind sichtbar, das
+       darin verankerte Element ist 400 breit.
+     - Für `laLeft`/`laRight` sinngemäß [UNBESTÄTIGT].
 
 ### 2.3 Wunschgröße und Mindestgröße
 - **Wunschgröße** eines Hintergrundobjekts (v0.4, beobachtet in AIMP, §7.4): je Richtung das
