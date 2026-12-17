@@ -2017,3 +2017,11 @@ Tests:      Testfall 18: prvScheduler.Time 00:00:00 und prvSleepTime.Time leer f
             ACS3 A, ACS3 B; bug005_sleep_time_after_migration weiter (ACS3 B durch
             migrate_skin → 00:00:00 über prvScheduler, nativ ACS5 prvSleepTime → leer).
             jam-skin-engine 118 Tests, Workspace 325. make ci grün.
+
+2026-12-17 · Schritt 3l gemergt; skin-script-runtime.md v0.2 · Rolle Spec-Team
+3l (d135057) gemergt, make ci grün. Skript-Aufrufzeitpunkte beobachtet: eigene Testskins
+JAMTEST-SC/-SC2 mit selbst geschriebenen FSXMLBIN-Skripten (Schreiber nach skin-script.md §1).
+Formularskript läuft beim Laden einmal (EventData = Formular); Hauptblock nie; Zählerskript nur
+bei Positionswechsel; Binding an Position: 0 → Quellwert. Folge: In M5 laufen im Ruhezustand
+keine wirksamen Skripte. Die M5-Abweichung (17,9 %) kommt aus dem Andocken der Formulare ml und
+playlistframe und aus den Symbolschriften (AIMP zeigt Kästchen) → nächster Untersuchungspunkt.
