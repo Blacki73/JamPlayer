@@ -2182,3 +2182,15 @@ Tests:      tests/script_v04.rs (+7): Namensauflösung K1, Element-Bindings aus 
 3o (7b06bad) gemergt, make ci grün, 360 Tests. Vergleich unverändert für alle Katalog-Skins;
 T-SC2 0,122 → 0,008 %, T-SC3 0,105 → 0,022 % (Element vor Provider), T-SC7 0,034 % (Name N2,
 bewusst nicht nachgebildet). Rückfragen 81–87 mit Übergangslösungen bestätigt.
+
+2026-12-17 · Spec skin-list-controls.md v0.1 · Rolle Spec-Team
+Neue Spec für TabControl und SearchEdit im Ruhezustand. Grundlage: eigene Test-Skins
+JAMTEST-TC, -TC2, -TC3 (Texturen mit kodierten Farben: Spalte, Zeile, Einzelbild) und
+Ausschnitte aus sechs Katalog-Referenzen. Ergebnisse:
+  - Registerkarten: Datenquelle (Default bzw. Local files/Bookmarks/My Clouds/Podcasts),
+    Einzelbild 0/1, Größe (fw, AutoSize = max(fw, M+L+R), AutoSizeMaxWidth, FillTheWidth),
+    Abstand, Überlauf, Überdeckung, senkrechte Anordnung, Textabstände mit Vorgaben
+    (0,0,0,0)/(0,1,0,0), Kürzung mit "...".
+  - Schnellsuche: Hinweistext "Quick search", Farbe HintTextColor bzw. Schriftfarbe,
+    Alpha als Deckkraft (M5 bestätigt), Lage nach skin-text §5/§5.1.
+Hilfswerkzeug: eigener ACLIMG32-Schreiber im Scratchpad (nicht im Repo), skinpatch image:.
