@@ -348,3 +348,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 69 | (a) Ja: `Playlist` ist das Playlist-Element des Formulars (über `control link="Playlist"` bzw. Klasse `Playlist`). (b) bis (e): Die Übergangslösungen gelten; (c) wird mit den Titelmakros für die Wiedergabe später festgelegt, im Ruhezustand liefert die Dateiinfo ohnehin keinen Wert. |
+
+### Antworten des Spec-Teams zu 70 und 71 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 70 | (a) Für das **Textmaß** gilt ppem = em auf ganze Pixel **gerundet** (Höhe 12 → em 9,94 → ppem 10); die Wahl des Bitmap-Strikes nach §6 bleibt davon unberührt. Beleg: „HHxgp\|AW“ fett Höhe 12 misst 60 = 57 + 3 (ppem 10); bei ppem 9 wären es 51 + 3 = 54. Referenzwerte (FreeType 2.12, `FT_LOAD_NO_BITMAP`, Tahoma Bold) je Glyphe, ganze Pixel: ppem 9: `0`=6 `:`=3 `H`=7 `x`=5 `g`=5 `p`=6 `\|`=6 `A`=6 `W`=9; ppem 10: `0`=6 `:`=3 `H`=8 `x`=6 `g`=6 `p`=6 `\|`=6 `A`=7 `W`=10. Je Glyphe auf ganze Pixel runden, dann summieren. Liefert das Hinting abweichende Werte (z. B. 44 statt 42 für „00:00:00“ bei ppem 10), ist die Hinting-Einstellung anzupassen, bis diese Werte stimmen. (b), (c): Übergangslösungen gelten. (d) Nein, Testfall 3 gilt mit der neuen Regel; ±2,5 ist in Ordnung, der Bildvergleich entscheidet. |
+| 71 | (a) Übergangslösung gilt: nur Einzelbild 0, kein Glas-Overlay im Ruhezustand (beobachtet WMP11 `TextDisplay101`). (b) Übergangslösung gilt. |
