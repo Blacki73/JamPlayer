@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.7 (Entwurf; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.8 (Entwurf; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -178,8 +178,14 @@ Das Feld ist leer. Gezeichnet wird:
   - Beobachtet: Pandemic, Tahoma 13 fett in 110, links: Stift 0, Tinte des `Q` ab 0.
   - Beobachtet: EuphoriaLux, Tahoma 12, `taCenter` in 120: M = 62, Stift 29, Tinte ab 29.
 - **Senkrecht:** mittig wie `skin-text.md` §5. Beobachtet: Pandemic, Höhe 14, h = 13: Grundlinie 11.
-- **Überlauf:** wird am Textrechteck abgeschnitten, ohne „...“. Beobachtet: GPM, 47 breit:
-  `Quick se` und ein Rest.
+- **Überlauf (v0.8, ersetzt „ohne ‚...‘“):** Der Hinweistext wird wie der Reitertext (§1.5)
+  gekürzt: das längste p mit M(p + "...") ≤ B, B = Breite des Textrechtecks. Danach wird er auf
+  das Textrechteck beschnitten.
+  - Beobachtet: M5, 83 breit, Segoe UI ppem 16: `Quick sea...` (Tinte 74 breit).
+  - Beobachtet: GPM, 47 breit, ohne Textur, `taCenter`: `Quick se...`, die Punkte am rechten
+    Rand abgeschnitten (sichtbar `Quick se.`). Nach der Regel wäre `Quick s...` zu erwarten
+    (M(`Quick se...`) ≈ 49–52 > 47). Messgröße offen [UNBESTÄTIGT]; Abweichung einer Stufe
+    zulässig.
 
 ### 2.3 Pins des SearchEdit im Ruhezustand (v0.3)
 Quelle ist der Name des SearchEdit-Elements (Binding `Source="<Name>"`).
@@ -332,9 +338,11 @@ Inhalt schmaler als 1166 ist.
     - Fälle:
       - Tahoma −11 (h 13), B 0, Abstand 5 → Zelle 35×15, Index 25;
       - Tahoma −11, B 4,2,4,2, Abstand 0 → Zelle 38×19, Index 19;
-      - M5: Zelle 41×18 (Breite passt: 2 · 18 + 5). Die Höhe 18 passt nicht zur Regel: Die
-        Zellenschrift ist über eine Kette von Schriftverweisen `Segoe UI` 13 (h 14), die Regel
-        ergäbe 14 + 2 + 2 + 2 = 20. Offen [UNBESTÄTIGT]; nicht nachbauen, bis geklärt.
+      - M5: Zelle 41×18 (Breite passt: 2 · 18 + 5). Die Höhe 18 passt nicht zur Regel
+        (Zellenschrift laut Daten `Segoe UI` 13, h 14 → 20). Ursache vermutlich das Skript
+        `ThemeSwitcher`: Es stellt beim Start `Skin.Fonts.Item.Normal` und weitere
+        Schrift-Ressourcen per `SetupResource` um. Schriftgrößen aus M5 erst nach den Skripten
+        (Punkt „Skripte“) auswerten; nicht nachbauen.
   - **Ohne Texturen** (beobachtet, Tahoma −11):
     - Index 27 hoch, über die ganze Breite gleich. Grauwerte je Zeile (v0.6, ersetzt den
       „Verlauf von 246 nach 188“ aus v0.3, der so nicht beobachtet ist):
@@ -450,6 +458,8 @@ Einzelbild 1 (z. B. Pandemic: nur ein halbdurchsichtiger Rand) ist vermutlich de
 22. Wie 17 (Abstand 5) mit Index-Textur B 2,2,2,10: Zelle bei (Inhalt + 2, Inhalt + 2),
     35×15; Index 2 + 15 + 10 + 10 = 37 hoch; erste Zeile darunter.
 23. Wie 17, Index-Textur B 0: Zelle bei (Inhalt + 0, Inhalt + 0); Index 25.
+24. SearchEdit 60 breit ohne Textur, Tahoma −11, Hinweistext `Quick search`, links: angezeigt
+    wird das längste p mit M(p + "...") ≤ 60, gefolgt von `...`.
 
 ## Offene Punkte
 - `AutoAlignTabs`, `SkinFillMode`, Hervorhebung und „spielend“ (nicht Ruhezustand).

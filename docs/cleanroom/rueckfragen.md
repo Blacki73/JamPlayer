@@ -520,3 +520,11 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|---|---|---|
 | 105 | 2026-12-17 | `skin-list-controls.md` §3.1 v0.6; `skin-object-model-katalog.md` | Prüfung der übrigen Abstands-Eigenschaften:<br>- Der Katalog führt `TabsOptions.TextOffsets`/`TextOffsetsActive`, `TabsOffset`, `ContentOffsets`, `SkinThumbOffsets`, `MagnetRectOffsets`, `TextLabels.Offsets` und `Waveform.Offsets` durchweg als `liste4`. Eine Schreibweise mit Unterelementen ist dort nicht verzeichnet.<br>- `RowContentOffsets` (und die übrigen `Style`-Eigenschaften von MLTable/MLGroupingTree) fehlt im Katalog ganz.<br>Kommen Unterelemente auch bei anderen Abständen vor? Kann der Katalog die Listen-Eigenschaften (Lage, Typ) nachtragen (vgl. Rückfrage 96)? | Nur `RowContentOffsets` liest beide Formen (Unterelemente mit `All`, Wertliste); die übrigen Abstände bleiben Wertlisten. Der Leser `offsets4` (form/lists.rs) ist allgemein und kann bei Bedarf übernommen werden. |
 | 106 | 2026-12-17 | `skin-list-controls.md` §3.3 v0.6 | Grauwerte der Index-Leiste ohne Texturen bei anderer Indexhöhe (andere Schrift)? | Zeile 0 und die letzten beiden 255, davor 188, davor 232; die übrigen Zeilen wie beobachtet: 1–9 246, 10 243, ab 11 240. Bei Höhe 27 ergibt das genau die Tabelle. |
+
+### Antworten des Spec-Teams zu 104–106 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 104 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
+| 105 | Wie umgesetzt; der Katalog-Abgleich ist nicht nötig. |
+| 106 | Übergangslösung gilt [UNBESTÄTIGT]. |

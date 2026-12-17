@@ -2397,3 +2397,8 @@ Indexzelle sitzt an der Inhaltsecke plus B der Index-Textur, nicht um den Abstan
 (JAMTEST-ML4, M5) → skin-list-controls v0.7. Zellhöhe in M5 (18) noch ungeklärt.
 Suchfeld-Hinweistext: GPM zeigt „Quick se.“ = gekürzt mit „...“, Punkte abgeschnitten; M5 zeigt
 „Quick sea...“. Die Angabe „ohne ...“ in §2.2 ist falsch → folgt in v0.8 nach Klärung der Breite.
+
+2026-12-17 · skin-list-controls v0.8 · Rolle Spec-Team
+Hinweistext im SearchEdit wird mit „...“ gekürzt (M5, GPM); GPM-Feinheit offen. M5 bettet
+Segoe UI ein; Schriftgrößen in M5 werden teils vom Skript ThemeSwitcher (SetupResource) umgestellt
+→ Suchfeld- und Indexzellen-Schrift erst mit den Skripten auswerten. Antworten 104–106.

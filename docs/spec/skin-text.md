@@ -180,8 +180,9 @@ Tabelle unten):
   Aufstieg a = round(usWinAscent · s), Abstieg d = round(usWinDescent · s), Zeilenhöhe
   h = a + d. Das gilt überall, wo h gebraucht wird: senkrechte Ausrichtung (§5), Zeilenhöhe von
   Listen, Indexzellen, Spaltenköpfe (`skin-list-controls.md`).
-  - Beobachtet: M5, `Segoe UI` Height 13 (→ Liberation Sans, ppem 12, em 11,64). Listenzeilen
-    sind 32 bzw. 34 hoch bei Abständen 9+9 bzw. 10+10, also h = 14 = 11 + 3. Mit em wäre
+  - Beobachtet: M5, `Segoe UI` Height 13 aus der im Skin eingebetteten Schrift `segoeui`
+    (unitsPerEm 2048, usWinAscent 2210, usWinDescent 514; ppem 10, em 9,77). Listenzeilen sind
+    32 bzw. 34 hoch bei Abständen 9+9 bzw. 10+10, also h = 14 = 11 + 3. Mit em wäre
     h = 11 + 2 = 13.
   - Für Tahoma ändert sich gegenüber em nur bei einzelnen Größen etwas. Die Zeile „Height 20“
     der Tabelle unten (Tinte bis y 28, nach em erwartet bis 30) passt zu ppem 16: h = 16 + 3.
