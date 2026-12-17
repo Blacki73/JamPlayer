@@ -119,3 +119,15 @@ Vorlage:
 - Test: `bug005_sleep_time_after_migration` (jam-skin-engine/tests/text.rs): synthetischer
   ACS3-B-Skin durch `migrate_skin` → `00:00:00` (über `prvScheduler.Time`); nativer
   ACS5-Skin mit `prvSleepTime.Time` → leer.
+
+## BUG-006: WMP-Skins zeigen am Button `PlaylistBox` keinen Playlistnamen
+- Status: offen (gefunden 2026-12-17, Spec-Team, Bildvergleich ohne Maske)
+- Komponente(n): crates/jam-skin-engine (Button-Beschriftung aus `DisplayValue`, Ruhezustand)
+- Symptom: WMP8, WMP9 und WMP11Beta haben einen Button `PlaylistBox` mit Binding
+  `prvPlaylistManager.ActivePlaylistName` → `DisplayValue`. AIMP zeigt darauf `Default`,
+  JamPlayer zeigt keinen Text.
+- Erwartet: `skin-data-providers.md` §10: Ein Button zeigt einen gebundenen `DisplayValue` als
+  Beschriftung. `skin-text.md` §1.2: `ActivePlaylistName` ruht bei `Default`.
+- Ursache: [UNBESTÄTIGT] Der Ruhewert gilt vermutlich nur für Textanzeigen, nicht für den
+  `DisplayValue` eines Buttons.
+

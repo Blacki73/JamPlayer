@@ -2194,3 +2194,10 @@ Ausschnitte aus sechs Katalog-Referenzen. Ergebnisse:
   - Schnellsuche: Hinweistext "Quick search", Farbe HintTextColor bzw. Schriftfarbe,
     Alpha als Deckkraft (M5 bestätigt), Lage nach skin-text §5/§5.1.
 Hilfswerkzeug: eigener ACLIMG32-Schreiber im Scratchpad (nicht im Repo), skinpatch image:.
+
+2026-12-17 · skin-text.md v0.11, BUG-006 · Rolle Spec-Team
+Vergleich ohne Maske für Playlist/TabControl/SearchEdit ausgewertet. Neu: Ruhewerte
+MLTable.Count/Duration/Size wie Playlist (Bliss 4K, M5: "0 / 00:00:00:00 / 0 B"). BUG-006:
+Button-Beschriftung aus gebundenem DisplayValue (ActivePlaylistName) fehlt in WMP8/9/11Beta.
+Offen für skin-list-controls §3: leere MLTable zeichnet Spaltenkopf, gestreifte Zeilen und
+Bildlaufleiste.

@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.10 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.11 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -49,6 +49,7 @@ Beobachtet mit dem Testskin `JAMTEST-TD` (22 Textanzeigen, Tahoma −11 weiß) i
 | `Playlist.Count` | ohne | `0` (Katalog-Fotos: Obsidian, EuphoriaLux, GPM) |
 | `Playlist.Duration` | ohne | `00:00:00:00` (Katalog-Fotos) |
 | `Playlist.Size` | ohne | `0 B` (Katalog-Fotos) |
+| `MLTable.Count`, `.Duration`, `.Size` (v0.11) | ohne | `0`, `00:00:00:00`, `0 B` wie `Playlist.…`; beobachtet über `StringOperatorConcatenator` `%TextValue1 / %TextValue2 / %TextValue3` → `0 / 00:00:00:00 / 0 B` (Bliss 4K, M5) |
 
 Ergänzungen (v0.8, aus Katalogfotos):
 - Gebundene Anzeige, deren Vorlage **kein Makro** enthält (nach Ersetzen von `@Lng:N;`): die
