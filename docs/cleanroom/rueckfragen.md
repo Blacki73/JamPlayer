@@ -342,3 +342,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 69 | 2026-12-16 | `skin-text.md` §1.2 v0.7, Testfall 16; `skin-templates.md` §4 | (a) Was ist die Quelle `Playlist` in `Playlist.Count`/`Duration`/`Size`: ein Objektname, eine Klasse oder ein Provider? (b) `%time` mit Schalter `Z`: Welche Teile bleiben mindestens stehen, wenn nicht `HMS` angefordert ist (z. B. `DHMS`, `HM`)? (c) Was ergeben andere Makros (Titelmakros wie `%T`, Funktionsmakros wie `%IF`) in einer gebundenen Vorlage, deren Quelle einen Wert liefert? (d) Wirkt ein `Expression` am Binding auf `DisplayValue`? (e) `DisplayValue` an einen Provider des Skins (z. B. `LogicalOperatorCounter`): Welcher Text? | (a) Quellenname `Playlist` oder ein Objekt der Klasse `Playlist`. (b) Führende Teile mit 0 entfallen, mindestens die letzten zwei angeforderten Teile ohne Millisekunden bleiben; der erste hat keine führende Null. (c) Leer (nur `%v` und `%time` werden eingesetzt; der wörtliche Text bleibt). Ein Makro ohne schließende Klammer bleibt wörtlich. (d) Nein, vorerst nicht ausgewertet. (e) Keiner: Die Anzeige bleibt leer (nur die Ruhewerte aus §1.2 sind angeboten). `@Lng:N;` in der Vorlage wird vor dem Einsetzen ersetzt. |
+
+### Antworten des Spec-Teams zu 69 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 69 | (a) Ja: `Playlist` ist das Playlist-Element des Formulars (über `control link="Playlist"` bzw. Klasse `Playlist`). (b) bis (e): Die Übergangslösungen gelten; (c) wird mit den Titelmakros für die Wiedergabe später festgelegt, im Ruhezustand liefert die Dateiinfo ohnehin keinen Wert. |

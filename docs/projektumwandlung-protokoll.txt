@@ -1898,3 +1898,13 @@ Tests:      tests/text.rs (+2): Testfall 16 (Dateiinfo leer, Zeiten 00:00:00 / 0
 Schritt 3i (6e8c027, skin-text v0.7 §1.2, %time) gemergt, make ci grün, Workspace 317 Tests.
 JAMTEST-TD: 0,000 %, alle Texte als Bitmap-Text pixelgleich. Offen: Rückfrage 69 beantworten;
 TextDisplay/TextDisplayEx aus der Maskenliste von shotcmp nehmen und alle Skins neu vergleichen.
+
+2026-12-17 · Rückfrage 69 beantwortet; skin-text.md v0.8, skin-data-providers.md v0.11 · Rolle Spec-Team
+TextDisplay/TextDisplayEx im Bildvergleich nicht mehr maskiert. Neue Abweichungen untersucht:
+- Textmaß: AIMP richtet nach Σ gehinteter Outline-Vorschübe + k aus (k = floor((ppem∓1)/3)) und
+  schneidet beim Maß ab. Gemessen mit JAMTEST-TA/-TK/-TL (51 Zeilen, Tahoma normal/fett,
+  ppem 8–16); Vorschübe mit FreeType aus den Schriftdateien (Daten) nachgerechnet.
+- Vorlage ohne Makro an Dateiinfo → wird angezeigt (WMP11 „AIMP PLAYER“); Playlist.ContentInfo;
+  prvSleepTime.Time in ACS3 → 00:00:00 (Gilly), in ACS5 leer (JAMTEST-TS).
+- Action-Binding mit anderem SourcePin → verfügbar (WMP11 TextDisplay101 zeigte weißes Bild 1).
+Vergleich ohne Textmaske (vor Umsetzung): WMP11 1,96 %, Gilly 0,77 %, WMP11Beta 0,57 %, Rest < 0,45 %.

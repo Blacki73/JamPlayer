@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 0.7 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen)
+**Stand:** 2026-12-16 · Spec-Team · Version 0.8 (Entwurf; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -50,9 +50,18 @@ Beobachtet mit dem Testskin `JAMTEST-TD` (22 Textanzeigen, Tahoma −11 weiß) i
 | `Playlist.Duration` | ohne | `00:00:00:00` (Katalog-Fotos) |
 | `Playlist.Size` | ohne | `0 B` (Katalog-Fotos) |
 
+Ergänzungen (v0.8, aus Katalogfotos):
+- Gebundene Anzeige, deren Vorlage **kein Makro** enthält (nach Ersetzen von `@Lng:N;`): die
+  Vorlage wird angezeigt, auch wenn die Quelle keinen Wert liefert. Beobachtet: WMP11 und
+  WMP11Beta, `TextLabel3` an `prvPlayingFileInfo.FileInfo` mit `@Lng:17;` → „AIMP PLAYER“.
+- `Playlist.ContentInfo` ohne Vorlage → `0 / 00:00:00:00 / 0 B` (Pandemic, Fantasy, Bliss 4K).
+- `prvSleepTime.Time` in einem **ACS3**-Skin → `00:00:00` (Gilly, zweimal fotografiert). In
+  ACS5 bleibt dieselbe Bindung leer (Testskin `JAMTEST-TS`, auch mit Gillys Schrift und
+  Sichtbarkeitsbindung). Regel: ACS3 → `00:00:00`, sonst leer [UNBESTÄTIGT für ACS4].
+
 Regeln daraus:
 - Liefert die Quelle **keinen Wert** (Dateiinfo ohne Datei, Einschlafzeit aus), ist die Anzeige
-  leer, unabhängig vom wörtlichen Text der Vorlage.
+  leer, wenn die Vorlage ein Makro enthält; der wörtliche Text drumherum entfällt dann ebenfalls.
 - Zeitwerte liefern 0. Ohne Vorlage und für `%v` lautet die Form `HH:MM:SS`; `%time` nach
   `skin-templates.md` §4 (`HMS` mit `Z` → `0:00`).
 - Ohne Vorlage wird `%v` angezeigt.
@@ -178,8 +187,33 @@ Text `HHxgp|ÄW` in einem 40 Pixel hohen Feld, senkrecht mittig):
     Offsets der Textur berechnet.
 - **Zeile:** Text wird einzeilig gesetzt. Die Zeilenbox ist h hoch, die Grundlinie liegt a
   unter ihrer Oberkante.
-- **Waagerecht** (`Alignment`: `taLeftJustify`, `taCenter`, `taRightJustify`): Die Breite der
-  Zeile ist die Summe der Vorschubweiten.
+- **Waagerecht** (`Alignment`: `taLeftJustify`, `taCenter`, `taRightJustify`): ausgerichtet wird
+  nach dem **Textmaß** M (§5.1), nicht nach der gezeichneten Breite.
+  - links: Stift bei x = 0 des Textrechtecks; rechts: x = B − M; Mitte: x = floor((B − M) / 2)
+    (B = Breite des Textrechtecks; beobachtet v0.8).
+
+### 5.1 Textmaß und Beschnitt (v0.8)
+Beobachtet mit den Testskins `JAMTEST-TA`, `-TK`, `-TL` (Tahoma und Tahoma Bold, ppem 8 bis 16,
+Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
+- **M = Σ gehintete Vorschübe + Zuschlag k.**
+  - Gehinteter Vorschub: der Vorschub der **Outline**-Glyphe nach Ausführung der
+    TrueType-Hinting-Programme bei der ppem-Größe (§4), auf ganze Pixel. Er gilt auch dann, wenn
+    die Glyphe aus einem eingebetteten Bitmap gezeichnet wird (§6), dessen Vorschub abweichen
+    kann. Beispiel Tahoma ppem 12: „i“ gehintet 3, Bitmap 2; „W“ gehintet 11, Bitmap 12.
+    Referenz zum Nachrechnen: FreeType 2.12, Standard-Interpreter, `FT_LOAD_NO_BITMAP`.
+  - k hängt weder vom Text noch von seiner Länge ab, nur von Größe und Stärke:
+    normal k = floor((ppem − 1) / 3), fett k = floor((ppem + 1) / 3).
+    Gemessen: normal ppem 8→2, 9→2, 10→3, 11→3, 12→3, 13→4, 15→4, 16→5; fett 9→3, 10→3,
+    11→4, 12→4, 13→4, 15→5, 16→5. Die Formel ist aus diesen Werten abgeleitet [UNBESTÄTIGT
+    für andere Schriften und für ppem > 16].
+- **Beschnitt:** Gezeichnet wird nur innerhalb der Spalten [Stift, Stift + M) und innerhalb des
+  Textrechtecks. Ist die gezeichnete Breite größer als M, fehlen rechts Pixel. Beispiel: Tahoma
+  Bold, Höhe 12 (ppem 10), „00:00:00“ linksbündig: Bitmap-Breite 48, M = 42 + 3 = 45; das letzte
+  „0“ ist nach 45 Spalten abgeschnitten (sichtbar in den Katalogfotos von Snow Pie und Gilly).
+- Ist M größer als die gezeichnete Breite, bleibt rechts entsprechend Platz.
+- Es ist zu erwarten, dass dieses Verhalten an die Textmessung der Referenzumgebung (Wine)
+  gebunden ist [UNBESTÄTIGT unter Windows]; maßgeblich für JamPlayer ist das beobachtete
+  Verhalten.
 - **Senkrecht** (`AlignmentVertical`: `taAlignTop`, `taVerticalCenter`, `taAlignBottom`):
   Gemeint ist die Zeilenbox. Bei Mitte gilt Oberkante = (Höhe − h) / 2, abgerundet
   [UNBESTÄTIGT].
@@ -308,6 +342,11 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
     (keine `text`-Zeile in `--dump-rects`). Mit `prvPlayerState.TrackPosition` ohne Vorlage →
     `00:00:00`; mit `%time(HMS;:;Z)` → `0:00`; mit `pv=[%v]` → `pv=[00:00:00]`. Mit
     `prvEqualizer.Preset` → `User defined preset`. Ohne Bindung mit `X=[%T]` → kein Text.
+17. (v0.8) Tahoma ppem 12 normal, rechtsbündig in 200 px, Text „iiiiiiii“: M = 8·3 + 3 = 27,
+    Stift bei x = 173, Bitmap-Glyphen mit Vorschub 2. Fett ppem 10, Höhe 12, „00:00:00“
+    linksbündig: sichtbar nur die Spalten 0…44. Mittig in 120: Stift = floor((120 − M)/2).
+18. (v0.8) TextDisplay an `prvPlayingFileInfo.FileInfo` mit Vorlage `Kein Titel` → „Kein Titel“;
+    mit `T=[%T]` → kein Text. `Playlist.ContentInfo` → `0 / 00:00:00:00 / 0 B`.
 
 ## Offene Punkte
 1. Ruhewerte weiterer Quellen und `TimeDisplay` (§1.2).
