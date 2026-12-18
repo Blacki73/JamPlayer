@@ -398,3 +398,136 @@ fn case8_action_binding_from_other_pin_keeps_available() {
     assert!(!f.find("Gone").unwrap().available);
     assert!(f.find("Repeat").unwrap().available);
 }
+
+const LIBERATION: &str = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
+
+/// v0.14 §10: `<Playlist>.Viewport` (Liste über `link:Playlist`) ruht auf 0. Der rechte
+/// Container mit der Bildlaufleiste fällt weg, der laClient-Nachbar wird breiter, und die
+/// mittige Textanzeige darin liegt mittig in der vollen Breite (M5: 265 statt 252).
+#[test]
+fn playlist_viewport_rests_at_zero() {
+    let vis = |source: &str, pin: &str| bindings(vec![link(source, pin, "Visibility", "")]);
+    let list = Element::new("control")
+        .attr("link", "Playlist")
+        .attr("name", "Playlist")
+        .child(
+            Element::new("properties").child(
+                Element::new("property")
+                    .attr("name", "PlaceInfo")
+                    .attr("anchors", "1,1,1,1")
+                    .attr("margins", "0,0,0,0")
+                    .attr("Size", "10,10"),
+            ),
+        );
+    let mut info = control(
+        "TextDisplay",
+        "Info",
+        &[("Template", "Info"), ("Alignment", "taCenter")],
+        vec![],
+    );
+    info.children[0].children[0] = Element::new("property")
+        .attr("name", "PlaceInfo")
+        .attr("anchors", "1,1,1,1")
+        .attr("margins", "0,0,0,0")
+        .attr("Size", "10,10");
+    let main = layout(
+        vec![
+            with(
+                item(
+                    "LayoutContainer",
+                    "Lists",
+                    &[("Alignment", "laTop"), ("SizeMinimal", "0,40")],
+                    vec![],
+                ),
+                "controls",
+                vec![list],
+            ),
+            item(
+                "LayoutContainer",
+                "B",
+                &[("Alignment", "laRight"), ("SizeMinimal", "13,0")],
+                vec![vis("Playlist", "Viewport")],
+            ),
+            with(
+                item("LayoutContainer", "A", &[("Alignment", "laClient")], vec![]),
+                "controls",
+                vec![info],
+            ),
+        ],
+        vec![],
+    );
+    let s = skin(vec![("Main", main)], vec![]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    f.layout((265, 60));
+    assert!(!visible(&f, "B"));
+    let a = f.find("A").unwrap().rect;
+    assert_eq!((a.x, a.y, a.w, a.h), (0, 40, 265, 20));
+    let i = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("Info"))
+        .unwrap();
+    assert_eq!(f.nodes()[i].rect.w, 265);
+    assert!(
+        f.warnings().iter().all(|w| !w.contains("Viewport")),
+        "{:?}",
+        f.warnings()
+    );
+    // Text mittig in der vollen Breite: Stift = ⌊(265 − M) / 2⌋
+    if std::path::Path::new(LIBERATION).exists() {
+        let (_, t) = f.text_layout(i).unwrap();
+        assert_eq!(t.pen, (265 - t.measure) / 2);
+    }
+}
+
+/// v0.14 §10 [UNBESTÄTIGT]: `Viewport` von `MLTable`/`MLGroupingTree` ebenso 0.
+#[test]
+fn library_list_viewport_rests_at_zero() {
+    let vis = |source: &str| bindings(vec![link(source, "Viewport", "Visibility", "")]);
+    let list = |l: &str| {
+        Element::new("control")
+            .attr("link", l)
+            .attr("name", format!("L{l}"))
+            .child(
+                Element::new("properties").child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", "0,0,0,0")
+                        .attr("Size", "10,10"),
+                ),
+            )
+    };
+    let main = layout(
+        vec![
+            with(
+                item(
+                    "LayoutContainer",
+                    "Lists",
+                    &[("Alignment", "laTop"), ("SizeMinimal", "0,10")],
+                    vec![],
+                ),
+                "controls",
+                vec![list("MLTable"), list("MLGroupingTree")],
+            ),
+            item(
+                "LayoutContainer",
+                "T",
+                &[("Alignment", "laTop"), ("SizeMinimal", "0,10")],
+                vec![vis("LMLTable")],
+            ),
+            item(
+                "LayoutContainer",
+                "G",
+                &[("Alignment", "laTop"), ("SizeMinimal", "0,10")],
+                vec![vis("LMLGroupingTree")],
+            ),
+        ],
+        vec![],
+    );
+    let s = skin(vec![("Main", main)], vec![]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    f.layout((50, 40));
+    assert!(!visible(&f, "T"));
+    assert!(!visible(&f, "G"));
+}

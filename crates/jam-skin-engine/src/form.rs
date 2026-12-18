@@ -217,6 +217,16 @@ pub struct Node {
     pub splitter: Option<Rect>,
 }
 
+impl Node {
+    /// Klasse; ohne Klasse der Name der verknüpften Liste (`link`), sonst leer.
+    pub fn class_or_link(&self) -> &str {
+        match &self.link {
+            Some(l) if self.class.is_empty() => l,
+            _ => &self.class,
+        }
+    }
+}
+
 /// Sichtbarkeit eines Objekts eines anderen Formulars im Ruhezustand (`skin-layout.md` §7.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeignObject {
@@ -630,7 +640,7 @@ impl Form {
                                 Some(ForeignObject {
                                     form: other.name.clone(),
                                     name: n.name.clone()?,
-                                    class: n.class.clone(),
+                                    class: n.class_or_link().to_owned(),
                                     visible: n.visible,
                                 })
                             })
@@ -707,10 +717,12 @@ impl Form {
         &self.foreign
     }
 
-    /// Klasse eines Objekts (dieses oder anderes Formular), falls `source` ein Objekt ist.
+    /// Klasse eines Objekts (dieses oder anderes Formular), falls `source` ein Objekt ist;
+    /// verknüpfte Listen ohne Klasse liefern ihren `link`-Namen (`skin-data-providers.md`
+    /// v0.14 §10: `link:Playlist`).
     fn object_class(&self, source: &str) -> Option<&str> {
         match self.local_index(source) {
-            Some(k) => Some(self.nodes[k].class.as_str()),
+            Some(k) => Some(self.nodes[k].class_or_link()),
             None => self.foreign_object(source).map(|f| f.class.as_str()),
         }
     }

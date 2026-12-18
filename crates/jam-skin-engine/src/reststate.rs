@@ -187,6 +187,11 @@ impl Default for RestState {
             // alle Registerkarten passen (v0.10)
             r.set_object_class_pin(class, "Viewport", ExprValue::Int(0));
         }
+        // leere Liste, kein Bildlauf nötig (v0.14, beobachtet für `Playlist`; MLTable und
+        // MLGroupingTree [UNBESTÄTIGT])
+        for class in ["Playlist", "MLTable", "MLGroupingTree"] {
+            r.set_object_class_pin(class, "Viewport", ExprValue::Int(0));
+        }
         r
     }
 }
