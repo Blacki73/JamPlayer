@@ -48,3 +48,92 @@ Vorlage:
 - Lösung: `resume_queue()` nach `Enqueue`/`SetQueue`: aktiv, nicht gestoppt, kein Decoder →
   sofort `advance()` (lückenloser Anschluss an das bereits Gepufferte).
 - Tests: `late_enqueue_after_decoder_finished_still_plays` (jam-audio/tests/engine.rs).
+
+## BUG-003: skin-render braucht für manche Skins Minuten
+- Status: behoben (verifiziert am 2026-12-12: WMP11, WMP12BetaX, M5 und WMP11Beta je ≤ 1 s statt > 150 s)
+- Komponente(n): crates/jam-skin-engine (Formular laden), seit Phase 5 Schritt 2f/2g
+- Symptom: `skin-render` für WMP11, WMP12BetaX und M5 bricht nach 400 s nicht ab. WMP11 braucht
+  allein über 150 s und läuft dabei voll auf der CPU. WMP11Beta braucht 228 s. Andere Skins
+  brauchen unter 30 s. Vor Schritt 2f lag WMP11 im Bereich von Sekunden.
+- Ursache (gemessen an einem synthetischen Skin, Schritt 2h): Nicht das wiederholte Laden je
+  Binding, sondern die Rekursion. Für §7.9 lädt `Form::load_foreign` jedes andere Formular mit
+  `Form::load_with`, und dieses sucht seine eigenen fremden Quellen wieder in allen übrigen
+  Formularen. Der Zyklenschutz (`visited`) sperrt nur die Formulare auf dem aktuellen Pfad. Die
+  Zahl der Ladevorgänge wächst deshalb etwa wie (n−1)! mit der Zahl n der Formulare, die
+  gegenseitig Quellen brauchen. Messung (n Formulare, je 5 Quellen in jedem anderen Formular und
+  eine Quelle, die es nirgends gibt; Debug-Build): n = 4: 16 Ladevorgänge, 19 ms; n = 5: 65,
+  99 ms; n = 6: 326, 0,64 s. n = 8 lief nach 60 s noch.
+- Lösung: Ein Ladekontext (`LoadCtx`) gilt für den ganzen `Form::load`. Er speichert den
+  Ruhezustand jedes für §7.9 berechneten Formulars (benannte Objekte, Sichtbarkeit, Warnungen)
+  und lädt jedes Formular höchstens einmal; auch nicht ladbare Formulare werden vermerkt.
+  `Form::documents_loaded()` zählt die gelesenen Layout-Dokumente. Danach: n = 8 lädt
+  8 Dokumente, Test in 0,17 s (Debug). Folge: Rückfrage 57 (d).
+- Tests: `bug003_foreign_forms_loaded_once` (jam-skin-engine/tests/layout_v10.rs): 8 Formulare
+  mit je 20 Quellen in jedem anderen Formular; erwartet genau 8 geladene Dokumente, alle
+  140 fremden Objekte gefunden, Laufzeit unter 5 s.
+
+## BUG-004: WMP8 zeigt neben dem Menüknopf ein zweites, abgeschnittenes Symbol
+- Status: behoben (verifiziert am 2026-12-16: WMP8 Grafik 0,489 % → 0,086 %, Symbol weg; WMP9 1,70 % → 1,31 %)
+- Komponente(n): crates/jam-skin-engine (Textur zeichnen, Size Mode), sichtbar seit Phase 5 Schritt 3
+- Symptom: WMP8, bei x 117…130, y 15…37 erscheint ein abgeschnittenes Stück eines blauen Symbols
+  rechts neben `MenuBtn` (96,15,21,22). In AIMP ist dort nur die Leiste zu sehen. Im Hauptvergleich
+  war es verdeckt, weil die Textmaske von `TextDisplay27` die Stelle abdeckt; erst die Textprüfung
+  (Hintergrund aus `--no-text`) zeigte es.
+- Erste Vermutung (falsch): leere Textur `TextDisplay27.Skin` (0×0, `fram` = 2). Der Agent hat
+  gezeigt, dass eine leere Textur nichts zeichnet (Regressionstest
+  `bug004_empty_two_frame_texture_draws_nothing`).
+- Ursache (Spec-Team, Ausschlussversuche an einer Kopie des Skins): Das Symbol gehört zur
+  Hintergrundtextur `MainClient.Texture` (670×38). Ohne `Animator27` und ohne `MenuBtn` bleibt
+  es, vollständig, bei x 110…130. Die Engine streckt das Bild auf 753 Pixel, weil `draw` Bit 2
+  fehlt. AIMP kachelt dagegen die Bereiche D und lässt das Symbol bei Bildspalte 98…116 unter dem
+  Knopf. Das war eine Lücke der Spec, kein Fehler der Umsetzung.
+- Lösung: skin-image-formats.md v1.6 §4.2 (D gilt auch ohne Bit 2, wenn alle Ränder A 0 sind).
+  Betrifft auch WMP9 (`MainClient`, `LayoutContainer4`, `LayoutContainer6`, `SeekBar` …).
+- Umsetzung (Schritt 3d): `SkinImage::uses_tile_areas` (jam-skin-format) liefert auch ohne
+  `draw` Bit 2 `true`, wenn alle Ränder A 0 sind und ein Bereich in D eine Länge > 0 hat.
+  `draw_skin_image` zeichnet solche Bilder mit `draw_tile_areas`. Aufteilung des Zuwachses auf
+  die Bereiche unverändert (hälftig, bestätigt mit Antwort 63 a).
+- Tests: `case11_tile_areas_without_bit2`, `case11_margins_win_over_tile_areas`,
+  `empty_tile_areas_stretch` (jam-skin-engine/tests/image_v16.rs); der Regressionstest
+  `bug004_empty_two_frame_texture_draws_nothing` bleibt.
+
+## BUG-005: Gilly (ACS3) zeigt `prvSleepTime.Time` nicht
+- Status: behoben (Schritt 3k), verifiziert 2026-12-17 (Gilly 0,380 → 0,000 %)
+- Komponente(n): crates/jam-skin-format (Umwandlung `migrate_skin`), crates/jam-skin-engine
+  (Ruhezustand `RestState`)
+- Symptom: `MAIN_TextDisplay_SleepTime_OFF` in Gilly bleibt leer; AIMP zeigt `00:00:00`
+  (`skin-text.md` §1.2 v0.8: ACS3 → `00:00:00`).
+- Ursache (zwei Teile):
+  1. `migrate_skin` liefert einen ACS5-Skin (`format = Acs5`); `RestState::for_format` sah
+     damit nicht mehr, dass der Skin aus ACS3 stammt.
+  2. Die Umwandlung benennt die Binding-Quelle `prvSleepTime` in `prvScheduler` um
+     (`skin-migration.md` §4.6). Der Ruhewert war nur für `prvSleepTime.Time` eingetragen.
+- Lösung: neues Feld `Skin::source_format` (Ursprungsformat vor der Umwandlung, von
+  `migrate_skin` gesetzt, nicht in Dateien geschrieben); `RestState::for_skin` nutzt es,
+  `Form::load` ruft `for_skin`. Bei ACS3-Ursprung zeigen `prvSleepTime.Time` und
+  `prvScheduler.Time` als Textwert `00:00:00`.
+- Nachtrag (Schritt 3l, skin-text v0.10, Antwort 73 d): Die Formatabhängigkeit entfällt.
+  `prvScheduler.Time` zeigt immer `00:00:00`, `prvSleepTime.Time` bleibt leer; Gilly ist
+  abgedeckt, weil die Umwandlung die Quelle umbenennt. `RestState::for_skin`/`for_format`
+  entfernt, `Form::load` nutzt wieder `RestState::default()`; `Skin::source_format` bleibt.
+- Test: `bug005_sleep_time_after_migration` (jam-skin-engine/tests/text.rs): synthetischer
+  ACS3-B-Skin durch `migrate_skin` → `00:00:00` (über `prvScheduler.Time`); nativer
+  ACS5-Skin mit `prvSleepTime.Time` → leer.
+
+## BUG-006: WMP-Skins zeigen am Button `PlaylistBox` keinen Playlistnamen
+- Status (Fund): gefunden 2026-12-17, Spec-Team, Bildvergleich ohne Maske
+- Komponente(n): crates/jam-skin-engine (Button-Beschriftung aus `DisplayValue`, Ruhezustand)
+- Symptom: WMP8, WMP9 und WMP11Beta haben einen Button `PlaylistBox` mit Binding
+  `prvPlaylistManager.ActivePlaylistName` → `DisplayValue`. AIMP zeigt darauf `Default`,
+  JamPlayer zeigt keinen Text.
+- Erwartet: `skin-data-providers.md` §10: Ein Button zeigt einen gebundenen `DisplayValue` als
+  Beschriftung. `skin-text.md` §1.2: `ActivePlaylistName` ruht bei `Default`.
+- Ursache: `Form::bound_display_value` (Button-Beschriftung) fragte nur `source_value`, also
+  Builtin-Pins und Provider-Ausgänge. Ruhetexte nach `skin-text.md` §1.2 (z. B.
+  `ActivePlaylistName` = `Default`) stehen in der Anzeigetabelle `PinSource::display_value` und
+  waren nur für Textanzeigen (`TextDisplay`) erreichbar.
+- Lösung (Schritt 3p): `bound_display_value` fällt auf `display_value` (Quelle, Objektklasse,
+  Pin) zurück; derselbe Text wie bei einer Textanzeige.
+- Status: behoben (Schritt 3p, 2026-12-17), Bildvergleich WMP8/9/11Beta steht aus.
+- Test: `bug006_button_shows_active_playlist_name` (jam-skin-engine/tests/list_controls.rs).
+

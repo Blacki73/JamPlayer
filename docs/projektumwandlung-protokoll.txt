@@ -985,3 +985,1920 @@ Gegenprobe: Mit skin-dump --write-acs5 umgewandelte Skins in AIMP 5.40 angewende
             Die Umwandlung der Stufen 2 und 4 ist damit für beide Proben bestätigt. Stufe 1
             ist als Entwurf skin-legacy-aimp2.md v0.1 offen.
             BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Merge nach main, Start Phase 5 (Skin-Engine & Rendering) · Rolle Spec-Team
+----------------------------------------------------------------------
+Freigabe:   Der Projektinhaber gibt den Merge nach main und Phase 5 frei (2026-12-12).
+            Tag v0.1.0 ist nicht freigegeben und nicht gesetzt.
+Merge:      main per Fast-Forward auf 00a77d4 (enthält phase-1-audio, phase-2-dsp,
+            phase-3-playlist, phase-4-skin-format/-spec). make ci auf main grün. Nicht gepusht.
+Phase 5:    Branch phase-5-skin-engine ab main. Schrittplan:
+            (1) Layout und Zeichnen ohne Fenster, Formular als PNG, Bildvergleich mit
+                AIMP-Referenzen durch das Spec-Team.
+            (2) Provider, Binding-Ausdrücke und Zustände.
+            (3) Skripte.
+            (4) Text.
+            (5) Animationen, Masken, Blur, Visualisierungen.
+            (6) Fenster (winit/softbuffer).
+            Neue Spec skin-layout.md v0.1 (Entwurf) aus der Skin-Editor-Hilfe (editor_placeinfo,
+            layout_*) und der Statistik der Layout-Eigenschaften in der Stichprobe (laTop nie
+            gespeichert, also Vorgabe).
+            BUGS.md gelesen; keine neuen Fehler.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 1: Layout und Zeichnen ohne Fenster · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team, Quelle nur docs/spec/** (skin-layout.md v0.1,
+            skin-object-model.md, skin-image-formats.md §3/§4, skin-binary-xml.md imageSet) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine Referenzbilder; Testdaten
+            synthetisch, eigene Dateien nur unter target/.
+Branch:     phase-5-skin-engine-impl ab 4517369.
+Zweck:      Formular eines Skins ohne Fenster als PNG rendern, damit das Spec-Team es mit
+            AIMP-Referenzen vergleichen kann (skin-layout.md §6).
+Lösung:     jam-render (neu befüllt): Surface (BGRA vormultipliziert), Pargb, blend_over
+            („source over“, exakt gerundet), fill_rect, draw_image (Stretch = nächster Nachbar in
+            Pixelmitte, Tile ab links oben, Center), draw_nine_slice (Ränder anteilig gekürzt),
+            draw_tile_areas (zwei Bereiche entlang C, Rest fest), Clip-Rechteck bei allen
+            Zeichenbefehlen, PNG lesen/schreiben (Crate png), compare (Schwelle in % je Kanal,
+            Masken, Differenzbild).
+            jam-skin-engine (neu befüllt): Form::load (Layout-Dokument über Skin::resolve, Wurzel
+            = erstes item), Objektbaum mit Hintergrundobjekten/Steuerelementen und Eigenschaften
+            mit Vorgaben aus §2.1 (laTop, AllowResizeBy… True, AutoSize False, ldDefault),
+            Bildauflösung Bildsatz → 96-dpi-Variante → Bild; Layout §2.2 (Gruppen und Level,
+            AlignmentMargins, Min/Max, AllowResizeBy…, mehrere Client-Kinder nach
+            LayoutDirection), Wunsch-/Mindestgröße §2.3 (AutoSize/csWidth/csHeight),
+            PlaceInfo-Tabelle §3 (verschachtelte controls); Zeichnen §4 (Color, Texture/Skin mit
+            Einzelbild 0 bzw. State, 9-Slice/Tile Areas/Streckmodus, ZOrder, ClipChildren).
+            API: Form::min_size, Form::layout(size), Form::render(&mut Surface), Form::nodes()/
+            find() mit berechneten Rechtecken.
+            Beispiele: skin-render (jam-skin-engine; ältere Skins werden vorher umgewandelt,
+            Stufe 1 → Exit 3; --dump-rects) und png-compare (jam-render).
+            Rückfragen 30–36 in rueckfragen.md (Übergangslösungen dort).
+Abhängig.:  png 0.17 (MIT OR Apache-2.0) in jam-render; Plan §3 nachgetragen. Keine
+            Systempakete (Containerfile unverändert).
+Komponent.: crates/jam-render, crates/jam-skin-engine (Cargo.toml, src, examples, tests),
+            docs/PLAN.md, rueckfragen.md, Protokoll.
+Tests:      jam-render/tests/render.rs: Testfall 3 (9-Slice, Stretch und Tile), Testfall 4
+            (PARGB-Mischung), Streckmodi, Tile Areas, Beschneiden, PNG/Vergleich, Fehlerfälle;
+            Einheitentest Rundung div255 (alle Werte).
+            jam-skin-engine/tests/engine.rs: Testfall 1 (laTop/laLeft/laClient), weitere
+            Alignment-Regeln, Testfall 2 (PlaceInfo-Tabelle inkl. Spec-Beispiel x = 125,
+            verschachtelt), Testfall 5 (ClipChildren an/aus), synthetisches ACS5 (Bildsatz,
+            9-Slice, Button-Einzelbild 0, Kacheln mit Halbtransparenz, ZOrder) mit erwarteten
+            Pixeln, Ladefehler. skin-render/png-compare von Hand mit der synthetischen Datei
+            geprüft. make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+
+2026-12-12 · Phase 5, erster Bildvergleich, skin-layout.md v0.2 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl (ed0f7ec) per Fast-Forward nach phase-5-skin-engine;
+            make ci grün. Neues Make-Ziel `skin-tools` baut skin-render und png-compare.
+Referenzen: AIMP-Fotos (lokal, spec-ref/shots/ref/, nicht im Repo) für 6 Skins; Fenster
+            frisch geöffnet, Geometrie notiert, Mindest-/Höchstgröße durch Größenänderung
+            des Fensters beobachtet (nur Bedienung, keine Analyse der Programmdateien).
+Ergebnis:   Einfache Formulare erfüllen das Ziel (0,07 % bzw. 0,54 %, Rest nur Text).
+            Fehlend: Farben aus dem Ressourcen-Verzeichnis (Color.ID), Mindestgröße bei
+            SizeMinimal quer zur Ausrichtung, Anfangsgröße (InitialSize).
+Spec:       skin-layout.md v0.2 (§6 Vergleichsablauf ergänzt, neuer §7), Antworten zu
+            Rückfragen 30–36. Nächster Spec-Schritt: skin-resources.md.
+
+2026-12-12 · Phase 5, Testskins für Farben und Mindestgröße, skin-resources.md v0.1 · Rolle Spec-Team
+Quellen:    Hilfe des Skin Editors (ResourceRepository, ResourceProperties, LogicalOperatorCounter,
+            CustomVariables), sinngemäß. Ressourcen-Verzeichnisse der ACS5-Stichprobe als Daten.
+Versuche:   Eigene Testskins in AIMP angewendet und fotografiert (lokal, nicht im Repo). Dafür
+            ein vorhandener Skin als Hülle, Testobjekte ergänzt, mit einem Hilfsprogramm im
+            Scratchpad (nutzt jam-skin-format) als ACS5 geschrieben. Ergebnisse: Schreibweise
+            und Deckkraft von Farben, Einfärbemodi 0/1/2 mit Formeln, Groß-/Kleinschreibung der
+            IDs, Panel-Fläche, Mindestgröße 600×550 wie nach §2.3.
+Korrektur:  skin-layout.md v0.2 §7.2 war falsch (SizeMinimal quer zur Ausrichtung zählt doch).
+            Ursache der Obsidian-Abweichung: per Binding unsichtbare Objekte. v0.3 korrigiert.
+Hinweis:    Nach einem Ladefehler („Range check error“ bei negativem Value) übernimmt AIMP auch
+            gültige Skins erst nach einem Neustart (make spec-ref-chroot-stop/-run). Vor dem
+            Neustart aufgenommene Fotos waren unbrauchbar und sind verworfen.
+Spec:       skin-resources.md v0.1 (neu), skin-layout.md v0.3, skin-data-providers.md v0.2 (§9),
+            Nachtrag zu Rückfragen 32 und 35.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2: Ressourcen, Farben, Sichtbarkeit über Bindings · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-resources.md v0.1, skin-layout.md
+            v0.3 §7, skin-binding-expressions.md v0.1, skin-data-providers.md v0.2 §9,
+            skin-object-model.md) und docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine
+            Referenzbilder, keine Internetrecherche. Testdaten synthetisch, Hilfsdateien nur unter
+            target/.
+Branch:     phase-5-skin-engine-impl2 ab phase-5-skin-engine (4ff1151).
+Zweck:      Farben aus dem Ressourcen-Verzeichnis, Einfärben von Texturen, Sichtbarkeit über
+            Bindings und Anfangsgröße für den zweiten Bildvergleich.
+Lösung:     jam-render: tint.rs, Einfärben nach ColorMode 0/1/2 (§4.3) ohne Vormultiplikation,
+            Alpha bleibt; HSL im Doppelkegelmodell.
+            jam-skin-engine:
+            - resources.rs: Verzeichnis aus skin/properties/resources (Gruppe ohne Groß-/Klein-
+              schreibung, IDs mit; doppelte IDs: erster gilt, Warnung). Einträge bleiben
+              unaufgelöst; Farben, Texturen und Schriften werden erst bei der Abfrage aufgelöst
+              (§7). set/remove/begin_update/end_update mit Generationszähler.
+              Vererbung mit Zyklusschutz: ein Verweis in die eigene Kette wird ignoriert (§2).
+              Farben (§3): Attribut vorzeichenbehaftet (≥ 2³¹ nicht gesetzt, Warnung), Unterwert
+              Value vorzeichenlos (negativ: Warnung, modulo 2³²), Opacity auf jeder Stufe.
+              Texturen per link mit Zusatzattributen (§4.1). Schriften als Datenmodell FontSpec
+              (§5, ColorID vor Color, Shadow).
+            - expr.rs: Übersetzer und Auswerter für Binding-Ausdrücke (Grammatik §2,
+              Variablen §3, Operatoren und If/Round/Abs/Log10 §4, Fehler §5).
+            - providers.rs: Provider des Skins, LogicalOperatorCounter mit Anfangswert
+              PositionDefault (§9), signal/set_position; Bindings mit Ausdruck.
+            - form.rs: Schema-Suche (Ressource „Schema“, sonst erstes Dokument mit Wurzel
+              skin). Farben und Texturen werden beim Zeichnen bzw. Layout aufgelöst, Texturen mit
+              ColorID eingefärbt. Sichtbarkeit über Bindings auf Visibility vor dem Layout
+              (refresh_bindings); nicht angebotene Quellen lassen das Objekt sichtbar
+              (Übergangslösung §7.2, Warnung). initial_size/max_size (§7.3), update_resources,
+              update_providers, font_of.
+            skin-render: ohne --size die Anfangsgröße.
+            Rückfragen 37–45 in rueckfragen.md (Übergangslösungen dort).
+Abweichung: Steuerelemente aller Klassen zeichnen Color weiter als Fläche (Übergangslösung zu
+            Rückfrage 35; belegt ist nur Panel). Kompakte Schriftform nicht ausgewertet
+            (Rückfrage 45). AllowColoration, Masken, Cover und HitTest wie vorgesehen noch nicht.
+            Bestehende Tests mit Elementfarben ≥ 2³¹ im Attribut auf die vorzeichenbehaftete
+            Schreibweise umgestellt (nach §3.2 zeichnen sie sonst nichts).
+Abhängig.:  keine neuen Crates, keine Systempakete (PLAN.md und Containerfile unverändert).
+Komponent.: crates/jam-render (src/tint.rs, src/lib.rs), crates/jam-skin-engine (src/expr.rs,
+            src/resources.rs, src/providers.rs, src/form.rs, src/props.rs, src/lib.rs,
+            examples/skin-render.rs, tests/resources.rs, tests/expressions.rs, tests/engine.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/resources.rs (11): skin-resources Testfälle 1–6, Laufzeitänderung (§7),
+            skin-layout Testfälle 6 und 7, Quellen/Ausdrucksfehler bei Visibility, Anfangsgröße.
+            tests/expressions.rs (4): Formen aus §1, Testfälle 2–4 der Ausdrucks-Spec.
+            Einheitentest HSL-Rundreise (jam-render). jam-skin-engine jetzt 22 Tests, jam-render
+            9; Workspace 229 bestandene Tests. make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-12 · Phase 5, Schritt 2 übernommen, skin-layout.md v0.4 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl2 (17bbc5d) per Fast-Forward; make ci grün.
+Vergleich:  Bliss 4K: Farben jetzt richtig, Rest von 98 % auf 79 %. Obsidian hat jetzt die
+            richtige Größe; die Seitenleisten fehlen noch (Breite 0).
+Testskin:   Ein Formular mit Containern ohne eigene Größe ergibt in AIMP 399×160: Container
+            übernehmen immer den Platzbedarf ihrer Kinder (nicht nur bei AutoSize).
+Daten:      Bliss 4K schaltet die Kopfzeile über AutoHide (Schwelle 890) und ein Binding auf die
+            Sichtbarkeit eines Objekts um; bei laRight zählt die Breite des Elternobjekts.
+Spec:       skin-layout.md v0.4 (§2.3 korrigiert, §7.4, §7.5, Testfälle 8–9), Antworten zu 31.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2b: skin-layout.md v0.4 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.4 §2.3, §7.4,
+            §7.5) und docs/cleanroom/rueckfragen.md (Antworten nach Schritt 2). Keine fremden
+            Skins, keine Referenzbilder. Testdaten synthetisch, Hilfsdateien nur unter target/.
+Branch:     phase-5-skin-engine-impl3 ab 4beeea1.
+Zweck:      Mindestgröße aus dem Platzbedarf der Kinder; AutoHide und Bindings zwischen
+            Objekten für den nächsten Bildvergleich.
+Lösung:     jam-skin-engine/form.rs:
+            - §2.3 v0.4: Wunschgröße = je Richtung Maximum aus eigener Vorgabe (SizeMinimal,
+              Textur) und Platzbedarf der sichtbaren Kinder, immer. Platzbedarf von innen nach
+              außen: Client-Kinder (Summe in LayoutDirection, quer Maximum), dann laTop/laBottom
+              bzw. laLeft/laRight in umgekehrter Layout-Reihenfolge. SizeMaximal verkleinert die
+              Wunschgröße nicht, AutoSize wird nicht mehr ausgewertet (Rückfrage 46).
+              min_size = Wunschgröße der Wurzel.
+            - §7.5: Quelle eines Bindings kann ein Objekt des Formulars sein (Pin Visibility,
+              1/0). AutoHide + AutoHideParentSizeThreshold: unsichtbar, wenn die Breite
+              (laLeft/laRight/laClient) bzw. Höhe (laTop/laBottom) des Elternobjekts < N ist.
+              Objekte mit AutoHide zählen nicht zum Platzbedarf.
+            - layout(): iterativer Ablauf (Layout → AutoHide → Bindings), höchstens
+              MAX_LAYOUT_PASSES = 4 Durchläufe, dann Warnung. refresh_bindings wertet
+              Objekt-Bindings schon vor dem Layout aus.
+            providers.rs: Binding::apply.
+            Rückfragen 46–48 in rueckfragen.md.
+Abweichung: siehe Rückfragen 46–48 (wörtliche Auslegung von SizeMaximal, AutoHide bei laClient).
+            Nebenbefund §7.4 (Höhe nicht über die Mindesthöhe vergrößerbar) nicht umgesetzt,
+            da Ursache offen.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/providers.rs, src/lib.rs,
+            tests/layout_v04.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v04.rs (6): Testfall 8 (399×160 und Maße), Details zum Platzbedarf
+            (mehrere Client-Kinder, Ränder, SizeMaximal, unsichtbare Kinder), Testfall 9
+            (600/400/500/499 Breite), AutoHide bei laTop und ohne Schwelle, Abbruch nach 4
+            Durchläufen, Objekt-Ketten vor dem Layout. Bestehende Tests unverändert grün.
+            jam-skin-engine 28 Tests, Workspace 235. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.
+
+2026-12-12 · Phase 5, Schritt 2b übernommen, skin-layout.md v0.5 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl3 (ed4feb0) per Fast-Forward; make ci grün.
+Vergleich:  Obsidian 54 % → 41 %, Bliss 4K 79 % → 77 %, M5 85 % → 83 %. Fantasy ist jetzt 1390
+            statt 491 breit: Die Seiten einer LayoutTabbedGroup wurden nebeneinander gelegt.
+Quellen:    Hilfe layout_tabbedgroup (sinngemäß); AIMP-Foto zeigt nur die erste Seite.
+Spec:       skin-layout.md v0.5 (§7.6, Testfall 10).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2c: LayoutTabbedGroup (skin-layout.md v0.5 §7.6) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.5 §7.6) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine Referenzbilder; Testdaten
+            synthetisch.
+Branch:     phase-5-skin-engine-impl4 ab 759f532.
+Lösung:     jam-skin-engine/form.rs: In jeder Auswertung der Sichtbarkeit bleibt in einer
+            LayoutTabbedGroup nur das erste Kind sichtbar, das nach §7.2/§7.5 sichtbar ist
+            (Dokumentreihenfolge). Die übrigen sind unsichtbar, ihr Pin Visibility liefert 0.
+            Die aktive Seite bekommt im Layout das ganze Rechteck der Gruppe, unabhängig von
+            Alignment. Der Platzbedarf der Gruppe ist die Wunschgröße der aktiven Seite.
+            Rückfrage 49 in rueckfragen.md.
+Abweichung: keine über Rückfrage 49 hinaus; Animation/AnimationTime ohne Wirkung (wie §7.6).
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/layout_v04.rs), rueckfragen.md,
+            Protokoll.
+Tests:      Testfall 10 (300×100, nur erste Seite rot über die volle Fläche; erstes Kind per
+            Binding unsichtbar → zweites, grün) und Visibility inaktiver Seiten als Quelle (0).
+            jam-skin-engine 30 Tests, Workspace 237. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.
+
+2026-12-12 · Phase 5, Schritt 2c übernommen, Ruhezustand · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl4 (df16cf6) per Fast-Forward; make ci grün.
+Vergleich:  Fantasy 0,063 % (Ziel erreicht), Pandemic 0,07 % (mit Randmaske). Bliss 4K: Kopfzeile
+            richtig, Rest ist die eingebettete Musikbibliothek/Playlist (andere Formulare,
+            später). Obsidian 41 %: Objekte, die an prvPlayerState.State bzw. IsActive hängen,
+            sind bei uns sichtbar, in AIMP nicht.
+Spec:       skin-data-providers.md v0.3 §10 (Werte im Ruhezustand), skin-layout.md v0.6
+            (§7.2 nutzt §10, Testfall 11).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2d: Ruhezustand eingebauter Quellen · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-data-providers.md v0.3 §10,
+            skin-layout.md v0.6 §7.2) und docs/cleanroom/rueckfragen.md. Keine fremden Skins,
+            keine Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl5 ab e6631bc.
+Lösung:     jam-skin-engine:
+            - reststate.rs (neu): Schnittstelle PinSource (eingebaute Quellen, Formular-Pins,
+              Objekt-Pins außer Visibility) und RestState als austauschbare Tabelle mit den
+              Werten aus §10: prvPlayerState.State/TrackBuffering,
+              prvPlayingFileInfo.CoverArt/MarkAvailable/WaveformEnabled,
+              prvScheduler.State/DisplayValue/Time, State der fünf Aktionen = 0,
+              acPlayerRadioCapture/acPlayerStopAtEnd.Action = 0; Formular: Maximize 0, Active 1,
+              Visible 1; Objekt: IsActive 0. Groß-/Kleinschreibung egal.
+            - form.rs: Quellen in der Reihenfolge Provider des Skins → PinSource.builtin →
+              Formular (Namen aus dem Schema und das gerenderte Formular) → Objekte
+              (Visibility aus der Engine, sonst PinSource.object_pin). Form::set_pin_source
+              ersetzt die Tabelle (später echte Provider) und wertet die Bindings neu aus.
+              Quellen ohne Eintrag bleiben bei der Übergangslösung §7.2 (sichtbar, Warnung).
+            Rückfrage 50 in rueckfragen.md.
+Abweichung: keine über Rückfrage 50 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/reststate.rs, src/form.rs, src/lib.rs,
+            tests/reststate.rs, tests/resources.rs), rueckfragen.md, Protokoll.
+Tests:      tests/reststate.rs (3): Testfall 11 (State → unsichtbar, NOT Value → sichtbar,
+            X.IsActive → unsichtbar), weitere Tabelleneinträge inkl. Formular-Pins, Austausch
+            der Tabelle. In tests/resources.rs ist die Beispielquelle für „nicht angeboten“
+            jetzt prvSleepTime.Time statt prvPlayerState.State (hat jetzt einen Wert).
+            jam-skin-engine 33 Tests, Workspace 240. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.
+
+2026-12-12 · Phase 5, Schritt 2d übernommen, skin-layout.md v0.7 · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl5 (a2568d5) per Fast-Forward; make ci grün.
+Vergleich:  Das Vergleichsskript maskiert jetzt auch `control link=…` (eingebundene Playlist).
+            Obsidian 0,249 % (Ziel erreicht). Fantasy 0,62 %: ein Knopf an `PL_Win.Visible`
+            (eigenes Formular des Skins, beim Start geschlossen). Pandemic/EuphoriaLux: Der
+            Übergang zur angedockten Playlist nutzt ein Binding auf State.
+Spec:       skin-layout.md v0.7 §7.7 (State an Hintergrundobjekten, Testfall 12),
+            skin-data-providers.md v0.4 §10 (PlaylistFrameSite.Visibility, Formular-Visible).
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2e: State an Hintergrundobjekten, Ruhezustand v0.4 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.7 §7.7,
+            skin-data-providers.md v0.4 §10) und docs/cleanroom/rueckfragen.md. Keine fremden
+            Skins, keine Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl6 ab a4248e5.
+Lösung:     jam-skin-engine:
+            - form.rs: Bindings mit TargetPin State an Hintergrundobjekten werden bei jeder
+              Auswertung der Sichtbarkeit mitberechnet (Node::bound_frame). Beim Zeichnen wird
+              der Wert auf 0 … Anzahl−1 begrenzt und wählt das Einzelbild der Textur. Ohne
+              Binding mit angebotener Quelle gilt weiter Einzelbild State bzw. 0.
+              AIMPMainForm und PlaylistFrame gelten immer als Formulare.
+            - reststate.rs: PlaylistFrameSite.Visibility = 1. <Formular>.Visible = 1 nur für
+              AIMPMainForm und PlaylistFrame, sonst 0 (neu: set_named_form_pin). Damit ist die
+              Übergangslösung zu Rückfrage 50 (b) ersetzt.
+            Rückfrage 51 in rueckfragen.md.
+Abweichung: keine über Rückfrage 51 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/reststate.rs, tests/reststate.rs),
+            rueckfragen.md, Protokoll.
+Tests:      Testfall 12 (zwei Einzelbilder untereinander; Binding mit Wert 1 → grün, ohne →
+            rot; Begrenzung nach oben/unten; nicht angebotene Quelle → State-Eigenschaft).
+            rest_state_table an v0.4 angepasst (eigenes Formular Visible 0, NOT Value → sichtbar,
+            Standardformulare 1, PlaylistFrameSite.Visibility 1). jam-skin-engine 34 Tests,
+            Workspace 241. make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-12 · Phase 5, Schritt 2e übernommen, Zwischenstand Bildvergleich · Rolle Spec-Team
+Übernahme:  phase-5-skin-engine-impl6 (93a3ef5) per Fast-Forward; make ci grün.
+Vergleich:  Pandemic 0,000 %, Fantasy 0,063 %, Obsidian 0,249 %, EuphoriaLux 0,000 % (Lichter-
+            animation über Timer/Skripte maskiert): Ziel < 0,5 % erreicht. Bliss 4K 76 %, M5
+            83 %: Inhalt eingebetteter Formulare und Text, folgt später.
+Spec:       skin-layout.md §7 Ergebnistabelle ergänzt.
+
+2026-12-12 · Phase 5, Referenzen für 9 Katalog-Skins, skin-layout.md v0.8 · Rolle Spec-Team
+Referenzen: AIMP-Fotos (lokal) für WMP8/9/11/11Beta/12BetaX, Google Play Music, Snow Pie, Gilly,
+            EuphoriaLux_Shine_NY. Stufe-1-Skins (12) noch nicht renderbar.
+Vergleich:  WMP12BetaX 0,000 %, WMP11 1,55 % (Knopfzustände), WMP11Beta 11 %, Gilly 50 %,
+            Snow Pie 63 %, WMP8 66 %, GPM 92 %, WMP9 93 %. Hauptursache: mehrere Objekte
+            oberster Ebene (nur das erste wurde genommen); formularübergreifende Objekt-
+            Quellen; Einzelbild „nicht verfügbar“.
+Spec:       skin-layout.md v0.8 (§7.8–§7.10, Testfälle 13–15), skin-data-providers.md v0.5 §10.
+
+----------------------------------------------------------------------
+2026-12-12 · Phase 5, Schritt 2f: skin-layout.md v0.8, Ruhezustand v0.5 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.8 §7.8–§7.10,
+            skin-data-providers.md v0.5 §10, §5) und docs/cleanroom/rueckfragen.md. Keine fremden
+            Skins, keine Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl7 ab 004cb6c.
+Lösung:     jam-skin-engine/form.rs:
+            - §7.8: `layout` ist der Wurzel-Container (Knoten 0, Klasse „layout“). Alle `item` und
+              `control` darunter sind seine Kinder; die layout-Attribute AllowResizeBy… gelten
+              für ihn. Damit ist Rückfrage 33 beantwortet. Höchstgröße: Rückfrage 52.
+            - §7.9: Quellen, die lokal nicht aufgelöst werden, werden in den übrigen Formularen
+              gesucht: Schema-Reihenfolge, Laden über Skin::resolve, Layout in der Mindestgröße,
+              Zyklenschutz. Die Ergebnisse stehen in Form::foreign_objects. skin-render braucht
+              dafür keine Änderung, Form::load lädt die Formulare selbst.
+            - §7.10: Button/Switch zeichnen das Einzelbild state·Gruppe + (nicht verfügbar ? 3 : 0).
+              Der Zustand kommt aus dem Binding auf State, sonst 0. Nicht verfügbar über
+              Accessibility = 0 oder eine nicht verfügbare Aktion an TargetPin Action
+              (Node::available).
+            reststate.rs: PinSource::action_available. RestState: Einträge der Tabelle entscheiden
+            (acPlayerRadioCapture.Action = 0 usw.); TabControl/PlaylistTabs ScrollUp/ScrollDown
+            nicht verfügbar; alle anderen Aktionen verfügbar (§10 v0.5).
+            Rückfragen 52–54 in rueckfragen.md.
+Tests-Anp.: Durch §7.8 füllt ein einzelnes laTop-Objekt oberster Ebene ein größeres Formular
+            nicht mehr. Zwei Tests in tests/engine.rs (Testfall 1 und 2) und der Formular-Helfer
+            in tests/layout_v04.rs geben ihrem Wurzelobjekt deshalb laClient. Die Testabsicht
+            „Wurzel füllt das Formular“ bleibt erhalten.
+Abweichung: keine über Rückfragen 52–54 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/reststate.rs, src/lib.rs,
+            tests/layout_v08.rs, tests/engine.rs, tests/layout_v04.rs), rueckfragen.md,
+            Protokoll.
+Tests:      tests/layout_v08.rs (4): Testfall 13 (100×80, Reihenfolge, Wachsen, controls unter
+            layout); ein einziges Kind und layout-Attribute; Testfall 14 (Tabbed Group in F2,
+            Schema-Reihenfolge, Rückverweis ohne Zyklus); Testfall 15 (Bild 3 bei Blättern einer
+            TabControl, ohne Binding 0) plus Aktionen aus der Tabelle, Accessibility, Umschalter
+            mit Zustand aus einem Zähler, Registerleiste in einem anderen Formular, Begrenzung,
+            Gruppen zu 3, FramesPerState. jam-skin-engine 38 Tests, Workspace 245. make ci grün.
+            BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-12 · Phase 5, Schritt 2f gemergt, skin-layout.md v0.9 · Rolle Spec-Team
+Vergleich nach 2f: Fantasy 0,063 %, Obsidian 0,235 %. EuphoriaLux_NY/Shine 58 %, Bliss 4K 76 %:
+            Die Dock-Bereiche werden jetzt angeordnet, ihre Formulare aber nicht gezeichnet.
+            Pandemic 920 statt 369 breit: Für die Höchstgröße bei mehreren Wurzelobjekten fehlte eine Regel.
+Spec:       skin-layout.md v0.9 §7.11 (Höchstgröße aus Kindern), §7.12 (eingebettete Formulare),
+            Testfälle 16–19; skin-data-providers.md v0.6 §10; Antworten auf Rückfragen 52–54.
+
+2026-12-12 · Phase 5, Schritt 2g: skin-layout.md v0.9, Ruhezustand v0.6 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.9 §7.11, §7.12,
+            Testfälle 16–19; skin-data-providers.md v0.6 §10; skin-migration.md §4.6 für die
+            Form von AllowedForms) und docs/cleanroom/rueckfragen.md. Keine fremden Skins, keine
+            Referenzbilder; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl8 ab 0995e16.
+Lösung:     jam-skin-engine/form.rs:
+            - §7.11: Form::node_max_size berechnet die Höchstgröße je Objekt rekursiv: eigene
+              (SizeMaximal; Wunschgröße bei AllowResizeBy… = False), begrenzt durch sichtbare
+              Kinder quer zu ihrer Seite (laTop/laBottom → Breite, laLeft/laRight → Höhe,
+              laClient → beide plus Platz der Rand-Kinder), nie kleiner als die Wunschgröße.
+              Form::max_size = Höchstgröße der Wurzel `layout`. Die Übergangslösung zu
+              Rückfrage 52 und das Feld allow_resize entfallen.
+            - §7.12: LayoutDockSite lädt das Formular aus AllowedForms@default (Skin::resolve,
+              ohne Groß-/Kleinschreibung) und bettet es ein (Form::docked_form,
+              docked_form_names, is_embedded). Wunschgröße des Docks = Maximum aus eigener
+              und der Mindestgröße des Formulars. Layout im Rechteck des Dock-Bereichs (Rechtecke
+              absolut im Fenster), Zeichnen über dem Hintergrund des Docks, beschnitten auf
+              dessen Rechteck; unsichtbarer Dock → nichts. Zyklen werden mit Warnung übersprungen.
+            - data-providers v0.6 §10: <Formular>.Visible = 1 für Formulare in sichtbaren
+              Dock-Bereichen (über die Sichtbarkeit des Docks im Durchlauf) und im eingebetteten
+              Formular für den eigenen Namen.
+            examples/skin-render.rs: --dump-rects listet die Objekte eines eingebetteten
+            Formulars (ab seiner Wurzel `layout`) eingerückt unter dem sichtbaren Dock-Bereich,
+            mit absoluten Koordinaten im Hauptfenster.
+            Rückfragen 55–56 in rueckfragen.md.
+Tests-Anp.: tests/resources.rs initial_size: Eine feste Höhe an einem laTop-Objekt begrenzt
+            nach §7.11 die Formularhöhe nicht mehr. Der Fall verwendet jetzt laClient; ein
+            zusätzlicher Fall prüft, dass laTop die Höhe frei lässt.
+Abweichung: keine über Rückfragen 55–56 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, examples/skin-render.rs, tests/layout_v09.rs,
+            tests/resources.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v09.rs (8): Testfall 16 (300×600, B 300×550), Testfall 17 (400×320),
+            Ränder/Tiefe/unsichtbare Kinder, Testfall 18 (Farbe von F2 im Dock, Panel absolut,
+            kein eigenes Fenster), Dock mit Versatz und unsichtbarer Dock, Testfall 19 (120×80),
+            <Formular>.Visible im Haupt- und eingebetteten Formular, Zyklus.
+            jam-skin-engine 46 Tests, Workspace 253. make ci grün. BUGS.md gelesen; keine neuen
+            Fehler.
+
+2026-12-12 · Phase 5, Schritt 2g gemergt, skin-layout.md v0.10 · Rolle Spec-Team
+Vergleich nach 2g (Referenzgröße): Snow Pie 0,000 %, Fantasy 0,063 %, Obsidian 0,235 %, WMP8 4,0 %,
+            GPM 4,6 %, Gilly 7,6 %, WMP9 8,4 %, WMP11Beta 10,1 %, Pandemic 12,3 %, Bliss 4K 24,4 %.
+            EuphoriaLux 380×430 statt 406. WMP11, WMP12BetaX und M5 über 400 s (BUG-003).
+Spec:       skin-layout.md v0.10: Dock-Wunschgröße nur SizeMinimal (v0.9 widerlegt), Pin
+            Formular.Docked, ldDefault = horizontal, Testfälle 19–21; skin-data-providers.md v0.7.
+
+2026-12-12 · Phase 5, Schritt 2h: skin-layout.md v0.10, Ruhezustand v0.7, BUG-003 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.10 §2.1, §7.12,
+            Testfälle 19–21; skin-data-providers.md v0.7 §10), docs/cleanroom/rueckfragen.md
+            und BUGS.md. Keine fremden Skins; BUG-003 an einem synthetischen Skin gemessen.
+Branch:     phase-5-skin-engine-impl9 ab 9ad7583.
+Lösung:     jam-skin-engine/form.rs:
+            - §7.12 v0.10: Die Wunschgröße des Dock-Bereichs ist nur noch seine eigene
+              (SizeMinimal); das eingebettete Formular wird trotzdem im Dock-Rechteck angeordnet.
+            - Pin <Formular>.Docked: 1 für Formulare in sichtbaren Dock-Bereichen (im
+              Hauptformular) und für den eigenen Namen im eingebetteten Formular; sonst 0 aus
+              der Ruhezustandstabelle (reststate.rs: Formular-Pin Docked = 0).
+            - §2.1 v0.10: ldDefault wirkt wie ldHorizontal, überall. Die Übergangslösung zu
+              Rückfrage 30 entfällt.
+            - BUG-003: Ursache gemessen. Die Formulare für §7.9 luden ihrerseits rekursiv alle
+              übrigen Formulare; die Zahl der Ladevorgänge wuchs etwa wie (n−1)!. Ein Ladekontext
+              (LoadCtx) speichert jetzt den Ruhezustand jedes Formulars einmal je Form::load.
+              Form::documents_loaded() zählt die gelesenen Dokumente. Details in BUGS.md.
+            Rückfrage 57 in rueckfragen.md.
+Tests-Anp.: tests/layout_v09.rs Testfall 19 auf v0.10 umgestellt (Dock 50×50, Wurzel von F2
+            in 50×50).
+Abweichung: keine über Rückfrage 57 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/reststate.rs, tests/layout_v09.rs,
+            tests/layout_v10.rs), BUGS.md, rueckfragen.md, Protokoll.
+Tests:      tests/layout_v10.rs (4): Testfall 20 (Docked eingebettet/allein), Docked im
+            Hauptformular (sichtbarer und unsichtbarer Dock, fremdes Formular), Testfall 21
+            (120 und 80 nebeneinander, Mindestgröße 160×50), BUG-003 (8 Formulare: genau 8
+            Dokumente, < 5 s; vorher > 60 s). jam-skin-engine 50 Tests, Workspace 257.
+            make ci grün. BUG-003 auf „behoben, Verifikation ausstehend“.
+
+2026-12-12 · Phase 5, Schritt 2h gemergt, BUG-003 verifiziert · Rolle Spec-Team
+Vergleich nach 2h (15 Skins, je ≤ 1 s): 0,000 % Pandemic, WMP12BetaX, Snow Pie, Gilly;
+            Fantasy 0,063 %, Obsidian 0,235 %, EuphoriaLux_NY/Shine 0,79 %, WMP11 1,14 %,
+            WMP8 4,0 %, WMP9 8,4 %, WMP11Beta 10,1 %, GPM 14,5 %, Bliss 4K 14,9 %, M5 26,0 %.
+
+2026-12-12 · Phase 5, skin-layout.md v0.11 · Rolle Spec-Team
+Analyse: Die Restabweichungen nach 2h wurden den Objekten zugeordnet. Häufigste Ursache ist die
+            fehlende Bildlaufleiste der Playlist (5 Skins). Dazu kommen eingebettete Formulare
+            ohne `ContentExtends` (Bliss, M5), gegenseitige Sichtbarkeits-Bindings (GPM) und der
+            leere Text von Suchfeldern.
+Versuche:   Testskins JAMTEST-DockA bis -DockH (lokal) in AIMP fotografiert. Bestätigt sind die
+            Reihenfolge von `ContentExtends` (L,T,R,B), das Beschneiden auf das Dock und dass die
+            Formular-Eigenschaften keinen Einfluss haben.
+Spec:       skin-layout.md v0.11: §2.1 ldDefault korrigiert, §7.5 Auswertung der Reihe nach,
+            §7.12 ContentExtends, §7.13 ScrollBar, Testfälle 21–24; skin-data-providers.md v0.8.
+
+2026-12-12 · Phase 5, Schritt 2i: skin-layout.md v0.11, Ruhezustand v0.8 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.11 §2.1, §7.5,
+            §7.12, §7.13, Testfälle 21–24; skin-data-providers.md v0.8 §10) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl10 ab a49d878.
+Lösung:     jam-skin-engine/form.rs:
+            - §2.1: ldDefault nach der Hilfe-Regel (oben/unten nebeneinander, links/rechts
+              untereinander, sonst berechnete Richtung des Elternobjekts); Wurzel ldHorizontal.
+              Ersetzt die Übergangslösung 57(b).
+            - §7.5 Schritt 3: Bindings auf Visibility der Reihe nach in Dokumentreihenfolge mit
+              sofort aktualisierten Werten; die Tabbed-Group-Regel (§7.6) gilt dabei sofort.
+              Nach einem Abbruch wegen der Grenze wird mit den letzten Werten noch einmal
+              angeordnet.
+            - §7.12: ContentExtends (L,T,R,B) am Dock-Bereich vergrößert das Rechteck, in dem das
+              eingebettete Formular angeordnet wird; gezeichnet wird weiter nur im Dock-Rechteck.
+              Die Rechtecke (Form::docked_form, skin-render --dump-rects) sind unbeschnitten.
+            - §7.13: ScrollBar im Ruhebild: Skin als Hintergrund (wie bisher), dazu
+              SkinButtonUp/SkinButtonDown mit Einzelbild 0, ein Einzelbild lang, quer gestreckt;
+              Orientation oVertical (Vorgabe) bzw. oHorizontal; kein Schieber. Die Knopfbilder
+              werden vorab geladen.
+            - data-providers v0.8 §10: <SearchEdit>.Text = leerer Text (als Zahl 0).
+            Rückfrage 58 in rueckfragen.md.
+Tests-Anp.: tests/layout_v10.rs Testfall 21 auf v0.11 umgestellt (Wurzel nebeneinander,
+            laLeft-Container untereinander, laClient-Kette unter laTop nebeneinander).
+Abweichung: keine über Rückfrage 58 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, examples/skin-render.rs, tests/layout_v10.rs,
+            tests/layout_v11.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v11.rs (7): Testfall 22 (A unsichtbar, B sichtbar, stabil, Layout
+            passt), Kette in einem Durchlauf, Abbruch mit passendem Layout, Testfall 23 (Rot
+            x 18–87, y 16–95 relativ zum Dock, außerhalb nichts, unbeschnittene Rechtecke),
+            Testfall 24 (17×100, Pfeile y 0–23 und 76–99, Einzelbild 0, kein Schieber),
+            waagerechte Leiste, SearchEdit.Text. jam-skin-engine 57 Tests, Workspace 264.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-13 · Phase 5, Schritt 2i gemergt, skin-layout.md v0.12, skin-image-formats.md v1.5 · Rolle Spec-Team
+Vergleich nach 2i: 0,000 % Pandemic, WMP11, WMP12BetaX, Snow Pie, Gilly; Fantasy 0,063 %,
+            Obsidian 0,220 %; EuphoriaLux_NY/Shine 0,533 % (Rest: Lichteranimation), GPM 0,89 %,
+            Bliss 4K 2,1 %, WMP8 3,7 %, WMP9 7,5 %, WMP11Beta 9,5 %, M5 14,7 % (braucht Skript-VM).
+Versuche:   JAMTEST-EuPL300/-EuPL100 (lokal): Die Mindestgröße des eingebetteten Formulars
+            bestimmt die Dock-Größe, `SizeMinimal` des Docks nicht. v0.10 war falsch.
+Spec:       §2.2 Restplatz im Verhältnis der Wunschgrößen, SizeMaximal mittig; §7.12 Dock-Wunschgröße
+            im angedockten Zustand minus ContentExtends; Testfälle 19 (neu), 25, 26.
+            skin-image-formats.md v1.5: einfarbige Einzelbilder füllen das ganze Zielrechteck.
+
+2026-12-13 · Phase 5, Schritt 2j: skin-layout.md v0.12, skin-image-formats.md v1.5 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.12 §2.2, §7.12,
+            Testfälle 19, 25, 26; skin-image-formats.md v1.5 §4.5) und
+            docs/cleanroom/rueckfragen.md. Keine fremden Skins; Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl11 ab f9de775.
+Lösung:     jam-skin-engine/form.rs:
+            - §2.2: Client-Kinder werden in Form::place_clients angeordnet. Der Rest in
+              LayoutDirection wird im Verhältnis der Wunschgrößen verteilt (Bruchteile
+              abgeschnitten, Rest an das letzte Kind; alle Gewichte 0 → gleich). Ist
+              SizeMaximal (> 0) kleiner als der zugeteilte Platz, sitzt das Kind mittig, in
+              beiden Richtungen. Ein einzelnes Client-Kind läuft über denselben Weg.
+            - §7.12: Die Wunschgröße eines Dock-Bereichs mit eingebettetem Formular ist dessen
+              Mindestgröße im angedockten Zustand (beim Laden: Docked = 1, Layout in der
+              Mindestgröße, bis sie stabil ist) minus ContentExtends; SizeMinimal zählt dann
+              nicht. Ohne Formular gilt SizeMinimal.
+            - image-formats §4.5: draw_skin_image zeichnet ein einfarbiges Einzelbild (alle
+              Pixel gleich) als Farbfläche über das ganze Ziel, unabhängig von Streckmodus und
+              Rändern; die Prüfung erfolgt auf den Pixeln, gilt also auch für ACS3/ACS4.
+            Rückfrage 59 in rueckfragen.md.
+Tests-Anp.: tests/layout_v09.rs Testfall 19 auf v0.12 (110×60, Titelleiste mit Docked zählt
+            nicht), dazu Dock ohne Formular. tests/layout_v10.rs Testfall 21: Erwartung nach
+            §2.2 v0.12 (125/75 statt 120/80, Rückfrage 59 (a)).
+Abweichung: Testfall 21 wie in Rückfrage 59 (a); sonst keine über Rückfrage 59 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/layout_v09.rs, tests/layout_v10.rs,
+            tests/layout_v12.rs), rueckfragen.md, Protokoll.
+Tests:      tests/layout_v12.rs (5): Testfall 25 (750/250; 1000/0), Rundung und Gewichte 0,
+            Testfall 26 (x = 100, 300×100), SizeMaximal mittig unter mehreren Client-Kindern,
+            einfarbiges Einzelbild mit Streckmodus „mittig“ füllt das Ziel (mehrfarbig bleibt
+            mittig). jam-skin-engine 63 Tests, Workspace 270. make ci grün. BUGS.md gelesen;
+            keine neuen Fehler.
+
+2026-12-13 · Phase 5, Schritt 2j gemergt · Rolle Spec-Team
+Vergleich nach 2j: 0,000 % Pandemic, WMP11, WMP12BetaX, Snow Pie, Gilly, EuphoriaLux_NY und Shine
+            (Lichter per Skript animiert, im Vergleich ausgeblendet); Fantasy 0,063 %, Obsidian 0,220 %;
+            Bliss 4K 0,58 %, WMP8 0,59 %, GPM 0,89 %, WMP9 1,8 %, WMP11Beta 5,1 %, M5 15,9 %.
+            GPM hat jetzt ohne Größenvorgabe die richtige Fenstergröße (296×497).
+Rest:       Beschriftungen von Knöpfen (Text), Schieber der Bildlaufleiste (offen, §7.13),
+            skriptgesteuerte Provider (M5). Testfall-21-Text an §2.2 v0.12 angepasst.
+
+2026-12-13 · Phase 5, Textausgabe: skin-text.md v0.1, Schriftsatz der Referenzumgebung · Rolle Spec-Team
+Befund:     In der Referenzumgebung fehlten Wine-Schriften; AIMP zeichnete Tahoma als Liberation Sans.
+Änderung:   fonts-wine in containers/spec-reference/setup.sh; run.sh kopiert die Schriften in den
+            Präfix. Containerfile (Build/Tests): fonts-dejavu-core, fonts-liberation, fonts-wine.
+            Referenzfotos aller 15 Skins neu (alte unter spec-ref/shots/ref-old, lokal).
+Versuche:   JAMTEST-Text1 (12 Zeilen): Height wie Windows (negativ = em, positiv = Zellenhöhe),
+            Vorgaben der Ausrichtung, Graustufen-Glättung, Schatten mzBottom/mzClient.
+Spec:       skin-text.md v0.1 (neu), README-Eintrag.
+
+2026-12-13 · Phase 5, Schritt 3: skin-text.md v0.1 (Textausgabe) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.1, dazu
+            skin-resources.md §5, skin-templates.md §1, skin-image-formats.md §4.2) und
+            docs/cleanroom/rueckfragen.md. Schriftdateien nur aus den Systempaketen
+            (fonts-dejavu-core, fonts-liberation, fonts-wine); eingebettete Schriften in den
+            Tests synthetisch (minimale TrueType-Datei im Testcode).
+Branch:     phase-5-skin-engine-impl12 ab 20c4cd2.
+Abhängig.:  ttf-parser 0.25 (MIT OR Apache-2.0; nur Feature `std`) und ab_glyph_rasterizer 0.1
+            (Apache-2.0), beide reines Rust ohne weitere Abhängigkeiten. Begründung: ttf-parser
+            liest alle gebrauchten Tabellen (name, OS/2, head, gasp, post) und Konturen ohne
+            Kopien, auch Sammlungen; ab_glyph_rasterizer liefert die Abdeckung (Graustufen)
+            einer Kontur. Zusammen genügt das für einzeiligen Text ohne Hinting (verlangt ist
+            keines); swash/cosmic-text wären für mehrzeiligen Satz und Shaping deutlich größer.
+            fontconfig (C) wird nicht gebraucht: Die Schriftverzeichnisse werden selbst
+            durchsucht. Eingetragen in docs/PLAN.md; keine neuen Systempakete (die Schriften
+            stehen schon im Containerfile).
+Lösung:     jam-skin-engine/src/text.rs (neu):
+            - §3: FontDb (eingebettete Schriften, Typ 4; Familie aus name ID 16/1), installierte
+              Schriften (Verzeichnisse, einmal je Prozess), Ersatztabelle (Tahoma und MS Sans
+              Serif aus fonts-wine, sonst Liberation Sans), Rückfallschrift; fetter/kursiver
+              Schnitt, sonst künstlich.
+            - §4: FontMetrics, Height < 0 = em, > 0 = Zellenhöhe (usWinAscent+usWinDescent).
+            - §5/§6: layout_text setzt einzeilig im Textrechteck (Ausrichtung, Vorgaben je
+              Klasse), rastert mit Graustufen (16 Stufen) oder einfarbig nach gasp, fett,
+              kursiv, Unter-/Durchstreichen, Schatten (mzClient ringsum, sonst verschoben,
+              Blur als Kastenweichzeichner), Überlauf abgeschnitten.
+            - §1.1: Localization (Typ 6, UTF-16LE, [SkinCustoms]), Sprache english, Vorgabe
+              localizations/@default; @Lng:N; ersetzt.
+            form.rs: Button.Caption und TextDisplay(Ex).Template ohne Makro werden gezeichnet
+            (Schatten unter dem Text; TextDisplay mit 2 Einzelbildern: Bild 2 darüber).
+            Schrift: Font bzw. Fonts.Normal/Disabled. Textrechteck = Element minus Content
+            Offsets. Neu: Form::text_of, text_font_of, text_rect, text_layout, texts,
+            texts_in, dump_rects, set_language, localization, fonts; TextItem.
+            resources.rs: Shadow.Direction als Text (mzClient …) statt Zahl.
+            examples/skin-render.rs: --dump-rects über Form::dump_rects, mit Zeilen
+            `text „…“ (x,y,b,h)` (Hüllrechteck der Tinte) eingerückt unter dem Element.
+            Rückfrage 60 in rueckfragen.md.
+Abweichung: keine über Rückfrage 60 hinaus. Nicht umgesetzt (laut Spec offen oder später):
+            AutoSize nach Text, Ruhewerte der Vorlagen-Makros, DPI-Skalierung, Paket-
+            abhängigkeiten der Schriften im .deb/AppImage.
+Komponent.: crates/jam-skin-engine (Cargo.toml, src/text.rs, src/form.rs, src/resources.rs,
+            src/lib.rs, examples/skin-render.rs, tests/text.rs), Cargo.lock, docs/PLAN.md,
+            rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (15): Testfälle 1–7 (Höhe, Lage, Button mit Content Offsets,
+            @Lng mit Vorgabesprache, Schriftsuche mit eingebetteter Schrift und Ersatz,
+            Schatten mzBottom, --dump-rects), dazu Geometrie mit synthetischer Schrift,
+            Schatten mzClient, Vorlagen mit Makro, Überlauf und rechtsbündig, gasp
+            (Liberation 13 einfarbig, Tahoma −20 geglättet), fett breiter (≈ 95 → 111),
+            Schrift „Disabled“, Glas-Einzelbild. Tests mit Systemschriften überspringen sich
+            mit Hinweis, wenn die Datei fehlt. jam-skin-engine 78 Tests, Workspace 285.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-13 · Phase 5, Schritt 3 gemergt, Referenzen neu, skin-text.md v0.3 · Rolle Spec-Team
+Referenzen: alle 15 mit Wine-Schriften neu aufgenommen. Beim ersten Durchgang hatte AIMP statt
+            JAM-EuphoriaLux_NY den Skin EuphoriaLux_Shine_NY angewendet; der Namensfilter trifft
+            beide. NY wurde daher über den Eintrag `Skin=` in AIMP.ini gesetzt und neu aufgenommen.
+Vergleich:  Grafik unverändert. Textprüfung: Auf Texturen ist der Hintergrund aus dem Rand des
+            Rechtecks unbrauchbar, daher §7 v0.3 mit `--no-text`.
+Spec:       skin-text.md v0.3; Antworten 58–60.
+
+2026-12-13 · Phase 5, Schritt 3b: skin-text.md v0.3 §7 (--no-text) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.3 §7, Testfall 8)
+            und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl13 ab 8bb81e0.
+Lösung:     form.rs: Form::set_text_enabled/text_enabled; ohne Text werden Text und
+            Textschatten nicht gezeichnet, auch in eingebetteten Formularen. Alles andere
+            (Texturen, Glas-Einzelbild, Rechteckliste mit Textzeilen) bleibt gleich.
+            examples/skin-render.rs: Option --no-text.
+            Rückfrage 61 in rueckfragen.md.
+Abweichung: keine über Rückfrage 61 hinaus.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, examples/skin-render.rs, tests/text.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+2): Testfall 8 (Feld ohne Text einfarbig, auch mit Schatten und mit
+            Tahoma wie Testfall 2; Button zeigt nur die Textur; Rechteckliste gleich) und
+            eingebettetes Formular ohne Text. jam-skin-engine 80 Tests, Workspace 287.
+            make ci grün. BUGS.md gelesen; keine neuen Fehler.
+
+2026-12-13 · Schritt 3b gemergt, skin-text.md v0.4, BUG-004 · Rolle Spec-Team
+Schritt 3b (`--no-text`, 86790b8) gemergt, make ci grün. Textprüfung der Katalog-Skins mit
+Hintergrund aus `--no-text`: Abweichungen in Gilly, Obsidian (Kurzform `Font="Name,Farbe,Höhe,Stil"`
+nicht ausgewertet) und WMP8 (BUG-004). Testskin JAMTEST-Text2 (12 Zeilen, Kurzform, Stil-Bits,
+ShadowColor, Systemfarbe, Schrift ohne Namen) in AIMP fotografiert und ausgewertet → §2.1, §2.2,
+Testfälle 9–12.
+
+2026-12-13 · Phase 5, Schritt 3c: skin-text.md v0.4 §2.1/§2.2, BUG-004 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.4 §2.1, §2.2,
+            Testfälle 9–12), docs/cleanroom/rueckfragen.md und BUGS.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl14 ab 9ca7180.
+Lösung:     resources.rs: FontSpec::parse_short (Kurzform Name,Farbe,Höhe,Stil; Farbe im
+            Windows-Format 0x00BBGGRR, Systemfarben → Schwarz; Stil-Bits 1/2/4/8; Attribut
+            ShadowColor → Schatten Size 1, Blur 0, Versatz (+1,+1)); windows_color;
+            ShadowSpec.offset. Ein Font-Wert mit Komma und ohne Unterwerte ist eine Kurzform,
+            auch in Fonts-Zuständen; ersetzt 60 (i) (Werte ohne Komma: Rückfrage 62 a).
+            text.rs: Zeilenbox aus gerundetem Auf- und Abstieg; der schräge Schatten vergrößert
+            den senkrecht zentrierten Block (Text 1 Pixel höher, Rückfrage 62 c/d).
+            form.rs: Schattenrichtung aus ShadowSpec.offset.
+            §2.2: Vorgabe Tahoma −11 galt schon; nichts zu ändern.
+BUG-004:    Synthetisch nachgebaut (leere ACLIMG32-Textur 0×0, n = 2, fram, an einer
+            TextDisplay neben einem Knopf mit Symbol): Das Bild ist pixelgleich mit dem ohne
+            Textur, nicht reproduzierbar. Die Pixel bei x 117…119 liegen außerhalb der
+            TextDisplay, können also nicht von ihrer Textur stammen. Analyse in BUGS.md, Bitte um
+            Daten in Rückfrage 62 b. Status offen, Test bleibt als Regressionstest.
+Abweichung: BUG-004 nicht behoben (keine Ursache im Zeichnen gefunden); Rückfrage 62.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/resources.rs, src/text.rs, src/form.rs,
+            tests/text.rs), BUGS.md, rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+8): Testfälle 9–12, Kurzform lesen, Wert ohne Komma, Kurzform in
+            Fonts eines Knopfs, BUG-004-Nachbau. jam-skin-engine 88 Tests, Workspace 295.
+            make ci grün. BUGS.md gelesen und BUG-004 ergänzt.
+
+2026-12-16 · Schritt 3c gemergt, skin-image-formats.md v1.6, BUG-004 Ursache · Rolle Spec-Team
+Schritt 3c (5a3aa83, Kurzform der Schriftangabe) gemergt, make ci grün. BUG-004 an einer Kopie
+von WMP8 eingegrenzt (Elemente entfernt, gerendert): Das Symbol stammt aus `MainClient.Texture`,
+die wir strecken. Spaltenabgleich mit dem Referenzfoto: links 1:1, rechts 1:1 um 83 Pixel
+verschoben → AIMP nutzt die Kachelbereiche D, obwohl `draw` Bit 2 fehlt. Katalogzählung:
+D ohne Bit 2 und ohne A in 41 ACS4- und 4 ACS5-Bildern. Spec v1.6 §4.2 mit Testfall 11.
+
+2026-12-16 · skin-text.md v0.5 (eingebettete Bitmaps) · Rolle Spec-Team
+Textabweichungen in Katalog-Skins (Breite ±2…4 Pixel) untersucht. Die Wine-Tahoma enthält
+1-Bit-Strikes (EBLC/EBDT, ppem 8–16 ohne 14). Eigener Leser im Scratchpad, Bitmaps mit den
+Referenzfotos von JAMTEST-Text1/-Text2 verglichen: Tahoma −11, −11 fett, 15, 20 jeweils
+pixelgleich (0 abweichende Pixel). Strike-Wahl mit abgerundeter Geviertgröße. Schrift ohne
+Namen nutzt keine Bitmaps. §7: Bitmap-Texte werden pixelgenau verglichen.
+
+2026-12-16 · Phase 5, Schritt 3d: skin-image-formats.md v1.6 §4.2, BUG-004 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-image-formats.md v1.6 §4.2,
+            Testfall 11), docs/cleanroom/rueckfragen.md und BUGS.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl15, angelegt ab 7cef215, umgesetzt auf 7fbb698 und dann
+            auf 6f433d7.
+Lösung:     jam-skin-format: SkinImage::uses_tile_areas gilt auch ohne draw Bit 2, wenn alle
+            Ränder A 0 sind und ein Bereich in D eine Länge > 0 hat. Die Engine zeichnet über
+            draw_skin_image damit automatisch die Kachelbereiche. Antworten 61–62 eingearbeitet
+            (62 a und c entsprachen schon der Umsetzung aus Schritt 3c).
+BUG-004:    behoben über v1.6 §4.2; Status „behoben, Verifikation durch Spec-Team ausstehend“.
+Abweichung: keine. Testfall 11 erwartete zuerst die letzten 25 Spalten 1:1; nach Rückfrage
+            63 a ist die Spec auf 20 korrigiert, wie umgesetzt.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-format (src/image/mod.rs), crates/jam-skin-engine
+            (tests/image_v16.rs), BUGS.md, rueckfragen.md, Protokoll.
+Tests:      tests/image_v16.rs (+3): Testfall 11 (D ohne Bit 2; A ≠ 0 → 9-Slice) und D ohne
+            Länge → Strecken. jam-skin-engine 91 Tests, Workspace 298. make ci grün.
+
+2026-12-16 · Phase 5, Schritt 3d (Ergänzung): skin-text.md v0.5 §6/§7, Testfälle 13–14 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.5 §6, §7,
+            Testfälle 13–14) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl15 (Basis 6f433d7).
+Lösung:     Neues Modul sbit.rs: eigener Leser für EBLC/EBDT (Indexformate 1–5, Bildformate
+            1, 2, 5, 6, 7, Bittiefe 1). Begründung gegen ttf-parser: Face::glyph_raster_image
+            liest EBDT zwar, liefert aber keinen Vorschub aus dem Strike (§6 verlangt ihn) und
+            wählt den nächstliegenden Strike statt ppemY = abgerundete Geviertgröße. Die
+            Tabellen kommen über ttf-parser (raw_face), keine neue Abhängigkeit.
+            text.rs: Strike-Wahl mit em abgerundet; nur wenn jedes Zeichen mit Kontur im Strike
+            steht, sonst der ganze Text als Kontur; Bits als voll deckende Pixel, Lage aus
+            bearingX/bearingY, Vorschub aus dem Strike. TextStyle.bitmaps (aus, wenn die
+            Schriftangabe keinen Namen hat, §2.2), TextLayout.bitmap.
+            form.rs: --dump-rects hängt „ bitmap“ an.
+            PLAN.md (Zeile Text) ergänzt.
+Abweichung: keine; Übergangslösungen in Rückfrage 64.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/sbit.rs, src/text.rs, src/form.rs, src/lib.rs,
+            tests/text.rs), docs/PLAN.md, rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+3): Testfall 13 (synthetische Schrift mit Strikes ppem 11 und 9:
+            Bitmuster exakt, 13 → em 11,6 → Strike 11, −12 geglättete Kontur, „ bitmap“ in
+            --dump-rects), Testfall 14 (ohne Name keine Bitmaps), Wine-Tahoma −11/20 aus
+            Strikes, −14 nicht. jam-skin-engine 94 Tests, Workspace 301. make ci grün.
+
+2026-12-16 · Schritt 3d gemergt, BUG-004 verifiziert, skin-text.md v0.6 · Rolle Spec-Team
+Schritt 3d (2f8ba5a, 7f13483) gemergt, make ci grün. Vergleich: WMP8 0,086 % (vorher 0,489 %),
+WMP9 1,31 % (vorher 1,70 %). Bitmap-Texte (` bitmap`) ungemaskt: WMP11, WMP12BetaX, Gilly,
+JAMTEST-Text1/-Text2 weiter 0,000 % → pixelgleich. JAMTEST-Text1 Zeile 9 (mzBottom 3): AIMP hebt
+den Text um 2 Pixel; Regel „Block aus Text und Schatten wird ausgerichtet, Oberkante abgerundet“
+erklärt alle drei Schattenfälle → §6 v0.6, Testfall 15, Antwort 64.
+
+2026-12-16 · Phase 5, Schritt 3e: skin-text.md v0.6 §6 (Ausrichtung mit Schatten) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.6 §6,
+            Testfall 15) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl16 ab 1963265.
+Lösung:     text.rs: Ausgerichtet wird der Block aus Zeilenbox und Schatten, erweitert um Size
+            in Richtung des Versatzes (mzClient ringsum, Kurzform +1/+1); Oberkante des Blocks
+            abgerundet, Text um die obere Erweiterung tiefer. Ersetzt die Sonderregel nur für
+            den Kurzform-Schatten (62 d überholt). Waagerecht bei mittig/rechtsbündig ebenso,
+            linksbündig unverändert (Rückfrage 65 b).
+Abweichung: keine; Übergangslösungen in Rückfrage 65.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/text.rs, tests/text.rs), rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+2): Testfall 15 (Tahoma −20: 28 / mzBottom 3 → 26 / mzClient 1 → 28 /
+            mzTop 3 → 29) und waagerechte Ausrichtung mit Schatten (synthetische Schrift).
+            Geändert: case6_shadow_bottom (Grundlinie 24 statt 26 nach §6 v0.6).
+            jam-skin-engine 96 Tests, Workspace 303. make ci grün.
+
+2026-12-16 · Schritt 3e gemergt · Rolle Spec-Team
+Schritt 3e (36965ca, Ausrichtung mit Schatten) gemergt, make ci grün, Workspace 303 Tests.
+JAMTEST-Text1: alle Zeilen in Ordnung; JAMTEST-Text2: alle bis auf „fett ohne Namen“ (offen).
+Antwort 65.
+
+2026-12-16 · skin-layout.md v0.13, skin-image-formats.md v1.7 · Rolle Spec-Team
+GPM: Dock-Bereich wurde mit seinem SizeMinimal (381) angeordnet, AIMP nutzt die Mindestgröße der
+angedockten Playlist (321) → §7.12: SizeMinimal ist mit eingebettetem Formular auch beim
+Anordnen keine Untergrenze (Testfall 27). WMP11Beta: der vermeintliche Schieber ist der
+Hintergrund der Leiste (Zeilen pixelgleich mit `PlaylistScrollBar.Skin`), Streckmodus 2 mit
+Rändern A → 9-Slice gestreckt (image v1.7 §3, Testfall 12; einziges Bild dieser Art im Katalog).
+
+2026-12-16 · skin-image-formats.md v1.8 · Rolle Spec-Team
+WMP9 `Co11`: Ränder A (292 + 300) breiter als das Bild (569). Unsere Engine ließ eine Lücke, AIMP
+nicht. Regel für zu breite Ränder (anteilig kürzen, eine Mittelspalte) als [UNBESTÄTIGT]
+festgelegt; betrifft im Katalog zwei nicht leere Bilder. Testfall 13.
+2026-12-16 · Phase 5, Schritt 3f: skin-layout.md v0.13 §7.12, skin-image-formats.md v1.7 §3 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-layout.md v0.13 §7.12,
+            Testfall 27; skin-image-formats.md v1.7 §3, Testfall 12) und
+            docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl17 ab 1f9b42e.
+Lösung:     form.rs: Form::layout_background – ein Dock-Bereich mit eingebettetem Formular hat
+            beim Anordnen (Rand- und Client-Kinder, §2.2) keine Untergrenze SizeMinimal mehr.
+            draw_skin_image: Streckmodus 2 mit Rändern A zeichnet 9-Slice gestreckt wie
+            Streckmodus 0; ohne Ränder bleibt er mittig.
+Abweichung: keine; Übergangslösungen in Rückfrage 66.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/layout_v13.rs neu, tests/image_v16.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/layout_v13.rs (+2): Testfall 27 (Fenster 100×150, Dock (0,50,100,100)) und Dock
+            ohne Formular mit Untergrenze; tests/image_v16.rs (+2): Testfall 12 (8×8 aus 4×4,
+            Ecken 1:1, Mitte gestreckt) und Streckmodus 2 ohne Ränder mittig.
+            jam-skin-engine 100 Tests, Workspace 307. make ci grün.
+
+2026-12-16 · Phase 5, Schritt 3f (Ergänzung): skin-image-formats.md v1.8 §3 · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-image-formats.md v1.8 §3,
+            Testfall 13) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl17, nach 68a4d4e umgesetzt (Rebase).
+Lösung:     jam-render draw_nine_slice: Ränder im Quellbild mit fit_src – bei L + R ≥ Breite
+            L' = ⌊L·(Breite − 1)/(L + R)⌋, R' = Breite − 1 − L' (senkrecht ebenso); die
+            Mittelspalte wird wie die Mitte gezeichnet. Im Ziel unverändert (Rückfrage 66 d).
+Abweichung: keine.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-render (src/draw.rs), crates/jam-skin-engine (tests/image_v16.rs),
+            rueckfragen.md, Protokoll.
+Tests:      tests/image_v16.rs (+1): Testfall 13 (10×1, A = 6,0,6,0 auf 20×1: 0…3, Spalte 4 auf
+            4…14, 5…9 auf 15…19). jam-skin-engine 101 Tests, Workspace 308. make ci grün.
+
+2026-12-16 · Schritt 3f gemergt, skin-image-formats.md v1.9 (ersetzt v1.7) · Rolle Spec-Team
+Schritt 3f (1a2bffb, 3acc9ae) gemergt, make ci grün. Vergleich: GPM 0,000 % (vorher 0,894 %),
+WMP9 0,113 % (1,31 %), WMP11Beta 0,815 % (5,15 %). Rückschritt Bliss 4K 0,522 → 0,612 %: Symbole
+mit Streckmodus 2 und A = 1,1,1,1 bleiben in AIMP mittig → v1.7 falsch. Katalogzählung: unter allen
+Bildern mit Streckmodus 2 ist nur das WMP11Beta-Bild zeilengleich mit Rändern → v1.9: gleiche
+Zeilen/Spalten füllen Höhe/Breite. Antwort 66.
+
+2026-12-16 · Phase 5, Schritt 3g: skin-image-formats.md v1.9 §3 (ersetzt v1.7) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-image-formats.md v1.9 §3,
+            Testfall 12 neu) und docs/cleanroom/rueckfragen.md. Testdaten synthetisch.
+Branch:     phase-5-skin-engine-impl18 ab b01bcd1.
+Lösung:     form.rs draw_skin_image: v1.7 zurückgenommen – Streckmodus 2 zeichnet das ganze
+            Einzelbild mittig, auch mit Rändern A. Neu: Sind alle Zeilen (Spalten) eines
+            Einzelbilds gleich und weicht die Zielhöhe (-breite) ab, wird ein Zwischenbild in
+            Zielhöhe (-breite) aus der wiederholten Zeile (Spalte) gezeichnet; Ränder dieser
+            Richtung entfallen, in der anderen Richtung gelten Streckmodus, Ränder und Tile
+            Areas wie sonst. Hilfsfunktion draw_frame.
+Abweichung: keine; Übergangslösungen in Rückfrage 67.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, tests/image_v16.rs), rueckfragen.md,
+            Protokoll.
+Tests:      tests/image_v16.rs: Testfall 12 neu gefasst (4×4 mittig mit und ohne Ränder; 4×3 mit
+            gleichen Zeilen auf 4×10; 3×4 mit gleichen Spalten auf 10×4) und gleiche Zeilen mit
+            mittiger Breite; die beiden v1.7-Tests entfallen (netto +2).
+            jam-skin-engine 103 Tests, Workspace 310. make ci grün.
+
+2026-12-16 · Schritt 3g gemergt · Rolle Spec-Team
+Schritt 3g (d303f46, image v1.9) gemergt, make ci grün, Workspace 310 Tests. Vergleich:
+Bliss 4K wieder 0,522 %; unter 0,5 %: Pandemic, Fantasy, Obsidian, EuphoriaLux_NY, Shine, WMP8,
+WMP9, WMP11, WMP12BetaX, GPM, Snow Pie, Gilly (12 von 15). Offen: Bliss 4K 0,52 %, WMP11Beta
+0,82 %, M5 14,9 % (Skript-VM; Anstieg von 13,6 % durch die Dock-Regel v0.13, solange die
+Skriptwerte fehlen, nicht aussagekräftig). JAMTEST-Text1/-Text2 0,000 %.
+Antwort 67.
+
+2026-12-16 · skin-data-providers.md v0.9 · Rolle Spec-Team
+WMP11Beta: Rest an Knöpfen, die AIMP im Ruhezustand als „nicht verfügbar“ zeigt. Testskin
+JAMTEST-Actions (aus WMP11Beta über `--write-acs5`, eigenes Layout: 48 Knöpfe mit dem 4-Bild-Skin
+`Button73.Skin`, je an eine der 48 Aktionen des Katalogs gebunden) in AIMP fotografiert
+(Skin über AIMP.ini gesetzt; Maus vom Fenster weg, sonst Hover-Bild). Ergebnis: 9 nicht
+verfügbar (acPlayableFile… ×5, acPlaylistFocusedItemShowQTE, acPlaylistOpenFolderWithSelectedFile,
+acPlayerRepeatPartAB, acPlayerRadioCapture), 39 verfügbar. §10 ergänzt, Testfall 6.
+
+2026-12-16 · skin-data-providers.md v0.10 · Rolle Spec-Team
+Bliss 4K Restabweichungen: Listen-Knöpfe hängen an `<TabControl>.Viewport` (Ruhewert 0),
+„No grouping“ ist `DisplayValue` von `prvMusicLibraryManager.GroupingPresets`, der Abbrechen-Knopf
+der Bibliothek hängt an `BackgroundTaskCount` und ist zwischen zwei Referenzfotos verschieden
+(Ruhewert 0, im Vergleich per Maskenliste maskiert). §10 und Testfall 7.
+
+2026-12-16 · Phase 5, Schritt 3h: skin-data-providers.md v0.9/v0.10 §10 (Ruhezustand) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-data-providers.md v0.9,
+            v0.10 §10, Testfälle 6 und 7) und docs/cleanroom/rueckfragen.md. Testdaten
+            synthetisch.
+Branch:     phase-5-skin-engine-impl19 ab 652ea6a.
+Lösung:     reststate.rs: Action = 0 für acPlayerRepeatPartAB, acPlaylistFocusedItemShowQTE,
+            acPlaylistOpenFolderWithSelectedFile und über ein Präfix für alle acPlayableFile…
+            (set_action_prefix_unavailable); prvMusicLibraryManager.BackgroundTaskCount = 0,
+            .GroupingPresets = Text „No grouping“; Objekt-Pins nach Klasse
+            (set_object_class_pin): Viewport = 0 für TabControl und PlaylistTabs.
+            PinSource::object_pin erhält die Klasse des Objekts.
+            form.rs: Button zeigt einen gebundenen DisplayValue (letztes Binding mit
+            angebotener Quelle) als Beschriftung statt Caption (bound_display_value).
+Abweichung: keine; Übergangslösungen in Rückfrage 68.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/reststate.rs, src/form.rs, tests/providers_v10.rs neu),
+            rueckfragen.md, Protokoll.
+Tests:      tests/providers_v10.rs (+3): Testfall 6 (9 Knöpfe: acPlayableFile…, RepeatPartAB,
+            FocusedItemShowQTE, OpenFolderWithSelectedFile, RadioCapture → Bild 3; NextTrack,
+            Play → Bild 0), Testfall 7 (Viewport und BackgroundTaskCount blenden aus;
+            GroupingPresets → Beschriftung und --dump-rects „No grouping“, ohne Binding Caption).
+            jam-skin-engine 106 Tests, Workspace 313. make ci grün.
+
+2026-12-16 · Schritt 3h gemergt · Rolle Spec-Team
+Schritt 3h (591c77e, providers v0.9/v0.10) gemergt, make ci grün, Workspace 313 Tests.
+Vergleich: Bliss 4K 0,175 % (vorher 0,522 %), WMP11Beta 0,271 % (0,815 %), JAMTEST-Actions
+0,000 %. 14 von 15 Katalog-Skins unter 0,5 %; offen nur M5 (Skript-VM). Antwort 68.
+
+2026-12-16 · skin-text.md v0.7 (Ruhewerte gebundener Textanzeigen) · Rolle Spec-Team
+Katalogzählung der Bindungen an Textanzeigen (häufigste: prvPlayingFileInfo.FileInfo 314,
+prvQFI.FileInfo 125, TrackPosition 86). Testskin JAMTEST-TD mit 22 Textanzeigen in AIMP
+fotografiert: Dateiinfo ohne Datei → ganz leer (auch wörtlicher Text); Zeiten 00:00:00 bzw.
+`%time(HMS;:;Z)` → 0:00; Equalizer „User defined preset“; Playlistname „Default“; ungebundene
+Vorlage mit Makro → leer. §1.2, Testfall 16; TextDisplay/TextDisplayEx nicht mehr maskiert.
+
+2026-12-16 · Phase 5, Schritt 3i: skin-text.md v0.7 §1.2 (Ruhewerte gebundener Textanzeigen) · Rolle Implementierungs-Team
+----------------------------------------------------------------------
+Rolle:      Implementierungs-Team. Quellen nur docs/spec/** (skin-text.md v0.7 §1.2,
+            Testfall 16; skin-templates.md §1, §4) und docs/cleanroom/rueckfragen.md. Testdaten
+            synthetisch.
+Branch:     phase-5-skin-engine-impl20 ab f72f457.
+Lösung:     Neues Modul template.rs: TextValue (Text, Zahl, Zeit mit/ohne Tage), Grundform
+            (HH:MM:SS bzw. DD:HH:MM:SS), format_time nach skin-templates.md §4 (Teile D/H/M/S/Z,
+            Trenner, Schalter Z, größte Einheit ohne Überlauf), render (%v, %time; andere Makros
+            leer). PinSource::display_value (Standard: kein Wert); RestState mit Ruhewerten:
+            Zeiten 0, Equalizer „User defined preset“, aktive Playlist „Default“,
+            GroupingPresets „No grouping“, Playlist.Count/Duration/Size 0 / 00:00:00:00 / 0 B.
+            form.rs text_of: TextDisplay mit Binding auf DisplayValue → ohne Wert leer (auch
+            der wörtliche Text der Vorlage), sonst Vorlage bzw. Grundform; ohne Binding wie
+            bisher (Makro → leer, sonst wörtlich).
+Abweichung: keine; Übergangslösungen in Rückfrage 69.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/template.rs neu, src/reststate.rs, src/form.rs,
+            src/lib.rs, tests/text.rs), rueckfragen.md, Protokoll.
+Tests:      tests/text.rs (+2): Testfall 16 (Dateiinfo leer, Zeiten 00:00:00 / 0:00 / pv=[…],
+            Equalizer, aktive Playlist, leere Quellen, Playlist.Count/Duration/Size, Vorlage
+            mit Makro ohne Bindung leer) und gebundene Zeit in --dump-rects (Tahoma);
+            src/template.rs (+2): %time-Beispiele aus skin-templates.md §4, render.
+            jam-skin-engine 110 Tests, Workspace 317. make ci grün.
+
+2026-12-16 · Schritt 3i gemergt · Rolle Spec-Team
+Schritt 3i (6e8c027, skin-text v0.7 §1.2, %time) gemergt, make ci grün, Workspace 317 Tests.
+JAMTEST-TD: 0,000 %, alle Texte als Bitmap-Text pixelgleich. Offen: Rückfrage 69 beantworten;
+TextDisplay/TextDisplayEx aus der Maskenliste von shotcmp nehmen und alle Skins neu vergleichen.
+
+2026-12-17 · Rückfrage 69 beantwortet; skin-text.md v0.8, skin-data-providers.md v0.11 · Rolle Spec-Team
+TextDisplay/TextDisplayEx im Bildvergleich nicht mehr maskiert. Neue Abweichungen untersucht:
+- Textmaß: AIMP richtet nach Σ gehinteter Outline-Vorschübe + k aus (k = floor((ppem∓1)/3)) und
+  schneidet beim Maß ab. Gemessen mit JAMTEST-TA/-TK/-TL (51 Zeilen, Tahoma normal/fett,
+  ppem 8–16); Vorschübe mit FreeType aus den Schriftdateien (Daten) nachgerechnet.
+- Vorlage ohne Makro an Dateiinfo → wird angezeigt (WMP11 „AIMP PLAYER“); Playlist.ContentInfo;
+  prvSleepTime.Time in ACS3 → 00:00:00 (Gilly), in ACS5 leer (JAMTEST-TS).
+- Action-Binding mit anderem SourcePin → verfügbar (WMP11 TextDisplay101 zeigte weißes Bild 1).
+Vergleich ohne Textmaske (vor Umsetzung): WMP11 1,96 %, Gilly 0,77 %, WMP11Beta 0,57 %, Rest < 0,45 %.
+
+2026-12-17 · Phase 5 Schritt 3j (skin-text v0.8, skin-data-providers v0.11) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl21 (Basis e270b4b).
+Inhalt:     - Textmaß M (skin-text §5.1): Σ gehintete Outline-Vorschübe bei ppem + k (normal
+              floor((ppem−1)/3), fett floor((ppem+1)/3)); Ausrichtung nach M (rechts B−M, mittig
+              floor((B−M)/2), mit Schattenblock wie v0.6); Abdeckung auf [Stift, Stift+M) und
+              Textrechteck beschnitten, auch bei Bitmap-Glyphen. TextLayout.pen/.measure.
+              ppem = abgerundete Geviertgröße wie bei der Strike-Wahl (Rückfrage 70 a).
+            - §1.2 v0.8: gebundene Vorlage ohne Makro (nach @Lng) wird immer angezeigt;
+              Playlist.ContentInfo = „0 / 00:00:00:00 / 0 B“; prvSleepTime.Time = 00:00:00 nur in
+              ACS3-Skins (RestState::for_format, Form::load wählt nach Skin::format).
+            - providers §10 v0.11: Binding auf Action mit SourcePin ≠ Action macht nicht mehr
+              unverfügbar; Aktions-Pins von Skin-Objekten (TabControl.ScrollDown, skin-layout
+              Testfall 15) zählen weiter (Rückfrage 71 b).
+            - Prüffall WMP11 TextDisplay101: Ursache war nicht die Verfügbarkeit, sondern die
+              Glas-Abdeckung mit Bild 2 (skin-text §6 laut Hilfe). Abdeckung entfernt
+              (Übergangslösung Rückfrage 71 a).
+Abweichung: Testfall 3 (MENU mittig ±1) gilt nach Ausrichtung nach M nur noch mit ±2,5;
+            Test auf „Stift nach M“ umgestellt (Rückfrage 70 d). Erwartungen in
+            overflow_is_clipped_and_right_aligned und horizontal_alignment_with_shadow auf M
+            angepasst (synthetische Schrift ppem 20 → k = 6).
+Abhängig.:  neu skrifa 0.44 (MIT OR Apache-2.0, default-features aus, nur „std“) mit read-fonts,
+            font-types, bytemuck_derive, once_cell – reines Rust, TrueType-Interpreter für die
+            gehinteten Vorschübe; ttf-parser hintet nicht, ein eigener Interpreter wäre
+            unverhältnismäßig. In docs/PLAN.md (Zeile Text) eingetragen. Keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/hint.rs neu, src/text.rs, src/form.rs, src/reststate.rs,
+            src/lib.rs, Cargo.toml, tests/text.rs, tests/providers_v10.rs), Cargo.lock,
+            docs/PLAN.md, rueckfragen.md (70, 71), Protokoll.
+Tests:      tests/text.rs (+3): Testfall 17 (iiiiiiii M 27 Stift 173, fett 00:00:00 M 45 und
+            mittig in 120), Zuschlag k für ppem 8/11/13/16 normal und fett, Testfall 18 (Kein
+            Titel, T=[%T] leer, ContentInfo, SleepTime ACS3A/ACS3B/ACS5); Glas-Test umgestellt.
+            tests/providers_v10.rs (+1): Testfall 8 (TextDisplay X.ActivePage → Action: Bild 0,
+            verfügbar; acPlayerRepeat.State → Action verfügbar; RadioCapture unverfügbar).
+            jam-skin-engine 114 Tests, Workspace 321. make ci grün.
+
+2026-12-17 · Phase 5 Schritt 3j Nachtrag (Antworten 70/71) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl21, e9ca20d hineingemergt (Konflikt in rueckfragen.md: beide
+Seiten behalten).
+Inhalt:     - ppem für Textmaß/Hinting = gerundete Geviertgröße (Höhe 12 → 10); Strike-Wahl
+              (§6) bleibt abgerundet.
+            - Hinting-Engine wie FreeType-Standardpfad: skrifa Engine::AutoFallback, Ziel
+              normal. Ursache der Abweichung (44 statt 42): Tahoma aus fonts-wine hat keine
+              Glyph-Instruktionen, FreeType autohintet dann; der reine Interpreter liefert nur
+              gerundete lineare Vorschübe. Mono/Light/LCD und pedantisch geprüft: nur
+              AutoFallback + normal trifft alle Referenzwerte. Je Glyphe gerundet.
+Abweichung: Testfall 3: Tintenmitte jetzt 48,5 (3 links von 51,5), Test prüft Stift 35 nach
+            M = 33 und Mitte ±3 (Rückfrage 72 b).
+Abhängig.:  keine neuen (skrifa bereits seit 3j); PLAN.md-Zeile Text präzisiert.
+Komponent.: crates/jam-skin-engine (src/hint.rs, src/text.rs, tests/text.rs), PLAN.md,
+            rueckfragen.md (72), Protokoll.
+Tests:      src/hint.rs (+1): Referenzvorschübe Tahoma Bold ppem 9/10 je Glyphe
+            (0 : H x g p A W |), Summen 00:00:00 = 42, HHxgp|AW = 57/51, Tahoma ppem 12 i 3, W 11.
+            Testfall 17 (M 45 jetzt bei ppem 10) und Testfall 3 angepasst.
+            jam-skin-engine 115 Tests, Workspace 322. make ci grün.
+
+2026-12-17 · Schritt 3j gemergt; skin-text.md v0.9 · Rolle Spec-Team
+3j (b1e7247, cd49218) gemergt, make ci grün, 322 Tests. Vergleich: WMP11 1,96 → 0,030 %,
+Snow Pie 0,000 %, WMP11Beta 0,212 %, Gilly 0,380 %, Pandemic 0,328 %, EuphoriaLux 0,338 %,
+Bliss 0,318 %, Fantasy 0,307 %; T-TK/T-TL/T-TD 0,000 %.
+Restursachen: (1) Strike-Wahl bei positiver Höhe falsch (floor). JAMTEST-TP (32 Zeilen) ergibt
+ppem = größtes p mit round(p·(winAsc+winDesc)/upem) ≤ Height → §4 v0.9. (2) Mit ShadowColor
+wird mit M + 1 ausgerichtet und beschnitten (Gilly) → §5.1. (3) Implementierungsfehler: Gilly
+zeigt die ACS3-Einschlafzeit nicht (Format geht vermutlich bei der Umwandlung verloren).
+Rückfrage 72 beantwortet.
+
+2026-12-17 · Phase 5 Schritt 3k (skin-text v0.9, BUG-005) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl22 (Basis 680fc32).
+Inhalt:     - §4 v0.9: ppem bei Height > 0 = größtes p mit round(p·(winAscent+winDescent)/upem)
+              ≤ Height (FontMetrics::ppem_for_height), bei Height < 0 = |Height|; gilt für
+              Strike-Wahl und Textmaß (ersetzt floor bzw. Runden von em). gasp unverändert
+              (Rückfrage 73 a).
+            - §5.1 v0.9: Ausrichtung und Beschnitt über den Block aus Text und Schatten,
+              Breite M + Schattenerweiterung (ShadowColor: M + 1); Text- und Schattenmaske auf
+              [Stift − links, Stift + M + rechts) beschnitten (Mask::clip_columns).
+            - BUG-005 (Gilly, prvSleepTime.Time leer): zwei Ursachen – migrate_skin verlor das
+              Ursprungsformat, und die Umwandlung benennt prvSleepTime in prvScheduler um.
+              Neues Feld Skin::source_format (von migrate_skin gesetzt), RestState::for_skin;
+              bei ACS3-Ursprung zeigen prvSleepTime.Time und prvScheduler.Time 00:00:00.
+Abweichung: Testfall 13 nach v0.9 angepasst (Höhe 12 → ppem 11 mit Strike, Höhe 13 → ppem 12
+            ohne Strike).
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-format (container/mod.rs, acs2.rs, acs3.rs, acs5.rs, migrate.rs),
+            crates/jam-skin-engine (src/text.rs, src/reststate.rs, src/form.rs, tests/text.rs),
+            BUGS.md (BUG-005), rueckfragen.md (73), Protokoll.
+Tests:      tests/text.rs (+3): ppem-Tabelle §4 (Tahoma/Tahoma Bold Height 9…20, −11, 0, Strike
+            bei 20 und 12 fett), Schatten-Blockbreite (Gilly-Fall: mittig in 62/56 → Stift 8/5,
+            46 Spalten), bug005_sleep_time_after_migration (ACS3 B durch migrate_skin →
+            00:00:00, ACS5 → leer); Testfall 13 angepasst.
+            jam-skin-engine 118 Tests, Workspace 325. make ci grün.
+
+2026-12-17 · Schritt 3k gemergt, BUG-005 verifiziert; skin-text.md v0.10 · Rolle Spec-Team
+3k (f81f172) gemergt, make ci grün, 325 Tests. Vergleich: Gilly, Pandemic, EuphoriaLux, Shine,
+Snow Pie, GPM, WMP12BetaX, T-TA, T-TK 0,000 %; Fantasy 0,045 %, WMP11 0,030 %, WMP8 0,065 %,
+WMP9 0,086 %, Obsidian 0,198 %, WMP11Beta 0,212 %, Bliss 0,318 %. Rückfrage 73: prvScheduler.Time
+zeigt auch in ACS5 00:00:00 (JAMTEST-TS) → Formatregel entfällt.
+
+2026-12-17 · Phase 5 Schritt 3l (skin-text v0.10 §1.2, Antwort 73) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl23 (Basis 9faa796).
+Inhalt:     Ruhezustand ohne Formatabhängigkeit: prvScheduler.Time → 00:00:00 immer (auch
+            nativ ACS5), prvSleepTime.Time → leer. RestState::for_skin/for_format entfernt,
+            Form::load nutzt RestState::default(); Skin::source_format bleibt (Antwort 73 d).
+Abweichung: keine.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/reststate.rs, src/form.rs, tests/text.rs), BUGS.md
+            (BUG-005 Nachtrag), Protokoll.
+Tests:      Testfall 18: prvScheduler.Time 00:00:00 und prvSleepTime.Time leer für ACS5,
+            ACS3 A, ACS3 B; bug005_sleep_time_after_migration weiter (ACS3 B durch
+            migrate_skin → 00:00:00 über prvScheduler, nativ ACS5 prvSleepTime → leer).
+            jam-skin-engine 118 Tests, Workspace 325. make ci grün.
+
+2026-12-17 · Schritt 3l gemergt; skin-script-runtime.md v0.2 · Rolle Spec-Team
+3l (d135057) gemergt, make ci grün. Skript-Aufrufzeitpunkte beobachtet: eigene Testskins
+JAMTEST-SC/-SC2 mit selbst geschriebenen FSXMLBIN-Skripten (Schreiber nach skin-script.md §1).
+Formularskript läuft beim Laden einmal (EventData = Formular); Hauptblock nie; Zählerskript nur
+bei Positionswechsel; Binding an Position: 0 → Quellwert. Folge: In M5 laufen im Ruhezustand
+keine wirksamen Skripte. Die M5-Abweichung (17,9 %) kommt aus dem Andocken der Formulare ml und
+playlistframe und aus den Symbolschriften (AIMP zeigt Kästchen) → nächster Untersuchungspunkt.
+
+2026-12-17 · skin-data-providers.md v0.12 (Operator-Provider) · Rolle Spec-Team
+M5-Ursache: 17 Bindungsquellen nicht angeboten (10× ScriptableOperatorCounter.Position,
+4× LogicalOperatorCommutator.Result, 2× LogicalOperatorDelayer.Result) → Leisten des Layouts
+„Modern“ bleiben sichtbar. §9.1 nach den Hilfeseiten: ScriptableOperatorCounter, Commutator,
+Multiplexer, Delayer, Timer, Concatenator(+Notificator); Element-/Formular-Pins im Ruhezustand.
+
+2026-12-17 · Phase 5 Schritt 3m (skin-data-providers v0.12 §9.1, skin-script-runtime v0.2 §2.1) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl24 (Basis 59f7a16).
+Inhalt:     - Operator-Provider: ScriptableOperatorCounter (Zähler, Binding auf Position modulo
+              Module), LogicalOperatorCommutator (Expression über Value1…Value9; expr.rs kennt
+              jetzt die Variablen Value1…Value9), LogicalOperatorMultiplexer (Value<Switch>,
+              außerhalb 1…9 → 0), LogicalOperatorDelayer (Ruhewert Value1), LogicalOperatorTimer
+              (Data 1, 0 bei Accessibility 0), StringOperatorConcatenator(+Notificator)
+              (%TextValueN, %ValueN). Unbelegte Eingänge 0 bzw. leerer Text.
+            - Abhängigkeiten: Eingänge werden rekursiv aufgelöst (Abhängigkeitsreihenfolge);
+              Zyklen zwischen Providern werden beim Laden erkannt (Warnung „Provider im Zyklus
+              (…): keine Werte“), betroffene Provider liefern keinen Wert; Tiefe zusätzlich
+              begrenzt.
+            - Pins: AIMPMainForm.NightMode = 0 (Formular-Pin), Visibility/Visible/Docked/
+              IsActive wie bisher. Ruhetexte (skin-text §1.2) als Texteingänge; TextDisplay an
+              einem Provider-Ausgang zeigt diesen. Form::pin_value (öffentlich).
+            - Skripte: kein Interpreter. Gemeldet als Warnung „Skript … nicht ausgeführt“:
+              Formularskript (Skriptressource mit Formularnamen) einmal, Zählerskripte je
+              Positionswechsel beim Start (Vorgabe → 0 → Quellwert).
+            - Prüffall M5: nicht selbst geprüft – testdata/thirdparty/ ist für das
+              Implementierungs-Team gesperrt; Prüfung bitte durch das Spec-Team.
+Abweichung: keine; Übergangslösungen in Rückfrage 74.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/providers.rs, src/form.rs, src/expr.rs,
+            src/reststate.rs, tests/providers_v12.rs neu, tests/expressions.rs),
+            rueckfragen.md (74), Protokoll.
+Tests:      tests/providers_v12.rs (+5): Testfall 9, weitere Operatoren und Pins, Multiplexer
+            außerhalb, Ketten und Zyklen, gemeldete Skriptaufrufe; tests/expressions.rs (+1):
+            Value1…Value9. jam-skin-engine 124 Tests, Workspace 331. make ci grün.
+Schätzung Interpreter: AST (Program/Statement/Expr) liegt in jam-skin-format vor. Interpreter
+            (Werte, Gültigkeitsbereiche, var-Parameter, alle Anweisungen inkl. try/finally,
+            Ausdrücke) ca. 700–900 Zeilen; Laufzeit-API (TComponent Get/Set auf Elementen und
+            Providern, Bindings-Objekte, ~45 globale Funktionen aus runtime §4) ca. 800–1100
+            Zeilen; Anbindung an Form (Formularskript beim Laden, Zählerskripte, Neuauswertung
+            nach Änderungen) ca. 300 Zeilen; Tests ca. 600 Zeilen. Zusammen etwa 2,5–3 k Zeilen,
+            2–3 Schritte im Umfang von 3c–3m. Risiko: offene Punkte der Runtime-Spec
+            (Rückschreiben von State, Eigenschaftsnamen bei Get/Set, Fehlerverhalten).
+
+2026-12-17 · Schritt 3m gemergt; skin-script-runtime.md v0.3 · Rolle Spec-Team
+3m (773d264) gemergt, make ci grün, 331 Tests. M5: 17,9 → 2,275 %. Rest: Bibliothek/Playlist-Inhalte
+(Tabelle, Registerkarten, Suchfelder; Klassen maskiert oder nicht umgesetzt), Symbolschrift
+„Segoe Fluent Icons“ (AIMP zeigt in der Referenzumgebung Kästchen), fehlende Element-Pins.
+JAMTEST-SC3..SC5: State := 2 im Zählerskript ohne weiteren Aufruf; Anzeige an Zählerposition
+namensabhängig leer (ungeklärt, offen notiert). Rückfrage 74 beantwortet.
+
+2026-12-17 · Phase 5 Schritt 3n (Skript-Interpreter, Teil 1; skin-script.md, skin-script-runtime.md v0.3) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl25 (Basis dd6afc4).
+Inhalt:     - Syntaxbaum (jam-skin-format): whilestmt, repeatstmt, forstmt downto (Attribut
+              text="downto"), casestmt mit elsestmt; Knotennamen [UNBESTÄTIGT], Rückfrage 75.
+            - Interpreter (jam-skin-engine, neues Modul script): Werte (Variant: nil, Bool,
+              Int64, Double, String, Objektverweise), Gültigkeitsbereiche mit statischer Kette
+              für verschachtelte Routinen, var-Parameter (geteilte Speicherplätze, auch für
+              eingebaute Funktionen wie Inc/Delete/DecodeDate), Result und Funktionsname als
+              Ergebnis, alle Anweisungen (Zuweisung, Aufruf, if, case mit else, for to/downto,
+              while, repeat, with, exit, try/finally), Typumwandlung Typname(x) ohne Wirkung,
+              Operatoren nach runtime §1 (div/mod ganzzahlig, / Gleitkomma, and/or/xor/not
+              logisch bzw. bitweise, ohne Kurzschluss). Hauptblock läuft nie.
+            - Fehlerverhalten §5: Laufzeitfehler brechen den Aufruf ab, finally läuft, Meldung
+              mit Position als Warnung und im Skriptprotokoll; Schrittgrenze 1 000 000 und
+              Aufruftiefe 200 gegen Endlosschleifen/Rekursion.
+            - Laufzeit §4.1–§4.7: FindObject, Self, OutputDebugString (Protokoll),
+              ConfigGet/ConfigSet (im Speicher), IsFadingEnabled, BindingsGetDataAs*(2/3),
+              FindResource, Begin/EndUpdateResources, Zeichenketten, Umwandlung (Format,
+              FormatFloat, FormatMaskText, URLEscape …), Mathematik (Random deterministisch je
+              Startwert, Randomize), Datum/Zeit (TDateTime, FormatDateTime …), Farben
+              (ARGB/HSL/HSV). ApplySkin und Farb-/Schriftdialoge: protokolliert, False.
+              Freistehende Verknüpfungssätze TASEBindings.Create/LinkAdd(1 oder 3
+              Argumente)/LinkFind/LinkDelete/GetDataAs*/ExecuteAction/Free, Link Get/Set;
+              TVisualizationData Spectrum[k, i]/Waveform[k, i].
+            - Formular: Skriptressourcen werden beim Laden gelesen. Formularskript einmal beim
+              ersten Layout mit EventData = Formular; ScriptableOperatorCounter-Skripte je
+              Positionswechsel (Start: Vorgabe → 0 → Quelle, danach jede Änderung), State als
+              var-Parameter ohne Rückschreiben; ScriptableEventHandler über Execute aus Skripten
+              (Sender = nil) und Form::run_event_handler(Name, Sender, Arguments). Ändert ein
+              Skript etwas, werden Bindings und Layout neu berechnet (höchstens 8 Runden).
+              Get/Set: Elemente (Visible, Template und übrige Eigenschaften, Width/Height,
+              Name), Provider (Position, Module, PositionDefault, Expression, Ausgänge),
+              Ressourcen (Set('ID') verweist den Eintrag um, Color/Value), Formulare
+              (Name, Größe, Pins; Restriction/RegisterInMenu/Docked/Dock/Undock protokolliert
+              und ignoriert). Form::script_log; skin-render gibt das Protokoll nach dem Layout
+              aus. Die Meldung „Skript nicht ausgeführt“ aus 3m entfällt.
+Abweichung: keine; Übergangslösungen in Rückfragen 75–80.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-format (src/script/ast.rs), crates/jam-skin-engine (src/script/
+            {mod,value,interp,builtins,fmt}.rs neu, src/form/script_host.rs neu, src/form.rs,
+            src/providers.rs, examples/skin-render.rs, tests/common/pascal.rs neu,
+            tests/script_interp.rs neu, tests/script_form.rs neu, tests/providers_v12.rs),
+            rueckfragen.md (75–80), Protokoll.
+Tests:      tests/common/pascal.rs: kleiner Übersetzer Pascal-Quelltext → Knotenbaum → FSXMLBIN
+            (eigener Schreiber), Testskripte werden darüber gelesen. tests/script_interp.rs
+            (+14): runtime Testfälle 1–5 (Zeichenketten, Umwandlung/Format, Mathematik, Datum,
+            Farben; FindObject → nil und Fehler; Arguments.Get; Spectrum-Summe;
+            BindingsGetDataAsText2 und freistehender Satz), Anweisungen, exit/finally,
+            Schrittgrenze, Self/Config/Ressourcen, FSXMLBIN-Rundlauf. tests/script_form.rs
+            (+6): Ruhezustand Zähler 0 → 1 setzt per Set('Template') einen Text, --dump-rects
+            zeigt „Pos 1;“; Vorgabe 3/Quelle 3 → zwei Aufrufe; Formularskript einmal
+            (Visible, Width, Formulareigenschaft ignoriert); Laufzeitfehler mit finally;
+            ScriptableEventHandler; Provider/Ressourcen/Config. providers_v12 auf echte
+            Ausführung umgestellt. jam-skin-engine 144 Tests, Workspace 351. make ci grün.
+Offen (Teil 2): Get('Bindings') an Host-Objekten (TASEBindings eines Elements),
+            SetupResource/GetResourceName, Formular Dock/Undock mit Wirkung, ConfigGet/Set als
+            Datei ($XDG_CONFIG_HOME/jamplayer/skins/<Skin>.ini), Ereignisse aus Eingaben
+            (OnClick, MouseDown/MouseUp mit X/Y/Button), ScriptableVisualizationHandler mit
+            Daten von prvVisual, ApplySkin, Farb-/Schriftdialoge, Array-Literale (Rückfrage
+            76), BeginUpdate/EndUpdate mit Wirkung.
+
+2026-12-17 · Schritt 3n gemergt; skin-script-runtime.md v0.4 · Rolle Spec-Team
+3n (24646a8) gemergt, make ci grün, 351 Tests. Keine Rückschritte; T-SC (Formular- und
+Zählerskripte) 0,000 %. In T-SC2/-SC3 fand FindObject den Provider statt der gleichnamigen
+Textanzeige. JAMTEST-SC2/-SC7: AIMP löst Element vor Provider auf (FindObject und Binding);
+Providernamen N1/N2 werden nicht aufgelöst (vermutlich intern, nicht nachgebildet). Rückfragen
+75–80 beantwortet.
+
+2026-12-17 · Phase 5 Schritt 3o (Namensauflösung, Skript-Interpreter Teil 2; skin-script-runtime.md v0.4) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl26 (Basis ab05348).
+Inhalt:     - Namensauflösung v0.4 §2.1: Ein Element des Formulars verdeckt einen gleichnamigen
+              Provider, bei FindObject und bei Binding-Quellen (auch Provider-Eingänge und
+              DisplayValue). Prüffall K1 (Anzeige) / K1 (Zähler) als Test.
+            - Get('Bindings') an Elementen: TASEBindings mit LinkAdd (1 oder 3 Argumente),
+              LinkFind, LinkDelete, GetDataAs*, ExecuteAction; TASEBindingLink Get/Set auf
+              Source/SourcePin/TargetPin/Expression/TextFormat. Änderungen schreiben die
+              Eigenschaft Bindings des Elements und übersetzen sie neu.
+            - BeginUpdate/EndUpdate mit Wirkung: ohne sie wird nach jedem Set neu berechnet
+              (Bindings und Layout des Formulars, Get liefert den neuen Stand); dazwischen erst
+              beim letzten EndUpdate bzw. am Ende des Aufrufs.
+            - ConfigGet/ConfigSet mit Datei $XDG_CONFIG_HOME/jamplayer/skins/<Skin>.ini (Name
+              aus dem Info-Block, sonst nur im Speicher); Format [Config] Schlüssel=Typ:Wert;
+              Form::set_config_path/config_path, skin_config_path.
+            - Eingabeereignisse: Form::fire_event(Element, Ereignis, Argumente), click (OnClick,
+              dann Action-Binding), mouse_down/mouse_up (OnMouseDown/OnMouseUp mit X, Y,
+              Button; MouseButton). Ziel: Skriptressource oder ScriptableEventHandler.
+            - Aktionen: Trait ActionHandler, Form::set_action_handler/execute_action; Execute an
+              Aktionen und ExecuteAction gehen dorthin, Protokoll im Skriptprotokoll.
+            - ScriptableVisualizationHandler: Form::run_visualization(VisData).
+            - Dock/Undock (§7.12): Form::dock/undock/undocked_form_names und aus Skripten
+              (FindObject('F2').Undock, Set('Docked', …)); Dock-Bereich danach leer bzw. wieder
+              belegt, Docked-Pin folgt. ApplySkin und Auswahldialoge bleiben protokolliert.
+Abweichung: keine; Übergangslösungen in Rückfragen 81–87.
+Abhängig.:  keine neuen Crates, keine Systempakete.
+Komponent.: crates/jam-skin-engine (src/form.rs, src/form/script_host.rs,
+            src/form/script_config.rs neu, src/script/{interp,mod,value}.rs, src/reststate.rs,
+            src/lib.rs, tests/script_v04.rs neu), rueckfragen.md (81–87), Protokoll.
+Tests:      tests/script_v04.rs (+7): Namensauflösung K1, Element-Bindings aus Skripten,
+            BeginUpdate/EndUpdate, Konfigurationsdatei (zwei Ladevorgänge, Format,
+            Vorgabepfad), Ereignisse und Aktionen, Visualisierung, Undock/Dock; Unit-Tests
+            script_config (+2). jam-skin-engine 153 Tests, Workspace 360. make ci grün.
+
+2026-12-17 · Schritt 3o gemergt · Rolle Spec-Team
+3o (7b06bad) gemergt, make ci grün, 360 Tests. Vergleich unverändert für alle Katalog-Skins;
+T-SC2 0,122 → 0,008 %, T-SC3 0,105 → 0,022 % (Element vor Provider), T-SC7 0,034 % (Name N2,
+bewusst nicht nachgebildet). Rückfragen 81–87 mit Übergangslösungen bestätigt.
+
+2026-12-17 · Spec skin-list-controls.md v0.1 · Rolle Spec-Team
+Neue Spec für TabControl und SearchEdit im Ruhezustand. Grundlage: eigene Test-Skins
+JAMTEST-TC, -TC2, -TC3 (Texturen mit kodierten Farben: Spalte, Zeile, Einzelbild) und
+Ausschnitte aus sechs Katalog-Referenzen. Ergebnisse:
+  - Registerkarten: Datenquelle (Default bzw. Local files/Bookmarks/My Clouds/Podcasts),
+    Einzelbild 0/1, Größe (fw, AutoSize = max(fw, M+L+R), AutoSizeMaxWidth, FillTheWidth),
+    Abstand, Überlauf, Überdeckung, senkrechte Anordnung, Textabstände mit Vorgaben
+    (0,0,0,0)/(0,1,0,0), Kürzung mit "...".
+  - Schnellsuche: Hinweistext "Quick search", Farbe HintTextColor bzw. Schriftfarbe,
+    Alpha als Deckkraft (M5 bestätigt), Lage nach skin-text §5/§5.1.
+Hilfswerkzeug: eigener ACLIMG32-Schreiber im Scratchpad (nicht im Repo), skinpatch image:.
+
+2026-12-17 · skin-text.md v0.11, BUG-006 · Rolle Spec-Team
+Vergleich ohne Maske für Playlist/TabControl/SearchEdit ausgewertet. Neu: Ruhewerte
+MLTable.Count/Duration/Size wie Playlist (Bliss 4K, M5: "0 / 00:00:00:00 / 0 B"). BUG-006:
+Button-Beschriftung aus gebundenem DisplayValue (ActivePlaylistName) fehlt in WMP8/9/11Beta.
+Offen für skin-list-controls §3: leere MLTable zeichnet Spaltenkopf, gestreifte Zeilen und
+Bildlaufleiste.
+
+2026-12-17 · Phase 5 Schritt 3p · Rolle Implementierungs-Team
+Auftrag: TabControl und SearchEdit im Ruhezustand nach skin-list-controls.md v0.1; dazu
+(Merge 0bd9a79) skin-text.md v0.11 MLTable-Ruhewerte und BUG-006. Branch
+phase-5-skin-engine-impl27 (von c110858, 0bd9a79 hineingemergt).
+Umgesetzt:
+  - src/form/tabs.rs neu: Form::tabs(i) -> Vec<TabItem> (Karten in Zeichenreihenfolge) und
+    render_tabs. Datenquelle über PinSource::tabs (prvPlaylistManager.Action → Default,
+    prvMusicLibraryManager.DataSources → vier Karten), aktiv = Karte 0. Anordnung waagerecht und
+    senkrecht (TabsOffset, AutoSize, AutoSizeMaxWidth, FillTheWidth, IndentBetweenTabs,
+    Sichtbarkeit, ShowPartiallyVisibleTabs), Überdeckung nach ZOrderSorting mit aktiver Karte
+    oben, Einzelbild 0/1 (fehlt 1 → 0), Beschnitt aufs Elementrechteck. Beschriftung mit
+    Font/FontActive, TextOffsets(Active) mit Vorgaben (0,0,0,0)/(0,1,0,0), TextAlignment
+    (Vorgabe taCenter), senkrecht mittig, Kürzung mit "...". TabsOptions.Skin wird vorgeladen.
+  - text.rs: text::measure (Textmaß M) für AutoSize und Kürzung.
+  - form.rs: SearchEdit zeigt "Quick search" (SEARCH_HINT), TextAlign (Vorgabe links), immer
+    senkrecht mittig, Farbe HintTextColor bei Alpha > 0 sonst Schriftfarbe (Alpha = Deckkraft),
+    Color nur ohne Skin; Textstil in make_style ausgelagert. collect_texts liefert auch die
+    Kartentexte, damit stehen sie in --dump-rects (§4).
+  - reststate.rs: MLTable.Count/Duration/Size = 0, 00:00:00:00, 0 B (skin-text v0.11 §1.2).
+  - BUG-006 behoben: bound_display_value fällt auf die Ruhetexte (display_value) zurück, damit
+    zeigt ein Button mit ActivePlaylistName → DisplayValue "Default".
+Rückfragen: 88–93 (FillTheWidth-Ort und Rest, Leerzeichen vor "...", aktive Karte und
+            Datenquellen, SearchEdit-Farbfälle, AutoAlignTabs/SkinFillMode, Reihenfolge im Dump).
+Abweichungen: keine bekannten zu den Testfällen 1–13; AutoAlignTabs und SkinFillMode ignoriert.
+Tests:      tests/list_controls.rs neu (+17): Testfälle 1–13, SearchEdit-Überlauf und
+            gesperrt, --dump-rects, MLTable über Concatenator, BUG-006; Unit-Test Kürzung (+1).
+            jam-skin-engine 171 Tests, Workspace 378. make ci grün.
+
+2026-12-17 · Schritt 3p gemergt, Specs korrigiert · Rolle Spec-Team
+3p (66cfb85) gemergt, make ci grün, 378 Tests. Vergleich mit unmaskiertem TabControl und
+SearchEdit: Pandemic 0,000, EuphoriaLux 0,000, GPM 0,000, WMP8 0,016, WMP9 0,010, WMP11Beta
+0,106, Fantasy 0,241, ObsidianAIO 0,158, M5 1,834 %. Bliss 4K 5,369 %, weil der SearchEdit-
+Hintergrund aus `Color` fehlt. Korrekturen:
+  - skin-list-controls v0.2: `Color` unter der Textur (Antwort 91 a).
+  - skin-text v0.12: Ruhewert MLTable.ContentInfo.
+  - skin-layout v0.14: laTop/laBottom quer zur Ausrichtung immer voll (JAMTEST-TC2).
+  - skin-image-formats v1.10: überzählige Pixelbytes werden ignoriert.
+Antworten 88–93.
+
+2026-12-17 · Phase 5 Schritt 3q · Rolle Implementierungs-Team
+Auftrag: Korrekturen nach 3p (Antworten 88–93). Branch phase-5-skin-engine-impl28 von 4a394e9.
+Umgesetzt:
+  - skin-list-controls.md v0.2 §2.1: SearchEdit zeichnet `Color` (Alpha > 0) zuerst, die
+    Textur darüber (ersetzt Übergangslösung 91 a); form.rs render_node.
+  - skin-text.md v0.12 §1.2: Ruhewert MLTable.ContentInfo = "0 / 00:00:00:00 / 0 B"
+    (reststate.rs).
+  - skin-layout.md v0.14 §2.2 Schritt 4: laTop/laBottom bekommen quer immer die volle Breite,
+    laLeft/laRight die volle Höhe; SizeMinimal/SizeMaximal nur in Ausrichtungsrichtung
+    (form.rs layout_node, clamp_dim entfällt). AllowResizeBy… = False quer bleibt fest
+    (Rückfrage 94). Eigener Test engine.rs alignment_more an die neue Regel angepasst
+    (laRight mit SizeMaximal 0,20: Höhe 32 statt 20).
+  - skin-image-formats.md v1.10 §4.1: `bits` mit mehr als Breite·Höhe·4 Bytes wird nicht mehr
+    verworfen, die ersten Breite·Höhe·4 Bytes gelten; zu wenige weiter Fehler
+    (jam-skin-format image/aclimg.rs). `bitz` unverändert streng (Rückfrage 95).
+Rückfragen: 94, 95.
+Tests:      layout_v14.rs neu (+3: laTop 200,30 in 400 → 400 breit, laBottom unter
+            SizeMinimal, laLeft/laRight volle Höhe), list_controls.rs (+2: Color unter Skin,
+            MLTable.ContentInfo), jam-skin-format image.rs (+1: überzählige bits-Bytes).
+            jam-skin-engine 176 Tests, Workspace 384. make ci grün.
+2026-12-17 · Spec skin-list-controls.md v0.3 · Rolle Spec-Team
+§2.3 Pins des SearchEdit (Text, Focused, Cancel nicht verfügbar → gesperrter Knopf, M5).
+§3 Listen-Elemente: Playlist leer, MLTable (Rahmen, Kopf, Vorgabe-Spalten mit Breiten,
+Filterknöpfe, Zeilen, Gitter, waagerechte Bildlaufleiste), MLGroupingTree (Alphabet-Index
+mit und ohne Texturen), Pins. Grundlage: eigene Test-Skins JAMTEST-ML bis -ML6 (eigenes
+Hauptformular mit Dock-Bereich, Bibliotheksframe mit kodierten Texturen), Referenzfotos
+Bliss 4K/M5, Vorgabe-Einstellungen Profile/AIMP.ini (als Daten).
+
+2026-12-17 · Schritt 3q gemergt; skin-layout v0.15, skin-list-controls v0.4 · Rolle Spec-Team
+3q (d53d91e) gemergt, make ci grün, 384 Tests. Bliss 4K 5,37 → 0,43 %, T-TC2 30 → 0,6 %.
+Vergleichsskript korrigiert: unsichtbare Elemente werden nicht mehr maskiert. Ohne Animator-
+Maske zeigt WMP12BetaX 7,4 %: Steuerelemente eines äußeren Containers liegen in AIMP unter den
+Steuerelementen innerer Container. Belegt mit eigenem Test-Skin JAMTEST-ZO → skin-layout v0.15
+§4.1 (zwei Durchgänge). skin-list-controls v0.4 §1.5: Reitertext nur auf die Karte beschnitten
+(Bliss 4K). Antworten 94–95.
+
+2026-12-17 · Phase 5 Schritt 3r · Rolle Implementierungs-Team
+Auftrag: Zeichenreihenfolge (skin-layout v0.15 §4.1), Reitertext-Beschnitt (list-controls v0.4
+§1.5), SearchEdit-Pins (v0.3 §2.3), verknüpfte Listen (v0.3 §3). Branch
+phase-5-skin-engine-impl29 von 5222246.
+Umgesetzt:
+  - form.rs: render() in zwei Durchgängen. render_backgrounds zeichnet Color und Texture aller
+    Hintergrundobjekte, Eltern vor Kindern. render_controls zeichnet die Steuerelemente je
+    Hintergrundobjekt vor denen der Kinder; eigene controls eines Steuerelements direkt danach
+    (render_control). ClipChildren wird in beiden Durchgängen gleich angewendet. Ein
+    eingedocktes Formular nimmt am Dock-Bereich an beiden Durchgängen teil (Rückfrage 100).
+    paint_node enthält das bisherige Zeichnen eines Objekts ohne Kinder. --dump-rects
+    unverändert in Baumreihenfolge.
+  - text.rs: layout_text_in (Lage nach Textrechteck, Beschnitt auf eigenes Rechteck) und
+    line_height. tabs.rs beschneidet den Reitertext auf Karte und Element.
+  - reststate.rs:
+      - SearchEdit-Pins nach Klasse: Text "", Focused 0, Cancel 0 und nicht verfügbar. Ein
+        Button mit <S>.Cancel → Action zeigt damit das Bild „nicht verfügbar“.
+      - MLTable.GroupMode 0.
+  - Node::link (control link="…"); --dump-rects zeigt `link:<Name>` statt `-`.
+  - form/lists.rs neu:
+      - MLTable: Rahmen und Hintergrund, Zeilen im Wechsel, Gitter, die 12 Vorgabe-Spalten
+        (ML_COLUMNS, Summe 1166), Kopf mit Texten (Kürzung "..."), Filterknöpfen und Resttextur,
+        waagerechte Bildlaufleiste mit Knöpfen, Spur und Schieber.
+      - MLGroupingTree: Alphabet-Index mit und ohne Texturen, Zelle `*`.
+      - Playlist und DropWheel_* zeichnen nichts.
+      - Kopftexte und `*` stehen in texts()/--dump-rects. Die Texturen werden vorgeladen.
+Rückfragen: 96–101.
+Abweichungen: keine zu den Testfällen 14–17.
+Tests:      tests/lists_v03.rs neu (+10):
+              - Testfälle 14–17;
+              - MLTable.GroupMode;
+              - Kürzung `User Ra...` und Resttextur im Kopf;
+              - Baum ohne Texturen;
+              - Playlist-Link;
+              - Reitertext-Beschnitt;
+              - Zeichenreihenfolge JAMTEST-ZO (beide Dokumentreihenfolgen).
+            jam-skin-engine 186 Tests, Workspace 394. make ci grün.
+2026-12-17 · skin-text.md v0.13 · Rolle Spec-Team
+§6 Konturen: Größe ppem und gehinteter Vorschub statt em und hmtx (WMP8 Hinweistext in
+Liberation Sans, Tinte 71 = Summe der gehinteten Vorschübe bei ppem 12).
+
+2026-12-17 · Schritt 3r gemergt · Rolle Spec-Team
+3r (9a45543) gemergt, make ci grün, 394 Tests. Antworten 96–101.
+
+2026-12-17 · Phase 5 Schritt 3s · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.13 §6 Konturen mit ppem. Branch phase-5-skin-engine-impl30 von
+7f49e43.
+Umgesetzt (text.rs layout_text_in):
+  - Ohne eingebettete Bitmaps wird die Kontur mit ppem/unitsPerEm skaliert (statt em).
+  - Jedes Zeichen rückt um seinen gehinteten Vorschub bei ppem vor, dieselben Werte wie im
+    Textmaß, ohne k. Ersatz ohne Hinting: hmtx bei ppem gerundet (Rückfrage 102).
+  - Künstlich fett weiter +1 je Zeichen.
+  - Senkrechte Maße bleiben bei em.
+  - Neues Feld TextLayout::advance (Summe der Vorschübe).
+Rückfragen: 102, 103.
+Tests:      tests/text.rs (+2):
+              - Liberation Sans Height 13, `Quick search`: Vorschub 71, Tinte 69–72 breit;
+                übersprungen ohne Schrift;
+              - künstlich fett: Vorschub normal + 1 je Zeichen (synthetische Schrift).
+            Alle bisherigen Texttests unverändert grün.
+            jam-skin-engine 188 Tests, Workspace 396. make ci grün.
+
+2026-12-17 · Schritt 3s gemergt; skin-list-controls v0.5 · Rolle Spec-Team
+3s (5391901) per Fast-forward übernommen, make ci grün, 396 Tests. Nach 3r heißen verknüpfte
+Listen in --dump-rects `link:<Name>`; das Vergleichsskript maskierte sie dadurch nicht mehr.
+Ergebnis: Die Playlist-Fläche ist in JamPlayer durchsichtig, in AIMP nicht. Die Angabe „leere
+Playlist zeichnet nichts“ (v0.3) beruhte auf maskierten Vergleichen und war falsch.
+Neu §3.5: BackgroundColor, dann Resources.Background Einzelbild 0 mit Rändern A. Simulation
+gegen sechs Referenzen (Pandemic, WMP11Beta, WMP9, WMP11, Obsidian, EuphoriaLux): fünfmal 0
+Abweichungen, WMP11 0,5 % an Streckkanten.
+
+2026-12-17 · Phase 5 Schritt 3t · Rolle Implementierungs-Team
+Auftrag: Hintergrund der leeren Playlist (skin-list-controls.md v0.5 §3.5). Branch
+phase-5-skin-engine-impl31 von f585302.
+Umgesetzt (form/lists.rs):
+  - link="Playlist" zeichnet über die ganze Elementfläche zuerst Resources.BackgroundColor
+    (gemischt; Alpha 0 nichts), dann Resources.Background mit Einzelbild 0 (Ränder A,
+    Streckmodus, Einfärbung wie jede Textur).
+  - Maßgeblich ist der Eigenschaftsname, die Ressource darf anders heißen. Die Textur wird
+    vorgeladen.
+  - Die eigene `Skin` zeichnet paint_node wie bei anderen Steuerelementen davor.
+  - Sonst nichts: kein Text, keine Einträge.
+Rückfragen: 104.
+Tests:      tests/lists_v03.rs (+3):
+              - Testfall 18: Rand rot, Mitte (16, 32, 48), Einzelbild 1 nirgends, Ressource
+                `Playlist.Resources.Skin`;
+              - Testfall 19: ohne Resources der Elternhintergrund;
+              - BackgroundColor mit Alpha 0 bzw. 0x80.
+            jam-skin-engine 191 Tests, Workspace 399. make ci grün.
+
+2026-12-17 · Schritt 3t gemergt; skin-list-controls v0.6 · Rolle Spec-Team
+3t (0fe9907) gemergt, make ci grün, 399 Tests. Bildvergleich: Pandemic 0,007 %, WMP11 0,009 %,
+EuphoriaLux, WMP8, WMP12BetaX, GPM, SnowPie, Gilly 0 %. Eigene Test-Skins JAMTEST-ML* noch
+3–7 %: RowContentOffsets steht in Skins als Unterelemente (36 Fundstellen im Katalog), JamPlayer
+las nur eine Wertliste → v0.6 §3.1. Index-Leiste ohne Texturen genau vermessen → §3.3.
+
+2026-12-17 · Phase 5 Schritt 3u · Rolle Implementierungs-Team
+Auftrag: skin-list-controls.md v0.6 (RowContentOffsets-Format, Index ohne Texturen). Branch
+phase-5-skin-engine-impl32 von 9bc424c.
+Umgesetzt (form/lists.rs):
+  - offsets4: Unterelemente Left/Top/Right/Bottom mit value, All für Seiten ohne eigenen
+    Eintrag, fehlende Seiten 0; oder Wertliste. Wird für RowContentOffsets genutzt.
+  - index_gray: Grauwerte je Zeile nach der Tabelle §3.3 statt des linearen Verlaufs. Andere
+    Höhen nach Rückfrage 106.
+  - Prüfung der übrigen Abstände: Im Katalog sind alle liste4; RowContentOffsets fehlt dort
+    (Rückfrage 105). Keine weiteren Änderungen.
+Rückfragen: 105, 106.
+Tests:      tests/lists_v03.rs (+2):
+              - Testfall 20: Unterelemente 17; nur Top 15; All 0 daneben 17; All 4 mit Top 1
+                ergibt 18; Wertliste 17;
+              - Testfall 21: Grauwerte je Zeile über die Breite.
+            jam-skin-engine 193 Tests, Workspace 401. make ci grün.
+
+2026-12-17 · Schritt 3u gemergt; skin-text v0.14, skin-list-controls v0.7 · Rolle Spec-Team
+3u (1dafe26) übernommen, make ci grün, 401 Tests. JAMTEST-ML 7,1 → 0,04 %, ML6 → 0,007 %.
+M5 vermessen: Listenzeilen 1 Pixel höher als nach em → Zeilenmaße bei ppem (skin-text v0.14).
+Indexzelle sitzt an der Inhaltsecke plus B der Index-Textur, nicht um den Abstand eingerückt
+(JAMTEST-ML4, M5) → skin-list-controls v0.7. Zellhöhe in M5 (18) noch ungeklärt.
+Suchfeld-Hinweistext: GPM zeigt „Quick se.“ = gekürzt mit „...“, Punkte abgeschnitten; M5 zeigt
+„Quick sea...“. Die Angabe „ohne ...“ in §2.2 ist falsch → folgt in v0.8 nach Klärung der Breite.
+
+2026-12-17 · skin-list-controls v0.8 · Rolle Spec-Team
+Hinweistext im SearchEdit wird mit „...“ gekürzt (M5, GPM); GPM-Feinheit offen. M5 bettet
+Segoe UI ein; Schriftgrößen in M5 werden teils vom Skript ThemeSwitcher (SetupResource) umgestellt
+→ Suchfeld- und Indexzellen-Schrift erst mit den Skripten auswerten. Antworten 104–106.
+
+2026-12-17 · Phase 5 Schritt 3v · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.14 §4 (Zeilenmaße bei ppem), skin-list-controls.md v0.7 §3.3
+(Indexzelle) und v0.8 §2.2 (Kürzung im Suchfeld). Branch phase-5-skin-engine-impl33 von 56d182a.
+Umgesetzt:
+  - text.rs: a = round(usWinAscent · ppem / upem), d = round(usWinDescent · ppem / upem),
+    h = a + d. Gilt in layout_text_in (senkrechte Ausrichtung, Grundlinie) und in line_height
+    (Listenzeilen, Indexzellen, Spaltenköpfe). Unter-/Durchstreichen bleiben bei em
+    (Rückfrage 107).
+  - form/lists.rs: Indexzelle an der Inhaltsecke plus B links/oben der Index-Textur, nicht um
+    den Abstand eingerückt. Indexhöhe = B oben + Zellenhöhe + 2 · Abstand + B unten.
+  - form.rs text_layout: Hinweistext des SearchEdit mit "..." gekürzt (tabs::ellipsize, Breite
+    des Textrechtecks), danach wie bisher auf das Textrechteck beschnitten.
+Angepasste Tests:
+  - list_controls.rs search_overflow_and_disabled: 47 breit, erwartet jetzt `Quick ...`
+    statt des ungekürzten `Quick search` (v0.8 ersetzt „ohne ...“).
+  - lists_v03.rs case17_grouping_tree_textures: Zelle bei (0, 0) statt (5, 5) (v0.7).
+    Neu gefasst über tree_with_textures/check_tree.
+  - Keine bestehenden Tests erwarteten h nach em mit abweichendem Wert (Tahoma −11 und die
+    synthetischen Schriften haben ppem = em); keine Anpassung nötig.
+Rückfragen: 107, 108.
+Tests:      lists_v03.rs (+3: Testfälle 22, 23, 24), text.rs (+1: Liberation Sans 13 → h 14,
+            Oberkante 8 in 31).
+            jam-skin-engine 197 Tests, Workspace 405. make ci grün.
+
+2026-12-17 · Schritt 3v gemergt; skin-layout v0.16 · Rolle Spec-Team
+3v (527a46c) übernommen, make ci grün, 405 Tests; keine Verschlechterung im Bildvergleich
+(Bliss 0,53 %, M5 0,98 %, JAMTEST-ML4 0,04 %). Bliss: Teilerlinie zwischen Bibliotheksbaum und
+Tabelle sowie zwischen Bibliothek und Playlist kommt aus `TextureSplitter` des LayoutSplitView;
+der Teiler belegt eine eigene Spur (Tabelle in AIMP 1 Pixel weiter rechts) → §7.14.
+Antworten 107–108.
+
+2026-12-17 · Phase 5 Schritt 3w · Rolle Implementierungs-Team
+Auftrag: LayoutSplitView mit Teilerspur (skin-layout.md v0.16 §7.14). Branch
+phase-5-skin-engine-impl34 von 10c46cb.
+Umgesetzt (form.rs):
+  - layout_node: Bei LayoutSplitView mit genau zwei sichtbaren Kindern, eines laClient, folgt
+    nach dem anderen Kind die Spur auf der Client-Seite, quer über das ganze Rechteck.
+    Die Dicke ist Breite (laLeft/laRight) bzw. Höhe (laTop/laBottom) von Einzelbild 0 von
+    TextureSplitter, ohne Bild 0. Das Client-Kind bekommt den Rest. Sonst einfacher Container.
+  - Neues Feld Node::splitter.
+  - render_backgrounds zeichnet TextureSplitter (Einzelbild 0, Ränder A, Streckmodus,
+    Einfärbung) nach Color/Texture des SplitView.
+  - TextureSplitter wird vorgeladen; link auf Verzeichniseinträge über TextureRef wie üblich.
+  - --dump-rects: eigene Zeile `splitter (x,y,w,h)` unter dem SplitView, ohne
+    „item“/„control“.
+Rückfragen: 109, 110.
+Tests:      tests/layout_v16.rs neu (+3):
+              - Testfall 28 mit und ohne Textur, Dump-Zeile;
+              - laTop (Dicke = Höhe) und laRight;
+              - drei Kinder → keine Spur.
+            jam-skin-engine 200 Tests, Workspace 408. make ci grün.
+
+2026-12-17 · Schritt 3w gemergt; skin-text v0.15 · Rolle Spec-Team
+3w (2f95c5c) gemergt, make ci grün, 408 Tests. Bliss 0,45 %, M5 0,84 %, Obsidian (Testdatei mit
+aktuellem Umwandler neu erzeugt) 0,10 % und 8/8 Texte. Fette Vorgabeschrift ohne Namen ist in
+AIMP Liberation Sans Bold 11 px (WMP8, JAMTEST) → v0.15 §2.2. Restliche Textfehler in M5 (Symbole,
+Suchfeld, Indexzelle) und Bliss (klassische Suchleiste) hängen an Skripten (ThemeSwitcher,
+MainWindowSeekBarHelper) → Punkt „Skripte“. Antworten 109–110.
+
+2026-12-17 · Phase 5 Schritt 3x · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.15 §2.2 (fette Vorgabeschrift). Branch phase-5-skin-engine-impl35 von
+5e71aae.
+Umgesetzt:
+  - form.rs make_style: Fehlt nach der Auflösung der Name und ist der Stil fett (auch
+    Kurzform Bit 2) oder kursiv, gilt die Familie Liberation Sans. Der Stil bleibt
+    (fett → Bold), die Höhe wie angegeben, sonst −11 (ppem 11). Keine Bitmaps; Kontur immer
+    geglättet. Ohne Namen und nicht fett/kursiv weiter Tahoma −11.
+  - text.rs: DEFAULT_BOLD_FONT_NAME; neues Feld TextStyle::smooth erzwingt Graustufen
+    unabhängig von gasp.
+Rückfragen: 111.
+Tests:      tests/text.rs (+2):
+              - Testfall 19: `AIMP Player` mit nur fsBold → LiberationSans-Bold, Vorschübe 62,
+                geglättet; mit Name Tahoma → tahomabd; ohne Stil → Tahoma;
+              - Kurzform `,-1,0,2` → Liberation Sans Bold, 62.
+            Übersprungen ohne Schrift. Bestehende TextStyle-Literale in Tests um
+            `smooth: false` ergänzt.
+            jam-skin-engine 202 Tests, Workspace 410. make ci grün.
+
+2026-12-17 · Zwischenstand vor Pause (Schritt 3x gemergt) · Rolle Spec-Team
+3x (0483c7d) gemergt, make ci grün, 410 Tests; WMP8 jetzt 6/6 Texte. Antwort 111.
+Offene Untersuchung „Schriftketten“ mit eigenen Test-Skins JAMTEST-FC und JAMTEST-FC2 (Referenzen
+T-FC, T-FC2; Hintergrund schwarz, Text HHxgp|ÄW):
+- TASEFont-Ressourcen: Inline-Unterwerte am Element gewinnen immer, auch bei Ketten (R → R1,
+  R mit eigener Höhe, Nachbau des M5-Falls Normaln → Normaln.Light). Eigener Wert einer
+  Kettenstufe überschreibt die tiefere Stufe. JamPlayer stimmt hier überall überein.
+- TACLResourceFont als Verweisziel: ihre Werte (auch eigene Farbe, eigene Höhe) und die ihres
+  Verweises werden NICHT übernommen. Nur die Inline-Werte gelten, sonst Vorgaben (Tahoma −11,
+  Farbe vermutlich Schwarz → auf schwarzem Grund unsichtbar). Beobachtet: E10 (nur Inline-Farbe
+  grün) = Tahoma −11 grün, 51×12; E6/E8/E9/E11 unsichtbar. JamPlayer zeichnet E6 sichtbar.
+- Nächster Schritt: Gegenprobe auf hellem Grund (Vorgabefarbe Schwarz bestätigen), dann
+  skin-resources.md §5 ergänzen und an den Implementierungsagenten geben (Schritt 3y). Danach
+  prüfen, ob das die M5-Abweichungen (Indexzelle, Symbolknöpfe, Suchfeldschrift) erklärt.
+
+2026-12-18 · Spec: skin-text v0.16, skin-resources v0.2 · Rolle Spec-Team
+Eigene Test-Skins JAMTEST-FC3 bis -FC6 (weißer Grund, Höhenreihe mit/ohne Verweis):
+- Schrift ohne Namen = Liberation Sans im verlangten Stil, Glättung nach gasp; ersetzt
+  „Tahoma −11“ und die erzwungene Glättung aus v0.15. Vorgabefarbe Schwarz.
+- Verweis vom Element auf TACLResourceFont wirkt nicht (Höhenreihe pixelgleich mit/ohne).
+- Betroffen in den Vergleichsskins: Bliss (3 Verweise), WMP12BetaX (1), alle Texte ohne Namen.
+Auftrag Schritt 3y an den Implementierungsagenten.
+
+2026-12-18 · Phase 5 Schritt 3y · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.16 §2/§2.2 (Vorgabeschrift Liberation Sans) und skin-resources.md
+v0.2 §5 (Element-Verweis auf TACLResourceFont). Branch phase-5-skin-engine-impl36 von 119b223.
+Umgesetzt:
+  - text.rs: DEFAULT_FONT_NAME = "Liberation Sans". Ohne Name gilt Liberation Sans im
+    verlangten Stil, Höhe −11.
+  - Sonderregel aus 3x entfernt: TextStyle::smooth und DEFAULT_BOLD_FONT_NAME entfallen.
+  - Glättung nach gasp bei ppem (vorher em gerundet). Neues Feld TextLayout::ppem.
+  - hint.rs: Für Schriften mit eigenen Instruktionen, die laut gasp einfarbig gezeichnet
+    werden, gilt das Hinting-Ziel „einfarbig“, sonst wie bisher „glatt“ (Tahoma/Autohinter
+    unverändert). Nur so stimmen die Vorschübe der Tabelle §2.2 (Rückfrage 113).
+  - resources.rs resolve_font: Zeigt ID (oder link) der Element-Schrift auf TACLResourceFont,
+    gelten nur die eigenen Unterwerte. Ketten zwischen Einträgen unverändert.
+Angepasste Tests (text.rs):
+  - case14_no_bitmaps_without_name: Die eingebettete Bitmap-Schrift heißt jetzt „Liberation
+    Sans“, weil die Vorgabeschrift ohne Name nicht mehr Tahoma ist.
+  - case19_bold_without_name: Ohne Stil erwartet er Liberation Sans Regular statt Tahoma
+    (v0.16). Fett bleibt 62.
+  - outlines_at_ppem_with_hinted_advances (aus 3s): Vorschübe 72 statt 71 (einfarbiges
+    Hinting bei ppem 12 nach gasp), Tinte 71 ± 1. Widerspruch zu v0.13 gemeldet
+    (Rückfrage 113).
+  - TextStyle-Literale ohne `smooth`.
+Rückfragen: 112, 113.
+Tests:      text.rs (+2):
+              - Testfall 20;
+              - Tabelle §2.2 mit 17 Höhen: ppem, Vorschübe, Glättung exakt, Tinte ±1.
+            resources.rs (+1): Testfall 7 (TACLResourceFont ignoriert, Grün/Schwarz,
+            Liberation ppem 11; Kette TASEFont → TACLResourceFont wirkt weiter).
+            jam-skin-engine 205 Tests, Workspace 413. make ci grün.
+
+2026-12-18 · Merge 3y, Spec skin-text v0.17, skin-resources v0.3 · Rolle Spec-Team
+3y gemergt (make ci grün, 413 Tests). Vergleich: eigene FC-Skins 0 %, M5 0,84 → 0,65 %; aber
+Bliss 16 → 12 und GPM 5 → 3 Texte richtig. Ursachen:
+- Bliss-Spaltenköpfe verweisen auf TACLResourceFont und AIMP übernimmt sie → Regel aus v0.2 gilt
+  nur außerhalb der Listen (v0.3).
+- GPM-Suchfeld/Reiter passen zu glattem Hinting, Textanzeigen zu einfarbigem (JAMTEST-FC7:
+  Name, Ersatzname, kein Name pixelgleich) → v0.17 Hinting-Ziel je Element. Antwort zu 113.
+Auftrag Schritt 3z.
+
+2026-12-18 · Phase 5 Schritt 3z · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.17 §6 (Hinting-Ziel je Element), skin-resources.md v0.3 §5
+(TACLResourceFont nur außerhalb der Listen ignoriert). Branch phase-5-skin-engine-impl37 von
+23e8f90.
+Umgesetzt:
+  - text.rs: Neues Feld TextStyle::mono_hinting. Das einfarbige Hinting-Ziel gilt nur, wenn
+    es gesetzt ist und gasp einfarbig verlangt. Form::text_layout setzt es für TextDisplay und
+    TextDisplayEx; Reiter, Listen, SearchEdit und Button hinten glatt wie vor 3y. Die Rasterung
+    folgt weiter gasp.
+  - resources.rs: resolve_list_font löst TACLResourceFont normal auf; form/lists.rs nutzt es
+    für alle Listen-Schriften. resolve_font (übrige Elemente) ignoriert den Verweis wie in 3y.
+Angepasste Tests:
+  - text.rs outlines_at_ppem_with_hinted_advances (WMP8 `Quick search`, SearchEdit-Fall):
+    Vorschübe wieder 71 (Antwort 113). Tinte wie in 3s 69…72 (ist 69).
+  - TextStyle-Literale um mono_hinting ergänzt. plain_style ist glatt (wie Elemente außer
+    Textanzeigen).
+Rückfragen: 114, 115.
+Tests:      text.rs (+1): hinting_target_per_element:
+              - Liberation Sans ppem 11 `Quick` glatt 29, einfarbig 27;
+              - TextDisplay 27;
+              - SearchEdit-Hinweistext mit glatten Vorschüben.
+            resources.rs (+1): acl_font_applies_in_lists_only: ColumnHeaderFont →
+            TACLResourceFont 0xFF232323 ergibt diese Farbe am Spaltenkopf; TextDisplay mit
+            demselben Verweis bleibt schwarz.
+            jam-skin-engine 207 Tests, Workspace 415. make ci grün.
+
+2026-12-18 · Merge 3z, Gegenprobe Listen-Schriften · Rolle Spec-Team
+3z gemergt (make ci grün, 415 Tests). Bliss 16/20, GPM 5/5 Texte wieder wie vor 3y; M5 0,84 %.
+M5 war unter 3y bei 0,65 %, weil Listenschriften (TACLResourceFont) ignoriert wurden. Gegenprobe
+JAMTEST-ML4a–f: Listen übernehmen TACLResourceFont voll (Spaltenkopf, Indexzelle) → Regel v0.3
+bleibt; die M5-Abweichung (Indexzelle, Spaltenköpfe) bleibt Skript-Thema (Punkt 3).
+
+2026-12-18 · Spec skin-text v0.18 (Button-Kürzung, Ersatzglyphe) · Rolle Spec-Team
+Punkt 3 (Skripte) begonnen mit M5. Die Kästchen statt der Transportsymbole in AIMP kommen nicht
+von Skripten: Gegenproben mit Kopien von M5 (JAMTEST-M5NT ohne ThemeSwitcher, -M5NS ohne alle
+Schema-Skripte) zeigen weiter Kästchen. Eingrenzung (JAMTEST-SF bis -SF9, Beschriftungen durch
+Namen ersetzt): AIMP kürzt Button-Beschriftungen mit „…“; der Schatten vergrößert den Platzbedarf
+(Z = 2·Size, bei Blur > 0 zusätzlich 2·(Size + ⌈Blur/8⌉)); fehlende Zeichen → Ersatzglyphe der
+Schrift ohne Rückgriff. Auftrag Schritt 4a.
+
+2026-12-18 · Phase 5 Schritt 4a: Button-Kürzung, Ersatzglyphe · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl38 von 6fc3325 (skin-text v0.18).
+Umgesetzt:
+  - text.rs §3: Fehlt der Schrift ein Zeichen, wird Glyphe 0 (.notdef) gezeichnet. Der Satz
+    greift nicht auf andere Schriften zurück. Der Vorschub der Ersatzglyphe zählt beim
+    Zeichnen, im gehinteten Vorschub und im Textmaß M. Vorher: nichts gezeichnet, kein
+    Vorschub. Gilt auch im Pfad der eingebetteten Bitmaps.
+  - form.rs §5: Button-Beschriftungen werden wie Reitertexte gekürzt, mit E = „…“ (U+2026).
+    Platzbedarf P = M + Z, mit Z = 2·Size, bei Blur > 0 zusätzlich 2·(Size + ⌈Blur/8⌉).
+    Ohne Schatten ist Z = 0, für alle Richtungen gleich. B ist die Breite des Textrechtecks.
+    Neu: tabs::ellipsize_with (frei wählbares E). Reiter und SearchEdit behalten "...".
+Angepasste Tests: keine. Die synthetische Testschrift hat jetzt eine sichtbare Glyphe 0
+  (niedriges Rechteck 50…450 × 0…300). Vorher war sie leer; kein bestehender Test hängt davon ab.
+Rückfragen: 116 (Z bei Schatten ohne Farbe), 117 (Kürzung je Zustandsschrift).
+Tests:      text.rs (+4):
+              - case21_button_ellipsis_symbol_font: synthetische Symbolschrift ohne „…“,
+                Button 26×26; mit Blur 8 nur die Ersatzglyphe, ohne Schatten in 26/30 das
+                Zeichen; Grenzen 20/21 und 27;
+              - case21_button_ellipsis_tahoma: Podcasts in 48 → Podca…, 49 vollständig;
+                Blur 8: 54 gekürzt, 55 vollständig;
+              - button_shadow_allowance_table: Z aus der v0.18-Tabelle;
+              - case22_missing_char_draws_notdef: TextDisplay, fehlendes `B`, „…“ und U+F8AC
+                ergeben die Ersatzglyphe mit Vorschub 10 bei ppem 20.
+            jam-skin-engine 211 Tests, Workspace 419. make ci grün.
+
+2026-12-18 · Merge 4a, Spec skin-data-providers v0.13 · Rolle Spec-Team
+4a gemergt (make ci grün, 419 Tests). M5-Transportknöpfe zeigen jetzt wie AIMP ein Kästchen;
+die Textprüfung meldet sie nur noch, weil das Textrechteck den Schattenzuschlag enthält.
+Bliss: Die fehlenden „0:00“ kommen nicht vom Skript MainWindowSeekBarHelper (es ändert nur
+Zeitvorlagen), sondern von prvPlayingFileInfo.WaveformEnabled = 1 im Ruhezustand → Spec v0.13,
+Auftrag Schritt 4b. Antworten 116–117.
+
+2026-12-18 · Phase 5 Schritt 4b: Ruhewert prvPlayingFileInfo.WaveformEnabled · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl39 von d8a63a1 (skin-data-providers v0.13 §10).
+Umgesetzt:
+  - reststate.rs: prvPlayingFileInfo.WaveformEnabled ruht auf 1 statt 0, unabhängig vom Titel.
+    Folge: Container mit Binding Visibility = WaveformEnabled sind sichtbar, solche mit
+    `NOT Value` verborgen.
+  - Einen Konfigurationswert für den Wellenform-Navigator gibt es in JamPlayer noch nicht.
+    Nichts weiter zu ändern; anzulegen, sobald es den Navigator gibt (Vorgabe an).
+Angepasste Tests: keine (kein Test hing am alten Wert 0).
+Rückfragen: keine.
+Tests:      reststate.rs (+1): waveform_enabled_rests_at_one. Zwei Container, einer mit Binding
+            Visibility, einer mit Expression " NOT Value" (führendes Leerzeichen): erster
+            sichtbar, zweiter verborgen, auch nach dem Layout; keine Warnung.
+            jam-skin-engine 212 Tests, Workspace 420. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4c: Höhe der waagerechten Bildlaufleiste (MLTable) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl40 von ca15095 (skin-list-controls v0.9 §3.2).
+Umgesetzt:
+  - form/lists.rs: Leistenhöhe = größte Einzelbildhöhe von TextureButtonsHorz,
+    TextureBackgroundHorz und TextureThumbHorz (bisher nur der Knöpfe).
+  - Leere oder fehlende Knopftextur: Knöpfe 0 breit (nicht gezeichnet); die Spur nimmt die
+    ganze Breite ein.
+  - Schieberlänge und -lage unverändert.
+  - Texturen werden wie bisher aufgelöst: Verweis über `link` auf TASETexture, Bildsatz mit der
+    Variante für 96 dpi.
+Angepasste Tests: keine.
+Rückfragen: 118 (Leiste ohne gesetzte Knopftextur bzw. ganz ohne Texturen).
+Tests:      lists_v03.rs (+1): mltable_scrollbar_height_from_largest_texture.
+              - Aufbau: Knopftextur 0×0, Spur 14×10; Schieber 19×40 mit 4 Einzelbildern als
+                Bildsatz (96 dpi gilt, die 120-dpi-Variante nicht), deckend nur Zeilen 4–5.
+              - Ergebnis: Leiste y 188…197, Spur über die ganze Breite, Schieber x 2…76 nur in
+                Zeile 192–193; Zeilenbereich endet bei 187.
+            jam-skin-engine 213 Tests, Workspace 421. make ci grün.
+
+2026-12-18 · Merge 4c, Spec skin-list-controls v0.10 · Rolle Spec-Team
+4c gemergt (make ci grün, 421 Tests), Antwort 118. M5-Suchfelder: AIMP nutzt für das SearchEdit
+keine eingebetteten Schriften (Segoe UI → Liberation Sans ppem 14, ungeglättet) und kürzt mit „…“.
+Belegt über Tintenbreiten aller drei Suchfelder. Auftrag Schritt 4e nach 4d.
+
+2026-12-18 · Phase 5 Schritt 4d: Ruhewert Playlist.Viewport · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl41 von 7614731 (skin-data-providers v0.14 §10).
+Umgesetzt:
+  - reststate.rs: Viewport = 0 für die Objektklassen Playlist, MLTable und MLGroupingTree.
+    MLTable und MLGroupingTree sind [UNBESTÄTIGT].
+  - form.rs: neu Node::class_or_link. Verknüpfte Listen ohne Klasse (`control link=…`) gelten
+    bei Objekt-Pins als Klasse ihres link-Namens; das gilt auch für Objekte anderer Formulare
+    (ForeignObject::class). Damit greift der Klassenwert für `link:Playlist`.
+  - Folge: Ein Container mit Binding Playlist.Viewport → Visibility ist verborgen. Das Layout
+    gibt seinen Platz dem laClient-Nachbarn.
+Angepasste Tests: keine.
+Rückfragen: 119 (Quelle `Playlist` ohne Objekt dieses Namens; Klasse statt link).
+Tests:      providers_v10.rs (+2):
+              - playlist_viewport_rests_at_zero: Liste link:Playlist, B (laRight, 13) mit
+                Binding verborgen; A (laClient) 265 breit; TextDisplay taCenter darin
+                265 breit, Stift = ⌊(265 − M)/2⌋; keine Warnung;
+              - library_list_viewport_rests_at_zero: link:MLTable und link:MLGroupingTree
+                ebenso.
+            jam-skin-engine 215 Tests, Workspace 423. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4e: Schrift und Auslassungszeichen des SearchEdit · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl42 von e6ec9a9 (skin-list-controls v0.10).
+Umgesetzt:
+  - text.rs: TextStyle::embedded_fonts (Vorgabe true) und FontDb::find_with. Bei false läuft
+    die Schriftsuche ohne Schritt 1 (eingebettete Schriften), dann installierte Schriften,
+    Ersatztabelle und Rückfallschrift. Ein nicht installiertes `Segoe UI` wird so zu
+    Liberation Sans.
+  - Glättung nach gasp der gewählten Schrift, unverändert.
+  - form.rs: Das SearchEdit setzt embedded_fonts = false. Das Hinting-Ziel bleibt glatt.
+  - §2.2: Der Hinweistext wird mit „…“ (U+2026) gekürzt (ellipsize_with). Reiter und
+    Spaltenköpfe bleiben bei "...".
+Angepasste Tests:
+  - list_controls.rs search_overflow_and_disabled: `Quick …` statt `Quick ...`.
+  - lists_v03.rs case24_search_hint_ellipsis: E = „…“.
+  - TextStyle-Literale um embedded_fonts: true ergänzt.
+Rückfragen: 120 (eingebettete Bitmaps installierter Schriften im SearchEdit).
+Tests:      text.rs (+1): search_edit_ignores_embedded_fonts.
+              - Aufbau: synthetische Schrift „Segoe UI“ eingebettet; SearchEdit mit Font
+                Segoe UI 16 (ohne Textur, Textrechteck = Elementbreite).
+              - Ergebnis: Liberation Sans ppem 14, ungeglättet. Gekürzt in 83 zu
+                `Quick sea…`, in 152 vollständig `Quick search`, in 45 zu `Qui…`.
+              - Gegenprobe: TextDisplay mit derselben Schrift nutzt die eingebettete
+                (ppem 16, Vorschub 10 je `H`).
+            jam-skin-engine 216 Tests, Workspace 424. make ci grün.
+
+2026-12-18 · Merge 4d/4e, Vergleich · Rolle Spec-Team
+4d und 4e gemergt (make ci grün, 424 Tests), Antworten 119–120. Vergleich: M5 0,84 → 0,77 %,
+Bliss 0,45 → 0,30 %, übrige unverändert. Textprüfung (Hilfsskript, nicht im Repo) vergleicht jetzt
+die Tinte der Referenz mit der Tinte von JamPlayer statt mit dem gemeldeten Textrechteck, weil
+dieses seit 4a den Schattenzuschlag enthält: M5 26/34, Bliss 17/18 Texte richtig.
+Offen in M5: Symbolschrift FluentSystemIcons ohne Hinting-Instruktionen erscheint in AIMP
+senkrecht am Pixelraster ausgerichtet (scharfe Linien), in JamPlayer zwischen zwei Zeilen
+verschmiert; Zuschlag k der Symbolschrift (Button42m); Indexzelle „*“. Bliss: Reiter „Default“.
+
+2026-12-18 · Phase 5 Schritt 4f: Aktions-Pins an Visibility · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl43 von cca5e83 (skin-data-providers v0.15 §10).
+Umgesetzt:
+  - reststate.rs: neue Methode PinSource::action_pin (Vorgabe None). RestState erkennt zwei
+    Arten von Aktions-Pins: `ac….Action` und die eingetragenen Objekt-Aktionen
+    (TabControl/PlaylistTabs ScrollUp/ScrollDown, SearchEdit.Cancel). Ihr Wert ist die
+    Verfügbarkeit nach action_available.
+  - form.rs: Fragt source_value ein Objekt-Pin ohne eingetragenen Wert ab, gilt nun die
+    Verfügbarkeit als 1/0. Bei eingebauten Aktionen ohne Objekt ebenso, nach der Tabelle.
+    Vorher waren beide „nicht angeboten“ und damit sichtbar.
+  - Folge: Knöpfe mit T.ScrollDown/ScrollUp → Visibility sind im Ruhezustand verborgen.
+Angepasste Tests: keine.
+Rückfragen: 121 (welche Pins Aktions-Pins sind, andere Zielpins).
+Tests:      providers_v10.rs (+1): action_pins_bound_to_visibility.
+              - Down/Up (ScrollDown/ScrollUp an Action, ActionOnHold und Visibility):
+                verborgen, ohne Warnung.
+              - acPlayerNextTrack.Action: sichtbar.
+              - acPlayerRadioCapture und acPlayableFileShowQTE: verborgen.
+              - T.ActivePage: bleibt sichtbar.
+            jam-skin-engine 217 Tests, Workspace 425. make ci grün.
+
+2026-12-18 · Schritt 4g verworfen, Spec skin-list-controls v0.12 · Rolle Spec-Team
+4g (34c86c7, Branch impl44) nicht gemergt: Die Annahme aus v0.11 (Indexzelle ohne eingebettete
+Schriften erklärt M5 41×18) war falsch gerechnet (Liberation Sans Height 13 → ppem 12, h 14) und
+die Gegenprobe JAMTEST-ML4a–f zeigt, dass die Zellenschrift die Zellengröße nicht bestimmt.
+Größenregel der Indexzelle offen; Antwort 122.
+
+2026-12-18 · Phase 5 Schritt 4h: Schriften ohne Hinting-Instruktionen am Pixelraster · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl45 von 8945e66 (skin-text v0.19 §6; ohne 4g).
+Prüfung der bisherigen Tahoma-Behandlung: Es war nicht dasselbe. Bis v0.18 lief nur die
+  Vorschub-Berechnung über den Autohinter (hint::hinted_advances, Antwort 70). Die Konturen
+  wurden ungehintet aus ttf-parser gezeichnet.
+Umgesetzt:
+  - hint.rs grid_fitted_outlines: nur für Schriften ohne Instruktionen (!prefer_interpreter:
+    weder fpgm noch prep noch Glyphen-Instruktionen). Die Konturen gehen über den
+    skrifa-Autohinter, Ziel Smooth/Light mit preserve_linear_metrics, also nur senkrecht.
+    Ergebnis sind Pixelkonturen.
+  - text.rs: Diese Konturen werden statt der ungehinteten gezeichnet. Das gilt für
+    eingebettete und installierte Schriften, nicht bei eingebetteten Bitmaps.
+  - Glättung (gasp) und Vorschübe bleiben unverändert.
+  - Tests: synthetic_ttf_ext nimmt die Rechtecke der Glyphe 1 als Parameter.
+Angepasste Tests: keine. Alle Tahoma-Referenzwerte und die übrigen Tests mit synthetischen
+  Schriften (jetzt ebenfalls ausgerichtet) bleiben grün.
+Rückfragen: 123 (bisherige Tahoma-Behandlung, Strichstärke ungerundet).
+Tests:      text.rs (+1): uninstructed_font_snaps_vertically.
+              - Aufbau: synthetische Schrift ohne Instruktionen, drei Striche 1 px hoch bei
+                2,6/6,6/10,6 px, ppem 20.
+              - Ergebnis: je Strich genau eine voll deckende Zeile im Abstand 4; waagerecht
+                unverändert (Spalten Stift + 2 … + 9); bei ppem 21 weiter Graustufen.
+            jam-skin-engine 218 Tests, Workspace 426. make ci grün.
+
+2026-12-18 · Merge 4h, Vergleich · Rolle Spec-Team
+4h gemergt (make ci grün, 426 Tests), Antwort 123. Bildvergleich ohne Rückschritt: Bliss 0,26 %
+(18/18 Texte), M5 0,77 % (28/34), GPM, WMP8, WMP12BetaX, SnowPie, EuphoriaLux, eigene FC-Skins 0 %.
+Verbleibende Textmeldungen in Gilly, WMP9, WMP11Beta sind Randeffekte des Hilfsskripts
+(Tintenrahmen inklusive Umgebung), keine sichtbaren Abweichungen.
+
+2026-12-18 · Phase 5 Schritt 4i: Element Rating im Ruhebild (5 Sterne) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl46 von 93874c3 (skin-layout v0.17 §7.15).
+Umgesetzt:
+  - form.rs layout_controls: Für ein Steuerelement der Klasse Rating mit lesbarer Textur
+    ersetzt 5 × Einzelbildbreite die Size-Breite. Platzierung nach §3 mit dieser Breite.
+  - form.rs paint_node/render_rating: Bei Mark = 0 (Ruhezustand) wird Einzelbild 0 fünfmal
+    nebeneinander gezeichnet, je um die Einzelbildbreite versetzt, auf Elementhöhe. Einfärbung
+    wie bei anderen Texturen.
+  - Bindings auf Mark werden noch nicht ausgewertet. Die Zuordnung der Einzelbilder 1–3 ist
+    [UNBESTÄTIGT].
+Angepasste Tests: keine.
+Rückfragen: 124 (Höhe ≠ Einzelbildhöhe, beide waagerechten Anker).
+Tests:      layout_v17.rs (neu, 1): rating_draws_five_stars.
+              - Aufbau: Elternobjekt 207 breit, anchors 0,1,0,0, margins 54,2,53,8,
+                Size 20,19, Textur 80×19 mit 4 Einzelbildern.
+              - Ergebnis: Element (54,2,100,19); Einzelbild 0 bei x 54, 74, 94, 114, 134;
+                daneben nichts.
+            jam-skin-engine 219 Tests, Workspace 427. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4j: Schieberegler und Cover-Anzeige im Ruhebild · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl47 von 3dec32d (skin-layout v0.18 §7.16/§7.17,
+skin-data-providers v0.16 §10).
+Umgesetzt:
+  - reststate.rs PinSource::slider_position:
+      - prvVolume.Action 0,8, prvBalance.Action 0,5, prvPlayerState.Action 0;
+      - Effekt-Provider nach PositionDefault zwischen Min und Max des Katalogs, begrenzt;
+      - Equalizer-Bänder und Preamp 0,5 [UNBESTÄTIGT, Rückfrage 125].
+  - form.rs Form::slider_position: Position aus dem Binding auf TargetPin Action, sonst 0.
+  - form.rs render_slider_or_cover:
+      - Slider waagerecht: Bahn = Einzelbild 0 über alles. Ab 2 Einzelbildern Fortschritt =
+        Einzelbild 1 über alles, beschnitten bis zur Schiebermitte. Schieber SkinThumb
+        Einzelbild 0 bei X + round(p·(W − tw)), y mittig mit round.
+      - Slider senkrecht (Orientation oVertical, ohne Angabe bei W < H): Fortschritt von
+        unten, Länge ⌊p·H⌋, mit Segmentation auf Vielfache abgerundet; Einzelbild 2 nicht.
+      - SliderMasked: Einzelbild ⌊p·(n − 1)⌋.
+      - CoverArtDisplay: Einzelbild 0, bei genau 3 Einzelbildern darüber Einzelbild 2.
+  - SkinThumb wird vorgeladen.
+Angepasste Tests: keine.
+Rückfragen: 125 (Orientation, senkrechter Schieber, Fortschritt ohne Schieber, Katalogwerte,
+  ohne Binding).
+Tests:      layout_v18.rs (neu, 7):
+              - slider_thumb_positions_from_volume: sechs Belege der §7.16-Tabelle, z. B.
+                W 70/tw 9 → 49, W 94/tw 21 → 58; Fortschritt bis vor den Schieber, Bahn
+                dahinter;
+              - slider_progress_clipped_at_thumb_center: Fortschritt endet an der
+                Schiebermitte (x 53); ohne zweites Einzelbild kein Fortschritt;
+              - slider_thumb_vertically_centered: H 14, th 13 → y + 1;
+              - vertical_slider_with_segmentation: 10×30, s 5 → 20 px Fortschritt unten;
+              - slider_masked_frame_index: 102 → 80, 23 → 17;
+              - cover_art_without_cover: 3 Einzelbilder → Bild 2 darüber; 2 → nur Bild 0;
+              - slider_rest_positions: Balance 0,5, Speed 0,2, Pitch 0,5, Echo 0, EQ-Band 0,5,
+                Spielposition 0.
+            jam-skin-engine 226 Tests, Workspace 434. make ci grün.
+
+2026-12-18 · Merge 4i/4j, Bildvergleich ohne Masken für Regler/Cover · Rolle Spec-Team
+4i (Rating) und 4j (Slider, SliderMasked, Cover ohne Titel, Ruhewerte der Regler) gemergt,
+Antworten 124/125, make ci grün (434 Tests). Bildvergleich jetzt ohne Masken für Slider,
+SliderMasked, SeekBar, Gauge, Rating, CoverArtDisplay (skin-layout §7.16): Obsidian 2,69 → 0,000 %,
+Gilly 1,72 → 0,000 %, SnowPie 1,27 → 0,000 %, EuphoriaLux 0,30 → 0,000 %, Pandemic 0,37 → 0,007 %,
+Fantasy 0,53 → 0,131 %, Bliss 0,36 → 0,254 %, M5 0,67 → 0,554 %, WMP9 0,117 %, WMP11Beta 0,037 %.
+
+2026-12-18 · Phase 5 Schritt 4k: Breite senkrechter Registerkarten bei AutoSize · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl48 von fa7c3c7 (skin-list-controls v0.13 §1.4).
+Umgesetzt:
+  - form/tabs.rs: Die senkrechte Kartenbreite bei AutoSize ist max(Fläche, fw), vorher die
+    Fläche.
+  - Senkrecht wird die Karte (Bild und Text) auf die Fläche beschnitten, also Element abzüglich
+    TabsOffset.
+  - Textrechteck, Ausrichtung und Kürzung richten sich nach der vollen Kartenbreite
+    (unverändert).
+Angepasste Tests: keine (case9_vertical bleibt: Fläche 400 > fw 30).
+Rückfragen: 126 (Beschnitt auf die Fläche auch ohne AutoSize).
+Tests:      list_controls.rs (+1): vertical_autosize_width_is_max_of_area_and_frame.
+              - Aufbau: Element 121, fw 120, TextOffsets 5,0,5,1, „Default“ Tahoma fett 12.
+              - Ergebnis: M = 39.
+              - TabsOffset 0,0,6,0: Karte 120, sichtbar bis 115, Stift 5 + ⌊(110 − M)/2⌋.
+              - TabsOffset 0,0,0,0: Karte 121, Stift 5 + ⌊(111 − M)/2⌋.
+              - TabsOffset 0,0,20,0: Karte 120, sichtbar bis 101.
+              - TabsOffset 10,0,0,0: Karte ab 10, 120 breit, Stift 10 + 5 + ⌊(110 − M)/2⌋.
+            jam-skin-engine 227 Tests, Workspace 435. make ci grün.
+
+2026-12-18 · Merge 4k, Vergleich · Rolle Spec-Team
+4k (senkrechte Kartenbreite) gemergt, Antwort 126, make ci grün (435 Tests). Bildvergleich (ohne
+Masken für Regler/Cover): Fantasy 0,036 % (vorher 0,131 %), Testskins JAMTEST-FT4/FT5 0,036 %,
+Obsidian, EuphoriaLux, WMP8, WMP12BetaX, SnowPie, Gilly 0,000 %, Bliss 0,254 %, M5 0,554 %.
+Reste in WMP9/WMP11Beta: Kantenpixel. Nächster Punkt: weitere Katalog-Skins (Punkt 4).
+
+2026-12-18 · Phase 5 Schritt 4l: Skins der AIMP2-Generation, ACS3 Variante A · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl49 von bc663a1 (skin-legacy-aimp2 v0.2 §§1–5, Katalog).
+Umgesetzt:
+  - jam-skin-format/src/legacy.rs (neu):
+      - main.ini als UTF-16-LE-INI, Namen ohne Beachtung der Groß-/Kleinschreibung.
+      - Katalog aus docs/spec/skin-legacy-aimp2-katalog.md (include_str, beim ersten Gebrauch
+        gelesen): Klasse, erste Bindings-Zeile, feste Eigenschaften ohne SkinThumb.
+      - Suche nach Name, dann mit Ziffern am Ende als `#`.
+      - AIMPSlider<N> → Slider mit Band<N> und oVertical.
+      - [CustomObjects]-Codes nach §3.2, <Quelle> = prvQFI im Formular QFI. [Clones] übernehmen
+        Klasse und Verknüpfungen ihres Vorbilds.
+      - PlaceInfo nach §4: ACS3 A; die ACS2-Formel nur als Funktion, ACS2 bleibt gesperrt.
+      - Formulare nach §2 (MainFrame → AIMPMainForm, EqFrame → EqualizerFrame, …): Wurzel
+        <item class="Item">, Container/Texture/DockSite-Übertragung.
+      - Controls je Container aus [Parents], nach ZOrder; jedes mit Name, Skin, PlaceInfo,
+        Bindings und Katalogeigenschaften; SkinThumb, wenn <Name>_thumb existiert.
+      - Schema mit CompatibilityMode="1", AllowColoration="1", ID="" und forms.
+      - MySknImg → ACLIMG32 (§5); info.txt → Typ 8 „info“; BMP → Typ 5.
+      - Unbekannte Namen, Objekte ohne Container und XML ohne Formular: Warnung, kein Abbruch.
+  - migrate.rs: Stufe 1 mit ACS3 A → legacy::migrate_acs3a; ACS2 weiter STAGE1_MESSAGE.
+  - Engine (form.rs):
+      - Wurzel `item` wird akzeptiert; ihre properties gelten für den Wurzel-Container.
+      - Stufe-1-Klassen Item/Container/Texture/DockSite gelten als LayoutItem/-Container/
+        -Texture/-DockSite.
+  - skin-render und skin-dump:
+      - Stufe 1 wird nicht mehr vorab abgelehnt.
+      - Nur Error::Unsupported (ACS2) ergibt Exit-Code 3.
+      - skin-render gibt die Umwandlungswarnungen aus.
+  - Fenster- und Listenabschnitte (§7 offen): nicht abgebildet, also JamPlayer-Vorgaben
+    (skin-migration §6).
+  - Probe: `skin-render probe.acs3 AIMPMainForm` (Testcontainer, JAM_SKIN_TEST_OUT_ACS3A_FORM)
+    liefert 60×40, Hintergrund und Button sichtbar.
+Angepasste Tests: migrate.rs stage1_rejected – nur ACS2 wird abgelehnt; die ACS3-A-Datei wird
+  jetzt umgewandelt (Stufe 1, Schema vorhanden).
+Rückfragen: 127 (a–h: altes Layout-XML, AllowedForms, Klassennamen in der Engine, Katalogwahl,
+  Kurzform-Links, ZOrder, Objekte ohne Lage/Container, imglist/_sel).
+Tests:      jam-skin-format tests/legacy.rs (+6): Testfälle 1–4, Katalog/CustomObjects,
+            ACS3-A-Container (Layout-XML, MySknImg mit draw nach §5, _thumb, info.txt);
+            jam-skin-engine tests/legacy_v01.rs (+1): Container → AIMPMainForm rendern.
+            jam-skin-engine 228 Tests, Workspace 442. make ci grün.
+Offen (4m): ACS2, Objektschlüssel → Eigenschaften (Font, TextAlign …), Fenster-/Listenabschnitte,
+  `_sel`, imglist → MenuImages, links.system.
+
+2026-12-18 · Plan: Meilenstein Testversion v0.2.0 · Rolle Spec-Team
+Auf Wunsch des Projektinhabers weitere Katalog-Skins zurückgestellt und nach Schritt 4l den Plan
+geprüft. docs/PLAN.md: Status Phase 4/5 aktualisiert, „Nächste konkrete Schritte“ (veraltet) durch
+den Meilenstein Testversion v0.2.0 ersetzt: Ziel, Umfang, Ausschlüsse, Schritte T0–T7 mit
+Spec-Arbeit und Abnahme. Zurückgestellt: weitere Skins, Reste M5/Bliss, Feinabgleich AIMP2, K-2.
+Stand vor T0: 4l gemergt (AIMP2-Skins ACS3 A laden; Bildvergleich 49–92 %, Windows 8 MP
+Renderfehler), make ci grün.

@@ -98,3 +98,629 @@ fehlerfrei inkl. Prüfung aller Ressourcen; alle 4 Fehler = Frage 13 (ACS2 v3).
 | 28 | Vorzeichenbehaftet ist richtig (AIMP schreibt `-14606047`). | nein | beantwortet, Übergangslösung gilt |
 | 29 | `Draw::for_new_image` bleibt für neu erzeugte Bilder (Skin-Editor, Phase 9); bei Umwandlungen nicht verwendet. | ja | umgesetzt: ACLIMG32 ohne `draw` erhält bei der Umwandlung (1, 0) (siehe Protokoll v0.4) |
 
+## Rückfragen zu `skin-layout.md` v0.1 (2026-12-12, Phase 5 Schritt 1)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 30 | 2026-12-12 | `skin-layout.md` §2.1 | `ldDefault` bei der Wurzel und bei `laClient`-Objekten ohne explizite Richtung im Elternobjekt: Welche Richtung gilt ganz oben? | Wurzel: untereinander; `laClient`-Kinder erben die Richtung ihres Elternobjekts. |
+| 31 | 2026-12-12 | `skin-layout.md` §2.2 Schritt 1 | „Kinder ohne `Visibility`“: Welche Eigenschaft(en) steuern die Sichtbarkeit im Ruhezustand? Wie wirkt `AutoHide` + `AutoHideParentSizeThreshold` (Breite oder Höhe des Elternobjekts)? | `Visible = False` oder `InitialVisible = False` blendet aus (Layout und Zeichnen); `AutoHide` noch nicht umgesetzt. |
+| 32 | 2026-12-12 | `skin-layout.md` §2.2 Schritt 3/4 | `laTop`/`laBottom`: Gilt `SizeMinimal`/`SizeMaximal` auch für die Breite (volle Breite des Rests)? Mehrere Client-Kinder: Wer bekommt den Rundungsrest? | Ja, die volle Breite wird auf Min/Max begrenzt (das Minimum gewinnt, 0 = unbegrenzt); bei `AllowResizeBy… = False` gilt die Wunschgröße. Rundungsrest geht an die ersten wachsenden Kinder. |
+| 33 | 2026-12-12 | `skin-layout.md` §1/§2.3 | Mehrere `item` direkt unter `layout/items` bzw. `controls` direkt unter `layout`: kommt das vor? Mindestgröße der Wurzel ohne `SizeMinimal` und ohne Textur? | Erstes `item` ist die Wurzel, Rest mit Warnung ignoriert. Ohne Wunschgröße gilt der Platzbedarf der Kinder (Summen wie bei `AutoSize`). |
+| 34 | 2026-12-12 | `skin-layout.md` §4.2 | Strecken: nächster Nachbar mit Abtastung in der Pixelmitte oder an der linken Kante? Tile Areas: Wie wird der Platzunterschied auf die zwei Bereiche verteilt, und was gilt quer zur Richtung? Gilt der Streckmodus bei 9-Slice für die Ecken? | Abtastung in der Pixelmitte; Unterschied zu gleichen Teilen (zweiter Bereich erhält den Rest), quer gestreckt; Ecken unverändert, gekürzte Ecken gestreckt. |
+| 35 | 2026-12-12 | `skin-layout.md` §4.1, `skin-object-model.md` §4 | `Color` mit `Color.ID` (Ressourcen-Repository), `Color.Opacity`, `ColorMode`: Wie wirken sie? Wird `Color` bei Steuerelementen (z. B. `Panel`) ebenfalls als Fläche gezeichnet? | Nur `Color`/`Color.Value` als ARGB; Fläche bei Alpha > 0, auch bei Steuerelementen; `ID`/`Opacity`/`ColorMode` noch nicht ausgewertet. |
+| 36 | 2026-12-12 | `skin-layout.md` §3 | Steuerelement ohne `PlaceInfo` (z. B. `control link=…`): Wo liegt es? `ZOrder` gemischt mit Elementen ohne `ZOrder`? | Ohne `PlaceInfo`: Anker L,O, Ränder 0, Größe 0 (Warnung). Fehlendes `ZOrder` zählt als 0; bei Gleichstand Dokumentreihenfolge. |
+
+
+### Antworten des Spec-Teams zu 30–36 (2026-12-12, nach dem ersten Bildvergleich)
+- **30, 33, 34, 36:** Die Übergangslösungen bleiben vorerst gültig; im Bildvergleich fiel dazu keine Abweichung auf.
+- **31:** Bleibt offen (`AutoHide`); wird mit einem eigenen Testskin geklärt.
+- **32:** Korrigiert, siehe `skin-layout.md` v0.2 §7.2: `SizeMinimal` zählt bei `laTop`/`laBottom` nur in der Höhe, bei `laLeft`/`laRight` nur in der Breite [UNBESTÄTIGT].
+- **35:** `Color.ID` verweist auf das Ressourcen-Verzeichnis des Schemas, siehe `skin-layout.md` v0.2 §7.1; die vollständige Beschreibung folgt in `skin-resources.md`. `Opacity`/`ColorMode` bleiben offen.
+
+### Nachtrag des Spec-Teams zu 32 und 35 (2026-12-12, eigene Testskins in AIMP)
+- **32:** Die Korrektur vom selben Tag ist zurückgenommen. `SizeMinimal` zählt auch quer zur Ausrichtung; die Übergangslösung ist richtig (`skin-layout.md` v0.3 §7.2). Die Abweichung kam von Objekten, die per Binding auf `Visibility` unsichtbar sind; neue Regel in §7.2.
+- **35:** `Color.ID`, `Opacity` und die Schreibweise der Werte stehen in `skin-resources.md` v0.1 §3. `ColorMode` beschreibt §4.3 dort; er betrifft das Einfärben von Texturen, nicht Flächen. `Panel` zeichnet `Color` als Fläche (beobachtet); für andere Steuerelemente bleibt es offen.
+
+## Rückfragen zu `skin-resources.md` v0.1 / `skin-layout.md` v0.3 §7 (2026-12-12, Phase 5 Schritt 2)
+
+Umsetzung in `crates/jam-skin-engine` (`resources.rs`, `providers.rs`, `expr.rs`, `form.rs`) und
+`crates/jam-render` (`tint.rs`).
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 37 | 2026-12-12 | `skin-resources.md` §2, §5 | In welcher Form verweisen Verzeichniseinträge auf andere Einträge? §3.3 nennt für Farben den Unterwert `ID`, §4.1 für Texturen das Attribut `link`; für Schrift-Einträge fehlt die Angabe. | Farben: Unterwert `ID`. Texturen: Attribut `link`. Schriften: Unterwert `ID` (wie am Element), ersatzweise Attribut `link` am `Resource`-Element. |
+| 38 | 2026-12-12 | `skin-layout.md` §7.2 | Wie verhält sich ein Binding auf `Visibility` zu `Visible`/`InitialVisible = False` (Rückfrage 31)? Was gilt bei mehreren Bindings auf `Visibility`? Wird `Source` mit oder ohne Beachtung der Groß-/Kleinschreibung gesucht? | Liefert mindestens eine Quelle einen Wert, entscheiden die Bindings und überschreiben `Visible`/`InitialVisible`. Bei mehreren Bindings müssen alle ≠ 0 sein. Nicht angebotene Quellen zählen nicht; gibt es nur solche, gilt `Visible`/`InitialVisible`, also meist sichtbar. Dazu einmal pro Quelle eine Warnung. `Source` und Pin-Namen werden ohne Beachtung der Groß-/Kleinschreibung verglichen. |
+| 39 | 2026-12-12 | `skin-binding-expressions.md` §2, §4 | (a) `/` mit zwei Ganzzahlen: reelle Division wie in Pascal oder ganzzahlig? (b) `Round` bei ,5: kaufmännisch oder zur geraden Zahl? (c) `AND`/`OR`/`XOR` mit Gleitkommazahlen. (d) Vergleich Text mit Zahl. | (a) `/` liefert immer eine Gleitkommazahl (Pascal). (b) Halbe Werte werden von der 0 weg gerundet. (c) Operanden zur 0 hin abschneiden, dann bitweise. (d) Text gegen Text wird lexikografisch verglichen. Sonst wird numerisch verglichen; nicht lesbarer Text zählt als 0. Zeichenketten `'…'` mit `''` sind zugelassen. |
+| 40 | 2026-12-12 | `skin-data-providers.md` §9 | `PositionDefault` außerhalb von 0…`Module`−1 bzw. `Module` < 1. | `Module` wird mindestens 1. Anfangsposition = `PositionDefault` modulo `Module`. `SetPosition` rechnet ebenfalls modulo `Module`. |
+| 41 | 2026-12-12 | `skin-layout.md` §7.3 | Woraus ergibt sich die Höchstgröße des Formulars, auf die `InitialSize` begrenzt wird? Wie wird das Formular im Schema zugeordnet? | Höchstgröße = `SizeMaximal` der Wurzel (0 = unbegrenzt). Bei `AllowResizeBy… = False` an der Wurzel oder am Element `layout` gilt in dieser Richtung die Mindestgröße. Zuordnung: `skin/forms/form@name` = Name der Layout-Ressource, ohne Beachtung der Groß-/Kleinschreibung und ohne Dateiendung. |
+| 42 | 2026-12-12 | `skin-resources.md` §4.3, Offener Punkt 5 | `ColorMode` außerhalb 0–2 (z. B. 3). Wirkt in den Modi 1/2 auch eine Farbe mit Alpha 0? | Unbekannter Modus: Bild unverändert, ohne Warnung. Modi 1/2 färben unabhängig vom Alpha der Farbe (§4.3). In Modus 0 bewirkt Alpha 0 keine Änderung. |
+| 43 | 2026-12-12 | `skin-resources.md` §3.3 | Farbe mit `Value` **und** nicht zyklischem `ID`, oder `ID` auf einen unbekannten Eintrag bzw. einen Eintrag anderer Klasse: was gilt? | `ID` hat Vorrang, wenn er sich auflösen lässt. Sonst gilt der eigene `Value`, ohne `Value` ist die Farbe nicht gesetzt. Verweise auf Einträge anderer Klasse (z. B. Farbe → Schrift) gelten als nicht auflösbar; das gilt auch für `link` auf Nicht-Texturen. Mehrere `Opacity` werden nacheinander angewandt. |
+| 44 | 2026-12-12 | `skin-resources.md` §4.1 | Bildeigenschaft mit `value` **und** `link`. Kette, deren `link` nicht auflösbar ist. | `link` hat Vorrang. Ist er nicht auflösbar oder zyklisch, gilt der eigene `value`. Zusatzattribute: die nähere Stufe überschreibt die fernere (Element vor Eintrag vor verlinktem Eintrag). |
+| 45 | 2026-12-12 | `skin-object-model.md` §4, `skin-resources.md` §5 | Gilt die kompakte Schriftform `Name,Farbe,Höhe,Stil` (z. B. `Tahoma,5855577,12,2`) auch in ACS5? Welche Bits hat der Zahlwert für den Stil? | Nicht ausgewertet: Eine Schrift mit `value` ohne Unterwerte ergibt eine leere `FontSpec`. Wird mit der Textausgabe (Schritt 4) nachgeholt. |
+
+### Antworten des Spec-Teams (2026-12-12, nach Schritt 2)
+- **31:** `AutoHide` siehe `skin-layout.md` v0.4 §7.5: Bei `laLeft`/`laRight` zählt die Breite des Elternobjekts (beobachtet). Sichtbarkeit von Objekten kann Quelle von Bindings sein.
+- **Mindestgröße:** Neu in `skin-layout.md` v0.4 §2.3: Der Platzbedarf der Kinder zählt immer, nicht nur bei `AutoSize` (beobachtet, §7.4).
+- **37–45:** Die Übergangslösungen bleiben vorerst gültig.
+
+## Rückfragen zu `skin-layout.md` v0.4 (2026-12-12, Phase 5 Schritt 2b)
+
+Rückfrage 31 (`AutoHide`) ist mit v0.4 §7.5 umgesetzt. Die Übergangslösung zu `Visible`/`InitialVisible` bleibt.
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 46 | 2026-12-12 | `skin-layout.md` §2.3 | „`SizeMaximal` begrenzt das Ergebnis, außer wenn es kleiner als das Ergebnis ist“: Wörtlich begrenzt `SizeMaximal` die Wunschgröße damit nie. Ist das gemeint? Was bewirkt `AutoSize` jetzt? | Wörtlich umgesetzt: `SizeMaximal` verkleinert die Wunschgröße nicht. Es begrenzt weiter nur das Wachsen im Layout (§2.2 Schritt 4); `SizeMinimal` gewinnt. Die Textur zählt wie bisher als Untergrenze neben `SizeMinimal`. `AutoSize` wird gelesen, aber nicht ausgewertet. |
+| 47 | 2026-12-12 | `skin-layout.md` §7.5 | Welche Ausdehnung des Elternobjekts zählt bei `AutoHide` an `laClient`? Was gilt ohne oder mit Schwelle 0? `AutoHide` an Steuerelementen? | `laClient`: Breite. Unsichtbar bei Ausdehnung < N, streng kleiner; ohne Schwelle (0) also nie. Ein Objekt mit `AutoHide` zählt nie zum Platzbedarf, auch wenn es sichtbar ist. Nur Hintergrundobjekte werden ausgewertet. |
+| 48 | 2026-12-12 | `skin-layout.md` §7.5 | (a) Haben ein Provider des Skins und ein Objekt denselben Namen: wer ist die Quelle? (b) Liefert ein Objekt in einem unsichtbaren Elternobjekt `Visibility` = 1? (c) Welcher Zustand gilt nach dem Abbruch nach 4 Durchläufen? (d) Werden Objekt-Bindings schon vor dem ersten Layout ausgewertet (für die Mindestgröße)? | (a) Der Provider hat Vorrang; Objektnamen ohne Beachtung der Groß-/Kleinschreibung. (b) Es zählt die eigene Sichtbarkeit, das Elternobjekt nicht. (c) Rechtecke des 4. Durchlaufs, Sichtbarkeiten nach der letzten Auswertung, dazu eine Warnung. (d) Ja: ohne `AutoHide`, mit bis zu 4 Auswertungen, bis sich nichts mehr ändert. Jedes Layout beginnt so; `AutoHide` wird dabei zurückgesetzt. |
+
+## Rückfragen zu `skin-layout.md` v0.5 (2026-12-12, Phase 5 Schritt 2c)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 49 | 2026-12-12 | `skin-layout.md` §7.6 | Wirken `AlignmentMargins`, `SizeMinimal`/`SizeMaximal` und `AllowResizeBy…` der aktiven Seite in einer `LayoutTabbedGroup`? Zählt eine Seite mit `AutoHide` zum Platzbedarf der Gruppe? Gilt die Regel auch für Steuerelemente (`controls`) der Gruppe? | Die aktive Seite bekommt genau das Rechteck der Gruppe: keine Ränder, keine Begrenzung durch Min/Max, keine feste Größe. Platzbedarf der Gruppe = Wunschgröße der aktiven Seite ohne Ränder, auch mit `AutoHide`. Die Regel gilt nur für Hintergrund-Kinder (`items`); Steuerelemente der Gruppe werden wie bisher nach `PlaceInfo` gelegt. Klassenname ohne Beachtung der Groß-/Kleinschreibung. |
+
+## Rückfragen zu `skin-data-providers.md` v0.3 §10 / `skin-layout.md` v0.6 (2026-12-12, Phase 5 Schritt 2d)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 50 | 2026-12-12 | `skin-data-providers.md` §10 | (a) Welche Namen gelten als `<Formular>`? (b) Gelten `.Active` = 1 und `.Visible` = 1 für **alle** Formulare oder nur für das Hauptfenster bzw. das angedockte Formular? (c) Was liefert `…Site.Visibility`, wenn die Site kein Objekt des gerenderten Formulars ist? (d) Vorrang bei Namensgleichheit von eingebauter Quelle, Formular und Objekt. | (a) Namen aus `skin/forms/form@name` und der Name des gerenderten Formulars, ohne Beachtung der Groß-/Kleinschreibung. (b) Für alle Formulare: `Maximize` = 0, `Active` = 1, `Visible` = 1. (c) Ist die Site ein Objekt des Formulars, berechnet die Engine ihre Sichtbarkeit (§7.5). Sonst gilt sie als nicht angeboten, das Objekt bleibt also sichtbar. (d) Reihenfolge: Provider des Skins, eingebaute Quellen, Formulare, Objekte. `IsActive` = 0 gilt für jedes benannte Objekt. Die Werte stehen in einer austauschbaren Tabelle (`RestState`, Schnittstelle `PinSource`). |
+
+## Rückfragen zu `skin-layout.md` v0.7 §7.7 / `skin-data-providers.md` v0.4 §10 (2026-12-12, Phase 5 Schritt 2e)
+
+Die Übergangslösung zu Rückfrage 50 (b) ist durch v0.4 ersetzt: `Visible` ist nur für `AIMPMainForm` und `PlaylistFrame` 1, für alle anderen Formulare 0. (a), (c) und (d) gelten weiter.
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 51 | 2026-12-12 | `skin-layout.md` §7.7, `skin-data-providers.md` §10 | (a) Gelten `AIMPMainForm` und `PlaylistFrame` als Formulare, wenn das Schema sie nicht unter `forms` nennt? (b) Ein gerendertes Formular mit anderem Namen liefert für sich selbst `Visible` = 0. Ist das gewollt? (c) Mehrere Bindings auf `State` an einem Hintergrundobjekt oder eine nicht angebotene Quelle? (d) Wie wird der Wert in eine Einzelbildnummer gewandelt (Gleitkommazahl, Text)? Wird ein fester `State` außerhalb des Bereichs ebenfalls begrenzt? | (a) Ja, beide Namen gelten immer als Formulare. (b) Ja, wörtlich nach §10. (c) Es gilt das letzte Binding mit angebotener Quelle. Gibt es keins, bleibt das Einzelbild aus der Eigenschaft `State` bzw. 0. (d) Zur 0 hin abschneiden, dann auf 0 … Anzahl−1 begrenzen. Ein fester `State` außerhalb des Bereichs ergibt wie bisher Einzelbild 0 (§4.2). Bindings auf `State` an Steuerelementen werden noch nicht ausgewertet (Button-Zustände folgen). |
+
+## Rückfragen zu `skin-layout.md` v0.8 / `skin-data-providers.md` v0.5 (2026-12-12, Phase 5 Schritt 2f)
+
+Rückfrage 33 ist mit v0.8 §7.8 beantwortet und umgesetzt. `layout` ist der Wurzel-Container; `controls` direkt unter `layout` werden nicht mehr ignoriert, sondern im Wurzel-Container angeordnet.
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 52 | 2026-12-12 | `skin-layout.md` §7.8, §7.3 | Woraus ergibt sich die Höchstgröße des Formulars, seit `layout` die Wurzel ist? `layout` trägt kein `SizeMaximal`. | `AllowResizeBy…` am Element `layout` wie bisher. Bei genau einem Objekt oberster Ebene gelten zusätzlich dessen `SizeMaximal` und `AllowResizeBy…` wie bis v0.7. Bei mehreren Objekten oberster Ebene ist die Größe unbegrenzt. |
+| 53 | 2026-12-12 | `skin-layout.md` §7.9 | (a) Welche Formulare werden durchsucht? (b) Was gilt bei Zyklen (Formular A braucht B, B braucht A)? (c) Gilt eine ersetzte `PinSource` auch für die anderen Formulare? | (a) Nur wenn eine Quelle lokal nicht aufgelöst wird: die Formulare aus `skin/forms` in Schema-Reihenfolge, bis alle fehlenden Namen gefunden sind. Je Formular Layout in seiner Mindestgröße. Formulare, die nicht im Schema stehen, werden nicht durchsucht. (b) Ein Formular, das gerade geladen wird, wird übersprungen; seine Objekte gelten dort als nicht angeboten. (c) Nein: Die anderen Formulare werden mit dem Ruhezustand (`RestState`) berechnet. Andere Formulare liefern `Visibility` und die Objekt-Pins der Tabelle (`IsActive`). |
+| 54 | 2026-12-12 | `skin-layout.md` §7.10, `skin-data-providers.md` §5, §10 | (a) Welche Klassen sind „Schaltflächen und Umschalter“, welche Klassen gelten als `<TabControl>`? (b) Gruppengröße und Bild „nicht verfügbar“ bei Gruppen zu 3. (c) Zustand außerhalb der Gruppen. (d) Verfügbarkeit bei `Action` auf einen Provider des Skins oder eine Quelle ohne Eintrag; `Accessibility` von einer nicht angebotenen Quelle. | (a) Schaltflächen und Umschalter: `Button`, `Switch`. Registerleisten: `TabControl`, `PlaylistTabs`; deren `ScrollUp`/`ScrollDown` sind nicht verfügbar. (b) `FramesPerState`, falls gesetzt; sonst 4, wenn die Bildzahl durch 4 teilbar ist, sonst 3. Gruppen mit weniger als 4 Bildern haben kein Bild „nicht verfügbar“, es wird „normal“ gezeichnet. (c) Zur 0 hin abschneiden, dann auf die letzte Gruppe begrenzen. (d) Verfügbar, außer die Tabelle nennt einen Wert (z. B. `acPlayerRadioCapture.Action` = 0). `Accessibility` von einer nicht angebotenen Quelle ändert nichts. Andere Steuerelementklassen zeichnen weiter Einzelbild 0. |
+
+### Antworten des Spec-Teams zu 52–54 (2026-12-12, nach dem Bildvergleich von Schritt 2f)
+
+| # | Antwort |
+|---|---|
+| 52 | Ersetzt durch `skin-layout.md` v0.9 §7.11: Die Höchstgröße wird aus den Kindern berechnet, auch bei mehreren Objekten oberster Ebene. Beobachtet an einem Skin mit festbreitem `laTop`-Objekt: Das Fenster ist so breit wie dieses Objekt. |
+| 53 | Die Übergangslösung gilt weiter. Neu: Formulare in Dock-Bereichen werden eingebettet (§7.12) und gelten als sichtbar (`skin-data-providers.md` v0.6 §10). |
+| 54 | Die Übergangslösung gilt weiter, bis eine Beobachtung etwas anderes zeigt. |
+
+## Rückfragen zu `skin-layout.md` v0.9 / `skin-data-providers.md` v0.6 (2026-12-12, Phase 5 Schritt 2g)
+
+Die Übergangslösung zu Rückfrage 52 ist durch §7.11 ersetzt und entfernt. `AllowResizeBy…` am Element `layout` wirkt wie bei jedem Container als eigene Höchstgröße (Wunschgröße).
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 55 | 2026-12-12 | `skin-layout.md` §7.12 | (a) `AllowedForms` ohne Attribut `default`, oder nur mit `value`? (b) Ein Formular, das sich (auch über Umwege) selbst eindockt? (c) Wie heißt das Formular für `<Formular>.Visible`, wenn `default` anders geschrieben ist als der Dokumentname? (d) Wird ein eingebettetes Formular auch für §7.9 (Objekte anderer Formulare) im eingebetteten Zustand herangezogen? (e) Gilt ein eingebettetes Formular für sich selbst als sichtbar (`<eigener Name>.Visible`)? | (a) Nur `default` zählt; ohne `default` bleibt der Dock-Bereich leer (nur sein eigener Hintergrund). (b) Ein Formular, das gerade geladen wird, wird nicht eingebettet; Warnung, Bereich bleibt leer. (c) Es zählt der Name des gefundenen Layout-Dokuments; Vergleich ohne Groß-/Kleinschreibung und Dateiendung. (d) Nein: §7.9 lädt die Formulare weiter eigenständig im Ruhezustand bei Mindestgröße, wie zu Rückfrage 53. (e) Ja, `Visible` = 1 für den eigenen Namen. Lädt man das Formular eigenständig, gilt die Tabelle (0). |
+| 56 | 2026-12-12 | `skin-layout.md` §7.11 | (a) Mehrere `laClient`-Kinder: Wie begrenzen sie den Container? (b) `LayoutTabbedGroup`? (c) Begrenzen `AutoHide`-Kinder? (d) Wirkt die Höchstgröße der Kinder auch beim Layout (z. B. ein Container, der schmaler bleibt als sein Elternobjekt)? | (a) Quer zur `LayoutDirection` begrenzt jedes Client-Kind wie ein einzelnes; in `LayoutDirection` die Summe ihrer Höchstgrößen (mit Rändern), nur wenn alle begrenzt sind; dazu jeweils der Platz der Rand-Kinder. (b) Die aktive Seite begrenzt beide Richtungen ohne Ränder (sie bekommt das ganze Rechteck, §7.6). (c) Nein, wie beim Platzbedarf (§2.3). (d) Nein: Die berechnete Höchstgröße begrenzt nur das Formular (§7.11, `InitialSize`). Im Layout wirken wie bisher nur `SizeMaximal` und `AllowResizeBy…` des Objekts selbst. Die Rekursion in die Tiefe gilt nach der Spec als [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-layout.md` v0.10 / `skin-data-providers.md` v0.7 (2026-12-12, Phase 5 Schritt 2h)
+
+Mit v0.10 entfallen: die Übergangslösung zu Rückfrage 30 (`ldDefault` wirkt jetzt überall wie `ldHorizontal`, auch an der Wurzel und bei `laTop`/`laLeft`-Containern) und die v0.9-Regel zur Wunschgröße des Dock-Bereichs (nur noch `SizeMinimal`).
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 57 | 2026-12-12 | `skin-layout.md` §7.12, §2.1, §7.9; `skin-data-providers.md` §10 | (a) `Docked` eines Formulars, das man eigenständig rendert, das in AIMP im Ruhezustand aber angedockt ist (z. B. `PlaylistFrame`, vgl. `PlaylistFrameSite.Visibility` = 1)? (b) Wirkt `ldDefault` = `ldHorizontal` auch an der Wurzel `layout` und bei Containern, die selbst `laLeft`/`laRight` sind? (c) Ist das eingebettete Formular größer als der Dock-Bereich: anordnen und abschneiden? (d) BUG-003: Der Ruhezustand eines anderen Formulars (§7.9) hängt davon ab, welche Formulare beim ersten Berechnen gerade geladen wurden (Zyklenschutz). Darf er je Ladevorgang einmal berechnet und wiederverwendet werden? | (a) Wörtlich nach §10 v0.7: 0. Nur ein tatsächlich eingebettetes Formular (in sich selbst und im Hauptformular) liefert 1. (b) Ja, überall; eine `LayoutDirection` ohne Angabe ist immer waagerecht. (c) Ja: Die Wurzel des Formulars bekommt das Rechteck des Dock-Bereichs, Kinder mit größerem `SizeMinimal` ragen hinaus und werden am Dock-Rechteck abgeschnitten. (d) Ja: Jedes Formular wird je `Form::load` höchstens einmal geladen und im Ruhezustand berechnet; spätere Anfragen nutzen das Ergebnis, auch wenn sich der Zyklenschutz inzwischen unterscheidet. |
+
+### Antworten des Spec-Teams zu 55–57 (2026-12-12, nach dem Bildvergleich von Schritt 2h)
+
+| # | Antwort |
+|---|---|
+| 55 | Die Übergangslösungen (a) bis (e) gelten weiter. Neu ist `ContentExtends` am Dock-Bereich (`skin-layout.md` v0.11 §7.12): Das eingebettete Formular wird in einem größeren Rechteck angeordnet und auf das Dock beschnitten. |
+| 56 | Die Übergangslösungen (a) bis (d) gelten weiter. |
+| 57 | (a), (c) und (d) gelten weiter. (b) ist korrigiert: `ldDefault` folgt der Hilfe-Regel aus §2.1 (oben/unten ergibt nebeneinander, links/rechts untereinander, sonst die berechnete Richtung des Elternobjekts). An der Wurzel gilt `ldHorizontal`. Meine Regel aus v0.10, „überall horizontal“, war zu grob. |
+
+## Rückfragen zu `skin-layout.md` v0.11 / `skin-data-providers.md` v0.8 (2026-12-12, Phase 5 Schritt 2i)
+
+Rückfrage 57 (b) ist durch v0.11 §2.1 ersetzt und umgesetzt (Hilfe-Regel; an der Wurzel `ldHorizontal`).
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 58 | 2026-12-12 | `skin-layout.md` §7.5, §7.6, §7.12, §7.13; `skin-data-providers.md` §10 | (a) §7.5 der Reihe nach: Gilt die Regel „nur die erste sichtbare Seite einer `LayoutTabbedGroup` ist aktiv“ ebenfalls sofort, so dass spätere Bindings den Wert 0 einer inaktiven Seite sehen? Werden `State`-Bindings (§7.7) und die Verfügbarkeit (§7.10) mit den Werten vom Ende des Durchlaufs ausgewertet? (b) Nach einem Abbruch (§7.5): Wird `AutoHide` beim letzten Anordnen noch einmal ausgewertet? (c) `ContentExtends` mit negativen Werten oder weniger als vier Zahlen? (d) `ScrollBar`: Pfeilknöpfe länger als die halbe Leiste (überlappen sich)? Einfärben (`ColorMode`) der Knopfbilder? `SkinThumb` im Ruhezustand nie? (e) `<SearchEdit>.Text`: nur die Klasse `SearchEdit`, oder auch andere Eingabefelder (z. B. `Edit`)? Gilt der leere Text auch für eine `SearchEdit` in einem anderen Formular (§7.9)? | (a) Ja: Eine Seite nach der ersten sichtbaren gilt sofort als unsichtbar. `State` und Verfügbarkeit nutzen die Sichtbarkeiten vom Ende des Durchlaufs. (b) Nein: Es wird nur noch einmal angeordnet, `AutoHide` bleibt beim Stand des letzten Durchlaufs. (c) Negative Werte verkleinern das Rechteck (wie angegeben übernommen). Weniger als vier Zahlen oder nicht lesbar: 0,0,0,0. (d) Die Knöpfe werden ohne Rücksicht auf Überlappung gezeichnet, „unten“ zuletzt. Einfärben wie beim Hintergrund. `SkinThumb` wird im Ruhebild nie gezeichnet. (e) Nur die Klasse `SearchEdit`; auch für Objekte anderer Formulare, sofern deren Klasse bekannt ist. |
+
+## Rückfragen zu `skin-layout.md` v0.12 / `skin-image-formats.md` v1.5 (2026-12-13, Phase 5 Schritt 2j)
+
+Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.12 ersetzt. Die gleichmäßige Restverteilung aus §2.2 (bis v0.11) ist durch die Verteilung nach Wunschgröße ersetzt.
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 59 | 2026-12-13 | `skin-layout.md` §2.2, §7.12, Testfälle 21 und 25; `skin-image-formats.md` §4.5 | (a) Testfall 21 erwartet noch 120 und 80 (gleiche Teilung). Nach §2.2 v0.12 ergeben 100 und 60 bei 40 freien Pixeln 125 und 75. Was gilt? (b) Die Beobachtung „579 und 128 bei 203 freien Pixeln ergeben 745 und 166“ summiert sich auf 911 statt 910. Mit Abschneiden ergibt sich 745 und 165. (c) Gewicht = Wunschgröße mit oder ohne Ränder? Bekommen Kinder mit `AllowResizeBy… = False` einen Anteil? (d) Gilt „`SizeMaximal` → mittig“ auch quer zu `LayoutDirection` und auch für `laTop`/`laBottom`/`laLeft`/`laRight`-Kinder? (e) Mindestgröße im angedockten Zustand: Wann wird sie berechnet, und wie wird §7.5 dafür „vollständig“ angewandt (in welcher Größe wird angeordnet)? Zählt eine `Texture` des Dock-Bereichs noch mit? (f) Einfarbig: auch vollständig transparente Einzelbilder, Bilder mit 9-Slice-Rändern oder Kachelbereichen, eingefärbte Bilder, Einzelbilder von Knöpfen? | (a) §2.2 v0.12 gilt; der Test erwartet 125/75 (und untereinander im `laLeft`-Container ebenso). (b) Abschneiden wie in §2.2 beschrieben: 745 und 165. (c) Gewicht ist die Wunschgröße ohne Ränder. Nur Kinder, die in `LayoutDirection` wachsen dürfen, bekommen einen Anteil; die anderen behalten ihre Wunschgröße. Der Rest nach dem Abschneiden geht an das letzte Kind mit Gewicht > 0. Bei lauter Gewichten 0 gleich verteilt, der Rest an das letzte Kind. (d) Für Client-Kinder in beiden Richtungen (quer gilt die volle Ausdehnung als zugeteilter Platz). Rand-Kinder unverändert: Sie werden wie bisher auf `SizeMaximal` begrenzt und beginnen am Rand. (e) Einmal beim Laden: Das eingebettete Formular wird mit `Docked` = 1 in seiner Mindestgröße angeordnet (§7.5 mit AutoHide), dann erneut in der neuen Mindestgröße, bis sie sich nicht mehr ändert (höchstens 4 Runden). Danach wird sie nicht neu berechnet. Weder `SizeMinimal` noch `Texture` des Docks zählen; ein negatives Ergebnis nach Abzug der `ContentExtends` wird 0. (f) Ja, für jedes Einzelbild, das gezeichnet wird: Geprüft werden die Pixel des Einzelbilds (nach dem Einfärben), auch bei Rändern, Kachelbereichen und Knöpfen. Ein vollständig transparentes Einzelbild zeichnet wie bisher nichts. |
+
+## Rückfragen zu `skin-text.md` v0.1 (2026-12-13, Phase 5 Schritt 3)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 60 | 2026-12-13 | `skin-text.md` §1–§7 | (a) Installierte Schriften „über fontconfig“: Reicht das Durchsuchen der Schriftverzeichnisse? Zählt das Wine-Verzeichnis dazu? (b) Was gilt in einer `TextDisplay`-Vorlage als Makro? Ist `@Lng:N;` dort erlaubt? (c) Farbe, wenn die aufgelöste Schrift keine hat? (d) Fehlendes Zeichen: Vorschub oder nicht? (e) Vorschübe, Grundlinie, Unterschneidung, künstlich fett/kursiv? (f) Graustufen: Stufung, Wirkung von `Quality` (`fqClearType` …)? (g) Schatten: Wann gibt es einen (ohne `Shadow.Color`)? Wird er am Textrechteck oder am Elementrechteck abgeschnitten? Gehört er zum Hüllrechteck der Tinte in `--dump-rects`? (h) Content Offsets auch bei `TextDisplay` (Offener Punkt 5)? (i) `Font` als einfacher Wert (Katalog: „text 186“), z. B. `value="Font.Main"`? (j) Lage von Unter- und Durchstreichung? | (a) Ja: `/usr/share/fonts`, `/usr/local/share/fonts`, `~/.local/share/fonts`, `~/.fonts` rekursiv (ttf/otf/ttc/otc); keine fontconfig-Bibliothek. Das Wine-Verzeichnis wird nur über die Ersatztabelle benutzt. Rückfallschrift nach der Tabelle: Liberation Sans, dann DejaVu Sans, dann irgendeine. (b) Makro = `%` gefolgt von Buchstabe oder Ziffer (`skin-templates.md` §1). `@Lng:N;` wird auch in Vorlagen ersetzt und gilt nicht als Makro. (c) Schwarz, deckend. (d) Nichts zeichnen, kein Vorschub. (e) Vorschub je Zeichen auf ganze Pixel gerundet, keine Unterschneidung; Grundlinie = Oberkante der Zeilenbox + a, gerundet. Künstlich fett: Abdeckung um 1 Pixel nach rechts verbreitert, Vorschub +1 je Zeichen. Künstlich kursiv: Neigung 0,2. (f) 16 Stufen (Abdeckung auf k/16 gerundet). `Quality` wird nicht ausgewertet, nur `gasp` (ohne `gasp`: Graustufen). (g) Ein Schatten entsteht nur mit gesetzter `Shadow.Color`. Er wird am Elementrechteck abgeschnitten, der Text am Textrechteck. Das Hüllrechteck in `--dump-rects` umfasst Text und Schatten (wie die Tinte im Referenzbild). (h) Ja, bei allen Elementen mit Textur. (i) Wird wie bisher nach `skin-resources.md` §5 aufgelöst (nur Unterwert `ID` oder Attribut `link`); ein einfacher Wert ergibt die Vorgabeschrift (Tahoma −11). (j) Aus `post` (Unterstrich) bzw. `OS/2` (Durchstrich), mindestens 1 Pixel dick. |
+
+### Antworten des Spec-Teams zu 58–60 (2026-12-13, nach dem Bildvergleich von Schritt 3)
+
+| # | Antwort |
+|---|---|
+| 58 | Die Übergangslösungen (a) bis (e) gelten weiter. |
+| 59 | (a): Testfall 21 ist an §2.2 v0.12 angepasst (125/75). (b): Die Messung „166“ hat ±1 Pixel Unsicherheit; Abschneiden ist richtig. (c) bis (f) gelten weiter. |
+| 60 | (a) bis (j) gelten weiter. (g): Das Hüllrechteck mit Schatten bleibt so, denn der Vergleich erfasst im Referenzbild den Schatten ebenso. Neu ist §7 v0.3: `skin-render --no-text` liefert den Hintergrund für die Textprüfung. |
+
+## Rückfragen zu `skin-text.md` v0.3 (2026-12-13, Phase 5 Schritt 3b)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 61 | 2026-12-13 | `skin-text.md` §7 v0.3 | (a) Soll `--dump-rects` zusammen mit `--no-text` die Zeilen `text „…“` weiter ausgeben? (b) Gehört das zweite Einzelbild einer `TextDisplay`-Textur („Glas“ über dem Text) zum Text? | (a) Ja: Die Rechteckliste ist mit und ohne `--no-text` gleich, so passen beide Läufe zusammen. (b) Nein: Es ist Teil der Textur und wird auch mit `--no-text` gezeichnet. Weggelassen werden nur Text und Textschatten. |
+
+## Rückfragen zu `skin-text.md` v0.4 / BUG-004 (2026-12-13, Phase 5 Schritt 3c)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 62 | 2026-12-13 | `skin-text.md` §2.1, §4, §5 v0.4; BUG-004 | (a) Ist ein `Font`-Wert ohne Komma (60 (i), z. B. `value="Font.Main"`) eine Kurzform mit nur dem Namen oder weiterhin ein Wert ohne Wirkung? (b) BUG-004 lässt sich synthetisch nicht nachbauen: Eine leere Textur 0×0 mit n = 2 zeichnet nichts. Die Pixel bei x 117…119 liegen links von `TextDisplay27` (ab x 120), Texturen werden aber auf ihr eigenes Rechteck beschnitten. Bitte die `--dump-rects`-Zeilen von `MenuBtn`, `TextDisplay27` und ihren Eltern sowie ein Bild mit entferntem `Skin` an `TextDisplay27`. Füllt AIMP das Rechteck einer `TextDisplay` mit dem Hintergrund des Elternelements? (c) Der Versatz um 1 Pixel mit `ShadowColor` entsteht nur, wenn die Zeilenbox ganzzahlig ist: Tahoma −20 hat a + d = 24,14, mit Schatten 25,14 ergibt keinen anderen abgerundeten Versatz in 36 Pixeln. Gelten Auf- und Abstieg gerundet (wie ganzzahlige Zeichensatzmetriken)? (d) Vergrößert auch ein Schatten über `Shadow.Direction` (z. B. `mzBottom`, Size 3) den senkrecht zentrierten Block? (e) Gilt `ShadowColor` auch an einer Langform (mit Unterwerten) oder an `Fonts`-Zuständen? | (a) Nur ein Wert mit mindestens einem Komma ist eine Kurzform; ohne Komma bleibt 60 (i) (Vorgabeschrift). (b) BUG-004 bleibt offen; der Nachbau ist als Test `bug004_empty_two_frame_texture_draws_nothing` eingecheckt. Keine Änderung am Zeichnen. (c) Ja: Für die Lage der Zeilenbox werden a und d je auf ganze Pixel gerundet (Tahoma −20: 20 + 4 = 24). Die Grundlinie bleibt Oberkante + gerundetes a. Alle bisherigen Testfälle bleiben grün. (d) Nein: Nur der schräge Schatten der Kurzform (+1, +1) vergrößert den Block, um Size Pixel. (e) Nur an der Kurzform, also an jedem Element mit Kurzform-Wert, auch an `Fonts`-Zuständen. An der Langform wird es nicht ausgewertet. |
+
+### Antworten des Spec-Teams zu 61–62 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 61 | (a) und (b) gelten weiter. |
+| 62 | (a) Ja: Nur ein Wert mit Komma ist eine Kurzform. (b) Erledigt: Die Ursache liegt in der Hintergrundtextur, nicht in `TextDisplay27`; siehe BUG-004 und skin-image-formats.md v1.6 §4.2. (c) Ja: Aufstieg und Abstieg werden auf ganze Pixel gerundet. (d) und (e) gelten weiter. |
+
+## Rückfragen zu `skin-image-formats.md` v1.6 (2026-12-16, Phase 5 Schritt 3d)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 63 | 2026-12-16 | `skin-image-formats.md` §4.2 v1.6, Testfall 11; `skin-layout.md` §4.2 | (a) Testfall 11 erwartet die letzten 25 Spalten 1:1 (Bildspalten 15…39). Bildspalten 15…19 sind aber Bereich 2 von D. Mit der bisherigen Aufteilung (Zuwachs hälftig auf beide Bereiche, im Streckmodus 0 gestreckt) wird Bereich 2 auf 15 Pixel gestreckt; 1:1 sind dann nur die letzten 20 Spalten (Bildspalten 20…39). Die 25 Spalten ergäben sich, wenn nur Bereich 1 wächst oder wenn die Bereiche immer gekachelt werden. Wie wird der Zuwachs verteilt, und gilt der Streckmodus für die Bereiche? (b) Gilt die Ausnahme auch, wenn die Ausgabe kleiner als das Bild ist? | (a) Aufteilung unverändert: hälftig, Bereiche nach dem Streckmodus. Der Test prüft die letzten 20 Spalten 1:1 und dazwischen nur Bildspalten 10…19 (Bereich 1 → 10…14, Bereich 2 → 15…19). (b) Ja, wie bei Bit 2: Die Bereiche schrumpfen hälftig, höchstens auf 0. |
+
+### Antworten des Spec-Teams zu 63 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 63 | (a) Deine Umsetzung ist richtig. Testfall 11 war falsch und ist korrigiert: Es gelten die letzten 20 Spalten, und Verteilung und Streckmodus sind wie bei gesetztem Bit 2. Für WMP8 lässt sich die Verteilung nicht unterscheiden, weil die Bereiche einfarbig sind. (b) Die Übergangslösung gilt. |
+
+## Rückfragen zu `skin-text.md` v0.5 (2026-12-16, Phase 5 Schritt 3d)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 64 | 2026-12-16 | `skin-text.md` §6 v0.5 | (a) Zeichen ohne Kontur (Leerzeichen) stehen in Strikes oft nicht oder ohne Bilddaten. Führt das dazu, dass der ganze Text als Kontur gezeichnet wird? (b) Gilt der Strike auch bei künstlich fett oder kursiv (keine passende Schriftdatei)? (c) Unter- und Durchstreichung bei Bitmap-Texten: Lage und Dicke wie bei Konturen? Bleibt die Zeile dann ` bitmap`? (d) Zusammengesetzte Bitmaps (EBDT-Formate 8, 9) und Strikes mit Bittiefe > 1? | (a) Nein: Ein Zeichen ohne Kontur, das im Strike fehlt, rückt um seinen gerundeten `hmtx`-Vorschub vor, und der Text bleibt aus Bitmaps. Nur ein fehlendes Zeichen mit Kontur führt zur Kontur für den ganzen Text. Zeichen, die die Schrift gar nicht hat, zeichnen wie bisher nichts und rücken nicht vor. (b) Nein: Künstlich fett oder kursiv wird ohne Bitmaps gezeichnet. (c) Ja, wie bei Konturen aus `post`/`OS/2`; die Zeile bleibt ` bitmap`. (d) Gelten als fehlende Zeichen, also Kontur; nur Bittiefe 1 wird benutzt. |
+
+### Antworten des Spec-Teams zu 64 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 64 | Die Übergangslösungen (a) bis (d) gelten. Ergänzend gilt die Bestätigung aus dem Bildvergleich: Die Bitmap-Texte in WMP11, WMP12BetaX und Gilly sind ungemaskt pixelgleich mit AIMP, ebenso in JAMTEST-Text1 und -Text2. Neu ist skin-text.md v0.6 §6: Ausgerichtet wird der Block aus Text und Schatten, auch bei `Shadow.Direction`. Damit ist die Übergangslösung 62 (d) überholt. |
+
+## Rückfragen zu `skin-text.md` v0.6 (2026-12-16, Phase 5 Schritt 3e)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 65 | 2026-12-16 | `skin-text.md` §6 v0.6, Testfall 15 | (a) Vergrößert `Blur` den Block ebenfalls (die Tinte des Schattens wird um Blur breiter)? (b) „Waagerecht sinngemäß, bei linksbündigem Text ohne Wirkung“: Heißt das, dass linksbündiger Text auch mit `mzLeft`/`mzClient` an der linken Kante bleibt, mittiger und rechtsbündiger aber mit dem Block ausgerichtet wird? (c) Gilt die Blockausrichtung auch für `AlignmentVertical` oben und unten (Text um die obere Erweiterung tiefer bzw. um die untere höher)? | (a) Nein, nur `Size` in Richtung des Versatzes (`mzClient`: ringsum). (b) Ja: Linksbündig bleibt der Stift an der linken Kante. Mittig: Blockkante links = abgerundet((Breite − Blockbreite) / 2), Text um die linke Erweiterung rechts davon. Rechtsbündig: Text endet um die rechte Erweiterung vor der rechten Kante. (c) Ja: oben liegt die Blockoberkante an der Kante, unten die Blockunterkante (abgerundet wie bisher). |
+
+### Antworten des Spec-Teams zu 65 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 65 | Die Übergangslösungen (a) bis (c) gelten. Zu (a): Blur ist noch nicht beobachtet; bleibt [UNBESTÄTIGT]. Bildvergleich nach 3e: JAMTEST-Text1 hat alle Zeilen in Ordnung, JAMTEST-Text2 alle bis auf Zeile 9 (fett ohne Schriftnamen, offener Punkt aus §6). |
+
+## Rückfragen zu `skin-layout.md` v0.13 / `skin-image-formats.md` v1.7 (2026-12-16, Phase 5 Schritt 3f)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 66 | 2026-12-16 | `skin-layout.md` §7.12 v0.13, Testfall 27; `skin-image-formats.md` §3 v1.7/v1.8, Testfälle 12–13 | (a) Gilt „keine Untergrenze“ für beide Richtungen (Breite und Höhe) und bleibt `SizeMaximal` des Dock-Bereichs eine Obergrenze? (b) Was gilt, wenn das eingebettete Formular nicht geladen werden kann (z. B. Zyklus)? (c) Streckmodus 2 mit Kachelbereichen (Bit 2 oder D nach v1.6): mittig in den Bereichen oder ebenfalls wie Streckmodus 0? (d) v1.8 kürzt die Ränder im Bild. Was gilt, wenn das Zielrechteck schmaler ist als die gekürzten Ränder? | (a) Beide Richtungen; `SizeMaximal` gilt weiter. (b) Dann ist kein Formular eingebettet, und `SizeMinimal` gilt wie bei jedem Hintergrundobjekt. (c) Unverändert: Die Bereiche werden mit Streckmodus 2 behandelt wie bisher (mittig); nur 9-Slice mit Rändern A wird gestreckt. (d) v1.8: Bei einem Ziel, das kleiner als die (gekürzten) Ränder ist, werden die Ränder im Ziel wie bisher anteilig gekürzt (ohne Mittelspalte). |
+
+### Antworten des Spec-Teams zu 66 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 66 | (a), (b) und (d): Die Übergangslösungen gelten. (c) ist durch skin-image-formats.md v1.9 überholt: v1.7 war falsch und ist ersetzt; Streckmodus 2 bleibt auch mit Rändern A mittig. Neu: Einzelbilder mit lauter gleichen Zeilen bzw. Spalten füllen die ganze Höhe bzw. Breite. |
+
+## Rückfragen zu `skin-image-formats.md` v1.9 (2026-12-16, Phase 5 Schritt 3g)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 67 | 2026-12-16 | `skin-image-formats.md` §3 v1.9, Testfall 12 | (a) Gilt ein Einzelbild mit nur einer Zeile (Spalte) als „lauter gleiche Zeilen (Spalten)“? Mit Streckmodus 2 füllte es dann die ganze Höhe (Breite) statt mittig zu stehen. (b) Gilt die Regel auch bei Tile Areas (Bit 2 oder D nach v1.6)? (c) Sind Zeilen und Spalten zugleich gleich, gilt §4.5 (Farbfläche). Ist es richtig, dass bei Zeilen- und Spaltengleichheit in nur einer Richtung zuerst die Zeilen geprüft werden? (d) Streckmodus 2 mit Rändern A: Wird das ganze Einzelbild mittig gezeichnet (Ränder ohne Wirkung) oder 9-Slice mit mittiger Mitte? | (a) Ja: Ein Einzelbild mit einer Zeile (Spalte) füllt die ganze Höhe (Breite). (b) Ja, die Bereiche wirken dann nur in der anderen Richtung. (c) Ja; der andere Fall ist dann die Farbfläche nach §4.5. (d) Das ganze Einzelbild mittig wie ohne Ränder (Testfall 12); die Ränder wirken mit Streckmodus 2 nicht. |
+
+### Antworten des Spec-Teams zu 67 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 67 | Die Übergangslösungen (a) bis (d) gelten. Zu (a): Ein Bild mit nur einer Zeile ist im Katalog häufig (z. B. 10×1 als Leistenhintergrund); dass es füllt, passt zu den Beobachtungen [UNBESTÄTIGT bei Streckmodus 2]. Bildvergleich nach 3g: Bliss 4K wieder 0,522 %; 12 von 15 Katalog-Skins unter 0,5 %. |
+
+## Rückfragen zu `skin-data-providers.md` v0.9/v0.10 (2026-12-16, Phase 5 Schritt 3h)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 68 | 2026-12-16 | `skin-data-providers.md` §10 v0.9/v0.10, Testfälle 6 und 7 | (a) Vorrang von `DisplayValue` vor `Caption`: Was gilt, wenn der gebundene Wert leer ist? (b) Zeigen auch andere Klassen (`TextDisplay`, `Label` …) einen gebundenen `DisplayValue`? (c) Welchen Zahlenwert hat `GroupingPresets`, wenn es an `Visibility` oder `State` gebunden ist? (d) Für welche Klassen gilt `Viewport` = 0 (nur `TabControl` oder auch `PlaylistTabs`, wie bei Rückfrage 54)? (e) Hängt der Text `No grouping` von der Sprache des Skins ab (`@Lng`, Sprachdateien)? | (a) Ein gebundener, angebotener `DisplayValue` hat immer Vorrang; ist er leer, zeigt der Knopf keinen Text. Ohne angebotene Quelle gilt `Caption`. (b) Nein, vorerst nur `Button`. (c) Als Text `No grouping`: wahr (nicht leer), als Zahl 0. (d) `TabControl` und `PlaylistTabs`. (e) Nein, immer `No grouping`. |
+
+### Antworten des Spec-Teams zu 68 (2026-12-16)
+
+| # | Antwort |
+|---|---|
+| 68 | Die Übergangslösungen (a) bis (d) gelten. (e) gilt mit dem Zusatz: In AIMP ist der Text vermutlich übersetzt; beobachtet ist nur `english` [UNBESTÄTIGT]. Bildvergleich nach 3h: Bliss 4K 0,175 %, WMP11Beta 0,271 %, JAMTEST-Actions 0,000 %. Damit liegen 14 von 15 Katalog-Skins unter 0,5 %, alle außer M5 (Skript-VM). |
+
+## Rückfragen zu `skin-text.md` v0.7 §1.2 (2026-12-16, Phase 5 Schritt 3i)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 69 | 2026-12-16 | `skin-text.md` §1.2 v0.7, Testfall 16; `skin-templates.md` §4 | (a) Was ist die Quelle `Playlist` in `Playlist.Count`/`Duration`/`Size`: ein Objektname, eine Klasse oder ein Provider? (b) `%time` mit Schalter `Z`: Welche Teile bleiben mindestens stehen, wenn nicht `HMS` angefordert ist (z. B. `DHMS`, `HM`)? (c) Was ergeben andere Makros (Titelmakros wie `%T`, Funktionsmakros wie `%IF`) in einer gebundenen Vorlage, deren Quelle einen Wert liefert? (d) Wirkt ein `Expression` am Binding auf `DisplayValue`? (e) `DisplayValue` an einen Provider des Skins (z. B. `LogicalOperatorCounter`): Welcher Text? | (a) Quellenname `Playlist` oder ein Objekt der Klasse `Playlist`. (b) Führende Teile mit 0 entfallen, mindestens die letzten zwei angeforderten Teile ohne Millisekunden bleiben; der erste hat keine führende Null. (c) Leer (nur `%v` und `%time` werden eingesetzt; der wörtliche Text bleibt). Ein Makro ohne schließende Klammer bleibt wörtlich. (d) Nein, vorerst nicht ausgewertet. (e) Keiner: Die Anzeige bleibt leer (nur die Ruhewerte aus §1.2 sind angeboten). `@Lng:N;` in der Vorlage wird vor dem Einsetzen ersetzt. |
+
+### Antworten des Spec-Teams zu 69 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 69 | (a) Ja: `Playlist` ist das Playlist-Element des Formulars (über `control link="Playlist"` bzw. Klasse `Playlist`). (b) bis (e): Die Übergangslösungen gelten; (c) wird mit den Titelmakros für die Wiedergabe später festgelegt, im Ruhezustand liefert die Dateiinfo ohnehin keinen Wert. |
+
+## Rückfragen zu `skin-text.md` v0.8 und `skin-data-providers.md` v0.11 (2026-12-17, Phase 5 Schritt 3j)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 70 | 2026-12-17 | `skin-text.md` §5.1 v0.8, Testfall 17 | (a) Welche ganzzahlige ppem gilt für Textmaß/Hinting bei positiver `Height`? §6 rundet die Geviertgröße für die Strike-Wahl ab (Höhe 12 → em 9,94 → 9), §5.1 nennt für Höhe 12 „ppem 10“. Mit unserem Interpreter (`skrifa`, FreeType-v40-artig) ergibt „00:00:00“ fett bei ppem 9 gehintet 6·6 + 2·3 = 42 (wie in §5.1), bei ppem 10 aber 6·6 + 2·4 = 44 (M 47). (b) Was gilt, wenn eine Schrift sich nicht hinten lässt (kein `glyf`, Fehler im Programm) oder eine Glyphe keine Outline hat? (c) Wirkt der Beschnitt auf [Stift, Stift + M) auch auf den Schatten, Unter- und Durchstreichung und synthetisch fette Zeichen? (d) Button `MENU` (Testfall 3): Mit Ausrichtung nach M liegt die Tintenmitte 2 links von 51,5 – bleibt Testfall 3 mit ±1, oder gilt dort ±2? | (a) ppem = abgerundete Geviertgröße, wie bei der Strike-Wahl (§6); damit stimmen die Werte aus §5.1 und Testfall 17 (M = 45). (b) Dann gilt je Glyphe der gerundete lineare Vorschub aus `hmtx`; k wie sonst. (c) Ja für Zeichen, Linien und fette Verbreiterung; der Schatten entsteht aus der beschnittenen Abdeckung und wird danach nur aufs Textrechteck beschnitten. (d) Testfall 3 im Test auf „Stift nach M“ umgestellt, Tintenmitte ±2,5. |
+| 71 | 2026-12-17 | `skin-data-providers.md` §10 v0.11, Testfall 8; `skin-text.md` §6 (Textur mit 2 Einzelbildern); `skin-layout.md` Testfall 15 | (a) Prüffall WMP11 `TextDisplay101`: Die Verfügbarkeit war bei uns schon vorher „verfügbar“ (`X.ActivePage` ist keine Aktion). Weiß kam von der Regel in `skin-text.md` §6 „Bild 2 ist eine Abdeckung über dem Text (Glas)“: Wir zeichneten Bild 1 (weiß) über das Element. Gilt die Glas-Regel überhaupt (laut Hilfe, unbeobachtet) oder nie? (b) `skin-layout.md` Testfall 15 bindet `X.ScrollDown` → `Action` (SourcePin ≠ `Action`) und erwartet „nicht verfügbar“. Das widerspricht §10 v0.11 wörtlich. Ist gemeint: Pins, die selbst Aktionen eines Skin-Objekts sind (`ScrollUp`/`ScrollDown`), zählen weiter, Wert-Pins (`ActivePage`, `acPlayerRepeat.State` …) nicht? | (a) Die Abdeckung mit Bild 2 entfällt; eine TextDisplay mit 2 Einzelbildern zeichnet nur Bild 1 (Index 0) als Hintergrund. (b) Ja: Ein Binding auf `Action` macht nur unverfügbar, wenn `SourcePin` = `Action` ist oder die Quelle ein Skin-Objekt ist, dessen Klasse den Pin als nicht verfügbare Aktion führt; Wert-Pins eingebauter Quellen lassen das Element verfügbar. |
+
+### Antworten des Spec-Teams zu 70 und 71 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 70 | (a) Für das **Textmaß** gilt ppem = em auf ganze Pixel **gerundet** (Höhe 12 → em 9,94 → ppem 10); die Wahl des Bitmap-Strikes nach §6 bleibt davon unberührt. Beleg: „HHxgp\|AW“ fett Höhe 12 misst 60 = 57 + 3 (ppem 10); bei ppem 9 wären es 51 + 3 = 54. Referenzwerte (FreeType 2.12, `FT_LOAD_NO_BITMAP`, Tahoma Bold) je Glyphe, ganze Pixel: ppem 9: `0`=6 `:`=3 `H`=7 `x`=5 `g`=5 `p`=6 `\|`=6 `A`=6 `W`=9; ppem 10: `0`=6 `:`=3 `H`=8 `x`=6 `g`=6 `p`=6 `\|`=6 `A`=7 `W`=10. Je Glyphe auf ganze Pixel runden, dann summieren. Liefert das Hinting abweichende Werte (z. B. 44 statt 42 für „00:00:00“ bei ppem 10), ist die Hinting-Einstellung anzupassen, bis diese Werte stimmen. (b), (c): Übergangslösungen gelten. (d) Nein, Testfall 3 gilt mit der neuen Regel; ±2,5 ist in Ordnung, der Bildvergleich entscheidet. |
+| 71 | (a) Übergangslösung gilt: nur Einzelbild 0, kein Glas-Overlay im Ruhezustand (beobachtet WMP11 `TextDisplay101`). (b) Übergangslösung gilt. |
+
+## Rückfragen zum Nachtrag 3j (Textmaß, Antwort 70) (2026-12-17)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 72 | 2026-12-17 | `skin-text.md` §5.1 v0.8, Antwort 70; Testfall 3 | (a) Die Referenzwerte aus Antwort 70 trifft nur die Engine-Wahl von FreeType mit Standard-Ladeflags: Tahoma aus `fonts-wine` hat keine Glyph-Instruktionen (kein `fpgm`/`prep`, maxSizeOfInstructions 0), FreeType nimmt dann den **Autohinter** (Ziel normal). Der reine TrueType-Interpreter liefert nur den gerundeten linearen Vorschub (`:` ppem 10 → 4, `g` ppem 9 → 6). Ist „Standard-Interpreter“ in §5.1 so gemeint (FreeType-Standardpfad inkl. Autohinter-Rückfall)? (b) Mit gerundeter ppem und Autohinter misst `MENU` (Tahoma −11, ppem 11) M = 30 + 3 = 33; die Tintenmitte liegt in Testfall 3 bei 48,5, also 3 links von 51,5 (nicht ±2,5). Passt das zum Bildvergleich? | (a) Ja: `skrifa` mit `Engine::AutoFallback`, Ziel „glatt, normal“; alle Referenzwerte aus Antwort 70 (ppem 9 und 10) und §5.1 (Tahoma ppem 12 „i“ 3, „W“ 11) stimmen. (b) Testfall 3 prüft den Stift nach M (35) und die Tintenmitte mit ±3. |
+
+### Antworten des Spec-Teams zu 72 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 72 | (a) Ja, gemeint ist der Standardweg von FreeType einschließlich des Wechsels zum automatischen Hinter bei Schriften ohne Hinting-Programme; deine Wahl `AutoFallback` mit Ziel Normal gilt. (b) Ja, ±3 ist in Ordnung. |
+
+## Rückfragen zu `skin-text.md` v0.9 (2026-12-17, Phase 5 Schritt 3k)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 73 | 2026-12-17 | `skin-text.md` §4/§5.1/§6 v0.9; `skin-text.md` §1.2 v0.8 mit `skin-migration.md` §4.6 (BUG-005) | (a) Gilt die ppem-Regel aus §4 auch für die Wahl der Glättung nach `gasp` (bisher em gerundet)? Für Tahoma Height 9…24 ergeben beide dieselbe Größe, für andere Schriften nicht unbedingt. (b) Schatten mit `mzClient` (ringsum) oder Size > 1: Ist die Blockbreite M + Erweiterung links + Erweiterung rechts (wie bei der Ausrichtung nach v0.6) und wird auch links beschnitten? (c) Ein umgewandelter ACS3-Skin, als ACS5-Datei gespeichert und neu geladen, trägt nur noch `CompatibilityMode` 2, nicht das Ursprungsformat. Soll `CompatibilityMode` 2 (oder 1) in einem ACS5-Skin ebenfalls als „ACS3“ für `prvSleepTime.Time` gelten? (d) Nach der Umwandlung heißt die Quelle `prvScheduler.Time`. Zeigt ein **nativer** ACS5-Skin mit `prvScheduler.Time` → `DisplayValue` ebenfalls leer (wie `prvSleepTime.Time`)? | (a) Nein, `gasp` bleibt bei gerundetem em. (b) Ja: Block [Stift − links, Stift + M + rechts), Text und Schatten werden darauf beschnitten. (c) Nein: nur das beim Laden bekannte Ursprungsformat (`Skin::source_format`) bzw. das Containerformat zählt. (d) Ja, leer; `00:00:00` nur bei ACS3-Ursprung (für beide Quellnamen). |
+
+### Antworten des Spec-Teams zu 73 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 73 | (a) Übergangslösung gilt. (b) Ja. (c) Entfällt mit (d). (d) **Nein:** `prvScheduler.Time` zeigt auch in nativem ACS5 `00:00:00` (`JAMTEST-TS`, Zeile 6). Die Formatabhängigkeit entfällt (skin-text v0.10 §1.2): `prvScheduler.Time` → `00:00:00` immer, `prvSleepTime.Time` → leer. `source_format` darf bleiben, wird dafür aber nicht mehr gebraucht. |
+
+## Rückfragen zu `skin-data-providers.md` v0.12 §9.1 und `skin-script-runtime.md` v0.2 §2.1 (2026-12-17, Phase 5 Schritt 3m)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 74 | 2026-12-17 | `skin-data-providers.md` §9.1 v0.12, Testfall 9; `skin-script-runtime.md` §2.1 v0.2 | (a) `ScriptableOperatorCounter` mit Binding auf `Position`: Wird der Quellwert modulo `Module` genommen (wie `PositionDefault`) oder unverändert durchgereicht? (b) Ein Eingang ist gebunden, die Quelle wird aber nicht angeboten (oder liegt in einem Zyklus): gilt er als 0 bzw. leer, oder liefert der Operator keinen Wert? (c) `%TextValueN` an einer Textquelle (z. B. `prvEqualizer.Preset`, `Playlist.Count`): Liefert der Eingang den Ruhetext aus `skin-text.md` §1.2? Und zeigt eine TextDisplay mit `DisplayValue` an `<Concatenator>.Result` dessen Text? (d) Formularskript: gilt nur die Skriptressource mit dem Namen des Formulars (ohne Endung), und auch für andere Formulare als `AIMPMainForm`? (e) Commutator ohne oder mit fehlerhafter `Expression`: Ergebnis 0 oder `Value1`? (f) Pins anderer Namen an Operatoren (z. B. `<Commutator>.Value1` als Quelle, `<Timer>.Result`): angeboten? | (a) Modulo `Module` (wie §9). (b) Kein Wert: der Operator gilt als „nicht angeboten“, das gebundene Objekt bleibt nach §7.2 sichtbar; ein unbelegter Eingang ist 0 bzw. leerer Text. (c) Ja, Ruhetexte gehen als Text in die Eingänge; eine gebundene Textanzeige zeigt den Ausgang des Providers (Zahl dezimal). (d) Skriptressource mit dem Namen des geladenen Formulars, für jedes Formular; gemeldet, nicht ausgeführt. (e) 0 mit Warnung beim Laden. (f) Nein, nur `Position`, `Result`, `Data`. |
+
+### Antworten des Spec-Teams zu 74 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 74 | (a)–(f): Die Übergangslösungen gelten. Zu (d): beobachtet ist nur das Hauptformular; für andere Formulare gilt die Übergangslösung. M5 geprüft: von 17,9 % auf 2,275 %; übrig sind nur Quellen von Element-Pins, die noch fehlen (`SearchEdit.Cancel`/`.Focused`, `MLTable.GroupMode`, `<Container>.Visibility` in Formularen `ml`/`playlistframe`, `acPlayerRadioCapture.State`). |
+
+## Rückfragen zu `skin-script.md` und `skin-script-runtime.md` v0.3 (2026-12-17, Phase 5 Schritt 3n)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 75 | 2026-12-17 | `skin-script.md` §2 (Anweisungen) | Knotennamen und Aufbau für nicht beobachtete Anweisungen: `while`, `repeat … until`, `for … downto`, `case … else`, `try … except`? | Angenommen: `whilestmt` (expr, Anweisung); `repeatstmt` (Anweisungen…, expr als letztes Kind); `forstmt` mit Attribut `text="downto"`; `casestmt` mit `elsestmt` als letztem Kind (wie bei `ifstmt`). `try … except` wird nicht gelesen (Fehler „unbekannter Knotentyp“). Alles [UNBESTÄTIGT] markiert; der eigene Test-Schreiber erzeugt diese Formen. |
+| 76 | 2026-12-17 | `skin-script-runtime.md` §4.4 (`Format`, Array-Literale) | Wie steht ein Array-Literal `[a, b]` im Syntaxbaum (Knotenname, z. B. `set` im Ausdruck)? | Nicht unterstützt, solange der Knoten unbekannt ist. `Format` nimmt die Argumente nach der Formatzeile einzeln (`Format('%d-%s', 5, 'a')`) oder ein Feld-Wert; ein Skript mit Array-Literal bricht beim Lesen mit Fehler ab. |
+| 77 | 2026-12-17 | `skin-script-runtime.md` §3.1 (`Get`/`Set`) | (a) `Set('Width'/'Height')` an einem Hintergrundobjekt (`item`): feste Größe, Mindestgröße oder nur Textur-/Vorgabegröße? (b) `Get('Width')`: berechnete Größe oder Eigenschaftswert? (c) `Set('Position')` an einem Zähler mit Binding auf `Position`: wird der Wert überschrieben, bis sich die Quelle ändert? (d) `Get`/`Set` von `PositionDefault` nach dem Laden. | (a) Steuerelement: Größe im `PlaceInfo`; Hintergrundobjekt: `SizeMinimal` und `SizeMaximal` der Achse auf den Wert (feste Größe). (b) Berechnetes Rechteck des letzten Layouts. (c) Die Position wird gespeichert, der Ausgang folgt aber weiter der Quelle (Binding hat Vorrang). (d) `Set('PositionDefault')` setzt die Position wie `Set('Position')`; `Get('PositionDefault')` liefert `nil`. |
+| 78 | 2026-12-17 | `skin-script-runtime.md` §4.1 (`FindObject`) | Welche Namen findet `FindObject` außer Elementen und Providern: Formulare, eingebaute Quellen (`prv…`), Aktionen (`ac…`)? Vorrang bei gleichem Namen? Was bewirkt `Execute` an einer Aktion im Ruhezustand? | Reihenfolge: Provider des Skins, Elemente des Formulars, Formulare, dann Namen mit Präfix `ac`/`prv` als Aktion bzw. Quelle (`Get` liefert deren Pin-Wert); sonst `nil`. `Execute` an Aktionen wird protokolliert, ohne Wirkung. |
+| 79 | 2026-12-17 | `skin-script-runtime.md` §1, §4.4, §4.6 | (a) Variant-Semantik bei gemischten Operanden: `'3' + 4` = 7 oder `'34'`? `nil + 'x'`? (b) `DateToStr`/`TimeToStr`/`StrToDate` „nach Systemformat“: welches Format gilt für JamPlayer? (c) Wertebereich von Alpha bei `HSLToColorA`/`ColorToHSLA` (0…255 oder 0.0…1.0)? (d) Zeitzone von `Now`/`Date`/`Time`. | (a) Text, der eine Zahl ist, rechnet numerisch (`'3' + 4` = 7), sonst Verkettung; `nil` gilt als 0 bzw. leerer Text. Vergleiche: Zahl mit Zahl-Text numerisch, sonst Text. (b) ISO: `yyyy-mm-dd`, `hh:nn:ss`; `StrToDate` liest zusätzlich `dd.mm.yyyy`. (c) 0…255 als Ganzzahl. (d) UTC (Systemzeit ohne Zeitzone), Lokalzeit folgt mit der Laufzeitumgebung. |
+| 80 | 2026-12-17 | `skin-script-runtime.md` §2.1, §5 | (a) Eine Endlosschleife im Skript: Abbruch nach wie vielen Schritten, mit Meldung? (b) Wiederholt sich nach einem Skript, das Bindings ändert, die Zähler-Auswertung (neue Positionswechsel in derselben Runde)? (c) Wird ein Laufzeitfehler im Formularskript beim nächsten Laden erneut gemeldet? | (a) 1 000 000 Schritte (Anweisungen, Schleifendurchläufe, Aufrufe) bzw. Aufruftiefe 200, dann Laufzeitfehler mit Warnung. (b) Ja, höchstens 8 Runden je Layout; danach Layout neu. (c) Ja, jede Meldung einmal je geladenem Formular (Warnung und Skriptprotokoll). |
+
+### Antworten des Spec-Teams zu 75–80 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 75 | Übergangslösung gilt [UNBESTÄTIGT]. Die Knotennamen werden später mit Skripten bestimmt, die mit dem Skin Editor übersetzt und als Daten gelesen werden. |
+| 76 | Übergangslösung gilt, bis der Knoten beobachtet ist (wie 75). |
+| 77 | Übergangslösungen gelten. |
+| 78 | **Ergänzung:** Bei gleichem Namen liefert `FindObject` das Element vor dem Provider; dasselbe gilt für Binding-Quellen (runtime v0.4 §2.1, beobachtet). Sonst gilt die Übergangslösung. |
+| 79 | Übergangslösungen gelten; `'3' + 4` = 7 entspricht der Variant-Konvention. Datumsformat ISO bleibt [UNBESTÄTIGT]. |
+| 80 | Übergangslösungen gelten. |
+
+## Rückfragen zu `skin-script-runtime.md` v0.4 (2026-12-17, Phase 5 Schritt 3o)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 81 | 2026-12-17 | `skin-script-runtime.md` §2, §2.1; `skin-object-model.md` §7 (Ereignisse) | (a) Wie heißen die Eigenschaften für Maus-Ereignisse (`OnMouseDown`/`OnMouseUp`?), und welche Ereignisse gibt es je Elementklasse? (b) Nennt `OnClick` eine Skriptressource, einen `ScriptableEventHandler` oder beides? (c) Was sind `Sender`, `Arguments` und `Self` bei `OnClick` (Arguments `nil`?)? (d) Name der mittleren Maustaste (`mbMiddle`?). | (a) `On<Ereignis>`: `OnClick`, `OnMouseDown`, `OnMouseUp`; jede Klasse. (b) Zuerst Skriptressource dieses Namens, sonst `ScriptableEventHandler`; sonst Fehler. (c) `Sender` = `Self` = Element, `Arguments` bei `OnClick` `nil`, bei Mausereignissen `X`, `Y`, `Button`. (d) `mbMiddle`. API: `Form::fire_event`, `click`, `mouse_down`, `mouse_up`. |
+| 82 | 2026-12-17 | `skin-script-runtime.md` §3.1, §3.2 | (a) `Get('Bindings')` an Providern: liefert es die Eingänge (`Value1`, `Position` …)? (b) Gilt eine geänderte Verknüpfung (`LinkAdd`, `Set('Source')`) sofort oder erst nach `EndUpdate`? (c) Bleibt ein `TASEBindingLink` nach `Set('TargetPin', …)` gültig? | (a) Nicht unterstützt (Laufzeitfehler); nur Elemente. (b) Sofort, innerhalb von `BeginUpdate`/`EndUpdate` erst am Ende. (c) Der Verweis gilt über den Eingangsnamen; nach Umbenennen findet er die Verknüpfung nicht mehr (Laufzeitfehler „gelöscht“). |
+| 83 | 2026-12-17 | `skin-script-runtime.md` (Formulare), `skin-layout.md` §7.12 | (a) Was bewirkt `Undock`/`Dock` genau: eigenes Fenster, in welchen Dock-Bereich (bei mehreren), mit Argumenten? (b) `Undock` am eingebetteten Formular selbst (z. B. aus dessen Formularskript)? (c) `<Formular>.Visible` eines abgedockten Formulars. (d) `Set('Docked', …)` gleichbedeutend mit `Dock`/`Undock`? | (a) `Undock` löst das Formular aus seinem Dock-Bereich (Bereich leer, Wunschgröße wieder `SizeMinimal`, `Docked` = 0); `Dock` bettet ein vorher abgedocktes Formular in seinen früheren Bereich ein; Argumente werden ignoriert; ein eigenes Fenster öffnet die Engine nicht (Sache der Anwendung, `Form::undocked_form_names`). (b) Nur das Formular, das den Dock-Bereich enthält, kann ab- und andocken; sonst protokolliert ohne Wirkung. (c) Wert aus dem Ruhezustand (Tabelle). (d) Ja. |
+| 84 | 2026-12-17 | `skin-script-runtime.md` §4.1, offene Punkte Nr. 5 | (a) Welcher Skinname bestimmt die Datei (Name im Info-Block, Dateiname)? (b) Schlüssel mit oder ohne Beachtung der Groß-/Kleinschreibung? (c) Schreibzeitpunkt (jedes `ConfigSet` oder beim Beenden)? | (a) Name aus dem Info-Block; ohne Namen nur im Speicher (Anwendung kann mit `Form::set_config_path` setzen). Ungültige Zeichen → `_`. (b) Mit Beachtung. (c) Bei jedem `ConfigSet`. Format: `[Config]`, `Schlüssel=Typ:Wert` (b/i/f/s), `\xHH` für `\`, `=`, `[` und Steuerzeichen. |
+| 85 | 2026-12-17 | `skin-script-runtime.md` §3.1 (`BeginUpdate`/`EndUpdate`) | (a) Wirkt `BeginUpdate` nur auf das Objekt oder auf alle Änderungen? (b) Was geschieht ohne passendes `EndUpdate` am Ende des Skripts? | (a) Auf alle Änderungen des Skriptaufrufs (eine Zählung je Aufruf, verschachtelbar). (b) Neuberechnung am Ende des Aufrufs. Ohne `BeginUpdate` wird nach jedem `Set` neu berechnet (Bindings, Layout des Formulars), damit `Get` den neuen Stand liefert. |
+| 86 | 2026-12-17 | `skin-layout.md` §7.10, `skin-script-runtime.md` §2 | Klick auf ein Element mit `OnClick` und `Action`-Binding: laufen beide, in welcher Reihenfolge? Wird eine nicht verfügbare Aktion ausgeführt? | Erst `OnClick`, dann die Aktion; nicht verfügbare Aktionen (`available` = false) werden nicht ausgeführt. Aktionen gehen an `ActionHandler` (Form::set_action_handler) und ins Skriptprotokoll. |
+| 87 | 2026-12-17 | `skin-script-runtime.md` v0.4 §2.1 (Namensauflösung) | Verdeckt auch ein gleichnamiges Element eines **anderen** Formulars (§7.9) oder ein Formularname einen Provider? Gilt der Vorrang auch für Provider-Eingänge, die auf einen gleichnamigen Provider zeigen? | Nur Elemente des eigenen Formulars verdecken Provider, auch bei Provider-Eingängen. Formularnamen und Elemente anderer Formulare kommen nach den Providern. |
+
+### Antworten des Spec-Teams zu 81–87 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 81–87 | Die Übergangslösungen gelten [UNBESTÄTIGT]. Ereignisse nach Benutzereingaben werden beobachtet, sobald die Bedienung (Phase 6) ansteht; bis dahin bleibt dein Stand. Zu 87: nur Elemente des eigenen Formulars, wie umgesetzt. |
+
+## Rückfragen zu `skin-list-controls.md` v0.1 und `skin-text.md` v0.11 (2026-12-17, Phase 5 Schritt 3p)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 88 | 2026-12-17 | `skin-list-controls.md` §1.4; Katalog `TabControl` | `FillTheWidth` steht nicht im Katalog. Ist es `TabsOptions.FillTheWidth` oder eine Element-Eigenschaft? Und wohin geht der Rest bei Breite / Anzahl mit Rest? | `TabsOptions.FillTheWidth`. Rest je 1 Pixel an die letzten Karten (§1.4 [UNBESTÄTIGT]). Mit `FillTheWidth` und `AutoSize` gilt `FillTheWidth` (Breite) und fh (Höhe). |
+| 89 | 2026-12-17 | `skin-list-controls.md` §1.5 (Kürzung) | Wird ein Leerzeichen am Ende des Präfixes vor "..." entfernt (`Local ...` oder `Local...`)? | Nicht entfernt: Präfix zeichenweise, wie es ist. |
+| 90 | 2026-12-17 | `skin-list-controls.md` §1.1 | (a) Welche Karte ist aktiv, wenn `ActivePlaylistName` sich ändert? Gilt im Ruhezustand immer die erste? (b) Mehrere Bindings auf `Action`, oder ein Binding auf eine andere Quelle (z. B. Klasse `PlaylistTabs`)? (c) Senkrecht: gilt `AutoSizeMaxWidth` oder die Kürzung nach M? | (a) Immer Karte 0. (b) Das letzte Binding auf `Action` mit bekannter Quelle (`prvPlaylistManager.Action`, `prvMusicLibraryManager.DataSources`); sonst keine Karten (nur der Hintergrund). (c) Senkrecht Breite = Fläche (AutoSize) bzw. fw; Kürzung nach der Breite des Textrechtecks wie waagerecht. |
+| 91 | 2026-12-17 | `skin-list-controls.md` §2.1, §2.2 | (a) Wird `Color` auch gezeichnet, wenn `Skin` gesetzt ist, das Bild aber fehlt? (b) Was gilt, wenn die Schriftfarbe selbst Alpha 0 hat (Hinweistext unsichtbar)? (c) `HintTextColor` als einfacher Wert (`value="…"`) statt geschachtelt? | (a) Nein: mit gesetztem `Skin` nie `Color`. (b) Unsichtbar (Alpha als Deckkraft). (c) Beide Formen werden gelesen (wie andere Farbeigenschaften). |
+| 92 | 2026-12-17 | `skin-list-controls.md` §1.3, Offene Punkte | `AutoAlignTabs`, `SkinFillMode`: im Ruhezustand ohne Wirkung? Gilt die Färbung (`Skin` mit Farbton) auch für die Registertextur? | Beide ignoriert. Färbung wie bei anderen Texturen angewendet. |
+| 93 | 2026-12-17 | `skin-list-controls.md` §4 | Reihenfolge der Texte eines Elements in `--dump-rects`? | Zeichenreihenfolge der Karten (übrige nach `ZOrderSorting`, aktive zuletzt); `SearchEdit` mit einem Text. |
+
+### Antworten des Spec-Teams zu 88–93 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 88 | Ja, `TabsOptions.FillTheWidth`. Rest und Kombination mit AutoSize wie umgesetzt [UNBESTÄTIGT]. |
+| 89 | Offen; bleibt wie umgesetzt (nicht entfernen) [UNBESTÄTIGT]. |
+| 90 | Wie umgesetzt. |
+| 91 | (a) **Nein, korrigiert in `skin-list-controls.md` v0.2 §2.1:** `Color` (Alpha > 0) wird immer zuerst gezeichnet, die Textur darüber. Beobachtet an Bliss 4K, wo Einzelbild 0 der Textur ganz durchsichtig ist und das Feld aus `Color` kommt. (b), (c) wie umgesetzt. |
+| 92 | Wie umgesetzt. |
+| 93 | Wie umgesetzt. |
+
+
+## Rückfragen zu `skin-layout.md` v0.14 und `skin-image-formats.md` v1.10 (2026-12-17, Phase 5 Schritt 3q)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 94 | 2026-12-17 | `skin-layout.md` v0.14 §2.2 Schritt 4 | Gilt „nur in der Richtung der Ausrichtung“ auch für `AllowResizeBy…` = False? Bekommt also ein `laTop`-Kind mit `AllowResizeByWidth` = False trotzdem die volle Breite? | Nein: quer zur Ausrichtung entfallen nur `SizeMinimal`/`SizeMaximal`; `AllowResizeBy…` = False hält dort weiter die Wunschgröße (bisheriges Verhalten). Der eigene Test `alignment_more` (engine.rs) erwartete für `laRight` mit `SizeMaximal` 0,20 die Höhe 20 und ist auf die volle Höhe 32 angepasst. |
+| 95 | 2026-12-17 | `skin-image-formats.md` v1.10 §4.1 | Gilt die Regel für überzählige Bytes auch für `bitz` (entpackter Strom länger als Breite·Höhe·4 oder Bytes nach dem zlib-Strom)? Und soll das Neuschreiben die überzähligen Bytes erhalten (bytegleich)? | `bitz` bleibt streng (Fehler wie bisher). Überzählige `bits`-Bytes werden verworfen; Neuschreiben ist für solche Bilder nicht bytegleich. |
+
+### Antworten des Spec-Teams zu 94–95 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 94 | Wie umgesetzt [UNBESTÄTIGT]. |
+| 95 | Wie umgesetzt; bytegleiches Neuschreiben solcher (fehlerhaften) Bilder ist nicht nötig. |
+
+
+## Rückfragen zu `skin-layout.md` v0.15 und `skin-list-controls.md` v0.3/v0.4 (2026-12-17, Phase 5 Schritt 3r)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 96 | 2026-12-17 | `skin-list-controls.md` §3.1–§3.3 | Wo stehen die Listen-Eigenschaften genau: `Borders`, `GridLines`, `ParentBackground`, `Font`, `RowContentOffsets` auf Elementebene oder unter `Style`? Die Bildlaufleisten-Texturen unter `StyleScrollBox`? | Jede Eigenschaft wird zuerst auf Elementebene gesucht, dann unter `Style`, dann unter `StyleScrollBox`. |
+| 97 | 2026-12-17 | `skin-list-controls.md` §3.1 | Andere Werte von `Borders` und `GridLines` (z. B. Mengen wie `[tlglHorizontal,tlglVertical]`)? | `Borders`: Jeder vorhandene Wert, auch nicht leere, gilt wie "" (kein Rahmen). `GridLines`: Ist die Eigenschaft vorhanden, gilt waagerecht, wenn der Wert „horizontal“ enthält, und senkrecht, wenn er „vertical“ enthält (ohne Beachtung der Schreibweise). |
+| 98 | 2026-12-17 | `skin-list-controls.md` §3.3 | (a) Lage der Zelle „oben links im Index“ bei Abstand > 0: (Abstand, Abstand) oder (0, 0)? (b) Gilt die Darstellung mit Texturen, wenn nur eine der beiden Texturen gesetzt ist? (c) Ohne Texturen: Größen für andere Schriften und Farbe des `*`? | (a) (Abstand, Abstand). (b) Maßgeblich ist `AlphabeticIndexCell`; fehlt nur `AlphabeticIndex`, fehlt nur die Indexfläche. (c) Zelle h + 6 hoch, Breite 2 · Zellenhöhe + 1, Index Zellenhöhe + 8; Verlauf über Indexhöhe − 3 Zeilen; `*` in der Farbe von `AlphabeticIndexCellFontSelected` (sonst `AlphabeticIndexCellFont`, sonst Vorgabe). |
+| 99 | 2026-12-17 | `skin-list-controls.md` §3.2 | (a) Breite des Textbereichs im Spaltenkopf (zwischen 52 und 55 beobachtet)? (b) Kopf und Bildlaufleiste ohne Texturen: Kopf nur so hoch wie die Schrift, Bildlaufleiste entfällt? (c) Wird der Kopftext auf die Spalte oder auf den Textbereich beschnitten? | (a) Spaltenbreite − B links − B rechts − (Knopfbreite + 2, nur mit Filterknopf). (b) Ja: ohne `ColumnHeader` ist B = 0 und es wird keine Kopffläche gezeichnet; ohne `TextureButtonsHorz` gibt es keine Leiste, die Zeilen reichen bis unten. (c) Auf die Spalte (im Inhalt). |
+| 100 | 2026-12-17 | `skin-layout.md` v0.15 §4.1 | (a) Liegt ein eingedocktes Formular vor oder nach den übrigen Hintergrund-Kindern des Dock-Bereichs? (b) Hintergrund-Kinder eines Steuerelements? | (a) Davor, in beiden Durchgängen. Seine Hintergründe kommen in Durchgang 1, seine Steuerelemente in Durchgang 2, jeweils beschnitten auf den Dock-Bereich. (b) Kommt im Katalog nicht vor; sie werden direkt beim Steuerelement mit beiden Durchgängen gezeichnet. `--dump-rects` behält die Baumreihenfolge. |
+| 101 | 2026-12-17 | `skin-list-controls.md` §2.3 | Ist `<SearchEdit>.Text` ein Text (leer) oder eine Zahl? Gilt `Cancel` als nicht verfügbar auch für ein SearchEdit eines anderen Formulars? | Text, leer: als Zahl 0, als Wahrheitswert falsch. Pins nach Klasse, damit auch für Elemente anderer Formulare (§7.9). |
+
+### Antworten des Spec-Teams zu 96–101 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 96–101 | Übergangslösungen gelten [UNBESTÄTIGT]; Prüfung über den Bildvergleich der Katalog-Skins (Bliss 4K, M5). |
+
+## Rückfragen zu `skin-text.md` v0.13 §6 (2026-12-17, Phase 5 Schritt 3s)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 102 | 2026-12-17 | `skin-text.md` v0.13 §6, §5.1 | Welcher Vorschub gilt, wenn für eine Schrift kein gehinteter Vorschub ermittelt werden kann (Hinting schlägt fehl)? | Zeichnen: `hmtx`-Vorschub bei ppem, gerundet. Das Textmaß M behält seinen bisherigen Ersatz (`hmtx` bei em). |
+| 103 | 2026-12-17 | `skin-text.md` v0.13 §6 | Wird die Kontur auch senkrecht mit ppem skaliert, während Grundlinie und Zeilenbox bei em bleiben? | Ja: Die ganze Kontur wird mit ppem skaliert (waagerecht und senkrecht). Grundlinie, Zeilenbox, Unter- und Durchstreichen bleiben bei em. Eingebettete Bitmaps und künstlich fett (+1 je Zeichen, zusätzlich zum gehinteten Vorschub) bleiben wie bisher. |
+
+### Antworten des Spec-Teams zu 102–103 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 102 | Wie umgesetzt [UNBESTÄTIGT]. |
+| 103 | Wie umgesetzt: die ganze Kontur bei ppem [UNBESTÄTIGT]; Prüfung über den Bildvergleich. |
+
+## Rückfragen zu `skin-list-controls.md` v0.5 §3.5 (2026-12-17, Phase 5 Schritt 3t)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 104 | 2026-12-17 | `skin-list-controls.md` §3.5 | (a) Gilt für `Resources.Background` die Einfärbung (`ColorID`/`ColorMode`) wie bei anderen Texturen? (b) Werden weitere Einträge unter `Resources` (z. B. Farben für Einträge, Fokus) im Ruhezustand gebraucht? (c) Gilt `Resources` auch für `MLTable`/`MLGroupingTree`? | (a) Ja, wie jede Textur. Beschnitten wird auf das Elementrechteck. (b) Nein, nur `BackgroundColor` und `Background`. (c) Nein, dort gelten weiter §3.1–§3.3. |
+
+## Rückfragen zu `skin-list-controls.md` v0.6 (2026-12-17, Phase 5 Schritt 3u)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 105 | 2026-12-17 | `skin-list-controls.md` §3.1 v0.6; `skin-object-model-katalog.md` | Prüfung der übrigen Abstands-Eigenschaften:<br>- Der Katalog führt `TabsOptions.TextOffsets`/`TextOffsetsActive`, `TabsOffset`, `ContentOffsets`, `SkinThumbOffsets`, `MagnetRectOffsets`, `TextLabels.Offsets` und `Waveform.Offsets` durchweg als `liste4`. Eine Schreibweise mit Unterelementen ist dort nicht verzeichnet.<br>- `RowContentOffsets` (und die übrigen `Style`-Eigenschaften von MLTable/MLGroupingTree) fehlt im Katalog ganz.<br>Kommen Unterelemente auch bei anderen Abständen vor? Kann der Katalog die Listen-Eigenschaften (Lage, Typ) nachtragen (vgl. Rückfrage 96)? | Nur `RowContentOffsets` liest beide Formen (Unterelemente mit `All`, Wertliste); die übrigen Abstände bleiben Wertlisten. Der Leser `offsets4` (form/lists.rs) ist allgemein und kann bei Bedarf übernommen werden. |
+| 106 | 2026-12-17 | `skin-list-controls.md` §3.3 v0.6 | Grauwerte der Index-Leiste ohne Texturen bei anderer Indexhöhe (andere Schrift)? | Zeile 0 und die letzten beiden 255, davor 188, davor 232; die übrigen Zeilen wie beobachtet: 1–9 246, 10 243, ab 11 240. Bei Höhe 27 ergibt das genau die Tabelle. |
+
+### Antworten des Spec-Teams zu 104–106 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 104 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
+| 105 | Wie umgesetzt; der Katalog-Abgleich ist nicht nötig. |
+| 106 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-text.md` v0.14 und `skin-list-controls.md` v0.7/v0.8 (2026-12-17, Phase 5 Schritt 3v)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 107 | 2026-12-17 | `skin-text.md` v0.14 §4, §6 | Folgen auch Lage und Dicke von Unter- und Durchstreichung ppem, oder bleiben sie bei em? | Sie bleiben bei em (bisher). Zeilenbox, Aufstieg und Grundlinie folgen ppem. |
+| 108 | 2026-12-17 | `skin-list-controls.md` v0.8 §2.2 | (a) Bleibt ein Leerzeichen am Ende von p vor "..." stehen (wie Rückfrage 89 beim Reitertext)? (b) Wird bei `taCenter`/`taRightJustify` nach dem gekürzten Text ausgerichtet? | (a) Ja. Tahoma −11 in 47 Breite ergibt `Quick ...`. (b) Ja: Ausgerichtet wird nach M des gekürzten Texts, danach wird auf das Textrechteck beschnitten. |
+
+### Antworten des Spec-Teams zu 107–108 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 107 | Wie umgesetzt [UNBESTÄTIGT]. |
+| 108 | (a) und (b) wie umgesetzt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-layout.md` v0.16 §7.14 (2026-12-17, Phase 5 Schritt 3w)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 109 | 2026-12-17 | `skin-layout.md` §7.14, §2.3 | Zählt die Dicke der Teilerspur zur Wunsch- bzw. Mindestgröße des `LayoutSplitView`? | Nein: Die Wunschgröße bleibt wie beim einfachen Container. Die Spur nimmt dem `laClient`-Kind Platz, bis zu dessen Restgröße (nie negativ). |
+| 110 | 2026-12-17 | `skin-layout.md` §7.14 | (a) Liegt die Spur hinter den `AlignmentMargins` des Nicht-Client-Kinds und quer über das ganze Rechteck des SplitView, auch über Ränder? (b) Wird die Spur auf `ClipChildren` des SplitView beschnitten? (c) Unsichtbarer SplitView: keine Spur? | (a) Ja: direkt hinter dem Kind samt seinen Rändern, quer über das ganze Rechteck des SplitView. (b) Sie gehört zum SplitView selbst und wird wie sein Hintergrund nur auf den Beschnitt des Elternobjekts geschnitten. (c) Keine Spur, auch nicht in `--dump-rects`. |
+
+### Antworten des Spec-Teams zu 109–110 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 109 | Wie umgesetzt [UNBESTÄTIGT]. |
+| 110 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-text.md` v0.15 §2.2 (2026-12-17, Phase 5 Schritt 3x)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 111 | 2026-12-17 | `skin-text.md` v0.15 §2.2 | (a) Kursiv ohne Namen „wie fett“: heißt das Liberation Sans **Bold**, oder Liberation Sans mit dem verlangten Stil (kursiv → Liberation Sans Italic)? (b) Gilt die Regel auch, wenn der Name aus einem Verzeichniseintrag (`link`/`ID`) leer bleibt? (c) Was gilt, wenn Liberation Sans fehlt? | (a) Familie Liberation Sans mit dem verlangten Stil (fett → Bold, kursiv → Italic, beides → Bold Italic), Kontur geglättet. (b) Ja: maßgeblich ist der Name nach der Auflösung. (c) Normale Schriftsuche mit Ersatz für „Liberation Sans“ (§3); die Glättung bleibt erzwungen. |
+
+### Antworten des Spec-Teams zu 111 (2026-12-17)
+
+| # | Antwort |
+|---|---|
+| 111 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-text.md` v0.16 und `skin-resources.md` v0.2 (2026-12-18, Phase 5 Schritt 3y)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 112 | 2026-12-18 | `skin-resources.md` v0.2 §5 | Gilt die Regel „Verweis vom Element auf `TACLResourceFont` wird ignoriert“ auch für das Attribut `link` an der `Font`-Eigenschaft (statt Unterwert `ID`)? | Ja, `ID` und `link` werden gleich behandelt. |
+| 113 | 2026-12-18 | `skin-text.md` v0.16 §2.2 (Tabelle), v0.13 §6, §5.1 | Die Tabelle nennt „einfarbig gehintete Vorschübe“, z. B. Liberation Sans ppem 11 `HHxgp\|ÄW` = 52. Unser bisheriges Hinting (Ziel „glatt, normal“, Antwort 70) liefert dort 54. Die Tabelle stimmt in allen 17 Zeilen (Tinte ±1, ppem, Vorschübe, Glättung), wenn Folgendes gilt: Schriften mit eigenen Instruktionen werden mit dem Ziel „einfarbig“ gehintet, sobald `gasp` bei ppem einfarbig verlangt; sonst und für Schriften ohne Instruktionen (Tahoma, Autohinter) wie bisher „glatt“. Testfall 19 (fett ohne Name, 62) bleibt erfüllt. **Widerspruch:** v0.13 §6 nennt für Liberation Sans Height 13 (ppem 12, laut `gasp` einfarbig) `Quick search` die Vorschubsumme 71. Nach dieser Regel sind es 72 bei Tinte 70. Ist die Regel richtig, und war 71 die glatt gehintete Summe? | Regel wie beschrieben (Ziel nach `gasp`, nur für Schriften mit Instruktionen). Der Test zu v0.13 erwartet jetzt Vorschübe 72 und Tinte 71 ± 1 (ist 70). Das Textmaß M nutzt dieselben Vorschübe. |
+
+### Antworten des Spec-Teams zu 112–113 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 112 | Ja, `link` wie `ID`. Die Regel gilt aber nur außerhalb der Listen (skin-resources v0.3 §5). |
+| 113 | Teilweise: einfarbiges Ziel nur für `TextDisplay`/`TextDisplayEx`, übrige Elemente glatt (skin-text v0.17 §6). WMP8 `Quick search` 71 bleibt gültig. |
+
+## Rückfragen zu `skin-text.md` v0.17 §6 und `skin-resources.md` v0.3 §5 (2026-12-18, Phase 5 Schritt 3z)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 114 | 2026-12-18 | `skin-text.md` v0.17 §6 | Gehören weitere Textklassen zur Gruppe mit einfarbigem Hinting-Ziel (z. B. Lauftext, Beschriftungen in Statuszeilen, Klassen, die `TextDisplay` ähneln)? | Nur `TextDisplay` und `TextDisplayEx`; alle anderen glatt. Im Code: `TextStyle::mono_hinting`, gesetzt in `Form::text_layout`. |
+| 115 | 2026-12-18 | `skin-resources.md` v0.3 §5 | Welche Schriftangaben zählen genau zu den Listen: auch `Font` direkt am `link`-Element und Schriften unter `Style` außerhalb von `MLTable`/`MLGroupingTree`/`Playlist` (z. B. Popup-Menüs von Elementen)? | Alle Schriftangaben, die `form/lists.rs` für `link`-Elemente liest (Zeilenschrift `Font`, `ColumnHeaderFont`, `AlphabeticIndexCellFont…`), lösen `TACLResourceFont` normal auf. Alle übrigen Elemente (auch `TabControl`, `SearchEdit`, `Button`) ignorieren den Verweis. Menüschriften werden noch nicht gezeichnet. |
+
+### Antworten des Spec-Teams zu 114–115 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 114 | Übergangslösung gilt (nur TextDisplay/TextDisplayEx einfarbig) [UNBESTÄTIGT]. |
+| 115 | Übergangslösung gilt. Bestätigt für `ColumnHeaderFont` und `AlphabeticIndexCellFontSelected` (JAMTEST-ML4a–f). |
+
+## Rückfragen zu `skin-text.md` v0.18 §3 und §5 (2026-12-18, Phase 5 Schritt 4a)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 116 | 2026-12-18 | `skin-text.md` v0.18 §5 (Button, Schattenzuschlag) | Gilt Z auch für einen `Shadow` ohne `Color`? JamPlayer zeichnet ihn dann nicht (§5.1 „Schatten, wenn eine Schattenfarbe gesetzt ist“). Gilt Z bei `Size` 0 oder negativ? | Z nur, wenn der Schatten gezeichnet wird (Farbe gesetzt). Size und Blur unter 0 zählen als 0. Im Code: `button_shadow_allowance` in `form.rs`. |
+| 117 | 2026-12-18 | `skin-text.md` v0.18 §5 (Button) | Haben die Zustandsschriften des Buttons (`Hover`, `Pressed`, `Disabled`) mit anderem `Shadow` oder anderer Größe je ihren eigenen Platzbedarf? Kann die Kürzung dann je nach Zustand anders ausfallen? | Kürzung je Zustand mit der Schrift dieses Zustands. Sie wird bei jedem Satz von `Form::text_layout` neu berechnet. |
+
+### Antworten des Spec-Teams zu 116–117 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 116 | Übergangslösung gilt [UNBESTÄTIGT]. |
+| 117 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-list-controls.md` v0.9 §3.2 (2026-12-18, Phase 5 Schritt 4c)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 118 | 2026-12-18 | `skin-list-controls.md` v0.9 §3.2 | Wird die waagerechte Bildlaufleiste auch gezeichnet, wenn `TextureButtonsHorz` gar nicht gesetzt oder nicht auflösbar ist, aber Spur oder Schieber vorhanden sind? Bisher war die Knopftextur Bedingung. Und wenn keine der drei Texturen vorhanden ist: ist die Leiste dann 0 hoch, und reicht der Zeilenbereich bis zum unteren Rand? | Wie bei einer leeren Knopftextur: Knöpfe 0 breit, Höhe = größte vorhandene Einzelbildhöhe. Ohne jede Textur keine Leiste (Höhe 0), der Zeilenbereich reicht bis zum unteren Rand des Inhalts. |
+
+### Antwort des Spec-Teams zu 118 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 118 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-data-providers.md` v0.14 §10 (2026-12-18, Phase 5 Schritt 4d)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 119 | 2026-12-18 | `skin-data-providers.md` v0.14 §10 (`<Playlist>.Viewport`) | Ist `Source="Playlist"` immer der Name eines Objekts (`control link="Playlist" name="Playlist"`, in diesem oder einem anderen Formular), oder ist `Playlist` auch ohne solches Objekt eine eingebaute Quelle? Gilt der Ruhewert auch für Objekte mit Klasse statt `link`? | Der Ruhewert gilt für Objekte, deren Klasse oder (ohne Klasse) `link` `Playlist`, `MLTable` oder `MLGroupingTree` ist, auch in anderen Formularen. Fehlt ein Objekt dieses Namens, gilt wie bisher die Übergangslösung für unbekannte Quellen (sichtbar, mit Warnung). |
+
+### Antwort des Spec-Teams zu 119 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 119 | Übergangslösung gilt: nur reale Objekte der Klasse bzw. des Links `Playlist`/`MLTable`/`MLGroupingTree`. |
+
+## Rückfragen zu `skin-list-controls.md` v0.10 §2.2/§2.4 (2026-12-18, Phase 5 Schritt 4e)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 120 | 2026-12-18 | `skin-list-controls.md` v0.10 §2.4 | Gelten für das SearchEdit weiter die eingebetteten Bitmaps einer installierten Schrift (§6 v0.5 von `skin-text.md`, z. B. Tahoma-Strikes), wenn eine Schrift mit Namen angegeben ist? Oder zeichnet das Eingabefeld immer aus Konturen? | Unverändert wie bei anderen Elementen: Bitmaps erlaubt, wenn die Schriftangabe einen Namen hat. Testfall 24 (Tahoma −11) ändert sich dadurch nicht. |
+
+### Antwort des Spec-Teams zu 120 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 120 | Übergangslösung gilt (Bitmaps installierter Schriften auch im SearchEdit; GPM/Pandemic-Suchfelder mit Tahoma stimmen damit) [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-data-providers.md` v0.15 §10 (2026-12-18, Phase 5 Schritt 4f)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 121 | 2026-12-18 | `skin-data-providers.md` v0.15 §10 (Aktions-Pins an `Visibility`) | Welche Pins gelten als Aktions-Pins? JamPlayer kennt bisher nur zwei Gruppen: (a) `Action` eingebauter Aktionen (`ac…`); (b) die Objekt-Aktionen der Ruhezustandstabelle (`TabControl`/`PlaylistTabs`.`ScrollUp`/`ScrollDown`, `SearchEdit.Cancel`). Gibt es weitere Objekt-Aktionen, z. B. `Action` von Knöpfen oder `ScrollLeft`/`ScrollRight`, die an `Visibility` ihre Verfügbarkeit liefern? Gilt die Regel auch für andere Zielpins (z. B. `Accessibility`, Ausdrücke)? | Nur (a) und (b). (a) liefert 1, außer die Tabelle nennt die Aktion nicht verfügbar; (b) liefert 0 im Ruhezustand. Der Wert gilt für jeden Zielpin, an den der Pin gebunden ist. Ein eingetragener Wert desselben Pins (z. B. `SearchEdit.Cancel` = 0) hat Vorrang. Andere Pins von Objekten bleiben „nicht angeboten“ (sichtbar). |
+
+### Antwort des Spec-Teams zu 121 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 121 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+### Antwort des Spec-Teams zu 122 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 122 | Schritt 4g wird nicht übernommen. Gegenprobe `JAMTEST-ML4a–f`: Die Zellenschrift bestimmt die Zellengröße gar nicht (immer 35×15, auch mit Tahoma 20). skin-list-controls v0.12 nimmt v0.11 zurück; die bisherige Umsetzung bleibt, bis die tatsächliche Größenregel geklärt ist. |
+
+## Rückfragen zu `skin-text.md` v0.19 §6 (2026-12-18, Phase 5 Schritt 4h)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 123 | 2026-12-18 | `skin-text.md` v0.19 §6 (Schriften ohne Instruktionen) | v0.19 sagt, Tahoma werde „seit v0.13 so behandelt“. Bis v0.18 hat JamPlayer bei Tahoma aber nur die **Vorschübe** über den Autohinter bestimmt (Ziel „glatt, normal“, Antwort 70). Die Konturen wurden ungehintet gezeichnet. Jetzt gilt: Konturen aller Schriften ohne Instruktionen gehen durch den Autohinter mit Ziel „glatt, leicht“ (nur senkrecht, waagerechte Lage unverändert), die Vorschübe bleiben wie bisher. Dabei rastet eine Kante ein, die Strichstärke wird nicht auf ganze Pixel gerundet: Ein 1,2 px hoher Strich ergibt 1,0 + 0,19. Ist das so gewollt, oder sollen Strichstärken (wie beim Autohinter „normal“) auf ganze Pixel gerundet werden? Die M5-Werte (dritter Strich 176/83) sprechen eher für ungerundete Stärken. | Autohinter „leicht“: Kanten am Raster, Stärken ungerundet. Die Vorschübe bleiben gehintet nach Antwort 70. Alle bestehenden Tahoma-Referenzwerte (Vorschübe, Textmaß, Tinte, Bitmaps) bleiben unverändert. |
+
+### Antwort des Spec-Teams zu 123 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 123 | Wie umgesetzt (light, Kanten am Raster, Strichstärke ungerundet); passt zu M5 (dritter Strich 176/83) [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-layout.md` v0.17 §7.15 (2026-12-18, Phase 5 Schritt 4i)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 124 | 2026-12-18 | `skin-layout.md` v0.17 §7.15 (`Rating`) | Was passiert, wenn die `Size`-Höhe von der Einzelbildhöhe abweicht? Werden die Sterne dann auf die Elementhöhe gestreckt oder in Originalgröße gezeichnet (und wo senkrecht)? Und gilt die Breite 5 × Einzelbildbreite auch bei angedocktem linkem und rechtem Anker (anchors `1,…,1,…`), wo §3 die Breite sonst aus den Rändern bestimmt? | Sterne auf die Elementhöhe gestreckt (wie andere Texturen), waagerecht in Einzelbildbreite. Die Breite 5 × Einzelbildbreite ersetzt nur die `Size`-Breite; bei beiden waagerechten Ankern gilt §3 unverändert (Breite aus den Rändern), die Sterne beginnen links. |
+
+### Antwort des Spec-Teams zu 124 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 124 | Beide Übergangslösungen gelten [UNBESTÄTIGT]; keine Beobachtung mit abweichender Höhe oder beidseitigem Anker. |
+
+## Rückfragen zu `skin-layout.md` v0.18 §7.16/§7.17 und `skin-data-providers.md` v0.16 §10 (2026-12-18, Phase 5 Schritt 4j)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 125 | 2026-12-18 | `skin-layout.md` v0.18 §7.16, `skin-data-providers.md` v0.16 §10, Katalog | Mehrere offene Punkte zu Schiebereglern. **(a) Orientation:** Welche Werte hat `Orientation` am `Slider`? Bei `ScrollBar` ist es `oHorizontal`. **(b) Senkrechter Slider:** Wo liegt der Schieber? Wie lang ist der Fortschritt ohne `Segmentation` (abrunden oder runden)? Wirkt `Segmentation` auch waagerecht? **(c) Waagerecht ohne `SkinThumb`:** Wo endet der Fortschritt? **(d) Katalogwerte:** `prvTempo` hat `PositionDefault` 0,0 unter `PositionMin` 0,8. Welche Ruhewerte gelten für `prvEqualizer.Band0–19`/`Preamp` (Bereich in dB unbekannt)? **(e) Ohne Binding:** Welche Position hat ein Slider ohne `Action`-Binding? | **(a)** `oVertical` → senkrecht, jeder andere Wert → waagerecht; ohne Angabe senkrecht bei W < H. **(b)** Schieber bei y = Y + round((1 − p) · (H − th)), x mittig. Fortschritt ⌊p · H⌋, mit s auf Vielfache von s abgerundet; waagerecht ohne Segmentierung. **(c)** Ende bei X + round(p · W). **(d)** Vorgabe auf [Min, Max] begrenzt (Tempo → 0). Equalizer-Bänder und Vorverstärkung 0,5 (0 dB mittig). **(e)** p = 0. |
+
+### Antwort des Spec-Teams zu 125 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 125 | (a)–(e) Übergangslösungen gelten [UNBESTÄTIGT]. Mit ihnen stimmen alle beobachteten Regler im Bildvergleich ohne Masken (Gilly, SnowPie, Obsidian, EuphoriaLux 0,000 %). |
+
+## Rückfragen zu `skin-list-controls.md` v0.13 §1.4 (2026-12-18, Phase 5 Schritt 4k)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 126 | 2026-12-18 | `skin-list-controls.md` v0.13 §1.4 (senkrecht) | Wird die Karte auch **ohne** `AutoSize` (Breite fw) auf die Fläche beschnitten? Belegt ist nur der Beschnitt am Elementrand (fw 80 in 50 Breite, ohne `TabsOffset`). | Senkrecht wird jede Karte auf die Fläche beschnitten, mit und ohne `AutoSize`. Ohne `TabsOffset` ist die Fläche das Element, der Beleg bleibt also erfüllt. Waagerecht unverändert. |
+
+### Antwort des Spec-Teams zu 126 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 126 | Übergangslösung gilt [UNBESTÄTIGT]; ohne `AutoSize` mit `TabsOffset` nicht beobachtet. |
+
+## Rückfragen zu `skin-legacy-aimp2.md` v0.2 §§1–5 (2026-12-18, Phase 5 Schritt 4l)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 127 | 2026-12-18 | `skin-legacy-aimp2.md` v0.2 §1–§3, §5; `skin-migration.md` §7 | Mehrere Lücken bei ACS3 A. **(a) Altes Layout-XML:** Die Spec nennt nur `Class`, `Name`, `Align`, `ClipChildrens`, `AlignLevel` und `AllowResizeBy…`. Sind das Attribute? Liegen Kinder als Unterelemente vor? Wie heißen Wurzel und Größenangaben? **(b) DockSite:** Woraus stammt der Formularname für `AllowedForms` (§4.6 nennt `ControlName`)? **(c) Engine:** Gelten die Stufe-1-Klassen `Item`, `Container`, `Texture`, `DockSite` und die Wurzel `<item class="Item">` beim Zeichnen wie `LayoutItem`, `LayoutContainer`, `LayoutTexture`, `LayoutDockSite` bzw. `layout`? **(d) Katalog:** Bei mehreren `Bindings`-Zeilen (z. B. `CoverArt#`: prvPlayingFileInfo 4×, prvQFI 1×): Wählt das Formular die Quelle wie `<Quelle>` in §3.2? Gelten Eigenschaften mit Anteil (k/n) immer? **(e) Kurzform** `<link Source="acX"/>`: übernehmen oder zu `SourcePin`/`TargetPin="Action"` ausschreiben? **(f) ZOrder:** Was gilt bei gleicher oder fehlender ZOrder? **(g)** Was gilt für Objektabschnitte ohne `PlaceAnchors` und für alte XML-Dokumente ohne Formular? **(h)** `imglist.bmp` → `MenuImages` (`skin-migration.md` §7) und `<Name>_sel` (§5): Regeln fehlen. | **(a)** Attribute ohne Beachtung der Groß-/Kleinschreibung. Kinder sind Unterelemente. Elemente ohne `Class` (z. B. die Wurzel) werden nur durchlaufen; unbekannte `Class` gibt eine Warnung. Keine Größenangaben: Die Größe kommt aus dem Bild `Texture` (= Name). `Align="x"` → `Alignment = lax`. **(b)** Attribut `ControlName`, geschrieben als `AllowedForms` mit `default` und Kindelement `form`. Ohne `ControlName` gibt es kein `AllowedForms`. **(c)** Ja; die Engine bildet die Namen beim Laden ab. Die Eigenschaften der Wurzel `item` gelten für den Wurzel-Container. **(d)** Die erste (häufigste) Zeile gilt. Im Formular `QFI` wird `prvPlayingFileInfo` zu `prvQFI`. Eigenschaften mit Anteil werden immer übernommen. `SkinThumb` gilt nur, wenn das Bild `<Name>_thumb` existiert (§5). **(e)** Unverändert übernommen. **(f)** Bei gleicher ZOrder entscheidet die Reihenfolge in `[Parents]`; fehlende ZOrder = 0. **(g)** Ein Abschnitt ohne `PlaceAnchors` ist kein Steuerelement. Ein Objekt mit Lage, aber ohne Container (kein oder unbekannter `[Parents]`-Eintrag), wird mit Warnung übergangen. XML-Dokumente ohne Formular (z. B. `MainLayout`) bleiben mit Warnung unverändert. **(h)** Nicht umgesetzt: BMP wird Typ 5 mit eigenem Namen, `_sel` bleibt ein gewöhnliches Bild. |
+
+### Antwort des Spec-Teams zu 127 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 127 | (a)–(h) Übergangslösungen gelten vorerst [UNBESTÄTIGT]. Der Abgleich mit den von AIMP umgewandelten Skins ist bis nach der Testversion v0.2.0 zurückgestellt (`docs/PLAN.md`). |

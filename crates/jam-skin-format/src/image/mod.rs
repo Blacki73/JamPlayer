@@ -445,9 +445,15 @@ impl SkinImage {
         self.draw.unwrap_or_default().flags
     }
 
-    /// `true`, wenn die „Tile Areas“ (`layt` C/D) statt der Margins gelten (`draw` Bit 2).
+    /// `true`, wenn die „Tile Areas“ (`layt` C/D) statt der Margins gelten: `draw` Bit 2, oder
+    /// (Spec §4.2 v1.6) ohne Bit 2, wenn alle Ränder A 0 sind und ein Bereich in D eine
+    /// Länge > 0 hat.
     pub fn uses_tile_areas(&self) -> bool {
-        self.draw_flags().tile_areas()
+        if self.draw_flags().tile_areas() {
+            return true;
+        }
+        self.layout
+            .is_some_and(|l| l.margins.is_zero() && l.tile_areas.iter().any(|a| a.length > 0))
     }
 
     /// Rechteck des Einzelbilds `k` (0-basiert), `None` für k ≥ n.

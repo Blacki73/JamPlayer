@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+**Stand:** 2026-12-18 · Spec-Team · Version 0.16 (§9 Zähler-Provider, §10 Ruhezustand; v0.16: Ruhewerte der Schieberegler; v0.15: Aktions-Pin an `Visibility`; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -154,11 +154,94 @@ oder `Time`. Beobachtung in AIMP nötig.
 - Laut Hilfe ist „automatisch zum nächsten Titel“ (`acPlayerAutoJumpToNextTrack.State`) bei 0 an.
   Das widerspricht der üblichen Konvention und ist in AIMP zu beobachten [UNBESTÄTIGT].
 
+## 9. Provider des Skins: `LogicalOperatorCounter`
+Quelle: Hilfeseite `LogicalOperatorCounter`, sinngemäß; Anfangszustand in AIMP indirekt
+bestätigt (`skin-layout.md` §7.2).
+- Ein Zähler mit `Module` Zuständen (mindestens 1). Jedes Steuersignal, z. B. ein Klick auf eine
+  gebundene Schaltfläche, erhöht die Position um 1. Nach dem letzten Zustand folgt wieder 0.
+- Pin `Position`: `Data: Integer` bzw. `Data: Text` liefert die Position, `Action: …` lässt sie
+  über Schaltfläche, Schieberegler oder Bildlaufleiste weiterschalten.
+- Eigenschaften (auch aus Skripten): `Module`, `Position`, `PositionDefault`.
+- **Anfangswert:** `PositionDefault`, Vorgabe 0.
+- Ob AIMP die Position über einen Neustart hinweg speichert, ist [UNBESTÄTIGT]. Für den
+  Bildvergleich gilt der frische Zustand.
+
+### 9.1 Weitere Operator-Provider des Skins (v0.12)
+Quelle: Hilfeseiten `ScriptableOperatorCounter`, `LogicalOperatorCommutator`,
+`LogicalOperatorMultiplexer`, `LogicalOperatorDelayer`, `LogicalOperatorTimer`,
+`StringOperatorConcatenator`, `StringOperatorConcatenatorNotificator` (sinngemäß); Ruhewerte
+abgeleitet [UNBESTÄTIGT, wo nicht anders vermerkt]. Eingänge werden über `Bindings` mit
+`TargetPin` = Eingangsname belegt. Ein unbelegter Eingang hat den Wert 0 bzw. leeren Text.
+
+| Klasse | Eingänge | Ausgang | Wert |
+|---|---|---|---|
+| `ScriptableOperatorCounter` | wie `LogicalOperatorCounter`, dazu ein Binding auf `Position` | `Position` | Zähler nach §9 (`Module`, `PositionDefault`). Ist `Position` gebunden, gilt der Wert der Quelle (mit `Expression`). Das Skript (`Script`) läuft nach `skin-script-runtime.md` §2.1 (beobachtet) |
+| `LogicalOperatorCommutator` | `Value1`…`Value9` | `Result` | `Expression` mit den Namen `Value1`…`Value9`, ausgewertet nach `skin-binding-expressions.md`. Beispiel aus der Hilfe: `Value1-Value2`. Im Katalog: `If(Value1=0,Value2,Value1=2)`, `Value1 or Value2` |
+| `LogicalOperatorMultiplexer` | `Switch`, `Value1`…`Value9` | `Result` | Wert von `Value<Switch>`, Switch 1…9; außerhalb 0 |
+| `LogicalOperatorDelayer` | `Value1` | `Result` | `Value1`, Änderungen werden erst nach `Interval` ms gemeldet. Im Ruhezustand (Foto nach Ablauf aller Verzögerungen): `Value1` |
+| `LogicalOperatorTimer` | `Accessibility`, `Action` | `Data` (Bool, an/aus) | löst `Action` alle `Interval` ms aus. Ruhezustand: `Data` = 1, solange `Accessibility` nicht 0 ist; ausgelöste Aktionen werden für das Ruhefoto nicht ausgeführt |
+| `StringOperatorConcatenator` | `Value1`…`Value9` | `Result` (Text) | `Expression` ist eine Formatzeile ohne Rechnen. `%TextValueN` wird durch den Text des Eingangs N ersetzt, `%ValueN` durch seinen Zahlenwert. Längere Namen zuerst, damit `%Value1` nicht `%Value10` trifft. Beispiel aus M5: `%TextValue1 / %TextValue2` |
+| `StringOperatorConcatenatorNotificator` | wie oben | `Result` | wie `StringOperatorConcatenator`, dazu Benachrichtigungen bei Änderungen (Lautstärke, Zufall …). Ruhezustand: wie oben, keine Benachrichtigung |
+
+Element- und Formular-Pins als Quellen im Ruhezustand:
+- `<Element>.Visibility` = 1, wenn das Element sichtbar ist, sonst 0.
+- `<Formular>.Visible` = 1 für sichtbare Formulare.
+- `<Formular>.Docked` = 1, wenn das Formular an einem `LayoutDockSite` angedockt ist
+  (`skin-layout.md` §7.12).
+- `AIMPMainForm.NightMode` = 0 (beobachtet, `JAMTEST-SC2`).
+- `<Element>.IsActive` = 0 [UNBESTÄTIGT].
+Grund für v0.12: M5 bindet die Sichtbarkeit der Leisten des Layouts „Modern“ an
+`ThemeSettingLayout.Position` (ein `ScriptableOperatorCounter`, `Module` 3, Vorgabe 0). Fehlt der
+Provider, bleiben diese Leisten sichtbar; AIMP zeigt sie im Ruhezustand nicht.
+
+## 10. Ruhezustand (Referenzzustand für den Bildvergleich)
+Der Ruhezustand ist der Zustand des Players direkt nach dem Start:
+- frisches Profil, kein Titel geladen, Wiedergabe gestoppt;
+- Standardeinstellungen, Fenster nicht maximiert, Maus nicht über dem Fenster.
+
+In diesem Zustand fotografiert das Spec-Team die Referenzbilder. Werte der Pins, soweit sie die
+Sichtbarkeit in der Stichprobe steuern:
+
+| Quelle.Pin | Wert | Grundlage |
+|---|---|---|
+| `prvPlayerState.State` | 0 (gestoppt) | §5; AIMP blendet bei einem Skin Symbole aus, die daran hängen |
+| `prvPlayerState.TrackBuffering` | 0 | nichts geladen |
+| `prvPlayingFileInfo.CoverArt`, `.MarkAvailable` | 0 | kein Titel |
+| `prvPlayingFileInfo.WaveformEnabled` | **1** (beobachtet, frisches Profil) | Einstellung „Wellenform-Navigator“, unabhängig vom Titel. Beleg: Bliss 4K zeigt im Ruhezustand `mwSeekBarWaveformMode` (Binding `Visibility` = Wert) und blendet `mwSeekBarClassicMode` (`NOT Value`) mit den Zeitanzeigen `0:00` aus. Das Skript `MainWindowSeekBarHelper` ändert nur die Vorlagen der Zeitanzeigen, nicht die Sichtbarkeit |
+| `prvScheduler.State`, `.DisplayValue`, `.Time` | 0 | Zeitplaner aus |
+| `acPlayerRepeat.State`, `acPlayerShuffle.State`, `acPlayerVolumeMute.State`, `acPlayerPlayPause.State`, `acOptionShutdown.State` | 0 | Standardeinstellungen aus bzw. gestoppt |
+| `acPlayerRadioCapture.Action` | nicht verfügbar (beobachtet, v0.9) | kein Radiostream |
+| `acPlayerStopAtEnd.Action` | 0 (nicht verfügbar) [UNBESTÄTIGT] | nichts geladen |
+| `acPlayerRepeatPartAB.Action`, `acPlaylistFocusedItemShowQTE.Action`, `acPlaylistOpenFolderWithSelectedFile.Action` | nicht verfügbar (beobachtet, v0.9) | kein Titel geladen, kein Eintrag markiert |
+| `acPlayableFile….Action` (alle mit diesem Präfix; beobachtet: `ShowQTE`, `CopyFileToClipboard`, `CopyInfoToClipboard`, `ShowFileInfoAtCursor`, `Folder`) | nicht verfügbar (beobachtet, v0.9) | kein Titel geladen |
+| `<Formular>.Maximize` | 0 | nicht maximiert |
+| `<Formular>.Active` | 1 [UNBESTÄTIGT] | Hauptfenster hat nach dem Anwenden des Skins den Fokus |
+| `<TabControl>.ScrollUp`, `.ScrollDown` (als Aktion) | nicht verfügbar (v0.5) | eine Playlist, nichts zu blättern; beobachtet |
+| `<TabControl>.ScrollUp`, `.ScrollDown` an `Visibility` | 0 = verborgen (v0.15, beobachtet) | Wert = Verfügbarkeit der Aktion. Beleg: Bliss 4K, `pwbScrollTabsDown`/`pwbScrollTabsUp` (Binding `pwpTabs.ScrollDown`/`ScrollUp` → `Action`, `ActionOnHold` und `Visibility`) fehlen in AIMP; der Reiter `Default` beginnt am linken Rand von `pwpTabs`. Allgemein: Aktions-Pins an `Visibility` liefern ihre Verfügbarkeit (1/0) [UNBESTÄTIGT für andere Aktionen] |
+| alle anderen Aktionen (`ac…`, Pins `Action`) | verfügbar (v0.5; v0.9 beobachtet für die 39 übrigen Aktionen des Katalogs, darunter `acPlayerNextTrack`, `acPlayerPrevTrack`, `acPlayerStop`, `acPlayerPlay`, `acPlayerSeekForward`, `acPlaylistNext`, `acUtilsTagEditor`) | Testskin `JAMTEST-Actions`: 48 Knöpfe mit einem 4-Bild-Skin, je an eine Aktion gebunden; „nicht verfügbar“ zeigt pixelgleich Einzelbild 3 |
+| `prvMusicLibraryManager.BackgroundTaskCount` | 0 (v0.10) | keine Hintergrundaufgabe. Beobachtet: In einem Referenzfoto war der daran gebundene Abbrechen-Knopf von Bliss 4K sichtbar, in einem anderen nicht; es hängt davon ab, ob AIMP gerade die Bibliothek durchsucht. Solche Elemente werden im Bildvergleich maskiert |
+| `prvMusicLibraryManager.GroupingPresets` als `DisplayValue` | Text `No grouping` (v0.10, beobachtet bei Sprache `english`) | Name der Gruppierungsvorlage; ein Button zeigt einen gebundenen `DisplayValue` als Beschriftung statt `Caption` [UNBESTÄTIGT: Vorrang] |
+| Binding auf `TargetPin="Action"`, dessen `SourcePin` **nicht** `Action` ist (z. B. `GroupA.ActivePage` mit `Expression="(value + 1) MOD 7"`) | Element verfügbar, Einzelbild 0 (v0.11, beobachtet) | Der Wert wählt nur, welche Aktion ausgelöst wird; das Element wird dadurch nicht „nicht verfügbar“. Beobachtet: WMP11 `TextDisplay101`, Textur mit 2 Einzelbildern (0 durchsichtig, 1 weiß): AIMP zeigt Bild 0 |
+| `<TabControl>.Viewport` (z. B. Registerkarten der Playlist bzw. Bibliothek) | 0 (v0.10, beobachtet) | alle Registerkarten passen. Beobachtet: Bliss 4K blendet die daran gebundenen Listen-Knöpfe aus, der Stern rückt nach rechts |
+| `<Playlist>.Viewport` (Liste, auch `link:Playlist`) | 0 (v0.14, beobachtet) | leere Liste, kein Bildlauf nötig. Beleg: M5, `LayoutContainer48` (Binding `Playlist.Viewport` → `Visibility`, enthält die senkrechte Bildlaufleiste) ist verborgen; die Inhaltsangabe `infoplaylist` liegt mittig in der vollen Breite 265 (Mitte 606), nicht in 252. Für `MLTable`/`MLGroupingTree` vermutlich ebenso [UNBESTÄTIGT] |
+| `prvVolume.Action` (Schieberegler-Position) | **0,8** (v0.16, beobachtet) | Vorgabe im frischen Profil (`[AIMPSoundOut] Volume=0.800000011920929`). Belege: Lage des Schiebers in Bliss 4K, Gilly, Obsidian AIO, WMP8, WMP9, WMP11Beta; Einzelbild von `SliderMasked` in Fantasy und WMP11Beta (`skin-layout.md` §7.16) |
+| `prvBalance.Action` | 0,5 (Mitte; Profil `Balance=0`) [UNBESTÄTIGT: nur Sichtprüfung EuphoriaLux] | |
+| andere `Action: Slider`-Provider (Effekte, Tempo, Equalizer-Bänder) | Vorgabewert des Providers (Katalog) [UNBESTÄTIGT] | |
+| `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
+| `PlaylistFrameSite.Visibility` | 1 (Playlist angedockt und sichtbar) | Referenzfotos der mitgelieferten Skins; Hilfebeispiel „visibility control“ (v0.4) |
+| `<SearchEdit>.Text` (Suchfeld, z. B. Schnellsuche) | leerer Text; als Zahl (etwa für `Visibility`) 0 (v0.8) | Ruhezustand: nichts eingegeben. Beobachtet: Der an `Text` gebundene Löschknopf eines Suchfelds ist in AIMP nicht zu sehen |
+| `<Formular>.Docked` | 1, wenn das Formular in einem sichtbaren Dock-Bereich eingebettet ist (`skin-layout.md` §7.12), sonst 0 (v0.7) | beobachtet: eingebettete Playlist ohne eigene Titelleiste |
+| `<Formular>.Visible` | 1 für `AIMPMainForm`, `PlaylistFrame` und jedes Formular, das ein sichtbarer Dock-Bereich zeigt (v0.6, `skin-layout.md` §7.12); 0 für alle anderen Formulare, insbesondere für eigene Formulare des Skins (`form` mit `master`) (v0.4) | beobachtet: Ein Knopf mit `PL_Win.Visible` und `NOT Value` ist in AIMP sichtbar |
+
+- Andere eingebaute Quellen ohne Eintrag liefern weiterhin den Wert nach §8, also 0. Für die
+  Sichtbarkeit gilt die Übergangslösung aus `skin-layout.md` §7.2: Das Objekt bleibt sichtbar.
+
 ## Offene Punkte
 1. Takt von `Flashing`, Aktualisierungsrate der Provider, Wiederholrate von `ActionOnHold`.
 2. Bildgruppen bei 6 Einzelbildern; Verhalten bei n, das weder durch 3 noch durch 4 teilbar ist.
 3. Quellen ohne Hilfeseite (§7).
 4. Pin-Listen je Elementklasse.
+5. Speicherung der Zählerposition (§9).
 
 ## Testfälle
 1. Test-Provider mit `Data: Integer`, Verknüpfung mit `Expression` `(value + 1) MOD 3` → Werte am
@@ -169,3 +252,13 @@ oder `Time`. Beobachtung in AIMP nötig.
 4. Unbekannte Quelle bzw. unbekannter Pin → `Accessibility` = 0, Warnung, kein Absturz.
 5. Schieberegler an `prvVolume.Action`: Ziehen setzt `Position` zwischen 0.0 und 1.0; mit
    `PositionImmediateChanging` = False erst beim Loslassen.
+6. (v0.9) Ruhezustand: Button mit 4 Einzelbildern an `acPlayableFileShowQTE.Action` → Einzelbild 3;
+   an `acPlayerNextTrack.Action` → Einzelbild 0; an `acPlayerRepeatPartAB.Action` → Einzelbild 3.
+7. (v0.10) Ruhezustand: Container mit Binding `T.Viewport` → `Visibility`, T ist ein `TabControl` → unsichtbar.
+   Button mit Binding `prvMusicLibraryManager.GroupingPresets` → `DisplayValue` → Beschriftung `No grouping`
+   (`--dump-rects` mit `text „No grouping“`).
+8. (v0.11) TextDisplay mit 2-Bild-Textur und Binding `X.ActivePage` → `Action` mit Ausdruck → Einzelbild 0.
+9. (v0.12) `ScriptableOperatorCounter` `Module` 3 ohne Vorgabe; Container mit Binding
+   `Position` → `Visibility`, `Expression="Value = 1"` → unsichtbar. Commutator mit `Value1`=1,
+   `Value2`=0 und `Value1 or Value2` → 1. Concatenator `%TextValue1 / %TextValue2` mit Texten „a“
+   und „b“ → „a / b“. Delayer mit `Value1`=1 → 1.

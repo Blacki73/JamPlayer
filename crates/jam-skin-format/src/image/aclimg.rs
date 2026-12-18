@@ -166,7 +166,9 @@ fn read_pixels(id: &[u8; 4], body: &[u8]) -> Result<Pixels> {
         }
         d
     } else {
-        if c.remaining() != expected {
+        // §4.1 v1.10: überzählige Bytes werden ignoriert (die ersten Breite·Höhe·4 gelten),
+        // zu wenige verwerfen das Bild
+        if c.remaining() < expected {
             return Err(chunk_err(
                 id,
                 format!(
@@ -175,7 +177,7 @@ fn read_pixels(id: &[u8; 4], body: &[u8]) -> Result<Pixels> {
                 ),
             ));
         }
-        c.rest().to_vec()
+        c.rest()[..expected].to_vec()
     };
     Ok(Pixels {
         format,

@@ -719,3 +719,15 @@ fn legacy_byte44_stretch_mode() {
         assert_eq!(my.to_aclimg32().draw.unwrap().stretch, my_stretch);
     }
 }
+
+/// `skin-image-formats.md` v1.10 §4.1: `bits` mit überzähligen Bytes (Kopf 2×1, Daten für 2×2)
+/// gilt mit den ersten Breite·Höhe·4 Bytes; zu wenige Bytes verwerfen das Bild weiter.
+#[test]
+fn bits_extra_bytes_ignored() {
+    let px = [1, 2, 3, 255, 4, 5, 6, 255, 9, 9, 9, 9, 8, 8, 8, 8];
+    let img = read_image(&aclimg(&[(b"bits", bits(3, 2, 1, &px))])).unwrap();
+    let p = img.pixels.as_ref().unwrap();
+    assert_eq!((p.width, p.height), (2, 1));
+    assert_eq!(p.data, px[..8].to_vec());
+    assert!(read_image(&aclimg(&[(b"bits", bits(3, 2, 1, &px[..7]))])).is_err());
+}

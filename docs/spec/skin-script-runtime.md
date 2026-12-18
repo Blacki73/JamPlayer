@@ -3,8 +3,8 @@
 **Zweck:** Was ein Skin-Skript (Format: `skin-script.md`) zur Laufzeit vorfindet: Einstiegspunkte,
 globale Funktionen, Objekte und ihre Methoden. Grundlage für den Interpreter in `jam-skin-engine`.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1 (API-Umfang aus der Hilfe; Verhalten im Detail
-[UNBESTÄTIGT])
+**Stand:** 2026-12-17 · Spec-Team · Version 0.4 (API-Umfang aus der Hilfe; v0.4: Namensauflösung; v0.2: §2.1 Aufrufzeitpunkte
+beobachtet; v0.3: `State` ohne Rückwirkung; Verhalten sonst [UNBESTÄTIGT])
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (mitgelieferte HTML-Hilfe, öffentliche Dokumentation,
@@ -51,6 +51,41 @@ Jedes Skript enthält eine Routine `Execute`. Ihre Signatur hängt davon ab, wer
 
 `ScriptableOperatorCounter` ist eine Variante des Providers `LogicalOperatorCounter`. Ihr Ergebnis
 berechnet nicht eine feste Verknüpfung, sondern das Skript.
+
+### 2.1 Aufrufzeitpunkte im Ruhezustand (v0.2, beobachtet)
+Beobachtet mit eigenen Testskins `JAMTEST-SC` und `JAMTEST-SC2` (selbst geschriebene Skripte nach
+`skin-script.md`, die bei jedem Aufruf Text an eine Textanzeige anhängen; AIMP 5.40, frisches
+Profil, Foto direkt nach dem Start):
+- **Formularskript:** Eine Skriptressource mit dem Namen eines Formulars (z. B. `AIMPMainForm`)
+  mit `procedure Execute(EventData: TComponent)` wird beim Laden **genau einmal** aufgerufen.
+  `EventData` ist das Formular selbst (`EventData.Get('Name')` = `AIMPMainForm`). Beobachtet nur
+  für das Hauptformular [UNBESTÄTIGT für andere Formulare und spätere Ereignisse].
+- **Hauptblock** (`begin … end` auf Programmebene) wird nie ausgeführt (beobachtet:
+  `ScriptableOperatorCounter`).
+- **`ScriptableOperatorCounter`:** `Execute(var State)` läuft, wenn sich `Position` ändert, mit
+  der neuen Position als `State`. Beim Laden ohne Änderung läuft es nicht, auch nicht mit
+  `PositionDefault` ≠ 0.
+- **Binding an `Position`:** Beim Start nimmt die Position zuerst 0 an und dann den Wert der
+  Quelle. Jeder Wechsel löst einen Aufruf aus, gleiche Werte nicht. Beobachtet:
+  - Quelle 1, keine Vorgabe: ein Aufruf mit 1.
+  - Quelle 0: kein Aufruf. Das gilt auch für `AIMPMainForm.NightMode`, das im Ruhezustand 0
+    ist.
+  - `PositionDefault` 3, Quelle 3: zwei Aufrufe, mit 0 und dann mit 3.
+- **`ScriptableEventHandler`:** läuft nur bei einem Ereignis bzw. bei `Execute`, nicht beim Laden.
+- **`State` im Skript ändern** (`JAMTEST-SC3`, v0.3): `State := 2` im Skript eines über Binding
+  auf 1 gesetzten Zählers führt zu keinem weiteren Aufruf. JamPlayer schreibt `State` daher
+  **nicht** zurück; die Position bleibt der Quellwert [UNBESTÄTIGT: Wert der Position danach].
+- **Namensauflösung (v0.4, beobachtet):** Haben ein Element und ein Provider denselben Namen,
+  liefern `FindObject` **und** die Binding-Quelle (`Source=`) das **Element**. Beobachtet in
+  `JAMTEST-SC2`: Textanzeige `K1` und Zähler `K1`. `FindObject('K1').Set('Template', …)` ändert
+  die Anzeige; eine Anzeige mit `Source="K1" SourcePin="Position"` bleibt leer, weil das
+  Element keinen Pin `Position` hat.
+- Einzelne Providernamen werden in AIMP nicht aufgelöst: `N1` und `N2` (`JAMTEST-SC7`; `A2`,
+  `B2`, `C9`, `D2`, `M2`, `Zz`, `Cx`, `Ca2` funktionieren). Vermutlich sind es interne Namen
+  [UNBESTÄTIGT]. JamPlayer bildet das nicht nach.
+- Folge für M5 im Ruhezustand: `ThemeSettingLayout`, `ThemeSwitcher` (Quelle 0) und
+  `TabPosition` laufen beim Start nicht. `ClassicViewScriptsMLUndockHelper` läuft, falls `ml`
+  angedockt ist, mit 1 und hat dann keine Wirkung.
 
 **Argumente bei Mausereignissen** (`MouseDown`/`MouseUp`), abzufragen mit `Arguments.Get(…)`:
 - `X`, `Y`: Mausposition relativ zum Element
@@ -174,7 +209,7 @@ Vorgabe für JamPlayer, bis es am Original beobachtet ist:
 - `finally`-Teile werden dabei ausgeführt.
 
 ## Offene Punkte
-1. Aufrufzeitpunkte: wann welcher Provider sein Skript aufruft (Ereignisliste je Steuerelement).
+1. Aufrufzeitpunkte nach Benutzerereignissen (Ereignisliste je Steuerelement); Ruhezustand: §2.1.
 2. Eingangswert von `State` bei `ScriptableOperatorCounter`.
 3. Aufrufer von `Execute(EventData)` und `Execute(var ALayout)`.
 4. Zweite Überladung von `LinkAdd`, Verschachtelung von `BeginUpdate`.

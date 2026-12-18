@@ -1,6 +1,6 @@
 # JamPlayer – Umsetzungsplan
 
-Stand: 2026-12-11 · Referenzversion: AIMP 5.40 (Windows; unter Linux offiziell nur über Wine)
+Stand: 2026-12-18 (Meilenstein Testversion ergänzt) · Referenzversion: AIMP 5.40 (Windows; unter Linux offiziell nur über Wine)
 
 ## 1. Ziel
 
@@ -83,8 +83,8 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | Ausgabe | `cpal` 0.18 (Apache-2.0), Host ALSA → **C-Bibliothek libasound** (keine brauchbare Rust-Alternative). cpal hat optionale Hosts `pipewire`/`pulseaudio`, die werden in Phase 2 geprüft | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. |
 | Fenster/Eingabe | `winit` + `softbuffer` | X11 und Wayland; geformte und transparente Fenster prüfen (R4) |
 | 2D | `tiny-skia` + eigene Blend-, Masken- und Blur-Routinen | |
-| Text | `cosmic-text` / `swash` | |
-| Bilder | `png`, `image` | |
+| Text | `ttf-parser` 0.25 (MIT OR Apache-2.0, ohne Standard-Features außer `std`) + `ab_glyph_rasterizer` 0.1 (Apache-2.0) | im Einsatz in `jam-skin-engine` (Phase 5 Schritt 3, `skin-text.md`): Tabellen (`name`, `OS/2`, `head`, `gasp`) und Konturen lesen, Abdeckung rastern; reines Rust, keine weiteren Abhängigkeiten. Eingebettete Bitmaps (`EBLC`/`EBDT`, `skin-text.md` §6 v0.5) mit eigenem kleinem Leser (`sbit.rs`), weil `ttf-parser` keinen Strike-Vorschub liefert und nur den nächstliegenden Strike wählt. Gehintete Vorschübe für das Textmaß (`skin-text.md` §5.1 v0.8): `skrifa` 0.44 (MIT OR Apache-2.0, ohne Standard-Features außer `std`; zieht `read-fonts`, `font-types`, `bytemuck`(+`_derive`), `once_cell` nach, alle MIT/Apache/Zlib) als reiner Rust-Hinter (`hint.rs`, Engine-Wahl wie FreeType: TrueType-Interpreter, bei Schriften ohne Instruktionen Autohinter); eigener Interpreter wäre unverhältnismäßig, `ttf-parser` hintet nicht. Schriftsuche ohne fontconfig (Schriftverzeichnisse selbst durchsucht). Mehrzeiliger Satz/Bidi später ggf. `cosmic-text`/`swash` |
+| Bilder | `png` 0.17 (MIT OR Apache-2.0), später ggf. `image` | `png` im Einsatz in `jam-render` (PNG-Ausgabe, Bildvergleich, Phase 5 Schritt 1) |
 | Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
 | Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |
 | HTTP/Streams | `ureq` oder `reqwest` + `rustls` | |
@@ -100,8 +100,8 @@ Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Pr
 | **1** | **Audio-Kern** *(Branch `phase-1-audio`: Kern fertig, Echtzeittest auf Hardware offen)* | `jam-audio`: Decoder-Abstraktion, symphonia-Formate, Float-Pipeline, Resampler, ALSA- und PipeWire-Ausgabe, Seek, Gapless. Abnahme: CLI spielt alle symphonia-Formate gapless ab, Bit-Vergleichstests gegen Referenz-WAVs |
 | **2** | **DSP** *(Branch `phase-2-dsp`: EQ, Effekte, ReplayGain, Übergänge, Tempo/Tonhöhe, Kanalzuordnung fertig; zurückgestellt bis Hardwaretest: bit-perfect/64 Bit, native PipeWire)* | 20-Band-EQ (Biquad-Kette) mit Presets, alle 10 Effekte, ReplayGain/Peak-Normalisierung, Fades und Crossfade, Stilleentferner, Kanal-Remapping. Abnahme: Frequenzgang- und Golden-File-Tests |
 | **3** | **Playlist & Kern-App** *(Branch `phase-3-playlist`: fertig bis auf Gruppierung/Anzeigevorlagen und AIMPPL – beide brauchen Specs)* | Playlists, Queue, Lesezeichen, Suche, Gruppierung, CUE, M3U/PLS/XSPF, Wiedergabemodi; Player-Zustandsmaschine; vorläufige Debug-Oberfläche ohne Skin |
-| **4** | **Skin-Container** *(braucht Specs)* | `jam-skin-format`: ACS5-Leser (Lazy-Dekompression, mmap), ACS3/ACS4-Leser, ACS5-Schreiber. Abnahme: alle lokalen Katalog-Skins öffnen, Round-Trip ACS5 → ACS5 bitgleich auf Inhaltsebene |
-| **5** | **Skin-Engine & Rendering** | Objektmodell aller Elementklassen, Ressourcen-Repository, DPI-Varianten, Provider und Access Points, Ausdrucks-Parser und Bytecode-VM, Skript-Interpreter, Animationen, Masken, Blur, Visualisierungen. Abnahme: Screenshot-Vergleichssuite (siehe Abschnitt 1) für die drei mitgelieferten Skin-Typen von AIMP und 20 Katalog-Skins |
+| **4** | **Skin-Container** *(erledigt, in `main`)* | `jam-skin-format`: ACS5-Leser (Lazy-Dekompression, mmap), ACS3/ACS4-Leser, ACS5-Schreiber. Abnahme: alle lokalen Katalog-Skins öffnen, Round-Trip ACS5 → ACS5 bitgleich auf Inhaltsebene |
+| **5** | **Skin-Engine & Rendering** *(Branch `phase-5-skin-engine`: Ruhebild offline als PNG für ACS5/ACS4/ACS3; Bildvergleich 14 Katalog-Skins, 11 davon ≤ 0,04 %; interaktiver Betrieb siehe Meilenstein Testversion)* | Objektmodell aller Elementklassen, Ressourcen-Repository, DPI-Varianten, Provider und Access Points, Ausdrucks-Parser und Bytecode-VM, Skript-Interpreter, Animationen, Masken, Blur, Visualisierungen. Abnahme: Screenshot-Vergleichssuite (siehe Abschnitt 1) für die drei mitgelieferten Skin-Typen von AIMP und 20 Katalog-Skins |
 | **6** | **Desktop-Integration** | Andocken, Transformer- und Mini-Modi, Tray, Kontextmenüs, lokale und globale Hotkeys, MPRIS, Drag & Drop, Mehrsprachigkeit (Sprachdateien), Mehrbenutzermodus, Einstellungsdialoge (als eigene Skin-Elemente) |
 | **7** | **Musikbibliothek** | Indexierung, Dateisystem-Überwachung, Statistik, Bewertungen, Auto-Bewertung, Smart-Playlists |
 | **8** | **Werkzeuge** | Tag-Editor (alle Funktionen), Konverter (3 Modi, multithreaded, externe Encoder), CD-Grabber, Scheduler und Wecker (Aufwecken über RTC/systemd) |
@@ -114,14 +114,58 @@ Jede Phase endet mit grünem `make ci`, aktualisiertem `docs/FEATURES.md` und Pr
 **Parallelisierung:** Das Spec-Team arbeitet ab sofort an den Specs für Phase 4/5. Das ist der
 kritische Pfad. Die Phasen 1–3 brauchen keine AIMP-Specs und laufen parallel dazu.
 
-### Nächste konkrete Schritte
-1. Offene Entscheidungen klären (Abschnitt 6).
-2. CI einrichten (GitHub Actions → `make container-ci`).
-3. Spec-Team: Referenzumgebung (AIMP 5.40 unter Wine, festgelegtes Wine-Prefix, DPI-Profile),
-   eigene Test-Skins mit dem offiziellen Skin-Editor, Analyse von `skin-container-acs5.md`.
-4. Implementierung: Phase 1 beginnen (`jam-core`-Typen: `SampleFormat`, `TrackInfo`, Ereignisbus;
-   `jam-audio`: Decoder-Trait, symphonia-Backend, ALSA-Ausgabe; Systempaket `libasound2-dev`
-   ins Containerfile aufnehmen).
+### Meilenstein Testversion v0.2.0 (festgelegt 2026-12-18)
+
+**Ausgangslage:**
+- Audio, DSP, Playlists und Sitzung (Phasen 1–3) laufen in der Terminal-Oberfläche.
+- Die Skin-Engine (Phase 5) liest alle Skin-Generationen außer ACS2. Sie rendert das Ruhebild
+  eines Formulars nur offline als PNG.
+- Es gibt kein Fenster, keine Verbindung zwischen Engine und Player und keine Eingabe.
+- `make dist` baut .deb und AppImage mit der Terminal-Oberfläche.
+
+**Ziel der Testversion:** Ein Tester installiert .deb oder AppImage und startet
+`jamplayer --skin <datei.acs5|acs4|acs3>` mit einem eigenen AIMP-Skin. Danach:
+- **Darstellung:** Das Hauptformular erscheint als echtes Fenster, die angedockte Playlist
+  gehört dazu.
+- **Laden:** Dateien und Ordner kommen über Programmargumente oder Drag & Drop hinzu.
+- **Playlist:** Einträge erscheinen in der Playlist des Skins; ein Doppelklick spielt ab.
+- **Bedienung:**
+  - Knöpfe: Wiedergabe, Pause, Stopp, Weiter und Zurück.
+  - Ziehen: Lautstärke und Position.
+- **Anzeigen:** Zeit und Titel laufen mit.
+- **Fenster:** Es lässt sich verschieben, minimieren und schließen.
+- **Sitzung:** Sie bleibt erhalten.
+- **Ausweg:** Die Terminal-Oberfläche bleibt als `--tui`.
+
+**Nicht enthalten:**
+- Bibliothek;
+- Equalizer- und Effektfenster;
+- Einstellungsdialoge, Kontextmenüs, Tray, MPRIS, globale Hotkeys;
+- Visualisierungen;
+- weitere Formulare (QFI, Mini-Modus);
+- ACS2.
+
+Skins der AIMP2-Generation (ACS3 A) laden, sind aber noch nicht abgeglichen.
+
+**Zurückgestellt bis nach der Testversion:**
+- weitere Katalog-Skins;
+- Restabweichungen in M5 und Bliss 4K;
+- Feinabgleich der AIMP2-Umwandlung;
+- K-2.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **T0** | Phase 5 (Stand nach 4l) nach `main` mergen (Freigabe liegt vor) | – | `make ci` grün auf `main` |
+| **T1** | **Fenster** (`jam-render`, `winit` + `softbuffer`): ein randloses Fenster je sichtbarem Formular. Durchsichtige Pixel sind durchsichtig (ARGB-Visual unter X11, Wayland soweit möglich, R4). Neu gezeichnet wird nur bei Änderung. DPI fest 100 % | `ui-behaviour.md` §1: Fenstergröße, Verschieben, Rand zum Größenändern (Referenzumgebung, `xdotool`) | Fensterinhalt pixelgleich zu `skin-render`; automatischer Test unter Xvfb |
+| **T2** | **Live-Provider:** Die Pins der Provider (`prvPlayerState`, `prvPlayingFileInfo`, `prvVolume`, `prvPlaylistManager` …) kommen aus `jam-session` statt aus Ruhewerten. Bindings, Ausdrücke und Vorlagen werden bei Änderung neu berechnet; Takt für Zeitanzeigen | Wiedergabezustand fotografieren: eigene Test-WAVs mit Tags, Zeit- und Titelanzeigen, Schalterbilder; Formate aus `skin-templates.md` prüfen | Bildvergleich im Zustand „spielt, 0:05“ für 3 Skins |
+| **T3** | **Eingabe:** Treffertest (Rechteck, später Maske), Knopfzustände normal/hot/gedrückt, Klick → Aktion. Ebenso Schalter, Ziehen von Slider und SeekBar, Mausrad, Fenster ziehen, Minimieren und Schließen | `ui-behaviour.md` §2: Hover und Drücken beobachten, Ziehbereiche, Reihenfolge bei überlappenden Elementen | Klickfolge per `xdotool` unter Xvfb ändert den Player-Zustand wie erwartet |
+| **T4** | **Playlist mit Einträgen:** Zeilen nach Vorlage, laufender Titel, Fokus und Auswahl, Bildlauf, Doppelklick spielt, Entf entfernt; Registerkarten wechseln | `skin-list-controls.md`: Playlist mit Einträgen (Referenzbilder mit geladener Test-Playlist), Gruppenkopf, Zeilenhöhe, Farben; `skin-templates.md` ergänzen | Bildvergleich Playlist mit 5 Einträgen für 3 Skins |
+| **T5** | **Laden und Start:** Argumente, Drag & Drop, Skinwahl (`--skin`, Konfiguration, Ordner `~/.local/share/jamplayer/skins`), Sitzung wie Terminal-Oberfläche. Ohne Skin eine klare Meldung und Hinweis auf `--tui` | – (eigene Festlegung, kein AIMP-Verhalten nötig) | Integrationstest: Start mit Dateien, Neustart stellt Sitzung her |
+| **T6** | **Skripte im Betrieb:** Ereignisse und Timer laufen live, `Animator` wechselt Bilder. Nur soweit die Testskins es brauchen | `skin-script-runtime.md`: Ereignisse bei Wertänderung und Klick | Testskins ohne Laufzeitfehler im Protokoll |
+| **T7** | **Freigabe Testversion:** Smoke-Test-Skript unter Xvfb, `make dist`, README-Abschnitt „Testen“ mit bekannten Einschränkungen und Liste geprüfter Skins, Version 0.2.0 | – | Projektinhaber testet; Tag `v0.2.0` nur nach seiner Freigabe |
+
+Reihenfolge: T0 → T1 → T2/T3 (parallel möglich) → T4 → T5 → T6 → T7. Der kritische Pfad ist
+die Spec-Arbeit für T2–T4: Referenzbilder im Wiedergabezustand und mit geladener Playlist.
 
 ## 5. Risiken
 

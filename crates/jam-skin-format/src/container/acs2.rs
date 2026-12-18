@@ -86,6 +86,7 @@ pub(super) fn read(data: &[u8], version: u8) -> Result<LoadedSkin> {
         skin: Skin {
             format: ContainerFormat::Acs2 { version },
             compatibility_mode: Some(1),
+            source_format: None,
             info,
             resources,
         },

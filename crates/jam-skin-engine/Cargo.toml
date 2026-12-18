@@ -8,4 +8,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-skin-format = { path = "../jam-skin-format" }
+jam-render = { path = "../jam-render" }
+# Textausgabe (skin-text.md): TrueType/OpenType lesen, Konturen rastern (reines Rust)
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+ab_glyph_rasterizer = "0.1"
+skrifa = { version = "0.44", default-features = false, features = ["std"] }

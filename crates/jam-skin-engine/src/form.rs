@@ -1,0 +1,2963 @@
+//! Formular: Objektbaum, Layout (`skin-layout.md` §2/§3) und Zeichnen (§4).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use jam_render::{tint_pixels, FillMode, ImageView, Pargb, Rect, Surface, TileAreas, TintMode};
+use jam_skin_format::image::{read_image, SkinImage, StretchMode, TileDirection};
+use jam_skin_format::xml::{read_any, Element, ImageSet};
+use jam_skin_format::{ResourceKind, Skin};
+
+use crate::expr::ExprValue;
+use crate::props;
+use crate::providers::{Binding, ProviderState, SkinProvider, SkinProviders};
+use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
+use crate::reststate::{ActionHandler, PinSource, RestState};
+use crate::template::{self, TextValue};
+use crate::text::{
+    self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
+};
+use crate::EngineError;
+
+mod lists;
+mod script_config;
+mod script_host;
+mod tabs;
+
+pub use lists::ML_COLUMNS;
+
+pub use tabs::TabItem;
+
+pub use script_config::skin_config_path;
+pub use script_host::MouseButton;
+
+/// Art eines Objekts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NodeKind {
+    /// Hintergrundobjekt (`item`), angeordnet nach `Alignment`.
+    Background,
+    /// Steuerelement (`control`), angeordnet nach `PlaceInfo`.
+    Control,
+}
+
+/// `Alignment` eines Hintergrundobjekts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Alignment {
+    /// `laTop` (Vorgabe, `skin-layout.md` §2.1).
+    #[default]
+    Top,
+    /// `laBottom`
+    Bottom,
+    /// `laLeft`
+    Left,
+    /// `laRight`
+    Right,
+    /// `laClient`
+    Client,
+}
+
+impl Alignment {
+    fn parse(s: &str) -> Option<Self> {
+        let s = s.trim();
+        let eq = |t: &str| s.eq_ignore_ascii_case(t);
+        Some(if eq("laTop") {
+            Alignment::Top
+        } else if eq("laBottom") {
+            Alignment::Bottom
+        } else if eq("laLeft") {
+            Alignment::Left
+        } else if eq("laRight") {
+            Alignment::Right
+        } else if eq("laClient") {
+            Alignment::Client
+        } else {
+            return None;
+        })
+    }
+
+    fn group(self) -> u8 {
+        match self {
+            Alignment::Top => 0,
+            Alignment::Bottom => 1,
+            Alignment::Left => 2,
+            Alignment::Right => 3,
+            Alignment::Client => 4,
+        }
+    }
+}
+
+/// `LayoutDirection`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum LayoutDirection {
+    /// `ldDefault`
+    #[default]
+    Default,
+    /// `ldHorizontal`: Client-Kinder nebeneinander.
+    Horizontal,
+    /// `ldVertical`: Client-Kinder untereinander.
+    Vertical,
+}
+
+/// Layout-Eigenschaften eines Hintergrundobjekts (Vorgaben nach `skin-layout.md` §2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BackgroundProps {
+    /// `Alignment`
+    pub alignment: Alignment,
+    /// `AlignmentLevel`
+    pub level: i32,
+    /// `AlignmentMargins` (l, o, r, u)
+    pub margins: [i32; 4],
+    /// `AllowResizeByWidth`
+    pub allow_width: bool,
+    /// `AllowResizeByHeight`
+    pub allow_height: bool,
+    /// `AutoSize` in der Breite (`True` oder `csWidth`)
+    pub auto_width: bool,
+    /// `AutoSize` in der Höhe (`True` oder `csHeight`)
+    pub auto_height: bool,
+    /// `SizeMinimal` (B, H)
+    pub size_min: Option<(i32, i32)>,
+    /// `SizeMaximal` (B, H; 0 = unbegrenzt)
+    pub size_max: Option<(i32, i32)>,
+    /// `LayoutDirection`
+    pub direction: LayoutDirection,
+    /// `AutoHide`
+    pub auto_hide: bool,
+    /// `AutoHideParentSizeThreshold`
+    pub auto_hide_threshold: i32,
+}
+
+/// `PlaceInfo` eines Steuerelements (`skin-layout.md` §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlaceInfo {
+    /// Anker L, O, R, U.
+    pub anchors: [bool; 4],
+    /// Ränder l, o, r, u.
+    pub margins: [i32; 4],
+    /// Größe B, H.
+    pub size: (i32, i32),
+}
+
+impl PlaceInfo {
+    /// Rechteck relativ zum Elternobjekt der Größe `parent` (W, H) nach der Tabelle in §3.
+    pub fn place(&self, parent: (i32, i32)) -> Rect {
+        let [al, at, ar, ab] = self.anchors;
+        let [ml, mt, mr, mb] = self.margins;
+        let (x, w) = axis(al, ar, ml, mr, self.size.0, parent.0);
+        let (y, h) = axis(at, ab, mt, mb, self.size.1, parent.1);
+        Rect::new(x, y, w, h)
+    }
+}
+
+/// Eine Achse der PlaceInfo-Tabelle: (Position, Länge).
+fn axis(a0: bool, a1: bool, m0: i32, m1: i32, len: i32, total: i32) -> (i32, i32) {
+    let (p, l) = match (a0, a1) {
+        (true, false) => (m0, len),
+        (false, true) => (total - m1 - len, len),
+        (true, true) => (m0, total - m0 - m1),
+        (false, false) => (m0 + (total - (m0 + len + m1)).div_euclid(2), len),
+    };
+    (p, l.max(0))
+}
+
+/// Ein Objekt des Formulars mit berechnetem Rechteck.
+#[derive(Debug, Clone)]
+pub struct Node {
+    /// Art.
+    pub kind: NodeKind,
+    /// Klasse (`class`; leer bei `control link=…` ohne Klasse).
+    pub class: String,
+    /// Eingebaute Liste (`control link="…"`, `skin-list-controls.md` §3), z. B. `MLTable`.
+    pub link: Option<String>,
+    /// Name (`name`), falls vorhanden.
+    pub name: Option<String>,
+    /// Tiefe im Baum (Wurzel = 0).
+    pub depth: usize,
+    /// Elternobjekt (Index in [`Form::nodes`]).
+    pub parent: Option<usize>,
+    /// Hintergrund-Kinder (Indizes) in Dokumentreihenfolge.
+    pub items: Vec<usize>,
+    /// Steuerelemente (Indizes) in Dokumentreihenfolge.
+    pub controls: Vec<usize>,
+    /// Eigenschaften (`property`-Elemente).
+    pub properties: Vec<Element>,
+    /// Layout-Eigenschaften (nur Hintergrundobjekte).
+    pub background: Option<BackgroundProps>,
+    /// `PlaceInfo` (nur Steuerelemente).
+    pub place: Option<PlaceInfo>,
+    /// `ZOrder`
+    pub zorder: Option<i32>,
+    /// Sichtbar: Ergebnis der Bindings auf `Visibility`, sonst [`Node::static_visible`]
+    /// (`skin-layout.md` §7.2, §7.5); `false`, solange [`Node::auto_hidden`].
+    pub visible: bool,
+    /// Sichtbar laut Eigenschaften (`Visible`/`InitialVisible` ≠ False).
+    pub static_visible: bool,
+    /// Durch `AutoHide` ausgeblendet (`skin-layout.md` §7.5), Stand des letzten Layouts.
+    pub auto_hidden: bool,
+    /// Verknüpfungen (`Bindings`).
+    pub bindings: Vec<Binding>,
+    /// `ClipChildren`
+    pub clip_children: bool,
+    /// Bildeigenschaft (`Texture` bzw. `Skin`), unaufgelöst (`skin-resources.md` §4.1).
+    pub texture: Option<TextureRef>,
+    /// Hintergrundfarbe, unaufgelöst (`skin-resources.md` §3).
+    pub color: Option<ColorRef>,
+    /// Einzelbild im Ruhezustand (`State` bei Hintergrundobjekten, sonst 0).
+    pub frame: u32,
+    /// Einzelbild aus einem Binding auf `State` (Hintergrundobjekte, `skin-layout.md` §7.7);
+    /// beim Zeichnen auf 0 … Anzahl−1 begrenzt. `None` = kein Binding mit angebotener Quelle.
+    pub bound_frame: Option<i64>,
+    /// Verfügbar (`skin-layout.md` §7.10): `false`, wenn ein Binding auf `Accessibility` 0
+    /// liefert oder die über `Action` gebundene Aktion nicht verfügbar ist.
+    pub available: bool,
+    /// Berechnetes Rechteck (absolut, in Pixeln).
+    pub rect: Rect,
+    /// Teilerspur eines `LayoutSplitView` (`skin-layout.md` v0.16 §7.14), Stand des letzten
+    /// Layouts; `None` ohne Teilung.
+    pub splitter: Option<Rect>,
+}
+
+impl Node {
+    /// Klasse; ohne Klasse der Name der verknüpften Liste (`link`), sonst leer.
+    pub fn class_or_link(&self) -> &str {
+        match &self.link {
+            Some(l) if self.class.is_empty() => l,
+            _ => &self.class,
+        }
+    }
+}
+
+/// Sichtbarkeit eines Objekts eines anderen Formulars im Ruhezustand (`skin-layout.md` §7.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignObject {
+    /// Formular.
+    pub form: String,
+    /// Objektname.
+    pub name: String,
+    /// Klasse.
+    pub class: String,
+    /// Sichtbar im Ruhezustand jenes Formulars.
+    pub visible: bool,
+}
+
+/// Ein Formular (Layout-Dokument) mit aufgelösten Bildern.
+#[derive(Debug, Clone)]
+pub struct Form {
+    name: String,
+    nodes: Vec<Node>,
+    images: HashMap<String, Option<Arc<SkinImage>>>,
+    warnings: Vec<String>,
+    resources: Resources,
+    providers: SkinProviders,
+    /// Eigenschaften des Formulars im Schema (`skin/forms/form`).
+    form_props: Vec<Element>,
+    /// Eingebaute Quellen (Vorgabe: Ruhezustand, `skin-data-providers.md` §10).
+    pin_source: Arc<dyn PinSource>,
+    /// Namen der Formulare (Schema und dieses Formular) für `<Formular>.Pin`.
+    form_names: Vec<String>,
+    /// Objekte anderer Formulare, die als Quelle gebraucht werden (§7.9).
+    foreign: Vec<ForeignObject>,
+    /// In `LayoutDockSite`-Objekte eingebettete Formulare (§7.12).
+    docked: Vec<DockedForm>,
+    /// Dieses Formular ist in einen Dock-Bereich eingebettet und gilt als sichtbar
+    /// (`skin-data-providers.md` §10 v0.6).
+    embedded: bool,
+    /// Zahl der beim Laden gelesenen Layout-Dokumente (BUG-003).
+    documents_loaded: usize,
+    /// Schriften des Skins (`skin-text.md` §3).
+    fonts: Arc<FontDb>,
+    /// Sprachtabellen (`skin-text.md` §1.1).
+    localization: Localization,
+    /// Text zeichnen (`skin-render --no-text` schaltet ab, `skin-text.md` §7 v0.3).
+    text_enabled: bool,
+    /// Skripte (`skin-script-runtime.md` §2.1): Programme, Zustand, Protokoll.
+    scripts: script_host::ScriptState,
+    /// Abgedockte Formulare (Skript `Undock`, §7.12); `Dock` bettet sie wieder ein.
+    undocked: Vec<DockedForm>,
+    /// Wurzel-Rechteck des letzten Layouts (Neuberechnung nach Skriptänderungen).
+    last_root: Option<Rect>,
+    /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
+    actions: Option<Arc<dyn ActionHandler>>,
+}
+
+/// Ein gezeichneter Text (`skin-text.md` §7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextItem {
+    /// Objekt (Index in [`Form::nodes`]).
+    pub node: usize,
+    /// Text nach `@Lng`-Ersetzung.
+    pub text: String,
+    /// Satz und Abdeckung.
+    pub layout: TextLayout,
+}
+
+/// Zustand eines Ladevorgangs (über alle verschachtelten Formulare).
+#[derive(Debug, Default)]
+struct LoadCtx {
+    /// Formulare, die gerade geladen werden (Zyklenschutz, §7.9, §7.12).
+    visited: Vec<String>,
+    /// Gelesene Layout-Dokumente.
+    loads: usize,
+    /// Schriften des Skins, einmal je Ladevorgang gelesen.
+    fonts: Option<Arc<FontDb>>,
+    /// Ruhezustand der für §7.9 berechneten Formulare (Schlüssel: Name ohne Endung, klein);
+    /// `None` = nicht ladbar. Jedes Formular wird so höchstens einmal geladen (BUG-003).
+    rest: HashMap<String, Option<RestForm>>,
+}
+
+/// Ruhezustand eines anderen Formulars (§7.9): benannte Objekte und Warnungen.
+#[derive(Debug, Clone)]
+struct RestForm {
+    objects: Vec<ForeignObject>,
+    unstable: Vec<String>,
+}
+
+/// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
+#[derive(Debug, Clone)]
+struct DockedForm {
+    /// Index des `LayoutDockSite`-Objekts.
+    node: usize,
+    form: Box<Form>,
+    /// Mindestgröße des Formulars im angedockten Zustand (§7.12 v0.12).
+    docked_min: (i32, i32),
+}
+
+/// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
+pub fn load_schema(skin: &Skin) -> Option<Element> {
+    let root_of = |data: &[u8]| {
+        read_any(data)
+            .ok()
+            .and_then(|(_, d)| d.roots.into_iter().find(|e| e.name == "skin"))
+    };
+    if let Some(r) = skin.resolve(Some(ResourceKind::Layout), "Schema") {
+        if let Some(e) = root_of(&r.data) {
+            return Some(e);
+        }
+    }
+    skin.resources
+        .iter()
+        .filter(|r| r.kind == ResourceKind::Layout)
+        .find_map(|r| root_of(&r.data))
+}
+
+/// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
+pub const MAX_LAYOUT_PASSES: usize = 4;
+
+/// Hinweistext eines leeren `SearchEdit` (`skin-list-controls.md` §2.1, Sprache `english`).
+pub const SEARCH_HINT: &str = "Quick search";
+
+/// Höchste Verschachtelung von Providern, deren Eingänge an andere Provider gebunden sind.
+const MAX_PROVIDER_DEPTH: usize = 64;
+
+/// Größte erlaubte Formulargröße je Richtung.
+pub const MAX_FORM_SIZE: u32 = 16384;
+
+impl Form {
+    /// Lädt das Formular `name` (Layout-Dokument, Typ 3) aus einem Skin.
+    pub fn load(skin: &Skin, name: &str) -> Result<Form, EngineError> {
+        let mut ctx = LoadCtx::default();
+        let mut form = Self::load_with(skin, name, &mut ctx)?;
+        form.documents_loaded = ctx.loads;
+        Ok(form)
+    }
+
+    /// Zahl der Layout-Dokumente, die [`Form::load`] für dieses Formular geladen hat (es
+    /// selbst, eingebettete Formulare und Formulare für Quellen nach §7.9; BUG-003).
+    pub fn documents_loaded(&self) -> usize {
+        self.documents_loaded
+    }
+
+    /// Wie [`Form::load`]; `visited` enthält die Formulare, die gerade geladen werden
+    /// (Schutz vor Zyklen bei formularübergreifenden Quellen, §7.9).
+    fn load_with(skin: &Skin, name: &str, ctx: &mut LoadCtx) -> Result<Form, EngineError> {
+        ctx.loads += 1;
+        let res = skin
+            .resolve(Some(ResourceKind::Layout), name)
+            .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
+        let (_, doc) = read_any(&res.data).map_err(EngineError::Format)?;
+        let mut warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
+        let schema = load_schema(skin);
+        let (resources, providers, form_props) = match &schema {
+            Some(sc) => {
+                let r = Resources::from_schema(sc, &mut warnings);
+                let p = SkinProviders::from_schema(sc, &mut warnings);
+                let f = schema_form(sc, &res.name)
+                    .map(props::properties)
+                    .unwrap_or_default();
+                (r, p, f)
+            }
+            None => Default::default(),
+        };
+        // Standardformulare des Players gelten immer als Formulare [UNBESTÄTIGT, Rückfrage 51]
+        let mut form_names: Vec<String> = ["AIMPMainForm", "PlaylistFrame"]
+            .iter()
+            .map(|s| s.to_string())
+            .chain([res.name.clone()])
+            .collect();
+        if let Some(sc) = &schema {
+            form_names.extend(
+                sc.children_named("forms")
+                    .flat_map(|f| f.children_named("form"))
+                    .filter_map(|f| f.get_attr("name"))
+                    .map(str::to_owned),
+            );
+        }
+        let mut form = Form {
+            name: res.name.clone(),
+            nodes: Vec::new(),
+            images: HashMap::new(),
+            warnings,
+            resources,
+            providers,
+            form_props,
+            pin_source: Arc::new(RestState::default()),
+            form_names,
+            foreign: Vec::new(),
+            docked: Vec::new(),
+            embedded: false,
+            documents_loaded: 1,
+            fonts: ctx
+                .fonts
+                .get_or_insert_with(|| Arc::new(FontDb::from_skin(skin)))
+                .clone(),
+            localization: Localization::from_skin(skin, schema.as_ref()),
+            text_enabled: true,
+            scripts: Default::default(),
+            undocked: Vec::new(),
+            last_root: None,
+            actions: None,
+        };
+        let layout = doc
+            .roots
+            .iter()
+            .find(|e| e.name == "layout")
+            // Stufe 1 (`skin-legacy-aimp2.md` §2): Wurzel `<item class="Item">`
+            .or_else(|| doc.roots.iter().find(|e| e.name == "item"))
+            .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
+        // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
+        // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
+        let has_children = layout
+            .children_named("items")
+            .any(|i| i.children_named("item").next().is_some())
+            || layout
+                .children_named("controls")
+                .any(|i| i.children_named("control").next().is_some());
+        if !has_children {
+            return Err(EngineError::Invalid(format!(
+                "„{name}“ hat weder `item` noch `control`"
+            )));
+        }
+        // Wurzel `item` (Stufe 1): ihre Eigenschaften gelten für den Wurzel-Container.
+        let mut root_props = if layout.name == "item" {
+            layout
+                .children_named("properties")
+                .next()
+                .cloned()
+                .unwrap_or_else(|| Element::new("properties"))
+        } else {
+            Element::new("properties")
+        };
+        for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
+            if let Some(v) = layout.get_attr(a) {
+                root_props =
+                    root_props.child(Element::new("property").attr("name", a).attr("value", v));
+            }
+        }
+        let mut root = Element::new("item")
+            .attr("class", "layout")
+            .child(root_props);
+        root.children.extend(
+            layout
+                .children
+                .iter()
+                .filter(|c| c.name == "items" || c.name == "controls")
+                .cloned(),
+        );
+        form.scripts = script_host::ScriptState::from_skin(skin, &mut form.warnings);
+        form.build(&root, None, 0);
+        form.preload_images(skin);
+        form.refresh_bindings();
+        ctx.visited.push(form.name.clone());
+        form.load_docked(skin, ctx);
+        if let Some(sc) = &schema {
+            form.load_foreign(skin, sc, ctx);
+        }
+        ctx.visited.pop();
+        form.refresh_bindings();
+        Ok(form)
+    }
+
+    /// Eingebettete Formulare (§7.12): Jedes `LayoutDockSite` zeigt das Formular, das in
+    /// `AllowedForms` als `default` steht (Name ohne Beachtung der Groß-/Kleinschreibung).
+    fn load_docked(&mut self, skin: &Skin, ctx: &mut LoadCtx) {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            if n.kind != NodeKind::Background || !n.class.eq_ignore_ascii_case("LayoutDockSite") {
+                continue;
+            }
+            let label = n.name.clone().unwrap_or_else(|| n.class.clone());
+            // nur `default`; ohne `default` bleibt der Bereich leer [UNBESTÄTIGT, Rückfrage 55]
+            let Some(fname) = props::find(&n.properties, "AllowedForms")
+                .and_then(|p| p.get_attr("default"))
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if ctx.visited.iter().any(|v| stem(v) == stem(&fname)) {
+                self.warnings.push(format!(
+                    "„{label}“: Formular „{fname}“ wird bereits geladen (Zyklus), Dock-Bereich bleibt leer"
+                ));
+                continue;
+            }
+            match Form::load_with(skin, &fname, ctx) {
+                Ok(mut f) => {
+                    f.embedded = true;
+                    let docked_min = f.docked_min_size();
+                    self.warnings
+                        .extend(f.warnings.iter().map(|w| format!("{}: {w}", f.name)));
+                    self.docked.push(DockedForm {
+                        node: i,
+                        form: Box::new(f),
+                        docked_min,
+                    });
+                }
+                Err(e) => self
+                    .warnings
+                    .push(format!("„{label}“: eingebettetes Formular: {e}")),
+            }
+        }
+    }
+
+    /// `ContentExtends` (L, T, R, B) von Objekt `i` (§7.12 v0.11); ohne Angabe 0.
+    fn content_extends(&self, i: usize) -> [i32; 4] {
+        props::value(&self.nodes[i].properties, "ContentExtends")
+            .and_then(props::parse_list::<4>)
+            .unwrap_or([0; 4])
+    }
+
+    /// Das in Objekt `i` (`LayoutDockSite`) eingebettete Formular (§7.12). Seine Rechtecke
+    /// sind nach [`Form::layout`] absolut im Fenster dieses Formulars.
+    pub fn docked_form(&self, i: usize) -> Option<&Form> {
+        self.docked.iter().find(|d| d.node == i).map(|d| &*d.form)
+    }
+
+    /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
+    pub fn docked_form_names(&self) -> Vec<&str> {
+        self.docked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// Mindestgröße im angedockten Zustand (§7.12 v0.12): `Docked` = 1, §7.5 vollständig
+    /// angewandt. Angeordnet wird in der jeweils aktuellen Mindestgröße, bis sie sich nicht
+    /// mehr ändert (höchstens [`MAX_LAYOUT_PASSES`] Runden) [UNBESTÄTIGT, Rückfrage 59].
+    fn docked_min_size(&mut self) -> (i32, i32) {
+        self.refresh_bindings();
+        let mut size = self.min_size();
+        for _ in 0..MAX_LAYOUT_PASSES {
+            self.layout(size);
+            let next = self.min_size();
+            if next == size {
+                break;
+            }
+            size = next;
+        }
+        let (w, h) = self.preferred_size(0);
+        (w.max(0), h.max(0))
+    }
+
+    /// Sprache des Players für `@Lng:N;` (`skin-text.md` §1.1), Vorgabe `english`; gilt auch
+    /// für eingebettete Formulare.
+    pub fn set_language(&mut self, language: &str) {
+        self.localization.set_language(language);
+        for d in &mut self.docked {
+            d.form.set_language(language);
+        }
+    }
+
+    /// Text und Textschatten zeichnen oder weglassen (`skin-text.md` §7 v0.3, `--no-text`);
+    /// gilt auch für eingebettete Formulare. Alles andere, auch [`Form::texts`] und
+    /// [`Form::dump_rects`], bleibt unverändert.
+    pub fn set_text_enabled(&mut self, enabled: bool) {
+        self.text_enabled = enabled;
+        for d in &mut self.docked {
+            d.form.set_text_enabled(enabled);
+        }
+    }
+
+    /// Wird Text gezeichnet?
+    pub fn text_enabled(&self) -> bool {
+        self.text_enabled
+    }
+
+    /// Sprachtabellen.
+    pub fn localization(&self) -> &Localization {
+        &self.localization
+    }
+
+    /// Schriften des Skins.
+    pub fn fonts(&self) -> &FontDb {
+        &self.fonts
+    }
+
+    /// Ist dieses Formular in einen Dock-Bereich eingebettet?
+    pub fn is_embedded(&self) -> bool {
+        self.embedded
+    }
+
+    /// Quellen in anderen Formularen (§7.9): Werden Objekte gebraucht, die es hier nicht gibt,
+    /// werden die übrigen Formulare in Schema-Reihenfolge im Ruhezustand berechnet (Layout in
+    /// ihrer Mindestgröße), bis alle gefunden sind.
+    fn load_foreign(&mut self, skin: &Skin, schema: &Element, ctx: &mut LoadCtx) {
+        let mut missing: Vec<String> = Vec::new();
+        for n in &self.nodes {
+            for b in &n.bindings {
+                if !self.resolves_locally(&b.source, &b.source_pin) {
+                    missing.push(b.source.to_ascii_lowercase());
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        if missing.is_empty() {
+            return;
+        }
+        let names: Vec<String> = schema
+            .children_named("forms")
+            .flat_map(|f| f.children_named("form"))
+            .filter_map(|f| f.get_attr("name"))
+            .map(str::to_owned)
+            .collect();
+        for fname in names {
+            if missing.is_empty() {
+                break;
+            }
+            let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+            if ctx.visited.iter().any(|v| stem(v) == stem(&fname)) {
+                continue;
+            }
+            // BUG-003: jedes Formular höchstens einmal je Ladevorgang berechnen
+            let key = stem(&fname);
+            if !ctx.rest.contains_key(&key) {
+                let rest = Form::load_with(skin, &fname, ctx).ok().map(|mut other| {
+                    let size = other.min_size();
+                    other.layout(size);
+                    RestForm {
+                        objects: other
+                            .nodes
+                            .iter()
+                            .filter_map(|n| {
+                                Some(ForeignObject {
+                                    form: other.name.clone(),
+                                    name: n.name.clone()?,
+                                    class: n.class_or_link().to_owned(),
+                                    visible: n.visible,
+                                })
+                            })
+                            .collect(),
+                        unstable: other
+                            .warnings
+                            .iter()
+                            .filter(|w| w.contains("nicht stabil"))
+                            .map(|w| format!("{}: {w}", other.name))
+                            .collect(),
+                    }
+                });
+                ctx.rest.insert(key.clone(), rest);
+            }
+            let Some(Some(rest)) = ctx.rest.get(&key) else {
+                continue;
+            };
+            let mut found = false;
+            for o in &rest.objects {
+                let lc = o.name.to_ascii_lowercase();
+                if let Some(k) = missing.iter().position(|m| *m == lc) {
+                    missing.remove(k);
+                    found = true;
+                    self.foreign.push(o.clone());
+                }
+            }
+            if found {
+                self.warnings.extend(rest.unstable.iter().cloned());
+            }
+        }
+    }
+
+    /// Lässt sich die Quelle ohne andere Formulare auflösen?
+    fn resolves_locally(&self, source: &str, pin: &str) -> bool {
+        self.skin_provider(source).is_some()
+            || self.pin_source.builtin(source, pin).is_some()
+            || self
+                .form_names
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(source))
+            || self.local_index(source).is_some()
+            || ((pin.eq_ignore_ascii_case("Visible") || pin.eq_ignore_ascii_case("Docked"))
+                && self.docked.iter().any(|d| {
+                    jam_skin_format::strip_extension(&d.form.name)
+                        .eq_ignore_ascii_case(jam_skin_format::strip_extension(source))
+                }))
+    }
+
+    /// Provider des Skins für eine Quelle bzw. `FindObject`: Hat ein Element des Formulars
+    /// denselben Namen, gilt das Element (`skin-script-runtime.md` v0.4 §2.1), also `None`.
+    fn skin_provider(&self, name: &str) -> Option<&SkinProvider> {
+        if self.local_index(name).is_some() {
+            return None;
+        }
+        self.providers.get(name)
+    }
+
+    fn local_index(&self, source: &str) -> Option<usize> {
+        self.nodes.iter().position(|n| {
+            n.name
+                .as_deref()
+                .is_some_and(|x| x.eq_ignore_ascii_case(source))
+        })
+    }
+
+    fn foreign_object(&self, source: &str) -> Option<&ForeignObject> {
+        self.foreign
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case(source))
+    }
+
+    /// Objekte anderer Formulare, die als Quelle dienen (§7.9).
+    pub fn foreign_objects(&self) -> &[ForeignObject] {
+        &self.foreign
+    }
+
+    /// Klasse eines Objekts (dieses oder anderes Formular), falls `source` ein Objekt ist;
+    /// verknüpfte Listen ohne Klasse liefern ihren `link`-Namen (`skin-data-providers.md`
+    /// v0.14 §10: `link:Playlist`).
+    fn object_class(&self, source: &str) -> Option<&str> {
+        match self.local_index(source) {
+            Some(k) => Some(self.nodes[k].class_or_link()),
+            None => self.foreign_object(source).map(|f| f.class.as_str()),
+        }
+    }
+
+    /// Ressourcen-Verzeichnis des Skins.
+    pub fn resources(&self) -> &Resources {
+        &self.resources
+    }
+
+    /// Ändert das Ressourcen-Verzeichnis zur Laufzeit (`skin-resources.md` §7). Die Änderung
+    /// wirkt beim nächsten [`Form::layout`] bzw. [`Form::render`]; neu verwendete Bilder werden
+    /// aus `skin` nachgeladen.
+    pub fn update_resources(&mut self, skin: &Skin, f: impl FnOnce(&mut Resources)) {
+        self.resources.begin_update();
+        f(&mut self.resources);
+        self.resources.end_update();
+        self.warnings.extend(self.resources.check());
+        self.preload_images(skin);
+    }
+
+    /// Provider des Skins.
+    pub fn providers(&self) -> &SkinProviders {
+        &self.providers
+    }
+
+    /// Wert einer Quelle `source.pin` mit den aktuellen Sichtbarkeiten (Provider des Skins,
+    /// eingebaute Quellen, Formulare, Objekte); `None`, wenn nicht angeboten.
+    pub fn pin_value(&self, source: &str, pin: &str) -> Option<ExprValue> {
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        self.source_value(source, pin, &snapshot)
+    }
+
+    /// Ändert Provider des Skins; danach werden die Bindings neu ausgewertet
+    /// ([`Form::refresh_bindings`]).
+    pub fn update_providers(&mut self, f: impl FnOnce(&mut SkinProviders)) {
+        f(&mut self.providers);
+        self.refresh_bindings();
+    }
+
+    /// Wertet die Bindings auf `Visibility` ohne Layout aus (`skin-layout.md` §7.2, §7.5):
+    /// `AutoHide` wird zurückgesetzt, Bindings mit Objekten als Quelle werden wiederholt
+    /// ausgewertet, bis sich nichts mehr ändert (höchstens [`MAX_LAYOUT_PASSES`] Durchläufe).
+    pub fn refresh_bindings(&mut self) {
+        for n in &mut self.nodes {
+            n.auto_hidden = false;
+        }
+        for _ in 0..MAX_LAYOUT_PASSES {
+            if !self.update_visibility() {
+                return;
+            }
+        }
+    }
+
+    /// Ersetzt die eingebauten Quellen (Vorgabe: [`RestState`]) und wertet die Bindings neu
+    /// aus.
+    pub fn set_pin_source(&mut self, source: Arc<dyn PinSource>) {
+        self.pin_source = source;
+        self.refresh_bindings();
+    }
+
+    /// Setzt die Aktions-Schnittstelle des Players (`Execute` an Aktionen aus Skripten und
+    /// Eingabeereignissen); gilt auch für eingebettete Formulare.
+    pub fn set_action_handler(&mut self, handler: Arc<dyn ActionHandler>) {
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_action_handler(handler.clone());
+        }
+        self.actions = Some(handler);
+    }
+
+    /// Führt die Aktion `name` aus (`ac…`): Protokoll, dann Weitergabe an die
+    /// Aktions-Schnittstelle. Liefert deren Ergebnis (`false` ohne Schnittstelle).
+    pub fn execute_action(&mut self, name: &str) -> bool {
+        let done = self.actions.as_ref().is_some_and(|a| a.execute(name));
+        let how = if self.actions.is_none() {
+            " (ohne Aktions-Schnittstelle)"
+        } else if done {
+            ""
+        } else {
+            " (nicht ausgeführt)"
+        };
+        self.scripts_log(format!("Aktion „{name}“ ausgeführt{how}"));
+        done
+    }
+
+    /// Bettet ein abgedocktes Formular wieder in seinen Dock-Bereich ein (Skript `Dock`,
+    /// `skin-layout.md` §7.12) und ordnet neu an. `false`, wenn es kein abgedocktes Formular
+    /// dieses Namens gibt.
+    pub fn dock(&mut self, form: &str) -> bool {
+        let ok = self.dock_only(form);
+        if ok {
+            self.relayout();
+        }
+        ok
+    }
+
+    fn dock_only(&mut self, form: &str) -> bool {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let Some(k) = self
+            .undocked
+            .iter()
+            .position(|d| stem(&d.form.name) == stem(form))
+        else {
+            return false;
+        };
+        let mut d = self.undocked.remove(k);
+        d.form.embedded = true;
+        self.docked.push(d);
+        self.docked.sort_by_key(|d| d.node);
+        true
+    }
+
+    /// Löst ein eingebettetes Formular aus seinem Dock-Bereich (Skript `Undock`, §7.12): Der
+    /// Bereich ist danach leer (Wunschgröße wieder `SizeMinimal`), `<Formular>.Docked` und
+    /// `.Visible` gelten nicht mehr als 1. Danach wird neu angeordnet. `false`, wenn das
+    /// Formular nicht eingebettet ist.
+    pub fn undock(&mut self, form: &str) -> bool {
+        let ok = self.undock_only(form);
+        if ok {
+            self.relayout();
+        }
+        ok
+    }
+
+    fn undock_only(&mut self, form: &str) -> bool {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let Some(k) = self
+            .docked
+            .iter()
+            .position(|d| stem(&d.form.name) == stem(form))
+        else {
+            return false;
+        };
+        let mut d = self.docked.remove(k);
+        d.form.embedded = false;
+        self.undocked.push(d);
+        true
+    }
+
+    /// Namen der abgedockten Formulare.
+    pub fn undocked_form_names(&self) -> Vec<&str> {
+        self.undocked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// Bindings und Layout neu berechnen (nach Änderungen durch Skripte oder Ereignisse), mit
+    /// dem Wurzel-Rechteck des letzten Layouts; ohne Layout nur die Bindings.
+    fn relayout(&mut self) {
+        match self.last_root {
+            Some(root) => self.layout_in(root),
+            None => self.refresh_bindings(),
+        }
+    }
+
+    /// Bindings und Layout dieses Formulars neu berechnen, ohne Skripte und ohne eingebettete
+    /// Formulare (Neuberechnung nach `Set`, bzw. nach `EndUpdate`).
+    fn recompute(&mut self) {
+        self.refresh_bindings();
+        let Some(root) = self.last_root else {
+            return;
+        };
+        for _ in 0..MAX_LAYOUT_PASSES {
+            self.layout_node(0, root);
+            let mut changed = self.apply_auto_hide();
+            changed |= self.update_visibility();
+            if !changed {
+                break;
+            }
+        }
+        self.layout_node(0, root);
+    }
+
+    /// Eingebaute Quellen.
+    pub fn pin_source(&self) -> &Arc<dyn PinSource> {
+        &self.pin_source
+    }
+
+    /// Wert eines Pins. Reihenfolge: Provider des Skins, eingebaute Quellen, Formulare, Objekte
+    /// des Formulars (`Visibility` aus der Engine, §7.5; sonst [`PinSource::object_pin`])
+    /// [UNBESTÄTIGT, Rückfragen 48 und 50: Vorrang bei Namensgleichheit].
+    fn source_value(&self, source: &str, pin: &str, snapshot: &[bool]) -> Option<ExprValue> {
+        if let Some(p) = self.skin_provider(source) {
+            if let Some(v) = self.provider_output(p, pin, snapshot, 0) {
+                return Some(v);
+            }
+        }
+        self.source_value_after_providers(source, pin, snapshot)
+    }
+
+    /// [`Form::source_value`] ohne die Provider des Skins.
+    fn source_value_after_providers(
+        &self,
+        source: &str,
+        pin: &str,
+        snapshot: &[bool],
+    ) -> Option<ExprValue> {
+        if let Some(v) = self.pin_source.builtin(source, pin) {
+            return Some(v);
+        }
+        // §7.12, `skin-data-providers.md` §10 v0.6: Formulare in sichtbaren Dock-Bereichen
+        // (und ein eingebettetes Formular selbst) gelten als sichtbar
+        // v0.10: `Docked` ebenso (`skin-data-providers.md` §10 v0.7); sonst 0 aus der Tabelle
+        if pin.eq_ignore_ascii_case("Visible") || pin.eq_ignore_ascii_case("Docked") {
+            let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+            let shown = (self.embedded && stem(&self.name) == stem(source))
+                || self
+                    .docked
+                    .iter()
+                    .any(|d| snapshot[d.node] && stem(&d.form.name) == stem(source));
+            if shown {
+                return Some(ExprValue::Int(1));
+            }
+        }
+        if self
+            .form_names
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(source))
+        {
+            if let Some(v) = self.pin_source.form_pin(source, pin) {
+                return Some(v);
+            }
+        }
+        // `skin-data-providers.md` §10 v0.15: Aktions-Pins liefern ihre Verfügbarkeit (1/0)
+        let action = |class: Option<&str>| {
+            self.pin_source
+                .action_pin(source, pin, class)
+                .map(|a| ExprValue::Int(i64::from(a)))
+        };
+        let visible = match self.local_index(source) {
+            Some(k) => snapshot[k],
+            // §7.9: Objekt eines anderen Formulars, im Ruhezustand jenes Formulars
+            None => match self.foreign_object(source) {
+                Some(f) => f.visible,
+                None => return action(None),
+            },
+        };
+        if pin.eq_ignore_ascii_case("Visibility") {
+            return Some(ExprValue::Int(i64::from(visible)));
+        }
+        // `skin-data-providers.md` §10 v0.8: Suchfeld im Ruhezustand leer (als Zahl 0)
+        if pin.eq_ignore_ascii_case("Text")
+            && self
+                .object_class(source)
+                .is_some_and(|c| c.eq_ignore_ascii_case("SearchEdit"))
+        {
+            return Some(ExprValue::Text(String::new()));
+        }
+        self.pin_source
+            .object_pin(source, self.object_class(source), pin)
+            .or_else(|| action(self.object_class(source)))
+    }
+
+    /// Ausgang eines Providers des Skins (`skin-data-providers.md` §9, §9.1 v0.12). Eingänge
+    /// werden rekursiv aufgelöst, also in Abhängigkeitsreihenfolge; Provider in einem Zyklus
+    /// liefern keinen Wert (Warnung beim Laden, [`SkinProviders::from_schema`]). `depth`
+    /// begrenzt die Tiefe zusätzlich.
+    fn provider_output(
+        &self,
+        p: &SkinProvider,
+        pin: &str,
+        snapshot: &[bool],
+        depth: usize,
+    ) -> Option<ExprValue> {
+        if p.cyclic || depth > MAX_PROVIDER_DEPTH {
+            return None;
+        }
+        let text_inputs = matches!(p.state, ProviderState::Concatenator);
+        let mut input = |name: &str| match p.input(name) {
+            // unbelegt: 0 bzw. leerer Text (§9.1)
+            None if text_inputs => Some(ExprValue::Text(String::new())),
+            None => Some(ExprValue::Int(0)),
+            Some(b) => {
+                let v = match self.skin_provider(&b.source) {
+                    Some(q) => self
+                        .provider_output(q, &b.source_pin, snapshot, depth + 1)
+                        .or_else(|| {
+                            self.source_value_after_providers(&b.source, &b.source_pin, snapshot)
+                        }),
+                    None => self.source_value_after_providers(&b.source, &b.source_pin, snapshot),
+                };
+                // Textquellen (Ruhewerte für Textanzeigen, `skin-text.md` §1.2) als Text,
+                // z. B. für `%TextValueN` [UNBESTÄTIGT, Rückfrage 74 c]
+                let v = v.or_else(|| {
+                    self.pin_source
+                        .display_value(&b.source, self.object_class(&b.source), &b.source_pin)
+                        .map(|t| ExprValue::Text(t.display()))
+                });
+                v.map(|v| b.apply(v))
+            }
+        };
+        SkinProviders::output(p, pin, &mut input)
+    }
+
+    /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
+    /// Quellen, die noch nicht angeboten werden, lassen das Objekt sichtbar (Übergangslösung
+    /// §7.2); mehrere Bindings müssen alle ≠ 0 sein [UNBESTÄTIGT, Rückfrage 38].
+    /// Liefert, ob sich eine Sichtbarkeit geändert hat.
+    fn update_visibility(&mut self) -> bool {
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        let mut missing = Vec::new();
+        // §7.5 Schritt 3 (v0.11): der Reihe nach in Dokumentreihenfolge; jedes Binding sieht
+        // die schon aktualisierten Werte der vorher ausgewerteten Objekte
+        let mut next = snapshot.clone();
+        for (i, n) in self.nodes.iter().enumerate() {
+            let mut result: Option<bool> = None;
+            for b in &n.bindings {
+                if !b.target_pin.eq_ignore_ascii_case("Visibility") {
+                    continue;
+                }
+                match self.source_value(&b.source, &b.source_pin, &next) {
+                    Some(v) => {
+                        let v = b.apply(v);
+                        result = Some(result.unwrap_or(true) && v.is_true());
+                    }
+                    None => missing.push(format!("{}.{}", b.source, b.source_pin)),
+                }
+            }
+            next[i] = result.unwrap_or(n.static_visible) && !n.auto_hidden;
+            // LayoutTabbedGroup (§7.6): eine Seite nach der ersten sichtbaren ist inaktiv; das
+            // gilt sofort, damit spätere Bindings den Wert 0 sehen
+            if let Some(p) = n.parent.filter(|&p| self.is_tabbed_group(p)) {
+                let items = &self.nodes[p].items;
+                if let Some(pos) = items.iter().position(|&c| c == i) {
+                    if items[..pos].iter().any(|&c| next[c]) {
+                        next[i] = false;
+                    }
+                }
+            }
+        }
+        // LayoutTabbedGroup (§7.6): nur das erste sichtbare Kind bleibt sichtbar
+        for (g, n) in self.nodes.iter().enumerate() {
+            if !self.is_tabbed_group(g) {
+                continue;
+            }
+            let mut active = false;
+            for &c in &n.items {
+                if next[c] {
+                    if active {
+                        next[c] = false;
+                    }
+                    active = true;
+                }
+            }
+        }
+        // Binding auf State an Hintergrundobjekten wählt das Einzelbild (§7.7); mehrere
+        // Bindings: das letzte mit angebotener Quelle gilt [UNBESTÄTIGT, Rückfrage 51]
+        let frames: Vec<Option<i64>> = self
+            .nodes
+            .iter()
+            .map(|n| {
+                // Hintergrundobjekte (§7.7) und Schaltflächen/Umschalter (§7.10)
+                if n.kind != NodeKind::Background && !is_button_class(&n.class) {
+                    return None;
+                }
+                n.bindings
+                    .iter()
+                    .rev()
+                    .filter(|b| b.target_pin.eq_ignore_ascii_case("State"))
+                    .find_map(|b| {
+                        self.source_value(&b.source, &b.source_pin, &next)
+                            .map(|v| b.apply(v).as_int())
+                    })
+            })
+            .collect();
+        let available: Vec<bool> = self
+            .nodes
+            .iter()
+            .map(|n| self.node_available(n, &next))
+            .collect();
+        let mut changed = false;
+        for (((n, v), f), a) in self.nodes.iter_mut().zip(next).zip(frames).zip(available) {
+            changed |= n.visible != v;
+            n.visible = v;
+            n.bound_frame = f;
+            n.available = a;
+        }
+        missing.sort();
+        missing.dedup();
+        for m in missing {
+            let w =
+                format!("Quelle „{m}“ für Visibility noch nicht angeboten, Objekt bleibt sichtbar");
+            if !self.warnings.contains(&w) {
+                self.warnings.push(w);
+            }
+        }
+        changed
+    }
+
+    /// Verfügbarkeit eines Elements (§7.10): ein Binding auf `Accessibility` mit Wert 0 oder
+    /// eine über `Action` gebundene, nicht verfügbare Aktion macht es unverfügbar. Ein Binding
+    /// auf `Action`, dessen `SourcePin` nicht `Action` ist, wählt nur die auszulösende Aktion
+    /// und lässt das Element verfügbar (`skin-data-providers.md` §10 v0.11) – außer der Pin ist
+    /// eine Aktion eines Skin-Objekts (`<TabControl>.ScrollDown`, `skin-layout.md` Testfall 15;
+    /// Rückfrage 71): solche Pins fragt weiter `action_available` (Wert-Pins wie `ActivePage`
+    /// sind dort immer verfügbar).
+    fn node_available(&self, n: &Node, snapshot: &[bool]) -> bool {
+        n.bindings.iter().all(|b| {
+            if b.target_pin.eq_ignore_ascii_case("Accessibility") {
+                self.source_value(&b.source, &b.source_pin, snapshot)
+                    .is_none_or(|v| b.apply(v).is_true())
+            } else if b.target_pin.eq_ignore_ascii_case("Action")
+                && (b.source_pin.eq_ignore_ascii_case("Action")
+                    || self.object_class(&b.source).is_some())
+            {
+                self.pin_source.action_available(
+                    &b.source,
+                    &b.source_pin,
+                    self.object_class(&b.source),
+                )
+            } else {
+                true
+            }
+        })
+    }
+
+    /// `AutoHide` mit den berechneten Elterngrößen auswerten (§7.5). Bei `laLeft`/`laRight`
+    /// zählt die Breite des Elternobjekts, bei `laTop`/`laBottom` die Höhe, bei `laClient` die
+    /// Breite [UNBESTÄTIGT, Rückfrage 47]. Liefert, ob sich eine Sichtbarkeit geändert hat.
+    fn apply_auto_hide(&mut self) -> bool {
+        let mut changed = false;
+        for i in 0..self.nodes.len() {
+            let (Some(bg), Some(p)) = (self.nodes[i].background, self.nodes[i].parent) else {
+                continue;
+            };
+            if !bg.auto_hide {
+                continue;
+            }
+            let pr = self.nodes[p].rect;
+            let extent = match bg.alignment {
+                Alignment::Top | Alignment::Bottom => pr.h,
+                Alignment::Left | Alignment::Right | Alignment::Client => pr.w,
+            };
+            let hidden = extent < bg.auto_hide_threshold;
+            let n = &mut self.nodes[i];
+            if n.auto_hidden != hidden {
+                n.auto_hidden = hidden;
+                changed = true;
+            }
+            if hidden && n.visible {
+                n.visible = false;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Aufgelöste Hintergrundfarbe von Objekt `i` (ARGB).
+    pub fn color_of(&self, i: usize) -> Option<u32> {
+        self.resources.resolve_color(self.nodes[i].color.as_ref()?)
+    }
+
+    /// Aufgelöste Bildeigenschaft von Objekt `i`.
+    pub fn texture_of(&self, i: usize) -> Option<ResolvedTexture> {
+        self.resources
+            .resolve_texture(self.nodes[i].texture.as_ref()?)
+    }
+
+    /// Aufgelöste Schrift `property` (z. B. `Font`) von Objekt `i` (`skin-resources.md` §5).
+    pub fn font_of(&self, i: usize, property: &str) -> Option<FontSpec> {
+        let p = props::find(&self.nodes[i].properties, property)?;
+        Some(self.resources.resolve_font(p))
+    }
+
+    /// Lädt alle Bilder, die Objekte oder Texturen-Einträge nennen.
+    fn preload_images(&mut self, skin: &Skin) {
+        let mut names: Vec<String> = Vec::new();
+        for i in 0..self.nodes.len() {
+            if let Some(t) = self.texture_of(i) {
+                names.push(t.image);
+            }
+            // Pfeilknöpfe der `ScrollBar` (§7.13)
+            for p in [
+                "SkinButtonUp",
+                "SkinButtonDown",
+                "TextureSplitter",
+                "SkinThumb",
+            ] {
+                if let Some(t) = self.texture_prop(i, p) {
+                    names.push(t.image);
+                }
+            }
+            // Registertextur `TabsOptions.Skin` (`skin-list-controls.md` §1.3)
+            if let Some(t) = self.tab_texture(i) {
+                names.push(t.image);
+            }
+            // Texturen der verknüpften Listen (`skin-list-controls.md` §3)
+            names.extend(self.list_textures(i).into_iter().map(|t| t.image));
+        }
+        let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
+        for id in ids {
+            let t = TextureRef {
+                link: Some(id),
+                ..TextureRef::default()
+            };
+            if let Some(r) = self.resources.resolve_texture(&t) {
+                names.push(r.image);
+            }
+        }
+        for n in names {
+            self.load_image(skin, &n);
+        }
+    }
+
+    /// Anfangsgröße (`skin-layout.md` §7.3): `InitialSize` aus dem Schema, begrenzt auf
+    /// Mindest- und Höchstgröße; ohne `InitialSize` die Mindestgröße.
+    pub fn initial_size(&self) -> (u32, u32) {
+        let min = self.min_size();
+        let Some([w, h]) =
+            props::value(&self.form_props, "InitialSize").and_then(props::parse_list::<2>)
+        else {
+            return min;
+        };
+        let max = self.max_size();
+        let fit = |v: i32, lo: u32, hi: Option<u32>| {
+            let mut v = v.max(0) as u32;
+            if let Some(hi) = hi {
+                v = v.min(hi);
+            }
+            v.max(lo).min(MAX_FORM_SIZE)
+        };
+        (fit(w, min.0, max.0), fit(h, min.1, max.1))
+    }
+
+    /// Höchstgröße des Formulars je Richtung (`None` = unbegrenzt): Höchstgröße des
+    /// Wurzel-Containers `layout` nach §7.11 (v0.9), nie kleiner als die Mindestgröße.
+    pub fn max_size(&self) -> (Option<u32>, Option<u32>) {
+        let min = self.min_size();
+        let (mw, mh) = self.node_max_size(0);
+        let fit = |m: Option<i32>, lo: u32| m.map(|v| (v.max(0) as u32).clamp(lo, MAX_FORM_SIZE));
+        (fit(mw, min.0), fit(mh, min.1))
+    }
+
+    /// Höchstgröße eines Hintergrundobjekts je Richtung (§7.11): eigene (`SizeMaximal`;
+    /// Wunschgröße bei `AllowResizeBy… = False`), begrenzt durch die sichtbaren Kinder quer zu
+    /// ihrer Seite; nie kleiner als die Wunschgröße. Gilt rekursiv für den ganzen Baum
+    /// [UNBESTÄTIGT].
+    pub fn node_max_size(&self, i: usize) -> (Option<i32>, Option<i32>) {
+        let bg = self.nodes[i].background.unwrap_or_default();
+        let pref = self.preferred_size(i);
+        let own = |allow: bool, m: Option<i32>, p: i32| {
+            if !allow {
+                Some(p)
+            } else {
+                m.filter(|&v| v > 0)
+            }
+        };
+        let mut w = own(bg.allow_width, bg.size_max.map(|s| s.0), pref.0);
+        let mut h = own(bg.allow_height, bg.size_max.map(|s| s.1), pref.1);
+        let lim = |cur: &mut Option<i32>, v: Option<i32>| {
+            if let Some(v) = v {
+                *cur = Some(cur.map_or(v, |c| c.min(v)));
+            }
+        };
+        let items: Vec<usize> = self
+            .visible_items(i)
+            .into_iter()
+            .filter(|&c| !self.nodes[c].background.unwrap_or_default().auto_hide)
+            .collect();
+        if self.is_tabbed_group(i) {
+            // die aktive Seite bekommt das ganze Rechteck (§7.6), sie begrenzt beide Richtungen
+            if let Some(&c) = items.first() {
+                let (cw, ch) = self.node_max_size(c);
+                lim(&mut w, cw);
+                lim(&mut h, ch);
+            }
+        } else {
+            // Platz der Rand-Kinder je Richtung (wie §2.3)
+            let (mut edge_w, mut edge_h) = (0, 0);
+            let mut clients = Vec::new();
+            for &c in &items {
+                let cbg = self.nodes[c].background.unwrap_or_default();
+                let [ml, mt, mr, mb] = cbg.margins;
+                let (cw, ch) = self.node_max_size(c);
+                let (pw, ph) = self.outer_size(c);
+                match cbg.alignment {
+                    Alignment::Top | Alignment::Bottom => {
+                        edge_h += ph;
+                        lim(&mut w, cw.map(|v| v + ml + mr));
+                    }
+                    Alignment::Left | Alignment::Right => {
+                        edge_w += pw;
+                        lim(&mut h, ch.map(|v| v + mt + mb));
+                    }
+                    Alignment::Client => clients.push((c, cbg.margins, cw, ch)),
+                }
+            }
+            // Client-Kinder: quer zur LayoutDirection begrenzt jedes, in LayoutDirection die
+            // Summe, sofern alle begrenzt sind [UNBESTÄTIGT, Rückfrage 56]
+            let horizontal = self.client_direction(i) == LayoutDirection::Horizontal;
+            let mut along: Option<i32> = Some(0);
+            for &(_, [ml, mt, mr, mb], cw, ch) in &clients {
+                let ow = cw.map(|v| v + ml + mr);
+                let oh = ch.map(|v| v + mt + mb);
+                let (a, across) = if horizontal { (ow, oh) } else { (oh, ow) };
+                along = along.zip(a).map(|(s, v)| s + v);
+                if horizontal {
+                    lim(&mut h, across.map(|v| v + edge_h));
+                } else {
+                    lim(&mut w, across.map(|v| v + edge_w));
+                }
+            }
+            if !clients.is_empty() {
+                if horizontal {
+                    lim(&mut w, along.map(|v| v + edge_w));
+                } else {
+                    lim(&mut h, along.map(|v| v + edge_h));
+                }
+            }
+        }
+        (w.map(|v| v.max(pref.0)), h.map(|v| v.max(pref.1)))
+    }
+
+    /// Name des Formulars (Ressourcenname).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Alle Objekte, Wurzel zuerst, in Baumreihenfolge (Vorordnung).
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    /// Erstes Objekt mit diesem Namen.
+    pub fn find(&self, name: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.name.as_deref() == Some(name))
+    }
+
+    /// Hinweise beim Laden (z. B. nicht gefundene Bilder).
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    fn build(&mut self, el: &Element, parent: Option<usize>, depth: usize) -> usize {
+        let kind = if el.name == "item" {
+            NodeKind::Background
+        } else {
+            NodeKind::Control
+        };
+        let props = props::properties(el);
+        let mut class = el.get_attr("class").unwrap_or_default().to_owned();
+        // Klassennamen der Stufe 1 (`skin-legacy-aimp2.md` §2) als Hintergrundklassen
+        // (Übergangslösung, Rückfrage 127)
+        if kind == NodeKind::Background {
+            for (old, new) in [
+                ("Item", "LayoutItem"),
+                ("Container", "LayoutContainer"),
+                ("Texture", "LayoutTexture"),
+                ("DockSite", "LayoutDockSite"),
+            ] {
+                if class.eq_ignore_ascii_case(old) {
+                    class = new.to_owned();
+                }
+            }
+        }
+        let link = el
+            .get_attr("link")
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned);
+        let name = el.get_attr("name").map(str::to_owned);
+        let label = name.clone().unwrap_or_else(|| class.clone());
+        let bool_prop = |n: &str| props::value(&props, n).and_then(props::parse_bool);
+        let visible =
+            bool_prop("Visible").unwrap_or(true) && bool_prop("InitialVisible").unwrap_or(true);
+        let image_prop = match kind {
+            NodeKind::Background => "Texture",
+            NodeKind::Control => "Skin",
+        };
+        let mut warnings = Vec::new();
+        let texture = props::find(&props, image_prop)
+            .map(TextureRef::parse)
+            .filter(TextureRef::is_set);
+        let color = props::find(&props, "Color").and_then(|p| {
+            let mut w = Vec::new();
+            let c = ColorRef::parse_property(p, &mut w);
+            warnings.extend(w.into_iter().map(|w| format!("„{label}“: {w}")));
+            c
+        });
+        let bindings = Binding::parse_all(&props, &label, &mut warnings);
+        let background = (kind == NodeKind::Background).then(|| {
+            let alignment = match props::value(&props, "Alignment") {
+                None => Alignment::Top,
+                Some(v) => Alignment::parse(v).unwrap_or_else(|| {
+                    warnings.push(format!("„{label}“: unbekanntes Alignment „{v}“, laTop"));
+                    Alignment::Top
+                }),
+            };
+            let (auto_width, auto_height) = match props::value(&props, "AutoSize") {
+                None => (false, false),
+                Some(v) => match props::parse_bool(v) {
+                    Some(b) => (b, b),
+                    None => {
+                        let has = |t: &str| v.split(',').any(|x| x.trim().eq_ignore_ascii_case(t));
+                        (has("csWidth"), has("csHeight"))
+                    }
+                },
+            };
+            let pair = |n: &str| {
+                props::value(&props, n)
+                    .and_then(props::parse_list::<2>)
+                    .map(|[a, b]| (a.max(0), b.max(0)))
+            };
+            let direction = match props::value(&props, "LayoutDirection").map(str::trim) {
+                Some(v) if v.eq_ignore_ascii_case("ldHorizontal") => LayoutDirection::Horizontal,
+                Some(v) if v.eq_ignore_ascii_case("ldVertical") => LayoutDirection::Vertical,
+                _ => LayoutDirection::Default,
+            };
+            BackgroundProps {
+                alignment,
+                level: props::value(&props, "AlignmentLevel")
+                    .and_then(props::parse_int)
+                    .unwrap_or(0),
+                margins: props::value(&props, "AlignmentMargins")
+                    .and_then(props::parse_list::<4>)
+                    .unwrap_or([0; 4]),
+                allow_width: bool_prop("AllowResizeByWidth").unwrap_or(true),
+                allow_height: bool_prop("AllowResizeByHeight").unwrap_or(true),
+                auto_width,
+                auto_height,
+                size_min: pair("SizeMinimal"),
+                size_max: pair("SizeMaximal"),
+                direction,
+                auto_hide: bool_prop("AutoHide").unwrap_or(false),
+                auto_hide_threshold: props::value(&props, "AutoHideParentSizeThreshold")
+                    .and_then(props::parse_int)
+                    .unwrap_or(0),
+            }
+        });
+        let place = (kind == NodeKind::Control).then(|| {
+            let p = props::find(&props, "PlaceInfo");
+            if p.is_none() {
+                warnings.push(format!("„{label}“: ohne PlaceInfo"));
+            }
+            let get = |a: &str| p.and_then(|p| p.get_attr(a));
+            PlaceInfo {
+                anchors: get("anchors")
+                    .and_then(props::parse_list::<4>)
+                    .map(|a| a.map(|v| v != 0))
+                    .unwrap_or([true, true, false, false]),
+                margins: get("margins")
+                    .and_then(props::parse_list::<4>)
+                    .unwrap_or([0; 4]),
+                size: get("Size")
+                    .and_then(props::parse_list::<2>)
+                    .map(|[w, h]| (w, h))
+                    .unwrap_or((0, 0)),
+            }
+        });
+        let frame = if kind == NodeKind::Background {
+            props::value(&props, "State")
+                .and_then(props::parse_int)
+                .map_or(0, |v| v.max(0) as u32)
+        } else {
+            0
+        };
+        let node = Node {
+            kind,
+            class,
+            link,
+            name,
+            depth,
+            parent,
+            items: Vec::new(),
+            controls: Vec::new(),
+            zorder: props::value(&props, "ZOrder").and_then(props::parse_int),
+            visible,
+            static_visible: visible,
+            auto_hidden: false,
+            bindings,
+            clip_children: bool_prop("ClipChildren").unwrap_or(false),
+            color,
+            texture,
+            frame,
+            bound_frame: None,
+            available: true,
+            background,
+            place,
+            properties: props,
+            rect: Rect::default(),
+            splitter: None,
+        };
+        self.warnings.extend(warnings);
+        let idx = self.nodes.len();
+        self.nodes.push(node);
+        if kind == NodeKind::Background {
+            for c in el
+                .children_named("items")
+                .flat_map(|i| i.children_named("item"))
+            {
+                let ci = self.build(c, Some(idx), depth + 1);
+                self.nodes[idx].items.push(ci);
+            }
+        }
+        for c in el
+            .children_named("controls")
+            .flat_map(|i| i.children_named("control"))
+        {
+            let ci = self.build(c, Some(idx), depth + 1);
+            self.nodes[idx].controls.push(ci);
+        }
+        idx
+    }
+
+    /// Löst einen Bildverweis auf (`skin-layout.md` §5): Bildsatz gleichen Namens → Variante für
+    /// 96 dpi, sonst das Bild selbst; Suche über `Skin::resolve`.
+    fn load_image(&mut self, skin: &Skin, reference: &str) {
+        let key = reference.to_lowercase();
+        if self.images.contains_key(&key) {
+            return;
+        }
+        let mut target = reference.to_owned();
+        if let Some(set) = skin.resolve(Some(ResourceKind::ImageSet), reference) {
+            let parsed = read_any(&set.data)
+                .ok()
+                .and_then(|(_, d)| d.into_single_root().ok())
+                .and_then(|e| ImageSet::from_element(&e).ok());
+            match parsed.as_ref().and_then(|s| s.select(96)) {
+                Some(v) => target = v.image.clone(),
+                None => self
+                    .warnings
+                    .push(format!("Bildsatz „{reference}“ nicht lesbar")),
+            }
+        }
+        let img = match skin.resolve(Some(ResourceKind::Image), &target) {
+            None => {
+                self.warnings
+                    .push(format!("Bild „{reference}“ nicht gefunden"));
+                None
+            }
+            Some(r) => match read_image(&r.data) {
+                Ok(i) => Some(Arc::new(i)),
+                Err(e) => {
+                    self.warnings
+                        .push(format!("Bild „{reference}“ nicht lesbar: {e}"));
+                    None
+                }
+            },
+        };
+        self.images.insert(key, img);
+    }
+
+    fn image_named(&self, name: &str) -> Option<&SkinImage> {
+        self.images.get(&name.to_lowercase())?.as_deref()
+    }
+
+    fn image_of(&self, i: usize) -> Option<&SkinImage> {
+        self.image_named(&self.texture_of(i)?.image)
+    }
+
+    /// Größe eines Einzelbilds des Bildes von Objekt `i`.
+    fn image_size(&self, i: usize) -> (i32, i32) {
+        self.image_of(i)
+            .and_then(|img| img.frame_rect(0))
+            .map_or((0, 0), |r| (r.width as i32, r.height as i32))
+    }
+
+    fn visible_items(&self, i: usize) -> Vec<usize> {
+        self.nodes[i]
+            .items
+            .iter()
+            .copied()
+            .filter(|&c| self.nodes[c].visible)
+            .collect()
+    }
+
+    /// Richtung, in der die Client-Kinder von `i` liegen (§2.1 v0.11): `ldDefault` bei
+    /// oben/unten nebeneinander, bei links/rechts untereinander, sonst die berechnete Richtung
+    /// des Elternobjekts; an der Wurzel `layout` waagerecht.
+    fn client_direction(&self, i: usize) -> LayoutDirection {
+        let n = &self.nodes[i];
+        let bg = n.background.unwrap_or_default();
+        match bg.direction {
+            LayoutDirection::Default => match (bg.alignment, n.parent) {
+                (_, None) => LayoutDirection::Horizontal,
+                (Alignment::Top | Alignment::Bottom, _) => LayoutDirection::Horizontal,
+                (Alignment::Left | Alignment::Right, _) => LayoutDirection::Vertical,
+                (Alignment::Client, Some(p)) => self.client_direction(p),
+            },
+            d => d,
+        }
+    }
+
+    /// Ist Objekt `i` eine `LayoutTabbedGroup` (§7.6)?
+    fn is_tabbed_group(&self, i: usize) -> bool {
+        let n = &self.nodes[i];
+        n.kind == NodeKind::Background && n.class.eq_ignore_ascii_case("LayoutTabbedGroup")
+    }
+
+    /// Wunschgröße eines Hintergrundobjekts (§2.3 v0.4): je Richtung das Maximum aus der
+    /// eigenen Vorgabe (`SizeMinimal`, mindestens die Größe eines Einzelbilds der `Texture`)
+    /// und dem Platzbedarf der sichtbaren Kinder. `SizeMaximal` verkleinert die Wunschgröße
+    /// nicht [UNBESTÄTIGT, Rückfrage 46]; `AutoSize` wird nicht ausgewertet.
+    pub fn preferred_size(&self, i: usize) -> (i32, i32) {
+        let n = &self.nodes[i];
+        let bg = n.background.unwrap_or_default();
+        let tex = self.image_size(i);
+        let min = bg.size_min.unwrap_or((0, 0));
+        // Dock-Bereich mit eingebettetem Formular (§7.12 v0.12): dessen Mindestgröße im
+        // angedockten Zustand minus ContentExtends; SizeMinimal und Textur zählen dann nicht
+        if let Some(d) = self.docked.iter().find(|d| d.node == i) {
+            let [l, t, r, b] = self.content_extends(i);
+            return (
+                (d.docked_min.0 - l - r).max(0),
+                (d.docked_min.1 - t - b).max(0),
+            );
+        }
+        let (cw, ch) = self.children_size(i);
+        (
+            min.0.max(tex.0).max(cw).max(0),
+            min.1.max(tex.1).max(ch).max(0),
+        )
+    }
+
+    /// Platzbedarf der sichtbaren Hintergrund-Kinder (§2.3 v0.4): von innen nach außen, also in
+    /// umgekehrter Reihenfolge von §2.2 Schritt 2. Objekte mit `AutoHide` zählen nicht (§7.5).
+    fn children_size(&self, i: usize) -> (i32, i32) {
+        if self.is_tabbed_group(i) {
+            // Platzbedarf der aktiven Seite (§7.6 [UNBESTÄTIGT]); ohne Ränder, wie im Layout
+            return self
+                .visible_items(i)
+                .first()
+                .map_or((0, 0), |&c| self.preferred_size(c));
+        }
+        let mut items: Vec<usize> = self
+            .visible_items(i)
+            .into_iter()
+            .filter(|&c| !self.nodes[c].background.unwrap_or_default().auto_hide)
+            .collect();
+        sort_for_layout(&self.nodes, &mut items);
+        let horizontal = self.client_direction(i) == LayoutDirection::Horizontal;
+        let (mut w, mut h) = (0, 0);
+        // 1. Client-Kinder: Summe in LayoutDirection, quer dazu Maximum
+        for &c in items.iter().filter(|&&c| {
+            self.nodes[c].background.unwrap_or_default().alignment == Alignment::Client
+        }) {
+            let (cw, ch) = self.outer_size(c);
+            if horizontal {
+                w += cw;
+                h = h.max(ch);
+            } else {
+                w = w.max(cw);
+                h += ch;
+            }
+        }
+        // 2./3. übrige Kinder von innen nach außen
+        for &c in items.iter().rev() {
+            let (cw, ch) = self.outer_size(c);
+            match self.nodes[c].background.unwrap_or_default().alignment {
+                Alignment::Top | Alignment::Bottom => {
+                    h += ch;
+                    w = w.max(cw);
+                }
+                Alignment::Left | Alignment::Right => {
+                    w += cw;
+                    h = h.max(ch);
+                }
+                Alignment::Client => {}
+            }
+        }
+        (w, h)
+    }
+
+    /// Wunschgröße plus `AlignmentMargins`.
+    fn outer_size(&self, c: usize) -> (i32, i32) {
+        let [ml, mt, mr, mb] = self.nodes[c].background.unwrap_or_default().margins;
+        let (w, h) = self.preferred_size(c);
+        (w + ml + mr, h + mt + mb)
+    }
+
+    /// Mindestgröße des Formulars = Wunschgröße der Wurzel (§2.3 v0.4).
+    pub fn min_size(&self) -> (u32, u32) {
+        let (w, h) = self.preferred_size(0);
+        (
+            (w.max(1) as u32).min(MAX_FORM_SIZE),
+            (h.max(1) as u32).min(MAX_FORM_SIZE),
+        )
+    }
+
+    /// Berechnet alle Rechtecke für die Formulargröße `size` (Wurzel = (0, 0, B, H)) im
+    /// iterativen Ablauf von §7.5: Layout, `AutoHide` auswerten, Bindings mit Objekten als
+    /// Quelle neu auswerten, bei geänderter Sichtbarkeit erneut; höchstens
+    /// [`MAX_LAYOUT_PASSES`] Layout-Durchläufe, dann Abbruch mit Warnung.
+    pub fn layout(&mut self, size: (u32, u32)) {
+        let (w, h) = (
+            size.0.min(MAX_FORM_SIZE) as i32,
+            size.1.min(MAX_FORM_SIZE) as i32,
+        );
+        self.layout_in(Rect::new(0, 0, w, h));
+    }
+
+    /// Layout mit dem Wurzel-Rechteck `root` (eingebettete Formulare: Rechteck des
+    /// Dock-Bereichs, §7.12), danach die eingebetteten Formulare.
+    fn layout_in(&mut self, root: Rect) {
+        let (w, h) = (root.w, root.h);
+        self.last_root = Some(root);
+        self.refresh_bindings();
+        let mut stable = false;
+        for _ in 0..MAX_LAYOUT_PASSES {
+            self.layout_node(0, root);
+            let mut changed = self.apply_auto_hide();
+            changed |= self.update_visibility();
+            if !changed {
+                stable = true;
+                break;
+            }
+        }
+        if !stable {
+            // das gezeichnete Layout passt zu den letzten Sichtbarkeiten (§7.5 v0.11)
+            self.layout_node(0, root);
+        }
+        // Skripte des Ruhezustands (`skin-script-runtime.md` §2.1); haben sie etwas geändert,
+        // wird das Layout mit den neuen Werten wiederholt
+        if self.run_scripts() {
+            for _ in 0..MAX_LAYOUT_PASSES {
+                self.layout_node(0, root);
+                let mut changed = self.apply_auto_hide();
+                changed |= self.update_visibility();
+                if !changed {
+                    break;
+                }
+            }
+            self.layout_node(0, root);
+        }
+        for k in 0..self.docked.len() {
+            let n = &self.nodes[self.docked[k].node];
+            if n.visible {
+                // ContentExtends (§7.12 v0.11): L, T, R, B über das Dock-Rechteck hinaus
+                let [l, t, r, b] = self.content_extends(self.docked[k].node);
+                let d = self.nodes[self.docked[k].node].rect;
+                let rect = Rect::new(d.x - l, d.y - t, d.w + l + r, d.h + t + b);
+                self.docked[k].form.layout_in(rect);
+            }
+        }
+        if stable {
+            return;
+        }
+        let msg = format!(
+            "Layout {w}×{h}: Sichtbarkeit nach {MAX_LAYOUT_PASSES} Durchläufen nicht stabil"
+        );
+        if !self.warnings.contains(&msg) {
+            self.warnings.push(msg);
+        }
+    }
+
+    fn layout_node(&mut self, i: usize, rect: Rect) {
+        self.nodes[i].rect = rect;
+        self.nodes[i].splitter = None;
+        if self.is_tabbed_group(i) {
+            // aktive Seite bekommt das ganze Innenrechteck, unabhängig von Alignment (§7.6);
+            // Ränder und Min/Max der Seite wirken nicht [UNBESTÄTIGT, Rückfrage 49]
+            if let Some(&c) = self.visible_items(i).first() {
+                self.layout_node(c, rect);
+            }
+            self.layout_controls(i);
+            return;
+        }
+        let mut items = self.visible_items(i);
+        sort_for_layout(&self.nodes, &mut items);
+        let mut r = rect;
+        let mut clients = Vec::new();
+        let mut placed = Vec::new();
+        for &c in &items {
+            let bg = self.layout_background(c);
+            let [ml, mt, mr, mb] = bg.margins;
+            let avail = shrink(r, bg.margins);
+            let (pw, ph) = self.preferred_size(c);
+            // Quer zur Ausrichtung die volle Ausdehnung, ohne SizeMinimal/SizeMaximal (§2.2
+            // Schritt 4 v0.14); `AllowResizeBy…` = False hält weiter die Wunschgröße
+            // [UNBESTÄTIGT, Rückfrage 94]
+            let width = |full: i32| if bg.allow_width { full } else { pw };
+            let height = |full: i32| if bg.allow_height { full } else { ph };
+            let cr = match bg.alignment {
+                Alignment::Top => {
+                    let rc = Rect::new(avail.x, avail.y, width(avail.w), ph);
+                    let used = ph + mt + mb;
+                    r.y += used;
+                    r.h = (r.h - used).max(0);
+                    rc
+                }
+                Alignment::Bottom => {
+                    let rc = Rect::new(avail.x, avail.bottom() - ph, width(avail.w), ph);
+                    r.h = (r.h - (ph + mt + mb)).max(0);
+                    rc
+                }
+                Alignment::Left => {
+                    let rc = Rect::new(avail.x, avail.y, pw, height(avail.h));
+                    let used = pw + ml + mr;
+                    r.x += used;
+                    r.w = (r.w - used).max(0);
+                    rc
+                }
+                Alignment::Right => {
+                    let rc = Rect::new(avail.right() - pw, avail.y, pw, height(avail.h));
+                    r.w = (r.w - (pw + ml + mr)).max(0);
+                    rc
+                }
+                Alignment::Client => {
+                    clients.push(c);
+                    continue;
+                }
+            };
+            placed.push((c, cr));
+        }
+        // `LayoutSplitView` mit genau zwei sichtbaren Kindern, eines `laClient` (§7.14 v0.16):
+        // Teilerspur direkt nach dem anderen Kind, auf der Seite des Client-Kinds, quer über
+        // den ganzen Inhalt; Dicke aus Einzelbild 0 von `TextureSplitter` (ohne Bild 0)
+        if self.nodes[i].class.eq_ignore_ascii_case("LayoutSplitView")
+            && items.len() == 2
+            && clients.len() == 1
+        {
+            let other = items.iter().copied().find(|c| !clients.contains(c));
+            let align = other.map(|c| self.layout_background(c).alignment);
+            let (tw, th) = self.splitter_size(i);
+            let sp = match align {
+                Some(Alignment::Left) => {
+                    let sp = Rect::new(r.x, rect.y, tw.min(r.w), rect.h);
+                    r.x += sp.w;
+                    r.w -= sp.w;
+                    Some(sp)
+                }
+                Some(Alignment::Right) => {
+                    let w = tw.min(r.w);
+                    r.w -= w;
+                    Some(Rect::new(r.right(), rect.y, w, rect.h))
+                }
+                Some(Alignment::Top) => {
+                    let sp = Rect::new(rect.x, r.y, rect.w, th.min(r.h));
+                    r.y += sp.h;
+                    r.h -= sp.h;
+                    Some(sp)
+                }
+                Some(Alignment::Bottom) => {
+                    let h = th.min(r.h);
+                    r.h -= h;
+                    Some(Rect::new(rect.x, r.bottom(), rect.w, h))
+                }
+                _ => None,
+            };
+            self.nodes[i].splitter = sp;
+        }
+        // Client-Kinder teilen den Rest (§2.2 Schritt 3, v0.12)
+        if !clients.is_empty() {
+            let horizontal = self.client_direction(i) == LayoutDirection::Horizontal;
+            placed.extend(self.place_clients(&clients, r, horizontal));
+        }
+        for (c, rc) in placed {
+            self.layout_node(c, rc);
+        }
+        self.layout_controls(i);
+    }
+
+    /// Client-Kinder im Restrechteck `r` (§2.2 v0.12): Jedes bekommt in `LayoutDirection`
+    /// seine Wunschgröße plus einen Anteil am Rest im Verhältnis der Wunschgrößen (nur Kinder,
+    /// die in dieser Richtung wachsen dürfen; Bruchteile abgeschnitten, der Rest an das letzte
+    /// Kind mit Gewicht; alle Gewichte 0 → gleich verteilt). Quer dazu die volle Ausdehnung.
+    /// Ist `SizeMaximal` kleiner als der zugeteilte Platz, wird das Kind darin mittig gesetzt.
+    /// Platzierungswerte von `c` für das Anordnen: Ein Dock-Bereich mit eingebettetem Formular
+    /// hat keine Untergrenze `SizeMinimal` (§7.12 v0.13).
+    fn layout_background(&self, c: usize) -> BackgroundProps {
+        let mut bg = self.nodes[c].background.unwrap_or_default();
+        if self.docked.iter().any(|d| d.node == c) {
+            bg.size_min = None;
+        }
+        bg
+    }
+
+    fn place_clients(&self, clients: &[usize], r: Rect, horizontal: bool) -> Vec<(usize, Rect)> {
+        let infos: Vec<(usize, BackgroundProps, (i32, i32))> = clients
+            .iter()
+            .map(|&c| (c, self.layout_background(c), self.preferred_size(c)))
+            .collect();
+        let pick = |p: (i32, i32)| if horizontal { p.0 } else { p.1 };
+        let along = |bg: &BackgroundProps, p: (i32, i32)| {
+            let [ml, mt, mr, mb] = bg.margins;
+            if horizontal {
+                p.0 + ml + mr
+            } else {
+                p.1 + mt + mb
+            }
+        };
+        let grows = |bg: &BackgroundProps| {
+            if horizontal {
+                bg.allow_width
+            } else {
+                bg.allow_height
+            }
+        };
+        let total = if horizontal { r.w } else { r.h };
+        let used: i32 = infos.iter().map(|(_, bg, p)| along(bg, *p)).sum();
+        let rest = total - used;
+        let growers: Vec<usize> = (0..infos.len()).filter(|&k| grows(&infos[k].1)).collect();
+        let mut extra = vec![0i32; infos.len()];
+        let weight = |k: usize| i64::from(pick(infos[k].2).max(0));
+        let wsum: i64 = growers.iter().map(|&k| weight(k)).sum();
+        if wsum > 0 {
+            let mut given = 0;
+            let last = *growers.iter().rev().find(|&&k| weight(k) > 0).unwrap_or(&0);
+            for &k in &growers {
+                if k == last {
+                    continue;
+                }
+                let share = (i64::from(rest) * weight(k) / wsum) as i32;
+                extra[k] = share;
+                given += share;
+            }
+            extra[last] = rest - given;
+        } else if let Some((&last, others)) = growers.split_last() {
+            // alle Gewichte 0: gleich verteilt, Rest an das letzte Kind [UNBESTÄTIGT]
+            let share = rest / growers.len() as i32;
+            for &g in others {
+                extra[g] = share;
+            }
+            extra[last] = rest - share * others.len() as i32;
+        }
+        // Länge in einer Richtung: fest bei AllowResizeBy… = False, sonst Platz, begrenzt auf
+        // SizeMinimal; SizeMaximal (> 0) kleiner als der Platz → mittig
+        let fit = |slot: i32, allow: bool, pref: i32, min: Option<i32>, max: Option<i32>| {
+            if !allow {
+                return (0, pref);
+            }
+            let mut v = slot.max(0);
+            if let Some(mn) = min {
+                v = v.max(mn);
+            }
+            match max.filter(|&m| m > 0) {
+                Some(mx) if v > mx => ((slot - mx).max(0).div_euclid(2), mx),
+                _ => (0, v),
+            }
+        };
+        let mut out = Vec::with_capacity(infos.len());
+        let mut pos = if horizontal { r.x } else { r.y };
+        for (k, (c, bg, p)) in infos.iter().enumerate() {
+            let [ml, mt, mr, mb] = bg.margins;
+            let len = (along(bg, *p) + extra[k]).max(0);
+            let min = bg.size_min;
+            let max = bg.size_max;
+            let rc = if horizontal {
+                let (ox, w) = fit(
+                    len - ml - mr,
+                    bg.allow_width,
+                    p.0,
+                    min.map(|s| s.0),
+                    max.map(|s| s.0),
+                );
+                let (oy, h) = fit(
+                    r.h - mt - mb,
+                    bg.allow_height,
+                    p.1,
+                    min.map(|s| s.1),
+                    max.map(|s| s.1),
+                );
+                Rect::new(pos + ml + ox, r.y + mt + oy, w, h)
+            } else {
+                let (oy, h) = fit(
+                    len - mt - mb,
+                    bg.allow_height,
+                    p.1,
+                    min.map(|s| s.1),
+                    max.map(|s| s.1),
+                );
+                let (ox, w) = fit(
+                    r.w - ml - mr,
+                    bg.allow_width,
+                    p.0,
+                    min.map(|s| s.0),
+                    max.map(|s| s.0),
+                );
+                Rect::new(r.x + ml + ox, pos + mt + oy, w, h)
+            };
+            pos += len;
+            out.push((*c, rc));
+        }
+        out
+    }
+
+    fn layout_controls(&mut self, i: usize) {
+        let parent = self.nodes[i].rect;
+        let controls = self.nodes[i].controls.clone();
+        for c in controls {
+            let mut p = self.nodes[c].place.unwrap_or_default();
+            // `Rating` (`skin-layout.md` v0.17 §7.15): Breite = 5 Einzelbilder der Textur
+            if let Some(fw) = self.rating_frame_width(c) {
+                p.size.0 = 5 * fw;
+            }
+            let rel = p.place((parent.w, parent.h));
+            let rect = Rect::new(parent.x + rel.x, parent.y + rel.y, rel.w, rel.h);
+            self.nodes[c].rect = rect;
+            self.layout_controls(c);
+        }
+    }
+
+    /// Zeichnet das Formular (Ruhezustand, Einzelbild 0) in den Puffer (§4) in zwei
+    /// Durchgängen (`skin-layout.md` v0.15 §4.1): erst alle Hintergründe des Baums, dann alle
+    /// Steuerelemente (die eines Elternobjekts vor denen seiner Hintergrund-Kinder).
+    pub fn render(&self, surface: &mut Surface) {
+        let clip = surface.bounds();
+        self.render_backgrounds(0, surface, &clip);
+        self.render_controls(0, surface, &clip);
+    }
+
+    /// Beschnitt für die Kinder von `i` (`ClipChildren`).
+    fn child_clip(&self, i: usize, clip: &Rect) -> Rect {
+        let n = &self.nodes[i];
+        if n.clip_children {
+            clip.intersect(&n.rect)
+        } else {
+            *clip
+        }
+    }
+
+    /// Kinder einer Liste nach `ZOrder` (stabil, sonst Dokumentreihenfolge).
+    fn by_zorder(&self, list: &[usize]) -> Vec<usize> {
+        let mut order = list.to_vec();
+        order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
+        order
+    }
+
+    /// Durchgang 1: `Color` und `Texture` der Hintergrundobjekte, Eltern vor Kindern. Ein
+    /// eingedocktes Formular gilt als (erstes) Hintergrund-Kind des Dock-Bereichs (§4.1
+    /// [UNBESTÄTIGT]) und ist auf dessen Rechteck beschnitten (§7.12).
+    fn render_backgrounds(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() || n.kind != NodeKind::Background {
+            return;
+        }
+        self.paint_node(i, s, clip);
+        self.render_splitter(i, s, clip);
+        if let Some(f) = self.docked_form(i) {
+            f.render_backgrounds(0, s, &clip.intersect(&n.rect));
+        }
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.items) {
+            self.render_backgrounds(c, s, &cc);
+        }
+    }
+
+    /// Größe von Einzelbild 0 der Textur `TextureSplitter` (§7.14); ohne Bild (0, 0).
+    fn splitter_size(&self, i: usize) -> (i32, i32) {
+        self.texture_prop(i, "TextureSplitter")
+            .and_then(|t| self.image_named(&t.image))
+            .and_then(|img| img.frame_rect(0))
+            .map_or((0, 0), |f| (f.width as i32, f.height as i32))
+    }
+
+    /// Zeichnet `TextureSplitter` (Einzelbild 0) in die Teilerspur von `i` (§7.14).
+    fn render_splitter(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let Some(sp) = self.nodes[i].splitter.filter(|r| !r.is_empty()) else {
+            return;
+        };
+        let Some(tex) = self.texture_prop(i, "TextureSplitter") else {
+            return;
+        };
+        if let Some(img) = self.image_named(&tex.image) {
+            match self.tint_color(&tex) {
+                Some((mode, color)) => {
+                    let tinted = tint_image(img, mode, color);
+                    draw_skin_image(s, &tinted, 0, sp, clip);
+                }
+                None => draw_skin_image(s, img, 0, sp, clip),
+            }
+        }
+    }
+
+    /// Durchgang 2: die Steuerelemente jedes Hintergrundobjekts, Eltern vor Kindern.
+    fn render_controls(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() || n.kind != NodeKind::Background {
+            return;
+        }
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.controls) {
+            self.render_control(c, s, &cc);
+        }
+        if let Some(f) = self.docked_form(i) {
+            f.render_controls(0, s, &clip.intersect(&n.rect));
+        }
+        for c in self.by_zorder(&n.items) {
+            self.render_controls(c, s, &cc);
+        }
+    }
+
+    /// Ein Steuerelement, danach direkt seine eigenen Steuerelemente (§4.1 [UNBESTÄTIGT]).
+    fn render_control(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() {
+            return;
+        }
+        self.paint_node(i, s, clip);
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.controls) {
+            self.render_control(c, s, &cc);
+        }
+        // Hintergrund-Kinder eines Steuerelements (kommt nicht vor): beide Durchgänge hier
+        for c in self.by_zorder(&n.items) {
+            self.render_backgrounds(c, s, &cc);
+            self.render_controls(c, s, &cc);
+        }
+    }
+
+    /// Zeichnet Objekt `i` selbst (ohne Kinder): Farbe, Bild, klassenabhängige Inhalte, Text.
+    fn paint_node(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        // Steuerelemente zeichnen ihre Farbe ebenfalls als Fläche (belegt für `Panel`,
+        // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
+        // `Color` (Alpha > 0) zuerst, die Textur darüber (SearchEdit: `skin-list-controls.md`
+        // v0.2 §2.1)
+        if let Some(c) = self.color_of(i) {
+            if c >> 24 != 0 {
+                s.fill_rect(n.rect, Pargb::from_argb(c), clip);
+            }
+        }
+        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
+        if let Some(fw) = self.rating_frame_width(i) {
+            self.render_rating(i, fw, s, clip);
+        } else if is("Slider") || is("SliderMasked") || is("CoverArtDisplay") {
+            self.render_slider_or_cover(i, s, clip);
+        } else if let Some(tex) = self.texture_of(i) {
+            if let Some(img) = self.image_named(&tex.image) {
+                let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
+                    button_frame(n, img.frame_count())
+                } else {
+                    match n.bound_frame {
+                        Some(v) => {
+                            let last = i64::from(img.frame_count().max(1) - 1);
+                            v.clamp(0, last) as u32
+                        }
+                        None => n.frame,
+                    }
+                };
+                match self.tint_color(&tex) {
+                    Some((mode, color)) => {
+                        let tinted = tint_image(img, mode, color);
+                        draw_skin_image(s, &tinted, frame, n.rect, clip);
+                    }
+                    None => draw_skin_image(s, img, frame, n.rect, clip),
+                }
+            }
+        }
+        if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
+            self.render_scrollbar(i, s, clip);
+        }
+        if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("TabControl") {
+            self.render_tabs(i, s, clip);
+        }
+        if n.kind == NodeKind::Control && n.link.is_some() {
+            self.render_list(i, s, clip);
+        }
+        // Text (`skin-text.md` §6): Schatten unter dem Text
+        if let Some((_, t)) = self.text_layout(i).filter(|_| self.text_enabled) {
+            if let Some((m, c)) = &t.shadow {
+                text::draw_mask(s, m, *c, clip);
+            }
+            text::draw_mask(s, &t.mask, t.color, clip);
+        }
+        // TextDisplay mit 2 Einzelbildern: keine Abdeckung mit Bild 2 (`skin-text.md` §6 laut
+        // Hilfe) – AIMP zeigt laut `skin-data-providers.md` §10 v0.11 nur Bild 0
+        // [Übergangslösung, Rückfrage 71]
+    }
+}
+
+impl Form {
+    /// Einzelbildbreite der Textur eines `Rating`-Steuerelements (`skin-layout.md` v0.17
+    /// §7.15); `None` für andere Objekte oder ohne Textur.
+    fn rating_frame_width(&self, i: usize) -> Option<i32> {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control || !n.class.eq_ignore_ascii_case("Rating") {
+            return None;
+        }
+        let tex = self.texture_of(i)?;
+        let r = self.image_named(&tex.image)?.frame_rect(0)?;
+        (r.width > 0).then_some(r.width as i32)
+    }
+
+    /// Textur `tex` als Bild, eingefärbt nach ihren Angaben.
+    fn tinted_image(&self, tex: &ResolvedTexture) -> Option<std::borrow::Cow<'_, SkinImage>> {
+        let img = self.image_named(&tex.image)?;
+        Some(match self.tint_color(tex) {
+            Some((mode, color)) => std::borrow::Cow::Owned(tint_image(img, mode, color)),
+            None => std::borrow::Cow::Borrowed(img),
+        })
+    }
+
+    /// Position p (0…1) eines Schiebereglers aus seinem `Action`-Binding im Ruhezustand
+    /// (`skin-data-providers.md` §10 v0.16); ohne Binding oder unbekannt 0 [UNBESTÄTIGT].
+    pub fn slider_position(&self, i: usize) -> f64 {
+        self.nodes[i]
+            .bindings
+            .iter()
+            .filter(|b| b.target_pin.eq_ignore_ascii_case("Action"))
+            .find_map(|b| self.pin_source.slider_position(&b.source, &b.source_pin))
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0)
+    }
+
+    /// `Slider`, `SliderMasked` (`skin-layout.md` v0.18 §7.16) und `CoverArtDisplay` ohne
+    /// Cover (§7.17) im Ruhebild.
+    fn render_slider_or_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let r = n.rect;
+        let Some(tex) = self.texture_of(i) else {
+            return;
+        };
+        let Some(img) = self.tinted_image(&tex) else {
+            return;
+        };
+        let frames = img.frame_count().max(1);
+        if n.class.eq_ignore_ascii_case("CoverArtDisplay") {
+            // Platzhalter; bei 3 Einzelbildern darüber Einzelbild 2 (Glanz/Rahmen)
+            draw_skin_image(s, &img, 0, r, clip);
+            if frames == 3 {
+                draw_skin_image(s, &img, 2, r, clip);
+            }
+            return;
+        }
+        let p = self.slider_position(i);
+        if n.class.eq_ignore_ascii_case("SliderMasked") {
+            // genau ein Einzelbild: ⌊p · (n − 1)⌋
+            let k = (p * f64::from(frames - 1)).floor() as u32;
+            draw_skin_image(s, &img, k.min(frames - 1), r, clip);
+            return;
+        }
+        // Slider: waagerecht, außer `Orientation` = oVertical bzw. ohne Angabe W < H
+        // [UNBESTÄTIGT: Erkennung, Rückfrage 125]
+        let vertical = match props::value(&n.properties, "Orientation") {
+            Some(v) => v.trim().eq_ignore_ascii_case("oVertical"),
+            None => r.w < r.h,
+        };
+        let seg = props::value(&n.properties, "Segmentation")
+            .and_then(props::parse_int)
+            .filter(|&v| v > 1);
+        let thumb = self
+            .texture_prop(i, "SkinThumb")
+            .and_then(|t| self.tinted_image(&t))
+            .and_then(|im| {
+                let f = im.frame_rect(0)?;
+                Some((im, f.width as i32, f.height as i32))
+            });
+        // 1. Bahn
+        draw_skin_image(s, &img, 0, r, clip);
+        // Schieberlage
+        let thumb_rect = thumb.as_ref().map(|(_, tw, th)| {
+            if vertical {
+                let y = r.y + ((1.0 - p) * f64::from(r.h - th)).round() as i32;
+                Rect::new(
+                    r.x + (f64::from(r.w - tw) / 2.0).round() as i32,
+                    y,
+                    *tw,
+                    *th,
+                )
+            } else {
+                let x = r.x + (p * f64::from(r.w - tw)).round() as i32;
+                Rect::new(
+                    x,
+                    r.y + (f64::from(r.h - th) / 2.0).round() as i32,
+                    *tw,
+                    *th,
+                )
+            }
+        });
+        // 2. Fortschritt (Einzelbild 1), nur mit mindestens 2 Einzelbildern
+        if frames >= 2 {
+            let area = if vertical {
+                let mut len = (p * f64::from(r.h)).floor() as i32;
+                if let Some(sg) = seg {
+                    len = len / sg * sg;
+                }
+                Rect::new(r.x, r.bottom() - len, r.w, len)
+            } else {
+                let end = match &thumb_rect {
+                    Some(t) => t.x + t.w / 2,
+                    None => r.x + (p * f64::from(r.w)).round() as i32,
+                };
+                Rect::new(r.x, r.y, end - r.x, r.h)
+            };
+            let c = area.intersect(clip);
+            if c.w > 0 && c.h > 0 {
+                draw_skin_image(s, &img, 1, r, &c);
+            }
+        }
+        // 3. Schieber
+        if let (Some((im, _, _)), Some(t)) = (&thumb, thumb_rect) {
+            draw_skin_image(s, im, 0, t, clip);
+        }
+    }
+
+    /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am
+    /// Element beginnend, Höhe des Elements [UNBESTÄTIGT: Einzelbilder 1–3].
+    fn render_rating(&self, i: usize, fw: i32, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let Some(tex) = self.texture_of(i) else {
+            return;
+        };
+        let Some(img) = self.image_named(&tex.image) else {
+            return;
+        };
+        let tinted;
+        let img = match self.tint_color(&tex) {
+            Some((mode, color)) => {
+                tinted = tint_image(img, mode, color);
+                &tinted
+            }
+            None => img,
+        };
+        for k in 0..5 {
+            let r = Rect::new(n.rect.x + k * fw, n.rect.y, fw, n.rect.h);
+            draw_skin_image(s, img, 0, r, clip);
+        }
+    }
+}
+
+/// Schattenzuschlag Z der Button-Kürzung (`skin-text.md` §5 v0.18): Z = 2·Size, bei Blur > 0
+/// zusätzlich 2·(Size + ⌈Blur/8⌉); ohne Schatten 0. Alle Richtungen wie `mzClient`
+/// [UNBESTÄTIGT].
+fn button_shadow_allowance(sh: Option<&ShadowStyle>) -> i32 {
+    sh.map_or(0, |sh| {
+        let size = sh.size.max(0);
+        let blur = sh.blur.max(0);
+        let mut z = 2 * size;
+        if blur > 0 {
+            z += 2 * (size + (blur + 7) / 8);
+        }
+        z
+    })
+}
+
+impl Form {
+    /// Einfärbung einer Textur (`skin-resources.md` §4.3): Modus und aufgelöste Farbe von
+    /// `ColorID`. `None` = unverändert (keine Farbe oder unbekannter Modus).
+    fn tint_color(&self, tex: &ResolvedTexture) -> Option<(TintMode, u32)> {
+        let color = self.resources.color(tex.color_id()?)?;
+        // unbekannter Modus (z. B. 3): Bild unverändert [UNBESTÄTIGT, Rückfrage 42]
+        let mode = TintMode::from_code(tex.color_mode())?;
+        Some((mode, color))
+    }
+}
+
+/// Eingefärbte Kopie eines Skin-Bildes.
+impl Form {
+    /// Text von Objekt `i` im Ruhezustand (`skin-text.md` §1): `Button.Caption`, wörtliche
+    /// `TextDisplay`-Vorlagen ohne Makro; `@Lng:N;` ersetzt.
+    pub fn text_of(&self, i: usize) -> Option<String> {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control {
+            return None;
+        }
+        // `skin-list-controls.md` §2.1: leeres Suchfeld zeigt den Hinweistext (`english`)
+        if n.class.eq_ignore_ascii_case("SearchEdit") {
+            return Some(SEARCH_HINT.to_owned());
+        }
+        let raw = if n.class.eq_ignore_ascii_case("Button") {
+            // gebundener `DisplayValue` als Beschriftung statt `Caption`
+            // (`skin-data-providers.md` §10 v0.10 [UNBESTÄTIGT: Vorrang])
+            if let Some(t) = self.bound_display_value(i) {
+                return (!t.is_empty()).then_some(t);
+            }
+            props::value(&n.properties, "Caption")?
+        } else if n.class.eq_ignore_ascii_case("TextDisplay")
+            || n.class.eq_ignore_ascii_case("TextDisplayEx")
+        {
+            // gebundener `DisplayValue` (`skin-text.md` §1.2 v0.7): ohne Wert leer, sonst
+            // Vorlage mit `%v`/`%time` oder ohne Vorlage die Grundform des Werts
+            if let Some(b) = n
+                .bindings
+                .iter()
+                .rev()
+                .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
+            {
+                let template = props::value(&n.properties, "Template")
+                    .map(|t| self.localization.localize(t))
+                    .unwrap_or_default();
+                // v0.8: Vorlage ohne Makro (nach `@Lng`) wird immer angezeigt
+                if !template.is_empty() && !text::has_macro(&template) {
+                    return Some(template);
+                }
+                // Provider des Skins (§9.1 v0.12, z. B. Concatenator) vor den eingebauten
+                let from_provider = self.skin_provider(&b.source).and_then(|p| {
+                    let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+                    self.provider_output(p, &b.source_pin, &snapshot, 0)
+                });
+                let v = match from_provider {
+                    Some(ExprValue::Int(k)) => TextValue::Number(k),
+                    Some(other) => TextValue::Text(other.to_string()),
+                    None => self.pin_source.display_value(
+                        &b.source,
+                        self.object_class(&b.source),
+                        &b.source_pin,
+                    )?,
+                };
+                let t = if template.is_empty() {
+                    v.display()
+                } else {
+                    template::render(&template, &v)
+                };
+                return (!t.is_empty()).then_some(t);
+            }
+            let t = props::value(&n.properties, "Template")?;
+            if text::has_macro(t) {
+                return None;
+            }
+            t
+        } else {
+            return None;
+        };
+        let t = self.localization.localize(raw);
+        (!t.is_empty()).then_some(t)
+    }
+
+    /// Wert eines Bindings auf `DisplayValue` von Objekt `i` als Text (das letzte mit
+    /// angebotener Quelle, wie bei `State`); Zahlen in Dezimalschreibweise.
+    fn bound_display_value(&self, i: usize) -> Option<String> {
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        self.nodes[i]
+            .bindings
+            .iter()
+            .rev()
+            .filter(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
+            .find_map(|b| {
+                self.source_value(&b.source, &b.source_pin, &snapshot)
+                    .map(|v| match b.apply(v) {
+                        ExprValue::Text(t) => t,
+                        ExprValue::Int(n) => n.to_string(),
+                        ExprValue::Float(f) => f.to_string(),
+                    })
+                    // BUG-006: Ruhetexte (`skin-text.md` §1.2, z. B.
+                    // `prvPlaylistManager.ActivePlaylistName` = `Default`) gelten auch für den
+                    // `DisplayValue` eines Buttons (`skin-data-providers.md` §10)
+                    .or_else(|| {
+                        self.pin_source
+                            .display_value(&b.source, self.object_class(&b.source), &b.source_pin)
+                            .map(|t| t.display())
+                    })
+            })
+    }
+
+    /// Schriftangabe des Texts von Objekt `i` (`skin-text.md` §2): `TextDisplay` → `Font`,
+    /// `Button` → `Fonts` im Zustand `Normal` bzw. `Disabled` (fehlt er: `Normal`).
+    pub fn text_font_of(&self, i: usize) -> FontSpec {
+        let n = &self.nodes[i];
+        if n.class.eq_ignore_ascii_case("Button") {
+            let Some(fonts) = props::find(&n.properties, "Fonts") else {
+                return FontSpec::default();
+            };
+            let state = |name: &str| {
+                fonts.children_named("property").find(|c| {
+                    c.get_attr("name")
+                        .is_some_and(|x| x.eq_ignore_ascii_case(name))
+                })
+            };
+            let el = if n.available {
+                state("Normal")
+            } else {
+                state("Disabled").or_else(|| state("Normal"))
+            };
+            el.map(|e| self.resources.resolve_font(e))
+                .unwrap_or_default()
+        } else {
+            self.font_of(i, "Font").unwrap_or_default()
+        }
+    }
+
+    /// Textrechteck (`skin-text.md` §5): Elementrechteck minus Content Offsets der Textur.
+    pub fn text_rect(&self, i: usize) -> Rect {
+        let r = self.nodes[i].rect;
+        let Some(img) = self.texture_of(i).and_then(|t| self.image_named(&t.image)) else {
+            return r;
+        };
+        let c = img.layout.map(|l| l.content_offsets).unwrap_or_default();
+        Rect::new(
+            r.x + c.left,
+            r.y + c.top,
+            (r.w - c.left - c.right).max(0),
+            (r.h - c.top - c.bottom).max(0),
+        )
+    }
+
+    /// Setzt den Text von Objekt `i` (§4–§6); `None` ohne Text oder ohne Schrift.
+    pub fn text_layout(&self, i: usize) -> Option<(String, TextLayout)> {
+        let txt = self.text_of(i)?;
+        let n = &self.nodes[i];
+        let mut f = self.text_font_of(i);
+        let button = n.class.eq_ignore_ascii_case("Button");
+        let search = n.class.eq_ignore_ascii_case("SearchEdit");
+        let halign = if search {
+            // `skin-list-controls.md` §2.2: `TextAlign`, Vorgabe links
+            props::value(&n.properties, "TextAlign")
+                .and_then(HAlign::parse)
+                .unwrap_or(HAlign::Left)
+        } else {
+            props::value(&n.properties, "Alignment")
+                .and_then(HAlign::parse)
+                .unwrap_or(if button { HAlign::Center } else { HAlign::Left })
+        };
+        let valign = if search {
+            VAlign::Center
+        } else {
+            props::value(&n.properties, "AlignmentVertical")
+                .and_then(VAlign::parse)
+                .unwrap_or(VAlign::Center)
+        };
+        if search {
+            // Hinweistext: `HintTextColor`, wenn sein Alpha > 0 ist, sonst die Schriftfarbe
+            // (§2.2); Alpha wirkt als Deckkraft
+            let hint = props::find(&n.properties, "HintTextColor")
+                .and_then(|p| ColorRef::parse_property(p, &mut Vec::new()))
+                .and_then(|c| self.resources.resolve_color(&c))
+                .filter(|c| c >> 24 != 0);
+            if hint.is_some() {
+                f.color = hint;
+            }
+        }
+        let mut style = self.make_style(&f, halign, valign);
+        // einfarbiges Hinting-Ziel nur für Textanzeigen (`skin-text.md` §6 v0.17)
+        style.mono_hinting = n.class.eq_ignore_ascii_case("TextDisplay")
+            || n.class.eq_ignore_ascii_case("TextDisplayEx");
+        // SearchEdit: Schriftsuche ohne eingebettete Schriften (`skin-list-controls.md`
+        // v0.10 §2.4); Glättung nach `gasp` der gewählten Schrift, Hinting-Ziel glatt
+        if search {
+            style.embedded_fonts = false;
+        }
+        let rect = self.text_rect(i);
+        // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
+        // Textrechteck beschnitten
+        let txt = if search {
+            tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
+                text::measure(&self.fonts, &style, s)
+            })
+        } else if button {
+            // Button-Beschriftung (`skin-text.md` §5 v0.18): gekürzt mit „…“ (U+2026) bei
+            // Platzbedarf P = M + Schattenzuschlag Z
+            let z = button_shadow_allowance(style.shadow.as_ref());
+            tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
+                text::measure(&self.fonts, &style, s).map(|m| m + z)
+            })
+        } else {
+            txt
+        };
+        let layout = text::layout_text(&self.fonts, &style, &txt, rect, n.rect)?;
+        Some((txt, layout))
+    }
+
+    /// Schriftangabe → Satzangaben (§2–§6).
+    fn make_style(&self, f: &FontSpec, halign: HAlign, valign: VAlign) -> TextStyle {
+        let st = f.style.unwrap_or_default();
+        // Schatten, wenn eine Schattenfarbe gesetzt ist; Size ohne Angabe 1 [UNBESTÄTIGT]
+        let shadow = f.shadow.color.map(|color| ShadowStyle {
+            color,
+            size: f.shadow.size.unwrap_or(1),
+            blur: f.shadow.blur.unwrap_or(0),
+            direction: match f.shadow.offset {
+                Some((dx, dy)) => ShadowDir::Offset(dx, dy),
+                None => ShadowDir::parse(f.shadow.direction.as_deref()),
+            },
+        });
+        // Ohne Name: Liberation Sans im verlangten Stil (`skin-text.md` §2.2 v0.16)
+        TextStyle {
+            family: f
+                .name
+                .clone()
+                .unwrap_or_else(|| text::DEFAULT_FONT_NAME.to_owned()),
+            height: f
+                .height
+                .filter(|&h| h != 0)
+                .unwrap_or(text::DEFAULT_FONT_HEIGHT),
+            // ohne Farbe schwarz [UNBESTÄTIGT, Rückfrage 60]
+            color: f.color.unwrap_or(0xFF00_0000),
+            bold: st.bold,
+            italic: st.italic,
+            underline: st.underline,
+            strikeout: st.strikeout,
+            shadow,
+            halign,
+            valign,
+            // Schriftangabe ohne Name: keine Bitmaps (`skin-text.md` §6 v0.5)
+            bitmaps: f.name.is_some(),
+            // je Element (`skin-text.md` §6 v0.17), gesetzt in `text_layout`
+            mono_hinting: false,
+            embedded_fonts: true,
+        }
+    }
+
+    /// Alle Texte, die [`Form::render`] zeichnet, in Zeichenreihenfolge, beschnitten wie beim
+    /// Zeichnen auf das Wurzelrechteck (§7). Texte eingebetteter Formulare liefert deren
+    /// [`Form::texts_in`] mit dem Rechteck des Dock-Bereichs.
+    pub fn texts(&self) -> Vec<TextItem> {
+        self.texts_in(self.nodes[0].rect)
+    }
+
+    /// Rechteckliste für `skin-render --dump-rects`: je Objekt `item|control Klasse „Name“
+    /// (x,y,b,h)` (Einrückung = Tiefe), darunter je gezeichnetem Text `text „…“ (x,y,b,h)`
+    /// mit dem Hüllrechteck der Tinte (`skin-text.md` §7) und die Objekte eingebetteter
+    /// Formulare (§7.12, unbeschnitten).
+    pub fn dump_rects(&self) -> String {
+        let mut out = String::new();
+        self.dump_into(&mut out, 0, self.nodes[0].rect);
+        out
+    }
+
+    fn dump_into(&self, out: &mut String, indent: usize, clip: Rect) {
+        use std::fmt::Write;
+        let texts = self.texts_in(clip);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let kind = match n.kind {
+                NodeKind::Background => "item",
+                NodeKind::Control => "control",
+            };
+            let r = n.rect;
+            let _ = writeln!(
+                out,
+                "{}{kind} {} „{}“ ({},{},{},{}){}",
+                "  ".repeat(indent + n.depth),
+                // verknüpfte Listen als `link:<Name>` (`skin-list-controls.md` v0.3)
+                match (&n.link, n.class.is_empty()) {
+                    (Some(l), true) => format!("link:{l}"),
+                    (_, true) => "-".to_owned(),
+                    _ => n.class.clone(),
+                },
+                n.name.as_deref().unwrap_or(""),
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                if n.visible { "" } else { " unsichtbar" }
+            );
+            // Teilerspur eines SplitView als eigene Zeile (§7.14)
+            if let Some(sp) = n.splitter.filter(|_| n.visible) {
+                let _ = writeln!(
+                    out,
+                    "{}splitter ({},{},{},{})",
+                    "  ".repeat(indent + n.depth + 1),
+                    sp.x,
+                    sp.y,
+                    sp.w,
+                    sp.h
+                );
+            }
+            for t in texts.iter().filter(|t| t.node == i) {
+                if let Some(ink) = t.layout.ink() {
+                    let _ = writeln!(
+                        out,
+                        "{}text „{}“ ({},{},{},{}){}",
+                        "  ".repeat(indent + n.depth + 1),
+                        t.text,
+                        ink.x,
+                        ink.y,
+                        ink.w,
+                        ink.h,
+                        if t.layout.bitmap { " bitmap" } else { "" }
+                    );
+                }
+            }
+            // eingebettetes Formular: seine Wurzel `layout` eine Ebene unter dem Dock-Bereich
+            if let Some(f) = self.docked_form(i).filter(|_| n.visible) {
+                f.dump_into(out, indent + n.depth + 1, clip.intersect(&r));
+            }
+        }
+    }
+
+    /// Wie [`Form::texts`], beschnitten auf `clip`.
+    pub fn texts_in(&self, clip: Rect) -> Vec<TextItem> {
+        let mut out = Vec::new();
+        self.collect_texts(0, &clip, &mut out);
+        out
+    }
+
+    fn collect_texts(&self, i: usize, clip: &Rect, out: &mut Vec<TextItem>) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() {
+            return;
+        }
+        if let Some((text, mut layout)) = self.text_layout(i) {
+            layout.clip_to(clip);
+            out.push(TextItem {
+                node: i,
+                text,
+                layout,
+            });
+        }
+        // Beschriftungen der Registerkarten in Zeichenreihenfolge (`skin-list-controls.md` §4)
+        if n.kind == NodeKind::Control {
+            let tab_texts = self.tabs(i).into_iter().filter_map(|t| t.text);
+            // Spaltenköpfe und `*` der Listen (`skin-list-controls.md` v0.3 §3)
+            for (text, mut layout) in tab_texts.chain(self.list_texts(i)) {
+                layout.clip_to(clip);
+                out.push(TextItem {
+                    node: i,
+                    text,
+                    layout,
+                });
+            }
+        }
+        let child_clip = if n.clip_children {
+            clip.intersect(&n.rect)
+        } else {
+            *clip
+        };
+        for list in [&n.items, &n.controls] {
+            let mut order: Vec<usize> = list.clone();
+            order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
+            for c in order {
+                self.collect_texts(c, &child_clip, out);
+            }
+        }
+    }
+
+    /// Bildeigenschaft `property` von Objekt `i`, aufgelöst (z. B. `SkinButtonUp`).
+    fn texture_prop(&self, i: usize, property: &str) -> Option<ResolvedTexture> {
+        let t = props::find(&self.nodes[i].properties, property).map(TextureRef::parse)?;
+        if !t.is_set() {
+            return None;
+        }
+        self.resources.resolve_texture(&t)
+    }
+
+    /// `ScrollBar` im Ruhebild (§7.13): Pfeilknöpfe mit Einzelbild 0 an den Enden, ein
+    /// Einzelbild lang, quer auf die Leiste gestreckt [UNBESTÄTIGT]; kein Schieber (nichts zu
+    /// blättern). Der Hintergrund `Skin` ist schon gezeichnet.
+    fn render_scrollbar(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let horizontal = props::value(&n.properties, "Orientation")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("oHorizontal"));
+        let r = n.rect;
+        for (property, at_start) in [("SkinButtonUp", true), ("SkinButtonDown", false)] {
+            let Some(tex) = self.texture_prop(i, property) else {
+                continue;
+            };
+            let Some(img) = self.image_named(&tex.image) else {
+                continue;
+            };
+            let Some(fr) = img.frame_rect(0) else {
+                continue;
+            };
+            let (fw, fh) = (fr.width as i32, fr.height as i32);
+            let dst = match (horizontal, at_start) {
+                (false, true) => Rect::new(r.x, r.y, r.w, fh),
+                (false, false) => Rect::new(r.x, r.bottom() - fh, r.w, fh),
+                (true, true) => Rect::new(r.x, r.y, fw, r.h),
+                (true, false) => Rect::new(r.right() - fw, r.y, fw, r.h),
+            };
+            match self.tint_color(&tex) {
+                Some((mode, color)) => {
+                    draw_skin_image(s, &tint_image(img, mode, color), 0, dst, clip)
+                }
+                None => draw_skin_image(s, img, 0, dst, clip),
+            }
+        }
+    }
+}
+
+fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
+    let mut out = img.clone();
+    if let Some(px) = &mut out.pixels {
+        tint_pixels(&mut px.data, mode, color);
+    }
+    out
+}
+
+/// Formular `name` im Schema (`skin/forms/form`), Vergleich ohne Groß-/Kleinschreibung und
+/// ohne Dateiendung.
+fn schema_form<'a>(schema: &'a Element, name: &str) -> Option<&'a Element> {
+    let stem = jam_skin_format::strip_extension(name);
+    schema
+        .children_named("forms")
+        .flat_map(|f| f.children_named("form"))
+        .find(|f| {
+            f.get_attr("name")
+                .is_some_and(|n| jam_skin_format::strip_extension(n).eq_ignore_ascii_case(stem))
+        })
+}
+
+/// Zeichnet Einzelbild `frame` eines Skin-Bildes in `dst` (§4.2): Tile Areas bei `draw` Bit 2,
+/// sonst 9-Slice bei Rändern A ≠ 0, sonst ganzes Einzelbild nach dem Streckmodus.
+pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, clip: &Rect) {
+    let Some(px) = &img.pixels else {
+        return;
+    };
+    let Some(view) = ImageView::new(px.width, px.height, &px.data) else {
+        return;
+    };
+    let k = if frame < img.frame_count() { frame } else { 0 };
+    let Some(fr) = img.frame_rect(k) else {
+        return;
+    };
+    let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
+    // `skin-image-formats.md` §4.5 v1.5: einfarbiges Einzelbild → Farbfläche über das ganze
+    // Zielrechteck, unabhängig von Streckmodus und Rändern
+    if let Some(c) = uniform_color(px.width, &px.data, src) {
+        s.fill_rect(dst, Pargb(c), clip);
+        return;
+    }
+    let mode = match img.draw.map(|d| d.stretch) {
+        Some(StretchMode::Tile) => FillMode::Tile,
+        Some(StretchMode::Center) => FillMode::Center,
+        _ => FillMode::Stretch,
+    };
+    let m = img.margins();
+    let mut margins = [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32);
+    let tile_areas = img.uses_tile_areas();
+    // `skin-image-formats.md` §3 v1.9: lauter gleiche Zeilen (Spalten) → das Einzelbild füllt
+    // die ganze Höhe (Breite), unabhängig von Streckmodus und Rändern; in der anderen Richtung
+    // gelten sie wie sonst. Umgesetzt über ein Zwischenbild in Zielhöhe (-breite).
+    let (w, h) = (src.w as usize, src.h as usize);
+    let stride = px.width as usize * 4;
+    let at = |x: usize, y: usize| {
+        let i = (src.y as usize + y) * stride + (src.x as usize + x) * 4;
+        &px.data[i..i + 4]
+    };
+    let rows_equal = (1..h).all(|y| (0..w).all(|x| at(x, y) == at(x, 0)));
+    let cols_equal = (1..w).all(|x| (0..h).all(|y| at(x, y) == at(0, y)));
+    let fill_h = rows_equal && dst.h > 0 && dst.h as usize != h;
+    let fill_w = !fill_h && cols_equal && dst.w > 0 && dst.w as usize != w;
+    if fill_h || fill_w {
+        let (tw, th) = if fill_h {
+            (w, dst.h as usize)
+        } else {
+            (dst.w as usize, h)
+        };
+        let mut data = Vec::with_capacity(tw * th * 4);
+        for y in 0..th {
+            for x in 0..tw {
+                let (sx, sy) = if fill_h { (x, 0) } else { (0, y) };
+                data.extend_from_slice(at(sx, sy));
+            }
+        }
+        if fill_h {
+            margins[1] = 0;
+            margins[3] = 0;
+        } else {
+            margins[0] = 0;
+            margins[2] = 0;
+        }
+        let Some(view) = ImageView::new(tw as u32, th as u32, &data) else {
+            return;
+        };
+        let src = Rect::new(0, 0, tw as i32, th as i32);
+        draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+        return;
+    }
+    draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+}
+
+/// Zeichnet `src` nach `dst`: Tile Areas, sonst 9-Slice bei Rändern A (nicht bei Streckmodus 2,
+/// der mittig bleibt, §3 v1.9), sonst ganzes Einzelbild nach dem Streckmodus.
+#[allow(clippy::too_many_arguments)]
+fn draw_frame(
+    s: &mut Surface,
+    view: &ImageView<'_>,
+    src: Rect,
+    img: &SkinImage,
+    mode: FillMode,
+    margins: [i32; 4],
+    tile_areas: bool,
+    dst: Rect,
+    clip: &Rect,
+) {
+    if tile_areas {
+        let l = img.layout.unwrap_or_default();
+        let areas = TileAreas {
+            vertical: l.tile_direction == TileDirection::Vertical,
+            areas: l.tile_areas.map(|a| (a.position, a.length)),
+        };
+        s.draw_tile_areas(view, src, &areas, dst, mode, clip);
+    } else if margins != [0; 4] && mode != FillMode::Center {
+        s.draw_nine_slice(view, src, margins, dst, mode, clip);
+    } else {
+        s.draw_image(view, src, dst, mode, clip);
+    }
+}
+
+/// Farbe (BGRA, vormultipliziert), wenn alle Pixel des Ausschnitts `src` gleich sind.
+fn uniform_color(width: u32, data: &[u8], src: Rect) -> Option<[u8; 4]> {
+    if src.w <= 0 || src.h <= 0 {
+        return None;
+    }
+    let stride = width as usize * 4;
+    let px = |x: i32, y: i32| -> Option<[u8; 4]> {
+        let i = y as usize * stride + x as usize * 4;
+        data.get(i..i + 4).map(|p| [p[0], p[1], p[2], p[3]])
+    };
+    let first = px(src.x, src.y)?;
+    for y in src.y..src.y + src.h {
+        let row = y as usize * stride;
+        let a = row + src.x as usize * 4;
+        let b = a + src.w as usize * 4;
+        if data.get(a..b)?.chunks_exact(4).any(|p| p != first) {
+            return None;
+        }
+    }
+    Some(first)
+}
+
+fn shrink(r: Rect, m: [i32; 4]) -> Rect {
+    let [l, t, rr, b] = m;
+    Rect::new(
+        r.x + l,
+        r.y + t,
+        (r.w - l - rr).max(0),
+        (r.h - t - b).max(0),
+    )
+}
+
+/// Schaltflächen und Umschalter (`skin-layout.md` §7.10).
+fn is_button_class(class: &str) -> bool {
+    class.eq_ignore_ascii_case("Button") || class.eq_ignore_ascii_case("Switch")
+}
+
+/// Einzelbild einer Schaltfläche im Ruhezustand (`skin-data-providers.md` §5,
+/// `skin-layout.md` §7.10): Gruppe = `State`, darin „normal“ (0) oder „nicht verfügbar“ (3).
+/// Gruppengröße: `FramesPerState`, sonst 4, wenn die Anzahl durch 4 teilbar ist, sonst 3.
+fn button_frame(n: &Node, count: u32) -> u32 {
+    let count = count.max(1);
+    let per = props::value(&n.properties, "FramesPerState")
+        .and_then(props::parse_int)
+        .filter(|&v| v > 0)
+        .map(|v| v as u32)
+        .unwrap_or(if count % 4 == 0 { 4 } else { 3 });
+    let groups = (count / per).max(1);
+    let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
+    // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]
+    let offset = if !n.available && per >= 4 { 3 } else { 0 };
+    (state * per + offset).min(count - 1)
+}
+
+/// Reihenfolge von §2.2 Schritt 2: Gruppe, dann `AlignmentLevel`, dann Dokumentreihenfolge.
+fn sort_for_layout(nodes: &[Node], items: &mut [usize]) {
+    items.sort_by_key(|&c| {
+        let bg = nodes[c].background.unwrap_or_default();
+        (bg.alignment.group(), bg.level)
+    });
+}

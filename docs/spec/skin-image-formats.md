@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 1.4 (v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.10 (v1.10: §4.1 überzählige Pixelbytes; v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder; v1.9: §3 gleiche Zeilen/Spalten, ersetzt v1.7)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -66,6 +66,32 @@ ist an Fenster-Texturen mit ungleichen Rändern durch Sichtprüfung bestätigt. 
 gekachelt wird, regelt der Streckmodus (§4.3, bestätigt v1.3). Ob er auch für Kanten und
 Center gilt, ist [UNBESTÄTIGT].
 
+**Ränder breiter als das Einzelbild (v1.8):** Ist L + R ≥ Breite des Einzelbilds (bzw.
+O + U ≥ Höhe), werden die beiden Ränder dieser Richtung anteilig gekürzt:
+L' = abgerundet(L · (Breite − 1) / (L + R)), R' = Breite − 1 − L'. Die übrige Mittelspalte
+(bzw. -zeile) wird wie die Mitte gezeichnet.
+- Beobachtet: WMP9, `Co11.Texture` (569×37, A = 292,22,300,8) in einem 600×40 großen Rechteck.
+  AIMP zeichnet die Fläche ohne Lücke. Eine Umsetzung ohne Kürzung ließ bei x 275…300 eine
+  schwarze Lücke.
+- Welche Bildspalten AIMP genau nimmt, lässt sich nicht bestimmen, weil die Textur an dieser
+  Stelle einfarbig ist [UNBESTÄTIGT: Formel].
+- Im Katalog betrifft das nur zwei nicht leere Bilder: dieses und `clfButtonMenu.Skin` in
+  WMP11Beta (18×16, L = 25, R = 1). Bei leeren Bildern (0×0) ist es ohne Wirkung.
+
+**Einzelbilder mit lauter gleichen Zeilen oder Spalten (v1.9, ersetzt v1.7):** Sind alle Zeilen
+eines Einzelbilds gleich, füllt es die ganze Höhe des Ziels; die Zeile wird wiederholt. Sind alle
+Spalten gleich, füllt es entsprechend die ganze Breite. Das gilt unabhängig von Streckmodus und
+Rändern A, wie §4.5 v1.5 für einfarbige Einzelbilder, nur in einer Richtung. In der anderen
+Richtung gelten Streckmodus und Ränder wie sonst.
+- Beobachtet: WMP11Beta, `PlaylistScrollBar.Skin` (16×12, alle Zeilen gleich, Streckmodus 2,
+  A = 0,2,0,2) füllt in AIMP die ganze 16×300 große Leiste, jede Zeile gleich der Bildzeile.
+- **v1.7 war falsch:** „Streckmodus 2 mit Rändern A wird gestreckt“ widerspricht Bliss 4K.
+  Dort haben 73 Bilder Streckmodus 2 mit A = 1,1,1,1, etwa die Symbole der Knöpfe. AIMP zeichnet
+  sie unverändert mittig, z. B. den Stern von `pwbBookmarks`. Mit v1.7 stieg die Abweichung von
+  Bliss 4K von 0,52 % auf 0,61 %.
+- Streckmodus 2 mit Rändern A bleibt also mittig, wie vor v1.7. Unter allen Bildern mit
+  Streckmodus 2 im Katalog ist das WMP11Beta-Bild das einzige mit Rändern und gleichen Zeilen.
+
 ## 4. ACLIMG32 (ACS4, ACS5)
 
 ```
@@ -85,6 +111,10 @@ unbekannte Chunks überspringen und für das Neuschreiben aufbewahren.
 bits:  u32 Format; u32 Breite; u32 Höhe; Breite·Höhe·4 Bytes Pixel
 bitz:  u32 Format; u32 Breite; u32 Höhe; u32 L; L Bytes zlib-Strom → Breite·Höhe·4 Bytes Pixel
 ```
+- **(v1.10) Überzählige Pixelbytes:** Enthält `bits` mehr als Breite·Höhe·4 Bytes, nutzt AIMP
+  die ersten Breite·Höhe·4 Bytes und ignoriert den Rest. Ein Leser soll das Bild deshalb nicht
+  verwerfen. Beobachtet an einem eigenen Testbild (Kopf 80×24, Daten für 80×48): AIMP zeigt die
+  oberen 24 Zeilen. Zu wenige Bytes: offen [UNBESTÄTIGT, Bild verwerfen].
 - Format 2: alle Alphawerte 255 (deckendes Bild); Format 3: Bild mit Transparenz. Andere Werte
   kamen nicht vor. Format 2 darf deshalb ohne Alpha-Mischung gezeichnet werden.
 - Fehlt der Pixelchunk, ist das Bild leer bzw. eine einfarbige Fläche (Blog: „einfarbige Texturen
@@ -102,7 +132,23 @@ bitz:  u32 Format; u32 Breite; u32 Höhe; u32 L; L Bytes zlib-Strom → Breite·
 
 Ränder B, C und D gelten nur für das Bild der jeweiligen DPI-Variante; der Editor ändert sie nur
 in der bearbeiteten Variante. Der Editor lässt C und D stehen, wenn man auf „Margins“ zurückschaltet.
-Ob „Tile Areas“ gilt, entscheidet daher allein `draw` Bit 2 (§4.3), nicht C oder D.
+Ob „Tile Areas“ gilt, entscheidet daher in erster Linie `draw` Bit 2 (§4.3).
+
+**Ausnahme (v1.6): D ohne Bit 2 und ohne Ränder A.** Ist Bit 2 nicht gesetzt, sind alle Ränder A
+gleich 0 und hat mindestens ein Bereich in D eine Länge > 0, dann gilt ebenfalls „Tile Areas“
+mit D.
+- Beobachtet: WMP8, `MainClient.Texture` (670×38, `draw` Flags 1, Streckmodus 0, A = 0,
+  D = (208, 30), (238, 30), C = 0). Gezeichnet auf 753 Pixel Breite:
+  - Spalten 0 bis etwa 200 erscheinen 1:1,
+  - Spalten ab etwa 460 erscheinen 1:1 um genau 83 Pixel (753 − 670) nach rechts verschoben,
+  - dazwischen gleichmäßig die Farbe der Kachelbereiche.
+  - Ein Strecken des ganzen Bilds hätte das Symbol bei Bildspalte 98…116 auf 110…130 verschoben.
+    AIMP zeigt es unverändert unter dem Knopf `MenuBtn` (96…117).
+- Häufigkeit im Katalog (Bilder mit D ≠ 0, Bit 2 = 0, A = 0): 41 in ACS4, 4 in ACS5.
+  Mit A ≠ 0 (105 in ACS4, 1 in ACS5) gilt weiterhin A; dort ist D vermutlich ein Rest aus dem
+  Editor, wie oben beschrieben.
+- Die Regel ist nur an diesem einen Bild beobachtet [UNBESTÄTIGT für ACS5 und für
+  Bilder, deren Ausgabe kleiner ist als das Bild].
 
 ### 4.3 `draw` (5 Bytes) – Zeicheneinstellungen
 `u32 Flags; u8 Streckmodus` (v1.3, durch Beobachtung bestätigt):
@@ -126,8 +172,18 @@ eines Einzelbilds (z. B. Standardbild), die Werte sind Zeichen- bzw. Füllart pr
 `u8 A; u32 B; n × { u32 X; u32 Y }`. Länge = 5 + 8·n (geprüft an allen Proben). X und Y sind
 entweder kleine Codes (0, 1, 2, selten 4) oder **ARGB-Farben** (`0xAARRGGBB`, z. B. `0xFF1D1E1F`).
 - Bilder ohne Pixelchunk haben überall X = Y = 0 (leer, transparent).
-- Ist ein Einzelbild einfarbig, ist X und/oder Y meist genau diese Farbe. Daraus folgt die
-  Vermutung, dass eine Farbe die Fläche ersetzt oder füllt [UNBESTÄTIGT].
+- Ist ein Einzelbild einfarbig, ist X und/oder Y meist genau diese Farbe.
+- **Einfarbige Einzelbilder (v1.5):** Ein Einzelbild, dessen Pixel alle gleich sind, wird als
+  Farbfläche über das ganze Zielrechteck gezeichnet, unabhängig von Streckmodus und Rändern.
+  - Das gilt auch beim Lesen von ACS3/ACS4. Dort fehlt `ifam`, der Leser prüft die Pixel
+    selbst.
+  - Beobachtet: Eine 16×76 große einfarbige Textur mit Streckmodus 2 („mittig“) füllt in AIMP
+    eine 16×320 große Fläche ganz.
+  - AIMPs eigene Umwandlung dieses ACS4-Skins nach ACS5 speichert dazu `ifam` mit
+    X = Y = genau dieser Farbe.
+  - Passt zur Blog-Aussage „einfarbige Texturen werden durch eine einfache Farbe ersetzt“.
+  - Nur bei Streckmodus 2 sieht man einen Unterschied. Bei 0 und 1 ist das Ergebnis ohnehin
+    gleich.
 - Bei 9-Slice-Fenstertexturen ist X oft die Farbe der Mitte, Y ein Code. Bei Registerkarten ist Y
   eine Akzentfarbe aus dem Bild (z. B. Schriftfarbe je Zustand?) [UNBESTÄTIGT].
 - Unterscheidung Code/Farbe: Werte ≤ 4 als Code werten [UNBESTÄTIGT, theoretisch mehrdeutig].
@@ -276,5 +332,16 @@ mit 8 Bit.
 8. ASEIMG32 und MySknImg mit n = 3 → gleiche Einzelbilder und Ränder wie das entsprechende
    ACLIMG32; Umwandlung nach §6.
 9. Riesige Breite/Höhe (Produkt überläuft) → Fehler ohne Allokation.
+11. (v1.6) ACLIMG32 40×4 mit `draw` Flags 1, A = 0, D = (10, 5), (15, 5), C = 0, Spalten mit
+    unterscheidbaren Farben, Ausgabe 60×4 → Spalten 0…9 und die letzten 20 Spalten 1:1 (Bildspalten
+    20…39, um 20 verschoben), dazwischen nur Spalten aus 10…19. Verteilung und Streckmodus der
+    Bereiche wie bei gesetztem Bit 2.
+12. (v1.9, ersetzt v1.7) ACLIMG32 4×4 mit Streckmodus 2 und A = (1,1,1,1), unterschiedliche
+    Zeilen, Ausgabe 8×8 → mittig wie ohne Ränder. Dasselbe Bild 4×3 mit drei gleichen Zeilen,
+    Ausgabe 4×10 → alle 10 Zeilen gleich der Bildzeile. Mit drei gleichen Spalten (3×4),
+    Ausgabe 10×4 → alle 10 Spalten gleich der Bildspalte.
+13. (v1.8) ACLIMG32 10×1 mit A = (6,0,6,0), Ausgabe 20×1 → L' = 4, R' = 5: Bildspalten 0…3 bei
+    x 0…3, Bildspalte 4 gestreckt auf x 4…14, Bildspalten 5…9 bei x 15…19. Keine Lücke. Dasselbe Bild mit A = (1, 0, 1, 0) → Ränder A
+    (9-Slice), nicht D.
 10. BMP 8 Bit mit Farbtabelle, 24 Bit mit Zeilenauffüllung (Breite 3), 32 Bit mit Alpha 0 und
     gemischtem Alpha, Höhe < 0 → Pixel exakt; RLE → Warnung, kein Fehler für den Skin.

@@ -533,18 +533,18 @@ fn colors_and_schema() {
         .any(|p| p.get_attr("name") == Some("SkinMarks")));
 }
 
-/// Testfall 6: Stufe 1 wird mit klarer Meldung abgelehnt (kein Absturz).
+/// Testfall 6: ACS2 (Stufe 1) wird mit klarer Meldung abgelehnt (kein Absturz). ACS3
+/// Variante A wird seit `skin-legacy-aimp2.md` v0.2 umgewandelt (Schritt 4l): auch ohne
+/// lesbare `main.ini` kein Fehler, nur Warnungen.
 #[test]
 fn stage1_rejected() {
-    for format in [ContainerFormat::Acs3A, ContainerFormat::Acs2 { version: 3 }] {
-        let s = skin_of(
-            format,
-            vec![(ResourceKind::Unclassified, "main.ini", b"[x]".to_vec())],
-        );
-        match migrate_skin(&s) {
-            Err(Error::Unsupported(m)) => assert_eq!(m, STAGE1_MESSAGE),
-            other => panic!("{other:?}"),
-        }
+    let s = skin_of(
+        ContainerFormat::Acs2 { version: 3 },
+        vec![(ResourceKind::Unclassified, "main.ini", b"[x]".to_vec())],
+    );
+    match migrate_skin(&s) {
+        Err(Error::Unsupported(m)) => assert_eq!(m, STAGE1_MESSAGE),
+        other => panic!("{other:?}"),
     }
     // ACS3 Variante A aus einer Datei
     let arc = archive_of(&[("main.ini", b"[Main]")]);
@@ -554,7 +554,9 @@ fn stage1_rejected() {
     }
     let l = read_skin(&f).unwrap();
     assert_eq!(l.skin.compatibility_mode, Some(1));
-    assert!(migrate_skin(&l.skin).is_err());
+    let m = migrate_skin(&l.skin).unwrap();
+    assert_eq!(m.skin.compatibility_mode, Some(1));
+    assert!(m.skin.resources.iter().any(|r| r.name == "Schema"));
 }
 
 /// Testfall 7: Skripte, Sprachdateien, BMP und ACLIMG32 (mit `ifam`) bleiben bytegleich.

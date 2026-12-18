@@ -1,0 +1,1215 @@
+//! Textausgabe (`docs/spec/skin-text.md` v0.1): Schriftsuche (§3), Größe in Windows-Semantik
+//! (§4), Lage im Textrechteck (§5), Rastern mit Graustufen-Glättung nach `gasp`, fett, kursiv,
+//! Unter-/Durchstreichen und Schatten (§6), Sprachtabellen für `@Lng:N;` (§1.1).
+//!
+//! Gelesen werden TrueType/OpenType-Dateien mit `ttf-parser`, gerastert wird mit
+//! `ab_glyph_rasterizer` (beide reines Rust). Hinting wie GDI wird nicht nachgebildet (§6, §7).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use ab_glyph_rasterizer::{point, Point, Rasterizer};
+use jam_render::Rect;
+use jam_skin_format::xml::Element;
+use jam_skin_format::{strip_extension, ResourceKind, Skin};
+
+use crate::{hint, sbit};
+use ttf_parser::{name_id, Face, OutlineBuilder, Tag};
+
+/// Vorgabeschrift, wenn Name oder Höhe fehlen (§2 [UNBESTÄTIGT]).
+pub const DEFAULT_FONT_NAME: &str = "Liberation Sans";
+/// Vorgabehöhe (§2 [UNBESTÄTIGT]).
+pub const DEFAULT_FONT_HEIGHT: i32 = -11;
+/// Verzeichnis der Wine-Schriften (`fonts-wine`) für die Ersatztabelle (§3).
+pub const WINE_FONT_DIR: &str = "/usr/share/wine/fonts";
+/// Neigung für künstlich kursive Schrift (Anteil der Höhe) [UNBESTÄTIGT].
+const SYNTHETIC_SLANT: f32 = 0.2;
+
+/// Eine Schrift (Datei und Index in einer Sammlung) mit ihren Merkmalen.
+#[derive(Debug, Clone)]
+pub struct FontFile {
+    data: Arc<Vec<u8>>,
+    index: u32,
+    /// Familienname (`name` ID 16, sonst ID 1), klein geschrieben.
+    pub family: String,
+    /// Fetter Schnitt.
+    pub bold: bool,
+    /// Kursiver Schnitt.
+    pub italic: bool,
+    /// Herkunft (Ressourcenname oder Pfad), für Hinweise und Tests.
+    pub origin: String,
+}
+
+impl FontFile {
+    fn face(&self) -> Option<Face<'_>> {
+        Face::parse(&self.data, self.index).ok()
+    }
+}
+
+/// Liest alle Schriften einer Datei (auch Sammlungen).
+fn faces_of(data: Arc<Vec<u8>>, origin: &str) -> Vec<FontFile> {
+    let n = ttf_parser::fonts_in_collection(&data).unwrap_or(1);
+    let mut out = Vec::new();
+    for index in 0..n {
+        let Ok(face) = Face::parse(&data, index) else {
+            continue;
+        };
+        let Some(family) = family_name(&face) else {
+            continue;
+        };
+        out.push(FontFile {
+            family: family.to_lowercase(),
+            bold: face.is_bold()
+                || face
+                    .tables()
+                    .os2
+                    .is_some_and(|o| o.weight().to_number() >= 600),
+            italic: face.is_italic(),
+            data: data.clone(),
+            index,
+            origin: origin.to_owned(),
+        });
+    }
+    out
+}
+
+/// Familienname: `name` ID 16, sonst ID 1 (§3).
+fn family_name(face: &Face<'_>) -> Option<String> {
+    let pick = |id: u16| {
+        face.names()
+            .into_iter()
+            .filter(|n| n.name_id == id)
+            .find_map(|n| {
+                n.to_string().or_else(|| {
+                    // Mac-Roman u. Ä.: nur reines ASCII übernehmen
+                    n.name
+                        .is_ascii()
+                        .then(|| String::from_utf8_lossy(n.name).into_owned())
+                })
+            })
+            .filter(|s| !s.trim().is_empty())
+    };
+    pick(name_id::TYPOGRAPHIC_FAMILY).or_else(|| pick(name_id::FAMILY))
+}
+
+/// Inhalt einer Schriftdatei (`None` = nicht lesbar).
+type FileData = Option<Arc<Vec<u8>>>;
+
+/// Gelesene Schriftdateien, prozessweit (jede Datei einmal).
+fn load_file(path: &Path) -> FileData {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, FileData>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut c = cache.lock().ok()?;
+    c.entry(path.to_path_buf())
+        .or_insert_with(|| std::fs::read(path).ok().map(Arc::new))
+        .clone()
+}
+
+/// Installierte Schriften (§3 Nr. 2): die üblichen Schriftverzeichnisse, rekursiv. Statt
+/// fontconfig werden die Verzeichnisse selbst durchsucht [Rückfrage 60].
+fn system_fonts() -> &'static [FontFile] {
+    static FONTS: OnceLock<Vec<FontFile>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut dirs: Vec<PathBuf> =
+            vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into()];
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            dirs.push(home.join(".local/share/fonts"));
+            dirs.push(home.join(".fonts"));
+        }
+        let mut files = Vec::new();
+        for d in dirs {
+            collect_font_files(&d, &mut files, 0);
+        }
+        files.sort();
+        files
+            .iter()
+            .filter_map(|p| Some(faces_of(load_file(p)?, &p.to_string_lossy())))
+            .flatten()
+            .collect()
+    })
+}
+
+fn collect_font_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            collect_font_files(&p, out, depth + 1);
+        } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+            ["ttf", "otf", "ttc", "otc"].contains(&x.to_ascii_lowercase().as_str())
+        }) {
+            out.push(p);
+        }
+    }
+}
+
+/// Ersatztabelle (§3 Nr. 3): Familie im Skin → Dateien aus `fonts-wine` (normal, fett).
+fn wine_substitute(family: &str) -> Option<&'static [&'static str]> {
+    match family {
+        "tahoma" => Some(&["tahoma.ttf", "tahomabd.ttf"]),
+        "ms sans serif" | "microsoft sans serif" => Some(&["ms_sans_serif.ttf"]),
+        _ => None,
+    }
+}
+
+/// Ergebnis der Schriftsuche.
+#[derive(Debug, Clone)]
+pub struct FontMatch {
+    /// Gewählte Schrift.
+    pub file: FontFile,
+    /// Fett gewünscht, aber kein fetter Schnitt: künstlich verbreitern.
+    pub synthetic_bold: bool,
+    /// Kursiv gewünscht, aber kein kursiver Schnitt: künstlich neigen.
+    pub synthetic_italic: bool,
+}
+
+/// Bester Schnitt einer Familie.
+fn pick_style(cands: &[&FontFile], bold: bool, italic: bool) -> Option<FontMatch> {
+    let score = |f: &FontFile| u8::from(f.bold == bold) * 2 + u8::from(f.italic == italic);
+    let best = cands.iter().max_by_key(|f| score(f))?;
+    Some(FontMatch {
+        file: (*best).clone(),
+        synthetic_bold: bold && !best.bold,
+        synthetic_italic: italic && !best.italic,
+    })
+}
+
+/// Schriften eines Skins (eingebettete, Typ 4) plus Suche nach §3.
+#[derive(Debug, Clone, Default)]
+pub struct FontDb {
+    embedded: Vec<FontFile>,
+}
+
+impl FontDb {
+    /// Liest die eingebetteten Schriften (Ressourcen vom Typ 4).
+    pub fn from_skin(skin: &Skin) -> FontDb {
+        let embedded = skin
+            .resources
+            .iter()
+            .filter(|r| r.kind == ResourceKind::Font)
+            .flat_map(|r| faces_of(Arc::new(r.data.clone()), &r.name))
+            .collect();
+        FontDb { embedded }
+    }
+
+    /// Eingebettete Schriften.
+    pub fn embedded(&self) -> &[FontFile] {
+        &self.embedded
+    }
+
+    /// Schriftsuche (§3): eingebettet, installiert, Ersatztabelle, Rückfallschrift.
+    pub fn find(&self, family: &str, bold: bool, italic: bool) -> Option<FontMatch> {
+        self.find_with(family, bold, italic, true)
+    }
+
+    /// Wie [`FontDb::find`]; mit `embedded = false` ohne Schritt 1 (eingebettete Schriften
+    /// werden nicht gefunden, `skin-list-controls.md` v0.10 §2.4).
+    pub fn find_with(
+        &self,
+        family: &str,
+        bold: bool,
+        italic: bool,
+        embedded: bool,
+    ) -> Option<FontMatch> {
+        let fam = family.trim().to_lowercase();
+        let of = |list: &'static [FontFile], name: &str| -> Vec<&'static FontFile> {
+            list.iter().filter(|f| f.family == name).collect()
+        };
+        let emb: Vec<&FontFile> = self
+            .embedded
+            .iter()
+            .filter(|f| embedded && f.family == fam)
+            .collect();
+        if let Some(m) = pick_style(&emb, bold, italic) {
+            return Some(m);
+        }
+        if let Some(m) = pick_style(&of(system_fonts(), &fam), bold, italic) {
+            return Some(m);
+        }
+        if let Some(files) = wine_substitute(&fam) {
+            let faces: Vec<FontFile> = files
+                .iter()
+                .filter_map(|f| {
+                    let p = Path::new(WINE_FONT_DIR).join(f);
+                    Some(faces_of(load_file(&p)?, &p.to_string_lossy()))
+                })
+                .flatten()
+                .collect();
+            let refs: Vec<&FontFile> = faces.iter().collect();
+            if let Some(m) = pick_style(&refs, bold, italic) {
+                return Some(m);
+            }
+        }
+        for fallback in ["liberation sans", "dejavu sans"] {
+            if let Some(m) = pick_style(&of(system_fonts(), fallback), bold, italic) {
+                return Some(m);
+            }
+        }
+        let any: Vec<&FontFile> = system_fonts().iter().collect();
+        pick_style(&any, bold, italic)
+    }
+}
+
+/// Metriken einer Schrift in Schrifteinheiten (§4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontMetrics {
+    /// `head.unitsPerEm`
+    pub units_per_em: f32,
+    /// `OS/2.usWinAscent`
+    pub win_ascent: f32,
+    /// `OS/2.usWinDescent`
+    pub win_descent: f32,
+}
+
+impl FontMetrics {
+    fn of(face: &Face<'_>) -> FontMetrics {
+        let upem = f32::from(face.units_per_em().max(1));
+        let (asc, desc) = match face.tables().os2 {
+            Some(o) => (
+                f32::from(o.windows_ascender() as u16),
+                f32::from((-o.windows_descender()) as u16),
+            ),
+            None => (f32::from(face.ascender()), -f32::from(face.descender())),
+        };
+        FontMetrics {
+            units_per_em: upem,
+            win_ascent: asc,
+            win_descent: desc,
+        }
+    }
+
+    /// Ganzzahlige Pixelgröße ppem (`skin-text.md` §4 v0.9) für Strike-Wahl und Textmaß:
+    /// `Height` < 0 → |Height|; `Height` > 0 → die größte ganze Zahl p mit
+    /// round(p · (usWinAscent + usWinDescent) / unitsPerEm) ≤ Height (mindestens 1).
+    /// Tahoma: 10 → 8, 12 → 10, 15 → 12, 17 → 14, 20 → 16.
+    pub fn ppem_for_height(&self, height: i32) -> u32 {
+        let height = if height == 0 {
+            DEFAULT_FONT_HEIGHT
+        } else {
+            height
+        };
+        if height < 0 {
+            return height.unsigned_abs().clamp(1, 65535);
+        }
+        let cell = (self.win_ascent + self.win_descent).max(1.0);
+        let fits = |p: u32| (p as f32 * cell / self.units_per_em).round() <= height as f32;
+        // Startwert aus em, dann nach oben bzw. unten korrigieren
+        let mut p = (self.em_for_height(height).floor() as u32).clamp(1, 65535);
+        while p < 65535 && fits(p + 1) {
+            p += 1;
+        }
+        while p > 1 && !fits(p) {
+            p -= 1;
+        }
+        p
+    }
+
+    /// Geviertgröße in Pixeln zu `Height` (§4): < 0 = em, > 0 = Zellenhöhe, 0 = Vorgabe.
+    pub fn em_for_height(&self, height: i32) -> f32 {
+        let height = if height == 0 {
+            DEFAULT_FONT_HEIGHT
+        } else {
+            height
+        };
+        if height < 0 {
+            -height as f32
+        } else {
+            let cell = (self.win_ascent + self.win_descent).max(1.0);
+            height as f32 * self.units_per_em / cell
+        }
+    }
+
+    /// Aufstieg, Abstieg und Zeilenhöhe in Pixeln bei Geviertgröße `em`.
+    pub fn line(&self, em: f32) -> (f32, f32, f32) {
+        let s = em / self.units_per_em;
+        let (a, d) = (self.win_ascent * s, self.win_descent * s);
+        (a, d, a + d)
+    }
+}
+
+/// Metriken der Schrift einer Suche.
+pub fn metrics(m: &FontMatch) -> Option<FontMetrics> {
+    Some(FontMetrics::of(&m.file.face()?))
+}
+
+/// Waagerechte Ausrichtung (`Alignment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HAlign {
+    /// `taLeftJustify`
+    Left,
+    /// `taCenter`
+    Center,
+    /// `taRightJustify`
+    Right,
+}
+
+impl HAlign {
+    /// Liest `taLeftJustify`/`taCenter`/`taRightJustify`.
+    pub fn parse(s: &str) -> Option<HAlign> {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("taLeftJustify") {
+            Some(HAlign::Left)
+        } else if s.eq_ignore_ascii_case("taCenter") {
+            Some(HAlign::Center)
+        } else if s.eq_ignore_ascii_case("taRightJustify") {
+            Some(HAlign::Right)
+        } else {
+            None
+        }
+    }
+}
+
+/// Senkrechte Ausrichtung (`AlignmentVertical`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VAlign {
+    /// `taAlignTop`
+    Top,
+    /// `taVerticalCenter`
+    Center,
+    /// `taAlignBottom`
+    Bottom,
+}
+
+impl VAlign {
+    /// Liest `taAlignTop`/`taVerticalCenter`/`taAlignBottom`.
+    pub fn parse(s: &str) -> Option<VAlign> {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("taAlignTop") {
+            Some(VAlign::Top)
+        } else if s.eq_ignore_ascii_case("taVerticalCenter") {
+            Some(VAlign::Center)
+        } else if s.eq_ignore_ascii_case("taAlignBottom") {
+            Some(VAlign::Bottom)
+        } else {
+            None
+        }
+    }
+}
+
+/// Schattenrichtung (`Shadow.Direction`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShadowDir {
+    /// `mzClient`: ringsum verbreitert
+    Around,
+    /// Verschiebung (dx, dy) je Pixel `Size` (`mzTop`, `mzBottom`, `mzLeft`, `mzRight`).
+    Offset(i32, i32),
+}
+
+impl ShadowDir {
+    /// Liest `mzClient`, `mzTop`, `mzBottom`, `mzLeft`, `mzRight`; sonst ringsum
+    /// [UNBESTÄTIGT].
+    pub fn parse(s: Option<&str>) -> ShadowDir {
+        let s = s.unwrap_or("").trim().to_ascii_lowercase();
+        match s.as_str() {
+            "mztop" => ShadowDir::Offset(0, -1),
+            "mzbottom" => ShadowDir::Offset(0, 1),
+            "mzleft" => ShadowDir::Offset(-1, 0),
+            "mzright" => ShadowDir::Offset(1, 0),
+            _ => ShadowDir::Around,
+        }
+    }
+}
+
+/// Schatten (§6).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShadowStyle {
+    /// Farbe (ARGB).
+    pub color: u32,
+    /// `Size` (Vorgabe 1).
+    pub size: i32,
+    /// `Blur` (Radius).
+    pub blur: i32,
+    /// Richtung.
+    pub direction: ShadowDir,
+}
+
+/// Alles, was zum Setzen eines Texts gebraucht wird.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextStyle {
+    /// Familienname.
+    pub family: String,
+    /// `Height` (Windows-Semantik, §4).
+    pub height: i32,
+    /// Farbe (ARGB).
+    pub color: u32,
+    /// fett
+    pub bold: bool,
+    /// kursiv
+    pub italic: bool,
+    /// unterstrichen
+    pub underline: bool,
+    /// durchgestrichen
+    pub strikeout: bool,
+    /// Schatten
+    pub shadow: Option<ShadowStyle>,
+    /// waagerecht
+    pub halign: HAlign,
+    /// senkrecht
+    pub valign: VAlign,
+    /// Eingebettete Bitmaps erlaubt (§6 v0.5; nicht bei einer Schriftangabe ohne Name, §2.2).
+    pub bitmaps: bool,
+    /// Einfarbiges Hinting-Ziel erlaubt, wenn `gasp` einfarbig verlangt (§6 v0.17: nur
+    /// `TextDisplay`/`TextDisplayEx`; sonst glatt).
+    pub mono_hinting: bool,
+    /// Schriftsuche mit Schritt 1 (im Skin eingebettete Schriften, §3). `false` für das
+    /// `SearchEdit` (`skin-list-controls.md` v0.10 §2.4).
+    pub embedded_fonts: bool,
+}
+
+/// Abdeckung (0…1) in einem Rechteck mit absoluter Lage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mask {
+    /// Lage und Größe.
+    pub rect: Rect,
+    /// Abdeckung zeilenweise, Länge = B·H.
+    pub cov: Vec<f32>,
+}
+
+impl Mask {
+    /// Setzt die Abdeckung außerhalb der Spalten [lo, hi) (absolut) auf 0.
+    fn clip_columns(&mut self, lo: i32, hi: i32) {
+        let w = self.rect.w.max(0) as usize;
+        if w == 0 {
+            return;
+        }
+        for row in self.cov.chunks_mut(w) {
+            for (x, c) in row.iter_mut().enumerate() {
+                let ax = self.rect.x + x as i32;
+                if ax < lo || ax >= hi {
+                    *c = 0.0;
+                }
+            }
+        }
+    }
+
+    fn new(rect: Rect) -> Mask {
+        let n = (rect.w.max(0) as usize) * (rect.h.max(0) as usize);
+        Mask {
+            rect,
+            cov: vec![0.0; n],
+        }
+    }
+
+    fn at(&self, x: i32, y: i32) -> f32 {
+        let (lx, ly) = (x - self.rect.x, y - self.rect.y);
+        if lx < 0 || ly < 0 || lx >= self.rect.w || ly >= self.rect.h {
+            0.0
+        } else {
+            self.cov[(ly * self.rect.w + lx) as usize]
+        }
+    }
+
+    /// Hüllrechteck der Pixel mit Abdeckung > 0.
+    pub fn ink(&self) -> Option<Rect> {
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for ly in 0..self.rect.h {
+            for lx in 0..self.rect.w {
+                if self.cov[(ly * self.rect.w + lx) as usize] > 0.0 {
+                    x0 = x0.min(lx);
+                    y0 = y0.min(ly);
+                    x1 = x1.max(lx);
+                    y1 = y1.max(ly);
+                }
+            }
+        }
+        (x0 <= x1).then(|| Rect::new(self.rect.x + x0, self.rect.y + y0, x1 - x0 + 1, y1 - y0 + 1))
+    }
+
+    /// Alles außerhalb von `r` auf 0 setzen.
+    fn clip_to(&mut self, r: &Rect) {
+        for ly in 0..self.rect.h {
+            for lx in 0..self.rect.w {
+                if !r.contains(self.rect.x + lx, self.rect.y + ly) {
+                    self.cov[(ly * self.rect.w + lx) as usize] = 0.0;
+                }
+            }
+        }
+    }
+}
+
+/// Gesetzter Text: Abdeckung von Text und Schatten.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextLayout {
+    /// Text.
+    pub mask: Mask,
+    /// Schatten (unter dem Text).
+    pub shadow: Option<(Mask, u32)>,
+    /// Textfarbe (ARGB).
+    pub color: u32,
+    /// Gewählte Schrift (Herkunft).
+    pub font_origin: String,
+    /// Geviertgröße in Pixeln.
+    pub em: f32,
+    /// Oberkante der Zeilenbox und Grundlinie (Pixel, absolut).
+    pub line_top: i32,
+    /// Grundlinie (absolut).
+    pub baseline: i32,
+    /// Ganz aus eingebetteten Bitmaps gezeichnet (§6 v0.5, `--dump-rects` ` bitmap`).
+    pub bitmap: bool,
+    /// Stift am Zeilenanfang (absolut, nach Ausrichtung).
+    pub pen: i32,
+    /// Textmaß M (§5.1 v0.8).
+    pub measure: i32,
+    /// Summe der Vorschübe beim Zeichnen (§6 v0.13: gehintet bei ppem; künstlich fett +1 je
+    /// Zeichen; eingebettete Bitmaps: deren Vorschübe).
+    pub advance: i32,
+    /// Ganzzahlige Pixelgröße ppem (§4).
+    pub ppem: u32,
+}
+
+impl TextLayout {
+    /// Text und Schatten auf `r` beschneiden.
+    pub fn clip_to(&mut self, r: &Rect) {
+        self.mask.clip_to(r);
+        if let Some((m, _)) = &mut self.shadow {
+            m.clip_to(r);
+        }
+    }
+
+    /// Hüllrechteck der Tinte von Text und Schatten (§7).
+    pub fn ink(&self) -> Option<Rect> {
+        let a = self.mask.ink();
+        let b = self.shadow.as_ref().and_then(|(m, _)| m.ink());
+        match (a, b) {
+            (Some(a), Some(b)) => Some(union(a, b)),
+            (a, b) => a.or(b),
+        }
+    }
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    Rect::new(
+        x,
+        y,
+        a.right().max(b.right()) - x,
+        a.bottom().max(b.bottom()) - y,
+    )
+}
+
+/// Kontur → Rasterizer mit Skalierung, Verschiebung und optionaler Neigung.
+struct Builder<'a> {
+    r: &'a mut Rasterizer,
+    s: f32,
+    ox: f32,
+    oy: f32,
+    slant: f32,
+    start: Point,
+    last: Point,
+}
+
+impl Builder<'_> {
+    fn p(&self, x: f32, y: f32) -> Point {
+        let px = x * self.s + y * self.s * self.slant;
+        point(self.ox + px, self.oy - y * self.s)
+    }
+}
+
+impl OutlineBuilder for Builder<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let p = self.p(x, y);
+        self.start = p;
+        self.last = p;
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let p = self.p(x, y);
+        self.r.draw_line(self.last, p);
+        self.last = p;
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let (c, p) = (self.p(x1, y1), self.p(x, y));
+        self.r.draw_quad(self.last, c, p);
+        self.last = p;
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let (c1, c2, p) = (self.p(x1, y1), self.p(x2, y2), self.p(x, y));
+        self.r.draw_cubic(self.last, c1, c2, p);
+        self.last = p;
+    }
+    fn close(&mut self) {
+        if self.last != self.start {
+            self.r.draw_line(self.last, self.start);
+        }
+        self.last = self.start;
+    }
+}
+
+/// Glättung nach `gasp` (§6): `true` = Graustufen. Ohne Tabelle: Graustufen.
+pub fn gasp_gray(face: &Face<'_>, ppem: u16) -> bool {
+    let Some(t) = face.raw_face().table(Tag::from_bytes(b"gasp")) else {
+        return true;
+    };
+    let rd = |o: usize| t.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let n = rd(2).unwrap_or(0) as usize;
+    for k in 0..n {
+        let (Some(max), Some(behavior)) = (rd(4 + 4 * k), rd(6 + 4 * k)) else {
+            break;
+        };
+        if ppem <= max {
+            return behavior & 0x0002 != 0;
+        }
+    }
+    true
+}
+
+/// Textmaß M (§5.1) von `text` mit `style`; `None` ohne Schrift oder bei leerem Text.
+pub fn measure(db: &FontDb, style: &TextStyle, text: &str) -> Option<i32> {
+    let mut st = style.clone();
+    st.halign = HAlign::Left;
+    st.valign = VAlign::Top;
+    st.shadow = None;
+    st.underline = false;
+    st.strikeout = false;
+    layout_text(
+        db,
+        &st,
+        text,
+        Rect::new(0, 0, 1 << 20, 1 << 10),
+        Rect::new(0, 0, 0, 0),
+    )
+    .map(|l| l.measure)
+}
+
+/// Setzt `text` einzeilig im Textrechteck `rect` und rastert Text und Schatten (§5, §6).
+/// Alles außerhalb von `rect` wird abgeschnitten (§5 Überlauf), der Schatten an `shadow_clip`.
+pub fn layout_text(
+    db: &FontDb,
+    style: &TextStyle,
+    text: &str,
+    rect: Rect,
+    shadow_clip: Rect,
+) -> Option<TextLayout> {
+    layout_text_in(db, style, text, rect, rect, shadow_clip)
+}
+
+/// Zeilenhöhe h (§4/§5: gerundeter Auf- plus Abstieg) der Schrift von `style`.
+pub fn line_height(db: &FontDb, style: &TextStyle) -> Option<i32> {
+    let m = db.find_with(
+        &style.family,
+        style.bold,
+        style.italic,
+        style.embedded_fonts,
+    )?;
+    let face = m.file.face()?;
+    let fm = FontMetrics::of(&face);
+    // Zeilenmaße bei ppem (§4 v0.14)
+    let (asc, desc, _) = fm.line(fm.ppem_for_height(style.height) as f32);
+    Some((asc.round() + desc.round()) as i32)
+}
+
+/// Wie [`layout_text`]: Lage nach `rect`, beschnitten aber auf `clip` statt auf `rect`
+/// (Registerkarten, `skin-list-controls.md` v0.4 §1.5). `rect` darf leer sein.
+pub fn layout_text_in(
+    db: &FontDb,
+    style: &TextStyle,
+    text: &str,
+    rect: Rect,
+    clip: Rect,
+    shadow_clip: Rect,
+) -> Option<TextLayout> {
+    if text.is_empty() || clip.w <= 0 || clip.h <= 0 {
+        return None;
+    }
+    let m = db.find_with(
+        &style.family,
+        style.bold,
+        style.italic,
+        style.embedded_fonts,
+    )?;
+    let face = m.file.face()?;
+    let fm = FontMetrics::of(&face);
+    let em = fm.em_for_height(style.height);
+    // Ganzzahlige Pixelgröße für Strike, Textmaß, Konturen und Zeilenmaße (§4 v0.9/v0.14)
+    let ppem = fm.ppem_for_height(style.height);
+    // Zeilenbox mit ganzzahligem Auf- und Abstieg wie GDI (Rückfrage 62), bei ppem (§4 v0.14)
+    let (asc_f, desc_f, _) = fm.line(ppem as f32);
+    let (asc, lh) = (asc_f.round(), asc_f.round() + desc_f.round());
+    let s = em / fm.units_per_em;
+    let extra = i32::from(m.synthetic_bold);
+    let hmtx_advance = |g: ttf_parser::GlyphId| {
+        (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
+    };
+    // §3 v0.18: fehlt der Schrift ein Zeichen, gilt ihre Ersatzglyphe 0 (`.notdef`); kein
+    // Rückgriff auf andere Schriften. Das Textmaß nutzt deren Vorschub.
+    let glyph_of = |c: char| Some(face.glyph_index(c).unwrap_or(ttf_parser::GlyphId(0)));
+    // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = ppem (§4 v0.9), Bittiefe 1.
+    // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
+    // ohne Strike-Eintrag rücken nach `hmtx` vor (Rückfrage 64 a). Nicht bei künstlich fett
+    // oder kursiv (Rückfrage 64 b).
+    let bitmap_glyphs: Option<Vec<Option<sbit::BitGlyph>>> =
+        (style.bitmaps && !m.synthetic_bold && !m.synthetic_italic && (1.0..256.0).contains(&em))
+            .then(|| sbit::Strike::find(&face, ppem.min(u32::from(u16::MAX)) as u16))
+            .flatten()
+            .and_then(|st| {
+                text.chars()
+                    .map(|c| match glyph_of(c) {
+                        None => Some(None),
+                        Some(g) => match st.glyph(g.0) {
+                            Some(b) => Some(Some(b)),
+                            None if face.glyph_bounding_box(g).is_none() => Some(None),
+                            None => None,
+                        },
+                    })
+                    .collect()
+            });
+    // Gehintete Vorschübe bei ppem (§5.1 v0.8), je vorhandenem Zeichen
+    let gids: Vec<u16> = text
+        .chars()
+        .filter_map(|c| glyph_of(c).map(|g| g.0))
+        .collect();
+    // Glättung nach `gasp` bei ppem (§2.2 v0.16, §6); einfarbig gezeichnete Konturen mit
+    // einfarbig gehinteten Vorschüben (Rückfrage 113)
+    let gray = gasp_gray(&face, ppem.min(65535) as u16);
+    let hinted = hint::hinted_advances(
+        &m.file.data,
+        m.file.index,
+        ppem,
+        &gids,
+        !gray && style.mono_hinting,
+    );
+    // Konturen (§6 v0.13): bei ppem gezeichnet, Vorschub gehintet (ohne Hinting: hmtx bei
+    // ppem gerundet [UNBESTÄTIGT, Rückfrage 102]); künstlich fett weiter +1 je Zeichen
+    let s_outline = ppem as f32 / fm.units_per_em;
+    let ppem_advance = |k: usize, g: ttf_parser::GlyphId| {
+        hinted.as_ref().and_then(|h| h[k]).unwrap_or_else(|| {
+            (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s_outline).round() as i32
+        })
+    };
+    // Glyphen und Vorschübe (ganze Pixel wie GDI, ohne Unterschneidung) [UNBESTÄTIGT]
+    let mut gk = 0usize;
+    let glyphs: Vec<(Option<ttf_parser::GlyphId>, i32)> = text
+        .chars()
+        .enumerate()
+        .map(|(k, c)| match glyph_of(c) {
+            Some(g) => {
+                let hk = gk;
+                gk += 1;
+                match bitmap_glyphs.as_ref().and_then(|b| b[k].as_ref()) {
+                    Some(b) => (Some(g), b.advance),
+                    None if bitmap_glyphs.is_some() => (Some(g), hmtx_advance(g)),
+                    None => (Some(g), ppem_advance(hk, g) + extra),
+                }
+            }
+            // kommt nicht vor (Ersatzglyphe, §3 v0.18)
+            None => (None, 0),
+        })
+        .collect();
+    let width: i32 = glyphs.iter().map(|g| g.1).sum();
+    // Textmaß M (§5.1 v0.8): Summe der gehinteten Outline-Vorschübe + k; k aus ppem und
+    // Stärke. Ausgerichtet wird nach M, gezeichnet nur in [Stift, Stift + M).
+    let measured: i32 = gids
+        .iter()
+        .enumerate()
+        .map(|(k, &g)| {
+            hinted
+                .as_ref()
+                .and_then(|h| h[k])
+                .unwrap_or_else(|| hmtx_advance(ttf_parser::GlyphId(g)))
+        })
+        .sum();
+    let p = ppem as i32;
+    let k = if m.file.bold || m.synthetic_bold {
+        (p + 1).div_euclid(3)
+    } else {
+        (p - 1).div_euclid(3)
+    };
+    let measure = measured + k.max(0);
+    // Ausrichtung des Blocks aus Zeilenbox und Schatten (§6 v0.6): Der Block ist um den
+    // Schattenversatz in dessen Richtung größer (`mzClient`: ringsum um Size); der Text liegt
+    // um die Erweiterung links bzw. oben im Block. Waagerecht nur bei mittiger und
+    // rechtsbündiger Ausrichtung (Rückfrage 65 b).
+    let [ext_l, ext_t, ext_r, ext_b] = style.shadow.map_or([0; 4], |sh| {
+        let n = sh.size.max(0);
+        match sh.direction {
+            ShadowDir::Around => [n; 4],
+            ShadowDir::Offset(dx, dy) => [
+                (-dx).max(0) * n,
+                (-dy).max(0) * n,
+                dx.max(0) * n,
+                dy.max(0) * n,
+            ],
+        }
+    });
+    let x0 = match style.halign {
+        HAlign::Left => rect.x,
+        HAlign::Center => rect.x + (rect.w - (measure + ext_l + ext_r)).div_euclid(2) + ext_l,
+        HAlign::Right => rect.right() - ext_r - measure,
+    };
+    let block = lh + (ext_t + ext_b) as f32;
+    let block_top = match style.valign {
+        VAlign::Top => rect.y,
+        VAlign::Center => rect.y + ((rect.h as f32 - block) / 2.0).floor() as i32,
+        VAlign::Bottom => rect.y + (rect.h as f32 - block).floor() as i32,
+    };
+    let top = block_top + ext_t;
+    let baseline = (top as f32 + asc).round() as i32;
+    let slant = if m.synthetic_italic {
+        SYNTHETIC_SLANT
+    } else {
+        0.0
+    };
+    let pad = (em * 0.5).ceil() as i32 + 2;
+    let mrect = Rect::new(
+        x0 - pad,
+        top - pad,
+        width + 2 * pad + (slant * lh).ceil() as i32,
+        lh.ceil() as i32 + 2 * pad,
+    );
+    let mut r = Rasterizer::new(mrect.w as usize, mrect.h as usize);
+    // Schriften ohne Instruktionen: Kontur senkrecht am Pixelraster (§6 v0.19)
+    let fitted = if bitmap_glyphs.is_none() {
+        hint::grid_fitted_outlines(&m.file.data, m.file.index, ppem, &gids)
+    } else {
+        None
+    };
+    let mut pen = x0;
+    for (k, (g, adv)) in glyphs
+        .iter()
+        .enumerate()
+        .filter(|_| bitmap_glyphs.is_none())
+    {
+        if let Some(g) = g {
+            let mut b = Builder {
+                r: &mut r,
+                s: s_outline,
+                ox: (pen - mrect.x) as f32,
+                oy: (baseline - mrect.y) as f32,
+                slant,
+                start: point(0.0, 0.0),
+                last: point(0.0, 0.0),
+            };
+            match fitted.as_ref().and_then(|f| f.get(k)?.as_ref()) {
+                Some(segs) => {
+                    // bereits in Pixeln
+                    b.s = 1.0;
+                    for seg in segs {
+                        match *seg {
+                            hint::Seg::Move(x, y) => b.move_to(x, y),
+                            hint::Seg::Line(x, y) => b.line_to(x, y),
+                            hint::Seg::Quad(x1, y1, x, y) => b.quad_to(x1, y1, x, y),
+                            hint::Seg::Cubic(x1, y1, x2, y2, x, y) => {
+                                b.curve_to(x1, y1, x2, y2, x, y)
+                            }
+                            hint::Seg::Close => b.close(),
+                        }
+                    }
+                }
+                None => {
+                    face.outline_glyph(*g, &mut b);
+                }
+            }
+        }
+        pen += adv;
+    }
+    let mut mask = Mask::new(mrect);
+    r.for_each_pixel_2d(|x, y, a| {
+        let a = a.clamp(0.0, 1.0);
+        let v = if gray {
+            // Graustufen in 16 Stufen (§6, beobachtet) [UNBESTÄTIGT: Stufung]
+            (a * 16.0).round() / 16.0
+        } else if a >= 0.5 {
+            1.0
+        } else {
+            0.0
+        };
+        mask.cov[y as usize * mrect.w as usize + x as usize] = v;
+    });
+    if let Some(bg) = &bitmap_glyphs {
+        // jedes gesetzte Bit ein voll deckendes Pixel, Lage aus bearingX/bearingY
+        let mut pen = x0;
+        for (b, (_, adv)) in bg.iter().zip(&glyphs) {
+            if let Some(b) = b {
+                for y in 0..b.h {
+                    for x in 0..b.w {
+                        if !b.bits[(y * b.w + x) as usize] {
+                            continue;
+                        }
+                        let lx = pen + b.bearing_x + x - mrect.x;
+                        let ly = baseline - b.bearing_y + y - mrect.y;
+                        if lx >= 0 && ly >= 0 && lx < mrect.w && ly < mrect.h {
+                            mask.cov[(ly * mrect.w + lx) as usize] = 1.0;
+                        }
+                    }
+                }
+            }
+            pen += adv;
+        }
+    }
+    if m.synthetic_bold {
+        // künstlich fett: um ein Pixel nach rechts verbreitern (§3 [UNBESTÄTIGT])
+        let w = mrect.w as usize;
+        for row in mask.cov.chunks_mut(w) {
+            for x in (1..w).rev() {
+                row[x] = row[x].max(row[x - 1]);
+            }
+        }
+    }
+    // Unter- und Durchstreichen [UNBESTÄTIGT]
+    let mut line = |pos: f32, thick: f32| {
+        let t = (thick * s).round().max(1.0) as i32;
+        let y = (baseline as f32 - pos * s).round() as i32;
+        for yy in y..y + t {
+            for xx in x0..x0 + width {
+                let (lx, ly) = (xx - mrect.x, yy - mrect.y);
+                if lx >= 0 && ly >= 0 && lx < mrect.w && ly < mrect.h {
+                    mask.cov[(ly * mrect.w + lx) as usize] = 1.0;
+                }
+            }
+        }
+    };
+    if style.underline {
+        let lm = face.underline_metrics();
+        let (p, t) = lm.map_or((-fm.units_per_em * 0.1, fm.units_per_em * 0.05), |l| {
+            (f32::from(l.position), f32::from(l.thickness))
+        });
+        line(p, t);
+    }
+    if style.strikeout {
+        let lm = face.strikeout_metrics();
+        let (p, t) = lm.map_or((fm.units_per_em * 0.25, fm.units_per_em * 0.05), |l| {
+            (f32::from(l.position), f32::from(l.thickness))
+        });
+        line(p, t);
+    }
+    // Beschnitt auf den Block aus Text und Schatten, Breite M + Schattenerweiterung
+    // (§5.1 v0.8/v0.9: [Stift, Stift + M), mit `ShadowColor` M + 1); Text und Schatten
+    let (cut_lo, cut_hi) = (x0 - ext_l, x0 + measure + ext_r);
+    mask.clip_columns(cut_lo, cut_hi);
+    let shadow = style.shadow.map(|sh| {
+        let mut sm = shadow_mask(&mask, &sh, &shadow_clip);
+        sm.clip_columns(cut_lo, cut_hi);
+        (sm, sh.color)
+    });
+    mask.clip_to(&clip);
+    Some(TextLayout {
+        mask,
+        shadow,
+        color: style.color,
+        font_origin: m.file.origin.clone(),
+        em,
+        line_top: top,
+        baseline,
+        bitmap: bitmap_glyphs.is_some(),
+        pen: x0,
+        measure,
+        advance: width,
+        ppem,
+    })
+}
+
+/// Schatten (§6): ringsum verbreitert (`mzClient`) oder verschoben, dann weichgezeichnet.
+fn shadow_mask(text: &Mask, sh: &ShadowStyle, clip: &Rect) -> Mask {
+    let size = sh.size.max(0);
+    let blur = sh.blur.max(0);
+    let grow = size + blur;
+    let r = Rect::new(
+        text.rect.x - grow,
+        text.rect.y - grow,
+        text.rect.w + 2 * grow,
+        text.rect.h + 2 * grow,
+    );
+    let mut m = Mask::new(r);
+    for ly in 0..r.h {
+        for lx in 0..r.w {
+            let (x, y) = (r.x + lx, r.y + ly);
+            let v = match sh.direction {
+                ShadowDir::Around => {
+                    let mut v: f32 = 0.0;
+                    for dy in -size..=size {
+                        for dx in -size..=size {
+                            v = v.max(text.at(x - dx, y - dy));
+                        }
+                    }
+                    v
+                }
+                ShadowDir::Offset(dx, dy) => text.at(x - dx * size, y - dy * size),
+            };
+            m.cov[(ly * r.w + lx) as usize] = v;
+        }
+    }
+    if blur > 0 {
+        box_blur(&mut m, blur);
+    }
+    m.clip_to(clip);
+    m
+}
+
+/// Kastenweichzeichner mit Radius `r`, waagerecht und senkrecht [UNBESTÄTIGT: Form].
+fn box_blur(m: &mut Mask, r: i32) {
+    let (w, h) = (m.rect.w, m.rect.h);
+    let n = (2 * r + 1) as f32;
+    let src = m.cov.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = 0.0;
+            for k in -r..=r {
+                let xx = x + k;
+                if xx >= 0 && xx < w {
+                    sum += src[(y * w + xx) as usize];
+                }
+            }
+            m.cov[(y * w + x) as usize] = sum / n;
+        }
+    }
+    let src = m.cov.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = 0.0;
+            for k in -r..=r {
+                let yy = y + k;
+                if yy >= 0 && yy < h {
+                    sum += src[(yy * w + x) as usize];
+                }
+            }
+            m.cov[(y * w + x) as usize] = sum / n;
+        }
+    }
+}
+
+/// Zeichnet eine Abdeckung in Farbe `argb` (Alpha als Deckkraft, §6).
+pub fn draw_mask(s: &mut jam_render::Surface, m: &Mask, argb: u32, clip: &Rect) {
+    let a = (argb >> 24) as f32 / 255.0;
+    let (r, g, b) = ((argb >> 16) as u8, (argb >> 8) as u8, argb as u8);
+    for ly in 0..m.rect.h {
+        for lx in 0..m.rect.w {
+            let c = m.cov[(ly * m.rect.w + lx) as usize];
+            if c <= 0.0 {
+                continue;
+            }
+            let al = (c * a).clamp(0.0, 1.0);
+            let pm = |v: u8| (f32::from(v) * al).round() as u8;
+            let px = [pm(b), pm(g), pm(r), (255.0 * al).round() as u8];
+            s.blend_pixel(m.rect.x + lx, m.rect.y + ly, px, clip);
+        }
+    }
+}
+
+/// Sprachtabellen des Skins (§1.1): Ressourcen vom Typ 6, Abschnitt `[SkinCustoms]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Localization {
+    tables: Vec<(String, HashMap<u32, String>)>,
+    default: Option<String>,
+    language: String,
+}
+
+impl Localization {
+    /// Liest die Tabellen und `localizations/@default` aus dem Schema; Sprache `english`.
+    pub fn from_skin(skin: &Skin, schema: Option<&Element>) -> Localization {
+        let tables = skin
+            .resources
+            .iter()
+            .filter(|r| r.kind == ResourceKind::Language)
+            .map(|r| {
+                (
+                    strip_extension(&r.name).to_lowercase(),
+                    parse_language(&r.data),
+                )
+            })
+            .collect();
+        let default = schema
+            .and_then(|s| s.children_named("localizations").next())
+            .and_then(|l| l.get_attr("default"))
+            .map(|d| strip_extension(d.trim()).to_lowercase());
+        Localization {
+            tables,
+            default,
+            language: "english".into(),
+        }
+    }
+
+    /// Sprache des Players (Dateiname der Sprachdatei ohne Endung).
+    pub fn set_language(&mut self, lang: &str) {
+        self.language = strip_extension(lang.trim()).to_lowercase();
+    }
+
+    /// Aktive Sprache.
+    pub fn language(&self) -> &str {
+        &self.language
+    }
+
+    fn table(&self) -> Option<&HashMap<u32, String>> {
+        let find = |n: &str| self.tables.iter().find(|(k, _)| k == n).map(|(_, t)| t);
+        find(&self.language).or_else(|| find(self.default.as_deref()?))
+    }
+
+    /// Eintrag N der aktiven Tabelle.
+    pub fn entry(&self, n: u32) -> Option<&str> {
+        self.table()?.get(&n).map(String::as_str)
+    }
+
+    /// Ersetzt jedes `@Lng:N;`; unbekannte Einträge werden leer (§1.1 [UNBESTÄTIGT]).
+    pub fn localize(&self, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(p) = find_ci(rest, "@lng:") {
+            out.push_str(&rest[..p]);
+            let after = &rest[p + 5..];
+            let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+            if digits > 0 && after.as_bytes().get(digits) == Some(&b';') {
+                if let Ok(n) = after[..digits].parse::<u32>() {
+                    out.push_str(self.entry(n).unwrap_or(""));
+                }
+                rest = &after[digits + 1..];
+            } else {
+                out.push_str(&rest[p..p + 5]);
+                rest = after;
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+fn find_ci(hay: &str, needle: &str) -> Option<usize> {
+    hay.as_bytes()
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// Sprachdatei: UTF-16LE mit BOM (auch UTF-8 wird gelesen), Abschnitt `[SkinCustoms]`,
+/// Zeilen `N=Text`.
+pub fn parse_language(data: &[u8]) -> HashMap<u32, String> {
+    let text = if data.starts_with(&[0xFF, 0xFE]) {
+        let u: Vec<u16> = data[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u)
+    } else {
+        String::from_utf8_lossy(data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data)).into_owned()
+    };
+    let mut map = HashMap::new();
+    let mut in_section = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') && l.ends_with(']') {
+            in_section = l[1..l.len() - 1].trim().eq_ignore_ascii_case("SkinCustoms");
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if let Ok(n) = k.trim().parse::<u32>() {
+                map.insert(n, v.trim_end_matches(['\r', '\n']).to_owned());
+            }
+        }
+    }
+    map
+}
+
+/// Enthält die Vorlage ein Makro (`%` mit Buchstabe oder Ziffer, `skin-templates.md` §1)?
+pub fn has_macro(template: &str) -> bool {
+    template
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0] == b'%' && w[1].is_ascii_alphanumeric())
+}

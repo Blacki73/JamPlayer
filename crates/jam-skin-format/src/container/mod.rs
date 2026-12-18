@@ -244,6 +244,10 @@ pub struct Skin {
     /// Kompatibilitätsstufe (`skin-migration.md` §1): 1 = ACS2/ACS3 A, 2 = ACS3 B, 4 = ACS4;
     /// bei ACS5 aus dem Attribut `CompatibilityMode` des Schema-Dokuments, `None` = nativ.
     pub compatibility_mode: Option<u8>,
+    /// Ursprüngliches Containerformat vor einer Umwandlung mit `migrate_skin` (z. B. ACS3 B
+    /// bei einem umgewandelten ACS3-Skin); `None`, wenn nicht umgewandelt. Wird nicht in
+    /// Dateien geschrieben (BUG-005).
+    pub source_format: Option<ContainerFormat>,
     /// Info-Block, falls vorhanden.
     pub info: Option<SkinInfo>,
     /// Ressourcen in Dateireihenfolge.
@@ -256,6 +260,7 @@ impl Skin {
         Skin {
             format: ContainerFormat::Acs5,
             compatibility_mode: None,
+            source_format: None,
             info,
             resources: Vec::new(),
         }
