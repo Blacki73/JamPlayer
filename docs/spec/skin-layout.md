@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.18 (Entwurf; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-18 · Spec-Team · Version 0.19 (Entwurf; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -595,6 +595,10 @@ Position p (0…1) nach `skin-data-providers.md` §10 (Lautstärke 0,8). Rechtec
   `Gauge`, `Rating`, `CoverArtDisplay`; ihr Ruhebild ist festgelegt. Maskiert bleiben Text,
   Zeit-/Ziffernanzeigen, Spektrum, Wellenform, Visualisierung, Animationen, Listen und
   `RunningLine`.
+
+**`SeekBar` (v0.19, Antwort 130 (a)):** wird wie ein waagerechter `Slider` gezeichnet. Ohne
+`SkinThumb` ist die Breite des Fortschritts (Einzelbild 1) **⌊p · W⌋** (abgeschnitten). Beobachtet
+Pandemic pausiert, p ≈ 0,058, W 339: 19 px (gerundet wären es 20) [UNBESTÄTIGT: eine Probe].
 
 ### 7.17 `CoverArtDisplay` ohne Cover (v0.18, beobachtet)
 - Hat `Skin` 3 Einzelbilder, zeichnet AIMP im Ruhezustand (kein Cover):

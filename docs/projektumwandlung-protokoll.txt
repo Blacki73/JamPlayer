@@ -3170,3 +3170,11 @@ Tests (+12):
   - engine tests/input_t3.rs: 3 – Escape, Rechtsklick, Schritte je Raste.
   - jamplayer skinwin: 1 – marquee_clock_follows_track.
   - Workspace 475, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T2b zusammengeführt (00c300b), Vergleich, Antwort 131
+  - testversion-t2b (8930171) in testversion; Protokollkonflikt (beide Seiten). make ci grün,
+    475 Tests.
+  - Vergleich mit unmaskierten TimeDisplay/DigitsDisplay: JAMTEST-RL gestoppt und pausiert 0 %;
+    Pandemic/Fantasy Ruhebild unverändert; PS-/PL-Pandemic 6,9 %, PS-/PL-Fantasy 2,8 % – Rest ist
+    die Playlist (T4) und eine Spalte der Positionsleiste.
+  - skin-layout v0.19: SeekBar-Fortschritt ⌊p·W⌋. Antwort 131 (Tempo-Vorgabe 1,0).
