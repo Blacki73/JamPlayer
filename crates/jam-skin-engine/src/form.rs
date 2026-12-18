@@ -2131,6 +2131,21 @@ impl Form {
     }
 }
 
+/// Schattenzuschlag Z der Button-Kürzung (`skin-text.md` §5 v0.18): Z = 2·Size, bei Blur > 0
+/// zusätzlich 2·(Size + ⌈Blur/8⌉); ohne Schatten 0. Alle Richtungen wie `mzClient`
+/// [UNBESTÄTIGT].
+fn button_shadow_allowance(sh: Option<&ShadowStyle>) -> i32 {
+    sh.map_or(0, |sh| {
+        let size = sh.size.max(0);
+        let blur = sh.blur.max(0);
+        let mut z = 2 * size;
+        if blur > 0 {
+            z += 2 * (size + (blur + 7) / 8);
+        }
+        z
+    })
+}
+
 impl Form {
     /// Einfärbung einer Textur (`skin-resources.md` §4.3): Modus und aufgelöste Farbe von
     /// `ColorID`. `None` = unverändert (keine Farbe oder unbekannter Modus).
@@ -2325,6 +2340,13 @@ impl Form {
         // beschnitten (`skin-list-controls.md` v0.8 §2.2)
         let txt = if search {
             tabs::ellipsize(&txt, rect.w, &|s| text::measure(&self.fonts, &style, s))
+        } else if button {
+            // Button-Beschriftung (`skin-text.md` §5 v0.18): gekürzt mit „…“ (U+2026) bei
+            // Platzbedarf P = M + Schattenzuschlag Z
+            let z = button_shadow_allowance(style.shadow.as_ref());
+            tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
+                text::measure(&self.fonts, &style, s).map(|m| m + z)
+            })
         } else {
             txt
         };

@@ -2582,3 +2582,28 @@ Schema-Skripte) zeigen weiter Kästchen. Eingrenzung (JAMTEST-SF bis -SF9, Besch
 Namen ersetzt): AIMP kürzt Button-Beschriftungen mit „…“; der Schatten vergrößert den Platzbedarf
 (Z = 2·Size, bei Blur > 0 zusätzlich 2·(Size + ⌈Blur/8⌉)); fehlende Zeichen → Ersatzglyphe der
 Schrift ohne Rückgriff. Auftrag Schritt 4a.
+
+2026-12-18 · Phase 5 Schritt 4a: Button-Kürzung, Ersatzglyphe · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl38 von 6fc3325 (skin-text v0.18).
+Umgesetzt:
+  - text.rs §3: Fehlt der Schrift ein Zeichen, wird Glyphe 0 (.notdef) gezeichnet. Der Satz
+    greift nicht auf andere Schriften zurück. Der Vorschub der Ersatzglyphe zählt beim
+    Zeichnen, im gehinteten Vorschub und im Textmaß M. Vorher: nichts gezeichnet, kein
+    Vorschub. Gilt auch im Pfad der eingebetteten Bitmaps.
+  - form.rs §5: Button-Beschriftungen werden wie Reitertexte gekürzt, mit E = „…“ (U+2026).
+    Platzbedarf P = M + Z, mit Z = 2·Size, bei Blur > 0 zusätzlich 2·(Size + ⌈Blur/8⌉).
+    Ohne Schatten ist Z = 0, für alle Richtungen gleich. B ist die Breite des Textrechtecks.
+    Neu: tabs::ellipsize_with (frei wählbares E). Reiter und SearchEdit behalten "...".
+Angepasste Tests: keine. Die synthetische Testschrift hat jetzt eine sichtbare Glyphe 0
+  (niedriges Rechteck 50…450 × 0…300). Vorher war sie leer; kein bestehender Test hängt davon ab.
+Rückfragen: 116 (Z bei Schatten ohne Farbe), 117 (Kürzung je Zustandsschrift).
+Tests:      text.rs (+4):
+              - case21_button_ellipsis_symbol_font: synthetische Symbolschrift ohne „…“,
+                Button 26×26; mit Blur 8 nur die Ersatzglyphe, ohne Schatten in 26/30 das
+                Zeichen; Grenzen 20/21 und 27;
+              - case21_button_ellipsis_tahoma: Podcasts in 48 → Podca…, 49 vollständig;
+                Blur 8: 54 gekürzt, 55 vollständig;
+              - button_shadow_allowance_table: Z aus der v0.18-Tabelle;
+              - case22_missing_char_draws_notdef: TextDisplay, fehlendes `B`, „…“ und U+F8AC
+                ergeben die Ersatzglyphe mit Vorschub 10 bei ppem 20.
+            jam-skin-engine 211 Tests, Workspace 419. make ci grün.

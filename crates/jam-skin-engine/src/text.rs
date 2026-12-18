@@ -708,6 +708,9 @@ pub fn layout_text_in(
     let hmtx_advance = |g: ttf_parser::GlyphId| {
         (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
     };
+    // §3 v0.18: fehlt der Schrift ein Zeichen, gilt ihre Ersatzglyphe 0 (`.notdef`); kein
+    // Rückgriff auf andere Schriften. Das Textmaß nutzt deren Vorschub.
+    let glyph_of = |c: char| Some(face.glyph_index(c).unwrap_or(ttf_parser::GlyphId(0)));
     // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = ppem (§4 v0.9), Bittiefe 1.
     // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
     // ohne Strike-Eintrag rücken nach `hmtx` vor (Rückfrage 64 a). Nicht bei künstlich fett
@@ -718,7 +721,7 @@ pub fn layout_text_in(
             .flatten()
             .and_then(|st| {
                 text.chars()
-                    .map(|c| match face.glyph_index(c) {
+                    .map(|c| match glyph_of(c) {
                         None => Some(None),
                         Some(g) => match st.glyph(g.0) {
                             Some(b) => Some(Some(b)),
@@ -731,7 +734,7 @@ pub fn layout_text_in(
     // Gehintete Vorschübe bei ppem (§5.1 v0.8), je vorhandenem Zeichen
     let gids: Vec<u16> = text
         .chars()
-        .filter_map(|c| face.glyph_index(c).map(|g| g.0))
+        .filter_map(|c| glyph_of(c).map(|g| g.0))
         .collect();
     // Glättung nach `gasp` bei ppem (§2.2 v0.16, §6); einfarbig gezeichnete Konturen mit
     // einfarbig gehinteten Vorschüben (Rückfrage 113)
@@ -756,7 +759,7 @@ pub fn layout_text_in(
     let glyphs: Vec<(Option<ttf_parser::GlyphId>, i32)> = text
         .chars()
         .enumerate()
-        .map(|(k, c)| match face.glyph_index(c) {
+        .map(|(k, c)| match glyph_of(c) {
             Some(g) => {
                 let hk = gk;
                 gk += 1;
@@ -766,7 +769,7 @@ pub fn layout_text_in(
                     None => (Some(g), ppem_advance(hk, g) + extra),
                 }
             }
-            // fehlendes Zeichen: nichts zeichnen, kein Vorschub (§3 [UNBESTÄTIGT])
+            // kommt nicht vor (Ersatzglyphe, §3 v0.18)
             None => (None, 0),
         })
         .collect();

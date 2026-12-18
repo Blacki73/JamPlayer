@@ -235,7 +235,22 @@ fn synthetic_ttf_ext(
         be16(&mut hmtx, lsb);
     }
 
+    // Glyphe 0 (`.notdef`): niedriges Rechteck 50…450 × 0…300 (§3 v0.18 Ersatzglyphe)
     let mut glyf = Vec::new();
+    be16(&mut glyf, 1);
+    for v in [50i16, 0, 450, 300] {
+        be16(&mut glyf, v as u16);
+    }
+    be16(&mut glyf, 3);
+    be16(&mut glyf, 0);
+    glyf.extend_from_slice(&[1, 1, 1, 1]);
+    for v in [50i16, 400, 0, -400] {
+        be16(&mut glyf, v as u16);
+    }
+    for v in [0i16, 0, 300, 0] {
+        be16(&mut glyf, v as u16);
+    }
+    let notdef_end = glyf.len();
     be16(&mut glyf, 1);
     for v in [100i16, 0, 500, 700] {
         be16(&mut glyf, v as u16);
@@ -253,7 +268,7 @@ fn synthetic_ttf_ext(
         glyf.push(0);
     }
     let mut loca = Vec::new();
-    for v in [0u16, 0, (glyf.len() / 2) as u16] {
+    for v in [0u16, (notdef_end / 2) as u16, (glyf.len() / 2) as u16] {
         be16(&mut loca, v);
     }
 
@@ -2420,4 +2435,161 @@ fn hinting_target_per_element() {
     assert_eq!(s.advance, adv(&st, "Quick search"));
     st.mono_hinting = true;
     assert_ne!(s.advance, adv(&st, "Quick search"));
+}
+
+// skin-text.md v0.18: Ersatzglyphe (§3) und Kürzung von Button-Beschriftungen (§5)
+
+/// Button w×26 ohne Skin (keine Content Offsets) mit Beschriftung `caption`; Schatten mit
+/// `shadow` = (Size, Blur), `None` für die Size-Angabe lässt sie weg.
+fn button_text(
+    w: i32,
+    caption: &str,
+    list: &[(&str, &str)],
+    shadow: Option<(Option<&str>, &str)>,
+    extra: Vec<Resource>,
+) -> (String, TextLayout) {
+    let shadow = shadow
+        .map(|(size, blur)| {
+            let mut l = vec![("Color", "4294901760"), ("Blur", blur)];
+            if let Some(s) = size {
+                l.push(("Size", s));
+            }
+            vec![font("Shadow", &l, vec![])]
+        })
+        .unwrap_or_default();
+    let doc = form_doc(vec![control(
+        "Button",
+        "B",
+        (0, 0, w, 26),
+        vec![
+            prop("Caption", caption),
+            nested("Fonts", vec![font("Normal", list, shadow)]),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], extra), (w as u32, 26));
+    let b = node(&f, "B");
+    assert_eq!(f.text_rect(b), Rect::new(0, 0, w, 26));
+    f.text_layout(b).unwrap()
+}
+
+const SYM: [(&str, &str); 3] = [("Name", "Sym"), ("Height", "-24"), ("Color", "-1")];
+
+fn sym_res() -> Vec<Resource> {
+    vec![font_resource("sym.ttf", "Sym")]
+}
+
+/// Testfall 21 (v0.18), synthetische Symbolschrift `Sym` (hat `H`, nicht „…“): ppem 24,
+/// Vorschub 600 · 24/1000 → 14, k = 7, M = 21. Mit Shadow Blur 8 (Size fehlt → 1) ist
+/// Z = 6, P = 27 > 26 → nur „…“, gezeichnet als Ersatzglyphe. Ohne Shadow in 26 und 30
+/// das Zeichen.
+#[test]
+fn case21_button_ellipsis_symbol_font() {
+    let (txt, t) = button_text(26, "H", &SYM, Some((None, "8")), sym_res());
+    assert_eq!(txt, "\u{2026}");
+    // Ersatzglyphe: Rechteck 400 × 300 Einheiten → etwa 10 × 7 (statt 10 × 17 für `H`);
+    // nur die Textmaske, ohne Schatten
+    let ink = t.mask.ink().unwrap();
+    assert!(ink.h <= 8 && ink.w >= 9, "{ink:?}");
+    // Vorschub der Ersatzglyphe 500 · 24/1000 = 12, M = 19
+    assert_eq!(t.measure, 19);
+    for w in [26, 30] {
+        let (txt, t) = button_text(w, "H", &SYM, None, sym_res());
+        assert_eq!(txt, "H", "Breite {w}");
+        assert_eq!(t.measure, 21);
+        assert!(t.ink().unwrap().h >= 16);
+    }
+    // ohne Shadow erst unter M gekürzt
+    assert_eq!(button_text(20, "H", &SYM, None, sym_res()).0, "\u{2026}");
+    assert_eq!(button_text(21, "H", &SYM, None, sym_res()).0, "H");
+    // mit Shadow Blur 8: 27 reicht
+    assert_eq!(
+        button_text(27, "H", &SYM, Some((None, "8")), sym_res()).0,
+        "H"
+    );
+}
+
+/// Testfall 21 (v0.18), Tahoma −11 `Podcasts` (M 49): in 48 → `Podca…`, in 49 vollständig;
+/// mit Shadow Blur 8 (Z 6) in 54 gekürzt, in 55 vollständig.
+#[test]
+fn case21_button_ellipsis_tahoma() {
+    if !fonts_present(&[TAHOMA]) {
+        return;
+    }
+    let tah = [("Name", "Tahoma"), ("Height", "-11"), ("Color", "-1")];
+    let (txt, t) = button_text(49, "Podcasts", &tah, None, vec![]);
+    assert_eq!((txt.as_str(), t.measure), ("Podcasts", 49));
+    assert_eq!(
+        button_text(48, "Podcasts", &tah, None, vec![]).0,
+        "Podca\u{2026}"
+    );
+    let blur8 = Some((None, "8"));
+    assert_eq!(
+        button_text(55, "Podcasts", &tah, blur8, vec![]).0,
+        "Podcasts"
+    );
+    let (txt, _) = button_text(54, "Podcasts", &tah, blur8, vec![]);
+    assert!(
+        txt.ends_with('\u{2026}') && txt.chars().count() < 8,
+        "{txt}"
+    );
+}
+
+/// Schattenzuschlag Z (§5 v0.18) an der Grenze ohne Kürzung (P = 21 + Z): Size 1/2/3 bei
+/// Blur 0 → 2/4/6, Blur 1 → 6, Blur 16/32 → 8/12, Blur 4 mit Size 2 → 10, Blur 8 mit Size 3
+/// → 14.
+#[test]
+fn button_shadow_allowance_table() {
+    for (size, blur, z) in [
+        ("1", "0", 2),
+        ("2", "0", 4),
+        ("3", "0", 6),
+        ("1", "1", 6),
+        ("1", "16", 8),
+        ("1", "32", 12),
+        ("2", "4", 10),
+        ("3", "8", 14),
+    ] {
+        let fit = |w: i32| button_text(w, "H", &SYM, Some((Some(size), blur)), sym_res()).0 == "H";
+        assert!(fit(21 + z), "Size {size} Blur {blur}");
+        assert!(!fit(21 + z - 1), "Size {size} Blur {blur}");
+    }
+}
+
+/// Testfall 22 (v0.18): TextDisplay mit der Symbolschrift; fehlende Zeichen (`B`, „…“,
+/// privater Bereich) → je die Ersatzglyphe der Schrift (Vorschub 500), kein Rückgriff auf
+/// andere Schriften.
+#[test]
+fn case22_missing_char_draws_notdef() {
+    let run = |text: &str| {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 200, 40),
+            vec![
+                prop("Template", text),
+                font(
+                    "Font",
+                    &[("Name", "Sym"), ("Height", "-20"), ("Color", "-1")],
+                    vec![],
+                ),
+                prop("Alignment", "taLeftJustify"),
+            ],
+        )]);
+        let (f, _) = load(&skin(doc, vec![], sym_res()), (200, 40));
+        f.text_layout(node(&f, "T")).unwrap().1
+    };
+    // ppem 20: `H` Vorschub 12, Ersatzglyphe 10; k = 6
+    let b = run("B");
+    let ink = b.ink().expect("Ersatzglyphe gezeichnet");
+    assert_eq!((b.advance, b.measure), (10, 16));
+    // Rechteck 50…450 × 0…300 → 8 breit, 6 hoch, auf der Grundlinie
+    assert_eq!((ink.w, ink.h), (8, 6), "{ink:?}");
+    assert_eq!(ink.y + ink.h, b.baseline, "{ink:?}");
+    let h = run("H").ink().unwrap();
+    assert!(h.h > ink.h);
+    // `H…B`: Vorschub 12 + 10 + 10
+    let t = run("H\u{2026}B");
+    assert_eq!((t.advance, t.measure), (32, 38));
+    // Zeichen des privaten Bereichs ebenso
+    assert_eq!(run("\u{F8AC}").advance, 10);
 }

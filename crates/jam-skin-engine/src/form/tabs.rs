@@ -54,17 +54,28 @@ fn sub_value<'a>(el: &'a Element, name: &str) -> Option<&'a str> {
 /// Kürzung (§1.5): passt M(Text) nicht in `width`, das längste Präfix p mit
 /// M(p + "...") ≤ `width` und p + "..."; ohne solches Präfix "...".
 pub(super) fn ellipsize(textw: &str, width: i32, measure: &dyn Fn(&str) -> Option<i32>) -> String {
+    ellipsize_with(textw, width, "...", measure)
+}
+
+/// Kürzung wie [`ellipsize`] mit frei wählbarem Auslassungszeichen `e`: längstes Präfix p
+/// mit P(p + e) ≤ `width`, sonst nur `e`.
+pub(super) fn ellipsize_with(
+    textw: &str,
+    width: i32,
+    e: &str,
+    measure: &dyn Fn(&str) -> Option<i32>,
+) -> String {
     if measure(textw).is_none_or(|m| m <= width) {
         return textw.to_owned();
     }
     let chars: Vec<char> = textw.chars().collect();
     for k in (1..chars.len()).rev() {
-        let p: String = chars[..k].iter().collect::<String>() + "...";
+        let p: String = chars[..k].iter().collect::<String>() + e;
         if measure(&p).is_some_and(|m| m <= width) {
             return p;
         }
     }
-    "...".to_owned()
+    e.to_owned()
 }
 
 impl Form {

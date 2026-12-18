@@ -596,3 +596,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 114 | Übergangslösung gilt (nur TextDisplay/TextDisplayEx einfarbig) [UNBESTÄTIGT]. |
 | 115 | Übergangslösung gilt. Bestätigt für `ColumnHeaderFont` und `AlphabeticIndexCellFontSelected` (JAMTEST-ML4a–f). |
+
+## Rückfragen zu `skin-text.md` v0.18 §3 und §5 (2026-12-18, Phase 5 Schritt 4a)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 116 | 2026-12-18 | `skin-text.md` v0.18 §5 (Button, Schattenzuschlag) | Gilt Z auch für einen `Shadow` ohne `Color`? JamPlayer zeichnet ihn dann nicht (§5.1 „Schatten, wenn eine Schattenfarbe gesetzt ist“). Gilt Z bei `Size` 0 oder negativ? | Z nur, wenn der Schatten gezeichnet wird (Farbe gesetzt). Size und Blur unter 0 zählen als 0. Im Code: `button_shadow_allowance` in `form.rs`. |
+| 117 | 2026-12-18 | `skin-text.md` v0.18 §5 (Button) | Haben die Zustandsschriften des Buttons (`Hover`, `Pressed`, `Disabled`) mit anderem `Shadow` oder anderer Größe je ihren eigenen Platzbedarf? Kann die Kürzung dann je nach Zustand anders ausfallen? | Kürzung je Zustand mit der Schrift dieses Zustands. Sie wird bei jedem Satz von `Form::text_layout` neu berechnet. |
