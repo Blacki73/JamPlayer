@@ -29,12 +29,23 @@ pub(crate) fn hinted_advances(
     index: u32,
     ppem: u32,
     gids: &[u16],
+    mono: bool,
 ) -> Option<Vec<Option<i32>>> {
     let font = FontRef::from_index(data, index).ok()?;
     let outlines = font.outline_glyphs();
+    // Schriften mit eigenen Instruktionen, die laut `gasp` einfarbig gezeichnet werden:
+    // Interpreter mit Ziel „einfarbig“ (volles waagerechtes Hinting, `skin-text.md` §2.2 v0.16,
+    // z. B. Liberation Sans ppem 11 `HHxgp|ÄW` = 52). Sonst, und ohne Instruktionen (Tahoma aus
+    // `fonts-wine`, Autohinter), Ziel „glatt, normal“ wie bisher (Antwort 70)
+    // [UNBESTÄTIGT, Rückfrage 113]
+    let target = if mono && outlines.prefer_interpreter() {
+        Target::Mono
+    } else {
+        Target::default()
+    };
     let options = HintingOptions {
         engine: Engine::AutoFallback,
-        target: Target::default(),
+        target,
     };
     let instance = HintingInstance::new(
         &outlines,
@@ -73,7 +84,7 @@ mod tests {
             .chars()
             .map(|c| cmap.map(c).unwrap().to_u32() as u16)
             .collect();
-        let v = hinted_advances(&data, 0, ppem, &gids).unwrap();
+        let v = hinted_advances(&data, 0, ppem, &gids, false).unwrap();
         Some(v.into_iter().map(Option::unwrap).collect())
     }
 

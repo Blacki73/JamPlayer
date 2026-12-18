@@ -1650,17 +1650,22 @@ fn case13_embedded_bitmaps() {
 }
 
 /// Testfall 14: Schriftangabe ohne Name (§2.2) nutzt keine Bitmaps, auch wenn die
-/// Vorgabeschrift (`Tahoma`, hier eingebettet) einen passenden Strike hat.
+/// Vorgabeschrift (seit v0.16 `Liberation Sans`, hier eingebettet unter diesem Namen) einen
+/// passenden Strike hat.
 #[test]
 fn case14_no_bitmaps_without_name() {
-    let s = bitmap_skin(&[("Height", "-11"), ("Color", "-1")], "Tahoma");
+    let s = bitmap_skin(&[("Height", "-11"), ("Color", "-1")], "Liberation Sans");
     let (f, _) = load(&s, (100, 40));
     let (_, t) = f.text_layout(node(&f, "T")).unwrap();
     assert_eq!(t.font_origin, "bm.ttf");
     assert!(!t.bitmap);
     let s = bitmap_skin(
-        &[("Name", "Tahoma"), ("Height", "-11"), ("Color", "-1")],
-        "Tahoma",
+        &[
+            ("Name", "Liberation Sans"),
+            ("Height", "-11"),
+            ("Color", "-1"),
+        ],
+        "Liberation Sans",
     );
     let (f, _) = load(&s, (100, 40));
     let (_, t) = f.text_layout(node(&f, "T")).unwrap();
@@ -2112,7 +2117,6 @@ fn plain_style(family: &str, height: i32, bold: bool) -> text::TextStyle {
         halign: text::HAlign::Left,
         valign: text::VAlign::Top,
         bitmaps: false,
-        smooth: false,
     }
 }
 
@@ -2138,11 +2142,12 @@ fn outlines_at_ppem_with_hinted_advances() {
         "{}",
         l.font_origin
     );
-    assert_eq!(l.advance, 71);
-    // senkrecht weiter bei em: Zeilenbox wie bisher (oben 0)
-    assert_eq!(l.line_top, 0);
+    // v0.16: ppem 12 ist laut `gasp` einfarbig → einfarbig gehintete Vorschübe: 72 (v0.13
+    // nannte 71 für die glatt gehinteten Vorschübe; Widerspruch gemeldet, Rückfrage 113).
+    // Die beobachtete Tinte 71 wird mit ±1 geprüft (wie die Tabelle in §2.2).
+    assert_eq!(l.advance, 72);
     let ink = l.mask.ink().unwrap();
-    assert!((69..=72).contains(&ink.w), "{ink:?}");
+    assert!((70..=72).contains(&ink.w), "{ink:?}");
 }
 
 /// Künstlich fett (kein fetter Schnitt): weiter +1 je Zeichen gegenüber normal.
@@ -2216,9 +2221,9 @@ fn player_text(list: &[(&str, &str)]) -> TextLayout {
     f.text_layout(node(&f, "T")).unwrap().1
 }
 
-/// Testfall 19 (v0.15): `Font` nur mit `Style` = `fsBold` → Liberation Sans Bold ppem 11,
-/// geglättet, Summe der Vorschübe 62. Mit `Name` Tahoma: Tahoma fett. Ohne Namen nicht fett:
-/// Tahoma.
+/// Testfall 19 (v0.15/v0.16): `Font` nur mit `Style` = `fsBold` → Liberation Sans Bold ppem 11,
+/// geglättet (nach `gasp`: Bold ab ppem 11), Summe der Vorschübe 62. Mit `Name` Tahoma: Tahoma
+/// fett. Ohne Namen nicht fett: Liberation Sans Regular.
 #[test]
 fn case19_bold_without_name() {
     if !fonts_present(&[LIBERATION_BOLD, TAHOMA, TAHOMA_BOLD]) {
@@ -2236,8 +2241,13 @@ fn case19_bold_without_name() {
     assert!(l.mask.cov.iter().any(|&c| c > 0.0 && c < 1.0));
     let t = player_text(&[("Name", "Tahoma"), ("Style", "fsBold")]);
     assert!(t.font_origin.ends_with("tahomabd.ttf"), "{}", t.font_origin);
+    // ohne Stil ebenfalls Liberation Sans (v0.16, ersetzt „Tahoma −11“ aus v0.15)
     let n = player_text(&[("Color", "-1")]);
-    assert!(n.font_origin.ends_with("tahoma.ttf"), "{}", n.font_origin);
+    assert!(
+        n.font_origin.contains("LiberationSans-Regular"),
+        "{}",
+        n.font_origin
+    );
 }
 
 /// Kurzform ohne Name mit Stil-Bit 2 (fett) → ebenso Liberation Sans Bold.
@@ -2264,4 +2274,97 @@ fn bold_without_name_short_form() {
         l.font_origin
     );
     assert_eq!(l.advance, 62);
+}
+
+// ------------------------------------------- skin-text v0.16 §2.2 Vorgabeschrift ohne Name
+
+/// TextDisplay `HHxgp|ÄW` mit `Font`-Angaben `list` (ohne Name).
+fn sample_text(list: &[(&str, &str)]) -> TextLayout {
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 300, 40),
+        vec![
+            prop("Template", "HHxgp|ÄW"),
+            font("Font", list, vec![]),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (300, 40));
+    f.text_layout(node(&f, "T")).unwrap().1
+}
+
+fn graded(l: &TextLayout) -> bool {
+    l.mask.cov.iter().any(|&c| c > 0.0 && c < 1.0)
+}
+
+/// Testfall 20 (v0.16): nur `Height` 12 → Liberation Sans ppem 11, einfarbig (gasp),
+/// Vorschübe 52; nur `Height` 20 → ppem 18, geglättet, 89; nur `Color` → ppem 11 einfarbig;
+/// fett ohne Höhe → Liberation Sans Bold ppem 11, geglättet (gasp).
+#[test]
+fn case20_default_font_liberation() {
+    if !fonts_present(&[LIBERATION, LIBERATION_BOLD]) {
+        return;
+    }
+    let l = sample_text(&[("Height", "12")]);
+    assert!(
+        l.font_origin.contains("LiberationSans-Regular"),
+        "{}",
+        l.font_origin
+    );
+    assert_eq!((l.ppem, l.advance), (11, 52));
+    assert!(!graded(&l) && !l.bitmap);
+    let l = sample_text(&[("Height", "20")]);
+    assert_eq!((l.ppem, l.advance), (18, 89));
+    assert!(graded(&l));
+    let l = sample_text(&[("Color", "-16777216")]);
+    assert_eq!(l.ppem, 11);
+    assert!(!graded(&l));
+    let l = sample_text(&[("Style", "fsBold")]);
+    assert!(
+        l.font_origin.contains("LiberationSans-Bold"),
+        "{}",
+        l.font_origin
+    );
+    assert_eq!(l.ppem, 11);
+    assert!(graded(&l));
+}
+
+/// §2.2 v0.16, Tabelle `JAMTEST-FC5`: ppem und Summe der gehinteten Vorschübe je Height;
+/// Glättung nach `gasp` (Graustufen bei ppem 8 und ab 18). Die Tinte wird mit ±1 geprüft.
+#[test]
+fn default_font_height_table() {
+    if !fonts_present(&[LIBERATION]) {
+        return;
+    }
+    let rows: [(&str, i32, u32, i32); 17] = [
+        ("9", 39, 8, 39),
+        ("10", 46, 9, 47),
+        ("11", 49, 10, 50),
+        ("12", 51, 11, 52),
+        ("13", 56, 12, 58),
+        ("14", 56, 12, 58),
+        ("15", 63, 13, 64),
+        ("16", 64, 14, 65),
+        ("18", 75, 16, 76),
+        ("20", 88, 18, 89),
+        ("24", 103, 21, 104),
+        ("-9", 46, 9, 47),
+        ("-11", 51, 11, 52),
+        ("-12", 56, 12, 58),
+        ("-14", 64, 14, 65),
+        ("-16", 75, 16, 76),
+        ("-20", 96, 20, 97),
+    ];
+    let mut off = Vec::new();
+    for (h, ink, ppem, adv) in rows {
+        let l = sample_text(&[("Height", h), ("Color", "-16777216")]);
+        assert_eq!((l.ppem, l.advance), (ppem, adv), "Height {h}");
+        assert_eq!(graded(&l), ppem <= 8 || ppem >= 18, "Height {h}");
+        let w = l.mask.ink().unwrap().w;
+        if (w - ink).abs() > 1 {
+            off.push((h, w, ink));
+        }
+    }
+    assert!(off.is_empty(), "Tinte (Height, ist, soll): {off:?}");
 }

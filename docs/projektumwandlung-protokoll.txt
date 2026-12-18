@@ -2503,3 +2503,33 @@ Eigene Test-Skins JAMTEST-FC3 bis -FC6 (weißer Grund, Höhenreihe mit/ohne Verw
 - Verweis vom Element auf TACLResourceFont wirkt nicht (Höhenreihe pixelgleich mit/ohne).
 - Betroffen in den Vergleichsskins: Bliss (3 Verweise), WMP12BetaX (1), alle Texte ohne Namen.
 Auftrag Schritt 3y an den Implementierungsagenten.
+
+2026-12-18 · Phase 5 Schritt 3y · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.16 §2/§2.2 (Vorgabeschrift Liberation Sans) und skin-resources.md
+v0.2 §5 (Element-Verweis auf TACLResourceFont). Branch phase-5-skin-engine-impl36 von 119b223.
+Umgesetzt:
+  - text.rs: DEFAULT_FONT_NAME = "Liberation Sans". Ohne Name gilt Liberation Sans im
+    verlangten Stil, Höhe −11.
+  - Sonderregel aus 3x entfernt: TextStyle::smooth und DEFAULT_BOLD_FONT_NAME entfallen.
+  - Glättung nach gasp bei ppem (vorher em gerundet). Neues Feld TextLayout::ppem.
+  - hint.rs: Für Schriften mit eigenen Instruktionen, die laut gasp einfarbig gezeichnet
+    werden, gilt das Hinting-Ziel „einfarbig“, sonst wie bisher „glatt“ (Tahoma/Autohinter
+    unverändert). Nur so stimmen die Vorschübe der Tabelle §2.2 (Rückfrage 113).
+  - resources.rs resolve_font: Zeigt ID (oder link) der Element-Schrift auf TACLResourceFont,
+    gelten nur die eigenen Unterwerte. Ketten zwischen Einträgen unverändert.
+Angepasste Tests (text.rs):
+  - case14_no_bitmaps_without_name: Die eingebettete Bitmap-Schrift heißt jetzt „Liberation
+    Sans“, weil die Vorgabeschrift ohne Name nicht mehr Tahoma ist.
+  - case19_bold_without_name: Ohne Stil erwartet er Liberation Sans Regular statt Tahoma
+    (v0.16). Fett bleibt 62.
+  - outlines_at_ppem_with_hinted_advances (aus 3s): Vorschübe 72 statt 71 (einfarbiges
+    Hinting bei ppem 12 nach gasp), Tinte 71 ± 1. Widerspruch zu v0.13 gemeldet
+    (Rückfrage 113).
+  - TextStyle-Literale ohne `smooth`.
+Rückfragen: 112, 113.
+Tests:      text.rs (+2):
+              - Testfall 20;
+              - Tabelle §2.2 mit 17 Höhen: ppem, Vorschübe, Glättung exakt, Tinte ±1.
+            resources.rs (+1): Testfall 7 (TACLResourceFont ignoriert, Grün/Schwarz,
+            Liberation ppem 11; Kette TASEFont → TACLResourceFont wirkt weiter).
+            jam-skin-engine 205 Tests, Workspace 413. make ci grün.

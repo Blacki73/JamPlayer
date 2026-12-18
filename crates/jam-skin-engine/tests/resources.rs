@@ -902,3 +902,85 @@ fn initial_size() {
     );
     assert_eq!(f.initial_size(), (300, 300));
 }
+
+/// Testfall 7 (v0.2): Wie 6, `F1` und `F2` der Klasse `TACLResourceFont`. Element mit `ID` `F2`
+/// und `Color` Grün: Verweis samt Kette ignoriert → Liberation Sans ppem 11, Grün, nicht fett.
+/// Ohne `Color`: Schwarz. Ketten zwischen Einträgen (`TASEFont` → `TACLResourceFont`) wirken.
+#[test]
+fn case7_element_ref_to_acl_font_ignored() {
+    let green = 0xFF00_FF00u32;
+    let spec = SchemaSpec {
+        resources: vec![
+            entry(
+                "F1",
+                "TACLResourceFont",
+                nested(
+                    "Resource",
+                    vec![
+                        prop("Name", "Segoe UI"),
+                        prop("Height", "13"),
+                        prop("Color", "4294967295"),
+                        prop("Style", "fsBold"),
+                    ],
+                ),
+            ),
+            entry(
+                "F2",
+                "TACLResourceFont",
+                nested("Resource", vec![prop("ID", "F1"), prop("Height", "16")]),
+            ),
+            entry("F3", "TASEFont", nested("Resource", vec![prop("ID", "F2")])),
+        ],
+        ..Default::default()
+    };
+    let font = |subs: Vec<Element>| nested("Font", subs);
+    let label = |name: &str, subs: Vec<Element>| {
+        control(
+            "TextDisplay",
+            name,
+            ("1,1,0,0", "0,0,0,0", "200,20"),
+            vec![prop("Template", "HHxgp"), font(subs)],
+        )
+    };
+    let root = with_controls(
+        item(
+            "LayoutContainer",
+            "Root",
+            vec![prop("SizeMinimal", "200,60")],
+        ),
+        vec![
+            label(
+                "G",
+                vec![prop("ID", "F2"), prop("Color", &green.to_string())],
+            ),
+            label("K", vec![prop("ID", "F2")]),
+            label("C", vec![prop("ID", "F3")]),
+        ],
+    );
+    let mut f = Form::load(&skin(root, spec, vec![]), "Main").unwrap();
+    f.layout((200, 60));
+    let g = f.font_of(index(&f, "G"), "Font").unwrap();
+    assert_eq!(g.name, None);
+    assert_eq!(g.height, None);
+    assert_eq!(g.style, None);
+    assert_eq!(g.color, Some(green));
+    let k = f.font_of(index(&f, "K"), "Font").unwrap();
+    assert_eq!((k.name.clone(), k.height, k.color), (None, None, None));
+    // Kette TASEFont → TACLResourceFont → TACLResourceFont bleibt wie bisher
+    let c = f.font_of(index(&f, "C"), "Font").unwrap();
+    assert_eq!(c.name.as_deref(), Some("Segoe UI"));
+    assert_eq!(c.height, Some(16));
+    // gesetzt: Liberation Sans ppem 11, Grün bzw. Schwarz (soweit installiert)
+    let lib = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
+    if std::path::Path::new(lib).exists() {
+        let (_, l) = f.text_layout(index(&f, "G")).unwrap();
+        assert!(
+            l.font_origin.contains("LiberationSans-Regular"),
+            "{}",
+            l.font_origin
+        );
+        assert_eq!((l.ppem, l.color), (11, green));
+        let (_, l) = f.text_layout(index(&f, "K")).unwrap();
+        assert_eq!((l.ppem, l.color), (11, 0xFF00_0000));
+    }
+}

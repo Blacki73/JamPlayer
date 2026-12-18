@@ -568,3 +568,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 111 | (a)–(c) wie umgesetzt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-text.md` v0.16 und `skin-resources.md` v0.2 (2026-12-18, Phase 5 Schritt 3y)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 112 | 2026-12-18 | `skin-resources.md` v0.2 §5 | Gilt die Regel „Verweis vom Element auf `TACLResourceFont` wird ignoriert“ auch für das Attribut `link` an der `Font`-Eigenschaft (statt Unterwert `ID`)? | Ja, `ID` und `link` werden gleich behandelt. |
+| 113 | 2026-12-18 | `skin-text.md` v0.16 §2.2 (Tabelle), v0.13 §6, §5.1 | Die Tabelle nennt „einfarbig gehintete Vorschübe“, z. B. Liberation Sans ppem 11 `HHxgp\|ÄW` = 52. Unser bisheriges Hinting (Ziel „glatt, normal“, Antwort 70) liefert dort 54. Die Tabelle stimmt in allen 17 Zeilen (Tinte ±1, ppem, Vorschübe, Glättung), wenn Folgendes gilt: Schriften mit eigenen Instruktionen werden mit dem Ziel „einfarbig“ gehintet, sobald `gasp` bei ppem einfarbig verlangt; sonst und für Schriften ohne Instruktionen (Tahoma, Autohinter) wie bisher „glatt“. Testfall 19 (fett ohne Name, 62) bleibt erfüllt. **Widerspruch:** v0.13 §6 nennt für Liberation Sans Height 13 (ppem 12, laut `gasp` einfarbig) `Quick search` die Vorschubsumme 71. Nach dieser Regel sind es 72 bei Tinte 70. Ist die Regel richtig, und war 71 die glatt gehintete Summe? | Regel wie beschrieben (Ziel nach `gasp`, nur für Schriften mit Instruktionen). Der Test zu v0.13 erwartet jetzt Vorschübe 72 und Tinte 71 ± 1 (ist 70). Das Textmaß M nutzt dieselben Vorschübe. |

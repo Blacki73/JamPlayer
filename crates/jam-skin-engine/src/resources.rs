@@ -274,7 +274,19 @@ impl Resources {
     // ------------------------------------------------------------------ Schriften (§5)
 
     /// Löst eine Schriftangabe am Element auf (`property name="Font"`, §5).
+    ///
+    /// Zeigt der Verweis (`ID`, auch `link`) des Elements auf einen Eintrag der Klasse
+    /// `TACLResourceFont`, wird er samt Kette ignoriert; es gelten nur die eigenen Unterwerte
+    /// (§5 v0.2). Ketten zwischen Einträgen bleiben unberührt.
     pub fn resolve_font(&self, font: &Element) -> FontSpec {
+        let target = sub_value(font, "ID")
+            .or_else(|| font.get_attr("link"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|id| self.entry_of(id, ResourceClass::Font));
+        if target.is_some_and(|e| e.class_name.trim().eq_ignore_ascii_case("TACLResourceFont")) {
+            return FontSpec::parse_stage(font, self).over(FontSpec::default());
+        }
         self.font_stage(font, &mut Vec::new())
     }
 

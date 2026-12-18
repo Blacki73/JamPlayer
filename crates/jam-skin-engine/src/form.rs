@@ -2342,17 +2342,12 @@ impl Form {
                 None => ShadowDir::parse(f.shadow.direction.as_deref()),
             },
         });
-        // Ohne Name und fett (auch kursiv [UNBESTÄTIGT]): Liberation Sans, geglättet
-        // (`skin-text.md` §2.2 v0.15); sonst ohne Name Tahoma
-        let bold_default = f.name.is_none() && (st.bold || st.italic);
+        // Ohne Name: Liberation Sans im verlangten Stil (`skin-text.md` §2.2 v0.16)
         TextStyle {
-            family: f.name.clone().unwrap_or_else(|| {
-                if bold_default {
-                    text::DEFAULT_BOLD_FONT_NAME.to_owned()
-                } else {
-                    text::DEFAULT_FONT_NAME.to_owned()
-                }
-            }),
+            family: f
+                .name
+                .clone()
+                .unwrap_or_else(|| text::DEFAULT_FONT_NAME.to_owned()),
             height: f
                 .height
                 .filter(|&h| h != 0)
@@ -2368,7 +2363,6 @@ impl Form {
             valign,
             // Schriftangabe ohne Name: keine Bitmaps (`skin-text.md` §6 v0.5)
             bitmaps: f.name.is_some(),
-            smooth: bold_default,
         }
     }
 
