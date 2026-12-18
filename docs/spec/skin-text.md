@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.16 (Entwurf; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.17 (Entwurf; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -299,6 +299,20 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
     `Quick search`. AIMP: Tinte 71 breit; Summe der gehinteten Vorschübe bei ppem 12 = 71. Mit
     em 11,64 und ungehinteten Vorschüben wären es 66–67 (so zeichnete JamPlayer bis v0.12).
   - Die senkrechten Maße folgen seit v0.14 ebenfalls ppem (§4).
+- **Hinting-Ziel je Element (v0.17, beobachtet):** Die gehinteten Vorschübe hängen vom
+  Element ab, nicht von der Schrift:
+  - `TextDisplay` (und `TextDisplayEx` [UNBESTÄTIGT]): Vorschübe wie bei einfarbigem Hinting
+    (FreeType-Ziel „mono“), wenn die Kontur nach `gasp` einfarbig gezeichnet wird; sonst wie
+    bei glattem Hinting. Beobachtet: Tabelle §2.2 und `JAMTEST-FC7`. Ohne Name, `Liberation
+    Sans`, `Arial`, `Segoe UI`, `Verdana` ergeben bei Height 12, 13 und −14 pixelgleich dieselbe
+    Tinte (51, 56, 64). Glattes Hinting ergäbe bei Height 12 Vorschübe 54 statt 52.
+  - Alle übrigen Elemente (`SearchEdit`, Reiter von `TabControl`, Listen, Beschriftungen von
+    `Button` [UNBESTÄTIGT]): Vorschübe wie bei glattem Hinting, auch wenn die Kontur
+    einfarbig gezeichnet wird. Beobachtet: WMP8 `Quick search` (Segoe UI 13 → ppem 12,
+    Tinte 71 = glatte Summe 71, einfarbig 72); GPM Suchfeld `Quick se…` (Verdana 12 → ppem 11,
+    Tinte von `Quick` 28 = glatte Summe 29 − 1, einfarbig 27).
+  - Die Rasterung selbst (einfarbig oder geglättet) folgt in beiden Fällen `gasp`.
+  - Erklärung offen; vermutlich zeichnen die Elemente über verschiedene Wege [UNBESTÄTIGT].
 - **Kleine Größen ohne Bitmaps:** Die Glättung folgt der `gasp`-Tabelle der Schrift.
   - Beobachtet: Liberation Sans mit Zellenhöhe 13 erscheint ohne Glättung (einfarbig).
   - Tahoma mit em 20 erscheint geglättet.

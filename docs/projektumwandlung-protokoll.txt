@@ -2533,3 +2533,12 @@ Tests:      text.rs (+2):
             resources.rs (+1): Testfall 7 (TACLResourceFont ignoriert, Grün/Schwarz,
             Liberation ppem 11; Kette TASEFont → TACLResourceFont wirkt weiter).
             jam-skin-engine 205 Tests, Workspace 413. make ci grün.
+
+2026-12-18 · Merge 3y, Spec skin-text v0.17, skin-resources v0.3 · Rolle Spec-Team
+3y gemergt (make ci grün, 413 Tests). Vergleich: eigene FC-Skins 0 %, M5 0,84 → 0,65 %; aber
+Bliss 16 → 12 und GPM 5 → 3 Texte richtig. Ursachen:
+- Bliss-Spaltenköpfe verweisen auf TACLResourceFont und AIMP übernimmt sie → Regel aus v0.2 gilt
+  nur außerhalb der Listen (v0.3).
+- GPM-Suchfeld/Reiter passen zu glattem Hinting, Textanzeigen zu einfarbigem (JAMTEST-FC7:
+  Name, Ersatzname, kein Name pixelgleich) → v0.17 Hinting-Ziel je Element. Antwort zu 113.
+Auftrag Schritt 3z.

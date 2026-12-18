@@ -4,7 +4,7 @@
 aufgelöst werden. Außerdem: Schreibweise von Farbwerten, Deckkraft (`Opacity`) und Einfärben
 von Texturen (`ColorMode`). Grundlage für Phase 5, Schritt 2.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (Entwurf; v0.2: §5 Verweis vom Element auf `TACLResourceFont`)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (Entwurf; v0.3: §5 Regel nur für Elemente außerhalb der Listen; v0.2: §5 Verweis vom Element auf `TACLResourceFont`)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, Seiten `ResourceRepository` und `ResourceProperties`,
@@ -194,9 +194,18 @@ steht schon hier:
 - Kombination: Beginne mit dem Ende der Verweiskette und überschreibe Stufe für Stufe mit den
   gesetzten Unterwerten. `ColorID` wird wie eine Farbe nach §3.3 aufgelöst und hat Vorrang vor
   `Color` derselben Stufe [UNBESTÄTIGT].
-- **Verweis vom Element auf `TACLResourceFont` (v0.2, beobachtet):** Zeigt `ID` in der
-  `Font`-Angabe eines Elements auf einen Eintrag der Klasse `TACLResourceFont`, wird der
-  Verweis ignoriert, samt allem, worauf der Eintrag weiter verweist. Es gelten nur die eigenen
+- **Verweis vom Element auf `TACLResourceFont` (v0.2, v0.3 eingeschränkt):** Zeigt `ID` in der
+  Schriftangabe eines Elements außerhalb der Listen (`TextDisplay`, `TextDisplayEx`, `Button`,
+  `TabControl`, `SearchEdit`, `SeekBar` …; beobachtet nur für `TextDisplay`, übrige
+  [UNBESTÄTIGT]) auf einen Eintrag der Klasse `TACLResourceFont`, wirkt der Verweis nicht.
+  - **Listen** (`Playlist`, `MLTable`, `MLTree` und ihre Schrifteigenschaften wie
+    `ColumnHeaderFont`, `GroupHeaderFont`, `HeaderFonts`, Zeilenschriften,
+    `AlphabeticIndexCellFont…`, `GroupDetailsTitleFont`) und die Menüschriften des Schemas
+    übernehmen `TACLResourceFont` normal. Beobachtet: Bliss, `ColumnHeaderFont` →
+    `Skin.Fonts.Column` (`TACLResourceFont`, Farbe 0xFF232323) → Spaltenköpfe in (35,35,35).
+  - Katalog: Verweise auf `TACLResourceFont` kommen nur aus Listen und dem Menü vor, nie aus
+    den übrigen Elementen; die Einschränkung ändert an fremden Skins nichts.
+  - Wirkung außerhalb der Listen: Der Verweis wird ignoriert, samt allem, worauf der Eintrag weiter verweist. Es gelten nur die eigenen
   Unterwerte des Elements, der Rest nach `skin-text.md` §2 (ohne Name: Liberation Sans, Höhe
   −11, Farbe Schwarz).
   - Beobachtet mit `JAMTEST-FC2` bis `-FC6`:
