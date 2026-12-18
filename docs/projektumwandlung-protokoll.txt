@@ -3221,3 +3221,10 @@ Tests (+13):
   - engine playlist (Unit): 1 – Rückgriff der Zustandsnamen.
   - jamplayer skinwin (erweitert): Einträge, aktueller Titel, PlayEntry.
   - Workspace 488, make ci grün.
+
+2026-12-18 Spec-Team: T4 zusammengeführt (ded9423), Vergleich, Antworten 132/133
+  - testversion-t4 (b74c200) in testversion; make ci grün, 488 Tests.
+  - Vergleich gestoppt mit Playlist (unmaskiert): Pandemic 2,8 %, Fantasy 2,6 %, Bliss 1,6 %,
+    WMP8 5,3 %. Restabweichungen 1–3 px in Nummer/Text/Dauer; WMP8: Eintrag 1 in AIMP nicht
+    ausgewählt (reproduziert mit neuem Foto PL-WMP8b).
+  - skin-list-controls §3.6 um Messwerte und WMP8-Ausnahme ergänzt; Antworten 132, 133.

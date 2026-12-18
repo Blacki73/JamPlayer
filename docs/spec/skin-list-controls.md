@@ -503,6 +503,10 @@ nach `GroupFormatLine`; alle Testdateien liegen in einem Ordner → eine Gruppe.
     Zeilenfläche. Beobachtet Pandemic gestoppt: Fläche (90, 90, 90) = `PlayingSelectedFocused`
     FF5A5A5A, Rahmen (165, 165, 165) = `FocusRectColor` FFA5A5A5.
   - Nicht ausgewählte Einträge: `Normal` bzw. `Normal2` (Pandemic beide 0 = nichts gezeichnet).
+  - Ausnahme WMP8 (reproduzierbar): Eintrag 1 nach dem Laden nur `Playing` (0BBFF4), nicht
+    ausgewählt, kein Fokusrahmen [UNBESTÄTIGT: Ursache].
+- Lagen gemessen (Antwort 132): Nummer rechtsbündig in ihrer Spalte, Spalte endet 5 px vor dem
+  Text; Text der Zeilen senkrecht mittig in der Zeilenhöhe; Dauer endet (letztes Pixel) bei R − 7.
 - Die Infozeile unter der Liste (`5 / 00:00:08:38 / 87.14 MB`) ist ein eigenes `TextDisplay`
   am Pin `Playlist.ContentInfo` (Pandemic `LengthLabel`): Anzahl / Gesamtdauer `dd:hh:mm:ss` /
   Gesamtgröße (MB mit zwei Nachkommastellen; leer `0 / 00:00:00:00 / 0 B`). Gleiches Format wie
