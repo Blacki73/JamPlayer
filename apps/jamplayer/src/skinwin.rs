@@ -35,9 +35,47 @@ pub fn load_skin(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
     Ok((m.skin, warnings))
 }
 
-/// Wiedergabezustand einer Sitzung für die Provider (`skin-data-providers.md` §11).
-/// `sizes` merkt sich Dateigrößen (je Pfad einmal gelesen).
-pub fn playback_state(session: &Session, sizes: &mut HashMap<PathBuf, u64>) -> PlaybackState {
+/// Titeldaten eines Playlist-Eintrags (Kopf der Datei, Größe), je Pfad einmal gelesen. Ist
+/// die Datei nicht lesbar, gelten die Daten des Eintrags (Titel, Interpret, Dauer).
+fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackData>) -> TrackData {
+    let Some(path) = entry
+        .location
+        .as_ref()
+        .and_then(|l| l.as_path())
+        .map(Path::to_path_buf)
+    else {
+        return TrackData {
+            title: entry.title.clone(),
+            artist: entry.artist.clone(),
+            duration_ms: entry.duration.map_or(0, |d| d.as_millis() as u64),
+            ..TrackData::default()
+        };
+    };
+    cache
+        .entry(path.clone())
+        .or_insert_with(|| {
+            let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+            match jam_audio::FileDecoder::open(&path, jam_core::TrackId(0)) {
+                Ok((_, info)) => TrackData::from_core(&info, size, 0),
+                Err(_) => TrackData {
+                    path: path.clone(),
+                    title: entry.title.clone(),
+                    artist: entry.artist.clone(),
+                    duration_ms: entry.duration.map_or(0, |d| d.as_millis() as u64),
+                    file_size: size,
+                    ..TrackData::default()
+                },
+            }
+        })
+        .clone()
+}
+
+/// Wiedergabezustand einer Sitzung für die Provider (`skin-data-providers.md` §11) mit der
+/// Playlist (T4). `tracks` merkt sich die Titeldaten je Pfad.
+pub fn playback_state(
+    session: &Session,
+    tracks: &mut HashMap<PathBuf, TrackData>,
+) -> PlaybackState {
     let status = match session.state() {
         PlayerState::Stopped => PlayStatus::Stopped,
         PlayerState::Playing => PlayStatus::Playing,
@@ -50,11 +88,30 @@ pub fn playback_state(session: &Session, sizes: &mut HashMap<PathBuf, u64>) -> P
         let index = list
             .and_then(|l| l.index_of(item.entry))
             .map_or(0, |i| i + 1);
-        let size = *sizes
-            .entry(info.path.clone())
-            .or_insert_with(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
+        let size = tracks
+            .get(&info.path)
+            .map(|t| t.file_size)
+            .unwrap_or_else(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
         TrackData::from_core(info, size, index)
     });
+    // Playlist: die des hörbaren Titels, sonst die aktive; aktueller Titel auch gestoppt
+    let current_item = session
+        .now_playing()
+        .map(|(i, _)| *i)
+        .or(session.nav.current());
+    let list_id = shown_playlist(session);
+    let mut playlist = Vec::new();
+    let mut playlist_current = None;
+    if let Some(list) = list_id.and_then(|id| session.playlists.get(id)) {
+        for (k, e) in list.entries().iter().enumerate() {
+            let mut t = entry_track(e, tracks);
+            t.index = k + 1;
+            if current_item.is_some_and(|c| Some(c.playlist) == list_id && c.entry == e.id) {
+                playlist_current = Some(k);
+            }
+            playlist.push(t);
+        }
+    }
     let d = PlaybackState::default();
     let playlist_name = playlist_name
         .or_else(|| {
@@ -72,6 +129,8 @@ pub fn playback_state(session: &Session, sizes: &mut HashMap<PathBuf, u64>) -> P
         shuffle: mode.shuffle,
         repeat: mode.repeat != Repeat::Off,
         mute: false,
+        playlist,
+        playlist_current,
     }
 }
 
@@ -113,6 +172,18 @@ pub enum Command {
     Action(String),
     /// Schieberegler (Quelle, Wert 0…1).
     Slider(String, f64),
+    /// Eintrag der angezeigten Playlist abspielen (0-basiert; Doppelklick, T4).
+    PlayEntry(usize),
+}
+
+/// Playlist, die das Fenster zeigt: die des aktuellen Titels, sonst die aktive.
+fn shown_playlist(session: &Session) -> Option<jam_playlist::PlaylistId> {
+    session
+        .now_playing()
+        .map(|(i, _)| *i)
+        .or(session.nav.current())
+        .map(|i| i.playlist)
+        .or(session.playlists.active())
 }
 
 /// Warteschlange der Aufträge: Die Engine ruft die Aktions-Schnittstelle auf, das Fenster
@@ -194,12 +265,17 @@ impl ActionHandler for Handler {
             }
         }
     }
+
+    fn play_entry(&self, index: usize) -> bool {
+        self.0.push(Command::PlayEntry(index));
+        true
+    }
 }
 
 /// Laufende Sitzung hinter einem Fenster.
 struct Live {
     session: Session,
-    sizes: HashMap<PathBuf, u64>,
+    tracks: HashMap<PathBuf, TrackData>,
     /// Lautstärke vor dem Stummschalten (`acPlayerVolumeMute`).
     muted: Option<f32>,
 }
@@ -238,7 +314,7 @@ impl FormWindow {
     pub fn attach(&mut self, session: Session) {
         self.live = Some(Live {
             session,
-            sizes: HashMap::new(),
+            tracks: HashMap::new(),
             muted: None,
         });
         self.update();
@@ -281,7 +357,7 @@ impl FormWindow {
             return false;
         };
         live.session.poll();
-        let mut st = playback_state(&live.session, &mut live.sizes);
+        let mut st = playback_state(&live.session, &mut live.tracks);
         if let Some(v) = live.muted {
             st.mute = true;
             st.volume = f64::from(v);
@@ -382,6 +458,7 @@ impl WindowContent for FormWindow {
             PointerEvent::Pressed(x, y, b) => self.form.pointer_down(x, y, button(b)),
             PointerEvent::Released(x, y, b) => self.form.pointer_up(x, y, button(b)),
             PointerEvent::Left => self.form.pointer_leave(),
+            PointerEvent::DoubleClicked(x, y) => self.form.pointer_double_click(x, y),
             PointerEvent::Cancel => self.form.pointer_cancel(),
             PointerEvent::Wheel(x, y, n) => self.form.wheel(x, y, n),
         };
@@ -404,6 +481,18 @@ impl Live {
     fn run(&mut self, c: &Command) {
         let s = &mut self.session;
         match c {
+            Command::PlayEntry(k) => {
+                let item = shown_playlist(s).and_then(|p| {
+                    let e = s.playlists.get(p)?.entries().get(*k)?.id;
+                    Some(jam_playlist::ItemRef {
+                        playlist: p,
+                        entry: e,
+                    })
+                });
+                if let Some(item) = item {
+                    s.play_item(item);
+                }
+            }
             Command::Action(a) => match a.as_str() {
                 "acPlayerPlay" => {
                     s.play();
@@ -663,6 +752,17 @@ mod tests {
         assert_eq!(t.index, 1);
         assert_eq!(t.sample_rate, 8000);
         assert_eq!(win.state().playlist_name, "Default");
+        // Playlist mit Einträgen (T4): beide Dateien, aktueller Titel 1
+        let titles: Vec<_> = win
+            .state()
+            .playlist
+            .iter()
+            .map(|t| t.title.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(titles, ["Erster", "Zweiter"]);
+        assert_eq!(win.state().playlist_current, Some(0));
+        assert_eq!(win.state().playlist[1].index, 2);
+        assert!(win.state().playlist[1].file_size > 0);
         let r = win.state().pin_source();
         use jam_skin_engine::PinSource;
         assert_eq!(
@@ -677,6 +777,13 @@ mod tests {
             s.track.as_ref().and_then(|t| t.title.as_deref()) == Some("Zweiter")
         });
         assert_eq!(win.state().track.as_ref().unwrap().index, 2);
+        assert_eq!(win.state().playlist_current, Some(1));
+        // Doppelklick-Auftrag: Eintrag 1 abspielen
+        win.live.as_mut().unwrap().run(&Command::PlayEntry(0));
+        wait(&mut win, &|s| {
+            s.track.as_ref().and_then(|t| t.title.as_deref()) == Some("Erster")
+        });
+        assert_eq!(win.state().playlist_current, Some(0));
         // Pause
         win.session().unwrap().pause();
         wait(&mut win, &|s| s.status == PlayStatus::Paused);

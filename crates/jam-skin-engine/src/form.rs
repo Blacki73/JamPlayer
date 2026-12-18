@@ -26,7 +26,10 @@ mod script_config;
 mod script_host;
 mod tabs;
 
-pub use lists::ML_COLUMNS;
+pub use lists::{
+    playlist_groups, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
+    FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
+};
 
 pub use tabs::TabItem;
 
@@ -293,6 +296,8 @@ pub struct Form {
     input: input::InputState,
     /// Zeit seit Titelbeginn für die Laufschrift (`skin-displays.md` §4.3); `None` = Ruhelage.
     running_ms: Option<u64>,
+    /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
+    playlist_ui: HashMap<usize, PlaylistUi>,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -443,6 +448,7 @@ impl Form {
             actions: None,
             input: Default::default(),
             running_ms: None,
+            playlist_ui: HashMap::new(),
         };
         let layout = doc
             .roots
@@ -999,6 +1005,14 @@ impl Form {
                 .is_some_and(|c| c.eq_ignore_ascii_case("SearchEdit"))
         {
             return Some(ExprValue::Text(String::new()));
+        }
+        // `Playlist.Viewport` aus Inhalts- und Listenhöhe (T4)
+        if pin.eq_ignore_ascii_case("Viewport") {
+            if let Some(k) = self.local_index(source).filter(|&k| self.is_playlist(k)) {
+                if self.pin_source.playlist().is_some() {
+                    return Some(ExprValue::Int(self.playlist_viewport(k)));
+                }
+            }
         }
         self.pin_source
             .object_pin(source, self.object_class(source), pin)
@@ -2306,7 +2320,8 @@ impl Form {
             } else {
                 let end = match &thumb_rect {
                     Some(t) => t.x + t.w / 2,
-                    None => r.x + (p * f64::from(r.w)).round() as i32,
+                    // `skin-layout.md` v0.19 §7.16: ohne Schieber ⌊p · W⌋ (abgeschnitten)
+                    None => r.x + (p * f64::from(r.w)).floor() as i32,
                 };
                 Rect::new(r.x, r.y, end - r.x, r.h)
             };
@@ -2808,6 +2823,7 @@ impl Form {
         let horizontal = props::value(&n.properties, "Orientation")
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("oHorizontal"));
         let r = n.rect;
+        let mut track = (r.y, r.bottom());
         for (property, at_start) in [("SkinButtonUp", true), ("SkinButtonDown", false)] {
             let Some(tex) = self.texture_prop(i, property) else {
                 continue;
@@ -2819,6 +2835,13 @@ impl Form {
                 continue;
             };
             let (fw, fh) = (fr.width as i32, fr.height as i32);
+            if !horizontal {
+                if at_start {
+                    track.0 = r.y + fh;
+                } else {
+                    track.1 = r.bottom() - fh;
+                }
+            }
             let dst = match (horizontal, at_start) {
                 (false, true) => Rect::new(r.x, r.y, r.w, fh),
                 (false, false) => Rect::new(r.x, r.bottom() - fh, r.w, fh),
@@ -2831,6 +2854,32 @@ impl Form {
                 }
                 None => draw_skin_image(s, img, 0, dst, clip),
             }
+        }
+        // Schieber für eine Playlist (T4): Bindung `Playlist.Viewport` → `Action`; Länge
+        // Bahn · Listenhöhe / Inhaltshöhe (mindestens ein Einzelbild hoch), nur wenn es etwas
+        // zu blättern gibt (§7.13) [UNBESTÄTIGT, Rückfrage 133]
+        if horizontal {
+            return;
+        }
+        let list = n.bindings.iter().find_map(|b| {
+            (b.target_pin.eq_ignore_ascii_case("Action")
+                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
+            .then(|| self.local_index(b.source.trim()))
+            .flatten()
+            .filter(|&k| self.is_playlist(k))
+        });
+        let Some(list) = list else {
+            return;
+        };
+        let Some(tex) = self.texture_prop(i, "SkinThumb") else {
+            return;
+        };
+        let Some(img) = self.image_named(&tex.image) else {
+            return;
+        };
+        let min = img.frame_rect(0).map_or(0, |f| f.height as i32);
+        if let Some((pos, len)) = self.playlist_thumb(list, track.1 - track.0, min) {
+            draw_skin_image(s, img, 0, Rect::new(r.x, track.0 + pos, r.w, len), clip);
         }
     }
 }

@@ -8,9 +8,15 @@ use jam_skin_format::image::SkinImage;
 use jam_skin_format::xml::Element;
 
 use super::{draw_skin_image, tabs::ellipsize, Form};
+
+mod playlist;
 use crate::props;
 use crate::resources::{ColorRef, ResolvedTexture, TextureRef};
 use crate::text::{self, HAlign, TextLayout, TextStyle, VAlign};
+pub use playlist::{
+    playlist_groups, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
+    FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
+};
 
 /// Vorgabe-Spalten der Tabelle (§3.2): Kopf, Breite, Filterknopf.
 pub const ML_COLUMNS: [(&str, i32, bool); 12] = [
@@ -148,6 +154,8 @@ impl Form {
         if let Some(t) = self.playlist_background(i) {
             ops.push(Op::Image(t, 0, r, r));
         }
+        // Einträge (§3.6, T4)
+        self.playlist_entry_ops(i, &mut ops);
         ops
     }
 
@@ -164,8 +172,24 @@ impl Form {
         if self.nodes[i].link.is_none() {
             return Vec::new();
         }
-        if let Some(t) = self.playlist_background(i) {
-            return vec![t];
+        if self.is_playlist(i) {
+            let mut v: Vec<ResolvedTexture> = self.playlist_background(i).into_iter().collect();
+            for p in [
+                "HeaderSwitches",
+                "HeaderExpandButtons",
+                "HeaderBackground",
+                "ItemSwitches",
+                "ItemMarks",
+            ] {
+                let t = self
+                    .resources_prop(i, p)
+                    .or_else(|| self.lprop(i, p))
+                    .map(TextureRef::parse)
+                    .filter(TextureRef::is_set)
+                    .and_then(|t| self.resources.resolve_texture(&t));
+                v.extend(t);
+            }
+            return v;
         }
         [
             "ColumnHeader",

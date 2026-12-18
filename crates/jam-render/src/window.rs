@@ -61,6 +61,9 @@ pub enum PointerEvent {
     Left,
     /// Escape: Ziehen abbrechen (`ui-behaviour.md` v0.2 §2.3)
     Cancel,
+    /// Zweiter Druck der linken Taste kurz nach dem ersten an fast derselben Stelle (nach
+    /// `Pressed` gemeldet; 500 ms, 4 px [Festlegung JamPlayer])
+    DoubleClicked(i32, i32),
     /// Mausrad: Rasten (positiv = hoch)
     Wheel(i32, i32, f64),
 }
@@ -160,6 +163,8 @@ struct Open {
     frame: Option<((u32, u32), Vec<u32>)>,
     /// Letzte Mausposition im Fenster.
     cursor: (i32, i32),
+    /// Letzter Druck der linken Taste (Zeit, Lage) für Doppelklicks.
+    last_press: Option<(Instant, (i32, i32))>,
 }
 
 /// Zeiger in Bildschirmkoordinaten über eine eigene X11-Verbindung (nur zum Verschieben).
@@ -225,6 +230,7 @@ impl<C: WindowContent> App<C> {
             surface,
             frame: None,
             cursor: (0, 0),
+            last_press: None,
         })
     }
 
@@ -417,6 +423,22 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                     ElementState::Released => PointerEvent::Released(x, y, b),
                 };
                 self.pointer(el, ev);
+                if let (ElementState::Pressed, PointerButton::Left) = (state, b) {
+                    let now = Instant::now();
+                    let double = self.open.as_ref().and_then(|o| o.last_press).is_some_and(
+                        |(t, (px, py))| {
+                            now.duration_since(t) <= Duration::from_millis(500)
+                                && (px - x).abs() <= 4
+                                && (py - y).abs() <= 4
+                        },
+                    );
+                    if let Some(o) = self.open.as_mut() {
+                        o.last_press = (!double).then_some((now, (x, y)));
+                    }
+                    if double {
+                        self.pointer(el, PointerEvent::DoubleClicked(x, y));
+                    }
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 // Rasten: Zeilen direkt, Pixel je 120 als eine Raste [Festlegung JamPlayer]

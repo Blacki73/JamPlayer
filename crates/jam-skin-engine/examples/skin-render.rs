@@ -47,16 +47,21 @@ fn load_state(path: &str) -> Result<PlaybackState, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let mut st = StateFile::parse(&text).map_err(|e| format!("{path}: {e}"))?;
     st.resolve(Path::new(path).parent().unwrap_or(Path::new(".")));
-    let track = match st.current_file() {
-        Some(f) => {
-            let (_, info) = jam_audio::FileDecoder::open(f, jam_core::TrackId(0))
-                .map_err(|e| format!("{}: {e}", f.display()))?;
-            let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
-            Some(TrackData::from_core(&info, size, st.index))
-        }
-        None => None,
-    };
-    Ok(st.playback(track))
+    // alle Dateien der Playlist lesen (T4: Einträge der Playlist)
+    let mut entries = Vec::new();
+    for (k, f) in st.files.iter().enumerate() {
+        let (_, info) = jam_audio::FileDecoder::open(f, jam_core::TrackId(0))
+            .map_err(|e| format!("{}: {e}", f.display()))?;
+        let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+        entries.push(TrackData::from_core(&info, size, k + 1));
+    }
+    let track = st
+        .current_file()
+        .and_then(|_| entries.get(st.index - 1).cloned());
+    let mut pb = st.playback(track);
+    pb.playlist_current = st.current_file().map(|_| st.index - 1);
+    pb.playlist = entries;
+    Ok(pb)
 }
 
 fn usage() -> ExitCode {
