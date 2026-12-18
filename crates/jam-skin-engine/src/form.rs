@@ -19,6 +19,7 @@ use crate::text::{
 };
 use crate::EngineError;
 
+mod input;
 mod lists;
 mod script_config;
 mod script_host;
@@ -28,6 +29,7 @@ pub use lists::ML_COLUMNS;
 
 pub use tabs::TabItem;
 
+pub use input::{HitTarget, MouseLook, PointerResponse};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
 
@@ -210,6 +212,11 @@ pub struct Node {
     /// Verfügbar (`skin-layout.md` §7.10): `false`, wenn ein Binding auf `Accessibility` 0
     /// liefert oder die über `Action` gebundene Aktion nicht verfügbar ist.
     pub available: bool,
+    /// Mauszustand für die Einzelbilder eines Knopfs (`ui-behaviour.md` §2.2).
+    pub mouse: MouseLook,
+    /// Wert eines Schiebereglers während des Ziehens (`ui-behaviour.md` §2.3); hat Vorrang
+    /// vor dem Wert der Quelle.
+    pub drag_value: Option<f64>,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
     /// Teilerspur eines `LayoutSplitView` (`skin-layout.md` v0.16 §7.14), Stand des letzten
@@ -278,6 +285,8 @@ pub struct Form {
     last_root: Option<Rect>,
     /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
     actions: Option<Arc<dyn ActionHandler>>,
+    /// Maus-Eingabe (`ui-behaviour.md`, Testversion T3).
+    input: input::InputState,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -426,6 +435,7 @@ impl Form {
             undocked: Vec::new(),
             last_root: None,
             actions: None,
+            input: Default::default(),
         };
         let layout = doc
             .roots
@@ -1511,6 +1521,8 @@ impl Form {
             frame,
             bound_frame: None,
             available: true,
+            mouse: MouseLook::Normal,
+            drag_value: None,
             background,
             place,
             properties: props,
@@ -2150,7 +2162,7 @@ impl Form {
         let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
         if let Some(fw) = self.rating_frame_width(i) {
             self.render_rating(i, fw, s, clip);
-        } else if is("Slider") || is("SliderMasked") || is("CoverArtDisplay") {
+        } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
             self.render_slider_or_cover(i, s, clip);
         } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
@@ -2221,6 +2233,9 @@ impl Form {
     /// Position p (0…1) eines Schiebereglers aus seinem `Action`-Binding im Ruhezustand
     /// (`skin-data-providers.md` §10 v0.16); ohne Binding oder unbekannt 0 [UNBESTÄTIGT].
     pub fn slider_position(&self, i: usize) -> f64 {
+        if let Some(v) = self.nodes[i].drag_value {
+            return v.clamp(0.0, 1.0);
+        }
         self.nodes[i]
             .bindings
             .iter()
@@ -2257,44 +2272,15 @@ impl Form {
             draw_skin_image(s, &img, k.min(frames - 1), r, clip);
             return;
         }
-        // Slider: waagerecht, außer `Orientation` = oVertical bzw. ohne Angabe W < H
-        // [UNBESTÄTIGT: Erkennung, Rückfrage 125]
-        let vertical = match props::value(&n.properties, "Orientation") {
-            Some(v) => v.trim().eq_ignore_ascii_case("oVertical"),
-            None => r.w < r.h,
-        };
+        let vertical = self.slider_vertical(i);
         let seg = props::value(&n.properties, "Segmentation")
             .and_then(props::parse_int)
             .filter(|&v| v > 1);
-        let thumb = self
-            .texture_prop(i, "SkinThumb")
-            .and_then(|t| self.tinted_image(&t))
-            .and_then(|im| {
-                let f = im.frame_rect(0)?;
-                Some((im, f.width as i32, f.height as i32))
-            });
+        let thumb = self.slider_thumb_image(i);
         // 1. Bahn
         draw_skin_image(s, &img, 0, r, clip);
         // Schieberlage
-        let thumb_rect = thumb.as_ref().map(|(_, tw, th)| {
-            if vertical {
-                let y = r.y + ((1.0 - p) * f64::from(r.h - th)).round() as i32;
-                Rect::new(
-                    r.x + (f64::from(r.w - tw) / 2.0).round() as i32,
-                    y,
-                    *tw,
-                    *th,
-                )
-            } else {
-                let x = r.x + (p * f64::from(r.w - tw)).round() as i32;
-                Rect::new(
-                    x,
-                    r.y + (f64::from(r.h - th) / 2.0).round() as i32,
-                    *tw,
-                    *th,
-                )
-            }
-        });
+        let thumb_rect = self.slider_thumb_rect(i);
         // 2. Fortschritt (Einzelbild 1), nur mit mindestens 2 Einzelbildern
         if frames >= 2 {
             let area = if vertical {
@@ -2316,9 +2302,50 @@ impl Form {
             }
         }
         // 3. Schieber
-        if let (Some((im, _, _)), Some(t)) = (&thumb, thumb_rect) {
+        if let (Some(im), Some(t)) = (&thumb, thumb_rect) {
             draw_skin_image(s, im, 0, t, clip);
         }
+    }
+
+    /// Senkrechter `Slider`: `Orientation` = oVertical bzw. ohne Angabe W < H
+    /// [UNBESTÄTIGT: Erkennung, Rückfrage 125]; `SeekBar` immer waagerecht.
+    pub(crate) fn slider_vertical(&self, i: usize) -> bool {
+        let n = &self.nodes[i];
+        if n.class.eq_ignore_ascii_case("SeekBar") {
+            return false;
+        }
+        match props::value(&n.properties, "Orientation") {
+            Some(v) => v.trim().eq_ignore_ascii_case("oVertical"),
+            None => n.rect.w < n.rect.h,
+        }
+    }
+
+    /// Bild `SkinThumb` eines Schiebereglers (eingefärbt).
+    fn slider_thumb_image(&self, i: usize) -> Option<std::borrow::Cow<'_, SkinImage>> {
+        self.texture_prop(i, "SkinThumb")
+            .and_then(|t| self.tinted_image(&t))
+            .filter(|im| im.frame_rect(0).is_some())
+    }
+
+    /// Größe (tw, th) des Schiebers (Einzelbild 0 von `SkinThumb`); `None` ohne Schieber.
+    pub fn slider_thumb_size(&self, i: usize) -> Option<(i32, i32)> {
+        let f = self.slider_thumb_image(i)?.frame_rect(0)?;
+        Some((f.width as i32, f.height as i32))
+    }
+
+    /// Lage des Schiebers eines `Slider`/`SeekBar` bei der aktuellen Position
+    /// (`skin-layout.md` §7.16): x = X + round(p · (W − tw)), senkrecht von unten.
+    pub fn slider_thumb_rect(&self, i: usize) -> Option<Rect> {
+        let (tw, th) = self.slider_thumb_size(i)?;
+        let r = self.nodes[i].rect;
+        let p = self.slider_position(i);
+        Some(if self.slider_vertical(i) {
+            let y = r.y + ((1.0 - p) * f64::from(r.h - th)).round() as i32;
+            Rect::new(r.x + (f64::from(r.w - tw) / 2.0).round() as i32, y, tw, th)
+        } else {
+            let x = r.x + (p * f64::from(r.w - tw)).round() as i32;
+            Rect::new(x, r.y + (f64::from(r.h - th) / 2.0).round() as i32, tw, th)
+        })
     }
 
     /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am
@@ -2954,7 +2981,16 @@ fn button_frame(n: &Node, count: u32) -> u32 {
     let groups = (count / per).max(1);
     let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
     // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]
-    let offset = if !n.available && per >= 4 { 3 } else { 0 };
+    // Maus darüber (1) bzw. gedrückt (2) nach `ui-behaviour.md` §2.2
+    let offset = if !n.available {
+        if per >= 4 {
+            3
+        } else {
+            0
+        }
+    } else {
+        (n.mouse as u32).min(per - 1)
+    };
     (state * per + offset).min(count - 1)
 }
 

@@ -2,7 +2,8 @@
 //! `make test-gui`. `jamplayer --skin <synthetischer Skin>` öffnet ein Fenster. Geprüft werden
 //! die Fenstergröße (Anfangsgröße des Formulars), der Inhalt per Bildschirmfoto (gleich dem
 //! Rahmen, den `skin-render` erzeugt) und das Beenden durch Schließen (`WM_DELETE_WINDOW`).
-//! Ohne `DISPLAY` überspringt sich der Test mit Hinweis.
+//! T3: synthetische Klicks per XTEST (Knopfbilder, Fenster ziehen, Aktion `acMainExit`).
+//! Ohne `DISPLAY` überspringen sich die Tests mit Hinweis.
 
 #[path = "../src/testskin.rs"]
 mod testskin;
@@ -11,14 +12,16 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use jam_render::Surface;
-use jam_skin_engine::Form;
+use jam_skin_engine::{Form, MouseButton};
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::read_skin;
 use x11rb::connection::Connection;
+use x11rb::protocol::xproto;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, ImageFormat,
     MapState, Window,
 };
+use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -228,6 +231,141 @@ fn window_shows_frame_and_closes() {
         assert!(
             start.elapsed() < TIMEOUT * 2,
             "jamplayer nach dem Schließen nicht beendet"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status:?}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Erwarteter Rahmen in Anfangsgröße nach Mausereignissen am Formular (Engine direkt).
+fn expected_after(file: &[u8], events: &[(&str, i32, i32)]) -> Vec<u32> {
+    let skin = migrate_skin(&read_skin(file).unwrap().skin).unwrap().skin;
+    let mut form = Form::load(&skin, "AIMPMainForm").unwrap();
+    let size = form.initial_size();
+    form.layout(size);
+    for &(ev, x, y) in events {
+        match ev {
+            "move" => form.pointer_move(x, y),
+            "down" => form.pointer_down(x, y, MouseButton::Left),
+            "up" => form.pointer_up(x, y, MouseButton::Left),
+            _ => unreachable!(),
+        };
+    }
+    form.layout(size);
+    let mut s = Surface::new(size.0, size.1).unwrap();
+    form.render(&mut s);
+    s.to_frame()
+}
+
+/// Lage des Fensters auf dem Bildschirm.
+fn origin(conn: &RustConnection, win: Window, root: Window) -> (i16, i16) {
+    let t = conn
+        .translate_coordinates(win, root, 0, 0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    (t.dst_x, t.dst_y)
+}
+
+/// Synthetische Maus (XTEST): bewegen (absolut), Taste 1 drücken/loslassen.
+fn fake(conn: &RustConnection, root: Window, ev: &str, x: i16, y: i16) {
+    let (ty, detail) = match ev {
+        "move" => (xproto::MOTION_NOTIFY_EVENT, 0),
+        "down" => (xproto::BUTTON_PRESS_EVENT, 1),
+        "up" => (xproto::BUTTON_RELEASE_EVENT, 1),
+        _ => unreachable!(),
+    };
+    conn.xtest_fake_input(ty, detail, 0, root, x, y, 0).unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+/// T3: synthetischer Klick per XTEST. Knopf `Play`: Bild „Maus darüber“, „gedrückt“, nach
+/// Loslassen außerhalb wieder normal (Bildschirmfoto = Rahmen der Engine); Ziehen auf freier
+/// Fläche verschiebt das Fenster; Klick auf `Exit` (`acMainExit`) beendet das Programm.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn click_changes_frame_and_runs_action() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let file = testskin::acs5();
+    let (size, frame) = expected(&file);
+    let path = std::env::temp_dir().join(format!("jamplayer-gui-t3-{}.acs5", std::process::id()));
+    std::fs::write(&path, &file).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--skin")
+        .arg(&path)
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet"
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let (ok, last) = wait_for_frame(&conn, win, size, &frame, start);
+    assert!(ok, "Anfangsbild: {last}");
+    let (wx, wy) = origin(&conn, win, root);
+
+    // Maus über `Play` (30, 10, 20×20)
+    let mut done: Vec<(&str, i32, i32)> = Vec::new();
+    for (ev, x, y, what) in [
+        ("move", 40, 20, "Maus darüber"),
+        ("down", 40, 20, "gedrückt"),
+        ("move", 100, 45, "herausgezogen, bleibt gedrückt"),
+        ("up", 100, 45, "außerhalb losgelassen"),
+    ] {
+        fake(&conn, root, ev, wx + x as i16, wy + y as i16);
+        done.push((ev, x, y));
+        let want = expected_after(&file, &done);
+        let (ok, last) = wait_for_frame(&conn, win, size, &want, Instant::now());
+        assert!(ok, "{what}: {last}");
+        eprintln!("test-gui T3: {what}: {last}");
+    }
+    assert!(child.0.try_wait().unwrap().is_none());
+
+    // Fenster ziehen: Druck auf freie Fläche (5, 40), Zug um (+30, +20)
+    fake(&conn, root, "move", wx + 5, wy + 40);
+    fake(&conn, root, "down", wx + 5, wy + 40);
+    for k in 1..=5i16 {
+        fake(&conn, root, "move", wx + 5 + 6 * k, wy + 40 + 4 * k);
+    }
+    fake(&conn, root, "up", wx + 35, wy + 60);
+    let t = Instant::now();
+    while origin(&conn, win, root) != (wx + 30, wy + 20) {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Fenster nicht verschoben: {:?}",
+            origin(&conn, win, root)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (wx, wy) = (wx + 30, wy + 20);
+    eprintln!("test-gui T3: Fenster um (30, 20) verschoben");
+
+    // Klick auf `Exit` (60, 10) beendet das Programm
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "jamplayer nach Klick auf Exit nicht beendet"
         );
         std::thread::sleep(Duration::from_millis(50));
     };

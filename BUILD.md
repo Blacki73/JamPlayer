@@ -9,7 +9,7 @@ Alle Abläufe laufen über das `Makefile`.
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
 | `make test-formats` | Formattests (FLAC/Vorbis/MP3) mit Dateien, die `flac`, `oggenc` und `lame` zur Laufzeit erzeugen |
-| `make test-gui` | Smoke-Test des Skin-Fensters (`jamplayer --skin`) unter Xvfb; ohne `xvfb-run` übersprungen |
+| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test); ohne `xvfb-run` übersprungen |
 | `make ci` | lint + test + test-formats + test-gui (wie CI) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |

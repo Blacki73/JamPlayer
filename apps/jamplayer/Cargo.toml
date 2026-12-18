@@ -21,5 +21,6 @@ jam-skin-format = { path = "../../crates/jam-skin-format" }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 
 [dev-dependencies]
-# Smoke-Test unter Xvfb (tests/gui.rs): Fenster suchen, Bildschirmfoto; reines Rust, MIT OR Apache-2.0
-x11rb = "0.13"
+# Smoke-Test unter Xvfb (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks per XTEST
+# (T3); reines Rust, MIT OR Apache-2.0
+x11rb = { version = "0.13", features = ["xtest"] }

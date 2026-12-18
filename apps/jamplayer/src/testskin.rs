@@ -1,7 +1,11 @@
 //! Synthetischer Test-Skin (nur für Tests, selbst erzeugt, keine fremden Daten): Formular
 //! `AIMPMainForm` mit einem Container (Bild mit durchsichtiger und halbdurchsichtiger Ecke),
-//! einem Knopf und einem Dock-Bereich, in dem das Formular `PlaylistFrame` eingebettet ist.
+//! drei Knöpfen und einem Dock-Bereich, in dem das Formular `PlaylistFrame` eingebettet ist.
 //! Anfangsgröße 120×58 (oben 50, Playlist 8 hoch nach ihrem Bild).
+//!
+//! Knöpfe (je 20×20, 4 Einzelbilder [`PLAY_LOOK`], Testversion T3): `Play` bei (30, 10) an
+//! `acPlayerPlayPause`, `Exit` bei (60, 10) an `acMainExit`, `Opt` bei (90, 10) an `acOptions`
+//! (von JamPlayer nicht unterstützt). Freie Fläche z. B. bei (5, 40).
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -80,29 +84,49 @@ fn layout(items: Vec<Element>) -> Element {
     Element::new("layout").child(it)
 }
 
-/// Der Test-Skin als Modell.
-pub fn skin() -> Skin {
-    let button = Element::new("control")
+/// Einzelbilder der Knöpfe: normal, Maus darüber, gedrückt, nicht verfügbar.
+pub const PLAY_LOOK: [[u8; 4]; 4] = [px(0, 160, 0), px(0, 200, 0), px(0, 100, 0), px(50, 50, 50)];
+
+/// Knopf `name` bei (x, 10), gebunden an die Aktion `action`.
+fn button(name: &str, x: i32, action: &str) -> Element {
+    Element::new("control")
         .attr("class", "Button")
-        .attr("name", "Play")
+        .attr("name", name)
         .child(
             Element::new("properties")
                 .child(
                     Element::new("property")
                         .attr("name", "PlaceInfo")
                         .attr("anchors", "1,1,0,0")
-                        .attr("margins", "30,10,0,0")
+                        .attr("margins", format!("{x},10,0,0"))
                         .attr("Size", "20,20"),
                 )
                 .child(prop("Skin", "Play"))
-                .child(prop("FramesPerState", "4")),
-        );
+                .child(prop("FramesPerState", "4"))
+                .child(
+                    Element::new("property").attr("name", "Bindings").child(
+                        Element::new("link")
+                            .attr("Source", action)
+                            .attr("SourcePin", "Action")
+                            .attr("TargetPin", "Action"),
+                    ),
+                ),
+        )
+}
+
+/// Der Test-Skin als Modell.
+pub fn skin() -> Skin {
     let mut top = item(
         "LayoutContainer",
         "Top",
         vec![prop("Alignment", "laTop"), prop("Texture", "Top")],
     );
-    top.children.push(Element::new("controls").child(button));
+    top.children.push(
+        Element::new("controls")
+            .child(button("Play", 30, "acPlayerPlayPause"))
+            .child(button("Exit", 60, "acMainExit"))
+            .child(button("Opt", 90, "acOptions")),
+    );
     let site = item(
         "LayoutDockSite",
         "Site",
@@ -135,9 +159,8 @@ pub fn skin() -> Skin {
             (10..20, 0..10) => [0, 0, 100, 128],
             _ => px(128, 128, 128),
         }));
-    s.resources.push(image("Play", 20, 20, 4, |k, _, _| {
-        [px(0, 160, 0), px(0, 200, 0), px(0, 100, 0), px(50, 50, 50)][k as usize]
-    }));
+    s.resources
+        .push(image("Play", 20, 20, 4, |k, _, _| PLAY_LOOK[k as usize]));
     s.resources
         .push(image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255)));
     for (name, d) in [

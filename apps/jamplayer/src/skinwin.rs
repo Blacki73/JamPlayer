@@ -1,18 +1,22 @@
 //! Skin-Oberfläche (Testversion T1/T2): Das Hauptformular `AIMPMainForm` eines Skins erscheint als
 //! randloses Fenster, mit angedockten Formularen wie bei `skin-render`. Mit einer Sitzung folgen
-//! die Provider live der Wiedergabe (T2, Takt 10 Hz, neu gezeichnet nur bei Änderung). Noch ohne
-//! Eingabe (T3).
+//! die Provider live der Wiedergabe (T2, Takt 10 Hz, neu gezeichnet nur bei Änderung). Maus-Eingabe
+//! (T3, `ui-behaviour.md`): Knöpfe und Schieberegler lösen über [`Commands`] Aktionen der Sitzung
+//! aus; freie Flächen verschieben das Fenster.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jam_core::PlayerState;
-use jam_render::window::{self, WindowContent};
+use jam_playlist::Repeat;
+use jam_render::window::{self, PointerButton, PointerEvent, Reaction, WindowContent};
 use jam_render::Surface;
 use jam_session::Session;
-use jam_skin_engine::{Form, PlayStatus, PlaybackState, TrackData};
+use jam_skin_engine::{
+    ActionHandler, Form, MouseButton, PlayStatus, PlaybackState, PointerResponse, TrackData,
+};
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Skin};
 
@@ -58,12 +62,129 @@ pub fn playback_state(session: &Session, sizes: &mut HashMap<PathBuf, u64>) -> P
             Some(session.playlists.get(id)?.name.clone())
         })
         .unwrap_or(d.playlist_name);
+    let mode = session.nav.mode();
     PlaybackState {
         status,
         position_ms: session.position().as_millis() as u64,
         track,
         volume: f64::from(session.player().volume()),
         playlist_name,
+        shuffle: mode.shuffle,
+        repeat: mode.repeat != Repeat::Off,
+        mute: false,
+    }
+}
+
+/// Aktionen, die JamPlayer an Knöpfen unterstützt (`skin-data-providers-katalog.md`).
+pub const ACTIONS: &[&str] = &[
+    "acPlayerPlay",
+    "acPlayerPause",
+    "acPlayerPlayPause",
+    "acPlayerStop",
+    "acPlayerNextTrack",
+    "acPlayerPrevTrack",
+    "acPlayerVolumeUp",
+    "acPlayerVolumeDown",
+    "acPlayerVolumeMute",
+    "acPlayerShuffle",
+    "acPlayerRepeat",
+    "acMainExit",
+    "acMainMinimize",
+];
+
+/// Schieberegler, die JamPlayer unterstützt: (Quelle, Pin).
+pub const SLIDERS: &[(&str, &str)] = &[("prvVolume", "Action"), ("prvPlayerState", "Action")];
+
+/// Lautstärkeschritt für `acPlayerVolumeUp`/`Down` (`[Player] VolumeInc=2`, `ui-behaviour.md`).
+pub const VOLUME_STEP: f64 = 0.02;
+
+/// Auftrag aus der Oberfläche an die Sitzung.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Aktion (Name aus [`ACTIONS`]).
+    Action(String),
+    /// Schieberegler (Quelle, Wert 0…1).
+    Slider(String, f64),
+}
+
+/// Warteschlange der Aufträge: Die Engine ruft die Aktions-Schnittstelle auf, das Fenster
+/// arbeitet die Aufträge danach mit der Sitzung ab (die Sitzung bleibt im Fenster-Thread).
+/// Unbekannte Aktionen werden ignoriert und je Name einmal gemeldet.
+#[derive(Debug, Default)]
+pub struct Commands {
+    queue: Mutex<Vec<Command>>,
+    unknown: Mutex<HashSet<String>>,
+}
+
+impl Commands {
+    fn push(&self, c: Command) {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+    }
+
+    /// Wartende Aufträge entnehmen.
+    pub fn take(&self) -> Vec<Command> {
+        std::mem::take(&mut *self.queue.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Bisher gemeldete unbekannte Aktionen.
+    #[cfg(test)]
+    pub fn unknown(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .unknown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn report_unknown(&self, what: String) {
+        let new = self
+            .unknown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(what.clone());
+        if new {
+            eprintln!("Hinweis: {what} wird noch nicht unterstützt (ignoriert)");
+        }
+    }
+}
+
+/// Aktions-Schnittstelle der Engine für ein Fenster.
+#[derive(Debug, Clone)]
+struct Handler(Arc<Commands>);
+
+impl ActionHandler for Handler {
+    fn execute(&self, name: &str) -> bool {
+        let name = name.trim();
+        match ACTIONS.iter().find(|a| a.eq_ignore_ascii_case(name)) {
+            Some(a) => {
+                self.0.push(Command::Action((*a).to_owned()));
+                true
+            }
+            None => {
+                self.0.report_unknown(format!("Aktion „{name}“"));
+                false
+            }
+        }
+    }
+
+    fn set_slider(&self, source: &str, pin: &str, value: f64) -> bool {
+        match SLIDERS.iter().find(|(s, p)| {
+            s.eq_ignore_ascii_case(source.trim()) && p.eq_ignore_ascii_case(pin.trim())
+        }) {
+            Some((s, _)) => {
+                self.0.push(Command::Slider((*s).to_owned(), value));
+                true
+            }
+            None => {
+                self.0
+                    .report_unknown(format!("Schieberegler „{source}.{pin}“"));
+                false
+            }
+        }
     }
 }
 
@@ -71,6 +192,8 @@ pub fn playback_state(session: &Session, sizes: &mut HashMap<PathBuf, u64>) -> P
 struct Live {
     session: Session,
     sizes: HashMap<PathBuf, u64>,
+    /// Lautstärke vor dem Stummschalten (`acPlayerVolumeMute`).
+    muted: Option<f32>,
 }
 
 /// Inhalt eines Formularfensters.
@@ -80,17 +203,22 @@ pub struct FormWindow {
     live: Option<Live>,
     /// Zuletzt angewandter Zustand.
     state: PlaybackState,
+    /// Aufträge aus Knöpfen und Schiebereglern.
+    commands: Arc<Commands>,
 }
 
 impl FormWindow {
     /// Lädt das Formular `name` aus einem (umgewandelten) Skin. `title` ist der Fenstertitel.
     pub fn load(skin: &Skin, name: &str, title: String) -> Result<Self, String> {
-        let form = Form::load(skin, name).map_err(|e| e.to_string())?;
+        let mut form = Form::load(skin, name).map_err(|e| e.to_string())?;
+        let commands = Arc::new(Commands::default());
+        form.set_action_handler(Arc::new(Handler(commands.clone())));
         Ok(FormWindow {
             form,
             title,
             live: None,
             state: PlaybackState::default(),
+            commands,
         })
     }
 
@@ -99,6 +227,7 @@ impl FormWindow {
         self.live = Some(Live {
             session,
             sizes: HashMap::new(),
+            muted: None,
         });
         self.update();
     }
@@ -132,8 +261,39 @@ impl FormWindow {
             return false;
         };
         live.session.poll();
-        let st = playback_state(&live.session, &mut live.sizes);
+        let mut st = playback_state(&live.session, &mut live.sizes);
+        if let Some(v) = live.muted {
+            st.mute = true;
+            st.volume = f64::from(v);
+        }
         self.set_state(st)
+    }
+
+    /// Formular (für Tests).
+    #[cfg(test)]
+    pub fn form(&self) -> &Form {
+        &self.form
+    }
+
+    /// Aufträge (für Tests).
+    #[cfg(test)]
+    pub fn commands(&self) -> &Commands {
+        &self.commands
+    }
+
+    /// Wartende Aufträge mit der Sitzung ausführen; Schließen/Minimieren in `r`.
+    fn run_commands(&mut self, r: &mut Reaction) {
+        for c in self.commands.take() {
+            match c {
+                Command::Action(a) if a == "acMainExit" => r.close = true,
+                Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
+                c => {
+                    if let Some(live) = self.live.as_mut() {
+                        live.run(&c);
+                    }
+                }
+            }
+        }
     }
 
     /// Hinweise der Engine beim Laden.
@@ -179,6 +339,102 @@ impl WindowContent for FormWindow {
 
     fn tick(&mut self) -> bool {
         self.update()
+    }
+
+    fn pointer(&mut self, event: PointerEvent) -> Reaction {
+        let button = |b| match b {
+            PointerButton::Left => MouseButton::Left,
+            PointerButton::Right => MouseButton::Right,
+            PointerButton::Middle => MouseButton::Middle,
+        };
+        let resp: PointerResponse = match event {
+            PointerEvent::Moved(x, y) => self.form.pointer_move(x, y),
+            PointerEvent::Pressed(x, y, b) => self.form.pointer_down(x, y, button(b)),
+            PointerEvent::Released(x, y, b) => self.form.pointer_up(x, y, button(b)),
+            PointerEvent::Left => self.form.pointer_leave(),
+            PointerEvent::Wheel(x, y, n) => self.form.wheel(x, y, n),
+        };
+        let mut r = Reaction {
+            redraw: resp.redraw,
+            start_drag: resp.window_drag_started,
+            move_by: resp.move_window,
+            ..Reaction::default()
+        };
+        if resp.acted {
+            self.run_commands(&mut r);
+            r.redraw |= self.update();
+        }
+        r
+    }
+}
+
+impl Live {
+    /// Ein Auftrag an die Sitzung.
+    fn run(&mut self, c: &Command) {
+        let s = &mut self.session;
+        match c {
+            Command::Action(a) => match a.as_str() {
+                "acPlayerPlay" => {
+                    s.play();
+                }
+                "acPlayerPause" => {
+                    if s.state() != PlayerState::Stopped {
+                        s.toggle_pause();
+                    }
+                }
+                "acPlayerPlayPause" => s.toggle_pause(),
+                "acPlayerStop" => s.stop(),
+                "acPlayerNextTrack" => {
+                    s.next_track();
+                }
+                "acPlayerPrevTrack" => {
+                    s.previous_track();
+                }
+                "acPlayerVolumeUp" | "acPlayerVolumeDown" => {
+                    let d = if a == "acPlayerVolumeUp" {
+                        VOLUME_STEP
+                    } else {
+                        -VOLUME_STEP
+                    };
+                    let v = f64::from(self.muted.take().unwrap_or(s.player().volume()));
+                    s.player().set_volume((v + d).clamp(0.0, 1.0) as f32);
+                }
+                "acPlayerVolumeMute" => match self.muted.take() {
+                    Some(v) => s.player().set_volume(v),
+                    None => {
+                        self.muted = Some(s.player().volume());
+                        s.player().set_volume(0.0);
+                    }
+                },
+                "acPlayerShuffle" => {
+                    let mut m = s.nav.mode();
+                    m.shuffle = !m.shuffle;
+                    s.nav.set_mode(m);
+                }
+                "acPlayerRepeat" => {
+                    // „Titelwiederholung umschalten“ (Katalog)
+                    let mut m = s.nav.mode();
+                    m.repeat = if m.repeat == Repeat::Off {
+                        Repeat::Track
+                    } else {
+                        Repeat::Off
+                    };
+                    s.nav.set_mode(m);
+                }
+                _ => {}
+            },
+            Command::Slider(src, v) if src == "prvVolume" => {
+                self.muted = None;
+                s.player().set_volume(v.clamp(0.0, 1.0) as f32);
+            }
+            Command::Slider(_, v) => {
+                // Wiedergabeposition: Anteil der Titeldauer
+                let dur = s.now_playing().and_then(|(_, i)| i.duration);
+                if let (Some(d), true) = (dur, s.state() != PlayerState::Stopped) {
+                    s.seek(d.mul_f64(v.clamp(0.0, 1.0)));
+                }
+            }
+        }
     }
 }
 
@@ -378,6 +634,85 @@ mod tests {
         // Pause
         win.session().unwrap().pause();
         wait(&mut win, &|s| s.status == PlayStatus::Paused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Maus (T3): Knopfbilder, Aktion an die Sitzung beim Loslassen, unbekannte Aktion
+    /// einmal gemeldet, Schließen, Verschieben auf freier Fläche.
+    #[test]
+    fn pointer_drives_session() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        use std::time::Instant;
+
+        let dir = std::env::temp_dir().join(format!("jam-t3-ptr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.wav");
+        wav(&a, 8000, 30, "Eins");
+        let (player, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
+        let mut session = Session::new(player, 1);
+        let id = session.playlists.create("Default");
+        session
+            .playlists
+            .get_mut(id)
+            .unwrap()
+            .add([jam_playlist::Entry::file(&a)])
+            .unwrap();
+        session.playlists.set_active(id).unwrap();
+
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        let size = testskin::SIZE;
+        let look = |win: &mut FormWindow, x: u32, y: u32| {
+            let f = win.frame(size).unwrap();
+            let p = f[(y * size.0 + x) as usize];
+            let c = testskin::PLAY_LOOK
+                .iter()
+                .position(|l| p == u32::from_le_bytes(*l));
+            c.unwrap_or_else(|| panic!("{p:08x}"))
+        };
+        assert_eq!(look(&mut win, 35, 15), 0);
+        assert!(win.pointer(PointerEvent::Moved(35, 15)).redraw);
+        assert_eq!(look(&mut win, 35, 15), 1);
+        win.pointer(PointerEvent::Pressed(35, 15, PointerButton::Left));
+        assert_eq!(look(&mut win, 35, 15), 2);
+        assert_eq!(win.state().status, PlayStatus::Stopped);
+        let r = win.pointer(PointerEvent::Released(35, 15, PointerButton::Left));
+        assert!(!r.close && r.redraw);
+        assert_eq!(look(&mut win, 35, 15), 1);
+        // Wiedergabe startet (Offline-Ausgabe)
+        let mut buf = vec![0f32; 400];
+        let start = Instant::now();
+        while win.state().status != PlayStatus::Playing {
+            assert!(start.elapsed().as_secs() < 30, "{:?}", win.state());
+            pipe.pull(&mut buf);
+            std::thread::sleep(Duration::from_millis(5));
+            win.tick();
+        }
+        // unbekannte Aktion: ignoriert, einmal gemeldet
+        for _ in 0..2 {
+            win.pointer(PointerEvent::Moved(95, 15));
+            win.pointer(PointerEvent::Pressed(95, 15, PointerButton::Left));
+            let r = win.pointer(PointerEvent::Released(95, 15, PointerButton::Left));
+            assert!(!r.close);
+        }
+        assert_eq!(win.commands().unknown(), ["Aktion „acOptions“"]);
+        assert!(win
+            .form()
+            .script_log()
+            .iter()
+            .any(|l| l.contains("acOptions")));
+        // freie Fläche: Fenster folgt der Maus
+        let r = win.pointer(PointerEvent::Pressed(5, 40, PointerButton::Left));
+        assert!(r.start_drag);
+        let r = win.pointer(PointerEvent::Moved(15, 45));
+        assert_eq!(r.move_by, Some((10, 5)));
+        win.pointer(PointerEvent::Released(15, 45, PointerButton::Left));
+        // Schließen
+        win.pointer(PointerEvent::Pressed(65, 15, PointerButton::Left));
+        let r = win.pointer(PointerEvent::Released(65, 15, PointerButton::Left));
+        assert!(r.close);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
