@@ -3109,3 +3109,9 @@ Tests (+8):
     Bildschirmfoto = Engine-Rahmen für Maus darüber/gedrückt/herausgezogen/außerhalb
     losgelassen, Fenster um (30, 20) verschoben, Klick auf Exit beendet mit 0.
   - Workspace 463, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T3 zusammengeführt (ad69591), Antwort 130
+  - testversion-t3 (5fce8a0) in testversion; Konflikt im Protokoll (beide Seiten behalten).
+    make ci grün, 463 Tests.
+  - Regressionsvergleich der Ruhebilder (11 Skins) nach SeekBar-Änderung: unverändert.
+  - Antwort 130: Positionsschritt 5 s je Raste (Profil SeekInc=5).
