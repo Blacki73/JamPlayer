@@ -2728,3 +2728,23 @@ Tests:      providers_v10.rs (+1): action_pins_bound_to_visibility.
               - acPlayerRadioCapture und acPlayableFileShowQTE: verborgen.
               - T.ActivePage: bleibt sichtbar.
             jam-skin-engine 217 Tests, Workspace 425. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4g: Schrift der Alphabet-Indexzelle ohne eingebettete Schriften · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl44 von c105f49 (skin-list-controls v0.11 §2.4/§3.3).
+Umgesetzt:
+  - form/lists.rs lstyle: Für AlphabeticIndexCellFont, …Hot und …Selected gilt
+    embedded_fonts = false. Das wirkt auf das Maß (Zellenhöhe, Zellenbreite, Indexhöhe) und
+    auf das Zeichnen des `*`. Andere Listen-Schriften (Zeilen, Spaltenköpfe) nutzen weiter
+    eingebettete Schriften.
+Abweichung: Der Auftrag nennt für Height 13 Liberation Sans ppem 11, h 12 und Zelle 41×18.
+  Nach skin-text §4 ergibt Height 13 aber ppem 12, h 14, Zelle 45×20 und Index 42 (wie WMP8
+  `Segoe UI` 13 → ppem 12). Die M5-Maße 41×18 und Index 40 entstehen bei Height 12. Der Test
+  prüft beide Fälle, siehe Rückfrage 122.
+Angepasste Tests: keine.
+Rückfragen: 122 (ppem 11 vs. 12 für Segoe UI 13).
+Tests:      text.rs (+1): index_cell_font_ignores_embedded_fonts.
+              - Aufbau: eingebettete synthetische „Segoe UI“; Zellentextur B 0,2,0,2,
+                Index-Textur B 2,2,2,10, Abstand 5.
+              - Height 12: Zelle 41×18 bei (2,2), Index 40, `*` mit ppem 11 in der Zelle.
+              - Height 13: Zelle 45×20, Index 42, ppem 12.
+            jam-skin-engine 218 Tests, Workspace 426. make ci grün.

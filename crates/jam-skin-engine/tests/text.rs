@@ -2643,3 +2643,143 @@ fn search_edit_ignores_embedded_fonts() {
     assert_eq!(txt, "Qui\u{2026}");
     assert!(l.measure <= 45);
 }
+
+/// Bild mit einfarbigen Einzelbildern fw × fh nebeneinander (Pixel BGRA) und Content Offsets
+/// `b` (links, oben, rechts, unten).
+fn color_frames(name: &str, fw: u32, fh: u32, colors: &[[u8; 4]], b: [i32; 4]) -> Resource {
+    let n = colors.len() as u32;
+    let mut data = Vec::new();
+    for _ in 0..fh {
+        for x in 0..fw * n {
+            data.extend_from_slice(&colors[(x / fw) as usize]);
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: fw * n,
+            height: fh,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: n,
+            content_offsets: ContentOffsets {
+                left: b[0],
+                top: b[1],
+                right: b[2],
+                bottom: b[3],
+            },
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// Baum mit Alphabet-Index: Zellen- und Zeilenschrift `Segoe UI` mit Height `height`
+/// (synthetisch eingebettet), Zellentextur B oben/unten 2/2, Index-Textur B 2,2,2,10, Abstand 5.
+fn index_tree(height: &str) -> (Form, Surface) {
+    let segoe = [
+        ("Name", "Segoe UI"),
+        ("Height", height),
+        ("Color", "-16777216"),
+    ];
+    let mut p = Element::new("properties").child(
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", "0,0,0,0")
+            .attr("Size", "160,200"),
+    );
+    p.children.extend([
+        prop("Borders", ""),
+        font("Font", &segoe, vec![]),
+        nested(
+            "Style",
+            vec![
+                nested("RowColor1", vec![prop("Value", "4291348680")]), // 0xFFC8C8C8
+                nested("RowColor2", vec![prop("Value", "4291348680")]),
+                font("AlphabeticIndexCellFont", &segoe, vec![]),
+                font("AlphabeticIndexCellFontSelected", &segoe, vec![]),
+                prop("AlphabeticIndexIndentBetweenCells", "5"),
+                prop("AlphabeticIndex", "ix"),
+                prop("AlphabeticIndexCell", "ce"),
+            ],
+        ),
+    ]);
+    let tree = Element::new("control")
+        .attr("link", "MLGroupingTree")
+        .attr("name", "G")
+        .child(p);
+    let s = skin(
+        form_doc(vec![tree]),
+        vec![],
+        vec![
+            font_resource("segoeui.ttf", "Segoe UI"),
+            color_frames("ix", 4, 4, &[IX_GRAY], [2, 2, 2, 10]),
+            color_frames(
+                "ce",
+                4,
+                4,
+                &[[0, 0, 255, 255], [0, 255, 0, 255], IX_BLUE],
+                [0, 2, 0, 2],
+            ),
+        ],
+    );
+    load(&s, (160, 200))
+}
+
+const IX_GRAY: [u8; 4] = [128, 128, 128, 255];
+const IX_BLUE: [u8; 4] = [255, 0, 0, 255];
+
+/// Prüft Zelle (w × h bei (2, 2)), Indexhöhe `ih` und ppem des `*`.
+fn check_index(f: &Form, sf: &Surface, w: i32, h: i32, ih: i32, ppem: u32) {
+    let wx = (0..160).filter(|&x| pixel(sf, x, 3) == IX_BLUE).count() as i32;
+    let hy = (0..200).filter(|&y| pixel(sf, 3, y) == IX_BLUE).count() as i32;
+    assert_eq!((wx, hy), (w, h), "Zelle");
+    assert_eq!(pixel(sf, 2, 2), IX_BLUE);
+    assert_eq!(pixel(sf, 1 + w, 1 + h), IX_BLUE);
+    assert_eq!(pixel(sf, 2 + w, 5), IX_GRAY);
+    assert_eq!(pixel(sf, 100, ih - 1), IX_GRAY);
+    assert_eq!(pixel(sf, 100, ih), [200, 200, 200, 255]);
+    let star = f.texts().into_iter().find(|t| t.text == "*").unwrap();
+    assert_eq!(star.layout.ppem, ppem);
+    let ink = star.layout.ink().unwrap();
+    assert!(Rect::new(2, 2, w, h).contains(ink.x, ink.y), "{ink:?}");
+}
+
+/// `skin-list-controls.md` v0.11 §2.4/§3.3: Die Schriften der Alphabet-Indexzelle finden keine
+/// eingebetteten Schriften; `Segoe UI` (synthetisch eingebettet) wird zu Liberation Sans.
+/// Zelle = h + 2 + 2 + 2, Breite 2 · Zelle + 5, bei (+2, +2); Index = 2 + Zelle + 10 + 10.
+/// - Height 12 → ppem 11, h 12 → Zelle 41×18, Index 40 (Maße des M5-Falls);
+/// - Height 13 → ppem 12 nach `skin-text.md` §4 (wie WMP8 `Segoe UI` 13), h 14 → Zelle 45×20,
+///   Index 42 (v0.11 nennt für 13 ppem 11; Rückfrage 122).
+///
+/// Gegenprobe eingebettet wäre Height 13 → ppem 13 (synthetisch: win 800 + 200, upem 1000).
+#[test]
+fn index_cell_font_ignores_embedded_fonts() {
+    if !fonts_present(&[LIBERATION]) {
+        return;
+    }
+    let (f, sf) = index_tree("12");
+    check_index(&f, &sf, 41, 18, 40, 11);
+    let (f, sf) = index_tree("13");
+    check_index(&f, &sf, 45, 20, 42, 12);
+}

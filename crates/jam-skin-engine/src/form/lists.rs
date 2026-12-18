@@ -124,7 +124,17 @@ impl Form {
             .lprop(i, name)
             .map(|e| self.resources.resolve_list_font(e))
             .unwrap_or_default();
-        self.make_style(&f, h, v)
+        let mut st = self.make_style(&f, h, v);
+        // Schriften der Indexzelle (`AlphabeticIndexCellFont`, `…Hot`, `…Selected`): Suche
+        // ohne eingebettete Schriften, für Maß und Zeichnen (`skin-list-controls.md` v0.11
+        // §2.4/§3.3)
+        if name
+            .to_ascii_lowercase()
+            .starts_with("alphabeticindexcellfont")
+        {
+            st.embedded_fonts = false;
+        }
+        st
     }
 
     /// Eigenschaft `name` unter `Resources` (Playlist, §3.5).

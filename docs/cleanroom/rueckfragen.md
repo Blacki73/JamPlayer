@@ -658,3 +658,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 121 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-list-controls.md` v0.11 §3.3 (2026-12-18, Phase 5 Schritt 4g)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 122 | 2026-12-18 | `skin-list-controls.md` v0.11 §3.3 (M5-Fall) und `skin-text.md` §4 v0.9 | v0.11 erklärt die M5-Zelle 41×18 mit „`Segoe UI` 13 → Liberation Sans ppem 11, h 12“. Nach `skin-text.md` §4 (positive Höhe: em = 13 · 2048 / (1854 + 434) = 11,64, ppem gerundet) ergibt Height 13 aber ppem 12 und h 14 (Auf- 11 + Abstieg 3). Dazu passt auch die WMP8-Beobachtung `Segoe UI` 13 → ppem 12 (§2.2). Die Zelle wäre damit 45×20 und der Index 42 hoch. ppem 11 und h 12 ergeben sich bei Height 12 (em 10,74) oder −11. Welche Höhe hat die Indexschrift in M5 tatsächlich (nach Auflösung von `Skin.Fonts.…`), oder gilt für die Indexzelle eine andere Rundung? | §4 bleibt unverändert: Height 13 → ppem 12, Zelle 45×20. Der Test prüft beide Fälle: Height 12 ergibt die M5-Maße 41×18 bei ppem 11, Height 13 ergibt 45×20 bei ppem 12. |
