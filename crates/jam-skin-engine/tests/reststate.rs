@@ -259,3 +259,23 @@ fn pin_source_is_replaceable() {
         .iter()
         .any(|w| w.contains("prvPlayerState.State")));
 }
+
+/// v0.13 §10: `prvPlayingFileInfo.WaveformEnabled` ruht auf 1 (Wellenform-Navigator an).
+/// Wie in den Daten mit führendem Leerzeichen im Ausdruck.
+#[test]
+fn waveform_enabled_rests_at_one() {
+    let mut f = form(vec![
+        bound("Waveform", "prvPlayingFileInfo", "WaveformEnabled", ""),
+        bound(
+            "Classic",
+            "prvPlayingFileInfo",
+            "WaveformEnabled",
+            " NOT Value",
+        ),
+    ]);
+    assert!(visible(&f, "Waveform"));
+    assert!(!visible(&f, "Classic"));
+    assert!(!f.warnings().iter().any(|w| w.contains("WaveformEnabled")));
+    f.layout((20, 20));
+    assert!(visible(&f, "Waveform") && !visible(&f, "Classic"));
+}
