@@ -23,6 +23,10 @@
 //! `playlist`). Metadaten und technische Daten des laufenden Titels werden aus der Datei gelesen
 //! (jam-audio, RIFF-INFO über jam-tags).
 //!
+//! `--time <s>` setzt die Phase der Laufschriften (`skin-displays.md` §4.3, Testversion T2b):
+//! Sekunden seit Titelbeginn (Dezimalzahl, z. B. `4.5`), Lage nach dem Bewegungsmodell. Ohne
+//! `--time` steht der Text in der Ruhelage (Halt nach dem Hereingleiten, Stift bei x = 6).
+//!
 //! Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt.
 
 use std::process::ExitCode;
@@ -36,7 +40,7 @@ use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Error};
 
 const USAGE: &str = "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png \
-                     [--dump-rects] [--no-text] [--state datei]";
+                     [--dump-rects] [--no-text] [--state datei] [--time s]";
 
 /// Zustandsdatei lesen, laufenden Titel aus der Datei lesen.
 fn load_state(path: &str) -> Result<PlaybackState, String> {
@@ -74,6 +78,7 @@ fn main() -> ExitCode {
     let mut dump = false;
     let mut no_text = false;
     let mut state = None;
+    let mut time_ms = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -89,6 +94,10 @@ fn main() -> ExitCode {
             "--state" => match it.next() {
                 Some(p) => state = Some(p.clone()),
                 None => return usage(),
+            },
+            "--time" => match it.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(t) if t >= 0.0 && t.is_finite() => time_ms = Some((t * 1000.0).round() as u64),
+                _ => return usage(),
             },
             "--no-text" => no_text = true,
             "-h" | "--help" => {
@@ -151,6 +160,7 @@ fn main() -> ExitCode {
             }
         }
     }
+    form.set_running_time(time_ms);
     let size = size.unwrap_or_else(|| form.initial_size());
     form.layout(size);
     // Skripte des Ruhezustands (Aufrufe, OutputDebugString, Laufzeitfehler)

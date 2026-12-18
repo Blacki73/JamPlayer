@@ -242,6 +242,16 @@ impl PlaybackState {
             r.set_builtin(src, "State", ExprValue::Int(i64::from(on)));
         }
         r.set_slider("prvPlayerState", "Action", self.fraction());
+        // Mausrad an der Position: 5 s je Raste (`SeekInc=5`, Antwort 130 b)
+        let dur_ms = cur.map_or(0, |t| t.duration_ms);
+        r.set_slider_step(
+            "prvPlayerState",
+            if dur_ms > 0 {
+                (5000.0 / dur_ms as f64).min(1.0)
+            } else {
+                0.0
+            },
+        );
         r.set_slider("prvVolume", "Action", self.volume.clamp(0.0, 1.0));
         r.set_display(
             "prvVolume",

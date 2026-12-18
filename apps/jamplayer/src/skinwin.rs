@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jam_core::PlayerState;
 use jam_playlist::Repeat;
@@ -83,6 +83,8 @@ pub const ACTIONS: &[&str] = &[
     "acPlayerStop",
     "acPlayerNextTrack",
     "acPlayerPrevTrack",
+    "acPlayerSeekForward",
+    "acPlayerSeekBackward",
     "acPlayerVolumeUp",
     "acPlayerVolumeDown",
     "acPlayerVolumeMute",
@@ -97,6 +99,12 @@ pub const SLIDERS: &[(&str, &str)] = &[("prvVolume", "Action"), ("prvPlayerState
 
 /// Lautstärkeschritt für `acPlayerVolumeUp`/`Down` (`[Player] VolumeInc=2`, `ui-behaviour.md`).
 pub const VOLUME_STEP: f64 = 0.02;
+
+/// Spulschritt für `acPlayerSeekForward`/`Backward` (`[Player] SeekInc=5`, Antwort 130 b).
+pub const SEEK_STEP: Duration = Duration::from_secs(5);
+
+/// Bildtakt, solange eine Laufschrift läuft (`skin-displays.md` §4.3: 20-ms-Schritte).
+pub const MARQUEE_TICK: Duration = Duration::from_millis(20);
 
 /// Auftrag aus der Oberfläche an die Sitzung.
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +213,9 @@ pub struct FormWindow {
     state: PlaybackState,
     /// Aufträge aus Knöpfen und Schiebereglern.
     commands: Arc<Commands>,
+    /// Beginn des laufenden Titels für die Laufschrift (`skin-displays.md` §4.3); `None` =
+    /// gestoppt.
+    marquee_start: Option<Instant>,
 }
 
 impl FormWindow {
@@ -219,6 +230,7 @@ impl FormWindow {
             live: None,
             state: PlaybackState::default(),
             commands,
+            marquee_start: None,
         })
     }
 
@@ -251,6 +263,14 @@ impl FormWindow {
             return false;
         }
         self.form.set_pin_source(Arc::new(state.pin_source()));
+        // Laufschrift beginnt mit jedem Titel und nach dem Stopp neu (§4.3 [UNBESTÄTIGT]);
+        // Pause hält sie nicht an
+        let key = |s: &PlaybackState| s.track.as_ref().map(|t| (t.path.clone(), t.index));
+        if state.status == PlayStatus::Stopped {
+            self.marquee_start = None;
+        } else if self.state.status == PlayStatus::Stopped || key(&self.state) != key(&state) {
+            self.marquee_start = Some(Instant::now());
+        }
         self.state = state;
         true
     }
@@ -334,11 +354,21 @@ impl WindowContent for FormWindow {
     }
 
     fn tick_interval(&self) -> Option<Duration> {
-        self.live.is_some().then_some(TICK)
+        if self.form.has_running_text() {
+            Some(MARQUEE_TICK)
+        } else {
+            self.live.is_some().then_some(TICK)
+        }
     }
 
     fn tick(&mut self) -> bool {
-        self.update()
+        let changed = self.update();
+        if self.form.has_running_text() {
+            let ms = self.marquee_start.map(|t| t.elapsed().as_millis() as u64);
+            self.form.set_running_time(ms);
+            return true;
+        }
+        changed
     }
 
     fn pointer(&mut self, event: PointerEvent) -> Reaction {
@@ -352,6 +382,7 @@ impl WindowContent for FormWindow {
             PointerEvent::Pressed(x, y, b) => self.form.pointer_down(x, y, button(b)),
             PointerEvent::Released(x, y, b) => self.form.pointer_up(x, y, button(b)),
             PointerEvent::Left => self.form.pointer_leave(),
+            PointerEvent::Cancel => self.form.pointer_cancel(),
             PointerEvent::Wheel(x, y, n) => self.form.wheel(x, y, n),
         };
         let mut r = Reaction {
@@ -389,6 +420,21 @@ impl Live {
                 }
                 "acPlayerPrevTrack" => {
                     s.previous_track();
+                }
+                "acPlayerSeekForward" | "acPlayerSeekBackward" => {
+                    if s.state() != PlayerState::Stopped {
+                        let pos = s.position();
+                        let to = if a == "acPlayerSeekForward" {
+                            let to = pos + SEEK_STEP;
+                            match s.now_playing().and_then(|(_, i)| i.duration) {
+                                Some(d) => to.min(d),
+                                None => to,
+                            }
+                        } else {
+                            pos.saturating_sub(SEEK_STEP)
+                        };
+                        s.seek(to);
+                    }
                 }
                 "acPlayerVolumeUp" | "acPlayerVolumeDown" => {
                     let d = if a == "acPlayerVolumeUp" {
@@ -714,5 +760,43 @@ mod tests {
         let r = win.pointer(PointerEvent::Released(65, 15, PointerButton::Left));
         assert!(r.close);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Laufschrift-Uhr (T2b, `skin-displays.md` §4.3): beginnt mit dem Titel, läuft in der
+    /// Pause weiter, beginnt beim Titelwechsel neu, gestoppt keine.
+    #[test]
+    fn marquee_clock_follows_track() {
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        assert!(win.marquee_start.is_none());
+        let track = |index| TrackData {
+            path: "/own/a.wav".into(),
+            duration_ms: 10_000,
+            index,
+            ..TrackData::default()
+        };
+        let playing = PlaybackState {
+            status: PlayStatus::Playing,
+            track: Some(track(1)),
+            ..PlaybackState::default()
+        };
+        win.set_state(playing.clone());
+        let t0 = win.marquee_start.unwrap();
+        win.set_state(PlaybackState {
+            status: PlayStatus::Paused,
+            position_ms: 500,
+            ..playing.clone()
+        });
+        assert_eq!(win.marquee_start, Some(t0));
+        std::thread::sleep(Duration::from_millis(2));
+        win.set_state(PlaybackState {
+            track: Some(track(2)),
+            ..playing.clone()
+        });
+        assert!(win.marquee_start.unwrap() > t0);
+        win.set_state(PlaybackState::default());
+        assert!(win.marquee_start.is_none());
+        // ohne Laufschrift im Skin: kein schneller Takt
+        assert_eq!(win.tick_interval(), None);
     }
 }

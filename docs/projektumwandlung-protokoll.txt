@@ -3115,3 +3115,52 @@ Tests (+8):
     make ci grün, 463 Tests.
   - Regressionsvergleich der Ruhebilder (11 Skins) nach SeekBar-Änderung: unverändert.
   - Antwort 130: Positionsschritt 5 s je Raste (Profil SeekInc=5).
+
+2026-12-18 · Testversion v0.2.0, Schritt T2b: Zeit-, Ziffern- und Laufschriftanzeigen · Rolle Implementierungs-Team
+Branch testversion-t2b (ab 559c4f3; skin-displays.md v0.1, ui-behaviour.md v0.2, Antwort 130).
+Umgesetzt:
+  - jam-skin-engine/form/displays.rs (neu):
+      - Ziffernbilder (§1): 13 Einzelbilder, Zellen bei X + k · (Bildbreite +
+        IndentBetweenDigits), von links nach rechts gezeichnet (rechte Zelle oben). Text
+        rechtsbündig mit Leerzeichen-Bild; Überlauf: ersten Digits − 1 Zeichen + `–`. Bilder
+        außerhalb der Textur zeichnen nichts.
+      - TimeDisplay (§2): ganze Sekunden, Form lang / kurz / kurz ohne Vorzeichen, die erste,
+        die passt; sonst Überlauf der kurzen Form (time_text, fit_cells).
+      - DigitsDisplay (§3): ganze Zahl; Digits = 1 wirkt als Zustandsbild.
+      - Wert am Pin DisplayValue: Quellen mit Expression, Anzeigewerte des Players als Zahl
+        (Rückfrage 131 b).
+      - RunningLine (§4): Text = Vorgabevorlage mit den Titeldaten (gestoppt leer). Skin Bild 0
+        unter dem Text, mit CoverFrame Bild 1 darüber; Text auf das Element beschnitten,
+        senkrecht mittig. Bewegungsmodell running_offset(ms, tw, Breite) als reine Funktion
+        (Hereingleiten 2 px / 20 ms ab −tw, 1 s Halt bei x = 6, Lauf 1 px / 20 ms,
+        P = max(tw + 64, Breite + 26)). Form::set_running_time (gilt auch für eingebettete
+        Formulare); ohne Zeit Ruhelage. Textausgabe (texts, --dump-rects) je sichtbare Kopie.
+  - skin-render: --time <s> (Sekunden seit Titelbeginn); ohne die Option Ruhelage.
+  - jamplayer/skinwin.rs: Laufschrift-Uhr ab Titelbeginn (Pause läuft weiter, Neubeginn bei
+    Titelwechsel und nach Stopp). Bildtakt 20 ms, solange eine sichtbare Laufschrift Text hat,
+    sonst 100 ms wie bisher. Neue Aktionen acPlayerSeekForward/Backward (±5 s).
+  - Antwort 130 b: Schritt je Raste aus den Profil-Vorgaben:
+      - Position 5 s (`SeekInc=5`; PlaybackState setzt den Anteil 5 s / Dauer);
+      - Lautstärke 2 %, Tempo/Geschwindigkeit 1 Einheit, sonst 0,02.
+      - Neue Tabelle der Bereiche und Vorgaben aus dem Katalog (reststate.rs).
+  - ui-behaviour.md v0.2:
+      - Escape (PointerEvent::Cancel, Form::pointer_cancel) bricht das Ziehen ab: Regler auf
+        den alten Wert, Knopf ohne Aktion, Verschieben endet.
+      - Rechtsklick auf einen Regler setzt PositionDefault (PinSource::slider_default), falls
+        festgelegt.
+Abweichungen: keine.
+Angepasste Tests: keine. TimeDisplay/DigitsDisplay/RunningLine wurden bisher als einfache
+  Textur gezeichnet (Bild 0 bzw. Ruhebild); keine bestehende Prüfung hing daran.
+Rückfragen: 131 (a–h).
+Tests (+12):
+  - engine tests/displays_v01.rs: 6 – Testfälle §6.1–§6.5:
+      - Tabelle §2 für 4–9 Zellen und vier Werte, aus dem Bild zurückgelesen;
+      - Ziffern 1411/44/80/State;
+      - IndentBetweenDigits ±2;
+      - Zustandsbild;
+      - Laufschrift: Text, gestoppt, Modell, Wiederholabstand; CoverFrame und erstes
+        Textpixel bei x 7.
+  - engine displays (Unit): 2 – Zellen und Überlauf, Bewegungsmodell.
+  - engine tests/input_t3.rs: 3 – Escape, Rechtsklick, Schritte je Raste.
+  - jamplayer skinwin: 1 – marquee_clock_follows_track.
+  - Workspace 475, make ci grün (inkl. test-gui).

@@ -59,6 +59,8 @@ pub enum PointerEvent {
     Released(i32, i32, PointerButton),
     /// Maus hat das Fenster verlassen
     Left,
+    /// Escape: Ziehen abbrechen (`ui-behaviour.md` v0.2 §2.3)
+    Cancel,
     /// Mausrad: Rasten (positiv = hoch)
     Wheel(i32, i32, f64),
 }
@@ -394,6 +396,14 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 self.pointer(el, PointerEvent::Moved(p.0, p.1));
             }
             WindowEvent::CursorLeft { .. } => self.pointer(el, PointerEvent::Left),
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && event.logical_key
+                        == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =>
+            {
+                self.drag = None;
+                self.pointer(el, PointerEvent::Cancel);
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 let b = match button {
                     winit::event::MouseButton::Left => PointerButton::Left,
