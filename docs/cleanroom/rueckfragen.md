@@ -676,3 +676,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 123 | Wie umgesetzt (light, Kanten am Raster, Strichstärke ungerundet); passt zu M5 (dritter Strich 176/83) [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-layout.md` v0.17 §7.15 (2026-12-18, Phase 5 Schritt 4i)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 124 | 2026-12-18 | `skin-layout.md` v0.17 §7.15 (`Rating`) | Was passiert, wenn die `Size`-Höhe von der Einzelbildhöhe abweicht? Werden die Sterne dann auf die Elementhöhe gestreckt oder in Originalgröße gezeichnet (und wo senkrecht)? Und gilt die Breite 5 × Einzelbildbreite auch bei angedocktem linkem und rechtem Anker (anchors `1,…,1,…`), wo §3 die Breite sonst aus den Rändern bestimmt? | Sterne auf die Elementhöhe gestreckt (wie andere Texturen), waagerecht in Einzelbildbreite. Die Breite 5 × Einzelbildbreite ersetzt nur die `Size`-Breite; bei beiden waagerechten Ankern gilt §3 unverändert (Breite aus den Rändern), die Sterne beginnen links. |

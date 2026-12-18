@@ -2764,3 +2764,22 @@ Tests:      text.rs (+1): uninstructed_font_snaps_vertically.
 (18/18 Texte), M5 0,77 % (28/34), GPM, WMP8, WMP12BetaX, SnowPie, EuphoriaLux, eigene FC-Skins 0 %.
 Verbleibende Textmeldungen in Gilly, WMP9, WMP11Beta sind Randeffekte des Hilfsskripts
 (Tintenrahmen inklusive Umgebung), keine sichtbaren Abweichungen.
+
+2026-12-18 · Phase 5 Schritt 4i: Element Rating im Ruhebild (5 Sterne) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl46 von 93874c3 (skin-layout v0.17 §7.15).
+Umgesetzt:
+  - form.rs layout_controls: Für ein Steuerelement der Klasse Rating mit lesbarer Textur
+    ersetzt 5 × Einzelbildbreite die Size-Breite. Platzierung nach §3 mit dieser Breite.
+  - form.rs paint_node/render_rating: Bei Mark = 0 (Ruhezustand) wird Einzelbild 0 fünfmal
+    nebeneinander gezeichnet, je um die Einzelbildbreite versetzt, auf Elementhöhe. Einfärbung
+    wie bei anderen Texturen.
+  - Bindings auf Mark werden noch nicht ausgewertet. Die Zuordnung der Einzelbilder 1–3 ist
+    [UNBESTÄTIGT].
+Angepasste Tests: keine.
+Rückfragen: 124 (Höhe ≠ Einzelbildhöhe, beide waagerechten Anker).
+Tests:      layout_v17.rs (neu, 1): rating_draws_five_stars.
+              - Aufbau: Elternobjekt 207 breit, anchors 0,1,0,0, margins 54,2,53,8,
+                Size 20,19, Textur 80×19 mit 4 Einzelbildern.
+              - Ergebnis: Element (54,2,100,19); Einzelbild 0 bei x 54, 74, 94, 114, 134;
+                daneben nichts.
+            jam-skin-engine 219 Tests, Workspace 427. make ci grün.

@@ -1981,7 +1981,11 @@ impl Form {
         let parent = self.nodes[i].rect;
         let controls = self.nodes[i].controls.clone();
         for c in controls {
-            let p = self.nodes[c].place.unwrap_or_default();
+            let mut p = self.nodes[c].place.unwrap_or_default();
+            // `Rating` (`skin-layout.md` v0.17 §7.15): Breite = 5 Einzelbilder der Textur
+            if let Some(fw) = self.rating_frame_width(c) {
+                p.size.0 = 5 * fw;
+            }
             let rel = p.place((parent.w, parent.h));
             let rect = Rect::new(parent.x + rel.x, parent.y + rel.y, rel.w, rel.h);
             self.nodes[c].rect = rect;
@@ -2109,7 +2113,9 @@ impl Form {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
         }
-        if let Some(tex) = self.texture_of(i) {
+        if let Some(fw) = self.rating_frame_width(i) {
+            self.render_rating(i, fw, s, clip);
+        } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
                 let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
                     button_frame(n, img.frame_count())
@@ -2150,6 +2156,44 @@ impl Form {
         // TextDisplay mit 2 Einzelbildern: keine Abdeckung mit Bild 2 (`skin-text.md` §6 laut
         // Hilfe) – AIMP zeigt laut `skin-data-providers.md` §10 v0.11 nur Bild 0
         // [Übergangslösung, Rückfrage 71]
+    }
+}
+
+impl Form {
+    /// Einzelbildbreite der Textur eines `Rating`-Steuerelements (`skin-layout.md` v0.17
+    /// §7.15); `None` für andere Objekte oder ohne Textur.
+    fn rating_frame_width(&self, i: usize) -> Option<i32> {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control || !n.class.eq_ignore_ascii_case("Rating") {
+            return None;
+        }
+        let tex = self.texture_of(i)?;
+        let r = self.image_named(&tex.image)?.frame_rect(0)?;
+        (r.width > 0).then_some(r.width as i32)
+    }
+
+    /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am
+    /// Element beginnend, Höhe des Elements [UNBESTÄTIGT: Einzelbilder 1–3].
+    fn render_rating(&self, i: usize, fw: i32, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let Some(tex) = self.texture_of(i) else {
+            return;
+        };
+        let Some(img) = self.image_named(&tex.image) else {
+            return;
+        };
+        let tinted;
+        let img = match self.tint_color(&tex) {
+            Some((mode, color)) => {
+                tinted = tint_image(img, mode, color);
+                &tinted
+            }
+            None => img,
+        };
+        for k in 0..5 {
+            let r = Rect::new(n.rect.x + k * fw, n.rect.y, fw, n.rect.h);
+            draw_skin_image(s, img, 0, r, clip);
+        }
     }
 }
 
