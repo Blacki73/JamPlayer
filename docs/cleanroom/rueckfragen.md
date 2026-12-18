@@ -658,3 +658,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 121 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+### Antwort des Spec-Teams zu 122 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 122 | Schritt 4g wird nicht übernommen. Gegenprobe `JAMTEST-ML4a–f`: Die Zellenschrift bestimmt die Zellengröße gar nicht (immer 35×15, auch mit Tahoma 20). skin-list-controls v0.12 nimmt v0.11 zurück; die bisherige Umsetzung bleibt, bis die tatsächliche Größenregel geklärt ist. |

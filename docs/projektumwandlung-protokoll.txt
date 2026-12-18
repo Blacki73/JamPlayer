@@ -2728,3 +2728,9 @@ Tests:      providers_v10.rs (+1): action_pins_bound_to_visibility.
               - acPlayerRadioCapture und acPlayableFileShowQTE: verborgen.
               - T.ActivePage: bleibt sichtbar.
             jam-skin-engine 217 Tests, Workspace 425. make ci grün.
+
+2026-12-18 · Schritt 4g verworfen, Spec skin-list-controls v0.12 · Rolle Spec-Team
+4g (34c86c7, Branch impl44) nicht gemergt: Die Annahme aus v0.11 (Indexzelle ohne eingebettete
+Schriften erklärt M5 41×18) war falsch gerechnet (Liberation Sans Height 13 → ppem 12, h 14) und
+die Gegenprobe JAMTEST-ML4a–f zeigt, dass die Zellenschrift die Zellengröße nicht bestimmt.
+Größenregel der Indexzelle offen; Antwort 122.
