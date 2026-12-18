@@ -1,5 +1,6 @@
-//! JamPlayer – Audioplayer. Mit `--skin` erscheint das Hauptformular eines Skins als Fenster
-//! (Testversion T1, noch ohne Wiedergabe); sonst Terminal-Oberfläche bzw. Zeilenmodus.
+//! JamPlayer – Audioplayer. Standard ist die Skin-Oberfläche (Hauptformular eines Skins als
+//! Fenster, Testversion T5: Skinwahl, Sitzung, Drag & Drop); mit `--tui` Terminal-Oberfläche,
+//! mit `--line` Zeilenmodus.
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
@@ -10,6 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 mod skinwin;
+mod start;
 #[cfg(test)]
 mod testskin;
 mod tui;
@@ -25,10 +27,14 @@ const HELP: &str = "\
 JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
 
 Aufruf:
-  jamplayer [OPTIONEN] EINGABE...
-  jamplayer [OPTIONEN]            letzte Sitzung fortsetzen (Wiedergabe mit Gerät)
-  jamplayer --skin DATEI [EINGABE...]  Hauptfenster eines Skins zeigen; mit Eingaben spielt der
-                                  erste Titel (Testversion, noch ohne Bedienung)
+  jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
+                                          ersten Titel, ohne: letzte Sitzung (gestoppt)
+  jamplayer --tui [OPTIONEN] [EINGABE...] Terminal-Oberfläche (ohne Eingaben: letzte Sitzung)
+  jamplayer --line [OPTIONEN] [EINGABE...] Zeilenmodus
+
+Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
+$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). Dateien und Ordner
+lassen sich auf das Fenster ziehen (an die Playlist angehängt).
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -60,10 +66,9 @@ Optionen:
   --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
   --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
   --no-session         Sitzung weder laden noch speichern
-  --skin DATEI         Skin (.acs5/.acs4/.acs3) als Fenster zeigen; Schließen beendet.
-                       Mit Eingaben: Wiedergabe ab dem ersten Titel, Anzeigen laufen mit.
-                       Noch ohne Bedienung per Maus (Testversion T2)
-  --tui                Terminal-Oberfläche erzwingen (auch mit --skin)
+  --skin DATEI         Skin (.acs5/.acs4/.acs3) für das Fenster; Schließen beendet und
+                       speichert die Sitzung (mit dem Skin)
+  --tui                Terminal-Oberfläche statt Skin-Fenster
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
@@ -323,21 +328,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if let (Some(skin), false) = (&args.skin, args.tui) {
-        // Mit Dateien: Sitzung und Wiedergabe des ersten Titels (vorläufig bis T3/T5; die
-        // Sitzung wird noch nicht gespeichert). Ohne Dateien kein Audiogerät nötig.
-        let session = if args.files.is_empty() {
-            None
-        } else {
-            match skin_session(&args) {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    eprintln!("Fehler: {e}");
-                    return ExitCode::FAILURE;
-                }
-            }
-        };
-        return match skinwin::run(skin, session) {
+    // Standard: Skin-Oberfläche (T5)
+    if !args.tui && !args.line && args.render.is_none() && !args.list_devices && !args.list_presets
+    {
+        return match run_skin(&args) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("Fehler: {e}");
@@ -438,18 +432,76 @@ fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), S
     Ok((session, id))
 }
 
-/// Sitzung für `--skin` mit Dateien: Playlist `Default` (Name wie im Ruhezustand,
-/// `skin-data-providers.md` §10), Wiedergabe des ersten Titels.
-fn skin_session(args: &Args) -> Result<Session, String> {
-    let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
-    let (mut session, id) = build_session(args, player)?;
-    if let Ok(list) = session.playlists.get_mut(id) {
-        list.name = "Default".into();
+/// Skin-Oberfläche: Skinwahl, Sitzung aus Eingaben bzw. gespeicherter Sitzung, Fenster,
+/// Speichern beim Beenden (T5).
+fn run_skin(args: &Args) -> Result<(), String> {
+    let saved = match &args.session_file {
+        Some(p) => match jam_session::state::SessionState::load(p) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Warnung: Sitzung nicht geladen ({}): {e}", p.display());
+                None
+            }
+        },
+        None => None,
+    };
+    let dir = start::skins_dir();
+    let skin = start::choose_skin(
+        args.skin.as_deref(),
+        saved.as_ref().and_then(|s| s.skin.as_deref()),
+        dir.as_deref(),
+    )?;
+    let mut entries = Vec::new();
+    if !args.files.is_empty() {
+        let c = collect(&args.files, args.codepage);
+        for (p, e) in &c.errors {
+            eprintln!("✗ {}: {e}", p.display());
+        }
+        if c.entries.is_empty() {
+            return Err("keine abspielbaren Einträge gefunden".into());
+        }
+        entries = c.entries;
     }
-    if !session.play() {
-        return Err("nichts abspielbar".into());
+    let device = args.device.clone();
+    let mode = args.mode;
+    let dsp = args.given.dsp.then_some(args.dsp);
+    let playback = args.given.playback.then_some(args.playback);
+    let player = move || -> Result<Player, String> {
+        let p = Player::open_device(device.as_deref()).map_err(|e| e.to_string())?;
+        if let Some(d) = dsp {
+            p.set_dsp(d);
+        }
+        if let Some(pb) = playback {
+            p.set_playback(pb);
+        }
+        Ok(p)
+    };
+    let overrides = start::Overrides {
+        volume: args.given.volume.then_some(args.volume),
+    };
+    let session = start::start_session(entries, saved.as_ref(), overrides, player.clone(), seed())?;
+    let session = session.map(|mut s| {
+        if !args.files.is_empty() {
+            s.nav.set_mode(mode);
+        }
+        s
+    });
+    // Drag & Drop ohne Sitzung: Gerät erst dann öffnen
+    let opener: skinwin::SessionOpener = Box::new(move || {
+        let p = player()?;
+        if let Some(v) = overrides.volume {
+            p.set_volume(v);
+        }
+        Ok(Session::new(p, seed()))
+    });
+    let session = skinwin::run(&skin, session, Some(opener))?;
+    if let Some(path) = &args.session_file {
+        let st = start::state_to_save(session.as_ref(), saved, &skin);
+        if let Err(e) = st.save(path) {
+            eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display());
+        }
     }
-    Ok(session)
+    Ok(())
 }
 
 fn seed() -> u64 {
@@ -556,7 +608,13 @@ fn run_play(args: &Args) -> Result<(), String> {
         play_loop(&mut session, list_id)
     };
     if let Some(path) = &args.session_file {
-        match session.snapshot().save(path) {
+        // den Skin der Skin-Oberfläche behalten (T5)
+        let mut st = session.snapshot();
+        st.skin = jam_session::state::SessionState::load(path)
+            .ok()
+            .flatten()
+            .and_then(|s| s.skin);
+        match st.save(path) {
             Ok(()) => println!("Sitzung gespeichert: {}", path.display()),
             Err(e) => eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display()),
         }

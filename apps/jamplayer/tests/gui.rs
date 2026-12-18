@@ -166,6 +166,7 @@ fn window_shows_frame_and_closes() {
     let path = std::env::temp_dir().join(format!("jamplayer-gui-{}.acs5", std::process::id()));
     std::fs::write(&path, &file).unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--no-session")
         .arg("--skin")
         .arg(&path)
         .spawn()
@@ -296,6 +297,7 @@ fn click_changes_frame_and_runs_action() {
     let path = std::env::temp_dir().join(format!("jamplayer-gui-t3-{}.acs5", std::process::id()));
     std::fs::write(&path, &file).unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--no-session")
         .arg("--skin")
         .arg(&path)
         .spawn()

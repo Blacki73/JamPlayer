@@ -280,8 +280,34 @@ struct Live {
     muted: Option<f32>,
 }
 
+/// Öffnet bei Bedarf eine Sitzung (Audiogerät), z. B. beim ersten Drag & Drop (T5).
+pub type SessionOpener = Box<dyn FnMut() -> Result<Session, String>>;
+
+/// Hängt Einträge an die angezeigte Playlist an; ohne Playlist entsteht `Default` (aktiv).
+/// Liefert die Anzahl der neuen Einträge. Die Wiedergabe ändert sich nicht [Festlegung T5,
+/// Rückfrage 135].
+pub fn append_entries(session: &mut Session, entries: Vec<jam_playlist::Entry>) -> usize {
+    if entries.is_empty() {
+        return 0;
+    }
+    let id = match shown_playlist(session) {
+        Some(id) => id,
+        None => {
+            let id = session.playlists.create("Default");
+            let _ = session.playlists.set_active(id);
+            id
+        }
+    };
+    match session.playlists.get_mut(id) {
+        Ok(list) => list.add(entries).map_or(0, |ids| ids.len()),
+        Err(_) => 0,
+    }
+}
+
 /// Inhalt eines Formularfensters.
 pub struct FormWindow {
+    /// Öffnet eine Sitzung, wenn noch keine verbunden ist (Drag & Drop).
+    opener: Option<SessionOpener>,
     form: Form,
     title: String,
     live: Option<Live>,
@@ -301,6 +327,7 @@ impl FormWindow {
         let commands = Arc::new(Commands::default());
         form.set_action_handler(Arc::new(Handler(commands.clone())));
         Ok(FormWindow {
+            opener: None,
             form,
             title,
             live: None,
@@ -318,6 +345,47 @@ impl FormWindow {
             muted: None,
         });
         self.update();
+    }
+
+    /// Legt fest, wie beim ersten Drag & Drop ohne Sitzung eine Sitzung entsteht.
+    pub fn set_opener(&mut self, opener: SessionOpener) {
+        self.opener = Some(opener);
+    }
+
+    /// Gibt die Sitzung zurück (beim Beenden, zum Speichern).
+    pub fn into_session(self) -> Option<Session> {
+        self.live.map(|l| l.session)
+    }
+
+    /// Dateien/Ordner an die Playlist anhängen (Drag & Drop, T5): Ordner rekursiv, natürlich
+    /// sortiert; ohne Sitzung wird eine geöffnet. Liefert die Anzahl der neuen Einträge.
+    pub fn add_paths(&mut self, paths: &[PathBuf]) -> usize {
+        let c = jam_session::collect::collect(paths, jam_playlist::text::DEFAULT_FALLBACK);
+        for (p, e) in &c.errors {
+            eprintln!("✗ {}: {e}", p.display());
+        }
+        if c.entries.is_empty() {
+            return 0;
+        }
+        if self.live.is_none() {
+            let Some(open) = self.opener.as_mut() else {
+                eprintln!("Fehler: keine Sitzung für Drag & Drop");
+                return 0;
+            };
+            match open() {
+                Ok(s) => self.attach(s),
+                Err(e) => {
+                    eprintln!("Fehler: {e}");
+                    return 0;
+                }
+            }
+        }
+        let Some(live) = self.live.as_mut() else {
+            return 0;
+        };
+        let n = append_entries(&mut live.session, c.entries);
+        self.update();
+        n
     }
 
     /// Sitzung (falls verbunden).
@@ -474,6 +542,14 @@ impl WindowContent for FormWindow {
         }
         r
     }
+
+    fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
+        let n = self.add_paths(&paths);
+        Reaction {
+            redraw: n > 0,
+            ..Reaction::default()
+        }
+    }
 }
 
 impl Live {
@@ -495,7 +571,12 @@ impl Live {
             }
             Command::Action(a) => match a.as_str() {
                 "acPlayerPlay" => {
-                    s.play();
+                    // nach dem Wiederherstellen ab der gespeicherten Position (T5)
+                    if s.state() == PlayerState::Stopped && !s.resume_position().is_zero() {
+                        s.resume();
+                    } else {
+                        s.play();
+                    }
                 }
                 "acPlayerPause" => {
                     if s.state() != PlayerState::Stopped {
@@ -575,7 +656,13 @@ impl Live {
 
 /// `jamplayer --skin <datei>`: Fenster öffnen, bis es geschlossen wird. Mit `session` folgen
 /// die Anzeigen der Wiedergabe.
-pub fn run(path: &Path, session: Option<Session>) -> Result<(), String> {
+/// Zeigt das Hauptformular des Skins `path`, bis das Fenster geschlossen wird; liefert die
+/// Sitzung zurück (zum Speichern).
+pub fn run(
+    path: &Path,
+    session: Option<Session>,
+    opener: Option<SessionOpener>,
+) -> Result<Option<Session>, String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (skin, warnings) = load_skin(&data).map_err(|e| format!("{}: {e}", path.display()))?;
     for w in warnings {
@@ -599,11 +686,56 @@ pub fn run(path: &Path, session: Option<Session>) -> Result<(), String> {
     if let Some(s) = session {
         content.attach(s);
     }
-    window::run(content).map_err(|e| e.to_string())
+    if let Some(o) = opener {
+        content.set_opener(o);
+    }
+    let content = window::run(content).map_err(|e| e.to_string())?;
+    Ok(content.into_session())
+}
+
+#[cfg(test)]
+pub mod tests_support {
+    /// PCM-WAV (16 Bit, Stille) mit RIFF-INFO-Titel hinter den Audiodaten.
+    pub fn wav(path: &std::path::Path, rate: u32, secs_tenths: u32, title: &str) {
+        let chunk = |id: &[u8; 4], data: &[u8]| {
+            let mut v = id.to_vec();
+            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            v.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                v.push(0);
+            }
+            v
+        };
+        let mut fmt = Vec::new();
+        for v in [1u16, 1] {
+            fmt.extend_from_slice(&v.to_le_bytes());
+        }
+        fmt.extend_from_slice(&rate.to_le_bytes());
+        fmt.extend_from_slice(&(rate * 2).to_le_bytes());
+        fmt.extend_from_slice(&2u16.to_le_bytes());
+        fmt.extend_from_slice(&16u16.to_le_bytes());
+        let data = vec![0u8; (rate * 2 * secs_tenths / 10) as usize];
+        let mut t = title.as_bytes().to_vec();
+        t.push(0);
+        let mut list = b"INFO".to_vec();
+        list.extend(chunk(b"INAM", &t));
+        let body = [
+            chunk(b"fmt ", &fmt),
+            chunk(b"data", &data),
+            chunk(b"LIST", &list),
+        ]
+        .concat();
+        let mut f = b"RIFF".to_vec();
+        f.extend_from_slice(&((body.len() + 4) as u32).to_le_bytes());
+        f.extend_from_slice(b"WAVE");
+        f.extend_from_slice(&body);
+        std::fs::write(path, f).unwrap();
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::tests_support::wav;
     use super::*;
     use crate::testskin;
     use jam_render::decode_png;
@@ -664,42 +796,6 @@ mod tests {
             window::clamp_size((10, 10), min, win.max_size()),
             (min.0.max(1), min.1.max(1))
         );
-    }
-    /// PCM-WAV (16 Bit, Stille) mit RIFF-INFO-Titel hinter den Audiodaten.
-    fn wav(path: &std::path::Path, rate: u32, secs_tenths: u32, title: &str) {
-        let chunk = |id: &[u8; 4], data: &[u8]| {
-            let mut v = id.to_vec();
-            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            v.extend_from_slice(data);
-            if data.len() % 2 == 1 {
-                v.push(0);
-            }
-            v
-        };
-        let mut fmt = Vec::new();
-        for v in [1u16, 1] {
-            fmt.extend_from_slice(&v.to_le_bytes());
-        }
-        fmt.extend_from_slice(&rate.to_le_bytes());
-        fmt.extend_from_slice(&(rate * 2).to_le_bytes());
-        fmt.extend_from_slice(&2u16.to_le_bytes());
-        fmt.extend_from_slice(&16u16.to_le_bytes());
-        let data = vec![0u8; (rate * 2 * secs_tenths / 10) as usize];
-        let mut t = title.as_bytes().to_vec();
-        t.push(0);
-        let mut list = b"INFO".to_vec();
-        list.extend(chunk(b"INAM", &t));
-        let body = [
-            chunk(b"fmt ", &fmt),
-            chunk(b"data", &data),
-            chunk(b"LIST", &list),
-        ]
-        .concat();
-        let mut f = b"RIFF".to_vec();
-        f.extend_from_slice(&((body.len() + 4) as u32).to_le_bytes());
-        f.extend_from_slice(b"WAVE");
-        f.extend_from_slice(&body);
-        std::fs::write(path, f).unwrap();
     }
 
     /// Live-Provider: Die Sitzung spielt zwei Titel nacheinander (Offline-Ausgabe), das
@@ -905,5 +1001,70 @@ mod tests {
         assert!(win.marquee_start.is_none());
         // ohne Laufschrift im Skin: kein schneller Takt
         assert_eq!(win.tick_interval(), None);
+    }
+
+    /// Drag & Drop (T5): ohne Sitzung wird eine geöffnet, Ordner rekursiv (natürlich sortiert)
+    /// an die Playlist `Default` angehängt; weitere Ablagen hängen an; die Wiedergabe startet
+    /// nicht; unbrauchbare Pfade ändern nichts.
+    #[test]
+    fn drop_appends_to_playlist() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+
+        let dir = std::env::temp_dir().join(format!("jam-t5-dnd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("alben/x")).unwrap();
+        wav(&dir.join("alben/x/2.wav"), 8000, 5, "Zwei");
+        wav(&dir.join("alben/x/10.wav"), 8000, 5, "Zehn");
+        wav(&dir.join("alben/1.wav"), 8000, 5, "Eins");
+        wav(&dir.join("lose.wav"), 8000, 5, "Lose");
+        std::fs::write(dir.join("text.txt"), b"kein Audio").unwrap();
+
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        let opened = std::rc::Rc::new(std::cell::Cell::new(0));
+        let o = opened.clone();
+        win.set_opener(Box::new(move || {
+            o.set(o.get() + 1);
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            std::mem::forget(pipe);
+            Ok(Session::new(p, 1))
+        }));
+        // nichts Brauchbares: keine Sitzung
+        let r = win.dropped(vec![dir.join("fehlt.wav")]);
+        assert!(!r.redraw);
+        assert_eq!(opened.get(), 0);
+        assert!(win.session().is_none());
+        // Ordner
+        let r = win.dropped(vec![dir.join("alben")]);
+        assert!(r.redraw);
+        assert_eq!(opened.get(), 1);
+        let titles = |w: &FormWindow| -> Vec<String> {
+            w.state()
+                .playlist
+                .iter()
+                .map(|t| t.title.clone().unwrap_or_default())
+                .collect()
+        };
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Zehn"]);
+        assert_eq!(win.state().status, PlayStatus::Stopped);
+        assert_eq!(win.state().playlist_name, "Default");
+        // weitere Datei hängt an, keine neue Sitzung
+        assert!(win.dropped(vec![dir.join("lose.wav")]).redraw);
+        assert_eq!(opened.get(), 1);
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Zehn", "Lose"]);
+        // Playlist-Pins folgen
+        use jam_skin_engine::PinSource;
+        let ps = win.state().pin_source();
+        assert_eq!(
+            ps.display_value("Playlist", None, "Count")
+                .map(|v| v.display())
+                .as_deref(),
+            Some("4")
+        );
+        // Sitzung kommt beim Beenden zurück
+        let s = win.into_session().unwrap();
+        assert_eq!(s.playlists.all().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

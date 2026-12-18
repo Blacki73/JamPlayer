@@ -3228,3 +3228,42 @@ Tests (+13):
     WMP8 5,3 %. Restabweichungen 1–3 px in Nummer/Text/Dauer; WMP8: Eintrag 1 in AIMP nicht
     ausgewählt (reproduziert mit neuem Foto PL-WMP8b).
   - skin-list-controls §3.6 um Messwerte und WMP8-Ausnahme ergänzt; Antworten 132, 133.
+2026-12-18 · Testversion v0.2.0, T4-Korrekturen und Schritt T5: Laden und Start · Rolle Implementierungs-Team
+Branch testversion-t5 (ab dc5e6d9; Antworten 132/133, PLAN T5).
+Teil A – T4-Korrekturen nach Antwort 132:
+  - Nummer rechtsbündig in ihrer Spalte (Vorschub), Spalte = Vorschub „N.“ der höchsten
+    Nummer, Text = Spalte + 7, Nummer endet bei Text − 5 (Rückfrage 134 a).
+  - Zeilentexte senkrecht: ⌊(Zeilenhöhe − h − 1) / 2⌋ (passt zu den drei Messungen; 134 b).
+  - Dauer: letztes deckendes Pixel bei R − 7 (Satz linksbündig, an der Tinte ausgerichtet).
+  - Kopf rechts (`Anzahl / Dauer`): nur auf die Liste beschnitten (WMP8 `5 / 8:38`).
+  - R für Fantasy (Knopf links) geprüft: Breite − 6 wie bisher. Der Schalter liegt in
+    Fantasy 1 px zu weit links; offen als Rückfrage 134 c, nicht geändert.
+Teil B – T5:
+  - Standard ist die Skin-Oberfläche (`jamplayer [--skin S] [EINGABE…]`), `--tui`/`--line`
+    wie bisher. Eingaben: Ordner rekursiv, natürlich nach Pfad sortiert (collect).
+  - Skinwahl (start.rs): --skin > Skin der gespeicherten Sitzung (falls vorhanden) > erste
+    .acs5/.acs4/.acs3 in $XDG_DATA_HOME/jamplayer/skins bzw. ~/.local/share/jamplayer/skins.
+    Ohne Skin: Meldung mit Hinweis auf --skin, den Ordner und --tui, Exit-Code 1.
+  - Sitzung: SessionState.skin (neu, optional); Speichern beim Schließen des Fensters
+    (window::run liefert den Inhalt zurück). Start ohne Dateien stellt Playlist, aktuellen Titel,
+    Position, Lautstärke wieder her, gestoppt; „Abspielen“ setzt an der Position fort
+    (Session::resume_position; snapshot speichert sie auch gestoppt). Start mit Dateien ersetzt
+    die Playlist (Rückfrage 135). Audiogerät nur, wenn eine Sitzung entsteht.
+  - Drag & Drop: WindowEvent::DroppedFile → WindowContent::dropped → FormWindow::add_paths;
+    ohne Sitzung wird eine geöffnet (SessionOpener); Einträge an die angezeigte Playlist,
+    sonst neue Playlist `Default`.
+  - Terminal-Oberfläche behält beim Speichern den Skin.
+  - test-gui: Aufrufe mit --no-session (unabhängig von einer Sitzung im Home).
+Abweichungen: keine weiteren.
+Angepasste Tests: playlist_t4 texts_and_columns (Dauer R − 7 statt Satzende R − 6; Nummer
+  rechtsbündig statt fester Lage 16); gui.rs mit --no-session.
+Rückfragen: 134 (a–e), 135 (a–f).
+Tests (+8):
+  - engine tests/playlist_t4.rs: +4 – Messlagen Knopf rechts (Pandemic-Nachbau: `2.` ab 25,
+    Text ab 40, Dauer endet 299) und Knopf links (Fantasy-Nachbau: `2.` endet 33, Text 41,
+    Dauer 287), senkrechter Versatz, Kopfangabe unbeschnitten.
+  - jamplayer start.rs: 3 – Skin-Ordner (XDG), Reihenfolge der Skinwahl und Meldung,
+    Start/Beenden/Neustart mit Offline-Player (Playlist, Titel, Position, Lautstärke, Skin;
+    Start mit Dateien ersetzt).
+  - jamplayer skinwin: 1 – Drag & Drop (Sitzung entsteht, Ordner rekursiv, Anhängen).
+  - Workspace 496, make ci grün (inkl. test-gui).
