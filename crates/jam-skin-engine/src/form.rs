@@ -943,10 +943,19 @@ impl Form {
                 return Some(v);
             }
         }
+        // `skin-data-providers.md` §10 v0.15: Aktions-Pins liefern ihre Verfügbarkeit (1/0)
+        let action = |class: Option<&str>| {
+            self.pin_source
+                .action_pin(source, pin, class)
+                .map(|a| ExprValue::Int(i64::from(a)))
+        };
         let visible = match self.local_index(source) {
             Some(k) => snapshot[k],
             // §7.9: Objekt eines anderen Formulars, im Ruhezustand jenes Formulars
-            None => self.foreign_object(source)?.visible,
+            None => match self.foreign_object(source) {
+                Some(f) => f.visible,
+                None => return action(None),
+            },
         };
         if pin.eq_ignore_ascii_case("Visibility") {
             return Some(ExprValue::Int(i64::from(visible)));
@@ -961,6 +970,7 @@ impl Form {
         }
         self.pin_source
             .object_pin(source, self.object_class(source), pin)
+            .or_else(|| action(self.object_class(source)))
     }
 
     /// Ausgang eines Providers des Skins (`skin-data-providers.md` §9, §9.1 v0.12). Eingänge

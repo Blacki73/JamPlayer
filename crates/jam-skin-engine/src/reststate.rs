@@ -35,6 +35,12 @@ pub trait PinSource: Debug + Send + Sync {
     ) -> Option<TextValue> {
         None
     }
+    /// Verfügbarkeit, falls `source.pin` ein Aktions-Pin ist (`skin-data-providers.md` §10
+    /// v0.15: an `Visibility` gebunden liefert er 1/0); `None` für andere Pins.
+    /// `object_class` ist die Klasse, wenn `source` ein Objekt des Skins ist.
+    fn action_pin(&self, _source: &str, _pin: &str, _object_class: Option<&str>) -> Option<bool> {
+        None
+    }
     /// Registerkarten eines `TabControl`, dessen `Action` an `source.pin` gebunden ist
     /// (`skin-list-controls.md` §1.1); die erste ist aktiv. `None` = keine Karten.
     fn tabs(&self, _source: &str, _pin: &str) -> Option<Vec<String>> {
@@ -306,6 +312,20 @@ impl PinSource for RestState {
             .get(&(key(source), key(pin)))
             .or_else(|| object_class.and_then(|c| self.display.get(&(key(c), key(pin)))))
             .cloned()
+    }
+
+    /// Aktions-Pins: `ac….Action` eingebauter Aktionen und die als Aktion eingetragenen Pins von
+    /// Objekten (`<TabControl>.ScrollUp`/`ScrollDown`, `<SearchEdit>.Cancel`); Wert nach
+    /// [`PinSource::action_available`] (v0.15, für andere als `ScrollUp`/`ScrollDown`
+    /// [UNBESTÄTIGT]).
+    fn action_pin(&self, source: &str, pin: &str, object_class: Option<&str>) -> Option<bool> {
+        let is_action = match object_class {
+            Some(c) => self
+                .unavailable_object_actions
+                .contains(&(key(c), key(pin))),
+            None => key(pin) == "action" && key(source).starts_with("ac"),
+        };
+        is_action.then(|| self.action_available(source, pin, object_class))
     }
 
     /// Eingetragene Werte (z. B. `acPlayerRadioCapture.Action` = 0) entscheiden; Objekt-Aktionen

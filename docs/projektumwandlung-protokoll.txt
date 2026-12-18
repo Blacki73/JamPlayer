@@ -2707,3 +2707,24 @@ dieses seit 4a den Schattenzuschlag enthält: M5 26/34, Bliss 17/18 Texte richti
 Offen in M5: Symbolschrift FluentSystemIcons ohne Hinting-Instruktionen erscheint in AIMP
 senkrecht am Pixelraster ausgerichtet (scharfe Linien), in JamPlayer zwischen zwei Zeilen
 verschmiert; Zuschlag k der Symbolschrift (Button42m); Indexzelle „*“. Bliss: Reiter „Default“.
+
+2026-12-18 · Phase 5 Schritt 4f: Aktions-Pins an Visibility · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl43 von cca5e83 (skin-data-providers v0.15 §10).
+Umgesetzt:
+  - reststate.rs: neue Methode PinSource::action_pin (Vorgabe None). RestState erkennt zwei
+    Arten von Aktions-Pins: `ac….Action` und die eingetragenen Objekt-Aktionen
+    (TabControl/PlaylistTabs ScrollUp/ScrollDown, SearchEdit.Cancel). Ihr Wert ist die
+    Verfügbarkeit nach action_available.
+  - form.rs: Fragt source_value ein Objekt-Pin ohne eingetragenen Wert ab, gilt nun die
+    Verfügbarkeit als 1/0. Bei eingebauten Aktionen ohne Objekt ebenso, nach der Tabelle.
+    Vorher waren beide „nicht angeboten“ und damit sichtbar.
+  - Folge: Knöpfe mit T.ScrollDown/ScrollUp → Visibility sind im Ruhezustand verborgen.
+Angepasste Tests: keine.
+Rückfragen: 121 (welche Pins Aktions-Pins sind, andere Zielpins).
+Tests:      providers_v10.rs (+1): action_pins_bound_to_visibility.
+              - Down/Up (ScrollDown/ScrollUp an Action, ActionOnHold und Visibility):
+                verborgen, ohne Warnung.
+              - acPlayerNextTrack.Action: sichtbar.
+              - acPlayerRadioCapture und acPlayableFileShowQTE: verborgen.
+              - T.ActivePage: bleibt sichtbar.
+            jam-skin-engine 217 Tests, Workspace 425. make ci grün.
