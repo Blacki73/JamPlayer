@@ -2607,3 +2607,10 @@ Tests:      text.rs (+4):
               - case22_missing_char_draws_notdef: TextDisplay, fehlendes `B`, „…“ und U+F8AC
                 ergeben die Ersatzglyphe mit Vorschub 10 bei ppem 20.
             jam-skin-engine 211 Tests, Workspace 419. make ci grün.
+
+2026-12-18 · Merge 4a, Spec skin-data-providers v0.13 · Rolle Spec-Team
+4a gemergt (make ci grün, 419 Tests). M5-Transportknöpfe zeigen jetzt wie AIMP ein Kästchen;
+die Textprüfung meldet sie nur noch, weil das Textrechteck den Schattenzuschlag enthält.
+Bliss: Die fehlenden „0:00“ kommen nicht vom Skript MainWindowSeekBarHelper (es ändert nur
+Zeitvorlagen), sondern von prvPlayingFileInfo.WaveformEnabled = 1 im Ruhezustand → Spec v0.13,
+Auftrag Schritt 4b. Antworten 116–117.

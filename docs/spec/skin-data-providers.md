@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.12 (§9 Zähler-Provider, §10 Ruhezustand; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.13 (§9 Zähler-Provider, §10 Ruhezustand; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -207,7 +207,7 @@ Sichtbarkeit in der Stichprobe steuern:
 | `prvPlayerState.State` | 0 (gestoppt) | §5; AIMP blendet bei einem Skin Symbole aus, die daran hängen |
 | `prvPlayerState.TrackBuffering` | 0 | nichts geladen |
 | `prvPlayingFileInfo.CoverArt`, `.MarkAvailable` | 0 | kein Titel |
-| `prvPlayingFileInfo.WaveformEnabled` | 0 [UNBESTÄTIGT] | kein Titel |
+| `prvPlayingFileInfo.WaveformEnabled` | **1** (beobachtet, frisches Profil) | Einstellung „Wellenform-Navigator“, unabhängig vom Titel. Beleg: Bliss 4K zeigt im Ruhezustand `mwSeekBarWaveformMode` (Binding `Visibility` = Wert) und blendet `mwSeekBarClassicMode` (`NOT Value`) mit den Zeitanzeigen `0:00` aus. Das Skript `MainWindowSeekBarHelper` ändert nur die Vorlagen der Zeitanzeigen, nicht die Sichtbarkeit |
 | `prvScheduler.State`, `.DisplayValue`, `.Time` | 0 | Zeitplaner aus |
 | `acPlayerRepeat.State`, `acPlayerShuffle.State`, `acPlayerVolumeMute.State`, `acPlayerPlayPause.State`, `acOptionShutdown.State` | 0 | Standardeinstellungen aus bzw. gestoppt |
 | `acPlayerRadioCapture.Action` | nicht verfügbar (beobachtet, v0.9) | kein Radiostream |
