@@ -3035,3 +3035,14 @@ Tests (+10):
     und RunningLine, deren Zeichenregeln in der Spec fehlen (neuer Schritt T2b).
   - skin-templates v0.4: Makroname = ganzer Name (Korrektur der Präfixregel).
   - Antwort 129. Kein Code geändert. Tests: make ci grün.
+
+2026-12-18 Spec-Team: skin-displays v0.1 (T2b), ui-behaviour v0.2
+  - Neu: docs/spec/skin-displays.md – TimeDisplay (Formwahl lang/kurz/ohne Vorzeichen nach
+    Digits, rechtsbündig, Leerzeichen-Bild, Überlauf mit „–“), DigitsDisplay (ganze Zahl,
+    Zustandsbilder bei Digits=1), RunningLine (Vorgabetext, ignoriert Bindungen, Hereingleiten
+    nach rechts, Halt, Endlosband nach links, Wiederholabstand, läuft in Pause weiter).
+    Belege: eigener Testskin JAMTEST-RL in AIMP (gestoppt, pausiert, Zeitreihen RLS/RLP),
+    Pandemic/Fantasy PS-/PL-, öffentliche Hilfe.
+  - ui-behaviour v0.2: Hinweise der Hilfe (Umschalt+Klick, Escape, Rechtsklick).
+  - skin-text §1.2 verweist auf skin-displays.
+  - Kein Code geändert. Tests: make ci grün.

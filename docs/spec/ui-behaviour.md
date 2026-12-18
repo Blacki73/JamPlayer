@@ -3,7 +3,7 @@
 **Zweck:** Wie sich Skin-Fenster und Steuerelemente bei Maus-Eingabe verhalten. Grundlage für
 Schritt T1 und T3 der Testversion (`docs/PLAN.md`). Tastatur, Menüs und Andocken folgen später.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.1 (Entwurf)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.2 (Entwurf; v0.2: Hinweise der Hilfe zu Umschalt+Klick, Escape, Rechtsklick)
 
 ## Quellen
 - Beobachtung in der Referenzumgebung (AIMP 5.40 unter Wine, Xvfb, 96 DPI), 2026-12-18:
@@ -11,6 +11,7 @@ Schritt T1 und T3 der Testversion (`docs/PLAN.md`). Tastatur, Menüs und Andocke
   Skins Pandemic (`T3`) und Bliss 4K (`T3b`), Ruhezustand nach `skin-data-providers.md` §10.
   Bilder nur lokal unter `spec-ref/shots/ref/T3*`.
 - Profilwerte als Daten: `[Player] VolumeInc=2`.
+- Öffentliche AIMP-Hilfe `features_player` (Abschnitt Controls).
 - `skin-data-providers.md` §5 (Einzelbilder normal / Maus darüber / gedrückt / nicht verfügbar).
 
 **Erklärung:** Keine Quelle dieser Spec beruht auf der Analyse von AIMP-Programmdateien
@@ -74,6 +75,11 @@ Beobachtet an Bliss 4K `mwsVolume` (W 160, Schieber 12, Bahn 148 = W − tw), La
 - `SliderMasked`: Wert aus der Mausposition entlang der längeren Seite [UNBESTÄTIGT]; Fantasy
   hat einen Drehknopf, Regel offen.
 - `SeekBar`: wie `Slider` an `prvPlayerState.Action`; Sprung beim Klick [UNBESTÄTIGT].
+- Hilfe (`features_player`): „Click at scrollbar with pressed Shift key to jump to position under
+  mouse cursor“ – Umschalt+Klick springt immer [Bedeutung für Klick ohne Umschalt am Regler offen;
+  beobachtet ist dort der Sprung]. **Escape** bricht das Ziehen ab (alter Wert bleibt
+  [UNBESTÄTIGT]). **Rechtsklick** auf einen Regler wie Balance oder Vorverstärkung setzt ihn auf
+  `PositionDefault` zurück.
 
 ## 3. Offene Punkte
 - Aktion beim Loslassen (Beleg mit geladener Playlist und Wiedergabe-Knopf).

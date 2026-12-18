@@ -69,8 +69,8 @@ Regeln daraus:
   `skin-templates.md` §4 (`HMS` mit `Z` → `0:00`).
 - Ohne Vorlage wird `%v` angezeigt.
 - Andere Quellen ohne Eintrag hier: leer [UNBESTÄTIGT].
-- `TimeDisplay` zeichnet Ziffern aus Bildern; ohne `Skin` erscheint nichts. Seine Regeln folgen
-  in einer eigenen Spec; bis dahin bleibt `TimeDisplay` maskiert.
+- `TimeDisplay` zeichnet Ziffern aus Bildern; ohne `Skin` erscheint nichts. Seine Regeln stehen
+  in `skin-displays.md` (ebenso `DigitsDisplay` und `RunningLine`).
 
 ### 1.1 Lokalisierte Texte `@Lng:N;`
 - Laut Hilfe (`custom_localizations`, sinngemäß): N ist die Zeilennummer in der
