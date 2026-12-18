@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.18 (Entwurf; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.19 (Entwurf; v0.19: §6 Schriften ohne Instruktionen am Raster; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -337,6 +337,17 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
     `Quick search`. AIMP: Tinte 71 breit; Summe der gehinteten Vorschübe bei ppem 12 = 71. Mit
     em 11,64 und ungehinteten Vorschüben wären es 66–67 (so zeichnete JamPlayer bis v0.12).
   - Die senkrechten Maße folgen seit v0.14 ebenfalls ppem (§4).
+- **Schriften ohne Hinting-Instruktionen (v0.19, beobachtet):** Hat eine Schrift weder `fpgm`
+  noch `prep` noch Glyphen-Instruktionen (z. B. die in M5 eingebettete `FluentSystemIcons-Regular`,
+  ohne `gasp`), richtet AIMP die Kontur trotzdem **senkrecht am Pixelraster** aus, wie ein
+  Autohinter (FreeType „light“: nur senkrecht) [UNBESTÄTIGT: Verfahren]. Geglättet wird weiter.
+  - Beobachtet: M5, Knopf `Button7` (U+F560, Height 19, `fqAntialiased`), drei waagerechte
+    Striche. Dunkelster Wert je Zeile (Hintergrund ≈ 243, Strichfarbe 51): AIMP Zeile 474 = 51,
+    478 = 51, 482 = 176, 483 = 83 – die beiden oberen Striche liegen genau auf einer Zeile.
+    JamPlayer bis v0.18: 473 = 197, 474 = 111, 478 = 148, 479 = 160, 483 = 100, 484 = 209
+    (jeder Strich über zwei Zeilen verteilt).
+  - Tahoma aus `fonts-wine` hat ebenfalls keine Instruktionen und wird seit v0.13 so behandelt;
+    die Regel gilt für alle Schriften ohne Instruktionen.
 - **Hinting-Ziel je Element (v0.17, beobachtet):** Die gehinteten Vorschübe hängen vom
   Element ab, nicht von der Schrift:
   - `TextDisplay` (und `TextDisplayEx` [UNBESTÄTIGT]): Vorschübe wie bei einfarbigem Hinting
