@@ -3178,3 +3178,46 @@ Tests (+12):
     Pandemic/Fantasy Ruhebild unverändert; PS-/PL-Pandemic 6,9 %, PS-/PL-Fantasy 2,8 % – Rest ist
     die Playlist (T4) und eine Spalte der Positionsleiste.
   - skin-layout v0.19: SeekBar-Fortschritt ⌊p·W⌋. Antwort 131 (Tempo-Vorgabe 1,0).
+2026-12-18 · Testversion v0.2.0, Schritt T4: Playlist mit Einträgen · Rolle Implementierungs-Team
+Branch testversion-t4 (ab a8f1d54; skin-list-controls.md v0.14 §3.5/§3.6, skin-text.md,
+skin-templates.md, Antwort 131 / skin-layout.md v0.19 §7.16).
+Umgesetzt:
+  - playback.rs: PlaybackState.playlist (Titeldaten je Eintrag) und playlist_current;
+    PlaylistData (Gesamtdauer, -größe, content_info), format_size. Pins Playlist.Count,
+    Duration (dd:hh:mm:ss), Size, ContentInfo aus den Einträgen; leer wie bisher
+    (`0 / 00:00:00:00 / 0 B`). PinSource::playlist(), ActionHandler::play_entry().
+  - jam-skin-engine/form/lists/playlist.rs (neu), nach dem Hintergrund (§3.5):
+      - Vorlagen FormatMainLine/FormatSecondLine/GroupFormatLine als Vorgabe; Gruppen aus
+        aufeinanderfolgenden Einträgen gleichen Ordners, Name = letzter Bestandteil.
+      - Gruppenkopf: Höhe max(h, Schalter) + 13; Knopf Einzelbild 1 bei 6 bzw. Breite − 6 − w
+        (ebpRight), Schalter Einzelbild 1 bei 6 bzw. 6 + Knopfbreite, y 7; Name links,
+        `Anzahl / Dauer` rechts; Linie 1 px in der Kopfschriftfarbe bei Höhe − 2, x 4 …
+        Breite − 5, wenn HeaderBackground fehlt.
+      - Eintrag: Höhe max(h1, Schalter) + max(h2, Marke) + 5; Zeile 1 ab + 3; Schalter
+        Einzelbild 1 mittig in Zeile 1; Nummer 3 px nach dem Schalter, Text nach der breitesten
+        Nummer + 5; Dauer rechtsbündig bis R − 6; fünf ItemMarks (Einzelbild 0) enden bei R;
+        R = Breite − 6 − Knopfbreite bei ebpRight. Kürzung mit „…“.
+      - Zustände: ItemBackgroundColors und ItemLine1/2Fonts je Zustand mit Rückgriff
+        (Rückfrage 132 a); Fläche x 4 … Breite − 5; Fokusrahmen gepunktet in FocusRectColor.
+        Nach dem Laden: aktueller Titel ausgewählt und fokussiert (PlayingSelectedFocused).
+      - Bedienzustand je Playlist (Auswahl, Fokus, Bildlauf), neu bei geändertem Inhalt.
+      - Playlist.Viewport = 1, wenn der Inhalt höher als die Liste ist, sonst 0; ScrollBar
+        mit Binding Playlist.Viewport → Action zeigt dann den Schieber (Rückfrage 133).
+  - Eingabe: Klick wählt aus und fokussiert, Mausrad blättert 3 Einträge, Doppelklick
+    (jam-render PointerEvent::DoubleClicked, 500 ms / 4 px) spielt über play_entry.
+  - jamplayer/skinwin.rs: Einträge der angezeigten Playlist (Dateikopf und Größe je Pfad
+    einmal gelesen), Command::PlayEntry → Session::play_item.
+  - skin-render --state: alle Dateien der State-Datei als Einträge, aktueller Titel = index.
+  - SeekBar ohne Schieber: Fortschritt ⌊p · W⌋ (BUG-007).
+Abweichungen: PLAN T4 nennt auch „Entf entfernt“ und „Registerkarten wechseln“; nicht im
+  Auftrag, offen. Gruppen werden noch nicht zugeklappt (Knopf zeigt immer „aufgeklappt“).
+Angepasste Tests: keine.
+Rückfragen: 132 (a–f), 133 (a–b).
+Tests (+13):
+  - engine tests/playlist_t4.rs: 12 – Höhe-Formel, Knopf rechts/links (rechter Rand,
+    Spalten), Texte/Nummer/Dauer, Kürzung, Gruppen, Zustände nach dem Laden mit Fokusrahmen,
+    Rückgriff und Klick, ContentInfo-Pins, Viewport/Schieber, Doppelklick und Mausrad,
+    SeekBar ⌊p · W⌋.
+  - engine playlist (Unit): 1 – Rückgriff der Zustandsnamen.
+  - jamplayer skinwin (erweitert): Einträge, aktueller Titel, PlayEntry.
+  - Workspace 488, make ci grün.

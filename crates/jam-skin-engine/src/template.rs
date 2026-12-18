@@ -457,7 +457,7 @@ fn function(name: &str, args: &[char], value: &TextValue) -> Result<String, Stop
 }
 
 /// Dauer `m:ss`, ab einer Stunde `h:mm:ss` (§3 v0.3).
-fn short_duration(ms: u64) -> String {
+pub(crate) fn short_duration(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)

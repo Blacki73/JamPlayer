@@ -137,3 +137,14 @@ Vorlage:
 - Status: behoben (Schritt 3p, 2026-12-17), Bildvergleich WMP8/9/11Beta steht aus.
 - Test: `bug006_button_shows_active_playlist_name` (jam-skin-engine/tests/list_controls.rs).
 
+
+## BUG-007: SeekBar ohne Schieber zeigt eine Spalte Fortschritt zu viel
+- Status (Fund): gefunden 2026-12-18, Spec-Team, Bildvergleich Pandemic pausiert (Antwort 131)
+- Komponente(n): crates/jam-skin-engine (`render_slider_or_cover`, Fortschritt ohne `SkinThumb`)
+- Symptom: Pandemic pausiert bei p ≈ 0,058, W 339: JamPlayer zeichnet 20 px Fortschritt,
+  AIMP 19 px.
+- Erwartet: `skin-layout.md` v0.19 §7.16: ohne `SkinThumb` Breite ⌊p · W⌋ (abgeschnitten).
+- Ursache: Das Ende des Fortschritts wurde gerundet (`round`).
+- Lösung (T4): `floor` statt `round` für waagerechte Regler ohne Schieber.
+- Status: behoben (T4, 2026-12-18).
+- Test: `seekbar_progress_truncated` (jam-skin-engine/tests/playlist_t4.rs).

@@ -148,6 +148,63 @@ pub struct PlaybackState {
     pub repeat: bool,
     /// Stumm (`acPlayerVolumeMute.State`).
     pub mute: bool,
+    /// Einträge der aktiven Playlist (Testversion T4, `skin-list-controls.md` §3.6).
+    pub playlist: Vec<TrackData>,
+    /// Aktueller Titel der Playlist (Index in `playlist`), auch gestoppt.
+    pub playlist_current: Option<usize>,
+}
+
+/// Inhalt der aktiven Playlist für die Liste `Playlist` (`skin-list-controls.md` §3.6).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlaylistData {
+    /// Einträge in Reihenfolge.
+    pub entries: Vec<TrackData>,
+    /// Aktueller Titel (Index in `entries`).
+    pub current: Option<usize>,
+}
+
+impl PlaylistData {
+    /// Gesamtdauer in Millisekunden.
+    pub fn total_ms(&self) -> u64 {
+        self.entries.iter().map(|t| t.duration_ms).sum()
+    }
+
+    /// Gesamtgröße in Bytes.
+    pub fn total_size(&self) -> u64 {
+        self.entries.iter().map(|t| t.file_size).sum()
+    }
+
+    /// Inhaltsangabe `Anzahl / dd:hh:mm:ss / Größe` (`Playlist.ContentInfo`, §3.6).
+    pub fn content_info(&self) -> String {
+        format!(
+            "{} / {} / {}",
+            self.entries.len(),
+            TextValue::Time {
+                ms: self.total_ms(),
+                days: true
+            }
+            .display(),
+            format_size(self.total_size())
+        )
+    }
+}
+
+/// Größenangabe: `0 B`, sonst mit zwei Nachkommastellen in KB/MB/GB (Basis 1024;
+/// beobachtet nur MB, `87.14 MB`) [UNBESTÄTIGT, Rückfrage 132].
+pub fn format_size(bytes: u64) -> String {
+    const K: f64 = 1024.0;
+    let b = bytes as f64;
+    if bytes == 0 {
+        "0 B".into()
+    } else if b < K {
+        format!("{bytes} B")
+    } else if b < K * K {
+        format!("{:.2} KB", b / K)
+    } else if b < K * K * K {
+        format!("{:.2} MB", b / (K * K))
+    } else {
+        format!("{:.2} GB", b / (K * K * K))
+    }
 }
 
 impl Default for PlaybackState {
@@ -162,6 +219,8 @@ impl Default for PlaybackState {
             shuffle: false,
             repeat: false,
             mute: false,
+            playlist: Vec::new(),
+            playlist_current: None,
         }
     }
 }
@@ -233,6 +292,35 @@ impl PlaybackState {
             "Progress",
             TextValue::Text(percent(self.fraction())),
         );
+        // Playlist (T4, `skin-list-controls.md` §3.6; leer wie `skin-text.md` §1.2)
+        let pl = PlaylistData {
+            entries: self.playlist.clone(),
+            current: self.playlist_current,
+        };
+        r.set_display(
+            "Playlist",
+            "Count",
+            TextValue::Number(pl.entries.len() as i64),
+        );
+        r.set_display(
+            "Playlist",
+            "Duration",
+            TextValue::Time {
+                ms: pl.total_ms(),
+                days: true,
+            },
+        );
+        r.set_display(
+            "Playlist",
+            "Size",
+            TextValue::Text(format_size(pl.total_size())),
+        );
+        r.set_display(
+            "Playlist",
+            "ContentInfo",
+            TextValue::Text(pl.content_info()),
+        );
+        r.set_playlist(pl);
         // Umschalter (Testversion T3; Katalog: 0 = aus, 1 = an)
         for (src, on) in [
             ("acPlayerShuffle", self.shuffle),

@@ -288,7 +288,29 @@ impl Form {
             self.input.press = Press::Slider(t.clone(), old);
             r = self.drag_slider(&t, x, y, false);
         } else {
+            // Playlist: Eintrag auswählen (T4)
+            if let Some(f) = self.target_form_mut(&t.forms) {
+                if f.is_playlist(t.node) {
+                    r.redraw = f.playlist_click(t.node, x, y);
+                }
+            }
             self.input.press = Press::Ignored;
+        }
+        r
+    }
+
+    /// Doppelklick bei (`x`, `y`) (nach dem zweiten Druck gemeldet): Eintrag einer Playlist
+    /// abspielen (T4); sonst nichts.
+    pub fn pointer_double_click(&mut self, x: i32, y: i32) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        let Some(t) = self.hit_test(x, y) else {
+            return r;
+        };
+        if let Some(f) = self.target_form_mut(&t.forms) {
+            if f.is_playlist(t.node) && f.nodes[t.node].available {
+                r.acted = f.playlist_double_click(t.node, x, y);
+                r.redraw = r.acted;
+            }
         }
         r
     }
@@ -388,6 +410,11 @@ impl Form {
             return r;
         };
         let n = &f.nodes[t.node];
+        if f.is_playlist(t.node) {
+            // Playlist: blättern (T4)
+            r.redraw = f.playlist_scroll(t.node, notches);
+            return r;
+        }
         if !n.available || !is_slider_class(n) {
             return r;
         }

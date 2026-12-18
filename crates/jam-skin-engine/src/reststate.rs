@@ -56,6 +56,10 @@ pub trait PinSource: Debug + Send + Sync {
     fn slider_step(&self, source: &str, _pin: &str) -> f64 {
         default_slider_step(source)
     }
+    /// Inhalt der aktiven Playlist (`skin-list-controls.md` §3.6); `None` = keine.
+    fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
+        None
+    }
     /// `PositionDefault` als Anteil 0…1 (Rechtsklick, `ui-behaviour.md` v0.2 §2.3); `None` =
     /// nicht festgelegt. Vorgaben nach [`default_slider_position`].
     fn slider_default(&self, source: &str, pin: &str) -> Option<f64> {
@@ -138,6 +142,11 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn set_slider(&self, _source: &str, _pin: &str, _value: f64) -> bool {
         false
     }
+    /// Eintrag `index` (0-basiert) der aktiven Playlist abspielen (Doppelklick, T4). Liefert,
+    /// ob es ausgeführt wurde.
+    fn play_entry(&self, _index: usize) -> bool {
+        false
+    }
 }
 
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
@@ -160,6 +169,8 @@ pub struct RestState {
     sliders: HashMap<(String, String), f64>,
     /// Schritt je Raste (Quelle) → Anteil 0…1 (Vorrang vor [`default_slider_step`]).
     steps: HashMap<String, f64>,
+    /// Inhalt der aktiven Playlist (T4).
+    playlist: Option<crate::playback::PlaylistData>,
 }
 
 fn key(s: &str) -> String {
@@ -300,6 +311,7 @@ impl RestState {
             display: HashMap::new(),
             sliders: HashMap::new(),
             steps: HashMap::new(),
+            playlist: None,
         }
     }
 
@@ -357,6 +369,11 @@ impl RestState {
         self.sliders.insert((key(source), key(pin)), position);
     }
 
+    /// Setzt den Inhalt der aktiven Playlist.
+    pub fn set_playlist(&mut self, playlist: crate::playback::PlaylistData) {
+        self.playlist = Some(playlist);
+    }
+
     /// Setzt den Schritt je Mausrad-Raste eines Reglers (Anteil 0…1).
     pub fn set_slider_step(&mut self, source: &str, step: f64) {
         self.steps.insert(key(source), step);
@@ -369,6 +386,10 @@ impl RestState {
 }
 
 impl PinSource for RestState {
+    fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
+        self.playlist.as_ref()
+    }
+
     fn slider_step(&self, source: &str, _pin: &str) -> f64 {
         self.steps
             .get(&key(source))
