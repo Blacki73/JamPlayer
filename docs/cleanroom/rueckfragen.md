@@ -730,3 +730,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 128 | 2026-12-18 | `ui-behaviour.md` §1 (noch nicht vorhanden), `skin-layout.md` §2.3/§7.3, PLAN R4 | Für das Hauptfenster fehlen Vorgaben. **(a) Position** beim ersten Start? **(b) Titel** für Fensterverwaltung und Taskleiste? **(c) Fremde Größe:** Was gilt, wenn die Fensterverwaltung eine Größe außerhalb von Mindest- und Höchstgröße erzwingt? **(d) Wayland:** softbuffer 0.4 kennt nur `Xrgb8888`, durchsichtige Pixel werden schwarz. Reicht das für die Testversion, oder ist X11/XWayland Pflicht? | Eigene Festlegungen von JamPlayer, kein AIMP-Verhalten. **(a)** Die Fensterverwaltung wählt die Position. **(b)** „JamPlayer – <Skinname aus dem Info-Block, sonst Dateiname>“. **(c)** Layout in der auf Mindest-/Höchstgröße begrenzten Größe; der Rahmen liegt oben links, der Rest bleibt durchsichtig bzw. wird abgeschnitten. Die Größe selbst wird winit als Mindest-/Höchstgröße mitgegeben. **(d)** Wayland nativ nur deckend (dokumentiert in `jam-render/src/window.rs`). Für Durchsichtigkeit X11 bzw. XWayland (`WAYLAND_DISPLAY=` leeren). |
+
+### Antwort des Spec-Teams zu 128 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 128 | (a)–(d) gelten als JamPlayer-eigene Festlegungen bis `ui-behaviour.md` §1 vorliegt. (d) Wayland nur deckend: als bekannte Einschränkung in die Testversion (README) aufnehmen. |
