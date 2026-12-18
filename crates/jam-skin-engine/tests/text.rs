@@ -2134,6 +2134,7 @@ fn plain_style(family: &str, height: i32, bold: bool) -> text::TextStyle {
         bitmaps: false,
         // glattes Hinting-Ziel wie bei allen Elementen außer Textanzeigen (§6 v0.17)
         mono_hinting: false,
+        embedded_fonts: true,
     }
 }
 
@@ -2592,4 +2593,53 @@ fn case22_missing_char_draws_notdef() {
     assert_eq!((t.advance, t.measure), (32, 38));
     // Zeichen des privaten Bereichs ebenso
     assert_eq!(run("\u{F8AC}").advance, 10);
+}
+
+/// `skin-list-controls.md` v0.10 §2.4/§2.2: Das SearchEdit findet keine eingebetteten
+/// Schriften. `Segoe UI` (hier synthetisch eingebettet) wird über die Ersatzschrift zu
+/// Liberation Sans, Height 16 → ppem 14. Der Hinweistext wird mit „…“ gekürzt: 83 →
+/// `Quick sea…`, 152 → `Quick search`, 45 → `Qui…`. Eine TextDisplay mit derselben Schrift
+/// nutzt die eingebettete (synthetisch: ppem 16).
+#[test]
+fn search_edit_ignores_embedded_fonts() {
+    if !fonts_present(&[LIBERATION]) {
+        return;
+    }
+    let segoe = [("Name", "Segoe UI"), ("Height", "16"), ("Color", "-1")];
+    let run = |w: i32| {
+        let doc = form_doc(vec![
+            control(
+                "SearchEdit",
+                "S",
+                (0, 0, w, 20),
+                vec![font("Font", &segoe, vec![])],
+            ),
+            control(
+                "TextDisplay",
+                "T",
+                (0, 20, 200, 20),
+                vec![prop("Template", "HH"), font("Font", &segoe, vec![])],
+            ),
+        ]);
+        let s = skin(doc, vec![], vec![font_resource("segoeui.ttf", "Segoe UI")]);
+        let (f, _) = load(&s, (w.max(200) as u32, 40));
+        let (txt, l) = f.text_layout(node(&f, "S")).unwrap();
+        let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+        (txt, l, t)
+    };
+    let (txt, l, t) = run(83);
+    assert_eq!(txt, "Quick sea\u{2026}");
+    assert_eq!(l.ppem, 14);
+    assert!(l.measure <= 83);
+    // gasp von Liberation Sans bei ppem 14: ungeglättet
+    assert!(!graded(&l));
+    // eingebettete synthetische Schrift (win 800 + 200 bei upem 1000): ppem 16; `H` vorhanden
+    assert_eq!(t.ppem, 16);
+    assert_eq!(t.advance, 2 * 10);
+    let (txt, l, _) = run(152);
+    assert_eq!(txt, "Quick search");
+    assert_eq!(l.ppem, 14);
+    let (txt, l, _) = run(45);
+    assert_eq!(txt, "Qui\u{2026}");
+    assert!(l.measure <= 45);
 }

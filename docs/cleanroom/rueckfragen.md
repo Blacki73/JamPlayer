@@ -634,3 +634,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 119 | Übergangslösung gilt: nur reale Objekte der Klasse bzw. des Links `Playlist`/`MLTable`/`MLGroupingTree`. |
+
+## Rückfragen zu `skin-list-controls.md` v0.10 §2.2/§2.4 (2026-12-18, Phase 5 Schritt 4e)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 120 | 2026-12-18 | `skin-list-controls.md` v0.10 §2.4 | Gelten für das SearchEdit weiter die eingebetteten Bitmaps einer installierten Schrift (§6 v0.5 von `skin-text.md`, z. B. Tahoma-Strikes), wenn eine Schrift mit Namen angegeben ist? Oder zeichnet das Eingabefeld immer aus Konturen? | Unverändert wie bei anderen Elementen: Bitmaps erlaubt, wenn die Schriftangabe einen Namen hat. Testfall 24 (Tahoma −11) ändert sich dadurch nicht. |

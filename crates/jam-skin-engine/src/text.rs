@@ -206,11 +206,27 @@ impl FontDb {
 
     /// Schriftsuche (§3): eingebettet, installiert, Ersatztabelle, Rückfallschrift.
     pub fn find(&self, family: &str, bold: bool, italic: bool) -> Option<FontMatch> {
+        self.find_with(family, bold, italic, true)
+    }
+
+    /// Wie [`FontDb::find`]; mit `embedded = false` ohne Schritt 1 (eingebettete Schriften
+    /// werden nicht gefunden, `skin-list-controls.md` v0.10 §2.4).
+    pub fn find_with(
+        &self,
+        family: &str,
+        bold: bool,
+        italic: bool,
+        embedded: bool,
+    ) -> Option<FontMatch> {
         let fam = family.trim().to_lowercase();
         let of = |list: &'static [FontFile], name: &str| -> Vec<&'static FontFile> {
             list.iter().filter(|f| f.family == name).collect()
         };
-        let emb: Vec<&FontFile> = self.embedded.iter().filter(|f| f.family == fam).collect();
+        let emb: Vec<&FontFile> = self
+            .embedded
+            .iter()
+            .filter(|f| embedded && f.family == fam)
+            .collect();
         if let Some(m) = pick_style(&emb, bold, italic) {
             return Some(m);
         }
@@ -442,6 +458,9 @@ pub struct TextStyle {
     /// Einfarbiges Hinting-Ziel erlaubt, wenn `gasp` einfarbig verlangt (§6 v0.17: nur
     /// `TextDisplay`/`TextDisplayEx`; sonst glatt).
     pub mono_hinting: bool,
+    /// Schriftsuche mit Schritt 1 (im Skin eingebettete Schriften, §3). `false` für das
+    /// `SearchEdit` (`skin-list-controls.md` v0.10 §2.4).
+    pub embedded_fonts: bool,
 }
 
 /// Abdeckung (0…1) in einem Rechteck mit absoluter Lage.
@@ -673,7 +692,12 @@ pub fn layout_text(
 
 /// Zeilenhöhe h (§4/§5: gerundeter Auf- plus Abstieg) der Schrift von `style`.
 pub fn line_height(db: &FontDb, style: &TextStyle) -> Option<i32> {
-    let m = db.find(&style.family, style.bold, style.italic)?;
+    let m = db.find_with(
+        &style.family,
+        style.bold,
+        style.italic,
+        style.embedded_fonts,
+    )?;
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
     // Zeilenmaße bei ppem (§4 v0.14)
@@ -694,7 +718,12 @@ pub fn layout_text_in(
     if text.is_empty() || clip.w <= 0 || clip.h <= 0 {
         return None;
     }
-    let m = db.find(&style.family, style.bold, style.italic)?;
+    let m = db.find_with(
+        &style.family,
+        style.bold,
+        style.italic,
+        style.embedded_fonts,
+    )?;
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
     let em = fm.em_for_height(style.height);

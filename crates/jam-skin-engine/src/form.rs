@@ -2347,11 +2347,18 @@ impl Form {
         // einfarbiges Hinting-Ziel nur für Textanzeigen (`skin-text.md` §6 v0.17)
         style.mono_hinting = n.class.eq_ignore_ascii_case("TextDisplay")
             || n.class.eq_ignore_ascii_case("TextDisplayEx");
+        // SearchEdit: Schriftsuche ohne eingebettete Schriften (`skin-list-controls.md`
+        // v0.10 §2.4); Glättung nach `gasp` der gewählten Schrift, Hinting-Ziel glatt
+        if search {
+            style.embedded_fonts = false;
+        }
         let rect = self.text_rect(i);
-        // Hinweistext wie der Reitertext mit "..." gekürzt, dann auf das Textrechteck
-        // beschnitten (`skin-list-controls.md` v0.8 §2.2)
+        // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
+        // Textrechteck beschnitten
         let txt = if search {
-            tabs::ellipsize(&txt, rect.w, &|s| text::measure(&self.fonts, &style, s))
+            tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
+                text::measure(&self.fonts, &style, s)
+            })
         } else if button {
             // Button-Beschriftung (`skin-text.md` §5 v0.18): gekürzt mit „…“ (U+2026) bei
             // Platzbedarf P = M + Schattenzuschlag Z
@@ -2402,6 +2409,7 @@ impl Form {
             bitmaps: f.name.is_some(),
             // je Element (`skin-text.md` §6 v0.17), gesetzt in `text_layout`
             mono_hinting: false,
+            embedded_fonts: true,
         }
     }
 

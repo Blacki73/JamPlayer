@@ -571,7 +571,7 @@ fn case13_search_center() {
     assert_eq!((l.measure, l.pen), (62, 29));
 }
 
-/// SearchEdit: Überlauf mit „...“ gekürzt (v0.8 §2.2, ersetzt „ohne ...“ aus v0.1) und am
+/// SearchEdit: Überlauf mit „…“ gekürzt (v0.10 §2.2; v0.8: "...") und am
 /// Textrechteck beschnitten; Text auch bei gesperrtem Element (`Accessibility` 0).
 #[test]
 fn search_overflow_and_disabled() {
@@ -598,8 +598,8 @@ fn search_overflow_and_disabled() {
     );
     let (f, _) = load(&s, (100, 16));
     let (text, l) = f.text_layout(node(&f, "S")).unwrap();
-    // Tahoma −11: längstes p mit M(p + "...") ≤ 47 ist `Quick ` (Leerzeichen bleibt, Rückfrage 89)
-    assert_eq!(text, "Quick ...");
+    // Tahoma −11: längstes p mit M(p + "…") ≤ 47 ist `Quick ` (Leerzeichen bleibt, Rückfrage 89)
+    assert_eq!(text, "Quick \u{2026}");
     assert!(l.measure <= 47);
     assert!(l.ink().unwrap().right() <= 47);
 }

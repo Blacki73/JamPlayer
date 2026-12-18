@@ -874,7 +874,7 @@ fn case21_index_grays() {
 // --------------------------------------------------------- list-controls v0.8 §2.2
 
 /// Testfall 24: SearchEdit 60 breit ohne Textur, Tahoma −11, links: das längste p mit
-/// M(p + "...") ≤ 60, gefolgt von `...`.
+/// M(p + E) ≤ 60, gefolgt von E = „…“ (v0.10; v0.8: "...").
 #[test]
 fn case24_search_hint_ellipsis() {
     if !fonts_present() {
@@ -906,13 +906,14 @@ fn case24_search_hint_ellipsis() {
         valign: jam_skin_engine::text::VAlign::Center,
         bitmaps: true,
         mono_hinting: false,
+        embedded_fonts: true,
     };
     let db = jam_skin_engine::text::FontDb::default();
     let m = |t: &str| jam_skin_engine::text::measure(&db, &st, t).unwrap();
-    let p = text.strip_suffix("...").expect(&text);
+    let p = text.strip_suffix('\u{2026}').expect(&text);
     assert!(m(&text) <= 60, "{text}");
     let next: String = "Quick search".chars().take(p.chars().count() + 1).collect();
-    assert!(m(&(next + "...")) > 60, "{text}");
+    assert!(m(&(next + "\u{2026}")) > 60, "{text}");
     assert_eq!(l.pen, 0);
     assert!(l.ink().unwrap().right() <= 60);
 }

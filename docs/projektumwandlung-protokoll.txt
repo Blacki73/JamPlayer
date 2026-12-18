@@ -2673,3 +2673,28 @@ Tests:      providers_v10.rs (+2):
               - library_list_viewport_rests_at_zero: link:MLTable und link:MLGroupingTree
                 ebenso.
             jam-skin-engine 215 Tests, Workspace 423. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4e: Schrift und Auslassungszeichen des SearchEdit · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl42 von e6ec9a9 (skin-list-controls v0.10).
+Umgesetzt:
+  - text.rs: TextStyle::embedded_fonts (Vorgabe true) und FontDb::find_with. Bei false läuft
+    die Schriftsuche ohne Schritt 1 (eingebettete Schriften), dann installierte Schriften,
+    Ersatztabelle und Rückfallschrift. Ein nicht installiertes `Segoe UI` wird so zu
+    Liberation Sans.
+  - Glättung nach gasp der gewählten Schrift, unverändert.
+  - form.rs: Das SearchEdit setzt embedded_fonts = false. Das Hinting-Ziel bleibt glatt.
+  - §2.2: Der Hinweistext wird mit „…“ (U+2026) gekürzt (ellipsize_with). Reiter und
+    Spaltenköpfe bleiben bei "...".
+Angepasste Tests:
+  - list_controls.rs search_overflow_and_disabled: `Quick …` statt `Quick ...`.
+  - lists_v03.rs case24_search_hint_ellipsis: E = „…“.
+  - TextStyle-Literale um embedded_fonts: true ergänzt.
+Rückfragen: 120 (eingebettete Bitmaps installierter Schriften im SearchEdit).
+Tests:      text.rs (+1): search_edit_ignores_embedded_fonts.
+              - Aufbau: synthetische Schrift „Segoe UI“ eingebettet; SearchEdit mit Font
+                Segoe UI 16 (ohne Textur, Textrechteck = Elementbreite).
+              - Ergebnis: Liberation Sans ppem 14, ungeglättet. Gekürzt in 83 zu
+                `Quick sea…`, in 152 vollständig `Quick search`, in 45 zu `Qui…`.
+              - Gegenprobe: TextDisplay mit derselben Schrift nutzt die eingebettete
+                (ppem 16, Vorschub 10 je `H`).
+            jam-skin-engine 216 Tests, Workspace 424. make ci grün.
