@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.16 (Entwurf; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-17 · Spec-Team · Version 0.17 (Entwurf; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -539,6 +539,20 @@ Beobachtet (Bliss 4K, `TextureSplitter` → 1×37, oben 4 Zeilen (222, 226, 226)
     AIMP 1 Pixel weiter rechts als ohne Spur.
 - `mwDockSites` (5, 158, 910, 477): Teiler bei x 592 über die volle Höhe (444 hell, 33 dunkel),
   Playlist-Dock ab x 593.
+
+### 7.15 `Rating` im Ruhebild (v0.17, beobachtet)
+- Die Textur (`Skin`) enthält waagerecht nebeneinander die Einzelbilder eines Sterns (Obsidian
+  AIO `Rating_Big_LEFT.Skin`: 80×19, 4 Einzelbilder à 20×19).
+- **Größe:** Die Breite des Elements ist **5 × Einzelbildbreite** (5 Sterne), nicht `Size`-Breite;
+  die Höhe ist `Size`-Höhe. Platziert wird nach §3 mit dieser Breite.
+  - Beleg: Obsidian AIO, `Rating_Big_LEFT`, `PlaceInfo` anchors `0,1,0,0`, margins `54,2,53,8`,
+    `Size` `20,19`, Elternobjekt `_LEFT_Section_MARKS` (14,291) 207 breit. AIMP zeichnet 5 Sterne
+    mit Tinte x 70…165, y 295…309 → Element bei x 68, 100 breit (54 + (207 − 207)/2 = 54; die
+    Entwurfsbreite 54 + 100 + 53 = 207 passt). JamPlayer bis v0.16: ein Stern bei x 108 (Breite 20).
+  - Ob `Size`-Breite überhaupt wirkt (z. B. als Mindestbreite), ist offen [UNBESTÄTIGT].
+- **Zeichnen:** Bei `Mark` = 0 (Ruhezustand) fünfmal Einzelbild 0 nebeneinander, links beginnend
+  am Element, je um die Einzelbildbreite versetzt. Einzelbilder für gesetzte/halbe Sterne und
+  „Hot“ sind im Ruhebild nicht zu sehen [UNBESTÄTIGT: Zuordnung der Einzelbilder 1–3].
 
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
