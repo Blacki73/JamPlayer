@@ -27,7 +27,8 @@ JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
 Aufruf:
   jamplayer [OPTIONEN] EINGABE...
   jamplayer [OPTIONEN]            letzte Sitzung fortsetzen (Wiedergabe mit Gerät)
-  jamplayer --skin DATEI          Hauptfenster eines Skins zeigen (Testversion, ohne Wiedergabe)
+  jamplayer --skin DATEI [EINGABE...]  Hauptfenster eines Skins zeigen; mit Eingaben spielt der
+                                  erste Titel (Testversion, noch ohne Bedienung)
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -60,7 +61,8 @@ Optionen:
   --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
   --no-session         Sitzung weder laden noch speichern
   --skin DATEI         Skin (.acs5/.acs4/.acs3) als Fenster zeigen; Schließen beendet.
-                       Noch ohne Wiedergabe und Eingabe (Testversion T1)
+                       Mit Eingaben: Wiedergabe ab dem ersten Titel, Anzeigen laufen mit.
+                       Noch ohne Bedienung per Maus (Testversion T2)
   --tui                Terminal-Oberfläche erzwingen (auch mit --skin)
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --list-presets       Equalizer-Voreinstellungen auflisten
@@ -322,10 +324,20 @@ fn main() -> ExitCode {
         }
     };
     if let (Some(skin), false) = (&args.skin, args.tui) {
-        if !args.files.is_empty() {
-            eprintln!("Hinweis: Dateien werden mit --skin noch nicht geladen (Testversion T1).");
-        }
-        return match skinwin::run(skin) {
+        // Mit Dateien: Sitzung und Wiedergabe des ersten Titels (vorläufig bis T3/T5; die
+        // Sitzung wird noch nicht gespeichert). Ohne Dateien kein Audiogerät nötig.
+        let session = if args.files.is_empty() {
+            None
+        } else {
+            match skin_session(&args) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    eprintln!("Fehler: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        };
+        return match skinwin::run(skin, session) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("Fehler: {e}");
@@ -424,6 +436,20 @@ fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), S
         println!("Playlist gespeichert: {}", out.display());
     }
     Ok((session, id))
+}
+
+/// Sitzung für `--skin` mit Dateien: Playlist `Default` (Name wie im Ruhezustand,
+/// `skin-data-providers.md` §10), Wiedergabe des ersten Titels.
+fn skin_session(args: &Args) -> Result<Session, String> {
+    let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
+    let (mut session, id) = build_session(args, player)?;
+    if let Ok(list) = session.playlists.get_mut(id) {
+        list.name = "Default".into();
+    }
+    if !session.play() {
+        return Err("nichts abspielbar".into());
+    }
+    Ok(session)
 }
 
 fn seed() -> u64 {

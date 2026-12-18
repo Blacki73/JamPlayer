@@ -789,7 +789,11 @@ impl Form {
 
     /// Ersetzt die eingebauten Quellen (Vorgabe: [`RestState`]) und wertet die Bindings neu
     /// aus.
+    /// Gilt auch für eingebettete Formulare (Testversion T2).
     pub fn set_pin_source(&mut self, source: Arc<dyn PinSource>) {
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_pin_source(source.clone());
+        }
         self.pin_source = source;
         self.refresh_bindings();
     }

@@ -2949,3 +2949,70 @@ Tests:
       - Nach ConfigureWindow 200×150: pixelgleich zum neuen Layout.
       - WM_DELETE_WINDOW beendet mit Exit-Code 0.
   - Workspace 445 (mit test-formats und test-gui). make ci grün.
+
+2026-12-18 · Testversion v0.2.0, Schritt T2: Live-Provider · Rolle Implementierungs-Team
+Branch testversion-t2 von testversion (cc655c0; skin-data-providers v0.17 §11, skin-templates v0.3 §3).
+Umgesetzt:
+  - jam-skin-engine/playback.rs (neu):
+      - PlaybackState: Zustand, Position, laufender Titel als TrackData, Lautstärke,
+        Playlistname.
+      - pin_source() erzeugt die Pin-Tabelle (RestState). Der Ruhezustand ist der Sonderfall
+        PlaybackState::default(); RestState::default() trägt ihn selbst ein, Test
+        default_is_rest_state.
+      - Werte nach §11:
+          - State 0/1/2.
+          - Zeiten auf Sekunden abgeschnitten, hh:mm:ss.
+          - Restzeit `-` + (⌊Dauer⌋ − ⌊Position⌋).
+          - Progress mit zwei Nachkommastellen; BitRate; SampleRate dreistellig.
+          - Mark 0, ActivePlaylistName, prvVolume.Progress.
+          - Slider prvPlayerState.Action/prvVolume.Action.
+          - Gestoppt: prvPlayingFileInfo leer, Dauer 0.
+      - StateFile: Zustandsdatei für skin-render --state (file/index/state/position/volume/
+        playlist).
+  - template.rs:
+      - Neue Werte TextValue::Remaining und TextValue::FileInfo.
+      - Kurz- und Langformen nach §3 mit den Werteformaten (`1411 kbps`, `44 kHz`, `Stereo`,
+        `15.98 MB`, `1:35`, `%Index` zweistellig, `-` für PlayCount/Rating).
+      - Bei FileInfo beendet ein unbekanntes Makro (auch %v) die Ausgabe.
+      - Funktionsmakros aus §2/§3 rekursiv ausgewertet (Liste in Rückfrage 129).
+      - Andere Werte wie bisher.
+  - reststate.rs: Schieberegler-Werte je Quelle, remove_display,
+    remove_action_prefix_unavailable.
+  - form.rs: set_pin_source gilt auch für eingebettete Formulare; Bindings, Ausdrücke und
+    Sichtbarkeit werden neu ausgewertet. Texte und Vorlagen berechnet render ohnehin neu.
+  - skin-render: `--state <datei>`; Titel per jam-audio FileDecoder::open gelesen.
+  - jam-tags: riff.rs liest RIFF-INFO aus der ganzen Datei, auch hinter `data`; symphonia liest
+    nur vor `data`.
+  - jam-core TrackInfo: album_artist, genre, date, track_number, comment.
+  - jam-audio: liest diese Felder aus den Standard-Tags von symphonia und ergänzt sie aus
+    RIFF-INFO (jam-tags).
+  - jam-render/window.rs:
+      - WindowContent::tick_interval/tick, mit Standardumsetzung ohne Takt.
+      - Die Ereignisschleife ruft tick im Takt (ControlFlow::WaitUntil). Neu gezeichnet wird nur,
+        wenn tick eine Änderung meldet.
+  - apps/jamplayer:
+      - `--skin <skin> <eingaben…>`: Sitzung wie bisher (collect), Playlist `Default`,
+        Wiedergabe des ersten Titels.
+      - FormWindow::attach(session): Takt 100 ms; Session::poll → PlaybackState; nur bei
+        Änderung set_pin_source und neu zeichnen.
+      - Am Dateiende schaltet die Sitzung zum nächsten Titel weiter wie in der TUI.
+      - Ohne Eingaben kein Audiogerät (test-gui unverändert).
+Angepasste Tests: keine. RestState::default() enthält neu die §11-Werte für „gestoppt“; alle
+  bisherigen Tests und Ruhewerte bleiben unverändert.
+Rückfragen: 129 (a–i).
+Tests (+10):
+  - jam-tags riff: 2.
+  - engine playback (Unit): 4 – Ruhezustand, pausiert, gestoppt, Zustandsdatei.
+  - engine template: 2 – Titelmakros mit allen Beispielwerten aus §3 und den unbekannten
+    Makros; Funktionen.
+  - engine tests/playback_v17.rs: 1 – synthetische WAV wie im Spec-Beispiel, 16 758 158 Bytes,
+    INFO hinter data.
+      - Ablauf wie skin-render --state; geprüft werden alle Textanzeigen.
+      - Pausiert bei 5,53 s: 00:00:05, -00:01:30, 5.82 %, 1411, 044.
+      - Sichtbarkeit an State neu berechnet.
+      - Gestoppt: FileInfo leer.
+  - jamplayer skinwin: 1 – live_session_drives_providers mit Offline-Player und zwei WAVs:
+      - Position läuft; der Titel kommt aus INFO.
+      - Ohne Ereignisse meldet tick keine Änderung.
+      - Am Dateiende folgt der zweite Titel; Pause ergibt State 2.
+  - Workspace 455, make ci grün (inkl. test-gui).

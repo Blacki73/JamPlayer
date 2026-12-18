@@ -839,6 +839,7 @@ dependencies = [
  "hound",
  "jam-core",
  "jam-dsp",
+ "jam-tags",
  "rtrb",
  "rubato",
  "symphonia",
@@ -911,6 +912,8 @@ name = "jam-skin-engine"
 version = "0.0.1"
 dependencies = [
  "ab_glyph_rasterizer",
+ "jam-audio",
+ "jam-core",
  "jam-render",
  "jam-skin-format",
  "skrifa",

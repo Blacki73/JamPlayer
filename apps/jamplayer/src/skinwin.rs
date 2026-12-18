@@ -1,17 +1,26 @@
-//! Skin-Oberfläche (Testversion T1): Das Hauptformular `AIMPMainForm` eines Skins erscheint als
-//! randloses Fenster, mit angedockten Formularen wie bei `skin-render`. Noch ohne Eingabe,
-//! Live-Werte und Audio (T2–T5).
+//! Skin-Oberfläche (Testversion T1/T2): Das Hauptformular `AIMPMainForm` eines Skins erscheint als
+//! randloses Fenster, mit angedockten Formularen wie bei `skin-render`. Mit einer Sitzung folgen
+//! die Provider live der Wiedergabe (T2, Takt 10 Hz, neu gezeichnet nur bei Änderung). Noch ohne
+//! Eingabe (T3).
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
+use jam_core::PlayerState;
 use jam_render::window::{self, WindowContent};
 use jam_render::Surface;
-use jam_skin_engine::Form;
+use jam_session::Session;
+use jam_skin_engine::{Form, PlayStatus, PlaybackState, TrackData};
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Skin};
 
 /// Name des Hauptformulars.
 pub const MAIN_FORM: &str = "AIMPMainForm";
+
+/// Takt der Live-Werte (Zeitanzeigen mit 10 Hz).
+pub const TICK: Duration = Duration::from_millis(100);
 
 /// Liest eine Skin-Datei und wandelt sie in das ACS5-Modell um (wie `skin-render`). Warnungen
 /// der Umwandlung kommen zurück.
@@ -22,17 +31,109 @@ pub fn load_skin(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
     Ok((m.skin, warnings))
 }
 
+/// Wiedergabezustand einer Sitzung für die Provider (`skin-data-providers.md` §11).
+/// `sizes` merkt sich Dateigrößen (je Pfad einmal gelesen).
+pub fn playback_state(session: &Session, sizes: &mut HashMap<PathBuf, u64>) -> PlaybackState {
+    let status = match session.state() {
+        PlayerState::Stopped => PlayStatus::Stopped,
+        PlayerState::Playing => PlayStatus::Playing,
+        PlayerState::Paused => PlayStatus::Paused,
+    };
+    let mut playlist_name = None;
+    let track = session.now_playing().map(|(item, info)| {
+        let list = session.playlists.get(item.playlist);
+        playlist_name = list.map(|l| l.name.clone());
+        let index = list
+            .and_then(|l| l.index_of(item.entry))
+            .map_or(0, |i| i + 1);
+        let size = *sizes
+            .entry(info.path.clone())
+            .or_insert_with(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
+        TrackData::from_core(info, size, index)
+    });
+    let d = PlaybackState::default();
+    let playlist_name = playlist_name
+        .or_else(|| {
+            let id = session.playlists.active()?;
+            Some(session.playlists.get(id)?.name.clone())
+        })
+        .unwrap_or(d.playlist_name);
+    PlaybackState {
+        status,
+        position_ms: session.position().as_millis() as u64,
+        track,
+        volume: f64::from(session.player().volume()),
+        playlist_name,
+    }
+}
+
+/// Laufende Sitzung hinter einem Fenster.
+struct Live {
+    session: Session,
+    sizes: HashMap<PathBuf, u64>,
+}
+
 /// Inhalt eines Formularfensters.
 pub struct FormWindow {
     form: Form,
     title: String,
+    live: Option<Live>,
+    /// Zuletzt angewandter Zustand.
+    state: PlaybackState,
 }
 
 impl FormWindow {
     /// Lädt das Formular `name` aus einem (umgewandelten) Skin. `title` ist der Fenstertitel.
     pub fn load(skin: &Skin, name: &str, title: String) -> Result<Self, String> {
         let form = Form::load(skin, name).map_err(|e| e.to_string())?;
-        Ok(FormWindow { form, title })
+        Ok(FormWindow {
+            form,
+            title,
+            live: None,
+            state: PlaybackState::default(),
+        })
+    }
+
+    /// Verbindet das Fenster mit einer Sitzung: Die Provider folgen ihr ab jetzt.
+    pub fn attach(&mut self, session: Session) {
+        self.live = Some(Live {
+            session,
+            sizes: HashMap::new(),
+        });
+        self.update();
+    }
+
+    /// Sitzung (falls verbunden).
+    #[cfg(test)]
+    pub fn session(&mut self) -> Option<&mut Session> {
+        self.live.as_mut().map(|l| &mut l.session)
+    }
+
+    /// Zuletzt angewandter Wiedergabezustand.
+    #[cfg(test)]
+    pub fn state(&self) -> &PlaybackState {
+        &self.state
+    }
+
+    /// Setzt einen Wiedergabezustand; `true`, wenn er sich geändert hat (dann sind Bindings,
+    /// Ausdrücke, Vorlagen und Sichtbarkeit neu berechnet).
+    pub fn set_state(&mut self, state: PlaybackState) -> bool {
+        if state == self.state {
+            return false;
+        }
+        self.form.set_pin_source(Arc::new(state.pin_source()));
+        self.state = state;
+        true
+    }
+
+    /// Ereignisse der Sitzung verarbeiten und den Zustand übernehmen; `true` bei Änderung.
+    fn update(&mut self) -> bool {
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        live.session.poll();
+        let st = playback_state(&live.session, &mut live.sizes);
+        self.set_state(st)
     }
 
     /// Hinweise der Engine beim Laden.
@@ -71,10 +172,19 @@ impl WindowContent for FormWindow {
         self.form.render(&mut s);
         Some(s)
     }
+
+    fn tick_interval(&self) -> Option<Duration> {
+        self.live.is_some().then_some(TICK)
+    }
+
+    fn tick(&mut self) -> bool {
+        self.update()
+    }
 }
 
-/// `jamplayer --skin <datei>`: Fenster öffnen, bis es geschlossen wird.
-pub fn run(path: &Path) -> Result<(), String> {
+/// `jamplayer --skin <datei>`: Fenster öffnen, bis es geschlossen wird. Mit `session` folgen
+/// die Anzeigen der Wiedergabe.
+pub fn run(path: &Path, session: Option<Session>) -> Result<(), String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (skin, warnings) = load_skin(&data).map_err(|e| format!("{}: {e}", path.display()))?;
     for w in warnings {
@@ -90,10 +200,13 @@ pub fn run(path: &Path) -> Result<(), String> {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
-    let content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
+    let mut content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
         .map_err(|e| format!("{}: {e}", path.display()))?;
     for w in content.warnings() {
         eprintln!("Warnung: {w}");
+    }
+    if let Some(s) = session {
+        content.attach(s);
     }
     window::run(content).map_err(|e| e.to_string())
 }
@@ -160,5 +273,111 @@ mod tests {
             window::clamp_size((10, 10), min, win.max_size()),
             (min.0.max(1), min.1.max(1))
         );
+    }
+    /// PCM-WAV (16 Bit, Stille) mit RIFF-INFO-Titel hinter den Audiodaten.
+    fn wav(path: &std::path::Path, rate: u32, secs_tenths: u32, title: &str) {
+        let chunk = |id: &[u8; 4], data: &[u8]| {
+            let mut v = id.to_vec();
+            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            v.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                v.push(0);
+            }
+            v
+        };
+        let mut fmt = Vec::new();
+        for v in [1u16, 1] {
+            fmt.extend_from_slice(&v.to_le_bytes());
+        }
+        fmt.extend_from_slice(&rate.to_le_bytes());
+        fmt.extend_from_slice(&(rate * 2).to_le_bytes());
+        fmt.extend_from_slice(&2u16.to_le_bytes());
+        fmt.extend_from_slice(&16u16.to_le_bytes());
+        let data = vec![0u8; (rate * 2 * secs_tenths / 10) as usize];
+        let mut t = title.as_bytes().to_vec();
+        t.push(0);
+        let mut list = b"INFO".to_vec();
+        list.extend(chunk(b"INAM", &t));
+        let body = [
+            chunk(b"fmt ", &fmt),
+            chunk(b"data", &data),
+            chunk(b"LIST", &list),
+        ]
+        .concat();
+        let mut f = b"RIFF".to_vec();
+        f.extend_from_slice(&((body.len() + 4) as u32).to_le_bytes());
+        f.extend_from_slice(b"WAVE");
+        f.extend_from_slice(&body);
+        std::fs::write(path, f).unwrap();
+    }
+
+    /// Live-Provider: Die Sitzung spielt zwei Titel nacheinander (Offline-Ausgabe), das
+    /// Fenster übernimmt Zustand, Position, Titel aus RIFF-INFO und den nächsten Titel am
+    /// Dateiende; ohne Änderung meldet der Takt nichts (kein Neuzeichnen).
+    #[test]
+    fn live_session_drives_providers() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        use std::time::Instant;
+
+        let dir = std::env::temp_dir().join(format!("jam-t2-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+        wav(&a, 8000, 15, "Erster");
+        wav(&b, 8000, 10, "Zweiter");
+        let spec = AudioSpec::new(8000, 1);
+        let (player, mut pipe) = Player::offline(spec);
+        let mut session = Session::new(player, 1);
+        let id = session.playlists.create("Default");
+        session
+            .playlists
+            .get_mut(id)
+            .unwrap()
+            .add([jam_playlist::Entry::file(&a), jam_playlist::Entry::file(&b)])
+            .unwrap();
+        assert!(session.play());
+
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        assert_eq!(win.tick_interval(), None);
+        win.attach(session);
+        assert_eq!(win.tick_interval(), Some(TICK));
+
+        let mut buf = vec![0f32; 400];
+        let start = Instant::now();
+        let mut wait = |win: &mut FormWindow, cond: &dyn Fn(&PlaybackState) -> bool| {
+            while !cond(win.state()) {
+                assert!(start.elapsed().as_secs() < 30, "{:?}", win.state());
+                pipe.pull(&mut buf);
+                std::thread::sleep(Duration::from_millis(5));
+                win.tick();
+            }
+        };
+        wait(&mut win, &|s| {
+            s.status == PlayStatus::Playing && s.position_ms >= 500 && s.track.is_some()
+        });
+        let t = win.state().track.clone().unwrap();
+        assert_eq!(t.title.as_deref(), Some("Erster"));
+        assert_eq!(t.index, 1);
+        assert_eq!(t.sample_rate, 8000);
+        assert_eq!(win.state().playlist_name, "Default");
+        let r = win.state().pin_source();
+        use jam_skin_engine::PinSource;
+        assert_eq!(
+            r.builtin("prvPlayerState", "State"),
+            Some(jam_skin_engine::ExprValue::Int(1))
+        );
+        // ohne neue Ereignisse: keine Änderung, nichts neu zeichnen
+        while win.tick() {}
+        assert!(!win.tick());
+        // Dateiende → nächster Titel
+        wait(&mut win, &|s| {
+            s.track.as_ref().and_then(|t| t.title.as_deref()) == Some("Zweiter")
+        });
+        assert_eq!(win.state().track.as_ref().unwrap().index, 2);
+        // Pause
+        win.session().unwrap().pause();
+        wait(&mut win, &|s| s.status == PlayStatus::Paused);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

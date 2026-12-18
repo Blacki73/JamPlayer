@@ -1,7 +1,12 @@
 //! Tag-Lesen/-Schreiben (ID3v1/v2, APE, Vorbis, MP4) und Cover
 //!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Status: RIFF-INFO-Tags in WAV lesen (Testversion T2). Übrige Formate liest vorerst
+//! `jam-audio` über symphonia; Ausbau siehe docs/PLAN.md.
 #![forbid(unsafe_code)]
+
+pub mod riff;
+
+pub use riff::{read_riff_info, BasicTags};
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

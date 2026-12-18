@@ -21,6 +21,7 @@
 pub mod expr;
 mod form;
 mod hint;
+pub mod playback;
 mod props;
 pub mod providers;
 pub mod resources;
@@ -36,6 +37,7 @@ pub use form::{
     Form, LayoutDirection, MouseButton, Node, NodeKind, PlaceInfo, TabItem, TextItem,
     MAX_FORM_SIZE, MAX_LAYOUT_PASSES, ML_COLUMNS, SEARCH_HINT,
 };
+pub use playback::{PlayStatus, PlaybackState, StateFile, TrackData};
 pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 pub use resources::{
     ColorRef, FontSpec, FontStyle, ResolvedTexture, ResourceClass, ResourceEntry, Resources,
