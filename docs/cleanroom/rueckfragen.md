@@ -628,3 +628,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 119 | 2026-12-18 | `skin-data-providers.md` v0.14 §10 (`<Playlist>.Viewport`) | Ist `Source="Playlist"` immer der Name eines Objekts (`control link="Playlist" name="Playlist"`, in diesem oder einem anderen Formular), oder ist `Playlist` auch ohne solches Objekt eine eingebaute Quelle? Gilt der Ruhewert auch für Objekte mit Klasse statt `link`? | Der Ruhewert gilt für Objekte, deren Klasse oder (ohne Klasse) `link` `Playlist`, `MLTable` oder `MLGroupingTree` ist, auch in anderen Formularen. Fehlt ein Objekt dieses Namens, gilt wie bisher die Übergangslösung für unbekannte Quellen (sichtbar, mit Warnung). |
+
+### Antwort des Spec-Teams zu 119 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 119 | Übergangslösung gilt: nur reale Objekte der Klasse bzw. des Links `Playlist`/`MLTable`/`MLGroupingTree`. |
