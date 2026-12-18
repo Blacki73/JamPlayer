@@ -531,3 +531,74 @@ fn library_list_viewport_rests_at_zero() {
     assert!(!visible(&f, "T"));
     assert!(!visible(&f, "G"));
 }
+
+/// v0.15 §10: Aktions-Pins an `Visibility` liefern die Verfügbarkeit der Aktion. Im
+/// Ruhezustand sind `<TabControl>.ScrollDown`/`ScrollUp` nicht verfügbar → die Knöpfe sind
+/// verborgen (auch mit zusätzlichen `Action`-/`ActionOnHold`-Bindings auf denselben Pin).
+/// Verfügbare Aktionen (`acPlayerNextTrack.Action`) → sichtbar, ohne Warnung.
+#[test]
+fn action_pins_bound_to_visibility() {
+    let scroll = |pin: &str| {
+        bindings(vec![
+            link("T", pin, "Action", ""),
+            link("T", pin, "ActionOnHold", ""),
+            link("T", pin, "Visibility", ""),
+        ])
+    };
+    let vis = |source: &str, pin: &str| bindings(vec![link(source, pin, "Visibility", "")]);
+    let controls = vec![
+        placed(
+            "TabControl",
+            "T",
+            0,
+            &[],
+            vec![bindings(vec![link(
+                "prvPlaylistManager",
+                "Action",
+                "Action",
+                "",
+            )])],
+        ),
+        placed("Button", "Down", 10, &[], vec![scroll("ScrollDown")]),
+        placed("Button", "Up", 20, &[], vec![scroll("ScrollUp")]),
+        placed(
+            "Button",
+            "Next",
+            30,
+            &[],
+            vec![vis("acPlayerNextTrack", "Action")],
+        ),
+        placed(
+            "Button",
+            "Radio",
+            40,
+            &[],
+            vec![vis("acPlayerRadioCapture", "Action")],
+        ),
+        placed(
+            "Button",
+            "QTE",
+            50,
+            &[],
+            vec![vis("acPlayableFileShowQTE", "Action")],
+        ),
+        // Wert-Pin eines Objekts bleibt kein Aktions-Pin (Klasse ohne Eintrag → sichtbar)
+        placed("Button", "Page", 60, &[], vec![vis("T", "ActivePage")]),
+    ];
+    let s = bar_form(controls, 70, 10, vec![]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    f.layout((70, 10));
+    assert!(!visible(&f, "Down"));
+    assert!(!visible(&f, "Up"));
+    assert!(visible(&f, "Next"));
+    assert!(!visible(&f, "Radio"));
+    assert!(!visible(&f, "QTE"));
+    assert!(visible(&f, "Page"));
+    let w = f.warnings();
+    assert!(
+        w.iter().all(|w| !w.contains("ScrollDown")
+            && !w.contains("ScrollUp")
+            && !w.contains("acPlayerNextTrack")),
+        "{w:?}"
+    );
+}

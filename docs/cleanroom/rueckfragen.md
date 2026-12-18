@@ -646,3 +646,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 120 | Übergangslösung gilt (Bitmaps installierter Schriften auch im SearchEdit; GPM/Pandemic-Suchfelder mit Tahoma stimmen damit) [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-data-providers.md` v0.15 §10 (2026-12-18, Phase 5 Schritt 4f)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 121 | 2026-12-18 | `skin-data-providers.md` v0.15 §10 (Aktions-Pins an `Visibility`) | Welche Pins gelten als Aktions-Pins? JamPlayer kennt bisher nur zwei Gruppen: (a) `Action` eingebauter Aktionen (`ac…`); (b) die Objekt-Aktionen der Ruhezustandstabelle (`TabControl`/`PlaylistTabs`.`ScrollUp`/`ScrollDown`, `SearchEdit.Cancel`). Gibt es weitere Objekt-Aktionen, z. B. `Action` von Knöpfen oder `ScrollLeft`/`ScrollRight`, die an `Visibility` ihre Verfügbarkeit liefern? Gilt die Regel auch für andere Zielpins (z. B. `Accessibility`, Ausdrücke)? | Nur (a) und (b). (a) liefert 1, außer die Tabelle nennt die Aktion nicht verfügbar; (b) liefert 0 im Ruhezustand. Der Wert gilt für jeden Zielpin, an den der Pin gebunden ist. Ein eingetragener Wert desselben Pins (z. B. `SearchEdit.Cancel` = 0) hat Vorrang. Andere Pins von Objekten bleiben „nicht angeboten“ (sichtbar). |
