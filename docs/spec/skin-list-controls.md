@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.8 (Entwurf; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.9 (Entwurf; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -303,8 +303,14 @@ und Gitter nach §3.1.
 **Waagerechte Bildlaufleiste** (`StyleScrollBox`). Sie wird gezeichnet, wenn die Summe der
 Spaltenbreiten größer als die Inhaltsbreite ist. Im Ruhezustand ist das immer so, wenn der
 Inhalt schmaler als 1166 ist.
-- Höhe = Höhe eines Einzelbilds von `TextureButtonsHorz` [UNBESTÄTIGT: beobachtet nur mit
-  gleich hohen Texturen, 10], am unteren Rand des Inhalts, volle Inhaltsbreite.
+- Höhe (v0.9) = größte Einzelbildhöhe von `TextureButtonsHorz`, `TextureBackgroundHorz` und
+  `TextureThumbHorz`; am unteren Rand des Inhalts, volle Inhaltsbreite.
+  - Beobachtet mit gleich hohen Texturen (10) und in M5: `TextureButtonsHorz` ist dort ein Bild
+    ohne Pixel (0×0); Spur 14×10, Schieber 19×40 mit 4 Einzelbildern (je 10 hoch, deckend nur
+    die Zeilen 4–5). AIMP zeichnet die Leiste 10 hoch am unteren Rand der Tabelle; sichtbar ist
+    der Schieber als 2 px hohe Linie in Zeile 4–5 der Leiste. Ob das Maximum oder ein
+    Rückgriff bei leerer Knopftextur gilt, ist offen [UNBESTÄTIGT].
+  - Leere Knopftextur: die Knöpfe sind 0 breit, die Spur nimmt die ganze Breite ein.
 - Links Knopf „links“ (Einzelbild 0), rechts Knopf „rechts“ (Einzelbild 4), jeweils in
   Einzelbildbreite.
 - Dazwischen die Spur mit `TextureBackgroundHorz` (Einzelbild 0, gestreckt).
