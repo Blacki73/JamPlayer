@@ -2495,3 +2495,11 @@ T-FC, T-FC2; Hintergrund schwarz, Text HHxgp|ÄW):
 - Nächster Schritt: Gegenprobe auf hellem Grund (Vorgabefarbe Schwarz bestätigen), dann
   skin-resources.md §5 ergänzen und an den Implementierungsagenten geben (Schritt 3y). Danach
   prüfen, ob das die M5-Abweichungen (Indexzelle, Symbolknöpfe, Suchfeldschrift) erklärt.
+
+2026-12-18 · Spec: skin-text v0.16, skin-resources v0.2 · Rolle Spec-Team
+Eigene Test-Skins JAMTEST-FC3 bis -FC6 (weißer Grund, Höhenreihe mit/ohne Verweis):
+- Schrift ohne Namen = Liberation Sans im verlangten Stil, Glättung nach gasp; ersetzt
+  „Tahoma −11“ und die erzwungene Glättung aus v0.15. Vorgabefarbe Schwarz.
+- Verweis vom Element auf TACLResourceFont wirkt nicht (Höhenreihe pixelgleich mit/ohne).
+- Betroffen in den Vergleichsskins: Bliss (3 Verweise), WMP12BetaX (1), alle Texte ohne Namen.
+Auftrag Schritt 3y an den Implementierungsagenten.

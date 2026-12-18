@@ -4,7 +4,7 @@
 aufgelöst werden. Außerdem: Schreibweise von Farbwerten, Deckkraft (`Opacity`) und Einfärben
 von Texturen (`ColorMode`). Grundlage für Phase 5, Schritt 2.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1 (Entwurf)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (Entwurf; v0.2: §5 Verweis vom Element auf `TACLResourceFont`)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, Seiten `ResourceRepository` und `ResourceProperties`,
@@ -67,7 +67,9 @@ Verweisketten kommen in den Daten mit bis zu 5 Gliedern vor.
   ignoriert. Es gelten dann die eigenen Werte des Eintrags. Wie AIMP diese Fälle behandelt,
   ist [UNBESTÄTIGT]; der Skin lädt in AIMP.
 - **Klassenwechsel:** In der Kette kommt er nur zwischen den beiden Schriftklassen vor
-  (`TACLResourceFont` → `TASEFont`, 28 Fälle). Beide werden gleich behandelt.
+  (`TACLResourceFont` → `TASEFont`, 28 Fälle). Für Ketten zwischen Einträgen werden beide
+  gleich behandelt [UNBESTÄTIGT]. Ein Verweis **vom Element** auf `TACLResourceFont` wirkt
+  dagegen nicht (§5, v0.2).
 
 ## 3. Farben
 ### 3.1 Formen am Element
@@ -192,6 +194,22 @@ steht schon hier:
 - Kombination: Beginne mit dem Ende der Verweiskette und überschreibe Stufe für Stufe mit den
   gesetzten Unterwerten. `ColorID` wird wie eine Farbe nach §3.3 aufgelöst und hat Vorrang vor
   `Color` derselben Stufe [UNBESTÄTIGT].
+- **Verweis vom Element auf `TACLResourceFont` (v0.2, beobachtet):** Zeigt `ID` in der
+  `Font`-Angabe eines Elements auf einen Eintrag der Klasse `TACLResourceFont`, wird der
+  Verweis ignoriert, samt allem, worauf der Eintrag weiter verweist. Es gelten nur die eigenen
+  Unterwerte des Elements, der Rest nach `skin-text.md` §2 (ohne Name: Liberation Sans, Höhe
+  −11, Farbe Schwarz).
+  - Beobachtet mit `JAMTEST-FC2` bis `-FC6`:
+    - `TACLResourceFont` mit eigenem Namen, eigener Höhe und Farbe Blau, Element ohne eigene
+      Werte: schwarzer Standardtext.
+    - `TACLResourceFont` → `TASEFont` (rot, Tahoma 20): ebenso.
+    - Element mit eigener Farbe Grün: grüner Standardtext. Eigene Höhe, eigener Name, eigener
+      Stil wirken.
+    - 17 Höhen mit und ohne diesen Verweis: pixelgleich.
+  - `TASEFont` als Verweisziel wirkt dagegen voll, auch über Ketten (`JAMTEST-FC`), und die
+    Unterwerte des Elements überschreiben jede Stufe.
+  - Ob ein `TASEFont`-Eintrag, der seinerseits auf `TACLResourceFont` verweist, dessen Werte
+    erbt: [UNBESTÄTIGT, bis zur Klärung ja wie bisher].
 
 ## 6. `AllowColoration`
 Erlaubt, dass AIMP Farben und Bilder nach der Farbeinstellung des Benutzers (Farbton) umfärbt.
@@ -231,3 +249,7 @@ die Benutzereinfärbung folgt mit den Einstellungen.
 5. Selbstverweis `X` → `X` mit eigenem `Value`: ergibt den eigenen Wert, ohne Endlosschleife.
 6. Schrift `F1` (Name `Segoe UI`, Height 13, Color Weiß), `F2` → `F1` mit Height 16. Element mit
    `ID` `F2` und `Style` `fsBold`. Erwartet: Segoe UI, 16, Weiß, fett.
+7. (v0.2) Wie 6, aber `F1` und `F2` der Klasse `TACLResourceFont`, Element mit `ID` `F2` und
+   `Color` Grün: Liberation Sans ppem 11, Grün, nicht fett. Ohne `Color`: Schwarz.
+7. (v0.2) Wie 6, aber `F1` und `F2` der Klasse `TACLResourceFont`, Element mit `ID` `F2` und
+   `Color` Grün: Liberation Sans ppem 11, Grün, nicht fett. Ohne `Color`: Schwarz.

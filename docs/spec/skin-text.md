@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.15 (Entwurf; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.16 (Entwurf; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -96,8 +96,7 @@ Regeln daraus:
 - Auflösung (Verweis `ID`, Überschreiben von Unterwerten): `skin-resources.md` §5.
 - Im Ruhezustand gilt `Normal`, bei einem nicht verfügbaren Element `Disabled`. Fehlt der
   Zustand, gilt `Normal` [UNBESTÄTIGT].
-- Fehlen Name oder Höhe nach der Auflösung: `Tahoma`, Höhe −11 [UNBESTÄTIGT; häufigster Wert in
-  den Daten].
+- Fehlt nach der Auflösung der Name: `Liberation Sans` (§2.2, v0.16). Fehlt die Höhe: −11.
 
 ### 2.1 Kurzform `Font="Name,Farbe,Höhe,Stil"` (v0.4)
 - Vorkommen: ältere Skins (ACS3/ACS4) und daraus umgewandelte, z. B. `Tahoma,5855577,13,2`.
@@ -126,18 +125,32 @@ Regeln daraus:
 - Weitere Felder nach dem vierten werden ignoriert [UNBESTÄTIGT]. Weniger als vier Felder:
   fehlende gelten als fehlend nach §2.
 
-### 2.2 Schriftangabe ohne Name oder Höhe (v0.4)
-- Beobachtet: `Font` nur mit `Color` ergibt dieselbe Tinte wie Tahoma −11 (51×12 für
-  `HHxgp|ÄW`). Die Vorgabe aus §2 ist damit bestätigt für Name und Höhe.
-- Mit `Style` = `fsBold` und ohne Name ist die Tinte 58 breit und geglättet. Mit Name `Tahoma`
-  und Höhe −11 fett ist sie 60 breit und ungeglättet.
-- **Fett ohne Name (v0.15, ersetzt „wie Tahoma −11 fett“):** Fehlt der Name und ist der Stil
-  fett, gilt **Liberation Sans Bold** mit ppem 11 (bzw. der Höhe, falls angegeben),
-  Kontur geglättet.
-  - Beobachtet: `HHxgp|ÄW` Tinte 58 (Summe der Vorschübe 57); WMP8 `AIMP Player` Tinte 63
-    (Vorschübe 62). Tahoma fett ergäbe 60 bzw. 70.
-  - Ohne Namen und nicht fett bleibt es bei Tahoma −11 (oben). Kursiv ohne Namen
-    [UNBESTÄTIGT, wie fett behandeln].
+### 2.2 Schriftangabe ohne Name oder Höhe (v0.4, v0.16 neu gefasst)
+- **Regel (v0.16):** Fehlt nach der Auflösung der Name, gilt **Liberation Sans** im verlangten
+  Stil (fett → `Liberation Sans Bold`, kursiv → `Italic`, beides → `Bold Italic`). Fehlt die
+  Höhe, gilt −11 (ppem 11). Gezeichnet wird die Kontur bei ppem nach §4/§6; die Glättung folgt
+  der `gasp`-Tabelle der Schrift wie bei jeder Kontur (§6). Eine erzwungene Glättung gibt es
+  nicht.
+  - Ersetzt „Tahoma −11“ (v0.4) und die Sonderregel „fett ohne Name, immer geglättet“ (v0.15).
+    Liberation Sans ppem 11 einfarbig hat zufällig dieselbe Tinte wie Tahoma −11 aus den
+    Bitmaps (51×12 für `HHxgp|ÄW`); die Pixel unterscheiden sich (§6, 101 bzw. 183 Pixel).
+  - `gasp` in `fonts-liberation`: Regular und Italic ppem ≤ 8 Graustufen, 9…17 einfarbig, ab 18
+    geglättet. Bold ppem ≤ 8 Graustufen, 9…10 einfarbig, ab 11 geglättet. Daher erscheint fett
+    ohne Name bei ppem 11 geglättet.
+- **Beobachtet** (`JAMTEST-FC5`, nur `Height`, weißer Grund, `HHxgp|ÄW`, Tintenbreite;
+  in Klammern: ppem nach §4 und Summe der einfarbig gehinteten Vorschübe von Liberation Sans):
+
+| Height | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 20 | 24 | −9 | −11 | −12 | −14 | −16 | −20 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tinte | 39 | 46 | 49 | 51 | 56 | 56 | 63 | 64 | 75 | 88 | 103 | 46 | 51 | 56 | 64 | 75 | 96 |
+| ppem | 8 | 9 | 10 | 11 | 12 | 12 | 13 | 14 | 16 | 18 | 21 | 9 | 11 | 12 | 14 | 16 | 20 |
+| Vorschübe | 39 | 47 | 50 | 52 | 58 | 58 | 64 | 65 | 76 | 89 | 104 | 47 | 52 | 58 | 65 | 76 | 97 |
+
+  - Graustufen bei Height 9 (ppem 8) und ab Height 20 (ppem 18), sonst einfarbig: wie `gasp`.
+  - Explizit `Tahoma` Height 20 ergibt dagegen 78 (Bitmap-Strike 16).
+- Weitere Belege: `Style` = `fsBold` ohne Name, Tinte 58 (Vorschübe 57); WMP8 `AIMP Player`
+  fett ohne Name, Tinte 63 (Vorschübe 62). Tahoma fett ergäbe 60 bzw. 70.
+- Farbe fehlt: Schwarz (beobachtet `JAMTEST-FC3` auf weißem Grund).
 
 ## 3. Schriftsuche
 Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
@@ -386,6 +399,10 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
     mit `T=[%T]` → kein Text. `Playlist.ContentInfo` → `0 / 00:00:00:00 / 0 B`.
 19. (v0.15) TextDisplay mit `Font` nur `Style` = `fsBold`, Text `AIMP Player`: gezeichnet mit
     Liberation Sans Bold ppem 11, Summe der Vorschübe 62. Mit `Name` Tahoma: Tahoma fett.
+20. (v0.16) TextDisplay mit `Font` nur `Height` 12, Text `HHxgp|ÄW`: Liberation Sans ppem 11,
+    einfarbig (gasp), Vorschübe 52. Nur `Height` 20: ppem 18, geglättet, Vorschübe 89. Nur
+    `Color`: Liberation Sans ppem 11 einfarbig. Fett ohne Höhe: Liberation Sans Bold ppem 11,
+    geglättet (gasp), ohne besonderes Merkmal im Stil.
 
 ## Offene Punkte
 1. Ruhewerte weiterer Quellen und `TimeDisplay` (§1.2).
