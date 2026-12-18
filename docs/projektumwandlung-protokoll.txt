@@ -2734,3 +2734,27 @@ Tests:      providers_v10.rs (+1): action_pins_bound_to_visibility.
 Schriften erklärt M5 41×18) war falsch gerechnet (Liberation Sans Height 13 → ppem 12, h 14) und
 die Gegenprobe JAMTEST-ML4a–f zeigt, dass die Zellenschrift die Zellengröße nicht bestimmt.
 Größenregel der Indexzelle offen; Antwort 122.
+
+2026-12-18 · Phase 5 Schritt 4h: Schriften ohne Hinting-Instruktionen am Pixelraster · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl45 von 8945e66 (skin-text v0.19 §6; ohne 4g).
+Prüfung der bisherigen Tahoma-Behandlung: Es war nicht dasselbe. Bis v0.18 lief nur die
+  Vorschub-Berechnung über den Autohinter (hint::hinted_advances, Antwort 70). Die Konturen
+  wurden ungehintet aus ttf-parser gezeichnet.
+Umgesetzt:
+  - hint.rs grid_fitted_outlines: nur für Schriften ohne Instruktionen (!prefer_interpreter:
+    weder fpgm noch prep noch Glyphen-Instruktionen). Die Konturen gehen über den
+    skrifa-Autohinter, Ziel Smooth/Light mit preserve_linear_metrics, also nur senkrecht.
+    Ergebnis sind Pixelkonturen.
+  - text.rs: Diese Konturen werden statt der ungehinteten gezeichnet. Das gilt für
+    eingebettete und installierte Schriften, nicht bei eingebetteten Bitmaps.
+  - Glättung (gasp) und Vorschübe bleiben unverändert.
+  - Tests: synthetic_ttf_ext nimmt die Rechtecke der Glyphe 1 als Parameter.
+Angepasste Tests: keine. Alle Tahoma-Referenzwerte und die übrigen Tests mit synthetischen
+  Schriften (jetzt ebenfalls ausgerichtet) bleiben grün.
+Rückfragen: 123 (bisherige Tahoma-Behandlung, Strichstärke ungerundet).
+Tests:      text.rs (+1): uninstructed_font_snaps_vertically.
+              - Aufbau: synthetische Schrift ohne Instruktionen, drei Striche 1 px hoch bei
+                2,6/6,6/10,6 px, ppem 20.
+              - Ergebnis: je Strich genau eine voll deckende Zeile im Abstand 4; waagerecht
+                unverändert (Spalten Stift + 2 … + 9); bei ppem 21 weiter Graustufen.
+            jam-skin-engine 218 Tests, Workspace 426. make ci grün.

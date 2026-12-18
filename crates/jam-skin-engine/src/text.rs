@@ -864,8 +864,18 @@ pub fn layout_text_in(
         lh.ceil() as i32 + 2 * pad,
     );
     let mut r = Rasterizer::new(mrect.w as usize, mrect.h as usize);
+    // Schriften ohne Instruktionen: Kontur senkrecht am Pixelraster (§6 v0.19)
+    let fitted = if bitmap_glyphs.is_none() {
+        hint::grid_fitted_outlines(&m.file.data, m.file.index, ppem, &gids)
+    } else {
+        None
+    };
     let mut pen = x0;
-    for (g, adv) in glyphs.iter().filter(|_| bitmap_glyphs.is_none()) {
+    for (k, (g, adv)) in glyphs
+        .iter()
+        .enumerate()
+        .filter(|_| bitmap_glyphs.is_none())
+    {
         if let Some(g) = g {
             let mut b = Builder {
                 r: &mut r,
@@ -876,7 +886,26 @@ pub fn layout_text_in(
                 start: point(0.0, 0.0),
                 last: point(0.0, 0.0),
             };
-            face.outline_glyph(*g, &mut b);
+            match fitted.as_ref().and_then(|f| f.get(k)?.as_ref()) {
+                Some(segs) => {
+                    // bereits in Pixeln
+                    b.s = 1.0;
+                    for seg in segs {
+                        match *seg {
+                            hint::Seg::Move(x, y) => b.move_to(x, y),
+                            hint::Seg::Line(x, y) => b.line_to(x, y),
+                            hint::Seg::Quad(x1, y1, x, y) => b.quad_to(x1, y1, x, y),
+                            hint::Seg::Cubic(x1, y1, x2, y2, x, y) => {
+                                b.curve_to(x1, y1, x2, y2, x, y)
+                            }
+                            hint::Seg::Close => b.close(),
+                        }
+                    }
+                }
+                None => {
+                    face.outline_glyph(*g, &mut b);
+                }
+            }
         }
         pen += adv;
     }

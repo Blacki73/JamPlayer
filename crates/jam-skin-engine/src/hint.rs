@@ -8,7 +8,9 @@
 //! Vorschub (4 bzw. 6). Je Glyphe auf ganze Pixel gerundet.
 
 use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, Target};
+use skrifa::outline::{
+    DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target,
+};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 struct NullPen;
@@ -62,6 +64,83 @@ pub(crate) fn hinted_advances(
                     .draw(DrawSettings::hinted(&instance, false), &mut NullPen)
                     .ok()?;
                 Some(m.advance_width?.round() as i32)
+            })
+            .collect(),
+    )
+}
+
+/// Ein Schritt einer Kontur in Pixeln (y nach oben, Ursprung auf der Grundlinie).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Seg {
+    Move(f32, f32),
+    Line(f32, f32),
+    Quad(f32, f32, f32, f32),
+    Cubic(f32, f32, f32, f32, f32, f32),
+    Close,
+}
+
+#[derive(Default)]
+struct RecPen(Vec<Seg>);
+
+impl OutlinePen for RecPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push(Seg::Move(x, y));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push(Seg::Line(x, y));
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.0.push(Seg::Quad(x1, y1, x, y));
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.0.push(Seg::Cubic(x1, y1, x2, y2, x, y));
+    }
+    fn close(&mut self) {
+        self.0.push(Seg::Close);
+    }
+}
+
+/// Senkrecht am Pixelraster ausgerichtete Konturen der Glyphen `gids` bei `ppem`
+/// (`skin-text.md` §6 v0.19): nur für Schriften **ohne** Hinting-Instruktionen (weder `fpgm`
+/// noch `prep` noch Glyphen-Instruktionen). Verfahren: Autohinter, Ziel „glatt, leicht“
+/// (nur senkrecht, waagerechte Lage und Vorschübe unverändert) [UNBESTÄTIGT: Verfahren].
+/// `None` für Schriften mit Instruktionen oder wenn sich die Schrift nicht hinten lässt; je
+/// Glyphe `None`, wenn sie nicht lesbar ist (dann ungehintet).
+pub(crate) fn grid_fitted_outlines(
+    data: &[u8],
+    index: u32,
+    ppem: u32,
+    gids: &[u16],
+) -> Option<Vec<Option<Vec<Seg>>>> {
+    let font = FontRef::from_index(data, index).ok()?;
+    let outlines = font.outline_glyphs();
+    if outlines.prefer_interpreter() {
+        return None;
+    }
+    let options = HintingOptions {
+        engine: Engine::Auto(None),
+        target: Target::Smooth {
+            mode: SmoothMode::Light,
+            symmetric_rendering: true,
+            preserve_linear_metrics: true,
+        },
+    };
+    let instance = HintingInstance::new(
+        &outlines,
+        Size::new(ppem as f32),
+        LocationRef::default(),
+        options,
+    )
+    .ok()?;
+    Some(
+        gids.iter()
+            .map(|&g| {
+                let glyph = outlines.get(GlyphId::new(u32::from(g)))?;
+                let mut pen = RecPen::default();
+                glyph
+                    .draw(DrawSettings::hinted(&instance, false), &mut pen)
+                    .ok()?;
+                Some(pen.0)
             })
             .collect(),
     )

@@ -133,15 +133,20 @@ fn be32(v: &mut Vec<u8>, x: u32) {
 /// TrueType mit unitsPerEm 1000, usWinAscent 800, usWinDescent 200; Zeichen 'A' und 'H' →
 /// Rechteck x 100…500, y 0…700, Vorschub 600.
 fn synthetic_ttf(family: &str, bold: bool) -> Vec<u8> {
-    synthetic_ttf_ext(family, bold, (800, 200), Vec::new())
+    synthetic_ttf_ext(family, bold, (800, 200), Vec::new(), &[RECT_H])
 }
 
-/// Wie [`synthetic_ttf`] mit usWinAscent/usWinDescent `win` und weiteren Tabellen.
+/// Glyphe 1 der synthetischen Schrift: Rechteck 100…500 × 0…700.
+const RECT_H: [i16; 4] = [100, 0, 500, 700];
+
+/// Wie [`synthetic_ttf`] mit usWinAscent/usWinDescent `win`, weiteren Tabellen und Glyphe 1
+/// aus den Rechtecken `glyph1` (x0, y0, x1, y1; je eine Kontur, keine Instruktionen).
 fn synthetic_ttf_ext(
     family: &str,
     bold: bool,
     win: (u16, u16),
     extra: Vec<(&'static [u8; 4], Vec<u8>)>,
+    glyph1: &[[i16; 4]],
 ) -> Vec<u8> {
     let mut head = Vec::new();
     be32(&mut head, 0x0001_0000);
@@ -251,18 +256,34 @@ fn synthetic_ttf_ext(
         be16(&mut glyf, v as u16);
     }
     let notdef_end = glyf.len();
-    be16(&mut glyf, 1);
-    for v in [100i16, 0, 500, 700] {
+    be16(&mut glyf, glyph1.len() as u16);
+    let bbox = [
+        glyph1.iter().map(|r| r[0]).min().unwrap(),
+        glyph1.iter().map(|r| r[1]).min().unwrap(),
+        glyph1.iter().map(|r| r[2]).max().unwrap(),
+        glyph1.iter().map(|r| r[3]).max().unwrap(),
+    ];
+    for v in bbox {
         be16(&mut glyf, v as u16);
     }
-    be16(&mut glyf, 3);
+    for k in 0..glyph1.len() {
+        be16(&mut glyf, (4 * k + 3) as u16);
+    }
     be16(&mut glyf, 0);
-    glyf.extend_from_slice(&[1, 1, 1, 1]);
-    for v in [100i16, 400, 0, -400] {
-        be16(&mut glyf, v as u16);
+    glyf.extend(std::iter::repeat_n(1u8, 4 * glyph1.len()));
+    let pts: Vec<(i16, i16)> = glyph1
+        .iter()
+        .flat_map(|r| [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])])
+        .collect();
+    let mut prev = 0i16;
+    for p in &pts {
+        be16(&mut glyf, (p.0 - prev) as u16);
+        prev = p.0;
     }
-    for v in [0i16, 0, 700, 0] {
-        be16(&mut glyf, v as u16);
+    prev = 0;
+    for p in &pts {
+        be16(&mut glyf, (p.1 - prev) as u16);
+        prev = p.1;
     }
     if glyf.len() % 2 == 1 {
         glyf.push(0);
@@ -1582,7 +1603,7 @@ fn bitmap_font(name: &str, family: &str) -> Resource {
     Resource {
         kind: ResourceKind::Font,
         name: name.into(),
-        data: synthetic_ttf_ext(family, false, (900, 221), bitmap_tables()),
+        data: synthetic_ttf_ext(family, false, (900, 221), bitmap_tables(), &[RECT_H]),
     }
 }
 
@@ -2642,4 +2663,86 @@ fn search_edit_ignores_embedded_fonts() {
     let (txt, l, _) = run(45);
     assert_eq!(txt, "Qui\u{2026}");
     assert!(l.measure <= 45);
+}
+
+/// Synthetische Schrift `Stripes` ohne Instruktionen: Glyphe für `A`/`H` aus drei waagerechten
+/// Strichen 100…500 breit und 50 Einheiten (1 Pixel) hoch an Bruchteil-Lagen (bei ppem 20:
+/// 2,6…3,6, 6,6…7,6 und 10,6…11,6 Pixel über der Grundlinie).
+fn stripes_skin(height: &str) -> Skin {
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 60, 40),
+        vec![
+            prop("Template", "H"),
+            font(
+                "Font",
+                &[("Name", "Stripes"), ("Height", height), ("Color", "-1")],
+                vec![],
+            ),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    let data = synthetic_ttf_ext(
+        "Stripes",
+        false,
+        (800, 200),
+        Vec::new(),
+        &[
+            [100, 130, 500, 180],
+            [100, 330, 500, 380],
+            [100, 530, 500, 580],
+        ],
+    );
+    skin(
+        doc,
+        vec![],
+        vec![Resource {
+            kind: ResourceKind::Font,
+            name: "stripes.ttf".into(),
+            data,
+        }],
+    )
+}
+
+/// Deckung je Zeile in der Spalte `x` (absolut), von oben nach unten, nur Zeilen mit Tinte.
+fn column_rows(t: &TextLayout, x: i32) -> Vec<(i32, f32)> {
+    let r = t.mask.rect;
+    (0..r.h)
+        .map(|y| (r.y + y, t.mask.cov[(y * r.w + (x - r.x)) as usize]))
+        .filter(|&(_, c)| c > 0.0)
+        .collect()
+}
+
+/// `skin-text.md` v0.19 §6: Schriften ohne Instruktionen werden senkrecht am Pixelraster
+/// ausgerichtet und weiter geglättet. Jeder der drei Striche (unausgerichtet je über zwei
+/// Zeilen verteilt) liegt danach voll deckend auf genau einer Zeile.
+#[test]
+fn uninstructed_font_snaps_vertically() {
+    let (f, _) = load(&stripes_skin("-20"), (60, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    assert_eq!(t.ppem, 20);
+    // Mitte des Strichs: Stift + 300 Einheiten = 6 Pixel
+    let rows = column_rows(&t, t.pen + 6);
+    assert_eq!(rows.len(), 3, "je Strich eine Zeile: {rows:?}");
+    for (y, c) in &rows {
+        assert!(*c >= 0.99, "Zeile {y}: {c} ({rows:?})");
+    }
+    // Abstand der Striche 200 Einheiten = 4 Pixel
+    assert_eq!(rows[1].0 - rows[0].0, 4, "{rows:?}");
+    assert_eq!(rows[2].0 - rows[1].0, 4, "{rows:?}");
+    // waagerecht unverändert: Strich 100…500 → Spalten pen + 2 … pen + 9
+    let row = rows[0].0 - t.mask.rect.y;
+    let ink: Vec<i32> = (0..t.mask.rect.w)
+        .filter(|&x| t.mask.cov[(row * t.mask.rect.w + x) as usize] > 0.0)
+        .map(|x| x + t.mask.rect.x - t.pen)
+        .collect();
+    assert_eq!((ink[0], *ink.last().unwrap()), (2, 9), "{ink:?}");
+    // weiter geglättet (keine `gasp`-Tabelle): Teilbedeckung an den senkrechten Kanten
+    // möglich, keine Schwelle auf 0/1
+    let t2 = {
+        let (f, _) = load(&stripes_skin("-21"), (60, 40));
+        f.text_layout(node(&f, "T")).unwrap().1
+    };
+    assert!(graded(&t2), "ppem 21: Graustufen erwartet");
 }
