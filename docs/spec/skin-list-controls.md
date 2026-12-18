@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.9 (Entwurf; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.10 (Entwurf; v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -179,13 +179,34 @@ Das Feld ist leer. Gezeichnet wird:
   - Beobachtet: EuphoriaLux, Tahoma 12, `taCenter` in 120: M = 62, Stift 29, Tinte ab 29.
 - **Senkrecht:** mittig wie `skin-text.md` §5. Beobachtet: Pandemic, Höhe 14, h = 13: Grundlinie 11.
 - **Überlauf (v0.8, ersetzt „ohne ‚...‘“):** Der Hinweistext wird wie der Reitertext (§1.5)
-  gekürzt: das längste p mit M(p + "...") ≤ B, B = Breite des Textrechtecks. Danach wird er auf
+  gekürzt: das längste p mit M(p + E) ≤ B, B = Breite des Textrechtecks. Danach wird er auf
   das Textrechteck beschnitten.
-  - Beobachtet: M5, 83 breit, Segoe UI ppem 16: `Quick sea...` (Tinte 74 breit).
+  - **E = „…“ (U+2026, v0.10)**, ein Zeichen wie bei `Button` (`skin-text.md` §5). Beobachtet:
+    M5, Liberation Sans ppem 14 (§2.4): die drei Punkte stehen im Abstand 5 wie in der Glyphe
+    „…“ (Vorschub 14), nicht im Abstand 4 wie drei „.“.
+  - **Schrift (v0.10):** siehe §2.4.
+  - Beobachtet: M5, 83 breit: `Quick sea…` (Tinte von `Quick sea` 61 breit, Liberation Sans
+    ppem 14, ersetzt die frühere Deutung „Segoe UI ppem 16“). 152 breit: `Quick search`
+    vollständig (Tinte 81). 45 breit: `Qui…` (P(`Qui…`) = 22 + 14 + 4 = 40 ≤ B,
+    P(`Quic…`) = 47 > 45).
   - Beobachtet: GPM, 47 breit, ohne Textur, `taCenter`: `Quick se...`, die Punkte am rechten
     Rand abgeschnitten (sichtbar `Quick se.`). Nach der Regel wäre `Quick s...` zu erwarten
     (M(`Quick se...`) ≈ 49–52 > 47). Messgröße offen [UNBESTÄTIGT]; Abweichung einer Stufe
     zulässig.
+
+### 2.4 Schrift des SearchEdit (v0.10, beobachtet)
+- Die Schriftsuche nach `skin-text.md` §3 läuft für das `SearchEdit` **ohne** Schritt 1: Im Skin
+  eingebettete Schriften werden nicht gefunden. `Segoe UI` wird daher auch in M5 (wo `segoeui`
+  eingebettet ist) zu `Liberation Sans` (Ersatztabelle).
+- Beobachtet: M5, alle drei Suchfelder mit `Font` → `Skin.Fonts.Normaln`, `Name` `Segoe UI`,
+  `Height` 16. AIMP zeichnet ungeglättet (gasp von Liberation Sans bei ppem 14), Tinte 13
+  Zeilen hoch, Breiten wie oben. Mit der eingebetteten Segoe UI wäre ppem 12 und geglättet
+  (gasp der Datei) zu erwarten; so zeichnete JamPlayer bis v0.9.
+- Erklärung vermutlich: Das Eingabefeld zeichnet über die Systemschriften, eingebettete
+  Schriften sind nur der Skin-Textausgabe bekannt [UNBESTÄTIGT]. Ob weitere Elemente so
+  zeichnen, ist offen; Listen, Reiter, Knöpfe und Textanzeigen in M5 nutzen nachweislich die
+  eingebettete Schrift.
+- Hinting-Ziel wie `skin-text.md` §6 für „übrige Elemente“ (glatt).
 
 ### 2.3 Pins des SearchEdit im Ruhezustand (v0.3)
 Quelle ist der Name des SearchEdit-Elements (Binding `Source="<Name>"`).

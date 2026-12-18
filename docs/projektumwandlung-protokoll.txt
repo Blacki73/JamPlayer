@@ -2648,3 +2648,8 @@ Tests:      lists_v03.rs (+1): mltable_scrollbar_height_from_largest_texture.
               - Ergebnis: Leiste y 188…197, Spur über die ganze Breite, Schieber x 2…76 nur in
                 Zeile 192–193; Zeilenbereich endet bei 187.
             jam-skin-engine 213 Tests, Workspace 421. make ci grün.
+
+2026-12-18 · Merge 4c, Spec skin-list-controls v0.10 · Rolle Spec-Team
+4c gemergt (make ci grün, 421 Tests), Antwort 118. M5-Suchfelder: AIMP nutzt für das SearchEdit
+keine eingebetteten Schriften (Segoe UI → Liberation Sans ppem 14, ungeglättet) und kürzt mit „…“.
+Belegt über Tintenbreiten aller drei Suchfelder. Auftrag Schritt 4e nach 4d.
