@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.14 (§9 Zähler-Provider, §10 Ruhezustand; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.15 (§9 Zähler-Provider, §10 Ruhezustand; v0.15: Aktions-Pin an `Visibility`; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -217,6 +217,7 @@ Sichtbarkeit in der Stichprobe steuern:
 | `<Formular>.Maximize` | 0 | nicht maximiert |
 | `<Formular>.Active` | 1 [UNBESTÄTIGT] | Hauptfenster hat nach dem Anwenden des Skins den Fokus |
 | `<TabControl>.ScrollUp`, `.ScrollDown` (als Aktion) | nicht verfügbar (v0.5) | eine Playlist, nichts zu blättern; beobachtet |
+| `<TabControl>.ScrollUp`, `.ScrollDown` an `Visibility` | 0 = verborgen (v0.15, beobachtet) | Wert = Verfügbarkeit der Aktion. Beleg: Bliss 4K, `pwbScrollTabsDown`/`pwbScrollTabsUp` (Binding `pwpTabs.ScrollDown`/`ScrollUp` → `Action`, `ActionOnHold` und `Visibility`) fehlen in AIMP; der Reiter `Default` beginnt am linken Rand von `pwpTabs`. Allgemein: Aktions-Pins an `Visibility` liefern ihre Verfügbarkeit (1/0) [UNBESTÄTIGT für andere Aktionen] |
 | alle anderen Aktionen (`ac…`, Pins `Action`) | verfügbar (v0.5; v0.9 beobachtet für die 39 übrigen Aktionen des Katalogs, darunter `acPlayerNextTrack`, `acPlayerPrevTrack`, `acPlayerStop`, `acPlayerPlay`, `acPlayerSeekForward`, `acPlaylistNext`, `acUtilsTagEditor`) | Testskin `JAMTEST-Actions`: 48 Knöpfe mit einem 4-Bild-Skin, je an eine Aktion gebunden; „nicht verfügbar“ zeigt pixelgleich Einzelbild 3 |
 | `prvMusicLibraryManager.BackgroundTaskCount` | 0 (v0.10) | keine Hintergrundaufgabe. Beobachtet: In einem Referenzfoto war der daran gebundene Abbrechen-Knopf von Bliss 4K sichtbar, in einem anderen nicht; es hängt davon ab, ob AIMP gerade die Bibliothek durchsucht. Solche Elemente werden im Bildvergleich maskiert |
 | `prvMusicLibraryManager.GroupingPresets` als `DisplayValue` | Text `No grouping` (v0.10, beobachtet bei Sprache `english`) | Name der Gruppierungsvorlage; ein Button zeigt einen gebundenen `DisplayValue` als Beschriftung statt `Caption` [UNBESTÄTIGT: Vorrang] |
