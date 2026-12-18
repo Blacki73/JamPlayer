@@ -249,14 +249,31 @@ impl Form {
             let hh = text::line_height(&self.fonts, &hstyle).unwrap_or(0) + b.top + b.bottom;
             // waagerechte Bildlaufleiste
             let total: i32 = ML_COLUMNS.iter().map(|c| c.1).sum();
-            let buttons = self.limg(i, "TextureButtonsHorz");
-            let sb = buttons
-                .as_ref()
-                .filter(|_| total > content.w)
-                .and_then(|(t, im)| {
+            // Höhe = größte Einzelbildhöhe der drei Texturen (v0.9); leere Knopftextur (0×0)
+            // → Knöpfe 0 breit
+            let frame = |name: &str| {
+                self.limg(i, name).and_then(|(t, im)| {
                     let f = im.frame_rect(0)?;
-                    Some((t.clone(), f.width as i32, f.height as i32))
-                });
+                    Some((t, f.width as i32, f.height as i32))
+                })
+            };
+            let buttons = frame("TextureButtonsHorz");
+            let sbh = [
+                buttons.as_ref().map(|b| b.2),
+                frame("TextureBackgroundHorz").map(|b| b.2),
+                frame("TextureThumbHorz").map(|b| b.2),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+            .unwrap_or(0);
+            let sb = (total > content.w && sbh > 0).then(|| {
+                (
+                    buttons.as_ref().map(|b| b.0.clone()),
+                    buttons.as_ref().map_or(0, |b| b.1),
+                    sbh,
+                )
+            });
             let sbh = sb.as_ref().map_or(0, |s| s.2);
             rows_area = Rect::new(
                 content.x,
@@ -330,18 +347,20 @@ impl Form {
             if let Some((bt, bw, bh)) = sb {
                 let y = content.bottom() - bh;
                 let bar = Rect::new(content.x, y, content.w, bh);
-                ops.push(Op::Image(
-                    bt.clone(),
-                    0,
-                    Rect::new(content.x, y, bw, bh),
-                    bar,
-                ));
-                ops.push(Op::Image(
-                    bt,
-                    4,
-                    Rect::new(content.right() - bw, y, bw, bh),
-                    bar,
-                ));
+                if let Some(bt) = bt.filter(|_| bw > 0) {
+                    ops.push(Op::Image(
+                        bt.clone(),
+                        0,
+                        Rect::new(content.x, y, bw, bh),
+                        bar,
+                    ));
+                    ops.push(Op::Image(
+                        bt,
+                        4,
+                        Rect::new(content.right() - bw, y, bw, bh),
+                        bar,
+                    ));
+                }
                 let track = Rect::new(content.x + bw, y, (content.w - 2 * bw).max(0), bh);
                 if let Some(t) = self.ltex(i, "TextureBackgroundHorz") {
                     ops.push(Op::Image(t, 0, track, bar));

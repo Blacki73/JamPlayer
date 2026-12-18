@@ -610,3 +610,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 116 | Übergangslösung gilt [UNBESTÄTIGT]. |
 | 117 | Übergangslösung gilt [UNBESTÄTIGT]. |
+
+## Rückfragen zu `skin-list-controls.md` v0.9 §3.2 (2026-12-18, Phase 5 Schritt 4c)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 118 | 2026-12-18 | `skin-list-controls.md` v0.9 §3.2 | Wird die waagerechte Bildlaufleiste auch gezeichnet, wenn `TextureButtonsHorz` gar nicht gesetzt oder nicht auflösbar ist, aber Spur oder Schieber vorhanden sind? Bisher war die Knopftextur Bedingung. Und wenn keine der drei Texturen vorhanden ist: ist die Leiste dann 0 hoch, und reicht der Zeilenbereich bis zum unteren Rand? | Wie bei einer leeren Knopftextur: Knöpfe 0 breit, Höhe = größte vorhandene Einzelbildhöhe. Ohne jede Textur keine Leiste (Höhe 0), der Zeilenbereich reicht bis zum unteren Rand des Inhalts. |
