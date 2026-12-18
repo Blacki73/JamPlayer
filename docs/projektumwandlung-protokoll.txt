@@ -2629,3 +2629,22 @@ Tests:      reststate.rs (+1): waveform_enabled_rests_at_one. Zwei Container, ei
             Visibility, einer mit Expression " NOT Value" (führendes Leerzeichen): erster
             sichtbar, zweiter verborgen, auch nach dem Layout; keine Warnung.
             jam-skin-engine 212 Tests, Workspace 420. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4c: Höhe der waagerechten Bildlaufleiste (MLTable) · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl40 von ca15095 (skin-list-controls v0.9 §3.2).
+Umgesetzt:
+  - form/lists.rs: Leistenhöhe = größte Einzelbildhöhe von TextureButtonsHorz,
+    TextureBackgroundHorz und TextureThumbHorz (bisher nur der Knöpfe).
+  - Leere oder fehlende Knopftextur: Knöpfe 0 breit (nicht gezeichnet); die Spur nimmt die
+    ganze Breite ein.
+  - Schieberlänge und -lage unverändert.
+  - Texturen werden wie bisher aufgelöst: Verweis über `link` auf TASETexture, Bildsatz mit der
+    Variante für 96 dpi.
+Angepasste Tests: keine.
+Rückfragen: 118 (Leiste ohne gesetzte Knopftextur bzw. ganz ohne Texturen).
+Tests:      lists_v03.rs (+1): mltable_scrollbar_height_from_largest_texture.
+              - Aufbau: Knopftextur 0×0, Spur 14×10; Schieber 19×40 mit 4 Einzelbildern als
+                Bildsatz (96 dpi gilt, die 120-dpi-Variante nicht), deckend nur Zeilen 4–5.
+              - Ergebnis: Leiste y 188…197, Spur über die ganze Breite, Schieber x 2…76 nur in
+                Zeile 192–193; Zeilenbereich endet bei 187.
+            jam-skin-engine 213 Tests, Workspace 421. make ci grün.

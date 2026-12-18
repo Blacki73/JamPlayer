@@ -9,7 +9,7 @@ use jam_skin_format::image::{
     write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Margins, Orientation,
     Pixels, SkinImage, StretchMode,
 };
-use jam_skin_format::xml::{write_sxml, Element};
+use jam_skin_format::xml::{write_sxml, Element, ImageSet, ImageSetVariant};
 use jam_skin_format::{Resource, ResourceKind, Skin};
 
 const TAHOMA: &str = "/usr/share/wine/fonts/tahoma.ttf";
@@ -915,4 +915,161 @@ fn case24_search_hint_ellipsis() {
     assert!(m(&(next + "...")) > 60, "{text}");
     assert_eq!(l.pen, 0);
     assert!(l.ink().unwrap().right() <= 60);
+}
+
+// skin-list-controls.md v0.9 §3.2: Höhe der waagerechten Bildlaufleiste
+
+/// Bild `w`×`h` aus `n` senkrecht gestapelten Einzelbildern; `px(x, y_im_einzelbild)`.
+fn stacked_image(
+    name: &str,
+    w: u32,
+    fh: u32,
+    n: u32,
+    px: impl Fn(u32, u32) -> [u8; 4],
+) -> Resource {
+    let mut data = Vec::new();
+    for y in 0..fh * n {
+        for x in 0..w {
+            data.extend_from_slice(&px(x, y % fh));
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: w,
+            height: fh * n,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Vertical,
+            frame_count: n,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// Bild ohne Pixel (0×0) mit `n` Einzelbildern.
+fn empty_image(name: &str, n: u32) -> Resource {
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: 3,
+            width: 0,
+            height: 0,
+            data: Vec::new(),
+            compressed: false,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: n,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// v0.9 §3.2 (M5): leere Knopftextur (0×0), Spur 14×10, Schieber 19×40 mit 4 Einzelbildern
+/// (deckend nur Zeilen 4–5, Bildsatz mit 96-dpi-Variante). Leiste 10 hoch am unteren Rand,
+/// Spur über die ganze Breite, Schieber als Linie in Zeile 4–5, Zeilenbereich bis zur Leiste.
+#[test]
+fn mltable_scrollbar_height_from_largest_texture() {
+    if !fonts_present() {
+        return;
+    }
+    let t = control(
+        ("link", "MLTable"),
+        "L",
+        (0, 0, 300, 200),
+        table_props(vec![]),
+    );
+    let set = ImageSet {
+        variants: vec![
+            ImageSetVariant {
+                dpi: 96,
+                image: "sbm.96".into(),
+            },
+            ImageSetVariant {
+                dpi: 120,
+                image: "sbm.120".into(),
+            },
+        ],
+    };
+    let mut res: Vec<Resource> = table_images([0; 4])
+        .into_iter()
+        .filter(|r| r.name != "sbb" && r.name != "sbt" && r.name != "sbm")
+        .collect();
+    res.extend([
+        empty_image("sbb", 5),
+        image("sbt", 14, 10, &[GRAY], [0; 4]),
+        stacked_image("sbm.96", 19, 10, 4, |_, y| {
+            if (4..=5).contains(&y) {
+                WHITE
+            } else {
+                [0; 4]
+            }
+        }),
+        // 120 dpi: ganz deckend rot und 12 hoch, darf nicht gelten
+        stacked_image("sbm.120", 24, 12, 4, |_, _| RED),
+        Resource {
+            kind: ResourceKind::ImageSet,
+            name: "sbm".into(),
+            data: write_sxml(&set.to_element()).unwrap(),
+        },
+    ]);
+    let s = skin(vec![t], res);
+    let (_, sf) = load(&s, (300, 200), false);
+    // Inhalt (2,2)…(297,197); Leiste y = 188…197, Spur über die ganze Breite (keine Knöpfe)
+    for x in [2, 150, 297] {
+        assert_eq!(at(&sf, x, 188), GRAY, "x {x}");
+        assert_eq!(at(&sf, x, 197), GRAY, "x {x}");
+    }
+    // Schieber: Länge 296 · 296 / 1166 = 75 → x 2…76, sichtbar nur Zeilen 192–193
+    for y in 188..198 {
+        let want = if (192..=193).contains(&y) {
+            WHITE
+        } else {
+            GRAY
+        };
+        assert_eq!(at(&sf, 2, y), want, "y {y}");
+        assert_eq!(at(&sf, 76, y), want, "y {y}");
+        assert_eq!(at(&sf, 77, y), GRAY, "y {y}");
+    }
+    // Zeilenbereich endet an der Oberkante der Leiste
+    let above = at(&sf, 150, 187);
+    assert!([ROW1, ROW2, BLUE].contains(&above), "Zeile 187: {above:?}");
+    // Rahmen darunter unverändert
+    assert_eq!(at(&sf, 150, 199), RED);
 }
