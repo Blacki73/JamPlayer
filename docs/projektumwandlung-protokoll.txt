@@ -2653,3 +2653,23 @@ Tests:      lists_v03.rs (+1): mltable_scrollbar_height_from_largest_texture.
 4c gemergt (make ci grün, 421 Tests), Antwort 118. M5-Suchfelder: AIMP nutzt für das SearchEdit
 keine eingebetteten Schriften (Segoe UI → Liberation Sans ppem 14, ungeglättet) und kürzt mit „…“.
 Belegt über Tintenbreiten aller drei Suchfelder. Auftrag Schritt 4e nach 4d.
+
+2026-12-18 · Phase 5 Schritt 4d: Ruhewert Playlist.Viewport · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl41 von 7614731 (skin-data-providers v0.14 §10).
+Umgesetzt:
+  - reststate.rs: Viewport = 0 für die Objektklassen Playlist, MLTable und MLGroupingTree.
+    MLTable und MLGroupingTree sind [UNBESTÄTIGT].
+  - form.rs: neu Node::class_or_link. Verknüpfte Listen ohne Klasse (`control link=…`) gelten
+    bei Objekt-Pins als Klasse ihres link-Namens; das gilt auch für Objekte anderer Formulare
+    (ForeignObject::class). Damit greift der Klassenwert für `link:Playlist`.
+  - Folge: Ein Container mit Binding Playlist.Viewport → Visibility ist verborgen. Das Layout
+    gibt seinen Platz dem laClient-Nachbarn.
+Angepasste Tests: keine.
+Rückfragen: 119 (Quelle `Playlist` ohne Objekt dieses Namens; Klasse statt link).
+Tests:      providers_v10.rs (+2):
+              - playlist_viewport_rests_at_zero: Liste link:Playlist, B (laRight, 13) mit
+                Binding verborgen; A (laClient) 265 breit; TextDisplay taCenter darin
+                265 breit, Stift = ⌊(265 − M)/2⌋; keine Warnung;
+              - library_list_viewport_rests_at_zero: link:MLTable und link:MLGroupingTree
+                ebenso.
+            jam-skin-engine 215 Tests, Workspace 423. make ci grün.
