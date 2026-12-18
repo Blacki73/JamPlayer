@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.12 (Entwurf; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.13 (Entwurf; v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -96,7 +96,24 @@ oberen Ecke der Fläche.
 
 **Senkrecht** (`VerticalLayout` = True). Die Karten liegen untereinander ab der linken oberen Ecke
 der Fläche.
-- Breite: bei `AutoSize` die Breite der Fläche (beobachtet: 400), sonst fw.
+- Breite: bei `AutoSize` **max(Breite der Fläche, fw)** (v0.13; beobachtet: 400), sonst fw.
+  Gezeichnet wird die Karte auf die Fläche beschnitten; Lage und Kürzung des Textes (§1.5) richten
+  sich nach der vollen Kartenbreite.
+  - Beleg (v0.13): Fantasy `PlaylistTabs` (Element 121 breit, fw 120, `TextOffsets` 5,0,5,1,
+    „Default“ Tahoma fett 12, M = 39) und Testskins `JAMTEST-FT1`–`FT5` (gleicher Skin, geänderte
+    Werte). Tintenbeginn des Textes in AIMP:
+
+    | `TabsOffset` | `TextOffsets` | Fläche | Karte | Text |
+    |---|---|---|---|---|
+    | 0,0,6,0 (Original) | 5,0,5,1 | 26…140 | 26…140 sichtbar | 66 |
+    | 0,0,0,0 | 5,0,5,1 | 26…146 | 26…146 | 67 |
+    | 0,0,20,0 | 5,0,5,1 | 26…126 | 26…126 sichtbar | 66 |
+    | 10,0,0,0 | 5,0,5,1 | 36…146 | 36…146 | 76 |
+    | 0,0,6,0 | 0,0,0,1 | 26…140 | 26…140 sichtbar | 66 |
+    | 0,0,6,0 | 5,0,25,1 | 26…140 | 26…140 sichtbar | 56 |
+
+    Alle Werte folgen aus Kartenbreite max(Fläche, 120), Stift floor((B − M)/2) im Textrechteck.
+    JamPlayer bis v0.12 nahm die Flächenbreite (Original: 64, `TabsOffset` rechts 20: 57).
   Beobachtet: fw = 80 in einem 50 breiten Element wird am Elementrand abgeschnitten. Der Text
   wird nach der Kartenbreite 80 gesetzt, nicht gekürzt.
 - Höhe: fh, auch bei `AutoSize` (beobachtet).

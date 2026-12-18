@@ -23,7 +23,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.5 (2026-12-13) |
 | `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.4 (2026-12-17), Aufrufzeitpunkte im Ruhezustand, Namensauflösung |
 | `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.18 Entwurf (2026-12-18), `Rating` 5 Sterne, Schieberegler, Cover ohne Titel |
-| `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`), Bibliothekstabelle und -baum im Ruhezustand | v0.12 Entwurf (2026-12-18), Höhe der Bildlaufleiste, SearchEdit-Schrift ohne eingebettete Schriften, „…“, Indexzellengröße offen |
+| `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`), Bibliothekstabelle und -baum im Ruhezustand | v0.13 Entwurf (2026-12-18), senkrechte Kartenbreite, Höhe der Bildlaufleiste, SearchEdit-Schrift ohne eingebettete Schriften, „…“, Indexzellengröße offen |
 | `skin-resources.md` | Ressourcen-Verzeichnis: Farben (Schreibweise, Opacity), Texturen, Einfärben (ColorMode), Schriften | v0.3 Entwurf (2026-12-18), Verweis auf `TACLResourceFont` außerhalb der Listen wirkungslos; Masken/HitTest offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |
