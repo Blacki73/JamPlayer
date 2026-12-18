@@ -582,3 +582,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 112 | Ja, `link` wie `ID`. Die Regel gilt aber nur außerhalb der Listen (skin-resources v0.3 §5). |
 | 113 | Teilweise: einfarbiges Ziel nur für `TextDisplay`/`TextDisplayEx`, übrige Elemente glatt (skin-text v0.17 §6). WMP8 `Quick search` 71 bleibt gültig. |
+
+## Rückfragen zu `skin-text.md` v0.17 §6 und `skin-resources.md` v0.3 §5 (2026-12-18, Phase 5 Schritt 3z)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 114 | 2026-12-18 | `skin-text.md` v0.17 §6 | Gehören weitere Textklassen zur Gruppe mit einfarbigem Hinting-Ziel (z. B. Lauftext, Beschriftungen in Statuszeilen, Klassen, die `TextDisplay` ähneln)? | Nur `TextDisplay` und `TextDisplayEx`; alle anderen glatt. Im Code: `TextStyle::mono_hinting`, gesetzt in `Form::text_layout`. |
+| 115 | 2026-12-18 | `skin-resources.md` v0.3 §5 | Welche Schriftangaben zählen genau zu den Listen: auch `Font` direkt am `link`-Element und Schriften unter `Style` außerhalb von `MLTable`/`MLGroupingTree`/`Playlist` (z. B. Popup-Menüs von Elementen)? | Alle Schriftangaben, die `form/lists.rs` für `link`-Elemente liest (Zeilenschrift `Font`, `ColumnHeaderFont`, `AlphabeticIndexCellFont…`), lösen `TACLResourceFont` normal auf. Alle übrigen Elemente (auch `TabControl`, `SearchEdit`, `Button`) ignorieren den Verweis. Menüschriften werden noch nicht gezeichnet. |

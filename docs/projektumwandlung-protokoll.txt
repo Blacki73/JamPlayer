@@ -2542,3 +2542,29 @@ Bliss 16 → 12 und GPM 5 → 3 Texte richtig. Ursachen:
 - GPM-Suchfeld/Reiter passen zu glattem Hinting, Textanzeigen zu einfarbigem (JAMTEST-FC7:
   Name, Ersatzname, kein Name pixelgleich) → v0.17 Hinting-Ziel je Element. Antwort zu 113.
 Auftrag Schritt 3z.
+
+2026-12-18 · Phase 5 Schritt 3z · Rolle Implementierungs-Team
+Auftrag: skin-text.md v0.17 §6 (Hinting-Ziel je Element), skin-resources.md v0.3 §5
+(TACLResourceFont nur außerhalb der Listen ignoriert). Branch phase-5-skin-engine-impl37 von
+23e8f90.
+Umgesetzt:
+  - text.rs: Neues Feld TextStyle::mono_hinting. Das einfarbige Hinting-Ziel gilt nur, wenn
+    es gesetzt ist und gasp einfarbig verlangt. Form::text_layout setzt es für TextDisplay und
+    TextDisplayEx; Reiter, Listen, SearchEdit und Button hinten glatt wie vor 3y. Die Rasterung
+    folgt weiter gasp.
+  - resources.rs: resolve_list_font löst TACLResourceFont normal auf; form/lists.rs nutzt es
+    für alle Listen-Schriften. resolve_font (übrige Elemente) ignoriert den Verweis wie in 3y.
+Angepasste Tests:
+  - text.rs outlines_at_ppem_with_hinted_advances (WMP8 `Quick search`, SearchEdit-Fall):
+    Vorschübe wieder 71 (Antwort 113). Tinte wie in 3s 69…72 (ist 69).
+  - TextStyle-Literale um mono_hinting ergänzt. plain_style ist glatt (wie Elemente außer
+    Textanzeigen).
+Rückfragen: 114, 115.
+Tests:      text.rs (+1): hinting_target_per_element:
+              - Liberation Sans ppem 11 `Quick` glatt 29, einfarbig 27;
+              - TextDisplay 27;
+              - SearchEdit-Hinweistext mit glatten Vorschüben.
+            resources.rs (+1): acl_font_applies_in_lists_only: ColumnHeaderFont →
+            TACLResourceFont 0xFF232323 ergibt diese Farbe am Spaltenkopf; TextDisplay mit
+            demselben Verweis bleibt schwarz.
+            jam-skin-engine 207 Tests, Workspace 415. make ci grün.

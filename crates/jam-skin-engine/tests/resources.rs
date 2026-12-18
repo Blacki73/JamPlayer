@@ -984,3 +984,54 @@ fn case7_element_ref_to_acl_font_ignored() {
         assert_eq!((l.ppem, l.color), (11, 0xFF00_0000));
     }
 }
+
+/// §5 v0.3: In Listen wirkt der Verweis auf `TACLResourceFont` normal (Bliss: `ColumnHeaderFont`
+/// → Farbe 0xFF232323 → Spaltenköpfe in (35, 35, 35)); außerhalb (TextDisplay) nicht.
+#[test]
+fn acl_font_applies_in_lists_only() {
+    let lib = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
+    if !std::path::Path::new(lib).exists() {
+        eprintln!("übersprungen: {lib} fehlt");
+        return;
+    }
+    let spec = SchemaSpec {
+        resources: vec![entry(
+            "Skin.Fonts.Column",
+            "TACLResourceFont",
+            nested("Resource", vec![prop("Color", &0xFF23_2323u32.to_string())]),
+        )],
+        ..Default::default()
+    };
+    let font_ref = || nested("ColumnHeaderFont", vec![prop("ID", "Skin.Fonts.Column")]);
+    let table = control(
+        "",
+        "L",
+        ("1,1,0,0", "0,0,0,0", "300,60"),
+        vec![prop("Borders", ""), nested("Style", vec![font_ref()])],
+    )
+    .attr("link", "MLTable");
+    let display = control(
+        "TextDisplay",
+        "D",
+        ("1,1,0,0", "0,60,0,0", "300,20"),
+        vec![
+            prop("Template", "HH"),
+            nested("Font", vec![prop("ID", "Skin.Fonts.Column")]),
+        ],
+    );
+    let root = with_controls(
+        item(
+            "LayoutContainer",
+            "Root",
+            vec![prop("SizeMinimal", "300,80")],
+        ),
+        vec![table, display],
+    );
+    let mut f = Form::load(&skin(root, spec, vec![]), "Main").unwrap();
+    f.layout((300, 80));
+    let texts = f.texts();
+    let head = texts.iter().find(|t| t.text == "#").expect("Spaltenkopf #");
+    assert_eq!(head.layout.color, 0xFF23_2323);
+    let d = texts.iter().find(|t| t.text == "HH").unwrap();
+    assert_eq!(d.layout.color, 0xFF00_0000);
+}

@@ -2316,7 +2316,10 @@ impl Form {
                 f.color = hint;
             }
         }
-        let style = self.make_style(&f, halign, valign);
+        let mut style = self.make_style(&f, halign, valign);
+        // einfarbiges Hinting-Ziel nur für Textanzeigen (`skin-text.md` §6 v0.17)
+        style.mono_hinting = n.class.eq_ignore_ascii_case("TextDisplay")
+            || n.class.eq_ignore_ascii_case("TextDisplayEx");
         let rect = self.text_rect(i);
         // Hinweistext wie der Reitertext mit "..." gekürzt, dann auf das Textrechteck
         // beschnitten (`skin-list-controls.md` v0.8 §2.2)
@@ -2363,6 +2366,8 @@ impl Form {
             valign,
             // Schriftangabe ohne Name: keine Bitmaps (`skin-text.md` §6 v0.5)
             bitmaps: f.name.is_some(),
+            // je Element (`skin-text.md` §6 v0.17), gesetzt in `text_layout`
+            mono_hinting: false,
         }
     }
 

@@ -439,6 +439,9 @@ pub struct TextStyle {
     pub valign: VAlign,
     /// Eingebettete Bitmaps erlaubt (§6 v0.5; nicht bei einer Schriftangabe ohne Name, §2.2).
     pub bitmaps: bool,
+    /// Einfarbiges Hinting-Ziel erlaubt, wenn `gasp` einfarbig verlangt (§6 v0.17: nur
+    /// `TextDisplay`/`TextDisplayEx`; sonst glatt).
+    pub mono_hinting: bool,
 }
 
 /// Abdeckung (0…1) in einem Rechteck mit absoluter Lage.
@@ -733,7 +736,13 @@ pub fn layout_text_in(
     // Glättung nach `gasp` bei ppem (§2.2 v0.16, §6); einfarbig gezeichnete Konturen mit
     // einfarbig gehinteten Vorschüben (Rückfrage 113)
     let gray = gasp_gray(&face, ppem.min(65535) as u16);
-    let hinted = hint::hinted_advances(&m.file.data, m.file.index, ppem, &gids, !gray);
+    let hinted = hint::hinted_advances(
+        &m.file.data,
+        m.file.index,
+        ppem,
+        &gids,
+        !gray && style.mono_hinting,
+    );
     // Konturen (§6 v0.13): bei ppem gezeichnet, Vorschub gehintet (ohne Hinting: hmtx bei
     // ppem gerundet [UNBESTÄTIGT, Rückfrage 102]); künstlich fett weiter +1 je Zeichen
     let s_outline = ppem as f32 / fm.units_per_em;

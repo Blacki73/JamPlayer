@@ -122,7 +122,7 @@ impl Form {
     fn lstyle(&self, i: usize, name: &str, h: HAlign, v: VAlign) -> TextStyle {
         let f = self
             .lprop(i, name)
-            .map(|e| self.resources.resolve_font(e))
+            .map(|e| self.resources.resolve_list_font(e))
             .unwrap_or_default();
         self.make_style(&f, h, v)
     }

@@ -905,6 +905,7 @@ fn case24_search_hint_ellipsis() {
         halign: jam_skin_engine::text::HAlign::Left,
         valign: jam_skin_engine::text::VAlign::Center,
         bitmaps: true,
+        mono_hinting: false,
     };
     let db = jam_skin_engine::text::FontDb::default();
     let m = |t: &str| jam_skin_engine::text::measure(&db, &st, t).unwrap();

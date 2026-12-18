@@ -277,8 +277,22 @@ impl Resources {
     ///
     /// Zeigt der Verweis (`ID`, auch `link`) des Elements auf einen Eintrag der Klasse
     /// `TACLResourceFont`, wird er samt Kette ignoriert; es gelten nur die eigenen Unterwerte
-    /// (§5 v0.2). Ketten zwischen Einträgen bleiben unberührt.
+    /// (§5 v0.2; v0.3: nur außerhalb der Listen, siehe [`Resources::resolve_list_font`]).
+    /// Ketten zwischen Einträgen bleiben unberührt.
     pub fn resolve_font(&self, font: &Element) -> FontSpec {
+        self.resolve_font_with(font, false)
+    }
+
+    /// Schriftangabe einer Liste (`Playlist`, `MLTable`, `MLGroupingTree`, Menü): Verweise auf
+    /// `TACLResourceFont` wirken normal (§5 v0.3).
+    pub fn resolve_list_font(&self, font: &Element) -> FontSpec {
+        self.resolve_font_with(font, true)
+    }
+
+    fn resolve_font_with(&self, font: &Element, list: bool) -> FontSpec {
+        if list {
+            return self.font_stage(font, &mut Vec::new());
+        }
         let target = sub_value(font, "ID")
             .or_else(|| font.get_attr("link"))
             .map(str::trim)

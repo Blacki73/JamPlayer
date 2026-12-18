@@ -2117,6 +2117,8 @@ fn plain_style(family: &str, height: i32, bold: bool) -> text::TextStyle {
         halign: text::HAlign::Left,
         valign: text::VAlign::Top,
         bitmaps: false,
+        // glattes Hinting-Ziel wie bei allen Elementen außer Textanzeigen (§6 v0.17)
+        mono_hinting: false,
     }
 }
 
@@ -2142,12 +2144,12 @@ fn outlines_at_ppem_with_hinted_advances() {
         "{}",
         l.font_origin
     );
-    // v0.16: ppem 12 ist laut `gasp` einfarbig → einfarbig gehintete Vorschübe: 72 (v0.13
-    // nannte 71 für die glatt gehinteten Vorschübe; Widerspruch gemeldet, Rückfrage 113).
-    // Die beobachtete Tinte 71 wird mit ±1 geprüft (wie die Tabelle in §2.2).
-    assert_eq!(l.advance, 72);
+    // SearchEdit-Fall (WMP8): glattes Hinting-Ziel auch bei einfarbiger Kontur (§6 v0.17,
+    // Antwort 113) → Vorschübe 71 wie in v0.13. Tinte wie in 3s 69…72 (ist 69: einfarbige
+    // Kontur nach `gasp` bei ppem 12; AIMP 71, innerhalb der Toleranz von §7).
+    assert_eq!(l.advance, 71);
     let ink = l.mask.ink().unwrap();
-    assert!((70..=72).contains(&ink.w), "{ink:?}");
+    assert!((69..=72).contains(&ink.w), "{ink:?}");
 }
 
 /// Künstlich fett (kein fetter Schnitt): weiter +1 je Zeichen gegenüber normal.
@@ -2367,4 +2369,55 @@ fn default_font_height_table() {
         }
     }
     assert!(off.is_empty(), "Tinte (Height, ist, soll): {off:?}");
+}
+
+// ---------------------------------------------------- skin-text v0.17 §6 Hinting-Ziel je Element
+
+/// §6 v0.17: einfarbiges Hinting-Ziel nur für Textanzeigen. Liberation Sans ppem 11 `Quick`:
+/// glatt 29, einfarbig 27. Ein SearchEdit hintet glatt (Hinweistext), ein TextDisplay einfarbig.
+#[test]
+fn hinting_target_per_element() {
+    if !fonts_present(&[LIBERATION]) {
+        return;
+    }
+    let db = FontDb::default();
+    let mut st = plain_style("Liberation Sans", -11, false);
+    let adv = |st: &text::TextStyle, t: &str| {
+        text::layout_text(
+            &db,
+            st,
+            t,
+            Rect::new(0, 0, 300, 30),
+            Rect::new(0, 0, 300, 30),
+        )
+        .unwrap()
+        .advance
+    };
+    assert_eq!(adv(&st, "Quick"), 29);
+    st.mono_hinting = true;
+    assert_eq!(adv(&st, "Quick"), 27);
+    // im Formular: TextDisplay einfarbig, SearchEdit glatt
+    let lib = [("Name", "Liberation Sans"), ("Height", "-11")];
+    let doc = form_doc(vec![
+        control(
+            "TextDisplay",
+            "T",
+            (0, 0, 200, 20),
+            vec![prop("Template", "Quick"), font("Font", &lib, vec![])],
+        ),
+        control(
+            "SearchEdit",
+            "S",
+            (0, 20, 200, 20),
+            vec![font("Font", &lib, vec![])],
+        ),
+    ]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (200, 40));
+    assert_eq!(f.text_layout(node(&f, "T")).unwrap().1.advance, 27);
+    let (txt, s) = f.text_layout(node(&f, "S")).unwrap();
+    assert_eq!(txt, "Quick search");
+    st.mono_hinting = false;
+    assert_eq!(s.advance, adv(&st, "Quick search"));
+    st.mono_hinting = true;
+    assert_ne!(s.advance, adv(&st, "Quick search"));
 }
