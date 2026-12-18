@@ -5,7 +5,8 @@ Layout-Dokumente im aktuellen Objektmodell entstehen. Solche Skins beschreiben i
 nicht als Objektbaum. Stattdessen nennen sie bekannte Objekte mit festen Namen und legen deren
 Lage in einer INI-Datei fest; die Funktion eines Objekts folgt allein aus seinem Namen.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1 (Entwurf; Umsetzung noch nicht freigegeben)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.2 (Entwurf; v0.2: Umsetzung für **ACS3 Variante A**,
+§§1–5, freigegeben; ACS2 und die offenen Punkte in §7 bleiben gesperrt; Abnahme siehe §8)
 
 ## Quellen
 - 12 Skins der Stufe 1 aus der Stichprobe (lokal, nicht eingecheckt): 5 ACS2, 7 ACS3 Variante A.
@@ -141,7 +142,14 @@ eigene Vorgaben. Dazu gehören die Medienbibliothek mit den Steuerelementen `clf
 - Die 4 abweichenden Klone und die Objekte ohne `[Parents]`-Eintrag.
 - Gegenprobe: ein von JamPlayer erzeugter Stufe-1-Skin in AIMP.
 
-## Testfälle (für die spätere Umsetzung)
+## 8. Abnahme (v0.2)
+- Das Spec-Team vergleicht die von JamPlayer erzeugten Dokumente mit den Dokumenten, die AIMP beim
+  Anwenden derselben Skins erzeugt (nur als Daten, lokal), und das gerenderte Hauptformular mit
+  Referenzbildern. Stichprobe v0.2: sechs Skins der Stufe 1 (ACS3 A) aus dem Katalog.
+- Bis zur Klärung von §7 gelten für Fenster- und Listenabschnitte die Vorgaben von
+  `skin-migration.md` §6 (JamPlayer-eigene Vorgaben).
+
+## Testfälle
 1. Synthetische `main.ini` mit `[Parents]`, drei bekannten Objekten (`PlayBtn`, `VolumeBar`,
    `AIMPSlider3`), einem Klon und einem `ClassNumLabel;4` mit `Reverse=1`. Erwartet werden
    Klassen, Verknüpfungen und Reihenfolge nach `ZOrder`.

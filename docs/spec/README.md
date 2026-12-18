@@ -18,7 +18,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-text.md` | Textausgabe: Schriftsuche und Ersatz, Höhe (Windows-Semantik), Lage im Element, Rasterung, Schatten, `@Lng:`-Texte, Textvergleich | v0.19 Entwurf (2026-12-18), Vorgabeschrift Liberation Sans, Hinting-Ziel je Element, Button-Kürzung, Ersatzglyphe, Raster ohne Instruktionen |
 | `skin-data-providers.md` (+ `-katalog.md`) | Datenprovider (prv…), Aktionen (ac…), Dienste, Wertfluss, Button-Zustände; Katalog aller Pins | v0.16 (2026-12-18), Ruhewerte `WaveformEnabled` = 1, `Playlist.Viewport` = 0, Aktions-Pin an `Visibility`, Schieberegler 0,8 |
 | `skin-migration.md` | Umwandlung alter Skins (ACS2/3/4) ins ACS5-Modell: Kompatibilitätsstufen, Namen, Klassen, Farben, FramesPerState | v0.4 (2026-12-12), Stufe 1 in `skin-legacy-aimp2.md` |
-| `skin-legacy-aimp2.md` (+ `-katalog.md`) | Skins der AIMP2-Generation (Stufe 1): INI-Objekte → Objektmodell, Lage, Klassen-Codes; Katalog von 149 Objektnamen | v0.1 Entwurf (2026-12-12) |
+| `skin-legacy-aimp2.md` (+ `-katalog.md`) | Skins der AIMP2-Generation (Stufe 1): INI-Objekte → Objektmodell, Lage, Klassen-Codes; Katalog von 149 Objektnamen | v0.2 Entwurf (2026-12-18), Umsetzung ACS3 A freigegeben |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.5 (2026-12-13) |
 | `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.4 (2026-12-17), Aufrufzeitpunkte im Ruhezustand, Namensauflösung |
