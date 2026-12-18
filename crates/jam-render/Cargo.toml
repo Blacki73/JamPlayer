@@ -10,3 +10,11 @@ publish = false
 [dependencies]
 # PNG lesen/schreiben (Bildvergleich, skin-render); Lizenz: MIT OR Apache-2.0
 png = "0.17"
+# Fensterschicht (Testversion T1, docs/PLAN.md §3), nur mit Feature `window`.
+# winit: Apache-2.0; softbuffer: MIT OR Apache-2.0. Ohne Standard-Features: X11 und Wayland;
+# libX11/libxkbcommon/libwayland-client werden zur Laufzeit per dlopen geladen (keine -dev-Pakete).
+winit = { version = "0.30", optional = true, default-features = false, features = ["x11", "wayland", "wayland-dlopen", "rwh_06"] }
+softbuffer = { version = "0.4", optional = true, default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+
+[features]
+window = ["dep:winit", "dep:softbuffer"]

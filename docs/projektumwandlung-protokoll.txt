@@ -2902,3 +2902,50 @@ den Meilenstein Testversion v0.2.0 ersetzt: Ziel, Umfang, Ausschlüsse, Schritte
 Spec-Arbeit und Abnahme. Zurückgestellt: weitere Skins, Reste M5/Bliss, Feinabgleich AIMP2, K-2.
 Stand vor T0: 4l gemergt (AIMP2-Skins ACS3 A laden; Bildvergleich 49–92 %, Windows 8 MP
 Renderfehler), make ci grün.
+
+2026-12-18 · Testversion v0.2.0, Schritt T1: Fenster · Rolle Implementierungs-Team
+Branch testversion-t1 von main (6b44966).
+Umgesetzt:
+  - jam-render:
+      - Feature `window` mit winit 0.30 und softbuffer 0.4, ohne Standard-Features; X11 und
+        Wayland per dlopen.
+      - Modul window.rs: Trait WindowContent (Titel, Anfangs-/Mindest-/Höchstgröße, render) und
+        window::run.
+      - Randloses Fenster (with_decorations(false)), with_transparent(true), physische Pixel
+        (DPI fest 100 %).
+      - ControlFlow::Wait: Gezeichnet wird nur bei RedrawRequested (Expose) und nach Resized.
+      - Neues Layout nur bei geänderter (auf Min/Max begrenzter) Größe; sonst den letzten Rahmen
+        erneut übergeben. Schließen beendet die Ereignisschleife.
+      - Surface::to_frame: PARGB (BGRA) → u32 0xAARRGGBB, vormultipliziert. softbuffer nutzt die
+        unteren 24 Bit; bei ARGB-Visual (X11, Tiefe 32) gilt das obere Byte als Alpha.
+      - Wayland: Xrgb8888, also deckend (R4, dokumentiert).
+  - apps/jamplayer:
+      - `--skin <datei>`: lesen, umwandeln (wie skin-render), AIMPMainForm laden (angedockte
+        Formulare wie im Renderer), Fenster öffnen. Schließen beendet das Programm.
+      - Ohne --skin unverändert Terminal-Oberfläche bzw. Zeilenmodus. `--tui` erzwingt die
+        Terminal-Oberfläche, auch mit --skin.
+      - Audio/Sitzung noch nicht angebunden. Mit --skin angegebene Dateien: Hinweis.
+      - skinwin.rs: FormWindow (WindowContent für ein Formular); testskin.rs: synthetischer Skin
+        (nur Tests).
+  - Makefile:
+      - neues Ziel `make test-gui`: xvfb-run + `cargo test -p jamplayer --test gui -- --ignored`.
+      - ohne xvfb-run übersprungen mit Hinweis.
+      - `make ci` enthält test-gui.
+  - Containerfile: xvfb, xauth und die per dlopen geladenen X11-Bibliotheken (libx11-xcb1,
+    libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0). In dieser Umgebung per apt installiert.
+  - packaging/deb: dlopen-Bibliotheken als Recommends, weil sie nicht in NEEDED stehen.
+  - PLAN §3: Abhängigkeiten und Begründung der C-Bibliotheken. BUILD.md: test-gui.
+Angepasste Tests: keine.
+Rückfragen: 128 (Position, Titel, fremde Fenstergröße, Wayland-Durchsichtigkeit).
+Tests:
+  - jamplayer skinwin (+2):
+      - frame_matches_skin_render: Rahmen = Surface von skin-render und nach Rückrechnung
+        gleich dem PNG; Stichproben für durchsichtig, halbdurchsichtig, Knopf und eingebettete
+        Playlist.
+      - resize_relayouts.
+  - jamplayer tests/gui.rs (+1, ignoriert, läuft in make test-gui):
+      - Fenster erscheint in Anfangsgröße 120×58.
+      - Bildschirmfoto (x11rb GetImage, Tiefe 32) ist pixelgleich zum Rahmen.
+      - Nach ConfigureWindow 200×150: pixelgleich zum neuen Layout.
+      - WM_DELETE_WINDOW beendet mit Exit-Code 0.
+  - Workspace 445 (mit test-formats und test-gui). make ci grün.

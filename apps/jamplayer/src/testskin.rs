@@ -1,0 +1,160 @@
+//! Synthetischer Test-Skin (nur für Tests, selbst erzeugt, keine fremden Daten): Formular
+//! `AIMPMainForm` mit einem Container (Bild mit durchsichtiger und halbdurchsichtiger Ecke),
+//! einem Knopf und einem Dock-Bereich, in dem das Formular `PlaylistFrame` eingebettet ist.
+//! Anfangsgröße 120×58 (oben 50, Playlist 8 hoch nach ihrem Bild).
+#![allow(dead_code)]
+
+use jam_skin_format::image::{
+    write_aclimg32, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels, SkinImage,
+    StretchMode,
+};
+use jam_skin_format::xml::{write_sxml, Element};
+use jam_skin_format::{write_acs5, Resource, ResourceKind, Skin};
+
+/// Anfangsgröße des Hauptformulars.
+pub const SIZE: (u32, u32) = (120, 58);
+
+/// Deckende Farbe als BGRA-Pixel.
+pub const fn px(r: u8, g: u8, b: u8) -> [u8; 4] {
+    [b, g, r, 255]
+}
+
+fn image(name: &str, w: u32, h: u32, n: u32, f: impl Fn(u32, u32, u32) -> [u8; 4]) -> Resource {
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w * n {
+            data.extend_from_slice(&f(x / w, x % w, y));
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: w * n,
+            height: h,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: n,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Stretch,
+        }),
+        fram: None,
+        ifam: None,
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+fn prop(name: &str, value: &str) -> Element {
+    Element::new("property")
+        .attr("name", name)
+        .attr("value", value)
+}
+
+fn item(class: &str, name: &str, props: Vec<Element>) -> Element {
+    let mut p = Element::new("properties");
+    p.children = props;
+    Element::new("item")
+        .attr("class", class)
+        .attr("name", name)
+        .child(p)
+}
+
+fn layout(items: Vec<Element>) -> Element {
+    let mut it = Element::new("items");
+    it.children = items;
+    Element::new("layout").child(it)
+}
+
+/// Der Test-Skin als Modell.
+pub fn skin() -> Skin {
+    let button = Element::new("control")
+        .attr("class", "Button")
+        .attr("name", "Play")
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", "30,10,0,0")
+                        .attr("Size", "20,20"),
+                )
+                .child(prop("Skin", "Play"))
+                .child(prop("FramesPerState", "4")),
+        );
+    let mut top = item(
+        "LayoutContainer",
+        "Top",
+        vec![prop("Alignment", "laTop"), prop("Texture", "Top")],
+    );
+    top.children.push(Element::new("controls").child(button));
+    let site = item(
+        "LayoutDockSite",
+        "Site",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", "120,40"),
+            Element::new("property")
+                .attr("name", "AllowedForms")
+                .attr("value", "PlaylistFrame")
+                .attr("default", "PlaylistFrame")
+                .child(Element::new("form").attr("name", "PlaylistFrame")),
+        ],
+    );
+    let main = layout(vec![top, site]);
+    let playlist = layout(vec![item(
+        "LayoutContainer",
+        "PL",
+        vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
+    )]);
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(Element::new("form").attr("name", "AIMPMainForm"))
+            .child(Element::new("form").attr("name", "PlaylistFrame")),
+    );
+    let mut s = Skin::new(None);
+    // Oben: grau, Ecke oben links durchsichtig, daneben halbdurchsichtig (vormultipliziert).
+    s.resources
+        .push(image("Top", 120, 50, 1, |_, x, y| match (x, y) {
+            (0..10, 0..10) => [0; 4],
+            (10..20, 0..10) => [0, 0, 100, 128],
+            _ => px(128, 128, 128),
+        }));
+    s.resources.push(image("Play", 20, 20, 4, |k, _, _| {
+        [px(0, 160, 0), px(0, 200, 0), px(0, 100, 0), px(50, 50, 50)][k as usize]
+    }));
+    s.resources
+        .push(image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255)));
+    for (name, d) in [
+        ("Schema", schema),
+        ("AIMPMainForm", main),
+        ("PlaylistFrame", playlist),
+    ] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&d).unwrap(),
+        });
+    }
+    s
+}
+
+/// Der Test-Skin als ACS5-Datei.
+pub fn acs5() -> Vec<u8> {
+    write_acs5(&skin(), &[7u8; 16]).unwrap().data
+}

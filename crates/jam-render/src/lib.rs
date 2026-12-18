@@ -3,7 +3,8 @@
 //! PNG lesen und schreiben.
 //!
 //! Grundlage: `docs/spec/skin-layout.md` §4 und `docs/spec/skin-image-formats.md` §3/§4.
-//! Fenster und Eingabe folgen in einem späteren Schritt (docs/PLAN.md §3).
+//! Mit dem Feature `window`: Fensterschicht ([`window`], winit + softbuffer, Testversion T1).
+//! Eingabe folgt in T3 (docs/PLAN.md, Meilenstein Testversion).
 //!
 //! Pixel sind BGRA, vormultipliziert (PARGB), Zeilen von oben, ohne Auffüllung – dieselbe
 //! Anordnung wie die Bildressourcen der Skins.
@@ -14,6 +15,8 @@ mod compare;
 mod draw;
 mod png_io;
 mod tint;
+#[cfg(feature = "window")]
+pub mod window;
 
 pub use compare::{compare, CompareResult};
 pub use draw::{FillMode, ImageView, TileAreas};
@@ -216,6 +219,17 @@ impl Surface {
         for p in self.data.chunks_exact_mut(4) {
             p.copy_from_slice(&color.0);
         }
+    }
+
+    /// Rahmen für die Fensterschicht: je Pixel `0xAARRGGBB`, vormultipliziert, Zeilen von oben.
+    /// Das ist das Format von softbuffer (untere 24 Bit RGB); das obere Byte ist Alpha für
+    /// ARGB-Visuals (X11, Tiefe 32), die vormultiplizierte Werte erwarten. Pixelgleich zu
+    /// [`Surface::data`], nur anders angeordnet.
+    pub fn to_frame(&self) -> Vec<u32> {
+        self.data
+            .chunks_exact(4)
+            .map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]))
+            .collect()
     }
 
     /// Daten als RGBA ohne Vormultiplikation (für PNG).

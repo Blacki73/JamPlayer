@@ -1,4 +1,5 @@
-//! JamPlayer – Kommandozeilen-Player. Die Skin-Oberfläche folgt ab Phase 5.
+//! JamPlayer – Audioplayer. Mit `--skin` erscheint das Hauptformular eines Skins als Fenster
+//! (Testversion T1, noch ohne Wiedergabe); sonst Terminal-Oberfläche bzw. Zeilenmodus.
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
@@ -8,6 +9,9 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod skinwin;
+#[cfg(test)]
+mod testskin;
 mod tui;
 
 use jam_audio::{list_devices, Player};
@@ -23,6 +27,7 @@ JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
 Aufruf:
   jamplayer [OPTIONEN] EINGABE...
   jamplayer [OPTIONEN]            letzte Sitzung fortsetzen (Wiedergabe mit Gerät)
+  jamplayer --skin DATEI          Hauptfenster eines Skins zeigen (Testversion, ohne Wiedergabe)
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -54,6 +59,9 @@ Optionen:
   --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
   --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
   --no-session         Sitzung weder laden noch speichern
+  --skin DATEI         Skin (.acs5/.acs4/.acs3) als Fenster zeigen; Schließen beendet.
+                       Noch ohne Wiedergabe und Eingabe (Testversion T1)
+  --tui                Terminal-Oberfläche erzwingen (auch mit --skin)
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
@@ -81,6 +89,8 @@ struct Given {
 struct Args {
     files: Vec<OsString>,
     line: bool,
+    tui: bool,
+    skin: Option<PathBuf>,
     given: Given,
     session_file: Option<PathBuf>,
     mode: PlayMode,
@@ -101,6 +111,8 @@ fn parse_args() -> Result<Option<Args>, String> {
     let mut a = Args {
         files: Vec::new(),
         line: false,
+        tui: false,
+        skin: None,
         given: Given::default(),
         session_file: jam_session::state::default_path(),
         mode: PlayMode::default(),
@@ -286,6 +298,8 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--session" => a.session_file = Some(value("--session")?.into()),
             "--no-session" => a.session_file = None,
             "--line" => a.line = true,
+            "--tui" => a.tui = true,
+            "--skin" => a.skin = Some(value("--skin")?.into()),
             _ if s.starts_with("--") => return Err(format!("unbekannte Option {s}")),
             _ => a.files.push(arg),
         }
@@ -307,6 +321,18 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let (Some(skin), false) = (&args.skin, args.tui) {
+        if !args.files.is_empty() {
+            eprintln!("Hinweis: Dateien werden mit --skin noch nicht geladen (Testversion T1).");
+        }
+        return match skinwin::run(skin) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Fehler: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let result = if args.list_presets {
         run_list_presets();
         Ok(())
@@ -496,7 +522,8 @@ fn run_play(args: &Args) -> Result<(), String> {
         s
     };
     use std::io::IsTerminal;
-    let result = if !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+    let result = if args.tui
+        || !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
     {
         tui::run(&mut session)
     } else {

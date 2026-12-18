@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test test-formats check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: dist-build deb appimage dist all build release test test-formats test-gui check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -24,6 +24,16 @@ test:
 # Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame – siehe Containerfile)
 test-formats:
 	$(CARGO) test -p jam-audio --test formats -- --ignored
+
+# Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile).
+# Ohne xvfb-run wird er mit Hinweis übersprungen.
+test-gui:
+	@if command -v xvfb-run > /dev/null 2>&1; then \
+	  xvfb-run -a -s "-screen 0 640x480x24" \
+	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture; \
+	else \
+	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
+	fi
 
 check:
 	$(CARGO) check --workspace --all-targets
@@ -48,7 +58,7 @@ editor:
 doc:
 	$(CARGO) doc --workspace --no-deps
 
-ci: fmt-check clippy test test-formats
+ci: fmt-check clippy test test-formats test-gui
 
 clean:
 	$(CARGO) clean

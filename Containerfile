@@ -16,14 +16,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-wine \
         vorbis-tools \
         lame \
+        xvfb \
+        xauth \
+        libx11-xcb1 \
+        libxcursor1 \
+        libxrandr2 \
+        libxi6 \
+        libxkbcommon-x11-0 \
     && rm -rf /var/lib/apt/lists/*
 
 # binutils/curl/file: Paketbau (.deb via dpkg-deb, AppImage via appimagetool).
 # libasound2-dev: ALSA-Ausgabe (cpal, jam-audio).
 # flac/vorbis-tools/lame: erzeugen Testdateien für `make test-formats` (nur Test, nicht im Paket).
+# xvfb/xauth: virtueller X-Server für `make test-gui` (Smoke-Test des Fensters, Testversion T1).
+# libx11-xcb1/libxcursor1/libxrandr2/libxi6/libxkbcommon-x11-0: Laufzeitbibliotheken, die winit
+#   unter X11 per dlopen lädt (libX11 kommt mit xvfb). Zum Bauen sind keine -dev-Pakete nötig.
 # Geplant:
 #   libpipewire-0.3-dev – optionales PipeWire-Backend (cpal-Feature „pipewire“)
-#   libxkbcommon-dev, libwayland-dev – Fenster/Eingabe (winit, Phase 3/5)
 
 RUN rustup component add rustfmt clippy
 WORKDIR /src

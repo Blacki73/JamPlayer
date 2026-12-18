@@ -62,6 +62,10 @@ while read -r lib; do
     *) echo "unbekannte Laufzeitbibliothek $lib – Zuordnung in build-deb.sh ergänzen" >&2; exit 1 ;;
   esac
 done <<< "$needed"
+# Fenster (jamplayer --skin, winit/softbuffer) lädt seine Bibliotheken per dlopen, sie stehen also
+# nicht in NEEDED. Empfohlen statt verlangt, damit die Terminal-Oberfläche ohne Grafik installierbar
+# bleibt.
+recommends="libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0, libxkbcommon0, libwayland-client0"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 
 install -d "$pkg/DEBIAN"
@@ -72,6 +76,7 @@ Architecture: $arch
 Maintainer: JamPlayer contributors <noreply@github.com>
 Installed-Size: $size_kb
 Depends: $depends
+Recommends: $recommends
 Section: sound
 Priority: optional
 Homepage: https://github.com/Blacki73/JamPlayer
