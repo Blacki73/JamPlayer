@@ -706,3 +706,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 126 | 2026-12-18 | `skin-list-controls.md` v0.13 §1.4 (senkrecht) | Wird die Karte auch **ohne** `AutoSize` (Breite fw) auf die Fläche beschnitten? Belegt ist nur der Beschnitt am Elementrand (fw 80 in 50 Breite, ohne `TabsOffset`). | Senkrecht wird jede Karte auf die Fläche beschnitten, mit und ohne `AutoSize`. Ohne `TabsOffset` ist die Fläche das Element, der Beleg bleibt also erfüllt. Waagerecht unverändert. |
+
+### Antwort des Spec-Teams zu 126 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 126 | Übergangslösung gilt [UNBESTÄTIGT]; ohne `AutoSize` mit `TabsOffset` nicht beobachtet. |

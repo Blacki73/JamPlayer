@@ -2845,3 +2845,9 @@ Tests:      list_controls.rs (+1): vertical_autosize_width_is_max_of_area_and_fr
               - TabsOffset 0,0,20,0: Karte 120, sichtbar bis 101.
               - TabsOffset 10,0,0,0: Karte ab 10, 120 breit, Stift 10 + 5 + ⌊(110 − M)/2⌋.
             jam-skin-engine 227 Tests, Workspace 435. make ci grün.
+
+2026-12-18 · Merge 4k, Vergleich · Rolle Spec-Team
+4k (senkrechte Kartenbreite) gemergt, Antwort 126, make ci grün (435 Tests). Bildvergleich (ohne
+Masken für Regler/Cover): Fantasy 0,036 % (vorher 0,131 %), Testskins JAMTEST-FT4/FT5 0,036 %,
+Obsidian, EuphoriaLux, WMP8, WMP12BetaX, SnowPie, Gilly 0,000 %, Bliss 0,254 %, M5 0,554 %.
+Reste in WMP9/WMP11Beta: Kantenpixel. Nächster Punkt: weitere Katalog-Skins (Punkt 4).
