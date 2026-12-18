@@ -5,9 +5,10 @@
 //! - Position wählt die Fensterverwaltung; der Titel kommt vom Inhalt.
 //! - DPI ist fest 100 %: alle Größen sind physische Pixel, der Skalierungsfaktor wird nicht
 //!   beachtet.
-//! - Neu gezeichnet wird nur bei `RedrawRequested` (Expose) und nach einer Größenänderung. Ein
-//!   neues Layout gibt es nur bei geänderter Größe; sonst wird der letzte Rahmen erneut
-//!   übergeben.
+//! - Neu gezeichnet wird nur bei `RedrawRequested` (Expose), nach einer Größenänderung und wenn
+//!   [`WindowContent::tick`] eine Änderung meldet (Takt [`WindowContent::tick_interval`]). Ein
+//!   neues Layout gibt es nur bei geänderter Größe oder geändertem Inhalt; sonst wird der letzte
+//!   Rahmen erneut übergeben.
 //! - Durchsichtigkeit: Das Fenster wird mit `with_transparent(true)` erzeugt. Unter X11 wählt
 //!   winit dann ein ARGB-Visual (Tiefe 32). softbuffer übergibt das obere Byte als Alpha, ein
 //!   Compositor erwartet vormultiplizierte Werte, wie [`Surface::to_frame`] sie liefert. Ohne
@@ -17,6 +18,7 @@
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
@@ -38,6 +40,16 @@ pub trait WindowContent {
     fn max_size(&self) -> (Option<u32>, Option<u32>);
     /// Layout für `size` und Zeichnen; `None`, wenn kein Bildpuffer dieser Größe möglich ist.
     fn render(&mut self, size: (u32, u32)) -> Option<Surface>;
+    /// Takt für [`WindowContent::tick`] (z. B. 100 ms für Zeitanzeigen); `None` = kein Takt,
+    /// das Fenster wartet nur auf Ereignisse.
+    fn tick_interval(&self) -> Option<Duration> {
+        None
+    }
+    /// Wird im Takt aufgerufen. `true` = der Inhalt hat sich geändert, neu zeichnen (mit neuem
+    /// Layout); `false` = nichts tun.
+    fn tick(&mut self) -> bool {
+        false
+    }
 }
 
 /// Größe auf Mindest- und Höchstgröße begrenzen.
@@ -94,6 +106,8 @@ struct Open {
 
 struct App<C: WindowContent> {
     content: C,
+    /// Nächster Aufruf von `tick`.
+    next_tick: Option<Instant>,
     open: Option<Open>,
     error: Option<WindowError>,
 }
@@ -158,6 +172,28 @@ impl<C: WindowContent> App<C> {
 }
 
 impl<C: WindowContent> ApplicationHandler for App<C> {
+    /// Takt (Testversion T2): nach Ablauf `tick`; bei Änderung den Rahmen verwerfen und neu
+    /// zeichnen. Ohne Takt wartet die Schleife nur auf Ereignisse.
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let Some(interval) = self.content.tick_interval() else {
+            el.set_control_flow(ControlFlow::Wait);
+            return;
+        };
+        let now = Instant::now();
+        if self.next_tick.is_none_or(|t| now >= t) {
+            if self.content.tick() {
+                if let Some(o) = self.open.as_mut() {
+                    o.frame = None;
+                    o.window.request_redraw();
+                }
+            }
+            self.next_tick = Some(now + interval);
+        }
+        if let Some(t) = self.next_tick {
+            el.set_control_flow(ControlFlow::WaitUntil(t));
+        }
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.open.is_some() {
             return;
@@ -199,6 +235,7 @@ pub fn run<C: WindowContent>(content: C) -> Result<(), WindowError> {
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App {
         content,
+        next_tick: None,
         open: None,
         error: None,
     };

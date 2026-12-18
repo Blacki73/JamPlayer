@@ -17,17 +17,43 @@
 //! Formularen; alles andere bleibt gleich (Hintergrund für die Textprüfung, `skin-text.md` §7
 //! v0.3). `--dump-rects` gibt die Textzeilen trotzdem aus.
 //!
+//! `--state <datei>` rendert einen Wiedergabezustand statt des Ruhezustands
+//! (`skin-data-providers.md` §11, Testversion T2). Format der Zustandsdatei: siehe
+//! `jam_skin_engine::StateFile` (Schlüssel `file`, `index`, `state`, `position`, `volume`,
+//! `playlist`). Metadaten und technische Daten des laufenden Titels werden aus der Datei gelesen
+//! (jam-audio, RIFF-INFO über jam-tags).
+//!
 //! Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt.
 
 use std::process::ExitCode;
 
 use jam_render::Surface;
-use jam_skin_engine::Form;
+use std::path::Path;
+use std::sync::Arc;
+
+use jam_skin_engine::{Form, PlaybackState, StateFile, TrackData};
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Error};
 
-const USAGE: &str =
-    "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects] [--no-text]";
+const USAGE: &str = "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png \
+                     [--dump-rects] [--no-text] [--state datei]";
+
+/// Zustandsdatei lesen, laufenden Titel aus der Datei lesen.
+fn load_state(path: &str) -> Result<PlaybackState, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut st = StateFile::parse(&text).map_err(|e| format!("{path}: {e}"))?;
+    st.resolve(Path::new(path).parent().unwrap_or(Path::new(".")));
+    let track = match st.current_file() {
+        Some(f) => {
+            let (_, info) = jam_audio::FileDecoder::open(f, jam_core::TrackId(0))
+                .map_err(|e| format!("{}: {e}", f.display()))?;
+            let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+            Some(TrackData::from_core(&info, size, st.index))
+        }
+        None => None,
+    };
+    Ok(st.playback(track))
+}
 
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
@@ -47,6 +73,7 @@ fn main() -> ExitCode {
     let mut out = None;
     let mut dump = false;
     let mut no_text = false;
+    let mut state = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -59,6 +86,10 @@ fn main() -> ExitCode {
                 None => return usage(),
             },
             "--dump-rects" => dump = true,
+            "--state" => match it.next() {
+                Some(p) => state = Some(p.clone()),
+                None => return usage(),
+            },
             "--no-text" => no_text = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -110,6 +141,15 @@ fn main() -> ExitCode {
     };
     for w in form.warnings() {
         eprintln!("Warnung: {w}");
+    }
+    if let Some(p) = &state {
+        match load_state(p) {
+            Ok(st) => form.set_pin_source(Arc::new(st.pin_source())),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(1);
+            }
+        }
     }
     let size = size.unwrap_or_else(|| form.initial_size());
     form.layout(size);

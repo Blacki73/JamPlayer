@@ -77,6 +77,8 @@ pub struct RestState {
     unavailable_action_prefixes: Vec<String>,
     /// Werte für Textanzeigen: (Quelle oder Klasse, Pin) → Wert (§1.2 von `skin-text.md`).
     display: HashMap<(String, String), TextValue>,
+    /// Schieberegler-Positionen (Quelle, Pin) → 0…1 (Vorrang vor den Katalogwerten).
+    sliders: HashMap<(String, String), f64>,
 }
 
 fn key(s: &str) -> String {
@@ -122,18 +124,10 @@ impl Default for RestState {
         // Ruhewerte gebundener Textanzeigen (`skin-text.md` §1.2 v0.7); Dateiinfo, Dateiname,
         // Einschlafzeit, Hintergrundaufgabe und Zeitplaner liefern keinen Wert (leer)
         let zero_time = TextValue::Time { ms: 0, days: false };
-        for pin in ["TrackPosition", "TrackDuration", "TrackPositionRemaining"] {
-            r.set_display("prvPlayerState", pin, zero_time.clone());
-        }
         r.set_display(
             "prvEqualizer",
             "Preset",
             TextValue::Text("User defined preset".into()),
-        );
-        r.set_display(
-            "prvPlaylistManager",
-            "ActivePlaylistName",
-            TextValue::Text("Default".into()),
         );
         r.set_display(
             "prvMusicLibraryManager",
@@ -203,6 +197,10 @@ impl Default for RestState {
         for class in ["Playlist", "MLTable", "MLGroupingTree"] {
             r.set_object_class_pin(class, "Viewport", ExprValue::Int(0));
         }
+        // Wiedergabe-Pins im Ruhezustand (`skin-data-providers.md` §11 v0.17, „gestoppt“):
+        // Zeiten 00:00:00, `Progress` 0.00%, BitRate 0, SampleRate 000, Mark 0, Lautstärke
+        // 0,8, Playlist `Default`
+        crate::playback::PlaybackState::default().apply(&mut r);
         r
     }
 }
@@ -219,6 +217,7 @@ impl RestState {
             unavailable_object_actions: Vec::new(),
             unavailable_action_prefixes: Vec::new(),
             display: HashMap::new(),
+            sliders: HashMap::new(),
         }
     }
 
@@ -258,6 +257,22 @@ impl RestState {
     /// Name einer Quelle oder die Klasse eines Objekts.
     pub fn set_display(&mut self, source: &str, pin: &str, v: TextValue) {
         self.display.insert((key(source), key(pin)), v);
+    }
+
+    /// Entfernt den Wert einer Textanzeige (die Quelle liefert dann keinen Wert).
+    pub fn remove_display(&mut self, source: &str, pin: &str) {
+        self.display.remove(&(key(source), key(pin)));
+    }
+
+    /// Hebt [`RestState::set_action_prefix_unavailable`] auf.
+    pub fn remove_action_prefix_unavailable(&mut self, prefix: &str) {
+        let k = key(prefix);
+        self.unavailable_action_prefixes.retain(|p| *p != k);
+    }
+
+    /// Setzt die Position (0…1) eines Schiebereglers an `source.pin`.
+    pub fn set_slider(&mut self, source: &str, pin: &str, position: f64) {
+        self.sliders.insert((key(source), key(pin)), position);
     }
 
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
@@ -325,6 +340,9 @@ impl PinSource for RestState {
     /// [UNBESTÄTIGT, Rückfrage 125]; Spielposition (nichts geladen) 0.
     fn slider_position(&self, source: &str, pin: &str) -> Option<f64> {
         let (s, p) = (key(source), key(pin));
+        if let Some(v) = self.sliders.get(&(s.clone(), p.clone())) {
+            return Some(*v);
+        }
         if s == "prvequalizer" {
             let band = p
                 .strip_prefix("band")
