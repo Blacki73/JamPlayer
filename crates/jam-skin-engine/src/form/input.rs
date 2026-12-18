@@ -1,0 +1,450 @@
+//! Maus-Eingabe (`ui-behaviour.md` v0.1, Testversion T3): Treffertest über alle eingebetteten
+//! Formulare, Knöpfe und Umschalter (§2.2), Schieberegler und `SeekBar` (§2.3), Verschieben des
+//! Fensters auf freien Flächen (§1).
+//!
+//! Die Koordinaten sind Pixel relativ zum Fenster des obersten Formulars. Das Formular führt
+//! Aktionen über die Aktions-Schnittstelle aus ([`Form::set_action_handler`]); was das Fenster
+//! tun muss (neu zeichnen, verschieben), meldet [`PointerResponse`].
+
+use jam_render::Rect;
+
+use super::{is_button_class, Form, MouseButton, Node, NodeKind};
+
+/// Mauszustand eines Knopfs: Index des Einzelbilds in der Gruppe (`ui-behaviour.md` §2.2,
+/// `skin-data-providers.md` §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MouseLook {
+    /// Einzelbild 0
+    #[default]
+    Normal = 0,
+    /// Einzelbild 1 (Maus darüber)
+    Hover = 1,
+    /// Einzelbild 2 (gedrückt)
+    Pressed = 2,
+}
+
+/// Getroffenes Steuerelement: `forms` = Dock-Bereiche (Knotenindizes) vom obersten Formular
+/// bis zum Formular des Elements, `node` = Index im Formular des Elements.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HitTarget {
+    /// Weg über eingebettete Formulare (leer = oberstes Formular).
+    pub forms: Vec<usize>,
+    /// Knotenindex im Formular des Elements.
+    pub node: usize,
+}
+
+/// Was das Fenster nach einem Mausereignis tun soll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PointerResponse {
+    /// Neu zeichnen (Einzelbild oder Schieber geändert).
+    pub redraw: bool,
+    /// Druck auf eine freie Fläche: Das Fenster folgt ab jetzt der Maus (§1).
+    pub window_drag_started: bool,
+    /// Fenster um (dx, dy) verschieben, damit der Druckpunkt unter der Maus bleibt.
+    pub move_window: Option<(i32, i32)>,
+    /// Eine Aktion bzw. ein Schieberwert wurde an die Aktions-Schnittstelle gegeben; der
+    /// Player sollte seinen Zustand neu übernehmen.
+    pub acted: bool,
+}
+
+/// Laufender Druck der linken Taste (die Maus ist eingefangen).
+#[derive(Debug, Clone, PartialEq, Default)]
+enum Press {
+    /// kein Druck
+    #[default]
+    None,
+    /// Knopf gedrückt
+    Button(HitTarget),
+    /// Schieberegler wird gezogen
+    Slider(HitTarget),
+    /// Fenster wird verschoben; Druckpunkt im Fenster
+    Window(i32, i32),
+    /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
+    Ignored,
+}
+
+/// Eingabezustand eines Formulars (nur im obersten Formular benutzt).
+#[derive(Debug, Clone, Default)]
+pub(super) struct InputState {
+    hover: Option<HitTarget>,
+    press: Press,
+}
+
+fn is_slider_class(n: &Node) -> bool {
+    n.kind == NodeKind::Control
+        && ["Slider", "SliderMasked", "SeekBar"]
+            .iter()
+            .any(|c| n.class.eq_ignore_ascii_case(c))
+}
+
+fn is_button(n: &Node) -> bool {
+    n.kind == NodeKind::Control && is_button_class(&n.class)
+}
+
+impl Form {
+    /// Oberstes sichtbares Steuerelement (`control`) unter (`x`, `y`), über alle eingebetteten
+    /// Formulare (`ui-behaviour.md` §2.1): Zeichenreihenfolge wie [`Form::render`], das zuletzt
+    /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen).
+    /// Durchsichtige Pixel und `HitTestMask` zählen nicht [UNBESTÄTIGT].
+    pub fn hit_test(&self, x: i32, y: i32) -> Option<HitTarget> {
+        let mut best = None;
+        let clip = self.nodes.first().map(|n| n.rect).unwrap_or_default();
+        let clip = Rect::new(clip.x, clip.y, clip.w.max(0), clip.h.max(0));
+        let mut path = Vec::new();
+        self.hit_backgrounds(0, &clip, x, y, &mut path, &mut best);
+        best
+    }
+
+    fn hit_backgrounds(
+        &self,
+        i: usize,
+        clip: &Rect,
+        x: i32,
+        y: i32,
+        path: &mut Vec<usize>,
+        best: &mut Option<HitTarget>,
+    ) {
+        let Some(n) = self.nodes.get(i) else {
+            return;
+        };
+        if !n.visible || clip.is_empty() || n.kind != NodeKind::Background {
+            return;
+        }
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.controls) {
+            self.hit_control(c, &cc, x, y, path, best);
+        }
+        if let Some(f) = self.docked_form(i) {
+            path.push(i);
+            f.hit_backgrounds(0, &clip.intersect(&n.rect), x, y, path, best);
+            path.pop();
+        }
+        for c in self.by_zorder(&n.items) {
+            self.hit_backgrounds(c, &cc, x, y, path, best);
+        }
+    }
+
+    fn hit_control(
+        &self,
+        i: usize,
+        clip: &Rect,
+        x: i32,
+        y: i32,
+        path: &mut Vec<usize>,
+        best: &mut Option<HitTarget>,
+    ) {
+        let n = &self.nodes[i];
+        if !n.visible || clip.is_empty() {
+            return;
+        }
+        if n.rect.intersect(clip).contains(x, y) {
+            *best = Some(HitTarget {
+                forms: path.clone(),
+                node: i,
+            });
+        }
+        let cc = self.child_clip(i, clip);
+        for c in self.by_zorder(&n.controls) {
+            self.hit_control(c, &cc, x, y, path, best);
+        }
+        for c in self.by_zorder(&n.items) {
+            self.hit_backgrounds(c, &cc, x, y, path, best);
+        }
+    }
+
+    /// Formular am Ende des Wegs `forms` (eingebettete Formulare).
+    pub fn target_form(&self, forms: &[usize]) -> Option<&Form> {
+        let mut f = self;
+        for &k in forms {
+            f = f.docked_form(k)?;
+        }
+        Some(f)
+    }
+
+    fn target_form_mut(&mut self, forms: &[usize]) -> Option<&mut Form> {
+        let mut f = self;
+        for &k in forms {
+            f = f
+                .docked
+                .iter_mut()
+                .find(|d| d.node == k)
+                .map(|d| &mut *d.form)?;
+        }
+        Some(f)
+    }
+
+    /// Knoten eines Treffers.
+    pub fn target_node(&self, t: &HitTarget) -> Option<&Node> {
+        self.target_form(&t.forms)?.nodes.get(t.node)
+    }
+
+    fn set_look(&mut self, t: &HitTarget, look: MouseLook) -> bool {
+        let Some(n) = self
+            .target_form_mut(&t.forms)
+            .and_then(|f| f.nodes.get_mut(t.node))
+        else {
+            return false;
+        };
+        if !is_button(n) || n.mouse == look {
+            return false;
+        }
+        n.mouse = look;
+        true
+    }
+
+    /// Maus über (`x`, `y`) bewegt (§2.2, §2.3, §1).
+    pub fn pointer_move(&mut self, x: i32, y: i32) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        match self.input.press.clone() {
+            Press::Window(x0, y0) => {
+                if (x, y) != (x0, y0) {
+                    r.move_window = Some((x - x0, y - y0));
+                }
+            }
+            // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
+            Press::Button(_) | Press::Ignored => {}
+            Press::Slider(t) => {
+                r = self.drag_slider(&t, x, y, false);
+            }
+            Press::None => {
+                r.redraw = self.update_hover(self.hit_test(x, y));
+            }
+        }
+        r
+    }
+
+    /// Maus hat das Fenster verlassen: kein Element mehr unter der Maus (außer bei gehaltener
+    /// Taste).
+    pub fn pointer_leave(&mut self) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        if self.input.press == Press::None {
+            r.redraw = self.update_hover(None);
+        }
+        r
+    }
+
+    fn update_hover(&mut self, new: Option<HitTarget>) -> bool {
+        // Nicht verfügbare Elemente reagieren nicht (§2.2 [UNBESTÄTIGT])
+        let new = new.filter(|t| self.target_node(t).is_some_and(|n| n.available));
+        if new == self.input.hover {
+            return false;
+        }
+        let mut changed = false;
+        if let Some(old) = self.input.hover.take() {
+            changed |= self.set_look(&old, MouseLook::Normal);
+        }
+        if let Some(t) = &new {
+            changed |= self.set_look(t, MouseLook::Hover);
+        }
+        self.input.hover = new;
+        changed
+    }
+
+    /// Taste gedrückt bei (`x`, `y`). Nur die linke Taste wirkt (Rechtsklick: offen, §3).
+    pub fn pointer_down(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        if button != MouseButton::Left {
+            return r;
+        }
+        // Liegengebliebener Druck (Loslassen nicht gemeldet, z. B. nach dem Ziehen durch die
+        // Fensterverwaltung): verwerfen
+        match std::mem::take(&mut self.input.press) {
+            Press::Button(t) => {
+                r.redraw |= self.set_look(&t, MouseLook::Normal);
+            }
+            Press::Slider(t) => {
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    f.nodes[t.node].drag_value = None;
+                }
+                r.redraw = true;
+            }
+            _ => {}
+        }
+        let Some(t) = self.hit_test(x, y) else {
+            // freie Fläche (nur Layout-Objekte): Fenster verschieben (§1)
+            self.input.press = Press::Window(x, y);
+            r.window_drag_started = true;
+            return r;
+        };
+        let Some(n) = self.target_node(&t) else {
+            return r;
+        };
+        // Ein nicht verfügbares Element sperrt das Verschieben, reagiert aber nicht
+        // [UNBESTÄTIGT, §1]
+        if !n.available {
+            self.input.press = Press::Ignored;
+        } else if is_button(n) {
+            self.update_hover(Some(t.clone()));
+            r.redraw = self.set_look(&t, MouseLook::Pressed);
+            self.input.press = Press::Button(t);
+        } else if is_slider_class(n) {
+            self.input.press = Press::Slider(t.clone());
+            r = self.drag_slider(&t, x, y, false);
+        } else {
+            self.input.press = Press::Ignored;
+        }
+        r
+    }
+
+    /// Taste losgelassen bei (`x`, `y`): Aktion eines Knopfs nur über dem Element (§2.2
+    /// [UNBESTÄTIGT]), Schieberwert übernehmen (§2.3).
+    pub fn pointer_up(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        if button != MouseButton::Left {
+            return r;
+        }
+        match std::mem::take(&mut self.input.press) {
+            Press::Button(t) => {
+                let over = self.hit_test(x, y).as_ref() == Some(&t);
+                if over {
+                    self.set_look(&t, MouseLook::Hover);
+                    if let Some(f) = self.target_form_mut(&t.forms) {
+                        r.acted = f.press_action(t.node);
+                    }
+                } else {
+                    self.set_look(&t, MouseLook::Normal);
+                    self.input.hover = None;
+                }
+                r.redraw = true;
+                self.update_hover(self.hit_test(x, y));
+            }
+            Press::Slider(t) => {
+                r = self.drag_slider(&t, x, y, true);
+                r.redraw |= self.update_hover(self.hit_test(x, y));
+            }
+            Press::Window(..) | Press::Ignored | Press::None => {
+                r.redraw = self.update_hover(self.hit_test(x, y));
+            }
+        }
+        r
+    }
+
+    /// Mausrad über (`x`, `y`), `notches` Rasten (positiv = hoch): Schieberegler um je
+    /// `PositionSmallChange` (§2.3).
+    pub fn wheel(&mut self, x: i32, y: i32, notches: f64) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        let Some(t) = self.hit_test(x, y) else {
+            return r;
+        };
+        let Some(f) = self.target_form_mut(&t.forms) else {
+            return r;
+        };
+        let n = &f.nodes[t.node];
+        if !n.available || !is_slider_class(n) {
+            return r;
+        }
+        let Some((source, pin)) = f.slider_binding(t.node) else {
+            return r;
+        };
+        let step = f.pin_source.slider_step(&source, &pin);
+        let v = (f.slider_position(t.node) + notches * step).clamp(0.0, 1.0);
+        r.acted = f.send_slider(&source, &pin, v);
+        r.redraw = true;
+        r
+    }
+
+    /// Bindung `Action` → (Quelle, Pin) eines Schiebereglers.
+    fn slider_binding(&self, i: usize) -> Option<(String, String)> {
+        self.nodes[i]
+            .bindings
+            .iter()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
+            .map(|b| (b.source.trim().to_owned(), b.source_pin.trim().to_owned()))
+    }
+
+    fn send_slider(&mut self, source: &str, pin: &str, v: f64) -> bool {
+        let done = self
+            .actions
+            .as_ref()
+            .is_some_and(|a| a.set_slider(source, pin, v));
+        self.scripts_log(format!(
+            "Schieberegler „{source}.{pin}“ = {v:.4}{}",
+            if done { "" } else { " (nicht übernommen)" }
+        ));
+        true
+    }
+
+    /// Position p (0…1) für die Maus bei (`x`, `y`) (§2.3): Schiebermitte unter der Maus,
+    /// p = (x − X − tw/2) / (W − tw); senkrecht von unten [UNBESTÄTIGT]. `SliderMasked`: entlang
+    /// der längeren Seite [UNBESTÄTIGT].
+    pub fn slider_value_at(&self, i: usize, x: i32, y: i32) -> f64 {
+        let n = &self.nodes[i];
+        let r = n.rect;
+        let frac = |pos: i32, start: i32, len: i32, thumb: i32| {
+            let span = f64::from(len - thumb);
+            if span <= 0.0 {
+                return 0.0;
+            }
+            ((f64::from(pos - start) - f64::from(thumb) / 2.0) / span).clamp(0.0, 1.0)
+        };
+        if n.class.eq_ignore_ascii_case("SliderMasked") {
+            return if r.w >= r.h {
+                frac(x, r.x, r.w, 0)
+            } else {
+                1.0 - frac(y, r.y, r.h, 0)
+            };
+        }
+        let (tw, th) = self.slider_thumb_size(i).unwrap_or((0, 0));
+        if self.slider_vertical(i) {
+            1.0 - frac(y, r.y, r.h, th)
+        } else {
+            frac(x, r.x, r.w, tw)
+        }
+    }
+
+    /// Schieberegler ziehen: Wert anzeigen; laufend übernehmen, wenn `PositionImmediateChanging`
+    /// gilt, sonst erst bei `release` (§2.3).
+    fn drag_slider(&mut self, t: &HitTarget, x: i32, y: i32, release: bool) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        let Some(f) = self.target_form_mut(&t.forms) else {
+            return r;
+        };
+        let v = f.slider_value_at(t.node, x, y);
+        let binding = f.slider_binding(t.node);
+        let old = f.nodes[t.node].drag_value;
+        f.nodes[t.node].drag_value = (!release).then_some(v);
+        r.redraw = old != Some(v) || release;
+        if let Some((source, pin)) = binding {
+            let immediate = f.pin_source.slider_immediate(&source, &pin);
+            if release || (immediate && old != Some(v)) {
+                r.acted = f.send_slider(&source, &pin, v);
+            }
+        }
+        r
+    }
+
+    /// Aktion eines Knopfs: `OnClick`-Skript und die über `Action` gebundene Aktion (wie
+    /// [`Form::click`]). Bei einem anderen `SourcePin` als `Action` heißt die Aktion
+    /// `Quelle.Pin`. Liefert, ob etwas ausgeführt wurde.
+    fn press_action(&mut self, k: usize) -> bool {
+        let mut ran = false;
+        if let Some(name) = self.nodes[k].name.clone() {
+            match self.run_element_event(&name, "Click", Vec::new()) {
+                Ok(v) => ran = v,
+                Err(e) => self.scripts_log(e),
+            }
+        }
+        let action = self.nodes[k]
+            .bindings
+            .iter()
+            .rev()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
+            .map(|b| {
+                let (s, p) = (b.source.trim(), b.source_pin.trim());
+                if p.is_empty() || p.eq_ignore_ascii_case("Action") {
+                    s.to_owned()
+                } else {
+                    format!("{s}.{p}")
+                }
+            });
+        let mut acted = false;
+        if let Some(a) = action {
+            self.execute_action(&a);
+            acted = true;
+        }
+        if ran || acted {
+            self.relayout();
+        }
+        ran || acted
+    }
+}

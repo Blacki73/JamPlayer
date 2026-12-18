@@ -142,6 +142,12 @@ pub struct PlaybackState {
     pub volume: f64,
     /// Name der aktiven Playlist.
     pub playlist_name: String,
+    /// Zufallswiedergabe an (`acPlayerShuffle.State`, Testversion T3).
+    pub shuffle: bool,
+    /// Wiederholung an (`acPlayerRepeat.State`: 0 = aus, 1 = an).
+    pub repeat: bool,
+    /// Stumm (`acPlayerVolumeMute.State`).
+    pub mute: bool,
 }
 
 impl Default for PlaybackState {
@@ -153,6 +159,9 @@ impl Default for PlaybackState {
             track: None,
             volume: 0.8,
             playlist_name: "Default".into(),
+            shuffle: false,
+            repeat: false,
+            mute: false,
         }
     }
 }
@@ -224,6 +233,14 @@ impl PlaybackState {
             "Progress",
             TextValue::Text(percent(self.fraction())),
         );
+        // Umschalter (Testversion T3; Katalog: 0 = aus, 1 = an)
+        for (src, on) in [
+            ("acPlayerShuffle", self.shuffle),
+            ("acPlayerRepeat", self.repeat),
+            ("acPlayerVolumeMute", self.mute),
+        ] {
+            r.set_builtin(src, "State", ExprValue::Int(i64::from(on)));
+        }
         r.set_slider("prvPlayerState", "Action", self.fraction());
         r.set_slider("prvVolume", "Action", self.volume.clamp(0.0, 1.0));
         r.set_display(
@@ -364,6 +381,7 @@ impl StateFile {
             track,
             volume: self.volume,
             playlist_name: self.playlist.clone(),
+            ..PlaybackState::default()
         }
     }
 }

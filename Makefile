@@ -30,7 +30,7 @@ test-formats:
 test-gui:
 	@if command -v xvfb-run > /dev/null 2>&1; then \
 	  xvfb-run -a -s "-screen 0 640x480x24" \
-	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture; \
+	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1; \
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
 	fi

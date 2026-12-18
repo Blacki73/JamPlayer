@@ -3052,3 +3052,60 @@ Tests (+10):
     Dauer, Einrückung bei Knopf links, aktueller Titel nach dem Laden = PlayingSelectedFocused,
     Infozeile über Playlist.ContentInfo. Aus vorhandenen PL-Messungen und Skin-Daten.
   - Kein Code geändert. Tests: make ci grün.
+2026-12-18 · Testversion v0.2.0, Schritt T3: Maus-Eingabe · Rolle Implementierungs-Team
+Branch testversion-t3 (ab a5d4f80; ui-behaviour.md v0.1, skin-data-providers.md §3–§5,
+skin-layout.md §7.16, Antwort 129).
+Umgesetzt:
+  - jam-skin-engine/form/input.rs (neu):
+      - Form::hit_test: oberstes sichtbares Steuerelement unter der Maus (Rechteck,
+        beschnitten wie beim Zeichnen), Reihenfolge wie render (zwei Durchgänge, ZOrder), über
+        alle eingebetteten Formulare. Ergebnis HitTarget (Weg über Dock-Bereiche + Knoten).
+      - pointer_move/pointer_down/pointer_up/pointer_leave/wheel → PointerResponse (redraw,
+        window_drag_started, move_window, acted).
+      - Knöpfe/Umschalter (§2.2): Node::mouse (MouseLook) wählt Einzelbild 1/2 der Gruppe;
+        Maus beim Drücken eingefangen (Bild 2 bleibt außerhalb); Aktion beim Loslassen über
+        dem Knopf: OnClick-Skript, dann Action-Binding über die Aktions-Schnittstelle.
+        Nicht verfügbare Elemente reagieren nicht.
+      - Schieberegler, SliderMasked, SeekBar (§2.3): Sprung beim Klick
+        p = (x − X − tw/2)/(W − tw), Ziehen mit Schiebermitte unter der Maus, nur die Achse
+        zählt; Node::drag_value zeigt den Zwischenstand. Übernahme über
+        ActionHandler::set_slider: laufend bei PinSource::slider_immediate (Vorgabe: alle außer
+        prvPlayerState), sonst beim Loslassen. Mausrad ± PinSource::slider_step (Vorgabe 0,02).
+      - Freie Fläche (§1): Druck startet das Verschieben, move_window = Strecke seit dem Druck.
+  - form.rs: button_frame mit Mauszustand; slider_thumb_rect/slider_thumb_size/
+    slider_vertical aus dem Zeichnen herausgelöst; SeekBar wird wie ein waagerechter Slider
+    gezeichnet (Rückfrage 130a).
+  - reststate.rs: PinSource::slider_step, slider_immediate; ActionHandler::set_slider (alle
+    mit Vorgabe).
+  - playback.rs: PlaybackState.shuffle/repeat/mute → acPlayerShuffle/Repeat/VolumeMute.State.
+  - jam-render/window.rs: PointerEvent/PointerButton/Reaction, WindowContent::pointer.
+      - winit-Ereignisse CursorMoved/CursorLeft/MouseInput/MouseWheel (Zeilen = Rasten,
+        Pixel/120).
+      - Verschieben unter X11: Lage beim Druck + Zeigerstrecke in Bildschirmkoordinaten
+        (QueryPointer über x11rb); auch rohe Mausbewegungen (DeviceEvent) lösen das Nachführen
+        aus, weil winit CursorMoved bei gleicher Lage relativ zum Fenster verschluckt.
+        Ohne Fensterlage (Wayland): drag_window. Schließen beendet, Minimieren minimiert.
+  - jamplayer/skinwin.rs: Aktions-Schnittstelle mit Warteschlange (Commands): Play, Pause,
+    PlayPause, Stop, Next, Prev, VolumeUp/Down (2 %), Mute, Shuffle, Repeat, acMainExit,
+    acMainMinimize; Regler prvVolume (Lautstärke) und prvPlayerState (Sprung). Unbekannte
+    Aktionen werden ignoriert und je Name einmal gemeldet. Nach einer Aktion wird der Zustand
+    sofort übernommen.
+  - Testskin: Knöpfe Play (acPlayerPlayPause), Exit (acMainExit), Opt (acOptions, unbekannt).
+  - Makefile: test-gui mit --test-threads=1 (beide GUI-Tests suchen das Fenster am Titel).
+  - Abhängigkeit: x11rb 0.13 jetzt auch in jam-render (Feature window), PLAN §3; kein neues
+    Systempaket.
+Abweichungen: Testfall 2 ergibt nach dem Klick Schieber links 34 (Spec beobachtet 33,
+  „34 ± 1“); das Testskin-Bild ändert sich durch die neuen Knöpfe (Stichproben unverändert).
+Angepasste Tests: keine.
+Rückfragen: 130 (a–i).
+Tests (+8):
+  - engine tests/input_t3.rs: 6 – Testfall 1 (Knopfbilder, eingefangen, Aktion nur innen),
+    nicht verfügbarer Knopf, Testfall 2 (Sprung 0,2297, Rad +0,04/−0,02, Ziehen → 114,
+    unterhalb → 114), SeekBar erst beim Loslassen, Testfall 3 (Fenster (340,180) →
+    (440,240), kein Verschieben über einem Regler), Treffer im angedockten Formular.
+  - jamplayer skinwin: 1 – pointer_drives_session (Offline-Player: Klick startet die
+    Wiedergabe, unbekannte Aktion einmal gemeldet, Fenster ziehen, Exit schließt).
+  - jamplayer tests/gui.rs: 1 – click_changes_frame_and_runs_action unter Xvfb mit XTEST:
+    Bildschirmfoto = Engine-Rahmen für Maus darüber/gedrückt/herausgezogen/außerhalb
+    losgelassen, Fenster um (30, 20) verschoben, Klick auf Exit beendet mit 0.
+  - Workspace 463, make ci grün (inkl. test-gui).

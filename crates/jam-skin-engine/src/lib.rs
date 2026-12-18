@@ -34,8 +34,8 @@ pub mod text;
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
     draw_skin_image, load_schema, skin_config_path, Alignment, BackgroundProps, ForeignObject,
-    Form, LayoutDirection, MouseButton, Node, NodeKind, PlaceInfo, TabItem, TextItem,
-    MAX_FORM_SIZE, MAX_LAYOUT_PASSES, ML_COLUMNS, SEARCH_HINT,
+    Form, HitTarget, LayoutDirection, MouseButton, MouseLook, Node, NodeKind, PlaceInfo,
+    PointerResponse, TabItem, TextItem, MAX_FORM_SIZE, MAX_LAYOUT_PASSES, ML_COLUMNS, SEARCH_HINT,
 };
 pub use playback::{PlayStatus, PlaybackState, StateFile, TrackData};
 pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};

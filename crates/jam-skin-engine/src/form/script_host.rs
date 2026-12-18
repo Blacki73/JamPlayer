@@ -165,7 +165,7 @@ impl Form {
         Ok(ran)
     }
 
-    fn run_element_event(
+    pub(super) fn run_element_event(
         &mut self,
         element: &str,
         event: &str,

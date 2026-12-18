@@ -15,6 +15,9 @@ png = "0.17"
 # libX11/libxkbcommon/libwayland-client werden zur Laufzeit per dlopen geladen (keine -dev-Pakete).
 winit = { version = "0.30", optional = true, default-features = false, features = ["x11", "wayland", "wayland-dlopen", "rwh_06"] }
 softbuffer = { version = "0.4", optional = true, default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+# Zeiger in Bildschirmkoordinaten beim Verschieben des Fensters unter X11 (Testversion T3);
+# reines Rust, MIT OR Apache-2.0.
+x11rb = { version = "0.13", optional = true }
 
 [features]
-window = ["dep:winit", "dep:softbuffer"]
+window = ["dep:winit", "dep:softbuffer", "dep:x11rb"]

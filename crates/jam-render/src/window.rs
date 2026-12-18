@@ -15,18 +15,68 @@
 //!   Compositor erscheinen durchsichtige Pixel schwarz.
 //! - Wayland: softbuffer 0.4 benutzt `Xrgb8888`, Alpha wird also ignoriert. Durchsichtige Pixel
 //!   erscheinen dort schwarz (Einschränkung, Risiko R4).
+//! - Maus (Testversion T3): Ereignisse gehen als [`PointerEvent`] an den Inhalt, Koordinaten in
+//!   Pixeln relativ zum Fenster. Verschieben des Fensters (`ui-behaviour.md` §1): Unter X11
+//!   verschiebt das Fenster sich selbst (geht auch ohne Fensterverwaltung): neue Lage = Lage
+//!   beim Druck + Strecke der Maus seit dem Druck in Bildschirmkoordinaten (`QueryPointer` über
+//!   eine eigene X-Verbindung mit `x11rb`). Fensterbezogene Mauskoordinaten taugen dafür nicht,
+//!   weil sie während des Verschiebens teils noch relativ zur alten Lage gemeldet werden.
+//!   Ohne diese Verbindung gilt die vom Inhalt gemeldete Strecke ([`Reaction::move_by`]); wo
+//!   die Fensterlage nicht abfragbar ist (Wayland), übernimmt die Fensterverwaltung das Ziehen
+//!   (`Window::drag_window` beim Druck).
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
-use winit::event::WindowEvent;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 use crate::Surface;
+
+/// Maustaste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerButton {
+    /// links
+    Left,
+    /// rechts
+    Right,
+    /// Mitte
+    Middle,
+}
+
+/// Mausereignis, Koordinaten in Pixeln relativ zum Fenster.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerEvent {
+    /// Maus bewegt
+    Moved(i32, i32),
+    /// Taste gedrückt
+    Pressed(i32, i32, PointerButton),
+    /// Taste losgelassen
+    Released(i32, i32, PointerButton),
+    /// Maus hat das Fenster verlassen
+    Left,
+    /// Mausrad: Rasten (positiv = hoch)
+    Wheel(i32, i32, f64),
+}
+
+/// Antwort des Inhalts auf ein Mausereignis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Reaction {
+    /// Neu zeichnen (mit neuem Layout).
+    pub redraw: bool,
+    /// Druck auf eine freie Fläche: Fenster folgt der Maus.
+    pub start_drag: bool,
+    /// Fenster um (dx, dy) verschieben.
+    pub move_by: Option<(i32, i32)>,
+    /// Fenster schließen (Programm beenden).
+    pub close: bool,
+    /// Fenster minimieren.
+    pub minimize: bool,
+}
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
 pub trait WindowContent {
@@ -49,6 +99,10 @@ pub trait WindowContent {
     /// Layout); `false` = nichts tun.
     fn tick(&mut self) -> bool {
         false
+    }
+    /// Mausereignis (Testversion T3); Vorgabe: keine Reaktion.
+    fn pointer(&mut self, _event: PointerEvent) -> Reaction {
+        Reaction::default()
     }
 }
 
@@ -102,6 +156,36 @@ struct Open {
     surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     /// Letzter Rahmen: Layoutgröße und Pixel.
     frame: Option<((u32, u32), Vec<u32>)>,
+    /// Letzte Mausposition im Fenster.
+    cursor: (i32, i32),
+}
+
+/// Zeiger in Bildschirmkoordinaten über eine eigene X11-Verbindung (nur zum Verschieben).
+struct RootPointer {
+    conn: x11rb::rust_connection::RustConnection,
+    root: u32,
+}
+
+impl RootPointer {
+    fn connect() -> Option<Self> {
+        use x11rb::connection::Connection;
+        std::env::var_os("DISPLAY")?;
+        let (conn, screen) = x11rb::rust_connection::RustConnection::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        Some(RootPointer { conn, root })
+    }
+
+    fn position(&self) -> Option<(i32, i32)> {
+        use x11rb::protocol::xproto::ConnectionExt;
+        let r = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
+        Some((i32::from(r.root_x), i32::from(r.root_y)))
+    }
+}
+
+/// Laufendes Verschieben: Fensterlage und Zeiger (Bildschirm) beim Druck.
+struct Drag {
+    window: (i32, i32),
+    pointer: (i32, i32),
 }
 
 struct App<C: WindowContent> {
@@ -110,6 +194,9 @@ struct App<C: WindowContent> {
     next_tick: Option<Instant>,
     open: Option<Open>,
     error: Option<WindowError>,
+    /// X11-Verbindung für den Zeiger; `None` = noch nicht versucht, `Some(None)` = keine.
+    root_pointer: Option<Option<RootPointer>>,
+    drag: Option<Drag>,
 }
 
 impl<C: WindowContent> App<C> {
@@ -135,7 +222,73 @@ impl<C: WindowContent> App<C> {
             window,
             surface,
             frame: None,
+            cursor: (0, 0),
         })
+    }
+
+    /// Verschieben unter X11: Fenster auf Lage beim Druck + Zeigerstrecke seit dem Druck.
+    fn follow_pointer(o: &Open, drag: Option<&Drag>, rp: Option<&Option<RootPointer>>) {
+        let Some(d) = drag else {
+            return;
+        };
+        let Some((x, y)) = rp.and_then(Option::as_ref).and_then(RootPointer::position) else {
+            return;
+        };
+        let (wx, wy) = (d.window.0 + x - d.pointer.0, d.window.1 + y - d.pointer.1);
+        o.window.set_outer_position(PhysicalPosition::new(wx, wy));
+        // winit sendet das Verschieben erst beim nächsten Leeren der Verbindung; die Abfrage
+        // danach leert sie.
+        let _ = o.window.outer_position();
+    }
+
+    /// Mausereignis an den Inhalt geben und dessen Antwort umsetzen.
+    fn pointer(&mut self, el: &ActiveEventLoop, event: PointerEvent) {
+        let r = self.content.pointer(event);
+        let Some(o) = self.open.as_mut() else {
+            return;
+        };
+        if matches!(event, PointerEvent::Released(..)) {
+            self.drag = None;
+        }
+        if r.start_drag {
+            self.drag = None;
+            match o.window.outer_position() {
+                Ok(p) => {
+                    let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
+                    if let Some(pointer) = rp.as_ref().and_then(RootPointer::position) {
+                        self.drag = Some(Drag {
+                            window: (p.x, p.y),
+                            pointer,
+                        });
+                    }
+                }
+                // Fensterlage nicht abfragbar (Wayland): Fensterverwaltung zieht
+                Err(_) => {
+                    let _ = o.window.drag_window();
+                }
+            }
+        }
+        if self.drag.is_some() {
+            if r.move_by.is_some() {
+                Self::follow_pointer(o, self.drag.as_ref(), self.root_pointer.as_ref());
+            }
+        } else if let Some((dx, dy)) = r.move_by {
+            if let Ok(p) = o.window.outer_position() {
+                o.window
+                    .set_outer_position(PhysicalPosition::new(p.x + dx, p.y + dy));
+                let _ = o.window.outer_position();
+            }
+        }
+        if r.minimize {
+            o.window.set_minimized(true);
+        }
+        if r.redraw {
+            o.frame = None;
+            o.window.request_redraw();
+        }
+        if r.close {
+            el.exit();
+        }
     }
 
     fn draw(&mut self) -> Result<(), WindowError> {
@@ -172,6 +325,21 @@ impl<C: WindowContent> App<C> {
 }
 
 impl<C: WindowContent> ApplicationHandler for App<C> {
+    /// Rohe Mausbewegung während des Verschiebens: winit meldet `CursorMoved` nicht, wenn die
+    /// Maus relativ zum (mitbewegten) Fenster an derselben Stelle bleibt.
+    fn device_event(
+        &mut self,
+        _el: &ActiveEventLoop,
+        _id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        if let (winit::event::DeviceEvent::MouseMotion { .. }, Some(o)) =
+            (event, self.open.as_ref())
+        {
+            Self::follow_pointer(o, self.drag.as_ref(), self.root_pointer.as_ref());
+        }
+    }
+
     /// Takt (Testversion T2): nach Ablauf `tick`; bei Änderung den Rahmen verwerfen und neu
     /// zeichnen. Ohne Takt wartet die Schleife nur auf Ereignisse.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -218,6 +386,39 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                     o.window.request_redraw();
                 }
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = (position.x.floor() as i32, position.y.floor() as i32);
+                if let Some(o) = self.open.as_mut() {
+                    o.cursor = p;
+                }
+                self.pointer(el, PointerEvent::Moved(p.0, p.1));
+            }
+            WindowEvent::CursorLeft { .. } => self.pointer(el, PointerEvent::Left),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let b = match button {
+                    winit::event::MouseButton::Left => PointerButton::Left,
+                    winit::event::MouseButton::Right => PointerButton::Right,
+                    winit::event::MouseButton::Middle => PointerButton::Middle,
+                    _ => return,
+                };
+                let (x, y) = self.open.as_ref().map_or((0, 0), |o| o.cursor);
+                let ev = match state {
+                    ElementState::Pressed => PointerEvent::Pressed(x, y, b),
+                    ElementState::Released => PointerEvent::Released(x, y, b),
+                };
+                self.pointer(el, ev);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                // Rasten: Zeilen direkt, Pixel je 120 als eine Raste [Festlegung JamPlayer]
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+                    MouseScrollDelta::PixelDelta(p) => p.y / 120.0,
+                };
+                let (x, y) = self.open.as_ref().map_or((0, 0), |o| o.cursor);
+                if notches != 0.0 {
+                    self.pointer(el, PointerEvent::Wheel(x, y, notches));
+                }
+            }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.draw() {
                     self.error = Some(e);
@@ -233,11 +434,15 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
 pub fn run<C: WindowContent>(content: C) -> Result<(), WindowError> {
     let event_loop = EventLoop::new().map_err(|e| err("Ereignisschleife", e))?;
     event_loop.set_control_flow(ControlFlow::Wait);
+    // Rohe Mausbewegungen auch ohne Fokus (Verschieben ohne Fensterverwaltung)
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Always);
     let mut app = App {
         content,
         next_tick: None,
         open: None,
         error: None,
+        root_pointer: None,
+        drag: None,
     };
     event_loop
         .run_app(&mut app)

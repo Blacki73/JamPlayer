@@ -51,6 +51,18 @@ pub trait PinSource: Debug + Send + Sync {
     fn tabs(&self, _source: &str, _pin: &str) -> Option<Vec<String>> {
         None
     }
+    /// `PositionSmallChange` des Schiebereglers an `source.pin` (`skin-data-providers.md` §4):
+    /// Schritt je Mausrad-Raste als Anteil 0…1. Vorgabe 0,02 (`[Player] VolumeInc=2`,
+    /// `ui-behaviour.md` §2.3; für andere Provider [Übergangslösung, Rückfrage 130]).
+    fn slider_step(&self, _source: &str, _pin: &str) -> f64 {
+        0.02
+    }
+    /// `PositionImmediateChanging` (`skin-data-providers.md` §4): Wert beim Ziehen laufend
+    /// übernehmen. Vorgabe: laufend, außer für die Wiedergabeposition (`prvPlayerState`),
+    /// die erst beim Loslassen übernommen wird [Übergangslösung, Rückfrage 130].
+    fn slider_immediate(&self, source: &str, _pin: &str) -> bool {
+        !source.trim().eq_ignore_ascii_case("prvPlayerState")
+    }
 }
 
 /// Aktions-Schnittstelle des Players: führt eine Aktion (`ac…`) aus, z. B. nach `Execute` in
@@ -59,6 +71,11 @@ pub trait PinSource: Debug + Send + Sync {
 pub trait ActionHandler: Debug + Send + Sync {
     /// Aktion `name` ausführen.
     fn execute(&self, name: &str) -> bool;
+    /// Neuen Wert `value` (0…1) eines Schiebereglers übernehmen, dessen `Action` an
+    /// `source.pin` gebunden ist (`ui-behaviour.md` §2.3). Liefert, ob er übernommen wurde.
+    fn set_slider(&self, _source: &str, _pin: &str, _value: f64) -> bool {
+        false
+    }
 }
 
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
