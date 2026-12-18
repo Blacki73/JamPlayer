@@ -2949,3 +2949,13 @@ Tests:
       - Nach ConfigureWindow 200×150: pixelgleich zum neuen Layout.
       - WM_DELETE_WINDOW beendet mit Exit-Code 0.
   - Workspace 445 (mit test-formats und test-gui). make ci grün.
+
+2026-12-18 Spec-Team: Spec für T3/T4 (Testversion)
+  - skin-list-controls v0.14 §3.6 Playlist mit Einträgen (Entwurf): Gruppenkopf, Zeilenhöhe
+    max(h1, Schalter) + max(h2, Bewertungsbild) + 5, Spalten, Zustände; beobachtet an PL-/PS-
+    Referenzen von Pandemic, Fantasy, WMP8, Bliss 4K.
+  - ui-behaviour v0.1 (neu): Fenster verschieben über Layout-Flächen, Knopfzustände bei
+    Maus darüber/gedrückt/eingefangen, Schieberegler (Sprung beim Klick, Rad ±PositionSmallChange,
+    Ziehen mit Schiebermitte unter der Maus). Beobachtung per xdotool in der Referenzumgebung
+    (Bilder T3, T3b lokal).
+  - Kein Code geändert. Tests: make ci grün.

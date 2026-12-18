@@ -27,4 +27,4 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-resources.md` | Ressourcen-Verzeichnis: Farben (Schreibweise, Opacity), Texturen, Einfärben (ColorMode), Schriften | v0.3 Entwurf (2026-12-18), Verweis auf `TACLResourceFont` außerhalb der Listen wirkungslos; Masken/HitTest offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |
-| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | offen |
+| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | v0.1 Entwurf (2026-12-18): Fenster verschieben, Knopfzustände, Schieberegler (Klick, Rad, Ziehen); Rest offen |
