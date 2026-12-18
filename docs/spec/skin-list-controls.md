@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.10 (Entwurf; v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.11 (Entwurf; v0.11: §2.4 gilt auch für die Indexzelle, M5-Zellenhöhe erklärt; v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -194,8 +194,9 @@ Das Feld ist leer. Gezeichnet wird:
     (M(`Quick se...`) ≈ 49–52 > 47). Messgröße offen [UNBESTÄTIGT]; Abweichung einer Stufe
     zulässig.
 
-### 2.4 Schrift des SearchEdit (v0.10, beobachtet)
-- Die Schriftsuche nach `skin-text.md` §3 läuft für das `SearchEdit` **ohne** Schritt 1: Im Skin
+### 2.4 Schrift des SearchEdit und der Indexzelle (v0.10, v0.11 erweitert, beobachtet)
+- Die Schriftsuche nach `skin-text.md` §3 läuft für das `SearchEdit` und für die Zellen des
+  Alphabet-Index (`AlphabeticIndexCellFont…`, §3.3; Maß **und** Zeichnen) **ohne** Schritt 1: Im Skin
   eingebettete Schriften werden nicht gefunden. `Segoe UI` wird daher auch in M5 (wo `segoeui`
   eingebettet ist) zu `Liberation Sans` (Ersatztabelle).
 - Beobachtet: M5, alle drei Suchfelder mit `Font` → `Skin.Fonts.Normaln`, `Name` `Segoe UI`,
@@ -365,11 +366,12 @@ Inhalt schmaler als 1166 ist.
     - Fälle:
       - Tahoma −11 (h 13), B 0, Abstand 5 → Zelle 35×15, Index 25;
       - Tahoma −11, B 4,2,4,2, Abstand 0 → Zelle 38×19, Index 19;
-      - M5: Zelle 41×18 (Breite passt: 2 · 18 + 5). Die Höhe 18 passt nicht zur Regel
-        (Zellenschrift laut Daten `Segoe UI` 13, h 14 → 20). Ursache vermutlich das Skript
-        `ThemeSwitcher`: Es stellt beim Start `Skin.Fonts.Item.Normal` und weitere
-        Schrift-Ressourcen per `SetupResource` um. Schriftgrößen aus M5 erst nach den Skripten
-        (Punkt „Skripte“) auswerten; nicht nachbauen.
+      - M5: Zelle 41×18 (Breite passt: 2 · 18 + 5). **Erklärung (v0.11):** Die Schriften der
+        Indexzelle werden wie beim `SearchEdit` ohne eingebettete Schriften gesucht (§2.4):
+        `Segoe UI` 13 → `Liberation Sans` ppem 11, h = 10 + 2 = 12 → Zelle 12 + 2 + 4 = 18.
+        Mit der eingebetteten Segoe UI wären es h 14 und Zelle 20. Die frühere Vermutung
+        „Skript `ThemeSwitcher`“ ist widerlegt (die Abweichung bleibt auch ohne Skripte,
+        `JAMTEST-M5NS`).
   - **Ohne Texturen** (beobachtet, Tahoma −11):
     - Index 27 hoch, über die ganze Breite gleich. Grauwerte je Zeile (v0.6, ersetzt den
       „Verlauf von 246 nach 188“ aus v0.3, der so nicht beobachtet ist):
