@@ -3115,3 +3115,10 @@ Tests (+8):
     make ci grün, 463 Tests.
   - Regressionsvergleich der Ruhebilder (11 Skins) nach SeekBar-Änderung: unverändert.
   - Antwort 130: Positionsschritt 5 s je Raste (Profil SeekInc=5).
+
+2026-12-18 Spec-Team: skin-script-runtime v0.5 (T6)
+  - §2.2 Aufrufzeitpunkte im Betrieb: Ereignisse der Steuerelemente, Execute aus Skripten,
+    LogicalOperatorTimer, LogicalOperatorDelayer (Hilfe), Animator (beobachtet mit eigenem
+    Testskin JAMTEST-AN: ohne Intervall keine Animation, AnimationReserved ohne Wirkung,
+    Gleichtakt), gemeinsamer Zeittakt.
+  - Kein Code geändert. Tests: make ci grün.

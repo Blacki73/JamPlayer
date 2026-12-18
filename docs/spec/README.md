@@ -21,7 +21,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-legacy-aimp2.md` (+ `-katalog.md`) | Skins der AIMP2-Generation (Stufe 1): INI-Objekte → Objektmodell, Lage, Klassen-Codes; Katalog von 149 Objektnamen | v0.2 Entwurf (2026-12-18), Umsetzung ACS3 A freigegeben |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.5 (2026-12-13) |
-| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.4 (2026-12-17), Aufrufzeitpunkte im Ruhezustand, Namensauflösung |
+| `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.5 (2026-12-18), Aufrufzeitpunkte im Ruhezustand und im Betrieb (Ereignisse, Timer, Verzögerer, Animator), Namensauflösung |
 | `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.18 Entwurf (2026-12-18), `Rating` 5 Sterne, Schieberegler, Cover ohne Titel |
 | `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`), Bibliothekstabelle und -baum im Ruhezustand | v0.14 Entwurf (2026-12-18), Playlist mit Einträgen §3.6, senkrechte Kartenbreite, Höhe der Bildlaufleiste, SearchEdit-Schrift ohne eingebettete Schriften, „…“, Indexzellengröße offen |
 | `skin-resources.md` | Ressourcen-Verzeichnis: Farben (Schreibweise, Opacity), Texturen, Einfärben (ColorMode), Schriften | v0.3 Entwurf (2026-12-18), Verweis auf `TACLResourceFont` außerhalb der Listen wirkungslos; Masken/HitTest offen |

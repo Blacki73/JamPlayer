@@ -3,7 +3,7 @@
 **Zweck:** Was ein Skin-Skript (Format: `skin-script.md`) zur Laufzeit vorfindet: Einstiegspunkte,
 globale Funktionen, Objekte und ihre Methoden. Grundlage für den Interpreter in `jam-skin-engine`.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.4 (API-Umfang aus der Hilfe; v0.4: Namensauflösung; v0.2: §2.1 Aufrufzeitpunkte
+**Stand:** 2026-12-18 · Spec-Team · Version 0.5 (API-Umfang aus der Hilfe; v0.5: §2.2 Aufrufzeitpunkte im Betrieb; v0.4: Namensauflösung; v0.2: §2.1 Aufrufzeitpunkte
 beobachtet; v0.3: `State` ohne Rückwirkung; Verhalten sonst [UNBESTÄTIGT])
 
 ## Quellen
@@ -86,6 +86,47 @@ Profil, Foto direkt nach dem Start):
 - Folge für M5 im Ruhezustand: `ThemeSettingLayout`, `ThemeSwitcher` (Quelle 0) und
   `TabPosition` laufen beim Start nicht. `ClassicViewScriptsMLUndockHelper` läuft, falls `ml`
   angedockt ist, mit 1 und hat dann keine Wirkung.
+
+### 2.2 Aufrufzeitpunkte im Betrieb (v0.5; Grundlage Testversion T6)
+Quelle: öffentliche Hilfe (`controls_*` Ereignisse, `controls_animator`,
+`bindings_animator_example1/2`, `LogicalOperatorTimer`, `LogicalOperatorDelayer`,
+`TASEScriptableEventHandler`, `editor_prv_scriptableeventhandler`). Nicht in AIMP beobachtet,
+soweit nicht anders vermerkt.
+- **Ereignisse der Steuerelemente:** `OnClick`, `OnMouseEnter`, `OnMouseLeave`, `OnMouseDown`,
+  `OnMouseMove`, `OnMouseUp`, `OnResize`. Wert ist der Name eines `ScriptableEventHandler`; er
+  läuft mit `Sender` = Element.
+  - `OnMouseEnter`/`OnMouseLeave` beim Wechsel des getroffenen Elements (`ui-behaviour.md` §2.1),
+    ohne `Arguments` [UNBESTÄTIGT].
+  - `OnMouseDown`/`OnMouseUp`/`OnMouseMove` mit `X`, `Y` (relativ zum Element) und bei Down/Up
+    `Button` (siehe unten). Bei eingefangener Maus erhält das gedrückte Element Move und Up
+    [UNBESTÄTIGT].
+  - `OnClick` beim Loslassen über dem Element, vor der Aktion (Antwort 130 (i)).
+  - `OnResize` nach jeder Größenänderung des Elements, nicht beim ersten Layout [UNBESTÄTIGT].
+- **Aufruf aus einem Skript:** `FindObject('Name').Execute` ruft einen Handler mit `Sender` und
+  `Arguments` = `nil`.
+- **`LogicalOperatorTimer`:** ruft die an `Action` gebundene Aktion alle `Interval` ms, solange
+  `Accessibility` ≠ 0 (Vorgabe: an). `Action` als Datenquelle schaltet den Timer um; `Data` =
+  läuft. Skripte lesen/setzen `Enabled` und `Interval`. Erster Aufruf nach einem Intervall
+  [UNBESTÄTIGT].
+- **`LogicalOperatorDelayer`:** `Result` = `Value1`, die Änderungsmeldung kommt `Interval` ms
+  später; nur ganze Zahlen und Wahrheitswerte. Ändert sich `Value1` vorher erneut, gilt der
+  letzte Wert, gemeldet `Interval` ms nach der letzten Änderung [UNBESTÄTIGT].
+- **`Animator`** (beobachtet mit Testskin `JAMTEST-AN`, Zeitreihe `ANS`, 60 Bilder in 2,5 s):
+  zeigt die Einzelbilder von `Skin` nacheinander, ein Wechsel je `AnimationInterval` ms, am Ende
+  wieder von vorn (Hilfe). Beobachtet:
+  - `AnimationInterval` 500: Bildwechsel alle 0,5 s vorwärts; die Animation läuft ab dem Laden.
+  - **Ohne `AnimationInterval`:** keine Animation, Bild 0 bleibt stehen.
+  - `AnimationReserved` = 1 (Hilfe: umgekehrte Reihenfolge): **keine Wirkung** beobachtet; der
+    Animator lief vorwärts im Gleichtakt mit dem ersten. JamPlayer wertet die Eigenschaft nicht
+    aus [UNBESTÄTIGT: anderer Wert wie `True` nicht geprüft].
+  - `Accessibility` 0 (gebunden an `State = 1`, gestoppt): Bild 0 bleibt stehen. Ob ein
+    angehaltener Animator auf seinem Bild stehen bleibt oder auf 0 zurückgeht [UNBESTÄTIGT].
+  - Animatoren mit gleichem Intervall laufen im Gleichtakt (gemeinsamer Zeittakt).
+  - Pin `AnimationFrameIndex` liefert das aktuelle Bild (K-2 bindet daran `DigitsDisplay`s mit
+    `value mod 5`). In Bildvergleichen bleibt `Animator` maskiert.
+- **Aktualisierungstakt:** Werte aus Providern werden bei Änderung gemeldet; Bindungen,
+  Ausdrücke und Skripte laufen danach in Quellreihenfolge. Timer, Verzögerer, Animator und
+  Laufschrift (`skin-displays.md` §4.3) laufen auf einem gemeinsamen Zeittakt der Oberfläche.
 
 **Argumente bei Mausereignissen** (`MouseDown`/`MouseUp`), abzufragen mit `Arguments.Get(…)`:
 - `X`, `Y`: Mausposition relativ zum Element
