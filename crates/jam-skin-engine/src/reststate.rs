@@ -78,10 +78,7 @@ impl Default for RestState {
         let zero = ExprValue::Int(0);
         for (source, pins) in [
             ("prvPlayerState", &["State", "TrackBuffering"][..]),
-            (
-                "prvPlayingFileInfo",
-                &["CoverArt", "MarkAvailable", "WaveformEnabled"][..],
-            ),
+            ("prvPlayingFileInfo", &["CoverArt", "MarkAvailable"][..]),
             ("prvScheduler", &["State", "DisplayValue", "Time"][..]),
             ("acPlayerRepeat", &["State"][..]),
             ("acPlayerShuffle", &["State"][..]),
@@ -101,6 +98,8 @@ impl Default for RestState {
                 r.set_builtin(source, pin, zero.clone());
             }
         }
+        // Einstellung „Wellenform-Navigator“ an, unabhängig vom Titel (v0.13)
+        r.set_builtin("prvPlayingFileInfo", "WaveformEnabled", ExprValue::Int(1));
         // alle `acPlayableFile…`-Aktionen: kein Titel geladen (v0.9)
         r.set_action_prefix_unavailable("acPlayableFile");
         // Name der Gruppierungsvorlage (v0.10, Sprache `english`)

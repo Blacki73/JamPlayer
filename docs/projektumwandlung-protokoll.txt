@@ -2614,3 +2614,18 @@ die Textprüfung meldet sie nur noch, weil das Textrechteck den Schattenzuschlag
 Bliss: Die fehlenden „0:00“ kommen nicht vom Skript MainWindowSeekBarHelper (es ändert nur
 Zeitvorlagen), sondern von prvPlayingFileInfo.WaveformEnabled = 1 im Ruhezustand → Spec v0.13,
 Auftrag Schritt 4b. Antworten 116–117.
+
+2026-12-18 · Phase 5 Schritt 4b: Ruhewert prvPlayingFileInfo.WaveformEnabled · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl39 von d8a63a1 (skin-data-providers v0.13 §10).
+Umgesetzt:
+  - reststate.rs: prvPlayingFileInfo.WaveformEnabled ruht auf 1 statt 0, unabhängig vom Titel.
+    Folge: Container mit Binding Visibility = WaveformEnabled sind sichtbar, solche mit
+    `NOT Value` verborgen.
+  - Einen Konfigurationswert für den Wellenform-Navigator gibt es in JamPlayer noch nicht.
+    Nichts weiter zu ändern; anzulegen, sobald es den Navigator gibt (Vorgabe an).
+Angepasste Tests: keine (kein Test hing am alten Wert 0).
+Rückfragen: keine.
+Tests:      reststate.rs (+1): waveform_enabled_rests_at_one. Zwei Container, einer mit Binding
+            Visibility, einer mit Expression " NOT Value" (führendes Leerzeichen): erster
+            sichtbar, zweiter verborgen, auch nach dem Layout; keine Warnung.
+            jam-skin-engine 212 Tests, Workspace 420. make ci grün.
