@@ -55,8 +55,8 @@ enum Press {
     None,
     /// Knopf gedrückt
     Button(HitTarget),
-    /// Schieberegler wird gezogen
-    Slider(HitTarget),
+    /// Schieberegler wird gezogen; Wert beim Druck (für Escape)
+    Slider(HitTarget, f64),
     /// Fenster wird verschoben; Druckpunkt im Fenster
     Window(i32, i32),
     /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
@@ -203,7 +203,7 @@ impl Form {
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
             Press::Button(_) | Press::Ignored => {}
-            Press::Slider(t) => {
+            Press::Slider(t, _) => {
                 r = self.drag_slider(&t, x, y, false);
             }
             Press::None => {
@@ -240,9 +240,13 @@ impl Form {
         changed
     }
 
-    /// Taste gedrückt bei (`x`, `y`). Nur die linke Taste wirkt (Rechtsklick: offen, §3).
+    /// Taste gedrückt bei (`x`, `y`). Links: Knöpfe, Regler, Verschieben; rechts auf einem
+    /// Regler: `PositionDefault` (`ui-behaviour.md` v0.2 §2.3); andere Tasten wirken nicht.
     pub fn pointer_down(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
         let mut r = PointerResponse::default();
+        if button == MouseButton::Right && self.input.press == Press::None {
+            return self.slider_to_default(x, y);
+        }
         if button != MouseButton::Left {
             return r;
         }
@@ -252,7 +256,7 @@ impl Form {
             Press::Button(t) => {
                 r.redraw |= self.set_look(&t, MouseLook::Normal);
             }
-            Press::Slider(t) => {
+            Press::Slider(t, _) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
                     f.nodes[t.node].drag_value = None;
                 }
@@ -278,7 +282,10 @@ impl Form {
             r.redraw = self.set_look(&t, MouseLook::Pressed);
             self.input.press = Press::Button(t);
         } else if is_slider_class(n) {
-            self.input.press = Press::Slider(t.clone());
+            let old = self
+                .target_form(&t.forms)
+                .map_or(0.0, |f| f.slider_position(t.node));
+            self.input.press = Press::Slider(t.clone(), old);
             r = self.drag_slider(&t, x, y, false);
         } else {
             self.input.press = Press::Ignored;
@@ -308,13 +315,64 @@ impl Form {
                 r.redraw = true;
                 self.update_hover(self.hit_test(x, y));
             }
-            Press::Slider(t) => {
+            Press::Slider(t, _) => {
                 r = self.drag_slider(&t, x, y, true);
                 r.redraw |= self.update_hover(self.hit_test(x, y));
             }
             Press::Window(..) | Press::Ignored | Press::None => {
                 r.redraw = self.update_hover(self.hit_test(x, y));
             }
+        }
+        r
+    }
+
+    /// Escape (`ui-behaviour.md` v0.2 §2.3): Ziehen abbrechen. Ein Regler kehrt zum Wert beim
+    /// Druck zurück (wurde er laufend übernommen, wird der alte Wert erneut übergeben
+    /// [UNBESTÄTIGT]); ein gedrückter Knopf wird ohne Aktion losgelassen; das Verschieben des
+    /// Fensters endet.
+    pub fn pointer_cancel(&mut self) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        match std::mem::take(&mut self.input.press) {
+            Press::Slider(t, old) => {
+                let Some(f) = self.target_form_mut(&t.forms) else {
+                    return r;
+                };
+                f.nodes[t.node].drag_value = None;
+                r.redraw = true;
+                if let Some((source, pin)) = f.slider_binding(t.node) {
+                    if f.pin_source.slider_immediate(&source, &pin) {
+                        r.acted = f.send_slider(&source, &pin, old);
+                    }
+                }
+            }
+            Press::Button(t) => {
+                r.redraw = self.set_look(&t, MouseLook::Normal);
+                self.input.hover = None;
+            }
+            _ => {}
+        }
+        r
+    }
+
+    /// Rechtsklick auf einen verfügbaren Regler: `PositionDefault`, falls festgelegt.
+    fn slider_to_default(&mut self, x: i32, y: i32) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        let Some(t) = self.hit_test(x, y) else {
+            return r;
+        };
+        let Some(f) = self.target_form_mut(&t.forms) else {
+            return r;
+        };
+        let n = &f.nodes[t.node];
+        if !n.available || !is_slider_class(n) {
+            return r;
+        }
+        let Some((source, pin)) = f.slider_binding(t.node) else {
+            return r;
+        };
+        if let Some(v) = f.pin_source.slider_default(&source, &pin) {
+            r.acted = f.send_slider(&source, &pin, v);
+            r.redraw = true;
         }
         r
     }

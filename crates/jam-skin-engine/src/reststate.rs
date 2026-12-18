@@ -52,10 +52,14 @@ pub trait PinSource: Debug + Send + Sync {
         None
     }
     /// `PositionSmallChange` des Schiebereglers an `source.pin` (`skin-data-providers.md` §4):
-    /// Schritt je Mausrad-Raste als Anteil 0…1. Vorgabe 0,02 (`[Player] VolumeInc=2`,
-    /// `ui-behaviour.md` §2.3; für andere Provider [Übergangslösung, Rückfrage 130]).
-    fn slider_step(&self, _source: &str, _pin: &str) -> f64 {
-        0.02
+    /// Schritt je Mausrad-Raste als Anteil 0…1, Vorgaben nach [`default_slider_step`].
+    fn slider_step(&self, source: &str, _pin: &str) -> f64 {
+        default_slider_step(source)
+    }
+    /// `PositionDefault` als Anteil 0…1 (Rechtsklick, `ui-behaviour.md` v0.2 §2.3); `None` =
+    /// nicht festgelegt. Vorgaben nach [`default_slider_position`].
+    fn slider_default(&self, source: &str, pin: &str) -> Option<f64> {
+        default_slider_position(source, pin)
     }
     /// `PositionImmediateChanging` (`skin-data-providers.md` §4): Wert beim Ziehen laufend
     /// übernehmen. Vorgabe: laufend, außer für die Wiedergabeposition (`prvPlayerState`),
@@ -63,6 +67,64 @@ pub trait PinSource: Debug + Send + Sync {
     fn slider_immediate(&self, source: &str, _pin: &str) -> bool {
         !source.trim().eq_ignore_ascii_case("prvPlayerState")
     }
+}
+
+/// Bereich (`PositionMin`, `PositionMax`) und `PositionDefault` der Regler-Provider
+/// (`skin-data-providers-katalog.md`, Vorgaben); `None` = Vorgabe nicht festgelegt.
+const SLIDER_RANGES: &[(&str, f64, f64, Option<f64>)] = &[
+    ("prvBalance", -1.0, 1.0, Some(0.0)),
+    ("prvChorus", 0.0, 1.0, Some(0.0)),
+    ("prvEcho", 0.0, 1.0, Some(0.0)),
+    ("prvEnhancer", 1.0, 5.0, Some(1.0)),
+    ("prvFlanger", 0.0, 1.0, Some(0.0)),
+    ("prvPitch", -10.0, 10.0, Some(0.0)),
+    ("prvReverb", 0.0, 1.0, Some(0.0)),
+    ("prvSpeed", 0.5, 3.0, Some(1.0)),
+    // Vorgabe 0.0 liegt unter PositionMin 0.8 (Katalog): auf den Bereich begrenzt
+    ("prvTempo", 0.8, 3.0, Some(0.0)),
+    ("prvTrueBass", 0.0, 2.0, Some(0.0)),
+    ("prvVolume", 0.0, 1.0, None),
+];
+
+fn slider_range(source: &str) -> Option<(f64, f64, Option<f64>)> {
+    SLIDER_RANGES
+        .iter()
+        .find(|(s, ..)| s.eq_ignore_ascii_case(source.trim()))
+        .map(|&(_, lo, hi, d)| (lo, hi, d))
+}
+
+/// Schritt je Mausrad-Raste (Anteil 0…1) nach den Profil-Vorgaben (Antwort 130 b):
+/// Lautstärke 2 % (`VolumeInc=2`), Tempo und Geschwindigkeit 1 Einheit (`TempoInc=1`,
+/// `SpeedInc=1`), andere Regler 0,02 der Spanne. Die Position (`prvPlayerState`, 5 s,
+/// `SeekInc=5`) hängt von der Titeldauer ab; ohne sie 0.
+pub fn default_slider_step(source: &str) -> f64 {
+    let s = source.trim();
+    if s.eq_ignore_ascii_case("prvPlayerState") {
+        return 0.0;
+    }
+    match slider_range(s) {
+        Some((lo, hi, _))
+            if s.eq_ignore_ascii_case("prvTempo") || s.eq_ignore_ascii_case("prvSpeed") =>
+        {
+            1.0 / (hi - lo)
+        }
+        _ => 0.02,
+    }
+}
+
+/// `PositionDefault` als Anteil des Bereichs; Equalizer-Bänder und Vorverstärkung 0,5
+/// (Mitte, wie im Ruhezustand) [UNBESTÄTIGT].
+pub fn default_slider_position(source: &str, pin: &str) -> Option<f64> {
+    if source.trim().eq_ignore_ascii_case("prvEqualizer") {
+        let p = pin.trim().to_ascii_lowercase();
+        let band = p
+            .strip_prefix("band")
+            .and_then(|n| n.parse::<u32>().ok())
+            .is_some_and(|n| n < 20);
+        return (band || p == "preamp").then_some(0.5);
+    }
+    let (lo, hi, d) = slider_range(source)?;
+    Some(((d? - lo) / (hi - lo)).clamp(0.0, 1.0))
 }
 
 /// Aktions-Schnittstelle des Players: führt eine Aktion (`ac…`) aus, z. B. nach `Execute` in
@@ -96,6 +158,8 @@ pub struct RestState {
     display: HashMap<(String, String), TextValue>,
     /// Schieberegler-Positionen (Quelle, Pin) → 0…1 (Vorrang vor den Katalogwerten).
     sliders: HashMap<(String, String), f64>,
+    /// Schritt je Raste (Quelle) → Anteil 0…1 (Vorrang vor [`default_slider_step`]).
+    steps: HashMap<String, f64>,
 }
 
 fn key(s: &str) -> String {
@@ -235,6 +299,7 @@ impl RestState {
             unavailable_action_prefixes: Vec::new(),
             display: HashMap::new(),
             sliders: HashMap::new(),
+            steps: HashMap::new(),
         }
     }
 
@@ -292,6 +357,11 @@ impl RestState {
         self.sliders.insert((key(source), key(pin)), position);
     }
 
+    /// Setzt den Schritt je Mausrad-Raste eines Reglers (Anteil 0…1).
+    pub fn set_slider_step(&mut self, source: &str, step: f64) {
+        self.steps.insert(key(source), step);
+    }
+
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
     pub fn set_object_pin(&mut self, pin: &str, v: ExprValue) {
         self.object.insert(key(pin), v);
@@ -299,6 +369,13 @@ impl RestState {
 }
 
 impl PinSource for RestState {
+    fn slider_step(&self, source: &str, _pin: &str) -> f64 {
+        self.steps
+            .get(&key(source))
+            .copied()
+            .unwrap_or_else(|| default_slider_step(source))
+    }
+
     fn builtin(&self, source: &str, pin: &str) -> Option<ExprValue> {
         let (s, p) = (key(source), key(pin));
         if let Some(v) = self.builtin.get(&(s.clone(), p.clone())) {

@@ -477,3 +477,107 @@ fn hit_test_reaches_docked_forms() {
             .window_drag_started
     );
 }
+
+/// `ui-behaviour.md` v0.2: Escape bricht das Ziehen ab (alter Wert wieder übergeben).
+#[test]
+fn escape_cancels_slider_drag() {
+    let (mut f, p) = main_form();
+    let k = idx(&f, "Vol");
+    f.pointer_down(20 + 40, 45, MouseButton::Left);
+    f.pointer_move(20 + 100, 45);
+    assert!((f.slider_position(k) - 0.8).abs() > 0.1);
+    let r = f.pointer_cancel();
+    assert!(r.redraw && r.acted);
+    assert!((f.slider_position(k) - 0.8).abs() < 1e-9);
+    let (src, v) = p.sliders().last().cloned().unwrap();
+    assert_eq!(src, "prvVolume");
+    assert!((v - 0.8).abs() < 1e-9);
+    // danach keine Bewegung mehr
+    let n = p.sliders().len();
+    f.pointer_move(20 + 140, 45);
+    f.pointer_up(20 + 140, 45, MouseButton::Left);
+    assert_eq!(p.sliders().len(), n);
+    // SeekBar (nicht laufend): Abbruch übergibt nichts
+    f.pointer_down(100 + 40, 15, MouseButton::Left);
+    f.pointer_cancel();
+    assert_eq!(p.sliders().len(), n);
+    assert_eq!(f.slider_position(idx(&f, "Seek")), 0.0);
+    // gedrückter Knopf: ohne Aktion zurück auf Bild 0
+    f.pointer_move(15, 15);
+    f.pointer_down(15, 15, MouseButton::Left);
+    f.pointer_cancel();
+    assert_eq!(f.nodes()[idx(&f, "Stop")].mouse, MouseLook::Normal);
+    f.pointer_up(15, 15, MouseButton::Left);
+    assert!(p.actions().is_empty());
+}
+
+/// `ui-behaviour.md` v0.2: Rechtsklick setzt einen Regler auf `PositionDefault` (Balance
+/// Mitte); ohne festgelegte Vorgabe (Lautstärke) nichts.
+#[test]
+fn right_click_resets_slider_to_default() {
+    let doc = root(
+        "Root",
+        vec![
+            control(
+                "Slider",
+                "Bal",
+                (20, 10, 100, 10),
+                vec![prop("Skin", "Track"), prop("SkinThumb", "Thumb")],
+                ("prvBalance", "Action"),
+            ),
+            control(
+                "Slider",
+                "Vol",
+                (20, 30, 100, 10),
+                vec![prop("Skin", "Track"), prop("SkinThumb", "Thumb")],
+                ("prvVolume", "Action"),
+            ),
+        ],
+        vec![],
+    );
+    let s = skin(vec![("Main", doc)]);
+    let mut f = Form::load(&s, "Main").unwrap();
+    let p = Arc::new(Player::default());
+    f.set_pin_source(p.clone());
+    f.set_action_handler(p.clone());
+    f.layout((200, 60));
+    let r = f.pointer_down(30, 15, MouseButton::Right);
+    assert!(r.acted && !r.window_drag_started);
+    assert_eq!(p.sliders(), [("prvBalance".to_owned(), 0.5)]);
+    f.pointer_up(30, 15, MouseButton::Right);
+    assert!(!f.pointer_down(30, 35, MouseButton::Right).acted);
+    assert_eq!(p.sliders().len(), 1);
+    // Rechtsklick auf freie Fläche: kein Verschieben
+    assert!(
+        !f.pointer_down(150, 50, MouseButton::Right)
+            .window_drag_started
+    );
+}
+
+/// Antwort 130 b: Mausrad an der Position 5 s je Raste (`SeekInc=5`), Lautstärke 2 %,
+/// Tempo/Geschwindigkeit 1 Einheit, andere 0,02.
+#[test]
+fn wheel_steps_from_profile() {
+    use jam_skin_engine::{PlayStatus, PlaybackState, TrackData};
+    let st = PlaybackState {
+        status: PlayStatus::Paused,
+        position_ms: 5_000,
+        track: Some(TrackData {
+            duration_ms: 100_000,
+            ..TrackData::default()
+        }),
+        ..PlaybackState::default()
+    };
+    let r = st.pin_source();
+    assert!((r.slider_step("prvPlayerState", "Action") - 0.05).abs() < 1e-12);
+    assert!((r.slider_step("prvVolume", "Action") - 0.02).abs() < 1e-12);
+    assert!((r.slider_step("prvSpeed", "Action") - 0.4).abs() < 1e-12);
+    assert!((r.slider_step("prvTempo", "Action") - 1.0 / 2.2).abs() < 1e-12);
+    assert!((r.slider_step("prvBalance", "Action") - 0.02).abs() < 1e-12);
+    // gestoppt: kein Titel, kein Schritt
+    let r = PlaybackState::default().pin_source();
+    assert_eq!(r.slider_step("prvPlayerState", "Action"), 0.0);
+    assert_eq!(r.slider_default("prvSpeed", "Action"), Some(0.2));
+    assert_eq!(r.slider_default("prvVolume", "Action"), None);
+    assert_eq!(r.slider_default("prvTempo", "Action"), Some(0.0));
+}

@@ -19,6 +19,7 @@ use crate::text::{
 };
 use crate::EngineError;
 
+mod displays;
 mod input;
 mod lists;
 mod script_config;
@@ -29,6 +30,9 @@ pub use lists::ML_COLUMNS;
 
 pub use tabs::TabItem;
 
+pub use displays::{
+    digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
+};
 pub use input::{HitTarget, MouseLook, PointerResponse};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
@@ -287,6 +291,8 @@ pub struct Form {
     actions: Option<Arc<dyn ActionHandler>>,
     /// Maus-Eingabe (`ui-behaviour.md`, Testversion T3).
     input: input::InputState,
+    /// Zeit seit Titelbeginn für die Laufschrift (`skin-displays.md` §4.3); `None` = Ruhelage.
+    running_ms: Option<u64>,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -436,6 +442,7 @@ impl Form {
             last_root: None,
             actions: None,
             input: Default::default(),
+            running_ms: None,
         };
         let layout = doc
             .roots
@@ -2164,6 +2171,13 @@ impl Form {
             self.render_rating(i, fw, s, clip);
         } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
             self.render_slider_or_cover(i, s, clip);
+        } else if self.is_digit_display(i) {
+            // Zeit- und Ziffernanzeigen (`skin-displays.md` §1–§3)
+            self.render_digits(i, s, clip);
+        } else if self.is_running_line(i) {
+            // Laufschrift (§4) mit eigenem Text
+            self.render_running_line(i, s, clip);
+            return;
         } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
                 let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
@@ -2739,6 +2753,16 @@ impl Form {
                 text,
                 layout,
             });
+        }
+        // Laufschrift (`skin-displays.md` §4): je sichtbare Kopie eine Zeile
+        if self.is_running_line(i) {
+            for (text, layout) in self.running_layouts(i, clip) {
+                out.push(TextItem {
+                    node: i,
+                    text,
+                    layout,
+                });
+            }
         }
         // Beschriftungen der Registerkarten in Zeichenreihenfolge (`skin-list-controls.md` §4)
         if n.kind == NodeKind::Control {
