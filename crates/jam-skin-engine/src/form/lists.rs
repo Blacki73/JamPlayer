@@ -14,8 +14,8 @@ use crate::props;
 use crate::resources::{ColorRef, ResolvedTexture, TextureRef};
 use crate::text::{self, HAlign, TextLayout, TextStyle, VAlign};
 pub use playlist::{
-    playlist_groups, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
-    FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
+    playlist_groups, state_names, text_offset as playlist_text_offset, PlMetrics, PlRow, PlRowKind,
+    PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
 
 /// Vorgabe-Spalten der Tabelle (§3.2): Kopf, Breite, Filterknopf.

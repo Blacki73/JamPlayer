@@ -27,8 +27,8 @@ mod script_host;
 mod tabs;
 
 pub use lists::{
-    playlist_groups, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
-    FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
+    playlist_groups, playlist_text_offset, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi,
+    FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
 };
 
 pub use tabs::TabItem;

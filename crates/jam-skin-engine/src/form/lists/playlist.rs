@@ -365,7 +365,9 @@ impl Form {
                     st_r.halign = HAlign::Right;
                     let info_rect = Rect::new(x0, row.y, (m.right - 6).max(0), row.h - 2);
                     let info_w = text::measure(&self.fonts, &st_r, &info).unwrap_or(0);
-                    self.push_text(ops, &info, &st_r, info_rect, r);
+                    // Antwort 132 (4): nicht auf das eigene Rechteck beschneiden, nur auf die
+                    // Liste (WMP8 zeigt `5 / 8:38` ganz)
+                    self.push_text_clipped(ops, &info, &st_r, info_rect, r);
                     let name_w = (m.right - 6 - info_w - 6 - tx).max(0);
                     let name = self.fit(&style, name, name_w);
                     self.push_text(
@@ -394,6 +396,10 @@ impl Form {
                     }
                     let y1 = row.y + 3;
                     let y2 = y1 + m.line1_h;
+                    // Antwort 132 (2): Text senkrecht mittig in der Zeile, 1 px höher als
+                    // einfach abgerundet: ⌊(Zeilenhöhe − h − 1) / 2⌋ [UNBESTÄTIGT, Rückfrage 134]
+                    let t1 = Rect::new(0, y1 + text_offset(m.line1_h, m.h1), 0, m.h1);
+                    let t2 = Rect::new(0, y2 + text_offset(m.line2_h, m.h2), 0, m.h2);
                     let mut nx = m.switch_x;
                     if let Some((tex, _, w, h)) = self.pl_img(i, "ItemSwitches") {
                         let sy = y1 + (m.line1_h - h) / 2;
@@ -403,33 +409,22 @@ impl Form {
                     nx += 2;
                     let s1 = self.pl_style(i, "ItemLine1Fonts", &states, HAlign::Left);
                     let s2 = self.pl_style(i, "ItemLine2Fonts", &states, HAlign::Left);
+                    // Antwort 132 (1): Nummernspalte ab nx, Breite = Vorschub von „N.“ der
+                    // höchsten Nummer; Text 7 px danach; Nummer rechtsbündig (Vorschub) bis
+                    // Text − 5 [UNBESTÄTIGT]
                     let num = format!("{}.", k + 1);
-                    let numw = text::measure(&self.fonts, &s1, &numw_text).unwrap_or(0);
-                    self.push_text(
-                        ops,
-                        &num,
-                        &s1,
-                        Rect::new(x0 + nx, y1, numw + 2, m.line1_h),
-                        r,
-                    );
-                    let tx = nx + numw + 5;
-                    // Dauer rechtsbündig, endet 6 px vor R
-                    let mut sd = s1.clone();
-                    sd.halign = HAlign::Right;
+                    let col_w = self.advance(&s1, &numw_text);
+                    let tx = nx + col_w + 7;
+                    let num_x = tx - 5 - self.advance(&s1, &num);
+                    let line = |x: i32, w: i32, t: Rect| Rect::new(x0 + x, t.y, w.max(0), t.h);
+                    self.push_text(ops, &num, &s1, line(num_x, tx - num_x, t1), r);
+                    // Antwort 132 (3): Dauer, letztes deckendes Pixel bei R − 7
                     let dur = template::short_duration(t.duration_ms);
-                    let dur_w = text::measure(&self.fonts, &sd, &dur).unwrap_or(0);
-                    let dend = m.right - 6;
-                    self.push_text(ops, &dur, &sd, Rect::new(x0, y1, dend.max(0), m.line1_h), r);
+                    let dur_x = self.push_text_ink_right(ops, &dur, &s1, x0 + m.right - 7, t1, r);
                     let info = TextValue::FileInfo(Box::new(t.clone()));
-                    let main_w = (dend - dur_w - 6 - tx).max(0);
+                    let main_w = (dur_x - x0 - 6 - tx).max(0);
                     let main = self.fit(&s1, &template::render(FORMAT_MAIN_LINE, &info), main_w);
-                    self.push_text(
-                        ops,
-                        &main,
-                        &s1,
-                        Rect::new(x0 + tx, y1, main_w, m.line1_h),
-                        r,
-                    );
+                    self.push_text(ops, &main, &s1, line(tx, main_w, t1), r);
                     // Bewertungsbilder: fünfmal Einzelbild 0, das letzte endet bei R
                     let mut marks_x = m.right;
                     if let Some((tex, _, w, h)) = self.pl_img(i, "ItemMarks") {
@@ -447,13 +442,7 @@ impl Form {
                     let second_w = (marks_x - 6 - tx).max(0);
                     let second =
                         self.fit(&s2, &template::render(FORMAT_SECOND_LINE, &info), second_w);
-                    self.push_text(
-                        ops,
-                        &second,
-                        &s2,
-                        Rect::new(x0 + tx, y2, second_w, m.line2_h),
-                        r,
-                    );
+                    self.push_text(ops, &second, &s2, line(tx, second_w, t2), r);
                 }
             }
         }
@@ -473,10 +462,51 @@ impl Form {
     }
 
     fn push_text(&self, ops: &mut Vec<Op>, s: &str, style: &TextStyle, rect: Rect, clip: Rect) {
-        let c = rect.intersect(&clip);
-        if let Some(l) = text::layout_text_in(&self.fonts, style, s, rect, c, c) {
-            ops.push(Op::Text(s.to_owned(), l, c));
+        self.push_text_clipped(ops, s, style, rect, rect.intersect(&clip));
+    }
+
+    /// Text in `rect` gesetzt, beschnitten nur auf `clip`.
+    fn push_text_clipped(
+        &self,
+        ops: &mut Vec<Op>,
+        s: &str,
+        style: &TextStyle,
+        rect: Rect,
+        clip: Rect,
+    ) {
+        if let Some(l) = text::layout_text_in(&self.fonts, style, s, rect, clip, clip) {
+            ops.push(Op::Text(s.to_owned(), l, clip));
         }
+    }
+
+    /// Vorschub von `s` in Pixeln.
+    fn advance(&self, style: &TextStyle, s: &str) -> i32 {
+        let wide = Rect::new(0, 0, 10_000, 1_000);
+        text::layout_text_in(&self.fonts, style, s, wide, wide, wide).map_or(0, |l| l.advance)
+    }
+
+    /// Text linksbündig so gesetzt, dass sein letztes deckendes Pixel in Spalte `last` liegt
+    /// (Zeile `t`: y und Höhe). Liefert die erste Spalte des Satzes (Stift).
+    fn push_text_ink_right(
+        &self,
+        ops: &mut Vec<Op>,
+        s: &str,
+        style: &TextStyle,
+        last: i32,
+        t: Rect,
+        clip: Rect,
+    ) -> i32 {
+        let mut st = style.clone();
+        st.halign = HAlign::Left;
+        let wide = Rect::new(0, 0, 10_000, 1_000);
+        let Some(probe) = text::layout_text_in(&self.fonts, &st, s, wide, wide, wide) else {
+            return last;
+        };
+        let right = ink_right(&probe.mask).unwrap_or(probe.pen + probe.measure - 1);
+        let x = last - (right - probe.pen);
+        let rect = Rect::new(x, t.y, (last + 1 - x).max(probe.measure), t.h);
+        self.push_text_clipped(ops, s, &st, rect, clip);
+        x
     }
 
     /// Eintrag unter (`x`, `y`), falls dort einer liegt.
@@ -544,6 +574,24 @@ impl Form {
         self.playlist_ui.insert(i, ui);
         true
     }
+}
+
+/// Senkrechter Versatz des Textes (Höhe `h`) in einer Zeile der Höhe `line_h`
+/// (Antwort 132 (2), Messwerte Pandemic/Fantasy).
+pub fn text_offset(line_h: i32, h: i32) -> i32 {
+    (line_h - h - 1).div_euclid(2)
+}
+
+/// Letzte Spalte mit deckender Abdeckung (≥ 0,5) einer Maske.
+fn ink_right(m: &text::Mask) -> Option<i32> {
+    let w = m.rect.w.max(0) as usize;
+    if w == 0 {
+        return None;
+    }
+    (0..w)
+        .rev()
+        .find(|&x| m.cov.iter().skip(x).step_by(w).any(|&c| c >= 0.5))
+        .map(|x| m.rect.x + x as i32)
 }
 
 /// Gepunkteter Rahmen (1 px, jedes zweite Pixel) um `r` (Fokusrahmen, §3.6).

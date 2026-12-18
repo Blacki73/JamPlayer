@@ -396,11 +396,137 @@ fn texts_and_columns() {
     find("5.");
     find("Synth - Track 1");
     find("WAV :: 44 kHz, 0 kbps, 0.00 MB");
-    let d = find("1:36");
-    // rechtsbündig: Ende des Satzes bei R − 6
-    assert_eq!(d.layout.pen + d.layout.measure, m.right - 6);
-    // Nummer 3 px nach dem Schalter (6 + 8 + 2)
-    assert_eq!(find("1.").layout.pen, 16);
+    // Antwort 132 (3): letztes deckendes Pixel der Dauer bei R − 7
+    assert_eq!(ink(&find("1:36").layout).1, m.right - 7);
+    // Antwort 132 (1): Nummer rechtsbündig, endet (Vorschub) 5 px vor dem Text
+    let one = &find("1.").layout;
+    let main = &find("Synth - Track 1").layout;
+    assert_eq!(one.pen + one.advance, main.pen - 5);
+    assert_eq!(find("5.").layout.pen, one.pen);
+}
+
+/// Erste/letzte Spalte und oberste Zeile mit deckender Abdeckung.
+fn ink(l: &jam_skin_engine::text::TextLayout) -> (i32, i32, i32) {
+    let m = &l.mask;
+    let w = m.rect.w.max(1) as usize;
+    let (mut lo, mut hi, mut top) = (i32::MAX, i32::MIN, i32::MAX);
+    for (k, c) in m.cov.iter().enumerate() {
+        if *c >= 0.5 {
+            lo = lo.min(m.rect.x + (k % w) as i32);
+            hi = hi.max(m.rect.x + (k % w) as i32);
+            top = top.min(m.rect.y + (k / w) as i32);
+        }
+    }
+    (lo, hi, top)
+}
+
+/// Nachbau der Messlage (Antwort 132) mit Tahoma −11 (Vorschub „N.“ = 10, linker Rand von
+/// „2“ 0): Knopf rechts 15 breit, Eintragsschalter 15 breit, Breite 327 (wie Pandemic):
+/// Nummer `2.` ab x 25, Text ab 40, Dauer endet bei R − 7 = 299.
+#[test]
+fn measured_columns_button_right() {
+    if !fonts_present() {
+        return;
+    }
+    let mut res = base_fonts();
+    res.push(prop("ItemSwitches", "is"));
+    res.push(prop("HeaderExpandButtons", "eb"));
+    res.push(prop("HeaderExpandButtonPosition", "ebpRight"));
+    let s = skin(
+        vec![playlist(327, 300, res)],
+        vec![
+            image("is", 15, 13, &[RED, GREEN]),
+            image("eb", 15, 12, &[RED, TEAL]),
+        ],
+    );
+    let (f, _) = load(&s, (327, 300), &five(), true);
+    let m = f.playlist_metrics(idx(&f, "P"));
+    assert_eq!(m.right, 306);
+    let t = f.texts();
+    let get = |s: &str| &t.iter().find(|x| x.text == s).unwrap().layout;
+    assert_eq!(ink(get("2.")).0, 25);
+    assert_eq!(ink(get("Synth - Track 2")).0, 40);
+    assert_eq!(ink(get("1:37")).1, 299);
+}
+
+/// Knopf links 8 breit, Eintragsschalter 8 breit, Breite 300 (wie Fantasy): R = 294,
+/// Nummer `2.` endet bei 33, Text ab 41, Dauer endet bei 287.
+#[test]
+fn measured_columns_button_left() {
+    if !fonts_present() {
+        return;
+    }
+    let mut res = base_fonts();
+    res.push(prop("ItemSwitches", "is"));
+    res.push(prop("HeaderExpandButtons", "eb"));
+    let s = skin(
+        vec![playlist(300, 300, res)],
+        vec![
+            image("is", 8, 13, &[RED, GREEN]),
+            image("eb", 8, 12, &[RED, TEAL]),
+        ],
+    );
+    let (f, _) = load(&s, (300, 300), &five(), true);
+    let m = f.playlist_metrics(idx(&f, "P"));
+    assert_eq!(m.right, 294);
+    assert_eq!(m.switch_x, 14);
+    let t = f.texts();
+    let get = |s: &str| &t.iter().find(|x| x.text == s).unwrap().layout;
+    assert_eq!(ink(get("2.")).1, 33);
+    assert_eq!(ink(get("Synth - Track 2")).0, 41);
+    assert_eq!(ink(get("1:37")).1, 287);
+}
+
+/// Antwort 132 (2): senkrechte Lage ⌊(Zeilenhöhe − h − 1) / 2⌋: Zeile so hoch wie die Schrift
+/// → 1 px höher; Zeile 3 px höher als die Schrift (Bewertungsbild) → 1 px tiefer.
+#[test]
+fn vertical_text_offset() {
+    assert_eq!(jam_skin_engine::playlist_text_offset(13, 13), -1);
+    assert_eq!(jam_skin_engine::playlist_text_offset(14, 11), 1);
+    assert_eq!(jam_skin_engine::playlist_text_offset(12, 12), -1);
+    if !fonts_present() {
+        return;
+    }
+    let mut res = base_fonts();
+    res.push(prop("ItemMarks", "im"));
+    let s = skin(
+        vec![playlist(300, 300, res)],
+        vec![image("im", 9, 16, &[BLUE])],
+    );
+    let (f, _) = load(&s, (300, 300), &five(), true);
+    let p = idx(&f, "P");
+    let m = f.playlist_metrics(p);
+    assert_eq!(m.line2_h, 16);
+    let (rows, _) = f.playlist_rows(p);
+    let y1 = rows[1].y + 3;
+    let t = f.texts();
+    let get = |s: &str| &t.iter().find(|x| x.text == s).unwrap().layout;
+    assert_eq!(get("Synth - Track 1").line_top, y1 - 1);
+    let d = (16 - m.h2 - 1).div_euclid(2);
+    assert_eq!(
+        get("WAV :: 44 kHz, 0 kbps, 0.00 MB").line_top,
+        y1 + m.line1_h + d
+    );
+}
+
+/// Antwort 132 (4): Die Angabe rechts im Kopf wird nicht beschnitten, solange sie in die
+/// Liste passt.
+#[test]
+fn header_info_not_clipped() {
+    if !fonts_present() {
+        return;
+    }
+    let (f, _) = load(&column_skin(false), (300, 300), &five(), true);
+    let t = f.texts();
+    let info = &t.iter().find(|x| x.text == "5 / 8:10").unwrap().layout;
+    // der ganze Satz liegt vor R − 6 und ist nicht beschnitten (ganze Breite deckend)
+    let (lo, hi, _) = ink(info);
+    assert!(hi < 294 - 6);
+    assert!(
+        hi - lo + 1 >= info.advance - 3,
+        "{lo}..{hi} adv {}",
+        info.advance
+    );
 }
 
 /// Schmale Liste: Zeile 2 wird mit „…“ gekürzt.

@@ -103,6 +103,8 @@ impl Session {
     }
 
     fn start_current(&mut self) -> bool {
+        // eine wiederhergestellte Position gilt nur bis zum nächsten Start
+        self.resume_position = Duration::ZERO;
         let Some(item) = self.nav.current() else {
             return false;
         };

@@ -182,6 +182,9 @@ pub struct SessionState {
     pub volume: f32,
     pub dsp: DspSettings,
     pub playback: PlaybackSettings,
+    /// Zuletzt benutzter Skin (Fenster-Oberfläche, T5); fehlt in älteren Dateien.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skin: Option<PathBuf>,
 }
 
 impl Default for SessionState {
@@ -199,6 +202,7 @@ impl Default for SessionState {
             volume: 1.0,
             dsp: DspSettings::default(),
             playback: PlaybackSettings::default(),
+            skin: None,
         }
     }
 }
@@ -274,6 +278,11 @@ impl SessionState {
     pub fn position(&self) -> Duration {
         Duration::from_nanos(self.position_ns)
     }
+
+    /// Keine Playlist gespeichert (z. B. nur der Skin).
+    pub fn is_empty(&self) -> bool {
+        self.playlists.is_empty()
+    }
 }
 
 /// Standardort: `$XDG_CONFIG_HOME/jamplayer/session.json`, sonst `~/.config/jamplayer/…`.
@@ -309,10 +318,11 @@ impl Session {
                 .active()
                 .and_then(|a| set.all().iter().position(|p| p.id == a)),
             current: current_item.and_then(|i| slot(set, i)),
+            // gestoppt nach dem Wiederherstellen: die noch nicht eingelöste Position (T5)
             position_ns: if self.now_playing().is_some() {
                 ns(self.position())
             } else {
-                0
+                ns(self.resume_position)
             },
             repeat: match mode.repeat {
                 Repeat::Off => RepeatState::Off,
@@ -338,7 +348,13 @@ impl Session {
             volume: self.player().volume(),
             dsp: self.player().dsp(),
             playback: self.player().playback(),
+            skin: None,
         }
+    }
+
+    /// Position, ab der [`Session::resume`] spielen würde (nach dem Wiederherstellen).
+    pub fn resume_position(&self) -> Duration {
+        self.resume_position
     }
 
     /// Zustand übernehmen (ersetzt Playlists, Warteschlange, Lesezeichen und Einstellungen).

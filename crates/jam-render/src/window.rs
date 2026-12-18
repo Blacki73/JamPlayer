@@ -109,6 +109,11 @@ pub trait WindowContent {
     fn pointer(&mut self, _event: PointerEvent) -> Reaction {
         Reaction::default()
     }
+    /// Dateien oder Ordner wurden auf das Fenster gezogen (Testversion T5); Vorgabe: keine
+    /// Reaktion.
+    fn dropped(&mut self, _paths: Vec<std::path::PathBuf>) -> Reaction {
+        Reaction::default()
+    }
 }
 
 /// Größe auf Mindest- und Höchstgröße begrenzen.
@@ -402,6 +407,13 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 self.pointer(el, PointerEvent::Moved(p.0, p.1));
             }
             WindowEvent::CursorLeft { .. } => self.pointer(el, PointerEvent::Left),
+            WindowEvent::DroppedFile(path) => {
+                let r = self.content.dropped(vec![path]);
+                if let (true, Some(o)) = (r.redraw, self.open.as_mut()) {
+                    o.frame = None;
+                    o.window.request_redraw();
+                }
+            }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
                     && event.logical_key
@@ -463,7 +475,9 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
 }
 
 /// Öffnet ein Fenster für `content` und kehrt zurück, wenn es geschlossen wird.
-pub fn run<C: WindowContent>(content: C) -> Result<(), WindowError> {
+/// Öffnet das Fenster und läuft bis zum Schließen; liefert den Inhalt zurück (z. B. um die
+/// Sitzung zu speichern).
+pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
     let event_loop = EventLoop::new().map_err(|e| err("Ereignisschleife", e))?;
     event_loop.set_control_flow(ControlFlow::Wait);
     // Rohe Mausbewegungen auch ohne Fokus (Verschieben ohne Fensterverwaltung)
@@ -481,6 +495,6 @@ pub fn run<C: WindowContent>(content: C) -> Result<(), WindowError> {
         .map_err(|e| err("Ereignisschleife", e))?;
     match app.error {
         Some(e) => Err(e),
-        None => Ok(()),
+        None => Ok(app.content),
     }
 }
