@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.13 (§9 Zähler-Provider, §10 Ruhezustand; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.14 (§9 Zähler-Provider, §10 Ruhezustand; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -222,6 +222,7 @@ Sichtbarkeit in der Stichprobe steuern:
 | `prvMusicLibraryManager.GroupingPresets` als `DisplayValue` | Text `No grouping` (v0.10, beobachtet bei Sprache `english`) | Name der Gruppierungsvorlage; ein Button zeigt einen gebundenen `DisplayValue` als Beschriftung statt `Caption` [UNBESTÄTIGT: Vorrang] |
 | Binding auf `TargetPin="Action"`, dessen `SourcePin` **nicht** `Action` ist (z. B. `GroupA.ActivePage` mit `Expression="(value + 1) MOD 7"`) | Element verfügbar, Einzelbild 0 (v0.11, beobachtet) | Der Wert wählt nur, welche Aktion ausgelöst wird; das Element wird dadurch nicht „nicht verfügbar“. Beobachtet: WMP11 `TextDisplay101`, Textur mit 2 Einzelbildern (0 durchsichtig, 1 weiß): AIMP zeigt Bild 0 |
 | `<TabControl>.Viewport` (z. B. Registerkarten der Playlist bzw. Bibliothek) | 0 (v0.10, beobachtet) | alle Registerkarten passen. Beobachtet: Bliss 4K blendet die daran gebundenen Listen-Knöpfe aus, der Stern rückt nach rechts |
+| `<Playlist>.Viewport` (Liste, auch `link:Playlist`) | 0 (v0.14, beobachtet) | leere Liste, kein Bildlauf nötig. Beleg: M5, `LayoutContainer48` (Binding `Playlist.Viewport` → `Visibility`, enthält die senkrechte Bildlaufleiste) ist verborgen; die Inhaltsangabe `infoplaylist` liegt mittig in der vollen Breite 265 (Mitte 606), nicht in 252. Für `MLTable`/`MLGroupingTree` vermutlich ebenso [UNBESTÄTIGT] |
 | `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
 | `PlaylistFrameSite.Visibility` | 1 (Playlist angedockt und sichtbar) | Referenzfotos der mitgelieferten Skins; Hilfebeispiel „visibility control“ (v0.4) |
 | `<SearchEdit>.Text` (Suchfeld, z. B. Schnellsuche) | leerer Text; als Zahl (etwa für `Visibility`) 0 (v0.8) | Ruhezustand: nichts eingegeben. Beobachtet: Der an `Text` gebundene Löschknopf eines Suchfelds ist in AIMP nicht zu sehen |

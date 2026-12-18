@@ -16,7 +16,7 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-object-model.md` (+ `-katalog.md`) | Struktur: Objekte, Eigenschaften, Platzierung, Bindings, Provider; Katalog aller Klassen/Quellen | v0.1 (2026-12-11), Verhalten offen |
 | `skin-templates.md` | Textvorlagen (`%T`, `%IF(…)`, `%time(…)`), Makroliste, BB-Codes | v0.2 (2026-12-12) |
 | `skin-text.md` | Textausgabe: Schriftsuche und Ersatz, Höhe (Windows-Semantik), Lage im Element, Rasterung, Schatten, `@Lng:`-Texte, Textvergleich | v0.18 Entwurf (2026-12-18), Vorgabeschrift Liberation Sans, Hinting-Ziel je Element, Button-Kürzung, Ersatzglyphe |
-| `skin-data-providers.md` (+ `-katalog.md`) | Datenprovider (prv…), Aktionen (ac…), Dienste, Wertfluss, Button-Zustände; Katalog aller Pins | v0.13 (2026-12-18), Ruhewert `WaveformEnabled` = 1 |
+| `skin-data-providers.md` (+ `-katalog.md`) | Datenprovider (prv…), Aktionen (ac…), Dienste, Wertfluss, Button-Zustände; Katalog aller Pins | v0.14 (2026-12-18), Ruhewerte `WaveformEnabled` = 1, `Playlist.Viewport` = 0 |
 | `skin-migration.md` | Umwandlung alter Skins (ACS2/3/4) ins ACS5-Modell: Kompatibilitätsstufen, Namen, Klassen, Farben, FramesPerState | v0.4 (2026-12-12), Stufe 1 in `skin-legacy-aimp2.md` |
 | `skin-legacy-aimp2.md` (+ `-katalog.md`) | Skins der AIMP2-Generation (Stufe 1): INI-Objekte → Objektmodell, Lage, Klassen-Codes; Katalog von 149 Objektnamen | v0.1 Entwurf (2026-12-12) |
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
