@@ -591,6 +591,10 @@ Position p (0…1) nach `skin-data-providers.md` §10 (Lautstärke 0,8). Rechtec
     (0,8 · 101 = 80,8); WMP11Beta `SliderMasked` (23 Einzelbilder) Einzelbild 17 (17,6).
     Runden (81 bzw. 18) passt nicht.
 - Im Bildvergleich waren Schieberegler bisher maskiert; ab v0.18 werden sie verglichen.
+- **Ergänzung zu §6 (v0.18):** Nicht mehr maskiert werden `Slider`, `SliderMasked`, `SeekBar`,
+  `Gauge`, `Rating`, `CoverArtDisplay`; ihr Ruhebild ist festgelegt. Maskiert bleiben Text,
+  Zeit-/Ziffernanzeigen, Spektrum, Wellenform, Visualisierung, Animationen, Listen und
+  `RunningLine`.
 
 ### 7.17 `CoverArtDisplay` ohne Cover (v0.18, beobachtet)
 - Hat `Skin` 3 Einzelbilder, zeichnet AIMP im Ruhezustand (kein Cover):

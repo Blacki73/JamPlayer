@@ -2818,3 +2818,10 @@ Tests:      layout_v18.rs (neu, 7):
               - slider_rest_positions: Balance 0,5, Speed 0,2, Pitch 0,5, Echo 0, EQ-Band 0,5,
                 Spielposition 0.
             jam-skin-engine 226 Tests, Workspace 434. make ci grün.
+
+2026-12-18 · Merge 4i/4j, Bildvergleich ohne Masken für Regler/Cover · Rolle Spec-Team
+4i (Rating) und 4j (Slider, SliderMasked, Cover ohne Titel, Ruhewerte der Regler) gemergt,
+Antworten 124/125, make ci grün (434 Tests). Bildvergleich jetzt ohne Masken für Slider,
+SliderMasked, SeekBar, Gauge, Rating, CoverArtDisplay (skin-layout §7.16): Obsidian 2,69 → 0,000 %,
+Gilly 1,72 → 0,000 %, SnowPie 1,27 → 0,000 %, EuphoriaLux 0,30 → 0,000 %, Pandemic 0,37 → 0,007 %,
+Fantasy 0,53 → 0,131 %, Bliss 0,36 → 0,254 %, M5 0,67 → 0,554 %, WMP9 0,117 %, WMP11Beta 0,037 %.

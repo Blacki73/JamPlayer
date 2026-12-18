@@ -694,3 +694,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 125 | 2026-12-18 | `skin-layout.md` v0.18 §7.16, `skin-data-providers.md` v0.16 §10, Katalog | Mehrere offene Punkte zu Schiebereglern. **(a) Orientation:** Welche Werte hat `Orientation` am `Slider`? Bei `ScrollBar` ist es `oHorizontal`. **(b) Senkrechter Slider:** Wo liegt der Schieber? Wie lang ist der Fortschritt ohne `Segmentation` (abrunden oder runden)? Wirkt `Segmentation` auch waagerecht? **(c) Waagerecht ohne `SkinThumb`:** Wo endet der Fortschritt? **(d) Katalogwerte:** `prvTempo` hat `PositionDefault` 0,0 unter `PositionMin` 0,8. Welche Ruhewerte gelten für `prvEqualizer.Band0–19`/`Preamp` (Bereich in dB unbekannt)? **(e) Ohne Binding:** Welche Position hat ein Slider ohne `Action`-Binding? | **(a)** `oVertical` → senkrecht, jeder andere Wert → waagerecht; ohne Angabe senkrecht bei W < H. **(b)** Schieber bei y = Y + round((1 − p) · (H − th)), x mittig. Fortschritt ⌊p · H⌋, mit s auf Vielfache von s abgerundet; waagerecht ohne Segmentierung. **(c)** Ende bei X + round(p · W). **(d)** Vorgabe auf [Min, Max] begrenzt (Tempo → 0). Equalizer-Bänder und Vorverstärkung 0,5 (0 dB mittig). **(e)** p = 0. |
+
+### Antwort des Spec-Teams zu 125 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 125 | (a)–(e) Übergangslösungen gelten [UNBESTÄTIGT]. Mit ihnen stimmen alle beobachteten Regler im Bildvergleich ohne Masken (Gilly, SnowPie, Obsidian, EuphoriaLux 0,000 %). |
