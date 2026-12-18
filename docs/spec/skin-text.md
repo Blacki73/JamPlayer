@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.17 (Entwurf; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.18 (Entwurf; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -176,9 +176,13 @@ Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
   gebündelt.
 - **Fett:** Gibt es einen fetten Schnitt der Familie (z. B. `tahomabd.ttf`), wird er benutzt,
   sonst künstlich verbreitert [UNBESTÄTIGT]. Kursiv sinngemäß.
-- **Fehlendes Zeichen** (z. B. Symbolschriften wie `Segoe Fluent Icons`, die nicht vorhanden
-  sind und deren Zeichen im privaten Bereich liegen): Es wird nichts gezeichnet [UNBESTÄTIGT].
-  Diese Beschriftungen bleiben bis zur Klärung im Bildvergleich maskiert.
+- **Fehlendes Zeichen (v0.18, beobachtet; ersetzt „nichts zeichnen“):** Fehlt der gewählten
+  Schrift ein Zeichen, wird ihre Ersatzglyphe (Glyphe 0, `.notdef`) gezeichnet, meist ein
+  Kästchen. Es gibt **keinen** Rückgriff auf andere Schriften.
+  - Beobachtet mit `JAMTEST-SF` (Kopie von M5 mit eigenem Hauptfenster): Textanzeige mit
+    `Segoe Fluent Icons` und Text `A…B` zeigt für `A` und `B` Kästchen. Mit `Segoe UI` zeigt
+    sie für Zeichen des privaten Bereichs Kästchen.
+  - Das Textmaß (§5.1) nutzt dann den Vorschub der Ersatzglyphe.
 
 ## 4. Größe
 Die Bedeutung von `Height` entspricht der Höhenangabe einer Windows-Schrift (beobachtet,
@@ -266,8 +270,42 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
   - `Button`: waagerecht und senkrecht mittig. Beispiel Knopf 78×26, Content Offsets links 25:
     `MENU` steht mittig in den restlichen 53×26.
 - Mit `taCenter` (beobachtet): Tahoma −20 in 920 Breite, Tinte 95 breit bei x = 410, Mitte 457,5.
-- **Überlauf:** Text, der nicht passt, wird am Textrechteck abgeschnitten [UNBESTÄTIGT; ob AIMP
-  „…“ anhängt, ist offen].
+- **Überlauf (`TextDisplay`):** Text, der nicht passt, wird am Textrechteck abgeschnitten
+  [UNBESTÄTIGT; ob AIMP „…“ anhängt, ist offen].
+- **Überlauf bei `Button` (v0.18, beobachtet):** Die Beschriftung wird wie der Reitertext
+  gekürzt (`skin-list-controls.md` §1.5): Ist der Platzbedarf P(Text) größer als die Breite B
+  des Textrechtecks, wird das längste Präfix p mit P(p + E) ≤ B gezeichnet, gefolgt von E;
+  gibt es keins, nur E.
+  - **Platzbedarf** P = M (§5.1) + Schattenzuschlag Z. Mit `Shadow` (Richtung `mzClient`):
+    Z = 2 · Size, bei Blur > 0 zusätzlich 2 · (Size + ⌈Blur / 8⌉); Size fehlt → 1. Ohne
+    `Shadow`: Z = 0. Andere Richtungen [UNBESTÄTIGT, vorerst Z wie `mzClient`].
+  - Beobachtet (`JAMTEST-SF5` bis `-SF9`, Knopf aus M5 ohne Content Offsets, Höhe 26, Breite in
+    Schritten von 1–2 px), kleinste Breite ohne Kürzung:
+
+| Schrift, Text | Shadow | Breite | Z |
+|---|---|---|---|
+| Tahoma −11, `Podcasts` (M = 49) | ohne | 49 | 0 |
+| Tahoma −11, `Podcasts` | Blur 8 | 55 | 6 |
+| Segoe Fluent Icons 16, U+F8AC | ohne | 24 | 0 |
+| ebenso | Blur 0 (Size 1, 2, 3) | 26, 28, 30 | 2, 4, 6 |
+| ebenso | Blur 1, 2, 4, 8 | 30 | 6 |
+| ebenso | Blur 16, 32 | 32, 36 | 8, 12 |
+| ebenso | Blur 4 bzw. 8 mit Size 2 | 34 | 10 |
+| ebenso | Blur 8 mit Size 3 | 38 | 14 |
+| ebenso | Blur 2 mit Size 3 | > 36 | (14) |
+
+  - Für Segoe Fluent Icons 16 (ppem 16, Vorschub 16) ergibt sich M = 24, also ein Zuschlag k = 8
+    statt 5 nach der Tahoma-Formel in §5.1 [UNBESTÄTIGT: k für andere Schriften]. JamPlayer
+    rechnet k nach §5.1, bis eine allgemeine Regel bekannt ist. Für M5 ändert das nichts: Die
+    Transportknöpfe sind 26 breit, P = 21 + 6 = 27 bzw. 24 + 6 = 30 ist in beiden Fällen zu
+    groß.
+  - **Auslassungszeichen E:** ein einzelnes Zeichen „…“ (U+2026) [UNBESTÄTIGT; belegt durch
+    genau ein Kästchen in Symbolschriften ohne dieses Zeichen; drei Punkte ergäben drei
+    Kästchen]. Fehlt es in der Schrift, wird nach §3 die Ersatzglyphe gezeichnet.
+  - **Folge für M5:** Die Transport- und weitere Symbolknöpfe erscheinen in AIMP als ein
+    einzelnes Kästchen (Ersatzglyphe von `Segoe Fluent Icons` für „…“), weil Symbol und Schatten
+    (Blur 8) nicht in 26 px passen. Ursache sind weder Skripte noch die Schriftkette
+    (Gegenproben `JAMTEST-M5NS` ohne Skripte, `JAMTEST-FC8`).
 - `AutoSize` (`csWidth`, `csHeight`): Laut Hilfe passt sich das Element an den Text an. Die
   Umsetzung folgt mit `skin-layout.md` (offen).
 
@@ -417,6 +455,12 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
     einfarbig (gasp), Vorschübe 52. Nur `Height` 20: ppem 18, geglättet, Vorschübe 89. Nur
     `Color`: Liberation Sans ppem 11 einfarbig. Fett ohne Höhe: Liberation Sans Bold ppem 11,
     geglättet (gasp), ohne besonderes Merkmal im Stil.
+21. (v0.18) Button 26×26 ohne Content Offsets, Beschriftung U+F8AC in einer Schrift, die das
+    Zeichen hat, aber nicht „…“: mit Shadow Blur 8 (Size fehlt) → nur die Ersatzglyphe. Ohne
+    Shadow und Breite 30 → das Zeichen. Tahoma −11 `Podcasts` (M 49) in 48 → `Podca…`, in 49 →
+    vollständig; mit Shadow Blur 8 in 54 gekürzt, in 55 vollständig.
+22. (v0.18) TextDisplay mit Symbolschrift und Text `A` (Zeichen fehlt) → Ersatzglyphe der
+    Symbolschrift, kein Rückgriff.
 
 ## Offene Punkte
 1. Ruhewerte weiterer Quellen und `TimeDisplay` (§1.2).
