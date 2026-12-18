@@ -2568,3 +2568,9 @@ Tests:      text.rs (+1): hinting_target_per_element:
             TACLResourceFont 0xFF232323 ergibt diese Farbe am Spaltenkopf; TextDisplay mit
             demselben Verweis bleibt schwarz.
             jam-skin-engine 207 Tests, Workspace 415. make ci grün.
+
+2026-12-18 · Merge 3z, Gegenprobe Listen-Schriften · Rolle Spec-Team
+3z gemergt (make ci grün, 415 Tests). Bliss 16/20, GPM 5/5 Texte wieder wie vor 3y; M5 0,84 %.
+M5 war unter 3y bei 0,65 %, weil Listenschriften (TACLResourceFont) ignoriert wurden. Gegenprobe
+JAMTEST-ML4a–f: Listen übernehmen TACLResourceFont voll (Spaltenkopf, Indexzelle) → Regel v0.3
+bleibt; die M5-Abweichung (Indexzelle, Spaltenköpfe) bleibt Skript-Thema (Punkt 3).

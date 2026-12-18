@@ -203,6 +203,10 @@ steht schon hier:
     `AlphabeticIndexCellFont…`, `GroupDetailsTitleFont`) und die Menüschriften des Schemas
     übernehmen `TACLResourceFont` normal. Beobachtet: Bliss, `ColumnHeaderFont` →
     `Skin.Fonts.Column` (`TACLResourceFont`, Farbe 0xFF232323) → Spaltenköpfe in (35,35,35).
+    Gegenprobe mit eigenen Test-Skins `JAMTEST-ML4a` bis `-ML4f`: `ColumnHeaderFont` und
+    `AlphabeticIndexCellFontSelected` mit Verweis auf `TACLResourceFont` (Tahoma 16 blau)
+    zeichnen blau in Tahoma 16; mit Verweis auf `TASEFont` (Tahoma 20 rot) rot; leer schwarz
+    in der Vorgabeschrift. Die Größe der Indexzelle ändert sich dabei nicht.
   - Katalog: Verweise auf `TACLResourceFont` kommen nur aus Listen und dem Menü vor, nie aus
     den übrigen Elementen; die Einschränkung ändert an fremden Skins nichts.
   - Wirkung außerhalb der Listen: Der Verweis wird ignoriert, samt allem, worauf der Eintrag weiter verweist. Es gelten nur die eigenen
