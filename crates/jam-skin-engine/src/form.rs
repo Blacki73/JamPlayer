@@ -1192,7 +1192,12 @@ impl Form {
                 names.push(t.image);
             }
             // Pfeilknöpfe der `ScrollBar` (§7.13)
-            for p in ["SkinButtonUp", "SkinButtonDown", "TextureSplitter"] {
+            for p in [
+                "SkinButtonUp",
+                "SkinButtonDown",
+                "TextureSplitter",
+                "SkinThumb",
+            ] {
                 if let Some(t) = self.texture_prop(i, p) {
                     names.push(t.image);
                 }
@@ -2113,8 +2118,11 @@ impl Form {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
         }
+        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
         if let Some(fw) = self.rating_frame_width(i) {
             self.render_rating(i, fw, s, clip);
+        } else if is("Slider") || is("SliderMasked") || is("CoverArtDisplay") {
+            self.render_slider_or_cover(i, s, clip);
         } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
                 let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
@@ -2170,6 +2178,118 @@ impl Form {
         let tex = self.texture_of(i)?;
         let r = self.image_named(&tex.image)?.frame_rect(0)?;
         (r.width > 0).then_some(r.width as i32)
+    }
+
+    /// Textur `tex` als Bild, eingefärbt nach ihren Angaben.
+    fn tinted_image(&self, tex: &ResolvedTexture) -> Option<std::borrow::Cow<'_, SkinImage>> {
+        let img = self.image_named(&tex.image)?;
+        Some(match self.tint_color(tex) {
+            Some((mode, color)) => std::borrow::Cow::Owned(tint_image(img, mode, color)),
+            None => std::borrow::Cow::Borrowed(img),
+        })
+    }
+
+    /// Position p (0…1) eines Schiebereglers aus seinem `Action`-Binding im Ruhezustand
+    /// (`skin-data-providers.md` §10 v0.16); ohne Binding oder unbekannt 0 [UNBESTÄTIGT].
+    pub fn slider_position(&self, i: usize) -> f64 {
+        self.nodes[i]
+            .bindings
+            .iter()
+            .filter(|b| b.target_pin.eq_ignore_ascii_case("Action"))
+            .find_map(|b| self.pin_source.slider_position(&b.source, &b.source_pin))
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0)
+    }
+
+    /// `Slider`, `SliderMasked` (`skin-layout.md` v0.18 §7.16) und `CoverArtDisplay` ohne
+    /// Cover (§7.17) im Ruhebild.
+    fn render_slider_or_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let r = n.rect;
+        let Some(tex) = self.texture_of(i) else {
+            return;
+        };
+        let Some(img) = self.tinted_image(&tex) else {
+            return;
+        };
+        let frames = img.frame_count().max(1);
+        if n.class.eq_ignore_ascii_case("CoverArtDisplay") {
+            // Platzhalter; bei 3 Einzelbildern darüber Einzelbild 2 (Glanz/Rahmen)
+            draw_skin_image(s, &img, 0, r, clip);
+            if frames == 3 {
+                draw_skin_image(s, &img, 2, r, clip);
+            }
+            return;
+        }
+        let p = self.slider_position(i);
+        if n.class.eq_ignore_ascii_case("SliderMasked") {
+            // genau ein Einzelbild: ⌊p · (n − 1)⌋
+            let k = (p * f64::from(frames - 1)).floor() as u32;
+            draw_skin_image(s, &img, k.min(frames - 1), r, clip);
+            return;
+        }
+        // Slider: waagerecht, außer `Orientation` = oVertical bzw. ohne Angabe W < H
+        // [UNBESTÄTIGT: Erkennung, Rückfrage 125]
+        let vertical = match props::value(&n.properties, "Orientation") {
+            Some(v) => v.trim().eq_ignore_ascii_case("oVertical"),
+            None => r.w < r.h,
+        };
+        let seg = props::value(&n.properties, "Segmentation")
+            .and_then(props::parse_int)
+            .filter(|&v| v > 1);
+        let thumb = self
+            .texture_prop(i, "SkinThumb")
+            .and_then(|t| self.tinted_image(&t))
+            .and_then(|im| {
+                let f = im.frame_rect(0)?;
+                Some((im, f.width as i32, f.height as i32))
+            });
+        // 1. Bahn
+        draw_skin_image(s, &img, 0, r, clip);
+        // Schieberlage
+        let thumb_rect = thumb.as_ref().map(|(_, tw, th)| {
+            if vertical {
+                let y = r.y + ((1.0 - p) * f64::from(r.h - th)).round() as i32;
+                Rect::new(
+                    r.x + (f64::from(r.w - tw) / 2.0).round() as i32,
+                    y,
+                    *tw,
+                    *th,
+                )
+            } else {
+                let x = r.x + (p * f64::from(r.w - tw)).round() as i32;
+                Rect::new(
+                    x,
+                    r.y + (f64::from(r.h - th) / 2.0).round() as i32,
+                    *tw,
+                    *th,
+                )
+            }
+        });
+        // 2. Fortschritt (Einzelbild 1), nur mit mindestens 2 Einzelbildern
+        if frames >= 2 {
+            let area = if vertical {
+                let mut len = (p * f64::from(r.h)).floor() as i32;
+                if let Some(sg) = seg {
+                    len = len / sg * sg;
+                }
+                Rect::new(r.x, r.bottom() - len, r.w, len)
+            } else {
+                let end = match &thumb_rect {
+                    Some(t) => t.x + t.w / 2,
+                    None => r.x + (p * f64::from(r.w)).round() as i32,
+                };
+                Rect::new(r.x, r.y, end - r.x, r.h)
+            };
+            let c = area.intersect(clip);
+            if c.w > 0 && c.h > 0 {
+                draw_skin_image(s, &img, 1, r, &c);
+            }
+        }
+        // 3. Schieber
+        if let (Some((im, _, _)), Some(t)) = (&thumb, thumb_rect) {
+            draw_skin_image(s, im, 0, t, clip);
+        }
     }
 
     /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am

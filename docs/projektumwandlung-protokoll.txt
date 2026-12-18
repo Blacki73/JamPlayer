@@ -2783,3 +2783,38 @@ Tests:      layout_v17.rs (neu, 1): rating_draws_five_stars.
               - Ergebnis: Element (54,2,100,19); Einzelbild 0 bei x 54, 74, 94, 114, 134;
                 daneben nichts.
             jam-skin-engine 219 Tests, Workspace 427. make ci grün.
+
+2026-12-18 · Phase 5 Schritt 4j: Schieberegler und Cover-Anzeige im Ruhebild · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl47 von 3dec32d (skin-layout v0.18 §7.16/§7.17,
+skin-data-providers v0.16 §10).
+Umgesetzt:
+  - reststate.rs PinSource::slider_position:
+      - prvVolume.Action 0,8, prvBalance.Action 0,5, prvPlayerState.Action 0;
+      - Effekt-Provider nach PositionDefault zwischen Min und Max des Katalogs, begrenzt;
+      - Equalizer-Bänder und Preamp 0,5 [UNBESTÄTIGT, Rückfrage 125].
+  - form.rs Form::slider_position: Position aus dem Binding auf TargetPin Action, sonst 0.
+  - form.rs render_slider_or_cover:
+      - Slider waagerecht: Bahn = Einzelbild 0 über alles. Ab 2 Einzelbildern Fortschritt =
+        Einzelbild 1 über alles, beschnitten bis zur Schiebermitte. Schieber SkinThumb
+        Einzelbild 0 bei X + round(p·(W − tw)), y mittig mit round.
+      - Slider senkrecht (Orientation oVertical, ohne Angabe bei W < H): Fortschritt von
+        unten, Länge ⌊p·H⌋, mit Segmentation auf Vielfache abgerundet; Einzelbild 2 nicht.
+      - SliderMasked: Einzelbild ⌊p·(n − 1)⌋.
+      - CoverArtDisplay: Einzelbild 0, bei genau 3 Einzelbildern darüber Einzelbild 2.
+  - SkinThumb wird vorgeladen.
+Angepasste Tests: keine.
+Rückfragen: 125 (Orientation, senkrechter Schieber, Fortschritt ohne Schieber, Katalogwerte,
+  ohne Binding).
+Tests:      layout_v18.rs (neu, 7):
+              - slider_thumb_positions_from_volume: sechs Belege der §7.16-Tabelle, z. B.
+                W 70/tw 9 → 49, W 94/tw 21 → 58; Fortschritt bis vor den Schieber, Bahn
+                dahinter;
+              - slider_progress_clipped_at_thumb_center: Fortschritt endet an der
+                Schiebermitte (x 53); ohne zweites Einzelbild kein Fortschritt;
+              - slider_thumb_vertically_centered: H 14, th 13 → y + 1;
+              - vertical_slider_with_segmentation: 10×30, s 5 → 20 px Fortschritt unten;
+              - slider_masked_frame_index: 102 → 80, 23 → 17;
+              - cover_art_without_cover: 3 Einzelbilder → Bild 2 darüber; 2 → nur Bild 0;
+              - slider_rest_positions: Balance 0,5, Speed 0,2, Pitch 0,5, Echo 0, EQ-Band 0,5,
+                Spielposition 0.
+            jam-skin-engine 226 Tests, Workspace 434. make ci grün.

@@ -41,6 +41,11 @@ pub trait PinSource: Debug + Send + Sync {
     fn action_pin(&self, _source: &str, _pin: &str, _object_class: Option<&str>) -> Option<bool> {
         None
     }
+    /// Position (0…1) eines Schiebereglers, dessen `Action` an `source.pin` gebunden ist
+    /// (`skin-data-providers.md` §10 v0.16); `None` = unbekannt.
+    fn slider_position(&self, _source: &str, _pin: &str) -> Option<f64> {
+        None
+    }
     /// Registerkarten eines `TabControl`, dessen `Action` an `source.pin` gebunden ist
     /// (`skin-list-controls.md` §1.1); die erste ist aktiv. `None` = keine Karten.
     fn tabs(&self, _source: &str, _pin: &str) -> Option<Vec<String>> {
@@ -312,6 +317,39 @@ impl PinSource for RestState {
             .get(&(key(source), key(pin)))
             .or_else(|| object_class.and_then(|c| self.display.get(&(key(c), key(pin)))))
             .cloned()
+    }
+
+    /// §10 v0.16: `prvVolume.Action` 0,8 (beobachtet), `prvBalance.Action` 0,5; übrige
+    /// Slider-Provider nach `PositionDefault` zwischen `PositionMin` und `PositionMax` des
+    /// Katalogs [UNBESTÄTIGT]; Equalizer-Bänder und Vorverstärkung 0 dB in der Mitte
+    /// [UNBESTÄTIGT, Rückfrage 125]; Spielposition (nichts geladen) 0.
+    fn slider_position(&self, source: &str, pin: &str) -> Option<f64> {
+        let (s, p) = (key(source), key(pin));
+        if s == "prvequalizer" {
+            let band = p
+                .strip_prefix("band")
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some_and(|n| n < 20);
+            return (band || p == "preamp").then_some(0.5);
+        }
+        if p != "action" {
+            return None;
+        }
+        // (Min, Max, Default) aus dem Katalog
+        let (min, max, def): (f64, f64, f64) = match s.as_str() {
+            "prvvolume" => return Some(0.8),
+            "prvbalance" => return Some(0.5),
+            "prvplayerstate" => return Some(0.0),
+            "prvchorus" | "prvecho" | "prvflanger" | "prvreverb" => (0.0, 1.0, 0.0),
+            "prvenhancer" => (1.0, 5.0, 1.0),
+            "prvpitch" => (-10.0, 10.0, 0.0),
+            "prvspeed" => (0.5, 3.0, 1.0),
+            // Vorgabe 0,0 liegt unter dem Minimum 0,8: auf das Minimum begrenzt (Rückfrage 125)
+            "prvtempo" => (0.8, 3.0, 0.0),
+            "prvtruebass" => (0.0, 2.0, 0.0),
+            _ => return None,
+        };
+        Some(((def - min) / (max - min)).clamp(0.0, 1.0))
     }
 
     /// Aktions-Pins: `ac….Action` eingebauter Aktionen und die als Aktion eingetragenen Pins von
