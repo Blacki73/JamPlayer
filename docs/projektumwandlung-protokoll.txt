@@ -3267,3 +3267,10 @@ Tests (+8):
     Start mit Dateien ersetzt).
   - jamplayer skinwin: 1 – Drag & Drop (Sitzung entsteht, Ordner rekursiv, Anhängen).
   - Workspace 496, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T5 zusammengeführt (a274f23), Vergleich, skin-text v0.20, Antworten 134/135
+  - testversion-t5 (ba438f5) in testversion; make ci grün, 496 Tests.
+  - Vergleich: Pandemic 2,4 %, Fantasy 1,25 %, Bliss 1,6–2,1 %, WMP8 5,5–5,8 % (Rest Playlist).
+  - Neuer Testskin JAMTEST-FS (Schriftersatz): MS Sans Serif/Microsoft Sans Serif = Liberation
+    Sans wie Calibri; skin-text v0.20 §3 korrigiert.
+  - Antworten 134 (Messwerte Kopf/Zeilen, WMP8 HeaderBackground) und 135.
