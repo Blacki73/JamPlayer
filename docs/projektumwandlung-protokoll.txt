@@ -2851,3 +2851,46 @@ Tests:      list_controls.rs (+1): vertical_autosize_width_is_max_of_area_and_fr
 Masken für Regler/Cover): Fantasy 0,036 % (vorher 0,131 %), Testskins JAMTEST-FT4/FT5 0,036 %,
 Obsidian, EuphoriaLux, WMP8, WMP12BetaX, SnowPie, Gilly 0,000 %, Bliss 0,254 %, M5 0,554 %.
 Reste in WMP9/WMP11Beta: Kantenpixel. Nächster Punkt: weitere Katalog-Skins (Punkt 4).
+
+2026-12-18 · Phase 5 Schritt 4l: Skins der AIMP2-Generation, ACS3 Variante A · Rolle Implementierungs-Team
+Branch phase-5-skin-engine-impl49 von bc663a1 (skin-legacy-aimp2 v0.2 §§1–5, Katalog).
+Umgesetzt:
+  - jam-skin-format/src/legacy.rs (neu):
+      - main.ini als UTF-16-LE-INI, Namen ohne Beachtung der Groß-/Kleinschreibung.
+      - Katalog aus docs/spec/skin-legacy-aimp2-katalog.md (include_str, beim ersten Gebrauch
+        gelesen): Klasse, erste Bindings-Zeile, feste Eigenschaften ohne SkinThumb.
+      - Suche nach Name, dann mit Ziffern am Ende als `#`.
+      - AIMPSlider<N> → Slider mit Band<N> und oVertical.
+      - [CustomObjects]-Codes nach §3.2, <Quelle> = prvQFI im Formular QFI. [Clones] übernehmen
+        Klasse und Verknüpfungen ihres Vorbilds.
+      - PlaceInfo nach §4: ACS3 A; die ACS2-Formel nur als Funktion, ACS2 bleibt gesperrt.
+      - Formulare nach §2 (MainFrame → AIMPMainForm, EqFrame → EqualizerFrame, …): Wurzel
+        <item class="Item">, Container/Texture/DockSite-Übertragung.
+      - Controls je Container aus [Parents], nach ZOrder; jedes mit Name, Skin, PlaceInfo,
+        Bindings und Katalogeigenschaften; SkinThumb, wenn <Name>_thumb existiert.
+      - Schema mit CompatibilityMode="1", AllowColoration="1", ID="" und forms.
+      - MySknImg → ACLIMG32 (§5); info.txt → Typ 8 „info“; BMP → Typ 5.
+      - Unbekannte Namen, Objekte ohne Container und XML ohne Formular: Warnung, kein Abbruch.
+  - migrate.rs: Stufe 1 mit ACS3 A → legacy::migrate_acs3a; ACS2 weiter STAGE1_MESSAGE.
+  - Engine (form.rs):
+      - Wurzel `item` wird akzeptiert; ihre properties gelten für den Wurzel-Container.
+      - Stufe-1-Klassen Item/Container/Texture/DockSite gelten als LayoutItem/-Container/
+        -Texture/-DockSite.
+  - skin-render und skin-dump:
+      - Stufe 1 wird nicht mehr vorab abgelehnt.
+      - Nur Error::Unsupported (ACS2) ergibt Exit-Code 3.
+      - skin-render gibt die Umwandlungswarnungen aus.
+  - Fenster- und Listenabschnitte (§7 offen): nicht abgebildet, also JamPlayer-Vorgaben
+    (skin-migration §6).
+  - Probe: `skin-render probe.acs3 AIMPMainForm` (Testcontainer, JAM_SKIN_TEST_OUT_ACS3A_FORM)
+    liefert 60×40, Hintergrund und Button sichtbar.
+Angepasste Tests: migrate.rs stage1_rejected – nur ACS2 wird abgelehnt; die ACS3-A-Datei wird
+  jetzt umgewandelt (Stufe 1, Schema vorhanden).
+Rückfragen: 127 (a–h: altes Layout-XML, AllowedForms, Klassennamen in der Engine, Katalogwahl,
+  Kurzform-Links, ZOrder, Objekte ohne Lage/Container, imglist/_sel).
+Tests:      jam-skin-format tests/legacy.rs (+6): Testfälle 1–4, Katalog/CustomObjects,
+            ACS3-A-Container (Layout-XML, MySknImg mit draw nach §5, _thumb, info.txt);
+            jam-skin-engine tests/legacy_v01.rs (+1): Container → AIMPMainForm rendern.
+            jam-skin-engine 228 Tests, Workspace 442. make ci grün.
+Offen (4m): ACS2, Objektschlüssel → Eigenschaften (Font, TextAlign …), Fenster-/Listenabschnitte,
+  `_sel`, imglist → MenuImages, links.system.

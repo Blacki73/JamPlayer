@@ -431,6 +431,8 @@ impl Form {
             .roots
             .iter()
             .find(|e| e.name == "layout")
+            // Stufe 1 (`skin-legacy-aimp2.md` §2): Wurzel `<item class="Item">`
+            .or_else(|| doc.roots.iter().find(|e| e.name == "item"))
             .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
         // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
         // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
@@ -445,7 +447,16 @@ impl Form {
                 "„{name}“ hat weder `item` noch `control`"
             )));
         }
-        let mut root_props = Element::new("properties");
+        // Wurzel `item` (Stufe 1): ihre Eigenschaften gelten für den Wurzel-Container.
+        let mut root_props = if layout.name == "item" {
+            layout
+                .children_named("properties")
+                .next()
+                .cloned()
+                .unwrap_or_else(|| Element::new("properties"))
+        } else {
+            Element::new("properties")
+        };
         for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
             if let Some(v) = layout.get_attr(a) {
                 root_props =
@@ -1360,7 +1371,21 @@ impl Form {
             NodeKind::Control
         };
         let props = props::properties(el);
-        let class = el.get_attr("class").unwrap_or_default().to_owned();
+        let mut class = el.get_attr("class").unwrap_or_default().to_owned();
+        // Klassennamen der Stufe 1 (`skin-legacy-aimp2.md` §2) als Hintergrundklassen
+        // (Übergangslösung, Rückfrage 127)
+        if kind == NodeKind::Background {
+            for (old, new) in [
+                ("Item", "LayoutItem"),
+                ("Container", "LayoutContainer"),
+                ("Texture", "LayoutTexture"),
+                ("DockSite", "LayoutDockSite"),
+            ] {
+                if class.eq_ignore_ascii_case(old) {
+                    class = new.to_owned();
+                }
+            }
+        }
         let link = el
             .get_attr("link")
             .map(str::trim)

@@ -23,8 +23,8 @@ use std::process::ExitCode;
 
 use jam_render::Surface;
 use jam_skin_engine::Form;
-use jam_skin_format::migrate::{migrate_skin, STAGE1_MESSAGE};
-use jam_skin_format::{compatibility_mode_of, read_skin};
+use jam_skin_format::migrate::migrate_skin;
+use jam_skin_format::{read_skin, Error};
 
 const USAGE: &str =
     "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png [--dump-rects] [--no-text]";
@@ -84,12 +84,18 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    if compatibility_mode_of(loaded.skin.format) == Some(1) {
-        eprintln!("{skin_path}: {STAGE1_MESSAGE}");
-        return ExitCode::from(3);
-    }
     let skin = match migrate_skin(&loaded.skin) {
-        Ok(m) => m.skin,
+        Ok(m) => {
+            for w in &m.warnings {
+                eprintln!("Warnung (Umwandlung): {w}");
+            }
+            m.skin
+        }
+        // Stufe 1 ohne Umwandlung (ACS2)
+        Err(Error::Unsupported(msg)) => {
+            eprintln!("{skin_path}: {msg}");
+            return ExitCode::from(3);
+        }
         Err(e) => {
             eprintln!("{skin_path}: Umwandlung: {e}");
             return ExitCode::from(1);

@@ -5,7 +5,8 @@
 //! (Regeln für Layout- und Schema-Dokumente, §4.8 Offsets → Bild, ohne die [UNBESTÄTIGT]-Teile) und §5 (Bilder nach
 //! ACLIMG32). AIMP-eigene Ergänzungen und Vorgabewerte (§6) werden **nicht** eingefügt.
 //!
-//! Stufe 1 (ACS2, ACS3 Variante A) wird abgelehnt ([`STAGE1_MESSAGE`], §7).
+//! Stufe 1: ACS3 Variante A nach `skin-legacy-aimp2.md` (Modul [`crate::legacy`]); ACS2 wird
+//! abgelehnt ([`STAGE1_MESSAGE`], §7).
 
 use std::collections::HashMap;
 
@@ -109,7 +110,8 @@ impl Ctx<'_> {
 
 /// Wandelt einen Skin der Stufe 2 oder 4 in das ACS5-Modell um (`skin-migration.md` §2–§5).
 ///
-/// ACS5-Skins werden unverändert zurückgegeben. Stufe 1 ergibt
+/// ACS5-Skins werden unverändert zurückgegeben. ACS3 Variante A (Stufe 1) wandelt
+/// [`crate::legacy`] um; ACS2 ergibt
 /// [`Error::Unsupported`] mit [`STAGE1_MESSAGE`].
 pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
     let stage = match compatibility_mode_of(skin.format) {
@@ -118,6 +120,9 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
                 skin: skin.clone(),
                 warnings: Vec::new(),
             })
+        }
+        Some(1) if skin.format == ContainerFormat::Acs3A => {
+            return crate::legacy::migrate_acs3a(skin)
         }
         Some(1) => return Err(Error::Unsupported(STAGE1_MESSAGE.into())),
         Some(s) => s,

@@ -22,12 +22,12 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use jam_skin_format::image::{decode_bmp, read_image_with_warnings};
-use jam_skin_format::migrate::{migrate_skin, STAGE1_MESSAGE};
+use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::script::read_program;
 use jam_skin_format::xml::{read_any, ImageSet};
 use jam_skin_format::{
-    compatibility_mode_of, read_skin, roundtrip, write_acs5_with_random_key, DataFormat, Error,
-    Resource, ResourceKind, Skin,
+    read_skin, roundtrip, write_acs5_with_random_key, DataFormat, Error, Resource, ResourceKind,
+    Skin,
 };
 
 const USAGE: &str = "\
@@ -209,12 +209,12 @@ fn main() -> ExitCode {
         println!("  nicht geprüft (Schrift/Sprache/sonstig): {unchecked}");
     }
     if let Some(out) = &write_to {
-        if compatibility_mode_of(skin.format) == Some(1) {
-            println!("ACS5 schreiben: {STAGE1_MESSAGE}");
-            return ExitCode::from(3);
-        }
         let migrated = match migrate_skin(skin) {
             Ok(m) => m,
+            Err(Error::Unsupported(msg)) => {
+                println!("ACS5 schreiben: {msg}");
+                return ExitCode::from(3);
+            }
             Err(e) => {
                 println!("Umwandlung: Fehler: {e}");
                 return ExitCode::from(1);
