@@ -3046,3 +3046,9 @@ Tests (+10):
   - ui-behaviour v0.2: Hinweise der Hilfe (Umschalt+Klick, Escape, Rechtsklick).
   - skin-text §1.2 verweist auf skin-displays.
   - Kein Code geändert. Tests: make ci grün.
+
+2026-12-18 Spec-Team: skin-list-controls §3.6 ergänzt (T4)
+  - Rechter Inhaltsrand (Kopfknopf rechts hält die Spalte frei), Lage von Bewertungsbildern und
+    Dauer, Einrückung bei Knopf links, aktueller Titel nach dem Laden = PlayingSelectedFocused,
+    Infozeile über Playlist.ContentInfo. Aus vorhandenen PL-Messungen und Skin-Daten.
+  - Kein Code geändert. Tests: make ci grün.
