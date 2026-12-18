@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.17 (Entwurf; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-17 · Spec-Team · Version 0.18 (Entwurf; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -553,6 +553,58 @@ Beobachtet (Bliss 4K, `TextureSplitter` → 1×37, oben 4 Zeilen (222, 226, 226)
 - **Zeichnen:** Bei `Mark` = 0 (Ruhezustand) fünfmal Einzelbild 0 nebeneinander, links beginnend
   am Element, je um die Einzelbildbreite versetzt. Einzelbilder für gesetzte/halbe Sterne und
   „Hot“ sind im Ruhebild nicht zu sehen [UNBESTÄTIGT: Zuordnung der Einzelbilder 1–3].
+
+### 7.16 `Slider` und `SliderMasked` im Ruhebild (v0.18, beobachtet)
+Position p (0…1) nach `skin-data-providers.md` §10 (Lautstärke 0,8). Rechteck des Elements
+(X, Y, W, H).
+- **`Slider`, waagerecht:**
+  1. **Bahn:** Einzelbild 0 von `Skin` über das ganze Rechteck (9-Slice nach den Rändern A).
+  2. **Fortschritt:** Hat `Skin` mindestens 2 Einzelbilder, wird Einzelbild 1 ebenso über das ganze
+     Rechteck gezeichnet und links auf den Bereich bis zur Mitte des Schiebers beschnitten
+     [UNBESTÄTIGT: Ende des Beschnitts; in allen Belegen liegt es unter dem Schieber]. Mit nur
+     einem Einzelbild (Obsidian AIO, `pfmReplace`) gibt es keinen Fortschritt.
+  3. **Schieber:** Einzelbild 0 von `SkinThumb`, Breite tw = Einzelbildbreite,
+     x = X + **round(p · (W − tw))**, y = Y + round((H − th) / 2) [UNBESTÄTIGT: senkrecht; in den
+     Belegen ist th = H, außer WMP11Beta mit H 14, th 13 → +1].
+  - Belege (Lautstärke 0,8; Schieber pixelgleich gefunden):
+
+    | Skin | W | tw | round(0,8 · (W − tw)) | beobachtet |
+    |---|---|---|---|---|
+    | Bliss 4K `mwsVolume` | 160 | 12 | 118 | 118 |
+    | Gilly `VolumeBar` | 94 | 21 | 58 | 58 |
+    | Obsidian AIO `VolumeBar_LEFT` | 196 | 53 | 114 | 114 |
+    | WMP8 `VolumeBar` | 54 | 16 | 30 | 30 |
+    | WMP9 `VolumeBar` | 70 | 9 | 49 (48,8) | 49 |
+    | WMP11Beta `VolumeBar` | 65 | 12 | 42 | 42 |
+
+    WMP9 entscheidet für Runden statt Abschneiden.
+  - Fortschritt: Gilly (Einzelbild 1 ab x 0, verdeckt bis unter den Schieber) und Bliss 4K
+    (orange ab dem Rand A links = 4, durchgehend bis zum Schieber) stimmen pixelgleich.
+- **`Slider`, senkrecht** (ohne `Orientation` und W < H, z. B. SnowPie `Volume_slider` 10×30)
+  [UNBESTÄTIGT: Erkennung]: Fortschritt wächst von **unten**. Mit `Segmentation` = s wird die
+  Fortschrittslänge auf ein Vielfaches von s abgerundet: SnowPie s = 5, 0,8 · 30 = 24 → 20, also
+  vier von sechs Segmenten in Einzelbild 1, darüber Einzelbild 0. Einzelbild 2 wird im Ruhebild
+  nicht gezeichnet.
+- **`SliderMasked`:** Das Element zeigt genau ein Einzelbild von `Skin`, Index
+  **⌊p · (n − 1)⌋** bei n Einzelbildern.
+  - Belege: Fantasy `Volume` (102 Einzelbilder 94×94) zeigt pixelgleich Einzelbild 80
+    (0,8 · 101 = 80,8); WMP11Beta `SliderMasked` (23 Einzelbilder) Einzelbild 17 (17,6).
+    Runden (81 bzw. 18) passt nicht.
+- Im Bildvergleich waren Schieberegler bisher maskiert; ab v0.18 werden sie verglichen.
+
+### 7.17 `CoverArtDisplay` ohne Cover (v0.18, beobachtet)
+- Hat `Skin` 3 Einzelbilder, zeichnet AIMP im Ruhezustand (kein Cover):
+  1. Einzelbild 0 über das Rechteck (Platzhalter; bisherige Umsetzung);
+  2. darüber **Einzelbild 2** (Glanz/Rahmen), vormultipliziert überblendet.
+- Einzelbild 1 ist in allen Belegen völlig durchsichtig (vermutlich Maske für das Cover)
+  [UNBESTÄTIGT].
+- Die Attribute `CoverFrame`/`MaskFrame`/`MaskMode` am `Skin` ändern das im Ruhebild nicht:
+  Obsidian AIO (`CoverFrame="2" MaskFrame="3" MaskMode="1"`) und Gilly/SnowPie (ohne Attribute)
+  verhalten sich gleich.
+- Belege: Obsidian AIO `CoverArtDisplay_LEFT` (189×188), Gilly `CoverArt_Display` (91×91),
+  SnowPie `CoverArt` (230×230): mit Einzelbild 2 darüber 0 abweichende Pixel, ohne 14 224 / 3 328 /
+  1 275.
+- Andere Anzahl Einzelbilder: nur Einzelbild 0 [UNBESTÄTIGT].
 
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
