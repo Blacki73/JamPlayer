@@ -2698,3 +2698,12 @@ Tests:      text.rs (+1): search_edit_ignores_embedded_fonts.
               - Gegenprobe: TextDisplay mit derselben Schrift nutzt die eingebettete
                 (ppem 16, Vorschub 10 je `H`).
             jam-skin-engine 216 Tests, Workspace 424. make ci grün.
+
+2026-12-18 · Merge 4d/4e, Vergleich · Rolle Spec-Team
+4d und 4e gemergt (make ci grün, 424 Tests), Antworten 119–120. Vergleich: M5 0,84 → 0,77 %,
+Bliss 0,45 → 0,30 %, übrige unverändert. Textprüfung (Hilfsskript, nicht im Repo) vergleicht jetzt
+die Tinte der Referenz mit der Tinte von JamPlayer statt mit dem gemeldeten Textrechteck, weil
+dieses seit 4a den Schattenzuschlag enthält: M5 26/34, Bliss 17/18 Texte richtig.
+Offen in M5: Symbolschrift FluentSystemIcons ohne Hinting-Instruktionen erscheint in AIMP
+senkrecht am Pixelraster ausgerichtet (scharfe Linien), in JamPlayer zwischen zwei Zeilen
+verschmiert; Zuschlag k der Symbolschrift (Button42m); Indexzelle „*“. Bliss: Reiter „Default“.
