@@ -758,3 +758,55 @@ fn mltable_content_info() {
         Some("0 / 00:00:00:00 / 0 B")
     );
 }
+
+/// v0.13 §1.4 (senkrecht, `AutoSize`): Kartenbreite max(Fläche, fw), gezeichnet auf die Fläche
+/// beschnitten; Stift nach der vollen Kartenbreite. Element 121 breit, fw 120, `TextOffsets`
+/// 5,0,5,1, „Default“ Tahoma fett 12 (Fantasy-Fall).
+#[test]
+fn vertical_autosize_width_is_max_of_area_and_frame() {
+    if !fonts_present() {
+        return;
+    }
+    let run = |offset: &str| {
+        let opts = vec![
+            prop("Skin", "tab"),
+            font("Font", "12", "fsBold"),
+            font("FontActive", "12", "fsBold"),
+            prop("AutoSize", "True"),
+            prop("TextOffsets", "5,0,5,1"),
+            prop("TextOffsetsActive", "5,0,5,1"),
+        ];
+        let c = control(
+            "TabControl",
+            "T",
+            (0, 0, 121, 20),
+            vec![
+                nested("TabsOptions", opts),
+                action(PL.0, PL.1),
+                prop("VerticalLayout", "True"),
+                prop("TabsOffset", offset),
+            ],
+        );
+        let s = skin(vec![c], vec![], vec![frames("tab", 120, 18, 2)]);
+        let (f, _) = load(&s, (121, 20));
+        let t = tabs(&f);
+        assert_eq!(t.len(), 1, "{offset}");
+        t.into_iter().next().unwrap()
+    };
+    // (TabsOffset, Karte x, Breite, sichtbar bis, Breite des Textrechtecks)
+    for (offset, x, w, end, b) in [
+        ("0,0,6,0", 0, 120, 115, 110),
+        ("0,0,0,0", 0, 121, 121, 111),
+        ("0,0,20,0", 0, 120, 101, 110),
+        ("10,0,0,0", 10, 120, 121, 110),
+    ] {
+        let t = run(offset);
+        assert_eq!((t.rect.x, t.rect.w), (x, w), "{offset}");
+        assert_eq!((t.clip.x, t.clip.right()), (x, end), "{offset}");
+        let (text, l) = t.text.as_ref().unwrap();
+        assert_eq!(text, "Default", "{offset}: nicht gekürzt");
+        // Fantasy-Beleg: M = 39 → Stift 40 bzw. 41 über dem Kartenrand
+        assert_eq!(l.measure, 39, "{offset}");
+        assert_eq!(l.pen, x + 5 + (b - l.measure).div_euclid(2), "{offset}");
+    }
+}

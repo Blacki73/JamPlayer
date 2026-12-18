@@ -182,7 +182,8 @@ impl Form {
         for (k, name) in names.iter().enumerate() {
             let act = k == active;
             let rect = if vertical {
-                let w = if auto { area.w } else { fw };
+                // v0.13 §1.4: bei AutoSize max(Fläche, fw); gezeichnet auf die Fläche beschnitten
+                let w = if auto { area.w.max(fw) } else { fw };
                 let rc = Rect::new(area.x, y, w, fh);
                 y += fh + indent;
                 rc
@@ -227,6 +228,13 @@ impl Form {
                 rect.intersect(&area).intersect(&element_clip)
             } else {
                 continue;
+            };
+            // senkrecht: Karte auf die Fläche beschnitten (v0.13 §1.4); Text nach der vollen
+            // Kartenbreite
+            let clip = if vertical {
+                clip.intersect(&area)
+            } else {
+                clip
             };
             if clip.is_empty() {
                 continue;

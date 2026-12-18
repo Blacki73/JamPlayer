@@ -700,3 +700,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Antwort |
 |---|---|
 | 125 | (a)–(e) Übergangslösungen gelten [UNBESTÄTIGT]. Mit ihnen stimmen alle beobachteten Regler im Bildvergleich ohne Masken (Gilly, SnowPie, Obsidian, EuphoriaLux 0,000 %). |
+
+## Rückfragen zu `skin-list-controls.md` v0.13 §1.4 (2026-12-18, Phase 5 Schritt 4k)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 126 | 2026-12-18 | `skin-list-controls.md` v0.13 §1.4 (senkrecht) | Wird die Karte auch **ohne** `AutoSize` (Breite fw) auf die Fläche beschnitten? Belegt ist nur der Beschnitt am Elementrand (fw 80 in 50 Breite, ohne `TabsOffset`). | Senkrecht wird jede Karte auf die Fläche beschnitten, mit und ohne `AutoSize`. Ohne `TabsOffset` ist die Fläche das Element, der Beleg bleibt also erfüllt. Waagerecht unverändert. |
