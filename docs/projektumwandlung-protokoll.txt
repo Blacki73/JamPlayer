@@ -2894,3 +2894,11 @@ Tests:      jam-skin-format tests/legacy.rs (+6): Testfälle 1–4, Katalog/Cust
             jam-skin-engine 228 Tests, Workspace 442. make ci grün.
 Offen (4m): ACS2, Objektschlüssel → Eigenschaften (Font, TextAlign …), Fenster-/Listenabschnitte,
   `_sel`, imglist → MenuImages, links.system.
+
+2026-12-18 · Plan: Meilenstein Testversion v0.2.0 · Rolle Spec-Team
+Auf Wunsch des Projektinhabers weitere Katalog-Skins zurückgestellt und nach Schritt 4l den Plan
+geprüft. docs/PLAN.md: Status Phase 4/5 aktualisiert, „Nächste konkrete Schritte“ (veraltet) durch
+den Meilenstein Testversion v0.2.0 ersetzt: Ziel, Umfang, Ausschlüsse, Schritte T0–T7 mit
+Spec-Arbeit und Abnahme. Zurückgestellt: weitere Skins, Reste M5/Bliss, Feinabgleich AIMP2, K-2.
+Stand vor T0: 4l gemergt (AIMP2-Skins ACS3 A laden; Bildvergleich 49–92 %, Windows 8 MP
+Renderfehler), make ci grün.
