@@ -3,7 +3,7 @@
 **Zweck:** Vorlagen, mit denen Text-Ausgänge formatiert werden: das Attribut `TextFormat` an
 Bindings, Vorlagen-Eigenschaften von Elementen und die BB-Codes in Textfeldern.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.3 (v0.3: Kurzformen und Werteformate beobachtet, unbekannte Makros, §3; v0.2: Makroliste aus AIMP, §3)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.4 (v0.4: Makroname = ganzer Name, §3; v0.3: Kurzformen und Werteformate beobachtet, unbekannte Makros, §3; v0.2: Makroliste aus AIMP, §3)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, gelesen am 2026-12-12 in der Referenzumgebung (öffentliche
@@ -176,8 +176,10 @@ Genre „Test“).
   (`I=[%I]` → `I=[`). Das gilt auch für `%v` in Vorlagen an `FileInfo`.
 - **Ohne laufende Datei** (gestoppt): Ein an `prvPlayingFileInfo.FileInfo` gebundenes Element
   zeigt **nichts**, auch nicht den festen Text der Vorlage (beobachtet, `PL-TM`).
-- Längster bekannter Name gewinnt (`%Rating` vor `%R`) [UNBESTÄTIGT, plausibel: `%Rating` ergab
-  `-`, nicht Interpret + `ating`].
+- **Makroname (v0.4):** Der Name reicht nach `%` bis zum ersten Zeichen, das weder Buchstabe noch
+  Ziffer ist; verglichen wird ohne Groß-/Kleinschreibung. Nur der ganze Name zählt, kein Präfix:
+  `%Rating` ergab `-` (nicht Interpret + `ating`), `%Codec` und `%FileExt` sind unbekannt (nicht
+  `%C` + `odec`). Beobachtet, Antwort 129.
 
 ## 4. Zeitmakro `%time(Teile;Trenner;Schalter)`
 Gilt nur für zeitbasierte Dienste, etwa Wiedergabeposition und Systemzeit. Ohne Vorlage ist die

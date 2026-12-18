@@ -3025,3 +3025,13 @@ Tests (+10):
       - Ohne Ereignisse meldet tick keine Änderung.
       - Am Dateiende folgt der zweite Titel; Pause ergibt State 2.
   - Workspace 455, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T2 zusammengeführt (59a7e8d), Vergleich mit --state, Antwort 129
+  - testversion-t2 (9e39ace) in testversion; Konflikt im Protokoll (beide Seiten behalten).
+    make ci grün, 455 Tests.
+  - Vergleich skin-render --state gegen PS-/PL-Referenzen: Pandemic 7,0 %, Fantasy 2,8 %,
+    WMP8 7,6 %, Bliss 4K 3,7 %. Testskin TM: alle Makro- und Pinwerte wie Referenz.
+    Restabweichung: Playlist-Einträge und ContentInfo (T4) sowie TimeDisplay, DigitsDisplay
+    und RunningLine, deren Zeichenregeln in der Spec fehlen (neuer Schritt T2b).
+  - skin-templates v0.4: Makroname = ganzer Name (Korrektur der Präfixregel).
+  - Antwort 129. Kein Code geändert. Tests: make ci grün.
