@@ -2758,3 +2758,9 @@ Tests:      text.rs (+1): uninstructed_font_snaps_vertically.
               - Ergebnis: je Strich genau eine voll deckende Zeile im Abstand 4; waagerecht
                 unverändert (Spalten Stift + 2 … + 9); bei ppem 21 weiter Graustufen.
             jam-skin-engine 218 Tests, Workspace 426. make ci grün.
+
+2026-12-18 · Merge 4h, Vergleich · Rolle Spec-Team
+4h gemergt (make ci grün, 426 Tests), Antwort 123. Bildvergleich ohne Rückschritt: Bliss 0,26 %
+(18/18 Texte), M5 0,77 % (28/34), GPM, WMP8, WMP12BetaX, SnowPie, EuphoriaLux, eigene FC-Skins 0 %.
+Verbleibende Textmeldungen in Gilly, WMP9, WMP11Beta sind Randeffekte des Hilfsskripts
+(Tintenrahmen inklusive Umgebung), keine sichtbaren Abweichungen.

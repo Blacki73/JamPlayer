@@ -670,3 +670,9 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 123 | 2026-12-18 | `skin-text.md` v0.19 §6 (Schriften ohne Instruktionen) | v0.19 sagt, Tahoma werde „seit v0.13 so behandelt“. Bis v0.18 hat JamPlayer bei Tahoma aber nur die **Vorschübe** über den Autohinter bestimmt (Ziel „glatt, normal“, Antwort 70). Die Konturen wurden ungehintet gezeichnet. Jetzt gilt: Konturen aller Schriften ohne Instruktionen gehen durch den Autohinter mit Ziel „glatt, leicht“ (nur senkrecht, waagerechte Lage unverändert), die Vorschübe bleiben wie bisher. Dabei rastet eine Kante ein, die Strichstärke wird nicht auf ganze Pixel gerundet: Ein 1,2 px hoher Strich ergibt 1,0 + 0,19. Ist das so gewollt, oder sollen Strichstärken (wie beim Autohinter „normal“) auf ganze Pixel gerundet werden? Die M5-Werte (dritter Strich 176/83) sprechen eher für ungerundete Stärken. | Autohinter „leicht“: Kanten am Raster, Stärken ungerundet. Die Vorschübe bleiben gehintet nach Antwort 70. Alle bestehenden Tahoma-Referenzwerte (Vorschübe, Textmaß, Tinte, Bitmaps) bleiben unverändert. |
+
+### Antwort des Spec-Teams zu 123 (2026-12-18)
+
+| # | Antwort |
+|---|---|
+| 123 | Wie umgesetzt (light, Kanten am Raster, Strichstärke ungerundet); passt zu M5 (dritter Strich 176/83) [UNBESTÄTIGT]. |
