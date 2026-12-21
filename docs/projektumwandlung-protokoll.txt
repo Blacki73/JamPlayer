@@ -3790,6 +3790,39 @@ Tests (+7, Workspace 589): jam-dsp balance_lowers_other_side, window_presets_in_
   - Equalizer-Fenster; make ci grün (589 Tests). Bildvergleich EqualizerFrame 4,31 %;
     Rest Referenz-Versatz und Balance-Fortschritt in skin-render (Nacharbeit beauftragt).
 
+2026-12-21 Implementierungs-Team: U5b „Balance im Ruhebild“ (Branch t03-u5b ab c6a9bc4)
+Auftrag: Mitte-Regel (skin-layout.md v0.21 §7.16) auch in skin-render/Ruhezustand.
+Befund: Die Regel liegt im Zeichnen der Engine (Form::render, Schieberegler), nicht im Player;
+  skin-render ruft dieselbe Funktion. Neuer Test geht den Weg von skin-render (ACS5 schreiben,
+  read_skin, migrate_skin, Form::load ohne Zustand = Ruhezustand §10): Slider 121 breit,
+  Schieber 9, pfmReplace, an prvBalance.Action, allein und in einem Dock-Bereich eingebettet,
+  auch mit zweiter Verknüpfung → Schieber in der Mitte, kein Fortschritt; Gegenprobe
+  prvVolume füllt von links. Die beim Bildvergleich gesehene Füllung muss aus einer uns
+  unbekannten Form des Pandemic-BalanceSlider stammen (andere Verknüpfung, anderes Element
+  darunter); Rückfrage 179 mit der Bitte um die Elementdaten. Ein Versuch, die Regel auf
+  Verknüpfungen ohne TargetPin bzw. mit `Source = prvBalance.<Pin>` auszudehnen, wurde
+  verworfen: dort liefert der Ruhezustand keine Position (Schieber links), die Regel würde
+  dann gerade von links bis zur Mitte füllen.
+Code: keine Änderung. Test (+1, Workspace 590): jam-skin-engine tests/visual_u4.rs
+  balance_rest_image_without_progress. make ci grün.
+Rückfragen: 179.
+
 2026-12-21 Spec-Team: Antwort 179, skin-layout v0.22 §7.16
   - Balance-Regler: Einzelbild 0/1 = Fortschritt links/rechts der Mitte, keine Bahn
     (Pandemic als Daten geprüft; Balance ±50 in AIMP beobachtet).
+
+2026-12-21 Implementierungs-Team: U5b Teil 2 „Balance-Einzelbilder“ (t03-u5b, testversion-0.3
+  bei 4f904ca hineingeführt; Konflikte nur in rueckfragen.md/Protokoll, beide Teile behalten)
+Grundlage: skin-layout.md v0.22 §7.16 (Antwort 179).
+Engine: waagerechter Slider mit Mitte-Regel (an prvBalance) zeichnet keine Bahn mehr; links der
+  Mitte Ausschnitt aus Einzelbild 0, rechts aus Einzelbild 1 (bei nur einem Einzelbild 0), an
+  derselben Stelle, dann der Schieber. Mittlere Spalte bei ungerader Breite auf beiden Seiten
+  (121 → links bis x 60, rechts ab x 60; Rückfrage 180).
+Angepasste Tests: visual_u4 balance_progress_from_middle (Testbild: Einzelbild 0 nur links,
+  Einzelbild 1 nur rechts orange; 0 → nichts, −50 → x 37…60 sichtbar neben dem deckenden
+  Schieber 28…36, +50 → x 60…83 vor dem Schieber 84…92, keine Bahn), balance_rest_image_
+  without_progress (gleiche Bilder; Balance 0 weder Bahn noch Fortschritt; prvVolume mit Bahn).
+  Außerdem gui.rs spectrum_shows_test_tone: Säule 3 wird nicht mehr sofort, sondern bis zu 3 s
+  auf „leer“ geprüft (Einsatz des Tons setzte unter Last dort kurz eine Spitzenmarke; der Test
+  scheiterte in zwei von vier make-ci-Läufen).
+Rückfragen: 180. make ci grün (590 Tests).

@@ -2409,10 +2409,37 @@ impl Form {
             .and_then(props::parse_int)
             .filter(|&v| v > 1);
         let thumb = self.slider_thumb_image(i);
-        // 1. Bahn
-        draw_skin_image(s, &img, 0, r, clip);
         // Schieberlage
         let thumb_rect = self.slider_thumb_rect(i);
+        // Balance (v0.22): keine Bahn; links der Mitte Ausschnitt aus Einzelbild 0, rechts aus
+        // Einzelbild 1, jeweils von der Mitte bis zur Schiebermitte; dann der Schieber
+        if !vertical && self.slider_from_middle(i) {
+            let end = match &thumb_rect {
+                Some(t) => t.x + t.w / 2,
+                None => r.x + (p * f64::from(r.w)).floor() as i32,
+            };
+            if (p - 0.5).abs() >= 1e-9 {
+                // ungerade Breite: die mittlere Spalte gehört zu beiden Seiten (121 → links bis
+                // x 60, rechts ab x 60; Rückfrage 180)
+                let (area, frame) = if p < 0.5 {
+                    let mid = r.x + (r.w + 1) / 2;
+                    (Rect::new(end, r.y, mid - end, r.h), 0)
+                } else {
+                    let mid = r.x + r.w / 2;
+                    (Rect::new(mid, r.y, end - mid, r.h), frames.min(2) - 1)
+                };
+                let c = area.intersect(clip);
+                if c.w > 0 && c.h > 0 {
+                    draw_skin_image(s, &img, frame, r, &c);
+                }
+            }
+            if let (Some(im), Some(t)) = (&thumb, thumb_rect) {
+                draw_skin_image(s, im, 0, t, clip);
+            }
+            return;
+        }
+        // 1. Bahn
+        draw_skin_image(s, &img, 0, r, clip);
         // 2. Fortschritt (Einzelbild 1), nur mit mindestens 2 Einzelbildern
         if frames >= 2 {
             let area = if vertical {
@@ -2427,17 +2454,7 @@ impl Form {
                     // `skin-layout.md` v0.19 §7.16: ohne Schieber ⌊p · W⌋ (abgeschnitten)
                     None => r.x + (p * f64::from(r.w)).floor() as i32,
                 };
-                if self.slider_from_middle(i) {
-                    // Balance (v0.21): von der Mitte bis zur Schiebermitte, bei p = 0,5 nichts
-                    let mid = r.x + (f64::from(r.w) / 2.0).round() as i32;
-                    if (p - 0.5).abs() < 1e-9 {
-                        Rect::new(r.x, r.y, 0, r.h)
-                    } else {
-                        Rect::new(end.min(mid), r.y, (end - mid).abs(), r.h)
-                    }
-                } else {
-                    Rect::new(r.x, r.y, end - r.x, r.h)
-                }
+                Rect::new(r.x, r.y, end - r.x, r.h)
             };
             let c = area.intersect(clip);
             if c.w > 0 && c.h > 0 {
@@ -2450,8 +2467,9 @@ impl Form {
         }
     }
 
-    /// Fortschritt von der Mitte (`skin-layout.md` v0.21 §7.16): Regler an `prvBalance`
+    /// Fortschritt von der Mitte (`skin-layout.md` v0.21/v0.22 §7.16): Regler an `prvBalance`
     /// (symmetrischer Bereich), unabhängig vom Füllmodus [UNBESTÄTIGT, Vorschlag der Spec].
+    /// Waagerecht ohne Bahn: links der Mitte aus Einzelbild 0, rechts aus Einzelbild 1 (v0.22).
     fn slider_from_middle(&self, i: usize) -> bool {
         self.nodes[i].bindings.iter().any(|b| {
             b.target_pin.eq_ignore_ascii_case("Action")

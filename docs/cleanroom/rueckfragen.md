@@ -998,6 +998,12 @@ und 177 Hz: dieselbe Säule, Höhen innerhalb ±2 px (§7); keine `ALSA lib`-Zei
 
 Geprüft nach dem Zusammenführen (9e6af29): make ci grün (589 Tests).
 
+## Rückfragen zu U5b „Balance im Ruhebild“ (2026-12-21, Branch t03-u5b; `skin-layout.md` v0.21 §7.16, `skin-data-providers.md` §10)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 179 | 2026-12-21 | §7.16 Balance, Bildvergleich `EqualizerFrame` | **Balance-Fortschritt im Ruhebild:** Die Mitte-Regel steckt nicht im Player, sondern im Zeichnen der Engine (`Form::render` → Schieberegler) und gilt damit auch für `skin-render` und den Ruhezustand. Ein neuer Test geht den Weg von `skin-render` (ACS5-Datei schreiben, lesen, umwandeln, `Form::load` ohne Zustand): ein `Slider` 121 breit, Schieber 9, `pfmReplace`, `Skin` mit 2 Einzelbildern, Verknüpfung `Source="prvBalance" SourcePin="Action" TargetPin="Action"`, als Formular allein und eingebettet in einen Dock-Bereich, auch mit einer zweiten Verknüpfung davor. Ergebnis: Schieber bei x 56, **kein** Fortschritt; der gleiche Regler an `prvVolume` füllt von links. Die beobachtete Füllung von links bis zur Mitte muss also aus einer Form des Pandemic-`BalanceSlider` kommen, die wir nicht kennen. Bitte als Daten nennen: Klasse, alle `link`-Attribute (`Source`, `SourcePin`, `TargetPin`, `Expression`), Zahl der Einzelbilder von `Skin`, `SkinThumb`, ob ein Skript oder eine Vorlage den Regler betrifft, und ob in unserem Ruhebild der Schieber in der Mitte steht. Kommt die Füllung womöglich von einem anderen Element unter dem Regler (Bild, `Gauge`, zweiter `Slider`)? Bindet der Regler über eine andere Quelle (z. B. ein Objekt des Skins, `prvBalance` mit anderem Pin oder ohne `TargetPin`), legen wir fest, ob die Regel dort auch gilt. | Keine Änderung am Zeichnen (die Regel greift schon überall, wo ein `Slider` per `Action` an `prvBalance.Action` hängt); Test `balance_rest_image_without_progress`. |
+
 ### Antwort des Spec-Teams zu 179 (2026-12-21)
 Ursache gefunden, liegt nicht an der Bindung (Pandemic: `Slider`, eine Verbindung
 `prvBalance`/`Action` → `Action`, kein Skript, `ProgressFillingMode` `pfmReplace`, `SkinThumb` ein
@@ -1006,3 +1012,9 @@ Die orange Fläche kommt aus **Einzelbild 0 als Bahn**: Bei diesem Regler ist Ei
 Fortschritt links der Mitte (links orange, rechts durchsichtig), Einzelbild 1 der rechts der Mitte.
 Neu beobachtet: Balance +50 → orange x 60…86. Festgelegt in `skin-layout.md` v0.22 §7.16: bei
 Reglern mit Mitte-Regel keine Bahn zeichnen, links aus Einzelbild 0, rechts aus Einzelbild 1.
+
+## Rückfragen zu U5b, Teil 2 „Balance-Einzelbilder“ (2026-12-21, Branch t03-u5b; `skin-layout.md` v0.22 §7.16)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 180 | 2026-12-21 | §7.16 v0.22 Balance-Einzelbilder | **Mittlere Spalte und Grenzfälle:** Die Belege −50 → x 34…60 und +50 → x 60…86 bei W = 121 zeigen x 60 auf **beiden** Seiten. Umgesetzt: links Ausschnitt aus Einzelbild 0 von der Schiebermitte bis vor x + ⌈W/2⌉ (121 → bis 60), rechts aus Einzelbild 1 ab x + ⌊W/2⌋ (121 → ab 60) bis vor die Schiebermitte; bei gerader Breite treffen sich beide bei W/2. Das Ende rechts (86 statt 87 vor der Schiebermitte 88) und der Beginn links (34 statt 32) erklären wir mit dem teils durchsichtigen Schieber, der darüber liegt. Weitere Festlegungen: Hat `Skin` nur ein Einzelbild, kommt auch rechts der Ausschnitt aus Einzelbild 0. Senkrechte Regler an `prvBalance` bleiben bei der bisherigen Regel (Bahn, Fortschritt von unten), da kein Beleg. Ohne `SkinThumb` endet der Ausschnitt bei x + ⌊p · W⌋. Passt das? | So umgesetzt; Test `balance_progress_from_middle` (0, −50, +50) und `balance_rest_image_without_progress`. |
