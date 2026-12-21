@@ -217,3 +217,23 @@ Vorlage:
   Fehlende Eingaben neben gültigen: unverändert Meldung und Start.
 - Status: behoben (fix2, 2026-12-21).
 - Tests: `arg_tests::*` (jamplayer main.rs), `acs3_skins_open_via_skin_arg` (skinwin).
+
+## BUG-013: Fantasy unter Wayland: schwarzer Hintergrund an den Rändern
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber (Testversion 0.2.0, AppImage, Wayland)
+- Komponente(n): crates/jam-render (window, softbuffer), Wayland
+- Symptom: An den Rändern des Fantasy-Fensters erscheint Schwarz, wo der Skin vermutlich
+  durchsichtig ist.
+- Ursache: [UNBESTÄTIGT] Bekannte Einschränkung der Testversion: unter Wayland nur deckende
+  Fenster (Rückfrage/Antwort 128, README „Bekannte Einschränkungen“). Zu prüfen, ob
+  softbuffer unter Wayland Alpha übergeben kann (ARGB-Puffer) oder ob eine Form-Maske nötig ist.
+- Status: offen.
+
+## BUG-014: Fantasy: Grafikfehler am Lautstärkeregler bei maximaler Lautstärke
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber (Testversion 0.2.0)
+- Komponente(n): crates/jam-skin-engine (Slider/SliderMasked, `skin-layout.md` §7.16)
+- Symptom: Bei Lautstärke 100 % sieht der Regler fehlerhaft aus (Einzelheiten fehlen noch:
+  Bildschirmfoto erbeten).
+- Ursache: [UNBESTÄTIGT] Vermutung: Fantasy nutzt einen Drehknopf (`SliderMasked`); Bild
+  ⌊p·(n−1)⌋ ergibt bei p = 1 das letzte Bild – Randfall p = 1 bzw. Rundung prüfen; Referenzbild
+  aus AIMP bei 100 % aufnehmen.
+- Status: offen.

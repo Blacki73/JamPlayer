@@ -3446,3 +3446,10 @@ Tests (+4): jamplayer arg_tests (unbekannte Option mit Vorschlag; `-`/`--`/Werte
   - Bericht des Projektinhabers: `-skin` als Datei behandelt. Fix 2d34806 (BUG-012).
   - make ci grün (521 Tests), make dist grün; AppImage: `-skin` → Meldung, Exit 2;
     `--skin gilly` (ACS3) startet. Antworten 145/146.
+
+2026-12-21 Spec-Team: Rückmeldung Projektinhaber zum ersten Test (Fantasy, Wayland)
+  - Funktioniert: MP3s laden, Abspielen, Pause, Stop, Lautstärkeregler, Titelwechsel per
+    Doppelklick in der Playlist.
+  - Gefunden: schwarzer Rand statt Transparenz (BUG-013), Grafikfehler am Lautstärkeregler bei
+    100 % (BUG-014). Beide offen; Arbeit pausiert auf Wunsch des Projektinhabers (Nutzungslimit).
+  - Offen zur Freigabe: Tag v0.2.0 und Zusammenführung testversion → main.
