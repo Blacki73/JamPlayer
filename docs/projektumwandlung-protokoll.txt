@@ -3491,3 +3491,9 @@ Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Test
     softbuffer-Kopie). make ci grün (526 Tests), make dist grün.
   - Fantasy bei Lautstärke 100 %: 0,036 % Abweichung (vorher 2,97 %). AppImage unter weston:
     argb8888-Puffer, durchsichtige Ränder. Antworten 147/148.
+
+2026-12-21 Spec-Team: Programm-Icons des Projektinhabers übernommen
+  - assets/JAMPlayerIcon.svg (Icon) und assets/JAMPlayer-Logo.svg (Schriftzug) vom
+    Projektinhaber, ins Repo aufgenommen. Das Icon ersetzt den Platzhalter
+    packaging/common/icons/io.github.blacki73.JamPlayer.svg (.deb, AppImage, .DirIcon); das Logo
+    steht oben in der README. Fensterbild zur Laufzeit (X11 _NET_WM_ICON) noch nicht gesetzt.

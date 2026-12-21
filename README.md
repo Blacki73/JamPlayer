@@ -1,5 +1,7 @@
 # JamPlayer
 
+<img src="assets/JAMPlayer-Logo.svg" alt="JamPlayer-Logo" width="360">
+
 Skinfähiger Audioplayer für Linux in reinem Rust – eine **Cleanroom-Neuimplementierung**
 des Funktionsumfangs von AIMP, inklusive Unterstützung der originalen AIMP-Skins
 (ACS3/ACS4/ACS5) und eines eigenen Skin-/Theme-Editors.
