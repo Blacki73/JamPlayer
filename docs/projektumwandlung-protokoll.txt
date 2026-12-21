@@ -3511,3 +3511,9 @@ Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Test
     Zuklappen, Ziehen, Kontextmenü (Bild für U3). Hinweis: das AIMP-Fenster „Music Library“ lag
     über der Playlist und fing Klicks ab; Skript schiebt Nebenfenster jetzt weg.
   - skin-list-controls.md v0.15 §3.7, Testfälle 25–28.
+
+2026-12-21 Spec-Team: Spec-Arbeit U3 (Menüs)
+  - Beobachtung an Pandemic: Kontextmenü eines Eintrags, Untermenü, Hauptmenü (MenuBtn),
+    Playlist-Liste. Vermessen gegen die Schema-Gruppe `menu` und die Texturen (Glyphs-Indizes,
+    Gutter-Einzelbilder normal/Haken/Radio).
+  - ui-menus.md v0.1 (neu), README der Specs ergänzt. Breitenregel offen.

@@ -28,4 +28,5 @@ Geplante Specs (Reihenfolge = Priorität):
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |
 | `skin-displays.md` | Zeit-, Ziffern- und Laufschriftanzeigen (`TimeDisplay`, `DigitsDisplay`, `RunningLine`) | v0.1 Entwurf (2026-12-18) |
-| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | v0.2 Entwurf (2026-12-18): Fenster verschieben, Knopfzustände, Schieberegler (Klick, Rad, Ziehen); Rest offen |
+| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | v0.3 Entwurf (2026-12-21): Fenster verschieben, Knopfzustände, Schieberegler (Klick, Rad, Ziehen), `SliderMasked` über die Wertekarte; Rest offen |
+| `ui-menus.md` | Menüs: Aussehen aus der Skin-Gruppe `menu`, Lage, Bedienung, beobachtete Inhalte | v0.1 Entwurf (2026-12-21) |
