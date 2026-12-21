@@ -505,6 +505,9 @@ nach `GroupFormatLine`; alle Testdateien liegen in einem Ordner → eine Gruppe.
   - Nicht ausgewählte Einträge: `Normal` bzw. `Normal2` (Pandemic beide 0 = nichts gezeichnet).
   - Ausnahme WMP8 (reproduzierbar): Eintrag 1 nach dem Laden nur `Playing` (0BBFF4), nicht
     ausgewählt, kein Fokusrahmen [UNBESTÄTIGT: Ursache].
+- Kopfangabe rechts (Antwort 137): endet bei Knopf-x − 4 mit Knopf rechts, sonst bei Breite − 14
+  (letztes Pixel) [UNBESTÄTIGT]. Aufklappknopf links: mittig in einer Spalte der Breite 10 ab x 6
+  [UNBESTÄTIGT] (Fantasy Knopf 8 → x 7, Schalter 15; WMP8 Knopf 10 → x 6, Schalter 16).
 - Lagen gemessen (Antwort 132): Nummer rechtsbündig in ihrer Spalte, Spalte endet 5 px vor dem
   Text; Text der Zeilen senkrecht mittig in der Zeilenhöhe; Dauer endet (letztes Pixel) bei R − 7.
 - Die Infozeile unter der Liste (`5 / 00:00:08:38 / 87.14 MB`) ist ein eigenes `TextDisplay`

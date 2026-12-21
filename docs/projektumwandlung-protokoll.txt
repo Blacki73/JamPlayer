@@ -3322,3 +3322,10 @@ Tests (+9):
   - engine tests/playlist_t4.rs: +2 – HeaderBackground Einzelbild, MS Sans Serif → Liberation.
   - jamplayer gui.rs: +1 (ignoriert, in test-gui mit eigenem Testskin).
   - Workspace 505, make ci grün (inkl. test-gui).
+
+2026-12-21 Spec-Team: T6 zusammengeführt (889e5d2), Vergleich, Antworten 136/137
+  - testversion-t6 (8e86eea) in testversion; make ci grün, 505 Tests.
+  - Vergleich gestoppt/pausiert: Pandemic 0,17 %, WMP8 4,4–4,8 %, Bliss 1,6–2,1 %, Fantasy 2,9 %.
+  - Smoke-Lauf jamplayer --skin Pandemic mit Dateien auf Xvfb: Abbruch mit Exit 1, weil kein
+    Audiogerät vorhanden ist (Container) – in T7 behandeln.
+  - skin-list-controls §3.6: Kopfangabe rechts, Aufklappknopf links [UNBESTÄTIGT].
