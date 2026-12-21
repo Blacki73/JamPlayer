@@ -3685,3 +3685,7 @@ Beobachtung Xvfb: Nach dem Schließen eines Menüs unter der Maus meldet X die e
 Rückfragen: 160–167.
 Tests (+18, Workspace 565): make ci grün (inkl. test-gui, test-wayland, test-desktop), make
   dist grün (Version 0.2.0).
+
+2026-12-21 Spec-Team: U3 zusammengeführt (39ab3c9), Antworten 160–167
+  - Menüs und Tastatur; make ci grün (565 Tests). Kontextmenü mit Pandemic gegen AIMP-Bild
+    geprüft (Aussehen stimmt). BUG-015 (ALSA-Meldungen auf stderr) eingetragen.

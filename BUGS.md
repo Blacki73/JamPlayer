@@ -249,3 +249,11 @@ Vorlage:
 - Status: behoben (fix3, 2026-12-21).
 - Tests: jam-skin-engine/tests/slider_masked.rs (Testfall 4, Belegwerte der Tabelle, Ziehen,
   Einzelbild-Index).
+
+## BUG-015: ALSA-Fehlermeldungen auf stderr beim Start ohne Audiogerät
+- Status (Fund): Spec-Team 2026-12-21 (Start unter Xvfb ohne Soundkarte)
+- Komponente(n): jam-audio (ALSA-Ausgabe über cpal/alsa)
+- Symptom: Vor der eigenen Meldung „Kein Audiogerät verfügbar … Wiedergabe ohne Ton.“ stehen
+  acht Zeilen `ALSA lib …` der ALSA-Bibliothek auf stderr.
+- Ursache: ALSA-Bibliothek meldet Konfigurationsfehler selbst auf stderr [UNBESTÄTIGT].
+- Status: offen (kosmetisch).

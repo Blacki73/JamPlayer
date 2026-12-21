@@ -934,3 +934,18 @@ Playlist unverändert (Pandemic 0,165 %, Fantasy 1,161 %, WMP8 4,420 %, Bliss 4K
 | 165 | 2026-12-21 | Auftrag U3 „eigenes Fenster“ | **Menüfenster:** Unter X11 `override_redirect` mit `_NET_WM_WINDOW_TYPE_POPUP_MENU`, Lage in Bildschirmkoordinaten. winit 0.30 kann kein `xdg_popup`; unter Wayland sind Menüs daher gewöhnliche randlose Fenster, die Lage bestimmt der Compositor. Tasten gehen an die Menüs, egal welches eigene Fenster sie meldet; es gibt keinen Zeigerfang (Grab). Später eigenes `xdg_popup` (z. B. über `smithay-client-toolkit`)? | So umgesetzt; Wayland-Lage als bekannte Einschränkung im README. |
 | 166 | 2026-12-21 | Auftrag U3 „Dateiauswahl“ | **Dateiauswahl:** XDG Desktop Portal `FileChooser.OpenFile` (Mehrfachauswahl bzw. `directory`), Antwort über `Request.Response`; ist das Portal nicht erreichbar oder meldet einen Fehler: `zenity --file-selection`, sonst `kdialog`; ohne alles eine Meldung auf stderr. Läuft in einem eigenen Thread, das Fenster bleibt bedienbar; eine Auswahl zur Zeit. „Hinzufügen“ hängt an, „Öffnen“ hängt an und spielt den ersten neuen Titel (wie der zweite Programmaufruf, Rückfrage 151). „Über“ zeigt eine Meldung über `zenity`/`kdialog`, sonst stderr. Passt das? | So umgesetzt. |
 | 167 | 2026-12-21 | Auftrag U3 „Tastenkürzel“ | **Kürzel bei Fokus:** Leertaste: gestoppt abspielen, sonst Pause/Fortsetzen. Strg+→/←: nächster/vorheriger Titel. →/←: 5 s spulen (`SeekInc`) – **immer**, weil die Playlist →/← nicht benutzt (ihre Tasten ↑/↓, Bild, Pos1, Ende, Eingabe, Entf, Strg+A haben Vorrang wie bisher). +/−: Lautstärke ± 2 %. Aus den Menüs: Eingabe, Einfg, Strg+Einfg, Alt+O, Entf; F4 ohne Wirkung, solange Dateiinfo fehlt. Bei offenem Menü gehen Pfeile und Eingabe nur an das Menü, andere Kürzel wirken nicht. Passt das, oder soll →/← in der Playlist etwas tun (z. B. Gruppen zu-/aufklappen)? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 160–167 (2026-12-21)
+
+| # | Antwort |
+|---|---|
+| 160 | Als Übergang einverstanden (trifft alle vier Belege). Breitenregel bleibt in `ui-menus.md` [UNBESTÄTIGT]; weitere Belege mit anderen Skins folgen. |
+| 161 | Einverstanden. |
+| 162 | Einverstanden [UNBESTÄTIGT]. |
+| 163 | Einverstanden. |
+| 164 | Einverstanden. Geprüft: Kontextmenü mit Pandemic unter Xvfb neben das AIMP-Bild gelegt – Rahmen, Randspalte, Symbole, Trennlinien, Schrift und ausgegraute Einträge stimmen; Inhalt und Sprache sind JamPlayer-Festlegung. |
+| 165 | Einverstanden (Grenze von winit 0.30). |
+| 166 | Einverstanden. |
+| 167 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (39ab3c9): make ci grün (565 Tests).
