@@ -334,9 +334,13 @@ impl Form {
                 PlRowKind::Header(g) => {
                     let (name, entries) = &groups[g];
                     let style = self.pl_style(i, "HeaderFonts", &["Normal".into()], HAlign::Left);
-                    // Hintergrund des Kopfs oder Linie in der Kopfschriftfarbe
+                    // Hintergrund des Kopfs oder Linie in der Kopfschriftfarbe. Antwort 134
+                    // (e 2): Kopf der Gruppe mit dem aktuellen Titel zeigt Einzelbild 1
+                    // (WMP8: weiße Linie), andere Einzelbild 0 [UNBESTÄTIGT]
                     if let Some((t, ..)) = self.pl_img(i, "HeaderBackground") {
-                        ops.push(Op::Image(t, 0, Rect::new(x0, row.y, r.w, row.h), r));
+                        let current = data.current.is_some_and(|c| entries.contains(&c));
+                        let frame = u32::from(current);
+                        ops.push(Op::Image(t, frame, Rect::new(x0, row.y, r.w, row.h), r));
                     } else if r.w > 8 {
                         ops.push(Op::Fill(
                             Rect::new(x0 + 4, row.y + row.h - 2, r.w - 8, 1),
@@ -358,23 +362,24 @@ impl Form {
                         ));
                         tx += w;
                     }
-                    tx += 2;
+                    // Antwort 134 (Pandemic: Name ab 25 bei Schalter 6…21): 3 px nach dem Schalter
+                    tx += 3;
+                    // Antwort 134 (b): Text senkrecht mittig im Kasten der Schalter (y 7, Höhe
+                    // max(h, Schalter) = Kopfhöhe − 13) [UNBESTÄTIGT]
+                    let bx = Rect::new(0, row.y + 7, 0, (row.h - 13).max(0));
                     let total: u64 = entries.iter().map(|&k| data.entries[k].duration_ms).sum();
                     let info = format!("{} / {}", entries.len(), template::short_duration(total));
-                    let mut st_r = style.clone();
-                    st_r.halign = HAlign::Right;
-                    let info_rect = Rect::new(x0, row.y, (m.right - 6).max(0), row.h - 2);
-                    let info_w = text::measure(&self.fonts, &st_r, &info).unwrap_or(0);
-                    // Antwort 132 (4): nicht auf das eigene Rechteck beschneiden, nur auf die
-                    // Liste (WMP8 zeigt `5 / 8:38` ganz)
-                    self.push_text_clipped(ops, &info, &st_r, info_rect, r);
-                    let name_w = (m.right - 6 - info_w - 6 - tx).max(0);
+                    // Angabe rechts: letztes deckendes Pixel bei R − 4, nur auf die Liste
+                    // beschnitten (Antworten 132 (4), 134 (b)) [UNBESTÄTIGT]
+                    let info_x =
+                        self.push_text_ink_right(ops, &info, &style, x0 + m.right - 4, bx, r);
+                    let name_w = (info_x - x0 - 6 - tx).max(0);
                     let name = self.fit(&style, name, name_w);
                     self.push_text(
                         ops,
                         &name,
                         &style,
-                        Rect::new(x0 + tx, row.y, name_w, row.h - 2),
+                        Rect::new(x0 + tx, bx.y, name_w, bx.h),
                         r,
                     );
                 }
@@ -406,7 +411,9 @@ impl Form {
                         ops.push(Op::Image(tex, 1, Rect::new(x0 + m.switch_x, sy, w, h), r));
                         nx += w;
                     }
-                    nx += 2;
+                    // Antwort 134 (a): Pandemic (Schalter 16 breit bei 6) Nummer ab 25,
+                    // Text ab 40 → Spalte beginnt 1 px nach dem Schalter
+                    nx += 1;
                     let s1 = self.pl_style(i, "ItemLine1Fonts", &states, HAlign::Left);
                     let s2 = self.pl_style(i, "ItemLine2Fonts", &states, HAlign::Left);
                     // Antwort 132 (1): Nummernspalte ab nx, Breite = Vorschub von „N.“ der

@@ -148,3 +148,13 @@ Vorlage:
 - Lösung (T4): `floor` statt `round` für waagerechte Regler ohne Schieber.
 - Status: behoben (T4, 2026-12-18).
 - Test: `seekbar_progress_truncated` (jam-skin-engine/tests/playlist_t4.rs).
+
+## BUG-008: MS Sans Serif wurde mit der Bitmap-Ersatzschrift gezeichnet
+- Status (Fund): gefunden 2026-12-18, Spec-Team, Testskin JAMTEST-FS (Antwort 134 e 1)
+- Komponente(n): crates/jam-skin-engine (`text::wine_substitute`)
+- Symptom: WMP8-Playlist (Kopf und Zeilen) in anderer Schrift; Kopfangabe `5 / 8:38` gekürzt.
+- Erwartet: `skin-text.md` v0.20 §3: `MS Sans Serif`/`Microsoft Sans Serif` → Liberation Sans.
+- Ursache: Ersatztabelle nach skin-text v0.19 (`ms_sans_serif.ttf`).
+- Lösung (T6): Eintrag entfernt; beide Namen fallen auf Liberation Sans zurück.
+- Status: behoben (T6, 2026-12-21); Bildvergleich WMP8 steht aus.
+- Test: `ms_sans_serif_is_liberation_sans` (jam-skin-engine/tests/playlist_t4.rs).

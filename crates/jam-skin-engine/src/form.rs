@@ -22,6 +22,7 @@ use crate::EngineError;
 mod displays;
 mod input;
 mod lists;
+mod runtime;
 mod script_config;
 mod script_host;
 mod tabs;
@@ -298,6 +299,8 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
+    runtime: runtime::Runtime,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -449,6 +452,7 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            runtime: Default::default(),
         };
         let layout = doc
             .roots
@@ -1006,6 +1010,15 @@ impl Form {
         {
             return Some(ExprValue::Text(String::new()));
         }
+        // `AnimationFrameIndex` eines Animators (§2.2, T6)
+        if pin.eq_ignore_ascii_case("AnimationFrameIndex") {
+            if let Some(k) = self.local_index(source).filter(|&k| {
+                self.nodes[k].kind == NodeKind::Control
+                    && self.nodes[k].class.eq_ignore_ascii_case("Animator")
+            }) {
+                return Some(ExprValue::Int(i64::from(self.animator_frame(k))));
+            }
+        }
         // `Playlist.Viewport` aus Inhalts- und Listenhöhe (T4)
         if pin.eq_ignore_ascii_case("Viewport") {
             if let Some(k) = self.local_index(source).filter(|&k| self.is_playlist(k)) {
@@ -1033,9 +1046,24 @@ impl Form {
         if p.cyclic || depth > MAX_PROVIDER_DEPTH {
             return None;
         }
+        // Verzögerer mit Zeittakt (T6): der gemeldete Wert
+        if let Some(v) = self.delayed_output(p, pin) {
+            return Some(v);
+        }
+        let mut input = |name: &str| self.provider_input(p, name, snapshot, depth);
+        SkinProviders::output(p, pin, &mut input)
+    }
+
+    /// Wert des Eingangs `name` eines Providers (unbelegt: 0 bzw. leerer Text, §9.1).
+    fn provider_input(
+        &self,
+        p: &SkinProvider,
+        name: &str,
+        snapshot: &[bool],
+        depth: usize,
+    ) -> Option<ExprValue> {
         let text_inputs = matches!(p.state, ProviderState::Concatenator);
-        let mut input = |name: &str| match p.input(name) {
-            // unbelegt: 0 bzw. leerer Text (§9.1)
+        match p.input(name) {
             None if text_inputs => Some(ExprValue::Text(String::new())),
             None => Some(ExprValue::Int(0)),
             Some(b) => {
@@ -1056,8 +1084,7 @@ impl Form {
                 });
                 v.map(|v| b.apply(v))
             }
-        };
-        SkinProviders::output(p, pin, &mut input)
+        }
     }
 
     /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
@@ -1792,6 +1819,20 @@ impl Form {
             }
             self.layout_node(0, root);
         }
+        // `OnResize` nach Größenänderungen (T6); ändert ein Skript etwas, erneut anordnen
+        if self.fire_resize_events() {
+            self.refresh_bindings();
+            for _ in 0..MAX_LAYOUT_PASSES {
+                self.layout_node(0, root);
+                let mut changed = self.apply_auto_hide();
+                changed |= self.update_visibility();
+                if !changed {
+                    break;
+                }
+            }
+            self.layout_node(0, root);
+            self.fire_resize_events();
+        }
         for k in 0..self.docked.len() {
             let n = &self.nodes[self.docked[k].node];
             if n.visible {
@@ -2196,6 +2237,9 @@ impl Form {
             if let Some(img) = self.image_named(&tex.image) {
                 let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
                     button_frame(n, img.frame_count())
+                } else if is("Animator") {
+                    // Zeittakt (`skin-script-runtime.md` §2.2, T6)
+                    self.animator_frame(i)
                 } else {
                     match n.bound_frame {
                         Some(v) => {

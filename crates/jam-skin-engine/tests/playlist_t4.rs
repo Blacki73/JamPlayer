@@ -420,9 +420,10 @@ fn ink(l: &jam_skin_engine::text::TextLayout) -> (i32, i32, i32) {
     (lo, hi, top)
 }
 
-/// Nachbau der Messlage (Antwort 132) mit Tahoma −11 (Vorschub „N.“ = 10, linker Rand von
-/// „2“ 0): Knopf rechts 15 breit, Eintragsschalter 15 breit, Breite 327 (wie Pandemic):
-/// Nummer `2.` ab x 25, Text ab 40, Dauer endet bei R − 7 = 299.
+/// Nachbau der Messlage (Antworten 132/134) mit Tahoma −11 (Vorschub „N.“ = 10, linker Rand
+/// von „2“ 0): Knopf rechts 15 breit, Eintragsschalter **16** breit bei x 6 (6…21, wie der
+/// Kopfschalter; T5 baute ihn mit 15 nach, daher traf der Test, der echte Render nicht),
+/// Breite 327 (wie Pandemic): Nummer `2.` ab x 25, Text ab 40, Dauer endet bei R − 7 = 299.
 #[test]
 fn measured_columns_button_right() {
     if !fonts_present() {
@@ -435,7 +436,7 @@ fn measured_columns_button_right() {
     let s = skin(
         vec![playlist(327, 300, res)],
         vec![
-            image("is", 15, 13, &[RED, GREEN]),
+            image("is", 16, 13, &[RED, GREEN]),
             image("eb", 15, 12, &[RED, TEAL]),
         ],
     );
@@ -450,7 +451,8 @@ fn measured_columns_button_right() {
 }
 
 /// Knopf links 8 breit, Eintragsschalter 8 breit, Breite 300 (wie Fantasy): R = 294,
-/// Nummer `2.` endet bei 33, Text ab 41, Dauer endet bei 287.
+/// Dauer endet bei 287. Nummer `2.` endet bei 32, Text ab 40: Die Referenz (33/41) liegt wie
+/// ihr Schalter 1 px weiter rechts (Rückfrage 134 c, offen; WMP8 hat Vorrang).
 #[test]
 fn measured_columns_button_left() {
     if !fonts_present() {
@@ -472,8 +474,8 @@ fn measured_columns_button_left() {
     assert_eq!(m.switch_x, 14);
     let t = f.texts();
     let get = |s: &str| &t.iter().find(|x| x.text == s).unwrap().layout;
-    assert_eq!(ink(get("2.")).1, 33);
-    assert_eq!(ink(get("Synth - Track 2")).0, 41);
+    assert_eq!(ink(get("2.")).1, 32);
+    assert_eq!(ink(get("Synth - Track 2")).0, 40);
     assert_eq!(ink(get("1:37")).1, 287);
 }
 
@@ -509,8 +511,9 @@ fn vertical_text_offset() {
     );
 }
 
-/// Antwort 132 (4): Die Angabe rechts im Kopf wird nicht beschnitten, solange sie in die
-/// Liste passt.
+/// Antwort 132 (4), 134 (b): Die Angabe rechts im Kopf endet (letztes deckendes Pixel) bei
+/// R − 4 und wird nicht beschnitten; der Name beginnt 3 px nach dem Kopfschalter; beide
+/// liegen mittig im Kasten der Schalter (y 7, Höhe Kopf − 13).
 #[test]
 fn header_info_not_clipped() {
     if !fonts_present() {
@@ -519,9 +522,14 @@ fn header_info_not_clipped() {
     let (f, _) = load(&column_skin(false), (300, 300), &five(), true);
     let t = f.texts();
     let info = &t.iter().find(|x| x.text == "5 / 8:10").unwrap().layout;
-    // der ganze Satz liegt vor R − 6 und ist nicht beschnitten (ganze Breite deckend)
     let (lo, hi, _) = ink(info);
-    assert!(hi < 294 - 6);
+    assert_eq!(hi, 294 - 4);
+    let m = f.playlist_metrics(idx(&f, "P"));
+    let name = &t.iter().find(|x| x.text == "audio").unwrap().layout;
+    // Kopfschalter 13 breit bei 21 (Knopf links 15): Name ab 21 + 13 + 3
+    assert_eq!(name.pen, 37);
+    let bx = m.header_h - 13;
+    assert_eq!(name.line_top, 7 + (bx - m.h1).div_euclid(2));
     assert!(
         hi - lo + 1 >= info.advance - 3,
         "{lo}..{hi} adv {}",
@@ -801,4 +809,38 @@ fn seekbar_progress_truncated() {
     let (_, sf) = load(&s, (339, 4), &st, false);
     assert_eq!(at(&sf, 18, 1), GREEN);
     assert_eq!(at(&sf, 19, 1), RED);
+}
+
+/// Antwort 134 (e 2): `HeaderBackground` – Kopf der Gruppe mit dem aktuellen Titel zeigt
+/// Einzelbild 1, sonst Einzelbild 0; keine Linie in der Schriftfarbe.
+#[test]
+fn header_background_frame() {
+    let mut res = base_fonts();
+    res.push(prop("HeaderBackground", "hb"));
+    let s = skin(
+        vec![playlist(200, 200, res)],
+        vec![image("hb", 10, 10, &[RED, GREEN])],
+    );
+    let (_, sf) = load(&s, (200, 200), &five(), false);
+    assert_eq!(at(&sf, 100, 5), GREEN);
+    let mut st = five();
+    st.playlist_current = None;
+    let (_, sf) = load(&s, (200, 200), &st, false);
+    assert_eq!(at(&sf, 100, 5), RED);
+}
+
+/// `skin-text.md` v0.20 §3: `MS Sans Serif`/`Microsoft Sans Serif` → Liberation Sans (nicht
+/// die Wine-Schrift).
+#[test]
+fn ms_sans_serif_is_liberation_sans() {
+    let db = jam_skin_engine::text::FontDb::default();
+    let lib = db.find("Liberation Sans", false, false);
+    if !lib.is_some_and(|l| l.file.family == "liberation sans") {
+        eprintln!("übersprungen: Liberation Sans fehlt");
+        return;
+    }
+    for fam in ["MS Sans Serif", "Microsoft Sans Serif"] {
+        let m = db.find(fam, false, false).unwrap();
+        assert_eq!(m.file.family, "liberation sans", "{fam}: {}", m.file.origin);
+    }
 }

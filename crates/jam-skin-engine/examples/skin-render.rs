@@ -26,6 +26,7 @@
 //! `--time <s>` setzt die Phase der Laufschriften (`skin-displays.md` §4.3, Testversion T2b):
 //! Sekunden seit Titelbeginn (Dezimalzahl, z. B. `4.5`), Lage nach dem Bewegungsmodell. Ohne
 //! `--time` steht der Text in der Ruhelage (Halt nach dem Hereingleiten, Stift bei x = 6).
+//! Mit `--time` laufen auch Timer, Verzögerer und Animatoren bis zu dieser Zeit (T6).
 //!
 //! Exit-Code: 0 = in Ordnung, 1 = Fehler, 2 = Aufruffehler, 3 = Stufe 1 nicht unterstützt.
 
@@ -168,6 +169,14 @@ fn main() -> ExitCode {
     form.set_running_time(time_ms);
     let size = size.unwrap_or_else(|| form.initial_size());
     form.layout(size);
+    // Zeittakt (T6): Timer, Verzögerer, Animatoren laufen bis `--time` (in 10-ms-Schritten)
+    if let Some(ms) = time_ms {
+        let mut t = 0;
+        while t < ms {
+            t = (t + 10).min(ms);
+            form.advance_clock(t);
+        }
+    }
     // Skripte des Ruhezustands (Aufrufe, OutputDebugString, Laufzeitfehler)
     for l in form.script_log() {
         eprintln!("Skript: {l}");
