@@ -36,25 +36,99 @@ fn is_skin(p: &Path) -> bool {
 
 /// Erste Skin-Datei im Ordner (nicht rekursiv, nach Namen sortiert).
 pub fn first_skin(dir: &Path) -> Option<PathBuf> {
+    skins_in(dir).into_iter().next()
+}
+
+/// Skin-Dateien im Ordner (nicht rekursiv, natürlich nach Namen sortiert).
+fn skins_in(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| is_skin(p))
-        .collect();
+        .map(|r| {
+            r.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| is_skin(p))
+                .collect()
+        })
+        .unwrap_or_default();
     v.sort_by(|a, b| {
         jam_playlist::playlist::natural_cmp(&a.to_string_lossy(), &b.to_string_lossy())
     });
-    v.into_iter().next()
+    v
 }
 
-/// Skinwahl: `--skin` > zuletzt benutzter Skin (falls vorhanden) > erster Skin im Skin-Ordner.
+/// `--skin` auflösen (Rückfrage 144): ein vorhandener Pfad gilt direkt. Sonst, wenn das
+/// Argument keinen Pfadtrenner enthält, im Skin-Ordner suchen, ohne Groß-/Kleinschreibung:
+/// erst der genaue Dateiname, dann der Name ohne Endung (`Fantasy` → `Fantasy.acs5`, dann
+/// `.acs4`, `.acs3`). Nichts gefunden: Meldung mit dem Ordner und den vorhandenen Skins.
+pub fn resolve_skin_arg(arg: &Path, dir: Option<&Path>) -> Result<PathBuf, String> {
+    if arg.is_file() {
+        return Ok(arg.to_path_buf());
+    }
+    let text = arg.to_string_lossy();
+    let bare = arg.components().count() == 1 && !text.contains('/');
+    let list = dir.map(skins_in).unwrap_or_default();
+    if bare {
+        let want = text.to_lowercase();
+        let name = |p: &Path, stem: bool| {
+            let n = if stem { p.file_stem() } else { p.file_name() };
+            n.map(|n| n.to_string_lossy().to_lowercase())
+        };
+        if let Some(p) = list
+            .iter()
+            .find(|p| name(p, false).as_deref() == Some(want.as_str()))
+        {
+            return Ok(p.clone());
+        }
+        let ext_rank = |p: &Path| {
+            let e = p
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase());
+            SKIN_EXTENSIONS
+                .iter()
+                .position(|x| Some(*x) == e.as_deref())
+                .unwrap_or(SKIN_EXTENSIONS.len())
+        };
+        if let Some(p) = list
+            .iter()
+            .filter(|p| name(p, true).as_deref() == Some(want.as_str()))
+            .min_by_key(|p| ext_rank(p))
+        {
+            return Ok(p.clone());
+        }
+    }
+    let place = dir.map_or_else(
+        || "~/.local/share/jamplayer/skins".to_owned(),
+        |d| d.display().to_string(),
+    );
+    let names: Vec<String> = list
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    let have = if names.is_empty() {
+        "keine".to_owned()
+    } else {
+        names.join(", ")
+    };
+    Err(if bare {
+        format!(
+            "Skin „{text}“ nicht gefunden (weder als Datei noch im Skin-Ordner {place}).
+               Vorhandene Skins: {have}"
+        )
+    } else {
+        format!(
+            "Skin „{text}“: Datei nicht gefunden.
+  Skin-Ordner {place}: {have}"
+        )
+    })
+}
+
+/// Skinwahl: `--skin` (Pfad oder Name im Skin-Ordner, [`resolve_skin_arg`]) > zuletzt benutzter
+/// Skin (falls vorhanden) > erster Skin im Skin-Ordner.
 pub fn choose_skin(
     arg: Option<&Path>,
     last: Option<&Path>,
     dir: Option<&Path>,
 ) -> Result<PathBuf, String> {
     if let Some(a) = arg {
-        return Ok(a.to_path_buf());
+        return resolve_skin_arg(a, dir);
     }
     if let Some(l) = last.filter(|l| l.is_file()) {
         return Ok(l.to_path_buf());
@@ -175,6 +249,45 @@ mod tests {
         assert_eq!(skins_dir_from(None, None), None);
     }
 
+    /// Rückfrage 144: `--skin NAME` sucht im Skin-Ordner (Dateiname, dann ohne Endung, ohne
+    /// Groß-/Kleinschreibung, .acs5 vor .acs4 vor .acs3); vorhandene Pfade gelten direkt;
+    /// sonst Meldung mit Ordner und Liste.
+    #[test]
+    fn skin_arg_searches_skin_dir() {
+        let d = tmp("skinarg");
+        std::fs::write(d.join("Fantasy.acs4"), b"x").unwrap();
+        std::fs::write(d.join("Fantasy.acs5"), b"x").unwrap();
+        std::fs::write(d.join("Other.ACS3"), b"x").unwrap();
+        std::fs::write(d.join("notes.txt"), b"x").unwrap();
+        let r = |a: &str| resolve_skin_arg(Path::new(a), Some(&d));
+        assert_eq!(r("Fantasy.acs4").unwrap(), d.join("Fantasy.acs4"));
+        assert_eq!(r("fantasy.ACS4").unwrap(), d.join("Fantasy.acs4"));
+        assert_eq!(r("Fantasy").unwrap(), d.join("Fantasy.acs5"));
+        assert_eq!(r("FANTASY").unwrap(), d.join("Fantasy.acs5"));
+        assert_eq!(r("other").unwrap(), d.join("Other.ACS3"));
+        // vorhandener Pfad direkt
+        let own = d.join("notes.txt");
+        assert_eq!(
+            resolve_skin_arg(&own, Some(&d)).unwrap(),
+            own,
+            "vorhandene Datei gilt"
+        );
+        // nicht gefunden: Ordner und Liste
+        let e = r("Fehlt").unwrap_err();
+        assert!(e.contains(&d.display().to_string()), "{e}");
+        assert!(e.contains("Fantasy.acs4, Fantasy.acs5, Other.ACS3"), "{e}");
+        // mit Pfadtrenner: keine Suche im Ordner
+        let e = r("sub/Fantasy").unwrap_err();
+        assert!(e.contains("Datei nicht gefunden"), "{e}");
+        assert!(r("notes").is_err(), "nur Skin-Dateien");
+        // über choose_skin
+        assert_eq!(
+            choose_skin(Some(Path::new("fantasy")), None, Some(&d)).unwrap(),
+            d.join("Fantasy.acs5")
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn skin_choice_order() {
         let d = tmp("skins");
@@ -184,9 +297,11 @@ mod tests {
         std::fs::create_dir_all(d.join("0dir.acs5")).unwrap();
         let last = d.join("b.acs5");
         assert_eq!(first_skin(&d), Some(d.join("a.ACS3")));
-        // --skin vor allem
-        let arg = PathBuf::from("/arg.acs5");
+        // --skin vor allem (vorhandene Datei; fehlende: Meldung, BUG-011)
+        let arg = d.join("a.ACS3");
         assert_eq!(choose_skin(Some(&arg), Some(&last), Some(&d)).unwrap(), arg);
+        let missing = PathBuf::from("/arg.acs5");
+        assert!(choose_skin(Some(&missing), Some(&last), Some(&d)).is_err());
         // zuletzt benutzter Skin vor dem Ordner
         assert_eq!(choose_skin(None, Some(&last), Some(&d)).unwrap(), last);
         // fehlender letzter Skin → Ordner

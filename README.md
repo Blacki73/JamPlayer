@@ -64,13 +64,17 @@ jamplayer --help
   Dateien und Ordner lassen sich auch auf das Fenster ziehen (angehängt).
 - **Skin-Ordner:** Ohne `--skin` gilt der zuletzt benutzte Skin, sonst der erste Skin
   (`.acs5`/`.acs4`/`.acs3`) in `$XDG_DATA_HOME/jamplayer/skins`
-  (Standard `~/.local/share/jamplayer/skins`).
+  (Standard `~/.local/share/jamplayer/skins`). `--skin` nimmt einen Pfad oder den Namen eines
+  Skins in diesem Ordner, mit oder ohne Endung und ohne Groß-/Kleinschreibung
+  (`jamplayer --skin MeinSkin`).
 - **Sitzung:** Beim Schließen des Fensters werden Playlist, aktueller Titel, Position,
   Lautstärke und Skin in `~/.config/jamplayer/session.json` gespeichert (`--session DATEI`,
   `--no-session`).
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (Meldung auf stderr).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
+  Weitere Hinweise zum Skin (z. B. noch nicht unterstützte Datenquellen) nur mit
+  `JAMPLAYER_DEBUG=1`.
 - Selbsttest unter Xvfb: `make smoke` (eigener Testskin, erzeugte WAV-Dateien, Klicks auf
   Abspielen/Pause/Weiter/Stopp/Beenden). Eigene Skins zusätzlich prüfen:
   `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`.

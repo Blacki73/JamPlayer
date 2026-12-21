@@ -122,11 +122,27 @@ fn button_at(name: &str, (x, y, w, h): (i32, i32, i32, i32), action: &str) -> El
 
 /// Der Test-Skin als Modell.
 pub fn skin() -> Skin {
-    let mut top = item(
-        "LayoutContainer",
-        "Top",
-        vec![prop("Alignment", "laTop"), prop("Texture", "Top")],
-    );
+    skin_variant(None, None)
+}
+
+/// Wie [`skin`], der obere Container mit `SizeMaximal` (z. B. `"400,0"`: nur die Breite
+/// begrenzt, wie einige Skins; BUG-010).
+pub fn skin_with_top_max(max: Option<&str>) -> Skin {
+    skin_variant(max, None)
+}
+
+/// Wie [`skin`], mit `AllowResizeBy<attr> = False` am Wurzelcontainer (`"Width"`: Breite
+/// fest, Höhe frei, wie Fantasy; BUG-010).
+pub fn skin_fixed(attr: &str) -> Skin {
+    skin_variant(None, Some(attr))
+}
+
+fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
+    let mut top_props = vec![prop("Alignment", "laTop"), prop("Texture", "Top")];
+    if let Some(m) = max {
+        top_props.push(prop("SizeMaximal", m));
+    }
+    let mut top = item("LayoutContainer", "Top", top_props);
     top.children.push(
         Element::new("controls")
             .child(button("Play", 30, "acPlayerPlayPause"))
@@ -148,7 +164,10 @@ pub fn skin() -> Skin {
                 .child(Element::new("form").attr("name", "PlaylistFrame")),
         ],
     );
-    let main = layout(vec![top, site]);
+    let mut main = layout(vec![top, site]);
+    if let Some(a) = fixed {
+        main = main.attr(format!("AllowResizeBy{a}"), "False");
+    }
     let playlist = layout(vec![item(
         "LayoutContainer",
         "PL",
@@ -188,4 +207,16 @@ pub fn skin() -> Skin {
 /// Der Test-Skin als ACS5-Datei.
 pub fn acs5() -> Vec<u8> {
     write_acs5(&skin(), &[7u8; 16]).unwrap().data
+}
+
+/// [`skin_fixed`] als ACS5-Datei.
+pub fn acs5_fixed(attr: &str) -> Vec<u8> {
+    write_acs5(&skin_fixed(attr), &[7u8; 16]).unwrap().data
+}
+
+/// [`skin_with_top_max`] als ACS5-Datei.
+pub fn acs5_with_top_max(max: &str) -> Vec<u8> {
+    write_acs5(&skin_with_top_max(Some(max)), &[7u8; 16])
+        .unwrap()
+        .data
 }

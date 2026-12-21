@@ -3379,3 +3379,37 @@ Tests (+3):
   - make dist: dist/jamplayer_0.2.0-1_amd64.deb, dist/JamPlayer-0.2.0-x86_64.AppImage; AppImage
     --help geprüft. README Prüfliste: Fantasy auf 1,2 % aktualisiert.
   - Antworten 138–140. Tag v0.2.0 nicht gesetzt (Freigabe durch den Projektinhaber).
+
+2026-12-21 · Testversion v0.2.0, Fehlerbericht des Projektinhabers (fix1) · Rolle Implementierungs-Team
+Branch testversion-fix1 (ab 94795da; Antworten 138–140). Version bleibt 0.2.0, kein Tag.
+  - BUG-010 Wayland-Protokollfehler: Diagnose bestätigt. Bei nur einer begrenzten Richtung ging
+    u32::MAX für die freie als max_inner_size an winit → Mitschnitt `set_max_size(400, -1)`.
+    Gemeldeter Fall Fantasy: AllowResizeByWidth=False am Wurzelcontainer (Breite fest, Höhe
+    frei). Neu: jam-render `window_limits` (reine Funktion) – alle Größen in 1 ..= 16384
+    (`MAX_WINDOW_SIDE` = „unbegrenzt“), min ≤ max, Anfangsgröße dazwischen (Rückfrage 141).
+    Die Engine liefert ohnehin höchstens 16384 (MAX_FORM_SIZE). Grenzen werden nur beim Öffnen
+    gesetzt, nicht nach Andocken oder Formularwechsel.
+  - Wayland-Test: weston 10 (headless-Backend) installiert und im Containerfile nachgetragen;
+    tools/wayland-test.sh, `make test-wayland` (Teil von make ci, ohne weston übersprungen):
+    eigener Testskin, nur Breite begrenzt (SizeMaximal 400,0), Breite fest (wie Fantasy),
+    Höhe fest; prüft Lauf und den Protokollmitschnitt (WAYLAND_DEBUG) auf Größen in
+    0 ..= i32::MAX. Weston 10 lehnt negative Größen nicht ab: mit dem alten Code lief das
+    Fenster, der Mitschnitt zeigt −1 (Gegenprobe gemacht). AppImage unter weston geprüft:
+    `set_max_size(400, 16384)` (Rückfrage 143).
+  - skin-render `--size-info` (Anfangs-, Mindest-, Höchstgröße) für den Nachweis mit Fantasy beim
+    Spec-Team.
+  - Skin-Hinweise (noch nicht angebotene Quellen, Umwandlung) nur mit JAMPLAYER_DEBUG, je Hinweis
+    einmal; Skriptfehler weiter immer (Rückfrage 142). --help ergänzt.
+  - BUG-011 `--skin NAME`: Suche im Skin-Ordner (Dateiname, dann ohne Endung, ohne Groß-/
+    Kleinschreibung, .acs5 vor .acs4 vor .acs3), sonst Meldung mit Ordner und Liste
+    (Rückfrage 144); --help und README „Testen“ ergänzt.
+  - Testskin: Varianten mit SizeMaximal am oberen Container und AllowResizeBy…=False.
+Abweichungen: Lauf mit Fantasy selbst nicht durchgeführt (Cleanroom-Regel: keine fremden Skins);
+  Nachweis über synthetischen Skin mit AllowResizeByWidth=False und skin-render --size-info.
+Angepasste Tests: start.rs skin_choice_order (fehlendes --skin ist jetzt ein Fehler, vorhandene
+  Datei gilt).
+Rückfragen: 141–144.
+Tests (+9): jam-render window.rs 5 (nur Breite, nur Höhe, beide, keine, Extremwerte); jamplayer
+  skinwin one_sided_max_gives_valid_window_limits, start skin_arg_searches_skin_dir,
+  wayland.rs size_call_parser und wayland_window_opens_without_protocol_error (ignoriert, in
+  test-wayland). Workspace 517, make ci grün (inkl. test-gui, test-wayland), make dist grün.

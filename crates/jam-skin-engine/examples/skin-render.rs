@@ -6,6 +6,7 @@
 //! und Höchstgröße; ohne `InitialSize` die Mindestgröße). Ältere Skins (ACS3 B, ACS4) werden vorher nach
 //! `skin-migration.md` umgewandelt; Stufe 1 wird abgelehnt.
 //!
+//! `--size-info` gibt Anfangs-, Mindest- und Höchstgröße des Formulars aus (Fenstergrößen).
 //! `--dump-rects` gibt die berechneten Rechtecke aller Objekte aus (Einrückung = Tiefe). Objekte
 //! eines in einen sichtbaren Dock-Bereich eingebetteten Formulars (§7.12) stehen eingerückt unter
 //! dem Dock-Bereich, mit absoluten Koordinaten im Fenster; bei `ContentExtends` (§7.12) die
@@ -41,7 +42,7 @@ use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Error};
 
 const USAGE: &str = "Aufruf: skin-render <skin> <Formular> [--size BxH] -o out.png \
-                     [--dump-rects] [--no-text] [--state datei] [--time s]";
+                     [--dump-rects] [--size-info] [--no-text] [--state datei] [--time s]";
 
 /// Zustandsdatei lesen, laufenden Titel aus der Datei lesen.
 fn load_state(path: &str) -> Result<PlaybackState, String> {
@@ -82,6 +83,7 @@ fn main() -> ExitCode {
     let mut size = None;
     let mut out = None;
     let mut dump = false;
+    let mut size_info = false;
     let mut no_text = false;
     let mut state = None;
     let mut time_ms = None;
@@ -97,6 +99,7 @@ fn main() -> ExitCode {
                 None => return usage(),
             },
             "--dump-rects" => dump = true,
+            "--size-info" => size_info = true,
             "--state" => match it.next() {
                 Some(p) => state = Some(p.clone()),
                 None => return usage(),
@@ -167,6 +170,20 @@ fn main() -> ExitCode {
         }
     }
     form.set_running_time(time_ms);
+    if size_info {
+        // Fenstergrößen wie im Player (an winit: freie Seite 16384, BUG-010)
+        let side = |v: Option<u32>| v.map_or_else(|| "frei".to_owned(), |v| v.to_string());
+        let (min, max, init) = (form.min_size(), form.max_size(), form.initial_size());
+        println!(
+            "Größe: anfangs {}x{}, min {}x{}, max {}x{}",
+            init.0,
+            init.1,
+            min.0,
+            min.1,
+            side(max.0),
+            side(max.1)
+        );
+    }
     let size = size.unwrap_or_else(|| form.initial_size());
     form.layout(size);
     // Zeittakt (T6): Timer, Verzögerer, Animatoren laufen bis `--time` (in 10-ms-Schritten)

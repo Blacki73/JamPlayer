@@ -129,6 +129,45 @@ pub fn clamp_size(
     (one(size.0, min.0, max.0), one(size.1, min.1, max.1))
 }
 
+/// Größte Fensterseite, die an winit geht; steht auch für „unbegrenzt“. Wayland überträgt
+/// Größen als `i32` (negative Werte sind ein Protokollfehler, BUG-010), X11 als 32-Bit-Werte;
+/// 16384 liegt weit über jedem Bildschirm und unter allen Grenzen.
+pub const MAX_WINDOW_SIDE: u32 = 16_384;
+
+/// Größen, die beim Öffnen an winit gehen (reine Funktion, testbar ohne Fenster).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowLimits {
+    /// Anfangsgröße (innen).
+    pub inner: (u32, u32),
+    /// Mindestgröße (je Seite ≥ 1).
+    pub min: (u32, u32),
+    /// Höchstgröße; `None`, wenn keine Seite begrenzt ist. Eine freie Seite erhält
+    /// [`MAX_WINDOW_SIDE`].
+    pub max: Option<(u32, u32)>,
+}
+
+/// Anfangs-, Mindest- und Höchstgröße für winit: alle Seiten in 1 ..= [`MAX_WINDOW_SIDE`],
+/// Mindestgröße ≤ Höchstgröße, Anfangsgröße dazwischen.
+pub fn window_limits(
+    initial: (u32, u32),
+    min: (u32, u32),
+    max: (Option<u32>, Option<u32>),
+) -> WindowLimits {
+    let cap = |v: u32| v.clamp(1, MAX_WINDOW_SIDE);
+    let min = (cap(min.0), cap(min.1));
+    let hi = |m: Option<u32>, lo: u32| m.map_or(MAX_WINDOW_SIDE, |m| cap(m).max(lo));
+    let max_side = (hi(max.0, min.0), hi(max.1, min.1));
+    let inner = (
+        cap(initial.0).clamp(min.0, max_side.0),
+        cap(initial.1).clamp(min.1, max_side.1),
+    );
+    WindowLimits {
+        inner,
+        min,
+        max: (max.0.is_some() || max.1.is_some()).then_some(max_side),
+    }
+}
+
 /// Rahmen für ein Fenster der Größe `window`: der Rahmen des Inhalts oben links, der Rest
 /// durchsichtig (0), falls das Fenster größer ist als der Inhalt; sonst abgeschnitten.
 pub fn fit_frame(frame: &[u32], size: (u32, u32), window: (u32, u32)) -> Vec<u32> {
@@ -213,17 +252,18 @@ struct App<C: WindowContent> {
 
 impl<C: WindowContent> App<C> {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<Open, WindowError> {
-        let min = self.content.min_size();
-        let max = self.content.max_size();
-        let (w, h) = clamp_size(self.content.initial_size(), min, max);
+        let l = window_limits(
+            self.content.initial_size(),
+            self.content.min_size(),
+            self.content.max_size(),
+        );
         let mut attrs = Window::default_attributes()
             .with_title(self.content.title())
             .with_decorations(false)
             .with_transparent(true)
-            .with_inner_size(PhysicalSize::new(w, h))
-            .with_min_inner_size(PhysicalSize::new(min.0.max(1), min.1.max(1)));
-        if max.0.is_some() || max.1.is_some() {
-            let hi = clamp_size((u32::MAX, u32::MAX), min, max);
+            .with_inner_size(PhysicalSize::new(l.inner.0, l.inner.1))
+            .with_min_inner_size(PhysicalSize::new(l.min.0, l.min.1));
+        if let Some(hi) = l.max {
             attrs = attrs.with_max_inner_size(PhysicalSize::new(hi.0, hi.1));
         }
         let window = Rc::new(el.create_window(attrs).map_err(|e| err("Fenster", e))?);
@@ -496,5 +536,73 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
     match app.error {
         Some(e) => Err(e),
         None => Ok(app.content),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BUG-010: Keine Größe an winit über [`MAX_WINDOW_SIDE`] (Wayland: `i32`, u32::MAX wurde
+    /// zu −1 → Protokollfehler „width and height must be positive or zero“).
+    fn check(l: WindowLimits) {
+        let sides = [l.inner, l.min, l.max.unwrap_or((1, 1))];
+        for (w, h) in sides {
+            assert!((1..=MAX_WINDOW_SIDE).contains(&w), "{l:?}");
+            assert!((1..=MAX_WINDOW_SIDE).contains(&h), "{l:?}");
+            assert!(i32::try_from(w).is_ok() && i32::try_from(h).is_ok());
+        }
+        if let Some(m) = l.max {
+            assert!(l.min.0 <= m.0 && l.min.1 <= m.1, "{l:?}");
+            assert!(l.inner.0 <= m.0 && l.inner.1 <= m.1, "{l:?}");
+        }
+        assert!(l.min.0 <= l.inner.0 && l.min.1 <= l.inner.1, "{l:?}");
+    }
+
+    #[test]
+    fn limits_only_width() {
+        let l = window_limits((300, 200), (100, 50), (Some(400), None));
+        assert_eq!(l.inner, (300, 200));
+        assert_eq!(l.min, (100, 50));
+        assert_eq!(l.max, Some((400, MAX_WINDOW_SIDE)));
+        check(l);
+    }
+
+    #[test]
+    fn limits_only_height() {
+        let l = window_limits((300, 200), (100, 50), (None, Some(150)));
+        assert_eq!(l.inner, (300, 150));
+        assert_eq!(l.max, Some((MAX_WINDOW_SIDE, 150)));
+        check(l);
+    }
+
+    #[test]
+    fn limits_both() {
+        let l = window_limits((300, 200), (100, 50), (Some(250), Some(250)));
+        assert_eq!(l.inner, (250, 200));
+        assert_eq!(l.max, Some((250, 250)));
+        check(l);
+    }
+
+    #[test]
+    fn limits_none() {
+        let l = window_limits((300, 200), (0, 0), (None, None));
+        assert_eq!(l.inner, (300, 200));
+        assert_eq!(l.min, (1, 1));
+        assert_eq!(l.max, None);
+        check(l);
+    }
+
+    /// Extreme Werte: riesige Mindest-/Anfangsgröße, Höchstgröße kleiner als die Mindestgröße.
+    #[test]
+    fn limits_extreme() {
+        let l = window_limits((u32::MAX, 0), (u32::MAX, 0), (None, Some(u32::MAX)));
+        assert_eq!(l.min, (MAX_WINDOW_SIDE, 1));
+        assert_eq!(l.max, Some((MAX_WINDOW_SIDE, MAX_WINDOW_SIDE)));
+        check(l);
+        let l = window_limits((300, 200), (500, 50), (Some(400), None));
+        assert_eq!(l.max, Some((500, MAX_WINDOW_SIDE)));
+        assert_eq!(l.inner, (500, 200));
+        check(l);
     }
 }
