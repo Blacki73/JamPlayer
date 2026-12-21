@@ -170,3 +170,34 @@ Vorlage:
 - Status: behoben (T7, 2026-12-21).
 - Test: `silent_output_plays_in_real_time` (jam-audio/tests/engine.rs),
   `smoke_play_pause_stop_next` (jamplayer/tests/gui.rs, `make smoke`/`make test-gui`).
+
+## BUG-010: Fenster öffnet unter Wayland nicht (Protokollfehler bei einseitiger Höchstgröße)
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber, AppImage 0.2.0 unter Wayland mit Fantasy
+  (erster Start aus dem Skin-Ordner)
+- Komponente(n): crates/jam-render (`window.rs`, `App::open`)
+- Symptom: `xdg_toplevel#33: error 2: width and height must be positive or zero`, Programm endet
+  mit „Fehler: Fenster: … Protocol error 2“.
+- Ursache: Ist nur eine Richtung begrenzt (Fantasy: `AllowResizeByWidth=False` am
+  Wurzelcontainer → Breite fest, Höhe frei; ebenso `SizeMaximal` mit einer 0), ging für die
+  freie Richtung `u32::MAX` als `max_inner_size` an winit; im Wayland-Protokoll (`i32`) wird
+  daraus −1 (Mitschnitt: `set_max_size(400, -1)`). Weston 10 lehnt das nicht ab, andere
+  Compositoren schon.
+- Lösung (fix1): reine Funktion `window_limits`: alle Größen an winit in 1 ..= 16384
+  (`MAX_WINDOW_SIDE`, steht für „unbegrenzt“), Mindest- ≤ Höchstgröße, Anfangsgröße dazwischen.
+  Nach dem Öffnen setzt JamPlayer keine Grenzen neu (kein Fall nach Andocken/Formularwechsel).
+- Status: behoben (fix1, 2026-12-21); Lauf unter weston headless ohne negative Größen.
+- Tests: `limits_*` (jam-render window.rs), `one_sided_max_gives_valid_window_limits`
+  (jamplayer skinwin), `wayland_window_opens_without_protocol_error` (`make test-wayland`,
+  prüft den Protokollmitschnitt).
+
+## BUG-011: `--skin NAME` findet Skins im Skin-Ordner nicht
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber
+- Komponente(n): apps/jamplayer (`start::choose_skin`)
+- Symptom: `jamplayer --skin Fantasy.acs5` aus einem anderen Verzeichnis: „No such file or
+  directory“, obwohl die Datei im Skin-Ordner liegt.
+- Ursache: `--skin` wurde nur als Pfad gelesen.
+- Lösung (fix1): `resolve_skin_arg`: vorhandener Pfad direkt; sonst ohne Pfadtrenner Suche im
+  Skin-Ordner (Dateiname, dann ohne Endung, ohne Groß-/Kleinschreibung, .acs5 vor .acs4 vor
+  .acs3); sonst Meldung mit Ordner und vorhandenen Skins (Rückfrage 144).
+- Status: behoben (fix1, 2026-12-21).
+- Test: `skin_arg_searches_skin_dir` (jamplayer start.rs).

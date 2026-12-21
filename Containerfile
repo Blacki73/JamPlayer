@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         lame \
         xvfb \
         xauth \
+        weston \
         libx11-xcb1 \
         libxcursor1 \
         libxrandr2 \
@@ -29,6 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # libasound2-dev: ALSA-Ausgabe (cpal, jam-audio).
 # flac/vorbis-tools/lame: erzeugen Testdateien für `make test-formats` (nur Test, nicht im Paket).
 # xvfb/xauth: virtueller X-Server für `make test-gui` (Smoke-Test des Fensters, Testversion T1).
+# weston: Wayland-Compositor ohne Bildschirm (headless) für `make test-wayland` (BUG-010).
 # libx11-xcb1/libxcursor1/libxrandr2/libxi6/libxkbcommon-x11-0: Laufzeitbibliotheken, die winit
 #   unter X11 per dlopen lädt (libX11 kommt mit xvfb). Zum Bauen sind keine -dev-Pakete nötig.
 # Geplant:

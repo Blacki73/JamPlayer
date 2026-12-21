@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts smoke check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -34,6 +34,10 @@ test-gui:
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
 	fi
+
+# Start unter Wayland ohne Bildschirm (weston headless, BUG-010); ohne weston übersprungen.
+test-wayland:
+	CARGO="$(CARGO)" tools/wayland-test.sh
 
 # T7: Smoke-Test der Testversion unter Xvfb (eigener Testskin, erzeugte WAVs, Klicks per XTEST;
 # Exit-Code, Skriptfehler, Sitzung). Optional SMOKE_SKINS wie bei test-skin-scripts.
@@ -76,7 +80,7 @@ editor:
 doc:
 	$(CARGO) doc --workspace --no-deps
 
-ci: fmt-check clippy test test-formats test-gui
+ci: fmt-check clippy test test-formats test-gui test-wayland
 
 clean:
 	$(CARGO) clean

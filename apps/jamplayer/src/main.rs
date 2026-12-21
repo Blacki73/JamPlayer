@@ -33,9 +33,11 @@ Aufruf:
   jamplayer --line [OPTIONEN] [EINGABE...] Zeilenmodus
 
 Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
-$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). Dateien und Ordner
+$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). --skin nimmt einen
+Pfad oder den Namen eines Skins in diesem Ordner (mit oder ohne Endung, z. B. --skin Fantasy). Dateien und Ordner
 lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
 Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
+Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).

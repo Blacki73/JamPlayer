@@ -695,7 +695,8 @@ pub fn run(
 ) -> Result<Option<Session>, String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (skin, warnings) = load_skin(&data).map_err(|e| format!("{}: {e}", path.display()))?;
-    for w in warnings {
+    let debug = debug_enabled();
+    for w in warnings.iter().filter(|_| debug) {
         eprintln!("Warnung (Umwandlung): {w}");
     }
     let name = skin
@@ -710,7 +711,9 @@ pub fn run(
         });
     let mut content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    for w in content.warnings() {
+    // Skin-Hinweise (z. B. noch nicht angebotene Quellen) nur zur Fehlersuche, je Hinweis
+    // einmal (Rückfrage 142)
+    for w in content.warnings().iter().filter(|_| debug) {
         eprintln!("Warnung: {w}");
     }
     if let Some(s) = session {
@@ -721,6 +724,14 @@ pub fn run(
     }
     let content = window::run(content).map_err(|e| e.to_string())?;
     Ok(content.into_session())
+}
+
+/// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
+pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";
+
+/// `JAMPLAYER_DEBUG` gesetzt und weder leer noch `0`.
+pub fn debug_enabled() -> bool {
+    std::env::var_os(DEBUG_ENV).is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 #[cfg(test)]
@@ -769,6 +780,41 @@ mod tests {
     use super::*;
     use crate::testskin;
     use jam_render::decode_png;
+
+    /// BUG-010: Testskin mit nur einseitigem Maximum (`SizeMaximal` 400,0 am oberen
+    /// Container): Das Formular begrenzt nur die Breite; an winit gehen nur Größen in
+    /// 1 ..= 16384 (keine `u32::MAX` für die freie Seite).
+    #[test]
+    fn one_sided_max_gives_valid_window_limits() {
+        let (skin, _) = load_skin(&testskin::acs5_with_top_max("400,0")).unwrap();
+        let win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        let max = win.max_size();
+        assert_eq!(max, (Some(400), None));
+        let l = jam_render::window::window_limits(win.initial_size(), win.min_size(), max);
+        assert_eq!(l.max, Some((400, jam_render::window::MAX_WINDOW_SIDE)));
+        assert_eq!(l.inner, testskin::SIZE);
+        // wie Fantasy: Breite fest (AllowResizeByWidth=False), Höhe frei
+        let (skin, _) = load_skin(&testskin::acs5_fixed("Width")).unwrap();
+        let win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        let (min, max) = (win.min_size(), win.max_size());
+        assert_eq!(max, (Some(min.0), None));
+        let l = jam_render::window::window_limits(win.initial_size(), min, max);
+        assert_eq!(l.max, Some((min.0, jam_render::window::MAX_WINDOW_SIDE)));
+        // Höhe fest, Breite frei
+        let (skin, _) = load_skin(&testskin::acs5_fixed("Height")).unwrap();
+        let win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        let (min, max) = (win.min_size(), win.max_size());
+        assert_eq!(max, (None, Some(min.1)));
+        // ohne Maximum: keine Höchstgröße
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        let l =
+            jam_render::window::window_limits(win.initial_size(), win.min_size(), win.max_size());
+        assert!(
+            l.max.is_none_or(|(w, h)| w <= 16_384 && h <= 16_384),
+            "{l:?}"
+        );
+    }
 
     /// Der an softbuffer übergebene Rahmen ist pixelgleich zur Ausgabe von `skin-render`
     /// (Datei lesen, umwandeln, Formular laden, Anfangsgröße, Layout, Zeichnen, PNG).
