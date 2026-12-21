@@ -3826,3 +3826,6 @@ Angepasste Tests: visual_u4 balance_progress_from_middle (Testbild: Einzelbild 0
   auf „leer“ geprüft (Einsatz des Tons setzte unter Last dort kurz eine Spitzenmarke; der Test
   scheiterte in zwei von vier make-ci-Läufen).
 Rückfragen: 180. make ci grün (590 Tests).
+
+2026-12-21 Spec-Team: U5b zusammengeführt (d00351a), Antwort 180
+  - Balance-Regler nach v0.22; make ci grün (590 Tests); EqualizerFrame Pandemic 3,41 %.

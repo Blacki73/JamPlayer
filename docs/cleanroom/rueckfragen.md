@@ -1018,3 +1018,8 @@ Reglern mit Mitte-Regel keine Bahn zeichnen, links aus Einzelbild 0, rechts aus 
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 180 | 2026-12-21 | §7.16 v0.22 Balance-Einzelbilder | **Mittlere Spalte und Grenzfälle:** Die Belege −50 → x 34…60 und +50 → x 60…86 bei W = 121 zeigen x 60 auf **beiden** Seiten. Umgesetzt: links Ausschnitt aus Einzelbild 0 von der Schiebermitte bis vor x + ⌈W/2⌉ (121 → bis 60), rechts aus Einzelbild 1 ab x + ⌊W/2⌋ (121 → ab 60) bis vor die Schiebermitte; bei gerader Breite treffen sich beide bei W/2. Das Ende rechts (86 statt 87 vor der Schiebermitte 88) und der Beginn links (34 statt 32) erklären wir mit dem teils durchsichtigen Schieber, der darüber liegt. Weitere Festlegungen: Hat `Skin` nur ein Einzelbild, kommt auch rechts der Ausschnitt aus Einzelbild 0. Senkrechte Regler an `prvBalance` bleiben bei der bisherigen Regel (Bahn, Fortschritt von unten), da kein Beleg. Ohne `SkinThumb` endet der Ausschnitt bei x + ⌊p · W⌋. Passt das? | So umgesetzt; Test `balance_progress_from_middle` (0, −50, +50) und `balance_rest_image_without_progress`. |
+
+### Antwort des Spec-Teams zu 180 (2026-12-21)
+Einverstanden mit allen vier Festlegungen. Geprüft nach dem Zusammenführen (d00351a): make ci grün
+(590 Tests); Bildvergleich `EqualizerFrame` Pandemic jetzt **3,41 %** (vorher 4,31 %), Balance
+stimmt; der Rest ist der Versatz des Referenzbilds am linken Rand (Aufnahme, kein JamPlayer-Fehler).
