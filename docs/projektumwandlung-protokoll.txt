@@ -3689,3 +3689,7 @@ Tests (+18, Workspace 565): make ci grün (inkl. test-gui, test-wayland, test-de
 2026-12-21 Spec-Team: U3 zusammengeführt (39ab3c9), Antworten 160–167
   - Menüs und Tastatur; make ci grün (565 Tests). Kontextmenü mit Pandemic gegen AIMP-Bild
     geprüft (Aussehen stimmt). BUG-015 (ALSA-Meldungen auf stderr) eingetragen.
+
+2026-12-21 Spec-Team: Spec-Arbeit U6 (Fenster), ui-window.md v0.1
+  - Referenzumgebung um openbox ergänzt (setup.sh), Ziehen an Fensterrändern von Pandemic
+    beobachtet: Griffzone 4…8 px innen, Breite fest → Verschieben, Ablösen der Playlist.
