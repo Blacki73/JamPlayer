@@ -3459,3 +3459,29 @@ Tests (+4): jamplayer arg_tests (unbekannte Option mit Vorschlag; `-`/`--`/Werte
     zurückgesetzt) und fünf Klicks auf den Knopf. Textur `Volume.Skin` als Daten gelesen.
   - Ergebnis: letztes Einzelbild ist eine Wertekarte (Graustufen), wird nie gezeichnet; Klick setzt
     p = Grauwert/255. skin-layout.md v0.20 §7.16, ui-behaviour.md v0.3 §2.3.
+
+2026-12-21 · Testversion v0.2.0, Fehlerbericht Nr. 3 (fix3): BUG-014 SliderMasked, BUG-013 Wayland-Alpha · Rolle Implementierungs-Team
+Branch testversion-fix3 (ab a325446; skin-layout v0.20, ui-behaviour v0.3). Version bleibt 0.2.0, kein Tag.
+Teil A – BUG-014:
+  - `slider_masked_frame` (öffentlich): Index min(⌊p·(n−1)⌋, n−2), Wertekarte nie gezeichnet.
+  - Klick/Ziehen auf SliderMasked: p = g/255 aus der Wertekarte an der Mausstelle
+    (`Form::slider_masked_value_at`, Karte aufs Element abgebildet, Alpha 0 → nichts);
+    `slider_value_at` liefert jetzt Option (None = Wert bleibt). Rückfrage 148.
+Teil B – BUG-013:
+  - softbuffer 0.4.8 ist die neueste Version (cargo search) und kennt unter Wayland nur
+    Xrgb8888. Lösung: Kopie unter vendor/softbuffer mit Argb8888 (zwei Zeilen), eingebunden über
+    [patch.crates-io]; Benchmarks/Dev-Abhängigkeiten aus der Kopie entfernt; JAMPLAYER.md
+    beschreibt die Änderung. Kein neues unsafe in JamPlayer. Rückfrage 147 (mit Aufwand für
+    einen eigenen Ausgabeweg).
+  - make test-wayland: weston mit --use-pixman --debug (640×480); Test prüft die Pufferformate
+    im Mitschnitt (alle argb8888 = 0) und ein Bildschirmfoto über weston-screenshooter (Fenster
+    über die blaue Playlist-Zeile gefunden, durchsichtige Ecke ≠ Schwarz). Gegenprobe mit
+    Xrgb8888: Format 1, Ecke schwarz → Test schlägt fehl.
+  - README: Einschränkung „Wayland nur deckend“ entfernt; PLAN §3 und window.rs angepasst.
+Abweichungen: Statt eines eigenen Wayland-Ausgabewegs eine angepasste softbuffer-Kopie (im
+  Auftrag als Alternative offen gelassen; Rückfrage 147).
+Angepasste Tests: keine (layout_v18 slider_masked_frame_index gilt weiter).
+Rückfragen: 147, 148.
+Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Testfall 4, Belegwerte, Ziehen);
+  jamplayer wayland.rs buffer_format_parser; Wayland-Test erweitert (Pufferformat,
+  Bildschirmfoto). make ci grün (inkl. test-gui, test-wayland), make dist grün.

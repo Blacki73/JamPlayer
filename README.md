@@ -81,7 +81,6 @@ jamplayer --help
 
 ### Bekannte Einschränkungen
 
-- Wayland: Fenster nur deckend (keine durchsichtigen Bereiche); unter X11 mit Durchsicht.
 - Visualisierung, Spektrum, Wellenform und Equalizer-Anzeige fehlen noch.
 - Laufschrift: Bewegung nur angenähert.
 - Playlist: kein Zuklappen der Gruppen, keine Mehrfachauswahl, kein Entfernen mit Entf,

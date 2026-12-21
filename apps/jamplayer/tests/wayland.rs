@@ -57,6 +57,79 @@ fn valid_size_call(line: &str) -> bool {
     })
 }
 
+/// Formate der `wl_shm_pool.create_buffer`-Aufrufe (letztes Argument; 0 = argb8888,
+/// 1 = xrgb8888).
+fn buffer_formats(log: &str) -> Vec<i64> {
+    log.lines()
+        .filter(|l| l.contains("wl_shm_pool") && l.contains("create_buffer("))
+        .filter_map(|l| {
+            let args = l.rsplit_once('(')?.1.split_once(')')?.0;
+            args.rsplit(',').next()?.trim().parse().ok()
+        })
+        .collect()
+}
+
+/// BUG-013: Bildschirmfoto über `weston-screenshooter` (weston mit `--debug`, Pixman). Das
+/// Fenster des eigenen Testskins wird über seine blaue Playlist-Zeile (120 × 8, unten) gefunden;
+/// die durchsichtige Ecke oben links (10 × 10) muss den Hintergrund zeigen, nicht Schwarz.
+/// `None`, wenn kein Bildschirmfoto möglich ist.
+fn transparent_corner(dir: &std::path::Path) -> Option<Result<(), String>> {
+    let shots = dir.join("shot");
+    std::fs::create_dir_all(&shots).ok()?;
+    let ok = Command::new("weston-screenshooter")
+        .current_dir(&shots)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?
+        .success();
+    if !ok {
+        return None;
+    }
+    let file = std::fs::read_dir(&shots)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.extension().is_some_and(|e| e == "png"))?;
+    let img = jam_render::decode_png(&std::fs::read(&file).ok()?).ok()?;
+    let at = |x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.data[i], img.data[i + 1], img.data[i + 2]]
+    };
+    // blaue Zeile suchen (reines Blau)
+    let mut blue: Option<(u32, u32)> = None;
+    for y in 0..img.height {
+        for x in 0..img.width {
+            if at(x, y) == [0, 0, 255] {
+                blue = Some(blue.map_or((x, y), |(bx, by)| (bx.min(x), by.min(y))));
+            }
+        }
+    }
+    let Some((bx, by)) = blue else {
+        return Some(Err("Fenster im Bildschirmfoto nicht gefunden".into()));
+    };
+    // Fenster oben links: Playlist beginnt bei y 50
+    let (ox, oy) = (bx, by.checked_sub(50)?);
+    let corner = at(ox + 3, oy + 3);
+    let body = at(ox + 5, oy + 40);
+    eprintln!("test-wayland: Bildschirmfoto: Ecke {corner:?}, Fläche {body:?}");
+    if body != [128, 128, 128] {
+        return Some(Err(format!("Fensterfläche nicht grau: {body:?}")));
+    }
+    if corner == [0, 0, 0] || corner == body {
+        return Some(Err(format!(
+            "durchsichtige Ecke zeigt {corner:?} statt des Hintergrunds"
+        )));
+    }
+    Some(Ok(()))
+}
+
+#[test]
+fn buffer_format_parser() {
+    let log = "[1.0]  -> wl_shm_pool@25.create_buffer(new id wl_buffer@26, 0, 120, 58, 480, 0)\n\
+               [1.1]  -> wl_shm_pool@23.create_buffer(new id wl_buffer@24, 0, 120, 58, 480, 1)";
+    assert_eq!(buffer_formats(log), [0, 1]);
+}
+
 #[test]
 fn size_call_parser() {
     assert!(valid_size_call(
@@ -115,6 +188,17 @@ fn wayland_window_opens_without_protocol_error() {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        // BUG-013: Bildschirmfoto (nur eigener Testskin, wenn möglich)
+        if name == "eigen"
+            && exited.is_none()
+            && std::env::var_os("JAM_WL_SCREENSHOT").is_some_and(|v| !v.is_empty())
+        {
+            match transparent_corner(&dir) {
+                Some(Ok(())) => {}
+                Some(Err(e)) => failed.push(format!("{name}: {e}")),
+                None => eprintln!("test-wayland: kein Bildschirmfoto möglich"),
+            }
+        }
         drop(child);
         let err = std::fs::read_to_string(&log).unwrap_or_default();
         eprintln!("test-wayland: {name}: {:?}", exited);
@@ -125,6 +209,14 @@ fn wayland_window_opens_without_protocol_error() {
         eprintln!("test-wayland: {name}: {sizes:?}");
         let bad = sizes.iter().any(|l| !valid_size_call(l));
         let opened = err.contains("xdg_toplevel") && err.contains("set_min_size(");
+        // BUG-013: Puffer mit Alpha (argb8888 = 0)
+        let formats = buffer_formats(&err);
+        eprintln!("test-wayland: {name}: Pufferformate {formats:?}");
+        if formats.is_empty() || formats.iter().any(|&f| f != 0) {
+            failed.push(format!(
+                "{name}: Pufferformate {formats:?} statt argb8888 (0)"
+            ));
+        }
         if exited.is_some()
             || bad
             || !opened

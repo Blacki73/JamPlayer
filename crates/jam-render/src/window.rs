@@ -13,8 +13,9 @@
 //!   winit dann ein ARGB-Visual (Tiefe 32). softbuffer übergibt das obere Byte als Alpha, ein
 //!   Compositor erwartet vormultiplizierte Werte, wie [`Surface::to_frame`] sie liefert. Ohne
 //!   Compositor erscheinen durchsichtige Pixel schwarz.
-//! - Wayland: softbuffer 0.4 benutzt `Xrgb8888`, Alpha wird also ignoriert. Durchsichtige Pixel
-//!   erscheinen dort schwarz (Einschränkung, Risiko R4).
+//! - Wayland: softbuffer 0.4.8 benutzt `Xrgb8888`; JamPlayer bindet eine angepasste Kopie ein
+//!   (`vendor/softbuffer`, `[patch.crates-io]`), die `Argb8888` (vormultipliziert) nutzt. Damit
+//!   sind durchsichtige Pixel auch unter Wayland durchsichtig (BUG-013, Rückfrage 147).
 //! - Maus (Testversion T3): Ereignisse gehen als [`PointerEvent`] an den Inhalt, Koordinaten in
 //!   Pixeln relativ zum Fenster. Verschieben des Fensters (`ui-behaviour.md` §1): Unter X11
 //!   verschiebt das Fenster sich selbst (geht auch ohne Fensterverwaltung): neue Lage = Lage

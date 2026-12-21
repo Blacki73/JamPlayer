@@ -33,7 +33,8 @@ pub mod text;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::{
-    digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
+    digit_frame, fit_cells, running_offset, slider_masked_frame, time_text, RUNNING_LINE_TEMPLATE,
+    RUNNING_REST_X,
 };
 pub use form::{
     draw_skin_image, load_schema, skin_config_path, Alignment, BackgroundProps, ForeignObject,

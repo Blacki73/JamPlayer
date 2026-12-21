@@ -223,10 +223,16 @@ Vorlage:
 - Komponente(n): crates/jam-render (window, softbuffer), Wayland
 - Symptom: An den Rändern des Fantasy-Fensters erscheint Schwarz, wo der Skin vermutlich
   durchsichtig ist.
-- Ursache: [UNBESTÄTIGT] Bekannte Einschränkung der Testversion: unter Wayland nur deckende
-  Fenster (Rückfrage/Antwort 128, README „Bekannte Einschränkungen“). Zu prüfen, ob
-  softbuffer unter Wayland Alpha übergeben kann (ARGB-Puffer) oder ob eine Form-Maske nötig ist.
-- Status: offen.
+- Ursache: softbuffer 0.4.8 (neueste Version) legt unter Wayland `wl_shm`-Puffer immer im
+  Format `Xrgb8888` an; Alpha wird ignoriert, durchsichtige Pixel werden schwarz (Mitschnitt:
+  `create_buffer(…, 1)`, Bildschirmfoto unter weston: Ecke schwarz).
+- Lösung (fix3): angepasste Kopie `vendor/softbuffer` (0.4.8, eine Änderung: `Argb8888`),
+  eingebunden über `[patch.crates-io]`; JamPlayer liefert bereits vormultiplizierte Pixel
+  (Rückfrage 147).
+- Status: behoben (fix3, 2026-12-21); unter weston headless: Puffer `argb8888`, durchsichtige
+  Ecke zeigt den Hintergrund (Gegenprobe mit Xrgb8888: schwarz).
+- Test: `wayland_window_opens_without_protocol_error` (`make test-wayland`: Pufferformat im
+  Mitschnitt, Bildschirmfoto über weston-screenshooter).
 
 ## BUG-014: Fantasy: Grafikfehler am Lautstärkeregler bei maximaler Lautstärke
 - Status (Fund): gemeldet 2026-12-21, Projektinhaber (Testversion 0.2.0)
@@ -238,4 +244,8 @@ Vorlage:
   bei p = 1 genau dieses Bild; AIMP zeigt Bild 100. Bildvergleich bei 100 %: 2,97 % statt 0,04 %.
 - Spec: `skin-layout.md` v0.20 §7.16 (Index min(⌊p·(n−1)⌋, n−2), letztes Bild nie gezeichnet),
   `ui-behaviour.md` v0.3 §2.3 (Klick setzt p = Grauwert/255 der Karte).
-- Status: offen (Spec fertig, Umsetzung beauftragt).
+- Lösung (fix3): `slider_masked_frame` = min(⌊p·(n−1)⌋, n−2); Klick und Ziehen setzen
+  p = g/255 aus der Wertekarte (`Form::slider_masked_value_at`), Alpha 0 → Wert bleibt.
+- Status: behoben (fix3, 2026-12-21).
+- Tests: jam-skin-engine/tests/slider_masked.rs (Testfall 4, Belegwerte der Tabelle, Ziehen,
+  Einzelbild-Index).
