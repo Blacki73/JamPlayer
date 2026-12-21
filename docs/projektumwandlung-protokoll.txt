@@ -3497,3 +3497,10 @@ Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Test
     Projektinhaber, ins Repo aufgenommen. Das Icon ersetzt den Platzhalter
     packaging/common/icons/io.github.blacki73.JamPlayer.svg (.deb, AppImage, .DirIcon); das Logo
     steht oben in der README. Fensterbild zur Laufzeit (X11 _NET_WM_ICON) noch nicht gesetzt.
+
+2026-12-21 Spec-Team: Testversion 0.2.0 abgeschlossen, Meilenstein 0.3.0 geplant
+  - Mit Freigabe des Projektinhabers testversion nach main zusammengeführt (0df8372, make ci
+    grün, 526 Tests), Tag v0.2.0 gesetzt (nicht gepusht).
+  - PLAN §4: Meilenstein Testversion v0.3.0 „Alltag“ mit Schritten U1–U7 (MPRIS/eine Instanz,
+    Playlist-Bedienung, Tastatur und Menüs, Visualisierung, Equalizer-Fenster, Fenster,
+    Freigabe). Branch testversion-0.3.

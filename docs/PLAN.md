@@ -165,8 +165,33 @@ Skins der AIMP2-Generation (ACS3 A) laden, sind aber noch nicht abgeglichen.
 | **T6** | **Skripte im Betrieb:** Ereignisse und Timer laufen live, `Animator` wechselt Bilder. Nur soweit die Testskins es brauchen | `skin-script-runtime.md`: Ereignisse bei Wertänderung und Klick | Testskins ohne Laufzeitfehler im Protokoll |
 | **T7** | **Freigabe Testversion:** Smoke-Test-Skript unter Xvfb, `make dist`, README-Abschnitt „Testen“ mit bekannten Einschränkungen und Liste geprüfter Skins, Version 0.2.0 | – | Projektinhaber testet; Tag `v0.2.0` nur nach seiner Freigabe |
 
+**Stand (2026-12-21):** T0–T7 erledigt, nach dem Test des Projektinhabers BUG-010 bis BUG-014
+behoben (Wayland-Fenstergröße und Durchsichtigkeit, `--skin NAME`, Optionsprüfung, `SliderMasked`).
+Mit seiner Freigabe nach `main` zusammengeführt, Tag `v0.2.0` gesetzt (nicht gepusht).
+
 Reihenfolge: T0 → T1 → T2/T3 (parallel möglich) → T4 → T5 → T6 → T7. Der kritische Pfad ist
 die Spec-Arbeit für T2–T4: Referenzbilder im Wiedergabezustand und mit geladener Playlist.
+
+### Meilenstein Testversion v0.3.0 „Alltag“ (festgelegt 2026-12-21)
+
+**Ziel:** Mit JamPlayer und einem eigenen Skin lässt sich Musik im Alltag hören, ohne auf die
+Terminal-Oberfläche auszuweichen. Schwerpunkt sind die Lücken, die ein Tester der 0.2.0 sofort
+bemerkt: Bedienung der Playlist, Menüs, Tastatur, Einbindung in den Desktop, die sichtbaren
+Spektrum-/Wellenformanzeigen und das Equalizer-Fenster.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **U1** | **Desktop-Einbindung ohne AIMP-Spec:** MPRIS (D-Bus, `org.mpris.MediaPlayer2.Player`: Play/Pause/Stop/Next/Previous/Seek/Volume/Metadata), Medientasten über MPRIS, Fensterbild zur Laufzeit (X11 `_NET_WM_ICON`, Wayland über `app_id` + Desktop-Datei), eine Instanz (zweiter Aufruf übergibt Dateien an die laufende) | – (eigene Festlegungen, Rückfragen) | Integrationstest mit privatem D-Bus (`dbus-run-session`): `playerctl`-Befehle ändern den Zustand; zweiter Aufruf fügt Dateien hinzu |
+| **U2** | **Playlist-Bedienung:** Auswahl mit Umschalt/Strg, Tastatur (Pfeile, Bild auf/ab, Pos1/Ende, Eingabe, Entf), Bildlauf (Rad, Leiste), Gruppen zuklappen, Registerkarten wechseln und schließen, Schnellsuche, Ziehen zum Umsortieren | `skin-list-controls.md` §3.7 ff.: Beobachtung der Bedienung in der Referenzumgebung (xdotool), Farben für Auswahl ohne Fokus, Bildlaufleiste | Klickfolgen unter Xvfb, Bildvergleich nach Auswahl/Zuklappen für Pandemic, Fantasy, WMP8 |
+| **U3** | **Tastatur und Kontextmenüs:** lokale Standard-Tastenkürzel (öffentliche Hilfe, Profil als Daten), Hauptmenü und Playlist-Kontextmenü mit den Grundbefehlen (Dateien/Ordner hinzufügen mit Dateiauswahl über XDG-Portal bzw. eigenem Dialog, Entfernen, Sortieren, Skin wählen, Beenden) | `ui-menus.md` (neu): Aufbau und Aussehen der Menüs nach Beobachtung, gezeichnet über die Skin-Ressourcen (`Skin.Menu*`, sofern vorhanden) | Tastenfolgen unter Xvfb; Bildvergleich geöffnetes Menü für 2 Skins |
+| **U4** | **Visualisierung im Skin:** `SpectrumDisplay`, `WaveformDisplay`, `EqualizerDisplay` aus den Audiodaten (FFT, Abfall, Spitzen) | `skin-visual.md` (neu): Balkenzahl, Abstände, Farben/Texturen, Abfallzeiten aus Zeitreihen der Referenzumgebung mit eigenen Testtönen | Bild bei festem Sinuston und fester Phase gegen Referenz; Zeitverhalten als Kurvenvergleich |
+| **U5** | **Equalizer- und Effektfenster:** Formular `AIMPEqualizerForm` (bzw. das Equalizer-Formular des Skins) mit den DSP-Werten aus Phase 2 verbunden; Öffnen über den Skin-Knopf | `skin-data-providers.md`: Provider des Equalizers; Ruhebild und Bedienung des Formulars | Bildvergleich Ruhebild für 3 Skins; Schieber ändern den Frequenzgang (Test über die DSP-Kette) |
+| **U6** | **Fenster:** Größe ändern am Rand (Skins mit veränderlicher Größe), Andocken/Abdocken der Playlist, Einrasten an Bildschirmrändern, „immer oben“ | `ui-behaviour.md` §1 ergänzen (Beobachtung) | Ziehfolgen unter Xvfb, Fenstergrößen wie Referenz |
+| **U7** | **Freigabe 0.3.0:** Smoke-Test erweitert, README „Testen“ aktualisiert, `make dist`, Version 0.3.0 | – | Projektinhaber testet; Tag `v0.3.0` nur nach seiner Freigabe |
+
+Reihenfolge: U1 sofort (keine Spec nötig), parallel Spec-Arbeit für U2 und U3; danach U2 → U3 →
+U4/U5 → U6 → U7. Branch des Meilensteins: `testversion-0.3` (ab `main`), Schritte als
+`t03-uN`.
 
 ## 5. Risiken
 
