@@ -1,0 +1,12 @@
+[package]
+name = "jam-desktop"
+description = "Desktop-Einbindung: MPRIS 2 über D-Bus, eine Instanz (Übergabe an die laufende)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# D-Bus in reinem Rust (MPRIS, Übergabe an die laufende Instanz); MIT. Blockierende API mit
+# eigenem Ausführungsthread (async-io), kein tokio. Siehe docs/PLAN.md §3.
+zbus = { version = "5.13", default-features = false, features = ["async-io", "blocking-api"] }

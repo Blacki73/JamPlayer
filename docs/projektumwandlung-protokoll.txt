@@ -3517,3 +3517,52 @@ Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Test
     Playlist-Liste. Vermessen gegen die Schema-Gruppe `menu` und die Texturen (Glyphs-Indizes,
     Gutter-Einzelbilder normal/Haken/Radio).
   - ui-menus.md v0.1 (neu), README der Specs ergänzt. Breitenregel offen.
+2026-12-21 Implementierungs-Team: U1 Desktop-Einbindung (Branch t03-u1 ab 23012b2)
+Gelesen: PLAN §4 (Meilenstein 0.3.0, U1), BUGS.md, Protokoll; keine AIMP-Spec (eigene
+  Festlegungen, Rückfragen 149–154).
+MPRIS 2:
+  - Neue Bibliothek crates/jam-desktop (zbus 5, reines Rust, blockierende API mit eigenem
+    Bus-Thread): org.mpris.MediaPlayer2 (Identity, DesktopEntry, Raise, Quit, …) und
+    org.mpris.MediaPlayer2.Player (PlaybackStatus, Metadata, Volume, Position, Rate, Can*,
+    Play/Pause/PlayPause/Stop/Next/Previous/Seek/SetPosition/OpenUri, Signal Seeked,
+    PropertiesChanged bei Änderung). Die Oberfläche liefert einen Snapshot, Aufträge kommen über
+    einen Kanal zurück.
+  - apps/jamplayer/src/desktop.rs: Snapshot aus der Session, Aufträge an die Session, Cover im
+    Ordner (Rückfrage 153). Skin-Oberfläche: FormWindow::external (neuer Haken im
+    WindowContent-Trait, im Takt aufgerufen; Reaction.raise holt das Fenster nach vorn).
+    Terminal-Oberfläche: im Hauptschleifendurchlauf.
+  - Ohne Session-Bus weiter ohne MPRIS, Meldung nur mit JAMPLAYER_DEBUG.
+  - --tui ohne Audiogerät jetzt mit stummem Ausgabeweg (Rückfrage 154).
+Eine Instanz:
+  - Besitz von org.mpris.MediaPlayer2.jamplayer; ein weiterer Aufruf ruft
+    io.github.blacki73.JamPlayer.Open(as) auf und endet (ohne Pfade: Raise). Übergebene Dateien
+    werden angehängt, der erste neue Titel spielt (Rückfrage 151). --new-instance meldet sich
+    unter …jamplayer.instance<PID> an. zbus meldet einen vergebenen Namen als Fehler NameTaken,
+    nicht als Antwort Exists (im Test aufgefallen, behandelt).
+Fensterbild:
+  - Werkzeug apps/jam-icons (resvg ohne Standard-Features) rastert das SVG in hicolor-PNGs
+    32/64/128/256 (make icons, eingecheckt; Test prüft Aktualität). jam-render/src/icon.rs bettet
+    32/64/128 ein und setzt _NET_WM_ICON per x11rb; winit with_name → WM_CLASS
+    jamplayer/io.github.blacki73.JamPlayer und Wayland app_id. StartupWMClass in der
+    Desktop-Datei angepasst. .deb und AppImage enthalten die PNGs (Rückfrage 152).
+Tests:
+  - apps/jamplayer/tests/desktop.rs, make test-desktop (xvfb-run + dbus-run-session, in make ci):
+    playerctl play/pause/play-pause/position (absolut und relativ)/volume/next/previous/stop,
+    Metadata (Titel/Interpret aus LIST-INFO der erzeugten WAV, URL, Länge), Seeked und
+    PropertiesChanged per dbus-monitor, zweiter Aufruf mit Datei (übergeben, angehängt, spielt),
+    ohne Datei (nach vorn), --new-instance, Quit; _NET_WM_ICON (3 Größen) und WM_CLASS über
+    x11rb; Terminal-Oberfläche in einem Pseudoterminal (script). Wiedergabe über den stummen
+    Ausgabeweg. 15 Läufe hintereinander, 14 grün; ein Lauf scheiterte, weil Xvfb keine
+    Verbindung annahm („Failed to open connection to X server“), nicht reproduzierbar.
+    Gegenprobe: ohne Seeked-Signal schlägt der Test fehl.
+  - Containerfile: dbus-daemon, dbus-bin, playerctl, bsdutils.
+  - Neue Unit-Tests: jam-desktop (URLs, Metadata), jamplayer desktop.rs (Cover-Suche, Aufträge
+    ohne Titel), jam-icons (PNGs aktuell, Inhalt sichtbar), jam-render icon.rs (eingebettete
+    Bilder, _NET_WM_ICON-Daten).
+Abweichungen: kein Unix-Socket als Ersatz ohne Session-Bus (Rückfrage 150); Fensterbild-PNGs
+  eingecheckt statt beim Bau gerastert (Laufzeit ohne resvg; Rückfrage 152); --tui ohne
+  Audiogerät jetzt stumm statt Fehler (Rückfrage 154); StartupWMClass geändert.
+Angepasste Tests: keine.
+Rückfragen: 149–154.
+Tests (+9, Workspace 535): make ci grün (inkl. test-gui, test-wayland, neu test-desktop),
+  make dist grün (Version 0.2.0; .deb/AppImage mit hicolor-PNGs 32/64/128/256).

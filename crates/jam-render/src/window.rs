@@ -82,6 +82,8 @@ pub struct Reaction {
     pub close: bool,
     /// Fenster minimieren.
     pub minimize: bool,
+    /// Fenster nach vorn holen (z. B. zweiter Programmaufruf, MPRIS `Raise`).
+    pub raise: bool,
 }
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
@@ -113,6 +115,11 @@ pub trait WindowContent {
     /// Dateien oder Ordner wurden auf das Fenster gezogen (Testversion T5); Vorgabe: keine
     /// Reaktion.
     fn dropped(&mut self, _paths: Vec<std::path::PathBuf>) -> Reaction {
+        Reaction::default()
+    }
+    /// Im Takt aufgerufen: Aufträge von außen (Desktop, zweite Instanz; U1). Ausgewertet
+    /// werden `redraw`, `raise`, `minimize` und `close`.
+    fn external(&mut self) -> Reaction {
         Reaction::default()
     }
 }
@@ -267,7 +274,26 @@ impl<C: WindowContent> App<C> {
         if let Some(hi) = l.max {
             attrs = attrs.with_max_inner_size(PhysicalSize::new(hi.0, hi.1));
         }
+        // Anwendungskennung (U1): Wayland app_id, X11 WM_CLASS (gemeinsames Feld in winit)
+        {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
+        }
         let window = Rc::new(el.create_window(attrs).map_err(|e| err("Fenster", e))?);
+        // Fensterbild unter X11 (`_NET_WM_ICON`); unter Wayland über app_id + Desktop-Datei
+        {
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let id = match window.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::Xlib(h)) => u32::try_from(h.window).ok(),
+                Ok(RawWindowHandle::Xcb(h)) => Some(h.window.get()),
+                _ => None,
+            };
+            if let Some(id) = id {
+                if let Err(e) = crate::icon::set_x11_icon(id) {
+                    eprintln!("Warnung: Fensterbild nicht gesetzt ({e})");
+                }
+            }
+        }
         let context = softbuffer::Context::new(window.clone()).map_err(|e| err("softbuffer", e))?;
         let surface =
             softbuffer::Surface::new(&context, window.clone()).map_err(|e| err("softbuffer", e))?;
@@ -403,11 +429,25 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         };
         let now = Instant::now();
         if self.next_tick.is_none_or(|t| now >= t) {
-            if self.content.tick() {
-                if let Some(o) = self.open.as_mut() {
+            let r = self.content.external();
+            let redraw = self.content.tick() | r.redraw;
+            if let Some(o) = self.open.as_mut() {
+                if redraw {
                     o.frame = None;
                     o.window.request_redraw();
                 }
+                if r.raise {
+                    o.window.set_minimized(false);
+                    o.window.set_visible(true);
+                    o.window.focus_window();
+                }
+                if r.minimize {
+                    o.window.set_minimized(true);
+                }
+            }
+            if r.close {
+                el.exit();
+                return;
             }
             self.next_tick = Some(now + interval);
         }

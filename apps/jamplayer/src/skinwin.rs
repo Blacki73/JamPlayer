@@ -200,7 +200,7 @@ pub enum Command {
 }
 
 /// Playlist, die das Fenster zeigt: die des aktuellen Titels, sonst die aktive.
-fn shown_playlist(session: &Session) -> Option<jam_playlist::PlaylistId> {
+pub fn shown_playlist(session: &Session) -> Option<jam_playlist::PlaylistId> {
     session
         .now_playing()
         .map(|(i, _)| *i)
@@ -343,6 +343,8 @@ pub struct FormWindow {
     marquee_start: Option<Instant>,
     /// Laden des Formulars: Nullpunkt des Zeittakts (Timer, Animatoren; T6).
     loaded: Instant,
+    /// MPRIS und Übergabe einer zweiten Instanz (U1).
+    desktop: Option<crate::desktop::Desktop>,
 }
 
 impl FormWindow {
@@ -360,7 +362,27 @@ impl FormWindow {
             commands,
             marquee_start: None,
             loaded: Instant::now(),
+            desktop: None,
         })
+    }
+
+    /// Verbindet das Fenster mit dem Desktop (MPRIS, U1).
+    pub fn set_desktop(&mut self, desktop: crate::desktop::Desktop) {
+        self.desktop = Some(desktop);
+    }
+
+    /// Dateien anhängen und den ersten neuen Eintrag abspielen (zweite Instanz, `OpenUri`;
+    /// Rückfrage 151).
+    pub fn open_paths(&mut self, paths: &[PathBuf]) -> bool {
+        let n = self.add_paths(paths);
+        if n == 0 {
+            return false;
+        }
+        if let Some(live) = self.live.as_mut() {
+            crate::desktop::play_last_added(&mut live.session, n);
+        }
+        self.update();
+        true
     }
 
     /// Verbindet das Fenster mit einer Sitzung: Die Provider folgen ihr ab jetzt.
@@ -534,7 +556,7 @@ impl WindowContent for FormWindow {
         let base = if self.form.has_running_text() {
             Some(MARQUEE_TICK)
         } else {
-            self.live.is_some().then_some(TICK)
+            (self.live.is_some() || self.desktop.is_some()).then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
         let clock = self.form.next_wakeup().map(|t| {
@@ -594,6 +616,26 @@ impl WindowContent for FormWindow {
         }
         self.report_script_errors();
         r
+    }
+
+    fn external(&mut self) -> Reaction {
+        let Some(desktop) = self.desktop.as_mut() else {
+            return Reaction::default();
+        };
+        let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session));
+        let mut redraw = out.changed;
+        if !out.open.is_empty() {
+            redraw |= self.open_paths(&out.open);
+        }
+        if redraw {
+            self.update();
+        }
+        Reaction {
+            redraw,
+            raise: out.raise,
+            close: out.quit,
+            ..Reaction::default()
+        }
     }
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
@@ -715,6 +757,7 @@ pub fn run(
     path: &Path,
     session: Option<Session>,
     opener: Option<SessionOpener>,
+    desktop: Option<crate::desktop::Desktop>,
 ) -> Result<Option<Session>, String> {
     let debug = debug_enabled();
     let (mut content, warnings) = open_skin(path)?;
@@ -731,6 +774,9 @@ pub fn run(
     }
     if let Some(o) = opener {
         content.set_opener(o);
+    }
+    if let Some(d) = desktop {
+        content.set_desktop(d);
     }
     let content = window::run(content).map_err(|e| e.to_string())?;
     Ok(content.into_session())
