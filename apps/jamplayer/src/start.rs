@@ -40,7 +40,7 @@ pub fn first_skin(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Skin-Dateien im Ordner (nicht rekursiv, natürlich nach Namen sortiert).
-fn skins_in(dir: &Path) -> Vec<PathBuf> {
+pub fn skins_in(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|r| {
             r.filter_map(|e| e.ok().map(|e| e.path()))

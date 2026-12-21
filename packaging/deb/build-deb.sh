@@ -73,7 +73,9 @@ depends="$depends, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxk
 # Schriften wie die Referenzumgebung (skin-text.md §3): Liberation Sans als Ersatz der übrigen
 # Familien, Tahoma aus fonts-wine, DejaVu als letzte Rückfallebene.
 depends="$depends, fonts-liberation, fonts-wine, fonts-dejavu-core"
-recommends="libwayland-client0"
+# U3: Dateiauswahl über das Portal (sonst zenity/kdialog), Dateiordner öffnen über xdg-open
+recommends="libwayland-client0, xdg-desktop-portal, xdg-utils"
+suggests="zenity | kdialog"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 
 install -d "$pkg/DEBIAN"
@@ -85,6 +87,7 @@ Maintainer: JamPlayer contributors <noreply@github.com>
 Installed-Size: $size_kb
 Depends: $depends
 Recommends: $recommends
+Suggests: $suggests
 Section: sound
 Priority: optional
 Homepage: https://github.com/Blacki73/JamPlayer

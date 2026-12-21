@@ -822,3 +822,280 @@ fn playlist_clicks_keys_and_session() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const XK_ESCAPE: u32 = 0xff1b;
+const XK_MINUS: u32 = 0x002d;
+const XK_RIGHT: u32 = 0xff53;
+
+/// Rechte Maustaste per XTEST (`down` = drücken).
+fn fake_right(conn: &RustConnection, root: Window, x: i16, y: i16, down: bool) {
+    let ty = if down {
+        xproto::BUTTON_PRESS_EVENT
+    } else {
+        xproto::BUTTON_RELEASE_EVENT
+    };
+    conn.xtest_fake_input(ty, 3, 0, root, x, y, 0).unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+/// Bildschirmausschnitt (Wurzelfenster) als `0x00RRGGBB`.
+fn root_shot(conn: &RustConnection, root: Window, r: (i16, i16, u16, u16)) -> Vec<u32> {
+    let img = conn
+        .get_image(ImageFormat::Z_PIXMAP, root, r.0, r.1, r.2, r.3, !0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    img.data
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
+        .collect()
+}
+
+/// Erwartetes Kontextmenü der Playlist nach Rechtsklick auf einen Eintrag (Texte wie
+/// `apps/jamplayer/src/menus.rs`), gezeichnet mit dem Aussehen des Testskins.
+fn expected_context_menu() -> Surface {
+    use jam_skin_engine::menu::{render, MenuItem};
+    let skin = migrate_skin(&read_skin(&testskin::acs5_playlist()).unwrap().skin)
+        .unwrap()
+        .skin;
+    let form = Form::load(&skin, "AIMPMainForm").unwrap();
+    assert!(form.has_menu_group());
+    let add = vec![
+        MenuItem::new("add.files", "Dateien …").shortcut("Einfg"),
+        MenuItem::new("add.folder", "Ordner …").shortcut("Strg+Einfg"),
+    ];
+    let sort = [
+        "nach Titel",
+        "nach Interpret",
+        "nach Dateiname",
+        "nach Dauer",
+    ]
+    .into_iter()
+    .chain(["Reihenfolge umkehren", "zufällig"])
+    .map(|t| MenuItem::new("s", t))
+    .collect();
+    let items = vec![
+        MenuItem::new("play", "Abspielen")
+            .shortcut("Eingabe")
+            .bold()
+            .glyph(4),
+        MenuItem::separator(),
+        MenuItem::submenu("add", "Hinzufügen", add).glyph(17),
+        MenuItem::separator(),
+        MenuItem::new("info", "Dateiinfo")
+            .shortcut("F4")
+            .glyph(3)
+            .enabled(false),
+        MenuItem::new("locate", "Dateiordner öffnen")
+            .shortcut("Alt+O")
+            .glyph(5),
+        MenuItem::separator(),
+        MenuItem::new("remove.selected", "Ausgewählte entfernen")
+            .shortcut("Entf")
+            .glyph(15),
+        MenuItem::new("remove.duplicates", "Doppelte entfernen"),
+        MenuItem::new("remove.missing", "Nicht vorhandene entfernen"),
+        MenuItem::separator(),
+        MenuItem::submenu("sort", "Sortieren", sort),
+    ];
+    render(&items, &form.menu_look(), None).unwrap()
+}
+
+/// U3: Menüs unter Xvfb. Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus
+/// (Bildvergleich mit dem selbst gezeichneten Menü des Testskins), Verweilen öffnet das
+/// Untermenü „Hinzufügen“, Escape schließt erst das Untermenü, dann das Menü; „Ausgewählte
+/// entfernen“ wirkt; `MenuBtn` öffnet das Hauptmenü unter dem Knopf, Klick daneben schließt
+/// es; Tastenkürzel (−, Strg+→) ändern Lautstärke und Titel (gespeicherte Sitzung).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn menus_open_choose_and_shortcuts() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    let bgr = |c: [u8; 4]| u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+    let wait_root = |x: i16, y: i16, want: Option<u32>, not: Option<u32>, what: &str| {
+        let t = Instant::now();
+        loop {
+            let got = root_shot(&conn, root, (x, y, 1, 1))[0];
+            if want.is_none_or(|w| w == got) && not.is_none_or(|n| n != got) {
+                return;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "{what}: Pixel bei ({x},{y}) {got:06X}\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let border = bgr(testskin::MENU_BORDER1);
+    // Rechtsklick auf Eintrag 3 (Mitte 155): Menü mit der linken oberen Ecke an der Maus
+    let (mx, my) = (wx + 50, wy + 155);
+    fake(&conn, root, "move", mx, my);
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    wait_root(mx, my, Some(border), None, "Kontextmenü");
+    let want = expected_context_menu();
+    let (w, h) = (want.width() as u16, want.height() as u16);
+    let frame: Vec<u32> = want.to_frame().iter().map(|p| p & 0xFF_FFFF).collect();
+    let t = Instant::now();
+    loop {
+        let shot = root_shot(&conn, root, (mx, my, w, h));
+        let diff = shot.iter().zip(&frame).filter(|(a, b)| a != b).count();
+        if diff == 0 {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Kontextmenü: {diff} von {} Pixeln abweichend\n{}",
+            frame.len(),
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Verweilen über „Hinzufügen“ (Zeile 27…46): Untermenü bei (x + w − 2, y + 27 − 2)
+    fake(&conn, root, "move", mx + 40, my + 36);
+    let (sx, sy) = (mx + w as i16 - 2, my + 25);
+    wait_root(
+        sx + 30,
+        sy + 1,
+        Some(bgr(testskin::MENU_BORDER2)),
+        None,
+        "Untermenü",
+    );
+    wait_root(
+        mx + 30,
+        my + 36,
+        Some(bgr(testskin::MENU_TEXTURE[1])),
+        None,
+        "Elterneintrag markiert",
+    );
+    // Escape: erst das Untermenü, dann das Menü
+    fake_key(&conn, root, XK_ESCAPE, true);
+    fake_key(&conn, root, XK_ESCAPE, false);
+    wait_root(
+        sx + 30,
+        sy + 1,
+        None,
+        Some(bgr(testskin::MENU_BORDER2)),
+        "Untermenü zu",
+    );
+    wait_root(mx, my, Some(border), None, "Menü noch offen");
+    fake_key(&conn, root, XK_ESCAPE, true);
+    fake_key(&conn, root, XK_ESCAPE, false);
+    wait_root(mx, my, None, Some(border), "Menü zu");
+    // erneut öffnen, „Ausgewählte entfernen“ (Eintrag 8: y 97…116); vorher die Maus
+    // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
+    std::thread::sleep(Duration::from_millis(300));
+    fake(&conn, root, "move", mx + 1, my);
+    fake(&conn, root, "move", mx, my);
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    wait_root(mx, my, Some(border), None, "Kontextmenü 2");
+    fake(&conn, root, "move", mx + 40, my + 107);
+    fake(&conn, root, "down", mx + 40, my + 107);
+    fake(&conn, root, "up", mx + 40, my + 107);
+    wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
+    // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
+    fake(&conn, root, "move", wx + 70, wy + 41);
+    fake(&conn, root, "down", wx + 70, wy + 41);
+    fake(&conn, root, "up", wx + 70, wy + 41);
+    wait_root(wx + 60, wy + 48, Some(border), None, "Hauptmenü");
+    // Klick daneben (freie Fläche des Fensters) schließt es
+    fake(&conn, root, "move", wx + 5, wy + 20);
+    fake(&conn, root, "down", wx + 5, wy + 20);
+    fake(&conn, root, "up", wx + 5, wy + 20);
+    wait_root(wx + 60, wy + 48, None, Some(border), "Hauptmenü zu");
+    // Tastenkürzel: zweimal − (Lautstärke 1,0 → 0,96), Strg+→ (nächster Titel)
+    for _ in 0..2 {
+        fake_key(&conn, root, XK_MINUS, true);
+        fake_key(&conn, root, XK_MINUS, false);
+    }
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_RIGHT, true);
+    fake_key(&conn, root, XK_RIGHT, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "jamplayer vorzeitig beendet:\n{}",
+        stderr()
+    );
+    // Beenden über den Knopf; Sitzung prüfen
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!((st.volume - 0.96).abs() < 1e-4, "Lautstärke {}", st.volume);
+    let json = st.to_json();
+    assert!(!json.contains("lieder/3.wav"), "3.wav entfernt: {json}");
+    assert!(json.contains("lieder/4.wav"));
+    let compact: String = json.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(
+        compact.contains("\"current\":{\"playlist\":0,\"entry\":1}"),
+        "zweiter Titel nicht aktuell: {json}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

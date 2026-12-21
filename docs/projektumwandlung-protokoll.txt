@@ -3625,3 +3625,58 @@ Tests (+12, Workspace 547): make ci grün (inkl. test-gui mit neuer Klickfolge, 
   - Playlist-Bedienung nach skin-list-controls §3.7; make ci grün (547 Tests); Bildvergleiche
     unverändert. Hinweis des Agenten: Xvfb-Zombies im Container (gelegentlich „Connection
     refused“); siehe BUGS/Protokoll des Agenten.
+
+2026-12-21 Implementierungs-Team: U3 „Menüs und Tastatur“ (Branch t03-u3 ab 2c0363c)
+Grundlage: docs/spec/ui-menus.md v0.1, skin-text.md (Textmaß), Katalog (`PopupMenu`).
+Engine (jam-skin-engine):
+  - Neues Modul menu: MenuItem (Text, Kürzel, Haken/Radio, verfügbar, fett, Symbol,
+    Untermenü, Trennlinie), MenuLook, layout/render, Lage (place, below_button,
+    place_submenu), MenuStack (offene Menüs, Maus, Tasten, Untermenü nach 400 ms, Escape).
+  - Maße nach §2: Rahmen 1+1 px, Zeile = Höhe von `Texture` (20), Trennlinie = Höhe von
+    `TextureSeparator` (5), Randspalte = Breite von `TextureGutter` (25), Text bei 31, Symbol
+    bei (+4, +2), Kürzel mit letztem Tintenpixel bei Breite − 12, Pfeil bei Breite − 17…−15.
+  - Breitenregel 31 + max(t + 26, t + 23 + k + 12), mindestens 118 (Rückfrage 160): trifft
+    222/176/148/118 mit den Texten aus §5 (gemessen mit dem eigenen Textmaß, Test).
+  - Form: Gruppe `menu` des Schemas (Font/FontDisabled/FontSelected, ColorBorder1/2,
+    Texture, TextureGutter, TextureSeparator, Glyphs) → Form::menu_look; ohne Gruppe
+    Vorgabe (Rückfrage 161). PointerResponse::menu (MenuRequest): Rechtsklick in die
+    Playlist, Knopf mit `PopupMenu` (Rückfrage 164). Form::key_playlist_ui.
+Fenster (jam-render):
+  - WindowContent::popups/render_popup/popup_pointer/popups_dismissed; Menüs als eigene
+    randlose Fenster (X11 override_redirect + POPUP_MENU; Wayland gewöhnliche Fenster,
+    Rückfrage 165); Tasten aus allen eigenen Fenstern an den Inhalt; Fokusverlust 200 ms
+    schließt die Menüs.
+  - Key um ←, →, Leertaste, Einfg, F4 erweitert; KeyModifiers::alt; Reaction::on_top
+    (Immer im Vordergrund) und Reaction::resize (Skinwechsel: Größe, Titel, Grenzen neu).
+Desktop (jam-desktop): Modul chooser: Portal FileChooser über zbus, sonst zenity/kdialog,
+  sonst Meldung (Rückfrage 166).
+App (jamplayer):
+  - menus.rs: Kontextmenü der Playlist, Hauptmenü (Über, Öffnen, Skins ▸ mit Wechsel zur
+    Laufzeit, Immer im Vordergrund, Beenden), Playlist-Liste, `pmAdd`/`pmSorting`;
+    Befehle (Entfernen, Doppelte/Nicht vorhandene, Sortieren, Dateiordner via xdg-open,
+    Dateiauswahl im Thread).
+  - Tastenkürzel (Rückfrage 167): Leertaste, Strg+→/←, →/← (5 s), +/− (2 %), Einfg,
+    Strg+Einfg, Alt+O; bei offenem Menü bedienen Pfeile/Eingabe das Menü.
+  - shown_playlist: jetzt die aktive Playlist, sonst die des laufenden Titels (Playlist-Liste).
+  - skinwin::run liefert den (ggf. gewechselten) Skin zum Speichern zurück.
+  - testskin: Gruppe `menu` (eigene Farben/Bilder), Knopf `MenuBtn` (60, 34) mit pmMainMenu.
+  - deb: Recommends xdg-desktop-portal, xdg-utils; Suggests zenity | kdialog. PLAN §3 ergänzt
+    (keine neue Crate-Abhängigkeit).
+Tests:
+  - jam-skin-engine tests/ui_menus.rs (10): Testfälle 1–4, Knöpfe mit PopupMenu, Vorgabe ohne
+    Gruppe, Breiten der vier Belege, Maus-/Tastaturbedienung, Bildschirmrand; menu (2).
+  - jam-desktop chooser (2); jamplayer skinwin (3): Kontextmenü (Lage, Untermenü, Escape,
+    Klick außerhalb, Entfernen, Sortieren, Doppelte/Nicht vorhandene), Hauptmenü (Lage unter
+    dem Knopf, Vordergrund, Skinwechsel), Tastenkürzel.
+  - gui.rs menus_open_choose_and_shortcuts (Xvfb, XTEST): Rechtsklick → Menü an der Maus,
+    Bildvergleich pixelgleich mit dem selbst gezeichneten Menü des Testskins, Untermenü nach
+    Verweilen, zweimal Escape, Eintrag wirkt, Hauptmenü am MenuBtn, Klick daneben schließt,
+    − und Strg+→ (gespeicherte Sitzung: Lautstärke 0,96, zweiter Titel aktuell).
+Angepasste Tests: skinwin frame_matches_skin_render prüft das Grau jetzt bei (5, 40) statt
+  (60, 40) (dort liegt jetzt der neue Knopf `MenuBtn` des Testskins).
+Beobachtung Xvfb: Nach dem Schließen eines Menüs unter der Maus meldet X die erste Bewegung
+  im Hauptfenster mit der alten Lage; der GUI-Test bewegt die Maus deshalb vor dem nächsten
+  Rechtsklick zweimal. Mit echter Maus ohne Bedeutung.
+Rückfragen: 160–167.
+Tests (+18, Workspace 565): make ci grün (inkl. test-gui, test-wayland, test-desktop), make
+  dist grün (Version 0.2.0).

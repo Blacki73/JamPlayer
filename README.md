@@ -78,6 +78,16 @@ jamplayer --help
   Strg+A, Entf entfernt die Auswahl. Einträge lassen sich per Ziehen umsortieren (auch
   mehrere). Mausrad und Bildlaufleiste blättern zeilenweise. Entfernen und Reihenfolge
   landen beim Beenden in der Sitzung.
+- **Menüs:** Rechtsklick in die Playlist öffnet das Kontextmenü (Abspielen, Hinzufügen ▸
+  Dateien/Ordner, Dateiordner öffnen, Ausgewählte/Doppelte/Nicht vorhandene entfernen,
+  Sortieren ▸). Ein Menüknopf des Skins öffnet das Hauptmenü (Über, Dateien öffnen, Ordner
+  öffnen, Skins ▸ mit Wechsel zur Laufzeit, Immer im Vordergrund, Beenden) bzw. die Liste der
+  Playlists. Aussehen aus dem Skin (Gruppe `menu`), sonst hellgrau. Bedienung mit Maus,
+  ↑/↓/←/→, Eingabe und Escape. Die Dateiauswahl nutzt das XDG Desktop Portal, sonst `zenity`
+  oder `kdialog`.
+- **Tastenkürzel** (Fenster mit Fokus): Leertaste Abspielen/Pause, Strg+→/← nächster/
+  vorheriger Titel, →/← 5 s spulen, +/− Lautstärke (2 %), Einfg Dateien hinzufügen,
+  Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, Entf entfernen, Eingabe abspielen.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (Meldung auf stderr).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
@@ -100,10 +110,11 @@ jamplayer --help
 
 - Visualisierung, Spektrum, Wellenform und Equalizer-Anzeige fehlen noch.
 - Laufschrift: Bewegung nur angenähert.
-- Playlist: keine Registerkarten, keine Schnellsuche; Rechtsklick wählt nur aus (Menü folgt).
-  Beim Ziehen zum Umsortieren gibt es noch keine Einfügemarke.
+- Playlist: keine Registerkarten, keine Schnellsuche. Beim Ziehen zum Umsortieren gibt es
+  noch keine Einfügemarke.
+- Menüs: Dateiinfo (F4) fehlt noch; unter Wayland bestimmt der Compositor die Lage der Menüs
+  (winit kennt dort keine Popups).
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
-- Menüs und Kontextmenüs fehlen.
 - Die Bibliothek ist leer.
 
 ### Geprüfte Skins

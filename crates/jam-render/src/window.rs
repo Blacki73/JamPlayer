@@ -25,7 +25,16 @@
 //!   Ohne diese Verbindung gilt die vom Inhalt gemeldete Strecke ([`Reaction::move_by`]); wo
 //!   die Fensterlage nicht abfragbar ist (Wayland), übernimmt die Fensterverwaltung das Ziehen
 //!   (`Window::drag_window` beim Druck).
+//! - Menüs (U3, `ui-menus.md`): Der Inhalt meldet über [`WindowContent::popups`] die offenen
+//!   Menüs als eigene randlose Fenster (Lage in Bildschirmkoordinaten). Unter X11 sind sie
+//!   `override_redirect` mit Fenstertyp `_NET_WM_WINDOW_TYPE_POPUP_MENU` (die Fensterverwaltung
+//!   setzt sie nicht um und gibt ihnen keinen Fokus); winit 0.30 kennt kein `xdg_popup`, unter
+//!   Wayland sind es daher gewöhnliche randlose Fenster, deren Lage die Fensterverwaltung
+//!   bestimmt (Rückfrage 165). Tasten gehen immer an den Inhalt, egal welches Fenster sie
+//!   meldet. Verliert das Programm den Fokus ganz (keins seiner Fenster hat ihn 200 ms lang),
+//!   gehen die Menüs zu ([`WindowContent::popups_dismissed`]).
 
+use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -34,7 +43,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Window, WindowId};
+use winit::window::{Window, WindowId, WindowLevel};
 
 use crate::Surface;
 
@@ -88,6 +97,16 @@ pub enum Key {
     Enter,
     /// Entf
     Delete,
+    /// ← (U3)
+    Left,
+    /// → (U3)
+    Right,
+    /// Leertaste (U3)
+    Space,
+    /// Einfg (U3)
+    Insert,
+    /// F4 (U3)
+    F4,
     /// Zeichen (z. B. `a` für Strg+A), klein geschrieben
     Char(char),
 }
@@ -99,6 +118,8 @@ pub struct KeyModifiers {
     pub shift: bool,
     /// Strg
     pub ctrl: bool,
+    /// Alt (U3)
+    pub alt: bool,
 }
 
 /// Antwort des Inhalts auf ein Mausereignis.
@@ -116,6 +137,33 @@ pub struct Reaction {
     pub minimize: bool,
     /// Fenster nach vorn holen (z. B. zweiter Programmaufruf, MPRIS `Raise`).
     pub raise: bool,
+    /// Immer im Vordergrund ein/aus (U3).
+    pub on_top: Option<bool>,
+    /// Neue Fenstergröße; Titel, Mindest- und Höchstgröße werden neu vom Inhalt übernommen
+    /// (Skinwechsel, U3).
+    pub resize: Option<(u32, u32)>,
+}
+
+/// Ein Menüfenster (U3): Lage (Bildschirm), Größe und ein Zähler, der sich bei jeder Änderung
+/// des Bildes erhöht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PopupSpec {
+    /// linke obere Ecke (Bildschirm)
+    pub pos: (i32, i32),
+    /// Größe
+    pub size: (u32, u32),
+    /// Bildzähler
+    pub generation: u64,
+}
+
+/// Umgebung für Menüfenster: Lage des Hauptfensters (Inhalt oben links, Bildschirm) und der
+/// Bildschirm (x, y, b, h), auf dem es liegt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PopupEnv {
+    /// Ursprung des Hauptfensters
+    pub origin: (i32, i32),
+    /// Bildschirm
+    pub screen: (i32, i32, u32, u32),
 }
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
@@ -165,6 +213,23 @@ pub trait WindowContent {
     fn focus_changed(&mut self, _focused: bool) -> Reaction {
         Reaction::default()
     }
+    /// Offene Menüfenster (U3), das unterste zuerst; nach jedem Ereignis abgefragt.
+    fn popups(&mut self, _env: &PopupEnv) -> Vec<PopupSpec> {
+        Vec::new()
+    }
+    /// Bild von Menüfenster `i` (Größe wie in [`PopupSpec::size`]).
+    fn render_popup(&mut self, _i: usize) -> Option<Surface> {
+        None
+    }
+    /// Mausereignis in Menüfenster `i` (Koordinaten relativ zu ihm); ausgewertet wie bei
+    /// [`WindowContent::external`].
+    fn popup_pointer(&mut self, _i: usize, _event: PointerEvent) -> Reaction {
+        Reaction::default()
+    }
+    /// Das Programm hat den Fokus verloren, während Menüs offen sind: alle schließen.
+    fn popups_dismissed(&mut self) -> Reaction {
+        Reaction::default()
+    }
 }
 
 /// Taste aus winit (nur die für U2 benutzten).
@@ -179,6 +244,12 @@ fn key_of(k: &winit::keyboard::Key) -> Option<Key> {
         K::Named(N::End) => Key::End,
         K::Named(N::Enter) => Key::Enter,
         K::Named(N::Delete) => Key::Delete,
+        K::Named(N::ArrowLeft) => Key::Left,
+        K::Named(N::ArrowRight) => Key::Right,
+        K::Named(N::Space) => Key::Space,
+        K::Named(N::Insert) => Key::Insert,
+        K::Named(N::F4) => Key::F4,
+        K::Character(s) if s.as_str() == " " => Key::Space,
         K::Character(s) => {
             let mut c = s.chars();
             match (c.next(), c.next()) {
@@ -285,6 +356,18 @@ struct Open {
     last_press: Option<(Instant, (i32, i32))>,
 }
 
+/// Ein offenes Menüfenster.
+struct PopupWin {
+    window: Rc<Window>,
+    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    spec: PopupSpec,
+    cursor: (i32, i32),
+}
+
+/// Wartezeit ohne Fokus, bis Menüs schließen (Fokuswechsel zwischen eigenen Fenstern kommt als
+/// Paar Verlust/Gewinn).
+const FOCUS_GRACE: Duration = Duration::from_millis(200);
+
 /// Zeiger in Bildschirmkoordinaten über eine eigene X11-Verbindung (nur zum Verschieben).
 struct RootPointer {
     conn: x11rb::rust_connection::RustConnection,
@@ -322,9 +405,183 @@ struct App<C: WindowContent> {
     /// X11-Verbindung für den Zeiger; `None` = noch nicht versucht, `Some(None)` = keine.
     root_pointer: Option<Option<RootPointer>>,
     drag: Option<Drag>,
+    /// Offene Menüfenster (U3).
+    popups: Vec<PopupWin>,
+    /// Eigene Fenster mit Fokus.
+    focused: HashSet<WindowId>,
+    /// Zeitpunkt, seit dem keins der eigenen Fenster den Fokus hat (nach einem Verlust).
+    focus_lost: Option<Instant>,
 }
 
 impl<C: WindowContent> App<C> {
+    /// Lage des Hauptfensters und Bildschirm für die Menüs.
+    fn popup_env(&self) -> PopupEnv {
+        let Some(o) = self.open.as_ref() else {
+            return PopupEnv {
+                origin: (0, 0),
+                screen: (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE),
+            };
+        };
+        let origin = o.window.inner_position().map_or((0, 0), |p| (p.x, p.y));
+        let screen =
+            o.window
+                .current_monitor()
+                .map_or((0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE), |m| {
+                    let (p, s) = (m.position(), m.size());
+                    (p.x, p.y, s.width.max(1), s.height.max(1))
+                });
+        PopupEnv { origin, screen }
+    }
+
+    fn open_popup(el: &ActiveEventLoop, spec: PopupSpec) -> Result<PopupWin, WindowError> {
+        let mut attrs = Window::default_attributes()
+            .with_title("Menü (jamplayer)")
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_position(PhysicalPosition::new(spec.pos.0, spec.pos.1))
+            .with_inner_size(PhysicalSize::new(spec.size.0.max(1), spec.size.1.max(1)));
+        {
+            use winit::platform::x11::{WindowAttributesExtX11, WindowType};
+            attrs = attrs
+                .with_override_redirect(true)
+                .with_x11_window_type(vec![WindowType::PopupMenu]);
+        }
+        {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
+        }
+        let window = Rc::new(el.create_window(attrs).map_err(|e| err("Menüfenster", e))?);
+        let context = softbuffer::Context::new(window.clone()).map_err(|e| err("softbuffer", e))?;
+        let surface =
+            softbuffer::Surface::new(&context, window.clone()).map_err(|e| err("softbuffer", e))?;
+        window.request_redraw();
+        Ok(PopupWin {
+            window,
+            surface,
+            spec,
+            cursor: (0, 0),
+        })
+    }
+
+    /// Menüfenster an die Liste des Inhalts angleichen: schließen, neu öffnen (geänderte Lage
+    /// oder Größe), neu zeichnen (geänderter Bildzähler).
+    fn sync_popups(&mut self, el: &ActiveEventLoop) {
+        if self.open.is_none() {
+            return;
+        }
+        let env = self.popup_env();
+        let specs = self.content.popups(&env);
+        if specs.is_empty() {
+            self.focus_lost = None;
+        }
+        for (i, s) in specs.iter().enumerate() {
+            match self.popups.get_mut(i) {
+                Some(p) if p.spec.pos == s.pos && p.spec.size == s.size => {
+                    if p.spec.generation != s.generation {
+                        p.spec.generation = s.generation;
+                        p.window.request_redraw();
+                    }
+                }
+                _ => {
+                    self.popups.truncate(i);
+                    match Self::open_popup(el, *s) {
+                        Ok(p) => self.popups.push(p),
+                        Err(e) => {
+                            eprintln!("Warnung: {e}");
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        self.popups.truncate(specs.len());
+    }
+
+    fn draw_popup(&mut self, i: usize) -> Result<(), WindowError> {
+        let Some(surface) = self.content.render_popup(i) else {
+            return Ok(());
+        };
+        let Some(p) = self.popups.get_mut(i) else {
+            return Ok(());
+        };
+        let size = (surface.width(), surface.height());
+        let ws = p.window.inner_size();
+        let window = (ws.width.max(1), ws.height.max(1));
+        let (Some(nw), Some(nh)) = (NonZeroU32::new(window.0), NonZeroU32::new(window.1)) else {
+            return Ok(());
+        };
+        p.surface.resize(nw, nh).map_err(|e| err("softbuffer", e))?;
+        let mut buffer = p.surface.buffer_mut().map_err(|e| err("softbuffer", e))?;
+        buffer.copy_from_slice(&fit_frame(&surface.to_frame(), size, window));
+        buffer.present().map_err(|e| err("softbuffer", e))?;
+        Ok(())
+    }
+
+    /// Ereignis eines Menüfensters.
+    fn popup_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent) {
+        let ev = match event {
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = self.draw_popup(i) {
+                    eprintln!("Warnung: {e}");
+                }
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = (position.x.floor() as i32, position.y.floor() as i32);
+                self.popups[i].cursor = p;
+                PointerEvent::Moved(p.0, p.1)
+            }
+            WindowEvent::CursorLeft { .. } => PointerEvent::Left,
+            WindowEvent::MouseInput { state, button, .. } => {
+                let b = match button {
+                    winit::event::MouseButton::Left => PointerButton::Left,
+                    winit::event::MouseButton::Right => PointerButton::Right,
+                    winit::event::MouseButton::Middle => PointerButton::Middle,
+                    _ => return,
+                };
+                let (x, y) = self.popups[i].cursor;
+                match state {
+                    ElementState::Pressed => PointerEvent::Pressed(x, y, b),
+                    ElementState::Released => PointerEvent::Released(x, y, b),
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                self.keyboard(el, &event);
+                return;
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                self.modifiers_changed(m);
+                return;
+            }
+            _ => return,
+        };
+        let r = self.content.popup_pointer(i, ev);
+        self.simple_reaction(el, r);
+    }
+
+    /// Taste aus einem beliebigen eigenen Fenster.
+    fn keyboard(&mut self, el: &ActiveEventLoop, event: &winit::event::KeyEvent) {
+        if event.state != ElementState::Pressed {
+            return;
+        }
+        if event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
+            self.drag = None;
+            self.pointer(el, PointerEvent::Cancel);
+        } else if let Some(k) = key_of(&event.logical_key) {
+            let r = self.content.key(k);
+            self.simple_reaction(el, r);
+        }
+    }
+
+    fn modifiers_changed(&mut self, m: winit::event::Modifiers) {
+        let s = m.state();
+        self.content.modifiers(KeyModifiers {
+            shift: s.shift_key(),
+            ctrl: s.control_key(),
+            alt: s.alt_key(),
+        });
+    }
     fn open(&mut self, el: &ActiveEventLoop) -> Result<Open, WindowError> {
         let l = window_limits(
             self.content.initial_size(),
@@ -402,8 +659,37 @@ impl<C: WindowContent> App<C> {
                 o.window.set_minimized(true);
             }
         }
+        self.apply_window_changes(r);
         if r.close {
             el.exit();
+        }
+        self.sync_popups(el);
+    }
+
+    /// Vordergrund und Größe (U3).
+    fn apply_window_changes(&mut self, r: Reaction) {
+        let Some(o) = self.open.as_mut() else {
+            return;
+        };
+        if let Some(top) = r.on_top {
+            o.window.set_window_level(if top {
+                WindowLevel::AlwaysOnTop
+            } else {
+                WindowLevel::Normal
+            });
+        }
+        if let Some(size) = r.resize {
+            let l = window_limits(size, self.content.min_size(), self.content.max_size());
+            o.window.set_title(&self.content.title());
+            o.window
+                .set_min_inner_size(Some(PhysicalSize::new(l.min.0, l.min.1)));
+            o.window
+                .set_max_inner_size(l.max.map(|m| PhysicalSize::new(m.0, m.1)));
+            let _ = o
+                .window
+                .request_inner_size(PhysicalSize::new(l.inner.0, l.inner.1));
+            o.frame = None;
+            o.window.request_redraw();
         }
     }
 
@@ -452,9 +738,11 @@ impl<C: WindowContent> App<C> {
             o.frame = None;
             o.window.request_redraw();
         }
+        self.apply_window_changes(r);
         if r.close {
             el.exit();
         }
+        self.sync_popups(el);
     }
 
     fn draw(&mut self) -> Result<(), WindowError> {
@@ -509,8 +797,24 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
     /// Takt (Testversion T2): nach Ablauf `tick`; bei Änderung den Rahmen verwerfen und neu
     /// zeichnen. Ohne Takt wartet die Schleife nur auf Ereignisse.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // Fokus ganz verloren, während Menüs offen sind: schließen (U3)
+        let mut focus_wake = None;
+        if let Some(t) = self.focus_lost {
+            if !self.focused.is_empty() || self.popups.is_empty() {
+                self.focus_lost = None;
+            } else if t.elapsed() >= FOCUS_GRACE {
+                self.focus_lost = None;
+                let r = self.content.popups_dismissed();
+                self.simple_reaction(el, r);
+            } else {
+                focus_wake = Some(t + FOCUS_GRACE);
+            }
+        }
         let Some(interval) = self.content.tick_interval() else {
-            el.set_control_flow(ControlFlow::Wait);
+            el.set_control_flow(match focus_wake {
+                Some(t) => ControlFlow::WaitUntil(t),
+                None => ControlFlow::Wait,
+            });
             return;
         };
         let now = Instant::now();
@@ -535,9 +839,15 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 el.exit();
                 return;
             }
+            self.apply_window_changes(r);
+            self.sync_popups(el);
             self.next_tick = Some(now + interval);
         }
-        if let Some(t) = self.next_tick {
+        let wake = match (self.next_tick, focus_wake) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(t) = wake {
             el.set_control_flow(ControlFlow::WaitUntil(t));
         }
     }
@@ -558,7 +868,23 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let WindowEvent::Focused(f) = event {
+            if f {
+                self.focused.insert(id);
+                self.focus_lost = None;
+            } else if self.focused.remove(&id) && self.focused.is_empty() {
+                self.focus_lost = Some(Instant::now());
+            }
+        }
+        if let Some(i) = self.popups.iter().position(|p| p.window.id() == id) {
+            self.popup_event(el, i, event);
+            return;
+        }
+        if self.open.as_ref().is_some_and(|o| o.window.id() != id) {
+            // geschlossenes Menüfenster (Ereignisse nach dem Schließen)
+            return;
+        }
         match event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
             WindowEvent::Resized(_) => {
@@ -581,33 +907,12 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                     o.window.request_redraw();
                 }
             }
-            WindowEvent::ModifiersChanged(m) => {
-                let s = m.state();
-                self.content.modifiers(KeyModifiers {
-                    shift: s.shift_key(),
-                    ctrl: s.control_key(),
-                });
-            }
+            WindowEvent::ModifiersChanged(m) => self.modifiers_changed(m),
             WindowEvent::Focused(f) => {
                 let r = self.content.focus_changed(f);
                 self.simple_reaction(el, r);
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && key_of(&event.logical_key).is_some() =>
-            {
-                if let Some(k) = key_of(&event.logical_key) {
-                    let r = self.content.key(k);
-                    self.simple_reaction(el, r);
-                }
-            }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed
-                    && event.logical_key
-                        == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =>
-            {
-                self.drag = None;
-                self.pointer(el, PointerEvent::Cancel);
-            }
+            WindowEvent::KeyboardInput { event, .. } => self.keyboard(el, &event),
             WindowEvent::MouseInput { state, button, .. } => {
                 let b = match button {
                     winit::event::MouseButton::Left => PointerButton::Left,
@@ -675,6 +980,9 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         error: None,
         root_pointer: None,
         drag: None,
+        popups: Vec::new(),
+        focused: HashSet::new(),
+        focus_lost: None,
     };
     event_loop
         .run_app(&mut app)

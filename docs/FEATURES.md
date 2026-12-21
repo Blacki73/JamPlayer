@@ -31,7 +31,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 |---|---|---|
 | Mehrere Playlists (anlegen, umbenennen, duplizieren, verschieben), Sperren, Sortieren (natürlich), Mischen, Duplikate/fehlende entfernen | 3 | ☑ (Modell) |
 | Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ◐ (Vorgabevorlagen 2-zeilig, Gruppen nach Ordner, Zuklappen; eigene Vorlagen fehlen) |
-| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2; Schnellsuche, Registerkarten, Kontextmenü fehlen) |
+| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2, Kontextmenü 0.3-U3; Schnellsuche, Registerkarten fehlen) |
 | Suche (in einer und über alle Playlists) | 3 | ☑ |
 | Warteschlange (mit „nach Warteschlange anhalten“), Lesezeichen, „nach diesem Titel anhalten“ | 3 | ☑ |
 | Wiedergabemodi: Wiederholen (aus/Titel/Playlist), Zufall in Runden, Zurück über Verlauf | 3 | ☑ |
@@ -54,8 +54,9 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Skin-Engine: alle Elementklassen, Provider, Bindings, Skripte | 5 | ☐ |
 | Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
 | Visualisierungen | 5 | ☐ |
-| Andocken/Transformer-Skins, Mini-Player, Tray, Kontextmenüs | 6 | ☐ |
-| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; Hotkeys fehlen) |
+| Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo, weitere Befehle, Bildlauf langer Menüs fehlen) |
+| Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ☐ |
+| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3; globale Hotkeys fehlen) |
 | Eine Instanz (weiterer Aufruf übergibt Dateien), Fensterbild, Desktop-Kennung | 6 | ☑ (0.3-U1; `--new-instance`) |
 | Mehrsprachigkeit | 6 | ☐ |
 | Skin-/Theme-Editor (Struktur, Inspektor, Ressourcen, Texturen, Skripte, Export ACS5) | 12 | ☐ |

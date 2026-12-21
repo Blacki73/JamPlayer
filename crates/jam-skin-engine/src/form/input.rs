@@ -8,7 +8,7 @@
 
 use jam_render::Rect;
 
-use super::{is_button_class, Form, ListKey, Modifiers, MouseButton, Node, NodeKind};
+use super::{is_button_class, Form, ListKey, MenuRequest, Modifiers, MouseButton, Node, NodeKind};
 
 /// Mauszustand eines Knopfs: Index des Einzelbilds in der Gruppe (`ui-behaviour.md` §2.2,
 /// `skin-data-providers.md` §5).
@@ -45,6 +45,8 @@ pub struct PointerResponse {
     /// Eine Aktion bzw. ein Schieberwert wurde an die Aktions-Schnittstelle gegeben; der
     /// Player sollte seinen Zustand neu übernehmen.
     pub acted: bool,
+    /// Ein Menü soll aufgehen (`ui-menus.md`, U3): Rechtsklick in die Playlist, Menüknopf.
+    pub menu: Option<MenuRequest>,
 }
 
 /// Laufender Druck der linken Taste (die Maus ist eingefangen).
@@ -366,13 +368,23 @@ impl Form {
     fn pointer_down_inner(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
         let mut r = PointerResponse::default();
         if button == MouseButton::Right && self.input.press == Press::None {
-            // Rechtsklick in die Playlist wählt (§3.7; Menü in U3)
+            // Rechtsklick in die Playlist wählt (§3.7) und öffnet das Kontextmenü an der
+            // Maus (U3); Rechtsklick auf einen Knopf mit Aktion und `PopupMenu` öffnet dessen
+            // Menü (Rückfrage 164)
             if let Some(t) = self.hit_test(x, y) {
                 let m = self.input.modifiers;
                 if let Some(f) = self.target_form_mut(&t.forms) {
                     if f.is_playlist(t.node) && f.nodes[t.node].available {
                         r.redraw = f.playlist_press(t.node, x, y, button, m).changed;
+                        r.menu = Some(MenuRequest::PlaylistContext(x, y));
                         return r;
+                    }
+                    let n = &f.nodes[t.node];
+                    if is_button(n) && n.available && f.has_action_binding(t.node) {
+                        if let Some(req) = f.button_menu(t.node) {
+                            r.menu = Some(req);
+                            return r;
+                        }
                     }
                 }
             }
@@ -508,7 +520,19 @@ impl Form {
                 if over {
                     self.set_look(&t, MouseLook::Hover);
                     if let Some(f) = self.target_form_mut(&t.forms) {
-                        r.acted = f.press_action(t.node);
+                        // Knopf mit `PopupMenu` ohne Aktion: Menü unter dem Knopf (U3)
+                        match f.button_menu(t.node) {
+                            Some(req) if !f.has_action_binding(t.node) => {
+                                r.menu = Some(req);
+                                if let Some(name) = f.nodes[t.node].name.clone() {
+                                    if let Err(e) = f.run_element_event(&name, "Click", Vec::new())
+                                    {
+                                        f.report_runtime(e);
+                                    }
+                                }
+                            }
+                            _ => r.acted = f.press_action(t.node),
+                        }
                     }
                 } else {
                     self.set_look(&t, MouseLook::Normal);
