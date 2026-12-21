@@ -92,6 +92,14 @@ jamplayer --help
   unabhängig von der Lautstärke) mit 25 Bildern/s: Säulen fallen nach, Spitzenmarken sinken
   beschleunigt; gestoppt ist die Anzeige leer und braucht keine Rechenzeit.
   `EqualizerDisplay` zeigt die Equalizer-Kurve und die Vorverstärkung.
+- **Equalizer-Fenster:** Hat der Skin ein Formular `EqualizerFrame`, öffnet und schließt es
+  der Equalizer-Knopf des Skins oder „Equalizer“ im Hauptmenü; es erscheint als eigenes
+  Fenster unter dem Hauptfenster. Die Schieber stellen die Bänder (±15 dB, 0,1-dB-Schritte),
+  die Vorverstärkung und die Balance ein und wirken sofort; der Schalter des Skins schaltet
+  den Equalizer ein/aus. Voreinstellungen (Flat, Rock, Pop, Jazz, Klassik, Bass, Höhen,
+  Stimme) und „Zurücksetzen“ stehen im Menü am Voreinstellungsknopf des Skins, sonst im
+  Hauptmenü unter „Equalizer-Einstellungen ▸“. Werte, Ein/Aus, Balance und ob das Fenster
+  offen ist, bleiben in der Sitzung.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.

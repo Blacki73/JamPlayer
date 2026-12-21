@@ -33,6 +33,11 @@
 //!   bestimmt (Rückfrage 165). Tasten gehen immer an den Inhalt, egal welches Fenster sie
 //!   meldet. Verliert das Programm den Fokus ganz (keins seiner Fenster hat ihn 200 ms lang),
 //!   gehen die Menüs zu ([`WindowContent::popups_dismissed`]).
+//! - Weitere Fenster (U5, z. B. Equalizer des Skins): Der Inhalt meldet sie über
+//!   [`WindowContent::extra_windows`] mit festem Schlüssel; es sind gewöhnliche randlose,
+//!   durchsichtige Fenster. Die Wunschlage gilt nur beim Öffnen (unter Wayland bestimmt sie die
+//!   Fensterverwaltung); danach verschiebt der Benutzer sie wie das Hauptfenster. Ihr Bild
+//!   wird neu gezeichnet, wenn sich der Bildzähler ändert.
 
 use std::collections::HashSet;
 use std::num::NonZeroU32;
@@ -166,6 +171,21 @@ pub struct PopupEnv {
     pub screen: (i32, i32, u32, u32),
 }
 
+/// Ein weiteres eigenes Fenster (U5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtraSpec {
+    /// fester Schlüssel (bleibt, solange das Fenster offen ist)
+    pub key: u64,
+    /// Titel
+    pub title: String,
+    /// Größe
+    pub size: (u32, u32),
+    /// Wunschlage (Bildschirm) beim Öffnen
+    pub pos: Option<(i32, i32)>,
+    /// Bildzähler
+    pub generation: u64,
+}
+
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
 pub trait WindowContent {
     /// Fenstertitel (für Fensterverwaltung und Taskleiste; das Fenster ist randlos).
@@ -230,6 +250,26 @@ pub trait WindowContent {
     fn popups_dismissed(&mut self) -> Reaction {
         Reaction::default()
     }
+    /// Weitere offene Fenster (U5); nach jedem Ereignis abgefragt.
+    fn extra_windows(&mut self, _env: &PopupEnv) -> Vec<ExtraSpec> {
+        Vec::new()
+    }
+    /// Bild des weiteren Fensters `key` in der Größe `size`.
+    fn render_extra(&mut self, _key: u64, _size: (u32, u32)) -> Option<Surface> {
+        None
+    }
+    /// Mausereignis im weiteren Fenster `key` (Koordinaten relativ zu ihm). `start_drag` und
+    /// `move_by` verschieben dieses Fenster, `redraw` das Hauptfenster, `close` beendet.
+    fn extra_pointer(&mut self, _key: u64, _event: PointerEvent) -> Reaction {
+        Reaction::default()
+    }
+    /// Die Fensterverwaltung will das weitere Fenster `key` schließen.
+    fn extra_closed(&mut self, _key: u64) -> Reaction {
+        Reaction::default()
+    }
+    /// Lage (Inhalt oben links, Bildschirm) des weiteren Fensters `key` (nach dem Öffnen und
+    /// Verschieben, soweit abfragbar).
+    fn extra_moved(&mut self, _key: u64, _pos: (i32, i32)) {}
 }
 
 /// Taste aus winit (nur die für U2 benutzten).
@@ -390,10 +430,21 @@ impl RootPointer {
     }
 }
 
-/// Laufendes Verschieben: Fensterlage und Zeiger (Bildschirm) beim Druck.
+/// Laufendes Verschieben: Fensterlage und Zeiger (Bildschirm) beim Druck; `target` = weiteres
+/// Fenster (Schlüssel), sonst das Hauptfenster.
 struct Drag {
     window: (i32, i32),
     pointer: (i32, i32),
+    target: Option<u64>,
+}
+
+/// Ein offenes weiteres Fenster (U5).
+struct ExtraWin {
+    window: Rc<Window>,
+    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    spec: ExtraSpec,
+    cursor: (i32, i32),
+    last_press: Option<(Instant, (i32, i32))>,
 }
 
 struct App<C: WindowContent> {
@@ -411,6 +462,8 @@ struct App<C: WindowContent> {
     focused: HashSet<WindowId>,
     /// Zeitpunkt, seit dem keins der eigenen Fenster den Fokus hat (nach einem Verlust).
     focus_lost: Option<Instant>,
+    /// Weitere Fenster (U5).
+    extras: Vec<ExtraWin>,
 }
 
 impl<C: WindowContent> App<C> {
@@ -630,7 +683,7 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Verschieben unter X11: Fenster auf Lage beim Druck + Zeigerstrecke seit dem Druck.
-    fn follow_pointer(o: &Open, drag: Option<&Drag>, rp: Option<&Option<RootPointer>>) {
+    fn follow_pointer(w: &Window, drag: Option<&Drag>, rp: Option<&Option<RootPointer>>) {
         let Some(d) = drag else {
             return;
         };
@@ -638,10 +691,251 @@ impl<C: WindowContent> App<C> {
             return;
         };
         let (wx, wy) = (d.window.0 + x - d.pointer.0, d.window.1 + y - d.pointer.1);
-        o.window.set_outer_position(PhysicalPosition::new(wx, wy));
+        w.set_outer_position(PhysicalPosition::new(wx, wy));
         // winit sendet das Verschieben erst beim nächsten Leeren der Verbindung; die Abfrage
         // danach leert sie.
-        let _ = o.window.outer_position();
+        let _ = w.outer_position();
+    }
+
+    /// Fenster, das gerade verschoben wird.
+    fn dragged_window(&self) -> Option<Rc<Window>> {
+        let d = self.drag.as_ref()?;
+        match d.target {
+            None => self.open.as_ref().map(|o| o.window.clone()),
+            Some(k) => self
+                .extras
+                .iter()
+                .find(|e| e.spec.key == k)
+                .map(|e| e.window.clone()),
+        }
+    }
+
+    fn open_extra(el: &ActiveEventLoop, spec: &ExtraSpec) -> Result<ExtraWin, WindowError> {
+        let mut attrs = Window::default_attributes()
+            .with_title(spec.title.clone())
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_resizable(false)
+            .with_inner_size(PhysicalSize::new(spec.size.0.max(1), spec.size.1.max(1)));
+        if let Some((x, y)) = spec.pos {
+            attrs = attrs.with_position(PhysicalPosition::new(x, y));
+        }
+        {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
+        }
+        let window = Rc::new(
+            el.create_window(attrs)
+                .map_err(|e| err("weiteres Fenster", e))?,
+        );
+        let context = softbuffer::Context::new(window.clone()).map_err(|e| err("softbuffer", e))?;
+        let surface =
+            softbuffer::Surface::new(&context, window.clone()).map_err(|e| err("softbuffer", e))?;
+        window.request_redraw();
+        Ok(ExtraWin {
+            window,
+            surface,
+            spec: spec.clone(),
+            cursor: (0, 0),
+            last_press: None,
+        })
+    }
+
+    /// Weitere Fenster an die Liste des Inhalts angleichen: öffnen, schließen, Größe und Bild.
+    fn sync_extras(&mut self, el: &ActiveEventLoop) {
+        if self.open.is_none() {
+            return;
+        }
+        let env = self.popup_env();
+        let specs = self.content.extra_windows(&env);
+        self.extras
+            .retain(|e| specs.iter().any(|s| s.key == e.spec.key));
+        if self
+            .drag
+            .as_ref()
+            .and_then(|d| d.target)
+            .is_some_and(|k| !self.extras.iter().any(|e| e.spec.key == k))
+        {
+            self.drag = None;
+        }
+        for s in specs {
+            match self.extras.iter_mut().find(|e| e.spec.key == s.key) {
+                Some(e) => {
+                    if e.spec.size != s.size {
+                        let _ = e.window.request_inner_size(PhysicalSize::new(
+                            s.size.0.max(1),
+                            s.size.1.max(1),
+                        ));
+                        e.window.request_redraw();
+                    }
+                    if e.spec.generation != s.generation {
+                        e.window.request_redraw();
+                    }
+                    if e.spec.title != s.title {
+                        e.window.set_title(&s.title);
+                    }
+                    e.spec = s;
+                }
+                None => match Self::open_extra(el, &s) {
+                    Ok(e) => {
+                        if let Ok(p) = e.window.inner_position() {
+                            self.content.extra_moved(s.key, (p.x, p.y));
+                        }
+                        self.extras.push(e);
+                    }
+                    Err(e) => eprintln!("Warnung: {e}"),
+                },
+            }
+        }
+    }
+
+    fn draw_extra(&mut self, i: usize) -> Result<(), WindowError> {
+        let key = self.extras[i].spec.key;
+        let ws = self.extras[i].window.inner_size();
+        let window = (ws.width.max(1), ws.height.max(1));
+        let Some(surface) = self.content.render_extra(key, window) else {
+            return Ok(());
+        };
+        let e = &mut self.extras[i];
+        let size = (surface.width(), surface.height());
+        let (Some(nw), Some(nh)) = (NonZeroU32::new(window.0), NonZeroU32::new(window.1)) else {
+            return Ok(());
+        };
+        e.surface.resize(nw, nh).map_err(|e| err("softbuffer", e))?;
+        let mut buffer = e.surface.buffer_mut().map_err(|e| err("softbuffer", e))?;
+        buffer.copy_from_slice(&fit_frame(&surface.to_frame(), size, window));
+        buffer.present().map_err(|e| err("softbuffer", e))?;
+        Ok(())
+    }
+
+    /// Ereignis eines weiteren Fensters.
+    fn extra_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent) {
+        let key = self.extras[i].spec.key;
+        let ev = match event {
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = self.draw_extra(i) {
+                    eprintln!("Warnung: {e}");
+                }
+                return;
+            }
+            WindowEvent::CloseRequested => {
+                let r = self.content.extra_closed(key);
+                self.simple_reaction(el, r);
+                return;
+            }
+            WindowEvent::Moved(_) => {
+                if let Ok(p) = self.extras[i].window.inner_position() {
+                    self.content.extra_moved(key, (p.x, p.y));
+                }
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = (position.x.floor() as i32, position.y.floor() as i32);
+                self.extras[i].cursor = p;
+                PointerEvent::Moved(p.0, p.1)
+            }
+            WindowEvent::CursorLeft { .. } => PointerEvent::Left,
+            WindowEvent::MouseInput { state, button, .. } => {
+                let b = match button {
+                    winit::event::MouseButton::Left => PointerButton::Left,
+                    winit::event::MouseButton::Right => PointerButton::Right,
+                    winit::event::MouseButton::Middle => PointerButton::Middle,
+                    _ => return,
+                };
+                let (x, y) = self.extras[i].cursor;
+                let ev = match state {
+                    ElementState::Pressed => PointerEvent::Pressed(x, y, b),
+                    ElementState::Released => PointerEvent::Released(x, y, b),
+                };
+                self.extra_pointer(el, key, ev);
+                if let (ElementState::Pressed, PointerButton::Left) = (state, b) {
+                    let now = Instant::now();
+                    let Some(e) = self.extras.iter_mut().find(|e| e.spec.key == key) else {
+                        return;
+                    };
+                    let double = e.last_press.is_some_and(|(t, (px, py))| {
+                        now.duration_since(t) <= Duration::from_millis(500)
+                            && (px - x).abs() <= 4
+                            && (py - y).abs() <= 4
+                    });
+                    e.last_press = (!double).then_some((now, (x, y)));
+                    if double {
+                        self.extra_pointer(el, key, PointerEvent::DoubleClicked(x, y));
+                    }
+                }
+                return;
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+                    MouseScrollDelta::PixelDelta(p) => p.y / 120.0,
+                };
+                if notches == 0.0 {
+                    return;
+                }
+                let (x, y) = self.extras[i].cursor;
+                PointerEvent::Wheel(x, y, notches)
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                self.keyboard(el, &event);
+                return;
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                self.modifiers_changed(m);
+                return;
+            }
+            _ => return,
+        };
+        self.extra_pointer(el, key, ev);
+    }
+
+    /// Mausereignis an ein weiteres Fenster geben; Ziehen verschiebt dieses Fenster.
+    fn extra_pointer(&mut self, el: &ActiveEventLoop, key: u64, event: PointerEvent) {
+        let r = self.content.extra_pointer(key, event);
+        if matches!(event, PointerEvent::Released(..)) {
+            self.drag = None;
+        }
+        if let Some(w) = self
+            .extras
+            .iter()
+            .find(|e| e.spec.key == key)
+            .map(|e| e.window.clone())
+        {
+            if r.start_drag {
+                self.drag = None;
+                match w.outer_position() {
+                    Ok(p) => {
+                        let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
+                        if let Some(pointer) = rp.as_ref().and_then(RootPointer::position) {
+                            self.drag = Some(Drag {
+                                window: (p.x, p.y),
+                                pointer,
+                                target: Some(key),
+                            });
+                        }
+                    }
+                    Err(_) => {
+                        let _ = w.drag_window();
+                    }
+                }
+            }
+            if self.drag.is_some() {
+                if r.move_by.is_some() {
+                    Self::follow_pointer(&w, self.drag.as_ref(), self.root_pointer.as_ref());
+                }
+            } else if let Some((dx, dy)) = r.move_by {
+                if let Ok(p) = w.outer_position() {
+                    w.set_outer_position(PhysicalPosition::new(p.x + dx, p.y + dy));
+                    let _ = w.outer_position();
+                }
+            }
+        }
+        let r = Reaction {
+            start_drag: false,
+            move_by: None,
+            ..r
+        };
+        self.simple_reaction(el, r);
     }
 
     /// Antwort ohne Ziehen umsetzen: neu zeichnen, nach vorn, minimieren, schließen.
@@ -664,6 +958,7 @@ impl<C: WindowContent> App<C> {
             el.exit();
         }
         self.sync_popups(el);
+        self.sync_extras(el);
     }
 
     /// Vordergrund und Größe (U3).
@@ -711,6 +1006,7 @@ impl<C: WindowContent> App<C> {
                         self.drag = Some(Drag {
                             window: (p.x, p.y),
                             pointer,
+                            target: None,
                         });
                     }
                 }
@@ -722,7 +1018,7 @@ impl<C: WindowContent> App<C> {
         }
         if self.drag.is_some() {
             if r.move_by.is_some() {
-                Self::follow_pointer(o, self.drag.as_ref(), self.root_pointer.as_ref());
+                Self::follow_pointer(&o.window, self.drag.as_ref(), self.root_pointer.as_ref());
             }
         } else if let Some((dx, dy)) = r.move_by {
             if let Ok(p) = o.window.outer_position() {
@@ -743,6 +1039,7 @@ impl<C: WindowContent> App<C> {
             el.exit();
         }
         self.sync_popups(el);
+        self.sync_extras(el);
     }
 
     fn draw(&mut self) -> Result<(), WindowError> {
@@ -787,10 +1084,10 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         _id: winit::event::DeviceId,
         event: winit::event::DeviceEvent,
     ) {
-        if let (winit::event::DeviceEvent::MouseMotion { .. }, Some(o)) =
-            (event, self.open.as_ref())
+        if let (winit::event::DeviceEvent::MouseMotion { .. }, Some(w)) =
+            (event, self.dragged_window())
         {
-            Self::follow_pointer(o, self.drag.as_ref(), self.root_pointer.as_ref());
+            Self::follow_pointer(&w, self.drag.as_ref(), self.root_pointer.as_ref());
         }
     }
 
@@ -841,6 +1138,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
             }
             self.apply_window_changes(r);
             self.sync_popups(el);
+            self.sync_extras(el);
             self.next_tick = Some(now + interval);
         }
         let wake = match (self.next_tick, focus_wake) {
@@ -860,6 +1158,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
             Ok(o) => {
                 o.window.request_redraw();
                 self.open = Some(o);
+                self.sync_extras(el);
             }
             Err(e) => {
                 self.error = Some(e);
@@ -879,6 +1178,10 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         }
         if let Some(i) = self.popups.iter().position(|p| p.window.id() == id) {
             self.popup_event(el, i, event);
+            return;
+        }
+        if let Some(i) = self.extras.iter().position(|e| e.window.id() == id) {
+            self.extra_event(el, i, event);
             return;
         }
         if self.open.as_ref().is_some_and(|o| o.window.id() != id) {
@@ -983,6 +1286,7 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         popups: Vec::new(),
         focused: HashSet::new(),
         focus_lost: None,
+        extras: Vec::new(),
     };
     event_loop
         .run_app(&mut app)

@@ -3737,3 +3737,51 @@ Tests (+17, Workspace 582): jam-skin-engine tests/visual_u4.rs (11: Testfälle 1
 2026-12-21 Spec-Team: U4 zusammengeführt (2f085b4), Antworten 168–174
   - Spektrum- und Equalizer-Anzeige; make ci grün (582 Tests); Spektrum mit Pandemic gegen
     AIMP-Bilder geprüft (gleiche Säulen, Höhen ±2 px). BUG-015 erledigt.
+
+2026-12-21 Implementierungs-Team: U5 „Equalizer-Fenster bedienbar“ (Branch t03-u5 ab 376cf12)
+Grundlage: docs/spec/skin-data-providers.md v0.18 §12 (Bänder, Vorverstärkung, Ein/Aus,
+Balance), skin-legacy-aimp2-katalog.md (EqualizerFrame.Visible, pmEqualizer/pmEQPresets),
+skin-data-providers-katalog.md (prvEqualizer, acEqualizerSwitch, acMainDSPManagerEQ).
+Audio (jam-dsp, jam-session):
+  - DspSettings.balance (−1 … +1, serde-Vorgabe 0); balance_gains (Gegenseite linear
+    abgesenkt); DspChain wendet sie nach der Lautstärke auf die Kanäle 0/1 an (Rampe je Block).
+  - window_presets: Flat, Rock, Pop, Jazz, Klassik, Bass, Höhen, Stimme (eigene Werte).
+  - SessionState.equalizer_window (fehlt in alten Dateien; nur gespeichert, wenn offen).
+Render (jam-render window.rs):
+  - Weitere eigene Fenster: WindowContent::extra_windows/render_extra/extra_pointer/
+    extra_closed/extra_moved (ExtraSpec mit Schlüssel, Größe, Wunschlage, Bildzähler);
+    randlos, durchsichtig; Ziehen verschiebt das jeweilige Fenster (Drag mit Ziel);
+    Tasten gehen an den Inhalt; CloseRequested der Fensterverwaltung schließt nur dieses.
+Engine (jam-skin-engine):
+  - PopupMenu::Equalizer/EqPresets (pmEqualizer, pmEQPresets); Form::has_popup_menu,
+    Form::embeds_form.
+  - RestState::set_toggle: Pin zugleich Zustand und Aktion (prvEqualizer.Enabled,
+    acEqualizerSwitch.State), als Aktion immer verfügbar.
+  - PlaybackState: EqualizerValues.enabled, balance (prvBalance.Action p = (b + 1)/2),
+    equalizer_window (EqualizerFrame.Visible = 1).
+JamPlayer:
+  - eqwin.rs (neu): EqualizerFrame als eigenes Fenster unter dem Hauptfenster (Rückfrage 175),
+    gemeinsame Aktions-Schnittstelle; Schieber prvEqualizer.Band<n>/Preamp (0,1 dB) und
+    prvBalance (ganze Schritte) → Player::set_dsp sofort (Rückfrage 176); Ein/Aus über
+    acEqualizerSwitch/prvEqualizer.Enabled; Öffnen über EqualizerFrame.Visible,
+    acMainDSPManager(EQ), Hauptmenü „Equalizer“ (Haken).
+  - Menü Equalizer (Ein/Aus, Voreinstellungen, Zurücksetzen) am Skin-Knopf pmEqualizer/
+    pmEQPresets, sonst im Hauptmenü „Equalizer-Einstellungen ▸“ (Rückfrage 177).
+  - Sitzung: offenes Fenster wird gespeichert und beim Start wieder geöffnet; Werte, Ein/Aus,
+    Vorverstärkung und Balance über DspSettings.
+  - testskin: skin_with_equalizer (Knopf EqBtn, Formular EqualizerFrame mit zwei Bändern,
+    Vorverstärkung, Balance, Kurve, Schalter, Voreinstellungsknopf).
+Bildvergleich EqualizerFrame Pandemic gegen AIMP: nicht durch das Implementierungs-Team
+  möglich (spec-ref/ und fremde Skins gesperrt), Rückfrage 178.
+Rückfragen: 175–178.
+Angepasste Tests: keine (skinwin::run hat den neuen Parameter eq_window und liefert das
+  offene Fenster mit zurück).
+Tests (+7, Workspace 589): jam-dsp balance_lowers_other_side, window_presets_in_range;
+  jam-session tests/state.rs equalizer_state_roundtrip; jamplayer eqwin slider_values_round
+  (Schieber → dB/Balance → DspSettings, Rundung), equalizer_window_controls_session (Knopf
+  öffnet unter dem Hauptfenster, Band/Balance/Schalter wirken auf die Sitzung, Kurve ändert
+  sich, Menü am Skin-Knopf relativ zum Equalizer-Fenster, Voreinstellung, Zurücksetzen,
+  Schließen und Wiederöffnen an der alten Lage), restored_values_show_in_window; gui.rs
+  equalizer_window_drag_and_restore (Xvfb: Knopf öffnet, Ziehen ändert die Kurve, Neustart
+  öffnet das Fenster mit derselben Kurve). make ci grün (inkl. test-gui), make dist grün
+  (Version 0.2.0).

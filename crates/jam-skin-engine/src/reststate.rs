@@ -181,6 +181,9 @@ pub struct RestState {
     steps: HashMap<String, f64>,
     /// Inhalt der aktiven Playlist (T4).
     playlist: Option<crate::playback::PlaylistData>,
+    /// Pins, die zugleich Aktion und Zustand sind (z. B. `prvEqualizer.Enabled`): als Aktion
+    /// immer verfügbar, unabhängig vom Zustandswert (U5).
+    toggles: Vec<(String, String)>,
 }
 
 fn key(s: &str) -> String {
@@ -322,6 +325,17 @@ impl RestState {
             sliders: HashMap::new(),
             steps: HashMap::new(),
             playlist: None,
+            toggles: Vec::new(),
+        }
+    }
+
+    /// Setzt einen Umschalter: Zustand `on` als Wert von `source.pin`, als Aktion bleibt er
+    /// verfügbar (U5, `prvEqualizer.Enabled`).
+    pub fn set_toggle(&mut self, source: &str, pin: &str, on: bool) {
+        self.set_builtin(source, pin, ExprValue::Int(i64::from(on)));
+        let k = (key(source), key(pin));
+        if !self.toggles.contains(&k) {
+            self.toggles.push(k);
         }
     }
 
@@ -512,6 +526,9 @@ impl PinSource for RestState {
     /// Eingetragene Werte (z. B. `acPlayerRadioCapture.Action` = 0) entscheiden; Objekt-Aktionen
     /// nach Klasse; alle anderen Aktionen sind verfügbar (§10 v0.5 [UNBESTÄTIGT]).
     fn action_available(&self, source: &str, pin: &str, object_class: Option<&str>) -> bool {
+        if self.toggles.contains(&(key(source), key(pin))) {
+            return true;
+        }
         if let Some(v) = self.builtin(source, pin) {
             return v.is_true();
         }

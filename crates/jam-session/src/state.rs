@@ -185,6 +185,9 @@ pub struct SessionState {
     /// Zuletzt benutzter Skin (Fenster-Oberfläche, T5); fehlt in älteren Dateien.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skin: Option<PathBuf>,
+    /// Equalizer-Fenster des Skins offen (U5); fehlt in älteren Dateien.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub equalizer_window: bool,
 }
 
 impl Default for SessionState {
@@ -203,6 +206,7 @@ impl Default for SessionState {
             dsp: DspSettings::default(),
             playback: PlaybackSettings::default(),
             skin: None,
+            equalizer_window: false,
         }
     }
 }
@@ -349,6 +353,7 @@ impl Session {
             dsp: self.player().dsp(),
             playback: self.player().playback(),
             skin: None,
+            equalizer_window: false,
         }
     }
 

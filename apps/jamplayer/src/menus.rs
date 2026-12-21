@@ -10,6 +10,10 @@
 //! - **Playlist-Liste** (`pmPlaylistList`): je Playlist ein Eintrag, Radio-Punkt an der
 //!   angezeigten.
 //! - `pmAdd` und `pmSorting` zeigen die Untermenüs „Hinzufügen“ bzw. „Sortieren“ allein.
+//! - Equalizer (U5): „Equalizer“ (Haken = Fenster offen) im Hauptmenü; `pmEqualizer` und
+//!   `pmEQPresets` zeigen Ein/Aus, die Voreinstellungen und „Zurücksetzen“. Hat der Skin keinen
+//!   solchen Knopf, steht dieses Menü im Hauptmenü unter „Equalizer-Einstellungen ▸“
+//!   (Rückfrage 177).
 //!
 //! Symbole aus `Glyphs` nur für Befehle, die denen in §5 gleichen: Abspielen 4, Hinzufügen 17,
 //! Dateiinfo 3, Dateiordner öffnen 5, Ausgewählte entfernen 15, Skins 39.
@@ -156,7 +160,7 @@ impl FormWindow {
 
     /// Hauptmenü.
     pub fn main_menu(&self) -> Vec<MenuItem> {
-        vec![
+        let mut v = vec![
             MenuItem::new("about", "Über JamPlayer"),
             MenuItem::separator(),
             MenuItem::new("open.files", "Dateien öffnen …"),
@@ -165,8 +169,22 @@ impl FormWindow {
             MenuItem::submenu("skins", "Skins", self.skins_items()).glyph(39),
             MenuItem::new("ontop", "Immer im Vordergrund").mark(Mark::Check, self.on_top),
             MenuItem::separator(),
-            MenuItem::new("quit", "Beenden"),
-        ]
+        ];
+        v.push(
+            MenuItem::new("eq.window", "Equalizer")
+                .mark(Mark::Check, self.equalizer_open())
+                .enabled(self.has_equalizer_window()),
+        );
+        if !self.skin_has_eq_menu() {
+            v.push(MenuItem::submenu(
+                "eq",
+                "Equalizer-Einstellungen",
+                self.eq_menu(),
+            ));
+        }
+        v.push(MenuItem::separator());
+        v.push(MenuItem::new("quit", "Beenden"));
+        v
     }
 
     /// Playlist-Liste: je Playlist ein Radio-Eintrag.
@@ -198,6 +216,7 @@ impl FormWindow {
                 PopupMenu::PlaylistList => self.playlist_list_menu(),
                 PopupMenu::Add => add_items(),
                 PopupMenu::Sorting => sort_items(self.shown_len() > 0),
+                PopupMenu::Equalizer | PopupMenu::EqPresets => self.eq_menu(),
             },
         }
     }
@@ -273,6 +292,7 @@ impl FormWindow {
             | "sort.filename" | "sort.duration" | "sort.reverse" | "sort.shuffle" => {
                 r.redraw = self.edit_playlist(id);
             }
+            _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ => {
                 if let Some(p) = id.strip_prefix("skin:") {
                     return self.switch_skin(Path::new(p));
@@ -454,7 +474,13 @@ impl FormWindow {
                 return Reaction::default();
             }
         };
+        let eq_open = self.equalizer_open();
         self.form = new.form;
+        self.eq = new.eq;
+        if let Some(e) = self.eq.as_mut() {
+            e.open = eq_open;
+            e.form.set_pin_source(Arc::new(self.state.pin_source()));
+        }
         self.title = new.title;
         self.commands = new.commands;
         self.loaded = new.loaded;
