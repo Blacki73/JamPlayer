@@ -13,6 +13,8 @@
 
 mod compare;
 mod draw;
+#[cfg(feature = "window")]
+pub mod icon;
 mod png_io;
 mod tint;
 #[cfg(feature = "window")]

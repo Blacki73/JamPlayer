@@ -14,6 +14,7 @@ jam-dsp = { path = "../../crates/jam-dsp" }
 hound = "3.5"
 jam-playlist = { path = "../../crates/jam-playlist" }
 jam-session = { path = "../../crates/jam-session" }
+jam-desktop = { path = "../../crates/jam-desktop" }
 encoding_rs = "0.8"
 jam-render = { path = "../../crates/jam-render", features = ["window"] }
 jam-skin-engine = { path = "../../crates/jam-skin-engine" }

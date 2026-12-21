@@ -1,0 +1,15 @@
+[package]
+name = "jam-icons"
+description = "Rastert das Programmsymbol (SVG) in die PNG-Größen für hicolor und das Fensterbild"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# SVG rastern (nur Pfade/Füllungen; ohne Text, Systemschriften, Rasterbilder); reines Rust,
+# Apache-2.0 OR MIT. Nur Werkzeug: das Programm bettet die erzeugten PNGs ein (U1).
+resvg = { version = "0.45", default-features = false }
+# PNG schreiben/lesen; MIT OR Apache-2.0 (schon Abhängigkeit von jam-render)
+png = "0.17"

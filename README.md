@@ -77,9 +77,18 @@ jamplayer --help
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
   Weitere Hinweise zum Skin (z. B. noch nicht unterstützte Datenquellen) nur mit
   `JAMPLAYER_DEBUG=1`.
+- **Desktop (MPRIS):** Skin- und Terminal-Oberfläche lassen sich über den Desktop steuern
+  (Medientasten, Mediensteuerung der Leiste, `playerctl play-pause`, `playerctl next`,
+  `playerctl volume 0.5`, `playerctl metadata`); Name `jamplayer`. Ohne Session-Bus läuft
+  JamPlayer ohne diese Einbindung (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+- **Eine Instanz:** Läuft JamPlayer schon, hängt `jamplayer titel.flac` (auch Doppelklick im
+  Dateimanager) die Eingaben an die Playlist der laufenden Instanz an, spielt den ersten neuen
+  Titel und endet sofort; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
+  `jamplayer --new-instance …` startet trotzdem ein weiteres Fenster.
 - Selbsttest unter Xvfb: `make smoke` (eigener Testskin, erzeugte WAV-Dateien, Klicks auf
   Abspielen/Pause/Weiter/Stopp/Beenden). Eigene Skins zusätzlich prüfen:
-  `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`.
+  `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`. MPRIS, eine Instanz und Fensterbild:
+  `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`).
 
 ### Bekannte Einschränkungen
 

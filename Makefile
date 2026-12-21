@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -17,6 +17,11 @@ build:
 
 release:
 	$(CARGO) build --workspace --release
+
+# Programmsymbol als PNG (hicolor 32–256, Fensterbild) aus dem SVG neu erzeugen (U1); die
+# Dateien sind eingecheckt, der Test von jam-icons prüft, dass sie aktuell sind
+icons:
+	$(CARGO) run -q -p jam-icons -- packaging/common/icons
 
 test:
 	$(CARGO) test --workspace
@@ -33,6 +38,17 @@ test-gui:
 	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1; \
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
+	fi
+
+# Desktop-Einbindung (U1): MPRIS per playerctl, eine Instanz, Fensterbild – mit privatem
+# Session-Bus (dbus-run-session) unter Xvfb; ohne die Werkzeuge übersprungen (siehe Containerfile).
+test-desktop:
+	@if command -v xvfb-run > /dev/null 2>&1 && command -v dbus-run-session > /dev/null 2>&1 \
+	    && command -v playerctl > /dev/null 2>&1; then \
+	  xvfb-run -a -s "-screen 0 640x480x24" dbus-run-session -- \
+	    $(CARGO) test -p jamplayer --test desktop -- --ignored --nocapture --test-threads=1; \
+	else \
+	  echo "test-desktop: xvfb-run, dbus-run-session oder playerctl fehlt – übersprungen"; \
 	fi
 
 # Start unter Wayland ohne Bildschirm (weston headless, BUG-010); ohne weston übersprungen.
@@ -80,7 +96,7 @@ editor:
 doc:
 	$(CARGO) doc --workspace --no-deps
 
-ci: fmt-check clippy test test-formats test-gui test-wayland
+ci: fmt-check clippy test test-formats test-gui test-wayland test-desktop
 
 clean:
 	$(CARGO) clean

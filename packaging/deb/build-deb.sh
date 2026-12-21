@@ -25,6 +25,11 @@ install -Dm755 -t "$pkg/usr/bin" "${bins[@]/#/$bindir/}"
 install -Dm644 -t "$pkg/usr/share/applications" \
   "$common/$app_id.desktop" "$common/$app_id.SkinEditor.desktop"
 install -Dm644 "$common/icons/$app_id.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+# Rastergrößen (U1; aus dem SVG mit `make icons`, eingecheckt)
+for n in 32 64 128 256; do
+  install -Dm644 "$common/icons/hicolor/${n}x${n}/apps/$app_id.png" \
+    "$pkg/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
+done
 install -Dm644 "$common/$app_id.metainfo.xml" "$pkg/usr/share/metainfo/$app_id.metainfo.xml"
 
 doc="$pkg/usr/share/doc/jamplayer"

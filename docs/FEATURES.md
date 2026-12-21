@@ -54,7 +54,8 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
 | Visualisierungen | 5 | ☐ |
 | Andocken/Transformer-Skins, Mini-Player, Tray, Kontextmenüs | 6 | ☐ |
-| Lokale & globale Hotkeys, MPRIS | 6 | ☐ |
+| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; Hotkeys fehlen) |
+| Eine Instanz (weiterer Aufruf übergibt Dateien), Fensterbild, Desktop-Kennung | 6 | ☑ (0.3-U1; `--new-instance`) |
 | Mehrsprachigkeit | 6 | ☐ |
 | Skin-/Theme-Editor (Struktur, Inspektor, Ressourcen, Texturen, Skripte, Export ACS5) | 12 | ☐ |
 
