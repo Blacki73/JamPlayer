@@ -14,8 +14,10 @@ fi
 runtime=$(mktemp -d)
 chmod 700 "$runtime"
 socket="jam-wayland-$$"
+# --use-pixman: echtes Bild (für weston-screenshooter), --debug: Bildschirmfotos erlaubt
 XDG_RUNTIME_DIR="$runtime" weston --backend=headless-backend.so --socket="$socket" \
-    --idle-time=0 > "$runtime/weston.log" 2>&1 &
+    --idle-time=0 --use-pixman --width=640 --height=480 --debug \
+    > "$runtime/weston.log" 2>&1 &
 weston_pid=$!
 cleanup() {
     kill "$weston_pid" 2> /dev/null || true
@@ -36,5 +38,9 @@ while [ ! -S "$runtime/$socket" ]; do
     sleep 0.1
 done
 
-XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" \
+shot=""
+if command -v weston-screenshooter > /dev/null 2>&1; then
+    shot=1
+fi
+XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" JAM_WL_SCREENSHOT="$shot" \
     "$CARGO" test -p jamplayer --test wayland -- --ignored --nocapture

@@ -862,3 +862,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 |---|---|
 | 145 | Einverstanden. Geprüft mit dem neuen AppImage: `-skin X` → Meldung mit Vorschlag `--skin`, Exit-Code 2. |
 | 146 | Einverstanden. Geprüft: `--skin gilly` (ACS3 im Skin-Ordner) öffnet das Fenster ohne Fehlermeldung. |
+
+## Rückfragen zu BUG-013/BUG-014 (2026-12-21, Branch testversion-fix3)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 147 | 2026-12-21 | Rückfrage 128 (d), BUG-013; PLAN §3 | **Wayland mit Alpha:** softbuffer 0.4.8 ist die neueste Version auf crates.io (geprüft 2026-12-21) und kennt unter Wayland nur `Xrgb8888`. Statt eines eigenen Wayland-Ausgabewegs (eigene `wl_shm`-Puffer, Speicherabbildung und Übernahme der `wl_surface` aus dem raw-window-handle bräuchten `unsafe` in jam-render; Aufwand geschätzt 2–3 Tage mit Tests) bindet JamPlayer eine **Kopie von softbuffer 0.4.8** unter `vendor/softbuffer` ein (`[patch.crates-io]`), in der nur das Pufferformat auf `Argb8888` geändert ist (zwei Stellen, `vendor/softbuffer/JAMPLAYER.md`). Kein neues `unsafe` in JamPlayer, Lizenz MIT OR Apache-2.0 unverändert. Fällt weg, sobald softbuffer Alpha selbst kann. Einverstanden? | So umgesetzt. |
+| 148 | 2026-12-21 | `ui-behaviour.md` v0.3 §2.3, `skin-layout.md` v0.20 §7.16 | **SliderMasked, offene Punkte:** (a) Die Wertekarte wird wie das gezeichnete Einzelbild auf das Element abgebildet (bei anderer Elementgröße gestreckt, Stelle = ⌊(x − X) · Bildbreite / Elementbreite⌋). (b) Teilweise durchsichtige Kartenpixel: Grauwert ohne Vormultiplikation (g = Rot · 255 / Alpha), also „wie deckend“. (c) Ziehen: Wert folgt der Karte, auf Alpha 0 oder außerhalb bleibt der letzte Wert; übernommen wie `Slider` (laufend bzw. beim Loslassen). (d) Mausrad wie `Slider`. (e) n = 1: keine Karte, Einzelbild 0, Klick entlang der längeren Seite wie bisher. Passt das? | So umgesetzt. |

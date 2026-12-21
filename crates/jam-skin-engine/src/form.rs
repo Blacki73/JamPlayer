@@ -2317,6 +2317,34 @@ impl Form {
             .clamp(0.0, 1.0)
     }
 
+    /// `SliderMasked`: Wert aus der Wertekarte (letztes Einzelbild) an der Stelle (`x`, `y`)
+    /// (`ui-behaviour.md` v0.3 §2.3): p = g / 255, g = Rot-Anteil; `None` außerhalb der Karte,
+    /// bei Alpha 0 oder ohne Karte (nur ein Einzelbild). Die Karte wird wie das Element auf
+    /// dessen Rechteck abgebildet; teilweise durchsichtige Pixel zählen wie deckend
+    /// (Grauwert ohne Vormultiplikation) [UNBESTÄTIGT].
+    pub fn slider_masked_value_at(&self, i: usize, x: i32, y: i32) -> Option<f64> {
+        let r = self.nodes[i].rect;
+        if r.w <= 0 || r.h <= 0 || !r.contains(x, y) {
+            return None;
+        }
+        let tex = self.texture_of(i)?;
+        let img = self.image_named(&tex.image)?;
+        let frames = img.frame_count();
+        if frames < 2 {
+            return None;
+        }
+        let fr = img.frame_rect(frames - 1)?;
+        let px = img.pixels.as_ref()?;
+        let mx = fr.x + ((x - r.x) as u32 * fr.width) / r.w as u32;
+        let my = fr.y + ((y - r.y) as u32 * fr.height) / r.h as u32;
+        let [_, _, red, alpha] = px.pixel(mx, my)?;
+        if alpha == 0 {
+            return None;
+        }
+        let g = (u32::from(red) * 255 / u32::from(alpha)).min(255);
+        Some(f64::from(g) / 255.0)
+    }
+
     /// `Slider`, `SliderMasked` (`skin-layout.md` v0.18 §7.16) und `CoverArtDisplay` ohne
     /// Cover (§7.17) im Ruhebild.
     fn render_slider_or_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
@@ -2339,9 +2367,7 @@ impl Form {
         }
         let p = self.slider_position(i);
         if n.class.eq_ignore_ascii_case("SliderMasked") {
-            // genau ein Einzelbild: ⌊p · (n − 1)⌋
-            let k = (p * f64::from(frames - 1)).floor() as u32;
-            draw_skin_image(s, &img, k.min(frames - 1), r, clip);
+            draw_skin_image(s, &img, slider_masked_frame(p, frames), r, clip);
             return;
         }
         let vertical = self.slider_vertical(i);
@@ -3117,4 +3143,15 @@ fn sort_for_layout(nodes: &[Node], items: &mut [usize]) {
         let bg = nodes[c].background.unwrap_or_default();
         (bg.alignment.group(), bg.level)
     });
+}
+
+/// Gezeigtes Einzelbild eines `SliderMasked` (`skin-layout.md` v0.20 §7.16): Das letzte
+/// Einzelbild ist die Wertekarte und wird nie gezeichnet; Index min(⌊p · (n − 1)⌋, n − 2), bei
+/// n = 1 Einzelbild 0 [UNBESTÄTIGT].
+pub fn slider_masked_frame(p: f64, frames: u32) -> u32 {
+    if frames <= 1 {
+        return 0;
+    }
+    let k = (p.clamp(0.0, 1.0) * f64::from(frames - 1)).floor() as u32;
+    k.min(frames - 2)
 }

@@ -568,10 +568,15 @@ impl Form {
     }
 
     /// Position p (0…1) für die Maus bei (`x`, `y`) (§2.3): Schiebermitte unter der Maus,
-    /// p = (x − X − tw/2) / (W − tw); senkrecht von unten [UNBESTÄTIGT]. `SliderMasked`: entlang
-    /// der längeren Seite [UNBESTÄTIGT].
-    pub fn slider_value_at(&self, i: usize, x: i32, y: i32) -> f64 {
+    /// p = (x − X − tw/2) / (W − tw); senkrecht von unten [UNBESTÄTIGT]. `SliderMasked`: aus der
+    /// Wertekarte ([`Form::slider_masked_value_at`], v0.3); `None` = Stelle ohne Wert (Alpha 0
+    /// oder außerhalb), der Wert bleibt. Ohne Karte (ein Einzelbild) entlang der längeren Seite
+    /// [UNBESTÄTIGT].
+    pub fn slider_value_at(&self, i: usize, x: i32, y: i32) -> Option<f64> {
         let n = &self.nodes[i];
+        if n.class.eq_ignore_ascii_case("SliderMasked") && self.slider_has_map(i) {
+            return self.slider_masked_value_at(i, x, y);
+        }
         let r = n.rect;
         let frac = |pos: i32, start: i32, len: i32, thumb: i32| {
             let span = f64::from(len - thumb);
@@ -581,18 +586,25 @@ impl Form {
             ((f64::from(pos - start) - f64::from(thumb) / 2.0) / span).clamp(0.0, 1.0)
         };
         if n.class.eq_ignore_ascii_case("SliderMasked") {
-            return if r.w >= r.h {
+            return Some(if r.w >= r.h {
                 frac(x, r.x, r.w, 0)
             } else {
                 1.0 - frac(y, r.y, r.h, 0)
-            };
+            });
         }
         let (tw, th) = self.slider_thumb_size(i).unwrap_or((0, 0));
-        if self.slider_vertical(i) {
+        Some(if self.slider_vertical(i) {
             1.0 - frac(y, r.y, r.h, th)
         } else {
             frac(x, r.x, r.w, tw)
-        }
+        })
+    }
+
+    /// `SliderMasked` mit Wertekarte (mindestens zwei Einzelbilder).
+    fn slider_has_map(&self, i: usize) -> bool {
+        self.texture_of(i)
+            .and_then(|t| self.image_named(&t.image))
+            .is_some_and(|img| img.frame_count() >= 2)
     }
 
     /// Schieberegler ziehen: Wert anzeigen; laufend übernehmen, wenn `PositionImmediateChanging`
@@ -602,9 +614,15 @@ impl Form {
         let Some(f) = self.target_form_mut(&t.forms) else {
             return r;
         };
-        let v = f.slider_value_at(t.node, x, y);
-        let binding = f.slider_binding(t.node);
         let old = f.nodes[t.node].drag_value;
+        // Stelle ohne Wert (SliderMasked: Alpha 0, außerhalb der Karte): letzter Wert bleibt
+        let Some(v) = f.slider_value_at(t.node, x, y).or(old) else {
+            if release {
+                f.nodes[t.node].drag_value = None;
+            }
+            return r;
+        };
+        let binding = f.slider_binding(t.node);
         f.nodes[t.node].drag_value = (!release).then_some(v);
         r.redraw = old != Some(v) || release;
         if let Some((source, pin)) = binding {
