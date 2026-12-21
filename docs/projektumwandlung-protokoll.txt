@@ -3570,3 +3570,9 @@ Tests (+9, Workspace 535): make ci grün (inkl. test-gui, test-wayland, neu test
 2026-12-21 Spec-Team: U1 zusammengeführt (20cd5e8), Antworten 149–154
   - MPRIS, eine Instanz, Fensterbild und PNG-Icons; make ci grün (535 Tests, test-desktop
     unter dbus-run-session und Xvfb). Nächster Schritt U2 (Playlist-Bedienung, Spec §3.7).
+
+2026-12-21 Spec-Team: Spec-Arbeit U4 (Spektrumanzeige)
+  - Eigene Sinus-Testtöne (Frequenz-, Halbton-, Pegelreihe, Tonstoß) in der Referenzumgebung mit
+    Pandemic abgespielt, Spektrumanzeige aufgenommen (VIS1–3, VIST1).
+  - skin-visual.md v0.1 (neu): Säulenlage, Pegelformel h = H·ln(1+720·A)/3,975, Bandtabelle für
+    18 Säulen, Zeitverhalten von Säule und Spitze.
