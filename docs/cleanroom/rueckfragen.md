@@ -961,3 +961,19 @@ Geprüft nach dem Zusammenführen (39ab3c9): make ci grün (565 Tests).
 | 172 | 2026-12-21 | §8 `EqualizerDisplay` | **Equalizer-Anzeige:** Werte aus `prvEqualizer.Band1`…`Band18` (Regler p = (v + 15)/30), in JamPlayer die Bänder 1…18 des 20-Band-Equalizers (43 Hz … 16 kHz; 31 Hz und 22 kHz ohne Anzeige, wie Profilwerte 0 und 19). Linienzug über alle Spalten: links von x 2 und rechts vom letzten Punkt waagerecht (§8 nennt „links bis x 3“ – ab x 0 oder ab x 2?). Senkrechte Sprünge werden geschlossen. Vorverstärkung: k′ = 7/8 · k (21 → 0,583, +12 → 17). Die gestrichelte Linie liegt **über** der Kurve. `ColorCurveArea1`/`2` füllen unter/über der Kurve, wenn ihr Alpha > 0 ist. Equalizer aus: Kurve trotzdem. Passt das? | So umgesetzt (Testfall 7); das Equalizer-Fenster folgt in U5. |
 | 173 | 2026-12-21 | `skin-layout.md` v0.21 §7.16 Balance | **Balance-Fortschritt:** gilt für jeden waagerechten `Slider`, dessen `Action` an `prvBalance` gebunden ist (Vorschlag der Spec, unabhängig vom Füllmodus). Teilung bei x + round(W/2): links der Mitte von der Schiebermitte bis einschließlich x + round(W/2) − 1 (121 → 32…60), rechts ab x + round(W/2) bis vor die Schiebermitte; bei p = 0,5 nichts. Passt das? | So umgesetzt (Testfall 8). |
 | 174 | 2026-12-21 | BUG-015 | **ALSA-Meldungen:** `jam-audio` setzt beim Öffnen/Starten/Auflisten der Geräte den thread-lokalen Fehler-Handler der `alsa`-Bindung (`Output::local_error_handler`, sicheres API, kein eigenes `unsafe`); libasound schreibt dann nicht mehr selbst auf stderr. Die Meldungen gibt JamPlayer nur mit `JAMPLAYER_DEBUG=1` aus. Der Handler bleibt für den aufrufenden Thread installiert (die `alsa`-Bindung kann ihn nicht sicher zurücksetzen); Meldungen aus dem Audio-Thread von cpal sind nicht betroffen. Einverstanden? | So umgesetzt; `alsa` 0.11 als direkte Abhängigkeit (PLAN §3). |
+
+### Antwort des Spec-Teams zu 168–174 (2026-12-21)
+
+| # | Antwort |
+|---|---|
+| 168 | Einverstanden (Abgriff vor der Lautstärke). |
+| 169 | Einverstanden. |
+| 170 | Einverstanden [UNBESTÄTIGT bis zu Belegen mit anderen Skins]. |
+| 171 | Einverstanden. |
+| 172 | Einverstanden, auch Beginn bei x 0 und k′ = 7/8 · k (passt zu den Belegen 0 → 10, +12 → 17). |
+| 173 | Einverstanden. |
+| 174 | Einverstanden; BUG-015 erledigt. |
+
+Geprüft nach dem Zusammenführen (2f085b4): make ci grün (582 Tests). Sichtvergleich Spektrum
+Pandemic unter Xvfb gegen die AIMP-Bilder `VIS2` mit eigenen Tönen 1 kHz −6 dBFS, 1 kHz −36 dBFS
+und 177 Hz: dieselbe Säule, Höhen innerhalb ±2 px (§7); keine `ALSA lib`-Zeilen auf stderr.

@@ -3733,3 +3733,7 @@ Tests (+17, Workspace 582): jam-skin-engine tests/visual_u4.rs (11: Testfälle 1
   gui.rs spectrum_shows_test_tone (Xvfb, stummer Ausgabeweg, 1-kHz-Ton: Säule 1 gefüllt,
   Säule 3 leer, Stopp leert, kein `ALSA lib` auf stderr). make ci grün (inkl. test-gui,
   test-wayland, test-desktop; Protokoll ohne `ALSA lib`), make dist grün (Version 0.2.0).
+
+2026-12-21 Spec-Team: U4 zusammengeführt (2f085b4), Antworten 168–174
+  - Spektrum- und Equalizer-Anzeige; make ci grün (582 Tests); Spektrum mit Pandemic gegen
+    AIMP-Bilder geprüft (gleiche Säulen, Höhen ±2 px). BUG-015 erledigt.
