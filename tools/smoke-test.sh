@@ -1,0 +1,30 @@
+#!/bin/sh
+# Smoke-Test der Testversion (T7), Aufruf über `make smoke`.
+#
+# Startet jamplayer unter Xvfb mit dem eigenen Testskin und erzeugten WAV-Dateien, klickt
+# Abspielen/Pause/Weiter/Stopp/Beenden per XTEST und prüft Exit-Code 0, keine Skriptfehler und
+# die geschriebene Sitzung (Test `smoke_play_pause_stop_next` in apps/jamplayer/tests/gui.rs).
+# Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
+#
+# Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
+# Sekunden mit Klicks laufen (keine Skriptfehler, wie `make test-skin-scripts`). Fremde Skins
+# liegen nicht im Repo und werden nur lokal angegeben.
+set -eu
+
+CARGO=${CARGO:-cargo}
+
+if ! command -v xvfb-run > /dev/null 2>&1; then
+    echo "smoke: xvfb-run nicht gefunden (Paket xvfb, siehe Containerfile)" >&2
+    exit 1
+fi
+
+tests="smoke_play_pause_stop_next"
+if [ -n "${SMOKE_SKINS:-}" ]; then
+    tests="$tests skins_run_scripts_without_errors"
+fi
+
+# shellcheck disable=SC2086 # Testnamen bewusst getrennt
+JAM_SMOKE_SKINS="${SMOKE_SKINS:-}" xvfb-run -a -s "-screen 0 1280x1024x24" \
+    "$CARGO" test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 $tests
+
+echo "smoke: ok"

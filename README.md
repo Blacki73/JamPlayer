@@ -9,8 +9,8 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Phase 3 – Playlists** (Wiedergabe mit Playlists, DSP und Wiedergabemodi über die
-Kommandozeile, noch ohne Skin-Oberfläche). Plan: [docs/PLAN.md](docs/PLAN.md) ·
+Status: **Testversion 0.2.0** – Skin-Oberfläche mit Playlist, Skripten und Sitzung (siehe
+[Testen](#testen)); dazu Terminal- und Zeilenoberfläche. Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
 Build: [BUILD.md](BUILD.md)
 
@@ -34,3 +34,72 @@ crates/jam-tools       Konverter, CD-Grabber, Scheduler
 crates/jam-plugin-api  Plugin-Schnittstelle
 docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 ```
+
+## Testen
+
+Die Testversion 0.2.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
+Wiedergabe und den Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
+vorhandene Skin-Dateien benutzt.
+
+### Installation
+
+- **.deb** (Debian 12, Ubuntu 22.04 und neuer):
+  `sudo apt install ./jamplayer_0.2.0-1_amd64.deb`. Das Paket zieht die Schriften
+  (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach.
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.2.0-x86_64.AppImage`, dann
+  direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
+  Skin-Editor.
+- Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
+
+### Start
+
+```
+jamplayer --skin /pfad/zum/skin.acs5 musik/ liste.m3u titel.flac
+jamplayer                       # letzte Sitzung, gestoppt am gespeicherten Titel
+jamplayer --tui musik/          # Terminal-Oberfläche
+jamplayer --help
+```
+
+- **Eingaben:** Dateien, Ordner (rekursiv) und Playlists ersetzen die gespeicherte Playlist;
+  Dateien und Ordner lassen sich auch auf das Fenster ziehen (angehängt).
+- **Skin-Ordner:** Ohne `--skin` gilt der zuletzt benutzte Skin, sonst der erste Skin
+  (`.acs5`/`.acs4`/`.acs3`) in `$XDG_DATA_HOME/jamplayer/skins`
+  (Standard `~/.local/share/jamplayer/skins`).
+- **Sitzung:** Beim Schließen des Fensters werden Playlist, aktueller Titel, Position,
+  Lautstärke und Skin in `~/.config/jamplayer/session.json` gespeichert (`--session DATEI`,
+  `--no-session`).
+- **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
+  (Meldung auf stderr).
+- Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
+- Selbsttest unter Xvfb: `make smoke` (eigener Testskin, erzeugte WAV-Dateien, Klicks auf
+  Abspielen/Pause/Weiter/Stopp/Beenden). Eigene Skins zusätzlich prüfen:
+  `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`.
+
+### Bekannte Einschränkungen
+
+- Wayland: Fenster nur deckend (keine durchsichtigen Bereiche); unter X11 mit Durchsicht.
+- Visualisierung, Spektrum, Wellenform und Equalizer-Anzeige fehlen noch.
+- Laufschrift: Bewegung nur angenähert.
+- Playlist: kein Zuklappen der Gruppen, keine Mehrfachauswahl, kein Entfernen mit Entf,
+  keine Registerkarten.
+- AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
+- Menüs und Kontextmenüs fehlen.
+- Die Bibliothek ist leer.
+
+### Geprüfte Skins
+
+Prüfliste des Spec-Teams (Bildvergleich mit dem Original in der Referenzumgebung; Anteil
+abweichender Pixel). Die Skins gehören ihren Autoren und liegen nicht bei.
+
+| Zustand | Skin | Abweichung |
+|---|---|---|
+| gestoppt mit Playlist | Pandemic | 0,17 % |
+| | Bliss 4K | 1,6 % |
+| | Fantasy | ~2,9 % |
+| | WMP8 | 4,4 % |
+| Ruhebild | Obsidian AIO, EuphoriaLux, WMP8, WMP12BetaX | 0 % |
+| | GPM, WMP11, Pandemic | < 0,01 % |
+| | Fantasy, WMP11Beta | < 0,04 % |
+| | WMP9 | 0,12 % |
+| | Bliss | 0,25 % |
+| | M5 | 0,55 % |

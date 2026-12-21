@@ -448,11 +448,41 @@ fn measured_columns_button_right() {
     assert_eq!(ink(get("2.")).0, 25);
     assert_eq!(ink(get("Synth - Track 2")).0, 40);
     assert_eq!(ink(get("1:37")).1, 299);
+    // Kopf mit Knopf rechts (bei 306): Angabe endet bei Knopf-x − 4 = 302 (Antwort 137 b)
+    assert_eq!(ink(get("5 / 8:10")).1, 302);
+}
+
+/// Antwort 137 (a), WMP8: Knopf links 10 breit füllt die Spalte (bei 6), Schalter bei 16.
+#[test]
+fn button_left_full_column() {
+    if !fonts_present() {
+        return;
+    }
+    let mut res = base_fonts();
+    res.push(prop("ItemSwitches", "is"));
+    res.push(prop("HeaderExpandButtons", "eb"));
+    let s = skin(
+        vec![playlist(355, 300, res)],
+        vec![
+            image("is", 8, 13, &[RED, GREEN]),
+            image("eb", 10, 12, &[RED, TEAL]),
+        ],
+    );
+    let (f, sf) = load(&s, (355, 300), &five(), false);
+    let m = f.playlist_metrics(idx(&f, "P"));
+    assert_eq!(m.switch_x, 16);
+    assert_eq!(at(&sf, 6, 7), TEAL);
+    assert_eq!(at(&sf, 15, 7), TEAL);
+    assert_eq!(at(&sf, 16, m.header_h + 3), GREEN);
+    let (f, _) = load(&s, (355, 300), &five(), true);
+    let t = f.texts();
+    let info = &t.iter().find(|x| x.text == "5 / 8:10").unwrap().layout;
+    assert_eq!(ink(info).1, 355 - 14);
 }
 
 /// Knopf links 8 breit, Eintragsschalter 8 breit, Breite 300 (wie Fantasy): R = 294,
-/// Dauer endet bei 287. Nummer `2.` endet bei 32, Text ab 40: Die Referenz (33/41) liegt wie
-/// ihr Schalter 1 px weiter rechts (Rückfrage 134 c, offen; WMP8 hat Vorrang).
+/// Dauer endet bei 287. Antwort 137 (a): Knopf mittig in der Spalte 6…15 (bei 7), Schalter bei
+/// 15 → Nummer `2.` endet bei 33, Text ab 41 (Referenz).
 #[test]
 fn measured_columns_button_left() {
     if !fonts_present() {
@@ -471,11 +501,18 @@ fn measured_columns_button_left() {
     let (f, _) = load(&s, (300, 300), &five(), true);
     let m = f.playlist_metrics(idx(&f, "P"));
     assert_eq!(m.right, 294);
-    assert_eq!(m.switch_x, 14);
+    assert_eq!(m.switch_x, 15);
     let t = f.texts();
     let get = |s: &str| &t.iter().find(|x| x.text == s).unwrap().layout;
-    assert_eq!(ink(get("2.")).1, 32);
-    assert_eq!(ink(get("Synth - Track 2")).0, 40);
+    assert_eq!(ink(get("2.")).1, 33);
+    assert_eq!(ink(get("Synth - Track 2")).0, 41);
+    // Kopf ohne Knopf rechts: Angabe endet bei Breite − 14 (Antwort 137 b)
+    assert_eq!(ink(get("5 / 8:10")).1, 300 - 14);
+    let (_, sf) = load(&s, (300, 300), &five(), false);
+    assert_ne!(at(&sf, 6, 7), TEAL);
+    assert_eq!(at(&sf, 7, 7), TEAL);
+    assert_eq!(at(&sf, 14, 7), TEAL);
+    assert_eq!(at(&sf, 15, m.header_h + 3), GREEN);
     assert_eq!(ink(get("1:37")).1, 287);
 }
 
@@ -511,8 +548,8 @@ fn vertical_text_offset() {
     );
 }
 
-/// Antwort 132 (4), 134 (b): Die Angabe rechts im Kopf endet (letztes deckendes Pixel) bei
-/// R − 4 und wird nicht beschnitten; der Name beginnt 3 px nach dem Kopfschalter; beide
+/// Antwort 132 (4), 134 (b), 137 (b): Die Angabe rechts im Kopf endet (letztes deckendes
+/// Pixel) ohne Knopf rechts bei Breite − 14 und wird nicht beschnitten; der Name beginnt 3 px nach dem Kopfschalter; beide
 /// liegen mittig im Kasten der Schalter (y 7, Höhe Kopf − 13).
 #[test]
 fn header_info_not_clipped() {
@@ -523,7 +560,7 @@ fn header_info_not_clipped() {
     let t = f.texts();
     let info = &t.iter().find(|x| x.text == "5 / 8:10").unwrap().layout;
     let (lo, hi, _) = ink(info);
-    assert_eq!(hi, 294 - 4);
+    assert_eq!(hi, 300 - 14);
     let m = f.playlist_metrics(idx(&f, "P"));
     let name = &t.iter().find(|x| x.text == "audio").unwrap().layout;
     // Kopfschalter 13 breit bei 21 (Knopf links 15): Name ab 21 + 13 + 3

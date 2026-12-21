@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-21">
+      <description><p>Testversion: Skin-Oberfläche mit Playlist, Skripten, Sitzung und Drag and Drop.</p></description>
+    </release>
     <release version="0.0.1" date="2026-12-11">
       <description><p>Projektgerüst (Phase 0), noch ohne Wiedergabefunktion.</p></description>
     </release>

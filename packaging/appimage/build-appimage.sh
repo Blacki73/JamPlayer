@@ -52,6 +52,28 @@ install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_i
 install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/jamplayer/LICENSE"
 ln -s "$app_id.svg" "$appdir/.DirIcon"
 
+# Schriften wie die Referenzumgebung (skin-text.md §3) aus den Paketen des Bau-Rechners
+# mitliefern: fonts-liberation, fonts-dejavu-core, Tahoma aus fonts-wine (je mit Lizenz).
+fonts="$appdir/usr/share/fonts"
+bundle_font() { # paket verzeichnis muster...
+  local pkg="$1" src="$2"; shift 2
+  local found=0 f
+  for f in "$@"; do
+    for p in "$src"/$f; do
+      [[ -f "$p" ]] || continue
+      install -Dm644 "$p" "$fonts/$pkg/$(basename "$p")"
+      found=1
+    done
+  done
+  [[ $found -eq 1 ]] || { echo "Schriften fehlen: $pkg ($src), Paket installieren" >&2; exit 1; }
+  if [[ -f "/usr/share/doc/$pkg/copyright" ]]; then
+    install -Dm644 "/usr/share/doc/$pkg/copyright" "$fonts/$pkg/copyright"
+  fi
+}
+bundle_font fonts-liberation /usr/share/fonts/truetype/liberation 'LiberationSans-*.ttf'
+bundle_font fonts-dejavu-core /usr/share/fonts/truetype/dejavu 'DejaVuSans*.ttf'
+bundle_font fonts-wine /usr/share/wine/fonts tahoma.ttf tahomabd.ttf
+
 mkdir -p "$outdir"
 out="$outdir/JamPlayer-${version}-${arch}.AppImage"
 rm -f "$out"

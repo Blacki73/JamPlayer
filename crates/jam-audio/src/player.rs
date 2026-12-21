@@ -53,6 +53,8 @@ pub struct Player {
     spec: AudioSpec,
     thread: Option<JoinHandle<()>>,
     device: Option<DeviceOutput>,
+    /// Stummer Ausgabeweg ([`Player::open_silent`]): Haltesignal und Lesethread.
+    silent: Option<(Arc<std::sync::atomic::AtomicBool>, JoinHandle<()>)>,
     /// Zuletzt gesetzte Wiedergabeeinstellungen (für [`Player::playback`]).
     playback: std::sync::Mutex<PlaybackSettings>,
 }
@@ -65,6 +67,43 @@ impl Player {
         device.start(pipe)?;
         player.device = Some(device);
         Ok(player)
+    }
+
+    /// Startet die Engine mit einem stummen Ausgabeweg (ohne Audiogerät): Ein Thread liest
+    /// die Ausgabe im Echtzeittakt und verwirft sie. Wiedergabe, Position und Titelwechsel
+    /// verhalten sich wie mit Gerät, nur ohne Ton (Smoke-Tests, Rechner ohne Audio).
+    pub fn open_silent(spec: AudioSpec) -> Self {
+        let (mut player, mut pipe) = Self::offline(spec);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        let ch = usize::from(spec.channels.max(1));
+        let thread = std::thread::Builder::new()
+            .name("jam-audio-silent".into())
+            .spawn(move || {
+                let mut buf = vec![0.0f32; 8192 * ch];
+                let start = Instant::now();
+                let mut frames: u64 = 0;
+                while !flag.load(Ordering::Acquire) {
+                    // so viele Frames lesen, wie seit dem Start in Echtzeit fällig sind
+                    let due = start.elapsed().as_micros() as u64 * u64::from(spec.sample_rate)
+                        / 1_000_000;
+                    let want = (due.saturating_sub(frames) as usize).min(8192);
+                    if want > 0 {
+                        // ohne Daten (Pause/Stopp) läuft die Uhr weiter
+                        pipe.pull(&mut buf[..want * ch]);
+                        frames += want as u64;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            })
+            .expect("Ausgabethread konnte nicht gestartet werden");
+        player.silent = Some((stop, thread));
+        player
+    }
+
+    /// `true` bei stummem Ausgabeweg ([`Player::open_silent`]).
+    pub fn is_silent(&self) -> bool {
+        self.silent.is_some()
     }
 
     /// Startet die Engine ohne Gerät. Die Ausgabe wird über die zurückgegebene
@@ -98,6 +137,7 @@ impl Player {
             spec,
             thread: Some(thread),
             device: None,
+            silent: None,
             playback: std::sync::Mutex::new(PlaybackSettings::default()),
         };
         (player, OutputPipe::new(consumer, shared, spec))
@@ -205,6 +245,10 @@ impl Drop for Player {
             let _ = t.join();
         }
         self.device.take();
+        if let Some((stop, t)) = self.silent.take() {
+            stop.store(true, Ordering::Release);
+            let _ = t.join();
+        }
     }
 }
 
