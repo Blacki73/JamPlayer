@@ -5,6 +5,8 @@
 //! aus; freie Flächen verschieben das Fenster.
 //! U3: Menüs ([`menus`]) und Tastenkürzel (Rückfrage 167).
 
+#[path = "eqwin.rs"]
+pub mod eqwin;
 #[path = "menus.rs"]
 pub mod menus;
 
@@ -16,7 +18,7 @@ use std::time::{Duration, Instant};
 use jam_core::PlayerState;
 use jam_playlist::Repeat;
 use jam_render::window::{
-    self, Key, KeyModifiers, PointerButton, PointerEvent, PopupEnv, PopupSpec, Reaction,
+    self, ExtraSpec, Key, KeyModifiers, PointerButton, PointerEvent, PopupEnv, PopupSpec, Reaction,
     WindowContent,
 };
 use jam_render::Surface;
@@ -69,6 +71,24 @@ pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
 
 /// Titeldaten eines Playlist-Eintrags (Kopf der Datei, Größe), je Pfad einmal gelesen. Ist
 /// die Datei nicht lesbar, gelten die Daten des Eintrags (Titel, Interpret, Dauer).
+/// Mausereignis des Fensters an ein Formular.
+fn form_pointer(form: &mut Form, event: PointerEvent) -> PointerResponse {
+    let button = |b| match b {
+        PointerButton::Left => MouseButton::Left,
+        PointerButton::Right => MouseButton::Right,
+        PointerButton::Middle => MouseButton::Middle,
+    };
+    match event {
+        PointerEvent::Moved(x, y) => form.pointer_move(x, y),
+        PointerEvent::Pressed(x, y, b) => form.pointer_down(x, y, button(b)),
+        PointerEvent::Released(x, y, b) => form.pointer_up(x, y, button(b)),
+        PointerEvent::Left => form.pointer_leave(),
+        PointerEvent::DoubleClicked(x, y) => form.pointer_double_click(x, y),
+        PointerEvent::Cancel => form.pointer_cancel(),
+        PointerEvent::Wheel(x, y, n) => form.wheel(x, y, n),
+    }
+}
+
 fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackData>) -> TrackData {
     let Some(path) = entry
         .location
@@ -152,7 +172,8 @@ pub fn playback_state(
         })
         .unwrap_or(d.playlist_name);
     let mode = session.nav.mode();
-    let eq = session.player().dsp().eq;
+    let dsp = session.player().dsp();
+    let eq = dsp.eq;
     PlaybackState {
         status,
         position_ms: session.position().as_millis() as u64,
@@ -167,7 +188,10 @@ pub fn playback_state(
         equalizer: Some(EqualizerValues {
             gains_db: eq.gains_db.iter().map(|&v| f64::from(v)).collect(),
             preamp_db: f64::from(eq.preamp_db),
+            enabled: eq.enabled,
         }),
+        balance: f64::from(dsp.balance),
+        equalizer_window: false,
     }
 }
 
@@ -188,10 +212,28 @@ pub const ACTIONS: &[&str] = &[
     "acPlayerRepeat",
     "acMainExit",
     "acMainMinimize",
+    // Equalizer (U5): Fenster öffnen/schließen, Ein/Aus
+    "EqualizerFrame.Visible",
+    "acMainDSPManager",
+    "acMainDSPManagerEQ",
+    "acEqualizerSwitch",
+    "acEqualizerSwitch.State",
+    "prvEqualizer.Enabled",
+];
+
+/// Aktionen, die das Equalizer-Fenster öffnen/schließen (U5, Rückfrage 175).
+pub const EQ_WINDOW_ACTIONS: &[&str] = &[
+    "EqualizerFrame.Visible",
+    "acMainDSPManager",
+    "acMainDSPManagerEQ",
 ];
 
 /// Schieberegler, die JamPlayer unterstützt: (Quelle, Pin).
-pub const SLIDERS: &[(&str, &str)] = &[("prvVolume", "Action"), ("prvPlayerState", "Action")];
+pub const SLIDERS: &[(&str, &str)] = &[
+    ("prvVolume", "Action"),
+    ("prvPlayerState", "Action"),
+    ("prvBalance", "Action"),
+];
 
 /// Lautstärkeschritt für `acPlayerVolumeUp`/`Down` (`[Player] VolumeInc=2`, `ui-behaviour.md`).
 pub const VOLUME_STEP: f64 = 0.02;
@@ -323,6 +365,16 @@ impl ActionHandler for Handler {
     }
 
     fn set_slider(&self, source: &str, pin: &str, value: f64) -> bool {
+        // Equalizer (U5): Bänder und Vorverstärkung als „prvEqualizer.<Pin>“
+        if source.trim().eq_ignore_ascii_case("prvEqualizer") {
+            let mut probe = jam_dsp::DspSettings::default();
+            if eqwin::eq_slider(&mut probe, pin, 0.5) {
+                let pin = pin.trim();
+                self.0
+                    .push(Command::Slider(format!("prvEqualizer.{pin}"), value));
+                return true;
+            }
+        }
         match SLIDERS.iter().find(|(s, p)| {
             s.eq_ignore_ascii_case(source.trim()) && p.eq_ignore_ascii_case(pin.trim())
         }) {
@@ -408,8 +460,9 @@ pub struct FormWindow {
     modifiers: KeyModifiers,
     /// Offene Menüs (U3).
     menu: Option<MenuStack>,
-    /// Gewünschtes Menü, geöffnet bei der nächsten Abfrage der Menüfenster.
-    menu_request: Option<MenuRequest>,
+    /// Gewünschtes Menü, geöffnet bei der nächsten Abfrage der Menüfenster; `true` = aus dem
+    /// Equalizer-Fenster (Lage relativ zu ihm).
+    menu_request: Option<(MenuRequest, bool)>,
     /// Immer im Vordergrund.
     on_top: bool,
     /// Laufender Skin (Menü „Skins“, Speichern).
@@ -420,6 +473,10 @@ pub struct FormWindow {
     chooser: Option<menus::ChooserRx>,
     /// Spektrumanzeige (U4).
     vis: VisClock,
+    /// Equalizer-Fenster des Skins (U5).
+    eq: Option<eqwin::EqPane>,
+    /// Zuletzt gezeichnete Größe des Hauptfensters.
+    size: (u32, u32),
 }
 
 impl FormWindow {
@@ -428,6 +485,8 @@ impl FormWindow {
         let mut form = Form::load(skin, name).map_err(|e| e.to_string())?;
         let commands = Arc::new(Commands::default());
         form.set_action_handler(Arc::new(Handler(commands.clone())));
+        let eq = eqwin::load_pane(skin, &form, Arc::new(Handler(commands.clone())));
+        let size = form.initial_size();
         Ok(FormWindow {
             opener: None,
             form,
@@ -446,6 +505,8 @@ impl FormWindow {
             skins_dir: None,
             chooser: None,
             vis: VisClock::default(),
+            eq,
+            size,
         })
     }
 
@@ -619,7 +680,12 @@ impl FormWindow {
         if state == self.state {
             return false;
         }
-        self.form.set_pin_source(Arc::new(state.pin_source()));
+        let pins = Arc::new(state.pin_source());
+        self.form.set_pin_source(pins.clone());
+        if let Some(e) = self.eq.as_mut() {
+            e.form.set_pin_source(pins);
+            e.generation += 1;
+        }
         // Laufschrift beginnt mit jedem Titel und nach dem Stopp neu (§4.3 [UNBESTÄTIGT]);
         // Pause hält sie nicht an
         let key = |s: &PlaybackState| s.track.as_ref().map(|t| (t.path.clone(), t.index));
@@ -634,8 +700,11 @@ impl FormWindow {
 
     /// Ereignisse der Sitzung verarbeiten und den Zustand übernehmen; `true` bei Änderung.
     fn update(&mut self) -> bool {
+        let eq_open = self.equalizer_open();
         let Some(live) = self.live.as_mut() else {
-            return false;
+            let mut st = self.state.clone();
+            st.equalizer_window = eq_open;
+            return self.set_state(st);
         };
         live.session.poll();
         let mut st = playback_state(&live.session, &mut live.tracks);
@@ -643,6 +712,7 @@ impl FormWindow {
             st.mute = true;
             st.volume = f64::from(v);
         }
+        st.equalizer_window = eq_open;
         self.set_state(st)
     }
 
@@ -671,6 +741,10 @@ impl FormWindow {
             match c {
                 Command::Action(a) if a == "acMainExit" => r.close = true,
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
+                Command::Action(a) if EQ_WINDOW_ACTIONS.contains(&a.as_str()) => {
+                    let open = !self.equalizer_open();
+                    r.redraw |= self.set_equalizer_open(open);
+                }
                 c => {
                     if let Some(live) = self.live.as_mut() {
                         live.run(&c);
@@ -711,6 +785,7 @@ impl WindowContent for FormWindow {
     }
 
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
+        self.size = size;
         self.form.layout(size);
         let mut s = Surface::new(size.0, size.1)?;
         self.form.render(&mut s);
@@ -762,11 +837,6 @@ impl WindowContent for FormWindow {
     }
 
     fn pointer(&mut self, event: PointerEvent) -> Reaction {
-        let button = |b| match b {
-            PointerButton::Left => MouseButton::Left,
-            PointerButton::Right => MouseButton::Right,
-            PointerButton::Middle => MouseButton::Middle,
-        };
         // Menü offen (U3): Druck im Hauptfenster schließt es (ohne weitere Wirkung), Escape
         // schließt das oberste; Bewegungen gehen nicht ans Formular
         if let Some(st) = self.menu.as_mut() {
@@ -783,15 +853,7 @@ impl WindowContent for FormWindow {
                 _ => return Reaction::default(),
             }
         }
-        let resp: PointerResponse = match event {
-            PointerEvent::Moved(x, y) => self.form.pointer_move(x, y),
-            PointerEvent::Pressed(x, y, b) => self.form.pointer_down(x, y, button(b)),
-            PointerEvent::Released(x, y, b) => self.form.pointer_up(x, y, button(b)),
-            PointerEvent::Left => self.form.pointer_leave(),
-            PointerEvent::DoubleClicked(x, y) => self.form.pointer_double_click(x, y),
-            PointerEvent::Cancel => self.form.pointer_cancel(),
-            PointerEvent::Wheel(x, y, n) => self.form.wheel(x, y, n),
-        };
+        let resp = form_pointer(&mut self.form, event);
         let mut r = Reaction {
             redraw: resp.redraw,
             start_drag: resp.window_drag_started,
@@ -803,7 +865,7 @@ impl WindowContent for FormWindow {
             r.redraw |= self.update();
         }
         if let Some(req) = resp.menu {
-            self.menu_request = Some(req);
+            self.menu_request = Some((req, false));
             r.start_drag = false;
         }
         self.report_script_errors();
@@ -811,10 +873,44 @@ impl WindowContent for FormWindow {
     }
 
     fn popups(&mut self, env: &PopupEnv) -> Vec<PopupSpec> {
-        if let Some(req) = self.menu_request.take() {
-            self.open_menu(req, env);
+        if let Some((req, from_eq)) = self.menu_request.take() {
+            let mut env = *env;
+            if from_eq {
+                if let Some(p) = self.eq.as_ref().and_then(|e| e.pos) {
+                    env.origin = p;
+                }
+            }
+            self.open_menu(req, &env);
         }
         self.popup_specs()
+    }
+
+    fn extra_windows(&mut self, env: &PopupEnv) -> Vec<ExtraSpec> {
+        self.eq_specs(env)
+    }
+
+    fn render_extra(&mut self, key: u64, size: (u32, u32)) -> Option<Surface> {
+        (key == eqwin::EQ_KEY).then(|| self.eq_render(size))?
+    }
+
+    fn extra_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
+        if key != eqwin::EQ_KEY {
+            return Reaction::default();
+        }
+        self.eq_pointer(event)
+    }
+
+    fn extra_closed(&mut self, key: u64) -> Reaction {
+        Reaction {
+            redraw: key == eqwin::EQ_KEY && self.set_equalizer_open(false),
+            ..Reaction::default()
+        }
+    }
+
+    fn extra_moved(&mut self, key: u64, pos: (i32, i32)) {
+        if key == eqwin::EQ_KEY {
+            self.eq_moved(pos);
+        }
     }
 
     fn render_popup(&mut self, i: usize) -> Option<Surface> {
@@ -1052,6 +1148,12 @@ impl Live {
                     m.shuffle = !m.shuffle;
                     s.nav.set_mode(m);
                 }
+                "acEqualizerSwitch" | "acEqualizerSwitch.State" | "prvEqualizer.Enabled" => {
+                    eqwin::change_dsp(s, |d| {
+                        d.eq.enabled = !d.eq.enabled;
+                        true
+                    });
+                }
                 "acPlayerRepeat" => {
                     // „Titelwiederholung umschalten“ (Katalog)
                     let mut m = s.nav.mode();
@@ -1068,6 +1170,17 @@ impl Live {
                 self.muted = None;
                 s.player().set_volume(v.clamp(0.0, 1.0) as f32);
             }
+            Command::Slider(src, v) if src == "prvBalance" => {
+                let b = eqwin::slider_balance(*v);
+                eqwin::change_dsp(s, |d| {
+                    d.balance = b;
+                    true
+                });
+            }
+            Command::Slider(src, v) if src.starts_with("prvEqualizer.") => {
+                let pin = &src["prvEqualizer.".len()..];
+                eqwin::change_dsp(s, |d| eqwin::eq_slider(d, pin, *v));
+            }
             Command::Slider(_, v) => {
                 // Wiedergabeposition: Anteil der Titeldauer
                 let dur = s.now_playing().and_then(|(_, i)| i.duration);
@@ -1082,13 +1195,15 @@ impl Live {
 /// `jamplayer --skin <datei>`: Fenster öffnen, bis es geschlossen wird. Mit `session` folgen
 /// die Anzeigen der Wiedergabe.
 /// Zeigt das Hauptformular des Skins `path`, bis das Fenster geschlossen wird; liefert die
-/// Sitzung zurück (zum Speichern).
+/// Sitzung, den Skin und ob das Equalizer-Fenster offen war zurück (zum Speichern).
+/// `eq_window`: Equalizer-Fenster beim Start öffnen (gespeicherter Zustand, U5).
 pub fn run(
     path: &Path,
     session: Option<Session>,
     opener: Option<SessionOpener>,
     desktop: Option<crate::desktop::Desktop>,
-) -> Result<(Option<Session>, PathBuf), String> {
+    eq_window: bool,
+) -> Result<(Option<Session>, PathBuf, bool), String> {
     let debug = debug_enabled();
     let (mut content, warnings) = open_skin(path)?;
     for w in warnings.iter().filter(|_| debug) {
@@ -1109,11 +1224,13 @@ pub fn run(
         content.set_desktop(d);
     }
     content.set_skin(path, crate::start::skins_dir());
+    content.set_equalizer_open(eq_window);
     let content = window::run(content).map_err(|e| e.to_string())?;
     let skin = content
         .skin_path()
         .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
-    Ok((content.into_session(), skin))
+    let eq = content.equalizer_open();
+    Ok((content.into_session(), skin, eq))
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).

@@ -20,6 +20,14 @@
 //! U4: `SpectrumDisplay` „Spec“ bei [`SPECTRUM`] (5 Säulen, Abstand 1, ohne `Skin` und ohne
 //! `PeakColumns`: Säulen in [`SPECTRUM_COLOR`], Spitzen in [`SPECTRUM_PEAK`]); gestoppt
 //! unsichtbar.
+//!
+//! U5: [`skin_with_equalizer`] ergänzt den Knopf `EqBtn` bei [`EQ_BUTTON`] (Bindung
+//! `EqualizerFrame.Visible` → `Action`) und das Formular `EqualizerFrame` ([`EQ_SIZE`],
+//! Hintergrund [`EQ_BACKGROUND`]): senkrechte Schieber `B1`, `B2`, `Pre` (an
+//! `prvEqualizer.Band1`, `Band2`, `Preamp`) bei [`EQ_BAND1`], [`EQ_BAND2`], [`EQ_PREAMP`],
+//! waagerechter Schieber `Bal` (`prvBalance`) bei [`EQ_BALANCE`], `EqualizerDisplay` bei
+//! [`EQ_CURVE`] (Kurve [`EQ_CURVE_COLOR`]), Knopf `Switch` (`acEqualizerSwitch`) bei
+//! [`EQ_SWITCH`] und Menüknopf `Presets` (`pmEQPresets`) bei [`EQ_PRESETS`].
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -268,6 +276,130 @@ fn button_at(name: &str, (x, y, w, h): (i32, i32, i32, i32), action: &str) -> El
         )
 }
 
+/// U5: Knopf zum Öffnen des Equalizers im Hauptfenster.
+pub const EQ_BUTTON: (i32, i32, i32, i32) = (5, 34, 20, 14);
+/// U5: Größe von `EqualizerFrame`.
+pub const EQ_SIZE: (u32, u32) = (120, 60);
+/// U5: Hintergrund von `EqualizerFrame`.
+pub const EQ_BACKGROUND: [u8; 4] = px(20, 20, 30);
+/// U5: Schieber Band 1, Band 2, Vorverstärkung (senkrecht), Balance (waagerecht).
+pub const EQ_BAND1: (i32, i32, i32, i32) = (10, 5, 8, 40);
+pub const EQ_BAND2: (i32, i32, i32, i32) = (25, 5, 8, 40);
+pub const EQ_PREAMP: (i32, i32, i32, i32) = (40, 5, 8, 40);
+pub const EQ_BALANCE: (i32, i32, i32, i32) = (5, 50, 50, 8);
+/// U5: Equalizer-Kurve und ihre Farbe.
+pub const EQ_CURVE: (i32, i32, i32, i32) = (60, 5, 55, 21);
+pub const EQ_CURVE_COLOR: [u8; 4] = px(255, 0, 0);
+/// U5: Hintergrund der Kurve.
+pub const EQ_CURVE_BG: [u8; 4] = px(60, 60, 60);
+/// U5: Ein/Aus und Menü der Voreinstellungen.
+pub const EQ_SWITCH: (i32, i32, i32, i32) = (60, 34, 20, 14);
+pub const EQ_PRESETS: (i32, i32, i32, i32) = (90, 34, 20, 14);
+/// U5: Schieberbahn und Schieber.
+pub const EQ_TRACK: [u8; 4] = px(0, 0, 90);
+pub const EQ_THUMB: [u8; 4] = px(250, 250, 250);
+
+/// Steuerelement mit Lage und optionaler Bindung an `Action`.
+fn control_at(
+    class: &str,
+    name: &str,
+    (x, y, w, h): (i32, i32, i32, i32),
+    props: Vec<Element>,
+    bind: Option<(&str, &str)>,
+) -> Element {
+    let mut p = Element::new("properties").child(
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}")),
+    );
+    p.children.extend(props);
+    if let Some((s, pin)) = bind {
+        p = p.child(
+            Element::new("property").attr("name", "Bindings").child(
+                Element::new("link")
+                    .attr("Source", s)
+                    .attr("SourcePin", pin)
+                    .attr("TargetPin", "Action"),
+            ),
+        );
+    }
+    Element::new("control")
+        .attr("class", class)
+        .attr("name", name)
+        .child(p)
+}
+
+/// Wie [`skin`], mit Equalizer-Fenster (U5).
+pub fn skin_with_equalizer() -> Skin {
+    let mut s = skin_variant_eq(None, None, true);
+    let argb = |c: [u8; 4]| {
+        let v = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+        (v as i32).to_string()
+    };
+    let slider = |name: &str, r, pin: &str, src: &str| {
+        control_at(
+            "Slider",
+            name,
+            r,
+            vec![prop("Skin", "EqTrack"), prop("SkinThumb", "EqThumb")],
+            Some((src, pin)),
+        )
+    };
+    let mut c = item(
+        "LayoutContainer",
+        "EQ",
+        vec![prop("Alignment", "laClient"), prop("Texture", "EqBg")],
+    );
+    c.children.push(
+        Element::new("controls")
+            .child(slider("B1", EQ_BAND1, "Band1", "prvEqualizer"))
+            .child(slider("B2", EQ_BAND2, "Band2", "prvEqualizer"))
+            .child(slider("Pre", EQ_PREAMP, "Preamp", "prvEqualizer"))
+            .child(slider("Bal", EQ_BALANCE, "Action", "prvBalance"))
+            .child(control_at(
+                "EqualizerDisplay",
+                "Curve",
+                EQ_CURVE,
+                vec![
+                    prop("Skin", "EqCurveBg"),
+                    prop("ColorCurve", &argb(EQ_CURVE_COLOR)),
+                    prop("ColorPreamp", &argb(px(0, 0, 255))),
+                ],
+                Some(("prvEqualizer", "Curve")),
+            ))
+            .child(button_at("Switch", EQ_SWITCH, "acEqualizerSwitch"))
+            .child(menu_button("Presets", EQ_PRESETS, "pmEQPresets")),
+    );
+    let eq = layout(vec![c]);
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "EqualizerFrame".into(),
+        data: write_sxml(&eq).unwrap(),
+    });
+    let (w, h) = EQ_SIZE;
+    s.resources
+        .push(image("EqBg", w, h, 1, |_, _, _| EQ_BACKGROUND));
+    s.resources.push(image(
+        "EqCurveBg",
+        EQ_CURVE.2 as u32,
+        EQ_CURVE.3 as u32,
+        1,
+        |_, _, _| EQ_CURVE_BG,
+    ));
+    s.resources
+        .push(image("EqTrack", 4, 4, 1, |_, _, _| EQ_TRACK));
+    s.resources
+        .push(image("EqThumb", 8, 6, 1, |_, _, _| EQ_THUMB));
+    s
+}
+
+/// [`skin_with_equalizer`] als ACS5-Datei.
+pub fn acs5_equalizer() -> Vec<u8> {
+    write_acs5(&skin_with_equalizer(), &[7u8; 16]).unwrap().data
+}
+
 /// Der Test-Skin als Modell.
 pub fn skin() -> Skin {
     skin_variant(None, None)
@@ -420,6 +552,10 @@ pub fn skin_fixed(attr: &str) -> Skin {
 }
 
 fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
+    skin_variant_eq(max, fixed, false)
+}
+
+fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool) -> Skin {
     let mut top_props = vec![prop("Alignment", "laTop"), prop("Texture", "Top")];
     if let Some(m) = max {
         top_props.push(prop("SizeMaximal", m));
@@ -435,6 +571,17 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
             .child(menu_button("MenuBtn", (60, 34, 20, 14), "pmMainMenu"))
             .child(spectrum()),
     );
+    if eq {
+        if let Some(c) = top.children.last_mut() {
+            c.children.push(control_at(
+                "Button",
+                "EqBtn",
+                EQ_BUTTON,
+                vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+                Some(("EqualizerFrame", "Visible")),
+            ));
+        }
+    }
     let site = item(
         "LayoutDockSite",
         "Site",
@@ -457,13 +604,15 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
         "PL",
         vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
     )]);
+    let mut forms = Element::new("forms")
+        .child(Element::new("form").attr("name", "AIMPMainForm"))
+        .child(Element::new("form").attr("name", "PlaylistFrame"));
+    if eq {
+        forms = forms.child(Element::new("form").attr("name", "EqualizerFrame"));
+    }
     let schema = Element::new("skin")
         .child(Element::new("properties").child(menu_group()))
-        .child(
-            Element::new("forms")
-                .child(Element::new("form").attr("name", "AIMPMainForm"))
-                .child(Element::new("form").attr("name", "PlaylistFrame")),
-        );
+        .child(forms);
     let mut s = Skin::new(None);
     // Oben: grau, Ecke oben links durchsichtig, daneben halbdurchsichtig (vormultipliziert).
     s.resources

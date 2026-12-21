@@ -1440,6 +1440,13 @@ impl Form {
         self.nodes.iter().find(|n| n.name.as_deref() == Some(name))
     }
 
+    /// Ist das Formular `name` in einen Dock-Bereich eingebettet (auch verschachtelt)?
+    pub fn embeds_form(&self, name: &str) -> bool {
+        self.docked
+            .iter()
+            .any(|d| d.form.name.eq_ignore_ascii_case(name) || d.form.embeds_form(name))
+    }
+
     /// Hinweise beim Laden (z. B. nicht gefundene Bilder).
     pub fn warnings(&self) -> &[String] {
         &self.warnings

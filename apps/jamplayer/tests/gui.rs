@@ -1208,3 +1208,190 @@ fn menus_open_choose_and_shortcuts() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Sichtbares Fenster, dessen Titel mit `prefix` beginnt (rekursiv unter `w`).
+fn find_titled(conn: &RustConnection, w: Window, prefix: &str) -> Option<Window> {
+    let tree = conn.query_tree(w).ok()?.reply().ok()?;
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        if viewable && title(conn, c).starts_with(prefix) {
+            return Some(c);
+        }
+        if let Some(f) = find_titled(conn, c, prefix) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// RGB-Bild eines Fensterausschnitts.
+fn win_shot(conn: &RustConnection, win: Window, r: (i32, i32, i32, i32)) -> Vec<[u8; 3]> {
+    let Some(img) = conn
+        .get_image(
+            ImageFormat::Z_PIXMAP,
+            win,
+            r.0 as i16,
+            r.1 as i16,
+            r.2 as u16,
+            r.3 as u16,
+            !0,
+        )
+        .ok()
+        .and_then(|c| c.reply().ok())
+    else {
+        return Vec::new();
+    };
+    img.data
+        .chunks_exact(4)
+        .map(|c| [c[0], c[1], c[2]])
+        .collect()
+}
+
+/// Ein Lauf von jamplayer mit dem Equalizer-Skin und einer Sitzungsdatei.
+fn start_eq(
+    skin: &std::path::Path,
+    session: &std::path::Path,
+    files: &[std::path::PathBuf],
+    log: &std::path::Path,
+) -> Kill {
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(session)
+        .arg("--skin")
+        .arg(skin)
+        .args(files)
+        .stderr(std::fs::File::create(log).unwrap())
+        .spawn()
+        .unwrap();
+    Kill(child)
+}
+
+/// U5: Knopf öffnet `EqualizerFrame` als eigenes Fenster unter dem Hauptfenster; Ziehen am
+/// Schieber Band 1 ändert die Kurve; beim Beenden werden Werte und offenes Fenster gespeichert,
+/// der Neustart öffnet das Fenster wieder mit derselben Kurve.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn equalizer_window_drag_and_restore() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eq.acs5");
+    std::fs::write(&skin, testskin::acs5_equalizer()).unwrap();
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 30);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let curve = |win: Window| win_shot(&conn, win, testskin::EQ_CURVE);
+    let red = {
+        let c = testskin::EQ_CURVE_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    let wait_until = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let exit = |child: &mut Kill, main: Window| {
+        let (wx, wy) = origin(&conn, main, root);
+        fake(&conn, root, "move", wx + 70, wy + 20);
+        fake(&conn, root, "down", wx + 70, wy + 20);
+        fake(&conn, root, "up", wx + 70, wy + 20);
+        let t = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break s;
+            }
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status:?}\n{}", stderr());
+    };
+
+    // 1. Lauf: Fenster öffnen, Schieber ziehen
+    let mut child = start_eq(&skin, &session, std::slice::from_ref(&wav), &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(
+        find_titled(&conn, root, "Equalizer").is_none(),
+        "anfangs zu"
+    );
+    let (wx, wy) = origin(&conn, main, root);
+    let (bx, by, bw, bh) = testskin::EQ_BUTTON;
+    let (cx, cy) = (
+        (wx as i32 + bx + bw / 2) as i16,
+        (wy as i32 + by + bh / 2) as i16,
+    );
+    fake(&conn, root, "move", cx, cy);
+    fake(&conn, root, "down", cx, cy);
+    fake(&conn, root, "up", cx, cy);
+    let eq = wait_win(&mut child, "Equalizer");
+    let (ex, ey) = origin(&conn, eq, root);
+    assert_eq!(
+        (ex, ey),
+        (wx, wy + testskin::SIZE.1 as i16),
+        "unter dem Hauptfenster"
+    );
+    wait_until("Kurve in Ruhe", &|| curve(eq).contains(&red));
+    let idle = curve(eq);
+    // Schieber Band 1: von der Mitte nach oben ziehen
+    let (sx, sy, sw, sh) = testskin::EQ_BAND1;
+    let x = ex + (sx + sw / 2) as i16;
+    let mid = ey + (sy + sh / 2) as i16;
+    fake(&conn, root, "move", x, mid);
+    fake(&conn, root, "down", x, mid);
+    for dy in [5, 10, 15, 20, 25] {
+        fake(&conn, root, "move", x, mid - dy);
+    }
+    fake(&conn, root, "up", x, mid - 25);
+    wait_until("Kurve ändert sich", &|| curve(eq) != idle);
+    std::thread::sleep(Duration::from_millis(300));
+    let changed = curve(eq);
+    exit(&mut child, main);
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.equalizer_window, "offenes Fenster gespeichert");
+    assert!(st.dsp.eq.enabled);
+    assert!(st.dsp.eq.gains_db[1] > 10.0, "{:?}", st.dsp.eq.gains_db);
+
+    // 2. Lauf: Fenster wieder offen, gleiche Kurve
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    let eq = wait_win(&mut child, "Equalizer");
+    wait_until("Kurve wiederhergestellt", &|| curve(eq) == changed);
+    exit(&mut child, main);
+    let _ = std::fs::remove_dir_all(&dir);
+}

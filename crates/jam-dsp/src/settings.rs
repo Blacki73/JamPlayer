@@ -21,6 +21,19 @@ pub struct DspSettings {
     pub volume_curve: VolumeCurve,
     /// Begrenzer gegen Übersteuerung.
     pub limiter: bool,
+    /// Balance −1 (nur links) … 0 (Mitte) … +1 (nur rechts) (`prvBalance`, U5).
+    pub balance: f32,
+}
+
+/// Verstärkung (links, rechts) für die Balance `b` (−1 … +1): die Gegenseite wird linear
+/// abgesenkt, die eigene bleibt voll (Festlegung U5).
+pub fn balance_gains(b: f32) -> (f32, f32) {
+    let b = if b.is_finite() {
+        b.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    (1.0 - b.max(0.0), 1.0 + b.min(0.0))
 }
 
 impl Default for DspSettings {
@@ -36,6 +49,7 @@ impl Default for DspSettings {
             reverb: ReverbSettings::default(),
             volume_curve: VolumeCurve::default(),
             limiter: true,
+            balance: 0.0,
         }
     }
 }
@@ -107,9 +121,50 @@ pub fn builtin_presets() -> Vec<EqPreset> {
     ]
 }
 
+/// Voreinstellungen des Equalizer-Fensters (U5, Werte eigene Festlegung von JamPlayer) für
+/// die 20 Bänder 31 Hz … 22 kHz.
+pub fn window_presets() -> Vec<EqPreset> {
+    #[rustfmt::skip]
+    let list: [(&'static str, f32, [f32; BANDS]); 8] = [
+        ("Flat", 0.0, [0.0; BANDS]),
+        ("Rock", -3.0, [5.0, 4.5, 4.0, 3.0, 2.0, 0.5, -1.0, -2.0, -2.5, -1.5, 0.0, 1.0, 2.5, 3.5, 4.0, 4.5, 4.5, 4.0, 3.5, 3.0]),
+        ("Pop", -2.0, [-1.5, -1.0, 0.0, 1.0, 2.0, 3.0, 3.5, 3.5, 3.0, 2.0, 1.0, 0.0, -0.5, -1.0, -1.0, -0.5, 0.0, 0.5, 1.0, 1.0]),
+        ("Jazz", -2.0, [3.0, 3.0, 2.5, 2.0, 1.5, 1.0, 0.0, -1.0, -1.5, -1.0, 0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.0, 2.5, 2.0, 2.0]),
+        ("Klassik", -2.0, [3.5, 3.0, 2.5, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5, -1.0, -1.5, -1.0, 0.0, 1.5, 2.5, 3.0]),
+        ("Bass", -5.0, [7.0, 7.0, 6.5, 6.0, 5.0, 3.5, 2.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        ("Höhen", -5.0, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.5, 3.0, 4.5, 5.5, 6.5, 7.0, 7.0, 7.0]),
+        ("Stimme", -3.0, [-4.0, -4.0, -3.5, -3.0, -2.0, -1.0, 0.0, 1.5, 3.0, 4.0, 4.5, 4.5, 4.0, 3.0, 2.0, 1.0, 0.0, -1.0, -2.0, -3.0]),
+    ];
+    list.into_iter()
+        .map(|(name, preamp_db, gains_db)| EqPreset {
+            name,
+            preamp_db,
+            gains_db,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_presets_in_range() {
+        let p = window_presets();
+        let names: Vec<_> = p.iter().map(|p| p.name).collect();
+        assert_eq!(
+            names,
+            ["Flat", "Rock", "Pop", "Jazz", "Klassik", "Bass", "Höhen", "Stimme"]
+        );
+        assert_eq!(p[0].gains_db, [0.0; BANDS]);
+        for p in &p {
+            assert!(p
+                .gains_db
+                .iter()
+                .all(|g| g.abs() <= crate::eq::GAIN_RANGE_DB));
+            assert!(p.preamp_db.abs() <= crate::eq::GAIN_RANGE_DB);
+        }
+    }
 
     #[test]
     fn presets_in_range() {

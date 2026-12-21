@@ -40,6 +40,9 @@ pub struct DspChain {
     curve: VolumeCurve,
     limiter_on: bool,
     gain: f32,
+    /// Balance: Zielwert und aktuelle Verstärkung (links, rechts), gleitend übernommen.
+    balance: f32,
+    bal_gain: (f32, f32),
     /// Vor dem ersten Block wird die Lautstärke direkt gesetzt (keine Rampe aus dem Nichts).
     primed: bool,
 }
@@ -61,6 +64,8 @@ impl DspChain {
             curve: d.volume_curve,
             limiter_on: d.limiter,
             gain: 1.0,
+            balance: 0.0,
+            bal_gain: (1.0, 1.0),
             primed: false,
         };
         c.set_design(&DspDesign::new(&d, fs));
@@ -80,6 +85,7 @@ impl DspChain {
         self.reverb.set(s.reverb);
         self.curve = s.volume_curve;
         self.limiter_on = s.limiter;
+        self.balance = s.balance;
         if self.curve != VolumeCurve::Loudness {
             self.loudness.set_level(1.0);
         }
@@ -146,9 +152,35 @@ impl DspChain {
         } else if self.gain != 1.0 {
             buf.iter_mut().for_each(|s| *s *= self.gain);
         }
+        self.apply_balance(buf, channels);
         if self.limiter_on {
             self.limiter.process(buf);
         }
+    }
+}
+
+impl DspChain {
+    /// Balance auf die ersten beiden Kanäle (vorne links/rechts); Mono bleibt unverändert.
+    fn apply_balance(&mut self, buf: &mut [f32], channels: usize) {
+        if channels < 2 {
+            return;
+        }
+        let target = crate::settings::balance_gains(self.balance);
+        if target == self.bal_gain && target == (1.0, 1.0) {
+            return;
+        }
+        let frames = (buf.len() / channels).max(1);
+        let (l0, r0) = self.bal_gain;
+        let (dl, dr) = (
+            (target.0 - l0) / frames as f32,
+            (target.1 - r0) / frames as f32,
+        );
+        for (i, f) in buf.chunks_exact_mut(channels).enumerate() {
+            let k = (i + 1) as f32;
+            f[0] *= l0 + dl * k;
+            f[1] *= r0 + dr * k;
+        }
+        self.bal_gain = target;
     }
 }
 
@@ -156,6 +188,25 @@ impl DspChain {
 mod tests {
     use super::*;
     use crate::eq::EqSettings;
+
+    #[test]
+    fn balance_lowers_other_side() {
+        assert_eq!(crate::settings::balance_gains(0.0), (1.0, 1.0));
+        assert_eq!(crate::settings::balance_gains(-0.5), (1.0, 0.5));
+        assert_eq!(crate::settings::balance_gains(1.0), (0.0, 1.0));
+        let mut c = DspChain::new(44_100.0, 2);
+        let s = DspSettings {
+            balance: -0.5,
+            limiter: false,
+            ..DspSettings::default()
+        };
+        c.set_design(&DspDesign::new(&s, 44_100.0));
+        let mut buf = vec![0.5f32; 2 * 64];
+        c.process(&mut buf, 2, 1.0); // Rampe
+        let mut buf = vec![0.5f32; 2 * 64];
+        c.process(&mut buf, 2, 1.0);
+        assert_eq!((buf[0], buf[1]), (0.5, 0.25));
+    }
 
     #[test]
     fn default_chain_at_full_volume_is_bit_exact() {

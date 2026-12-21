@@ -13,5 +13,5 @@ pub mod volume;
 
 pub use chain::{DspChain, DspDesign};
 pub use eq::{EqDesign, EqSettings, BANDS, BAND_FREQS, GAIN_RANGE_DB};
-pub use settings::{builtin_presets, DspSettings, EqPreset};
+pub use settings::{balance_gains, builtin_presets, window_presets, DspSettings, EqPreset};
 pub use volume::VolumeCurve;

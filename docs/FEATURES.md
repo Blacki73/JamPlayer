@@ -16,7 +16,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Native PipeWire-/PulseAudio-Ausgabe; Exklusivmodus (ALSA hw) als Pendant zu WASAPI exclusive | 2 | ☐ |
 | Gapless (auch mit Resampling), sample-genaues Springen, Pause, Stopp, Weiter | 1 | ☑ |
 | Ein-/Ausblenden bei Pause/Start, Entknacksen bei Seek/Stopp/Weiter, Crossfade, Pause zwischen Titeln, Stilleentferner | 2 | ☑ (Standardzeiten [UNBESTÄTIGT]) |
-| 20-Band-EQ (31 Hz–22 kHz, ±15 dB, Vorverstärkung, Überlappungsausgleich), eigene Presets | 2 | ☑ (Bandraster/Bereich des Originals [UNBESTÄTIGT]) |
+| 20-Band-EQ (31 Hz–22 kHz, ±15 dB, Vorverstärkung, Überlappungsausgleich), eigene Presets | 2 | ☑ (Bandraster/Bereich des Originals [UNBESTÄTIGT]; 0.3-U5: bedienbar im Equalizer-Fenster des Skins mit Ein/Aus, Balance, Voreinstellungen, in der Sitzung gespeichert) |
 | Import von EQ-Presets des Originals, Auto-EQ | 2/6 | ☐ (Dateiformat braucht Spec) |
 | Effekte: Reverb, Flanger, Chorus, Echo, Bass, Enhancer, Voice Remover (sofort wirksam) | 2 | ☑ (Parameterbereiche [UNBESTÄTIGT]) |
 | Effekte: Tempo (WSOLA), Tonhöhe (±12 Halbtöne), Geschwindigkeit, sofort wirksam | 2 | ☑ (Bereiche [UNBESTÄTIGT]) |

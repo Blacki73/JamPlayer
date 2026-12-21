@@ -49,6 +49,10 @@ pub enum PopupMenu {
     Add,
     /// `pmSorting`: Sortieren
     Sorting,
+    /// `pmEqualizer`: Equalizer (U5: Voreinstellungen)
+    Equalizer,
+    /// `pmEQPresets`: Equalizer-Voreinstellungen (U5)
+    EqPresets,
 }
 
 impl PopupMenu {
@@ -60,6 +64,8 @@ impl PopupMenu {
             ("pmPlaylistList", PopupMenu::PlaylistList),
             ("pmAdd", PopupMenu::Add),
             ("pmSorting", PopupMenu::Sorting),
+            ("pmEqualizer", PopupMenu::Equalizer),
+            ("pmEQPresets", PopupMenu::EqPresets),
         ]
         .into_iter()
         .find(|(n, _)| s.eq_ignore_ascii_case(n))
@@ -160,6 +166,16 @@ impl Form {
             .bindings
             .iter()
             .any(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
+    }
+
+    /// Hat ein Knopf (auch in eingebetteten Formularen) `PopupMenu` = `m`?
+    pub fn has_popup_menu(&self, m: PopupMenu) -> bool {
+        (0..self.nodes.len()).any(|k| self.popup_menu_of(k) == Some(m))
+            || self
+                .docked
+                .iter()
+                .chain(&self.undocked)
+                .any(|d| d.form.has_popup_menu(m))
     }
 
     /// Menüwunsch für Knopf `k` (Lage unter dem Knopf, §3).

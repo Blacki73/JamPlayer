@@ -154,6 +154,10 @@ pub struct PlaybackState {
     pub playlist_current: Option<usize>,
     /// Equalizer des Players (`skin-data-providers.md` §12); `None` = Ruhewerte (0 dB).
     pub equalizer: Option<EqualizerValues>,
+    /// Balance −1 … +1 (`prvBalance.Action`, p = (b + 1) / 2; U5).
+    pub balance: f64,
+    /// Equalizer-Fenster offen (`EqualizerFrame.Visible`, U5).
+    pub equalizer_window: bool,
 }
 
 /// Equalizer-Werte für `prvEqualizer` (`skin-data-providers.md` §12, U4).
@@ -163,6 +167,8 @@ pub struct EqualizerValues {
     pub gains_db: Vec<f64>,
     /// Vorverstärkung in dB.
     pub preamp_db: f64,
+    /// Equalizer eingeschaltet (`prvEqualizer.Enabled`, `acEqualizerSwitch.State`).
+    pub enabled: bool,
 }
 
 /// Inhalt der aktiven Playlist für die Liste `Playlist` (`skin-list-controls.md` §3.6).
@@ -233,6 +239,8 @@ impl Default for PlaybackState {
             playlist: Vec::new(),
             playlist_current: None,
             equalizer: None,
+            balance: 0.0,
+            equalizer_window: false,
         }
     }
 }
@@ -360,6 +368,17 @@ impl PlaybackState {
                 r.set_slider("prvEqualizer", &format!("Band{k}"), p(*v));
             }
             r.set_slider("prvEqualizer", "Preamp", p(eq.preamp_db));
+            r.set_toggle("prvEqualizer", "Enabled", eq.enabled);
+            r.set_toggle("acEqualizerSwitch", "State", eq.enabled);
+        }
+        // Balance (§12): p = (b + 100) / 200, hier b in −1 … +1
+        r.set_slider(
+            "prvBalance",
+            "Action",
+            ((self.balance + 1.0) / 2.0).clamp(0.0, 1.0),
+        );
+        if self.equalizer_window {
+            r.set_named_form_pin("EqualizerFrame", "Visible", ExprValue::Int(1));
         }
         r.set_display(
             "prvVolume",
