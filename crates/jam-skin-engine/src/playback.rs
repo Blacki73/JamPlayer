@@ -152,6 +152,17 @@ pub struct PlaybackState {
     pub playlist: Vec<TrackData>,
     /// Aktueller Titel der Playlist (Index in `playlist`), auch gestoppt.
     pub playlist_current: Option<usize>,
+    /// Equalizer des Players (`skin-data-providers.md` §12); `None` = Ruhewerte (0 dB).
+    pub equalizer: Option<EqualizerValues>,
+}
+
+/// Equalizer-Werte für `prvEqualizer` (`skin-data-providers.md` §12, U4).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EqualizerValues {
+    /// Verstärkung je Profilwert in dB (Index = Nummer von `Band<n>`, JamPlayer: 0…19).
+    pub gains_db: Vec<f64>,
+    /// Vorverstärkung in dB.
+    pub preamp_db: f64,
 }
 
 /// Inhalt der aktiven Playlist für die Liste `Playlist` (`skin-list-controls.md` §3.6).
@@ -221,6 +232,7 @@ impl Default for PlaybackState {
             mute: false,
             playlist: Vec::new(),
             playlist_current: None,
+            equalizer: None,
         }
     }
 }
@@ -341,6 +353,14 @@ impl PlaybackState {
             },
         );
         r.set_slider("prvVolume", "Action", self.volume.clamp(0.0, 1.0));
+        // Equalizer: Regler p = (v + 15) / 30 (§12)
+        if let Some(eq) = &self.equalizer {
+            let p = |db: f64| ((db + 15.0) / 30.0).clamp(0.0, 1.0);
+            for (k, v) in eq.gains_db.iter().enumerate() {
+                r.set_slider("prvEqualizer", &format!("Band{k}"), p(*v));
+            }
+            r.set_slider("prvEqualizer", "Preamp", p(eq.preamp_db));
+        }
         r.set_display(
             "prvVolume",
             "Progress",

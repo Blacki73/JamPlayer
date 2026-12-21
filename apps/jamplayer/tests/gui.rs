@@ -377,6 +377,11 @@ fn click_changes_frame_and_runs_action() {
 
 /// Kleine stille WAV-Datei (PCM 16 bit, Stereo) für Wiedergabe/Pause im Smoke-Test.
 fn silent_wav(path: &std::path::Path, secs: u32) {
+    tone_wav(path, secs, 0.0, 0.0);
+}
+
+/// Stereo-WAV mit Sinus `freq` Hz der Amplitude `amp` (U4).
+fn tone_wav(path: &std::path::Path, secs: u32, freq: f64, amp: f64) {
     let rate = 44_100u32;
     let data_len = rate * 4 * secs;
     let mut v = Vec::new();
@@ -392,8 +397,112 @@ fn silent_wav(path: &std::path::Path, secs: u32) {
     v.extend_from_slice(&16u16.to_le_bytes());
     v.extend_from_slice(b"data");
     v.extend_from_slice(&data_len.to_le_bytes());
-    v.resize(v.len() + data_len as usize, 0);
+    for k in 0..rate * secs {
+        let t = f64::from(k) / f64::from(rate);
+        let s = (amp * (std::f64::consts::TAU * freq * t).sin() * 32767.0) as i16;
+        v.extend_from_slice(&s.to_le_bytes());
+        v.extend_from_slice(&s.to_le_bytes());
+    }
     std::fs::write(path, v).unwrap();
+}
+
+/// U4: Spektrumanzeige des eigenen Test-Skins im Betrieb (stummer Ausgabeweg ohne
+/// Audiogerät). Beim Abspielen eines 1-kHz-Tons steht Säule 1 in der Säulenfarbe, Säule 3
+/// bleibt leer; „Stopp“ leert sofort (nur Hintergrund), erneutes Abspielen füllt wieder.
+/// Ohne Soundkarte keine `ALSA lib`-Zeilen auf stderr (BUG-015).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn spectrum_shows_test_tone() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("spectrum: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-vis-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let a = dir.join("ton.wav");
+    tone_wav(&a, 30, 1000.0, 0.5);
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--session")
+        .arg(dir.join("sitzung.json"))
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&a)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let (wx, wy) = origin(&conn, win, root);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+    };
+    // Säule 1 (x 7…10), unterste Zeile der Anzeige
+    let (sx, sy, _, sh) = testskin::SPECTRUM;
+    let (px, py) = ((sx + 6) as i16, (sy + sh - 1) as i16);
+    let bgr = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let gray = bgr(testskin::px(128, 128, 128));
+    let bar = bgr(testskin::SPECTRUM_COLOR);
+    let wait_for = |want: [u8; 3], what: &str| {
+        let t = Instant::now();
+        while win_pixel(&conn, win, px, py) != want {
+            assert!(
+                t.elapsed() < Duration::from_secs(5),
+                "{what}: {:?}\n{}",
+                win_pixel(&conn, win, px, py),
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    };
+    // Eingaben auf der Befehlszeile spielen sofort
+    wait_for(bar, "Säule beim Ton");
+    // Säule 3 (3,3…7,4 kHz) bleibt leer
+    assert_eq!(win_pixel(&conn, win, (sx + 16) as i16, py), gray);
+    click(40, 41);
+    wait_for(gray, "Stopp leert");
+    click(40, 20);
+    wait_for(bar, "Abspielen nach Stopp");
+    click(40, 41);
+    wait_for(gray, "Stopp leert");
+    click(70, 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    eprintln!("spectrum: stderr:\n{err}");
+    assert!(status.success(), "Exit-Code {status:?}:\n{err}");
+    assert!(!err.contains("ALSA lib"), "BUG-015: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T6: Skripte im Betrieb. Jeder Skin (Pfade in `JAM_SMOKE_SKINS`, durch `:` getrennt; ohne

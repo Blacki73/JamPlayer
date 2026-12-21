@@ -143,6 +143,12 @@ impl Player {
         (player, OutputPipe::new(consumer, shared, spec))
     }
 
+    /// Abgriff der Ausgabe für die Visualisierung (nach der Klangbearbeitung, vor der
+    /// Lautstärke; `skin-visual.md`, U4).
+    pub fn visual(&self) -> &crate::vis::VisTap {
+        &self.shared.vis
+    }
+
     /// Ausgabeformat (Gerät bzw. Offline-Format).
     pub fn output_spec(&self) -> AudioSpec {
         self.spec

@@ -255,5 +255,12 @@ Vorlage:
 - Komponente(n): jam-audio (ALSA-Ausgabe über cpal/alsa)
 - Symptom: Vor der eigenen Meldung „Kein Audiogerät verfügbar … Wiedergabe ohne Ton.“ stehen
   acht Zeilen `ALSA lib …` der ALSA-Bibliothek auf stderr.
-- Ursache: ALSA-Bibliothek meldet Konfigurationsfehler selbst auf stderr [UNBESTÄTIGT].
-- Status: offen (kosmetisch).
+- Ursache: ALSA-Bibliothek meldet Konfigurationsfehler selbst auf stderr (Standard-Fehler-Handler
+  von libasound beim Öffnen von `default` ohne Karte).
+- Lösung (U4): `jam-audio` setzt beim Auflisten, Öffnen und Starten der Geräte den thread-lokalen
+  Fehler-Handler der `alsa`-Bindung (`Output::local_error_handler`, sicheres API, kein eigenes
+  `unsafe`); die Meldungen sammelt `jam_audio::take_alsa_messages`, JamPlayer gibt sie nur mit
+  `JAMPLAYER_DEBUG=1` aus. Rückfrage 174.
+- Status: behoben (U4, 2026-12-21).
+- Tests: apps/jamplayer/tests/gui.rs `spectrum_shows_test_tone` (unter Xvfb ohne Soundkarte kein
+  `ALSA lib` auf stderr); `make ci`-Protokoll ohne `ALSA lib`-Zeilen.

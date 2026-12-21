@@ -16,6 +16,10 @@
 //!
 //! U3: Knopf `MenuBtn` bei (60, 34), 20×14, mit `PopupMenu = pmMainMenu` ohne Aktion; das
 //! Schema hat eine Gruppe `menu` ([`MENU_BORDER1`] …, Schrift Tahoma 13).
+//!
+//! U4: `SpectrumDisplay` „Spec“ bei [`SPECTRUM`] (5 Säulen, Abstand 1, ohne `Skin` und ohne
+//! `PeakColumns`: Säulen in [`SPECTRUM_COLOR`], Spitzen in [`SPECTRUM_PEAK`]); gestoppt
+//! unsichtbar.
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -24,6 +28,39 @@ use jam_skin_format::image::{
 };
 use jam_skin_format::xml::{write_sxml, Element};
 use jam_skin_format::{write_acs5, Resource, ResourceKind, Skin};
+
+/// Lage der Spektrumanzeige (x, y, w, h).
+pub const SPECTRUM: (i32, i32, i32, i32) = (2, 12, 26, 16);
+/// Säulenfarbe der Spektrumanzeige.
+pub const SPECTRUM_COLOR: [u8; 4] = px(255, 128, 0);
+/// Spitzenfarbe der Spektrumanzeige.
+pub const SPECTRUM_PEAK: [u8; 4] = px(255, 255, 0);
+
+/// Spektrumanzeige des Test-Skins (U4).
+fn spectrum() -> Element {
+    let (x, y, w, h) = SPECTRUM;
+    let argb = |c: [u8; 4]| {
+        let v = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+        (v as i32).to_string()
+    };
+    Element::new("control")
+        .attr("class", "SpectrumDisplay")
+        .attr("name", "Spec")
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(prop("ColumnsCount", "5"))
+                .child(prop("Source", "ssCommon"))
+                .child(prop("Color", &argb(SPECTRUM_COLOR)))
+                .child(prop("PeakColor", &argb(SPECTRUM_PEAK))),
+        )
+}
 
 /// Anfangsgröße des Hauptformulars.
 pub const SIZE: (u32, u32) = (120, 58);
@@ -395,7 +432,8 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
             .child(button("Opt", 90, "acOptions"))
             .child(button_at("Stop", (30, 34, 20, 14), "acPlayerStop"))
             .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack"))
-            .child(menu_button("MenuBtn", (60, 34, 20, 14), "pmMainMenu")),
+            .child(menu_button("MenuBtn", (60, 34, 20, 14), "pmMainMenu"))
+            .child(spectrum()),
     );
     let site = item(
         "LayoutDockSite",

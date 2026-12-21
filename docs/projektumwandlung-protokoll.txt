@@ -3689,3 +3689,44 @@ Tests (+18, Workspace 565): make ci grün (inkl. test-gui, test-wayland, test-de
 2026-12-21 Spec-Team: U3 zusammengeführt (39ab3c9), Antworten 160–167
   - Menüs und Tastatur; make ci grün (565 Tests). Kontextmenü mit Pandemic gegen AIMP-Bild
     geprüft (Aussehen stimmt). BUG-015 (ALSA-Meldungen auf stderr) eingetragen.
+
+2026-12-21 Implementierungs-Team: U4 „Visualisierung im Skin“ (Branch t03-u4 ab a86b95e)
+Grundlage: docs/spec/skin-visual.md v0.2 (§1–§8, Testfälle 1–8), skin-layout.md v0.21 §7.16
+(Balance), skin-data-providers.md v0.18 §12 (Equalizer, Balance).
+Audio (jam-audio, jam-dsp):
+  - DspChain::process geteilt in process_effects/process_volume; OutputPipe greift dazwischen
+    ab (nach Klangbearbeitung und Ein-/Ausblendungen, vor Lautstärke/Loudness/Begrenzer;
+    Entscheidung zum [UNBESTÄTIGT] des Auftrags: vor der Lautstärke, Rückfrage 168).
+  - Neues Modul vis.rs: VisTap (Ringpuffer 4096 Stereoframes, Echtzeitpfad nur try_lock,
+    Zähler `written`); Player::visual().
+  - BUG-015: Fehler-Handler der `alsa`-Bindung (thread-lokal, sicheres API) um Auflisten,
+    Öffnen und Starten; take_alsa_messages; JamPlayer gibt sie nur mit JAMPLAYER_DEBUG aus.
+    Neue direkte Abhängigkeit alsa 0.11 (war über cpal schon im Baum; PLAN §3). Rückfrage 174.
+Engine (jam-skin-engine):
+  - visual.rs: eigene Radix-2-FFT 2048 mit Hann-Fenster, Spektralspitzen (lokale Maxima,
+    log-parabolisch interpoliert, Grundrauschen −100 dBFS), Bänder (n = 18 Tabelle
+    lückenlos, sonst Regel e(u)), Pegel §3, Säulenlayout §2, Zeitverhalten §5 (Columns).
+  - form/visual.rs: VisualInput, Form::visual_step/has_spectrum/spectrum_active/
+    spectrum_frame; Zeichnen von SpectrumDisplay (PeakColumns bzw. Color, PeakColor bzw.
+    PeakLimits, DisablePeaks, FlipVertically, Source) und EqualizerDisplay (Kurve,
+    gestrichelte Vorverstärkung, Flächen); equalizer_curve, preamp_line. `Color` von
+    SpectrumDisplay füllt nicht mehr die Fläche. WaveformDisplay/VisualDisplay: nur Skin.
+  - Slider an prvBalance: Fortschritt von der Mitte (Rückfrage 173).
+  - PlaybackState.equalizer (EqualizerValues) → Regler prvEqualizer.Band<n>/Preamp.
+JamPlayer:
+  - skinwin: VisClock, Takt VIS_TICK 40 ms nur bei Wiedergabe oder fallenden Säulen; ohne neue
+    Daten seit 120 ms gilt Stille (Pause); Stopp leert sofort; gestoppt kein Takt, keine FFT.
+    Equalizer-Werte aus Player::dsp().
+  - testskin: SpectrumDisplay „Spec“ (2, 12, 26×16, 5 Säulen, Farben statt Bilder; gestoppt
+    unsichtbar, Ruhebild unverändert).
+  - Bildvergleich: gestoppt zeigen skin-render und --dump-rects nur `Skin` der Anzeige (keine
+    Säulen) – die Maske für SpectrumDisplay im Ruhebild kann entfallen.
+Rückfragen: 168–174.
+Angepasster Test: skinwin live_session_drives_providers erwartet während der Wiedergabe den
+  Takt 40 ms (der Test-Skin hat jetzt eine Spektrumanzeige).
+Tests (+17, Workspace 582): jam-skin-engine tests/visual_u4.rs (11: Testfälle 1–8, Stopp,
+  FlipVertically/Color, Wellenform/Visualisierung nur Skin), visual (3), jam-audio vis (1),
+  jamplayer skinwin spectrum_follows_output (Abgriff bei Lautstärke 0, Takt, Stopp),
+  gui.rs spectrum_shows_test_tone (Xvfb, stummer Ausgabeweg, 1-kHz-Ton: Säule 1 gefüllt,
+  Säule 3 leer, Stopp leert, kein `ALSA lib` auf stderr). make ci grün (inkl. test-gui,
+  test-wayland, test-desktop; Protokoll ohne `ALSA lib`), make dist grün (Version 0.2.0).

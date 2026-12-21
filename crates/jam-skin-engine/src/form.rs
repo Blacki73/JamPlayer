@@ -27,6 +27,7 @@ mod runtime;
 mod script_config;
 mod script_host;
 mod tabs;
+mod visual;
 
 pub use lists::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use lists::{
@@ -43,6 +44,7 @@ pub use input::{HitTarget, MouseLook, PointerResponse};
 pub use menu_skin::{MenuRequest, PopupMenu};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
+pub use visual::{equalizer_curve, preamp_line, SpectrumFrame, VisualInput};
 
 /// Art eines Objekts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -308,6 +310,8 @@ pub struct Form {
     runtime: runtime::Runtime,
     /// Gruppe `menu` des Schemas (`ui-menus.md` §1); `None` = keine (U3).
     menu_props: Option<Vec<Element>>,
+    /// Spektrumanzeigen (U4).
+    visual: visual::VisualState,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -462,6 +466,7 @@ impl Form {
             list_active: true,
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
+            visual: Default::default(),
         };
         let layout = doc
             .roots
@@ -1279,6 +1284,9 @@ impl Form {
                 "SkinButtonDown",
                 "TextureSplitter",
                 "SkinThumb",
+                // `SpectrumDisplay` (`skin-visual.md` §1)
+                "PeakColumns",
+                "PeakLimits",
             ] {
                 if let Some(t) = self.texture_prop(i, p) {
                     names.push(t.image);
@@ -2227,12 +2235,13 @@ impl Form {
         // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
         // `Color` (Alpha > 0) zuerst, die Textur darüber (SearchEdit: `skin-list-controls.md`
         // v0.2 §2.1)
-        if let Some(c) = self.color_of(i) {
+        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
+        // `SpectrumDisplay.Color` ist die Säulenfarbe (`skin-visual.md` §1), keine Fläche
+        if let Some(c) = self.color_of(i).filter(|_| !is("SpectrumDisplay")) {
             if c >> 24 != 0 {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
         }
-        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
         if let Some(fw) = self.rating_frame_width(i) {
             self.render_rating(i, fw, s, clip);
         } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
@@ -2271,6 +2280,13 @@ impl Form {
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
             self.render_scrollbar(i, s, clip);
+        }
+        // Visualisierung (`skin-visual.md`, U4); `WaveformDisplay` und `VisualDisplay` zeigen
+        // nur `Skin` (noch keine Spec)
+        if is("SpectrumDisplay") {
+            self.render_spectrum(i, s, clip);
+        } else if is("EqualizerDisplay") {
+            self.render_equalizer(i, s, clip);
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("TabControl") {
             self.render_tabs(i, s, clip);
@@ -2404,7 +2420,17 @@ impl Form {
                     // `skin-layout.md` v0.19 §7.16: ohne Schieber ⌊p · W⌋ (abgeschnitten)
                     None => r.x + (p * f64::from(r.w)).floor() as i32,
                 };
-                Rect::new(r.x, r.y, end - r.x, r.h)
+                if self.slider_from_middle(i) {
+                    // Balance (v0.21): von der Mitte bis zur Schiebermitte, bei p = 0,5 nichts
+                    let mid = r.x + (f64::from(r.w) / 2.0).round() as i32;
+                    if (p - 0.5).abs() < 1e-9 {
+                        Rect::new(r.x, r.y, 0, r.h)
+                    } else {
+                        Rect::new(end.min(mid), r.y, (end - mid).abs(), r.h)
+                    }
+                } else {
+                    Rect::new(r.x, r.y, end - r.x, r.h)
+                }
             };
             let c = area.intersect(clip);
             if c.w > 0 && c.h > 0 {
@@ -2415,6 +2441,15 @@ impl Form {
         if let (Some(im), Some(t)) = (&thumb, thumb_rect) {
             draw_skin_image(s, im, 0, t, clip);
         }
+    }
+
+    /// Fortschritt von der Mitte (`skin-layout.md` v0.21 §7.16): Regler an `prvBalance`
+    /// (symmetrischer Bereich), unabhängig vom Füllmodus [UNBESTÄTIGT, Vorschlag der Spec].
+    fn slider_from_middle(&self, i: usize) -> bool {
+        self.nodes[i].bindings.iter().any(|b| {
+            b.target_pin.eq_ignore_ascii_case("Action")
+                && b.source.trim().eq_ignore_ascii_case("prvBalance")
+        })
     }
 
     /// Senkrechter `Slider`: `Orientation` = oVertical bzw. ohne Angabe W < H

@@ -107,6 +107,13 @@ impl DspChain {
     /// Bearbeitet `buf` (verschachtelt). `volume` ist die Reglerstellung 0.0–1.0; Änderungen
     /// werden über den Block gleitend übernommen (keine Knackser).
     pub fn process(&mut self, buf: &mut [f32], channels: usize, volume: f32) {
+        self.process_effects(buf);
+        self.process_volume(buf, channels, volume);
+    }
+
+    /// Erster Teil von [`DspChain::process`]: Klangbearbeitung ohne Lautstärke (Abgriff der
+    /// Visualisierung liegt dazwischen, U4).
+    pub fn process_effects(&mut self, buf: &mut [f32]) {
         self.eq.process(buf);
         self.bass.process(buf);
         self.enhancer.process(buf);
@@ -115,7 +122,10 @@ impl DspChain {
         self.flanger.process(buf);
         self.echo.process(buf);
         self.reverb.process(buf);
+    }
 
+    /// Zweiter Teil von [`DspChain::process`]: Lautstärke, Loudness und Begrenzer.
+    pub fn process_volume(&mut self, buf: &mut [f32], channels: usize, volume: f32) {
         let target = self.curve.gain(volume);
         if !self.primed {
             self.gain = target;

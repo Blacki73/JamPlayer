@@ -23,8 +23,8 @@ use jam_render::Surface;
 use jam_session::Session;
 use jam_skin_engine::menu::{MenuKey, MenuOutcome, MenuStack};
 use jam_skin_engine::{
-    ActionHandler, Form, ListKey, MenuRequest, Modifiers, MouseButton, PlayStatus, PlaybackState,
-    PointerResponse, TrackData,
+    ActionHandler, EqualizerValues, Form, ListKey, MenuRequest, Modifiers, MouseButton, PlayStatus,
+    PlaybackState, PointerResponse, TrackData, VisualInput,
 };
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Skin};
@@ -152,6 +152,7 @@ pub fn playback_state(
         })
         .unwrap_or(d.playlist_name);
     let mode = session.nav.mode();
+    let eq = session.player().dsp().eq;
     PlaybackState {
         status,
         position_ms: session.position().as_millis() as u64,
@@ -163,6 +164,10 @@ pub fn playback_state(
         mute: false,
         playlist,
         playlist_current,
+        equalizer: Some(EqualizerValues {
+            gains_db: eq.gains_db.iter().map(|&v| f64::from(v)).collect(),
+            preamp_db: f64::from(eq.preamp_db),
+        }),
     }
 }
 
@@ -193,6 +198,23 @@ pub const VOLUME_STEP: f64 = 0.02;
 
 /// Spulschritt für `acPlayerSeekForward`/`Backward` (`[Player] SeekInc=5`, Antwort 130 b).
 pub const SEEK_STEP: Duration = Duration::from_secs(5);
+
+/// Bildtakt der Spektrumanzeige (`skin-visual.md` §5: 25 Bilder/s).
+pub const VIS_TICK: Duration = Duration::from_millis(40);
+
+/// Ohne neue Ausgabedaten seit dieser Zeit gilt die Ausgabe als still (Pause, Leerlauf).
+const VIS_STALE: Duration = Duration::from_millis(120);
+
+/// Takt und Puffer der Visualisierung (U4).
+#[derive(Default)]
+struct VisClock {
+    /// Zeitpunkt des letzten Bilds.
+    last: Option<Instant>,
+    /// Zählerstand des Abgriffs beim letzten Bild und wann er sich zuletzt änderte.
+    written: u64,
+    seen: Option<Instant>,
+    buf: Vec<[f32; 2]>,
+}
 
 /// Bildtakt, solange eine Laufschrift läuft (`skin-displays.md` §4.3: 20-ms-Schritte).
 pub const MARQUEE_TICK: Duration = Duration::from_millis(20);
@@ -396,6 +418,8 @@ pub struct FormWindow {
     skins_dir: Option<PathBuf>,
     /// Laufende Dateiauswahl.
     chooser: Option<menus::ChooserRx>,
+    /// Spektrumanzeige (U4).
+    vis: VisClock,
 }
 
 impl FormWindow {
@@ -421,7 +445,73 @@ impl FormWindow {
             skin_path: None,
             skins_dir: None,
             chooser: None,
+            vis: VisClock::default(),
         })
+    }
+
+    /// Spektrumanzeigen: braucht das Formular den 25-Hz-Takt? Nur bei Wiedergabe oder solange
+    /// noch Säulen fallen (im Stillstand kein Takt, `skin-visual.md` §6).
+    fn visual_running(&self) -> bool {
+        self.live.is_some()
+            && self.form.has_spectrum()
+            && (self.state.status != PlayStatus::Stopped || self.form.spectrum_active())
+    }
+
+    /// Ein Bild der Spektrumanzeigen (höchstens alle 40 ms); `true` bei Änderung.
+    fn visual_tick(&mut self) -> bool {
+        let Some(live) = self.live.as_ref() else {
+            return false;
+        };
+        if !self.form.has_spectrum() {
+            return false;
+        }
+        let now = Instant::now();
+        let v = &mut self.vis;
+        if self.state.status == PlayStatus::Stopped {
+            v.last = None;
+            return self.form.spectrum_active()
+                && self.form.visual_step(&VisualInput {
+                    frames: None,
+                    sample_rate: 0,
+                    stopped: true,
+                });
+        }
+        // fällige Bilder seit dem letzten (Takt bleibt gleichmäßig, höchstens 3 nachholen)
+        let steps = match v.last {
+            None => 1,
+            Some(t) => {
+                let due = (now.duration_since(t).as_millis() / VIS_TICK.as_millis()) as u32;
+                if due == 0 {
+                    return false;
+                }
+                due
+            }
+        };
+        v.last = match v.last {
+            Some(t) if steps <= 3 => Some(t + VIS_TICK * steps),
+            _ => Some(now),
+        };
+        let player = live.session.player();
+        let written = player
+            .visual()
+            .latest(jam_skin_engine::visual::FFT_SIZE, &mut v.buf);
+        // nur Daten, die seit dem letzten Bild (bzw. vor kurzem) kamen; alte Reste nach Pause
+        // oder Stopp zählen nicht
+        if written != v.written {
+            v.written = written;
+            v.seen = Some(now);
+        }
+        let fresh = v.seen.is_some_and(|t| now.duration_since(t) < VIS_STALE);
+        let input = VisualInput {
+            frames: fresh.then_some(v.buf.as_slice()),
+            sample_rate: player.output_spec().sample_rate,
+            stopped: false,
+        };
+        let mut changed = false;
+        for _ in 0..steps.min(3) {
+            changed |= self.form.visual_step(&input);
+        }
+        changed
     }
 
     /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3).
@@ -630,6 +720,8 @@ impl WindowContent for FormWindow {
     fn tick_interval(&self) -> Option<Duration> {
         let base = if self.form.has_running_text() {
             Some(MARQUEE_TICK)
+        } else if self.visual_running() {
+            Some(VIS_TICK)
         } else if self.menu.is_some() || self.chooser.is_some() {
             Some(MENU_TICK)
         } else {
@@ -659,6 +751,7 @@ impl WindowContent for FormWindow {
             self.run_commands(&mut r);
             changed |= self.update();
         }
+        changed |= self.visual_tick();
         self.report_script_errors();
         if self.form.has_running_text() {
             let ms = self.marquee_start.map(|t| t.elapsed().as_millis() as u64);
@@ -1035,6 +1128,18 @@ pub fn debug_enabled() -> bool {
 pub mod tests_support {
     /// PCM-WAV (16 Bit, Stille) mit RIFF-INFO-Titel hinter den Audiodaten.
     pub fn wav(path: &std::path::Path, rate: u32, secs_tenths: u32, title: &str) {
+        wav_tone(path, rate, secs_tenths, title, 0.0, 0.0);
+    }
+
+    /// Wie [`wav`], mit einem Sinus `freq` Hz der Amplitude `amp` (1 = voll).
+    pub fn wav_tone(
+        path: &std::path::Path,
+        rate: u32,
+        secs_tenths: u32,
+        title: &str,
+        freq: f64,
+        amp: f64,
+    ) {
         let chunk = |id: &[u8; 4], data: &[u8]| {
             let mut v = id.to_vec();
             v.extend_from_slice(&(data.len() as u32).to_le_bytes());
@@ -1052,7 +1157,13 @@ pub mod tests_support {
         fmt.extend_from_slice(&(rate * 2).to_le_bytes());
         fmt.extend_from_slice(&2u16.to_le_bytes());
         fmt.extend_from_slice(&16u16.to_le_bytes());
-        let data = vec![0u8; (rate * 2 * secs_tenths / 10) as usize];
+        let data: Vec<u8> = (0..rate * secs_tenths / 10)
+            .flat_map(|k| {
+                let t = f64::from(k) / f64::from(rate);
+                let s = (amp * (std::f64::consts::TAU * freq * t).sin() * 32767.0) as i16;
+                s.to_le_bytes()
+            })
+            .collect();
         let mut t = title.as_bytes().to_vec();
         t.push(0);
         let mut list = b"INFO".to_vec();
@@ -1258,6 +1369,89 @@ mod tests {
         );
     }
 
+    /// U4: Die Spektrumanzeige des Test-Skins folgt der Ausgabe (Abgriff vor der Lautstärke):
+    /// Ton → Säule 1 (437…1504 Hz bei 5 Säulen) steigt, auch bei Lautstärke 0; Takt 40 ms nur
+    /// während der Wiedergabe; Stopp leert sofort, danach kein Takt der Anzeige mehr.
+    #[test]
+    fn spectrum_follows_output() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+
+        let dir = std::env::temp_dir().join(format!("jam-u4-vis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("tone.wav");
+        super::tests_support::wav_tone(&a, 44_100, 40, "Ton", 1000.0, 0.5);
+        let spec = AudioSpec::new(44_100, 2);
+        let (player, mut pipe) = Player::offline(spec);
+        player.set_volume(0.0);
+        let mut session = Session::new(player, 1);
+        let id = session.playlists.create("Default");
+        session
+            .playlists
+            .get_mut(id)
+            .unwrap()
+            .add([jam_playlist::Entry::file(&a)])
+            .unwrap();
+        assert!(session.play());
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        assert!(win.form().has_spectrum());
+        win.attach(session);
+        win.frame(testskin::SIZE).unwrap(); // Layout wie im Fenster
+        let spec_idx = win
+            .form()
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("Spec"))
+            .unwrap();
+        let mut buf = vec![0f32; 2 * 441];
+        let start = Instant::now();
+        let heights = |win: &FormWindow| {
+            win.form()
+                .spectrum_frame(spec_idx)
+                .map(|f| f.heights)
+                .unwrap_or_default()
+        };
+        loop {
+            let w = win.session().unwrap().player().visual().written();
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "{:?} {:?} {w}",
+                heights(&win),
+                win.state().status,
+            );
+            pipe.pull(&mut buf);
+            std::thread::sleep(Duration::from_millis(10));
+            win.tick();
+            let h = heights(&win);
+            if h.get(1).is_some_and(|&v| v >= 15) {
+                assert_eq!(h[0], 0, "{h:?}");
+                assert_eq!(h[3], 0, "{h:?}");
+                break;
+            }
+        }
+        assert_eq!(win.state().status, PlayStatus::Playing);
+        assert_eq!(win.tick_interval(), Some(VIS_TICK));
+        // im Bild: Säule 1 in der Säulenfarbe, unten im Rechteck
+        let (x, y, _, h) = testskin::SPECTRUM;
+        let frame = win.frame(testskin::SIZE).unwrap();
+        let px = frame[((y + h - 1) as u32 * testskin::SIZE.0 + (x + 6) as u32) as usize];
+        assert_eq!(px.to_le_bytes(), testskin::SPECTRUM_COLOR);
+        // Stopp: sofort leer, danach kein Takt der Anzeige
+        win.session().unwrap().stop();
+        let start = Instant::now();
+        while win.state().status != PlayStatus::Stopped {
+            assert!(start.elapsed().as_secs() < 10);
+            pipe.pull(&mut buf);
+            std::thread::sleep(Duration::from_millis(5));
+            win.tick();
+        }
+        assert!(heights(&win).iter().all(|&v| v == 0));
+        assert!(!win.form().spectrum_active());
+        assert_eq!(win.tick_interval(), Some(TICK));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// Live-Provider: Die Sitzung spielt zwei Titel nacheinander (Offline-Ausgabe), das
     /// Fenster übernimmt Zustand, Position, Titel aus RIFF-INFO und den nächsten Titel am
     /// Dateiende; ohne Änderung meldet der Takt nichts (kein Neuzeichnen).
@@ -1288,7 +1482,12 @@ mod tests {
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         assert_eq!(win.tick_interval(), None);
         win.attach(session);
-        assert_eq!(win.tick_interval(), Some(TICK));
+        // U4: während der Wiedergabe Takt der Spektrumanzeige (Test-Skin hat eine)
+        let want = match win.state().status {
+            PlayStatus::Stopped => TICK,
+            _ => VIS_TICK,
+        };
+        assert_eq!(win.tick_interval(), Some(want));
 
         let mut buf = vec![0f32; 400];
         let start = Instant::now();
