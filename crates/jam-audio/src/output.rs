@@ -27,8 +27,45 @@ fn out_err(e: impl std::fmt::Display) -> AudioError {
     AudioError::Output(e.to_string())
 }
 
+std::thread_local! {
+    /// Abgefangene Meldungen der ALSA-Bibliothek (BUG-015).
+    static ALSA_MESSAGES: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Führt `f` aus und fängt dabei die Meldungen der ALSA-Bibliothek ab, die sie sonst selbst
+/// auf stderr schreibt (z. B. acht Zeilen `ALSA lib …` ohne Soundkarte, BUG-015). Benutzt den
+/// thread-lokalen Fehler-Handler der `alsa`-Bindung (sicheres API, kein eigenes `unsafe`); er
+/// bleibt für diesen Thread installiert. Die Meldungen liefert [`take_alsa_messages`].
+#[cfg(target_os = "linux")]
+fn quiet_alsa<T>(f: impl FnOnce() -> T) -> T {
+    let out = alsa::Output::local_error_handler().ok();
+    let r = f();
+    if let Some(o) = out {
+        let text = o.borrow().to_string();
+        if !text.is_empty() {
+            ALSA_MESSAGES.with_borrow_mut(|m| m.push_str(&text));
+        }
+    }
+    r
+}
+
+#[cfg(not(target_os = "linux"))]
+fn quiet_alsa<T>(f: impl FnOnce() -> T) -> T {
+    f()
+}
+
+/// Abgefangene Meldungen der ALSA-Bibliothek dieses Threads seit dem letzten Aufruf
+/// (Diagnose, z. B. mit `JAMPLAYER_DEBUG`).
+pub fn take_alsa_messages() -> String {
+    ALSA_MESSAGES.with_borrow_mut(std::mem::take)
+}
+
 /// Listet die Ausgabegeräte des Standard-Hosts (ALSA).
 pub fn list_devices() -> Result<Vec<DeviceEntry>> {
+    quiet_alsa(list_devices_inner)
+}
+
+fn list_devices_inner() -> Result<Vec<DeviceEntry>> {
     let host = cpal::default_host();
     let default_id = host.default_output_device().and_then(|d| d.id().ok());
     let mut list = Vec::new();
@@ -50,6 +87,10 @@ pub fn list_devices() -> Result<Vec<DeviceEntry>> {
 impl DeviceOutput {
     /// Öffnet das Gerät `id` (siehe [`list_devices`]) oder das Standardgerät.
     pub fn open(id: Option<&str>) -> Result<Self> {
+        quiet_alsa(|| Self::open_inner(id))
+    }
+
+    fn open_inner(id: Option<&str>) -> Result<Self> {
         let host = cpal::default_host();
         let device = match id {
             Some(id) => {
@@ -74,6 +115,10 @@ impl DeviceOutput {
     }
 
     pub fn start(&mut self, pipe: OutputPipe) -> Result<()> {
+        quiet_alsa(|| self.start_inner(pipe))
+    }
+
+    fn start_inner(&mut self, pipe: OutputPipe) -> Result<()> {
         let stream = match self.format {
             SampleFormat::F32 => self.build::<f32>(pipe),
             SampleFormat::F64 => self.build::<f64>(pipe),

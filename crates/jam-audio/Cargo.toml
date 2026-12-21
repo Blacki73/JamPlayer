@@ -16,5 +16,9 @@ rubato = "5"
 rtrb = "0.4"
 cpal = "0.18"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Fehler-Handler der ALSA-Bibliothek (BUG-015); kommt ohnehin über cpal
+alsa = "0.11"
+
 [dev-dependencies]
 hound = "3.5"

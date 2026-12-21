@@ -22,6 +22,8 @@ pub struct SharedState {
     dsp_version: AtomicU64,
     pause_fade_ms: AtomicU32,
     declick_ms: AtomicU32,
+    /// Abgriff für die Visualisierung (U4).
+    pub(crate) vis: crate::vis::VisTap,
 }
 
 impl SharedState {
@@ -39,6 +41,7 @@ impl SharedState {
             paused: AtomicBool::new(true),
             volume_bits: AtomicU32::new(1.0f32.to_bits()),
             underruns: AtomicU64::new(0),
+            vis: Default::default(),
         })
     }
 
@@ -191,7 +194,7 @@ impl OutputPipe {
                     self.sounding = false;
                     self.fadein_len = declick;
                     self.fadein_left = declick;
-                    self.chain.process(&mut out[..n], ch, vol);
+                    self.process(&mut out[..n], vol);
                     return n;
                 }
             }
@@ -236,8 +239,17 @@ impl OutputPipe {
             }
         }
         self.sounding = n > 0;
-        self.chain.process(&mut out[..n], ch, vol);
+        self.process(&mut out[..n], vol);
         n
+    }
+
+    /// Klangbearbeitung, Abgriff der Visualisierung (vor der Lautstärke, Rückfrage 168),
+    /// Lautstärke.
+    fn process(&mut self, buf: &mut [f32], vol: f32) {
+        let ch = usize::from(self.spec.channels);
+        self.chain.process_effects(buf);
+        self.shared.vis.write(buf, ch);
+        self.chain.process_volume(buf, ch, vol);
     }
 
     /// Füllt `out` vollständig (fehlende Daten als Stille). Für den Gerätecallback.

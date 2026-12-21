@@ -88,8 +88,12 @@ jamplayer --help
 - **Tastenkürzel** (Fenster mit Fokus): Leertaste Abspielen/Pause, Strg+→/← nächster/
   vorheriger Titel, →/← 5 s spulen, +/− Lautstärke (2 %), Einfg Dateien hinzufügen,
   Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, Entf entfernen, Eingabe abspielen.
+- **Spektrum:** `SpectrumDisplay` des Skins zeigt die Ausgabe (nach der Klangbearbeitung,
+  unabhängig von der Lautstärke) mit 25 Bildern/s: Säulen fallen nach, Spitzenmarken sinken
+  beschleunigt; gestoppt ist die Anzeige leer und braucht keine Rechenzeit.
+  `EqualizerDisplay` zeigt die Equalizer-Kurve und die Vorverstärkung.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
-  (Meldung auf stderr).
+  (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
   Weitere Hinweise zum Skin (z. B. noch nicht unterstützte Datenquellen) nur mit
   `JAMPLAYER_DEBUG=1`.
@@ -108,7 +112,8 @@ jamplayer --help
 
 ### Bekannte Einschränkungen
 
-- Visualisierung, Spektrum, Wellenform und Equalizer-Anzeige fehlen noch.
+- Wellenform (`WaveformDisplay`) und Vollbild-Visualisierungen (`VisualDisplay`) zeigen nur
+  ihren Hintergrund.
 - Laufschrift: Bewegung nur angenähert.
 - Playlist: keine Registerkarten, keine Schnellsuche. Beim Ziehen zum Umsortieren gibt es
   noch keine Einfügemarke.

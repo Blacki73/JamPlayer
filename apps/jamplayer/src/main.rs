@@ -607,6 +607,7 @@ fn run_skin(args: &Args) -> Result<(), String> {
                     std::sync::atomic::AtomicBool::new(false);
                 if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+                    alsa_diagnostics();
                 }
                 Player::open_silent(AudioSpec::new(44_100, 2))
             }
@@ -749,6 +750,7 @@ fn run_play(args: &Args) -> Result<(), String> {
         // U1, Steuerung per MPRIS auch ohne Gerät)
         Err(e) if use_tui => {
             eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+            alsa_diagnostics();
             Player::open_silent(AudioSpec::new(44_100, 2))
         }
         Err(e) => return Err(e.to_string()),
@@ -937,6 +939,14 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
             }
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Abgefangene Meldungen der ALSA-Bibliothek (BUG-015) nur mit `JAMPLAYER_DEBUG` ausgeben.
+fn alsa_diagnostics() {
+    let m = jam_audio::take_alsa_messages();
+    if skinwin::debug_enabled() && !m.is_empty() {
+        eprint!("{m}");
     }
 }
 
