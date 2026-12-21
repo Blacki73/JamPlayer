@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-21 · Spec-Team · Version 0.21 (Entwurf; v0.21: §7.16 Fortschritt der Balance von der Mitte; v0.20: §7.16 SliderMasked letztes Einzelbild = Wertekarte; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-21 · Spec-Team · Version 0.22 (Entwurf; v0.22: §7.16 Einzelbilder des Balance-Reglers; v0.21: §7.16 Fortschritt der Balance von der Mitte; v0.20: §7.16 SliderMasked letztes Einzelbild = Wertekarte; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -601,6 +601,15 @@ Position p (0…1) nach `skin-data-providers.md` §10 (Lautstärke 0,8). Rechtec
   → Schieber links bei 28, Fortschritt sichtbar x 34…60 (Schiebermitte 32 bis Mitte 60,5); Balance 0
   → kein Fortschritt. Ob die Regel an `pfmReplace` oder am Provider hängt: [UNBESTÄTIGT];
   Vorschlag: an Pins mit symmetrischem Bereich (Balance), unabhängig vom Füllmodus.
+- **Einzelbilder des Balance-Reglers (v0.22, beobachtet und als Daten geprüft):** Beim
+  Fortschritt von der Mitte ist **keines** der beiden `Skin`-Einzelbilder eine Bahn. Einzelbild 0
+  ist der Fortschritt **links** der Mitte, Einzelbild 1 der Fortschritt **rechts** der Mitte; die
+  Bahn kommt aus dem Hintergrund des Elternelements. Gezeichnet wird nur der Ausschnitt zwischen
+  Mitte und Schiebermitte, aus dem zur Seite gehörenden Einzelbild an derselben Stelle. Beleg
+  Pandemic `BalanceSlider` (`Skin` 121×24, 2 Einzelbilder je 121×12; Einzelbild 0 nur links
+  orange, rechts durchsichtig; Einzelbild 1 umgekehrt): Balance −50 → orange x 34…60, +50 → x 60…86,
+  0 → nichts. Ob die Regel an `pfmReplace` oder an der Mitte-Regel hängt: [UNBESTÄTIGT];
+  Vorschlag: an der Mitte-Regel.
 - Im Bildvergleich waren Schieberegler bisher maskiert; ab v0.18 werden sie verglichen.
 - **Ergänzung zu §6 (v0.18):** Nicht mehr maskiert werden `Slider`, `SliderMasked`, `SeekBar`,
   `Gauge`, `Rating`, `CoverArtDisplay`; ihr Ruhebild ist festgelegt. Maskiert bleiben Text,

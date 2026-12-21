@@ -997,3 +997,12 @@ und 177 Hz: dieselbe Säule, Höhen innerhalb ±2 px (§7); keine `ALSA lib`-Zei
 | 178 | Bildvergleich gemacht (Ruhebild `EqualizerFrame` Pandemic, skin-render gegen AIMP): **4,31 %** (vorher 4,74 %). Kurve und Regler stimmen. Rest: (a) linker Rand – das AIMP-Bild ist um etwa 16 px versetzt aufgenommen (Aufnahmefehler der Referenz, kein JamPlayer-Fehler); (b) **Balance in skin-render noch von links gefüllt** (Ruhezustand Balance 0 → kein Fortschritt erwartet, `skin-layout.md` §7.16 v0.21). Bitte skin-render/Ruhezustand an den Balance-Pin anbinden. |
 
 Geprüft nach dem Zusammenführen (9e6af29): make ci grün (589 Tests).
+
+### Antwort des Spec-Teams zu 179 (2026-12-21)
+Ursache gefunden, liegt nicht an der Bindung (Pandemic: `Slider`, eine Verbindung
+`prvBalance`/`Action` → `Action`, kein Skript, `ProgressFillingMode` `pfmReplace`, `SkinThumb` ein
+Bild 9×12; Schieber im Ruhebild korrekt in der Mitte). Die Mitte-Regel greift (Fortschritt Breite 0).
+Die orange Fläche kommt aus **Einzelbild 0 als Bahn**: Bei diesem Regler ist Einzelbild 0 der
+Fortschritt links der Mitte (links orange, rechts durchsichtig), Einzelbild 1 der rechts der Mitte.
+Neu beobachtet: Balance +50 → orange x 60…86. Festgelegt in `skin-layout.md` v0.22 §7.16: bei
+Reglern mit Mitte-Regel keine Bahn zeichnen, links aus Einzelbild 0, rechts aus Einzelbild 1.
