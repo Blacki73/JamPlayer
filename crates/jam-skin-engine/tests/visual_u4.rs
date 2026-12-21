@@ -543,3 +543,128 @@ fn balance_progress_from_middle() {
     let s = draw(&f, (121, 12));
     assert!((0..121).all(|x| at(&s, x, 6) != GREEN));
 }
+
+/// U5b: Ruhebild wie `skin-render` (ACS5-Datei schreiben, lesen, umwandeln, laden, ohne
+/// Zustand = Ruhezustand nach `skin-data-providers.md` §10): ein `Slider` an `prvBalance`
+/// (121 breit, Schieber 9, `ProgressFillingMode` `pfmReplace`, als Formular allein und
+/// eingebettet in einen Dock-Bereich) zeigt bei Balance 0 keinen Fortschritt, auch wenn der
+/// Regler zugleich andere Verknüpfungen hat; ein gleicher Regler an `prvVolume` füllt von links.
+#[test]
+fn balance_rest_image_without_progress() {
+    use jam_skin_format::migrate::migrate_skin;
+    use jam_skin_format::{read_skin, write_acs5};
+
+    let slider = |name: &str, y: i32, link: Element| {
+        let mut c = control(
+            "Slider",
+            name,
+            (0, y, 121, 12),
+            vec![
+                prop("Skin", "Track"),
+                prop("SkinThumb", "Thumb"),
+                prop("ProgressFillingMode", "pfmReplace"),
+            ],
+            None,
+        );
+        c.children[0].children.push(
+            Element::new("property")
+                .attr("name", "Bindings")
+                .child(link),
+        );
+        c
+    };
+    let link = |src: &str, pin: Option<&str>, target: Option<&str>| {
+        let mut l = Element::new("link").attr("Source", src);
+        if let Some(p) = pin {
+            l = l.attr("SourcePin", p);
+        }
+        if let Some(t) = target {
+            l = l.attr("TargetPin", t);
+        }
+        l
+    };
+    let controls = vec![
+        slider("Bal", 0, link("prvBalance", Some("Action"), Some("Action"))),
+        {
+            // zweite Verknüpfung (Hinweis an `Progress`) vor der Aktion
+            let mut b = slider(
+                "Bal2",
+                12,
+                link("prvBalance", Some("Progress"), Some("Hint")),
+            );
+            b.children[0]
+                .children
+                .last_mut()
+                .unwrap()
+                .children
+                .push(link("prvBalance", Some("Action"), Some("Action")));
+            b
+        },
+        slider("Vol", 24, link("prvVolume", Some("Action"), Some("Action"))),
+    ];
+    let mut c = Element::new("controls");
+    c.children = controls;
+    let eq = Element::new("layout").child(
+        Element::new("items").child(
+            Element::new("item")
+                .attr("class", "LayoutContainer")
+                .attr("name", "Root")
+                .child(Element::new("properties").child(prop("Alignment", "laClient")))
+                .child(c),
+        ),
+    );
+    // Hauptformular bettet das Equalizer-Formular ein
+    let main = Element::new("layout").child(
+        Element::new("items").child(
+            Element::new("item")
+                .attr("class", "LayoutDockSite")
+                .attr("name", "Site")
+                .child(
+                    Element::new("properties")
+                        .child(prop("Alignment", "laClient"))
+                        .child(
+                            Element::new("property")
+                                .attr("name", "AllowedForms")
+                                .attr("value", "Eq")
+                                .attr("default", "Eq")
+                                .child(Element::new("form").attr("name", "Eq")),
+                        ),
+                ),
+        ),
+    );
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(Element::new("form").attr("name", "Main"))
+            .child(Element::new("form").attr("name", "Eq")),
+    );
+    let mut skin = Skin::new(None);
+    for (name, d) in [("Schema", schema), ("Main", main), ("Eq", eq)] {
+        skin.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&d).unwrap(),
+        });
+    }
+    skin.resources.push(frames("Track", 4, 4, 2, |k, _, _| {
+        [GRAY, GREEN][k as usize]
+    }));
+    skin.resources
+        .push(frames("Thumb", 9, 12, 1, |_, _, _| RED));
+    let file = write_acs5(&skin, &[5u8; 16]).unwrap().data;
+    let skin = migrate_skin(&read_skin(&file).unwrap().skin).unwrap().skin;
+    let size = (121, 36);
+    for form in ["Eq", "Main"] {
+        let mut f = Form::load(&skin, form).unwrap();
+        f.layout(size);
+        let s = draw(&f, size);
+        for (row, name) in [(6, "Bal"), (18, "Bal2")] {
+            assert_eq!(at(&s, 56, row), RED, "{form}/{name}: Schieber in der Mitte");
+            assert!(
+                (0..121).all(|x| at(&s, x, row) != GREEN),
+                "{form}/{name}: Fortschritt bei Balance 0"
+            );
+        }
+        // Gegenprobe: Lautstärke 0,8 füllt von links
+        assert_eq!(at(&s, 0, 30), GREEN, "{form}: prvVolume füllt von links");
+    }
+}

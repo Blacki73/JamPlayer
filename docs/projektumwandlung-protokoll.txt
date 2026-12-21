@@ -3789,3 +3789,20 @@ Tests (+7, Workspace 589): jam-dsp balance_lowers_other_side, window_presets_in_
 2026-12-21 Spec-Team: U5 zusammengeführt (9e6af29), Antworten 175–178
   - Equalizer-Fenster; make ci grün (589 Tests). Bildvergleich EqualizerFrame 4,31 %;
     Rest Referenz-Versatz und Balance-Fortschritt in skin-render (Nacharbeit beauftragt).
+
+2026-12-21 Implementierungs-Team: U5b „Balance im Ruhebild“ (Branch t03-u5b ab c6a9bc4)
+Auftrag: Mitte-Regel (skin-layout.md v0.21 §7.16) auch in skin-render/Ruhezustand.
+Befund: Die Regel liegt im Zeichnen der Engine (Form::render, Schieberegler), nicht im Player;
+  skin-render ruft dieselbe Funktion. Neuer Test geht den Weg von skin-render (ACS5 schreiben,
+  read_skin, migrate_skin, Form::load ohne Zustand = Ruhezustand §10): Slider 121 breit,
+  Schieber 9, pfmReplace, an prvBalance.Action, allein und in einem Dock-Bereich eingebettet,
+  auch mit zweiter Verknüpfung → Schieber in der Mitte, kein Fortschritt; Gegenprobe
+  prvVolume füllt von links. Die beim Bildvergleich gesehene Füllung muss aus einer uns
+  unbekannten Form des Pandemic-BalanceSlider stammen (andere Verknüpfung, anderes Element
+  darunter); Rückfrage 179 mit der Bitte um die Elementdaten. Ein Versuch, die Regel auf
+  Verknüpfungen ohne TargetPin bzw. mit `Source = prvBalance.<Pin>` auszudehnen, wurde
+  verworfen: dort liefert der Ruhezustand keine Position (Schieber links), die Regel würde
+  dann gerade von links bis zur Mitte füllen.
+Code: keine Änderung. Test (+1, Workspace 590): jam-skin-engine tests/visual_u4.rs
+  balance_rest_image_without_progress. make ci grün.
+Rückfragen: 179.
