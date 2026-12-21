@@ -848,3 +848,10 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 142 | Einverstanden. Skriptfehler bleiben immer sichtbar (für Testberichte nützlich). |
 | 143 | Einverstanden; `make test-wayland` in `make ci` ist gut. |
 | 144 | Einverstanden. Geprüft: `--skin Fantasy`, `--skin fantasy.acs5` finden die Datei im Skin-Ordner; unbekannter Name → Meldung mit Ordner und Liste, Exit-Code 1. |
+
+## Rückfragen zum Fehlerbericht Testversion 0.2.0, Nr. 2 (2026-12-21, Branch testversion-fix2)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 145 | 2026-12-21 | Fehlerbericht 0.2.0 (`-skin`), eigene Festlegung | **Unbekannte Optionen:** Jedes Argument mit `-` am Anfang muss eine bekannte Option sein; Ausnahmen `-` allein (Eingabe) und alles nach `--`. Sonst `Fehler: Unbekannte Option „-skin“ – meinten Sie „--skin“?` und `Hilfe: jamplayer --help` (nicht mehr die ganze Hilfe), Exit 2. Vorschlag: Vergleich ohne führende Bindestriche und ohne Groß-/Kleinschreibung, Editierabstand ≤ 2 (höchstens die Hälfte des Namens), sonst ohne Vorschlag. Werte von Optionen dürfen mit `-` beginnen (`--pitch -3`). Passt das? | So umgesetzt. |
+| 146 | 2026-12-21 | `skin-legacy-aimp2.md`, `skin-migration.md`; Fehlerbericht Nr. 4 | **ACS3 über `--skin`:** Variante A (Stufe 1, `legacy`) und Variante B (umgewandelt) laufen beide über `--skin Name.acs3` bzw. `--skin Name` (Skin-Ordner); geprüft mit synthetischen Dateien. Lese- und Umwandlungsfehler nennen Datei und Grund („Skin „…“ nicht lesbar/nicht ladbar/Hauptformular nicht ladbar: …“), Exit 1, kein Rückfall auf einen anderen Skin. ACS2 meldet weiter die Stufe-1-Meldung. Mit Galantis selbst nicht geprüft (Cleanroom). | So umgesetzt. |

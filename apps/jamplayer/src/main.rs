@@ -14,6 +14,10 @@ mod skinwin;
 mod start;
 #[cfg(test)]
 mod testskin;
+// Byte-Builder für synthetische Skin-Dateien (ACS3 A/B) aus den Tests von jam-skin-format
+#[cfg(test)]
+#[path = "../../../crates/jam-skin-format/tests/common/mod.rs"]
+mod skin_bytes;
 mod tui;
 
 use jam_audio::{list_devices, Player};
@@ -78,6 +82,7 @@ Optionen:
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
   --rate HZ            Abtastrate für --render (Standard 44100)
   --channels N         Kanäle für --render (Standard 2)
+  --                   Ende der Optionen: alles Weitere sind Eingaben (z. B. Dateien mit -)
   -h, --help           Diese Hilfe
   -V, --version        Version
 
@@ -117,7 +122,86 @@ struct Args {
     list_presets: bool,
 }
 
+/// Alle Optionen (für die Fehlermeldung „meinten Sie …“; BUG-012).
+const KNOWN_OPTIONS: &[&str] = &[
+    "-h",
+    "--help",
+    "-V",
+    "--version",
+    "--device",
+    "--volume",
+    "--curve",
+    "--eq-preset",
+    "--eq",
+    "--preamp",
+    "--fx",
+    "--no-limiter",
+    "--crossfade",
+    "--gap",
+    "--skip-silence",
+    "--replaygain",
+    "--rg-preamp",
+    "--tempo",
+    "--pitch",
+    "--speed",
+    "--mono",
+    "--swap-lr",
+    "--mix-lfe",
+    "--shuffle",
+    "--repeat",
+    "--codepage",
+    "--save-playlist",
+    "--session",
+    "--no-session",
+    "--skin",
+    "--tui",
+    "--line",
+    "--list-presets",
+    "--list-devices",
+    "--render",
+    "--rate",
+    "--channels",
+];
+
+/// Editierabstand (Levenshtein) zweier kurzer Zeichenketten.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != *cb);
+            cur[j + 1] = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Meldung zu einer unbekannten Option, mit Vorschlag: Vergleich ohne führende Bindestriche und
+/// ohne Groß-/Kleinschreibung, gleich oder Abstand ≤ 2 (Rückfrage 145).
+fn unknown_option(arg: &str) -> String {
+    let core = |s: &str| s.trim_start_matches('-').to_lowercase();
+    let want = core(arg.split('=').next().unwrap_or(arg));
+    let best = KNOWN_OPTIONS
+        .iter()
+        .filter(|o| o.starts_with("--"))
+        .map(|o| (edit_distance(&want, &core(o)), *o))
+        .filter(|(d, o)| *d <= 2.min(core(o).len() / 2))
+        .min_by_key(|(d, _)| *d);
+    match best {
+        Some((_, o)) => format!("Unbekannte Option „{arg}“ – meinten Sie „{o}“?"),
+        None => format!("Unbekannte Option „{arg}“"),
+    }
+}
+
 fn parse_args() -> Result<Option<Args>, String> {
+    parse_args_from(std::env::args_os().skip(1))
+}
+
+/// Argumente auswerten (ohne Programmnamen). `--` beendet die Optionen; ein einzelnes `-` ist
+/// eine Eingabe; jedes andere Argument mit `-` am Anfang muss eine bekannte Option sein.
+fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, String> {
     let mut a = Args {
         files: Vec::new(),
         line: false,
@@ -138,9 +222,18 @@ fn parse_args() -> Result<Option<Args>, String> {
         playback: PlaybackSettings::default(),
         list_presets: false,
     };
-    let mut it = std::env::args_os().skip(1);
+    let mut it = args.into_iter();
+    let mut only_inputs = false;
     while let Some(arg) = it.next() {
+        if only_inputs {
+            a.files.push(arg);
+            continue;
+        }
         let s = arg.to_string_lossy().into_owned();
+        if s == "--" {
+            only_inputs = true;
+            continue;
+        }
         match s.as_str() {
             "--volume" => a.given.volume = true,
             "--curve" | "--eq-preset" | "--eq" | "--preamp" | "--fx" | "--no-limiter" => {
@@ -310,7 +403,7 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--line" => a.line = true,
             "--tui" => a.tui = true,
             "--skin" => a.skin = Some(value("--skin")?.into()),
-            _ if s.starts_with("--") => return Err(format!("unbekannte Option {s}")),
+            _ if s.starts_with('-') && s != "-" => return Err(unknown_option(&s)),
             _ => a.files.push(arg),
         }
     }
@@ -327,7 +420,8 @@ fn main() -> ExitCode {
         Ok(Some(a)) => a,
         Ok(None) => return ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Fehler: {e}\n\n{HELP}");
+            // nichts starten; kurze Meldung statt der ganzen Hilfe (BUG-012)
+            eprintln!("Fehler: {e}\nHilfe: jamplayer --help");
             return ExitCode::from(2);
         }
     };
@@ -790,5 +884,64 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
             }
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod arg_tests {
+    use super::*;
+
+    fn parse(v: &[&str]) -> Result<Option<Args>, String> {
+        parse_args_from(v.iter().map(OsString::from))
+    }
+
+    /// BUG-012: `-skin` (ein Bindestrich) ist eine unbekannte Option mit Vorschlag, keine
+    /// Eingabe; nichts wird gestartet (Exit 2 in `main`).
+    #[test]
+    fn unknown_option_with_suggestion() {
+        let e = parse(&["-skin", "Galantis.acs3", "musik/"]).err().unwrap();
+        assert_eq!(e, "Unbekannte Option „-skin“ – meinten Sie „--skin“?");
+        let e = parse(&["--sesion", "x"]).err().unwrap();
+        assert!(e.contains("meinten Sie „--session“?"), "{e}");
+        let e = parse(&["-TUI"]).err().unwrap();
+        assert!(e.contains("„--tui“"), "{e}");
+        let e = parse(&["--volum", "50"]).err().unwrap();
+        assert!(e.contains("„--volume“"), "{e}");
+        // ohne passende Option kein Vorschlag
+        let e = parse(&["--xyzzy-plugh"]).err().unwrap();
+        assert_eq!(e, "Unbekannte Option „--xyzzy-plugh“");
+        let e = parse(&["-x"]).err().unwrap();
+        assert!(e.starts_with("Unbekannte Option „-x“"), "{e}");
+    }
+
+    /// `-` allein und alles nach `--` sind Eingaben; Werte mit `-` (z. B. `--pitch -3`) bleiben
+    /// Werte; bekannte Optionen wie bisher.
+    #[test]
+    fn dash_inputs_and_values() {
+        let a = parse(&["--skin", "S.acs3", "-", "--", "-skin", "--tui"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.skin.as_deref(), Some(std::path::Path::new("S.acs3")));
+        assert_eq!(a.files, ["-", "-skin", "--tui"].map(OsString::from));
+        assert!(!a.tui);
+        let a = parse(&["--pitch", "-3", "x.flac"]).unwrap().unwrap();
+        assert_eq!(a.playback.pitch_semitones, -3.0);
+        assert_eq!(a.files, [OsString::from("x.flac")]);
+    }
+
+    /// Jede Option der Hilfe ist bekannt (Vorschläge vollständig).
+    #[test]
+    fn known_options_cover_help() {
+        for word in HELP.split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')') {
+            let w = word.trim_end_matches(['.', ':', ';']);
+            if w.starts_with("--")
+                && w.len() > 2
+                && w.chars()
+                    .skip(2)
+                    .all(|c| c.is_ascii_lowercase() || c == '-')
+            {
+                assert!(KNOWN_OPTIONS.contains(&w), "{w} fehlt in KNOWN_OPTIONS");
+            }
+        }
     }
 }

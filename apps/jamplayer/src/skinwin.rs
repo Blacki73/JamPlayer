@@ -35,6 +35,29 @@ pub fn load_skin(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
     Ok((m.skin, warnings))
 }
 
+/// Skin-Datei öffnen (alle Formate: ACS5, ACS4, ACS3 Variante B umgewandelt, ACS3 Variante A
+/// über die AIMP2-Stufe 1) und das Hauptformular laden. Fehler nennen Datei und Grund
+/// (BUG-012); es gibt keinen Rückfall auf einen anderen Skin.
+pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
+    let shown = path.display();
+    let data = std::fs::read(path).map_err(|e| format!("Skin „{shown}“ nicht lesbar: {e}"))?;
+    let (skin, warnings) =
+        load_skin(&data).map_err(|e| format!("Skin „{shown}“ nicht ladbar: {e}"))?;
+    let name = skin
+        .info
+        .as_ref()
+        .map(|i| i.name.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| {
+            path.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+    let content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
+        .map_err(|e| format!("Skin „{shown}“: Hauptformular nicht ladbar: {e}"))?;
+    Ok((content, warnings))
+}
+
 /// Titeldaten eines Playlist-Eintrags (Kopf der Datei, Größe), je Pfad einmal gelesen. Ist
 /// die Datei nicht lesbar, gelten die Daten des Eintrags (Titel, Interpret, Dauer).
 fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackData>) -> TrackData {
@@ -693,24 +716,11 @@ pub fn run(
     session: Option<Session>,
     opener: Option<SessionOpener>,
 ) -> Result<Option<Session>, String> {
-    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (skin, warnings) = load_skin(&data).map_err(|e| format!("{}: {e}", path.display()))?;
     let debug = debug_enabled();
+    let (mut content, warnings) = open_skin(path)?;
     for w in warnings.iter().filter(|_| debug) {
         eprintln!("Warnung (Umwandlung): {w}");
     }
-    let name = skin
-        .info
-        .as_ref()
-        .map(|i| i.name.trim().to_owned())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| {
-            path.file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        });
-    let mut content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
-        .map_err(|e| format!("{}: {e}", path.display()))?;
     // Skin-Hinweise (z. B. noch nicht angebotene Quellen) nur zur Fehlersuche, je Hinweis
     // einmal (Rückfrage 142)
     for w in content.warnings().iter().filter(|_| debug) {
@@ -780,6 +790,93 @@ mod tests {
     use super::*;
     use crate::testskin;
     use jam_render::decode_png;
+
+    /// Archiv aus (Name, Daten) für ACS3/ACS4.
+    fn archive_of(res: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut area = Vec::new();
+        let mut entries = Vec::new();
+        for (n, d) in res {
+            entries.push((*n, area.len() as u32, d.len() as u32));
+            area.extend_from_slice(d);
+        }
+        crate::skin_bytes::archive(&entries, &area)
+    }
+
+    fn utf16(text: &str) -> Vec<u8> {
+        let mut v = vec![0xFF, 0xFE];
+        for u in text.encode_utf16() {
+            v.extend_from_slice(&u.to_le_bytes());
+        }
+        v
+    }
+
+    /// BUG-012 (4): ACS3-Skins über `--skin` (Datei im Skin-Ordner): Variante A (AIMP2,
+    /// Stufe 1) und Variante B (umgewandelt) öffnen mit Hauptformular; kaputte Datei und ACS2
+    /// ergeben eine Meldung mit Dateiname und Grund.
+    #[test]
+    fn acs3_skins_open_via_skin_arg() {
+        use crate::skin_bytes::{acs3_file, info_block, legacy_img, zlib, Variant};
+        let dir = std::env::temp_dir().join(format!("jam-fix2-acs3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Variante A: main.ini, Layout-XML, MySknImg (skin-legacy-aimp2.md)
+        let img = |fw: u32, h: u32, n: u16| {
+            let w = fw * u32::from(n);
+            let px: Vec<u8> = (0..w * h).flat_map(|_| [0u8, 0, 255, 255]).collect();
+            legacy_img(b"MySknImg", w, h, n, 0, [0; 4], 0, [0; 4], 0, &px, &[])
+        };
+        let ini = "[FILE]\r\nSkinName=Probe\r\n[Parents]\r\nPlayBtn=MainFrame\r\n[PlayBtn]\r\n\
+                   PlaceAnchors=1,1,0,0\r\nPlaceMargins=5,5,0,0\r\nPlaceWidth=10\r\n\
+                   PlaceHeight=10\r\nZOrder=1\r\n";
+        let layout = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Layout>
+  <Item Class="TAIMPLayoutContainerItem" Name="MainFrame" Align="client" ClipChildrens="False" AlignLevel="1">
+    <Item Class="TAIMPLayoutDockSiteItem" Name="Playlist" Align="client" ControlName="PlaylistFrame"/>
+  </Item>
+</Layout>"#;
+        let arc = archive_of(&[
+            ("main.ini", &utf16(ini)),
+            ("MainFrame.xml", layout.as_bytes()),
+            ("MainFrame.myimg", &img(60, 40, 1)),
+            ("PlayBtn.myimg", &img(10, 10, 4)),
+        ]);
+        let a = dir.join("Galantis.acs3");
+        std::fs::write(&a, acs3_file(Variant::A, 11, None, 0, &zlib(&arc))).unwrap();
+        // Variante B: Stufe 2, Formular und Schema als XML
+        let main = br#"<layout><items><item class="LayoutContainer" name="M"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="50,20"/></properties></item></items></layout>"#;
+        let schema = br#"<skin><forms><form name="AIMPMainForm"/></forms></skin>"#;
+        let arc = archive_of(&[("AIMPMainForm.xml", main), ("Schema.xml", schema)]);
+        let info = info_block("Bee", "Ich", "", None);
+        let b = dir.join("Bee.acs3");
+        std::fs::write(
+            &b,
+            acs3_file(Variant::B, 5, Some(&info), arc.len() as u32, &zlib(&arc)),
+        )
+        .unwrap();
+        // kaputt
+        let bad = dir.join("Kaputt.acs3");
+        std::fs::write(&bad, b"ACS3 kein Skin").unwrap();
+
+        // über --skin NAME im Skin-Ordner
+        for (arg, file) in [("Galantis.acs3", &a), ("galantis", &a), ("Bee", &b)] {
+            let p = crate::start::choose_skin(Some(Path::new(arg)), None, Some(&dir)).unwrap();
+            assert_eq!(&p, file);
+            let (win, _) = open_skin(&p).unwrap_or_else(|e| panic!("{arg}: {e}"));
+            let (w, h) = win.initial_size();
+            assert!(w > 0 && h > 0, "{arg}: {w}x{h}");
+        }
+        let e = open_skin(&bad).err().unwrap();
+        assert!(
+            e.contains("Kaputt.acs3") && e.contains("nicht ladbar"),
+            "{e}"
+        );
+        let e = open_skin(&dir.join("Fehlt.acs3")).err().unwrap();
+        assert!(
+            e.contains("Fehlt.acs3") && e.contains("nicht lesbar"),
+            "{e}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// BUG-010: Testskin mit nur einseitigem Maximum (`SizeMaximal` 400,0 am oberen
     /// Container): Das Formular begrenzt nur die Breite; an winit gehen nur Größen in

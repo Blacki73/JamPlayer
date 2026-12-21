@@ -24,3 +24,6 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm",
 # Smoke-Test unter Xvfb (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks per XTEST
 # (T3); reines Rust, MIT OR Apache-2.0
 x11rb = { version = "0.13", features = ["xtest"] }
+# zlib für synthetische ACS3-Testdateien (Byte-Builder aus jam-skin-format/tests/common;
+# schon Abhängigkeit von jam-skin-format), MIT OR Zlib OR Apache-2.0
+miniz_oxide = "0.8"
