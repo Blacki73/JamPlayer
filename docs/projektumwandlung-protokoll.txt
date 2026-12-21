@@ -3485,3 +3485,9 @@ Rückfragen: 147, 148.
 Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Testfall 4, Belegwerte, Ziehen);
   jamplayer wayland.rs buffer_format_parser; Wayland-Test erweitert (Pufferformat,
   Bildschirmfoto). make ci grün (inkl. test-gui, test-wayland), make dist grün.
+
+2026-12-21 Spec-Team: testversion-fix3 zusammengeführt (d80ccec), Nachprüfung
+  - Fix 8e8510a: BUG-014 (SliderMasked-Wertekarte) und BUG-013 (Wayland ARGB über angepasste
+    softbuffer-Kopie). make ci grün (526 Tests), make dist grün.
+  - Fantasy bei Lautstärke 100 %: 0,036 % Abweichung (vorher 2,97 %). AppImage unter weston:
+    argb8888-Puffer, durchsichtige Ränder. Antworten 147/148.
