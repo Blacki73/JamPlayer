@@ -13,6 +13,9 @@
 //! Schrift Tahoma −9, Bildhöhen bestimmen die Zeilen) und eine Bildlaufleiste 10×200 bei
 //! (108, 0). Farben: [`PL_SELECTED`], [`PL_PLAYING`], [`PL_PLAYING_SELECTED`],
 //! [`PL_HEADER_SELECTED`]; Hintergrund [`PL_BACKGROUND`].
+//!
+//! U3: Knopf `MenuBtn` bei (60, 34), 20×14, mit `PopupMenu = pmMainMenu` ohne Aktion; das
+//! Schema hat eine Gruppe `menu` ([`MENU_BORDER1`] …, Schrift Tahoma 13).
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -89,6 +92,108 @@ fn layout(items: Vec<Element>) -> Element {
     let mut it = Element::new("items");
     it.children = items;
     Element::new("layout").child(it)
+}
+
+/// Menü: äußerer Rahmen.
+pub const MENU_BORDER1: [u8; 4] = px(0x38, 0x38, 0x38);
+/// Menü: innerer Rahmen.
+pub const MENU_BORDER2: [u8; 4] = px(0x96, 0x96, 0x96);
+/// Menü: `Texture` Einzelbild 0 (normal) und 1 (unter der Maus).
+pub const MENU_TEXTURE: [[u8; 4]; 2] = [px(40, 40, 40), px(90, 110, 150)];
+/// Menü: Randspalte, Einzelbilder 0…5.
+pub const MENU_GUTTER: [[u8; 4]; 6] = [
+    px(30, 30, 30),
+    px(31, 31, 31),
+    px(30, 60, 30),
+    px(31, 61, 31),
+    px(30, 30, 60),
+    px(31, 31, 61),
+];
+/// Menü: Trennlinie.
+pub const MENU_SEPARATOR: [u8; 4] = px(80, 80, 80);
+/// Menü: Schriftfarbe normal (ARGB).
+pub const MENU_FONT: u32 = 0xFFCB_CBCB;
+/// Menü: Schriftfarbe nicht verfügbar (ARGB).
+pub const MENU_FONT_DISABLED: u32 = 0xFF80_8080;
+/// Menü: Schriftfarbe unter der Maus (ARGB).
+pub const MENU_FONT_SELECTED: u32 = 0xFFFF_FFFF;
+
+/// Farbe von Einzelbild k der Menüsymbole (`Glyphs`, 40 Bilder).
+pub fn glyph_color(k: u32) -> [u8; 4] {
+    px(200, (k * 5) as u8, 100)
+}
+
+/// Gruppe `menu` des Schemas (`ui-menus.md` §1).
+fn menu_group() -> Element {
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let font = |name: &str, c: u32| {
+        nested(
+            name,
+            vec![
+                prop("Name", "Tahoma"),
+                prop("Height", "13"),
+                prop("Color", &c.to_string()),
+            ],
+        )
+    };
+    let color = |name: &str, c: [u8; 4]| {
+        let v =
+            u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+        nested(name, vec![prop("Value", &v.to_string())])
+    };
+    let mut g = Element::new("menu");
+    g.children = vec![
+        font("Font", MENU_FONT),
+        font("FontDisabled", MENU_FONT_DISABLED),
+        font("FontSelected", MENU_FONT_SELECTED),
+        color("ColorBorder1", MENU_BORDER1),
+        color("ColorBorder2", MENU_BORDER2),
+        prop("Texture", "MenuTex"),
+        prop("TextureGutter", "MenuGutter"),
+        prop("TextureSeparator", "MenuSep"),
+        prop("Glyphs", "MenuGlyphs"),
+    ];
+    g
+}
+
+/// Bilder der Gruppe `menu`.
+fn menu_images() -> Vec<Resource> {
+    vec![
+        image("MenuTex", 75, 20, 2, |k, _, _| MENU_TEXTURE[k as usize]),
+        image("MenuGutter", 25, 20, 6, |k, _, _| MENU_GUTTER[k as usize]),
+        image("MenuSep", 100, 5, 1, |_, _, y| {
+            if y == 2 {
+                MENU_SEPARATOR
+            } else {
+                MENU_TEXTURE[0]
+            }
+        }),
+        image("MenuGlyphs", 16, 16, 40, |k, _, _| glyph_color(k)),
+    ]
+}
+
+/// Knopf mit `PopupMenu` (ohne Aktion).
+fn menu_button(name: &str, (x, y, w, h): (i32, i32, i32, i32), popup: &str) -> Element {
+    Element::new("control")
+        .attr("class", "Button")
+        .attr("name", name)
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(prop("Skin", "Play"))
+                .child(prop("FramesPerState", "4"))
+                .child(prop("PopupMenu", popup)),
+        )
 }
 
 /// Einzelbilder der Knöpfe: normal, Maus darüber, gedrückt, nicht verfügbar.
@@ -289,7 +394,8 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
             .child(button("Exit", 60, "acMainExit"))
             .child(button("Opt", 90, "acOptions"))
             .child(button_at("Stop", (30, 34, 20, 14), "acPlayerStop"))
-            .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack")),
+            .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack"))
+            .child(menu_button("MenuBtn", (60, 34, 20, 14), "pmMainMenu")),
     );
     let site = item(
         "LayoutDockSite",
@@ -313,11 +419,13 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
         "PL",
         vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
     )]);
-    let schema = Element::new("skin").child(
-        Element::new("forms")
-            .child(Element::new("form").attr("name", "AIMPMainForm"))
-            .child(Element::new("form").attr("name", "PlaylistFrame")),
-    );
+    let schema = Element::new("skin")
+        .child(Element::new("properties").child(menu_group()))
+        .child(
+            Element::new("forms")
+                .child(Element::new("form").attr("name", "AIMPMainForm"))
+                .child(Element::new("form").attr("name", "PlaylistFrame")),
+        );
     let mut s = Skin::new(None);
     // Oben: grau, Ecke oben links durchsichtig, daneben halbdurchsichtig (vormultipliziert).
     s.resources
@@ -330,6 +438,7 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
         .push(image("Play", 20, 20, 4, |k, _, _| PLAY_LOOK[k as usize]));
     s.resources
         .push(image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255)));
+    s.resources.extend(menu_images());
     for (name, d) in [
         ("Schema", schema),
         ("AIMPMainForm", main),

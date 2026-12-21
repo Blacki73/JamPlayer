@@ -22,6 +22,7 @@ use crate::EngineError;
 mod displays;
 mod input;
 mod lists;
+mod menu_skin;
 mod runtime;
 mod script_config;
 mod script_host;
@@ -39,6 +40,7 @@ pub use displays::{
     digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
 };
 pub use input::{HitTarget, MouseLook, PointerResponse};
+pub use menu_skin::{MenuRequest, PopupMenu};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
 
@@ -304,6 +306,8 @@ pub struct Form {
     list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
     runtime: runtime::Runtime,
+    /// Gruppe `menu` des Schemas (`ui-menus.md` §1); `None` = keine (U3).
+    menu_props: Option<Vec<Element>>,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -457,6 +461,7 @@ impl Form {
             playlist_ui: HashMap::new(),
             list_active: true,
             runtime: Default::default(),
+            menu_props: schema.as_ref().and_then(menu_skin::menu_group),
         };
         let layout = doc
             .roots
@@ -1286,6 +1291,8 @@ impl Form {
             // Texturen der verknüpften Listen (`skin-list-controls.md` §3)
             names.extend(self.list_textures(i).into_iter().map(|t| t.image));
         }
+        // Gruppe `menu` (U3)
+        names.extend(self.menu_textures());
         let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
         for id in ids {
             let t = TextureRef {

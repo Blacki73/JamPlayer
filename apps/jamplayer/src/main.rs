@@ -637,7 +637,7 @@ fn run_skin(args: &Args) -> Result<(), String> {
         }
         Ok(Session::new(p, seed()))
     });
-    let session = skinwin::run(&skin, session, Some(opener), desk)?;
+    let (session, skin) = skinwin::run(&skin, session, Some(opener), desk)?;
     if let Some(path) = &args.session_file {
         let st = start::state_to_save(session.as_ref(), saved, &skin);
         if let Err(e) = st.save(path) {

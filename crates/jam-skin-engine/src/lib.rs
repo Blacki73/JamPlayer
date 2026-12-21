@@ -21,6 +21,7 @@
 pub mod expr;
 mod form;
 mod hint;
+pub mod menu;
 pub mod playback;
 mod props;
 pub mod providers;
@@ -38,8 +39,9 @@ pub use form::{
 };
 pub use form::{
     draw_skin_image, load_schema, skin_config_path, Alignment, BackgroundProps, ForeignObject,
-    Form, HitTarget, LayoutDirection, MouseButton, MouseLook, Node, NodeKind, PlaceInfo,
-    PointerResponse, TabItem, TextItem, MAX_FORM_SIZE, MAX_LAYOUT_PASSES, ML_COLUMNS, SEARCH_HINT,
+    Form, HitTarget, LayoutDirection, MenuRequest, MouseButton, MouseLook, Node, NodeKind,
+    PlaceInfo, PointerResponse, PopupMenu, TabItem, TextItem, MAX_FORM_SIZE, MAX_LAYOUT_PASSES,
+    ML_COLUMNS, SEARCH_HINT,
 };
 pub use form::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use form::{

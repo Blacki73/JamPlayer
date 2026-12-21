@@ -3,6 +3,10 @@
 //! die Provider live der Wiedergabe (T2, Takt 10 Hz, neu gezeichnet nur bei Änderung). Maus-Eingabe
 //! (T3, `ui-behaviour.md`): Knöpfe und Schieberegler lösen über [`Commands`] Aktionen der Sitzung
 //! aus; freie Flächen verschieben das Fenster.
+//! U3: Menüs ([`menus`]) und Tastenkürzel (Rückfrage 167).
+
+#[path = "menus.rs"]
+pub mod menus;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,12 +16,14 @@ use std::time::{Duration, Instant};
 use jam_core::PlayerState;
 use jam_playlist::Repeat;
 use jam_render::window::{
-    self, Key, KeyModifiers, PointerButton, PointerEvent, Reaction, WindowContent,
+    self, Key, KeyModifiers, PointerButton, PointerEvent, PopupEnv, PopupSpec, Reaction,
+    WindowContent,
 };
 use jam_render::Surface;
 use jam_session::Session;
+use jam_skin_engine::menu::{MenuKey, MenuOutcome, MenuStack};
 use jam_skin_engine::{
-    ActionHandler, Form, ListKey, Modifiers, MouseButton, PlayStatus, PlaybackState,
+    ActionHandler, Form, ListKey, MenuRequest, Modifiers, MouseButton, PlayStatus, PlaybackState,
     PointerResponse, TrackData,
 };
 use jam_skin_format::migrate::migrate_skin;
@@ -206,15 +212,29 @@ pub enum Command {
     MoveEntries(Vec<usize>, usize),
 }
 
-/// Playlist, die das Fenster zeigt: die des aktuellen Titels, sonst die aktive.
+/// Playlist, die das Fenster zeigt: die aktive (Playlist-Liste, U3), sonst die des aktuellen
+/// Titels.
 pub fn shown_playlist(session: &Session) -> Option<jam_playlist::PlaylistId> {
-    session
-        .now_playing()
-        .map(|(i, _)| *i)
-        .or(session.nav.current())
-        .map(|i| i.playlist)
-        .or(session.playlists.active())
+    session.playlists.active().or_else(|| {
+        session
+            .now_playing()
+            .map(|(i, _)| *i)
+            .or(session.nav.current())
+            .map(|i| i.playlist)
+    })
 }
+
+/// Startwert für Zufallsfolgen (Zeit und Prozess).
+pub fn seed_now() -> u64 {
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1);
+    (t ^ u64::from(std::process::id())) | 1
+}
+
+/// Takt, solange ein Menü offen ist oder eine Dateiauswahl läuft (U3).
+pub const MENU_TICK: Duration = Duration::from_millis(50);
 
 /// Warteschlange der Aufträge: Die Engine ruft die Aktions-Schnittstelle auf, das Fenster
 /// arbeitet die Aufträge danach mit der Sitzung ab (die Sitzung bleibt im Fenster-Thread).
@@ -364,6 +384,18 @@ pub struct FormWindow {
     desktop: Option<crate::desktop::Desktop>,
     /// Umschalt/Strg (U2).
     modifiers: KeyModifiers,
+    /// Offene Menüs (U3).
+    menu: Option<MenuStack>,
+    /// Gewünschtes Menü, geöffnet bei der nächsten Abfrage der Menüfenster.
+    menu_request: Option<MenuRequest>,
+    /// Immer im Vordergrund.
+    on_top: bool,
+    /// Laufender Skin (Menü „Skins“, Speichern).
+    skin_path: Option<PathBuf>,
+    /// Skin-Ordner (Menü „Skins“).
+    skins_dir: Option<PathBuf>,
+    /// Laufende Dateiauswahl.
+    chooser: Option<menus::ChooserRx>,
 }
 
 impl FormWindow {
@@ -383,7 +415,30 @@ impl FormWindow {
             loaded: Instant::now(),
             desktop: None,
             modifiers: KeyModifiers::default(),
+            menu: None,
+            menu_request: None,
+            on_top: false,
+            skin_path: None,
+            skins_dir: None,
+            chooser: None,
         })
+    }
+
+    /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3).
+    pub fn set_skin(&mut self, path: &Path, dir: Option<PathBuf>) {
+        self.skin_path = Some(path.to_path_buf());
+        self.skins_dir = dir;
+    }
+
+    /// Laufender Skin (nach einem Wechsel über das Menü der neue).
+    pub fn skin_path(&self) -> Option<&Path> {
+        self.skin_path.as_deref()
+    }
+
+    /// Offene Menüs (für Tests).
+    #[cfg(test)]
+    pub fn menu(&self) -> Option<&MenuStack> {
+        self.menu.as_ref()
     }
 
     /// Verbindet das Fenster mit dem Desktop (MPRIS, U1).
@@ -575,6 +630,8 @@ impl WindowContent for FormWindow {
     fn tick_interval(&self) -> Option<Duration> {
         let base = if self.form.has_running_text() {
             Some(MARQUEE_TICK)
+        } else if self.menu.is_some() || self.chooser.is_some() {
+            Some(MENU_TICK)
         } else {
             (self.live.is_some() || self.desktop.is_some()).then_some(TICK)
         };
@@ -590,7 +647,9 @@ impl WindowContent for FormWindow {
     }
 
     fn tick(&mut self) -> bool {
-        let mut changed = self.update();
+        self.menu_tick();
+        let mut changed = self.poll_chooser();
+        changed |= self.update();
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self
@@ -615,6 +674,22 @@ impl WindowContent for FormWindow {
             PointerButton::Right => MouseButton::Right,
             PointerButton::Middle => MouseButton::Middle,
         };
+        // Menü offen (U3): Druck im Hauptfenster schließt es (ohne weitere Wirkung), Escape
+        // schließt das oberste; Bewegungen gehen nicht ans Formular
+        if let Some(st) = self.menu.as_mut() {
+            match event {
+                PointerEvent::Pressed(..) | PointerEvent::DoubleClicked(..) => {
+                    self.menu = None;
+                    return Reaction::default();
+                }
+                PointerEvent::Cancel => {
+                    let o = st.key(MenuKey::Escape);
+                    return self.menu_outcome(o);
+                }
+                PointerEvent::Left | PointerEvent::Released(..) => {}
+                _ => return Reaction::default(),
+            }
+        }
         let resp: PointerResponse = match event {
             PointerEvent::Moved(x, y) => self.form.pointer_move(x, y),
             PointerEvent::Pressed(x, y, b) => self.form.pointer_down(x, y, button(b)),
@@ -634,8 +709,43 @@ impl WindowContent for FormWindow {
             self.run_commands(&mut r);
             r.redraw |= self.update();
         }
+        if let Some(req) = resp.menu {
+            self.menu_request = Some(req);
+            r.start_drag = false;
+        }
         self.report_script_errors();
         r
+    }
+
+    fn popups(&mut self, env: &PopupEnv) -> Vec<PopupSpec> {
+        if let Some(req) = self.menu_request.take() {
+            self.open_menu(req, env);
+        }
+        self.popup_specs()
+    }
+
+    fn render_popup(&mut self, i: usize) -> Option<Surface> {
+        self.menu.as_ref()?.render(i)
+    }
+
+    fn popup_pointer(&mut self, i: usize, event: PointerEvent) -> Reaction {
+        let Some(st) = self.menu.as_mut() else {
+            return Reaction::default();
+        };
+        let o = match event {
+            PointerEvent::Moved(x, y) => st.pointer_move(i, x, y, Instant::now()),
+            PointerEvent::Left => st.pointer_leave(i),
+            PointerEvent::Pressed(x, y, _) => st.press(i, x, y),
+            PointerEvent::Released(x, y, _) => st.release(i, x, y),
+            _ => MenuOutcome::Nothing,
+        };
+        self.menu_outcome(o)
+    }
+
+    fn popups_dismissed(&mut self) -> Reaction {
+        self.menu = None;
+        self.menu_request = None;
+        Reaction::default()
     }
 
     fn external(&mut self) -> Reaction {
@@ -659,6 +769,51 @@ impl WindowContent for FormWindow {
     }
 
     fn key(&mut self, key: Key) -> Reaction {
+        // Menü offen: Pfeile und Eingabe bedienen es (§4)
+        if let Some(st) = self.menu.as_mut() {
+            let k = match key {
+                Key::Up => MenuKey::Up,
+                Key::Down => MenuKey::Down,
+                Key::Left => MenuKey::Left,
+                Key::Right => MenuKey::Right,
+                Key::Enter => MenuKey::Enter,
+                _ => return Reaction::default(),
+            };
+            let o = st.key(k);
+            return self.menu_outcome(o);
+        }
+        // Tastenkürzel der Wiedergabe (Rückfrage 167): Leertaste, Strg+→/←, →/←, +/−
+        let m = self.modifiers;
+        let stopped = self
+            .live
+            .as_ref()
+            .is_none_or(|l| l.session.state() == PlayerState::Stopped);
+        let action = match key {
+            // gestoppt: abspielen, sonst Pause/Fortsetzen
+            Key::Space if stopped => Some("acPlayerPlay"),
+            Key::Space => Some("acPlayerPlayPause"),
+            Key::Right if m.ctrl => Some("acPlayerNextTrack"),
+            Key::Left if m.ctrl => Some("acPlayerPrevTrack"),
+            Key::Right => Some("acPlayerSeekForward"),
+            Key::Left => Some("acPlayerSeekBackward"),
+            Key::Char('+') => Some("acPlayerVolumeUp"),
+            Key::Char('-') => Some("acPlayerVolumeDown"),
+            _ => None,
+        };
+        if let Some(a) = action {
+            self.commands.push(Command::Action(a.to_owned()));
+            let mut r = Reaction::default();
+            self.run_commands(&mut r);
+            r.redraw |= self.update();
+            return r;
+        }
+        // Tastenkürzel der Menüs
+        match key {
+            Key::Insert if m.ctrl => return self.run_menu_command("add.folder"),
+            Key::Insert => return self.run_menu_command("add.files"),
+            Key::Char('o') if m.alt => return self.run_menu_command("locate"),
+            _ => {}
+        }
         let k = match key {
             Key::Up => ListKey::Up,
             Key::Down => ListKey::Down,
@@ -669,7 +824,7 @@ impl WindowContent for FormWindow {
             Key::Enter => ListKey::Enter,
             Key::Delete => ListKey::Delete,
             Key::Char('a') if self.modifiers.ctrl => ListKey::SelectAll,
-            Key::Char(_) => return Reaction::default(),
+            _ => return Reaction::default(),
         };
         let resp = self.form.key_down(k);
         let mut r = Reaction {
@@ -840,7 +995,7 @@ pub fn run(
     session: Option<Session>,
     opener: Option<SessionOpener>,
     desktop: Option<crate::desktop::Desktop>,
-) -> Result<Option<Session>, String> {
+) -> Result<(Option<Session>, PathBuf), String> {
     let debug = debug_enabled();
     let (mut content, warnings) = open_skin(path)?;
     for w in warnings.iter().filter(|_| debug) {
@@ -860,8 +1015,12 @@ pub fn run(
     if let Some(d) = desktop {
         content.set_desktop(d);
     }
+    content.set_skin(path, crate::start::skins_dir());
     let content = window::run(content).map_err(|e| e.to_string())?;
-    Ok(content.into_session())
+    let skin = content
+        .skin_path()
+        .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
+    Ok((content.into_session(), skin))
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -1078,7 +1237,7 @@ mod tests {
         let at = |x: u32, y: u32| frame[(y * size.0 + x) as usize];
         assert_eq!(at(2, 2), 0);
         assert_eq!(at(12, 2), 0x8064_0000);
-        assert_eq!(at(60, 40), 0xFF80_8080);
+        assert_eq!(at(5, 40), 0xFF80_8080);
         assert_eq!(at(35, 15), 0xFF00_A000);
         assert_eq!(at(60, 54), 0xFF00_00FF);
     }
@@ -1409,6 +1568,213 @@ mod tests {
         let eins = json.find("1.wav").unwrap();
         assert!(drei < eins, "Reihenfolge gespeichert");
         assert!(!json.contains("2.wav") && !json.contains("5.wav"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Fenster mit Playlist-Testskin und fünf Titeln „Eins“ … „Fünf“ (U3).
+    fn playlist_window(tag: &str) -> (FormWindow, PathBuf) {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+
+        let dir = std::env::temp_dir().join(format!("jam-u3-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5_playlist()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_opener(Box::new(|| {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            std::mem::forget(pipe);
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render((120, 250));
+        (win, dir)
+    }
+
+    fn titles(w: &FormWindow) -> Vec<String> {
+        w.state()
+            .playlist
+            .iter()
+            .map(|t| t.title.clone().unwrap_or_default())
+            .collect()
+    }
+
+    const ENV: PopupEnv = PopupEnv {
+        origin: (100, 100),
+        screen: (0, 0, 1000, 800),
+    };
+
+    /// Mitte des Eintrags `text` im Menü `level` (relativ zum Menü).
+    fn row_of(w: &FormWindow, level: usize, text: &str) -> (i32, i32) {
+        let m = &w.menu().unwrap().levels()[level];
+        let k = m.items.iter().position(|i| i.text == text).unwrap();
+        let (y, h) = m.layout.rows[k];
+        (40, y + h / 2)
+    }
+
+    /// U3: Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus; Untermenü per
+    /// Tastatur, Escape schließt das oberste, Klick außerhalb alle; ein Eintrag führt seinen
+    /// Befehl aus.
+    #[test]
+    fn playlist_context_menu() {
+        let (mut win, dir) = playlist_window("ctx");
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Drei", "Vier", "Fünf"]);
+        // Eintrag 3: y = 50 + 25 + 2·32 + 16
+        win.pointer(PointerEvent::Pressed(50, 155, PointerButton::Right));
+        win.pointer(PointerEvent::Released(50, 155, PointerButton::Right));
+        let specs = win.popups(&ENV);
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].pos, (150, 255));
+        let texts: Vec<&str> = win.menu().unwrap().levels()[0]
+            .items
+            .iter()
+            .map(|i| i.text.as_str())
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "Abspielen",
+                "",
+                "Hinzufügen",
+                "",
+                "Dateiinfo",
+                "Dateiordner öffnen",
+                "",
+                "Ausgewählte entfernen",
+                "Doppelte entfernen",
+                "Nicht vorhandene entfernen",
+                "",
+                "Sortieren"
+            ]
+        );
+        let h = specs[0].size.1 as i32;
+        assert_eq!(h, 2 + 8 * 20 + 4 * 5 + 2);
+        // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
+        win.key(Key::Down);
+        win.key(Key::Down);
+        win.key(Key::Right);
+        let specs = win.popups(&ENV);
+        assert_eq!(specs.len(), 2);
+        let w0 = specs[0].size.0 as i32;
+        assert_eq!(specs[1].pos, (150 + w0 - 2, 255 + 27 - 2));
+        // Escape: oberstes zu, dann alle
+        win.pointer(PointerEvent::Cancel);
+        assert_eq!(win.popups(&ENV).len(), 1);
+        win.pointer(PointerEvent::Cancel);
+        assert!(win.popups(&ENV).is_empty());
+        // Klick außerhalb schließt, ohne zu wirken
+        win.pointer(PointerEvent::Pressed(50, 155, PointerButton::Right));
+        win.popups(&ENV);
+        let r = win.pointer(PointerEvent::Pressed(70, 20, PointerButton::Left));
+        assert!(!r.close);
+        assert!(win.popups(&ENV).is_empty());
+        // „Ausgewählte entfernen“ per Maus
+        win.pointer(PointerEvent::Pressed(50, 155, PointerButton::Right));
+        win.popups(&ENV);
+        let (x, y) = row_of(&win, 0, "Ausgewählte entfernen");
+        win.popup_pointer(0, PointerEvent::Moved(x, y));
+        win.popup_pointer(0, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.popup_pointer(0, PointerEvent::Released(x, y, PointerButton::Left));
+        assert!(win.popups(&ENV).is_empty());
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Vier", "Fünf"]);
+        // Sortieren nach Titel, umkehren
+        win.run_menu_command("sort.title");
+        assert_eq!(titles(&win), ["Eins", "Fünf", "Vier", "Zwei"]);
+        win.run_menu_command("sort.reverse");
+        assert_eq!(titles(&win), ["Zwei", "Vier", "Fünf", "Eins"]);
+        // Doppelte und nicht vorhandene entfernen
+        win.add_paths(&[dir.join("lieder/2.wav")]);
+        assert_eq!(titles(&win).len(), 5);
+        win.run_menu_command("remove.duplicates");
+        assert_eq!(titles(&win), ["Zwei", "Vier", "Fünf", "Eins"]);
+        std::fs::remove_file(dir.join("lieder/4.wav")).unwrap();
+        win.run_menu_command("remove.missing");
+        assert_eq!(titles(&win), ["Zwei", "Fünf", "Eins"]);
+        // Playlist-Liste: ein Radio-Eintrag
+        let list = win.playlist_list_menu();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].mark, jam_skin_engine::menu::Mark::Radio);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// U3: Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14) → unter dem Knopf; „Immer im
+    /// Vordergrund“ schaltet um und trägt einen Haken; Skinwechsel zur Laufzeit.
+    #[test]
+    fn main_menu_on_top_and_skins() {
+        let (mut win, dir) = playlist_window("main");
+        win.pointer(PointerEvent::Pressed(70, 40, PointerButton::Left));
+        win.pointer(PointerEvent::Released(70, 40, PointerButton::Left));
+        let specs = win.popups(&ENV);
+        assert_eq!(specs[0].pos, (160, 148));
+        let (x, y) = row_of(&win, 0, "Immer im Vordergrund");
+        win.popup_pointer(0, PointerEvent::Moved(x, y));
+        let r = win.popup_pointer(0, PointerEvent::Released(x, y, PointerButton::Left));
+        assert_eq!(r.on_top, Some(true));
+        let m = win.main_menu();
+        let top = m.iter().find(|i| i.id == "ontop").unwrap();
+        assert_eq!(top.mark, jam_skin_engine::menu::Mark::Check);
+        // „Beenden“
+        assert!(win.run_menu_command("quit").close);
+        // Skins: zwei im Ordner, Radio am laufenden; Wechsel → neue Größe und Titel
+        let skins = dir.join("skins");
+        std::fs::create_dir_all(&skins).unwrap();
+        std::fs::write(skins.join("A.acs5"), testskin::acs5_playlist()).unwrap();
+        std::fs::write(skins.join("B.acs5"), testskin::acs5()).unwrap();
+        win.set_skin(&skins.join("A.acs5"), Some(skins.clone()));
+        let m = win.main_menu();
+        let sub = m
+            .iter()
+            .find(|i| i.id == "skins")
+            .unwrap()
+            .submenu
+            .clone()
+            .unwrap();
+        assert_eq!(sub.len(), 2);
+        assert_eq!(sub[0].mark, jam_skin_engine::menu::Mark::Radio);
+        assert_eq!(sub[1].mark, jam_skin_engine::menu::Mark::None);
+        let r = win.run_menu_command(&sub[1].id);
+        assert_eq!(r.resize, Some(testskin::SIZE));
+        assert!(win.title().contains('B'), "{}", win.title());
+        assert_eq!(win.skin_path(), Some(skins.join("B.acs5").as_path()));
+        assert_eq!(titles(&win).len(), 5, "Sitzung bleibt");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// U3: Tastenkürzel (Rückfrage 167): Leertaste, Strg+→, →/←, +/−.
+    #[test]
+    fn playback_shortcuts() {
+        let (mut win, dir) = playlist_window("keys");
+        let vol = |w: &mut FormWindow| w.session().unwrap().player().volume();
+        win.session().unwrap().player().set_volume(0.5);
+        win.key(Key::Char('+'));
+        assert!((vol(&mut win) - 0.52).abs() < 1e-4);
+        win.key(Key::Char('-'));
+        win.key(Key::Char('-'));
+        assert!((vol(&mut win) - 0.48).abs() < 1e-4);
+        // Leertaste im Stopp: abspielen (erster Titel wird aktuell; Zustandswechsel meldet
+        // der Ausgabeweg erst beim Abspielen, hier ohne Audio-Thread)
+        let current = |w: &mut FormWindow| w.session().unwrap().nav.current().map(|i| i.entry);
+        assert_eq!(current(&mut win), None);
+        win.key(Key::Space);
+        let first = current(&mut win);
+        assert!(first.is_some(), "Leertaste startet");
+        win.modifiers(KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        });
+        win.key(Key::Right);
+        assert_ne!(current(&mut win), first, "Strg+→: nächster Titel");
+        win.modifiers(KeyModifiers::default());
+        win.key(Key::Right);
+        win.key(Key::Left);
+        // Menü offen: Pfeile gehen ans Menü, nicht an die Wiedergabe
+        win.pointer(PointerEvent::Pressed(50, 155, PointerButton::Right));
+        win.popups(&ENV);
+        win.key(Key::Char('+'));
+        assert!((vol(&mut win) - 0.48).abs() < 1e-4);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -13,6 +13,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod chooser;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
