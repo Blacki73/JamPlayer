@@ -3370,3 +3370,12 @@ Tests (+3):
   - jam-audio tests/engine.rs: +1 stummer Ausgabeweg im Echtzeittakt.
   - jamplayer gui.rs: +1 Smoke-Test (ignoriert, in test-gui/make smoke).
   - Workspace 508, make ci grün (inkl. test-gui), make smoke grün, make dist grün.
+
+2026-12-21 Spec-Team: T7 zusammengeführt (054847a), Abnahmeprüfung Testversion 0.2.0
+  - testversion-t7 (ddb8f9e) in testversion; make ci grün (508 Tests), make smoke grün.
+  - make test-skin-scripts mit sechs lokalen Skins: 0 Skriptfehler.
+  - Bildvergleich gestoppt mit Playlist: Pandemic 0,17 %, Fantasy 1,16 %, Bliss 4K 1,65 %,
+    WMP8 4,42 %; pausiert ähnlich; Ruhebilder unverändert.
+  - make dist: dist/jamplayer_0.2.0-1_amd64.deb, dist/JamPlayer-0.2.0-x86_64.AppImage; AppImage
+    --help geprüft. README Prüfliste: Fantasy auf 1,2 % aktualisiert.
+  - Antworten 138–140. Tag v0.2.0 nicht gesetzt (Freigabe durch den Projektinhaber).

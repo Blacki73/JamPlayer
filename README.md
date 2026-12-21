@@ -95,7 +95,7 @@ abweichender Pixel). Die Skins gehören ihren Autoren und liegen nicht bei.
 |---|---|---|
 | gestoppt mit Playlist | Pandemic | 0,17 % |
 | | Bliss 4K | 1,6 % |
-| | Fantasy | ~2,9 % |
+| | Fantasy | 1,2 % |
 | | WMP8 | 4,4 % |
 | Ruhebild | Obsidian AIO, EuphoriaLux, WMP8, WMP12BetaX | 0 % |
 | | GPM, WMP11, Pandemic | < 0,01 % |
