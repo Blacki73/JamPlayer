@@ -604,3 +604,221 @@ fn smoke_play_pause_stop_next() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Pixel des Fensters bei (x, y) als [B, G, R] (Bildschirmfoto).
+fn win_pixel(conn: &RustConnection, win: Window, x: i16, y: i16) -> [u8; 3] {
+    let img = conn
+        .get_image(ImageFormat::Z_PIXMAP, win, x, y, 1, 1, !0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    [img.data[0], img.data[1], img.data[2]]
+}
+
+/// Tastencode zu einem Keysym (XTEST).
+fn keycode(conn: &RustConnection, keysym: u32) -> u8 {
+    let setup = conn.setup();
+    let (min, max) = (setup.min_keycode, setup.max_keycode);
+    let map = conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let per = map.keysyms_per_keycode as usize;
+    let k = map
+        .keysyms
+        .chunks(per)
+        .position(|c| c.contains(&keysym))
+        .expect("Taste in der Belegung");
+    min + k as u8
+}
+
+/// Taste per XTEST drücken (`down` = true) bzw. loslassen.
+fn fake_key(conn: &RustConnection, root: Window, keysym: u32, down: bool) {
+    let ty = if down {
+        xproto::KEY_PRESS_EVENT
+    } else {
+        xproto::KEY_RELEASE_EVENT
+    };
+    conn.xtest_fake_input(ty, keycode(conn, keysym), 0, root, 0, 0, 0)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+const XK_SHIFT_L: u32 = 0xffe1;
+const XK_CONTROL_L: u32 = 0xffe3;
+const XK_DELETE: u32 = 0xffff;
+const XK_DOWN: u32 = 0xff54;
+const XK_UP: u32 = 0xff52;
+const XK_A: u32 = 0x0061;
+
+/// U2: Bedienung der Playlist im Fenster (eigener Testskin mit Playlist, Kopf 25, Eintrag 32,
+/// ab y 50): Klick, Umschalt+Klick, Entf, Ziehen, ↓, Strg+A per XTEST; Farben per
+/// Bildschirmfoto; die gespeicherte Sitzung enthält die neue Reihenfolge ohne die entfernten
+/// Einträge.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn playlist_clicks_keys_and_session() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Tastatur an das Fenster
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    let x = 50i16;
+    // Zeilenmitten: Kopf 50…74, Eintrag k (0-basiert) ab 75 + 32 k
+    let item = |k: i16| 75 + 32 * k + 16;
+    let bgr = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let wait_px = |y: i16, want: [u8; 4], what: &str| {
+        let t = Instant::now();
+        loop {
+            let got = win_pixel(&conn, win, x + 1, y);
+            if got == bgr(want) {
+                return;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "{what}: Pixel {got:?}, erwartet {:?}\n{}",
+                bgr(want),
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let click = |y: i16| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    // nach dem Start: Eintrag 1 läuft, ausgewählt
+    wait_px(item(0), testskin::PL_PLAYING_SELECTED, "Start");
+    // Klick auf Eintrag 3
+    click(item(2));
+    wait_px(item(2), testskin::PL_SELECTED, "Klick Eintrag 3");
+    wait_px(
+        item(0),
+        testskin::PL_PLAYING,
+        "Eintrag 1 nicht mehr ausgewählt",
+    );
+    // Umschalt+Klick auf Eintrag 5: 3…5
+    fake_key(&conn, root, XK_SHIFT_L, true);
+    click(item(4));
+    fake_key(&conn, root, XK_SHIFT_L, false);
+    wait_px(item(3), testskin::PL_SELECTED, "Umschalt+Klick");
+    wait_px(item(4), testskin::PL_SELECTED, "Umschalt+Klick");
+    // Entf: 3…5 entfernt; Fokus/Auswahl auf dem letzten verbliebenen (Eintrag 2)
+    fake_key(&conn, root, XK_DELETE, true);
+    fake_key(&conn, root, XK_DELETE, false);
+    wait_px(item(2), testskin::PL_BACKGROUND, "Entf");
+    wait_px(item(1), testskin::PL_SELECTED, "nach Entf");
+    // Eintrag 1 auf die untere Hälfte von Eintrag 2 ziehen → 2, 1
+    fake(&conn, root, "move", wx + x, wy + item(0));
+    fake(&conn, root, "down", wx + x, wy + item(0));
+    for dy in [10, 20, 30, 40] {
+        fake(&conn, root, "move", wx + x, wy + item(0) + dy);
+    }
+    fake(&conn, root, "up", wx + x, wy + item(0) + 40);
+    // der gezogene (laufende) Titel steht jetzt an Stelle 2, ausgewählt
+    wait_px(item(1), testskin::PL_PLAYING_SELECTED, "Ziehen");
+    wait_px(
+        item(0),
+        testskin::PL_BACKGROUND,
+        "Ziehen: Stelle 1 nicht ausgewählt",
+    );
+    // ↑ und ↓: Fokus und Auswahl wandern
+    fake_key(&conn, root, XK_UP, true);
+    fake_key(&conn, root, XK_UP, false);
+    wait_px(item(0), testskin::PL_SELECTED, "↑");
+    fake_key(&conn, root, XK_DOWN, true);
+    fake_key(&conn, root, XK_DOWN, false);
+    wait_px(item(1), testskin::PL_PLAYING_SELECTED, "↓");
+    // Strg+A: auch der Kopf
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_A, true);
+    fake_key(&conn, root, XK_A, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait_px(60, testskin::PL_HEADER_SELECTED, "Strg+A");
+    wait_px(item(0), testskin::PL_SELECTED, "Strg+A");
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "jamplayer vorzeitig beendet:\n{}",
+        stderr()
+    );
+    // Beenden über den Knopf; Sitzung gespeichert
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let json = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap()
+        .to_json();
+    let p1 = json.find("lieder/1.wav").expect("1.wav gespeichert");
+    let p2 = json.find("lieder/2.wav").expect("2.wav gespeichert");
+    assert!(p2 < p1, "Reihenfolge 2, 1 gespeichert");
+    for n in 3..=5 {
+        assert!(
+            !json.contains(&format!("lieder/{n}.wav")),
+            "{n}.wav entfernt"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

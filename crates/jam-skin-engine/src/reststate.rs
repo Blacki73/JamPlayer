@@ -147,6 +147,16 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn play_entry(&self, _index: usize) -> bool {
         false
     }
+    /// Einträge `indices` (0-basiert, aufsteigend) der angezeigten Playlist entfernen (Entf,
+    /// U2). Liefert, ob es ausgeführt wurde.
+    fn remove_entries(&self, _indices: &[usize]) -> bool {
+        false
+    }
+    /// Einträge `indices` (aufsteigend) in ihrer Reihenfolge vor die Stelle `to` der bisherigen
+    /// Liste verschieben (`to` = Länge: ans Ende; Ziehen, U2). Liefert, ob es ausgeführt wurde.
+    fn move_entries(&self, _indices: &[usize], _to: usize) -> bool {
+        false
+    }
 }
 
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht

@@ -7,6 +7,12 @@
 //! `acPlayerPlayPause`, `Exit` bei (60, 10) an `acMainExit`, `Opt` bei (90, 10) an `acOptions`
 //! (von JamPlayer nicht unterstützt). T7 (Smoke-Test): `Stop` bei (30, 34) an `acPlayerStop`,
 //! `Next` bei (90, 34) an `acPlayerNextTrack`, je 20×14. Freie Fläche z. B. bei (5, 40).
+//!
+//! U2: [`skin_with_playlist`] legt in `PlaylistFrame` (Bild 120×200 statt 8×8, Fenster also
+//! 120×250) eine Playlist 105×200 bei (0, 0) mit Pandemic-Maßen (Kopf 25, Eintrag 32;
+//! Schrift Tahoma −9, Bildhöhen bestimmen die Zeilen) und eine Bildlaufleiste 10×200 bei
+//! (108, 0). Farben: [`PL_SELECTED`], [`PL_PLAYING`], [`PL_PLAYING_SELECTED`],
+//! [`PL_HEADER_SELECTED`]; Hintergrund [`PL_BACKGROUND`].
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -123,6 +129,140 @@ fn button_at(name: &str, (x, y, w, h): (i32, i32, i32, i32), action: &str) -> El
 /// Der Test-Skin als Modell.
 pub fn skin() -> Skin {
     skin_variant(None, None)
+}
+
+/// Höhe des Playlist-Bereichs in [`skin_with_playlist`].
+pub const PL_HEIGHT: i32 = 200;
+/// Breite der Playlist in [`skin_with_playlist`].
+pub const PL_WIDTH: i32 = 105;
+/// Fläche eines ausgewählten Eintrags.
+pub const PL_SELECTED: [u8; 4] = px(75, 75, 75);
+/// Laufender Titel, nicht ausgewählt.
+pub const PL_PLAYING: [u8; 4] = px(55, 55, 55);
+/// Laufender Titel, ausgewählt.
+pub const PL_PLAYING_SELECTED: [u8; 4] = px(90, 90, 90);
+/// Ausgewählter Gruppenkopf.
+pub const PL_HEADER_SELECTED: [u8; 4] = px(70, 80, 90);
+/// Hintergrund der Playlist.
+pub const PL_BACKGROUND: [u8; 4] = px(16, 32, 48);
+
+/// Wie [`skin`], mit Playlist und Bildlaufleiste im eingebetteten Formular (U2).
+pub fn skin_with_playlist() -> Skin {
+    let mut s = skin_variant(None, None);
+    let argb = |c: [u8; 4]| {
+        (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
+            .to_string()
+    };
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let color = |name: &str, c: [u8; 4]| nested(name, vec![prop("Value", &argb(c))]);
+    let fonts = |group: &str| {
+        nested(
+            group,
+            vec![nested(
+                "Normal",
+                vec![
+                    prop("Name", "Tahoma"),
+                    prop("Height", "-9"),
+                    prop("Color", "-1"),
+                ],
+            )],
+        )
+    };
+    let place = |x: i32, w: i32| {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},0,0,0"))
+            .attr("Size", format!("{w},{PL_HEIGHT}"))
+    };
+    let mut res = Element::new("property").attr("name", "Resources");
+    res.children = vec![
+        fonts("HeaderFonts"),
+        fonts("ItemLine1Fonts"),
+        fonts("ItemLine2Fonts"),
+        prop("HeaderSwitches", "PLhsw"),
+        prop("ItemSwitches", "PLisw"),
+        prop("ItemMarks", "PLmarks"),
+        prop("HeaderExpandButtons", "PLbtn"),
+        nested(
+            "ItemBackgroundColors",
+            vec![
+                color("Normal", [0; 4]),
+                color("Selected", PL_SELECTED),
+                color("Playing", PL_PLAYING),
+                color("PlayingSelected", PL_PLAYING_SELECTED),
+            ],
+        ),
+        nested(
+            "HeaderBackgroundColors",
+            vec![color("Selected", PL_HEADER_SELECTED)],
+        ),
+        color("FocusRectColor", px(165, 165, 165)),
+        color("BackgroundColor", PL_BACKGROUND),
+    ];
+    let list = Element::new("control")
+        .attr("link", "Playlist")
+        .attr("name", "PLList")
+        .child(
+            Element::new("properties")
+                .child(place(0, PL_WIDTH))
+                .child(res),
+        );
+    let bindings = Element::new("property").attr("name", "Bindings").child(
+        Element::new("link")
+            .attr("Source", "PLList")
+            .attr("SourcePin", "Viewport")
+            .attr("TargetPin", "Action"),
+    );
+    let bar = Element::new("control")
+        .attr("class", "ScrollBar")
+        .attr("name", "PLBar")
+        .child(
+            Element::new("properties")
+                .child(place(108, 10))
+                .child(prop("SkinThumb", "PLthumb"))
+                .child(bindings),
+        );
+    let mut pl = item(
+        "LayoutContainer",
+        "PL",
+        vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
+    );
+    pl.children
+        .push(Element::new("controls").child(list).child(bar));
+    let playlist = layout(vec![pl]);
+    for r in &mut s.resources {
+        match (r.kind, r.name.as_str()) {
+            (ResourceKind::Layout, "PlaylistFrame") => r.data = write_sxml(&playlist).unwrap(),
+            (ResourceKind::Image, "PL") => {
+                *r = image("PL", 120, PL_HEIGHT as u32, 1, |_, _, _| PL_BACKGROUND)
+            }
+            _ => {}
+        }
+    }
+    s.resources.extend([
+        image("PLhsw", 16, 12, 2, |k, _, _| px(1, 1, 1 + k as u8)),
+        image("PLisw", 16, 13, 2, |k, _, _| px(2, 2, 2 + k as u8)),
+        image("PLmarks", 9, 14, 1, |_, _, _| px(3, 3, 3)),
+        image("PLbtn", 10, 9, 2, |k, _, _| {
+            if k == 0 {
+                px(200, 0, 0)
+            } else {
+                px(0, 200, 0)
+            }
+        }),
+        image("PLthumb", 10, 8, 1, |_, _, _| px(0, 0, 220)),
+    ]);
+    s
+}
+
+/// [`skin_with_playlist`] als ACS5-Datei.
+pub fn acs5_playlist() -> Vec<u8> {
+    write_acs5(&skin_with_playlist(), &[7u8; 16]).unwrap().data
 }
 
 /// Wie [`skin`], der obere Container mit `SizeMaximal` (z. B. `"400,0"`: nur die Breite

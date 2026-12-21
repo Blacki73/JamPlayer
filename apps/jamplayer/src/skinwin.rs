@@ -11,11 +11,14 @@ use std::time::{Duration, Instant};
 
 use jam_core::PlayerState;
 use jam_playlist::Repeat;
-use jam_render::window::{self, PointerButton, PointerEvent, Reaction, WindowContent};
+use jam_render::window::{
+    self, Key, KeyModifiers, PointerButton, PointerEvent, Reaction, WindowContent,
+};
 use jam_render::Surface;
 use jam_session::Session;
 use jam_skin_engine::{
-    ActionHandler, Form, MouseButton, PlayStatus, PlaybackState, PointerResponse, TrackData,
+    ActionHandler, Form, ListKey, Modifiers, MouseButton, PlayStatus, PlaybackState,
+    PointerResponse, TrackData,
 };
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Skin};
@@ -197,6 +200,10 @@ pub enum Command {
     Slider(String, f64),
     /// Eintrag der angezeigten Playlist abspielen (0-basiert; Doppelklick, T4).
     PlayEntry(usize),
+    /// Einträge der angezeigten Playlist entfernen (0-basiert, aufsteigend; Entf, U2).
+    RemoveEntries(Vec<usize>),
+    /// Einträge vor die Stelle `to` verschieben (Ziehen, U2).
+    MoveEntries(Vec<usize>, usize),
 }
 
 /// Playlist, die das Fenster zeigt: die des aktuellen Titels, sonst die aktive.
@@ -293,6 +300,16 @@ impl ActionHandler for Handler {
         self.0.push(Command::PlayEntry(index));
         true
     }
+
+    fn remove_entries(&self, indices: &[usize]) -> bool {
+        self.0.push(Command::RemoveEntries(indices.to_vec()));
+        true
+    }
+
+    fn move_entries(&self, indices: &[usize], to: usize) -> bool {
+        self.0.push(Command::MoveEntries(indices.to_vec(), to));
+        true
+    }
 }
 
 /// Laufende Sitzung hinter einem Fenster.
@@ -345,6 +362,8 @@ pub struct FormWindow {
     loaded: Instant,
     /// MPRIS und Übergabe einer zweiten Instanz (U1).
     desktop: Option<crate::desktop::Desktop>,
+    /// Umschalt/Strg (U2).
+    modifiers: KeyModifiers,
 }
 
 impl FormWindow {
@@ -363,6 +382,7 @@ impl FormWindow {
             marquee_start: None,
             loaded: Instant::now(),
             desktop: None,
+            modifiers: KeyModifiers::default(),
         })
     }
 
@@ -638,6 +658,47 @@ impl WindowContent for FormWindow {
         }
     }
 
+    fn key(&mut self, key: Key) -> Reaction {
+        let k = match key {
+            Key::Up => ListKey::Up,
+            Key::Down => ListKey::Down,
+            Key::PageUp => ListKey::PageUp,
+            Key::PageDown => ListKey::PageDown,
+            Key::Home => ListKey::Home,
+            Key::End => ListKey::End,
+            Key::Enter => ListKey::Enter,
+            Key::Delete => ListKey::Delete,
+            Key::Char('a') if self.modifiers.ctrl => ListKey::SelectAll,
+            Key::Char(_) => return Reaction::default(),
+        };
+        let resp = self.form.key_down(k);
+        let mut r = Reaction {
+            redraw: resp.redraw,
+            ..Reaction::default()
+        };
+        if resp.acted {
+            self.run_commands(&mut r);
+            r.redraw |= self.update();
+        }
+        self.report_script_errors();
+        r
+    }
+
+    fn modifiers(&mut self, m: KeyModifiers) {
+        self.modifiers = m;
+        self.form.set_modifiers(Modifiers {
+            shift: m.shift,
+            ctrl: m.ctrl,
+        });
+    }
+
+    fn focus_changed(&mut self, focused: bool) -> Reaction {
+        Reaction {
+            redraw: self.form.set_list_active(focused),
+            ..Reaction::default()
+        }
+    }
+
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
         let n = self.add_paths(&paths);
         Reaction {
@@ -663,6 +724,27 @@ impl Live {
                 if let Some(item) = item {
                     s.play_item(item);
                 }
+            }
+            Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
+                let Some(id) = shown_playlist(s) else {
+                    return;
+                };
+                let Ok(list) = s.playlists.get_mut(id) else {
+                    return;
+                };
+                let ids: Vec<_> = ks
+                    .iter()
+                    .filter_map(|&k| list.entries().get(k).map(|e| e.id))
+                    .collect();
+                let res = match c {
+                    Command::MoveEntries(_, to) => list.move_entries(&ids, *to),
+                    _ => list.remove(&ids).map(|_| ()),
+                };
+                if let Err(e) = res {
+                    eprintln!("Playlist nicht geändert: {e}");
+                }
+                // eingereihten Nachfolger neu bestimmen
+                s.refresh();
             }
             Command::Action(a) => match a.as_str() {
                 "acPlayerPlay" => {
@@ -1284,6 +1366,49 @@ mod tests {
         // Sitzung kommt beim Beenden zurück
         let s = win.into_session().unwrap();
         assert_eq!(s.playlists.all().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// U2: Entfernen und Umsortieren aus der Playlist ändern die Sitzung (und damit die
+    /// gespeicherte Sitzung beim Beenden).
+    #[test]
+    fn remove_and_move_change_session() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+
+        let dir = std::env::temp_dir().join(format!("jam-u2-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_opener(Box::new(|| {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            std::mem::forget(pipe);
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.clone()]);
+        let titles = |w: &FormWindow| -> Vec<String> {
+            w.state()
+                .playlist
+                .iter()
+                .map(|t| t.title.clone().unwrap_or_default())
+                .collect()
+        };
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Drei", "Vier", "Fünf"]);
+        let live = win.live.as_mut().unwrap();
+        live.run(&Command::MoveEntries(vec![0], 4));
+        live.run(&Command::RemoveEntries(vec![0, 4]));
+        win.update();
+        assert_eq!(titles(&win), ["Drei", "Vier", "Eins"]);
+        let s = win.into_session().unwrap();
+        let st = s.snapshot();
+        let json = st.to_json();
+        let drei = json.find("3.wav").unwrap();
+        let eins = json.find("1.wav").unwrap();
+        assert!(drei < eins, "Reihenfolge gespeichert");
+        assert!(!json.contains("2.wav") && !json.contains("5.wav"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
