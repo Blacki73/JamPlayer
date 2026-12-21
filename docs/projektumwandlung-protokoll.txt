@@ -3504,3 +3504,10 @@ Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Test
   - PLAN §4: Meilenstein Testversion v0.3.0 „Alltag“ mit Schritten U1–U7 (MPRIS/eine Instanz,
     Playlist-Bedienung, Tastatur und Menüs, Visualisierung, Equalizer-Fenster, Fenster,
     Freigabe). Branch testversion-0.3.
+
+2026-12-21 Spec-Team: Spec-Arbeit U2 (Playlist-Bedienung)
+  - Beobachtung an Pandemic mit 5 bzw. 15 Einträgen: Auswahl (Klick, Umschalt, Strg, Kopf,
+    leerer Bereich), Tasten (Pfeile, Pos1, Ende, Bild ↓, Eingabe, Entf, Strg+A), Mausrad,
+    Zuklappen, Ziehen, Kontextmenü (Bild für U3). Hinweis: das AIMP-Fenster „Music Library“ lag
+    über der Playlist und fing Klicks ab; Skript schiebt Nebenfenster jetzt weg.
+  - skin-list-controls.md v0.15 §3.7, Testfälle 25–28.
