@@ -3413,3 +3413,10 @@ Tests (+9): jam-render window.rs 5 (nur Breite, nur Höhe, beide, keine, Extremw
   skinwin one_sided_max_gives_valid_window_limits, start skin_arg_searches_skin_dir,
   wayland.rs size_call_parser und wayland_window_opens_without_protocol_error (ignoriert, in
   test-wayland). Workspace 517, make ci grün (inkl. test-gui, test-wayland), make dist grün.
+
+2026-12-21 Spec-Team: testversion-fix1 zusammengeführt (1a59182), Nachprüfung
+  - Fehlerbericht des Projektinhabers (AppImage unter Wayland, Protokollfehler xdg_toplevel;
+    --skin NAME nicht gefunden). Fix da42217 (BUG-010, BUG-011).
+  - make ci grün (517 Tests, mit test-wayland), make dist grün. Neues AppImage mit Fantasy aus
+    dem Skin-Ordner unter weston headless: gültige Größen, Fenster offen; --skin-Suche geprüft.
+  - Antworten 141–144.
