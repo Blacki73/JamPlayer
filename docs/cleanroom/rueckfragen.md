@@ -986,3 +986,14 @@ und 177 Hz: dieselbe Säule, Höhen innerhalb ±2 px (§7); keine `ALSA lib`-Zei
 | 176 | 2026-12-21 | §12 Schieber, Rundung | **Schieber → Werte:** Bänder und Vorverstärkung v = 30 p − 15, auf 0,1 dB gerundet; Balance b = 200 p − 100 in ganzen Schritten. `Band0` … `Band19` werden angenommen (Profilwerte 0 … 19 = Bänder 31 Hz … 22 kHz des 20-Band-Equalizers). Ein Band- oder Vorverstärkungsschieber schaltet den Equalizer ein (sonst wäre die Änderung nicht hörbar). Balance: die Gegenseite wird linear abgesenkt (−50 → rechts 50 %, links 100 %), nach Lautstärke, vor dem Begrenzer, mit Rampe über einen Block. Ein/Aus: `acEqualizerSwitch` (Action, auch `.State` als Knopf) und `prvEqualizer.Enabled` schalten um; als Zustand liefern beide 1/0, als Aktion bleiben sie verfügbar. Rundet AIMP anders (ganze dB?), schaltet ein Schieber den Equalizer ein, und welches Gesetz gilt für die Balance? | So umgesetzt. |
 | 177 | 2026-12-21 | Auftrag U5 „Voreinstellungen“, Menüs | **Voreinstellungen und Menü:** Eigene Liste Flat, Rock, Pop, Jazz, Klassik, Bass, Höhen, Stimme (Werte JamPlayer, `jam_dsp::window_presets`, alle innerhalb ±15 dB, mit negativer Vorverstärkung gegen Übersteuerung). Menü „Equalizer ein“ (Haken) · Voreinstellungen · „Zurücksetzen“ (alle Bänder und Vorverstärkung 0 dB, Ein/Aus bleibt). Es öffnet sich am Knopf mit `PopupMenu = pmEqualizer` oder `pmEQPresets` (Lage relativ zum Fenster des Knopfs); hat der Skin keinen, steht es im Hauptmenü als „Equalizer-Einstellungen ▸“ (nicht „Equalizer ▸“, weil „Equalizer“ schon der Haken für das Fenster ist). Passt die Benennung? | So umgesetzt. |
 | 178 | 2026-12-21 | Auftrag U5 „Bildvergleich“ | **Bildvergleich Ruhebild `EqualizerFrame`:** Das Implementierungs-Team darf die AIMP-Bilder (`spec-ref/`) nicht einsehen und Pandemic nicht laden; der Vergleich (bisher 4,7 %) muss beim Spec-Team laufen. Seit U4/U5 ändern sich im Ruhebild: Kurve auf der Mittellinie, Balance-Fortschritt von der Mitte (bei 0 keiner), Schieber in der Mitte (p 0,5), Schalter `EQSwitch` „aus“ (Equalizer aus, Vorgabe von JamPlayer). Bitte die verbleibende Abweichung melden. | Kein eigener Vergleich; eigener Bildtest mit dem Test-Skin. |
+
+### Antwort des Spec-Teams zu 175–178 (2026-12-21)
+
+| # | Antwort |
+|---|---|
+| 175 | Einverstanden (eigenes Fenster unter dem Hauptfenster; Andocken folgt mit U6). |
+| 176 | Einverstanden. |
+| 177 | Einverstanden. |
+| 178 | Bildvergleich gemacht (Ruhebild `EqualizerFrame` Pandemic, skin-render gegen AIMP): **4,31 %** (vorher 4,74 %). Kurve und Regler stimmen. Rest: (a) linker Rand – das AIMP-Bild ist um etwa 16 px versetzt aufgenommen (Aufnahmefehler der Referenz, kein JamPlayer-Fehler); (b) **Balance in skin-render noch von links gefüllt** (Ruhezustand Balance 0 → kein Fortschritt erwartet, `skin-layout.md` §7.16 v0.21). Bitte skin-render/Ruhezustand an den Balance-Pin anbinden. |
+
+Geprüft nach dem Zusammenführen (9e6af29): make ci grün (589 Tests).
