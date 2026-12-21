@@ -3274,3 +3274,51 @@ Tests (+8):
   - Neuer Testskin JAMTEST-FS (Schriftersatz): MS Sans Serif/Microsoft Sans Serif = Liberation
     Sans wie Calibri; skin-text v0.20 §3 korrigiert.
   - Antworten 134 (Messwerte Kopf/Zeilen, WMP8 HeaderBackground) und 135.
+
+2026-12-21 · Testversion v0.2.0, T5-Feinkorrekturen und Schritt T6: Skripte im Betrieb · Rolle Implementierungs-Team
+Branch testversion-t6 (ab a6fdb53; Antworten 134/135, skin-text v0.20, skin-script-runtime v0.5 §2.2).
+Teil A – Playlist nach Antwort 134:
+  - Ursache 1 px (Pandemic): der echte Eintragsschalter ist 16 breit, der synthetische Test
+    hatte 15. Nummernspalte jetzt ab Schalterende + 1 → Pandemic 25/40 (Rückfrage 137 a).
+    Fantasy dadurch 32/40 statt 33/41 (zusammen mit 134 c offen).
+  - Gruppenkopf: Name ab Kopfschalterende + 3, Text senkrecht mittig im Kasten y + 7,
+    Höhe Kopfhöhe − 13 (Pandemic Name oben 9, Angabe oben 10); Angabe rechts endet bei R − 4
+    (Pandemic 302) (Rückfrage 137 b).
+  - Kopfhintergrund: HeaderBackground Einzelbild 1 für die Gruppe mit dem aktuellen Titel,
+    sonst 0 (Antwort 134 e 2).
+  - Schriftersatz (skin-text v0.20 §3): MS Sans Serif/Microsoft Sans Serif → Liberation Sans
+    (vorher ms_sans_serif.ttf, BUG-008). WMP8 `5 / 8:38` ohne Skin hier nicht prüfbar (137 c).
+Teil B – T6:
+  - Ereignisse OnMouseEnter/Leave (Wechsel des getroffenen Elements), OnMouseDown/Move/Up mit
+    Arguments X/Y (relativ) und Button (mbLeft/mbRight), Maus eingefangen beim Drücken
+    (Move/Up an das gedrückte Element), OnClick vor OnMouseUp (Rückfrage 136 b), OnResize
+    nach Größenänderung (nicht beim ersten Layout). Execute aus Skripten wie bisher.
+  - Neues Modul form/runtime.rs: gemeinsame Uhr (Form::advance_clock(ms), next_wakeup,
+    has_clock_work). Timer (Interval, Enabled, Data; Handler mit Sender = Timer, Zähler oder
+    Aktion; gleiche Fälligkeit in Provider-Reihenfolge; höchstens 4 Nachholaufrufe),
+    Verzögerer (Result folgt Value1 Interval ms nach der letzten Änderung), Animator
+    (Bild ⌊t / AnimationInterval⌋ mod Bildzahl, ohne Intervall/angehalten Bild 0,
+    AnimationReserved ohne Wirkung, Pin AnimationFrameIndex). Skripte lesen/setzen Interval und
+    Enabled; Setzen startet das Intervall neu.
+  - Fenster (skinwin): Weckzeit = min(Grundtakt, next_wakeup); neu gezeichnet nur, wenn
+    advance_clock eine Änderung meldet.
+  - Laufzeitfehler: nur der Aufruf bricht ab; je Skript und Fehlertext einmal gemeldet
+    (Form::take_script_errors, Fenster schreibt `Skriptfehler: …` auf stderr).
+  - skin-render --time stellt die Uhr vor (Animator/Timer im Bild).
+  - Punkt 4 (Testskins unter Xvfb): ignorierter Test gui.rs skins_run_scripts_without_errors,
+    `make test-skin-scripts SMOKE_SKINS=a:b` (nicht in ci außer mit dem eigenen Testskin über
+    test-gui). Fremde Skins wurden nach Cleanroom-Regel NICHT gelesen und nicht ausgeführt;
+    der Lauf mit Pandemic, Fantasy, WMP8, Bliss 4K, Obsidian, M5 steht beim Spec-Team aus.
+    Ohne Audiogerät startet der Test ohne Datei (dann kein Abspielen).
+Abweichungen: Punkt 4 nur mit eigenem Testskin geprüft (siehe oben).
+Angepasste Tests: playlist_t4 measured_columns_button_right (Schalter 16), measured_columns_
+  button_left (32/40 statt 33/41), header_info_not_clipped (R − 4, Name 37, Kopf senkrecht).
+Rückfragen: 136 (a–i), 137 (a–c).
+Tests (+9):
+  - engine tests/runtime_t6.rs: 6 – Mausereignis-Reihenfolge mit X/Y/Button und Einfangen,
+    OnResize, Timer mit simulierter Zeit (Takt, Reihenfolge, Enabled, Accessibility),
+    Verzögerer, Animator-Bildfolge (Gleichtakt, ohne Intervall, Reserved, Accessibility,
+    AnimationFrameIndex), Laufzeitfehler einmal gemeldet.
+  - engine tests/playlist_t4.rs: +2 – HeaderBackground Einzelbild, MS Sans Serif → Liberation.
+  - jamplayer gui.rs: +1 (ignoriert, in test-gui mit eigenem Testskin).
+  - Workspace 505, make ci grün (inkl. test-gui).

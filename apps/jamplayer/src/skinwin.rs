@@ -318,6 +318,8 @@ pub struct FormWindow {
     /// Beginn des laufenden Titels für die Laufschrift (`skin-displays.md` §4.3); `None` =
     /// gestoppt.
     marquee_start: Option<Instant>,
+    /// Laden des Formulars: Nullpunkt des Zeittakts (Timer, Animatoren; T6).
+    loaded: Instant,
 }
 
 impl FormWindow {
@@ -334,6 +336,7 @@ impl FormWindow {
             state: PlaybackState::default(),
             commands,
             marquee_start: None,
+            loaded: Instant::now(),
         })
     }
 
@@ -433,6 +436,13 @@ impl FormWindow {
         self.set_state(st)
     }
 
+    /// Neue Laufzeitfehler der Skripte ins Protokoll (stderr), je Skript und Ort einmal (T6).
+    fn report_script_errors(&mut self) {
+        for e in self.form.take_script_errors() {
+            eprintln!("Skriptfehler: {e}");
+        }
+    }
+
     /// Formular (für Tests).
     #[cfg(test)]
     pub fn form(&self) -> &Form {
@@ -498,15 +508,34 @@ impl WindowContent for FormWindow {
     }
 
     fn tick_interval(&self) -> Option<Duration> {
-        if self.form.has_running_text() {
+        let base = if self.form.has_running_text() {
             Some(MARQUEE_TICK)
         } else {
             self.live.is_some().then_some(TICK)
+        };
+        // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
+        let clock = self.form.next_wakeup().map(|t| {
+            let now = self.loaded.elapsed().as_millis() as u64;
+            Duration::from_millis(t.saturating_sub(now).max(5))
+        });
+        match (base, clock) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
     }
 
     fn tick(&mut self) -> bool {
-        let changed = self.update();
+        let mut changed = self.update();
+        // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
+        if self.form.has_clock_work() {
+            changed |= self
+                .form
+                .advance_clock(self.loaded.elapsed().as_millis() as u64);
+            let mut r = Reaction::default();
+            self.run_commands(&mut r);
+            changed |= self.update();
+        }
+        self.report_script_errors();
         if self.form.has_running_text() {
             let ms = self.marquee_start.map(|t| t.elapsed().as_millis() as u64);
             self.form.set_running_time(ms);
@@ -540,6 +569,7 @@ impl WindowContent for FormWindow {
             self.run_commands(&mut r);
             r.redraw |= self.update();
         }
+        self.report_script_errors();
         r
     }
 

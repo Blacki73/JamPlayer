@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test test-formats test-gui check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -33,6 +33,19 @@ test-gui:
 	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1; \
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
+	fi
+
+# T6: Skripte im Betrieb unter Xvfb ohne Laufzeitfehler (nur lokal, nicht in ci). Fremde
+# Skins liegen nicht im Repo; Pfade durch `:` getrennt, ohne SMOKE_SKINS der eigene Testskin:
+#   make test-skin-scripts SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4
+SMOKE_SKINS ?=
+test-skin-scripts:
+	@if command -v xvfb-run > /dev/null 2>&1; then \
+	  JAM_SMOKE_SKINS="$(SMOKE_SKINS)" xvfb-run -a -s "-screen 0 1280x1024x24" \
+	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 \
+	    skins_run_scripts_without_errors; \
+	else \
+	  echo "test-skin-scripts: xvfb-run nicht gefunden – übersprungen"; \
 	fi
 
 check:

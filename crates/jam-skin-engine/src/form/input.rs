@@ -68,6 +68,11 @@ enum Press {
 pub(super) struct InputState {
     hover: Option<HitTarget>,
     press: Press,
+    /// Element unter der Maus für `OnMouseEnter`/`OnMouseLeave` (T6; alle Elemente, auch
+    /// nicht verfügbare).
+    script_hover: Option<HitTarget>,
+    /// Element, das beim Druck getroffen wurde (erhält Move und Up, T6), mit der Taste.
+    capture: Option<(HitTarget, MouseButton)>,
 }
 
 fn is_slider_class(n: &Node) -> bool {
@@ -192,8 +197,89 @@ impl Form {
         true
     }
 
+    /// Skriptereignis `On<event>` am Element `t` (`skin-script-runtime.md` §2.2, T6);
+    /// Mausereignisse mit `X`, `Y` relativ zum Element und ggf. `Button`. Liefert, ob ein
+    /// Skript lief (dann ist neu angeordnet).
+    fn script_event(
+        &mut self,
+        t: &HitTarget,
+        event: &str,
+        at: Option<(i32, i32)>,
+        button: Option<MouseButton>,
+    ) -> bool {
+        let Some(f) = self.target_form_mut(&t.forms) else {
+            return false;
+        };
+        let Some(n) = f.nodes.get(t.node) else {
+            return false;
+        };
+        let Some(name) = n.name.clone() else {
+            return false;
+        };
+        if super::props::value(&n.properties, &format!("On{event}")).is_none() {
+            return false;
+        }
+        let mut args = Vec::new();
+        if let Some((x, y)) = at {
+            args.push((
+                "X".to_owned(),
+                crate::script::Value::Int(i64::from(x - n.rect.x)),
+            ));
+            args.push((
+                "Y".to_owned(),
+                crate::script::Value::Int(i64::from(y - n.rect.y)),
+            ));
+        }
+        if let Some(b) = button {
+            args.push((
+                "Button".to_owned(),
+                crate::script::Value::str(b.script_name()),
+            ));
+        }
+        match f.run_element_event(&name, event, args) {
+            Ok(true) => {
+                f.relayout();
+                true
+            }
+            Ok(false) => false,
+            Err(e) => {
+                f.report_runtime(e);
+                false
+            }
+        }
+    }
+
+    /// `OnMouseLeave`/`OnMouseEnter` beim Wechsel des getroffenen Elements, dann
+    /// `OnMouseMove` (am eingefangenen Element, sonst am getroffenen).
+    fn script_move(&mut self, x: i32, y: i32, hit: Option<HitTarget>) -> bool {
+        let mut ran = false;
+        if let Some((t, _)) = self.input.capture.clone() {
+            return self.script_event(&t, "MouseMove", Some((x, y)), None);
+        }
+        if hit != self.input.script_hover {
+            if let Some(old) = self.input.script_hover.take() {
+                ran |= self.script_event(&old, "MouseLeave", None, None);
+            }
+            if let Some(t) = &hit {
+                ran |= self.script_event(t, "MouseEnter", None, None);
+            }
+            self.input.script_hover = hit.clone();
+        }
+        if let Some(t) = &hit {
+            ran |= self.script_event(t, "MouseMove", Some((x, y)), None);
+        }
+        ran
+    }
+
     /// Maus über (`x`, `y`) bewegt (§2.2, §2.3, §1).
     pub fn pointer_move(&mut self, x: i32, y: i32) -> PointerResponse {
+        let mut r = self.pointer_move_inner(x, y);
+        let hit = self.hit_test(x, y);
+        r.redraw |= self.script_move(x, y, hit);
+        r
+    }
+
+    fn pointer_move_inner(&mut self, x: i32, y: i32) -> PointerResponse {
         let mut r = PointerResponse::default();
         match self.input.press.clone() {
             Press::Window(x0, y0) => {
@@ -220,6 +306,11 @@ impl Form {
         if self.input.press == Press::None {
             r.redraw = self.update_hover(None);
         }
+        if self.input.capture.is_none() {
+            if let Some(old) = self.input.script_hover.take() {
+                r.redraw |= self.script_event(&old, "MouseLeave", None, None);
+            }
+        }
         r
     }
 
@@ -243,6 +334,20 @@ impl Form {
     /// Taste gedrückt bei (`x`, `y`). Links: Knöpfe, Regler, Verschieben; rechts auf einem
     /// Regler: `PositionDefault` (`ui-behaviour.md` v0.2 §2.3); andere Tasten wirken nicht.
     pub fn pointer_down(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
+        // `OnMouseDown` zuerst; das getroffene Element fängt die Maus ein (T6)
+        let mut ran = false;
+        if self.input.capture.is_none() {
+            if let Some(t) = self.hit_test(x, y) {
+                ran = self.script_event(&t, "MouseDown", Some((x, y)), Some(button));
+                self.input.capture = Some((t, button));
+            }
+        }
+        let mut r = self.pointer_down_inner(x, y, button);
+        r.redraw |= ran;
+        r
+    }
+
+    fn pointer_down_inner(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
         let mut r = PointerResponse::default();
         if button == MouseButton::Right && self.input.press == Press::None {
             return self.slider_to_default(x, y);
@@ -318,6 +423,19 @@ impl Form {
     /// Taste losgelassen bei (`x`, `y`): Aktion eines Knopfs nur über dem Element (§2.2
     /// [UNBESTÄTIGT]), Schieberwert übernehmen (§2.3).
     pub fn pointer_up(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
+        // erst `OnClick` und die Aktion (wie VCL), dann `OnMouseUp` am eingefangenen Element
+        // [UNBESTÄTIGT, Rückfrage 136]
+        let mut r = self.pointer_up_inner(x, y, button);
+        if let Some((t, b)) = self.input.capture.clone() {
+            if b == button {
+                self.input.capture = None;
+                r.redraw |= self.script_event(&t, "MouseUp", Some((x, y)), Some(button));
+            }
+        }
+        r
+    }
+
+    fn pointer_up_inner(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
         let mut r = PointerResponse::default();
         if button != MouseButton::Left {
             return r;
@@ -506,7 +624,7 @@ impl Form {
         if let Some(name) = self.nodes[k].name.clone() {
             match self.run_element_event(&name, "Click", Vec::new()) {
                 Ok(v) => ran = v,
-                Err(e) => self.scripts_log(e),
+                Err(e) => self.report_runtime(e),
             }
         }
         let action = self.nodes[k]

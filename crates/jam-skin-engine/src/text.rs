@@ -150,11 +150,11 @@ fn collect_font_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     }
 }
 
-/// Ersatztabelle (§3 Nr. 3): Familie im Skin → Dateien aus `fonts-wine` (normal, fett).
+/// Ersatztabelle (§3 Nr. 3): Familie im Skin → Dateien aus `fonts-wine` (normal, fett). Alle
+/// übrigen Familien, auch `MS Sans Serif`/`Microsoft Sans Serif` (v0.20), → Liberation Sans.
 fn wine_substitute(family: &str) -> Option<&'static [&'static str]> {
     match family {
         "tahoma" => Some(&["tahoma.ttf", "tahomabd.ttf"]),
-        "ms sans serif" | "microsoft sans serif" => Some(&["ms_sans_serif.ttf"]),
         _ => None,
     }
 }

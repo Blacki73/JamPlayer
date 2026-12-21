@@ -374,3 +374,134 @@ fn click_changes_frame_and_runs_action() {
     assert!(status.success(), "{status:?}");
     let _ = std::fs::remove_file(&path);
 }
+
+/// Kleine stille WAV-Datei (PCM 16 bit, Stereo) für Wiedergabe/Pause im Smoke-Test.
+fn silent_wav(path: &std::path::Path, secs: u32) {
+    let rate = 44_100u32;
+    let data_len = rate * 4 * secs;
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data_len).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&rate.to_le_bytes());
+    v.extend_from_slice(&(rate * 4).to_le_bytes());
+    v.extend_from_slice(&4u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&data_len.to_le_bytes());
+    v.resize(v.len() + data_len as usize, 0);
+    std::fs::write(path, v).unwrap();
+}
+
+/// T6: Skripte im Betrieb. Jeder Skin (Pfade in `JAM_SMOKE_SKINS`, durch `:` getrennt; ohne
+/// die Variable der eigene Testskin) läuft einige Sekunden mit einer stillen Datei im Fenster,
+/// dazu Mausbewegungen und Klicks über ein Raster der Fensterfläche (Wiedergabe/Pause,
+/// Knöpfe). Erwartet: kein `Skriptfehler:` auf stderr. Fremde Skins liegen nicht im Repo und
+/// werden nur lokal angegeben: `make test-skin-scripts SMOKE_SKINS=a.acs5:b.acs4`.
+#[test]
+#[ignore = "braucht einen X-Server und optional lokale Skins (make test-skin-scripts)"]
+fn skins_run_scripts_without_errors() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-skin-scripts: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-t6-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skins: Vec<std::path::PathBuf> = match std::env::var_os("JAM_SMOKE_SKINS") {
+        Some(list) if !list.is_empty() => std::env::split_paths(&list).collect(),
+        _ => {
+            let p = dir.join("eigen.acs5");
+            std::fs::write(&p, testskin::acs5()).unwrap();
+            vec![p]
+        }
+    };
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 20);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut failed = Vec::new();
+    for skin in &skins {
+        if !skin.is_file() {
+            eprintln!("test-skin-scripts: {} fehlt, übersprungen", skin.display());
+            continue;
+        }
+        let log = dir.join("stderr.txt");
+        // erst mit der stillen Datei (Wiedergabe); ohne Audiogerät (Container) endet das
+        // Programm beim Start – dann ohne Datei
+        let mut found = None;
+        for with_file in [true, false] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+            cmd.arg("--no-session").arg("--skin").arg(skin);
+            if with_file {
+                cmd.arg(&wav);
+            }
+            let child = cmd
+                .stderr(std::fs::File::create(&log).unwrap())
+                .spawn()
+                .unwrap();
+            let mut child = Kill(child);
+            let start = Instant::now();
+            let win = loop {
+                if let Some(w) = find_window(&conn, root) {
+                    break Some(w);
+                }
+                if child.0.try_wait().unwrap().is_some() || start.elapsed() > TIMEOUT {
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            if let Some(w) = win {
+                found = Some((child, w));
+                break;
+            }
+            eprintln!(
+                "test-skin-scripts: {} {} kein Fenster",
+                skin.display(),
+                if with_file {
+                    "mit Datei:"
+                } else {
+                    "ohne Datei:"
+                }
+            );
+        }
+        let Some((mut child, win)) = found else {
+            let err = std::fs::read_to_string(&log).unwrap_or_default();
+            failed.push(format!("{}: kein Fenster\n{err}", skin.display()));
+            continue;
+        };
+        std::thread::sleep(Duration::from_millis(1500));
+        let geo = conn.get_geometry(win).unwrap().reply().unwrap();
+        let (wx, wy) = origin(&conn, win, root);
+        // Raster 5 × 4 über die Fläche (Ränder ausgespart), je bewegen, drücken, loslassen
+        'grid: for j in 1..=4i32 {
+            for i in 1..=5i32 {
+                if child.0.try_wait().unwrap().is_some() {
+                    break 'grid;
+                }
+                let x = wx + (i * i32::from(geo.width) / 6) as i16;
+                let y = wy + (j * i32::from(geo.height) / 5) as i16;
+                fake(&conn, root, "move", x, y);
+                fake(&conn, root, "down", x, y);
+                fake(&conn, root, "up", x, y);
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2000));
+        drop(child);
+        let err = std::fs::read_to_string(&log).unwrap_or_default();
+        let errors: Vec<&str> = err.lines().filter(|l| l.contains("Skriptfehler")).collect();
+        eprintln!(
+            "test-skin-scripts: {}: {} Skriptfehler",
+            skin.display(),
+            errors.len()
+        );
+        if !errors.is_empty() {
+            failed.push(format!("{}:\n  {}", skin.display(), errors.join("\n  ")));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
