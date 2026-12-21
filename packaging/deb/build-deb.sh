@@ -62,6 +62,13 @@ while read -r lib; do
     *) echo "unbekannte Laufzeitbibliothek $lib – Zuordnung in build-deb.sh ergänzen" >&2; exit 1 ;;
   esac
 done <<< "$needed"
+# Fenster (Skin-Oberfläche, Standard seit 0.2; winit/softbuffer) lädt seine Bibliotheken per
+# dlopen, sie stehen also nicht in NEEDED: X11-Bibliotheken verlangt, Wayland empfohlen.
+depends="$depends, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0, libxkbcommon0"
+# Schriften wie die Referenzumgebung (skin-text.md §3): Liberation Sans als Ersatz der übrigen
+# Familien, Tahoma aus fonts-wine, DejaVu als letzte Rückfallebene.
+depends="$depends, fonts-liberation, fonts-wine, fonts-dejavu-core"
+recommends="libwayland-client0"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 
 install -d "$pkg/DEBIAN"
@@ -72,6 +79,7 @@ Architecture: $arch
 Maintainer: JamPlayer contributors <noreply@github.com>
 Installed-Size: $size_kb
 Depends: $depends
+Recommends: $recommends
 Section: sound
 Priority: optional
 Homepage: https://github.com/Blacki73/JamPlayer

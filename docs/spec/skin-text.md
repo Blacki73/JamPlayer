@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.19 (Entwurf; v0.19: §6 Schriften ohne Instruktionen am Raster; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.20 (v0.20: §3 MS Sans Serif → Liberation Sans, beobachtet; Entwurf; v0.19: §6 Schriften ohne Instruktionen am Raster; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -69,8 +69,8 @@ Regeln daraus:
   `skin-templates.md` §4 (`HMS` mit `Z` → `0:00`).
 - Ohne Vorlage wird `%v` angezeigt.
 - Andere Quellen ohne Eintrag hier: leer [UNBESTÄTIGT].
-- `TimeDisplay` zeichnet Ziffern aus Bildern; ohne `Skin` erscheint nichts. Seine Regeln folgen
-  in einer eigenen Spec; bis dahin bleibt `TimeDisplay` maskiert.
+- `TimeDisplay` zeichnet Ziffern aus Bildern; ohne `Skin` erscheint nichts. Seine Regeln stehen
+  in `skin-displays.md` (ebenso `DigitsDisplay` und `RunningLine`).
 
 ### 1.1 Lokalisierte Texte `@Lng:N;`
 - Laut Hilfe (`custom_localizations`, sinngemäß): N ist die Zeilennummer in der
@@ -165,8 +165,7 @@ Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
 | Familie im Skin | Ersatz | Beleg |
 |---|---|---|
 | `Tahoma` | Tahoma aus `fonts-wine` (LGPL) | Referenzumgebung |
-| `MS Sans Serif`, `Microsoft Sans Serif` | `MS Sans Serif` aus `fonts-wine` [UNBESTÄTIGT] | – |
-| alle übrigen, z. B. `Segoe UI`, `Arial`, `Calibri`, `Verdana` | `Liberation Sans` | beobachtet für `Segoe UI`: pixelgleich mit `Liberation Sans` |
+| alle übrigen, z. B. `Segoe UI`, `Arial`, `Calibri`, `Verdana`, `MS Sans Serif`, `Microsoft Sans Serif` | `Liberation Sans` | beobachtet (v0.20, Testskin `JAMTEST-FS`): `Segoe UI`, `Arial`, `Calibri`, `Verdana` bei −11 pixelgleich mit `Liberation Sans`; `MS Sans Serif` und `Microsoft Sans Serif` bei −13 pixelgleich mit `Calibri` −13, also **nicht** die Wine-Schrift `ms_sans_serif.ttf` (v0.19 und früher: falsch) |
 
 - Die Ersatztabelle bildet nach, was AIMP in der Referenzumgebung zeichnet. Die
   Referenzumgebung enthält genau `fonts-dejavu-core`, `fonts-liberation` und `fonts-wine`.

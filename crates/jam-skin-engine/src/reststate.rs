@@ -51,6 +51,84 @@ pub trait PinSource: Debug + Send + Sync {
     fn tabs(&self, _source: &str, _pin: &str) -> Option<Vec<String>> {
         None
     }
+    /// `PositionSmallChange` des Schiebereglers an `source.pin` (`skin-data-providers.md` §4):
+    /// Schritt je Mausrad-Raste als Anteil 0…1, Vorgaben nach [`default_slider_step`].
+    fn slider_step(&self, source: &str, _pin: &str) -> f64 {
+        default_slider_step(source)
+    }
+    /// Inhalt der aktiven Playlist (`skin-list-controls.md` §3.6); `None` = keine.
+    fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
+        None
+    }
+    /// `PositionDefault` als Anteil 0…1 (Rechtsklick, `ui-behaviour.md` v0.2 §2.3); `None` =
+    /// nicht festgelegt. Vorgaben nach [`default_slider_position`].
+    fn slider_default(&self, source: &str, pin: &str) -> Option<f64> {
+        default_slider_position(source, pin)
+    }
+    /// `PositionImmediateChanging` (`skin-data-providers.md` §4): Wert beim Ziehen laufend
+    /// übernehmen. Vorgabe: laufend, außer für die Wiedergabeposition (`prvPlayerState`),
+    /// die erst beim Loslassen übernommen wird [Übergangslösung, Rückfrage 130].
+    fn slider_immediate(&self, source: &str, _pin: &str) -> bool {
+        !source.trim().eq_ignore_ascii_case("prvPlayerState")
+    }
+}
+
+/// Bereich (`PositionMin`, `PositionMax`) und `PositionDefault` der Regler-Provider
+/// (`skin-data-providers-katalog.md`, Vorgaben); `None` = Vorgabe nicht festgelegt.
+const SLIDER_RANGES: &[(&str, f64, f64, Option<f64>)] = &[
+    ("prvBalance", -1.0, 1.0, Some(0.0)),
+    ("prvChorus", 0.0, 1.0, Some(0.0)),
+    ("prvEcho", 0.0, 1.0, Some(0.0)),
+    ("prvEnhancer", 1.0, 5.0, Some(1.0)),
+    ("prvFlanger", 0.0, 1.0, Some(0.0)),
+    ("prvPitch", -10.0, 10.0, Some(0.0)),
+    ("prvReverb", 0.0, 1.0, Some(0.0)),
+    ("prvSpeed", 0.5, 3.0, Some(1.0)),
+    // Vorgabe 0.0 liegt unter PositionMin 0.8 (Katalog): auf den Bereich begrenzt
+    ("prvTempo", 0.8, 3.0, Some(0.0)),
+    ("prvTrueBass", 0.0, 2.0, Some(0.0)),
+    ("prvVolume", 0.0, 1.0, None),
+];
+
+fn slider_range(source: &str) -> Option<(f64, f64, Option<f64>)> {
+    SLIDER_RANGES
+        .iter()
+        .find(|(s, ..)| s.eq_ignore_ascii_case(source.trim()))
+        .map(|&(_, lo, hi, d)| (lo, hi, d))
+}
+
+/// Schritt je Mausrad-Raste (Anteil 0…1) nach den Profil-Vorgaben (Antwort 130 b):
+/// Lautstärke 2 % (`VolumeInc=2`), Tempo und Geschwindigkeit 1 Einheit (`TempoInc=1`,
+/// `SpeedInc=1`), andere Regler 0,02 der Spanne. Die Position (`prvPlayerState`, 5 s,
+/// `SeekInc=5`) hängt von der Titeldauer ab; ohne sie 0.
+pub fn default_slider_step(source: &str) -> f64 {
+    let s = source.trim();
+    if s.eq_ignore_ascii_case("prvPlayerState") {
+        return 0.0;
+    }
+    match slider_range(s) {
+        Some((lo, hi, _))
+            if s.eq_ignore_ascii_case("prvTempo") || s.eq_ignore_ascii_case("prvSpeed") =>
+        {
+            1.0 / (hi - lo)
+        }
+        _ => 0.02,
+    }
+}
+
+/// `PositionDefault` als Anteil des Bereichs; Equalizer-Bänder und Vorverstärkung 0,5
+/// (Mitte, wie im Ruhezustand) [UNBESTÄTIGT].
+pub fn default_slider_position(source: &str, pin: &str) -> Option<f64> {
+    if source.trim().eq_ignore_ascii_case("prvEqualizer") {
+        let p = pin.trim().to_ascii_lowercase();
+        let band = p
+            .strip_prefix("band")
+            .and_then(|n| n.parse::<u32>().ok())
+            .is_some_and(|n| n < 20);
+        return (band || p == "preamp").then_some(0.5);
+    }
+    let (lo, hi, d) = slider_range(source)?;
+    Some(((d? - lo) / (hi - lo)).clamp(0.0, 1.0))
 }
 
 /// Aktions-Schnittstelle des Players: führt eine Aktion (`ac…`) aus, z. B. nach `Execute` in
@@ -59,6 +137,16 @@ pub trait PinSource: Debug + Send + Sync {
 pub trait ActionHandler: Debug + Send + Sync {
     /// Aktion `name` ausführen.
     fn execute(&self, name: &str) -> bool;
+    /// Neuen Wert `value` (0…1) eines Schiebereglers übernehmen, dessen `Action` an
+    /// `source.pin` gebunden ist (`ui-behaviour.md` §2.3). Liefert, ob er übernommen wurde.
+    fn set_slider(&self, _source: &str, _pin: &str, _value: f64) -> bool {
+        false
+    }
+    /// Eintrag `index` (0-basiert) der aktiven Playlist abspielen (Doppelklick, T4). Liefert,
+    /// ob es ausgeführt wurde.
+    fn play_entry(&self, _index: usize) -> bool {
+        false
+    }
 }
 
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
@@ -77,6 +165,12 @@ pub struct RestState {
     unavailable_action_prefixes: Vec<String>,
     /// Werte für Textanzeigen: (Quelle oder Klasse, Pin) → Wert (§1.2 von `skin-text.md`).
     display: HashMap<(String, String), TextValue>,
+    /// Schieberegler-Positionen (Quelle, Pin) → 0…1 (Vorrang vor den Katalogwerten).
+    sliders: HashMap<(String, String), f64>,
+    /// Schritt je Raste (Quelle) → Anteil 0…1 (Vorrang vor [`default_slider_step`]).
+    steps: HashMap<String, f64>,
+    /// Inhalt der aktiven Playlist (T4).
+    playlist: Option<crate::playback::PlaylistData>,
 }
 
 fn key(s: &str) -> String {
@@ -122,18 +216,10 @@ impl Default for RestState {
         // Ruhewerte gebundener Textanzeigen (`skin-text.md` §1.2 v0.7); Dateiinfo, Dateiname,
         // Einschlafzeit, Hintergrundaufgabe und Zeitplaner liefern keinen Wert (leer)
         let zero_time = TextValue::Time { ms: 0, days: false };
-        for pin in ["TrackPosition", "TrackDuration", "TrackPositionRemaining"] {
-            r.set_display("prvPlayerState", pin, zero_time.clone());
-        }
         r.set_display(
             "prvEqualizer",
             "Preset",
             TextValue::Text("User defined preset".into()),
-        );
-        r.set_display(
-            "prvPlaylistManager",
-            "ActivePlaylistName",
-            TextValue::Text("Default".into()),
         );
         r.set_display(
             "prvMusicLibraryManager",
@@ -203,6 +289,10 @@ impl Default for RestState {
         for class in ["Playlist", "MLTable", "MLGroupingTree"] {
             r.set_object_class_pin(class, "Viewport", ExprValue::Int(0));
         }
+        // Wiedergabe-Pins im Ruhezustand (`skin-data-providers.md` §11 v0.17, „gestoppt“):
+        // Zeiten 00:00:00, `Progress` 0.00%, BitRate 0, SampleRate 000, Mark 0, Lautstärke
+        // 0,8, Playlist `Default`
+        crate::playback::PlaybackState::default().apply(&mut r);
         r
     }
 }
@@ -219,6 +309,9 @@ impl RestState {
             unavailable_object_actions: Vec::new(),
             unavailable_action_prefixes: Vec::new(),
             display: HashMap::new(),
+            sliders: HashMap::new(),
+            steps: HashMap::new(),
+            playlist: None,
         }
     }
 
@@ -260,6 +353,32 @@ impl RestState {
         self.display.insert((key(source), key(pin)), v);
     }
 
+    /// Entfernt den Wert einer Textanzeige (die Quelle liefert dann keinen Wert).
+    pub fn remove_display(&mut self, source: &str, pin: &str) {
+        self.display.remove(&(key(source), key(pin)));
+    }
+
+    /// Hebt [`RestState::set_action_prefix_unavailable`] auf.
+    pub fn remove_action_prefix_unavailable(&mut self, prefix: &str) {
+        let k = key(prefix);
+        self.unavailable_action_prefixes.retain(|p| *p != k);
+    }
+
+    /// Setzt die Position (0…1) eines Schiebereglers an `source.pin`.
+    pub fn set_slider(&mut self, source: &str, pin: &str, position: f64) {
+        self.sliders.insert((key(source), key(pin)), position);
+    }
+
+    /// Setzt den Inhalt der aktiven Playlist.
+    pub fn set_playlist(&mut self, playlist: crate::playback::PlaylistData) {
+        self.playlist = Some(playlist);
+    }
+
+    /// Setzt den Schritt je Mausrad-Raste eines Reglers (Anteil 0…1).
+    pub fn set_slider_step(&mut self, source: &str, step: f64) {
+        self.steps.insert(key(source), step);
+    }
+
     /// Setzt den Wert eines Objekt-Pins (für alle Objekte).
     pub fn set_object_pin(&mut self, pin: &str, v: ExprValue) {
         self.object.insert(key(pin), v);
@@ -267,6 +386,17 @@ impl RestState {
 }
 
 impl PinSource for RestState {
+    fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
+        self.playlist.as_ref()
+    }
+
+    fn slider_step(&self, source: &str, _pin: &str) -> f64 {
+        self.steps
+            .get(&key(source))
+            .copied()
+            .unwrap_or_else(|| default_slider_step(source))
+    }
+
     fn builtin(&self, source: &str, pin: &str) -> Option<ExprValue> {
         let (s, p) = (key(source), key(pin));
         if let Some(v) = self.builtin.get(&(s.clone(), p.clone())) {
@@ -325,6 +455,9 @@ impl PinSource for RestState {
     /// [UNBESTÄTIGT, Rückfrage 125]; Spielposition (nichts geladen) 0.
     fn slider_position(&self, source: &str, pin: &str) -> Option<f64> {
         let (s, p) = (key(source), key(pin));
+        if let Some(v) = self.sliders.get(&(s.clone(), p.clone())) {
+            return Some(*v);
+        }
         if s == "prvequalizer" {
             let band = p
                 .strip_prefix("band")

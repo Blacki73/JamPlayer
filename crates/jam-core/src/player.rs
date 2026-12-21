@@ -13,6 +13,9 @@ pub enum PlayerState {
 }
 
 /// Ereignisse, die die Wiedergabe-Engine an die Oberfläche meldet.
+// `TrackStarted` trägt die Titelinformationen (seit T2 mit mehr Tag-Feldern); Ereignisse sind
+// selten (je Titel bzw. alle 100 ms), die Größe ist unkritisch.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
     /// Der Decoder hat den Titel geöffnet und liest ihn (bis zu einer Pufferlänge, bevor er

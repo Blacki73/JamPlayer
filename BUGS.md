@@ -137,3 +137,115 @@ Vorlage:
 - Status: behoben (Schritt 3p, 2026-12-17), Bildvergleich WMP8/9/11Beta steht aus.
 - Test: `bug006_button_shows_active_playlist_name` (jam-skin-engine/tests/list_controls.rs).
 
+
+## BUG-007: SeekBar ohne Schieber zeigt eine Spalte Fortschritt zu viel
+- Status (Fund): gefunden 2026-12-18, Spec-Team, Bildvergleich Pandemic pausiert (Antwort 131)
+- Komponente(n): crates/jam-skin-engine (`render_slider_or_cover`, Fortschritt ohne `SkinThumb`)
+- Symptom: Pandemic pausiert bei p ≈ 0,058, W 339: JamPlayer zeichnet 20 px Fortschritt,
+  AIMP 19 px.
+- Erwartet: `skin-layout.md` v0.19 §7.16: ohne `SkinThumb` Breite ⌊p · W⌋ (abgeschnitten).
+- Ursache: Das Ende des Fortschritts wurde gerundet (`round`).
+- Lösung (T4): `floor` statt `round` für waagerechte Regler ohne Schieber.
+- Status: behoben (T4, 2026-12-18).
+- Test: `seekbar_progress_truncated` (jam-skin-engine/tests/playlist_t4.rs).
+
+## BUG-008: MS Sans Serif wurde mit der Bitmap-Ersatzschrift gezeichnet
+- Status (Fund): gefunden 2026-12-18, Spec-Team, Testskin JAMTEST-FS (Antwort 134 e 1)
+- Komponente(n): crates/jam-skin-engine (`text::wine_substitute`)
+- Symptom: WMP8-Playlist (Kopf und Zeilen) in anderer Schrift; Kopfangabe `5 / 8:38` gekürzt.
+- Erwartet: `skin-text.md` v0.20 §3: `MS Sans Serif`/`Microsoft Sans Serif` → Liberation Sans.
+- Ursache: Ersatztabelle nach skin-text v0.19 (`ms_sans_serif.ttf`).
+- Lösung (T6): Eintrag entfernt; beide Namen fallen auf Liberation Sans zurück.
+- Status: behoben (T6, 2026-12-21); Bildvergleich WMP8 steht aus.
+- Test: `ms_sans_serif_is_liberation_sans` (jam-skin-engine/tests/playlist_t4.rs).
+
+## BUG-009: Skin-Oberfläche bricht ohne Audiogerät ab
+- Status (Fund): gefunden 2026-12-21, Spec-Team/Koordination, Container ohne Audio (Auftrag T7)
+- Komponente(n): apps/jamplayer (`run_skin`), crates/jam-audio (`Player`)
+- Symptom: `jamplayer --skin S <Dateien>` endet mit Exit 1 („The requested audio device is not
+  available“), kein Fenster; Smoke-Tests unter Xvfb mit Dateien unmöglich.
+- Ursache: Der Fehler von `Player::open_device` wurde an `run_skin` durchgereicht.
+- Lösung (T7): stummer Ausgabeweg `Player::open_silent` (Echtzeittakt, Ausgabe verworfen),
+  Meldung einmal auf stderr (Rückfrage 138).
+- Status: behoben (T7, 2026-12-21).
+- Test: `silent_output_plays_in_real_time` (jam-audio/tests/engine.rs),
+  `smoke_play_pause_stop_next` (jamplayer/tests/gui.rs, `make smoke`/`make test-gui`).
+
+## BUG-010: Fenster öffnet unter Wayland nicht (Protokollfehler bei einseitiger Höchstgröße)
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber, AppImage 0.2.0 unter Wayland mit Fantasy
+  (erster Start aus dem Skin-Ordner)
+- Komponente(n): crates/jam-render (`window.rs`, `App::open`)
+- Symptom: `xdg_toplevel#33: error 2: width and height must be positive or zero`, Programm endet
+  mit „Fehler: Fenster: … Protocol error 2“.
+- Ursache: Ist nur eine Richtung begrenzt (Fantasy: `AllowResizeByWidth=False` am
+  Wurzelcontainer → Breite fest, Höhe frei; ebenso `SizeMaximal` mit einer 0), ging für die
+  freie Richtung `u32::MAX` als `max_inner_size` an winit; im Wayland-Protokoll (`i32`) wird
+  daraus −1 (Mitschnitt: `set_max_size(400, -1)`). Weston 10 lehnt das nicht ab, andere
+  Compositoren schon.
+- Lösung (fix1): reine Funktion `window_limits`: alle Größen an winit in 1 ..= 16384
+  (`MAX_WINDOW_SIDE`, steht für „unbegrenzt“), Mindest- ≤ Höchstgröße, Anfangsgröße dazwischen.
+  Nach dem Öffnen setzt JamPlayer keine Grenzen neu (kein Fall nach Andocken/Formularwechsel).
+- Status: behoben (fix1, 2026-12-21); Lauf unter weston headless ohne negative Größen.
+- Tests: `limits_*` (jam-render window.rs), `one_sided_max_gives_valid_window_limits`
+  (jamplayer skinwin), `wayland_window_opens_without_protocol_error` (`make test-wayland`,
+  prüft den Protokollmitschnitt).
+
+## BUG-011: `--skin NAME` findet Skins im Skin-Ordner nicht
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber
+- Komponente(n): apps/jamplayer (`start::choose_skin`)
+- Symptom: `jamplayer --skin Fantasy.acs5` aus einem anderen Verzeichnis: „No such file or
+  directory“, obwohl die Datei im Skin-Ordner liegt.
+- Ursache: `--skin` wurde nur als Pfad gelesen.
+- Lösung (fix1): `resolve_skin_arg`: vorhandener Pfad direkt; sonst ohne Pfadtrenner Suche im
+  Skin-Ordner (Dateiname, dann ohne Endung, ohne Groß-/Kleinschreibung, .acs5 vor .acs4 vor
+  .acs3); sonst Meldung mit Ordner und vorhandenen Skins (Rückfrage 144).
+- Status: behoben (fix1, 2026-12-21).
+- Test: `skin_arg_searches_skin_dir` (jamplayer start.rs).
+
+## BUG-012: Tippfehler `-skin` wird als Eingabe behandelt, anderer Skin startet
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber
+  (`jamplayer -skin Galantis.acs3 ~/Musik/`)
+- Komponente(n): apps/jamplayer (`parse_args`, `skinwin::run`)
+- Symptom: „✗ -skin: nicht gefunden“, „✗ Galantis.acs3: nicht gefunden“, danach startet der
+  zuletzt benutzte Skin (Fantasy) mit den übrigen Eingaben.
+- Ursache: Nur Argumente mit `--` galten als Optionen; `-skin` und `Galantis.acs3` wurden
+  Eingaben, die Skinwahl fiel ohne `--skin` auf den letzten Skin zurück.
+- Lösung (fix2): Jedes Argument mit `-` am Anfang (außer `-` allein und nach `--`) muss eine
+  bekannte Option sein, sonst „Unbekannte Option „-skin“ – meinten Sie „--skin“?“, Exit 2,
+  nichts startet (Rückfrage 145). Skin-Dateien öffnet `skinwin::open_skin` mit Meldungen
+  „Skin „Datei“ nicht lesbar/nicht ladbar/Hauptformular nicht ladbar: Grund“, ohne Rückfall.
+  Fehlende Eingaben neben gültigen: unverändert Meldung und Start.
+- Status: behoben (fix2, 2026-12-21).
+- Tests: `arg_tests::*` (jamplayer main.rs), `acs3_skins_open_via_skin_arg` (skinwin).
+
+## BUG-013: Fantasy unter Wayland: schwarzer Hintergrund an den Rändern
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber (Testversion 0.2.0, AppImage, Wayland)
+- Komponente(n): crates/jam-render (window, softbuffer), Wayland
+- Symptom: An den Rändern des Fantasy-Fensters erscheint Schwarz, wo der Skin vermutlich
+  durchsichtig ist.
+- Ursache: softbuffer 0.4.8 (neueste Version) legt unter Wayland `wl_shm`-Puffer immer im
+  Format `Xrgb8888` an; Alpha wird ignoriert, durchsichtige Pixel werden schwarz (Mitschnitt:
+  `create_buffer(…, 1)`, Bildschirmfoto unter weston: Ecke schwarz).
+- Lösung (fix3): angepasste Kopie `vendor/softbuffer` (0.4.8, eine Änderung: `Argb8888`),
+  eingebunden über `[patch.crates-io]`; JamPlayer liefert bereits vormultiplizierte Pixel
+  (Rückfrage 147).
+- Status: behoben (fix3, 2026-12-21); unter weston headless: Puffer `argb8888`, durchsichtige
+  Ecke zeigt den Hintergrund (Gegenprobe mit Xrgb8888: schwarz).
+- Test: `wayland_window_opens_without_protocol_error` (`make test-wayland`: Pufferformat im
+  Mitschnitt, Bildschirmfoto über weston-screenshooter).
+
+## BUG-014: Fantasy: Grafikfehler am Lautstärkeregler bei maximaler Lautstärke
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber (Testversion 0.2.0)
+- Komponente(n): crates/jam-skin-engine (Slider/SliderMasked, `skin-layout.md` §7.16)
+- Symptom: Bei Lautstärke 100 % sieht der Regler fehlerhaft aus (Einzelheiten fehlen noch:
+  Bildschirmfoto erbeten).
+- Ursache (beobachtet 2026-12-21): Fantasy `Volume` ist `SliderMasked` mit 102 Einzelbildern; das
+  letzte (101) ist eine Graustufen-Wertekarte. Die Regel ⌊p·(n−1)⌋ aus `skin-layout.md` v0.19 wählt
+  bei p = 1 genau dieses Bild; AIMP zeigt Bild 100. Bildvergleich bei 100 %: 2,97 % statt 0,04 %.
+- Spec: `skin-layout.md` v0.20 §7.16 (Index min(⌊p·(n−1)⌋, n−2), letztes Bild nie gezeichnet),
+  `ui-behaviour.md` v0.3 §2.3 (Klick setzt p = Grauwert/255 der Karte).
+- Lösung (fix3): `slider_masked_frame` = min(⌊p·(n−1)⌋, n−2); Klick und Ziehen setzen
+  p = g/255 aus der Wertekarte (`Form::slider_masked_value_at`), Alpha 0 → Wert bleibt.
+- Status: behoben (fix3, 2026-12-21).
+- Tests: jam-skin-engine/tests/slider_masked.rs (Testfall 4, Belegwerte der Tabelle, Ziehen,
+  Einzelbild-Index).

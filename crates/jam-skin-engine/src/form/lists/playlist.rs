@@ -1,0 +1,664 @@
+//! Playlist mit Einträgen (`skin-list-controls.md` v0.14 §3.6, Testversion T4): Gruppenköpfe,
+//! zweizeilige Einträge, Zustände, Fokusrahmen, Bildlauf und Mausbedienung.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use super::{find_in, Op};
+use crate::form::tabs::ellipsize_with;
+use crate::form::Form;
+use crate::playback::{PlaylistData, TrackData};
+use crate::resources::{ColorRef, ResolvedTexture, TextureRef};
+use crate::template::{self, TextValue};
+use crate::text::{self, HAlign, TextStyle, VAlign};
+use jam_render::Rect;
+use jam_skin_format::image::SkinImage;
+use jam_skin_format::xml::Element;
+
+/// Spalte des Aufklappknopfs links (Antwort 137 a).
+const LEFT_BUTTON_COLUMN: i32 = 10;
+
+/// Vorlage Zeile 1 (`[Playlist.Manager] FormatMainLine`, frisches Profil).
+pub const FORMAT_MAIN_LINE: &str = "%IF(%Artist,%Artist - %Title,%Title)";
+/// Vorlage Zeile 2 (`FormatSecondLine`).
+pub const FORMAT_SECOND_LINE: &str = "%FileFormat :: %SampleRate, %BitRate, %FileSize";
+/// Vorlage der Gruppierung (`GroupFormatLine`).
+pub const GROUP_FORMAT_LINE: &str = "%FileDir";
+
+/// Kürzungszeichen (`skin-text.md`: „…“).
+const ELLIPSIS: &str = "\u{2026}";
+
+/// Bedienzustand einer Playlist: Auswahl, Fokus, Bildlauf. Gilt für einen Inhalt (Kennung
+/// `sig`); ändert sich der Inhalt, beginnt er neu wie nach dem Laden.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlaylistUi {
+    sig: u64,
+    /// Ausgewählte Einträge.
+    pub selected: Vec<bool>,
+    /// Fokussierter Eintrag.
+    pub focus: Option<usize>,
+    /// Bildlauf in Pixeln (0 = oben).
+    pub scroll: i32,
+}
+
+/// Art einer Zeile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlRowKind {
+    /// Gruppenkopf (Index der Gruppe)
+    Header(usize),
+    /// Eintrag (Index in der Playlist)
+    Item(usize),
+}
+
+/// Eine Zeile der Playlist (absolute Lage, ohne Beschnitt).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlRow {
+    /// Art
+    pub kind: PlRowKind,
+    /// Oberkante (absolut, nach Bildlauf)
+    pub y: i32,
+    /// Höhe
+    pub h: i32,
+}
+
+/// Maße einer Playlist (§3.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlMetrics {
+    /// Höhe des Gruppenkopfs.
+    pub header_h: i32,
+    /// Höhe eines Eintrags.
+    pub item_h: i32,
+    /// Zeilenhöhen h1, h2 (Schrift) und Höhe der Textzeilen max(h1, Schalter), max(h2, Marke).
+    pub h1: i32,
+    /// h2
+    pub h2: i32,
+    /// max(h1, Schalter)
+    pub line1_h: i32,
+    /// max(h2, Bewertungsbild)
+    pub line2_h: i32,
+    /// x des Schalters (relativ)
+    pub switch_x: i32,
+    /// rechter Inhaltsrand R (relativ)
+    pub right: i32,
+}
+
+/// Gruppenname: letzter Bestandteil des Ordners (§3.6 [UNBESTÄTIGT]).
+fn group_name(t: &TrackData) -> String {
+    let dir = template::render(GROUP_FORMAT_LINE, &TextValue::FileInfo(Box::new(t.clone())));
+    dir.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Gruppen aus aufeinanderfolgenden Einträgen mit gleichem `GroupFormatLine`-Wert
+/// [UNBESTÄTIGT, Rückfrage 132]: (Name, Einträge).
+pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut last_key: Option<String> = None;
+    for (k, t) in data.entries.iter().enumerate() {
+        let key = template::render(GROUP_FORMAT_LINE, &TextValue::FileInfo(Box::new(t.clone())));
+        if last_key.as_ref() != Some(&key) {
+            out.push((group_name(t), Vec::new()));
+            last_key = Some(key);
+        }
+        if let Some(g) = out.last_mut() {
+            g.1.push(k);
+        }
+    }
+    out
+}
+
+fn signature(data: &PlaylistData) -> u64 {
+    let mut h = DefaultHasher::new();
+    for t in &data.entries {
+        t.path.hash(&mut h);
+    }
+    data.entries.len().hash(&mut h);
+    h.finish()
+}
+
+/// Zustandsnamen für `ItemBackgroundColors`/`ItemLine…Fonts`, vom genauesten zum
+/// allgemeinsten (§3.6; Rückgriff [UNBESTÄTIGT, Rückfrage 132]).
+pub fn state_names(playing: bool, selected: bool, focused: bool, odd: bool) -> Vec<String> {
+    let base = if playing { "Playing" } else { "" };
+    let mut out: Vec<String> = Vec::new();
+    for (s, f) in [(true, true), (true, false), (false, true), (false, false)] {
+        if (s && !selected) || (f && !focused) {
+            continue;
+        }
+        let name = format!(
+            "{base}{}{}",
+            if s { "Selected" } else { "" },
+            if f { "Focused" } else { "" }
+        );
+        if name.is_empty() {
+            if odd {
+                out.push("Normal2".into());
+            }
+            out.push("Normal".into());
+        } else {
+            out.push(name);
+        }
+    }
+    if !out.iter().any(|n| n == "Normal") {
+        out.push("Normal".into());
+    }
+    out.dedup();
+    out
+}
+
+impl Form {
+    /// Eigenschaft der Playlist: unter `Resources`, sonst wie bei den anderen Listen.
+    fn pl_prop(&self, i: usize, name: &str) -> Option<&Element> {
+        self.resources_prop(i, name).or_else(|| self.lprop(i, name))
+    }
+
+    /// Bild einer Playlist-Eigenschaft mit Größe von Einzelbild 0; leere Bilder → `None`.
+    fn pl_img(&self, i: usize, name: &str) -> Option<(ResolvedTexture, &SkinImage, i32, i32)> {
+        let t = TextureRef::parse(self.pl_prop(i, name)?);
+        if !t.is_set() {
+            return None;
+        }
+        let t = self.resources.resolve_texture(&t)?;
+        let img = self.image_named(&t.image)?;
+        let f = img.frame_rect(0)?;
+        (f.width > 0 && f.height > 0).then_some((t, img, f.width as i32, f.height as i32))
+    }
+
+    fn pl_size(&self, i: usize, name: &str) -> Option<(i32, i32)> {
+        self.pl_img(i, name).map(|(_, _, w, h)| (w, h))
+    }
+
+    /// Schrift `group` (z. B. `ItemLine1Fonts`) im ersten vorhandenen Zustand aus `states`.
+    fn pl_style(&self, i: usize, group: &str, states: &[String], h: HAlign) -> TextStyle {
+        let el = self.pl_prop(i, group).and_then(|g| {
+            states
+                .iter()
+                .find_map(|s| find_in(&g.children, s))
+                .or_else(|| find_in(&g.children, "Normal"))
+        });
+        let f = el
+            .map(|e| self.resources.resolve_list_font(e))
+            .unwrap_or_default();
+        self.make_style(&f, h, VAlign::Center)
+    }
+
+    /// Farbe aus `ItemBackgroundColors` im ersten vorhandenen Zustand.
+    fn pl_state_color(&self, i: usize, states: &[String]) -> Option<u32> {
+        let g = self.pl_prop(i, "ItemBackgroundColors")?;
+        let el = states.iter().find_map(|s| find_in(&g.children, s))?;
+        let c = ColorRef::parse_property(el, &mut Vec::new())?;
+        self.resources.resolve_color(&c)
+    }
+
+    fn line_h(&self, style: &TextStyle) -> i32 {
+        text::line_height(&self.fonts, style).unwrap_or(0)
+    }
+
+    /// Ist `i` die Liste `Playlist`?
+    pub(in crate::form) fn is_playlist(&self, i: usize) -> bool {
+        self.nodes[i]
+            .link
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("Playlist"))
+    }
+
+    /// Maße nach §3.6.
+    pub fn playlist_metrics(&self, i: usize) -> PlMetrics {
+        let normal = ["Normal".to_owned()];
+        let hh = self.line_h(&self.pl_style(i, "HeaderFonts", &normal, HAlign::Left));
+        let h1 = self.line_h(&self.pl_style(i, "ItemLine1Fonts", &normal, HAlign::Left));
+        let h2 = self.line_h(&self.pl_style(i, "ItemLine2Fonts", &normal, HAlign::Left));
+        let hsw = self.pl_size(i, "HeaderSwitches").map_or(0, |s| s.1);
+        let sw = self.pl_size(i, "ItemSwitches").map_or(0, |s| s.1);
+        let marks = self.pl_size(i, "ItemMarks").map_or(0, |s| s.1);
+        let (bw, right_btn) = self.pl_button(i);
+        let w = self.nodes[i].rect.w;
+        let line1_h = h1.max(sw);
+        let line2_h = h2.max(marks);
+        PlMetrics {
+            header_h: hh.max(hsw) + 13,
+            item_h: line1_h + line2_h + 5,
+            h1,
+            h2,
+            line1_h,
+            line2_h,
+            // Antwort 137 (a): Knopf links waagerecht mittig in einer Spalte der Breite 10 ab
+            // x 6, Schalter direkt nach dem Knopf (Fantasy Knopf 8 bei 7 → Schalter 15, WMP8
+            // Knopf 10 bei 6 → 16) [UNBESTÄTIGT]
+            switch_x: 6 + if right_btn || bw == 0 {
+                0
+            } else {
+                (LEFT_BUTTON_COLUMN - bw).max(0) / 2 + bw
+            },
+            right: w - 6 - if right_btn { bw } else { 0 },
+        }
+    }
+
+    /// Breite des Aufklappknopfs und ob er rechts steht (`ebpRight`).
+    fn pl_button(&self, i: usize) -> (i32, bool) {
+        let right = self
+            .pl_prop(i, "HeaderExpandButtonPosition")
+            .and_then(|p| p.get_attr("value"))
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("ebpRight"));
+        let w = self.pl_size(i, "HeaderExpandButtons").map_or(0, |s| s.0);
+        (w, right)
+    }
+
+    /// Bedienzustand (gespeichert oder wie nach dem Laden: aktueller Titel ausgewählt und
+    /// fokussiert, oben).
+    pub fn playlist_ui(&self, i: usize) -> PlaylistUi {
+        let Some(data) = self.pin_source.playlist() else {
+            return PlaylistUi::default();
+        };
+        let sig = signature(data);
+        if let Some(u) = self.playlist_ui.get(&i).filter(|u| u.sig == sig) {
+            return u.clone();
+        }
+        let mut selected = vec![false; data.entries.len()];
+        if let Some(c) = data.current.filter(|&c| c < selected.len()) {
+            selected[c] = true;
+        }
+        PlaylistUi {
+            sig,
+            selected,
+            focus: data.current.filter(|&c| c < data.entries.len()),
+            scroll: 0,
+        }
+    }
+
+    /// Zeilen in Reihenfolge (absolut, nach Bildlauf) und Inhaltshöhe.
+    pub fn playlist_rows(&self, i: usize) -> (Vec<PlRow>, i32) {
+        let Some(data) = self.pin_source.playlist() else {
+            return (Vec::new(), 0);
+        };
+        let m = self.playlist_metrics(i);
+        let ui = self.playlist_ui(i);
+        let r = self.nodes[i].rect;
+        let mut rows = Vec::new();
+        let mut y = 0;
+        for (g, (_, entries)) in playlist_groups(data).into_iter().enumerate() {
+            rows.push(PlRow {
+                kind: PlRowKind::Header(g),
+                y: r.y + y - ui.scroll,
+                h: m.header_h,
+            });
+            y += m.header_h;
+            for k in entries {
+                rows.push(PlRow {
+                    kind: PlRowKind::Item(k),
+                    y: r.y + y - ui.scroll,
+                    h: m.item_h,
+                });
+                y += m.item_h;
+            }
+        }
+        (rows, y)
+    }
+
+    /// `Playlist.Viewport`: 1, wenn der Inhalt höher als die Liste ist (Bildlauf nötig), sonst
+    /// 0 (`skin-data-providers.md` §10 v0.14) [UNBESTÄTIGT: Bedeutung bei Bildlauf].
+    pub fn playlist_viewport(&self, i: usize) -> i64 {
+        let (_, content) = self.playlist_rows(i);
+        i64::from(content > self.nodes[i].rect.h)
+    }
+
+    /// Schieber einer Bildlaufleiste für die Playlist `i` in einer Bahn der Länge `track`:
+    /// (Anfang, Länge) oder `None`, wenn nichts zu blättern ist.
+    pub fn playlist_thumb(&self, i: usize, track: i32, min_len: i32) -> Option<(i32, i32)> {
+        let (_, content) = self.playlist_rows(i);
+        let view = self.nodes[i].rect.h;
+        if content <= view || track <= 0 {
+            return None;
+        }
+        let len = ((i64::from(track) * i64::from(view)) / i64::from(content)) as i32;
+        let len = len.max(min_len).min(track);
+        let scroll = self.playlist_ui(i).scroll;
+        let pos = (i64::from(track - len) * i64::from(scroll) / i64::from(content - view)) as i32;
+        Some((pos, len))
+    }
+
+    /// Zeichenschritte der Einträge (§3.6), nach dem Hintergrund (§3.5).
+    pub(super) fn playlist_entry_ops(&self, i: usize, ops: &mut Vec<Op>) {
+        let Some(data) = self.pin_source.playlist() else {
+            return;
+        };
+        if data.entries.is_empty() {
+            return;
+        }
+        let r = self.nodes[i].rect;
+        let m = self.playlist_metrics(i);
+        let ui = self.playlist_ui(i);
+        let groups = playlist_groups(data);
+        let (rows, _) = self.playlist_rows(i);
+        let (bw, right_btn) = self.pl_button(i);
+        let x0 = r.x;
+        let numw_text = format!("{}.", data.entries.len());
+        for row in rows {
+            if row.y >= r.bottom() || row.y + row.h <= r.y {
+                continue;
+            }
+            match row.kind {
+                PlRowKind::Header(g) => {
+                    let (name, entries) = &groups[g];
+                    let style = self.pl_style(i, "HeaderFonts", &["Normal".into()], HAlign::Left);
+                    // Hintergrund des Kopfs oder Linie in der Kopfschriftfarbe. Antwort 134
+                    // (e 2): Kopf der Gruppe mit dem aktuellen Titel zeigt Einzelbild 1
+                    // (WMP8: weiße Linie), andere Einzelbild 0 [UNBESTÄTIGT]
+                    if let Some((t, ..)) = self.pl_img(i, "HeaderBackground") {
+                        let current = data.current.is_some_and(|c| entries.contains(&c));
+                        let frame = u32::from(current);
+                        ops.push(Op::Image(t, frame, Rect::new(x0, row.y, r.w, row.h), r));
+                    } else if r.w > 8 {
+                        ops.push(Op::Fill(
+                            Rect::new(x0 + 4, row.y + row.h - 2, r.w - 8, 1),
+                            style.color,
+                            r,
+                        ));
+                    }
+                    if let Some((t, _, w, h)) = self.pl_img(i, "HeaderExpandButtons") {
+                        let bx = if right_btn {
+                            r.w - 6 - w
+                        } else {
+                            6 + (LEFT_BUTTON_COLUMN - w).max(0) / 2
+                        };
+                        ops.push(Op::Image(t, 1, Rect::new(x0 + bx, row.y + 7, w, h), r));
+                    }
+                    let mut tx = m.switch_x;
+                    if let Some((t, _, w, h)) = self.pl_img(i, "HeaderSwitches") {
+                        ops.push(Op::Image(
+                            t,
+                            1,
+                            Rect::new(x0 + m.switch_x, row.y + 7, w, h),
+                            r,
+                        ));
+                        tx += w;
+                    }
+                    // Antwort 134 (Pandemic: Name ab 25 bei Schalter 6…21): 3 px nach dem Schalter
+                    tx += 3;
+                    // Antwort 134 (b): Text senkrecht mittig im Kasten der Schalter (y 7, Höhe
+                    // max(h, Schalter) = Kopfhöhe − 13) [UNBESTÄTIGT]
+                    let bx = Rect::new(0, row.y + 7, 0, (row.h - 13).max(0));
+                    let total: u64 = entries.iter().map(|&k| data.entries[k].duration_ms).sum();
+                    let info = format!("{} / {}", entries.len(), template::short_duration(total));
+                    // Angabe rechts, nur auf die Liste beschnitten (Antworten 132 (4), 134 (b),
+                    // 137 (b)): letztes deckendes Pixel bei Knopf-x − 4 (Knopf rechts), sonst
+                    // bei Breite − 14 [UNBESTÄTIGT]
+                    let info_end = if right_btn && bw > 0 {
+                        m.right - 4
+                    } else {
+                        r.w - 14
+                    };
+                    let info_x = self.push_text_ink_right(ops, &info, &style, x0 + info_end, bx, r);
+                    let name_w = (info_x - x0 - 6 - tx).max(0);
+                    let name = self.fit(&style, name, name_w);
+                    self.push_text(
+                        ops,
+                        &name,
+                        &style,
+                        Rect::new(x0 + tx, bx.y, name_w, bx.h),
+                        r,
+                    );
+                }
+                PlRowKind::Item(k) => {
+                    let t = &data.entries[k];
+                    let playing = data.current == Some(k);
+                    let selected = ui.selected.get(k).copied().unwrap_or(false);
+                    let focused = ui.focus == Some(k);
+                    let odd = k % 2 == 1;
+                    let states = state_names(playing, selected, focused, odd);
+                    let area = Rect::new(x0 + 4, row.y, (r.w - 8).max(0), row.h);
+                    if let Some(c) = self.pl_state_color(i, &states) {
+                        ops.push(Op::Fill(area, c, r));
+                    }
+                    if focused {
+                        if let Some(c) = self.pl_color_prop(i, "FocusRectColor") {
+                            dotted_rect(ops, area, c, r);
+                        }
+                    }
+                    let y1 = row.y + 3;
+                    let y2 = y1 + m.line1_h;
+                    // Antwort 132 (2): Text senkrecht mittig in der Zeile, 1 px höher als
+                    // einfach abgerundet: ⌊(Zeilenhöhe − h − 1) / 2⌋ [UNBESTÄTIGT, Rückfrage 134]
+                    let t1 = Rect::new(0, y1 + text_offset(m.line1_h, m.h1), 0, m.h1);
+                    let t2 = Rect::new(0, y2 + text_offset(m.line2_h, m.h2), 0, m.h2);
+                    let mut nx = m.switch_x;
+                    if let Some((tex, _, w, h)) = self.pl_img(i, "ItemSwitches") {
+                        let sy = y1 + (m.line1_h - h) / 2;
+                        ops.push(Op::Image(tex, 1, Rect::new(x0 + m.switch_x, sy, w, h), r));
+                        nx += w;
+                    }
+                    // Antwort 134 (a): Pandemic (Schalter 16 breit bei 6) Nummer ab 25,
+                    // Text ab 40 → Spalte beginnt 1 px nach dem Schalter
+                    nx += 1;
+                    let s1 = self.pl_style(i, "ItemLine1Fonts", &states, HAlign::Left);
+                    let s2 = self.pl_style(i, "ItemLine2Fonts", &states, HAlign::Left);
+                    // Antwort 132 (1): Nummernspalte ab nx, Breite = Vorschub von „N.“ der
+                    // höchsten Nummer; Text 7 px danach; Nummer rechtsbündig (Vorschub) bis
+                    // Text − 5 [UNBESTÄTIGT]
+                    let num = format!("{}.", k + 1);
+                    let col_w = self.advance(&s1, &numw_text);
+                    let tx = nx + col_w + 7;
+                    let num_x = tx - 5 - self.advance(&s1, &num);
+                    let line = |x: i32, w: i32, t: Rect| Rect::new(x0 + x, t.y, w.max(0), t.h);
+                    self.push_text(ops, &num, &s1, line(num_x, tx - num_x, t1), r);
+                    // Antwort 132 (3): Dauer, letztes deckendes Pixel bei R − 7
+                    let dur = template::short_duration(t.duration_ms);
+                    let dur_x = self.push_text_ink_right(ops, &dur, &s1, x0 + m.right - 7, t1, r);
+                    let info = TextValue::FileInfo(Box::new(t.clone()));
+                    let main_w = (dur_x - x0 - 6 - tx).max(0);
+                    let main = self.fit(&s1, &template::render(FORMAT_MAIN_LINE, &info), main_w);
+                    self.push_text(ops, &main, &s1, line(tx, main_w, t1), r);
+                    // Bewertungsbilder: fünfmal Einzelbild 0, das letzte endet bei R
+                    let mut marks_x = m.right;
+                    if let Some((tex, _, w, h)) = self.pl_img(i, "ItemMarks") {
+                        let my = y2 + (m.line2_h - h) / 2;
+                        marks_x = m.right - 5 * w;
+                        for j in 0..5 {
+                            ops.push(Op::Image(
+                                tex.clone(),
+                                0,
+                                Rect::new(x0 + marks_x + j * w, my, w, h),
+                                r,
+                            ));
+                        }
+                    }
+                    let second_w = (marks_x - 6 - tx).max(0);
+                    let second =
+                        self.fit(&s2, &template::render(FORMAT_SECOND_LINE, &info), second_w);
+                    self.push_text(ops, &second, &s2, line(tx, second_w, t2), r);
+                }
+            }
+        }
+        let _ = bw;
+    }
+
+    fn pl_color_prop(&self, i: usize, name: &str) -> Option<u32> {
+        let c = ColorRef::parse_property(self.pl_prop(i, name)?, &mut Vec::new())?;
+        self.resources.resolve_color(&c)
+    }
+
+    /// Text auf `width` kürzen (mit „…“).
+    fn fit(&self, style: &TextStyle, s: &str, width: i32) -> String {
+        ellipsize_with(s, width, ELLIPSIS, &|t| {
+            text::measure(&self.fonts, style, t)
+        })
+    }
+
+    fn push_text(&self, ops: &mut Vec<Op>, s: &str, style: &TextStyle, rect: Rect, clip: Rect) {
+        self.push_text_clipped(ops, s, style, rect, rect.intersect(&clip));
+    }
+
+    /// Text in `rect` gesetzt, beschnitten nur auf `clip`.
+    fn push_text_clipped(
+        &self,
+        ops: &mut Vec<Op>,
+        s: &str,
+        style: &TextStyle,
+        rect: Rect,
+        clip: Rect,
+    ) {
+        if let Some(l) = text::layout_text_in(&self.fonts, style, s, rect, clip, clip) {
+            ops.push(Op::Text(s.to_owned(), l, clip));
+        }
+    }
+
+    /// Vorschub von `s` in Pixeln.
+    fn advance(&self, style: &TextStyle, s: &str) -> i32 {
+        let wide = Rect::new(0, 0, 10_000, 1_000);
+        text::layout_text_in(&self.fonts, style, s, wide, wide, wide).map_or(0, |l| l.advance)
+    }
+
+    /// Text linksbündig so gesetzt, dass sein letztes deckendes Pixel in Spalte `last` liegt
+    /// (Zeile `t`: y und Höhe). Liefert die erste Spalte des Satzes (Stift).
+    fn push_text_ink_right(
+        &self,
+        ops: &mut Vec<Op>,
+        s: &str,
+        style: &TextStyle,
+        last: i32,
+        t: Rect,
+        clip: Rect,
+    ) -> i32 {
+        let mut st = style.clone();
+        st.halign = HAlign::Left;
+        let wide = Rect::new(0, 0, 10_000, 1_000);
+        let Some(probe) = text::layout_text_in(&self.fonts, &st, s, wide, wide, wide) else {
+            return last;
+        };
+        let right = ink_right(&probe.mask).unwrap_or(probe.pen + probe.measure - 1);
+        let x = last - (right - probe.pen);
+        let rect = Rect::new(x, t.y, (last + 1 - x).max(probe.measure), t.h);
+        self.push_text_clipped(ops, s, &st, rect, clip);
+        x
+    }
+
+    /// Eintrag unter (`x`, `y`), falls dort einer liegt.
+    pub fn playlist_entry_at(&self, i: usize, x: i32, y: i32) -> Option<usize> {
+        let r = self.nodes[i].rect;
+        if !r.contains(x, y) {
+            return None;
+        }
+        self.playlist_rows(i)
+            .0
+            .into_iter()
+            .find(|row| y >= row.y && y < row.y + row.h)
+            .and_then(|row| match row.kind {
+                PlRowKind::Item(k) => Some(k),
+                PlRowKind::Header(_) => None,
+            })
+    }
+
+    /// Klick: Eintrag unter der Maus auswählen und fokussieren (Auswahl nur dieses Eintrags)
+    /// [UNBESTÄTIGT, Rückfrage 132]. Liefert, ob sich etwas geändert hat.
+    pub(in crate::form) fn playlist_click(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some(k) = self.playlist_entry_at(i, x, y) else {
+            return false;
+        };
+        let mut ui = self.playlist_ui(i);
+        let before = ui.clone();
+        ui.selected.iter_mut().for_each(|s| *s = false);
+        if let Some(s) = ui.selected.get_mut(k) {
+            *s = true;
+        }
+        ui.focus = Some(k);
+        let changed = ui != before;
+        self.playlist_ui.insert(i, ui);
+        changed
+    }
+
+    /// Doppelklick: Eintrag abspielen (über die Aktions-Schnittstelle).
+    pub(in crate::form) fn playlist_double_click(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some(k) = self.playlist_entry_at(i, x, y) else {
+            return false;
+        };
+        self.playlist_click(i, x, y);
+        let done = self.actions.as_ref().is_some_and(|a| a.play_entry(k));
+        self.scripts_log(format!(
+            "Playlist: Eintrag {} abspielen{}",
+            k + 1,
+            if done { "" } else { " (nicht ausgeführt)" }
+        ));
+        true
+    }
+
+    /// Mausrad: um je 3 Einträge blättern (positiv = nach oben) [UNBESTÄTIGT, Rückfrage 132].
+    pub(in crate::form) fn playlist_scroll(&mut self, i: usize, notches: f64) -> bool {
+        let (_, content) = self.playlist_rows(i);
+        let view = self.nodes[i].rect.h;
+        let max = (content - view).max(0);
+        let step = self.playlist_metrics(i).item_h * 3;
+        let mut ui = self.playlist_ui(i);
+        let to = (f64::from(ui.scroll) - notches * f64::from(step)).round() as i32;
+        let to = to.clamp(0, max);
+        if to == ui.scroll {
+            return false;
+        }
+        ui.scroll = to;
+        self.playlist_ui.insert(i, ui);
+        true
+    }
+}
+
+/// Senkrechter Versatz des Textes (Höhe `h`) in einer Zeile der Höhe `line_h`
+/// (Antwort 132 (2), Messwerte Pandemic/Fantasy).
+pub fn text_offset(line_h: i32, h: i32) -> i32 {
+    (line_h - h - 1).div_euclid(2)
+}
+
+/// Letzte Spalte mit deckender Abdeckung (≥ 0,5) einer Maske.
+fn ink_right(m: &text::Mask) -> Option<i32> {
+    let w = m.rect.w.max(0) as usize;
+    if w == 0 {
+        return None;
+    }
+    (0..w)
+        .rev()
+        .find(|&x| m.cov.iter().skip(x).step_by(w).any(|&c| c >= 0.5))
+        .map(|x| m.rect.x + x as i32)
+}
+
+/// Gepunkteter Rahmen (1 px, jedes zweite Pixel) um `r` (Fokusrahmen, §3.6).
+fn dotted_rect(ops: &mut Vec<Op>, r: Rect, c: u32, clip: Rect) {
+    if r.w <= 0 || r.h <= 0 {
+        return;
+    }
+    let mut dot = |x: i32, y: i32| ops.push(Op::Fill(Rect::new(x, y, 1, 1), c, clip));
+    for x in (r.x..r.right()).step_by(2) {
+        dot(x, r.y);
+        dot(x, r.bottom() - 1);
+    }
+    for y in (r.y..r.bottom()).step_by(2) {
+        dot(r.x, y);
+        dot(r.right() - 1, y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_fallbacks() {
+        assert_eq!(
+            state_names(true, true, true, false),
+            [
+                "PlayingSelectedFocused",
+                "PlayingSelected",
+                "PlayingFocused",
+                "Playing",
+                "Normal"
+            ]
+        );
+        assert_eq!(
+            state_names(false, false, false, true),
+            ["Normal2", "Normal"]
+        );
+        assert_eq!(
+            state_names(false, true, false, false),
+            ["Selected", "Normal"]
+        );
+    }
+}

@@ -3,7 +3,7 @@
 **Zweck:** Vorlagen, mit denen Text-Ausgänge formatiert werden: das Attribut `TextFormat` an
 Bindings, Vorlagen-Eigenschaften von Elementen und die BB-Codes in Textfeldern.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.2 (v0.2: Makroliste aus AIMP, §3)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.4 (v0.4: Makroname = ganzer Name, §3; v0.3: Kurzformen und Werteformate beobachtet, unbekannte Makros, §3; v0.2: Makroliste aus AIMP, §3)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, gelesen am 2026-12-12 in der Referenzumgebung (öffentliche
@@ -143,15 +143,43 @@ Ergänzungen zu §2:
 
 Beim Sortieren kehrt `%!` vor einem Makro die Reihenfolge um.
 
-**Kurzformen in Skins:**
-- In der Stichprobe stehen außerdem `%A`, `%T`, `%R`, `%Y`, `%v` und `%UserTemplate1`. Die
-  Oberfläche nennt sie nicht.
-- `%A`, `%T` und `%Y` entsprechen vermutlich `%Artist`, `%Title` und `%Year`
-  [UNBESTÄTIGT, naheliegend].
-- `%R` wird in den Daten an `;` getrennt wie ein mehrwertiges Feld, etwa das Genre
-  [UNBESTÄTIGT].
-- Regel für den Leser: Der **längste** bekannte Makroname gewinnt, z. B. `%Rating` vor `%R`.
-  Das ist [UNBESTÄTIGT].
+**Kurzformen und Werte (v0.3, beobachtet; ersetzt die Vermutungen aus v0.2):**
+Testskin `JAMTEST-TM` (Pandemic mit 62 `TextDisplay`-Elementen, je Vorlage `X=[%X]`, gebunden an
+`prvPlayingFileInfo.FileInfo`), AIMP pausiert bei 0:05 im Titel `01 Morning Light.wav` aus den
+eigenen Testdateien (44,1 kHz, 16 Bit, Stereo, 95 s, 16 758 158 Bytes, RIFF-INFO-Tags: Titel
+„Morning Light“, Interpret „Jam Test Band“, Album „First Album“, Titelnummer 1, Jahr 2026,
+Genre „Test“).
+
+| Makro | Wert im Beispiel | Regel |
+|---|---|---|
+| `%A`, `%Album` | `First Album` | Album |
+| `%R`, `%Artist` | `Jam Test Band` | Interpret (v0.2-Vermutung `%A` = Interpret ist **falsch**) |
+| `%T`, `%Title` | `Morning Light` | Titel |
+| `%Y`, `%Year` | `2026` | Jahr |
+| `%G`, `%Genre` | `Test` | Genre |
+| `%B`, `%Bitrate`, `%BitRate` | `1411 kbps` | Bitrate in kbit/s, ganzzahlig, + ` kbps` (1 411,2 → 1411; Rundung [UNBESTÄTIGT]) |
+| `%H`, `%SampleRate` | `44 kHz` | Abtastrate in kHz, ganzzahlig, + ` kHz` (44 100 → 44; abgeschnitten oder gerundet [UNBESTÄTIGT]) |
+| `%C`, `%Channels` | `Stereo` | 2 → `Stereo`, 1 → `Mono` [UNBESTÄTIGT], andere [UNBESTÄTIGT] |
+| `%S`, `%FileSize` | `15.98 MB` | Bytes / 1 048 576, zwei Nachkommastellen, Punkt, + ` MB`; kleinere Einheiten [UNBESTÄTIGT]. Weitere Belege aus der Playlist: 22 050 156 → `21.03 MB`, 8 290 954 → `7.91 MB`, Summe → `87.14 MB` (gerundet) |
+| `%L`, `%Duration` | `1:35` | Dauer m:ss; ab 1 h h:mm:ss [UNBESTÄTIGT] |
+| `%E`, `%FileFormat` | `WAV` | Formatname, hier = Dateiendung in Großbuchstaben [UNBESTÄTIGT für andere Formate] |
+| `%F`, `%FileName` | `01 Morning Light` | Dateiname ohne Endung |
+| `%D`, `%FileDir` | `Z:\ref\own\audio` | Ordner ohne abschließenden Trenner; JamPlayer: Linux-Pfad mit `/` |
+| `%BitDepth` | `16 bit` | Bittiefe + ` bit` |
+| `%TrackNumber` | `1` | Titelnummer ohne führende Null |
+| `%Index` | `01` | Position, zweistellig mit führender Null (Regel für > 99 [UNBESTÄTIGT]) |
+| `%PlayCount`, `%Rating` | `-` | ohne Bibliotheksdaten `-` |
+| `%M`, `%AlbumArtist`, `%Comment`, `%Total` | leer | bekannt, hier ohne Wert |
+| `%I %J %K %N %O %P %Q %U %V %W %X %Z`, `%Codec`, `%FileExt`, `%FilePath`, `%v` | – | **unbekannt** |
+
+- **Unbekanntes Makro:** Die Ausgabe endet an dieser Stelle; der Rest der Vorlage entfällt
+  (`I=[%I]` → `I=[`). Das gilt auch für `%v` in Vorlagen an `FileInfo`.
+- **Ohne laufende Datei** (gestoppt): Ein an `prvPlayingFileInfo.FileInfo` gebundenes Element
+  zeigt **nichts**, auch nicht den festen Text der Vorlage (beobachtet, `PL-TM`).
+- **Makroname (v0.4):** Der Name reicht nach `%` bis zum ersten Zeichen, das weder Buchstabe noch
+  Ziffer ist; verglichen wird ohne Groß-/Kleinschreibung. Nur der ganze Name zählt, kein Präfix:
+  `%Rating` ergab `-` (nicht Interpret + `ating`), `%Codec` und `%FileExt` sind unbekannt (nicht
+  `%C` + `odec`). Beobachtet, Antwort 129.
 
 ## 4. Zeitmakro `%time(Teile;Trenner;Schalter)`
 Gilt nur für zeitbasierte Dienste, etwa Wiedergabeposition und Systemzeit. Ohne Vorlage ist die

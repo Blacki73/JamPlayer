@@ -19,15 +19,25 @@ use crate::text::{
 };
 use crate::EngineError;
 
+mod displays;
+mod input;
 mod lists;
+mod runtime;
 mod script_config;
 mod script_host;
 mod tabs;
 
-pub use lists::ML_COLUMNS;
+pub use lists::{
+    playlist_groups, playlist_text_offset, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi,
+    FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
+};
 
 pub use tabs::TabItem;
 
+pub use displays::{
+    digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
+};
+pub use input::{HitTarget, MouseLook, PointerResponse};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
 
@@ -210,6 +220,11 @@ pub struct Node {
     /// Verfügbar (`skin-layout.md` §7.10): `false`, wenn ein Binding auf `Accessibility` 0
     /// liefert oder die über `Action` gebundene Aktion nicht verfügbar ist.
     pub available: bool,
+    /// Mauszustand für die Einzelbilder eines Knopfs (`ui-behaviour.md` §2.2).
+    pub mouse: MouseLook,
+    /// Wert eines Schiebereglers während des Ziehens (`ui-behaviour.md` §2.3); hat Vorrang
+    /// vor dem Wert der Quelle.
+    pub drag_value: Option<f64>,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
     /// Teilerspur eines `LayoutSplitView` (`skin-layout.md` v0.16 §7.14), Stand des letzten
@@ -278,6 +293,14 @@ pub struct Form {
     last_root: Option<Rect>,
     /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
     actions: Option<Arc<dyn ActionHandler>>,
+    /// Maus-Eingabe (`ui-behaviour.md`, Testversion T3).
+    input: input::InputState,
+    /// Zeit seit Titelbeginn für die Laufschrift (`skin-displays.md` §4.3); `None` = Ruhelage.
+    running_ms: Option<u64>,
+    /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
+    playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
+    runtime: runtime::Runtime,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -426,6 +449,10 @@ impl Form {
             undocked: Vec::new(),
             last_root: None,
             actions: None,
+            input: Default::default(),
+            running_ms: None,
+            playlist_ui: HashMap::new(),
+            runtime: Default::default(),
         };
         let layout = doc
             .roots
@@ -789,7 +816,11 @@ impl Form {
 
     /// Ersetzt die eingebauten Quellen (Vorgabe: [`RestState`]) und wertet die Bindings neu
     /// aus.
+    /// Gilt auch für eingebettete Formulare (Testversion T2).
     pub fn set_pin_source(&mut self, source: Arc<dyn PinSource>) {
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_pin_source(source.clone());
+        }
         self.pin_source = source;
         self.refresh_bindings();
     }
@@ -979,6 +1010,23 @@ impl Form {
         {
             return Some(ExprValue::Text(String::new()));
         }
+        // `AnimationFrameIndex` eines Animators (§2.2, T6)
+        if pin.eq_ignore_ascii_case("AnimationFrameIndex") {
+            if let Some(k) = self.local_index(source).filter(|&k| {
+                self.nodes[k].kind == NodeKind::Control
+                    && self.nodes[k].class.eq_ignore_ascii_case("Animator")
+            }) {
+                return Some(ExprValue::Int(i64::from(self.animator_frame(k))));
+            }
+        }
+        // `Playlist.Viewport` aus Inhalts- und Listenhöhe (T4)
+        if pin.eq_ignore_ascii_case("Viewport") {
+            if let Some(k) = self.local_index(source).filter(|&k| self.is_playlist(k)) {
+                if self.pin_source.playlist().is_some() {
+                    return Some(ExprValue::Int(self.playlist_viewport(k)));
+                }
+            }
+        }
         self.pin_source
             .object_pin(source, self.object_class(source), pin)
             .or_else(|| action(self.object_class(source)))
@@ -998,9 +1046,24 @@ impl Form {
         if p.cyclic || depth > MAX_PROVIDER_DEPTH {
             return None;
         }
+        // Verzögerer mit Zeittakt (T6): der gemeldete Wert
+        if let Some(v) = self.delayed_output(p, pin) {
+            return Some(v);
+        }
+        let mut input = |name: &str| self.provider_input(p, name, snapshot, depth);
+        SkinProviders::output(p, pin, &mut input)
+    }
+
+    /// Wert des Eingangs `name` eines Providers (unbelegt: 0 bzw. leerer Text, §9.1).
+    fn provider_input(
+        &self,
+        p: &SkinProvider,
+        name: &str,
+        snapshot: &[bool],
+        depth: usize,
+    ) -> Option<ExprValue> {
         let text_inputs = matches!(p.state, ProviderState::Concatenator);
-        let mut input = |name: &str| match p.input(name) {
-            // unbelegt: 0 bzw. leerer Text (§9.1)
+        match p.input(name) {
             None if text_inputs => Some(ExprValue::Text(String::new())),
             None => Some(ExprValue::Int(0)),
             Some(b) => {
@@ -1021,8 +1084,7 @@ impl Form {
                 });
                 v.map(|v| b.apply(v))
             }
-        };
-        SkinProviders::output(p, pin, &mut input)
+        }
     }
 
     /// Ein Durchlauf der Bindings auf `Visibility` mit den Sichtbarkeiten vor dem Durchlauf.
@@ -1507,6 +1569,8 @@ impl Form {
             frame,
             bound_frame: None,
             available: true,
+            mouse: MouseLook::Normal,
+            drag_value: None,
             background,
             place,
             properties: props,
@@ -1754,6 +1818,20 @@ impl Form {
                 }
             }
             self.layout_node(0, root);
+        }
+        // `OnResize` nach Größenänderungen (T6); ändert ein Skript etwas, erneut anordnen
+        if self.fire_resize_events() {
+            self.refresh_bindings();
+            for _ in 0..MAX_LAYOUT_PASSES {
+                self.layout_node(0, root);
+                let mut changed = self.apply_auto_hide();
+                changed |= self.update_visibility();
+                if !changed {
+                    break;
+                }
+            }
+            self.layout_node(0, root);
+            self.fire_resize_events();
         }
         for k in 0..self.docked.len() {
             let n = &self.nodes[self.docked[k].node];
@@ -2146,12 +2224,22 @@ impl Form {
         let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
         if let Some(fw) = self.rating_frame_width(i) {
             self.render_rating(i, fw, s, clip);
-        } else if is("Slider") || is("SliderMasked") || is("CoverArtDisplay") {
+        } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
             self.render_slider_or_cover(i, s, clip);
+        } else if self.is_digit_display(i) {
+            // Zeit- und Ziffernanzeigen (`skin-displays.md` §1–§3)
+            self.render_digits(i, s, clip);
+        } else if self.is_running_line(i) {
+            // Laufschrift (§4) mit eigenem Text
+            self.render_running_line(i, s, clip);
+            return;
         } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
                 let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
                     button_frame(n, img.frame_count())
+                } else if is("Animator") {
+                    // Zeittakt (`skin-script-runtime.md` §2.2, T6)
+                    self.animator_frame(i)
                 } else {
                     match n.bound_frame {
                         Some(v) => {
@@ -2217,6 +2305,9 @@ impl Form {
     /// Position p (0…1) eines Schiebereglers aus seinem `Action`-Binding im Ruhezustand
     /// (`skin-data-providers.md` §10 v0.16); ohne Binding oder unbekannt 0 [UNBESTÄTIGT].
     pub fn slider_position(&self, i: usize) -> f64 {
+        if let Some(v) = self.nodes[i].drag_value {
+            return v.clamp(0.0, 1.0);
+        }
         self.nodes[i]
             .bindings
             .iter()
@@ -2224,6 +2315,34 @@ impl Form {
             .find_map(|b| self.pin_source.slider_position(&b.source, &b.source_pin))
             .unwrap_or(0.0)
             .clamp(0.0, 1.0)
+    }
+
+    /// `SliderMasked`: Wert aus der Wertekarte (letztes Einzelbild) an der Stelle (`x`, `y`)
+    /// (`ui-behaviour.md` v0.3 §2.3): p = g / 255, g = Rot-Anteil; `None` außerhalb der Karte,
+    /// bei Alpha 0 oder ohne Karte (nur ein Einzelbild). Die Karte wird wie das Element auf
+    /// dessen Rechteck abgebildet; teilweise durchsichtige Pixel zählen wie deckend
+    /// (Grauwert ohne Vormultiplikation) [UNBESTÄTIGT].
+    pub fn slider_masked_value_at(&self, i: usize, x: i32, y: i32) -> Option<f64> {
+        let r = self.nodes[i].rect;
+        if r.w <= 0 || r.h <= 0 || !r.contains(x, y) {
+            return None;
+        }
+        let tex = self.texture_of(i)?;
+        let img = self.image_named(&tex.image)?;
+        let frames = img.frame_count();
+        if frames < 2 {
+            return None;
+        }
+        let fr = img.frame_rect(frames - 1)?;
+        let px = img.pixels.as_ref()?;
+        let mx = fr.x + ((x - r.x) as u32 * fr.width) / r.w as u32;
+        let my = fr.y + ((y - r.y) as u32 * fr.height) / r.h as u32;
+        let [_, _, red, alpha] = px.pixel(mx, my)?;
+        if alpha == 0 {
+            return None;
+        }
+        let g = (u32::from(red) * 255 / u32::from(alpha)).min(255);
+        Some(f64::from(g) / 255.0)
     }
 
     /// `Slider`, `SliderMasked` (`skin-layout.md` v0.18 §7.16) und `CoverArtDisplay` ohne
@@ -2248,49 +2367,18 @@ impl Form {
         }
         let p = self.slider_position(i);
         if n.class.eq_ignore_ascii_case("SliderMasked") {
-            // genau ein Einzelbild: ⌊p · (n − 1)⌋
-            let k = (p * f64::from(frames - 1)).floor() as u32;
-            draw_skin_image(s, &img, k.min(frames - 1), r, clip);
+            draw_skin_image(s, &img, slider_masked_frame(p, frames), r, clip);
             return;
         }
-        // Slider: waagerecht, außer `Orientation` = oVertical bzw. ohne Angabe W < H
-        // [UNBESTÄTIGT: Erkennung, Rückfrage 125]
-        let vertical = match props::value(&n.properties, "Orientation") {
-            Some(v) => v.trim().eq_ignore_ascii_case("oVertical"),
-            None => r.w < r.h,
-        };
+        let vertical = self.slider_vertical(i);
         let seg = props::value(&n.properties, "Segmentation")
             .and_then(props::parse_int)
             .filter(|&v| v > 1);
-        let thumb = self
-            .texture_prop(i, "SkinThumb")
-            .and_then(|t| self.tinted_image(&t))
-            .and_then(|im| {
-                let f = im.frame_rect(0)?;
-                Some((im, f.width as i32, f.height as i32))
-            });
+        let thumb = self.slider_thumb_image(i);
         // 1. Bahn
         draw_skin_image(s, &img, 0, r, clip);
         // Schieberlage
-        let thumb_rect = thumb.as_ref().map(|(_, tw, th)| {
-            if vertical {
-                let y = r.y + ((1.0 - p) * f64::from(r.h - th)).round() as i32;
-                Rect::new(
-                    r.x + (f64::from(r.w - tw) / 2.0).round() as i32,
-                    y,
-                    *tw,
-                    *th,
-                )
-            } else {
-                let x = r.x + (p * f64::from(r.w - tw)).round() as i32;
-                Rect::new(
-                    x,
-                    r.y + (f64::from(r.h - th) / 2.0).round() as i32,
-                    *tw,
-                    *th,
-                )
-            }
-        });
+        let thumb_rect = self.slider_thumb_rect(i);
         // 2. Fortschritt (Einzelbild 1), nur mit mindestens 2 Einzelbildern
         if frames >= 2 {
             let area = if vertical {
@@ -2302,7 +2390,8 @@ impl Form {
             } else {
                 let end = match &thumb_rect {
                     Some(t) => t.x + t.w / 2,
-                    None => r.x + (p * f64::from(r.w)).round() as i32,
+                    // `skin-layout.md` v0.19 §7.16: ohne Schieber ⌊p · W⌋ (abgeschnitten)
+                    None => r.x + (p * f64::from(r.w)).floor() as i32,
                 };
                 Rect::new(r.x, r.y, end - r.x, r.h)
             };
@@ -2312,9 +2401,50 @@ impl Form {
             }
         }
         // 3. Schieber
-        if let (Some((im, _, _)), Some(t)) = (&thumb, thumb_rect) {
+        if let (Some(im), Some(t)) = (&thumb, thumb_rect) {
             draw_skin_image(s, im, 0, t, clip);
         }
+    }
+
+    /// Senkrechter `Slider`: `Orientation` = oVertical bzw. ohne Angabe W < H
+    /// [UNBESTÄTIGT: Erkennung, Rückfrage 125]; `SeekBar` immer waagerecht.
+    pub(crate) fn slider_vertical(&self, i: usize) -> bool {
+        let n = &self.nodes[i];
+        if n.class.eq_ignore_ascii_case("SeekBar") {
+            return false;
+        }
+        match props::value(&n.properties, "Orientation") {
+            Some(v) => v.trim().eq_ignore_ascii_case("oVertical"),
+            None => n.rect.w < n.rect.h,
+        }
+    }
+
+    /// Bild `SkinThumb` eines Schiebereglers (eingefärbt).
+    fn slider_thumb_image(&self, i: usize) -> Option<std::borrow::Cow<'_, SkinImage>> {
+        self.texture_prop(i, "SkinThumb")
+            .and_then(|t| self.tinted_image(&t))
+            .filter(|im| im.frame_rect(0).is_some())
+    }
+
+    /// Größe (tw, th) des Schiebers (Einzelbild 0 von `SkinThumb`); `None` ohne Schieber.
+    pub fn slider_thumb_size(&self, i: usize) -> Option<(i32, i32)> {
+        let f = self.slider_thumb_image(i)?.frame_rect(0)?;
+        Some((f.width as i32, f.height as i32))
+    }
+
+    /// Lage des Schiebers eines `Slider`/`SeekBar` bei der aktuellen Position
+    /// (`skin-layout.md` §7.16): x = X + round(p · (W − tw)), senkrecht von unten.
+    pub fn slider_thumb_rect(&self, i: usize) -> Option<Rect> {
+        let (tw, th) = self.slider_thumb_size(i)?;
+        let r = self.nodes[i].rect;
+        let p = self.slider_position(i);
+        Some(if self.slider_vertical(i) {
+            let y = r.y + ((1.0 - p) * f64::from(r.h - th)).round() as i32;
+            Rect::new(r.x + (f64::from(r.w - tw) / 2.0).round() as i32, y, tw, th)
+        } else {
+            let x = r.x + (p * f64::from(r.w - tw)).round() as i32;
+            Rect::new(x, r.y + (f64::from(r.h - th) / 2.0).round() as i32, tw, th)
+        })
     }
 
     /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am
@@ -2709,6 +2839,16 @@ impl Form {
                 layout,
             });
         }
+        // Laufschrift (`skin-displays.md` §4): je sichtbare Kopie eine Zeile
+        if self.is_running_line(i) {
+            for (text, layout) in self.running_layouts(i, clip) {
+                out.push(TextItem {
+                    node: i,
+                    text,
+                    layout,
+                });
+            }
+        }
         // Beschriftungen der Registerkarten in Zeichenreihenfolge (`skin-list-controls.md` §4)
         if n.kind == NodeKind::Control {
             let tab_texts = self.tabs(i).into_iter().filter_map(|t| t.text);
@@ -2753,6 +2893,7 @@ impl Form {
         let horizontal = props::value(&n.properties, "Orientation")
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("oHorizontal"));
         let r = n.rect;
+        let mut track = (r.y, r.bottom());
         for (property, at_start) in [("SkinButtonUp", true), ("SkinButtonDown", false)] {
             let Some(tex) = self.texture_prop(i, property) else {
                 continue;
@@ -2764,6 +2905,13 @@ impl Form {
                 continue;
             };
             let (fw, fh) = (fr.width as i32, fr.height as i32);
+            if !horizontal {
+                if at_start {
+                    track.0 = r.y + fh;
+                } else {
+                    track.1 = r.bottom() - fh;
+                }
+            }
             let dst = match (horizontal, at_start) {
                 (false, true) => Rect::new(r.x, r.y, r.w, fh),
                 (false, false) => Rect::new(r.x, r.bottom() - fh, r.w, fh),
@@ -2776,6 +2924,32 @@ impl Form {
                 }
                 None => draw_skin_image(s, img, 0, dst, clip),
             }
+        }
+        // Schieber für eine Playlist (T4): Bindung `Playlist.Viewport` → `Action`; Länge
+        // Bahn · Listenhöhe / Inhaltshöhe (mindestens ein Einzelbild hoch), nur wenn es etwas
+        // zu blättern gibt (§7.13) [UNBESTÄTIGT, Rückfrage 133]
+        if horizontal {
+            return;
+        }
+        let list = n.bindings.iter().find_map(|b| {
+            (b.target_pin.eq_ignore_ascii_case("Action")
+                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
+            .then(|| self.local_index(b.source.trim()))
+            .flatten()
+            .filter(|&k| self.is_playlist(k))
+        });
+        let Some(list) = list else {
+            return;
+        };
+        let Some(tex) = self.texture_prop(i, "SkinThumb") else {
+            return;
+        };
+        let Some(img) = self.image_named(&tex.image) else {
+            return;
+        };
+        let min = img.frame_rect(0).map_or(0, |f| f.height as i32);
+        if let Some((pos, len)) = self.playlist_thumb(list, track.1 - track.0, min) {
+            draw_skin_image(s, img, 0, Rect::new(r.x, track.0 + pos, r.w, len), clip);
         }
     }
 }
@@ -2950,7 +3124,16 @@ fn button_frame(n: &Node, count: u32) -> u32 {
     let groups = (count / per).max(1);
     let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
     // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]
-    let offset = if !n.available && per >= 4 { 3 } else { 0 };
+    // Maus darüber (1) bzw. gedrückt (2) nach `ui-behaviour.md` §2.2
+    let offset = if !n.available {
+        if per >= 4 {
+            3
+        } else {
+            0
+        }
+    } else {
+        (n.mouse as u32).min(per - 1)
+    };
     (state * per + offset).min(count - 1)
 }
 
@@ -2960,4 +3143,15 @@ fn sort_for_layout(nodes: &[Node], items: &mut [usize]) {
         let bg = nodes[c].background.unwrap_or_default();
         (bg.alignment.group(), bg.level)
     });
+}
+
+/// Gezeigtes Einzelbild eines `SliderMasked` (`skin-layout.md` v0.20 §7.16): Das letzte
+/// Einzelbild ist die Wertekarte und wird nie gezeichnet; Index min(⌊p · (n − 1)⌋, n − 2), bei
+/// n = 1 Einzelbild 0 [UNBESTÄTIGT].
+pub fn slider_masked_frame(p: f64, frames: u32) -> u32 {
+    if frames <= 1 {
+        return 0;
+    }
+    let k = (p.clamp(0.0, 1.0) * f64::from(frames - 1)).floor() as u32;
+    k.min(frames - 2)
 }

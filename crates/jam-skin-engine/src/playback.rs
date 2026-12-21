@@ -1,0 +1,596 @@
+//! Wiedergabezustand als Quelle der eingebauten Provider (`skin-data-providers.md` v0.17 §11,
+//! Testversion T2).
+//!
+//! [`PlaybackState`] beschreibt, was der Player gerade tut (Zustand, Position, laufender Titel,
+//! Lautstärke, Name der aktiven Playlist). [`PlaybackState::pin_source`] erzeugt daraus die
+//! Pin-Tabelle ([`RestState`]); der Ruhezustand (§10) ist der Sonderfall
+//! `PlaybackState::default()`: `PlaybackState::default().pin_source() == RestState::default()`.
+
+use std::path::{Path, PathBuf};
+
+use crate::expr::ExprValue;
+use crate::reststate::RestState;
+use crate::template::TextValue;
+
+/// Wiedergabe: gestoppt, spielt, pausiert (Werte von `prvPlayerState.State`: 0, 1, 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlayStatus {
+    /// gestoppt (0)
+    #[default]
+    Stopped,
+    /// spielt (1)
+    Playing,
+    /// pausiert (2)
+    Paused,
+}
+
+impl PlayStatus {
+    /// Wert von `prvPlayerState.State`.
+    pub fn code(self) -> i64 {
+        match self {
+            PlayStatus::Stopped => 0,
+            PlayStatus::Playing => 1,
+            PlayStatus::Paused => 2,
+        }
+    }
+}
+
+/// Daten des laufenden Titels (Metadaten und technische Daten aus der Datei).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TrackData {
+    /// Pfad der Datei.
+    pub path: PathBuf,
+    /// Titel.
+    pub title: Option<String>,
+    /// Interpret.
+    pub artist: Option<String>,
+    /// Album.
+    pub album: Option<String>,
+    /// Album-Interpret.
+    pub album_artist: Option<String>,
+    /// Genre.
+    pub genre: Option<String>,
+    /// Datum bzw. Jahr wie im Tag.
+    pub date: Option<String>,
+    /// Titelnummer.
+    pub track_number: Option<u32>,
+    /// Kommentar.
+    pub comment: Option<String>,
+    /// Dauer in Millisekunden.
+    pub duration_ms: u64,
+    /// Abtastrate in Hz.
+    pub sample_rate: u32,
+    /// Kanalzahl.
+    pub channels: u16,
+    /// Bittiefe (falls bekannt).
+    pub bit_depth: Option<u32>,
+    /// Dateigröße in Bytes.
+    pub file_size: u64,
+    /// Position in der Playlist (1-basiert).
+    pub index: usize,
+}
+
+impl TrackData {
+    /// Aus den Titelinformationen von `jam-core` (beim Öffnen gelesen) und der Dateigröße.
+    pub fn from_core(info: &jam_core::TrackInfo, file_size: u64, index: usize) -> Self {
+        TrackData {
+            path: info.path.clone(),
+            title: info.title.clone(),
+            artist: info.artist.clone(),
+            album: info.album.clone(),
+            album_artist: info.album_artist.clone(),
+            genre: info.genre.clone(),
+            date: info.date.clone(),
+            track_number: info.track_number,
+            comment: info.comment.clone(),
+            duration_ms: info.duration.map_or(0, |d| d.as_millis() as u64),
+            sample_rate: info.source_spec.sample_rate,
+            channels: info.source_spec.channels,
+            bit_depth: info.bits_per_sample,
+            file_size,
+            index,
+        }
+    }
+
+    /// Bitrate in kbit/s: Dateigröße · 8 / Dauer (bei PCM praktisch Abtastrate · Kanäle ·
+    /// Bittiefe; 16 758 158 Bytes in 95 s → 1411,2) [UNBESTÄTIGT für komprimierte Formate,
+    /// Rückfrage 129].
+    pub fn bitrate_kbps(&self) -> f64 {
+        if self.duration_ms == 0 {
+            return 0.0;
+        }
+        self.file_size as f64 * 8.0 / self.duration_ms as f64
+    }
+
+    /// Dateiname ohne Endung.
+    pub fn file_stem(&self) -> String {
+        self.path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// Endung in Großbuchstaben (`%FileFormat`).
+    pub fn format_name(&self) -> String {
+        self.path
+            .extension()
+            .map(|s| s.to_string_lossy().to_uppercase())
+            .unwrap_or_default()
+    }
+
+    /// Ordner ohne abschließenden Trenner.
+    pub fn dir(&self) -> String {
+        self.path
+            .parent()
+            .map(Path::to_string_lossy)
+            .map(|s| s.trim_end_matches('/').to_owned())
+            .unwrap_or_default()
+    }
+}
+
+/// Zustand des Players für die Provider.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaybackState {
+    /// gestoppt/spielt/pausiert
+    pub status: PlayStatus,
+    /// Position im laufenden Titel in Millisekunden.
+    pub position_ms: u64,
+    /// Laufender bzw. zuletzt geöffneter Titel. Gestoppt wird er nicht angezeigt (§11:
+    /// `prvPlayingFileInfo` leer, Dauer 0).
+    pub track: Option<TrackData>,
+    /// Lautstärke 0…1.
+    pub volume: f64,
+    /// Name der aktiven Playlist.
+    pub playlist_name: String,
+    /// Zufallswiedergabe an (`acPlayerShuffle.State`, Testversion T3).
+    pub shuffle: bool,
+    /// Wiederholung an (`acPlayerRepeat.State`: 0 = aus, 1 = an).
+    pub repeat: bool,
+    /// Stumm (`acPlayerVolumeMute.State`).
+    pub mute: bool,
+    /// Einträge der aktiven Playlist (Testversion T4, `skin-list-controls.md` §3.6).
+    pub playlist: Vec<TrackData>,
+    /// Aktueller Titel der Playlist (Index in `playlist`), auch gestoppt.
+    pub playlist_current: Option<usize>,
+}
+
+/// Inhalt der aktiven Playlist für die Liste `Playlist` (`skin-list-controls.md` §3.6).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlaylistData {
+    /// Einträge in Reihenfolge.
+    pub entries: Vec<TrackData>,
+    /// Aktueller Titel (Index in `entries`).
+    pub current: Option<usize>,
+}
+
+impl PlaylistData {
+    /// Gesamtdauer in Millisekunden.
+    pub fn total_ms(&self) -> u64 {
+        self.entries.iter().map(|t| t.duration_ms).sum()
+    }
+
+    /// Gesamtgröße in Bytes.
+    pub fn total_size(&self) -> u64 {
+        self.entries.iter().map(|t| t.file_size).sum()
+    }
+
+    /// Inhaltsangabe `Anzahl / dd:hh:mm:ss / Größe` (`Playlist.ContentInfo`, §3.6).
+    pub fn content_info(&self) -> String {
+        format!(
+            "{} / {} / {}",
+            self.entries.len(),
+            TextValue::Time {
+                ms: self.total_ms(),
+                days: true
+            }
+            .display(),
+            format_size(self.total_size())
+        )
+    }
+}
+
+/// Größenangabe: `0 B`, sonst mit zwei Nachkommastellen in KB/MB/GB (Basis 1024;
+/// beobachtet nur MB, `87.14 MB`) [UNBESTÄTIGT, Rückfrage 132].
+pub fn format_size(bytes: u64) -> String {
+    const K: f64 = 1024.0;
+    let b = bytes as f64;
+    if bytes == 0 {
+        "0 B".into()
+    } else if b < K {
+        format!("{bytes} B")
+    } else if b < K * K {
+        format!("{:.2} KB", b / K)
+    } else if b < K * K * K {
+        format!("{:.2} MB", b / (K * K))
+    } else {
+        format!("{:.2} GB", b / (K * K * K))
+    }
+}
+
+impl Default for PlaybackState {
+    /// Ruhezustand (§10): gestoppt, nichts geladen, Lautstärke 0,8, Playlist `Default`.
+    fn default() -> Self {
+        PlaybackState {
+            status: PlayStatus::Stopped,
+            position_ms: 0,
+            track: None,
+            volume: 0.8,
+            playlist_name: "Default".into(),
+            shuffle: false,
+            repeat: false,
+            mute: false,
+            playlist: Vec::new(),
+            playlist_current: None,
+        }
+    }
+}
+
+/// Prozentwert mit zwei Nachkommastellen (`5.82%`).
+pub fn percent(fraction: f64) -> String {
+    format!("{:.2}%", (fraction * 100.0).clamp(0.0, 100.0))
+}
+
+impl PlaybackState {
+    /// Laufender Titel, falls nicht gestoppt.
+    pub fn current(&self) -> Option<&TrackData> {
+        match self.status {
+            PlayStatus::Stopped => None,
+            _ => self.track.as_ref(),
+        }
+    }
+
+    /// Position / Dauer (0…1); 0 ohne laufenden Titel.
+    pub fn fraction(&self) -> f64 {
+        match self.current() {
+            Some(t) if t.duration_ms > 0 => {
+                (self.position_ms as f64 / t.duration_ms as f64).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Pin-Tabelle zu diesem Zustand (§10 als Grundlage, §11 darüber).
+    pub fn pin_source(&self) -> RestState {
+        let mut r = RestState::default();
+        self.apply(&mut r);
+        r
+    }
+
+    /// Trägt die Werte dieses Zustands in `r` ein.
+    pub fn apply(&self, r: &mut RestState) {
+        let cur = self.current();
+        let sec = |ms: u64| ms / 1000 * 1000;
+        let pos = if cur.is_some() {
+            sec(self.position_ms)
+        } else {
+            0
+        };
+        let dur = cur.map_or(0, |t| sec(t.duration_ms));
+        r.set_builtin(
+            "prvPlayerState",
+            "State",
+            ExprValue::Int(self.status.code()),
+        );
+        // Wiedergabe-/Pause-Schalter folgt `State` (§11) [UNBESTÄTIGT: Wert 1 nur bei „spielt“]
+        r.set_builtin(
+            "acPlayerPlayPause",
+            "State",
+            ExprValue::Int(i64::from(self.status == PlayStatus::Playing)),
+        );
+        let time = |ms| TextValue::Time { ms, days: false };
+        r.set_display("prvPlayerState", "TrackPosition", time(pos));
+        r.set_display("prvPlayerState", "TrackDuration", time(dur));
+        r.set_display(
+            "prvPlayerState",
+            "TrackPositionRemaining",
+            TextValue::Remaining {
+                ms: dur.saturating_sub(pos),
+            },
+        );
+        r.set_display(
+            "prvPlayerState",
+            "Progress",
+            TextValue::Text(percent(self.fraction())),
+        );
+        // Playlist (T4, `skin-list-controls.md` §3.6; leer wie `skin-text.md` §1.2)
+        let pl = PlaylistData {
+            entries: self.playlist.clone(),
+            current: self.playlist_current,
+        };
+        r.set_display(
+            "Playlist",
+            "Count",
+            TextValue::Number(pl.entries.len() as i64),
+        );
+        r.set_display(
+            "Playlist",
+            "Duration",
+            TextValue::Time {
+                ms: pl.total_ms(),
+                days: true,
+            },
+        );
+        r.set_display(
+            "Playlist",
+            "Size",
+            TextValue::Text(format_size(pl.total_size())),
+        );
+        r.set_display(
+            "Playlist",
+            "ContentInfo",
+            TextValue::Text(pl.content_info()),
+        );
+        r.set_playlist(pl);
+        // Umschalter (Testversion T3; Katalog: 0 = aus, 1 = an)
+        for (src, on) in [
+            ("acPlayerShuffle", self.shuffle),
+            ("acPlayerRepeat", self.repeat),
+            ("acPlayerVolumeMute", self.mute),
+        ] {
+            r.set_builtin(src, "State", ExprValue::Int(i64::from(on)));
+        }
+        r.set_slider("prvPlayerState", "Action", self.fraction());
+        // Mausrad an der Position: 5 s je Raste (`SeekInc=5`, Antwort 130 b)
+        let dur_ms = cur.map_or(0, |t| t.duration_ms);
+        r.set_slider_step(
+            "prvPlayerState",
+            if dur_ms > 0 {
+                (5000.0 / dur_ms as f64).min(1.0)
+            } else {
+                0.0
+            },
+        );
+        r.set_slider("prvVolume", "Action", self.volume.clamp(0.0, 1.0));
+        r.set_display(
+            "prvVolume",
+            "Progress",
+            TextValue::Text(percent(self.volume)),
+        );
+        r.set_display(
+            "prvPlaylistManager",
+            "ActivePlaylistName",
+            TextValue::Text(self.playlist_name.clone()),
+        );
+        let (bitrate, khz) = cur.map_or((0, 0), |t| {
+            (t.bitrate_kbps().round() as i64, t.sample_rate / 1000)
+        });
+        r.set_display("prvPlayingFileInfo", "BitRate", TextValue::Number(bitrate));
+        r.set_display(
+            "prvPlayingFileInfo",
+            "SampleRate",
+            TextValue::Text(format!("{khz:03}")),
+        );
+        r.set_display("prvPlayingFileInfo", "Mark", TextValue::Number(0));
+        match cur {
+            Some(t) => {
+                r.set_display(
+                    "prvPlayingFileInfo",
+                    "FileInfo",
+                    TextValue::FileInfo(Box::new(t.clone())),
+                );
+                // ein Titel ist geladen: `acPlayableFile…` verfügbar (§10 v0.9 umgekehrt)
+                r.remove_action_prefix_unavailable("acPlayableFile");
+            }
+            None => r.remove_display("prvPlayingFileInfo", "FileInfo"),
+        }
+    }
+}
+
+/// Zustandsdatei für `skin-render --state` (Prüfhaken für das Spec-Team, Testversion T2).
+///
+/// Textdatei mit Zeilen `Schlüssel = Wert`; leere Zeilen und Zeilen mit `#` am Anfang werden
+/// übergangen, Schlüssel ohne Beachtung der Groß-/Kleinschreibung:
+///
+/// ```text
+/// file = 01 Morning Light.wav   # mehrfach: Playlist in dieser Reihenfolge
+/// index = 1                      # laufender Titel, 1-basiert (Vorgabe 1)
+/// state = pause                  # stop | play | pause (Vorgabe stop)
+/// position = 5.53                # Sekunden (Vorgabe 0)
+/// volume = 0.8                   # 0…1 (Vorgabe 0,8)
+/// playlist = Default             # Name der aktiven Playlist (Vorgabe Default)
+/// ```
+///
+/// Relative Pfade gelten relativ zum Ordner der Zustandsdatei ([`StateFile::resolve`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateFile {
+    /// Audiodateien der Playlist.
+    pub files: Vec<PathBuf>,
+    /// Laufender Titel (1-basiert).
+    pub index: usize,
+    /// Zustand.
+    pub status: PlayStatus,
+    /// Position in Sekunden.
+    pub position: f64,
+    /// Lautstärke 0…1.
+    pub volume: f64,
+    /// Name der aktiven Playlist.
+    pub playlist: String,
+}
+
+impl StateFile {
+    /// Liest den Text einer Zustandsdatei; Fehler nennen die Zeile.
+    pub fn parse(text: &str) -> Result<StateFile, String> {
+        let d = PlaybackState::default();
+        let mut s = StateFile {
+            files: Vec::new(),
+            index: 1,
+            status: PlayStatus::Stopped,
+            position: 0.0,
+            volume: d.volume,
+            playlist: d.playlist_name,
+        };
+        for (n, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let err = |m: &str| format!("Zeile {}: {m}", n + 1);
+            let (k, v) = line
+                .split_once('=')
+                .ok_or_else(|| err("`Schlüssel = Wert` erwartet"))?;
+            let v = v.trim();
+            let num = |what: &str| v.parse::<f64>().map_err(|_| err(what));
+            match k.trim().to_ascii_lowercase().as_str() {
+                "file" => s.files.push(PathBuf::from(v)),
+                "index" => s.index = v.parse().map_err(|_| err("Index: Zahl ab 1 erwartet"))?,
+                "state" => {
+                    s.status = match v.to_ascii_lowercase().as_str() {
+                        "stop" | "stopped" => PlayStatus::Stopped,
+                        "play" | "playing" => PlayStatus::Playing,
+                        "pause" | "paused" => PlayStatus::Paused,
+                        _ => return Err(err("state: stop, play oder pause erwartet")),
+                    }
+                }
+                "position" => s.position = num("position: Sekunden erwartet")?.max(0.0),
+                "volume" => s.volume = num("volume: Zahl 0…1 erwartet")?.clamp(0.0, 1.0),
+                "playlist" => s.playlist = v.to_owned(),
+                other => return Err(err(&format!("unbekannter Schlüssel „{other}“"))),
+            }
+        }
+        if s.index == 0 || (!s.files.is_empty() && s.index > s.files.len()) {
+            return Err(format!(
+                "index {} außerhalb der Playlist (1…{})",
+                s.index,
+                s.files.len()
+            ));
+        }
+        Ok(s)
+    }
+
+    /// Relative Dateipfade auf den Ordner `base` beziehen.
+    pub fn resolve(&mut self, base: &Path) {
+        for f in &mut self.files {
+            if f.is_relative() {
+                *f = base.join(&*f);
+            }
+        }
+    }
+
+    /// Pfad des laufenden Titels.
+    pub fn current_file(&self) -> Option<&Path> {
+        self.files.get(self.index - 1).map(PathBuf::as_path)
+    }
+
+    /// Wiedergabezustand mit den Daten `track` des laufenden Titels (aus der Datei gelesen).
+    pub fn playback(&self, track: Option<TrackData>) -> PlaybackState {
+        PlaybackState {
+            status: self.status,
+            position_ms: (self.position * 1000.0).round() as u64,
+            track,
+            volume: self.volume,
+            playlist_name: self.playlist.clone(),
+            ..PlaybackState::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reststate::PinSource;
+
+    /// Ruhezustand = Sonderfall des Zustandsobjekts.
+    #[test]
+    fn default_is_rest_state() {
+        assert_eq!(PlaybackState::default().pin_source(), RestState::default());
+    }
+
+    fn track() -> TrackData {
+        TrackData {
+            path: "/ref/own/audio/01 Morning Light.wav".into(),
+            title: Some("Morning Light".into()),
+            duration_ms: 95_000,
+            sample_rate: 44_100,
+            channels: 2,
+            bit_depth: Some(16),
+            file_size: 16_758_158,
+            index: 1,
+            ..TrackData::default()
+        }
+    }
+
+    /// §11: pausiert bei 5,53 s im 95-s-Titel.
+    #[test]
+    fn paused_values() {
+        let s = PlaybackState {
+            status: PlayStatus::Paused,
+            position_ms: 5_530,
+            track: Some(track()),
+            ..PlaybackState::default()
+        };
+        let r = s.pin_source();
+        let d = |src: &str, pin: &str| r.display_value(src, None, pin).unwrap().display();
+        assert_eq!(
+            r.builtin("prvPlayerState", "State"),
+            Some(ExprValue::Int(2))
+        );
+        assert_eq!(d("prvPlayerState", "TrackPosition"), "00:00:05");
+        assert_eq!(d("prvPlayerState", "TrackDuration"), "00:01:35");
+        assert_eq!(d("prvPlayerState", "TrackPositionRemaining"), "-00:01:30");
+        assert_eq!(d("prvPlayerState", "Progress"), "5.82%");
+        assert_eq!(d("prvPlayingFileInfo", "BitRate"), "1411");
+        assert_eq!(d("prvPlayingFileInfo", "SampleRate"), "044");
+        assert_eq!(d("prvPlayingFileInfo", "Mark"), "0");
+        assert_eq!(d("prvPlaylistManager", "ActivePlaylistName"), "Default");
+        assert_eq!(d("prvVolume", "Progress"), "80.00%");
+        let p = r.slider_position("prvPlayerState", "Action").unwrap();
+        assert!((p - 5.53 / 95.0).abs() < 1e-9);
+        assert!(r
+            .display_value("prvPlayingFileInfo", None, "FileInfo")
+            .is_some());
+    }
+
+    /// §11: gestoppt mit geladenem Titel → wie leer.
+    #[test]
+    fn stopped_values() {
+        let s = PlaybackState {
+            status: PlayStatus::Stopped,
+            position_ms: 5_530,
+            track: Some(track()),
+            ..PlaybackState::default()
+        };
+        let r = s.pin_source();
+        let d = |src: &str, pin: &str| r.display_value(src, None, pin).unwrap().display();
+        assert_eq!(
+            r.builtin("prvPlayerState", "State"),
+            Some(ExprValue::Int(0))
+        );
+        assert_eq!(d("prvPlayerState", "TrackPosition"), "00:00:00");
+        assert_eq!(d("prvPlayerState", "TrackDuration"), "00:00:00");
+        assert_eq!(d("prvPlayerState", "TrackPositionRemaining"), "00:00:00");
+        assert_eq!(d("prvPlayerState", "Progress"), "0.00%");
+        assert_eq!(d("prvPlayingFileInfo", "BitRate"), "0");
+        assert_eq!(d("prvPlayingFileInfo", "SampleRate"), "000");
+        assert!(r
+            .display_value("prvPlayingFileInfo", None, "FileInfo")
+            .is_none());
+        assert_eq!(s.pin_source(), PlaybackState::default().pin_source());
+    }
+
+    #[test]
+    fn state_file() {
+        let mut f = StateFile::parse(
+            "# Probe\nfile = a.wav\nFILE=/abs/b.wav\nindex=2\nstate = Pause\nposition=5.53\nvolume=0.5\n",
+        )
+        .unwrap();
+        f.resolve(Path::new("/x"));
+        assert_eq!(
+            f.files,
+            [PathBuf::from("/x/a.wav"), PathBuf::from("/abs/b.wav")]
+        );
+        assert_eq!(f.current_file(), Some(Path::new("/abs/b.wav")));
+        let p = f.playback(None);
+        assert_eq!(p.status, PlayStatus::Paused);
+        assert_eq!(p.position_ms, 5530);
+        assert_eq!(p.volume, 0.5);
+        assert_eq!(p.playlist_name, "Default");
+        assert!(StateFile::parse("state = laut").is_err());
+        assert!(StateFile::parse("foo = 1").is_err());
+        assert!(StateFile::parse("ohne Gleich").is_err());
+        assert!(StateFile::parse("file=a\nindex=3").is_err());
+        assert_eq!(
+            StateFile::parse("").unwrap().playback(None),
+            PlaybackState::default()
+        );
+    }
+}

@@ -56,6 +56,10 @@ pub struct SkinProvider {
     /// Liegt in einem Zyklus von Providern (Eingang hängt über Provider von sich selbst ab);
     /// liefert dann keinen Wert.
     pub cyclic: bool,
+    /// `Interval` in ms (Timer, Verzögerer; `skin-script-runtime.md` §2.2).
+    pub interval_ms: Option<u64>,
+    /// `Enabled` (Timer; Vorgabe an).
+    pub enabled: bool,
 }
 
 impl SkinProvider {
@@ -127,6 +131,11 @@ impl SkinProviders {
                 ProviderState::Unsupported
             };
             let inputs = Binding::parse_all(&ps, name, warnings);
+            let interval_ms = props::value(&ps, "Interval")
+                .and_then(props::parse_int)
+                .map(|v| u64::try_from(v).unwrap_or(0));
+            let enabled = props::value(&ps, "Enabled")
+                .is_none_or(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false"));
             let script = props::value(&ps, "Script")
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -140,6 +149,8 @@ impl SkinProviders {
                 expression,
                 script,
                 cyclic: false,
+                interval_ms,
+                enabled,
             });
         }
         let mut providers = SkinProviders { list };

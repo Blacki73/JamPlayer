@@ -106,6 +106,11 @@ impl FileDecoder {
             title: None,
             artist: None,
             album: None,
+            album_artist: None,
+            genre: None,
+            date: None,
+            track_number: None,
+            comment: None,
             replay_gain: ReplayGain::default(),
             channel_layout,
             start: Duration::ZERO,
@@ -113,6 +118,7 @@ impl FileDecoder {
             tag: 0,
         };
         read_tags(format.as_mut(), &mut info);
+        read_riff_info(path, &mut info);
 
         Ok((
             Self {
@@ -244,6 +250,26 @@ fn read_tags(format: &mut dyn FormatReader, info: &mut TrackInfo) {
                 info.artist = Some(v.to_string())
             }
             Some(StandardTag::Album(v)) if info.album.is_none() => info.album = Some(v.to_string()),
+            Some(StandardTag::AlbumArtist(v)) if info.album_artist.is_none() => {
+                info.album_artist = Some(v.to_string())
+            }
+            Some(StandardTag::Genre(v)) if info.genre.is_none() => info.genre = Some(v.to_string()),
+            Some(StandardTag::Comment(v)) if info.comment.is_none() => {
+                info.comment = Some(v.to_string())
+            }
+            Some(StandardTag::RecordingDate(v) | StandardTag::ReleaseDate(v))
+                if info.date.is_none() =>
+            {
+                info.date = Some(v.to_string())
+            }
+            Some(StandardTag::RecordingYear(y) | StandardTag::ReleaseYear(y))
+                if info.date.is_none() =>
+            {
+                info.date = Some(y.to_string())
+            }
+            Some(StandardTag::TrackNumber(n)) if info.track_number.is_none() => {
+                info.track_number = u32::try_from(*n).ok()
+            }
             Some(StandardTag::ReplayGainTrackGain(v)) => {
                 info.replay_gain.track_gain_db = ReplayGain::parse_value(v)
             }
@@ -258,6 +284,33 @@ fn read_tags(format: &mut dyn FormatReader, info: &mut TrackInfo) {
             }
             _ => {}
         }
+    }
+}
+
+/// RIFF-INFO-Tags einer WAV-Datei ergänzen (auch hinter den Audiodaten, die symphonia nicht
+/// mehr liest; `jam_tags::riff`). Fehler werden ignoriert.
+fn read_riff_info(path: &Path, info: &mut TrackInfo) {
+    let Ok(mut f) = File::open(path) else {
+        return;
+    };
+    let Ok(entries) = jam_tags::read_riff_info(&mut std::io::BufReader::new(&mut f)) else {
+        return;
+    };
+    let t = jam_tags::BasicTags::from_riff_info(&entries);
+    let fill = |dst: &mut Option<String>, src: Option<String>| {
+        if dst.is_none() {
+            *dst = src;
+        }
+    };
+    fill(&mut info.title, t.title);
+    fill(&mut info.artist, t.artist);
+    fill(&mut info.album, t.album);
+    fill(&mut info.album_artist, t.album_artist);
+    fill(&mut info.genre, t.genre);
+    fill(&mut info.date, t.date);
+    fill(&mut info.comment, t.comment);
+    if info.track_number.is_none() {
+        info.track_number = t.track_number;
     }
 }
 

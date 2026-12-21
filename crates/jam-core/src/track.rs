@@ -21,6 +21,13 @@ pub struct TrackInfo {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// Album-Interpret.
+    pub album_artist: Option<String>,
+    pub genre: Option<String>,
+    /// Datum bzw. Jahr wie im Tag (z. B. `2026` oder `2026-01-31`).
+    pub date: Option<String>,
+    pub track_number: Option<u32>,
+    pub comment: Option<String>,
     pub replay_gain: ReplayGain,
     /// Lautsprecherbelegung der Quelle (Reihenfolge der Kanäle).
     pub channel_layout: Vec<crate::Speaker>,

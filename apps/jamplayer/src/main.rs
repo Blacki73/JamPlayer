@@ -1,4 +1,6 @@
-//! JamPlayer – Kommandozeilen-Player. Die Skin-Oberfläche folgt ab Phase 5.
+//! JamPlayer – Audioplayer. Standard ist die Skin-Oberfläche (Hauptformular eines Skins als
+//! Fenster, Testversion T5: Skinwahl, Sitzung, Drag & Drop); mit `--tui` Terminal-Oberfläche,
+//! mit `--line` Zeilenmodus.
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
@@ -8,6 +10,14 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod skinwin;
+mod start;
+#[cfg(test)]
+mod testskin;
+// Byte-Builder für synthetische Skin-Dateien (ACS3 A/B) aus den Tests von jam-skin-format
+#[cfg(test)]
+#[path = "../../../crates/jam-skin-format/tests/common/mod.rs"]
+mod skin_bytes;
 mod tui;
 
 use jam_audio::{list_devices, Player};
@@ -18,11 +28,20 @@ use jam_session::collect::collect;
 use jam_session::Session;
 
 const HELP: &str = "\
-JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.2)
 
 Aufruf:
-  jamplayer [OPTIONEN] EINGABE...
-  jamplayer [OPTIONEN]            letzte Sitzung fortsetzen (Wiedergabe mit Gerät)
+  jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
+                                          ersten Titel, ohne: letzte Sitzung (gestoppt)
+  jamplayer --tui [OPTIONEN] [EINGABE...] Terminal-Oberfläche (ohne Eingaben: letzte Sitzung)
+  jamplayer --line [OPTIONEN] [EINGABE...] Zeilenmodus
+
+Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
+$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). --skin nimmt einen
+Pfad oder den Namen eines Skins in diesem Ordner (mit oder ohne Endung, z. B. --skin Fantasy). Dateien und Ordner
+lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
+Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
+Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -54,12 +73,16 @@ Optionen:
   --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
   --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
   --no-session         Sitzung weder laden noch speichern
+  --skin DATEI         Skin (.acs5/.acs4/.acs3) für das Fenster; Schließen beendet und
+                       speichert die Sitzung (mit dem Skin)
+  --tui                Terminal-Oberfläche statt Skin-Fenster
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
   --rate HZ            Abtastrate für --render (Standard 44100)
   --channels N         Kanäle für --render (Standard 2)
+  --                   Ende der Optionen: alles Weitere sind Eingaben (z. B. Dateien mit -)
   -h, --help           Diese Hilfe
   -V, --version        Version
 
@@ -81,6 +104,8 @@ struct Given {
 struct Args {
     files: Vec<OsString>,
     line: bool,
+    tui: bool,
+    skin: Option<PathBuf>,
     given: Given,
     session_file: Option<PathBuf>,
     mode: PlayMode,
@@ -97,10 +122,91 @@ struct Args {
     list_presets: bool,
 }
 
+/// Alle Optionen (für die Fehlermeldung „meinten Sie …“; BUG-012).
+const KNOWN_OPTIONS: &[&str] = &[
+    "-h",
+    "--help",
+    "-V",
+    "--version",
+    "--device",
+    "--volume",
+    "--curve",
+    "--eq-preset",
+    "--eq",
+    "--preamp",
+    "--fx",
+    "--no-limiter",
+    "--crossfade",
+    "--gap",
+    "--skip-silence",
+    "--replaygain",
+    "--rg-preamp",
+    "--tempo",
+    "--pitch",
+    "--speed",
+    "--mono",
+    "--swap-lr",
+    "--mix-lfe",
+    "--shuffle",
+    "--repeat",
+    "--codepage",
+    "--save-playlist",
+    "--session",
+    "--no-session",
+    "--skin",
+    "--tui",
+    "--line",
+    "--list-presets",
+    "--list-devices",
+    "--render",
+    "--rate",
+    "--channels",
+];
+
+/// Editierabstand (Levenshtein) zweier kurzer Zeichenketten.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != *cb);
+            cur[j + 1] = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Meldung zu einer unbekannten Option, mit Vorschlag: Vergleich ohne führende Bindestriche und
+/// ohne Groß-/Kleinschreibung, gleich oder Abstand ≤ 2 (Rückfrage 145).
+fn unknown_option(arg: &str) -> String {
+    let core = |s: &str| s.trim_start_matches('-').to_lowercase();
+    let want = core(arg.split('=').next().unwrap_or(arg));
+    let best = KNOWN_OPTIONS
+        .iter()
+        .filter(|o| o.starts_with("--"))
+        .map(|o| (edit_distance(&want, &core(o)), *o))
+        .filter(|(d, o)| *d <= 2.min(core(o).len() / 2))
+        .min_by_key(|(d, _)| *d);
+    match best {
+        Some((_, o)) => format!("Unbekannte Option „{arg}“ – meinten Sie „{o}“?"),
+        None => format!("Unbekannte Option „{arg}“"),
+    }
+}
+
 fn parse_args() -> Result<Option<Args>, String> {
+    parse_args_from(std::env::args_os().skip(1))
+}
+
+/// Argumente auswerten (ohne Programmnamen). `--` beendet die Optionen; ein einzelnes `-` ist
+/// eine Eingabe; jedes andere Argument mit `-` am Anfang muss eine bekannte Option sein.
+fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, String> {
     let mut a = Args {
         files: Vec::new(),
         line: false,
+        tui: false,
+        skin: None,
         given: Given::default(),
         session_file: jam_session::state::default_path(),
         mode: PlayMode::default(),
@@ -116,9 +222,18 @@ fn parse_args() -> Result<Option<Args>, String> {
         playback: PlaybackSettings::default(),
         list_presets: false,
     };
-    let mut it = std::env::args_os().skip(1);
+    let mut it = args.into_iter();
+    let mut only_inputs = false;
     while let Some(arg) = it.next() {
+        if only_inputs {
+            a.files.push(arg);
+            continue;
+        }
         let s = arg.to_string_lossy().into_owned();
+        if s == "--" {
+            only_inputs = true;
+            continue;
+        }
         match s.as_str() {
             "--volume" => a.given.volume = true,
             "--curve" | "--eq-preset" | "--eq" | "--preamp" | "--fx" | "--no-limiter" => {
@@ -286,7 +401,9 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--session" => a.session_file = Some(value("--session")?.into()),
             "--no-session" => a.session_file = None,
             "--line" => a.line = true,
-            _ if s.starts_with("--") => return Err(format!("unbekannte Option {s}")),
+            "--tui" => a.tui = true,
+            "--skin" => a.skin = Some(value("--skin")?.into()),
+            _ if s.starts_with('-') && s != "-" => return Err(unknown_option(&s)),
             _ => a.files.push(arg),
         }
     }
@@ -303,10 +420,22 @@ fn main() -> ExitCode {
         Ok(Some(a)) => a,
         Ok(None) => return ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Fehler: {e}\n\n{HELP}");
+            // nichts starten; kurze Meldung statt der ganzen Hilfe (BUG-012)
+            eprintln!("Fehler: {e}\nHilfe: jamplayer --help");
             return ExitCode::from(2);
         }
     };
+    // Standard: Skin-Oberfläche (T5)
+    if !args.tui && !args.line && args.render.is_none() && !args.list_devices && !args.list_presets
+    {
+        return match run_skin(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Fehler: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let result = if args.list_presets {
         run_list_presets();
         Ok(())
@@ -398,6 +527,89 @@ fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), S
         println!("Playlist gespeichert: {}", out.display());
     }
     Ok((session, id))
+}
+
+/// Skin-Oberfläche: Skinwahl, Sitzung aus Eingaben bzw. gespeicherter Sitzung, Fenster,
+/// Speichern beim Beenden (T5).
+fn run_skin(args: &Args) -> Result<(), String> {
+    let saved = match &args.session_file {
+        Some(p) => match jam_session::state::SessionState::load(p) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Warnung: Sitzung nicht geladen ({}): {e}", p.display());
+                None
+            }
+        },
+        None => None,
+    };
+    let dir = start::skins_dir();
+    let skin = start::choose_skin(
+        args.skin.as_deref(),
+        saved.as_ref().and_then(|s| s.skin.as_deref()),
+        dir.as_deref(),
+    )?;
+    let mut entries = Vec::new();
+    if !args.files.is_empty() {
+        let c = collect(&args.files, args.codepage);
+        for (p, e) in &c.errors {
+            eprintln!("✗ {}: {e}", p.display());
+        }
+        if c.entries.is_empty() {
+            return Err("keine abspielbaren Einträge gefunden".into());
+        }
+        entries = c.entries;
+    }
+    let device = args.device.clone();
+    let mode = args.mode;
+    let dsp = args.given.dsp.then_some(args.dsp);
+    let playback = args.given.playback.then_some(args.playback);
+    let player = move || -> Result<Player, String> {
+        // Ohne Audiogerät: stummer Ausgabeweg, Meldung einmal (Rückfrage 138)
+        let p = match Player::open_device(device.as_deref()) {
+            Ok(p) => p,
+            Err(e) => {
+                static WARNED: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+                }
+                Player::open_silent(AudioSpec::new(44_100, 2))
+            }
+        };
+        if let Some(d) = dsp {
+            p.set_dsp(d);
+        }
+        if let Some(pb) = playback {
+            p.set_playback(pb);
+        }
+        Ok(p)
+    };
+    let overrides = start::Overrides {
+        volume: args.given.volume.then_some(args.volume),
+    };
+    let session = start::start_session(entries, saved.as_ref(), overrides, player.clone(), seed())?;
+    let session = session.map(|mut s| {
+        if !args.files.is_empty() {
+            s.nav.set_mode(mode);
+        }
+        s
+    });
+    // Drag & Drop ohne Sitzung: Gerät erst dann öffnen
+    let opener: skinwin::SessionOpener = Box::new(move || {
+        let p = player()?;
+        if let Some(v) = overrides.volume {
+            p.set_volume(v);
+        }
+        Ok(Session::new(p, seed()))
+    });
+    let session = skinwin::run(&skin, session, Some(opener))?;
+    if let Some(path) = &args.session_file {
+        let st = start::state_to_save(session.as_ref(), saved, &skin);
+        if let Err(e) = st.save(path) {
+            eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display());
+        }
+    }
+    Ok(())
 }
 
 fn seed() -> u64 {
@@ -496,14 +708,21 @@ fn run_play(args: &Args) -> Result<(), String> {
         s
     };
     use std::io::IsTerminal;
-    let result = if !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+    let result = if args.tui
+        || !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
     {
         tui::run(&mut session)
     } else {
         play_loop(&mut session, list_id)
     };
     if let Some(path) = &args.session_file {
-        match session.snapshot().save(path) {
+        // den Skin der Skin-Oberfläche behalten (T5)
+        let mut st = session.snapshot();
+        st.skin = jam_session::state::SessionState::load(path)
+            .ok()
+            .flatten()
+            .and_then(|s| s.skin);
+        match st.save(path) {
             Ok(()) => println!("Sitzung gespeichert: {}", path.display()),
             Err(e) => eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display()),
         }
@@ -665,5 +884,64 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
             }
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod arg_tests {
+    use super::*;
+
+    fn parse(v: &[&str]) -> Result<Option<Args>, String> {
+        parse_args_from(v.iter().map(OsString::from))
+    }
+
+    /// BUG-012: `-skin` (ein Bindestrich) ist eine unbekannte Option mit Vorschlag, keine
+    /// Eingabe; nichts wird gestartet (Exit 2 in `main`).
+    #[test]
+    fn unknown_option_with_suggestion() {
+        let e = parse(&["-skin", "Galantis.acs3", "musik/"]).err().unwrap();
+        assert_eq!(e, "Unbekannte Option „-skin“ – meinten Sie „--skin“?");
+        let e = parse(&["--sesion", "x"]).err().unwrap();
+        assert!(e.contains("meinten Sie „--session“?"), "{e}");
+        let e = parse(&["-TUI"]).err().unwrap();
+        assert!(e.contains("„--tui“"), "{e}");
+        let e = parse(&["--volum", "50"]).err().unwrap();
+        assert!(e.contains("„--volume“"), "{e}");
+        // ohne passende Option kein Vorschlag
+        let e = parse(&["--xyzzy-plugh"]).err().unwrap();
+        assert_eq!(e, "Unbekannte Option „--xyzzy-plugh“");
+        let e = parse(&["-x"]).err().unwrap();
+        assert!(e.starts_with("Unbekannte Option „-x“"), "{e}");
+    }
+
+    /// `-` allein und alles nach `--` sind Eingaben; Werte mit `-` (z. B. `--pitch -3`) bleiben
+    /// Werte; bekannte Optionen wie bisher.
+    #[test]
+    fn dash_inputs_and_values() {
+        let a = parse(&["--skin", "S.acs3", "-", "--", "-skin", "--tui"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.skin.as_deref(), Some(std::path::Path::new("S.acs3")));
+        assert_eq!(a.files, ["-", "-skin", "--tui"].map(OsString::from));
+        assert!(!a.tui);
+        let a = parse(&["--pitch", "-3", "x.flac"]).unwrap().unwrap();
+        assert_eq!(a.playback.pitch_semitones, -3.0);
+        assert_eq!(a.files, [OsString::from("x.flac")]);
+    }
+
+    /// Jede Option der Hilfe ist bekannt (Vorschläge vollständig).
+    #[test]
+    fn known_options_cover_help() {
+        for word in HELP.split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')') {
+            let w = word.trim_end_matches(['.', ':', ';']);
+            if w.starts_with("--")
+                && w.len() > 2
+                && w.chars()
+                    .skip(2)
+                    .all(|c| c.is_ascii_lowercase() || c == '-')
+            {
+                assert!(KNOWN_OPTIONS.contains(&w), "{w} fehlt in KNOWN_OPTIONS");
+            }
+        }
     }
 }

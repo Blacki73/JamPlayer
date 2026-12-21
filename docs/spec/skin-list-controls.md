@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.13 (Entwurf; v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.14 (Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -443,6 +443,80 @@ Beobachtet: Simulation nach dieser Regel gegen die AIMP-Referenz, Fläche des El
 
 Einzelbild 1 (z. B. Pandemic: nur ein halbdurchsichtiger Rand) ist vermutlich der Fokuszustand
 [UNBESTÄTIGT].
+
+### 3.6 Playlist mit Einträgen (v0.14, Entwurf; Grundlage für Testversion T4)
+Beobachtet an den Referenzzuständen „gestoppt mit geladener Playlist“ (`PL-…`) und „pausiert“
+(`PS-…`) von Pandemic, Fantasy, WMP8 und Bliss 4K mit den fünf eigenen Testdateien
+(`skin-data-providers.md` §11). Einstellungen des frischen Profils (`[Playlist.Manager]`):
+`FormatMainLine=%IF(%Artist,%Artist - %Title,%Title)`,
+`FormatSecondLine=%FileFormat :: %SampleRate, %BitRate, %FileSize`, `GroupFormatLine=%FileDir`.
+Diese drei Vorlagen gelten in JamPlayer als Vorgabe.
+
+**Aufbau (von oben):** Je Gruppe ein Gruppenkopf, darunter die Einträge der Gruppe. Gruppiert wird
+nach `GroupFormatLine`; alle Testdateien liegen in einem Ordner → eine Gruppe.
+
+**Gruppenkopf** (Schrift `HeaderFonts.Normal`, Farbe der Schrift):
+- Höhe = max(h(Kopfschrift), Höhe Einzelbild `HeaderSwitches`) + 13 [UNBESTÄTIGT als Regel].
+  Beobachtet: Pandemic (Tahoma 12 fett, Schalter 12) 25; WMP8 (MS Sans Serif 13, Schalter 13) 26;
+  Fantasy (Tahoma 13 fett) 26.
+- Links: Auf-/Zuklapp-Knopf `HeaderExpandButtons`, falls `HeaderExpandButtonPosition` nicht
+  `ebpRight` ist (Vorgabe links), Einzelbild 1 = aufgeklappt, bei x = 6. Dann der Schalter
+  `HeaderSwitches` Einzelbild 1 (eingeschaltet) bei x = 6 bzw. 6 + Knopfbreite.
+  Beobachtet: WMP8 Knopf (10×9) bei (6, 9), Schalter (13×13) bei (16, 7); Pandemic Schalter
+  (16×12) bei (6, 7), Knopf rechts (15×12) bei (306, 7) = Breite − 6 − 15.
+- Text: Gruppenname = **letzter Bestandteil** des Ordners aus `%FileDir` (`audio`)
+  [UNBESTÄTIGT: Regel]; rechts `Anzahl / Gesamtdauer` (`5 / 8:38`), Dauer wie `%Duration`.
+- Senkrecht: Schalter und Knopf bei y = 7 in Pandemic (Höhe 25) und WMP8 (26) [UNBESTÄTIGT als
+  Regel]; Text mittig.
+- Linie unter dem Kopf: Pandemic (keine `HeaderBackground`-Textur, Bild 0×0) zeichnet eine
+  1 px hohe Linie in der Kopfschriftfarbe bei y = Höhe − 2, x 4 … Breite − 5. WMP8 und Bliss
+  zeigen ebenfalls eine Linie, Fantasy nicht [UNBESTÄTIGT: Bedingung].
+
+**Eintrag** (zweizeilig; Zeile 1 `ItemLine1Fonts`, Zeile 2 `ItemLine2Fonts`):
+- Höhe = max(h1, Höhe `ItemSwitches`) + max(h2, Höhe Einzelbild `ItemMarks`) + 5.
+  Beobachtet: Pandemic 13 + max(11, 14) + 5 = 32; Fantasy 13 + max(12, 9) + 5 = 30;
+  WMP8 13 + max(11, 12) + 5 = 30 (Zeilenabstand der Schalter).
+- Oberer Innenabstand 3: Zeile 1 beginnt bei Eintrag + 3, Zeile 2 bei Eintrag + 3 + max(h1, Schalter).
+  Schalter `ItemSwitches` Einzelbild 1 in Zeile 1 senkrecht mittig (abgerundet), waagerecht an
+  derselben x wie der Kopfschalter. Beobachtet: Pandemic Eintrag 25 → Schalter y 28; WMP8 26 → 29.
+- Zeile 2 beginnt an derselben x wie Zeile 1.
+- **Rechter Inhaltsrand** R = Breite − 6 − (Breite von `HeaderExpandButtons`, wenn
+  `HeaderExpandButtonPosition = ebpRight`, sonst 0). Die Spalte rechts bleibt also auch in den
+  Einträgen für den Kopfknopf frei.
+  Beobachtet: Pandemic (Knopf rechts, 15 breit) R = 327 − 6 − 15 = 306; Fantasy (Knopf links)
+  R = 300 − 6 = 294.
+- Rechts: fünf Bewertungsbilder `ItemMarks` (Einzelbild 0 = keine Bewertung) in Zeile 2
+  nebeneinander, letztes endet bei R (Pandemic 13 breit: 241…305; Fantasy 9 breit: 249…293),
+  senkrecht mittig in Zeile 2. Die Dauer (`%Duration`, Schrift Zeile 1) steht rechtsbündig in
+  Zeile 1 und endet 6 px vor R (letztes Pixel Pandemic 299, Fantasy 287) [UNBESTÄTIGT: genauer
+  Abstand bei anderer Schrift].
+- **Einrückung links:** Schalter `ItemSwitches` an derselben x wie der Kopfschalter, also 6 bzw.
+  6 + Knopfbreite bei Knopf links (Fantasy: Knopf 8 breit, Schalter 14…21). Die Nummer `N.`
+  beginnt 3 px nach dem Schalter (Ursprung 24 in beiden Skins), der Text 16–17 px danach
+  (Pandemic 40, Fantasy 41) [UNBESTÄTIGT: Breite der Nummernspalte = breiteste Nummer + Abstand].
+- Text, der nicht passt, wird mit `…` gekürzt (Bliss: `15.98 …`).
+- Zustände: Farben aus `ItemBackgroundColors` und Schriften aus `ItemLine1Fonts`/`ItemLine2Fonts`
+  je Zustand (`Normal`, `Normal2` für jede zweite Zeile [UNBESTÄTIGT], `Selected…`,
+  `Playing…`, `Dead…`). Die Zeilenfläche reicht von x 4 bis Breite − 5 (Pandemic).
+  - Nach dem Laden ist Eintrag 1 der **aktuelle Titel** (auch gestoppt), ausgewählt und
+    fokussiert: Zustand `PlayingSelectedFocused`, Fokusrahmen gepunktet in `FocusRectColor` um die
+    Zeilenfläche. Beobachtet Pandemic gestoppt: Fläche (90, 90, 90) = `PlayingSelectedFocused`
+    FF5A5A5A, Rahmen (165, 165, 165) = `FocusRectColor` FFA5A5A5.
+  - Nicht ausgewählte Einträge: `Normal` bzw. `Normal2` (Pandemic beide 0 = nichts gezeichnet).
+  - Ausnahme WMP8 (reproduzierbar): Eintrag 1 nach dem Laden nur `Playing` (0BBFF4), nicht
+    ausgewählt, kein Fokusrahmen [UNBESTÄTIGT: Ursache].
+- Kopfangabe rechts (Antwort 137): endet bei Knopf-x − 4 mit Knopf rechts, sonst bei Breite − 14
+  (letztes Pixel) [UNBESTÄTIGT]. Aufklappknopf links: mittig in einer Spalte der Breite 10 ab x 6
+  [UNBESTÄTIGT] (Fantasy Knopf 8 → x 7, Schalter 15; WMP8 Knopf 10 → x 6, Schalter 16).
+- Lagen gemessen (Antwort 132): Nummer rechtsbündig in ihrer Spalte, Spalte endet 5 px vor dem
+  Text; Text der Zeilen senkrecht mittig in der Zeilenhöhe; Dauer endet (letztes Pixel) bei R − 7.
+- Die Infozeile unter der Liste (`5 / 00:00:08:38 / 87.14 MB`) ist ein eigenes `TextDisplay`
+  am Pin `Playlist.ContentInfo` (Pandemic `LengthLabel`): Anzahl / Gesamtdauer `dd:hh:mm:ss` /
+  Gesamtgröße (MB mit zwei Nachkommastellen; leer `0 / 00:00:00:00 / 0 B`). Gleiches Format wie
+  `MLTable.ContentInfo` (§3.4).
+
+Bildvergleich für T4: Referenzen `PL-` und `PS-` der vier Skins; Ziel zunächst Struktur und
+Lage, die offenen Punkte werden danach am Vergleich geklärt.
 
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.

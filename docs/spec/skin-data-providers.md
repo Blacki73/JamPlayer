@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.16 (§9 Zähler-Provider, §10 Ruhezustand; v0.16: Ruhewerte der Schieberegler; v0.15: Aktions-Pin an `Visibility`; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
+**Stand:** 2026-12-18 · Spec-Team · Version 0.17 (§9 Zähler-Provider, §10 Ruhezustand, §11 Wiedergabezustand; v0.17: §11; v0.16: Ruhewerte der Schieberegler; v0.15: Aktions-Pin an `Visibility`; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -235,6 +235,31 @@ Sichtbarkeit in der Stichprobe steuern:
 
 - Andere eingebaute Quellen ohne Eintrag liefern weiterhin den Wert nach §8, also 0. Für die
   Sichtbarkeit gilt die Übergangslösung aus `skin-layout.md` §7.2: Das Objekt bleibt sichtbar.
+
+## 11. Wiedergabezustand (v0.17, beobachtet)
+Grundlage: Testskin `JAMTEST-TM` (siehe `skin-templates.md` §3) mit Textanzeigen `X=[%v]` an den
+Pins, Referenzzustände „gestoppt mit geladener Playlist“ (`PL-…`), „spielt bei 0:03“ (`PP-…`) und
+„pausiert bei 0:05“ (`PS-…`), Testdateien aus `spec-ref/own/audio` (nur lokal). Werte als Text:
+
+| Pin | gestoppt | spielt / pausiert | Regel |
+|---|---|---|---|
+| `prvPlayerState.State` | `0` | `1` / `2` | 0 gestoppt, 1 spielt, 2 pausiert |
+| `prvPlayerState.TrackPosition` | `00:00:00` | `00:00:05` | Sekunden abgeschnitten, `hh:mm:ss` |
+| `prvPlayerState.TrackDuration` | `00:00:00` | `00:01:35` | Dauer der laufenden Datei; gestoppt 0 (auch mit geladener Playlist) |
+| `prvPlayerState.TrackPositionRemaining` | `00:00:00` | `-00:01:30` | `-` + (⌊Dauer⌋ − ⌊Position⌋); bei 0 ohne Vorzeichen |
+| `prvPlayerState.Progress` | `0.00%` | `5.82%` | Position / Dauer · 100, zwei Nachkommastellen (Position hier 5,53 s) |
+| `prvPlayingFileInfo.BitRate` | `0` | `1411` | kbit/s |
+| `prvPlayingFileInfo.SampleRate` | `000` | `044` | kHz, dreistellig mit führenden Nullen [UNBESTÄTIGT: Ziffernzahl] |
+| `prvPlayingFileInfo.Mark` | `0` | `0` | Bewertung, ohne Bibliothek 0 |
+| `prvPlaylistManager.ActivePlaylistName` | `Default` | `Default` | Name der aktiven Playlist |
+| `prvVolume.Progress` | `80.00%` | `80.00%` | wie `Progress` |
+| `prvPlayerState.Action` (Schieberegler) | 0 | Position / Dauer | wie §4 |
+
+- Die Schalter- und Knopfbilder (z. B. Wiedergabe/Pause) folgen `State`. Die Laufschrift und die
+  Zeitanzeigen folgen ihren Vorlagen (`skin-templates.md`).
+- Gestoppt nach Laden: Die Playlist ist gefüllt, aber `prvPlayingFileInfo` ist leer (kein
+  laufender Titel); erst Wiedergabe füllt ihn.
+- Referenzbilder dieser Zustände gibt es für Pandemic, Bliss 4K, Fantasy und WMP8 (`PL-`, `PS-`).
 
 ## Offene Punkte
 1. Takt von `Flashing`, Aktualisierungsrate der Provider, Wiederholrate von `ActionOnHold`.

@@ -1,0 +1,606 @@
+//! Smoke-Test der Skin-Oberfläche (Testversion T1) unter X11, gedacht für Xvfb:
+//! `make test-gui`. `jamplayer --skin <synthetischer Skin>` öffnet ein Fenster. Geprüft werden
+//! die Fenstergröße (Anfangsgröße des Formulars), der Inhalt per Bildschirmfoto (gleich dem
+//! Rahmen, den `skin-render` erzeugt) und das Beenden durch Schließen (`WM_DELETE_WINDOW`).
+//! T3: synthetische Klicks per XTEST (Knopfbilder, Fenster ziehen, Aktion `acMainExit`).
+//! Ohne `DISPLAY` überspringen sich die Tests mit Hinweis.
+
+#[path = "../src/testskin.rs"]
+mod testskin;
+
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use jam_render::Surface;
+use jam_skin_engine::{Form, MouseButton};
+use jam_skin_format::migrate::migrate_skin;
+use jam_skin_format::read_skin;
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto;
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, ImageFormat,
+    MapState, Window,
+};
+use x11rb::protocol::xtest::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Erwarteter Rahmen wie `skin-render` (vormultipliziert, `0xAARRGGBB`).
+fn expected(file: &[u8]) -> ((u32, u32), Vec<u32>) {
+    expected_at(file, None)
+}
+
+/// Wie [`expected`], in der Größe `size` (sonst Anfangsgröße).
+fn expected_at(file: &[u8], size: Option<(u32, u32)>) -> ((u32, u32), Vec<u32>) {
+    let skin = migrate_skin(&read_skin(file).unwrap().skin).unwrap().skin;
+    let mut form = Form::load(&skin, "AIMPMainForm").unwrap();
+    let size = size.unwrap_or_else(|| form.initial_size());
+    form.layout(size);
+    let mut s = Surface::new(size.0, size.1).unwrap();
+    form.render(&mut s);
+    (size, s.to_frame())
+}
+
+fn title(conn: &RustConnection, w: Window) -> String {
+    let utf8 = conn
+        .intern_atom(false, b"UTF8_STRING")
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .map(|r| r.atom);
+    let net = conn
+        .intern_atom(false, b"_NET_WM_NAME")
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .map(|r| r.atom);
+    let mut out = String::new();
+    for (prop, ty) in [
+        (net, utf8),
+        (
+            Some(AtomEnum::WM_NAME.into()),
+            Some(AtomEnum::STRING.into()),
+        ),
+    ] {
+        let (Some(prop), Some(ty)) = (prop, ty) else {
+            continue;
+        };
+        if let Some(r) = conn
+            .get_property(false, w, prop, ty, 0, 1024)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        {
+            out.push_str(&String::from_utf8_lossy(&r.value));
+        }
+    }
+    out
+}
+
+/// Sichtbares Fenster mit „JamPlayer“ im Titel (rekursiv unter der Wurzel).
+fn find_window(conn: &RustConnection, w: Window) -> Option<Window> {
+    let tree = conn.query_tree(w).ok()?.reply().ok()?;
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        if viewable && title(conn, c).contains("JamPlayer") {
+            return Some(c);
+        }
+        if let Some(f) = find_window(conn, c) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// Wartet, bis das Bildschirmfoto des Fensters gleich `frame` ist. Bei Tiefe 32 (ARGB-Visual)
+/// mit Alpha, sonst nur RGB (durchsichtige Pixel erscheinen dann schwarz).
+fn wait_for_frame(
+    conn: &RustConnection,
+    win: Window,
+    size: (u32, u32),
+    frame: &[u32],
+    start: Instant,
+) -> (bool, String) {
+    loop {
+        let img = conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                win,
+                0,
+                0,
+                size.0 as u16,
+                size.1 as u16,
+                !0,
+            )
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let last = match img {
+            Some(img) => {
+                let mask = if img.depth == 32 { !0u32 } else { 0x00FF_FFFF };
+                let shot: Vec<u32> = img
+                    .data
+                    .chunks_exact(4)
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) & mask)
+                    .collect();
+                let want: Vec<u32> = frame.iter().map(|p| p & mask).collect();
+                let diff = shot.iter().zip(&want).filter(|(a, b)| a != b).count();
+                if shot.len() == want.len() && diff == 0 {
+                    return (true, format!("Tiefe {}, pixelgleich", img.depth));
+                }
+                format!(
+                    "Tiefe {}, {diff} von {} Pixeln abweichend",
+                    img.depth,
+                    want.len()
+                )
+            }
+            None => "kein Bild".to_owned(),
+        };
+        if start.elapsed() > TIMEOUT {
+            return (false, last);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+struct Kill(Child);
+
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn window_shows_frame_and_closes() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let file = testskin::acs5();
+    let (size, frame) = expected(&file);
+    assert_eq!(size, testskin::SIZE);
+    let path = std::env::temp_dir().join(format!("jamplayer-gui-{}.acs5", std::process::id()));
+    std::fs::write(&path, &file).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&path)
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet"
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+
+    // Größe = Anfangsgröße des Formulars
+    let geo = conn.get_geometry(win).unwrap().reply().unwrap();
+    assert_eq!((u32::from(geo.width), u32::from(geo.height)), size);
+
+    // Inhalt: Bildschirmfoto des Fensters = Rahmen.
+    let (ok, last) = wait_for_frame(&conn, win, size, &frame, start);
+    assert!(ok, "Fensterinhalt ≠ Rahmen: {last}");
+    eprintln!("test-gui: {}×{}, {last}", size.0, size.1);
+
+    // Größenänderung → neues Layout in der neuen Größe (ohne Fensterverwaltung unter Xvfb
+    // setzt der Test die Größe direkt).
+    let big = (200, 150);
+    conn.configure_window(win, &ConfigureWindowAux::new().width(big.0).height(big.1))
+        .unwrap();
+    conn.flush().unwrap();
+    let want = expected_at(&file, Some(big)).1;
+    let (ok, last) = wait_for_frame(&conn, win, big, &want, Instant::now());
+    assert!(ok, "nach Größenänderung: {last}");
+    eprintln!("test-gui: {}×{}, {last}", big.0, big.1);
+
+    // Schließen (WM_DELETE_WINDOW) beendet das Programm.
+    let protocols = conn
+        .intern_atom(false, b"WM_PROTOCOLS")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let delete = conn
+        .intern_atom(false, b"WM_DELETE_WINDOW")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let ev = ClientMessageEvent::new(32, win, protocols, [delete, 0, 0, 0, 0]);
+    conn.send_event(false, win, EventMask::NO_EVENT, ev)
+        .unwrap();
+    conn.flush().unwrap();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "jamplayer nach dem Schließen nicht beendet"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status:?}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Erwarteter Rahmen in Anfangsgröße nach Mausereignissen am Formular (Engine direkt).
+fn expected_after(file: &[u8], events: &[(&str, i32, i32)]) -> Vec<u32> {
+    let skin = migrate_skin(&read_skin(file).unwrap().skin).unwrap().skin;
+    let mut form = Form::load(&skin, "AIMPMainForm").unwrap();
+    let size = form.initial_size();
+    form.layout(size);
+    for &(ev, x, y) in events {
+        match ev {
+            "move" => form.pointer_move(x, y),
+            "down" => form.pointer_down(x, y, MouseButton::Left),
+            "up" => form.pointer_up(x, y, MouseButton::Left),
+            _ => unreachable!(),
+        };
+    }
+    form.layout(size);
+    let mut s = Surface::new(size.0, size.1).unwrap();
+    form.render(&mut s);
+    s.to_frame()
+}
+
+/// Lage des Fensters auf dem Bildschirm.
+fn origin(conn: &RustConnection, win: Window, root: Window) -> (i16, i16) {
+    let t = conn
+        .translate_coordinates(win, root, 0, 0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    (t.dst_x, t.dst_y)
+}
+
+/// Synthetische Maus (XTEST): bewegen (absolut), Taste 1 drücken/loslassen.
+fn fake(conn: &RustConnection, root: Window, ev: &str, x: i16, y: i16) {
+    let (ty, detail) = match ev {
+        "move" => (xproto::MOTION_NOTIFY_EVENT, 0),
+        "down" => (xproto::BUTTON_PRESS_EVENT, 1),
+        "up" => (xproto::BUTTON_RELEASE_EVENT, 1),
+        _ => unreachable!(),
+    };
+    conn.xtest_fake_input(ty, detail, 0, root, x, y, 0).unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+/// T3: synthetischer Klick per XTEST. Knopf `Play`: Bild „Maus darüber“, „gedrückt“, nach
+/// Loslassen außerhalb wieder normal (Bildschirmfoto = Rahmen der Engine); Ziehen auf freier
+/// Fläche verschiebt das Fenster; Klick auf `Exit` (`acMainExit`) beendet das Programm.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn click_changes_frame_and_runs_action() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let file = testskin::acs5();
+    let (size, frame) = expected(&file);
+    let path = std::env::temp_dir().join(format!("jamplayer-gui-t3-{}.acs5", std::process::id()));
+    std::fs::write(&path, &file).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&path)
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet"
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let (ok, last) = wait_for_frame(&conn, win, size, &frame, start);
+    assert!(ok, "Anfangsbild: {last}");
+    let (wx, wy) = origin(&conn, win, root);
+
+    // Maus über `Play` (30, 10, 20×20)
+    let mut done: Vec<(&str, i32, i32)> = Vec::new();
+    for (ev, x, y, what) in [
+        ("move", 40, 20, "Maus darüber"),
+        ("down", 40, 20, "gedrückt"),
+        ("move", 100, 45, "herausgezogen, bleibt gedrückt"),
+        ("up", 100, 45, "außerhalb losgelassen"),
+    ] {
+        fake(&conn, root, ev, wx + x as i16, wy + y as i16);
+        done.push((ev, x, y));
+        let want = expected_after(&file, &done);
+        let (ok, last) = wait_for_frame(&conn, win, size, &want, Instant::now());
+        assert!(ok, "{what}: {last}");
+        eprintln!("test-gui T3: {what}: {last}");
+    }
+    assert!(child.0.try_wait().unwrap().is_none());
+
+    // Fenster ziehen: Druck auf freie Fläche (5, 40), Zug um (+30, +20)
+    fake(&conn, root, "move", wx + 5, wy + 40);
+    fake(&conn, root, "down", wx + 5, wy + 40);
+    for k in 1..=5i16 {
+        fake(&conn, root, "move", wx + 5 + 6 * k, wy + 40 + 4 * k);
+    }
+    fake(&conn, root, "up", wx + 35, wy + 60);
+    let t = Instant::now();
+    while origin(&conn, win, root) != (wx + 30, wy + 20) {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Fenster nicht verschoben: {:?}",
+            origin(&conn, win, root)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (wx, wy) = (wx + 30, wy + 20);
+    eprintln!("test-gui T3: Fenster um (30, 20) verschoben");
+
+    // Klick auf `Exit` (60, 10) beendet das Programm
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "jamplayer nach Klick auf Exit nicht beendet"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status:?}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Kleine stille WAV-Datei (PCM 16 bit, Stereo) für Wiedergabe/Pause im Smoke-Test.
+fn silent_wav(path: &std::path::Path, secs: u32) {
+    let rate = 44_100u32;
+    let data_len = rate * 4 * secs;
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data_len).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&rate.to_le_bytes());
+    v.extend_from_slice(&(rate * 4).to_le_bytes());
+    v.extend_from_slice(&4u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&data_len.to_le_bytes());
+    v.resize(v.len() + data_len as usize, 0);
+    std::fs::write(path, v).unwrap();
+}
+
+/// T6: Skripte im Betrieb. Jeder Skin (Pfade in `JAM_SMOKE_SKINS`, durch `:` getrennt; ohne
+/// die Variable der eigene Testskin) läuft einige Sekunden mit einer stillen Datei im Fenster,
+/// dazu Mausbewegungen und Klicks über ein Raster der Fensterfläche (Wiedergabe/Pause,
+/// Knöpfe). Erwartet: kein `Skriptfehler:` auf stderr. Fremde Skins liegen nicht im Repo und
+/// werden nur lokal angegeben: `make test-skin-scripts SMOKE_SKINS=a.acs5:b.acs4`.
+#[test]
+#[ignore = "braucht einen X-Server und optional lokale Skins (make test-skin-scripts)"]
+fn skins_run_scripts_without_errors() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-skin-scripts: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-t6-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skins: Vec<std::path::PathBuf> = match std::env::var_os("JAM_SMOKE_SKINS") {
+        Some(list) if !list.is_empty() => std::env::split_paths(&list).collect(),
+        _ => {
+            let p = dir.join("eigen.acs5");
+            std::fs::write(&p, testskin::acs5()).unwrap();
+            vec![p]
+        }
+    };
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 20);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut failed = Vec::new();
+    for skin in &skins {
+        if !skin.is_file() {
+            eprintln!("test-skin-scripts: {} fehlt, übersprungen", skin.display());
+            continue;
+        }
+        let log = dir.join("stderr.txt");
+        // erst mit der stillen Datei (Wiedergabe); ohne Audiogerät (Container) endet das
+        // Programm beim Start – dann ohne Datei
+        let mut found = None;
+        for with_file in [true, false] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+            cmd.arg("--no-session").arg("--skin").arg(skin);
+            if with_file {
+                cmd.arg(&wav);
+            }
+            let child = cmd
+                .stderr(std::fs::File::create(&log).unwrap())
+                .spawn()
+                .unwrap();
+            let mut child = Kill(child);
+            let start = Instant::now();
+            let win = loop {
+                if let Some(w) = find_window(&conn, root) {
+                    break Some(w);
+                }
+                if child.0.try_wait().unwrap().is_some() || start.elapsed() > TIMEOUT {
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            if let Some(w) = win {
+                found = Some((child, w));
+                break;
+            }
+            eprintln!(
+                "test-skin-scripts: {} {} kein Fenster",
+                skin.display(),
+                if with_file {
+                    "mit Datei:"
+                } else {
+                    "ohne Datei:"
+                }
+            );
+        }
+        let Some((mut child, win)) = found else {
+            let err = std::fs::read_to_string(&log).unwrap_or_default();
+            failed.push(format!("{}: kein Fenster\n{err}", skin.display()));
+            continue;
+        };
+        std::thread::sleep(Duration::from_millis(1500));
+        let geo = conn.get_geometry(win).unwrap().reply().unwrap();
+        let (wx, wy) = origin(&conn, win, root);
+        // Raster 5 × 4 über die Fläche (Ränder ausgespart), je bewegen, drücken, loslassen
+        'grid: for j in 1..=4i32 {
+            for i in 1..=5i32 {
+                if child.0.try_wait().unwrap().is_some() {
+                    break 'grid;
+                }
+                let x = wx + (i * i32::from(geo.width) / 6) as i16;
+                let y = wy + (j * i32::from(geo.height) / 5) as i16;
+                fake(&conn, root, "move", x, y);
+                fake(&conn, root, "down", x, y);
+                fake(&conn, root, "up", x, y);
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2000));
+        drop(child);
+        let err = std::fs::read_to_string(&log).unwrap_or_default();
+        let errors: Vec<&str> = err.lines().filter(|l| l.contains("Skriptfehler")).collect();
+        eprintln!(
+            "test-skin-scripts: {}: {} Skriptfehler",
+            skin.display(),
+            errors.len()
+        );
+        if !errors.is_empty() {
+            failed.push(format!("{}:\n  {}", skin.display(), errors.join("\n  ")));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// T7: Smoke-Test der Testversion (`make smoke`). `jamplayer` mit dem eigenen Testskin, zwei
+/// erzeugten WAV-Dateien und einer eigenen Sitzungsdatei; per XTEST Abspielen, Pause,
+/// Fortsetzen, Weiter, Stopp und Beenden (Knopf `Exit`). Ohne Audiogerät läuft die Wiedergabe
+/// über den stummen Ausgabeweg. Erwartet: Exit-Code 0, keine Skriptfehler, Sitzung geschrieben
+/// (zweiter Titel aktuell, Skin gespeichert).
+#[test]
+#[ignore = "braucht einen X-Server (make smoke / make test-gui starten Xvfb)"]
+fn smoke_play_pause_stop_next() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("smoke: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-smoke-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let a = dir.join("a.wav");
+    let b = dir.join("b.wav");
+    silent_wav(&a, 30);
+    silent_wav(&b, 30);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&a)
+        .arg(&b)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // erstes Bild abwarten
+    std::thread::sleep(Duration::from_millis(500));
+    let (wx, wy) = origin(&conn, win, root);
+    let click = |x: i16, y: i16, what: &str| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+        eprintln!("smoke: {what}");
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    click(40, 20, "Abspielen");
+    click(40, 20, "Pause");
+    click(40, 20, "Fortsetzen");
+    click(100, 41, "Weiter");
+    click(40, 41, "Stopp");
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "jamplayer vorzeitig beendet:\n{}",
+        stderr()
+    );
+    click(70, 20, "Beenden");
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "jamplayer nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    eprintln!("smoke: stderr:\n{err}");
+    assert!(status.success(), "Exit-Code {status:?}:\n{err}");
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    let state = jam_session::state::SessionState::load(&session)
+        .expect("Sitzung lesbar")
+        .expect("Sitzung geschrieben");
+    assert_eq!(state.skin.as_deref(), Some(skin.as_path()));
+    let json = state.to_json();
+    let compact: String = json.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(
+        compact.contains("\"current\":{\"playlist\":0,\"entry\":1}"),
+        "zweiter Titel nicht aktuell: {json}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

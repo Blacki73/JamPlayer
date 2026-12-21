@@ -10,7 +10,13 @@ publish = false
 [dependencies]
 jam-skin-format = { path = "../jam-skin-format" }
 jam-render = { path = "../jam-render" }
+# Titelinformationen (Wiedergabezustand, Testversion T2)
+jam-core = { path = "../jam-core" }
 # Textausgabe (skin-text.md): TrueType/OpenType lesen, Konturen rastern (reines Rust)
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 ab_glyph_rasterizer = "0.1"
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# skin-render --state: Titel aus Audiodateien lesen (Testversion T2)
+jam-audio = { path = "../jam-audio" }

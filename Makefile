@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test test-formats check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -24,6 +24,38 @@ test:
 # Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame – siehe Containerfile)
 test-formats:
 	$(CARGO) test -p jam-audio --test formats -- --ignored
+
+# Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile).
+# Ohne xvfb-run wird er mit Hinweis übersprungen.
+test-gui:
+	@if command -v xvfb-run > /dev/null 2>&1; then \
+	  xvfb-run -a -s "-screen 0 640x480x24" \
+	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1; \
+	else \
+	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
+	fi
+
+# Start unter Wayland ohne Bildschirm (weston headless, BUG-010); ohne weston übersprungen.
+test-wayland:
+	CARGO="$(CARGO)" tools/wayland-test.sh
+
+# T7: Smoke-Test der Testversion unter Xvfb (eigener Testskin, erzeugte WAVs, Klicks per XTEST;
+# Exit-Code, Skriptfehler, Sitzung). Optional SMOKE_SKINS wie bei test-skin-scripts.
+smoke:
+	CARGO="$(CARGO)" SMOKE_SKINS="$(SMOKE_SKINS)" tools/smoke-test.sh
+
+# T6: Skripte im Betrieb unter Xvfb ohne Laufzeitfehler (nur lokal, nicht in ci). Fremde
+# Skins liegen nicht im Repo; Pfade durch `:` getrennt, ohne SMOKE_SKINS der eigene Testskin:
+#   make test-skin-scripts SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4
+SMOKE_SKINS ?=
+test-skin-scripts:
+	@if command -v xvfb-run > /dev/null 2>&1; then \
+	  JAM_SMOKE_SKINS="$(SMOKE_SKINS)" xvfb-run -a -s "-screen 0 1280x1024x24" \
+	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 \
+	    skins_run_scripts_without_errors; \
+	else \
+	  echo "test-skin-scripts: xvfb-run nicht gefunden – übersprungen"; \
+	fi
 
 check:
 	$(CARGO) check --workspace --all-targets
@@ -48,7 +80,7 @@ editor:
 doc:
 	$(CARGO) doc --workspace --no-deps
 
-ci: fmt-check clippy test test-formats
+ci: fmt-check clippy test test-formats test-gui test-wayland
 
 clean:
 	$(CARGO) clean

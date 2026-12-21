@@ -41,6 +41,11 @@ pub(super) struct ScriptState {
     config: ConfigStore,
     /// Zufallszustand.
     seed: u64,
+    /// Schon gemeldete Laufzeitfehler (Skript und Fehlertext; T6: je Skript und Fehlerort
+    /// einmal).
+    reported: std::collections::HashSet<String>,
+    /// Neue Laufzeitfehler seit [`Form::take_script_errors`].
+    new_errors: Vec<String>,
 }
 
 impl ScriptState {
@@ -165,7 +170,7 @@ impl Form {
         Ok(ran)
     }
 
-    fn run_element_event(
+    pub(super) fn run_element_event(
         &mut self,
         element: &str,
         event: &str,
@@ -379,13 +384,40 @@ impl Form {
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1);
         if let Err(e) = r {
-            let msg = format!("{label}: Laufzeitfehler: {e}");
-            self.scripts.log.push(msg.clone());
-            if !self.warnings.contains(&msg) {
-                self.warnings.push(msg);
+            // einmal je Skript und Fehlerort (T6); der Zustand eines Zählers gehört nicht dazu
+            let base = label.split(" (State = ").next().unwrap_or(label);
+            let msg = format!("{base}: Laufzeitfehler: {e}");
+            if self.scripts.reported.insert(msg.clone()) {
+                self.scripts.log.push(msg.clone());
+                self.scripts.new_errors.push(msg.clone());
+                if !self.warnings.contains(&msg) {
+                    self.warnings.push(msg);
+                }
             }
         }
         dirty
+    }
+
+    /// Laufzeitfehler außerhalb eines Skripts (fehlender Handler usw.): wie Skriptfehler
+    /// einmal gemeldet.
+    pub(super) fn report_runtime(&mut self, msg: String) {
+        if self.scripts.reported.insert(msg.clone()) {
+            self.scripts.log.push(msg.clone());
+            self.scripts.new_errors.push(msg);
+        }
+    }
+
+    /// Laufzeitfehler der Skripte seit dem letzten Aufruf (dieses und eingebettete Formulare),
+    /// je Skript und Fehlerort einmal (T6, runtime §5).
+    pub fn take_script_errors(&mut self) -> Vec<String> {
+        let mut out = std::mem::take(&mut self.scripts.new_errors);
+        for d in &mut self.docked {
+            out.extend(d.form.take_script_errors());
+        }
+        for d in &mut self.undocked {
+            out.extend(d.form.take_script_errors());
+        }
+        out
     }
 
     /// Skripte der `ScriptableOperatorCounter` mit Binding auf `Position`: Start mit der
@@ -469,7 +501,7 @@ impl Form {
         Ok(())
     }
 
-    fn run_event_handler_nested(
+    pub(super) fn run_event_handler_nested(
         &mut self,
         provider: &str,
         sender: Value,
@@ -738,6 +770,14 @@ impl FormHost<'_> {
         if let (true, ProviderState::Counter { module, .. }) = (is("Module"), &p.state) {
             return Ok(Value::Int(*module));
         }
+        // Timer/Verzögerer (§2.2): `Interval`, `Enabled`
+        let timed = matches!(p.state, ProviderState::Timer | ProviderState::Delayer);
+        if timed && is("Interval") {
+            return Ok(Value::Int(p.interval_ms.map_or(0, |v| v as i64)));
+        }
+        if timed && is("Enabled") {
+            return Ok(Value::Bool(p.enabled));
+        }
         let snapshot: Vec<bool> = self.form.nodes.iter().map(|n| n.visible).collect();
         Ok(self
             .form
@@ -781,7 +821,16 @@ impl FormHost<'_> {
                 p.expression_source = src;
             }
             ProviderState::Concatenator if is("Expression") => p.expression_source = v.to_text(),
+            ProviderState::Timer | ProviderState::Delayer if is("Interval") => {
+                p.interval_ms = Some(u64::try_from(v.to_int()?).unwrap_or(0));
+            }
+            ProviderState::Timer | ProviderState::Delayer if is("Enabled") => {
+                p.enabled = v.to_bool()?;
+            }
             _ => return Err(format!("„{name}“: Eigenschaft „{prop}“ nicht setzbar")),
+        }
+        if is("Enabled") || is("Interval") {
+            self.form.restart_timer(name);
         }
         self.changed();
         Ok(())

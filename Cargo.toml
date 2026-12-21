@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -18,3 +18,10 @@ debug = "line-tables-only"
 inherits = "release"
 debug = false
 strip = true
+
+# softbuffer 0.4.8 mit einer Änderung: unter Wayland wl_shm-Puffer im Format Argb8888
+# (vormultipliziert) statt Xrgb8888, damit durchsichtige Skin-Bereiche durchsichtig sind
+# (BUG-013, Rückfrage 147). Quelle unverändert bis auf
+# vendor/softbuffer/src/backends/wayland/buffer.rs; siehe vendor/softbuffer/JAMPLAYER.md.
+[patch.crates-io]
+softbuffer = { path = "vendor/softbuffer" }

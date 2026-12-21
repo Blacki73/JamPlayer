@@ -2902,3 +2902,598 @@ den Meilenstein Testversion v0.2.0 ersetzt: Ziel, Umfang, Ausschlüsse, Schritte
 Spec-Arbeit und Abnahme. Zurückgestellt: weitere Skins, Reste M5/Bliss, Feinabgleich AIMP2, K-2.
 Stand vor T0: 4l gemergt (AIMP2-Skins ACS3 A laden; Bildvergleich 49–92 %, Windows 8 MP
 Renderfehler), make ci grün.
+
+2026-12-18 · Testversion v0.2.0, Schritt T1: Fenster · Rolle Implementierungs-Team
+Branch testversion-t1 von main (6b44966).
+Umgesetzt:
+  - jam-render:
+      - Feature `window` mit winit 0.30 und softbuffer 0.4, ohne Standard-Features; X11 und
+        Wayland per dlopen.
+      - Modul window.rs: Trait WindowContent (Titel, Anfangs-/Mindest-/Höchstgröße, render) und
+        window::run.
+      - Randloses Fenster (with_decorations(false)), with_transparent(true), physische Pixel
+        (DPI fest 100 %).
+      - ControlFlow::Wait: Gezeichnet wird nur bei RedrawRequested (Expose) und nach Resized.
+      - Neues Layout nur bei geänderter (auf Min/Max begrenzter) Größe; sonst den letzten Rahmen
+        erneut übergeben. Schließen beendet die Ereignisschleife.
+      - Surface::to_frame: PARGB (BGRA) → u32 0xAARRGGBB, vormultipliziert. softbuffer nutzt die
+        unteren 24 Bit; bei ARGB-Visual (X11, Tiefe 32) gilt das obere Byte als Alpha.
+      - Wayland: Xrgb8888, also deckend (R4, dokumentiert).
+  - apps/jamplayer:
+      - `--skin <datei>`: lesen, umwandeln (wie skin-render), AIMPMainForm laden (angedockte
+        Formulare wie im Renderer), Fenster öffnen. Schließen beendet das Programm.
+      - Ohne --skin unverändert Terminal-Oberfläche bzw. Zeilenmodus. `--tui` erzwingt die
+        Terminal-Oberfläche, auch mit --skin.
+      - Audio/Sitzung noch nicht angebunden. Mit --skin angegebene Dateien: Hinweis.
+      - skinwin.rs: FormWindow (WindowContent für ein Formular); testskin.rs: synthetischer Skin
+        (nur Tests).
+  - Makefile:
+      - neues Ziel `make test-gui`: xvfb-run + `cargo test -p jamplayer --test gui -- --ignored`.
+      - ohne xvfb-run übersprungen mit Hinweis.
+      - `make ci` enthält test-gui.
+  - Containerfile: xvfb, xauth und die per dlopen geladenen X11-Bibliotheken (libx11-xcb1,
+    libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0). In dieser Umgebung per apt installiert.
+  - packaging/deb: dlopen-Bibliotheken als Recommends, weil sie nicht in NEEDED stehen.
+  - PLAN §3: Abhängigkeiten und Begründung der C-Bibliotheken. BUILD.md: test-gui.
+Angepasste Tests: keine.
+Rückfragen: 128 (Position, Titel, fremde Fenstergröße, Wayland-Durchsichtigkeit).
+Tests:
+  - jamplayer skinwin (+2):
+      - frame_matches_skin_render: Rahmen = Surface von skin-render und nach Rückrechnung
+        gleich dem PNG; Stichproben für durchsichtig, halbdurchsichtig, Knopf und eingebettete
+        Playlist.
+      - resize_relayouts.
+  - jamplayer tests/gui.rs (+1, ignoriert, läuft in make test-gui):
+      - Fenster erscheint in Anfangsgröße 120×58.
+      - Bildschirmfoto (x11rb GetImage, Tiefe 32) ist pixelgleich zum Rahmen.
+      - Nach ConfigureWindow 200×150: pixelgleich zum neuen Layout.
+      - WM_DELETE_WINDOW beendet mit Exit-Code 0.
+  - Workspace 445 (mit test-formats und test-gui). make ci grün.
+
+2026-12-18 Spec-Team: Spec für T3/T4 (Testversion)
+  - skin-list-controls v0.14 §3.6 Playlist mit Einträgen (Entwurf): Gruppenkopf, Zeilenhöhe
+    max(h1, Schalter) + max(h2, Bewertungsbild) + 5, Spalten, Zustände; beobachtet an PL-/PS-
+    Referenzen von Pandemic, Fantasy, WMP8, Bliss 4K.
+  - ui-behaviour v0.1 (neu): Fenster verschieben über Layout-Flächen, Knopfzustände bei
+    Maus darüber/gedrückt/eingefangen, Schieberegler (Sprung beim Klick, Rad ±PositionSmallChange,
+    Ziehen mit Schiebermitte unter der Maus). Beobachtung per xdotool in der Referenzumgebung
+    (Bilder T3, T3b lokal).
+  - Kein Code geändert. Tests: make ci grün.
+2026-12-18 · Testversion v0.2.0, Schritt T2: Live-Provider · Rolle Implementierungs-Team
+Branch testversion-t2 von testversion (cc655c0; skin-data-providers v0.17 §11, skin-templates v0.3 §3).
+Umgesetzt:
+  - jam-skin-engine/playback.rs (neu):
+      - PlaybackState: Zustand, Position, laufender Titel als TrackData, Lautstärke,
+        Playlistname.
+      - pin_source() erzeugt die Pin-Tabelle (RestState). Der Ruhezustand ist der Sonderfall
+        PlaybackState::default(); RestState::default() trägt ihn selbst ein, Test
+        default_is_rest_state.
+      - Werte nach §11:
+          - State 0/1/2.
+          - Zeiten auf Sekunden abgeschnitten, hh:mm:ss.
+          - Restzeit `-` + (⌊Dauer⌋ − ⌊Position⌋).
+          - Progress mit zwei Nachkommastellen; BitRate; SampleRate dreistellig.
+          - Mark 0, ActivePlaylistName, prvVolume.Progress.
+          - Slider prvPlayerState.Action/prvVolume.Action.
+          - Gestoppt: prvPlayingFileInfo leer, Dauer 0.
+      - StateFile: Zustandsdatei für skin-render --state (file/index/state/position/volume/
+        playlist).
+  - template.rs:
+      - Neue Werte TextValue::Remaining und TextValue::FileInfo.
+      - Kurz- und Langformen nach §3 mit den Werteformaten (`1411 kbps`, `44 kHz`, `Stereo`,
+        `15.98 MB`, `1:35`, `%Index` zweistellig, `-` für PlayCount/Rating).
+      - Bei FileInfo beendet ein unbekanntes Makro (auch %v) die Ausgabe.
+      - Funktionsmakros aus §2/§3 rekursiv ausgewertet (Liste in Rückfrage 129).
+      - Andere Werte wie bisher.
+  - reststate.rs: Schieberegler-Werte je Quelle, remove_display,
+    remove_action_prefix_unavailable.
+  - form.rs: set_pin_source gilt auch für eingebettete Formulare; Bindings, Ausdrücke und
+    Sichtbarkeit werden neu ausgewertet. Texte und Vorlagen berechnet render ohnehin neu.
+  - skin-render: `--state <datei>`; Titel per jam-audio FileDecoder::open gelesen.
+  - jam-tags: riff.rs liest RIFF-INFO aus der ganzen Datei, auch hinter `data`; symphonia liest
+    nur vor `data`.
+  - jam-core TrackInfo: album_artist, genre, date, track_number, comment.
+  - jam-audio: liest diese Felder aus den Standard-Tags von symphonia und ergänzt sie aus
+    RIFF-INFO (jam-tags).
+  - jam-render/window.rs:
+      - WindowContent::tick_interval/tick, mit Standardumsetzung ohne Takt.
+      - Die Ereignisschleife ruft tick im Takt (ControlFlow::WaitUntil). Neu gezeichnet wird nur,
+        wenn tick eine Änderung meldet.
+  - apps/jamplayer:
+      - `--skin <skin> <eingaben…>`: Sitzung wie bisher (collect), Playlist `Default`,
+        Wiedergabe des ersten Titels.
+      - FormWindow::attach(session): Takt 100 ms; Session::poll → PlaybackState; nur bei
+        Änderung set_pin_source und neu zeichnen.
+      - Am Dateiende schaltet die Sitzung zum nächsten Titel weiter wie in der TUI.
+      - Ohne Eingaben kein Audiogerät (test-gui unverändert).
+Angepasste Tests: keine. RestState::default() enthält neu die §11-Werte für „gestoppt“; alle
+  bisherigen Tests und Ruhewerte bleiben unverändert.
+Rückfragen: 129 (a–i).
+Tests (+10):
+  - jam-tags riff: 2.
+  - engine playback (Unit): 4 – Ruhezustand, pausiert, gestoppt, Zustandsdatei.
+  - engine template: 2 – Titelmakros mit allen Beispielwerten aus §3 und den unbekannten
+    Makros; Funktionen.
+  - engine tests/playback_v17.rs: 1 – synthetische WAV wie im Spec-Beispiel, 16 758 158 Bytes,
+    INFO hinter data.
+      - Ablauf wie skin-render --state; geprüft werden alle Textanzeigen.
+      - Pausiert bei 5,53 s: 00:00:05, -00:01:30, 5.82 %, 1411, 044.
+      - Sichtbarkeit an State neu berechnet.
+      - Gestoppt: FileInfo leer.
+  - jamplayer skinwin: 1 – live_session_drives_providers mit Offline-Player und zwei WAVs:
+      - Position läuft; der Titel kommt aus INFO.
+      - Ohne Ereignisse meldet tick keine Änderung.
+      - Am Dateiende folgt der zweite Titel; Pause ergibt State 2.
+  - Workspace 455, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T2 zusammengeführt (59a7e8d), Vergleich mit --state, Antwort 129
+  - testversion-t2 (9e39ace) in testversion; Konflikt im Protokoll (beide Seiten behalten).
+    make ci grün, 455 Tests.
+  - Vergleich skin-render --state gegen PS-/PL-Referenzen: Pandemic 7,0 %, Fantasy 2,8 %,
+    WMP8 7,6 %, Bliss 4K 3,7 %. Testskin TM: alle Makro- und Pinwerte wie Referenz.
+    Restabweichung: Playlist-Einträge und ContentInfo (T4) sowie TimeDisplay, DigitsDisplay
+    und RunningLine, deren Zeichenregeln in der Spec fehlen (neuer Schritt T2b).
+  - skin-templates v0.4: Makroname = ganzer Name (Korrektur der Präfixregel).
+  - Antwort 129. Kein Code geändert. Tests: make ci grün.
+
+2026-12-18 Spec-Team: skin-displays v0.1 (T2b), ui-behaviour v0.2
+  - Neu: docs/spec/skin-displays.md – TimeDisplay (Formwahl lang/kurz/ohne Vorzeichen nach
+    Digits, rechtsbündig, Leerzeichen-Bild, Überlauf mit „–“), DigitsDisplay (ganze Zahl,
+    Zustandsbilder bei Digits=1), RunningLine (Vorgabetext, ignoriert Bindungen, Hereingleiten
+    nach rechts, Halt, Endlosband nach links, Wiederholabstand, läuft in Pause weiter).
+    Belege: eigener Testskin JAMTEST-RL in AIMP (gestoppt, pausiert, Zeitreihen RLS/RLP),
+    Pandemic/Fantasy PS-/PL-, öffentliche Hilfe.
+  - ui-behaviour v0.2: Hinweise der Hilfe (Umschalt+Klick, Escape, Rechtsklick).
+  - skin-text §1.2 verweist auf skin-displays.
+  - Kein Code geändert. Tests: make ci grün.
+
+2026-12-18 Spec-Team: skin-list-controls §3.6 ergänzt (T4)
+  - Rechter Inhaltsrand (Kopfknopf rechts hält die Spalte frei), Lage von Bewertungsbildern und
+    Dauer, Einrückung bei Knopf links, aktueller Titel nach dem Laden = PlayingSelectedFocused,
+    Infozeile über Playlist.ContentInfo. Aus vorhandenen PL-Messungen und Skin-Daten.
+  - Kein Code geändert. Tests: make ci grün.
+2026-12-18 · Testversion v0.2.0, Schritt T3: Maus-Eingabe · Rolle Implementierungs-Team
+Branch testversion-t3 (ab a5d4f80; ui-behaviour.md v0.1, skin-data-providers.md §3–§5,
+skin-layout.md §7.16, Antwort 129).
+Umgesetzt:
+  - jam-skin-engine/form/input.rs (neu):
+      - Form::hit_test: oberstes sichtbares Steuerelement unter der Maus (Rechteck,
+        beschnitten wie beim Zeichnen), Reihenfolge wie render (zwei Durchgänge, ZOrder), über
+        alle eingebetteten Formulare. Ergebnis HitTarget (Weg über Dock-Bereiche + Knoten).
+      - pointer_move/pointer_down/pointer_up/pointer_leave/wheel → PointerResponse (redraw,
+        window_drag_started, move_window, acted).
+      - Knöpfe/Umschalter (§2.2): Node::mouse (MouseLook) wählt Einzelbild 1/2 der Gruppe;
+        Maus beim Drücken eingefangen (Bild 2 bleibt außerhalb); Aktion beim Loslassen über
+        dem Knopf: OnClick-Skript, dann Action-Binding über die Aktions-Schnittstelle.
+        Nicht verfügbare Elemente reagieren nicht.
+      - Schieberegler, SliderMasked, SeekBar (§2.3): Sprung beim Klick
+        p = (x − X − tw/2)/(W − tw), Ziehen mit Schiebermitte unter der Maus, nur die Achse
+        zählt; Node::drag_value zeigt den Zwischenstand. Übernahme über
+        ActionHandler::set_slider: laufend bei PinSource::slider_immediate (Vorgabe: alle außer
+        prvPlayerState), sonst beim Loslassen. Mausrad ± PinSource::slider_step (Vorgabe 0,02).
+      - Freie Fläche (§1): Druck startet das Verschieben, move_window = Strecke seit dem Druck.
+  - form.rs: button_frame mit Mauszustand; slider_thumb_rect/slider_thumb_size/
+    slider_vertical aus dem Zeichnen herausgelöst; SeekBar wird wie ein waagerechter Slider
+    gezeichnet (Rückfrage 130a).
+  - reststate.rs: PinSource::slider_step, slider_immediate; ActionHandler::set_slider (alle
+    mit Vorgabe).
+  - playback.rs: PlaybackState.shuffle/repeat/mute → acPlayerShuffle/Repeat/VolumeMute.State.
+  - jam-render/window.rs: PointerEvent/PointerButton/Reaction, WindowContent::pointer.
+      - winit-Ereignisse CursorMoved/CursorLeft/MouseInput/MouseWheel (Zeilen = Rasten,
+        Pixel/120).
+      - Verschieben unter X11: Lage beim Druck + Zeigerstrecke in Bildschirmkoordinaten
+        (QueryPointer über x11rb); auch rohe Mausbewegungen (DeviceEvent) lösen das Nachführen
+        aus, weil winit CursorMoved bei gleicher Lage relativ zum Fenster verschluckt.
+        Ohne Fensterlage (Wayland): drag_window. Schließen beendet, Minimieren minimiert.
+  - jamplayer/skinwin.rs: Aktions-Schnittstelle mit Warteschlange (Commands): Play, Pause,
+    PlayPause, Stop, Next, Prev, VolumeUp/Down (2 %), Mute, Shuffle, Repeat, acMainExit,
+    acMainMinimize; Regler prvVolume (Lautstärke) und prvPlayerState (Sprung). Unbekannte
+    Aktionen werden ignoriert und je Name einmal gemeldet. Nach einer Aktion wird der Zustand
+    sofort übernommen.
+  - Testskin: Knöpfe Play (acPlayerPlayPause), Exit (acMainExit), Opt (acOptions, unbekannt).
+  - Makefile: test-gui mit --test-threads=1 (beide GUI-Tests suchen das Fenster am Titel).
+  - Abhängigkeit: x11rb 0.13 jetzt auch in jam-render (Feature window), PLAN §3; kein neues
+    Systempaket.
+Abweichungen: Testfall 2 ergibt nach dem Klick Schieber links 34 (Spec beobachtet 33,
+  „34 ± 1“); das Testskin-Bild ändert sich durch die neuen Knöpfe (Stichproben unverändert).
+Angepasste Tests: keine.
+Rückfragen: 130 (a–i).
+Tests (+8):
+  - engine tests/input_t3.rs: 6 – Testfall 1 (Knopfbilder, eingefangen, Aktion nur innen),
+    nicht verfügbarer Knopf, Testfall 2 (Sprung 0,2297, Rad +0,04/−0,02, Ziehen → 114,
+    unterhalb → 114), SeekBar erst beim Loslassen, Testfall 3 (Fenster (340,180) →
+    (440,240), kein Verschieben über einem Regler), Treffer im angedockten Formular.
+  - jamplayer skinwin: 1 – pointer_drives_session (Offline-Player: Klick startet die
+    Wiedergabe, unbekannte Aktion einmal gemeldet, Fenster ziehen, Exit schließt).
+  - jamplayer tests/gui.rs: 1 – click_changes_frame_and_runs_action unter Xvfb mit XTEST:
+    Bildschirmfoto = Engine-Rahmen für Maus darüber/gedrückt/herausgezogen/außerhalb
+    losgelassen, Fenster um (30, 20) verschoben, Klick auf Exit beendet mit 0.
+  - Workspace 463, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T3 zusammengeführt (ad69591), Antwort 130
+  - testversion-t3 (5fce8a0) in testversion; Konflikt im Protokoll (beide Seiten behalten).
+    make ci grün, 463 Tests.
+  - Regressionsvergleich der Ruhebilder (11 Skins) nach SeekBar-Änderung: unverändert.
+  - Antwort 130: Positionsschritt 5 s je Raste (Profil SeekInc=5).
+
+2026-12-18 Spec-Team: skin-script-runtime v0.5 (T6)
+  - §2.2 Aufrufzeitpunkte im Betrieb: Ereignisse der Steuerelemente, Execute aus Skripten,
+    LogicalOperatorTimer, LogicalOperatorDelayer (Hilfe), Animator (beobachtet mit eigenem
+    Testskin JAMTEST-AN: ohne Intervall keine Animation, AnimationReserved ohne Wirkung,
+    Gleichtakt), gemeinsamer Zeittakt.
+  - Kein Code geändert. Tests: make ci grün.
+2026-12-18 · Testversion v0.2.0, Schritt T2b: Zeit-, Ziffern- und Laufschriftanzeigen · Rolle Implementierungs-Team
+Branch testversion-t2b (ab 559c4f3; skin-displays.md v0.1, ui-behaviour.md v0.2, Antwort 130).
+Umgesetzt:
+  - jam-skin-engine/form/displays.rs (neu):
+      - Ziffernbilder (§1): 13 Einzelbilder, Zellen bei X + k · (Bildbreite +
+        IndentBetweenDigits), von links nach rechts gezeichnet (rechte Zelle oben). Text
+        rechtsbündig mit Leerzeichen-Bild; Überlauf: ersten Digits − 1 Zeichen + `–`. Bilder
+        außerhalb der Textur zeichnen nichts.
+      - TimeDisplay (§2): ganze Sekunden, Form lang / kurz / kurz ohne Vorzeichen, die erste,
+        die passt; sonst Überlauf der kurzen Form (time_text, fit_cells).
+      - DigitsDisplay (§3): ganze Zahl; Digits = 1 wirkt als Zustandsbild.
+      - Wert am Pin DisplayValue: Quellen mit Expression, Anzeigewerte des Players als Zahl
+        (Rückfrage 131 b).
+      - RunningLine (§4): Text = Vorgabevorlage mit den Titeldaten (gestoppt leer). Skin Bild 0
+        unter dem Text, mit CoverFrame Bild 1 darüber; Text auf das Element beschnitten,
+        senkrecht mittig. Bewegungsmodell running_offset(ms, tw, Breite) als reine Funktion
+        (Hereingleiten 2 px / 20 ms ab −tw, 1 s Halt bei x = 6, Lauf 1 px / 20 ms,
+        P = max(tw + 64, Breite + 26)). Form::set_running_time (gilt auch für eingebettete
+        Formulare); ohne Zeit Ruhelage. Textausgabe (texts, --dump-rects) je sichtbare Kopie.
+  - skin-render: --time <s> (Sekunden seit Titelbeginn); ohne die Option Ruhelage.
+  - jamplayer/skinwin.rs: Laufschrift-Uhr ab Titelbeginn (Pause läuft weiter, Neubeginn bei
+    Titelwechsel und nach Stopp). Bildtakt 20 ms, solange eine sichtbare Laufschrift Text hat,
+    sonst 100 ms wie bisher. Neue Aktionen acPlayerSeekForward/Backward (±5 s).
+  - Antwort 130 b: Schritt je Raste aus den Profil-Vorgaben:
+      - Position 5 s (`SeekInc=5`; PlaybackState setzt den Anteil 5 s / Dauer);
+      - Lautstärke 2 %, Tempo/Geschwindigkeit 1 Einheit, sonst 0,02.
+      - Neue Tabelle der Bereiche und Vorgaben aus dem Katalog (reststate.rs).
+  - ui-behaviour.md v0.2:
+      - Escape (PointerEvent::Cancel, Form::pointer_cancel) bricht das Ziehen ab: Regler auf
+        den alten Wert, Knopf ohne Aktion, Verschieben endet.
+      - Rechtsklick auf einen Regler setzt PositionDefault (PinSource::slider_default), falls
+        festgelegt.
+Abweichungen: keine.
+Angepasste Tests: keine. TimeDisplay/DigitsDisplay/RunningLine wurden bisher als einfache
+  Textur gezeichnet (Bild 0 bzw. Ruhebild); keine bestehende Prüfung hing daran.
+Rückfragen: 131 (a–h).
+Tests (+12):
+  - engine tests/displays_v01.rs: 6 – Testfälle §6.1–§6.5:
+      - Tabelle §2 für 4–9 Zellen und vier Werte, aus dem Bild zurückgelesen;
+      - Ziffern 1411/44/80/State;
+      - IndentBetweenDigits ±2;
+      - Zustandsbild;
+      - Laufschrift: Text, gestoppt, Modell, Wiederholabstand; CoverFrame und erstes
+        Textpixel bei x 7.
+  - engine displays (Unit): 2 – Zellen und Überlauf, Bewegungsmodell.
+  - engine tests/input_t3.rs: 3 – Escape, Rechtsklick, Schritte je Raste.
+  - jamplayer skinwin: 1 – marquee_clock_follows_track.
+  - Workspace 475, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T2b zusammengeführt (00c300b), Vergleich, Antwort 131
+  - testversion-t2b (8930171) in testversion; Protokollkonflikt (beide Seiten). make ci grün,
+    475 Tests.
+  - Vergleich mit unmaskierten TimeDisplay/DigitsDisplay: JAMTEST-RL gestoppt und pausiert 0 %;
+    Pandemic/Fantasy Ruhebild unverändert; PS-/PL-Pandemic 6,9 %, PS-/PL-Fantasy 2,8 % – Rest ist
+    die Playlist (T4) und eine Spalte der Positionsleiste.
+  - skin-layout v0.19: SeekBar-Fortschritt ⌊p·W⌋. Antwort 131 (Tempo-Vorgabe 1,0).
+2026-12-18 · Testversion v0.2.0, Schritt T4: Playlist mit Einträgen · Rolle Implementierungs-Team
+Branch testversion-t4 (ab a8f1d54; skin-list-controls.md v0.14 §3.5/§3.6, skin-text.md,
+skin-templates.md, Antwort 131 / skin-layout.md v0.19 §7.16).
+Umgesetzt:
+  - playback.rs: PlaybackState.playlist (Titeldaten je Eintrag) und playlist_current;
+    PlaylistData (Gesamtdauer, -größe, content_info), format_size. Pins Playlist.Count,
+    Duration (dd:hh:mm:ss), Size, ContentInfo aus den Einträgen; leer wie bisher
+    (`0 / 00:00:00:00 / 0 B`). PinSource::playlist(), ActionHandler::play_entry().
+  - jam-skin-engine/form/lists/playlist.rs (neu), nach dem Hintergrund (§3.5):
+      - Vorlagen FormatMainLine/FormatSecondLine/GroupFormatLine als Vorgabe; Gruppen aus
+        aufeinanderfolgenden Einträgen gleichen Ordners, Name = letzter Bestandteil.
+      - Gruppenkopf: Höhe max(h, Schalter) + 13; Knopf Einzelbild 1 bei 6 bzw. Breite − 6 − w
+        (ebpRight), Schalter Einzelbild 1 bei 6 bzw. 6 + Knopfbreite, y 7; Name links,
+        `Anzahl / Dauer` rechts; Linie 1 px in der Kopfschriftfarbe bei Höhe − 2, x 4 …
+        Breite − 5, wenn HeaderBackground fehlt.
+      - Eintrag: Höhe max(h1, Schalter) + max(h2, Marke) + 5; Zeile 1 ab + 3; Schalter
+        Einzelbild 1 mittig in Zeile 1; Nummer 3 px nach dem Schalter, Text nach der breitesten
+        Nummer + 5; Dauer rechtsbündig bis R − 6; fünf ItemMarks (Einzelbild 0) enden bei R;
+        R = Breite − 6 − Knopfbreite bei ebpRight. Kürzung mit „…“.
+      - Zustände: ItemBackgroundColors und ItemLine1/2Fonts je Zustand mit Rückgriff
+        (Rückfrage 132 a); Fläche x 4 … Breite − 5; Fokusrahmen gepunktet in FocusRectColor.
+        Nach dem Laden: aktueller Titel ausgewählt und fokussiert (PlayingSelectedFocused).
+      - Bedienzustand je Playlist (Auswahl, Fokus, Bildlauf), neu bei geändertem Inhalt.
+      - Playlist.Viewport = 1, wenn der Inhalt höher als die Liste ist, sonst 0; ScrollBar
+        mit Binding Playlist.Viewport → Action zeigt dann den Schieber (Rückfrage 133).
+  - Eingabe: Klick wählt aus und fokussiert, Mausrad blättert 3 Einträge, Doppelklick
+    (jam-render PointerEvent::DoubleClicked, 500 ms / 4 px) spielt über play_entry.
+  - jamplayer/skinwin.rs: Einträge der angezeigten Playlist (Dateikopf und Größe je Pfad
+    einmal gelesen), Command::PlayEntry → Session::play_item.
+  - skin-render --state: alle Dateien der State-Datei als Einträge, aktueller Titel = index.
+  - SeekBar ohne Schieber: Fortschritt ⌊p · W⌋ (BUG-007).
+Abweichungen: PLAN T4 nennt auch „Entf entfernt“ und „Registerkarten wechseln“; nicht im
+  Auftrag, offen. Gruppen werden noch nicht zugeklappt (Knopf zeigt immer „aufgeklappt“).
+Angepasste Tests: keine.
+Rückfragen: 132 (a–f), 133 (a–b).
+Tests (+13):
+  - engine tests/playlist_t4.rs: 12 – Höhe-Formel, Knopf rechts/links (rechter Rand,
+    Spalten), Texte/Nummer/Dauer, Kürzung, Gruppen, Zustände nach dem Laden mit Fokusrahmen,
+    Rückgriff und Klick, ContentInfo-Pins, Viewport/Schieber, Doppelklick und Mausrad,
+    SeekBar ⌊p · W⌋.
+  - engine playlist (Unit): 1 – Rückgriff der Zustandsnamen.
+  - jamplayer skinwin (erweitert): Einträge, aktueller Titel, PlayEntry.
+  - Workspace 488, make ci grün.
+
+2026-12-18 Spec-Team: T4 zusammengeführt (ded9423), Vergleich, Antworten 132/133
+  - testversion-t4 (b74c200) in testversion; make ci grün, 488 Tests.
+  - Vergleich gestoppt mit Playlist (unmaskiert): Pandemic 2,8 %, Fantasy 2,6 %, Bliss 1,6 %,
+    WMP8 5,3 %. Restabweichungen 1–3 px in Nummer/Text/Dauer; WMP8: Eintrag 1 in AIMP nicht
+    ausgewählt (reproduziert mit neuem Foto PL-WMP8b).
+  - skin-list-controls §3.6 um Messwerte und WMP8-Ausnahme ergänzt; Antworten 132, 133.
+2026-12-18 · Testversion v0.2.0, T4-Korrekturen und Schritt T5: Laden und Start · Rolle Implementierungs-Team
+Branch testversion-t5 (ab dc5e6d9; Antworten 132/133, PLAN T5).
+Teil A – T4-Korrekturen nach Antwort 132:
+  - Nummer rechtsbündig in ihrer Spalte (Vorschub), Spalte = Vorschub „N.“ der höchsten
+    Nummer, Text = Spalte + 7, Nummer endet bei Text − 5 (Rückfrage 134 a).
+  - Zeilentexte senkrecht: ⌊(Zeilenhöhe − h − 1) / 2⌋ (passt zu den drei Messungen; 134 b).
+  - Dauer: letztes deckendes Pixel bei R − 7 (Satz linksbündig, an der Tinte ausgerichtet).
+  - Kopf rechts (`Anzahl / Dauer`): nur auf die Liste beschnitten (WMP8 `5 / 8:38`).
+  - R für Fantasy (Knopf links) geprüft: Breite − 6 wie bisher. Der Schalter liegt in
+    Fantasy 1 px zu weit links; offen als Rückfrage 134 c, nicht geändert.
+Teil B – T5:
+  - Standard ist die Skin-Oberfläche (`jamplayer [--skin S] [EINGABE…]`), `--tui`/`--line`
+    wie bisher. Eingaben: Ordner rekursiv, natürlich nach Pfad sortiert (collect).
+  - Skinwahl (start.rs): --skin > Skin der gespeicherten Sitzung (falls vorhanden) > erste
+    .acs5/.acs4/.acs3 in $XDG_DATA_HOME/jamplayer/skins bzw. ~/.local/share/jamplayer/skins.
+    Ohne Skin: Meldung mit Hinweis auf --skin, den Ordner und --tui, Exit-Code 1.
+  - Sitzung: SessionState.skin (neu, optional); Speichern beim Schließen des Fensters
+    (window::run liefert den Inhalt zurück). Start ohne Dateien stellt Playlist, aktuellen Titel,
+    Position, Lautstärke wieder her, gestoppt; „Abspielen“ setzt an der Position fort
+    (Session::resume_position; snapshot speichert sie auch gestoppt). Start mit Dateien ersetzt
+    die Playlist (Rückfrage 135). Audiogerät nur, wenn eine Sitzung entsteht.
+  - Drag & Drop: WindowEvent::DroppedFile → WindowContent::dropped → FormWindow::add_paths;
+    ohne Sitzung wird eine geöffnet (SessionOpener); Einträge an die angezeigte Playlist,
+    sonst neue Playlist `Default`.
+  - Terminal-Oberfläche behält beim Speichern den Skin.
+  - test-gui: Aufrufe mit --no-session (unabhängig von einer Sitzung im Home).
+Abweichungen: keine weiteren.
+Angepasste Tests: playlist_t4 texts_and_columns (Dauer R − 7 statt Satzende R − 6; Nummer
+  rechtsbündig statt fester Lage 16); gui.rs mit --no-session.
+Rückfragen: 134 (a–e), 135 (a–f).
+Tests (+8):
+  - engine tests/playlist_t4.rs: +4 – Messlagen Knopf rechts (Pandemic-Nachbau: `2.` ab 25,
+    Text ab 40, Dauer endet 299) und Knopf links (Fantasy-Nachbau: `2.` endet 33, Text 41,
+    Dauer 287), senkrechter Versatz, Kopfangabe unbeschnitten.
+  - jamplayer start.rs: 3 – Skin-Ordner (XDG), Reihenfolge der Skinwahl und Meldung,
+    Start/Beenden/Neustart mit Offline-Player (Playlist, Titel, Position, Lautstärke, Skin;
+    Start mit Dateien ersetzt).
+  - jamplayer skinwin: 1 – Drag & Drop (Sitzung entsteht, Ordner rekursiv, Anhängen).
+  - Workspace 496, make ci grün (inkl. test-gui).
+
+2026-12-18 Spec-Team: T5 zusammengeführt (a274f23), Vergleich, skin-text v0.20, Antworten 134/135
+  - testversion-t5 (ba438f5) in testversion; make ci grün, 496 Tests.
+  - Vergleich: Pandemic 2,4 %, Fantasy 1,25 %, Bliss 1,6–2,1 %, WMP8 5,5–5,8 % (Rest Playlist).
+  - Neuer Testskin JAMTEST-FS (Schriftersatz): MS Sans Serif/Microsoft Sans Serif = Liberation
+    Sans wie Calibri; skin-text v0.20 §3 korrigiert.
+  - Antworten 134 (Messwerte Kopf/Zeilen, WMP8 HeaderBackground) und 135.
+
+2026-12-21 · Testversion v0.2.0, T5-Feinkorrekturen und Schritt T6: Skripte im Betrieb · Rolle Implementierungs-Team
+Branch testversion-t6 (ab a6fdb53; Antworten 134/135, skin-text v0.20, skin-script-runtime v0.5 §2.2).
+Teil A – Playlist nach Antwort 134:
+  - Ursache 1 px (Pandemic): der echte Eintragsschalter ist 16 breit, der synthetische Test
+    hatte 15. Nummernspalte jetzt ab Schalterende + 1 → Pandemic 25/40 (Rückfrage 137 a).
+    Fantasy dadurch 32/40 statt 33/41 (zusammen mit 134 c offen).
+  - Gruppenkopf: Name ab Kopfschalterende + 3, Text senkrecht mittig im Kasten y + 7,
+    Höhe Kopfhöhe − 13 (Pandemic Name oben 9, Angabe oben 10); Angabe rechts endet bei R − 4
+    (Pandemic 302) (Rückfrage 137 b).
+  - Kopfhintergrund: HeaderBackground Einzelbild 1 für die Gruppe mit dem aktuellen Titel,
+    sonst 0 (Antwort 134 e 2).
+  - Schriftersatz (skin-text v0.20 §3): MS Sans Serif/Microsoft Sans Serif → Liberation Sans
+    (vorher ms_sans_serif.ttf, BUG-008). WMP8 `5 / 8:38` ohne Skin hier nicht prüfbar (137 c).
+Teil B – T6:
+  - Ereignisse OnMouseEnter/Leave (Wechsel des getroffenen Elements), OnMouseDown/Move/Up mit
+    Arguments X/Y (relativ) und Button (mbLeft/mbRight), Maus eingefangen beim Drücken
+    (Move/Up an das gedrückte Element), OnClick vor OnMouseUp (Rückfrage 136 b), OnResize
+    nach Größenänderung (nicht beim ersten Layout). Execute aus Skripten wie bisher.
+  - Neues Modul form/runtime.rs: gemeinsame Uhr (Form::advance_clock(ms), next_wakeup,
+    has_clock_work). Timer (Interval, Enabled, Data; Handler mit Sender = Timer, Zähler oder
+    Aktion; gleiche Fälligkeit in Provider-Reihenfolge; höchstens 4 Nachholaufrufe),
+    Verzögerer (Result folgt Value1 Interval ms nach der letzten Änderung), Animator
+    (Bild ⌊t / AnimationInterval⌋ mod Bildzahl, ohne Intervall/angehalten Bild 0,
+    AnimationReserved ohne Wirkung, Pin AnimationFrameIndex). Skripte lesen/setzen Interval und
+    Enabled; Setzen startet das Intervall neu.
+  - Fenster (skinwin): Weckzeit = min(Grundtakt, next_wakeup); neu gezeichnet nur, wenn
+    advance_clock eine Änderung meldet.
+  - Laufzeitfehler: nur der Aufruf bricht ab; je Skript und Fehlertext einmal gemeldet
+    (Form::take_script_errors, Fenster schreibt `Skriptfehler: …` auf stderr).
+  - skin-render --time stellt die Uhr vor (Animator/Timer im Bild).
+  - Punkt 4 (Testskins unter Xvfb): ignorierter Test gui.rs skins_run_scripts_without_errors,
+    `make test-skin-scripts SMOKE_SKINS=a:b` (nicht in ci außer mit dem eigenen Testskin über
+    test-gui). Fremde Skins wurden nach Cleanroom-Regel NICHT gelesen und nicht ausgeführt;
+    der Lauf mit Pandemic, Fantasy, WMP8, Bliss 4K, Obsidian, M5 steht beim Spec-Team aus.
+    Ohne Audiogerät startet der Test ohne Datei (dann kein Abspielen).
+Abweichungen: Punkt 4 nur mit eigenem Testskin geprüft (siehe oben).
+Angepasste Tests: playlist_t4 measured_columns_button_right (Schalter 16), measured_columns_
+  button_left (32/40 statt 33/41), header_info_not_clipped (R − 4, Name 37, Kopf senkrecht).
+Rückfragen: 136 (a–i), 137 (a–c).
+Tests (+9):
+  - engine tests/runtime_t6.rs: 6 – Mausereignis-Reihenfolge mit X/Y/Button und Einfangen,
+    OnResize, Timer mit simulierter Zeit (Takt, Reihenfolge, Enabled, Accessibility),
+    Verzögerer, Animator-Bildfolge (Gleichtakt, ohne Intervall, Reserved, Accessibility,
+    AnimationFrameIndex), Laufzeitfehler einmal gemeldet.
+  - engine tests/playlist_t4.rs: +2 – HeaderBackground Einzelbild, MS Sans Serif → Liberation.
+  - jamplayer gui.rs: +1 (ignoriert, in test-gui mit eigenem Testskin).
+  - Workspace 505, make ci grün (inkl. test-gui).
+
+2026-12-21 Spec-Team: T6 zusammengeführt (889e5d2), Vergleich, Antworten 136/137
+  - testversion-t6 (8e86eea) in testversion; make ci grün, 505 Tests.
+  - Vergleich gestoppt/pausiert: Pandemic 0,17 %, WMP8 4,4–4,8 %, Bliss 1,6–2,1 %, Fantasy 2,9 %.
+  - Smoke-Lauf jamplayer --skin Pandemic mit Dateien auf Xvfb: Abbruch mit Exit 1, weil kein
+    Audiogerät vorhanden ist (Container) – in T7 behandeln.
+  - skin-list-controls §3.6: Kopfangabe rechts, Aufklappknopf links [UNBESTÄTIGT].
+
+2026-12-21 · Testversion v0.2.0, T6-Restkorrekturen und Schritt T7: Freigabe der Testversion · Rolle Implementierungs-Team
+Branch testversion-t7 (ab fa5817b; Antworten 136/137, PLAN T7).
+Teil A – Playlist nach Antwort 137:
+  - Aufklappknopf links waagerecht mittig in einer Spalte der Breite 10 ab x 6, Kopf- und
+    Eintragsschalter direkt danach (Fantasy Knopf 7 / Schalter 15, WMP8 6 / 16).
+  - Kopfangabe rechts: ohne Knopf rechts letztes Pixel bei Breite − 14, mit Knopf rechts bei
+    Knopf-x − 4 (Pandemic 302 unverändert). Fantasy-Nachbau (Breite 300) ergibt 286 statt
+    gemessener 285 (Rückfrage 139 b).
+Teil B – T7:
+  - Ohne Audiogerät (BUG-009): stummer Ausgabeweg jam-audio `Player::open_silent`
+    (Echtzeittakt, Ausgabe verworfen), Meldung einmal auf stderr; Fenster, Playlist und
+    Wiedergabezustand wie mit Gerät (Rückfrage 138).
+  - Smoke-Test: tools/smoke-test.sh, `make smoke` (xvfb-run + ignorierter Test
+    gui.rs smoke_play_pause_stop_next): eigener Testskin (neu: Knöpfe Stop und Next),
+    zwei erzeugte WAVs, eigene Sitzungsdatei; Abspielen, Pause, Fortsetzen, Weiter, Stopp,
+    Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung mit Skin und zweitem
+    Titel. Optional SMOKE_SKINS (wie test-skin-scripts). Läuft auch in test-gui (make ci).
+  - --help: „Testversion 0.2“, Hinweis ohne Audiogerät.
+  - Version 0.2.0 (Workspace, alle Crates; metainfo-Eintrag 0.2.0).
+  - .deb: Depends um X11-Bibliotheken und fonts-liberation, fonts-wine, fonts-dejavu-core
+    ergänzt, libwayland-client0 empfohlen. AppImage liefert Liberation Sans, DejaVu Sans und
+    Tahoma (fonts-wine) mit Lizenzdateien mit; Engine durchsucht zuerst JAMPLAYER_FONT_DIR
+    (AppRun setzt es). PLAN §3 angepasst (Rückfrage 140).
+  - make dist durchgelaufen: dist/jamplayer_0.2.0-1_amd64.deb,
+    dist/JamPlayer-0.2.0-x86_64.AppImage (glibc ≥ 2.35), dist/SHA256SUMS.
+  - README: Status und Abschnitt „Testen“ (Installation, Start, Skin-Ordner, Sitzung, --tui,
+    bekannte Einschränkungen, Prüfliste der Skins ohne Bezugshinweise); BUILD.md: smoke,
+    test-skin-scripts.
+  - Kein Tag gesetzt.
+Abweichungen: Ohne Audiogerät stummer Ausgabeweg statt „gestoppt ohne Wirkung“ (im Auftrag
+  freigestellt, Rückfrage 138).
+Angepasste Tests: playlist_t4 measured_columns_button_left (Schalter 15, `2.` endet 33, Text 41,
+  Kopfangabe 286), header_info_not_clipped (Breite − 14).
+Rückfragen: 138, 139 (a, b), 140.
+Tests (+3):
+  - engine tests/playlist_t4.rs: +1 button_left_full_column (WMP8-Nachbau: Knopf 6, Schalter 16,
+    Kopfangabe Breite − 14); measured_columns_button_right prüft Kopfangabe 302.
+  - jam-audio tests/engine.rs: +1 stummer Ausgabeweg im Echtzeittakt.
+  - jamplayer gui.rs: +1 Smoke-Test (ignoriert, in test-gui/make smoke).
+  - Workspace 508, make ci grün (inkl. test-gui), make smoke grün, make dist grün.
+
+2026-12-21 Spec-Team: T7 zusammengeführt (054847a), Abnahmeprüfung Testversion 0.2.0
+  - testversion-t7 (ddb8f9e) in testversion; make ci grün (508 Tests), make smoke grün.
+  - make test-skin-scripts mit sechs lokalen Skins: 0 Skriptfehler.
+  - Bildvergleich gestoppt mit Playlist: Pandemic 0,17 %, Fantasy 1,16 %, Bliss 4K 1,65 %,
+    WMP8 4,42 %; pausiert ähnlich; Ruhebilder unverändert.
+  - make dist: dist/jamplayer_0.2.0-1_amd64.deb, dist/JamPlayer-0.2.0-x86_64.AppImage; AppImage
+    --help geprüft. README Prüfliste: Fantasy auf 1,2 % aktualisiert.
+  - Antworten 138–140. Tag v0.2.0 nicht gesetzt (Freigabe durch den Projektinhaber).
+
+2026-12-21 · Testversion v0.2.0, Fehlerbericht des Projektinhabers (fix1) · Rolle Implementierungs-Team
+Branch testversion-fix1 (ab 94795da; Antworten 138–140). Version bleibt 0.2.0, kein Tag.
+  - BUG-010 Wayland-Protokollfehler: Diagnose bestätigt. Bei nur einer begrenzten Richtung ging
+    u32::MAX für die freie als max_inner_size an winit → Mitschnitt `set_max_size(400, -1)`.
+    Gemeldeter Fall Fantasy: AllowResizeByWidth=False am Wurzelcontainer (Breite fest, Höhe
+    frei). Neu: jam-render `window_limits` (reine Funktion) – alle Größen in 1 ..= 16384
+    (`MAX_WINDOW_SIDE` = „unbegrenzt“), min ≤ max, Anfangsgröße dazwischen (Rückfrage 141).
+    Die Engine liefert ohnehin höchstens 16384 (MAX_FORM_SIZE). Grenzen werden nur beim Öffnen
+    gesetzt, nicht nach Andocken oder Formularwechsel.
+  - Wayland-Test: weston 10 (headless-Backend) installiert und im Containerfile nachgetragen;
+    tools/wayland-test.sh, `make test-wayland` (Teil von make ci, ohne weston übersprungen):
+    eigener Testskin, nur Breite begrenzt (SizeMaximal 400,0), Breite fest (wie Fantasy),
+    Höhe fest; prüft Lauf und den Protokollmitschnitt (WAYLAND_DEBUG) auf Größen in
+    0 ..= i32::MAX. Weston 10 lehnt negative Größen nicht ab: mit dem alten Code lief das
+    Fenster, der Mitschnitt zeigt −1 (Gegenprobe gemacht). AppImage unter weston geprüft:
+    `set_max_size(400, 16384)` (Rückfrage 143).
+  - skin-render `--size-info` (Anfangs-, Mindest-, Höchstgröße) für den Nachweis mit Fantasy beim
+    Spec-Team.
+  - Skin-Hinweise (noch nicht angebotene Quellen, Umwandlung) nur mit JAMPLAYER_DEBUG, je Hinweis
+    einmal; Skriptfehler weiter immer (Rückfrage 142). --help ergänzt.
+  - BUG-011 `--skin NAME`: Suche im Skin-Ordner (Dateiname, dann ohne Endung, ohne Groß-/
+    Kleinschreibung, .acs5 vor .acs4 vor .acs3), sonst Meldung mit Ordner und Liste
+    (Rückfrage 144); --help und README „Testen“ ergänzt.
+  - Testskin: Varianten mit SizeMaximal am oberen Container und AllowResizeBy…=False.
+Abweichungen: Lauf mit Fantasy selbst nicht durchgeführt (Cleanroom-Regel: keine fremden Skins);
+  Nachweis über synthetischen Skin mit AllowResizeByWidth=False und skin-render --size-info.
+Angepasste Tests: start.rs skin_choice_order (fehlendes --skin ist jetzt ein Fehler, vorhandene
+  Datei gilt).
+Rückfragen: 141–144.
+Tests (+9): jam-render window.rs 5 (nur Breite, nur Höhe, beide, keine, Extremwerte); jamplayer
+  skinwin one_sided_max_gives_valid_window_limits, start skin_arg_searches_skin_dir,
+  wayland.rs size_call_parser und wayland_window_opens_without_protocol_error (ignoriert, in
+  test-wayland). Workspace 517, make ci grün (inkl. test-gui, test-wayland), make dist grün.
+
+2026-12-21 Spec-Team: testversion-fix1 zusammengeführt (1a59182), Nachprüfung
+  - Fehlerbericht des Projektinhabers (AppImage unter Wayland, Protokollfehler xdg_toplevel;
+    --skin NAME nicht gefunden). Fix da42217 (BUG-010, BUG-011).
+  - make ci grün (517 Tests, mit test-wayland), make dist grün. Neues AppImage mit Fantasy aus
+    dem Skin-Ordner unter weston headless: gültige Größen, Fenster offen; --skin-Suche geprüft.
+  - Antworten 141–144.
+
+2026-12-21 · Testversion v0.2.0, Fehlerbericht des Projektinhabers Nr. 2 (fix2) · Rolle Implementierungs-Team
+Branch testversion-fix2 (ab a5585bc; Antworten 141–144). Version bleibt 0.2.0, kein Tag.
+  - BUG-012: `-skin` (ein Bindestrich) war eine Eingabe, danach startete der letzte Skin.
+    Jetzt: Argumente mit `-` am Anfang müssen bekannte Optionen sein (`-` allein und nach `--`
+    ausgenommen), sonst „Unbekannte Option „-skin“ – meinten Sie „--skin“?“ (Editierabstand
+    gegen KNOWN_OPTIONS), Exit 2, nichts startet; Fehlermeldung ohne die ganze Hilfe
+    (Rückfrage 145). Argumentauswertung als `parse_args_from` testbar; `--` in der Hilfe.
+  - Fehlende Eingaben neben gültigen: unverändert (Meldung, Start).
+  - ACS3 über --skin: `skinwin::open_skin` (Datei lesen, Variante A über legacy, B/ACS4
+    umgewandelt, Hauptformular) mit Meldungen „Skin „Datei“ nicht lesbar/nicht ladbar/
+    Hauptformular nicht ladbar: Grund“; kein Rückfall (Rückfrage 146). Galantis selbst nicht
+    geprüft (Cleanroom), synthetische ACS3-A/B-Dateien im Skin-Ordner.
+  - Neue Dev-Abhängigkeit jamplayer: miniz_oxide 0.8 (schon über jam-skin-format im
+    Workspace) für die Byte-Builder aus jam-skin-format/tests/common (per #[path]).
+Abweichungen: keine.
+Angepasste Tests: keine.
+Rückfragen: 145, 146.
+Tests (+4): jamplayer arg_tests (unbekannte Option mit Vorschlag; `-`/`--`/Werte mit `-`;
+  Hilfe-Optionen vollständig in KNOWN_OPTIONS), skinwin acs3_skins_open_via_skin_arg.
+  make ci grün (inkl. test-gui, test-wayland), make dist grün.
+
+2026-12-21 Spec-Team: testversion-fix2 zusammengeführt (a17957b), Nachprüfung
+  - Bericht des Projektinhabers: `-skin` als Datei behandelt. Fix 2d34806 (BUG-012).
+  - make ci grün (521 Tests), make dist grün; AppImage: `-skin` → Meldung, Exit 2;
+    `--skin gilly` (ACS3) startet. Antworten 145/146.
+
+2026-12-21 Spec-Team: Rückmeldung Projektinhaber zum ersten Test (Fantasy, Wayland)
+  - Funktioniert: MP3s laden, Abspielen, Pause, Stop, Lautstärkeregler, Titelwechsel per
+    Doppelklick in der Playlist.
+  - Gefunden: schwarzer Rand statt Transparenz (BUG-013), Grafikfehler am Lautstärkeregler bei
+    100 % (BUG-014). Beide offen; Arbeit pausiert auf Wunsch des Projektinhabers (Nutzungslimit).
+  - Offen zur Freigabe: Tag v0.2.0 und Zusammenführung testversion → main.
+
+2026-12-21 Spec-Team: BUG-014 (Fantasy Lautstärkeknopf bei 100 %) untersucht
+  - Referenzbilder Fantasy bei Lautstärke 0 / 0,5 / 0,995 / 1 (Profil-Wert, danach auf 0,8
+    zurückgesetzt) und fünf Klicks auf den Knopf. Textur `Volume.Skin` als Daten gelesen.
+  - Ergebnis: letztes Einzelbild ist eine Wertekarte (Graustufen), wird nie gezeichnet; Klick setzt
+    p = Grauwert/255. skin-layout.md v0.20 §7.16, ui-behaviour.md v0.3 §2.3.
+
+2026-12-21 · Testversion v0.2.0, Fehlerbericht Nr. 3 (fix3): BUG-014 SliderMasked, BUG-013 Wayland-Alpha · Rolle Implementierungs-Team
+Branch testversion-fix3 (ab a325446; skin-layout v0.20, ui-behaviour v0.3). Version bleibt 0.2.0, kein Tag.
+Teil A – BUG-014:
+  - `slider_masked_frame` (öffentlich): Index min(⌊p·(n−1)⌋, n−2), Wertekarte nie gezeichnet.
+  - Klick/Ziehen auf SliderMasked: p = g/255 aus der Wertekarte an der Mausstelle
+    (`Form::slider_masked_value_at`, Karte aufs Element abgebildet, Alpha 0 → nichts);
+    `slider_value_at` liefert jetzt Option (None = Wert bleibt). Rückfrage 148.
+Teil B – BUG-013:
+  - softbuffer 0.4.8 ist die neueste Version (cargo search) und kennt unter Wayland nur
+    Xrgb8888. Lösung: Kopie unter vendor/softbuffer mit Argb8888 (zwei Zeilen), eingebunden über
+    [patch.crates-io]; Benchmarks/Dev-Abhängigkeiten aus der Kopie entfernt; JAMPLAYER.md
+    beschreibt die Änderung. Kein neues unsafe in JamPlayer. Rückfrage 147 (mit Aufwand für
+    einen eigenen Ausgabeweg).
+  - make test-wayland: weston mit --use-pixman --debug (640×480); Test prüft die Pufferformate
+    im Mitschnitt (alle argb8888 = 0) und ein Bildschirmfoto über weston-screenshooter (Fenster
+    über die blaue Playlist-Zeile gefunden, durchsichtige Ecke ≠ Schwarz). Gegenprobe mit
+    Xrgb8888: Format 1, Ecke schwarz → Test schlägt fehl.
+  - README: Einschränkung „Wayland nur deckend“ entfernt; PLAN §3 und window.rs angepasst.
+Abweichungen: Statt eines eigenen Wayland-Ausgabewegs eine angepasste softbuffer-Kopie (im
+  Auftrag als Alternative offen gelassen; Rückfrage 147).
+Angepasste Tests: keine (layout_v18 slider_masked_frame_index gilt weiter).
+Rückfragen: 147, 148.
+Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Testfall 4, Belegwerte, Ziehen);
+  jamplayer wayland.rs buffer_format_parser; Wayland-Test erweitert (Pufferformat,
+  Bildschirmfoto). make ci grün (inkl. test-gui, test-wayland), make dist grün.
+
+2026-12-21 Spec-Team: testversion-fix3 zusammengeführt (d80ccec), Nachprüfung
+  - Fix 8e8510a: BUG-014 (SliderMasked-Wertekarte) und BUG-013 (Wayland ARGB über angepasste
+    softbuffer-Kopie). make ci grün (526 Tests), make dist grün.
+  - Fantasy bei Lautstärke 100 %: 0,036 % Abweichung (vorher 2,97 %). AppImage unter weston:
+    argb8888-Puffer, durchsichtige Ränder. Antworten 147/148.
+
+2026-12-21 Spec-Team: Programm-Icons des Projektinhabers übernommen
+  - assets/JAMPlayerIcon.svg (Icon) und assets/JAMPlayer-Logo.svg (Schriftzug) vom
+    Projektinhaber, ins Repo aufgenommen. Das Icon ersetzt den Platzhalter
+    packaging/common/icons/io.github.blacki73.JamPlayer.svg (.deb, AppImage, .DirIcon); das Logo
+    steht oben in der README. Fensterbild zur Laufzeit (X11 _NET_WM_ICON) noch nicht gesetzt.

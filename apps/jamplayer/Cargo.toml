@@ -15,4 +15,15 @@ hound = "3.5"
 jam-playlist = { path = "../../crates/jam-playlist" }
 jam-session = { path = "../../crates/jam-session" }
 encoding_rs = "0.8"
+jam-render = { path = "../../crates/jam-render", features = ["window"] }
+jam-skin-engine = { path = "../../crates/jam-skin-engine" }
+jam-skin-format = { path = "../../crates/jam-skin-format" }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+
+[dev-dependencies]
+# Smoke-Test unter Xvfb (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks per XTEST
+# (T3); reines Rust, MIT OR Apache-2.0
+x11rb = { version = "0.13", features = ["xtest"] }
+# zlib für synthetische ACS3-Testdateien (Byte-Builder aus jam-skin-format/tests/common;
+# schon Abhängigkeit von jam-skin-format), MIT OR Zlib OR Apache-2.0
+miniz_oxide = "0.8"
