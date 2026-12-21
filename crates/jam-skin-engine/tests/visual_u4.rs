@@ -503,7 +503,26 @@ fn equalizer_curve_all_plus_six() {
     assert_eq!(f.equalizer_values(), ([0.0; 18], 0.0));
 }
 
-/// Testfall 8: Balance −50 an 121×12 mit Schieber 9 → Fortschritt x 32…60; Balance 0 → keiner.
+/// Balance-Regler nach `skin-layout.md` v0.22 §7.16: `Skin` 121×12 mit 2 Einzelbildern,
+/// Einzelbild 0 nur links der Mitte orange (x ≤ 60), Einzelbild 1 nur rechts (x ≥ 60), sonst
+/// durchsichtig; Schieber 9×12 rot.
+fn balance_images() -> Vec<Resource> {
+    vec![
+        frames("Track", 121, 12, 2, |k, x, _| match (k, x) {
+            (0, 0..=60) | (1, 60..) => ORANGE,
+            _ => [0; 4],
+        }),
+        frames("Thumb", 9, 12, 1, |_, _, _| RED),
+    ]
+}
+
+/// Orange Spalten in Zeile `y`.
+fn orange_columns(s: &Surface, y: i32, w: i32) -> Vec<i32> {
+    (0..w).filter(|&x| at(s, x, y) == ORANGE).collect()
+}
+
+/// Testfall 8 mit v0.22: keine Bahn; −50 → Ausschnitt aus Einzelbild 0 von der Schiebermitte
+/// (32) bis x 60, +50 → aus Einzelbild 1 von x 60 bis vor die Schiebermitte (88), 0 → nichts.
 #[test]
 fn balance_progress_from_middle() {
     let slider = control(
@@ -513,42 +532,36 @@ fn balance_progress_from_middle() {
         vec![prop("Skin", "Track"), prop("SkinThumb", "Thumb")],
         Some(("prvBalance", "Action")),
     );
-    let res = || {
-        vec![
-            frames("Track", 4, 4, 2, |k, _, _| [GRAY, GREEN][k as usize]),
-            frames("Thumb", 9, 12, 1, |_, _, _| RED),
-        ]
-    };
-    let mut f = load(vec![slider.clone()], res(), (121, 12));
+    let mut f = load(vec![slider.clone()], balance_images(), (121, 12));
+    // −50: Schieber 28…36 deckt 32…36
     let mut r = RestState::default();
     r.set_slider("prvBalance", "Action", 0.25);
     f.set_pin_source(Arc::new(r));
     let s = draw(&f, (121, 12));
     assert_eq!(at(&s, 28, 6), RED, "Schieber links bei 28");
-    assert_eq!(at(&s, 27, 6), GRAY);
-    assert_eq!(at(&s, 37, 6), GREEN, "Fortschritt hinter dem Schieber");
-    assert_eq!(at(&s, 60, 6), GREEN, "bis zur Mitte");
-    assert_eq!(at(&s, 61, 6), GRAY);
-    assert_eq!(at(&s, 120, 6), GRAY);
-    // rechts der Mitte spiegelbildlich
+    assert_eq!(orange_columns(&s, 6, 121), (37..=60).collect::<Vec<_>>());
+    assert_eq!(at(&s, 0, 6), [0; 4], "keine Bahn aus Einzelbild 0");
+    // +50: Schieber 84…92
     let mut r = RestState::default();
     r.set_slider("prvBalance", "Action", 0.75);
     f.set_pin_source(Arc::new(r));
     let s = draw(&f, (121, 12));
-    assert_eq!(at(&s, 60, 6), GRAY);
-    assert_eq!(at(&s, 61, 6), GREEN);
-    assert_eq!(at(&s, 83, 6), GREEN);
-    // Mitte: kein Fortschritt
-    let f = load(vec![slider], res(), (121, 12));
+    assert_eq!(at(&s, 84, 6), RED, "Schieber rechts bei 84");
+    assert_eq!(orange_columns(&s, 6, 121), (60..=83).collect::<Vec<_>>());
+    // Mitte: nichts außer dem Schieber
+    let f = load(vec![slider], balance_images(), (121, 12));
     let s = draw(&f, (121, 12));
-    assert!((0..121).all(|x| at(&s, x, 6) != GREEN));
+    assert!(orange_columns(&s, 6, 121).is_empty());
+    assert_eq!(at(&s, 56, 6), RED);
+    assert_eq!(at(&s, 10, 6), [0; 4]);
 }
 
 /// U5b: Ruhebild wie `skin-render` (ACS5-Datei schreiben, lesen, umwandeln, laden, ohne
 /// Zustand = Ruhezustand nach `skin-data-providers.md` §10): ein `Slider` an `prvBalance`
 /// (121 breit, Schieber 9, `ProgressFillingMode` `pfmReplace`, als Formular allein und
-/// eingebettet in einen Dock-Bereich) zeigt bei Balance 0 keinen Fortschritt, auch wenn der
-/// Regler zugleich andere Verknüpfungen hat; ein gleicher Regler an `prvVolume` füllt von links.
+/// eingebettet in einen Dock-Bereich; Einzelbilder wie [`balance_images`]) zeigt bei Balance 0
+/// weder Bahn noch Fortschritt, auch wenn der Regler zugleich andere Verknüpfungen hat; ein
+/// gleicher Regler an `prvVolume` zeichnet Einzelbild 0 als Bahn (links orange).
 #[test]
 fn balance_rest_image_without_progress() {
     use jam_skin_format::migrate::migrate_skin;
@@ -645,11 +658,7 @@ fn balance_rest_image_without_progress() {
             data: write_sxml(&d).unwrap(),
         });
     }
-    skin.resources.push(frames("Track", 4, 4, 2, |k, _, _| {
-        [GRAY, GREEN][k as usize]
-    }));
-    skin.resources
-        .push(frames("Thumb", 9, 12, 1, |_, _, _| RED));
+    skin.resources.extend(balance_images());
     let file = write_acs5(&skin, &[5u8; 16]).unwrap().data;
     let skin = migrate_skin(&read_skin(&file).unwrap().skin).unwrap().skin;
     let size = (121, 36);
@@ -660,11 +669,11 @@ fn balance_rest_image_without_progress() {
         for (row, name) in [(6, "Bal"), (18, "Bal2")] {
             assert_eq!(at(&s, 56, row), RED, "{form}/{name}: Schieber in der Mitte");
             assert!(
-                (0..121).all(|x| at(&s, x, row) != GREEN),
-                "{form}/{name}: Fortschritt bei Balance 0"
+                orange_columns(&s, row, 121).is_empty(),
+                "{form}/{name}: Bahn oder Fortschritt bei Balance 0"
             );
         }
         // Gegenprobe: Lautstärke 0,8 füllt von links
-        assert_eq!(at(&s, 0, 30), GREEN, "{form}: prvVolume füllt von links");
+        assert_eq!(at(&s, 0, 30), ORANGE, "{form}: prvVolume mit Bahn");
     }
 }

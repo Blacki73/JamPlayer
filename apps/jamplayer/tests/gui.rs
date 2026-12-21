@@ -478,8 +478,19 @@ fn spectrum_shows_test_tone() {
     };
     // Eingaben auf der Befehlszeile spielen sofort
     wait_for(bar, "Säule beim Ton");
-    // Säule 3 (3,3…7,4 kHz) bleibt leer
-    assert_eq!(win_pixel(&conn, win, (sx + 16) as i16, py), gray);
+    // Säule 3 (3,3…7,4 kHz) ist beim Dauerton leer; der Einsatz des Tons (Knack, breites
+    // Spektrum) kann dort kurz eine Spitzenmarke setzen, die dann fällt (U5b: Test war unter
+    // Last unzuverlässig)
+    let t = Instant::now();
+    while win_pixel(&conn, win, (sx + 16) as i16, py) != gray {
+        assert!(
+            t.elapsed() < Duration::from_secs(3),
+            "Säule 3 nicht leer: {:?}",
+            win_pixel(&conn, win, (sx + 16) as i16, py)
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    wait_for(bar, "Säule 1 beim Dauerton");
     click(40, 41);
     wait_for(gray, "Stopp leert");
     click(40, 20);
