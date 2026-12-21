@@ -3441,3 +3441,8 @@ Rückfragen: 145, 146.
 Tests (+4): jamplayer arg_tests (unbekannte Option mit Vorschlag; `-`/`--`/Werte mit `-`;
   Hilfe-Optionen vollständig in KNOWN_OPTIONS), skinwin acs3_skins_open_via_skin_arg.
   make ci grün (inkl. test-gui, test-wayland), make dist grün.
+
+2026-12-21 Spec-Team: testversion-fix2 zusammengeführt (a17957b), Nachprüfung
+  - Bericht des Projektinhabers: `-skin` als Datei behandelt. Fix 2d34806 (BUG-012).
+  - make ci grün (521 Tests), make dist grün; AppImage: `-skin` → Meldung, Exit 2;
+    `--skin gilly` (ACS3) startet. Antworten 145/146.
