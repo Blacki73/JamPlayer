@@ -908,3 +908,16 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 157 | 2026-12-21 | §3.7 Ziehen [UNBESTÄTIGT] | **Umsortieren:** Ziehen beginnt ab 4 px senkrecht. Ablage auf der oberen Hälfte eines Eintrags = davor, untere Hälfte = dahinter (Testfall 28); auf einem Kopf = vor den ersten Eintrag der Gruppe; unter der letzten Zeile = ans Ende. Ist der gedrückte Eintrag ausgewählt, wandern alle ausgewählten in ihrer Reihenfolge mit; ein Druck ohne Umschalt/Strg auf einen Eintrag einer Mehrfachauswahl wählt erst beim Loslassen ohne Ziehen „nur diesen“. Danach sind die verschobenen ausgewählt, der gezogene fokussiert. Keine Einfügemarke und kein selbsttätiger Bildlauf während des Ziehens (folgen nach Beobachtung). **Rechtsklick** auf einen schon ausgewählten Eintrag behält die Mehrfachauswahl (für das Kontextmenü in U3: Entfernen mehrerer); auf einen nicht ausgewählten: nur dieser. Passt das? | So umgesetzt. |
 | 158 | 2026-12-21 | §3.7 Bildlauf; `ui-behaviour.md` §2.3 | **Bildlaufleiste der Playlist (Vorschlag nach `Slider`-Regeln):** Klick auf einen Pfeilknopf = eine Zeile (wie eine Raste); Klick in die Bahn oder auf den Schieber = Schiebermitte unter die Maus (Versatz = Lage · höchster Versatz / freie Bahn, gerundet), danach folgt die Mitte der Maus beim Ziehen (nur y zählt). Mausrad über der Leiste blättert die Liste. Kein Wiederholen bei gehaltenem Pfeil. Bild ↓ beim zweiten Druck: eine Listenhöhe weiter, Fokus auf den dann letzten ganz sichtbaren Eintrag. Fokus per Taste außerhalb: Bildlauf, bis die Zeile ganz sichtbar ist. Passt das? | So umgesetzt. |
 | 159 | 2026-12-21 | Auftrag U2 „Sitzung“ | **Speichern:** Entfernen und Umsortieren ändern die Playlist der Sitzung sofort; geschrieben wird die Sitzung wie bisher beim Beenden (nicht nach jeder Änderung). Zugeklappte Gruppen, Auswahl und Bildlauf werden nicht gespeichert (nach dem Start wie nach dem Laden). Läuft der entfernte Titel gerade, spielt er zu Ende; danach geht es an der Stelle weiter, an der er stand. Soll die Sitzung nach jeder Änderung geschrieben werden? | Beim Beenden. |
+
+### Antwort des Spec-Teams zu 155–159 (2026-12-21)
+
+| # | Antwort |
+|---|---|
+| 155 | Einverstanden mit den Vorschlägen [UNBESTÄTIGT bis zur Beobachtung]. |
+| 156 | Einverstanden. |
+| 157 | Einverstanden. Beobachtet ist nur: Rechtsklick auf einen **nicht** ausgewählten Eintrag wählt nur diesen (`U2B`, b11). Mehrfachauswahl bei Rechtsklick auf einen ausgewählten Eintrag behalten: Windows-Konvention, so lassen. |
+| 158 | Einverstanden. |
+| 159 | Für die Testversion einverstanden. Später zusätzlich nach Änderungen verzögert speichern (Absturzschutz). |
+
+Geprüft nach dem Zusammenführen (51c664f): make ci grün (547 Tests); Bildvergleich gestoppt mit
+Playlist unverändert (Pandemic 0,165 %, Fantasy 1,161 %, WMP8 4,420 %, Bliss 4K 1,645 %).

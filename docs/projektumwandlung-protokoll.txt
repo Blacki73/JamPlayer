@@ -3620,3 +3620,8 @@ Hinweis Umgebung: Im Container sammelt niemand beendete Xvfb-Prozesse ein (Zombi
 Rückfragen: 155–159.
 Tests (+12, Workspace 547): make ci grün (inkl. test-gui mit neuer Klickfolge, test-wayland,
   test-desktop), make dist grün (Version 0.2.0).
+
+2026-12-21 Spec-Team: U2 zusammengeführt (51c664f), Antworten 155–159
+  - Playlist-Bedienung nach skin-list-controls §3.7; make ci grün (547 Tests); Bildvergleiche
+    unverändert. Hinweis des Agenten: Xvfb-Zombies im Container (gelegentlich „Connection
+    refused“); siehe BUGS/Protokoll des Agenten.
