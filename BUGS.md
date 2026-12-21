@@ -233,7 +233,9 @@ Vorlage:
 - Komponente(n): crates/jam-skin-engine (Slider/SliderMasked, `skin-layout.md` §7.16)
 - Symptom: Bei Lautstärke 100 % sieht der Regler fehlerhaft aus (Einzelheiten fehlen noch:
   Bildschirmfoto erbeten).
-- Ursache: [UNBESTÄTIGT] Vermutung: Fantasy nutzt einen Drehknopf (`SliderMasked`); Bild
-  ⌊p·(n−1)⌋ ergibt bei p = 1 das letzte Bild – Randfall p = 1 bzw. Rundung prüfen; Referenzbild
-  aus AIMP bei 100 % aufnehmen.
-- Status: offen.
+- Ursache (beobachtet 2026-12-21): Fantasy `Volume` ist `SliderMasked` mit 102 Einzelbildern; das
+  letzte (101) ist eine Graustufen-Wertekarte. Die Regel ⌊p·(n−1)⌋ aus `skin-layout.md` v0.19 wählt
+  bei p = 1 genau dieses Bild; AIMP zeigt Bild 100. Bildvergleich bei 100 %: 2,97 % statt 0,04 %.
+- Spec: `skin-layout.md` v0.20 §7.16 (Index min(⌊p·(n−1)⌋, n−2), letztes Bild nie gezeichnet),
+  `ui-behaviour.md` v0.3 §2.3 (Klick setzt p = Grauwert/255 der Karte).
+- Status: offen (Spec fertig, Umsetzung beauftragt).

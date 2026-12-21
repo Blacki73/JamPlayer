@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.19 (Entwurf; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-21 · Spec-Team · Version 0.20 (Entwurf; v0.20: §7.16 SliderMasked letztes Einzelbild = Wertekarte; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -585,11 +585,16 @@ Position p (0…1) nach `skin-data-providers.md` §10 (Lautstärke 0,8). Rechtec
   Fortschrittslänge auf ein Vielfaches von s abgerundet: SnowPie s = 5, 0,8 · 30 = 24 → 20, also
   vier von sechs Segmenten in Einzelbild 1, darüber Einzelbild 0. Einzelbild 2 wird im Ruhebild
   nicht gezeichnet.
-- **`SliderMasked`:** Das Element zeigt genau ein Einzelbild von `Skin`, Index
-  **⌊p · (n − 1)⌋** bei n Einzelbildern.
-  - Belege: Fantasy `Volume` (102 Einzelbilder 94×94) zeigt pixelgleich Einzelbild 80
-    (0,8 · 101 = 80,8); WMP11Beta `SliderMasked` (23 Einzelbilder) Einzelbild 17 (17,6).
-    Runden (81 bzw. 18) passt nicht.
+- **`SliderMasked`:** Das **letzte** Einzelbild von `Skin` (Index n − 1) ist die **Wertekarte**
+  (Graustufen, siehe `ui-behaviour.md` §2.3) und wird **nie gezeichnet**. Das Element zeigt genau
+  ein Einzelbild mit Index **min(⌊p · (n − 1)⌋, n − 2)** bei n Einzelbildern (v0.20).
+  - Belege: Fantasy `Volume` (102 Einzelbilder 94×94; Bild 101 ist ein Graustufenverlauf mit
+    255 Stufen) zeigt pixelgleich Einzelbild 80 bei p = 0,8 (80,8), Einzelbild 100 bei p = 0,995
+    (100,5) und Einzelbild **100** bei p = 1 (beobachtet 2026-12-21; v0.19 ergab 101 = die
+    Wertekarte, BUG-014). WMP11Beta `SliderMasked` (23 Einzelbilder) Einzelbild 17 bei p = 0,8
+    (17,6); dort sind die Bilder 20–22 gleich, p = 1 ist nicht unterscheidbar. Runden (81 bzw.
+    18) passt nicht.
+  - Bei n = 1 wird Einzelbild 0 gezeichnet [UNBESTÄTIGT].
 - Im Bildvergleich waren Schieberegler bisher maskiert; ab v0.18 werden sie verglichen.
 - **Ergänzung zu §6 (v0.18):** Nicht mehr maskiert werden `Slider`, `SliderMasked`, `SeekBar`,
   `Gauge`, `Rating`, `CoverArtDisplay`; ihr Ruhebild ist festgelegt. Maskiert bleiben Text,

@@ -3453,3 +3453,9 @@ Tests (+4): jamplayer arg_tests (unbekannte Option mit Vorschlag; `-`/`--`/Werte
   - Gefunden: schwarzer Rand statt Transparenz (BUG-013), Grafikfehler am Lautstärkeregler bei
     100 % (BUG-014). Beide offen; Arbeit pausiert auf Wunsch des Projektinhabers (Nutzungslimit).
   - Offen zur Freigabe: Tag v0.2.0 und Zusammenführung testversion → main.
+
+2026-12-21 Spec-Team: BUG-014 (Fantasy Lautstärkeknopf bei 100 %) untersucht
+  - Referenzbilder Fantasy bei Lautstärke 0 / 0,5 / 0,995 / 1 (Profil-Wert, danach auf 0,8
+    zurückgesetzt) und fünf Klicks auf den Knopf. Textur `Volume.Skin` als Daten gelesen.
+  - Ergebnis: letztes Einzelbild ist eine Wertekarte (Graustufen), wird nie gezeichnet; Klick setzt
+    p = Grauwert/255. skin-layout.md v0.20 §7.16, ui-behaviour.md v0.3 §2.3.
