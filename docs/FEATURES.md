@@ -30,7 +30,8 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Funktion | Phase | Status |
 |---|---|---|
 | Mehrere Playlists (anlegen, umbenennen, duplizieren, verschieben), Sperren, Sortieren (natürlich), Mischen, Duplikate/fehlende entfernen | 3 | ☑ (Modell) |
-| Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ☐ (Vorlagensyntax braucht Spec) |
+| Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ◐ (Vorgabevorlagen 2-zeilig, Gruppen nach Ordner, Zuklappen; eigene Vorlagen fehlen) |
+| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2; Schnellsuche, Registerkarten, Kontextmenü fehlen) |
 | Suche (in einer und über alle Playlists) | 3 | ☑ |
 | Warteschlange (mit „nach Warteschlange anhalten“), Lesezeichen, „nach diesem Titel anhalten“ | 3 | ☑ |
 | Wiedergabemodi: Wiederholen (aus/Titel/Playlist), Zufall in Runden, Zurück über Verlauf | 3 | ☑ |

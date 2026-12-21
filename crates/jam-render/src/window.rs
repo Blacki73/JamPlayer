@@ -69,6 +69,38 @@ pub enum PointerEvent {
     Wheel(i32, i32, f64),
 }
 
+/// Taste (U2: Bedienung der Playlist); andere Tasten werden nicht gemeldet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// ↑
+    Up,
+    /// ↓
+    Down,
+    /// Bild ↑
+    PageUp,
+    /// Bild ↓
+    PageDown,
+    /// Pos1
+    Home,
+    /// Ende
+    End,
+    /// Eingabe
+    Enter,
+    /// Entf
+    Delete,
+    /// Zeichen (z. B. `a` für Strg+A), klein geschrieben
+    Char(char),
+}
+
+/// Zustand der Umschalt- und Strg-Taste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct KeyModifiers {
+    /// Umschalt
+    pub shift: bool,
+    /// Strg
+    pub ctrl: bool,
+}
+
 /// Antwort des Inhalts auf ein Mausereignis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Reaction {
@@ -122,6 +154,40 @@ pub trait WindowContent {
     fn external(&mut self) -> Reaction {
         Reaction::default()
     }
+    /// Taste gedrückt (U2); ausgewertet wie bei [`WindowContent::external`].
+    fn key(&mut self, _key: Key) -> Reaction {
+        Reaction::default()
+    }
+    /// Umschalt/Strg geändert (U2).
+    fn modifiers(&mut self, _m: KeyModifiers) {}
+    /// Fenster hat den Tastaturfokus bekommen bzw. verloren (U2); ausgewertet wie bei
+    /// [`WindowContent::external`].
+    fn focus_changed(&mut self, _focused: bool) -> Reaction {
+        Reaction::default()
+    }
+}
+
+/// Taste aus winit (nur die für U2 benutzten).
+fn key_of(k: &winit::keyboard::Key) -> Option<Key> {
+    use winit::keyboard::{Key as K, NamedKey as N};
+    Some(match k {
+        K::Named(N::ArrowUp) => Key::Up,
+        K::Named(N::ArrowDown) => Key::Down,
+        K::Named(N::PageUp) => Key::PageUp,
+        K::Named(N::PageDown) => Key::PageDown,
+        K::Named(N::Home) => Key::Home,
+        K::Named(N::End) => Key::End,
+        K::Named(N::Enter) => Key::Enter,
+        K::Named(N::Delete) => Key::Delete,
+        K::Character(s) => {
+            let mut c = s.chars();
+            match (c.next(), c.next()) {
+                (Some(ch), None) => Key::Char(ch.to_ascii_lowercase()),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// Größe auf Mindest- und Höchstgröße begrenzen.
@@ -321,6 +387,26 @@ impl<C: WindowContent> App<C> {
         let _ = o.window.outer_position();
     }
 
+    /// Antwort ohne Ziehen umsetzen: neu zeichnen, nach vorn, minimieren, schließen.
+    fn simple_reaction(&mut self, el: &ActiveEventLoop, r: Reaction) {
+        if let Some(o) = self.open.as_mut() {
+            if r.redraw {
+                o.frame = None;
+                o.window.request_redraw();
+            }
+            if r.raise {
+                o.window.set_minimized(false);
+                o.window.focus_window();
+            }
+            if r.minimize {
+                o.window.set_minimized(true);
+            }
+        }
+        if r.close {
+            el.exit();
+        }
+    }
+
     /// Mausereignis an den Inhalt geben und dessen Antwort umsetzen.
     fn pointer(&mut self, el: &ActiveEventLoop, event: PointerEvent) {
         let r = self.content.pointer(event);
@@ -493,6 +579,25 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 if let (true, Some(o)) = (r.redraw, self.open.as_mut()) {
                     o.frame = None;
                     o.window.request_redraw();
+                }
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                let s = m.state();
+                self.content.modifiers(KeyModifiers {
+                    shift: s.shift_key(),
+                    ctrl: s.control_key(),
+                });
+            }
+            WindowEvent::Focused(f) => {
+                let r = self.content.focus_changed(f);
+                self.simple_reaction(el, r);
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed && key_of(&event.logical_key).is_some() =>
+            {
+                if let Some(k) = key_of(&event.logical_key) {
+                    let r = self.content.key(k);
+                    self.simple_reaction(el, r);
                 }
             }
             WindowEvent::KeyboardInput { event, .. }

@@ -72,6 +72,12 @@ jamplayer --help
 - **Sitzung:** Beim Schließen des Fensters werden Playlist, aktueller Titel, Position,
   Lautstärke und Skin in `~/.config/jamplayer/session.json` gespeichert (`--session DATEI`,
   `--no-session`).
+- **Playlist bedienen:** Klick wählt, Umschalt+Klick einen Bereich, Strg+Klick einzelne
+  Einträge dazu; Klick auf den Gruppenkopf wählt die Gruppe, sein Knopf klappt sie zu.
+  Doppelklick oder Eingabe spielt; ↑/↓ (mit Umschalt: Bereich), Pos1, Ende, Bild ↑/↓,
+  Strg+A, Entf entfernt die Auswahl. Einträge lassen sich per Ziehen umsortieren (auch
+  mehrere). Mausrad und Bildlaufleiste blättern zeilenweise. Entfernen und Reihenfolge
+  landen beim Beenden in der Sitzung.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (Meldung auf stderr).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
@@ -94,8 +100,8 @@ jamplayer --help
 
 - Visualisierung, Spektrum, Wellenform und Equalizer-Anzeige fehlen noch.
 - Laufschrift: Bewegung nur angenähert.
-- Playlist: kein Zuklappen der Gruppen, keine Mehrfachauswahl, kein Entfernen mit Entf,
-  keine Registerkarten.
+- Playlist: keine Registerkarten, keine Schnellsuche; Rechtsklick wählt nur aus (Menü folgt).
+  Beim Ziehen zum Umsortieren gibt es noch keine Einfügemarke.
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
 - Menüs und Kontextmenüs fehlen.
 - Die Bibliothek ist leer.

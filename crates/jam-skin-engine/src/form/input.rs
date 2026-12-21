@@ -8,7 +8,7 @@
 
 use jam_render::Rect;
 
-use super::{is_button_class, Form, MouseButton, Node, NodeKind};
+use super::{is_button_class, Form, ListKey, Modifiers, MouseButton, Node, NodeKind};
 
 /// Mauszustand eines Knopfs: Index des Einzelbilds in der Gruppe (`ui-behaviour.md` §2.2,
 /// `skin-data-providers.md` §5).
@@ -59,6 +59,15 @@ enum Press {
     Slider(HitTarget, f64),
     /// Fenster wird verschoben; Druckpunkt im Fenster
     Window(i32, i32),
+    /// Druck auf einen Playlist-Eintrag (U2): Ziehen zum Umsortieren beim Loslassen
+    Playlist {
+        t: HitTarget,
+        item: usize,
+        deferred: bool,
+        y0: i32,
+    },
+    /// Schieber einer Bildlaufleiste der Playlist wird gezogen (U2)
+    ScrollBar(HitTarget),
     /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
     Ignored,
 }
@@ -73,6 +82,8 @@ pub(super) struct InputState {
     script_hover: Option<HitTarget>,
     /// Element, das beim Druck getroffen wurde (erhält Move und Up, T6), mit der Taste.
     capture: Option<(HitTarget, MouseButton)>,
+    /// Umschalt/Strg (für Klicks in Listen, U2).
+    modifiers: Modifiers,
 }
 
 fn is_slider_class(n: &Node) -> bool {
@@ -288,7 +299,12 @@ impl Form {
                 }
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
-            Press::Button(_) | Press::Ignored => {}
+            Press::Button(_) | Press::Ignored | Press::Playlist { .. } => {}
+            Press::ScrollBar(t) => {
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    r.redraw = f.scrollbar_drag(t.node, y);
+                }
+            }
             Press::Slider(t, _) => {
                 r = self.drag_slider(&t, x, y, false);
             }
@@ -350,6 +366,16 @@ impl Form {
     fn pointer_down_inner(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
         let mut r = PointerResponse::default();
         if button == MouseButton::Right && self.input.press == Press::None {
+            // Rechtsklick in die Playlist wählt (§3.7; Menü in U3)
+            if let Some(t) = self.hit_test(x, y) {
+                let m = self.input.modifiers;
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    if f.is_playlist(t.node) && f.nodes[t.node].available {
+                        r.redraw = f.playlist_press(t.node, x, y, button, m).changed;
+                        return r;
+                    }
+                }
+            }
             return self.slider_to_default(x, y);
         }
         if button != MouseButton::Left {
@@ -393,13 +419,49 @@ impl Form {
             self.input.press = Press::Slider(t.clone(), old);
             r = self.drag_slider(&t, x, y, false);
         } else {
-            // Playlist: Eintrag auswählen (T4)
+            // Playlist: Auswahl, Zuklappen, Ziehen (T4, U2); Bildlaufleiste der Playlist
+            let m = self.input.modifiers;
+            let mut press = Press::Ignored;
             if let Some(f) = self.target_form_mut(&t.forms) {
                 if f.is_playlist(t.node) {
-                    r.redraw = f.playlist_click(t.node, x, y);
+                    let p = f.playlist_press(t.node, x, y, button, m);
+                    r.redraw = p.changed;
+                    if let Some(item) = p.item {
+                        press = Press::Playlist {
+                            t: t.clone(),
+                            item,
+                            deferred: p.deferred,
+                            y0: y,
+                        };
+                    }
+                } else if let Some((changed, drag)) = f.scrollbar_press(t.node, y) {
+                    r.redraw = changed;
+                    if drag {
+                        press = Press::ScrollBar(t.clone());
+                    }
                 }
             }
-            self.input.press = Press::Ignored;
+            self.input.press = press;
+        }
+        r
+    }
+
+    /// Umschalt-/Strg-Zustand (vom Fenster bei jeder Änderung gemeldet, U2).
+    pub fn set_modifiers(&mut self, m: Modifiers) {
+        self.input.modifiers = m;
+    }
+
+    /// Taste: geht an die erste sichtbare Playlist (§3.7, U2).
+    pub fn key_down(&mut self, key: ListKey) -> PointerResponse {
+        let mut r = PointerResponse::default();
+        let m = self.input.modifiers;
+        let Some((forms, node)) = self.key_playlist() else {
+            return r;
+        };
+        if let Some(f) = self.target_form_mut(&forms) {
+            let (redraw, acted) = f.playlist_key(node, key, m);
+            r.redraw = redraw;
+            r.acted = acted;
         }
         r
     }
@@ -458,6 +520,24 @@ impl Form {
             Press::Slider(t, _) => {
                 r = self.drag_slider(&t, x, y, true);
                 r.redraw |= self.update_hover(self.hit_test(x, y));
+            }
+            Press::Playlist {
+                t,
+                item,
+                deferred,
+                y0,
+            } => {
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    let (redraw, acted) = f.playlist_release(t.node, item, deferred, y0, x, y);
+                    r.redraw = redraw;
+                    r.acted = acted;
+                }
+                r.redraw |= self.update_hover(self.hit_test(x, y));
+            }
+            Press::ScrollBar(t) => {
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    r.redraw = f.scrollbar_drag(t.node, y);
+                }
             }
             Press::Window(..) | Press::Ignored | Press::None => {
                 r.redraw = self.update_hover(self.hit_test(x, y));
@@ -529,8 +609,13 @@ impl Form {
         };
         let n = &f.nodes[t.node];
         if f.is_playlist(t.node) {
-            // Playlist: blättern (T4)
+            // Playlist: eine Zeile je Raste (§3.7)
             r.redraw = f.playlist_scroll(t.node, notches);
+            return r;
+        }
+        if let Some(list) = f.scrollbar_list(t.node) {
+            // über ihrer Bildlaufleiste ebenso [UNBESTÄTIGT]
+            r.redraw = f.playlist_scroll(list, notches);
             return r;
         }
         if !n.available || !is_slider_class(n) {

@@ -1,5 +1,6 @@
 //! Playlist mit Einträgen (`skin-list-controls.md` v0.14 §3.6, Testversion T4): Gruppenköpfe,
-//! zweizeilige Einträge, Zustände, Fokusrahmen, Bildlauf und Mausbedienung.
+//! zweizeilige Einträge, Zustände, Fokusrahmen, Bildlauf. Bedienung (v0.15 §3.7, U2) in
+//! `playlist_input.rs`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -16,7 +17,7 @@ use jam_skin_format::image::SkinImage;
 use jam_skin_format::xml::Element;
 
 /// Spalte des Aufklappknopfs links (Antwort 137 a).
-const LEFT_BUTTON_COLUMN: i32 = 10;
+pub(super) const LEFT_BUTTON_COLUMN: i32 = 10;
 
 /// Vorlage Zeile 1 (`[Playlist.Manager] FormatMainLine`, frisches Profil).
 pub const FORMAT_MAIN_LINE: &str = "%IF(%Artist,%Artist - %Title,%Title)";
@@ -28,17 +29,50 @@ pub const GROUP_FORMAT_LINE: &str = "%FileDir";
 /// Kürzungszeichen (`skin-text.md`: „…“).
 const ELLIPSIS: &str = "\u{2026}";
 
-/// Bedienzustand einer Playlist: Auswahl, Fokus, Bildlauf. Gilt für einen Inhalt (Kennung
-/// `sig`); ändert sich der Inhalt, beginnt er neu wie nach dem Laden.
+/// Bedienzustand einer Playlist (§3.7): Auswahl und Fokus über Zeilen (Gruppenköpfe und
+/// Einträge), Anker, zugeklappte Gruppen, Bildlauf. Gilt für einen Inhalt (Kennung `sig`);
+/// ändert sich der Inhalt von außen, beginnt er neu wie nach dem Laden. Eigene Änderungen
+/// (Entfernen, Umsortieren) legen den Zustand für den erwarteten neuen Inhalt vorab ab.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlaylistUi {
-    sig: u64,
-    /// Ausgewählte Einträge.
+    pub(super) sig: u64,
+    /// Ausgewählte Einträge (Index in der Playlist).
     pub selected: Vec<bool>,
-    /// Fokussierter Eintrag.
-    pub focus: Option<usize>,
+    /// Ausgewählte Gruppenköpfe (Index der Gruppe).
+    pub selected_headers: Vec<bool>,
+    /// Zeile mit dem Fokusrahmen; `None` nach Klick ins Leere.
+    pub focus: Option<PlRowKind>,
+    /// Anker für Umschalt+Klick/Umschalt+Pfeil.
+    pub anchor: Option<PlRowKind>,
+    /// Zugeklappte Gruppen (Index der Gruppe).
+    pub collapsed: Vec<bool>,
     /// Bildlauf in Pixeln (0 = oben).
     pub scroll: i32,
+}
+
+impl PlaylistUi {
+    /// Fokussierter Eintrag (nicht Gruppenkopf).
+    pub fn focused_item(&self) -> Option<usize> {
+        match self.focus {
+            Some(PlRowKind::Item(k)) => Some(k),
+            _ => None,
+        }
+    }
+
+    /// Ist die Zeile ausgewählt?
+    pub fn is_selected(&self, row: PlRowKind) -> bool {
+        match row {
+            PlRowKind::Item(k) => self.selected.get(k).copied().unwrap_or(false),
+            PlRowKind::Header(g) => self.selected_headers.get(g).copied().unwrap_or(false),
+        }
+    }
+
+    /// Ausgewählte Einträge in Reihenfolge.
+    pub fn selected_items(&self) -> Vec<usize> {
+        (0..self.selected.len())
+            .filter(|&k| self.selected[k])
+            .collect()
+    }
 }
 
 /// Art einer Zeile.
@@ -110,7 +144,7 @@ pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
     out
 }
 
-fn signature(data: &PlaylistData) -> u64 {
+pub(super) fn signature(data: &PlaylistData) -> u64 {
     let mut h = DefaultHasher::new();
     for t in &data.entries {
         t.path.hash(&mut h);
@@ -156,7 +190,11 @@ impl Form {
     }
 
     /// Bild einer Playlist-Eigenschaft mit Größe von Einzelbild 0; leere Bilder → `None`.
-    fn pl_img(&self, i: usize, name: &str) -> Option<(ResolvedTexture, &SkinImage, i32, i32)> {
+    pub(super) fn pl_img(
+        &self,
+        i: usize,
+        name: &str,
+    ) -> Option<(ResolvedTexture, &SkinImage, i32, i32)> {
         let t = TextureRef::parse(self.pl_prop(i, name)?);
         if !t.is_set() {
             return None;
@@ -187,10 +225,23 @@ impl Form {
 
     /// Farbe aus `ItemBackgroundColors` im ersten vorhandenen Zustand.
     fn pl_state_color(&self, i: usize, states: &[String]) -> Option<u32> {
-        let g = self.pl_prop(i, "ItemBackgroundColors")?;
+        self.pl_group_color(i, "ItemBackgroundColors", states)
+    }
+
+    /// Farbe aus der Gruppe `group` (z. B. `HeaderBackgroundColors`) im ersten vorhandenen
+    /// Zustand.
+    fn pl_group_color(&self, i: usize, group: &str, states: &[String]) -> Option<u32> {
+        let g = self.pl_prop(i, group)?;
         let el = states.iter().find_map(|s| find_in(&g.children, s))?;
         let c = ColorRef::parse_property(el, &mut Vec::new())?;
         self.resources.resolve_color(&c)
+    }
+
+    /// Ohne Fensterfokus (§3.7, Rückfrage 156): vor jedem Zustand mit `Selected` zuerst die
+    /// Form mit `Inactive` statt `Focused` (`SelectedFocused` → `SelectedInactive`,
+    /// `Selected` → `SelectedInactive`); `Focused` allein entfällt.
+    pub(in crate::form) fn active_states(&self, states: Vec<String>) -> Vec<String> {
+        inactive_states(states, self.list_active)
     }
 
     fn line_h(&self, style: &TextStyle) -> i32 {
@@ -238,7 +289,7 @@ impl Form {
     }
 
     /// Breite des Aufklappknopfs und ob er rechts steht (`ebpRight`).
-    fn pl_button(&self, i: usize) -> (i32, bool) {
+    pub(super) fn pl_button(&self, i: usize) -> (i32, bool) {
         let right = self
             .pl_prop(i, "HeaderExpandButtonPosition")
             .and_then(|p| p.get_attr("value"))
@@ -261,16 +312,43 @@ impl Form {
         if let Some(c) = data.current.filter(|&c| c < selected.len()) {
             selected[c] = true;
         }
+        let groups = playlist_groups(data).len();
+        let focus = data
+            .current
+            .filter(|&c| c < data.entries.len())
+            .map(PlRowKind::Item);
         PlaylistUi {
             sig,
             selected,
-            focus: data.current.filter(|&c| c < data.entries.len()),
+            selected_headers: vec![false; groups],
+            focus,
+            anchor: focus,
+            collapsed: vec![false; groups],
             scroll: 0,
         }
     }
 
-    /// Zeilen in Reihenfolge (absolut, nach Bildlauf) und Inhaltshöhe.
+    /// Zeilen in Reihenfolge (absolut, nach Bildlauf) und Inhaltshöhe. Einträge zugeklappter
+    /// Gruppen fehlen (§3.7).
     pub fn playlist_rows(&self, i: usize) -> (Vec<PlRow>, i32) {
+        let (mut rows, content) = self.playlist_rows_unscrolled(i);
+        let r = self.nodes[i].rect;
+        let scroll = self.playlist_ui(i).scroll.clamp(0, (content - r.h).max(0));
+        for row in &mut rows {
+            row.y -= scroll;
+        }
+        (rows, content)
+    }
+
+    /// Wirksamer Bildlauf (gespeicherter Wert, begrenzt auf den Inhalt, z. B. nach dem
+    /// Entfernen von Einträgen).
+    pub fn playlist_scroll_offset(&self, i: usize) -> i32 {
+        let (_, content) = self.playlist_rows_unscrolled(i);
+        let h = self.nodes[i].rect.h;
+        self.playlist_ui(i).scroll.clamp(0, (content - h).max(0))
+    }
+
+    fn playlist_rows_unscrolled(&self, i: usize) -> (Vec<PlRow>, i32) {
         let Some(data) = self.pin_source.playlist() else {
             return (Vec::new(), 0);
         };
@@ -282,14 +360,17 @@ impl Form {
         for (g, (_, entries)) in playlist_groups(data).into_iter().enumerate() {
             rows.push(PlRow {
                 kind: PlRowKind::Header(g),
-                y: r.y + y - ui.scroll,
+                y: r.y + y,
                 h: m.header_h,
             });
             y += m.header_h;
+            if ui.collapsed.get(g).copied().unwrap_or(false) {
+                continue;
+            }
             for k in entries {
                 rows.push(PlRow {
                     kind: PlRowKind::Item(k),
-                    y: r.y + y - ui.scroll,
+                    y: r.y + y,
                     h: m.item_h,
                 });
                 y += m.item_h;
@@ -315,7 +396,7 @@ impl Form {
         }
         let len = ((i64::from(track) * i64::from(view)) / i64::from(content)) as i32;
         let len = len.max(min_len).min(track);
-        let scroll = self.playlist_ui(i).scroll;
+        let scroll = self.playlist_scroll_offset(i);
         let pos = (i64::from(track - len) * i64::from(scroll) / i64::from(content - view)) as i32;
         Some((pos, len))
     }
@@ -344,6 +425,12 @@ impl Form {
                 PlRowKind::Header(g) => {
                     let (name, entries) = &groups[g];
                     let style = self.pl_style(i, "HeaderFonts", &["Normal".into()], HAlign::Left);
+                    // Auswahl und Fokus (§3.7): Fläche ab x 4, y 4 bis über der Linie (Pandemic
+                    // y 4…21 bei Höhe 25) [UNBESTÄTIGT als Regel]; Farbe aus
+                    // `HeaderBackgroundColors` nur für ausgewählte Köpfe (Rückfrage 156)
+                    let selected = ui.is_selected(row.kind);
+                    let focused = ui.focus == Some(row.kind);
+                    let harea = Rect::new(x0 + 4, row.y + 4, (r.w - 8).max(0), (row.h - 7).max(0));
                     // Hintergrund des Kopfs oder Linie in der Kopfschriftfarbe. Antwort 134
                     // (e 2): Kopf der Gruppe mit dem aktuellen Titel zeigt Einzelbild 1
                     // (WMP8: weiße Linie), andere Einzelbild 0 [UNBESTÄTIGT]
@@ -358,13 +445,26 @@ impl Form {
                             r,
                         ));
                     }
+                    if selected {
+                        let states = self.active_states(state_names(false, true, focused, false));
+                        if let Some(c) = self.pl_group_color(i, "HeaderBackgroundColors", &states) {
+                            ops.push(Op::Fill(harea, c, r));
+                        }
+                    }
+                    if focused && self.list_active {
+                        if let Some(c) = self.pl_color_prop(i, "FocusRectColor") {
+                            dotted_rect(ops, harea, c, r);
+                        }
+                    }
                     if let Some((t, _, w, h)) = self.pl_img(i, "HeaderExpandButtons") {
                         let bx = if right_btn {
                             r.w - 6 - w
                         } else {
                             6 + (LEFT_BUTTON_COLUMN - w).max(0) / 2
                         };
-                        ops.push(Op::Image(t, 1, Rect::new(x0 + bx, row.y + 7, w, h), r));
+                        // Einzelbild 1 = aufgeklappt, 0 = zugeklappt (§3.7)
+                        let frame = u32::from(!ui.collapsed.get(g).copied().unwrap_or(false));
+                        ops.push(Op::Image(t, frame, Rect::new(x0 + bx, row.y + 7, w, h), r));
                     }
                     let mut tx = m.switch_x;
                     if let Some((t, _, w, h)) = self.pl_img(i, "HeaderSwitches") {
@@ -406,14 +506,14 @@ impl Form {
                     let t = &data.entries[k];
                     let playing = data.current == Some(k);
                     let selected = ui.selected.get(k).copied().unwrap_or(false);
-                    let focused = ui.focus == Some(k);
+                    let focused = ui.focus == Some(row.kind);
                     let odd = k % 2 == 1;
-                    let states = state_names(playing, selected, focused, odd);
+                    let states = self.active_states(state_names(playing, selected, focused, odd));
                     let area = Rect::new(x0 + 4, row.y, (r.w - 8).max(0), row.h);
                     if let Some(c) = self.pl_state_color(i, &states) {
                         ops.push(Op::Fill(area, c, r));
                     }
-                    if focused {
+                    if focused && self.list_active {
                         if let Some(c) = self.pl_color_prop(i, "FocusRectColor") {
                             dotted_rect(ops, area, c, r);
                         }
@@ -550,56 +650,32 @@ impl Form {
                 PlRowKind::Header(_) => None,
             })
     }
+}
 
-    /// Klick: Eintrag unter der Maus auswählen und fokussieren (Auswahl nur dieses Eintrags)
-    /// [UNBESTÄTIGT, Rückfrage 132]. Liefert, ob sich etwas geändert hat.
-    pub(in crate::form) fn playlist_click(&mut self, i: usize, x: i32, y: i32) -> bool {
-        let Some(k) = self.playlist_entry_at(i, x, y) else {
-            return false;
-        };
-        let mut ui = self.playlist_ui(i);
-        let before = ui.clone();
-        ui.selected.iter_mut().for_each(|s| *s = false);
-        if let Some(s) = ui.selected.get_mut(k) {
-            *s = true;
+/// Zustandsnamen ohne Fensterfokus (Rückfrage 156); `active` = unverändert.
+pub fn inactive_states(states: Vec<String>, active: bool) -> Vec<String> {
+    if active {
+        return states;
+    }
+    let mut out: Vec<String> = Vec::new();
+    for s in states {
+        let base = s.replace("Focused", "");
+        if base.contains("Selected") {
+            out.push(format!("{base}Inactive"));
         }
-        ui.focus = Some(k);
-        let changed = ui != before;
-        self.playlist_ui.insert(i, ui);
-        changed
+        out.push(if base.is_empty() {
+            "Normal".into()
+        } else {
+            base
+        });
     }
-
-    /// Doppelklick: Eintrag abspielen (über die Aktions-Schnittstelle).
-    pub(in crate::form) fn playlist_double_click(&mut self, i: usize, x: i32, y: i32) -> bool {
-        let Some(k) = self.playlist_entry_at(i, x, y) else {
-            return false;
-        };
-        self.playlist_click(i, x, y);
-        let done = self.actions.as_ref().is_some_and(|a| a.play_entry(k));
-        self.scripts_log(format!(
-            "Playlist: Eintrag {} abspielen{}",
-            k + 1,
-            if done { "" } else { " (nicht ausgeführt)" }
-        ));
-        true
-    }
-
-    /// Mausrad: um je 3 Einträge blättern (positiv = nach oben) [UNBESTÄTIGT, Rückfrage 132].
-    pub(in crate::form) fn playlist_scroll(&mut self, i: usize, notches: f64) -> bool {
-        let (_, content) = self.playlist_rows(i);
-        let view = self.nodes[i].rect.h;
-        let max = (content - view).max(0);
-        let step = self.playlist_metrics(i).item_h * 3;
-        let mut ui = self.playlist_ui(i);
-        let to = (f64::from(ui.scroll) - notches * f64::from(step)).round() as i32;
-        let to = to.clamp(0, max);
-        if to == ui.scroll {
-            return false;
-        }
-        ui.scroll = to;
-        self.playlist_ui.insert(i, ui);
-        true
-    }
+    let mut seen: Vec<String> = Vec::new();
+    out.retain(|s| {
+        let new = !seen.contains(s);
+        seen.push(s.clone());
+        new
+    });
+    out
 }
 
 /// Senkrechter Versatz des Textes (Höhe `h`) in einer Zeile der Höhe `line_h`

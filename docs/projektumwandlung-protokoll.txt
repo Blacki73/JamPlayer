@@ -3570,3 +3570,48 @@ Tests (+9, Workspace 535): make ci grün (inkl. test-gui, test-wayland, neu test
 2026-12-21 Spec-Team: U1 zusammengeführt (20cd5e8), Antworten 149–154
   - MPRIS, eine Instanz, Fensterbild und PNG-Icons; make ci grün (535 Tests, test-desktop
     unter dbus-run-session und Xvfb). Nächster Schritt U2 (Playlist-Bedienung, Spec §3.7).
+
+2026-12-21 Implementierungs-Team: U2 Playlist-Bedienung (Branch t03-u2 ab dc1aeb7)
+Gelesen: skin-list-controls.md v0.15 §3.6/§3.7 und Testfälle 25–28, ui-behaviour.md §2.3
+  (Slider-Regeln für die Bildlaufleiste), skin-layout.md §7.13, BUGS.md, Protokoll.
+Engine (jam-skin-engine):
+  - PlaylistUi jetzt über Zeilen: ausgewählte Einträge und Köpfe, Fokus und Anker als
+    PlRowKind, zugeklappte Gruppen, Bildlauf (wirksam begrenzt auf den Inhalt,
+    playlist_scroll_offset).
+  - Neues Modul form/lists/playlist_input.rs: Klick, Umschalt-/Strg-Klick, Kopf-Klick (Kopf und
+    Gruppe), Klick ins Leere, Rechtsklick wählt, Doppelklick spielt, Auf-/Zuklappknopf
+    (Einzelbild 0/1); Tasten ↑/↓ (+Umschalt), Pos1, Ende, Bild ↑/↓, Eingabe, Entf, Strg+A
+    (Form::key_down, ListKey, Modifiers über Form::set_modifiers); Mausrad eine Zeile je
+    Raste; Fokus sichtbar halten; Ziehen zum Umsortieren (auch Mehrfachauswahl).
+  - Entfernen/Umsortieren über neue ActionHandler-Methoden remove_entries/move_entries; der
+    Bedienzustand für den erwarteten neuen Inhalt wird vorab abgelegt (Signatur der neuen
+    Liste), sodass Auswahl und Fokus nach der Änderung stimmen.
+  - Farben: HeaderBackgroundColors für ausgewählte Köpfe, Fokusrahmen am Kopf; ohne
+    Fensterfokus …Inactive-Namen und kein Fokusrahmen (Form::set_list_active).
+  - ScrollBar an der Playlist: Pfeile eine Zeile, Klick/Ziehen in der Bahn nach Slider-Regeln,
+    Mausrad über der Leiste (scrollbar_geometry/scrollbar_press/scrollbar_drag).
+Fenster/App:
+  - jam-render: WindowContent::key, modifiers, focus_changed; Key/KeyModifiers aus winit
+    (Pfeile, Bild, Pos1, Ende, Eingabe, Entf, Zeichen).
+  - jamplayer: FormWindow leitet Tasten, Umschalt/Strg und Fokus weiter; Commands
+    RemoveEntries/MoveEntries ändern die angezeigte Playlist der Sitzung (danach
+    Session::refresh); gespeichert wird beim Beenden wie bisher.
+  - testskin: Variante skin_with_playlist (Playlist 105×200, Pandemic-Maße, Bildlaufleiste).
+Tests:
+  - jam-skin-engine tests/playlist_u2.rs (9): Maße 25/32, Testfälle 25–28, Zuklappen,
+    Eingabe/Doppelklick/Rechtsklick, Inactive-Farben, Bildlaufleiste; playlist_input
+    moved_order (1).
+  - jamplayer skinwin remove_and_move_change_session; gui.rs playlist_clicks_keys_and_session
+    (Xvfb, XTEST: Klick, Umschalt+Klick, Entf, Ziehen, ↑/↓, Strg+A, Bildschirmfoto-Farben,
+    gespeicherte Sitzung).
+Angepasste Tests (playlist_t4.rs): focus jetzt PlRowKind (focused_item()); Kopf-Klick wählt
+  jetzt Kopf und Gruppe (vorher ohne Wirkung, Antwort 132 d); Mausrad eine Zeile je Raste
+  (vorher drei Einträge, Antwort 132 d) – beides durch §3.7 v0.15 ersetzt.
+Abweichungen: Rechtsklick auf einen schon ausgewählten Eintrag behält die Mehrfachauswahl
+  (Rückfrage 157); keine Einfügemarke beim Ziehen.
+Hinweis Umgebung: Im Container sammelt niemand beendete Xvfb-Prozesse ein (Zombies, Sperrdatei
+  /tmp/.X99-lock); einzelne Läufe von xvfb-run scheitern dadurch mit „Connection refused“.
+  Wiederholung genügt; kein Fehler im Programm.
+Rückfragen: 155–159.
+Tests (+12, Workspace 547): make ci grün (inkl. test-gui mit neuer Klickfolge, test-wayland,
+  test-desktop), make dist grün (Version 0.2.0).

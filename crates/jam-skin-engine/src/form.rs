@@ -27,6 +27,7 @@ mod script_config;
 mod script_host;
 mod tabs;
 
+pub use lists::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use lists::{
     playlist_groups, playlist_text_offset, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi,
     FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
@@ -299,6 +300,8 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Fenster hat den Tastaturfokus (Listen: `…Inactive`-Farben ohne Fokus; U2).
+    list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
     runtime: runtime::Runtime,
 }
@@ -452,6 +455,7 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            list_active: true,
             runtime: Default::default(),
         };
         let layout = doc
@@ -2931,27 +2935,106 @@ impl Form {
         if horizontal {
             return;
         }
-        let list = n.bindings.iter().find_map(|b| {
-            (b.target_pin.eq_ignore_ascii_case("Action")
-                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
-            .then(|| self.local_index(b.source.trim()))
-            .flatten()
-            .filter(|&k| self.is_playlist(k))
-        });
-        let Some(list) = list else {
-            return;
-        };
         let Some(tex) = self.texture_prop(i, "SkinThumb") else {
             return;
         };
         let Some(img) = self.image_named(&tex.image) else {
             return;
         };
-        let min = img.frame_rect(0).map_or(0, |f| f.height as i32);
-        if let Some((pos, len)) = self.playlist_thumb(list, track.1 - track.0, min) {
-            draw_skin_image(s, img, 0, Rect::new(r.x, track.0 + pos, r.w, len), clip);
+        if let Some((y, len)) = self.scrollbar_geometry(i).and_then(|g| g.thumb) {
+            draw_skin_image(s, img, 0, Rect::new(r.x, y, r.w, len), clip);
         }
+        let _ = track;
     }
+
+    /// Playlist, deren Lage die senkrechte `ScrollBar` `i` zeigt (Bindung
+    /// `Playlist.Viewport` → `Action`).
+    pub(in crate::form) fn scrollbar_list(&self, i: usize) -> Option<usize> {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control || !n.class.eq_ignore_ascii_case("ScrollBar") {
+            return None;
+        }
+        if props::value(&n.properties, "Orientation")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("oHorizontal"))
+        {
+            return None;
+        }
+        n.bindings.iter().find_map(|b| {
+            (b.target_pin.eq_ignore_ascii_case("Action")
+                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
+            .then(|| self.local_index(b.source.trim()))
+            .flatten()
+            .filter(|&k| self.is_playlist(k))
+        })
+    }
+
+    /// Lage einer senkrechten Playlist-Bildlaufleiste (§7.13): Bahn zwischen den Knöpfen
+    /// (absolut) und Schieber (Anfang absolut, Länge), falls es etwas zu blättern gibt.
+    pub(in crate::form) fn scrollbar_geometry(&self, i: usize) -> Option<ScrollGeometry> {
+        let list = self.scrollbar_list(i)?;
+        let r = self.nodes[i].rect;
+        let frame_h = |p: &str| {
+            self.texture_prop(i, p)
+                .and_then(|t| self.image_named(&t.image))
+                .and_then(|img| img.frame_rect(0))
+                .map_or(0, |f| f.height as i32)
+        };
+        let track = (
+            r.y + frame_h("SkinButtonUp"),
+            r.bottom() - frame_h("SkinButtonDown"),
+        );
+        let min = frame_h("SkinThumb");
+        let thumb = self
+            .playlist_thumb(list, track.1 - track.0, min)
+            .map(|(pos, len)| (track.0 + pos, len));
+        Some(ScrollGeometry { list, track, thumb })
+    }
+
+    /// Druck auf eine Playlist-Bildlaufleiste (Vorschlag nach `Slider`-Regeln, Rückfrage
+    /// 158): Pfeilknöpfe eine Zeile; Bahn und Schieber: Schiebermitte unter die Maus, danach
+    /// Ziehen. `None` = keine solche Leiste; sonst (neu zeichnen, Ziehen beginnt).
+    pub(in crate::form) fn scrollbar_press(&mut self, i: usize, y: i32) -> Option<(bool, bool)> {
+        let g = self.scrollbar_geometry(i)?;
+        if y < g.track.0 {
+            return Some((self.playlist_scroll(g.list, 1.0), false));
+        }
+        if y >= g.track.1 {
+            return Some((self.playlist_scroll(g.list, -1.0), false));
+        }
+        Some((self.scrollbar_drag(i, y), g.thumb.is_some()))
+    }
+
+    /// Ziehen des Schiebers: Schiebermitte folgt der Maus (`ui-behaviour.md` §2.3), Bildlauf
+    /// anteilig.
+    pub(in crate::form) fn scrollbar_drag(&mut self, i: usize, y: i32) -> bool {
+        let Some(g) = self.scrollbar_geometry(i) else {
+            return false;
+        };
+        let Some((_, len)) = g.thumb else {
+            return false;
+        };
+        let free = g.track.1 - g.track.0 - len;
+        let (_, content) = self.playlist_rows(g.list);
+        let max = (content - self.nodes[g.list].rect.h).max(0);
+        if free <= 0 || max == 0 {
+            return false;
+        }
+        let pos = (y - g.track.0 - len / 2).clamp(0, free);
+        let scroll =
+            ((i64::from(pos) * i64::from(max) + i64::from(free) / 2) / i64::from(free)) as i32;
+        self.playlist_scroll_to(g.list, scroll)
+    }
+}
+
+/// Lage einer Playlist-Bildlaufleiste ([`Form::scrollbar_geometry`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::form) struct ScrollGeometry {
+    /// Knoten der Playlist.
+    pub list: usize,
+    /// Bahn (oben, unten; absolut).
+    pub track: (i32, i32),
+    /// Schieber (oben absolut, Länge).
+    pub thumb: Option<(i32, i32)>,
 }
 
 fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
