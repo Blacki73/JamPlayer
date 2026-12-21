@@ -3420,3 +3420,24 @@ Tests (+9): jam-render window.rs 5 (nur Breite, nur Höhe, beide, keine, Extremw
   - make ci grün (517 Tests, mit test-wayland), make dist grün. Neues AppImage mit Fantasy aus
     dem Skin-Ordner unter weston headless: gültige Größen, Fenster offen; --skin-Suche geprüft.
   - Antworten 141–144.
+
+2026-12-21 · Testversion v0.2.0, Fehlerbericht des Projektinhabers Nr. 2 (fix2) · Rolle Implementierungs-Team
+Branch testversion-fix2 (ab a5585bc; Antworten 141–144). Version bleibt 0.2.0, kein Tag.
+  - BUG-012: `-skin` (ein Bindestrich) war eine Eingabe, danach startete der letzte Skin.
+    Jetzt: Argumente mit `-` am Anfang müssen bekannte Optionen sein (`-` allein und nach `--`
+    ausgenommen), sonst „Unbekannte Option „-skin“ – meinten Sie „--skin“?“ (Editierabstand
+    gegen KNOWN_OPTIONS), Exit 2, nichts startet; Fehlermeldung ohne die ganze Hilfe
+    (Rückfrage 145). Argumentauswertung als `parse_args_from` testbar; `--` in der Hilfe.
+  - Fehlende Eingaben neben gültigen: unverändert (Meldung, Start).
+  - ACS3 über --skin: `skinwin::open_skin` (Datei lesen, Variante A über legacy, B/ACS4
+    umgewandelt, Hauptformular) mit Meldungen „Skin „Datei“ nicht lesbar/nicht ladbar/
+    Hauptformular nicht ladbar: Grund“; kein Rückfall (Rückfrage 146). Galantis selbst nicht
+    geprüft (Cleanroom), synthetische ACS3-A/B-Dateien im Skin-Ordner.
+  - Neue Dev-Abhängigkeit jamplayer: miniz_oxide 0.8 (schon über jam-skin-format im
+    Workspace) für die Byte-Builder aus jam-skin-format/tests/common (per #[path]).
+Abweichungen: keine.
+Angepasste Tests: keine.
+Rückfragen: 145, 146.
+Tests (+4): jamplayer arg_tests (unbekannte Option mit Vorschlag; `-`/`--`/Werte mit `-`;
+  Hilfe-Optionen vollständig in KNOWN_OPTIONS), skinwin acs3_skins_open_via_skin_arg.
+  make ci grün (inkl. test-gui, test-wayland), make dist grün.

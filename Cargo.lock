@@ -951,6 +951,7 @@ dependencies = [
  "jam-session",
  "jam-skin-engine",
  "jam-skin-format",
+ "miniz_oxide 0.8.9",
  "ratatui",
  "x11rb",
 ]

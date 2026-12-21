@@ -201,3 +201,19 @@ Vorlage:
   .acs3); sonst Meldung mit Ordner und vorhandenen Skins (Rückfrage 144).
 - Status: behoben (fix1, 2026-12-21).
 - Test: `skin_arg_searches_skin_dir` (jamplayer start.rs).
+
+## BUG-012: Tippfehler `-skin` wird als Eingabe behandelt, anderer Skin startet
+- Status (Fund): gemeldet 2026-12-21, Projektinhaber
+  (`jamplayer -skin Galantis.acs3 ~/Musik/`)
+- Komponente(n): apps/jamplayer (`parse_args`, `skinwin::run`)
+- Symptom: „✗ -skin: nicht gefunden“, „✗ Galantis.acs3: nicht gefunden“, danach startet der
+  zuletzt benutzte Skin (Fantasy) mit den übrigen Eingaben.
+- Ursache: Nur Argumente mit `--` galten als Optionen; `-skin` und `Galantis.acs3` wurden
+  Eingaben, die Skinwahl fiel ohne `--skin` auf den letzten Skin zurück.
+- Lösung (fix2): Jedes Argument mit `-` am Anfang (außer `-` allein und nach `--`) muss eine
+  bekannte Option sein, sonst „Unbekannte Option „-skin“ – meinten Sie „--skin“?“, Exit 2,
+  nichts startet (Rückfrage 145). Skin-Dateien öffnet `skinwin::open_skin` mit Meldungen
+  „Skin „Datei“ nicht lesbar/nicht ladbar/Hauptformular nicht ladbar: Grund“, ohne Rückfall.
+  Fehlende Eingaben neben gültigen: unverändert Meldung und Start.
+- Status: behoben (fix2, 2026-12-21).
+- Tests: `arg_tests::*` (jamplayer main.rs), `acs3_skins_open_via_skin_arg` (skinwin).
