@@ -3829,3 +3829,6 @@ Rückfragen: 180. make ci grün (590 Tests).
 
 2026-12-21 Spec-Team: U5b zusammengeführt (d00351a), Antwort 180
   - Balance-Regler nach v0.22; make ci grün (590 Tests); EqualizerFrame Pandemic 3,41 %.
+
+2026-12-21 Spec-Team: ui-window.md v0.2 (Ablösen, Einrasten ~8 px an sichtbaren Rändern,
+  gemeinsames Verschieben) aus Beobachtung Pandemic unter openbox.
