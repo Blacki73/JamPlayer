@@ -15,6 +15,9 @@ use jam_render::Rect;
 use jam_skin_format::image::SkinImage;
 use jam_skin_format::xml::Element;
 
+/// Spalte des Aufklappknopfs links (Antwort 137 a).
+const LEFT_BUTTON_COLUMN: i32 = 10;
+
 /// Vorlage Zeile 1 (`[Playlist.Manager] FormatMainLine`, frisches Profil).
 pub const FORMAT_MAIN_LINE: &str = "%IF(%Artist,%Artist - %Title,%Title)";
 /// Vorlage Zeile 2 (`FormatSecondLine`).
@@ -222,7 +225,14 @@ impl Form {
             h2,
             line1_h,
             line2_h,
-            switch_x: 6 + if right_btn { 0 } else { bw },
+            // Antwort 137 (a): Knopf links waagerecht mittig in einer Spalte der Breite 10 ab
+            // x 6, Schalter direkt nach dem Knopf (Fantasy Knopf 8 bei 7 → Schalter 15, WMP8
+            // Knopf 10 bei 6 → 16) [UNBESTÄTIGT]
+            switch_x: 6 + if right_btn || bw == 0 {
+                0
+            } else {
+                (LEFT_BUTTON_COLUMN - bw).max(0) / 2 + bw
+            },
             right: w - 6 - if right_btn { bw } else { 0 },
         }
     }
@@ -349,7 +359,11 @@ impl Form {
                         ));
                     }
                     if let Some((t, _, w, h)) = self.pl_img(i, "HeaderExpandButtons") {
-                        let bx = if right_btn { r.w - 6 - w } else { 6 };
+                        let bx = if right_btn {
+                            r.w - 6 - w
+                        } else {
+                            6 + (LEFT_BUTTON_COLUMN - w).max(0) / 2
+                        };
                         ops.push(Op::Image(t, 1, Rect::new(x0 + bx, row.y + 7, w, h), r));
                     }
                     let mut tx = m.switch_x;
@@ -369,10 +383,15 @@ impl Form {
                     let bx = Rect::new(0, row.y + 7, 0, (row.h - 13).max(0));
                     let total: u64 = entries.iter().map(|&k| data.entries[k].duration_ms).sum();
                     let info = format!("{} / {}", entries.len(), template::short_duration(total));
-                    // Angabe rechts: letztes deckendes Pixel bei R − 4, nur auf die Liste
-                    // beschnitten (Antworten 132 (4), 134 (b)) [UNBESTÄTIGT]
-                    let info_x =
-                        self.push_text_ink_right(ops, &info, &style, x0 + m.right - 4, bx, r);
+                    // Angabe rechts, nur auf die Liste beschnitten (Antworten 132 (4), 134 (b),
+                    // 137 (b)): letztes deckendes Pixel bei Knopf-x − 4 (Knopf rechts), sonst
+                    // bei Breite − 14 [UNBESTÄTIGT]
+                    let info_end = if right_btn && bw > 0 {
+                        m.right - 4
+                    } else {
+                        r.w - 14
+                    };
+                    let info_x = self.push_text_ink_right(ops, &info, &style, x0 + info_end, bx, r);
                     let name_w = (info_x - x0 - 6 - tx).max(0);
                     let name = self.fit(&style, name, name_w);
                     self.push_text(

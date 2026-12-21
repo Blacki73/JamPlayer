@@ -505,3 +505,102 @@ fn skins_run_scripts_without_errors() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
+
+/// T7: Smoke-Test der Testversion (`make smoke`). `jamplayer` mit dem eigenen Testskin, zwei
+/// erzeugten WAV-Dateien und einer eigenen Sitzungsdatei; per XTEST Abspielen, Pause,
+/// Fortsetzen, Weiter, Stopp und Beenden (Knopf `Exit`). Ohne Audiogerät läuft die Wiedergabe
+/// über den stummen Ausgabeweg. Erwartet: Exit-Code 0, keine Skriptfehler, Sitzung geschrieben
+/// (zweiter Titel aktuell, Skin gespeichert).
+#[test]
+#[ignore = "braucht einen X-Server (make smoke / make test-gui starten Xvfb)"]
+fn smoke_play_pause_stop_next() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("smoke: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-smoke-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let a = dir.join("a.wav");
+    let b = dir.join("b.wav");
+    silent_wav(&a, 30);
+    silent_wav(&b, 30);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&a)
+        .arg(&b)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // erstes Bild abwarten
+    std::thread::sleep(Duration::from_millis(500));
+    let (wx, wy) = origin(&conn, win, root);
+    let click = |x: i16, y: i16, what: &str| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+        eprintln!("smoke: {what}");
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    click(40, 20, "Abspielen");
+    click(40, 20, "Pause");
+    click(40, 20, "Fortsetzen");
+    click(100, 41, "Weiter");
+    click(40, 41, "Stopp");
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "jamplayer vorzeitig beendet:\n{}",
+        stderr()
+    );
+    click(70, 20, "Beenden");
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "jamplayer nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    eprintln!("smoke: stderr:\n{err}");
+    assert!(status.success(), "Exit-Code {status:?}:\n{err}");
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    let state = jam_session::state::SessionState::load(&session)
+        .expect("Sitzung lesbar")
+        .expect("Sitzung geschrieben");
+    assert_eq!(state.skin.as_deref(), Some(skin.as_path()));
+    let json = state.to_json();
+    let compact: String = json.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(
+        compact.contains("\"current\":{\"playlist\":0,\"entry\":1}"),
+        "zweiter Titel nicht aktuell: {json}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

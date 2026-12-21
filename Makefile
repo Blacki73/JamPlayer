@@ -8,7 +8,7 @@ IMAGE ?= jamplayer-build
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: dist-build deb appimage dist all build release test test-formats test-gui test-skin-scripts smoke check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -34,6 +34,11 @@ test-gui:
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
 	fi
+
+# T7: Smoke-Test der Testversion unter Xvfb (eigener Testskin, erzeugte WAVs, Klicks per XTEST;
+# Exit-Code, Skriptfehler, Sitzung). Optional SMOKE_SKINS wie bei test-skin-scripts.
+smoke:
+	CARGO="$(CARGO)" SMOKE_SKINS="$(SMOKE_SKINS)" tools/smoke-test.sh
 
 # T6: Skripte im Betrieb unter Xvfb ohne Laufzeitfehler (nur lokal, nicht in ci). Fremde
 # Skins liegen nicht im Repo; Pfade durch `:` getrennt, ohne SMOKE_SKINS der eigene Testskin:

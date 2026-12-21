@@ -24,7 +24,7 @@ use jam_session::collect::collect;
 use jam_session::Session;
 
 const HELP: &str = "\
-JamPlayer – Audioplayer (Entwicklungsstand: Phase 3, Kommandozeile)
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.2)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
@@ -34,7 +34,8 @@ Aufruf:
 
 Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
 $XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). Dateien und Ordner
-lassen sich auf das Fenster ziehen (an die Playlist angehängt).
+lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
+Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -467,7 +468,18 @@ fn run_skin(args: &Args) -> Result<(), String> {
     let dsp = args.given.dsp.then_some(args.dsp);
     let playback = args.given.playback.then_some(args.playback);
     let player = move || -> Result<Player, String> {
-        let p = Player::open_device(device.as_deref()).map_err(|e| e.to_string())?;
+        // Ohne Audiogerät: stummer Ausgabeweg, Meldung einmal (Rückfrage 138)
+        let p = match Player::open_device(device.as_deref()) {
+            Ok(p) => p,
+            Err(e) => {
+                static WARNED: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+                }
+                Player::open_silent(AudioSpec::new(44_100, 2))
+            }
+        };
         if let Some(d) = dsp {
             p.set_dsp(d);
         }

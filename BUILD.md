@@ -10,6 +10,8 @@ Alle Abläufe laufen über das `Makefile`.
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
 | `make test-formats` | Formattests (FLAC/Vorbis/MP3) mit Dateien, die `flac`, `oggenc` und `lame` zur Laufzeit erzeugen |
 | `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test); ohne `xvfb-run` übersprungen |
+| `make smoke` | Smoke-Test der Testversion unter Xvfb (`tools/smoke-test.sh`): eigener Testskin, erzeugte WAVs, Abspielen/Pause/Weiter/Stopp/Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung geschrieben. Ohne Audiogerät stumme Wiedergabe. Optional `SMOKE_SKINS=a.acs5:b.acs4` (lokale Skins, keine Skriptfehler) |
+| `make test-skin-scripts` | Nur die Skript-Prüfung mit `SMOKE_SKINS` (ohne: eigener Testskin) |
 | `make ci` | lint + test + test-formats + test-gui (wie CI) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |

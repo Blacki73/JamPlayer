@@ -5,7 +5,8 @@
 //!
 //! Knöpfe (je 20×20, 4 Einzelbilder [`PLAY_LOOK`], Testversion T3): `Play` bei (30, 10) an
 //! `acPlayerPlayPause`, `Exit` bei (60, 10) an `acMainExit`, `Opt` bei (90, 10) an `acOptions`
-//! (von JamPlayer nicht unterstützt). Freie Fläche z. B. bei (5, 40).
+//! (von JamPlayer nicht unterstützt). T7 (Smoke-Test): `Stop` bei (30, 34) an `acPlayerStop`,
+//! `Next` bei (90, 34) an `acPlayerNextTrack`, je 20×14. Freie Fläche z. B. bei (5, 40).
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -87,8 +88,13 @@ fn layout(items: Vec<Element>) -> Element {
 /// Einzelbilder der Knöpfe: normal, Maus darüber, gedrückt, nicht verfügbar.
 pub const PLAY_LOOK: [[u8; 4]; 4] = [px(0, 160, 0), px(0, 200, 0), px(0, 100, 0), px(50, 50, 50)];
 
-/// Knopf `name` bei (x, 10), gebunden an die Aktion `action`.
+/// Knopf `name` bei (x, 10), 20×20, gebunden an die Aktion `action`.
 fn button(name: &str, x: i32, action: &str) -> Element {
+    button_at(name, (x, 10, 20, 20), action)
+}
+
+/// Knopf `name` bei (x, y) in der Größe w×h, gebunden an die Aktion `action`.
+fn button_at(name: &str, (x, y, w, h): (i32, i32, i32, i32), action: &str) -> Element {
     Element::new("control")
         .attr("class", "Button")
         .attr("name", name)
@@ -98,8 +104,8 @@ fn button(name: &str, x: i32, action: &str) -> Element {
                     Element::new("property")
                         .attr("name", "PlaceInfo")
                         .attr("anchors", "1,1,0,0")
-                        .attr("margins", format!("{x},10,0,0"))
-                        .attr("Size", "20,20"),
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
                 )
                 .child(prop("Skin", "Play"))
                 .child(prop("FramesPerState", "4"))
@@ -125,7 +131,9 @@ pub fn skin() -> Skin {
         Element::new("controls")
             .child(button("Play", 30, "acPlayerPlayPause"))
             .child(button("Exit", 60, "acMainExit"))
-            .child(button("Opt", 90, "acOptions")),
+            .child(button("Opt", 90, "acOptions"))
+            .child(button_at("Stop", (30, 34, 20, 14), "acPlayerStop"))
+            .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack")),
     );
     let site = item(
         "LayoutDockSite",

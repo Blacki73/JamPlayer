@@ -749,3 +749,34 @@ fn late_enqueue_after_decoder_finished_still_plays() {
     let (out, _) = render_all(&player, &mut pipe);
     assert_eq!(out, expected(5000, 0), "lückenlos angehängt");
 }
+
+/// Stummer Ausgabeweg (ohne Audiogerät, Rückfrage 138): Die Wiedergabe läuft im Echtzeittakt
+/// und endet mit `QueueFinished`, ohne Gerät.
+#[test]
+fn silent_output_plays_in_real_time() {
+    let dir = TempDir::new("silent");
+    let a = dir.path("a.wav");
+    // 0,3 s
+    write_wav16(&a, CD, 13_230, ramp(0));
+    let player = Player::open_silent(CD);
+    assert!(player.is_silent());
+    let start = std::time::Instant::now();
+    player.load(vec![a]);
+    player.play();
+    let mut finished = false;
+    while start.elapsed() < TIMEOUT {
+        if let Ok(ev) = player.events().recv_timeout(Duration::from_millis(50)) {
+            if ev == PlayerEvent::QueueFinished {
+                finished = true;
+                break;
+            }
+        }
+    }
+    assert!(finished, "kein QueueFinished");
+    // nicht schneller als Echtzeit
+    assert!(
+        start.elapsed() >= Duration::from_millis(250),
+        "{:?}",
+        start.elapsed()
+    );
+}

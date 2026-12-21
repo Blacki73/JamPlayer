@@ -158,3 +158,15 @@ Vorlage:
 - Lösung (T6): Eintrag entfernt; beide Namen fallen auf Liberation Sans zurück.
 - Status: behoben (T6, 2026-12-21); Bildvergleich WMP8 steht aus.
 - Test: `ms_sans_serif_is_liberation_sans` (jam-skin-engine/tests/playlist_t4.rs).
+
+## BUG-009: Skin-Oberfläche bricht ohne Audiogerät ab
+- Status (Fund): gefunden 2026-12-21, Spec-Team/Koordination, Container ohne Audio (Auftrag T7)
+- Komponente(n): apps/jamplayer (`run_skin`), crates/jam-audio (`Player`)
+- Symptom: `jamplayer --skin S <Dateien>` endet mit Exit 1 („The requested audio device is not
+  available“), kein Fenster; Smoke-Tests unter Xvfb mit Dateien unmöglich.
+- Ursache: Der Fehler von `Player::open_device` wurde an `run_skin` durchgereicht.
+- Lösung (T7): stummer Ausgabeweg `Player::open_silent` (Echtzeittakt, Ausgabe verworfen),
+  Meldung einmal auf stderr (Rückfrage 138).
+- Status: behoben (T7, 2026-12-21).
+- Test: `silent_output_plays_in_real_time` (jam-audio/tests/engine.rs),
+  `smoke_play_pause_stop_next` (jamplayer/tests/gui.rs, `make smoke`/`make test-gui`).

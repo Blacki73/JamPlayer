@@ -106,13 +106,20 @@ fn load_file(path: &Path) -> FileData {
         .clone()
 }
 
+/// Umgebungsvariable mit einem zusätzlichen Schriftverzeichnis (zuerst durchsucht): Das
+/// AppImage setzt sie auf seine mitgelieferten Schriften (`skin-text.md` §3).
+pub const FONT_DIR_ENV: &str = "JAMPLAYER_FONT_DIR";
+
 /// Installierte Schriften (§3 Nr. 2): die üblichen Schriftverzeichnisse, rekursiv. Statt
 /// fontconfig werden die Verzeichnisse selbst durchsucht [Rückfrage 60].
 fn system_fonts() -> &'static [FontFile] {
     static FONTS: OnceLock<Vec<FontFile>> = OnceLock::new();
     FONTS.get_or_init(|| {
-        let mut dirs: Vec<PathBuf> =
-            vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into()];
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Some(d) = std::env::var_os(FONT_DIR_ENV).filter(|d| !d.is_empty()) {
+            dirs.push(d.into());
+        }
+        dirs.extend(["/usr/share/fonts".into(), "/usr/local/share/fonts".into()]);
         if let Some(home) = std::env::var_os("HOME") {
             let home = PathBuf::from(home);
             dirs.push(home.join(".local/share/fonts"));

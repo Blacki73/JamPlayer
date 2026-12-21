@@ -3329,3 +3329,44 @@ Tests (+9):
   - Smoke-Lauf jamplayer --skin Pandemic mit Dateien auf Xvfb: Abbruch mit Exit 1, weil kein
     Audiogerät vorhanden ist (Container) – in T7 behandeln.
   - skin-list-controls §3.6: Kopfangabe rechts, Aufklappknopf links [UNBESTÄTIGT].
+
+2026-12-21 · Testversion v0.2.0, T6-Restkorrekturen und Schritt T7: Freigabe der Testversion · Rolle Implementierungs-Team
+Branch testversion-t7 (ab fa5817b; Antworten 136/137, PLAN T7).
+Teil A – Playlist nach Antwort 137:
+  - Aufklappknopf links waagerecht mittig in einer Spalte der Breite 10 ab x 6, Kopf- und
+    Eintragsschalter direkt danach (Fantasy Knopf 7 / Schalter 15, WMP8 6 / 16).
+  - Kopfangabe rechts: ohne Knopf rechts letztes Pixel bei Breite − 14, mit Knopf rechts bei
+    Knopf-x − 4 (Pandemic 302 unverändert). Fantasy-Nachbau (Breite 300) ergibt 286 statt
+    gemessener 285 (Rückfrage 139 b).
+Teil B – T7:
+  - Ohne Audiogerät (BUG-009): stummer Ausgabeweg jam-audio `Player::open_silent`
+    (Echtzeittakt, Ausgabe verworfen), Meldung einmal auf stderr; Fenster, Playlist und
+    Wiedergabezustand wie mit Gerät (Rückfrage 138).
+  - Smoke-Test: tools/smoke-test.sh, `make smoke` (xvfb-run + ignorierter Test
+    gui.rs smoke_play_pause_stop_next): eigener Testskin (neu: Knöpfe Stop und Next),
+    zwei erzeugte WAVs, eigene Sitzungsdatei; Abspielen, Pause, Fortsetzen, Weiter, Stopp,
+    Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung mit Skin und zweitem
+    Titel. Optional SMOKE_SKINS (wie test-skin-scripts). Läuft auch in test-gui (make ci).
+  - --help: „Testversion 0.2“, Hinweis ohne Audiogerät.
+  - Version 0.2.0 (Workspace, alle Crates; metainfo-Eintrag 0.2.0).
+  - .deb: Depends um X11-Bibliotheken und fonts-liberation, fonts-wine, fonts-dejavu-core
+    ergänzt, libwayland-client0 empfohlen. AppImage liefert Liberation Sans, DejaVu Sans und
+    Tahoma (fonts-wine) mit Lizenzdateien mit; Engine durchsucht zuerst JAMPLAYER_FONT_DIR
+    (AppRun setzt es). PLAN §3 angepasst (Rückfrage 140).
+  - make dist durchgelaufen: dist/jamplayer_0.2.0-1_amd64.deb,
+    dist/JamPlayer-0.2.0-x86_64.AppImage (glibc ≥ 2.35), dist/SHA256SUMS.
+  - README: Status und Abschnitt „Testen“ (Installation, Start, Skin-Ordner, Sitzung, --tui,
+    bekannte Einschränkungen, Prüfliste der Skins ohne Bezugshinweise); BUILD.md: smoke,
+    test-skin-scripts.
+  - Kein Tag gesetzt.
+Abweichungen: Ohne Audiogerät stummer Ausgabeweg statt „gestoppt ohne Wirkung“ (im Auftrag
+  freigestellt, Rückfrage 138).
+Angepasste Tests: playlist_t4 measured_columns_button_left (Schalter 15, `2.` endet 33, Text 41,
+  Kopfangabe 286), header_info_not_clipped (Breite − 14).
+Rückfragen: 138, 139 (a, b), 140.
+Tests (+3):
+  - engine tests/playlist_t4.rs: +1 button_left_full_column (WMP8-Nachbau: Knopf 6, Schalter 16,
+    Kopfangabe Breite − 14); measured_columns_button_right prüft Kopfangabe 302.
+  - jam-audio tests/engine.rs: +1 stummer Ausgabeweg im Echtzeittakt.
+  - jamplayer gui.rs: +1 Smoke-Test (ignoriert, in test-gui/make smoke).
+  - Workspace 508, make ci grün (inkl. test-gui), make smoke grün, make dist grün.

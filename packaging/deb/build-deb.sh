@@ -62,10 +62,13 @@ while read -r lib; do
     *) echo "unbekannte Laufzeitbibliothek $lib – Zuordnung in build-deb.sh ergänzen" >&2; exit 1 ;;
   esac
 done <<< "$needed"
-# Fenster (jamplayer --skin, winit/softbuffer) lädt seine Bibliotheken per dlopen, sie stehen also
-# nicht in NEEDED. Empfohlen statt verlangt, damit die Terminal-Oberfläche ohne Grafik installierbar
-# bleibt.
-recommends="libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0, libxkbcommon0, libwayland-client0"
+# Fenster (Skin-Oberfläche, Standard seit 0.2; winit/softbuffer) lädt seine Bibliotheken per
+# dlopen, sie stehen also nicht in NEEDED: X11-Bibliotheken verlangt, Wayland empfohlen.
+depends="$depends, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0, libxkbcommon0"
+# Schriften wie die Referenzumgebung (skin-text.md §3): Liberation Sans als Ersatz der übrigen
+# Familien, Tahoma aus fonts-wine, DejaVu als letzte Rückfallebene.
+depends="$depends, fonts-liberation, fonts-wine, fonts-dejavu-core"
+recommends="libwayland-client0"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 
 install -d "$pkg/DEBIAN"
