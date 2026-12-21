@@ -887,3 +887,14 @@ Die Regeln v0.9/v0.10 zur Wunschgröße des Dock-Bereichs sind durch v0.12 §7.1
 | 152 | 2026-12-21 | PLAN §4 U1 (eigene Festlegung) | **Fensterbild/Anwendungskennung:** Das SVG wird mit dem Werkzeug `apps/jam-icons` (resvg) in PNG 32/64/128/256 unter `packaging/common/icons/hicolor/<N>x<N>/apps/` gerastert (`make icons`, Dateien eingecheckt; ein Test prüft, dass sie zum SVG passen). Das Programm bettet 32/64/128 ein und setzt unter X11 `_NET_WM_ICON` (alle drei Größen, x11rb) – so braucht die Laufzeit kein resvg. WM_CLASS ist `jamplayer`/`io.github.blacki73.JamPlayer`, Wayland `app_id` `io.github.blacki73.JamPlayer`; deshalb `StartupWMClass=io.github.blacki73.JamPlayer` in der Desktop-Datei (vorher `jamplayer`). .deb und AppImage enthalten zusätzlich zu `scalable` die PNGs 32/64/128/256. Passt das? | So umgesetzt. |
 | 153 | 2026-12-21 | PLAN §4 U1 (eigene Festlegung) | **Cover für `mpris:artUrl`:** Bild im Ordner des Titels mit dem Namen `cover`, `folder`, `front` oder `album` (in dieser Reihenfolge) und Endung `.jpg`, `.jpeg` oder `.png`, ohne Groß-/Kleinschreibung. In Tags eingebettete Bilder noch nicht (dafür fehlt bisher das Auslesen der Bilddaten; käme mit `lofty` bzw. einer Zwischendatei unter `$XDG_RUNTIME_DIR`). Ohne Treffer fehlt `mpris:artUrl`. Passt das als erster Schritt? | So umgesetzt. |
 | 154 | 2026-12-21 | Rückfrage 138 | **`--tui` ohne Audiogerät:** Damit die Terminal-Oberfläche per MPRIS steuerbar und testbar ist (Integrationstest im Container), nutzt sie jetzt wie die Skin-Oberfläche den stummen Ausgabeweg (Meldung „Kein Audiogerät verfügbar (…); Wiedergabe ohne Ton.“). `--line` und `--render` bleiben unverändert (Fehler bzw. ohne Gerät). Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 149–154 (2026-12-21)
+
+| # | Antwort |
+|---|---|
+| 149 | Einverstanden (MPRIS-Umfang). Geprüft: `make test-desktop` in `make ci` grün (535 Tests). |
+| 150 | Einverstanden (D-Bus, kein Socket-Ersatz für die Testversion). |
+| 151 | Einverstanden: anhängen, ersten neuen Titel abspielen, Fenster nach vorn. |
+| 152 | Einverstanden. PNG 128 px geprüft (Icon des Projektinhabers korrekt gerastert). |
+| 153 | Einverstanden; eingebettete Cover später mit den Tags. |
+| 154 | Einverstanden (stummer Ausgabeweg auch für `--tui`). |

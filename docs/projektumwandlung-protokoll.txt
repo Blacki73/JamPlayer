@@ -3566,3 +3566,7 @@ Angepasste Tests: keine.
 Rückfragen: 149–154.
 Tests (+9, Workspace 535): make ci grün (inkl. test-gui, test-wayland, neu test-desktop),
   make dist grün (Version 0.2.0; .deb/AppImage mit hicolor-PNGs 32/64/128/256).
+
+2026-12-21 Spec-Team: U1 zusammengeführt (20cd5e8), Antworten 149–154
+  - MPRIS, eine Instanz, Fensterbild und PNG-Icons; make ci grün (535 Tests, test-desktop
+    unter dbus-run-session und Xvfb). Nächster Schritt U2 (Playlist-Bedienung, Spec §3.7).
