@@ -7,7 +7,7 @@
 
 Die vollständige Liste der Provider, Aktionen und Pins steht in `skin-data-providers-katalog.md`.
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.17 (§9 Zähler-Provider, §10 Ruhezustand, §11 Wiedergabezustand; v0.17: §11; v0.16: Ruhewerte der Schieberegler; v0.15: Aktions-Pin an `Visibility`; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
+**Stand:** 2026-12-21 · Spec-Team · Version 0.18 (v0.18: §12 Equalizer und Balance; §9 Zähler-Provider, §10 Ruhezustand, §11 Wiedergabezustand; v0.17: §11; v0.16: Ruhewerte der Schieberegler; v0.15: Aktions-Pin an `Visibility`; v0.14: Ruhewert `Playlist.Viewport` = 0; v0.13: Ruhewert `WaveformEnabled` = 1; v0.9: §10 Verfügbarkeit der Aktionen beobachtet; v0.10: §10 Bibliothek, Viewport; v0.11: §10 Action-Bindung mit Ausdruck; v0.12: §9.1 Operator-Provider)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), gelesen am
@@ -225,7 +225,7 @@ Sichtbarkeit in der Stichprobe steuern:
 | `<TabControl>.Viewport` (z. B. Registerkarten der Playlist bzw. Bibliothek) | 0 (v0.10, beobachtet) | alle Registerkarten passen. Beobachtet: Bliss 4K blendet die daran gebundenen Listen-Knöpfe aus, der Stern rückt nach rechts |
 | `<Playlist>.Viewport` (Liste, auch `link:Playlist`) | 0 (v0.14, beobachtet) | leere Liste, kein Bildlauf nötig. Beleg: M5, `LayoutContainer48` (Binding `Playlist.Viewport` → `Visibility`, enthält die senkrechte Bildlaufleiste) ist verborgen; die Inhaltsangabe `infoplaylist` liegt mittig in der vollen Breite 265 (Mitte 606), nicht in 252. Für `MLTable`/`MLGroupingTree` vermutlich ebenso [UNBESTÄTIGT] |
 | `prvVolume.Action` (Schieberegler-Position) | **0,8** (v0.16, beobachtet) | Vorgabe im frischen Profil (`[AIMPSoundOut] Volume=0.800000011920929`). Belege: Lage des Schiebers in Bliss 4K, Gilly, Obsidian AIO, WMP8, WMP9, WMP11Beta; Einzelbild von `SliderMasked` in Fantasy und WMP11Beta (`skin-layout.md` §7.16) |
-| `prvBalance.Action` | 0,5 (Mitte; Profil `Balance=0`) [UNBESTÄTIGT: nur Sichtprüfung EuphoriaLux] | |
+| `prvBalance.Action` | 0,5 (Mitte; Profil `Balance=0`; bestätigt v0.18, §12) | |
 | andere `Action: Slider`-Provider (Effekte, Tempo, Equalizer-Bänder) | Vorgabewert des Providers (Katalog) [UNBESTÄTIGT] | |
 | `<Objekt>.IsActive` | 0 | weder Fokus noch Maus (Hilfe: aktiv = fokussiert oder Maus darüber) |
 | `PlaylistFrameSite.Visibility` | 1 (Playlist angedockt und sichtbar) | Referenzfotos der mitgelieferten Skins; Hilfebeispiel „visibility control“ (v0.4) |
@@ -260,6 +260,23 @@ Pins, Referenzzustände „gestoppt mit geladener Playlist“ (`PL-…`), „spi
 - Gestoppt nach Laden: Die Playlist ist gefüllt, aber `prvPlayingFileInfo` ist leer (kein
   laufender Titel); erst Wiedergabe füllt ihn.
 - Referenzbilder dieser Zustände gibt es für Pandemic, Bliss 4K, Fantasy und WMP8 (`PL-`, `PS-`).
+
+## 12. Equalizer und Balance (v0.18, beobachtet 2026-12-21)
+Beobachtet am `EqualizerFrame` von Pandemic; Werte über das AIMP-Profil (als Daten) gesetzt,
+danach zurückgesetzt (`EQ1`, `EQa`–`EQe`, `BAL-50`, `BAL0.5`, nur lokal).
+
+- **`prvEqualizer.Band1` … `Band18`:** Verstärkung je Band in dB, Bereich **−15 … +15**;
+  Schieberegler p = (v + 15) / 30 (Belege: 0 → Mitte, +6, −12, +12 und Begrenzung bei ±15
+  an allen 18 Reglern).
+- **`prvEqualizer.Preamp`:** Vorverstärkung in dB, Bereich −15 … +15 wie die Bänder
+  [UNBESTÄTIGT: Regler wie Bänder, Anzeige §8 von `skin-visual.md` mit anderem Maßstab].
+- **`prvEqualizer.Curve`:** die Bandwerte für `EqualizerDisplay` (`skin-visual.md` §8).
+- **Ein/Aus:** Schalter `EQSwitch` zeigt „on“, wenn der Equalizer eingeschaltet ist.
+- Im Profil liegen 20 Werte; Pandemic bindet `Band1`…`Band18` an die Profilwerte 1…18, Wert 0
+  und 19 ohne Regler. Ob es `Band0`/`Band19` gibt: [UNBESTÄTIGT]. Frequenzen der Bänder:
+  Festlegung JamPlayer (Phase 2, 18 Bänder 31 Hz … 16 kHz), Rückfrage.
+- **`prvBalance.Action`:** Balance −100 … +100 (Profil-Ganzzahl), p = (b + 100) / 200.
+  Beleg: −50 → Schieber bei p 0,25; 0,5 im Profil gilt als 0 (Mitte).
 
 ## Offene Punkte
 1. Takt von `Flashing`, Aktualisierungsrate der Provider, Wiederholrate von `ActionOnHold`.

@@ -4,7 +4,7 @@
 Spitzen. Grundlage für Schritt U4 der Testversion 0.3 (`docs/PLAN.md`). `WaveformDisplay`,
 `VisualDisplay` (Vollbild-Visualisierungen) und `EqualizerDisplay` folgen in eigenen Abschnitten.
 
-**Stand:** 2026-12-21 · Spec-Team · Version 0.1 (Entwurf)
+**Stand:** 2026-12-21 · Spec-Team · Version 0.2 (Entwurf; v0.2: §8 EqualizerDisplay)
 
 ## Quellen
 - Beobachtung in der Referenzumgebung (AIMP 5.40 unter Wine, Xvfb, 96 DPI), 2026-12-21, Skin
@@ -108,6 +108,22 @@ volle Höhe nach §3). Bänder aus der Halbtonreihe (Frequenzen mit h ≥ halbe 
   Referenz.
 - Zeitverhalten als Kurvenvergleich (Höhe/Spitze über die Zeit) mit Toleranz ±3 px.
 
+## 8. `EqualizerDisplay` (v0.2, beobachtet an Pandemic `AIMPEQDisplay` 225×21)
+- **Mittellinie** y_m = ⌊Höhe / 2⌋ (21 → 10). Maßstab k = (Höhe − 1) / 2 / 15 px je dB
+  (21 → 0,667).
+- **Kurve:** Linienzug in `ColorCurve`, 1 px, durch die Punkte der Bänder i = 0…17 bei
+  x_i = 2 + i · Breite / 18 (225 → 2 + 12,5 i) und y_i = y_m − v_i · k, auf 1 … Höhe − 2 begrenzt
+  [UNBESTÄTIGT: Rand]; links bis x 3 und rechts bis zum Rand waagerecht verlängert.
+  Belege: alle Bänder +6 → Linie bei 6 (= 10 − 4); Bänder 1…13 dB steigen gleichmäßig von 9 auf
+  1, Sprung von +15 auf −1 zwischen x 177 und 190.
+- **Vorverstärkung:** gestrichelte Linie in `ColorPreamp` (3 px an, 1 px aus, ab x 0) bei
+  y = y_m + Preamp · k′ (positiv **nach unten**, beobachtet). Belege: 0 → 10; +12 → 17
+  (k′ ≈ 0,58) [UNBESTÄTIGT: Maßstab, Vorzeichen].
+- `ColorCurveArea1`/`ColorCurveArea2`: Fläche unter/über der Kurve [UNBESTÄTIGT; Pandemic 0].
+- Alle Bänder 0 und Vorverstärkung 0: Kurve und gestrichelte Linie liegen auf der Mittellinie;
+  sichtbar ist die gestrichelte Linie in Kurvenfarbe [UNBESTÄTIGT: Reihenfolge].
+- Equalizer aus: Kurve wird trotzdem gezeigt [UNBESTÄTIGT].
+
 ## Testfälle (synthetisch)
 1. Fläche 90×44, n 18, Abstand 1: Säule c bei x = 5c, Breite 4.
 2. Sinus 1 kHz, A = 0,01 → Säule 5 Höhe 23 (±1), alle anderen 0.
@@ -115,3 +131,5 @@ volle Höhe nach §3). Bänder aus der Halbtonreihe (Frequenzen mit h ≥ halbe 
 4. Pegelreihe §3 → Höhen 6, 15, 28, 42 (±1).
 5. Ton aus nach Dauerton: Säule nach 0,3 s (±0,1 s) leer; Spitze nach 1,0 s (±0,2 s) unten.
 6. `DisablePeaks`: keine Spitzenmarke.
+7. `EqualizerDisplay` 225×21, alle Bänder +6 → Kurve bei y 6; Band i bei x 2 + 12,5 i.
+8. Balance −50 an einem Regler 121×12 mit Schieber 9 → Fortschritt x 32…60; Balance 0 → keiner.
