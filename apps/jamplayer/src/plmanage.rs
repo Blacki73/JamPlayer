@@ -625,6 +625,10 @@ impl FormWindow {
                     }
                     // Scrobbling (Y4): Token, Schlüssel, Secret
                     Some((Purpose::Secret(f), _)) => self.scrob_secret_entered(f, &name),
+                    // Podcasts (Y5): Feed abonnieren
+                    Some((Purpose::Podcast, _)) => {
+                        self.pc_subscribe(&name);
+                    }
                     None => {}
                 }
                 Reaction {

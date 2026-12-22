@@ -58,6 +58,22 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   `scrobble-credentials.json` (nur für den Besitzer lesbar). **Alles ist ausgeschaltet, bis es
   eingeschaltet wird**; die Seite sagt, was übertragen wird. Titel ohne Interpret oder Titel
   werden nicht gemeldet.
+- **Podcasts (Y5):** Neues Fenster „Podcasts“ (Hauptmenü „Podcasts …“, Strg+Umschalt+P).
+  Abonniert wird über „Podcast abonnieren …“ im Hauptmenü, den Knopf „Abonnieren …“ (Einfg)
+  im Fenster oder durch Ablegen einer Feed-Adresse auf dem Hauptfenster; RSS 2.0 (mit
+  iTunes-Angaben: Bild, Dauer, Folge, Staffel, explizit) und Atom, auch fehlerhafte Einträge,
+  relative Adressen und andere Zeichensätze. OPML-Import und -Export. Links die Abos mit
+  Bild und Zahl der neuen Folgen, rechts die Folgen mit Datum, Dauer, Status (neu,
+  angefangen, gehört, geladen) und der Beschreibung als Klartext. Folgen werden gestreamt
+  (spulbar über `Range`-Anfragen) oder nach `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>/`
+  geladen (Fortschritt, Abbrechen, `.part`-Datei, Fortsetzen nach Netzfehler). Die
+  Wiedergabeposition je Folge bleibt über einen Neustart erhalten; ab 95 % oder am Ende gilt
+  eine Folge als gehört (auch von Hand). Aktualisiert wird beim Start und alle 6 Stunden im
+  Hintergrund (mit ETag/Last-Modified); neue Einstellungsseite „Podcasts“ (Abstand, neueste
+  Folge automatisch laden, gehörte geladene Folgen nach N Tagen löschen – nur eigene Dateien
+  im Podcast-Ordner). Abgespielt wird über die Playlist „Podcasts“.
+- **Spulen in Netzdateien (Y5):** Eine `http(s)`-Adresse, die eine gewöhnliche Datei liefert
+  (Länge bekannt, keine ICY-Angaben), hat jetzt eine Länge und lässt sich spulen.
 
 ### Geändert
 
@@ -83,6 +99,11 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   unterstützt (Meldung, nächster Eintrag); keine Anpassung der Variante an die Leitung.
 - Aufnahme: WAV- und FLAC-Sender ohne Ogg lassen sich nicht mitschneiden; eine beim
   Beenden von JamPlayer noch laufende Neukodierung bleibt als `….part`-Datei liegen.
+- Scrobbling: **Last.fm/Libre.fm ungetestet gegen den echten Dienst** (Antwort 306; nur
+  gegen eigene Attrappen, die API-Doku war nicht erreichbar).
+- Podcasts: Spulen in einer gestreamten Folge ohne `Range`-Unterstützung des Servers liest
+  bis zur Stelle vor (rückwärts von vorn); ein beim Beenden laufender Download bleibt als
+  `….part` liegen und wird beim nächsten Laden fortgesetzt.
 
 ## 0.6.0 – Testversion (2026-12-22)
 

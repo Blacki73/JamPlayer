@@ -187,7 +187,7 @@ impl Combo {
 }
 
 /// Belegbare Aktionen: Kennung, Vorgabe, Schlüssel der Beschriftung.
-pub const ACTIONS: [(&str, &str, &str); 20] = [
+pub const ACTIONS: [(&str, &str, &str); 21] = [
     ("play_pause", "Space", "keys.play_pause"),
     ("next", "Ctrl+Right", "keys.next"),
     ("previous", "Ctrl+Left", "keys.previous"),
@@ -213,6 +213,8 @@ pub const ACTIONS: [(&str, &str, &str); 20] = [
     ("record", "Ctrl+r", "keys.record"),
     // Y3b: Radio-Browser (Vorschlag des Auftrags, Rückfrage 300)
     ("radio_browser", "Ctrl+Shift+r", "keys.radio_browser"),
+    // Y5: Podcasts (JamPlayer-Vorschlag, Rückfrage 313)
+    ("podcasts", "Ctrl+Shift+p", "keys.podcasts"),
 ];
 
 /// Feste Tasten (Playlist, Dialoge), nicht belegbar.

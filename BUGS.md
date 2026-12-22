@@ -381,3 +381,17 @@ Vorlage:
   Tastenkürzel“ entfällt (Rückfrage 297).
 - Tests: `record_page` prüft, dass beide Knöpfe und die letzte Kürzelzeile über der
   Fußleiste liegen.
+
+## BUG-023: `plmanage::tests::rename_and_delete` schlägt unter Last sporadisch fehl
+- Status: offen (beobachtet am 2026-12-22 in einem `make ci`-Lauf auf t07-y5; einzeln 5 von 5
+  grün, im Wiederholungslauf von `make ci` grün)
+- Komponente(n): apps/jamplayer/src/plmanage.rs (Löschen der laufenden Playlist), jam-session
+  (Navigation)
+- Symptom: Nach dem Löschen der laufenden Playlist ist der Player gestoppt, aber
+  `nav.current()` zeigt noch auf einen Eintrag der gelöschten Playlist
+  (`ItemRef { playlist: PlaylistId(1), entry: EntryId(3) }`); erwartet `None`.
+- Vermutete Ursache: Unter Last waren die kurzen Testtitel schon zweimal weitergeschaltet;
+  ein noch ausstehendes Titelende wird nach `stop()`/`forget_playlist` verarbeitet und setzt
+  die Navigation wieder auf die gelöschte Playlist. Nicht durch Y5 verursacht (keine
+  Berührung von Navigation oder Löschen), aber nicht abschließend geklärt.
+- Lösung: noch keine; für Y6 vormerken (Titelende nach `forget_playlist` verwerfen).
