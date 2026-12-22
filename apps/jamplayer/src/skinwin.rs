@@ -5,6 +5,8 @@
 //! aus; freie Flächen verschieben das Fenster.
 //! U3: Menüs ([`menus`]) und Tastenkürzel (Rückfrage 167).
 
+#[path = "convctl.rs"]
+pub mod convctl;
 #[path = "eqwin.rs"]
 pub mod eqwin;
 #[path = "formwins.rs"]
@@ -618,6 +620,8 @@ pub struct FormWindow {
     plm: plmanage::PlState,
     /// Schlaftimer, Wecker, Meldungsfenster (X3)
     sched: schedctl::SchedState,
+    /// Konverter (X4)
+    conv: convctl::ConvState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -679,6 +683,7 @@ impl FormWindow {
             smart: smartctl::SmartState::default(),
             plm: plmanage::PlState::default(),
             sched: schedctl::SchedState::default(),
+            conv: convctl::ConvState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1153,7 +1158,8 @@ impl WindowContent for FormWindow {
                 || self.desktop.is_some()
                 || self.library_busy()
                 || self.library_open()
-                || self.sched_active())
+                || self.sched_active()
+                || self.conv_active())
             .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
@@ -1177,6 +1183,8 @@ impl WindowContent for FormWindow {
             changed = true;
             self.update();
         }
+        // Konverter: Ordnerauswahl, Fortschritt (X4)
+        changed |= self.conv_tick();
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self
@@ -1281,6 +1289,7 @@ impl WindowContent for FormWindow {
         v.extend(self.smart_specs(env));
         v.extend(self.plm_specs(env));
         v.extend(self.sched_specs(env));
+        v.extend(self.conv_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
         v
@@ -1296,6 +1305,7 @@ impl WindowContent for FormWindow {
             crate::namewin::NAME_KEY => self.pl_name_render(size),
             crate::schedwin::SCHED_KEY => self.sched_render(size),
             crate::msgwin::MSG_KEY => self.msg_render(size),
+            crate::convwin::CONV_KEY => self.conv_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
@@ -1311,6 +1321,7 @@ impl WindowContent for FormWindow {
             crate::namewin::NAME_KEY => self.pl_name_pointer(event),
             crate::schedwin::SCHED_KEY => self.sched_pointer(event),
             crate::msgwin::MSG_KEY => self.msg_pointer(event),
+            crate::convwin::CONV_KEY => self.conv_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
@@ -1323,6 +1334,7 @@ impl WindowContent for FormWindow {
             || (key == crate::namewin::NAME_KEY && self.pl_name_open_now())
             || (key == crate::schedwin::SCHED_KEY && self.sched.pane.is_some())
             || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
+            || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1350,6 +1362,9 @@ impl WindowContent for FormWindow {
         if key == crate::msgwin::MSG_KEY {
             return self.msg_key(k, text);
         }
+        if key == crate::convwin::CONV_KEY {
+            return self.conv_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1372,6 +1387,7 @@ impl WindowContent for FormWindow {
             crate::namewin::NAME_KEY => self.pl_name_close(),
             crate::schedwin::SCHED_KEY => self.sched_close(),
             crate::msgwin::MSG_KEY => self.msg_close(),
+            crate::convwin::CONV_KEY => self.conv_close(),
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1390,6 +1406,7 @@ impl WindowContent for FormWindow {
             crate::namewin::NAME_KEY => self.pl_name_moved(pos),
             crate::schedwin::SCHED_KEY => self.sched_moved(pos),
             crate::msgwin::MSG_KEY => self.msg_moved(pos),
+            crate::convwin::CONV_KEY => self.conv_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -2640,6 +2657,8 @@ mod tests {
                 "Dateiinfo",
                 "Dateiordner öffnen",
                 "Bewertung",
+                // X4
+                "Konvertieren …",
                 "",
                 "Ausgewählte entfernen",
                 "Doppelte entfernen",
@@ -2649,7 +2668,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 9 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 10 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

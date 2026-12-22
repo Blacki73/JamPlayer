@@ -27,6 +27,10 @@ release:
 icons:
 	$(CARGO) run -q -p jam-icons -- packaging/common/icons
 
+# BUG-021: Befehle mit Xvfb, dbus-run-session oder weston laufen unter `jam-reap`, das die
+# dabei verwaisten Prozesse erntet (im Container räumt PID 1 sonst nicht ab).
+REAP = $(CARGO) run -q -p jam-reap --
+
 test:
 	$(CARGO) test --workspace
 
@@ -38,7 +42,7 @@ test-formats:
 # Ohne xvfb-run wird er mit Hinweis übersprungen.
 test-gui:
 	@if command -v xvfb-run > /dev/null 2>&1; then \
-	  xvfb-run -a -s "-screen 0 640x480x24" \
+	  $(REAP) xvfb-run -a -s "-screen 0 640x480x24" \
 	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1; \
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
@@ -49,7 +53,7 @@ test-gui:
 test-desktop:
 	@if command -v xvfb-run > /dev/null 2>&1 && command -v dbus-run-session > /dev/null 2>&1 \
 	    && command -v playerctl > /dev/null 2>&1; then \
-	  xvfb-run -a -s "-screen 0 640x480x24" dbus-run-session -- \
+	  $(REAP) xvfb-run -a -s "-screen 0 640x480x24" dbus-run-session -- \
 	    $(CARGO) test -p jamplayer --test desktop -- --ignored --nocapture --test-threads=1; \
 	else \
 	  echo "test-desktop: xvfb-run, dbus-run-session oder playerctl fehlt – übersprungen"; \
@@ -57,12 +61,12 @@ test-desktop:
 
 # Start unter Wayland ohne Bildschirm (weston headless, BUG-010); ohne weston übersprungen.
 test-wayland:
-	CARGO="$(CARGO)" tools/wayland-test.sh
+	CARGO="$(CARGO)" $(REAP) tools/wayland-test.sh
 
 # T7: Smoke-Test der Testversion unter Xvfb (eigener Testskin, erzeugte WAVs, Klicks per XTEST;
 # Exit-Code, Skriptfehler, Sitzung). Optional SMOKE_SKINS wie bei test-skin-scripts.
 smoke:
-	CARGO="$(CARGO)" SMOKE_SKINS="$(SMOKE_SKINS)" tools/smoke-test.sh
+	CARGO="$(CARGO)" SMOKE_SKINS="$(SMOKE_SKINS)" $(REAP) tools/smoke-test.sh
 
 # T6: Skripte im Betrieb unter Xvfb ohne Laufzeitfehler (nur lokal, nicht in ci). Fremde
 # Skins liegen nicht im Repo; Pfade durch `:` getrennt, ohne SMOKE_SKINS der eigene Testskin:
@@ -70,7 +74,7 @@ smoke:
 SMOKE_SKINS ?=
 test-skin-scripts:
 	@if command -v xvfb-run > /dev/null 2>&1; then \
-	  JAM_SMOKE_SKINS="$(SMOKE_SKINS)" xvfb-run -a -s "-screen 0 1280x1024x24" \
+	  JAM_SMOKE_SKINS="$(SMOKE_SKINS)" $(REAP) xvfb-run -a -s "-screen 0 1280x1024x24" \
 	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 \
 	    skins_run_scripts_without_errors; \
 	else \

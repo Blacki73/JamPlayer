@@ -1071,6 +1071,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jam-convert"
+version = "0.5.0"
+dependencies = [
+ "jam-audio",
+ "jam-core",
+ "jam-tags",
+]
+
+[[package]]
 name = "jam-core"
 version = "0.5.0"
 dependencies = [
@@ -1129,6 +1138,13 @@ dependencies = [
 [[package]]
 name = "jam-plugin-api"
 version = "0.5.0"
+
+[[package]]
+name = "jam-reap"
+version = "0.5.0"
+dependencies = [
+ "rustix",
+]
 
 [[package]]
 name = "jam-render"
@@ -1199,6 +1215,7 @@ dependencies = [
  "encoding_rs",
  "hound",
  "jam-audio",
+ "jam-convert",
  "jam-core",
  "jam-desktop",
  "jam-dsp",

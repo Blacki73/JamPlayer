@@ -24,6 +24,15 @@
 - **Meldungsfenster (X3):** die Nachfrage vor dem Löschen einer Playlist erscheint jetzt in
   einem kleinen Fenster im Stil der Einstellungen.
 
+- **Konverter (X4):** „Konvertieren …“ im Kontextmenü der Playlist und der Musikbibliothek.
+  Ziel WAV (16/24 bit), FLAC (Stufe 0–8), Ogg Vorbis (Qualität −1…10), MP3 (CBR 128–320
+  kbit/s oder VBR V0–V9) oder Opus; wahlweise 44,1 oder 48 kHz. Zielordner mit Vorlage
+  (Vorgabe `%Artist%/%Album%/%TrackNumber% - %Title%`), vorhandene Dateien werden nie
+  überschrieben („ (2)“). Tags und Titelbild werden übernommen. Mehrere Titel gleichzeitig mit
+  Fortschritt, Abbrechen und Fehlerliste; danach wahlweise „In Playlist aufnehmen“. Die
+  Encoder (`flac`, `oggenc`, `lame`, `opusenc`) sind empfohlene Pakete; fehlt einer, ist das
+  Format ausgegraut.
+
 ### Geändert
 
 - M3U-Export schreibt `#EXTINF:Sekunden,Interpret - Titel`; beim Import wird dieser Text an
@@ -32,6 +41,8 @@
 ### Behoben
 
 - Tippen in die Textfelder des Dialogs „Intelligente Playlist“ blieb wirkungslos (BUG-020).
+- Nach den GUI-Tests blieben Xvfb, dbus-daemon und weston-Hilfsprogramme als Zombies im
+  Container (BUG-021; nur Entwicklung, neues Werkzeug `jam-reap`).
 
 ### Verbessert
 

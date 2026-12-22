@@ -141,6 +141,11 @@ jamplayer --help
   Registerkarten lassen sich per Ziehen umsortieren. Playlist-Dateien auf die Registerleiste
   gezogen werden als neue Playlists geöffnet. Fehlende Dateien erscheinen gedämpft als
   „< nicht gefunden >“ und werden beim Abspielen übersprungen.
+- **Konverter (0.6, in Arbeit):** Titel in der Playlist oder Bibliothek wählen, Rechtsklick →
+  „Konvertieren …“. WAV, FLAC, Ogg Vorbis, MP3 oder Opus, Zielordner mit Vorlage
+  (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden übernommen, mehrere
+  Titel gleichzeitig. Für FLAC/Ogg/MP3/Opus müssen `flac`, `vorbis-tools`, `lame` bzw.
+  `opus-tools` installiert sein.
 - **Schlaftimer und Wecker (0.6, in Arbeit):** Hauptmenü „Schlaftimer …“ bzw. „Wecker …“.
   Schlaftimer nach N Minuten, zu einer Uhrzeit, am Ende des Titels oder der Playlist: anhalten
   (wahlweise ausklingen lassen), JamPlayer beenden, Ruhezustand oder Herunterfahren (über

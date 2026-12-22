@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
-use lofty::picture::PictureType;
+use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::ItemKey;
 use lofty::tag::{Tag, TagSupport, TagType};
 
@@ -254,6 +254,17 @@ pub fn write_tags(path: &Path, stamp: Stamp, fields: &TagFields) -> Result<Stamp
     if now != stamp {
         return Err(WriteError::Changed);
     }
+    write_file(path, fields, None)?;
+    Stamp::of(path).map_err(|e| WriteError::Failed(e.to_string()))
+}
+
+/// Tags (und wahlweise das Titelbild) in eine eben erzeugte Datei schreiben (X4: Konverter),
+/// ohne Prüfung des Stands.
+pub fn write_new(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    write_file(path, fields, cover)
+}
+
+fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
     let mut file = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))
         .and_then(|p| p.read())
@@ -268,6 +279,14 @@ pub fn write_tags(path: &Path, stamp: Stamp, fields: &TagFields) -> Result<Stamp
     }
     if let Some(t) = file.tag_mut(primary) {
         apply(t, fields, true);
+        if let Some(c) = cover {
+            t.remove_picture_type(PictureType::CoverFront);
+            let mut b = Picture::unchecked(c.data.clone()).pic_type(PictureType::CoverFront);
+            if let Some(m) = &c.mime {
+                b = b.mime_type(MimeType::from_str(m));
+            }
+            t.push_picture(b.build());
+        }
     }
     // WAV: auch RIFF-INFO (liest JamPlayer selbst); ohne Liedtext (kein Feld dafür)
     if ft == FileType::Wav && ft.tag_support(TagType::RiffInfo) == TagSupport::ReadWrite {
@@ -279,8 +298,7 @@ pub fn write_tags(path: &Path, stamp: Stamp, fields: &TagFields) -> Result<Stamp
         }
     }
     file.save_to_path(path, WriteOptions::default())
-        .map_err(|e| WriteError::Failed(e.to_string()))?;
-    Stamp::of(path).map_err(|e| WriteError::Failed(e.to_string()))
+        .map_err(|e| WriteError::Failed(e.to_string()))
 }
 
 /// Zahl mit Tausenderpunkten (deutsch): 16758158 → „16.758.158“.

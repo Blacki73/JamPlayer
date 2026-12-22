@@ -984,13 +984,19 @@ fn expected_context_menu() -> Surface {
 
 /// Wie [`expected_context_menu`], auf Englisch (`en`, Texte wie `apps/jamplayer/lang/en.lang`).
 fn expected_context_menu_in(en: bool) -> Surface {
-    use jam_skin_engine::menu::{render, MenuItem};
-    let t = |de: &'static str, en_text: &'static str| if en { en_text } else { de };
+    use jam_skin_engine::menu::render;
     let skin = migrate_skin(&read_skin(&testskin::acs5_playlist()).unwrap().skin)
         .unwrap()
         .skin;
     let form = Form::load(&skin, "AIMPMainForm").unwrap();
     assert!(form.has_menu_group());
+    render(&context_menu_items(en), &form.menu_look(), None).unwrap()
+}
+
+/// Einträge des Kontextmenüs der Playlist (wie `menus.rs`).
+fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
+    use jam_skin_engine::menu::MenuItem;
+    let t = |de: &'static str, en_text: &'static str| if en { en_text } else { de };
     let add = vec![
         MenuItem::new("add.files", t("Dateien …", "Files …")).shortcut(t("Einfg", "Ins")),
         MenuItem::new("add.folder", t("Ordner …", "Folder …"))
@@ -1025,6 +1031,8 @@ fn expected_context_menu_in(en: bool) -> Surface {
             .glyph(5),
         // W3: Bewertung der Einträge
         MenuItem::submenu("rating", t("Bewertung", "Rating"), Vec::new()),
+        // X4: Konverter
+        MenuItem::new("convert", t("Konvertieren …", "Convert …")),
         MenuItem::separator(),
         MenuItem::new(
             "remove.selected",
@@ -1043,7 +1051,7 @@ fn expected_context_menu_in(en: bool) -> Surface {
         MenuItem::separator(),
         MenuItem::submenu("sort", t("Sortieren", "Sort"), sort),
     ];
-    render(&items, &form.menu_look(), None).unwrap()
+    items
 }
 
 /// U3: Menüs unter Xvfb. Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus
@@ -1176,7 +1184,8 @@ fn menus_open_choose_and_shortcuts() {
     fake_key(&conn, root, XK_ESCAPE, true);
     fake_key(&conn, root, XK_ESCAPE, false);
     wait_root(mx, my, None, Some(border), "Menü zu");
-    // erneut öffnen, „Ausgewählte entfernen“ (W3: nach „Bewertung“ y 117…136); vorher die Maus
+    // erneut öffnen, „Ausgewählte entfernen“ (W3/X4: nach „Bewertung“ und „Konvertieren …“
+    // y 137…156); vorher die Maus
     // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
     std::thread::sleep(Duration::from_millis(300));
     fake(&conn, root, "move", mx + 1, my);
@@ -1184,9 +1193,9 @@ fn menus_open_choose_and_shortcuts() {
     fake_right(&conn, root, mx, my, true);
     fake_right(&conn, root, mx, my, false);
     wait_root(mx, my, Some(border), None, "Kontextmenü 2");
-    fake(&conn, root, "move", mx + 40, my + 127);
-    fake(&conn, root, "down", mx + 40, my + 127);
-    fake(&conn, root, "up", mx + 40, my + 127);
+    fake(&conn, root, "move", mx + 40, my + 147);
+    fake(&conn, root, "down", mx + 40, my + 147);
+    fake(&conn, root, "up", mx + 40, my + 147);
     wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
     // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
     fake(&conn, root, "move", wx + 70, wy + 41);
@@ -3759,5 +3768,165 @@ fn sleep_timer_stops_playback() {
         pos < fired + Duration::from_millis(500),
         "Position {pos:?} lief nach dem Anhalten ({fired:?}) weiter"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// X4: Konverter unter Xvfb. Zwei Titel (Sinus) gewählt (Strg+A), Rechtsklick →
+/// „Konvertieren …“; im Dialog den Zielordner wählen (`JAMPLAYER_TEST_CHOOSE`), FLAC
+/// (gespeicherte Einstellung mit Vorlage `%FileName%`), „Konvertieren“. Beide FLAC-Dateien
+/// entstehen, dekodieren bitgleich zur Quelle; „In Playlist aufnehmen“ hängt sie an (Sitzung).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn convert_two_titles_to_flac() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let flac = jam_convert::Format::Flac { level: 5 };
+    if !jam_convert::Encoders::detect().available(flac) {
+        eprintln!("flac nicht gefunden (Paket flac) – übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-x4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=2)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            tone_wav(&p, 3, 330.0 * f64::from(n), 0.4);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let target = dir.join("aus");
+    let settings = jam_session::settings::Settings {
+        convert: jam_session::settings::ConvertSettings {
+            template: "%FileName%".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings
+        .save(&jam_session::settings::path_for(&session))
+        .unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_TEST_CHOOSE", &target)
+        .env("JAMPLAYER_DEBUG", "1")
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| {
+        find_titled(&conn, root, "JamPlayer").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let win = find_titled(&conn, root, "JamPlayer").unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", x, y);
+        std::thread::sleep(Duration::from_millis(150));
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let border = {
+        let c = testskin::MENU_BORDER1;
+        u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])
+    };
+    // Eintrag 1 (Mitte y 66) anklicken, Strg+A: beide gewählt
+    let (mx, my) = (wx + 50, wy + 66);
+    click(mx, my);
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_A, true);
+    fake_key(&conn, root, XK_A, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    std::thread::sleep(Duration::from_millis(300));
+    // Kontextmenü an der Maus, Zeile 7 „Konvertieren …“
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    wait("kein Kontextmenü", &|| {
+        root_shot(&conn, root, (mx, my, 1, 1))[0] == border
+    });
+    let (ix, iy) = menu_row(context_menu_items(false), mx, my, 7);
+    click(ix, iy);
+    wait("kein Dialog „Konverter“", &|| {
+        find_titled(&conn, root, "Konverter").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let dlg = find_titled(&conn, root, "Konverter").unwrap();
+    let (dx, dy) = origin(&conn, dlg, root);
+    // Zielordner (Zeile 5: y 184…206, Feld ab x 170) → Testauswahl; „Konvertieren“ (220…370,
+    // 369…393)
+    click(dx + 347, dy + 195);
+    std::thread::sleep(Duration::from_millis(400));
+    click(dx + 295, dy + 381);
+    let outs: Vec<_> = (1..=2).map(|n| target.join(format!("{n}.flac"))).collect();
+    wait("FLAC-Dateien fehlen", &|| {
+        outs.iter().all(|p| p.exists())
+            && std::fs::read_dir(&target).is_ok_and(|d| {
+                d.flatten()
+                    .all(|e| e.path().extension().is_none_or(|x| x != "part"))
+            })
+    });
+    // Ende abwarten (Fortschritt im Dialog), dann „In Playlist aufnehmen“ (erster Knopf)
+    std::thread::sleep(Duration::from_millis(800));
+    click(dx + 295, dy + 381);
+    wait("Dialog bleibt offen", &|| {
+        find_titled(&conn, root, "Konverter").is_none()
+    });
+    for (src, out) in files.iter().zip(&outs) {
+        let decode = |p: &std::path::Path| {
+            let (mut d, _) = jam_audio::FileDecoder::open(p, jam_core::TrackId(0)).unwrap();
+            let mut v = Vec::new();
+            while d.decode_next(&mut v).unwrap() {}
+            v
+        };
+        assert!(
+            decode(src) == decode(out),
+            "{} nicht bitgleich",
+            out.display()
+        );
+    }
+    // Beenden über den Knopf `Exit` (60, 10, 20, 20)
+    click(wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "{status:?}\n{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    assert!(err.contains("Konverter: 2 Titel"), "{err}");
+    let text = std::fs::read_to_string(&session).unwrap();
+    assert_eq!(text.matches(".flac").count(), 2, "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
