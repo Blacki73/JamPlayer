@@ -4353,3 +4353,5 @@ Tests (neu): jam-render scale (fit_keeps_aspect_and_centers, solid_color_stays_s
   jamplayer covers (folder_cover_memory_and_disk, memory_is_limited_lru, disk_is_pruned),
   formwins rating_and_cover_in_forms; GUI (Xvfb) rating_click_and_embedded_cover.
 Rückfragen: 225–227.
+
+2026-12-22 Spec-Team: W3 zusammengeführt (e4f76a6), Antworten 225–227; make ci grün (720 Tests).
