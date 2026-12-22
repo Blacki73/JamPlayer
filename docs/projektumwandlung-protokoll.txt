@@ -4638,3 +4638,8 @@ Rückfragen: 259–264.
 2026-12-22 Spec-Team: X5 zusammengeführt (ea27c23), Antworten 259–264; make ci grün (833 Tests).
   Hinweis: assets/JAMPlayerIcon.svg ist im Arbeitsverzeichnis geändert (14:08, nicht durch Spec- oder
   Implementierungs-Team) – vermutlich vom Projektinhaber; nicht mit eingecheckt.
+
+2026-12-22 Spec-Team: Neues Programm-Icon und Logo des Projektinhabers übernommen
+  (assets/JAMPlayerIcon.svg, assets/JAMPlayer-Logo.svg). Icon nach
+  packaging/common/icons/io.github.blacki73.JamPlayer.svg kopiert, PNGs mit `make icons` neu
+  gerastert (hicolor 32–256, Fensterbild); make ci grün (833 Tests).
