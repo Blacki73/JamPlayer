@@ -24,9 +24,10 @@
 use std::path::PathBuf;
 
 use jam_core::{PlaybackSettings, ReplayGainMode};
+use jam_net::scrobble::ServiceId;
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
-use jam_session::settings::RecordSettings;
+use jam_session::settings::{RecordSettings, ScrobbleSettings};
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
@@ -73,16 +74,18 @@ pub enum Page {
     Shortcuts,
     Library,
     Record,
+    Scrobble,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 7] = [
         Page::Playback,
         Page::Interface,
         Page::Shortcuts,
         Page::Library,
         Page::Record,
+        Page::Scrobble,
         Page::About,
     ];
 
@@ -93,6 +96,7 @@ impl Page {
             Page::Shortcuts => tr("set.page.shortcuts"),
             Page::Library => tr("set.page.library"),
             Page::Record => tr("set.page.record"),
+            Page::Scrobble => tr("set.page.scrobble"),
             Page::About => tr("set.page.about"),
         }
     }
@@ -117,6 +121,45 @@ pub enum RowId {
     RecFormat,
     RecSplit,
     RecDiscard,
+    /// Scrobbling (Y4)
+    ScLb,
+    ScLbToken,
+    ScLastfm,
+    ScLastfmKeys,
+    ScLastfmLogin,
+    ScLibrefm,
+    ScLibrefmLogin,
+    ScRadio,
+    ScQueue,
+    ScExclude,
+}
+
+/// Bedienung auf der Seite „Scrobbling“, die das Hauptfenster ausführt (Y4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrobbleAction {
+    /// ListenBrainz-Token eingeben
+    LbToken,
+    /// Last.fm: API-Schlüssel und Secret eingeben
+    LastfmKeys,
+    /// Anmelden, Anmeldung abschließen bzw. abmelden
+    Login(ServiceId),
+    /// Warteschlange jetzt senden
+    Flush,
+    /// Ordner aus- bzw. wieder einschließen (Ordnerauswahl)
+    Exclude,
+}
+
+/// Werte der Seite „Scrobbling“ (Y4): Einstellungen und vom Hauptfenster gebildete
+/// Beschriftungen (Zustand der Dienste).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScrobbleModel {
+    pub settings: ScrobbleSettings,
+    pub lb: String,
+    pub lastfm_keys: String,
+    pub lastfm: String,
+    pub librefm: String,
+    pub queue: String,
+    pub exclude: String,
 }
 
 /// Vorlagen der Aufnahme zur Wahl (Y3); Beschriftung aus der Sprachdatei.
@@ -199,6 +242,10 @@ pub enum Change {
     Record(RecordSettings),
     /// Aufnahme: Ordnerauswahl für den Zielordner öffnen
     RecordFolder,
+    /// Scrobbling (Y4): Einstellungen geändert
+    Scrobble(ScrobbleSettings),
+    /// Scrobbling: Bedienung (Eingabe, Anmeldung, Senden, Ausschluss)
+    ScrobbleAction(ScrobbleAction),
 }
 
 /// Ergebnis einer Bedienung.
@@ -234,6 +281,8 @@ pub struct Model {
     /// Aufnahme (Y3) und der Zielordner, der tatsächlich gilt
     pub record: RecordSettings,
     pub record_folder: String,
+    /// Scrobbling (Y4)
+    pub scrobble: ScrobbleModel,
 }
 
 /// Werte der Seite „Bibliothek“ (W1).
@@ -295,6 +344,7 @@ impl Default for Model {
             library: None,
             record: RecordSettings::default(),
             record_folder: String::new(),
+            scrobble: ScrobbleModel::default(),
         }
     }
 }
@@ -542,6 +592,34 @@ impl Model {
                     },
                 ]
             }
+            Page::Scrobble => {
+                let m = &self.scrobble;
+                let s = &m.settings;
+                let toggle = |id, label, on| Row {
+                    id,
+                    label: tr(label),
+                    kind: Kind::Toggle(on),
+                    enabled: true,
+                };
+                let button = |id, label, text: &String, enabled| Row {
+                    id,
+                    label: tr(label),
+                    kind: Kind::Button(text.clone()),
+                    enabled,
+                };
+                vec![
+                    toggle(RowId::ScLb, "set.sc.listenbrainz", s.listenbrainz),
+                    button(RowId::ScLbToken, "set.sc.token", &m.lb, true),
+                    toggle(RowId::ScLastfm, "set.sc.lastfm", s.lastfm),
+                    button(RowId::ScLastfmKeys, "set.sc.keys", &m.lastfm_keys, true),
+                    button(RowId::ScLastfmLogin, "set.sc.account", &m.lastfm, true),
+                    toggle(RowId::ScLibrefm, "set.sc.librefm", s.librefm),
+                    button(RowId::ScLibrefmLogin, "set.sc.account", &m.librefm, true),
+                    toggle(RowId::ScRadio, "set.sc.radio", s.radio),
+                    button(RowId::ScQueue, "set.sc.queue", &m.queue, true),
+                    button(RowId::ScExclude, "set.sc.exclude", &m.exclude, true),
+                ]
+            }
             Page::Shortcuts | Page::Library | Page::About => Vec::new(),
         }
     }
@@ -648,6 +726,27 @@ impl Model {
                 self.record.discard_first = !self.record.discard_first;
                 Change::Record(self.record.clone())
             }
+            RowId::ScLb | RowId::ScLastfm | RowId::ScLibrefm | RowId::ScRadio => {
+                let s = &mut self.scrobble.settings;
+                let v = match id {
+                    RowId::ScLb => &mut s.listenbrainz,
+                    RowId::ScLastfm => &mut s.lastfm,
+                    RowId::ScLibrefm => &mut s.librefm,
+                    _ => &mut s.radio,
+                };
+                *v = !*v;
+                Change::Scrobble(s.clone())
+            }
+            RowId::ScLbToken => Change::ScrobbleAction(ScrobbleAction::LbToken),
+            RowId::ScLastfmKeys => Change::ScrobbleAction(ScrobbleAction::LastfmKeys),
+            RowId::ScLastfmLogin => {
+                Change::ScrobbleAction(ScrobbleAction::Login(ServiceId::LastFm))
+            }
+            RowId::ScLibrefmLogin => {
+                Change::ScrobbleAction(ScrobbleAction::Login(ServiceId::LibreFm))
+            }
+            RowId::ScQueue => Change::ScrobbleAction(ScrobbleAction::Flush),
+            RowId::ScExclude => Change::ScrobbleAction(ScrobbleAction::Exclude),
         };
         self.playback = pb;
         Some(change)
@@ -1163,6 +1262,7 @@ impl SettingsPane {
             Page::Playback if self.model.playback.is_none() => tr("set.playback.no_session"),
             Page::Playback => tr("set.device.next_start"),
             Page::Record => tr("set.rec.note"),
+            Page::Scrobble => tr("set.sc.privacy"),
             _ => "",
         };
         if !note.is_empty() {

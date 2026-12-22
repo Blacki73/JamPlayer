@@ -623,6 +623,8 @@ impl FormWindow {
                         self.save_settings();
                         self.open_paths(&[PathBuf::from(name)]);
                     }
+                    // Scrobbling (Y4): Token, Schlüssel, Secret
+                    Some((Purpose::Secret(f), _)) => self.scrob_secret_entered(f, &name),
                     None => {}
                 }
                 Reaction {

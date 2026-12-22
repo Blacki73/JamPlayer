@@ -46,10 +46,25 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   meldet den Start eines Senders an den Dienst; dieser sieht dabei die IP-Adresse.
   Senderdaten werden nur abgefragt, nicht mitgeliefert.
 
+- **Scrobbling (Y4):** Neue Einstellungsseite „Scrobbling“ für ListenBrainz (Token),
+  Last.fm (eigener API-Schlüssel und Secret, Anmeldung über die Freigabe im Browser) und
+  Libre.fm (Anmeldung im Browser), auch mehrere zugleich. Gemeldet wird „spielt gerade“ beim
+  Start und der Titel nach der Hälfte der Länge bzw. spätestens nach 4 min Hörzeit (nicht
+  unter 30 s; Pause und Spulen zählen nicht). Radio optional („Radio scrobbeln“) je ICY-Titel
+  nach 30 s. Ohne Netz sammelt eine Warteschlange
+  (`$XDG_DATA_HOME/jamplayer/scrobble-queue.json`) und sendet später in Gruppen zu 50, mit
+  wachsender Wartezeit; „Jetzt senden“ auf der Seite. Bei ungültiger Anmeldung erscheint
+  einmal ein Hinweis. Ordner lassen sich ausschließen. Zugangsdaten liegen getrennt in
+  `scrobble-credentials.json` (nur für den Besitzer lesbar). **Alles ist ausgeschaltet, bis es
+  eingeschaltet wird**; die Seite sagt, was übertragen wird. Titel ohne Interpret oder Titel
+  werden nicht gemeldet.
+
 ### Geändert
 
-- **Tastenkürzel (Y3b):** Bei Buchstaben zählt Umschalt jetzt mit (Strg+Umschalt+R ist
-  nicht mehr dasselbe wie Strg+R).
+- **Verhaltensänderung – Tastenkürzel (Y3b, Antwort 300):** Bei Buchstaben zählt Umschalt
+  jetzt mit: Strg+Umschalt+R ist nicht mehr dasselbe wie Strg+R. Wer bisher ein Kürzel mit
+  zusätzlich gehaltener Umschalttaste ausgelöst hat, muss es jetzt ohne Umschalt drücken
+  oder eigens belegen.
 
 - **Einstellungen, Seite „Tastenkürzel“ (Y3):** Zeilen etwas enger, „Vorgaben
   wiederherstellen“ und „Globale Kürzel neu zuordnen …“ nebeneinander; der zweite Knopf lag

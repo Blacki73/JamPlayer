@@ -27,6 +27,8 @@ mod qsearch;
 pub mod rbctl;
 #[path = "schedctl.rs"]
 pub mod schedctl;
+#[path = "scrobctl.rs"]
+pub mod scrobctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
 #[path = "smartctl.rs"]
@@ -690,6 +692,8 @@ pub struct FormWindow {
     conv: convctl::ConvState,
     /// Radio-Browser (Y3b)
     rb: rbctl::RbState,
+    /// Scrobbling (Y4)
+    scrob: scrobctl::ScrobState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -753,6 +757,7 @@ impl FormWindow {
             sched: schedctl::SchedState::default(),
             conv: convctl::ConvState::default(),
             rb: rbctl::RbState::default(),
+            scrob: scrobctl::ScrobState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1264,7 +1269,8 @@ impl WindowContent for FormWindow {
                 || self.library_open()
                 || self.sched_active()
                 || self.conv_active()
-                || self.rb_active())
+                || self.rb_active()
+                || self.scrob_active())
             .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
@@ -1294,6 +1300,8 @@ impl WindowContent for FormWindow {
         if self.rb_active() {
             changed |= self.rb_tick();
         }
+        // Scrobbling: Hörzeit, Meldungen, Anmeldung (Y4)
+        changed |= self.scrob_tick();
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self

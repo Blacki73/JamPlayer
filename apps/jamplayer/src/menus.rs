@@ -44,6 +44,8 @@ pub enum AfterChoose {
     LibraryFolder,
     /// Zielordner der Stream-Aufnahme (Einstellungen, Y3)
     RecordFolder,
+    /// Ordner vom Scrobbling aus- bzw. wieder einschließen (Einstellungen, Y4)
+    ScrobbleExclude,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -737,6 +739,10 @@ impl FormWindow {
         self.start_chooser(ChooseKind::Folder, AfterChoose::RecordFolder);
     }
 
+    pub(super) fn start_scrobble_exclude_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Folder, AfterChoose::ScrobbleExclude);
+    }
+
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
     fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
         if self.chooser.is_some() {
@@ -745,6 +751,7 @@ impl FormWindow {
         let title = match (kind, after) {
             (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
             (_, AfterChoose::RecordFolder) => tr("chooser.record.folder"),
+            (_, AfterChoose::ScrobbleExclude) => tr("chooser.scrobble.exclude"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
@@ -786,6 +793,7 @@ impl FormWindow {
                     self.add_library_folders(&paths)
                 }
                 AfterChoose::RecordFolder => self.set_record_folder(&paths[0]),
+                AfterChoose::ScrobbleExclude => self.scrob_exclude(&paths[0]),
             },
             Choice::Unavailable(msg) => {
                 self.notice(tr("msg.no_chooser"), &msg);

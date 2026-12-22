@@ -5001,3 +5001,193 @@ fn radio_browser_search_and_play() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Y4: Scrobbling gegen eine ListenBrainz-Attrappe (127.0.0.1). Token liegt in
+/// `scrobble-credentials.json`; der Dienst wird auf der Einstellungsseite „Scrobbling“
+/// eingeschaltet. Mit beschleunigter Uhr (`JAMPLAYER_SCROBBLE_SPEED`) kommen „spielt gerade“
+/// und danach der gehörte Titel (`single`) an.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn scrobble_listenbrainz_mock() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-y4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    // 120 s still, mit Interpret und Titel (LIST/INFO)
+    let song = dir.join("lieder/lied.wav");
+    silent_wav(&song, 120);
+    {
+        let mut v = std::fs::read(&song).unwrap();
+        let sub = |id: &[u8; 4], s: &str| {
+            let mut d = s.as_bytes().to_vec();
+            d.push(0);
+            if d.len() % 2 == 1 {
+                d.push(0);
+            }
+            let mut c = id.to_vec();
+            c.extend_from_slice(&(d.len() as u32).to_le_bytes());
+            c.extend(d);
+            c
+        };
+        let mut list = b"INFO".to_vec();
+        list.extend(sub(b"IART", "Attrappenband"));
+        list.extend(sub(b"INAM", "Hörprobe"));
+        v.extend_from_slice(b"LIST");
+        v.extend_from_slice(&(list.len() as u32).to_le_bytes());
+        v.extend(list);
+        let riff = (v.len() - 8) as u32;
+        v[4..8].copy_from_slice(&riff.to_le_bytes());
+        std::fs::write(&song, v).unwrap();
+    }
+    // Attrappe: merkt sich die Rümpfe von submit-listens
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let lg = log.clone();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let mut rd = BufReader::new(s.try_clone().unwrap());
+            let mut head = Vec::new();
+            loop {
+                let mut line = String::new();
+                if rd.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                    break;
+                }
+                head.push(line);
+            }
+            let len: usize = head
+                .iter()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse().unwrap_or(0))
+                })
+                .unwrap_or(0);
+            let mut body = vec![0; len];
+            let _ = rd.read_exact(&mut body);
+            let ok = head.iter().any(|l| l.trim() == "Authorization: Token gut");
+            if head.first().is_some_and(|l| l.contains("submit-listens")) && ok {
+                lg.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&body).into_owned());
+            }
+            let (status, reply) = if ok {
+                (200, r#"{"status":"ok","valid":true,"user_name":"nutzer"}"#)
+            } else {
+                (401, r#"{"error":"Invalid authorization token."}"#)
+            };
+            let _ = write!(
+                s,
+                "HTTP/1.0 {status} X\r\nContent-Length: {}\r\n\r\n{reply}",
+                reply.len()
+            );
+        }
+    });
+    let session = dir.join("conf/sitzung.json");
+    let settings_file = jam_session::settings::path_for(&session);
+    let creds = jam_session::credentials::ScrobbleCredentials {
+        listenbrainz_token: "gut".into(),
+        ..Default::default()
+    };
+    creds
+        .save(
+            &settings_file
+                .parent()
+                .unwrap()
+                .join(jam_session::credentials::CREDENTIALS_FILE),
+        )
+        .unwrap();
+    let stderr_file = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_DEBUG", "1")
+        .env(
+            "JAMPLAYER_LISTENBRAINZ_URL",
+            format!("http://127.0.0.1:{port}"),
+        )
+        .env("JAMPLAYER_SCROBBLE_SPEED", "20")
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&song)
+        .stderr(std::fs::File::create(&stderr_file).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&stderr_file).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| find_window(&conn, root).is_some());
+    std::thread::sleep(Duration::from_millis(1300));
+    let win = find_window(&conn, root).unwrap();
+    // Vorgabe aus: nichts gesendet
+    assert!(log.lock().unwrap().is_empty());
+    // Strg+P: Einstellungen, Seite „Scrobbling“ (Nr. 5), Zeile 0 „ListenBrainz“ ein
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x70);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("kein Dialog „Einstellungen“", &|| {
+        find_titled(&conn, root, "Einstellungen").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let dlg = find_titled(&conn, root, "Einstellungen").unwrap();
+    let (dx, dy) = origin(&conn, dlg, root);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", dx + x, dy + y);
+        std::thread::sleep(Duration::from_millis(100));
+        fake(&conn, root, "down", dx + x, dy + y);
+        fake(&conn, root, "up", dx + x, dy + y);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    // Maße wie settingswin.rs: Seite k bei y = 50 + k·30 + 13; Zeile 0 bei y = 61
+    click(78, 50 + 5 * 30 + 13);
+    click(500, 61);
+    wait("kein „spielt gerade“", &|| {
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|b| b.contains("playing_now"))
+    });
+    wait("Titel nicht gemeldet", &|| {
+        log.lock().unwrap().iter().any(|b| b.contains("\"single\""))
+    });
+    let all = log.lock().unwrap().clone();
+    let single = all.iter().find(|b| b.contains("\"single\"")).unwrap();
+    assert!(
+        single.contains("Attrappenband") && single.contains("Hörprobe"),
+        "{single}"
+    );
+    assert!(single.contains("listened_at"), "{single}");
+    assert!(
+        stderr().contains("ListenBrainz: 1 gesendet"),
+        "{}",
+        stderr()
+    );
+    drop(conn);
+    let _ = child.0.kill();
+    let _ = child.0.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}

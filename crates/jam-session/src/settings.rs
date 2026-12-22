@@ -76,6 +76,52 @@ pub struct Settings {
     /// Radio-Browser (Y3b): Klickzählung und Favoriten
     #[serde(skip_serializing_if = "RadioBrowserSettings::is_default")]
     pub radio_browser: RadioBrowserSettings,
+    /// Scrobbling (Y4): Dienste, Radio, Ausschlüsse; Zugangsdaten stehen getrennt in
+    /// `scrobble-credentials.json` (0600)
+    #[serde(skip_serializing_if = "ScrobbleSettings::is_default")]
+    pub scrobble: ScrobbleSettings,
+}
+
+/// Einstellungen des Scrobblings (Y4); Vorgabe: alles aus.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScrobbleSettings {
+    pub listenbrainz: bool,
+    pub lastfm: bool,
+    pub librefm: bool,
+    /// Radio scrobbeln (je ICY-Titel)
+    pub radio: bool,
+    /// Ordner, deren Titel nicht gemeldet werden
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
+}
+
+impl ScrobbleSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Ist `path` ausgeschlossen (liegt in einem der Ordner)?
+    pub fn excluded(&self, path: &Path) -> bool {
+        self.exclude
+            .iter()
+            .any(|d| !d.trim().is_empty() && path.starts_with(Path::new(d.trim())))
+    }
+
+    /// Ordner aus- bzw. wieder einschließen; `true` = jetzt ausgeschlossen.
+    pub fn toggle_exclude(&mut self, dir: &str) -> bool {
+        let d = dir.trim().trim_end_matches('/').to_owned();
+        if d.is_empty() {
+            return false;
+        }
+        if self.exclude.contains(&d) {
+            self.exclude.retain(|e| *e != d);
+            false
+        } else {
+            self.exclude.push(d);
+            true
+        }
+    }
 }
 
 /// Höchstzahl der Favoriten im Radio-Browser (Y3b).
@@ -460,6 +506,7 @@ impl Default for Settings {
             recent_urls: Vec::new(),
             record: RecordSettings::default(),
             radio_browser: RadioBrowserSettings::default(),
+            scrobble: ScrobbleSettings::default(),
         }
     }
 }
@@ -633,6 +680,23 @@ mod tests {
             }
         );
         assert_eq!(Settings::from_json(&t.to_json()).unwrap(), t);
+    }
+
+    /// Y4: Scrobbling ist aus; Ausschlüsse nach Ordner.
+    #[test]
+    fn scrobble_settings() {
+        let d = Settings::default();
+        assert!(!d.scrobble.listenbrainz && !d.scrobble.lastfm && !d.scrobble.librefm);
+        assert!(!d.scrobble.radio);
+        assert!(!d.to_json().contains("scrobble"));
+        let mut s = Settings::default();
+        s.scrobble.lastfm = true;
+        assert!(s.scrobble.toggle_exclude("/musik/hörbuch/"));
+        assert!(s.scrobble.excluded(Path::new("/musik/hörbuch/a.mp3")));
+        assert!(!s.scrobble.excluded(Path::new("/musik/hörbuch2/a.mp3")));
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+        assert!(!s.scrobble.toggle_exclude("/musik/hörbuch"));
+        assert!(!s.scrobble.excluded(Path::new("/musik/hörbuch/a.mp3")));
     }
 
     /// Y3b: Favoriten speichern und laden; Klickzählung an als Vorgabe.
