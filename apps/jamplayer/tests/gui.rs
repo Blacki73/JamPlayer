@@ -2875,3 +2875,121 @@ fn rating_click_and_embedded_cover() {
     assert!(std::fs::read_dir(dir.join("covers")).unwrap().count() >= 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Mausrad per XTEST an (`x`, `y`): Taste 5 (runter) bzw. 4 (hoch) drücken und loslassen.
+fn fake_wheel(conn: &RustConnection, root: Window, x: i16, y: i16, down: bool) {
+    let button = if down { 5 } else { 4 };
+    conn.xtest_fake_input(xproto::MOTION_NOTIFY_EVENT, 0, 0, root, x, y, 0)
+        .unwrap();
+    conn.xtest_fake_input(xproto::BUTTON_PRESS_EVENT, button, 0, root, x, y, 0)
+        .unwrap();
+    conn.xtest_fake_input(xproto::BUTTON_RELEASE_EVENT, button, 0, root, x, y, 0)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+/// W4: Infobox mit langem Liedtext (fünf Zeilen in einer Zeile Platz): die Leiste erscheint
+/// mit dem Schieber oben; das Mausrad über dem Text blättert drei Zeilen (der Text ändert
+/// sich), der Schieber folgt; weiteres Blättern bringt ihn ans Ende der Bahn.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn infobox_lyrics_wheel_scrolls() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-w4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let file = dir.join("lied.wav");
+    silent_wav(&file, 60);
+    let info = jam_tags::fileinfo::read(&file).unwrap();
+    let fields = jam_tags::fileinfo::TagFields {
+        lyrics: "Erste Zeile\nZweite Zeile\nDritte Zeile\nVierte Zeile\nFünfte Zeile".into(),
+        ..info.tags.clone()
+    };
+    jam_tags::fileinfo::write_tags(&file, info.stamp, &fields).unwrap();
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.infobox_open = true;
+    st.save(&session).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&file)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let t = Instant::now();
+    let ib = loop {
+        if let Some(w) = find_titled(&conn, root, "Infobox") {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(t.elapsed() < TIMEOUT, "keine Infobox\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let thumb = {
+        let c = testskin::px(0, 0, 220);
+        [c[0], c[1], c[2]]
+    };
+    let (bx, by, bw, bh) = testskin::INFOBOX_LYRICS_BAR;
+    // Oberkante des Schiebers in der Leiste
+    let thumb_top = || {
+        win_shot(&conn, ib, (bx + bw / 2, by, 1, bh))
+            .iter()
+            .position(|p| *p == thumb)
+            .map(|k| k as i32)
+    };
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("Leiste mit Schieber oben fehlt", &|| thumb_top() == Some(0));
+    let text_area = (4, by, bx - 4, bh);
+    let before = win_shot(&conn, ib, text_area);
+    // Rad über dem Text: der Text blättert, der Schieber rückt nach unten
+    let (ox, oy) = origin(&conn, ib, root);
+    let (wx, wy) = (ox + 40, oy + (by + bh / 2) as i16);
+    fake_wheel(&conn, root, wx, wy, true);
+    wait("Schieber folgt dem Rad nicht", &|| {
+        thumb_top().is_some_and(|y| y > 0)
+    });
+    let after = win_shot(&conn, ib, text_area);
+    assert_ne!(before, after, "Text unverändert");
+    // weiter bis zum Ende: Schieber unten in der Bahn (8 hoch)
+    for _ in 0..5 {
+        fake_wheel(&conn, root, wx, wy, true);
+    }
+    wait("Schieber nicht am Ende", &|| thumb_top() == Some(bh - 8));
+    // zurück nach oben
+    for _ in 0..5 {
+        fake_wheel(&conn, root, wx, wy, false);
+    }
+    wait("Schieber nicht wieder oben", &|| thumb_top() == Some(0));
+    assert_eq!(
+        win_shot(&conn, ib, text_area),
+        before,
+        "Text wieder am Anfang"
+    );
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}

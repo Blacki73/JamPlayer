@@ -69,6 +69,10 @@ const TECH_STEP: i32 = 17;
 const COVER: i32 = 104;
 const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
+/// Breite der Bildlaufleiste des Liedtexts (W4).
+const LYR_BAR_W: i32 = 8;
+/// Mindestlänge ihres Schiebers.
+const LYR_THUMB_MIN: i32 = 12;
 
 /// Registerkarte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,6 +261,11 @@ pub struct InfoPane {
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
     selecting: bool,
+    /// Schreibmarke und Textlänge, zu denen der Liedtext zuletzt der Schreibmarke gefolgt ist
+    /// (W4: Rad und Leiste blättern frei, bis sich die Schreibmarke bewegt)
+    lyrics_follow: (usize, usize),
+    /// Schieber des Liedtexts wird gezogen: Griffpunkt im Schieber (W4)
+    lyrics_drag: Option<i32>,
     pub clipboard: Clipboard,
     /// Farben (Skin oder Vorgabe)
     pub palette: Palette,
@@ -314,6 +323,8 @@ impl InfoPane {
             pos: None,
             generation: 0,
             selecting: false,
+            lyrics_follow: (usize::MAX, 0),
+            lyrics_drag: None,
             clipboard: Clipboard::default(),
         };
         p.load(index);
@@ -409,6 +420,40 @@ impl InfoPane {
             ),
             Focus::Lyrics => Rect::new(8, BODY_Y, w - 16, size.1 as i32 - FOOT_H - BODY_Y - 8),
         }
+    }
+
+    /// Liedtext (W4): (Zeilen, ganz sichtbare Zeilen, größter Bildlauf in Zeilen).
+    fn lyrics_metrics(&self, size: (u32, u32)) -> (i32, i32, i32) {
+        let r = Self::input_rect(Focus::Lyrics, size);
+        let visible = ((r.h - 2) / self.line_height()).max(1);
+        let lines = self.lyrics.lines().len() as i32;
+        (lines, visible, (lines - visible).max(0))
+    }
+
+    /// Bildlaufleiste des Liedtexts (W4), nur wenn er nicht passt: Bahn und Schieber (oben,
+    /// Länge). Länge Bahn · sichtbare / alle Zeilen, mindestens [`LYR_THUMB_MIN`].
+    fn lyrics_bar(&self, size: (u32, u32)) -> Option<(Rect, i32, i32)> {
+        let (lines, visible, max) = self.lyrics_metrics(size);
+        if max == 0 {
+            return None;
+        }
+        let r = Self::input_rect(Focus::Lyrics, size);
+        let track = Rect::new(r.right() - 1 - LYR_BAR_W, r.y + 1, LYR_BAR_W, r.h - 2);
+        let len = (track.h * visible / lines).clamp(LYR_THUMB_MIN.min(track.h), track.h);
+        let top = track.y + (track.h - len) * self.lyrics.scroll.clamp(0, max) / max;
+        Some((track, top, len))
+    }
+
+    /// Bildlauf des Liedtexts auf `line` (begrenzt); `true` bei Änderung.
+    fn lyrics_scroll_to(&mut self, line: i32, size: (u32, u32)) -> bool {
+        let (_, _, max) = self.lyrics_metrics(size);
+        let to = line.clamp(0, max);
+        if to == self.lyrics.scroll {
+            return false;
+        }
+        self.lyrics.scroll = to;
+        self.generation += 1;
+        true
     }
 
     fn path_buttons(size: (u32, u32)) -> [(Target, Rect); 4] {
@@ -870,14 +915,35 @@ impl InfoPane {
             Focus::Lyrics => {
                 let visible = (inner.h / lh).max(1);
                 let (line, _) = self.lyrics.line_col();
+                let (_, _, max) = self.lyrics_metrics(size);
+                // der Schreibmarke nur folgen, wenn sie sich bewegt hat (W4)
+                let follow = (self.lyrics.cursor, self.lyrics.text.len());
                 let t = &mut self.lyrics;
-                if (line as i32) < t.scroll {
-                    t.scroll = line as i32;
+                if follow != self.lyrics_follow {
+                    self.lyrics_follow = follow;
+                    if (line as i32) < t.scroll {
+                        t.scroll = line as i32;
+                    }
+                    if line as i32 >= t.scroll + visible {
+                        t.scroll = line as i32 - visible + 1;
+                    }
                 }
-                if line as i32 >= t.scroll + visible {
-                    t.scroll = line as i32 - visible + 1;
-                }
+                t.scroll = t.scroll.clamp(0, max);
                 let scroll = t.scroll;
+                // Bildlaufleiste rechts (W4)
+                let inner = match self.lyrics_bar(size) {
+                    Some((track, top, len)) => {
+                        s.fill_rect(track, Pargb::from_argb(c.bg), &r);
+                        s.fill_rect(
+                            Rect::new(track.x + 1, top, track.w - 2, len),
+                            Pargb::from_argb(c.dim),
+                            &r,
+                        );
+                        Rect::new(inner.x, inner.y, inner.w - LYR_BAR_W - 2, inner.h)
+                    }
+                    None => inner,
+                };
+                let t = &self.lyrics;
                 let lines: Vec<(usize, String)> = t
                     .lines()
                     .into_iter()
@@ -978,6 +1044,22 @@ impl InfoPane {
         }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => {
+                // Bildlaufleiste des Liedtexts (W4): Schieber ziehen, Bahn seitenweise
+                if let Some((track, top, len)) = self.lyrics_bar(size) {
+                    if self.tab == Tab::Lyrics && track.contains(x, y) {
+                        if (top..top + len).contains(&y) {
+                            self.lyrics_drag = Some(y - top);
+                            return Action::None;
+                        }
+                        let (_, visible, _) = self.lyrics_metrics(size);
+                        let to = self.lyrics.scroll + if y < top { -visible } else { visible };
+                        return if self.lyrics_scroll_to(to, size) {
+                            Action::Redraw
+                        } else {
+                            Action::None
+                        };
+                    }
+                }
                 let Some(t) = self.hit(x, y, size) else {
                     return Action::None;
                 };
@@ -1026,6 +1108,24 @@ impl InfoPane {
                 }
                 Action::None
             }
+            PointerEvent::Moved(_, y) if self.lyrics_drag.is_some() => {
+                let (Some(grab), Some((track, _, len))) = (self.lyrics_drag, self.lyrics_bar(size))
+                else {
+                    return Action::None;
+                };
+                let (_, _, max) = self.lyrics_metrics(size);
+                let free = track.h - len;
+                if free <= 0 {
+                    return Action::None;
+                }
+                let pos = (y - grab - track.y).clamp(0, free);
+                let line = (pos * max + free / 2) / free;
+                if self.lyrics_scroll_to(line, size) {
+                    Action::Redraw
+                } else {
+                    Action::None
+                }
+            }
             PointerEvent::Moved(x, y) if self.selecting => {
                 let Some(f) = self.focus else {
                     return Action::None;
@@ -1041,14 +1141,17 @@ impl InfoPane {
             }
             PointerEvent::Released(..) | PointerEvent::Left | PointerEvent::Cancel => {
                 self.selecting = false;
+                self.lyrics_drag = None;
                 Action::None
             }
             PointerEvent::Wheel(_, _, notches) if self.tab == Tab::Lyrics => {
-                let n = self.lyrics.lines().len() as i32;
-                self.lyrics.scroll =
-                    (self.lyrics.scroll - notches.round() as i32 * 3).clamp(0, (n - 1).max(0));
-                self.generation += 1;
-                Action::Redraw
+                // drei Zeilen je Raste, höchstens bis die letzte Zeile unten steht (W4)
+                let to = self.lyrics.scroll - notches.round() as i32 * 3;
+                if self.lyrics_scroll_to(to, size) {
+                    Action::Redraw
+                } else {
+                    Action::None
+                }
             }
             _ => Action::None,
         }
@@ -1106,6 +1209,10 @@ impl InfoPane {
             return Action::None;
         };
         let multi = f == Focus::Lyrics;
+        if multi {
+            // nach einer Taste wieder der Schreibmarke folgen (W4)
+            self.lyrics_follow = (usize::MAX, 0);
+        }
         let before = self.current();
         match k {
             Key::Left => self.edit(f).left(m.shift),
@@ -1114,6 +1221,20 @@ impl InfoPane {
             Key::End => self.edit(f).end(m.shift),
             Key::Up if multi => self.edit(f).up(m.shift),
             Key::Down if multi => self.edit(f).down(m.shift),
+            // Bild ↑/↓ im Liedtext: Schreibmarke und Bildlauf eine Seite (W4)
+            Key::PageUp | Key::PageDown if multi => {
+                let (_, page, _) = self.lyrics_metrics(INFO_SIZE);
+                let down = k == Key::PageDown;
+                for _ in 0..page {
+                    if down {
+                        self.edit(f).down(m.shift);
+                    } else {
+                        self.edit(f).up(m.shift);
+                    }
+                }
+                let to = self.lyrics.scroll + if down { page } else { -page };
+                self.lyrics_scroll_to(to, INFO_SIZE);
+            }
             Key::Up => self.move_focus(true),
             Key::Down => self.move_focus(false),
             Key::Enter if multi && writable => self.edit(f).insert("\n"),
@@ -1261,6 +1382,83 @@ mod tests {
         v.extend_from_slice(&data_len.to_le_bytes());
         v.resize(v.len() + data_len as usize, 0);
         std::fs::write(path, v).unwrap();
+    }
+
+    /// W4: Karte „Liedtext“ mit langem Text: Rad drei Zeilen (bleibt beim Zeichnen stehen),
+    /// Leiste rechts mit Schieber, Bahn seitenweise, Ziehen, Bild ↓.
+    #[test]
+    fn lyrics_scroll_and_bar() {
+        let d = std::env::temp_dir().join(format!("jam-infowin-lyr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.wav");
+        wav(&a);
+        let mut p = InfoPane::open(look(), vec![a], 0);
+        let text: Vec<String> = (1..=60).map(|k| format!("Zeile {k}")).collect();
+        p.lyrics = TextEdit::new(&text.join("\n"), true);
+        let m = KeyModifiers::default();
+        let tab = InfoPane::tab_rect(Tab::Lyrics, INFO_SIZE);
+        p.pointer(
+            PointerEvent::Pressed(tab.x + 2, tab.y + 2, PointerButton::Left),
+            m,
+            INFO_SIZE,
+        );
+        assert_eq!(p.focus, Some(Focus::Lyrics));
+        let (lines, visible, max) = p.lyrics_metrics(INFO_SIZE);
+        assert_eq!((lines, max), (60, 60 - visible));
+        p.lyrics.move_to(0, false);
+        let s = p.render(INFO_SIZE).unwrap();
+        let (track, top, len) = p.lyrics_bar(INFO_SIZE).expect("Leiste");
+        assert_eq!(top, track.y);
+        assert_eq!(len, (track.h * visible / 60).max(LYR_THUMB_MIN));
+        let dim = Pargb::from_argb(p.palette.dim);
+        let thumb_px = |s: &Surface, y: i32| s.pixel(track.x + 4, y) == Some(dim.0);
+        assert!(thumb_px(&s, top + 1));
+        // Rad: drei Zeilen; Zeichnen springt nicht zur Schreibmarke zurück
+        let r = InfoPane::input_rect(Focus::Lyrics, INFO_SIZE);
+        let wheel = PointerEvent::Wheel(r.x + 20, r.y + 20, -1.0);
+        assert_eq!(p.pointer(wheel, m, INFO_SIZE), Action::Redraw);
+        assert_eq!(p.lyrics.scroll, 3);
+        let s = p.render(INFO_SIZE).unwrap();
+        assert_eq!(p.lyrics.scroll, 3);
+        let (_, top, _) = p.lyrics_bar(INFO_SIZE).unwrap();
+        assert_eq!(top, track.y + (track.h - len) * 3 / max);
+        assert!(thumb_px(&s, top + 1));
+        // Bahn unter dem Schieber: eine Seite
+        p.pointer(
+            PointerEvent::Pressed(track.x + 4, track.bottom() - 2, PointerButton::Left),
+            m,
+            INFO_SIZE,
+        );
+        assert_eq!(p.lyrics.scroll, 3 + visible);
+        // Ziehen bis ans Ende
+        let (_, top, _) = p.lyrics_bar(INFO_SIZE).unwrap();
+        p.pointer(
+            PointerEvent::Pressed(track.x + 4, top + 2, PointerButton::Left),
+            m,
+            INFO_SIZE,
+        );
+        p.pointer(PointerEvent::Moved(track.x + 4, 2000), m, INFO_SIZE);
+        assert_eq!(p.lyrics.scroll, max);
+        p.pointer(
+            PointerEvent::Released(0, 0, PointerButton::Left),
+            m,
+            INFO_SIZE,
+        );
+        p.pointer(PointerEvent::Moved(track.x + 4, 0), m, INFO_SIZE);
+        assert_eq!(p.lyrics.scroll, max);
+        // Rad über das Ende hinaus: nichts
+        assert_eq!(p.pointer(wheel, m, INFO_SIZE), Action::None);
+        // Bild ↓ von oben: Schreibmarke und Bildlauf eine Seite
+        p.lyrics.move_to(0, false);
+        p.key(Some(Key::Home), None, m);
+        p.render(INFO_SIZE);
+        assert_eq!(p.lyrics.scroll, 0);
+        p.key(Some(Key::PageDown), None, m);
+        p.render(INFO_SIZE);
+        assert_eq!(p.lyrics.line_col().0 as i32, visible);
+        assert_eq!(p.lyrics.scroll, visible);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

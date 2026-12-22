@@ -4355,3 +4355,27 @@ Tests (neu): jam-render scale (fit_keeps_aspect_and_centers, solid_color_stays_s
 Rückfragen: 225–227.
 
 2026-12-22 Spec-Team: W3 zusammengeführt (e4f76a6), Antworten 225–227; make ci grün (720 Tests).
+
+2026-12-22 Implementierungs-Team: W4 „Bildlauf in Textbereichen“ (Branch t05-w4 ab d435eb6)
+Quellen: skin-list-controls.md §3.7, skin-layout.md §7.13, Antworten 212, 227; fehlende Regeln
+  als Vorschlag (Rückfragen 228–231).
+- jam-skin-engine: form/scroll.rs (neu): LayoutScrollView mit senkrechtem Bildlauf (Versatz je
+  Ansicht, neuer Text → oben; Texte auf ihre Zeilen gestreckt; Inhalt um den Versatz
+  verschoben und auf die Ansicht beschnitten); ScrollBarVert/ScrollBarHorz hierher; Leisten
+  allgemein für Playlist und Ansicht (ScrollTarget, ScrollGeometry, thumb_of): Pfeile eine
+  Zeile, Bahn seitenweise (Ansicht), Ziehen mit Griffpunkt; Mausrad 3 Zeilen über Ansicht und
+  Leiste; Tastaturfokus nach Klick (↑/↓, Bild ↑/↓, Pos1/Ende; has_scroll_focus,
+  clear_scroll_focus); mehrzeiliger Text in einer Ansicht je Zeile gesetzt (text_layouts,
+  BUG-019); Form::library_rating_at für die Bewertungsspalten der Tabelle.
+- jamplayer: Infobox nimmt Tasten, solange ihr Liedtext den Fokus hat (forms_wants_keys,
+  forms_key; Fokusverlust gibt ihn ab); Dateiinfo „Liedtext“ mit Leiste, Rad, Bahn, Ziehen,
+  Bild ↑/↓, Schreibmarke folgt nur bei Bewegung (BUG-019); Bibliothekstabelle: Klick auf einen
+  Stern in Rating/User Rating bewertet die Zeile (Antwort 227).
+- Zeitgestempelte Liedtexte (LRC/SYLT) nicht umgesetzt (Rückfrage 230).
+- PLAN Stand 0.5.0, CHANGELOG, BUGS (BUG-019).
+Angepasste Tests: keine (Playlist-Leiste unverändert; scrollbar_input, scrollview_v5 grün).
+Tests (neu): jam-skin-engine tests/scrollview_w4.rs (position_and_page_size,
+  wheel_scrolls_three_lines, arrows_and_track, drag_thumb, keys_with_focus,
+  new_text_starts_at_top); jamplayer formwins infobox_lyrics_scroll, infowin
+  lyrics_scroll_and_bar, mlwin rating_click_in_table; GUI (Xvfb) infobox_lyrics_wheel_scrolls.
+Rückfragen: 228–231.

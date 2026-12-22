@@ -822,6 +822,28 @@ impl FormWindow {
         if let Some(p) = self.forms.library.as_mut() {
             p.form.set_search_focus(false);
         }
+        // Stern in „Rating“/„User Rating“ (W4, Antwort 227): Zeile wählen und bewerten wie das
+        // Element `Rating` (Klick auf den Stern der aktuellen Bewertung setzt 0)
+        if let (LibraryHit::Row(k), PointerButton::Left) = (hit, b) {
+            let star = self
+                .forms
+                .library
+                .as_ref()
+                .and_then(|p| p.form.library_rating_at(x, y))
+                .filter(|&(row, _)| row == k)
+                .map(|(_, s)| s);
+            let path = self.forms.ml.paths.get(k).cloned();
+            if let (Some(star), Some(path)) = (star, path) {
+                self.forms.ml.select_only(k);
+                let current = self.library_rating(&path).unwrap_or(0);
+                let new = if star == current { 0 } else { star };
+                self.rate_paths(&[path], new);
+                return Reaction {
+                    redraw: self.ml_redraw(),
+                    ..Reaction::default()
+                };
+            }
+        }
         let ml = &mut self.forms.ml;
         match (hit, b) {
             (LibraryHit::TreeAll, PointerButton::Left) => {
@@ -1727,6 +1749,60 @@ mod tests {
         assert_eq!(
             paths(win),
             [files[1].clone(), files[0].clone(), files[2].clone()]
+        );
+    }
+
+    /// W4 (Antwort 227): Klick auf einen Stern in „Rating“ bzw. „User Rating“ wählt die Zeile
+    /// und setzt die Bewertung; Klick auf den Stern der aktuellen Bewertung setzt 0.
+    #[test]
+    fn rating_click_in_table() {
+        let mut fx = fixture("rateclick", &[("A", "X", "Eins"), ("B", "Y", "Zwei")]);
+        let files = fx.files.clone();
+        let lib = fx.lib.clone();
+        let win = &mut fx.win;
+        // so weit nach rechts, dass „Rating“ (nach neun Spalten zu je 100) vorn steht
+        let max = win.ml_form().unwrap().library_metrics().max_hscroll;
+        win.forms.ml.view.hscroll = max.min(900);
+        rerender(win);
+        let row1 = point_of(win.ml_form().unwrap(), LibraryHit::Row(1));
+        let r = win.ml_form().unwrap().library_rect(true).unwrap();
+        // je Stern 1…5 der beiden Spalten die erste x-Lage
+        let stars: Vec<(i32, u8)> = {
+            let f = win.ml_form().unwrap();
+            let mut v: Vec<(i32, u8)> = Vec::new();
+            for x in r.x..r.right() {
+                if let Some((row, s)) = f.library_rating_at(x, row1.1) {
+                    assert_eq!(row, 1);
+                    if v.last().is_none_or(|l| l.1 != s) {
+                        v.push((x, s));
+                    }
+                }
+            }
+            v
+        };
+        let seq: Vec<u8> = stars.iter().map(|s| s.1).collect();
+        assert_eq!(
+            seq,
+            [1, 2, 3, 4, 5, 1, 2, 3, 4, 5],
+            "Rating und User Rating {stars:?} {r:?}"
+        );
+        let last = r.right() - 10;
+        assert_eq!(win.ml_form().unwrap().library_rating_at(last, row1.1), None);
+        // Stern 3 in „Rating“
+        click(win, (stars[2].0 + 1, row1.1));
+        assert_eq!(lib.rating(&files[1]), Some(3));
+        assert!(win.ml().view.is_selected(1) && !win.ml().view.is_selected(0));
+        rerender(win);
+        assert_eq!(win.ml().view.rows[1][9], "★★★☆☆");
+        // Stern 5 in „User Rating“, dann nochmals: 0
+        click(win, (stars[9].0 + 1, row1.1));
+        assert_eq!(lib.rating(&files[1]), Some(5));
+        click(win, (stars[9].0 + 1, row1.1));
+        assert_eq!(lib.rating(&files[1]).unwrap_or(0), 0);
+        assert_eq!(
+            lib.rating(&files[0]).unwrap_or(0),
+            0,
+            "andere Zeile unverändert"
         );
     }
 

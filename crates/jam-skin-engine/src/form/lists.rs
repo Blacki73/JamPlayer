@@ -52,6 +52,8 @@ struct ListGeom {
     rect: Rect,
     /// Inhaltsbreite und größter waagerechter Bildlauf (Tabelle)
     max_hscroll: i32,
+    /// Linke Kante der ersten Spalte nach dem waagerechten Bildlauf (Tabelle, W4)
+    cols_x: i32,
 }
 
 /// Ein Zeichenschritt einer Liste; jeder mit eigenem Beschnitt.
@@ -290,6 +292,7 @@ impl Form {
         let rows_area;
         let mut cell_rect = Rect::new(0, 0, 0, 0);
         let mut max_hs = 0;
+        let mut cols_x = 0;
         if table {
             // Kopfzeile (§3.2)
             let head = self.limg(i, "ColumnHeader");
@@ -336,6 +339,7 @@ impl Form {
             // waagerechter Bildlauf (W2): Spalten und Kopf um `hs` nach links
             max_hs = (total - content.w).max(0);
             let hs = lib.map_or(0, |l| l.hscroll.clamp(0, max_hs));
+            cols_x = content.x - hs;
             self.rows(&mut ops, i, rows_area, rh, grid.filter(|_| hgrid));
             if let Some(l) = lib {
                 let pitch = rh + i32::from(grid.is_some() && hgrid);
@@ -536,6 +540,7 @@ impl Form {
             cell: cell_rect,
             rect: r,
             max_hscroll: max_hs,
+            cols_x,
         };
         (ops, Some(geom))
     }
@@ -701,6 +706,40 @@ impl Form {
             });
         }
         self.docked.iter().find_map(|d| d.form.library_hit(x, y))
+    }
+
+    /// Stern unter (`x`, `y`) in den Spalten „Rating“/„User Rating“ der Tabelle (W4, nach
+    /// Antwort 227): (Zeile, Stern 1…5). Die Sterne stehen ab `RowContentOffsets` links, je
+    /// Stern die Breite von „★“ in der Zeilenschrift; ein leeres Feld (Bewertung 0) nimmt die
+    /// Klicks an denselben Stellen an.
+    pub fn library_rating_at(&self, x: i32, y: i32) -> Option<(usize, u8)> {
+        use crate::library::LibraryHit;
+        let LibraryHit::Row(row) = self.library_hit(x, y)? else {
+            return None;
+        };
+        self.ml_lists()
+            .filter(|&k| self.nodes[k].rect.contains(x, y))
+            .find_map(|k| {
+                let g = self.list_ops_geom(k).1.filter(|g| g.table)?;
+                let (style, [ol, ..]) = self.ml_row_style(k);
+                let star_w = text::measure(&self.fonts, &style, "\u{2605}")
+                    .filter(|&w| w > 0)
+                    .unwrap_or(10);
+                let mut cx = g.cols_x;
+                for (name, w, _) in ML_COLUMNS {
+                    if (cx..cx + w).contains(&x) && (name == "Rating" || name == "User Rating") {
+                        let k = (x - cx - ol).div_euclid(star_w);
+                        return (0..5).contains(&k).then_some((row, k as u8 + 1));
+                    }
+                    cx += w;
+                }
+                None
+            })
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.library_rating_at(x, y))
+            })
     }
 
     /// Maße der Bibliothekslisten (W2): ganz sichtbare Zeilen, größter waagerechter Bildlauf.
