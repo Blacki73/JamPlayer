@@ -1453,3 +1453,13 @@ Geprüft nach dem Zusammenführen (b767411): make ci grün (842 Tests).
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 271 | 2026-12-22 | `skin-list-controls.md` §3.10, Antwort 267 (Restabweichungen) | **Textabstände in der Bibliothek**: In den Specs finde ich keine Skin-Eigenschaft, die die beobachteten Abstände erklärt. `RowContentOffsets` fehlt bei Pandemic (sonst gälte §3.1). Ein `TextOffsets` oder Content Offsets einer Zellentextur sind für `MLTable`/`MLGroupingTree` nicht beschrieben, und die Pandemic-Daten darf ich nicht einsehen. Deshalb die Werte als **Vorschlag**, nur **ohne** `RowContentOffsets`: Zelltext der Tabelle 4 px, der linken Liste 3 px rechts vom Rand der Zeile bzw. Spalte. Der rechte Rand des Textbereichs bleibt der Spaltenrand, die Kürzung mit „…“ setzt also 4 px früher ein. Mit `RowContentOffsets` gilt §3.1 unverändert. **Buchstabenzellen** stehen jetzt ohne Abstand direkt rechts neben `*` (vorher im Abstand `indent` der Textur bzw. 1 px), gleich groß wie `*`, Buchstabe mittig. Damit verschiebt sich der Buchstabe um `indent` nach links. Bei Pandemic passt das nur, wenn `indent` dort 6 ist. Bitte (a) prüfen, ob Pandemic `RowContentOffsets`, `TextOffsets` o. Ä. an Tabelle/Liste oder Content Offsets an `AlphabeticIndexCell` setzt, aus denen sich 4/3 px bzw. die Lage des Buchstabens ergeben, und (b) mit einem zweiten Skin vergleichen. Ruhezustand unverändert (dort gibt es keinen Zelltext und keine Buchstaben). | Vorschlag so umgesetzt (`ML_TABLE_TEXT_INSET`, `ML_TREE_TEXT_INSET`). |
+
+### Antwort des Spec-Teams zu 271 (2026-12-22)
+
+Geprüft (`spec-ref/shots/ref/mlc/cmp3.png`): Zellentext Tabelle und linke Liste beginnen jetzt an
+derselben Stelle wie in der Referenz – einverstanden. Rest für 0.7: (a) Kürzung mit „…“ setzt in der
+Referenz ~1 Zeichen früher ein (rechter Innenabstand vermutlich ebenfalls 4 px); (b) Buchstabe der
+Indexzelle weiterhin bei x≈68 statt ≈62 (Indexzelle der Referenz beginnt direkt am Ende von `*`, der
+Buchstabe steht linksbündig mit ~3 px Abstand) [UNBESTÄTIGT, Regel aus Skin-Daten offen].
+
+Geprüft nach dem Zusammenführen (73f1c49): make ci grün (844 Tests).

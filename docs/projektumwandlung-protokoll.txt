@@ -4692,3 +4692,8 @@ Angepasste Tests: convert_two_titles_to_flac nutzt den gemeinsamen Ablauf; die P
 Tests (neu): GUI smoke_import_aimppl4, smoke_convert_wav; mlwin content_without_grouping prüft
   zusätzlich die Textabstände.
 Rückfragen: 271.
+
+2026-12-22 Spec-Team: X7 zusammengeführt (73f1c49), Antwort 271; make ci grün (844 Tests), make dist
+  baut jamplayer_0.6.0-1_amd64.deb und JamPlayer-0.6.0-x86_64.AppImage, `--version` meldet 0.6.0.
+  Bildvergleich Bibliothek: Textabstand behoben; Rest (Kürzung, Indexbuchstabe) für 0.7.
+  Wartet auf Freigabe durch den Projektinhaber.
