@@ -106,6 +106,14 @@ impl Form {
         Some(self.target_form(&forms)?.playlist_ui(k))
     }
 
+    /// Farbe `FontDisabled` der Gruppe `menu` (Schema), falls der Skin sie setzt (X3,
+    /// `skin-list-controls.md` §3.9).
+    pub fn scheme_disabled_color(&self) -> Option<u32> {
+        let list = self.menu_props.as_ref()?;
+        let p = props::find(list, "FontDisabled")?;
+        self.resources.resolve_list_font(p).color
+    }
+
     /// Hat der Skin eine Gruppe `menu`?
     pub fn has_menu_group(&self) -> bool {
         self.menu_props.is_some()

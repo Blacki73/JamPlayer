@@ -4527,3 +4527,31 @@ Rückfragen: 238–243.
 
 2026-12-22 Spec-Team: X2 zusammengeführt (331e72e), Antworten 238–243; make ci grün (769 Tests).
   Beobachtung nicht verfügbarer Playlist-Einträge in der Referenzumgebung → skin-list-controls.md §3.9.
+
+2026-12-22 Implementierungs-Team: X3 „Schlaftimer und Wecker, nicht verfügbare Einträge“ auf
+  t06-x3 (ab e7d9c4e). Grundlage: Auftrag X3, skin-list-controls.md §3.9, skin-data-providers.md
+  (prvScheduler, acOptionShutdown), ui-menus.md (Symbol „Scheduler“); Antworten 238–243.
+- §3.9: jam-skin-engine TrackData.missing, PlaylistData.missing_text; Zeile 1 Dateiname ohne
+  Endung, Zeile 2 „< nicht gefunden >“, keine Dauer, Farbe FontDisabled aus der Menügruppe des
+  Schemas (MenuSkin::scheme_disabled_color); Gruppensumme ohne diese Dauern. jam-session merkt
+  fehlende Dateien beim Abspielen (take_missing) und überspringt sie; App prüft beim Laden/Import.
+- Meldungsfenster msgwin.rs (Fensterschlüssel 12): Ja/Nein/OK, Tasten; Löschnachfrage der
+  Playlists dorthin (Antwort 240), alte Menü-Nachfrage entfernt.
+- Schlaftimer/Wecker: clock.rs (Uhr, JAMPLAYER_TEST_CLOCK_SPEED für Xvfb), sched.rs (Logik,
+  Ausklingen, Anstieg), schedwin.rs (Dialog, Schlüssel 13), schedctl.rs (Anbindung, Countdown
+  30 s vor Ruhezustand/Herunterfahren, Tooltip). jam-desktop power.rs: logind Suspend/PowerOff
+  (system bus); TrayState.extra als zweite Tooltip-Zeile. jam-session Settings.sleep/alarm
+  (Timer laufen nach Neustart nicht weiter, der Wecker schon). Neue direkte Abhängigkeit chrono
+  in jamplayer (schon im Workspace über jam-tags).
+Angepasste Tests: jamplayer plmanage rename_and_delete (Meldungsfenster statt Menü); GUI
+  playlist_manage_export_import (Knopf „Löschen“ im Fenster „Playlist löschen“); jam-desktop
+  tray menu_layout_and_labels (Feld extra); jam-skin-engine playlist_t4 two_groups (Default).
+Tests (neu): jam-skin-engine playlist_t4 missing_entry_shown_dimmed,
+  missing_entry_without_scheme_color; jam-session missing_entries_skipped_and_reported,
+  settings sleep_and_alarm; jam-desktop logind_suspend_and_power_off (Attrappe auf privatem
+  Bus), Tooltip-Zeile in tray_portal; jamplayer clock, sched (5), msgwin, schedwin (2),
+  schedctl sleep_after_one_minute_fades_and_stops, sleep_at_end_of_track,
+  sleep_quit_and_power, alarm_plays_playlist_with_ramp, alarm_plays_file,
+  dialog_saves_settings_and_restart, missing_entries_shown_and_skipped; GUI
+  sleep_timer_stops_playback (simulierte Uhr, Menü → Dialog → OK, Wiedergabe angehalten).
+Rückfragen: 244–251.

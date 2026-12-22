@@ -3560,27 +3560,21 @@ fn playlist_manage_export_import() {
     wait("Karte „Default“ nicht gewählt", &|| {
         tab(0) == Some(rgb(active))
     });
-    // Strg+W: Nachfrage an der Maus (letzte Lage im Hauptfenster), „Löschen“
+    // Strg+W: Nachfrage im Meldungsfenster „Playlist löschen“ (X3, Antwort 240), Knopf
+    // „Löschen“ (420×170, Knöpfe 110×24 rechts unten: der erste bei 180…290, 139…163)
     focus(win);
-    fake(&conn, root, "move", mx + 1, my);
-    fake(&conn, root, "move", mx, my);
-    std::thread::sleep(Duration::from_millis(200));
     fake_key(&conn, root, XK_CONTROL_L, true);
     tap(&conn, root, 0x77);
     fake_key(&conn, root, XK_CONTROL_L, false);
     wait("keine Nachfrage", &|| {
-        root_shot(&conn, root, (mx, my, 1, 1))[0] == border
+        find_titled(&conn, root, "Playlist löschen").is_some()
     });
-    let ask = vec![
-        jam_skin_engine::menu::MenuItem::new("plm.ask", "„Default“ mit 3 Einträgen löschen?")
-            .enabled(false),
-        jam_skin_engine::menu::MenuItem::new("plm.delete.yes:1", "Löschen"),
-        jam_skin_engine::menu::MenuItem::new("plm.no", "Abbrechen"),
-    ];
-    let (ix, iy) = menu_row(ask, mx, my, 1);
-    click(ix, iy);
+    std::thread::sleep(Duration::from_millis(300));
+    let ask = find_titled(&conn, root, "Playlist löschen").unwrap();
+    let (ax, ay) = origin(&conn, ask, root);
+    click(ax + 235, ay + 151);
     wait("Nachfrage bleibt offen", &|| {
-        root_shot(&conn, root, (mx, my, 1, 1))[0] != border
+        find_titled(&conn, root, "Playlist löschen").is_none()
     });
     // nur noch „rock“; „Importieren …“ legt die exportierte Liste als zweite an
     focus(win);
@@ -3622,5 +3616,148 @@ fn playlist_manage_export_import() {
     assert!(!json.contains("\"name\":\"Default\""), "{json}");
     assert_eq!(json.matches("Ä1.wav").count(), 1, "{json}");
     assert_eq!(json.matches(".wav").count(), 3, "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// X3: Schlaftimer unter Xvfb mit simulierter Uhr (`JAMPLAYER_TEST_CLOCK_SPEED=60`: eine
+/// Minute in einer Sekunde). Gespeicherte Einstellung „nach 1 Minute“; Hauptmenü
+/// „Schlaftimer …“, im Dialog „Schlaftimer“ › (an), OK. Der Timer hält die laufende Wiedergabe
+/// an (Protokoll mit `JAMPLAYER_DEBUG`); die gespeicherte Position bleibt danach stehen.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn sleep_timer_stops_playback() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-x3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=2)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let settings = jam_session::settings::Settings {
+        sleep: jam_session::settings::SleepSettings {
+            minutes: 1,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings
+        .save(&jam_session::settings::path_for(&session))
+        .unwrap();
+    let log = dir.join("stderr.txt");
+    let launched = Instant::now();
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_TEST_CLOCK_SPEED", "60")
+        .env("JAMPLAYER_DEBUG", "1")
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| {
+        find_titled(&conn, root, "JamPlayer").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let win = find_titled(&conn, root, "JamPlayer").unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", x, y);
+        std::thread::sleep(Duration::from_millis(150));
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let border = {
+        let c = testskin::MENU_BORDER1;
+        u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])
+    };
+    // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
+    click(wx + 70, wy + 41);
+    let (mx, my) = (wx + 60, wy + 48);
+    wait("kein Hauptmenü", &|| {
+        root_shot(&conn, root, (mx, my, 1, 1))[0] == border
+    });
+    // Zeilen bis „Schlaftimer …“ wie `menus.rs` (Über, Einstellungen, —, Dateien, Ordner, —)
+    use jam_skin_engine::menu::MenuItem;
+    let items = vec![
+        MenuItem::new("about", "Über JamPlayer"),
+        MenuItem::new("settings", "Einstellungen …").shortcut("Strg+P"),
+        MenuItem::separator(),
+        MenuItem::new("open.files", "Dateien öffnen …"),
+        MenuItem::new("open.folder", "Ordner öffnen …"),
+        MenuItem::separator(),
+        MenuItem::new("sched.sleep", "Schlaftimer …").glyph(2),
+        MenuItem::new("sched.alarm", "Wecker …"),
+        MenuItem::separator(),
+        MenuItem::new("quit", "Beenden"),
+    ];
+    let (ix, iy) = menu_row(items, mx, my, 6);
+    click(ix, iy);
+    wait("kein Dialog „Schlaftimer und Wecker“", &|| {
+        find_titled(&conn, root, "Schlaftimer und Wecker").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let dlg = find_titled(&conn, root, "Schlaftimer und Wecker").unwrap();
+    let (dx, dy) = origin(&conn, dlg, root);
+    // Zeile „Schlaftimer“ (y 70, Feld 190…484): › bei 473; „OK“ bei (336, 437)
+    click(dx + 473, dy + 81);
+    click(dx + 336, dy + 437);
+    wait("Dialog bleibt offen", &|| {
+        find_titled(&conn, root, "Schlaftimer und Wecker").is_none()
+    });
+    wait("Schlaftimer löst nicht aus", &|| {
+        stderr().contains("Schlaftimer ausgelöst: Wiedergabe anhalten")
+    });
+    let fired = launched.elapsed();
+    // danach läuft nichts mehr: die Position bleibt stehen
+    std::thread::sleep(Duration::from_secs(3));
+    // Beenden über den Knopf `Exit` (60, 10, 20, 20)
+    click(wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "{status:?}\n{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    let pos = st.position();
+    assert!(
+        pos < fired + Duration::from_millis(500),
+        "Position {pos:?} lief nach dem Anhalten ({fired:?}) weiter"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

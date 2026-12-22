@@ -139,7 +139,14 @@ jamplayer --help
   Playlist-Liste: Neue Playlist, Umbenennen …, Löschen (mit Nachfrage, wenn sie Einträge hat;
   die letzte Playlist wird geleert), Exportieren … (M3U8, M3U, XSPF, PLS), Importieren ….
   Registerkarten lassen sich per Ziehen umsortieren. Playlist-Dateien auf die Registerleiste
-  gezogen werden als neue Playlists geöffnet.
+  gezogen werden als neue Playlists geöffnet. Fehlende Dateien erscheinen gedämpft als
+  „< nicht gefunden >“ und werden beim Abspielen übersprungen.
+- **Schlaftimer und Wecker (0.6, in Arbeit):** Hauptmenü „Schlaftimer …“ bzw. „Wecker …“.
+  Schlaftimer nach N Minuten, zu einer Uhrzeit, am Ende des Titels oder der Playlist: anhalten
+  (wahlweise ausklingen lassen), JamPlayer beenden, Ruhezustand oder Herunterfahren (über
+  logind, 30 s Meldung mit Abbrechen); Restzeit im Tooltip des Infobereichs. Wecker startet
+  eine Playlist oder Datei zu einer Uhrzeit an gewählten Wochentagen mit ansteigender
+  Lautstärke, solange JamPlayer läuft.
 - **Einstellungen (0.4, in Arbeit):** Hauptmenü „Einstellungen …“ oder Strg+P. Seiten
   Wiedergabe (Ausgabegerät – gilt ab dem nächsten Start, `--device` hat Vorrang –,
   ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt), Oberfläche (Skin,

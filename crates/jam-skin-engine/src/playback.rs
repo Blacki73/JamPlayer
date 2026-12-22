@@ -71,6 +71,10 @@ pub struct TrackData {
     /// Bewertung 0–5 aus der Bibliothek (W1); `None` = nicht in der Bibliothek (angezeigt wie
     /// 0, W3).
     pub rating: Option<u8>,
+    /// Nicht verfügbar: die Datei fehlt (`skin-list-controls.md` §3.9, X3). Die Liste zeigt dann
+    /// den Dateinamen ohne Endung, keine Dauer und als Zeile 2 den Hinweis
+    /// [`PlaylistData::missing_text`], gedämpft.
+    pub missing: bool,
 }
 
 impl TrackData {
@@ -93,6 +97,7 @@ impl TrackData {
             file_size,
             index,
             rating: None,
+            missing: false,
         }
     }
 
@@ -184,6 +189,11 @@ pub struct PlaybackState {
     pub playlist_tabs: Vec<String>,
     /// siehe [`PlaybackState::playlist_tabs`]
     pub playlist_tab: usize,
+    /// Zeile 2 nicht verfügbarer Einträge (§3.9), siehe [`PlaylistData::missing_text`].
+    pub missing_text: String,
+    /// Zeitplaner (X3): laufende Aufgabe (Name, Restzeit in ms) für `prvScheduler` und
+    /// `acOptionShutdown.State`; `None` = aus (Ruhewerte).
+    pub scheduler: Option<(String, u64)>,
 }
 
 /// Cover für `CoverArtDisplay` (W3); gleich, wenn es dasselbe Bild ist.
@@ -214,12 +224,31 @@ pub struct PlaylistData {
     pub entries: Vec<TrackData>,
     /// Aktueller Titel (Index in `entries`).
     pub current: Option<usize>,
+    /// Zeile 2 nicht verfügbarer Einträge (§3.9; JamPlayer übersetzt); leer =
+    /// [`MISSING_TEXT`].
+    pub missing_text: String,
 }
 
+/// Zeile 2 eines nicht verfügbaren Eintrags ohne Übersetzung (`skin-list-controls.md` §3.9).
+pub const MISSING_TEXT: &str = "< not found >";
+
 impl PlaylistData {
-    /// Gesamtdauer in Millisekunden.
+    /// Gesamtdauer in Millisekunden (nicht verfügbare Einträge tragen nichts bei, §3.9).
     pub fn total_ms(&self) -> u64 {
-        self.entries.iter().map(|t| t.duration_ms).sum()
+        self.entries
+            .iter()
+            .filter(|t| !t.missing)
+            .map(|t| t.duration_ms)
+            .sum()
+    }
+
+    /// Text der Zeile 2 nicht verfügbarer Einträge.
+    pub fn missing_line(&self) -> &str {
+        if self.missing_text.is_empty() {
+            MISSING_TEXT
+        } else {
+            &self.missing_text
+        }
     }
 
     /// Gesamtgröße in Bytes.
@@ -287,6 +316,8 @@ impl Default for PlaybackState {
             qfi_cover: None,
             playlist_tabs: Vec::new(),
             playlist_tab: 0,
+            missing_text: String::new(),
+            scheduler: None,
         }
     }
 }
@@ -362,6 +393,7 @@ impl PlaybackState {
         let pl = PlaylistData {
             entries: self.playlist.clone(),
             current: self.playlist_current,
+            missing_text: self.missing_text.clone(),
         };
         r.set_display(
             "Playlist",
@@ -429,6 +461,27 @@ impl PlaybackState {
             "Action",
             ((self.balance + 1.0) / 2.0).clamp(0.0, 1.0),
         );
+        // Zeitplaner (X3, Katalog `prvScheduler`, `acOptionShutdown`): aktive Aufgabe mit
+        // Restzeit; `Flashing` wechselt jede Sekunde [UNBESTÄTIGT: Takt]
+        if let Some((task, ms)) = &self.scheduler {
+            let t = TextValue::Time {
+                ms: ms / 1000 * 1000,
+                days: false,
+            };
+            r.set_builtin("prvScheduler", "State", ExprValue::Int(1));
+            r.set_builtin("acOptionShutdown", "State", ExprValue::Int(1));
+            r.set_display("prvScheduler", "Time", t.clone());
+            r.set_display("prvSleepTime", "Time", t.clone());
+            r.set_display("prvScheduler", "Task", TextValue::Text(task.clone()));
+            r.set_display(
+                "prvScheduler",
+                "DisplayValue",
+                TextValue::Text(format!("{task} {}", t.display())),
+            );
+            let blink = i64::from((ms / 1000) % 2 == 1);
+            r.set_builtin("prvScheduler", "Flashing", ExprValue::Int(blink));
+            r.set_builtin("prvSleepTime", "Flashing", ExprValue::Int(blink));
+        }
         if self.equalizer_window {
             r.set_named_form_pin("EqualizerFrame", "Visible", ExprValue::Int(1));
         }
