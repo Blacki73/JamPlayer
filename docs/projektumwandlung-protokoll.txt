@@ -3832,3 +3832,39 @@ Rückfragen: 180. make ci grün (590 Tests).
 
 2026-12-21 Spec-Team: ui-window.md v0.2 (Ablösen, Einrasten ~8 px an sichtbaren Rändern,
   gemeinsames Verschieben) aus Beobachtung Pandemic unter openbox.
+
+2026-12-22 Implementierungs-Team: U6 „Fenster“ (Branch t03-u6 ab 2f41291)
+Grundlage: docs/spec/ui-window.md v0.2 (§1 Größe ändern, §2 Verschieben, §3 Andocken,
+Testfälle 1–4), skin-layout.md §2 (AllowResizeBy…, SizeMinimal/SizeMaximal).
+Render (jam-render):
+  - dock.rs (neu, ohne Fenster testbar): Insets/visible_insets (Alpha ≥ 128, Rückfrage 181),
+    edge_hit (Griffzone Rand … Rand + 4; unten/links/rechts/Ecken nach erlaubter Richtung,
+    sonst und oben verschieben; Rückfrage 182), resized (Grenzen, links bleibt der rechte
+    Rand), snap_delta (Schwelle 8, Kante an Kante, Bildschirmrand), attached/group.
+  - window.rs: Druck mit links fragt WindowContent::edge_hit; Größe ändern selbst (X11 ohne
+    _NET_WM_MOVERESIZE der Fensterverwaltung) bzw. drag_resize_window; Mauszeiger mit
+    Größenpfeilen; Verschieben (X11) mit Einrasten an anderen eigenen Fenstern und am
+    Bildschirm, das Hauptfenster nimmt eingerastete Fenster mit (Rückfrage 184); weitere
+    Fenster mit Mindest-/Höchstgröße und Resized; Reaction::drag_extra (neues Fenster folgt
+    der Maus); PopupEnv::positions; WindowContent::visible_insets/moved/initial_position.
+Engine: Form::undocked_form(_mut), Form::docked_form_rect.
+Sitzung: SessionState.windows (WindowLayout: main, playlist_detached, playlist, equalizer;
+  WindowGeom), fehlt in alten Dateien (Rückfrage 186).
+JamPlayer:
+  - winlayout.rs (neu): ablösbares Formular (erstes im Dock-Bereich), Ablösen durch Ziehen an
+    freier Fläche (nur mit steuerbaren Lagen) bzw. über das Hauptmenü „Playlist abdocken/
+    andocken“; Schließen durch die Fensterverwaltung dockt wieder an (Rückfrage 183);
+    Tasten und Kontextmenü an die abgelöste Playlist; Griffzonen je Fenster; Speichern und
+    Wiederherstellen (skinwin::Windows statt bool in skinwin::run).
+  - Wayland: kein Ablösen durch Ziehen, kein Einrasten (Rückfrage 185).
+  - testskin: skin_window/acs5_window (Breite fest, Dock-Bereich ohne Mindesthöhe, Playlist
+    120×60).
+Angepasste Tests: Testumgebungen ENV in skinwin/eqwin mit positions = false (bisheriges
+  Verhalten). skinwin::run hat statt `eq_window: bool` den Parameter `Windows`.
+Tests (+9): jam-render dock (5: Testfälle 1–4, Rand aus Alpha), jam-session
+  window_layout_roundtrip, jamplayer winlayout (3: Griffzonen, Ablösen/Andocken/Speichern/
+  Wiederherstellen, ohne steuerbare Lagen kein Ablösen), gui.rs window_resize_detach_snap_
+  restore (Xvfb: Höhe +20 am unteren Rand, rechter Rand verschiebt, Ablösen per Ziehen,
+  Einrasten 5 px unter dem Hauptfenster, gemeinsames Verschieben, Neustart stellt Lagen,
+  Größen und Ablösung wieder her).
+Rückfragen: 181–186.

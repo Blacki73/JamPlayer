@@ -922,6 +922,34 @@ impl Form {
         self.undocked.iter().map(|d| d.form.name()).collect()
     }
 
+    /// Abgedocktes Formular `form` (eigenes Fenster, U6).
+    pub fn undocked_form(&self, form: &str) -> Option<&Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.undocked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(form))
+            .map(|d| &*d.form)
+    }
+
+    /// Wie [`Form::undocked_form`], veränderbar.
+    pub fn undocked_form_mut(&mut self, form: &str) -> Option<&mut Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.undocked
+            .iter_mut()
+            .find(|d| stem(&d.form.name) == stem(form))
+            .map(|d| &mut *d.form)
+    }
+
+    /// Rechteck des Dock-Bereichs, in dem das Formular `form` eingebettet ist (letztes Layout,
+    /// U6).
+    pub fn docked_form_rect(&self, form: &str) -> Option<Rect> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(form))
+            .map(|d| self.nodes[d.node].rect)
+    }
+
     /// Bindings und Layout neu berechnen (nach Änderungen durch Skripte oder Ereignisse), mit
     /// dem Wurzel-Rechteck des letzten Layouts; ohne Layout nur die Bindings.
     fn relayout(&mut self) {

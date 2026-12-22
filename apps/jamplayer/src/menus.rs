@@ -101,7 +101,7 @@ impl FormWindow {
 
     /// Kontextmenü der Playlist.
     pub fn playlist_menu(&self) -> Vec<MenuItem> {
-        let ui = self.form.key_playlist_ui().unwrap_or_default();
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
         let focus = ui.focused_item().filter(|&k| k < self.shown_len());
         let any = self.shown_len() > 0;
         let selected = !ui.selected_items().is_empty();
@@ -181,6 +181,14 @@ impl FormWindow {
                 "Equalizer-Einstellungen",
                 self.eq_menu(),
             ));
+        }
+        // Ablösen/Andocken (U6, Rückfrage 183)
+        if self.has_detachable() {
+            v.push(if self.playlist_detached() {
+                MenuItem::new("pl.dock", "Playlist andocken")
+            } else {
+                MenuItem::new("pl.detach", "Playlist abdocken")
+            });
         }
         v.push(MenuItem::separator());
         v.push(MenuItem::new("quit", "Beenden"));
@@ -293,6 +301,8 @@ impl FormWindow {
                 r.redraw = self.edit_playlist(id);
             }
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
+            "pl.detach" => return self.detach_playlist(false),
+            "pl.dock" => return self.dock_playlist(),
             _ => {
                 if let Some(p) = id.strip_prefix("skin:") {
                     return self.switch_skin(Path::new(p));
@@ -307,7 +317,7 @@ impl FormWindow {
 
     /// Taste an die Playlist (wie Eingabe/Entf).
     fn list_key(&mut self, k: ListKey) -> Reaction {
-        let resp = self.form.key_down(k);
+        let resp = self.list_form_mut().key_down(k);
         let mut r = Reaction {
             redraw: resp.redraw,
             ..Reaction::default()
@@ -400,7 +410,7 @@ impl FormWindow {
 
     /// Ordner des fokussierten Eintrags im Dateimanager öffnen (`xdg-open`).
     fn locate(&self) {
-        let ui = self.form.key_playlist_ui().unwrap_or_default();
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
         let Some(path) = ui.focused_item().and_then(|k| self.entry_path(k)) else {
             return;
         };

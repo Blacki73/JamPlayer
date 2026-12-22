@@ -38,6 +38,15 @@
 //!   durchsichtige Fenster. Die Wunschlage gilt nur beim Öffnen (unter Wayland bestimmt sie die
 //!   Fensterverwaltung); danach verschiebt der Benutzer sie wie das Hauptfenster. Ihr Bild
 //!   wird neu gezeichnet, wenn sich der Bildzähler ändert.
+//! - Fenster (U6, `ui-window.md` v0.2): Ein Druck mit der linken Taste fragt zuerst
+//!   [`WindowContent::edge_hit`]: Griffzone → Größe ändern, Rand ohne erlaubte Richtung →
+//!   verschieben. Größe ändern unter X11 selbst (Zeiger über die eigene X-Verbindung, Grenzen
+//!   des Inhalts), wenn die Fensterverwaltung `_NET_WM_MOVERESIZE` nicht anbietet, sonst und
+//!   unter Wayland mit `drag_resize_window`. Mauszeiger mit Größenpfeilen über der Griffzone.
+//!   Beim Verschieben (X11) rastet das Fenster an den sichtbaren Rändern der anderen eigenen
+//!   Fenster und am Bildschirmrand ein ([`crate::dock`]); das Hauptfenster nimmt die an ihm
+//!   eingerasteten Fenster mit. Unter Wayland sind Fensterlagen nicht steuerbar
+//!   ([`PopupEnv::positions`] = false): kein Einrasten, kein Mitnehmen.
 
 use std::collections::HashSet;
 use std::num::NonZeroU32;
@@ -48,9 +57,10 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Window, WindowId, WindowLevel};
+use winit::window::{CursorIcon, ResizeDirection, Window, WindowId, WindowLevel};
 
-use crate::Surface;
+use crate::dock::{self, Edge, EdgeHit, Insets};
+use crate::{Rect, Surface};
 
 /// Maustaste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +157,9 @@ pub struct Reaction {
     /// Neue Fenstergröße; Titel, Mindest- und Höchstgröße werden neu vom Inhalt übernommen
     /// (Skinwechsel, U3).
     pub resize: Option<(u32, u32)>,
+    /// Das weitere Fenster mit diesem Schlüssel (nach dem Öffnen) mit der Maus verschieben,
+    /// solange die Taste gedrückt bleibt (Ablösen, U6).
+    pub drag_extra: Option<u64>,
 }
 
 /// Ein Menüfenster (U3): Lage (Bildschirm), Größe und ein Zähler, der sich bei jeder Änderung
@@ -169,6 +182,8 @@ pub struct PopupEnv {
     pub origin: (i32, i32),
     /// Bildschirm
     pub screen: (i32, i32, u32, u32),
+    /// Fensterlagen abfragbar und setzbar (X11; unter Wayland nicht, U6)
+    pub positions: bool,
 }
 
 /// Ein weiteres eigenes Fenster (U5).
@@ -184,6 +199,10 @@ pub struct ExtraSpec {
     pub pos: Option<(i32, i32)>,
     /// Bildzähler
     pub generation: u64,
+    /// Mindestgröße (U6)
+    pub min_size: (u32, u32),
+    /// Höchstgröße je Seite (U6); gleich der Mindestgröße = fest
+    pub max_size: (Option<u32>, Option<u32>),
 }
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
@@ -270,6 +289,50 @@ pub trait WindowContent {
     /// Lage (Inhalt oben links, Bildschirm) des weiteren Fensters `key` (nach dem Öffnen und
     /// Verschieben, soweit abfragbar).
     fn extra_moved(&mut self, _key: u64, _pos: (i32, i32)) {}
+    /// Griffzone bei (`x`, `y`) des Hauptfensters (`None`) bzw. des weiteren Fensters `key`
+    /// (U6); `None` = Ereignis an den Inhalt.
+    fn edge_hit(&self, _key: Option<u64>, _x: i32, _y: i32) -> Option<EdgeHit> {
+        None
+    }
+    /// Durchsichtiger Rand des Haupt- bzw. weiteren Fensters (Einrasten, U6).
+    fn visible_insets(&self, _key: Option<u64>) -> Insets {
+        Insets::default()
+    }
+    /// Lage des Hauptfensters (nach dem Öffnen und Verschieben, soweit abfragbar; U6).
+    fn moved(&mut self, _pos: (i32, i32)) {}
+    /// Wunschlage des Hauptfensters beim Öffnen (U6; unter Wayland ohne Wirkung).
+    fn initial_position(&self) -> Option<(i32, i32)> {
+        None
+    }
+}
+
+/// Mauszeiger über einer Griffzone.
+fn cursor_for(hit: Option<EdgeHit>) -> CursorIcon {
+    match hit {
+        Some(EdgeHit::Resize(Edge::South)) => CursorIcon::SResize,
+        Some(EdgeHit::Resize(Edge::East)) => CursorIcon::EResize,
+        Some(EdgeHit::Resize(Edge::West)) => CursorIcon::WResize,
+        Some(EdgeHit::Resize(Edge::SouthEast)) => CursorIcon::SeResize,
+        Some(EdgeHit::Resize(Edge::SouthWest)) => CursorIcon::SwResize,
+        _ => CursorIcon::Default,
+    }
+}
+
+fn resize_direction(e: Edge) -> ResizeDirection {
+    match e {
+        Edge::South => ResizeDirection::South,
+        Edge::East => ResizeDirection::East,
+        Edge::West => ResizeDirection::West,
+        Edge::SouthEast => ResizeDirection::SouthEast,
+        Edge::SouthWest => ResizeDirection::SouthWest,
+    }
+}
+
+/// Bildschirm, auf dem das Fenster liegt.
+fn screen_of(w: &Window) -> Option<Rect> {
+    let m = w.current_monitor()?;
+    let (p, s) = (m.position(), m.size());
+    Some(Rect::new(p.x, p.y, s.width as i32, s.height as i32))
 }
 
 /// Taste aus winit (nur die für U2 benutzten).
@@ -412,6 +475,8 @@ const FOCUS_GRACE: Duration = Duration::from_millis(200);
 struct RootPointer {
     conn: x11rb::rust_connection::RustConnection,
     root: u32,
+    /// Die Fensterverwaltung bietet `_NET_WM_MOVERESIZE` an (Größe ändern über sie, U6).
+    wm_moveresize: bool,
 }
 
 impl RootPointer {
@@ -420,7 +485,12 @@ impl RootPointer {
         std::env::var_os("DISPLAY")?;
         let (conn, screen) = x11rb::rust_connection::RustConnection::connect(None).ok()?;
         let root = conn.setup().roots.get(screen)?.root;
-        Some(RootPointer { conn, root })
+        let wm_moveresize = wm_supports(&conn, root, b"_NET_WM_MOVERESIZE");
+        Some(RootPointer {
+            conn,
+            root,
+            wm_moveresize,
+        })
     }
 
     fn position(&self) -> Option<(i32, i32)> {
@@ -430,12 +500,48 @@ impl RootPointer {
     }
 }
 
+/// Steht `atom` in `_NET_SUPPORTED` der Wurzel?
+fn wm_supports(conn: &x11rb::rust_connection::RustConnection, root: u32, atom: &[u8]) -> bool {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let get = |name: &[u8]| {
+        conn.intern_atom(true, name)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|r| r.atom)
+            .filter(|&a| a != 0)
+    };
+    let (Some(supported), Some(want)) = (get(b"_NET_SUPPORTED"), get(atom)) else {
+        return false;
+    };
+    conn.get_property(false, root, supported, AtomEnum::ATOM, 0, 4096)
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .and_then(|r| r.value32().map(|mut v| v.any(|a| a == want)))
+        .unwrap_or(false)
+}
+
 /// Laufendes Verschieben: Fensterlage und Zeiger (Bildschirm) beim Druck; `target` = weiteres
-/// Fenster (Schlüssel), sonst das Hauptfenster.
+/// Fenster (Schlüssel), sonst das Hauptfenster. Mit `followers` (eingerastete Fenster, die
+/// mitgehen, mit ihrer Lage beim Druck), `others` (sichtbare Rechtecke der übrigen Fenster) und
+/// dem eigenen Rand und der Größe zum Einrasten (U6).
 struct Drag {
     window: (i32, i32),
     pointer: (i32, i32),
     target: Option<u64>,
+    followers: Vec<(u64, (i32, i32))>,
+    others: Vec<Rect>,
+    insets: Insets,
+    size: (u32, u32),
+    screen: Option<Rect>,
+}
+
+/// Laufende Größenänderung ohne Fensterverwaltung (X11, U6): Lage, Größe und Zeiger beim Druck.
+struct ResizeOp {
+    target: Option<u64>,
+    edge: Edge,
+    pointer: (i32, i32),
+    pos: (i32, i32),
+    size: (u32, u32),
 }
 
 /// Ein offenes weiteres Fenster (U5).
@@ -464,18 +570,273 @@ struct App<C: WindowContent> {
     focus_lost: Option<Instant>,
     /// Weitere Fenster (U5).
     extras: Vec<ExtraWin>,
+    /// Laufende Größenänderung (U6).
+    resize: Option<ResizeOp>,
+    /// Gesetzte Mauszeiger je Fenster (U6).
+    cursors: Vec<(Option<u64>, CursorIcon)>,
 }
 
 impl<C: WindowContent> App<C> {
+    /// Fenster `t` (`None` = Hauptfenster).
+    fn win_of(&self, t: Option<u64>) -> Option<Rc<Window>> {
+        match t {
+            None => self.open.as_ref().map(|o| o.window.clone()),
+            Some(k) => self
+                .extras
+                .iter()
+                .find(|e| e.spec.key == k)
+                .map(|e| e.window.clone()),
+        }
+    }
+
+    /// Sichtbares Rechteck (Bildschirm) des Fensters `t`, soweit die Lage abfragbar ist.
+    fn visible_rect(&self, t: Option<u64>) -> Option<Rect> {
+        let w = self.win_of(t)?;
+        let p = w.outer_position().ok()?;
+        let s = w.inner_size();
+        Some(
+            self.content
+                .visible_insets(t)
+                .visible((p.x, p.y), (s.width, s.height)),
+        )
+    }
+
+    /// Mindest- und Höchstgröße des Fensters `t`.
+    fn limits_of(&self, t: Option<u64>) -> ((u32, u32), (Option<u32>, Option<u32>)) {
+        match t {
+            None => (self.content.min_size(), self.content.max_size()),
+            Some(k) => self
+                .extras
+                .iter()
+                .find(|e| e.spec.key == k)
+                .map_or(((1, 1), (None, None)), |e| {
+                    (e.spec.min_size, e.spec.max_size)
+                }),
+        }
+    }
+
+    /// Verschieben des Fensters `t` mit der Maus beginnen (X11: selbst, mit Einrasten und
+    /// eingerasteten Fenstern; sonst über die Fensterverwaltung).
+    fn begin_drag(&mut self, target: Option<u64>) {
+        self.drag = None;
+        let Some(w) = self.win_of(target) else {
+            return;
+        };
+        let p = match w.outer_position() {
+            Ok(p) => p,
+            // Fensterlage nicht abfragbar (Wayland): Fensterverwaltung zieht
+            Err(_) => {
+                let _ = w.drag_window();
+                return;
+            }
+        };
+        let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
+        let Some(pointer) = rp.as_ref().and_then(RootPointer::position) else {
+            return;
+        };
+        let mut keys: Vec<Option<u64>> = vec![None];
+        keys.extend(self.extras.iter().map(|e| Some(e.spec.key)));
+        // ohne abfragbare Lage: weit weg (gehört zu keiner Gruppe)
+        let far = Rect::new(-1_000_000, -1_000_000, 1, 1);
+        let rects: Vec<Option<Rect>> = keys.iter().map(|&k| self.visible_rect(k)).collect();
+        let plain: Vec<Rect> = rects.iter().map(|r| r.unwrap_or(far)).collect();
+        let me = keys.iter().position(|&k| k == target).unwrap_or(0);
+        let group: Vec<usize> = if target.is_none() {
+            dock::group(&plain, me)
+        } else {
+            Vec::new()
+        };
+        let followers = group
+            .iter()
+            .filter_map(|&j| {
+                let k = keys[j]?;
+                let p = self.win_of(Some(k))?.outer_position().ok()?;
+                Some((k, (p.x, p.y)))
+            })
+            .collect();
+        let others = (0..keys.len())
+            .filter(|&j| j != me && !group.contains(&j))
+            .filter_map(|j| rects[j])
+            .collect();
+        let s = w.inner_size();
+        self.drag = Some(Drag {
+            window: (p.x, p.y),
+            pointer,
+            target,
+            followers,
+            others,
+            insets: self.content.visible_insets(target),
+            size: (s.width, s.height),
+            screen: screen_of(&w),
+        });
+    }
+
+    /// Verschieben unter X11: Lage beim Druck + Zeigerstrecke, eingerastet; eingerastete
+    /// Fenster gehen um denselben Betrag mit.
+    fn follow_drag(&mut self) {
+        let Some(d) = self.drag.as_ref() else {
+            return;
+        };
+        let Some((x, y)) = self
+            .root_pointer
+            .as_ref()
+            .and_then(Option::as_ref)
+            .and_then(RootPointer::position)
+        else {
+            return;
+        };
+        let (mut wx, mut wy) = (d.window.0 + x - d.pointer.0, d.window.1 + y - d.pointer.1);
+        let (sx, sy) = dock::snap_delta(
+            d.insets.visible((wx, wy), d.size),
+            &d.others,
+            d.screen,
+            dock::SNAP,
+        );
+        wx += sx;
+        wy += sy;
+        let (dx, dy) = (wx - d.window.0, wy - d.window.1);
+        let moves: Vec<(Option<u64>, (i32, i32))> = std::iter::once((d.target, (wx, wy)))
+            .chain(
+                d.followers
+                    .iter()
+                    .map(|&(k, p)| (Some(k), (p.0 + dx, p.1 + dy))),
+            )
+            .collect();
+        for (t, pos) in moves {
+            if let Some(w) = self.win_of(t) {
+                w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
+                // winit sendet das Verschieben erst beim nächsten Leeren der Verbindung; die
+                // Abfrage danach leert sie.
+                let _ = w.outer_position();
+            }
+            match t {
+                None => self.content.moved(pos),
+                Some(k) => self.content.extra_moved(k, pos),
+            }
+        }
+    }
+
+    /// Größe ändern beginnen: ohne Fensterverwaltung mit `_NET_WM_MOVERESIZE` selbst (X11),
+    /// sonst über `drag_resize_window`.
+    fn begin_resize(&mut self, target: Option<u64>, edge: Edge) {
+        self.resize = None;
+        self.drag = None;
+        let Some(w) = self.win_of(target) else {
+            return;
+        };
+        let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
+        let own = rp.as_ref().filter(|r| !r.wm_moveresize);
+        match (own.and_then(RootPointer::position), w.outer_position()) {
+            (Some(pointer), Ok(p)) => {
+                let s = w.inner_size();
+                self.resize = Some(ResizeOp {
+                    target,
+                    edge,
+                    pointer,
+                    pos: (p.x, p.y),
+                    size: (s.width, s.height),
+                });
+            }
+            _ => {
+                let _ = w.drag_resize_window(resize_direction(edge));
+            }
+        }
+    }
+
+    /// Größenänderung ohne Fensterverwaltung: Größe (und links die Lage) folgt der Maus.
+    fn follow_resize(&mut self) {
+        let Some(op) = self.resize.as_ref() else {
+            return;
+        };
+        let Some((x, y)) = self
+            .root_pointer
+            .as_ref()
+            .and_then(Option::as_ref)
+            .and_then(RootPointer::position)
+        else {
+            return;
+        };
+        let (min, max) = self.limits_of(op.target);
+        let max = (
+            max.0
+                .map(|m| m.min(MAX_WINDOW_SIDE))
+                .or(Some(MAX_WINDOW_SIDE)),
+            max.1
+                .map(|m| m.min(MAX_WINDOW_SIDE))
+                .or(Some(MAX_WINDOW_SIDE)),
+        );
+        let (pos, size) = dock::resized(
+            op.edge,
+            op.pos,
+            op.size,
+            (x - op.pointer.0, y - op.pointer.1),
+            min,
+            max,
+        );
+        let target = op.target;
+        let Some(w) = self.win_of(target) else {
+            return;
+        };
+        let cur = w.inner_size();
+        if (cur.width, cur.height) != size {
+            let _ = w.request_inner_size(PhysicalSize::new(size.0, size.1));
+            w.request_redraw();
+        }
+        if w.outer_position().is_ok_and(|p| (p.x, p.y) != pos) {
+            w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
+            let _ = w.outer_position();
+            match target {
+                None => self.content.moved(pos),
+                Some(k) => self.content.extra_moved(k, pos),
+            }
+        }
+    }
+
+    /// Mauszeiger über der Griffzone setzen (nur ohne laufendes Ziehen).
+    fn update_cursor(&mut self, t: Option<u64>, x: i32, y: i32) {
+        if self.drag.is_some() || self.resize.is_some() {
+            return;
+        }
+        let icon = cursor_for(self.content.edge_hit(t, x, y));
+        let k = self.cursors.iter().position(|(w, _)| *w == t);
+        if k.is_some_and(|k| self.cursors[k].1 == icon)
+            || (k.is_none() && icon == CursorIcon::Default)
+        {
+            return;
+        }
+        if let Some(w) = self.win_of(t) {
+            w.set_cursor(icon);
+        }
+        match k {
+            Some(k) => self.cursors[k].1 = icon,
+            None => self.cursors.push((t, icon)),
+        }
+    }
+
+    /// Druck mit der linken Taste am Fensterrand abfangen; `true` = verbraucht.
+    fn edge_press(&mut self, t: Option<u64>, event: PointerEvent) -> bool {
+        let PointerEvent::Pressed(x, y, PointerButton::Left) = event else {
+            return false;
+        };
+        match self.content.edge_hit(t, x, y) {
+            Some(EdgeHit::Resize(e)) => self.begin_resize(t, e),
+            Some(EdgeHit::Move) => self.begin_drag(t),
+            None => return false,
+        }
+        true
+    }
+
     /// Lage des Hauptfensters und Bildschirm für die Menüs.
     fn popup_env(&self) -> PopupEnv {
         let Some(o) = self.open.as_ref() else {
             return PopupEnv {
                 origin: (0, 0),
                 screen: (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE),
+                positions: false,
             };
         };
         let origin = o.window.inner_position().map_or((0, 0), |p| (p.x, p.y));
+        let positions = o.window.outer_position().is_ok();
         let screen =
             o.window
                 .current_monitor()
@@ -483,7 +844,11 @@ impl<C: WindowContent> App<C> {
                     let (p, s) = (m.position(), m.size());
                     (p.x, p.y, s.width.max(1), s.height.max(1))
                 });
-        PopupEnv { origin, screen }
+        PopupEnv {
+            origin,
+            screen,
+            positions,
+        }
     }
 
     fn open_popup(el: &ActiveEventLoop, spec: PopupSpec) -> Result<PopupWin, WindowError> {
@@ -650,6 +1015,9 @@ impl<C: WindowContent> App<C> {
         if let Some(hi) = l.max {
             attrs = attrs.with_max_inner_size(PhysicalSize::new(hi.0, hi.1));
         }
+        if let Some((x, y)) = self.content.initial_position() {
+            attrs = attrs.with_position(PhysicalPosition::new(x, y));
+        }
         // Anwendungskennung (U1): Wayland app_id, X11 WM_CLASS (gemeinsames Feld in winit)
         {
             use winit::platform::wayland::WindowAttributesExtWayland;
@@ -682,41 +1050,20 @@ impl<C: WindowContent> App<C> {
         })
     }
 
-    /// Verschieben unter X11: Fenster auf Lage beim Druck + Zeigerstrecke seit dem Druck.
-    fn follow_pointer(w: &Window, drag: Option<&Drag>, rp: Option<&Option<RootPointer>>) {
-        let Some(d) = drag else {
-            return;
-        };
-        let Some((x, y)) = rp.and_then(Option::as_ref).and_then(RootPointer::position) else {
-            return;
-        };
-        let (wx, wy) = (d.window.0 + x - d.pointer.0, d.window.1 + y - d.pointer.1);
-        w.set_outer_position(PhysicalPosition::new(wx, wy));
-        // winit sendet das Verschieben erst beim nächsten Leeren der Verbindung; die Abfrage
-        // danach leert sie.
-        let _ = w.outer_position();
-    }
-
-    /// Fenster, das gerade verschoben wird.
-    fn dragged_window(&self) -> Option<Rc<Window>> {
-        let d = self.drag.as_ref()?;
-        match d.target {
-            None => self.open.as_ref().map(|o| o.window.clone()),
-            Some(k) => self
-                .extras
-                .iter()
-                .find(|e| e.spec.key == k)
-                .map(|e| e.window.clone()),
-        }
-    }
-
     fn open_extra(el: &ActiveEventLoop, spec: &ExtraSpec) -> Result<ExtraWin, WindowError> {
         let mut attrs = Window::default_attributes()
             .with_title(spec.title.clone())
             .with_decorations(false)
             .with_transparent(true)
-            .with_resizable(false)
             .with_inner_size(PhysicalSize::new(spec.size.0.max(1), spec.size.1.max(1)));
+        let l = window_limits(spec.size, spec.min_size, spec.max_size);
+        let fixed = l.max.is_some_and(|m| m == l.min);
+        attrs = attrs
+            .with_resizable(!fixed)
+            .with_min_inner_size(PhysicalSize::new(l.min.0, l.min.1));
+        if let Some(hi) = l.max {
+            attrs = attrs.with_max_inner_size(PhysicalSize::new(hi.0, hi.1));
+        }
         if let Some((x, y)) = spec.pos {
             attrs = attrs.with_position(PhysicalPosition::new(x, y));
         }
@@ -829,9 +1176,17 @@ impl<C: WindowContent> App<C> {
                 }
                 return;
             }
+            WindowEvent::Resized(_) => {
+                self.extras[i].window.request_redraw();
+                return;
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = (position.x.floor() as i32, position.y.floor() as i32);
                 self.extras[i].cursor = p;
+                if self.resize.is_some() {
+                    self.follow_resize();
+                }
+                self.update_cursor(Some(key), p.0, p.1);
                 PointerEvent::Moved(p.0, p.1)
             }
             WindowEvent::CursorLeft { .. } => PointerEvent::Left,
@@ -891,10 +1246,14 @@ impl<C: WindowContent> App<C> {
 
     /// Mausereignis an ein weiteres Fenster geben; Ziehen verschiebt dieses Fenster.
     fn extra_pointer(&mut self, el: &ActiveEventLoop, key: u64, event: PointerEvent) {
-        let r = self.content.extra_pointer(key, event);
         if matches!(event, PointerEvent::Released(..)) {
             self.drag = None;
+            self.resize = None;
         }
+        if self.edge_press(Some(key), event) {
+            return;
+        }
+        let r = self.content.extra_pointer(key, event);
         if let Some(w) = self
             .extras
             .iter()
@@ -902,26 +1261,11 @@ impl<C: WindowContent> App<C> {
             .map(|e| e.window.clone())
         {
             if r.start_drag {
-                self.drag = None;
-                match w.outer_position() {
-                    Ok(p) => {
-                        let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
-                        if let Some(pointer) = rp.as_ref().and_then(RootPointer::position) {
-                            self.drag = Some(Drag {
-                                window: (p.x, p.y),
-                                pointer,
-                                target: Some(key),
-                            });
-                        }
-                    }
-                    Err(_) => {
-                        let _ = w.drag_window();
-                    }
-                }
+                self.begin_drag(Some(key));
             }
             if self.drag.is_some() {
                 if r.move_by.is_some() {
-                    Self::follow_pointer(&w, self.drag.as_ref(), self.root_pointer.as_ref());
+                    self.follow_drag();
                 }
             } else if let Some((dx, dy)) = r.move_by {
                 if let Ok(p) = w.outer_position() {
@@ -936,6 +1280,9 @@ impl<C: WindowContent> App<C> {
             ..r
         };
         self.simple_reaction(el, r);
+        if let Some(k) = r.drag_extra {
+            self.begin_drag(Some(k));
+        }
     }
 
     /// Antwort ohne Ziehen umsetzen: neu zeichnen, nach vorn, minimieren, schließen.
@@ -990,37 +1337,30 @@ impl<C: WindowContent> App<C> {
 
     /// Mausereignis an den Inhalt geben und dessen Antwort umsetzen.
     fn pointer(&mut self, el: &ActiveEventLoop, event: PointerEvent) {
+        if matches!(event, PointerEvent::Released(..)) {
+            self.drag = None;
+            self.resize = None;
+        }
+        if let PointerEvent::Moved(x, y) = event {
+            if self.resize.is_some() {
+                self.follow_resize();
+            }
+            self.update_cursor(None, x, y);
+        }
+        if self.edge_press(None, event) {
+            return;
+        }
         let r = self.content.pointer(event);
+        if r.start_drag {
+            self.begin_drag(None);
+        }
+        if self.drag.is_some() && r.move_by.is_some() {
+            self.follow_drag();
+        }
         let Some(o) = self.open.as_mut() else {
             return;
         };
-        if matches!(event, PointerEvent::Released(..)) {
-            self.drag = None;
-        }
-        if r.start_drag {
-            self.drag = None;
-            match o.window.outer_position() {
-                Ok(p) => {
-                    let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
-                    if let Some(pointer) = rp.as_ref().and_then(RootPointer::position) {
-                        self.drag = Some(Drag {
-                            window: (p.x, p.y),
-                            pointer,
-                            target: None,
-                        });
-                    }
-                }
-                // Fensterlage nicht abfragbar (Wayland): Fensterverwaltung zieht
-                Err(_) => {
-                    let _ = o.window.drag_window();
-                }
-            }
-        }
-        if self.drag.is_some() {
-            if r.move_by.is_some() {
-                Self::follow_pointer(&o.window, self.drag.as_ref(), self.root_pointer.as_ref());
-            }
-        } else if let Some((dx, dy)) = r.move_by {
+        if let (None, Some((dx, dy))) = (self.drag.as_ref(), r.move_by) {
             if let Ok(p) = o.window.outer_position() {
                 o.window
                     .set_outer_position(PhysicalPosition::new(p.x + dx, p.y + dy));
@@ -1040,6 +1380,9 @@ impl<C: WindowContent> App<C> {
         }
         self.sync_popups(el);
         self.sync_extras(el);
+        if let Some(k) = r.drag_extra {
+            self.begin_drag(Some(k));
+        }
     }
 
     fn draw(&mut self) -> Result<(), WindowError> {
@@ -1084,10 +1427,12 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         _id: winit::event::DeviceId,
         event: winit::event::DeviceEvent,
     ) {
-        if let (winit::event::DeviceEvent::MouseMotion { .. }, Some(w)) =
-            (event, self.dragged_window())
-        {
-            Self::follow_pointer(&w, self.drag.as_ref(), self.root_pointer.as_ref());
+        if let winit::event::DeviceEvent::MouseMotion { .. } = event {
+            if self.resize.is_some() {
+                self.follow_resize();
+            } else if self.drag.is_some() {
+                self.follow_drag();
+            }
         }
     }
 
@@ -1157,6 +1502,9 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         match self.open(el) {
             Ok(o) => {
                 o.window.request_redraw();
+                if let Ok(p) = o.window.inner_position() {
+                    self.content.moved((p.x, p.y));
+                }
                 self.open = Some(o);
                 self.sync_extras(el);
             }
@@ -1193,6 +1541,15 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
             WindowEvent::Resized(_) => {
                 if let Some(o) = &self.open {
                     o.window.request_redraw();
+                }
+            }
+            WindowEvent::Moved(_) => {
+                if let Some(p) = self
+                    .open
+                    .as_ref()
+                    .and_then(|o| o.window.inner_position().ok())
+                {
+                    self.content.moved((p.x, p.y));
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -1287,6 +1644,8 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         focused: HashSet::new(),
         focus_lost: None,
         extras: Vec::new(),
+        resize: None,
+        cursors: Vec::new(),
     };
     event_loop
         .run_app(&mut app)

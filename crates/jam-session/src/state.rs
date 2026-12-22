@@ -188,6 +188,41 @@ pub struct SessionState {
     /// Equalizer-Fenster des Skins offen (U5); fehlt in älteren Dateien.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub equalizer_window: bool,
+    /// Lage und Größe der Fenster, Andockzustand (U6); fehlt in älteren Dateien.
+    #[serde(skip_serializing_if = "WindowLayout::is_empty")]
+    pub windows: WindowLayout,
+}
+
+/// Lage (Inhalt oben links, Bildschirm) und Größe eines Fensters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WindowGeom {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Fenster der Skin-Oberfläche (U6): Hauptfenster, abgelöste Playlist, Equalizer. `None` =
+/// unbekannt (die Fensterverwaltung wählt).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowLayout {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main: Option<WindowGeom>,
+    /// Die angedockte Playlist ist als eigenes Fenster abgelöst.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub playlist_detached: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<WindowGeom>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equalizer: Option<WindowGeom>,
+}
+
+impl WindowLayout {
+    /// Nichts bekannt?
+    pub fn is_empty(&self) -> bool {
+        *self == WindowLayout::default()
+    }
 }
 
 impl Default for SessionState {
@@ -207,6 +242,7 @@ impl Default for SessionState {
             playback: PlaybackSettings::default(),
             skin: None,
             equalizer_window: false,
+            windows: WindowLayout::default(),
         }
     }
 }
@@ -354,6 +390,7 @@ impl Session {
             playback: self.player().playback(),
             skin: None,
             equalizer_window: false,
+            windows: WindowLayout::default(),
         }
     }
 

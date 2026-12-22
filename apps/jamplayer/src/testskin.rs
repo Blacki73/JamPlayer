@@ -333,7 +333,7 @@ fn control_at(
 
 /// Wie [`skin`], mit Equalizer-Fenster (U5).
 pub fn skin_with_equalizer() -> Skin {
-    let mut s = skin_variant_eq(None, None, true);
+    let mut s = skin_variant_eq(None, None, true, false);
     let argb = |c: [u8; 4]| {
         let v = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
         (v as i32).to_string()
@@ -552,10 +552,27 @@ pub fn skin_fixed(attr: &str) -> Skin {
 }
 
 fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
-    skin_variant_eq(max, fixed, false)
+    skin_variant_eq(max, fixed, false, false)
 }
 
-fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool) -> Skin {
+/// U6: Höhe des oberen Teils von [`skin_window`] (Dock-Bereich darunter).
+pub const WINDOW_TOP: i32 = 50;
+/// U6: Anfangsgröße von [`skin_window`] (oben 50, Playlist 60).
+pub const WINDOW_SIZE: (u32, u32) = (120, 110);
+
+/// U6: Wie [`skin`], mit `AllowResizeByWidth = False` (Höhe frei), Dock-Bereich ohne
+/// Mindesthöhe und einer 60 px hohen eingebetteten Playlist (`PL` 120×60, blau, freie Fläche
+/// zum Ablösen). Abgelöst ist das Hauptfenster 120×50.
+pub fn skin_window() -> Skin {
+    skin_variant_eq(None, Some("Width"), false, true)
+}
+
+/// [`skin_window`] als ACS5-Datei.
+pub fn acs5_window() -> Vec<u8> {
+    write_acs5(&skin_window(), &[7u8; 16]).unwrap().data
+}
+
+fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -> Skin {
     let mut top_props = vec![prop("Alignment", "laTop"), prop("Texture", "Top")];
     if let Some(m) = max {
         top_props.push(prop("SizeMaximal", m));
@@ -587,7 +604,7 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool) -> Skin {
         "Site",
         vec![
             prop("Alignment", "laClient"),
-            prop("SizeMinimal", "120,40"),
+            prop("SizeMinimal", if u6 { "120,0" } else { "120,40" }),
             Element::new("property")
                 .attr("name", "AllowedForms")
                 .attr("value", "PlaylistFrame")
@@ -623,8 +640,11 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool) -> Skin {
         }));
     s.resources
         .push(image("Play", 20, 20, 4, |k, _, _| PLAY_LOOK[k as usize]));
-    s.resources
-        .push(image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255)));
+    s.resources.push(if u6 {
+        image("PL", 120, 60, 1, |_, _, _| px(0, 0, 255))
+    } else {
+        image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255))
+    });
     s.resources.extend(menu_images());
     for (name, d) in [
         ("Schema", schema),
