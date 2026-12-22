@@ -4960,3 +4960,7 @@ Tests (neu): jam-session stale_events_after_forgetting_playlist_are_ignored; set
   hlslive aes128_cbc_and_iv, unpack_fmp4; tests/hls encrypted_fmp4_aac_segments; lists
   library_text_insets; playlist-Gruppe mit übersetztem Namen.
 Rückfragen: 321–330.
+
+2026-12-22 Spec-Team: Y6 zusammengeführt (679c108), Antworten 321–330; make ci grün (955 Tests).
+  Bildvergleich Bibliothek (Pandemic) jetzt deckungsgleich in Text, Kürzung und Indexbuchstabe.
+  Projektinhaber entscheidet: Opus vorerst nicht abspielen, später neu bewerten (PLAN §6).
