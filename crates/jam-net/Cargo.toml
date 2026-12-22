@@ -10,6 +10,11 @@ publish = false
 [dependencies]
 jam-audio = { path = "../jam-audio" }
 jam-playlist = { path = "../jam-playlist" }
+# Stream-Aufnahme (Y3): Namen nach Vorlage und Neukodieren über den Konverter, Tags
+jam-convert = { path = "../jam-convert" }
+jam-tags = { path = "../jam-tags" }
+# Datum/Uhrzeit im Namen einer Aufnahme ohne Aufteilen (wie jam-tags), MIT OR Apache-2.0
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # TLS in Rust; Kryptografie über ring (begründete Ausnahme, PLAN §6, Rückfrage 272)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Zertifikate des Systems (folgen den Updates der Distribution)

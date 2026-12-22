@@ -514,3 +514,26 @@ radio.connecting = Connecting …
 url.history = ↑/↓: recent addresses ({count})
 url.history.pos = Recent address {n} of {count}
 menu.radio.save = Save station
+
+# Stream recording (Y3)
+menu.rec.start = Start recording
+menu.rec.stop = Stop recording
+keys.record = Start/stop recording
+rec.title = Recording
+rec.failed = Cannot record: {error}
+rec.encoder_missing = {program} not found (package “{package}”); change the format in the settings or install the package.
+rec.tooltip = Recording: {time} · {size}
+chooser.record.folder = Folder for recordings
+set.page.record = Recording
+set.rec.folder = Folder
+set.rec.template = File names
+set.rec.format = Format
+set.rec.original = Original (lossless)
+set.rec.split = Split by title
+set.rec.discard = Discard first title
+set.rec.tpl.station_artist_title = Station/Artist - Title
+set.rec.tpl.station_title = Station/Title
+set.rec.tpl.flat = Station - Artist - Title
+set.rec.tpl.artist_title = Artist - Title
+set.rec.tpl.own = Own: {template}
+set.rec.note = “Discard first title”: the title already playing at the start\nis not saved. Re-encoding uses the converter's settings.\nOwn templates (as in the converter, plus %Station%) in settings.json.

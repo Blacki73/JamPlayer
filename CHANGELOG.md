@@ -25,9 +25,23 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   eines Ordners. „Sender speichern“ im Kontextmenü hängt die gewählten Sender an die Playlist
   „Radio“ (wird bei Bedarf angelegt). Eine eingebaute Senderliste gibt es nicht.
 - **Adresse öffnen (Y2):** ↑/↓ blättert durch die letzten 10 Adressen.
+- **Stream-Aufnahme (Y3):** „Aufnahme starten/beenden“ im Hauptmenü und im Kontextmenü der
+  Playlist (Strg+R, Skin-Aktion `acPlayerRadioCapture`) schneidet den hörbaren Sender mit
+  (ICY und HLS), ab der Stelle, die gerade zu hören ist. Vorgabe: Rohdaten ohne Neukodierung
+  (MP3, AAC-ADTS, Ogg; bei HLS der ausgepackte Strom), eine Datei je Titel, genau am
+  Titelwechsel geteilt, Name nach Vorlage `%Station%/%Artist% - %Title%`, Tags mit Titel,
+  Interpret, Sender (Album) und Adresse (Kommentar). Wahlweise neu kodiert über den Konverter
+  (WAV, FLAC, Ogg Vorbis, MP3, Opus), ohne Aufteilen oder ohne den angefangenen ersten
+  Titel. Nichts wird überschrieben; bis zum Ende heißt die Datei `….part`. Neue Seite
+  „Aufnahme“ in den Einstellungen (Zielordner, Dateinamen, Format, Aufteilen); Dauer und
+  Größe im Tooltip des Infobereichs und an den Skin-Pins (`State`, `Flashing`,
+  `RecordingDuration`, `RecordingFileName`, `RecordingFileSize`).
 
 ### Geändert
 
+- **Einstellungen, Seite „Tastenkürzel“ (Y3):** Zeilen etwas enger, „Vorgaben
+  wiederherstellen“ und „Globale Kürzel neu zuordnen …“ nebeneinander; der zweite Knopf lag
+  vorher außerhalb des Fensters (BUG-022).
 - **Verbinden im Hintergrund (Y2):** Das Öffnen eines Senders blockiert die Wiedergabe-
   steuerung nicht mehr; bis zur ersten Antwort steht „Verbinde …“ im Eintrag und in der
   Titelanzeige. Stopp und Weiter brechen den Aufbau ab.
@@ -40,6 +54,8 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
 - HE-AAC/AAC+-Sender spielen nicht (symphonia kann nur AAC-LC).
 - HLS: fMP4-Segmente, LATM-AAC und verschlüsselte Segmente (AES-128) werden nicht
   unterstützt (Meldung, nächster Eintrag); keine Anpassung der Variante an die Leitung.
+- Aufnahme: WAV- und FLAC-Sender ohne Ogg lassen sich nicht mitschneiden; eine beim
+  Beenden von JamPlayer noch laufende Neukodierung bleibt als `….part`-Datei liegen.
 
 ## 0.6.0 – Testversion (2026-12-22)
 

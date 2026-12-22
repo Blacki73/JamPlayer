@@ -13,6 +13,9 @@
 //!   Globale Kürzel legt der Desktop fest; der Knopf fragt beim Portal erneut an.
 //! - **Bibliothek (W1):** Musikordner (hinzufügen über die Dateiauswahl, entfernen), Einlesen
 //!   starten bzw. abbrechen mit Fortschritt, Bewertungen in die Tags schreiben (Vorgabe aus).
+//! - **Aufnahme (Y3):** Zielordner (Klick: Ordnerauswahl), Dateinamen (Vorlagen zur Wahl,
+//!   eigene in `settings.json`), Format (Original oder ein Format des Konverters), nach Titeln
+//!   aufteilen, ersten (unvollständigen) Titel verwerfen.
 //! - **Über:** Version, Lizenz, Hinweis zur Cleanroom-Umsetzung.
 //!
 //! Auswahllisten werden mit den Pfeilknöpfen ‹ › (oder Klick in das Feld: nächster Wert)
@@ -23,6 +26,7 @@ use std::path::PathBuf;
 use jam_core::{PlaybackSettings, ReplayGainMode};
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
+use jam_session::settings::RecordSettings;
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
@@ -54,6 +58,8 @@ const ROW_H: i32 = 30;
 const FIELD_H: i32 = 22;
 const ARROW_W: i32 = 22;
 const KEY_ROW: i32 = 18;
+/// Zeilenhöhe der Tastenkürzel (19 Kürzel passen mit den Knöpfen in das Fenster)
+const SHORTCUT_ROW: i32 = 16;
 const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
 /// Sichtbare Zeilen der Ordnerliste (Bibliothek)
@@ -66,15 +72,17 @@ pub enum Page {
     Interface,
     Shortcuts,
     Library,
+    Record,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
+    pub const ALL: [Page; 6] = [
         Page::Playback,
         Page::Interface,
         Page::Shortcuts,
         Page::Library,
+        Page::Record,
         Page::About,
     ];
 
@@ -84,6 +92,7 @@ impl Page {
             Page::Interface => tr("set.page.interface"),
             Page::Shortcuts => tr("set.page.shortcuts"),
             Page::Library => tr("set.page.library"),
+            Page::Record => tr("set.page.record"),
             Page::About => tr("set.page.about"),
         }
     }
@@ -102,6 +111,38 @@ pub enum RowId {
     QuickInfo,
     OnTop,
     CloseToTray,
+    /// Aufnahme (Y3)
+    RecFolder,
+    RecTemplate,
+    RecFormat,
+    RecSplit,
+    RecDiscard,
+}
+
+/// Vorlagen der Aufnahme zur Wahl (Y3); Beschriftung aus der Sprachdatei.
+pub const RECORD_TEMPLATES: [(&str, &str); 4] = [
+    (
+        "%Station%/%Artist% - %Title%",
+        "set.rec.tpl.station_artist_title",
+    ),
+    ("%Station%/%Title%", "set.rec.tpl.station_title"),
+    ("%Station% - %Artist% - %Title%", "set.rec.tpl.flat"),
+    ("%Artist% - %Title%", "set.rec.tpl.artist_title"),
+];
+
+/// Formate der Aufnahme zur Wahl (Y3): Kennung wie in `settings.json`.
+pub const RECORD_FORMATS: [&str; 6] = ["original", "wav", "flac", "vorbis", "mp3", "opus"];
+
+fn record_format_label(id: &str) -> String {
+    match id {
+        "original" => tr("set.rec.original").to_owned(),
+        "wav" => "WAV".into(),
+        "flac" => "FLAC".into(),
+        "vorbis" => "Ogg Vorbis".into(),
+        "mp3" => "MP3".into(),
+        "opus" => "Opus".into(),
+        o => o.to_owned(),
+    }
 }
 
 /// Knöpfe.
@@ -154,6 +195,10 @@ pub enum Change {
     LibraryRescan,
     LibraryCancel,
     LibraryWriteRatings(bool),
+    /// Aufnahme (Y3): Einstellungen geändert
+    Record(RecordSettings),
+    /// Aufnahme: Ordnerauswahl für den Zielordner öffnen
+    RecordFolder,
 }
 
 /// Ergebnis einer Bedienung.
@@ -186,6 +231,9 @@ pub struct Model {
     pub bindings: Bindings,
     /// Bibliothek; `None` = nicht verfügbar (ohne Sitzungsdatei)
     pub library: Option<LibraryModel>,
+    /// Aufnahme (Y3) und der Zielordner, der tatsächlich gilt
+    pub record: RecordSettings,
+    pub record_folder: String,
 }
 
 /// Werte der Seite „Bibliothek“ (W1).
@@ -245,6 +293,8 @@ impl Default for Model {
             close_to_tray: false,
             bindings: Bindings::default(),
             library: None,
+            record: RecordSettings::default(),
+            record_folder: String::new(),
         }
     }
 }
@@ -252,8 +302,13 @@ impl Default for Model {
 /// Art einer Zeile.
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
-    Choice { options: Vec<String>, index: usize },
+    Choice {
+        options: Vec<String>,
+        index: usize,
+    },
     Toggle(bool),
+    /// Feld mit Text; Klick öffnet etwas (Ordnerauswahl)
+    Button(String),
 }
 
 /// Zeile einer Seite.
@@ -429,6 +484,64 @@ impl Model {
                     },
                 ]
             }
+            Page::Record => {
+                let r = &self.record;
+                let mut tpls: Vec<String> = RECORD_TEMPLATES
+                    .iter()
+                    .map(|(_, k)| tr(k).to_owned())
+                    .collect();
+                let tpl_index = match RECORD_TEMPLATES.iter().position(|(t, _)| *t == r.template) {
+                    Some(k) => k,
+                    None => {
+                        tpls.push(trf("set.rec.tpl.own", &[("template", &r.template)]));
+                        tpls.len() - 1
+                    }
+                };
+                vec![
+                    Row {
+                        id: RowId::RecFolder,
+                        label: tr("set.rec.folder"),
+                        kind: Kind::Button(self.record_folder.clone()),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecTemplate,
+                        label: tr("set.rec.template"),
+                        kind: Kind::Choice {
+                            options: tpls,
+                            index: tpl_index,
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecFormat,
+                        label: tr("set.rec.format"),
+                        kind: Kind::Choice {
+                            options: RECORD_FORMATS
+                                .iter()
+                                .map(|f| record_format_label(f))
+                                .collect(),
+                            index: RECORD_FORMATS
+                                .iter()
+                                .position(|f| *f == r.format)
+                                .unwrap_or(0),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecSplit,
+                        label: tr("set.rec.split"),
+                        kind: Kind::Toggle(r.split),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecDiscard,
+                        label: tr("set.rec.discard"),
+                        kind: Kind::Toggle(r.discard_first),
+                        enabled: r.split,
+                    },
+                ]
+            }
             Page::Shortcuts | Page::Library | Page::About => Vec::new(),
         }
     }
@@ -508,6 +621,33 @@ impl Model {
                 self.close_to_tray = !self.close_to_tray;
                 Change::CloseToTray(self.close_to_tray)
             }
+            RowId::RecFolder => Change::RecordFolder,
+            RowId::RecTemplate => {
+                let n = RECORD_TEMPLATES.len();
+                let k = RECORD_TEMPLATES
+                    .iter()
+                    .position(|(t, _)| *t == self.record.template)
+                    // eigene Vorlage: weiter mit der ersten bzw. letzten
+                    .unwrap_or(if step > 0 { n - 1 } else { 0 });
+                self.record.template = RECORD_TEMPLATES[cycle(n, k)].0.to_owned();
+                Change::Record(self.record.clone())
+            }
+            RowId::RecFormat => {
+                let k = RECORD_FORMATS
+                    .iter()
+                    .position(|f| *f == self.record.format)
+                    .unwrap_or(0);
+                self.record.format = RECORD_FORMATS[cycle(RECORD_FORMATS.len(), k)].to_owned();
+                Change::Record(self.record.clone())
+            }
+            RowId::RecSplit => {
+                self.record.split = !self.record.split;
+                Change::Record(self.record.clone())
+            }
+            RowId::RecDiscard => {
+                self.record.discard_first = !self.record.discard_first;
+                Change::Record(self.record.clone())
+            }
         };
         self.playback = pb;
         Some(change)
@@ -585,23 +725,23 @@ impl SettingsPane {
     fn key_rect(k: usize, size: (u32, u32)) -> Rect {
         Rect::new(
             CTRL_X,
-            TOP + k as i32 * KEY_ROW,
+            TOP + k as i32 * SHORTCUT_ROW,
             size.0 as i32 - CTRL_X - 12,
-            KEY_ROW - 2,
+            SHORTCUT_ROW - 2,
         )
     }
 
+    /// „Vorgaben“ und „Globale Kürzel“ nebeneinander unter der Liste (Y3: vorher lag der
+    /// zweite Knopf unterhalb des Fensters).
     fn shortcut_buttons(size: (u32, u32)) -> [(ButtonId, Rect); 2] {
-        let y = TOP + ACTIONS.len() as i32 * KEY_ROW + 4;
-        let w = size.0 as i32;
+        let y = TOP + ACTIONS.len() as i32 * SHORTCUT_ROW + 4;
+        let w = size.0 as i32 - BODY_X - 12;
+        let half = (w - 8) / 2;
         [
-            (
-                ButtonId::ResetKeys,
-                Rect::new(CTRL_X, y, w - CTRL_X - 12, FIELD_H),
-            ),
+            (ButtonId::ResetKeys, Rect::new(BODY_X, y, half, FIELD_H)),
             (
                 ButtonId::RebindGlobal,
-                Rect::new(BODY_X, y + 74, w - BODY_X - 12, FIELD_H),
+                Rect::new(BODY_X + half + 8, y, w - half - 8, FIELD_H),
             ),
         ]
     }
@@ -695,7 +835,7 @@ impl SettingsPane {
                         continue;
                     }
                     return Some(match row.kind {
-                        Kind::Toggle(_) => Target::Toggle(row.id),
+                        Kind::Toggle(_) | Kind::Button(_) => Target::Toggle(row.id),
                         Kind::Choice { .. } if x < r.x + ARROW_W => Target::Prev(row.id),
                         Kind::Choice { .. } => Target::Next(row.id),
                     });
@@ -1012,24 +1152,36 @@ impl SettingsPane {
                     let label = if *on { tr("set.on") } else { tr("set.off") };
                     self.draw_text(s, &st, label, Rect::new(b.right() + 8, r.y, r.w - 24, r.h));
                 }
+                Kind::Button(text) => {
+                    button(s, r, c.field, c.border);
+                    self.draw_text(s, &st, text, Rect::new(r.x + 6, r.y, r.w - 12, r.h));
+                }
             }
         }
         // Hinweise unter den Zeilen
         let note = match page {
             Page::Playback if self.model.playback.is_none() => tr("set.playback.no_session"),
             Page::Playback => tr("set.device.next_start"),
+            Page::Record => tr("set.rec.note"),
             _ => "",
         };
         if !note.is_empty() {
             let mut st = self.style(false);
             st.color = c.dim;
             let y = Self::row_y(self.model.rows(page).len()) + 6;
-            self.draw_text(
-                s,
-                &st,
-                note,
-                Rect::new(BODY_X, y, size.0 as i32 - BODY_X - 12, FIELD_H),
-            );
+            for (k, line) in note.lines().enumerate() {
+                self.draw_text(
+                    s,
+                    &st,
+                    line,
+                    Rect::new(
+                        BODY_X,
+                        y + k as i32 * 18,
+                        size.0 as i32 - BODY_X - 12,
+                        FIELD_H,
+                    ),
+                );
+            }
         }
     }
 
@@ -1078,22 +1230,15 @@ impl SettingsPane {
             st.halign = HAlign::Center;
             self.draw_text(s, &st, t, r);
         }
-        let mut st = self.style(true);
-        let y = reset.bottom() + 8;
-        self.draw_text(
-            s,
-            &st,
-            tr("set.global.title"),
-            Rect::new(BODY_X, y, w - BODY_X - 12, 18),
-        );
-        st.bold = false;
+        let mut st = self.style(false);
         st.color = c.dim;
+        let y = reset.bottom() + 3;
         for (k, line) in tr("set.global.hint").lines().enumerate() {
             self.draw_text(
                 s,
                 &st,
                 line,
-                Rect::new(BODY_X, y + 20 + 16 * k as i32, w - BODY_X - 12, 16),
+                Rect::new(BODY_X, y + 14 * k as i32, w - BODY_X - 12, 14),
             );
         }
     }
@@ -1263,6 +1408,61 @@ mod tests {
             PointerEvent::Pressed(r.x + r.w / 2, r.y + r.h / 2, PointerButton::Left),
             SETTINGS_SIZE,
         )
+    }
+
+    /// Y3: Seite „Aufnahme“: Ordner (Auswahl), Vorlage, Format, Aufteilen, Verwerfen.
+    #[test]
+    fn record_page() {
+        let mut p = pane();
+        p.model.record_folder = "/musik/Radioaufnahmen".into();
+        assert_eq!(click(&mut p, SettingsPane::page_rect(4)), Action::Redraw);
+        assert_eq!(p.page, Page::Record);
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        let next = |k: usize| {
+            let r = SettingsPane::ctrl_rect(k, SETTINGS_SIZE);
+            Rect::new(r.right() - 10, r.y, 5, r.h)
+        };
+        let prev = |k: usize| {
+            let r = SettingsPane::ctrl_rect(k, SETTINGS_SIZE);
+            Rect::new(r.x, r.y, 5, r.h)
+        };
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(0, SETTINGS_SIZE)),
+            Action::Apply(Change::RecordFolder)
+        );
+        let rec = |a: Action| match a {
+            Action::Apply(Change::Record(r)) => r,
+            a => panic!("{a:?}"),
+        };
+        assert_eq!(rec(click(&mut p, next(1))).template, "%Station%/%Title%");
+        assert_eq!(
+            rec(click(&mut p, prev(1))).template,
+            "%Station%/%Artist% - %Title%"
+        );
+        assert_eq!(rec(click(&mut p, next(2))).format, "wav");
+        assert_eq!(rec(click(&mut p, prev(2))).format, "original");
+        // eigene Vorlage aus der Datei: steht als „Eigene: …“ in der Liste
+        p.model.record.template = "%Title%".into();
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        assert_eq!(
+            rec(click(&mut p, next(1))).template,
+            "%Station%/%Artist% - %Title%"
+        );
+        // Aufteilen aus: „Ersten Titel verwerfen“ ausgegraut
+        assert!(!rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE)),
+            Action::None
+        );
+        assert!(rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
+        assert!(rec(click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE))).discard_first);
+        // Tastenkürzel: alle 19 und beide Knöpfe im Fenster
+        click(&mut p, SettingsPane::page_rect(2));
+        let [(_, reset), (_, global)] = SettingsPane::shortcut_buttons(SETTINGS_SIZE);
+        let foot = SETTINGS_SIZE.1 as i32 - FOOT_H;
+        assert!(reset.bottom() <= foot && global.bottom() <= foot);
+        assert_eq!(reset.y, global.y);
+        assert!(SettingsPane::key_rect(ACTIONS.len() - 1, SETTINGS_SIZE).bottom() < reset.y);
     }
 
     #[test]

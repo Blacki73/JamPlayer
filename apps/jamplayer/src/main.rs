@@ -685,6 +685,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         cover_dir: cover_dir(args.session_file.as_deref()),
     };
     let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
+    // Stream-Aufnahme (Y3): laufende Dateien abschließen
+    radio::finish_recordings();
     if let Some(p) = &windows.settings_path {
         if let Err(e) = windows.settings.save(p) {
             eprintln!(

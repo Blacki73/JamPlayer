@@ -14,6 +14,10 @@
 //! - **HLS (Y2):** Ist die Playlist eine HLS-Playlist, wird sie live gelesen
 //!   ([`crate::hlslive`]); Segmente werden zum Elementarstrom ausgepackt, Diskontinuitäten
 //!   beginnen einen neuen Teilstrom, Titel kommen aus `#EXTINF` bzw. ID3.
+//! - **Aufnahme (Y3):** [`Radio::start_recording`] schneidet den Strom mit ([`crate::record`]).
+//!   Die Aufnahme beginnt an der Stelle, die gerade zu hören ist (der ungelesene Inhalt des
+//!   Puffers wird zuerst geschrieben), und folgt dann den Bytes, wie sie in den Puffer kommen;
+//!   Titelwechsel teilen genau an ihrer Lage im Strom. Sie endet mit dem Sender.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read};
@@ -29,6 +33,8 @@ use jam_playlist::Location;
 use crate::hlslive::{Chunk, HlsLive};
 use crate::http::{Client, HttpError, Response};
 use crate::icy::{split_title, IcyReader};
+use crate::ogg::{Headers, Splitter};
+use crate::record::{is_ogg, RecordOptions, RecordStatus, Recorder};
 
 /// Größte Playlist, die beim Auflösen gelesen wird.
 const MAX_PLAYLIST: usize = 1 << 20;
@@ -123,6 +129,12 @@ struct Shared {
     consumed: AtomicU64,
     /// `StreamTitle` mit Lage im Strom: gilt, sobald der Dekoder bis dorthin gelesen hat
     titles: Mutex<VecDeque<(u64, String)>>,
+    /// Endung der Rohdaten (`mp3`, `aac`, `ogg` …) für die Aufnahme
+    ext: String,
+    /// Ogg: Seiten und Kopfseiten des Stroms (für die Aufnahme immer mitgeführt)
+    ogg: Mutex<Option<(Splitter, Headers)>>,
+    /// Aufnahme (Y3); Sperrfolge: `ring` → `ogg` → `rec`
+    rec: Mutex<Option<Recorder>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -140,6 +152,9 @@ impl Shared {
     }
 
     fn end(&self) {
+        if let Some(r) = lock(&self.rec).as_mut() {
+            r.finish();
+        }
         lock(&self.ring).ended = true;
         lock(&self.status).state = LinkState::Ended;
         self.cond.notify_all();
@@ -163,11 +178,90 @@ impl Shared {
             }
             let n = free.min(data.len());
             g.data.extend(&data[..n]);
+            self.record(&data[..n]);
             self.pushed.fetch_add(n as u64, Ordering::AcqRel);
             data = &data[n..];
             self.cond.notify_all();
         }
         true
+    }
+
+    /// Neue Bytes an die Aufnahme (unter der Sperre des Puffers aufrufen).
+    fn record(&self, d: &[u8]) {
+        let mut ogg = lock(&self.ogg);
+        if let Some((sp, hd)) = ogg.as_mut() {
+            let pages = sp.feed(d);
+            if pages.is_empty() {
+                return;
+            }
+            let mut rec = lock(&self.rec);
+            for p in pages {
+                let header = hd.observe(&p);
+                if let Some(r) = rec.as_mut() {
+                    r.page(&p, header, hd.bytes());
+                }
+            }
+        } else if let Some(r) = lock(&self.rec).as_mut() {
+            r.write(d);
+        }
+    }
+
+    /// Aufnahme beginnen: zuerst der ungelesene Inhalt des Puffers (mit den Titelwechseln
+    /// darin), dann alles Neue.
+    fn start_recording(&self, opts: RecordOptions) {
+        let ring = lock(&self.ring);
+        let ogg = lock(&self.ogg);
+        let mut rec = lock(&self.rec);
+        if let Some(r) = rec.as_mut() {
+            r.finish();
+        }
+        let st = lock(&self.status).clone();
+        let station = opts
+            .station
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or(st.station.clone())
+            .unwrap_or_else(|| {
+                crate::url::Url::parse(&st.url).map_or_else(|_| st.url.clone(), |u| u.host)
+            });
+        let mut r = Recorder::new(opts, &self.ext, &st.url, station, st.stream_title.clone());
+        // Titel, die im ungelesenen Teil liegen
+        let titles: Vec<(u64, String)> = lock(&self.titles).iter().cloned().collect();
+        let data: Vec<u8> = ring.data.iter().copied().collect();
+        let mut pos = ring.read_pos;
+        let mut rest = &data[..];
+        let mut snap_split = Splitter::default();
+        let mut snap_hd = Headers::default();
+        let shared_hd = ogg
+            .as_ref()
+            .map(|(_, h)| h.bytes().to_vec())
+            .unwrap_or_default();
+        let mut feed = |r: &mut Recorder, bytes: &[u8]| {
+            if r.ogg() {
+                for p in snap_split.feed(bytes) {
+                    let header = snap_hd.observe(&p);
+                    let hd = if snap_hd.bytes().is_empty() {
+                        &shared_hd[..]
+                    } else {
+                        snap_hd.bytes()
+                    };
+                    r.page(&p, header, hd);
+                }
+            } else {
+                r.write(bytes);
+            }
+        };
+        for (at, t) in titles {
+            if at > pos {
+                let n = ((at - pos) as usize).min(rest.len());
+                feed(&mut r, &rest[..n]);
+                rest = &rest[n..];
+                pos += n as u64;
+            }
+            r.title(&t);
+        }
+        feed(&mut r, rest);
+        *rec = Some(r);
     }
 
     /// Hier beginnt ein neuer Teilstrom (vor dem Schreiben seiner ersten Bytes aufrufen).
@@ -188,6 +282,9 @@ impl Shared {
     /// Neuer Titel an der aktuellen Schreibposition (gilt, sobald der Dekoder dort ist).
     fn title_here(&self, t: String) {
         let at = self.pushed.load(Ordering::Acquire);
+        if let Some(r) = lock(&self.rec).as_mut() {
+            r.title(&t);
+        }
         lock(&self.titles).push_back((at, t));
         // vor dem ersten Lesen bzw. bei leerem Puffer sofort
         self.apply_titles();
@@ -306,6 +403,59 @@ impl Radio {
         Some(st)
     }
 
+    /// Aufnahme des Stroms zur Quelle `tag` beginnen (eine laufende wird abgeschlossen).
+    pub fn start_recording(&self, tag: u64, opts: RecordOptions) -> Result<(), String> {
+        let s = lock(&self.streams)
+            .get(&tag)
+            .cloned()
+            .ok_or("kein Radiostrom geöffnet")?;
+        // WAV/FLAC ohne Ogg: Kopfdaten nur am Anfang des Stroms, mittendrin keine gültige Datei
+        if matches!(s.ext.as_str(), "flac" | "wav") {
+            return Err(format!(
+                "Aufnahme von {}-Sendern wird nicht unterstützt",
+                s.ext.to_uppercase()
+            ));
+        }
+        s.start_recording(opts);
+        Ok(())
+    }
+
+    /// Aufnahme beenden (laufende Datei abschließen).
+    pub fn stop_recording(&self, tag: u64) {
+        let s = lock(&self.streams).get(&tag).cloned();
+        if let Some(s) = s {
+            if let Some(r) = lock(&s.rec).as_mut() {
+                r.finish();
+            }
+        }
+    }
+
+    /// Alle laufenden Aufnahmen abschließen (z. B. beim Beenden).
+    pub fn stop_all_recordings(&self) {
+        let all: Vec<Arc<Shared>> = lock(&self.streams).values().cloned().collect();
+        for s in all {
+            if let Some(r) = lock(&s.rec).as_mut() {
+                r.finish();
+            }
+        }
+    }
+
+    /// Zustand der (letzten) Aufnahme des Stroms `tag`.
+    pub fn recording(&self, tag: u64) -> Option<RecordStatus> {
+        let s = lock(&self.streams).get(&tag)?.clone();
+        let st = lock(&s.rec).as_ref().map(Recorder::status);
+        st
+    }
+
+    /// Läuft gerade eine Aufnahme des Stroms `tag`?
+    pub fn is_recording(&self, tag: u64) -> bool {
+        let Some(s) = lock(&self.streams).get(&tag).cloned() else {
+            return false;
+        };
+        let on = lock(&s.rec).as_ref().is_some_and(Recorder::active);
+        on
+    }
+
     /// Verbindung für `url`; Playlists werden aufgelöst, HLS erkannt.
     fn connect(&self, url: &str, depth: usize) -> Result<Conn, String> {
         let r = self
@@ -384,6 +534,14 @@ impl StreamOpener for Radio {
         let cap =
             (kbps.unwrap_or(DEFAULT_KBPS) as usize * 125 * settings.buffer_secs.max(1) as usize)
                 .max(64 * 1024);
+        // Sender und Genre schon jetzt (Aufnahme gleich nach dem Öffnen, Y3)
+        let (station, genre) = match &r {
+            Source::Icy(r) => {
+                let text = |n: &str| r.header(n).map(str::to_owned).filter(|s| !s.is_empty());
+                (text("icy-name"), text("icy-genre"))
+            }
+            Source::Hls(_) => (None, None),
+        };
         let (ext, mime, status_url) = match &r {
             Source::Icy(r) => {
                 let (e, m) = media_type(r);
@@ -411,9 +569,18 @@ impl StreamOpener for Radio {
             pushed: AtomicU64::new(0),
             consumed: AtomicU64::new(0),
             titles: Mutex::new(VecDeque::new()),
+            ext: ext.clone().unwrap_or_else(|| "mp3".into()),
+            ogg: Mutex::new(
+                ext.as_deref()
+                    .is_some_and(is_ogg)
+                    .then(|| (Splitter::default(), Headers::default())),
+            ),
+            rec: Mutex::new(None),
             status: Arc::new(Mutex::new(StreamStatus {
                 url: status_url,
                 bitrate_kbps: kbps,
+                station,
+                genre,
                 ..StreamStatus::default()
             })),
         });
@@ -436,6 +603,10 @@ impl StreamOpener for Radio {
         let restart = Arc::new(move || s4.restart());
         let close = Arc::new(move || {
             s3.close();
+            // Aufnahme endet mit dem Sender
+            if let Some(r) = lock(&s3.rec).as_mut() {
+                r.finish();
+            }
             let mut m = lock(&streams);
             if m.get(&tag).is_some_and(|x| Arc::ptr_eq(x, &s3)) {
                 m.remove(&tag);

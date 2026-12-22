@@ -395,3 +395,56 @@ fn encrypted_and_fmp4_rejected() {
     let e = radio.open(&srv.url("/m.m3u8"), 2).err().unwrap();
     assert!(e.contains("fMP4"), "{e}");
 }
+
+/// Y3: Aufnahme eines HLS-Senders (TS mit MP3): Rohdaten = ausgepackter Elementarstrom, eine
+/// Datei je `#EXTINF`-Titel, genau an den Segmentgrenzen geteilt.
+#[test]
+fn recording_splits_at_segment_titles() {
+    let seg = silent_mp3(10, false);
+    let titles = ["A - Eins", "A - Eins", "A - Zwei", "A - Zwei", "A - Drei"];
+    let srv = Server::start(move |path, s| match path {
+        "/vod.m3u8" => {
+            let mut p = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n".to_owned();
+            for (k, t) in titles.iter().enumerate() {
+                p.push_str(&format!("#EXTINF:0.26,{t}\ns{k}.ts\n"));
+            }
+            p.push_str("#EXT-X-ENDLIST\n");
+            reply(s, "application/vnd.apple.mpegurl", p.as_bytes());
+        }
+        _ if path.starts_with("/s") => reply(s, "video/mp2t", &ts(&silent_mp3(10, false), None)),
+        _ => not_found(s),
+    });
+    let dir = std::env::temp_dir().join(format!("jam-net-hls-rec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let radio = Radio::new(Client::new());
+    radio.set_settings(settings(None));
+    let mut s = radio.open(&srv.url("/vod.m3u8"), 9).unwrap();
+    let mut o = jam_net::RecordOptions::new(dir.clone());
+    o.station = Some("HLS-Test".into());
+    radio.start_recording(9, o).unwrap();
+    let mut reader = std::mem::replace(&mut s.reader, Box::new(std::io::empty()));
+    std::thread::spawn(move || {
+        let mut b = [0u8; 4096];
+        while reader.read(&mut b).unwrap_or(0) > 0 {}
+    });
+    let t = Instant::now();
+    let st = loop {
+        let st = radio.recording(9).unwrap();
+        if !st.active {
+            break st;
+        }
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "Aufnahme endet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(st.error, None);
+    for (name, n) in [("Eins", 2), ("Zwei", 2), ("Drei", 1)] {
+        let data = std::fs::read(dir.join(format!("HLS-Test/A - {name}.mp3"))).unwrap();
+        let tag = jam_net::id3::tag_len(&data).unwrap();
+        assert!(data[tag..] == seg.repeat(n), "{name}: nicht bytegenau");
+    }
+    assert_eq!(std::fs::read_dir(dir.join("HLS-Test")).unwrap().count(), 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}

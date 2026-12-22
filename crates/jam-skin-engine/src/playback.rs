@@ -203,6 +203,22 @@ pub struct PlaybackState {
     /// Zeitplaner (X3): laufende Aufgabe (Name, Restzeit in ms) für `prvScheduler` und
     /// `acOptionShutdown.State`; `None` = aus (Ruhewerte).
     pub scheduler: Option<(String, u64)>,
+    /// Stream-Aufnahme (Y3, `acPlayerRadioCapture`); `None` = kein Radiostrom (Aktion nicht
+    /// verfügbar, §10).
+    pub radio_capture: Option<RadioCapture>,
+}
+
+/// Zustand der Stream-Aufnahme für `acPlayerRadioCapture` (Katalog).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RadioCapture {
+    /// Aufnahme läuft (`State` = 1)
+    pub active: bool,
+    /// Dauer in Sekunden (`RecordingDuration`)
+    pub secs: u64,
+    /// Datei ohne Pfad (`RecordingFileName`), leer = keine
+    pub file_name: String,
+    /// Größe der Datei in Bytes (`RecordingFileSize`)
+    pub file_size: u64,
 }
 
 /// Cover für `CoverArtDisplay` (W3); gleich, wenn es dasselbe Bild ist.
@@ -327,6 +343,7 @@ impl Default for PlaybackState {
             playlist_tab: 0,
             missing_text: String::new(),
             scheduler: None,
+            radio_capture: None,
         }
     }
 }
@@ -490,6 +507,42 @@ impl PlaybackState {
             let blink = i64::from((ms / 1000) % 2 == 1);
             r.set_builtin("prvScheduler", "Flashing", ExprValue::Int(blink));
             r.set_builtin("prvSleepTime", "Flashing", ExprValue::Int(blink));
+        }
+        // Stream-Aufnahme (Y3, Katalog `acPlayerRadioCapture`): verfügbar bei einem
+        // Radiostrom; `Flashing` wechselt jede Sekunde, solange sie läuft [UNBESTÄTIGT: Takt]
+        if let Some(c) = &self.radio_capture {
+            let src = "acPlayerRadioCapture";
+            r.set_builtin(src, "Action", ExprValue::Int(1));
+            r.set_builtin(src, "State", ExprValue::Int(i64::from(c.active)));
+            r.set_builtin(
+                src,
+                "Flashing",
+                ExprValue::Int(i64::from(c.active && c.secs % 2 == 1)),
+            );
+            r.set_builtin(src, "RecordingDuration", ExprValue::Int(c.secs as i64));
+            r.set_builtin(src, "RecordingFileSize", ExprValue::Int(c.file_size as i64));
+            r.set_display(
+                src,
+                "RecordingDuration",
+                TextValue::Time {
+                    ms: c.secs * 1000,
+                    days: false,
+                },
+            );
+            r.set_display(
+                src,
+                "RecordingFileName",
+                TextValue::Text(c.file_name.clone()),
+            );
+            r.set_display(
+                src,
+                "RecordingFileSize",
+                TextValue::Text(if c.file_name.is_empty() {
+                    String::new()
+                } else {
+                    format_size(c.file_size)
+                }),
+            );
         }
         if self.equalizer_window {
             r.set_named_form_pin("EqualizerFrame", "Visible", ExprValue::Int(1));
@@ -752,6 +805,38 @@ mod tests {
         assert!(r
             .display_value("prvPlayingFileInfo", None, "FileInfo")
             .is_some());
+    }
+
+    /// Y3: Stream-Aufnahme an `acPlayerRadioCapture` (verfügbar, Zustand, Dauer, Datei).
+    #[test]
+    fn radio_capture_values() {
+        let s = PlaybackState {
+            radio_capture: Some(RadioCapture {
+                active: true,
+                secs: 3_725,
+                file_name: "A - B.mp3".into(),
+                file_size: 3 << 20,
+            }),
+            ..PlaybackState::default()
+        };
+        let r = s.pin_source();
+        let src = "acPlayerRadioCapture";
+        let d = |pin: &str| r.display_value(src, None, pin).unwrap().display();
+        assert_eq!(r.builtin(src, "Action"), Some(ExprValue::Int(1)));
+        assert_eq!(r.builtin(src, "State"), Some(ExprValue::Int(1)));
+        assert_eq!(r.builtin(src, "Flashing"), Some(ExprValue::Int(1)));
+        assert_eq!(
+            r.builtin(src, "RecordingFileSize"),
+            Some(ExprValue::Int(3 << 20))
+        );
+        assert_eq!(d("RecordingDuration"), "01:02:05");
+        assert_eq!(d("RecordingFileName"), "A - B.mp3");
+        assert_eq!(d("RecordingFileSize"), format_size(3 << 20));
+        // ohne Radiostrom: Ruhezustand (nicht verfügbar)
+        assert_eq!(
+            PlaybackState::default().pin_source().builtin(src, "Action"),
+            Some(ExprValue::Int(0))
+        );
     }
 
     /// §11: gestoppt mit geladenem Titel → wie leer.

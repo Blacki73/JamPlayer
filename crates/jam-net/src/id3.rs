@@ -1,5 +1,8 @@
 //! ID3v2 in HLS-Segmenten (Y2): Länge des Kopfblocks (vor rohem AAC/MP3) und Titel/Interpret
 //! (`TIT2`, `TPE1`) für die Anzeige. Nur v2.3 und v2.4; sonst nichts.
+//!
+//! Stream-Aufnahme (Y3): [`encode`] schreibt einen ID3v2.4-Block (UTF-8) mit Titel,
+//! Interpret, Album und Kommentar vor rohes MP3/AAC.
 
 /// Länge eines ID3v2-Blocks am Anfang von `data` (mit Kopf und ggf. Fußzeile).
 pub fn tag_len(data: &[u8]) -> Option<usize> {
@@ -103,6 +106,62 @@ pub fn display(tag: &[u8]) -> Option<String> {
     }
 }
 
+fn syncsafe_bytes(n: usize) -> [u8; 4] {
+    [
+        ((n >> 21) & 0x7F) as u8,
+        ((n >> 14) & 0x7F) as u8,
+        ((n >> 7) & 0x7F) as u8,
+        (n & 0x7F) as u8,
+    ]
+}
+
+/// Felder für [`encode`] (leer = weglassen).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fields {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub comment: String,
+}
+
+/// ID3v2.4-Block mit `TIT2`, `TPE1`, `TALB` und `COMM` (Sprache `und`), Text in UTF-8;
+/// leer, wenn kein Feld gesetzt ist.
+pub fn encode(f: &Fields) -> Vec<u8> {
+    let mut frames = Vec::new();
+    let mut frame = |id: &[u8; 4], body: Vec<u8>| {
+        frames.extend_from_slice(id);
+        frames.extend_from_slice(&syncsafe_bytes(body.len()));
+        frames.extend_from_slice(&[0, 0]);
+        frames.extend(body);
+    };
+    for (id, v) in [
+        (b"TIT2", &f.title),
+        (b"TPE1", &f.artist),
+        (b"TALB", &f.album),
+    ] {
+        let v = v.trim();
+        if !v.is_empty() {
+            let mut b = vec![3];
+            b.extend_from_slice(v.as_bytes());
+            frame(id, b);
+        }
+    }
+    let c = f.comment.trim();
+    if !c.is_empty() {
+        // Kodierung, Sprache, leere Kurzbeschreibung, Text
+        let mut b = vec![3, b'u', b'n', b'd', 0];
+        b.extend_from_slice(c.as_bytes());
+        frame(b"COMM", b);
+    }
+    if frames.is_empty() {
+        return frames;
+    }
+    let mut out = b"ID3\x04\x00\x00".to_vec();
+    out.extend_from_slice(&syncsafe_bytes(frames.len()));
+    out.extend(frames);
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -146,5 +205,18 @@ pub(crate) mod tests {
         t.extend(f);
         assert_eq!(artist_title(&t), (None, Some("Ö".into())));
         assert_eq!(tag_len(b"nichts"), None);
+    }
+
+    #[test]
+    fn encode_round_trip() {
+        let t = encode(&Fields {
+            title: "Lied".into(),
+            artist: "Gruppe Ä".into(),
+            album: "Sender".into(),
+            comment: "aufgenommen".into(),
+        });
+        assert_eq!(tag_len(&t), Some(t.len()));
+        assert_eq!(display(&t).as_deref(), Some("Gruppe Ä - Lied"));
+        assert!(encode(&Fields::default()).is_empty());
     }
 }

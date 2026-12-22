@@ -4784,3 +4784,41 @@ Nicht getestet: AAC in HLS (kein AAC-Encoder, Rückfrage 276/281).
 Rückfragen: 280–287.
 
 2026-12-22 Spec-Team: Y2 zusammengeführt (6042c99), Antworten 280–287; make ci grün (873 Tests).
+
+2026-12-22 Implementierungs-Team: Y3 „Stream-Aufnahme“ auf t07-y3 (ab 2ac7627).
+  Grundlage: Antworten 280–287, Katalog `acPlayerRadioCapture` (skin-data-providers-katalog.md),
+  öffentliche Spezifikationen (RFC 3533 Ogg, ID3v2.4), sonst nichts Fremdes gelesen; alle
+  Tests gegen lokale Testserver (127.0.0.1) mit eigenen Daten.
+- jam-net: record (Recorder: Rohdaten ab der Hörposition – ungelesener Pufferinhalt mit seinen
+  Titelwechseln zuerst –, dann jede Pufferschreibung; eine Datei je Titel, bytegenau am
+  ICY-Metadatenblock bzw. am HLS-Segment; Vorlage wie Konverter mit %Station%; ID3v2.4 vor
+  MP3/AAC, Vorbis-Kommentare über jam-tags; `.part`/`.part.ROH`, nichts überschrieben;
+  „ersten Titel verwerfen“; ohne Aufteilen „Sender Datum Uhrzeit“; Neukodieren im
+  Hintergrund über jam-convert, Rohdatei bleibt bei Fehler), ogg (Seiten, Kopfseiten),
+  id3::encode; Radio::start_recording/stop_recording/recording/is_recording/
+  stop_all_recordings; Sender/Genre schon beim Öffnen im Status; WAV/FLAC ohne Ogg abgelehnt.
+- jam-convert: Platzhalter %Station%.
+- jam-session: Einstellungen `record` (Ordner, Vorlage, Aufteilen, Verwerfen, Format).
+- jam-skin-engine: PlaybackState::radio_capture → acPlayerRadioCapture (Action verfügbar,
+  State, Flashing, RecordingDuration, RecordingFileName, RecordingFileSize).
+- jamplayer: „Aufnahme starten/beenden“ in Hauptmenü und Playlist-Kontextmenü, Strg+R, Skin-
+  Aktionen `acPlayerRadioCapture` und `.RecordingFileName` (Ordner öffnen), Tooltip-Zeile im
+  Infobereich, Seite „Aufnahme“ in den Einstellungen (Ordnerauswahl), Aufnahmen beim Beenden
+  abgeschlossen. Seite „Tastenkürzel“ enger, Knöpfe nebeneinander (BUG-022).
+Angepasste Tests: skinwin playlist_context_menu und GUI-Hilfsliste des Kontextmenüs um
+  „Aufnahme starten“ (Strg+R, ohne Radiostrom ausgegraut; Höhe 12 statt 11 Zeilen); GUI
+  menus_open_choose_and_shortcuts klickt „Ausgewählte entfernen“ bei y + 187 statt + 167;
+  GUI sleep_timer_stops_playback: Hauptmenü mit „Aufnahme starten“, „Schlaftimer …“ jetzt
+  Zeile 8 statt 7.
+Tests (neu): jam-net id3 encode_round_trip, ogg pages_and_headers, record
+  split_names_part_and_no_overwrite, discard_first_and_single_file,
+  ogg_splits_at_page_with_headers, unwritable_folder_stops_with_error; tests/record.rs
+  icy_split_byte_exact_with_tags (Teilung bytegenau, Tags über ID3 und lofty, vorhandener Name
+  → „ (2)“, keine .part, Verbindungsende schließt ab), discard_first_stop_and_restart (Abbruch
+  mitten im Titel), ogg_split_files_decode_with_tags (oggenc), convert_to_flac (lame/flac),
+  wav_stream_and_unknown_tag_rejected; tests/hls.rs recording_splits_at_segment_titles;
+  jam-convert placeholders_and_cleanup (%Station%); jam-session record_settings;
+  jam-skin-engine radio_capture_values; jamplayer radio record_options_and_tooltip,
+  settingswin record_page; GUI radio_record_two_titles (Xvfb: Strg+U, Strg+R, Titelwechsel,
+  Strg+R, zwei Dateien).
+Rückfragen: 288–298.

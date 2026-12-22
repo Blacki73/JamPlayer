@@ -366,3 +366,18 @@ Vorlage:
 - Tests: jam-reap `parent_from_stat`; von Hand: Zombie-Zählung vor/nach `jam-reap xvfb-run -a
   true`, `jam-reap dbus-run-session -- …` und `tools/wayland-test.sh` unverändert (ohne
   jam-reap je +1). Exit-Code wird durchgereicht (`dbus-run-session -- sh -c "exit 3"` → 3).
+
+## BUG-022: Knopf „Globale Kürzel neu zuordnen …“ außerhalb des Einstellungsfensters
+- Status: behoben (verifiziert am 2026-12-22, Unit-Test `settingswin::tests::record_page`)
+- Komponente(n): apps/jamplayer/src/settingswin.rs (`shortcut_buttons`), seit Y1 (18. Kürzel)
+- Symptom: Auf der Seite „Tastenkürzel“ lag der Knopf „Globale Kürzel neu zuordnen …“ bei
+  y = 452, das Fenster ist 450 Pixel hoch; der Knopf war nicht zu sehen und nicht zu treffen
+  (der Unit-Test klickte ihn trotzdem an, weil er die Lage nicht gegen die Fenstergröße
+  prüfte).
+- Ursache: Der Knopf stand fest 74 Pixel unter „Vorgaben wiederherstellen“, dessen Lage mit
+  jeder Zeile der Kürzelliste (18 Pixel) nach unten wanderte.
+- Lösung (Y3, mit dem 19. Kürzel Strg+R): Zeilen 16 statt 18 Pixel, beide Knöpfe
+  nebeneinander direkt unter der Liste, der Hinweis darunter; die Überschrift „Globale
+  Tastenkürzel“ entfällt (Rückfrage 297).
+- Tests: `record_page` prüft, dass beide Knöpfe und die letzte Kürzelzeile über der
+  Fußleiste liegen.
