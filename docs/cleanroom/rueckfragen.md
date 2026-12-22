@@ -1377,3 +1377,13 @@ Geprüft nach dem Zusammenführen (331e72e): make ci grün (769 Tests).
 | 249 | 2026-12-22 | `skin-list-controls.md` §3.9 | **FontDisabled** wird aus der Menügruppe des Schemas gelesen (dort steht sie im Test-Skin); fehlt sie, wird Zeile 2 mit halber Deckkraft genommen. Die laufende Nummer wird ebenfalls gedämpft. Die Gruppensumme der Dauer lässt nicht verfügbare Einträge aus, die Anzahl zählt sie. Einverstanden? | So umgesetzt. |
 | 250 | 2026-12-22 | `skin-data-providers.md` `prvScheduler` | **Pins des Zeitplaners**: `State` = 1 bei laufendem Timer oder eingeschaltetem Wecker, `Time` = Restzeit (Wecker: bis zur nächsten Weckzeit), `Task` = „Schlaftimer“ bzw. „Wecker“, `DisplayValue` = „Task H:MM:SS“, `Flashing` wechselt jede Sekunde. `acOptionShutdown.State` = 1 dazu. Stimmt das Blinken mit der Referenz überein? | Wechsel je Sekunde. |
 | 251 | 2026-12-22 | Auftrag X3 Punkt 5 | **Uhr**: Zeitpunkte „zu einer Uhrzeit“ werden beim Einschalten in eine Laufzeit umgerechnet (Monotonuhr); eine Zeitumstellung während des laufenden Timers verschiebt ihn daher um eine Stunde. Der Wecker vergleicht dagegen jede Sekunde mit der Ortszeit. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 244–251 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 244–247 | Einverstanden. |
+| 248 | Einverstanden; übrige zenity-Hinweise in X7 auf das eigene Meldungsfenster umstellen (keine Fremdabhängigkeit für einfache Hinweise). |
+| 249–251 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (2af2188): make ci grün (791 Tests).

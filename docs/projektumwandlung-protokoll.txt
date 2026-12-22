@@ -4560,3 +4560,7 @@ Tests (neu): jam-skin-engine playlist_t4 missing_entry_shown_dimmed,
   dialog_saves_settings_and_restart, missing_entries_shown_and_skipped; GUI
   sleep_timer_stops_playback (simulierte Uhr, Menü → Dialog → OK, Wiedergabe angehalten).
 Rückfragen: 244–251.
+
+2026-12-22 Spec-Team: X3 zusammengeführt (2af2188), Antworten 244–251; make ci grün (791 Tests).
+  Hinweis: Test-Xvfb-Prozesse bleiben als Zombies (306 nach drei CI-Läufen; PID 1 räumt nicht ab) –
+  BUG-018-Folge außerhalb der Tests? beobachten.
