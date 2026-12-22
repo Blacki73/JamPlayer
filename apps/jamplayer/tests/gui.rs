@@ -121,7 +121,9 @@ fn wait_for_frame(
                 let mask = if img.depth == 32 { !0u32 } else { 0x00FF_FFFF };
                 let shot: Vec<u32> = img
                     .data
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) & mask)
                     .collect();
                 let want: Vec<u32> = frame.iter().map(|p| p & mask).collect();
@@ -967,7 +969,9 @@ fn root_shot(conn: &RustConnection, root: Window, r: (i16, i16, u16, u16)) -> Ve
         .reply()
         .unwrap();
     img.data
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
         .collect()
 }
@@ -1275,7 +1279,9 @@ fn win_shot(conn: &RustConnection, win: Window, r: (i32, i32, i32, i32)) -> Vec<
         return Vec::new();
     };
     img.data
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| [c[0], c[1], c[2]])
         .collect()
 }

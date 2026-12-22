@@ -212,11 +212,11 @@ jamplayer --help
 - Laufschrift: Bewegung nur angenähert.
 - Playlist: keine Registerkarten. Beim Ziehen zum Umsortieren gibt es
   noch keine Einfügemarke.
-- Menüs: unter Wayland bestimmt der Compositor die Lage der Menüs (winit kennt dort keine
-  Popups).
+- Menüs unter Wayland: Popups am Fenster (seit 0.4/V6); Umklappen am Bildschirmrand macht
+  der Compositor (weston 10 nicht).
 - Dateiinfo: keine Karte „Wellenform“; Cover nur anzeigen (nicht ändern); CUE-Abschnitte
   werden nicht beschrieben.
-- Infobox und Schnellinfo: kein Cover, keine Bewertung; Schnellinfo unter Wayland aus.
+- Infobox und Schnellinfo: kein Cover, keine Bewertung.
 - Unter Wayland lassen sich Fenster nicht verstecken (Infobereich); dort werden sie minimiert.
 - Fenster unter Wayland: Lagen sind weder abfragbar noch setzbar; kein Ablösen durch Ziehen,
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).

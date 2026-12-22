@@ -3423,7 +3423,13 @@ fn uniform_color(width: u32, data: &[u8], src: Rect) -> Option<[u8; 4]> {
         let row = y as usize * stride;
         let a = row + src.x as usize * 4;
         let b = a + src.w as usize * 4;
-        if data.get(a..b)?.chunks_exact(4).any(|p| p != first) {
+        if data
+            .get(a..b)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| *p != first)
+        {
             return None;
         }
     }
@@ -3454,7 +3460,7 @@ fn button_frame(n: &Node, count: u32) -> u32 {
         .and_then(props::parse_int)
         .filter(|&v| v > 0)
         .map(|v| v as u32)
-        .unwrap_or(if count % 4 == 0 { 4 } else { 3 });
+        .unwrap_or(if count.is_multiple_of(4) { 4 } else { 3 });
     let groups = (count / per).max(1);
     let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
     // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]

@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use jam_desktop::chooser::{self, Choice, ChooseKind};
 use jam_playlist::SortKey;
-use jam_render::window::{PopupEnv, PopupSpec, Reaction};
+use jam_render::window::{Anchor, AnchorSide, PopupEnv, PopupSpec, Reaction};
 use jam_render::Rect;
 use jam_skin_engine::menu::{Mark, MenuItem, MenuOutcome, MenuStack};
 use jam_skin_engine::{ListKey, MenuRequest, PopupMenu};
@@ -202,8 +202,8 @@ impl FormWindow {
                 .mark(Mark::Check, self.equalizer_open())
                 .enabled(self.has_equalizer_window()),
         );
-        // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo auch unter
-        // Wayland, Rückfrage 204)
+        // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
+        // als Popup, V6)
         v.push(
             MenuItem::new("infobox", tr("menu.infobox"))
                 .mark(Mark::Check, self.infobox_open())
@@ -267,8 +267,10 @@ impl FormWindow {
         }
     }
 
-    /// Öffnet ein gewünschtes Menü (Lage nach §3 in Bildschirmkoordinaten).
-    pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv) {
+    /// Öffnet ein gewünschtes Menü (Lage nach §3 in Bildschirmkoordinaten) aus dem Fenster
+    /// `from` (`None` = Hauptfenster, sonst weiteres Fenster; Elternfenster unter Wayland).
+    pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv, from: Option<u64>) {
+        self.menu_parent = from;
         let at = match req {
             MenuRequest::PlaylistContext(x, y) | MenuRequest::Button(_, x, y) => {
                 (env.origin.0 + x, env.origin.1 + y)
@@ -287,10 +289,25 @@ impl FormWindow {
         };
         st.levels()
             .iter()
-            .map(|l| PopupSpec {
-                pos: (l.rect.x, l.rect.y),
-                size: (l.rect.w.max(1) as u32, l.rect.h.max(1) as u32),
-                generation: st.generation(),
+            .enumerate()
+            .map(|(k, l)| {
+                let (r, sub) = st
+                    .anchor(k)
+                    .unwrap_or((Rect::new(l.rect.x, l.rect.y, 0, 0), false));
+                PopupSpec {
+                    pos: (l.rect.x, l.rect.y),
+                    size: (l.rect.w.max(1) as u32, l.rect.h.max(1) as u32),
+                    generation: st.generation(),
+                    anchor: Anchor {
+                        parent: self.menu_parent,
+                        rect: (r.x, r.y, r.w.max(0) as u32, r.h.max(0) as u32),
+                        side: if sub {
+                            AnchorSide::Right
+                        } else {
+                            AnchorSide::Below
+                        },
+                    },
+                }
             })
             .collect()
     }

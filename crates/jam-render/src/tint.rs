@@ -33,7 +33,7 @@ pub fn tint_pixels(data: &mut [u8], mode: TintMode, color: u32) {
     let ca = (color >> 24) & 0xFF;
     let (cr, cg, cb) = ((color >> 16) as u8, (color >> 8) as u8, color as u8);
     let (ch, cs, _) = rgb_to_hsl(cr, cg, cb);
-    for px in data.chunks_exact_mut(4) {
+    for px in data.as_chunks_mut::<4>().0 {
         let a = px[3];
         if a == 0 {
             continue;

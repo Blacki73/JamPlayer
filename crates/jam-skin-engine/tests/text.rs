@@ -947,7 +947,11 @@ fn text_display_glass_frame() {
 
 /// Alle Pixel gleich?
 fn uniform(s: &Surface) -> bool {
-    s.data().chunks_exact(4).all(|p| p == &s.data()[0..4])
+    s.data()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|p| p == &s.data()[0..4])
 }
 
 /// Formular wie `form_doc`, Wurzel-Container mit Farbe (deckend blau).

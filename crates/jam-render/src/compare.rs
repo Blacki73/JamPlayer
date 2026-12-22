@@ -46,8 +46,10 @@ pub fn compare(
     let mut diff = Vec::with_capacity(a.data.len());
     for (i, (pa, pb)) in a
         .data
-        .chunks_exact(4)
-        .zip(b.data.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.data.as_chunks::<4>().0)
         .enumerate()
     {
         let x = (i % a.width as usize) as i32;

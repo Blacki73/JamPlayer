@@ -58,7 +58,7 @@ pub fn net_wm_icon() -> Vec<u32> {
     for img in images() {
         out.push(img.size);
         out.push(img.size);
-        out.extend(img.rgba.chunks_exact(4).map(|p| {
+        out.extend(img.rgba.as_chunks::<4>().0.iter().map(|p| {
             u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])
         }));
     }
