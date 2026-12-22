@@ -218,6 +218,28 @@ Reihenfolge: V1 sofort (keine Spec nötig), parallel Spec-Arbeit für V2 und V3;
 V4 → V5 → V6 → V7. Branch des Meilensteins: `testversion-0.4` (ab `main`), Schritte als
 `t04-vN`.
 
+**Stand (2026-12-22):** V1–V7 erledigt; mit Freigabe des Projektinhabers nach `main`
+zusammengeführt, Tag `v0.4.0` gesetzt (nicht gepusht).
+
+### Meilenstein Testversion v0.5.0 „Bibliothek“ (festgelegt 2026-12-22)
+
+**Ziel:** Musik nicht nur über Ordner und Playlists, sondern über eine Bibliothek finden
+(Phase 7 in Grundzügen), dazu die offenen Reste der 0.4.0: Cover und Bewertungen überall,
+Bildlauf in Textbereichen.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **W1** | **Bibliothek-Kern (ohne AIMP-Spec):** `jam-library`: Musikordner indexieren (Tags, Dauer, Cover-Verweis), Datenbank (Wahl begründen, reines Rust bevorzugt), Überwachung auf Änderungen (inotify), Statistik (Wiedergaben, zuletzt gespielt), Bewertungen 0–5 | – | Tests mit eigenen Dateien; 10 000 Einträge in vertretbarer Zeit |
+| **W2** | **Musikbibliothek im Skin:** `MusicLibraryFrame` mit Baum (Interpret/Album/Genre/Jahr/Ordner) und Liste, Suche, Doppelklick/Ziehen in die Playlist | `skin-library.md` (neu): Aufbau, Pins, Bedienung (Beobachtung, Skin-Daten) | Bildvergleich gegen AIMP |
+| **W3** | **Bewertungen und Cover überall:** `Rating` in Playlist, Infobox, Schnellinfo, Tray-Steuerung (Klick setzt); `CoverArtDisplay` aus Tags/Ordner mit Cache | `skin-layout.md`: Rating-Darstellung (Beobachtung) | Bildvergleich, Tests |
+| **W4** | **Bildlauf in Textbereichen:** `LayoutScrollView` mit Lage/Seitengröße, Mausrad, Ziehen; Liedtext-Bildlauf | – (Regeln aus §3.7/§7.13 übertragen) | Tests |
+| **W5** | **Intelligente Playlists:** gespeicherte Bibliothekssuchen (z. B. „5 Sterne“, „zuletzt hinzugefügt“, „nie gespielt“) als dynamische Playlists | – (JamPlayer-Festlegung) | Tests |
+| **W6** | **winit 0.31.0** (sobald veröffentlicht) statt Beta; sonst Prüfung und Rückfrage | – | Wayland-/Xvfb-Tests grün |
+| **W7** | **Freigabe 0.5.0:** Smoke-Test, README „Testen“, `make dist`, Version 0.5.0 | – | Projektinhaber testet; Tag `v0.5.0` nur nach seiner Freigabe |
+
+Reihenfolge: W1 sofort, parallel Spec-Arbeit für W2 und W3; danach W2 → W3 → W4 → W5 → W6 → W7.
+Branch: `testversion-0.5` (ab `main`), Schritte als `t05-wN`.
+
 **Stand (2026-12-22):** V1–V6 erledigt und in `testversion-0.4` zusammengeführt; V7 (Version
 0.4.0, CHANGELOG, Checkliste, Smoke-Test, Pakete) auf `t04-v7` fertig. Wartet auf die
 Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
