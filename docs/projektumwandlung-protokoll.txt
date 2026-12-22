@@ -4198,3 +4198,5 @@ Beobachtung: weston 10 setzt constraint_adjustment nicht um (Menü über den unt
   abgeschnitten); Umklappen ließ sich daher nicht im Bildschirmfoto prüfen.
 Systempakete: keine neuen. Abhängigkeiten: winit 0.31.0-beta.5 (PLAN §3 ergänzt).
 Rückfragen: 217.
+
+2026-12-22 Spec-Team: V6 zusammengeführt (1305221), Antwort 217 (winit 0.31-beta, MSRV 1.88); make ci grün (675 Tests).
