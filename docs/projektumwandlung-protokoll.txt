@@ -4697,3 +4697,6 @@ Rückfragen: 271.
   baut jamplayer_0.6.0-1_amd64.deb und JamPlayer-0.6.0-x86_64.AppImage, `--version` meldet 0.6.0.
   Bildvergleich Bibliothek: Textabstand behoben; Rest (Kürzung, Indexbuchstabe) für 0.7.
   Wartet auf Freigabe durch den Projektinhaber.
+
+2026-12-22 Spec-Team: Freigabe 0.6.0 durch den Projektinhaber („Freigeben und weiter“);
+  testversion-0.6 nach main zusammengeführt, Tag v0.6.0 (nicht gepusht).
