@@ -1,81 +1,44 @@
 # Änderungen
 
-## 0.4.0 – in Arbeit
+## 0.4.0 – Testversion (2026-12-22)
+
+Schwerpunkt: Funktionen für den täglichen Gebrauch – Desktop, Dateiinfo, die übrigen
+Formulare des Skins, Einstellungen und Wayland.
 
 ### Neu
 
-- **Infobereich (V1):** Symbol im Infobereich (StatusNotifierItem) mit dem Programmbild,
-  Tooltip mit dem aktuellen Titel und Menü (Abspielen/Pause, Stopp, Weiter, Zurück, Fenster
-  zeigen/verstecken, Beenden). Linksklick zeigt oder versteckt alle Fenster, Mittelklick
-  schaltet Abspielen/Pause, das Mausrad ändert die Lautstärke. Hauptmenü „Beim Schließen in
-  den Infobereich“ (Vorgabe aus, in der Sitzung gespeichert): Schließen versteckt dann die
-  Fenster, solange ein Infobereich da ist.
-- **Globale Tastenkürzel (V1):** über das XDG Desktop Portal `GlobalShortcuts`: Abspielen/
-  Pause, Stopp, Weiter, Zurück, Lauter, Leiser, Fenster zeigen. Vorschläge Strg+Alt+Pos1/
-  Ende/Bild↓/Bild↑/Plus/Minus/J; die Tasten legt der Desktop fest. Ohne Portal keine
-  globalen Kürzel (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
-- **Dateiinfo (V2):** F4 bzw. „Dateiinfo“ im Kontextmenü der Playlist öffnet ein eigenes
-  Fenster mit Pfad (kopieren, Ordner öffnen, Blättern), Tags (Titel, Interpret, Album,
-  Albuminterpret, Genre, Jahr, Titelnummer, Kommentar, Liedtext), technischen Daten in
-  deutscher Schreibweise und Cover. Tags lassen sich bearbeiten und speichern (MP3, FLAC,
-  Ogg, MP4, WAV u. a. über `lofty`); gespeichert wird nur, wenn die Datei seit dem Öffnen
-  unverändert ist. Playlist und MPRIS übernehmen die neuen Werte sofort. Bei ungespeicherten
-  Änderungen fragen Schließen und Blättern nach („Änderungen speichern?“). Farben und Schrift
-  kommen ganz aus dem Skin-Menü oder ganz aus der Vorgabe (Kontrast mindestens 4,5:1).
-- **Weitere Formulare des Skins (V3):** Infobox (`InfoBoxWindow`, Hauptmenü „Infobox“,
-  öffnet mittig): Titeldaten und Liedtext des laufenden Titels, Knöpfe Tags bearbeiten
-  (Dateiinfo), Info kopieren („Interpret – Titel (Album, Jahr)“), Datei kopieren
-  (`text/uri-list`). Schnellinfo (`QFI`) nach 1 s über einem Playlist-Eintrag neben der Maus;
-  schließt beim Wegbewegen, Klick, Mausrad und Tastendruck; Hauptmenü „Schnellinfo“ (Vorgabe
-  an). Tray-Steuerung (`TrayControl`) über „Steuerung zeigen“ im Menü des Symbols, an der Maus,
-  mit Anheften und Vordergrund; schließt bei Fokusverlust. Pegelanzeigen (`Gauge`) folgen der
-  Ausgabe. Skins ohne diese Formulare: Einträge ausgegraut.
-- **Schnellsuche (V4):** Das Suchfeld des Skins (`SearchEdit`) nimmt Eingaben an (Klick ins
-  Feld oder Strg+F). Beim Tippen zeigt die Playlist nur Einträge, deren Titel, Interpret,
-  Album oder Dateiname den Text enthält (ohne Groß-/Kleinschreibung); Nummern und
-  Gruppensummen bleiben, der erste Treffer wird ausgewählt, Eingabe spielt ihn. Escape leert
-  das Feld und behält die Auswahl.
-- **Wellenform und Visualisierung (V4):** `WaveformDisplay` zeigt die Echtzeit-Wellenform der
-  Ausgabe. `VisualDisplay` hat eine eingebaute Visualisierung: Klick schaltet zwischen aus,
-  Spektrum (Fläche mit Farbverlauf auf Schwarz) und Oszilloskop; die Wahl bleibt in der
-  Sitzung.
-- **Bildlaufleisten (V4):** Leisten an anderen Bereichen als der Playlist (z. B. Liedtext der
-  Infobox) erscheinen nur, wenn es etwas zu blättern gibt. V5: Leisten an einem
-  `LayoutScrollView` (Pin `ScrollBarVert`, z. B. der Container der Liedtext-Leiste) erscheinen,
-  sobald der Inhalt höher ist als die Ansicht; sonst nimmt der Inhalt die ganze Breite ein.
-- **Einstellungen (V5):** Hauptmenü „Einstellungen …“ oder Strg+P öffnet einen eigenen Dialog
-  (Farben aus dem Skin-Menü wie die Dateiinfo) mit den Seiten Wiedergabe (Ausgabegerät ab dem
-  nächsten Start, ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt),
-  Oberfläche (Skin sofort, Sprache, Schnellinfo, Immer im Vordergrund, Schließen in den
-  Infobereich), Tastenkürzel (lokale Kürzel neu belegen, Konflikte werden gemeldet; globale
-  Kürzel beim Desktop neu anfragen) und Über (Version, Lizenz GPL-3.0-or-later,
-  Cleanroom-Hinweis). Gespeichert in `settings.json` neben der Sitzungsdatei.
-- **Mehrsprachigkeit (V5):** Oberfläche auf Deutsch und Englisch (eigene Sprachdateien):
-  Menüs, Dialoge, Meldungen, Infobereich, Terminal-Oberfläche, Hilfe. Vorgabe aus `LANG`
-  (`en…` = Englisch, sonst Deutsch), Wahl im Dialog „Einstellungen“.
-- **Wayland (V6):** Menüs und Untermenüs sind echte Popups (`xdg_popup`) am Fenster: das
-  Menü hängt am Knopf bzw. Mauspunkt, Untermenüs am Eintrag; am Bildschirmrand klappt der
-  Compositor sie um oder schiebt sie hinein; Tastatur und Klick außerhalb gehen an das Menü
-  (Klick außerhalb schließt). Die Schnellinfo geht jetzt auch unter Wayland (Popup an der
-  Maus). Fensterschicht auf `winit` 0.31 (Vorabversion) umgestellt; Dateien ziehen über die
-  neue Datenübergabe von winit (`text/uri-list`).
+- **Infobereich und globale Tastenkürzel (V1):** Symbol im Infobereich mit Menü, Tooltip,
+  Zeigen/Verstecken per Klick, Lautstärke per Mausrad; „Beim Schließen in den Infobereich“.
+  Globale Kürzel über das XDG Desktop Portal (die Tasten legt der Desktop fest).
+- **Dateiinfo (V2):** F4 bzw. Kontextmenü: Pfad, Tags, technische Daten, Cover; Tags
+  bearbeiten und speichern (MP3, FLAC, Ogg, MP4, WAV u. a.), Farben aus dem Skin-Menü.
+- **Formulare des Skins (V3):** Infobox mit Titeldaten und Liedtext, Schnellinfo über
+  Playlist-Einträgen, Tray-Steuerung mit Pegelanzeigen.
+- **Anzeigen und Suche (V4):** Schnellsuche im Suchfeld des Skins (Strg+F), Wellenform
+  (`WaveformDisplay`), eingebaute Visualisierung per Klick (Spektrum, Oszilloskop).
+- **Einstellungen und Sprache (V5):** Dialog (Strg+P) mit Wiedergabe, Oberfläche,
+  Tastenkürzeln und Über; Oberfläche Deutsch/Englisch, auch Zeilenmodus und Meldungen zu
+  den Kommandozeilenoptionen (V7). Gespeichert in `settings.json`.
+- **Wayland (V6):** Menüs, Untermenüs und Schnellinfo als Popups am Fenster (`xdg_popup`),
+  Tastatur und Klick außerhalb gehen an das Menü. Fensterschicht auf winit 0.31.
+- **Smoke-Test (V7):** zusätzlich Einstellungen mit Sprachwechsel, Dateiinfo und Infobox;
+  unter weston das Menü-Popup.
+
+### Behoben
+
+- Erstes Zeichen nach dem Öffnen eines Fensters doppelt (X11, BUG-016).
+- Dateiinfo mit dunklem Skin kaum lesbar (BUG-017).
+- Testhilfen ernten ihre Hilfsprozesse auch in Fehlerpfaden (BUG-018).
 
 ### Bekannte Grenzen
 
-- Unter Wayland lassen sich Fenster nicht verstecken; dort werden sie minimiert.
-- Ohne Infobereich (z. B. GNOME ohne Erweiterung) gibt es kein Symbol; Schließen beendet dann
-  wie bisher.
-- Dateiinfo: noch keine Karte „Wellenform“; Cover nur anzeigen. Zwischenablage des Desktops
-  nur mit `wl-clipboard` (Wayland) bzw. `xclip`/`xsel` (X11).
-- Tray-Steuerung unter Wayland an der Stelle, die der Compositor wählt. Infobox und
-  Schnellinfo zeigen noch kein Cover und keine Bewertung.
-- Wayland: Umklappen/Verschieben der Menüs am Bildschirmrand macht der Compositor; weston 10
-  tut es nicht (Menüs können dort abgeschnitten sein). Ein Menü am Knopf weicht nach oben
-  ab der Unterkante des Knopfes aus (es kann den Knopf überdecken).
-- Schnellsuche: markierter Text wird nicht hervorgehoben; Liedtext und andere Textbereiche
-  lassen sich noch nicht blättern. Visualisierung: kein Menü `pmDisplay`, kein Vollbild.
-- Einstellungen: das Ausgabegerät wechselt erst beim nächsten Start. Zeilenmodus (`--line`),
-  Fehlermeldungen einzelner Optionen und Hinweise mit `JAMPLAYER_DEBUG` bleiben Deutsch.
+- Liedtext (Infobox) lässt sich noch nicht blättern.
+- Infobox und Schnellinfo zeigen kein Cover und keine Bewertung.
+- Wayland: Fenster verstecken heißt minimieren; Einrasten und gemeinsames Verschieben nur
+  unter X11.
+- Die Fensterschicht nutzt eine Vorabversion von winit (0.31.0-beta.5); Wechsel auf 0.31.0
+  nach Erscheinen. Dateien ziehen läuft über die neue Schnittstelle (bitte von Hand prüfen).
+- Unter weston klappen Menüs am Bildschirmrand nicht um (der Compositor setzt es nicht um).
 
 ## 0.3.0 – Testversion (2026-12-22)
 

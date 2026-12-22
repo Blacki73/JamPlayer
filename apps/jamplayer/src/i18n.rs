@@ -218,6 +218,22 @@ mod tests {
             assert_eq!(holes(v), holes(&en[k]), "Platzhalter von {k}");
         }
         assert!(de.len() > 100, "nur {} Schlüssel", de.len());
+        // V7 (Antwort 216): Zeilenmodus und Meldungen zu Kommandozeilenoptionen übersetzt
+        for prefix in ["cli.", "line."] {
+            let n = de.keys().filter(|k| k.starts_with(prefix)).count();
+            assert!(n >= 10, "nur {n} Schlüssel {prefix}*");
+        }
+        for k in de
+            .keys()
+            .filter(|k| k.starts_with("cli.") || k.starts_with("line."))
+        {
+            let same = de[k] == en[k];
+            // Zeichen und Befehle wie „j NUMMER“ dürfen gleich klingen, Wörter nicht
+            assert!(
+                !same || de[k].chars().all(|c| !c.is_alphabetic()),
+                "{k} nicht übersetzt"
+            );
+        }
         // Hilfe: beide Sprachen, gleiche Optionen
         let opts = |s: &str| {
             let mut v: Vec<String> = s

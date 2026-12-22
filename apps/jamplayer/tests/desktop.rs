@@ -153,6 +153,7 @@ fn second_call(args: &[&OsArg]) -> Output {
     while child.try_wait().unwrap().is_none() {
         if start.elapsed() > TIMEOUT {
             let _ = child.kill();
+            let _ = child.wait();
             panic!("zweiter Aufruf endet nicht");
         }
         std::thread::sleep(Duration::from_millis(50));

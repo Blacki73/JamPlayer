@@ -138,9 +138,33 @@ fn unknown_option(arg: &str) -> String {
         .filter(|(d, o)| *d <= 2.min(core(o).len() / 2))
         .min_by_key(|(d, _)| *d);
     match best {
-        Some((_, o)) => format!("Unbekannte Option „{arg}“ – meinten Sie „{o}“?"),
-        None => format!("Unbekannte Option „{arg}“"),
+        Some((_, o)) => i18n::trf("cli.unknown_option_hint", &[("arg", arg), ("option", o)]),
+        None => i18n::trf("cli.unknown_option", &[("arg", arg)]),
     }
+}
+
+/// Meldung `key` zur Option `option` (V7: übersetzt).
+fn opt_err(key: &'static str, option: &str) -> String {
+    i18n::trf(key, &[("option", option)])
+}
+
+/// Meldung `key` zur Option `option` mit dem Wert `value`.
+fn value_err(key: &'static str, option: &str, value: &str) -> String {
+    i18n::trf(key, &[("option", option), ("value", value)])
+}
+
+/// an/aus im Zeilenmodus.
+fn on_off(on: bool) -> &'static str {
+    i18n::tr(if on { "line.on" } else { "line.off" })
+}
+
+/// Wiederholen im Zeilenmodus.
+fn repeat_text(r: Repeat) -> &'static str {
+    i18n::tr(match r {
+        Repeat::Off => "line.repeat.off",
+        Repeat::Track => "line.repeat.track",
+        Repeat::Playlist => "line.repeat.all",
+    })
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -194,10 +218,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
             }
             _ => {}
         }
-        let mut value = |name: &str| {
-            it.next()
-                .ok_or_else(|| format!("{name} erwartet einen Wert"))
-        };
+        let mut value = |name: &str| it.next().ok_or_else(|| opt_err("cli.needs_value", name));
         match s.as_str() {
             "-h" | "--help" => {
                 print!("{}", help());
@@ -218,13 +239,13 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 a.playback.crossfade_ms = value("--crossfade")?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| "--crossfade: Millisekunden erwartet")?
+                    .map_err(|_| opt_err("cli.expects_ms", "--crossfade"))?
             }
             "--gap" => {
                 a.playback.gap_ms = value("--gap")?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| "--gap: Millisekunden erwartet")?
+                    .map_err(|_| opt_err("cli.expects_ms", "--gap"))?
             }
             "--replaygain" => {
                 a.playback.replay_gain.mode =
@@ -232,7 +253,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                         "off" => ReplayGainMode::Off,
                         "track" => ReplayGainMode::Track,
                         "album" => ReplayGainMode::Album,
-                        other => return Err(format!("--replaygain: unbekannt „{other}“")),
+                        other => return Err(value_err("cli.unknown_value", "--replaygain", other)),
                     }
             }
             "--tempo" | "--pitch" | "--speed" => {
@@ -240,7 +261,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 let v: f32 = value(&name)?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| format!("{name}: Zahl erwartet"))?;
+                    .map_err(|_| opt_err("cli.expects_number", &name))?;
                 match name.as_str() {
                     "--tempo" => a.playback.tempo = v,
                     "--pitch" => a.playback.pitch_semitones = v,
@@ -252,14 +273,14 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                     value("--rg-preamp")?
                         .to_string_lossy()
                         .parse()
-                        .map_err(|_| "--rg-preamp: Zahl in dB erwartet")?
+                        .map_err(|_| opt_err("cli.expects_db", "--rg-preamp"))?
             }
             "--curve" => {
                 a.dsp.volume_curve = match value("--curve")?.to_string_lossy().as_ref() {
                     "linear" => VolumeCurve::Linear,
                     "log" => VolumeCurve::Logarithmic,
                     "loudness" => VolumeCurve::Loudness,
-                    other => return Err(format!("--curve: unbekannt „{other}“")),
+                    other => return Err(value_err("cli.unknown_value", "--curve", other)),
                 }
             }
             "--eq-preset" => {
@@ -267,7 +288,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 let p = builtin_presets()
                     .into_iter()
                     .find(|p| p.name.eq_ignore_ascii_case(&name))
-                    .ok_or_else(|| format!("--eq-preset: unbekannt „{name}“"))?;
+                    .ok_or_else(|| value_err("cli.unknown_value", "--eq-preset", &name))?;
                 a.dsp.eq.enabled = true;
                 a.dsp.eq.preamp_db = p.preamp_db;
                 a.dsp.eq.gains_db = p.gains_db;
@@ -278,11 +299,15 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                     .split(',')
                     .map(|x| x.trim().parse::<f32>())
                     .collect::<Result<_, _>>()
-                    .map_err(|_| "--eq: Zahlen in dB erwartet")?;
+                    .map_err(|_| opt_err("cli.expects_db_list", "--eq"))?;
                 if gains.len() != BANDS {
-                    return Err(format!(
-                        "--eq: {BANDS} Werte erwartet, {} erhalten",
-                        gains.len()
+                    return Err(i18n::trf(
+                        "cli.eq_count",
+                        &[
+                            ("option", "--eq"),
+                            ("n", &BANDS.to_string()),
+                            ("got", &gains.len().to_string()),
+                        ],
                     ));
                 }
                 a.dsp.eq.enabled = true;
@@ -293,7 +318,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 a.dsp.eq.preamp_db = value("--preamp")?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| "--preamp: Zahl in dB erwartet")?;
+                    .map_err(|_| opt_err("cli.expects_db", "--preamp"))?;
             }
             "--fx" => {
                 for fx in value("--fx")?.to_string_lossy().split(',') {
@@ -305,7 +330,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                         "bass" => a.dsp.bass.enabled = true,
                         "enhancer" => a.dsp.enhancer.enabled = true,
                         "voice" => a.dsp.voice_remover.enabled = true,
-                        other => return Err(format!("--fx: unbekannter Effekt „{other}“")),
+                        other => return Err(value_err("cli.unknown_effect", "--fx", other)),
                     }
                 }
             }
@@ -315,20 +340,20 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 let v: f32 = value("--volume")?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| "--volume: Zahl 0-100 erwartet")?;
+                    .map_err(|_| opt_err("cli.expects_volume", "--volume"))?;
                 a.volume = (v / 100.0).clamp(0.0, 1.0);
             }
             "--rate" => {
                 a.rate = value("--rate")?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| "--rate: Zahl erwartet")?
+                    .map_err(|_| opt_err("cli.expects_number", "--rate"))?
             }
             "--channels" => {
                 a.channels = value("--channels")?
                     .to_string_lossy()
                     .parse()
-                    .map_err(|_| "--channels: Zahl erwartet")?
+                    .map_err(|_| opt_err("cli.expects_number", "--channels"))?
             }
             "--shuffle" => a.mode.shuffle = true,
             "--repeat" => {
@@ -336,14 +361,14 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                     "off" => Repeat::Off,
                     "track" => Repeat::Track,
                     "all" => Repeat::Playlist,
-                    v => return Err(format!("--repeat: unbekannter Modus {v}")),
+                    v => return Err(value_err("cli.unknown_mode", "--repeat", v)),
                 }
             }
             "--codepage" => {
                 let v = value("--codepage")?;
                 a.codepage = encoding_rs::Encoding::for_label(v.to_string_lossy().as_bytes())
                     .ok_or_else(|| {
-                        format!("--codepage: unbekannte Kodierung {}", v.to_string_lossy())
+                        value_err("cli.unknown_codepage", "--codepage", &v.to_string_lossy())
                     })?;
             }
             "--save-playlist" => a.save_playlist = Some(value("--save-playlist")?.into()),
@@ -473,10 +498,11 @@ fn print_event(ev: &PlayerEvent, session: &Session) {
                 .now_playing_entry()
                 .map(|e| e.display_name())
                 .unwrap_or_else(|| i.display_name());
+            let bits = i.bits_per_sample.map_or("?".into(), |b| b.to_string());
             println!(
-                "\n▶ {name}  [{dur}, {}, {} Bit]",
+                "\n▶ {name}  [{dur}, {}, {}]",
                 i.source_spec,
-                i.bits_per_sample.map_or("?".into(), |b| b.to_string())
+                i18n::trf("line.bits", &[("bits", &bits)])
             );
         }
         PlayerEvent::TrackError { path, message, .. } => {
@@ -500,12 +526,18 @@ fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), S
     if c.entries.is_empty() {
         return Err(i18n::tr("msg.nothing_playable_found").into());
     }
-    let id = session.playlists.create("Standard");
+    let id = session.playlists.create(i18n::tr("line.default_playlist"));
     let list = session.playlists.get_mut(id).map_err(|e| e.to_string())?;
     list.add(c.entries).map_err(|e| e.to_string())?;
     if let Some(out) = &args.save_playlist {
         formats::write(out, list.entries()).map_err(|e| format!("{}: {e}", out.display()))?;
-        println!("Playlist gespeichert: {}", out.display());
+        println!(
+            "{}",
+            i18n::trf(
+                "line.playlist_saved",
+                &[("path", &out.display().to_string())]
+            )
+        );
     }
     Ok((session, id))
 }
@@ -692,7 +724,7 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
     };
     let mut writer = hound::WavWriter::create(out, ws).map_err(|e| e.to_string())?;
     if !session.play() {
-        return Err("nichts abspielbar".into());
+        return Err(i18n::tr("msg.nothing_playable").into());
     }
     let mut buf = vec![0.0f32; 4096 * usize::from(spec.channels)];
     let mut idle = std::time::Instant::now();
@@ -711,7 +743,7 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
             idle = std::time::Instant::now();
         } else {
             if idle.elapsed() > Duration::from_secs(30) {
-                return Err("Zeitüberschreitung beim Offline-Rendering".into());
+                return Err(i18n::tr("line.render_timeout").into());
             }
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -719,9 +751,18 @@ fn run_render(args: &Args, out: &PathBuf) -> Result<(), String> {
     let frames = writer.duration();
     writer.finalize().map_err(|e| e.to_string())?;
     println!(
-        "\n{} geschrieben: {} ({spec})",
-        out.display(),
-        fmt_time(spec.duration_of_frames(u64::from(frames)))
+        "\n{}",
+        i18n::trf(
+            "line.written",
+            &[
+                ("path", &out.display().to_string()),
+                (
+                    "duration",
+                    &fmt_time(spec.duration_of_frames(u64::from(frames)))
+                ),
+                ("spec", &spec.to_string()),
+            ]
+        )
     );
     Ok(())
 }
@@ -747,11 +788,16 @@ fn print_playlist(session: &Session, id: PlaylistId) {
     }
     let mode = session.nav.mode();
     println!(
-        "  {} Einträge, {}  ·  Wiederholen: {:?}  ·  Zufall: {}",
-        list.len(),
-        fmt_time(list.total_duration()),
-        mode.repeat,
-        if mode.shuffle { "an" } else { "aus" }
+        "  {}",
+        i18n::trf(
+            "line.summary",
+            &[
+                ("n", &list.len().to_string()),
+                ("duration", &fmt_time(list.total_duration())),
+                ("repeat", repeat_text(mode.repeat)),
+                ("shuffle", on_off(mode.shuffle)),
+            ]
+        )
     );
 }
 
@@ -773,19 +819,28 @@ fn run_play(args: &Args) -> Result<(), String> {
         // Terminal-Oberfläche ohne Audiogerät wie die Skin-Oberfläche: ohne Ton (Rückfrage 138;
         // U1, Steuerung per MPRIS auch ohne Gerät)
         Err(e) if use_tui => {
-            eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+            eprintln!(
+                "{}",
+                i18n::trf("msg.no_audio", &[("error", &e.to_string())])
+            );
             alsa_diagnostics();
             Player::open_silent(AudioSpec::new(44_100, 2))
         }
         Err(e) => return Err(e.to_string()),
     };
-    println!("Ausgabe: {}", player.output_spec());
+    println!(
+        "{}",
+        i18n::trf(
+            "line.output",
+            &[("spec", &player.output_spec().to_string())]
+        )
+    );
     let (mut session, list_id) = if args.files.is_empty() {
         restore_session(args, player)?
     } else {
         let mut s = build_session(args, player)?;
         if !s.0.play() {
-            return Err("nichts abspielbar".into());
+            return Err(i18n::tr("msg.nothing_playable").into());
         }
         s
     };
@@ -801,9 +856,16 @@ fn run_play(args: &Args) -> Result<(), String> {
             .ok()
             .flatten()
             .and_then(|s| s.skin);
+        let shown = path.display().to_string();
         match st.save(path) {
-            Ok(()) => println!("Sitzung gespeichert: {}", path.display()),
-            Err(e) => eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display()),
+            Ok(()) => println!("{}", i18n::trf("line.session_saved", &[("path", &shown)])),
+            Err(e) => eprintln!(
+                "{}",
+                i18n::trf(
+                    "msg.session_not_saved",
+                    &[("path", &shown), ("error", &e.to_string())]
+                )
+            ),
         }
     }
     result
@@ -811,13 +873,16 @@ fn run_play(args: &Args) -> Result<(), String> {
 
 /// Letzte Sitzung laden; ausdrücklich angegebene Einstellungen gelten zusätzlich.
 fn restore_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), String> {
-    let path = args.session_file.as_ref().ok_or("keine Sitzungsdatei")?;
+    let path = args
+        .session_file
+        .as_ref()
+        .ok_or_else(|| i18n::tr("line.no_session_file").to_owned())?;
     let state = jam_session::state::SessionState::load(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
         .ok_or_else(|| {
-            format!(
-                "keine Eingaben und keine gespeicherte Sitzung ({})",
-                path.display()
+            i18n::trf(
+                "line.no_saved_session",
+                &[("path", &path.display().to_string())],
             )
         })?;
     let mut session = Session::new(player, seed());
@@ -836,11 +901,17 @@ fn restore_session(args: &Args, player: Player) -> Result<(Session, PlaylistId),
         .map(|n| n.0.playlist)
         .or_else(|| session.nav.current().map(|c| c.playlist))
         .or_else(|| session.playlists.active())
-        .ok_or("gespeicherte Sitzung ist leer")?;
+        .ok_or_else(|| i18n::tr("line.session_empty").to_owned())?;
     if !session.resume() {
-        return Err("nichts abspielbar".into());
+        return Err(i18n::tr("msg.nothing_playable").into());
     }
-    println!("Sitzung fortgesetzt: {}", path.display());
+    println!(
+        "{}",
+        i18n::trf(
+            "line.session_resumed",
+            &[("path", &path.display().to_string())]
+        )
+    );
     Ok((session, list_id))
 }
 
@@ -884,12 +955,12 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                                 entry,
                             });
                         }
-                        None => eprintln!("j NUMMER (siehe l)"),
+                        None => eprintln!("{}", i18n::tr("line.usage_jump")),
                     }
                 }
                 Some("s") => match parts.next().and_then(|v| v.parse::<f64>().ok()) {
                     Some(sec) if sec >= 0.0 => session.seek(Duration::from_secs_f64(sec)),
-                    _ => eprintln!("s SEKUNDEN"),
+                    _ => eprintln!("{}", i18n::tr("line.usage_seek")),
                 },
                 Some("+") => {
                     let p = session.player();
@@ -909,30 +980,40 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                     };
                     session.nav.set_mode(m);
                     session.refresh();
-                    println!("\nWiederholen: {:?}", m.repeat);
+                    println!(
+                        "\n{}",
+                        i18n::trf("line.repeat", &[("repeat", repeat_text(m.repeat))])
+                    );
                 }
                 Some("z") => {
                     let mut m = session.nav.mode();
                     m.shuffle = !m.shuffle;
                     session.nav.set_mode(m);
                     session.refresh();
-                    println!("\nZufall: {}", if m.shuffle { "an" } else { "aus" });
+                    println!(
+                        "\n{}",
+                        i18n::trf("line.shuffle", &[("shuffle", on_off(m.shuffle))])
+                    );
                 }
                 Some("k") => {
                     session.nav.stop_after_current = !session.nav.stop_after_current;
                     session.refresh();
-                    println!(
-                        "\nNach diesem Titel anhalten: {}",
-                        if session.nav.stop_after_current {
-                            "ja"
-                        } else {
-                            "nein"
-                        }
-                    );
+                    let v = i18n::tr(if session.nav.stop_after_current {
+                        "line.yes"
+                    } else {
+                        "line.no"
+                    });
+                    println!("\n{}", i18n::trf("line.stop_after", &[("value", v)]));
                 }
                 Some("m") if session.add_bookmark(None) => {
                     let b = session.bookmarks.all().last().expect("eben angelegt");
-                    println!("\nLesezeichen: {} bei {}", b.name, fmt_time(b.position));
+                    println!(
+                        "\n{}",
+                        i18n::trf(
+                            "line.bookmark",
+                            &[("name", &b.name), ("position", &fmt_time(b.position))]
+                        )
+                    );
                 }
                 _ => {}
             }
@@ -944,14 +1025,15 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                 } => {
                     let dur = duration.map(fmt_time).unwrap_or_else(|| "?".into());
                     let paused = if session.state() == PlayerState::Paused {
-                        "  (Pause)"
+                        format!("  ({})", i18n::tr("line.paused"))
                     } else {
-                        ""
+                        String::new()
                     };
+                    let volume = format!("{:>3}", (session.player().volume() * 100.0).round());
                     print!(
-                        "\r  {} / {dur}  Lautstärke {:>3} %{paused}   ",
+                        "\r  {} / {dur}  {}{paused}   ",
                         fmt_time(position),
-                        (session.player().volume() * 100.0).round()
+                        i18n::trf("line.volume", &[("volume", &volume)])
                     );
                     let _ = std::io::stdout().flush();
                 }
@@ -999,6 +1081,25 @@ mod arg_tests {
         assert_eq!(e, "Unbekannte Option „--xyzzy-plugh“");
         let e = parse(&["-x"]).err().unwrap();
         assert!(e.starts_with("Unbekannte Option „-x“"), "{e}");
+    }
+
+    /// V7: Meldungen zu Optionen auf Englisch.
+    #[test]
+    fn option_errors_in_english() {
+        i18n::set_lang(i18n::Lang::En);
+        let e = parse(&["-skin"]).err().unwrap();
+        assert_eq!(e, "Unknown option \"-skin\" – did you mean \"--skin\"?");
+        let e = parse(&["--volume"]).err().unwrap();
+        assert_eq!(e, "--volume expects a value");
+        let e = parse(&["--repeat", "nie"]).err().unwrap();
+        assert_eq!(e, "--repeat: unknown mode \"nie\"");
+        let e = parse(&["--eq", "1,2"]).err().unwrap();
+        assert_eq!(e, format!("--eq: {BANDS} values expected, 2 given"));
+        assert_eq!(repeat_text(Repeat::Track), "track");
+        assert_eq!(on_off(true), "on");
+        i18n::set_lang(i18n::Lang::De);
+        let e = parse(&["--volume", "laut"]).err().unwrap();
+        assert_eq!(e, "--volume: Zahl 0-100 erwartet");
     }
 
     /// `-` allein und alles nach `--` sind Eingaben; Werte mit `-` (z. B. `--pitch -3`) bleiben

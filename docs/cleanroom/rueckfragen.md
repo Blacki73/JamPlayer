@@ -1216,3 +1216,9 @@ Drag & Drop von Dateien wird beim Test der 0.4.0 von Hand geprüft (README-Check
 
 Geprüft nach dem Zusammenführen (1305221): make ci grün (675 Tests), darunter der Wayland-Test
 der durchsichtigen Ecke (softbuffer-Patch wirkt weiter).
+
+## Rückfragen zu V7 „Freigabe 0.4.0“ (2026-12-22, Branch t04-v7; JamPlayer-Festlegung)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 218 | 2026-12-22 | Auftrag V7 Punkt 2, Antwort 216 | **Umfang der Übersetzung (Zeilenmodus, Optionen):** Übersetzt sind alle Meldungen zu Kommandozeilenoptionen (unbekannte Option mit Vorschlag, fehlender oder falscher Wert, unbekannter Modus/Effekt/Kodierung) und alle Ausgaben des Zeilenmodus `--line` und von `--render` (Ausgabegerät, Titelzeile, Playlist mit Summenzeile, Wiederholen/Zufall/Anhalten/Lesezeichen, Zeitzeile mit Lautstärke und Pause, Hinweise `j NUMMER`/`s SEKUNDEN`, Sitzung gespeichert/fortgesetzt, Fehler). Die Befehlstasten des Zeilenmodus (q, p, n, b, j, s, +, −, l, r, z, k, m) bleiben gleich. Wiederholen heißt jetzt „aus/Titel/Playlist“ bzw. „off/track/playlist“ (vorher die Rust-Namen `Off/Track/Playlist`). Der Name der Playlist, die `--line`/`--render` anlegen, folgt der Sprache („Standard“/„Default“); er landet so in der Sitzung. Deutsch bleiben nach Antwort 216 `--list-devices`/`--list-presets` und Hinweise mit `JAMPLAYER_DEBUG`. Einverstanden? | So umgesetzt (`main.rs`, Schlüssel `cli.*`, `line.*`). |

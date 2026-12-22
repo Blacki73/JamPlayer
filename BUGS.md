@@ -297,3 +297,21 @@ Vorlage:
   `light_skin_colors_together`, `low_contrast_uses_default_everywhere` (Testskin dunkel wie
   bisher, hell über `testskin::skin_menu`).
 - Status: behoben (2026-12-22, V2b); Sichtprüfung mit Pandemic durch das Spec-Team offen.
+
+## BUG-018: Testhilfen lassen in Fehlerpfaden Kindprozesse ungeerntet
+- Status: behoben (2026-12-22, V7)
+- Komponente(n): apps/jamplayer/tests/desktop.rs (`second_call`),
+  crates/jam-desktop/tests/tray_portal.rs (`Bus::start`)
+- Symptom: Im Container (PID-Limit 2048) sammelten sich Zombie-Prozesse; `make ci` brach mit
+  „Resource temporarily unavailable“ ab (rustc konnte keine Threads mehr starten). Hauptursache
+  ist der Startprozess des Containers, der verwaiste Prozesse nicht erntet (außerhalb des Repos).
+- Ursache (eigener Anteil): `second_call` beendete den hängenden jamplayer bei Zeitüberschreitung
+  mit `kill()`, aber ohne `wait()`; `Bus::start` ließ dbus-daemon bei leerer Adresse ohne
+  `wait()` und bei Lesefehlern ganz ohne Beenden zurück.
+- Lösung: `kill()` + `wait()` in `second_call`; dbus-daemon wird sofort in `Bus` gelegt, dessen
+  `Drop` beendet und erntet. Geprüft: alle übrigen `spawn()` in Tests liegen in `Kill`/`Bus`
+  (Drop mit `kill` + `wait`) oder warten über `status()`/`output()`/`wait_with_output()`;
+  `tools/wayland-test.sh` erntet weston per `wait` im `trap`; Xvfb und Sitzungsbus laufen unter
+  `xvfb-run`/`dbus-run-session`. Im Programm werden `xdg-open` (Thread mit `wait`), zenity/
+  kdialog (`status()`/`output()`) und Zwischenablage-Programme (`wait`) ebenfalls geerntet.
+- Tests: make ci / make test-desktop (keine neuen; Fehlerpfade).
