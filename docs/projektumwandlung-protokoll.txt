@@ -4527,3 +4527,9 @@ Rückfragen: 238–243.
 
 2026-12-22 Spec-Team: X2 zusammengeführt (331e72e), Antworten 238–243; make ci grün (769 Tests).
   Beobachtung nicht verfügbarer Playlist-Einträge in der Referenzumgebung → skin-list-controls.md §3.9.
+
+2026-12-22 Spec-Team (X6-Vorarbeit): Klick auf den 4. Stern eines Playlist-Eintrags, der nicht in der
+  Bibliothek der Referenzumgebung ist (Pandemic, spec-ref/shots/ref/rate/): keine sichtbare Änderung,
+  auch kein Hover-Vorschau-Bild. Deutung [UNBESTÄTIGT]: AIMP bewertet nur Bibliothekseinträge.
+  JamPlayer bleibt bei Antwort 225/227 (Bewertung auch außerhalb der Bibliothek) – bewusste Abweichung,
+  in FEATURES.md als JamPlayer-Erweiterung führen. Bibliothek mit Inhalt in AIMP folgt in X6.
