@@ -644,12 +644,14 @@ fn run_skin(args: &Args) -> Result<(), String> {
             .as_ref()
             .map(|s| s.windows.clone())
             .unwrap_or_default(),
+        close_to_tray: saved.as_ref().is_some_and(|s| s.close_to_tray),
     };
     let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
     if let Some(path) = &args.session_file {
         let mut st = start::state_to_save(session.as_ref(), saved, &skin);
         st.equalizer_window = windows.equalizer;
         st.windows = windows.layout;
+        st.close_to_tray = windows.close_to_tray;
         if let Err(e) = st.save(path) {
             eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display());
         }

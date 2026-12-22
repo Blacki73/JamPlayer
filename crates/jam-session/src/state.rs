@@ -191,6 +191,10 @@ pub struct SessionState {
     /// Lage und Größe der Fenster, Andockzustand (U6); fehlt in älteren Dateien.
     #[serde(skip_serializing_if = "WindowLayout::is_empty")]
     pub windows: WindowLayout,
+    /// Schließen versteckt die Fenster im Infobereich statt zu beenden (V1); Vorgabe aus,
+    /// fehlt in älteren Dateien.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub close_to_tray: bool,
 }
 
 /// Lage (Inhalt oben links, Bildschirm) und Größe eines Fensters.
@@ -243,6 +247,7 @@ impl Default for SessionState {
             skin: None,
             equalizer_window: false,
             windows: WindowLayout::default(),
+            close_to_tray: false,
         }
     }
 }
@@ -391,6 +396,7 @@ impl Session {
             skin: None,
             equalizer_window: false,
             windows: WindowLayout::default(),
+            close_to_tray: false,
         }
     }
 

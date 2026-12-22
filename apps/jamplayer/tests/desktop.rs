@@ -8,6 +8,7 @@
 //!   ohne Datei holt er das Fenster nach vorn; `--new-instance` startet eine weitere Instanz.
 //! - Fensterbild: `_NET_WM_ICON` (32/64/128 px) und WM_CLASS am X11-Fenster.
 //! - Terminal-Oberfläche (`--tui` in einem Pseudoterminal über `script`) ist ebenso steuerbar.
+//! - Infobereich und globale Kürzel (V1) mit Test-Watcher und Test-Portal.
 //!
 //! Wiedergabe über den stummen Ausgabeweg (kein Audiogerät im Container). Ohne Session-Bus,
 //! `DISPLAY` oder `playerctl` überspringen sich die Tests mit Hinweis.
@@ -430,5 +431,267 @@ fn mpris_controls_tui() {
     dbus_send("org.mpris.MediaPlayer2.Quit");
     let status = wait_exit(&mut child, &log);
     assert!(status.success(), "{status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `ToolTip` des Symbols: (Symbolname, Bilder, Überschrift, Text).
+type ToolTip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
+
+/// V1: Test-Watcher (`org.kde.StatusNotifierWatcher`) auf dem privaten Bus.
+struct TestWatcher {
+    items: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+#[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
+impl TestWatcher {
+    fn register_status_notifier_item(&self, service: String) {
+        self.items.lock().unwrap().push(service);
+    }
+}
+
+/// V1: Test-Portal `GlobalShortcuts` (antwortet sofort, merkt sich die Sitzungen).
+struct TestPortal {
+    sessions: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+type Opts = std::collections::HashMap<String, zvariant::OwnedValue>;
+
+fn opt(o: &Opts, k: &str) -> String {
+    o.get(k)
+        .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+        .unwrap_or_default()
+}
+
+/// Antwort `Response(0, results)` an den Aufrufer auf seinem Anfragepfad.
+async fn respond(
+    conn: &zbus::Connection,
+    h: &zbus::message::Header<'_>,
+    token: &str,
+    results: std::collections::HashMap<&str, zvariant::Value<'_>>,
+) -> zvariant::OwnedObjectPath {
+    let dest = h.sender().map(|s| s.to_string()).unwrap_or_default();
+    let part = dest.trim_start_matches(':').replace('.', "_");
+    let req = format!("/org/freedesktop/portal/desktop/request/{part}/{token}");
+    conn.emit_signal(
+        Some(dest.as_str()),
+        req.as_str(),
+        "org.freedesktop.portal.Request",
+        "Response",
+        &(0u32, results),
+    )
+    .await
+    .unwrap();
+    zvariant::OwnedObjectPath::try_from(req).unwrap()
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.GlobalShortcuts")]
+impl TestPortal {
+    async fn create_session(
+        &self,
+        #[zbus(header)] h: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+        options: Opts,
+    ) -> zvariant::OwnedObjectPath {
+        let part = h
+            .sender()
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+            .trim_start_matches(':')
+            .replace('.', "_");
+        let session = format!(
+            "/org/freedesktop/portal/desktop/session/{part}/{}",
+            opt(&options, "session_handle_token")
+        );
+        self.sessions.lock().unwrap().push(session.clone());
+        let mut results = std::collections::HashMap::new();
+        results.insert("session_handle", zvariant::Value::from(session));
+        respond(conn, &h, &opt(&options, "handle_token"), results).await
+    }
+
+    async fn bind_shortcuts(
+        &self,
+        #[zbus(header)] h: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+        _session: zvariant::OwnedObjectPath,
+        shortcuts: Vec<(String, Opts)>,
+        _parent: String,
+        options: Opts,
+    ) -> zvariant::OwnedObjectPath {
+        let mut results = std::collections::HashMap::new();
+        results.insert("shortcuts", zvariant::Value::from(shortcuts));
+        respond(conn, &h, &opt(&options, "handle_token"), results).await
+    }
+
+    #[zbus(signal)]
+    async fn activated(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        session: zvariant::ObjectPath<'_>,
+        shortcut_id: &str,
+        timestamp: u64,
+        options: std::collections::HashMap<&str, zvariant::Value<'_>>,
+    ) -> zbus::Result<()>;
+}
+
+/// `WM_DELETE_WINDOW` an das Fenster (wie das Schließen durch die Fensterverwaltung).
+fn send_close(conn: &RustConnection, w: Window) {
+    use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+    let atom = |n: &[u8]| conn.intern_atom(false, n).unwrap().reply().unwrap().atom;
+    let protocols = atom(b"WM_PROTOCOLS");
+    let delete = atom(b"WM_DELETE_WINDOW");
+    let ev = ClientMessageEvent::new(32, w, protocols, [delete, 0, 0, 0, 0]);
+    conn.send_event(false, w, EventMask::NO_EVENT, ev).unwrap();
+    conn.flush().unwrap();
+}
+
+/// V1: Infobereich und globale Kürzel mit Test-Watcher und Test-Portal auf dem privaten Bus:
+/// Anmeldung, Tooltip mit dem Titel, Linksklick versteckt/zeigt das Fenster, Schließen
+/// (`WM_DELETE_WINDOW`) versteckt es bei „Schließen in den Infobereich“, das globale Kürzel
+/// „Fenster zeigen“ holt es zurück, „Beenden“ im Menü des Symbols beendet; die Einstellung
+/// bleibt in der Sitzung.
+#[test]
+#[ignore = "braucht Session-Bus, X-Server und playerctl (make test-desktop)"]
+fn tray_and_global_shortcuts() {
+    if !ready("tray", true) {
+        return;
+    }
+    let dir = tmpdir("tray");
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let a = dir.join("a.wav");
+    wav(&a, 30, "Tray-Titel", "V1-Band");
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.close_to_tray = true;
+    st.save(&session).unwrap();
+    // Test-Watcher und Test-Portal
+    let items = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sessions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let bus = zbus::blocking::Connection::session().unwrap();
+    bus.object_server()
+        .at(
+            "/StatusNotifierWatcher",
+            TestWatcher {
+                items: items.clone(),
+            },
+        )
+        .unwrap();
+    bus.object_server()
+        .at(
+            "/org/freedesktop/portal/desktop",
+            TestPortal {
+                sessions: sessions.clone(),
+            },
+        )
+        .unwrap();
+    bus.request_name("org.kde.StatusNotifierWatcher").unwrap();
+    bus.request_name("org.freedesktop.portal.Desktop").unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&a)
+        .env("JAMPLAYER_DEBUG", "1")
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    wait("beim Watcher angemeldet", &log, || {
+        !items.lock().unwrap().is_empty()
+    });
+    let item = items.lock().unwrap()[0].clone();
+    assert!(item.starts_with("org.kde.StatusNotifierItem-"), "{item}");
+    let call = |path: &str, iface: &str, method: &str, body: &(i32, i32)| {
+        bus.call_method(Some(item.as_str()), path, Some(iface), method, body)
+            .unwrap();
+    };
+    // Tooltip: aktueller Titel
+    let tooltip = || -> String {
+        let r = bus
+            .call_method(
+                Some(item.as_str()),
+                "/StatusNotifierItem",
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &("org.kde.StatusNotifierItem", "ToolTip"),
+            )
+            .unwrap();
+        let v: zvariant::OwnedValue = r.body().deserialize().unwrap();
+        let t: ToolTip = v.try_into().unwrap();
+        t.3
+    };
+    wait("Tooltip mit Titel", &log, || {
+        tooltip() == "V1-Band – Tray-Titel"
+    });
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut win = None;
+    wait("Fenster", &log, || {
+        win = find_window(&conn, root);
+        win.is_some()
+    });
+    let win = win.unwrap();
+    // Linksklick: verstecken, erneut: zeigen
+    let activate = || {
+        call(
+            "/StatusNotifierItem",
+            "org.kde.StatusNotifierItem",
+            "Activate",
+            &(0, 0),
+        )
+    };
+    activate();
+    wait("Linksklick versteckt", &log, || {
+        find_window(&conn, root).is_none()
+    });
+    activate();
+    wait("Linksklick zeigt", &log, || {
+        find_window(&conn, root).is_some()
+    });
+    // Schließen versteckt (Einstellung aus der Sitzung)
+    send_close(&conn, win);
+    wait("Schließen versteckt", &log, || {
+        find_window(&conn, root).is_none()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.0.try_wait().unwrap().is_none(), "läuft weiter");
+    // globales Kürzel „Fenster zeigen“
+    wait("Kürzel angemeldet", &log, || {
+        !sessions.lock().unwrap().is_empty()
+    });
+    let s = sessions.lock().unwrap()[0].clone();
+    let iface = bus
+        .object_server()
+        .interface::<_, TestPortal>("/org/freedesktop/portal/desktop")
+        .unwrap();
+    zbus::block_on(TestPortal::activated(
+        iface.signal_emitter(),
+        zvariant::ObjectPath::try_from(s.as_str()).unwrap(),
+        "show-window",
+        0,
+        std::collections::HashMap::new(),
+    ))
+    .unwrap();
+    wait("Kürzel zeigt", &log, || find_window(&conn, root).is_some());
+    // „Beenden“ im Menü des Symbols (Eintrag 8)
+    bus.call_method(
+        Some(item.as_str()),
+        "/MenuBar",
+        Some("com.canonical.dbusmenu"),
+        "Event",
+        &(8i32, "clicked", zvariant::Value::from(0i32), 0u32),
+    )
+    .unwrap();
+    let status = wait_exit(&mut child, &log);
+    assert!(
+        status.success(),
+        "{status:?}\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.close_to_tray, "Einstellung gespeichert");
     let _ = std::fs::remove_dir_all(&dir);
 }

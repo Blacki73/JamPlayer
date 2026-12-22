@@ -10,3 +10,6 @@ license.workspace = true
 # D-Bus in reinem Rust (MPRIS, Übergabe an die laufende Instanz); MIT. Blockierende API mit
 # eigenem Ausführungsthread (async-io), kein tokio. Siehe docs/PLAN.md §3.
 zbus = { version = "5.13", default-features = false, features = ["async-io", "blocking-api"] }
+# Typen für das dbusmenu-Layout des Infobereichs (V1; schon Abhängigkeit von zbus), MIT
+zvariant = { version = "5.15", default-features = false }
+serde = { version = "1", features = ["derive"] }

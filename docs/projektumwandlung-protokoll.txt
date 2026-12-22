@@ -3905,3 +3905,32 @@ Rückfragen: 187–189.
 
 2026-12-22 Spec-Team: Meilenstein Testversion 0.4.0 „Komfort“ (V1–V7) im PLAN festgelegt,
   Branch testversion-0.4 ab main (v0.3.0).
+
+2026-12-22 Implementierungs-Team: V1 „Infobereich und globale Tastenkürzel“ (Branch t04-v1 ab
+80583eb; eigene Festlegung ohne AIMP-Spec, PLAN §4 Testversion 0.4)
+jam-desktop:
+  - tray.rs (neu): StatusNotifierItem (`org.kde.StatusNotifierItem`) und dbusmenu
+    (`com.canonical.dbusmenu`, Layout-Typ MenuLayout `(ia{sv}av)`), Anmeldung beim Watcher,
+    erneute Prüfung alle 2 s; Aufträge TrayCommand (Activate, Abspielen/Pause, Stopp, Weiter,
+    Zurück, Fenster, Beenden, Lautstärke in Rasten); Tooltip und Menütexte aus TrayState.
+    Rückfragen 190, 191.
+  - shortcuts.rs (neu): Portal `GlobalShortcuts` (CreateSession, BindShortcuts, Activated) in
+    eigenem Thread, sieben Aktionen mit Vorschlägen Strg+Alt+…; ohne Portal Unavailable.
+    Rückfrage 192. Kein X11-Grab.
+  - Abhängigkeiten zvariant, serde direkt (schon über zbus da), PLAN §3.
+jam-render (Fenster): Reaction::visible (alle Fenster zeigen/verstecken; Wayland: minimieren,
+  Rückfrage 194), WindowContent::close_requested (Vorgabe beenden), neue weitere Fenster
+  versteckt öffnen, solange versteckt.
+jam-session: SessionState.close_to_tray (fehlt = aus).
+JamPlayer: Desktop::enable_shell (nur Skin-Oberfläche), Aufträge aus Infobereich und Kürzeln
+  über pump (Lautstärkeschritt 2 %), Tooltip „Künstler – Titel“; FormWindow: versteckt,
+  Schließen/acMainExit verstecken bei „Beim Schließen in den Infobereich“ mit angemeldetem
+  Symbol (Rückfrage 193), Hauptmenü-Haken; skinwin::Windows.close_to_tray.
+Angepasste Tests: keine (Desktop::pump hat den Parameter `visible`, die TUI übergibt `true`).
+Tests (+9): jam-desktop tray (Menü/Labels, Rasten/Bild), shortcuts (Kennungen), tray_portal.rs
+  mit eigenem dbus-daemon (Anmeldung/Menü/Tooltip/Klicks/Menüeinträge, späte Anmeldung,
+  Portal: Binden und Activated, ohne Portal Unavailable); jamplayer close_to_tray_needs_tray;
+  desktop.rs tray_and_global_shortcuts (Xvfb + privater Bus: Test-Watcher und Test-Portal,
+  Linksklick versteckt/zeigt, WM_DELETE_WINDOW versteckt, Kürzel zeigt, Menü „Beenden“).
+Systempakete: keine neuen (dbus-daemon, dbus-bin schon im Containerfile).
+Rückfragen: 190–194.
