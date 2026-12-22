@@ -15,6 +15,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, LineGauge, Paragraph, Row, Table, TableState, Tabs};
 use ratatui::Frame;
 
+use crate::i18n::{tr, trf};
+
 const SEEK_STEP: Duration = Duration::from_secs(5);
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 
@@ -155,7 +157,7 @@ impl Tui {
                     q.pop();
                     let found = self.find(s, 0);
                     if !found {
-                        self.say("keine Treffer");
+                        self.say(tr("tui.no_hits"));
                     }
                 }
                 KeyCode::F(3) => {
@@ -166,7 +168,7 @@ impl Tui {
                     q.push(c);
                     let from = self.cursor();
                     if !self.find(s, from) {
-                        self.say("keine Treffer");
+                        self.say(tr("tui.no_hits"));
                     }
                 }
                 _ => {}
@@ -188,7 +190,7 @@ impl Tui {
             KeyCode::Enter => {
                 if let Some(item) = self.cursor_item(s) {
                     if !s.play_item(item) {
-                        self.say("nicht abspielbar");
+                        self.say(tr("tui.not_playable"));
                     }
                 }
             }
@@ -245,9 +247,9 @@ impl Tui {
                         let locked = !p.is_locked();
                         p.set_locked(locked);
                         self.say(if locked {
-                            "Playlist gesperrt"
+                            tr("tui.locked")
                         } else {
-                            "Playlist entsperrt"
+                            tr("tui.unlocked")
                         });
                     }
                 }
@@ -269,13 +271,13 @@ impl Tui {
             }
             KeyCode::Char('m') => {
                 if s.add_bookmark(None) {
-                    self.say(format!("Lesezeichen bei {}", fmt_time(s.position())));
+                    self.say(trf("tui.bookmark", &[("time", &fmt_time(s.position()))]));
                 }
             }
             KeyCode::Char('g') => self.goto_playing(s),
             KeyCode::Char('/') => self.search = Some(String::new()),
             KeyCode::F(3) => {
-                self.say("erst mit / suchen");
+                self.say(tr("tui.search_first"));
             }
             _ => {}
         }
@@ -296,7 +298,7 @@ impl Tui {
             .iter()
             .map(|p| {
                 if p.is_locked() {
-                    format!("{} [gesperrt]", p.name)
+                    format!("{} [{}]", p.name, tr("tui.locked_mark"))
                 } else {
                     p.name.clone()
                 }
@@ -353,7 +355,18 @@ impl Tui {
         let total = self
             .shown
             .and_then(|id| s.playlists.get(id))
-            .map(|p| format!(" {} Einträge · {} ", p.len(), fmt_time(p.total_duration())))
+            .map(|p| {
+                format!(
+                    " {} ",
+                    trf(
+                        "tui.entries",
+                        &[
+                            ("n", &p.len().to_string()),
+                            ("time", &fmt_time(p.total_duration()))
+                        ]
+                    )
+                )
+            })
             .unwrap_or_default();
         let table = Table::new(
             rows,
@@ -389,18 +402,36 @@ impl Tui {
         });
         let mode = s.nav.mode();
         let flags = format!(
-            "Lautstärke {:>3} %  ·  Wiederholen: {}  ·  Zufall: {}{}",
-            (s.player().volume() * 100.0).round(),
-            match mode.repeat {
-                Repeat::Off => "aus",
-                Repeat::Track => "Titel",
-                Repeat::Playlist => "Playlist",
-            },
-            if mode.shuffle { "an" } else { "aus" },
+            "{}{}",
+            trf(
+                "tui.flags",
+                &[
+                    (
+                        "volume",
+                        &format!("{:>3}", (s.player().volume() * 100.0).round())
+                    ),
+                    (
+                        "repeat",
+                        match mode.repeat {
+                            Repeat::Off => tr("tui.off"),
+                            Repeat::Track => tr("tui.repeat.track"),
+                            Repeat::Playlist => tr("tui.repeat.playlist"),
+                        }
+                    ),
+                    (
+                        "shuffle",
+                        if mode.shuffle {
+                            tr("tui.on")
+                        } else {
+                            tr("tui.off")
+                        }
+                    ),
+                ]
+            ),
             if s.nav.stop_after_current {
-                "  ·  hält nach diesem Titel"
+                format!("  ·  {}", tr("tui.stop_after"))
             } else {
-                ""
+                String::new()
             }
         );
         let block = Block::bordered().title(format!(" {state} {name} "));
@@ -428,17 +459,14 @@ impl Tui {
         }
         let footer = if let Some(q) = &self.search {
             Line::from(vec![
-                Span::raw("Suche: ").bold(),
+                Span::raw(format!("{}: ", tr("tui.search"))).bold(),
                 Span::raw(q.clone()),
                 Span::raw("▏"),
             ])
         } else if let Some((m, _)) = &self.message {
             Line::from(m.clone()).bold()
         } else {
-            Line::from(
-                "Enter Spielen · Leer Pause · n/b Weiter/Zurück · ←/→ ±5 s · +/- Lautst. · q Warteschl. · / Suche · Entf Löschen · l Sperre · r/z Modus · k Halt · m Lesez. · Tab Liste · Strg+Q Ende",
-            )
-            .dim()
+            Line::from(tr("tui.help")).dim()
         };
         f.render_widget(Paragraph::new(footer), help_area);
     }

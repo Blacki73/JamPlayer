@@ -11,7 +11,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 mod desktop;
+mod i18n;
 mod infowin;
+mod keys;
+mod settingswin;
 mod skinwin;
 mod start;
 #[cfg(test)]
@@ -30,77 +33,10 @@ use jam_playlist::{formats, ItemRef, PlayMode, PlaylistId, Repeat};
 use jam_session::collect::collect;
 use jam_session::Session;
 
-const HELP: &str = "\
-JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.3)
-
-Aufruf:
-  jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
-                                          ersten Titel, ohne: letzte Sitzung (gestoppt)
-  jamplayer --tui [OPTIONEN] [EINGABE...] Terminal-Oberfläche (ohne Eingaben: letzte Sitzung)
-  jamplayer --line [OPTIONEN] [EINGABE...] Zeilenmodus
-
-Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
-$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). --skin nimmt einen
-Pfad oder den Namen eines Skins in diesem Ordner (mit oder ohne Endung, z. B. --skin Fantasy). Dateien und Ordner
-lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
-Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
-Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
-
-Desktop: Skin- und Terminal-Oberfläche melden sich per MPRIS am Session-Bus an (Medientasten,
-playerctl, Desktop-Steuerung). Läuft JamPlayer schon, übergibt ein weiterer Aufruf seine Eingaben
-an die laufende Instanz (angehängt, der erste neue Titel spielt) und endet; ohne Eingaben holt er
-deren Fenster nach vorn. --new-instance startet trotzdem eine weitere Instanz.
-
-EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
-(.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
-
-Optionen:
-  --device ID          Ausgabegerät (siehe --list-devices), sonst Standardgerät
-  --volume 0-100       Lautstärke in Prozent (Standard 100)
-  --curve K            Lautstärke-Kennlinie: linear | log (Standard) | loudness
-  --eq-preset NAME     Equalizer-Voreinstellung (siehe --list-presets)
-  --eq G1,...,G20      Equalizer: 20 Werte in dB (31 Hz … 22 kHz)
-  --preamp DB          Equalizer-Vorverstärkung in dB
-  --fx LISTE           Effekte einschalten (Standardwerte), kommagetrennt:
-                       echo, reverb, chorus, flanger, bass, enhancer, voice
-  --no-limiter         Begrenzer gegen Übersteuerung ausschalten
-  --crossfade MS       Überblendung zwischen Titeln (0 = lückenlos)
-  --gap MS             Pause zwischen Titeln
-  --skip-silence       Stille am Titelanfang und -ende entfernen
-  --replaygain M       off | track | album
-  --rg-preamp DB       Zusatzverstärkung für Titel mit ReplayGain-Tags
-  --tempo F            Tempo ohne Tonhöhenänderung (0.5–2.0)
-  --pitch HT           Tonhöhe in Halbtönen ohne Tempoänderung (−12–12)
-  --speed F            Geschwindigkeit, Tempo und Tonhöhe gemeinsam (0.5–2.0)
-  --mono               Alle Kanäle zu Mono zusammenmischen
-  --swap-lr            Links und rechts vertauschen
-  --mix-lfe            Tieftonkanal beim Heruntermischen einmischen
-  --shuffle            Zufällige Reihenfolge
-  --repeat M           off | track | all
-  --codepage NAME      Kodierung älterer Playlists ohne UTF-8 (Standard windows-1252)
-  --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
-  --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
-  --no-session         Sitzung weder laden noch speichern
-  --skin DATEI         Skin (.acs5/.acs4/.acs3) für das Fenster; Schließen beendet und
-                       speichert die Sitzung (mit dem Skin)
-  --tui                Terminal-Oberfläche statt Skin-Fenster
-  --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
-  --new-instance       Eigene Instanz, auch wenn JamPlayer schon läuft
-  --list-presets       Equalizer-Voreinstellungen auflisten
-  --list-devices       Ausgabegeräte auflisten
-  --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
-  --rate HZ            Abtastrate für --render (Standard 44100)
-  --channels N         Kanäle für --render (Standard 2)
-  --                   Ende der Optionen: alles Weitere sind Eingaben (z. B. Dateien mit -)
-  -h, --help           Diese Hilfe
-  -V, --version        Version
-
-Im Terminal startet eine Oberfläche (Tastenhilfe in der Fußzeile, Ende mit Strg+Q).
-Zeilenmodus (--line oder ohne Terminal), Eingabe + Enter:
-  p  Pause/Fortsetzen   n / b  nächster / vorheriger Titel   j NR  Titel NR spielen
-  s SEK  springen       + / -  Lautstärke   l  Playlist zeigen   r  Wiederholmodus wechseln
-  z  Zufall an/aus      k  nach diesem Titel anhalten   m  Lesezeichen setzen   q  Beenden
-";
+/// Hilfetext (`lang/help.*.txt`, V5).
+fn help() -> &'static str {
+    i18n::help()
+}
 
 /// Welche Einstellungsgruppen ausdrücklich angegeben wurden (gelten auch beim Fortsetzen).
 #[derive(Default)]
@@ -264,7 +200,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
         };
         match s.as_str() {
             "-h" | "--help" => {
-                print!("{HELP}");
+                print!("{}", help());
                 return Ok(None);
             }
             "-V" | "--version" => {
@@ -429,23 +365,54 @@ fn fmt_time(d: Duration) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Einstellungen zur Sitzungsdatei (V5); Fehler: Meldung, dann die Vorgaben.
+fn load_settings(session_file: Option<&std::path::Path>) -> jam_session::settings::Settings {
+    let Some(path) = session_file.map(jam_session::settings::path_for) else {
+        return jam_session::settings::Settings::default();
+    };
+    jam_session::settings::Settings::load(&path).unwrap_or_else(|e| {
+        eprintln!(
+            "{}",
+            i18n::trf(
+                "msg.settings_not_loaded",
+                &[
+                    ("path", &path.display().to_string()),
+                    ("error", &e.to_string())
+                ]
+            )
+        );
+        jam_session::settings::Settings::default()
+    })
+}
+
 fn main() -> ExitCode {
+    // Sprache (V5): Einstellung am Standardort, sonst LANG; nach den Optionen die Einstellung
+    // neben der gewählten Sitzungsdatei
+    let default_lang = jam_session::settings::default_path()
+        .and_then(|p| jam_session::settings::Settings::load(&p).ok())
+        .and_then(|s| s.language);
+    i18n::set_lang(i18n::resolve(default_lang.as_deref()));
     let args = match parse_args() {
         Ok(Some(a)) => a,
         Ok(None) => return ExitCode::SUCCESS,
         Err(e) => {
             // nichts starten; kurze Meldung statt der ganzen Hilfe (BUG-012)
-            eprintln!("Fehler: {e}\nHilfe: jamplayer --help");
+            eprintln!(
+                "{}",
+                i18n::trf("cli.error_help", &[("error", &e.to_string())])
+            );
             return ExitCode::from(2);
         }
     };
+    let settings = load_settings(args.session_file.as_deref());
+    i18n::set_lang(i18n::resolve(settings.language.as_deref()));
     // Standard: Skin-Oberfläche (T5)
     if !args.tui && !args.line && args.render.is_none() && !args.list_devices && !args.list_presets
     {
-        return match run_skin(&args) {
+        return match run_skin(&args, settings) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("Fehler: {e}");
+                eprintln!("{}", i18n::trf("cli.error", &[("error", &e.to_string())]));
                 ExitCode::FAILURE
             }
         };
@@ -456,7 +423,7 @@ fn main() -> ExitCode {
     } else if args.list_devices {
         run_list()
     } else if args.files.is_empty() && (args.render.is_some() || args.session_file.is_none()) {
-        eprint!("Keine Dateien angegeben.\n\n{HELP}");
+        eprint!("{}\n\n{}", i18n::tr("cli.no_files"), help());
         return ExitCode::from(2);
     } else if let Some(out) = &args.render {
         run_render(&args, out)
@@ -466,7 +433,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Fehler: {e}");
+            eprintln!("{}", i18n::trf("cli.error", &[("error", &e.to_string())]));
             ExitCode::FAILURE
         }
     }
@@ -531,7 +498,7 @@ fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), S
         eprintln!("✗ {}: {e}", p.display());
     }
     if c.entries.is_empty() {
-        return Err("keine abspielbaren Einträge gefunden".into());
+        return Err(i18n::tr("msg.nothing_playable_found").into());
     }
     let id = session.playlists.create("Standard");
     let list = session.playlists.get_mut(id).map_err(|e| e.to_string())?;
@@ -565,7 +532,7 @@ fn desktop_or_hand_over(args: &Args) -> Option<Option<desktop::Desktop>> {
     }
 }
 
-fn run_skin(args: &Args) -> Result<(), String> {
+fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<(), String> {
     let Some(desk) = desktop_or_hand_over(args) else {
         return Ok(());
     };
@@ -573,7 +540,16 @@ fn run_skin(args: &Args) -> Result<(), String> {
         Some(p) => match jam_session::state::SessionState::load(p) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("Warnung: Sitzung nicht geladen ({}): {e}", p.display());
+                eprintln!(
+                    "{}",
+                    i18n::trf(
+                        "msg.session_not_loaded",
+                        &[
+                            ("path", &p.display().to_string()),
+                            ("error", &e.to_string())
+                        ]
+                    )
+                );
                 None
             }
         },
@@ -592,11 +568,15 @@ fn run_skin(args: &Args) -> Result<(), String> {
             eprintln!("✗ {}: {e}", p.display());
         }
         if c.entries.is_empty() {
-            return Err("keine abspielbaren Einträge gefunden".into());
+            return Err(i18n::tr("msg.nothing_playable_found").into());
         }
         entries = c.entries;
     }
-    let device = args.device.clone();
+    // --device hat Vorrang vor dem Gerät aus den Einstellungen (V5)
+    let device = args
+        .device
+        .clone()
+        .or_else(|| settings.output_device.clone());
     let mode = args.mode;
     let dsp = args.given.dsp.then_some(args.dsp);
     let playback = args.given.playback.then_some(args.playback);
@@ -608,7 +588,10 @@ fn run_skin(args: &Args) -> Result<(), String> {
                 static WARNED: std::sync::atomic::AtomicBool =
                     std::sync::atomic::AtomicBool::new(false);
                 if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                    eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+                    eprintln!(
+                        "{}",
+                        i18n::trf("msg.no_audio", &[("error", &e.to_string())])
+                    );
                     alsa_diagnostics();
                 }
                 Player::open_silent(AudioSpec::new(44_100, 2))
@@ -647,15 +630,43 @@ fn run_skin(args: &Args) -> Result<(), String> {
             .map(|s| s.windows.clone())
             .unwrap_or_default(),
         close_to_tray: saved.as_ref().is_some_and(|s| s.close_to_tray),
+        settings,
+        settings_path: args
+            .session_file
+            .as_deref()
+            .map(jam_session::settings::path_for),
     };
     let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
+    if let Some(p) = &windows.settings_path {
+        if let Err(e) = windows.settings.save(p) {
+            eprintln!(
+                "{}",
+                i18n::trf(
+                    "msg.settings_not_saved",
+                    &[
+                        ("path", &p.display().to_string()),
+                        ("error", &e.to_string())
+                    ]
+                )
+            );
+        }
+    }
     if let Some(path) = &args.session_file {
         let mut st = start::state_to_save(session.as_ref(), saved, &skin);
         st.equalizer_window = windows.equalizer;
         st.windows = windows.layout;
         st.close_to_tray = windows.close_to_tray;
         if let Err(e) = st.save(path) {
-            eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display());
+            eprintln!(
+                "{}",
+                i18n::trf(
+                    "msg.session_not_saved",
+                    &[
+                        ("path", &path.display().to_string()),
+                        ("error", &e.to_string())
+                    ]
+                )
+            );
         }
     }
     Ok(())
@@ -1008,7 +1019,7 @@ mod arg_tests {
     /// Jede Option der Hilfe ist bekannt (Vorschläge vollständig).
     #[test]
     fn known_options_cover_help() {
-        for word in HELP.split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')') {
+        for word in help().split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')') {
             let w = word.trim_end_matches(['.', ':', ';']);
             if w.starts_with("--")
                 && w.len() > 2

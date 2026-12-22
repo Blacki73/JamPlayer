@@ -22,6 +22,7 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 use jam_tags::fileinfo::{self, FileInfo, TagFields};
 
+use crate::i18n::{tr, trf};
 use crate::textedit::TextEdit;
 
 /// Schlüssel des Fensters (weitere Fenster).
@@ -31,25 +32,25 @@ pub const INFO_SIZE: (u32, u32) = (600, 450);
 /// Abstand zum Hauptfenster beim ersten Öffnen (§1 beobachtet).
 pub const INFO_OFFSET: (i32, i32) = (80, 49);
 
-/// Beschriftungen der bearbeitbaren Felder (§4).
+/// Beschriftungen der bearbeitbaren Felder (§4; Schlüssel der Sprachdateien, V5).
 pub const FIELD_LABELS: [&str; 8] = [
-    "Titel",
-    "Interpret",
-    "Album",
-    "Albuminterpret",
-    "Genre",
-    "Jahr",
-    "Titelnummer",
-    "Kommentar",
+    "info.field.title",
+    "info.field.artist",
+    "info.field.album",
+    "info.field.album_artist",
+    "info.field.genre",
+    "info.field.year",
+    "info.field.track",
+    "info.field.comment",
 ];
-/// Beschriftungen der technischen Angaben (§4).
+/// Beschriftungen der technischen Angaben (§4; Schlüssel der Sprachdateien, V5).
 pub const TECH_LABELS: [&str; 6] = [
-    "Format",
-    "Dauer",
-    "Qualität",
-    "Größe",
-    "Geändert",
-    "ReplayGain",
+    "info.tech.format",
+    "info.tech.duration",
+    "info.tech.quality",
+    "info.tech.size",
+    "info.tech.modified",
+    "info.tech.replaygain",
 ];
 
 // Maße (Pixel)
@@ -125,7 +126,7 @@ pub enum Action {
 }
 
 /// Knöpfe der Rückfrage „Änderungen speichern?“ (Rückfrage 198).
-pub const ASK_BUTTONS: [&str; 3] = ["Ja", "Nein", "Abbrechen"];
+pub const ASK_BUTTONS: [&str; 3] = ["info.ask.yes", "info.ask.no", "info.ask.cancel"];
 /// Größe der Rückfrage.
 const ASK_SIZE: (i32, i32) = (320, 112);
 
@@ -349,7 +350,7 @@ impl InfoPane {
         self.info = match fileinfo::read(&path) {
             Ok(i) => Some(i),
             Err(e) => {
-                self.message = Some((format!("Datei nicht lesbar: {e}"), true));
+                self.message = Some((trf("info.unreadable", &[("error", &e.to_string())]), true));
                 None
             }
         };
@@ -599,7 +600,7 @@ impl InfoPane {
         s.fill_rect(head, Pargb::from_argb(c.head), &all);
         let mut st = self.style(true);
         st.halign = HAlign::Center;
-        self.draw_text(s, &st, "Änderungen speichern?", head, head);
+        self.draw_text(s, &st, tr("info.ask.save"), head, head);
         let name = self
             .path()
             .file_name()
@@ -617,7 +618,7 @@ impl InfoPane {
             if focused {
                 st.color = c.select_fg;
             }
-            self.draw_text(s, &st, ASK_BUTTONS[k], b, b);
+            self.draw_text(s, &st, tr(ASK_BUTTONS[k]), b, b);
         }
     }
 
@@ -680,7 +681,7 @@ impl InfoPane {
         self.draw_text(
             &mut s,
             &bold,
-            "JamPlayer – Dateiinfo",
+            &format!("JamPlayer – {}", tr("info.title")),
             Rect::new(46, 0, w - 160, HEAD_H),
             all,
         );
@@ -710,7 +711,10 @@ impl InfoPane {
             draw_icon(&mut s, t, r, col);
         }
         // Registerkarten
-        for (t, label) in [(Tab::General, "Allgemein"), (Tab::Lyrics, "Liedtext")] {
+        for (t, label) in [
+            (Tab::General, tr("info.tab.general")),
+            (Tab::Lyrics, tr("info.tab.lyrics")),
+        ] {
             let r = Self::tab_rect(t, size);
             let on = self.tab == t;
             s.fill_rect(
@@ -740,13 +744,8 @@ impl InfoPane {
         let (msg, err) = match &self.message {
             _ if self.ask.is_some() => (String::new(), false),
             Some((m, e)) => (m.clone(), *e),
-            None if self.dirty() => (
-                "Geändert – „Speichern“ schreibt in die Datei.".into(),
-                false,
-            ),
-            None if self.info.is_some() && !self.writable() => {
-                ("Dieses Format ist nur lesbar.".into(), false)
-            }
+            None if self.dirty() => (tr("info.dirty").into(), false),
+            None if self.info.is_some() && !self.writable() => (tr("info.readonly").into(), false),
             None => (String::new(), false),
         };
         let mut st = self.style(false);
@@ -757,8 +756,8 @@ impl InfoPane {
         self.draw_text(&mut s, &st, &msg, msg_rect, msg_rect);
         for (t, r) in Self::foot_buttons(size) {
             let (label, enabled) = match t {
-                Target::Save => ("Speichern", self.writable()),
-                _ => ("Schließen", true),
+                Target::Save => (tr("info.save"), self.writable()),
+                _ => (tr("info.close"), true),
             };
             button(&mut s, r, c.field, c.border);
             let mut st = self.style(false);
@@ -781,7 +780,7 @@ impl InfoPane {
             self.draw_text(
                 s,
                 &bold,
-                label,
+                tr(label),
                 Rect::new(LABEL_X, y, VALUE_X - LABEL_X - 4, FIELD_H),
                 all,
             );
@@ -801,7 +800,7 @@ impl InfoPane {
             self.draw_text(
                 s,
                 &bold,
-                label,
+                tr(label),
                 Rect::new(LABEL_X, y, VALUE_X - LABEL_X - 4, TECH_STEP),
                 all,
             );
@@ -822,7 +821,9 @@ impl InfoPane {
             return Default::default();
         };
         [
-            i.format.clone().unwrap_or_else(|| "unbekannt".into()),
+            i.format
+                .clone()
+                .unwrap_or_else(|| tr("info.unknown").into()),
             i.duration
                 .map(fileinfo::duration_text)
                 .unwrap_or_else(|| "-".into()),
@@ -1023,7 +1024,7 @@ impl InfoPane {
                     Target::CopyPath => {
                         let p = self.path().display().to_string();
                         self.clipboard.set(&p);
-                        self.message = Some(("Pfad kopiert.".into(), false));
+                        self.message = Some((tr("info.path_copied").into(), false));
                         Action::Redraw
                     }
                     Target::OpenFolder => Action::OpenFolder,
@@ -1169,7 +1170,7 @@ impl InfoPane {
 }
 
 /// Mischung zweier ARGB-Farben (`t` = Anteil von `b`), deckend.
-fn mix(a: u32, b: u32, t: f32) -> u32 {
+pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
     let ch = |s: u32| {
         let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
         ((x + (y - x) * t).round() as u32) << s
@@ -1177,7 +1178,7 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
     0xFF00_0000 | ch(16) | ch(8) | ch(0)
 }
 
-fn outline(s: &mut Surface, r: Rect, argb: u32) {
+pub(crate) fn outline(s: &mut Surface, r: Rect, argb: u32) {
     let c = Pargb::from_argb(argb);
     let all = s.bounds();
     s.fill_rect(Rect::new(r.x, r.y, r.w, 1), c, &all);
@@ -1199,13 +1200,13 @@ fn dashed(s: &mut Surface, r: Rect, argb: u32) {
     }
 }
 
-fn field_box(s: &mut Surface, r: Rect, fill: u32, border: u32) {
+pub(crate) fn field_box(s: &mut Surface, r: Rect, fill: u32, border: u32) {
     let all = s.bounds();
     s.fill_rect(r, Pargb::from_argb(fill), &all);
     outline(s, r, border);
 }
 
-fn button(s: &mut Surface, r: Rect, fill: u32, border: u32) {
+pub(crate) fn button(s: &mut Surface, r: Rect, fill: u32, border: u32) {
     field_box(s, r, fill, border);
 }
 
@@ -1238,7 +1239,7 @@ fn draw_icon(s: &mut Surface, t: Target, r: Rect, argb: u32) {
 }
 
 /// Bild in `dst` einpassen (Seitenverhältnis bleibt, mittig; nächster Nachbar).
-fn blit_fit(s: &mut Surface, img: &Surface, dst: Rect) {
+pub(crate) fn blit_fit(s: &mut Surface, img: &Surface, dst: Rect) {
     let (iw, ih) = (img.width() as i32, img.height() as i32);
     if iw == 0 || ih == 0 || dst.w <= 0 || dst.h <= 0 {
         return;

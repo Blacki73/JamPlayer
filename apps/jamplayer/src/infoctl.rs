@@ -114,7 +114,7 @@ impl FormWindow {
             .unwrap_or((origin.0 + INFO_OFFSET.0, origin.1 + INFO_OFFSET.1));
         vec![ExtraSpec {
             key: INFO_KEY,
-            title: "Dateiinfo – JamPlayer".into(),
+            title: format!("{} – JamPlayer", crate::i18n::tr("info.title")),
             size: INFO_SIZE,
             pos: Some(pos),
             generation: p.generation,
@@ -237,7 +237,7 @@ impl FormWindow {
         match fileinfo::write_tags(&path, info.stamp, &fields) {
             Ok(_) => {
                 p.load(p.index);
-                p.message = Some(("Gespeichert.".into(), false));
+                p.message = Some((crate::i18n::tr("info.saved").into(), false));
                 self.tags_changed(&path, &fields);
                 true
             }

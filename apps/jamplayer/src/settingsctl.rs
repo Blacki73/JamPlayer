@@ -1,0 +1,272 @@
+//! Dialog „Einstellungen“ im Hauptprogramm (V5): Öffnen (Hauptmenü, Strg+P), Änderungen
+//! anwenden und speichern. Das Fenster selbst steht in [`crate::settingswin`].
+//!
+//! Gespeichert wird sofort nach jeder Änderung in `settings.json` (neben der Sitzungsdatei,
+//! Rückfrage 213); Skin, Übergänge/ReplayGain, Schnellinfo und Schließen in den Infobereich
+//! stehen wie bisher in der Sitzung (beim Beenden geschrieben).
+
+use std::path::PathBuf;
+
+use jam_render::window::{ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
+use jam_render::Surface;
+use jam_session::settings::Settings;
+
+use super::FormWindow;
+use crate::i18n::{self, tr};
+use crate::keys::Bindings;
+use crate::settingswin::{
+    Action, Change, Model, SettingsPane, SETTINGS_KEY, SETTINGS_OFFSET, SETTINGS_SIZE,
+};
+
+impl FormWindow {
+    /// Gespeicherte Einstellungen übernehmen (Start): Kürzel, Lautstärkeschritt, Vordergrund.
+    /// Die Sprache setzt `main` vorher. `path` = Ort von `settings.json` (`None`: nicht
+    /// speichern).
+    pub fn set_settings(&mut self, s: Settings, path: Option<PathBuf>) {
+        self.bindings = Bindings::from_overrides(&s.shortcuts);
+        if s.always_on_top {
+            self.on_top = true;
+            self.pending_on_top = Some(true);
+        }
+        self.settings = s;
+        self.settings_path = path;
+        self.apply_volume_step();
+    }
+
+    /// Aktuelle Einstellungen (zum Speichern beim Beenden).
+    pub fn settings(&self) -> Settings {
+        let mut s = self.settings.clone();
+        s.always_on_top = self.on_top;
+        s.shortcuts = self.bindings.overrides();
+        s
+    }
+
+    /// Lautstärkeschritt (Anteil 0…1).
+    pub(super) fn volume_step(&self) -> f64 {
+        f64::from(self.settings.volume_step) / 100.0
+    }
+
+    fn apply_volume_step(&mut self) {
+        let step = self.volume_step();
+        if let Some(l) = self.live.as_mut() {
+            l.volume_step = step;
+        }
+        if let Some(d) = self.desktop.as_mut() {
+            d.volume_step = step;
+        }
+    }
+
+    /// Werte für den Dialog.
+    fn settings_model(&self) -> Model {
+        let devices = jam_audio::list_devices()
+            .map(|v| {
+                v.into_iter()
+                    .map(|d| {
+                        let name = if d.name.is_empty() || d.name == d.id {
+                            d.id.clone()
+                        } else {
+                            format!("{} ({})", d.name, d.id)
+                        };
+                        (Some(d.id), name)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Model {
+            devices,
+            device: self.settings.output_device.clone(),
+            playback: self.live.as_ref().map(|l| l.session.player().playback()),
+            volume_step: self.settings.volume_step,
+            skins: self
+                .skins_dir
+                .as_deref()
+                .map(crate::start::skins_in)
+                .unwrap_or_default(),
+            skin: self.skin_path.clone(),
+            lang: i18n::lang(),
+            quick_info: self.has_quick_info().then(|| self.quick_info_enabled()),
+            on_top: self.on_top,
+            close_to_tray: self.close_to_tray(),
+            bindings: self.bindings.clone(),
+        }
+    }
+
+    /// Dialog öffnen bzw. nach vorn holen.
+    pub fn open_settings(&mut self) -> Reaction {
+        match self.prefs.as_mut() {
+            Some(p) => {
+                p.generation += 1;
+            }
+            None => {
+                let pane = SettingsPane::open(self.form.menu_look(), self.settings_model());
+                self.prefs = Some(pane);
+            }
+        }
+        Reaction {
+            redraw: true,
+            ..Reaction::default()
+        }
+    }
+
+    /// Dialog offen (für Tests).
+    #[cfg(test)]
+    pub fn settings_pane(&mut self) -> Option<&mut SettingsPane> {
+        self.prefs.as_mut()
+    }
+
+    pub(super) fn settings_specs(&self, env: &PopupEnv) -> Vec<ExtraSpec> {
+        let Some(p) = self.prefs.as_ref() else {
+            return Vec::new();
+        };
+        let origin = self.main_pos.unwrap_or(env.origin);
+        let pos = p
+            .pos
+            .unwrap_or((origin.0 + SETTINGS_OFFSET.0, origin.1 + SETTINGS_OFFSET.1));
+        vec![ExtraSpec {
+            key: SETTINGS_KEY,
+            title: format!("{} – JamPlayer", tr("set.window_title")),
+            size: SETTINGS_SIZE,
+            pos: Some(pos),
+            generation: p.generation,
+            min_size: SETTINGS_SIZE,
+            max_size: (Some(SETTINGS_SIZE.0), Some(SETTINGS_SIZE.1)),
+            ..ExtraSpec::default()
+        }]
+    }
+
+    pub(super) fn settings_render(&mut self, size: (u32, u32)) -> Option<Surface> {
+        self.prefs.as_ref()?.render(size)
+    }
+
+    pub(super) fn settings_pointer(&mut self, event: PointerEvent) -> Reaction {
+        let Some(p) = self.prefs.as_mut() else {
+            return Reaction::default();
+        };
+        let a = p.pointer(event, SETTINGS_SIZE);
+        self.settings_action(a)
+    }
+
+    pub(super) fn settings_key(&mut self, k: Option<Key>) -> Reaction {
+        let m = self.modifiers;
+        let Some(p) = self.prefs.as_mut() else {
+            return Reaction::default();
+        };
+        let a = p.key(k, m);
+        self.settings_action(a)
+    }
+
+    pub(super) fn settings_moved(&mut self, pos: (i32, i32)) {
+        if let Some(p) = self.prefs.as_mut() {
+            p.pos = Some(pos);
+        }
+    }
+
+    pub(super) fn close_settings(&mut self) -> Reaction {
+        Reaction {
+            redraw: self.prefs.take().is_some(),
+            ..Reaction::default()
+        }
+    }
+
+    /// Bedienung des Dialogs (auch für Tests).
+    pub fn settings_action(&mut self, a: Action) -> Reaction {
+        match a {
+            Action::None => Reaction::default(),
+            Action::Redraw => Reaction {
+                redraw: true,
+                ..Reaction::default()
+            },
+            Action::Drag => Reaction {
+                start_drag: true,
+                ..Reaction::default()
+            },
+            Action::Close => self.close_settings(),
+            Action::Apply(c) => {
+                let mut r = self.apply_change(c);
+                r.redraw = true;
+                if let Some(p) = self.prefs.as_mut() {
+                    p.generation += 1;
+                }
+                self.save_settings();
+                r
+            }
+        }
+    }
+
+    /// Eine Änderung aus dem Dialog anwenden.
+    fn apply_change(&mut self, c: Change) -> Reaction {
+        let mut r = Reaction::default();
+        match c {
+            Change::Device(d) => self.settings.output_device = d,
+            Change::Playback(pb) => {
+                if let Some(l) = self.live.as_ref() {
+                    l.session.player().set_playback(pb);
+                }
+            }
+            Change::VolumeStep(v) => {
+                self.settings.volume_step = v;
+                self.apply_volume_step();
+            }
+            Change::Skin(path) => {
+                r = self.switch_skin(&path);
+                let look = self.form.menu_look();
+                let current = self.skin_path.clone();
+                if let Some(p) = self.prefs.as_mut() {
+                    p.set_look(look);
+                    // Fehler: der bisherige Skin bleibt, die Anzeige folgt ihm
+                    if current.as_deref() != Some(path.as_path()) {
+                        p.model.skin = current;
+                        p.message = Some((tr("msg.skin_failed").to_owned(), true));
+                    }
+                }
+            }
+            Change::Language(l) => {
+                i18n::set_lang(l);
+                self.settings.language = Some(l.code().to_owned());
+                // Texte des Dialogs neu (Gerätename „Standard“ usw.)
+                let model = self.settings_model();
+                if let Some(p) = self.prefs.as_mut() {
+                    p.model = model;
+                }
+            }
+            Change::QuickInfo(on) => self.set_quick_info(on),
+            Change::OnTop(on) => {
+                self.on_top = on;
+                r.on_top = Some(on);
+            }
+            Change::CloseToTray(on) => self.set_close_to_tray(on),
+            Change::Shortcuts(b) => self.bindings = b,
+            Change::RebindGlobal => {
+                let ok = self
+                    .desktop
+                    .as_mut()
+                    .is_some_and(crate::desktop::Desktop::rebind_shortcuts);
+                if !ok {
+                    if let Some(p) = self.prefs.as_mut() {
+                        p.message = Some((tr("set.global.unavailable").to_owned(), true));
+                    }
+                }
+            }
+        }
+        r
+    }
+
+    /// `settings.json` schreiben (wenn ein Ort bekannt ist).
+    fn save_settings(&self) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        if let Err(e) = self.settings().save(path) {
+            eprintln!(
+                "{}",
+                i18n::trf(
+                    "msg.settings_not_saved",
+                    &[
+                        ("path", &path.display().to_string()),
+                        ("error", &e.to_string())
+                    ]
+                )
+            );
+        }
+    }
+}

@@ -95,6 +95,42 @@ pub struct TrayState {
     pub visible: bool,
     /// Der Skin hat eine Tray-Steuerung („Steuerung zeigen“ bedienbar, V3)
     pub control: bool,
+    /// Menütexte in der Sprache der Oberfläche (V5); Vorgabe Deutsch
+    pub labels: TrayLabels,
+}
+
+/// Texte des Menüs und Tooltips (V5: von der Anwendung übersetzt).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayLabels {
+    pub pause: String,
+    pub play: String,
+    pub stop: String,
+    pub next: String,
+    pub previous: String,
+    pub hide_window: String,
+    pub show_window: String,
+    pub show_control: String,
+    pub quit: String,
+    /// Tooltip ohne Titel
+    pub no_title: String,
+}
+
+impl Default for TrayLabels {
+    fn default() -> Self {
+        let s = |t: &str| t.to_owned();
+        Self {
+            pause: s("Pause"),
+            play: s("Abspielen"),
+            stop: s("Stopp"),
+            next: s("Weiter"),
+            previous: s("Zurück"),
+            hide_window: s("Fenster verstecken"),
+            show_window: s("Fenster zeigen"),
+            show_control: s("Steuerung zeigen"),
+            quit: s("Beenden"),
+            no_title: s("Kein Titel"),
+        }
+    }
 }
 
 /// Bild für `IconPixmap`: Breite, Höhe, ARGB32 in Netzwerk-Byte-Reihenfolge.
@@ -135,16 +171,17 @@ fn ov(v: Value<'_>) -> OwnedValue {
 /// Eigenschaften eines Menüeintrags.
 pub fn item_props(id: i32, st: &TrayState) -> HashMap<String, OwnedValue> {
     let mut m = HashMap::new();
+    let l = &st.labels;
     let label = match id {
-        ids::PLAY_PAUSE if st.playing => "Pause",
-        ids::PLAY_PAUSE => "Abspielen",
-        ids::STOP => "Stopp",
-        ids::NEXT => "Weiter",
-        ids::PREVIOUS => "Zurück",
-        ids::WINDOW if st.visible => "Fenster verstecken",
-        ids::WINDOW => "Fenster zeigen",
-        ids::CONTROL => "Steuerung zeigen",
-        ids::QUIT => "Beenden",
+        ids::PLAY_PAUSE if st.playing => &l.pause,
+        ids::PLAY_PAUSE => &l.play,
+        ids::STOP => &l.stop,
+        ids::NEXT => &l.next,
+        ids::PREVIOUS => &l.previous,
+        ids::WINDOW if st.visible => &l.hide_window,
+        ids::WINDOW => &l.show_window,
+        ids::CONTROL => &l.show_control,
+        ids::QUIT => &l.quit,
         ids::SEP1 | ids::SEP2 => {
             m.insert("type".into(), ov(Value::from("separator")));
             return m;
@@ -155,7 +192,7 @@ pub fn item_props(id: i32, st: &TrayState) -> HashMap<String, OwnedValue> {
         }
         _ => return m,
     };
-    m.insert("label".into(), ov(Value::from(label)));
+    m.insert("label".into(), ov(Value::from(label.as_str())));
     let enabled = id != ids::CONTROL || st.control;
     m.insert("enabled".into(), ov(Value::from(enabled)));
     m.insert("visible".into(), ov(Value::from(true)));
@@ -308,16 +345,15 @@ impl Item {
     /// Tooltip: (Symbolname, Bilder, Überschrift, Text).
     #[zbus(property(emits_changed_signal = "false"))]
     fn tool_tip(&self) -> (String, Vec<IconPixmap>, String, String) {
-        let title = lock(&self.shared).state.title.clone();
+        let (title, none) = {
+            let g = lock(&self.shared);
+            (g.state.title.clone(), g.state.labels.no_title.clone())
+        };
         (
             ICON_NAME.into(),
             Vec::new(),
             "JamPlayer".into(),
-            if title.is_empty() {
-                "Kein Titel".into()
-            } else {
-                title
-            },
+            if title.is_empty() { none } else { title },
         )
     }
     #[zbus(property(emits_changed_signal = "const"))]
@@ -516,18 +552,18 @@ impl Tray {
                 return;
             }
             let old = std::mem::replace(&mut g.state, st.clone());
-            if old.playing != st.playing || old.visible != st.visible {
+            if old.playing != st.playing || old.visible != st.visible || old.labels != st.labels {
                 g.revision += 1;
             }
             (old, g.revision)
         };
         let server = self.conn.object_server();
-        if old.title != st.title {
+        if old.title != st.title || old.labels.no_title != st.labels.no_title {
             if let Ok(i) = server.interface::<_, Item>(ITEM_PATH) {
                 let _ = zbus::block_on(Item::new_tool_tip(i.signal_emitter()));
             }
         }
-        if old.playing != st.playing || old.visible != st.visible {
+        if old.playing != st.playing || old.visible != st.visible || old.labels != st.labels {
             if let Ok(i) = server.interface::<_, Menu>(MENU_PATH) {
                 let _ = zbus::block_on(Menu::layout_updated(i.signal_emitter(), revision, 0));
             }
@@ -578,6 +614,7 @@ mod tests {
             playing: true,
             visible: false,
             control: false,
+            labels: TrayLabels::default(),
         };
         let l = layout(0, -1, &[], &st).unwrap();
         assert_eq!(l.children.len(), 9);
@@ -603,6 +640,18 @@ mod tests {
         };
         assert_eq!(enabled(&on), Some(true));
         assert_eq!(command_of(ids::CONTROL), Some(TrayCommand::ShowControl));
+        // V5: Texte von der Anwendung (übersetzt)
+        let en = TrayState {
+            labels: TrayLabels {
+                show_window: "Show window".into(),
+                ..TrayLabels::default()
+            },
+            ..st.clone()
+        };
+        let label_en = item_props(ids::WINDOW, &en)
+            .get("label")
+            .and_then(|v| String::try_from(v.try_clone().ok()?).ok());
+        assert_eq!(label_en.as_deref(), Some("Show window"));
         let first = MenuLayout::try_from(l.children[0].try_clone().unwrap()).unwrap();
         assert_eq!(first.id, ids::PLAY_PAUSE);
         // Filter nach Eigenschaften, Tiefe 0 ohne Kinder

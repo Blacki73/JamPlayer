@@ -1020,6 +1020,10 @@ impl Form {
         if let Some(v) = self.search_pin(source, pin) {
             return Some(v);
         }
+        // Bildlaufleisten eines `LayoutScrollView` (V5, Antwort 212)
+        if let Some(v) = self.scroll_view_pin(source, pin) {
+            return Some(v);
+        }
         // §7.12, `skin-data-providers.md` §10 v0.6: Formulare in sichtbaren Dock-Bereichen
         // (und ein eingebettetes Formular selbst) gelten als sichtbar
         // v0.10: `Docked` ebenso (`skin-data-providers.md` §10 v0.7); sonst 0 aus der Tabelle
@@ -3111,13 +3115,14 @@ impl Form {
         }
         let Some(b) = n.bindings.iter().find(|b| {
             b.target_pin.eq_ignore_ascii_case("Action")
-                && ["Viewport", "Scrolling"]
+                && ["Viewport", "Scrolling", "ScrollBarVert", "ScrollBarHorz"]
                     .iter()
                     .any(|p| b.source_pin.trim().eq_ignore_ascii_case(p))
         }) else {
             return false;
         };
         let source = b.source.trim();
+        let pin = b.source_pin.trim();
         let playlist = match self.local_index(source) {
             Some(k) => self.is_playlist(k),
             None => self
@@ -3127,9 +3132,70 @@ impl Form {
         if playlist {
             return false;
         }
+        // `LayoutScrollView.ScrollBarVert` (Antwort 212) meldet sich selbst, sonst `Viewport`
+        let pin = if pin.to_ascii_lowercase().starts_with("scrollbar") {
+            pin
+        } else {
+            "Viewport"
+        };
         !self
-            .source_value(source, "Viewport", snapshot)
+            .source_value(source, pin, snapshot)
             .is_some_and(|v| v.is_true())
+    }
+
+    /// Ist `i` ein `LayoutScrollView`?
+    fn is_scroll_view(&self, i: usize) -> bool {
+        self.nodes[i].class.eq_ignore_ascii_case("LayoutScrollView")
+    }
+
+    /// Inhaltshöhe eines `LayoutScrollView` (V5, Antwort 212): größte Unterkante der
+    /// sichtbaren Nachkommen relativ zur Oberkante der Ansicht; ein Text zählt mit seinen
+    /// Zeilen (Zeilenumbrüche) zu je einer Zeilenhöhe der Schrift. Leerer Text zählt nicht.
+    pub fn scroll_view_content_height(&self, i: usize) -> i32 {
+        let top = self.nodes[i].rect.y;
+        let mut stack: Vec<usize> = self.nodes[i]
+            .items
+            .iter()
+            .chain(&self.nodes[i].controls)
+            .copied()
+            .collect();
+        let mut h = 0;
+        while let Some(k) = stack.pop() {
+            let n = &self.nodes[k];
+            if !n.visible {
+                continue;
+            }
+            stack.extend(n.items.iter().chain(&n.controls).copied());
+            if n.kind != NodeKind::Control {
+                continue;
+            }
+            let Some(t) = self.text_of(k).filter(|t| !t.trim().is_empty()) else {
+                continue;
+            };
+            let lines = t.lines().count().max(1) as i32;
+            let f = self.text_font_of(k);
+            let style = self.make_style(&f, HAlign::Left, VAlign::Top);
+            let line_h = text::line_height(&self.fonts, &style).unwrap_or(0);
+            let bottom = n.rect.y - top + lines * line_h;
+            h = h.max(bottom).max(n.rect.bottom() - top);
+        }
+        h
+    }
+
+    /// `LayoutScrollView.ScrollBarVert`: 1, wenn der Inhalt höher als die Ansicht ist
+    /// (Antwort 212 [UNBESTÄTIGT]); `ScrollBarHorz`: 0 (Text wird nicht umbrochen).
+    fn scroll_view_pin(&self, source: &str, pin: &str) -> Option<ExprValue> {
+        let k = self
+            .local_index(source)
+            .filter(|&k| self.is_scroll_view(k))?;
+        if pin.eq_ignore_ascii_case("ScrollBarVert") {
+            let more = self.scroll_view_content_height(k) > self.nodes[k].rect.h;
+            Some(ExprValue::Int(i64::from(more)))
+        } else if pin.eq_ignore_ascii_case("ScrollBarHorz") {
+            Some(ExprValue::Int(0))
+        } else {
+            None
+        }
     }
 
     /// Playlist, deren Lage die senkrechte `ScrollBar` `i` zeigt (Bindung

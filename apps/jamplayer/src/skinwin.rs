@@ -15,6 +15,8 @@ pub mod infoctl;
 pub mod menus;
 #[path = "qsearch.rs"]
 mod qsearch;
+#[path = "settingsctl.rs"]
+pub mod settingsctl;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 
@@ -58,10 +60,12 @@ pub fn load_skin(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
 /// über die AIMP2-Stufe 1) und das Hauptformular laden. Fehler nennen Datei und Grund
 /// (BUG-012); es gibt keinen Rückfall auf einen anderen Skin.
 pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
-    let shown = path.display();
-    let data = std::fs::read(path).map_err(|e| format!("Skin „{shown}“ nicht lesbar: {e}"))?;
-    let (skin, warnings) =
-        load_skin(&data).map_err(|e| format!("Skin „{shown}“ nicht ladbar: {e}"))?;
+    let shown = path.display().to_string();
+    let err = |key: &'static str, e: &dyn std::fmt::Display| {
+        crate::i18n::trf(key, &[("skin", &shown), ("error", &e.to_string())])
+    };
+    let data = std::fs::read(path).map_err(|e| err("msg.skin_unreadable", &e))?;
+    let (skin, warnings) = load_skin(&data).map_err(|e| err("msg.skin_unloadable", &e))?;
     let name = skin
         .info
         .as_ref()
@@ -73,7 +77,7 @@ pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
                 .unwrap_or_default()
         });
     let content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
-        .map_err(|e| format!("Skin „{shown}“: Hauptformular nicht ladbar: {e}"))?;
+        .map_err(|e| err("msg.skin_no_main_form", &e))?;
     Ok((content, warnings))
 }
 
@@ -243,9 +247,6 @@ pub const SLIDERS: &[(&str, &str)] = &[
     ("prvPlayerState", "Action"),
     ("prvBalance", "Action"),
 ];
-
-/// Lautstärkeschritt für `acPlayerVolumeUp`/`Down` (`[Player] VolumeInc=2`, `ui-behaviour.md`).
-pub const VOLUME_STEP: f64 = 0.02;
 
 /// Spulschritt für `acPlayerSeekForward`/`Backward` (`[Player] SeekInc=5`, Antwort 130 b).
 pub const SEEK_STEP: Duration = Duration::from_secs(5);
@@ -425,6 +426,8 @@ struct Live {
     tracks: HashMap<PathBuf, TrackData>,
     /// Lautstärke vor dem Stummschalten (`acPlayerVolumeMute`).
     muted: Option<f32>,
+    /// Lautstärkeschritt (Einstellung, V5)
+    volume_step: f64,
 }
 
 /// Öffnet bei Bedarf eine Sitzung (Audiogerät), z. B. beim ersten Drag & Drop (T5).
@@ -512,6 +515,16 @@ pub struct FormWindow {
     search: crate::textedit::TextEdit,
     /// Ablage für Strg+C/X/V in der Schnellsuche (V4)
     search_clip: jam_desktop::clipboard::Clipboard,
+    /// Lokale Tastenkürzel (V5)
+    bindings: crate::keys::Bindings,
+    /// Einstellungen aus `settings.json` (V5)
+    settings: jam_session::settings::Settings,
+    /// Ort von `settings.json`; `None` = nicht speichern (V5)
+    settings_path: Option<PathBuf>,
+    /// Dialog „Einstellungen“ (V5)
+    prefs: Option<crate::settingswin::SettingsPane>,
+    /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
+    pending_on_top: Option<bool>,
 }
 
 impl FormWindow {
@@ -555,6 +568,11 @@ impl FormWindow {
             forms,
             search: crate::textedit::TextEdit::default(),
             search_clip: jam_desktop::clipboard::Clipboard::default(),
+            bindings: crate::keys::Bindings::default(),
+            settings: jam_session::settings::Settings::default(),
+            settings_path: None,
+            prefs: None,
+            pending_on_top: None,
         })
     }
 
@@ -746,6 +764,7 @@ impl FormWindow {
             session,
             tracks: HashMap::new(),
             muted: None,
+            volume_step: self.volume_step(),
         });
         self.update();
     }
@@ -1060,6 +1079,7 @@ impl WindowContent for FormWindow {
         let mut v = self.pl_specs();
         v.extend(self.eq_specs(env));
         v.extend(self.info_specs(env));
+        v.extend(self.settings_specs(env));
         v.extend(self.forms_specs(env));
         v
     }
@@ -1069,6 +1089,7 @@ impl WindowContent for FormWindow {
             eqwin::EQ_KEY => self.eq_render(size),
             winlayout::PL_KEY => self.pl_render(size),
             crate::infowin::INFO_KEY => self.info_render(size),
+            crate::settingswin::SETTINGS_KEY => self.settings_render(size),
             k => self.forms_render(k, size),
         }
     }
@@ -1078,12 +1099,14 @@ impl WindowContent for FormWindow {
             eqwin::EQ_KEY => self.eq_pointer(event),
             winlayout::PL_KEY => self.pl_pointer(event),
             crate::infowin::INFO_KEY => self.info_pointer(event),
+            crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
             k => self.forms_pointer(k, event),
         }
     }
 
     fn extra_wants_keys(&self, key: u64) -> bool {
         (key == crate::infowin::INFO_KEY && self.info.is_some())
+            || (key == crate::settingswin::SETTINGS_KEY && self.prefs.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
     }
@@ -1091,6 +1114,9 @@ impl WindowContent for FormWindow {
     fn extra_key(&mut self, key: u64, k: Option<Key>, text: Option<&str>) -> Reaction {
         if key == crate::infowin::INFO_KEY {
             return self.info_key(k, text);
+        }
+        if key == crate::settingswin::SETTINGS_KEY {
+            return self.settings_key(k);
         }
         k.map_or_else(Reaction::default, |k| self.key(k))
     }
@@ -1103,6 +1129,7 @@ impl WindowContent for FormWindow {
             },
             winlayout::PL_KEY => self.dock_playlist(),
             crate::infowin::INFO_KEY => self.info_close_requested(),
+            crate::settingswin::SETTINGS_KEY => self.close_settings(),
             k => self.forms_closed(k),
         }
     }
@@ -1112,6 +1139,7 @@ impl WindowContent for FormWindow {
             eqwin::EQ_KEY => self.eq_moved(pos),
             winlayout::PL_KEY => self.pl_moved(pos),
             crate::infowin::INFO_KEY => self.info_moved(pos),
+            crate::settingswin::SETTINGS_KEY => self.settings_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1149,8 +1177,13 @@ impl WindowContent for FormWindow {
     }
 
     fn external(&mut self) -> Reaction {
+        // gespeichertes „Immer im Vordergrund“ (V5)
+        let on_top = self.pending_on_top.take();
         let Some(desktop) = self.desktop.as_mut() else {
-            return Reaction::default();
+            return Reaction {
+                on_top,
+                ..Reaction::default()
+            };
         };
         let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session), !self.hidden);
         let mut redraw = out.changed;
@@ -1164,6 +1197,7 @@ impl WindowContent for FormWindow {
             redraw,
             raise: out.raise || out.show_window,
             close: out.quit,
+            on_top,
             ..Reaction::default()
         };
         if out.show_control {
@@ -1247,45 +1281,9 @@ impl FormWindow {
             let o = st.key(k);
             return self.menu_outcome(o);
         }
-        // Tastenkürzel der Wiedergabe (Rückfrage 167): Leertaste, Strg+→/←, →/←, +/−
-        let m = self.modifiers;
-        let stopped = self
-            .live
-            .as_ref()
-            .is_none_or(|l| l.session.state() == PlayerState::Stopped);
-        let action = match key {
-            // gestoppt: abspielen, sonst Pause/Fortsetzen
-            Key::Space if stopped => Some("acPlayerPlay"),
-            Key::Space => Some("acPlayerPlayPause"),
-            Key::Right if m.ctrl => Some("acPlayerNextTrack"),
-            Key::Left if m.ctrl => Some("acPlayerPrevTrack"),
-            Key::Right => Some("acPlayerSeekForward"),
-            Key::Left => Some("acPlayerSeekBackward"),
-            Key::Char('+') => Some("acPlayerVolumeUp"),
-            Key::Char('-') => Some("acPlayerVolumeDown"),
-            _ => None,
-        };
-        if let Some(a) = action {
-            self.commands.push(Command::Action(a.to_owned()));
-            let mut r = Reaction::default();
-            self.run_commands(&mut r);
-            r.redraw |= self.update();
-            return r;
-        }
-        // Tastenkürzel der Menüs
-        match key {
-            // Schnellsuche (V4, JamPlayer-Festlegung)
-            Key::Char('f') if m.ctrl => {
-                return Reaction {
-                    redraw: self.focus_search(),
-                    ..Reaction::default()
-                };
-            }
-            Key::Insert if m.ctrl => return self.run_menu_command("add.folder"),
-            Key::Insert => return self.run_menu_command("add.files"),
-            Key::Char('o') if m.alt => return self.run_menu_command("locate"),
-            Key::F4 => return self.run_menu_command("info"),
-            _ => {}
+        // Tastenkürzel (Rückfrage 167; belegbar seit V5, Rückfrage 215)
+        if let Some(id) = self.bindings.action(key, self.modifiers) {
+            return self.key_action(id);
         }
         let k = match key {
             Key::Up => ListKey::Up,
@@ -1309,6 +1307,45 @@ impl FormWindow {
             r.redraw |= self.update();
         }
         self.report_script_errors();
+        r
+    }
+}
+
+impl FormWindow {
+    /// Aktion eines lokalen Tastenkürzels (Kennungen aus [`crate::keys::ACTIONS`]).
+    pub fn key_action(&mut self, id: &str) -> Reaction {
+        let stopped = self
+            .live
+            .as_ref()
+            .is_none_or(|l| l.session.state() == PlayerState::Stopped);
+        let action = match id {
+            // gestoppt: abspielen, sonst Pause/Fortsetzen
+            "play_pause" if stopped => "acPlayerPlay",
+            "play_pause" => "acPlayerPlayPause",
+            "next" => "acPlayerNextTrack",
+            "previous" => "acPlayerPrevTrack",
+            "seek_forward" => "acPlayerSeekForward",
+            "seek_backward" => "acPlayerSeekBackward",
+            "volume_up" => "acPlayerVolumeUp",
+            "volume_down" => "acPlayerVolumeDown",
+            "add_files" => return self.run_menu_command("add.files"),
+            "add_folder" => return self.run_menu_command("add.folder"),
+            "locate" => return self.run_menu_command("locate"),
+            "info" => return self.run_menu_command("info"),
+            "settings" => return self.open_settings(),
+            // Schnellsuche (V4, JamPlayer-Festlegung)
+            "quick_search" => {
+                return Reaction {
+                    redraw: self.focus_search(),
+                    ..Reaction::default()
+                };
+            }
+            _ => return Reaction::default(),
+        };
+        self.commands.push(Command::Action(action.to_owned()));
+        let mut r = Reaction::default();
+        self.run_commands(&mut r);
+        r.redraw |= self.update();
         r
     }
 }
@@ -1390,9 +1427,9 @@ impl Live {
                 }
                 "acPlayerVolumeUp" | "acPlayerVolumeDown" => {
                     let d = if a == "acPlayerVolumeUp" {
-                        VOLUME_STEP
+                        self.volume_step
                     } else {
-                        -VOLUME_STEP
+                        -self.volume_step
                     };
                     let v = f64::from(self.muted.take().unwrap_or(s.player().volume()));
                     s.player().set_volume((v + d).clamp(0.0, 1.0) as f32);
@@ -1489,6 +1526,7 @@ pub fn run(
     content.set_equalizer_open(windows.equalizer);
     content.restore_layout(&windows.layout);
     content.set_close_to_tray(windows.close_to_tray);
+    content.set_settings(windows.settings.clone(), windows.settings_path.clone());
     let content = window::run(content).map_err(|e| e.to_string())?;
     let skin = content
         .skin_path()
@@ -1497,6 +1535,8 @@ pub fn run(
         equalizer: content.equalizer_open(),
         layout: content.window_layout(),
         close_to_tray: content.close_to_tray(),
+        settings: content.settings(),
+        settings_path: windows.settings_path,
     };
     Ok((content.into_session(), skin, windows))
 }
@@ -1510,6 +1550,10 @@ pub struct Windows {
     pub layout: jam_session::state::WindowLayout,
     /// Schließen in den Infobereich (V1)
     pub close_to_tray: bool,
+    /// Einstellungen (V5)
+    pub settings: jam_session::settings::Settings,
+    /// Ort von `settings.json` (V5); `None` = nicht speichern
+    pub settings_path: Option<PathBuf>,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -2356,6 +2400,117 @@ mod tests {
         assert!(win.title().contains('B'), "{}", win.title());
         assert_eq!(win.skin_path(), Some(skins.join("B.acs5").as_path()));
         assert_eq!(titles(&win).len(), 5, "Sitzung bleibt");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// V5: Dialog „Einstellungen“ über Strg+P und das Hauptmenü; Sprache Englisch wirkt sofort
+    /// auf die Menüs, Skinwechsel aus dem Dialog, Lautstärkeschritt, neu belegtes Kürzel;
+    /// alles steht danach in `settings.json`.
+    #[test]
+    fn settings_dialog_applies_and_saves() {
+        use crate::i18n::{self, Lang};
+        use crate::settingswin::{Page, RowId, Target, SETTINGS_KEY, SETTINGS_SIZE};
+        let (mut win, dir) = playlist_window("settings");
+        let skins = dir.join("skins");
+        std::fs::create_dir_all(&skins).unwrap();
+        std::fs::write(skins.join("A.acs5"), testskin::acs5_playlist()).unwrap();
+        std::fs::write(skins.join("B.acs5"), testskin::acs5()).unwrap();
+        win.set_skin(&skins.join("A.acs5"), Some(skins.clone()));
+        let file = dir.join("settings.json");
+        win.set_settings(
+            jam_session::settings::Settings::default(),
+            Some(file.clone()),
+        );
+        let ctrl = KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        };
+        // Strg+P öffnet
+        win.modifiers(ctrl);
+        assert!(win.key(Key::Char('p')).redraw);
+        win.modifiers(KeyModifiers::default());
+        let spec = win
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == SETTINGS_KEY)
+            .expect("Dialog offen");
+        assert_eq!(spec.size, SETTINGS_SIZE);
+        assert!(spec.title.starts_with("Einstellungen"));
+        assert!(win.render_extra(SETTINGS_KEY, SETTINGS_SIZE).is_some());
+        // Lautstärkeschritt 2 → 5 %
+        let a = win
+            .settings_pane()
+            .unwrap()
+            .activate(Target::Next(RowId::VolumeStep));
+        win.settings_action(a);
+        win.session().unwrap().player().set_volume(0.5);
+        win.key(Key::Char('+'));
+        let vol = win.session().unwrap().player().volume();
+        assert!((vol - 0.55).abs() < 1e-4, "{vol}");
+        // Oberfläche: Sprache Englisch → Menüs englisch
+        let a = win
+            .settings_pane()
+            .unwrap()
+            .activate(Target::Page(Page::Interface));
+        win.settings_action(a);
+        assert_eq!(win.playlist_menu()[0].text, "Abspielen");
+        let a = win
+            .settings_pane()
+            .unwrap()
+            .activate(Target::Next(RowId::Language));
+        win.settings_action(a);
+        assert_eq!(i18n::lang(), Lang::En);
+        assert_eq!(win.playlist_menu()[0].text, "Play");
+        assert!(win.main_menu().iter().any(|i| i.text == "Settings …"));
+        assert!(win.render_extra(SETTINGS_KEY, SETTINGS_SIZE).is_some());
+        // Skin B sofort
+        let a = win
+            .settings_pane()
+            .unwrap()
+            .activate(Target::Next(RowId::Skin));
+        let r = win.settings_action(a);
+        assert_eq!(r.resize, Some(testskin::SIZE));
+        assert_eq!(win.skin_path(), Some(skins.join("B.acs5").as_path()));
+        assert_eq!(
+            win.settings_pane().unwrap().model.skin.as_deref(),
+            Some(skins.join("B.acs5").as_path())
+        );
+        // Kürzel „Einstellungen“ auf Strg+E
+        let k = crate::keys::ACTIONS
+            .iter()
+            .position(|a| a.0 == "settings")
+            .unwrap();
+        let p = win.settings_pane().unwrap();
+        p.activate(Target::Page(Page::Shortcuts));
+        p.activate(Target::Key(k));
+        let a = p.key(Some(Key::Char('e')), ctrl);
+        win.settings_action(a);
+        // gespeichert
+        let saved = jam_session::settings::Settings::load(&file).unwrap();
+        assert_eq!(saved.language.as_deref(), Some("en"));
+        assert_eq!(saved.volume_step, 5);
+        assert_eq!(
+            saved.shortcuts.get("settings").map(String::as_str),
+            Some("Ctrl+e")
+        );
+        // schließen (Escape), Strg+E öffnet wieder, Strg+P nicht mehr
+        let a = win
+            .settings_pane()
+            .unwrap()
+            .key(Some(Key::Escape), KeyModifiers::default());
+        win.settings_action(a);
+        assert!(win.settings_pane().is_none());
+        win.modifiers(ctrl);
+        win.key(Key::Char('p'));
+        assert!(win.settings_pane().is_none());
+        win.key(Key::Char('e'));
+        assert!(win.settings_pane().is_some());
+        win.modifiers(KeyModifiers::default());
+        // über das Hauptmenü
+        win.close_settings();
+        win.run_menu_command("settings");
+        assert!(win.settings_pane().is_some());
+        i18n::set_lang(Lang::De);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

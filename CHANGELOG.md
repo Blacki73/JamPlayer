@@ -40,7 +40,19 @@
   Spektrum (Fläche mit Farbverlauf auf Schwarz) und Oszilloskop; die Wahl bleibt in der
   Sitzung.
 - **Bildlaufleisten (V4):** Leisten an anderen Bereichen als der Playlist (z. B. Liedtext der
-  Infobox) erscheinen nur, wenn es etwas zu blättern gibt.
+  Infobox) erscheinen nur, wenn es etwas zu blättern gibt. V5: Leisten an einem
+  `LayoutScrollView` (Pin `ScrollBarVert`, z. B. der Container der Liedtext-Leiste) erscheinen,
+  sobald der Inhalt höher ist als die Ansicht; sonst nimmt der Inhalt die ganze Breite ein.
+- **Einstellungen (V5):** Hauptmenü „Einstellungen …“ oder Strg+P öffnet einen eigenen Dialog
+  (Farben aus dem Skin-Menü wie die Dateiinfo) mit den Seiten Wiedergabe (Ausgabegerät ab dem
+  nächsten Start, ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt),
+  Oberfläche (Skin sofort, Sprache, Schnellinfo, Immer im Vordergrund, Schließen in den
+  Infobereich), Tastenkürzel (lokale Kürzel neu belegen, Konflikte werden gemeldet; globale
+  Kürzel beim Desktop neu anfragen) und Über (Version, Lizenz GPL-3.0-or-later,
+  Cleanroom-Hinweis). Gespeichert in `settings.json` neben der Sitzungsdatei.
+- **Mehrsprachigkeit (V5):** Oberfläche auf Deutsch und Englisch (eigene Sprachdateien):
+  Menüs, Dialoge, Meldungen, Infobereich, Terminal-Oberfläche, Hilfe. Vorgabe aus `LANG`
+  (`en…` = Englisch, sonst Deutsch), Wahl im Dialog „Einstellungen“.
 
 ### Bekannte Grenzen
 
@@ -53,6 +65,8 @@
   der Compositor wählt. Infobox und Schnellinfo zeigen noch kein Cover und keine Bewertung.
 - Schnellsuche: markierter Text wird nicht hervorgehoben; Liedtext und andere Textbereiche
   lassen sich noch nicht blättern. Visualisierung: kein Menü `pmDisplay`, kein Vollbild.
+- Einstellungen: das Ausgabegerät wechselt erst beim nächsten Start. Zeilenmodus (`--line`),
+  Fehlermeldungen einzelner Optionen und Hinweise mit `JAMPLAYER_DEBUG` bleiben Deutsch.
 
 ## 0.3.0 – Testversion (2026-12-22)
 

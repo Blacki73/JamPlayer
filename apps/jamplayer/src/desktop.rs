@@ -37,7 +37,8 @@ pub struct Outcome {
     pub show_control: bool,
 }
 
-/// Lautstärkeschritt für Mausrad am Symbol und globale Kürzel (wie +/−, Rückfrage 191).
+/// Vorgabe des Lautstärkeschritts für Mausrad am Symbol und globale Kürzel (wie +/−,
+/// Rückfrage 191; einstellbar seit V5).
 pub const VOLUME_STEP: f64 = 0.02;
 
 /// Verbindung zum Desktop (MPRIS; Infobereich und globale Kürzel, V1).
@@ -47,6 +48,45 @@ pub struct Desktop {
     pub tray_control: bool,
     tray: Option<Tray>,
     shortcuts: Option<GlobalShortcuts>,
+    /// Lautstärkeschritt (Einstellung, V5)
+    pub volume_step: f64,
+}
+
+/// Menütexte des Infobereichs in der Sprache der Oberfläche (V5).
+pub fn tray_labels() -> tray::TrayLabels {
+    use crate::i18n::tr;
+    let s = |k: &'static str| tr(k).to_owned();
+    tray::TrayLabels {
+        pause: s("tray.pause"),
+        play: s("tray.play"),
+        stop: s("tray.stop"),
+        next: s("tray.next"),
+        previous: s("tray.previous"),
+        hide_window: s("tray.hide_window"),
+        show_window: s("tray.show_window"),
+        show_control: s("tray.show_control"),
+        quit: s("tray.quit"),
+        no_title: s("tray.no_title"),
+    }
+}
+
+/// Beschreibungen der globalen Kürzel für den Dialog des Desktops (V5).
+pub fn shortcut_descriptions() -> Vec<String> {
+    use crate::i18n::tr;
+    shortcuts::SHORTCUTS
+        .iter()
+        .map(|s| match s.id {
+            shortcuts::PLAY_PAUSE => tr("global.play_pause"),
+            shortcuts::STOP => tr("global.stop"),
+            shortcuts::NEXT => tr("global.next"),
+            shortcuts::PREVIOUS => tr("global.previous"),
+            shortcuts::VOLUME_UP => tr("global.volume_up"),
+            shortcuts::VOLUME_DOWN => tr("global.volume_down"),
+            shortcuts::SHOW_WINDOW => tr("global.show_window"),
+            _ => s.description,
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 impl Desktop {
@@ -63,6 +103,7 @@ impl Desktop {
                     tray_control: false,
                     tray: None,
                     shortcuts: None,
+                    volume_step: VOLUME_STEP,
                 })
             }
             Err(e) => {
@@ -101,7 +142,17 @@ impl Desktop {
                 }
             }
         }
-        self.shortcuts = Some(GlobalShortcuts::start());
+        self.shortcuts = Some(GlobalShortcuts::start_described(shortcut_descriptions()));
+    }
+
+    /// Globale Kürzel erneut beim Portal anmelden (Dialog „Einstellungen“, V5): eine neue
+    /// Portal-Sitzung, der Desktop zeigt seine Zuordnung erneut. `false` ohne Desktop-Shell.
+    pub fn rebind_shortcuts(&mut self) -> bool {
+        if self.shortcuts.is_none() {
+            return false;
+        }
+        self.shortcuts = Some(GlobalShortcuts::start_described(shortcut_descriptions()));
+        true
     }
 
     /// Ein Infobereich nimmt das Symbol an (Schließen in den Infobereich möglich, V1).
@@ -112,7 +163,8 @@ impl Desktop {
     /// Aufträge aus Infobereich und globalen Kürzeln als MPRIS-Aufträge bzw. in `out`.
     fn shell_commands(&mut self, out: &mut Outcome, volume: Option<f64>) -> Vec<Command> {
         let mut cmds = Vec::new();
-        let step = |n: i32| volume.map(|v| Command::SetVolume(v + f64::from(n) * VOLUME_STEP));
+        let unit = self.volume_step;
+        let step = |n: i32| volume.map(|v| Command::SetVolume(v + f64::from(n) * unit));
         for c in self.tray.iter().flat_map(Tray::take_commands) {
             match c {
                 TrayCommand::Activate | TrayCommand::ToggleWindow => out.toggle_window = true,
@@ -186,6 +238,7 @@ impl Desktop {
         if let Some(t) = self.tray.as_mut() {
             let mut st = tray_state(&snap, visible);
             st.control = self.tray_control;
+            st.labels = tray_labels();
             t.update(st);
         }
         self.mpris.update(snap);
@@ -210,6 +263,7 @@ pub fn tray_state(snap: &Snapshot, visible: bool) -> TrayState {
         playing: snap.status == Status::Playing,
         visible,
         control: false,
+        labels: tray::TrayLabels::default(),
     }
 }
 
@@ -355,11 +409,11 @@ pub fn handed_over(files: &[PathBuf]) -> bool {
     match jam_desktop::hand_over(files) {
         HandOver::Delivered => {
             if files.is_empty() {
-                println!("JamPlayer läuft schon; Fenster nach vorn geholt.");
+                println!("{}", crate::i18n::tr("msg.handed_over.raise"));
             } else {
                 println!(
-                    "JamPlayer läuft schon; {} Angabe(n) übergeben.",
-                    files.len()
+                    "{}",
+                    crate::i18n::trf("msg.handed_over.files", &[("n", &files.len().to_string())])
                 );
             }
             true

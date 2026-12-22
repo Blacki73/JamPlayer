@@ -155,6 +155,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         playing: false,
         visible: true,
         control: true,
+        ..TrayState::default()
     });
     let (rev1, l) = labels(&host, &name);
     let want = [
@@ -191,6 +192,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         playing: true,
         visible: false,
         control: true,
+        ..TrayState::default()
     });
     let (rev2, l) = labels(&host, &name);
     assert!(rev2 > rev1);

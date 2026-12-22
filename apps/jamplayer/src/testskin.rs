@@ -672,6 +672,35 @@ fn bound_at(
         .child(p)
 }
 
+/// V5: Leiste des Liedtexts der Infobox (x, y, w, h im Fenster), sichtbar nur bei mehr Zeilen
+/// als Platz (Antwort 212).
+pub const INFOBOX_LYRICS_BAR: (i32, i32, i32, i32) = (144, 20, 10, 14);
+
+/// Wie [`simple_form`], mit weiteren Hintergrundobjekten `items` im Container.
+fn simple_form_items(
+    name: &str,
+    bg: &str,
+    controls: Vec<Element>,
+    items: Vec<Element>,
+) -> Vec<Resource> {
+    let mut c = item(
+        "LayoutContainer",
+        name,
+        vec![prop("Alignment", "laClient"), prop("Texture", bg)],
+    );
+    let mut ctl = Element::new("controls");
+    ctl.children = controls;
+    c.children.push(ctl);
+    let mut it = Element::new("items");
+    it.children = items;
+    c.children.push(it);
+    vec![Resource {
+        kind: ResourceKind::Layout,
+        name: name.into(),
+        data: write_sxml(&layout(vec![c])).unwrap(),
+    }]
+}
+
 /// Formular aus einem Container mit Textur `bg` und den Steuerelementen `controls`.
 fn simple_form(name: &str, bg: &str, controls: Vec<Element>) -> Resource {
     let mut c = item(
@@ -713,7 +742,59 @@ pub fn skin_with_forms() -> Skin {
         )
     };
     let b = INFOBOX_BUTTONS;
-    s.resources.push(simple_form(
+    // V5 (Antwort 212): Liedtext in einem `LayoutScrollView`, Leiste in einem Container
+    // `laRight`, beide an `IBLyricsArea.ScrollBarVert`
+    let lyrics_box = {
+        let bind = |source: &str, pin: &str, target: &str| {
+            Element::new("property").attr("name", "Bindings").child(
+                Element::new("link")
+                    .attr("Source", source)
+                    .attr("SourcePin", pin)
+                    .attr("TargetPin", target),
+            )
+        };
+        let mut bar = item(
+            "LayoutContainer",
+            "IBLyricsBar",
+            vec![
+                prop("Alignment", "laRight"),
+                prop("SizeMinimal", &format!("{},0", INFOBOX_LYRICS_BAR.2)),
+                bind("IBLyricsArea", "ScrollBarVert", "Visibility"),
+            ],
+        );
+        bar.children.push(Element::new("controls").child(bound_at(
+            "ScrollBar",
+            "IBLyricsScroll",
+            (0, 0, INFOBOX_LYRICS_BAR.2, INFOBOX_LYRICS_BAR.3),
+            vec![prop("SkinThumb", "PLthumb")],
+            ("IBLyricsArea", "ScrollBarVert", "Action"),
+        )));
+        let mut area = item(
+            "LayoutScrollView",
+            "IBLyricsArea",
+            vec![prop("Alignment", "laClient")],
+        );
+        area.children.push(Element::new("controls").child(text(
+            "IBLyrics",
+            (0, 0, 150, 14),
+            "",
+            ("prvPlayingFileInfo", "LiveLyrics", "DisplayValue"),
+        )));
+        let mut lb = item(
+            "LayoutContainer",
+            "IBLyricsBox",
+            vec![
+                prop("Alignment", "laTop"),
+                prop("AlignmentMargins", "4,20,6,0"),
+                prop("SizeMinimal", "0,14"),
+                prop("SizeMaximal", "0,14"),
+            ],
+        );
+        lb.children
+            .push(Element::new("items").child(bar).child(area));
+        lb
+    };
+    let mut ib = simple_form_items(
         "InfoBoxWindow",
         "IBBg",
         vec![
@@ -722,12 +803,6 @@ pub fn skin_with_forms() -> Skin {
                 INFOBOX_TITLE,
                 "%Title",
                 ("prvPlayingFileInfo", "FileInfo", "DisplayValue"),
-            ),
-            text(
-                "IBLyrics",
-                (4, 20, 150, 14),
-                "",
-                ("prvPlayingFileInfo", "LiveLyrics", "DisplayValue"),
             ),
             btn("IBEdit", b[0], "acPlayableFileShowQTE", "Action"),
             btn(
@@ -744,7 +819,9 @@ pub fn skin_with_forms() -> Skin {
             ),
             btn("IBClose", b[3], "InfoBoxWindow", "Visible"),
         ],
-    ));
+        vec![lyrics_box],
+    );
+    s.resources.push(ib.remove(0));
     s.resources.push(simple_form(
         "QFI",
         "QFIBg",

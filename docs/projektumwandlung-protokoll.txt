@@ -4108,3 +4108,50 @@ Systempakete: keine neuen. Abhängigkeiten: keine neuen.
 Rückfragen: 209–212.
 
 2026-12-22 Spec-Team: V4 zusammengeführt (e41f967), Antworten 209–212 (LayoutScrollView.ScrollBarVert).
+
+2026-12-22 Implementierungs-Team: V5 „Einstellungen und Mehrsprachigkeit“ (Branch t04-v5 ab ec67634;
+  JamPlayer-Festlegung) und Antwort 212.
+Antwort 212 (jam-skin-engine form.rs): `LayoutScrollView.ScrollBarVert` = Inhalt höher als die
+  Ansicht (scroll_view_content_height: unterster sichtbarer Kindrand bzw. Textzeilen ×
+  Zeilenhöhe); gilt für `Visibility` des Containers und `Action` der ScrollBar
+  (scrollbar_not_needed nimmt jetzt auch `ScrollBarVert`/`ScrollBarHorz`); `ScrollBarHorz` = 0.
+  Kein Blättern im LayoutScrollView (Rückfrage 216b). Testskin: Infobox mit IBLyricsBox
+  (laTop) aus IBLyricsBar (laRight, 10 px, Cyan, ScrollBar IBLyricsScroll) und IBLyricsArea
+  (LayoutScrollView mit IBLyrics).
+jam-session: settings.rs (neu): Settings (language, output_device, volume_step, always_on_top,
+  shortcuts), settings.json neben der Sitzungsdatei, sofort geschrieben (Rückfrage 213).
+jam-desktop: tray.rs TrayState.labels (TrayLabels, Vorgabe Deutsch; Revision bei Änderung);
+  shortcuts.rs GlobalShortcuts::start_described/on_described (Beschreibungen übersetzt, neue
+  Portal-Sitzung = erneute Zuordnung).
+JamPlayer:
+  - i18n.rs (neu) mit lang/de.lang, lang/en.lang, lang/help.de.txt, lang/help.en.txt
+    (eingebettet): tr/trf, Rückfall Deutsch, Vorgabe aus LC_ALL/LC_MESSAGES/LANG; in Tests
+    Sprache je Thread (Rückfrage 214). Übersetzt: menus.rs, eqwin.rs, infowin.rs, infoctl.rs,
+    formwins.rs/winlayout.rs (Fenstertitel), skinwin.rs (Skin-Fehler), desktop.rs (Infobereich,
+    globale Kürzel, Übergabe), start.rs, tui.rs, main.rs (Hilfe, Fehler, Meldungen).
+  - keys.rs (neu): Combo, Bindings (Vorgaben, Abweichungen, Konflikte, feste Tasten;
+    Rückfrage 215); skinwin key_inner nutzt die Belegung, key_action führt aus; Menüs zeigen
+    die aktuelle Taste.
+  - settingswin.rs (neu): Dialog 580 × 450 (Palette der Dateiinfo), Seiten Wiedergabe,
+    Oberfläche, Tastenkürzel, Über; settingsctl.rs (neu, Untermodul von skinwin): Öffnen
+    (Hauptmenü „Einstellungen …“, Strg+P), Änderungen anwenden (Gerät für den nächsten Start,
+    PlaybackSettings, Lautstärkeschritt in Live und Desktop, Skin über switch_skin, Sprache,
+    Schnellinfo, Vordergrund – beim Start über external() –, Infobereich, Kürzel, globale Kürzel
+    neu anfragen), settings.json schreiben.
+  - main.rs: Sprache aus der Einstellung am Standardort bzw. neben --session, sonst LANG;
+    Gerät aus der Einstellung, wenn kein --device; Windows.settings/settings_path.
+Makefile: Testziele mit LANG=C.UTF-8, LC_ALL/LC_MESSAGES leer (Texte der Tests auf Deutsch).
+Angepasste Tests: gui.rs expected_context_menu über expected_context_menu_in(en);
+  jam-desktop tray menu_layout_and_labels und tests/tray_portal.rs (Feld labels);
+  main.rs known_options_cover_help liest die Hilfe aus lang/help.de.txt.
+Tests (neu, +19; make ci 671): jam-skin-engine scrollview_v5 no_lyrics_hides_bar, long_lyrics_show_bar;
+  formwins infobox_lyrics_bar_only_when_needed; jam-session settings defaults_and_round_trip,
+  tolerant_reading, file_next_to_session; i18n every_key_in_both_languages, used_keys_exist,
+  language_from_environment_and_fallback; keys action_labels_exist, text_round_trip,
+  defaults_match_keys, conflicts_and_overrides; settingswin pages_and_choices,
+  without_session_playback_is_disabled, shortcut_capture_and_conflicts,
+  about_mentions_license_and_cleanroom; skinwin settings_dialog_applies_and_saves; gui.rs
+  settings_language_and_skin (Xvfb: Strg+P, Sprache Englisch → Kontextmenü englisch per
+  Bildvergleich, Skinwechsel aus dem Dialog, settings.json).
+Systempakete: keine neuen. Abhängigkeiten: keine neuen (serde/serde_json in jam-session schon da).
+Rückfragen: 213–216.
