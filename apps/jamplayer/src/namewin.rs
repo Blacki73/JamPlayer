@@ -3,6 +3,9 @@
 //!
 //! Ein Textfeld mit dem bisherigen Namen (ganz markiert), darunter „Umbenennen“ und
 //! „Abbrechen“. Eingabe übernimmt, Escape bricht ab; ein leerer Name wird abgelehnt.
+//!
+//! Derselbe Dialog dient für „Adresse öffnen …“ (Y1, Internetradio): Feld „Adresse“, Knopf
+//! „Öffnen“; angenommen werden `http://` und `https://` (ohne Schema wird `http://` ergänzt).
 
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
@@ -50,8 +53,50 @@ pub enum Action {
     Rename(String),
 }
 
+/// Zweck des Dialogs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Playlist umbenennen (X2)
+    Rename,
+    /// Adresse öffnen (Y1)
+    Address,
+}
+
+impl Purpose {
+    /// Schlüssel der Texte: Titel, Feldname, Knopf, Fehlermeldung.
+    pub fn texts(self) -> [&'static str; 4] {
+        match self {
+            Purpose::Rename => [
+                "pl.rename.title",
+                "pl.rename.name",
+                "pl.rename.ok",
+                "pl.rename.err",
+            ],
+            Purpose::Address => ["url.title", "url.label", "url.ok", "url.err"],
+        }
+    }
+}
+
+/// Eingegebene Adresse prüfen: `http(s)://host…`; ohne Schema wird `http://` ergänzt.
+pub fn normalize_address(s: &str) -> Option<String> {
+    let s = s.trim();
+    if s.is_empty() || s.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let full = if lower.starts_with("http://") || lower.starts_with("https://") {
+        s.to_owned()
+    } else if s.contains("://") {
+        return None;
+    } else {
+        format!("http://{s}")
+    };
+    jam_net::Url::parse(&full).ok().map(|_| full)
+}
+
 /// Zustand des Dialogs.
 pub struct NamePane {
+    pub purpose: Purpose,
     pub look: MenuLook,
     pub palette: Palette,
     /// Kennung der Playlist (`PlaylistId.0`)
@@ -62,6 +107,8 @@ pub struct NamePane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// Ablage für Strg+C/X/V (Desktop, sonst eigene)
+    pub clipboard: jam_desktop::clipboard::Clipboard,
 }
 
 impl NamePane {
@@ -70,6 +117,7 @@ impl NamePane {
         let mut edit = TextEdit::new(name, false);
         edit.select_all();
         NamePane {
+            purpose: Purpose::Rename,
             look,
             palette,
             playlist,
@@ -77,6 +125,15 @@ impl NamePane {
             message: None,
             pos: None,
             generation: 0,
+            clipboard: Default::default(),
+        }
+    }
+
+    /// Dialog „Adresse öffnen“ (Y1), Feld leer.
+    pub fn address(look: MenuLook) -> NamePane {
+        NamePane {
+            purpose: Purpose::Address,
+            ..NamePane::open(look, 0, "")
         }
     }
 
@@ -129,11 +186,17 @@ impl NamePane {
     /// Übernehmen, wenn der Name nicht leer ist; sonst Meldung.
     fn validate(&mut self) -> Action {
         let name = self.edit.text.trim();
-        if name.is_empty() {
-            self.message = Some(tr("pl.rename.err").to_owned());
-            return Action::Redraw;
+        let value = match self.purpose {
+            Purpose::Rename => (!name.is_empty()).then(|| name.to_owned()),
+            Purpose::Address => normalize_address(name),
+        };
+        match value {
+            Some(v) => Action::Rename(v),
+            None => {
+                self.message = Some(tr(self.purpose.texts()[3]).to_owned());
+                Action::Redraw
+            }
         }
-        Action::Rename(name.to_owned())
     }
 
     /// Ziel ausführen (Klick).
@@ -181,6 +244,25 @@ impl NamePane {
             Some(Key::Home) => e.home(m.shift),
             Some(Key::End) => e.end(m.shift),
             Some(Key::Char('a')) if m.ctrl => e.select_all(),
+            // Zwischenablage (Y1: Adresse einfügen)
+            Some(Key::Char('c')) if m.ctrl => {
+                let s = e.selected_text();
+                if !s.is_empty() {
+                    self.clipboard.set(&s);
+                }
+                return Action::None;
+            }
+            Some(Key::Char('x')) if m.ctrl => {
+                let s = e.selected_text();
+                if !s.is_empty() {
+                    self.clipboard.set(&s);
+                    e.delete_selection();
+                }
+            }
+            Some(Key::Char('v')) if m.ctrl => {
+                let s = self.clipboard.get().replace(['\r', '\n'], " ");
+                self.edit.insert(s.trim());
+            }
             _ => return Action::None,
         }
         self.message = None;
@@ -257,13 +339,13 @@ impl NamePane {
         self.draw_text(
             &mut s,
             &self.style(true),
-            tr("pl.rename.title"),
+            tr(self.purpose.texts()[0]),
             Rect::new(46, 0, w - 60, HEAD_H),
         );
         self.draw_text(
             &mut s,
             &self.style(false),
-            tr("pl.rename.name"),
+            tr(self.purpose.texts()[1]),
             Rect::new(LABEL_X, FIELD_Y, CTRL_X - LABEL_X - 8, FIELD_H),
         );
         self.render_input(&mut s, Self::field_rect(size));
@@ -288,7 +370,7 @@ impl NamePane {
             let mut st = self.style(t == Target::Ok);
             st.halign = HAlign::Center;
             let label = if t == Target::Ok {
-                tr("pl.rename.ok")
+                tr(self.purpose.texts()[2])
             } else {
                 tr("pl.rename.cancel")
             };
@@ -324,6 +406,44 @@ mod tests {
             Action::Rename("Rock Ä".into())
         );
         assert_eq!(p.key(Some(Key::Escape), None, m), Action::Close);
+        assert!(p.render(NAME_SIZE).is_some());
+    }
+
+    /// Adresse (Y1): Schema prüfen bzw. ergänzen; Fehlermeldung bei Unsinn.
+    #[test]
+    fn address_dialog_validates() {
+        assert_eq!(
+            normalize_address(" https://radio.example:8000/live "),
+            Some("https://radio.example:8000/live".into())
+        );
+        assert_eq!(
+            normalize_address("127.0.0.1:8000/a.pls"),
+            Some("http://127.0.0.1:8000/a.pls".into())
+        );
+        assert_eq!(normalize_address("ftp://x/y"), None);
+        assert_eq!(normalize_address("a b"), None);
+        assert_eq!(normalize_address(""), None);
+        let mut p = NamePane::address(MenuLook::fallback(Default::default()));
+        p.clipboard.local_only = true;
+        let m = KeyModifiers::default();
+        // Strg+V fügt ein, Strg+A/Strg+X schneidet wieder aus
+        let ctrl = KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        };
+        p.clipboard.set("radio.test/a.pls\n");
+        assert_eq!(p.key(Some(Key::Char('v')), None, ctrl), Action::Redraw);
+        assert_eq!(p.edit.text, "radio.test/a.pls");
+        p.key(Some(Key::Char('a')), None, ctrl);
+        p.key(Some(Key::Char('x')), None, ctrl);
+        assert_eq!(p.edit.text, "");
+        assert_eq!(p.key(Some(Key::Enter), None, m), Action::Redraw);
+        assert!(p.message.is_some());
+        p.key(None, Some("localhost/x"), m);
+        assert_eq!(
+            p.key(Some(Key::Enter), None, m),
+            Action::Rename("http://localhost/x".into())
+        );
         assert!(p.render(NAME_SIZE).is_some());
     }
 

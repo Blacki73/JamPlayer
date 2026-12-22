@@ -4703,3 +4703,35 @@ Rückfragen: 271.
 
 2026-12-22 Spec-Team: Tag v0.6.0 auf main (5f8d84b, make ci grün 844 Tests). Meilenstein 0.7.0 „Netz“
   (Y1–Y7) im PLAN festgelegt, Branch testversion-0.7.
+
+2026-12-22 Implementierungs-Team: Y1 „Internetradio“ auf t07-y1 (ab 33d56b1). Grundlage: öffentliche
+  Protokolle (HTTP/1.x, ICY-Metadaten von Icecast/Shoutcast, PLS/M3U), sonst nichts Fremdes
+  gelesen; keine echten Dienste, alle Tests gegen lokale Testserver (127.0.0.1) mit eigenen Daten.
+- jam-net (neu befüllt): url (http/https, IPv6, relative Weiterleitungen), http (HTTP/1.0 über
+  TCP bzw. rustls/ring, Zertifikate über rustls-native-certs, `ICY 200 OK`, Chunked, höchstens 5
+  Weiterleitungen, Zeitlimits), icy (StreamTitle/StreamUrl, UTF-8 sonst Latin-1, Trennung am
+  ersten „ - “, Leser übersteht Metadaten über Paketgrenzen), radio (Radio als StreamOpener:
+  PLS/M3U/XSPF-Adressen bis Tiefe 3 auflösen, Ringpuffer icy-br × N s mit Füllstand, Nachpuffern
+  auf 50 % nach Leerlauf, Wiederverbinden mit Backoff 0,5 s × 2^n bis 5 Versuche, Titel gelten ab
+  der Lese-Position des Dekoders, StreamStatus je Tag).
+- jam-audio: FileDecoder::from_source; stream.rs (StreamOpener, StreamDecoder in eigenem Thread,
+  Engine blockiert beim Dekodieren nicht); Player::set_stream_opener; Strom ohne Länge, Spulen
+  ohne Wirkung.
+- jam-playlist: `.aimppl4`-Einträge mit http(s) sind Radio-Einträge. jam-session: source_of für
+  http(s)-Adressen; Radio-Fehler gelten nicht als fehlende Datei; Einstellung radio_buffer_secs.
+- jam-skin-engine: TrackData.stream (keine Dauer in Liste und `%l`), TrackData.bitrate (aus dem
+  Strom).
+- jamplayer: radio.rs (gemeinsames Radio, Anzeige); Hauptfenster/Playlist/Infobereich-Tooltip
+  (Sender, Füllstand)/MPRIS mit ICY-Titel ohne Titelwechsel; „Adresse öffnen …“ (Hauptmenü,
+  Strg+U, Dialog wie „Umbenennen“ mit Strg+C/X/V); Protokollzeile „Anzeige Radio: …“ mit
+  JAMPLAYER_DEBUG.
+- Paket: Recommends ca-certificates. PLAN §3 (HTTP/Streams), PLAN Y1, CHANGELOG 0.7.0 (in Arbeit).
+Angepasste Tests: GUI sleep_timer_stops_playback (neue Menüzeile „Adresse öffnen …“, Index 7).
+Tests (neu): jam-net url/http/icy (5) und tests/radio.rs (7: Engine bitgleich mit ICY-WAV, Status
+  aus Kopfzeilen und Metadaten, Wiederverbinden und Aufgeben, Weiterleitungen ≤ 5 und 404, PLS →
+  M3U-Auflösung, HTTPS mit eigenem Zertifikat, MP3/Ogg Vorbis/FLAC/Ogg-FLAC aus eigenen Testtönen);
+  jam-playlist radio_entry_is_url; jam-session url_entries_become_stream_sources; jamplayer
+  radio apply_prefers_stream_title, namewin address_dialog_validates; GUI
+  radio_open_address_shows_icy_titles (Xvfb: Strg+U, Adresse tippen, ICY-Titel und Wechsel).
+Nicht getestet: AAC-LC (kein AAC-Encoder im Container, Rückfrage 276).
+Rückfragen: 272–279.

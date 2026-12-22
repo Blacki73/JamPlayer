@@ -11,7 +11,7 @@ use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataOptions, StandardTag};
 use symphonia::core::units::{Time, TimeBase};
 
@@ -41,10 +41,28 @@ impl FileDecoder {
     /// Öffnet `path`. `id` wird in die zurückgegebenen Titelinformationen übernommen.
     pub fn open(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
         let file = File::open(path)?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let ext = path.extension().and_then(|e| e.to_str());
+        let (dec, mut info) = Self::from_source(Box::new(file), ext, None, path, id)?;
+        read_riff_info(path, &mut info);
+        Ok((dec, info))
+    }
+
+    /// Öffnet eine beliebige Quelle (auch nicht suchbar, z. B. ein Netzstrom, Y1). `ext` und
+    /// `mime` helfen beim Erkennen des Formats; `path` kommt in die Titelinformationen.
+    pub fn from_source(
+        source: Box<dyn MediaSource>,
+        ext: Option<&str>,
+        mime: Option<&str>,
+        path: &Path,
+        id: TrackId,
+    ) -> Result<(Self, TrackInfo)> {
+        let mss = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = ext {
             hint.with_extension(ext);
+        }
+        if let Some(mime) = mime {
+            hint.mime_type(mime);
         }
         let mut format = symphonia::default::get_probe()
             .probe(
@@ -118,7 +136,6 @@ impl FileDecoder {
             tag: 0,
         };
         read_tags(format.as_mut(), &mut info);
-        read_riff_info(path, &mut info);
 
         Ok((
             Self {

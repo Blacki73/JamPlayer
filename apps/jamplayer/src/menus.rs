@@ -219,6 +219,11 @@ impl FormWindow {
             MenuItem::separator(),
             MenuItem::new("open.files", tr("menu.open.files")),
             MenuItem::new("open.folder", tr("menu.open.folder")),
+            // Y1: Internetradio
+            with_key(
+                MenuItem::new("open.url", tr("menu.open.url")),
+                self.bindings.label("open_url"),
+            ),
             MenuItem::separator(),
             // X3: Dialog „Schlaftimer und Wecker“ (Haken = läuft bzw. eingeschaltet; Symbol
             // „Scheduler“ 2, `ui-menus.md`)
@@ -401,6 +406,7 @@ impl FormWindow {
             "add.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Add),
             "open.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Open),
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
+            "open.url" => r.redraw = self.url_open(),
             "locate" => self.locate(),
             "info" => return self.open_info(),
             "about" => {

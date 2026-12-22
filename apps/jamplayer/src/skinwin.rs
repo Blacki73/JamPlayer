@@ -188,7 +188,15 @@ pub fn playback_state(
             .get(&info.path)
             .map(|t| t.file_size)
             .unwrap_or_else(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
-        TrackData::from_core(info, size, index)
+        let mut t = TrackData::from_core(info, size, index);
+        // Internetradio (Y1): Titel, Sender und Bitrate aus dem Strom
+        if let Some(st) = crate::radio::status_of(info) {
+            if t.title.is_none() {
+                t.title = session.now_playing_entry().and_then(|e| e.title.clone());
+            }
+            crate::radio::apply(&mut t, &st);
+        }
+        t
     });
     // Playlist: die des hörbaren Titels, sonst die aktive; aktueller Titel auch gestoppt
     let current_item = session
@@ -204,6 +212,21 @@ pub fn playback_state(
             t.index = k + 1;
             if current_item.is_some_and(|c| Some(c.playlist) == list_id && c.entry == e.id) {
                 playlist_current = Some(k);
+            }
+            // Radio-Eintrag (Y1): keine Dauer; der hörbare zeigt den ICY-Titel
+            if let Some(jam_playlist::Location::Url(u)) = &e.location {
+                t.stream = true;
+                t.duration_ms = 0;
+                if t.title.is_none() {
+                    t.title = Some(u.clone());
+                }
+                if let Some((item, info)) = session.now_playing() {
+                    if item.entry == e.id && Some(item.playlist) == list_id {
+                        if let Some(st) = crate::radio::status_of(info) {
+                            crate::radio::apply(&mut t, &st);
+                        }
+                    }
+                }
             }
             playlist.push(t);
         }
@@ -1010,6 +1033,24 @@ impl FormWindow {
             }
         }
         let mut st = playback_state(&live.session, &mut live.tracks);
+        // Radio (Y1): angezeigten Titel protokollieren (Fehlersuche, Xvfb-Test)
+        if st.track.as_ref().is_some_and(|t| t.stream) && debug_enabled() {
+            let show = |s: &PlaybackState| {
+                s.track
+                    .as_ref()
+                    .map(|t| (t.artist.clone(), t.title.clone(), t.bitrate))
+            };
+            if show(&st) != show(&self.state) {
+                if let Some((a, t, b)) = show(&st) {
+                    eprintln!(
+                        "Anzeige Radio: „{}“ – „{}“, {} kbit/s",
+                        a.unwrap_or_default(),
+                        t.unwrap_or_default(),
+                        b.unwrap_or(0)
+                    );
+                }
+            }
+        }
         st.scheduler = scheduler;
         if let Some(v) = live.muted {
             st.mute = true;
@@ -1630,6 +1671,7 @@ impl FormWindow {
             "info" => return self.run_menu_command("info"),
             "settings" => return self.open_settings(),
             "library" => return self.run_menu_command("library"),
+            "open_url" => return self.run_menu_command("open.url"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {

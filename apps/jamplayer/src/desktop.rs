@@ -235,11 +235,15 @@ impl Desktop {
                 }
             }
         }
+        let mut radio_st = None;
         let snap = match session {
             Some(s) => {
                 if out.changed {
                     s.poll();
                 }
+                radio_st = s
+                    .now_playing()
+                    .and_then(|(_, i)| crate::radio::status_of(i));
                 let mut snap = snapshot(s);
                 // Bewertung aus der Bibliothek (W1)
                 if let (Some(t), Some(lib), Some((_, info))) =
@@ -267,6 +271,15 @@ impl Desktop {
             st.control = self.tray_control;
             st.labels = tray_labels();
             st.extra = self.sched_tip.clone();
+            // Internetradio (Y1): Sender und Füllstand des Puffers
+            if let Some(st2) = &radio_st {
+                let line = crate::radio::tooltip_line(st2);
+                st.extra = if st.extra.is_empty() {
+                    line
+                } else {
+                    format!("{}\n{line}", st.extra)
+                };
+            }
             t.update(st);
         }
         self.mpris.update(snap);
@@ -370,6 +383,20 @@ pub fn snapshot(s: &Session) -> Snapshot {
         // Titel aus der Playlist, falls die Datei keinen hat
         if t.title.is_none() {
             t.title = s.now_playing_entry().and_then(|e| e.title.clone());
+        }
+        // Internetradio (Y1): ICY-Titel ohne Titelwechsel (gleiche `mpris:trackid`)
+        if let Some(st) = crate::radio::status_of(info) {
+            t.length_us = None;
+            t.url = Some(st.url.clone());
+            if st.stream_title.is_some() {
+                t.title = st.title.clone();
+                t.artist = st.artist.clone();
+            } else if t.title.is_none() {
+                t.title = st.station.clone();
+            }
+            if st.station.is_some() {
+                t.album = st.station.clone();
+            }
         }
         t
     });

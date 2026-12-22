@@ -3951,7 +3951,8 @@ fn sleep_timer_stops_playback() {
     wait("kein Hauptmenü", &|| {
         root_shot(&conn, root, (mx, my, 1, 1))[0] == border
     });
-    // Zeilen bis „Schlaftimer …“ wie `menus.rs` (Über, Einstellungen, —, Dateien, Ordner, —)
+    // Zeilen bis „Schlaftimer …“ wie `menus.rs` (Über, Einstellungen, —, Dateien, Ordner,
+    // Adresse, —)
     use jam_skin_engine::menu::MenuItem;
     let items = vec![
         MenuItem::new("about", "Über JamPlayer"),
@@ -3959,13 +3960,14 @@ fn sleep_timer_stops_playback() {
         MenuItem::separator(),
         MenuItem::new("open.files", "Dateien öffnen …"),
         MenuItem::new("open.folder", "Ordner öffnen …"),
+        MenuItem::new("open.url", "Adresse öffnen …").shortcut("Strg+U"),
         MenuItem::separator(),
         MenuItem::new("sched.sleep", "Schlaftimer …").glyph(2),
         MenuItem::new("sched.alarm", "Wecker …"),
         MenuItem::separator(),
         MenuItem::new("quit", "Beenden"),
     ];
-    let (ix, iy) = menu_row(items, mx, my, 6);
+    let (ix, iy) = menu_row(items, mx, my, 7);
     click(ix, iy);
     wait("kein Dialog „Schlaftimer und Wecker“", &|| {
         find_titled(&conn, root, "Schlaftimer und Wecker").is_some()
@@ -4187,5 +4189,184 @@ fn convert_two_titles(format: &str, ext: &str) {
     for n in 1..=2 {
         assert!(text.contains(&format!("aus/{n}.{ext}")), "{text}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Text per XTEST tippen (ASCII; Zeichen der zweiten Ebene mit Umschalt).
+fn type_text(conn: &RustConnection, root: Window, text: &str) {
+    let setup = conn.setup();
+    let (min, max) = (setup.min_keycode, setup.max_keycode);
+    let map = conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let per = map.keysyms_per_keycode as usize;
+    for ch in text.chars() {
+        let sym = u32::from(ch);
+        let (k, col) = map
+            .keysyms
+            .chunks(per)
+            .enumerate()
+            .find_map(|(k, c)| c.iter().take(2).position(|&s| s == sym).map(|p| (k, p)))
+            .expect("Zeichen in der Belegung");
+        let code = min + k as u8;
+        if col == 1 {
+            fake_key(conn, root, XK_SHIFT_L, true);
+        }
+        for ty in [xproto::KEY_PRESS_EVENT, xproto::KEY_RELEASE_EVENT] {
+            conn.xtest_fake_input(ty, code, 0, root, 0, 0, 0).unwrap();
+            conn.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        if col == 1 {
+            fake_key(conn, root, XK_SHIFT_L, false);
+        }
+    }
+}
+
+/// Y1: Internetradio unter Xvfb gegen einen lokalen Testserver (127.0.0.1, eigene stille
+/// WAV-Daten als `ICY 200 OK`-Strom mit `icy-metaint`). Strg+U öffnet „Adresse öffnen“,
+/// Adresse tippen, Eingabe: der Eintrag spielt, die Anzeige zeigt den ICY-Titel (Interpret und
+/// Titel getrennt, Bitrate aus `icy-br`) und danach dessen Wechsel (Protokoll mit
+/// `JAMPLAYER_DEBUG`); die gespeicherte Sitzung enthält die Adresse.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn radio_open_address_shows_icy_titles() {
+    use std::io::{Read, Write};
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-y1-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let start = dir.join("Start.wav");
+    silent_wav(&start, 30);
+    let wav = dir.join("strom.wav");
+    silent_wav(&wav, 40);
+    // Strom: 176 400 Byte/s; Titel 1 für die ersten 2,5 s, danach Titel 2
+    let audio = std::fs::read(&wav).unwrap();
+    const METAINT: usize = 16_000;
+    let mut body = Vec::new();
+    for (k, c) in audio.chunks(METAINT).enumerate() {
+        body.extend_from_slice(c);
+        if c.len() == METAINT {
+            let t = if k < 27 {
+                "Testband - Erstes Lied"
+            } else {
+                "Testband - Zweites Lied"
+            };
+            let text = format!("StreamTitle='{t}';");
+            let n = text.len().div_ceil(16);
+            body.push(n as u8);
+            let mut b = text.into_bytes();
+            b.resize(n * 16, 0);
+            body.extend(b);
+        }
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let body = std::sync::Arc::new(body);
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let Ok(mut s) = s else { continue };
+            let body = body.clone();
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if s.read(&mut b).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                let _ = write!(
+                    s,
+                    "ICY 200 OK\r\nicy-name: Eigener Testsender\r\nicy-br: 1411\r\n\
+                     icy-metaint: {METAINT}\r\ncontent-type: audio/wav\r\n\r\n"
+                );
+                for c in body.chunks(4096) {
+                    if s.write_all(c).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_DEBUG", "1")
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&start)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| find_window(&conn, root).is_some());
+    std::thread::sleep(Duration::from_millis(800));
+    let win = find_window(&conn, root).unwrap();
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    // Strg+U: Dialog „Adresse öffnen“
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x75);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("kein Dialog „Adresse öffnen“", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let dlg = find_titled(&conn, root, "Adresse öffnen").unwrap();
+    conn.set_input_focus(xproto::InputFocus::PARENT, dlg, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // ohne Schema: http:// wird ergänzt
+    type_text(&conn, root, &format!("127.0.0.1:{port}/live"));
+    tap(&conn, root, XK_RETURN);
+    wait("Dialog bleibt offen", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_none()
+    });
+    wait("ICY-Titel 1 nicht angezeigt", &|| {
+        stderr().contains("Anzeige Radio: „Testband“ – „Erstes Lied“, 1411 kbit/s")
+    });
+    wait("Wechsel des ICY-Titels nicht angezeigt", &|| {
+        stderr().contains("Anzeige Radio: „Testband“ – „Zweites Lied“, 1411 kbit/s")
+    });
+    // Beenden über den Knopf `Exit` (60, 10, 20, 20); Sitzung enthält die Adresse
+    let (wx, wy) = origin(&conn, win, root);
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    std::thread::sleep(Duration::from_millis(150));
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    while child.0.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let json = std::fs::read_to_string(&session).unwrap();
+    let want = format!("{}127.0.0.1:{port}/live", "http://");
+    assert!(json.contains(&want), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }

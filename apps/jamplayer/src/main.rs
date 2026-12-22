@@ -20,6 +20,7 @@ mod keys;
 mod lyricsync;
 mod msgwin;
 mod namewin;
+mod radio;
 mod sched;
 mod schedwin;
 mod settingswin;
@@ -621,6 +622,7 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     let mode = args.mode;
     let dsp = args.given.dsp.then_some(args.dsp);
     let playback = args.given.playback.then_some(args.playback);
+    let radio_buffer = settings.radio_buffer_secs;
     let player = move || -> Result<Player, String> {
         // Ohne Audiogerät: stummer Ausgabeweg, Meldung einmal (Rückfrage 138)
         let p = match Player::open_device(device.as_deref()) {
@@ -644,6 +646,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         if let Some(pb) = playback {
             p.set_playback(pb);
         }
+        // Internetradio (Y1)
+        radio::attach(&p, radio_buffer);
         Ok(p)
     };
     let overrides = start::Overrides {
@@ -866,6 +870,10 @@ fn run_play(args: &Args) -> Result<(), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
+    radio::attach(
+        &player,
+        load_settings(args.session_file.as_deref()).radio_buffer_secs,
+    );
     println!(
         "{}",
         i18n::trf(

@@ -630,7 +630,7 @@ impl Form {
                     self.push_text(ops, &num, &s1, line(num_x, tx - num_x, t1), r);
                     // Antwort 132 (3): Dauer, letztes deckendes Pixel bei R − 7; nicht verfügbar:
                     // keine Dauer, Zeile 1 = Dateiname ohne Endung (§3.9)
-                    let dur_x = if t.missing {
+                    let dur_x = if t.missing || t.stream {
                         x0 + m.right - 1
                     } else {
                         let dur = template::short_duration(t.duration_ms);

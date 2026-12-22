@@ -32,7 +32,7 @@ use super::schedctl::MsgPurpose;
 use super::{entry_track, shown_playlist, FormWindow};
 use crate::i18n::{tr, trf};
 use crate::msgwin::MsgPane;
-use crate::namewin::{Action, NamePane, NAME_KEY, NAME_OFFSET, NAME_SIZE};
+use crate::namewin::{Action, NamePane, Purpose, NAME_KEY, NAME_OFFSET, NAME_SIZE};
 
 /// Wofür eine Dateiauswahl läuft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +197,17 @@ impl FormWindow {
         let pos = self.plm.rename.as_ref().and_then(|p| p.pos);
         let generation = self.plm.rename.as_ref().map_or(0, |p| p.generation + 1);
         let mut pane = NamePane::open(self.form.menu_look(), id.0, &name);
+        pane.pos = pos;
+        pane.generation = generation;
+        self.plm.rename = Some(pane);
+        true
+    }
+
+    /// Dialog „Adresse öffnen …“ (Y1, Strg+U).
+    pub fn url_open(&mut self) -> bool {
+        let pos = self.plm.rename.as_ref().and_then(|p| p.pos);
+        let generation = self.plm.rename.as_ref().map_or(0, |p| p.generation + 1);
+        let mut pane = NamePane::address(self.form.menu_look());
         pane.pos = pos;
         pane.generation = generation;
         self.plm.rename = Some(pane);
@@ -537,7 +548,7 @@ impl FormWindow {
             .unwrap_or((origin.0 + NAME_OFFSET.0, origin.1 + NAME_OFFSET.1));
         vec![ExtraSpec {
             key: NAME_KEY,
-            title: format!("{} – JamPlayer", tr("pl.rename.title")),
+            title: format!("{} – JamPlayer", tr(p.purpose.texts()[0])),
             size: NAME_SIZE,
             pos: Some(pos),
             generation: p.generation,
@@ -599,10 +610,16 @@ impl FormWindow {
             },
             Action::Close => self.pl_name_close(),
             Action::Rename(name) => {
-                let id = self.plm.rename.as_ref().map(|p| PlaylistId(p.playlist));
-                self.plm.rename = None;
-                if let Some(id) = id {
-                    self.pl_rename(id, &name);
+                let pane = self.plm.rename.take();
+                match pane.map(|p| (p.purpose, PlaylistId(p.playlist))) {
+                    Some((Purpose::Rename, id)) => {
+                        self.pl_rename(id, &name);
+                    }
+                    // Y1: Adresse als Radio-Eintrag anhängen und abspielen
+                    Some((Purpose::Address, _)) => {
+                        self.open_paths(&[PathBuf::from(name)]);
+                    }
+                    None => {}
                 }
                 Reaction {
                     redraw: true,

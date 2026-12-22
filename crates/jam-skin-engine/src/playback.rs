@@ -75,6 +75,10 @@ pub struct TrackData {
     /// den Dateinamen ohne Endung, keine Dauer und als Zeile 2 den Hinweis
     /// [`PlaylistData::missing_text`], gedämpft.
     pub missing: bool,
+    /// Radio-Strom (Y1): ohne Länge; die Liste zeigt keine Dauer.
+    pub stream: bool,
+    /// Bitrate in kbit/s aus dem Strom (`icy-br`, Y1); sonst aus Größe und Dauer berechnet.
+    pub bitrate: Option<u32>,
 }
 
 impl TrackData {
@@ -98,6 +102,8 @@ impl TrackData {
             index,
             rating: None,
             missing: false,
+            stream: false,
+            bitrate: None,
         }
     }
 
@@ -105,6 +111,9 @@ impl TrackData {
     /// Bittiefe; 16 758 158 Bytes in 95 s → 1411,2) [UNBESTÄTIGT für komprimierte Formate,
     /// Rückfrage 129].
     pub fn bitrate_kbps(&self) -> f64 {
+        if let Some(b) = self.bitrate {
+            return f64::from(b);
+        }
         if self.duration_ms == 0 {
             return 0.0;
         }
