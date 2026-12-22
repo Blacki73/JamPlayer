@@ -1,6 +1,9 @@
 # Änderungen
 
-## 0.5.0 – in Arbeit
+## 0.5.0 – Testversion (2026-12-22)
+
+Schwerpunkt: Musikbibliothek – Sammlung einlesen, im Skin durchsuchen, bewerten, Cover
+anzeigen und als intelligente Playlists nutzen.
 
 ### Neu
 
@@ -42,11 +45,33 @@
   Playlists zeigen jetzt alle Playlists der Sitzung; ein Klick wechselt die Playlist.
 - **Liedtexte im LRC-Format:** Infobox und Dateiinfo zeigen sie ohne Zeitmarken; der
   gespeicherte Text bleibt unverändert.
+- **Freigabe (W7):** Intelligente Playlists werden zusätzlich einmal täglich und beim Öffnen
+  ihrer Registerkarte neu berechnet, wenn ihr Stand älter als ein Tag ist. Messung der
+  Bibliotheksdatei mit 10 000 bis 100 000 Einträgen (`make bench-library`). Smoke-Test liest
+  zusätzlich einen Musikordner ein, öffnet die Musikbibliothek und legt eine intelligente
+  Playlist an.
 
 ### Behoben
 
 - Liedtext der Infobox erschien als eine einzige Zeile; das Mausrad im Liedtext der Dateiinfo
   sprang sofort zurück (BUG-019).
+
+### Bekannte Grenzen
+
+- Ziehen von Titeln aus der Musikbibliothek in die Playlist nur unter X11.
+- Eine in das Hauptfenster angedockte Musikbibliothek lässt sich nicht bedienen (eigenes
+  Fenster benutzen).
+- Zeitgestempelte Liedtexte (LRC/SYLT): keine Hervorhebung der aktuellen Zeile; die
+  Zeitmarken werden nur ausgeblendet.
+- Playlists (auch intelligente) lassen sich nicht löschen.
+- Sehr große Bibliotheken: 100 000 Titel brauchen beim Start knapp 1 s und gut 300 MB
+  Speicher (Rückfrage 237).
+- Die Fensterschicht nutzt weiterhin eine Vorabversion von winit (0.31.0-beta.5; 0.31.0 ist
+  noch nicht erschienen). Dateien ziehen läuft über die neue Schnittstelle (bitte von Hand
+  prüfen).
+- Wayland: Fenster verstecken heißt minimieren; Einrasten und gemeinsames Verschieben nur
+  unter X11.
+- Unter weston klappen Menüs am Bildschirmrand nicht um (der Compositor setzt es nicht um).
 
 ## 0.4.0 – Testversion (2026-12-22)
 

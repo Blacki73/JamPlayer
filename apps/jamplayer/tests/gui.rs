@@ -3177,3 +3177,205 @@ fn smart_playlist_five_stars() {
     assert!(json.contains("\"smart\""), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Rechtsklick an (`mx`, `my`) (Bildschirm) auf eine Playlist-Registerkarte und Klick auf
+/// „Neue intelligente Playlist …“ (dritte Zeile des Kartenmenüs; Zeilenlage wie das Menü des
+/// Formular-Testskins).
+fn tab_menu_new_smart(conn: &RustConnection, root: Window, mx: i16, my: i16, log: &str) {
+    use jam_skin_engine::menu::{MenuItem, MenuStack};
+    fake(conn, root, "move", mx, my);
+    fake_right(conn, root, mx, my, true);
+    fake_right(conn, root, mx, my, false);
+    let form = Form::load(
+        &migrate_skin(&read_skin(&testskin::acs5_forms()).unwrap().skin)
+            .unwrap()
+            .skin,
+        "AIMPMainForm",
+    )
+    .unwrap();
+    let items = vec![
+        MenuItem::new("smart.edit:0", "Bearbeiten …").enabled(false),
+        MenuItem::separator(),
+        MenuItem::new("smart.new", "Neue intelligente Playlist …"),
+    ];
+    let stack = MenuStack::open(
+        form.menu_look(),
+        items,
+        (i32::from(mx), i32::from(my)),
+        jam_render::Rect::new(0, 0, 4000, 4000),
+    );
+    let level = &stack.levels()[0];
+    let (ry, rh) = level.layout.rows[2];
+    let (ix, iy) = (
+        (level.rect.x + 30) as i16,
+        (level.rect.y + ry + rh / 2) as i16,
+    );
+    let border = {
+        let c = testskin::MENU_BORDER1;
+        u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])
+    };
+    let t = Instant::now();
+    while root_shot(conn, root, (mx, my, 1, 1))[0] != border {
+        assert!(t.elapsed() < TIMEOUT, "kein Kartenmenü\n{log}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    fake(conn, root, "move", ix, iy);
+    std::thread::sleep(Duration::from_millis(200));
+    fake(conn, root, "down", ix, iy);
+    fake(conn, root, "up", ix, iy);
+}
+
+/// W7 (Freigabe 0.5.0): Smoke-Test der Bibliothek unter Xvfb mit dem Formular-Testskin. Ein
+/// Musikordner mit drei Titeln (Einstellung) wird eingelesen; Strg+M öffnet die
+/// Musikbibliothek; über die Registerkarte (leere Sitzung: „Default“ des Ruhezustands)
+/// entsteht die intelligente Playlist „Nie gespielt“ (Vorlage im Dialog), die Sitzung öffnet
+/// sich dabei, die Liste füllt sich mit den Titeln der Bibliothek. Beenden: Exit-Code 0, keine Skriptfehler; `library.json` kennt die drei Titel,
+/// `smart-playlists.json` die Definition, die Sitzung die Playlist mit drei Einträgen.
+#[test]
+#[ignore = "braucht einen X-Server (make smoke / make test-gui starten Xvfb)"]
+fn smoke_library_smart_playlist() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("smoke: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-smoke5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let music = dir.join("musik");
+    std::fs::create_dir_all(&music).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    for n in 1..=3 {
+        silent_wav(&music.join(format!("titel-{n}.wav")), 20);
+    }
+    let session = dir.join("sitzung.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    jam_session::settings::Settings {
+        library_folders: vec![music.to_str().unwrap().into()],
+        ..Default::default()
+    }
+    .save(&jam_session::settings::path_for(&session))
+    .unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut wait_titled = |prefix: &str| {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                std::thread::sleep(Duration::from_millis(300));
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let win = wait_titled("JamPlayer");
+    let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let (tx, ty, _, th) = testskin::PL_TABS;
+    let tab_w = testskin::PL_TAB_W;
+    let [_, active] = testskin::PL_TAB_FRAMES;
+    let tab = |k: i32| {
+        win_shot(&conn, win, (tx + k * tab_w + 3, ty + th / 2, 1, 1))
+            .first()
+            .copied()
+    };
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("Karte „Default“ nicht aktiv", &|| {
+        tab(0) == Some(rgb(active))
+    });
+    // leere Playlist „Default“ als Vergleich (eingebettete Playlist unter `Top`, 105×200)
+    let list_area = (0, 50, testskin::PL_WIDTH, testskin::PL_HEIGHT);
+    let empty = win_shot(&conn, win, list_area);
+    // Kartenmenü → „Neue intelligente Playlist …“; Vorlage dreimal › („Nie gespielt“),
+    // Speichern (Lagen wie `smartwin.rs`, siehe smart_playlist_five_stars)
+    let (wx, wy) = origin(&conn, win, root);
+    let (mx, my) = (wx + (tx + 10) as i16, wy + (ty + th / 2) as i16);
+    tab_menu_new_smart(&conn, root, mx, my, &stderr());
+    let dlg = wait_titled("Neue intelligente Playlist");
+    let (dx, dy) = origin(&conn, dlg, root);
+    for (x, y) in [(517, 89), (517, 89), (517, 89), (376, 411)] {
+        fake(&conn, root, "move", dx + x, dy + y);
+        fake(&conn, root, "down", dx + x, dy + y);
+        fake(&conn, root, "up", dx + x, dy + y);
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // leere Sitzung: die Sitzung öffnet sich beim Speichern, die neue Playlist ist die
+    // einzige (erste) Karte
+    wait("Karte der intelligenten Playlist nicht aktiv", &|| {
+        tab(0) == Some(rgb(active))
+    });
+    wait("intelligente Playlist bleibt leer", &|| {
+        win_shot(&conn, win, list_area) != empty
+    });
+    // Strg+M: Musikbibliothek (danach das Hauptfenster wieder nach oben)
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x6d);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait_titled("Musikbibliothek");
+    conn.configure_window(
+        win,
+        &xproto::ConfigureWindowAux::new().stack_mode(xproto::StackMode::ABOVE),
+    )
+    .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    // Beenden über den Knopf
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "{status:?}\n{err}");
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let lib = std::fs::read_to_string(dir.join("library/library.json")).unwrap();
+    assert_eq!(lib.matches("titel-").count(), 3, "{lib}");
+    let defs = std::fs::read_to_string(dir.join("library/smart-playlists.json")).unwrap();
+    assert!(defs.contains("Nie gespielt"), "{defs}");
+    let json = std::fs::read_to_string(&session).unwrap();
+    assert!(json.contains("\"smart\""), "{json}");
+    assert_eq!(json.matches("titel-").count(), 3, "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

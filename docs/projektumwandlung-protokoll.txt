@@ -4417,3 +4417,30 @@ Rückfragen: 232–236.
 
 2026-12-22 Spec-Team: W5 zusammengeführt (7d513bd), Antworten 232–236; make ci grün (747 Tests).
   W6 entfällt (winit 0.31.0 nicht veröffentlicht).
+
+2026-12-22 Implementierungs-Team: W7 „Freigabe 0.5.0 vorbereiten“ (Branch t05-w7 ab 12e3341)
+- Version 0.5.0: Workspace, Hilfe (de/en), AppStream-Release 0.5.0 (2026-12-22).
+- Antwort 235: intelligente Playlists zusätzlich neu berechnet, wenn ihr Stand älter als ein
+  Tag ist – im Takt (täglich) und beim Öffnen ihrer Registerkarte (smartctl.rs
+  RECOMPUTE_AFTER, Stand je Definition). Ohne offene Sitzung lässt sich eine intelligente
+  Playlist jetzt auch anlegen (die Sitzung öffnet sich beim Speichern, ensure_live).
+- „Zufällige 100“: Sortierschlüssel einmal je Titel berechnet (sort_by_cached_key; vorher
+  445 ms bei 100 000 Titeln, jetzt 27 ms).
+- Messung R10 (Antwort 219): jam-library Beispiel library-bench, `make bench-library`
+  (Release-Build, 10 000/50 000/100 000 synthetische Einträge, Laden je in frischem Prozess;
+  Ryzen 5 3600):
+    n        Datei    Aufbau  Speichern  Laden   Speicher (Spitze)  Abfragen
+    10 000   3,7 MB   24 ms   18 ms      79 ms   33 MB (41 MB)      ≤ 2,3 ms
+    50 000   18,9 MB  130 ms  72–78 ms   426 ms  162 MB (205 MB)    ≤ 12,8 ms
+    100 000  37,7 MB  260 ms  137–168 ms 856 ms  324 MB (410 MB)    ≤ 26,5 ms
+  Ladezeit unter 2 s, Speicher über 300 MB → Rückfrage 237 (Vorschlag, kein Umbau).
+  Ergebnis in PLAN §5 R10.
+- CHANGELOG 0.5.0 (Neu W1–W5 und W7, Behoben BUG-019, Bekannte Grenzen), README
+  „Checkliste 0.5.0“ und Installation 0.5.0, PLAN-Stand (W6 entfällt).
+- Smoke-Test: smoke_library_smart_playlist (Musikordner einlesen, Strg+M, intelligente
+  Playlist „Nie gespielt“ über die Registerkarte, Beenden; library.json,
+  smart-playlists.json, Sitzung geprüft); tools/smoke-test.sh.
+Angepasste Tests: keine.
+Tests (neu): jamplayer smartctl recompute_after_a_day; GUI (Xvfb, Smoke)
+  smoke_library_smart_playlist.
+Rückfragen: 237.

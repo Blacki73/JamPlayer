@@ -417,7 +417,7 @@ impl SmartPlaylist {
             .filter(|t| self.accepts(t, now) && !self.hidden.contains(&t.path))
             .collect();
         if self.order == Order::Random {
-            v.sort_by_key(|t| random_key(self.seed, &t.path));
+            v.sort_by_cached_key(|t| random_key(self.seed, &t.path));
         } else {
             let keys = self.order.keys();
             v.sort_by(|a, b| {
