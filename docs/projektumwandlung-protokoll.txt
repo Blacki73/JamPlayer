@@ -4447,3 +4447,8 @@ Rückfragen: 237.
 
 2026-12-22 Spec-Team: W7 zusammengeführt (f6b9e89), Antwort 237 (Speicher großer Bibliotheken:
   Stufe 1 im nächsten Meilenstein); make ci grün (749 Tests); wartet auf Freigabe 0.5.0.
+
+2026-12-22 Spec-Team: Platz geschaffen auf Wunsch des Projektinhabers (Projektordner ~200 GB):
+  target/ in /workspace und beiden Agenten-Worktrees (zusammen ~163 GB, v. a. target/debug mit
+  inkrementellen Zwischenständen) und alte Pakete 0.3.0/0.4.0 gelöscht. Gegen erneutes Wachsen:
+  [profile.dev] incremental = false, debug = "line-tables-only" (target nach make ci: 4,9 GB).

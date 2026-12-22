@@ -8,6 +8,12 @@ edition = "2021"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
 
+# Entwicklung/Tests: ohne inkrementelle Zwischenstände und nur mit Zeilentabellen –
+# target/debug war sonst auf über 130 GB gewachsen (2026-12-22).
+[profile.dev]
+incremental = false
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
