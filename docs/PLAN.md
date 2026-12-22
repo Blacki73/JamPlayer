@@ -294,6 +294,26 @@ Meldungsfenster) sind in `testversion-0.6` zusammengeführt. X7 (Freigabe 0.6.0)
 fertig, Rückfrage 271; wartet auf die Freigabe durch den Projektinhaber (danach Merge nach
 `main` und Tag `v0.6.0` durch das Spec-Team).
 
+**Stand (2026-12-22):** X1–X7 erledigt; mit Freigabe des Projektinhabers nach `main` zusammengeführt,
+Tag `v0.6.0` (nicht gepusht).
+
+### Meilenstein Testversion v0.7.0 „Netz“ (festgelegt 2026-12-22)
+
+**Ziel:** Phase 11 in Grundzügen – Internetradio, Aufnahme, Scrobbling, Podcasts – plus Reste aus 0.6.0.
+Grundsatz: Tests nie gegen echte Dienste; lokale Testserver mit eigenen Daten. Keine Zugangsdaten im Repo.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **Y1** | **Internetradio:** HTTP/HTTPS-Streams (Icecast/Shoutcast), ICY-Metadaten → Titelanzeige, Radio-Links in M3U/PLS/XSPF, Puffer und Wiederverbinden, Formate MP3/AAC-LC/Ogg Vorbis/FLAC; reines Rust (HTTP-Client mit rustls) | – (Protokolle öffentlich) | Tests mit lokalem Server |
+| **Y2** | **HLS** (m3u8-Segmente, live) für Radio; Senderliste als Playlist-Gruppe „Radio“ | – | Tests mit lokalem Server |
+| **Y3** | **Stream-Aufnahme:** laufenden Stream mitschneiden, Aufteilen nach ICY-Titel, Dateinamen-Vorlage wie Konverter | – | Tests |
+| **Y4** | **Scrobbling:** ListenBrainz (Token), Libre.fm und Last.fm (Audioscrobbler 2.0; Last.fm-API-Schlüssel vom Nutzer einzutragen), Regeln (50 % oder 4 min), Warteschlange offline, „Spielt gerade“ | – | Tests gegen Attrappen-Server |
+| **Y5** | **Podcasts:** RSS/Atom abonnieren, Folgen laden oder streamen, gehört-Markierung, Aktualisieren | – | Tests mit lokalem Feed |
+| **Y6** | **Reste:** Bibliothek (Kürzung, Indexbuchstabe, Antwort 271); Opus-Dekodierung prüfen (Konverter schreibt Opus, Engine kann es nicht lesen) – Rückfrage zum Weg | Beobachtung | Bildvergleich |
+| **Y7** | **Freigabe 0.7.0** | – | Projektinhaber testet; Tag `v0.7.0` nur nach seiner Freigabe |
+
+Branch: `testversion-0.7` (ab `main`), Schritte als `t07-yN`.
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |

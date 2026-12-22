@@ -4700,3 +4700,6 @@ Rückfragen: 271.
 
 2026-12-22 Spec-Team: Freigabe 0.6.0 durch den Projektinhaber („Freigeben und weiter“);
   testversion-0.6 nach main zusammengeführt, Tag v0.6.0 (nicht gepusht).
+
+2026-12-22 Spec-Team: Tag v0.6.0 auf main (5f8d84b, make ci grün 844 Tests). Meilenstein 0.7.0 „Netz“
+  (Y1–Y7) im PLAN festgelegt, Branch testversion-0.7.
