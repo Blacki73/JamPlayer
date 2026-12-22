@@ -255,7 +255,10 @@ Einpassen, Zwischenspeicher im Speicher und auf der Platte, MPRIS `artUrl`) auf 
 fertig, Rückfragen 225–227. W4 (Bildlauf: `LayoutScrollView` mit Lage/Seitengröße, Rad,
 Pfeilen, Bahn, Ziehen und Tasten; Liedtext der Infobox zeilenweise und scrollbar, Dateiinfo
 „Liedtext“ mit Leiste; Bewerten per Klick in der Bibliothekstabelle) auf `t05-w4` fertig,
-Rückfragen 228–231 (LRC/SYLT offen).
+Rückfragen 228–231 (LRC/SYLT offen). W5 (intelligente Playlists: Regeln, Vorgaben,
+Registerkarten mit Zusatz, Abgleich bei Bibliotheksänderung, Dialog mit Vorschau, Datei
+`smart-playlists.json`; LRC-Zeitmarken in der Anzeige ausgeblendet) auf `t05-w5` fertig,
+Rückfragen 232–236.
 
 ## 5. Risiken
 

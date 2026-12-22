@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fileinfo;
+pub mod lrc;
 pub mod rating;
 pub mod riff;
 

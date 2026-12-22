@@ -180,6 +180,11 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn rate_entries(&self, _indices: &[usize], _value: u8) -> bool {
         false
     }
+    /// Klick auf Registerkarte `index` eines `TabControl` mit Datenquelle `source.pin`
+    /// (W5: Playlist-Karten `prvPlaylistManager.Action`). Liefert, ob es ausgeführt wurde.
+    fn select_tab(&self, _source: &str, _pin: &str, _index: usize) -> bool {
+        false
+    }
 }
 
 /// Formulare, die als eigenes Fenster erscheinen und sich dabei selbst sichtbar sehen
@@ -223,6 +228,8 @@ pub struct RestState {
     library: Option<crate::library::LibraryView>,
     /// Cover je Quelle (W3).
     covers: HashMap<String, crate::playback::CoverArt>,
+    /// Registerkarten der Playlists (W5): Namen und aktive Karte; `None` = Ruhezustand.
+    playlist_tabs: Option<(Vec<String>, usize)>,
     /// Pins, die zugleich Aktion und Zustand sind (z. B. `prvEqualizer.Enabled`): als Aktion
     /// immer verfügbar, unabhängig vom Zustandswert (U5).
     toggles: Vec<(String, String)>,
@@ -371,6 +378,7 @@ impl RestState {
             playlist: None,
             library: None,
             covers: HashMap::new(),
+            playlist_tabs: None,
             toggles: Vec::new(),
         }
     }
@@ -451,6 +459,11 @@ impl RestState {
         self.playlist = Some(playlist);
     }
 
+    /// Registerkarten der Playlists (W5): Namen in der Reihenfolge der Sitzung, aktive Karte.
+    pub fn set_playlist_tabs(&mut self, names: Vec<String>, active: usize) {
+        self.playlist_tabs = Some((names, active));
+    }
+
     /// Setzt den Inhalt der Musikbibliothek (W2) samt Pins: `MLTable.Count`, `.Duration`,
     /// `.Size`, `.ContentInfo`, `.GroupMode`, `prvMusicLibraryManager.GroupingPresets`.
     pub fn set_library(&mut self, lib: crate::library::LibraryView) {
@@ -512,6 +525,11 @@ impl PinSource for RestState {
     }
 
     fn active_tab(&self, source: &str, pin: &str) -> usize {
+        if let Some((_, active)) = &self.playlist_tabs {
+            if key(source) == "prvplaylistmanager" && key(pin) == "action" {
+                return *active;
+            }
+        }
         match (&self.library, key(source).as_str(), key(pin).as_str()) {
             (Some(l), "prvmusiclibrarymanager", "datasources") => l.source,
             _ => 0,
@@ -555,6 +573,12 @@ impl PinSource for RestState {
     /// `skin-list-controls.md` §1.1: eine Playlist „Default“ bzw. vier Datenquellen der
     /// Bibliothek (Sprache `english`).
     fn tabs(&self, source: &str, pin: &str) -> Option<Vec<String>> {
+        // Playlists der Sitzung (W5)
+        if let Some((names, _)) = &self.playlist_tabs {
+            if key(source) == "prvplaylistmanager" && key(pin) == "action" && !names.is_empty() {
+                return Some(names.clone());
+            }
+        }
         // Datenquellen des Players (W2, `skin-library.md` §2)
         if let Some(l) = &self.library {
             if key(source) == "prvmusiclibrarymanager" && key(pin) == "datasources" {

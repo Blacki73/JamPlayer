@@ -47,6 +47,9 @@
 //! [`TRAY_COVER`] (mit `Skin` `CoverPh`: 3 Einzelbilder, Platzhalter [`COVER_PLACEHOLDER`],
 //! durchsichtig, Rahmen [`COVER_FRAME`]; `ContentOffsets` 1,1,1,1). Die Bewertungsbilder der
 //! Playlist (`PLmarks`) haben 2 Einzelbilder (0 = keine, 1 = gesetzt, [`PL_MARK_SET`]).
+//!
+//! W5: `TabControl` `PLTabs` an `prvPlaylistManager.Action` im Container `Top` bei [`PL_TABS`]
+//! (Textur `PLTab`, Karten [`PL_TAB_W`] × 10, Einzelbilder [`PL_TAB_FRAMES`]).
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -651,6 +654,13 @@ pub const COVER_PLACEHOLDER: [u8; 4] = px(80, 80, 80);
 pub const COVER_FRAME: [u8; 4] = px(0, 200, 200);
 /// W3: Cover im Hauptfenster (oben rechts, ohne `Skin`).
 pub const MAIN_COVER: (i32, i32, i32, i32) = (111, 10, 9, 20);
+/// W5: Registerkarten der Playlists im Hauptfenster (`TabControl` an
+/// `prvPlaylistManager.Action`, oben links), Karten je [`PL_TAB_W`] × 10 ohne Schrift.
+pub const PL_TABS: (i32, i32, i32, i32) = (0, 0, 110, 10);
+/// W5: Breite einer Registerkarte (Einzelbild der Textur `PLTab`).
+pub const PL_TAB_W: i32 = 50;
+/// W5: Einzelbilder der Registerkarten: inaktiv, aktiv.
+pub const PL_TAB_FRAMES: [[u8; 4]; 2] = [px(90, 0, 90), px(180, 0, 180)];
 /// W3: Cover und Bewertung der Infobox (unter den Knöpfen; Stern 10×10, Element 50 breit).
 pub const INFOBOX_COVER: (i32, i32, i32, i32) = (4, 58, 36, 36);
 pub const INFOBOX_RATING: (i32, i32, i32, i32) = (44, 70, 10, 10);
@@ -971,6 +981,10 @@ pub fn skin_with_forms() -> Skin {
         // W3: Bewertung und Cover
         image("RateStar", 10, 10, 4, |k, _, _| RATE_FRAMES[k as usize]),
         image("RateStarS", 8, 8, 4, |k, _, _| RATE_FRAMES[k as usize]),
+        // W5: Registerkarten der Playlists
+        image("PLTab", PL_TAB_W as u32, 10, 2, |k, _, _| {
+            PL_TAB_FRAMES[k as usize]
+        }),
         image("CoverPh", 36, 36, 3, |k, x, y| match k {
             0 => COVER_PLACEHOLDER,
             1 => [0; 4],
@@ -983,11 +997,24 @@ pub fn skin_with_forms() -> Skin {
         if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
             let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
             let mut root = doc.roots.remove(0);
-            if add_control(
+            let mut tab_opts = Element::new("property").attr("name", "TabsOptions");
+            tab_opts.children.push(prop("Skin", "PLTab"));
+            let ok = add_control(
                 &mut root,
                 "Top",
                 cover_ctl("MainCover", MAIN_COVER, "prvPlayingFileInfo", false),
-            ) {
+            ) && add_control(
+                &mut root,
+                "Top",
+                bound_at(
+                    "TabControl",
+                    "PLTabs",
+                    PL_TABS,
+                    vec![tab_opts],
+                    ("prvPlaylistManager", "Action", "Action"),
+                ),
+            );
+            if ok {
                 r.data = write_sxml(&root).unwrap();
             }
         }

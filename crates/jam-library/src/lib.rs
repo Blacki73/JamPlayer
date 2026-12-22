@@ -17,6 +17,7 @@ pub mod model;
 pub mod query;
 pub mod scan;
 pub mod service;
+pub mod smart;
 pub mod stats;
 pub mod watch;
 
@@ -24,6 +25,7 @@ pub use db::{Library, LoadError, SCHEMA_VERSION};
 pub use model::{Cover, Scanned, Stats, Tags, Track, TrackId};
 pub use query::{Filter, Group, GroupBy, Sort, SortKey};
 pub use service::{LibraryService, Progress};
+pub use smart::{Field, Limit, Op, Order, Preset, Rule, SmartPlaylist, SmartStore};
 pub use stats::{Observation, PlayTracker};
 
 /// Name dieses Crates, für Diagnosezwecke.

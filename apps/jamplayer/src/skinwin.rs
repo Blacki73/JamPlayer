@@ -21,6 +21,8 @@ pub mod mlwin;
 mod qsearch;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
+#[path = "smartctl.rs"]
+pub mod smartctl;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 
@@ -208,6 +210,16 @@ pub fn playback_state(
         }),
         balance: f64::from(dsp.balance),
         equalizer_window: false,
+        // Registerkarten der Playlists (W5)
+        playlist_tabs: session
+            .playlists
+            .all()
+            .iter()
+            .map(smartctl::tab_name)
+            .collect(),
+        playlist_tab: list_id
+            .and_then(|id| session.playlists.all().iter().position(|p| p.id == id))
+            .unwrap_or(0),
         ..PlaybackState::default()
     }
 }
@@ -292,6 +304,8 @@ pub enum Command {
     Rate(String, u8),
     /// Bewertung (0…5) von Einträgen der angezeigten Playlist (0-basiert; `ItemMarks`, W3).
     RateEntries(Vec<usize>, u8),
+    /// Playlist Nr. k zeigen (Klick auf ihre Registerkarte, W5).
+    SelectTab(usize),
 }
 
 /// Playlist, die das Fenster zeigt: die aktive (Playlist-Liste, U3), sonst die des aktuellen
@@ -449,6 +463,15 @@ impl ActionHandler for Handler {
         self.0.push(Command::MoveEntries(indices.to_vec(), to));
         true
     }
+
+    fn select_tab(&self, source: &str, pin: &str, index: usize) -> bool {
+        let ok = source.trim().eq_ignore_ascii_case("prvPlaylistManager")
+            && pin.trim().eq_ignore_ascii_case("Action");
+        if ok {
+            self.0.push(Command::SelectTab(index));
+        }
+        ok
+    }
 }
 
 /// Laufende Sitzung hinter einem Fenster.
@@ -561,6 +584,8 @@ pub struct FormWindow {
     settings_path: Option<PathBuf>,
     /// Dialog „Einstellungen“ (V5)
     prefs: Option<crate::settingswin::SettingsPane>,
+    /// Intelligente Playlists und ihr Dialog (W5)
+    smart: smartctl::SmartState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -619,6 +644,7 @@ impl FormWindow {
             settings: jam_session::settings::Settings::default(),
             settings_path: None,
             prefs: None,
+            smart: smartctl::SmartState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -900,6 +926,8 @@ impl FormWindow {
 
     /// Ereignisse der Sitzung verarbeiten und den Zustand übernehmen; `true` bei Änderung.
     fn update(&mut self) -> bool {
+        // intelligente Playlists der Bibliothek nachführen (W5)
+        self.smart_sync(false);
         let eq_open = self.equalizer_open();
         let Some(live) = self.live.as_mut() else {
             let mut st = PlaybackState {
@@ -974,6 +1002,14 @@ impl FormWindow {
                     if let Some(p) = t.map(|t| t.path.clone()) {
                         r.redraw |= self.rate_paths(&[p], v);
                     }
+                }
+                Command::SelectTab(k) => r.redraw |= self.show_playlist(k),
+                // intelligente Playlist (W5): Entf blendet aus, Verschieben geht nicht
+                Command::RemoveEntries(ks) if self.shown_smart().is_some() => {
+                    r.redraw |= self.smart_hide(&ks);
+                }
+                Command::MoveEntries(..) if self.shown_smart().is_some() => {
+                    eprintln!("{}", crate::i18n::tr("smart.locked"));
                 }
                 Command::RateEntries(ks, v) => {
                     let paths: Vec<PathBuf> = ks
@@ -1177,6 +1213,7 @@ impl WindowContent for FormWindow {
         v.extend(self.eq_specs(env));
         v.extend(self.info_specs(env));
         v.extend(self.settings_specs(env));
+        v.extend(self.smart_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
         v
@@ -1188,6 +1225,7 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.pl_render(size),
             crate::infowin::INFO_KEY => self.info_render(size),
             crate::settingswin::SETTINGS_KEY => self.settings_render(size),
+            crate::smartwin::SMART_KEY => self.smart_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
@@ -1199,6 +1237,7 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.pl_pointer(event),
             crate::infowin::INFO_KEY => self.info_pointer(event),
             crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
+            crate::smartwin::SMART_KEY => self.smart_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
@@ -1207,6 +1246,7 @@ impl WindowContent for FormWindow {
     fn extra_wants_keys(&self, key: u64) -> bool {
         (key == crate::infowin::INFO_KEY && self.info.is_some())
             || (key == crate::settingswin::SETTINGS_KEY && self.prefs.is_some())
+            || (key == crate::smartwin::SMART_KEY && self.smart_open_now())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1221,6 +1261,9 @@ impl WindowContent for FormWindow {
         }
         if key == crate::settingswin::SETTINGS_KEY {
             return self.settings_key(k);
+        }
+        if key == crate::smartwin::SMART_KEY {
+            return self.smart_key(k, text);
         }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
@@ -1240,6 +1283,7 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.dock_playlist(),
             crate::infowin::INFO_KEY => self.info_close_requested(),
             crate::settingswin::SETTINGS_KEY => self.close_settings(),
+            crate::smartwin::SMART_KEY => self.close_smart(),
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1254,6 +1298,7 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.pl_moved(pos),
             crate::infowin::INFO_KEY => self.info_moved(pos),
             crate::settingswin::SETTINGS_KEY => self.settings_moved(pos),
+            crate::smartwin::SMART_KEY => self.smart_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1482,8 +1527,8 @@ impl Live {
                     s.play_item(item);
                 }
             }
-            // Bewertungen erledigt das Fenster (`FormWindow::run_commands`)
-            Command::Rate(..) | Command::RateEntries(..) => {}
+            // Bewertungen und Registerkarten erledigt das Fenster (`FormWindow::run_commands`)
+            Command::Rate(..) | Command::RateEntries(..) | Command::SelectTab(_) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;
@@ -2537,10 +2582,13 @@ mod tests {
         std::fs::remove_file(dir.join("lieder/4.wav")).unwrap();
         win.run_menu_command("remove.missing");
         assert_eq!(titles(&win), ["Zwei", "Fünf", "Eins"]);
-        // Playlist-Liste: ein Radio-Eintrag
+        // Playlist-Liste: ein Radio-Eintrag, dann „Neue intelligente Playlist …“ (W5; ohne
+        // Bibliothek nicht verfügbar)
         let list = win.playlist_list_menu();
-        assert_eq!(list.len(), 1);
+        assert_eq!(list.len(), 3);
         assert_eq!(list[0].mark, jam_skin_engine::menu::Mark::Radio);
+        assert_eq!(list[2].id, "smart.new");
+        assert!(!list[2].enabled);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -157,7 +157,7 @@ impl Filter {
     }
 }
 
-fn cmp_by(a: &Track, b: &Track, key: SortKey) -> Ordering {
+pub(crate) fn cmp_by(a: &Track, b: &Track, key: SortKey) -> Ordering {
     let (x, y) = (&a.keys, &b.keys);
     match key {
         SortKey::Title => x.title.cmp(&y.title),

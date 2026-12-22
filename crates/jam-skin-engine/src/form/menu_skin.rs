@@ -80,6 +80,8 @@ pub enum MenuRequest {
     PlaylistContext(i32, i32),
     /// Menü eines Knopfs mit linker oberer Ecke bei (x, y) = (Knopf-x, Knopf-y + Höhe).
     Button(PopupMenu, i32, i32),
+    /// Kontextmenü der Playlist-Registerkarte `k` an der Mausposition (W5).
+    TabContext(usize, i32, i32),
 }
 
 impl Form {

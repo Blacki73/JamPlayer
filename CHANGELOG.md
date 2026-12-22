@@ -30,6 +30,18 @@
   mit ↑/↓, Bild ↑/↓, Pos1 und Ende. Die Karte „Liedtext“ der Dateiinfo hat eine Leiste und
   blättert mit dem Rad. In der Musikbibliothek setzt ein Klick auf einen Stern in den Spalten
   „Rating“/„User Rating“ die Bewertung.
+- **Intelligente Playlists (W5):** gespeicherte Abfragen über die Bibliothek mit Regeln
+  (Interpret, Album, Genre, Jahr, Bewertung, Wiedergaben, zuletzt gespielt, hinzugefügt,
+  Dauer, Format, Ordner), „alle“ oder „eine“ der Regeln, Sortierung und Begrenzung nach
+  Anzahl oder Minuten; Vorlagen „5 Sterne“, „Zuletzt hinzugefügt (30 Tage)“, „Nie gespielt“,
+  „Am häufigsten gespielt (50)“, „Zufällige 100“. Sie erscheinen als Registerkarte mit dem
+  Zusatz „(intelligent)“ und folgen jeder Änderung der Bibliothek, ohne den laufenden Titel
+  herauszunehmen; Entf blendet einen Titel aus. Anlegen über „Neue intelligente Playlist …“
+  (Playlist-Liste, Kartenmenü), ändern über „Bearbeiten …“ im Kartenmenü; Dialog mit
+  Vorschau. Gespeichert in `smart-playlists.json` neben der Bibliothek. Registerkarten der
+  Playlists zeigen jetzt alle Playlists der Sitzung; ein Klick wechselt die Playlist.
+- **Liedtexte im LRC-Format:** Infobox und Dateiinfo zeigen sie ohne Zeitmarken; der
+  gespeicherte Text bleibt unverändert.
 
 ### Behoben
 

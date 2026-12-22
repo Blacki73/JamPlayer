@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::path::Path;
 
 use crate::entry::{Entry, EntryId};
 
@@ -45,6 +46,8 @@ pub enum SortKey {
 pub struct Playlist {
     pub id: PlaylistId,
     pub name: String,
+    /// Kennung der Definition, wenn dies eine intelligente Playlist ist (W5).
+    pub smart: Option<u64>,
     locked: bool,
     entries: Vec<Entry>,
     next_entry: u64,
@@ -55,6 +58,7 @@ impl Playlist {
         Self {
             id,
             name: name.into(),
+            smart: None,
             locked: false,
             entries: Vec::new(),
             next_entry: 1,
@@ -135,6 +139,53 @@ impl Playlist {
             .collect();
         self.entries.splice(index..index, new);
         Ok(ids)
+    }
+
+    /// Inhalt auf die Dateien in `wanted` abgleichen, auch wenn die Playlist gesperrt ist
+    /// (intelligente Playlists, W5). Einträge derselben Datei behalten ihre Kennung (die
+    /// Angaben kommen aus `wanted`), neue bekommen eine neue; die übrigen entfallen, außer
+    /// `keep` (der laufende Titel), der an seiner bisherigen Stelle (höchstens am Ende)
+    /// bleibt. Liefert, ob sich etwas geändert hat.
+    pub fn sync_files(&mut self, wanted: Vec<Entry>, keep: Option<EntryId>) -> bool {
+        use std::collections::HashMap;
+        let path_of = |e: &Entry| {
+            e.location
+                .as_ref()
+                .and_then(|l| l.as_path())
+                .map(Path::to_path_buf)
+        };
+        let mut old: HashMap<std::path::PathBuf, EntryId> = HashMap::new();
+        for e in &self.entries {
+            if let Some(p) = path_of(e) {
+                old.entry(p).or_insert(e.id);
+            }
+        }
+        let mut out: Vec<Entry> = Vec::with_capacity(wanted.len() + 1);
+        for mut e in wanted {
+            let reuse = path_of(&e).and_then(|p| old.remove(&p));
+            e.id = match reuse {
+                Some(id) => id,
+                None => {
+                    let id = EntryId(self.next_entry);
+                    self.next_entry += 1;
+                    id
+                }
+            };
+            out.push(e);
+        }
+        if let Some(k) = keep {
+            if !out.iter().any(|e| e.id == k) {
+                if let Some(at) = self.index_of(k) {
+                    let e = self.entries[at].clone();
+                    out.insert(at.min(out.len()), e);
+                }
+            }
+        }
+        if out == self.entries {
+            return false;
+        }
+        self.entries = out;
+        true
     }
 
     /// Entfernt die angegebenen Einträge; gibt die Anzahl zurück.
@@ -415,6 +466,7 @@ impl PlaylistSet {
         copy.id = PlaylistId(self.next_id);
         copy.name = name.into();
         copy.locked = false;
+        copy.smart = None;
         let new = copy.id;
         self.lists.insert(i + 1, copy);
         Ok(new)
@@ -443,6 +495,30 @@ impl PlaylistSet {
 
 #[cfg(test)]
 mod tests {
+    /// W5: Abgleich einer gesperrten Playlist mit Dateien; Kennungen bleiben, der laufende
+    /// Eintrag bleibt an seiner Stelle.
+    #[test]
+    fn sync_files_keeps_ids_and_current() {
+        use super::*;
+        let mut p = Playlist::new(PlaylistId(1), "Klug");
+        p.add([Entry::file("/a"), Entry::file("/b"), Entry::file("/c")])
+            .unwrap();
+        p.set_locked(true);
+        let id = |p: &Playlist, k: usize| p.entries()[k].id;
+        let (a, b, c) = (id(&p, 0), id(&p, 1), id(&p, 2));
+        let want = |v: &[&str]| v.iter().map(|s| Entry::file(*s)).collect::<Vec<_>>();
+        assert!(!p.sync_files(want(&["/a", "/b", "/c"]), None));
+        assert!(p.sync_files(want(&["/c", "/d", "/a"]), Some(b)));
+        let paths: Vec<String> = p.entries().iter().map(|e| e.display_name()).collect();
+        assert_eq!(paths, ["c", "b", "d", "a"]);
+        assert_eq!((id(&p, 0), id(&p, 1), id(&p, 3)), (c, b, a));
+        assert!(p.is_locked());
+        // ohne `keep` fällt b weg
+        assert!(p.sync_files(want(&["/c", "/d", "/a"]), None));
+        assert_eq!(p.len(), 3);
+        assert!(p.remove(&[c]).is_err(), "weiter gesperrt");
+    }
+
     use super::*;
     use crate::Location;
     use std::time::Duration;

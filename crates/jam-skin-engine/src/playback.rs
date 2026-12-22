@@ -179,6 +179,11 @@ pub struct PlaybackState {
     pub cover: Option<CoverArt>,
     /// Cover des Eintrags der Schnellinfo (`prvQFI.CoverArt`, W3).
     pub qfi_cover: Option<CoverArt>,
+    /// Registerkarten der Playlists (`prvPlaylistManager.Action`, W5): Namen und aktive Karte;
+    /// leer = Ruhezustand („Default“).
+    pub playlist_tabs: Vec<String>,
+    /// siehe [`PlaybackState::playlist_tabs`]
+    pub playlist_tab: usize,
 }
 
 /// Cover für `CoverArtDisplay` (W3); gleich, wenn es dasselbe Bild ist.
@@ -280,6 +285,8 @@ impl Default for PlaybackState {
             library: None,
             cover: None,
             qfi_cover: None,
+            playlist_tabs: Vec::new(),
+            playlist_tab: 0,
         }
     }
 }
@@ -380,6 +387,9 @@ impl PlaybackState {
             TextValue::Text(pl.content_info()),
         );
         r.set_playlist(pl);
+        if !self.playlist_tabs.is_empty() {
+            r.set_playlist_tabs(self.playlist_tabs.clone(), self.playlist_tab);
+        }
         if let Some(lib) = &self.library {
             r.set_library(lib.clone());
         }
