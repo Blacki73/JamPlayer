@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 mod clock;
+mod convwin;
 mod covers;
 mod desktop;
 mod i18n;

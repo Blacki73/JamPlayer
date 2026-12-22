@@ -4564,3 +4564,33 @@ Rückfragen: 244–251.
 2026-12-22 Spec-Team: X3 zusammengeführt (2af2188), Antworten 244–251; make ci grün (791 Tests).
   Hinweis: Test-Xvfb-Prozesse bleiben als Zombies (306 nach drei CI-Läufen; PID 1 räumt nicht ab) –
   BUG-018-Folge außerhalb der Tests? beobachten.
+
+2026-12-22 Implementierungs-Team: BUG-021 und X4 „Konverter, Grundstufe“ auf t06-x4 (ab
+  894d6dc). Grundlage: Auftrag X4 (JamPlayer-Festlegung), Antworten 244–251.
+- BUG-021: Zombies nach CI. Gemessen: je `xvfb-run` ein Xvfb, je `dbus-run-session` ein
+  dbus-daemon, je weston-Lauf weston-keyboard/-desktop-shell. Neues Werkzeug apps/jam-reap
+  (Unter-Reaper, erntet Waisen, beendet Reste, reicht den Exit-Code durch); Makefile startet
+  test-gui, test-desktop, test-wayland, smoke, test-skin-scripts über $(REAP). PID-Namensraum
+  (unshare) verworfen (Xvfb als Init nicht beendbar).
+- X4: Crate jam-convert (format.rs Encoder-Argumente und Erkennung im PATH, template.rs
+  Vorlagen/Bereinigung/freie Namen, wav.rs eigener Schreiber 16/24 bit inkl. EXTENSIBLE,
+  job.rs Dekodieren → [Converter] → PCM-Pipe → .part → Tags/Cover → Umbenennen, batch.rs
+  N Arbeits-Threads mit Reservierung der Namen, Fortschritt, Abbrechen, Fehlerliste).
+  jam-tags fileinfo::write_new (Tags + Titelbild in neue Dateien). jam-session
+  Settings.convert. App: convwin.rs (Dialog, Fensterschlüssel 14), convctl.rs (Anbindung,
+  Ordnerauswahl, Takt, „In Playlist aufnehmen“), Kontextmenüs Playlist („convert“) und
+  Bibliothek („ml.convert“). Containerfile + opus-tools; .deb Recommends flac, vorbis-tools,
+  lame, opus-tools.
+Angepasste Tests: jamplayer skinwin playlist_context_menu (Eintrag „Konvertieren …“,
+  Höhe +20); GUI menus_open_choose_and_shortcuts (erwartetes Kontextmenü mit
+  „Konvertieren …“, Liste jetzt context_menu_items; Klick auf „Ausgewählte entfernen“ eine
+  Zeile tiefer); jamplayer mlwin Kontextmenü-Kennungen
+  (+ ml.convert).
+Tests (neu): jam-reap parent_from_stat; jam-convert format (2), template (5), wav (2),
+  tests/convert.rs flac_round_trip_is_bit_exact (16/24 bit, Mono/Stereo/6 Kanäle),
+  wav_round_trip, lossy_formats_keep_duration_and_tags (Vorbis, MP3 CBR/VBR, Mono, 6 → 2,
+  Opus), resample_to_48k, batch_names_conflicts_and_errors, cancel_leaves_nothing,
+  single_job_reports_progress; jam-session settings convert_settings; jamplayer convwin (3),
+  convctl convert_two_titles_and_add_to_playlist, closing_cancels_run,
+  context_menus_offer_convert; GUI convert_two_titles_to_flac.
+Rückfragen: 252–258.

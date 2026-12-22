@@ -21,6 +21,7 @@ jam-skin-engine = { path = "../../crates/jam-skin-engine" }
 jam-skin-format = { path = "../../crates/jam-skin-format" }
 jam-tags = { path = "../../crates/jam-tags" }
 jam-library = { path = "../../crates/jam-library" }
+jam-convert = { path = "../../crates/jam-convert" }
 # JPEG-Cover im Dateiinfo-Fenster (V2, Rückfrage 197); reines Rust, MIT OR Apache-2.0
 jpeg-decoder = { version = "0.3", default-features = false }
 # Ortszeit für Schlaftimer und Wecker (X3); schon Abhängigkeit von jam-tags, MIT OR Apache-2.0

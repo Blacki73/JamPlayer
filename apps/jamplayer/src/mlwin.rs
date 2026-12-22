@@ -1269,6 +1269,8 @@ impl FormWindow {
                     MenuItem::new("ml.locate", tr("ml.menu.locate"))
                         .glyph(5)
                         .enabled(any),
+                    // X4: Konverter für die gewählten Titel
+                    MenuItem::new("ml.convert", tr("menu.convert")).enabled(any),
                     MenuItem::separator(),
                     MenuItem::new("ml.add_folder", tr("ml.menu.add_folder"))
                         .enabled(self.library.is_some()),
@@ -1324,6 +1326,7 @@ impl FormWindow {
                 }
             }
             "ml.add_folder" => self.start_library_chooser(),
+            "ml.convert" => r.redraw = self.conv_open(paths),
             "ml.remove" => self.ml_ask_remove(paths, None),
             "ml.remove.yes" => {
                 if let Some(p) = self.forms.ml.ask.take() {
@@ -1835,6 +1838,7 @@ mod tests {
             "ml.info",
             "ml.rating",
             "ml.locate",
+            "ml.convert",
             "ml.remove",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} fehlt: {ids:?}");

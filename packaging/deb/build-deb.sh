@@ -74,7 +74,8 @@ depends="$depends, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxk
 # Familien, Tahoma aus fonts-wine, DejaVu als letzte Rückfallebene.
 depends="$depends, fonts-liberation, fonts-wine, fonts-dejavu-core"
 # U3: Dateiauswahl über das Portal (sonst zenity/kdialog), Dateiordner öffnen über xdg-open
-recommends="libwayland-client0, xdg-desktop-portal, xdg-utils"
+# X4: Encoder des Konverters (FLAC, Ogg Vorbis, MP3, Opus); WAV schreibt JamPlayer selbst
+recommends="libwayland-client0, xdg-desktop-portal, xdg-utils, flac, vorbis-tools, lame, opus-tools"
 suggests="zenity | kdialog"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 

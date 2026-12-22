@@ -345,3 +345,24 @@ Vorlage:
   der Dateiinfo; der neue Umbenennen-Dialog macht es ebenso.
 - Tests: jamplayer smartwin `char_key_with_text_types`, namewin
   `typing_replaces_and_enter_renames`; GUI `playlist_manage_export_import` (tippt „rock“).
+
+## BUG-021: Zombies nach CI-Läufen (Xvfb, dbus-daemon, weston-Hilfsprogramme)
+- Status: behoben (verifiziert am 2026-12-22)
+- Komponente(n): Makefile (test-gui, test-desktop, test-wayland, smoke, test-skin-scripts);
+  neu apps/jam-reap
+- Symptom: Nach drei `make ci` standen über 300 Zombies im Container, darunter Xvfb (je
+  `xvfb-run` einer), dbus-daemon (je `dbus-run-session` einer), weston-keyboard und
+  weston-desktop-shell (je weston-Lauf einer).
+- Ursache: Nicht unsere Tests selbst (die GUI-Tests und `tray_portal` warten ihre Kinder mit
+  `Child::wait` ab, `tools/wayland-test.sh` wartet auf weston), sondern die Hilfsprogramme:
+  `xvfb-run` beendet Xvfb mit `kill` ohne `wait` und endet selbst; `dbus-run-session` erntet
+  seinen dbus-daemon nicht; weston endet vor seinen Hilfsclients. Die Waisen landen bei PID 1,
+  und PID 1 des Containers erntet nicht.
+- Lösung: Werkzeug `jam-reap` (nur für make, nicht ausgeliefert): setzt
+  `PR_SET_CHILD_SUBREAPER`, startet den Befehl, erntet alle zu ihm umgehängten Waisen, beendet
+  nach dem Befehl übrige Kinder (SIGTERM, nach 5 s SIGKILL) und gibt den Exit-Code des Befehls
+  zurück. Die betroffenen make-Ziele laufen über `$(REAP)`. Ein PID-Namensraum (`unshare`)
+  wurde verworfen: Xvfb als Init des Namensraums ließ sich nicht mehr beenden.
+- Tests: jam-reap `parent_from_stat`; von Hand: Zombie-Zählung vor/nach `jam-reap xvfb-run -a
+  true`, `jam-reap dbus-run-session -- …` und `tools/wayland-test.sh` unverändert (ohne
+  jam-reap je +1). Exit-Code wird durchgereicht (`dbus-run-session -- sh -c "exit 3"` → 3).

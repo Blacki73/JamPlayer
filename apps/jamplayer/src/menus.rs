@@ -168,6 +168,9 @@ impl FormWindow {
                 super::libctl::rating_items("rate:", self.playlist_menu_rating()),
             )
             .enabled(self.library.is_some() && (selected || focus.is_some())),
+            // X4: Konverter für die gewählten Einträge
+            MenuItem::new("convert", tr("menu.convert"))
+                .enabled(self.playlist_menu_paths().iter().any(|p| p.is_file())),
             MenuItem::separator(),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
@@ -403,6 +406,7 @@ impl FormWindow {
             "about" => show_message(tr("menu.about"), &about_text()),
             "settings" => return self.open_settings(),
             "sched.sleep" | "sched.alarm" => r.redraw = self.sched_open(),
+            "convert" => r.redraw = self.conv_open(self.playlist_menu_paths()),
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);
@@ -672,6 +676,9 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some((_, p)) = self.sched.msg.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.conv.pane.as_mut() {
             p.set_look(look);
         }
         self.update();
