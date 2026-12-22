@@ -32,6 +32,12 @@
   Fortschritt, Abbrechen und Fehlerliste; danach wahlweise „In Playlist aufnehmen“. Die
   Encoder (`flac`, `oggenc`, `lame`, `opusenc`) sind empfohlene Pakete; fehlt einer, ist das
   Format ausgegraut.
+- **Synchroner Liedtext (X5):** Liedtexte mit Zeitmarken – LRC im Liedtext-Tag, eine
+  `.lrc`-Datei gleichen Namens neben der Audiodatei oder ID3-`SYLT` – laufen in der Infobox und
+  in der Dateiinfo (Karte „Liedtext“) mit: die aktuelle Zeile erscheint in der Farbe des
+  laufenden Playlist-Eintrags (sonst fett) und rückt weich ins obere Drittel; nach eigenem
+  Blättern ruht das Mitscrollen 5 s. Ein Klick auf eine Zeile der Infobox springt zu ihrer
+  Zeit. `[offset:]`, mehrere Zeitmarken je Zeile und Wortmarken werden beachtet.
 
 ### Geändert
 

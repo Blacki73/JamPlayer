@@ -166,8 +166,12 @@ pub struct Panes {
     pub tray_request: bool,
     /// Tray-Steuerung hat den Fokus
     pub tray_focused: bool,
-    /// Liedtext des laufenden Titels (Pfad, Text)
-    pub lyrics: Option<(PathBuf, String)>,
+    /// Liedtext des laufenden Titels (Pfad, Text mit Zeitmarken und Herkunft; X5)
+    pub lyrics: Option<(PathBuf, jam_tags::lyrics::Lyrics)>,
+    /// Aktuelle Zeile des synchronen Liedtexts (X5)
+    pub lyrics_line: Option<usize>,
+    /// Mitscrollen des Liedtexts in der Infobox (X5)
+    pub lyrics_follow: crate::lyricsync::Follow,
     /// Bildschirm und Ursprung des Hauptfensters (letzte Umgebung)
     pub screen: (i32, i32, u32, u32),
     pub origin: (i32, i32),
@@ -204,6 +208,8 @@ impl Panes {
             tray_request: false,
             tray_focused: false,
             lyrics: None,
+            lyrics_line: None,
+            lyrics_follow: Default::default(),
             screen: (0, 0, 1024, 768),
             origin: (0, 0),
             copied: Vec::new(),
@@ -504,19 +510,119 @@ impl FormWindow {
         let qfi_path = st.qfi.as_ref().map(|t| t.path.clone());
         st.qfi_cover = qfi_path.and_then(|p| self.cover_for(&p));
         let f = &mut self.forms;
-        // Liedtext aus dem Tag (nur mit Infobox im Skin; je Titel einmal gelesen)
+        // Liedtext (nur mit Infobox im Skin; je Titel einmal gelesen): SYLT, Tag, `.lrc`
+        // (X5); LRC-Zeitmarken ausgeblendet (W5, Antwort 230)
+        let mut line = None;
         if f.infobox.is_some() {
             if let Some(t) = &st.track {
                 if f.lyrics.as_ref().is_none_or(|(p, _)| *p != t.path) {
-                    // LRC-Zeitmarken ausgeblendet (W5, Antwort 230)
-                    let text = jam_tags::fileinfo::read(&t.path)
-                        .map(|i| jam_tags::lrc::display_text(&i.tags.lyrics))
+                    let tag = jam_tags::fileinfo::read(&t.path)
+                        .map(|i| i.tags.lyrics)
                         .unwrap_or_default();
-                    f.lyrics = Some((t.path.clone(), text));
+                    f.lyrics = Some((t.path.clone(), jam_tags::lyrics::load(&t.path, &tag)));
+                    f.lyrics_follow.reset();
                 }
-                st.lyrics = f.lyrics.as_ref().map(|(_, l)| l.clone());
+                if let Some((_, l)) = &f.lyrics {
+                    st.lyrics = Some(l.synced.text.clone());
+                    // Zeitbezug: Wiedergabeposition der Engine (Spulen wirkt sofort)
+                    line = l.synced.current_line(st.position_ms);
+                }
             }
         }
+        f.lyrics_line = line;
+        let now = Instant::now();
+        self.lyrics_sync(now);
+        // Dateiinfo, Karte „Liedtext“ (X5)
+        if let Some(p) = self.info.as_mut() {
+            let color = self.form.playlist_playing_color();
+            let playing = st.track.as_ref().map(|t| t.path.as_path());
+            p.set_play_position(playing, st.position_ms, color, now);
+        }
+    }
+
+    /// Liedtext-Element der Infobox (an `prvPlayingFileInfo.LiveLyrics` gebunden, in einer
+    /// Ansicht).
+    fn infobox_lyrics_node(&self) -> Option<usize> {
+        let f = &self.forms.infobox.as_ref()?.form;
+        f.nodes_bound_to("prvPlayingFileInfo", "LiveLyrics")
+            .into_iter()
+            .find(|&i| f.text_line_in_view(i, 0).is_some())
+    }
+
+    /// Synchroner Liedtext der Infobox (X5): aktuelle Zeile hervorheben (Farbe des laufenden
+    /// Playlist-Eintrags im Skin, sonst fett; Rückfrage 259) und mitscrollen (Rückfrage 260).
+    /// `true` bei Änderung.
+    pub(super) fn lyrics_sync(&mut self, now: Instant) -> bool {
+        let Some(node) = self.infobox_lyrics_node() else {
+            return false;
+        };
+        let color = self.form.playlist_playing_color();
+        let line = self.forms.lyrics_line;
+        let Some(p) = self.forms.infobox.as_mut() else {
+            return false;
+        };
+        let mark = line.map(|line| jam_skin_engine::LineMark { line, color });
+        let mut changed = p.form.set_line_mark(node, mark);
+        if p.open {
+            let target = line.and_then(|l| {
+                let (view, top, lh) = p.form.text_line_in_view(node, l)?;
+                let h = p.form.nodes()[view].rect.h;
+                let max = p.form.scroll_view_max(view);
+                Some((view, crate::lyricsync::target(top, lh, h, max)))
+            });
+            let view = target
+                .map(|t| t.0)
+                .or_else(|| p.form.text_line_in_view(node, 0).map(|t| t.0));
+            if let Some(view) = view {
+                let cur = p.form.scroll_view_offset(view);
+                if let Some(to) = self.forms.lyrics_follow.tick(now, cur, target.map(|t| t.1)) {
+                    changed |= p.form.set_scroll_view_offset(view, to);
+                }
+            }
+        }
+        if changed {
+            p.generation += 1;
+        }
+        changed
+    }
+
+    /// Bildlauf des Liedtexts der Infobox (X5: eigenes Blättern erkennen).
+    fn lyrics_offset(&self) -> Option<i32> {
+        let node = self.infobox_lyrics_node()?;
+        let f = &self.forms.infobox.as_ref()?.form;
+        let (view, _, _) = f.text_line_in_view(node, 0)?;
+        Some(f.scroll_view_offset(view))
+    }
+
+    /// Klick auf eine Liedtextzeile der Infobox (X5, Rückfrage 261): Sprung zu ihrer Zeit.
+    /// `true`, wenn gesprungen wurde.
+    fn lyrics_click(&mut self, x: i32, y: i32) -> bool {
+        let Some(node) = self.infobox_lyrics_node() else {
+            return false;
+        };
+        let Some(p) = self.forms.infobox.as_ref() else {
+            return false;
+        };
+        let Some((_, line)) = p.form.text_line_at(x, y).filter(|&(n, _)| n == node) else {
+            return false;
+        };
+        let Some(ms) = self
+            .forms
+            .lyrics
+            .as_ref()
+            .and_then(|(_, l)| l.synced.line_time(line))
+        else {
+            return false;
+        };
+        let Some(s) = self.live.as_mut().map(|l| &mut l.session) else {
+            return false;
+        };
+        if s.state() == jam_core::PlayerState::Stopped {
+            return false;
+        }
+        s.seek(Duration::from_millis(ms));
+        self.forms.lyrics_follow.reset();
+        true
     }
 
     /// Neue Werte an die Formulare der weiteren Fenster.
@@ -618,6 +724,7 @@ impl FormWindow {
                 _ => {}
             }
         }
+        let before = (key == INFOBOX_KEY).then(|| self.lyrics_offset()).flatten();
         let Some(p) = self.pane_mut(key) else {
             return Reaction::default();
         };
@@ -625,6 +732,22 @@ impl FormWindow {
         if resp.redraw {
             p.generation += 1;
         }
+        // Klick auf eine Liedtextzeile (X5)
+        let seeked = match event {
+            PointerEvent::Pressed(x, y, jam_render::window::PointerButton::Left)
+                if key == INFOBOX_KEY && !resp.acted =>
+            {
+                self.lyrics_click(x, y)
+            }
+            _ => false,
+        };
+        // eigenes Blättern (Rad, Leiste) hält das Mitscrollen an (X5)
+        if before.is_some() && self.lyrics_offset() != before {
+            self.forms.lyrics_follow.user_scrolled(Instant::now());
+        }
+        let Some(p) = self.pane_mut(key) else {
+            return Reaction::default();
+        };
         let errors = p.form.take_script_errors();
         let mut r = Reaction {
             // die Schnellinfo bleibt, wo sie ist
@@ -634,6 +757,9 @@ impl FormWindow {
         };
         if resp.acted {
             self.run_commands(&mut r);
+            r.redraw |= self.update();
+        }
+        if seeked {
             r.redraw |= self.update();
         }
         // Klick in die Schnellinfo schließt sie (nach dem Knopf)
@@ -669,12 +795,16 @@ impl FormWindow {
             Key::End => ListKey::End,
             _ => return None,
         };
+        let before = self.lyrics_offset();
         let p = self.pane_mut(key)?;
         if !p.form.has_scroll_focus() {
             return None;
         }
         if p.form.key_down(lk).redraw {
             p.generation += 1;
+        }
+        if key == INFOBOX_KEY && self.lyrics_offset() != before {
+            self.forms.lyrics_follow.user_scrolled(Instant::now());
         }
         Some(Reaction::default())
     }
@@ -1750,6 +1880,119 @@ mod tests {
         // Plattenspeicher mit dem Cover (für MPRIS)
         let files = std::fs::read_dir(dir.join("covers")).unwrap().count();
         assert_eq!(files, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Bis `cond` gilt die Fenster weiterlaufen lassen (höchstens 5 s).
+    fn wait_for(w: &mut FormWindow, what: &str, mut cond: impl FnMut(&mut FormWindow) -> bool) {
+        let start = Instant::now();
+        while !cond(w) {
+            assert!(start.elapsed() < Duration::from_secs(5), "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+            w.tick();
+        }
+    }
+
+    /// X5 (Antwort 230): `.lrc` neben der Datei; die aktuelle Zeile folgt der Position der
+    /// Engine (auch nach dem Spulen) in der Schriftfarbe des laufenden Playlist-Eintrags und
+    /// scrollt mit; eigenes Blättern hält das Mitscrollen an; Klick auf eine Zeile springt zu
+    /// ihrer Zeit.
+    #[test]
+    fn infobox_synced_lyrics() {
+        use jam_skin_engine::LineMark;
+
+        let (mut win, dir) = window("lrcsync", &testskin::acs5_forms());
+        // erster Titel 30 s lang, mit `.lrc`
+        wav(&dir.join("lieder/1.wav"), 8000, 300, "Eins");
+        std::fs::write(
+            dir.join("lieder/1.lrc"),
+            "[ti:Eins]\n[00:00.00]Anfang\n[00:10.00]Mitte\n[00:20.00]Spaet\n[00:25.00]Ende\n",
+        )
+        .unwrap();
+        win.run_menu_command("infobox");
+        play(&mut win);
+        win.update();
+        assert_eq!(
+            win.state().lyrics.as_deref(),
+            Some("Anfang\nMitte\nSpaet\nEnde")
+        );
+        let node = win.infobox_lyrics_node().expect("Liedtext in der Infobox");
+        let size = spec(&mut win, INFOBOX_KEY).unwrap().size;
+        win.render_extra(INFOBOX_KEY, size).unwrap();
+        let [b, g, r, _] = testskin::PL_PLAYING_FONT;
+        let color = 0xFF00_0000 | u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+        let mark = |w: &FormWindow| w.pane_form(INFOBOX_KEY).unwrap().line_mark(node);
+        assert_eq!(
+            mark(&win),
+            Some(LineMark {
+                line: 0,
+                color: Some(color)
+            })
+        );
+        // Spulen auf 12 s: „Mitte“
+        win.session().unwrap().seek(Duration::from_secs(12));
+        wait_for(&mut win, "Zeile 1 nach dem Spulen", |w| {
+            mark(w).map(|m| m.line) == Some(1)
+        });
+        // Mitscrollen: Zeile 1 ganz in der (eine Zeile hohen) Ansicht
+        let view_state = |w: &mut FormWindow| {
+            w.render_extra(INFOBOX_KEY, size).unwrap();
+            let f = w.pane_form(INFOBOX_KEY).unwrap();
+            let (view, top, lh) = f.text_line_in_view(node, 1).unwrap();
+            let goal =
+                crate::lyricsync::target(top, lh, f.nodes()[view].rect.h, f.scroll_view_max(view));
+            (view, goal, lh, f.scroll_view_offset(view))
+        };
+        wait_for(&mut win, "Mitscrollen", |w| {
+            let (_, goal, _, off) = view_state(w);
+            off == goal && goal > 0
+        });
+        let (view, top, lh, _) = view_state(&mut win);
+        let vr = win.pane_form(INFOBOX_KEY).unwrap().nodes()[view].rect;
+        let shot = win.render_extra(INFOBOX_KEY, size).unwrap();
+        let want = Some([b, g, r, 255]);
+        let lit = (vr.y..vr.bottom())
+            .flat_map(|y| (vr.x..vr.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| shot.pixel(x, y) == want)
+            .count();
+        assert!(lit > 0, "Zeile in der Farbe des laufenden Eintrags");
+        // eigenes Blättern (Rad) hält das Mitscrollen an
+        let (cx, cy) = (vr.x + 5, vr.y + vr.h / 2);
+        win.forms_pointer(INFOBOX_KEY, PointerEvent::Wheel(cx, cy, 1.0));
+        assert!(win.forms.lyrics_follow.paused(Instant::now()));
+        let (_, _, _, off) = view_state(&mut win);
+        assert_ne!(off, top);
+        for _ in 0..5 {
+            win.tick();
+        }
+        assert_eq!(
+            view_state(&mut win).3,
+            off,
+            "kein Mitscrollen nach eigenem Blättern"
+        );
+        // Klick auf die sichtbare Zeile springt zu ihrer Zeit
+        let line = off / lh;
+        let (_, line_top, _) = win
+            .pane_form(INFOBOX_KEY)
+            .unwrap()
+            .text_line_in_view(node, line as usize)
+            .unwrap();
+        let y = vr.y + line_top - off + lh / 2;
+        let before = win.session().unwrap().position();
+        win.forms_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Pressed(cx, y, PointerButton::Left),
+        );
+        win.forms_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Released(cx, y, PointerButton::Left),
+        );
+        assert!(!win.forms.lyrics_follow.paused(Instant::now()));
+        let to = [0u64, 10_000, 20_000, 25_000][line as usize];
+        wait_for(&mut win, "Sprung zur Zeile", |w| {
+            let p = w.session().unwrap().position().as_millis() as u64;
+            p >= to && p < to + 1_500 && p.abs_diff(before.as_millis() as u64) > 1_000
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

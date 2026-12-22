@@ -3003,6 +3003,97 @@ fn infobox_lyrics_wheel_scrolls() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// X5: Infobox mit eigener `.lrc` neben der Datei. Die aktuelle Zeile erscheint in der
+/// Schriftfarbe des laufenden Playlist-Eintrags; nach dem Vorspulen (→ im Hauptfenster,
+/// sechsmal 5 s) wechselt die hervorgehobene Zeile, die Ansicht scrollt mit.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn infobox_synced_lyrics_follow_seek() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-x5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let file = dir.join("lied.wav");
+    silent_wav(&file, 120);
+    std::fs::write(
+        dir.join("lied.lrc"),
+        "[ti:Lied]\n[00:00.00]Anfang hier\n[00:20.00]Mitte mmm\n[01:30.00]Ende\n",
+    )
+    .unwrap();
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.infobox_open = true;
+    st.save(&session).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&file)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let t = Instant::now();
+    let (main, ib) = loop {
+        if let (Some(m), Some(w)) = (
+            find_window(&conn, root),
+            find_titled(&conn, root, "Infobox"),
+        ) {
+            break (m, w);
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(t.elapsed() < TIMEOUT, "keine Fenster\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mark = {
+        let c = testskin::PL_PLAYING_FONT;
+        [c[0], c[1], c[2]]
+    };
+    let (bx, by, _, bh) = testskin::INFOBOX_LYRICS_BAR;
+    let text_area = (4, by, bx - 4, bh);
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let marked = || win_shot(&conn, ib, text_area).contains(&mark);
+    wait("erste Zeile nicht hervorgehoben", &marked);
+    let first = win_shot(&conn, ib, text_area);
+    // Vorspulen im Hauptfenster: sechsmal → (je 5 s)
+    conn.set_input_focus(xproto::InputFocus::PARENT, main, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    for _ in 0..6 {
+        fake_key(&conn, root, XK_RIGHT, true);
+        fake_key(&conn, root, XK_RIGHT, false);
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    wait("hervorgehobene Zeile wechselt nicht", &|| {
+        let s = win_shot(&conn, ib, text_area);
+        s.contains(&mark) && s != first
+    });
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// W5: Intelligente Playlist unter Xvfb. Rechtsklick auf die Registerkarte „Default“ öffnet
 /// ihr Menü; „Neue intelligente Playlist …“ öffnet den Dialog; Vorlage › („5 Sterne“) und
 /// „Speichern“ legen die Playlist an, ihre Karte wird aktiv, die Liste ist leer. Klick auf den

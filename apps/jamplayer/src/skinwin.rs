@@ -1150,7 +1150,12 @@ impl WindowContent for FormWindow {
             Some(MARQUEE_TICK)
         } else if self.visual_running() {
             Some(VIS_TICK)
-        } else if self.menu.is_some() || self.chooser.is_some() || self.qfi_waiting() {
+        } else if self.menu.is_some()
+            || self.chooser.is_some()
+            || self.qfi_waiting()
+            || self.forms.lyrics_follow.moving()
+            || self.info.as_ref().is_some_and(|p| p.lyrics_moving())
+        {
             Some(MENU_TICK)
         } else {
             // offene Musikbibliothek (W2): Änderungen der Bibliothek nachführen

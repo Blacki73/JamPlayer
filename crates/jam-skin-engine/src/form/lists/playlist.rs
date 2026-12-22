@@ -246,6 +246,25 @@ impl Form {
         self.make_style(&f, h, VAlign::Center)
     }
 
+    /// Schriftfarbe des laufenden Eintrags (`ItemLine1Fonts`, Zustand `Playing`) der ersten
+    /// Playlist dieses Formulars bzw. seiner angedockten Formulare (z. B. `PlaylistFrame`),
+    /// falls der Skin sie setzt (X5: aktuelle Liedtextzeile).
+    pub fn playlist_playing_color(&self) -> Option<u32> {
+        (0..self.nodes.len())
+            .filter(|&k| self.is_playlist(k))
+            .find_map(|k| {
+                let g = self.pl_prop(k, "ItemLine1Fonts")?;
+                let el = find_in(&g.children, "Playing")?;
+                self.resources.resolve_list_font(el).color
+            })
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .chain(&self.undocked)
+                    .find_map(|d| d.form.playlist_playing_color())
+            })
+    }
+
     /// Farbe aus `ItemBackgroundColors` im ersten vorhandenen Zustand.
     fn pl_state_color(&self, i: usize, states: &[String]) -> Option<u32> {
         self.pl_group_color(i, "ItemBackgroundColors", states)

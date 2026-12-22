@@ -35,6 +35,7 @@ pub mod text;
 pub mod visual;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
+pub use form::LineMark;
 pub use form::{
     digit_frame, fit_cells, running_offset, slider_masked_frame, time_text, RUNNING_LINE_TEMPLATE,
     RUNNING_REST_X,

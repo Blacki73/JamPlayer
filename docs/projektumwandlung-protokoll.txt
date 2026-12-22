@@ -4599,3 +4599,34 @@ Rückfragen: 252–258.
   Zombies vor/nach make ci 314/314 (BUG-021 bestätigt). X5 als JamPlayer-Festlegung beauftragt
   (synchroner Liedtext; Hervorhebungsfarbe aus dem Skin-Schema, Beobachtung in AIMP entfällt –
   Verhalten von AIMP bei synchronen Liedtexten nicht beobachtet [UNBESTÄTIGT]).
+
+2026-12-22 Implementierungs-Team: X5 „Synchroner Liedtext“ auf t06-x5 (ab afcbb51). Grundlage:
+  Auftrag X5 (JamPlayer-Festlegung, Antwort 230), Antworten 252–258; kein Verhalten des
+  Fremdprodukts verwendet.
+- jam-tags: lrc.rs parse() → Synced { text, times } (Anzeigetext wie bisher, Zeitmarken je
+  Zeile; mehrere Marken, [offset:±ms], Bruchteile 1–3 Stellen, kaputte Zeilen als Text),
+  current_line(), line_time(), from_entries() (SYLT, Silben); display_text() nutzt parse().
+  Neues Modul lyrics.rs: load(path, tag) mit Reihenfolge SYLT > Tag mit Marken > .lrc > Tag,
+  sylt() über lofty (Frame::Binary „SYLT“ → SynchronizedTextFrame::parse; MP3/WAV/AIFF;
+  MPEG-Frames über Samples je Frame und Abtastrate), .lrc als UTF-8/BOM/Latin-1.
+- jam-skin-engine: LineMark (Zeile, Farbe) je Text in einem LayoutScrollView
+  (set_line_mark/line_mark; Farbe ersetzt die Textfarbe der Zeile, ohne Farbe fett),
+  text_line_in_view, text_line_at, nodes_bound_to, Form::playlist_playing_color
+  (ItemLine1Fonts.Playing, auch in angedockten Formularen).
+- jamplayer: lyricsync.rs (Ziel im oberen Drittel, weiche Schritte, 5 s Ruhe; reine Logik mit
+  simulierter Zeit getestet); formwins.rs lädt den Liedtext über jam_tags::lyrics, bestimmt die
+  aktuelle Zeile aus position_ms der Engine, markiert und scrollt die Infobox (Takt 50 ms
+  während der Bewegung), erkennt eigenes Blättern am geänderten Bildlauf nach Rad/Leiste/
+  Tasten, Klick auf eine Zeile → Session::seek. infowin.rs: Karte „Liedtext“ aus derselben
+  Quelle, Hervorhebung (Kontrastprüfung) und Mitscrollen in Zeilen.
+Angepasste Tests: keine geänderten Erwartungen. testskin: ItemLine1Fonts der Test-Playlist hat
+  zusätzlich den Zustand „Playing“ (PL_PLAYING_FONT) für die Farbe der aktuellen Zeile.
+Tests (neu): jam-tags lrc times_and_fractions, parse_with_several_times_and_offset,
+  negative_offset_and_unsorted, current_line_by_position, sylt_entries; lyrics frame_lengths,
+  decode_bom_and_latin1; tests/lyrics.rs source_order, lrc_file_upper_case_and_latin1,
+  sylt_in_mpeg_frames (lame); jamplayer lyricsync target_in_upper_third,
+  steps_are_smooth_and_reach_target, user_scroll_pauses_five_seconds,
+  no_current_line_and_reset; formwins infobox_synced_lyrics (Spulen, Farbe, Mitscrollen, Rad
+  hält an, Klick springt); infowin lyrics_synced_card; GUI infobox_synced_lyrics_follow_seek
+  (Xvfb: eigene .lrc, → spult vor, hervorgehobene Zeile wechselt).
+Rückfragen: 259–264.

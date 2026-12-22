@@ -269,6 +269,12 @@ pub struct InfoPane {
     /// Liedtext, wie er beim Laden gezeigt wurde (W5: LRC-Zeitmarken ausgeblendet). Solange
     /// der Text so bleibt, wird der gespeicherte Text unverändert zurückgeschrieben.
     lyrics_shown: String,
+    /// Zeitmarken des angezeigten Liedtexts (X5: SYLT, Tag, `.lrc`)
+    lyrics_synced: jam_tags::lrc::Synced,
+    /// Hervorgehobene Zeile und ihre Farbe (`None` = fett), solange die Datei läuft (X5)
+    lyrics_mark: Option<(usize, Option<u32>)>,
+    /// Mitscrollen in ganzen Zeilen (X5)
+    lyrics_sync_follow: crate::lyricsync::Follow,
     pub clipboard: Clipboard,
     /// Farben (Skin oder Vorgabe)
     pub palette: Palette,
@@ -329,6 +335,9 @@ impl InfoPane {
             lyrics_follow: (usize::MAX, 0),
             lyrics_drag: None,
             lyrics_shown: String::new(),
+            lyrics_synced: Default::default(),
+            lyrics_mark: None,
+            lyrics_sync_follow: Default::default(),
             clipboard: Clipboard::default(),
         };
         p.load(index);
@@ -353,8 +362,12 @@ impl InfoPane {
             .map(|i| i.tags.clone())
             .unwrap_or_default();
         self.fields = fields_of(&tags);
-        self.lyrics = TextEdit::new(&jam_tags::lrc::display_text(&tags.lyrics), true);
+        // dieselbe Quelle wie die Infobox (X5): SYLT, Tag mit Zeitmarken, `.lrc`, Tag
+        self.lyrics_synced = jam_tags::lyrics::load(&path, &tags.lyrics).synced;
+        self.lyrics = TextEdit::new(&self.lyrics_synced.text, true);
         self.lyrics_shown = self.lyrics.text.clone();
+        self.lyrics_mark = None;
+        self.lyrics_sync_follow.reset();
         self.cover = load_cover(self.info.as_ref(), &path);
         if self.focus.is_none() && self.writable() {
             self.focus = Some(Focus::Field(0));
@@ -453,8 +466,58 @@ impl InfoPane {
         Some((track, top, len))
     }
 
-    /// Bildlauf des Liedtexts auf `line` (begrenzt); `true` bei Änderung.
+    /// Wiedergabe (X5): `playing` ist die laufende Datei, `pos_ms` die Position der Engine,
+    /// `color` die Farbe des laufenden Playlist-Eintrags im Skin. Läuft die angezeigte Datei
+    /// und ist ihr Liedtext zeitgestempelt und unverändert, wird die aktuelle Zeile
+    /// hervorgehoben (Farbe mit ausreichendem Kontrast zum Feld, sonst fett) und auf der Karte
+    /// „Liedtext“ ins obere Drittel geblättert (ruht 5 s nach eigenem Blättern). `true` bei
+    /// Änderung.
+    pub fn set_play_position(
+        &mut self,
+        playing: Option<&Path>,
+        pos_ms: u64,
+        color: Option<u32>,
+        now: std::time::Instant,
+    ) -> bool {
+        let line = if playing == Some(self.path()) && self.lyrics.text == self.lyrics_shown {
+            self.lyrics_synced.current_line(pos_ms)
+        } else {
+            None
+        };
+        let color = color.filter(|&c| contrast(c, self.palette.field) >= MIN_CONTRAST);
+        let mark = line.map(|l| (l, color));
+        let mut changed = mark != self.lyrics_mark;
+        self.lyrics_mark = mark;
+        if self.tab == Tab::Lyrics {
+            let (_, visible, max) = self.lyrics_metrics(INFO_SIZE);
+            let target = line.map(|l| crate::lyricsync::target(l as i32, 1, visible, max));
+            let cur = self.lyrics.scroll;
+            if let Some(to) = self.lyrics_sync_follow.tick(now, cur, target) {
+                self.lyrics.scroll = to.clamp(0, max);
+                changed |= self.lyrics.scroll != cur;
+            }
+        }
+        if changed {
+            self.generation += 1;
+        }
+        changed
+    }
+
+    /// Hervorgehobene Liedtextzeile (X5).
+    #[cfg(test)]
+    pub fn lyrics_mark(&self) -> Option<(usize, Option<u32>)> {
+        self.lyrics_mark
+    }
+
+    /// Läuft das Mitscrollen des Liedtexts (schnellerer Takt)?
+    pub fn lyrics_moving(&self) -> bool {
+        self.lyrics_sync_follow.moving()
+    }
+
+    /// Bildlauf des Liedtexts auf `line` (begrenzt) durch den Nutzer; `true` bei Änderung.
     fn lyrics_scroll_to(&mut self, line: i32, size: (u32, u32)) -> bool {
+        self.lyrics_sync_follow
+            .user_scrolled(std::time::Instant::now());
         let (_, _, max) = self.lyrics_metrics(size);
         let to = line.clamp(0, max);
         if to == self.lyrics.scroll {
@@ -983,7 +1046,18 @@ impl InfoPane {
                         }
                     }
                     let lr = Rect::new(inner.x, y, inner.w + 2000, lh);
-                    self.draw_text(s, &st, l, lr, inner);
+                    // aktuelle Zeile des synchronen Liedtexts (X5)
+                    match self.lyrics_mark.filter(|m| m.0 == n) {
+                        Some((_, color)) => {
+                            let mut hs = st.clone();
+                            match color {
+                                Some(c) => hs.color = c,
+                                None => hs.bold = true,
+                            }
+                            self.draw_text(s, &hs, l, lr, inner);
+                        }
+                        None => self.draw_text(s, &st, l, lr, inner),
+                    }
                     if focused && cursor >= *start && cursor <= end {
                         let x = inner.x + self.measure(&l[..cursor - start]);
                         s.fill_rect(
@@ -1191,6 +1265,11 @@ impl InfoPane {
             return self.ask_key(k, text, m);
         }
         self.generation += 1;
+        // Tasten im Liedtext bewegen Schreibmarke und Bildlauf: Mitscrollen ruht (X5)
+        if self.focus == Some(Focus::Lyrics) {
+            self.lyrics_sync_follow
+                .user_scrolled(std::time::Instant::now());
+        }
         let writable = self.writable();
         if let (Some(t), false, false) = (text, m.ctrl, m.alt) {
             if let (Some(f), true) = (self.focus, writable) {
@@ -1417,6 +1496,70 @@ mod tests {
         p.lyrics.move_to(p.lyrics.text.len(), false);
         p.lyrics.insert("!");
         assert_eq!(p.current().lyrics, "Eins\nZwei!");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// X5: `.lrc` neben der Datei; läuft die Datei, ist die aktuelle Zeile hervorgehoben und
+    /// die Karte „Liedtext“ scrollt mit (ruht nach eigenem Blättern); bearbeitet oder andere
+    /// Datei: keine Hervorhebung.
+    #[test]
+    fn lyrics_synced_card() {
+        use std::time::{Duration, Instant};
+
+        let d = std::env::temp_dir().join(format!("jam-infowin-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.wav");
+        wav(&a);
+        let lrc: String = (0..60)
+            .map(|k| format!("[00:{k:02}.00]Zeile {k}\n"))
+            .collect();
+        std::fs::write(d.join("a.lrc"), &lrc).unwrap();
+        let mut p = InfoPane::open(look(), vec![a.clone()], 0);
+        assert!(p.lyrics.text.starts_with("Zeile 0\nZeile 1\n"));
+        // gespeichert wird der (leere) Tag, nicht die `.lrc`
+        assert_eq!(p.current().lyrics, "");
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let other = d.join("b.wav");
+        assert!(!p.set_play_position(Some(&other), 5_000, None, at(0)));
+        assert_eq!(p.lyrics_mark(), None);
+        // Farbe mit zu wenig Kontrast zum Feld: fett
+        let field = p.palette.field;
+        assert!(p.set_play_position(Some(&a), 5_500, Some(field), at(0)));
+        assert_eq!(p.lyrics_mark(), Some((5, None)));
+        let good = if luminance(field) > 0.5 {
+            0xFF00_0000
+        } else {
+            0xFFFF_FFFF
+        };
+        p.set_play_position(Some(&a), 5_500, Some(good), at(0));
+        assert_eq!(p.lyrics_mark(), Some((5, Some(good))));
+        // Karte „Liedtext“: Zeile 40 ins obere Drittel, schrittweise
+        p.tab = Tab::Lyrics;
+        let (_, visible, max) = p.lyrics_metrics(INFO_SIZE);
+        let goal = crate::lyricsync::target(40, 1, visible, max);
+        let mut now = 0;
+        while p.lyrics.scroll != goal {
+            assert!(now < 5_000, "Mitscrollen");
+            p.set_play_position(Some(&a), 40_000, Some(good), at(now));
+            now += 50;
+        }
+        assert!(goal > 0);
+        let s = p.render(INFO_SIZE).unwrap();
+        assert!(s.width() > 0);
+        // Rad: Mitscrollen ruht 5 s
+        let m = KeyModifiers::default();
+        p.pointer(PointerEvent::Wheel(100, 200, 2.0), m, INFO_SIZE);
+        let user = p.lyrics.scroll;
+        assert_ne!(user, goal);
+        p.set_play_position(Some(&a), 45_000, Some(good), at(now + 4_000));
+        assert_eq!(p.lyrics.scroll, user);
+        // bearbeiteter Text: keine Hervorhebung
+        p.lyrics.move_to(0, false);
+        p.lyrics.insert("x");
+        p.set_play_position(Some(&a), 45_000, Some(good), at(now + 6_000));
+        assert_eq!(p.lyrics_mark(), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
