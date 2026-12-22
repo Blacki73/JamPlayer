@@ -1035,6 +1035,10 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
         MenuItem::new("convert", t("Konvertieren …", "Convert …")),
         // Y2: Senderliste (ohne Radio-Eintrag ausgegraut)
         MenuItem::new("radio.save", t("Sender speichern", "Save station")).enabled(false),
+        // Y3: Aufnahme (ohne Radiostrom ausgegraut)
+        MenuItem::new("radio.record", t("Aufnahme starten", "Start recording"))
+            .shortcut(t("Strg+R", "Ctrl+R"))
+            .enabled(false),
         MenuItem::separator(),
         MenuItem::new(
             "remove.selected",
@@ -1186,8 +1190,8 @@ fn menus_open_choose_and_shortcuts() {
     fake_key(&conn, root, XK_ESCAPE, true);
     fake_key(&conn, root, XK_ESCAPE, false);
     wait_root(mx, my, None, Some(border), "Menü zu");
-    // erneut öffnen, „Ausgewählte entfernen“ (W3/X4/Y2: nach „Bewertung“, „Konvertieren …“
-    // und „Sender speichern“ y 157…176); vorher die Maus
+    // erneut öffnen, „Ausgewählte entfernen“ (W3/X4/Y2/Y3: nach „Bewertung“, „Konvertieren …“,
+    // „Sender speichern“ und „Aufnahme starten“ y 177…196); vorher die Maus
     // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
     std::thread::sleep(Duration::from_millis(300));
     fake(&conn, root, "move", mx + 1, my);
@@ -1195,9 +1199,9 @@ fn menus_open_choose_and_shortcuts() {
     fake_right(&conn, root, mx, my, true);
     fake_right(&conn, root, mx, my, false);
     wait_root(mx, my, Some(border), None, "Kontextmenü 2");
-    fake(&conn, root, "move", mx + 40, my + 167);
-    fake(&conn, root, "down", mx + 40, my + 167);
-    fake(&conn, root, "up", mx + 40, my + 167);
+    fake(&conn, root, "move", mx + 40, my + 187);
+    fake(&conn, root, "down", mx + 40, my + 187);
+    fake(&conn, root, "up", mx + 40, my + 187);
     wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
     // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
     fake(&conn, root, "move", wx + 70, wy + 41);
@@ -3954,7 +3958,7 @@ fn sleep_timer_stops_playback() {
         root_shot(&conn, root, (mx, my, 1, 1))[0] == border
     });
     // Zeilen bis „Schlaftimer …“ wie `menus.rs` (Über, Einstellungen, —, Dateien, Ordner,
-    // Adresse, —)
+    // Adresse, Aufnahme (Y3), —)
     use jam_skin_engine::menu::MenuItem;
     let items = vec![
         MenuItem::new("about", "Über JamPlayer"),
@@ -3963,13 +3967,16 @@ fn sleep_timer_stops_playback() {
         MenuItem::new("open.files", "Dateien öffnen …"),
         MenuItem::new("open.folder", "Ordner öffnen …"),
         MenuItem::new("open.url", "Adresse öffnen …").shortcut("Strg+U"),
+        MenuItem::new("radio.record", "Aufnahme starten")
+            .shortcut("Strg+R")
+            .enabled(false),
         MenuItem::separator(),
         MenuItem::new("sched.sleep", "Schlaftimer …").glyph(2),
         MenuItem::new("sched.alarm", "Wecker …"),
         MenuItem::separator(),
         MenuItem::new("quit", "Beenden"),
     ];
-    let (ix, iy) = menu_row(items, mx, my, 7);
+    let (ix, iy) = menu_row(items, mx, my, 8);
     click(ix, iy);
     wait("kein Dialog „Schlaftimer und Wecker“", &|| {
         find_titled(&conn, root, "Schlaftimer und Wecker").is_some()
@@ -4574,6 +4581,194 @@ fn hls_open_address_plays_with_title() {
     // die Adresse steht in den letzten Adressen (settings.json)
     let settings = std::fs::read_to_string(jam_session::settings::path_for(&session)).unwrap();
     assert!(settings.contains("/hls/master.m3u8"), "{settings}");
+    let (wx, wy) = origin(&conn, win, root);
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    std::thread::sleep(Duration::from_millis(150));
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    while child.0.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Y3: Stream-Aufnahme unter Xvfb. Lokaler ICY-Sender (stille MP3-Rahmen, 16 kB/s) mit zwei
+/// Titeln; Strg+U öffnet ihn, Strg+R startet die Aufnahme mitten im ersten Titel, nach dem
+/// Wechsel zum zweiten stoppt Strg+R sie wieder. Im Zielordner aus `settings.json` liegen
+/// genau zwei Dateien (Vorgabe-Vorlage `%Station%/%Artist% - %Title%`), keine `.part`.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn radio_record_two_titles() {
+    use std::io::{Read, Write};
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-y3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let start = dir.join("Start.wav");
+    silent_wav(&start, 30);
+    let target = dir.join("aufnahmen");
+    std::fs::write(
+        dir.join("settings.json"),
+        format!("{{\"record\": {{\"folder\": \"{}\"}}}}", target.display()),
+    )
+    .unwrap();
+    // 128 kbit/s: 417 Byte je Rahmen, etwa 38 Rahmen je Sekunde; Metadaten alle 4000 Byte
+    const METAINT: usize = 4000;
+    let mut audio = Vec::new();
+    for _ in 0..38 * 40 {
+        audio.extend_from_slice(&[0xFF, 0xFB, 0x90, 0xC0]);
+        audio.resize(audio.len() + 417 - 4, 0);
+    }
+    let mut body = Vec::new();
+    for (k, c) in audio.chunks(METAINT).enumerate() {
+        body.extend_from_slice(c);
+        if c.len() == METAINT {
+            // erster Titel etwa 4 s, dann der zweite
+            let t = if k < 16 {
+                "Testband - Erstes Lied"
+            } else {
+                "Testband - Zweites Lied"
+            };
+            let text = format!("StreamTitle='{t}';");
+            let n = text.len().div_ceil(16);
+            body.push(n as u8);
+            let mut b = text.into_bytes();
+            b.resize(n * 16, 0);
+            body.extend(b);
+        }
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let body = std::sync::Arc::new(body);
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let Ok(mut s) = s else { continue };
+            let body = body.clone();
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if s.read(&mut b).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                let _ = write!(
+                    s,
+                    "ICY 200 OK\r\nicy-name: Eigener Testsender\r\nicy-br: 128\r\n\
+                     icy-metaint: {METAINT}\r\ncontent-type: audio/mpeg\r\n\r\n"
+                );
+                // etwa in Echtzeit (16 kB/s)
+                for c in body.chunks(1600) {
+                    if s.write_all(c).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+        }
+    });
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_DEBUG", "1")
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&start)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| find_window(&conn, root).is_some());
+    std::thread::sleep(Duration::from_millis(800));
+    let win = find_window(&conn, root).unwrap();
+    let focus_main = || {
+        conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    let ctrl = |key: u32| {
+        fake_key(&conn, root, XK_CONTROL_L, true);
+        tap(&conn, root, key);
+        fake_key(&conn, root, XK_CONTROL_L, false);
+    };
+    focus_main();
+    // Strg+U: Dialog „Adresse öffnen“
+    ctrl(0x75);
+    wait("kein Dialog „Adresse öffnen“", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let dlg = find_titled(&conn, root, "Adresse öffnen").unwrap();
+    conn.set_input_focus(xproto::InputFocus::PARENT, dlg, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    type_text(&conn, root, &format!("127.0.0.1:{port}/live"));
+    tap(&conn, root, XK_RETURN);
+    wait("Dialog bleibt offen", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_none()
+    });
+    wait("ICY-Titel 1 nicht angezeigt", &|| {
+        stderr().contains("Anzeige Radio: „Testband“ – „Erstes Lied“")
+    });
+    // Strg+R: Aufnahme starten (mitten im ersten Titel)
+    focus_main();
+    ctrl(0x72);
+    wait("Aufnahme nicht gestartet", &|| {
+        stderr().contains("Aufnahme gestartet")
+    });
+    wait("zweiter Titel wird nicht aufgenommen", &|| {
+        stderr().contains("Testband - Zweites Lied.mp3")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    // Strg+R: Aufnahme beenden
+    focus_main();
+    ctrl(0x72);
+    wait("Aufnahme nicht beendet", &|| {
+        stderr().contains("Aufnahme beendet")
+    });
+    let station = target.join("Eigener Testsender");
+    let mut names: Vec<String> = std::fs::read_dir(&station)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["Testband - Erstes Lied.mp3", "Testband - Zweites Lied.mp3"],
+        "{}",
+        stderr()
+    );
+    for n in &names {
+        let len = std::fs::metadata(station.join(n)).unwrap().len();
+        assert!(len > 4000, "{n}: {len} Byte");
+    }
+    // Beenden über den Knopf `Exit` (60, 10, 20, 20)
     let (wx, wy) = origin(&conn, win, root);
     fake(&conn, root, "move", wx + 70, wy + 20);
     std::thread::sleep(Duration::from_millis(150));

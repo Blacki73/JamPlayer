@@ -514,3 +514,26 @@ radio.connecting = Verbinde …
 url.history = ↑/↓: letzte Adressen ({count})
 url.history.pos = Letzte Adresse {n} von {count}
 menu.radio.save = Sender speichern
+
+# Stream-Aufnahme (Y3)
+menu.rec.start = Aufnahme starten
+menu.rec.stop = Aufnahme beenden
+keys.record = Aufnahme starten/beenden
+rec.title = Aufnahme
+rec.failed = Aufnahme nicht möglich: {error}
+rec.encoder_missing = {program} nicht gefunden (Paket „{package}“); Format in den Einstellungen ändern oder das Paket installieren.
+rec.tooltip = Aufnahme: {time} · {size}
+chooser.record.folder = Zielordner der Aufnahmen
+set.page.record = Aufnahme
+set.rec.folder = Zielordner
+set.rec.template = Dateinamen
+set.rec.format = Format
+set.rec.original = Original (verlustfrei)
+set.rec.split = Nach Titeln aufteilen
+set.rec.discard = Ersten Titel verwerfen
+set.rec.tpl.station_artist_title = Sender/Interpret - Titel
+set.rec.tpl.station_title = Sender/Titel
+set.rec.tpl.flat = Sender - Interpret - Titel
+set.rec.tpl.artist_title = Interpret - Titel
+set.rec.tpl.own = Eigene: {template}
+set.rec.note = „Ersten Titel verwerfen“: der beim Start schon laufende Titel\nwird nicht gespeichert. Neu kodiert wird mit den Stufen des Konverters.\nEigene Vorlagen (wie beim Konverter, dazu %Station%) in settings.json.

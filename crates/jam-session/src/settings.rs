@@ -70,6 +70,57 @@ pub struct Settings {
     /// Zuletzt geöffnete Adressen, neueste zuerst (Y2, höchstens [`RECENT_URLS`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_urls: Vec<String>,
+    /// Stream-Aufnahme (Y3): Zielordner, Vorlage, Aufteilen, Format
+    #[serde(skip_serializing_if = "RecordSettings::is_default")]
+    pub record: RecordSettings,
+}
+
+/// Vorgabe-Vorlage der Stream-Aufnahme (Y3).
+pub const DEFAULT_RECORD_TEMPLATE: &str = "%Station%/%Artist% - %Title%";
+
+/// Einstellungen der Stream-Aufnahme (Y3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordSettings {
+    /// Zielordner (leer = „Radioaufnahmen“ im Musikordner)
+    pub folder: String,
+    /// Vorlage für Ordner und Namen (wie beim Konverter, zusätzlich `%Station%`)
+    pub template: String,
+    /// eine Datei je Titel
+    pub split: bool,
+    /// ersten, unvollständigen Titel verwerfen
+    pub discard_first: bool,
+    /// `original` (Rohdaten) oder ein Format des Konverters (`wav`, `flac`, `vorbis`, `mp3`,
+    /// `opus`; Stufe/Qualität wie im Konverter eingestellt)
+    pub format: String,
+}
+
+impl Default for RecordSettings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            template: DEFAULT_RECORD_TEMPLATE.into(),
+            split: true,
+            discard_first: false,
+            format: "original".into(),
+        }
+    }
+}
+
+impl RecordSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Werte in ihre Grenzen bringen.
+    pub fn clamp(&mut self) {
+        if !["original", "wav", "flac", "vorbis", "mp3", "opus"].contains(&self.format.as_str()) {
+            self.format = "original".into();
+        }
+        if self.template.trim().is_empty() {
+            self.template = DEFAULT_RECORD_TEMPLATE.into();
+        }
+    }
 }
 
 /// Länge der Liste „letzte Adressen“ (Y2, Antwort 279).
@@ -321,6 +372,7 @@ impl Default for Settings {
             radio_buffer_secs: DEFAULT_RADIO_BUFFER_SECS,
             radio_max_kbps: 0,
             recent_urls: Vec::new(),
+            record: RecordSettings::default(),
         }
     }
 }
@@ -341,6 +393,7 @@ impl Settings {
         s.sleep.clamp();
         s.alarm.clamp();
         s.convert.clamp();
+        s.record.clamp();
         if !(1..=60).contains(&s.radio_buffer_secs) {
             s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
         }
@@ -476,6 +529,24 @@ mod tests {
     }
 
     /// X4: Konverter; Vorgaben werden nicht geschrieben, Grenzen gelten beim Lesen.
+    #[test]
+    fn record_settings() {
+        assert!(!Settings::default().to_json().contains("record"));
+        let t = Settings::from_json(
+            r#"{"record": {"format": "ape", "template": " ", "split": false, "folder": "/x"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            t.record,
+            RecordSettings {
+                folder: "/x".into(),
+                split: false,
+                ..RecordSettings::default()
+            }
+        );
+        assert_eq!(Settings::from_json(&t.to_json()).unwrap(), t);
+    }
+
     #[test]
     fn convert_settings() {
         assert!(!Settings::default().to_json().contains("convert"));

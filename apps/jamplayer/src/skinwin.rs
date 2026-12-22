@@ -294,6 +294,10 @@ pub fn playback_state(
             .and_then(|id| session.playlists.all().iter().position(|p| p.id == id))
             .unwrap_or(0),
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
+        // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
+        radio_capture: session
+            .now_playing()
+            .and_then(|(_, i)| crate::radio::capture_of(i)),
         ..PlaybackState::default()
     }
 }
@@ -324,6 +328,9 @@ pub const ACTIONS: &[&str] = &[
     "acEqualizerSwitch",
     "acEqualizerSwitch.State",
     "prvEqualizer.Enabled",
+    // Stream-Aufnahme (Y3): ein/aus, Ordner der Datei öffnen
+    "acPlayerRadioCapture",
+    "acPlayerRadioCapture.RecordingFileName",
 ];
 
 /// Aktionen, die das Equalizer-Fenster öffnen/schließen (U5, Rückfrage 175).
@@ -1123,6 +1130,12 @@ impl FormWindow {
                 Command::Action(a) if a == "acMainExit" => self.close_or_hide(r),
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
                 Command::Action(a) if a == "acOptionShutdown" => r.redraw |= self.sched_open(),
+                Command::Action(a) if a == "acPlayerRadioCapture" => {
+                    r.redraw |= self.toggle_recording();
+                }
+                Command::Action(a) if a == "acPlayerRadioCapture.RecordingFileName" => {
+                    self.open_recording_folder();
+                }
                 Command::Action(a) if EQ_WINDOW_ACTIONS.contains(&a.as_str()) => {
                     let open = !self.equalizer_open();
                     r.redraw |= self.set_equalizer_open(open);
@@ -1696,6 +1709,7 @@ impl FormWindow {
             "settings" => return self.open_settings(),
             "library" => return self.run_menu_command("library"),
             "open_url" => return self.run_menu_command("open.url"),
+            "record" => return self.run_menu_command("radio.record"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
@@ -2742,6 +2756,8 @@ mod tests {
                 "Konvertieren …",
                 // Y2
                 "Sender speichern",
+                // Y3 (ohne Radiostrom ausgegraut)
+                "Aufnahme starten",
                 "",
                 "Ausgewählte entfernen",
                 "Doppelte entfernen",
@@ -2751,7 +2767,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 11 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

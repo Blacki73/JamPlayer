@@ -2,7 +2,8 @@
 //!
 //! Platzhalter (Groß-/Kleinschreibung egal): `%Artist%`, `%AlbumArtist%`, `%Album%`,
 //! `%Title%`, `%TrackNumber%` (zweistellig), `%Year%`, `%Genre%`, `%FileName%` (Name der
-//! Quelle ohne Endung). Unbekannte Platzhalter bleiben stehen. `/` trennt Ordner.
+//! Quelle ohne Endung), `%Station%` (Sender bei der Stream-Aufnahme, Y3). Unbekannte
+//! Platzhalter bleiben stehen. `/` trennt Ordner.
 //!
 //! Regeln: Werte dürfen keine Ordner bilden (`/` darin wird ersetzt). In jedem Teil werden
 //! Tabulator und Zeilenwechsel zu Leerzeichen, übrige Steuerzeichen und `\ / : * ? " < > |` durch `_` ersetzt (auch für Datenträger mit
@@ -30,6 +31,8 @@ pub struct Values {
     pub genre: String,
     /// Name der Quelle ohne Endung
     pub file_name: String,
+    /// Sender (Stream-Aufnahme, Y3)
+    pub station: String,
 }
 
 impl Values {
@@ -53,6 +56,7 @@ impl Values {
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default(),
+            station: String::new(),
         }
     }
 
@@ -73,6 +77,7 @@ impl Values {
             "year" => self.year.clone(),
             "genre" => self.genre.clone(),
             "filename" => self.file_name.clone(),
+            "station" => or(&self.station, unknown),
             _ => return None,
         })
     }
@@ -257,6 +262,16 @@ mod tests {
             PathBuf::from("a/Thunder Struck")
         );
         assert_eq!(clean_part("  a\tb\nc\u{7}  "), "a b c");
+        // Sender (Y3), sonst „unbekannt“
+        let s = Values {
+            station: "Radio 1/2".into(),
+            ..values()
+        };
+        assert_eq!(
+            render("%Station%/%Artist% - %Title%", &s, "U"),
+            PathBuf::from("Radio 1_2/AC_DC - Thunder Struck")
+        );
+        assert_eq!(render("%Station%", &v, "U"), PathBuf::from("U"));
         assert_eq!(clean_part("100% "), "100%");
         let long = "ä".repeat(150);
         let c = clean_part(&long);

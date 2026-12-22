@@ -90,6 +90,10 @@ impl FormWindow {
             close_to_tray: self.close_to_tray(),
             bindings: self.bindings.clone(),
             library: self.library_model(),
+            record: self.settings.record.clone(),
+            record_folder: crate::radio::record_folder(&self.settings.record)
+                .display()
+                .to_string(),
         }
     }
 
@@ -251,6 +255,9 @@ impl FormWindow {
                 }
             }
             Change::LibraryWriteRatings(on) => self.settings.library_write_ratings = on,
+            // Aufnahme (Y3): gilt für die nächste Aufnahme
+            Change::Record(rs) => self.settings.record = rs,
+            Change::RecordFolder => self.start_record_chooser(),
             Change::RebindGlobal => {
                 let ok = self
                     .desktop
@@ -264,6 +271,18 @@ impl FormWindow {
             }
         }
         r
+    }
+
+    /// Zielordner der Aufnahme aus der Ordnerauswahl (Y3); speichert sofort.
+    pub(super) fn set_record_folder(&mut self, dir: &std::path::Path) -> bool {
+        self.settings.record.folder = dir.display().to_string();
+        self.save_settings();
+        let model = self.settings_model();
+        if let Some(p) = self.prefs.as_mut() {
+            p.model = model;
+            p.generation += 1;
+        }
+        true
     }
 
     /// `settings.json` schreiben (wenn ein Ort bekannt ist).

@@ -1,4 +1,4 @@
-//! Netz für JamPlayer: Internetradio (Y1); später Stream-Aufnahme, Scrobbling, Podcasts.
+//! Netz für JamPlayer: Internetradio (Y1), Stream-Aufnahme (Y3); später Scrobbling, Podcasts.
 //!
 //! - [`http`]: kleiner HTTP/1.0-Client über TCP bzw. TLS (rustls mit ring, Zertifikate des
 //!   Systems über `rustls-native-certs`), Weiterleitungen, Shoutcast-`ICY 200 OK`.
@@ -7,6 +7,8 @@
 //!   Ringpuffer, Wiederverbinden) und meldet Sender, Titel, Bitrate und Füllstand.
 //! - [`hls`], [`hlslive`], [`ts`], [`id3`]: HLS-Radio (Y2): Playlists, Live-Neuladen,
 //!   MPEG-TS-Demultiplexer, Titel aus ID3.
+//! - [`record`], [`ogg`]: Stream-Aufnahme (Y3): Rohdaten bzw. über den Konverter, eine Datei
+//!   je Titel, Ogg an Seitengrenzen mit Kopfseiten.
 #![forbid(unsafe_code)]
 
 pub mod hls;
@@ -14,12 +16,15 @@ pub mod hlslive;
 pub mod http;
 pub mod icy;
 pub mod id3;
+pub mod ogg;
 pub mod radio;
+pub mod record;
 pub mod ts;
 pub mod url;
 
 pub use http::{Client, HttpError, Response};
 pub use radio::{LinkState, Radio, RadioSettings, StreamStatus};
+pub use record::{RecordFormat, RecordOptions, RecordStatus};
 pub use url::Url;
 
 /// Name dieses Crates, für Diagnosezwecke.

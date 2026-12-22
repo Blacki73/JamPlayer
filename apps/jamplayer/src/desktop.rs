@@ -236,6 +236,7 @@ impl Desktop {
             }
         }
         let mut radio_st = None;
+        let mut rec_line = None;
         let snap = match session {
             Some(s) => {
                 if out.changed {
@@ -244,6 +245,11 @@ impl Desktop {
                 radio_st = s
                     .now_playing()
                     .and_then(|(_, i)| crate::radio::status_of(i));
+                // Stream-Aufnahme (Y3): Dauer und Größe
+                rec_line = s
+                    .now_playing()
+                    .and_then(|(_, i)| crate::radio::recording_of(i))
+                    .and_then(|r| crate::radio::record_tooltip_line(&r));
                 let mut snap = snapshot(s);
                 // Bewertung aus der Bibliothek (W1)
                 if let (Some(t), Some(lib), Some((_, info))) =
@@ -272,8 +278,12 @@ impl Desktop {
             st.labels = tray_labels();
             st.extra = self.sched_tip.clone();
             // Internetradio (Y1): Sender und Füllstand des Puffers
-            if let Some(st2) = &radio_st {
-                let line = crate::radio::tooltip_line(st2);
+            let lines = radio_st
+                .as_ref()
+                .map(crate::radio::tooltip_line)
+                .into_iter()
+                .chain(rec_line);
+            for line in lines {
                 st.extra = if st.extra.is_empty() {
                     line
                 } else {

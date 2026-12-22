@@ -1,12 +1,19 @@
 //! Internetradio im Hauptprogramm (Y1): ein [`Radio`] für alle Player, die Anzeige des
 //! laufenden ICY-Titels (Hauptfenster, Infobox, Infobereich, MPRIS) und „Adresse öffnen …“.
+//!
+//! Stream-Aufnahme (Y3): Einstellungen → [`RecordOptions`], Starten/Beenden für den hörbaren
+//! Sender, Zustand für Skin (`acPlayerRadioCapture`) und Infobereich.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use jam_audio::Player;
 use jam_core::TrackInfo;
-use jam_net::{Client, Radio, RadioSettings, StreamStatus};
-use jam_skin_engine::TrackData;
+use jam_net::{
+    Client, Radio, RadioSettings, RecordFormat, RecordOptions, RecordStatus, StreamStatus,
+};
+use jam_session::settings::{ConvertSettings, RecordSettings};
+use jam_skin_engine::{RadioCapture, TrackData};
 
 static RADIO: OnceLock<Arc<Radio>> = OnceLock::new();
 
@@ -64,9 +71,188 @@ pub fn tooltip_line(st: &StreamStatus) -> String {
     )
 }
 
+/// Musikordner: `XDG_MUSIC_DIR` (Umgebung oder `user-dirs.dirs`), sonst `~/Music`.
+pub fn music_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+    let expand = |v: &str| -> PathBuf {
+        let v = v.trim().trim_matches('"');
+        match v.strip_prefix("$HOME") {
+            Some(rest) => home.join(rest.trim_start_matches('/')),
+            None => PathBuf::from(v),
+        }
+    };
+    if let Some(v) = std::env::var_os("XDG_MUSIC_DIR").filter(|v| !v.is_empty()) {
+        return expand(&v.to_string_lossy());
+    }
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from);
+    if let Ok(text) = std::fs::read_to_string(config.join("user-dirs.dirs")) {
+        for line in text.lines() {
+            if let Some(v) = line.trim().strip_prefix("XDG_MUSIC_DIR=") {
+                let p = expand(v);
+                if p.is_absolute() && p != home {
+                    return p;
+                }
+            }
+        }
+    }
+    home.join("Music")
+}
+
+/// Zielordner der Aufnahme (leer: „Radioaufnahmen“ im Musikordner).
+pub fn record_folder(r: &RecordSettings) -> PathBuf {
+    let f = r.folder.trim();
+    if f.is_empty() {
+        music_dir().join("Radioaufnahmen")
+    } else {
+        PathBuf::from(f)
+    }
+}
+
+/// Aufnahme-Einstellungen für `jam-net`; neu kodiert wird mit den Stufen des Konverters.
+pub fn record_options(
+    r: &RecordSettings,
+    conv: &ConvertSettings,
+    station: Option<String>,
+) -> RecordOptions {
+    let mut o = RecordOptions::new(record_folder(r));
+    o.template = r.template.clone();
+    o.split = r.split;
+    o.discard_first = r.discard_first;
+    o.station = station;
+    o.unknown = crate::i18n::tr("conv.unknown").to_owned();
+    if r.format != "original" {
+        let c = ConvertSettings {
+            format: r.format.clone(),
+            ..conv.clone()
+        };
+        o.format = RecordFormat::Convert(crate::convwin::format_of(&c));
+        o.encoders = jam_convert::Encoders::detect();
+    }
+    o
+}
+
+/// Alle laufenden Aufnahmen abschließen (Beenden von JamPlayer).
+pub fn finish_recordings() {
+    if let Some(r) = RADIO.get() {
+        r.stop_all_recordings();
+    }
+}
+
+/// Aufnahme des Stroms zu `info` (nur Radio).
+pub fn recording_of(info: &TrackInfo) -> Option<RecordStatus> {
+    if !jam_audio::is_stream_url(&info.path) {
+        return None;
+    }
+    RADIO.get()?.recording(info.tag)
+}
+
+/// Aufnahme für `info` starten bzw. beenden; `Ok(true)` = läuft jetzt.
+pub fn toggle_recording(info: &TrackInfo, opts: RecordOptions) -> Result<bool, String> {
+    let r = RADIO.get().ok_or("kein Radio")?;
+    if r.is_recording(info.tag) {
+        r.stop_recording(info.tag);
+        return Ok(false);
+    }
+    if let RecordFormat::Convert(f) = opts.format {
+        if !opts.encoders.available(f) {
+            return Err(crate::i18n::trf(
+                "rec.encoder_missing",
+                &[
+                    ("program", f.program().unwrap_or("")),
+                    ("package", f.package().unwrap_or("")),
+                ],
+            ));
+        }
+    }
+    r.start_recording(info.tag, opts)?;
+    Ok(true)
+}
+
+/// Zustand für den Skin (`acPlayerRadioCapture`): bei einem Radiostrom immer verfügbar.
+pub fn capture_of(info: &TrackInfo) -> Option<RadioCapture> {
+    status_of(info)?;
+    let rec = recording_of(info).unwrap_or_default();
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    Some(RadioCapture {
+        active: rec.active,
+        secs: rec.elapsed.as_secs(),
+        file_name: rec
+            .file
+            .as_deref()
+            .or(rec.finished.last().map(PathBuf::as_path))
+            .map(name)
+            .unwrap_or_default(),
+        file_size: rec.file_bytes,
+    })
+}
+
+/// Datei der Aufnahme (laufend, sonst zuletzt fertig) – für „Ordner öffnen“.
+pub fn recording_file(info: &TrackInfo) -> Option<PathBuf> {
+    let rec = recording_of(info)?;
+    rec.file.or_else(|| rec.finished.last().cloned())
+}
+
+/// Dauer als „0:01:23“.
+fn hms(secs: u64) -> String {
+    format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+/// Zeile für den Tooltip im Infobereich, solange eine Aufnahme läuft.
+pub fn record_tooltip_line(st: &RecordStatus) -> Option<String> {
+    st.active.then(|| {
+        crate::i18n::trf(
+            "rec.tooltip",
+            &[
+                ("time", &hms(st.elapsed.as_secs())),
+                ("size", &jam_skin_engine::format_size(st.bytes)),
+            ],
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_options_and_tooltip() {
+        let mut r = RecordSettings {
+            folder: "/ziel".into(),
+            split: false,
+            ..RecordSettings::default()
+        };
+        let o = record_options(&r, &ConvertSettings::default(), Some("S".into()));
+        assert_eq!(o.folder, PathBuf::from("/ziel"));
+        assert!(!o.split);
+        assert_eq!(o.format, RecordFormat::Raw);
+        assert_eq!(o.template, "%Station%/%Artist% - %Title%");
+        r.format = "vorbis".into();
+        let c = ConvertSettings {
+            vorbis_quality: 3,
+            ..ConvertSettings::default()
+        };
+        assert_eq!(
+            record_options(&r, &c, None).format,
+            RecordFormat::Convert(jam_convert::Format::Vorbis { quality: 3 })
+        );
+        r.folder.clear();
+        assert!(record_folder(&r).ends_with("Radioaufnahmen"));
+        let st = RecordStatus {
+            active: true,
+            elapsed: std::time::Duration::from_secs(3723),
+            bytes: 2048,
+            ..RecordStatus::default()
+        };
+        let line = record_tooltip_line(&st).unwrap();
+        assert!(line.contains("1:02:03"), "{line}");
+        assert!(record_tooltip_line(&RecordStatus::default()).is_none());
+    }
 
     #[test]
     fn apply_prefers_stream_title() {
