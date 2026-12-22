@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use jam_render::Surface;
 use jam_skin_engine::visual::{bands, column_layout, level_height, Analyzer, Source, FFT_SIZE};
-use jam_skin_engine::{equalizer_curve, preamp_line, Form, RestState, VisualInput};
+use jam_skin_engine::{
+    equalizer_curve, flat_wave, preamp_line, wave_shape, Form, MouseButton, RestState, VisualInput,
+    VisualMode, VIS_HIGH,
+};
 use jam_skin_format::image::{
     write_aclimg32, Draw, DrawFlags, ImageFormat, Layout, Orientation, Pixels, SkinImage,
     StretchMode,
@@ -411,32 +414,147 @@ fn flipped_columns_in_color() {
 }
 
 /// `WaveformDisplay` und `VisualDisplay`: nur `Skin`, keine Warnung.
+/// Ruhebild (noch kein Bildschritt): `WaveformDisplay` und `VisualDisplay` zeigen nur `Skin`;
+/// die Visualisierung ist aus (V4).
 #[test]
-fn waveform_and_visual_show_skin_only() {
+fn waveform_and_visual_rest_image_skin_only() {
+    let (f, size) = wave_form();
+    assert!(f.warnings().is_empty(), "{:?}", f.warnings());
+    assert!(!f.has_spectrum());
+    assert_eq!(f.visual_mode(), VisualMode::Off);
+    let s = draw(&f, size);
+    assert!((0..100).all(|x| (0..70).all(|y| at(&s, x, y) == GRAY)));
+}
+
+/// `WaveformDisplay` 100×50 (rot) und `VisualDisplay` 100×20 darunter, Hintergrund grau.
+fn wave_form() -> (Form, (u32, u32)) {
     let w = control(
         "WaveformDisplay",
         "W",
-        (0, 0, 40, 10),
-        vec![prop("Skin", "Bg"), color("ColorContent", 0xFFFF_0000)],
+        (0, 0, 100, 50),
+        vec![
+            prop("Skin", "Bg"),
+            color("ColorContent", 0xFFFF_0000),
+            color("ColorBackground", 0),
+        ],
         None,
     );
     let v = control(
         "VisualDisplay",
         "V",
-        (0, 10, 40, 10),
+        (0, 50, 100, 20),
         vec![prop("Skin", "Bg")],
         None,
     );
-    let mut f = load(
+    let size = (100, 70);
+    let f = load(
         vec![w, v],
-        vec![frames("Bg", 40, 10, 1, |_, _, _| GRAY)],
-        (40, 20),
+        vec![frames("Bg", 100, 70, 1, |_, _, _| GRAY)],
+        size,
     );
-    assert!(f.warnings().is_empty(), "{:?}", f.warnings());
-    assert!(!f.has_spectrum());
-    assert!(!step(&mut f, Some(&sine(1000.0, 0.5, 0, FFT_SIZE)), false));
-    let s = draw(&f, (40, 20));
-    assert!((0..40).all(|x| (0..20).all(|y| at(&s, x, y) == GRAY)));
+    (f, size)
+}
+
+/// Testfall 9 (`skin-visual.md` §9, V4): Sinus 1 kHz Vollaussteuerung → Ausschlag bis Zeile 1
+/// bzw. 48; Stille → nur Mittellinie (Zeile 25); gestoppt → leer.
+#[test]
+fn waveform_test_case_9() {
+    let (mut f, size) = wave_form();
+    assert!(f.has_visual(), "Wellenform braucht Daten der Ausgabe");
+    let wi = idx(&f, "W");
+    assert!(step(&mut f, Some(&sine(1000.0, 1.0, 0, FFT_SIZE)), false));
+    let shape = f.wave_frame(wi).expect("Wellenform").clone();
+    assert_eq!(shape.len(), 100);
+    assert_eq!(shape.iter().map(|c| c.0).min(), Some(1));
+    assert_eq!(shape.iter().map(|c| c.1).max(), Some(48));
+    assert!(f.visual_active());
+    let s = draw(&f, size);
+    let x = shape.iter().position(|c| c.0 == 1).unwrap() as i32;
+    assert_eq!(at(&s, x, 1), RED);
+    assert_eq!(at(&s, x, 0), GRAY);
+    // Stille: nur die Mittellinie
+    assert!(step(&mut f, Some(&vec![[0.0; 2]; FFT_SIZE]), false));
+    assert!(f.wave_frame(wi).unwrap().iter().all(|&c| c == (25, 25)));
+    assert!(!f.visual_active());
+    let s = draw(&f, size);
+    assert!((0..100).all(|x| at(&s, x, 25) == RED && at(&s, x, 24) == GRAY));
+    // Pause (keine neuen Daten): ebenso
+    step(&mut f, None, false);
+    assert!(f.wave_frame(wi).unwrap().iter().all(|&c| c == (25, 25)));
+    // gestoppt: leer
+    assert!(step(&mut f, None, true));
+    assert!(f.wave_frame(wi).is_none());
+    let s = draw(&f, size);
+    assert!((0..100).all(|x| (0..50).all(|y| at(&s, x, y) == GRAY)));
+}
+
+/// Wellenform-Regel direkt: linker/rechter Kanal, Spaltenzahl, Höhe 1.
+#[test]
+fn wave_shape_channels() {
+    let frames: Vec<[f32; 2]> = (0..FFT_SIZE).map(|_| [1.0, -1.0]).collect();
+    // nur links +1 → Zeile ⌈4,5 − 4⌉ = 1, rechts −1 → ⌊8,5⌋ = 8 (zur Mitte gerundet)
+    assert!(wave_shape(&frames, Source::Left, 10, 10)
+        .iter()
+        .all(|&c| c == (1, 1)));
+    assert!(wave_shape(&frames, Source::Right, 10, 10)
+        .iter()
+        .all(|&c| c == (8, 8)));
+    assert!(wave_shape(&frames, Source::Common, 10, 10)
+        .iter()
+        .all(|&c| c == (5, 5)));
+    assert_eq!(flat_wave(3, 1), vec![(0, 0); 3]);
+    assert_eq!(wave_shape(&[], Source::Common, 4, 50), vec![(25, 25); 4]);
+}
+
+/// Eingebaute Visualisierung (V4): Klick schaltet aus → Spektrum → Oszilloskop → aus.
+#[test]
+fn visual_display_cycles_modes() {
+    let (mut f, size) = wave_form();
+    let vi = idx(&f, "V");
+    let tone = sine(1000.0, 0.5, 0, FFT_SIZE);
+    let click = |f: &mut Form| {
+        let r = f.pointer_down(50, 60, MouseButton::Left);
+        f.pointer_up(50, 60, MouseButton::Left);
+        r.visual_mode
+    };
+    assert_eq!(click(&mut f), Some(VisualMode::Spectrum));
+    assert_eq!(f.visual_mode(), VisualMode::Spectrum);
+    // Spektrum: schwarze Fläche, Säulen im Farbverlauf von unten
+    step(&mut f, Some(&tone), false);
+    let h = f.visual_display_heights(vi).expect("Spektrum");
+    assert_eq!(h.len(), 25);
+    assert!(h.iter().any(|&v| v > 0), "{h:?}");
+    let s = draw(&f, size);
+    assert_eq!(at(&s, 0, 50), px(0, 0, 0));
+    let c = h.iter().position(|&v| v > 2).unwrap() as i32;
+    let bottom = at(&s, 4 * c + 1, 69);
+    assert_ne!(bottom, px(0, 0, 0));
+    assert_ne!(bottom, GRAY);
+    // gestoppt: sofort leer
+    step(&mut f, None, true);
+    assert!(f
+        .visual_display_heights(vi)
+        .unwrap()
+        .iter()
+        .all(|&v| v == 0));
+    // Oszilloskop
+    assert_eq!(click(&mut f), Some(VisualMode::Scope));
+    step(&mut f, Some(&tone), false);
+    let shape = f.wave_frame(vi).expect("Oszilloskop").clone();
+    assert_eq!(shape.len(), 100);
+    assert!(shape.iter().any(|&(a, b)| b > a));
+    let s = draw(&f, size);
+    let x = shape.iter().position(|&(a, b)| b > a).unwrap() as i32;
+    assert_eq!(at(&s, x, 50 + shape[x as usize].0), {
+        let c = VIS_HIGH;
+        px((c >> 16) as u8, (c >> 8) as u8, c as u8)
+    });
+    // aus: wieder nur `Skin` unten
+    assert_eq!(click(&mut f), Some(VisualMode::Off));
+    step(&mut f, Some(&tone), false);
+    let s = draw(&f, size);
+    assert!((0..100).all(|x| (50..70).all(|y| at(&s, x, y) == GRAY)));
+    assert!(f.wave_frame(vi).is_none());
 }
 
 /// Equalizer-Werte: Reglerposition p = (v + 15) / 30.

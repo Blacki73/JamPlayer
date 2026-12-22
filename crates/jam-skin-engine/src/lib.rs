@@ -45,10 +45,13 @@ pub use form::{
     ML_COLUMNS, SEARCH_HINT,
 };
 pub use form::{equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL};
+pub use form::{
+    flat_wave, wave_shape, QuickSearch, VisualMode, WaveShape, VIS_BACKGROUND, VIS_HIGH, VIS_LOW,
+};
 pub use form::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use form::{
-    playlist_groups, playlist_text_offset, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi,
-    FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
+    playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
+    PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
 pub use playback::{
     format_size, EqualizerValues, PlayStatus, PlaybackState, PlaylistData, StateFile, TrackData,

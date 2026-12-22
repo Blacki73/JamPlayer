@@ -198,6 +198,43 @@ impl Form {
         })
     }
 
+    /// Schnellsuche (§3.8): den ersten angezeigten Treffer auswählen, fokussieren und
+    /// sichtbar machen; ohne Treffer nach oben.
+    pub(in crate::form) fn playlist_search_select(&mut self, i: usize) -> bool {
+        let Some(view) = self.pl_view(i) else {
+            return false;
+        };
+        let before = self.playlist_ui(i);
+        let mut ui = before.clone();
+        let first = view
+            .rows
+            .iter()
+            .map(|r| r.0)
+            .find(|r| matches!(r, PlRowKind::Item(_)));
+        match first {
+            Some(row) => {
+                select_only(&mut ui, row, &view.groups);
+                ensure_visible(&mut ui, row, &view);
+            }
+            None => ui.scroll = 0,
+        }
+        self.store_ui(i, ui, &before)
+    }
+
+    /// Nach dem Leeren der Schnellsuche: Auswahl und Fokus bleiben, die Fokuszeile wird
+    /// sichtbar gemacht (§3.8).
+    pub(in crate::form) fn playlist_reveal_focus(&mut self, i: usize) -> bool {
+        let Some(view) = self.pl_view(i) else {
+            return false;
+        };
+        let before = self.playlist_ui(i);
+        let mut ui = before.clone();
+        if let Some(row) = ui.focus {
+            ensure_visible(&mut ui, row, &view);
+        }
+        self.store_ui(i, ui, &before)
+    }
+
     fn store_ui(&mut self, i: usize, ui: PlaylistUi, before: &PlaylistUi) -> bool {
         let changed = ui != *before;
         self.playlist_ui.insert(i, ui);

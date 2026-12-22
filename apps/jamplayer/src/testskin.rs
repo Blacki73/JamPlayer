@@ -427,6 +427,77 @@ pub const PL_BACKGROUND: [u8; 4] = px(16, 32, 48);
 
 /// Wie [`skin`], mit Playlist und Bildlaufleiste im eingebetteten Formular (U2).
 pub fn skin_with_playlist() -> Skin {
+    playlist_variant(PL_HEIGHT, Vec::new())
+}
+
+/// V4: Höhe der Playlist in [`skin_with_search`].
+pub const SEARCH_PL_HEIGHT: i32 = 150;
+/// V4: Suchfeld `QS` (`SearchEdit`, Tahoma −9 weiß) im Playlist-Formular.
+pub const SEARCH_EDIT: (i32, i32, i32, i32) = (0, 152, 105, 16);
+/// V4: `WaveformDisplay` „Wave“ (Inhalt [`WAVE_COLOR`], ohne `Skin`).
+pub const WAVE: (i32, i32, i32, i32) = (0, 170, 60, 28);
+/// V4: Farbe der Wellenform.
+pub const WAVE_COLOR: [u8; 4] = px(0, 255, 0);
+/// V4: `VisualDisplay` „Vis“ (`Skin` [`VIS_SKIN`]).
+pub const VIS: (i32, i32, i32, i32) = (62, 170, 46, 28);
+/// V4: Farbe des `Skin` der `VisualDisplay`.
+pub const VIS_SKIN: [u8; 4] = px(90, 90, 90);
+
+/// V4: wie [`skin_with_playlist`], die Playlist nur [`SEARCH_PL_HEIGHT`] hoch; darunter
+/// Suchfeld [`SEARCH_EDIT`], Wellenform [`WAVE`] und Visualisierung [`VIS`].
+pub fn skin_with_search() -> Skin {
+    let argb = |c: [u8; 4]| {
+        (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
+            .to_string()
+    };
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let font = nested(
+        "Font",
+        vec![
+            prop("Name", "Tahoma"),
+            prop("Height", "-9"),
+            prop("Color", "-1"),
+        ],
+    );
+    let extra = vec![
+        control_at("SearchEdit", "QS", SEARCH_EDIT, vec![font], None),
+        control_at(
+            "WaveformDisplay",
+            "Wave",
+            WAVE,
+            vec![
+                nested("ColorContent", vec![prop("Value", &argb(WAVE_COLOR))]),
+                nested("ColorBackground", vec![prop("Value", "0")]),
+            ],
+            None,
+        ),
+        control_at(
+            "VisualDisplay",
+            "Vis",
+            VIS,
+            vec![prop("Skin", "VisBg")],
+            None,
+        ),
+    ];
+    let mut s = playlist_variant(SEARCH_PL_HEIGHT, extra);
+    s.resources
+        .push(image("VisBg", VIS.2 as u32, VIS.3 as u32, 1, |_, _, _| {
+            VIS_SKIN
+        }));
+    s
+}
+
+/// [`skin_with_search`] als ACS5-Datei.
+pub fn acs5_search() -> Vec<u8> {
+    write_acs5(&skin_with_search(), &[7u8; 16]).unwrap().data
+}
+
+/// Playlist der Höhe `list_h` mit Leiste und weiteren Steuerelementen `extra`.
+fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
     let mut s = skin_variant(None, None);
     let argb = |c: [u8; 4]| {
         (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
@@ -456,7 +527,7 @@ pub fn skin_with_playlist() -> Skin {
             .attr("name", "PlaceInfo")
             .attr("anchors", "1,1,0,0")
             .attr("margins", format!("{x},0,0,0"))
-            .attr("Size", format!("{w},{PL_HEIGHT}"))
+            .attr("Size", format!("{w},{list_h}"))
     };
     let mut res = Element::new("property").attr("name", "Resources");
     res.children = vec![
@@ -511,8 +582,9 @@ pub fn skin_with_playlist() -> Skin {
         "PL",
         vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
     );
-    pl.children
-        .push(Element::new("controls").child(list).child(bar));
+    let mut controls = Element::new("controls").child(list).child(bar);
+    controls.children.extend(extra);
+    pl.children.push(controls);
     let playlist = layout(vec![pl]);
     for r in &mut s.resources {
         match (r.kind, r.name.as_str()) {

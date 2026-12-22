@@ -1,6 +1,5 @@
 //! Visualisierung im Skin (`skin-visual.md`, U4): `SpectrumDisplay` (§1–§6) und
-//! `EqualizerDisplay` (§8). `WaveformDisplay` und `VisualDisplay` zeigen nur `Skin`
-//! (noch keine Spec).
+//! `EqualizerDisplay` (§8). `WaveformDisplay` (§9) und `VisualDisplay`: `wave.rs` (V4).
 //!
 //! Pegel (`Gauge` an `prvVisual.LevelL`/`LevelR`, V3, Vorschlag JamPlayer, Rückfrage 205):
 //! Spitzenwert je Kanal der letzten 1/25 s der Ausgabe, 0…1 (1 = Vollaussteuerung); steigt
@@ -117,12 +116,13 @@ impl Form {
 
     /// Braucht das Formular Daten der Ausgabe (Spektrum oder Pegel)?
     pub fn has_visual(&self) -> bool {
-        self.has_spectrum() || self.has_level_gauge()
+        self.has_spectrum() || self.has_level_gauge() || self.has_wave()
     }
 
     /// Zeigt eine Spektrum- oder Pegelanzeige noch etwas (Takt im Stillstand)?
     pub fn visual_active(&self) -> bool {
         self.spectrum_active()
+            || self.wave_active()
             || self.visual.levels.iter().any(|&l| l > 0.0)
             || self
                 .docked
@@ -211,6 +211,7 @@ impl Form {
             changed |= d.form.visual_step(input);
         }
         changed |= self.level_step(input);
+        changed |= self.wave_step(input);
         let nodes = self.spectrum_nodes();
         if nodes.is_empty() {
             return changed;

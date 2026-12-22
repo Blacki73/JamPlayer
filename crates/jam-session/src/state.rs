@@ -234,6 +234,10 @@ pub struct WindowLayout {
     pub tray_pinned: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tray_on_top: bool,
+    /// Darstellung der eingebauten Visualisierung (`VisualDisplay`, V4): `spectrum` oder
+    /// `scope`; fehlt = aus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visualization: Option<String>,
 }
 
 impl WindowLayout {

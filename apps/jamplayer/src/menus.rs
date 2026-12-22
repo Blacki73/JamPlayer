@@ -511,7 +511,10 @@ impl FormWindow {
             }
         };
         let eq_open = self.equalizer_open();
+        let visual = self.form.visual_mode();
         self.form = new.form;
+        self.form.set_visual_mode(visual);
+        self.search = crate::textedit::TextEdit::default();
         self.eq = new.eq;
         let mut forms = new.forms;
         forms.take_over(std::mem::replace(&mut self.forms, forms_placeholder()));

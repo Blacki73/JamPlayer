@@ -248,7 +248,11 @@ fn window_layout_roundtrip() {
         quick_info_off: true,
         tray_pinned: true,
         tray_on_top: false,
+        // V4: eingebaute Visualisierung
+        visualization: Some("scope".into()),
     };
-    let back = SessionState::from_json(&st.to_json()).unwrap();
+    let json = st.to_json();
+    assert!(json.contains("visualization") && json.contains("scope"));
+    let back = SessionState::from_json(&json).unwrap();
     assert_eq!(back.windows, st.windows);
 }

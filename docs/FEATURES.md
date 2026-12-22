@@ -31,7 +31,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 |---|---|---|
 | Mehrere Playlists (anlegen, umbenennen, duplizieren, verschieben), Sperren, Sortieren (natürlich), Mischen, Duplikate/fehlende entfernen | 3 | ☑ (Modell) |
 | Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ◐ (Vorgabevorlagen 2-zeilig, Gruppen nach Ordner, Zuklappen; eigene Vorlagen fehlen) |
-| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2, Kontextmenü 0.3-U3; Schnellsuche, Registerkarten fehlen) |
+| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2, Kontextmenü 0.3-U3, Schnellsuche 0.4-V4; Registerkarten fehlen) |
 | Suche (in einer und über alle Playlists) | 3 | ☑ |
 | Warteschlange (mit „nach Warteschlange anhalten“), Lesezeichen, „nach diesem Titel anhalten“ | 3 | ☑ |
 | Wiedergabemodi: Wiederholen (aus/Titel/Playlist), Zufall in Runden, Zurück über Verlauf | 3 | ☑ |
@@ -53,7 +53,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | ACS3/ACS4-Skins laden (inkl. Umwandlung in ACS5) | 4 | ◐ (ACS2/ACS3/ACS4 lesbar, Bilder nach ACLIMG32 umwandelbar, Schreiben als ACS5; Engine fehlt) |
 | Skin-Engine: alle Elementklassen, Provider, Bindings, Skripte | 5 | ☐ |
 | Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
-| Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; Wellenform und Vollbild-Visualisierungen fehlen) |
+| Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; 0.4-V4: `WaveformDisplay`, eingebaute Visualisierung in `VisualDisplay` (Spektrum, Oszilloskop); Vollbild-Visualisierungen fehlen) |
 | Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo seit 0.4-V2; weitere Befehle, Bildlauf langer Menüs fehlen) |
 | Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; 0.4-V1: Symbol im Infobereich mit Menü, Zeigen/Verstecken, Mausrad-Lautstärke, Schließen in den Infobereich; 0.4-V3: Infobox, Schnellinfo und Tray-Steuerung aus den Formularen des Skins, Pegelanzeigen; Transformer, Mini-Player offen) |
 | Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3; globale Kürzel seit 0.4-V1 über das XDG-Portal `GlobalShortcuts`, Tasten legt der Desktop fest) |

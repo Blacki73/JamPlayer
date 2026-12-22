@@ -1970,3 +1970,143 @@ fn infobox_and_quick_info() {
     assert_eq!(st.windows.infobox.map(|g| (g.x, g.y)), Some((x, y)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// V4 (`skin-list-controls.md` §3.8, `skin-visual.md` §9): Klick ins Suchfeld und Tippen
+/// („riv“) filtert die Playlist auf „Quiet River“ und „Night Drive“ (Zeilen darunter leer),
+/// Escape zeigt wieder alle; die Wellenform zeigt beim Testton einen Ausschlag.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn quick_search_and_waveform() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-v4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("suche.acs5");
+    std::fs::write(&skin, testskin::acs5_search()).unwrap();
+    let titles = [
+        "Morning Light",
+        "Quiet River",
+        "Night Drive",
+        "Open Road",
+        "Last Call",
+    ];
+    let files: Vec<_> = titles
+        .iter()
+        .enumerate()
+        .map(|(n, title)| {
+            let p = dir.join(format!("lieder/{}.wav", n + 1));
+            tone_wav(&p, 30, 1000.0, 0.8);
+            let info = jam_tags::fileinfo::read(&p).unwrap();
+            let fields = jam_tags::fileinfo::TagFields {
+                title: (*title).to_owned(),
+                ..info.tags
+            };
+            jam_tags::fileinfo::write_tags(&p, info.stamp, &fields).unwrap();
+            p
+        })
+        .collect();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(dir.join("sitzung.json"))
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let t = Instant::now();
+    let win = loop {
+        if let Some(w) = find_titled(&conn, root, "JamPlayer") {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(t.elapsed() < TIMEOUT, "kein Fenster\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Wellenform (Fenster: Playlist-Formular ab y 50): grüne Linie über viele Zeilen
+    let (x, y, w, h) = testskin::WAVE;
+    let green = {
+        let c = testskin::WAVE_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    let t = Instant::now();
+    loop {
+        let shot = win_shot(&conn, win, (x, 50 + y, w, h));
+        let rows = (0..h as usize)
+            .filter(|&r| (0..w as usize).any(|c| shot.get(r * w as usize + c) == Some(&green)))
+            .count();
+        if rows >= 10 {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "keine Wellenform ({rows} Zeilen)\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // weiße Schrift in den Zeilen der Einträge 3…5 (y 139…200) bzw. 1…2 (y 75…139)
+    let white = |r: (i32, i32, i32, i32)| {
+        win_shot(&conn, win, r)
+            .iter()
+            .any(|p| p.iter().all(|&c| c > 200))
+    };
+    let lower = (0, 139, 105, 61);
+    let upper = (0, 75, 105, 64);
+    let wait = |want: bool, what: &str| {
+        let t = Instant::now();
+        while white(lower) != want {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait(true, "Einträge 3–5 nicht gezeichnet");
+    // Tastatur an das Fenster
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    let (sx, sy, _, sh) = testskin::SEARCH_EDIT;
+    let (cx, cy) = (wx + (sx + 20) as i16, wy + (50 + sy + sh / 2) as i16);
+    fake(&conn, root, "move", cx, cy);
+    fake(&conn, root, "down", cx, cy);
+    fake(&conn, root, "up", cx, cy);
+    std::thread::sleep(Duration::from_millis(200));
+    for k in [0x72, 0x69, 0x76] {
+        tap(&conn, root, k);
+    }
+    wait(false, "Tippen filtert nicht");
+    assert!(white(upper), "Treffer fehlen");
+    // Escape: wieder alle
+    tap(&conn, root, 0xff1b);
+    wait(true, "Escape stellt nicht wieder her");
+    // Beenden über `Exit`
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "{status:?}\n{err}");
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
