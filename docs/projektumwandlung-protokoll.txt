@@ -4232,3 +4232,7 @@ Tests (neu/erweitert): i18n every_key_in_both_languages (cli.*/line.* vorhanden 
 Pakete: dist/jamplayer_0.4.0-1_amd64.deb, dist/JamPlayer-0.4.0-x86_64.AppImage.
 Nicht nach main zusammengeführt, kein Tag (macht der Koordinator nach Freigabe).
 Rückfragen: 218.
+
+2026-12-22 Spec-Team: V7 zusammengeführt (e46b754), Antwort 218; make ci grün (677 Tests).
+  Platte war voll: mit Zustimmung des Projektinhabers Build-Caches (target/) und alte Pakete
+  0.0.1/0.2.0 gelöscht. Hinweis: ~1800 Zombie-Prozesse im Container (PID-Limit 2048), Neustart empfohlen.
