@@ -4865,3 +4865,7 @@ Tests (neu): jam-net dns names_queries_and_answers, reverse_over_udp; radiobrows
   Doppelklick spielt den Attrappen-Sender, ICY-Titel angezeigt, Abruf gemeldet, Logo im
   Speicher).
 Rückfragen: 299–305.
+
+2026-12-22 Spec-Team: Y3b zusammengeführt (a7f08db), Antworten 299–305; make ci grün (908 Tests).
+  Nutzungsbedingungen radio-browser.info geprüft: Senderdaten laut Betreiber gemeinfrei, Nutzung in
+  freier und unfreier Software erlaubt; Pflichten nur User-Agent und Klickmeldung (siehe rueckfragen.md).

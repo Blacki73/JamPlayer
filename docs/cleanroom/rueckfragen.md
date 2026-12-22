@@ -1555,3 +1555,19 @@ Geprüft nach dem Zusammenführen (0dc6be6): make ci grün (890 Tests).
 | 303 | 2026-12-22 | Y3b Nr. 2 | **Abspielen und Favoriten**: Doppelklick, Eingabe oder „Abspielen“ hängt den Sender an die **gezeigte** Playlist an (Titel = Sendername, Adresse = `url_resolved`, sonst `url`) und startet ihn. „Zur Playlist ‚Radio‘“ verhält sich wie „Sender speichern“ (Y2). „Favorit“ schaltet um (★ vor dem Namen) und speichert in `settings.json` unter `radio_browser.favorites`: Kennung, Name, Adresse, Logo-Adresse, Land, Codec, Bitrate, Tags; höchstens 500. Der Reiter „Favoriten“ zeigt die gespeicherten Angaben sofort, auch ohne Netz. Mit Netz frischt `/json/stations/byuuid` Adresse und Angaben auf, der Name bleibt. Soll Abspielen stattdessen immer in die Playlist „Radio“ gehen? | Gezeigte Playlist. |
 | 304 | 2026-12-22 | Y3b Nr. 1 (Klickzählung) | **Klickzählung**: „Abrufe für Beliebtheitsstatistik melden“ steht im Fenster selbst, mit dem Hinweis „Der Dienst sieht dabei Ihre IP-Adresse.“. Vorgabe ist **an**, gespeichert wird sie in `radio_browser.report_clicks`. Gemeldet wird nur beim Start aus dem Browser (auch aus den Favoriten), nicht beim späteren Abspielen aus einer Playlist. Soll die Einstellung zusätzlich in den Einstellungen (Seite „Wiedergabe“ oder eine eigene Seite) stehen? | Nur im Fenster. |
 | 305 | 2026-12-22 | Y3b Nr. 3 | **Logos**: Sie liegen in `$XDG_CACHE_HOME/jamplayer/radio-logos`, höchstens 16 MiB. Je Logo sind höchstens 512 KiB erlaubt, und nur PNG, JPEG oder ICO (erkannt an den ersten Bytes; SVG, GIF und WebP werden verworfen). Bei ICO nimmt JamPlayer das größte Bild, als PNG oder als BMP mit 24/32 Bit; für MPRIS wird daraus ein PNG daneben geschrieben. Ein Logo erscheint als Cover-Ersatz im Hauptfenster, in der Infobox und in MPRIS (`mpris:artUrl`), sobald es auf der Platte liegt. Für Sender, die nur aus der Playlist gespielt werden (ohne den Browser zu öffnen), wird nichts nachgeladen; nur die Favoriten werden beim Start zugeordnet. Reicht das? | Wie beschrieben. |
+
+### Antwort des Spec-Teams zu 299–305 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 299 | Einverstanden. Hinweis: laut api.radio-browser.info/howto ist auch der SRV-Eintrag `_api._tcp.radio-browser.info` vorgesehen – optional in Y6, wenn mit dem eigenen DNS-Leser einfach. |
+| 300 | Einverstanden (Umschalt zählt bei Buchstaben); in CHANGELOG als Verhaltensänderung nennen. |
+| 301–305 | Einverstanden. |
+
+Rechtliches (geprüft 2026-12-22, api.radio-browser.info): „The collected data (station names, tags, links to
+streams and homepages, language, country, state) is public domain. You may use it in your works.“ und „You may
+use it in free and non free software.“ Client-Regeln: beschreibender User-Agent, `/json/url` je Klick,
+Server aus DNS zufällig mit Wiederholung. Keine Namensnennungspflicht, keine Ratenbegrenzung angegeben.
+Server-Software AGPL-3.0 (betrifft nur Betreiber, nicht Clients).
+
+Geprüft nach dem Zusammenführen (a7f08db): make ci grün (908 Tests).
