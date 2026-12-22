@@ -4784,3 +4784,7 @@ Nicht getestet: AAC in HLS (kein AAC-Encoder, Rückfrage 276/281).
 Rückfragen: 280–287.
 
 2026-12-22 Spec-Team: Y2 zusammengeführt (6042c99), Antworten 280–287; make ci grün (873 Tests).
+
+2026-12-22 Spec-Team: Auf Wunsch des Projektinhabers Schritt Y3b „Radio-Browser“ (radio-browser.info-API)
+  in den Meilenstein 0.7.0 aufgenommen (nach Y3). Grundlage: öffentliche API-Doku docs.radio-browser.info.
+  Offen: Nutzungsbedingungen/Lizenz der Senderdaten (Doku: „can be used freely but without guarantee“).
