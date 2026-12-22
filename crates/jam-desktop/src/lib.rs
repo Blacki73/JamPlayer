@@ -15,6 +15,7 @@
 
 pub mod chooser;
 pub mod clipboard;
+pub mod power;
 pub mod shortcuts;
 pub mod tray;
 

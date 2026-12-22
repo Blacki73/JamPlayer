@@ -12,6 +12,18 @@
   Import über das Menü oder Ablegen auf der Registerleiste, fehlende Dateien bleiben als
   Einträge mit den Angaben aus der Playlist-Datei.
 
+- **Schlaftimer (X3):** Wiedergabe nach N Minuten, zu einer Uhrzeit, am Ende des Titels oder
+  der Playlist anhalten (wahlweise 5–60 s ausklingen lassen), JamPlayer beenden oder den
+  Rechner über logind in den Ruhezustand schicken bzw. herunterfahren (30 s Meldung mit
+  Abbrechen). Menü „Schlaftimer …“; Restzeit im Tooltip des Symbols im Infobereich.
+- **Wecker (X3):** Wiedergabe einer Playlist oder Datei zu einer Uhrzeit an gewählten
+  Wochentagen starten, Lautstärke steigt langsam an (nur solange JamPlayer läuft). Wecker und
+  Timer-Einstellungen werden gespeichert; ein laufender Timer nicht.
+- **Nicht verfügbare Einträge (X3):** Einträge, deren Datei fehlt, zeigen den Dateinamen und
+  „< nicht gefunden >“ gedämpft und ohne Dauer; beim Abspielen werden sie übersprungen.
+- **Meldungsfenster (X3):** die Nachfrage vor dem Löschen einer Playlist erscheint jetzt in
+  einem kleinen Fenster im Stil der Einstellungen.
+
 ### Geändert
 
 - M3U-Export schreibt `#EXTINF:Sekunden,Interpret - Titel`; beim Import wird dieser Text an

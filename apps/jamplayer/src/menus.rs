@@ -217,6 +217,14 @@ impl FormWindow {
             MenuItem::new("open.files", tr("menu.open.files")),
             MenuItem::new("open.folder", tr("menu.open.folder")),
             MenuItem::separator(),
+            // X3: Dialog „Schlaftimer und Wecker“ (Haken = läuft bzw. eingeschaltet; Symbol
+            // „Scheduler“ 2, `ui-menus.md`)
+            MenuItem::new("sched.sleep", tr("menu.sleep"))
+                .glyph(2)
+                .mark(Mark::Check, self.sched.sleep.is_some()),
+            MenuItem::new("sched.alarm", tr("menu.alarm"))
+                .mark(Mark::Check, self.settings.alarm.enabled),
+            MenuItem::separator(),
             MenuItem::submenu("skins", tr("menu.skins"), self.skins_items()).glyph(39),
             MenuItem::new("ontop", tr("menu.ontop")).mark(Mark::Check, self.on_top),
             // V1 (Rückfrage 193): wirkt nur, wenn ein Infobereich das Symbol angenommen hat
@@ -326,7 +334,6 @@ impl FormWindow {
         let items = self.menu_items(req);
         self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
         // Nachfrage eines Befehls daraus an derselben Stelle (X2)
-        self.plm.last_menu = Some((at, from));
     }
 
     /// Offene Menüs als Fensterliste.
@@ -395,6 +402,7 @@ impl FormWindow {
             "info" => return self.open_info(),
             "about" => show_message(tr("menu.about"), &about_text()),
             "settings" => return self.open_settings(),
+            "sched.sleep" | "sched.alarm" => r.redraw = self.sched_open(),
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);
@@ -658,6 +666,12 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some(p) = self.plm.rename.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.sched.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some((_, p)) = self.sched.msg.as_mut() {
             p.set_look(look);
         }
         self.update();

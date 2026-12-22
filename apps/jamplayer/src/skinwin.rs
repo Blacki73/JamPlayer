@@ -21,6 +21,8 @@ pub mod mlwin;
 pub mod plmanage;
 #[path = "qsearch.rs"]
 mod qsearch;
+#[path = "schedctl.rs"]
+pub mod schedctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
 #[path = "smartctl.rs"]
@@ -126,6 +128,16 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
     cache
         .entry(path.clone())
         .or_insert_with(|| {
+            // nicht verfügbar (X3, `skin-list-controls.md` §3.9): Datei fehlt
+            if !path.exists() {
+                return TrackData {
+                    path: path.clone(),
+                    title: entry.title.clone(),
+                    artist: entry.artist.clone(),
+                    missing: true,
+                    ..TrackData::default()
+                };
+            }
             let size = std::fs::metadata(&path).map_or(0, |m| m.len());
             match jam_audio::FileDecoder::open(&path, jam_core::TrackId(0)) {
                 Ok((_, info)) => TrackData::from_core(&info, size, 0),
@@ -222,6 +234,7 @@ pub fn playback_state(
         playlist_tab: list_id
             .and_then(|id| session.playlists.all().iter().position(|p| p.id == id))
             .unwrap_or(0),
+        missing_text: crate::i18n::tr("pl.missing").to_owned(),
         ..PlaybackState::default()
     }
 }
@@ -243,6 +256,8 @@ pub const ACTIONS: &[&str] = &[
     "acPlayerRepeat",
     "acMainExit",
     "acMainMinimize",
+    // Zeitplaner (X3): Dialog „Schlaftimer und Wecker“
+    "acOptionShutdown",
     // Equalizer (U5): Fenster öffnen/schließen, Ein/Aus
     "EqualizerFrame.Visible",
     "acMainDSPManager",
@@ -599,8 +614,10 @@ pub struct FormWindow {
     prefs: Option<crate::settingswin::SettingsPane>,
     /// Intelligente Playlists und ihr Dialog (W5)
     smart: smartctl::SmartState,
-    /// Playlists verwalten: Dialog „Umbenennen“, Nachfrage, Export/Import (X2)
+    /// Playlists verwalten: Dialog „Umbenennen“, Export/Import (X2)
     plm: plmanage::PlState,
+    /// Schlaftimer, Wecker, Meldungsfenster (X3)
+    sched: schedctl::SchedState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -661,6 +678,7 @@ impl FormWindow {
             prefs: None,
             smart: smartctl::SmartState::default(),
             plm: plmanage::PlState::default(),
+            sched: schedctl::SchedState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -953,18 +971,31 @@ impl FormWindow {
         // intelligente Playlists der Bibliothek nachführen (W5)
         self.smart_sync(false);
         let eq_open = self.equalizer_open();
+        // Zeitplaner (X3): `prvScheduler`
+        let scheduler = self.sched_view().map(|(t, d)| (t, d.as_millis() as u64));
         let Some(live) = self.live.as_mut() else {
             let mut st = PlaybackState {
                 open_forms: Vec::new(),
                 qfi: None,
                 ..self.state.clone()
             };
+            st.scheduler = scheduler;
             st.equalizer_window = eq_open;
             self.forms_apply(&mut st);
             return self.set_state(st);
         };
         live.session.poll();
+        // beim Abspielen als fehlend erkannt (X3): neu prüfen; der hörbare Titel ist da
+        for p in live.session.take_missing() {
+            live.tracks.remove(&p);
+        }
+        if let Some((_, info)) = live.session.now_playing() {
+            if live.tracks.get(&info.path).is_some_and(|t| t.missing) {
+                live.tracks.remove(&info.path);
+            }
+        }
         let mut st = playback_state(&live.session, &mut live.tracks);
+        st.scheduler = scheduler;
         if let Some(v) = live.muted {
             st.mute = true;
             st.volume = f64::from(v);
@@ -1011,6 +1042,7 @@ impl FormWindow {
             match c {
                 Command::Action(a) if a == "acMainExit" => self.close_or_hide(r),
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
+                Command::Action(a) if a == "acOptionShutdown" => r.redraw |= self.sched_open(),
                 Command::Action(a) if EQ_WINDOW_ACTIONS.contains(&a.as_str()) => {
                     let open = !self.equalizer_open();
                     r.redraw |= self.set_equalizer_open(open);
@@ -1120,7 +1152,8 @@ impl WindowContent for FormWindow {
             (self.live.is_some()
                 || self.desktop.is_some()
                 || self.library_busy()
-                || self.library_open())
+                || self.library_open()
+                || self.sched_active())
             .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
@@ -1139,6 +1172,11 @@ impl WindowContent for FormWindow {
         let mut changed = self.poll_chooser();
         changed |= self.pl_poll_chooser();
         changed |= self.update();
+        // Schlaftimer, Wecker, Countdown (X3)
+        if self.sched_active() && self.sched_tick() {
+            changed = true;
+            self.update();
+        }
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self
@@ -1161,10 +1199,6 @@ impl WindowContent for FormWindow {
     }
 
     fn pointer(&mut self, event: PointerEvent) -> Reaction {
-        // Mauslage für Nachfragen nach Tastenkürzeln (X2)
-        if let PointerEvent::Moved(x, y) | PointerEvent::Pressed(x, y, _) = event {
-            self.plm.mouse = (x, y);
-        }
         // Menü offen (U3): Druck im Hauptfenster schließt es (ohne weitere Wirkung), Escape
         // schließt das oberste; Bewegungen gehen nicht ans Formular
         if let Some(st) = self.menu.as_mut() {
@@ -1222,7 +1256,6 @@ impl WindowContent for FormWindow {
             self.ml_open_menu(env);
         }
         // Nachfrage vor dem Löschen einer Playlist (X2)
-        self.pl_open_ask(env);
         if let Some((req, from)) = self.menu_request.take() {
             let mut env = *env;
             let pos = match from {
@@ -1247,6 +1280,7 @@ impl WindowContent for FormWindow {
         v.extend(self.settings_specs(env));
         v.extend(self.smart_specs(env));
         v.extend(self.plm_specs(env));
+        v.extend(self.sched_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
         v
@@ -1260,6 +1294,8 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_render(size),
             crate::smartwin::SMART_KEY => self.smart_render(size),
             crate::namewin::NAME_KEY => self.pl_name_render(size),
+            crate::schedwin::SCHED_KEY => self.sched_render(size),
+            crate::msgwin::MSG_KEY => self.msg_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
@@ -1273,6 +1309,8 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
             crate::smartwin::SMART_KEY => self.smart_pointer(event),
             crate::namewin::NAME_KEY => self.pl_name_pointer(event),
+            crate::schedwin::SCHED_KEY => self.sched_pointer(event),
+            crate::msgwin::MSG_KEY => self.msg_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
@@ -1283,6 +1321,8 @@ impl WindowContent for FormWindow {
             || (key == crate::settingswin::SETTINGS_KEY && self.prefs.is_some())
             || (key == crate::smartwin::SMART_KEY && self.smart_open_now())
             || (key == crate::namewin::NAME_KEY && self.pl_name_open_now())
+            || (key == crate::schedwin::SCHED_KEY && self.sched.pane.is_some())
+            || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1304,6 +1344,12 @@ impl WindowContent for FormWindow {
         if key == crate::namewin::NAME_KEY {
             return self.pl_name_key(k, text);
         }
+        if key == crate::schedwin::SCHED_KEY {
+            return self.sched_key(k, text);
+        }
+        if key == crate::msgwin::MSG_KEY {
+            return self.msg_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1324,6 +1370,8 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.close_settings(),
             crate::smartwin::SMART_KEY => self.close_smart(),
             crate::namewin::NAME_KEY => self.pl_name_close(),
+            crate::schedwin::SCHED_KEY => self.sched_close(),
+            crate::msgwin::MSG_KEY => self.msg_close(),
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1340,6 +1388,8 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_moved(pos),
             crate::smartwin::SMART_KEY => self.smart_moved(pos),
             crate::namewin::NAME_KEY => self.pl_name_moved(pos),
+            crate::schedwin::SCHED_KEY => self.sched_moved(pos),
+            crate::msgwin::MSG_KEY => self.msg_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1379,12 +1429,21 @@ impl WindowContent for FormWindow {
     fn external(&mut self) -> Reaction {
         // gespeichertes „Immer im Vordergrund“ (V5)
         let on_top = self.pending_on_top.take();
+        // Schlaftimer „JamPlayer beenden“ (X3)
+        if self.sched_take_quit() {
+            return Reaction {
+                close: true,
+                ..Reaction::default()
+            };
+        }
+        let tip = self.sched_tooltip();
         let Some(desktop) = self.desktop.as_mut() else {
             return Reaction {
                 on_top,
                 ..Reaction::default()
             };
         };
+        desktop.sched_tip = tip;
         let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session), !self.hidden);
         let mut redraw = out.changed;
         if !out.open.is_empty() {

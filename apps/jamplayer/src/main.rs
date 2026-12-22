@@ -10,12 +10,16 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod clock;
 mod covers;
 mod desktop;
 mod i18n;
 mod infowin;
 mod keys;
+mod msgwin;
 mod namewin;
+mod sched;
+mod schedwin;
 mod settingswin;
 mod skinwin;
 mod smartwin;

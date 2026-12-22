@@ -194,6 +194,43 @@ fn broken_entry_is_skipped() {
         .any(|e| matches!(e, PlayerEvent::TrackError { .. })));
 }
 
+/// X3: Ein fehlender Eintrag wird beim direkten Abspielen übersprungen (ohne Fehler der
+/// Engine); auch einer, der als nächster eingereiht war. Die Sitzung meldet die Dateien.
+#[test]
+fn missing_entries_skipped_and_reported() {
+    let d = TempDir::new("missing");
+    let files = vec![
+        d.path("fehlt-a.wav"),
+        d.path("2.wav"),
+        d.path("fehlt-b.wav"),
+        d.path("4.wav"),
+    ];
+    wav(&files[1], 3000, 2000);
+    wav(&files[3], 3000, 4000);
+    let (mut s, mut pipe) = session();
+    let (_, items) = playlist(&mut s, &files);
+    assert!(
+        s.play_item(items[0]),
+        "springt auf den nächsten vorhandenen"
+    );
+    assert_eq!(s.nav.current(), Some(items[1]));
+    let (out, _) = render(&mut s, &mut pipe);
+    assert_eq!(runs(&out), vec![(2000, 3000), (4000, 3000)]);
+    let mut missing = s.take_missing();
+    missing.sort();
+    assert_eq!(missing, vec![files[0].clone(), files[2].clone()]);
+    assert!(s.take_missing().is_empty());
+    assert!(s.play_item(items[2]));
+    assert_eq!(s.nav.current(), Some(items[3]));
+    assert_eq!(s.take_missing(), vec![files[2].clone()]);
+    s.stop();
+    // nur fehlende Einträge: nichts zu spielen
+    std::fs::remove_file(&files[1]).unwrap();
+    std::fs::remove_file(&files[3]).unwrap();
+    assert!(!s.play_item(items[0]));
+    assert_eq!(s.take_missing().len(), 4);
+}
+
 #[test]
 fn next_previous_and_bookmark() {
     let d = TempDir::new("nav");

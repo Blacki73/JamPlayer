@@ -5,7 +5,8 @@
 //!   „Neue Playlist“ (Strg+N), „Umbenennen …“ (F2), „Löschen“ (Strg+W; bei der letzten
 //!   Playlist „Leeren“), „Exportieren …“ und „Importieren …“; die Kürzel sind belegbar.
 //! - **Umbenennen:** kleiner Dialog im Stil der Einstellungen ([`crate::namewin`]).
-//! - **Löschen:** mit Nachfrage (Menü an derselben Stelle), wenn die Playlist Einträge hat.
+//! - **Löschen:** mit Nachfrage im Meldungsfenster ([`crate::msgwin`], X3, Antwort 240), wenn
+//!   die Playlist Einträge hat.
 //!   Die letzte Playlist bleibt und wird geleert. Läuft die Wiedergabe aus ihr, stoppt sie;
 //!   Warteschlange und Verlauf vergessen die Playlist. Bei einer intelligenten Playlist
 //!   verschwindet auch ihre Definition.
@@ -24,11 +25,13 @@ use jam_desktop::chooser::{self, Choice, ChooseKind};
 use jam_playlist::formats::{self, Format};
 use jam_playlist::{Entry, PlaylistId};
 use jam_render::window::{ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
-use jam_render::{Rect, Surface};
-use jam_skin_engine::menu::{MenuItem, MenuStack};
+use jam_render::Surface;
+use jam_skin_engine::menu::MenuItem;
 
+use super::schedctl::MsgPurpose;
 use super::{entry_track, shown_playlist, FormWindow};
 use crate::i18n::{tr, trf};
+use crate::msgwin::MsgPane;
 use crate::namewin::{Action, NamePane, NAME_KEY, NAME_OFFSET, NAME_SIZE};
 
 /// Wofür eine Dateiauswahl läuft.
@@ -43,12 +46,6 @@ pub enum PlChoose {
 pub struct PlState {
     /// Dialog „Playlist umbenennen“
     pub rename: Option<NamePane>,
-    /// Nachfrage vor dem Löschen, beim nächsten Abfragen der Menüfenster zu öffnen
-    ask: Option<PlaylistId>,
-    /// Lage (Bildschirm) und Fenster des zuletzt geöffneten Menüs
-    pub(super) last_menu: Option<((i32, i32), Option<u64>)>,
-    /// Letzte Mauslage im Hauptfenster (Nachfrage nach einem Tastenkürzel)
-    pub(super) mouse: (i32, i32),
     /// Laufende Dateiauswahl (Export, Import)
     chooser: Option<Receiver<(PlChoose, Choice)>>,
     /// Ordner der letzten Ausfuhr (Vorschlag)
@@ -160,11 +157,6 @@ impl FormWindow {
         if let Some(k) = k("plm.delete:") {
             return redraw(self.pl_delete_request(k));
         }
-        if let Some(raw) = id.strip_prefix("plm.delete.yes:") {
-            if let Ok(n) = raw.parse::<u64>() {
-                return redraw(self.pl_delete(PlaylistId(n)));
-            }
-        }
         if let Some(k) = k("plm.export:") {
             if let Some((pid, _, _)) = self.pl_at(k) {
                 self.pl_start_chooser(PlChoose::Export(pid));
@@ -178,11 +170,7 @@ impl FormWindow {
         let cmd = match id {
             "playlist_new" => "plm.new".to_owned(),
             "playlist_rename" => format!("plm.rename:{}", self.pl_shown_index()?),
-            "playlist_delete" => {
-                // Nachfrage an der Maus (kein Menü vorher)
-                self.plm.last_menu = None;
-                format!("plm.delete:{}", self.pl_shown_index()?)
-            }
+            "playlist_delete" => format!("plm.delete:{}", self.pl_shown_index()?),
             _ => return None,
         };
         Some(self.pl_menu_command(&cmd))
@@ -245,55 +233,46 @@ impl FormWindow {
         if n == 0 {
             return self.pl_delete(id);
         }
-        self.plm.ask = Some(id);
-        true
-    }
-
-    /// Nachfrage geöffnet (für Tests): betroffene Playlist.
-    #[cfg(test)]
-    pub fn pl_asking(&self) -> Option<PlaylistId> {
-        self.plm.ask
-    }
-
-    /// Einträge der Nachfrage vor dem Löschen bzw. Leeren.
-    fn pl_ask_items(&self, id: PlaylistId) -> Vec<MenuItem> {
         let s = self.live.as_ref().map(|l| &l.session);
         let (name, n) = s
             .and_then(|s| s.playlists.get(id))
             .map_or((String::new(), 0), |p| (p.name.clone(), p.len()));
         let last = s.is_none_or(|s| s.playlists.all().len() <= 1);
         let args = [("name", name.as_str()), ("n", &n.to_string())];
-        let (q, yes) = if last {
-            (trf("pl.ask.clear", &args), tr("pl.ask.clear_yes"))
+        let (title, q, yes) = if last {
+            (
+                tr("pl.ask.clear_title"),
+                trf("pl.ask.clear", &args),
+                tr("pl.ask.clear_yes"),
+            )
         } else {
-            (trf("pl.ask.delete", &args), tr("pl.ask.yes"))
+            (
+                tr("pl.ask.title"),
+                trf("pl.ask.delete", &args),
+                tr("pl.ask.yes"),
+            )
         };
-        vec![
-            MenuItem::new("plm.ask", &q).enabled(false),
-            MenuItem::new(&format!("plm.delete.yes:{}", id.0), yes),
-            MenuItem::new("plm.no", tr("pl.ask.no")),
-        ]
+        let pane = MsgPane::open(
+            self.form.menu_look(),
+            title,
+            &q,
+            vec![
+                ("yes".into(), yes.into()),
+                ("no".into(), tr("pl.ask.no").into()),
+            ],
+            0,
+        );
+        self.msg_show(MsgPurpose::Delete(id), pane);
+        true
     }
 
-    /// Nachfrage als Menü öffnen (beim Abfragen der Menüfenster): wo das letzte Menü war,
-    /// sonst an der Maus.
-    pub(super) fn pl_open_ask(&mut self, env: &PopupEnv) -> bool {
-        let Some(id) = self.plm.ask.take() else {
-            return false;
-        };
-        let (at, parent) = self.plm.last_menu.take().unwrap_or((
-            (
-                env.origin.0 + self.plm.mouse.0,
-                env.origin.1 + self.plm.mouse.1,
-            ),
-            None,
-        ));
-        let (sx, sy, sw, sh) = env.screen;
-        let screen = Rect::new(sx, sy, sw as i32, sh as i32);
-        let items = self.pl_ask_items(id);
-        self.menu_parent = parent;
-        self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
-        true
+    /// Nachfrage geöffnet (für Tests): betroffene Playlist.
+    #[cfg(test)]
+    pub fn pl_asking(&self) -> Option<PlaylistId> {
+        match self.msg_purpose()? {
+            MsgPurpose::Delete(id) => Some(id),
+            _ => None,
+        }
     }
 
     /// Playlist `id` löschen (ohne Nachfrage). Die letzte wird geleert; die Wiedergabe aus
@@ -666,6 +645,7 @@ mod tests {
     use super::super::tests_support::wav;
     use super::super::{load_skin, MAIN_FORM};
     use super::*;
+    use crate::msgwin::MsgAction;
     use crate::namewin::Action;
     use crate::testskin;
 
@@ -786,12 +766,19 @@ mod tests {
         }
         assert_eq!(win.session().unwrap().state(), PlayerState::Playing);
         win.run_menu_command("plm.delete:0");
-        let id = win.pl_asking().expect("Nachfrage");
+        // Nachfrage im Meldungsfenster (X3, Antwort 240)
+        win.pl_asking().expect("Nachfrage");
         assert_eq!(names(&mut win).len(), 2, "noch nicht gelöscht");
-        let items = win.pl_ask_items(id);
-        assert!(!items[0].enabled);
-        assert!(items[0].text.contains("3 Einträgen"), "{}", items[0].text);
-        win.run_menu_command(&items[1].id);
+        let (_, pane) = win.sched.msg.as_ref().unwrap();
+        assert_eq!(pane.title, "Playlist löschen");
+        assert!(pane.text.contains("3 Einträgen"), "{}", pane.text);
+        assert_eq!(pane.buttons[0].1, "Löschen");
+        // „Abbrechen“ lässt sie stehen
+        win.msg_action(MsgAction::Button("no".into()));
+        assert_eq!(names(&mut win).len(), 2);
+        assert!(win.pl_asking().is_none());
+        win.run_menu_command("plm.delete:0");
+        win.msg_action(MsgAction::Button("yes".into()));
         assert_eq!(names(&mut win), ["Neue Playlist"]);
         for _ in 0..100 {
             win.tick();
@@ -806,8 +793,17 @@ mod tests {
         // letzte Playlist: bleibt, wird geleert
         win.add_paths(&[dir.join("lieder mit Leerzeichen")]);
         win.key_action("playlist_delete");
-        let id = win.pl_asking().expect("Nachfrage");
-        win.run_menu_command(&format!("plm.delete.yes:{}", id.0));
+        win.pl_asking().expect("Nachfrage");
+        assert_eq!(win.sched.msg.as_ref().unwrap().1.title, "Playlist leeren");
+        // Eingabe wählt „Leeren“
+        let a =
+            win.sched
+                .msg
+                .as_mut()
+                .unwrap()
+                .1
+                .key(Some(Key::Enter), None, KeyModifiers::default());
+        win.msg_action(a);
         assert_eq!(names(&mut win), ["Neue Playlist"]);
         assert!(win.session().unwrap().playlists.all()[0].is_empty());
         let _ = std::fs::remove_dir_all(&dir);

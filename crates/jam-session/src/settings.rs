@@ -51,6 +51,147 @@ pub struct Settings {
     /// Bewertungen auch in die Tags der Dateien schreiben (W1, Vorgabe aus).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub library_write_ratings: bool,
+    /// Zuletzt gewählte Einstellungen des Schlaftimers (X3). Ein laufender Timer übersteht
+    /// keinen Neustart.
+    #[serde(skip_serializing_if = "SleepSettings::is_default")]
+    pub sleep: SleepSettings,
+    /// Wecker (X3); eingeschaltet wirkt er auch nach einem Neustart.
+    #[serde(skip_serializing_if = "AlarmSettings::is_default")]
+    pub alarm: AlarmSettings,
+}
+
+/// Wann der Schlaftimer auslöst (X3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SleepWhen {
+    /// nach [`SleepSettings::minutes`] Minuten
+    #[default]
+    After,
+    /// zur Uhrzeit [`SleepSettings::hour`]:[`SleepSettings::minute`] (nächstes Vorkommen)
+    At,
+    /// am Ende des laufenden Titels
+    TrackEnd,
+    /// am Ende der Playlist
+    PlaylistEnd,
+}
+
+/// Was der Schlaftimer dann tut (X3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SleepAction {
+    /// Wiedergabe anhalten
+    #[default]
+    Stop,
+    /// JamPlayer beenden
+    Quit,
+    /// Ruhezustand (logind `Suspend`)
+    Suspend,
+    /// Herunterfahren (logind `PowerOff`)
+    PowerOff,
+}
+
+/// Einstellungen des Schlaftimers (X3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SleepSettings {
+    pub when: SleepWhen,
+    /// Minuten für [`SleepWhen::After`]
+    pub minutes: u32,
+    /// Uhrzeit für [`SleepWhen::At`]
+    pub hour: u8,
+    pub minute: u8,
+    pub action: SleepAction,
+    /// Ausklingen vor dem Anhalten in Sekunden (0 = aus, sonst 5–60)
+    pub fade_s: u32,
+}
+
+impl Default for SleepSettings {
+    fn default() -> Self {
+        Self {
+            when: SleepWhen::After,
+            minutes: 30,
+            hour: 23,
+            minute: 0,
+            action: SleepAction::Stop,
+            fade_s: 0,
+        }
+    }
+}
+
+impl SleepSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Werte in ihre Grenzen bringen.
+    pub fn clamp(&mut self) {
+        self.minutes = self.minutes.clamp(1, 24 * 60);
+        self.hour = self.hour.min(23);
+        self.minute = self.minute.min(59);
+        if self.fade_s != 0 {
+            self.fade_s = self.fade_s.clamp(5, 60);
+        }
+    }
+}
+
+/// Quelle des Weckers (X3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlarmSource {
+    /// Playlist [`AlarmSettings::playlist`] von vorn
+    #[default]
+    Playlist,
+    /// Datei [`AlarmSettings::file`]
+    File,
+}
+
+/// Einstellungen des Weckers (X3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlarmSettings {
+    pub enabled: bool,
+    pub hour: u8,
+    pub minute: u8,
+    /// Wochentage (1 = Montag … 7 = Sonntag); alle sieben = täglich
+    pub days: Vec<u8>,
+    pub source: AlarmSource,
+    /// Name der Playlist (leer = die aktive)
+    pub playlist: String,
+    /// Datei
+    pub file: String,
+    /// Lautstärke steigt über so viele Sekunden an (0 = sofort)
+    pub ramp_s: u32,
+}
+
+impl Default for AlarmSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hour: 7,
+            minute: 0,
+            days: (1..=7).collect(),
+            source: AlarmSource::Playlist,
+            playlist: String::new(),
+            file: String::new(),
+            ramp_s: 30,
+        }
+    }
+}
+
+impl AlarmSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Werte in ihre Grenzen bringen (Tage sortiert, ohne Doppelte).
+    pub fn clamp(&mut self) {
+        self.hour = self.hour.min(23);
+        self.minute = self.minute.min(59);
+        self.days.retain(|d| (1..=7).contains(d));
+        self.days.sort_unstable();
+        self.days.dedup();
+        self.ramp_s = self.ramp_s.min(600);
+    }
 }
 
 impl Default for Settings {
@@ -64,6 +205,8 @@ impl Default for Settings {
             shortcuts: BTreeMap::new(),
             library_folders: Vec::new(),
             library_write_ratings: false,
+            sleep: SleepSettings::default(),
+            alarm: AlarmSettings::default(),
         }
     }
 }
@@ -81,6 +224,8 @@ impl Settings {
         if !(1..=50).contains(&s.volume_step) {
             s.volume_step = DEFAULT_VOLUME_STEP;
         }
+        s.sleep.clamp();
+        s.alarm.clamp();
         Ok(s)
     }
 
@@ -137,6 +282,50 @@ mod tests {
         s.library_folders = vec!["/home/u/Musik".into()];
         s.library_write_ratings = true;
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+        assert!(!json.contains("sleep") && !json.contains("alarm"));
+    }
+
+    /// X3: Schlaftimer und Wecker; Werte außerhalb der Grenzen werden angepasst.
+    #[test]
+    fn sleep_and_alarm() {
+        let s = Settings {
+            sleep: SleepSettings {
+                when: SleepWhen::At,
+                minutes: 15,
+                hour: 22,
+                minute: 45,
+                action: SleepAction::Suspend,
+                fade_s: 30,
+            },
+            alarm: AlarmSettings {
+                enabled: true,
+                hour: 6,
+                minute: 30,
+                days: vec![1, 2, 3, 4, 5],
+                source: AlarmSource::File,
+                playlist: String::new(),
+                file: "/m/wecker.ogg".into(),
+                ramp_s: 60,
+            },
+            ..Settings::default()
+        };
+        let json = s.to_json();
+        assert!(json.contains(r#""when": "at""#), "{json}");
+        assert!(json.contains(r#""action": "suspend""#), "{json}");
+        assert!(json.contains(r#""source": "file""#), "{json}");
+        assert_eq!(Settings::from_json(&json).unwrap(), s);
+        let t = Settings::from_json(
+            r#"{"sleep": {"minutes": 0, "hour": 30, "fade_s": 2},
+                "alarm": {"enabled": true, "days": [9, 3, 1, 3], "minute": 75}}"#,
+        )
+        .unwrap();
+        assert_eq!(t.sleep.minutes, 1);
+        assert_eq!(t.sleep.hour, 23);
+        assert_eq!(t.sleep.fade_s, 5);
+        assert_eq!(t.sleep.when, SleepWhen::After);
+        assert_eq!(t.alarm.days, [1, 3]);
+        assert_eq!(t.alarm.minute, 59);
+        assert_eq!(t.alarm.ramp_s, 30);
     }
 
     #[test]

@@ -187,6 +187,27 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         (head.as_str(), text.as_str()),
         ("JamPlayer", "Künstler – Titel")
     );
+    // X3: Schlaftimer als zweite Zeile
+    tray.update(TrayState {
+        title: "Künstler – Titel".into(),
+        playing: false,
+        visible: true,
+        control: true,
+        extra: "Schlaftimer: noch 9:59".into(),
+        ..TrayState::default()
+    });
+    let tip = host
+        .call_method(
+            Some(name.as_str()),
+            tray::ITEM_PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.kde.StatusNotifierItem", "ToolTip"),
+        )
+        .unwrap();
+    let v: OwnedValue = tip.body().deserialize().unwrap();
+    let (_, _, _, text): ToolTip = v.try_into().unwrap();
+    assert_eq!(text, "Künstler – Titel\nSchlaftimer: noch 9:59");
     // Zustand ändert die Texte (neue Revision)
     tray.update(TrayState {
         title: "Künstler – Titel".into(),
@@ -434,4 +455,55 @@ fn portal_missing_reports_unavailable() {
     let g = GlobalShortcuts::on(bus.connect());
     let e = wait_event(&g, |_| true);
     assert!(matches!(e, ShortcutEvent::Unavailable(_)), "{e:?}");
+}
+
+/// Attrappe von logind: merkt sich die Aufrufe (Methode, `interactive`).
+struct FakeLogind {
+    calls: Arc<Mutex<Vec<(String, bool)>>>,
+}
+
+#[interface(name = "org.freedesktop.login1.Manager")]
+impl FakeLogind {
+    fn suspend(&self, interactive: bool) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(("Suspend".into(), interactive));
+    }
+    fn power_off(&self, interactive: bool) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(("PowerOff".into(), interactive));
+    }
+}
+
+/// X3: Schlaftimer „Ruhezustand“/„Herunterfahren“ rufen `Suspend(true)` bzw. `PowerOff(true)`
+/// am Manager von logind; ohne Dienst kommt ein Fehler zurück.
+#[test]
+fn logind_suspend_and_power_off() {
+    use jam_desktop::power::{self, PowerAction};
+    let Some(bus) = bus_or_skip() else {
+        return;
+    };
+    let client = bus.connect();
+    assert!(power::request_on(&client, PowerAction::Suspend).is_err());
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let service = bus.connect();
+    service
+        .object_server()
+        .at(
+            power::LOGIND_PATH,
+            FakeLogind {
+                calls: calls.clone(),
+            },
+        )
+        .unwrap();
+    service.request_name(power::LOGIND_SERVICE).unwrap();
+    power::request_on(&client, PowerAction::Suspend).unwrap();
+    power::request_on(&client, PowerAction::PowerOff).unwrap();
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![("Suspend".to_owned(), true), ("PowerOff".to_owned(), true)]
+    );
 }
