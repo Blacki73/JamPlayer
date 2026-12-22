@@ -1,5 +1,6 @@
 //! Playlist-Formate lesen und schreiben.
 
+pub mod aimppl;
 pub mod cue;
 pub mod m3u;
 pub mod pls;
@@ -21,6 +22,8 @@ pub enum Format {
     Pls,
     Xspf,
     Cue,
+    /// `.aimppl4` (nur lesen, X6)
+    Aimppl4,
 }
 
 impl Format {
@@ -32,13 +35,14 @@ impl Format {
             "pls" => Format::Pls,
             "xspf" => Format::Xspf,
             "cue" => Format::Cue,
+            "aimppl4" => Format::Aimppl4,
             _ => return None,
         })
     }
 
-    /// Lässt sich dieses Format schreiben? (CUE wird nur gelesen.)
+    /// Lässt sich dieses Format schreiben? (CUE und `.aimppl4` werden nur gelesen.)
     pub fn writable(self) -> bool {
-        !matches!(self, Format::Cue)
+        !matches!(self, Format::Cue | Format::Aimppl4)
     }
 }
 
@@ -67,6 +71,20 @@ impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Error::Io(e)
     }
+}
+
+/// Liest eine Playlist-Datei mit Name und markiertem Eintrag, soweit das Format sie kennt
+/// (`.aimppl4`: `Name`, `PlaybackCursor`; X6). Andere Formate: nur die Einträge.
+pub fn read_list(path: &Path, fallback: &'static Encoding) -> Result<aimppl::Parsed, Error> {
+    if Format::from_path(path) == Some(Format::Aimppl4) {
+        let text = text::decode(&std::fs::read(path)?, fallback);
+        let base = path.parent().unwrap_or(Path::new(""));
+        return Ok(aimppl::parse(&text, base));
+    }
+    Ok(aimppl::Parsed {
+        entries: read(path, fallback)?,
+        ..Default::default()
+    })
 }
 
 /// Liest eine Playlist-Datei. Relative Pfade beziehen sich auf ihren Ordner.
@@ -113,6 +131,7 @@ pub fn parse(format: Format, text: &str, base: &Path) -> Result<Vec<Entry>, Erro
         Format::Pls => Ok(pls::parse(text, base)),
         Format::Xspf => xspf::parse(text, base),
         Format::Cue => Ok(cue::parse(text, base)),
+        Format::Aimppl4 => Ok(aimppl::parse(text, base).entries),
     }
 }
 
@@ -133,7 +152,7 @@ pub fn render(format: Format, entries: &[Entry], base: &Path) -> Result<String, 
         Format::M3u | Format::M3u8 => m3u::render(entries, base),
         Format::Pls => pls::render(entries, base),
         Format::Xspf => xspf::render(entries, base),
-        Format::Cue => return Err(Error::NotWritable),
+        Format::Cue | Format::Aimppl4 => return Err(Error::NotWritable),
     })
 }
 

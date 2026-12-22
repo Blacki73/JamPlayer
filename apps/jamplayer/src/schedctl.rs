@@ -31,7 +31,7 @@ use jam_session::settings::{AlarmSource, SleepAction};
 use super::{shown_playlist, FormWindow};
 use crate::clock::Clock;
 use crate::i18n::{tr, trf};
-use crate::msgwin::{MsgAction, MsgPane, MSG_KEY, MSG_OFFSET, MSG_SIZE};
+use crate::msgwin::{MsgAction, MsgPane, MSG_KEY, MSG_OFFSET};
 use crate::sched::{self, Observe, Ramp, SleepStep, SleepTimer};
 use crate::schedwin::{Action, SchedModel, SchedPane, SCHED_KEY, SCHED_OFFSET, SCHED_SIZE};
 
@@ -48,6 +48,8 @@ pub enum MsgPurpose {
     Delete(PlaylistId),
     /// Countdown vor Ruhezustand/Herunterfahren; bis zur Zeit `until` der Uhr
     Power(PowerAction, Duration),
+    /// Hinweis mit „OK“ (X6: statt `zenity`/`kdialog`)
+    Notice,
 }
 
 /// Zustand im Fenster.
@@ -509,14 +511,14 @@ impl FormWindow {
             v.push(ExtraSpec {
                 key: MSG_KEY,
                 title: format!("{} – JamPlayer", p.title),
-                size: MSG_SIZE,
+                size: p.size(),
                 pos: Some(
                     p.pos
                         .unwrap_or((origin.0 + MSG_OFFSET.0, origin.1 + MSG_OFFSET.1)),
                 ),
                 generation: p.generation,
-                min_size: MSG_SIZE,
-                max_size: (Some(MSG_SIZE.0), Some(MSG_SIZE.1)),
+                min_size: p.size(),
+                max_size: (Some(p.size().0), Some(p.size().1)),
                 // auch bei verstecktem Hauptfenster (Schlaftimer)
                 standalone: true,
                 on_top: true,
@@ -618,8 +620,8 @@ impl FormWindow {
                 true
             }
             Choice::Unavailable(m) => {
-                eprintln!("{m}");
-                false
+                self.notice(tr("msg.no_chooser"), &m);
+                true
             }
             _ => false,
         }
@@ -642,6 +644,28 @@ impl FormWindow {
         self.sched.msg = Some((purpose, pane));
     }
 
+    /// Hinweis mit „OK“ im eigenen Meldungsfenster (X6, statt `zenity`/`kdialog`); der Text
+    /// geht auch auf stderr. Eine offene Nachfrage (Löschen, Countdown) wird nicht ersetzt.
+    pub(super) fn notice(&mut self, title: &str, text: &str) {
+        eprintln!("{title}: {text}");
+        if self
+            .sched
+            .msg
+            .as_ref()
+            .is_some_and(|(p, _)| *p != MsgPurpose::Notice)
+        {
+            return;
+        }
+        let pane = MsgPane::open(
+            self.form.menu_look(),
+            title,
+            text,
+            vec![("ok".into(), tr("msg.ok").into())],
+            0,
+        );
+        self.msg_show(MsgPurpose::Notice, pane);
+    }
+
     /// Wofür das Meldungsfenster offen ist (Tests).
     #[cfg(test)]
     pub fn msg_purpose(&self) -> Option<MsgPurpose> {
@@ -656,7 +680,8 @@ impl FormWindow {
         let Some((_, p)) = self.sched.msg.as_mut() else {
             return Reaction::default();
         };
-        let a = p.pointer(event, MSG_SIZE);
+        let size = p.size();
+        let a = p.pointer(event, size);
         self.msg_action(a)
     }
 

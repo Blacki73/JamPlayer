@@ -307,6 +307,7 @@ ml.group.genre = Genre
 ml.group.year = Jahr
 ml.group.folder = Ordner
 ml.unknown = (unbekannt)
+ml.show_all = (alle anzeigen)
 ml.menu.play = Abspielen
 ml.menu.add = Zur Playlist hinzufügen
 ml.menu.info = Dateiinfo
@@ -403,6 +404,8 @@ chooser.import = Playlist importieren
 msg.export_failed = Playlist nicht exportiert: {error}
 msg.export_format = Unbekanntes Format „{file}“; exportiert wird als .m3u8, .m3u, .xspf oder .pls.
 msg.import_failed = Playlist „{file}“ nicht importiert: {error}
+msg.ok = OK
+msg.no_chooser = Keine Dateiauswahl
 
 # X3: nicht verfügbare Einträge, Meldungsfenster, Schlaftimer und Wecker
 pl.missing = < nicht gefunden >

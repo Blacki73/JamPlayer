@@ -380,15 +380,15 @@ impl FormWindow {
         match (what, choice) {
             (PlChoose::Export(id), Choice::Chosen(p)) if !p.is_empty() => {
                 if let Err(e) = self.pl_export(id, &p[0]) {
-                    eprintln!("{e}");
-                    super::menus::show_message(tr("pl.menu.export"), &e);
+                    self.notice(tr("pl.menu.export"), &e);
+                    return true;
                 }
                 false
             }
             (PlChoose::Import, Choice::Chosen(p)) => self.pl_import(&p) > 0,
             (_, Choice::Unavailable(msg)) => {
-                eprintln!("{msg}");
-                false
+                self.notice(tr("msg.no_chooser"), &msg);
+                true
             }
             _ => false,
         }
@@ -440,23 +440,25 @@ impl FormWindow {
         Ok(path)
     }
 
-    /// Playlist-Dateien als neue Playlists übernehmen (je Datei eine, Name ohne Endung);
-    /// andere Dateien und Ordner zusammen in eine neue Playlist. Die letzte neue wird
-    /// gezeigt. Liefert die Zahl der neuen Playlists.
+    /// Playlist-Dateien als neue Playlists übernehmen (je Datei eine, Name aus der Datei –
+    /// `.aimppl4`: `Name=` – sonst Dateiname ohne Endung); andere Dateien und Ordner zusammen
+    /// in eine neue Playlist. Die letzte neue wird gezeigt. Ein markierter Eintrag der Datei
+    /// (`.aimppl4`: `PlaybackCursor`, X6) wird bei gestoppter Wiedergabe der aktuelle Titel
+    /// (Rückfrage 266). Liefert die Zahl der neuen Playlists.
     pub fn pl_import(&mut self, paths: &[PathBuf]) -> usize {
         if paths.is_empty() || !self.ensure_live() {
             return 0;
         }
         let fallback = jam_playlist::text::DEFAULT_FALLBACK;
-        let mut lists: Vec<(String, Vec<Entry>)> = Vec::new();
+        let mut lists: Vec<(String, Vec<Entry>, Option<usize>)> = Vec::new();
         let mut loose: Vec<PathBuf> = Vec::new();
         for p in paths {
             if Format::from_path(p).is_none() {
                 loose.push(p.clone());
                 continue;
             }
-            match formats::read(p, fallback) {
-                Ok(e) => lists.push((stem(p), e)),
+            match formats::read_list(p, fallback) {
+                Ok(l) => lists.push((l.name.unwrap_or_else(|| stem(p)), l.entries, l.cursor)),
                 Err(e) => {
                     let msg = trf(
                         "msg.import_failed",
@@ -465,8 +467,7 @@ impl FormWindow {
                             ("error", &e.to_string()),
                         ],
                     );
-                    eprintln!("{msg}");
-                    super::menus::show_message(tr("pl.menu.import"), &msg);
+                    self.notice(tr("pl.menu.import"), &msg);
                 }
             }
         }
@@ -476,7 +477,7 @@ impl FormWindow {
                 eprintln!("✗ {}: {e}", p.display());
             }
             if !c.entries.is_empty() {
-                lists.push((stem(&loose[0]), c.entries));
+                lists.push((stem(&loose[0]), c.entries, None));
             }
         }
         let mut taken = self.pl_names();
@@ -485,17 +486,28 @@ impl FormWindow {
         };
         let s = &mut live.session;
         let mut last = None;
-        for (name, entries) in &lists {
+        let mut marked = None;
+        for (name, entries, cursor) in &lists {
             let name = unique_name(name, &taken);
             taken.push(name.clone());
             let id = s.playlists.create(name);
             if let Ok(l) = s.playlists.get_mut(id) {
-                let _ = l.add(entries.iter().cloned());
+                let ids = l.add(entries.iter().cloned()).unwrap_or_default();
+                if let Some(&entry) = cursor.and_then(|c| ids.get(c)) {
+                    marked = Some(jam_playlist::ItemRef {
+                        playlist: id,
+                        entry,
+                    });
+                }
             }
             last = Some(id);
         }
         if let Some(id) = last {
             let _ = s.playlists.set_active(id);
+        }
+        // markierter Eintrag (`PlaybackCursor`): nur bei gestoppter Wiedergabe
+        if let Some(item) = marked.filter(|_| s.state() == jam_core::PlayerState::Stopped) {
+            s.nav.select(item, &s.playlists);
         }
         self.update();
         lists.len()
@@ -837,6 +849,86 @@ mod tests {
         win.tick();
         assert_eq!(names(&mut win), ["Zwei", "Default"]);
         assert_eq!(win.state().playlist_tab, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// X6 (`playlist-aimppl.md` v0.1): `.aimppl4` (UTF-16 LE mit BOM, CRLF) per Ablegen auf der
+    /// Registerleiste: Name aus `Name=`, Pfade `Z:\` → `/`, anderes Laufwerk nicht verfügbar mit
+    /// den Angaben aus der Datei, `PlaybackCursor` als aktueller Titel (gestoppt).
+    #[test]
+    fn import_aimppl4() {
+        let (mut win, dir) = window("aimppl");
+        let music = dir.join("lieder mit Leerzeichen");
+        let z =
+            |n: u32| format!("Z:{}", music.join(format!("Ä {n}.wav")).display()).replace('/', "\\");
+        let text = [
+            "#-----SUMMARY-----#".to_string(),
+            "Name=Aus der Referenz".into(),
+            "PlaybackCursor=1".into(),
+            String::new(),
+            "#-----CONTENT-----#".into(),
+            format!("-{}", music.display()),
+            format!("{}|Eins|||||||||||||1000|", z(1)),
+            format!("{}|Zwei|||||||||||||1000|", z(2)),
+            "D:\\Weg\\fehlt.wav|Fehlt|Jemand|Platte||Rock|1999|4||||0|0|0|0|0|0|1|2||||0||||"
+                .into(),
+        ]
+        .join("\r\n");
+        let mut bytes = vec![0xFF, 0xFE];
+        for u in text.encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        let file = dir.join("Default.aimppl4");
+        std::fs::write(&file, bytes).unwrap();
+        let (x0, y0, w, h) = testskin::PL_TABS;
+        let r = win.dropped_at(vec![file], (x0 + w - 3, y0 + h / 2));
+        assert!(r.redraw);
+        assert_eq!(names(&mut win), ["Default", "Aus der Referenz"]);
+        let st = win.state();
+        assert_eq!(st.playlist_tab, 1);
+        assert_eq!(st.playlist.len(), 3);
+        assert_eq!(st.playlist_current, Some(1), "PlaybackCursor");
+        assert_eq!(st.playlist[0].path, music.join("Ä 1.wav"));
+        assert!(!st.playlist[0].missing);
+        let gone = &st.playlist[2];
+        assert!(gone.missing);
+        assert_eq!(gone.path, PathBuf::from("/Weg/fehlt.wav"));
+        assert_eq!(gone.title.as_deref(), Some("Fehlt"));
+        assert_eq!(gone.artist.as_deref(), Some("Jemand"));
+        assert_eq!(gone.album.as_deref(), Some("Platte"));
+        assert_eq!(gone.track_number, Some(4));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// X6 (Rückfrage 248/269): Hinweise im eigenen Meldungsfenster statt `zenity` – Fehler beim
+    /// Import, „Über JamPlayer“ (Höhe nach dem Text); „OK“ schließt; eine offene Nachfrage
+    /// (Löschen) wird nicht ersetzt.
+    #[test]
+    fn notices_use_own_message_window() {
+        let (mut win, dir) = window("notice");
+        assert_eq!(win.pl_import(&[dir.join("gibt es nicht.m3u")]), 0);
+        assert_eq!(win.msg_purpose(), Some(MsgPurpose::Notice));
+        let size = win.sched.msg.as_ref().unwrap().1.size();
+        assert_eq!(size, crate::msgwin::MSG_SIZE);
+        assert!(win.msg_render(size).is_some());
+        win.msg_action(MsgAction::Button("ok".into()));
+        assert_eq!(win.msg_purpose(), None);
+        // „Über“: längerer Text → höheres Fenster
+        win.run_menu_command("about");
+        assert_eq!(win.msg_purpose(), Some(MsgPurpose::Notice));
+        let size = win.sched.msg.as_ref().unwrap().1.size();
+        assert!(size.1 > crate::msgwin::MSG_SIZE.1, "{size:?}");
+        assert!(win.msg_render(size).is_some());
+        win.msg_action(MsgAction::Close);
+        // Nachfrage bleibt vor einem Hinweis
+        let music = dir.join("lieder mit Leerzeichen");
+        assert_eq!(win.pl_import(&[music]), 1);
+        let k = win.session().unwrap().playlists.all().len() - 1;
+        let id = win.session().unwrap().playlists.all()[k].id;
+        assert!(win.pl_delete_request(k));
+        assert_eq!(win.msg_purpose(), Some(MsgPurpose::Delete(id)));
+        assert_eq!(win.pl_import(&[dir.join("fehlt.pls")]), 0);
+        assert_eq!(win.msg_purpose(), Some(MsgPurpose::Delete(id)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -94,6 +94,8 @@ pub struct Filter {
     pub played_since: Option<i64>,
     /// seit diesem Zeitpunkt nicht gespielt (auch nie gespielt)
     pub not_played_since: Option<i64>,
+    /// Nur Dateien unterhalb dieses Ordners (Musikordner, X6)
+    pub under: Option<std::path::PathBuf>,
 }
 
 fn group_key(t: &Track, by: GroupBy) -> &str {
@@ -135,6 +137,7 @@ impl Filter {
         let within = self.within.iter().all(|(by, key)| group_key(t, *by) == key);
         !t.unindexed
             && within
+            && self.under.as_ref().is_none_or(|u| t.path.starts_with(u))
             && self.min_rating.is_none_or(|r| s.rating >= r)
             && self.max_rating.is_none_or(|r| s.rating <= r)
             && self.added_since.is_none_or(|a| s.added >= a)

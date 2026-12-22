@@ -25,6 +25,11 @@ pub struct LibraryView {
     pub tree: Vec<TreeNode>,
     /// Gewählter Knoten; `None` = „*“ (alle).
     pub tree_selected: Option<usize>,
+    /// Buchstabenindex über dem Baum nach der Zelle „*“ (X6, §3.10): Anfangsbuchstaben der
+    /// Einträge der linken Liste.
+    pub index: Vec<String>,
+    /// Gewählte Zelle des Index (`None` = „*“).
+    pub index_selected: Option<usize>,
     /// Erster sichtbarer Baumknoten (Bildlauf in Zeilen).
     pub tree_scroll: usize,
     /// Zellen je Tabellenzeile in der Spaltenreihenfolge von [`crate::ML_COLUMNS`].
@@ -77,6 +82,8 @@ impl LibraryView {
 pub enum LibraryHit {
     /// Zelle „*“ des Baums (alle)
     TreeAll,
+    /// Buchstabe `k` des Index (X6, nach „*“)
+    IndexCell(usize),
     /// Knoten des Baums
     TreeNode(usize),
     /// freie Fläche des Baums

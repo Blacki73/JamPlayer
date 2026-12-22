@@ -41,10 +41,10 @@ pub use form::{
     RUNNING_REST_X,
 };
 pub use form::{
-    draw_skin_image, load_schema, skin_config_path, Alignment, BackgroundProps, ForeignObject,
-    Form, HitTarget, LayoutDirection, MenuRequest, MouseButton, MouseLook, Node, NodeKind,
-    PlaceInfo, PointerResponse, PopupMenu, TabItem, TextItem, MAX_FORM_SIZE, MAX_LAYOUT_PASSES,
-    ML_COLUMNS, SEARCH_HINT,
+    draw_skin_image, load_schema, ml_line_height, skin_config_path, Alignment, BackgroundProps,
+    ForeignObject, Form, HitTarget, LayoutDirection, MenuRequest, MouseButton, MouseLook, Node,
+    NodeKind, PlaceInfo, PointerResponse, PopupMenu, TabItem, TextItem, MAX_FORM_SIZE,
+    MAX_LAYOUT_PASSES, ML_COLUMNS, ML_ROW_EXTRA, SEARCH_HINT,
 };
 pub use form::{equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL};
 pub use form::{

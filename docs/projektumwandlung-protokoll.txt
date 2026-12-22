@@ -4638,3 +4638,29 @@ Rückfragen: 259–264.
 2026-12-22 Spec-Team: X5 zusammengeführt (ea27c23), Antworten 259–264; make ci grün (833 Tests).
   Hinweis: assets/JAMPlayerIcon.svg ist im Arbeitsverzeichnis geändert (14:08, nicht durch Spec- oder
   Implementierungs-Team) – vermutlich vom Projektinhaber; nicht mit eingecheckt.
+
+2026-12-22 Implementierungs-Team: X6 „Abgleich mit AIMP“ auf t06-x6 (ab e92aec3). Grundlage:
+  docs/spec/playlist-aimppl.md v0.1 und skin-list-controls.md §3.10; sonst nichts Fremdes gelesen
+  (keine Referenzbilder, keine fremden Skins, keine Dateien unter testdata/thirdparty/ oder
+  spec-ref/). Testdateien synthetisch im Testcode (UTF-16 LE mit BOM, CRLF).
+- jam-playlist: formats/aimppl.rs (Abschnitte #-----X-----#, Name/PlaybackCursor, Einträge mit
+  bis zu 27 Feldern, Felder 2–11 und 15 als Vorgabe, Gruppenköpfe „-…“ übergangen; Pfade:
+  umgesetzt → Nachbarordner → nicht verfügbar), Format::Aimppl4 (nur lesen), read_list() mit
+  Name und Cursor; Entry um album_artist, disc_number, composer, publisher erweitert (auch im
+  Sitzungsstand).
+- jamplayer: pl_import nimmt Name und Cursor (Cursor wird bei gestoppter Wiedergabe der aktuelle
+  Titel); fehlende Dateien zeigen alle Angaben aus der Playlist. Bibliothek: linke Liste bei
+  „Keine Gruppierung“ mit „(alle anzeigen)“ und Musikordnern (Filter Filter::under), Buchstaben-
+  index (LibraryView.index/index_selected, LibraryHit::IndexCell), Sortierung nach Dateipfad.
+  Meldungsfenster: Hinweise mit „OK“ (MsgPurpose::Notice, Höhe nach Text) statt zenity/kdialog
+  für Über, Skinfehler, Import/Export, fehlende Dateiauswahl; menus::show_message entfernt.
+- jam-skin-engine: Zeilenhöhe von MLTable/MLGroupingTree mit Inhalt ohne RowContentOffsets =
+  Zeilenhöhe der Schrift mit |Height| als Größe + 5 (ML_ROW_EXTRA, ml_line_height); ohne Inhalt
+  unverändert (Ruhezustands-Bildtests gleich); Index-Zellen nach „*“ gezeichnet und treffbar.
+Angepasste Tests: keine geänderten Erwartungen (Ruhezustand unverändert).
+Tests (neu): jam-playlist aimppl sections_and_fields, cursor_and_short_lines, paths;
+  tests/aimppl.rs five_entries_group_header_bom_crlf, underscore_title_empty_list_utf8_missing_
+  and_short, neighbour_folder_wins_for_other_drive; jamplayer plmanage import_aimppl4,
+  notices_use_own_message_window; mlwin content_without_grouping.
+Nicht möglich (Cleanroom): Bildtest mit Pandemic – Rückfrage 267 an das Spec-Team.
+Rückfragen: 265–270.
