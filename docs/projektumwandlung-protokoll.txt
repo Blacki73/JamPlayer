@@ -4313,3 +4313,6 @@ Tests (neu): jam-library db rating_from_tags_only_without_own,
   double_click_and_drag_to_playlist, remove_asks_and_keeps_files,
   splitter_moves_and_is_saved, rows_show_cells, texts; GUI (Xvfb) music_library_window.
 Rückfragen: 222–224.
+
+2026-12-22 Spec-Team: W2 zusammengeführt (6805d8c), Antworten 222–224; make ci grün (707 Tests);
+  MusicLibraryFrame Pandemic Ruhebild 0,087 %.
