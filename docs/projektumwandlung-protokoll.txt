@@ -4155,3 +4155,5 @@ Tests (neu, +19; make ci 671): jam-skin-engine scrollview_v5 no_lyrics_hides_bar
   Bildvergleich, Skinwechsel aus dem Dialog, settings.json).
 Systempakete: keine neuen. Abhängigkeiten: keine neuen (serde/serde_json in jam-session schon da).
 Rückfragen: 213–216.
+
+2026-12-22 Spec-Team: V5 zusammengeführt (d709790), Antworten 213–216; make ci grün (671 Tests).
