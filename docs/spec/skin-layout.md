@@ -4,7 +4,7 @@
 Rechtecke berechnet und das Formular zeichnet. Grundlage für Phase 5, Schritt 1: ein Formular
 ohne Fenster als Bild rendern und mit AIMP vergleichen.
 
-**Stand:** 2026-12-21 · Spec-Team · Version 0.22 (Entwurf; v0.22: §7.16 Einzelbilder des Balance-Reglers; v0.21: §7.16 Fortschritt der Balance von der Mitte; v0.20: §7.16 SliderMasked letztes Einzelbild = Wertekarte; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
+**Stand:** 2026-12-21 · Spec-Team · Version 0.23 (Entwurf; v0.23: §7.20 Rating mit Wert und Bedienung; v0.22: §7.16 Einzelbilder des Balance-Reglers; v0.21: §7.16 Fortschritt der Balance von der Mitte; v0.20: §7.16 SliderMasked letztes Einzelbild = Wertekarte; v0.19: §7.16 SeekBar-Fortschritt abgeschnitten; v0.18: §7.16 Schieberegler, §7.17 Cover ohne Titel; v0.17: §7.15 Rating; v0.16: §7.14 LayoutSplitView; v0.15: §4.1 zwei Durchgänge; v0.14: §2.2 Schritt 4 quer zur Ausrichtung; v0.13: §7.12 Dock ohne Untergrenze, §7.13 Schieber geklärt; §2.3 korrigiert, §7.2 Ruhezustand, §7.6–§7.12; Bildvergleich und Testskins in §7, Regeln mit
 [UNBESTÄTIGT] werden weiter über den Bildvergleich, §6, geprüft)
 
 ## Quellen
@@ -633,6 +633,21 @@ Pandemic pausiert, p ≈ 0,058, W 339: 19 px (gerundet wären es 20) [UNBESTÄTI
   SnowPie `CoverArt` (230×230): mit Einzelbild 2 darüber 0 abweichende Pixel, ohne 14 224 / 3 328 /
   1 275.
 - Andere Anzahl Einzelbilder: nur Einzelbild 0 [UNBESTÄTIGT].
+
+### 7.20 `Rating` mit Wert und Bedienung (v0.23; Ergänzung zu §7.15)
+- **Pandemic** (`ibwTrackRating`, `QFIRating`): `Skin` 13×42, **senkrecht** 3 Einzelbilder je
+  13×14 (Element 65×14 = 5 × 13). Einzelbild 0 fast ganz durchsichtig, 1 oranger (gefüllter)
+  Stern, 2 grauer Stern.
+- **Beobachtet** (Infobox während der Wiedergabe eines unbewerteten Titels, `V3C`): fünf **graue**
+  Sterne sichtbar → bei `Mark` = 0 und `MarkAvailable` wird bei Pandemic Einzelbild 2 gezeigt,
+  nicht das durchsichtige Einzelbild 0. Ruhezustand ohne Datei (§7.15, Obsidian): Einzelbild 0.
+- **Zuordnung (Vorschlag, [UNBESTÄTIGT]):** Einzelbild 0 = keine Datei / nicht verfügbar
+  (Ruhezustand), 1 = gesetzter Stern, 2 = nicht gesetzter Stern einer verfügbaren Datei;
+  4 Einzelbilder (Obsidian): 3 = Stern unter der Maus. Stern i (0…4): i < Wert → 1, sonst 2.
+- **Bindung:** `DisplayValue` ← `Mark` (0…5), `Visibility` ← `MarkAvailable`.
+- **Bedienung (Vorschlag):** Maus über Stern k → Vorschau k+1 Sterne (Einzelbild 1, bzw. 3 falls
+  vorhanden); Klick setzt k+1; Klick auf den Stern des aktuellen Werts setzt 0. Speichern über
+  die Bibliothek (W1).
 
 ## Testfälle (synthetisch)
 1. Formular 200×100. Darin: ein `laTop`-Kind mit Höhe 20, ein `laLeft`-Kind mit Breite 30 und
