@@ -234,6 +234,29 @@ impl MenuLook {
         Self::frame_size(&self.separator).map_or(SEPARATOR_HEIGHT, |s| s.1)
     }
 
+    /// Mittlere Farbe des Einzelbilds `frame` von `Texture` (deckend, ARGB; gewichtet mit der
+    /// Deckkraft). `None` ohne `Texture`, ohne das Einzelbild oder ganz durchsichtig (V2b).
+    pub fn texture_color(&self, frame: u32) -> Option<u32> {
+        let img = self.texture.as_ref()?;
+        let r = img.frame_rect(frame)?;
+        let (w, h) = (r.width.clamp(1, 256), r.height.clamp(1, 256));
+        let mut s = Surface::new(w, h)?;
+        let all = s.bounds();
+        draw_skin_image(&mut s, img, frame, all, &all);
+        let mut sum = [0u64; 4];
+        for p in s.data().chunks_exact(4) {
+            for (acc, &v) in sum.iter_mut().zip(p) {
+                *acc += u64::from(v);
+            }
+        }
+        if sum[3] == 0 {
+            return None;
+        }
+        // vormultipliziert (B, G, R, A): Kanal / Alpha
+        let ch = |k: usize| ((sum[k] * 255 + sum[3] / 2) / sum[3]).min(255) as u32;
+        Some(0xFF00_0000 | ch(2) << 16 | ch(1) << 8 | ch(0))
+    }
+
     /// Breite der Randspalte: Bildbreite von `TextureGutter`, sonst [`GUTTER_WIDTH`].
     pub fn gutter_width(&self) -> i32 {
         Self::frame_size(&self.gutter).map_or(GUTTER_WIDTH, |s| s.0)

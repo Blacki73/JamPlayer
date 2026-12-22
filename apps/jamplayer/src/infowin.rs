@@ -98,18 +98,143 @@ pub enum Target {
     Head,
 }
 
+/// Was nach einer Rückfrage (oder ohne Änderungen sofort) geschehen soll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum After {
+    /// Fenster schließen
+    Close,
+    /// Eintrag `i` laden (Blättern)
+    Goto(usize),
+    /// Neue Einträge zeigen (erneutes F4)
+    Replace(Vec<PathBuf>, usize),
+}
+
 /// Was das Hauptprogramm tun soll.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     None,
     Redraw,
     /// Fenster verschieben (Druck auf den Kopf)
     Drag,
-    Close,
     Save,
     OpenFolder,
-    Prev,
-    Next,
+    /// Ohne (weitere) Rückfrage ausführen
+    Do(After),
+    /// Speichern, danach (nur bei Erfolg) ausführen
+    SaveThen(After),
+}
+
+/// Knöpfe der Rückfrage „Änderungen speichern?“ (Rückfrage 198).
+pub const ASK_BUTTONS: [&str; 3] = ["Ja", "Nein", "Abbrechen"];
+/// Größe der Rückfrage.
+const ASK_SIZE: (i32, i32) = (320, 112);
+
+/// Offene Rückfrage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub after: After,
+    /// Knopf mit Fokus (0 = Ja)
+    pub button: usize,
+}
+
+/// Farben des Fensters: alle aus dem Skin oder alle aus der Vorgabe (BUG-017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Palette {
+    /// aus der Skin-Gruppe `menu`
+    pub from_skin: bool,
+    pub bg: u32,
+    pub fg: u32,
+    pub dim: u32,
+    pub border: u32,
+    pub field: u32,
+    pub head: u32,
+    pub select: u32,
+    /// Schrift auf `select`
+    pub select_fg: u32,
+    pub line: u32,
+    pub error: u32,
+}
+
+/// Kleinster Kontrast Schrift/Hintergrund (WCAG 2, Rückfrage 201).
+pub const MIN_CONTRAST: f64 = 4.5;
+
+/// Relative Leuchtdichte (WCAG 2) einer ARGB-Farbe.
+fn luminance(c: u32) -> f64 {
+    let lin = |v: u32| {
+        let s = f64::from(v & 255) / 255.0;
+        if s <= 0.039_28 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
+}
+
+/// Kontrastverhältnis zweier Farben (1 … 21).
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Farben der Vorgabe ([`MenuLook::fallback`]).
+fn default_palette(look: &MenuLook) -> Palette {
+    Palette {
+        from_skin: false,
+        bg: look.background,
+        fg: look.font.color,
+        dim: look.font_disabled.color,
+        border: look.border1,
+        field: 0xFFFF_FFFF,
+        head: mix(look.background, look.highlight, 0.25),
+        select: look.highlight,
+        select_fg: look.font_selected.color,
+        line: look.separator_color,
+        error: 0xFFC0_2020,
+    }
+}
+
+/// Farben und Schrift für das Fenster: aus der Skin-Gruppe `menu`, wenn sie `Texture` hat und
+/// die Schrift auf Hintergrund und Eingabefeldern mindestens [`MIN_CONTRAST`] erreicht; sonst
+/// insgesamt die Vorgabe (auch die Schrift).
+pub fn palette(look: &MenuLook) -> (Palette, MenuLook) {
+    let fallback = MenuLook::fallback(look.fonts.clone());
+    let Some(bg) = look.texture_color(0) else {
+        return (default_palette(&fallback), fallback);
+    };
+    let fg = look.font.color | 0xFF00_0000;
+    let light = luminance(bg) > 0.18;
+    // Eingabefelder etwas vom Hintergrund abgesetzt, weg von der Schriftfarbe
+    let away = if luminance(fg) < luminance(bg) {
+        0xFFFF_FFFF
+    } else {
+        0xFF00_0000
+    };
+    let field = mix(bg, away, 0.12);
+    let select = look.texture_color(1).unwrap_or_else(|| mix(bg, fg, 0.3));
+    let sel_font = look.font_selected.color | 0xFF00_0000;
+    let select_fg = if contrast(sel_font, select) >= contrast(fg, select) {
+        sel_font
+    } else {
+        fg
+    };
+    let p = Palette {
+        from_skin: true,
+        bg,
+        fg,
+        dim: look.font_disabled.color | 0xFF00_0000,
+        border: look.border1 | 0xFF00_0000,
+        field,
+        head: mix(bg, select, 0.35),
+        select,
+        select_fg,
+        line: mix(bg, fg, 0.3),
+        error: if light { 0xFFC0_2020 } else { 0xFFFF_7070 },
+    };
+    if contrast(p.fg, p.bg) < MIN_CONTRAST || contrast(p.fg, p.field) < MIN_CONTRAST {
+        return (default_palette(&fallback), fallback);
+    }
+    (p, look.clone())
 }
 
 /// Geöffnete Dateiinfo.
@@ -132,6 +257,10 @@ pub struct InfoPane {
     pub generation: u64,
     selecting: bool,
     pub clipboard: Clipboard,
+    /// Farben (Skin oder Vorgabe)
+    pub palette: Palette,
+    /// Offene Rückfrage „Änderungen speichern?“
+    pub ask: Option<Ask>,
 }
 
 /// Bild aus PNG- oder JPEG-Daten.
@@ -189,7 +318,10 @@ fn fields_of(t: &TagFields) -> Vec<TextEdit> {
 impl InfoPane {
     /// Dateiinfo für `items[index]` öffnen.
     pub fn open(look: MenuLook, items: Vec<PathBuf>, index: usize) -> InfoPane {
+        let (palette, look) = palette(&look);
         let mut p = InfoPane {
+            palette,
+            ask: None,
             look,
             items,
             index: 0,
@@ -405,27 +537,120 @@ impl InfoPane {
         }
     }
 
-    fn colors(&self) -> Colors {
-        let bg = self.look.background;
-        let lum = |c: u32| {
-            let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
-            (r * 299 + g * 587 + b * 114) / 1000
+    fn colors(&self) -> Palette {
+        self.palette.clone()
+    }
+
+    /// Ausführen bzw. bei ungespeicherten Änderungen erst nachfragen (Rückfrage 198).
+    pub fn request(&mut self, after: After) -> Action {
+        self.generation += 1;
+        if self.dirty() {
+            self.selecting = false;
+            self.ask = Some(Ask { after, button: 0 });
+            Action::Redraw
+        } else {
+            Action::Do(after)
+        }
+    }
+
+    /// Knopf `k` der Rückfrage (0 Ja, 1 Nein, 2 Abbrechen).
+    pub fn answer(&mut self, k: usize) -> Action {
+        self.generation += 1;
+        let Some(ask) = self.ask.take() else {
+            return Action::None;
         };
-        let light = lum(bg) > 128;
-        Colors {
-            bg,
-            fg: self.look.font.color,
-            dim: self.look.font_disabled.color,
-            border: self.look.border1,
-            field: if light {
-                0xFFFF_FFFF
-            } else {
-                mix(bg, 0xFF00_0000, 0.35)
-            },
-            head: mix(bg, self.look.highlight, 0.25),
-            select: self.look.highlight,
-            line: self.look.separator_color,
-            error: 0xFFC0_2020,
+        match k {
+            0 => Action::SaveThen(ask.after),
+            1 => Action::Do(ask.after),
+            _ => Action::Redraw,
+        }
+    }
+
+    fn ask_rect(size: (u32, u32)) -> Rect {
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        Rect::new(
+            (w - ASK_SIZE.0) / 2,
+            (h - ASK_SIZE.1) / 2,
+            ASK_SIZE.0,
+            ASK_SIZE.1,
+        )
+    }
+
+    /// Knöpfe der Rückfrage.
+    pub fn ask_buttons(size: (u32, u32)) -> [Rect; 3] {
+        let r = Self::ask_rect(size);
+        let (bw, bh, gap) = (90, 24, 10);
+        let x0 = r.x + (r.w - 3 * bw - 2 * gap) / 2;
+        let y = r.bottom() - bh - 14;
+        [0, 1, 2].map(|k| Rect::new(x0 + k * (bw + gap), y, bw, bh))
+    }
+
+    fn render_ask(&self, s: &mut Surface, size: (u32, u32), c: &Palette) {
+        let Some(ask) = self.ask.as_ref() else {
+            return;
+        };
+        let all = s.bounds();
+        // Fenster abdunkeln, Abfrage darüber
+        s.fill_rect(all, Pargb::from_argb(0x6000_0000), &all);
+        let r = Self::ask_rect(size);
+        s.fill_rect(r, Pargb::from_argb(c.bg), &all);
+        outline(s, r, c.border);
+        let head = Rect::new(r.x + 1, r.y + 1, r.w - 2, 30);
+        s.fill_rect(head, Pargb::from_argb(c.head), &all);
+        let mut st = self.style(true);
+        st.halign = HAlign::Center;
+        self.draw_text(s, &st, "Änderungen speichern?", head, head);
+        let name = self
+            .path()
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut st = self.style(false);
+        st.halign = HAlign::Center;
+        let line = Rect::new(r.x + 8, r.y + 34, r.w - 16, 24);
+        self.draw_text(s, &st, &name, line, line);
+        for (k, b) in Self::ask_buttons(size).into_iter().enumerate() {
+            let focused = ask.button == k;
+            field_box(s, b, if focused { c.select } else { c.field }, c.border);
+            let mut st = self.style(focused);
+            st.halign = HAlign::Center;
+            if focused {
+                st.color = c.select_fg;
+            }
+            self.draw_text(s, &st, ASK_BUTTONS[k], b, b);
+        }
+    }
+
+    fn ask_key(&mut self, k: Option<Key>, text: Option<&str>, m: KeyModifiers) -> Action {
+        let Some(ask) = self.ask.as_mut() else {
+            return Action::None;
+        };
+        self.generation += 1;
+        match (k, text.map(str::to_lowercase).as_deref()) {
+            (_, Some("j")) => self.answer(0),
+            (_, Some("n")) => self.answer(1),
+            (Some(Key::Escape), _) => self.answer(2),
+            (Some(Key::Enter | Key::Space), _) => {
+                let b = ask.button;
+                self.answer(b)
+            }
+            (Some(Key::Left), _) => {
+                ask.button = (ask.button + 2) % 3;
+                Action::Redraw
+            }
+            (Some(Key::Right), _) => {
+                ask.button = (ask.button + 1) % 3;
+                Action::Redraw
+            }
+            (Some(Key::Tab), _) => {
+                ask.button = if m.shift {
+                    (ask.button + 2) % 3
+                } else {
+                    (ask.button + 1) % 3
+                };
+                Action::Redraw
+            }
+            _ => Action::None,
         }
     }
 
@@ -496,6 +721,9 @@ impl InfoPane {
             outline(&mut s, r, c.border);
             let mut st = self.style(on);
             st.halign = HAlign::Center;
+            if on {
+                st.color = c.select_fg;
+            }
             self.draw_text(&mut s, &st, label, r, r);
         }
         match self.tab {
@@ -510,6 +738,7 @@ impl InfoPane {
             &all,
         );
         let (msg, err) = match &self.message {
+            _ if self.ask.is_some() => (String::new(), false),
             Some((m, e)) => (m.clone(), *e),
             None if self.dirty() => (
                 "Geändert – „Speichern“ schreibt in die Datei.".into(),
@@ -539,10 +768,11 @@ impl InfoPane {
             }
             self.draw_text(&mut s, &st, label, r, r);
         }
+        self.render_ask(&mut s, size, &c);
         Some(s)
     }
 
-    fn render_general(&mut self, s: &mut Surface, size: (u32, u32), c: &Colors) {
+    fn render_general(&mut self, s: &mut Surface, size: (u32, u32), c: &Palette) {
         let all = s.bounds();
         let w = size.0 as i32;
         let bold = self.style(true);
@@ -606,7 +836,7 @@ impl InfoPane {
         ]
     }
 
-    fn render_input(&mut self, s: &mut Surface, f: Focus, size: (u32, u32), c: &Colors) {
+    fn render_input(&mut self, s: &mut Surface, f: Focus, size: (u32, u32), c: &Palette) {
         let r = Self::input_rect(f, size);
         let focused = self.focus == Some(f);
         field_box(
@@ -755,6 +985,18 @@ impl InfoPane {
 
     /// Mausereignis (Fensterkoordinaten).
     pub fn pointer(&mut self, ev: PointerEvent, mods: KeyModifiers, size: (u32, u32)) -> Action {
+        if self.ask.is_some() {
+            // nur die Knöpfe der Rückfrage
+            if let PointerEvent::Pressed(x, y, PointerButton::Left) = ev {
+                if let Some(k) = Self::ask_buttons(size)
+                    .iter()
+                    .position(|b| b.contains(x, y))
+                {
+                    return self.answer(k);
+                }
+            }
+            return Action::None;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => {
                 let Some(t) = self.hit(x, y, size) else {
@@ -785,10 +1027,12 @@ impl InfoPane {
                         Action::Redraw
                     }
                     Target::OpenFolder => Action::OpenFolder,
-                    Target::Prev if self.index > 0 => Action::Prev,
-                    Target::Next if self.index + 1 < self.items.len() => Action::Next,
+                    Target::Prev if self.index > 0 => self.request(After::Goto(self.index - 1)),
+                    Target::Next if self.index + 1 < self.items.len() => {
+                        self.request(After::Goto(self.index + 1))
+                    }
                     Target::Save if self.writable() => Action::Save,
-                    Target::Close => Action::Close,
+                    Target::Close => self.request(After::Close),
                     Target::Head => Action::Drag,
                     _ => Action::None,
                 }
@@ -852,6 +1096,9 @@ impl InfoPane {
 
     /// Taste (mit eingegebenem Text).
     pub fn key(&mut self, k: Option<Key>, text: Option<&str>, m: KeyModifiers) -> Action {
+        if self.ask.is_some() {
+            return self.ask_key(k, text, m);
+        }
         self.generation += 1;
         let writable = self.writable();
         if let (Some(t), false, false) = (text, m.ctrl, m.alt) {
@@ -866,7 +1113,7 @@ impl InfoPane {
             return Action::None;
         };
         match k {
-            Key::Escape => return Action::Close,
+            Key::Escape => return self.request(After::Close),
             Key::Char('s') if m.ctrl => {
                 return if writable { Action::Save } else { Action::None };
             }
@@ -919,19 +1166,6 @@ impl InfoPane {
         }
         Action::Redraw
     }
-}
-
-/// Farben des Fensters.
-struct Colors {
-    bg: u32,
-    fg: u32,
-    dim: u32,
-    border: u32,
-    field: u32,
-    head: u32,
-    select: u32,
-    line: u32,
-    error: u32,
 }
 
 /// Mischung zweier ARGB-Farben (`t` = Anteil von `b`), deckend.
@@ -1091,7 +1325,34 @@ mod tests {
         p.key(Some(Key::Char('v')), None, ctrl);
         assert_eq!(p.current().artist, "Neu");
         assert_eq!(p.key(Some(Key::Char('s')), None, ctrl), Action::Save);
-        assert_eq!(p.key(Some(Key::Escape), None, m), Action::Close);
+        // Escape mit Änderungen: Rückfrage; Escape darin = Abbrechen (Rückfrage 198)
+        assert_eq!(p.key(Some(Key::Escape), None, m), Action::Redraw);
+        assert_eq!(
+            p.ask,
+            Some(Ask {
+                after: After::Close,
+                button: 0
+            })
+        );
+        assert!(p.render(INFO_SIZE).is_some());
+        assert_eq!(p.key(Some(Key::Escape), None, m), Action::Redraw);
+        assert_eq!(p.ask, None);
+        assert!(p.dirty(), "Abbrechen behält die Änderungen");
+        // Schließen-Knopf, dann „Ja“ (Enter): speichern und schließen
+        let close = InfoPane::foot_buttons(INFO_SIZE)[1].1;
+        p.pointer(
+            PointerEvent::Pressed(close.x + 2, close.y + 2, PointerButton::Left),
+            m,
+            INFO_SIZE,
+        );
+        assert!(p.ask.is_some());
+        // Tasten wirken nur auf die Rückfrage
+        p.key(None, Some("x"), m);
+        assert_eq!(p.current().artist, "Neu");
+        assert_eq!(
+            p.key(Some(Key::Enter), None, m),
+            Action::SaveThen(After::Close)
+        );
         // Bild
         let s = p.render(INFO_SIZE).unwrap();
         assert_eq!((s.width(), s.height()), INFO_SIZE);
@@ -1104,7 +1365,16 @@ mod tests {
             m,
             INFO_SIZE,
         );
-        assert_eq!(a2, Action::Next);
+        assert_eq!(a2, Action::Redraw, "geändert: erst nachfragen");
+        // Klick auf „Nein“: blättern ohne Speichern
+        let no = InfoPane::ask_buttons(INFO_SIZE)[1];
+        let a3 = p.pointer(
+            PointerEvent::Pressed(no.x + 2, no.y + 2, PointerButton::Left),
+            m,
+            INFO_SIZE,
+        );
+        assert_eq!(a3, Action::Do(After::Goto(1)));
+        assert_eq!(p.ask, None);
         p.load(1);
         assert_eq!(p.counter(), "2 / 2");
         assert!(!p.dirty());
@@ -1122,6 +1392,97 @@ mod tests {
         assert_eq!(p.current().lyrics, "a\nb");
         assert!(p.render(INFO_SIZE).is_some());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Ohne Änderungen: Escape und Blättern sofort.
+    #[test]
+    fn no_question_without_changes() {
+        let d = std::env::temp_dir().join(format!("jam-infowin-n-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.wav");
+        wav(&a);
+        let mut p = InfoPane::open(look(), vec![a.clone(), a], 0);
+        let m = KeyModifiers::default();
+        assert_eq!(p.request(After::Goto(1)), Action::Do(After::Goto(1)));
+        assert_eq!(p.key(Some(Key::Escape), None, m), Action::Do(After::Close));
+        assert_eq!(p.ask, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Menüaussehen eines Testskins (Gruppe `menu`).
+    fn skin_look(tex: [[u8; 4]; 2], fonts: [u32; 3]) -> MenuLook {
+        let (skin, _) = crate::skinwin::load_skin(&crate::testskin::acs5_menu(tex, fonts)).unwrap();
+        jam_skin_engine::Form::load(&skin, crate::skinwin::MAIN_FORM)
+            .unwrap()
+            .menu_look()
+    }
+
+    fn argb(c: [u8; 4]) -> u32 {
+        u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])
+    }
+
+    /// BUG-017: dunkler Testskin – alle Farben und die Schrift aus dem Skin.
+    #[test]
+    fn dark_skin_colors_together() {
+        use crate::testskin::*;
+        let look = skin_look(
+            MENU_TEXTURE,
+            [MENU_FONT, MENU_FONT_DISABLED, MENU_FONT_SELECTED],
+        );
+        let (p, l) = palette(&look);
+        assert!(p.from_skin);
+        assert_eq!(p.bg, argb(MENU_TEXTURE[0]));
+        assert_eq!(p.select, argb(MENU_TEXTURE[1]));
+        assert_eq!(p.fg, MENU_FONT);
+        assert_eq!(p.border, argb(MENU_BORDER1));
+        assert_eq!(l.font.color, MENU_FONT);
+        // Eingabefelder dunkler als der dunkle Hintergrund (weg von der hellen Schrift)
+        assert!(luminance(p.field) < luminance(p.bg));
+        assert!(contrast(p.fg, p.bg) >= MIN_CONTRAST);
+        assert!(contrast(p.fg, p.field) >= MIN_CONTRAST);
+        assert_eq!(p.select_fg, MENU_FONT_SELECTED);
+        // Bild: Hintergrund in der Skin-Farbe
+        let mut pane = InfoPane::open(look, vec![PathBuf::from("/nicht/da.wav")], 0);
+        let s = pane.render(INFO_SIZE).unwrap();
+        let bg = MENU_TEXTURE[0];
+        assert_eq!(s.pixel(300, 200 + 150), Some(bg), "Fläche unten Mitte");
+    }
+
+    /// BUG-017: heller Testskin mit dunkler Schrift – aus dem Skin, Felder heller.
+    #[test]
+    fn light_skin_colors_together() {
+        let tex = [
+            [0xE0, 0xE8, 0xF0, 0xFF], // B, G, R, A
+            [0xC0, 0x90, 0x60, 0xFF],
+        ];
+        let look = skin_look(tex, [0xFF20_2020, 0xFF70_7070, 0xFFFF_FFFF]);
+        let (p, _) = palette(&look);
+        assert!(p.from_skin);
+        assert_eq!(p.bg, 0xFFF0_E8E0);
+        assert_eq!(p.select, 0xFF60_90C0);
+        assert!(luminance(p.field) > luminance(p.bg));
+        // Schrift auf der Hervorhebung: die mit mehr Kontrast (hier `Font` statt weiß)
+        assert_eq!(p.select_fg, 0xFF20_2020);
+    }
+
+    /// BUG-017: helle Schrift auf hellem Skin (zu wenig Kontrast) – insgesamt die Vorgabe,
+    /// auch die Schrift; ebenso ohne `Texture`.
+    #[test]
+    fn low_contrast_uses_default_everywhere() {
+        let tex = [[0xE0, 0xE0, 0xE0, 0xFF], [0xC0, 0xC0, 0xC0, 0xFF]];
+        let look = skin_look(tex, [0xFFCB_CBCB, 0xFF80_8080, 0xFFFF_FFFF]);
+        let (p, l) = palette(&look);
+        assert!(!p.from_skin);
+        let def = MenuLook::fallback(look.fonts.clone());
+        assert_eq!(p.bg, def.background);
+        assert_eq!(p.fg, def.font.color);
+        assert_eq!(l.font.color, def.font.color, "Schrift der Vorgabe");
+        assert_eq!(l.font.family, def.font.family);
+        assert!(contrast(p.fg, p.bg) >= MIN_CONTRAST);
+        let (q, _) = palette(&def);
+        assert!(!q.from_skin, "ohne Texture: Vorgabe");
+        assert!((contrast(0xFF00_0000, 0xFFFF_FFFF) - 21.0).abs() < 1e-9);
     }
 
     #[test]

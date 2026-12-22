@@ -19,7 +19,9 @@
   Albuminterpret, Genre, Jahr, Titelnummer, Kommentar, Liedtext), technischen Daten in
   deutscher Schreibweise und Cover. Tags lassen sich bearbeiten und speichern (MP3, FLAC,
   Ogg, MP4, WAV u. a. über `lofty`); gespeichert wird nur, wenn die Datei seit dem Öffnen
-  unverändert ist. Playlist und MPRIS übernehmen die neuen Werte sofort.
+  unverändert ist. Playlist und MPRIS übernehmen die neuen Werte sofort. Bei ungespeicherten
+  Änderungen fragen Schließen und Blättern nach („Änderungen speichern?“). Farben und Schrift
+  kommen ganz aus dem Skin-Menü oder ganz aus der Vorgabe (Kontrast mindestens 4,5:1).
 
 ### Bekannte Grenzen
 

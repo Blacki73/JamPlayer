@@ -1026,7 +1026,7 @@ impl WindowContent for FormWindow {
                 ..Reaction::default()
             },
             winlayout::PL_KEY => self.dock_playlist(),
-            crate::infowin::INFO_KEY => self.close_info(),
+            crate::infowin::INFO_KEY => self.info_close_requested(),
             _ => Reaction::default(),
         }
     }

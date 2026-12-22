@@ -170,6 +170,11 @@ pub fn glyph_color(k: u32) -> [u8; 4] {
 
 /// Gruppe `menu` des Schemas (`ui-menus.md` §1).
 fn menu_group() -> Element {
+    menu_group_with([MENU_FONT, MENU_FONT_DISABLED, MENU_FONT_SELECTED])
+}
+
+/// Gruppe `menu` mit den Schriftfarben `Font`, `FontDisabled`, `FontSelected`.
+fn menu_group_with([font_c, disabled_c, selected_c]: [u32; 3]) -> Element {
     let nested = |name: &str, children: Vec<Element>| {
         let mut p = Element::new("property").attr("name", name);
         p.children = children;
@@ -192,9 +197,9 @@ fn menu_group() -> Element {
     };
     let mut g = Element::new("menu");
     g.children = vec![
-        font("Font", MENU_FONT),
-        font("FontDisabled", MENU_FONT_DISABLED),
-        font("FontSelected", MENU_FONT_SELECTED),
+        font("Font", font_c),
+        font("FontDisabled", disabled_c),
+        font("FontSelected", selected_c),
         color("ColorBorder1", MENU_BORDER1),
         color("ColorBorder2", MENU_BORDER2),
         prop("Texture", "MenuTex"),
@@ -658,6 +663,33 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         });
     }
     s
+}
+
+/// V2b: wie [`skin`], aber mit anderer Gruppe `menu`: `Texture` Einzelbilder 0/1 in `tex`
+/// und Schriftfarben `fonts` (`Font`, `FontDisabled`, `FontSelected`; ARGB).
+pub fn skin_menu(tex: [[u8; 4]; 2], fonts: [u32; 3]) -> Skin {
+    let mut s = skin();
+    for r in &mut s.resources {
+        if r.name == "MenuTex" {
+            *r = image("MenuTex", 75, 20, 2, |k, _, _| tex[k as usize]);
+        }
+        if r.name == "Schema" {
+            let schema = Element::new("skin")
+                .child(Element::new("properties").child(menu_group_with(fonts)))
+                .child(
+                    Element::new("forms")
+                        .child(Element::new("form").attr("name", "AIMPMainForm"))
+                        .child(Element::new("form").attr("name", "PlaylistFrame")),
+                );
+            r.data = write_sxml(&schema).unwrap();
+        }
+    }
+    s
+}
+
+/// [`skin_menu`] als ACS5-Datei.
+pub fn acs5_menu(tex: [[u8; 4]; 2], fonts: [u32; 3]) -> Vec<u8> {
+    write_acs5(&skin_menu(tex, fonts), &[7u8; 16]).unwrap().data
 }
 
 /// Der Test-Skin als ACS5-Datei.
