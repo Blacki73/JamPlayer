@@ -670,6 +670,19 @@ impl Form {
         (true, true)
     }
 
+    /// Eintrag einer sichtbaren Playlist unter (`x`, `y`), auch in eingebetteten Formularen;
+    /// Kopfzeilen von Gruppen zählen nicht (Schnellinfo, V3).
+    pub fn playlist_item_at(&self, x: i32, y: i32) -> Option<usize> {
+        let own = (0..self.nodes.len())
+            .filter(|&k| self.is_playlist(k) && self.nodes[k].visible)
+            .find_map(|k| self.playlist_entry_at(k, x, y));
+        own.or_else(|| {
+            self.docked
+                .iter()
+                .find_map(|d| d.form.playlist_item_at(x, y))
+        })
+    }
+
     /// Erste sichtbare Playlist (für Tasten): Weg über eingebettete Formulare und Knoten.
     pub fn key_playlist(&self) -> Option<(Vec<usize>, usize)> {
         if let Some(k) = (0..self.nodes.len()).find(|&k| {

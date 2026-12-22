@@ -677,3 +677,136 @@ fn balance_rest_image_without_progress() {
         assert_eq!(at(&s, 0, 30), ORANGE, "{form}: prvVolume mit Bahn");
     }
 }
+
+/// V3 (Vorschlag, Rückfrage 205): `Gauge` an `prvVisual.LevelL`/`LevelR`. Ruhe: Einzelbild 0;
+/// waagerecht: Einzelbild 1 links über ⌊p · W⌋; `gkSequence`: Einzelbild round(p · (n − 1)).
+#[test]
+fn gauge_levels() {
+    use jam_skin_engine::{peak_levels, LEVEL_FALL};
+    assert_eq!(
+        peak_levels(&[[0.9, 0.9], [-0.25, 0.1], [0.2, -0.5]], 2),
+        [0.25, 0.5]
+    );
+    assert_eq!(peak_levels(&[[1.5, -2.0]], 4), [1.0, 1.0]);
+    let bar = frames("G", 20, 4, 2, |k, _, _| if k == 0 { GRAY } else { GREEN });
+    let seq = frames("S", 10, 4, 3, |k, _, _| [RED, GREEN, BLUE][k as usize]);
+    let mut f = load(
+        vec![
+            control(
+                "Gauge",
+                "GL",
+                (0, 0, 20, 4),
+                vec![prop("Skin", "G"), prop("Kind", "gkHorizontalI")],
+                Some(("prvVisual", "LevelL")),
+            ),
+            control(
+                "Gauge",
+                "GR",
+                (0, 10, 10, 4),
+                vec![prop("Skin", "S"), prop("Kind", "gkSequence")],
+                Some(("prvVisual", "LevelR")),
+            ),
+        ],
+        vec![bar, seq],
+        (40, 20),
+    );
+    assert!(f.has_level_gauge() && f.has_visual() && !f.has_spectrum());
+    let s = draw(&f, (40, 20));
+    assert_eq!((at(&s, 0, 1), at(&s, 19, 1)), (GRAY, GRAY), "Ruhe");
+    assert_eq!(at(&s, 5, 11), RED);
+    let loud = vec![[0.5f32, 1.0]; 4000];
+    let input = VisualInput {
+        frames: Some(&loud),
+        sample_rate: RATE,
+        stopped: false,
+    };
+    assert!(f.visual_step(&input));
+    assert_eq!(f.levels(), [0.5, 1.0]);
+    let s = draw(&f, (40, 20));
+    assert_eq!((at(&s, 9, 1), at(&s, 10, 1)), (GREEN, GRAY));
+    assert_eq!(at(&s, 5, 11), BLUE);
+    assert!(f.visual_active());
+    // leiser: fällt um höchstens LEVEL_FALL je Bild
+    let quiet = vec![[0.0f32, 0.0]; 4000];
+    f.visual_step(&VisualInput {
+        frames: Some(&quiet),
+        ..input
+    });
+    let l = f.levels();
+    assert!((l[0] - (0.5 - LEVEL_FALL)).abs() < 1e-6 && (l[1] - (1.0 - LEVEL_FALL)).abs() < 1e-6);
+    // gestoppt: sofort Ruhe
+    f.visual_step(&VisualInput {
+        frames: None,
+        sample_rate: 0,
+        stopped: true,
+    });
+    assert_eq!(f.levels(), [0.0, 0.0]);
+    assert!(!f.visual_active());
+}
+
+/// V3: Ruhezustand der Fensterformulare (`skin-render InfoBoxWindow`): das Formular sieht
+/// sich selbst sichtbar (`InfoBoxWindow.Visible` = 1), andere Formulare nicht.
+#[test]
+fn window_forms_see_themselves_visible() {
+    use jam_skin_engine::{rest_for_form, ExprValue, PinSource};
+    let r = rest_for_form("InfoBoxWindow");
+    assert_eq!(
+        r.form_pin("InfoBoxWindow", "Visible"),
+        Some(ExprValue::Int(1))
+    );
+    assert_eq!(
+        r.form_pin("EqualizerFrame", "Visible"),
+        Some(ExprValue::Int(0))
+    );
+    let main = rest_for_form("AIMPMainForm");
+    assert_eq!(
+        main.form_pin("InfoBoxWindow", "Visible"),
+        Some(ExprValue::Int(0))
+    );
+    // Formular „InfoBoxWindow“: Bindung `InfoBoxWindow.Visible` → Sichtbarkeit eines Objekts
+    let mut c = Element::new("controls");
+    let mut shown = control(
+        "Button",
+        "Only",
+        (0, 0, 8, 8),
+        vec![prop("Skin", "B")],
+        None,
+    );
+    if let Some(p) = shown.children.first_mut() {
+        p.children.push(
+            Element::new("property").attr("name", "Bindings").child(
+                Element::new("link")
+                    .attr("Source", "InfoBoxWindow")
+                    .attr("SourcePin", "Visible")
+                    .attr("TargetPin", "Visibility"),
+            ),
+        );
+    }
+    c.children.push(shown);
+    let root = Element::new("item")
+        .attr("class", "LayoutContainer")
+        .attr("name", "Root")
+        .child(Element::new("properties").child(prop("Alignment", "laClient")))
+        .child(c);
+    let doc = Element::new("layout").child(Element::new("items").child(root));
+    let schema = Element::new("skin")
+        .child(Element::new("forms").child(Element::new("form").attr("name", "InfoBoxWindow")));
+    let mut s = Skin::new(None);
+    for (name, d) in [("Schema", schema), ("InfoBoxWindow", doc)] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&d).unwrap(),
+        });
+    }
+    s.resources.push(frames("B", 8, 8, 1, |_, _, _| RED));
+    let mut f = Form::load(&s, "InfoBoxWindow").unwrap();
+    f.layout((20, 20));
+    let sf = draw(&f, (20, 20));
+    assert_eq!(at(&sf, 3, 3), RED, "Objekt sichtbar im Ruhebild");
+    // ein anderer Ruhezustand ohne das Formular blendet es aus
+    f.set_pin_source(Arc::new(RestState::default()));
+    f.layout((20, 20));
+    let sf = draw(&f, (20, 20));
+    assert_ne!(at(&sf, 3, 3), RED);
+}

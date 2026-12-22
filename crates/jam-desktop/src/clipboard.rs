@@ -60,23 +60,62 @@ fn wait(child: &mut std::process::Child) -> bool {
     }
 }
 
+/// Programme zum Kopieren mit Inhaltsart `mime` (V3): `wl-copy --type`, `xclip -t`; `xsel`
+/// kennt keine Inhaltsart.
+fn typed_copy_tools(mime: &str) -> Vec<(&'static str, Vec<String>)> {
+    let mut v = Vec::new();
+    if wayland() {
+        v.push(("wl-copy", vec!["--type".to_owned(), mime.to_owned()]));
+    }
+    if x11() {
+        v.push((
+            "xclip",
+            ["-selection", "clipboard", "-t", mime, "-in"]
+                .map(str::to_owned)
+                .to_vec(),
+        ));
+    }
+    v
+}
+
+/// Inhalt einer `text/uri-list` mit einer Datei (RFC 2483: Zeile mit CRLF).
+pub fn uri_list(path: &std::path::Path) -> String {
+    format!("{}\r\n", crate::file_url(path))
+}
+
+/// Dateien als `text/uri-list` in die Zwischenablage (V3, „Datei kopieren“); ohne Programm
+/// mit Inhaltsart (nur `xsel`) als Text. `false`, wenn gar nichts kopiert wurde.
+pub fn copy_file(path: &std::path::Path) -> bool {
+    let list = uri_list(path);
+    for (tool, args) in typed_copy_tools("text/uri-list") {
+        if run_copy(tool, &args, &list) {
+            return true;
+        }
+    }
+    copy(&list)
+}
+
+/// Startet `tool` mit `args` und schreibt `text` in seine Eingabe.
+fn run_copy<S: AsRef<std::ffi::OsStr>>(tool: &str, args: &[S], text: &str) -> bool {
+    let Ok(mut child) = Command::new(tool)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(text.as_bytes());
+    }
+    wait(&mut child)
+}
+
 /// Text in die Zwischenablage des Desktops; `false`, wenn kein Programm dafür da ist.
 pub fn copy(text: &str) -> bool {
     for (tool, args) in copy_tools() {
-        let Ok(mut child) = Command::new(tool)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            continue;
-        };
-        if let Some(mut input) = child.stdin.take() {
-            let _ = input.write_all(text.as_bytes());
-        }
-        // die Programme bleiben im Hintergrund und bedienen die Ablage; der Aufruf endet
-        if wait(&mut child) {
+        if run_copy(tool, args, text) {
             return true;
         }
     }

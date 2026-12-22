@@ -12,7 +12,7 @@ use crate::expr::ExprValue;
 use crate::props;
 use crate::providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
-use crate::reststate::{ActionHandler, PinSource, RestState};
+use crate::reststate::{ActionHandler, PinSource};
 use crate::template::{self, TextValue};
 use crate::text::{
     self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
@@ -44,7 +44,9 @@ pub use input::{HitTarget, MouseLook, PointerResponse};
 pub use menu_skin::{MenuRequest, PopupMenu};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
-pub use visual::{equalizer_curve, preamp_line, SpectrumFrame, VisualInput};
+pub use visual::{
+    equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL,
+};
 
 /// Art eines Objekts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -444,7 +446,7 @@ impl Form {
             resources,
             providers,
             form_props,
-            pin_source: Arc::new(RestState::default()),
+            pin_source: Arc::new(crate::reststate::rest_for_form(&res.name)),
             form_names,
             foreign: Vec::new(),
             docked: Vec::new(),
@@ -2281,6 +2283,9 @@ impl Form {
             self.render_rating(i, fw, s, clip);
         } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
             self.render_slider_or_cover(i, s, clip);
+        } else if self.gauge_channel(i).is_some() {
+            // Pegel (V3, Vorschlag, Rückfrage 205)
+            self.render_gauge(i, s, clip);
         } else if self.is_digit_display(i) {
             // Zeit- und Ziffernanzeigen (`skin-displays.md` §1–§3)
             self.render_digits(i, s, clip);

@@ -55,7 +55,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
 | Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; Wellenform und Vollbild-Visualisierungen fehlen) |
 | Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo seit 0.4-V2; weitere Befehle, Bildlauf langer Menüs fehlen) |
-| Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; 0.4-V1: Symbol im Infobereich mit Menü, Zeigen/Verstecken, Mausrad-Lautstärke, Schließen in den Infobereich; Transformer, Mini-Player offen) |
+| Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; 0.4-V1: Symbol im Infobereich mit Menü, Zeigen/Verstecken, Mausrad-Lautstärke, Schließen in den Infobereich; 0.4-V3: Infobox, Schnellinfo und Tray-Steuerung aus den Formularen des Skins, Pegelanzeigen; Transformer, Mini-Player offen) |
 | Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3; globale Kürzel seit 0.4-V1 über das XDG-Portal `GlobalShortcuts`, Tasten legt der Desktop fest) |
 | Eine Instanz (weiterer Aufruf übergibt Dateien), Fensterbild, Desktop-Kennung | 6 | ☑ (0.3-U1; `--new-instance`) |
 | Mehrsprachigkeit | 6 | ☐ |

@@ -10,7 +10,8 @@
 //!   Leiste).
 //! - Symbol: Name der Anwendung (Symbolthema) und die Bilder des Programms (`IconPixmap`,
 //!   ARGB in Netzwerk-Byte-Reihenfolge); Tooltip: Titel „JamPlayer“, Text = aktueller Titel.
-//! - Menü: Abspielen/Pause, Stopp, Weiter, Zurück, —, Fenster zeigen/verstecken, —, Beenden.
+//! - Menü: Abspielen/Pause, Stopp, Weiter, Zurück, —, Fenster zeigen/verstecken, Steuerung
+//!   zeigen (V3, ausgegraut ohne Formular `TrayControl`), —, Beenden.
 //! - `Activate` (Linksklick): [`TrayCommand::Activate`]; `SecondaryActivate` (Mittelklick):
 //!   Abspielen/Pause; `Scroll` senkrecht: [`TrayCommand::Volume`] in Rasten (120 = 1 Raste,
 //!   positiv = lauter).
@@ -57,8 +58,12 @@ pub mod ids {
     pub const SEP2: i32 = 7;
     /// Beenden
     pub const QUIT: i32 = 8;
+    /// Tray-Steuerung des Skins zeigen (V3)
+    pub const CONTROL: i32 = 9;
     /// alle Einträge in der Reihenfolge des Menüs
-    pub const ALL: [i32; 8] = [PLAY_PAUSE, STOP, NEXT, PREVIOUS, SEP1, WINDOW, SEP2, QUIT];
+    pub const ALL: [i32; 9] = [
+        PLAY_PAUSE, STOP, NEXT, PREVIOUS, SEP1, WINDOW, CONTROL, SEP2, QUIT,
+    ];
 }
 
 /// Auftrag aus dem Infobereich.
@@ -72,6 +77,8 @@ pub enum TrayCommand {
     Previous,
     /// Menü „Fenster zeigen/verstecken“
     ToggleWindow,
+    /// Menü „Steuerung zeigen“ (V3)
+    ShowControl,
     Quit,
     /// Lautstärke um so viele Rasten ändern (positiv = lauter)
     Volume(i32),
@@ -86,6 +93,8 @@ pub struct TrayState {
     pub playing: bool,
     /// Fenster sichtbar (Menü zeigt dann „Fenster verstecken“)
     pub visible: bool,
+    /// Der Skin hat eine Tray-Steuerung („Steuerung zeigen“ bedienbar, V3)
+    pub control: bool,
 }
 
 /// Bild für `IconPixmap`: Breite, Höhe, ARGB32 in Netzwerk-Byte-Reihenfolge.
@@ -134,6 +143,7 @@ pub fn item_props(id: i32, st: &TrayState) -> HashMap<String, OwnedValue> {
         ids::PREVIOUS => "Zurück",
         ids::WINDOW if st.visible => "Fenster verstecken",
         ids::WINDOW => "Fenster zeigen",
+        ids::CONTROL => "Steuerung zeigen",
         ids::QUIT => "Beenden",
         ids::SEP1 | ids::SEP2 => {
             m.insert("type".into(), ov(Value::from("separator")));
@@ -146,7 +156,8 @@ pub fn item_props(id: i32, st: &TrayState) -> HashMap<String, OwnedValue> {
         _ => return m,
     };
     m.insert("label".into(), ov(Value::from(label)));
-    m.insert("enabled".into(), ov(Value::from(true)));
+    let enabled = id != ids::CONTROL || st.control;
+    m.insert("enabled".into(), ov(Value::from(enabled)));
     m.insert("visible".into(), ov(Value::from(true)));
     m
 }
@@ -195,6 +206,7 @@ fn command_of(id: i32) -> Option<TrayCommand> {
         ids::NEXT => TrayCommand::Next,
         ids::PREVIOUS => TrayCommand::Previous,
         ids::WINDOW => TrayCommand::ToggleWindow,
+        ids::CONTROL => TrayCommand::ShowControl,
         ids::QUIT => TrayCommand::Quit,
         _ => return None,
     })
@@ -565,9 +577,10 @@ mod tests {
             title: "A – B".into(),
             playing: true,
             visible: false,
+            control: false,
         };
         let l = layout(0, -1, &[], &st).unwrap();
-        assert_eq!(l.children.len(), 8);
+        assert_eq!(l.children.len(), 9);
         let label = |id: i32| {
             item_props(id, &st)
                 .get("label")
@@ -576,6 +589,20 @@ mod tests {
         assert_eq!(label(ids::PLAY_PAUSE).as_deref(), Some("Pause"));
         assert_eq!(label(ids::WINDOW).as_deref(), Some("Fenster zeigen"));
         assert_eq!(label(ids::SEP1), None);
+        // V3: „Steuerung zeigen“ ausgegraut ohne Tray-Steuerung im Skin
+        assert_eq!(label(ids::CONTROL).as_deref(), Some("Steuerung zeigen"));
+        let enabled = |st: &TrayState| {
+            item_props(ids::CONTROL, st)
+                .get("enabled")
+                .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
+        };
+        assert_eq!(enabled(&st), Some(false));
+        let on = TrayState {
+            control: true,
+            ..st.clone()
+        };
+        assert_eq!(enabled(&on), Some(true));
+        assert_eq!(command_of(ids::CONTROL), Some(TrayCommand::ShowControl));
         let first = MenuLayout::try_from(l.children[0].try_clone().unwrap()).unwrap();
         assert_eq!(first.id, ids::PLAY_PAUSE);
         // Filter nach Eigenschaften, Tiefe 0 ohne Kinder

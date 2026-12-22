@@ -33,6 +33,8 @@ pub struct Outcome {
     pub toggle_window: bool,
     /// Fenster zeigen und nach vorn (globales Kürzel, V1).
     pub show_window: bool,
+    /// Tray-Steuerung zeigen (Menü des Infobereichs, V3).
+    pub show_control: bool,
 }
 
 /// Lautstärkeschritt für Mausrad am Symbol und globale Kürzel (wie +/−, Rückfrage 191).
@@ -41,6 +43,8 @@ pub const VOLUME_STEP: f64 = 0.02;
 /// Verbindung zum Desktop (MPRIS; Infobereich und globale Kürzel, V1).
 pub struct Desktop {
     mpris: Mpris,
+    /// Der Skin hat eine Tray-Steuerung (V3)
+    pub tray_control: bool,
     tray: Option<Tray>,
     shortcuts: Option<GlobalShortcuts>,
 }
@@ -56,6 +60,7 @@ impl Desktop {
                 }
                 Some(Desktop {
                     mpris,
+                    tray_control: false,
                     tray: None,
                     shortcuts: None,
                 })
@@ -111,6 +116,7 @@ impl Desktop {
         for c in self.tray.iter().flat_map(Tray::take_commands) {
             match c {
                 TrayCommand::Activate | TrayCommand::ToggleWindow => out.toggle_window = true,
+                TrayCommand::ShowControl => out.show_control = true,
                 TrayCommand::PlayPause => cmds.push(Command::PlayPause),
                 TrayCommand::Stop => cmds.push(Command::Stop),
                 TrayCommand::Next => cmds.push(Command::Next),
@@ -178,7 +184,9 @@ impl Desktop {
             None => Snapshot::default(),
         };
         if let Some(t) = self.tray.as_mut() {
-            t.update(tray_state(&snap, visible));
+            let mut st = tray_state(&snap, visible);
+            st.control = self.tray_control;
+            t.update(st);
         }
         self.mpris.update(snap);
         out
@@ -201,6 +209,7 @@ pub fn tray_state(snap: &Snapshot, visible: bool) -> TrayState {
         title,
         playing: snap.status == Status::Playing,
         visible,
+        control: false,
     }
 }
 

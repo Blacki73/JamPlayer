@@ -237,6 +237,17 @@ fn window_layout_roundtrip() {
             h: 442,
         }),
         equalizer: None,
+        // V3: Infobox, Schnellinfo, Tray-Steuerung
+        infobox: Some(WindowGeom {
+            x: 636,
+            y: 415,
+            w: 328,
+            h: 170,
+        }),
+        infobox_open: true,
+        quick_info_off: true,
+        tray_pinned: true,
+        tray_on_top: false,
     };
     let back = SessionState::from_json(&st.to_json()).unwrap();
     assert_eq!(back.windows, st.windows);

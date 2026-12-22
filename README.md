@@ -164,6 +164,13 @@ jamplayer --help
   wenn die Datei seit dem Öffnen unverändert ist; Playlist und MPRIS zeigen die neuen Werte
   sofort. Nicht beschreibbare Formate sind nur lesbar. Die Zwischenablage des Desktops nutzt
   `wl-copy`/`wl-paste` (Wayland) bzw. `xclip`/`xsel` (X11), sonst nur innerhalb von JamPlayer.
+- **Infobox, Schnellinfo, Tray-Steuerung (0.4, in Arbeit):** bringt der Skin die Formulare
+  mit, öffnet „Infobox“ im Hauptmenü die Infobox zum laufenden Titel (mittig, danach an der
+  gemerkten Stelle; Knöpfe Tags bearbeiten, Info/Datei kopieren). Nach 1 s über einem
+  Playlist-Eintrag erscheint die Schnellinfo neben der Maus (Hauptmenü „Schnellinfo“, unter
+  Wayland aus). „Steuerung zeigen“ im Menü des Symbols öffnet die Tray-Steuerung an der Maus
+  (Anheften, Im Vordergrund, Wiederherstellen; schließt bei Fokusverlust). Pegelanzeigen
+  folgen der Ausgabe.
 - **Globale Tastenkürzel (0.4, in Arbeit):** über das XDG Desktop Portal (`GlobalShortcuts`,
   z. B. KDE Plasma, GNOME ab 48): Abspielen/Pause, Stopp, Weiter, Zurück, Lauter, Leiser,
   Fenster zeigen; Vorschläge Strg+Alt+Pos1/Ende/Bild↓/Bild↑/Plus/Minus/J, der Desktop fragt
@@ -191,6 +198,7 @@ jamplayer --help
   Popups).
 - Dateiinfo: keine Karte „Wellenform“; Cover nur anzeigen (nicht ändern); CUE-Abschnitte
   werden nicht beschrieben.
+- Infobox und Schnellinfo: kein Cover, keine Bewertung; Schnellinfo unter Wayland aus.
 - Unter Wayland lassen sich Fenster nicht verstecken (Infobereich); dort werden sie minimiert.
 - Fenster unter Wayland: Lagen sind weder abfragbar noch setzbar; kein Ablösen durch Ziehen,
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).

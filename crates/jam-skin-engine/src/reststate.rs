@@ -159,6 +159,21 @@ pub trait ActionHandler: Debug + Send + Sync {
     }
 }
 
+/// Formulare, die als eigenes Fenster erscheinen und sich dabei selbst sichtbar sehen
+/// (`skin-forms.md` §2–§4, V3): Im eigenen Fenster gilt `<Formular>.Visible` = 1, auch im
+/// Ruhebild von `skin-render` (Rückfrage 207).
+pub const WINDOW_FORMS: [&str; 4] = ["InfoBoxWindow", "QFI", "TrayControl", "TrayControlFlow"];
+
+/// Ruhezustand eines Formulars: [`RestState::default`], für [`WINDOW_FORMS`] zusätzlich
+/// `<Formular>.Visible` = 1.
+pub fn rest_for_form(name: &str) -> RestState {
+    let mut r = RestState::default();
+    if WINDOW_FORMS.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+        r.set_named_form_pin(name, "Visible", ExprValue::Int(1));
+    }
+    r
+}
+
 /// Ruhezustand als Tabelle (§10): frisches Profil, nichts geladen, gestoppt, Fenster nicht
 /// maximiert, Maus nicht über dem Fenster. Schlüssel ohne Beachtung der Groß-/Kleinschreibung.
 #[derive(Debug, Clone, PartialEq)]
@@ -197,6 +212,8 @@ impl Default for RestState {
         for (source, pins) in [
             ("prvPlayerState", &["State", "TrackBuffering"][..]),
             ("prvPlayingFileInfo", &["CoverArt", "MarkAvailable"][..]),
+            // Schnellinfo ohne Eintrag (V3, wie `prvPlayingFileInfo`)
+            ("prvQFI", &["CoverArt", "MarkAvailable"][..]),
             ("prvScheduler", &["State", "DisplayValue", "Time"][..]),
             ("acPlayerRepeat", &["State"][..]),
             ("acPlayerShuffle", &["State"][..]),

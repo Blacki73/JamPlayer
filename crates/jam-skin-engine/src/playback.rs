@@ -158,6 +158,17 @@ pub struct PlaybackState {
     pub balance: f64,
     /// Equalizer-Fenster offen (`EqualizerFrame.Visible`, U5).
     pub equalizer_window: bool,
+    /// Weitere offene Formularfenster (`<Formular>.Visible` = 1, V3: `InfoBoxWindow`, `QFI`,
+    /// `TrayControl`).
+    pub open_forms: Vec<String>,
+    /// Liedtext des laufenden Titels (`prvPlayingFileInfo.LiveLyrics`, V3).
+    pub lyrics: Option<String>,
+    /// Eintrag der Schnellinfo (`prvQFI`, `skin-forms.md` §3, V3).
+    pub qfi: Option<TrackData>,
+    /// Umschalter der Tray-Steuerung: `TrayControl.Pin`, `TrayControl.StayOnTop` (V3).
+    pub tray_pin: bool,
+    /// siehe [`PlaybackState::tray_pin`]
+    pub tray_on_top: bool,
 }
 
 /// Equalizer-Werte für `prvEqualizer` (`skin-data-providers.md` §12, U4).
@@ -241,6 +252,11 @@ impl Default for PlaybackState {
             equalizer: None,
             balance: 0.0,
             equalizer_window: false,
+            open_forms: Vec::new(),
+            lyrics: None,
+            qfi: None,
+            tray_pin: false,
+            tray_on_top: false,
         }
     }
 }
@@ -380,6 +396,39 @@ impl PlaybackState {
         if self.equalizer_window {
             r.set_named_form_pin("EqualizerFrame", "Visible", ExprValue::Int(1));
         }
+        for f in &self.open_forms {
+            r.set_named_form_pin(f, "Visible", ExprValue::Int(1));
+        }
+        // Umschalter der offenen Tray-Steuerung (Wert und als Aktion verfügbar)
+        if self.open_forms.iter().any(|f| {
+            f.eq_ignore_ascii_case("TrayControl") || f.eq_ignore_ascii_case("TrayControlFlow")
+        }) {
+            r.set_toggle("TrayControl", "Pin", self.tray_pin);
+            r.set_toggle("TrayControl", "StayOnTop", self.tray_on_top);
+        }
+        // Schnellinfo (V3): Daten des Eintrags
+        if let Some(t) = &self.qfi {
+            r.set_display(
+                "prvQFI",
+                "FileInfo",
+                TextValue::FileInfo(Box::new(t.clone())),
+            );
+            let name = t
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            r.set_display("prvQFI", "FileName", TextValue::Text(name));
+            r.set_display(
+                "prvQFI",
+                "Duration",
+                TextValue::Time {
+                    ms: t.duration_ms / 1000 * 1000,
+                    days: false,
+                },
+            );
+            r.set_display("prvQFI", "Mark", TextValue::Number(0));
+        }
         r.set_display(
             "prvVolume",
             "Progress",
@@ -411,6 +460,14 @@ impl PlaybackState {
                 r.remove_action_prefix_unavailable("acPlayableFile");
             }
             None => r.remove_display("prvPlayingFileInfo", "FileInfo"),
+        }
+        // Liedtext (V3): nur mit laufendem Titel
+        if let (Some(_), Some(l)) = (cur, self.lyrics.as_ref().filter(|l| !l.is_empty())) {
+            r.set_display(
+                "prvPlayingFileInfo",
+                "LiveLyrics",
+                TextValue::Text(l.clone()),
+            );
         }
     }
 }

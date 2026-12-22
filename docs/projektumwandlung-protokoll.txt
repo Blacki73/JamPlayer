@@ -4008,3 +4008,53 @@ Rückfragen: 201, 202.
 
 2026-12-22 Spec-Team: Spec-Arbeit V4: skin-list-controls v0.16 §3.8 Schnellsuche (beobachtet),
   skin-visual v0.3 §9 WaveformDisplay (Skin-Daten, Zeichenregel als Vorschlag).
+2026-12-22 Implementierungs-Team: V3 „Weitere Formulare des Skins“ (Branch t04-v3 ab fe52468;
+`docs/spec/skin-forms.md` v0.1)
+jam-skin-engine:
+  - form/visual.rs: Pegel für `Gauge` an `prvVisual.LevelL`/`LevelR` (Spitzenwert je Kanal
+    der letzten 1/25 s, steigt sofort, fällt um LEVEL_FALL = 0,08 je Bild; gkSequence
+    Einzelbild round(p·(n−1)), sonst Einzelbild 1 links über ⌊p·B⌋); has_level_gauge,
+    has_visual, visual_active, levels, peak_levels. Ruhe = Einzelbild 0 wie bisher.
+    Rückfrage 205.
+  - reststate.rs: WINDOW_FORMS, rest_for_form (InfoBoxWindow/QFI/TrayControl/
+    TrayControlFlow sehen sich selbst sichtbar, auch im Ruhebild von skin-render);
+    `prvQFI.CoverArt`/`MarkAvailable` = 0. Rückfrage 207.
+  - playback.rs: PlaybackState.open_forms, lyrics (`prvPlayingFileInfo.LiveLyrics`), qfi
+    (`prvQFI` FileInfo/FileName/Duration/Mark), tray_pin/tray_on_top (Umschalter
+    `TrayControl.Pin`/`StayOnTop`, nur bei offener Tray-Steuerung).
+  - playlist_input.rs: Form::playlist_item_at (Eintrag unter der Maus, ohne Kopfzeilen).
+  - examples/skin-render.rs: mit `--state` sieht sich ein Fensterformular ebenfalls sichtbar.
+jam-render (window.rs): ExtraSpec.on_top, passive (ohne Aktivierung), standalone (bleibt
+  sichtbar beim Verstecken); PopupEnv.pointer (Maus über X11, nur auf Wunsch:
+  WindowContent::wants_screen_pointer); WindowContent::extra_focus.
+jam-desktop: tray.rs Eintrag „Steuerung zeigen“ (Kennung 9, TrayCommand::ShowControl,
+  TrayState.control: ausgegraut ohne Formular); clipboard.rs copy_file (`text/uri-list` über
+  wl-copy --type bzw. xclip -t, sonst Text), uri_list.
+jam-session: WindowLayout.infobox, infobox_open, quick_info_off, tray_pinned, tray_on_top.
+JamPlayer:
+  - formwins.rs (neu, Untermodul von skinwin): Panes/SkinPane für Infobox, Schnellinfo und
+    Tray-Steuerung; Lagen (centered, qfi_position, tray_position), Verweilen (Hover,
+    QFI_DELAY 1 s, QFI_GRACE 300 ms, Sperre nach Klick/Mausrad/Taste), Aufträge
+    (FORM_ACTIONS), Info/Datei kopieren (copy_info_text), Liedtext aus dem Tag,
+    Speichern/Wiederherstellen, Skinwechsel (take_over). Rückfragen 203, 204, 206, 208.
+  - skinwin.rs: Fenster, Maus, Tasten, Takt und Visualisierung (auch Pegel der offenen
+    Tray-Steuerung) an formwins; Handler nimmt FORM_ACTIONS an; Tray-Steuerung bekommt beim
+    Öffnen den Fokus.
+  - menus.rs: Hauptmenü „Infobox“ und „Schnellinfo“ (Haken; ausgegraut ohne Formular bzw.
+    unter Wayland); infoctl.rs: open_info_paths (Dateiinfo zu gegebenen Dateien).
+  - desktop.rs: Outcome.show_control, Desktop.tray_control.
+  - testskin.rs: skin_with_forms/acs5_forms (InfoBoxWindow 160×60 mit Titel, Liedtext und
+    vier Knöpfen; QFI 140×40 mit Dateiname und Schließen; TrayControl 100×30 mit zwei Pegeln
+    gkSequence und drei Knöpfen).
+Angepasste Tests: jam-desktop tray menu_layout_and_labels und tests/tray_portal.rs (neuer
+  Eintrag „Steuerung zeigen“, 9 statt 8 Einträge), jam-session tests/state.rs
+  (WindowLayout mit den neuen Feldern).
+Tests (+12; make ci 640): formwins copy_info_line, positions_stay_on_screen,
+  infobox_centered_with_title_and_buttons, infobox_lyrics_from_tag, quick_info_after_dwell,
+  quick_info_not_on_headers_or_wayland, skin_without_forms, tray_control_pins_focus_and_levels;
+  visual_u4 gauge_levels, window_forms_see_themselves_visible; gui.rs infobox_and_quick_info
+  (Xvfb: Infobox mittig mit Titel, Schnellinfo nach Verweilen, weg beim Wegbewegen);
+  desktop.rs tray_control_from_menu (Test-Watcher: „Steuerung zeigen“ bei versteckten
+  Fenstern).
+Systempakete: keine neuen. Abhängigkeiten: keine neuen.
+Rückfragen: 203–208.

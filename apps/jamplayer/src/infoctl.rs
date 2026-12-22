@@ -72,6 +72,15 @@ impl FormWindow {
         let Some((items, index)) = self.info_items() else {
             return Reaction::default();
         };
+        self.open_info_paths(items, index)
+    }
+
+    /// Dateiinfo für `items` ab `index` öffnen (V3: laufender Titel aus der Infobox, Eintrag
+    /// der Schnellinfo).
+    pub(super) fn open_info_paths(&mut self, items: Vec<PathBuf>, index: usize) -> Reaction {
+        if items.is_empty() {
+            return Reaction::default();
+        }
         // offenes Fenster: bei Änderungen erst nachfragen (Rückfrage 198)
         if let Some(p) = self.info.as_mut() {
             let a = p.request(After::Replace(items, index));
@@ -111,6 +120,7 @@ impl FormWindow {
             generation: p.generation,
             min_size: INFO_SIZE,
             max_size: (Some(INFO_SIZE.0), Some(INFO_SIZE.1)),
+            ..ExtraSpec::default()
         }]
     }
 

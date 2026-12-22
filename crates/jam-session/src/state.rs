@@ -220,6 +220,20 @@ pub struct WindowLayout {
     pub playlist: Option<WindowGeom>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equalizer: Option<WindowGeom>,
+    /// Lage der Infobox (V3; Größe = Formular).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub infobox: Option<WindowGeom>,
+    /// Infobox offen (V3).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub infobox_open: bool,
+    /// Schnellinfo abgeschaltet (V3; Vorgabe an).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quick_info_off: bool,
+    /// Tray-Steuerung angeheftet bzw. im Vordergrund (V3).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tray_pinned: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tray_on_top: bool,
 }
 
 impl WindowLayout {
