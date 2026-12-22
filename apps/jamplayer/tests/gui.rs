@@ -1406,3 +1406,164 @@ fn equalizer_window_drag_and_restore() {
     exit(&mut child, main);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Lage und Größe eines Fensters (Bildschirm).
+fn geometry(conn: &RustConnection, win: Window, root: Window) -> (i32, i32, u32, u32) {
+    let (x, y) = origin(conn, win, root);
+    let g = conn.get_geometry(win).unwrap().reply().unwrap();
+    (
+        i32::from(x),
+        i32::from(y),
+        u32::from(g.width),
+        u32::from(g.height),
+    )
+}
+
+/// Ziehen mit der Maus von (x, y) um (dx, dy) in Schritten (Bildschirm).
+fn drag_by(conn: &RustConnection, root: Window, (x, y): (i32, i32), (dx, dy): (i32, i32)) {
+    let p = |x: i32, y: i32| (x as i16, y as i16);
+    let (sx, sy) = p(x, y);
+    fake(conn, root, "move", sx, sy);
+    fake(conn, root, "down", sx, sy);
+    for k in 1..=5 {
+        let (mx, my) = p(x + dx * k / 5, y + dy * k / 5);
+        fake(conn, root, "move", mx, my);
+    }
+    let (ex, ey) = p(x + dx, y + dy);
+    fake(conn, root, "up", ex, ey);
+    std::thread::sleep(Duration::from_millis(200));
+}
+
+/// U6 (`ui-window.md` v0.2): Größe per Ziehen am unteren Rand (Breite fest), Ablösen der
+/// eingebetteten Playlist durch Ziehen, Einrasten unter dem Hauptfenster, gemeinsames
+/// Verschieben, Wiederherstellen nach Neustart.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn window_resize_detach_snap_restore() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u6-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_window()).unwrap();
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 30);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_geom = |win: Window, what: &str, f: &dyn Fn((i32, i32, u32, u32)) -> bool| {
+        let t = Instant::now();
+        loop {
+            let g = geometry(&conn, win, root);
+            if f(g) {
+                return g;
+            }
+            assert!(t.elapsed() < TIMEOUT, "{what}: {g:?}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let (w0, h0) = testskin::WINDOW_SIZE;
+    let top = testskin::WINDOW_TOP;
+
+    // 1. Lauf
+    let mut child = start_eq(&skin, &session, std::slice::from_ref(&wav), &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    std::thread::sleep(Duration::from_millis(400));
+    let (mx, my, mw, mh) = wait_geom(main, "Anfangsgröße", &|g| (g.2, g.3) == (w0, h0));
+    assert_eq!((mw, mh), (w0, h0));
+    // Größe: 3 px über dem unteren Rand um +20 nach unten ziehen → Höhe +20, Breite gleich
+    drag_by(&conn, root, (mx + 60, my + h0 as i32 - 3), (0, 20));
+    let (mx, my, _, mh) = wait_geom(main, "Höhe +20", &|g| g.3 == h0 + 20 && g.2 == w0);
+    // rechter Rand (Breite fest) verschiebt das Fenster
+    drag_by(&conn, root, (mx + w0 as i32 - 2, my + 20), (10, 0));
+    let (mx, my, _, _) = wait_geom(main, "rechter Rand verschiebt", &|g| g.0 == mx + 10);
+    // Ablösen: Ziehen an der freien Fläche der Playlist um (+150, +30)
+    drag_by(&conn, root, (mx + 30, my + top + 20), (150, 30));
+    let pl = wait_win(&mut child, "Playlist");
+    let (_, _, _, mh2) = wait_geom(main, "Hauptfenster ohne Playlist", &|g| g.3 == top as u32);
+    assert_eq!(mh2, top as u32);
+    let (px, py, pw, ph) = geometry(&conn, pl, root);
+    assert_eq!(
+        (px, py),
+        (mx + 150, my + top + 30),
+        "abgelöst und verschoben"
+    );
+    assert_eq!((pw, ph), (w0, mh - top as u32));
+    // Einrasten: so ziehen, dass die Playlist 5 px unter dem Hauptfenster steht, x 3 daneben
+    let target = (mx + 3, my + top + 5);
+    drag_by(
+        &conn,
+        root,
+        (px + 30, py + 20),
+        (target.0 - px, target.1 - py),
+    );
+    let (px, py, _, _) = wait_geom(pl, "eingerastet", &|g| g.1 == my + top && g.0 == mx + 3);
+    // gemeinsames Verschieben: Hauptfenster an freier Fläche um (+40, +25)
+    drag_by(&conn, root, (mx + 5, my + 40), (40, 25));
+    let (mx2, my2, _, _) = wait_geom(main, "Hauptfenster verschoben", &|g| g.0 == mx + 40);
+    assert_eq!(my2, my + 25);
+    wait_geom(pl, "Playlist geht mit", &|g| {
+        (g.0, g.1) == (px + 40, py + 25)
+    });
+    // Beenden über den Knopf
+    let exit = |child: &mut Kill, x: i32, y: i32| {
+        fake(&conn, root, "move", (x + 70) as i16, (y + 20) as i16);
+        fake(&conn, root, "down", (x + 70) as i16, (y + 20) as i16);
+        fake(&conn, root, "up", (x + 70) as i16, (y + 20) as i16);
+        let t = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break s;
+            }
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status:?}\n{}", stderr());
+    };
+    exit(&mut child, mx2, my2);
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.windows.playlist_detached, "{:?}", st.windows);
+    let pg = st.windows.playlist.unwrap();
+    assert_eq!((pg.x, pg.y), (px + 40, py + 25));
+    let m = st.windows.main.unwrap();
+    assert_eq!((m.x, m.y, m.h), (mx2, my2, top as u32));
+
+    // 2. Lauf: gleiche Lagen, Playlist abgelöst
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    let pl = wait_win(&mut child, "Playlist");
+    wait_geom(main, "Hauptfenster wiederhergestellt", &|g| {
+        (g.0, g.1, g.3) == (mx2, my2, top as u32)
+    });
+    wait_geom(pl, "Playlist wiederhergestellt", &|g| {
+        (g.0, g.1, g.2, g.3) == (pg.x, pg.y, pg.w, pg.h)
+    });
+    exit(&mut child, mx2, my2);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -9,6 +9,8 @@
 pub mod eqwin;
 #[path = "menus.rs"]
 pub mod menus;
+#[path = "winlayout.rs"]
+pub mod winlayout;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -462,7 +464,7 @@ pub struct FormWindow {
     menu: Option<MenuStack>,
     /// Gewünschtes Menü, geöffnet bei der nächsten Abfrage der Menüfenster; `true` = aus dem
     /// Equalizer-Fenster (Lage relativ zu ihm).
-    menu_request: Option<(MenuRequest, bool)>,
+    menu_request: Option<(MenuRequest, Option<u64>)>,
     /// Immer im Vordergrund.
     on_top: bool,
     /// Laufender Skin (Menü „Skins“, Speichern).
@@ -477,6 +479,16 @@ pub struct FormWindow {
     eq: Option<eqwin::EqPane>,
     /// Zuletzt gezeichnete Größe des Hauptfensters.
     size: (u32, u32),
+    /// Ablösbares eingebettetes Formular (U6).
+    pl: Option<winlayout::PlPane>,
+    /// Lage des Hauptfensters (Bildschirm), soweit bekannt (U6).
+    main_pos: Option<(i32, i32)>,
+    /// Fensterlagen steuerbar (X11, U6).
+    positions: bool,
+    /// Durchsichtiger Rand des letzten Bilds des Hauptfensters (U6).
+    insets: jam_render::dock::Insets,
+    /// Gespeicherte Größe des Hauptfensters (Start, U6).
+    saved_size: Option<(u32, u32)>,
 }
 
 impl FormWindow {
@@ -487,6 +499,7 @@ impl FormWindow {
         form.set_action_handler(Arc::new(Handler(commands.clone())));
         let eq = eqwin::load_pane(skin, &form, Arc::new(Handler(commands.clone())));
         let size = form.initial_size();
+        let pl = winlayout::pane_of(&form);
         Ok(FormWindow {
             opener: None,
             form,
@@ -507,6 +520,11 @@ impl FormWindow {
             vis: VisClock::default(),
             eq,
             size,
+            pl,
+            main_pos: None,
+            positions: false,
+            insets: jam_render::dock::Insets::default(),
+            saved_size: None,
         })
     }
 
@@ -773,7 +791,23 @@ impl WindowContent for FormWindow {
     }
 
     fn initial_size(&self) -> (u32, u32) {
-        self.form.initial_size()
+        self.saved_size.unwrap_or_else(|| self.form.initial_size())
+    }
+
+    fn initial_position(&self) -> Option<(i32, i32)> {
+        self.main_pos
+    }
+
+    fn moved(&mut self, pos: (i32, i32)) {
+        self.main_pos = Some(pos);
+    }
+
+    fn edge_hit(&self, key: Option<u64>, x: i32, y: i32) -> Option<jam_render::dock::EdgeHit> {
+        self.edge_hit_at(key, x, y)
+    }
+
+    fn visible_insets(&self, key: Option<u64>) -> jam_render::dock::Insets {
+        self.insets_of(key)
     }
 
     fn min_size(&self) -> (u32, u32) {
@@ -789,6 +823,7 @@ impl WindowContent for FormWindow {
         self.form.layout(size);
         let mut s = Surface::new(size.0, size.1)?;
         self.form.render(&mut s);
+        self.insets = jam_render::dock::visible_insets(&s);
         Some(s)
     }
 
@@ -854,6 +889,13 @@ impl WindowContent for FormWindow {
             }
         }
         let resp = form_pointer(&mut self.form, event);
+        // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
+        if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
+            if resp.window_drag_started && self.positions && self.in_detachable(x, y) {
+                self.form.pointer_cancel();
+                return self.detach_playlist(true);
+            }
+        }
         let mut r = Reaction {
             redraw: resp.redraw,
             start_drag: resp.window_drag_started,
@@ -865,7 +907,7 @@ impl WindowContent for FormWindow {
             r.redraw |= self.update();
         }
         if let Some(req) = resp.menu {
-            self.menu_request = Some((req, false));
+            self.menu_request = Some((req, None));
             r.start_drag = false;
         }
         self.report_script_errors();
@@ -873,12 +915,16 @@ impl WindowContent for FormWindow {
     }
 
     fn popups(&mut self, env: &PopupEnv) -> Vec<PopupSpec> {
-        if let Some((req, from_eq)) = self.menu_request.take() {
+        self.note_env(env);
+        if let Some((req, from)) = self.menu_request.take() {
             let mut env = *env;
-            if from_eq {
-                if let Some(p) = self.eq.as_ref().and_then(|e| e.pos) {
-                    env.origin = p;
-                }
+            let pos = match from {
+                Some(eqwin::EQ_KEY) => self.eq.as_ref().and_then(|e| e.pos),
+                Some(winlayout::PL_KEY) => self.pl.as_ref().and_then(|p| p.pos),
+                _ => None,
+            };
+            if let Some(p) = pos {
+                env.origin = p;
             }
             self.open_menu(req, &env);
         }
@@ -886,30 +932,44 @@ impl WindowContent for FormWindow {
     }
 
     fn extra_windows(&mut self, env: &PopupEnv) -> Vec<ExtraSpec> {
-        self.eq_specs(env)
+        self.note_env(env);
+        let mut v = self.pl_specs();
+        v.extend(self.eq_specs(env));
+        v
     }
 
     fn render_extra(&mut self, key: u64, size: (u32, u32)) -> Option<Surface> {
-        (key == eqwin::EQ_KEY).then(|| self.eq_render(size))?
+        match key {
+            eqwin::EQ_KEY => self.eq_render(size),
+            winlayout::PL_KEY => self.pl_render(size),
+            _ => None,
+        }
     }
 
     fn extra_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
-        if key != eqwin::EQ_KEY {
-            return Reaction::default();
+        match key {
+            eqwin::EQ_KEY => self.eq_pointer(event),
+            winlayout::PL_KEY => self.pl_pointer(event),
+            _ => Reaction::default(),
         }
-        self.eq_pointer(event)
     }
 
     fn extra_closed(&mut self, key: u64) -> Reaction {
-        Reaction {
-            redraw: key == eqwin::EQ_KEY && self.set_equalizer_open(false),
-            ..Reaction::default()
+        match key {
+            eqwin::EQ_KEY => Reaction {
+                redraw: self.set_equalizer_open(false),
+                ..Reaction::default()
+            },
+            winlayout::PL_KEY => self.dock_playlist(),
+            _ => Reaction::default(),
         }
     }
 
     fn extra_moved(&mut self, key: u64, pos: (i32, i32)) {
-        if key == eqwin::EQ_KEY {
-            self.eq_moved(pos);
+        match key {
+            eqwin::EQ_KEY => self.eq_moved(pos),
+            winlayout::PL_KEY => self.pl_moved(pos),
+            _ => {}
         }
     }
 
@@ -1015,7 +1075,7 @@ impl WindowContent for FormWindow {
             Key::Char('a') if self.modifiers.ctrl => ListKey::SelectAll,
             _ => return Reaction::default(),
         };
-        let resp = self.form.key_down(k);
+        let resp = self.list_form_mut().key_down(k);
         let mut r = Reaction {
             redraw: resp.redraw,
             ..Reaction::default()
@@ -1038,7 +1098,7 @@ impl WindowContent for FormWindow {
 
     fn focus_changed(&mut self, focused: bool) -> Reaction {
         Reaction {
-            redraw: self.form.set_list_active(focused),
+            redraw: self.list_form_mut().set_list_active(focused),
             ..Reaction::default()
         }
     }
@@ -1195,15 +1255,15 @@ impl Live {
 /// `jamplayer --skin <datei>`: Fenster öffnen, bis es geschlossen wird. Mit `session` folgen
 /// die Anzeigen der Wiedergabe.
 /// Zeigt das Hauptformular des Skins `path`, bis das Fenster geschlossen wird; liefert die
-/// Sitzung, den Skin und ob das Equalizer-Fenster offen war zurück (zum Speichern).
-/// `eq_window`: Equalizer-Fenster beim Start öffnen (gespeicherter Zustand, U5).
+/// Sitzung, den Skin und den Fensterzustand zurück (zum Speichern). `windows`: gespeicherter
+/// Fensterzustand (Equalizer offen, U5; Lagen, Größen, Andocken, U6).
 pub fn run(
     path: &Path,
     session: Option<Session>,
     opener: Option<SessionOpener>,
     desktop: Option<crate::desktop::Desktop>,
-    eq_window: bool,
-) -> Result<(Option<Session>, PathBuf, bool), String> {
+    windows: Windows,
+) -> Result<(Option<Session>, PathBuf, Windows), String> {
     let debug = debug_enabled();
     let (mut content, warnings) = open_skin(path)?;
     for w in warnings.iter().filter(|_| debug) {
@@ -1224,13 +1284,26 @@ pub fn run(
         content.set_desktop(d);
     }
     content.set_skin(path, crate::start::skins_dir());
-    content.set_equalizer_open(eq_window);
+    content.set_equalizer_open(windows.equalizer);
+    content.restore_layout(&windows.layout);
     let content = window::run(content).map_err(|e| e.to_string())?;
     let skin = content
         .skin_path()
         .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
-    let eq = content.equalizer_open();
-    Ok((content.into_session(), skin, eq))
+    let windows = Windows {
+        equalizer: content.equalizer_open(),
+        layout: content.window_layout(),
+    };
+    Ok((content.into_session(), skin, windows))
+}
+
+/// Gespeicherter Fensterzustand der Skin-Oberfläche.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Windows {
+    /// Equalizer-Fenster offen (U5)
+    pub equalizer: bool,
+    /// Lagen, Größen, Andocken (U6)
+    pub layout: jam_session::state::WindowLayout,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -1921,6 +1994,7 @@ mod tests {
     const ENV: PopupEnv = PopupEnv {
         origin: (100, 100),
         screen: (0, 0, 1000, 800),
+        positions: false,
     };
 
     /// Mitte des Eintrags `text` im Menü `level` (relativ zum Menü).

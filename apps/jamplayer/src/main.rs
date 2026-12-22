@@ -638,11 +638,18 @@ fn run_skin(args: &Args) -> Result<(), String> {
         }
         Ok(Session::new(p, seed()))
     });
-    let eq_window = saved.as_ref().is_some_and(|s| s.equalizer_window);
-    let (session, skin, eq_window) = skinwin::run(&skin, session, Some(opener), desk, eq_window)?;
+    let windows = skinwin::Windows {
+        equalizer: saved.as_ref().is_some_and(|s| s.equalizer_window),
+        layout: saved
+            .as_ref()
+            .map(|s| s.windows.clone())
+            .unwrap_or_default(),
+    };
+    let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
     if let Some(path) = &args.session_file {
         let mut st = start::state_to_save(session.as_ref(), saved, &skin);
-        st.equalizer_window = eq_window;
+        st.equalizer_window = windows.equalizer;
+        st.windows = windows.layout;
         if let Err(e) = st.save(path) {
             eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display());
         }

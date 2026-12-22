@@ -36,6 +36,8 @@ pub struct EqPane {
     pub generation: u64,
     /// Letzte bekannte Lage (Bildschirm); beim Wiederöffnen dort.
     pub pos: Option<(i32, i32)>,
+    /// Durchsichtiger Rand des letzten Bilds (Einrasten, U6).
+    pub insets: jam_render::dock::Insets,
 }
 
 /// Lädt `EqualizerFrame`, falls der Skin es hat und das Hauptformular es nicht einbettet.
@@ -50,6 +52,7 @@ pub fn load_pane(skin: &Skin, main: &Form, handler: Arc<dyn ActionHandler>) -> O
         open: false,
         generation: 0,
         pos: None,
+        insets: jam_render::dock::Insets::default(),
     })
 }
 
@@ -149,12 +152,15 @@ impl FormWindow {
         let pos = e
             .pos
             .unwrap_or((env.origin.0, env.origin.1 + self.size.1 as i32));
+        let size = e.form.initial_size();
         vec![ExtraSpec {
             key: EQ_KEY,
             title: format!("Equalizer – {}", self.title),
-            size: e.form.initial_size(),
+            size,
             pos: Some(pos),
             generation: e.generation,
+            min_size: size,
+            max_size: (Some(size.0), Some(size.1)),
         }]
     }
 
@@ -164,6 +170,7 @@ impl FormWindow {
         e.form.layout(size);
         let mut s = Surface::new(size.0, size.1)?;
         e.form.render(&mut s);
+        e.insets = jam_render::dock::visible_insets(&s);
         Some(s)
     }
 
@@ -196,7 +203,7 @@ impl FormWindow {
             r.redraw |= self.update();
         }
         if let Some(req) = resp.menu {
-            self.menu_request = Some((req, true));
+            self.menu_request = Some((req, Some(EQ_KEY)));
             r.start_drag = false;
         }
         for err in self
@@ -284,6 +291,7 @@ mod tests {
     const ENV: PopupEnv = PopupEnv {
         origin: (100, 100),
         screen: (0, 0, 1000, 800),
+        positions: false,
     };
 
     fn eq_window(dsp: Option<DspSettings>) -> FormWindow {

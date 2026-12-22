@@ -215,3 +215,29 @@ fn equalizer_state_roundtrip() {
     assert!(!back.equalizer_window);
     assert_eq!(back.dsp.balance, 0.0);
 }
+
+/// U6: Fensterlagen und Andockzustand bleiben erhalten; leer fehlen sie in der Datei.
+#[test]
+fn window_layout_roundtrip() {
+    use jam_session::state::{WindowGeom, WindowLayout};
+    let mut st = SessionState::default();
+    assert!(!st.to_json().contains("windows"));
+    st.windows = WindowLayout {
+        main: Some(WindowGeom {
+            x: 10,
+            y: 20,
+            w: 369,
+            h: 198,
+        }),
+        playlist_detached: true,
+        playlist: Some(WindowGeom {
+            x: 10,
+            y: 218,
+            w: 369,
+            h: 442,
+        }),
+        equalizer: None,
+    };
+    let back = SessionState::from_json(&st.to_json()).unwrap();
+    assert_eq!(back.windows, st.windows);
+}

@@ -100,6 +100,13 @@ jamplayer --help
   Stimme) und „Zurücksetzen“ stehen im Menü am Voreinstellungsknopf des Skins, sonst im
   Hauptmenü unter „Equalizer-Einstellungen ▸“. Werte, Ein/Aus, Balance und ob das Fenster
   offen ist, bleiben in der Sitzung.
+- **Fenster:** Am Rand des Fensters (bis 4 px nach innen vom sichtbaren Rand) ändert Ziehen
+  die Größe, soweit der Skin es erlaubt; sonst verschiebt es das Fenster. Die eingebettete
+  Playlist lässt sich durch Ziehen an einer freien Fläche als eigenes Fenster ablösen
+  (Hauptmenü „Playlist abdocken“/„Playlist andocken“ geht ebenso). Fenster rasten bis 8 px
+  aneinander und am Bildschirmrand ein; das Hauptfenster nimmt eingerastete Fenster mit. Unter
+  Wayland nur Größe ändern und Ablösen über das Menü. Lagen, Größen und der Andockzustand
+  bleiben in der Sitzung.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
