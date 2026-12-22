@@ -3935,3 +3935,5 @@ Tests (+9): jam-desktop tray (Menü/Labels, Rasten/Bild), shortcuts (Kennungen),
   Linksklick versteckt/zeigt, WM_DELETE_WINDOW versteckt, Kürzel zeigt, Menü „Beenden“).
 Systempakete: keine neuen (dbus-daemon, dbus-bin schon im Containerfile).
 Rückfragen: 190–194.
+
+2026-12-22 Spec-Team: V1 zusammengeführt (5353cc6), Antworten 190–194; make ci grün (611 Tests).

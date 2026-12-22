@@ -1075,3 +1075,15 @@ Geprüft nach dem Zusammenführen (d5bfe7a): make ci grün (600 Tests). Sichtpr�
 | 192 | 2026-12-22 | Auftrag V1 Punkt 3, globale Kürzel | **Kürzel und Vorschläge** (Format der XDG-Spezifikation „shortcuts“): `play-pause` CTRL+ALT+Home, `stop` CTRL+ALT+End, `next` CTRL+ALT+Page_Down, `previous` CTRL+ALT+Page_Up, `volume-up` CTRL+ALT+plus, `volume-down` CTRL+ALT+minus (je 2 %), `show-window` CTRL+ALT+J (zeigt versteckte Fenster und holt das Hauptfenster nach vorn). Ablauf: `CreateSession`, `BindShortcuts` (ohne Elternfenster) in einem eigenen Thread, danach `Activated` der eigenen Sitzung. Bei jedem Start neu gebunden (die Desktops merken sich die Zuordnung je Anwendung). **Kein X11-Grab:** er bräuchte eine eigene Tastaturbehandlung am Desktop vorbei, kollidiert mit Kürzeln anderer Programme und wirkt unter Wayland nicht; mit x11rb ginge es ohne unsafe, wird aber bewusst nicht angeboten. Passen Kennungen und Vorschläge? | So umgesetzt (`jam_desktop::shortcuts`). |
 | 193 | 2026-12-22 | Auftrag V1 Punkt 2, Schließen | **Schließen in den Infobereich:** Hauptmenü-Eintrag „Beim Schließen in den Infobereich“ (Haken, immer sichtbar), gespeichert in der Sitzung (`close_to_tray`, fehlt = aus). Wirkt auf das Schließen durch die Fensterverwaltung und auf die Skin-Aktion `acMainExit` (Schließknopf der Skins), **nicht** auf „Beenden“ im Hauptmenü, „Beenden“ im Menü des Symbols und MPRIS `Quit` – die beenden immer. Nur wenn das Symbol beim Watcher angemeldet ist; sonst beendet Schließen wie bisher. Einverstanden, auch dass `acMainExit` versteckt? | So umgesetzt. |
 | 194 | 2026-12-22 | Auftrag V1, Wayland | **Verstecken unter Wayland:** winit 0.30 kann Fenster unter Wayland nicht verstecken (`set_visible` ohne Wirkung). Dort werden sie beim Verstecken zusätzlich minimiert; Zeigen bittet über `focus_window` um Aktivierung (xdg-activation), ob der Compositor das minimierte Fenster zurückholt, entscheidet er. Alternative wäre Schließen und Neuöffnen der Fenster (aufwendig, Zustand und Lage gehen unter Wayland verloren). Reicht das vorerst? | Minimieren unter Wayland. |
+
+### Antwort des Spec-Teams zu 190–194 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 190 | Einverstanden. |
+| 191 | Einverstanden, auch Mittelklick = Abspielen/Pause. |
+| 192 | Einverstanden; kein X11-Grab. |
+| 193 | Einverstanden: auch der Schließen-Knopf des Skins (`acMainExit`) versteckt bei eingeschalteter Einstellung; „Beenden“ in Menüs und MPRIS beendet immer. |
+| 194 | Einverstanden (Grenze von winit unter Wayland); in den bekannten Grenzen der 0.4.0 aufführen. |
+
+Geprüft nach dem Zusammenführen (5353cc6): make ci grün (611 Tests).
