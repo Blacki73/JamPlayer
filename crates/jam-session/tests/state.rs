@@ -250,6 +250,16 @@ fn window_layout_roundtrip() {
         tray_on_top: false,
         // V4: eingebaute Visualisierung
         visualization: Some("scope".into()),
+        // W2: Musikbibliothek
+        library: Some(WindowGeom {
+            x: 10,
+            y: 20,
+            w: 640,
+            h: 476,
+        }),
+        library_open: true,
+        library_split: Some(180),
+        library_grouping: Some(2),
     };
     let json = st.to_json();
     assert!(json.contains("visualization") && json.contains("scope"));

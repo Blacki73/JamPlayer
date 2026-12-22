@@ -246,7 +246,10 @@ Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
 
 **Stand 0.5.0 (2026-12-22):** W1 (Bibliothek-Kern `jam-library`: Einlesen, Datenbank,
 Überwachung, Statistik, Bewertungen, Abfrage-API, Seite „Bibliothek“ in den Einstellungen) auf
-`t05-w1` fertig, Rückfragen 219–221. Als Nächstes W2 (Musikbibliothek im Skin).
+`t05-w1` fertig, Rückfragen 219–221. W2 (Musikbibliothek im Skin: Fenster
+`MusicLibraryFrame`, Baum, Tabelle, Suche, Doppelklick/Ziehen in die Playlist, Entfernen mit
+Nachfrage, Teiler) auf `t05-w2` fertig, Rückfragen 222–224; Bildvergleich des Ruhezustands
+durch das Spec-Team.
 
 ## 5. Risiken
 
@@ -260,6 +263,7 @@ Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
 | R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
 | R8 | Paketabhängigkeiten auf C-Bibliotheken unterscheiden sich je nach Distribution (z. B. `libasound2` auf Debian 12 und Ubuntu 22.04, `libasound2t64` auf Ubuntu 24.04) | Sobald die erste C-Bibliothek dazukommt: alternative Abhängigkeiten (`libasound2 \| libasound2t64`) in `build-deb.sh` eintragen und das AppImage auf Debian 12, Ubuntu 22.04/24.04 und Mint testen |
 | R9 | Fensterschicht hängt an einer Vorabversion (`winit` =0.31.0-beta.5, V6/Rückfrage 217): API kann sich bis 0.31.0 ändern, Fehler der Beta | Version genau gepinnt; nach Erscheinen von winit 0.31.0 umstellen (eigener Schritt, GUI- und Wayland-Tests als Abnahme); Drag & Drop und Menüs bei jeder Freigabe von Hand prüfen |
+| R10 | Ladezeit großer Bibliotheken: jam-library liest die ganze Datenbank (JSON) beim Start ein und hält sie im Speicher (W1, Rückfrage 219); bei sehr großen Sammlungen (100 000 Titel und mehr) kann der Start spürbar dauern | In W7 mit erzeugten Bibliotheken (10 000, 100 000 Titel) messen (Laden, Speichern, Abfragen, Speicherbedarf); bei Bedarf Laden im Hintergrund bzw. ein kompakteres oder inkrementelles Format |
 | R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
 
 ## 6. Entscheidungen

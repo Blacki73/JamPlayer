@@ -249,6 +249,7 @@ mod tests {
                     ..Tags::default()
                 },
                 cover: Default::default(),
+                rating: 0,
             },
             i64::from(n) * 10,
         );

@@ -8,7 +8,14 @@
   Hintergrund mit Fortschritt und Abbrechen, danach nur Neues und Geändertes; Überwachung
   der Ordner. Wiedergaben (ab der Hälfte bzw. 4 Minuten), zuletzt gespielt, hinzugefügt am,
   Bewertungen 0–5 (übersteht Umbenennen; auf Wunsch auch in die Dateien). Anzeige im Skin
-  folgt mit W2/W3; MPRIS meldet die Bewertung.
+  folgt mit W2/W3; MPRIS meldet die Bewertung. Bewertungen aus vorhandenen Tags werden beim
+  ersten Einlesen übernommen.
+- **Musikbibliothek im Skin (W2):** Fenster `MusicLibraryFrame` des Skins (Strg+M, Hauptmenü
+  „Musikbibliothek“, Knöpfe des Skins): Datenquellen „Lokale Dateien“ und „Lesezeichen“,
+  Gruppierung (Interpret, Interpret/Album, Album, Genre, Jahr, Ordner) mit Baum, Tabelle mit
+  Schnellsuche und Infotext; Doppelklick/Eingabe spielt, Ziehen in die Playlist fügt an der
+  Ablagestelle ein, Kontextmenü mit Bewertung; Entfernen nur aus der Bibliothek (mit
+  Nachfrage); Teiler verschiebbar; Lage und Zustand in der Sitzung.
 
 ## 0.4.0 – Testversion (2026-12-22)
 

@@ -180,5 +180,6 @@ pub fn read_file(path: &Path, covers: &mut CoverCache) -> std::io::Result<Scanne
             track: track_number(&t.track),
         },
         cover,
+        rating: jam_tags::rating::read_rating(path).unwrap_or(0).min(5),
     })
 }

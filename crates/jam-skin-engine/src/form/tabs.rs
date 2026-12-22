@@ -97,19 +97,22 @@ impl Form {
             return Vec::new();
         }
         // Datenquelle: Binding auf `Action` (§1.1); das letzte mit angebotenen Karten
-        let Some(names) = n
+        let Some((names, active)) = n
             .bindings
             .iter()
             .rev()
             .filter(|b| b.target_pin.eq_ignore_ascii_case("Action"))
-            .find_map(|b| self.pin_source.tabs(&b.source, &b.source_pin))
+            .find_map(|b| {
+                let names = self.pin_source.tabs(&b.source, &b.source_pin)?;
+                Some((names, self.pin_source.active_tab(&b.source, &b.source_pin)))
+            })
         else {
             return Vec::new();
         };
         if names.is_empty() {
             return Vec::new();
         }
-        let active = 0usize;
+        let active = active.min(names.len() - 1);
         let empty = Element::new("property");
         let opts = props::find(&n.properties, "TabsOptions").unwrap_or(&empty);
         let opt_bool = |name: &str| {

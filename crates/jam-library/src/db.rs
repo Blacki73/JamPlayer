@@ -11,7 +11,7 @@
 //!   Größe auf (umbenannt, verschoben, Ordner wieder aufgenommen), bekommt sie die Statistik
 //!   zurück (Rückfrage 220).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,14 @@ pub fn migrate(doc: &mut Value, steps: &[Step], target: u32) -> Result<u32, Load
     Ok(from)
 }
 
+/// Aus der Bibliothek entfernte Datei, die beim Einlesen übergangen wird (W2: „Entfernen“
+/// löscht nicht von der Platte).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Excluded {
+    #[serde(with = "path_serde")]
+    path: PathBuf,
+}
+
 /// Statistik einer verschwundenen Datei.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Orphan {
@@ -108,6 +116,8 @@ struct Document {
     tracks: Vec<Track>,
     #[serde(default)]
     orphans: Vec<Orphan>,
+    #[serde(default)]
+    excluded: Vec<Excluded>,
 }
 
 /// Die Bibliothek im Speicher.
@@ -116,6 +126,8 @@ pub struct Library {
     tracks: Vec<Track>,
     by_path: HashMap<PathBuf, usize>,
     orphans: Vec<Orphan>,
+    /// Aus der Bibliothek entfernte Dateien (W2).
+    excluded: HashSet<PathBuf>,
     next_id: TrackId,
     dirty: bool,
     generation: u64,
@@ -175,8 +187,40 @@ impl Library {
 
     /// Muss die Datei (neu) gelesen werden?
     pub fn needs_update(&self, path: &Path, size: u64, mtime_ns: i64) -> bool {
-        self.get(path)
-            .is_none_or(|t| t.size != size || t.mtime_ns != mtime_ns)
+        !self.excluded.contains(path)
+            && self
+                .get(path)
+                .is_none_or(|t| t.size != size || t.mtime_ns != mtime_ns)
+    }
+
+    /// Titel aus der Bibliothek entfernen, ohne die Dateien anzurühren (W2); spätere
+    /// Durchläufe übergehen sie, bis ihr Ordner wieder aufgenommen wird
+    /// ([`Library::include_under`]). Liefert die Zahl der entfernten Titel.
+    pub fn exclude(&mut self, paths: &[PathBuf], now: i64) -> usize {
+        let mut n = 0;
+        for p in paths {
+            n += usize::from(self.remove(p, now));
+            self.excluded.insert(p.clone());
+        }
+        self.touch();
+        n
+    }
+
+    /// Ist die Datei aus der Bibliothek entfernt worden?
+    pub fn is_excluded(&self, path: &Path) -> bool {
+        self.excluded.contains(path)
+    }
+
+    /// Entfernte Dateien unter `dir` wieder zulassen (Ordner erneut aufgenommen); `true`, wenn
+    /// es welche gab.
+    pub fn include_under(&mut self, dir: &Path) -> bool {
+        let before = self.excluded.len();
+        self.excluded.retain(|p| !p.starts_with(dir));
+        let changed = self.excluded.len() != before;
+        if changed {
+            self.touch();
+        }
+        changed
     }
 
     /// Eingelesene Datei übernehmen: neu anlegen (Statistik ggf. aus [`Orphan`]) oder
@@ -192,12 +236,16 @@ impl Library {
             t.duration_ms = s.duration_ms;
             t.tags = s.tags;
             t.cover = s.cover;
+            // Bewertung aus dem Tag nur, solange die Bibliothek keine hat (Antwort 221)
+            if t.stats.rating == 0 {
+                t.stats.rating = s.rating.min(5);
+            }
             t.rekey();
             let id = t.id;
             self.touch();
             return id;
         }
-        let stats = match self
+        let mut stats = match self
             .orphans
             .iter()
             .position(|o| o.fingerprint == s.fingerprint && o.size == s.size)
@@ -208,6 +256,9 @@ impl Library {
                 ..Stats::default()
             },
         };
+        if stats.rating == 0 {
+            stats.rating = s.rating.min(5);
+        }
         let id = self.next_id;
         self.next_id += 1;
         let mut t = Track {
@@ -330,6 +381,8 @@ impl Library {
             next_id: TrackId,
             tracks: &'a [&'a Track],
             orphans: &'a [Orphan],
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            excluded: Vec<Excluded>,
         }
         let mut tracks: Vec<&Track> = self.tracks.iter().collect();
         tracks.sort_by_key(|t| t.id);
@@ -339,6 +392,15 @@ impl Library {
             next_id: self.next_id,
             tracks: &tracks,
             orphans: &self.orphans,
+            excluded: {
+                let mut v: Vec<Excluded> = self
+                    .excluded
+                    .iter()
+                    .map(|p| Excluded { path: p.clone() })
+                    .collect();
+                v.sort_by(|a, b| a.path.cmp(&b.path));
+                v
+            },
         })
         .unwrap_or_default()
     }
@@ -361,6 +423,7 @@ impl Library {
             serde_json::from_value(doc).map_err(|e| LoadError::Format(e.to_string()))?;
         let mut lib = Library::new();
         lib.orphans = d.orphans;
+        lib.excluded = d.excluded.into_iter().map(|e| e.path).collect();
         for mut t in d.tracks {
             if lib.by_path.contains_key(&t.path) {
                 continue;
@@ -444,7 +507,42 @@ mod tests {
                 ..Tags::default()
             },
             cover: Default::default(),
+            rating: 0,
         }
+    }
+
+    #[test]
+    fn excluded_stay_out_until_folder_added() {
+        let mut lib = Library::new();
+        lib.apply_scanned(scanned("/m/x/a.mp3", 1), 1);
+        lib.apply_scanned(scanned("/m/x/b.mp3", 2), 1);
+        assert_eq!(lib.exclude(&[PathBuf::from("/m/x/a.mp3")], 5), 1);
+        assert_eq!(lib.len(), 1);
+        assert!(!lib.needs_update(Path::new("/m/x/a.mp3"), 1001, 5));
+        // gespeichert und wieder geladen
+        let (back, _) = Library::from_json(&lib.to_json()).unwrap();
+        assert!(back.is_excluded(Path::new("/m/x/a.mp3")));
+        let mut back = back;
+        assert!(back.include_under(Path::new("/m/x")));
+        assert!(back.needs_update(Path::new("/m/x/a.mp3"), 1001, 5));
+    }
+
+    #[test]
+    fn rating_from_tags_only_without_own() {
+        // Antwort 221: Bewertung aus dem Tag beim ersten Einlesen; eine eigene bleibt
+        let mut lib = Library::new();
+        let mut s = scanned("/m/r.mp3", 7);
+        s.rating = 4;
+        lib.apply_scanned(s.clone(), 1);
+        assert_eq!(lib.rating(Path::new("/m/r.mp3")), Some(4));
+        lib.set_rating(Path::new("/m/r.mp3"), 2);
+        s.rating = 5;
+        lib.apply_scanned(s.clone(), 2);
+        assert_eq!(lib.rating(Path::new("/m/r.mp3")), Some(2));
+        // ohne eigene (0) wird sie beim erneuten Einlesen übernommen
+        lib.set_rating(Path::new("/m/r.mp3"), 0);
+        lib.apply_scanned(s, 3);
+        assert_eq!(lib.rating(Path::new("/m/r.mp3")), Some(5));
     }
 
     #[test]

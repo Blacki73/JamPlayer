@@ -20,6 +20,7 @@ impl FormWindow {
             d.library = Some(lib.clone());
         }
         self.library = Some(lib);
+        self.forms.ml.invalidate();
         self.apply_library_folders();
     }
 

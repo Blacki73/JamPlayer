@@ -2479,3 +2479,220 @@ fn smoke_settings_fileinfo_infobox() {
     eprintln!("smoke: Infobox, Dateiinfo, Einstellungen (Sprache), Beenden ok");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// W2 (`skin-library.md` v0.1): Das Bibliotheksfenster (gespeichert offen) zeigt die
+/// eingelesenen Titel; Gruppierungsknopf → Menü „Interpret“ (Tasten ↓ ↓ ↵), Klick auf den
+/// zweiten Interpreten filtert die Tabelle auf seine zwei Titel; Doppelklick auf die erste
+/// Zeile fügt den Titel zur Playlist hinzu und spielt ihn. Gruppierung und Fenster stehen
+/// danach in der Sitzung.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn music_library_window() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-w2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let music = dir.join("lieder");
+    std::fs::create_dir_all(&music).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let files: Vec<_> = [
+        ("Alpha", "Eins"),
+        ("Alpha", "Zwei"),
+        ("Beta", "Drei"),
+        ("Beta", "Vier"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(n, (artist, title))| {
+        let p = music.join(format!("{n}.wav"));
+        silent_wav(&p, 2);
+        let info = jam_tags::fileinfo::read(&p).unwrap();
+        let fields = jam_tags::fileinfo::TagFields {
+            title: (*title).into(),
+            artist: (*artist).into(),
+            ..info.tags
+        };
+        jam_tags::fileinfo::write_tags(&p, info.stamp, &fields).unwrap();
+        p
+    })
+    .collect();
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.library_open = true;
+    st.windows.library = Some(jam_session::state::WindowGeom {
+        x: 300,
+        y: 40,
+        w: testskin::ML_SIZE.0,
+        h: testskin::ML_SIZE.1,
+    });
+    st.save(&session).unwrap();
+    let settings = jam_session::settings::Settings {
+        library_folders: vec![music.to_str().unwrap().into()],
+        ..Default::default()
+    };
+    settings
+        .save(&jam_session::settings::path_for(&session))
+        .unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_titled = |child: &mut Kill, prefix: &str| {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let win = wait_titled(&mut child, "JamPlayer");
+    let ml = wait_titled(&mut child, "Musikbibliothek");
+    let (_, _, w, h) = geometry(&conn, ml, root);
+    assert_eq!((w, h), testskin::ML_SIZE);
+    let row1 = testskin::ML_ROW1;
+    let row2 = testskin::ML_ROW2;
+    let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let white = |p: &[u8; 3]| p.iter().all(|&c| c > 200);
+    // Zeilenbänder einer Liste: senkrechte Probe bei `x` (Fläche ohne Text), Zeilen beginnen
+    // mit dem Farbwechsel nach `ML_ROW1` bzw. `ML_ROW2`
+    let bands = |x: i32| -> Vec<(i32, i32)> {
+        let col = win_shot(&conn, ml, (x, 20, 1, 160));
+        let mut out = Vec::new();
+        let mut start: Option<(i32, [u8; 3])> = None;
+        for (k, p) in col.iter().enumerate() {
+            let y = 20 + k as i32;
+            let is_row = *p == rgb(row1) || *p == rgb(row2);
+            match start {
+                Some((s, c)) if *p != c => {
+                    out.push((s, y));
+                    start = is_row.then_some((y, *p));
+                }
+                None if is_row => start = Some((y, *p)),
+                _ => {}
+            }
+        }
+        if let Some((s, _)) = start {
+            out.push((s, 180));
+        }
+        out
+    };
+    let has_text = |x0: i32, w: i32, (y0, y1): (i32, i32)| {
+        win_shot(&conn, ml, (x0, y0, w, y1 - y0)).iter().any(white)
+    };
+    let table_x = testskin::ML_TREE_W + testskin::ML_SPLITTER;
+    // Einlesen abwarten: Text in der ersten Tabellenzeile
+    let t = Instant::now();
+    let table_rows = loop {
+        let b = bands(table_x + 60);
+        if b.len() > 2 && has_text(table_x + 102, 80, b[0]) {
+            break b;
+        }
+        assert!(t.elapsed() < TIMEOUT, "Tabelle leer: {b:?}\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // vier Titel (Spalte „File Name“): Zeile 4 mit Text, Zeile 5 leer
+    assert!(has_text(table_x + 102, 80, table_rows[3]));
+    assert!(table_rows.len() < 5 || !has_text(table_x + 102, 80, table_rows[4]));
+    // Gruppierung wählen: Knopf, dann ↓ ↓ ↵ („Interpret“)
+    let (ox, oy) = origin(&conn, ml, root);
+    let (bx, by, bw, bh) = testskin::ML_GROUP_BTN;
+    let (gx, gy) = (ox + (bx + bw / 2) as i16, oy + (by + bh / 2) as i16);
+    fake(&conn, root, "move", gx, gy);
+    fake(&conn, root, "down", gx, gy);
+    fake(&conn, root, "up", gx, gy);
+    std::thread::sleep(Duration::from_millis(300));
+    // Maus aus dem Menü (kein Eintrag unter der Maus), Tastatur an das Bibliotheksfenster
+    fake(&conn, root, "move", ox - 50, oy + 150);
+    conn.set_input_focus(xproto::InputFocus::PARENT, ml, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    tap(&conn, root, XK_DOWN);
+    tap(&conn, root, XK_DOWN);
+    tap(&conn, root, 0xff0d);
+    // Baum: zwei Interpreten
+    let t = Instant::now();
+    let tree_rows = loop {
+        let b = bands(95);
+        if b.len() > 2 && has_text(2, 80, b[0]) && has_text(2, 80, b[1]) {
+            break b;
+        }
+        assert!(t.elapsed() < TIMEOUT, "kein Baum\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(!has_text(2, 80, tree_rows[2]), "nur zwei Interpreten");
+    // „Beta“ wählen: Tabelle zeigt zwei Titel
+    let (cx, cy) = (ox + 30, oy + ((tree_rows[1].0 + tree_rows[1].1) / 2) as i16);
+    fake(&conn, root, "move", cx, cy);
+    fake(&conn, root, "down", cx, cy);
+    fake(&conn, root, "up", cx, cy);
+    let t = Instant::now();
+    while has_text(table_x + 102, 80, table_rows[2]) {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Tabelle nicht gefiltert\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(has_text(table_x + 102, 80, table_rows[1]));
+    // Doppelklick auf die erste Zeile: zur Playlist und abspielen
+    let (dx, dy) = (
+        ox + table_x as i16 + 30,
+        oy + ((table_rows[0].0 + table_rows[0].1) / 2) as i16,
+    );
+    fake(&conn, root, "move", dx, dy);
+    for ev in ["down", "up", "down", "up"] {
+        fake(&conn, root, ev, dx, dy);
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    // Beenden (Knopf `Exit` im Hauptfenster); Sitzung prüfen
+    let (wx, wy) = origin(&conn, win, root);
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.windows.library_open);
+    assert_eq!(st.windows.library_grouping, Some(1));
+    let json = std::fs::read_to_string(&session).unwrap();
+    // „Drei“ (2.wav) ist der erste Titel von „Beta“
+    let name = files[2].file_name().unwrap().to_str().unwrap();
+    assert!(json.contains(name), "{json}");
+    assert!(!json.contains(files[0].file_name().unwrap().to_str().unwrap()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

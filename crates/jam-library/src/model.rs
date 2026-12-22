@@ -116,6 +116,9 @@ pub struct Scanned {
     pub duration_ms: Option<u64>,
     pub tags: Tags,
     pub cover: Cover,
+    /// Bewertung aus dem Tag (0–5, 0 = keine); übernommen, solange die Bibliothek für den
+    /// Titel noch keine hat (Antwort 221).
+    pub rating: u8,
 }
 
 /// Ein Titel der Bibliothek.
