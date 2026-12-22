@@ -1434,3 +1434,16 @@ Geprüft nach dem Zusammenführen (ea27c23): make ci grün (833 Tests).
 | 268 | 2026-12-22 | §3.10 Punkt 3 | **Buchstabenindex**: nach `*` je Anfangsbuchstabe der oberen Ebene der linken Liste eine Zelle (erstes Zeichen, das Buchstabe oder Ziffer ist, groß; sortiert, ohne Doppel; „(alle anzeigen)“ zählt nicht). Bei Ordnerpfaden ist das der erste Buchstabe des Pfads nach `/` (`/home/…` → `H`). Klick zeigt in der linken Liste nur Einträge mit diesem Buchstaben (samt Unterknoten), „(alle anzeigen)“ bleibt; Klick auf `*` hebt das auf. Zellen gleich groß wie `*`, rechts daneben im Abstand `indent` der Textur (ohne Textur 1 px); was nicht mehr in die Breite passt, wird abgeschnitten (kein Umbruch, kein Blättern). Einverstanden? | So umgesetzt. |
 | 269 | 2026-12-22 | Rückfrage 248, Auftrag X6 Punkt 3 | **zenity-Rest**: Alle reinen Hinweise laufen jetzt über das eigene Meldungsfenster mit „OK“ („Über JamPlayer“, Skin nicht ladbar, Import/Export einer Playlist fehlgeschlagen, keine Dateiauswahl verfügbar); Höhe nach der Textlänge (bis 480 px); eine offene Nachfrage (Löschen, Countdown) wird von einem Hinweis nicht verdrängt; der Text geht weiter auch auf stderr. **Antwort auf die Frage**: Dateidialoge bleiben beim **Portal** (`org.freedesktop.portal.FileChooser`), ersatzweise `zenity`, dann `kdialog` – ein eigener Dateidialog wäre großer Aufwand ohne Nutzen auf Desktops mit Portal. zenity bleibt damit optional (nur Dateiauswahl ohne Portal). Einverstanden? | So umgesetzt. |
 | 270 | 2026-12-22 | §3.10 Punkte 2, 4, 5 | **Linke Liste und Sortierung**: Bei „Keine Gruppierung“ und **nicht leerer** Bibliothek: „(alle anzeigen)“ (anfangs gewählt) und je Musikordner der Pfad mit `/`; Auswahl filtert auf Dateien unter dem Ordner. Leere Bibliothek: wie bisher nur `*` (Ruhezustand unverändert). Die Vorgabesortierung nach **Dateipfad** gilt für alle Gruppierungen (vorher Album-Interpret/Album/Nummer). `#` war schon die Titelnummer (Tag). Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 265–270 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 265 | Ja: anderer Laufwerksbuchstabe als `Z:` → nicht verfügbar, außer die Nachbarordner-Regel greift. |
+| 266 | Einverstanden. |
+| 267 | Geprüft (`spec-ref/shots/ref/mlc/cmp2.png`, Pandemic, 5 Titel): Zeilenanfänge Tabelle 89/110/130/151/172 – **identisch** mit der Referenz. Regel |Height| als Größe bestätigt (für Pandemic). Restabweichungen für X7: Text in Tabellenzellen und linker Liste beginnt 4 px (Tabelle) bzw. 3 px (Liste) weiter links als in der Referenz (Referenz: Spalte `#` Text x=225, `File Name` x=325, Liste x=20); Kürzung mit „…“ entsprechend früher. Buchstabenzelle: Referenz setzt den Buchstaben direkt neben `*` (x≈62), JamPlayer bei x≈68. |
+| 268 | Einverstanden; führende `/` beim Anfangsbuchstaben überspringen (Pfad `/workspace/…` → `W`, wie umgesetzt). |
+| 269 | Einverstanden. |
+| 270 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (b767411): make ci grün (842 Tests).
