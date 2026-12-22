@@ -3905,3 +3905,5 @@ Rückfragen: 187–189.
 
 2026-12-22 Spec-Team: Meilenstein Testversion 0.4.0 „Komfort“ (V1–V7) im PLAN festgelegt,
   Branch testversion-0.4 ab main (v0.3.0).
+
+2026-12-22 Spec-Team: ui-fileinfo.md v0.1 (Dateiinfo-Fenster, Beobachtung V2A) für V2.

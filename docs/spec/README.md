@@ -31,3 +31,4 @@ Geplante Specs (Reihenfolge = Priorität):
 | `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | v0.3 Entwurf (2026-12-21): Fenster verschieben, Knopfzustände, Schieberegler (Klick, Rad, Ziehen), `SliderMasked` über die Wertekarte; Rest offen |
 | `ui-menus.md` | Menüs: Aussehen aus der Skin-Gruppe `menu`, Lage, Bedienung, beobachtete Inhalte | v0.1 Entwurf (2026-12-21) |
 | `skin-visual.md` | Spektrumanzeige (`SpectrumDisplay`): Säulen, Bänder, Pegel, Zeitverhalten, Spitzen | v0.1 Entwurf (2026-12-21) |
+- `ui-fileinfo.md` v0.1 – Dateiinfo-Fenster (Inhalt, Aufbau, Bedienung)
