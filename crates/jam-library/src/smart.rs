@@ -554,7 +554,7 @@ mod tests {
             tags: Tags {
                 title: name.into(),
                 artist: artist.into(),
-                album: format!("{artist} Album"),
+                album: format!("{artist} Album").into(),
                 genre: genre.into(),
                 year: "2001-05-01".into(),
                 ..Tags::default()

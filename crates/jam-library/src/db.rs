@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::intern::{with_pool, Interner};
 use crate::model::{path_serde, Scanned, Stats, Track, TrackId};
 
 /// Kennung des Dateiformats.
@@ -131,6 +132,8 @@ pub struct Library {
     next_id: TrackId,
     dirty: bool,
     generation: u64,
+    /// Geteilte Zeichenketten der Titel (X1).
+    pool: Interner,
 }
 
 impl Library {
@@ -247,7 +250,7 @@ impl Library {
             if t.stats.rating == 0 {
                 t.stats.rating = s.rating.min(5);
             }
-            t.rekey();
+            t.rekey(&mut self.pool);
             let id = t.id;
             self.touch();
             return id;
@@ -282,7 +285,7 @@ impl Library {
             unindexed: false,
             keys: Default::default(),
         };
-        t.rekey();
+        t.rekey(&mut self.pool);
         self.by_path.insert(t.path.clone(), self.tracks.len());
         self.tracks.push(t);
         self.touch();
@@ -334,6 +337,9 @@ impl Library {
         for p in &paths {
             self.remove(p, now);
         }
+        if !paths.is_empty() {
+            self.pool.prune();
+        }
         paths.len()
     }
 
@@ -344,6 +350,7 @@ impl Library {
 
     /// Verwaiste Statistik älter als [`ORPHAN_DAYS`] verwerfen.
     pub fn prune_orphans(&mut self, now: i64) {
+        self.pool.prune();
         let before = self.orphans.len();
         self.orphans
             .retain(|o| now - o.removed <= ORPHAN_DAYS * 86_400);
@@ -440,31 +447,78 @@ impl Library {
         steps: &[Step],
         target: u32,
     ) -> Result<(Library, u32), LoadError> {
+        // aktuelle Version: direkt in die Datensätze (ohne JSON-Baum)
+        if let Some(r) = Self::read_current(|| serde_json::from_str::<Document>(text), target) {
+            return r;
+        }
         let mut doc: Value =
             serde_json::from_str(text).map_err(|e| LoadError::Format(e.to_string()))?;
         let from = migrate(&mut doc, steps, target)?;
-        let d: Document =
-            serde_json::from_value(doc).map_err(|e| LoadError::Format(e.to_string()))?;
+        let (d, pool) = with_pool(Interner::default(), || {
+            serde_json::from_value::<Document>(doc)
+        });
+        let d = d.map_err(|e| LoadError::Format(e.to_string()))?;
+        Ok((Self::from_document(d, pool, from != target), from))
+    }
+
+    /// Dokument der Version `target` direkt lesen (`read`, Werte beim Lesen geteilt).
+    /// `None`, wenn es nicht passt (andere Version, Fehler): dann der Weg über den JSON-Baum
+    /// mit Migration und genauer Fehlermeldung.
+    fn read_current(
+        read: impl FnOnce() -> serde_json::Result<Document>,
+        target: u32,
+    ) -> Option<Result<(Library, u32), LoadError>> {
+        let (d, pool) = with_pool(Interner::default(), read);
+        let d = d.ok()?;
+        if d.format != FORMAT_NAME || d.version != target {
+            return None;
+        }
+        Some(Ok((Self::from_document(d, pool, false), target)))
+    }
+
+    fn from_document(d: Document, pool: Interner, dirty: bool) -> Library {
         let mut lib = Library::new();
+        lib.pool = pool;
         lib.orphans = d.orphans;
         lib.excluded = d.excluded.into_iter().map(|e| e.path).collect();
+        lib.tracks.reserve_exact(d.tracks.len());
+        lib.by_path.reserve(d.tracks.len());
         for mut t in d.tracks {
             if lib.by_path.contains_key(&t.path) {
                 continue;
             }
-            t.rekey();
+            t.rekey(&mut lib.pool);
             lib.next_id = lib.next_id.max(t.id + 1);
             lib.by_path.insert(t.path.clone(), lib.tracks.len());
             lib.tracks.push(t);
         }
         lib.next_id = lib.next_id.max(d.next_id);
-        lib.dirty = from != target;
-        Ok((lib, from))
+        lib.dirty = dirty;
+        lib
+    }
+
+    /// Geteilte Zeichenketten (für Tests und Messungen).
+    pub fn interned(&self) -> usize {
+        self.pool.len()
     }
 
     /// Datei lesen; ohne Datei eine leere Bibliothek. Eine ältere Version wird angehoben und
     /// die alte Datei als `<name>.v<N>.bak` aufbewahrt.
     pub fn load(path: &Path) -> Result<Library, LoadError> {
+        // aktuelle Version als Strom (X1: keine ganze Datei und kein JSON-Baum im Speicher)
+        match std::fs::File::open(path) {
+            Ok(f) => {
+                let reader = std::io::BufReader::with_capacity(1 << 16, f);
+                if let Some(r) = Self::read_current(
+                    || serde_json::from_reader::<_, Document>(reader),
+                    SCHEMA_VERSION,
+                ) {
+                    return r.map(|(lib, _)| lib);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Library::new()),
+            Err(e) => return Err(LoadError::Io(e)),
+        }
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Library::new()),
@@ -481,6 +535,7 @@ impl Library {
 
     /// Schreibt die Datei (Ordner anlegen, Zwischendatei, Umbenennen).
     pub fn save(&mut self, path: &Path) -> std::io::Result<()> {
+        self.pool.prune();
         let text = self.to_json();
         write_atomic(path, &text)?;
         self.dirty = false;
@@ -533,6 +588,83 @@ mod tests {
             cover: Default::default(),
             rating: 0,
         }
+    }
+
+    /// X1: gleiche Werte teilen sich die Zeichenkette (auch nach dem Laden); ändert sich der
+    /// Wert eines Titels, behält der andere seinen; ungenutzte Werte fallen weg.
+    #[test]
+    fn interned_values_shared_and_changed() {
+        use crate::intern::Sym;
+        let mut lib = Library::new();
+        lib.apply_scanned(scanned("/m/x/a.mp3", 1), 1);
+        lib.apply_scanned(scanned("/m/y/b.mp3", 2), 1);
+        let get = |l: &Library, p: &str| l.get(Path::new(p)).unwrap().clone();
+        let (a, b) = (get(&lib, "/m/x/a.mp3"), get(&lib, "/m/y/b.mp3"));
+        assert!(
+            Sym::ptr_eq(&a.tags.artist, &b.tags.artist),
+            "Interpret geteilt"
+        );
+        assert!(Sym::ptr_eq(
+            a.format.as_ref().unwrap(),
+            b.format.as_ref().unwrap()
+        ));
+        assert!(Sym::ptr_eq(&a.keys.artist, &b.keys.artist));
+        assert_eq!(a.keys.artist, "interpret");
+        // Änderung eines Werts: nur dieser Titel
+        let mut s = scanned("/m/y/b.mp3", 2);
+        s.tags.artist = "Andere".into();
+        lib.apply_scanned(s, 2);
+        let (a, b) = (get(&lib, "/m/x/a.mp3"), get(&lib, "/m/y/b.mp3"));
+        assert_eq!(
+            (a.tags.artist.as_str(), b.tags.artist.as_str()),
+            ("Interpret", "Andere")
+        );
+        assert_eq!(b.keys.artist, "andere");
+        assert_eq!(
+            lib.query(&crate::Filter::text("ander"), &[]).len(),
+            1,
+            "Suche über den neuen Wert"
+        );
+        drop((a, b));
+        // Speichern/Laden: gleich viele geteilte Werte; neue Titel teilen mit den geladenen
+        let json = lib.to_json();
+        let (mut back, _) = Library::from_json(&json).unwrap();
+        assert_eq!(back.to_json(), json);
+        back.apply_scanned(scanned("/m/z/c.mp3", 3), 3);
+        let (a, c) = (get(&back, "/m/x/a.mp3"), get(&back, "/m/z/c.mp3"));
+        assert!(
+            Sym::ptr_eq(&a.tags.artist, &c.tags.artist),
+            "nach dem Laden geteilt"
+        );
+        drop((a, c));
+        // ungenutzt: „Andere“ verschwindet mit seinem Titel
+        let with_other = back.interned();
+        back.remove_where(9, |t| t.path == Path::new("/m/y/b.mp3"));
+        assert!(back.interned() < with_other, "ungenutzte Werte entfernt");
+        assert!(back.tracks().iter().all(|t| t.tags.artist == "Interpret"));
+    }
+
+    /// X1: `load` liest die Datei als Strom und ergibt dasselbe wie `from_json`.
+    #[test]
+    fn stream_load_equals_text_load() {
+        let dir = std::env::temp_dir().join(format!("jam-lib-stream-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("library.json");
+        let mut lib = Library::new();
+        for k in 0..50 {
+            lib.apply_scanned(scanned(&format!("/m/{}/t{k}.mp3", k % 3), k), k as i64);
+        }
+        lib.set_rating(Path::new("/m/1/t4.mp3"), 4);
+        lib.save(&file).unwrap();
+        let a = Library::load(&file).unwrap();
+        let (b, _) = Library::from_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(a.tracks(), b.tracks());
+        assert_eq!(a.to_json(), lib.to_json());
+        assert!(!a.is_dirty());
+        // beschädigte Datei: Fehler wie bisher
+        std::fs::write(&file, "{kaputt").unwrap();
+        assert!(matches!(Library::load(&file), Err(LoadError::Format(_))));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
