@@ -3970,7 +3970,7 @@ fn sleep_timer_stops_playback() {
         MenuItem::new("open.url", "Adresse öffnen …").shortcut("Strg+U"),
         MenuItem::new("radio.browser", "Radio-Browser …").shortcut("Strg+Umschalt+R"),
         MenuItem::new("podcasts", "Podcasts …").shortcut("Strg+Umschalt+P"),
-        MenuItem::new("podcast.subscribe", "Podcast abonnieren …"),
+        MenuItem::new("podcast.subscribe", "Podcast abonnieren …").shortcut("Strg+Umschalt+A"),
         MenuItem::new("radio.record", "Aufnahme starten")
             .shortcut("Strg+R")
             .enabled(false),

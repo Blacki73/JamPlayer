@@ -74,8 +74,25 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   im Podcast-Ordner). Abgespielt wird über die Playlist „Podcasts“.
 - **Spulen in Netzdateien (Y5):** Eine `http(s)`-Adresse, die eine gewöhnliche Datei liefert
   (Länge bekannt, keine ICY-Angaben), hat jetzt eine Länge und lässt sich spulen.
+- **HLS mit fMP4 und AES-128 (Y6):** HLS-Sender mit fMP4-Segmenten (AAC-LC, `#EXT-X-MAP`)
+  und mit AES-128-verschlüsselten Segmenten (Schlüssel über die Adresse aus `#EXT-X-KEY`)
+  spielen jetzt; Entschlüsselung in reinem Rust (RustCrypto `aes`/`cbc`).
+- **Aufnahme „nur dieser Titel“ (Y6):** Skin-Aktion `acPlayerRadioCaptureSingleTrack` nimmt
+  den laufenden Titel auf und beendet die Aufnahme beim nächsten Titelwechsel selbst.
+- **Kürzel für „Podcast abonnieren …“ (Y6):** Strg+Umschalt+A.
 
 ### Geändert
+
+- **MPRIS (Y6):** Bei Radio bekommt jeder neue Titel aus ICY bzw. HLS eine eigene Track-ID;
+  Desktop-Anzeigen und Scrobbler erkennen den Titelwechsel.
+- **Einstellungen, Seite „Tastenkürzel“ (Y6):** Die Liste hat einen Bildlauf (Mausrad,
+  Schieber), damit beliebig viele Kürzel passen; die Knöpfe stehen fest darunter.
+- **Radio-Browser (Y6):** Die Serverwahl fragt zuerst den SRV-Eintrag
+  `_api._tcp.radio-browser.info` ab.
+- **Gruppe „Radio“ übersetzbar (Y6):** Der Gruppenname und der Name der Playlist für „Sender
+  speichern“ kommen aus der Sprachdatei; vorhandene Playlists „Radio“ werden weiter erkannt.
+- **Bibliothek (Y6):** Zelltext ohne `RowContentOffsets` hält rechts denselben Abstand wie
+  links (Kürzung mit „…“); Indexbuchstaben stehen linksbündig in ihrer Zelle.
 
 - **Verhaltensänderung – Tastenkürzel (Y3b, Antwort 300):** Bei Buchstaben zählt Umschalt
   jetzt mit: Strg+Umschalt+R ist nicht mehr dasselbe wie Strg+R. Wer bisher ein Kürzel mit
@@ -92,11 +109,18 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   Ogg-Vorbis- und FLAC-Sender spielen weiter. Wechselt das Format (Abtastrate, Kanäle),
   läuft der Sender ohne Titelwechsel weiter.
 
+### Behoben
+
+- Nach dem Löschen der laufenden Playlist zeigte die Navigation manchmal noch auf einen
+  Eintrag der gelöschten Playlist (BUG-023).
+
 ### Bekannte Grenzen
 
 - HE-AAC/AAC+-Sender spielen nicht (symphonia kann nur AAC-LC).
-- HLS: fMP4-Segmente, LATM-AAC und verschlüsselte Segmente (AES-128) werden nicht
-  unterstützt (Meldung, nächster Eintrag); keine Anpassung der Variante an die Leitung.
+- HLS: LATM-AAC, HE-AAC in fMP4 und `SAMPLE-AES`/CENC werden nicht unterstützt (Meldung,
+  nächster Eintrag); keine Anpassung der Variante an die Leitung. fMP4-Wiedergabe nur mit
+  eigenen Testdaten geprüft (ohne echte AAC-Rahmen).
+- Opus-Dateien spielen nicht (der Konverter schreibt Opus); Weg offen (Rückfrage 330).
 - Aufnahme: WAV- und FLAC-Sender ohne Ogg lassen sich nicht mitschneiden; eine beim
   Beenden von JamPlayer noch laufende Neukodierung bleibt als `….part`-Datei liegen.
 - Scrobbling: **Last.fm/Libre.fm ungetestet gegen den echten Dienst** (Antwort 306; nur

@@ -1,8 +1,8 @@
 //! HLS-Playlists (Y2, RFC 8216, nur was Radio braucht): Master-Playlist mit Varianten
 //! (`#EXT-X-STREAM-INF`, `BANDWIDTH`) und Media-Playlist (`#EXT-X-TARGETDURATION`,
-//! `#EXT-X-MEDIA-SEQUENCE`, `#EXTINF`, `#EXT-X-DISCONTINUITY`, `#EXT-X-ENDLIST`). Verschlüsselte
-//! Segmente (`#EXT-X-KEY` mit `METHOD` ≠ `NONE`) und fMP4 (`#EXT-X-MAP`) werden erkannt und als
-//! nicht unterstützt gemeldet.
+//! `#EXT-X-MEDIA-SEQUENCE`, `#EXTINF`, `#EXT-X-DISCONTINUITY`, `#EXT-X-ENDLIST`). Seit Y6
+//! auch `#EXT-X-KEY` (Methode, Schlüsseladresse, IV) und `#EXT-X-MAP` (fMP4-Initialisierung,
+//! auch mit `BYTERANGE`); entschlüsselt und ausgepackt wird in [`crate::hlslive`].
 
 use std::time::Duration;
 
@@ -14,6 +14,37 @@ pub struct Variant {
     /// Bit/s laut `BANDWIDTH`
     pub bandwidth: u64,
     pub uri: String,
+}
+
+/// Verschlüsselung laut `#EXT-X-KEY` (nur bei `METHOD` ≠ `NONE`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    /// `AES-128`, `SAMPLE-AES` …
+    pub method: String,
+    /// Adresse des Schlüssels (aufgelöst)
+    pub uri: Option<String>,
+    /// `IV=0x…`; fehlt er, gilt die Folgenummer des Segments (RFC 8216 §5.2)
+    pub iv: Option<[u8; 16]>,
+}
+
+/// Initialisierungsabschnitt laut `#EXT-X-MAP`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Map {
+    pub uri: String,
+    /// `BYTERANGE=n[@o]`: Länge und Anfang
+    pub range: Option<(u64, u64)>,
+    /// Verschlüsselung, die für den Abschnitt gilt
+    pub key: Option<Key>,
+}
+
+/// `0x…` (höchstens 32 Hexziffern) als 16 Byte, rechtsbündig.
+pub fn parse_iv(s: &str) -> Option<[u8; 16]> {
+    let h = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))?;
+    if h.is_empty() || h.len() > 32 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = u128::from_str_radix(h, 16).ok()?;
+    Some(v.to_be_bytes())
 }
 
 /// Ein Segment der Media-Playlist.
@@ -28,8 +59,10 @@ pub struct Segment {
     pub title: Option<String>,
     /// `#EXT-X-DISCONTINUITY` davor
     pub discontinuity: bool,
-    /// Verschlüsselungsmethode (`AES-128`, `SAMPLE-AES` …), `None` = unverschlüsselt
-    pub key: Option<String>,
+    /// Verschlüsselung, `None` = unverschlüsselt
+    pub key: Option<Key>,
+    /// fMP4: Initialisierungsabschnitt, der für das Segment gilt
+    pub map: Option<Map>,
 }
 
 /// Media-Playlist.
@@ -39,8 +72,6 @@ pub struct Media {
     pub segments: Vec<Segment>,
     /// `#EXT-X-ENDLIST`: keine weiteren Segmente
     pub ended: bool,
-    /// `#EXT-X-MAP` (fMP4-Initialisierung)
-    pub map: Option<String>,
 }
 
 /// Geparste Playlist.
@@ -93,7 +124,8 @@ pub fn parse(text: &str, base: &Url) -> Option<Playlist> {
     let mut pending_inf: Option<(f64, Option<String>)> = None;
     let mut pending_bw: Option<u64> = None;
     let mut discontinuity = false;
-    let mut key: Option<String> = None;
+    let mut key: Option<Key> = None;
+    let mut map: Option<Map> = None;
     let mut is_media = false;
     for line in text.lines() {
         let line = line.trim();
@@ -124,9 +156,24 @@ pub fn parse(text: &str, base: &Url) -> Option<Playlist> {
         } else if line == "#EXT-X-ENDLIST" {
             media.ended = true;
         } else if let Some(rest) = line.strip_prefix("#EXT-X-KEY:") {
-            key = attribute(rest, "METHOD").filter(|m| !m.eq_ignore_ascii_case("NONE"));
+            key = attribute(rest, "METHOD")
+                .filter(|m| !m.eq_ignore_ascii_case("NONE"))
+                .map(|method| Key {
+                    method: method.to_ascii_uppercase(),
+                    uri: attribute(rest, "URI").and_then(|u| resolve(&u)),
+                    iv: attribute(rest, "IV").and_then(|v| parse_iv(&v)),
+                });
         } else if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
-            media.map = attribute(rest, "URI").and_then(|u| resolve(&u));
+            map = attribute(rest, "URI")
+                .and_then(|u| resolve(&u))
+                .map(|uri| Map {
+                    uri,
+                    range: attribute(rest, "BYTERANGE").and_then(|r| {
+                        let (n, o) = r.split_once('@').unwrap_or((&r, "0"));
+                        Some((n.trim().parse().ok()?, o.trim().parse().ok()?))
+                    }),
+                    key: key.clone(),
+                });
         } else if line.starts_with('#') {
             // andere Tags (Version, Programmdatum …) ohne Bedeutung für Radio
         } else if let Some(bw) = pending_bw.take() {
@@ -142,6 +189,7 @@ pub fn parse(text: &str, base: &Url) -> Option<Playlist> {
                     title,
                     discontinuity: std::mem::take(&mut discontinuity),
                     key: key.clone(),
+                    map: map.clone(),
                 });
             }
             seq += 1;
@@ -220,10 +268,45 @@ mod tests {
         assert_eq!(s[1].title, None);
         assert_eq!(s[1].duration, 5.5);
         assert!(!s[1].discontinuity && s[2].discontinuity && !s[3].discontinuity);
-        assert_eq!(s[2].key.as_deref(), Some("AES-128"));
+        let k = s[2].key.as_ref().unwrap();
+        assert_eq!(k.method, "AES-128");
+        assert_eq!(k.uri.as_deref(), Some("http://127.0.0.1:8000/radio/k"));
+        assert_eq!(k.iv, None);
         assert_eq!(s[3].key, None);
+        assert!(s.iter().all(|x| x.map.is_none()));
         assert_eq!(s[0].uri, "http://127.0.0.1:8000/radio/seg41.ts");
         assert_eq!(start_index(&m), 1);
         assert!(!is_hls("#EXTM3U\n#EXTINF:-1,Sender\nhttp://x/y\n"));
+    }
+
+    /// Y6: Schlüssel mit IV, Initialisierungsabschnitt mit Bereich und Schlüssel.
+    #[test]
+    fn key_iv_and_map() {
+        let text = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:5\n\
+                    #EXT-X-KEY:METHOD=AES-128,URI=\"/keys/1\",IV=0x000102030405060708090A0B0C0D0E0F\n\
+                    #EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@16\"\n#EXTINF:2,\na.m4s\n\
+                    #EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k2\",IV=0x1F\n#EXTINF:2,\nb.m4s\n";
+        let Some(Playlist::Media(m)) = parse(text, &base()) else {
+            panic!("keine Media-Playlist");
+        };
+        let a = &m.segments[0];
+        let k = a.key.as_ref().unwrap();
+        assert_eq!(k.uri.as_deref(), Some("http://127.0.0.1:8000/keys/1"));
+        assert_eq!(
+            k.iv,
+            Some([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+        );
+        let map = a.map.as_ref().unwrap();
+        assert_eq!(map.uri, "http://127.0.0.1:8000/radio/init.mp4");
+        assert_eq!(map.range, Some((720, 16)));
+        assert_eq!(map.key.as_ref(), Some(k));
+        let b = &m.segments[1];
+        assert_eq!(b.key.as_ref().unwrap().method, "SAMPLE-AES");
+        let mut iv = [0u8; 16];
+        iv[15] = 0x1F;
+        assert_eq!(b.key.as_ref().unwrap().iv, Some(iv));
+        assert_eq!(b.map, a.map);
+        assert_eq!(parse_iv("0xZZ"), None);
+        assert_eq!(parse_iv("12"), None);
     }
 }

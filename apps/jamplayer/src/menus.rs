@@ -100,6 +100,12 @@ fn sort_items(any: bool) -> Vec<MenuItem> {
 /// Name der Playlist für gespeicherte Sender (Y2).
 pub const RADIO_PLAYLIST: &str = "Radio";
 
+/// Ist `name` der Name der Playlist „Radio“? Übersetzt (Y6, Antwort 287) oder wie bis 0.7-Y5
+/// unübersetzt.
+pub fn is_radio_playlist(name: &str) -> bool {
+    name == tr("pl.radio") || name == RADIO_PLAYLIST
+}
+
 impl FormWindow {
     /// Pfad des Eintrags `k` der angezeigten Playlist.
     fn entry_path(&self, k: usize) -> Option<PathBuf> {
@@ -165,10 +171,10 @@ impl FormWindow {
         let id = match lists
             .all()
             .iter()
-            .find(|p| p.name == RADIO_PLAYLIST && p.smart.is_none())
+            .find(|p| is_radio_playlist(&p.name) && p.smart.is_none())
         {
             Some(p) => p.id,
-            None => lists.create(RADIO_PLAYLIST),
+            None => lists.create(tr("pl.radio")),
         };
         let Ok(list) = lists.get_mut(id) else {
             return 0;
@@ -236,11 +242,27 @@ impl FormWindow {
     /// Stream-Aufnahme des hörbaren Senders starten bzw. beenden (Y3); `true`, wenn es einen
     /// gibt.
     pub fn toggle_recording(&mut self) -> bool {
+        self.toggle_recording_mode(false)
+    }
+
+    /// `acPlayerRadioCaptureSingleTrack` (Y6, Antwort 295 [UNBESTÄTIGT]): nur den laufenden
+    /// Titel aufnehmen und beim nächsten Titelwechsel selbst beenden; eine laufende Aufnahme
+    /// beendet es.
+    pub fn toggle_recording_single(&mut self) -> bool {
+        self.toggle_recording_mode(true)
+    }
+
+    fn toggle_recording_mode(&mut self, single: bool) -> bool {
         let Some((info, station)) = self.playing_stream() else {
             return false;
         };
-        let opts =
+        let mut opts =
             crate::radio::record_options(&self.settings.record, &self.settings.convert, station);
+        if single {
+            opts.single = true;
+            opts.split = true;
+            opts.discard_first = false;
+        }
         let folder = opts.folder.clone();
         match crate::radio::toggle_recording(&info, opts) {
             Ok(on) => {
@@ -379,7 +401,10 @@ impl FormWindow {
                 MenuItem::new("podcasts", tr("menu.podcasts")),
                 self.bindings.label("podcasts"),
             ),
-            MenuItem::new("podcast.subscribe", tr("menu.podcast.subscribe")),
+            with_key(
+                MenuItem::new("podcast.subscribe", tr("menu.podcast.subscribe")),
+                self.bindings.label("podcast_subscribe"),
+            ),
             // Y3: Stream-Aufnahme
             self.record_item(),
             MenuItem::separator(),

@@ -42,6 +42,22 @@ pub fn status_of(info: &TrackInfo) -> Option<StreamStatus> {
     RADIO.get()?.status(info.tag)
 }
 
+/// Kennung des laufenden Titels für MPRIS (`mpris:trackid`) und Scrobbling (Y6, Antworten
+/// 278/311): bei Dateien die Kennung der Quelle, bei Radio (ICY und HLS) je Titel im Strom
+/// eine neue – aus der Quelle und der Zahl der Titelwechsel.
+pub fn title_id(info: &TrackInfo) -> u64 {
+    match status_of(info) {
+        Some(st) if st.stream_title.is_some() => stream_title_id(info.tag, st.title_changes),
+        _ => info.tag,
+    }
+}
+
+/// Kennung des `changes`-ten Titels im Strom der Quelle `tag` (höchstens 2^24 Titel je
+/// Quelle; Quelle in den oberen Bits, damit keine Datei-Kennung getroffen wird).
+pub fn stream_title_id(tag: u64, changes: u64) -> u64 {
+    (1 << 63) | (tag & 0x7F_FFFF_FFFF) << 24 | (changes & 0xFF_FFFF)
+}
+
 /// Titeldaten mit den Angaben des Stroms: Titel/Interpret aus `StreamTitle`, sonst der
 /// Sendername; Sender als Album, Genre und Bitrate aus den Kopfzeilen.
 pub fn apply(t: &mut TrackData, st: &StreamStatus) {
@@ -151,6 +167,7 @@ pub fn recording_of(info: &TrackInfo) -> Option<RecordStatus> {
 /// Aufnahme für `info` starten bzw. beenden; `Ok(true)` = läuft jetzt.
 pub fn toggle_recording(info: &TrackInfo, opts: RecordOptions) -> Result<bool, String> {
     let r = RADIO.get().ok_or("kein Radio")?;
+    // läuft eine Aufnahme (auch „nur ein Titel“), beenden beide Aktionen sie
     if r.is_recording(info.tag) {
         r.stop_recording(info.tag);
         return Ok(false);
@@ -189,6 +206,7 @@ pub fn capture_of(info: &TrackInfo) -> Option<RadioCapture> {
             .map(name)
             .unwrap_or_default(),
         file_size: rec.file_bytes,
+        single: rec.single,
     })
 }
 
@@ -219,6 +237,19 @@ pub fn record_tooltip_line(st: &RecordStatus) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Y6: je Titel im Strom eine eigene Kennung, verschieden von Datei-Kennungen.
+    #[test]
+    fn stream_title_ids_differ() {
+        let a = stream_title_id(7, 1);
+        let b = stream_title_id(7, 2);
+        let c = stream_title_id(8, 1);
+        assert!(a != b && a != c && b != c);
+        assert_eq!(a, stream_title_id(7, 1));
+        for tag in [0, 1, 7, 1 << 30] {
+            assert_ne!(stream_title_id(7, 1), tag);
+        }
+    }
 
     #[test]
     fn record_options_and_tooltip() {

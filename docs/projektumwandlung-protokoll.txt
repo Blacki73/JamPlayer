@@ -4930,3 +4930,33 @@ Tests (neu): jam-net podcast feed (3), mod (3), tests/podcast.rs fetch_with_etag
 Rückfragen: 313–320.
 
 2026-12-22 Spec-Team: Y5 zusammengeführt (2edd2a9), Antworten 313–320; make ci grün (942 Tests).
+
+2026-12-22 Implementierungs-Team: Y6 „Nachbesserungen für 0.7.0“ auf t07-y6 (ab 675ef7a).
+- BUG-023 behoben: späte TrackOpened-Ereignisse vorab geöffneter Titel setzten die Navigation
+  nach dem Löschen der laufenden Playlist zurück; neu Session::forget_playlist (Navigation,
+  Ereignis-Zuordnungen, Warteschlange, laufender Eintrag), plmanage ruft sie. Regressionstest
+  und rename_and_delete je 20 von 20 grün.
+- jamplayer settingswin: Seite „Tastenkürzel“ mit eigener Bildlaufleiste (Rad, Schieber,
+  Seitenklick), Knöpfe fest über der Fußzeile; keys: Aktion podcast_subscribe (Strg+Umschalt+A).
+- MPRIS: radio::title_id (neue Track-ID je Stromtitel); desktop und scrobctl nutzen sie.
+- jam-net record: RecordOptions.single (endet beim nächsten Titel); Skin-Pin und Aktion
+  acPlayerRadioCaptureSingleTrack (playback.rs, reststate.rs [UNBESTÄTIGT], skinwin, menus).
+- jam-net: fmp4 (Box-Leser, AudioSpecificConfig, moof/trun → ADTS), hls Key/Map mit URI, IV,
+  BYTERANGE; hlslive entschlüsselt AES-128-CBC (aes/cbc, PLAN §3), lädt den
+  Initialisierungsabschnitt; dns SRV (Typ 33), radiobrowser fragt SRV zuerst.
+- jam-skin-engine: RADIO_GROUP in playback.rs, radio_group in PlaybackState/PlaylistData
+  (übersetzt über pl.group.radio); lists.rs rechter Abstand wie links ohne RowContentOffsets,
+  Indexbuchstabe linksbündig (B links von AlphabeticIndexCell, sonst 3 px).
+- Opus: nur Bericht (Rückfrage 330), nichts umgesetzt.
+Angepasste Tests: settingswin record_page (Lage der Knöpfe/Zeilen mit Bildlauf); GUI
+  sleep_timer_stops_playback (Menüeintrag „Podcast abonnieren …“ zeigt jetzt das Kürzel
+  Strg+Umschalt+A); jam-net hls encrypted_and_fmp4_rejected ersetzt durch
+  encrypted_fmp4_aac_segments (AES-128 und fMP4 werden jetzt gespielt, SAMPLE-AES abgelehnt);
+  hlslive unpack_raw_and_ts (fMP4 ohne Initialisierungsabschnitt weiter Fehler).
+Tests (neu): jam-session stale_events_after_forgetting_playlist_are_ignored; settingswin
+  shortcut_list_scrolls; radio stream_title_ids_differ; desktop radio_track_id_per_icy_title;
+  record single_track_ends_at_next_title; dns srv_records; tests/radiobrowser
+  dns_discovery_prefers_srv; fmp4 asc_and_adts, init_and_segment_to_adts; hls key_iv_and_map;
+  hlslive aes128_cbc_and_iv, unpack_fmp4; tests/hls encrypted_fmp4_aac_segments; lists
+  library_text_insets; playlist-Gruppe mit übersetztem Namen.
+Rückfragen: 321–330.

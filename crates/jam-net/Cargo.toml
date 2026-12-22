@@ -21,6 +21,9 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 quick-xml = "0.42"
 encoding_rs = "0.8"
+# HLS mit AES-128-CBC (Y6, Antwort 282): RustCrypto, reines Rust, MIT OR Apache-2.0
+aes = "0.9"
+cbc = { version = "0.2", features = ["block-padding"] }
 # TLS in Rust; Kryptografie über ring (begründete Ausnahme, PLAN §6, Rückfrage 272)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Zertifikate des Systems (folgen den Updates der Distribution)

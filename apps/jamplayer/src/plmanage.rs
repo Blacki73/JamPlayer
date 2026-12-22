@@ -307,7 +307,7 @@ impl FormWindow {
         if running == Some(id) {
             s.stop();
         }
-        s.nav.forget_playlist(id);
+        s.forget_playlist(id);
         if s.playlists.all().len() <= 1 {
             if let Ok(l) = s.playlists.get_mut(id) {
                 l.smart = None;

@@ -200,6 +200,8 @@ pub struct PlaybackState {
     pub playlist_tab: usize,
     /// Zeile 2 nicht verfügbarer Einträge (§3.9), siehe [`PlaylistData::missing_text`].
     pub missing_text: String,
+    /// Name der Gruppe der Radio-Einträge, siehe [`PlaylistData::radio_group`] (Y6).
+    pub radio_group: String,
     /// Zeitplaner (X3): laufende Aufgabe (Name, Restzeit in ms) für `prvScheduler` und
     /// `acOptionShutdown.State`; `None` = aus (Ruhewerte).
     pub scheduler: Option<(String, u64)>,
@@ -219,6 +221,8 @@ pub struct RadioCapture {
     pub file_name: String,
     /// Größe der Datei in Bytes (`RecordingFileSize`)
     pub file_size: u64,
+    /// nur ein Titel (`acPlayerRadioCaptureSingleTrack.State`, Y6)
+    pub single: bool,
 }
 
 /// Cover für `CoverArtDisplay` (W3); gleich, wenn es dasselbe Bild ist.
@@ -252,7 +256,14 @@ pub struct PlaylistData {
     /// Zeile 2 nicht verfügbarer Einträge (§3.9; JamPlayer übersetzt); leer =
     /// [`MISSING_TEXT`].
     pub missing_text: String,
+    /// Name der Gruppe der Radio-Einträge (Y6, JamPlayer übersetzt, Antwort 287); leer =
+    /// [`RADIO_GROUP`].
+    pub radio_group: String,
 }
+
+/// Name der Gruppe der Radio-Einträge ohne Übersetzung (Y2, JamPlayer-Festlegung; übersetzt
+/// über [`PlaylistData::radio_group`], Y6).
+pub const RADIO_GROUP: &str = "Radio";
 
 /// Zeile 2 eines nicht verfügbaren Eintrags ohne Übersetzung (`skin-list-controls.md` §3.9).
 pub const MISSING_TEXT: &str = "< not found >";
@@ -265,6 +276,15 @@ impl PlaylistData {
             .filter(|t| !t.missing)
             .map(|t| t.duration_ms)
             .sum()
+    }
+
+    /// Name der Gruppe der Radio-Einträge.
+    pub fn radio_group_name(&self) -> &str {
+        if self.radio_group.is_empty() {
+            RADIO_GROUP
+        } else {
+            &self.radio_group
+        }
     }
 
     /// Text der Zeile 2 nicht verfügbarer Einträge.
@@ -342,6 +362,7 @@ impl Default for PlaybackState {
             playlist_tabs: Vec::new(),
             playlist_tab: 0,
             missing_text: String::new(),
+            radio_group: String::new(),
             scheduler: None,
             radio_capture: None,
         }
@@ -420,6 +441,7 @@ impl PlaybackState {
             entries: self.playlist.clone(),
             current: self.playlist_current,
             missing_text: self.missing_text.clone(),
+            radio_group: self.radio_group.clone(),
         };
         r.set_display(
             "Playlist",
@@ -514,6 +536,14 @@ impl PlaybackState {
             let src = "acPlayerRadioCapture";
             r.set_builtin(src, "Action", ExprValue::Int(1));
             r.set_builtin(src, "State", ExprValue::Int(i64::from(c.active)));
+            // „nur den laufenden Titel“ (Y6, Antwort 295 [UNBESTÄTIGT])
+            let one = "acPlayerRadioCaptureSingleTrack";
+            r.set_builtin(one, "Action", ExprValue::Int(1));
+            r.set_builtin(
+                one,
+                "State",
+                ExprValue::Int(i64::from(c.active && c.single)),
+            );
             r.set_builtin(
                 src,
                 "Flashing",
@@ -816,6 +846,7 @@ mod tests {
                 secs: 3_725,
                 file_name: "A - B.mp3".into(),
                 file_size: 3 << 20,
+                single: false,
             }),
             ..PlaybackState::default()
         };
@@ -832,11 +863,25 @@ mod tests {
         assert_eq!(d("RecordingDuration"), "01:02:05");
         assert_eq!(d("RecordingFileName"), "A - B.mp3");
         assert_eq!(d("RecordingFileSize"), format_size(3 << 20));
+        // „nur ein Titel“ (Y6): verfügbar, Zustand nur bei einer solchen Aufnahme
+        let one = "acPlayerRadioCaptureSingleTrack";
+        assert_eq!(r.builtin(one, "Action"), Some(ExprValue::Int(1)));
+        assert_eq!(r.builtin(one, "State"), Some(ExprValue::Int(0)));
+        let mut s1 = s.clone();
+        if let Some(c) = s1.radio_capture.as_mut() {
+            c.single = true;
+        }
+        let r1 = s1.pin_source();
+        assert_eq!(r1.builtin(one, "State"), Some(ExprValue::Int(1)));
+        assert_eq!(r1.builtin(src, "State"), Some(ExprValue::Int(1)));
         // ohne Radiostrom: Ruhezustand (nicht verfügbar)
-        assert_eq!(
-            PlaybackState::default().pin_source().builtin(src, "Action"),
-            Some(ExprValue::Int(0))
-        );
+        for a in [src, one] {
+            assert_eq!(
+                PlaybackState::default().pin_source().builtin(a, "Action"),
+                Some(ExprValue::Int(0)),
+                "{a}"
+            );
+        }
     }
 
     /// §11: gestoppt mit geladenem Titel → wie leer.

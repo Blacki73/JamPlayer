@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 pub mod dns;
+pub mod fmp4;
 pub mod hls;
 pub mod hlslive;
 pub mod http;

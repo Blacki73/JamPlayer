@@ -209,8 +209,9 @@ impl FormWindow {
                 album: st.station.clone().or_else(entry_title).unwrap_or_default(),
                 duration_secs: 0,
             };
+            // je Titel im Strom ein Abspielvorgang, wie die MPRIS-Kennung (Y6)
             return Some(Observation {
-                key: format!("{}\n{title}", info.id.0),
+                key: format!("{}\n{}\n{title}", info.id.0, crate::radio::title_id(info)),
                 track,
                 stream: true,
                 playing,

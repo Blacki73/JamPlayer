@@ -16,7 +16,7 @@ use std::time::Duration;
 use jam_audio::Player;
 use jam_core::{PlayerEvent, PlayerState, TrackInfo, TrackSource};
 use jam_playlist::{
-    Advance, Bookmark, Bookmarks, Entry, ItemRef, Location, Navigator, PlaylistSet,
+    Advance, Bookmark, Bookmarks, Entry, ItemRef, Location, Navigator, PlaylistId, PlaylistSet,
 };
 
 pub struct Session {
@@ -228,6 +228,26 @@ impl Session {
         self.nav.finished();
         self.enqueued = None;
         self.player.set_queue(Vec::<TrackSource>::new());
+    }
+
+    /// Playlist `id` vergessen (vor dem Löschen, BUG-023): Navigation, eingereihter Titel und
+    /// die Zuordnung der Kennungen. Noch anstehende Meldungen der Engine zu Titeln daraus
+    /// (`TrackOpened`, `TrackStarted`) laufen danach ins Leere, statt die Navigation auf die
+    /// gelöschte Playlist zurückzusetzen.
+    pub fn forget_playlist(&mut self, id: PlaylistId) {
+        self.nav.forget_playlist(id);
+        self.tags.retain(|_, item| item.playlist != id);
+        if self.enqueued.is_some_and(|(item, _)| item.playlist == id) {
+            self.enqueued = None;
+            self.player.set_queue(Vec::<TrackSource>::new());
+        }
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|(item, _)| item.playlist == id)
+        {
+            self.playing = None;
+        }
     }
 
     /// „Weiter“; am Ende der Liste wird angehalten.

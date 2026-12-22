@@ -300,6 +300,8 @@ pub fn playback_state(
             .and_then(|id| session.playlists.all().iter().position(|p| p.id == id))
             .unwrap_or(0),
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
+        // Gruppe der Radio-Einträge (Y6, Antwort 287)
+        radio_group: crate::i18n::tr("pl.group.radio").to_owned(),
         // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
         radio_capture: session
             .now_playing()
@@ -337,6 +339,8 @@ pub const ACTIONS: &[&str] = &[
     // Stream-Aufnahme (Y3): ein/aus, Ordner der Datei öffnen
     "acPlayerRadioCapture",
     "acPlayerRadioCapture.RecordingFileName",
+    // Y6: nur den laufenden Titel aufnehmen (Antwort 295)
+    "acPlayerRadioCaptureSingleTrack",
 ];
 
 /// Aktionen, die das Equalizer-Fenster öffnen/schließen (U5, Rückfrage 175).
@@ -1154,6 +1158,9 @@ impl FormWindow {
                 Command::Action(a) if a == "acPlayerRadioCapture" => {
                     r.redraw |= self.toggle_recording();
                 }
+                Command::Action(a) if a == "acPlayerRadioCaptureSingleTrack" => {
+                    r.redraw |= self.toggle_recording_single();
+                }
                 Command::Action(a) if a == "acPlayerRadioCapture.RecordingFileName" => {
                     self.open_recording_folder();
                 }
@@ -1773,6 +1780,7 @@ impl FormWindow {
             "record" => return self.run_menu_command("radio.record"),
             "radio_browser" => return self.run_menu_command("radio.browser"),
             "podcasts" => return self.run_menu_command("podcasts"),
+            "podcast_subscribe" => return self.run_menu_command("podcast.subscribe"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
