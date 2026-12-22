@@ -155,7 +155,7 @@ impl FormWindow {
         let size = e.form.initial_size();
         vec![ExtraSpec {
             key: EQ_KEY,
-            title: format!("Equalizer – {}", self.title),
+            title: format!("{} – {}", crate::i18n::tr("title.equalizer"), self.title),
             size,
             pos: Some(pos),
             generation: e.generation,
@@ -238,7 +238,7 @@ impl FormWindow {
         let live = self.live.is_some();
         let on = self.state.equalizer.as_ref().is_some_and(|e| e.enabled);
         let mut v = vec![
-            MenuItem::new("eq.enabled", "Equalizer ein")
+            MenuItem::new("eq.enabled", crate::i18n::tr("menu.eq.enabled"))
                 .mark(Mark::Check, on)
                 .enabled(live),
             MenuItem::separator(),
@@ -247,7 +247,7 @@ impl FormWindow {
             v.push(MenuItem::new(&format!("eq.preset:{k}"), p.name).enabled(live));
         }
         v.push(MenuItem::separator());
-        v.push(MenuItem::new("eq.reset", "Zurücksetzen").enabled(live));
+        v.push(MenuItem::new("eq.reset", crate::i18n::tr("menu.eq.reset")).enabled(live));
         v
     }
 

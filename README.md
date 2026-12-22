@@ -117,7 +117,19 @@ jamplayer --help
   oder `kdialog`.
 - **Tastenkürzel** (Fenster mit Fokus): Leertaste Abspielen/Pause, Strg+→/← nächster/
   vorheriger Titel, →/← 5 s spulen, +/− Lautstärke (2 %), Einfg Dateien hinzufügen,
-  Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, Entf entfernen, Eingabe abspielen.
+  Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, F4 Dateiinfo, Strg+F Schnellsuche,
+  Strg+P Einstellungen, Entf entfernen, Eingabe abspielen. Seit 0.4 im Dialog
+  „Einstellungen“ neu belegbar.
+- **Einstellungen (0.4, in Arbeit):** Hauptmenü „Einstellungen …“ oder Strg+P. Seiten
+  Wiedergabe (Ausgabegerät – gilt ab dem nächsten Start, `--device` hat Vorrang –,
+  ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt), Oberfläche (Skin,
+  Sprache Deutsch/Englisch, Schnellinfo, Immer im Vordergrund, Schließen in den Infobereich),
+  Tastenkürzel (Taste anklicken, neue Taste drücken; Escape bricht ab, Rücktaste entfernt;
+  belegte und feste Tasten werden abgelehnt; globale Kürzel beim Desktop neu anfragen) und
+  Über. Alles gilt sofort und steht in `settings.json` neben der Sitzungsdatei
+  (`~/.config/jamplayer/settings.json`).
+- **Sprache (0.4, in Arbeit):** Deutsch oder Englisch; ohne Wahl im Dialog aus `LANG`
+  (`LANG=en_US.UTF-8 jamplayer` = Englisch).
 - **Spektrum:** `SpectrumDisplay` des Skins zeigt die Ausgabe (nach der Klangbearbeitung,
   unabhängig von der Lautstärke) mit 25 Bildern/s: Säulen fallen nach, Spitzenmarken sinken
   beschleunigt; gestoppt ist die Anzeige leer und braucht keine Rechenzeit.

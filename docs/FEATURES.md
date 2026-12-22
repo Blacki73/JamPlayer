@@ -56,9 +56,10 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; 0.4-V4: `WaveformDisplay`, eingebaute Visualisierung in `VisualDisplay` (Spektrum, Oszilloskop); Vollbild-Visualisierungen fehlen) |
 | Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo seit 0.4-V2; weitere Befehle, Bildlauf langer Menüs fehlen) |
 | Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; 0.4-V1: Symbol im Infobereich mit Menü, Zeigen/Verstecken, Mausrad-Lautstärke, Schließen in den Infobereich; 0.4-V3: Infobox, Schnellinfo und Tray-Steuerung aus den Formularen des Skins, Pegelanzeigen; Transformer, Mini-Player offen) |
-| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3; globale Kürzel seit 0.4-V1 über das XDG-Portal `GlobalShortcuts`, Tasten legt der Desktop fest) |
+| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3, belegbar seit 0.4-V5 (Dialog „Einstellungen“, Konflikte gemeldet); globale Kürzel seit 0.4-V1 über das XDG-Portal `GlobalShortcuts`, Tasten legt der Desktop fest, erneut anfragbar seit 0.4-V5) |
+| Einstellungsdialog (Wiedergabe, Oberfläche, Tastenkürzel, Über) | 6 | ◐ (0.4-V5: eigenes Fenster im Stil der Dateiinfo, `settings.json` neben der Sitzung; Ausgabegerät erst beim nächsten Start; Einstellungsdialoge als Skin-Elemente offen) |
 | Eine Instanz (weiterer Aufruf übergibt Dateien), Fensterbild, Desktop-Kennung | 6 | ☑ (0.3-U1; `--new-instance`) |
-| Mehrsprachigkeit | 6 | ☐ |
+| Mehrsprachigkeit | 6 | ◐ (0.4-V5: eigene Sprachdateien Deutsch/Englisch für Skin-Oberfläche, Dialoge, Infobereich, Terminal-Oberfläche und Hilfe; Vorgabe aus `LANG`, Wahl im Dialog; Zeilenmodus und Fehlersuche-Hinweise nur Deutsch; Sprachdateien des Originals nicht) |
 | Skin-/Theme-Editor (Struktur, Inspektor, Ressourcen, Texturen, Skripte, Export ACS5) | 12 | ☐ |
 
 ## Werkzeuge & Netz

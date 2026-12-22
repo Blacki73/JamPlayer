@@ -107,8 +107,15 @@ impl GlobalShortcuts {
     /// Am Session-Bus anmelden (eigener Thread). Ohne Bus kommt sofort
     /// [`ShortcutEvent::Unavailable`].
     pub fn start() -> GlobalShortcuts {
+        GlobalShortcuts::start_described(Vec::new())
+    }
+
+    /// Wie [`GlobalShortcuts::start`], mit Beschreibungen in der Sprache der Oberfläche (V5;
+    /// Reihenfolge wie [`SHORTCUTS`], fehlende aus [`SHORTCUTS`]). Ein erneuter Aufruf legt
+    /// eine neue Portal-Sitzung an, der Desktop fragt dann wieder nach den Tasten.
+    pub fn start_described(descriptions: Vec<String>) -> GlobalShortcuts {
         match Connection::session() {
-            Ok(c) => GlobalShortcuts::on(c),
+            Ok(c) => GlobalShortcuts::on_described(c, descriptions),
             Err(e) => {
                 let (tx, rx) = channel();
                 let _ = tx.send(ShortcutEvent::Unavailable(e.to_string()));
@@ -119,10 +126,16 @@ impl GlobalShortcuts {
 
     /// Auf der Verbindung `conn` anmelden (Tests: privater Bus).
     pub fn on(conn: Connection) -> GlobalShortcuts {
+        GlobalShortcuts::on_described(conn, Vec::new())
+    }
+
+    /// Wie [`GlobalShortcuts::on`], mit Beschreibungen (siehe
+    /// [`GlobalShortcuts::start_described`]).
+    pub fn on_described(conn: Connection, descriptions: Vec<String>) -> GlobalShortcuts {
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("jam-shortcuts".into())
-            .spawn(move || run(&conn, &tx))
+            .spawn(move || run(&conn, &tx, &descriptions))
             .ok();
         GlobalShortcuts { rx }
     }
@@ -133,7 +146,7 @@ impl GlobalShortcuts {
     }
 }
 
-fn run(conn: &Connection, tx: &Sender<ShortcutEvent>) {
+fn run(conn: &Connection, tx: &Sender<ShortcutEvent>, descriptions: &[String]) {
     // Signal abonnieren, bevor die Kürzel gebunden sind
     let portal = zbus::blocking::proxy::Builder::<zbus::blocking::Proxy>::new(conn)
         .destination(PORTAL)
@@ -149,7 +162,7 @@ fn run(conn: &Connection, tx: &Sender<ShortcutEvent>) {
             return;
         }
     };
-    let session = match bind(conn) {
+    let session = match bind(conn, descriptions) {
         Ok((session, ids)) => {
             let _ = tx.send(ShortcutEvent::Ready(ids));
             session
@@ -232,7 +245,7 @@ fn request(
 }
 
 /// Sitzung anlegen und Kürzel binden; liefert den Sitzungspfad und die gebundenen Kennungen.
-fn bind(conn: &Connection) -> Result<(String, Vec<String>), String> {
+fn bind(conn: &Connection, descriptions: &[String]) -> Result<(String, Vec<String>), String> {
     let session_token = token();
     let created = request(conn, |t| {
         let mut opts: HashMap<&str, Value> = HashMap::new();
@@ -258,9 +271,11 @@ fn bind(conn: &Connection) -> Result<(String, Vec<String>), String> {
     let session_path = OwnedObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?;
     let list: Vec<(&str, HashMap<&str, Value>)> = SHORTCUTS
         .iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(k, s)| {
             let mut m: HashMap<&str, Value> = HashMap::new();
-            m.insert("description", Value::from(s.description));
+            let d = descriptions.get(k).map_or(s.description, String::as_str);
+            m.insert("description", Value::from(d));
             m.insert("preferred_trigger", Value::from(s.trigger));
             (s.id, m)
         })

@@ -103,20 +103,19 @@ pub fn resolve_skin_arg(arg: &Path, dir: Option<&Path>) -> Result<PathBuf, Strin
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
     let have = if names.is_empty() {
-        "keine".to_owned()
+        crate::i18n::tr("start.skins.none").to_owned()
     } else {
         names.join(", ")
     };
+    let args = [
+        ("skin", &*text),
+        ("dir", place.as_str()),
+        ("have", have.as_str()),
+    ];
     Err(if bare {
-        format!(
-            "Skin „{text}“ nicht gefunden (weder als Datei noch im Skin-Ordner {place}).
-               Vorhandene Skins: {have}"
-        )
+        crate::i18n::trf("start.skin_not_found", &args)
     } else {
-        format!(
-            "Skin „{text}“: Datei nicht gefunden.
-  Skin-Ordner {place}: {have}"
-        )
+        crate::i18n::trf("start.skin_file_missing", &args)
     })
 }
 
@@ -145,11 +144,7 @@ pub fn no_skin_message(dir: Option<&Path>) -> String {
         || "~/.local/share/jamplayer/skins".to_owned(),
         |d| d.display().to_string(),
     );
-    format!(
-        "kein Skin gefunden.\n  Skin angeben:          jamplayer --skin DATEI.acs5 [DATEIEN…]\n  \
-         oder Skins ablegen in: {place} (.acs5/.acs4/.acs3)\n  \
-         ohne Skin:             jamplayer --tui [DATEIEN…]"
-    )
+    crate::i18n::trf("start.no_skin", &[("dir", &place)])
 }
 
 /// Einstellungen für eine neue Sitzung.
@@ -199,7 +194,7 @@ pub fn start_session(
             .add(entries)
             .map_err(|e| e.to_string())?;
         if !session.play() {
-            return Err("nichts abspielbar".into());
+            return Err(crate::i18n::tr("msg.nothing_playable").into());
         }
     }
     if let Some(v) = overrides.volume {

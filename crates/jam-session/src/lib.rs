@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod collect;
+pub mod settings;
 pub mod state;
 
 use std::collections::HashMap;

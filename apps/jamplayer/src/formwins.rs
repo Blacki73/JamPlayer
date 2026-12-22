@@ -491,13 +491,21 @@ impl FormWindow {
         let screen = env.screen;
         if let Some(p) = self.forms.infobox.as_ref().filter(|p| p.open) {
             let pos = p.pos.unwrap_or_else(|| centered(screen, p.size()));
-            v.push(p.spec(INFOBOX_KEY, format!("Infobox – {}", self.title), pos));
+            v.push(p.spec(
+                INFOBOX_KEY,
+                format!("{} – {}", crate::i18n::tr("title.infobox"), self.title),
+                pos,
+            ));
         }
         if let (Some(p), Some((_, pos))) = (self.forms.qfi.as_ref(), self.forms.hover.shown) {
             v.push(ExtraSpec {
                 on_top: true,
                 passive: true,
-                ..p.spec(QFI_KEY, format!("Schnellinfo – {}", self.title), pos)
+                ..p.spec(
+                    QFI_KEY,
+                    format!("{} – {}", crate::i18n::tr("title.quick_info"), self.title),
+                    pos,
+                )
             });
         }
         if self.forms.tray_request {
@@ -513,7 +521,11 @@ impl FormWindow {
             v.push(ExtraSpec {
                 on_top: self.forms.tray_on_top,
                 standalone: true,
-                ..p.spec(TRAY_KEY, format!("Steuerung – {}", self.title), pos)
+                ..p.spec(
+                    TRAY_KEY,
+                    format!("{} – {}", crate::i18n::tr("title.tray_control"), self.title),
+                    pos,
+                )
             });
         }
         v
@@ -1104,6 +1116,45 @@ mod tests {
         win.run_menu_command("infobox");
         assert_eq!(win.state().lyrics.as_deref(), Some("La la la"));
         assert!(texts(&mut win, INFOBOX_KEY).contains(&"La la la".to_owned()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// V5 (Antwort 212): Die Bildlaufleiste des Liedtexts (Container an
+    /// `IBLyricsArea.ScrollBarVert`) erscheint nur, wenn der Liedtext höher als die Ansicht ist;
+    /// ohne Liedtext nimmt der Text die ganze Breite ein.
+    #[test]
+    fn infobox_lyrics_bar_only_when_needed() {
+        let (mut win, dir) = window("lyrbar", &testskin::acs5_forms());
+        let bar_of = |w: &mut FormWindow| {
+            let size = spec(w, INFOBOX_KEY).unwrap().size;
+            w.render_extra(INFOBOX_KEY, size).unwrap();
+            let f = w.pane_form(INFOBOX_KEY).unwrap();
+            let k = |name: &str| {
+                f.nodes()
+                    .iter()
+                    .position(|n| n.name.as_deref() == Some(name))
+                    .unwrap()
+            };
+            let (bar, area) = (&f.nodes()[k("IBLyricsBar")], &f.nodes()[k("IBLyricsArea")]);
+            (bar.visible.then_some(bar.rect), area.rect.w)
+        };
+        play(&mut win);
+        win.run_menu_command("infobox");
+        assert_eq!(bar_of(&mut win), (None, 150));
+        // langer Liedtext für den laufenden Titel
+        let path = win.state().track.as_ref().unwrap().path.clone();
+        let info = jam_tags::fileinfo::read(&path).unwrap();
+        let fields = jam_tags::fileinfo::TagFields {
+            lyrics: (1..=6).map(|k| format!("Zeile {k}\n")).collect(),
+            ..info.tags.clone()
+        };
+        jam_tags::fileinfo::write_tags(&path, info.stamp, &fields).unwrap();
+        win.forms.lyrics = None;
+        win.update();
+        let (x, y, w, h) = testskin::INFOBOX_LYRICS_BAR;
+        let (bar, area_w) = bar_of(&mut win);
+        assert_eq!(bar, Some(jam_render::Rect::new(x, y, w, h)));
+        assert_eq!(area_w, 150 - w);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -4,6 +4,10 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 CARGO ?= cargo
 CONTAINER ?= podman
 IMAGE ?= jamplayer-build
+# Oberflächentexte der Tests auf Deutsch (V5: die Sprache folgt sonst LANG; C gilt als Deutsch)
+test test-gui test-desktop test-wayland test-skin-scripts smoke: export LANG := C.UTF-8
+test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_ALL :=
+test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSAGES :=
 
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist

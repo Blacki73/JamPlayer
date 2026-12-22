@@ -189,7 +189,7 @@ impl FormWindow {
         };
         vec![ExtraSpec {
             key: PL_KEY,
-            title: format!("Playlist – {}", self.title),
+            title: format!("{} – {}", crate::i18n::tr("title.playlist"), self.title),
             size: p.size,
             pos: p.pos,
             generation: p.generation,

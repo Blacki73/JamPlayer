@@ -1,0 +1,231 @@
+# JamPlayer – Texte der Oberfläche, Deutsch (Vorgabe und Rückfall für fehlende Schlüssel).
+# Format: schlüssel = Text; „\n“ = Zeilenumbruch, {name} = Platzhalter. Siehe src/i18n.rs.
+
+# Hauptmenü und Kontextmenü der Playlist
+menu.about = Über JamPlayer
+menu.settings = Einstellungen …
+menu.open.files = Dateien öffnen …
+menu.open.folder = Ordner öffnen …
+menu.skins = Skins
+menu.skins.none = (keine Skins im Skin-Ordner)
+menu.ontop = Immer im Vordergrund
+menu.tray.close = Beim Schließen in den Infobereich
+menu.eq.window = Equalizer
+menu.infobox = Infobox
+menu.qfi = Schnellinfo
+menu.eq = Equalizer-Einstellungen
+menu.eq.enabled = Equalizer ein
+menu.eq.reset = Zurücksetzen
+menu.pl.dock = Playlist andocken
+menu.pl.detach = Playlist abdocken
+menu.quit = Beenden
+menu.playlist.none = (keine Playlist)
+menu.play = Abspielen
+menu.add = Hinzufügen
+menu.add.files = Dateien …
+menu.add.folder = Ordner …
+menu.info = Dateiinfo
+menu.locate = Dateiordner öffnen
+menu.remove.selected = Ausgewählte entfernen
+menu.remove.duplicates = Doppelte entfernen
+menu.remove.missing = Nicht vorhandene entfernen
+menu.sort = Sortieren
+menu.sort.title = nach Titel
+menu.sort.artist = nach Interpret
+menu.sort.filename = nach Dateiname
+menu.sort.duration = nach Dauer
+menu.sort.reverse = Reihenfolge umkehren
+menu.sort.shuffle = zufällig
+
+# Dateiauswahl
+chooser.add.files = Dateien hinzufügen
+chooser.add.folder = Ordner hinzufügen
+chooser.open.files = Dateien öffnen
+chooser.open.folder = Ordner öffnen
+
+# Fenstertitel
+title.equalizer = Equalizer
+title.infobox = Infobox
+title.quick_info = Schnellinfo
+title.tray_control = Steuerung
+title.playlist = Playlist
+
+# Tastennamen
+key.ctrl = Strg
+key.alt = Alt
+key.shift = Umschalt
+key.up = ↑
+key.down = ↓
+key.pageup = Bild↑
+key.pagedown = Bild↓
+key.home = Pos1
+key.end = Ende
+key.enter = Eingabe
+key.delete = Entf
+key.left = ←
+key.right = →
+key.space = Leertaste
+key.insert = Einfg
+key.backspace = Rücktaste
+key.tab = Tab
+key.escape = Esc
+
+# Lokale Tastenkürzel (Aktionen)
+keys.play_pause = Abspielen/Pause
+keys.next = Nächster Titel
+keys.previous = Vorheriger Titel
+keys.seek_forward = Vorspulen
+keys.seek_backward = Zurückspulen
+keys.volume_up = Lauter
+keys.volume_down = Leiser
+keys.add_files = Dateien hinzufügen
+keys.add_folder = Ordner hinzufügen
+keys.locate = Dateiordner öffnen
+keys.info = Dateiinfo
+keys.quick_search = Schnellsuche
+keys.settings = Einstellungen
+
+# Globale Tastenkürzel (Beschreibung für den Dialog des Desktops)
+global.play_pause = Abspielen/Pause
+global.stop = Stopp
+global.next = Nächster Titel
+global.previous = Vorheriger Titel
+global.volume_up = Lauter
+global.volume_down = Leiser
+global.show_window = JamPlayer-Fenster zeigen
+
+# Infobereich
+tray.pause = Pause
+tray.play = Abspielen
+tray.stop = Stopp
+tray.next = Weiter
+tray.previous = Zurück
+tray.hide_window = Fenster verstecken
+tray.show_window = Fenster zeigen
+tray.show_control = Steuerung zeigen
+tray.quit = Beenden
+tray.no_title = Kein Titel
+
+# Dateiinfo
+info.title = Dateiinfo
+info.tab.general = Allgemein
+info.tab.lyrics = Liedtext
+info.field.title = Titel
+info.field.artist = Interpret
+info.field.album = Album
+info.field.album_artist = Albuminterpret
+info.field.genre = Genre
+info.field.year = Jahr
+info.field.track = Titelnummer
+info.field.comment = Kommentar
+info.tech.format = Format
+info.tech.duration = Dauer
+info.tech.quality = Qualität
+info.tech.size = Größe
+info.tech.modified = Geändert
+info.tech.replaygain = ReplayGain
+info.ask.save = Änderungen speichern?
+info.ask.yes = Ja
+info.ask.no = Nein
+info.ask.cancel = Abbrechen
+info.save = Speichern
+info.close = Schließen
+info.dirty = Geändert – „Speichern“ schreibt in die Datei.
+info.readonly = Dieses Format ist nur lesbar.
+info.unknown = unbekannt
+info.unreadable = Datei nicht lesbar: {error}
+info.path_copied = Pfad kopiert.
+info.saved = Gespeichert.
+
+# Einstellungen
+set.title = JamPlayer – Einstellungen
+set.window_title = Einstellungen
+set.close = Schließen
+set.page.playback = Wiedergabe
+set.page.interface = Oberfläche
+set.page.shortcuts = Tastenkürzel
+set.page.about = Über
+set.device = Ausgabegerät
+set.device.default = Standardgerät
+set.device.missing = {id} (nicht gefunden)
+set.device.next_start = Das Ausgabegerät gilt ab dem nächsten Start.
+set.replaygain = ReplayGain
+set.rg.off = aus
+set.rg.track = Titel
+set.rg.album = Album
+set.crossfade = Überblendung
+set.crossfade.off = aus (lückenlos)
+set.gap = Pause zwischen Titeln
+set.gap.none = keine
+set.volume_step = Lautstärkeschritt
+set.playback.no_session = Übergänge und ReplayGain erst mit einer Playlist.
+set.skin = Skin
+set.skin.none = (keine Skins im Skin-Ordner)
+set.language = Sprache
+set.quick_info = Schnellinfo
+set.on_top = Immer im Vordergrund
+set.close_to_tray = Beim Schließen in den Infobereich
+set.on = an
+set.off = aus
+set.keys.press = Neue Taste drücken (Esc bricht ab, Rücktaste entfernt die Taste).
+set.keys.waiting = Taste drücken …
+set.keys.none = (keine)
+set.keys.assigned = {key} ist jetzt „{action}“.
+set.keys.cleared = „{action}“ hat keine Taste mehr.
+set.keys.conflict = {key} ist schon „{action}“ zugeordnet.
+set.keys.reserved = {key} ist fest vergeben (Playlist, Dialoge).
+set.keys.reset = Vorgaben wiederherstellen
+set.keys.reset_done = Alle Tastenkürzel auf die Vorgabe gesetzt.
+set.global.title = Globale Tastenkürzel
+set.global.hint = Die Tasten legt die Arbeitsumgebung fest (Portal „GlobalShortcuts“).\nDer Knopf fragt erneut an; die Arbeitsumgebung zeigt dann ihren Dialog.
+set.global.rebind = Globale Kürzel neu zuordnen …
+set.global.requested = Globale Kürzel neu angefragt.
+set.global.unavailable = Keine Verbindung zur Arbeitsumgebung (Portal fehlt).
+
+# Über
+about.description = Freier Audioplayer für Linux mit Skin-Unterstützung.
+about.license = Lizenz: GPL-3.0-or-later
+about.cleanroom = Cleanroom-Umsetzung: geschrieben nach eigenen Beschreibungen von Format und\nVerhalten, ohne fremden Programmcode, ohne Reverse Engineering und ohne fremde\nSkins oder Grafiken.
+
+# Meldungen
+msg.skin_failed = Skin nicht ladbar
+msg.skin_unreadable = Skin „{skin}“ nicht lesbar: {error}
+msg.skin_unloadable = Skin „{skin}“ nicht ladbar: {error}
+msg.skin_no_main_form = Skin „{skin}“: Hauptformular nicht ladbar: {error}
+msg.folder_failed = Ordner {dir} nicht geöffnet (xdg-open: {error})
+msg.handed_over.raise = JamPlayer läuft schon; Fenster nach vorn geholt.
+msg.handed_over.files = JamPlayer läuft schon; {n} Angabe(n) übergeben.
+msg.no_audio = Kein Audiogerät verfügbar ({error}); Wiedergabe ohne Ton.
+msg.nothing_playable = nichts abspielbar
+msg.nothing_playable_found = keine abspielbaren Einträge gefunden
+msg.session_not_loaded = Warnung: Sitzung nicht geladen ({path}): {error}
+msg.session_not_saved = Sitzung nicht gespeichert ({path}): {error}
+msg.settings_not_loaded = Warnung: Einstellungen nicht geladen ({path}): {error}
+msg.settings_not_saved = Einstellungen nicht gespeichert ({path}): {error}
+
+# Start und Aufruf
+start.skins.none = keine
+start.skin_not_found = Skin „{skin}“ nicht gefunden (weder als Datei noch im Skin-Ordner {dir}).\n  Vorhandene Skins: {have}
+start.skin_file_missing = Skin „{skin}“: Datei nicht gefunden.\n  Skin-Ordner {dir}: {have}
+start.no_skin = kein Skin gefunden.\n  Skin angeben:          jamplayer --skin DATEI.acs5 [DATEIEN…]\n  oder Skins ablegen in: {dir} (.acs5/.acs4/.acs3)\n  ohne Skin:             jamplayer --tui [DATEIEN…]
+cli.error = Fehler: {error}
+cli.error_help = Fehler: {error}\nHilfe: jamplayer --help
+cli.no_files = Keine Dateien angegeben.
+
+# Terminal-Oberfläche
+tui.no_hits = keine Treffer
+tui.not_playable = nicht abspielbar
+tui.locked = Playlist gesperrt
+tui.unlocked = Playlist entsperrt
+tui.locked_mark = gesperrt
+tui.bookmark = Lesezeichen bei {time}
+tui.search_first = erst mit / suchen
+tui.entries = {n} Einträge · {time}
+tui.flags = Lautstärke {volume} %  ·  Wiederholen: {repeat}  ·  Zufall: {shuffle}
+tui.on = an
+tui.off = aus
+tui.repeat.track = Titel
+tui.repeat.playlist = Playlist
+tui.stop_after = hält nach diesem Titel
+tui.search = Suche
+tui.help = Enter Spielen · Leer Pause · n/b Weiter/Zurück · ←/→ ±5 s · +/- Lautst. · q Warteschl. · / Suche · Entf Löschen · l Sperre · r/z Modus · k Halt · m Lesez. · Tab Liste · Strg+Q Ende

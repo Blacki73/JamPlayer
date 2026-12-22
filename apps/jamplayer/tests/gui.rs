@@ -975,46 +975,67 @@ fn root_shot(conn: &RustConnection, root: Window, r: (i16, i16, u16, u16)) -> Ve
 /// Erwartetes Kontextmenü der Playlist nach Rechtsklick auf einen Eintrag (Texte wie
 /// `apps/jamplayer/src/menus.rs`), gezeichnet mit dem Aussehen des Testskins.
 fn expected_context_menu() -> Surface {
+    expected_context_menu_in(false)
+}
+
+/// Wie [`expected_context_menu`], auf Englisch (`en`, Texte wie `apps/jamplayer/lang/en.lang`).
+fn expected_context_menu_in(en: bool) -> Surface {
     use jam_skin_engine::menu::{render, MenuItem};
+    let t = |de: &'static str, en_text: &'static str| if en { en_text } else { de };
     let skin = migrate_skin(&read_skin(&testskin::acs5_playlist()).unwrap().skin)
         .unwrap()
         .skin;
     let form = Form::load(&skin, "AIMPMainForm").unwrap();
     assert!(form.has_menu_group());
     let add = vec![
-        MenuItem::new("add.files", "Dateien …").shortcut("Einfg"),
-        MenuItem::new("add.folder", "Ordner …").shortcut("Strg+Einfg"),
+        MenuItem::new("add.files", t("Dateien …", "Files …")).shortcut(t("Einfg", "Ins")),
+        MenuItem::new("add.folder", t("Ordner …", "Folder …"))
+            .shortcut(t("Strg+Einfg", "Ctrl+Ins")),
     ];
     let sort = [
-        "nach Titel",
-        "nach Interpret",
-        "nach Dateiname",
-        "nach Dauer",
+        t("nach Titel", "by title"),
+        t("nach Interpret", "by artist"),
+        t("nach Dateiname", "by file name"),
+        t("nach Dauer", "by duration"),
     ]
     .into_iter()
-    .chain(["Reihenfolge umkehren", "zufällig"])
+    .chain([
+        t("Reihenfolge umkehren", "Reverse order"),
+        t("zufällig", "randomly"),
+    ])
     .map(|t| MenuItem::new("s", t))
     .collect();
     let items = vec![
-        MenuItem::new("play", "Abspielen")
-            .shortcut("Eingabe")
+        MenuItem::new("play", t("Abspielen", "Play"))
+            .shortcut(t("Eingabe", "Enter"))
             .bold()
             .glyph(4),
         MenuItem::separator(),
-        MenuItem::submenu("add", "Hinzufügen", add).glyph(17),
+        MenuItem::submenu("add", t("Hinzufügen", "Add"), add).glyph(17),
         MenuItem::separator(),
-        MenuItem::new("info", "Dateiinfo").shortcut("F4").glyph(3),
-        MenuItem::new("locate", "Dateiordner öffnen")
+        MenuItem::new("info", t("Dateiinfo", "File info"))
+            .shortcut("F4")
+            .glyph(3),
+        MenuItem::new("locate", t("Dateiordner öffnen", "Open file location"))
             .shortcut("Alt+O")
             .glyph(5),
         MenuItem::separator(),
-        MenuItem::new("remove.selected", "Ausgewählte entfernen")
-            .shortcut("Entf")
-            .glyph(15),
-        MenuItem::new("remove.duplicates", "Doppelte entfernen"),
-        MenuItem::new("remove.missing", "Nicht vorhandene entfernen"),
+        MenuItem::new(
+            "remove.selected",
+            t("Ausgewählte entfernen", "Remove selected"),
+        )
+        .shortcut(t("Entf", "Del"))
+        .glyph(15),
+        MenuItem::new(
+            "remove.duplicates",
+            t("Doppelte entfernen", "Remove duplicates"),
+        ),
+        MenuItem::new(
+            "remove.missing",
+            t("Nicht vorhandene entfernen", "Remove missing files"),
+        ),
         MenuItem::separator(),
-        MenuItem::submenu("sort", "Sortieren", sort),
+        MenuItem::submenu("sort", t("Sortieren", "Sort"), sort),
     ];
     render(&items, &form.menu_look(), None).unwrap()
 }
@@ -2108,5 +2129,200 @@ fn quick_search_and_waveform() {
     let err = stderr();
     assert!(status.success(), "{status:?}\n{err}");
     assert!(!err.contains("Skriptfehler"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Warten, bis sich ein Pixel des Bildschirms ändert.
+fn wait_pixel_change(
+    conn: &RustConnection,
+    root: Window,
+    (x, y): (i16, i16),
+    before: u32,
+    what: &str,
+    log: &dyn Fn() -> String,
+) {
+    let t = Instant::now();
+    while root_shot(conn, root, (x, y, 1, 1))[0] == before {
+        assert!(t.elapsed() < TIMEOUT, "{what}\n{}", log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// V5: Dialog „Einstellungen“ unter Xvfb. Strg+P öffnet ihn; Seite „Oberfläche“, Sprache
+/// weiterschalten (Englisch), „Schließen“; das Kontextmenü der Playlist ist danach englisch
+/// (Bildvergleich wie in U3). Erneut öffnen und den Skin wechseln: das Hauptfenster bekommt die
+/// Größe des anderen Skins. Sprache und Skin stehen danach in `settings.json` bzw. der Sitzung.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn settings_language_and_skin() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-v5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let skins = dir.join("data/jamplayer/skins");
+    std::fs::create_dir_all(&skins).unwrap();
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    // A = Playlist-Skin (startet), B = kleiner Testskin
+    let skin = skins.join("A.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    std::fs::write(skins.join("B.acs5"), testskin::acs5()).unwrap();
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("conf/sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let t = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(t.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let (wx, wy) = origin(&conn, win, root);
+    let (_, _, w0, h0) = geometry(&conn, win, root);
+    // Strg+P im Hauptfenster
+    let open_dialog = |prefix: &str| {
+        conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        fake_key(&conn, root, XK_CONTROL_L, true);
+        tap(&conn, root, 0x70);
+        fake_key(&conn, root, XK_CONTROL_L, false);
+        let t = Instant::now();
+        loop {
+            if let Some(d) = find_titled(&conn, root, prefix) {
+                std::thread::sleep(Duration::from_millis(300));
+                return d;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Dialog „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", x, y);
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    // Maße wie apps/jamplayer/src/settingswin.rs (Fenster 580 × 450)
+    let page_interface = (78, 93);
+    let lang_next = (557, 91);
+    let skin_next = (557, 61);
+    let close = (520, 431);
+    let dlg = open_dialog("Einstellungen");
+    let (dx, dy) = origin(&conn, dlg, root);
+    let at = |(x, y): (i16, i16)| (dx + x, dy + y);
+    let (px, py) = at(page_interface);
+    let before = root_shot(&conn, root, (px, py, 1, 1))[0];
+    click(px, py);
+    wait_pixel_change(&conn, root, (px, py), before, "Seite „Oberfläche“", &stderr);
+    let (lx, ly) = at(lang_next);
+    click(lx, ly);
+    let (cx, cy) = at(close);
+    click(cx, cy);
+    let t = Instant::now();
+    while find_titled(&conn, root, "Einstellungen").is_some()
+        || find_titled(&conn, root, "Settings").is_some()
+    {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Dialog nicht geschlossen\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Kontextmenü englisch (Rechtsklick auf Eintrag 3)
+    std::thread::sleep(Duration::from_millis(300));
+    let (mx, my) = (wx + 50, wy + 155);
+    fake(&conn, root, "move", mx + 1, my);
+    fake(&conn, root, "move", mx, my);
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    let want = expected_context_menu_in(true);
+    let (w, h) = (want.width() as u16, want.height() as u16);
+    let frame: Vec<u32> = want.to_frame().iter().map(|p| p & 0xFF_FFFF).collect();
+    let t = Instant::now();
+    loop {
+        let shot = root_shot(&conn, root, (mx, my, w, h));
+        let diff = shot.iter().zip(&frame).filter(|(a, b)| a != b).count();
+        if diff == 0 {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "englisches Kontextmenü: {diff} von {} Pixeln abweichend\n{}",
+            frame.len(),
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fake_key(&conn, root, XK_ESCAPE, true);
+    fake_key(&conn, root, XK_ESCAPE, false);
+    std::thread::sleep(Duration::from_millis(300));
+    // Skin wechseln: Dialog (jetzt „Settings“), Seite „Interface“, Skin weiter
+    let dlg = open_dialog("Settings");
+    let (dx, dy) = origin(&conn, dlg, root);
+    let at = |(x, y): (i16, i16)| (dx + x, dy + y);
+    let (px, py) = at(page_interface);
+    let before = root_shot(&conn, root, (px, py, 1, 1))[0];
+    click(px, py);
+    wait_pixel_change(&conn, root, (px, py), before, "page Interface", &stderr);
+    let (sx, sy) = at(skin_next);
+    click(sx, sy);
+    let t = Instant::now();
+    loop {
+        let (_, _, w1, h1) = geometry(&conn, win, root);
+        if (w1, h1) == testskin::SIZE {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Skin nicht gewechselt: {w1}×{h1} (vorher {w0}×{h0})\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let settings = std::fs::read_to_string(dir.join("conf/settings.json")).unwrap();
+    assert!(settings.contains("\"language\": \"en\""), "{settings}");
+    // Dialog schließen, Ende (Einstellungen sind schon geschrieben)
+    let (cx, cy) = at(close);
+    click(cx, cy);
+    drop(child);
     let _ = std::fs::remove_dir_all(&dir);
 }
