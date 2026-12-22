@@ -4738,3 +4738,7 @@ Rückfragen: 272–279.
 
 2026-12-22 Spec-Team: Y1 zusammengeführt (b794f56), Antworten 272–279; make ci grün (860 Tests).
   Projektinhaber entscheidet: `ring` als Ausnahme für HTTPS (PLAN §6).
+
+2026-12-22 Spec-Team: Auf Wunsch des Projektinhabers Zwischenschritt „Editor-Grundlage“ in den PLAN
+  aufgenommen: E0 (Spec-Team beobachtet den Original-Skin-Editor, Vorgabewerte/Typen/Wertebereiche,
+  parallel zu 0.7.0) und E1 (schreibgeschützter Inspektor, nach 0.7.0).

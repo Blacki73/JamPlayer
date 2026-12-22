@@ -314,6 +314,18 @@ Grundsatz: Tests nie gegen echte Dienste; lokale Testserver mit eigenen Daten. K
 
 Branch: `testversion-0.7` (ab `main`), Schritte als `t07-yN`.
 
+### Zwischenschritt „Editor-Grundlage“ (festgelegt 2026-12-22, Wunsch des Projektinhabers)
+
+**Ziel:** Phase 12 vorbereiten, ohne die 0.7.0 aufzuhalten. Zwei Spuren:
+
+| Schritt | Wer | Inhalt | Ergebnis |
+|---|---|---|---|
+| **E0** | Spec-Team, **parallel zu 0.7.0** | Den Original-Skin-Editor in der Referenzumgebung **nur beobachten** (Bedienoberfläche, Objektinspektor, Hilfe): je Elementklasse die Eigenschaften mit **Vorgabewert, Typ und Wertebereich** sammeln (neues Objekt anlegen, Inspektor ablesen, Grenzwerte eingeben und gespeicherte Skin-Datei als Daten lesen). Keine Programmanalyse (Cleanroom-Grundregel). | `docs/spec/skin-editor-properties.md` (+ Katalog), Ergänzungen in `skin-object-model.md` |
+| **E1** | Implementierungs-Agent, **nach 0.7.0** (Beginn 0.8.0) | **Schreibgeschützter Inspektor** in `apps/jam-skin-editor`: Skin öffnen, Strukturbaum mit Filter, Eigenschaften und Ereignisse eines Elements anzeigen (Typ, Wert, Vorgabe aus E0 markiert), Ressourcen-Liste mit Vorschau und „wird verwendet von“, Live-Vorschau des gewählten Formulars mit der echten Engine | Tests; Bildvergleich der Vorschau mit dem Ruhebild |
+
+E1 nutzt den Stand von E0, soweit fertig; fehlende Vorgaben werden als „unbekannt“ gezeigt, nicht geraten.
+Danach (0.8.0 ff.): Bearbeiten mit Undo, Textur-Editor, Skript-Editor, Export ACS5 (Phase 12).
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |
