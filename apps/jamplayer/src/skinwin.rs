@@ -288,6 +288,10 @@ pub enum Command {
     RemoveEntries(Vec<usize>),
     /// Einträge vor die Stelle `to` verschieben (Ziehen, U2).
     MoveEntries(Vec<usize>, usize),
+    /// Bewertung (0…5) der Datei einer Quelle (`prvPlayingFileInfo`, `prvQFI`; `Rating`, W3).
+    Rate(String, u8),
+    /// Bewertung (0…5) von Einträgen der angezeigten Playlist (0-basiert; `ItemMarks`, W3).
+    RateEntries(Vec<usize>, u8),
 }
 
 /// Playlist, die das Fenster zeigt: die aktive (Playlist-Liste, U3), sonst die des aktuellen
@@ -419,6 +423,28 @@ impl ActionHandler for Handler {
         true
     }
 
+    fn set_rating(&self, source: &str, value: u8) -> bool {
+        let source = source.trim();
+        match ["prvPlayingFileInfo", "prvQFI"]
+            .iter()
+            .find(|s| s.eq_ignore_ascii_case(source))
+        {
+            Some(s) => {
+                self.0.push(Command::Rate((*s).to_owned(), value));
+                true
+            }
+            None => {
+                self.0.report_unknown(format!("Bewertung „{source}“"));
+                false
+            }
+        }
+    }
+
+    fn rate_entries(&self, indices: &[usize], value: u8) -> bool {
+        self.0.push(Command::RateEntries(indices.to_vec(), value));
+        true
+    }
+
     fn move_entries(&self, indices: &[usize], to: usize) -> bool {
         self.0.push(Command::MoveEntries(indices.to_vec(), to));
         true
@@ -541,6 +567,8 @@ pub struct FormWindow {
     library: Option<Arc<jam_library::LibraryService>>,
     /// Zählt Wiedergaben für die Bibliothek (W1)
     plays: jam_library::PlayTracker,
+    /// Cover (W3), geteilt mit MPRIS
+    covers: Arc<Mutex<crate::covers::CoverStore>>,
 }
 
 impl FormWindow {
@@ -593,6 +621,7 @@ impl FormWindow {
             prefs: None,
             pending_on_top: None,
             library: None,
+            covers: Arc::default(),
             plays: jam_library::PlayTracker::default(),
         })
     }
@@ -891,9 +920,16 @@ impl FormWindow {
         st.equalizer_window = eq_open;
         // Bibliothek (W1): Wiedergaben zählen, Bewertung des laufenden Titels
         self.library_observe(Instant::now());
-        if let Some(t) = st.track.as_mut() {
-            t.rating = self.library_rating(&t.path);
+        // Bewertungen des laufenden Titels und der Playlist-Einträge (W3)
+        if let Some(lib) = &self.library {
+            lib.read(|l| {
+                for t in st.track.iter_mut().chain(st.playlist.iter_mut()) {
+                    t.rating = l.rating(&t.path);
+                }
+            });
         }
+        // Cover des laufenden Titels (W3)
+        st.cover = st.track.as_ref().and_then(|t| self.cover_for(&t.path));
         self.forms_apply(&mut st);
         self.set_state(st)
     }
@@ -929,6 +965,23 @@ impl FormWindow {
                 }
                 Command::Action(a) if self.forms_command(&a, r) => {}
                 Command::Action(a) if self.ml_command(&a, r) => {}
+                Command::Rate(src, v) => {
+                    let t = if src == "prvQFI" {
+                        self.state.qfi.as_ref()
+                    } else {
+                        self.state.track.as_ref()
+                    };
+                    if let Some(p) = t.map(|t| t.path.clone()) {
+                        r.redraw |= self.rate_paths(&[p], v);
+                    }
+                }
+                Command::RateEntries(ks, v) => {
+                    let paths: Vec<PathBuf> = ks
+                        .iter()
+                        .filter_map(|&k| self.state.playlist.get(k).map(|t| t.path.clone()))
+                        .collect();
+                    r.redraw |= self.rate_paths(&paths, v);
+                }
                 c => {
                     if let Some(live) = self.live.as_mut() {
                         live.run(&c);
@@ -1424,6 +1477,8 @@ impl Live {
                     s.play_item(item);
                 }
             }
+            // Bewertungen erledigt das Fenster (`FormWindow::run_commands`)
+            Command::Rate(..) | Command::RateEntries(..) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;
@@ -1584,6 +1639,7 @@ pub fn run(
     content.restore_layout(&windows.layout);
     content.set_close_to_tray(windows.close_to_tray);
     content.set_settings(windows.settings.clone(), windows.settings_path.clone());
+    content.set_cover_dir(windows.cover_dir.clone());
     // Bibliothek (W1): öffnen, Musikordner aus den Einstellungen einlesen
     let library = windows.library_file.clone().map(|f| {
         let (lib, warning) = jam_library::LibraryService::open(Some(f));
@@ -1612,6 +1668,7 @@ pub fn run(
         settings: content.settings(),
         settings_path: windows.settings_path,
         library_file: windows.library_file,
+        cover_dir: windows.cover_dir,
     };
     Ok((content.into_session(), skin, windows))
 }
@@ -1631,6 +1688,8 @@ pub struct Windows {
     pub settings_path: Option<PathBuf>,
     /// Ort der Bibliothek (W1); `None` = keine Bibliothek
     pub library_file: Option<PathBuf>,
+    /// Ordner des Cover-Speichers auf der Platte (W3); `None` = nur im Speicher
+    pub cover_dir: Option<PathBuf>,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -2421,6 +2480,7 @@ mod tests {
                 "",
                 "Dateiinfo",
                 "Dateiordner öffnen",
+                "Bewertung",
                 "",
                 "Ausgewählte entfernen",
                 "Doppelte entfernen",
@@ -2430,7 +2490,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 8 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 9 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

@@ -60,6 +60,11 @@ pub trait PinSource: Debug + Send + Sync {
     fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
         None
     }
+    /// Cover der Datei einer Quelle (`<Quelle>.CoverArt`, z. B. `prvPlayingFileInfo`,
+    /// `prvQFI`; W3); `None` = kein Cover (Ersatzbild des Skins, `skin-layout.md` §7.17).
+    fn cover(&self, _source: &str) -> Option<std::sync::Arc<jam_render::ScaledImage>> {
+        None
+    }
     /// Inhalt der Musikbibliothek (W2, `skin-library.md` §2); `None` = Ruhezustand.
     fn library(&self) -> Option<&crate::library::LibraryView> {
         None
@@ -165,6 +170,16 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn move_entries(&self, _indices: &[usize], _to: usize) -> bool {
         false
     }
+    /// Bewertung `value` (0…5) für die Datei der Quelle `source` setzen (`Rating`, W3:
+    /// `prvPlayingFileInfo`, `prvQFI`). Liefert, ob es ausgeführt wurde.
+    fn set_rating(&self, _source: &str, _value: u8) -> bool {
+        false
+    }
+    /// Bewertung `value` (0…5) für die Einträge `indices` der angezeigten Playlist setzen
+    /// (Bewertungsbilder `ItemMarks`, W3). Liefert, ob es ausgeführt wurde.
+    fn rate_entries(&self, _indices: &[usize], _value: u8) -> bool {
+        false
+    }
 }
 
 /// Formulare, die als eigenes Fenster erscheinen und sich dabei selbst sichtbar sehen
@@ -206,6 +221,8 @@ pub struct RestState {
     playlist: Option<crate::playback::PlaylistData>,
     /// Inhalt der Musikbibliothek (W2).
     library: Option<crate::library::LibraryView>,
+    /// Cover je Quelle (W3).
+    covers: HashMap<String, crate::playback::CoverArt>,
     /// Pins, die zugleich Aktion und Zustand sind (z. B. `prvEqualizer.Enabled`): als Aktion
     /// immer verfügbar, unabhängig vom Zustandswert (U5).
     toggles: Vec<(String, String)>,
@@ -353,6 +370,7 @@ impl RestState {
             steps: HashMap::new(),
             playlist: None,
             library: None,
+            covers: HashMap::new(),
             toggles: Vec::new(),
         }
     }
@@ -421,6 +439,13 @@ impl RestState {
         self.sliders.insert((key(source), key(pin)), position);
     }
 
+    /// Cover der Datei der Quelle `source` (W3); `<Quelle>.CoverArt` wird 1.
+    pub fn set_cover(&mut self, source: &str, img: std::sync::Arc<jam_render::ScaledImage>) {
+        self.covers
+            .insert(key(source), crate::playback::CoverArt(img));
+        self.set_builtin(source, "CoverArt", ExprValue::Int(1));
+    }
+
     /// Setzt den Inhalt der aktiven Playlist.
     pub fn set_playlist(&mut self, playlist: crate::playback::PlaylistData) {
         self.playlist = Some(playlist);
@@ -476,6 +501,10 @@ impl RestState {
 impl PinSource for RestState {
     fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
         self.playlist.as_ref()
+    }
+
+    fn cover(&self, source: &str) -> Option<std::sync::Arc<jam_render::ScaledImage>> {
+        self.covers.get(&key(source)).map(|c| c.0.clone())
     }
 
     fn library(&self) -> Option<&crate::library::LibraryView> {

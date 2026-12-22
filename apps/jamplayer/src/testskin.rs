@@ -37,6 +37,16 @@
 //! [`ML_SEARCH`]; dazwischen `MLContent` (`LayoutSplitView`, Teiler [`ML_SPLITTER`] breit) mit
 //! dem Baum (`laLeft`, [`ML_TREE_W`] breit) und der Tabelle (`laClient`). Listen ohne Rahmen
 //! und Gitter, Zeilenfarben [`ML_ROW1`]/[`ML_ROW2`], Schrift Tahoma −9 weiß.
+//!
+//! W3: Bewertung und Cover in [`skin_with_forms`]. `Rating` mit Textur `RateStar` (10×10 bzw.
+//! 8×8 je Stern, 4 Einzelbilder [`RATE_FRAMES`]: nicht verfügbar, gesetzt, nicht gesetzt,
+//! unter der Maus), Bindungen `Mark` → `DisplayValue`, `MarkAvailable` → `Visibility`:
+//! Infobox [`INFOBOX_RATING`], Schnellinfo [`QFI_RATING`], Tray-Steuerung [`TRAY_RATING`].
+//! `CoverArtDisplay` an `CoverArt` → `DisplayValue`: Hauptfenster [`MAIN_COVER`] (ohne
+//! `Skin`), Infobox [`INFOBOX_COVER`], Schnellinfo [`QFI_COVER`], Tray-Steuerung
+//! [`TRAY_COVER`] (mit `Skin` `CoverPh`: 3 Einzelbilder, Platzhalter [`COVER_PLACEHOLDER`],
+//! durchsichtig, Rahmen [`COVER_FRAME`]; `ContentOffsets` 1,1,1,1). Die Bewertungsbilder der
+//! Playlist (`PLmarks`) haben 2 Einzelbilder (0 = keine, 1 = gesetzt, [`PL_MARK_SET`]).
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -607,7 +617,13 @@ fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
     s.resources.extend([
         image("PLhsw", 16, 12, 2, |k, _, _| px(1, 1, 1 + k as u8)),
         image("PLisw", 16, 13, 2, |k, _, _| px(2, 2, 2 + k as u8)),
-        image("PLmarks", 9, 14, 1, |_, _, _| px(3, 3, 3)),
+        image("PLmarks", 9, 14, 2, |k, _, _| {
+            if k == 0 {
+                px(3, 3, 3)
+            } else {
+                PL_MARK_SET
+            }
+        }),
         image("PLbtn", 10, 9, 2, |k, _, _| {
             if k == 0 {
                 px(200, 0, 0)
@@ -620,8 +636,81 @@ fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
     s
 }
 
-/// V3: Größe des Formulars `InfoBoxWindow` in [`skin_with_forms`].
-pub const INFOBOX_SIZE: (u32, u32) = (160, 60);
+/// W3: Farbe des gesetzten Bewertungsbilds der Playlist (`PLmarks` Einzelbild 1).
+pub const PL_MARK_SET: [u8; 4] = px(250, 200, 0);
+/// W3: Einzelbilder der Bewertungssterne (`RateStar`): nicht verfügbar, gesetzt, nicht
+/// gesetzt, unter der Maus.
+pub const RATE_FRAMES: [[u8; 4]; 4] = [
+    px(5, 5, 5),
+    px(255, 200, 0),
+    px(110, 110, 110),
+    px(255, 255, 255),
+];
+/// W3: Platzhalter (`CoverPh` Einzelbild 0) und Rahmen (Einzelbild 2, äußerste Pixel).
+pub const COVER_PLACEHOLDER: [u8; 4] = px(80, 80, 80);
+pub const COVER_FRAME: [u8; 4] = px(0, 200, 200);
+/// W3: Cover im Hauptfenster (oben rechts, ohne `Skin`).
+pub const MAIN_COVER: (i32, i32, i32, i32) = (111, 10, 9, 20);
+/// W3: Cover und Bewertung der Infobox (unter den Knöpfen; Stern 10×10, Element 50 breit).
+pub const INFOBOX_COVER: (i32, i32, i32, i32) = (4, 58, 36, 36);
+pub const INFOBOX_RATING: (i32, i32, i32, i32) = (44, 70, 10, 10);
+/// W3: Cover und Bewertung der Schnellinfo (Stern 8×8).
+pub const QFI_COVER: (i32, i32, i32, i32) = (110, 4, 26, 32);
+pub const QFI_RATING: (i32, i32, i32, i32) = (30, 26, 8, 8);
+/// W3: Cover und Bewertung der Tray-Steuerung (Stern 8×8).
+pub const TRAY_COVER: (i32, i32, i32, i32) = (4, 28, 14, 14);
+pub const TRAY_RATING: (i32, i32, i32, i32) = (20, 31, 8, 8);
+
+/// W3: `Rating` an `source.Mark` (Wert) und `source.MarkAvailable` (Sichtbarkeit); Stern
+/// `r.2`×`r.3`, Element 5 Sterne breit.
+fn rating_ctl(name: &str, (x, y, w, h): (i32, i32, i32, i32), source: &str) -> Element {
+    let link = |pin: &str, target: &str| {
+        Element::new("link")
+            .attr("Source", source)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", target)
+    };
+    Element::new("control")
+        .attr("class", "Rating")
+        .attr("name", name)
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(prop("Skin", if w == 10 { "RateStar" } else { "RateStarS" }))
+                .child(
+                    Element::new("property")
+                        .attr("name", "Bindings")
+                        .child(link("Mark", "DisplayValue"))
+                        .child(link("MarkAvailable", "Visibility")),
+                ),
+        )
+}
+
+/// W3: `CoverArtDisplay` an `source.CoverArt`; mit `skin` die Textur `CoverPh`.
+fn cover_ctl(name: &str, r: (i32, i32, i32, i32), source: &str, skin: bool) -> Element {
+    let props = if skin {
+        vec![prop("Skin", "CoverPh"), prop("ContentOffsets", "1,1,1,1")]
+    } else {
+        Vec::new()
+    };
+    bound_at(
+        "CoverArtDisplay",
+        name,
+        r,
+        props,
+        (source, "CoverArt", "DisplayValue"),
+    )
+}
+
+/// V3: Größe des Formulars `InfoBoxWindow` in [`skin_with_forms`] (W3: 100 hoch für Cover und
+/// Bewertung).
+pub const INFOBOX_SIZE: (u32, u32) = (160, 100);
 /// V3: Hintergrund der Infobox.
 pub const INFOBOX_BG: [u8; 4] = px(20, 60, 20);
 /// V3: Knöpfe der Infobox (Tags bearbeiten, Info kopieren, Datei kopieren, Schließen).
@@ -639,8 +728,8 @@ pub const QFI_SIZE: (u32, u32) = (140, 40);
 pub const QFI_BG: [u8; 4] = px(60, 20, 20);
 /// V3: Schließen-Knopf der Schnellinfo (`prvQFI.ActionClose`).
 pub const QFI_CLOSE: (i32, i32, i32, i32) = (4, 22, 20, 14);
-/// V3: Größe der Tray-Steuerung `TrayControl`.
-pub const TRAY_SIZE: (u32, u32) = (100, 30);
+/// V3: Größe der Tray-Steuerung `TrayControl` (W3: 44 hoch für Cover und Bewertung).
+pub const TRAY_SIZE: (u32, u32) = (100, 44);
 /// V3: Hintergrund der Tray-Steuerung.
 pub const TRAY_BG: [u8; 4] = px(20, 20, 60);
 /// V3: Pegel links/rechts (`Gauge`, `gkSequence`, 3 Einzelbilder).
@@ -827,6 +916,8 @@ pub fn skin_with_forms() -> Skin {
                 "Action",
             ),
             btn("IBClose", b[3], "InfoBoxWindow", "Visible"),
+            cover_ctl("IBCover", INFOBOX_COVER, "prvPlayingFileInfo", true),
+            rating_ctl("IBRating", INFOBOX_RATING, "prvPlayingFileInfo"),
         ],
         vec![lyrics_box],
     );
@@ -837,11 +928,13 @@ pub fn skin_with_forms() -> Skin {
         vec![
             text(
                 "QName",
-                (4, 4, 130, 14),
+                (4, 4, 100, 14),
                 "",
                 ("prvQFI", "FileName", "DisplayValue"),
             ),
             btn("QClose", QFI_CLOSE, "prvQFI", "ActionClose"),
+            cover_ctl("QCover", QFI_COVER, "prvQFI", true),
+            rating_ctl("QRating", QFI_RATING, "prvQFI"),
         ],
     ));
     let gauge = |name: &str, r, pin: &str| {
@@ -863,6 +956,8 @@ pub fn skin_with_forms() -> Skin {
             btn("TRestore", t[0], "TrayControl", "RestoreFromTray"),
             btn("TPin", t[1], "TrayControl", "Pin"),
             btn("TTop", t[2], "TrayControl", "StayOnTop"),
+            cover_ctl("TCover", TRAY_COVER, "prvPlayingFileInfo", true),
+            rating_ctl("TRating", TRAY_RATING, "prvPlayingFileInfo"),
         ],
     ));
     let (iw, ih) = INFOBOX_SIZE;
@@ -873,7 +968,30 @@ pub fn skin_with_forms() -> Skin {
         image("QFIBg", qw, qh, 1, |_, _, _| QFI_BG),
         image("TrayBg", tw, th, 1, |_, _, _| TRAY_BG),
         image("Gauge", 40, 8, 3, |k, _, _| GAUGE_FRAMES[k as usize]),
+        // W3: Bewertung und Cover
+        image("RateStar", 10, 10, 4, |k, _, _| RATE_FRAMES[k as usize]),
+        image("RateStarS", 8, 8, 4, |k, _, _| RATE_FRAMES[k as usize]),
+        image("CoverPh", 36, 36, 3, |k, x, y| match k {
+            0 => COVER_PLACEHOLDER,
+            1 => [0; 4],
+            _ if x == 0 || y == 0 || x == 35 || y == 35 => COVER_FRAME,
+            _ => [0; 4],
+        }),
     ]);
+    // W3: Cover im Hauptfenster (oben rechts im Container `Top`)
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            if add_control(
+                &mut root,
+                "Top",
+                cover_ctl("MainCover", MAIN_COVER, "prvPlayingFileInfo", false),
+            ) {
+                r.data = write_sxml(&root).unwrap();
+            }
+        }
+    }
     // W2: Musikbibliothek
     s.resources.extend(ml_form());
     for r in &mut s.resources {
@@ -904,6 +1022,28 @@ pub fn skin_with_forms() -> Skin {
         }
     }
     s
+}
+
+/// Steuerelement `ctl` an den Container `name` (unter `controls`) anhängen; `true`, wenn er
+/// gefunden wurde.
+fn add_control(e: &mut Element, name: &str, ctl: Element) -> bool {
+    if e.name == "item" && e.get_attr("name") == Some(name) {
+        if let Some(c) = e.children.iter_mut().find(|c| c.name == "controls") {
+            c.children.push(ctl);
+        } else {
+            e.children.push(Element::new("controls").child(ctl));
+        }
+        return true;
+    }
+    match e.children.iter_mut().find(|c| contains_item(c, name)) {
+        Some(c) => add_control(c, name, ctl),
+        None => false,
+    }
+}
+
+fn contains_item(e: &Element, name: &str) -> bool {
+    (e.name == "item" && e.get_attr("name") == Some(name))
+        || e.children.iter().any(|c| contains_item(c, name))
 }
 
 /// W2: Größe des Formulars `MusicLibraryFrame` in [`skin_with_forms`].

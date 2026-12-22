@@ -10,14 +10,16 @@ use jam_core::PlayerState;
 use jam_library::{LibraryService, Observation};
 
 use super::FormWindow;
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::settingswin::{LibraryModel, Page};
+use jam_skin_engine::menu::{Mark, MenuItem};
 
 impl FormWindow {
     /// Bibliothek verbinden; die Musikordner kommen aus den Einstellungen.
     pub fn set_library(&mut self, lib: Arc<LibraryService>) {
         if let Some(d) = self.desktop.as_mut() {
             d.library = Some(lib.clone());
+            d.covers = Some(self.covers.clone());
         }
         self.library = Some(lib);
         self.forms.ml.invalidate();
@@ -61,6 +63,45 @@ impl FormWindow {
         if let Some(path) = self.plays.observe(obs, now) {
             lib.record_play(&path);
         }
+    }
+
+    /// Bewertung `stars` (0…5) für `paths` setzen (W3): in der Bibliothek, Dateien außerhalb
+    /// der Musikordner als „nicht indexiert“, auf Wunsch auch in die Dateien. Danach Zustand,
+    /// Bibliotheksfenster und MPRIS (beim nächsten Abgleich) neu. `true` = neu zeichnen.
+    pub(super) fn rate_paths(&mut self, paths: &[PathBuf], stars: u8) -> bool {
+        let Some(lib) = self.library.clone() else {
+            return false;
+        };
+        if paths.is_empty() {
+            return false;
+        }
+        let write = self.settings.library_write_ratings;
+        for p in paths {
+            if let Err(e) = lib.set_rating(p, stars.min(5), write) {
+                eprintln!("{}: {e}", p.display());
+            }
+        }
+        self.forms.ml.invalidate();
+        self.update();
+        for p in self.forms.forms_mut() {
+            p.generation += 1;
+        }
+        true
+    }
+
+    /// Plattenspeicher der Cover (W3) setzen; MPRIS bekommt denselben Speicher.
+    pub fn set_cover_dir(&mut self, dir: Option<PathBuf>) {
+        self.covers = Arc::new(std::sync::Mutex::new(crate::covers::CoverStore::new(dir)));
+        if let Some(d) = self.desktop.as_mut() {
+            d.covers = Some(self.covers.clone());
+        }
+    }
+
+    /// Cover der Titeldatei (W3): über den Verweis der Bibliothek, sonst direkt.
+    pub(super) fn cover_for(&self, path: &Path) -> Option<jam_skin_engine::CoverArt> {
+        let mut c = self.covers.lock().unwrap_or_else(|e| e.into_inner());
+        c.get(path, self.library.as_deref())
+            .map(jam_skin_engine::CoverArt)
     }
 
     /// Bewertung der Datei aus der Bibliothek.
@@ -152,4 +193,22 @@ impl FormWindow {
             p.generation += 1;
         }
     }
+}
+
+/// Untermenü „Bewertung ▸“ (W3): Keine, 1–5 Sterne; Kennungen `<prefix>0` … `<prefix>5`,
+/// Radiopunkt am Wert `current`.
+pub fn rating_items(prefix: &str, current: u8) -> Vec<MenuItem> {
+    let mut items = vec![
+        MenuItem::new(&format!("{prefix}0"), tr("ml.menu.rating.none"))
+            .mark(Mark::Radio, current == 0),
+    ];
+    for n in 1..=5u8 {
+        let label = if n == 1 {
+            tr("ml.menu.star1").to_owned()
+        } else {
+            trf("ml.menu.stars", &[("n", &n.to_string())])
+        };
+        items.push(MenuItem::new(&format!("{prefix}{n}"), &label).mark(Mark::Radio, current == n));
+    }
+    items
 }

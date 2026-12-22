@@ -68,8 +68,8 @@ pub struct TrackData {
     pub file_size: u64,
     /// Position in der Playlist (1-basiert).
     pub index: usize,
-    /// Bewertung 0–5 aus der Bibliothek (W1); `None` = nicht in der Bibliothek. Angezeigt ab
-    /// W3.
+    /// Bewertung 0–5 aus der Bibliothek (W1); `None` = nicht in der Bibliothek (angezeigt wie
+    /// 0, W3).
     pub rating: Option<u8>,
 }
 
@@ -175,6 +175,20 @@ pub struct PlaybackState {
     pub tray_on_top: bool,
     /// Inhalt der Musikbibliothek (W2); `None` = Ruhezustand.
     pub library: Option<crate::library::LibraryView>,
+    /// Cover des laufenden Titels (`prvPlayingFileInfo.CoverArt`, W3).
+    pub cover: Option<CoverArt>,
+    /// Cover des Eintrags der Schnellinfo (`prvQFI.CoverArt`, W3).
+    pub qfi_cover: Option<CoverArt>,
+}
+
+/// Cover für `CoverArtDisplay` (W3); gleich, wenn es dasselbe Bild ist.
+#[derive(Debug, Clone)]
+pub struct CoverArt(pub std::sync::Arc<jam_render::ScaledImage>);
+
+impl PartialEq for CoverArt {
+    fn eq(&self, o: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &o.0)
+    }
 }
 
 /// Equalizer-Werte für `prvEqualizer` (`skin-data-providers.md` §12, U4).
@@ -264,6 +278,8 @@ impl Default for PlaybackState {
             tray_pin: false,
             tray_on_top: false,
             library: None,
+            cover: None,
+            qfi_cover: None,
         }
     }
 }
@@ -437,7 +453,17 @@ impl PlaybackState {
                     days: false,
                 },
             );
-            r.set_display("prvQFI", "Mark", TextValue::Number(0));
+            // Bewertung (W3, `skin-layout.md` v0.23 §7.20): Wert aus der Bibliothek, für jede
+            // Datei verfügbar
+            r.set_display(
+                "prvQFI",
+                "Mark",
+                TextValue::Number(i64::from(t.rating.unwrap_or(0))),
+            );
+            r.set_builtin("prvQFI", "MarkAvailable", ExprValue::Int(1));
+            if let Some(c) = &self.qfi_cover {
+                r.set_cover("prvQFI", c.0.clone());
+            }
         }
         r.set_display(
             "prvVolume",
@@ -458,7 +484,17 @@ impl PlaybackState {
             "SampleRate",
             TextValue::Text(format!("{khz:03}")),
         );
-        r.set_display("prvPlayingFileInfo", "Mark", TextValue::Number(0));
+        r.set_display(
+            "prvPlayingFileInfo",
+            "Mark",
+            TextValue::Number(cur.map_or(0, |t| i64::from(t.rating.unwrap_or(0)))),
+        );
+        if cur.is_some() {
+            r.set_builtin("prvPlayingFileInfo", "MarkAvailable", ExprValue::Int(1));
+            if let Some(c) = &self.cover {
+                r.set_cover("prvPlayingFileInfo", c.0.clone());
+            }
+        }
         match cur {
             Some(t) => {
                 r.set_display(

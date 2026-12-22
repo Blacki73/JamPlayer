@@ -412,6 +412,26 @@ impl Form {
         (rows, y)
     }
 
+    /// Bewertungsbild unter (`x`, `y`) (`ItemMarks`, W3): (Eintrag, Stern 1…5); `None`
+    /// außerhalb der Bilder oder ohne `ItemMarks`.
+    pub fn playlist_mark_at(&self, i: usize, x: i32, y: i32) -> Option<(usize, u8)> {
+        let (_, _, w, h) = self.pl_img(i, "ItemMarks")?;
+        let m = self.playlist_metrics(i);
+        let r = self.nodes[i].rect;
+        if !r.contains(x, y) {
+            return None;
+        }
+        let (rows, _) = self.playlist_rows(i);
+        let row = rows.iter().find(|row| y >= row.y && y < row.y + row.h)?;
+        let PlRowKind::Item(k) = row.kind else {
+            return None;
+        };
+        let my = row.y + 3 + m.line1_h + (m.line2_h - h) / 2;
+        let mx = r.x + m.right - 5 * w;
+        let inside = x >= mx && x < mx + 5 * w && y >= my && y < my + h;
+        inside.then(|| (k, ((x - mx) / w + 1) as u8))
+    }
+
     /// `Playlist.Viewport`: 1, wenn der Inhalt höher als die Liste ist (Bildlauf nötig), sonst
     /// 0 (`skin-data-providers.md` §10 v0.14) [UNBESTÄTIGT: Bedeutung bei Bildlauf].
     pub fn playlist_viewport(&self, i: usize) -> i64 {
@@ -584,15 +604,18 @@ impl Form {
                     let main_w = (dur_x - x0 - 6 - tx).max(0);
                     let main = self.fit(&s1, &template::render(FORMAT_MAIN_LINE, &info), main_w);
                     self.push_text(ops, &main, &s1, line(tx, main_w, t1), r);
-                    // Bewertungsbilder: fünfmal Einzelbild 0, das letzte endet bei R
+                    // Bewertungsbilder: fünf nebeneinander, das letzte endet bei R; Einzelbild 0 =
+                    // keine Bewertung, 1 = gesetzter Stern (W3) [UNBESTÄTIGT: Einzelbild 1]
                     let mut marks_x = m.right;
-                    if let Some((tex, _, w, h)) = self.pl_img(i, "ItemMarks") {
+                    if let Some((tex, img, w, h)) = self.pl_img(i, "ItemMarks") {
                         let my = y2 + (m.line2_h - h) / 2;
                         marks_x = m.right - 5 * w;
+                        let set_frame = 1.min(img.frame_count().saturating_sub(1));
+                        let stars = i32::from(t.rating.unwrap_or(0));
                         for j in 0..5 {
                             ops.push(Op::Image(
                                 tex.clone(),
-                                0,
+                                if j < stars { set_frame } else { 0 },
                                 Rect::new(x0 + marks_x + j * w, my, w, h),
                                 r,
                             ));

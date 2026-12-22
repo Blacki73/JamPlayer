@@ -131,7 +131,8 @@ impl Filter {
     fn matches(&self, t: &Track, terms: &[String]) -> bool {
         let s = &t.stats;
         let within = self.within.iter().all(|(by, key)| group_key(t, *by) == key);
-        within
+        !t.unindexed
+            && within
             && self.min_rating.is_none_or(|r| s.rating >= r)
             && self.max_rating.is_none_or(|r| s.rating <= r)
             && self.added_since.is_none_or(|a| s.added >= a)

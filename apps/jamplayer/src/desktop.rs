@@ -52,6 +52,8 @@ pub struct Desktop {
     pub volume_step: f64,
     /// Bibliothek für die Bewertung des laufenden Titels (W1)
     pub library: Option<std::sync::Arc<jam_library::LibraryService>>,
+    /// Cover-Speicher (W3): `mpris:artUrl` aus dem Plattenspeicher
+    pub covers: Option<std::sync::Arc<std::sync::Mutex<crate::covers::CoverStore>>>,
 }
 
 /// Menütexte des Infobereichs in der Sprache der Oberfläche (V5).
@@ -107,6 +109,7 @@ impl Desktop {
                     shortcuts: None,
                     volume_step: VOLUME_STEP,
                     library: None,
+                    covers: None,
                 })
             }
             Err(e) => {
@@ -240,6 +243,17 @@ impl Desktop {
                     (snap.track.as_mut(), &self.library, s.now_playing())
                 {
                     t.rating = lib.rating(&info.path).map(|r| f64::from(r) / 5.0);
+                }
+                // Cover (W3): Datei im Plattenspeicher; ohne ihn bleibt das Ordnerbild
+                if let (Some(t), Some(c), Some((_, info))) =
+                    (snap.track.as_mut(), &self.covers, s.now_playing())
+                {
+                    let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+                    if c.disk_dir().is_some() {
+                        t.art_url = c
+                            .disk_file(&info.path, self.library.as_deref())
+                            .map(|p| jam_desktop::file_url(&p));
+                    }
                 }
                 snap
             }

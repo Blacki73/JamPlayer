@@ -249,7 +249,10 @@ Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
 `t05-w1` fertig, Rückfragen 219–221. W2 (Musikbibliothek im Skin: Fenster
 `MusicLibraryFrame`, Baum, Tabelle, Suche, Doppelklick/Ziehen in die Playlist, Entfernen mit
 Nachfrage, Teiler) auf `t05-w2` fertig, Rückfragen 222–224; Bildvergleich des Ruhezustands
-durch das Spec-Team.
+0,087 %. W3 (Bewertungen und Cover: `Rating` mit Wert und Bedienung, Bewertungsbilder der
+Playlist, „Bewertung ▸“, nicht indexierte Einträge; `CoverArtDisplay` mit Cover, gefiltertes
+Einpassen, Zwischenspeicher im Speicher und auf der Platte, MPRIS `artUrl`) auf `t05-w3`
+fertig, Rückfragen 225–227.
 
 ## 5. Risiken
 

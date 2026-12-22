@@ -143,6 +143,11 @@ impl Library {
 
     /// Zahl der Titel.
     pub fn len(&self) -> usize {
+        self.tracks.iter().filter(|t| !t.unindexed).count()
+    }
+
+    /// Anzahl aller Einträge, auch der nicht indexierten (W3).
+    pub fn len_all(&self) -> usize {
         self.tracks.len()
     }
 
@@ -190,7 +195,7 @@ impl Library {
         !self.excluded.contains(path)
             && self
                 .get(path)
-                .is_none_or(|t| t.size != size || t.mtime_ns != mtime_ns)
+                .is_none_or(|t| t.unindexed || t.size != size || t.mtime_ns != mtime_ns)
     }
 
     /// Titel aus der Bibliothek entfernen, ohne die Dateien anzurühren (W2); spätere
@@ -236,6 +241,8 @@ impl Library {
             t.duration_ms = s.duration_ms;
             t.tags = s.tags;
             t.cover = s.cover;
+            // in einem Musikordner gefunden: jetzt indexiert
+            t.unindexed = false;
             // Bewertung aus dem Tag nur, solange die Bibliothek keine hat (Antwort 221)
             if t.stats.rating == 0 {
                 t.stats.rating = s.rating.min(5);
@@ -272,12 +279,26 @@ impl Library {
             tags: s.tags,
             cover: s.cover,
             stats,
+            unindexed: false,
             keys: Default::default(),
         };
         t.rekey();
         self.by_path.insert(t.path.clone(), self.tracks.len());
         self.tracks.push(t);
         self.touch();
+        id
+    }
+
+    /// Datei außerhalb der Musikordner aufnehmen, nur für ihre Bewertung („nicht indexiert“,
+    /// W3). Ist sie schon in der Bibliothek, bleibt alles, wie es ist.
+    pub fn add_unindexed(&mut self, s: Scanned, now: i64) -> TrackId {
+        if let Some(t) = self.get(&s.path) {
+            return t.id;
+        }
+        let id = self.apply_scanned(s, now);
+        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) {
+            t.unindexed = true;
+        }
         id
     }
 
@@ -337,8 +358,11 @@ impl Library {
     }
 
     /// Eine gezählte Wiedergabe von `path` zur Zeit `now`; `false`, wenn die Datei nicht in
-    /// der Bibliothek ist.
+    /// der Bibliothek ist (auch nicht indexierte Einträge zählen nicht, Antwort 221 (b)).
     pub fn record_play(&mut self, path: &Path, now: i64) -> bool {
+        if self.get(path).is_none_or(|t| t.unindexed) {
+            return false;
+        }
         let Some(s) = self.stats_mut(path) else {
             return false;
         };
@@ -525,6 +549,37 @@ mod tests {
         let mut back = back;
         assert!(back.include_under(Path::new("/m/x")));
         assert!(back.needs_update(Path::new("/m/x/a.mp3"), 1001, 5));
+    }
+
+    #[test]
+    fn unindexed_entries_keep_rating_but_stay_hidden() {
+        let mut lib = Library::new();
+        lib.apply_scanned(scanned("/m/a.flac", 1), 10);
+        lib.add_unindexed(scanned("/anderswo/b.flac", 2), 10);
+        assert_eq!(lib.len(), 1);
+        assert_eq!(lib.len_all(), 2);
+        assert!(lib.set_rating(Path::new("/anderswo/b.flac"), 3));
+        assert_eq!(lib.rating(Path::new("/anderswo/b.flac")), Some(3));
+        // Wiedergaben zählen nicht
+        assert!(!lib.record_play(Path::new("/anderswo/b.flac"), 20));
+        // nicht in Abfragen und Gruppen
+        let all = lib.query(&crate::query::Filter::default(), &[]);
+        assert_eq!(all.len(), 1);
+        // gespeichert und wieder geladen
+        let json = lib.to_json();
+        assert!(json.contains("\"unindexed\":true"), "{json}");
+        let (back, _) = Library::from_json(&json).unwrap();
+        assert!(back.get(Path::new("/anderswo/b.flac")).unwrap().unindexed);
+        assert_eq!(back.len(), 1);
+        // in einem Musikordner gefunden: indexiert, Bewertung bleibt
+        assert!(lib.needs_update(Path::new("/anderswo/b.flac"), 0, 0));
+        let mut s = scanned("/anderswo/b.flac", 2);
+        s.size = lib.get(Path::new("/anderswo/b.flac")).unwrap().size;
+        lib.apply_scanned(s, 20);
+        let t = lib.get(Path::new("/anderswo/b.flac")).unwrap();
+        assert!(!t.unindexed);
+        assert_eq!(t.stats.rating, 3);
+        assert_eq!(lib.len(), 2);
     }
 
     #[test]

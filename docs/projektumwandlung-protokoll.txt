@@ -4318,3 +4318,38 @@ Rückfragen: 222–224.
   MusicLibraryFrame Pandemic Ruhebild 0,087 %.
 
 2026-12-22 Spec-Team: skin-layout v0.23 §7.20 Rating (Skin-Daten, Zuordnung als Vorschlag) für W3.
+
+2026-12-22 Implementierungs-Team: W3 „Bewertungen und Cover überall“ (Branch t05-w3 ab b294855)
+Grundlage: docs/spec/skin-layout.md v0.23 §7.20 (Rating) und §7.17 (CoverArtDisplay),
+  skin-list-controls.md §3.6, Antworten 221/222–224.
+- jam-skin-engine: Rating mit Wert und Bedienung (rating_state/rating_frame: 0 nicht verfügbar,
+  1 gesetzt, 2 nicht gesetzt, 3 Vorschau; Vorschau beim Überfahren, Klick setzt bzw. 0 beim
+  aktuellen Wert; ActionHandler::set_rating); Bewertungsbilder der Playlist zeigen den Wert
+  und setzen ihn per Klick (playlist_mark_at, ActionHandler::rate_entries); Mark/MarkAvailable
+  für prvPlayingFileInfo und prvQFI aus TrackData::rating; CoverArtDisplay mit Cover
+  (PinSource::cover, RestState::set_cover, PlaybackState::cover/qfi_cover, ContentOffsets,
+  Einzelbild 2 darüber; auch ohne Skin).
+- jam-render: scale.rs (fit_rect, resample mit Filterung, ScaledImage mit Größen-Speicher).
+- jam-library: nicht indexierte Einträge (Track::unindexed, add_unindexed; nicht in Abfragen,
+  bleiben beim Einlesen; werden indexiert, wenn im Musikordner gefunden); set_rating nimmt
+  Dateien außerhalb auf.
+- jamplayer: covers.rs (CoverStore: Speicher LRU 48 MiB/512, Platte $XDG_CACHE_HOME/jamplayer/
+  covers bzw. neben der Sitzung, 600 px, PNG; decode_image hierher); Bewertungen aller
+  Playlist-Einträge aus der Bibliothek; Command::Rate/RateEntries, rate_paths, Untermenü
+  „Bewertung ▸“ in Playlist (rate:N) und Bibliothek (gemeinsam rating_items); MPRIS artUrl aus
+  dem Plattenspeicher; Dateiinfo mit gefiltertem Einpassen; Testskin mit Rating/Cover in
+  Infobox, Schnellinfo, Tray-Steuerung und Hauptfenster, PLmarks mit 2 Einzelbildern.
+- PLAN Stand 0.5.0, CHANGELOG.
+Angepasste Tests: jam-library tests/library.rs index_change_delete_rename (Bewertung einer
+  fehlenden Datei ist jetzt ein Fehler statt Ok(false)); jamplayer formwins
+  infobox_centered_with_title_and_buttons (Infobox 160×100) und
+  tray_control_pins_focus_and_levels (Tray-Steuerung 44 hoch); skinwin playlist_context_menu
+  und GUI expected_context_menu sowie menus_open_choose_and_shortcuts (Eintrag „Bewertung“,
+  „Ausgewählte entfernen“ 20 px tiefer).
+Tests (neu): jam-render scale (fit_keeps_aspect_and_centers, solid_color_stays_solid,
+  downscale_averages, upscale_is_smooth_and_premultiplied_stays_valid,
+  scaled_image_caches_sizes); jam-skin-engine rating_frames; jam-library
+  unindexed_entries_keep_rating_but_stay_hidden, rating_outside_folders_is_kept_unindexed;
+  jamplayer covers (folder_cover_memory_and_disk, memory_is_limited_lru, disk_is_pruned),
+  formwins rating_and_cover_in_forms; GUI (Xvfb) rating_click_and_embedded_cover.
+Rückfragen: 225–227.

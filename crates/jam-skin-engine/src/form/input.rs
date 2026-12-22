@@ -73,6 +73,8 @@ enum Press {
     },
     /// Schieber einer Bildlaufleiste der Playlist wird gezogen (U2)
     ScrollBar(HitTarget),
+    /// Druck auf einen Stern eines `Rating` (W3): beim Loslassen darüber setzen
+    Rating(HitTarget),
     /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
     Ignored,
 }
@@ -89,6 +91,8 @@ pub(super) struct InputState {
     capture: Option<(HitTarget, MouseButton)>,
     /// Umschalt/Strg (für Klicks in Listen, U2).
     modifiers: Modifiers,
+    /// `Rating` mit Vorschau unter der Maus (W3).
+    rating_hover: Option<HitTarget>,
 }
 
 fn is_slider_class(n: &Node) -> bool {
@@ -314,10 +318,43 @@ impl Form {
                 r = self.drag_slider(&t, x, y, false);
             }
             Press::None => {
-                r.redraw = self.update_hover(self.hit_test(x, y));
+                let hit = self.hit_test(x, y);
+                r.redraw = self.update_rating_hover(hit.as_ref(), x, y);
+                r.redraw |= self.update_hover(hit);
+            }
+            Press::Rating(t) => {
+                let hit = self.hit_test(x, y).filter(|h| *h == t);
+                r.redraw = self.update_rating_hover(hit.as_ref(), x, y);
             }
         }
         r
+    }
+
+    /// Vorschau eines `Rating` (`skin-layout.md` v0.23 §7.20): Maus über Stern k → k Sterne;
+    /// verlässt die Maus das Element, gilt wieder der Wert. Nur bei verfügbarer Bewertung.
+    fn update_rating_hover(&mut self, hit: Option<&HitTarget>, x: i32, y: i32) -> bool {
+        let new = hit.and_then(|t| {
+            let f = self.target_form(&t.forms)?;
+            if !f.is_rating(t.node) || !f.rating_state(t.node).0 {
+                return None;
+            }
+            Some((t.clone(), f.rating_star_at(t.node, x, y)?))
+        });
+        let mut changed = false;
+        if let Some(old) = self.input.rating_hover.take() {
+            if new.as_ref().is_none_or(|(t, _)| *t != old) {
+                if let Some(f) = self.target_form_mut(&old.forms) {
+                    changed |= f.nodes[old.node].rating_hover.take().is_some();
+                }
+            }
+        }
+        if let Some((t, star)) = new {
+            if let Some(f) = self.target_form_mut(&t.forms) {
+                changed |= f.nodes[t.node].rating_hover.replace(star) != Some(star);
+            }
+            self.input.rating_hover = Some(t);
+        }
+        changed
     }
 
     /// Maus hat das Fenster verlassen: kein Element mehr unter der Maus (außer bei gehaltener
@@ -326,6 +363,7 @@ impl Form {
         let mut r = PointerResponse::default();
         if self.input.press == Press::None {
             r.redraw = self.update_hover(None);
+            r.redraw |= self.update_rating_hover(None, 0, 0);
         }
         if self.input.capture.is_none() {
             if let Some(old) = self.input.script_hover.take() {
@@ -437,8 +475,14 @@ impl Form {
         };
         // Ein nicht verfügbares Element sperrt das Verschieben, reagiert aber nicht
         // [UNBESTÄTIGT, §1]
+        let rating = self
+            .target_form(&t.forms)
+            .is_some_and(|f| f.is_rating(t.node) && f.rating_state(t.node).0);
         if !n.available {
             self.input.press = Press::Ignored;
+        } else if rating {
+            // Bewertung (W3): gesetzt wird beim Loslassen über dem Element
+            self.input.press = Press::Rating(t);
         } else if is_button(n) {
             self.update_hover(Some(t.clone()));
             r.redraw = self.set_look(&t, MouseLook::Pressed);
@@ -459,7 +503,11 @@ impl Form {
             let m = self.input.modifiers;
             let mut press = Press::Ignored;
             if let Some(f) = self.target_form_mut(&t.forms) {
-                if f.is_playlist(t.node) {
+                if f.is_playlist(t.node) && f.click_playlist_mark(t.node, x, y) {
+                    // Bewertungsbild (W3): Bewertung setzen, sonst nichts
+                    r.acted = true;
+                    r.redraw = true;
+                } else if f.is_playlist(t.node) {
                     let p = f.playlist_press(t.node, x, y, button, m);
                     r.redraw = p.changed;
                     if let Some(item) = p.item {
@@ -593,6 +641,17 @@ impl Form {
                     r.redraw = f.scrollbar_drag(t.node, y);
                 }
             }
+            Press::Rating(t) => {
+                if self.hit_test(x, y).as_ref() == Some(&t) {
+                    if let Some(f) = self.target_form_mut(&t.forms) {
+                        r.acted = f.click_rating(t.node, x, y);
+                    }
+                }
+                r.redraw = true;
+                let hit = self.hit_test(x, y);
+                self.update_rating_hover(hit.as_ref(), x, y);
+                self.update_hover(hit);
+            }
             Press::Window(..) | Press::Ignored | Press::None => {
                 r.redraw = self.update_hover(self.hit_test(x, y));
             }
@@ -692,6 +751,45 @@ impl Form {
             .iter()
             .find(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
             .map(|b| (b.source.trim().to_owned(), b.source_pin.trim().to_owned()))
+    }
+
+    /// Klick auf Stern k eines `Rating` (`skin-layout.md` v0.23 §7.20): setzt k; Klick auf den
+    /// Stern des aktuellen Werts setzt 0. Liefert, ob die Bewertung übergeben wurde.
+    pub fn click_rating(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some(star) = self.rating_star_at(i, x, y) else {
+            return false;
+        };
+        let (available, value) = self.rating_state(i);
+        let Some((source, _)) = self.rating_binding(i).filter(|_| available) else {
+            return false;
+        };
+        let new = if star == value { 0 } else { star };
+        let done = self
+            .actions
+            .as_ref()
+            .is_some_and(|a| a.set_rating(&source, new));
+        self.scripts_log(format!(
+            "Bewertung „{source}“ = {new}{}",
+            if done { "" } else { " (nicht übernommen)" }
+        ));
+        done
+    }
+
+    /// Klick auf ein Bewertungsbild eines Playlist-Eintrags (W3): wie [`Form::click_rating`].
+    /// `false`, wenn (`x`, `y`) kein Bewertungsbild trifft oder niemand die Bewertung annimmt.
+    pub fn click_playlist_mark(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some((k, star)) = self.playlist_mark_at(i, x, y) else {
+            return false;
+        };
+        let value = self
+            .pin_source
+            .playlist()
+            .and_then(|d| d.entries.get(k))
+            .map_or(0, |t| t.rating.unwrap_or(0));
+        let new = if star == value { 0 } else { star };
+        self.actions
+            .as_ref()
+            .is_some_and(|a| a.rate_entries(&[k], new))
     }
 
     fn send_slider(&mut self, source: &str, pin: &str, v: f64) -> bool {
