@@ -93,6 +93,9 @@ fn sort_items(any: bool) -> Vec<MenuItem> {
     .collect()
 }
 
+/// Name der Playlist für gespeicherte Sender (Y2).
+pub const RADIO_PLAYLIST: &str = "Radio";
+
 impl FormWindow {
     /// Pfad des Eintrags `k` der angezeigten Playlist.
     fn entry_path(&self, k: usize) -> Option<PathBuf> {
@@ -126,6 +129,68 @@ impl FormWindow {
             ks.extend(ui.focused_item());
         }
         ks.into_iter().filter_map(|k| self.entry_path(k)).collect()
+    }
+
+    /// Radio-Einträge, auf die das Kontextmenü wirkt (markierte, sonst der fokussierte; Y2).
+    fn playlist_menu_stations(&self) -> Vec<jam_playlist::Entry> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let mut ks = ui.selected_items();
+        if ks.is_empty() {
+            ks.extend(ui.focused_item());
+        }
+        let Some(s) = self.live.as_ref().map(|l| &l.session) else {
+            return Vec::new();
+        };
+        let Some(list) = shown_playlist(s).and_then(|id| s.playlists.get(id)) else {
+            return Vec::new();
+        };
+        ks.into_iter()
+            .filter_map(|k| list.entries().get(k))
+            .filter(|e| matches!(e.location, Some(jam_playlist::Location::Url(_))))
+            .cloned()
+            .collect()
+    }
+
+    /// „Sender speichern“ (Y2): Radio-Einträge an die Playlist „Radio“ hängen (wird bei Bedarf
+    /// angelegt; schon enthaltene Adressen nicht doppelt). Liefert die Zahl neuer Einträge.
+    pub fn save_stations(&mut self, stations: Vec<jam_playlist::Entry>) -> usize {
+        let Some(live) = self.live.as_mut() else {
+            return 0;
+        };
+        let lists = &mut live.session.playlists;
+        let id = match lists
+            .all()
+            .iter()
+            .find(|p| p.name == RADIO_PLAYLIST && p.smart.is_none())
+        {
+            Some(p) => p.id,
+            None => lists.create(RADIO_PLAYLIST),
+        };
+        let Ok(list) = lists.get_mut(id) else {
+            return 0;
+        };
+        let have: Vec<String> = list
+            .entries()
+            .iter()
+            .filter_map(|e| match &e.location {
+                Some(jam_playlist::Location::Url(u)) => Some(u.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut seen = have;
+        let new: Vec<jam_playlist::Entry> = stations
+            .into_iter()
+            .filter(|e| match &e.location {
+                Some(jam_playlist::Location::Url(u)) if !seen.contains(u) => {
+                    seen.push(u.clone());
+                    true
+                }
+                _ => false,
+            })
+            .collect();
+        let n = list.add(new).map_or(0, |ids| ids.len());
+        self.update();
+        n
     }
 
     /// Bewertung des ersten Eintrags, auf den das Kontextmenü wirkt (Radiopunkt).
@@ -171,6 +236,9 @@ impl FormWindow {
             // X4: Konverter für die gewählten Einträge
             MenuItem::new("convert", tr("menu.convert"))
                 .enabled(self.playlist_menu_paths().iter().any(|p| p.is_file())),
+            // Y2: Senderliste
+            MenuItem::new("radio.save", tr("menu.radio.save"))
+                .enabled(!self.playlist_menu_stations().is_empty()),
             MenuItem::separator(),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
@@ -416,6 +484,11 @@ impl FormWindow {
             "settings" => return self.open_settings(),
             "sched.sleep" | "sched.alarm" => r.redraw = self.sched_open(),
             "convert" => r.redraw = self.conv_open(self.playlist_menu_paths()),
+            "radio.save" => {
+                let st = self.playlist_menu_stations();
+                self.save_stations(st);
+                r.redraw = true;
+            }
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);

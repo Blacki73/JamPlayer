@@ -126,15 +126,28 @@ fn group_name(t: &TrackData) -> String {
         .to_owned()
 }
 
+/// Name der Gruppe der Radio-Einträge (Y2, JamPlayer-Festlegung).
+pub const RADIO_GROUP: &str = "Radio";
+
 /// Gruppen aus aufeinanderfolgenden Einträgen mit gleichem `GroupFormatLine`-Wert
-/// [UNBESTÄTIGT, Rückfrage 132]: (Name, Einträge).
+/// [UNBESTÄTIGT, Rückfrage 132]: (Name, Einträge). Radio-Einträge (Y2) bilden statt eines
+/// Ordners die Gruppe [`RADIO_GROUP`].
 pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     let mut last_key: Option<String> = None;
     for (k, t) in data.entries.iter().enumerate() {
-        let key = template::render(GROUP_FORMAT_LINE, &TextValue::FileInfo(Box::new(t.clone())));
+        let key = if t.stream {
+            "\0radio".to_owned()
+        } else {
+            template::render(GROUP_FORMAT_LINE, &TextValue::FileInfo(Box::new(t.clone())))
+        };
         if last_key.as_ref() != Some(&key) {
-            out.push((group_name(t), Vec::new()));
+            let name = if t.stream {
+                RADIO_GROUP.to_owned()
+            } else {
+                group_name(t)
+            };
+            out.push((name, Vec::new()));
             last_key = Some(key);
         }
         if let Some(g) = out.last_mut() {
@@ -825,6 +838,33 @@ fn dotted_rect(ops: &mut Vec<Op>, r: Rect, c: u32, clip: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Y2: Radio-Einträge bilden die Gruppe „Radio“ statt eines Ordners.
+    #[test]
+    fn radio_entries_form_own_group() {
+        let file = |p: &str| TrackData {
+            path: p.into(),
+            ..TrackData::default()
+        };
+        let radio = |u: &str| TrackData {
+            path: u.into(),
+            stream: true,
+            ..TrackData::default()
+        };
+        let data = PlaylistData {
+            entries: vec![
+                file("/musik/a/1.wav"),
+                radio("http://127.0.0.1:1/x"),
+                radio("http://127.0.0.1:2/y"),
+                file("/musik/a/2.wav"),
+            ],
+            ..PlaylistData::default()
+        };
+        let g: Vec<(String, Vec<usize>)> = playlist_groups(&data);
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[1], (RADIO_GROUP.to_owned(), vec![1, 2]));
+        assert_eq!(g[0].0, "a");
+    }
 
     #[test]
     fn state_fallbacks() {

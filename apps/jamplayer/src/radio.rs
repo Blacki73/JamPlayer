@@ -15,11 +15,13 @@ pub fn radio() -> &'static Arc<Radio> {
     RADIO.get_or_init(|| Arc::new(Radio::new(Client::new())))
 }
 
-/// Player für Radio-Adressen ausrüsten; Puffer in Sekunden aus den Einstellungen.
-pub fn attach(player: &Player, buffer_secs: u32) {
+/// Player für Radio-Adressen ausrüsten; Puffer in Sekunden und HLS-Grenze (kbit/s, 0 =
+/// keine) aus den Einstellungen.
+pub fn attach(player: &Player, buffer_secs: u32, max_kbps: u32) {
     let r = radio();
     r.set_settings(RadioSettings {
         buffer_secs,
+        max_kbps: (max_kbps > 0).then_some(max_kbps),
         ..r.settings()
     });
     player.set_stream_opener(r.clone());

@@ -364,7 +364,7 @@ impl<R: BufRead> Chunked<R> {
 
 /// TLS-Einstellungen mit dem Anbieter ring. rustls 0.23.49 markiert ihn als veraltet (kein
 /// Post-Quanten-Schlüsseltausch); der Vorgabe-Anbieter aws-lc-rs bräuchte cmake und viel
-/// C-Code. ring bleibt bis zur Antwort auf Rückfrage 272.
+/// C-Code. ring ist begründete Ausnahme (PLAN §6, Rückfrage 272).
 #[allow(deprecated)]
 fn config(store: rustls::RootCertStore) -> rustls::ClientConfig {
     rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))

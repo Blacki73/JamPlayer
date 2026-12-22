@@ -4,6 +4,12 @@
 //! einer Adresse einen Bytestrom. Dekodiert wird in einem eigenen Thread ([`StreamDecoder`]),
 //! damit der Engine-Thread bei leerem Netzpuffer nicht blockiert: er bekommt dann
 //! [`Step::Pending`] und versucht es im nächsten Durchlauf wieder.
+//!
+//! **Neuer Teilstrom (Y2, Antwort 275):** Nach einem Wiederverbinden bzw. einer
+//! HLS-Diskontinuität beginnt der Server einen neuen Strom (Ogg-, FLAC-, WAV-Kopf …). Der
+//! Leser meldet dann einmal Ende (`Ok(0)`), und [`OpenedStream::restart`] liefert `true`: Der
+//! Dekoder wird über demselben Leser neu angelegt. Ändert sich dabei das Format (Abtastrate,
+//! Kanäle), baut die Engine ihren Konverter neu.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,6 +18,9 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use std::sync::Mutex;
+
+use jam_core::channels::Speaker;
 use jam_core::{AudioSpec, TrackId, TrackInfo};
 use symphonia::core::io::ReadOnlySource;
 
@@ -33,6 +42,9 @@ pub struct OpenedStream {
     pub mime: Option<String>,
     /// Beendet den Strom (ein blockierendes `read` kehrt mit `Ok(0)` zurück).
     pub close: Arc<dyn Fn() + Send + Sync>,
+    /// Nach `Ok(0)` des Lesers: `true`, wenn danach ein neuer Teilstrom folgt (Dekoder neu
+    /// anlegen); `false` = wirklich zu Ende. `None` = keine Teilströme.
+    pub restart: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 /// Öffnet Netzadressen für die Engine.
@@ -60,10 +72,20 @@ pub(crate) enum Step {
     End,
 }
 
+/// Nachricht des Dekodier-Threads.
+enum Block {
+    Samples(Vec<f32>),
+    /// neuer Teilstrom mit anderem Format
+    Format(AudioSpec, Vec<Speaker>),
+    Error(String),
+}
+
 /// Dekodiert einen Netzstrom in einem eigenen Thread.
 pub(crate) struct StreamDecoder {
     spec: AudioSpec,
-    rx: Receiver<std::result::Result<Vec<f32>, String>>,
+    /// Kanalbelegung nach einem Formatwechsel, bis die Engine sie abholt
+    format_change: Option<Vec<Speaker>>,
+    rx: Receiver<Block>,
     close: Arc<dyn Fn() + Send + Sync>,
     thread: Option<JoinHandle<()>>,
 }
@@ -105,6 +127,7 @@ impl StreamDecoder {
         Ok((
             StreamDecoder {
                 spec,
+                format_change: None,
                 rx,
                 close,
                 thread: Some(thread),
@@ -117,14 +140,26 @@ impl StreamDecoder {
         self.spec
     }
 
-    /// Hängt vorhandene Samples an `out` an, ohne zu blockieren.
+    /// Neue Kanalbelegung nach einem Formatwechsel (einmal); das Format steht in
+    /// [`StreamDecoder::spec`].
+    pub(crate) fn take_format_change(&mut self) -> Option<Vec<Speaker>> {
+        self.format_change.take()
+    }
+
+    /// Hängt vorhandene Samples an `out` an, ohne zu blockieren. Nach einem Formatwechsel
+    /// kommt einmal `Data` ohne Samples (siehe [`StreamDecoder::take_format_change`]).
     pub(crate) fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<Step> {
         match self.rx.try_recv() {
-            Ok(Ok(v)) => {
+            Ok(Block::Samples(v)) => {
                 out.extend_from_slice(&v);
                 Ok(Step::Data)
             }
-            Ok(Err(e)) => Err(AudioError::Decode(e)),
+            Ok(Block::Format(spec, layout)) => {
+                self.spec = spec;
+                self.format_change = Some(layout);
+                Ok(Step::Data)
+            }
+            Ok(Block::Error(e)) => Err(AudioError::Decode(e)),
             Err(TryRecvError::Empty) => Ok(Step::Pending),
             Err(TryRecvError::Disconnected) => Ok(Step::End),
         }
@@ -145,21 +180,53 @@ impl Drop for StreamDecoder {
 
 type ProbeResult = std::result::Result<(AudioSpec, TrackInfo), String>;
 
+/// Ein Leser für mehrere Dekoder nacheinander (Teilströme).
+#[derive(Clone)]
+struct SharedReader(Arc<Mutex<Box<dyn Read + Send + Sync>>>);
+
+impl Read for SharedReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .read(buf)
+    }
+}
+
+fn open_decoder(
+    reader: &SharedReader,
+    ext: Option<&str>,
+    mime: Option<&str>,
+    path: &Path,
+    id: TrackId,
+) -> Result<(FileDecoder, TrackInfo)> {
+    let source = Box::new(ReadOnlySource::new(reader.clone()));
+    FileDecoder::from_source(source, ext, mime, path, id)
+}
+
 fn run(
     s: OpenedStream,
     path: PathBuf,
     id: TrackId,
     info_tx: mpsc::Sender<ProbeResult>,
-    tx: SyncSender<std::result::Result<Vec<f32>, String>>,
+    tx: SyncSender<Block>,
 ) {
-    let source = Box::new(ReadOnlySource::new(s.reader));
-    let mut dec =
-        match FileDecoder::from_source(source, s.ext.as_deref(), s.mime.as_deref(), &path, id) {
+    let OpenedStream {
+        reader,
+        ext,
+        mime,
+        restart,
+        ..
+    } = s;
+    let reader = SharedReader(Arc::new(Mutex::new(reader)));
+    let (mut dec, mut spec) =
+        match open_decoder(&reader, ext.as_deref(), mime.as_deref(), &path, id) {
             Ok((dec, mut info)) => {
                 // ohne Länge: auch eine im Kopf angegebene gilt nicht (Livestrom)
                 info.duration = None;
-                let _ = info_tx.send(Ok((dec.spec(), info)));
-                dec
+                let spec = dec.spec();
+                let _ = info_tx.send(Ok((spec, info)));
+                (dec, spec)
             }
             Err(e) => {
                 let _ = info_tx.send(Err(e.to_string()));
@@ -170,15 +237,35 @@ fn run(
     let mut buf = Vec::new();
     loop {
         buf.clear();
-        match dec.decode_next(&mut buf) {
+        let failure = match dec.decode_next(&mut buf) {
             Ok(true) => {
-                if tx.send(Ok(std::mem::take(&mut buf))).is_err() {
+                if tx.send(Block::Samples(std::mem::take(&mut buf))).is_err() {
                     return;
                 }
+                continue;
             }
-            Ok(false) => return,
+            Ok(false) => None,
+            Err(e) => Some(e.to_string()),
+        };
+        // Ende bzw. Fehler: folgt ein neuer Teilstrom?
+        if !restart.as_ref().is_some_and(|r| r()) {
+            if let Some(e) = failure {
+                let _ = tx.send(Block::Error(e));
+            }
+            return;
+        }
+        match open_decoder(&reader, ext.as_deref(), mime.as_deref(), &path, id) {
+            Ok((d, info)) => {
+                if d.spec() != spec {
+                    spec = d.spec();
+                    if tx.send(Block::Format(spec, info.channel_layout)).is_err() {
+                        return;
+                    }
+                }
+                dec = d;
+            }
             Err(e) => {
-                let _ = tx.send(Err(e.to_string()));
+                let _ = tx.send(Block::Error(format!("neuer Teilstrom: {e}")));
                 return;
             }
         }

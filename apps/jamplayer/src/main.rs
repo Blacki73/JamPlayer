@@ -623,6 +623,7 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     let dsp = args.given.dsp.then_some(args.dsp);
     let playback = args.given.playback.then_some(args.playback);
     let radio_buffer = settings.radio_buffer_secs;
+    let radio_max = settings.radio_max_kbps;
     let player = move || -> Result<Player, String> {
         // Ohne Audiogerät: stummer Ausgabeweg, Meldung einmal (Rückfrage 138)
         let p = match Player::open_device(device.as_deref()) {
@@ -647,7 +648,7 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             p.set_playback(pb);
         }
         // Internetradio (Y1)
-        radio::attach(&p, radio_buffer);
+        radio::attach(&p, radio_buffer, radio_max);
         Ok(p)
     };
     let overrides = start::Overrides {
@@ -870,10 +871,8 @@ fn run_play(args: &Args) -> Result<(), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
-    radio::attach(
-        &player,
-        load_settings(args.session_file.as_deref()).radio_buffer_secs,
-    );
+    let st = load_settings(args.session_file.as_deref());
+    radio::attach(&player, st.radio_buffer_secs, st.radio_max_kbps);
     println!(
         "{}",
         i18n::trf(

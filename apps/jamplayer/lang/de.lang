@@ -510,3 +510,7 @@ url.title = Adresse öffnen
 url.label = Adresse
 url.ok = Öffnen
 url.err = Bitte eine Adresse (http:// oder https://) eingeben.
+radio.connecting = Verbinde …
+url.history = ↑/↓: letzte Adressen ({count})
+url.history.pos = Letzte Adresse {n} von {count}
+menu.radio.save = Sender speichern

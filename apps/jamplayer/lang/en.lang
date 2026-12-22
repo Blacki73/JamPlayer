@@ -510,3 +510,7 @@ url.title = Open URL
 url.label = URL
 url.ok = Open
 url.err = Please enter an address (http:// or https://).
+radio.connecting = Connecting …
+url.history = ↑/↓: recent addresses ({count})
+url.history.pos = Recent address {n} of {count}
+menu.radio.save = Save station

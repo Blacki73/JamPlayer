@@ -178,6 +178,8 @@ pub fn playback_state(
         PlayerState::Paused => PlayStatus::Paused,
     };
     let mut playlist_name = None;
+    // Verbindungsaufbau zu einem Sender (Y2, Antwort 273): „Verbinde …“
+    let connecting = session.connecting();
     let track = session.now_playing().map(|(item, info)| {
         let list = session.playlists.get(item.playlist);
         playlist_name = list.map(|l| l.name.clone());
@@ -198,6 +200,23 @@ pub fn playback_state(
         }
         t
     });
+    let track = match connecting {
+        Some(c) => Some(TrackData {
+            path: session
+                .playlists
+                .get(c.playlist)
+                .and_then(|l| l.entries().iter().find(|e| e.id == c.entry))
+                .and_then(|e| match &e.location {
+                    Some(jam_playlist::Location::Url(u)) => Some(PathBuf::from(u)),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            title: Some(crate::i18n::tr("radio.connecting").to_owned()),
+            stream: true,
+            ..TrackData::default()
+        }),
+        None => track,
+    };
     // Playlist: die des hörbaren Titels, sonst die aktive; aktueller Titel auch gestoppt
     let current_item = session
         .now_playing()
@@ -217,8 +236,13 @@ pub fn playback_state(
             if let Some(jam_playlist::Location::Url(u)) = &e.location {
                 t.stream = true;
                 t.duration_ms = 0;
+                t.path = PathBuf::from(u);
                 if t.title.is_none() {
                     t.title = Some(u.clone());
+                }
+                if connecting.is_some_and(|c| c.entry == e.id && Some(c.playlist) == list_id) {
+                    t.title = Some(crate::i18n::tr("radio.connecting").to_owned());
+                    t.artist = None;
                 }
                 if let Some((item, info)) = session.now_playing() {
                     if item.entry == e.id && Some(item.playlist) == list_id {
@@ -2716,6 +2740,8 @@ mod tests {
                 "Bewertung",
                 // X4
                 "Konvertieren …",
+                // Y2
+                "Sender speichern",
                 "",
                 "Ausgewählte entfernen",
                 "Doppelte entfernen",
@@ -2725,7 +2751,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 10 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 11 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

@@ -109,6 +109,12 @@ pub struct NamePane {
     pub generation: u64,
     /// Ablage für Strg+C/X/V (Desktop, sonst eigene)
     pub clipboard: jam_desktop::clipboard::Clipboard,
+    /// Adresse (Y2, Antwort 279): letzte Adressen, neueste zuerst; ↑/↓ blättert
+    pub history: Vec<String>,
+    /// gewählter Eintrag der Liste; `None` = eigene Eingabe
+    hist_pos: Option<usize>,
+    /// eigene Eingabe vor dem Blättern
+    draft: String,
 }
 
 impl NamePane {
@@ -126,7 +132,37 @@ impl NamePane {
             pos: None,
             generation: 0,
             clipboard: Default::default(),
+            history: Vec::new(),
+            hist_pos: None,
+            draft: String::new(),
         }
+    }
+
+    /// Letzte Adressen blättern: `older` = ↑ (ältere), sonst ↓ (neuere, zuletzt die eigene
+    /// Eingabe).
+    fn browse(&mut self, older: bool) -> Action {
+        if self.history.is_empty() {
+            return Action::None;
+        }
+        let next = match (self.hist_pos, older) {
+            (None, true) => {
+                self.draft = self.edit.text.clone();
+                Some(0)
+            }
+            (None, false) => return Action::None,
+            (Some(p), true) => Some((p + 1).min(self.history.len() - 1)),
+            (Some(0), false) => None,
+            (Some(p), false) => Some(p - 1),
+        };
+        self.hist_pos = next;
+        let text = match next {
+            Some(p) => self.history[p].clone(),
+            None => self.draft.clone(),
+        };
+        self.edit = TextEdit::new(&text, false);
+        self.edit.end(false);
+        self.message = None;
+        Action::Redraw
     }
 
     /// Dialog „Adresse öffnen“ (Y1), Feld leer.
@@ -232,11 +268,14 @@ impl NamePane {
             }
             e.insert(t);
             self.message = None;
+            self.hist_pos = None;
             return Action::Redraw;
         }
         match k {
             Some(Key::Escape) => return Action::Close,
             Some(Key::Enter) => return self.validate(),
+            Some(Key::Up) if self.purpose == Purpose::Address => return self.browse(true),
+            Some(Key::Down) if self.purpose == Purpose::Address => return self.browse(false),
             Some(Key::Backspace) => e.backspace(),
             Some(Key::Delete) => e.delete(),
             Some(Key::Left) => e.left(m.shift),
@@ -349,6 +388,25 @@ impl NamePane {
             Rect::new(LABEL_X, FIELD_Y, CTRL_X - LABEL_X - 8, FIELD_H),
         );
         self.render_input(&mut s, Self::field_rect(size));
+        // Y2: Hinweis auf die letzten Adressen unter dem Feld
+        if self.purpose == Purpose::Address && !self.history.is_empty() {
+            let mut st = self.style(false);
+            st.color = (c.fg & 0x00FF_FFFF) | 0xA000_0000;
+            let hint = match self.hist_pos {
+                Some(p) => crate::i18n::trf(
+                    "url.history.pos",
+                    &[
+                        ("n", &(p + 1).to_string()),
+                        ("count", &self.history.len().to_string()),
+                    ],
+                ),
+                None => {
+                    crate::i18n::trf("url.history", &[("count", &self.history.len().to_string())])
+                }
+            };
+            let f = Self::field_rect(size);
+            self.draw_text(&mut s, &st, &hint, Rect::new(f.x, f.bottom() + 4, f.w, 18));
+        }
         let foot_y = h - FOOT_H;
         s.fill_rect(
             Rect::new(8, foot_y, w - 16, 1),
@@ -437,6 +495,25 @@ mod tests {
         p.key(Some(Key::Char('a')), None, ctrl);
         p.key(Some(Key::Char('x')), None, ctrl);
         assert_eq!(p.edit.text, "");
+        // Y2: letzte Adressen mit ↑/↓, zurück zur eigenen Eingabe
+        p.history = vec!["a.test/1".into(), "b.test/2".into()];
+        p.key(None, Some("eigen"), m);
+        assert_eq!(p.key(Some(Key::Up), None, m), Action::Redraw);
+        assert_eq!(p.edit.text, "a.test/1");
+        p.key(Some(Key::Up), None, m);
+        p.key(Some(Key::Up), None, m);
+        assert_eq!(p.edit.text, "b.test/2");
+        assert!(p.render(NAME_SIZE).is_some());
+        p.key(Some(Key::Down), None, m);
+        p.key(Some(Key::Down), None, m);
+        assert_eq!(p.edit.text, "eigen");
+        assert_eq!(p.key(Some(Key::Down), None, m), Action::None);
+        p.key(Some(Key::Up), None, m);
+        assert_eq!(
+            p.key(Some(Key::Enter), None, m),
+            Action::Rename("http://a.test/1".into())
+        );
+        p.edit = TextEdit::new("", false);
         assert_eq!(p.key(Some(Key::Enter), None, m), Action::Redraw);
         assert!(p.message.is_some());
         p.key(None, Some("localhost/x"), m);

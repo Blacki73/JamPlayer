@@ -64,6 +64,28 @@ pub struct Settings {
     /// Puffer für Internetradio in Sekunden (Y1, Vorgabe 5, 1–60).
     #[serde(skip_serializing_if = "is_default_radio_buffer")]
     pub radio_buffer_secs: u32,
+    /// HLS: höchste Bandbreite der Variante in kbit/s (Y2); 0 = die höchste.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub radio_max_kbps: u32,
+    /// Zuletzt geöffnete Adressen, neueste zuerst (Y2, höchstens [`RECENT_URLS`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_urls: Vec<String>,
+}
+
+/// Länge der Liste „letzte Adressen“ (Y2, Antwort 279).
+pub const RECENT_URLS: usize = 10;
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+impl Settings {
+    /// Adresse vorne in die Liste der letzten Adressen (ohne Doppelte, gekürzt).
+    pub fn remember_url(&mut self, url: &str) {
+        self.recent_urls.retain(|u| u != url);
+        self.recent_urls.insert(0, url.to_owned());
+        self.recent_urls.truncate(RECENT_URLS);
+    }
 }
 
 /// Vorgabe des Radio-Puffers in Sekunden (Y1).
@@ -297,6 +319,8 @@ impl Default for Settings {
             alarm: AlarmSettings::default(),
             convert: ConvertSettings::default(),
             radio_buffer_secs: DEFAULT_RADIO_BUFFER_SECS,
+            radio_max_kbps: 0,
+            recent_urls: Vec::new(),
         }
     }
 }
@@ -320,6 +344,8 @@ impl Settings {
         if !(1..=60).contains(&s.radio_buffer_secs) {
             s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
         }
+        s.recent_urls.retain(|u| !u.trim().is_empty());
+        s.recent_urls.truncate(RECENT_URLS);
         Ok(s)
     }
 

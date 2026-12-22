@@ -5,11 +5,17 @@
 //! - [`icy`]: ICY-Metadaten (`icy-metaint`, `StreamTitle`).
 //! - [`radio`]: [`Radio`] öffnet Radio-Adressen für die Engine (Playlists auflösen,
 //!   Ringpuffer, Wiederverbinden) und meldet Sender, Titel, Bitrate und Füllstand.
+//! - [`hls`], [`hlslive`], [`ts`], [`id3`]: HLS-Radio (Y2): Playlists, Live-Neuladen,
+//!   MPEG-TS-Demultiplexer, Titel aus ID3.
 #![forbid(unsafe_code)]
 
+pub mod hls;
+pub mod hlslive;
 pub mod http;
 pub mod icy;
+pub mod id3;
 pub mod radio;
+pub mod ts;
 pub mod url;
 
 pub use http::{Client, HttpError, Response};

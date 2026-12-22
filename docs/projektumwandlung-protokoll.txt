@@ -4738,3 +4738,36 @@ Rückfragen: 272–279.
 
 2026-12-22 Spec-Team: Y1 zusammengeführt (b794f56), Antworten 272–279; make ci grün (860 Tests).
   Projektinhaber entscheidet: `ring` als Ausnahme für HTTPS (PLAN §6).
+
+2026-12-22 Implementierungs-Team: Y2 „HLS, Gruppe Radio, Nachträge Y1“ auf t07-y2 (ab 5bdd84e).
+  Grundlage: Antworten 272–279, öffentliche Spezifikationen (RFC 8216 HLS, ISO/IEC 13818-1
+  MPEG-TS, ID3v2.3/2.4), sonst nichts Fremdes gelesen; alle Tests gegen lokale Testserver
+  (127.0.0.1) mit eigenen Daten, keine fremden Adressen im Repo.
+- PLAN §3: rustls-Zeile verweist auf die Entscheidung in §6 (ring als begründete Ausnahme).
+- jam-audio: Verbinden mit Netzströmen in eigenem Thread (Engine-Zustand `connecting`; Stopp,
+  Weiter, Laden brechen ab; kein QueueFinished während des Aufbaus) – Antwort 273. Teilströme:
+  `OpenedStream::restart`, StreamDecoder legt nach Ende an einer Grenze den Dekoder über
+  demselben Leser neu an; Formatwechsel → Engine baut den Konverter neu – Antwort 275.
+- jam-net: Radio markiert Grenzen beim Wiederverbinden (Ring liefert dort einmal Ende); HLS:
+  hls (Playlists, Variantenwahl, Einstieg), hlslive (Neuladen, Segmente, 404 überspringen,
+  Formatwechsel/Lücke = Diskontinuität), ts (PAT/PMT/PES, ADTS/MP3, ID3-PID), id3 (TIT2/TPE1);
+  AES-128/SAMPLE-AES und fMP4 als nicht unterstützt gemeldet; RadioSettings.max_kbps.
+- jam-session: Session::connecting; Einstellungen radio_max_kbps, recent_urls (10).
+- jam-skin-engine: Gruppe „Radio“ für Radio-Einträge (playlist_groups).
+- jamplayer: „Verbinde …“ in Eintrag und Titelanzeige; Dialog „Adresse öffnen“ mit letzten
+  Adressen (↑/↓, Hinweis unter dem Feld); Kontextmenü „Sender speichern“ (Playlist „Radio“).
+Angepasste Tests: jam-net reconnects_after_drop_then_gives_up liest an der Grenze zum neuen
+  Teilstrom über `restart` weiter; GUI-Hilfsliste des Playlist-Kontextmenüs und skinwin
+  playlist_context_menu (Texte, Höhe 11 statt 10 Zeilen) um „Sender speichern“ ergänzt
+  (im Bild ausgegraut); GUI menus_open_choose_and_shortcuts klickt „Ausgewählte entfernen“
+  eine Zeile tiefer (y + 167 statt + 147).
+Tests (neu): jam-net hls (master_and_choice, media_with_discontinuity_key_and_titles), ts
+  (demux_audio_and_id3), id3 (titles_from_id3), hlslive (unpack_raw_and_ts); tests/radio.rs
+  connecting_does_not_block_engine, ogg_continues_after_reconnect; tests/hls.rs
+  live_ts_variants_discontinuity_titles (Live-Fenster, Variante 128k von 3, Diskontinuität mit
+  Wechsel 44,1→22,05 kHz, Titel aus EXTINF/ID3), raw_mp3_segments_with_id3 (lame-Testton),
+  encrypted_and_fmp4_rejected; jam-skin-engine radio_entries_form_own_group; jamplayer
+  save_stations_to_radio_playlist, namewin address_dialog_validates (↑/↓); GUI
+  hls_open_address_plays_with_title (Xvfb: Strg+U, „Verbinde …“, HLS-Titel und Wechsel).
+Nicht getestet: AAC in HLS (kein AAC-Encoder, Rückfrage 276/281).
+Rückfragen: 280–287.
