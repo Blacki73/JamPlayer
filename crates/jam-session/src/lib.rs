@@ -126,6 +126,18 @@ impl Session {
         self.position
     }
 
+    /// Radio-Eintrag, der gewählt ist, aber noch nicht hörbar (Verbindungsaufbau, Y2): der
+    /// aktuelle Eintrag ist eine Netzadresse, die Wiedergabe läuft, hörbar ist (noch) etwas
+    /// anderes bzw. nichts.
+    pub fn connecting(&self) -> Option<ItemRef> {
+        if self.state != PlayerState::Playing {
+            return None;
+        }
+        let cur = self.nav.current()?;
+        let url = matches!(self.entry(cur)?.location, Some(Location::Url(_)));
+        (url && self.playing.as_ref().map(|(i, _)| *i) != Some(cur)).then_some(cur)
+    }
+
     fn entry(&self, item: ItemRef) -> Option<&Entry> {
         self.playlists.get(item.playlist)?.get(item.entry)
     }

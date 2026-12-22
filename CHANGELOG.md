@@ -17,13 +17,29 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   MP3, AAC-LC (ADTS), Ogg Vorbis, FLAC (nativ und in Ogg). Radio hat keine Länge; Spulen ist
   ohne Wirkung. HTTPS prüft die Zertifikate gegen den Speicher des Systems
   (`ca-certificates`).
+- **HLS-Radio (Y2):** `.m3u8`-Sender (HTTP Live Streaming) spielen live: Master-Playlist mit
+  Wahl der Variante (die höchste bis `radio_max_kbps` in `settings.json`, Vorgabe ohne
+  Grenze), Neuladen der Playlist, Segmente als MPEG-TS (AAC/MP3) oder rohe AAC/MP3,
+  Diskontinuitäten; Titel aus `#EXTINF` bzw. ID3.
+- **Gruppe „Radio“ (Y2):** Radio-Einträge bilden in der Playlist die Gruppe „Radio“ statt
+  eines Ordners. „Sender speichern“ im Kontextmenü hängt die gewählten Sender an die Playlist
+  „Radio“ (wird bei Bedarf angelegt). Eine eingebaute Senderliste gibt es nicht.
+- **Adresse öffnen (Y2):** ↑/↓ blättert durch die letzten 10 Adressen.
+
+### Geändert
+
+- **Verbinden im Hintergrund (Y2):** Das Öffnen eines Senders blockiert die Wiedergabe-
+  steuerung nicht mehr; bis zur ersten Antwort steht „Verbinde …“ im Eintrag und in der
+  Titelanzeige. Stopp und Weiter brechen den Aufbau ab.
+- **Wiederverbinden (Y2):** Nach einem Abbruch fängt der Dekoder mit dem neuen Strom neu an;
+  Ogg-Vorbis- und FLAC-Sender spielen weiter. Wechselt das Format (Abtastrate, Kanäle),
+  läuft der Sender ohne Titelwechsel weiter.
 
 ### Bekannte Grenzen
 
-- HE-AAC/AAC+-Sender spielen nicht (symphonia kann nur AAC-LC); HLS folgt in Y2.
-- Ogg-/FLAC-Sender enden nach dem Wiederverbinden mit einem Fehler (Rückfrage 275).
-- Das Öffnen eines Senders blockiert die Wiedergabesteuerung bis zur Antwort (Zeitlimit 10 s,
-  Rückfrage 273).
+- HE-AAC/AAC+-Sender spielen nicht (symphonia kann nur AAC-LC).
+- HLS: fMP4-Segmente, LATM-AAC und verschlüsselte Segmente (AES-128) werden nicht
+  unterstützt (Meldung, nächster Eintrag); keine Anpassung der Variante an die Leitung.
 
 ## 0.6.0 – Testversion (2026-12-22)
 

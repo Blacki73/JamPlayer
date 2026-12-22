@@ -208,6 +208,7 @@ impl FormWindow {
         let pos = self.plm.rename.as_ref().and_then(|p| p.pos);
         let generation = self.plm.rename.as_ref().map_or(0, |p| p.generation + 1);
         let mut pane = NamePane::address(self.form.menu_look());
+        pane.history = self.settings.recent_urls.clone();
         pane.pos = pos;
         pane.generation = generation;
         self.plm.rename = Some(pane);
@@ -617,6 +618,9 @@ impl FormWindow {
                     }
                     // Y1: Adresse als Radio-Eintrag anhängen und abspielen
                     Some((Purpose::Address, _)) => {
+                        // letzte Adressen (Y2, Antwort 279)
+                        self.settings.remember_url(&name);
+                        self.save_settings();
                         self.open_paths(&[PathBuf::from(name)]);
                     }
                     None => {}
@@ -1013,5 +1017,43 @@ mod tests {
         assert_eq!(unique_name("B", &taken), "B");
         assert_eq!(file_safe("AC/DC: ../x"), "AC_DC: .._x");
         assert_eq!(file_safe(" .. "), "Playlist");
+    }
+
+    /// Y2: „Sender speichern“ legt die Playlist „Radio“ an bzw. hängt an (ohne Doppelte);
+    /// Radio-Einträge zeigen keine Dauer und bilden in der Liste die Gruppe „Radio“.
+    #[test]
+    fn save_stations_to_radio_playlist() {
+        let (mut win, dir) = window("radio");
+        let s = win.session().unwrap();
+        let id = s.playlists.all()[0].id;
+        let mut a = jam_playlist::Entry::url("http://127.0.0.1:9/a");
+        a.title = Some("Sender A".into());
+        let b = jam_playlist::Entry::url("http://127.0.0.1:9/b");
+        s.playlists
+            .get_mut(id)
+            .unwrap()
+            .add([a.clone(), b.clone()])
+            .unwrap();
+        win.update();
+        let st = win.state();
+        assert!(st.playlist[3].stream && st.playlist[3].duration_ms == 0);
+        assert_eq!(st.playlist[3].title.as_deref(), Some("Sender A"));
+        assert_eq!(
+            st.playlist[4].title.as_deref(),
+            Some("http://127.0.0.1:9/b")
+        );
+        let menu = win.playlist_menu();
+        assert!(menu.iter().any(|i| i.id == "radio.save"));
+        assert_eq!(win.save_stations(vec![a.clone()]), 1);
+        assert_eq!(names(&mut win), ["Default", "Radio"]);
+        // schon enthalten: nichts doppelt; neue werden angehängt
+        assert_eq!(win.save_stations(vec![a, b]), 1);
+        let s = win.session().unwrap();
+        let radio = &s.playlists.all()[1];
+        assert_eq!(radio.len(), 2);
+        assert_eq!(radio.entries()[0].title.as_deref(), Some("Sender A"));
+        // die gezeigte Playlist bleibt
+        assert_eq!(win.state().playlist_tab, 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

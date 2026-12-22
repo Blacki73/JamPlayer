@@ -9,7 +9,11 @@
 //! - Ein Netzthread füllt einen Ringpuffer von N Sekunden (nach `icy-br`, sonst 256 kbit/s);
 //!   der Dekoder liest daraus. Läuft der Puffer leer, wartet der Leser, bis er wieder halb voll
 //!   ist. Bricht die Verbindung ab, wird mit wachsendem Abstand (0,5 s, 1 s, 2 s …) neu
-//!   verbunden, höchstens `retries`-mal hintereinander; danach endet der Strom.
+//!   verbunden, höchstens `retries`-mal hintereinander; danach endet der Strom. Jede neue
+//!   Verbindung beginnt einen neuen Teilstrom (Y2): der Dekoder fängt dort neu an.
+//! - **HLS (Y2):** Ist die Playlist eine HLS-Playlist, wird sie live gelesen
+//!   ([`crate::hlslive`]); Segmente werden zum Elementarstrom ausgepackt, Diskontinuitäten
+//!   beginnen einen neuen Teilstrom, Titel kommen aus `#EXTINF` bzw. ID3.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read};
@@ -22,6 +26,7 @@ use jam_audio::{OpenedStream, StreamOpener};
 use jam_playlist::formats::{self, Format};
 use jam_playlist::Location;
 
+use crate::hlslive::{Chunk, HlsLive};
 use crate::http::{Client, HttpError, Response};
 use crate::icy::{split_title, IcyReader};
 
@@ -41,6 +46,8 @@ pub struct RadioSettings {
     pub retries: u32,
     /// Wartezeit vor dem ersten neuen Versuch (verdoppelt sich je Versuch)
     pub backoff: Duration,
+    /// HLS: höchste Bandbreite der Variante in kbit/s (`None` = die höchste)
+    pub max_kbps: Option<u32>,
 }
 
 impl Default for RadioSettings {
@@ -49,6 +56,7 @@ impl Default for RadioSettings {
             buffer_secs: 5,
             retries: 5,
             backoff: Duration::from_millis(500),
+            max_kbps: None,
         }
     }
 }
@@ -97,6 +105,12 @@ struct Ring {
     started: bool,
     /// wartet nach Leerlauf auf halben Puffer
     refill: bool,
+    /// gelesene Nutzbytes
+    read_pos: u64,
+    /// Beginn neuer Teilströme (Lage in Nutzbytes; Wiederverbinden, HLS-Diskontinuität)
+    boundaries: VecDeque<u64>,
+    /// an einer Grenze: `read` meldet Ende, bis `restart` sie freigibt
+    at_boundary: bool,
 }
 
 struct Shared {
@@ -156,6 +170,29 @@ impl Shared {
         true
     }
 
+    /// Hier beginnt ein neuer Teilstrom (vor dem Schreiben seiner ersten Bytes aufrufen).
+    pub(crate) fn mark_boundary(&self) {
+        let mut g = lock(&self.ring);
+        let at = self.pushed.load(Ordering::Acquire);
+        if at > 0 && g.boundaries.back() != Some(&at) {
+            g.boundaries.push_back(at);
+        }
+    }
+
+    /// Nach dem Ende an einer Grenze: weiter mit dem neuen Teilstrom.
+    fn restart(&self) -> bool {
+        let mut g = lock(&self.ring);
+        std::mem::take(&mut g.at_boundary)
+    }
+
+    /// Neuer Titel an der aktuellen Schreibposition (gilt, sobald der Dekoder dort ist).
+    fn title_here(&self, t: String) {
+        let at = self.pushed.load(Ordering::Acquire);
+        lock(&self.titles).push_back((at, t));
+        // vor dem ersten Lesen bzw. bei leerem Puffer sofort
+        self.apply_titles();
+    }
+
     /// Titel übernehmen, deren Lage der Dekoder erreicht hat.
     fn apply_titles(&self) {
         let at = self.consumed.load(Ordering::Acquire);
@@ -191,7 +228,13 @@ impl Read for RingReader {
         let s = &self.0;
         let mut g = lock(&s.ring);
         loop {
-            if s.is_closed() {
+            if s.is_closed() || g.at_boundary {
+                return Ok(0);
+            }
+            // Grenze erreicht: einmal Ende für den alten Dekoder
+            if g.boundaries.front() == Some(&g.read_pos) {
+                g.boundaries.pop_front();
+                g.at_boundary = true;
                 return Ok(0);
             }
             if g.refill && (g.data.len() >= g.cap / 2 || g.ended) {
@@ -212,10 +255,14 @@ impl Read for RingReader {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
-        let n = buf.len().min(g.data.len());
+        let mut n = buf.len().min(g.data.len());
+        if let Some(&b) = g.boundaries.front() {
+            n = n.min((b - g.read_pos) as usize);
+        }
         for (d, b) in buf[..n].iter_mut().zip(g.data.drain(..n)) {
             *d = b;
         }
+        g.read_pos += n as u64;
         g.started = true;
         drop(g);
         s.consumed.fetch_add(n as u64, Ordering::AcqRel);
@@ -259,22 +306,27 @@ impl Radio {
         Some(st)
     }
 
-    /// Antwort für `url`; Playlists werden aufgelöst.
-    fn connect(&self, url: &str, depth: usize) -> Result<Response, String> {
+    /// Verbindung für `url`; Playlists werden aufgelöst, HLS erkannt.
+    fn connect(&self, url: &str, depth: usize) -> Result<Conn, String> {
         let r = self
             .client
             .get(url, &[("Icy-MetaData", "1")])
             .map_err(|e| format!("{url}: {e}"))?;
         let Some(fmt) = playlist_format(&r) else {
-            return Ok(r);
+            return Ok(Conn::Icy(r));
         };
         if depth >= MAX_DEPTH {
             return Err(format!("{url}: zu viele Playlists ineinander"));
         }
+        let base = r.url.clone();
         let bytes = r
             .read_body(MAX_PLAYLIST)
             .map_err(|e: HttpError| format!("{url}: {e}"))?;
         let text = jam_playlist::text::decode(&bytes, jam_playlist::text::DEFAULT_FALLBACK);
+        if crate::hls::is_hls(&text) {
+            let max = self.settings().max_kbps.map(|k| u64::from(k) * 1000);
+            return HlsLive::start(&self.client, &text, &base, max).map(Conn::Hls);
+        }
         let entries = formats::parse(fmt, &text, Path::new("")).unwrap_or_default();
         let mut last = format!("{url}: Playlist ohne Netzadresse");
         for e in entries {
@@ -289,18 +341,60 @@ impl Radio {
     }
 }
 
+/// Quelle für den Netzthread.
+enum Source {
+    Icy(Response),
+    Hls(HlsLive),
+}
+
+/// Geöffnete Quelle.
+enum Conn {
+    Icy(Response),
+    Hls(HlsLive),
+}
+
 impl StreamOpener for Radio {
     fn open(&self, url: &str, tag: u64) -> Result<OpenedStream, String> {
-        let r = self.connect(url, 0)?;
         let settings = self.settings();
-        let kbps = r
-            .header("icy-br")
-            .and_then(|v| v.split(',').next()?.trim().parse::<u32>().ok())
-            .filter(|&b| b > 0);
+        let (r, first) = match self.connect(url, 0)? {
+            Conn::Icy(r) => (Source::Icy(r), None),
+            Conn::Hls(mut h) => {
+                // erstes Segment schon hier: Format und Bitrate für den Dekoder
+                let sleep = |d: Duration| {
+                    std::thread::sleep(d.min(Duration::from_secs(30)));
+                    true
+                };
+                let c = h
+                    .next_chunk(&self.client, &sleep)?
+                    .ok_or("HLS: keine Segmente")?;
+                (Source::Hls(h), Some(c))
+            }
+        };
+        let kbps = match (&r, &first) {
+            (Source::Icy(r), _) => r
+                .header("icy-br")
+                .and_then(|v| v.split(',').next()?.trim().parse::<u32>().ok())
+                .filter(|&b| b > 0),
+            (Source::Hls(h), Some(c)) => h.bandwidth.map(|b| (b / 1000) as u32).or_else(|| {
+                (c.duration > 0.0)
+                    .then(|| (c.bytes.len() as f64 * 8.0 / c.duration / 1000.0) as u32)
+            }),
+            (Source::Hls(h), None) => h.bandwidth.map(|b| (b / 1000) as u32),
+        };
         let cap =
             (kbps.unwrap_or(DEFAULT_KBPS) as usize * 125 * settings.buffer_secs.max(1) as usize)
                 .max(64 * 1024);
-        let (ext, mime) = media_type(&r);
+        let (ext, mime, status_url) = match &r {
+            Source::Icy(r) => {
+                let (e, m) = media_type(r);
+                (e, m, r.url.to_string())
+            }
+            Source::Hls(h) => (
+                h.codec.map(|c| c.ext().to_owned()),
+                None,
+                h.media_url.clone(),
+            ),
+        };
         let shared = Arc::new(Shared {
             ring: Mutex::new(Ring {
                 data: VecDeque::with_capacity(cap),
@@ -308,6 +402,9 @@ impl StreamOpener for Radio {
                 ended: false,
                 started: false,
                 refill: false,
+                read_pos: 0,
+                boundaries: VecDeque::new(),
+                at_boundary: false,
             }),
             cond: Condvar::new(),
             closed: AtomicBool::new(false),
@@ -315,7 +412,7 @@ impl StreamOpener for Radio {
             consumed: AtomicU64::new(0),
             titles: Mutex::new(VecDeque::new()),
             status: Arc::new(Mutex::new(StreamStatus {
-                url: r.url.to_string(),
+                url: status_url,
                 bitrate_kbps: kbps,
                 ..StreamStatus::default()
             })),
@@ -328,10 +425,15 @@ impl StreamOpener for Radio {
         let s2 = shared.clone();
         std::thread::Builder::new()
             .name("jam-net-radio".into())
-            .spawn(move || pump(&client, r, s2, settings))
+            .spawn(move || match r {
+                Source::Icy(r) => pump(&client, r, s2, settings),
+                Source::Hls(h) => pump_hls(&client, h, first, s2, settings),
+            })
             .map_err(|e| e.to_string())?;
         let streams = self.streams.clone();
         let s3 = shared.clone();
+        let s4 = shared.clone();
+        let restart = Arc::new(move || s4.restart());
         let close = Arc::new(move || {
             s3.close();
             let mut m = lock(&streams);
@@ -344,6 +446,7 @@ impl StreamOpener for Radio {
             ext,
             mime,
             close,
+            restart: Some(restart),
         })
     }
 }
@@ -373,6 +476,8 @@ fn pump(client: &Client, first: Response, shared: Arc<Shared>, settings: RadioSe
                 }
                 match client.get(&url, &[("Icy-MetaData", "1")]) {
                     Ok(r) => {
+                        // neuer Teilstrom (Antwort 275): Dekoder fängt neu an
+                        shared.mark_boundary();
                         lock(&shared.status).reconnects += 1;
                         if debug {
                             eprintln!("Radio: neu verbunden (Versuch {attempt})");
@@ -430,17 +535,73 @@ fn pump(client: &Client, first: Response, shared: Arc<Shared>, settings: RadioSe
     shared.end();
 }
 
+/// Ausgepacktes HLS-Segment in den Puffer; `false`, wenn geschlossen.
+fn push_chunk(shared: &Shared, c: Chunk) -> bool {
+    if c.restart {
+        shared.mark_boundary();
+    }
+    for t in c.titles {
+        shared.title_here(t);
+    }
+    shared.push(&c.bytes)
+}
+
+/// HLS (Y2): Segmente holen und in den Puffer schreiben; Fehler wie Abbrüche behandeln.
+fn pump_hls(
+    client: &Client,
+    mut h: HlsLive,
+    first: Option<Chunk>,
+    shared: Arc<Shared>,
+    settings: RadioSettings,
+) {
+    if let Some(c) = first {
+        if !push_chunk(&shared, c) {
+            return;
+        }
+    }
+    let s2 = shared.clone();
+    let sleep = move |d: Duration| sleep_unless_closed(&s2, d);
+    let mut attempt = 0u32;
+    loop {
+        if shared.is_closed() {
+            return;
+        }
+        match h.next_chunk(client, &sleep) {
+            Ok(Some(c)) => {
+                if attempt > 0 {
+                    lock(&shared.status).state = LinkState::Connected;
+                    lock(&shared.status).reconnects += 1;
+                }
+                attempt = 0;
+                if !push_chunk(&shared, c) {
+                    return;
+                }
+            }
+            Ok(None) => break,
+            Err(e) => {
+                attempt += 1;
+                eprintln!("Radio (HLS): {e}");
+                if attempt > settings.retries {
+                    break;
+                }
+                lock(&shared.status).state = LinkState::Reconnecting(attempt);
+                let wait = settings.backoff * 2u32.saturating_pow(attempt - 1).min(64);
+                if !sleep_unless_closed(&shared, wait) {
+                    return;
+                }
+            }
+        }
+    }
+    shared.end();
+}
+
 /// Rückruf für ICY-Metadaten: neuer `StreamTitle` mit seiner Lage im Strom (alle Nutzbytes
 /// davor sind schon im Puffer).
 fn meta_callback(shared: Arc<Shared>) -> Box<dyn FnMut(crate::icy::IcyMeta) + Send + Sync> {
     Box::new(move |m| {
-        let Some(t) = m.title else {
-            return;
-        };
-        let at = shared.pushed.load(Ordering::Acquire);
-        lock(&shared.titles).push_back((at, t));
-        // vor dem ersten Lesen bzw. bei leerem Puffer sofort
-        shared.apply_titles();
+        if let Some(t) = m.title {
+            shared.title_here(t);
+        }
     })
 }
 
@@ -474,6 +635,7 @@ fn playlist_format(r: &Response) -> Option<Format> {
         "audio/x-scpls" | "audio/scpls" | "application/pls+xml" => return Some(Format::Pls),
         "audio/x-mpegurl" | "audio/mpegurl" | "application/x-mpegurl" => return Some(Format::M3u),
         "application/xspf+xml" => return Some(Format::Xspf),
+        "application/vnd.apple.mpegurl" | "audio/mpegurl8" => return Some(Format::M3u8),
         _ => {}
     }
     if ct.starts_with("audio/") || ct == "application/ogg" || r.icy {
