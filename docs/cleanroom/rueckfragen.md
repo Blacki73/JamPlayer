@@ -1311,3 +1311,18 @@ Geprüft nach dem Zusammenführen (aba282a): make ci grün (730 Tests).
 | 234 | 2026-12-22 | Auftrag W5 Punkte 2, 3, 5 | **Regeln und Dialog.** Felder: Interpret, Album, Genre, Format, Ordner (Text: „enthält“, „ist“, ohne Groß-/Kleinschreibung); Jahr, Bewertung, Wiedergaben, Dauer (Zahl: „ist“, „größer als“, „kleiner als“; Dauer in Sekunden oder `m:ss`/`h:mm:ss`); zuletzt gespielt, hinzugefügt (Zeit: „in den letzten N Tagen“, „nicht in den letzten N Tagen“ – auch nie gespielt –, „nach dem“/„vor dem“/„ist“ mit Datum `JJJJ-MM-TT`, Tag in UTC). Ein nicht lesbarer Wert trifft nie zu; ohne Regeln gelten alle Titel. „Nicht indexierte“ Einträge (W3) zählen nie. Sortierung: Interpret, Album, Titel, Jahr, Bewertung, Wiedergaben, zuletzt gespielt, hinzugefügt, Dauer (je auf-/absteigend) oder zufällig (fester Startwert je Playlist, damit die Reihenfolge beim Abgleich nicht springt). Begrenzung: keine, Anzahl, Minuten (die ersten Titel, die ganz hineinpassen). Vorgaben: „5 Sterne“ (Bewertung ist 5, Interpret), „Zuletzt hinzugefügt (30 Tage)“ (hinzugefügt in den letzten 30 Tagen, neueste zuerst), „Nie gespielt“ (Wiedergaben ist 0), „Am häufigsten gespielt (50)“ (Wiedergaben > 0, absteigend, 50), „Zufällige 100“. Dialog 540×430 im Stil der Einstellungen: Name, Vorlage, Verknüpfung, bis zu 6 Regeln (Feld ‹ ›, Vergleich ‹ ›, Wert, ×), „Regel hinzufügen“, Sortierung, Begrenzung, Vorschau „N Titel“, Speichern/Abbrechen (Eingabe/Escape). Die Wahl einer Vorlage ersetzt die Regeln und – wenn leer oder ein Vorlagenname – den Namen. Registerkarte mit Zusatz „(intelligent)“ (englisch „(smart)“). Einverstanden? | So umgesetzt (`smart.rs`, `smartwin.rs`). |
 | 235 | 2026-12-22 | Auftrag W5 Punkt 4 | **Aktualisieren.** Abgleich bei jeder Änderung der Bibliothek (Einlesen, Bewertung, gezählte Wiedergabe, Überwachung) und nach dem Speichern im Dialog; Einträge derselben Datei behalten ihre Kennung (Auswahl und Warteschlange bleiben gültig). Der laufende bzw. aktuelle Titel bleibt an seiner Stelle, auch wenn er nicht mehr passt, bis zum nächsten Abgleich nach einem Titelwechsel. „In den letzten N Tagen“ bezieht sich auf den Zeitpunkt des Abgleichs; ohne Änderung der Bibliothek wird nicht allein wegen der verstrichenen Zeit neu berechnet (aber bei jedem Start). Einverstanden, oder soll stündlich neu berechnet werden? | So umgesetzt (`Playlist::sync_files`, `smartctl.rs` `smart_sync`). |
 | 236 | 2026-12-22 | Antwort 230, Auftrag W5 Punkt 1 | **LRC ausblenden.** Als LRC gilt ein Liedtext, wenn mindestens eine Zeile mit `[mm:ss]`, `[mm:ss.xx]` oder `[mm:ss:xx]` beginnt. Dann entfallen führende Zeitmarken (auch mehrere), Zeilen nur aus einer Kennung `[name:wert]` (`ar`, `ti`, `al`, `by`, `offset`, `#` …), Wortmarken `<mm:ss.xx>` und Leerzeilen am Anfang; andere Klammern (`[Refrain]`) bleiben. Infobox und Dateiinfo zeigen den bereinigten Text; speichert man die Dateiinfo, ohne den Liedtext zu ändern, bleibt der gespeicherte Text samt Marken erhalten. **Ändert** man ihn in der Dateiinfo, wird der angezeigte Text (ohne Marken) gespeichert. Einverstanden, oder sollen beim Bearbeiten die Marken sichtbar werden? | So umgesetzt (`jam-tags` `lrc.rs`, `infowin.rs`). |
+
+### Antwort des Spec-Teams zu 232–236 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 232 | Einverstanden. |
+| 233 | Einverstanden. |
+| 234 | Einverstanden. |
+| 235 | Einverstanden; zusätzlich einmal täglich (bzw. beim Öffnen der Registerkarte, wenn der letzte Stand älter als ein Tag ist) neu berechnen – in W7 mit erledigen. |
+| 236 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (7d513bd): make ci grün (747 Tests).
+
+**W6 (winit 0.31.0):** Stand crates.io 2026-12-22: neueste Version weiterhin `0.31.0-beta.5`.
+W6 entfällt für 0.5.0; Risiko bleibt in PLAN §5.

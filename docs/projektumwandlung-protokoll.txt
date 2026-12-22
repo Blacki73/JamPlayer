@@ -4414,3 +4414,6 @@ Tests (neu): jam-tags lrc (3); jam-library smart (rules_text_number_time,
   formwins infobox_hides_lrc_times, infowin lyrics_hide_lrc_times; GUI (Xvfb)
   smart_playlist_five_stars.
 Rückfragen: 232–236.
+
+2026-12-22 Spec-Team: W5 zusammengeführt (7d513bd), Antworten 232–236; make ci grün (747 Tests).
+  W6 entfällt (winit 0.31.0 nicht veröffentlicht).

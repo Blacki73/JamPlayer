@@ -234,7 +234,7 @@ Bildlauf in Textbereichen.
 | **W3** | **Bewertungen und Cover überall:** `Rating` in Playlist, Infobox, Schnellinfo, Tray-Steuerung (Klick setzt); `CoverArtDisplay` aus Tags/Ordner mit Cache | `skin-layout.md`: Rating-Darstellung (Beobachtung) | Bildvergleich, Tests |
 | **W4** | **Bildlauf in Textbereichen:** `LayoutScrollView` mit Lage/Seitengröße, Mausrad, Ziehen; Liedtext-Bildlauf | – (Regeln aus §3.7/§7.13 übertragen) | Tests |
 | **W5** | **Intelligente Playlists:** gespeicherte Bibliothekssuchen (z. B. „5 Sterne“, „zuletzt hinzugefügt“, „nie gespielt“) als dynamische Playlists | – (JamPlayer-Festlegung) | Tests |
-| **W6** | **winit 0.31.0** (sobald veröffentlicht) statt Beta; sonst Prüfung und Rückfrage | – | Wayland-/Xvfb-Tests grün |
+| **W6** | **winit 0.31.0** (sobald veröffentlicht) statt Beta; sonst Prüfung und Rückfrage *(2026-12-22: noch nicht veröffentlicht, entfällt für 0.5.0)* | – | Wayland-/Xvfb-Tests grün |
 | **W7** | **Freigabe 0.5.0:** Smoke-Test, README „Testen“, `make dist`, Version 0.5.0 | – | Projektinhaber testet; Tag `v0.5.0` nur nach seiner Freigabe |
 
 Reihenfolge: W1 sofort, parallel Spec-Arbeit für W2 und W3; danach W2 → W3 → W4 → W5 → W6 → W7.
