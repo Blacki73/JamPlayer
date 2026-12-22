@@ -4459,3 +4459,28 @@ Rückfragen: 237.
 2026-12-22 Spec-Team: Tag v0.5.0 auf main (61b18ef). Meilenstein 0.6.0 „Werkzeuge“ (X1–X7)
   im PLAN festgelegt, Branch testversion-0.6. Hinweis: PID-Auslastung 1953/2048 (Zombies),
   make ci nur noch mit CARGO_BUILD_JOBS=2 stabil.
+
+2026-12-22 Implementierungs-Team: X1 „Bibliothek sparsamer“ (Antwort 237, Stufe 1) auf t06-x1.
+- jam-library: neues Modul intern (Sym = geteilte Zeichenkette auf Arc<str>, wie &str
+  vergleichbar, in JSON als Text; Interner je Library, ungenutzte Werte fallen beim Speichern,
+  Entfernen und Aufräumen weg). Tags.artist/album/album_artist/genre/year und Track.format sind
+  Sym; Schlüssel (kleingeschrieben) ebenfalls geteilt; Titel-Schlüssel und Suchtext (haystack)
+  entfallen.
+- Suche direkt in Titel, Schlüsseln, Album-Interpret und Dateiname ohne Groß-/Kleinschreibung,
+  ASCII-Abkürzung auf Bytes (eigene kurze Suche statt str::contains, das je Aufruf einen
+  Suchautomaten baut); Sortierung nach Titel mit cmp_ci.
+- Library::load liest aktuelle Dateien als Strom (BufReader, serde direkt in die Datensätze,
+  Werte beim Lesen geteilt); ältere Versionen und Fehler wie bisher über den JSON-Baum
+  (Migration, .v<N>.bak, gleiche Fehlermeldung). Format und Schema unverändert.
+- Messung (make bench-library, Release, je frischer Prozess):
+    n        Laden   Speicher (Spitze)  Abfragen (vorher)
+    10 000   46 ms   6,5 MB (9,4 MB)    ≤ 1,5 ms (≤ 2,3 ms)
+    50 000   229 ms  31,6 MB (48,5 MB)  ≤ 10 ms (≤ 12,8 ms)
+    100 000  458 ms  63 MB (97 MB)      ≤ 20,3 ms (≤ 26,5 ms); Suche 15–20 ms (15–17 ms)
+  Ziel (≤ 150 MB, ≤ 1 s, Abfragen ≤ 2×) erreicht; PLAN §5 R10, CHANGELOG 0.6.0 (in Arbeit).
+- jamplayer mlwin: Zellen aus Sym per to_string.
+Angepasste Tests: library.rs/library-bench (Tags-Felder per .into()), smart.rs-Test (.into()).
+Tests (neu): intern same_value_same_string, keys_and_prune, serde_shares_inside_pool,
+  case_insensitive_helpers; db interned_values_shared_and_changed,
+  stream_load_equals_text_load; query direct_search_equals_lowercased_haystack.
+Rückfragen: keine.

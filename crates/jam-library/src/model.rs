@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::intern::{Interner, Sym};
+
 /// Kennung eines Titels in der Bibliothek (bleibt über Änderungen der Datei gleich).
 pub type TrackId = u64;
 
@@ -41,23 +43,25 @@ pub mod path_serde {
     }
 }
 
-/// Tag-Felder (leer = nicht gesetzt).
+/// Tag-Felder (leer = nicht gesetzt). Interpret, Album, Album-Interpret, Genre und Jahr sind
+/// geteilte Zeichenketten ([`Sym`], X1): in der Bibliothek liegt jeder Wert nur einmal im
+/// Speicher.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tags {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub title: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub artist: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub album: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub album_artist: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub genre: String,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub artist: Sym,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub album: Sym,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub album_artist: Sym,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub genre: Sym,
     /// Jahr bzw. Datum wie im Tag.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub year: String,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub year: Sym,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track: Option<u32>,
 }
@@ -112,7 +116,7 @@ pub struct Scanned {
     /// [`crate::scan::fingerprint`].
     pub fingerprint: u64,
     /// Formatname (`MP3`, `FLAC` …); `None` = nicht erkannt.
-    pub format: Option<String>,
+    pub format: Option<Sym>,
     pub duration_ms: Option<u64>,
     pub tags: Tags,
     pub cover: Cover,
@@ -131,7 +135,7 @@ pub struct Track {
     pub mtime_ns: i64,
     pub fingerprint: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub format: Option<String>,
+    pub format: Option<Sym>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
     #[serde(default)]
@@ -144,23 +148,24 @@ pub struct Track {
     /// gespeichert; erscheint nicht in Abfragen und Gruppen und bleibt beim Einlesen erhalten.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unindexed: bool,
-    /// Kleingeschriebene Schlüssel für Suche, Sortierung und Gruppen (nicht gespeichert).
+    /// Kleingeschriebene Schlüssel für Sortierung und Gruppen (nicht gespeichert; geteilt).
     #[serde(skip)]
     pub(crate) keys: Keys,
 }
 
-/// Vorberechnete Schlüssel (kleingeschrieben).
+/// Vorberechnete Schlüssel (kleingeschrieben, beschnitten, geteilt). Titel und Dateiname
+/// werden bei Suche und Sortierung direkt ohne Groß-/Kleinschreibung verglichen (X1: kein
+/// vorberechneter Suchtext).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Keys {
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub album_artist: String,
-    pub genre: String,
-    pub year: String,
-    pub folder: String,
-    /// Alles Durchsuchbare, durch Zeilenumbrüche getrennt.
-    pub haystack: String,
+    pub artist: Sym,
+    pub album: Sym,
+    /// Album-Interpret, sonst Interpret
+    pub album_artist: Sym,
+    pub genre: Sym,
+    /// erste vier Ziffern des Jahres
+    pub year: Sym,
+    pub folder: Sym,
 }
 
 /// Erste vier Ziffern eines Jahres- bzw. Datumstexts („2026-01-31“ → „2026“).
@@ -203,35 +208,45 @@ impl Track {
         }
     }
 
-    /// Schlüssel neu berechnen (nach Laden oder Ändern).
-    pub(crate) fn rekey(&mut self) {
-        let lc = |s: &str| s.trim().to_lowercase();
-        let file = self
-            .path
-            .file_name()
-            .map(|s| s.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
+    /// Titel zur Anzeige ohne Kopie, wenn der Tag gesetzt ist.
+    pub fn display_title_ref(&self) -> std::borrow::Cow<'_, str> {
+        if self.tags.title.trim().is_empty() {
+            std::borrow::Cow::Owned(self.display_title())
+        } else {
+            std::borrow::Cow::Borrowed(&self.tags.title)
+        }
+    }
+
+    /// Werte teilen und Schlüssel neu berechnen (nach Laden oder Ändern).
+    pub(crate) fn rekey(&mut self, pool: &mut Interner) {
+        let t = &mut self.tags;
+        for s in [
+            &mut t.artist,
+            &mut t.album,
+            &mut t.album_artist,
+            &mut t.genre,
+            &mut t.year,
+        ] {
+            *s = pool.share(std::mem::take(s));
+        }
+        if let Some(f) = self.format.take() {
+            self.format = Some(pool.share(f));
+        }
         let t = &self.tags;
-        let mut k = Keys {
-            title: lc(&self.display_title()),
-            artist: lc(&t.artist),
-            album: lc(&t.album),
-            album_artist: lc(self.album_artist_or_artist()),
-            genre: lc(&t.genre),
-            year: year_of(&t.year),
-            folder: folder_of(&self.path).to_lowercase(),
-            haystack: String::new(),
+        let album_artist = if t.album_artist.trim().is_empty() {
+            &t.artist
+        } else {
+            &t.album_artist
         };
-        k.haystack = [
-            k.title.as_str(),
-            &k.artist,
-            &k.album,
-            &lc(&t.album_artist),
-            &k.genre,
-            &k.year,
-            &file,
-        ]
-        .join("\n");
-        self.keys = k;
+        let year = year_of(&t.year);
+        let folder = folder_of(&self.path);
+        self.keys = Keys {
+            artist: pool.key_of(&t.artist),
+            album: pool.key_of(&t.album),
+            album_artist: pool.key_of(album_artist),
+            genre: pool.key_of(&t.genre),
+            year: pool.intern(&year),
+            folder: pool.key_of(&Sym::from(folder)),
+        };
     }
 }

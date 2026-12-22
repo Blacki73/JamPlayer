@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.6.0 – in Arbeit
+
+### Verbessert
+
+- **Bibliothek sparsamer (X1):** Interpret, Album, Album-Interpret, Genre, Jahr, Format und
+  Ordner liegen nur einmal im Speicher; die Suche (ohne Groß-/Kleinschreibung) braucht keinen
+  vorberechneten Suchtext mehr; `library.json` wird als Strom gelesen (Format unverändert).
+  100 000 Titel belegen 63 MB statt 324 MB und laden in 0,46 s statt 0,86 s; Abfragen sind
+  gleich schnell oder schneller.
+
 ## 0.5.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Musikbibliothek – Sammlung einlesen, im Skin durchsuchen, bewerten, Cover

@@ -6,6 +6,7 @@
 //!
 //! - [`db::Library`] – Daten im Speicher, Laden/Speichern/Migration, Statistik.
 //! - [`query`] – Gruppen, Suche, Filter, Sortierung.
+//! - [`intern`] – geteilte Zeichenketten (X1).
 //! - [`scan`] – Dateien finden und lesen.
 //! - [`watch`] – Überwachung.
 //! - [`stats::PlayTracker`] – Zählregel für Wiedergaben.
@@ -13,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod db;
+pub mod intern;
 pub mod model;
 pub mod query;
 pub mod scan;
@@ -22,6 +24,7 @@ pub mod stats;
 pub mod watch;
 
 pub use db::{Library, LoadError, SCHEMA_VERSION};
+pub use intern::Sym;
 pub use model::{Cover, Scanned, Stats, Tags, Track, TrackId};
 pub use query::{Filter, Group, GroupBy, Sort, SortKey};
 pub use service::{LibraryService, Progress};

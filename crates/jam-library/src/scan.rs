@@ -6,6 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::intern::Sym;
 use crate::model::{Cover, Scanned, Tags};
 
 /// Gelesene Bytes am Anfang und Ende der Datei für die Kennung.
@@ -168,15 +169,15 @@ pub fn read_file(path: &Path, covers: &mut CoverCache) -> std::io::Result<Scanne
         size: found.size,
         mtime_ns: found.mtime_ns,
         fingerprint: fingerprint(path)?,
-        format: info.format.clone(),
+        format: info.format.as_deref().map(Sym::from),
         duration_ms: info.duration.map(|d| d.as_millis() as u64),
         tags: Tags {
             title: t.title.trim().to_owned(),
-            artist: t.artist.trim().to_owned(),
-            album: t.album.trim().to_owned(),
-            album_artist: t.album_artist.trim().to_owned(),
-            genre: t.genre.trim().to_owned(),
-            year: t.year.trim().to_owned(),
+            artist: t.artist.trim().into(),
+            album: t.album.trim().into(),
+            album_artist: t.album_artist.trim().into(),
+            genre: t.genre.trim().into(),
+            year: t.year.trim().into(),
             track: track_number(&t.track),
         },
         cover,
