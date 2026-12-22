@@ -266,6 +266,9 @@ pub struct InfoPane {
     lyrics_follow: (usize, usize),
     /// Schieber des Liedtexts wird gezogen: Griffpunkt im Schieber (W4)
     lyrics_drag: Option<i32>,
+    /// Liedtext, wie er beim Laden gezeigt wurde (W5: LRC-Zeitmarken ausgeblendet). Solange
+    /// der Text so bleibt, wird der gespeicherte Text unverändert zurückgeschrieben.
+    lyrics_shown: String,
     pub clipboard: Clipboard,
     /// Farben (Skin oder Vorgabe)
     pub palette: Palette,
@@ -325,6 +328,7 @@ impl InfoPane {
             selecting: false,
             lyrics_follow: (usize::MAX, 0),
             lyrics_drag: None,
+            lyrics_shown: String::new(),
             clipboard: Clipboard::default(),
         };
         p.load(index);
@@ -349,7 +353,8 @@ impl InfoPane {
             .map(|i| i.tags.clone())
             .unwrap_or_default();
         self.fields = fields_of(&tags);
-        self.lyrics = TextEdit::new(&tags.lyrics, true);
+        self.lyrics = TextEdit::new(&jam_tags::lrc::display_text(&tags.lyrics), true);
+        self.lyrics_shown = self.lyrics.text.clone();
         self.cover = load_cover(self.info.as_ref(), &path);
         if self.focus.is_none() && self.writable() {
             self.focus = Some(Focus::Field(0));
@@ -386,7 +391,11 @@ impl InfoPane {
             year: f(5),
             track: f(6),
             comment: f(7),
-            lyrics: self.lyrics.text.clone(),
+            // unverändert angezeigter Liedtext: der gespeicherte (mit LRC-Zeitmarken, W5)
+            lyrics: match &self.info {
+                Some(i) if self.lyrics.text == self.lyrics_shown => i.tags.lyrics.clone(),
+                _ => self.lyrics.text.clone(),
+            },
         }
     }
 
@@ -1386,6 +1395,31 @@ mod tests {
 
     /// W4: Karte „Liedtext“ mit langem Text: Rad drei Zeilen (bleibt beim Zeichnen stehen),
     /// Leiste rechts mit Schieber, Bahn seitenweise, Ziehen, Bild ↓.
+    /// W5 (Antwort 230): LRC-Liedtext ohne Zeitmarken anzeigen; unverändert gilt der
+    /// gespeicherte Text (mit Marken), bearbeitet der angezeigte.
+    #[test]
+    fn lyrics_hide_lrc_times() {
+        let d = std::env::temp_dir().join(format!("jam-infowin-lrc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.wav");
+        wav(&a);
+        let info = fileinfo::read(&a).unwrap();
+        let lrc = "[ti:Lied]\n[00:01.00]Eins\n[00:02.00]Zwei";
+        let fields = TagFields {
+            lyrics: lrc.into(),
+            ..info.tags.clone()
+        };
+        fileinfo::write_tags(&a, info.stamp, &fields).unwrap();
+        let mut p = InfoPane::open(look(), vec![a], 0);
+        assert_eq!(p.lyrics.text, "Eins\nZwei");
+        assert_eq!(p.current().lyrics, lrc, "unverändert: gespeicherter Text");
+        p.lyrics.move_to(p.lyrics.text.len(), false);
+        p.lyrics.insert("!");
+        assert_eq!(p.current().lyrics, "Eins\nZwei!");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn lyrics_scroll_and_bar() {
         let d = std::env::temp_dir().join(format!("jam-infowin-lyr-{}", std::process::id()));

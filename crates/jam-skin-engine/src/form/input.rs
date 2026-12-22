@@ -423,6 +423,18 @@ impl Form {
                         r.menu = Some(MenuRequest::PlaylistContext(x, y));
                         return r;
                     }
+                    // Playlist-Registerkarte (W5): erst wählen, dann ihr Kontextmenü
+                    if let Some((k, src, pin)) = f.tab_at(t.node, x, y) {
+                        if src.eq_ignore_ascii_case("prvPlaylistManager") {
+                            r.acted = f
+                                .actions
+                                .as_ref()
+                                .is_some_and(|a| a.select_tab(&src, &pin, k));
+                            r.redraw = r.acted;
+                            r.menu = Some(MenuRequest::TabContext(k, x, y));
+                            return r;
+                        }
+                    }
                     let n = &f.nodes[t.node];
                     if is_button(n) && n.available && f.has_action_binding(t.node) {
                         if let Some(req) = f.button_menu(t.node) {
@@ -508,6 +520,16 @@ impl Form {
             let m = self.input.modifiers;
             let mut press = Press::Ignored;
             if let Some(f) = self.target_form_mut(&t.forms) {
+                // Registerkarte (W5): Datenquelle umschalten
+                if let Some((k, src, pin)) = f.tab_at(t.node, x, y) {
+                    r.acted = f
+                        .actions
+                        .as_ref()
+                        .is_some_and(|a| a.select_tab(&src, &pin, k));
+                    r.redraw = r.acted;
+                    self.input.press = Press::Ignored;
+                    return r;
+                }
                 if f.is_playlist(t.node) && f.click_playlist_mark(t.node, x, y) {
                     // Bewertungsbild (W3): Bewertung setzen, sonst nichts
                     r.acted = true;

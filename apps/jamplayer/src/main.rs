@@ -17,6 +17,7 @@ mod infowin;
 mod keys;
 mod settingswin;
 mod skinwin;
+mod smartwin;
 mod start;
 #[cfg(test)]
 mod testskin;

@@ -280,19 +280,25 @@ impl FormWindow {
         if all.is_empty() {
             return vec![MenuItem::new("playlist.none", tr("menu.playlist.none")).enabled(false)];
         }
-        all.iter()
+        let mut v: Vec<MenuItem> = all
+            .iter()
             .enumerate()
             .map(|(k, p)| {
-                MenuItem::new(&format!("playlist:{k}"), &p.name)
+                MenuItem::new(&format!("playlist:{k}"), &super::smartctl::tab_name(p))
                     .mark(Mark::Radio, Some(p.id) == shown)
             })
-            .collect()
+            .collect();
+        // intelligente Playlists (W5)
+        v.push(MenuItem::separator());
+        v.push(MenuItem::new("smart.new", tr("smart.menu.new")).enabled(self.smart_available()));
+        v
     }
 
     /// Einträge eines gewünschten Menüs.
     pub fn menu_items(&self, req: MenuRequest) -> Vec<MenuItem> {
         match req {
             MenuRequest::PlaylistContext(..) => self.playlist_menu(),
+            MenuRequest::TabContext(k, ..) => self.tab_menu(k),
             MenuRequest::Button(m, ..) => match m {
                 PopupMenu::Main => self.main_menu(),
                 PopupMenu::PlaylistList => self.playlist_list_menu(),
@@ -308,9 +314,9 @@ impl FormWindow {
     pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv, from: Option<u64>) {
         self.menu_parent = from;
         let at = match req {
-            MenuRequest::PlaylistContext(x, y) | MenuRequest::Button(_, x, y) => {
-                (env.origin.0 + x, env.origin.1 + y)
-            }
+            MenuRequest::PlaylistContext(x, y)
+            | MenuRequest::Button(_, x, y)
+            | MenuRequest::TabContext(_, x, y) => (env.origin.0 + x, env.origin.1 + y),
         };
         let (sx, sy, sw, sh) = env.screen;
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
@@ -412,6 +418,7 @@ impl FormWindow {
             }
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ if id.starts_with("ml.") => return self.ml_menu_command(id),
+            _ if id.starts_with("smart.") => return self.smart_menu_command(id),
             _ if id.starts_with("rate:") => {
                 if let Some(n) = id.strip_prefix("rate:").and_then(|n| n.parse::<u8>().ok()) {
                     let paths = self.playlist_menu_paths();
@@ -447,7 +454,7 @@ impl FormWindow {
     }
 
     /// Playlist `k` (Reihenfolge der Sitzung) anzeigen.
-    fn show_playlist(&mut self, k: usize) -> bool {
+    pub(super) fn show_playlist(&mut self, k: usize) -> bool {
         let Some(live) = self.live.as_mut() else {
             return false;
         };
@@ -636,8 +643,11 @@ impl FormWindow {
         // Dialog „Einstellungen“ folgt dem neuen Skin (V5)
         let look = self.form.menu_look();
         if let Some(p) = self.prefs.as_mut() {
-            p.set_look(look);
+            p.set_look(look.clone());
             p.model.skin = Some(path.to_path_buf());
+        }
+        if let Some(p) = self.smart.pane.as_mut() {
+            p.set_look(look);
         }
         self.update();
         Reaction {

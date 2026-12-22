@@ -23,6 +23,8 @@ impl FormWindow {
         }
         self.library = Some(lib);
         self.forms.ml.invalidate();
+        // intelligente Playlists: Definitionen neben `library.json` (W5)
+        self.smart_load();
         self.apply_library_folders();
     }
 

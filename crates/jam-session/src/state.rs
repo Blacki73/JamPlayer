@@ -139,6 +139,9 @@ impl EntryState {
 struct PlaylistState {
     name: String,
     locked: bool,
+    /// Kennung der Definition einer intelligenten Playlist (W5)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smart: Option<u64>,
     entries: Vec<EntryState>,
 }
 
@@ -384,6 +387,7 @@ impl Session {
                 .map(|p| PlaylistState {
                     name: p.name.clone(),
                     locked: p.is_locked(),
+                    smart: p.smart,
                     entries: p.entries().iter().map(EntryState::from).collect(),
                 })
                 .collect(),
@@ -443,6 +447,7 @@ impl Session {
             if let Ok(list) = self.playlists.get_mut(id) {
                 let _ = list.add(p.entries.iter().map(EntryState::to_entry));
                 list.set_locked(p.locked);
+                list.smart = p.smart;
             }
         }
         if let Some(a) = state.active.and_then(|i| self.playlists.all().get(i)) {

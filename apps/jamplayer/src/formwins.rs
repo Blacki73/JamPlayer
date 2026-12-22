@@ -508,8 +508,9 @@ impl FormWindow {
         if f.infobox.is_some() {
             if let Some(t) = &st.track {
                 if f.lyrics.as_ref().is_none_or(|(p, _)| *p != t.path) {
+                    // LRC-Zeitmarken ausgeblendet (W5, Antwort 230)
                     let text = jam_tags::fileinfo::read(&t.path)
-                        .map(|i| i.tags.lyrics)
+                        .map(|i| jam_tags::lrc::display_text(&i.tags.lyrics))
                         .unwrap_or_default();
                     f.lyrics = Some((t.path.clone(), text));
                 }
@@ -1256,6 +1257,35 @@ mod tests {
     /// W4: Der Liedtext der Infobox blättert mit dem Rad (drei Zeilen je Raste) und nach einem
     /// Klick hinein mit den Tasten; der Schieber der Leiste folgt. Fokusverlust beendet die
     /// Tastenannahme.
+    /// W5 (Antwort 230): LRC-Liedtext erscheint in der Infobox ohne Zeitmarken und
+    /// Kennungszeilen; der Tag bleibt unverändert.
+    #[test]
+    fn infobox_hides_lrc_times() {
+        let (mut win, dir) = window("lrc", &testskin::acs5_forms());
+        play(&mut win);
+        win.run_menu_command("infobox");
+        let path = win.state().track.as_ref().unwrap().path.clone();
+        let info = jam_tags::fileinfo::read(&path).unwrap();
+        let lrc = "[ar:Jemand]\n[ti:Lied]\n[00:01.00]Zeile eins\n[00:04.50][01:00.00]Zeile zwei";
+        let fields = jam_tags::fileinfo::TagFields {
+            lyrics: lrc.into(),
+            ..info.tags.clone()
+        };
+        jam_tags::fileinfo::write_tags(&path, info.stamp, &fields).unwrap();
+        win.forms.lyrics = None;
+        win.update();
+        assert_eq!(
+            win.state().lyrics.as_deref(),
+            Some("Zeile eins\nZeile zwei")
+        );
+        let shown = texts(&mut win, INFOBOX_KEY);
+        assert!(shown.iter().any(|t| t == "Zeile eins"), "{shown:?}");
+        assert!(!shown.iter().any(|t| t.contains("[00:")), "{shown:?}");
+        let back = jam_tags::fileinfo::read(&path).unwrap();
+        assert_eq!(back.tags.lyrics, lrc, "gespeicherter Text unverändert");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn infobox_lyrics_scroll() {
         let (mut win, dir) = window("lyrscroll", &testskin::acs5_forms());
