@@ -11,6 +11,8 @@ pub mod eqwin;
 pub mod formwins;
 #[path = "infoctl.rs"]
 pub mod infoctl;
+#[path = "libctl.rs"]
+pub mod libctl;
 #[path = "menus.rs"]
 pub mod menus;
 #[path = "qsearch.rs"]
@@ -532,6 +534,10 @@ pub struct FormWindow {
     prefs: Option<crate::settingswin::SettingsPane>,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
+    /// Musikbibliothek (W1)
+    library: Option<Arc<jam_library::LibraryService>>,
+    /// Zählt Wiedergaben für die Bibliothek (W1)
+    plays: jam_library::PlayTracker,
 }
 
 impl FormWindow {
@@ -583,6 +589,8 @@ impl FormWindow {
             settings_path: None,
             prefs: None,
             pending_on_top: None,
+            library: None,
+            plays: jam_library::PlayTracker::default(),
         })
     }
 
@@ -751,6 +759,7 @@ impl FormWindow {
 
     pub fn set_desktop(&mut self, mut desktop: crate::desktop::Desktop) {
         desktop.tray_control = self.has_tray_control();
+        desktop.library = self.library.clone();
         self.desktop = Some(desktop);
     }
 
@@ -877,6 +886,11 @@ impl FormWindow {
             st.volume = f64::from(v);
         }
         st.equalizer_window = eq_open;
+        // Bibliothek (W1): Wiedergaben zählen, Bewertung des laufenden Titels
+        self.library_observe(Instant::now());
+        if let Some(t) = st.track.as_mut() {
+            t.rating = self.library_rating(&t.path);
+        }
         self.forms_apply(&mut st);
         self.set_state(st)
     }
@@ -984,7 +998,7 @@ impl WindowContent for FormWindow {
         } else if self.menu.is_some() || self.chooser.is_some() || self.qfi_waiting() {
             Some(MENU_TICK)
         } else {
-            (self.live.is_some() || self.desktop.is_some()).then_some(TICK)
+            (self.live.is_some() || self.desktop.is_some() || self.library_busy()).then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
         let clock = self.form.next_wakeup().map(|t| {
@@ -1012,6 +1026,7 @@ impl WindowContent for FormWindow {
         }
         changed |= self.visual_tick();
         changed |= self.qfi_tick_at(Instant::now());
+        changed |= self.library_tick();
         self.report_script_errors();
         if self.form.has_running_text() {
             let ms = self.marquee_start.map(|t| t.elapsed().as_millis() as u64);
@@ -1544,7 +1559,24 @@ pub fn run(
     content.restore_layout(&windows.layout);
     content.set_close_to_tray(windows.close_to_tray);
     content.set_settings(windows.settings.clone(), windows.settings_path.clone());
+    // Bibliothek (W1): öffnen, Musikordner aus den Einstellungen einlesen
+    let library = windows.library_file.clone().map(|f| {
+        let (lib, warning) = jam_library::LibraryService::open(Some(f));
+        if let Some(w) = warning {
+            eprintln!(
+                "{}",
+                crate::i18n::trf("msg.library_failed", &[("error", &w)])
+            );
+        }
+        Arc::new(lib)
+    });
+    if let Some(l) = &library {
+        content.set_library(l.clone());
+    }
     let content = window::run(content).map_err(|e| e.to_string())?;
+    if let Some(l) = &library {
+        l.shutdown();
+    }
     let skin = content
         .skin_path()
         .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
@@ -1554,6 +1586,7 @@ pub fn run(
         close_to_tray: content.close_to_tray(),
         settings: content.settings(),
         settings_path: windows.settings_path,
+        library_file: windows.library_file,
     };
     Ok((content.into_session(), skin, windows))
 }
@@ -1571,6 +1604,8 @@ pub struct Windows {
     pub settings: jam_session::settings::Settings,
     /// Ort von `settings.json` (V5); `None` = nicht speichern
     pub settings_path: Option<PathBuf>,
+    /// Ort der Bibliothek (W1); `None` = keine Bibliothek
+    pub library_file: Option<PathBuf>,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -2773,5 +2808,98 @@ mod tests {
         assert_eq!(win.window_layout().visualization, None);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    /// W1: Bibliothek im Hauptprogramm: Musikordner aus den Einstellungen, Einlesen, gezählte
+    /// Wiedergabe (ab der Hälfte), Bewertung im Zustand der Oberfläche; Seite „Bibliothek“ im
+    /// Dialog: Ordner entfernen und über die Dateiauswahl wieder hinzufügen.
+    #[test]
+    fn library_counts_plays_and_shows_rating() {
+        use crate::settingswin::{Action, Change, Page, Target};
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        use jam_desktop::chooser::Choice;
+        use jam_library::{Library, LibraryService};
+
+        let dir = std::env::temp_dir().join(format!("jam-w1-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let music = dir.join("m");
+        std::fs::create_dir_all(&music).unwrap();
+        let a = music.join("a.wav");
+        wav(&a, 8000, 10, "Eins");
+        let (player, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
+        player.set_volume(0.0);
+        let mut session = Session::new(player, 1);
+        let id = session.playlists.create("Default");
+        session
+            .playlists
+            .get_mut(id)
+            .unwrap()
+            .add([jam_playlist::Entry::file(&a)])
+            .unwrap();
+        let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        let settings_file = dir.join("settings.json");
+        let settings = jam_session::settings::Settings {
+            library_folders: vec![music.to_str().unwrap().into()],
+            ..Default::default()
+        };
+        win.set_settings(settings, Some(settings_file.clone()));
+        let (lib, warn) = LibraryService::open(Some(dir.join("library/library.json")));
+        assert_eq!(warn, None);
+        let lib = Arc::new(lib);
+        win.set_library(lib.clone());
+        assert!(win.library().is_some());
+        assert!(lib.wait_idle(Duration::from_secs(30)));
+        assert_eq!(lib.read(Library::len), 1);
+        assert_eq!(lib.set_rating(&a, 4, false), Ok(true));
+        // abspielen, bis die Wiedergabe gezählt ist (1 s Titel: nach 0,5 s)
+        assert!(win.session().unwrap().play());
+        let plays = || lib.read(|l| l.get(&a).map_or(0, |t| t.stats.play_count));
+        let mut buf = vec![0f32; 80];
+        let mut shown = None;
+        let start = Instant::now();
+        while plays() == 0 {
+            assert!(start.elapsed() < Duration::from_secs(20), "nicht gezählt");
+            pipe.pull(&mut buf);
+            std::thread::sleep(Duration::from_millis(10));
+            win.tick();
+            if let Some(t) = &win.state().track {
+                shown = shown.or(t.rating);
+            }
+        }
+        assert_eq!(shown, Some(4));
+        assert_eq!(plays(), 1);
+        assert!(lib.read(|l| l.get(&a).unwrap().stats.last_played.is_some()));
+        // Dialog, Seite „Bibliothek“
+        win.open_settings();
+        let p = win.settings_pane().unwrap();
+        assert_eq!(p.activate(Target::Page(Page::Library)), Action::Redraw);
+        let m = p.model.library.clone().unwrap();
+        assert_eq!((m.folders.len(), m.count), (1, 1));
+        assert!(p.render(crate::settingswin::SETTINGS_SIZE).is_some());
+        // Ordner entfernen: Bibliothek leer, Einstellung gespeichert
+        win.settings_action(Action::Apply(Change::LibraryRemove(0)));
+        assert!(lib.wait_idle(Duration::from_secs(30)));
+        assert_eq!(lib.read(Library::len), 0);
+        let saved = std::fs::read_to_string(&settings_file).unwrap();
+        assert!(!saved.contains("library_folders"), "{saved}");
+        // über die Dateiauswahl wieder hinzufügen: Statistik kommt zurück
+        assert!(win.chosen(
+            menus::AfterChoose::LibraryFolder,
+            Choice::Chosen(vec![music.clone()])
+        ));
+        assert!(lib.wait_idle(Duration::from_secs(30)));
+        assert_eq!(plays(), 1);
+        assert_eq!(lib.rating(&a), Some(4));
+        let saved = std::fs::read_to_string(&settings_file).unwrap();
+        assert!(saved.contains("library_folders"), "{saved}");
+        win.tick();
+        let m = win.settings_pane().unwrap().model.library.clone().unwrap();
+        assert_eq!((m.folders.len(), m.count), (1, 1));
+        lib.shutdown();
+        assert!(dir.join("library/library.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

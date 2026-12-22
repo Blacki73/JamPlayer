@@ -40,6 +40,8 @@ pub enum AfterChoose {
     Add,
     /// anhängen und den ersten neuen Titel abspielen (Öffnen)
     Open,
+    /// Musikordner der Bibliothek (Einstellungen, W1)
+    LibraryFolder,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -487,12 +489,18 @@ impl FormWindow {
         open_folder(&path);
     }
 
+    /// Dateiauswahl für einen Musikordner (Einstellungen, Seite „Bibliothek“, W1).
+    pub(super) fn start_library_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Folder, AfterChoose::LibraryFolder);
+    }
+
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
     fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
         if self.chooser.is_some() {
             return;
         }
         let title = match (kind, after) {
+            (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
@@ -528,6 +536,7 @@ impl FormWindow {
             Choice::Chosen(paths) if !paths.is_empty() => match after {
                 AfterChoose::Add => self.add_paths(&paths) > 0,
                 AfterChoose::Open => self.open_paths(&paths),
+                AfterChoose::LibraryFolder => self.add_library_folders(&paths),
             },
             Choice::Unavailable(msg) => {
                 eprintln!("{msg}");

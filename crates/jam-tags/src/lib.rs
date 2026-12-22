@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fileinfo;
+pub mod rating;
 pub mod riff;
 
 pub use riff::{read_riff_info, BasicTags};

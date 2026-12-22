@@ -1,7 +1,30 @@
-//! Musikbibliothek, Statistik, Bewertungen, Smart-Playlists
+//! Musikbibliothek (W1, JamPlayer-Festlegung ohne Vorbild in der Spec, Rückfragen 219–221):
+//! Musikordner einlesen (Tags, Dauer, Format, Größe, Änderungszeit, Cover-Verweis), Datenbank
+//! mit Schemaversion, Überwachung der Ordner (inotify), Statistik (Wiedergaben, zuletzt
+//! gespielt, hinzugefügt) und Bewertungen 0–5, Abfragen für Musikbibliothek (W2) und
+//! intelligente Playlists (W5).
 //!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! - [`db::Library`] – Daten im Speicher, Laden/Speichern/Migration, Statistik.
+//! - [`query`] – Gruppen, Suche, Filter, Sortierung.
+//! - [`scan`] – Dateien finden und lesen.
+//! - [`watch`] – Überwachung.
+//! - [`stats::PlayTracker`] – Zählregel für Wiedergaben.
+//! - [`service::LibraryService`] – alles zusammen mit Hintergrundthreads.
 #![forbid(unsafe_code)]
+
+pub mod db;
+pub mod model;
+pub mod query;
+pub mod scan;
+pub mod service;
+pub mod stats;
+pub mod watch;
+
+pub use db::{Library, LoadError, SCHEMA_VERSION};
+pub use model::{Cover, Scanned, Stats, Tags, Track, TrackId};
+pub use query::{Filter, Group, GroupBy, Sort, SortKey};
+pub use service::{LibraryService, Progress};
+pub use stats::{Observation, PlayTracker};
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

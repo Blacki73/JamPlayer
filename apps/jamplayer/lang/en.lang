@@ -42,6 +42,7 @@ chooser.add.files = Add files
 chooser.add.folder = Add folder
 chooser.open.files = Open files
 chooser.open.folder = Open folder
+chooser.library.folder = Add music folder
 
 # Window titles
 title.equalizer = Equalizer
@@ -144,6 +145,7 @@ set.close = Close
 set.page.playback = Playback
 set.page.interface = Interface
 set.page.shortcuts = Shortcuts
+set.page.library = Library
 set.page.about = About
 set.device = Output device
 set.device.default = Default device
@@ -202,6 +204,7 @@ msg.session_not_loaded = Warning: session not loaded ({path}): {error}
 msg.session_not_saved = Session not saved ({path}): {error}
 msg.settings_not_loaded = Warning: settings not loaded ({path}): {error}
 msg.settings_not_saved = Settings not saved ({path}): {error}
+msg.library_failed = Library not loaded ({error}); it stays empty for this run and will not be overwritten.
 
 # Start and command line
 start.skins.none = none
@@ -271,3 +274,21 @@ tui.repeat.playlist = Playlist
 tui.stop_after = stops after this track
 tui.search = Search
 tui.help = Enter play · Space pause · n/b next/previous · ←/→ ±5 s · +/- volume · q queue · / search · Del delete · l lock · r/z mode · k stop after · m bookmark · Tab list · Ctrl+Q quit
+
+# Settings, Library page (W1)
+set.lib.folders = Music folders
+set.lib.no_folders = No music folders – “Add …” chooses one.
+set.lib.add = Add …
+set.lib.remove = Remove
+set.lib.rescan = Scan now
+set.lib.cancel = Cancel
+set.lib.write_ratings = Also write ratings into the files
+set.lib.searching = Searching files …
+set.lib.reading = Reading: {done} of {total}
+set.lib.count = {n} tracks in the library
+set.lib.cancelled = Scan cancelled – {n} tracks in the library
+set.lib.errors =  ({n} files unreadable)
+set.lib.select_first = Please select a folder in the list first.
+set.lib.not_utf8 = This folder name cannot be saved (not UTF-8).
+set.lib.unavailable = Without a session file (--no-session) there is no library.
+set.lib.hint = New and changed files are picked up continuously.\nPlay counts and ratings are always kept in the library; in the files\nonly with the switch (MP3: POPM, FLAC/Ogg: FMPS_RATING).

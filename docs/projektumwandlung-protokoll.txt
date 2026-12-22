@@ -4245,3 +4245,38 @@ Rückfragen: 218.
 
 2026-12-22 Spec-Team: skin-library.md v0.1 (Ruhezustand, Skin-Daten) für W2. Beobachtung mit
   Inhalt erst nach Container-Neustart (Zombie-Prozesse, PID-Limit).
+2026-12-22 Implementierungs-Team: W1 „Bibliothek-Kern“ (Branch t05-w1 ab 8e94932)
+Grundlage: PLAN §4 (Testversion 0.5) W1, Auftrag des Koordinators; keine Spec (JamPlayer-Festlegung).
+- jam-library (neu befüllt): model (Titel, Tags, Cover-Verweis, Statistik; Pfade auch ohne
+  UTF-8), db (Library im Speicher, JSON-Datei mit Formatkennung/Schemaversion 1, Migration
+  mit Sicherung, neuere Version wird nicht überschrieben, verwaiste Statistik 90 Tage mit
+  Inhaltskennung), scan (Ordner durchlaufen, Kennung aus Größe + erste/letzte 64 KiB, Tags/
+  Dauer/Format über jam-tags, Ordnerbild bzw. eingebettetes Cover), watch (inotify über
+  rustix, rekursiv, neue Ordner, Entprellung, Überlauf → neu einlesen), stats (PlayTracker:
+  gezählt ab 50 % bzw. 4 min gehörter Zeit), query (Gruppen Interpret/Album-Interpret/Album/
+  Genre/Jahr/Ordner, Suche ohne Groß-/Kleinschreibung, Filter Bewertung/hinzugefügt/gespielt,
+  Sortierung), service (LibraryService: Einlesen im Hintergrund mit Fortschritt, abbrechbar,
+  inkrementell; Überwachung; Speichern verzögert und beim Beenden).
+- jam-tags: rating (POPM/FMPS_RATING schreiben und lesen, nur auf Wunsch).
+- jam-core: AUDIO_EXTENSIONS/is_audio aus jam-session hierher (gemeinsam mit der Bibliothek).
+- jam-session Settings: library_folders, library_write_ratings.
+- jamplayer: libctl.rs (Bibliothek im Hauptprogramm: Ordner aus den Einstellungen, Wiedergaben
+  zählen, Bewertung in TrackData/Infobox und MPRIS xesam:userRating); Einstellungen mit
+  Seite „Bibliothek“ (Ordnerliste, Hinzufügen über die Dateiauswahl, Entfernen, Einlesen/
+  Abbrechen mit Fortschritt, Bewertungen in Dateien); Ort der Bibliothek
+  $XDG_DATA_HOME/jamplayer/library/library.json bzw. neben einer eigenen Sitzungsdatei.
+  desktop.rs cover_of nutzt jam_library::scan::folder_cover.
+- jam-skin-engine TrackData::rating, jam-desktop Track::rating (MPRIS).
+- PLAN §3 (Datenbank, rustix), Stand 0.5.0; CHANGELOG 0.5.0 in Arbeit; Rückfragen 219–221.
+Angepasste Tests: keine (bestehende Tests unverändert; neue Felder mit Vorgabe).
+Tests (neu): jam-library db (add_update_remove_and_orphans, json_round_trip_with_odd_paths,
+  migration_steps, file_save_and_load), query (groups_ignore_case_and_put_unknown_last,
+  search_filter_sort), stats (thresholds, counts_at_half, counts_after_four_minutes,
+  seeking_and_pause_do_not_count), tests/library.rs (index_change_delete_rename,
+  cancel_keeps_progress, watcher_follows_changes, ten_thousand_entries: jede Abfrage < 50 ms);
+  jam-tags rating value_mapping, tests/fileinfo.rs rating_roundtrip (MP3/FLAC); jam-desktop
+  metadata_fields (userRating); jamplayer settingswin library_page, skinwin
+  library_counts_plays_and_shows_rating; jam-session Settings-Rundreise erweitert.
+  make ci grün (695 Tests; CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=2), make dist grün (Version
+  bleibt 0.4.0). Nicht gepusht, kein Tag.
+Rückfragen: 219–221.

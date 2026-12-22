@@ -1105,6 +1105,14 @@ dependencies = [
 [[package]]
 name = "jam-library"
 version = "0.4.0"
+dependencies = [
+ "hound",
+ "jam-core",
+ "jam-tags",
+ "rustix",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "jam-net"
@@ -1193,6 +1201,7 @@ dependencies = [
  "jam-core",
  "jam-desktop",
  "jam-dsp",
+ "jam-library",
  "jam-playlist",
  "jam-render",
  "jam-session",
