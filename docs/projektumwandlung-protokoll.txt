@@ -4599,3 +4599,8 @@ Rückfragen: 252–258.
   Zombies vor/nach make ci 314/314 (BUG-021 bestätigt). X5 als JamPlayer-Festlegung beauftragt
   (synchroner Liedtext; Hervorhebungsfarbe aus dem Skin-Schema, Beobachtung in AIMP entfällt –
   Verhalten von AIMP bei synchronen Liedtexten nicht beobachtet [UNBESTÄTIGT]).
+
+2026-12-22 Spec-Team (X6): Bibliothek mit Inhalt in der Referenzumgebung beobachtet (Ordner über
+  „Files Monitoring“ hinzugefügt) und mit JamPlayer verglichen → skin-list-controls.md §3.10:
+  Zeilenhöhe 21 statt 13, linke Liste „(show all)“ + Ordner bei „No grouping“, Buchstabenindex,
+  Vorgabesortierung. Nachauftrag in X6.
