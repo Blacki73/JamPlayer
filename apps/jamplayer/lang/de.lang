@@ -42,6 +42,7 @@ chooser.add.files = Dateien hinzufügen
 chooser.add.folder = Ordner hinzufügen
 chooser.open.files = Dateien öffnen
 chooser.open.folder = Ordner öffnen
+chooser.library.folder = Musikordner hinzufügen
 
 # Fenstertitel
 title.equalizer = Equalizer
@@ -144,6 +145,7 @@ set.close = Schließen
 set.page.playback = Wiedergabe
 set.page.interface = Oberfläche
 set.page.shortcuts = Tastenkürzel
+set.page.library = Bibliothek
 set.page.about = Über
 set.device = Ausgabegerät
 set.device.default = Standardgerät
@@ -202,6 +204,7 @@ msg.session_not_loaded = Warnung: Sitzung nicht geladen ({path}): {error}
 msg.session_not_saved = Sitzung nicht gespeichert ({path}): {error}
 msg.settings_not_loaded = Warnung: Einstellungen nicht geladen ({path}): {error}
 msg.settings_not_saved = Einstellungen nicht gespeichert ({path}): {error}
+msg.library_failed = Bibliothek nicht geladen ({error}); sie bleibt für diesen Lauf leer und wird nicht überschrieben.
 
 # Start und Aufruf
 start.skins.none = keine
@@ -271,3 +274,21 @@ tui.repeat.playlist = Playlist
 tui.stop_after = hält nach diesem Titel
 tui.search = Suche
 tui.help = Enter Spielen · Leer Pause · n/b Weiter/Zurück · ←/→ ±5 s · +/- Lautst. · q Warteschl. · / Suche · Entf Löschen · l Sperre · r/z Modus · k Halt · m Lesez. · Tab Liste · Strg+Q Ende
+
+# Einstellungen, Seite Bibliothek (W1)
+set.lib.folders = Musikordner
+set.lib.no_folders = Keine Musikordner – „Hinzufügen …“ wählt einen aus.
+set.lib.add = Hinzufügen …
+set.lib.remove = Entfernen
+set.lib.rescan = Jetzt einlesen
+set.lib.cancel = Abbrechen
+set.lib.write_ratings = Bewertungen auch in die Dateien schreiben
+set.lib.searching = Suche Dateien …
+set.lib.reading = Lese ein: {done} von {total}
+set.lib.count = {n} Titel in der Bibliothek
+set.lib.cancelled = Einlesen abgebrochen – {n} Titel in der Bibliothek
+set.lib.errors =  ({n} Dateien nicht lesbar)
+set.lib.select_first = Bitte zuerst einen Ordner in der Liste wählen.
+set.lib.not_utf8 = Dieser Ordnername lässt sich nicht speichern (kein UTF-8).
+set.lib.unavailable = Ohne Sitzungsdatei (--no-session) gibt es keine Bibliothek.
+set.lib.hint = Neue und geänderte Dateien werden laufend übernommen.\nWiedergaben und Bewertungen speichert die Bibliothek immer; in die Dateien\nnur mit dem Schalter (MP3: POPM, FLAC/Ogg: FMPS_RATING).

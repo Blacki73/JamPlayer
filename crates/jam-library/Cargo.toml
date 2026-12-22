@@ -8,4 +8,14 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-core = { path = "../jam-core" }
+jam-tags = { path = "../jam-tags" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# inotify für die Überwachung der Musikordner (W1): sichere Schnittstelle, kein eigenes
+# unsafe; schon im Baum (winit, wayland), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT.
+# Siehe PLAN §3.
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+
+[dev-dependencies]
+hound = "3.5"

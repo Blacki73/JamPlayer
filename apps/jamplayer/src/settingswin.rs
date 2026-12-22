@@ -11,6 +11,8 @@
 //! - **Tastenkürzel:** lokale Kürzel; Klick auf die Taste, dann die neue Taste drücken
 //!   (Escape bricht ab, Rücktaste entfernt die Taste); Konflikte stehen in der Fußleiste.
 //!   Globale Kürzel legt der Desktop fest; der Knopf fragt beim Portal erneut an.
+//! - **Bibliothek (W1):** Musikordner (hinzufügen über die Dateiauswahl, entfernen), Einlesen
+//!   starten bzw. abbrechen mit Fortschritt, Bewertungen in die Tags schreiben (Vorgabe aus).
 //! - **Über:** Version, Lizenz, Hinweis zur Cleanroom-Umsetzung.
 //!
 //! Auswahllisten werden mit den Pfeilknöpfen ‹ › (oder Klick in das Feld: nächster Wert)
@@ -54,6 +56,8 @@ const ARROW_W: i32 = 22;
 const KEY_ROW: i32 = 20;
 const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
+/// Sichtbare Zeilen der Ordnerliste (Bibliothek)
+const LIB_ROWS: usize = 7;
 
 /// Seite des Dialogs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,14 +65,16 @@ pub enum Page {
     Playback,
     Interface,
     Shortcuts,
+    Library,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [
+    pub const ALL: [Page; 5] = [
         Page::Playback,
         Page::Interface,
         Page::Shortcuts,
+        Page::Library,
         Page::About,
     ];
 
@@ -77,6 +83,7 @@ impl Page {
             Page::Playback => tr("set.page.playback"),
             Page::Interface => tr("set.page.interface"),
             Page::Shortcuts => tr("set.page.shortcuts"),
+            Page::Library => tr("set.page.library"),
             Page::About => tr("set.page.about"),
         }
     }
@@ -103,6 +110,10 @@ pub enum ButtonId {
     Close,
     ResetKeys,
     RebindGlobal,
+    /// Bibliothek: Ordner hinzufügen, entfernen, einlesen bzw. abbrechen (W1)
+    LibAdd,
+    LibRemove,
+    LibScan,
 }
 
 /// Getroffene Stelle.
@@ -116,6 +127,10 @@ pub enum Target {
     /// Taste des Kürzels Nr. k (in [`ACTIONS`])
     Key(usize),
     Button(ButtonId),
+    /// Musikordner Nr. k (Auswahl)
+    LibFolder(usize),
+    /// „Bewertungen in Dateien schreiben“
+    LibWriteRatings,
 }
 
 /// Eine Änderung, die sofort gilt.
@@ -132,6 +147,13 @@ pub enum Change {
     CloseToTray(bool),
     Shortcuts(Bindings),
     RebindGlobal,
+    /// Bibliothek (W1): Dateiauswahl für einen Musikordner öffnen
+    LibraryAdd,
+    /// Musikordner Nr. k entfernen
+    LibraryRemove(usize),
+    LibraryRescan,
+    LibraryCancel,
+    LibraryWriteRatings(bool),
 }
 
 /// Ergebnis einer Bedienung.
@@ -162,6 +184,50 @@ pub struct Model {
     pub on_top: bool,
     pub close_to_tray: bool,
     pub bindings: Bindings,
+    /// Bibliothek; `None` = nicht verfügbar (ohne Sitzungsdatei)
+    pub library: Option<LibraryModel>,
+}
+
+/// Werte der Seite „Bibliothek“ (W1).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LibraryModel {
+    pub folders: Vec<PathBuf>,
+    /// ausgewählter Ordner
+    pub selected: Option<usize>,
+    pub write_ratings: bool,
+    pub progress: jam_library::Progress,
+    /// Titel in der Bibliothek
+    pub count: usize,
+}
+
+impl LibraryModel {
+    /// Zustand als Text für die Seite.
+    pub fn status(&self) -> String {
+        let p = &self.progress;
+        let n = jam_tags::fileinfo::thousands(self.count as u64);
+        if p.running && p.searching {
+            return tr("set.lib.searching").to_owned();
+        }
+        if p.running {
+            return trf(
+                "set.lib.reading",
+                &[
+                    ("done", &p.done.to_string()),
+                    ("total", &p.total.to_string()),
+                ],
+            );
+        }
+        let mut s = if p.cancelled {
+            trf("set.lib.cancelled", &[("n", &n)])
+        } else {
+            trf("set.lib.count", &[("n", &n)])
+        };
+        if p.errors > 0 {
+            s.push(' ');
+            s.push_str(&trf("set.lib.errors", &[("n", &p.errors.to_string())]));
+        }
+        s
+    }
 }
 
 impl Default for Model {
@@ -178,6 +244,7 @@ impl Default for Model {
             on_top: false,
             close_to_tray: false,
             bindings: Bindings::default(),
+            library: None,
         }
     }
 }
@@ -362,7 +429,7 @@ impl Model {
                     },
                 ]
             }
-            Page::Shortcuts | Page::About => Vec::new(),
+            Page::Shortcuts | Page::Library | Page::About => Vec::new(),
         }
     }
 
@@ -539,6 +606,39 @@ impl SettingsPane {
         ]
     }
 
+    fn lib_list_rect(size: (u32, u32)) -> Rect {
+        Rect::new(
+            BODY_X,
+            TOP + 22,
+            size.0 as i32 - BODY_X - 12,
+            LIB_ROWS as i32 * KEY_ROW + 4,
+        )
+    }
+
+    fn lib_row_rect(k: usize, size: (u32, u32)) -> Rect {
+        let l = Self::lib_list_rect(size);
+        Rect::new(l.x + 2, l.y + 2 + k as i32 * KEY_ROW, l.w - 4, KEY_ROW)
+    }
+
+    fn lib_buttons(size: (u32, u32)) -> [(ButtonId, Rect); 3] {
+        let l = Self::lib_list_rect(size);
+        let y = l.bottom() + 8;
+        let w = (l.w - 16) / 3;
+        [
+            (ButtonId::LibAdd, Rect::new(l.x, y, w, FIELD_H)),
+            (ButtonId::LibRemove, Rect::new(l.x + w + 8, y, w, FIELD_H)),
+            (
+                ButtonId::LibScan,
+                Rect::new(l.x + 2 * (w + 8), y, w, FIELD_H),
+            ),
+        ]
+    }
+
+    fn lib_toggle_rect(size: (u32, u32)) -> Rect {
+        let l = Self::lib_list_rect(size);
+        Rect::new(l.x, l.bottom() + 8 + FIELD_H + 12, l.w, FIELD_H)
+    }
+
     fn close_rect(size: (u32, u32)) -> Rect {
         let (w, h) = (size.0 as i32, size.1 as i32);
         Rect::new(
@@ -560,6 +660,23 @@ impl SettingsPane {
             }
         }
         match self.page {
+            Page::Library => {
+                let lib = self.model.library.as_ref()?;
+                for k in 0..lib.folders.len().min(LIB_ROWS) {
+                    if Self::lib_row_rect(k, size).contains(x, y) {
+                        return Some(Target::LibFolder(k));
+                    }
+                }
+                if let Some((b, _)) = Self::lib_buttons(size)
+                    .into_iter()
+                    .find(|(_, r)| r.contains(x, y))
+                {
+                    return Some(Target::Button(b));
+                }
+                Self::lib_toggle_rect(size)
+                    .contains(x, y)
+                    .then_some(Target::LibWriteRatings)
+            }
             Page::Shortcuts => {
                 for k in 0..ACTIONS.len() {
                     if Self::key_rect(k, size).contains(x, y) {
@@ -622,6 +739,41 @@ impl SettingsPane {
             Target::Button(ButtonId::RebindGlobal) => {
                 self.message = Some((tr("set.global.requested").to_owned(), false));
                 Action::Apply(Change::RebindGlobal)
+            }
+            Target::LibFolder(k) => {
+                if let Some(l) = self.model.library.as_mut() {
+                    l.selected = Some(k);
+                }
+                Action::Redraw
+            }
+            Target::LibWriteRatings => match self.model.library.as_mut() {
+                Some(l) => {
+                    l.write_ratings = !l.write_ratings;
+                    Action::Apply(Change::LibraryWriteRatings(l.write_ratings))
+                }
+                None => Action::None,
+            },
+            Target::Button(ButtonId::LibAdd) => Action::Apply(Change::LibraryAdd),
+            Target::Button(ButtonId::LibRemove) => {
+                match self.model.library.as_mut().and_then(|l| l.selected.take()) {
+                    Some(k) => Action::Apply(Change::LibraryRemove(k)),
+                    None => {
+                        self.message = Some((tr("set.lib.select_first").to_owned(), false));
+                        Action::Redraw
+                    }
+                }
+            }
+            Target::Button(ButtonId::LibScan) => {
+                if self
+                    .model
+                    .library
+                    .as_ref()
+                    .is_some_and(|l| l.progress.running)
+                {
+                    Action::Apply(Change::LibraryCancel)
+                } else {
+                    Action::Apply(Change::LibraryRescan)
+                }
             }
         }
     }
@@ -780,6 +932,7 @@ impl SettingsPane {
         match self.page {
             Page::Shortcuts => self.render_shortcuts(&mut s, size),
             Page::About => self.render_about(&mut s, size),
+            Page::Library => self.render_library(&mut s, size),
             page => self.render_rows(&mut s, page, size),
         }
         // Fußleiste
@@ -941,6 +1094,116 @@ impl SettingsPane {
                 &st,
                 line,
                 Rect::new(BODY_X, y + 20 + 16 * k as i32, w - BODY_X - 12, 16),
+            );
+        }
+    }
+
+    fn render_library(&self, s: &mut Surface, size: (u32, u32)) {
+        let c = &self.palette;
+        let all = s.bounds();
+        let w = size.0 as i32;
+        let Some(lib) = &self.model.library else {
+            let mut st = self.style(false);
+            st.color = c.dim;
+            self.draw_text(
+                s,
+                &st,
+                tr("set.lib.unavailable"),
+                Rect::new(BODY_X, TOP, w - BODY_X - 12, FIELD_H),
+            );
+            return;
+        };
+        let st = self.style(true);
+        self.draw_text(
+            s,
+            &st,
+            tr("set.lib.folders"),
+            Rect::new(BODY_X, TOP, w - BODY_X - 12, 20),
+        );
+        let list = Self::lib_list_rect(size);
+        field_box(s, list, c.field, c.border);
+        if lib.folders.is_empty() {
+            let mut st = self.style(false);
+            st.color = c.dim;
+            self.draw_text(
+                s,
+                &st,
+                tr("set.lib.no_folders"),
+                Rect::new(list.x + 6, list.y + 2, list.w - 12, KEY_ROW),
+            );
+        }
+        for (k, f) in lib.folders.iter().take(LIB_ROWS).enumerate() {
+            let r = Self::lib_row_rect(k, size);
+            let mut st = self.style(false);
+            if lib.selected == Some(k) {
+                s.fill_rect(r, Pargb::from_argb(c.select), &all);
+                st.color = c.select_fg;
+            }
+            self.draw_text(
+                s,
+                &st,
+                &f.display().to_string(),
+                Rect::new(r.x + 4, r.y, r.w - 8, r.h),
+            );
+        }
+        if lib.folders.len() > LIB_ROWS {
+            let mut st = self.style(false);
+            st.color = c.dim;
+            st.halign = HAlign::Right;
+            self.draw_text(
+                s,
+                &st,
+                &format!("+{}", lib.folders.len() - LIB_ROWS),
+                Rect::new(list.x, list.bottom() - KEY_ROW, list.w - 6, KEY_ROW),
+            );
+        }
+        let scan = if lib.progress.running {
+            tr("set.lib.cancel")
+        } else {
+            tr("set.lib.rescan")
+        };
+        for ((_, r), t) in
+            Self::lib_buttons(size)
+                .into_iter()
+                .zip([tr("set.lib.add"), tr("set.lib.remove"), scan])
+        {
+            button(s, r, c.field, c.border);
+            let mut st = self.style(false);
+            st.halign = HAlign::Center;
+            self.draw_text(s, &st, t, r);
+        }
+        let r = Self::lib_toggle_rect(size);
+        let b = Rect::new(r.x, r.y + (r.h - 14) / 2, 14, 14);
+        field_box(s, b, c.field, c.border);
+        if lib.write_ratings {
+            s.fill_rect(
+                Rect::new(b.x + 3, b.y + 3, 8, 8),
+                Pargb::from_argb(c.fg),
+                &all,
+            );
+        }
+        let st = self.style(false);
+        self.draw_text(
+            s,
+            &st,
+            tr("set.lib.write_ratings"),
+            Rect::new(b.right() + 8, r.y, r.w - 24, r.h),
+        );
+        let mut st = self.style(false);
+        st.color = c.dim;
+        let y = r.bottom() + 10;
+        self.draw_text(
+            s,
+            &st,
+            &lib.status(),
+            Rect::new(BODY_X, y, w - BODY_X - 12, FIELD_H),
+        );
+        for (k, line) in tr("set.lib.hint").lines().enumerate() {
+            self.draw_text(
+                s,
+                &st,
+                line,
+                Rect::new(BODY_X, y + 26 + 16 * k as i32, w - BODY_X - 12, 16),
             );
         }
     }
@@ -1138,5 +1401,63 @@ mod tests {
         assert!(text.contains("GPL-3.0-or-later"));
         assert!(text.to_lowercase().contains("cleanroom"));
         assert_eq!(i18n::lang(), Lang::De);
+    }
+
+    /// W1: Seite „Bibliothek“: Ordner wählen und entfernen, hinzufügen, Einlesen bzw.
+    /// Abbrechen, Bewertungen in Dateien; ohne Bibliothek nur ein Hinweis.
+    #[test]
+    fn library_page() {
+        let mut p = pane();
+        assert_eq!(click(&mut p, SettingsPane::page_rect(3)), Action::Redraw);
+        assert_eq!(p.page, Page::Library);
+        // ohne Bibliothek: nichts zu bedienen
+        let [(_, add), (_, remove), (_, scan)] = SettingsPane::lib_buttons(SETTINGS_SIZE);
+        assert_eq!(click(&mut p, add), Action::None);
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        p.model.library = Some(LibraryModel {
+            folders: vec![PathBuf::from("/musik/a"), PathBuf::from("/musik/b")],
+            count: 1234,
+            ..LibraryModel::default()
+        });
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        assert_eq!(click(&mut p, add), Action::Apply(Change::LibraryAdd));
+        // Entfernen ohne Auswahl: Hinweis
+        assert_eq!(click(&mut p, remove), Action::Redraw);
+        assert!(p.message.is_some());
+        assert_eq!(
+            click(&mut p, SettingsPane::lib_row_rect(1, SETTINGS_SIZE)),
+            Action::Redraw
+        );
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        assert_eq!(
+            click(&mut p, remove),
+            Action::Apply(Change::LibraryRemove(1))
+        );
+        assert_eq!(click(&mut p, scan), Action::Apply(Change::LibraryRescan));
+        p.model.library.as_mut().unwrap().progress.running = true;
+        assert_eq!(click(&mut p, scan), Action::Apply(Change::LibraryCancel));
+        assert_eq!(
+            click(&mut p, SettingsPane::lib_toggle_rect(SETTINGS_SIZE)),
+            Action::Apply(Change::LibraryWriteRatings(true))
+        );
+        // Zustandstexte
+        let mut m = p.model.library.clone().unwrap();
+        m.progress.searching = true;
+        assert_eq!(m.status(), "Suche Dateien …");
+        m.progress.searching = false;
+        m.progress.done = 3;
+        m.progress.total = 10;
+        assert_eq!(m.status(), "Lese ein: 3 von 10");
+        m.progress = jam_library::Progress {
+            errors: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            m.status(),
+            "1.234 Titel in der Bibliothek (2 Dateien nicht lesbar)"
+        );
+        m.progress.cancelled = true;
+        assert!(m.status().starts_with("Einlesen abgebrochen"));
+        assert!(p.render(SETTINGS_SIZE).is_some());
     }
 }

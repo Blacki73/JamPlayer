@@ -68,6 +68,9 @@ pub struct TrackData {
     pub file_size: u64,
     /// Position in der Playlist (1-basiert).
     pub index: usize,
+    /// Bewertung 0–5 aus der Bibliothek (W1); `None` = nicht in der Bibliothek. Angezeigt ab
+    /// W3.
+    pub rating: Option<u8>,
 }
 
 impl TrackData {
@@ -89,6 +92,7 @@ impl TrackData {
             bit_depth: info.bits_per_sample,
             file_size,
             index,
+            rating: None,
         }
     }
 

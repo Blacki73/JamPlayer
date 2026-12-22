@@ -96,3 +96,17 @@ impl TrackInfo {
         }
     }
 }
+
+/// Dateiendungen, die beim Durchsuchen von Ordnern als Audio gelten (Phase 1/9; seit W1 hier,
+/// gemeinsam für Playlists und Bibliothek).
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "mp1", "mp2", "mp3", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "aifc", "caf", "m4a",
+    "m4b", "mp4", "mka", "mkv", "webm",
+];
+
+/// Hat `path` eine Audio-Endung ([`AUDIO_EXTENSIONS`], Groß-/Kleinschreibung egal)?
+pub fn is_audio(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}

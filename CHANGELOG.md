@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.5.0 – in Arbeit
+
+### Neu
+
+- **Bibliothek (W1):** Musikordner in den Einstellungen (Seite „Bibliothek“); Einlesen im
+  Hintergrund mit Fortschritt und Abbrechen, danach nur Neues und Geändertes; Überwachung
+  der Ordner. Wiedergaben (ab der Hälfte bzw. 4 Minuten), zuletzt gespielt, hinzugefügt am,
+  Bewertungen 0–5 (übersteht Umbenennen; auf Wunsch auch in die Dateien). Anzeige im Skin
+  folgt mit W2/W3; MPRIS meldet die Bewertung.
+
 ## 0.4.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Funktionen für den täglichen Gebrauch – Desktop, Dateiinfo, die übrigen
