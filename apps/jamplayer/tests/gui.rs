@@ -377,6 +377,11 @@ fn click_changes_frame_and_runs_action() {
 
 /// Kleine stille WAV-Datei (PCM 16 bit, Stereo) für Wiedergabe/Pause im Smoke-Test.
 fn silent_wav(path: &std::path::Path, secs: u32) {
+    tone_wav(path, secs, 0.0, 0.0);
+}
+
+/// Stereo-WAV mit Sinus `freq` Hz der Amplitude `amp` (U4).
+fn tone_wav(path: &std::path::Path, secs: u32, freq: f64, amp: f64) {
     let rate = 44_100u32;
     let data_len = rate * 4 * secs;
     let mut v = Vec::new();
@@ -392,8 +397,123 @@ fn silent_wav(path: &std::path::Path, secs: u32) {
     v.extend_from_slice(&16u16.to_le_bytes());
     v.extend_from_slice(b"data");
     v.extend_from_slice(&data_len.to_le_bytes());
-    v.resize(v.len() + data_len as usize, 0);
+    for k in 0..rate * secs {
+        let t = f64::from(k) / f64::from(rate);
+        let s = (amp * (std::f64::consts::TAU * freq * t).sin() * 32767.0) as i16;
+        v.extend_from_slice(&s.to_le_bytes());
+        v.extend_from_slice(&s.to_le_bytes());
+    }
     std::fs::write(path, v).unwrap();
+}
+
+/// U4: Spektrumanzeige des eigenen Test-Skins im Betrieb (stummer Ausgabeweg ohne
+/// Audiogerät). Beim Abspielen eines 1-kHz-Tons steht Säule 1 in der Säulenfarbe, Säule 3
+/// bleibt leer; „Stopp“ leert sofort (nur Hintergrund), erneutes Abspielen füllt wieder.
+/// Ohne Soundkarte keine `ALSA lib`-Zeilen auf stderr (BUG-015).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn spectrum_shows_test_tone() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("spectrum: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-vis-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let a = dir.join("ton.wav");
+    tone_wav(&a, 30, 1000.0, 0.5);
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--session")
+        .arg(dir.join("sitzung.json"))
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&a)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let (wx, wy) = origin(&conn, win, root);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+    };
+    // Säule 1 (x 7…10), unterste Zeile der Anzeige
+    let (sx, sy, _, sh) = testskin::SPECTRUM;
+    let (px, py) = ((sx + 6) as i16, (sy + sh - 1) as i16);
+    let bgr = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let gray = bgr(testskin::px(128, 128, 128));
+    let bar = bgr(testskin::SPECTRUM_COLOR);
+    let wait_for = |want: [u8; 3], what: &str| {
+        let t = Instant::now();
+        while win_pixel(&conn, win, px, py) != want {
+            assert!(
+                t.elapsed() < Duration::from_secs(5),
+                "{what}: {:?}\n{}",
+                win_pixel(&conn, win, px, py),
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    };
+    // Eingaben auf der Befehlszeile spielen sofort
+    wait_for(bar, "Säule beim Ton");
+    // Säule 3 (3,3…7,4 kHz) ist beim Dauerton leer; der Einsatz des Tons (Knack, breites
+    // Spektrum) kann dort kurz eine Spitzenmarke setzen, die dann fällt (U5b: Test war unter
+    // Last unzuverlässig)
+    let t = Instant::now();
+    while win_pixel(&conn, win, (sx + 16) as i16, py) != gray {
+        assert!(
+            t.elapsed() < Duration::from_secs(3),
+            "Säule 3 nicht leer: {:?}",
+            win_pixel(&conn, win, (sx + 16) as i16, py)
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    wait_for(bar, "Säule 1 beim Dauerton");
+    click(40, 41);
+    wait_for(gray, "Stopp leert");
+    click(40, 20);
+    wait_for(bar, "Abspielen nach Stopp");
+    click(40, 41);
+    wait_for(gray, "Stopp leert");
+    click(70, 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    eprintln!("spectrum: stderr:\n{err}");
+    assert!(status.success(), "Exit-Code {status:?}:\n{err}");
+    assert!(!err.contains("ALSA lib"), "BUG-015: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T6: Skripte im Betrieb. Jeder Skin (Pfade in `JAM_SMOKE_SKINS`, durch `:` getrennt; ohne
@@ -602,5 +722,962 @@ fn smoke_play_pause_stop_next() {
         compact.contains("\"current\":{\"playlist\":0,\"entry\":1}"),
         "zweiter Titel nicht aktuell: {json}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pixel des Fensters bei (x, y) als [B, G, R] (Bildschirmfoto).
+fn win_pixel(conn: &RustConnection, win: Window, x: i16, y: i16) -> [u8; 3] {
+    let img = conn
+        .get_image(ImageFormat::Z_PIXMAP, win, x, y, 1, 1, !0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    [img.data[0], img.data[1], img.data[2]]
+}
+
+/// Tastencode zu einem Keysym (XTEST).
+fn keycode(conn: &RustConnection, keysym: u32) -> u8 {
+    let setup = conn.setup();
+    let (min, max) = (setup.min_keycode, setup.max_keycode);
+    let map = conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let per = map.keysyms_per_keycode as usize;
+    let k = map
+        .keysyms
+        .chunks(per)
+        .position(|c| c.contains(&keysym))
+        .expect("Taste in der Belegung");
+    min + k as u8
+}
+
+/// Taste per XTEST drücken (`down` = true) bzw. loslassen.
+fn fake_key(conn: &RustConnection, root: Window, keysym: u32, down: bool) {
+    let ty = if down {
+        xproto::KEY_PRESS_EVENT
+    } else {
+        xproto::KEY_RELEASE_EVENT
+    };
+    conn.xtest_fake_input(ty, keycode(conn, keysym), 0, root, 0, 0, 0)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+const XK_SHIFT_L: u32 = 0xffe1;
+const XK_CONTROL_L: u32 = 0xffe3;
+const XK_DELETE: u32 = 0xffff;
+const XK_DOWN: u32 = 0xff54;
+const XK_UP: u32 = 0xff52;
+const XK_A: u32 = 0x0061;
+
+/// U2: Bedienung der Playlist im Fenster (eigener Testskin mit Playlist, Kopf 25, Eintrag 32,
+/// ab y 50): Klick, Umschalt+Klick, Entf, Ziehen, ↓, Strg+A per XTEST; Farben per
+/// Bildschirmfoto; die gespeicherte Sitzung enthält die neue Reihenfolge ohne die entfernten
+/// Einträge.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn playlist_clicks_keys_and_session() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Tastatur an das Fenster
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    let x = 50i16;
+    // Zeilenmitten: Kopf 50…74, Eintrag k (0-basiert) ab 75 + 32 k
+    let item = |k: i16| 75 + 32 * k + 16;
+    let bgr = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let wait_px = |y: i16, want: [u8; 4], what: &str| {
+        let t = Instant::now();
+        loop {
+            let got = win_pixel(&conn, win, x + 1, y);
+            if got == bgr(want) {
+                return;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "{what}: Pixel {got:?}, erwartet {:?}\n{}",
+                bgr(want),
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let click = |y: i16| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    // nach dem Start: Eintrag 1 läuft, ausgewählt
+    wait_px(item(0), testskin::PL_PLAYING_SELECTED, "Start");
+    // Klick auf Eintrag 3
+    click(item(2));
+    wait_px(item(2), testskin::PL_SELECTED, "Klick Eintrag 3");
+    wait_px(
+        item(0),
+        testskin::PL_PLAYING,
+        "Eintrag 1 nicht mehr ausgewählt",
+    );
+    // Umschalt+Klick auf Eintrag 5: 3…5
+    fake_key(&conn, root, XK_SHIFT_L, true);
+    click(item(4));
+    fake_key(&conn, root, XK_SHIFT_L, false);
+    wait_px(item(3), testskin::PL_SELECTED, "Umschalt+Klick");
+    wait_px(item(4), testskin::PL_SELECTED, "Umschalt+Klick");
+    // Entf: 3…5 entfernt; Fokus/Auswahl auf dem letzten verbliebenen (Eintrag 2)
+    fake_key(&conn, root, XK_DELETE, true);
+    fake_key(&conn, root, XK_DELETE, false);
+    wait_px(item(2), testskin::PL_BACKGROUND, "Entf");
+    wait_px(item(1), testskin::PL_SELECTED, "nach Entf");
+    // Eintrag 1 auf die untere Hälfte von Eintrag 2 ziehen → 2, 1
+    fake(&conn, root, "move", wx + x, wy + item(0));
+    fake(&conn, root, "down", wx + x, wy + item(0));
+    for dy in [10, 20, 30, 40] {
+        fake(&conn, root, "move", wx + x, wy + item(0) + dy);
+    }
+    fake(&conn, root, "up", wx + x, wy + item(0) + 40);
+    // der gezogene (laufende) Titel steht jetzt an Stelle 2, ausgewählt
+    wait_px(item(1), testskin::PL_PLAYING_SELECTED, "Ziehen");
+    wait_px(
+        item(0),
+        testskin::PL_BACKGROUND,
+        "Ziehen: Stelle 1 nicht ausgewählt",
+    );
+    // ↑ und ↓: Fokus und Auswahl wandern
+    fake_key(&conn, root, XK_UP, true);
+    fake_key(&conn, root, XK_UP, false);
+    wait_px(item(0), testskin::PL_SELECTED, "↑");
+    fake_key(&conn, root, XK_DOWN, true);
+    fake_key(&conn, root, XK_DOWN, false);
+    wait_px(item(1), testskin::PL_PLAYING_SELECTED, "↓");
+    // Strg+A: auch der Kopf
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_A, true);
+    fake_key(&conn, root, XK_A, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait_px(60, testskin::PL_HEADER_SELECTED, "Strg+A");
+    wait_px(item(0), testskin::PL_SELECTED, "Strg+A");
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "jamplayer vorzeitig beendet:\n{}",
+        stderr()
+    );
+    // Beenden über den Knopf; Sitzung gespeichert
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let json = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap()
+        .to_json();
+    let p1 = json.find("lieder/1.wav").expect("1.wav gespeichert");
+    let p2 = json.find("lieder/2.wav").expect("2.wav gespeichert");
+    assert!(p2 < p1, "Reihenfolge 2, 1 gespeichert");
+    for n in 3..=5 {
+        assert!(
+            !json.contains(&format!("lieder/{n}.wav")),
+            "{n}.wav entfernt"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const XK_ESCAPE: u32 = 0xff1b;
+const XK_MINUS: u32 = 0x002d;
+const XK_RIGHT: u32 = 0xff53;
+
+/// Rechte Maustaste per XTEST (`down` = drücken).
+fn fake_right(conn: &RustConnection, root: Window, x: i16, y: i16, down: bool) {
+    let ty = if down {
+        xproto::BUTTON_PRESS_EVENT
+    } else {
+        xproto::BUTTON_RELEASE_EVENT
+    };
+    conn.xtest_fake_input(ty, 3, 0, root, x, y, 0).unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+/// Bildschirmausschnitt (Wurzelfenster) als `0x00RRGGBB`.
+fn root_shot(conn: &RustConnection, root: Window, r: (i16, i16, u16, u16)) -> Vec<u32> {
+    let img = conn
+        .get_image(ImageFormat::Z_PIXMAP, root, r.0, r.1, r.2, r.3, !0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    img.data
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
+        .collect()
+}
+
+/// Erwartetes Kontextmenü der Playlist nach Rechtsklick auf einen Eintrag (Texte wie
+/// `apps/jamplayer/src/menus.rs`), gezeichnet mit dem Aussehen des Testskins.
+fn expected_context_menu() -> Surface {
+    use jam_skin_engine::menu::{render, MenuItem};
+    let skin = migrate_skin(&read_skin(&testskin::acs5_playlist()).unwrap().skin)
+        .unwrap()
+        .skin;
+    let form = Form::load(&skin, "AIMPMainForm").unwrap();
+    assert!(form.has_menu_group());
+    let add = vec![
+        MenuItem::new("add.files", "Dateien …").shortcut("Einfg"),
+        MenuItem::new("add.folder", "Ordner …").shortcut("Strg+Einfg"),
+    ];
+    let sort = [
+        "nach Titel",
+        "nach Interpret",
+        "nach Dateiname",
+        "nach Dauer",
+    ]
+    .into_iter()
+    .chain(["Reihenfolge umkehren", "zufällig"])
+    .map(|t| MenuItem::new("s", t))
+    .collect();
+    let items = vec![
+        MenuItem::new("play", "Abspielen")
+            .shortcut("Eingabe")
+            .bold()
+            .glyph(4),
+        MenuItem::separator(),
+        MenuItem::submenu("add", "Hinzufügen", add).glyph(17),
+        MenuItem::separator(),
+        MenuItem::new("info", "Dateiinfo")
+            .shortcut("F4")
+            .glyph(3)
+            .enabled(false),
+        MenuItem::new("locate", "Dateiordner öffnen")
+            .shortcut("Alt+O")
+            .glyph(5),
+        MenuItem::separator(),
+        MenuItem::new("remove.selected", "Ausgewählte entfernen")
+            .shortcut("Entf")
+            .glyph(15),
+        MenuItem::new("remove.duplicates", "Doppelte entfernen"),
+        MenuItem::new("remove.missing", "Nicht vorhandene entfernen"),
+        MenuItem::separator(),
+        MenuItem::submenu("sort", "Sortieren", sort),
+    ];
+    render(&items, &form.menu_look(), None).unwrap()
+}
+
+/// U3: Menüs unter Xvfb. Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus
+/// (Bildvergleich mit dem selbst gezeichneten Menü des Testskins), Verweilen öffnet das
+/// Untermenü „Hinzufügen“, Escape schließt erst das Untermenü, dann das Menü; „Ausgewählte
+/// entfernen“ wirkt; `MenuBtn` öffnet das Hauptmenü unter dem Knopf, Klick daneben schließt
+/// es; Tastenkürzel (−, Strg+→) ändern Lautstärke und Titel (gespeicherte Sitzung).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn menus_open_choose_and_shortcuts() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    let bgr = |c: [u8; 4]| u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+    let wait_root = |x: i16, y: i16, want: Option<u32>, not: Option<u32>, what: &str| {
+        let t = Instant::now();
+        loop {
+            let got = root_shot(&conn, root, (x, y, 1, 1))[0];
+            if want.is_none_or(|w| w == got) && not.is_none_or(|n| n != got) {
+                return;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "{what}: Pixel bei ({x},{y}) {got:06X}\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let border = bgr(testskin::MENU_BORDER1);
+    // Rechtsklick auf Eintrag 3 (Mitte 155): Menü mit der linken oberen Ecke an der Maus
+    let (mx, my) = (wx + 50, wy + 155);
+    fake(&conn, root, "move", mx, my);
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    wait_root(mx, my, Some(border), None, "Kontextmenü");
+    let want = expected_context_menu();
+    let (w, h) = (want.width() as u16, want.height() as u16);
+    let frame: Vec<u32> = want.to_frame().iter().map(|p| p & 0xFF_FFFF).collect();
+    let t = Instant::now();
+    loop {
+        let shot = root_shot(&conn, root, (mx, my, w, h));
+        let diff = shot.iter().zip(&frame).filter(|(a, b)| a != b).count();
+        if diff == 0 {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Kontextmenü: {diff} von {} Pixeln abweichend\n{}",
+            frame.len(),
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Verweilen über „Hinzufügen“ (Zeile 27…46): Untermenü bei (x + w − 2, y + 27 − 2)
+    fake(&conn, root, "move", mx + 40, my + 36);
+    let (sx, sy) = (mx + w as i16 - 2, my + 25);
+    wait_root(
+        sx + 30,
+        sy + 1,
+        Some(bgr(testskin::MENU_BORDER2)),
+        None,
+        "Untermenü",
+    );
+    wait_root(
+        mx + 30,
+        my + 36,
+        Some(bgr(testskin::MENU_TEXTURE[1])),
+        None,
+        "Elterneintrag markiert",
+    );
+    // Escape: erst das Untermenü, dann das Menü
+    fake_key(&conn, root, XK_ESCAPE, true);
+    fake_key(&conn, root, XK_ESCAPE, false);
+    wait_root(
+        sx + 30,
+        sy + 1,
+        None,
+        Some(bgr(testskin::MENU_BORDER2)),
+        "Untermenü zu",
+    );
+    wait_root(mx, my, Some(border), None, "Menü noch offen");
+    fake_key(&conn, root, XK_ESCAPE, true);
+    fake_key(&conn, root, XK_ESCAPE, false);
+    wait_root(mx, my, None, Some(border), "Menü zu");
+    // erneut öffnen, „Ausgewählte entfernen“ (Eintrag 8: y 97…116); vorher die Maus
+    // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
+    std::thread::sleep(Duration::from_millis(300));
+    fake(&conn, root, "move", mx + 1, my);
+    fake(&conn, root, "move", mx, my);
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    wait_root(mx, my, Some(border), None, "Kontextmenü 2");
+    fake(&conn, root, "move", mx + 40, my + 107);
+    fake(&conn, root, "down", mx + 40, my + 107);
+    fake(&conn, root, "up", mx + 40, my + 107);
+    wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
+    // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
+    fake(&conn, root, "move", wx + 70, wy + 41);
+    fake(&conn, root, "down", wx + 70, wy + 41);
+    fake(&conn, root, "up", wx + 70, wy + 41);
+    wait_root(wx + 60, wy + 48, Some(border), None, "Hauptmenü");
+    // Klick daneben (freie Fläche des Fensters) schließt es
+    fake(&conn, root, "move", wx + 5, wy + 20);
+    fake(&conn, root, "down", wx + 5, wy + 20);
+    fake(&conn, root, "up", wx + 5, wy + 20);
+    wait_root(wx + 60, wy + 48, None, Some(border), "Hauptmenü zu");
+    // Tastenkürzel: zweimal − (Lautstärke 1,0 → 0,96), Strg+→ (nächster Titel)
+    for _ in 0..2 {
+        fake_key(&conn, root, XK_MINUS, true);
+        fake_key(&conn, root, XK_MINUS, false);
+    }
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_RIGHT, true);
+    fake_key(&conn, root, XK_RIGHT, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "jamplayer vorzeitig beendet:\n{}",
+        stderr()
+    );
+    // Beenden über den Knopf; Sitzung prüfen
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!((st.volume - 0.96).abs() < 1e-4, "Lautstärke {}", st.volume);
+    let json = st.to_json();
+    assert!(!json.contains("lieder/3.wav"), "3.wav entfernt: {json}");
+    assert!(json.contains("lieder/4.wav"));
+    let compact: String = json.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(
+        compact.contains("\"current\":{\"playlist\":0,\"entry\":1}"),
+        "zweiter Titel nicht aktuell: {json}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Sichtbares Fenster, dessen Titel mit `prefix` beginnt (rekursiv unter `w`).
+fn find_titled(conn: &RustConnection, w: Window, prefix: &str) -> Option<Window> {
+    let tree = conn.query_tree(w).ok()?.reply().ok()?;
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        if viewable && title(conn, c).starts_with(prefix) {
+            return Some(c);
+        }
+        if let Some(f) = find_titled(conn, c, prefix) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// RGB-Bild eines Fensterausschnitts.
+fn win_shot(conn: &RustConnection, win: Window, r: (i32, i32, i32, i32)) -> Vec<[u8; 3]> {
+    let Some(img) = conn
+        .get_image(
+            ImageFormat::Z_PIXMAP,
+            win,
+            r.0 as i16,
+            r.1 as i16,
+            r.2 as u16,
+            r.3 as u16,
+            !0,
+        )
+        .ok()
+        .and_then(|c| c.reply().ok())
+    else {
+        return Vec::new();
+    };
+    img.data
+        .chunks_exact(4)
+        .map(|c| [c[0], c[1], c[2]])
+        .collect()
+}
+
+/// Ein Lauf von jamplayer mit dem Equalizer-Skin und einer Sitzungsdatei.
+fn start_eq(
+    skin: &std::path::Path,
+    session: &std::path::Path,
+    files: &[std::path::PathBuf],
+    log: &std::path::Path,
+) -> Kill {
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(session)
+        .arg("--skin")
+        .arg(skin)
+        .args(files)
+        .stderr(std::fs::File::create(log).unwrap())
+        .spawn()
+        .unwrap();
+    Kill(child)
+}
+
+/// U5: Knopf öffnet `EqualizerFrame` als eigenes Fenster unter dem Hauptfenster; Ziehen am
+/// Schieber Band 1 ändert die Kurve; beim Beenden werden Werte und offenes Fenster gespeichert,
+/// der Neustart öffnet das Fenster wieder mit derselben Kurve.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn equalizer_window_drag_and_restore() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eq.acs5");
+    std::fs::write(&skin, testskin::acs5_equalizer()).unwrap();
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 30);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let curve = |win: Window| win_shot(&conn, win, testskin::EQ_CURVE);
+    let red = {
+        let c = testskin::EQ_CURVE_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    let wait_until = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let exit = |child: &mut Kill, main: Window| {
+        let (wx, wy) = origin(&conn, main, root);
+        fake(&conn, root, "move", wx + 70, wy + 20);
+        fake(&conn, root, "down", wx + 70, wy + 20);
+        fake(&conn, root, "up", wx + 70, wy + 20);
+        let t = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break s;
+            }
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status:?}\n{}", stderr());
+    };
+
+    // 1. Lauf: Fenster öffnen, Schieber ziehen
+    let mut child = start_eq(&skin, &session, std::slice::from_ref(&wav), &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(
+        find_titled(&conn, root, "Equalizer").is_none(),
+        "anfangs zu"
+    );
+    let (wx, wy) = origin(&conn, main, root);
+    let (bx, by, bw, bh) = testskin::EQ_BUTTON;
+    let (cx, cy) = (
+        (wx as i32 + bx + bw / 2) as i16,
+        (wy as i32 + by + bh / 2) as i16,
+    );
+    fake(&conn, root, "move", cx, cy);
+    fake(&conn, root, "down", cx, cy);
+    fake(&conn, root, "up", cx, cy);
+    let eq = wait_win(&mut child, "Equalizer");
+    let (ex, ey) = origin(&conn, eq, root);
+    assert_eq!(
+        (ex, ey),
+        (wx, wy + testskin::SIZE.1 as i16),
+        "unter dem Hauptfenster"
+    );
+    wait_until("Kurve in Ruhe", &|| curve(eq).contains(&red));
+    let idle = curve(eq);
+    // Schieber Band 1: von der Mitte nach oben ziehen
+    let (sx, sy, sw, sh) = testskin::EQ_BAND1;
+    let x = ex + (sx + sw / 2) as i16;
+    let mid = ey + (sy + sh / 2) as i16;
+    fake(&conn, root, "move", x, mid);
+    fake(&conn, root, "down", x, mid);
+    for dy in [5, 10, 15, 20, 25] {
+        fake(&conn, root, "move", x, mid - dy);
+    }
+    fake(&conn, root, "up", x, mid - 25);
+    wait_until("Kurve ändert sich", &|| curve(eq) != idle);
+    std::thread::sleep(Duration::from_millis(300));
+    let changed = curve(eq);
+    exit(&mut child, main);
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.equalizer_window, "offenes Fenster gespeichert");
+    assert!(st.dsp.eq.enabled);
+    assert!(st.dsp.eq.gains_db[1] > 10.0, "{:?}", st.dsp.eq.gains_db);
+
+    // 2. Lauf: Fenster wieder offen, gleiche Kurve
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    let eq = wait_win(&mut child, "Equalizer");
+    wait_until("Kurve wiederhergestellt", &|| curve(eq) == changed);
+    exit(&mut child, main);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lage und Größe eines Fensters (Bildschirm).
+fn geometry(conn: &RustConnection, win: Window, root: Window) -> (i32, i32, u32, u32) {
+    let (x, y) = origin(conn, win, root);
+    let g = conn.get_geometry(win).unwrap().reply().unwrap();
+    (
+        i32::from(x),
+        i32::from(y),
+        u32::from(g.width),
+        u32::from(g.height),
+    )
+}
+
+/// Ziehen mit der Maus von (x, y) um (dx, dy) in Schritten (Bildschirm).
+fn drag_by(conn: &RustConnection, root: Window, (x, y): (i32, i32), (dx, dy): (i32, i32)) {
+    let p = |x: i32, y: i32| (x as i16, y as i16);
+    let (sx, sy) = p(x, y);
+    fake(conn, root, "move", sx, sy);
+    fake(conn, root, "down", sx, sy);
+    for k in 1..=5 {
+        let (mx, my) = p(x + dx * k / 5, y + dy * k / 5);
+        fake(conn, root, "move", mx, my);
+    }
+    let (ex, ey) = p(x + dx, y + dy);
+    fake(conn, root, "up", ex, ey);
+    std::thread::sleep(Duration::from_millis(200));
+}
+
+/// U6 (`ui-window.md` v0.2): Größe per Ziehen am unteren Rand (Breite fest), Ablösen der
+/// eingebetteten Playlist durch Ziehen, Einrasten unter dem Hauptfenster, gemeinsames
+/// Verschieben, Wiederherstellen nach Neustart.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn window_resize_detach_snap_restore() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-u6-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_window()).unwrap();
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 30);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_geom = |win: Window, what: &str, f: &dyn Fn((i32, i32, u32, u32)) -> bool| {
+        let t = Instant::now();
+        loop {
+            let g = geometry(&conn, win, root);
+            if f(g) {
+                return g;
+            }
+            assert!(t.elapsed() < TIMEOUT, "{what}: {g:?}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let (w0, h0) = testskin::WINDOW_SIZE;
+    let top = testskin::WINDOW_TOP;
+
+    // 1. Lauf
+    let mut child = start_eq(&skin, &session, std::slice::from_ref(&wav), &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    std::thread::sleep(Duration::from_millis(400));
+    let (mx, my, mw, mh) = wait_geom(main, "Anfangsgröße", &|g| (g.2, g.3) == (w0, h0));
+    assert_eq!((mw, mh), (w0, h0));
+    // Größe: 3 px über dem unteren Rand um +20 nach unten ziehen → Höhe +20, Breite gleich
+    drag_by(&conn, root, (mx + 60, my + h0 as i32 - 3), (0, 20));
+    let (mx, my, _, mh) = wait_geom(main, "Höhe +20", &|g| g.3 == h0 + 20 && g.2 == w0);
+    // rechter Rand (Breite fest) verschiebt das Fenster
+    drag_by(&conn, root, (mx + w0 as i32 - 2, my + 20), (10, 0));
+    let (mx, my, _, _) = wait_geom(main, "rechter Rand verschiebt", &|g| g.0 == mx + 10);
+    // Ablösen: Ziehen an der freien Fläche der Playlist um (+150, +30)
+    drag_by(&conn, root, (mx + 30, my + top + 20), (150, 30));
+    let pl = wait_win(&mut child, "Playlist");
+    let (_, _, _, mh2) = wait_geom(main, "Hauptfenster ohne Playlist", &|g| g.3 == top as u32);
+    assert_eq!(mh2, top as u32);
+    let (px, py, pw, ph) = geometry(&conn, pl, root);
+    assert_eq!(
+        (px, py),
+        (mx + 150, my + top + 30),
+        "abgelöst und verschoben"
+    );
+    assert_eq!((pw, ph), (w0, mh - top as u32));
+    // Einrasten: so ziehen, dass die Playlist 5 px unter dem Hauptfenster steht, x 3 daneben
+    let target = (mx + 3, my + top + 5);
+    drag_by(
+        &conn,
+        root,
+        (px + 30, py + 20),
+        (target.0 - px, target.1 - py),
+    );
+    let (px, py, _, _) = wait_geom(pl, "eingerastet", &|g| g.1 == my + top && g.0 == mx + 3);
+    // gemeinsames Verschieben: Hauptfenster an freier Fläche um (+40, +25)
+    drag_by(&conn, root, (mx + 5, my + 40), (40, 25));
+    let (mx2, my2, _, _) = wait_geom(main, "Hauptfenster verschoben", &|g| g.0 == mx + 40);
+    assert_eq!(my2, my + 25);
+    wait_geom(pl, "Playlist geht mit", &|g| {
+        (g.0, g.1) == (px + 40, py + 25)
+    });
+    // Beenden über den Knopf
+    let exit = |child: &mut Kill, x: i32, y: i32| {
+        fake(&conn, root, "move", (x + 70) as i16, (y + 20) as i16);
+        fake(&conn, root, "down", (x + 70) as i16, (y + 20) as i16);
+        fake(&conn, root, "up", (x + 70) as i16, (y + 20) as i16);
+        let t = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break s;
+            }
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status:?}\n{}", stderr());
+    };
+    exit(&mut child, mx2, my2);
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.windows.playlist_detached, "{:?}", st.windows);
+    let pg = st.windows.playlist.unwrap();
+    assert_eq!((pg.x, pg.y), (px + 40, py + 25));
+    let m = st.windows.main.unwrap();
+    assert_eq!((m.x, m.y, m.h), (mx2, my2, top as u32));
+
+    // 2. Lauf: gleiche Lagen, Playlist abgelöst
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JamPlayer");
+    let pl = wait_win(&mut child, "Playlist");
+    wait_geom(main, "Hauptfenster wiederhergestellt", &|g| {
+        (g.0, g.1, g.3) == (mx2, my2, top as u32)
+    });
+    wait_geom(pl, "Playlist wiederhergestellt", &|g| {
+        (g.0, g.1, g.2, g.3) == (pg.x, pg.y, pg.w, pg.h)
+    });
+    exit(&mut child, mx2, my2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// U7 (Freigabe 0.3.0): Smoke-Test über die Neuerungen der Testversion 0.3 in einem Lauf mit
+/// dem eigenen Equalizer-Testskin: Spektrum beim Testton, Hauptmenü am Menüknopf öffnen und
+/// per Klick daneben schließen, Equalizer-Fenster über den Knopf öffnen (Kurve sichtbar),
+/// Beenden über den Knopf mit Exit-Code 0, ohne Skriptfehler und Panik; die Sitzung merkt sich
+/// das offene Equalizer-Fenster.
+#[test]
+#[ignore = "braucht einen X-Server (make smoke / make test-gui starten Xvfb)"]
+fn smoke_menu_equalizer_spectrum() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("smoke: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-smoke3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eq.acs5");
+    std::fs::write(&skin, testskin::acs5_equalizer()).unwrap();
+    let tone = dir.join("ton.wav");
+    tone_wav(&tone, 30, 1000.0, 0.5);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut child = start_eq(&skin, &session, std::slice::from_ref(&tone), &log);
+    let start = Instant::now();
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_until = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let main = wait_win(&mut child, "JamPlayer");
+    std::thread::sleep(Duration::from_millis(400));
+    let (wx, wy) = origin(&conn, main, root);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+    };
+    // Spektrum: Säule 1 beim 1-kHz-Ton
+    let (sx, sy, _, sh) = testskin::SPECTRUM;
+    let bar = {
+        let c = testskin::SPECTRUM_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    let spectrum_bar = || win_pixel(&conn, main, (sx + 6) as i16, (sy + sh - 1) as i16) == bar;
+    wait_until("Spektrum beim Testton", &spectrum_bar);
+    // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
+    let bgr = |c: [u8; 4]| u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+    let border = bgr(testskin::MENU_BORDER1);
+    let menu_at = || root_shot(&conn, root, (wx + 60, wy + 48, 1, 1))[0];
+    click(70, 41);
+    wait_until("Hauptmenü offen", &|| menu_at() == border);
+    click(5, 20);
+    wait_until("Hauptmenü zu", &|| menu_at() != border);
+    // Equalizer-Fenster über den Knopf (vorher die Maus neu bewegen, wie im Menütest)
+    std::thread::sleep(Duration::from_millis(300));
+    fake(&conn, root, "move", wx + 1, wy + 20);
+    let (bx, by, bw, bh) = testskin::EQ_BUTTON;
+    click((bx + bw / 2) as i16, (by + bh / 2) as i16);
+    let eq = wait_win(&mut child, "Equalizer");
+    let red = {
+        let c = testskin::EQ_CURVE_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    wait_until("Equalizer-Kurve", &|| {
+        win_shot(&conn, eq, testskin::EQ_CURVE).contains(&red)
+    });
+    wait_until("Spektrum nach dem Equalizer", &spectrum_bar);
+    // Beenden
+    click(70, 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "Exit-Code {status:?}:\n{err}");
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.equalizer_window, "offenes Equalizer-Fenster gespeichert");
+    eprintln!("smoke: Menü, Equalizer, Spektrum, Beenden ok");
     let _ = std::fs::remove_dir_all(&dir);
 }

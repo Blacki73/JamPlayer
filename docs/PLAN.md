@@ -48,6 +48,7 @@ Die Engine muss außerdem **unkompilierte** Skripte und Ausdrücke (ACS3/ACS4) u
 
 ```
 apps/jamplayer ─┬─ jam-skin-engine ── jam-skin-format
+                ├─ jam-desktop (MPRIS, eine Instanz; zbus)
                 ├─ jam-render (Fenster, 2D, Eingabe)
                 ├─ jam-audio ── jam-dsp
                 ├─ jam-session ── jam-audio, jam-playlist (Wiedergabesitzung)
@@ -78,9 +79,9 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | MIDI | Rust-Synthesizer mit SoundFont (z. B. `rustysynth`) | |
 | Resampling | `rubato` 5 (MIT/Apache) | im Einsatz: synchroner FFT-Resampler, Latenz ausgeglichen, exakte Ausgabelänge |
 | Ringpuffer | `rtrb` (MIT/Apache) | lock-frei, Echtzeit-tauglich |
-| FFT (Visualisierung, Waveform) | `rustfft` | |
+| FFT (Visualisierung, Waveform) | `rustfft` (geplant) | seit 0.3-U4 eigene kleine Radix-2-FFT (2048 Punkte, `jam-skin-engine/src/visual.rs`, ohne Abhängigkeit); `rustfft` erst, falls Vollbild-Visualisierungen mehr brauchen |
 | Tags | `lofty` (geplant) | seit Testversion T2: Standard-Tags über symphonia (`jam-audio`), RIFF-INFO in WAV mit eigenem kleinem Leser in `jam-tags` (`riff.rs`, ohne Abhängigkeiten), weil symphonia `LIST INFO` hinter den Audiodaten nicht liest |
-| Ausgabe | `cpal` 0.18 (Apache-2.0), Host ALSA → **C-Bibliothek libasound** (keine brauchbare Rust-Alternative). cpal hat optionale Hosts `pipewire`/`pulseaudio`, die werden in Phase 2 geprüft | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. |
+| Ausgabe | `cpal` 0.18 (Apache-2.0), Host ALSA → **C-Bibliothek libasound** (keine brauchbare Rust-Alternative). cpal hat optionale Hosts `pipewire`/`pulseaudio`, die werden in Phase 2 geprüft | **Hinweis:** `cpal` und die `alsa`-Crate binden die C-Bibliothek libasound. „Reines Rust“ heißt hier: unser Code ist Rust, Systemschnittstellen laufen über FFI. Optional später ein reiner ALSA-ioctl-Pfad. Seit 0.3-U4 direkte Abhängigkeit `alsa` 0.11 (MIT/Apache-2.0, ohnehin über cpal im Baum) in `jam-audio`: thread-lokaler Fehler-Handler (`Output::local_error_handler`, sicheres API), damit libasound ohne Soundkarte nicht selbst auf stderr schreibt (BUG-015) |
 | Fenster/Eingabe | `winit` 0.30 (Apache-2.0) + `softbuffer` 0.4 (MIT OR Apache-2.0), ohne Standard-Features: `x11`, `wayland`, `wayland-dlopen`, `rwh_06` bzw. `x11`, `x11-dlopen`, `wayland`, `wayland-dlopen` | im Einsatz seit Testversion T1 (`jam-render`, Feature `window`). **C-Bibliotheken zur Laufzeit per dlopen:** libX11, libX11-xcb, libXcursor, libXrandr, libXi, libxkbcommon(-x11), libwayland-client. Begründung: Fensterverwaltung und Tastaturbelegung gibt es unter Linux nur über diese Systembibliotheken; eine Rust-Alternative für das gesamte X11-/Wayland-Client-Protokoll mit Tastaturbelegung existiert nicht. Zum Bauen sind keine -dev-Pakete nötig; im .deb seit 0.2.0 (Skin-Oberfläche als Standard) die X11-Bibliotheken als `Depends`, libwayland-client als `Recommends`; dazu die Schriften `fonts-liberation`, `fonts-wine`, `fonts-dejavu-core` als `Depends` (`skin-text.md` §3), im AppImage mitgeliefert (`JAMPLAYER_FONT_DIR`). Durchsichtigkeit: X11 mit ARGB-Visual (vormultipliziert); Wayland seit 0.2.0-fix3 mit `Argb8888` über eine angepasste Kopie von softbuffer 0.4.8 unter `vendor/softbuffer` (`[patch.crates-io]`, eine Zeile geändert: Pufferformat; MIT OR Apache-2.0; BUG-013, Rückfrage 147). `x11rb` 0.13 (MIT OR Apache-2.0, reines Rust, keine C-Bibliothek): seit T3 in `jam-render` (Feature `window`) für die Zeigerlage in Bildschirmkoordinaten beim Verschieben des Fensters unter X11 (`QueryPointer`; winit bietet sie nicht), außerdem Dev-Abhängigkeit für `make test-gui` (Bildschirmfoto, Klicks per XTEST) |
 | 2D | `tiny-skia` + eigene Blend-, Masken- und Blur-Routinen | |
 | Text | `ttf-parser` 0.25 (MIT OR Apache-2.0, ohne Standard-Features außer `std`) + `ab_glyph_rasterizer` 0.1 (Apache-2.0) | im Einsatz in `jam-skin-engine` (Phase 5 Schritt 3, `skin-text.md`): Tabellen (`name`, `OS/2`, `head`, `gasp`) und Konturen lesen, Abdeckung rastern; reines Rust, keine weiteren Abhängigkeiten. Eingebettete Bitmaps (`EBLC`/`EBDT`, `skin-text.md` §6 v0.5) mit eigenem kleinem Leser (`sbit.rs`), weil `ttf-parser` keinen Strike-Vorschub liefert und nur den nächstliegenden Strike wählt. Gehintete Vorschübe für das Textmaß (`skin-text.md` §5.1 v0.8): `skrifa` 0.44 (MIT OR Apache-2.0, ohne Standard-Features außer `std`; zieht `read-fonts`, `font-types`, `bytemuck`(+`_derive`), `once_cell` nach, alle MIT/Apache/Zlib) als reiner Rust-Hinter (`hint.rs`, Engine-Wahl wie FreeType: TrueType-Interpreter, bei Schriften ohne Instruktionen Autohinter); eigener Interpreter wäre unverhältnismäßig, `ttf-parser` hintet nicht. Schriftsuche ohne fontconfig (Schriftverzeichnisse selbst durchsucht). Mehrzeiliger Satz/Bidi später ggf. `cosmic-text`/`swash` |
@@ -88,7 +89,8 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
 | Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |
 | HTTP/Streams | `ureq` oder `reqwest` + `rustls` | |
-| D-Bus (MPRIS, globale Hotkeys) | `zbus` | |
+| D-Bus (MPRIS, globale Hotkeys) | `zbus` 5 (MIT), ohne Standard-Features: `async-io`, `blocking-api` | im Einsatz seit 0.3-U1 in `jam-desktop`: MPRIS 2 (`org.mpris.MediaPlayer2.jamplayer`), Übergabe an die laufende Instanz (`io.github.blacki73.JamPlayer.Open`). Reines Rust, eigener Bus-Thread (async-io, kein tokio); zieht u. a. `zvariant`, `async-io`, `async-executor`, `event-listener`, `serde` nach (MIT bzw. MIT OR Apache-2.0). Medientasten kommen über MPRIS vom Desktop, keine eigene Tastenbehandlung. Seit 0.3-U3 auch Dateiauswahl über das XDG Desktop Portal (`org.freedesktop.portal.FileChooser`); ohne Portal werden, falls vorhanden, die Programme `zenity` bzw. `kdialog` aufgerufen (keine Abhängigkeit; Paket: Recommends `xdg-desktop-portal`, `xdg-utils` für „Dateiordner öffnen“, Suggests `zenity \| kdialog`) |
+| Programmsymbol rastern | `resvg` 0.45 (Apache-2.0 OR MIT), ohne Standard-Features (kein Text, keine Systemschriften, keine Rasterbilder) | nur im Werkzeug `apps/jam-icons` (`make icons`): SVG → PNG 32/64/128/256 unter `packaging/common/icons/hicolor` (eingecheckt, Test prüft Aktualität). Das Programm bettet 32/64/128 ein und setzt `_NET_WM_ICON` über `x11rb`; zur Laufzeit keine neue Abhängigkeit |
 
 ## 4. Phasen
 
@@ -165,8 +167,33 @@ Skins der AIMP2-Generation (ACS3 A) laden, sind aber noch nicht abgeglichen.
 | **T6** | **Skripte im Betrieb:** Ereignisse und Timer laufen live, `Animator` wechselt Bilder. Nur soweit die Testskins es brauchen | `skin-script-runtime.md`: Ereignisse bei Wertänderung und Klick | Testskins ohne Laufzeitfehler im Protokoll |
 | **T7** | **Freigabe Testversion:** Smoke-Test-Skript unter Xvfb, `make dist`, README-Abschnitt „Testen“ mit bekannten Einschränkungen und Liste geprüfter Skins, Version 0.2.0 | – | Projektinhaber testet; Tag `v0.2.0` nur nach seiner Freigabe |
 
+**Stand (2026-12-21):** T0–T7 erledigt, nach dem Test des Projektinhabers BUG-010 bis BUG-014
+behoben (Wayland-Fenstergröße und Durchsichtigkeit, `--skin NAME`, Optionsprüfung, `SliderMasked`).
+Mit seiner Freigabe nach `main` zusammengeführt, Tag `v0.2.0` gesetzt (nicht gepusht).
+
 Reihenfolge: T0 → T1 → T2/T3 (parallel möglich) → T4 → T5 → T6 → T7. Der kritische Pfad ist
 die Spec-Arbeit für T2–T4: Referenzbilder im Wiedergabezustand und mit geladener Playlist.
+
+### Meilenstein Testversion v0.3.0 „Alltag“ (festgelegt 2026-12-21)
+
+**Ziel:** Mit JamPlayer und einem eigenen Skin lässt sich Musik im Alltag hören, ohne auf die
+Terminal-Oberfläche auszuweichen. Schwerpunkt sind die Lücken, die ein Tester der 0.2.0 sofort
+bemerkt: Bedienung der Playlist, Menüs, Tastatur, Einbindung in den Desktop, die sichtbaren
+Spektrum-/Wellenformanzeigen und das Equalizer-Fenster.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **U1** | **Desktop-Einbindung ohne AIMP-Spec:** MPRIS (D-Bus, `org.mpris.MediaPlayer2.Player`: Play/Pause/Stop/Next/Previous/Seek/Volume/Metadata), Medientasten über MPRIS, Fensterbild zur Laufzeit (X11 `_NET_WM_ICON`, Wayland über `app_id` + Desktop-Datei), eine Instanz (zweiter Aufruf übergibt Dateien an die laufende) | – (eigene Festlegungen, Rückfragen) | Integrationstest mit privatem D-Bus (`dbus-run-session`): `playerctl`-Befehle ändern den Zustand; zweiter Aufruf fügt Dateien hinzu |
+| **U2** | **Playlist-Bedienung:** Auswahl mit Umschalt/Strg, Tastatur (Pfeile, Bild auf/ab, Pos1/Ende, Eingabe, Entf), Bildlauf (Rad, Leiste), Gruppen zuklappen, Registerkarten wechseln und schließen, Schnellsuche, Ziehen zum Umsortieren | `skin-list-controls.md` §3.7 ff.: Beobachtung der Bedienung in der Referenzumgebung (xdotool), Farben für Auswahl ohne Fokus, Bildlaufleiste | Klickfolgen unter Xvfb, Bildvergleich nach Auswahl/Zuklappen für Pandemic, Fantasy, WMP8 |
+| **U3** | **Tastatur und Kontextmenüs:** lokale Standard-Tastenkürzel (öffentliche Hilfe, Profil als Daten), Hauptmenü und Playlist-Kontextmenü mit den Grundbefehlen (Dateien/Ordner hinzufügen mit Dateiauswahl über XDG-Portal bzw. eigenem Dialog, Entfernen, Sortieren, Skin wählen, Beenden) | `ui-menus.md` (neu): Aufbau und Aussehen der Menüs nach Beobachtung, gezeichnet über die Skin-Ressourcen (`Skin.Menu*`, sofern vorhanden) | Tastenfolgen unter Xvfb; Bildvergleich geöffnetes Menü für 2 Skins |
+| **U4** | **Visualisierung im Skin:** `SpectrumDisplay`, `WaveformDisplay`, `EqualizerDisplay` aus den Audiodaten (FFT, Abfall, Spitzen) | `skin-visual.md` (neu): Balkenzahl, Abstände, Farben/Texturen, Abfallzeiten aus Zeitreihen der Referenzumgebung mit eigenen Testtönen | Bild bei festem Sinuston und fester Phase gegen Referenz; Zeitverhalten als Kurvenvergleich |
+| **U5** | **Equalizer- und Effektfenster:** Formular `AIMPEqualizerForm` (bzw. das Equalizer-Formular des Skins) mit den DSP-Werten aus Phase 2 verbunden; Öffnen über den Skin-Knopf | `skin-data-providers.md`: Provider des Equalizers; Ruhebild und Bedienung des Formulars | Bildvergleich Ruhebild für 3 Skins; Schieber ändern den Frequenzgang (Test über die DSP-Kette) |
+| **U6** | **Fenster:** Größe ändern am Rand (Skins mit veränderlicher Größe), Andocken/Abdocken der Playlist, Einrasten an Bildschirmrändern, „immer oben“ | `ui-behaviour.md` §1 ergänzen (Beobachtung) | Ziehfolgen unter Xvfb, Fenstergrößen wie Referenz |
+| **U7** | **Freigabe 0.3.0:** Smoke-Test erweitert, README „Testen“ aktualisiert, `make dist`, Version 0.3.0 | – | Projektinhaber testet; Tag `v0.3.0` nur nach seiner Freigabe |
+
+Reihenfolge: U1 sofort (keine Spec nötig), parallel Spec-Arbeit für U2 und U3; danach U2 → U3 →
+U4/U5 → U6 → U7. Branch des Meilensteins: `testversion-0.3` (ab `main`), Schritte als
+`t03-uN`.
 
 ## 5. Risiken
 

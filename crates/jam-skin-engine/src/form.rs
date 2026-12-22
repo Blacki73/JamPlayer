@@ -22,11 +22,14 @@ use crate::EngineError;
 mod displays;
 mod input;
 mod lists;
+mod menu_skin;
 mod runtime;
 mod script_config;
 mod script_host;
 mod tabs;
+mod visual;
 
+pub use lists::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use lists::{
     playlist_groups, playlist_text_offset, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi,
     FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
@@ -38,8 +41,10 @@ pub use displays::{
     digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
 };
 pub use input::{HitTarget, MouseLook, PointerResponse};
+pub use menu_skin::{MenuRequest, PopupMenu};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
+pub use visual::{equalizer_curve, preamp_line, SpectrumFrame, VisualInput};
 
 /// Art eines Objekts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -299,8 +304,14 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Fenster hat den Tastaturfokus (Listen: `…Inactive`-Farben ohne Fokus; U2).
+    list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
     runtime: runtime::Runtime,
+    /// Gruppe `menu` des Schemas (`ui-menus.md` §1); `None` = keine (U3).
+    menu_props: Option<Vec<Element>>,
+    /// Spektrumanzeigen (U4).
+    visual: visual::VisualState,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -452,7 +463,10 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            list_active: true,
             runtime: Default::default(),
+            menu_props: schema.as_ref().and_then(menu_skin::menu_group),
+            visual: Default::default(),
         };
         let layout = doc
             .roots
@@ -908,6 +922,34 @@ impl Form {
         self.undocked.iter().map(|d| d.form.name()).collect()
     }
 
+    /// Abgedocktes Formular `form` (eigenes Fenster, U6).
+    pub fn undocked_form(&self, form: &str) -> Option<&Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.undocked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(form))
+            .map(|d| &*d.form)
+    }
+
+    /// Wie [`Form::undocked_form`], veränderbar.
+    pub fn undocked_form_mut(&mut self, form: &str) -> Option<&mut Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.undocked
+            .iter_mut()
+            .find(|d| stem(&d.form.name) == stem(form))
+            .map(|d| &mut *d.form)
+    }
+
+    /// Rechteck des Dock-Bereichs, in dem das Formular `form` eingebettet ist (letztes Layout,
+    /// U6).
+    pub fn docked_form_rect(&self, form: &str) -> Option<Rect> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(form))
+            .map(|d| self.nodes[d.node].rect)
+    }
+
     /// Bindings und Layout neu berechnen (nach Änderungen durch Skripte oder Ereignisse), mit
     /// dem Wurzel-Rechteck des letzten Layouts; ohne Layout nur die Bindings.
     fn relayout(&mut self) {
@@ -1270,6 +1312,9 @@ impl Form {
                 "SkinButtonDown",
                 "TextureSplitter",
                 "SkinThumb",
+                // `SpectrumDisplay` (`skin-visual.md` §1)
+                "PeakColumns",
+                "PeakLimits",
             ] {
                 if let Some(t) = self.texture_prop(i, p) {
                     names.push(t.image);
@@ -1282,6 +1327,8 @@ impl Form {
             // Texturen der verknüpften Listen (`skin-list-controls.md` §3)
             names.extend(self.list_textures(i).into_iter().map(|t| t.image));
         }
+        // Gruppe `menu` (U3)
+        names.extend(self.menu_textures());
         let ids: Vec<String> = self.resources.ids().map(str::to_owned).collect();
         for id in ids {
             let t = TextureRef {
@@ -1419,6 +1466,13 @@ impl Form {
     /// Erstes Objekt mit diesem Namen.
     pub fn find(&self, name: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.name.as_deref() == Some(name))
+    }
+
+    /// Ist das Formular `name` in einen Dock-Bereich eingebettet (auch verschachtelt)?
+    pub fn embeds_form(&self, name: &str) -> bool {
+        self.docked
+            .iter()
+            .any(|d| d.form.name.eq_ignore_ascii_case(name) || d.form.embeds_form(name))
     }
 
     /// Hinweise beim Laden (z. B. nicht gefundene Bilder).
@@ -2216,12 +2270,13 @@ impl Form {
         // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)
         // `Color` (Alpha > 0) zuerst, die Textur darüber (SearchEdit: `skin-list-controls.md`
         // v0.2 §2.1)
-        if let Some(c) = self.color_of(i) {
+        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
+        // `SpectrumDisplay.Color` ist die Säulenfarbe (`skin-visual.md` §1), keine Fläche
+        if let Some(c) = self.color_of(i).filter(|_| !is("SpectrumDisplay")) {
             if c >> 24 != 0 {
                 s.fill_rect(n.rect, Pargb::from_argb(c), clip);
             }
         }
-        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
         if let Some(fw) = self.rating_frame_width(i) {
             self.render_rating(i, fw, s, clip);
         } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
@@ -2260,6 +2315,13 @@ impl Form {
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
             self.render_scrollbar(i, s, clip);
+        }
+        // Visualisierung (`skin-visual.md`, U4); `WaveformDisplay` und `VisualDisplay` zeigen
+        // nur `Skin` (noch keine Spec)
+        if is("SpectrumDisplay") {
+            self.render_spectrum(i, s, clip);
+        } else if is("EqualizerDisplay") {
+            self.render_equalizer(i, s, clip);
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("TabControl") {
             self.render_tabs(i, s, clip);
@@ -2375,10 +2437,37 @@ impl Form {
             .and_then(props::parse_int)
             .filter(|&v| v > 1);
         let thumb = self.slider_thumb_image(i);
-        // 1. Bahn
-        draw_skin_image(s, &img, 0, r, clip);
         // Schieberlage
         let thumb_rect = self.slider_thumb_rect(i);
+        // Balance (v0.22): keine Bahn; links der Mitte Ausschnitt aus Einzelbild 0, rechts aus
+        // Einzelbild 1, jeweils von der Mitte bis zur Schiebermitte; dann der Schieber
+        if !vertical && self.slider_from_middle(i) {
+            let end = match &thumb_rect {
+                Some(t) => t.x + t.w / 2,
+                None => r.x + (p * f64::from(r.w)).floor() as i32,
+            };
+            if (p - 0.5).abs() >= 1e-9 {
+                // ungerade Breite: die mittlere Spalte gehört zu beiden Seiten (121 → links bis
+                // x 60, rechts ab x 60; Rückfrage 180)
+                let (area, frame) = if p < 0.5 {
+                    let mid = r.x + (r.w + 1) / 2;
+                    (Rect::new(end, r.y, mid - end, r.h), 0)
+                } else {
+                    let mid = r.x + r.w / 2;
+                    (Rect::new(mid, r.y, end - mid, r.h), frames.min(2) - 1)
+                };
+                let c = area.intersect(clip);
+                if c.w > 0 && c.h > 0 {
+                    draw_skin_image(s, &img, frame, r, &c);
+                }
+            }
+            if let (Some(im), Some(t)) = (&thumb, thumb_rect) {
+                draw_skin_image(s, im, 0, t, clip);
+            }
+            return;
+        }
+        // 1. Bahn
+        draw_skin_image(s, &img, 0, r, clip);
         // 2. Fortschritt (Einzelbild 1), nur mit mindestens 2 Einzelbildern
         if frames >= 2 {
             let area = if vertical {
@@ -2404,6 +2493,16 @@ impl Form {
         if let (Some(im), Some(t)) = (&thumb, thumb_rect) {
             draw_skin_image(s, im, 0, t, clip);
         }
+    }
+
+    /// Fortschritt von der Mitte (`skin-layout.md` v0.21/v0.22 §7.16): Regler an `prvBalance`
+    /// (symmetrischer Bereich), unabhängig vom Füllmodus [UNBESTÄTIGT, Vorschlag der Spec].
+    /// Waagerecht ohne Bahn: links der Mitte aus Einzelbild 0, rechts aus Einzelbild 1 (v0.22).
+    fn slider_from_middle(&self, i: usize) -> bool {
+        self.nodes[i].bindings.iter().any(|b| {
+            b.target_pin.eq_ignore_ascii_case("Action")
+                && b.source.trim().eq_ignore_ascii_case("prvBalance")
+        })
     }
 
     /// Senkrechter `Slider`: `Orientation` = oVertical bzw. ohne Angabe W < H
@@ -2931,27 +3030,106 @@ impl Form {
         if horizontal {
             return;
         }
-        let list = n.bindings.iter().find_map(|b| {
-            (b.target_pin.eq_ignore_ascii_case("Action")
-                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
-            .then(|| self.local_index(b.source.trim()))
-            .flatten()
-            .filter(|&k| self.is_playlist(k))
-        });
-        let Some(list) = list else {
-            return;
-        };
         let Some(tex) = self.texture_prop(i, "SkinThumb") else {
             return;
         };
         let Some(img) = self.image_named(&tex.image) else {
             return;
         };
-        let min = img.frame_rect(0).map_or(0, |f| f.height as i32);
-        if let Some((pos, len)) = self.playlist_thumb(list, track.1 - track.0, min) {
-            draw_skin_image(s, img, 0, Rect::new(r.x, track.0 + pos, r.w, len), clip);
+        if let Some((y, len)) = self.scrollbar_geometry(i).and_then(|g| g.thumb) {
+            draw_skin_image(s, img, 0, Rect::new(r.x, y, r.w, len), clip);
         }
+        let _ = track;
     }
+
+    /// Playlist, deren Lage die senkrechte `ScrollBar` `i` zeigt (Bindung
+    /// `Playlist.Viewport` → `Action`).
+    pub(in crate::form) fn scrollbar_list(&self, i: usize) -> Option<usize> {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control || !n.class.eq_ignore_ascii_case("ScrollBar") {
+            return None;
+        }
+        if props::value(&n.properties, "Orientation")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("oHorizontal"))
+        {
+            return None;
+        }
+        n.bindings.iter().find_map(|b| {
+            (b.target_pin.eq_ignore_ascii_case("Action")
+                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
+            .then(|| self.local_index(b.source.trim()))
+            .flatten()
+            .filter(|&k| self.is_playlist(k))
+        })
+    }
+
+    /// Lage einer senkrechten Playlist-Bildlaufleiste (§7.13): Bahn zwischen den Knöpfen
+    /// (absolut) und Schieber (Anfang absolut, Länge), falls es etwas zu blättern gibt.
+    pub(in crate::form) fn scrollbar_geometry(&self, i: usize) -> Option<ScrollGeometry> {
+        let list = self.scrollbar_list(i)?;
+        let r = self.nodes[i].rect;
+        let frame_h = |p: &str| {
+            self.texture_prop(i, p)
+                .and_then(|t| self.image_named(&t.image))
+                .and_then(|img| img.frame_rect(0))
+                .map_or(0, |f| f.height as i32)
+        };
+        let track = (
+            r.y + frame_h("SkinButtonUp"),
+            r.bottom() - frame_h("SkinButtonDown"),
+        );
+        let min = frame_h("SkinThumb");
+        let thumb = self
+            .playlist_thumb(list, track.1 - track.0, min)
+            .map(|(pos, len)| (track.0 + pos, len));
+        Some(ScrollGeometry { list, track, thumb })
+    }
+
+    /// Druck auf eine Playlist-Bildlaufleiste (Vorschlag nach `Slider`-Regeln, Rückfrage
+    /// 158): Pfeilknöpfe eine Zeile; Bahn und Schieber: Schiebermitte unter die Maus, danach
+    /// Ziehen. `None` = keine solche Leiste; sonst (neu zeichnen, Ziehen beginnt).
+    pub(in crate::form) fn scrollbar_press(&mut self, i: usize, y: i32) -> Option<(bool, bool)> {
+        let g = self.scrollbar_geometry(i)?;
+        if y < g.track.0 {
+            return Some((self.playlist_scroll(g.list, 1.0), false));
+        }
+        if y >= g.track.1 {
+            return Some((self.playlist_scroll(g.list, -1.0), false));
+        }
+        Some((self.scrollbar_drag(i, y), g.thumb.is_some()))
+    }
+
+    /// Ziehen des Schiebers: Schiebermitte folgt der Maus (`ui-behaviour.md` §2.3), Bildlauf
+    /// anteilig.
+    pub(in crate::form) fn scrollbar_drag(&mut self, i: usize, y: i32) -> bool {
+        let Some(g) = self.scrollbar_geometry(i) else {
+            return false;
+        };
+        let Some((_, len)) = g.thumb else {
+            return false;
+        };
+        let free = g.track.1 - g.track.0 - len;
+        let (_, content) = self.playlist_rows(g.list);
+        let max = (content - self.nodes[g.list].rect.h).max(0);
+        if free <= 0 || max == 0 {
+            return false;
+        }
+        let pos = (y - g.track.0 - len / 2).clamp(0, free);
+        let scroll =
+            ((i64::from(pos) * i64::from(max) + i64::from(free) / 2) / i64::from(free)) as i32;
+        self.playlist_scroll_to(g.list, scroll)
+    }
+}
+
+/// Lage einer Playlist-Bildlaufleiste ([`Form::scrollbar_geometry`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::form) struct ScrollGeometry {
+    /// Knoten der Playlist.
+    pub list: usize,
+    /// Bahn (oben, unten; absolut).
+    pub track: (i32, i32),
+    /// Schieber (oben absolut, Länge).
+    pub thumb: Option<(i32, i32)>,
 }
 
 fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {

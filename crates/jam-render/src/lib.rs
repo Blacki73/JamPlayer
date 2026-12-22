@@ -12,7 +12,10 @@
 #![warn(missing_docs)]
 
 mod compare;
+pub mod dock;
 mod draw;
+#[cfg(feature = "window")]
+pub mod icon;
 mod png_io;
 mod tint;
 #[cfg(feature = "window")]

@@ -1,0 +1,537 @@
+//! Menüs von JamPlayer (U3, `docs/spec/ui-menus.md` v0.1): Inhalt und Befehle sind eine
+//! Festlegung von JamPlayer (Rückfrage 164), Aussehen und Bedienung kommen aus der Skin-Engine
+//! ([`jam_skin_engine::menu`]).
+//!
+//! - **Kontextmenü der Playlist** (Rechtsklick): Abspielen (fett) · Hinzufügen ▸ (Dateien,
+//!   Ordner) · Dateiinfo (noch nicht verfügbar) · Dateiordner öffnen · Ausgewählte entfernen ·
+//!   Doppelte entfernen · Nicht vorhandene entfernen · Sortieren ▸.
+//! - **Hauptmenü** (Knopf mit `PopupMenu = pmMainMenu`): Über · Dateien öffnen · Ordner öffnen
+//!   · Skins ▸ · Immer im Vordergrund · Beenden.
+//! - **Playlist-Liste** (`pmPlaylistList`): je Playlist ein Eintrag, Radio-Punkt an der
+//!   angezeigten.
+//! - `pmAdd` und `pmSorting` zeigen die Untermenüs „Hinzufügen“ bzw. „Sortieren“ allein.
+//! - Equalizer (U5): „Equalizer“ (Haken = Fenster offen) im Hauptmenü; `pmEqualizer` und
+//!   `pmEQPresets` zeigen Ein/Aus, die Voreinstellungen und „Zurücksetzen“. Hat der Skin keinen
+//!   solchen Knopf, steht dieses Menü im Hauptmenü unter „Equalizer-Einstellungen ▸“
+//!   (Rückfrage 177).
+//!
+//! Symbole aus `Glyphs` nur für Befehle, die denen in §5 gleichen: Abspielen 4, Hinzufügen 17,
+//! Dateiinfo 3, Dateiordner öffnen 5, Ausgewählte entfernen 15, Skins 39.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::time::Instant;
+
+use jam_desktop::chooser::{self, Choice, ChooseKind};
+use jam_playlist::SortKey;
+use jam_render::window::{PopupEnv, PopupSpec, Reaction};
+use jam_render::Rect;
+use jam_skin_engine::menu::{Mark, MenuItem, MenuOutcome, MenuStack};
+use jam_skin_engine::{ListKey, MenuRequest, PopupMenu};
+
+use super::{open_skin, shown_playlist, FormWindow};
+
+/// Was mit gewählten Dateien geschieht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterChoose {
+    /// an die Playlist anhängen (Hinzufügen)
+    Add,
+    /// anhängen und den ersten neuen Titel abspielen (Öffnen)
+    Open,
+}
+
+/// Laufende Dateiauswahl (eigener Thread).
+pub type ChooserRx = Receiver<(AfterChoose, Choice)>;
+
+/// Text von „Über“.
+pub fn about_text() -> String {
+    format!(
+        "JamPlayer {}\nFreier Audioplayer für Linux mit Skin-Unterstützung.\nLizenz: siehe \
+         Paketbeschreibung.",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+fn add_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::new("add.files", "Dateien …").shortcut("Einfg"),
+        MenuItem::new("add.folder", "Ordner …").shortcut("Strg+Einfg"),
+    ]
+}
+
+fn sort_items(any: bool) -> Vec<MenuItem> {
+    [
+        ("sort.title", "nach Titel"),
+        ("sort.artist", "nach Interpret"),
+        ("sort.filename", "nach Dateiname"),
+        ("sort.duration", "nach Dauer"),
+        ("sort.reverse", "Reihenfolge umkehren"),
+        ("sort.shuffle", "zufällig"),
+    ]
+    .into_iter()
+    .map(|(id, t)| MenuItem::new(id, t).enabled(any))
+    .collect()
+}
+
+impl FormWindow {
+    /// Pfad des Eintrags `k` der angezeigten Playlist.
+    fn entry_path(&self, k: usize) -> Option<PathBuf> {
+        let s = &self.live.as_ref()?.session;
+        let list = s.playlists.get(shown_playlist(s)?)?;
+        Some(
+            list.entries()
+                .get(k)?
+                .location
+                .as_ref()?
+                .as_path()?
+                .to_path_buf(),
+        )
+    }
+
+    fn shown_len(&self) -> usize {
+        self.live
+            .as_ref()
+            .and_then(|l| {
+                let s = &l.session;
+                Some(s.playlists.get(shown_playlist(s)?)?.len())
+            })
+            .unwrap_or(0)
+    }
+
+    /// Kontextmenü der Playlist.
+    pub fn playlist_menu(&self) -> Vec<MenuItem> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let focus = ui.focused_item().filter(|&k| k < self.shown_len());
+        let any = self.shown_len() > 0;
+        let selected = !ui.selected_items().is_empty();
+        vec![
+            MenuItem::new("play", "Abspielen")
+                .shortcut("Eingabe")
+                .bold()
+                .glyph(4)
+                .enabled(focus.is_some()),
+            MenuItem::separator(),
+            MenuItem::submenu("add", "Hinzufügen", add_items()).glyph(17),
+            MenuItem::separator(),
+            MenuItem::new("info", "Dateiinfo")
+                .shortcut("F4")
+                .glyph(3)
+                .enabled(false),
+            MenuItem::new("locate", "Dateiordner öffnen")
+                .shortcut("Alt+O")
+                .glyph(5)
+                .enabled(focus.and_then(|k| self.entry_path(k)).is_some()),
+            MenuItem::separator(),
+            MenuItem::new("remove.selected", "Ausgewählte entfernen")
+                .shortcut("Entf")
+                .glyph(15)
+                .enabled(selected),
+            MenuItem::new("remove.duplicates", "Doppelte entfernen").enabled(any),
+            MenuItem::new("remove.missing", "Nicht vorhandene entfernen").enabled(any),
+            MenuItem::separator(),
+            MenuItem::submenu("sort", "Sortieren", sort_items(any)).enabled(any),
+        ]
+    }
+
+    /// Untermenü „Skins“: Skins im Skin-Ordner, Radio-Punkt am laufenden.
+    fn skins_items(&self) -> Vec<MenuItem> {
+        let current = self.skin_path.as_deref().map(canonical);
+        let skins = self
+            .skins_dir
+            .as_deref()
+            .map(crate::start::skins_in)
+            .unwrap_or_default();
+        if skins.is_empty() {
+            return vec![MenuItem::new("skin.none", "(keine Skins im Skin-Ordner)").enabled(false)];
+        }
+        skins
+            .iter()
+            .map(|p| {
+                let name = p
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let on = current.as_deref() == Some(canonical(p).as_path());
+                MenuItem::new(&format!("skin:{}", p.display()), &name).mark(Mark::Radio, on)
+            })
+            .collect()
+    }
+
+    /// Hauptmenü.
+    pub fn main_menu(&self) -> Vec<MenuItem> {
+        let mut v = vec![
+            MenuItem::new("about", "Über JamPlayer"),
+            MenuItem::separator(),
+            MenuItem::new("open.files", "Dateien öffnen …"),
+            MenuItem::new("open.folder", "Ordner öffnen …"),
+            MenuItem::separator(),
+            MenuItem::submenu("skins", "Skins", self.skins_items()).glyph(39),
+            MenuItem::new("ontop", "Immer im Vordergrund").mark(Mark::Check, self.on_top),
+            MenuItem::separator(),
+        ];
+        v.push(
+            MenuItem::new("eq.window", "Equalizer")
+                .mark(Mark::Check, self.equalizer_open())
+                .enabled(self.has_equalizer_window()),
+        );
+        if !self.skin_has_eq_menu() {
+            v.push(MenuItem::submenu(
+                "eq",
+                "Equalizer-Einstellungen",
+                self.eq_menu(),
+            ));
+        }
+        // Ablösen/Andocken (U6, Rückfrage 183)
+        if self.has_detachable() {
+            v.push(if self.playlist_detached() {
+                MenuItem::new("pl.dock", "Playlist andocken")
+            } else {
+                MenuItem::new("pl.detach", "Playlist abdocken")
+            });
+        }
+        v.push(MenuItem::separator());
+        v.push(MenuItem::new("quit", "Beenden"));
+        v
+    }
+
+    /// Playlist-Liste: je Playlist ein Radio-Eintrag.
+    pub fn playlist_list_menu(&self) -> Vec<MenuItem> {
+        let Some(live) = self.live.as_ref() else {
+            return vec![MenuItem::new("playlist.none", "(keine Playlist)").enabled(false)];
+        };
+        let s = &live.session;
+        let shown = shown_playlist(s);
+        let all = s.playlists.all();
+        if all.is_empty() {
+            return vec![MenuItem::new("playlist.none", "(keine Playlist)").enabled(false)];
+        }
+        all.iter()
+            .enumerate()
+            .map(|(k, p)| {
+                MenuItem::new(&format!("playlist:{k}"), &p.name)
+                    .mark(Mark::Radio, Some(p.id) == shown)
+            })
+            .collect()
+    }
+
+    /// Einträge eines gewünschten Menüs.
+    pub fn menu_items(&self, req: MenuRequest) -> Vec<MenuItem> {
+        match req {
+            MenuRequest::PlaylistContext(..) => self.playlist_menu(),
+            MenuRequest::Button(m, ..) => match m {
+                PopupMenu::Main => self.main_menu(),
+                PopupMenu::PlaylistList => self.playlist_list_menu(),
+                PopupMenu::Add => add_items(),
+                PopupMenu::Sorting => sort_items(self.shown_len() > 0),
+                PopupMenu::Equalizer | PopupMenu::EqPresets => self.eq_menu(),
+            },
+        }
+    }
+
+    /// Öffnet ein gewünschtes Menü (Lage nach §3 in Bildschirmkoordinaten).
+    pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv) {
+        let at = match req {
+            MenuRequest::PlaylistContext(x, y) | MenuRequest::Button(_, x, y) => {
+                (env.origin.0 + x, env.origin.1 + y)
+            }
+        };
+        let (sx, sy, sw, sh) = env.screen;
+        let screen = Rect::new(sx, sy, sw as i32, sh as i32);
+        let items = self.menu_items(req);
+        self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
+    }
+
+    /// Offene Menüs als Fensterliste.
+    pub(super) fn popup_specs(&self) -> Vec<PopupSpec> {
+        let Some(st) = &self.menu else {
+            return Vec::new();
+        };
+        st.levels()
+            .iter()
+            .map(|l| PopupSpec {
+                pos: (l.rect.x, l.rect.y),
+                size: (l.rect.w.max(1) as u32, l.rect.h.max(1) as u32),
+                generation: st.generation(),
+            })
+            .collect()
+    }
+
+    /// Ergebnis eines Ereignisses an die Menüs umsetzen.
+    pub(super) fn menu_outcome(&mut self, o: MenuOutcome) -> Reaction {
+        match o {
+            MenuOutcome::Nothing | MenuOutcome::Redraw => Reaction::default(),
+            MenuOutcome::Closed => {
+                self.menu = None;
+                Reaction::default()
+            }
+            MenuOutcome::Chosen(id) => {
+                self.menu = None;
+                self.run_menu_command(&id)
+            }
+        }
+    }
+
+    /// Takt der Menüs (Untermenü nach Verweilen).
+    pub(super) fn menu_tick(&mut self) {
+        if let Some(st) = self.menu.as_mut() {
+            st.tick(Instant::now());
+        }
+    }
+
+    /// Einen Menübefehl ausführen (auch über Tastenkürzel).
+    pub fn run_menu_command(&mut self, id: &str) -> Reaction {
+        let mut r = Reaction::default();
+        match id {
+            "play" => return self.list_key(ListKey::Enter),
+            "remove.selected" => return self.list_key(ListKey::Delete),
+            "add.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Add),
+            "add.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Add),
+            "open.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Open),
+            "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
+            "locate" => self.locate(),
+            "about" => show_message("Über JamPlayer", &about_text()),
+            "ontop" => {
+                self.on_top = !self.on_top;
+                r.on_top = Some(self.on_top);
+            }
+            "quit" => r.close = true,
+            "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"
+            | "sort.filename" | "sort.duration" | "sort.reverse" | "sort.shuffle" => {
+                r.redraw = self.edit_playlist(id);
+            }
+            _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
+            "pl.detach" => return self.detach_playlist(false),
+            "pl.dock" => return self.dock_playlist(),
+            _ => {
+                if let Some(p) = id.strip_prefix("skin:") {
+                    return self.switch_skin(Path::new(p));
+                }
+                if let Some(k) = id.strip_prefix("playlist:").and_then(|k| k.parse().ok()) {
+                    r.redraw = self.show_playlist(k);
+                }
+            }
+        }
+        r
+    }
+
+    /// Taste an die Playlist (wie Eingabe/Entf).
+    fn list_key(&mut self, k: ListKey) -> Reaction {
+        let resp = self.list_form_mut().key_down(k);
+        let mut r = Reaction {
+            redraw: resp.redraw,
+            ..Reaction::default()
+        };
+        if resp.acted {
+            self.run_commands(&mut r);
+            r.redraw |= self.update();
+        }
+        r
+    }
+
+    /// Playlist `k` (Reihenfolge der Sitzung) anzeigen.
+    fn show_playlist(&mut self, k: usize) -> bool {
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let Some(id) = live.session.playlists.all().get(k).map(|p| p.id) else {
+            return false;
+        };
+        let _ = live.session.playlists.set_active(id);
+        self.update();
+        true
+    }
+
+    /// Doppelte/nicht vorhandene entfernen, sortieren.
+    fn edit_playlist(&mut self, id: &str) -> bool {
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &mut live.session;
+        let Some(pid) = shown_playlist(s) else {
+            return false;
+        };
+        let mut seed = super::seed_now();
+        let Ok(list) = s.playlists.get_mut(pid) else {
+            return false;
+        };
+        // Sortieren nach Titel/Interpret/Dauer: fehlende Angaben aus dem Dateikopf übernehmen
+        // (wie angezeigt)
+        if matches!(id, "sort.title" | "sort.artist" | "sort.duration") {
+            let known: Vec<_> = list
+                .entries()
+                .iter()
+                .map(|e| (e.id, super::entry_track(e, &mut live.tracks)))
+                .collect();
+            for (eid, t) in known {
+                list.update(eid, |e| {
+                    if e.title.is_none() {
+                        e.title = t.title.clone();
+                    }
+                    if e.artist.is_none() {
+                        e.artist = t.artist.clone();
+                    }
+                    if e.duration.is_none() && t.duration_ms > 0 {
+                        e.duration = Some(std::time::Duration::from_millis(t.duration_ms));
+                    }
+                });
+            }
+        }
+        let res = match id {
+            "remove.duplicates" => list.remove_duplicates().map(|_| ()),
+            "remove.missing" => list
+                .remove_where(|e| {
+                    e.location
+                        .as_ref()
+                        .and_then(|l| l.as_path())
+                        .is_some_and(|p| !p.exists())
+                })
+                .map(|_| ()),
+            "sort.title" => list.sort(SortKey::Title, false),
+            "sort.artist" => list.sort(SortKey::Artist, false),
+            "sort.filename" => list.sort(SortKey::FileName, false),
+            "sort.duration" => list.sort(SortKey::Duration, false),
+            "sort.reverse" => list.reverse(),
+            _ => list.shuffle(|| {
+                // xorshift64
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed
+            }),
+        };
+        if let Err(e) = res {
+            eprintln!("Playlist nicht geändert: {e}");
+        }
+        s.refresh();
+        self.update();
+        true
+    }
+
+    /// Ordner des fokussierten Eintrags im Dateimanager öffnen (`xdg-open`).
+    fn locate(&self) {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let Some(path) = ui.focused_item().and_then(|k| self.entry_path(k)) else {
+            return;
+        };
+        let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+        match std::process::Command::new("xdg-open").arg(&dir).spawn() {
+            Ok(mut c) => {
+                std::thread::spawn(move || c.wait());
+            }
+            Err(e) => eprintln!("Ordner {} nicht geöffnet (xdg-open: {e})", dir.display()),
+        }
+    }
+
+    /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
+    fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
+        if self.chooser.is_some() {
+            return;
+        }
+        let title = match (kind, after) {
+            (ChooseKind::Files, AfterChoose::Add) => "Dateien hinzufügen",
+            (ChooseKind::Folder, AfterChoose::Add) => "Ordner hinzufügen",
+            (ChooseKind::Files, AfterChoose::Open) => "Dateien öffnen",
+            (ChooseKind::Folder, AfterChoose::Open) => "Ordner öffnen",
+        };
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((after, chooser::choose(kind, title)));
+        });
+        self.chooser = Some(rx);
+    }
+
+    /// Ergebnis der Dateiauswahl übernehmen; `true`, wenn sich die Playlist geändert hat.
+    pub(super) fn poll_chooser(&mut self) -> bool {
+        let Some(rx) = &self.chooser else {
+            return false;
+        };
+        let (after, choice) = match rx.try_recv() {
+            Ok(v) => v,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(_) => {
+                self.chooser = None;
+                return false;
+            }
+        };
+        self.chooser = None;
+        self.chosen(after, choice)
+    }
+
+    /// Gewählte Dateien übernehmen.
+    pub fn chosen(&mut self, after: AfterChoose, choice: Choice) -> bool {
+        match choice {
+            Choice::Chosen(paths) if !paths.is_empty() => match after {
+                AfterChoose::Add => self.add_paths(&paths) > 0,
+                AfterChoose::Open => self.open_paths(&paths),
+            },
+            Choice::Unavailable(msg) => {
+                eprintln!("{msg}");
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Skin zur Laufzeit wechseln: neues Formular, Fenstergröße und Titel neu; die Sitzung
+    /// bleibt (Rückfrage 164). Fehler: Meldung, der bisherige Skin bleibt.
+    pub fn switch_skin(&mut self, path: &Path) -> Reaction {
+        let new = match open_skin(path) {
+            Ok((w, _)) => w,
+            Err(e) => {
+                eprintln!("{e}");
+                show_message("Skin nicht ladbar", &e);
+                return Reaction::default();
+            }
+        };
+        let eq_open = self.equalizer_open();
+        self.form = new.form;
+        self.eq = new.eq;
+        if let Some(e) = self.eq.as_mut() {
+            e.open = eq_open;
+            e.form.set_pin_source(Arc::new(self.state.pin_source()));
+        }
+        self.title = new.title;
+        self.commands = new.commands;
+        self.loaded = new.loaded;
+        self.skin_path = Some(path.to_path_buf());
+        self.menu = None;
+        self.form.set_pin_source(Arc::new(self.state.pin_source()));
+        self.form.set_modifiers(jam_skin_engine::Modifiers {
+            shift: self.modifiers.shift,
+            ctrl: self.modifiers.ctrl,
+        });
+        self.update();
+        Reaction {
+            redraw: true,
+            resize: Some(self.form.initial_size()),
+            ..Reaction::default()
+        }
+    }
+}
+
+/// Pfad ohne Verweise (zum Vergleichen), sonst wie gegeben.
+fn canonical(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Meldung in einem Fenster (`zenity`, sonst `kdialog`), sonst auf stderr; kehrt sofort zurück.
+pub fn show_message(title: &str, text: &str) {
+    let (title, text) = (title.to_owned(), text.to_owned());
+    std::thread::spawn(move || {
+        let zenity = std::process::Command::new("zenity")
+            .args(["--info", "--no-wrap"])
+            .arg(format!("--title={title}"))
+            .arg(format!("--text={text}"))
+            .status();
+        if zenity.is_ok() {
+            return;
+        }
+        let kdialog = std::process::Command::new("kdialog")
+            .args(["--title", &title, "--msgbox", &text])
+            .status();
+        if kdialog.is_err() {
+            eprintln!("{title}: {text}");
+        }
+    });
+}

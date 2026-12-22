@@ -24,6 +24,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxrandr2 \
         libxi6 \
         libxkbcommon-x11-0 \
+        dbus-daemon \
+        dbus-bin \
+        playerctl \
+        bsdutils \
     && rm -rf /var/lib/apt/lists/*
 
 # binutils/curl/file: Paketbau (.deb via dpkg-deb, AppImage via appimagetool).
@@ -33,6 +37,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # weston: Wayland-Compositor ohne Bildschirm (headless) für `make test-wayland` (BUG-010).
 # libx11-xcb1/libxcursor1/libxrandr2/libxi6/libxkbcommon-x11-0: Laufzeitbibliotheken, die winit
 #   unter X11 per dlopen lädt (libX11 kommt mit xvfb). Zum Bauen sind keine -dev-Pakete nötig.
+# dbus-daemon/dbus-bin/playerctl: privater Session-Bus (dbus-run-session), dbus-send/dbus-monitor
+#   und playerctl für `make test-desktop` (MPRIS, eine Instanz; U1). bsdutils: `script` für die
+#   Terminal-Oberfläche im selben Test (Pseudoterminal).
 # Geplant:
 #   libpipewire-0.3-dev – optionales PipeWire-Backend (cpal-Feature „pipewire“)
 

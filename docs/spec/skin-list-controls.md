@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-18 · Spec-Team · Version 0.14 (Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-21 · Spec-Team · Version 0.15 (v0.15: §3.7 Bedienung der Playlist; Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -518,6 +518,73 @@ nach `GroupFormatLine`; alle Testdateien liegen in einem Ordner → eine Gruppe.
 Bildvergleich für T4: Referenzen `PL-` und `PS-` der vier Skins; Ziel zunächst Struktur und
 Lage, die offenen Punkte werden danach am Vergleich geklärt.
 
+### 3.7 Bedienung der Playlist (v0.15, beobachtet; Grundlage für Testversion 0.3 Schritt U2)
+Beobachtet 2026-12-21 an Pandemic (Playlist 327×352, Gruppenkopf 25, Eintrag 32) mit den fünf
+eigenen Testdateien bzw. 15 Einträgen (jede Datei dreimal), Klicks und Tasten per `xdotool`
+(`U2A`, `U2B`, `U2C`, nur lokal). Pandemic hat für `…Inactive` dieselben Farben wie für
+`…Focused`; der Unterschied ist dort nicht sichtbar.
+
+**Zeilen:** Gruppenköpfe und Einträge sind Zeilen der Liste; beide können Fokus und Auswahl tragen.
+
+**Farben der Zustände (Pandemic gemessen):**
+
+| Zustand | Fläche | Quelle |
+|---|---|---|
+| nicht ausgewählt | nichts (Hintergrund) | `ItemBackgroundColors.Normal`/`Normal2` = 0 |
+| laufender Titel, nicht ausgewählt | (55, 55, 55) | `Playing` |
+| ausgewählt | (75, 75, 75) | `Selected` / `SelectedFocused` |
+| laufender Titel, ausgewählt | (90, 90, 90) | `PlayingSelected…` |
+| Gruppenkopf ausgewählt | (75, 75, 75) | `HeaderBackgroundColors.Selected…` |
+| fokussiert, nicht ausgewählt | nur Fokusrahmen | `FocusRectColor` |
+
+- Der Fokusrahmen (gepunktet) liegt auf genau einer Zeile oder fehlt (nach Klick ins Leere).
+- Fläche eines ausgewählten Gruppenkopfs: ab x 4, y 4 bis über der Linie unter dem Kopf
+  (Pandemic y 4…21) [UNBESTÄTIGT als Regel].
+
+**Maus:**
+
+| Vorgang | Auswahl danach | Fokus |
+|---|---|---|
+| Klick auf Eintrag | nur dieser | dieser (Anker) |
+| Umschalt+Klick | Bereich Anker … Eintrag | Eintrag |
+| Strg+Klick | Eintrag umgeschaltet, Rest bleibt | Eintrag |
+| Klick auf Gruppenkopf (nicht auf den Knopf) | Kopf und alle Einträge der Gruppe | Kopf |
+| Klick auf den Auf-/Zuklapp-Knopf | – | – ; Gruppe klappt zu (nur der Kopf, Knopf Einzelbild 0) bzw. wieder auf |
+| Klick unterhalb der letzten Zeile | keine | kein Rahmen |
+| Doppelklick auf Eintrag | nur dieser | dieser; **spielt ihn ab** |
+| Rechtsklick auf Eintrag | nur dieser | dieser; öffnet das Kontextmenü (Inhalt: `ui-menus.md`, U3) |
+| Ziehen eines Eintrags auf einen anderen | der verschobene | der verschobene |
+
+- Ziehen: Eintrag 1 auf die untere Hälfte von Eintrag 4 gezogen → steht danach an Stelle 4
+  (die Einträge 2–4 rücken auf). Regel für obere/untere Hälfte und Mehrfachauswahl
+  [UNBESTÄTIGT].
+
+**Tasten** (Fenster hat den Fokus):
+
+| Taste | Wirkung |
+|---|---|
+| ↑ / ↓ | Fokus eine Zeile weiter, Auswahl = nur diese Zeile |
+| Umschalt+↑/↓ | Auswahl vom Anker bis zur neuen Fokuszeile |
+| Pos1 | Fokus auf die erste Zeile (den Gruppenkopf) → Kopf und Gruppe ausgewählt |
+| Ende | Fokus und Auswahl auf den letzten Eintrag |
+| Bild ↓ | Fokus und Auswahl auf den letzten ganz sichtbaren Eintrag, ohne Bildlauf (beim 2. Druck Bildlauf um eine Seite [UNBESTÄTIGT]) |
+| Eingabe | spielt den fokussierten Eintrag; auf einem Gruppenkopf den ersten Eintrag der Gruppe; danach nur dieser ausgewählt |
+| Entf | entfernt die ausgewählten Einträge; Fokus und Auswahl auf den Eintrag, der nun an der Stelle des ersten entfernten steht; Kopf zeigt neue Anzahl/Dauer (`3 / 4:27`) |
+| Strg+A | alles ausgewählt (auch die Köpfe), Fokus bleibt |
+
+**Bildlauf:**
+- Mausrad: **eine Zeile je Raste** (Kopf oder Eintrag), die oberste sichtbare Zeile beginnt
+  bündig. Beobachtet: 1 Raste → Versatz 25 (Kopf), 3 Rasten → 89 = 25 + 2·32.
+- Höchster Versatz = Gesamthöhe − Höhe der Liste (15 Einträge: 25 + 15·32 − 352 = 153)
+  [UNBESTÄTIGT, nicht bis zum Ende beobachtet].
+- Fokus per Taste außerhalb des sichtbaren Bereichs: Bildlauf, bis die Zeile ganz sichtbar ist
+  [UNBESTÄTIGT].
+- Die Bildlaufleiste des Skins (`ScrollBar` an `Playlist`) zeigt Lage und Anteil; Ziehen und
+  Klick in die Leiste: [UNBESTÄTIGT, nach `Slider`-Regeln vorschlagen].
+
+**Offen:** Fokusverlust (Farben `…Inactive` an einem Skin mit anderen Werten), Schnellsuche,
+Registerkarten (Wechsel, Schließen), Ziehen von Dateien aus dem Dateimanager an eine Stelle.
+
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.
 - Ihr Text wird wie anderer Text nach `skin-text.md` §7 geprüft (Hüllrechteck je Text in
@@ -584,6 +651,16 @@ Lage, die offenen Punkte werden danach am Vergleich geklärt.
 24. SearchEdit 60 breit ohne Textur, Tahoma −11, Hinweistext `Quick search`, links: angezeigt
     wird das längste p mit M(p + "...") ≤ 60, gefolgt von `...`.
 
+25. Playlist mit Kopf 25 und 5 Einträgen zu 32 (§3.7): Klick auf Eintrag 3 → Auswahl {3}, Fokus 3;
+    Umschalt+Klick 5 → {3,4,5}; Strg+Klick 4 → {3,5}, Fokus 4; ↑ → {3}; Umschalt+↓ → {3,4};
+    Entf → 3 Einträge, Fokus und Auswahl auf dem neuen Eintrag 3; Kopf zeigt Anzahl 3.
+26. Klick auf den Gruppenkopf → Kopf und alle Einträge ausgewählt, Fokus Kopf; Pos1 ebenso;
+    Klick unter die letzte Zeile → keine Auswahl, kein Fokusrahmen; Strg+A → alles.
+27. 15 Einträge: 1 Raste → Versatz 25, 3 Rasten → 89; Bild ↓ bei Versatz 89 → Fokus auf
+    Eintrag 13 (letzter ganz sichtbarer), Versatz unverändert.
+28. Ziehen von Eintrag 1 auf die untere Hälfte von Eintrag 4 → neue Reihenfolge 2, 3, 4, 1, 5.
+
 ## Offene Punkte
 - `AutoAlignTabs`, `SkinFillMode`, Hervorhebung und „spielend“ (nicht Ruhezustand).
-- Listen-Elemente: Einträge, Auswahl, Gruppen, Vorschaubilder (außerhalb des Ruhezustands).
+- Listen-Elemente: Vorschaubilder; Playlist-Bedienung siehe §3.7 (Fokusverlust, Schnellsuche,
+  Registerkarten offen).

@@ -11,8 +11,9 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.2.0** – Skin-Oberfläche mit Playlist, Skripten und Sitzung (siehe
-[Testen](#testen)); dazu Terminal- und Zeilenoberfläche. Plan: [docs/PLAN.md](docs/PLAN.md) ·
+Status: **Testversion 0.3.0** – Skin-Oberfläche mit Playlist, Menüs, Spektrum,
+Equalizer-Fenster, Fensterverwaltung, Skripten und Sitzung (siehe [Testen](#testen),
+Änderungen: [CHANGELOG.md](CHANGELOG.md)); dazu Terminal- und Zeilenoberfläche. Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
 Build: [BUILD.md](BUILD.md)
 
@@ -39,16 +40,45 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.2.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
-Wiedergabe und den Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt.
+Die Testversion 0.3.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
+Menüs, Spektrum, Equalizer-Fenster, Wiedergabe und den Skripten der Skins. Skins liegen
+**nicht** bei; es werden eigene, lokal vorhandene Skin-Dateien benutzt. Neu seit 0.2.0:
+[CHANGELOG.md](CHANGELOG.md).
+
+### Checkliste 0.3.0
+
+Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland und
+Schritten):
+
+- [ ] **MPRIS/Medientasten:** Medientasten der Tastatur, Mediensteuerung der Leiste,
+  `playerctl play-pause`, `playerctl next`, `playerctl volume 0.5`, `playerctl metadata`.
+- [ ] **Zweiter Aufruf:** Bei laufendem JamPlayer `jamplayer titel.flac` bzw. Doppelklick im
+  Dateimanager hängt an und spielt; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
+- [ ] **Playlist-Bedienung:** Klick, Umschalt-/Strg+Klick, Gruppenkopf, Doppelklick, ↑/↓,
+  Pos1/Ende/Bild ↑/↓, Strg+A, Entf, Umsortieren per Ziehen, Mausrad, Bildlaufleiste;
+  Änderungen nach dem Neustart noch da.
+- [ ] **Kontext- und Hauptmenü:** Rechtsklick in die Playlist (Hinzufügen ▸, Entfernen,
+  Sortieren ▸, Dateiordner öffnen); Menüknopf des Skins (Dateien/Ordner öffnen, Skins ▸,
+  Immer im Vordergrund, Equalizer, Playlist abdocken/andocken, Beenden); Bedienung mit
+  Pfeiltasten, Eingabe, Escape.
+- [ ] **Tastenkürzel:** Leertaste, Strg+→/←, →/←, +/−, Einfg, Strg+Einfg, Alt+O, Entf,
+  Eingabe.
+- [ ] **Spektrum:** Säulen und Spitzenmarken beim Abspielen, leer bei Stopp.
+- [ ] **Equalizer-Fenster:** Öffnen über den Knopf des Skins bzw. das Hauptmenü, Schieber,
+  Ein/Aus, Balance, Voreinstellungen; nach dem Neustart gleich.
+- [ ] **Fenstergröße/Ablösen/Einrasten (X11):** Ziehen am Rand ändert die Größe (soweit der
+  Skin es erlaubt), Playlist durch Ziehen an einer freien Fläche ablösen, an das Hauptfenster
+  einrasten lassen, Hauptfenster verschieben (eingerastete Fenster gehen mit), „Playlist
+  andocken“; Lagen nach dem Neustart gleich. Unter Wayland: nur Größe und das Menü.
+- [ ] **Skins Fantasy und Pandemic:** Aussehen, Knöpfe, Regler, Laufschrift, Playlist,
+  Equalizer-Fenster (Pandemic), keine `Skriptfehler:` auf stderr.
 
 ### Installation
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.2.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.3.0-1_amd64.deb`. Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.2.0-x86_64.AppImage`, dann
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.3.0-x86_64.AppImage`, dann
   direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
   Skin-Editor.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
@@ -72,23 +102,73 @@ jamplayer --help
 - **Sitzung:** Beim Schließen des Fensters werden Playlist, aktueller Titel, Position,
   Lautstärke und Skin in `~/.config/jamplayer/session.json` gespeichert (`--session DATEI`,
   `--no-session`).
+- **Playlist bedienen:** Klick wählt, Umschalt+Klick einen Bereich, Strg+Klick einzelne
+  Einträge dazu; Klick auf den Gruppenkopf wählt die Gruppe, sein Knopf klappt sie zu.
+  Doppelklick oder Eingabe spielt; ↑/↓ (mit Umschalt: Bereich), Pos1, Ende, Bild ↑/↓,
+  Strg+A, Entf entfernt die Auswahl. Einträge lassen sich per Ziehen umsortieren (auch
+  mehrere). Mausrad und Bildlaufleiste blättern zeilenweise. Entfernen und Reihenfolge
+  landen beim Beenden in der Sitzung.
+- **Menüs:** Rechtsklick in die Playlist öffnet das Kontextmenü (Abspielen, Hinzufügen ▸
+  Dateien/Ordner, Dateiordner öffnen, Ausgewählte/Doppelte/Nicht vorhandene entfernen,
+  Sortieren ▸). Ein Menüknopf des Skins öffnet das Hauptmenü (Über, Dateien öffnen, Ordner
+  öffnen, Skins ▸ mit Wechsel zur Laufzeit, Immer im Vordergrund, Beenden) bzw. die Liste der
+  Playlists. Aussehen aus dem Skin (Gruppe `menu`), sonst hellgrau. Bedienung mit Maus,
+  ↑/↓/←/→, Eingabe und Escape. Die Dateiauswahl nutzt das XDG Desktop Portal, sonst `zenity`
+  oder `kdialog`.
+- **Tastenkürzel** (Fenster mit Fokus): Leertaste Abspielen/Pause, Strg+→/← nächster/
+  vorheriger Titel, →/← 5 s spulen, +/− Lautstärke (2 %), Einfg Dateien hinzufügen,
+  Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, Entf entfernen, Eingabe abspielen.
+- **Spektrum:** `SpectrumDisplay` des Skins zeigt die Ausgabe (nach der Klangbearbeitung,
+  unabhängig von der Lautstärke) mit 25 Bildern/s: Säulen fallen nach, Spitzenmarken sinken
+  beschleunigt; gestoppt ist die Anzeige leer und braucht keine Rechenzeit.
+  `EqualizerDisplay` zeigt die Equalizer-Kurve und die Vorverstärkung.
+- **Equalizer-Fenster:** Hat der Skin ein Formular `EqualizerFrame`, öffnet und schließt es
+  der Equalizer-Knopf des Skins oder „Equalizer“ im Hauptmenü; es erscheint als eigenes
+  Fenster unter dem Hauptfenster. Die Schieber stellen die Bänder (±15 dB, 0,1-dB-Schritte),
+  die Vorverstärkung und die Balance ein und wirken sofort; der Schalter des Skins schaltet
+  den Equalizer ein/aus. Voreinstellungen (Flat, Rock, Pop, Jazz, Klassik, Bass, Höhen,
+  Stimme) und „Zurücksetzen“ stehen im Menü am Voreinstellungsknopf des Skins, sonst im
+  Hauptmenü unter „Equalizer-Einstellungen ▸“. Werte, Ein/Aus, Balance und ob das Fenster
+  offen ist, bleiben in der Sitzung.
+- **Fenster:** Am Rand des Fensters (bis 4 px nach innen vom sichtbaren Rand) ändert Ziehen
+  die Größe, soweit der Skin es erlaubt; sonst verschiebt es das Fenster. Die eingebettete
+  Playlist lässt sich durch Ziehen an einer freien Fläche als eigenes Fenster ablösen
+  (Hauptmenü „Playlist abdocken“/„Playlist andocken“ geht ebenso). Fenster rasten bis 8 px
+  aneinander und am Bildschirmrand ein; das Hauptfenster nimmt eingerastete Fenster mit. Unter
+  Wayland nur Größe ändern und Ablösen über das Menü. Lagen, Größen und der Andockzustand
+  bleiben in der Sitzung.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
-  (Meldung auf stderr).
+  (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
   Weitere Hinweise zum Skin (z. B. noch nicht unterstützte Datenquellen) nur mit
   `JAMPLAYER_DEBUG=1`.
+- **Desktop (MPRIS):** Skin- und Terminal-Oberfläche lassen sich über den Desktop steuern
+  (Medientasten, Mediensteuerung der Leiste, `playerctl play-pause`, `playerctl next`,
+  `playerctl volume 0.5`, `playerctl metadata`); Name `jamplayer`. Ohne Session-Bus läuft
+  JamPlayer ohne diese Einbindung (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+- **Eine Instanz:** Läuft JamPlayer schon, hängt `jamplayer titel.flac` (auch Doppelklick im
+  Dateimanager) die Eingaben an die Playlist der laufenden Instanz an, spielt den ersten neuen
+  Titel und endet sofort; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
+  `jamplayer --new-instance …` startet trotzdem ein weiteres Fenster.
 - Selbsttest unter Xvfb: `make smoke` (eigener Testskin, erzeugte WAV-Dateien, Klicks auf
-  Abspielen/Pause/Weiter/Stopp/Beenden). Eigene Skins zusätzlich prüfen:
-  `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`.
+  Abspielen/Pause/Weiter/Stopp/Beenden; Hauptmenü, Equalizer-Fenster, Spektrum beim Testton;
+  mit weston zusätzlich unter Wayland ohne Klicks: Equalizer-Fenster, Spektrum, Beenden über
+  MPRIS). Eigene Skins zusätzlich prüfen:
+  `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`. MPRIS, eine Instanz und Fensterbild:
+  `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`).
 
 ### Bekannte Einschränkungen
 
-- Visualisierung, Spektrum, Wellenform und Equalizer-Anzeige fehlen noch.
+- Wellenform (`WaveformDisplay`) und Vollbild-Visualisierungen (`VisualDisplay`) zeigen nur
+  ihren Hintergrund.
 - Laufschrift: Bewegung nur angenähert.
-- Playlist: kein Zuklappen der Gruppen, keine Mehrfachauswahl, kein Entfernen mit Entf,
-  keine Registerkarten.
+- Playlist: keine Registerkarten, keine Schnellsuche. Beim Ziehen zum Umsortieren gibt es
+  noch keine Einfügemarke.
+- Menüs: „Dateiinfo“ (F4) ist ausgegraut; unter Wayland bestimmt der Compositor die Lage der
+  Menüs (winit kennt dort keine Popups).
+- Fenster unter Wayland: Lagen sind weder abfragbar noch setzbar; kein Ablösen durch Ziehen,
+  kein Einrasten, kein gemeinsames Verschieben (X11: alles).
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
-- Menüs und Kontextmenüs fehlen.
 - Die Bibliothek ist leer.
 
 ### Geprüfte Skins

@@ -446,12 +446,23 @@ impl Tui {
 
 /// Startet die Oberfläche im Terminal, bis der Benutzer beendet oder die Wiedergabe endet und
 /// der Benutzer danach beendet.
-pub fn run(session: &mut Session) -> Result<(), String> {
+pub fn run(
+    session: &mut Session,
+    mut desktop: Option<crate::desktop::Desktop>,
+) -> Result<(), String> {
     let mut terminal = ratatui::init();
     let mut tui = Tui::new(session);
     let result = (|| -> Result<(), String> {
         while !tui.quit {
             while session.poll_one().is_some() {}
+            // MPRIS (U1); „Raise“ hat im Terminal keine Wirkung
+            if let Some(d) = desktop.as_mut() {
+                let out = d.pump(Some(session));
+                if !out.open.is_empty() {
+                    crate::desktop::open_in_session(session, &out.open);
+                }
+                tui.quit |= out.quit;
+            }
             terminal
                 .draw(|f| tui.draw(f, session))
                 .map_err(|e| e.to_string())?;

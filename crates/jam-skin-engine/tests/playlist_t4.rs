@@ -654,7 +654,7 @@ fn states_after_load() {
     assert_eq!(at(&sf, 4, y0 + 2), LIGHT);
     // Ui-Zustand
     let ui = f.playlist_ui(p);
-    assert_eq!(ui.focus, Some(0));
+    assert_eq!(ui.focused_item(), Some(0));
     assert_eq!(ui.selected, [true, false, false, false, false]);
 }
 
@@ -674,7 +674,7 @@ fn state_fallback_and_click() {
     assert!(r.redraw);
     f.pointer_up(50, mid(2), MouseButton::Left);
     let ui = f.playlist_ui(p);
-    assert_eq!(ui.focus, Some(2));
+    assert_eq!(ui.focused_item(), Some(2));
     assert_eq!(ui.selected, [false, false, true, false, false]);
     let sf = rerender(&f, (200, 400));
     assert_eq!(
@@ -684,9 +684,11 @@ fn state_fallback_and_click() {
     );
     // ausgewählt und fokussiert, kein `SelectedFocused` → `Selected`
     assert_eq!(at(&sf, 50, mid(2)), YELLOW);
-    // Klick auf den Kopf ändert nichts
+    // Klick auf den Kopf wählt Kopf und Gruppe (v0.15 §3.7; vorher ohne Wirkung)
     let r = f.pointer_down(50, 3, MouseButton::Left);
-    assert!(!r.redraw);
+    assert!(r.redraw);
+    f.pointer_up(50, 3, MouseButton::Left);
+    assert_eq!(f.playlist_ui(p).selected, [true; 5]);
 }
 
 // ----------------------------------------------------- ContentInfo und Viewport
@@ -805,14 +807,16 @@ fn double_click_and_wheel() {
     let r = f.pointer_double_click(50, y);
     assert!(r.acted);
     assert_eq!(*rec.0.lock().unwrap(), [1]);
-    assert_eq!(f.playlist_ui(p).focus, Some(1));
+    assert_eq!(f.playlist_ui(p).focused_item(), Some(1));
     // Doppelklick auf den Kopf: nichts
     assert!(!f.pointer_double_click(50, 2).acted);
-    // Mausrad nach unten (negativ) blättert drei Einträge
-    let item_h = f.playlist_metrics(p).item_h;
+    // Mausrad nach unten (negativ): eine Zeile je Raste (v0.15 §3.7; vorher drei Einträge)
+    let m = f.playlist_metrics(p);
     assert!(f.wheel(50, 50, -1.0).redraw);
-    assert_eq!(f.playlist_ui(p).scroll, 3 * item_h);
-    assert_eq!(f.playlist_rows(p).0[0].y, -3 * item_h);
+    assert_eq!(f.playlist_ui(p).scroll, m.header_h);
+    f.wheel(50, 50, -2.0);
+    assert_eq!(f.playlist_ui(p).scroll, m.header_h + 2 * m.item_h);
+    assert_eq!(f.playlist_rows(p).0[0].y, -(m.header_h + 2 * m.item_h));
     // weit nach unten: am Ende des Inhalts
     f.wheel(50, 50, -100.0);
     assert_eq!(f.playlist_ui(p).scroll, content - 100);

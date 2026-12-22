@@ -20,7 +20,9 @@ pub use error::{AudioError, Result};
 pub mod output;
 pub mod pipe;
 pub mod player;
+pub mod vis;
 
-pub use output::{list_devices, DeviceEntry, DeviceOutput};
+pub use output::{list_devices, take_alsa_messages, DeviceEntry, DeviceOutput};
 pub use pipe::OutputPipe;
 pub use player::{render_until_finished, Player};
+pub use vis::VisTap;

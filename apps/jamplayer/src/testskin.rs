@@ -7,6 +7,27 @@
 //! `acPlayerPlayPause`, `Exit` bei (60, 10) an `acMainExit`, `Opt` bei (90, 10) an `acOptions`
 //! (von JamPlayer nicht unterstützt). T7 (Smoke-Test): `Stop` bei (30, 34) an `acPlayerStop`,
 //! `Next` bei (90, 34) an `acPlayerNextTrack`, je 20×14. Freie Fläche z. B. bei (5, 40).
+//!
+//! U2: [`skin_with_playlist`] legt in `PlaylistFrame` (Bild 120×200 statt 8×8, Fenster also
+//! 120×250) eine Playlist 105×200 bei (0, 0) mit Pandemic-Maßen (Kopf 25, Eintrag 32;
+//! Schrift Tahoma −9, Bildhöhen bestimmen die Zeilen) und eine Bildlaufleiste 10×200 bei
+//! (108, 0). Farben: [`PL_SELECTED`], [`PL_PLAYING`], [`PL_PLAYING_SELECTED`],
+//! [`PL_HEADER_SELECTED`]; Hintergrund [`PL_BACKGROUND`].
+//!
+//! U3: Knopf `MenuBtn` bei (60, 34), 20×14, mit `PopupMenu = pmMainMenu` ohne Aktion; das
+//! Schema hat eine Gruppe `menu` ([`MENU_BORDER1`] …, Schrift Tahoma 13).
+//!
+//! U4: `SpectrumDisplay` „Spec“ bei [`SPECTRUM`] (5 Säulen, Abstand 1, ohne `Skin` und ohne
+//! `PeakColumns`: Säulen in [`SPECTRUM_COLOR`], Spitzen in [`SPECTRUM_PEAK`]); gestoppt
+//! unsichtbar.
+//!
+//! U5: [`skin_with_equalizer`] ergänzt den Knopf `EqBtn` bei [`EQ_BUTTON`] (Bindung
+//! `EqualizerFrame.Visible` → `Action`) und das Formular `EqualizerFrame` ([`EQ_SIZE`],
+//! Hintergrund [`EQ_BACKGROUND`]): senkrechte Schieber `B1`, `B2`, `Pre` (an
+//! `prvEqualizer.Band1`, `Band2`, `Preamp`) bei [`EQ_BAND1`], [`EQ_BAND2`], [`EQ_PREAMP`],
+//! waagerechter Schieber `Bal` (`prvBalance`) bei [`EQ_BALANCE`], `EqualizerDisplay` bei
+//! [`EQ_CURVE`] (Kurve [`EQ_CURVE_COLOR`]), Knopf `Switch` (`acEqualizerSwitch`) bei
+//! [`EQ_SWITCH`] und Menüknopf `Presets` (`pmEQPresets`) bei [`EQ_PRESETS`].
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -15,6 +36,39 @@ use jam_skin_format::image::{
 };
 use jam_skin_format::xml::{write_sxml, Element};
 use jam_skin_format::{write_acs5, Resource, ResourceKind, Skin};
+
+/// Lage der Spektrumanzeige (x, y, w, h).
+pub const SPECTRUM: (i32, i32, i32, i32) = (2, 12, 26, 16);
+/// Säulenfarbe der Spektrumanzeige.
+pub const SPECTRUM_COLOR: [u8; 4] = px(255, 128, 0);
+/// Spitzenfarbe der Spektrumanzeige.
+pub const SPECTRUM_PEAK: [u8; 4] = px(255, 255, 0);
+
+/// Spektrumanzeige des Test-Skins (U4).
+fn spectrum() -> Element {
+    let (x, y, w, h) = SPECTRUM;
+    let argb = |c: [u8; 4]| {
+        let v = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+        (v as i32).to_string()
+    };
+    Element::new("control")
+        .attr("class", "SpectrumDisplay")
+        .attr("name", "Spec")
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(prop("ColumnsCount", "5"))
+                .child(prop("Source", "ssCommon"))
+                .child(prop("Color", &argb(SPECTRUM_COLOR)))
+                .child(prop("PeakColor", &argb(SPECTRUM_PEAK))),
+        )
+}
 
 /// Anfangsgröße des Hauptformulars.
 pub const SIZE: (u32, u32) = (120, 58);
@@ -85,6 +139,108 @@ fn layout(items: Vec<Element>) -> Element {
     Element::new("layout").child(it)
 }
 
+/// Menü: äußerer Rahmen.
+pub const MENU_BORDER1: [u8; 4] = px(0x38, 0x38, 0x38);
+/// Menü: innerer Rahmen.
+pub const MENU_BORDER2: [u8; 4] = px(0x96, 0x96, 0x96);
+/// Menü: `Texture` Einzelbild 0 (normal) und 1 (unter der Maus).
+pub const MENU_TEXTURE: [[u8; 4]; 2] = [px(40, 40, 40), px(90, 110, 150)];
+/// Menü: Randspalte, Einzelbilder 0…5.
+pub const MENU_GUTTER: [[u8; 4]; 6] = [
+    px(30, 30, 30),
+    px(31, 31, 31),
+    px(30, 60, 30),
+    px(31, 61, 31),
+    px(30, 30, 60),
+    px(31, 31, 61),
+];
+/// Menü: Trennlinie.
+pub const MENU_SEPARATOR: [u8; 4] = px(80, 80, 80);
+/// Menü: Schriftfarbe normal (ARGB).
+pub const MENU_FONT: u32 = 0xFFCB_CBCB;
+/// Menü: Schriftfarbe nicht verfügbar (ARGB).
+pub const MENU_FONT_DISABLED: u32 = 0xFF80_8080;
+/// Menü: Schriftfarbe unter der Maus (ARGB).
+pub const MENU_FONT_SELECTED: u32 = 0xFFFF_FFFF;
+
+/// Farbe von Einzelbild k der Menüsymbole (`Glyphs`, 40 Bilder).
+pub fn glyph_color(k: u32) -> [u8; 4] {
+    px(200, (k * 5) as u8, 100)
+}
+
+/// Gruppe `menu` des Schemas (`ui-menus.md` §1).
+fn menu_group() -> Element {
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let font = |name: &str, c: u32| {
+        nested(
+            name,
+            vec![
+                prop("Name", "Tahoma"),
+                prop("Height", "13"),
+                prop("Color", &c.to_string()),
+            ],
+        )
+    };
+    let color = |name: &str, c: [u8; 4]| {
+        let v =
+            u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+        nested(name, vec![prop("Value", &v.to_string())])
+    };
+    let mut g = Element::new("menu");
+    g.children = vec![
+        font("Font", MENU_FONT),
+        font("FontDisabled", MENU_FONT_DISABLED),
+        font("FontSelected", MENU_FONT_SELECTED),
+        color("ColorBorder1", MENU_BORDER1),
+        color("ColorBorder2", MENU_BORDER2),
+        prop("Texture", "MenuTex"),
+        prop("TextureGutter", "MenuGutter"),
+        prop("TextureSeparator", "MenuSep"),
+        prop("Glyphs", "MenuGlyphs"),
+    ];
+    g
+}
+
+/// Bilder der Gruppe `menu`.
+fn menu_images() -> Vec<Resource> {
+    vec![
+        image("MenuTex", 75, 20, 2, |k, _, _| MENU_TEXTURE[k as usize]),
+        image("MenuGutter", 25, 20, 6, |k, _, _| MENU_GUTTER[k as usize]),
+        image("MenuSep", 100, 5, 1, |_, _, y| {
+            if y == 2 {
+                MENU_SEPARATOR
+            } else {
+                MENU_TEXTURE[0]
+            }
+        }),
+        image("MenuGlyphs", 16, 16, 40, |k, _, _| glyph_color(k)),
+    ]
+}
+
+/// Knopf mit `PopupMenu` (ohne Aktion).
+fn menu_button(name: &str, (x, y, w, h): (i32, i32, i32, i32), popup: &str) -> Element {
+    Element::new("control")
+        .attr("class", "Button")
+        .attr("name", name)
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(prop("Skin", "Play"))
+                .child(prop("FramesPerState", "4"))
+                .child(prop("PopupMenu", popup)),
+        )
+}
+
 /// Einzelbilder der Knöpfe: normal, Maus darüber, gedrückt, nicht verfügbar.
 pub const PLAY_LOOK: [[u8; 4]; 4] = [px(0, 160, 0), px(0, 200, 0), px(0, 100, 0), px(50, 50, 50)];
 
@@ -120,9 +276,267 @@ fn button_at(name: &str, (x, y, w, h): (i32, i32, i32, i32), action: &str) -> El
         )
 }
 
+/// U5: Knopf zum Öffnen des Equalizers im Hauptfenster.
+pub const EQ_BUTTON: (i32, i32, i32, i32) = (5, 34, 20, 14);
+/// U5: Größe von `EqualizerFrame`.
+pub const EQ_SIZE: (u32, u32) = (120, 60);
+/// U5: Hintergrund von `EqualizerFrame`.
+pub const EQ_BACKGROUND: [u8; 4] = px(20, 20, 30);
+/// U5: Schieber Band 1, Band 2, Vorverstärkung (senkrecht), Balance (waagerecht).
+pub const EQ_BAND1: (i32, i32, i32, i32) = (10, 5, 8, 40);
+pub const EQ_BAND2: (i32, i32, i32, i32) = (25, 5, 8, 40);
+pub const EQ_PREAMP: (i32, i32, i32, i32) = (40, 5, 8, 40);
+pub const EQ_BALANCE: (i32, i32, i32, i32) = (5, 50, 50, 8);
+/// U5: Equalizer-Kurve und ihre Farbe.
+pub const EQ_CURVE: (i32, i32, i32, i32) = (60, 5, 55, 21);
+pub const EQ_CURVE_COLOR: [u8; 4] = px(255, 0, 0);
+/// U5: Hintergrund der Kurve.
+pub const EQ_CURVE_BG: [u8; 4] = px(60, 60, 60);
+/// U5: Ein/Aus und Menü der Voreinstellungen.
+pub const EQ_SWITCH: (i32, i32, i32, i32) = (60, 34, 20, 14);
+pub const EQ_PRESETS: (i32, i32, i32, i32) = (90, 34, 20, 14);
+/// U5: Schieberbahn und Schieber.
+pub const EQ_TRACK: [u8; 4] = px(0, 0, 90);
+pub const EQ_THUMB: [u8; 4] = px(250, 250, 250);
+
+/// Steuerelement mit Lage und optionaler Bindung an `Action`.
+fn control_at(
+    class: &str,
+    name: &str,
+    (x, y, w, h): (i32, i32, i32, i32),
+    props: Vec<Element>,
+    bind: Option<(&str, &str)>,
+) -> Element {
+    let mut p = Element::new("properties").child(
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}")),
+    );
+    p.children.extend(props);
+    if let Some((s, pin)) = bind {
+        p = p.child(
+            Element::new("property").attr("name", "Bindings").child(
+                Element::new("link")
+                    .attr("Source", s)
+                    .attr("SourcePin", pin)
+                    .attr("TargetPin", "Action"),
+            ),
+        );
+    }
+    Element::new("control")
+        .attr("class", class)
+        .attr("name", name)
+        .child(p)
+}
+
+/// Wie [`skin`], mit Equalizer-Fenster (U5).
+pub fn skin_with_equalizer() -> Skin {
+    let mut s = skin_variant_eq(None, None, true, false);
+    let argb = |c: [u8; 4]| {
+        let v = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+        (v as i32).to_string()
+    };
+    let slider = |name: &str, r, pin: &str, src: &str| {
+        control_at(
+            "Slider",
+            name,
+            r,
+            vec![prop("Skin", "EqTrack"), prop("SkinThumb", "EqThumb")],
+            Some((src, pin)),
+        )
+    };
+    let mut c = item(
+        "LayoutContainer",
+        "EQ",
+        vec![prop("Alignment", "laClient"), prop("Texture", "EqBg")],
+    );
+    c.children.push(
+        Element::new("controls")
+            .child(slider("B1", EQ_BAND1, "Band1", "prvEqualizer"))
+            .child(slider("B2", EQ_BAND2, "Band2", "prvEqualizer"))
+            .child(slider("Pre", EQ_PREAMP, "Preamp", "prvEqualizer"))
+            .child(slider("Bal", EQ_BALANCE, "Action", "prvBalance"))
+            .child(control_at(
+                "EqualizerDisplay",
+                "Curve",
+                EQ_CURVE,
+                vec![
+                    prop("Skin", "EqCurveBg"),
+                    prop("ColorCurve", &argb(EQ_CURVE_COLOR)),
+                    prop("ColorPreamp", &argb(px(0, 0, 255))),
+                ],
+                Some(("prvEqualizer", "Curve")),
+            ))
+            .child(button_at("Switch", EQ_SWITCH, "acEqualizerSwitch"))
+            .child(menu_button("Presets", EQ_PRESETS, "pmEQPresets")),
+    );
+    let eq = layout(vec![c]);
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "EqualizerFrame".into(),
+        data: write_sxml(&eq).unwrap(),
+    });
+    let (w, h) = EQ_SIZE;
+    s.resources
+        .push(image("EqBg", w, h, 1, |_, _, _| EQ_BACKGROUND));
+    s.resources.push(image(
+        "EqCurveBg",
+        EQ_CURVE.2 as u32,
+        EQ_CURVE.3 as u32,
+        1,
+        |_, _, _| EQ_CURVE_BG,
+    ));
+    s.resources
+        .push(image("EqTrack", 4, 4, 1, |_, _, _| EQ_TRACK));
+    s.resources
+        .push(image("EqThumb", 8, 6, 1, |_, _, _| EQ_THUMB));
+    s
+}
+
+/// [`skin_with_equalizer`] als ACS5-Datei.
+pub fn acs5_equalizer() -> Vec<u8> {
+    write_acs5(&skin_with_equalizer(), &[7u8; 16]).unwrap().data
+}
+
 /// Der Test-Skin als Modell.
 pub fn skin() -> Skin {
     skin_variant(None, None)
+}
+
+/// Höhe des Playlist-Bereichs in [`skin_with_playlist`].
+pub const PL_HEIGHT: i32 = 200;
+/// Breite der Playlist in [`skin_with_playlist`].
+pub const PL_WIDTH: i32 = 105;
+/// Fläche eines ausgewählten Eintrags.
+pub const PL_SELECTED: [u8; 4] = px(75, 75, 75);
+/// Laufender Titel, nicht ausgewählt.
+pub const PL_PLAYING: [u8; 4] = px(55, 55, 55);
+/// Laufender Titel, ausgewählt.
+pub const PL_PLAYING_SELECTED: [u8; 4] = px(90, 90, 90);
+/// Ausgewählter Gruppenkopf.
+pub const PL_HEADER_SELECTED: [u8; 4] = px(70, 80, 90);
+/// Hintergrund der Playlist.
+pub const PL_BACKGROUND: [u8; 4] = px(16, 32, 48);
+
+/// Wie [`skin`], mit Playlist und Bildlaufleiste im eingebetteten Formular (U2).
+pub fn skin_with_playlist() -> Skin {
+    let mut s = skin_variant(None, None);
+    let argb = |c: [u8; 4]| {
+        (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
+            .to_string()
+    };
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let color = |name: &str, c: [u8; 4]| nested(name, vec![prop("Value", &argb(c))]);
+    let fonts = |group: &str| {
+        nested(
+            group,
+            vec![nested(
+                "Normal",
+                vec![
+                    prop("Name", "Tahoma"),
+                    prop("Height", "-9"),
+                    prop("Color", "-1"),
+                ],
+            )],
+        )
+    };
+    let place = |x: i32, w: i32| {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},0,0,0"))
+            .attr("Size", format!("{w},{PL_HEIGHT}"))
+    };
+    let mut res = Element::new("property").attr("name", "Resources");
+    res.children = vec![
+        fonts("HeaderFonts"),
+        fonts("ItemLine1Fonts"),
+        fonts("ItemLine2Fonts"),
+        prop("HeaderSwitches", "PLhsw"),
+        prop("ItemSwitches", "PLisw"),
+        prop("ItemMarks", "PLmarks"),
+        prop("HeaderExpandButtons", "PLbtn"),
+        nested(
+            "ItemBackgroundColors",
+            vec![
+                color("Normal", [0; 4]),
+                color("Selected", PL_SELECTED),
+                color("Playing", PL_PLAYING),
+                color("PlayingSelected", PL_PLAYING_SELECTED),
+            ],
+        ),
+        nested(
+            "HeaderBackgroundColors",
+            vec![color("Selected", PL_HEADER_SELECTED)],
+        ),
+        color("FocusRectColor", px(165, 165, 165)),
+        color("BackgroundColor", PL_BACKGROUND),
+    ];
+    let list = Element::new("control")
+        .attr("link", "Playlist")
+        .attr("name", "PLList")
+        .child(
+            Element::new("properties")
+                .child(place(0, PL_WIDTH))
+                .child(res),
+        );
+    let bindings = Element::new("property").attr("name", "Bindings").child(
+        Element::new("link")
+            .attr("Source", "PLList")
+            .attr("SourcePin", "Viewport")
+            .attr("TargetPin", "Action"),
+    );
+    let bar = Element::new("control")
+        .attr("class", "ScrollBar")
+        .attr("name", "PLBar")
+        .child(
+            Element::new("properties")
+                .child(place(108, 10))
+                .child(prop("SkinThumb", "PLthumb"))
+                .child(bindings),
+        );
+    let mut pl = item(
+        "LayoutContainer",
+        "PL",
+        vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
+    );
+    pl.children
+        .push(Element::new("controls").child(list).child(bar));
+    let playlist = layout(vec![pl]);
+    for r in &mut s.resources {
+        match (r.kind, r.name.as_str()) {
+            (ResourceKind::Layout, "PlaylistFrame") => r.data = write_sxml(&playlist).unwrap(),
+            (ResourceKind::Image, "PL") => {
+                *r = image("PL", 120, PL_HEIGHT as u32, 1, |_, _, _| PL_BACKGROUND)
+            }
+            _ => {}
+        }
+    }
+    s.resources.extend([
+        image("PLhsw", 16, 12, 2, |k, _, _| px(1, 1, 1 + k as u8)),
+        image("PLisw", 16, 13, 2, |k, _, _| px(2, 2, 2 + k as u8)),
+        image("PLmarks", 9, 14, 1, |_, _, _| px(3, 3, 3)),
+        image("PLbtn", 10, 9, 2, |k, _, _| {
+            if k == 0 {
+                px(200, 0, 0)
+            } else {
+                px(0, 200, 0)
+            }
+        }),
+        image("PLthumb", 10, 8, 1, |_, _, _| px(0, 0, 220)),
+    ]);
+    s
+}
+
+/// [`skin_with_playlist`] als ACS5-Datei.
+pub fn acs5_playlist() -> Vec<u8> {
+    write_acs5(&skin_with_playlist(), &[7u8; 16]).unwrap().data
 }
 
 /// Wie [`skin`], der obere Container mit `SizeMaximal` (z. B. `"400,0"`: nur die Breite
@@ -138,6 +552,27 @@ pub fn skin_fixed(attr: &str) -> Skin {
 }
 
 fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
+    skin_variant_eq(max, fixed, false, false)
+}
+
+/// U6: Höhe des oberen Teils von [`skin_window`] (Dock-Bereich darunter).
+pub const WINDOW_TOP: i32 = 50;
+/// U6: Anfangsgröße von [`skin_window`] (oben 50, Playlist 60).
+pub const WINDOW_SIZE: (u32, u32) = (120, 110);
+
+/// U6: Wie [`skin`], mit `AllowResizeByWidth = False` (Höhe frei), Dock-Bereich ohne
+/// Mindesthöhe und einer 60 px hohen eingebetteten Playlist (`PL` 120×60, blau, freie Fläche
+/// zum Ablösen). Abgelöst ist das Hauptfenster 120×50.
+pub fn skin_window() -> Skin {
+    skin_variant_eq(None, Some("Width"), false, true)
+}
+
+/// [`skin_window`] als ACS5-Datei.
+pub fn acs5_window() -> Vec<u8> {
+    write_acs5(&skin_window(), &[7u8; 16]).unwrap().data
+}
+
+fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -> Skin {
     let mut top_props = vec![prop("Alignment", "laTop"), prop("Texture", "Top")];
     if let Some(m) = max {
         top_props.push(prop("SizeMaximal", m));
@@ -149,14 +584,27 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
             .child(button("Exit", 60, "acMainExit"))
             .child(button("Opt", 90, "acOptions"))
             .child(button_at("Stop", (30, 34, 20, 14), "acPlayerStop"))
-            .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack")),
+            .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack"))
+            .child(menu_button("MenuBtn", (60, 34, 20, 14), "pmMainMenu"))
+            .child(spectrum()),
     );
+    if eq {
+        if let Some(c) = top.children.last_mut() {
+            c.children.push(control_at(
+                "Button",
+                "EqBtn",
+                EQ_BUTTON,
+                vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+                Some(("EqualizerFrame", "Visible")),
+            ));
+        }
+    }
     let site = item(
         "LayoutDockSite",
         "Site",
         vec![
             prop("Alignment", "laClient"),
-            prop("SizeMinimal", "120,40"),
+            prop("SizeMinimal", if u6 { "120,0" } else { "120,40" }),
             Element::new("property")
                 .attr("name", "AllowedForms")
                 .attr("value", "PlaylistFrame")
@@ -173,11 +621,15 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
         "PL",
         vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
     )]);
-    let schema = Element::new("skin").child(
-        Element::new("forms")
-            .child(Element::new("form").attr("name", "AIMPMainForm"))
-            .child(Element::new("form").attr("name", "PlaylistFrame")),
-    );
+    let mut forms = Element::new("forms")
+        .child(Element::new("form").attr("name", "AIMPMainForm"))
+        .child(Element::new("form").attr("name", "PlaylistFrame"));
+    if eq {
+        forms = forms.child(Element::new("form").attr("name", "EqualizerFrame"));
+    }
+    let schema = Element::new("skin")
+        .child(Element::new("properties").child(menu_group()))
+        .child(forms);
     let mut s = Skin::new(None);
     // Oben: grau, Ecke oben links durchsichtig, daneben halbdurchsichtig (vormultipliziert).
     s.resources
@@ -188,8 +640,12 @@ fn skin_variant(max: Option<&str>, fixed: Option<&str>) -> Skin {
         }));
     s.resources
         .push(image("Play", 20, 20, 4, |k, _, _| PLAY_LOOK[k as usize]));
-    s.resources
-        .push(image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255)));
+    s.resources.push(if u6 {
+        image("PL", 120, 60, 1, |_, _, _| px(0, 0, 255))
+    } else {
+        image("PL", 8, 8, 1, |_, _, _| px(0, 0, 255))
+    });
+    s.resources.extend(menu_images());
     for (name, d) in [
         ("Schema", schema),
         ("AIMPMainForm", main),

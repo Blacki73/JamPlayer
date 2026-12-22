@@ -48,6 +48,11 @@ install -Dm644 "$common/$app_id.desktop" "$appdir/$app_id.desktop"
 install -Dm644 -t "$appdir/usr/share/applications" "$common/$app_id.desktop"
 install -Dm644 "$common/icons/$app_id.svg" "$appdir/$app_id.svg"
 install -Dm644 "$common/icons/$app_id.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+# Rastergrößen (U1; aus dem SVG mit `make icons`, eingecheckt)
+for n in 32 64 128 256; do
+  install -Dm644 "$common/icons/hicolor/${n}x${n}/apps/$app_id.png" \
+    "$appdir/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
+done
 install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
 install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/jamplayer/LICENSE"
 ln -s "$app_id.svg" "$appdir/.DirIcon"

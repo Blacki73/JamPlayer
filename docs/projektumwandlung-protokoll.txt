@@ -3497,3 +3497,408 @@ Tests (+5, Workspace 526): jam-skin-engine tests/slider_masked.rs 4 (Index, Test
     Projektinhaber, ins Repo aufgenommen. Das Icon ersetzt den Platzhalter
     packaging/common/icons/io.github.blacki73.JamPlayer.svg (.deb, AppImage, .DirIcon); das Logo
     steht oben in der README. Fensterbild zur Laufzeit (X11 _NET_WM_ICON) noch nicht gesetzt.
+
+2026-12-21 Spec-Team: Testversion 0.2.0 abgeschlossen, Meilenstein 0.3.0 geplant
+  - Mit Freigabe des Projektinhabers testversion nach main zusammengeführt (0df8372, make ci
+    grün, 526 Tests), Tag v0.2.0 gesetzt (nicht gepusht).
+  - PLAN §4: Meilenstein Testversion v0.3.0 „Alltag“ mit Schritten U1–U7 (MPRIS/eine Instanz,
+    Playlist-Bedienung, Tastatur und Menüs, Visualisierung, Equalizer-Fenster, Fenster,
+    Freigabe). Branch testversion-0.3.
+
+2026-12-21 Spec-Team: Spec-Arbeit U2 (Playlist-Bedienung)
+  - Beobachtung an Pandemic mit 5 bzw. 15 Einträgen: Auswahl (Klick, Umschalt, Strg, Kopf,
+    leerer Bereich), Tasten (Pfeile, Pos1, Ende, Bild ↓, Eingabe, Entf, Strg+A), Mausrad,
+    Zuklappen, Ziehen, Kontextmenü (Bild für U3). Hinweis: das AIMP-Fenster „Music Library“ lag
+    über der Playlist und fing Klicks ab; Skript schiebt Nebenfenster jetzt weg.
+  - skin-list-controls.md v0.15 §3.7, Testfälle 25–28.
+
+2026-12-21 Spec-Team: Spec-Arbeit U3 (Menüs)
+  - Beobachtung an Pandemic: Kontextmenü eines Eintrags, Untermenü, Hauptmenü (MenuBtn),
+    Playlist-Liste. Vermessen gegen die Schema-Gruppe `menu` und die Texturen (Glyphs-Indizes,
+    Gutter-Einzelbilder normal/Haken/Radio).
+  - ui-menus.md v0.1 (neu), README der Specs ergänzt. Breitenregel offen.
+2026-12-21 Implementierungs-Team: U1 Desktop-Einbindung (Branch t03-u1 ab 23012b2)
+Gelesen: PLAN §4 (Meilenstein 0.3.0, U1), BUGS.md, Protokoll; keine AIMP-Spec (eigene
+  Festlegungen, Rückfragen 149–154).
+MPRIS 2:
+  - Neue Bibliothek crates/jam-desktop (zbus 5, reines Rust, blockierende API mit eigenem
+    Bus-Thread): org.mpris.MediaPlayer2 (Identity, DesktopEntry, Raise, Quit, …) und
+    org.mpris.MediaPlayer2.Player (PlaybackStatus, Metadata, Volume, Position, Rate, Can*,
+    Play/Pause/PlayPause/Stop/Next/Previous/Seek/SetPosition/OpenUri, Signal Seeked,
+    PropertiesChanged bei Änderung). Die Oberfläche liefert einen Snapshot, Aufträge kommen über
+    einen Kanal zurück.
+  - apps/jamplayer/src/desktop.rs: Snapshot aus der Session, Aufträge an die Session, Cover im
+    Ordner (Rückfrage 153). Skin-Oberfläche: FormWindow::external (neuer Haken im
+    WindowContent-Trait, im Takt aufgerufen; Reaction.raise holt das Fenster nach vorn).
+    Terminal-Oberfläche: im Hauptschleifendurchlauf.
+  - Ohne Session-Bus weiter ohne MPRIS, Meldung nur mit JAMPLAYER_DEBUG.
+  - --tui ohne Audiogerät jetzt mit stummem Ausgabeweg (Rückfrage 154).
+Eine Instanz:
+  - Besitz von org.mpris.MediaPlayer2.jamplayer; ein weiterer Aufruf ruft
+    io.github.blacki73.JamPlayer.Open(as) auf und endet (ohne Pfade: Raise). Übergebene Dateien
+    werden angehängt, der erste neue Titel spielt (Rückfrage 151). --new-instance meldet sich
+    unter …jamplayer.instance<PID> an. zbus meldet einen vergebenen Namen als Fehler NameTaken,
+    nicht als Antwort Exists (im Test aufgefallen, behandelt).
+Fensterbild:
+  - Werkzeug apps/jam-icons (resvg ohne Standard-Features) rastert das SVG in hicolor-PNGs
+    32/64/128/256 (make icons, eingecheckt; Test prüft Aktualität). jam-render/src/icon.rs bettet
+    32/64/128 ein und setzt _NET_WM_ICON per x11rb; winit with_name → WM_CLASS
+    jamplayer/io.github.blacki73.JamPlayer und Wayland app_id. StartupWMClass in der
+    Desktop-Datei angepasst. .deb und AppImage enthalten die PNGs (Rückfrage 152).
+Tests:
+  - apps/jamplayer/tests/desktop.rs, make test-desktop (xvfb-run + dbus-run-session, in make ci):
+    playerctl play/pause/play-pause/position (absolut und relativ)/volume/next/previous/stop,
+    Metadata (Titel/Interpret aus LIST-INFO der erzeugten WAV, URL, Länge), Seeked und
+    PropertiesChanged per dbus-monitor, zweiter Aufruf mit Datei (übergeben, angehängt, spielt),
+    ohne Datei (nach vorn), --new-instance, Quit; _NET_WM_ICON (3 Größen) und WM_CLASS über
+    x11rb; Terminal-Oberfläche in einem Pseudoterminal (script). Wiedergabe über den stummen
+    Ausgabeweg. 15 Läufe hintereinander, 14 grün; ein Lauf scheiterte, weil Xvfb keine
+    Verbindung annahm („Failed to open connection to X server“), nicht reproduzierbar.
+    Gegenprobe: ohne Seeked-Signal schlägt der Test fehl.
+  - Containerfile: dbus-daemon, dbus-bin, playerctl, bsdutils.
+  - Neue Unit-Tests: jam-desktop (URLs, Metadata), jamplayer desktop.rs (Cover-Suche, Aufträge
+    ohne Titel), jam-icons (PNGs aktuell, Inhalt sichtbar), jam-render icon.rs (eingebettete
+    Bilder, _NET_WM_ICON-Daten).
+Abweichungen: kein Unix-Socket als Ersatz ohne Session-Bus (Rückfrage 150); Fensterbild-PNGs
+  eingecheckt statt beim Bau gerastert (Laufzeit ohne resvg; Rückfrage 152); --tui ohne
+  Audiogerät jetzt stumm statt Fehler (Rückfrage 154); StartupWMClass geändert.
+Angepasste Tests: keine.
+Rückfragen: 149–154.
+Tests (+9, Workspace 535): make ci grün (inkl. test-gui, test-wayland, neu test-desktop),
+  make dist grün (Version 0.2.0; .deb/AppImage mit hicolor-PNGs 32/64/128/256).
+
+2026-12-21 Spec-Team: U1 zusammengeführt (20cd5e8), Antworten 149–154
+  - MPRIS, eine Instanz, Fensterbild und PNG-Icons; make ci grün (535 Tests, test-desktop
+    unter dbus-run-session und Xvfb). Nächster Schritt U2 (Playlist-Bedienung, Spec §3.7).
+
+2026-12-21 Spec-Team: Spec-Arbeit U4 (Spektrumanzeige)
+  - Eigene Sinus-Testtöne (Frequenz-, Halbton-, Pegelreihe, Tonstoß) in der Referenzumgebung mit
+    Pandemic abgespielt, Spektrumanzeige aufgenommen (VIS1–3, VIST1).
+  - skin-visual.md v0.1 (neu): Säulenlage, Pegelformel h = H·ln(1+720·A)/3,975, Bandtabelle für
+    18 Säulen, Zeitverhalten von Säule und Spitze.
+2026-12-21 Implementierungs-Team: U2 Playlist-Bedienung (Branch t03-u2 ab dc1aeb7)
+Gelesen: skin-list-controls.md v0.15 §3.6/§3.7 und Testfälle 25–28, ui-behaviour.md §2.3
+  (Slider-Regeln für die Bildlaufleiste), skin-layout.md §7.13, BUGS.md, Protokoll.
+Engine (jam-skin-engine):
+  - PlaylistUi jetzt über Zeilen: ausgewählte Einträge und Köpfe, Fokus und Anker als
+    PlRowKind, zugeklappte Gruppen, Bildlauf (wirksam begrenzt auf den Inhalt,
+    playlist_scroll_offset).
+  - Neues Modul form/lists/playlist_input.rs: Klick, Umschalt-/Strg-Klick, Kopf-Klick (Kopf und
+    Gruppe), Klick ins Leere, Rechtsklick wählt, Doppelklick spielt, Auf-/Zuklappknopf
+    (Einzelbild 0/1); Tasten ↑/↓ (+Umschalt), Pos1, Ende, Bild ↑/↓, Eingabe, Entf, Strg+A
+    (Form::key_down, ListKey, Modifiers über Form::set_modifiers); Mausrad eine Zeile je
+    Raste; Fokus sichtbar halten; Ziehen zum Umsortieren (auch Mehrfachauswahl).
+  - Entfernen/Umsortieren über neue ActionHandler-Methoden remove_entries/move_entries; der
+    Bedienzustand für den erwarteten neuen Inhalt wird vorab abgelegt (Signatur der neuen
+    Liste), sodass Auswahl und Fokus nach der Änderung stimmen.
+  - Farben: HeaderBackgroundColors für ausgewählte Köpfe, Fokusrahmen am Kopf; ohne
+    Fensterfokus …Inactive-Namen und kein Fokusrahmen (Form::set_list_active).
+  - ScrollBar an der Playlist: Pfeile eine Zeile, Klick/Ziehen in der Bahn nach Slider-Regeln,
+    Mausrad über der Leiste (scrollbar_geometry/scrollbar_press/scrollbar_drag).
+Fenster/App:
+  - jam-render: WindowContent::key, modifiers, focus_changed; Key/KeyModifiers aus winit
+    (Pfeile, Bild, Pos1, Ende, Eingabe, Entf, Zeichen).
+  - jamplayer: FormWindow leitet Tasten, Umschalt/Strg und Fokus weiter; Commands
+    RemoveEntries/MoveEntries ändern die angezeigte Playlist der Sitzung (danach
+    Session::refresh); gespeichert wird beim Beenden wie bisher.
+  - testskin: Variante skin_with_playlist (Playlist 105×200, Pandemic-Maße, Bildlaufleiste).
+Tests:
+  - jam-skin-engine tests/playlist_u2.rs (9): Maße 25/32, Testfälle 25–28, Zuklappen,
+    Eingabe/Doppelklick/Rechtsklick, Inactive-Farben, Bildlaufleiste; playlist_input
+    moved_order (1).
+  - jamplayer skinwin remove_and_move_change_session; gui.rs playlist_clicks_keys_and_session
+    (Xvfb, XTEST: Klick, Umschalt+Klick, Entf, Ziehen, ↑/↓, Strg+A, Bildschirmfoto-Farben,
+    gespeicherte Sitzung).
+Angepasste Tests (playlist_t4.rs): focus jetzt PlRowKind (focused_item()); Kopf-Klick wählt
+  jetzt Kopf und Gruppe (vorher ohne Wirkung, Antwort 132 d); Mausrad eine Zeile je Raste
+  (vorher drei Einträge, Antwort 132 d) – beides durch §3.7 v0.15 ersetzt.
+Abweichungen: Rechtsklick auf einen schon ausgewählten Eintrag behält die Mehrfachauswahl
+  (Rückfrage 157); keine Einfügemarke beim Ziehen.
+Hinweis Umgebung: Im Container sammelt niemand beendete Xvfb-Prozesse ein (Zombies, Sperrdatei
+  /tmp/.X99-lock); einzelne Läufe von xvfb-run scheitern dadurch mit „Connection refused“.
+  Wiederholung genügt; kein Fehler im Programm.
+Rückfragen: 155–159.
+Tests (+12, Workspace 547): make ci grün (inkl. test-gui mit neuer Klickfolge, test-wayland,
+  test-desktop), make dist grün (Version 0.2.0).
+
+2026-12-21 Spec-Team: U2 zusammengeführt (51c664f), Antworten 155–159
+  - Playlist-Bedienung nach skin-list-controls §3.7; make ci grün (547 Tests); Bildvergleiche
+    unverändert. Hinweis des Agenten: Xvfb-Zombies im Container (gelegentlich „Connection
+    refused“); siehe BUGS/Protokoll des Agenten.
+
+2026-12-21 Spec-Team: Spec-Arbeit U5 (Equalizer-Fenster)
+  - EqualizerFrame Pandemic mit Bandwerten, Vorverstärkung und Balance über das AIMP-Profil
+    (danach zurückgesetzt). Ruhebild-Abweichung 4,7 %: fehlende EQ-Kurve, Balance-Fortschritt
+    von links statt von der Mitte, linker Rand (Andocken, offen).
+  - skin-data-providers v0.18 §12, skin-layout v0.21 §7.16 (Balance), skin-visual v0.2 §8.
+2026-12-21 Implementierungs-Team: U3 „Menüs und Tastatur“ (Branch t03-u3 ab 2c0363c)
+Grundlage: docs/spec/ui-menus.md v0.1, skin-text.md (Textmaß), Katalog (`PopupMenu`).
+Engine (jam-skin-engine):
+  - Neues Modul menu: MenuItem (Text, Kürzel, Haken/Radio, verfügbar, fett, Symbol,
+    Untermenü, Trennlinie), MenuLook, layout/render, Lage (place, below_button,
+    place_submenu), MenuStack (offene Menüs, Maus, Tasten, Untermenü nach 400 ms, Escape).
+  - Maße nach §2: Rahmen 1+1 px, Zeile = Höhe von `Texture` (20), Trennlinie = Höhe von
+    `TextureSeparator` (5), Randspalte = Breite von `TextureGutter` (25), Text bei 31, Symbol
+    bei (+4, +2), Kürzel mit letztem Tintenpixel bei Breite − 12, Pfeil bei Breite − 17…−15.
+  - Breitenregel 31 + max(t + 26, t + 23 + k + 12), mindestens 118 (Rückfrage 160): trifft
+    222/176/148/118 mit den Texten aus §5 (gemessen mit dem eigenen Textmaß, Test).
+  - Form: Gruppe `menu` des Schemas (Font/FontDisabled/FontSelected, ColorBorder1/2,
+    Texture, TextureGutter, TextureSeparator, Glyphs) → Form::menu_look; ohne Gruppe
+    Vorgabe (Rückfrage 161). PointerResponse::menu (MenuRequest): Rechtsklick in die
+    Playlist, Knopf mit `PopupMenu` (Rückfrage 164). Form::key_playlist_ui.
+Fenster (jam-render):
+  - WindowContent::popups/render_popup/popup_pointer/popups_dismissed; Menüs als eigene
+    randlose Fenster (X11 override_redirect + POPUP_MENU; Wayland gewöhnliche Fenster,
+    Rückfrage 165); Tasten aus allen eigenen Fenstern an den Inhalt; Fokusverlust 200 ms
+    schließt die Menüs.
+  - Key um ←, →, Leertaste, Einfg, F4 erweitert; KeyModifiers::alt; Reaction::on_top
+    (Immer im Vordergrund) und Reaction::resize (Skinwechsel: Größe, Titel, Grenzen neu).
+Desktop (jam-desktop): Modul chooser: Portal FileChooser über zbus, sonst zenity/kdialog,
+  sonst Meldung (Rückfrage 166).
+App (jamplayer):
+  - menus.rs: Kontextmenü der Playlist, Hauptmenü (Über, Öffnen, Skins ▸ mit Wechsel zur
+    Laufzeit, Immer im Vordergrund, Beenden), Playlist-Liste, `pmAdd`/`pmSorting`;
+    Befehle (Entfernen, Doppelte/Nicht vorhandene, Sortieren, Dateiordner via xdg-open,
+    Dateiauswahl im Thread).
+  - Tastenkürzel (Rückfrage 167): Leertaste, Strg+→/←, →/← (5 s), +/− (2 %), Einfg,
+    Strg+Einfg, Alt+O; bei offenem Menü bedienen Pfeile/Eingabe das Menü.
+  - shown_playlist: jetzt die aktive Playlist, sonst die des laufenden Titels (Playlist-Liste).
+  - skinwin::run liefert den (ggf. gewechselten) Skin zum Speichern zurück.
+  - testskin: Gruppe `menu` (eigene Farben/Bilder), Knopf `MenuBtn` (60, 34) mit pmMainMenu.
+  - deb: Recommends xdg-desktop-portal, xdg-utils; Suggests zenity | kdialog. PLAN §3 ergänzt
+    (keine neue Crate-Abhängigkeit).
+Tests:
+  - jam-skin-engine tests/ui_menus.rs (10): Testfälle 1–4, Knöpfe mit PopupMenu, Vorgabe ohne
+    Gruppe, Breiten der vier Belege, Maus-/Tastaturbedienung, Bildschirmrand; menu (2).
+  - jam-desktop chooser (2); jamplayer skinwin (3): Kontextmenü (Lage, Untermenü, Escape,
+    Klick außerhalb, Entfernen, Sortieren, Doppelte/Nicht vorhandene), Hauptmenü (Lage unter
+    dem Knopf, Vordergrund, Skinwechsel), Tastenkürzel.
+  - gui.rs menus_open_choose_and_shortcuts (Xvfb, XTEST): Rechtsklick → Menü an der Maus,
+    Bildvergleich pixelgleich mit dem selbst gezeichneten Menü des Testskins, Untermenü nach
+    Verweilen, zweimal Escape, Eintrag wirkt, Hauptmenü am MenuBtn, Klick daneben schließt,
+    − und Strg+→ (gespeicherte Sitzung: Lautstärke 0,96, zweiter Titel aktuell).
+Angepasste Tests: skinwin frame_matches_skin_render prüft das Grau jetzt bei (5, 40) statt
+  (60, 40) (dort liegt jetzt der neue Knopf `MenuBtn` des Testskins).
+Beobachtung Xvfb: Nach dem Schließen eines Menüs unter der Maus meldet X die erste Bewegung
+  im Hauptfenster mit der alten Lage; der GUI-Test bewegt die Maus deshalb vor dem nächsten
+  Rechtsklick zweimal. Mit echter Maus ohne Bedeutung.
+Rückfragen: 160–167.
+Tests (+18, Workspace 565): make ci grün (inkl. test-gui, test-wayland, test-desktop), make
+  dist grün (Version 0.2.0).
+
+2026-12-21 Spec-Team: U3 zusammengeführt (39ab3c9), Antworten 160–167
+  - Menüs und Tastatur; make ci grün (565 Tests). Kontextmenü mit Pandemic gegen AIMP-Bild
+    geprüft (Aussehen stimmt). BUG-015 (ALSA-Meldungen auf stderr) eingetragen.
+
+2026-12-21 Spec-Team: Spec-Arbeit U6 (Fenster), ui-window.md v0.1
+  - Referenzumgebung um openbox ergänzt (setup.sh), Ziehen an Fensterrändern von Pandemic
+    beobachtet: Griffzone 4…8 px innen, Breite fest → Verschieben, Ablösen der Playlist.
+2026-12-21 Implementierungs-Team: U4 „Visualisierung im Skin“ (Branch t03-u4 ab a86b95e)
+Grundlage: docs/spec/skin-visual.md v0.2 (§1–§8, Testfälle 1–8), skin-layout.md v0.21 §7.16
+(Balance), skin-data-providers.md v0.18 §12 (Equalizer, Balance).
+Audio (jam-audio, jam-dsp):
+  - DspChain::process geteilt in process_effects/process_volume; OutputPipe greift dazwischen
+    ab (nach Klangbearbeitung und Ein-/Ausblendungen, vor Lautstärke/Loudness/Begrenzer;
+    Entscheidung zum [UNBESTÄTIGT] des Auftrags: vor der Lautstärke, Rückfrage 168).
+  - Neues Modul vis.rs: VisTap (Ringpuffer 4096 Stereoframes, Echtzeitpfad nur try_lock,
+    Zähler `written`); Player::visual().
+  - BUG-015: Fehler-Handler der `alsa`-Bindung (thread-lokal, sicheres API) um Auflisten,
+    Öffnen und Starten; take_alsa_messages; JamPlayer gibt sie nur mit JAMPLAYER_DEBUG aus.
+    Neue direkte Abhängigkeit alsa 0.11 (war über cpal schon im Baum; PLAN §3). Rückfrage 174.
+Engine (jam-skin-engine):
+  - visual.rs: eigene Radix-2-FFT 2048 mit Hann-Fenster, Spektralspitzen (lokale Maxima,
+    log-parabolisch interpoliert, Grundrauschen −100 dBFS), Bänder (n = 18 Tabelle
+    lückenlos, sonst Regel e(u)), Pegel §3, Säulenlayout §2, Zeitverhalten §5 (Columns).
+  - form/visual.rs: VisualInput, Form::visual_step/has_spectrum/spectrum_active/
+    spectrum_frame; Zeichnen von SpectrumDisplay (PeakColumns bzw. Color, PeakColor bzw.
+    PeakLimits, DisablePeaks, FlipVertically, Source) und EqualizerDisplay (Kurve,
+    gestrichelte Vorverstärkung, Flächen); equalizer_curve, preamp_line. `Color` von
+    SpectrumDisplay füllt nicht mehr die Fläche. WaveformDisplay/VisualDisplay: nur Skin.
+  - Slider an prvBalance: Fortschritt von der Mitte (Rückfrage 173).
+  - PlaybackState.equalizer (EqualizerValues) → Regler prvEqualizer.Band<n>/Preamp.
+JamPlayer:
+  - skinwin: VisClock, Takt VIS_TICK 40 ms nur bei Wiedergabe oder fallenden Säulen; ohne neue
+    Daten seit 120 ms gilt Stille (Pause); Stopp leert sofort; gestoppt kein Takt, keine FFT.
+    Equalizer-Werte aus Player::dsp().
+  - testskin: SpectrumDisplay „Spec“ (2, 12, 26×16, 5 Säulen, Farben statt Bilder; gestoppt
+    unsichtbar, Ruhebild unverändert).
+  - Bildvergleich: gestoppt zeigen skin-render und --dump-rects nur `Skin` der Anzeige (keine
+    Säulen) – die Maske für SpectrumDisplay im Ruhebild kann entfallen.
+Rückfragen: 168–174.
+Angepasster Test: skinwin live_session_drives_providers erwartet während der Wiedergabe den
+  Takt 40 ms (der Test-Skin hat jetzt eine Spektrumanzeige).
+Tests (+17, Workspace 582): jam-skin-engine tests/visual_u4.rs (11: Testfälle 1–8, Stopp,
+  FlipVertically/Color, Wellenform/Visualisierung nur Skin), visual (3), jam-audio vis (1),
+  jamplayer skinwin spectrum_follows_output (Abgriff bei Lautstärke 0, Takt, Stopp),
+  gui.rs spectrum_shows_test_tone (Xvfb, stummer Ausgabeweg, 1-kHz-Ton: Säule 1 gefüllt,
+  Säule 3 leer, Stopp leert, kein `ALSA lib` auf stderr). make ci grün (inkl. test-gui,
+  test-wayland, test-desktop; Protokoll ohne `ALSA lib`), make dist grün (Version 0.2.0).
+
+2026-12-21 Spec-Team: U4 zusammengeführt (2f085b4), Antworten 168–174
+  - Spektrum- und Equalizer-Anzeige; make ci grün (582 Tests); Spektrum mit Pandemic gegen
+    AIMP-Bilder geprüft (gleiche Säulen, Höhen ±2 px). BUG-015 erledigt.
+
+2026-12-21 Implementierungs-Team: U5 „Equalizer-Fenster bedienbar“ (Branch t03-u5 ab 376cf12)
+Grundlage: docs/spec/skin-data-providers.md v0.18 §12 (Bänder, Vorverstärkung, Ein/Aus,
+Balance), skin-legacy-aimp2-katalog.md (EqualizerFrame.Visible, pmEqualizer/pmEQPresets),
+skin-data-providers-katalog.md (prvEqualizer, acEqualizerSwitch, acMainDSPManagerEQ).
+Audio (jam-dsp, jam-session):
+  - DspSettings.balance (−1 … +1, serde-Vorgabe 0); balance_gains (Gegenseite linear
+    abgesenkt); DspChain wendet sie nach der Lautstärke auf die Kanäle 0/1 an (Rampe je Block).
+  - window_presets: Flat, Rock, Pop, Jazz, Klassik, Bass, Höhen, Stimme (eigene Werte).
+  - SessionState.equalizer_window (fehlt in alten Dateien; nur gespeichert, wenn offen).
+Render (jam-render window.rs):
+  - Weitere eigene Fenster: WindowContent::extra_windows/render_extra/extra_pointer/
+    extra_closed/extra_moved (ExtraSpec mit Schlüssel, Größe, Wunschlage, Bildzähler);
+    randlos, durchsichtig; Ziehen verschiebt das jeweilige Fenster (Drag mit Ziel);
+    Tasten gehen an den Inhalt; CloseRequested der Fensterverwaltung schließt nur dieses.
+Engine (jam-skin-engine):
+  - PopupMenu::Equalizer/EqPresets (pmEqualizer, pmEQPresets); Form::has_popup_menu,
+    Form::embeds_form.
+  - RestState::set_toggle: Pin zugleich Zustand und Aktion (prvEqualizer.Enabled,
+    acEqualizerSwitch.State), als Aktion immer verfügbar.
+  - PlaybackState: EqualizerValues.enabled, balance (prvBalance.Action p = (b + 1)/2),
+    equalizer_window (EqualizerFrame.Visible = 1).
+JamPlayer:
+  - eqwin.rs (neu): EqualizerFrame als eigenes Fenster unter dem Hauptfenster (Rückfrage 175),
+    gemeinsame Aktions-Schnittstelle; Schieber prvEqualizer.Band<n>/Preamp (0,1 dB) und
+    prvBalance (ganze Schritte) → Player::set_dsp sofort (Rückfrage 176); Ein/Aus über
+    acEqualizerSwitch/prvEqualizer.Enabled; Öffnen über EqualizerFrame.Visible,
+    acMainDSPManager(EQ), Hauptmenü „Equalizer“ (Haken).
+  - Menü Equalizer (Ein/Aus, Voreinstellungen, Zurücksetzen) am Skin-Knopf pmEqualizer/
+    pmEQPresets, sonst im Hauptmenü „Equalizer-Einstellungen ▸“ (Rückfrage 177).
+  - Sitzung: offenes Fenster wird gespeichert und beim Start wieder geöffnet; Werte, Ein/Aus,
+    Vorverstärkung und Balance über DspSettings.
+  - testskin: skin_with_equalizer (Knopf EqBtn, Formular EqualizerFrame mit zwei Bändern,
+    Vorverstärkung, Balance, Kurve, Schalter, Voreinstellungsknopf).
+Bildvergleich EqualizerFrame Pandemic gegen AIMP: nicht durch das Implementierungs-Team
+  möglich (spec-ref/ und fremde Skins gesperrt), Rückfrage 178.
+Rückfragen: 175–178.
+Angepasste Tests: keine (skinwin::run hat den neuen Parameter eq_window und liefert das
+  offene Fenster mit zurück).
+Tests (+7, Workspace 589): jam-dsp balance_lowers_other_side, window_presets_in_range;
+  jam-session tests/state.rs equalizer_state_roundtrip; jamplayer eqwin slider_values_round
+  (Schieber → dB/Balance → DspSettings, Rundung), equalizer_window_controls_session (Knopf
+  öffnet unter dem Hauptfenster, Band/Balance/Schalter wirken auf die Sitzung, Kurve ändert
+  sich, Menü am Skin-Knopf relativ zum Equalizer-Fenster, Voreinstellung, Zurücksetzen,
+  Schließen und Wiederöffnen an der alten Lage), restored_values_show_in_window; gui.rs
+  equalizer_window_drag_and_restore (Xvfb: Knopf öffnet, Ziehen ändert die Kurve, Neustart
+  öffnet das Fenster mit derselben Kurve). make ci grün (inkl. test-gui), make dist grün
+  (Version 0.2.0).
+
+2026-12-21 Spec-Team: U5 zusammengeführt (9e6af29), Antworten 175–178
+  - Equalizer-Fenster; make ci grün (589 Tests). Bildvergleich EqualizerFrame 4,31 %;
+    Rest Referenz-Versatz und Balance-Fortschritt in skin-render (Nacharbeit beauftragt).
+
+2026-12-21 Implementierungs-Team: U5b „Balance im Ruhebild“ (Branch t03-u5b ab c6a9bc4)
+Auftrag: Mitte-Regel (skin-layout.md v0.21 §7.16) auch in skin-render/Ruhezustand.
+Befund: Die Regel liegt im Zeichnen der Engine (Form::render, Schieberegler), nicht im Player;
+  skin-render ruft dieselbe Funktion. Neuer Test geht den Weg von skin-render (ACS5 schreiben,
+  read_skin, migrate_skin, Form::load ohne Zustand = Ruhezustand §10): Slider 121 breit,
+  Schieber 9, pfmReplace, an prvBalance.Action, allein und in einem Dock-Bereich eingebettet,
+  auch mit zweiter Verknüpfung → Schieber in der Mitte, kein Fortschritt; Gegenprobe
+  prvVolume füllt von links. Die beim Bildvergleich gesehene Füllung muss aus einer uns
+  unbekannten Form des Pandemic-BalanceSlider stammen (andere Verknüpfung, anderes Element
+  darunter); Rückfrage 179 mit der Bitte um die Elementdaten. Ein Versuch, die Regel auf
+  Verknüpfungen ohne TargetPin bzw. mit `Source = prvBalance.<Pin>` auszudehnen, wurde
+  verworfen: dort liefert der Ruhezustand keine Position (Schieber links), die Regel würde
+  dann gerade von links bis zur Mitte füllen.
+Code: keine Änderung. Test (+1, Workspace 590): jam-skin-engine tests/visual_u4.rs
+  balance_rest_image_without_progress. make ci grün.
+Rückfragen: 179.
+
+2026-12-21 Spec-Team: Antwort 179, skin-layout v0.22 §7.16
+  - Balance-Regler: Einzelbild 0/1 = Fortschritt links/rechts der Mitte, keine Bahn
+    (Pandemic als Daten geprüft; Balance ±50 in AIMP beobachtet).
+
+2026-12-21 Implementierungs-Team: U5b Teil 2 „Balance-Einzelbilder“ (t03-u5b, testversion-0.3
+  bei 4f904ca hineingeführt; Konflikte nur in rueckfragen.md/Protokoll, beide Teile behalten)
+Grundlage: skin-layout.md v0.22 §7.16 (Antwort 179).
+Engine: waagerechter Slider mit Mitte-Regel (an prvBalance) zeichnet keine Bahn mehr; links der
+  Mitte Ausschnitt aus Einzelbild 0, rechts aus Einzelbild 1 (bei nur einem Einzelbild 0), an
+  derselben Stelle, dann der Schieber. Mittlere Spalte bei ungerader Breite auf beiden Seiten
+  (121 → links bis x 60, rechts ab x 60; Rückfrage 180).
+Angepasste Tests: visual_u4 balance_progress_from_middle (Testbild: Einzelbild 0 nur links,
+  Einzelbild 1 nur rechts orange; 0 → nichts, −50 → x 37…60 sichtbar neben dem deckenden
+  Schieber 28…36, +50 → x 60…83 vor dem Schieber 84…92, keine Bahn), balance_rest_image_
+  without_progress (gleiche Bilder; Balance 0 weder Bahn noch Fortschritt; prvVolume mit Bahn).
+  Außerdem gui.rs spectrum_shows_test_tone: Säule 3 wird nicht mehr sofort, sondern bis zu 3 s
+  auf „leer“ geprüft (Einsatz des Tons setzte unter Last dort kurz eine Spitzenmarke; der Test
+  scheiterte in zwei von vier make-ci-Läufen).
+Rückfragen: 180. make ci grün (590 Tests).
+
+2026-12-21 Spec-Team: U5b zusammengeführt (d00351a), Antwort 180
+  - Balance-Regler nach v0.22; make ci grün (590 Tests); EqualizerFrame Pandemic 3,41 %.
+
+2026-12-21 Spec-Team: ui-window.md v0.2 (Ablösen, Einrasten ~8 px an sichtbaren Rändern,
+  gemeinsames Verschieben) aus Beobachtung Pandemic unter openbox.
+
+2026-12-22 Implementierungs-Team: U6 „Fenster“ (Branch t03-u6 ab 2f41291)
+Grundlage: docs/spec/ui-window.md v0.2 (§1 Größe ändern, §2 Verschieben, §3 Andocken,
+Testfälle 1–4), skin-layout.md §2 (AllowResizeBy…, SizeMinimal/SizeMaximal).
+Render (jam-render):
+  - dock.rs (neu, ohne Fenster testbar): Insets/visible_insets (Alpha ≥ 128, Rückfrage 181),
+    edge_hit (Griffzone Rand … Rand + 4; unten/links/rechts/Ecken nach erlaubter Richtung,
+    sonst und oben verschieben; Rückfrage 182), resized (Grenzen, links bleibt der rechte
+    Rand), snap_delta (Schwelle 8, Kante an Kante, Bildschirmrand), attached/group.
+  - window.rs: Druck mit links fragt WindowContent::edge_hit; Größe ändern selbst (X11 ohne
+    _NET_WM_MOVERESIZE der Fensterverwaltung) bzw. drag_resize_window; Mauszeiger mit
+    Größenpfeilen; Verschieben (X11) mit Einrasten an anderen eigenen Fenstern und am
+    Bildschirm, das Hauptfenster nimmt eingerastete Fenster mit (Rückfrage 184); weitere
+    Fenster mit Mindest-/Höchstgröße und Resized; Reaction::drag_extra (neues Fenster folgt
+    der Maus); PopupEnv::positions; WindowContent::visible_insets/moved/initial_position.
+Engine: Form::undocked_form(_mut), Form::docked_form_rect.
+Sitzung: SessionState.windows (WindowLayout: main, playlist_detached, playlist, equalizer;
+  WindowGeom), fehlt in alten Dateien (Rückfrage 186).
+JamPlayer:
+  - winlayout.rs (neu): ablösbares Formular (erstes im Dock-Bereich), Ablösen durch Ziehen an
+    freier Fläche (nur mit steuerbaren Lagen) bzw. über das Hauptmenü „Playlist abdocken/
+    andocken“; Schließen durch die Fensterverwaltung dockt wieder an (Rückfrage 183);
+    Tasten und Kontextmenü an die abgelöste Playlist; Griffzonen je Fenster; Speichern und
+    Wiederherstellen (skinwin::Windows statt bool in skinwin::run).
+  - Wayland: kein Ablösen durch Ziehen, kein Einrasten (Rückfrage 185).
+  - testskin: skin_window/acs5_window (Breite fest, Dock-Bereich ohne Mindesthöhe, Playlist
+    120×60).
+Angepasste Tests: Testumgebungen ENV in skinwin/eqwin mit positions = false (bisheriges
+  Verhalten). skinwin::run hat statt `eq_window: bool` den Parameter `Windows`.
+Tests (+9): jam-render dock (5: Testfälle 1–4, Rand aus Alpha), jam-session
+  window_layout_roundtrip, jamplayer winlayout (3: Griffzonen, Ablösen/Andocken/Speichern/
+  Wiederherstellen, ohne steuerbare Lagen kein Ablösen), gui.rs window_resize_detach_snap_
+  restore (Xvfb: Höhe +20 am unteren Rand, rechter Rand verschiebt, Ablösen per Ziehen,
+  Einrasten 5 px unter dem Hauptfenster, gemeinsames Verschieben, Neustart stellt Lagen,
+  Größen und Ablösung wieder her).
+Rückfragen: 181–186.
+
+2026-12-22 Spec-Team: U6 zusammengeführt (d5bfe7a), Antworten 181–186
+  - Fenster: Größe ändern, Ablösen, Einrasten, gemeinsames Verschieben; make ci grün (600 Tests).
+
+2026-12-22 Implementierungs-Team: U7 „Freigabe 0.3.0 vorbereiten“ (Branch t03-u7 ab fbd5276)
+Grundlage: PLAN §4 (Testversion 0.3) U7, Auftrag des Koordinators.
+- Version 0.3.0: Cargo-Workspace (alle Crates, `--version`, „Über JamPlayer“ über
+  CARGO_PKG_VERSION; Pakete über packaging/common/version.sh), Hilfetext „Testversion 0.3“,
+  AppStream-Eintrag <release version="0.3.0">.
+- CHANGELOG.md (neu, deutsch): neu seit 0.2.0 nach U1–U6, behoben, Bekannte Grenzen
+  (Wayland-Menüs und -Fensterlage, Dateiinfo ausgegraut, Wellenform/Visual leer, Einrasten nur
+  X11). Rückfrage 187.
+- README: Status 0.3.0, „Checkliste 0.3.0“ im Abschnitt Testen (MPRIS/Medientasten, zweiter
+  Aufruf, Playlist, Menüs, Tastenkürzel, Spektrum, Equalizer-Fenster, Fenster X11, Fantasy/
+  Pandemic; Rückfrage 189), Paketnamen, Einschränkungen (Dateiinfo ausgegraut, Wayland-
+  Fenster).
+- Smoke-Test: gui.rs smoke_menu_equalizer_spectrum (Xvfb: Spektrum beim Testton, Hauptmenü
+  öffnen/schließen, Equalizer-Fenster über den Knopf, Beenden mit Exit-Code 0 ohne
+  Skriptfehler, Sitzung); wayland.rs wayland_smoke_equalizer_spectrum (weston headless:
+  Equalizer-Fenster aus der Sitzung, Spektrum per Bildschirmfoto, Beenden über MPRIS Quit;
+  ohne Klicks, Rückfrage 188). tools/smoke-test.sh ruft beide auf (Wayland nur mit weston);
+  tools/wayland-test.sh nimmt einen Testfilter und läuft mit dbus-run-session, wenn vorhanden.
+Angepasste Tests: keine (nur neue).
+Tests (+2): smoke_menu_equalizer_spectrum, wayland_smoke_equalizer_spectrum.
+Pakete: dist/jamplayer_0.3.0-1_amd64.deb, dist/JamPlayer-0.3.0-x86_64.AppImage.
+Nicht nach main zusammengeführt, kein Tag (macht der Koordinator nach Freigabe).
+Rückfragen: 187–189.
+
+2026-12-22 Spec-Team: U7 zusammengeführt, Antworten 187–189
+  - Version 0.3.0, CHANGELOG, Checkliste im README, Smoke-Test erweitert. Wartet auf Freigabe
+    durch den Projektinhaber (danach Merge nach main und Tag v0.3.0).
+
+2026-12-22 Spec-Team: Freigabe 0.3.0 durch den Projektinhaber („Freigeben und weiter“);
+  testversion-0.3 nach main zusammengeführt, Tag v0.3.0 (nicht gepusht).

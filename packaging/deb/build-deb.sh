@@ -25,6 +25,11 @@ install -Dm755 -t "$pkg/usr/bin" "${bins[@]/#/$bindir/}"
 install -Dm644 -t "$pkg/usr/share/applications" \
   "$common/$app_id.desktop" "$common/$app_id.SkinEditor.desktop"
 install -Dm644 "$common/icons/$app_id.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+# Rastergrößen (U1; aus dem SVG mit `make icons`, eingecheckt)
+for n in 32 64 128 256; do
+  install -Dm644 "$common/icons/hicolor/${n}x${n}/apps/$app_id.png" \
+    "$pkg/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
+done
 install -Dm644 "$common/$app_id.metainfo.xml" "$pkg/usr/share/metainfo/$app_id.metainfo.xml"
 
 doc="$pkg/usr/share/doc/jamplayer"
@@ -68,7 +73,9 @@ depends="$depends, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxk
 # Schriften wie die Referenzumgebung (skin-text.md §3): Liberation Sans als Ersatz der übrigen
 # Familien, Tahoma aus fonts-wine, DejaVu als letzte Rückfallebene.
 depends="$depends, fonts-liberation, fonts-wine, fonts-dejavu-core"
-recommends="libwayland-client0"
+# U3: Dateiauswahl über das Portal (sonst zenity/kdialog), Dateiordner öffnen über xdg-open
+recommends="libwayland-client0, xdg-desktop-portal, xdg-utils"
+suggests="zenity | kdialog"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 
 install -d "$pkg/DEBIAN"
@@ -80,6 +87,7 @@ Maintainer: JamPlayer contributors <noreply@github.com>
 Installed-Size: $size_kb
 Depends: $depends
 Recommends: $recommends
+Suggests: $suggests
 Section: sound
 Priority: optional
 Homepage: https://github.com/Blacki73/JamPlayer

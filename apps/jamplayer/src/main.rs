@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod desktop;
 mod skinwin;
 mod start;
 #[cfg(test)]
@@ -28,7 +29,7 @@ use jam_session::collect::collect;
 use jam_session::Session;
 
 const HELP: &str = "\
-JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.2)
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.3)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
@@ -42,6 +43,11 @@ Pfad oder den Namen eines Skins in diesem Ordner (mit oder ohne Endung, z. B. --
 lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
 Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
 Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
+
+Desktop: Skin- und Terminal-Oberfläche melden sich per MPRIS am Session-Bus an (Medientasten,
+playerctl, Desktop-Steuerung). Läuft JamPlayer schon, übergibt ein weiterer Aufruf seine Eingaben
+an die laufende Instanz (angehängt, der erste neue Titel spielt) und endet; ohne Eingaben holt er
+deren Fenster nach vorn. --new-instance startet trotzdem eine weitere Instanz.
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
@@ -77,6 +83,7 @@ Optionen:
                        speichert die Sitzung (mit dem Skin)
   --tui                Terminal-Oberfläche statt Skin-Fenster
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
+  --new-instance       Eigene Instanz, auch wenn JamPlayer schon läuft
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
@@ -105,6 +112,8 @@ struct Args {
     files: Vec<OsString>,
     line: bool,
     tui: bool,
+    /// `--new-instance`: nicht an eine laufende Instanz übergeben (U1).
+    new_instance: bool,
     skin: Option<PathBuf>,
     given: Given,
     session_file: Option<PathBuf>,
@@ -156,6 +165,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "--skin",
     "--tui",
     "--line",
+    "--new-instance",
     "--list-presets",
     "--list-devices",
     "--render",
@@ -206,6 +216,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
         files: Vec::new(),
         line: false,
         tui: false,
+        new_instance: false,
         skin: None,
         given: Given::default(),
         session_file: jam_session::state::default_path(),
@@ -402,6 +413,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
             "--no-session" => a.session_file = None,
             "--line" => a.line = true,
             "--tui" => a.tui = true,
+            "--new-instance" => a.new_instance = true,
             "--skin" => a.skin = Some(value("--skin")?.into()),
             _ if s.starts_with('-') && s != "-" => return Err(unknown_option(&s)),
             _ => a.files.push(arg),
@@ -531,7 +543,30 @@ fn build_session(args: &Args, player: Player) -> Result<(Session, PlaylistId), S
 
 /// Skin-Oberfläche: Skinwahl, Sitzung aus Eingaben bzw. gespeicherter Sitzung, Fenster,
 /// Speichern beim Beenden (T5).
+/// Eine Instanz (U1): an eine laufende Instanz übergeben (`None` = dieser Aufruf endet), sonst
+/// am Desktop anmelden (MPRIS; ohne Session-Bus `Some(None)`).
+fn desktop_or_hand_over(args: &Args) -> Option<Option<desktop::Desktop>> {
+    // „-“ (Standardeingabe) lässt sich nicht übergeben
+    let stdin = args.files.iter().any(|f| f == "-");
+    if args.new_instance || stdin {
+        return Some(desktop::Desktop::start(args.new_instance));
+    }
+    let files: Vec<PathBuf> = args.files.iter().map(PathBuf::from).collect();
+    if desktop::handed_over(&files) {
+        return None;
+    }
+    match desktop::Desktop::start(false) {
+        Some(d) => Some(Some(d)),
+        // inzwischen gestartete Instanz (Wettlauf): doch übergeben
+        None if desktop::handed_over(&files) => None,
+        None => Some(None),
+    }
+}
+
 fn run_skin(args: &Args) -> Result<(), String> {
+    let Some(desk) = desktop_or_hand_over(args) else {
+        return Ok(());
+    };
     let saved = match &args.session_file {
         Some(p) => match jam_session::state::SessionState::load(p) {
             Ok(s) => s,
@@ -572,6 +607,7 @@ fn run_skin(args: &Args) -> Result<(), String> {
                     std::sync::atomic::AtomicBool::new(false);
                 if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+                    alsa_diagnostics();
                 }
                 Player::open_silent(AudioSpec::new(44_100, 2))
             }
@@ -602,9 +638,18 @@ fn run_skin(args: &Args) -> Result<(), String> {
         }
         Ok(Session::new(p, seed()))
     });
-    let session = skinwin::run(&skin, session, Some(opener))?;
+    let windows = skinwin::Windows {
+        equalizer: saved.as_ref().is_some_and(|s| s.equalizer_window),
+        layout: saved
+            .as_ref()
+            .map(|s| s.windows.clone())
+            .unwrap_or_default(),
+    };
+    let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
     if let Some(path) = &args.session_file {
-        let st = start::state_to_save(session.as_ref(), saved, &skin);
+        let mut st = start::state_to_save(session.as_ref(), saved, &skin);
+        st.equalizer_window = windows.equalizer;
+        st.windows = windows.layout;
         if let Err(e) = st.save(path) {
             eprintln!("Sitzung nicht gespeichert ({}): {e}", path.display());
         }
@@ -696,7 +741,29 @@ fn print_playlist(session: &Session, id: PlaylistId) {
 }
 
 fn run_play(args: &Args) -> Result<(), String> {
-    let player = Player::open_device(args.device.as_deref()).map_err(|e| e.to_string())?;
+    use std::io::IsTerminal;
+    let use_tui =
+        args.tui || !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    // eine Instanz und MPRIS nur für die Terminal-Oberfläche (U1)
+    let desk = if use_tui {
+        match desktop_or_hand_over(args) {
+            Some(d) => d,
+            None => return Ok(()),
+        }
+    } else {
+        None
+    };
+    let player = match Player::open_device(args.device.as_deref()) {
+        Ok(p) => p,
+        // Terminal-Oberfläche ohne Audiogerät wie die Skin-Oberfläche: ohne Ton (Rückfrage 138;
+        // U1, Steuerung per MPRIS auch ohne Gerät)
+        Err(e) if use_tui => {
+            eprintln!("Kein Audiogerät verfügbar ({e}); Wiedergabe ohne Ton.");
+            alsa_diagnostics();
+            Player::open_silent(AudioSpec::new(44_100, 2))
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     println!("Ausgabe: {}", player.output_spec());
     let (mut session, list_id) = if args.files.is_empty() {
         restore_session(args, player)?
@@ -707,11 +774,8 @@ fn run_play(args: &Args) -> Result<(), String> {
         }
         s
     };
-    use std::io::IsTerminal;
-    let result = if args.tui
-        || !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
-    {
-        tui::run(&mut session)
+    let result = if use_tui {
+        tui::run(&mut session, desk)
     } else {
         play_loop(&mut session, list_id)
     };
@@ -884,6 +948,14 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
             }
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Abgefangene Meldungen der ALSA-Bibliothek (BUG-015) nur mit `JAMPLAYER_DEBUG` ausgeben.
+fn alsa_diagnostics() {
+    let m = jam_audio::take_alsa_messages();
+    if skinwin::debug_enabled() && !m.is_empty() {
+        eprint!("{m}");
     }
 }
 

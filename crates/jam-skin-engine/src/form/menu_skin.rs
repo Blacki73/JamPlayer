@@ -1,0 +1,187 @@
+//! Aussehen der Menüs aus der Skin-Gruppe `menu` (`ui-menus.md` v0.1 §1) und Menüknöpfe
+//! (`PopupMenu`, `skin-object-model-katalog.md`).
+
+use jam_render::Rect;
+use jam_skin_format::xml::Element;
+
+use super::Form;
+use crate::menu::MenuLook;
+use crate::props;
+use crate::resources::{ColorRef, TextureRef};
+use crate::text::{HAlign, VAlign};
+
+/// Bildeigenschaften der Gruppe `menu`.
+const TEXTURES: [&str; 4] = ["Texture", "TextureGutter", "TextureSeparator", "Glyphs"];
+
+/// `property`-Liste der Gruppe `menu` im Schema (Name ohne Groß-/Kleinschreibung, §2 von
+/// `skin-object-model.md`); `None`, wenn es die Gruppe nicht gibt.
+pub(super) fn menu_group(schema: &Element) -> Option<Vec<Element>> {
+    let groups: Vec<&Element> = schema
+        .children_named("properties")
+        .flat_map(|p| p.children.iter())
+        .filter(|g| g.name.eq_ignore_ascii_case("menu"))
+        .collect();
+    if groups.is_empty() {
+        return None;
+    }
+    Some(
+        groups
+            .iter()
+            .flat_map(|g| {
+                g.children_named("property").chain(
+                    g.children_named("properties")
+                        .flat_map(|p| p.children_named("property")),
+                )
+            })
+            .cloned()
+            .collect(),
+    )
+}
+
+/// Menü eines Knopfs (`PopupMenu`); JamPlayer bietet nur diese an (Rückfrage 164).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopupMenu {
+    /// `pmMainMenu`: Hauptmenü
+    Main,
+    /// `pmPlaylistList`: Liste der Playlists
+    PlaylistList,
+    /// `pmAdd`: Hinzufügen
+    Add,
+    /// `pmSorting`: Sortieren
+    Sorting,
+    /// `pmEqualizer`: Equalizer (U5: Voreinstellungen)
+    Equalizer,
+    /// `pmEQPresets`: Equalizer-Voreinstellungen (U5)
+    EqPresets,
+}
+
+impl PopupMenu {
+    /// Wert von `PopupMenu` (ohne Groß-/Kleinschreibung); andere Werte: `None`.
+    pub fn parse(s: &str) -> Option<PopupMenu> {
+        let s = s.trim();
+        [
+            ("pmMainMenu", PopupMenu::Main),
+            ("pmPlaylistList", PopupMenu::PlaylistList),
+            ("pmAdd", PopupMenu::Add),
+            ("pmSorting", PopupMenu::Sorting),
+            ("pmEqualizer", PopupMenu::Equalizer),
+            ("pmEQPresets", PopupMenu::EqPresets),
+        ]
+        .into_iter()
+        .find(|(n, _)| s.eq_ignore_ascii_case(n))
+        .map(|(_, m)| m)
+    }
+}
+
+/// Wunsch des Formulars, ein Menü zu öffnen (Koordinaten relativ zum Fenster).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuRequest {
+    /// Kontextmenü der Playlist an der Mausposition (§3).
+    PlaylistContext(i32, i32),
+    /// Menü eines Knopfs mit linker oberer Ecke bei (x, y) = (Knopf-x, Knopf-y + Höhe).
+    Button(PopupMenu, i32, i32),
+}
+
+impl Form {
+    /// Bilder der Gruppe `menu` (zum Vorladen).
+    pub(super) fn menu_textures(&self) -> Vec<String> {
+        let Some(list) = &self.menu_props else {
+            return Vec::new();
+        };
+        TEXTURES
+            .iter()
+            .filter_map(|n| props::find(list, n))
+            .map(TextureRef::parse)
+            .filter(TextureRef::is_set)
+            .filter_map(|t| self.resources.resolve_texture(&t))
+            .map(|t| t.image)
+            .collect()
+    }
+
+    /// Bedienzustand der Playlist, die Tasten erhält (Auswahl, Fokus; für Menübefehle, U3).
+    pub fn key_playlist_ui(&self) -> Option<super::PlaylistUi> {
+        let (forms, k) = self.key_playlist()?;
+        Some(self.target_form(&forms)?.playlist_ui(k))
+    }
+
+    /// Hat der Skin eine Gruppe `menu`?
+    pub fn has_menu_group(&self) -> bool {
+        self.menu_props.is_some()
+    }
+
+    /// Aussehen der Menüs (§1): Werte der Gruppe `menu`; fehlt sie oder ein Wert, gilt die
+    /// Vorgabe [`MenuLook::fallback`] (Rückfrage 161). `FontSelected` fehlt: `Font`.
+    pub fn menu_look(&self) -> MenuLook {
+        let mut look = MenuLook::fallback(self.fonts.clone());
+        let Some(list) = &self.menu_props else {
+            return look;
+        };
+        let font = |name: &str| {
+            let p = props::find(list, name)?;
+            let spec = self.resources.resolve_list_font(p);
+            (spec.name.is_some() || spec.height.is_some() || spec.color.is_some())
+                .then(|| self.make_style(&spec, HAlign::Left, VAlign::Center))
+        };
+        if let Some(f) = font("Font") {
+            look.font_selected = f.clone();
+            look.font = f;
+        }
+        if let Some(f) = font("FontDisabled") {
+            look.font_disabled = f;
+        }
+        if let Some(f) = font("FontSelected") {
+            look.font_selected = f;
+        }
+        let color = |name: &str| {
+            let p = props::find(list, name)?;
+            let c = ColorRef::parse_property(p, &mut Vec::new())?;
+            self.resources.resolve_color(&c)
+        };
+        if let Some(c) = color("ColorBorder1") {
+            look.border1 = c;
+        }
+        if let Some(c) = color("ColorBorder2") {
+            look.border2 = c;
+        }
+        let image = |name: &str| {
+            let t = TextureRef::parse(props::find(list, name)?);
+            let r = self.resources.resolve_texture(&t)?;
+            self.images.get(&r.image.to_lowercase())?.clone()
+        };
+        look.texture = image("Texture");
+        look.gutter = image("TextureGutter");
+        look.separator = image("TextureSeparator");
+        look.glyphs = image("Glyphs");
+        look
+    }
+
+    /// `PopupMenu` von Knopf `k`, falls JamPlayer das Menü kennt.
+    pub(super) fn popup_menu_of(&self, k: usize) -> Option<PopupMenu> {
+        props::value(&self.nodes[k].properties, "PopupMenu").and_then(PopupMenu::parse)
+    }
+
+    /// Hat Knopf `k` eine über `Action` gebundene Aktion?
+    pub(super) fn has_action_binding(&self, k: usize) -> bool {
+        self.nodes[k]
+            .bindings
+            .iter()
+            .any(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
+    }
+
+    /// Hat ein Knopf (auch in eingebetteten Formularen) `PopupMenu` = `m`?
+    pub fn has_popup_menu(&self, m: PopupMenu) -> bool {
+        (0..self.nodes.len()).any(|k| self.popup_menu_of(k) == Some(m))
+            || self
+                .docked
+                .iter()
+                .chain(&self.undocked)
+                .any(|d| d.form.has_popup_menu(m))
+    }
+
+    /// Menüwunsch für Knopf `k` (Lage unter dem Knopf, §3).
+    pub(super) fn button_menu(&self, k: usize) -> Option<MenuRequest> {
+        let m = self.popup_menu_of(k)?;
+        let r: Rect = self.nodes[k].rect;
+        Some(MenuRequest::Button(m, r.x, r.bottom()))
+    }
+}

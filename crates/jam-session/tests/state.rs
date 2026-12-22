@@ -183,3 +183,61 @@ fn resume_continues_at_saved_position() {
     assert_eq!(out.len() / 2, 44_100 * 3 - CD.nearest_frame(saved) as usize);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// U5: Equalizer, Ein/Aus, Vorverstärkung, Balance und das offene Equalizer-Fenster bleiben
+/// über Speichern und Laden erhalten; ältere Dateien ohne die Felder laden mit Vorgaben.
+#[test]
+fn equalizer_state_roundtrip() {
+    let (s, _pipe) = session();
+    let mut d = s.player().dsp();
+    d.eq.enabled = true;
+    d.eq.preamp_db = -4.5;
+    d.eq.gains_db[3] = 7.2;
+    d.balance = -0.35;
+    s.player().set_dsp(d);
+    let mut st = s.snapshot();
+    st.equalizer_window = true;
+    let back = SessionState::from_json(&st.to_json()).unwrap();
+    assert_eq!(back, st);
+    let (mut s2, _pipe2) = session();
+    s2.restore(&back);
+    let d2 = s2.player().dsp();
+    assert!(d2.eq.enabled);
+    assert_eq!(d2.eq.preamp_db, -4.5);
+    assert_eq!(d2.eq.gains_db[3], 7.2);
+    assert_eq!(d2.balance, -0.35);
+    // ohne Fenster: Feld fehlt in der Datei; ohne Balance: 0
+    st.equalizer_window = false;
+    let text = st.to_json();
+    assert!(!text.contains("equalizer_window"));
+    let old = text.replace("\"balance\"", "\"balance_unbekannt\"");
+    let back = SessionState::from_json(&old).unwrap();
+    assert!(!back.equalizer_window);
+    assert_eq!(back.dsp.balance, 0.0);
+}
+
+/// U6: Fensterlagen und Andockzustand bleiben erhalten; leer fehlen sie in der Datei.
+#[test]
+fn window_layout_roundtrip() {
+    use jam_session::state::{WindowGeom, WindowLayout};
+    let mut st = SessionState::default();
+    assert!(!st.to_json().contains("windows"));
+    st.windows = WindowLayout {
+        main: Some(WindowGeom {
+            x: 10,
+            y: 20,
+            w: 369,
+            h: 198,
+        }),
+        playlist_detached: true,
+        playlist: Some(WindowGeom {
+            x: 10,
+            y: 218,
+            w: 369,
+            h: 442,
+        }),
+        equalizer: None,
+    };
+    let back = SessionState::from_json(&st.to_json()).unwrap();
+    assert_eq!(back.windows, st.windows);
+}

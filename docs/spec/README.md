@@ -22,10 +22,12 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-binding-expressions.md` | Grammatik/Semantik der Binding-Ausdrücke | v0.1 (2026-12-12) |
 | `skin-script.md` | Skriptformat FSXMLBIN, Syntaxbaum, Ausdrucksauswertung | v1.5 (2026-12-13) |
 | `skin-script-runtime.md` | Laufzeit-API der Skripte, Ereignisbindung | v0.5 (2026-12-18), Aufrufzeitpunkte im Ruhezustand und im Betrieb (Ereignisse, Timer, Verzögerer, Animator), Namensauflösung |
-| `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.19 (SeekBar), v0.18 Entwurf (2026-12-18), `Rating` 5 Sterne, Schieberegler, Cover ohne Titel |
-| `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`), Bibliothekstabelle und -baum im Ruhezustand | v0.14 Entwurf (2026-12-18), Playlist mit Einträgen §3.6, senkrechte Kartenbreite, Höhe der Bildlaufleiste, SearchEdit-Schrift ohne eingebettete Schriften, „…“, Indexzellengröße offen |
+| `skin-layout.md` | Layout (Alignment, PlaceInfo), Zeichnen (9-Slice, Streckmodi, PARGB), Bildvergleich als Abnahme | v0.20 (2026-12-21: `SliderMasked`-Wertekarte), v0.19 (SeekBar), v0.18 Entwurf (2026-12-18), `Rating` 5 Sterne, Schieberegler, Cover ohne Titel |
+| `skin-list-controls.md` | Registerkarten (`TabControl`), Schnellsuche (`SearchEdit`), Bibliothekstabelle und -baum im Ruhezustand | v0.15 Entwurf (2026-12-21: Bedienung der Playlist §3.7), Playlist mit Einträgen §3.6, senkrechte Kartenbreite, Höhe der Bildlaufleiste, SearchEdit-Schrift ohne eingebettete Schriften, „…“, Indexzellengröße offen |
 | `skin-resources.md` | Ressourcen-Verzeichnis: Farben (Schreibweise, Opacity), Texturen, Einfärben (ColorMode), Schriften | v0.3 Entwurf (2026-12-18), Verweis auf `TACLResourceFont` außerhalb der Listen wirkungslos; Masken/HitTest offen |
 | `playlist-aimppl4.md` | Natives Playlist-Format | offen |
 | `config-files.md` | Einstellungen, EQ-Presets, Hotkeys | offen |
 | `skin-displays.md` | Zeit-, Ziffern- und Laufschriftanzeigen (`TimeDisplay`, `DigitsDisplay`, `RunningLine`) | v0.1 Entwurf (2026-12-18) |
-| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | v0.2 Entwurf (2026-12-18): Fenster verschieben, Knopfzustände, Schieberegler (Klick, Rad, Ziehen); Rest offen |
+| `ui-behaviour.md` | Verhalten Fenster/Andocken/Menüs/Tastenkürzel | v0.3 Entwurf (2026-12-21): Fenster verschieben, Knopfzustände, Schieberegler (Klick, Rad, Ziehen), `SliderMasked` über die Wertekarte; Rest offen |
+| `ui-menus.md` | Menüs: Aussehen aus der Skin-Gruppe `menu`, Lage, Bedienung, beobachtete Inhalte | v0.1 Entwurf (2026-12-21) |
+| `skin-visual.md` | Spektrumanzeige (`SpectrumDisplay`): Säulen, Bänder, Pegel, Zeitverhalten, Spitzen | v0.1 Entwurf (2026-12-21) |
