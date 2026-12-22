@@ -84,7 +84,9 @@ impl<'a> Reader<'a> {
         let len = n.checked_mul(2).ok_or_else(|| self.eof(usize::MAX))?;
         let raw = self.bytes(len)?;
         Ok(raw
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect())
     }

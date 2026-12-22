@@ -11,7 +11,7 @@
 //!   Kopfzeilen) neben der Maus ([`qfi_position`]), immer im Vordergrund, ohne Fokus; schließt
 //!   beim Verlassen des Eintrags bzw. der Schnellinfo (nach [`QFI_GRACE`], damit die Maus in die
 //!   Schnellinfo wechseln kann), bei Klick, Mausrad und Tastendruck. Hauptmenü „Schnellinfo“
-//!   (Vorgabe an). Unter Wayland (keine Fensterlagen) aus (Rückfrage 204).
+//!   (Vorgabe an). Unter Wayland ein Popup an der Maus im Elternfenster (V6, Rückfrage 217).
 //! - Tray-Steuerung: Menü des Infobereichs „Steuerung zeigen“; Lage an der Maus bzw. unten
 //!   rechts am Bildschirm ([`tray_position`], Rückfrage 206); bleibt sichtbar, wenn die übrigen
 //!   Fenster im Infobereich sind. `TrayControl.RestoreFromTray` zeigt das Hauptfenster,
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jam_render::window::{ExtraSpec, PointerEvent, PopupEnv, Reaction};
+use jam_render::window::{Anchor, AnchorSide, ExtraSpec, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
 use jam_skin_engine::{ActionHandler, Form, PlaybackState, TrackData};
 use jam_skin_format::Skin;
@@ -143,6 +143,11 @@ pub struct Hover {
     pub close_at: Option<Instant>,
     /// Kein neues Verweilen über diesem Eintrag (nach Klick, Mausrad, Taste)
     pub blocked: Option<usize>,
+    /// Fenster des Verweilens (`None` = Hauptfenster) und Maus darin, wie bei `pending`
+    /// (Elternfenster der Schnellinfo unter Wayland, V6)
+    pub from: (Option<u64>, (i32, i32)),
+    /// `from` beim Zeigen (bleibt, solange die Schnellinfo offen ist)
+    pub shown_from: (Option<u64>, (i32, i32)),
 }
 
 /// Zustand der weiteren Formulare.
@@ -374,9 +379,9 @@ impl FormWindow {
         true
     }
 
-    /// Schnellinfo möglich: Formular vorhanden und Fensterlagen setzbar (nicht unter Wayland).
+    /// Schnellinfo möglich: Formular vorhanden (unter Wayland als Popup, V6).
     pub fn has_quick_info(&self) -> bool {
-        self.forms.qfi.is_some() && self.positions
+        self.forms.qfi.is_some()
     }
 
     /// Schnellinfo eingeschaltet (Hauptmenü)?
@@ -498,9 +503,17 @@ impl FormWindow {
             ));
         }
         if let (Some(p), Some((_, pos))) = (self.forms.qfi.as_ref(), self.forms.hover.shown) {
+            let (parent, mouse) = self.forms.hover.shown_from;
+            let (ox, oy) = QFI_OFFSET;
             v.push(ExtraSpec {
                 on_top: true,
                 passive: true,
+                // rechts unterhalb der Maus um QFI_OFFSET, am Rand links bzw. oberhalb
+                anchor: Some(Anchor {
+                    parent,
+                    rect: (mouse.0 - ox, mouse.1 - oy, 2 * ox as u32, 2 * oy as u32),
+                    side: AnchorSide::BelowRight,
+                }),
                 ..p.spec(
                     QFI_KEY,
                     format!("{} – {}", crate::i18n::tr("title.quick_info"), self.title),
@@ -788,11 +801,13 @@ impl FormWindow {
                             h.close_at = None;
                         } else if h.pending.is_none_or(|(p, _, _)| p != k) {
                             h.pending = Some((k, Instant::now(), mouse));
+                            h.from = (window, mouse);
                             if h.shown.is_some() && h.close_at.is_none() {
                                 h.close_at = Some(Instant::now());
                             }
                         } else if let Some(p) = h.pending.as_mut() {
                             p.2 = mouse;
+                            h.from = (window, mouse);
                         }
                     }
                     None => {
@@ -851,6 +866,7 @@ impl FormWindow {
         if let (Some((k, t, mouse)), None, Some(size)) = (h.pending, h.shown, size) {
             if now.duration_since(t) >= QFI_DELAY && self.forms.qfi_enabled {
                 h.shown = Some((k, qfi_position(mouse, size, self.forms.screen)));
+                h.shown_from = h.from;
                 h.pending = None;
                 h.close_at = None;
                 if let Some(p) = self.forms.qfi.as_mut() {
@@ -950,7 +966,7 @@ mod tests {
     use super::super::tests_support::wav;
     use super::super::{load_skin, MAIN_FORM};
     use crate::testskin;
-    use jam_render::window::{PointerButton, WindowContent};
+    use jam_render::window::{PointerButton, WindowContent, MAX_WINDOW_SIDE};
     use jam_session::Session;
 
     const ENV: PopupEnv = PopupEnv {
@@ -1234,9 +1250,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Kopfzeilen und Wayland (keine Fensterlagen) lösen keine Schnellinfo aus.
+    /// Kopfzeilen lösen keine Schnellinfo aus; unter Wayland (keine Fensterlagen) hängt sie
+    /// als Popup an der Maus im Hauptfenster (V6).
     #[test]
-    fn quick_info_not_on_headers_or_wayland() {
+    fn quick_info_not_on_headers_popup_on_wayland() {
         let (mut win, dir) = window("qfih", &testskin::acs5_forms());
         let first = y_of(&win, 0);
         // Zeilen über dem ersten Eintrag (Kopfzeile der Gruppe) zählen nicht
@@ -1244,16 +1261,34 @@ mod tests {
             win.pointer(PointerEvent::Moved(50, y));
             assert!(!win.qfi_waiting(), "y = {y}");
         }
-        win.extra_windows(&PopupEnv {
+        let wayland = PopupEnv {
             positions: false,
+            origin: (0, 0),
+            screen: (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE),
             ..ENV
-        });
-        assert!(!win.has_quick_info());
+        };
+        win.extra_windows(&wayland);
+        assert!(win.has_quick_info());
         let item = win.main_menu().into_iter().find(|i| i.id == "qfi").unwrap();
-        assert!(!item.enabled);
+        assert!(item.enabled);
         let y = y_of(&win, 1);
         win.pointer(PointerEvent::Moved(50, y));
-        assert!(!win.qfi_waiting());
+        assert!(win.qfi_waiting());
+        dwell(&mut win);
+        let s = win
+            .extra_windows(&wayland)
+            .into_iter()
+            .find(|s| s.key == QFI_KEY)
+            .expect("Schnellinfo");
+        let (ox, oy) = QFI_OFFSET;
+        assert_eq!(
+            s.anchor,
+            Some(Anchor {
+                parent: None,
+                rect: (50 - ox, y - oy, 2 * ox as u32, 2 * oy as u32),
+                side: AnchorSide::BelowRight,
+            })
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

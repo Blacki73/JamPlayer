@@ -201,7 +201,7 @@ struct Row {
 fn ms_label(ms: u32, zero: &'static str) -> String {
     if ms == 0 {
         zero.to_owned()
-    } else if ms % 1000 == 0 {
+    } else if ms.is_multiple_of(1000) {
         format!("{} s", ms / 1000)
     } else {
         format!("{ms} ms")

@@ -479,6 +479,13 @@ pub struct FormWindow {
     /// Gewünschtes Menü, geöffnet bei der nächsten Abfrage der Menüfenster; `true` = aus dem
     /// Equalizer-Fenster (Lage relativ zu ihm).
     menu_request: Option<(MenuRequest, Option<u64>)>,
+    /// Fenster, aus dem das offene Menü kam (`None` = Hauptfenster; Wayland-Popups, V6).
+    menu_parent: Option<u64>,
+    /// Testzugang (V6): Kontextmenü an dieser Stelle des Hauptfensters öffnen, sobald es
+    /// gezeichnet ist (`JAMPLAYER_TEST_MENU=x,y`; ohne Eingabegerät unter weston).
+    test_menu: Option<(i32, i32)>,
+    /// Hauptfenster schon einmal gezeichnet.
+    rendered: bool,
     /// Immer im Vordergrund.
     on_top: bool,
     /// Laufender Skin (Menü „Skins“, Speichern).
@@ -550,6 +557,9 @@ impl FormWindow {
             modifiers: KeyModifiers::default(),
             menu: None,
             menu_request: None,
+            menu_parent: None,
+            test_menu: test_menu_from_env(),
+            rendered: false,
             on_top: false,
             skin_path: None,
             skins_dir: None,
@@ -957,6 +967,7 @@ impl WindowContent for FormWindow {
     }
 
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
+        self.rendered = true;
         self.size = size;
         self.form.layout(size);
         let mut s = Surface::new(size.0, size.1)?;
@@ -1059,6 +1070,11 @@ impl WindowContent for FormWindow {
 
     fn popups(&mut self, env: &PopupEnv) -> Vec<PopupSpec> {
         self.note_env(env);
+        if self.rendered && self.menu.is_none() {
+            if let Some((x, y)) = self.test_menu.take() {
+                self.menu_request = Some((MenuRequest::PlaylistContext(x, y), None));
+            }
+        }
         if let Some((req, from)) = self.menu_request.take() {
             let mut env = *env;
             let pos = match from {
@@ -1066,10 +1082,11 @@ impl WindowContent for FormWindow {
                 Some(winlayout::PL_KEY) => self.pl.as_ref().and_then(|p| p.pos),
                 _ => None,
             };
-            if let Some(p) = pos {
+            // Wayland: Lagen relativ zum Elternfenster (V6), Wunschlagen gelten nicht
+            if let (true, Some(p)) = (env.positions, pos) {
                 env.origin = p;
             }
-            self.open_menu(req, &env);
+            self.open_menu(req, &env, from);
         }
         self.popup_specs()
     }
@@ -1562,6 +1579,20 @@ pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";
 /// `JAMPLAYER_DEBUG` gesetzt und weder leer noch `0`.
 pub fn debug_enabled() -> bool {
     std::env::var_os(DEBUG_ENV).is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// Umgebungsvariable des Testzugangs für Menüs (V6, Wayland-Test ohne Eingabegerät).
+pub const TEST_MENU_ENV: &str = "JAMPLAYER_TEST_MENU";
+
+/// `x,y` (Pixel im Hauptfenster) → Lage.
+pub fn parse_test_menu(v: &str) -> Option<(i32, i32)> {
+    let (x, y) = v.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
+/// Testzugang aus [`TEST_MENU_ENV`].
+fn test_menu_from_env() -> Option<(i32, i32)> {
+    parse_test_menu(&std::env::var(TEST_MENU_ENV).ok()?)
 }
 
 #[cfg(test)]
@@ -2254,6 +2285,53 @@ mod tests {
         let k = m.items.iter().position(|i| i.text == text).unwrap();
         let (y, h) = m.layout.rows[k];
         (40, y + h / 2)
+    }
+
+    /// V6: unter Wayland (Ursprung (0, 0), Bildschirm unbegrenzt) hängt das Kontextmenü am
+    /// Mauspunkt des Hauptfensters, das Untermenü rechts am Eintrag; Testzugang
+    /// `JAMPLAYER_TEST_MENU` öffnet erst nach dem ersten Bild.
+    #[test]
+    fn wayland_menu_anchors_and_test_hook() {
+        use jam_render::window::{Anchor, AnchorSide, MAX_WINDOW_SIDE};
+        let wl = PopupEnv {
+            origin: (0, 0),
+            screen: (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE),
+            positions: false,
+            pointer: None,
+        };
+        let (mut win, dir) = playlist_window("wlctx");
+        win.pointer(PointerEvent::Pressed(50, 155, PointerButton::Right));
+        win.pointer(PointerEvent::Released(50, 155, PointerButton::Right));
+        let specs = win.popups(&wl);
+        assert_eq!(specs[0].pos, (50, 155));
+        assert_eq!(specs[0].anchor, Anchor::point((50, 155)));
+        win.key(Key::Down);
+        win.key(Key::Down);
+        win.key(Key::Right);
+        let specs = win.popups(&wl);
+        let a = specs[1].anchor;
+        assert_eq!(a.side, AnchorSide::Right);
+        assert_eq!(a.parent, None);
+        assert_eq!(
+            (a.rect.0 + a.rect.2 as i32, a.rect.1),
+            specs[1].pos,
+            "rechts am Eintrag wie unter X11"
+        );
+        win.pointer(PointerEvent::Cancel);
+        win.pointer(PointerEvent::Cancel);
+        assert!(win.popups(&wl).is_empty());
+        // Testzugang: erst nach dem ersten Bild
+        assert_eq!(parse_test_menu("20, 30"), Some((20, 30)));
+        assert_eq!(parse_test_menu("20"), None);
+        win.rendered = false;
+        win.test_menu = Some((20, 30));
+        assert!(win.popups(&wl).is_empty());
+        win.render((120, 250));
+        let specs = win.popups(&wl);
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].pos, (20, 30));
+        assert!(win.test_menu.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// U3: Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus; Untermenü per

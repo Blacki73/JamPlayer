@@ -373,6 +373,14 @@ fn case4_positions() {
     assert_eq!(sub.x, 100 + w - 2);
     assert_eq!(sub.y, 100 + 27 - 2);
     assert_eq!(st.levels()[1].hover, Some(0));
+    // V6 (Wayland-Popups): Hauptmenü am Punkt, Untermenü am Eintrag (innen um den Rand
+    // verkleinert); rechts daneben ergibt genau die Lage oben
+    assert_eq!(st.anchor(0), Some((Rect::new(100, 100, 0, 0), false)));
+    let (a, sub_side) = st.anchor(1).unwrap();
+    assert!(sub_side);
+    assert_eq!((a.right(), a.y), (sub.x, sub.y));
+    assert_eq!((a.x, a.w), (100 + 2, w - 4));
+    assert_eq!(st.anchor(2), None);
 }
 
 /// Formular: Rechtsklick auf einen Knopf ohne Playlist öffnet nichts; Knopf mit `PopupMenu`

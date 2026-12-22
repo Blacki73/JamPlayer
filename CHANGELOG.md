@@ -53,6 +53,12 @@
 - **Mehrsprachigkeit (V5):** Oberfläche auf Deutsch und Englisch (eigene Sprachdateien):
   Menüs, Dialoge, Meldungen, Infobereich, Terminal-Oberfläche, Hilfe. Vorgabe aus `LANG`
   (`en…` = Englisch, sonst Deutsch), Wahl im Dialog „Einstellungen“.
+- **Wayland (V6):** Menüs und Untermenüs sind echte Popups (`xdg_popup`) am Fenster: das
+  Menü hängt am Knopf bzw. Mauspunkt, Untermenüs am Eintrag; am Bildschirmrand klappt der
+  Compositor sie um oder schiebt sie hinein; Tastatur und Klick außerhalb gehen an das Menü
+  (Klick außerhalb schließt). Die Schnellinfo geht jetzt auch unter Wayland (Popup an der
+  Maus). Fensterschicht auf `winit` 0.31 (Vorabversion) umgestellt; Dateien ziehen über die
+  neue Datenübergabe von winit (`text/uri-list`).
 
 ### Bekannte Grenzen
 
@@ -61,8 +67,11 @@
   wie bisher.
 - Dateiinfo: noch keine Karte „Wellenform“; Cover nur anzeigen. Zwischenablage des Desktops
   nur mit `wl-clipboard` (Wayland) bzw. `xclip`/`xsel` (X11).
-- Schnellinfo unter Wayland aus (keine Fensterlagen); Tray-Steuerung dort an der Stelle, die
-  der Compositor wählt. Infobox und Schnellinfo zeigen noch kein Cover und keine Bewertung.
+- Tray-Steuerung unter Wayland an der Stelle, die der Compositor wählt. Infobox und
+  Schnellinfo zeigen noch kein Cover und keine Bewertung.
+- Wayland: Umklappen/Verschieben der Menüs am Bildschirmrand macht der Compositor; weston 10
+  tut es nicht (Menüs können dort abgeschnitten sein). Ein Menü am Knopf weicht nach oben
+  ab der Unterkante des Knopfes aus (es kann den Knopf überdecken).
 - Schnellsuche: markierter Text wird nicht hervorgehoben; Liedtext und andere Textbereiche
   lassen sich noch nicht blättern. Visualisierung: kein Menü `pmDisplay`, kein Vollbild.
 - Einstellungen: das Ausgabegerät wechselt erst beim nächsten Start. Zeilenmodus (`--line`),

@@ -262,7 +262,9 @@ fn mpris_single_instance_and_icon() {
     assert_eq!(class, b"jamplayer\0io.github.blacki73.JamPlayer\0");
     let icon = property(&conn, win, b"_NET_WM_ICON", AtomEnum::CARDINAL).expect("_NET_WM_ICON");
     let words: Vec<u32> = icon
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     assert_eq!(words.len(), 6 + 32 * 32 + 64 * 64 + 128 * 128);

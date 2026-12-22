@@ -1186,7 +1186,9 @@ fn find_ci(hay: &str, needle: &str) -> Option<usize> {
 pub fn parse_language(data: &[u8]) -> HashMap<u32, String> {
     let text = if data.starts_with(&[0xFF, 0xFE]) {
         let u: Vec<u16> = data[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&u)

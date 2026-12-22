@@ -4157,3 +4157,44 @@ Systempakete: keine neuen. Abhängigkeiten: keine neuen (serde/serde_json in jam
 Rückfragen: 213–216.
 
 2026-12-22 Spec-Team: V5 zusammengeführt (d709790), Antworten 213–216; make ci grün (671 Tests).
+
+2026-12-22 Implementierungs-Team: V6 „Wayland-Verbesserungen“ (Branch t04-v6 ab 1cdd745).
+Quellen: Auftrag V6, docs/PLAN.md §3/V6, Rückfragen 165/204; winit-Dokumentation und Quelltext
+  der Abhängigkeiten (crates.io), keine Informationen zum Fremdprodukt nötig.
+Prüfung (Rückfrage 217): winit 0.30 ohne xdg_popup und ohne Zugang zur xdg_surface; sctk neben
+  winit nur mit gepatchtem winit, unsafe und eigener Warteschlange; winit 0.31.0-beta.5 hat
+  WindowType::Popup mit WindowPositioner (xdg_popup, Grab). Gewählt: winit 0.31.0-beta.5.
+Änderungen:
+  - jam-render: winit =0.31.0-beta.5 (ohne Standard-Features: x11, wayland, wayland-dlopen);
+    window.rs umgestellt (Rc<dyn Window>, surface_size, Pointer*-Ereignisse, ButtonSource,
+    can_create_surfaces, run_app_on_demand, Dateien ziehen über DragDropped →
+    fetch_data_transfer(UriList) → DataTransferReceived, paths_from_uris); Wayland erkannt über
+    ActiveEventLoopExtWayland::is_wayland. Neu: Anchor/AnchorSide (PopupSpec.anchor,
+    ExtraSpec.anchor), positioner() (flip_x|flip_y|slide_x|slide_y), platform_attrs()
+    (X11: override_redirect + PopupMenu wie bisher), as_popup(); Menüs unter Wayland als
+    xdg_popup mit Grab (erstes am Elternfenster, Untermenüs am Menü davor),
+    close_popups_from (oberstes zuerst), CloseRequested eines Popups = popups_dismissed.
+    PopupEnv unter Wayland: Ursprung (0, 0), Bildschirm unbegrenzt.
+  - jam-render wl_parent.rs (neu): einzige unsafe-Stelle (with_parent_window), lib.rs
+    forbid → deny(unsafe_code).
+  - jam-skin-engine menu.rs: MenuStack::anchor(level) (Punkt bzw. Eintrag des Elternmenüs).
+  - jamplayer: menus.rs open_menu(…, from) merkt das Elternfenster, popup_specs mit Anker;
+    skinwin.rs menu_parent, Testzugang JAMPLAYER_TEST_MENU (nach dem ersten Bild), Wunschlagen
+    weiterer Fenster nur mit Fensterlagen als Ursprung; formwins.rs Schnellinfo auch unter
+    Wayland (Hover.from/shown_from, ExtraSpec.anchor BelowRight ± QFI_OFFSET).
+  - Cargo.toml rust-version 1.88 (MSRV von winit 0.31). Dadurch neue Clippy-Hinweise
+    (manual_is_multiple_of, chunks_exact_to_as_chunks): mechanisch umgestellt (is_multiple_of,
+    as_chunks) in jam-render, jam-skin-engine, jam-skin-format, jam-tags, jam-desktop, jamplayer.
+Angepasste Tests: formwins quick_info_not_on_headers_or_wayland →
+  quick_info_not_on_headers_popup_on_wayland (Schnellinfo unter Wayland jetzt an, mit Anker);
+  eqwin equalizer_window_controls_session fragt das Voreinstellungsmenü mit positions = true ab
+  (ohne Fensterlagen gilt die Wunschlage des Equalizer-Fensters nicht mehr als Ursprung).
+Tests (neu): jam-render positioner_for_sides, uri_list_to_paths; ui_menus case4_positions
+  (Anker); skinwin wayland_menu_anchors_and_test_hook; wayland.rs
+  wayland_menu_is_popup_at_anchor (weston headless: ein get_popup, kein zweites Fenster,
+  Positioner mit constraint_adjustment 15 und Anker am Punkt, Menürahmen im Bildschirmfoto
+  genau an Fensterursprung + (20, 30)). Alle GUI-Tests unter Xvfb (X11) unverändert grün.
+Beobachtung: weston 10 setzt constraint_adjustment nicht um (Menü über den unteren Rand wird
+  abgeschnitten); Umklappen ließ sich daher nicht im Bildschirmfoto prüfen.
+Systempakete: keine neuen. Abhängigkeiten: winit 0.31.0-beta.5 (PLAN §3 ergänzt).
+Rückfragen: 217.

@@ -281,7 +281,7 @@ fn screenshot_has(dir: &std::path::Path, rgb: [u8; 3]) -> Option<bool> {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .find(|p| p.extension().is_some_and(|e| e == "png"))?;
     let img = jam_render::decode_png(&std::fs::read(&file).ok()?).ok()?;
-    Some(img.data.chunks_exact(4).any(|c| c[..3] == rgb))
+    Some(img.data.as_chunks::<4>().0.iter().any(|c| c[..3] == rgb))
 }
 
 /// U7 (Freigabe 0.3.0): Smoke-Test unter Wayland (weston headless). Ohne Eingabegerät lassen
@@ -405,4 +405,180 @@ fn wayland_smoke_equalizer_spectrum() {
     }
     eprintln!("smoke-wayland: Equalizer-Fenster, Spektrum (Bildschirmfoto {shots}), Beenden ok");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Bildschirmfoto über `weston-screenshooter` (Pixel RGB, Breite, Höhe); `None`, wenn keins
+/// möglich ist.
+fn screenshot(dir: &std::path::Path, name: &str) -> Option<(Vec<[u8; 3]>, u32, u32)> {
+    let shots = dir.join(name);
+    let _ = std::fs::remove_dir_all(&shots);
+    std::fs::create_dir_all(&shots).ok()?;
+    let ok = Command::new("weston-screenshooter")
+        .current_dir(&shots)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?
+        .success();
+    if !ok {
+        return None;
+    }
+    let file = std::fs::read_dir(&shots)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.extension().is_some_and(|e| e == "png"))?;
+    let img = jam_render::decode_png(&std::fs::read(&file).ok()?).ok()?;
+    let px = img
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1], c[2]])
+        .collect();
+    Some((px, img.width, img.height))
+}
+
+/// Umschließendes Rechteck (x0, y0, x1, y1) aller Pixel der Farbe `rgb`.
+fn bounds(px: &[[u8; 3]], width: u32, rgb: [u8; 3]) -> Option<(u32, u32, u32, u32)> {
+    let mut b: Option<(u32, u32, u32, u32)> = None;
+    for (i, p) in px.iter().enumerate() {
+        if *p == rgb {
+            let (x, y) = (i as u32 % width, i as u32 / width);
+            b = Some(b.map_or((x, y, x, y), |(a, c, d, e)| {
+                (a.min(x), c.min(y), d.max(x), e.max(y))
+            }));
+        }
+    }
+    b
+}
+
+/// V6: Menüs unter Wayland als `xdg_popup` an der richtigen Stelle. Ohne Eingabegerät öffnet
+/// der Testzugang `JAMPLAYER_TEST_MENU=x,y` das Kontextmenü an (x, y) des Hauptfensters,
+/// sobald es gezeichnet ist. Geprüft: Das Menü ist ein Popup (ein `get_popup`, kein zweites
+/// `get_toplevel`), keine Protokollfehler; im Bildschirmfoto liegt die linke obere Ecke des
+/// Menürahmens (`ColorBorder1`) genau an Fensterursprung + (x, y). Das Fenster wird über die
+/// blaue Playlist-Zeile gefunden (wie BUG-013). Umklappen und Verschieben am Bildschirmrand
+/// übernimmt der Compositor; weston 10 setzt `constraint_adjustment` nicht um (beobachtet:
+/// ein Menü über den unteren Rand wird abgeschnitten), geprüft wird daher nur, dass der
+/// Positioner sie verlangt (`flip_x|flip_y|slide_x|slide_y` = 15) und am Punkt hängt.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston headless)"]
+fn wayland_menu_is_popup_at_anchor() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("still.wav");
+    silent_wav(&wav, 10);
+    let data = testskin::acs5();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, &data).unwrap();
+    // Rahmenfarbe der Menüs (ARGB) aus dem Skin
+    let parsed = jam_skin_format::read_skin(&data).unwrap().skin;
+    let migrated = jam_skin_format::migrate::migrate_skin(&parsed)
+        .unwrap()
+        .skin;
+    let border = jam_skin_engine::Form::load(&migrated, "AIMPMainForm")
+        .unwrap()
+        .menu_look()
+        .border1;
+    let rgb = [(border >> 16) as u8, (border >> 8) as u8, border as u8];
+    let shots = std::env::var_os("JAM_WL_SCREENSHOT").is_some_and(|v| !v.is_empty());
+    let mut failed = Vec::new();
+    for (name, at) in [("innen", (20, 30))] {
+        let log = dir.join(format!("{name}.txt"));
+        let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .arg("--no-session")
+            .arg("--skin")
+            .arg(&skin)
+            .arg(&wav)
+            .env_remove("DISPLAY")
+            .env("WAYLAND_DEBUG", "1")
+            .env("JAMPLAYER_TEST_MENU", format!("{},{}", at.0, at.1))
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let mut child = Kill(child);
+        let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+        let start = Instant::now();
+        while !stderr().contains(".get_popup(") {
+            if child.0.try_wait().unwrap().is_some() || start.elapsed() > Duration::from_secs(10) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        // Zeit für das erste Bild des Menüs
+        std::thread::sleep(Duration::from_millis(700));
+        let shot = if shots {
+            screenshot(&dir, &format!("shot-{name}"))
+        } else {
+            None
+        };
+        let exited = child.0.try_wait().unwrap();
+        drop(child);
+        let err = stderr();
+        let plain: Vec<&str> = err.lines().filter(|l| !l.contains("] ")).collect();
+        let sent = |what: &str| {
+            err.lines()
+                .filter(|l| l.contains("-> ") && l.contains(what))
+                .count()
+        };
+        let (toplevels, popups) = (sent(".get_toplevel("), sent(".get_popup("));
+        let positioner: Vec<&str> = err
+            .lines()
+            .filter(|l| l.contains("-> ") && l.contains("xdg_positioner") && l.contains(".set_"))
+            .collect();
+        eprintln!(
+            "test-wayland: Menü {name}: {toplevels} Fenster, {popups} Popups, {positioner:?}"
+        );
+        if exited.is_some() || err.contains("Protocol error") || err.contains("panicked") {
+            failed.push(format!("{name}: beendet {exited:?}\n{}", plain.join("\n")));
+            continue;
+        }
+        let wanted = [
+            ".set_constraint_adjustment(15)".to_owned(),
+            format!(".set_anchor_rect({}, {}, 1, 1)", at.0, at.1 - 1),
+        ];
+        if let Some(w) = wanted
+            .iter()
+            .find(|w| !positioner.iter().any(|l| l.contains(w.as_str())))
+        {
+            failed.push(format!("{name}: Positioner ohne {w}: {positioner:?}"));
+        }
+        if popups != 1 || toplevels != 1 {
+            failed.push(format!(
+                "{name}: {popups} Popups, {toplevels} Fenster (erwartet je 1)\n{}",
+                plain.join("\n")
+            ));
+            continue;
+        }
+        let Some((px, w, h)) = shot else {
+            if shots {
+                eprintln!("test-wayland: kein Bildschirmfoto möglich");
+            }
+            continue;
+        };
+        let Some((bx, by, _, _)) = bounds(&px, w, [0, 0, 255]) else {
+            failed.push(format!("{name}: Fenster im Bildschirmfoto nicht gefunden"));
+            continue;
+        };
+        let origin = (bx as i32, by as i32 - 50);
+        let Some((x0, y0, x1, y1)) = bounds(&px, w, rgb) else {
+            failed.push(format!("{name}: Menü im Bildschirmfoto nicht gefunden"));
+            continue;
+        };
+        eprintln!(
+            "test-wayland: Menü {name}: Fenster bei {origin:?}, Menü ({x0}, {y0})–({x1}, {y1}), \
+             Bildschirm {w}×{h}"
+        );
+        let want = (origin.0 + at.0, origin.1 + at.1);
+        if (x0 as i32, y0 as i32) != want {
+            failed.push(format!("{name}: Menü bei ({x0}, {y0}) statt {want:?}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }

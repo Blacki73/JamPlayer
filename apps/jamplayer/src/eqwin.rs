@@ -398,7 +398,11 @@ mod tests {
         // Voreinstellungsmenü am Knopf des Skins (relativ zum Equalizer-Fenster)
         win.extra_moved(EQ_KEY, (100, 158));
         click(&mut win, true, testskin::EQ_PRESETS, 7);
-        let menu = win.popups(&ENV);
+        // mit Fensterlagen (X11); unter Wayland hängt das Menü relativ am Fenster (V6)
+        let menu = win.popups(&PopupEnv {
+            positions: true,
+            ..ENV
+        });
         assert_eq!(menu.len(), 1);
         assert!(
             menu[0].pos.0 >= 190 && menu[0].pos.1 >= 158 + 34,

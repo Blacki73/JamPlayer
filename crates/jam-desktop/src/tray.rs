@@ -139,7 +139,9 @@ pub type IconPixmap = (i32, i32, Vec<u8>);
 /// Bild aus RGBA-Pixeln (nicht vormultipliziert) für `IconPixmap`.
 pub fn pixmap_from_rgba(width: u32, height: u32, rgba: &[u8]) -> IconPixmap {
     let argb = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| [p[3], p[0], p[1], p[2]])
         .collect();
     (width as i32, height as i32, argb)

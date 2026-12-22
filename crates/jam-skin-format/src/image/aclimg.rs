@@ -84,7 +84,7 @@ pub(super) fn read(data: &[u8]) -> Result<SkinImage> {
                 let mut c = Reader::new(body, "ifam");
                 let a = c.u8()?;
                 let b = c.u32()?;
-                if c.remaining() % 8 != 0 {
+                if !c.remaining().is_multiple_of(8) {
                     return Err(chunk_err(&id, "Länge nicht 5 + 8·n"));
                 }
                 let mut entries = Vec::with_capacity(c.remaining() / 8);
