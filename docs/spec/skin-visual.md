@@ -4,7 +4,7 @@
 Spitzen. Grundlage für Schritt U4 der Testversion 0.3 (`docs/PLAN.md`). `WaveformDisplay`,
 `VisualDisplay` (Vollbild-Visualisierungen) und `EqualizerDisplay` folgen in eigenen Abschnitten.
 
-**Stand:** 2026-12-21 · Spec-Team · Version 0.2 (Entwurf; v0.2: §8 EqualizerDisplay)
+**Stand:** 2026-12-21 · Spec-Team · Version 0.3 (Entwurf; v0.3: §9 WaveformDisplay; v0.2: §8 EqualizerDisplay)
 
 ## Quellen
 - Beobachtung in der Referenzumgebung (AIMP 5.40 unter Wine, Xvfb, 96 DPI), 2026-12-21, Skin
@@ -124,6 +124,20 @@ volle Höhe nach §3). Bänder aus der Halbtonreihe (Frequenzen mit h ≥ halbe 
   sichtbar ist die gestrichelte Linie in Kurvenfarbe [UNBESTÄTIGT: Reihenfolge].
 - Equalizer aus: Kurve wird trotzdem gezeigt [UNBESTÄTIGT].
 
+## 9. `WaveformDisplay` (v0.3, aus Skin-Daten; Zeichenregel Vorschlag)
+- Vorkommen: M5 (mehrere im Hauptfenster, `PopupMenu` `pmJump`), Bliss 4K (Hauptfenster,
+  Sichtbarkeit über ein Skript-Element), K-2 (zwei in der Playlist, `Source` `ssLeft`/`ssRight`).
+- Bindung immer `prvVisual.DisplayValue` → `DisplayValue`: **Echtzeit-Wellenform**
+  (Oszilloskop) der Ausgabe, nicht die Wellenform der ganzen Datei.
+- Eigenschaften: `Skin` (Hintergrund), `ColorBackground` (Fläche, 0 = durchsichtig),
+  `ColorContent` (Linie/Fläche der Welle; Bliss über Schema-Farbe), `Source` wie §1.
+- **Zeichenregel (Vorschlag, [UNBESTÄTIGT], AIMP-Beobachtung steht aus):** je Bildspalte x ein
+  Abtastwert-Bereich aus dem letzten Block (2048 Werte über die Breite verteilt); senkrechte
+  Linie von min bis max der Werte dieser Spalte um die Mittellinie, Ausschlag ±(Höhe/2 − 1)
+  bei Vollaussteuerung; Farbe `ColorContent`, sonst `Skin`-Farbe. Stille/Stopp: Mittellinie
+  bzw. leer (wie §6).
+- Takt wie §5 (25 Bilder/s).
+
 ## Testfälle (synthetisch)
 1. Fläche 90×44, n 18, Abstand 1: Säule c bei x = 5c, Breite 4.
 2. Sinus 1 kHz, A = 0,01 → Säule 5 Höhe 23 (±1), alle anderen 0.
@@ -133,3 +147,6 @@ volle Höhe nach §3). Bänder aus der Halbtonreihe (Frequenzen mit h ≥ halbe 
 6. `DisablePeaks`: keine Spitzenmarke.
 7. `EqualizerDisplay` 225×21, alle Bänder +6 → Kurve bei y 6; Band i bei x 2 + 12,5 i.
 8. Balance −50 an einem Regler 121×12 mit Schieber 9 → Fortschritt x 32…60; Balance 0 → keiner.
+
+9. `WaveformDisplay` 100×50, Sinus 1 kHz Vollaussteuerung → Ausschlag bis Zeile 1 bzw. 48;
+   Stille → nur Mittellinie (Zeile 25) oder leer.

@@ -19,6 +19,9 @@ encoding_rs = "0.8"
 jam-render = { path = "../../crates/jam-render", features = ["window"] }
 jam-skin-engine = { path = "../../crates/jam-skin-engine" }
 jam-skin-format = { path = "../../crates/jam-skin-format" }
+jam-tags = { path = "../../crates/jam-tags" }
+# JPEG-Cover im Dateiinfo-Fenster (V2, Rückfrage 197); reines Rust, MIT OR Apache-2.0
+jpeg-decoder = { version = "0.3", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 
 [dev-dependencies]
@@ -28,3 +31,7 @@ x11rb = { version = "0.13", features = ["xtest"] }
 # zlib für synthetische ACS3-Testdateien (Byte-Builder aus jam-skin-format/tests/common;
 # schon Abhängigkeit von jam-skin-format), MIT OR Zlib OR Apache-2.0
 miniz_oxide = "0.8"
+# Test-Watcher und Test-Portal auf dem privaten Bus (tests/desktop.rs, V1); schon Abhängigkeit
+# von jam-desktop, MIT
+zbus = { version = "5.13", default-features = false, features = ["async-io", "blocking-api"] }
+zvariant = { version = "5.15", default-features = false }

@@ -11,7 +11,7 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.3.0** – Skin-Oberfläche mit Playlist, Menüs, Spektrum,
+Status: **Testversion 0.4.0** – Skin-Oberfläche mit Playlist, Menüs, Spektrum, Dateiinfo, Einstellungen,
 Equalizer-Fenster, Fensterverwaltung, Skripten und Sitzung (siehe [Testen](#testen),
 Änderungen: [CHANGELOG.md](CHANGELOG.md)); dazu Terminal- und Zeilenoberfläche. Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
@@ -40,45 +40,48 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.3.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
-Menüs, Spektrum, Equalizer-Fenster, Wiedergabe und den Skripten der Skins. Skins liegen
-**nicht** bei; es werden eigene, lokal vorhandene Skin-Dateien benutzt. Neu seit 0.2.0:
-[CHANGELOG.md](CHANGELOG.md).
+Die Testversion 0.4.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
+Menüs, Spektrum, Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen,
+Wiedergabe und den Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
+vorhandene Skin-Dateien benutzt. Neu seit 0.3.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.3.0
+### Checkliste 0.4.0
 
 Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland und
 Schritten):
 
-- [ ] **MPRIS/Medientasten:** Medientasten der Tastatur, Mediensteuerung der Leiste,
-  `playerctl play-pause`, `playerctl next`, `playerctl volume 0.5`, `playerctl metadata`.
-- [ ] **Zweiter Aufruf:** Bei laufendem JamPlayer `jamplayer titel.flac` bzw. Doppelklick im
-  Dateimanager hängt an und spielt; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
-- [ ] **Playlist-Bedienung:** Klick, Umschalt-/Strg+Klick, Gruppenkopf, Doppelklick, ↑/↓,
-  Pos1/Ende/Bild ↑/↓, Strg+A, Entf, Umsortieren per Ziehen, Mausrad, Bildlaufleiste;
-  Änderungen nach dem Neustart noch da.
-- [ ] **Kontext- und Hauptmenü:** Rechtsklick in die Playlist (Hinzufügen ▸, Entfernen,
-  Sortieren ▸, Dateiordner öffnen); Menüknopf des Skins (Dateien/Ordner öffnen, Skins ▸,
-  Immer im Vordergrund, Equalizer, Playlist abdocken/andocken, Beenden); Bedienung mit
-  Pfeiltasten, Eingabe, Escape.
-- [ ] **Tastenkürzel:** Leertaste, Strg+→/←, →/←, +/−, Einfg, Strg+Einfg, Alt+O, Entf,
-  Eingabe.
-- [ ] **Spektrum:** Säulen und Spitzenmarken beim Abspielen, leer bei Stopp.
-- [ ] **Equalizer-Fenster:** Öffnen über den Knopf des Skins bzw. das Hauptmenü, Schieber,
-  Ein/Aus, Balance, Voreinstellungen; nach dem Neustart gleich.
-- [ ] **Fenstergröße/Ablösen/Einrasten (X11):** Ziehen am Rand ändert die Größe (soweit der
-  Skin es erlaubt), Playlist durch Ziehen an einer freien Fläche ablösen, an das Hauptfenster
-  einrasten lassen, Hauptfenster verschieben (eingerastete Fenster gehen mit), „Playlist
-  andocken“; Lagen nach dem Neustart gleich. Unter Wayland: nur Größe und das Menü.
-- [ ] **Skins Fantasy und Pandemic:** Aussehen, Knöpfe, Regler, Laufschrift, Playlist,
-  Equalizer-Fenster (Pandemic), keine `Skriptfehler:` auf stderr.
+- [ ] **Infobereich:** Symbol erscheint; Linksklick zeigt/versteckt die Fenster, Mittelklick
+  Abspielen/Pause, Mausrad Lautstärke, Menü des Symbols (auch „Steuerung zeigen“); mit
+  „Beim Schließen in den Infobereich“ versteckt Schließen nur.
+- [ ] **Globale Kürzel:** beim ersten Start fragt der Desktop nach; Strg+Alt+Pos1/Ende/Bild↓/
+  Bild↑/Plus/Minus/J wirken auch ohne Fokus; „Globale Kürzel neu zuordnen …“ in den
+  Einstellungen.
+- [ ] **Dateiinfo:** F4 bzw. Kontextmenü „Dateiinfo“; Tag ändern, Speichern, Playlist zeigt den
+  neuen Wert; Nachfrage bei ungespeicherten Änderungen; mit dunklem Skin lesbar.
+- [ ] **Infobox, Schnellinfo, Tray-Steuerung** (Skins mit diesen Formularen): Infobox aus dem
+  Hauptmenü, Schnellinfo nach 1 s über einem Eintrag, Tray-Steuerung über „Steuerung zeigen“.
+- [ ] **Schnellsuche:** Strg+F bzw. Klick ins Suchfeld, Tippen filtert, Eingabe spielt, Escape
+  leert.
+- [ ] **Visualisierung:** Klick auf die Visualisierung schaltet aus → Spektrum → Oszilloskop;
+  Wellenform folgt der Ausgabe.
+- [ ] **Einstellungen:** Strg+P; Sprache Deutsch/Englisch (Menüs sofort), Tastenkürzel neu
+  belegen (Konflikte werden gemeldet), Skin wechseln; nach dem Neustart gleich.
+- [ ] **Wayland-Menüs:** Kontextmenü und Hauptmenü erscheinen am Mauspunkt bzw. Knopf,
+  Untermenüs neben dem Eintrag, am Bildschirmrand umgeklappt; Klick außerhalb schließt;
+  Schnellinfo neben der Maus.
+- [ ] **Drag & Drop von Hand:** Dateien und Ordner aus dem Dateimanager auf das Fenster ziehen
+  (X11 und Wayland; neue Schnittstelle von winit 0.31), auch Namen mit Leerzeichen und
+  Umlauten.
+- [ ] **Bisheriges (0.3.0):** MPRIS/Medientasten, zweiter Aufruf, Playlist-Bedienung,
+  Tastenkürzel, Spektrum, Equalizer-Fenster, Fenstergröße/Ablösen/Einrasten (X11), Skins
+  Fantasy und Pandemic ohne `Skriptfehler:` auf stderr.
 
 ### Installation
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.3.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.4.0-1_amd64.deb`. Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.3.0-x86_64.AppImage`, dann
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.4.0-x86_64.AppImage`, dann
   direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
   Skin-Editor.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
@@ -117,7 +120,19 @@ jamplayer --help
   oder `kdialog`.
 - **Tastenkürzel** (Fenster mit Fokus): Leertaste Abspielen/Pause, Strg+→/← nächster/
   vorheriger Titel, →/← 5 s spulen, +/− Lautstärke (2 %), Einfg Dateien hinzufügen,
-  Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, Entf entfernen, Eingabe abspielen.
+  Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, F4 Dateiinfo, Strg+F Schnellsuche,
+  Strg+P Einstellungen, Entf entfernen, Eingabe abspielen. Seit 0.4 im Dialog
+  „Einstellungen“ neu belegbar.
+- **Einstellungen (0.4, in Arbeit):** Hauptmenü „Einstellungen …“ oder Strg+P. Seiten
+  Wiedergabe (Ausgabegerät – gilt ab dem nächsten Start, `--device` hat Vorrang –,
+  ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt), Oberfläche (Skin,
+  Sprache Deutsch/Englisch, Schnellinfo, Immer im Vordergrund, Schließen in den Infobereich),
+  Tastenkürzel (Taste anklicken, neue Taste drücken; Escape bricht ab, Rücktaste entfernt;
+  belegte und feste Tasten werden abgelehnt; globale Kürzel beim Desktop neu anfragen) und
+  Über. Alles gilt sofort und steht in `settings.json` neben der Sitzungsdatei
+  (`~/.config/jamplayer/settings.json`).
+- **Sprache (0.4, in Arbeit):** Deutsch oder Englisch; ohne Wahl im Dialog aus `LANG`
+  (`LANG=en_US.UTF-8 jamplayer` = Englisch).
 - **Spektrum:** `SpectrumDisplay` des Skins zeigt die Ausgabe (nach der Klangbearbeitung,
   unabhängig von der Lautstärke) mit 25 Bildern/s: Säulen fallen nach, Spitzenmarken sinken
   beschleunigt; gestoppt ist die Anzeige leer und braucht keine Rechenzeit.
@@ -146,26 +161,68 @@ jamplayer --help
   (Medientasten, Mediensteuerung der Leiste, `playerctl play-pause`, `playerctl next`,
   `playerctl volume 0.5`, `playerctl metadata`); Name `jamplayer`. Ohne Session-Bus läuft
   JamPlayer ohne diese Einbindung (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+- **Infobereich (0.4, in Arbeit):** Symbol mit Tooltip (aktueller Titel) und Menü
+  (Abspielen/Pause, Stopp, Weiter, Zurück, Fenster zeigen/verstecken, Beenden); Linksklick
+  zeigt/versteckt alle Fenster, Mittelklick Abspielen/Pause, Mausrad Lautstärke. Mit
+  „Beim Schließen in den Infobereich“ im Hauptmenü versteckt Schließen die Fenster, statt zu
+  beenden (nur wenn ein Infobereich da ist; unter Wayland: minimieren).
+- **Dateiinfo (0.4, in Arbeit):** F4 oder „Dateiinfo“ im Kontextmenü der Playlist öffnet ein
+  eigenes Fenster (Farben und Schrift aus dem Skin-Menü, bei zu wenig Kontrast ganz in der
+  Vorgabe) zum Eintrag mit Fokus: Pfad mit
+  Knöpfen Pfad kopieren, Ordner öffnen, vorheriger/nächster Eintrag (durch die markierten
+  bzw. alle Einträge, Zähler „i / n“); Karten „Allgemein“ (Titel, Interpret, Album,
+  Albuminterpret, Genre, Jahr, Titelnummer, Kommentar; Format, Dauer, Qualität, Größe,
+  Geändert, ReplayGain; Cover aus der Datei oder `cover`/`folder`/`front`/`album` im Ordner)
+  und „Liedtext“. Felder: Tab/Eingabe nächstes Feld, Strg+A/C/X/V, Strg+S speichert, Escape
+  schließt; bei ungespeicherten Änderungen fragen Schließen und Blättern „Änderungen
+  speichern?“ (Ja/Nein/Abbrechen, Tasten J/N/Escape). Gespeichert wird nur,
+  wenn die Datei seit dem Öffnen unverändert ist; Playlist und MPRIS zeigen die neuen Werte
+  sofort. Nicht beschreibbare Formate sind nur lesbar. Die Zwischenablage des Desktops nutzt
+  `wl-copy`/`wl-paste` (Wayland) bzw. `xclip`/`xsel` (X11), sonst nur innerhalb von JamPlayer.
+- **Infobox, Schnellinfo, Tray-Steuerung (0.4, in Arbeit):** bringt der Skin die Formulare
+  mit, öffnet „Infobox“ im Hauptmenü die Infobox zum laufenden Titel (mittig, danach an der
+  gemerkten Stelle; Knöpfe Tags bearbeiten, Info/Datei kopieren). Nach 1 s über einem
+  Playlist-Eintrag erscheint die Schnellinfo neben der Maus (Hauptmenü „Schnellinfo“, unter
+  Wayland aus). „Steuerung zeigen“ im Menü des Symbols öffnet die Tray-Steuerung an der Maus
+  (Anheften, Im Vordergrund, Wiederherstellen; schließt bei Fokusverlust). Pegelanzeigen
+  folgen der Ausgabe.
+- **Schnellsuche (0.4, in Arbeit):** Klick ins Suchfeld des Skins oder Strg+F, dann tippen:
+  die Playlist zeigt nur Treffer in Titel, Interpret, Album oder Dateiname (Nummern und
+  Gruppensummen bleiben); Eingabe spielt den ausgewählten Treffer, Escape leert das Feld.
+- **Wellenform und Visualisierung (0.4, in Arbeit):** `WaveformDisplay` zeigt die Wellenform
+  der Ausgabe; ein Klick auf `VisualDisplay` schaltet die eingebaute Visualisierung um (aus,
+  Spektrum, Oszilloskop; in der Sitzung gespeichert). Bildlaufleisten an anderen Bereichen als
+  der Playlist erscheinen nur, wenn es etwas zu blättern gibt.
+- **Globale Tastenkürzel (0.4, in Arbeit):** über das XDG Desktop Portal (`GlobalShortcuts`,
+  z. B. KDE Plasma, GNOME ab 48): Abspielen/Pause, Stopp, Weiter, Zurück, Lauter, Leiser,
+  Fenster zeigen; Vorschläge Strg+Alt+Pos1/Ende/Bild↓/Bild↑/Plus/Minus/J, der Desktop fragt
+  beim ersten Start nach und legt die Tasten fest.
 - **Eine Instanz:** Läuft JamPlayer schon, hängt `jamplayer titel.flac` (auch Doppelklick im
   Dateimanager) die Eingaben an die Playlist der laufenden Instanz an, spielt den ersten neuen
   Titel und endet sofort; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
   `jamplayer --new-instance …` startet trotzdem ein weiteres Fenster.
 - Selbsttest unter Xvfb: `make smoke` (eigener Testskin, erzeugte WAV-Dateien, Klicks auf
   Abspielen/Pause/Weiter/Stopp/Beenden; Hauptmenü, Equalizer-Fenster, Spektrum beim Testton;
-  mit weston zusätzlich unter Wayland ohne Klicks: Equalizer-Fenster, Spektrum, Beenden über
-  MPRIS). Eigene Skins zusätzlich prüfen:
+  Einstellungen mit Sprachwechsel, Dateiinfo, Infobox; mit weston zusätzlich unter Wayland
+  ohne Klicks: Equalizer-Fenster, Spektrum, Menü-Popup über den Testzugang
+  `JAMPLAYER_TEST_MENU`, Beenden über MPRIS). Eigene Skins zusätzlich prüfen:
   `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`. MPRIS, eine Instanz und Fensterbild:
-  `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`).
+  `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`;
+  dazu Infobereich und globale Kürzel mit Test-Watcher und Test-Portal).
 
 ### Bekannte Einschränkungen
 
-- Wellenform (`WaveformDisplay`) und Vollbild-Visualisierungen (`VisualDisplay`) zeigen nur
-  ihren Hintergrund.
+- `VisualDisplay`: nur die eingebaute Visualisierung, keine Vollbild-Visualisierungen.
 - Laufschrift: Bewegung nur angenähert.
-- Playlist: keine Registerkarten, keine Schnellsuche. Beim Ziehen zum Umsortieren gibt es
+- Playlist: keine Registerkarten. Beim Ziehen zum Umsortieren gibt es
   noch keine Einfügemarke.
-- Menüs: „Dateiinfo“ (F4) ist ausgegraut; unter Wayland bestimmt der Compositor die Lage der
-  Menüs (winit kennt dort keine Popups).
+- Menüs unter Wayland: Popups am Fenster (seit 0.4/V6); Umklappen am Bildschirmrand macht
+  der Compositor (weston 10 nicht).
+- Dateiinfo: keine Karte „Wellenform“; Cover nur anzeigen (nicht ändern); CUE-Abschnitte
+  werden nicht beschrieben.
+- Infobox und Schnellinfo: kein Cover, keine Bewertung; Liedtext nicht blätterbar.
+- Fensterschicht mit winit 0.31.0-beta.5 (Vorabversion); Drag & Drop bitte von Hand prüfen.
+- Unter Wayland lassen sich Fenster nicht verstecken (Infobereich); dort werden sie minimiert.
 - Fenster unter Wayland: Lagen sind weder abfragbar noch setzbar; kein Ablösen durch Ziehen,
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.

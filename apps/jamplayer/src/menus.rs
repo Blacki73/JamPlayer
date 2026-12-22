@@ -25,12 +25,13 @@ use std::time::Instant;
 
 use jam_desktop::chooser::{self, Choice, ChooseKind};
 use jam_playlist::SortKey;
-use jam_render::window::{PopupEnv, PopupSpec, Reaction};
+use jam_render::window::{Anchor, AnchorSide, PopupEnv, PopupSpec, Reaction};
 use jam_render::Rect;
 use jam_skin_engine::menu::{Mark, MenuItem, MenuOutcome, MenuStack};
 use jam_skin_engine::{ListKey, MenuRequest, PopupMenu};
 
 use super::{open_skin, shown_playlist, FormWindow};
+use crate::i18n::{tr, trf};
 
 /// Was mit gewählten Dateien geschieht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,30 +45,46 @@ pub enum AfterChoose {
 /// Laufende Dateiauswahl (eigener Thread).
 pub type ChooserRx = Receiver<(AfterChoose, Choice)>;
 
-/// Text von „Über“.
+/// Text von „Über“ (V5: mit Lizenz und Cleanroom-Hinweis, wie die Seite „Über“ der
+/// Einstellungen).
 pub fn about_text() -> String {
     format!(
-        "JamPlayer {}\nFreier Audioplayer für Linux mit Skin-Unterstützung.\nLizenz: siehe \
-         Paketbeschreibung.",
-        env!("CARGO_PKG_VERSION")
+        "JamPlayer {}\n{}",
+        env!("CARGO_PKG_VERSION"),
+        crate::settingswin::about_lines().join("\n")
     )
 }
 
-fn add_items() -> Vec<MenuItem> {
+/// Tastenkürzel in Menüs: nur wenn belegt.
+fn with_key(item: MenuItem, label: String) -> MenuItem {
+    if label.is_empty() {
+        item
+    } else {
+        item.shortcut(&label)
+    }
+}
+
+fn add_items(keys: &crate::keys::Bindings) -> Vec<MenuItem> {
     vec![
-        MenuItem::new("add.files", "Dateien …").shortcut("Einfg"),
-        MenuItem::new("add.folder", "Ordner …").shortcut("Strg+Einfg"),
+        with_key(
+            MenuItem::new("add.files", tr("menu.add.files")),
+            keys.label("add_files"),
+        ),
+        with_key(
+            MenuItem::new("add.folder", tr("menu.add.folder")),
+            keys.label("add_folder"),
+        ),
     ]
 }
 
 fn sort_items(any: bool) -> Vec<MenuItem> {
     [
-        ("sort.title", "nach Titel"),
-        ("sort.artist", "nach Interpret"),
-        ("sort.filename", "nach Dateiname"),
-        ("sort.duration", "nach Dauer"),
-        ("sort.reverse", "Reihenfolge umkehren"),
-        ("sort.shuffle", "zufällig"),
+        ("sort.title", tr("menu.sort.title")),
+        ("sort.artist", tr("menu.sort.artist")),
+        ("sort.filename", tr("menu.sort.filename")),
+        ("sort.duration", tr("menu.sort.duration")),
+        ("sort.reverse", tr("menu.sort.reverse")),
+        ("sort.shuffle", tr("menu.sort.shuffle")),
     ]
     .into_iter()
     .map(|(id, t)| MenuItem::new(id, t).enabled(any))
@@ -105,32 +122,34 @@ impl FormWindow {
         let focus = ui.focused_item().filter(|&k| k < self.shown_len());
         let any = self.shown_len() > 0;
         let selected = !ui.selected_items().is_empty();
+        let keys = &self.bindings;
         vec![
-            MenuItem::new("play", "Abspielen")
-                .shortcut("Eingabe")
+            MenuItem::new("play", tr("menu.play"))
+                .shortcut(tr("key.enter"))
                 .bold()
                 .glyph(4)
                 .enabled(focus.is_some()),
             MenuItem::separator(),
-            MenuItem::submenu("add", "Hinzufügen", add_items()).glyph(17),
+            MenuItem::submenu("add", tr("menu.add"), add_items(keys)).glyph(17),
             MenuItem::separator(),
-            MenuItem::new("info", "Dateiinfo")
-                .shortcut("F4")
+            with_key(MenuItem::new("info", tr("menu.info")), keys.label("info"))
                 .glyph(3)
-                .enabled(false),
-            MenuItem::new("locate", "Dateiordner öffnen")
-                .shortcut("Alt+O")
-                .glyph(5)
-                .enabled(focus.and_then(|k| self.entry_path(k)).is_some()),
+                .enabled(focus.and_then(|k| self.entry_path(k)).is_some() || selected),
+            with_key(
+                MenuItem::new("locate", tr("menu.locate")),
+                keys.label("locate"),
+            )
+            .glyph(5)
+            .enabled(focus.and_then(|k| self.entry_path(k)).is_some()),
             MenuItem::separator(),
-            MenuItem::new("remove.selected", "Ausgewählte entfernen")
-                .shortcut("Entf")
+            MenuItem::new("remove.selected", tr("menu.remove.selected"))
+                .shortcut(tr("key.delete"))
                 .glyph(15)
                 .enabled(selected),
-            MenuItem::new("remove.duplicates", "Doppelte entfernen").enabled(any),
-            MenuItem::new("remove.missing", "Nicht vorhandene entfernen").enabled(any),
+            MenuItem::new("remove.duplicates", tr("menu.remove.duplicates")).enabled(any),
+            MenuItem::new("remove.missing", tr("menu.remove.missing")).enabled(any),
             MenuItem::separator(),
-            MenuItem::submenu("sort", "Sortieren", sort_items(any)).enabled(any),
+            MenuItem::submenu("sort", tr("menu.sort"), sort_items(any)).enabled(any),
         ]
     }
 
@@ -143,7 +162,7 @@ impl FormWindow {
             .map(crate::start::skins_in)
             .unwrap_or_default();
         if skins.is_empty() {
-            return vec![MenuItem::new("skin.none", "(keine Skins im Skin-Ordner)").enabled(false)];
+            return vec![MenuItem::new("skin.none", tr("menu.skins.none")).enabled(false)];
         }
         skins
             .iter()
@@ -161,50 +180,69 @@ impl FormWindow {
     /// Hauptmenü.
     pub fn main_menu(&self) -> Vec<MenuItem> {
         let mut v = vec![
-            MenuItem::new("about", "Über JamPlayer"),
+            MenuItem::new("about", tr("menu.about")),
+            // V5: Dialog „Einstellungen“
+            with_key(
+                MenuItem::new("settings", tr("menu.settings")),
+                self.bindings.label("settings"),
+            ),
             MenuItem::separator(),
-            MenuItem::new("open.files", "Dateien öffnen …"),
-            MenuItem::new("open.folder", "Ordner öffnen …"),
+            MenuItem::new("open.files", tr("menu.open.files")),
+            MenuItem::new("open.folder", tr("menu.open.folder")),
             MenuItem::separator(),
-            MenuItem::submenu("skins", "Skins", self.skins_items()).glyph(39),
-            MenuItem::new("ontop", "Immer im Vordergrund").mark(Mark::Check, self.on_top),
+            MenuItem::submenu("skins", tr("menu.skins"), self.skins_items()).glyph(39),
+            MenuItem::new("ontop", tr("menu.ontop")).mark(Mark::Check, self.on_top),
+            // V1 (Rückfrage 193): wirkt nur, wenn ein Infobereich das Symbol angenommen hat
+            MenuItem::new("tray.close", tr("menu.tray.close"))
+                .mark(Mark::Check, self.close_to_tray()),
             MenuItem::separator(),
         ];
         v.push(
-            MenuItem::new("eq.window", "Equalizer")
+            MenuItem::new("eq.window", tr("menu.eq.window"))
                 .mark(Mark::Check, self.equalizer_open())
                 .enabled(self.has_equalizer_window()),
         );
+        // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
+        // als Popup, V6)
+        v.push(
+            MenuItem::new("infobox", tr("menu.infobox"))
+                .mark(Mark::Check, self.infobox_open())
+                .enabled(self.has_infobox()),
+        );
+        v.push(
+            MenuItem::new("qfi", tr("menu.qfi"))
+                .mark(
+                    Mark::Check,
+                    self.quick_info_enabled() && self.has_quick_info(),
+                )
+                .enabled(self.has_quick_info()),
+        );
         if !self.skin_has_eq_menu() {
-            v.push(MenuItem::submenu(
-                "eq",
-                "Equalizer-Einstellungen",
-                self.eq_menu(),
-            ));
+            v.push(MenuItem::submenu("eq", tr("menu.eq"), self.eq_menu()));
         }
         // Ablösen/Andocken (U6, Rückfrage 183)
         if self.has_detachable() {
             v.push(if self.playlist_detached() {
-                MenuItem::new("pl.dock", "Playlist andocken")
+                MenuItem::new("pl.dock", tr("menu.pl.dock"))
             } else {
-                MenuItem::new("pl.detach", "Playlist abdocken")
+                MenuItem::new("pl.detach", tr("menu.pl.detach"))
             });
         }
         v.push(MenuItem::separator());
-        v.push(MenuItem::new("quit", "Beenden"));
+        v.push(MenuItem::new("quit", tr("menu.quit")));
         v
     }
 
     /// Playlist-Liste: je Playlist ein Radio-Eintrag.
     pub fn playlist_list_menu(&self) -> Vec<MenuItem> {
         let Some(live) = self.live.as_ref() else {
-            return vec![MenuItem::new("playlist.none", "(keine Playlist)").enabled(false)];
+            return vec![MenuItem::new("playlist.none", tr("menu.playlist.none")).enabled(false)];
         };
         let s = &live.session;
         let shown = shown_playlist(s);
         let all = s.playlists.all();
         if all.is_empty() {
-            return vec![MenuItem::new("playlist.none", "(keine Playlist)").enabled(false)];
+            return vec![MenuItem::new("playlist.none", tr("menu.playlist.none")).enabled(false)];
         }
         all.iter()
             .enumerate()
@@ -222,15 +260,17 @@ impl FormWindow {
             MenuRequest::Button(m, ..) => match m {
                 PopupMenu::Main => self.main_menu(),
                 PopupMenu::PlaylistList => self.playlist_list_menu(),
-                PopupMenu::Add => add_items(),
+                PopupMenu::Add => add_items(&self.bindings),
                 PopupMenu::Sorting => sort_items(self.shown_len() > 0),
                 PopupMenu::Equalizer | PopupMenu::EqPresets => self.eq_menu(),
             },
         }
     }
 
-    /// Öffnet ein gewünschtes Menü (Lage nach §3 in Bildschirmkoordinaten).
-    pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv) {
+    /// Öffnet ein gewünschtes Menü (Lage nach §3 in Bildschirmkoordinaten) aus dem Fenster
+    /// `from` (`None` = Hauptfenster, sonst weiteres Fenster; Elternfenster unter Wayland).
+    pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv, from: Option<u64>) {
+        self.menu_parent = from;
         let at = match req {
             MenuRequest::PlaylistContext(x, y) | MenuRequest::Button(_, x, y) => {
                 (env.origin.0 + x, env.origin.1 + y)
@@ -249,10 +289,25 @@ impl FormWindow {
         };
         st.levels()
             .iter()
-            .map(|l| PopupSpec {
-                pos: (l.rect.x, l.rect.y),
-                size: (l.rect.w.max(1) as u32, l.rect.h.max(1) as u32),
-                generation: st.generation(),
+            .enumerate()
+            .map(|(k, l)| {
+                let (r, sub) = st
+                    .anchor(k)
+                    .unwrap_or((Rect::new(l.rect.x, l.rect.y, 0, 0), false));
+                PopupSpec {
+                    pos: (l.rect.x, l.rect.y),
+                    size: (l.rect.w.max(1) as u32, l.rect.h.max(1) as u32),
+                    generation: st.generation(),
+                    anchor: Anchor {
+                        parent: self.menu_parent,
+                        rect: (r.x, r.y, r.w.max(0) as u32, r.h.max(0) as u32),
+                        side: if sub {
+                            AnchorSide::Right
+                        } else {
+                            AnchorSide::Below
+                        },
+                    },
+                }
             })
             .collect()
     }
@@ -290,10 +345,25 @@ impl FormWindow {
             "open.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Open),
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "locate" => self.locate(),
-            "about" => show_message("Über JamPlayer", &about_text()),
+            "info" => return self.open_info(),
+            "about" => show_message(tr("menu.about"), &about_text()),
+            "settings" => return self.open_settings(),
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);
+            }
+            "tray.close" => {
+                let on = !self.close_to_tray();
+                self.set_close_to_tray(on);
+            }
+            "infobox" => {
+                let open = !self.infobox_open();
+                r.redraw = self.set_infobox_open(open);
+            }
+            "qfi" => {
+                let on = !self.quick_info_enabled();
+                self.set_quick_info(on);
+                r.redraw = true;
             }
             "quit" => r.close = true,
             "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"
@@ -414,13 +484,7 @@ impl FormWindow {
         let Some(path) = ui.focused_item().and_then(|k| self.entry_path(k)) else {
             return;
         };
-        let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-        match std::process::Command::new("xdg-open").arg(&dir).spawn() {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-            }
-            Err(e) => eprintln!("Ordner {} nicht geöffnet (xdg-open: {e})", dir.display()),
-        }
+        open_folder(&path);
     }
 
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
@@ -429,10 +493,10 @@ impl FormWindow {
             return;
         }
         let title = match (kind, after) {
-            (ChooseKind::Files, AfterChoose::Add) => "Dateien hinzufügen",
-            (ChooseKind::Folder, AfterChoose::Add) => "Ordner hinzufügen",
-            (ChooseKind::Files, AfterChoose::Open) => "Dateien öffnen",
-            (ChooseKind::Folder, AfterChoose::Open) => "Ordner öffnen",
+            (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
+            (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
+            (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
+            (ChooseKind::Folder, AfterChoose::Open) => tr("chooser.open.folder"),
         };
         let (tx, rx) = channel();
         std::thread::spawn(move || {
@@ -480,13 +544,23 @@ impl FormWindow {
             Ok((w, _)) => w,
             Err(e) => {
                 eprintln!("{e}");
-                show_message("Skin nicht ladbar", &e);
+                show_message(tr("msg.skin_failed"), &e);
                 return Reaction::default();
             }
         };
         let eq_open = self.equalizer_open();
+        let visual = self.form.visual_mode();
         self.form = new.form;
+        self.form.set_visual_mode(visual);
+        self.search = crate::textedit::TextEdit::default();
         self.eq = new.eq;
+        let mut forms = new.forms;
+        forms.take_over(std::mem::replace(&mut self.forms, forms_placeholder()));
+        self.forms = forms;
+        let tray = self.has_tray_control();
+        if let Some(d) = self.desktop.as_mut() {
+            d.tray_control = tray;
+        }
         if let Some(e) = self.eq.as_mut() {
             e.open = eq_open;
             e.form.set_pin_source(Arc::new(self.state.pin_source()));
@@ -501,6 +575,12 @@ impl FormWindow {
             shift: self.modifiers.shift,
             ctrl: self.modifiers.ctrl,
         });
+        // Dialog „Einstellungen“ folgt dem neuen Skin (V5)
+        let look = self.form.menu_look();
+        if let Some(p) = self.prefs.as_mut() {
+            p.set_look(look);
+            p.model.skin = Some(path.to_path_buf());
+        }
         self.update();
         Reaction {
             redraw: true,
@@ -510,12 +590,37 @@ impl FormWindow {
     }
 }
 
+/// Leerer Platzhalter beim Austausch der weiteren Formulare (Skinwechsel).
+fn forms_placeholder() -> super::formwins::Panes {
+    super::formwins::Panes::empty()
+}
+
 /// Pfad ohne Verweise (zum Vergleichen), sonst wie gegeben.
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// Meldung in einem Fenster (`zenity`, sonst `kdialog`), sonst auf stderr; kehrt sofort zurück.
+/// Ordner der Datei `path` im Dateimanager öffnen (`xdg-open`).
+pub fn open_folder(path: &Path) {
+    let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+    match std::process::Command::new("xdg-open").arg(&dir).spawn() {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
+        }
+        Err(e) => eprintln!(
+            "{}",
+            trf(
+                "msg.folder_failed",
+                &[
+                    ("dir", &dir.display().to_string()),
+                    ("error", &e.to_string())
+                ]
+            )
+        ),
+    }
+}
+
 pub fn show_message(title: &str, text: &str) {
     let (title, text) = (title.to_owned(), text.to_owned());
     std::thread::spawn(move || {

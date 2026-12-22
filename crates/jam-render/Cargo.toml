@@ -13,7 +13,8 @@ png = "0.17"
 # Fensterschicht (Testversion T1, docs/PLAN.md §3), nur mit Feature `window`.
 # winit: Apache-2.0; softbuffer: MIT OR Apache-2.0. Ohne Standard-Features: X11 und Wayland;
 # libX11/libxkbcommon/libwayland-client werden zur Laufzeit per dlopen geladen (keine -dev-Pakete).
-winit = { version = "0.30", optional = true, default-features = false, features = ["x11", "wayland", "wayland-dlopen", "rwh_06"] }
+# winit 0.31 (Vorabversion, genau gepinnt): Menüs als xdg_popup unter Wayland (V6, Rückfrage 217).
+winit = { version = "=0.31.0-beta.5", optional = true, default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }
 softbuffer = { version = "0.4", optional = true, default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 # Zeiger in Bildschirmkoordinaten beim Verschieben des Fensters unter X11 (Testversion T3);
 # reines Rust, MIT OR Apache-2.0.

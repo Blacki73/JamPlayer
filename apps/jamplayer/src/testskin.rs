@@ -170,6 +170,11 @@ pub fn glyph_color(k: u32) -> [u8; 4] {
 
 /// Gruppe `menu` des Schemas (`ui-menus.md` §1).
 fn menu_group() -> Element {
+    menu_group_with([MENU_FONT, MENU_FONT_DISABLED, MENU_FONT_SELECTED])
+}
+
+/// Gruppe `menu` mit den Schriftfarben `Font`, `FontDisabled`, `FontSelected`.
+fn menu_group_with([font_c, disabled_c, selected_c]: [u32; 3]) -> Element {
     let nested = |name: &str, children: Vec<Element>| {
         let mut p = Element::new("property").attr("name", name);
         p.children = children;
@@ -192,9 +197,9 @@ fn menu_group() -> Element {
     };
     let mut g = Element::new("menu");
     g.children = vec![
-        font("Font", MENU_FONT),
-        font("FontDisabled", MENU_FONT_DISABLED),
-        font("FontSelected", MENU_FONT_SELECTED),
+        font("Font", font_c),
+        font("FontDisabled", disabled_c),
+        font("FontSelected", selected_c),
         color("ColorBorder1", MENU_BORDER1),
         color("ColorBorder2", MENU_BORDER2),
         prop("Texture", "MenuTex"),
@@ -422,6 +427,77 @@ pub const PL_BACKGROUND: [u8; 4] = px(16, 32, 48);
 
 /// Wie [`skin`], mit Playlist und Bildlaufleiste im eingebetteten Formular (U2).
 pub fn skin_with_playlist() -> Skin {
+    playlist_variant(PL_HEIGHT, Vec::new())
+}
+
+/// V4: Höhe der Playlist in [`skin_with_search`].
+pub const SEARCH_PL_HEIGHT: i32 = 150;
+/// V4: Suchfeld `QS` (`SearchEdit`, Tahoma −9 weiß) im Playlist-Formular.
+pub const SEARCH_EDIT: (i32, i32, i32, i32) = (0, 152, 105, 16);
+/// V4: `WaveformDisplay` „Wave“ (Inhalt [`WAVE_COLOR`], ohne `Skin`).
+pub const WAVE: (i32, i32, i32, i32) = (0, 170, 60, 28);
+/// V4: Farbe der Wellenform.
+pub const WAVE_COLOR: [u8; 4] = px(0, 255, 0);
+/// V4: `VisualDisplay` „Vis“ (`Skin` [`VIS_SKIN`]).
+pub const VIS: (i32, i32, i32, i32) = (62, 170, 46, 28);
+/// V4: Farbe des `Skin` der `VisualDisplay`.
+pub const VIS_SKIN: [u8; 4] = px(90, 90, 90);
+
+/// V4: wie [`skin_with_playlist`], die Playlist nur [`SEARCH_PL_HEIGHT`] hoch; darunter
+/// Suchfeld [`SEARCH_EDIT`], Wellenform [`WAVE`] und Visualisierung [`VIS`].
+pub fn skin_with_search() -> Skin {
+    let argb = |c: [u8; 4]| {
+        (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
+            .to_string()
+    };
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let font = nested(
+        "Font",
+        vec![
+            prop("Name", "Tahoma"),
+            prop("Height", "-9"),
+            prop("Color", "-1"),
+        ],
+    );
+    let extra = vec![
+        control_at("SearchEdit", "QS", SEARCH_EDIT, vec![font], None),
+        control_at(
+            "WaveformDisplay",
+            "Wave",
+            WAVE,
+            vec![
+                nested("ColorContent", vec![prop("Value", &argb(WAVE_COLOR))]),
+                nested("ColorBackground", vec![prop("Value", "0")]),
+            ],
+            None,
+        ),
+        control_at(
+            "VisualDisplay",
+            "Vis",
+            VIS,
+            vec![prop("Skin", "VisBg")],
+            None,
+        ),
+    ];
+    let mut s = playlist_variant(SEARCH_PL_HEIGHT, extra);
+    s.resources
+        .push(image("VisBg", VIS.2 as u32, VIS.3 as u32, 1, |_, _, _| {
+            VIS_SKIN
+        }));
+    s
+}
+
+/// [`skin_with_search`] als ACS5-Datei.
+pub fn acs5_search() -> Vec<u8> {
+    write_acs5(&skin_with_search(), &[7u8; 16]).unwrap().data
+}
+
+/// Playlist der Höhe `list_h` mit Leiste und weiteren Steuerelementen `extra`.
+fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
     let mut s = skin_variant(None, None);
     let argb = |c: [u8; 4]| {
         (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
@@ -451,7 +527,7 @@ pub fn skin_with_playlist() -> Skin {
             .attr("name", "PlaceInfo")
             .attr("anchors", "1,1,0,0")
             .attr("margins", format!("{x},0,0,0"))
-            .attr("Size", format!("{w},{PL_HEIGHT}"))
+            .attr("Size", format!("{w},{list_h}"))
     };
     let mut res = Element::new("property").attr("name", "Resources");
     res.children = vec![
@@ -506,8 +582,9 @@ pub fn skin_with_playlist() -> Skin {
         "PL",
         vec![prop("Alignment", "laClient"), prop("Texture", "PL")],
     );
-    pl.children
-        .push(Element::new("controls").child(list).child(bar));
+    let mut controls = Element::new("controls").child(list).child(bar);
+    controls.children.extend(extra);
+    pl.children.push(controls);
     let playlist = layout(vec![pl]);
     for r in &mut s.resources {
         match (r.kind, r.name.as_str()) {
@@ -532,6 +609,286 @@ pub fn skin_with_playlist() -> Skin {
         image("PLthumb", 10, 8, 1, |_, _, _| px(0, 0, 220)),
     ]);
     s
+}
+
+/// V3: Größe des Formulars `InfoBoxWindow` in [`skin_with_forms`].
+pub const INFOBOX_SIZE: (u32, u32) = (160, 60);
+/// V3: Hintergrund der Infobox.
+pub const INFOBOX_BG: [u8; 4] = px(20, 60, 20);
+/// V3: Knöpfe der Infobox (Tags bearbeiten, Info kopieren, Datei kopieren, Schließen).
+pub const INFOBOX_BUTTONS: [(i32, i32, i32, i32); 4] = [
+    (4, 40, 20, 14),
+    (28, 40, 20, 14),
+    (52, 40, 20, 14),
+    (136, 40, 20, 14),
+];
+/// V3: Titelzeile der Infobox (`prvPlayingFileInfo.FileInfo`, Vorlage `%Title`).
+pub const INFOBOX_TITLE: (i32, i32, i32, i32) = (4, 4, 150, 14);
+/// V3: Größe der Schnellinfo `QFI`.
+pub const QFI_SIZE: (u32, u32) = (140, 40);
+/// V3: Hintergrund der Schnellinfo.
+pub const QFI_BG: [u8; 4] = px(60, 20, 20);
+/// V3: Schließen-Knopf der Schnellinfo (`prvQFI.ActionClose`).
+pub const QFI_CLOSE: (i32, i32, i32, i32) = (4, 22, 20, 14);
+/// V3: Größe der Tray-Steuerung `TrayControl`.
+pub const TRAY_SIZE: (u32, u32) = (100, 30);
+/// V3: Hintergrund der Tray-Steuerung.
+pub const TRAY_BG: [u8; 4] = px(20, 20, 60);
+/// V3: Pegel links/rechts (`Gauge`, `gkSequence`, 3 Einzelbilder).
+pub const TRAY_GAUGES: [(i32, i32, i32, i32); 2] = [(4, 4, 40, 8), (4, 16, 40, 8)];
+/// V3: Farben der Pegel-Einzelbilder 0…2.
+pub const GAUGE_FRAMES: [[u8; 4]; 3] = [px(0, 0, 0), px(0, 128, 0), px(0, 255, 0)];
+/// V3: Knöpfe der Tray-Steuerung (Wiederherstellen, Anheften, Im Vordergrund).
+pub const TRAY_BUTTONS: [(i32, i32, i32, i32); 3] =
+    [(50, 4, 14, 14), (66, 4, 14, 14), (82, 4, 14, 14)];
+
+/// Element mit einer Bindung `source.pin` → `target`.
+fn bound_at(
+    class: &str,
+    name: &str,
+    (x, y, w, h): (i32, i32, i32, i32),
+    props: Vec<Element>,
+    (source, pin, target): (&str, &str, &str),
+) -> Element {
+    let mut p = Element::new("properties").child(
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}")),
+    );
+    p.children.extend(props);
+    p = p.child(
+        Element::new("property").attr("name", "Bindings").child(
+            Element::new("link")
+                .attr("Source", source)
+                .attr("SourcePin", pin)
+                .attr("TargetPin", target),
+        ),
+    );
+    Element::new("control")
+        .attr("class", class)
+        .attr("name", name)
+        .child(p)
+}
+
+/// V5: Leiste des Liedtexts der Infobox (x, y, w, h im Fenster), sichtbar nur bei mehr Zeilen
+/// als Platz (Antwort 212).
+pub const INFOBOX_LYRICS_BAR: (i32, i32, i32, i32) = (144, 20, 10, 14);
+
+/// Wie [`simple_form`], mit weiteren Hintergrundobjekten `items` im Container.
+fn simple_form_items(
+    name: &str,
+    bg: &str,
+    controls: Vec<Element>,
+    items: Vec<Element>,
+) -> Vec<Resource> {
+    let mut c = item(
+        "LayoutContainer",
+        name,
+        vec![prop("Alignment", "laClient"), prop("Texture", bg)],
+    );
+    let mut ctl = Element::new("controls");
+    ctl.children = controls;
+    c.children.push(ctl);
+    let mut it = Element::new("items");
+    it.children = items;
+    c.children.push(it);
+    vec![Resource {
+        kind: ResourceKind::Layout,
+        name: name.into(),
+        data: write_sxml(&layout(vec![c])).unwrap(),
+    }]
+}
+
+/// Formular aus einem Container mit Textur `bg` und den Steuerelementen `controls`.
+fn simple_form(name: &str, bg: &str, controls: Vec<Element>) -> Resource {
+    let mut c = item(
+        "LayoutContainer",
+        name,
+        vec![prop("Alignment", "laClient"), prop("Texture", bg)],
+    );
+    let mut ctl = Element::new("controls");
+    ctl.children = controls;
+    c.children.push(ctl);
+    Resource {
+        kind: ResourceKind::Layout,
+        name: name.into(),
+        data: write_sxml(&layout(vec![c])).unwrap(),
+    }
+}
+
+/// V3: [`skin_with_playlist`] mit den Formularen `InfoBoxWindow` ([`INFOBOX_SIZE`]: Titel,
+/// Liedtext, vier Knöpfe), `QFI` ([`QFI_SIZE`]: Dateiname, Schließen) und `TrayControl`
+/// ([`TRAY_SIZE`]: zwei Pegel, Knöpfe Wiederherstellen/Anheften/Im Vordergrund).
+pub fn skin_with_forms() -> Skin {
+    let mut s = skin_with_playlist();
+    let text = |name: &str, r, template: &str, src: (&str, &str, &str)| {
+        let mut props = vec![Element::new("property")
+            .attr("name", "Font")
+            .child(prop("Color", "-1"))];
+        if !template.is_empty() {
+            props.push(prop("Template", template));
+        }
+        bound_at("TextDisplay", name, r, props, src)
+    };
+    let btn = |name: &str, r, src: &str, pin: &str| {
+        bound_at(
+            "Button",
+            name,
+            r,
+            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+            (src, pin, "Action"),
+        )
+    };
+    let b = INFOBOX_BUTTONS;
+    // V5 (Antwort 212): Liedtext in einem `LayoutScrollView`, Leiste in einem Container
+    // `laRight`, beide an `IBLyricsArea.ScrollBarVert`
+    let lyrics_box = {
+        let bind = |source: &str, pin: &str, target: &str| {
+            Element::new("property").attr("name", "Bindings").child(
+                Element::new("link")
+                    .attr("Source", source)
+                    .attr("SourcePin", pin)
+                    .attr("TargetPin", target),
+            )
+        };
+        let mut bar = item(
+            "LayoutContainer",
+            "IBLyricsBar",
+            vec![
+                prop("Alignment", "laRight"),
+                prop("SizeMinimal", &format!("{},0", INFOBOX_LYRICS_BAR.2)),
+                bind("IBLyricsArea", "ScrollBarVert", "Visibility"),
+            ],
+        );
+        bar.children.push(Element::new("controls").child(bound_at(
+            "ScrollBar",
+            "IBLyricsScroll",
+            (0, 0, INFOBOX_LYRICS_BAR.2, INFOBOX_LYRICS_BAR.3),
+            vec![prop("SkinThumb", "PLthumb")],
+            ("IBLyricsArea", "ScrollBarVert", "Action"),
+        )));
+        let mut area = item(
+            "LayoutScrollView",
+            "IBLyricsArea",
+            vec![prop("Alignment", "laClient")],
+        );
+        area.children.push(Element::new("controls").child(text(
+            "IBLyrics",
+            (0, 0, 150, 14),
+            "",
+            ("prvPlayingFileInfo", "LiveLyrics", "DisplayValue"),
+        )));
+        let mut lb = item(
+            "LayoutContainer",
+            "IBLyricsBox",
+            vec![
+                prop("Alignment", "laTop"),
+                prop("AlignmentMargins", "4,20,6,0"),
+                prop("SizeMinimal", "0,14"),
+                prop("SizeMaximal", "0,14"),
+            ],
+        );
+        lb.children
+            .push(Element::new("items").child(bar).child(area));
+        lb
+    };
+    let mut ib = simple_form_items(
+        "InfoBoxWindow",
+        "IBBg",
+        vec![
+            text(
+                "IBTitle",
+                INFOBOX_TITLE,
+                "%Title",
+                ("prvPlayingFileInfo", "FileInfo", "DisplayValue"),
+            ),
+            btn("IBEdit", b[0], "acPlayableFileShowQTE", "Action"),
+            btn(
+                "IBCopyInfo",
+                b[1],
+                "acPlayableFileCopyInfoToClipboard",
+                "Action",
+            ),
+            btn(
+                "IBCopyFile",
+                b[2],
+                "acPlayableFileCopyFileToClipboard",
+                "Action",
+            ),
+            btn("IBClose", b[3], "InfoBoxWindow", "Visible"),
+        ],
+        vec![lyrics_box],
+    );
+    s.resources.push(ib.remove(0));
+    s.resources.push(simple_form(
+        "QFI",
+        "QFIBg",
+        vec![
+            text(
+                "QName",
+                (4, 4, 130, 14),
+                "",
+                ("prvQFI", "FileName", "DisplayValue"),
+            ),
+            btn("QClose", QFI_CLOSE, "prvQFI", "ActionClose"),
+        ],
+    ));
+    let gauge = |name: &str, r, pin: &str| {
+        bound_at(
+            "Gauge",
+            name,
+            r,
+            vec![prop("Skin", "Gauge"), prop("Kind", "gkSequence")],
+            ("prvVisual", pin, "DisplayValue"),
+        )
+    };
+    let t = TRAY_BUTTONS;
+    s.resources.push(simple_form(
+        "TrayControl",
+        "TrayBg",
+        vec![
+            gauge("GL", TRAY_GAUGES[0], "LevelL"),
+            gauge("GR", TRAY_GAUGES[1], "LevelR"),
+            btn("TRestore", t[0], "TrayControl", "RestoreFromTray"),
+            btn("TPin", t[1], "TrayControl", "Pin"),
+            btn("TTop", t[2], "TrayControl", "StayOnTop"),
+        ],
+    ));
+    let (iw, ih) = INFOBOX_SIZE;
+    let (qw, qh) = QFI_SIZE;
+    let (tw, th) = TRAY_SIZE;
+    s.resources.extend([
+        image("IBBg", iw, ih, 1, |_, _, _| INFOBOX_BG),
+        image("QFIBg", qw, qh, 1, |_, _, _| QFI_BG),
+        image("TrayBg", tw, th, 1, |_, _, _| TRAY_BG),
+        image("Gauge", 40, 8, 3, |k, _, _| GAUGE_FRAMES[k as usize]),
+    ]);
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut forms = Element::new("forms");
+            for f in [
+                "AIMPMainForm",
+                "PlaylistFrame",
+                "InfoBoxWindow",
+                "QFI",
+                "TrayControl",
+            ] {
+                forms = forms.child(Element::new("form").attr("name", f));
+            }
+            let schema = Element::new("skin")
+                .child(Element::new("properties").child(menu_group()))
+                .child(forms);
+            r.data = write_sxml(&schema).unwrap();
+        }
+    }
+    s
+}
+
+/// [`skin_with_forms`] als ACS5-Datei.
+pub fn acs5_forms() -> Vec<u8> {
+    write_acs5(&skin_with_forms(), &[7u8; 16]).unwrap().data
 }
 
 /// [`skin_with_playlist`] als ACS5-Datei.
@@ -658,6 +1015,33 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         });
     }
     s
+}
+
+/// V2b: wie [`skin`], aber mit anderer Gruppe `menu`: `Texture` Einzelbilder 0/1 in `tex`
+/// und Schriftfarben `fonts` (`Font`, `FontDisabled`, `FontSelected`; ARGB).
+pub fn skin_menu(tex: [[u8; 4]; 2], fonts: [u32; 3]) -> Skin {
+    let mut s = skin();
+    for r in &mut s.resources {
+        if r.name == "MenuTex" {
+            *r = image("MenuTex", 75, 20, 2, |k, _, _| tex[k as usize]);
+        }
+        if r.name == "Schema" {
+            let schema = Element::new("skin")
+                .child(Element::new("properties").child(menu_group_with(fonts)))
+                .child(
+                    Element::new("forms")
+                        .child(Element::new("form").attr("name", "AIMPMainForm"))
+                        .child(Element::new("form").attr("name", "PlaylistFrame")),
+                );
+            r.data = write_sxml(&schema).unwrap();
+        }
+    }
+    s
+}
+
+/// [`skin_menu`] als ACS5-Datei.
+pub fn acs5_menu(tex: [[u8; 4]; 2], fonts: [u32; 3]) -> Vec<u8> {
+    write_acs5(&skin_menu(tex, fonts), &[7u8; 16]).unwrap().data
 }
 
 /// Der Test-Skin als ACS5-Datei.

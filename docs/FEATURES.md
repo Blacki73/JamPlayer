@@ -31,7 +31,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 |---|---|---|
 | Mehrere Playlists (anlegen, umbenennen, duplizieren, verschieben), Sperren, Sortieren (natürlich), Mischen, Duplikate/fehlende entfernen | 3 | ☑ (Modell) |
 | Gruppierung und Anzeige per Vorlage, 1-/2-zeilige Ansicht | 3/5 | ◐ (Vorgabevorlagen 2-zeilig, Gruppen nach Ordner, Zuklappen; eigene Vorlagen fehlen) |
-| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2, Kontextmenü 0.3-U3; Schnellsuche, Registerkarten fehlen) |
+| Playlist-Bedienung im Skin: Mehrfachauswahl, Tasten, Entfernen, Umsortieren per Ziehen, Bildlauf | 5 | ◐ (0.3-U2, Kontextmenü 0.3-U3, Schnellsuche 0.4-V4; Registerkarten fehlen) |
 | Suche (in einer und über alle Playlists) | 3 | ☑ |
 | Warteschlange (mit „nach Warteschlange anhalten“), Lesezeichen, „nach diesem Titel anhalten“ | 3 | ☑ |
 | Wiedergabemodi: Wiederholen (aus/Titel/Playlist), Zufall in Runden, Zurück über Verlauf | 3 | ☑ |
@@ -53,18 +53,19 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | ACS3/ACS4-Skins laden (inkl. Umwandlung in ACS5) | 4 | ◐ (ACS2/ACS3/ACS4 lesbar, Bilder nach ACLIMG32 umwandelbar, Schreiben als ACS5; Engine fehlt) |
 | Skin-Engine: alle Elementklassen, Provider, Bindings, Skripte | 5 | ☐ |
 | Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
-| Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; Wellenform und Vollbild-Visualisierungen fehlen) |
-| Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo, weitere Befehle, Bildlauf langer Menüs fehlen) |
-| Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; Transformer, Mini-Player, Tray offen) |
-| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3; globale Hotkeys fehlen) |
+| Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; 0.4-V4: `WaveformDisplay`, eingebaute Visualisierung in `VisualDisplay` (Spektrum, Oszilloskop); Vollbild-Visualisierungen fehlen) |
+| Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo seit 0.4-V2; unter Wayland Popups am Fenster seit 0.4-V6; weitere Befehle, Bildlauf langer Menüs fehlen) |
+| Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; 0.4-V1: Symbol im Infobereich mit Menü, Zeigen/Verstecken, Mausrad-Lautstärke, Schließen in den Infobereich; 0.4-V3: Infobox, Schnellinfo und Tray-Steuerung aus den Formularen des Skins, Pegelanzeigen; 0.4-V6: Menüs und Schnellinfo unter Wayland als Popups am Fenster; Transformer, Mini-Player offen) |
+| Lokale & globale Hotkeys, MPRIS | 6 | ◐ (MPRIS 2 seit 0.3-U1: Steuerung, Metadaten, Lautstärke, Position, Medientasten über den Desktop; lokale Tastenkürzel seit 0.3-U3, belegbar seit 0.4-V5 (Dialog „Einstellungen“, Konflikte gemeldet); globale Kürzel seit 0.4-V1 über das XDG-Portal `GlobalShortcuts`, Tasten legt der Desktop fest, erneut anfragbar seit 0.4-V5) |
+| Einstellungsdialog (Wiedergabe, Oberfläche, Tastenkürzel, Über) | 6 | ◐ (0.4-V5: eigenes Fenster im Stil der Dateiinfo, `settings.json` neben der Sitzung; Ausgabegerät erst beim nächsten Start; Einstellungsdialoge als Skin-Elemente offen) |
 | Eine Instanz (weiterer Aufruf übergibt Dateien), Fensterbild, Desktop-Kennung | 6 | ☑ (0.3-U1; `--new-instance`) |
-| Mehrsprachigkeit | 6 | ☐ |
+| Mehrsprachigkeit | 6 | ◐ (0.4-V5: eigene Sprachdateien Deutsch/Englisch für Skin-Oberfläche, Dialoge, Infobereich, Terminal-Oberfläche und Hilfe; Vorgabe aus `LANG`, Wahl im Dialog; Zeilenmodus und Fehlersuche-Hinweise nur Deutsch; Sprachdateien des Originals nicht) |
 | Skin-/Theme-Editor (Struktur, Inspektor, Ressourcen, Texturen, Skripte, Export ACS5) | 12 | ☐ |
 
 ## Werkzeuge & Netz
 | Funktion | Phase | Status |
 |---|---|---|
-| Tag-Editor (ID3v1/v2, APE, Vorbis, MP4; Batch, Umbenennen, Auto-Nummerierung, ReplayGain, BPM, Kapitel/CUE) | 8 | ☐ |
+| Tag-Editor (ID3v1/v2, APE, Vorbis, MP4; Batch, Umbenennen, Auto-Nummerierung, ReplayGain, BPM, Kapitel/CUE) | 8 | ◐ (0.4-V2: Dateiinfo-Fenster mit F4/Kontextmenü: Tags Titel … Kommentar und Liedtext bearbeiten und speichern über `lofty` mit Prüfung von Größe/Zeit, technische Daten, Cover, Blättern; Batch, Umbenennen, Nummerierung, Wellenform-Karte offen) |
 | Konverter (multithreaded, 3 Modi, Encoder FLAC/WAV/OGG/OPUS/MP3/…, externe CLI-Encoder) | 8 | ☐ |
 | CD-Grabber | 8 | ☐ |
 | Scheduler & Wecker | 8 | ☐ |

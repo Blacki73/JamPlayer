@@ -8,7 +8,8 @@
 //!
 //! Pixel sind BGRA, vormultipliziert (PARGB), Zeilen von oben, ohne Auffüllung – dieselbe
 //! Anordnung wie die Bildressourcen der Skins.
-#![forbid(unsafe_code)]
+// Kein unsafe-Code außer dem einen begründeten Aufruf in `wl_parent` (V6, Rückfrage 217).
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 mod compare;
@@ -20,6 +21,8 @@ mod png_io;
 mod tint;
 #[cfg(feature = "window")]
 pub mod window;
+#[cfg(feature = "window")]
+mod wl_parent;
 
 pub use compare::{compare, CompareResult};
 pub use draw::{FillMode, ImageView, TileAreas};
@@ -219,7 +222,7 @@ impl Surface {
 
     /// Mit einer Farbe überschreiben (ohne Mischung).
     pub fn clear(&mut self, color: Pargb) {
-        for p in self.data.chunks_exact_mut(4) {
+        for p in self.data.as_chunks_mut::<4>().0 {
             p.copy_from_slice(&color.0);
         }
     }
@@ -230,7 +233,9 @@ impl Surface {
     /// [`Surface::data`], nur anders angeordnet.
     pub fn to_frame(&self) -> Vec<u32> {
         self.data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]))
             .collect()
     }
@@ -238,7 +243,7 @@ impl Surface {
     /// Daten als RGBA ohne Vormultiplikation (für PNG).
     pub fn to_rgba(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.data.len());
-        for p in self.data.chunks_exact(4) {
+        for p in self.data.as_chunks::<4>().0 {
             let a = p[3];
             let un = |c: u8| -> u8 {
                 if a == 0 {
@@ -255,7 +260,7 @@ impl Surface {
     /// Aus RGBA ohne Vormultiplikation.
     pub fn from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Self> {
         let mut data = Vec::with_capacity(rgba.len());
-        for p in rgba.chunks_exact(4) {
+        for p in rgba.as_chunks::<4>().0 {
             let a = p[3];
             data.extend_from_slice(&[premul(p[2], a), premul(p[1], a), premul(p[0], a), a]);
         }

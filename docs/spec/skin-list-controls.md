@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-21 · Spec-Team · Version 0.15 (v0.15: §3.7 Bedienung der Playlist; Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-21 · Spec-Team · Version 0.16 (v0.16: §3.8 Schnellsuche; v0.15: §3.7 Bedienung der Playlist; Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -584,6 +584,22 @@ eigenen Testdateien bzw. 15 Einträgen (jede Datei dreimal), Klicks und Tasten p
 
 **Offen:** Fokusverlust (Farben `…Inactive` an einem Skin mit anderen Werten), Schnellsuche,
 Registerkarten (Wechsel, Schließen), Ziehen von Dateien aus dem Dateimanager an eine Stelle.
+
+### 3.8 Schnellsuche der Playlist (v0.16, beobachtet; Grundlage für Testversion 0.4 Schritt V4)
+Beobachtet an Pandemic (`SearchEdit` „Quick search“ in der Fußleiste der Playlist, §2), fünf
+eigene Testdateien (`V4B`, nur lokal):
+- Klick in das Feld setzt den Eingabefokus; getippter Text erscheint in der Schrift des Felds,
+  der Platzhalter verschwindet.
+- **Filtern während der Eingabe:** Die Playlist zeigt nur Einträge, deren Text die Eingabe als
+  Teilzeichenkette enthält, **ohne Groß-/Kleinschreibung** und über alle angezeigten Felder
+  (Beleg „Riv“: „Quiet River“ und „Night Drive“). Nummern bleiben die ursprünglichen (2., 3.).
+- Die Gruppenkopfzeile behält Anzahl und Gesamtdauer der ganzen Gruppe (5 / 8:38).
+- Der erste Treffer wird ausgewählt und erhält den Fokus.
+- **Escape** leert das Feld und zeigt wieder alle Einträge; Auswahl und Fokus bleiben auf dem
+  zuletzt gewählten Treffer.
+- Eingabe ↵ im Feld: [UNBESTÄTIGT, Vorschlag: spielt den ausgewählten Treffer].
+- Welche Felder durchsucht werden (Dateiname, Album …): [UNBESTÄTIGT, Vorschlag: Titel,
+  Interpret, Album, Dateiname].
 
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.

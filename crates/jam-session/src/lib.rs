@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod collect;
+pub mod settings;
 pub mod state;
 
 use std::collections::HashMap;
@@ -73,6 +74,22 @@ impl Session {
     /// Hörbarer Eintrag und seine Titelinformationen.
     pub fn now_playing(&self) -> Option<&(ItemRef, TrackInfo)> {
         self.playing.as_ref()
+    }
+
+    /// Daten des laufenden Titels ändern, wenn er aus der Datei `path` stammt (geänderte Tags,
+    /// Dateiinfo V2); `true`, wenn geändert. MPRIS meldet sie beim nächsten Abgleich.
+    pub fn update_playing(
+        &mut self,
+        path: &std::path::Path,
+        f: impl FnOnce(&mut TrackInfo),
+    ) -> bool {
+        match self.playing.as_mut() {
+            Some((_, info)) if info.path == path => {
+                f(info);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Playlist-Eintrag des hörbaren Titels.

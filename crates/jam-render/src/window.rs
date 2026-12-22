@@ -28,14 +28,19 @@
 //! - Menüs (U3, `ui-menus.md`): Der Inhalt meldet über [`WindowContent::popups`] die offenen
 //!   Menüs als eigene randlose Fenster (Lage in Bildschirmkoordinaten). Unter X11 sind sie
 //!   `override_redirect` mit Fenstertyp `_NET_WM_WINDOW_TYPE_POPUP_MENU` (die Fensterverwaltung
-//!   setzt sie nicht um und gibt ihnen keinen Fokus); winit 0.30 kennt kein `xdg_popup`, unter
-//!   Wayland sind es daher gewöhnliche randlose Fenster, deren Lage die Fensterverwaltung
-//!   bestimmt (Rückfrage 165). Tasten gehen immer an den Inhalt, egal welches Fenster sie
-//!   meldet. Verliert das Programm den Fokus ganz (keins seiner Fenster hat ihn 200 ms lang),
+//!   setzt sie nicht um und gibt ihnen keinen Fokus). Unter Wayland (V6, Rückfrage 217) sind
+//!   es `xdg_popup` (winit 0.31, `WindowType::Popup`) am Elternfenster ([`Anchor`]): das erste
+//!   Menü am Haupt- bzw. weiteren Fenster, Untermenüs am Menü davor; der Positioner hängt es
+//!   an Knopf, Mauspunkt bzw. Eintrag, der Compositor klappt es am Bildschirmrand um oder
+//!   schiebt es hinein (`flip`/`slide`) und gibt ihm Tastatur und Klicks außerhalb (Grab).
+//!   Schließt der Compositor die Popups (Klick außerhalb), gehen die Menüs zu
+//!   ([`WindowContent::popups_dismissed`]). Tasten gehen immer an den Inhalt, egal welches
+//!   Fenster sie meldet. Verliert das Programm den Fokus ganz (keins seiner Fenster hat ihn 200 ms lang),
 //!   gehen die Menüs zu ([`WindowContent::popups_dismissed`]).
 //! - Weitere Fenster (U5, z. B. Equalizer des Skins): Der Inhalt meldet sie über
 //!   [`WindowContent::extra_windows`] mit festem Schlüssel; es sind gewöhnliche randlose,
-//!   durchsichtige Fenster. Die Wunschlage gilt nur beim Öffnen (unter Wayland bestimmt sie die
+//!   durchsichtige Fenster. Mit [`ExtraSpec::anchor`] (Schnellinfo, V6) ist ein weiteres
+//!   Fenster unter Wayland ein `xdg_popup` ohne Grab am Elternfenster. Die Wunschlage gilt nur beim Öffnen (unter Wayland bestimmt sie die
 //!   Fensterverwaltung); danach verschiebt der Benutzer sie wie das Hauptfenster. Ihr Bild
 //!   wird neu gezeichnet, wenn sich der Bildzähler ändert.
 //! - Fenster (U6, `ui-window.md` v0.2): Ein Druck mit der linken Taste fragt zuerst
@@ -54,10 +59,15 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
+use winit::cursor::CursorIcon;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{CursorIcon, ResizeDirection, Window, WindowId, WindowLevel};
+use winit::monitor::MonitorHandle;
+use winit::window::{
+    PlatformWindowAttributes, ResizeDirection, Window, WindowAnchor, WindowAttributes,
+    WindowConstraintAdjustment, WindowGravity, WindowId, WindowLevel, WindowPositioner, WindowType,
+};
 
 use crate::dock::{self, Edge, EdgeHit, Insets};
 use crate::{Rect, Surface};
@@ -122,6 +132,12 @@ pub enum Key {
     Insert,
     /// F4 (U3)
     F4,
+    /// Rücktaste (V2)
+    Backspace,
+    /// Tabulator (V2)
+    Tab,
+    /// Escape (V2; nur an weitere Fenster mit eigener Tastatur, sonst Abbrechen)
+    Escape,
     /// Zeichen (z. B. `a` für Strg+A), klein geschrieben
     Char(char),
 }
@@ -160,6 +176,50 @@ pub struct Reaction {
     /// Das weitere Fenster mit diesem Schlüssel (nach dem Öffnen) mit der Maus verschieben,
     /// solange die Taste gedrückt bleibt (Ablösen, U6).
     pub drag_extra: Option<u64>,
+    /// Alle eigenen Fenster zeigen (`true`) bzw. verstecken (`false`; Infobereich, V1).
+    pub visible: Option<bool>,
+}
+
+/// Seite, auf der ein angebundenes Fenster an seinem Rechteck hängt (V6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AnchorSide {
+    /// darunter, linksbündig (Menü am Knopf oder Mauspunkt); weicht nach oben bzw. links aus
+    #[default]
+    Below,
+    /// rechts daneben, oben bündig (Untermenü am Eintrag); weicht nach links aus
+    Right,
+    /// rechts unterhalb der rechten unteren Ecke (Schnellinfo an der Maus); weicht nach links
+    /// bzw. oben aus
+    BelowRight,
+}
+
+/// Anbindung eines Fensters an ein eigenes Elternfenster (V6). Unter Wayland wird daraus ein
+/// `xdg_popup` mit Positioner (Umklappen und Verschieben am Bildschirmrand übernimmt der
+/// Compositor); unter X11 gilt weiter die Lage des Fensters.
+///
+/// Koordinaten wie die Lage des Fensters. Unter Wayland sind Fensterlagen unbekannt
+/// ([`PopupEnv::positions`] = false, [`PopupEnv::origin`] = (0, 0)): Lagen sind dort relativ
+/// zum Inhalt des Elternfensters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Anchor {
+    /// Elternfenster: `None` = Hauptfenster, `Some(k)` = weiteres Fenster `k`. Bei Menüs gilt
+    /// es nur für das erste; Untermenüs hängen am Menü davor.
+    pub parent: Option<u64>,
+    /// Rechteck (x, y, Breite, Höhe), an dem das Fenster hängt; Breite und Höhe 0 = Punkt
+    pub rect: (i32, i32, u32, u32),
+    /// Seite
+    pub side: AnchorSide,
+}
+
+impl Anchor {
+    /// Am Punkt `p` des Hauptfensters, darunter.
+    pub fn point(p: (i32, i32)) -> Anchor {
+        Anchor {
+            parent: None,
+            rect: (p.0, p.1, 0, 0),
+            side: AnchorSide::Below,
+        }
+    }
 }
 
 /// Ein Menüfenster (U3): Lage (Bildschirm), Größe und ein Zähler, der sich bei jeder Änderung
@@ -172,10 +232,14 @@ pub struct PopupSpec {
     pub size: (u32, u32),
     /// Bildzähler
     pub generation: u64,
+    /// Anbindung (Wayland, V6)
+    pub anchor: Anchor,
 }
 
 /// Umgebung für Menüfenster: Lage des Hauptfensters (Inhalt oben links, Bildschirm) und der
-/// Bildschirm (x, y, b, h), auf dem es liegt.
+/// Bildschirm (x, y, b, h), auf dem es liegt. Unter Wayland ist die Lage (0, 0) und der
+/// Bildschirm unbegrenzt (0, 0, [`MAX_WINDOW_SIDE`], [`MAX_WINDOW_SIDE`]): Fenster mit
+/// [`Anchor`] hält dort der Compositor auf dem Bildschirm (V6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PopupEnv {
     /// Ursprung des Hauptfensters
@@ -184,10 +248,13 @@ pub struct PopupEnv {
     pub screen: (i32, i32, u32, u32),
     /// Fensterlagen abfragbar und setzbar (X11; unter Wayland nicht, U6)
     pub positions: bool,
+    /// Mauszeiger (Bildschirm), nur wenn der Inhalt ihn erbittet
+    /// ([`WindowContent::wants_screen_pointer`]) und er abfragbar ist (X11, V3)
+    pub pointer: Option<(i32, i32)>,
 }
 
 /// Ein weiteres eigenes Fenster (U5).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExtraSpec {
     /// fester Schlüssel (bleibt, solange das Fenster offen ist)
     pub key: u64,
@@ -203,6 +270,15 @@ pub struct ExtraSpec {
     pub min_size: (u32, u32),
     /// Höchstgröße je Seite (U6); gleich der Mindestgröße = fest
     pub max_size: (Option<u32>, Option<u32>),
+    /// Immer im Vordergrund (V3: Schnellinfo, Tray-Steuerung)
+    pub on_top: bool,
+    /// Beim Öffnen nicht aktivieren (V3: Schnellinfo nimmt den Fokus nicht)
+    pub passive: bool,
+    /// Bleibt sichtbar, wenn die übrigen Fenster versteckt sind (V3: Tray-Steuerung)
+    pub standalone: bool,
+    /// Angebunden an ein Elternfenster (V6: Schnellinfo); unter Wayland ein `xdg_popup` ohne
+    /// Grab, sonst wie ohne
+    pub anchor: Option<Anchor>,
 }
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
@@ -245,6 +321,17 @@ pub trait WindowContent {
     fn key(&mut self, _key: Key) -> Reaction {
         Reaction::default()
     }
+    /// Das Hauptfenster nimmt gerade Text an (Eingabefeld mit Fokus, V4): Tasten des Haupt-
+    /// und der übrigen Fenster ohne eigene Tastatur gehen dann mit dem eingegebenen Text an
+    /// [`WindowContent::text_key`], auch Escape.
+    fn wants_text(&self) -> bool {
+        false
+    }
+    /// Taste mit eingegebenem Text (ohne Steuerzeichen), solange
+    /// [`WindowContent::wants_text`] gilt; Vorgabe: wie [`WindowContent::key`].
+    fn text_key(&mut self, k: Option<Key>, _text: Option<&str>) -> Reaction {
+        k.map_or_else(Reaction::default, |k| self.key(k))
+    }
     /// Umschalt/Strg geändert (U2).
     fn modifiers(&mut self, _m: KeyModifiers) {}
     /// Fenster hat den Tastaturfokus bekommen bzw. verloren (U2); ausgewertet wie bei
@@ -282,6 +369,16 @@ pub trait WindowContent {
     fn extra_pointer(&mut self, _key: u64, _event: PointerEvent) -> Reaction {
         Reaction::default()
     }
+    /// Das weitere Fenster `key` bearbeitet Tasten selbst (Texteingabe, V2): alle Tasten
+    /// gehen dann an [`WindowContent::extra_key`].
+    fn extra_wants_keys(&self, _key: u64) -> bool {
+        false
+    }
+    /// Taste im weiteren Fenster `key` (V2) mit dem eingegebenen Text (ohne Steuerzeichen);
+    /// Vorgabe: wie [`WindowContent::key`].
+    fn extra_key(&mut self, _key: u64, k: Option<Key>, _text: Option<&str>) -> Reaction {
+        k.map_or_else(Reaction::default, |k| self.key(k))
+    }
     /// Die Fensterverwaltung will das weitere Fenster `key` schließen.
     fn extra_closed(&mut self, _key: u64) -> Reaction {
         Reaction::default()
@@ -289,6 +386,14 @@ pub trait WindowContent {
     /// Lage (Inhalt oben links, Bildschirm) des weiteren Fensters `key` (nach dem Öffnen und
     /// Verschieben, soweit abfragbar).
     fn extra_moved(&mut self, _key: u64, _pos: (i32, i32)) {}
+    /// Ein weiteres Fenster hat den Fokus bekommen bzw. verloren (V3).
+    fn extra_focus(&mut self, _key: u64, _focused: bool) -> Reaction {
+        Reaction::default()
+    }
+    /// Braucht der Inhalt die Lage des Mauszeigers in [`PopupEnv::pointer`] (V3)?
+    fn wants_screen_pointer(&self) -> bool {
+        false
+    }
     /// Griffzone bei (`x`, `y`) des Hauptfensters (`None`) bzw. des weiteren Fensters `key`
     /// (U6); `None` = Ereignis an den Inhalt.
     fn edge_hit(&self, _key: Option<u64>, _x: i32, _y: i32) -> Option<EdgeHit> {
@@ -303,6 +408,15 @@ pub trait WindowContent {
     /// Wunschlage des Hauptfensters beim Öffnen (U6; unter Wayland ohne Wirkung).
     fn initial_position(&self) -> Option<(i32, i32)> {
         None
+    }
+    /// Die Fensterverwaltung will das Hauptfenster schließen (V1); Vorgabe: beenden.
+    /// Ausgewertet wie bei [`WindowContent::external`] (z. B. `visible: Some(false)` =
+    /// verstecken statt beenden).
+    fn close_requested(&mut self) -> Reaction {
+        Reaction {
+            close: true,
+            ..Reaction::default()
+        }
     }
 }
 
@@ -328,11 +442,144 @@ fn resize_direction(e: Edge) -> ResizeDirection {
     }
 }
 
+/// Lage und Größe eines Bildschirms.
+fn monitor_rect(m: &MonitorHandle) -> Option<(i32, i32, u32, u32)> {
+    let p = m.position()?;
+    let s = m.current_video_mode()?.size();
+    Some((p.x, p.y, s.width.max(1), s.height.max(1)))
+}
+
 /// Bildschirm, auf dem das Fenster liegt.
-fn screen_of(w: &Window) -> Option<Rect> {
-    let m = w.current_monitor()?;
-    let (p, s) = (m.position(), m.size());
-    Some(Rect::new(p.x, p.y, s.width as i32, s.height as i32))
+fn screen_of(w: &dyn Window) -> Option<Rect> {
+    let (x, y, sw, sh) = monitor_rect(&w.current_monitor()?)?;
+    Some(Rect::new(x, y, sw as i32, sh as i32))
+}
+
+/// Lage des Inhalts (oben links, Bildschirm), soweit abfragbar (nicht unter Wayland).
+fn content_pos(w: &dyn Window) -> Option<(i32, i32)> {
+    let p = w.outer_position().ok()?;
+    let s = w.surface_position();
+    Some((p.x + s.x, p.y + s.y))
+}
+
+/// Lage für winit.
+fn at(x: i32, y: i32) -> winit::dpi::Position {
+    PhysicalPosition::new(x, y).into()
+}
+
+/// Größe für winit.
+fn sized(w: u32, h: u32) -> winit::dpi::Size {
+    PhysicalSize::new(w, h).into()
+}
+
+/// Positioner für ein angebundenes Fenster: Rechteck `rect` relativ zum Elternfenster
+/// (Breite/Höhe 0 = Punkt), Seite `side`; am Bildschirmrand umklappen, sonst hineinschieben.
+pub fn positioner(rect: (i32, i32, u32, u32), side: AnchorSide) -> WindowPositioner {
+    let (mut x, mut y, w, h) = rect;
+    // Punkt: Rechteck 1 × 1 so, dass die Ankerkante auf dem Punkt liegt
+    if w == 0 && side != AnchorSide::Below {
+        x -= 1;
+    }
+    if h == 0 && side != AnchorSide::Right {
+        y -= 1;
+    }
+    let (anchor, gravity) = match side {
+        AnchorSide::Below => (WindowAnchor::BottomLeft, WindowGravity::BottomRight),
+        AnchorSide::Right => (WindowAnchor::TopRight, WindowGravity::BottomRight),
+        AnchorSide::BelowRight => (WindowAnchor::BottomRight, WindowGravity::BottomRight),
+    };
+    WindowPositioner::new(
+        anchor,
+        (at(x, y), sized(w.max(1), h.max(1))),
+        at(0, 0),
+        gravity,
+        WindowConstraintAdjustment::FLIP_X
+            | WindowConstraintAdjustment::FLIP_Y
+            | WindowConstraintAdjustment::SLIDE_X
+            | WindowConstraintAdjustment::SLIDE_Y,
+    )
+}
+
+/// Plattform-Merkmale: Anwendungskennung (U1: Wayland `app_id`, X11 `WM_CLASS`), unter X11
+/// für Menüs `override_redirect` mit Fenstertyp `_NET_WM_WINDOW_TYPE_POPUP_MENU`.
+fn platform_attrs(wayland: bool, x11_menu: bool) -> Box<dyn PlatformWindowAttributes> {
+    if wayland {
+        use winit::platform::wayland::WindowAttributesWayland;
+        Box::new(
+            WindowAttributesWayland::default()
+                .with_name(crate::icon::APP_ID, crate::icon::INSTANCE),
+        )
+    } else {
+        use winit::platform::x11::{WindowAttributesX11, WindowType as X11Type};
+        let a =
+            WindowAttributesX11::default().with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
+        Box::new(if x11_menu {
+            a.with_override_redirect(true)
+                .with_x11_window_type(vec![X11Type::PopupMenu])
+        } else {
+            a
+        })
+    }
+}
+
+/// Unter Wayland angebundenes Fenster als `xdg_popup` an `parent`: `rect` relativ zu dessen
+/// Inhalt. `grab` = Tastatur und Klicks außerhalb an das Popup (Menüs).
+fn as_popup(
+    attrs: WindowAttributes,
+    parent: &dyn Window,
+    rect: (i32, i32, u32, u32),
+    side: AnchorSide,
+    grab: bool,
+) -> WindowAttributes {
+    crate::wl_parent::with_parent(attrs, parent)
+        .with_window_type(WindowType::Popup)
+        .with_positioner(positioner(rect, side))
+        .with_active(grab)
+}
+
+/// Mauslage in ganzen Pixeln.
+fn pixel(p: PhysicalPosition<f64>) -> (i32, i32) {
+    (p.x.floor() as i32, p.y.floor() as i32)
+}
+
+/// Maustaste aus winit (Berührung zählt als linke Taste).
+fn button_of(b: winit::event::ButtonSource) -> Option<PointerButton> {
+    use winit::event::MouseButton as M;
+    match b.mouse_button()? {
+        M::Left => Some(PointerButton::Left),
+        M::Right => Some(PointerButton::Right),
+        M::Middle => Some(PointerButton::Middle),
+        _ => None,
+    }
+}
+
+/// Pfade aus einer URI-Liste (`file://…`, Prozentkodierung); andere Schemata entfallen.
+pub fn paths_from_uris(uris: &[String]) -> Vec<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    uris.iter()
+        .filter_map(|u| {
+            let rest = u.trim().strip_prefix("file://")?;
+            // Rechnername (leer oder localhost) bis zum ersten `/`
+            let path = &rest[rest.find('/')?..];
+            let b = path.as_bytes();
+            let hex = |c: Option<&u8>| c.and_then(|&c| (c as char).to_digit(16));
+            let mut out = Vec::with_capacity(b.len());
+            let mut k = 0;
+            while k < b.len() {
+                match (b[k], hex(b.get(k + 1)), hex(b.get(k + 2))) {
+                    (b'%', Some(h), Some(l)) => {
+                        out.push((h * 16 + l) as u8);
+                        k += 3;
+                    }
+                    (c, _, _) => {
+                        out.push(c);
+                        k += 1;
+                    }
+                }
+            }
+            Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(out)))
+        })
+        .collect()
 }
 
 /// Taste aus winit (nur die für U2 benutzten).
@@ -349,9 +596,10 @@ fn key_of(k: &winit::keyboard::Key) -> Option<Key> {
         K::Named(N::Delete) => Key::Delete,
         K::Named(N::ArrowLeft) => Key::Left,
         K::Named(N::ArrowRight) => Key::Right,
-        K::Named(N::Space) => Key::Space,
         K::Named(N::Insert) => Key::Insert,
         K::Named(N::F4) => Key::F4,
+        K::Named(N::Backspace) => Key::Backspace,
+        K::Named(N::Tab) => Key::Tab,
         K::Character(s) if s.as_str() == " " => Key::Space,
         K::Character(s) => {
             let mut c = s.chars();
@@ -449,8 +697,8 @@ fn err(what: &str, e: impl std::fmt::Display) -> WindowError {
 }
 
 struct Open {
-    window: Rc<Window>,
-    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    window: Rc<dyn Window>,
+    surface: softbuffer::Surface<Rc<dyn Window>, Rc<dyn Window>>,
     /// Letzter Rahmen: Layoutgröße und Pixel.
     frame: Option<((u32, u32), Vec<u32>)>,
     /// Letzte Mausposition im Fenster.
@@ -461,8 +709,8 @@ struct Open {
 
 /// Ein offenes Menüfenster.
 struct PopupWin {
-    window: Rc<Window>,
-    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    window: Rc<dyn Window>,
+    surface: softbuffer::Surface<Rc<dyn Window>, Rc<dyn Window>>,
     spec: PopupSpec,
     cursor: (i32, i32),
 }
@@ -546,8 +794,8 @@ struct ResizeOp {
 
 /// Ein offenes weiteres Fenster (U5).
 struct ExtraWin {
-    window: Rc<Window>,
-    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    window: Rc<dyn Window>,
+    surface: softbuffer::Surface<Rc<dyn Window>, Rc<dyn Window>>,
     spec: ExtraSpec,
     cursor: (i32, i32),
     last_press: Option<(Instant, (i32, i32))>,
@@ -574,11 +822,15 @@ struct App<C: WindowContent> {
     resize: Option<ResizeOp>,
     /// Gesetzte Mauszeiger je Fenster (U6).
     cursors: Vec<(Option<u64>, CursorIcon)>,
+    /// Alle Fenster versteckt (Infobereich, V1).
+    hidden: bool,
+    /// Ereignisschleife unter Wayland (Menüs als `xdg_popup`, V6).
+    wayland: bool,
 }
 
 impl<C: WindowContent> App<C> {
     /// Fenster `t` (`None` = Hauptfenster).
-    fn win_of(&self, t: Option<u64>) -> Option<Rc<Window>> {
+    fn win_of(&self, t: Option<u64>) -> Option<Rc<dyn Window>> {
         match t {
             None => self.open.as_ref().map(|o| o.window.clone()),
             Some(k) => self
@@ -593,7 +845,7 @@ impl<C: WindowContent> App<C> {
     fn visible_rect(&self, t: Option<u64>) -> Option<Rect> {
         let w = self.win_of(t)?;
         let p = w.outer_position().ok()?;
-        let s = w.inner_size();
+        let s = w.surface_size();
         Some(
             self.content
                 .visible_insets(t)
@@ -658,7 +910,7 @@ impl<C: WindowContent> App<C> {
             .filter(|&j| j != me && !group.contains(&j))
             .filter_map(|j| rects[j])
             .collect();
-        let s = w.inner_size();
+        let s = w.surface_size();
         self.drag = Some(Drag {
             window: (p.x, p.y),
             pointer,
@@ -667,7 +919,7 @@ impl<C: WindowContent> App<C> {
             others,
             insets: self.content.visible_insets(target),
             size: (s.width, s.height),
-            screen: screen_of(&w),
+            screen: screen_of(&*w),
         });
     }
 
@@ -704,7 +956,7 @@ impl<C: WindowContent> App<C> {
             .collect();
         for (t, pos) in moves {
             if let Some(w) = self.win_of(t) {
-                w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
+                w.set_outer_position(at(pos.0, pos.1));
                 // winit sendet das Verschieben erst beim nächsten Leeren der Verbindung; die
                 // Abfrage danach leert sie.
                 let _ = w.outer_position();
@@ -728,7 +980,7 @@ impl<C: WindowContent> App<C> {
         let own = rp.as_ref().filter(|r| !r.wm_moveresize);
         match (own.and_then(RootPointer::position), w.outer_position()) {
             (Some(pointer), Ok(p)) => {
-                let s = w.inner_size();
+                let s = w.surface_size();
                 self.resize = Some(ResizeOp {
                     target,
                     edge,
@@ -777,13 +1029,13 @@ impl<C: WindowContent> App<C> {
         let Some(w) = self.win_of(target) else {
             return;
         };
-        let cur = w.inner_size();
+        let cur = w.surface_size();
         if (cur.width, cur.height) != size {
-            let _ = w.request_inner_size(PhysicalSize::new(size.0, size.1));
+            let _ = w.request_surface_size(sized(size.0, size.1));
             w.request_redraw();
         }
         if w.outer_position().is_ok_and(|p| (p.x, p.y) != pos) {
-            w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
+            w.set_outer_position(at(pos.0, pos.1));
             let _ = w.outer_position();
             match target {
                 None => self.content.moved(pos),
@@ -805,7 +1057,7 @@ impl<C: WindowContent> App<C> {
             return;
         }
         if let Some(w) = self.win_of(t) {
-            w.set_cursor(icon);
+            w.set_cursor(icon.into());
         }
         match k {
             Some(k) => self.cursors[k].1 = icon,
@@ -827,49 +1079,73 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Lage des Hauptfensters und Bildschirm für die Menüs.
-    fn popup_env(&self) -> PopupEnv {
+    fn popup_env(&mut self) -> PopupEnv {
         let Some(o) = self.open.as_ref() else {
             return PopupEnv {
                 origin: (0, 0),
                 screen: (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE),
                 positions: false,
+                pointer: None,
             };
         };
-        let origin = o.window.inner_position().map_or((0, 0), |p| (p.x, p.y));
-        let positions = o.window.outer_position().is_ok();
-        let screen =
+        let origin = content_pos(&*o.window).unwrap_or((0, 0));
+        let positions = !self.wayland && o.window.outer_position().is_ok();
+        let unlimited = (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE);
+        // Wayland: Lagen relativ zum Elternfenster, der Compositor hält Popups am Bildschirm
+        let screen = if positions {
             o.window
                 .current_monitor()
-                .map_or((0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE), |m| {
-                    let (p, s) = (m.position(), m.size());
-                    (p.x, p.y, s.width.max(1), s.height.max(1))
-                });
+                .and_then(|m| monitor_rect(&m))
+                .unwrap_or(unlimited)
+        } else {
+            unlimited
+        };
+        let pointer = if positions && self.content.wants_screen_pointer() {
+            self.root_pointer
+                .get_or_insert_with(RootPointer::connect)
+                .as_ref()
+                .and_then(RootPointer::position)
+        } else {
+            None
+        };
         PopupEnv {
             origin,
             screen,
             positions,
+            pointer,
         }
     }
 
-    fn open_popup(el: &ActiveEventLoop, spec: PopupSpec) -> Result<PopupWin, WindowError> {
-        let mut attrs = Window::default_attributes()
+    /// Menüfenster `i` öffnen. Unter Wayland ein `xdg_popup` mit Grab: das erste am Eltern-
+    /// fenster aus [`Anchor::parent`], Untermenüs am Menü davor (Rechteck relativ zu dessen Lage).
+    fn open_popup(
+        &self,
+        el: &dyn ActiveEventLoop,
+        i: usize,
+        spec: PopupSpec,
+    ) -> Result<PopupWin, WindowError> {
+        let mut attrs = WindowAttributes::default()
             .with_title("Menü (jamplayer)")
             .with_decorations(false)
             .with_resizable(false)
             .with_active(false)
-            .with_position(PhysicalPosition::new(spec.pos.0, spec.pos.1))
-            .with_inner_size(PhysicalSize::new(spec.size.0.max(1), spec.size.1.max(1)));
-        {
-            use winit::platform::x11::{WindowAttributesExtX11, WindowType};
-            attrs = attrs
-                .with_override_redirect(true)
-                .with_x11_window_type(vec![WindowType::PopupMenu]);
+            .with_position(at(spec.pos.0, spec.pos.1))
+            .with_surface_size(sized(spec.size.0.max(1), spec.size.1.max(1)))
+            .with_platform_attributes(platform_attrs(self.wayland, true));
+        if self.wayland {
+            let (x, y, w, h) = spec.anchor.rect;
+            let (parent, rect) = match i.checked_sub(1).and_then(|k| self.popups.get(k)) {
+                Some(p) => (p.window.clone(), (x - p.spec.pos.0, y - p.spec.pos.1, w, h)),
+                None => (
+                    self.win_of(spec.anchor.parent)
+                        .ok_or_else(|| WindowError("Menüfenster ohne Elternfenster".into()))?,
+                    spec.anchor.rect,
+                ),
+            };
+            attrs = as_popup(attrs, &*parent, rect, spec.anchor.side, true);
         }
-        {
-            use winit::platform::wayland::WindowAttributesExtWayland;
-            attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
-        }
-        let window = Rc::new(el.create_window(attrs).map_err(|e| err("Menüfenster", e))?);
+        let window: Rc<dyn Window> =
+            Rc::from(el.create_window(attrs).map_err(|e| err("Menüfenster", e))?);
         let context = softbuffer::Context::new(window.clone()).map_err(|e| err("softbuffer", e))?;
         let surface =
             softbuffer::Surface::new(&context, window.clone()).map_err(|e| err("softbuffer", e))?;
@@ -884,7 +1160,7 @@ impl<C: WindowContent> App<C> {
 
     /// Menüfenster an die Liste des Inhalts angleichen: schließen, neu öffnen (geänderte Lage
     /// oder Größe), neu zeichnen (geänderter Bildzähler).
-    fn sync_popups(&mut self, el: &ActiveEventLoop) {
+    fn sync_popups(&mut self, el: &dyn ActiveEventLoop) {
         if self.open.is_none() {
             return;
         }
@@ -895,15 +1171,19 @@ impl<C: WindowContent> App<C> {
         }
         for (i, s) in specs.iter().enumerate() {
             match self.popups.get_mut(i) {
-                Some(p) if p.spec.pos == s.pos && p.spec.size == s.size => {
+                Some(p)
+                    if p.spec.pos == s.pos
+                        && p.spec.size == s.size
+                        && (!self.wayland || p.spec.anchor == s.anchor) =>
+                {
                     if p.spec.generation != s.generation {
                         p.spec.generation = s.generation;
                         p.window.request_redraw();
                     }
                 }
                 _ => {
-                    self.popups.truncate(i);
-                    match Self::open_popup(el, *s) {
+                    self.close_popups_from(i);
+                    match self.open_popup(el, i, *s) {
                         Ok(p) => self.popups.push(p),
                         Err(e) => {
                             eprintln!("Warnung: {e}");
@@ -913,7 +1193,14 @@ impl<C: WindowContent> App<C> {
                 }
             }
         }
-        self.popups.truncate(specs.len());
+        self.close_popups_from(specs.len());
+    }
+
+    /// Menüfenster ab `i` schließen, das oberste zuerst (Wayland: Kind vor Elternfenster).
+    fn close_popups_from(&mut self, i: usize) {
+        while self.popups.len() > i {
+            self.popups.pop();
+        }
     }
 
     fn draw_popup(&mut self, i: usize) -> Result<(), WindowError> {
@@ -924,7 +1211,7 @@ impl<C: WindowContent> App<C> {
             return Ok(());
         };
         let size = (surface.width(), surface.height());
-        let ws = p.window.inner_size();
+        let ws = p.window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
         let (Some(nw), Some(nh)) = (NonZeroU32::new(window.0), NonZeroU32::new(window.1)) else {
             return Ok(());
@@ -937,7 +1224,7 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Ereignis eines Menüfensters.
-    fn popup_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent) {
+    fn popup_event(&mut self, el: &dyn ActiveEventLoop, i: usize, event: WindowEvent) {
         let ev = match event {
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.draw_popup(i) {
@@ -945,27 +1232,44 @@ impl<C: WindowContent> App<C> {
                 }
                 return;
             }
-            WindowEvent::CursorMoved { position, .. } => {
-                let p = (position.x.floor() as i32, position.y.floor() as i32);
+            // vom Compositor geschlossen (Wayland: Klick außerhalb, `popup_done`)
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                let r = self.content.popups_dismissed();
+                self.simple_reaction(el, r);
+                return;
+            }
+            WindowEvent::PointerMoved { position, .. }
+            | WindowEvent::PointerEntered { position, .. } => {
+                let p = pixel(position);
                 self.popups[i].cursor = p;
                 PointerEvent::Moved(p.0, p.1)
             }
-            WindowEvent::CursorLeft { .. } => PointerEvent::Left,
-            WindowEvent::MouseInput { state, button, .. } => {
-                let b = match button {
-                    winit::event::MouseButton::Left => PointerButton::Left,
-                    winit::event::MouseButton::Right => PointerButton::Right,
-                    winit::event::MouseButton::Middle => PointerButton::Middle,
-                    _ => return,
+            WindowEvent::PointerLeft { .. } => PointerEvent::Left,
+            WindowEvent::PointerButton {
+                state,
+                button,
+                position,
+                ..
+            } => {
+                let Some(b) = button_of(button) else {
+                    return;
                 };
+                self.popups[i].cursor = pixel(position);
                 let (x, y) = self.popups[i].cursor;
                 match state {
                     ElementState::Pressed => PointerEvent::Pressed(x, y, b),
                     ElementState::Released => PointerEvent::Released(x, y, b),
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                self.keyboard(el, &event);
+            // nachgereichte Tasten beim Fokuswechsel (X11) nicht noch einmal auswerten
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if !is_synthetic {
+                    self.keyboard(el, &event);
+                }
                 return;
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -979,8 +1283,42 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Taste aus einem beliebigen eigenen Fenster.
-    fn keyboard(&mut self, el: &ActiveEventLoop, event: &winit::event::KeyEvent) {
+    fn keyboard(&mut self, el: &dyn ActiveEventLoop, event: &winit::event::KeyEvent) {
+        self.keyboard_from(el, event, None);
+    }
+
+    /// Taste aus dem Fenster `from` (`None` = Haupt- oder Menüfenster). Weitere Fenster mit
+    /// eigener Tastatur (V2) bekommen alle Tasten mit dem eingegebenen Text.
+    fn keyboard_from(
+        &mut self,
+        el: &dyn ActiveEventLoop,
+        event: &winit::event::KeyEvent,
+        from: Option<u64>,
+    ) {
         if event.state != ElementState::Pressed {
+            return;
+        }
+        let escape =
+            event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape);
+        let key = if escape {
+            Some(Key::Escape)
+        } else {
+            key_of(&event.logical_key)
+        };
+        let text = event
+            .text
+            .as_ref()
+            .map(|t| t.as_str())
+            .filter(|t| !t.is_empty() && !t.chars().any(char::is_control));
+        if let Some(k) = from.filter(|&k| self.content.extra_wants_keys(k)) {
+            let r = self.content.extra_key(k, key, text);
+            self.simple_reaction(el, r);
+            return;
+        }
+        // Eingabefeld des Hauptfensters mit Fokus (V4): Text und Escape dorthin
+        if self.content.wants_text() && self.drag.is_none() {
+            let r = self.content.text_key(key, text);
+            self.simple_reaction(el, r);
             return;
         }
         if event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
@@ -1000,30 +1338,27 @@ impl<C: WindowContent> App<C> {
             alt: s.alt_key(),
         });
     }
-    fn open(&mut self, el: &ActiveEventLoop) -> Result<Open, WindowError> {
+    fn open(&mut self, el: &dyn ActiveEventLoop) -> Result<Open, WindowError> {
         let l = window_limits(
             self.content.initial_size(),
             self.content.min_size(),
             self.content.max_size(),
         );
-        let mut attrs = Window::default_attributes()
+        let mut attrs = WindowAttributes::default()
             .with_title(self.content.title())
             .with_decorations(false)
             .with_transparent(true)
-            .with_inner_size(PhysicalSize::new(l.inner.0, l.inner.1))
-            .with_min_inner_size(PhysicalSize::new(l.min.0, l.min.1));
+            .with_surface_size(sized(l.inner.0, l.inner.1))
+            .with_min_surface_size(sized(l.min.0, l.min.1))
+            .with_platform_attributes(platform_attrs(self.wayland, false));
         if let Some(hi) = l.max {
-            attrs = attrs.with_max_inner_size(PhysicalSize::new(hi.0, hi.1));
+            attrs = attrs.with_max_surface_size(sized(hi.0, hi.1));
         }
         if let Some((x, y)) = self.content.initial_position() {
-            attrs = attrs.with_position(PhysicalPosition::new(x, y));
+            attrs = attrs.with_position(at(x, y));
         }
-        // Anwendungskennung (U1): Wayland app_id, X11 WM_CLASS (gemeinsames Feld in winit)
-        {
-            use winit::platform::wayland::WindowAttributesExtWayland;
-            attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
-        }
-        let window = Rc::new(el.create_window(attrs).map_err(|e| err("Fenster", e))?);
+        let window: Rc<dyn Window> =
+            Rc::from(el.create_window(attrs).map_err(|e| err("Fenster", e))?);
         // Fensterbild unter X11 (`_NET_WM_ICON`); unter Wayland über app_id + Desktop-Datei
         {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1050,28 +1385,43 @@ impl<C: WindowContent> App<C> {
         })
     }
 
-    fn open_extra(el: &ActiveEventLoop, spec: &ExtraSpec) -> Result<ExtraWin, WindowError> {
-        let mut attrs = Window::default_attributes()
+    /// Weiteres Fenster öffnen; mit [`ExtraSpec::anchor`] unter Wayland als `xdg_popup` ohne
+    /// Grab am Elternfenster.
+    fn open_extra(
+        &self,
+        el: &dyn ActiveEventLoop,
+        spec: &ExtraSpec,
+    ) -> Result<ExtraWin, WindowError> {
+        let mut attrs = WindowAttributes::default()
             .with_title(spec.title.clone())
             .with_decorations(false)
             .with_transparent(true)
-            .with_inner_size(PhysicalSize::new(spec.size.0.max(1), spec.size.1.max(1)));
+            .with_surface_size(sized(spec.size.0.max(1), spec.size.1.max(1)))
+            .with_platform_attributes(platform_attrs(self.wayland, false));
         let l = window_limits(spec.size, spec.min_size, spec.max_size);
         let fixed = l.max.is_some_and(|m| m == l.min);
         attrs = attrs
             .with_resizable(!fixed)
-            .with_min_inner_size(PhysicalSize::new(l.min.0, l.min.1));
+            .with_min_surface_size(sized(l.min.0, l.min.1));
         if let Some(hi) = l.max {
-            attrs = attrs.with_max_inner_size(PhysicalSize::new(hi.0, hi.1));
+            attrs = attrs.with_max_surface_size(sized(hi.0, hi.1));
         }
         if let Some((x, y)) = spec.pos {
-            attrs = attrs.with_position(PhysicalPosition::new(x, y));
+            attrs = attrs.with_position(at(x, y));
         }
-        {
-            use winit::platform::wayland::WindowAttributesExtWayland;
-            attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
+        if spec.on_top {
+            attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
         }
-        let window = Rc::new(
+        if spec.passive {
+            attrs = attrs.with_active(false);
+        }
+        if let (true, Some(a)) = (self.wayland, spec.anchor) {
+            let parent = self
+                .win_of(a.parent)
+                .ok_or_else(|| WindowError("Fenster ohne Elternfenster".into()))?;
+            attrs = as_popup(attrs, &*parent, a.rect, a.side, false);
+        }
+        let window: Rc<dyn Window> = Rc::from(
             el.create_window(attrs)
                 .map_err(|e| err("weiteres Fenster", e))?,
         );
@@ -1089,14 +1439,19 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Weitere Fenster an die Liste des Inhalts angleichen: öffnen, schließen, Größe und Bild.
-    fn sync_extras(&mut self, el: &ActiveEventLoop) {
+    fn sync_extras(&mut self, el: &dyn ActiveEventLoop) {
         if self.open.is_none() {
             return;
         }
         let env = self.popup_env();
         let specs = self.content.extra_windows(&env);
-        self.extras
-            .retain(|e| specs.iter().any(|s| s.key == e.spec.key));
+        // Wayland: ein angebundenes Fenster mit neuem Anker öffnet neu (Lage nur beim Öffnen)
+        let wayland = self.wayland;
+        self.extras.retain(|e| {
+            specs
+                .iter()
+                .any(|s| s.key == e.spec.key && (!wayland || s.anchor == e.spec.anchor))
+        });
         if self
             .drag
             .as_ref()
@@ -1109,10 +1464,9 @@ impl<C: WindowContent> App<C> {
             match self.extras.iter_mut().find(|e| e.spec.key == s.key) {
                 Some(e) => {
                     if e.spec.size != s.size {
-                        let _ = e.window.request_inner_size(PhysicalSize::new(
-                            s.size.0.max(1),
-                            s.size.1.max(1),
-                        ));
+                        let _ = e
+                            .window
+                            .request_surface_size(sized(s.size.0.max(1), s.size.1.max(1)));
                         e.window.request_redraw();
                     }
                     if e.spec.generation != s.generation {
@@ -1121,12 +1475,25 @@ impl<C: WindowContent> App<C> {
                     if e.spec.title != s.title {
                         e.window.set_title(&s.title);
                     }
+                    if e.spec.on_top != s.on_top {
+                        e.window.set_window_level(if s.on_top {
+                            WindowLevel::AlwaysOnTop
+                        } else {
+                            WindowLevel::Normal
+                        });
+                    }
                     e.spec = s;
                 }
-                None => match Self::open_extra(el, &s) {
+                None => match self.open_extra(el, &s) {
                     Ok(e) => {
-                        if let Ok(p) = e.window.inner_position() {
-                            self.content.extra_moved(s.key, (p.x, p.y));
+                        if self.hidden && !s.standalone {
+                            e.window.set_visible(false);
+                        } else if self.content.extra_wants_keys(s.key) {
+                            // Fenster mit Texteingabe (V2) bekommt die Tastatur
+                            e.window.focus_window();
+                        }
+                        if let Some(p) = content_pos(&*e.window) {
+                            self.content.extra_moved(s.key, p);
                         }
                         self.extras.push(e);
                     }
@@ -1138,7 +1505,7 @@ impl<C: WindowContent> App<C> {
 
     fn draw_extra(&mut self, i: usize) -> Result<(), WindowError> {
         let key = self.extras[i].spec.key;
-        let ws = self.extras[i].window.inner_size();
+        let ws = self.extras[i].window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
         let Some(surface) = self.content.render_extra(key, window) else {
             return Ok(());
@@ -1156,7 +1523,7 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Ereignis eines weiteren Fensters.
-    fn extra_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent) {
+    fn extra_event(&mut self, el: &dyn ActiveEventLoop, i: usize, event: WindowEvent) {
         let key = self.extras[i].spec.key;
         let ev = match event {
             WindowEvent::RedrawRequested => {
@@ -1171,17 +1538,18 @@ impl<C: WindowContent> App<C> {
                 return;
             }
             WindowEvent::Moved(_) => {
-                if let Ok(p) = self.extras[i].window.inner_position() {
-                    self.content.extra_moved(key, (p.x, p.y));
+                if let Some(p) = content_pos(&*self.extras[i].window) {
+                    self.content.extra_moved(key, p);
                 }
                 return;
             }
-            WindowEvent::Resized(_) => {
+            WindowEvent::SurfaceResized(_) => {
                 self.extras[i].window.request_redraw();
                 return;
             }
-            WindowEvent::CursorMoved { position, .. } => {
-                let p = (position.x.floor() as i32, position.y.floor() as i32);
+            WindowEvent::PointerMoved { position, .. }
+            | WindowEvent::PointerEntered { position, .. } => {
+                let p = pixel(position);
                 self.extras[i].cursor = p;
                 if self.resize.is_some() {
                     self.follow_resize();
@@ -1189,14 +1557,17 @@ impl<C: WindowContent> App<C> {
                 self.update_cursor(Some(key), p.0, p.1);
                 PointerEvent::Moved(p.0, p.1)
             }
-            WindowEvent::CursorLeft { .. } => PointerEvent::Left,
-            WindowEvent::MouseInput { state, button, .. } => {
-                let b = match button {
-                    winit::event::MouseButton::Left => PointerButton::Left,
-                    winit::event::MouseButton::Right => PointerButton::Right,
-                    winit::event::MouseButton::Middle => PointerButton::Middle,
-                    _ => return,
+            WindowEvent::PointerLeft { .. } => PointerEvent::Left,
+            WindowEvent::PointerButton {
+                state,
+                button,
+                position,
+                ..
+            } => {
+                let Some(b) = button_of(button) else {
+                    return;
                 };
+                self.extras[i].cursor = pixel(position);
                 let (x, y) = self.extras[i].cursor;
                 let ev = match state {
                     ElementState::Pressed => PointerEvent::Pressed(x, y, b),
@@ -1224,6 +1595,7 @@ impl<C: WindowContent> App<C> {
                 let notches = match delta {
                     MouseScrollDelta::LineDelta(_, y) => f64::from(y),
                     MouseScrollDelta::PixelDelta(p) => p.y / 120.0,
+                    _ => 0.0,
                 };
                 if notches == 0.0 {
                     return;
@@ -1231,12 +1603,23 @@ impl<C: WindowContent> App<C> {
                 let (x, y) = self.extras[i].cursor;
                 PointerEvent::Wheel(x, y, notches)
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                self.keyboard(el, &event);
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if !is_synthetic {
+                    self.keyboard_from(el, &event, Some(key));
+                }
                 return;
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.modifiers_changed(m);
+                return;
+            }
+            WindowEvent::Focused(f) => {
+                let r = self.content.extra_focus(key, f);
+                self.simple_reaction(el, r);
                 return;
             }
             _ => return,
@@ -1245,7 +1628,7 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Mausereignis an ein weiteres Fenster geben; Ziehen verschiebt dieses Fenster.
-    fn extra_pointer(&mut self, el: &ActiveEventLoop, key: u64, event: PointerEvent) {
+    fn extra_pointer(&mut self, el: &dyn ActiveEventLoop, key: u64, event: PointerEvent) {
         if matches!(event, PointerEvent::Released(..)) {
             self.drag = None;
             self.resize = None;
@@ -1269,7 +1652,7 @@ impl<C: WindowContent> App<C> {
                 }
             } else if let Some((dx, dy)) = r.move_by {
                 if let Ok(p) = w.outer_position() {
-                    w.set_outer_position(PhysicalPosition::new(p.x + dx, p.y + dy));
+                    w.set_outer_position(at(p.x + dx, p.y + dy));
                     let _ = w.outer_position();
                 }
             }
@@ -1286,7 +1669,7 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Antwort ohne Ziehen umsetzen: neu zeichnen, nach vorn, minimieren, schließen.
-    fn simple_reaction(&mut self, el: &ActiveEventLoop, r: Reaction) {
+    fn simple_reaction(&mut self, el: &dyn ActiveEventLoop, r: Reaction) {
         if let Some(o) = self.open.as_mut() {
             if r.redraw {
                 o.frame = None;
@@ -1310,6 +1693,9 @@ impl<C: WindowContent> App<C> {
 
     /// Vordergrund und Größe (U3).
     fn apply_window_changes(&mut self, r: Reaction) {
+        if let Some(v) = r.visible {
+            self.set_all_visible(v);
+        }
         let Some(o) = self.open.as_mut() else {
             return;
         };
@@ -1323,20 +1709,45 @@ impl<C: WindowContent> App<C> {
         if let Some(size) = r.resize {
             let l = window_limits(size, self.content.min_size(), self.content.max_size());
             o.window.set_title(&self.content.title());
+            o.window.set_min_surface_size(Some(sized(l.min.0, l.min.1)));
             o.window
-                .set_min_inner_size(Some(PhysicalSize::new(l.min.0, l.min.1)));
-            o.window
-                .set_max_inner_size(l.max.map(|m| PhysicalSize::new(m.0, m.1)));
-            let _ = o
-                .window
-                .request_inner_size(PhysicalSize::new(l.inner.0, l.inner.1));
+                .set_max_surface_size(l.max.map(|m| sized(m.0, m.1)));
+            let _ = o.window.request_surface_size(sized(l.inner.0, l.inner.1));
             o.frame = None;
             o.window.request_redraw();
         }
     }
 
+    /// Alle eigenen Fenster zeigen bzw. verstecken (V1). Beim Zeigen kommt das Hauptfenster
+    /// nach vorn; laufendes Ziehen endet. Wayland kennt kein Verstecken (winit): dort werden
+    /// die Fenster minimiert, Zeigen bittet um Aktivierung (Rückfrage 194).
+    fn set_all_visible(&mut self, v: bool) {
+        self.hidden = !v;
+        self.drag = None;
+        self.resize = None;
+        let wayland = self.wayland;
+        for e in self.extras.iter().filter(|e| !e.spec.standalone) {
+            e.window.set_visible(v);
+            if wayland && !v {
+                e.window.set_minimized(true);
+            }
+        }
+        if let Some(o) = self.open.as_mut() {
+            o.window.set_visible(v);
+            if wayland && !v {
+                o.window.set_minimized(true);
+            }
+            if v {
+                o.window.set_minimized(false);
+                o.frame = None;
+                o.window.request_redraw();
+                o.window.focus_window();
+            }
+        }
+    }
+
     /// Mausereignis an den Inhalt geben und dessen Antwort umsetzen.
-    fn pointer(&mut self, el: &ActiveEventLoop, event: PointerEvent) {
+    fn pointer(&mut self, el: &dyn ActiveEventLoop, event: PointerEvent) {
         if matches!(event, PointerEvent::Released(..)) {
             self.drag = None;
             self.resize = None;
@@ -1362,8 +1773,7 @@ impl<C: WindowContent> App<C> {
         };
         if let (None, Some((dx, dy))) = (self.drag.as_ref(), r.move_by) {
             if let Ok(p) = o.window.outer_position() {
-                o.window
-                    .set_outer_position(PhysicalPosition::new(p.x + dx, p.y + dy));
+                o.window.set_outer_position(at(p.x + dx, p.y + dy));
                 let _ = o.window.outer_position();
             }
         }
@@ -1389,7 +1799,7 @@ impl<C: WindowContent> App<C> {
         let Some(open) = self.open.as_mut() else {
             return Ok(());
         };
-        let ws = open.window.inner_size();
+        let ws = open.window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
         let size = clamp_size(window, self.content.min_size(), self.content.max_size());
         if open.frame.as_ref().map(|(s, _)| *s) != Some(size) {
@@ -1423,11 +1833,11 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
     /// Maus relativ zum (mitbewegten) Fenster an derselben Stelle bleibt.
     fn device_event(
         &mut self,
-        _el: &ActiveEventLoop,
-        _id: winit::event::DeviceId,
+        _el: &dyn ActiveEventLoop,
+        _id: Option<winit::event::DeviceId>,
         event: winit::event::DeviceEvent,
     ) {
-        if let winit::event::DeviceEvent::MouseMotion { .. } = event {
+        if let winit::event::DeviceEvent::PointerMotion { .. } = event {
             if self.resize.is_some() {
                 self.follow_resize();
             } else if self.drag.is_some() {
@@ -1438,7 +1848,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
 
     /// Takt (Testversion T2): nach Ablauf `tick`; bei Änderung den Rahmen verwerfen und neu
     /// zeichnen. Ohne Takt wartet die Schleife nur auf Ereignisse.
-    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, el: &dyn ActiveEventLoop) {
         // Fokus ganz verloren, während Menüs offen sind: schließen (U3)
         let mut focus_wake = None;
         if let Some(t) = self.focus_lost {
@@ -1495,15 +1905,19 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         }
     }
 
-    fn resumed(&mut self, el: &ActiveEventLoop) {
+    fn can_create_surfaces(&mut self, el: &dyn ActiveEventLoop) {
         if self.open.is_some() {
             return;
+        }
+        {
+            use winit::platform::wayland::ActiveEventLoopExtWayland;
+            self.wayland = el.is_wayland();
         }
         match self.open(el) {
             Ok(o) => {
                 o.window.request_redraw();
-                if let Ok(p) = o.window.inner_position() {
-                    self.content.moved((p.x, p.y));
+                if let Some(p) = content_pos(&*o.window) {
+                    self.content.moved(p);
                 }
                 self.open = Some(o);
                 self.sync_extras(el);
@@ -1515,7 +1929,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if let WindowEvent::Focused(f) = event {
             if f {
                 self.focused.insert(id);
@@ -1537,34 +1951,50 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
             return;
         }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
-            WindowEvent::Resized(_) => {
+            WindowEvent::CloseRequested => {
+                let r = self.content.close_requested();
+                self.simple_reaction(el, r);
+            }
+            WindowEvent::Destroyed => el.exit(),
+            WindowEvent::SurfaceResized(_) => {
                 if let Some(o) = &self.open {
                     o.window.request_redraw();
                 }
             }
             WindowEvent::Moved(_) => {
-                if let Some(p) = self
-                    .open
-                    .as_ref()
-                    .and_then(|o| o.window.inner_position().ok())
-                {
-                    self.content.moved((p.x, p.y));
+                if let Some(p) = self.open.as_ref().and_then(|o| content_pos(&*o.window)) {
+                    self.content.moved(p);
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => {
-                let p = (position.x.floor() as i32, position.y.floor() as i32);
+            WindowEvent::PointerMoved { position, .. }
+            | WindowEvent::PointerEntered { position, .. } => {
+                let p = pixel(position);
                 if let Some(o) = self.open.as_mut() {
                     o.cursor = p;
                 }
                 self.pointer(el, PointerEvent::Moved(p.0, p.1));
             }
-            WindowEvent::CursorLeft { .. } => self.pointer(el, PointerEvent::Left),
-            WindowEvent::DroppedFile(path) => {
-                let r = self.content.dropped(vec![path]);
-                if let (true, Some(o)) = (r.redraw, self.open.as_mut()) {
-                    o.frame = None;
-                    o.window.request_redraw();
+            WindowEvent::PointerLeft { .. } => self.pointer(el, PointerEvent::Left),
+            // Dateien ziehen (T5): annehmen, beim Loslassen die URI-Liste anfordern
+            WindowEvent::DragEntered { id, .. } | WindowEvent::DragPosition { id, .. } => {
+                use winit::event_loop::DndAction;
+                let _ = el.set_valid_dnd_actions(id, &[DndAction::Copy, DndAction::Move]);
+            }
+            WindowEvent::DragDropped { id, .. } => {
+                use winit::data_transfer::TypeHint;
+                let _ = el.fetch_data_transfer(id, &TypeHint::UriList);
+            }
+            WindowEvent::DataTransferReceived { value, .. } => {
+                let paths = value
+                    .try_as_uris()
+                    .map(|u| paths_from_uris(&u))
+                    .unwrap_or_default();
+                if !paths.is_empty() {
+                    let r = self.content.dropped(paths);
+                    if let (true, Some(o)) = (r.redraw, self.open.as_mut()) {
+                        o.frame = None;
+                        o.window.request_redraw();
+                    }
                 }
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers_changed(m),
@@ -1572,14 +2002,24 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 let r = self.content.focus_changed(f);
                 self.simple_reaction(el, r);
             }
-            WindowEvent::KeyboardInput { event, .. } => self.keyboard(el, &event),
-            WindowEvent::MouseInput { state, button, .. } => {
-                let b = match button {
-                    winit::event::MouseButton::Left => PointerButton::Left,
-                    winit::event::MouseButton::Right => PointerButton::Right,
-                    winit::event::MouseButton::Middle => PointerButton::Middle,
-                    _ => return,
+            // nachgereichte Tasten beim Fokuswechsel (X11): sonst doppelte Eingabe (V2)
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => self.keyboard(el, &event),
+            WindowEvent::PointerButton {
+                state,
+                button,
+                position,
+                ..
+            } => {
+                let Some(b) = button_of(button) else {
+                    return;
                 };
+                if let Some(o) = self.open.as_mut() {
+                    o.cursor = pixel(position);
+                }
                 let (x, y) = self.open.as_ref().map_or((0, 0), |o| o.cursor);
                 let ev = match state {
                     ElementState::Pressed => PointerEvent::Pressed(x, y, b),
@@ -1608,6 +2048,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 let notches = match delta {
                     MouseScrollDelta::LineDelta(_, y) => f64::from(y),
                     MouseScrollDelta::PixelDelta(p) => p.y / 120.0,
+                    _ => 0.0,
                 };
                 let (x, y) = self.open.as_ref().map_or((0, 0), |o| o.cursor);
                 if notches != 0.0 {
@@ -1646,9 +2087,15 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         extras: Vec::new(),
         resize: None,
         cursors: Vec::new(),
+        hidden: false,
+        wayland: false,
     };
+    // Bis zum Ende laufen und danach den Inhalt zurückgeben: `run_app_on_demand` mit `&mut`
+    let mut event_loop = event_loop;
     event_loop
-        .run_app(&mut app)
+        .run_on_demand_ext()
+        .ok_or_else(|| WindowError("Ereignisschleife: run_on_demand fehlt".into()))?
+        .run_app_on_demand(&mut app)
         .map_err(|e| err("Ereignisschleife", e))?;
     match app.error {
         Some(e) => Err(e),
@@ -1708,6 +2155,56 @@ mod tests {
         assert_eq!(l.min, (1, 1));
         assert_eq!(l.max, None);
         check(l);
+    }
+
+    /// V6: Positioner – Punkt als 1 × 1 mit der Ankerkante auf dem Punkt, Seiten, Umklappen
+    /// und Verschieben in beiden Richtungen.
+    #[test]
+    fn positioner_for_sides() {
+        let rect = |p: &WindowPositioner| {
+            let (pos, size) = p.anchor_rect;
+            let pos: PhysicalPosition<i32> = pos.to_physical(1.0);
+            let size: PhysicalSize<u32> = size.to_physical(1.0);
+            (pos.x, pos.y, size.width, size.height)
+        };
+        let p = positioner((20, 30, 0, 0), AnchorSide::Below);
+        assert_eq!(rect(&p), (20, 29, 1, 1));
+        assert_eq!(p.anchor, WindowAnchor::BottomLeft);
+        assert_eq!(p.gravity, WindowGravity::BottomRight);
+        assert_eq!(
+            p.constraint_adjustment.bits(),
+            0b1111,
+            "flip_x|flip_y|slide_x|slide_y"
+        );
+        let p = positioner((10, 40, 100, 16), AnchorSide::Right);
+        assert_eq!(rect(&p), (10, 40, 100, 16));
+        assert_eq!(p.anchor, WindowAnchor::TopRight);
+        let p = positioner((5, 6, 0, 0), AnchorSide::Right);
+        assert_eq!(rect(&p), (4, 6, 1, 1));
+        let p = positioner((38, 82, 24, 36), AnchorSide::BelowRight);
+        assert_eq!(rect(&p), (38, 82, 24, 36));
+        assert_eq!(p.anchor, WindowAnchor::BottomRight);
+        assert_eq!(p.gravity, WindowGravity::BottomRight);
+    }
+
+    /// Dateien ziehen: `file://`-URIs mit Prozentkodierung, Rechnername, andere Schemata.
+    #[test]
+    fn uri_list_to_paths() {
+        let uris = [
+            "file:///home/a/Musik/Ein%20Lied%20%C3%A4.flac".to_owned(),
+            "file://localhost/tmp/x.mp3\r".to_owned(),
+            "https://example.org/a.mp3".to_owned(),
+            "file:///tmp/100%".to_owned(),
+        ];
+        let p = paths_from_uris(&uris);
+        assert_eq!(
+            p,
+            vec![
+                std::path::PathBuf::from("/home/a/Musik/Ein Lied ä.flac"),
+                std::path::PathBuf::from("/tmp/x.mp3"),
+                std::path::PathBuf::from("/tmp/100%"),
+            ]
+        );
     }
 
     /// Extreme Werte: riesige Mindest-/Anfangsgröße, Höchstgröße kleiner als die Mindestgröße.

@@ -72,7 +72,7 @@ pub fn decode_png(data: &[u8]) -> Result<RgbaImage, PngError> {
     match frame.color_type {
         png::ColorType::Rgba => rgba.extend_from_slice(buf),
         png::ColorType::Rgb => {
-            for p in buf.chunks_exact(3) {
+            for p in buf.as_chunks::<3>().0 {
                 rgba.extend_from_slice(&[p[0], p[1], p[2], 255]);
             }
         }
@@ -82,7 +82,7 @@ pub fn decode_png(data: &[u8]) -> Result<RgbaImage, PngError> {
             }
         }
         png::ColorType::GrayscaleAlpha => {
-            for p in buf.chunks_exact(2) {
+            for p in buf.as_chunks::<2>().0 {
                 rgba.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
             }
         }

@@ -1,0 +1,73 @@
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.4)
+
+Aufruf:
+  jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
+                                          ersten Titel, ohne: letzte Sitzung (gestoppt)
+  jamplayer --tui [OPTIONEN] [EINGABE...] Terminal-Oberfläche (ohne Eingaben: letzte Sitzung)
+  jamplayer --line [OPTIONEN] [EINGABE...] Zeilenmodus
+
+Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
+$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). --skin nimmt einen
+Pfad oder den Namen eines Skins in diesem Ordner (mit oder ohne Endung, z. B. --skin Fantasy). Dateien und Ordner
+lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
+Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
+Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
+
+Desktop: Skin- und Terminal-Oberfläche melden sich per MPRIS am Session-Bus an (Medientasten,
+playerctl, Desktop-Steuerung). Läuft JamPlayer schon, übergibt ein weiterer Aufruf seine Eingaben
+an die laufende Instanz (angehängt, der erste neue Titel spielt) und endet; ohne Eingaben holt er
+deren Fenster nach vorn. --new-instance startet trotzdem eine weitere Instanz.
+
+Einstellungen: Hauptmenü „Einstellungen …“ oder Strg+P (Wiedergabe, Oberfläche, Sprache,
+Tastenkürzel). Gespeichert in settings.json neben der Sitzungsdatei (Standard
+~/.config/jamplayer/settings.json). Sprache sonst aus LANG (Deutsch, mit „en“ Englisch).
+
+EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
+(.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).
+
+Optionen:
+  --device ID          Ausgabegerät (siehe --list-devices), sonst Standardgerät
+  --volume 0-100       Lautstärke in Prozent (Standard 100)
+  --curve K            Lautstärke-Kennlinie: linear | log (Standard) | loudness
+  --eq-preset NAME     Equalizer-Voreinstellung (siehe --list-presets)
+  --eq G1,...,G20      Equalizer: 20 Werte in dB (31 Hz … 22 kHz)
+  --preamp DB          Equalizer-Vorverstärkung in dB
+  --fx LISTE           Effekte einschalten (Standardwerte), kommagetrennt:
+                       echo, reverb, chorus, flanger, bass, enhancer, voice
+  --no-limiter         Begrenzer gegen Übersteuerung ausschalten
+  --crossfade MS       Überblendung zwischen Titeln (0 = lückenlos)
+  --gap MS             Pause zwischen Titeln
+  --skip-silence       Stille am Titelanfang und -ende entfernen
+  --replaygain M       off | track | album
+  --rg-preamp DB       Zusatzverstärkung für Titel mit ReplayGain-Tags
+  --tempo F            Tempo ohne Tonhöhenänderung (0.5–2.0)
+  --pitch HT           Tonhöhe in Halbtönen ohne Tempoänderung (−12–12)
+  --speed F            Geschwindigkeit, Tempo und Tonhöhe gemeinsam (0.5–2.0)
+  --mono               Alle Kanäle zu Mono zusammenmischen
+  --swap-lr            Links und rechts vertauschen
+  --mix-lfe            Tieftonkanal beim Heruntermischen einmischen
+  --shuffle            Zufällige Reihenfolge
+  --repeat M           off | track | all
+  --codepage NAME      Kodierung älterer Playlists ohne UTF-8 (Standard windows-1252)
+  --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
+  --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
+  --no-session         Sitzung weder laden noch speichern
+  --skin DATEI         Skin (.acs5/.acs4/.acs3) für das Fenster; Schließen beendet und
+                       speichert die Sitzung (mit dem Skin)
+  --tui                Terminal-Oberfläche statt Skin-Fenster
+  --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
+  --new-instance       Eigene Instanz, auch wenn JamPlayer schon läuft
+  --list-presets       Equalizer-Voreinstellungen auflisten
+  --list-devices       Ausgabegeräte auflisten
+  --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
+  --rate HZ            Abtastrate für --render (Standard 44100)
+  --channels N         Kanäle für --render (Standard 2)
+  --                   Ende der Optionen: alles Weitere sind Eingaben (z. B. Dateien mit -)
+  -h, --help           Diese Hilfe
+  -V, --version        Version
+
+Im Terminal startet eine Oberfläche (Tastenhilfe in der Fußzeile, Ende mit Strg+Q).
+Zeilenmodus (--line oder ohne Terminal), Eingabe + Enter:
+  p  Pause/Fortsetzen   n / b  nächster / vorheriger Titel   j NR  Titel NR spielen
+  s SEK  springen       + / -  Lautstärke   l  Playlist zeigen   r  Wiederholmodus wechseln
+  z  Zufall an/aus      k  nach diesem Titel anhalten   m  Lesezeichen setzen   q  Beenden

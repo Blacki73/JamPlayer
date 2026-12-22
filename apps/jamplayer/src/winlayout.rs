@@ -20,7 +20,7 @@ use jam_render::dock::{self, EdgeHit, Insets};
 use jam_render::window::{ExtraSpec, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
 use jam_session::state::{WindowGeom, WindowLayout};
-use jam_skin_engine::Form;
+use jam_skin_engine::{Form, VisualMode};
 
 use super::{form_pointer, FormWindow};
 
@@ -189,12 +189,13 @@ impl FormWindow {
         };
         vec![ExtraSpec {
             key: PL_KEY,
-            title: format!("Playlist – {}", self.title),
+            title: format!("{} – {}", crate::i18n::tr("title.playlist"), self.title),
             size: p.size,
             pos: p.pos,
             generation: p.generation,
             min_size: f.min_size(),
             max_size: f.max_size(),
+            ..ExtraSpec::default()
         }]
     }
 
@@ -234,7 +235,10 @@ impl FormWindow {
         };
         let resp = form_pointer(f, event);
         let errors = f.take_script_errors();
-        if resp.redraw {
+        // Schnellsuche und Visualisierung (V4) ins Hauptformular
+        let search = self.sync_search();
+        self.visual_mode_changed(resp.visual_mode);
+        if resp.redraw || search {
             if let Some(p) = self.pl.as_mut() {
                 p.generation += 1;
             }
@@ -317,7 +321,7 @@ impl FormWindow {
             }
         };
         let pl = self.pl.as_ref();
-        WindowLayout {
+        let mut l = WindowLayout {
             main: Some(geom(self.main_pos, self.size)),
             playlist_detached: self.playlist_detached(),
             playlist: pl.filter(|p| p.open).map(|p| geom(p.pos, p.size)),
@@ -326,7 +330,12 @@ impl FormWindow {
                 .as_ref()
                 .filter(|e| e.pos.is_some())
                 .map(|e| geom(e.pos, e.form.initial_size())),
-        }
+            visualization: (self.form.visual_mode() != VisualMode::Off)
+                .then(|| self.form.visual_mode().name().to_owned()),
+            ..WindowLayout::default()
+        };
+        self.forms.save(&mut l);
+        l
     }
 
     /// Gespeicherten Zustand übernehmen (vor dem Öffnen der Fenster).
@@ -345,6 +354,11 @@ impl FormWindow {
         if let (Some(g), Some(e)) = (l.equalizer, self.eq.as_mut()) {
             e.pos = Some((g.x, g.y));
         }
+        self.forms.restore(l);
+        if let Some(v) = &l.visualization {
+            self.form.set_visual_mode(VisualMode::from_name(v));
+        }
+        self.update();
     }
 }
 
@@ -359,6 +373,7 @@ mod tests {
         origin: (100, 100),
         screen: (0, 0, 1000, 800),
         positions: true,
+        pointer: None,
     };
 
     fn window() -> FormWindow {

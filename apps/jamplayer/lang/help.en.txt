@@ -1,0 +1,73 @@
+JamPlayer – audio player with a skinned interface (test version 0.4)
+
+Usage:
+  jamplayer [--skin FILE] [INPUT...]      Skinned interface; with inputs a new playlist from the
+                                          first track, without: last session (stopped)
+  jamplayer --tui [OPTIONS] [INPUT...]    Terminal interface (without inputs: last session)
+  jamplayer --line [OPTIONS] [INPUT...]   Line mode
+
+Skin choice: --skin, else the skin used last, else the first skin (.acs5/.acs4/.acs3) in
+$XDG_DATA_HOME/jamplayer/skins (default ~/.local/share/jamplayer/skins). --skin takes a path
+or the name of a skin in that folder (with or without extension, e.g. --skin Fantasy). Files and
+folders can be dragged onto the window (appended to the playlist). Without an audio device the
+window still opens; playback then runs without sound.
+Skin hints (e.g. unsupported sources) with JAMPLAYER_DEBUG=1 on stderr.
+
+Desktop: the skinned and terminal interfaces register via MPRIS on the session bus (media keys,
+playerctl, desktop controls). If JamPlayer is already running, another call hands its inputs to
+the running instance (appended, the first new track plays) and exits; without inputs it brings
+that instance's window to the front. --new-instance starts another instance anyway.
+
+Settings: main menu "Settings …" or Ctrl+P (playback, interface, language, shortcuts). Stored in
+settings.json next to the session file (default ~/.config/jamplayer/settings.json). Otherwise
+the language follows LANG (German; English when it starts with "en").
+
+INPUT: audio file, folder (recursive; CUE sheets replace their image file), playlist
+(.m3u/.m3u8/.pls/.xspf/.cue) or URL (URLs are played from phase 11 on).
+
+Options:
+  --device ID          Output device (see --list-devices), else the default device
+  --volume 0-100       Volume in percent (default 100)
+  --curve K            Volume curve: linear | log (default) | loudness
+  --eq-preset NAME     Equalizer preset (see --list-presets)
+  --eq G1,...,G20      Equalizer: 20 values in dB (31 Hz … 22 kHz)
+  --preamp DB          Equalizer preamp in dB
+  --fx LIST            Enable effects (default values), comma separated:
+                       echo, reverb, chorus, flanger, bass, enhancer, voice
+  --no-limiter         Turn off the limiter against clipping
+  --crossfade MS       Crossfade between tracks (0 = gapless)
+  --gap MS             Pause between tracks
+  --skip-silence       Remove silence at the start and end of tracks
+  --replaygain M       off | track | album
+  --rg-preamp DB       Extra gain for tracks with ReplayGain tags
+  --tempo F            Tempo without pitch change (0.5–2.0)
+  --pitch HT           Pitch in semitones without tempo change (−12–12)
+  --speed F            Speed, tempo and pitch together (0.5–2.0)
+  --mono               Mix all channels down to mono
+  --swap-lr            Swap left and right
+  --mix-lfe            Mix the LFE channel in when downmixing
+  --shuffle            Random order
+  --repeat M           off | track | all
+  --codepage NAME      Encoding of older playlists without UTF-8 (default windows-1252)
+  --save-playlist FILE  Save the assembled playlist (.m3u/.m3u8/.pls/.xspf)
+  --session FILE       Session file (default ~/.config/jamplayer/session.json)
+  --no-session         Neither load nor save the session
+  --skin FILE          Skin (.acs5/.acs4/.acs3) for the window; closing exits and
+                       saves the session (with the skin)
+  --tui                Terminal interface instead of the skin window
+  --line               Line mode instead of the terminal interface (control via input lines)
+  --new-instance       Own instance even if JamPlayer is already running
+  --list-presets       List equalizer presets
+  --list-devices       List output devices
+  --render OUT.wav     Render into a WAV file (32 bit float) without a device
+  --rate HZ            Sample rate for --render (default 44100)
+  --channels N         Channels for --render (default 2)
+  --                   End of options: everything after it is input (e.g. files starting with -)
+  -h, --help           This help
+  -V, --version        Version
+
+In a terminal an interface starts (key help in the footer, quit with Ctrl+Q).
+Line mode (--line or without a terminal), input + Enter:
+  p  pause/resume       n / b  next / previous track     j NR  play track NR
+  s SEC  seek           + / -  volume   l  show playlist   r  change repeat mode
+  z  shuffle on/off     k  stop after this track   m  set bookmark   q  quit

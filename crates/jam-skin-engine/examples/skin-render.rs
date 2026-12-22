@@ -162,7 +162,16 @@ fn main() -> ExitCode {
     }
     if let Some(p) = &state {
         match load_state(p) {
-            Ok(st) => form.set_pin_source(Arc::new(st.pin_source())),
+            Ok(mut st) => {
+                // eigenes Fenster sieht sich sichtbar (V3, wie im Ruhezustand)
+                if jam_skin_engine::WINDOW_FORMS
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(form_name))
+                {
+                    st.open_forms.push(form_name.to_owned());
+                }
+                form.set_pin_source(Arc::new(st.pin_source()))
+            }
             Err(e) => {
                 eprintln!("{e}");
                 return ExitCode::from(1);

@@ -1,5 +1,45 @@
 # Änderungen
 
+## 0.4.0 – Testversion (2026-12-22)
+
+Schwerpunkt: Funktionen für den täglichen Gebrauch – Desktop, Dateiinfo, die übrigen
+Formulare des Skins, Einstellungen und Wayland.
+
+### Neu
+
+- **Infobereich und globale Tastenkürzel (V1):** Symbol im Infobereich mit Menü, Tooltip,
+  Zeigen/Verstecken per Klick, Lautstärke per Mausrad; „Beim Schließen in den Infobereich“.
+  Globale Kürzel über das XDG Desktop Portal (die Tasten legt der Desktop fest).
+- **Dateiinfo (V2):** F4 bzw. Kontextmenü: Pfad, Tags, technische Daten, Cover; Tags
+  bearbeiten und speichern (MP3, FLAC, Ogg, MP4, WAV u. a.), Farben aus dem Skin-Menü.
+- **Formulare des Skins (V3):** Infobox mit Titeldaten und Liedtext, Schnellinfo über
+  Playlist-Einträgen, Tray-Steuerung mit Pegelanzeigen.
+- **Anzeigen und Suche (V4):** Schnellsuche im Suchfeld des Skins (Strg+F), Wellenform
+  (`WaveformDisplay`), eingebaute Visualisierung per Klick (Spektrum, Oszilloskop).
+- **Einstellungen und Sprache (V5):** Dialog (Strg+P) mit Wiedergabe, Oberfläche,
+  Tastenkürzeln und Über; Oberfläche Deutsch/Englisch, auch Zeilenmodus und Meldungen zu
+  den Kommandozeilenoptionen (V7). Gespeichert in `settings.json`.
+- **Wayland (V6):** Menüs, Untermenüs und Schnellinfo als Popups am Fenster (`xdg_popup`),
+  Tastatur und Klick außerhalb gehen an das Menü. Fensterschicht auf winit 0.31.
+- **Smoke-Test (V7):** zusätzlich Einstellungen mit Sprachwechsel, Dateiinfo und Infobox;
+  unter weston das Menü-Popup.
+
+### Behoben
+
+- Erstes Zeichen nach dem Öffnen eines Fensters doppelt (X11, BUG-016).
+- Dateiinfo mit dunklem Skin kaum lesbar (BUG-017).
+- Testhilfen ernten ihre Hilfsprozesse auch in Fehlerpfaden (BUG-018).
+
+### Bekannte Grenzen
+
+- Liedtext (Infobox) lässt sich noch nicht blättern.
+- Infobox und Schnellinfo zeigen kein Cover und keine Bewertung.
+- Wayland: Fenster verstecken heißt minimieren; Einrasten und gemeinsames Verschieben nur
+  unter X11.
+- Die Fensterschicht nutzt eine Vorabversion von winit (0.31.0-beta.5); Wechsel auf 0.31.0
+  nach Erscheinen. Dateien ziehen läuft über die neue Schnittstelle (bitte von Hand prüfen).
+- Unter weston klappen Menüs am Bildschirmrand nicht um (der Compositor setzt es nicht um).
+
 ## 0.3.0 – Testversion (2026-12-22)
 
 Schwerpunkt: die Lücken, die beim Test der 0.2.0 sofort auffielen – Bedienung, Menüs,

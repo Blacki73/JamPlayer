@@ -8,4 +8,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+# Tags lesen und schreiben (Dateiinfo, V2): reines Rust, MIT OR Apache-2.0. Siehe PLAN §3.
+lofty = "0.26"
+# Datum/Uhrzeit in Ortszeit für „Geändert“ (Zeitzone aus /etc/localtime bzw. TZ, reines
+# Rust), MIT OR Apache-2.0
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

@@ -47,6 +47,9 @@ pub struct PointerResponse {
     pub acted: bool,
     /// Ein Menü soll aufgehen (`ui-menus.md`, U3): Rechtsklick in die Playlist, Menüknopf.
     pub menu: Option<MenuRequest>,
+    /// Klick auf eine `VisualDisplay` hat die Darstellung umgeschaltet (V4; der Player
+    /// speichert sie in der Sitzung und startet ggf. den Takt).
+    pub visual_mode: Option<super::wave::VisualMode>,
 }
 
 /// Laufender Druck der linken Taste (die Maus ist eingefangen).
@@ -407,7 +410,23 @@ impl Form {
             }
             _ => {}
         }
-        let Some(t) = self.hit_test(x, y) else {
+        // Schnellsuche (V4): Druck ins Suchfeld setzt den Eingabefokus, Druck anderswohin
+        // nimmt ihn (außer auf den Knopf zum Leeren)
+        let hit = self.hit_test(x, y);
+        let (on_search, on_cancel) = hit
+            .as_ref()
+            .and_then(|t| {
+                let f = self.target_form(&t.forms)?;
+                Some((
+                    f.is_search_edit(t.node) && f.nodes[t.node].available,
+                    f.has_search_cancel_action(t.node),
+                ))
+            })
+            .unwrap_or((false, false));
+        if !on_cancel {
+            r.redraw |= self.set_search_focus(on_search);
+        }
+        let Some(t) = hit else {
             // freie Fläche (nur Layout-Objekte): Fenster verschieben (§1)
             self.input.press = Press::Window(x, y);
             r.window_drag_started = true;
@@ -424,6 +443,11 @@ impl Form {
             self.update_hover(Some(t.clone()));
             r.redraw = self.set_look(&t, MouseLook::Pressed);
             self.input.press = Press::Button(t);
+        } else if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("VisualDisplay") {
+            // eingebaute Visualisierung umschalten (V4, JamPlayer-Festlegung)
+            r.visual_mode = Some(self.cycle_visual_mode());
+            r.redraw = true;
+            self.input.press = Press::Ignored;
         } else if is_slider_class(n) {
             let old = self
                 .target_form(&t.forms)
@@ -519,7 +543,9 @@ impl Form {
                 let over = self.hit_test(x, y).as_ref() == Some(&t);
                 if over {
                     self.set_look(&t, MouseLook::Hover);
+                    let mut cancel = false;
                     if let Some(f) = self.target_form_mut(&t.forms) {
+                        cancel = f.nodes[t.node].available && f.has_search_cancel_action(t.node);
                         // Knopf mit `PopupMenu` ohne Aktion: Menü unter dem Knopf (U3)
                         match f.button_menu(t.node) {
                             Some(req) if !f.has_action_binding(t.node) => {
@@ -533,6 +559,10 @@ impl Form {
                             }
                             _ => r.acted = f.press_action(t.node),
                         }
+                    }
+                    if cancel {
+                        // `<SearchEdit>.Cancel`: Feld leeren (V4)
+                        self.set_search_text("", 0);
                     }
                 } else {
                     self.set_look(&t, MouseLook::Normal);
@@ -769,7 +799,13 @@ impl Form {
             });
         let mut acted = false;
         if let Some(a) = action {
-            self.execute_action(&a);
+            // `<SearchEdit>.Cancel` leert das Feld im Formular (V4), sonst an den Player
+            let cancel = a
+                .split_once('.')
+                .is_some_and(|(s, p)| self.is_search_cancel(s, p));
+            if !cancel {
+                self.execute_action(&a);
+            }
             acted = true;
         }
         if ran || acted {

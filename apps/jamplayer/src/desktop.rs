@@ -1,11 +1,17 @@
 //! Desktop-Einbindung der Oberflächen (U1): MPRIS-Zustand aus der Sitzung, Aufträge der
 //! Gegenstelle an die Sitzung, Übergabe an eine laufende Instanz. Eigene Festlegungen
 //! (Rückfragen 149–153); das Protokoll liegt in `jam-desktop`.
+//!
+//! V1 (Rückfragen 190 ff.): Symbol im Infobereich (StatusNotifierItem) und globale
+//! Tastenkürzel (Portal `GlobalShortcuts`) für die Skin-Oberfläche
+//! ([`Desktop::enable_shell`]); ihre Aufträge laufen über denselben Weg wie MPRIS.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use jam_core::PlayerState;
+use jam_desktop::shortcuts::{self, GlobalShortcuts, ShortcutEvent};
+use jam_desktop::tray::{self, Tray, TrayCommand, TrayState};
 use jam_desktop::{Command, HandOver, Mpris, Snapshot, Status, Track};
 use jam_session::Session;
 
@@ -23,11 +29,64 @@ pub struct Outcome {
     /// Zu öffnende Dateien/Ordner (zweite Instanz, `OpenUri`): anhängen und den ersten neuen
     /// Eintrag abspielen. Die Skin-Oberfläche öffnet dafür ggf. erst eine Sitzung.
     pub open: Vec<PathBuf>,
+    /// Alle Fenster zeigen bzw. verstecken (Infobereich, V1).
+    pub toggle_window: bool,
+    /// Fenster zeigen und nach vorn (globales Kürzel, V1).
+    pub show_window: bool,
+    /// Tray-Steuerung zeigen (Menü des Infobereichs, V3).
+    pub show_control: bool,
 }
 
-/// Verbindung zum Desktop (MPRIS).
+/// Vorgabe des Lautstärkeschritts für Mausrad am Symbol und globale Kürzel (wie +/−,
+/// Rückfrage 191; einstellbar seit V5).
+pub const VOLUME_STEP: f64 = 0.02;
+
+/// Verbindung zum Desktop (MPRIS; Infobereich und globale Kürzel, V1).
 pub struct Desktop {
     mpris: Mpris,
+    /// Der Skin hat eine Tray-Steuerung (V3)
+    pub tray_control: bool,
+    tray: Option<Tray>,
+    shortcuts: Option<GlobalShortcuts>,
+    /// Lautstärkeschritt (Einstellung, V5)
+    pub volume_step: f64,
+}
+
+/// Menütexte des Infobereichs in der Sprache der Oberfläche (V5).
+pub fn tray_labels() -> tray::TrayLabels {
+    use crate::i18n::tr;
+    let s = |k: &'static str| tr(k).to_owned();
+    tray::TrayLabels {
+        pause: s("tray.pause"),
+        play: s("tray.play"),
+        stop: s("tray.stop"),
+        next: s("tray.next"),
+        previous: s("tray.previous"),
+        hide_window: s("tray.hide_window"),
+        show_window: s("tray.show_window"),
+        show_control: s("tray.show_control"),
+        quit: s("tray.quit"),
+        no_title: s("tray.no_title"),
+    }
+}
+
+/// Beschreibungen der globalen Kürzel für den Dialog des Desktops (V5).
+pub fn shortcut_descriptions() -> Vec<String> {
+    use crate::i18n::tr;
+    shortcuts::SHORTCUTS
+        .iter()
+        .map(|s| match s.id {
+            shortcuts::PLAY_PAUSE => tr("global.play_pause"),
+            shortcuts::STOP => tr("global.stop"),
+            shortcuts::NEXT => tr("global.next"),
+            shortcuts::PREVIOUS => tr("global.previous"),
+            shortcuts::VOLUME_UP => tr("global.volume_up"),
+            shortcuts::VOLUME_DOWN => tr("global.volume_down"),
+            shortcuts::SHOW_WINDOW => tr("global.show_window"),
+            _ => s.description,
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 impl Desktop {
@@ -39,7 +98,13 @@ impl Desktop {
                 if skinwin::debug_enabled() {
                     eprintln!("MPRIS: angemeldet als {}", mpris.bus_name());
                 }
-                Some(Desktop { mpris })
+                Some(Desktop {
+                    mpris,
+                    tray_control: false,
+                    tray: None,
+                    shortcuts: None,
+                    volume_step: VOLUME_STEP,
+                })
             }
             Err(e) => {
                 if skinwin::debug_enabled() {
@@ -50,10 +115,102 @@ impl Desktop {
         }
     }
 
-    /// Wartende Aufträge auf `session` anwenden und den Zustand melden.
-    pub fn pump(&mut self, session: Option<&mut Session>) -> Outcome {
+    /// Symbol im Infobereich und globale Kürzel einrichten (Skin-Oberfläche, V1). Ohne
+    /// Watcher bzw. Portal geht alles still weiter; Hinweise nur mit `JAMPLAYER_DEBUG`.
+    pub fn enable_shell(&mut self) {
+        let icon = jam_render::icon::images()
+            .iter()
+            .map(|i| tray::pixmap_from_rgba(i.size, i.size, &i.rgba))
+            .collect();
+        match Tray::start(icon) {
+            Ok(t) => {
+                if skinwin::debug_enabled() {
+                    if t.registered() {
+                        eprintln!("Infobereich: angemeldet als {}", t.bus_name());
+                    } else {
+                        eprintln!(
+                            "Infobereich: kein StatusNotifierWatcher; das Symbol erscheint, \
+                             sobald einer da ist."
+                        );
+                    }
+                }
+                self.tray = Some(t);
+            }
+            Err(e) => {
+                if skinwin::debug_enabled() {
+                    eprintln!("Infobereich nicht verfügbar ({e}).");
+                }
+            }
+        }
+        self.shortcuts = Some(GlobalShortcuts::start_described(shortcut_descriptions()));
+    }
+
+    /// Globale Kürzel erneut beim Portal anmelden (Dialog „Einstellungen“, V5): eine neue
+    /// Portal-Sitzung, der Desktop zeigt seine Zuordnung erneut. `false` ohne Desktop-Shell.
+    pub fn rebind_shortcuts(&mut self) -> bool {
+        if self.shortcuts.is_none() {
+            return false;
+        }
+        self.shortcuts = Some(GlobalShortcuts::start_described(shortcut_descriptions()));
+        true
+    }
+
+    /// Ein Infobereich nimmt das Symbol an (Schließen in den Infobereich möglich, V1).
+    pub fn tray_available(&self) -> bool {
+        self.tray.as_ref().is_some_and(Tray::registered)
+    }
+
+    /// Aufträge aus Infobereich und globalen Kürzeln als MPRIS-Aufträge bzw. in `out`.
+    fn shell_commands(&mut self, out: &mut Outcome, volume: Option<f64>) -> Vec<Command> {
+        let mut cmds = Vec::new();
+        let unit = self.volume_step;
+        let step = |n: i32| volume.map(|v| Command::SetVolume(v + f64::from(n) * unit));
+        for c in self.tray.iter().flat_map(Tray::take_commands) {
+            match c {
+                TrayCommand::Activate | TrayCommand::ToggleWindow => out.toggle_window = true,
+                TrayCommand::ShowControl => out.show_control = true,
+                TrayCommand::PlayPause => cmds.push(Command::PlayPause),
+                TrayCommand::Stop => cmds.push(Command::Stop),
+                TrayCommand::Next => cmds.push(Command::Next),
+                TrayCommand::Previous => cmds.push(Command::Previous),
+                TrayCommand::Quit => out.quit = true,
+                TrayCommand::Volume(n) => cmds.extend(step(n)),
+            }
+        }
+        for e in self.shortcuts.iter().flat_map(GlobalShortcuts::take_events) {
+            match e {
+                ShortcutEvent::Activated(id) => match id.as_str() {
+                    shortcuts::PLAY_PAUSE => cmds.push(Command::PlayPause),
+                    shortcuts::STOP => cmds.push(Command::Stop),
+                    shortcuts::NEXT => cmds.push(Command::Next),
+                    shortcuts::PREVIOUS => cmds.push(Command::Previous),
+                    shortcuts::VOLUME_UP => cmds.extend(step(1)),
+                    shortcuts::VOLUME_DOWN => cmds.extend(step(-1)),
+                    shortcuts::SHOW_WINDOW => out.show_window = true,
+                    _ => {}
+                },
+                ShortcutEvent::Ready(ids) => {
+                    if skinwin::debug_enabled() {
+                        eprintln!("Globale Tastenkürzel: {} angemeldet.", ids.len());
+                    }
+                }
+                ShortcutEvent::Unavailable(e) => {
+                    if skinwin::debug_enabled() {
+                        eprintln!("Globale Tastenkürzel nicht verfügbar ({e}).");
+                    }
+                }
+            }
+        }
+        cmds
+    }
+
+    /// Wartende Aufträge auf `session` anwenden und den Zustand melden; `visible`: Fenster
+    /// sichtbar (Menütext im Infobereich).
+    pub fn pump(&mut self, session: Option<&mut Session>, visible: bool) -> Outcome {
         let mut out = Outcome::default();
-        let cmds = self.mpris.take_commands();
+        let mut cmds = self.mpris.take_commands();
+        let volume = session.as_deref().map(|s| f64::from(s.player().volume()));
+        cmds.extend(self.shell_commands(&mut out, volume));
         let mut session = session;
         for c in cmds {
             match c {
@@ -69,15 +226,44 @@ impl Desktop {
                 }
             }
         }
-        if let Some(s) = session {
-            if out.changed {
-                s.poll();
+        let snap = match session {
+            Some(s) => {
+                if out.changed {
+                    s.poll();
+                }
+                snapshot(s)
             }
-            self.mpris.update(snapshot(s));
-        } else {
-            self.mpris.update(Snapshot::default());
+            None => Snapshot::default(),
+        };
+        if let Some(t) = self.tray.as_mut() {
+            let mut st = tray_state(&snap, visible);
+            st.control = self.tray_control;
+            st.labels = tray_labels();
+            t.update(st);
         }
+        self.mpris.update(snap);
         out
+    }
+}
+
+/// Tooltip und Menüzustand des Symbols: „Künstler – Titel“ bzw. nur der Titel.
+pub fn tray_state(snap: &Snapshot, visible: bool) -> TrayState {
+    let title = snap
+        .track
+        .as_ref()
+        .map(|t| match (&t.artist, &t.title) {
+            (Some(a), Some(b)) => format!("{a} – {b}"),
+            (None, Some(b)) => b.clone(),
+            (Some(a), None) => a.clone(),
+            (None, None) => String::new(),
+        })
+        .unwrap_or_default();
+    TrayState {
+        title,
+        playing: snap.status == Status::Playing,
+        visible,
+        control: false,
+        labels: tray::TrayLabels::default(),
     }
 }
 
@@ -223,11 +409,11 @@ pub fn handed_over(files: &[PathBuf]) -> bool {
     match jam_desktop::hand_over(files) {
         HandOver::Delivered => {
             if files.is_empty() {
-                println!("JamPlayer läuft schon; Fenster nach vorn geholt.");
+                println!("{}", crate::i18n::tr("msg.handed_over.raise"));
             } else {
                 println!(
-                    "JamPlayer läuft schon; {} Angabe(n) übergeben.",
-                    files.len()
+                    "{}",
+                    crate::i18n::trf("msg.handed_over.files", &[("n", &files.len().to_string())])
                 );
             }
             true

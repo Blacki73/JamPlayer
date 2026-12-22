@@ -234,6 +234,29 @@ impl MenuLook {
         Self::frame_size(&self.separator).map_or(SEPARATOR_HEIGHT, |s| s.1)
     }
 
+    /// Mittlere Farbe des Einzelbilds `frame` von `Texture` (deckend, ARGB; gewichtet mit der
+    /// Deckkraft). `None` ohne `Texture`, ohne das Einzelbild oder ganz durchsichtig (V2b).
+    pub fn texture_color(&self, frame: u32) -> Option<u32> {
+        let img = self.texture.as_ref()?;
+        let r = img.frame_rect(frame)?;
+        let (w, h) = (r.width.clamp(1, 256), r.height.clamp(1, 256));
+        let mut s = Surface::new(w, h)?;
+        let all = s.bounds();
+        draw_skin_image(&mut s, img, frame, all, &all);
+        let mut sum = [0u64; 4];
+        for p in s.data().as_chunks::<4>().0 {
+            for (acc, &v) in sum.iter_mut().zip(p) {
+                *acc += u64::from(v);
+            }
+        }
+        if sum[3] == 0 {
+            return None;
+        }
+        // vormultipliziert (B, G, R, A): Kanal / Alpha
+        let ch = |k: usize| ((sum[k] * 255 + sum[3] / 2) / sum[3]).min(255) as u32;
+        Some(0xFF00_0000 | ch(2) << 16 | ch(1) << 8 | ch(0))
+    }
+
     /// Breite der Randspalte: Bildbreite von `TextureGutter`, sonst [`GUTTER_WIDTH`].
     pub fn gutter_width(&self) -> i32 {
         Self::frame_size(&self.gutter).map_or(GUTTER_WIDTH, |s| s.0)
@@ -602,6 +625,8 @@ pub struct MenuStack {
     look: MenuLook,
     levels: Vec<OpenMenu>,
     screen: Rect,
+    /// Gewünschte Lage des Hauptmenüs (Knopf bzw. Mauspunkt, vor dem Verschieben)
+    at: (i32, i32),
     /// Verweilen über (Ebene, Eintrag) seit …: danach Untermenüs dieser Ebene anpassen.
     pending: Option<(usize, Option<usize>, Instant)>,
     generation: u64,
@@ -622,9 +647,36 @@ impl MenuStack {
                 hover: None,
             }],
             screen,
+            at,
             pending: None,
             generation: 1,
         }
+    }
+
+    /// Wo Menü `level` hängt (V6, Wayland-Popups), in denselben Koordinaten wie
+    /// [`OpenMenu::rect`]: das Hauptmenü am gewünschten Punkt (Breite/Höhe 0, darunter), ein
+    /// Untermenü am Eintrag seines Elternmenüs, innen um [`BORDER`] verkleinert, so dass es
+    /// rechts daneben wie bei [`place_submenu`] liegt (`true` = Untermenü, rechts daneben).
+    pub fn anchor(&self, level: usize) -> Option<(Rect, bool)> {
+        if level >= self.levels.len() {
+            return None;
+        }
+        if level == 0 {
+            return Some((Rect::new(self.at.0, self.at.1, 0, 0), false));
+        }
+        let parent = self.levels.get(level - 1)?;
+        let k = parent.hover?;
+        let (row_y, row_h) = *parent.layout.rows.get(k)?;
+        let r = parent.rect;
+        Some((
+            Rect::new(
+                r.x + BORDER,
+                r.y + row_y - BORDER,
+                (r.w - 2 * BORDER).max(0),
+                row_h,
+            ),
+            true,
+        ))
     }
 
     /// Offene Menüs, das Hauptmenü zuerst.

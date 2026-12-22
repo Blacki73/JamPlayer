@@ -12,7 +12,7 @@ use crate::expr::ExprValue;
 use crate::props;
 use crate::providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 use crate::resources::{ColorRef, FontSpec, ResolvedTexture, Resources, TextureRef};
-use crate::reststate::{ActionHandler, PinSource, RestState};
+use crate::reststate::{ActionHandler, PinSource};
 use crate::template::{self, TextValue};
 use crate::text::{
     self, FontDb, HAlign, Localization, ShadowDir, ShadowStyle, TextLayout, TextStyle, VAlign,
@@ -26,13 +26,15 @@ mod menu_skin;
 mod runtime;
 mod script_config;
 mod script_host;
+mod search;
 mod tabs;
 mod visual;
+mod wave;
 
 pub use lists::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use lists::{
-    playlist_groups, playlist_text_offset, state_names, PlMetrics, PlRow, PlRowKind, PlaylistUi,
-    FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
+    playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
+    PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
 };
 
 pub use tabs::TabItem;
@@ -44,7 +46,11 @@ pub use input::{HitTarget, MouseLook, PointerResponse};
 pub use menu_skin::{MenuRequest, PopupMenu};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
-pub use visual::{equalizer_curve, preamp_line, SpectrumFrame, VisualInput};
+pub use search::QuickSearch;
+pub use visual::{
+    equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL,
+};
+pub use wave::{flat_wave, wave_shape, VisualMode, WaveShape, VIS_BACKGROUND, VIS_HIGH, VIS_LOW};
 
 /// Art eines Objekts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -312,6 +318,10 @@ pub struct Form {
     menu_props: Option<Vec<Element>>,
     /// Spektrumanzeigen (U4).
     visual: visual::VisualState,
+    /// Schnellsuche der Playlist (V4).
+    quick_search: QuickSearch,
+    /// Wellenform und eingebaute Visualisierung (V4).
+    wave: wave::WaveState,
 }
 
 /// Ein gezeichneter Text (`skin-text.md` §7).
@@ -444,7 +454,7 @@ impl Form {
             resources,
             providers,
             form_props,
-            pin_source: Arc::new(RestState::default()),
+            pin_source: Arc::new(crate::reststate::rest_for_form(&res.name)),
             form_names,
             foreign: Vec::new(),
             docked: Vec::new(),
@@ -467,6 +477,8 @@ impl Form {
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
             visual: Default::default(),
+            quick_search: QuickSearch::default(),
+            wave: Default::default(),
         };
         let layout = doc
             .roots
@@ -1004,6 +1016,14 @@ impl Form {
         if let Some(v) = self.pin_source.builtin(source, pin) {
             return Some(v);
         }
+        // Schnellsuche (V4): `Text`, `Focused`, `Cancel` des Suchfelds
+        if let Some(v) = self.search_pin(source, pin) {
+            return Some(v);
+        }
+        // Bildlaufleisten eines `LayoutScrollView` (V5, Antwort 212)
+        if let Some(v) = self.scroll_view_pin(source, pin) {
+            return Some(v);
+        }
         // §7.12, `skin-data-providers.md` §10 v0.6: Formulare in sichtbaren Dock-Bereichen
         // (und ein eingebettetes Formular selbst) gelten als sichtbar
         // v0.10: `Docked` ebenso (`skin-data-providers.md` §10 v0.7); sonst 0 aus der Tabelle
@@ -1154,6 +1174,9 @@ impl Form {
                 }
             }
             next[i] = result.unwrap_or(n.static_visible) && !n.auto_hidden;
+            if next[i] && self.scrollbar_not_needed(i, &next) {
+                next[i] = false;
+            }
             // LayoutTabbedGroup (§7.6): eine Seite nach der ersten sichtbaren ist inaktiv; das
             // gilt sofort, damit spätere Bindings den Wert 0 sehen
             if let Some(p) = n.parent.filter(|&p| self.is_tabbed_group(p)) {
@@ -1236,6 +1259,11 @@ impl Form {
             if b.target_pin.eq_ignore_ascii_case("Accessibility") {
                 self.source_value(&b.source, &b.source_pin, snapshot)
                     .is_none_or(|v| b.apply(v).is_true())
+            } else if b.target_pin.eq_ignore_ascii_case("Action")
+                && self.is_search_cancel(&b.source, &b.source_pin)
+            {
+                // Leeren nur, wenn es etwas zu leeren gibt (V4)
+                !self.quick_search.text.is_empty()
             } else if b.target_pin.eq_ignore_ascii_case("Action")
                 && (b.source_pin.eq_ignore_ascii_case("Action")
                     || self.object_class(&b.source).is_some())
@@ -2281,6 +2309,9 @@ impl Form {
             self.render_rating(i, fw, s, clip);
         } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
             self.render_slider_or_cover(i, s, clip);
+        } else if self.gauge_channel(i).is_some() {
+            // Pegel (V3, Vorschlag, Rückfrage 205)
+            self.render_gauge(i, s, clip);
         } else if self.is_digit_display(i) {
             // Zeit- und Ziffernanzeigen (`skin-displays.md` §1–§3)
             self.render_digits(i, s, clip);
@@ -2316,12 +2347,14 @@ impl Form {
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
             self.render_scrollbar(i, s, clip);
         }
-        // Visualisierung (`skin-visual.md`, U4); `WaveformDisplay` und `VisualDisplay` zeigen
-        // nur `Skin` (noch keine Spec)
+        // Visualisierung (`skin-visual.md`, U4); `WaveformDisplay` (§9) und die eingebaute
+        // Visualisierung der `VisualDisplay` (V4) über `Skin`
         if is("SpectrumDisplay") {
             self.render_spectrum(i, s, clip);
         } else if is("EqualizerDisplay") {
             self.render_equalizer(i, s, clip);
+        } else if is("WaveformDisplay") || is("VisualDisplay") {
+            self.render_wave(i, s, clip);
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("TabControl") {
             self.render_tabs(i, s, clip);
@@ -2335,6 +2368,9 @@ impl Form {
                 text::draw_mask(s, m, *c, clip);
             }
             text::draw_mask(s, &t.mask, t.color, clip);
+        }
+        if self.is_search_edit(i) && self.quick_search.focused {
+            self.render_search_caret(i, s, clip);
         }
         // TextDisplay mit 2 Einzelbildern: keine Abdeckung mit Bild 2 (`skin-text.md` §6 laut
         // Hilfe) – AIMP zeigt laut `skin-data-providers.md` §10 v0.11 nur Bild 0
@@ -2574,6 +2610,16 @@ impl Form {
 /// Schattenzuschlag Z der Button-Kürzung (`skin-text.md` §5 v0.18): Z = 2·Size, bei Blur > 0
 /// zusätzlich 2·(Size + ⌈Blur/8⌉); ohne Schatten 0. Alle Richtungen wie `mzClient`
 /// [UNBESTÄTIGT].
+/// Ende von `txt`, das in `width` passt (eingegebener Suchtext, V4): vorn so viele Zeichen
+/// weg wie nötig.
+fn search_tail(txt: &str, width: i32, measure: &dyn Fn(&str) -> Option<i32>) -> String {
+    let mut start = 0;
+    while start < txt.len() && measure(&txt[start..]).is_some_and(|m| m > width) {
+        start += txt[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    txt[start..].to_owned()
+}
+
 fn button_shadow_allowance(sh: Option<&ShadowStyle>) -> i32 {
     sh.map_or(0, |sh| {
         let size = sh.size.max(0);
@@ -2606,9 +2652,15 @@ impl Form {
         if n.kind != NodeKind::Control {
             return None;
         }
-        // `skin-list-controls.md` §2.1: leeres Suchfeld zeigt den Hinweistext (`english`)
+        // `skin-list-controls.md` §2.1: leeres Suchfeld zeigt den Hinweistext (`english`),
+        // mit Eingabefokus nichts (nur die Schreibmarke); sonst den Suchtext (§3.8, V4)
         if n.class.eq_ignore_ascii_case("SearchEdit") {
-            return Some(SEARCH_HINT.to_owned());
+            let q = &self.quick_search;
+            return match (q.text.is_empty(), q.focused) {
+                (true, false) => Some(SEARCH_HINT.to_owned()),
+                (true, true) => None,
+                (false, _) => Some(q.text.clone()),
+            };
         }
         let raw = if n.class.eq_ignore_ascii_case("Button") {
             // gebundener `DisplayValue` als Beschriftung statt `Caption`
@@ -2739,6 +2791,11 @@ impl Form {
     /// Setzt den Text von Objekt `i` (§4–§6); `None` ohne Text oder ohne Schrift.
     pub fn text_layout(&self, i: usize) -> Option<(String, TextLayout)> {
         let txt = self.text_of(i)?;
+        self.text_layout_with(i, txt)
+    }
+
+    /// Wie [`Form::text_layout`] mit vorgegebenem Text.
+    pub(super) fn text_layout_with(&self, i: usize, txt: String) -> Option<(String, TextLayout)> {
         let n = &self.nodes[i];
         let mut f = self.text_font_of(i);
         let button = n.class.eq_ignore_ascii_case("Button");
@@ -2760,7 +2817,8 @@ impl Form {
                 .and_then(VAlign::parse)
                 .unwrap_or(VAlign::Center)
         };
-        if search {
+        let hint_shown = search && self.quick_search.text.is_empty();
+        if hint_shown {
             // Hinweistext: `HintTextColor`, wenn sein Alpha > 0 ist, sonst die Schriftfarbe
             // (§2.2); Alpha wirkt als Deckkraft
             let hint = props::find(&n.properties, "HintTextColor")
@@ -2783,10 +2841,13 @@ impl Form {
         let rect = self.text_rect(i);
         // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
         // Textrechteck beschnitten
-        let txt = if search {
+        let txt = if hint_shown {
             tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
                 text::measure(&self.fonts, &style, s)
             })
+        } else if search {
+            // Suchtext: zu breit → das Ende bleibt sichtbar (V4, Vorschlag)
+            search_tail(&txt, rect.w, &|s| text::measure(&self.fonts, &style, s))
         } else if button {
             // Button-Beschriftung (`skin-text.md` §5 v0.18): gekürzt mit „…“ (U+2026) bei
             // Platzbedarf P = M + Schattenzuschlag Z
@@ -3042,6 +3103,101 @@ impl Form {
         let _ = track;
     }
 
+    /// `ScrollBar` an einem anderen scrollbaren Bereich als der Playlist (Bindung
+    /// `<Bereich>.Viewport`/`Scrolling` → `Action`), dessen Inhalt passt: nicht zeigen
+    /// (Antwort zu 203–208, V4, Vorschlag Rückfrage 212). Der Bereich meldet über `Viewport`,
+    /// ob er blättern kann; ohne Wert passt der Inhalt. Leisten an der Playlist bleiben nach
+    /// §7.13 (Pfeile im Ruhebild beobachtet), Leisten ohne solche Bindung ebenso.
+    fn scrollbar_not_needed(&self, i: usize, snapshot: &[bool]) -> bool {
+        let n = &self.nodes[i];
+        if n.kind != NodeKind::Control || !n.class.eq_ignore_ascii_case("ScrollBar") {
+            return false;
+        }
+        let Some(b) = n.bindings.iter().find(|b| {
+            b.target_pin.eq_ignore_ascii_case("Action")
+                && ["Viewport", "Scrolling", "ScrollBarVert", "ScrollBarHorz"]
+                    .iter()
+                    .any(|p| b.source_pin.trim().eq_ignore_ascii_case(p))
+        }) else {
+            return false;
+        };
+        let source = b.source.trim();
+        let pin = b.source_pin.trim();
+        let playlist = match self.local_index(source) {
+            Some(k) => self.is_playlist(k),
+            None => self
+                .object_class(source)
+                .is_some_and(|c| c.eq_ignore_ascii_case("Playlist")),
+        };
+        if playlist {
+            return false;
+        }
+        // `LayoutScrollView.ScrollBarVert` (Antwort 212) meldet sich selbst, sonst `Viewport`
+        let pin = if pin.to_ascii_lowercase().starts_with("scrollbar") {
+            pin
+        } else {
+            "Viewport"
+        };
+        !self
+            .source_value(source, pin, snapshot)
+            .is_some_and(|v| v.is_true())
+    }
+
+    /// Ist `i` ein `LayoutScrollView`?
+    fn is_scroll_view(&self, i: usize) -> bool {
+        self.nodes[i].class.eq_ignore_ascii_case("LayoutScrollView")
+    }
+
+    /// Inhaltshöhe eines `LayoutScrollView` (V5, Antwort 212): größte Unterkante der
+    /// sichtbaren Nachkommen relativ zur Oberkante der Ansicht; ein Text zählt mit seinen
+    /// Zeilen (Zeilenumbrüche) zu je einer Zeilenhöhe der Schrift. Leerer Text zählt nicht.
+    pub fn scroll_view_content_height(&self, i: usize) -> i32 {
+        let top = self.nodes[i].rect.y;
+        let mut stack: Vec<usize> = self.nodes[i]
+            .items
+            .iter()
+            .chain(&self.nodes[i].controls)
+            .copied()
+            .collect();
+        let mut h = 0;
+        while let Some(k) = stack.pop() {
+            let n = &self.nodes[k];
+            if !n.visible {
+                continue;
+            }
+            stack.extend(n.items.iter().chain(&n.controls).copied());
+            if n.kind != NodeKind::Control {
+                continue;
+            }
+            let Some(t) = self.text_of(k).filter(|t| !t.trim().is_empty()) else {
+                continue;
+            };
+            let lines = t.lines().count().max(1) as i32;
+            let f = self.text_font_of(k);
+            let style = self.make_style(&f, HAlign::Left, VAlign::Top);
+            let line_h = text::line_height(&self.fonts, &style).unwrap_or(0);
+            let bottom = n.rect.y - top + lines * line_h;
+            h = h.max(bottom).max(n.rect.bottom() - top);
+        }
+        h
+    }
+
+    /// `LayoutScrollView.ScrollBarVert`: 1, wenn der Inhalt höher als die Ansicht ist
+    /// (Antwort 212 [UNBESTÄTIGT]); `ScrollBarHorz`: 0 (Text wird nicht umbrochen).
+    fn scroll_view_pin(&self, source: &str, pin: &str) -> Option<ExprValue> {
+        let k = self
+            .local_index(source)
+            .filter(|&k| self.is_scroll_view(k))?;
+        if pin.eq_ignore_ascii_case("ScrollBarVert") {
+            let more = self.scroll_view_content_height(k) > self.nodes[k].rect.h;
+            Some(ExprValue::Int(i64::from(more)))
+        } else if pin.eq_ignore_ascii_case("ScrollBarHorz") {
+            Some(ExprValue::Int(0))
+        } else {
+            None
+        }
+    }
+
     /// Playlist, deren Lage die senkrechte `ScrollBar` `i` zeigt (Bindung
     /// `Playlist.Viewport` → `Action`).
     pub(in crate::form) fn scrollbar_list(&self, i: usize) -> Option<usize> {
@@ -3267,7 +3423,13 @@ fn uniform_color(width: u32, data: &[u8], src: Rect) -> Option<[u8; 4]> {
         let row = y as usize * stride;
         let a = row + src.x as usize * 4;
         let b = a + src.w as usize * 4;
-        if data.get(a..b)?.chunks_exact(4).any(|p| p != first) {
+        if data
+            .get(a..b)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| *p != first)
+        {
             return None;
         }
     }
@@ -3298,7 +3460,7 @@ fn button_frame(n: &Node, count: u32) -> u32 {
         .and_then(props::parse_int)
         .filter(|&v| v > 0)
         .map(|v| v as u32)
-        .unwrap_or(if count % 4 == 0 { 4 } else { 3 });
+        .unwrap_or(if count.is_multiple_of(4) { 4 } else { 3 });
     let groups = (count / per).max(1);
     let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
     // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]

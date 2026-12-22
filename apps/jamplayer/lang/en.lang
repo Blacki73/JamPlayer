@@ -1,0 +1,273 @@
+# JamPlayer – interface texts, English. Missing keys fall back to German (de.lang).
+# Format: key = text; "\n" = line break, {name} = placeholder. See src/i18n.rs.
+
+# Main menu and playlist context menu
+menu.about = About JamPlayer
+menu.settings = Settings …
+menu.open.files = Open files …
+menu.open.folder = Open folder …
+menu.skins = Skins
+menu.skins.none = (no skins in the skin folder)
+menu.ontop = Always on top
+menu.tray.close = Close to the notification area
+menu.eq.window = Equalizer
+menu.infobox = Info box
+menu.qfi = Quick info
+menu.eq = Equalizer settings
+menu.eq.enabled = Equalizer on
+menu.eq.reset = Reset
+menu.pl.dock = Dock playlist
+menu.pl.detach = Detach playlist
+menu.quit = Quit
+menu.playlist.none = (no playlist)
+menu.play = Play
+menu.add = Add
+menu.add.files = Files …
+menu.add.folder = Folder …
+menu.info = File info
+menu.locate = Open file location
+menu.remove.selected = Remove selected
+menu.remove.duplicates = Remove duplicates
+menu.remove.missing = Remove missing files
+menu.sort = Sort
+menu.sort.title = by title
+menu.sort.artist = by artist
+menu.sort.filename = by file name
+menu.sort.duration = by duration
+menu.sort.reverse = Reverse order
+menu.sort.shuffle = randomly
+
+# File chooser
+chooser.add.files = Add files
+chooser.add.folder = Add folder
+chooser.open.files = Open files
+chooser.open.folder = Open folder
+
+# Window titles
+title.equalizer = Equalizer
+title.infobox = Info box
+title.quick_info = Quick info
+title.tray_control = Controls
+title.playlist = Playlist
+
+# Key names
+key.ctrl = Ctrl
+key.alt = Alt
+key.shift = Shift
+key.up = ↑
+key.down = ↓
+key.pageup = PgUp
+key.pagedown = PgDn
+key.home = Home
+key.end = End
+key.enter = Enter
+key.delete = Del
+key.left = ←
+key.right = →
+key.space = Space
+key.insert = Ins
+key.backspace = Backspace
+key.tab = Tab
+key.escape = Esc
+
+# Local shortcuts (actions)
+keys.play_pause = Play/Pause
+keys.next = Next track
+keys.previous = Previous track
+keys.seek_forward = Seek forward
+keys.seek_backward = Seek backward
+keys.volume_up = Volume up
+keys.volume_down = Volume down
+keys.add_files = Add files
+keys.add_folder = Add folder
+keys.locate = Open file location
+keys.info = File info
+keys.quick_search = Quick search
+keys.settings = Settings
+
+# Global shortcuts (description for the desktop's dialog)
+global.play_pause = Play/Pause
+global.stop = Stop
+global.next = Next track
+global.previous = Previous track
+global.volume_up = Volume up
+global.volume_down = Volume down
+global.show_window = Show the JamPlayer window
+
+# Notification area
+tray.pause = Pause
+tray.play = Play
+tray.stop = Stop
+tray.next = Next
+tray.previous = Previous
+tray.hide_window = Hide window
+tray.show_window = Show window
+tray.show_control = Show controls
+tray.quit = Quit
+tray.no_title = No track
+
+# File info
+info.title = File info
+info.tab.general = General
+info.tab.lyrics = Lyrics
+info.field.title = Title
+info.field.artist = Artist
+info.field.album = Album
+info.field.album_artist = Album artist
+info.field.genre = Genre
+info.field.year = Year
+info.field.track = Track number
+info.field.comment = Comment
+info.tech.format = Format
+info.tech.duration = Duration
+info.tech.quality = Quality
+info.tech.size = Size
+info.tech.modified = Modified
+info.tech.replaygain = ReplayGain
+info.ask.save = Save changes?
+info.ask.yes = Yes
+info.ask.no = No
+info.ask.cancel = Cancel
+info.save = Save
+info.close = Close
+info.dirty = Changed – "Save" writes to the file.
+info.readonly = This format is read-only.
+info.unknown = unknown
+info.unreadable = File not readable: {error}
+info.path_copied = Path copied.
+info.saved = Saved.
+
+# Settings
+set.title = JamPlayer – Settings
+set.window_title = Settings
+set.close = Close
+set.page.playback = Playback
+set.page.interface = Interface
+set.page.shortcuts = Shortcuts
+set.page.about = About
+set.device = Output device
+set.device.default = Default device
+set.device.missing = {id} (not found)
+set.device.next_start = The output device takes effect at the next start.
+set.replaygain = ReplayGain
+set.rg.off = off
+set.rg.track = Track
+set.rg.album = Album
+set.crossfade = Crossfade
+set.crossfade.off = off (gapless)
+set.gap = Pause between tracks
+set.gap.none = none
+set.volume_step = Volume step
+set.playback.no_session = Transitions and ReplayGain need a playlist first.
+set.skin = Skin
+set.skin.none = (no skins in the skin folder)
+set.language = Language
+set.quick_info = Quick info
+set.on_top = Always on top
+set.close_to_tray = Close to the notification area
+set.on = on
+set.off = off
+set.keys.press = Press the new key (Esc cancels, Backspace removes the key).
+set.keys.waiting = Press a key …
+set.keys.none = (none)
+set.keys.assigned = {key} is now "{action}".
+set.keys.cleared = "{action}" has no key any more.
+set.keys.conflict = {key} is already assigned to "{action}".
+set.keys.reserved = {key} is reserved (playlist, dialogs).
+set.keys.reset = Restore defaults
+set.keys.reset_done = All shortcuts reset to their defaults.
+set.global.title = Global shortcuts
+set.global.hint = The desktop decides the keys (portal "GlobalShortcuts").\nThe button asks again; the desktop then shows its dialog.
+set.global.rebind = Reassign global shortcuts …
+set.global.requested = Global shortcuts requested again.
+set.global.unavailable = No connection to the desktop (portal missing).
+
+# About
+about.description = Free audio player for Linux with skin support.
+about.license = License: GPL-3.0-or-later
+about.cleanroom = Cleanroom implementation: written from our own descriptions of format and\nbehaviour, without foreign program code, without reverse engineering and without\nforeign skins or graphics.
+
+# Messages
+msg.skin_failed = Skin could not be loaded
+msg.skin_unreadable = Skin "{skin}" not readable: {error}
+msg.skin_unloadable = Skin "{skin}" could not be loaded: {error}
+msg.skin_no_main_form = Skin "{skin}": main form could not be loaded: {error}
+msg.folder_failed = Folder {dir} not opened (xdg-open: {error})
+msg.handed_over.raise = JamPlayer is already running; window brought to the front.
+msg.handed_over.files = JamPlayer is already running; {n} input(s) handed over.
+msg.no_audio = No audio device available ({error}); playing without sound.
+msg.nothing_playable = nothing playable
+msg.nothing_playable_found = no playable entries found
+msg.session_not_loaded = Warning: session not loaded ({path}): {error}
+msg.session_not_saved = Session not saved ({path}): {error}
+msg.settings_not_loaded = Warning: settings not loaded ({path}): {error}
+msg.settings_not_saved = Settings not saved ({path}): {error}
+
+# Start and command line
+start.skins.none = none
+start.skin_not_found = Skin "{skin}" not found (neither as a file nor in the skin folder {dir}).\n  Available skins: {have}
+start.skin_file_missing = Skin "{skin}": file not found.\n  Skin folder {dir}: {have}
+start.no_skin = no skin found.\n  Give a skin:           jamplayer --skin FILE.acs5 [FILES…]\n  or put skins into:     {dir} (.acs5/.acs4/.acs3)\n  without a skin:        jamplayer --tui [FILES…]
+cli.error = Error: {error}
+cli.error_help = Error: {error}\nHelp: jamplayer --help
+cli.no_files = No files given.
+cli.unknown_option = Unknown option "{arg}"
+cli.unknown_option_hint = Unknown option "{arg}" – did you mean "{option}"?
+cli.needs_value = {option} expects a value
+cli.expects_ms = {option}: milliseconds expected
+cli.expects_number = {option}: number expected
+cli.expects_db = {option}: number in dB expected
+cli.expects_db_list = {option}: numbers in dB expected
+cli.expects_volume = {option}: number 0-100 expected
+cli.eq_count = {option}: {n} values expected, {got} given
+cli.unknown_value = {option}: unknown "{value}"
+cli.unknown_effect = {option}: unknown effect "{value}"
+cli.unknown_mode = {option}: unknown mode "{value}"
+cli.unknown_codepage = {option}: unknown encoding "{value}"
+
+# Line mode (--line) and offline rendering (V7)
+line.output = Output: {spec}
+line.bits = {bits} bit
+line.default_playlist = Default
+line.playlist_saved = Playlist saved: {path}
+line.session_saved = Session saved: {path}
+line.session_resumed = Session resumed: {path}
+line.no_session_file = no session file
+line.no_saved_session = no inputs and no saved session ({path})
+line.session_empty = saved session is empty
+line.render_timeout = Timeout during offline rendering
+line.written = {path} written: {duration} ({spec})
+line.summary = {n} entries, {duration}  ·  Repeat: {repeat}  ·  Shuffle: {shuffle}
+line.repeat = Repeat: {repeat}
+line.shuffle = Shuffle: {shuffle}
+line.stop_after = Stop after this track: {value}
+line.bookmark = Bookmark: {name} at {position}
+line.usage_jump = j NUMBER (see l)
+line.usage_seek = s SECONDS
+line.volume = Volume {volume} %
+line.paused = paused
+line.on = on
+line.off = off
+line.yes = yes
+line.no = no
+line.repeat.off = off
+line.repeat.track = track
+line.repeat.all = playlist
+
+# Terminal interface
+tui.no_hits = no matches
+tui.not_playable = not playable
+tui.locked = Playlist locked
+tui.unlocked = Playlist unlocked
+tui.locked_mark = locked
+tui.bookmark = Bookmark at {time}
+tui.search_first = search with / first
+tui.entries = {n} entries · {time}
+tui.flags = Volume {volume} %  ·  Repeat: {repeat}  ·  Shuffle: {shuffle}
+tui.on = on
+tui.off = off
+tui.repeat.track = Track
+tui.repeat.playlist = Playlist
+tui.stop_after = stops after this track
+tui.search = Search
+tui.help = Enter play · Space pause · n/b next/previous · ←/→ ±5 s · +/- volume · q queue · / search · Del delete · l lock · r/z mode · k stop after · m bookmark · Tab list · Ctrl+Q quit

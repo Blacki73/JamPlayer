@@ -54,11 +54,13 @@ impl Ini {
     /// Liest eine INI-Datei als UTF-16 LE (mit oder ohne BOM); ohne gerade Länge `None`.
     pub fn from_utf16le(data: &[u8]) -> Option<Ini> {
         let body = data.strip_prefix(&[0xFF, 0xFE]).unwrap_or(data);
-        if body.len() % 2 != 0 {
+        if !body.len().is_multiple_of(2) {
             return None;
         }
         let units: Vec<u16> = body
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         Some(Ini::parse(&String::from_utf16_lossy(&units)))

@@ -198,6 +198,43 @@ impl Form {
         })
     }
 
+    /// Schnellsuche (§3.8): den ersten angezeigten Treffer auswählen, fokussieren und
+    /// sichtbar machen; ohne Treffer nach oben.
+    pub(in crate::form) fn playlist_search_select(&mut self, i: usize) -> bool {
+        let Some(view) = self.pl_view(i) else {
+            return false;
+        };
+        let before = self.playlist_ui(i);
+        let mut ui = before.clone();
+        let first = view
+            .rows
+            .iter()
+            .map(|r| r.0)
+            .find(|r| matches!(r, PlRowKind::Item(_)));
+        match first {
+            Some(row) => {
+                select_only(&mut ui, row, &view.groups);
+                ensure_visible(&mut ui, row, &view);
+            }
+            None => ui.scroll = 0,
+        }
+        self.store_ui(i, ui, &before)
+    }
+
+    /// Nach dem Leeren der Schnellsuche: Auswahl und Fokus bleiben, die Fokuszeile wird
+    /// sichtbar gemacht (§3.8).
+    pub(in crate::form) fn playlist_reveal_focus(&mut self, i: usize) -> bool {
+        let Some(view) = self.pl_view(i) else {
+            return false;
+        };
+        let before = self.playlist_ui(i);
+        let mut ui = before.clone();
+        if let Some(row) = ui.focus {
+            ensure_visible(&mut ui, row, &view);
+        }
+        self.store_ui(i, ui, &before)
+    }
+
     fn store_ui(&mut self, i: usize, ui: PlaylistUi, before: &PlaylistUi) -> bool {
         let changed = ui != *before;
         self.playlist_ui.insert(i, ui);
@@ -668,6 +705,19 @@ impl Form {
         let sel: Vec<usize> = focus.into_iter().collect();
         self.pl_predict(i, &order, &sel, focus.map(PlRowKind::Item), ui);
         (true, true)
+    }
+
+    /// Eintrag einer sichtbaren Playlist unter (`x`, `y`), auch in eingebetteten Formularen;
+    /// Kopfzeilen von Gruppen zählen nicht (Schnellinfo, V3).
+    pub fn playlist_item_at(&self, x: i32, y: i32) -> Option<usize> {
+        let own = (0..self.nodes.len())
+            .filter(|&k| self.is_playlist(k) && self.nodes[k].visible)
+            .find_map(|k| self.playlist_entry_at(k, x, y));
+        own.or_else(|| {
+            self.docked
+                .iter()
+                .find_map(|d| d.form.playlist_item_at(x, y))
+        })
     }
 
     /// Erste sichtbare Playlist (für Tasten): Weg über eingebettete Formulare und Knoten.

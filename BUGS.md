@@ -264,3 +264,54 @@ Vorlage:
 - Status: behoben (U4, 2026-12-21).
 - Tests: apps/jamplayer/tests/gui.rs `spectrum_shows_test_tone` (unter Xvfb ohne Soundkarte kein
   `ALSA lib` auf stderr); `make ci`-Protokoll ohne `ALSA lib`-Zeilen.
+
+## BUG-016: Erstes Zeichen nach dem Öffnen eines Fensters doppelt (X11)
+- Status: behoben (verifiziert am 2026-12-22; vorher etwa jeder vierte Lauf mit „nneu“, danach
+  12 Läufe ohne Fehler)
+- Komponente(n): crates/jam-render/src/window.rs (Tastaturereignisse), gefunden mit V2
+- Symptom: Im Dateiinfo-Fenster stand nach dem Tippen von „neu“ gelegentlich „nneu“ im Feld.
+- Ursache: winit meldet beim Fokuswechsel unter X11 gerade gedrückte Tasten noch einmal als
+  `KeyboardInput` mit `is_synthetic = true` (beide Ereignisse mit `repeat = false`). Wechselt
+  der Fokus, während die erste Taste gedrückt ist, kam sie doppelt an. Betraf auch Tastenkürzel
+  des Hauptfensters (z. B. Entf zweimal).
+- Lösung: nachgereichte Ereignisse (`is_synthetic`) werden in allen Fenstern übergangen.
+- Tests: apps/jamplayer/tests/gui.rs `fileinfo_f4_edit_save`.
+
+## BUG-017: Dateiinfo mit dunklem Skin kaum lesbar
+- Status (Fund): Spec-Team 2026-12-22 (Sichtprüfung V2 unter Xvfb, Skin Pandemic)
+- Komponente(n): apps/jamplayer infowin (Farben aus Skin-Gruppe `menu`)
+- Symptom: Hintergrund hell (Vorgabe), Beschriftungen und Werte in der hellen Menüschrift des
+  Skins (FFCBCBCB) → kaum Kontrast; aktive Registerkarte hellblau.
+- Erwartung: Hintergrund und Rahmen aus dem Skin (Farbe aus `Texture` Einzelbild 0 bzw.
+  `ColorBorder1/2`) **zusammen** mit der Skin-Schrift, oder beides aus der Vorgabe; nie gemischt.
+  Mindestkontrast prüfen (Vorschlag WCAG 4,5:1), sonst Vorgabe.
+- Ursache: Hintergrund, Felder und Hervorhebung kamen aus den Ersatzfarben von `MenuLook`
+  (die nur ohne `Texture` gelten), die Schrift dagegen aus dem Skin.
+- Lösung (V2b, Branch t04-v2b): `infowin::palette` – mit `Texture` alles aus dem Skin
+  (Hintergrund = mittlere Farbe von Einzelbild 0, Hervorhebung = Einzelbild 1, Rahmen
+  `ColorBorder1`, Schrift `Font`/`FontDisabled`, Felder 12 % von der Schriftfarbe weg
+  abgesetzt); ohne `Texture` oder bei Kontrast Schrift/Hintergrund bzw. Schrift/Feld unter
+  4,5:1 alles aus der Vorgabe einschließlich Schrift. Schrift auf der Hervorhebung: `FontSelected`
+  oder `Font`, je nachdem, was mehr Kontrast hat. Rückfrage 201.
+- Tests: apps/jamplayer/src/infowin.rs `dark_skin_colors_together`,
+  `light_skin_colors_together`, `low_contrast_uses_default_everywhere` (Testskin dunkel wie
+  bisher, hell über `testskin::skin_menu`).
+- Status: behoben (2026-12-22, V2b); Sichtprüfung mit Pandemic durch das Spec-Team offen.
+
+## BUG-018: Testhilfen lassen in Fehlerpfaden Kindprozesse ungeerntet
+- Status: behoben (2026-12-22, V7)
+- Komponente(n): apps/jamplayer/tests/desktop.rs (`second_call`),
+  crates/jam-desktop/tests/tray_portal.rs (`Bus::start`)
+- Symptom: Im Container (PID-Limit 2048) sammelten sich Zombie-Prozesse; `make ci` brach mit
+  „Resource temporarily unavailable“ ab (rustc konnte keine Threads mehr starten). Hauptursache
+  ist der Startprozess des Containers, der verwaiste Prozesse nicht erntet (außerhalb des Repos).
+- Ursache (eigener Anteil): `second_call` beendete den hängenden jamplayer bei Zeitüberschreitung
+  mit `kill()`, aber ohne `wait()`; `Bus::start` ließ dbus-daemon bei leerer Adresse ohne
+  `wait()` und bei Lesefehlern ganz ohne Beenden zurück.
+- Lösung: `kill()` + `wait()` in `second_call`; dbus-daemon wird sofort in `Bus` gelegt, dessen
+  `Drop` beendet und erntet. Geprüft: alle übrigen `spawn()` in Tests liegen in `Kill`/`Bus`
+  (Drop mit `kill` + `wait`) oder warten über `status()`/`output()`/`wait_with_output()`;
+  `tools/wayland-test.sh` erntet weston per `wait` im `trap`; Xvfb und Sitzungsbus laufen unter
+  `xvfb-run`/`dbus-run-session`. Im Programm werden `xdg-open` (Thread mit `wait`), zenity/
+  kdialog (`status()`/`output()`) und Zwischenablage-Programme (`wait`) ebenfalls geerntet.
+- Tests: make ci / make test-desktop (keine neuen; Fehlerpfade).

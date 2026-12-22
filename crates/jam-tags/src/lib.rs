@@ -4,6 +4,7 @@
 //! `jam-audio` über symphonia; Ausbau siehe docs/PLAN.md.
 #![forbid(unsafe_code)]
 
+pub mod fileinfo;
 pub mod riff;
 
 pub use riff::{read_riff_info, BasicTags};

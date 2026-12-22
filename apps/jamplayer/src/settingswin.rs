@@ -1,0 +1,1142 @@
+//! Dialog „Einstellungen“ (V5, JamPlayer-Festlegung, Rückfrage 213): eigenes Fenster im Stil
+//! der Dateiinfo (Farben und Schrift der Skin-Gruppe `menu` mit Kontrastregel, sonst die
+//! Vorgabe), links die Seiten als Liste, rechts die Einstellungen der Seite, unten Meldung und
+//! „Schließen“.
+//!
+//! Seiten:
+//! - **Wiedergabe:** Ausgabegerät (wirkt beim nächsten Start), ReplayGain, Überblendung, Pause
+//!   zwischen Titeln, Lautstärkeschritt.
+//! - **Oberfläche:** Skin (sofort angewandt), Sprache, Schnellinfo, Immer im Vordergrund,
+//!   Schließen in den Infobereich.
+//! - **Tastenkürzel:** lokale Kürzel; Klick auf die Taste, dann die neue Taste drücken
+//!   (Escape bricht ab, Rücktaste entfernt die Taste); Konflikte stehen in der Fußleiste.
+//!   Globale Kürzel legt der Desktop fest; der Knopf fragt beim Portal erneut an.
+//! - **Über:** Version, Lizenz, Hinweis zur Cleanroom-Umsetzung.
+//!
+//! Auswahllisten werden mit den Pfeilknöpfen ‹ › (oder Klick in das Feld: nächster Wert)
+//! durchgeschaltet; jede Änderung gilt sofort ([`Change`]).
+
+use std::path::PathBuf;
+
+use jam_core::{PlaybackSettings, ReplayGainMode};
+use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
+use jam_render::{Pargb, Rect, Surface};
+use jam_skin_engine::menu::MenuLook;
+use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
+
+use crate::i18n::{tr, trf, Lang};
+use crate::infowin::{blit_fit, button, field_box, outline, palette, Palette};
+use crate::keys::{action_label, Bindings, Combo, Conflict, ACTIONS};
+
+/// Schlüssel des Fensters (weitere Fenster).
+pub const SETTINGS_KEY: u64 = 9;
+/// Größe des Fensters (passt auf 640 × 480).
+pub const SETTINGS_SIZE: (u32, u32) = (580, 450);
+/// Abstand zum Hauptfenster beim ersten Öffnen.
+pub const SETTINGS_OFFSET: (i32, i32) = (60, 30);
+
+/// Überblendungen zur Wahl (ms).
+pub const CROSSFADES: [u32; 6] = [0, 500, 1000, 2000, 3000, 5000];
+/// Pausen zwischen Titeln zur Wahl (ms).
+pub const GAPS: [u32; 5] = [0, 500, 1000, 2000, 3000];
+
+// Maße (Pixel)
+const HEAD_H: i32 = 40;
+const TOP: i32 = 50;
+const PAGE_X: i32 = 8;
+const PAGE_W: i32 = 140;
+const PAGE_H: i32 = 26;
+const BODY_X: i32 = 162;
+const CTRL_X: i32 = 350;
+const ROW_H: i32 = 30;
+const FIELD_H: i32 = 22;
+const ARROW_W: i32 = 22;
+const KEY_ROW: i32 = 20;
+const FOOT_H: i32 = 38;
+const FOOT_BTN: (i32, i32) = (96, 24);
+
+/// Seite des Dialogs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Playback,
+    Interface,
+    Shortcuts,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Page; 4] = [
+        Page::Playback,
+        Page::Interface,
+        Page::Shortcuts,
+        Page::About,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Page::Playback => tr("set.page.playback"),
+            Page::Interface => tr("set.page.interface"),
+            Page::Shortcuts => tr("set.page.shortcuts"),
+            Page::About => tr("set.page.about"),
+        }
+    }
+}
+
+/// Einstellbare Zeile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowId {
+    Device,
+    ReplayGain,
+    Crossfade,
+    Gap,
+    VolumeStep,
+    Skin,
+    Language,
+    QuickInfo,
+    OnTop,
+    CloseToTray,
+}
+
+/// Knöpfe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonId {
+    Close,
+    ResetKeys,
+    RebindGlobal,
+}
+
+/// Getroffene Stelle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Page(Page),
+    /// Auswahl: vorheriger bzw. nächster Wert
+    Prev(RowId),
+    Next(RowId),
+    Toggle(RowId),
+    /// Taste des Kürzels Nr. k (in [`ACTIONS`])
+    Key(usize),
+    Button(ButtonId),
+}
+
+/// Eine Änderung, die sofort gilt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    /// Ausgabegerät (`None` = Standard), ab dem nächsten Start
+    Device(Option<String>),
+    Playback(PlaybackSettings),
+    VolumeStep(u32),
+    Skin(PathBuf),
+    Language(Lang),
+    QuickInfo(bool),
+    OnTop(bool),
+    CloseToTray(bool),
+    Shortcuts(Bindings),
+    RebindGlobal,
+}
+
+/// Ergebnis einer Bedienung.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    None,
+    Redraw,
+    /// Fenster am Kopf verschieben
+    Drag,
+    Close,
+    Apply(Change),
+}
+
+/// Angezeigte Werte (vom Hauptfenster gefüllt, bei Änderungen nachgeführt).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Model {
+    /// Geräte: Kennung (`None` = Standardgerät) und Name
+    pub devices: Vec<(Option<String>, String)>,
+    pub device: Option<String>,
+    /// Übergänge und ReplayGain; `None` ohne Sitzung (ausgegraut)
+    pub playback: Option<PlaybackSettings>,
+    pub volume_step: u32,
+    pub skins: Vec<PathBuf>,
+    pub skin: Option<PathBuf>,
+    pub lang: Lang,
+    /// Schnellinfo an; `None`, wenn der Skin keine hat
+    pub quick_info: Option<bool>,
+    pub on_top: bool,
+    pub close_to_tray: bool,
+    pub bindings: Bindings,
+}
+
+impl Default for Model {
+    fn default() -> Self {
+        Self {
+            devices: Vec::new(),
+            device: None,
+            playback: None,
+            volume_step: jam_session::settings::DEFAULT_VOLUME_STEP,
+            skins: Vec::new(),
+            skin: None,
+            lang: Lang::De,
+            quick_info: None,
+            on_top: false,
+            close_to_tray: false,
+            bindings: Bindings::default(),
+        }
+    }
+}
+
+/// Art einer Zeile.
+#[derive(Debug, Clone, PartialEq)]
+enum Kind {
+    Choice { options: Vec<String>, index: usize },
+    Toggle(bool),
+}
+
+/// Zeile einer Seite.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    id: RowId,
+    label: &'static str,
+    kind: Kind,
+    enabled: bool,
+}
+
+fn ms_label(ms: u32, zero: &'static str) -> String {
+    if ms == 0 {
+        zero.to_owned()
+    } else if ms.is_multiple_of(1000) {
+        format!("{} s", ms / 1000)
+    } else {
+        format!("{ms} ms")
+    }
+}
+
+fn nearest(list: &[u32], v: u32) -> usize {
+    list.iter()
+        .enumerate()
+        .min_by_key(|(_, x)| x.abs_diff(v))
+        .map_or(0, |(k, _)| k)
+}
+
+fn skin_name(p: &std::path::Path) -> String {
+    p.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let c = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    c(a) == c(b)
+}
+
+impl Model {
+    /// Geräteliste mit dem gespeicherten Gerät (auch wenn es gerade fehlt).
+    fn device_options(&self) -> Vec<(Option<String>, String)> {
+        let mut v = vec![(None, tr("set.device.default").to_owned())];
+        v.extend(self.devices.iter().filter(|d| d.0.is_some()).cloned());
+        if let Some(d) = &self.device {
+            if !v.iter().any(|x| x.0.as_ref() == Some(d)) {
+                v.push((Some(d.clone()), trf("set.device.missing", &[("id", d)])));
+            }
+        }
+        v
+    }
+
+    fn rows(&self, page: Page) -> Vec<Row> {
+        let pb = self.playback.unwrap_or_default();
+        let live = self.playback.is_some();
+        match page {
+            Page::Playback => {
+                let devs = self.device_options();
+                let dev_index = devs.iter().position(|d| d.0 == self.device).unwrap_or(0);
+                vec![
+                    Row {
+                        id: RowId::Device,
+                        label: tr("set.device"),
+                        kind: Kind::Choice {
+                            options: devs.into_iter().map(|d| d.1).collect(),
+                            index: dev_index,
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::ReplayGain,
+                        label: tr("set.replaygain"),
+                        kind: Kind::Choice {
+                            options: vec![
+                                tr("set.rg.off").into(),
+                                tr("set.rg.track").into(),
+                                tr("set.rg.album").into(),
+                            ],
+                            index: match pb.replay_gain.mode {
+                                ReplayGainMode::Off => 0,
+                                ReplayGainMode::Track => 1,
+                                ReplayGainMode::Album => 2,
+                            },
+                        },
+                        enabled: live,
+                    },
+                    Row {
+                        id: RowId::Crossfade,
+                        label: tr("set.crossfade"),
+                        kind: Kind::Choice {
+                            options: CROSSFADES
+                                .iter()
+                                .map(|&m| ms_label(m, tr("set.crossfade.off")))
+                                .collect(),
+                            index: nearest(&CROSSFADES, pb.crossfade_ms),
+                        },
+                        enabled: live,
+                    },
+                    Row {
+                        id: RowId::Gap,
+                        label: tr("set.gap"),
+                        kind: Kind::Choice {
+                            options: GAPS
+                                .iter()
+                                .map(|&m| ms_label(m, tr("set.gap.none")))
+                                .collect(),
+                            index: nearest(&GAPS, pb.gap_ms),
+                        },
+                        enabled: live,
+                    },
+                    Row {
+                        id: RowId::VolumeStep,
+                        label: tr("set.volume_step"),
+                        kind: Kind::Choice {
+                            options: jam_session::settings::VOLUME_STEPS
+                                .iter()
+                                .map(|s| format!("{s} %"))
+                                .collect(),
+                            index: nearest(&jam_session::settings::VOLUME_STEPS, self.volume_step),
+                        },
+                        enabled: true,
+                    },
+                ]
+            }
+            Page::Interface => {
+                let (skins, skin_index) = if self.skins.is_empty() {
+                    (vec![tr("set.skin.none").to_owned()], 0)
+                } else {
+                    let names = self.skins.iter().map(|p| skin_name(p)).collect();
+                    let k = self
+                        .skin
+                        .as_deref()
+                        .and_then(|s| self.skins.iter().position(|p| same_file(p, s)))
+                        .unwrap_or(0);
+                    (names, k)
+                };
+                vec![
+                    Row {
+                        id: RowId::Skin,
+                        label: tr("set.skin"),
+                        kind: Kind::Choice {
+                            options: skins,
+                            index: skin_index,
+                        },
+                        enabled: self.skins.len() > 1,
+                    },
+                    Row {
+                        id: RowId::Language,
+                        label: tr("set.language"),
+                        kind: Kind::Choice {
+                            options: Lang::ALL.iter().map(|l| l.native_name().into()).collect(),
+                            index: Lang::ALL.iter().position(|&l| l == self.lang).unwrap_or(0),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::QuickInfo,
+                        label: tr("set.quick_info"),
+                        kind: Kind::Toggle(self.quick_info.unwrap_or(false)),
+                        enabled: self.quick_info.is_some(),
+                    },
+                    Row {
+                        id: RowId::OnTop,
+                        label: tr("set.on_top"),
+                        kind: Kind::Toggle(self.on_top),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::CloseToTray,
+                        label: tr("set.close_to_tray"),
+                        kind: Kind::Toggle(self.close_to_tray),
+                        enabled: true,
+                    },
+                ]
+            }
+            Page::Shortcuts | Page::About => Vec::new(),
+        }
+    }
+
+    /// Wert von `id` um `step` weiterschalten (ringsum); `None`, wenn nichts zu ändern ist.
+    fn step(&mut self, id: RowId, step: i32) -> Option<Change> {
+        let cycle = |len: usize, k: usize| -> usize {
+            (k as i64 + i64::from(step)).rem_euclid(len.max(1) as i64) as usize
+        };
+        let mut pb = self.playback;
+        let change = match id {
+            RowId::Device => {
+                let devs = self.device_options();
+                let k = devs.iter().position(|d| d.0 == self.device).unwrap_or(0);
+                let d = devs[cycle(devs.len(), k)].0.clone();
+                self.device = d.clone();
+                Change::Device(d)
+            }
+            RowId::ReplayGain => {
+                let p = pb.as_mut()?;
+                let modes = [
+                    ReplayGainMode::Off,
+                    ReplayGainMode::Track,
+                    ReplayGainMode::Album,
+                ];
+                let k = modes
+                    .iter()
+                    .position(|m| *m == p.replay_gain.mode)
+                    .unwrap_or(0);
+                p.replay_gain.mode = modes[cycle(3, k)];
+                Change::Playback(*p)
+            }
+            RowId::Crossfade => {
+                let p = pb.as_mut()?;
+                p.crossfade_ms =
+                    CROSSFADES[cycle(CROSSFADES.len(), nearest(&CROSSFADES, p.crossfade_ms))];
+                Change::Playback(*p)
+            }
+            RowId::Gap => {
+                let p = pb.as_mut()?;
+                p.gap_ms = GAPS[cycle(GAPS.len(), nearest(&GAPS, p.gap_ms))];
+                Change::Playback(*p)
+            }
+            RowId::VolumeStep => {
+                let steps = jam_session::settings::VOLUME_STEPS;
+                self.volume_step = steps[cycle(steps.len(), nearest(&steps, self.volume_step))];
+                Change::VolumeStep(self.volume_step)
+            }
+            RowId::Skin => {
+                if self.skins.len() < 2 {
+                    return None;
+                }
+                let k = self
+                    .skin
+                    .as_deref()
+                    .and_then(|s| self.skins.iter().position(|p| same_file(p, s)))
+                    .unwrap_or(0);
+                let p = self.skins[cycle(self.skins.len(), k)].clone();
+                self.skin = Some(p.clone());
+                Change::Skin(p)
+            }
+            RowId::Language => {
+                let k = Lang::ALL.iter().position(|&l| l == self.lang).unwrap_or(0);
+                self.lang = Lang::ALL[cycle(Lang::ALL.len(), k)];
+                Change::Language(self.lang)
+            }
+            RowId::QuickInfo => {
+                let on = !self.quick_info?;
+                self.quick_info = Some(on);
+                Change::QuickInfo(on)
+            }
+            RowId::OnTop => {
+                self.on_top = !self.on_top;
+                Change::OnTop(self.on_top)
+            }
+            RowId::CloseToTray => {
+                self.close_to_tray = !self.close_to_tray;
+                Change::CloseToTray(self.close_to_tray)
+            }
+        };
+        self.playback = pb;
+        Some(change)
+    }
+}
+
+/// Geöffneter Dialog.
+pub struct SettingsPane {
+    pub look: MenuLook,
+    pub palette: Palette,
+    pub model: Model,
+    pub page: Page,
+    /// Kürzel, das gerade auf eine Taste wartet (Nr. in [`ACTIONS`])
+    pub capture: Option<usize>,
+    /// Meldung in der Fußleiste (Text, Fehler)
+    pub message: Option<(String, bool)>,
+    /// Lage (Bildschirm), soweit bekannt
+    pub pos: Option<(i32, i32)>,
+    pub generation: u64,
+}
+
+impl SettingsPane {
+    pub fn open(look: MenuLook, model: Model) -> SettingsPane {
+        let (palette, look) = palette(&look);
+        SettingsPane {
+            look,
+            palette,
+            model,
+            page: Page::Playback,
+            capture: None,
+            message: None,
+            pos: None,
+            generation: 0,
+        }
+    }
+
+    /// Neues Aussehen (Skinwechsel).
+    pub fn set_look(&mut self, look: MenuLook) {
+        let (p, l) = palette(&look);
+        self.palette = p;
+        self.look = l;
+        self.generation += 1;
+    }
+
+    fn style(&self, bold: bool) -> TextStyle {
+        let mut s = self.look.font.clone();
+        s.bold = bold;
+        s.halign = HAlign::Left;
+        s.valign = VAlign::Center;
+        s
+    }
+
+    fn draw_text(&self, s: &mut Surface, st: &TextStyle, txt: &str, rect: Rect) {
+        if txt.is_empty() || rect.w <= 0 {
+            return;
+        }
+        let clip = rect.intersect(&s.bounds());
+        if let Some(l) = text::layout_text_in(&self.look.fonts, st, txt, rect, clip, s.bounds()) {
+            text::draw_mask(s, &l.mask, l.color, &clip);
+        }
+    }
+
+    fn page_rect(k: usize) -> Rect {
+        Rect::new(PAGE_X, TOP + k as i32 * (PAGE_H + 4), PAGE_W, PAGE_H)
+    }
+
+    fn row_y(k: usize) -> i32 {
+        TOP + k as i32 * ROW_H
+    }
+
+    fn ctrl_rect(k: usize, size: (u32, u32)) -> Rect {
+        Rect::new(CTRL_X, Self::row_y(k), size.0 as i32 - CTRL_X - 12, FIELD_H)
+    }
+
+    fn key_rect(k: usize, size: (u32, u32)) -> Rect {
+        Rect::new(
+            CTRL_X,
+            TOP + k as i32 * KEY_ROW,
+            size.0 as i32 - CTRL_X - 12,
+            KEY_ROW - 2,
+        )
+    }
+
+    fn shortcut_buttons(size: (u32, u32)) -> [(ButtonId, Rect); 2] {
+        let y = TOP + ACTIONS.len() as i32 * KEY_ROW + 4;
+        let w = size.0 as i32;
+        [
+            (
+                ButtonId::ResetKeys,
+                Rect::new(CTRL_X, y, w - CTRL_X - 12, FIELD_H),
+            ),
+            (
+                ButtonId::RebindGlobal,
+                Rect::new(BODY_X, y + 74, w - BODY_X - 12, FIELD_H),
+            ),
+        ]
+    }
+
+    fn close_rect(size: (u32, u32)) -> Rect {
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        Rect::new(
+            w - FOOT_BTN.0 - 12,
+            h - FOOT_H + (FOOT_H - FOOT_BTN.1) / 2,
+            FOOT_BTN.0,
+            FOOT_BTN.1,
+        )
+    }
+
+    /// Was liegt bei (`x`, `y`)?
+    pub fn hit(&self, x: i32, y: i32, size: (u32, u32)) -> Option<Target> {
+        if Self::close_rect(size).contains(x, y) {
+            return Some(Target::Button(ButtonId::Close));
+        }
+        for (k, p) in Page::ALL.iter().enumerate() {
+            if Self::page_rect(k).contains(x, y) {
+                return Some(Target::Page(*p));
+            }
+        }
+        match self.page {
+            Page::Shortcuts => {
+                for k in 0..ACTIONS.len() {
+                    if Self::key_rect(k, size).contains(x, y) {
+                        return Some(Target::Key(k));
+                    }
+                }
+                Self::shortcut_buttons(size)
+                    .into_iter()
+                    .find(|(_, r)| r.contains(x, y))
+                    .map(|(b, _)| Target::Button(b))
+            }
+            page => {
+                for (k, row) in self.model.rows(page).iter().enumerate() {
+                    let r = Self::ctrl_rect(k, size);
+                    if !r.contains(x, y) || !row.enabled {
+                        continue;
+                    }
+                    return Some(match row.kind {
+                        Kind::Toggle(_) => Target::Toggle(row.id),
+                        Kind::Choice { .. } if x < r.x + ARROW_W => Target::Prev(row.id),
+                        Kind::Choice { .. } => Target::Next(row.id),
+                    });
+                }
+                None
+            }
+        }
+    }
+
+    /// Auswirkung eines Ziels.
+    pub fn activate(&mut self, t: Target) -> Action {
+        self.generation += 1;
+        if !matches!(t, Target::Key(_)) {
+            self.capture = None;
+        }
+        match t {
+            Target::Page(p) => {
+                self.page = p;
+                self.message = None;
+                Action::Redraw
+            }
+            Target::Prev(id) => self.apply_step(id, -1),
+            Target::Next(id) | Target::Toggle(id) => self.apply_step(id, 1),
+            Target::Key(k) => {
+                self.capture = if self.capture == Some(k) {
+                    None
+                } else {
+                    Some(k)
+                };
+                self.message = self
+                    .capture
+                    .map(|_| (tr("set.keys.press").to_owned(), false));
+                Action::Redraw
+            }
+            Target::Button(ButtonId::Close) => Action::Close,
+            Target::Button(ButtonId::ResetKeys) => {
+                self.model.bindings.reset();
+                self.message = Some((tr("set.keys.reset_done").to_owned(), false));
+                Action::Apply(Change::Shortcuts(self.model.bindings.clone()))
+            }
+            Target::Button(ButtonId::RebindGlobal) => {
+                self.message = Some((tr("set.global.requested").to_owned(), false));
+                Action::Apply(Change::RebindGlobal)
+            }
+        }
+    }
+
+    fn apply_step(&mut self, id: RowId, step: i32) -> Action {
+        self.message = None;
+        match self.model.step(id, step) {
+            Some(c) => {
+                if matches!(c, Change::Device(_)) {
+                    self.message = Some((tr("set.device.next_start").to_owned(), false));
+                }
+                Action::Apply(c)
+            }
+            None => Action::None,
+        }
+    }
+
+    /// Mausereignis (Koordinaten im Fenster).
+    pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        match ev {
+            PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
+                Some(t) => self.activate(t),
+                None if y < HEAD_H => Action::Drag,
+                None => Action::None,
+            },
+            PointerEvent::Wheel(x, y, d) => match self.hit(x, y, size) {
+                Some(Target::Prev(id) | Target::Next(id)) => {
+                    self.apply_step(id, if d > 0.0 { -1 } else { 1 })
+                }
+                _ => Action::None,
+            },
+            _ => Action::None,
+        }
+    }
+
+    /// Taste im Dialog.
+    pub fn key(&mut self, k: Option<Key>, m: KeyModifiers) -> Action {
+        let Some(k) = k else {
+            return Action::None;
+        };
+        self.generation += 1;
+        if let Some(idx) = self.capture {
+            let id = ACTIONS[idx].0;
+            match k {
+                Key::Escape => {
+                    self.capture = None;
+                    self.message = None;
+                    return Action::Redraw;
+                }
+                Key::Backspace => {
+                    self.capture = None;
+                    let _ = self.model.bindings.set(id, None);
+                    self.message = Some((
+                        trf("set.keys.cleared", &[("action", action_label(id))]),
+                        false,
+                    ));
+                    return Action::Apply(Change::Shortcuts(self.model.bindings.clone()));
+                }
+                _ => {}
+            }
+            let c = Combo::from_key(k, m);
+            return match self.model.bindings.set(id, Some(c)) {
+                Ok(()) => {
+                    self.capture = None;
+                    self.message = Some((
+                        trf(
+                            "set.keys.assigned",
+                            &[("key", &c.label()), ("action", action_label(id))],
+                        ),
+                        false,
+                    ));
+                    Action::Apply(Change::Shortcuts(self.model.bindings.clone()))
+                }
+                Err(e) => {
+                    let msg = match e {
+                        Conflict::Action(other) => trf(
+                            "set.keys.conflict",
+                            &[("key", &c.label()), ("action", action_label(other))],
+                        ),
+                        Conflict::Reserved => trf("set.keys.reserved", &[("key", &c.label())]),
+                    };
+                    self.message = Some((msg, true));
+                    Action::Redraw
+                }
+            };
+        }
+        match k {
+            Key::Escape => Action::Close,
+            Key::Up | Key::Down => {
+                let k0 = Page::ALL.iter().position(|p| *p == self.page).unwrap_or(0);
+                let n = Page::ALL.len();
+                let k1 = if k == Key::Up {
+                    (k0 + n - 1) % n
+                } else {
+                    (k0 + 1) % n
+                };
+                self.activate(Target::Page(Page::ALL[k1]))
+            }
+            _ => Action::None,
+        }
+    }
+
+    /// Bild des Dialogs.
+    pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
+        let mut s = Surface::new(size.0, size.1)?;
+        let c = &self.palette;
+        let all = s.bounds();
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        s.fill_rect(all, Pargb::from_argb(c.bg), &all);
+        outline(&mut s, all, c.border);
+        s.fill_rect(
+            Rect::new(1, 1, w - 2, HEAD_H - 1),
+            Pargb::from_argb(c.head),
+            &all,
+        );
+        if let Some(img) = jam_render::icon::images()
+            .into_iter()
+            .find(|i| i.size == 32)
+        {
+            if let Some(icon) = Surface::from_rgba(img.size, img.size, &img.rgba) {
+                blit_fit(&mut s, &icon, Rect::new(6, 4, 32, 32));
+            }
+        }
+        self.draw_text(
+            &mut s,
+            &self.style(true),
+            tr("set.title"),
+            Rect::new(46, 0, w - 60, HEAD_H),
+        );
+        // Seitenliste
+        for (k, p) in Page::ALL.iter().enumerate() {
+            let r = Self::page_rect(k);
+            let on = *p == self.page;
+            s.fill_rect(
+                r,
+                Pargb::from_argb(if on { c.select } else { c.field }),
+                &all,
+            );
+            outline(&mut s, r, c.border);
+            let mut st = self.style(on);
+            if on {
+                st.color = c.select_fg;
+            }
+            self.draw_text(
+                &mut s,
+                &st,
+                p.label(),
+                Rect::new(r.x + 8, r.y, r.w - 12, r.h),
+            );
+        }
+        s.fill_rect(
+            Rect::new(BODY_X - 8, TOP, 1, h - FOOT_H - TOP - 8),
+            Pargb::from_argb(c.line),
+            &all,
+        );
+        match self.page {
+            Page::Shortcuts => self.render_shortcuts(&mut s, size),
+            Page::About => self.render_about(&mut s, size),
+            page => self.render_rows(&mut s, page, size),
+        }
+        // Fußleiste
+        let foot_y = h - FOOT_H;
+        s.fill_rect(
+            Rect::new(8, foot_y, w - 16, 1),
+            Pargb::from_argb(c.line),
+            &all,
+        );
+        if let Some((m, err)) = &self.message {
+            let mut st = self.style(false);
+            if *err {
+                st.color = c.error;
+            }
+            self.draw_text(
+                &mut s,
+                &st,
+                m,
+                Rect::new(12, foot_y, w - FOOT_BTN.0 - 36, FOOT_H),
+            );
+        }
+        let r = Self::close_rect(size);
+        button(&mut s, r, c.field, c.border);
+        let mut st = self.style(false);
+        st.halign = HAlign::Center;
+        self.draw_text(&mut s, &st, tr("set.close"), r);
+        Some(s)
+    }
+
+    fn render_rows(&self, s: &mut Surface, page: Page, size: (u32, u32)) {
+        let c = &self.palette;
+        let all = s.bounds();
+        for (k, row) in self.model.rows(page).iter().enumerate() {
+            let y = Self::row_y(k);
+            let mut st = self.style(false);
+            if !row.enabled {
+                st.color = c.dim;
+            }
+            self.draw_text(
+                s,
+                &st,
+                row.label,
+                Rect::new(BODY_X, y, CTRL_X - BODY_X - 8, FIELD_H),
+            );
+            let r = Self::ctrl_rect(k, size);
+            match &row.kind {
+                Kind::Choice { options, index } => {
+                    field_box(s, r, c.field, c.border);
+                    for (x, glyph) in [(r.x, "‹"), (r.right() - ARROW_W, "›")] {
+                        let b = Rect::new(x, r.y, ARROW_W, r.h);
+                        button(s, b, c.head, c.border);
+                        let mut g = st.clone();
+                        g.halign = HAlign::Center;
+                        g.bold = true;
+                        self.draw_text(s, &g, glyph, b);
+                    }
+                    let mut v = st.clone();
+                    v.halign = HAlign::Center;
+                    let text = options.get(*index).map_or("", String::as_str);
+                    self.draw_text(
+                        s,
+                        &v,
+                        text,
+                        Rect::new(r.x + ARROW_W + 4, r.y, r.w - 2 * ARROW_W - 8, r.h),
+                    );
+                }
+                Kind::Toggle(on) => {
+                    let b = Rect::new(r.x, r.y + (r.h - 14) / 2, 14, 14);
+                    field_box(s, b, c.field, c.border);
+                    if *on {
+                        s.fill_rect(
+                            Rect::new(b.x + 3, b.y + 3, 8, 8),
+                            Pargb::from_argb(if row.enabled { c.fg } else { c.dim }),
+                            &all,
+                        );
+                    }
+                    let label = if *on { tr("set.on") } else { tr("set.off") };
+                    self.draw_text(s, &st, label, Rect::new(b.right() + 8, r.y, r.w - 24, r.h));
+                }
+            }
+        }
+        // Hinweise unter den Zeilen
+        let note = match page {
+            Page::Playback if self.model.playback.is_none() => tr("set.playback.no_session"),
+            Page::Playback => tr("set.device.next_start"),
+            _ => "",
+        };
+        if !note.is_empty() {
+            let mut st = self.style(false);
+            st.color = c.dim;
+            let y = Self::row_y(self.model.rows(page).len()) + 6;
+            self.draw_text(
+                s,
+                &st,
+                note,
+                Rect::new(BODY_X, y, size.0 as i32 - BODY_X - 12, FIELD_H),
+            );
+        }
+    }
+
+    fn render_shortcuts(&self, s: &mut Surface, size: (u32, u32)) {
+        let c = &self.palette;
+        let w = size.0 as i32;
+        for (k, (id, _, _)) in ACTIONS.iter().enumerate() {
+            let r = Self::key_rect(k, size);
+            let st = self.style(false);
+            self.draw_text(
+                s,
+                &st,
+                action_label(id),
+                Rect::new(BODY_X, r.y, CTRL_X - BODY_X - 8, r.h),
+            );
+            let on = self.capture == Some(k);
+            let fill = if on { c.select } else { c.field };
+            field_box(s, r, fill, c.border);
+            let mut v = st.clone();
+            v.halign = HAlign::Center;
+            if on {
+                v.color = c.select_fg;
+            }
+            let label = if on {
+                tr("set.keys.waiting").to_owned()
+            } else {
+                let l = self.model.bindings.label(id);
+                if l.is_empty() {
+                    tr("set.keys.none").to_owned()
+                } else {
+                    l
+                }
+            };
+            if !on && self.model.bindings.combo(id).is_none() {
+                v.color = c.dim;
+            }
+            self.draw_text(s, &v, &label, r);
+        }
+        let [(_, reset), (_, global)] = Self::shortcut_buttons(size);
+        for (r, t) in [
+            (reset, tr("set.keys.reset")),
+            (global, tr("set.global.rebind")),
+        ] {
+            button(s, r, c.field, c.border);
+            let mut st = self.style(false);
+            st.halign = HAlign::Center;
+            self.draw_text(s, &st, t, r);
+        }
+        let mut st = self.style(true);
+        let y = reset.bottom() + 8;
+        self.draw_text(
+            s,
+            &st,
+            tr("set.global.title"),
+            Rect::new(BODY_X, y, w - BODY_X - 12, 18),
+        );
+        st.bold = false;
+        st.color = c.dim;
+        for (k, line) in tr("set.global.hint").lines().enumerate() {
+            self.draw_text(
+                s,
+                &st,
+                line,
+                Rect::new(BODY_X, y + 20 + 16 * k as i32, w - BODY_X - 12, 16),
+            );
+        }
+    }
+
+    fn render_about(&self, s: &mut Surface, size: (u32, u32)) {
+        let w = size.0 as i32;
+        let mut y = TOP;
+        let mut st = self.style(true);
+        self.draw_text(
+            s,
+            &st,
+            &format!("JamPlayer {}", env!("CARGO_PKG_VERSION")),
+            Rect::new(BODY_X, y, w - BODY_X - 12, 20),
+        );
+        y += 26;
+        st.bold = false;
+        for line in about_lines() {
+            if line.is_empty() {
+                y += 8;
+                continue;
+            }
+            self.draw_text(s, &st, &line, Rect::new(BODY_X, y, w - BODY_X - 12, 17));
+            y += 17;
+        }
+    }
+}
+
+/// Zeilen der Seite „Über“ (ohne Versionszeile).
+pub fn about_lines() -> Vec<String> {
+    let mut v: Vec<String> = tr("about.description").lines().map(str::to_owned).collect();
+    v.push(String::new());
+    v.push(tr("about.license").to_owned());
+    v.push(String::new());
+    v.extend(tr("about.cleanroom").lines().map(str::to_owned));
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n;
+
+    fn pane() -> SettingsPane {
+        let model = Model {
+            devices: vec![(Some("hw:1".into()), "Karte 1".into())],
+            playback: Some(PlaybackSettings::default()),
+            skins: vec![PathBuf::from("/s/a.acs5"), PathBuf::from("/s/b.acs5")],
+            skin: Some(PathBuf::from("/s/a.acs5")),
+            quick_info: Some(true),
+            ..Model::default()
+        };
+        SettingsPane::open(MenuLook::fallback(Default::default()), model)
+    }
+
+    fn click(p: &mut SettingsPane, r: Rect) -> Action {
+        p.pointer(
+            PointerEvent::Pressed(r.x + r.w / 2, r.y + r.h / 2, PointerButton::Left),
+            SETTINGS_SIZE,
+        )
+    }
+
+    #[test]
+    fn pages_and_choices() {
+        let mut p = pane();
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        // Gerät: Standard → hw:1 → Standard
+        let r = SettingsPane::ctrl_rect(0, SETTINGS_SIZE);
+        let next = Rect::new(r.right() - 10, r.y, 5, r.h);
+        assert_eq!(
+            click(&mut p, next),
+            Action::Apply(Change::Device(Some("hw:1".into())))
+        );
+        assert_eq!(click(&mut p, next), Action::Apply(Change::Device(None)));
+        // ReplayGain: Aus → Album (rückwärts)
+        let r = SettingsPane::ctrl_rect(1, SETTINGS_SIZE);
+        match click(&mut p, Rect::new(r.x, r.y, 5, r.h)) {
+            Action::Apply(Change::Playback(pb)) => {
+                assert_eq!(pb.replay_gain.mode, ReplayGainMode::Album)
+            }
+            a => panic!("{a:?}"),
+        }
+        // Lautstärkeschritt 2 → 5
+        let r = SettingsPane::ctrl_rect(4, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::VolumeStep(5))
+        );
+        // Seite Oberfläche: Skin b, Sprache Englisch, Schnellinfo aus
+        assert_eq!(click(&mut p, SettingsPane::page_rect(1)), Action::Redraw);
+        assert_eq!(p.page, Page::Interface);
+        let r = SettingsPane::ctrl_rect(0, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::Skin(PathBuf::from("/s/b.acs5")))
+        );
+        let r = SettingsPane::ctrl_rect(1, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::Language(Lang::En))
+        );
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(2, SETTINGS_SIZE)),
+            Action::Apply(Change::QuickInfo(false))
+        );
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE)),
+            Action::Apply(Change::OnTop(true))
+        );
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        // Schließen
+        assert_eq!(
+            click(&mut p, SettingsPane::close_rect(SETTINGS_SIZE)),
+            Action::Close
+        );
+        assert_eq!(
+            p.key(Some(Key::Escape), KeyModifiers::default()),
+            Action::Close
+        );
+    }
+
+    #[test]
+    fn without_session_playback_is_disabled() {
+        let mut p = pane();
+        p.model.playback = None;
+        let r = SettingsPane::ctrl_rect(1, SETTINGS_SIZE);
+        assert_eq!(click(&mut p, r), Action::None);
+        assert!(p.render(SETTINGS_SIZE).is_some());
+    }
+
+    /// Kürzel belegen: Taste drücken; Konflikt wird gemeldet und ändert nichts; Rücktaste
+    /// entfernt die Taste; Escape bricht ab.
+    #[test]
+    fn shortcut_capture_and_conflicts() {
+        let mut p = pane();
+        click(&mut p, SettingsPane::page_rect(2));
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        let settings = ACTIONS.iter().position(|a| a.0 == "settings").unwrap();
+        assert_eq!(
+            click(&mut p, SettingsPane::key_rect(settings, SETTINGS_SIZE)),
+            Action::Redraw
+        );
+        assert_eq!(p.capture, Some(settings));
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        let ctrl = KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        };
+        // Strg+F gehört der Schnellsuche
+        assert_eq!(p.key(Some(Key::Char('f')), ctrl), Action::Redraw);
+        let (msg, err) = p.message.clone().unwrap();
+        assert!(err && msg.contains(action_label("quick_search")), "{msg}");
+        assert_eq!(p.capture, Some(settings));
+        // Entf ist fest
+        assert_eq!(
+            p.key(Some(Key::Delete), KeyModifiers::default()),
+            Action::Redraw
+        );
+        assert!(p.message.as_ref().unwrap().1);
+        // Strg+E ist frei
+        match p.key(Some(Key::Char('e')), ctrl) {
+            Action::Apply(Change::Shortcuts(b)) => {
+                assert_eq!(b.action(Key::Char('e'), ctrl), Some("settings"))
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(p.capture, None);
+        // Rücktaste entfernt
+        click(&mut p, SettingsPane::key_rect(settings, SETTINGS_SIZE));
+        match p.key(Some(Key::Backspace), KeyModifiers::default()) {
+            Action::Apply(Change::Shortcuts(b)) => assert_eq!(b.combo("settings"), None),
+            a => panic!("{a:?}"),
+        }
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        // Escape bricht nur die Aufnahme ab
+        click(&mut p, SettingsPane::key_rect(0, SETTINGS_SIZE));
+        assert_eq!(
+            p.key(Some(Key::Escape), KeyModifiers::default()),
+            Action::Redraw
+        );
+        assert_eq!(p.capture, None);
+        // Vorgaben und globale Kürzel
+        let [(_, reset), (_, global)] = SettingsPane::shortcut_buttons(SETTINGS_SIZE);
+        match click(&mut p, reset) {
+            Action::Apply(Change::Shortcuts(b)) => assert_eq!(b, Bindings::default()),
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(click(&mut p, global), Action::Apply(Change::RebindGlobal));
+        click(&mut p, SettingsPane::page_rect(3));
+        assert!(p.render(SETTINGS_SIZE).is_some());
+    }
+
+    #[test]
+    fn about_mentions_license_and_cleanroom() {
+        let text = about_lines().join("\n");
+        assert!(text.contains("GPL-3.0-or-later"));
+        assert!(text.to_lowercase().contains("cleanroom"));
+        assert_eq!(i18n::lang(), Lang::De);
+    }
+}

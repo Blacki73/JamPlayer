@@ -191,6 +191,10 @@ pub struct SessionState {
     /// Lage und Größe der Fenster, Andockzustand (U6); fehlt in älteren Dateien.
     #[serde(skip_serializing_if = "WindowLayout::is_empty")]
     pub windows: WindowLayout,
+    /// Schließen versteckt die Fenster im Infobereich statt zu beenden (V1); Vorgabe aus,
+    /// fehlt in älteren Dateien.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub close_to_tray: bool,
 }
 
 /// Lage (Inhalt oben links, Bildschirm) und Größe eines Fensters.
@@ -216,6 +220,24 @@ pub struct WindowLayout {
     pub playlist: Option<WindowGeom>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equalizer: Option<WindowGeom>,
+    /// Lage der Infobox (V3; Größe = Formular).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub infobox: Option<WindowGeom>,
+    /// Infobox offen (V3).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub infobox_open: bool,
+    /// Schnellinfo abgeschaltet (V3; Vorgabe an).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quick_info_off: bool,
+    /// Tray-Steuerung angeheftet bzw. im Vordergrund (V3).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tray_pinned: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tray_on_top: bool,
+    /// Darstellung der eingebauten Visualisierung (`VisualDisplay`, V4): `spectrum` oder
+    /// `scope`; fehlt = aus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visualization: Option<String>,
 }
 
 impl WindowLayout {
@@ -243,6 +265,7 @@ impl Default for SessionState {
             skin: None,
             equalizer_window: false,
             windows: WindowLayout::default(),
+            close_to_tray: false,
         }
     }
 }
@@ -391,6 +414,7 @@ impl Session {
             skin: None,
             equalizer_window: false,
             windows: WindowLayout::default(),
+            close_to_tray: false,
         }
     }
 

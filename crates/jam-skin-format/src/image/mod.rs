@@ -178,7 +178,7 @@ pub struct Pixels {
 impl Pixels {
     /// Pixelformat aus den Alphawerten bestimmen: 2, wenn alle Alpha 255, sonst 3.
     pub fn detect_format(data: &[u8]) -> u32 {
-        if data.chunks_exact(4).all(|p| p[3] == 255) {
+        if data.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
             2
         } else {
             3
@@ -378,7 +378,7 @@ impl LegacyHeader {
     /// m durch 3 und nicht durch 4 teilbar ist, sonst 4 ([UNBESTÄTIGT als allgemeine Regel]).
     pub fn frames_per_state(&self, frame_count: u32) -> u32 {
         let m = self.state_image_count(frame_count);
-        if m > 3 && m % 3 == 0 && m % 4 != 0 {
+        if m > 3 && m.is_multiple_of(3) && !m.is_multiple_of(4) {
             3
         } else {
             4
