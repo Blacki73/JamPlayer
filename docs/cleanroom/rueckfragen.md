@@ -1034,3 +1034,18 @@ stimmt; der Rest ist der Versatz des Referenzbilds am linken Rand (Aufnahme, kei
 | 184 | 2026-12-22 | §3 Einrasten, gemeinsames Verschieben | **Einrasten:** beim Verschieben laufend (nicht erst beim Loslassen); Abstand der sichtbaren Ränder ≤ 8 (Belege 7 ja, 9 nein); nur Kante an Kante (links an rechts, oben an unten), wenn sich die Fenster quer dazu überdecken oder bis 8 px nahekommen; je Achse der kleinste Abstand. Gleiche Kanten werden nicht aneinander ausgerichtet. Bildschirmränder (Monitor des Fensters) mit derselben Schwelle. **Gemeinsames Verschieben:** Beim Druck auf das Hauptfenster gehören alle Fenster dazu, die bündig an ihm liegen, auch über andere (Playlist unten, Equalizer an der Playlist); sie gehen um denselben Betrag mit. Andere Fenster bewegen sich allein. Der Equalizer erscheint weiter unter dem Hauptfenster (U5), nicht rechts daneben (§3 „x = Haupt-x + 349, y = Haupt-y + 10“, Ursprung [UNBESTÄTIGT]). Passt das, und soll der Equalizer rechts erscheinen? | So umgesetzt (`jam_render::dock`, Fensterschicht). |
 | 185 | 2026-12-22 | Offene Punkte „Wayland“ | **Wayland:** Fensterlagen sind weder abfragbar noch setzbar. Dort nur Größe ändern (`drag_resize_window`) und Verschieben über die Fensterverwaltung (`drag_window`); **kein Ablösen durch Ziehen**, kein Einrasten, kein gemeinsames Verschieben. „Playlist abdocken/andocken“ im Hauptmenü geht auch dort; die Lage des neuen Fensters bestimmt die Fensterverwaltung. Gespeichert werden Größen und Andockzustand; Lagen sind dort unbekannt (0, 0) und werden beim Start nicht angewandt. Einverstanden? | So umgesetzt. |
 | 186 | 2026-12-22 | Auftrag U6 „Speichern“ | **Speichern:** In der Sitzung (`windows`): Lage (Inhalt oben links) und Größe des Hauptfensters, ob die Playlist abgelöst ist, Lage und Größe des abgelösten Fensters, Lage des Equalizers (Größe fest). Beim Start: Hauptfenster an der Lage (`with_position`) in der Größe (auf die Grenzen des Formulars begrenzt), Playlist ggf. abgelöst an ihrer Lage. Nicht gespeichert: welcher Bildschirm, ob die Lage noch auf einem Bildschirm liegt (keine Prüfung). Passt das? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 181–186 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 181 | Einverstanden. |
+| 182 | Einverstanden. |
+| 183 | Einverstanden. |
+| 184 | Einverstanden; Equalizer öffnet weiter unter dem Hauptfenster (Erstlage ist nicht beobachtet, +349/+10 war eine eingerastete Lage nach Umordnen). |
+| 185 | Einverstanden. |
+| 186 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (d5bfe7a): make ci grün (600 Tests). Sichtprüfung unter Xvfb
+(ohne Fenstermanager) mit Pandemic: Ziehen an der Fußleiste löst die Playlist als eigenes Fenster
+„Playlist – JamPlayer – Pandemic“ (369×442) ab; Darstellung korrekt.
