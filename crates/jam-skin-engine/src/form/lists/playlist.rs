@@ -126,12 +126,9 @@ fn group_name(t: &TrackData) -> String {
         .to_owned()
 }
 
-/// Name der Gruppe der Radio-Einträge (Y2, JamPlayer-Festlegung).
-pub const RADIO_GROUP: &str = "Radio";
-
 /// Gruppen aus aufeinanderfolgenden Einträgen mit gleichem `GroupFormatLine`-Wert
 /// [UNBESTÄTIGT, Rückfrage 132]: (Name, Einträge). Radio-Einträge (Y2) bilden statt eines
-/// Ordners die Gruppe [`RADIO_GROUP`].
+/// Ordners die Gruppe [`crate::playback::RADIO_GROUP`] (übersetzt: `PlaylistData::radio_group`).
 pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     let mut last_key: Option<String> = None;
@@ -143,7 +140,7 @@ pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
         };
         if last_key.as_ref() != Some(&key) {
             let name = if t.stream {
-                RADIO_GROUP.to_owned()
+                data.radio_group_name().to_owned()
             } else {
                 group_name(t)
             };
@@ -862,8 +859,14 @@ mod tests {
         };
         let g: Vec<(String, Vec<usize>)> = playlist_groups(&data);
         assert_eq!(g.len(), 3);
-        assert_eq!(g[1], (RADIO_GROUP.to_owned(), vec![1, 2]));
+        assert_eq!(g[1], (crate::playback::RADIO_GROUP.to_owned(), vec![1, 2]));
         assert_eq!(g[0].0, "a");
+        // übersetzter Name (Y6, Antwort 287)
+        let data = PlaylistData {
+            radio_group: "Rádio".into(),
+            ..data
+        };
+        assert_eq!(playlist_groups(&data)[1].0, "Rádio");
     }
 
     #[test]

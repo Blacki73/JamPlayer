@@ -662,3 +662,6 @@ set.pc.delete.day = after 1 day
 set.pc.delete.days = after {n} days
 set.pc.note = Feeds are refreshed at start and at the chosen interval. “Download newest episode”\ndownloads a new episode right away. Only downloaded, played episodes in the podcast\nfolder ($XDG_DATA_HOME/jamplayer/podcasts) are deleted.
 keys.podcasts = Open podcasts
+keys.podcast_subscribe = Subscribe to podcast
+pl.group.radio = Radio
+pl.radio = Radio

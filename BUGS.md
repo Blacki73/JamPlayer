@@ -383,15 +383,20 @@ Vorlage:
   Fußleiste liegen.
 
 ## BUG-023: `plmanage::tests::rename_and_delete` schlägt unter Last sporadisch fehl
-- Status: offen (beobachtet am 2026-12-22 in einem `make ci`-Lauf auf t07-y5; einzeln 5 von 5
-  grün, im Wiederholungslauf von `make ci` grün)
+- Status: behoben (Y6, t07-y6; beobachtet am 2026-12-22 in einem `make ci`-Lauf auf t07-y5)
 - Komponente(n): apps/jamplayer/src/plmanage.rs (Löschen der laufenden Playlist), jam-session
   (Navigation)
 - Symptom: Nach dem Löschen der laufenden Playlist ist der Player gestoppt, aber
   `nav.current()` zeigt noch auf einen Eintrag der gelöschten Playlist
   (`ItemRef { playlist: PlaylistId(1), entry: EntryId(3) }`); erwartet `None`.
-- Vermutete Ursache: Unter Last waren die kurzen Testtitel schon zweimal weitergeschaltet;
-  ein noch ausstehendes Titelende wird nach `stop()`/`forget_playlist` verarbeitet und setzt
-  die Navigation wieder auf die gelöschte Playlist. Nicht durch Y5 verursacht (keine
-  Berührung von Navigation oder Löschen), aber nicht abschließend geklärt.
-- Lösung: noch keine; für Y6 vormerken (Titelende nach `forget_playlist` verwerfen).
+- Ursache: Die Engine öffnet den nächsten Titel vorab (lückenlos). Ein `TrackOpened`-Ereignis
+  für einen vorab geöffneten Eintrag der Playlist, das erst nach `stop()` und
+  `nav.forget_playlist` verarbeitet wurde, lief über `committed()` → `nav.resync(item)` und
+  setzte die Navigation wieder auf die gelöschte Playlist. Unter Last (Titel schon
+  weitergeschaltet) häufiger; mit 8 kurzen Titeln 10 von 10 Mal nachgestellt.
+- Lösung: `Session::forget_playlist(id)` vergisst neben der Navigation auch alle Einträge der
+  Playlist in den Ereignis-Zuordnungen (`tags`), die vorgemerkte Warteschlange und den
+  laufenden Eintrag; späte Ereignisse finden damit keinen Eintrag mehr und werden verworfen.
+  `plmanage` ruft beim Löschen diese Methode. Regressionstest
+  `stale_events_after_forgetting_playlist_are_ignored` (jam-session); `rename_and_delete`
+  20 von 20 Mal grün, der neue Test ebenso.

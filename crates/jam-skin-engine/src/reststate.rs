@@ -261,6 +261,8 @@ impl Default for RestState {
             ("acOptionShutdown", &["State"][..]),
             // nicht verfügbar: beobachtet (v0.9) bzw. [UNBESTÄTIGT] für StopAtEnd
             ("acPlayerRadioCapture", &["Action"][..]),
+            // Y6: wie `acPlayerRadioCapture` nur bei einem Radiostrom [UNBESTÄTIGT]
+            ("acPlayerRadioCaptureSingleTrack", &["Action"][..]),
             ("acPlayerStopAtEnd", &["Action"][..]),
             ("acPlayerRepeatPartAB", &["Action"][..]),
             ("acPlaylistFocusedItemShowQTE", &["Action"][..]),

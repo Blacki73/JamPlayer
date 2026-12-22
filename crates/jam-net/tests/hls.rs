@@ -1,7 +1,8 @@
 //! Y2: HLS-Radio gegen einen lokalen Testserver (127.0.0.1) mit eigenen Segmenten: MPEG-TS
 //! mit selbst gebauten (stillen) MP3-Rahmen, Live-Fortschreibung, Diskontinuität mit
 //! Formatwechsel, Variantenauswahl, Titel aus `#EXTINF` und ID3; rohe MP3-Segmente mit
-//! eigenem Testton (lame nötig); verschlüsselte Segmente werden abgelehnt.
+//! eigenem Testton (lame nötig). Y6: fMP4 mit AAC und AES-128-CBC mit selbst verschlüsselten
+//! Segmenten (eigener Schlüssel und IV); SAMPLE-AES wird abgelehnt.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -370,30 +371,101 @@ fn raw_mp3_segments_with_id3() {
     assert!(titles.contains(&"Ton - Stück 2".to_owned()), "{titles:?}");
 }
 
-/// Verschlüsselte Segmente (AES-128) und fMP4 werden als nicht unterstützt gemeldet.
+fn encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8> {
+    use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
+    let mut buf = vec![0u8; data.len() + 16];
+    let n = cbc::Encryptor::<aes::Aes128>::new(key.into(), iv.into())
+        .encrypt_padded_b2b::<Pkcs7>(data, &mut buf)
+        .unwrap()
+        .len();
+    buf.truncate(n);
+    buf
+}
+
+/// Y6 (Antworten 281/282): VOD aus fMP4-Segmenten mit AAC-LC, selbst mit AES-128-CBC
+/// verschlüsselt (IV einmal aus dem Tag, sonst die Folgenummer); der ausgepackte Strom ist
+/// genau die Folge der AAC-Rahmen mit ADTS-Köpfen. Schlüssel und Initialisierungsabschnitt
+/// werden nur einmal geholt; SAMPLE-AES wird abgelehnt.
 #[test]
-fn encrypted_and_fmp4_rejected() {
-    let srv = Server::start(|path, s| match path {
-        "/k.m3u8" => reply(
+fn encrypted_fmp4_aac_segments() {
+    use jam_net::fmp4;
+    const KEY: [u8; 16] = *b"eigener-schluess";
+    const IV: [u8; 16] = [7; 16];
+    let asc = [0x12u8, 0x08];
+    let frames: Vec<Vec<Vec<u8>>> = (0..3u8)
+        .map(|k| {
+            (0..4u8)
+                .map(|i| vec![k * 16 + i; 20 + usize::from(i)])
+                .collect()
+        })
+        .collect();
+    let segs: Vec<Vec<u8>> = frames
+        .iter()
+        .enumerate()
+        .map(|(k, f)| {
+            let plain = fmp4::build::segment(1, k as u32, f);
+            let iv = if k == 1 {
+                IV
+            } else {
+                u128::from(10 + k as u64).to_be_bytes()
+            };
+            encrypt(&KEY, &iv, &plain)
+        })
+        .collect();
+    let init = fmp4::build::init(1, &asc);
+    let srv = Server::start(move |path, s| match path {
+        "/enc.m3u8" => reply(
             s,
             "application/vnd.apple.mpegurl",
-            b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n\
-              #EXTINF:2,\ns.ts\n#EXT-X-ENDLIST\n",
+            b"#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:10\n\
+              #EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"/key\"\n\
+              #EXTINF:1,A - Eins\ns0.m4s\n\
+              #EXT-X-KEY:METHOD=AES-128,URI=\"/key\",IV=0x07070707070707070707070707070707\n\
+              #EXTINF:1,\ns1.m4s\n#EXT-X-KEY:METHOD=AES-128,URI=\"/key\"\n\
+              #EXTINF:1,A - Zwei\ns2.m4s\n#EXT-X-ENDLIST\n",
         ),
-        "/m.m3u8" => reply(
+        "/sa.m3u8" => reply(
             s,
             "application/vnd.apple.mpegurl",
-            b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"init.mp4\"\n\
-              #EXTINF:2,\ns.m4s\n#EXT-X-ENDLIST\n",
+            b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"init.mp4\"\n\
+              #EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"/key\"\n#EXTINF:1,\ns0.m4s\n#EXT-X-ENDLIST\n",
         ),
-        _ => not_found(s),
+        "/key" => reply(s, "application/octet-stream", &KEY),
+        "/init.mp4" => reply(s, "video/mp4", &init),
+        p => match p.strip_prefix("/s").and_then(|r| r.strip_suffix(".m4s")) {
+            Some(n) => reply(s, "video/iso.segment", &segs[n.parse::<usize>().unwrap()]),
+            None => not_found(s),
+        },
     });
     let radio = Radio::new(Client::new());
     radio.set_settings(settings(None));
-    let e = radio.open(&srv.url("/k.m3u8"), 1).err().unwrap();
-    assert!(e.contains("verschlüsselt") && e.contains("AES-128"), "{e}");
-    let e = radio.open(&srv.url("/m.m3u8"), 2).err().unwrap();
-    assert!(e.contains("fMP4"), "{e}");
+    let mut s = radio.open(&srv.url("/enc.m3u8"), 1).unwrap();
+    let mut got = Vec::new();
+    s.reader.read_to_end(&mut got).unwrap();
+    let cfg = fmp4::parse_asc(&asc).unwrap();
+    let mut want = Vec::new();
+    for f in frames.iter().flatten() {
+        want.extend_from_slice(&fmp4::adts_header(&cfg, f.len()));
+        want.extend_from_slice(f);
+    }
+    assert!(
+        got == want,
+        "Strom weicht ab ({} statt {} Byte)",
+        got.len(),
+        want.len()
+    );
+    let hits = srv.hits.lock().unwrap().clone();
+    assert_eq!(hits.iter().filter(|h| *h == "/key").count(), 1, "{hits:?}");
+    assert_eq!(
+        hits.iter().filter(|h| *h == "/init.mp4").count(),
+        1,
+        "{hits:?}"
+    );
+    let e = radio.open(&srv.url("/sa.m3u8"), 2).err().unwrap();
+    assert!(
+        e.contains("verschlüsselt") && e.contains("SAMPLE-AES"),
+        "{e}"
+    );
 }
 
 /// Y3: Aufnahme eines HLS-Senders (TS mit MP3): Rohdaten = ausgepackter Elementarstrom, eine

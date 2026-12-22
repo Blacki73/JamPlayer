@@ -61,8 +61,12 @@ const ROW_H: i32 = 30;
 const FIELD_H: i32 = 22;
 const ARROW_W: i32 = 22;
 const KEY_ROW: i32 = 18;
-/// Zeilenhöhe der Tastenkürzel (19 Kürzel passen mit den Knöpfen in das Fenster)
-const SHORTCUT_ROW: i32 = 16;
+/// Zeilenhöhe der Tastenkürzel (Liste mit Bildlauf, Y6)
+const SHORTCUT_ROW: i32 = 18;
+/// Breite der Bildlaufleiste der Kürzelliste
+const SCROLL_W: i32 = 10;
+/// Höhe einer Zeile des Hinweises unter den Knöpfen
+const HINT_LINE: i32 = 14;
 const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
 /// Sichtbare Zeilen der Ordnerliste (Bibliothek)
@@ -839,6 +843,10 @@ pub struct SettingsPane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// Bildlauf der Kürzelliste: erste sichtbare Zeile (Y6)
+    pub keys_scroll: usize,
+    /// Ziehen des Schiebers: Mausposition und Bildlauf beim Drücken
+    keys_drag: Option<(i32, usize)>,
 }
 
 impl SettingsPane {
@@ -853,6 +861,8 @@ impl SettingsPane {
             message: None,
             pos: None,
             generation: 0,
+            keys_scroll: 0,
+            keys_drag: None,
         }
     }
 
@@ -894,19 +904,79 @@ impl SettingsPane {
         Rect::new(CTRL_X, Self::row_y(k), size.0 as i32 - CTRL_X - 12, FIELD_H)
     }
 
+    /// Sichtbarer Bereich der Kürzelliste (mit Bildlaufleiste rechts; Y6, Bildlauf wie
+    /// `LayoutScrollView` aus W4: Rad, Schieber ziehen, Klick in die Leiste blättert).
+    fn keys_view(size: (u32, u32)) -> Rect {
+        let bottom = Self::shortcut_buttons(size)[0].1.y - 6;
+        Rect::new(BODY_X, TOP, size.0 as i32 - BODY_X - 12, bottom - TOP)
+    }
+
+    /// Ganze sichtbare Zeilen der Kürzelliste.
+    fn keys_rows(size: (u32, u32)) -> usize {
+        (Self::keys_view(size).h / SHORTCUT_ROW).max(1) as usize
+    }
+
+    /// Größter Bildlauf der Kürzelliste.
+    fn keys_max_scroll(size: (u32, u32)) -> usize {
+        ACTIONS.len().saturating_sub(Self::keys_rows(size))
+    }
+
+    /// Bildlaufleiste (Leiste, Schieber); `None`, wenn alles sichtbar ist.
+    fn keys_scrollbar(&self, size: (u32, u32)) -> Option<(Rect, Rect)> {
+        let max = Self::keys_max_scroll(size);
+        if max == 0 {
+            return None;
+        }
+        let v = Self::keys_view(size);
+        let track = Rect::new(v.right() - SCROLL_W, v.y, SCROLL_W, v.h);
+        let rows = Self::keys_rows(size);
+        let h = (track.h * rows as i32 / ACTIONS.len() as i32).max(16);
+        let y = track.y + (track.h - h) * self.keys_scroll.min(max) as i32 / max as i32;
+        Some((track, Rect::new(track.x, y, track.w, h)))
+    }
+
+    /// Feld des Kürzels Nr. `k` an seiner Stelle in der Liste (ohne Bildlauf).
     fn key_rect(k: usize, size: (u32, u32)) -> Rect {
         Rect::new(
             CTRL_X,
             TOP + k as i32 * SHORTCUT_ROW,
-            size.0 as i32 - CTRL_X - 12,
+            size.0 as i32 - CTRL_X - 12 - SCROLL_W - 6,
             SHORTCUT_ROW - 2,
         )
     }
 
-    /// „Vorgaben“ und „Globale Kürzel“ nebeneinander unter der Liste (Y3: vorher lag der
-    /// zweite Knopf unterhalb des Fensters).
+    /// Feld des Kürzels Nr. `k` im Fenster (mit Bildlauf); `None`, wenn nicht sichtbar.
+    fn key_rect_shown(&self, k: usize, size: (u32, u32)) -> Option<Rect> {
+        let v = k.checked_sub(self.keys_scroll)?;
+        (v < Self::keys_rows(size)).then(|| Self::key_rect(v, size))
+    }
+
+    /// Bildlauf der Kürzelliste setzen (begrenzt); `true` bei Änderung.
+    pub fn scroll_keys_to(&mut self, s: usize, size: (u32, u32)) -> bool {
+        let s = s.min(Self::keys_max_scroll(size));
+        if s == self.keys_scroll {
+            return false;
+        }
+        self.keys_scroll = s;
+        self.generation += 1;
+        true
+    }
+
+    /// Kürzel Nr. `k` in den sichtbaren Bereich holen.
+    fn reveal_key(&mut self, k: usize, size: (u32, u32)) {
+        let rows = Self::keys_rows(size);
+        if k < self.keys_scroll {
+            self.scroll_keys_to(k, size);
+        } else if k >= self.keys_scroll + rows {
+            self.scroll_keys_to(k + 1 - rows, size);
+        }
+    }
+
+    /// „Vorgaben“ und „Globale Kürzel“ nebeneinander unter der Liste, darunter der Hinweis;
+    /// fest über der Fußleiste (Y6; die Liste darüber hat einen Bildlauf).
     fn shortcut_buttons(size: (u32, u32)) -> [(ButtonId, Rect); 2] {
-        let y = TOP + ACTIONS.len() as i32 * SHORTCUT_ROW + 4;
+        let hint = tr("set.global.hint").lines().count().max(1) as i32 * HINT_LINE;
+        let y = size.1 as i32 - FOOT_H - 6 - hint - 3 - FIELD_H;
         let w = size.0 as i32 - BODY_X - 12;
         let half = (w - 8) / 2;
         [
@@ -991,7 +1061,10 @@ impl SettingsPane {
             }
             Page::Shortcuts => {
                 for k in 0..ACTIONS.len() {
-                    if Self::key_rect(k, size).contains(x, y) {
+                    if self
+                        .key_rect_shown(k, size)
+                        .is_some_and(|r| r.contains(x, y))
+                    {
                         return Some(Target::Key(k));
                     }
                 }
@@ -1032,6 +1105,7 @@ impl SettingsPane {
             Target::Prev(id) => self.apply_step(id, -1),
             Target::Next(id) | Target::Toggle(id) => self.apply_step(id, 1),
             Target::Key(k) => {
+                self.reveal_key(k, SETTINGS_SIZE);
                 self.capture = if self.capture == Some(k) {
                     None
                 } else {
@@ -1103,8 +1177,61 @@ impl SettingsPane {
         }
     }
 
+    /// Bildlauf der Kürzelliste mit der Maus: Rad, Schieber, Leiste. `None`, wenn das
+    /// Ereignis nicht dazu gehört.
+    fn keys_pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Option<Action> {
+        if self.page != Page::Shortcuts {
+            self.keys_drag = None;
+            return None;
+        }
+        let redraw = |b: bool| if b { Action::Redraw } else { Action::None };
+        let rows = Self::keys_rows(size);
+        match ev {
+            PointerEvent::Wheel(x, y, d) if Self::keys_view(size).contains(x, y) => {
+                let s = if d > 0.0 {
+                    self.keys_scroll.saturating_sub(3)
+                } else {
+                    self.keys_scroll + 3
+                };
+                Some(redraw(self.scroll_keys_to(s, size)))
+            }
+            PointerEvent::Pressed(x, y, PointerButton::Left) => {
+                let (track, thumb) = self.keys_scrollbar(size)?;
+                if thumb.contains(x, y) {
+                    self.keys_drag = Some((y, self.keys_scroll));
+                    return Some(Action::None);
+                }
+                if !track.contains(x, y) {
+                    return None;
+                }
+                // Klick in die Leiste: eine Seite weiter bzw. zurück
+                let s = if y < thumb.y {
+                    self.keys_scroll.saturating_sub(rows)
+                } else {
+                    self.keys_scroll + rows
+                };
+                Some(redraw(self.scroll_keys_to(s, size)))
+            }
+            PointerEvent::Moved(_, y) => {
+                let (y0, s0) = self.keys_drag?;
+                let (track, thumb) = self.keys_scrollbar(size)?;
+                let free = (track.h - thumb.h).max(1);
+                let max = Self::keys_max_scroll(size) as i32;
+                let s = s0 as i32 + ((y - y0) * max + free / 2 * (y - y0).signum()) / free;
+                Some(redraw(self.scroll_keys_to(s.max(0) as usize, size)))
+            }
+            PointerEvent::Released(..) | PointerEvent::Left | PointerEvent::Cancel => {
+                self.keys_drag.take().map(|_| Action::None)
+            }
+            _ => None,
+        }
+    }
+
     /// Mausereignis (Koordinaten im Fenster).
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        if let Some(a) = self.keys_pointer(ev, size) {
+            return a;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -1362,8 +1489,23 @@ impl SettingsPane {
     fn render_shortcuts(&self, s: &mut Surface, size: (u32, u32)) {
         let c = &self.palette;
         let w = size.0 as i32;
+        if let Some((track, thumb)) = self.keys_scrollbar(size) {
+            field_box(s, track, c.field, c.border);
+            let fill = if self.keys_drag.is_some() {
+                c.select
+            } else {
+                c.border
+            };
+            s.fill_rect(
+                Rect::new(thumb.x + 2, thumb.y + 2, thumb.w - 4, thumb.h - 4),
+                jam_render::Pargb::from_argb(fill),
+                &track,
+            );
+        }
         for (k, (id, _, _)) in ACTIONS.iter().enumerate() {
-            let r = Self::key_rect(k, size);
+            let Some(r) = self.key_rect_shown(k, size) else {
+                continue;
+            };
             let st = self.style(false);
             self.draw_text(
                 s,
@@ -1412,7 +1554,7 @@ impl SettingsPane {
                 s,
                 &st,
                 line,
-                Rect::new(BODY_X, y + 14 * k as i32, w - BODY_X - 12, 14),
+                Rect::new(BODY_X, y + HINT_LINE * k as i32, w - BODY_X - 12, HINT_LINE),
             );
         }
     }
@@ -1630,13 +1772,79 @@ mod tests {
         );
         assert!(rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
         assert!(rec(click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE))).discard_first);
-        // Tastenkürzel: alle 19 und beide Knöpfe im Fenster
+        // Tastenkürzel: beide Knöpfe und der Hinweis im Fenster, die Liste darüber
         click(&mut p, SettingsPane::page_rect(2));
         let [(_, reset), (_, global)] = SettingsPane::shortcut_buttons(SETTINGS_SIZE);
         let foot = SETTINGS_SIZE.1 as i32 - FOOT_H;
-        assert!(reset.bottom() <= foot && global.bottom() <= foot);
+        let hint = tr("set.global.hint").lines().count() as i32 * HINT_LINE;
+        assert!(reset.bottom() + 3 + hint <= foot && global.bottom() <= foot);
         assert_eq!(reset.y, global.y);
-        assert!(SettingsPane::key_rect(ACTIONS.len() - 1, SETTINGS_SIZE).bottom() < reset.y);
+        assert!(SettingsPane::keys_view(SETTINGS_SIZE).bottom() < reset.y);
+        let rows = SettingsPane::keys_rows(SETTINGS_SIZE);
+        assert!(SettingsPane::key_rect(rows - 1, SETTINGS_SIZE).bottom() < reset.y);
+    }
+
+    /// Y6: Die Kürzelliste hat einen Bildlauf (Rad, Schieber ziehen, Klick in die Leiste);
+    /// jedes Kürzel lässt sich erreichen und belegen, die Knöpfe bleiben stehen.
+    #[test]
+    fn shortcut_list_scrolls() {
+        let mut p = pane();
+        let size = SETTINGS_SIZE;
+        click(&mut p, SettingsPane::page_rect(2));
+        let rows = SettingsPane::keys_rows(size);
+        assert!(
+            ACTIONS.len() > rows,
+            "Liste länger als der sichtbare Bereich"
+        );
+        let max = SettingsPane::keys_max_scroll(size);
+        let last = ACTIONS.len() - 1;
+        assert!(p.key_rect_shown(last, size).is_none());
+        let (track, thumb) = p.keys_scrollbar(size).unwrap();
+        assert_eq!(thumb.y, track.y);
+        // Rad nach unten: drei Zeilen, nie über das Ende hinaus
+        let v = SettingsPane::keys_view(size);
+        let (cx, cy) = (v.x + 20, v.y + 20);
+        assert_eq!(
+            p.pointer(PointerEvent::Wheel(cx, cy, -1.0), size),
+            Action::Redraw
+        );
+        assert_eq!(p.keys_scroll, 3.min(max));
+        for _ in 0..20 {
+            p.pointer(PointerEvent::Wheel(cx, cy, -1.0), size);
+        }
+        assert_eq!(p.keys_scroll, max);
+        let r = p.key_rect_shown(last, size).unwrap();
+        assert!(r.bottom() <= v.bottom());
+        // das letzte Kürzel belegen
+        assert_eq!(click(&mut p, r), Action::Redraw);
+        assert_eq!(p.capture, Some(last));
+        p.key(Some(Key::Escape), KeyModifiers::default());
+        // Schieber ganz nach oben ziehen
+        let (_, thumb) = p.keys_scrollbar(size).unwrap();
+        let (tx, ty) = (thumb.x + thumb.w / 2, thumb.y + thumb.h / 2);
+        p.pointer(PointerEvent::Pressed(tx, ty, PointerButton::Left), size);
+        assert_eq!(
+            p.pointer(PointerEvent::Moved(tx, ty - 400), size),
+            Action::Redraw
+        );
+        p.pointer(
+            PointerEvent::Released(tx, ty - 400, PointerButton::Left),
+            size,
+        );
+        assert_eq!(p.keys_scroll, 0);
+        // Klick unten in die Leiste: eine Seite weiter
+        let (track, thumb) = p.keys_scrollbar(size).unwrap();
+        click(&mut p, Rect::new(track.x, thumb.bottom() + 2, track.w, 2));
+        assert_eq!(p.keys_scroll, rows.min(max));
+        // Rad über den Knöpfen bewegt die Liste nicht
+        let [(_, reset), _] = SettingsPane::shortcut_buttons(size);
+        let before = p.keys_scroll;
+        assert_eq!(
+            p.pointer(PointerEvent::Wheel(reset.x + 4, reset.y + 4, 1.0), size),
+            Action::None
+        );
+        assert_eq!(p.keys_scroll, before);
+        assert!(p.render(size).is_some());
     }
 
     #[test]

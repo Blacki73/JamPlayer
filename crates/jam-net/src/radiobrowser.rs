@@ -378,6 +378,22 @@ impl RadioBrowser {
             } => (name, nameservers, base),
         };
         let mk = |host: &str| base.replace("{}", host);
+        let ns = ns.clone().unwrap_or_else(crate::dns::system_nameservers);
+        // Y6 (Antwort 299): zuerst der SRV-Eintrag `_api._tcp.<name>`; der Port daraus bleibt
+        // unbeachtet (die Basisadresse legt Schema und Port fest)
+        let mut names: Vec<String> = Vec::new();
+        if let Ok(recs) = crate::dns::srv(&format!("_api._tcp.{name}"), &ns, DNS_TIMEOUT) {
+            for r in recs {
+                let n = r.target.to_ascii_lowercase();
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+        }
+        if !names.is_empty() {
+            shuffle(&mut names);
+            return Ok(names.iter().map(|n| mk(n)).collect());
+        }
         let mut ips: Vec<IpAddr> = Vec::new();
         let mut why = String::new();
         match (name.as_str(), 443).to_socket_addrs() {
@@ -390,8 +406,6 @@ impl RadioBrowser {
             }
             Err(e) => why = e.to_string(),
         }
-        let ns = ns.clone().unwrap_or_else(crate::dns::system_nameservers);
-        let mut names: Vec<String> = Vec::new();
         for ip in &ips {
             match crate::dns::reverse(*ip, &ns, DNS_TIMEOUT) {
                 Ok(n) => {

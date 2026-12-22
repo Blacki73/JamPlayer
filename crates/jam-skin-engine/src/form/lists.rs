@@ -109,6 +109,16 @@ pub(crate) fn offsets4(el: &Element) -> Option<[i32; 4]> {
     any.then(|| ["Left", "Top", "Right", "Bottom"].map(|n| side(n).or(all).unwrap_or(0)))
 }
 
+/// Abstände des Zelltexts ohne `RowContentOffsets` (links, oben, rechts, unten).
+pub fn ml_default_offsets(table: bool) -> [i32; 4] {
+    let k = if table {
+        ML_TABLE_TEXT_INSET
+    } else {
+        ML_TREE_TEXT_INSET
+    };
+    [k, 0, k, 0]
+}
+
 fn shrink(r: Rect, k: i32) -> Rect {
     Rect::new(r.x + k, r.y + k, (r.w - 2 * k).max(0), (r.h - 2 * k).max(0))
 }
@@ -121,7 +131,18 @@ pub const ML_ROW_EXTRA: i32 = 5;
 /// Text 4 px rechts vom Spaltenrand; Vorschlag, Rückfrage 271).
 pub const ML_TABLE_TEXT_INSET: i32 = 4;
 /// Linker Textabstand im Baum ohne `RowContentOffsets` (X7: 3 px; Rückfrage 271).
+/// Rechts gilt ohne `RowContentOffsets` derselbe Abstand wie links (Y6, Antwort 271): die
+/// Kürzung mit „…“ endet so weit vor dem Spalten- bzw. Zeilenrand wie der Text danach beginnt.
 pub const ML_TREE_TEXT_INSET: i32 = 3;
+/// Buchstabe im Alphabet-Index: linksbündig so weit hinter dem Beginn seiner Zelle (Y6,
+/// Antwort 271: Pandemic ≈ 3 px), wenn die Zellentextur `AlphabeticIndexCell` keinen linken
+/// Innenabstand B hat; sonst B links [Vorschlag, Rückfrage 329].
+pub const ML_INDEX_LETTER_INSET: i32 = 3;
+
+/// Textfläche eines Buchstabens im Alphabet-Index: Zelle ab `inset` (linksbündig zu setzen).
+pub fn index_letter_rect(cell: Rect, inset: i32) -> Rect {
+    Rect::new(cell.x + inset, cell.y, (cell.w - inset).max(0), cell.h)
+}
 
 /// Zeilenhöhe der Stilschrift für Tabelle und Baum der Bibliothek mit Inhalt: `|Height|` gilt
 /// als Schriftgröße (wie negative Höhen, `skin-list-controls.md` §3.10: Tahoma 13 → 16 px).
@@ -486,8 +507,12 @@ impl Form {
             };
             let ch_font = text::line_height(&self.fonts, &cell_style).unwrap_or(0);
             let cell_tex = self.limg(i, "AlphabeticIndexCell");
+            let mut letter_inset = ML_INDEX_LETTER_INSET;
             let (ih, cell) = if let Some((ct, im)) = &cell_tex {
                 let b = im.layout.map(|l| l.content_offsets).unwrap_or_default();
+                if b.left > 0 {
+                    letter_inset = b.left;
+                }
                 let ch = ch_font + 2 + b.top + b.bottom;
                 let cw = 2 * ch + indent;
                 // Index-Textur: Innenabstände B bestimmen Lage der Zelle und Indexhöhe (v0.7)
@@ -571,14 +596,17 @@ impl Form {
             }
             if let Some(lib) = lib {
                 for (k, c) in letter_rects.iter().enumerate() {
-                    let st = if lib.index_selected == Some(k) {
-                        &sel_style
+                    let mut st = if lib.index_selected == Some(k) {
+                        sel_style.clone()
                     } else {
-                        &cell_style
+                        cell_style.clone()
                     };
+                    // linksbündig hinter dem Zellenbeginn (Y6, Antwort 271), `*` bleibt mittig
+                    st.halign = HAlign::Left;
                     let clip = c.intersect(&content);
                     let t = &lib.index[k];
-                    if let Some(l) = text::layout_text_in(&self.fonts, st, t, *c, clip, clip) {
+                    let tr = index_letter_rect(*c, letter_inset);
+                    if let Some(l) = text::layout_text_in(&self.fonts, &st, t, tr, clip, clip) {
                         ops.push(Op::Text(t.clone(), l, clip));
                     }
                 }
@@ -621,23 +649,14 @@ impl Form {
         (style, off)
     }
 
-    /// Abstände des Zelltexts: `RowContentOffsets`, ohne sie links
-    /// [`ML_TABLE_TEXT_INSET`] bzw. [`ML_TREE_TEXT_INSET`] (X7, Rückfrage 271).
+    /// Abstände des Zelltexts: `RowContentOffsets`, ohne sie links und rechts
+    /// [`ML_TABLE_TEXT_INSET`] bzw. [`ML_TREE_TEXT_INSET`] (X7, Rückfrage 271; rechts Y6).
     fn ml_text_offsets(&self, i: usize, table: bool) -> (TextStyle, [i32; 4]) {
         let style = self.lstyle(i, "Font", HAlign::Left, VAlign::Center);
         let off = self
             .lprop(i, "RowContentOffsets")
             .and_then(offsets4)
-            .unwrap_or([
-                if table {
-                    ML_TABLE_TEXT_INSET
-                } else {
-                    ML_TREE_TEXT_INSET
-                },
-                0,
-                0,
-                0,
-            ]);
+            .unwrap_or_else(|| ml_default_offsets(table));
         (style, off)
     }
 
@@ -943,5 +962,23 @@ impl Form {
                 _ => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Y6 (Antwort 271): rechts so viel Abstand wie links; Buchstabe ab dem Innenabstand.
+    #[test]
+    fn library_text_insets() {
+        assert_eq!(ml_default_offsets(true), [4, 0, 4, 0]);
+        assert_eq!(ml_default_offsets(false), [3, 0, 3, 0]);
+        let c = Rect::new(59, 2, 35, 15);
+        assert_eq!(
+            index_letter_rect(c, ML_INDEX_LETTER_INSET),
+            Rect::new(62, 2, 32, 15)
+        );
+        assert_eq!(index_letter_rect(c, 40).w, 0);
     }
 }

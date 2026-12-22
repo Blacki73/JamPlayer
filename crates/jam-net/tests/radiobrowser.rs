@@ -283,6 +283,63 @@ fn dns_discovery_and_servers_fallback() {
     assert_eq!(m.paths().len(), n);
 }
 
+/// Y6 (Antwort 299): Der SRV-Eintrag `_api._tcp.<Name>` ist die erste Quelle der Serverwahl;
+/// ohne SRV-Sätze gilt die Rückwärtsauflösung.
+#[test]
+fn dns_discovery_prefers_srv() {
+    let m = Mock::start(api);
+    let port = m.base.rsplit(':').next().unwrap().to_owned();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u16>::new()));
+    let ns = |recs: &'static [(u16, u16, u16, &'static str)]| -> SocketAddr {
+        let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let a = s.local_addr().unwrap();
+        let asked = asked.clone();
+        std::thread::spawn(move || {
+            let mut b = [0u8; 512];
+            while let Ok((n, from)) = s.recv_from(&mut b) {
+                let q = &b[..n];
+                let typ = u16::from_be_bytes([q[n - 4], q[n - 3]]);
+                asked.lock().unwrap().push(typ);
+                let reply = if typ == jam_net::dns::TYPE_SRV {
+                    jam_net::dns::srv_answer(q, recs)
+                } else {
+                    jam_net::dns::ptr_answer(q, &["localhost"])
+                };
+                let _ = s.send_to(&reply, from);
+            }
+        });
+        a
+    };
+    let disc = |recs| Discovery::Dns {
+        name: "localhost".into(),
+        nameservers: Some(vec![ns(recs)]),
+        base: format!("http://{{}}:{port}"),
+    };
+    // SRV mit zwei Zielen: beide in der Liste, keine PTR-Anfrage
+    let rb = RadioBrowser::new(
+        Client::new(),
+        disc(&[(10, 1, 443, "Localhost"), (10, 1, 443, "127.0.0.1")]),
+    );
+    let mut s = rb.servers().unwrap();
+    s.sort();
+    assert_eq!(
+        s,
+        [
+            format!("http://127.0.0.1:{port}"),
+            format!("http://localhost:{port}")
+        ]
+    );
+    assert_eq!(rb.top(Top::Click, 0, 2).unwrap().len(), 2);
+    assert_eq!(*asked.lock().unwrap(), [jam_net::dns::TYPE_SRV]);
+    // ohne SRV-Sätze: Rückwärtsauflösung wie bisher
+    asked.lock().unwrap().clear();
+    let rb = RadioBrowser::new(Client::new(), disc(&[]));
+    assert_eq!(rb.servers().unwrap(), [format!("http://localhost:{port}")]);
+    let a = asked.lock().unwrap().clone();
+    assert_eq!(a[0], jam_net::dns::TYPE_SRV);
+    assert!(a.contains(&jam_net::dns::TYPE_PTR), "{a:?}");
+}
+
 /// Kleines PNG (1×1).
 fn png() -> Vec<u8> {
     let mut v = b"\x89PNG\r\n\x1a\n".to_vec();

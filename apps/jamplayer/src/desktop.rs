@@ -375,7 +375,11 @@ pub fn apply(s: &mut Session, c: &Command) {
             let Some((_, info)) = s.now_playing() else {
                 return;
             };
-            let current = track_of(info).track_id();
+            let current = Track {
+                id: crate::radio::title_id(info),
+                ..Track::default()
+            }
+            .track_id();
             let len = info.duration.map(|d| d.as_micros() as i64);
             // MPRIS: falsche Kennung oder Position außerhalb des Titels wird ignoriert
             if *track_id != current || *position_us < 0 || len.is_some_and(|l| *position_us > l) {
@@ -401,7 +405,9 @@ pub fn snapshot(s: &Session) -> Snapshot {
         if t.title.is_none() {
             t.title = s.now_playing_entry().and_then(|e| e.title.clone());
         }
-        // Internetradio (Y1): ICY-Titel ohne Titelwechsel (gleiche `mpris:trackid`)
+        // Internetradio (Y1): Angaben des Stroms; je ICY- bzw. HLS-Titel eine neue
+        // `mpris:trackid` (Y6, Antworten 278/311)
+        t.id = crate::radio::title_id(info);
         if let Some(st) = crate::radio::status_of(info) {
             t.length_us = None;
             t.url = Some(st.url.clone());
@@ -522,6 +528,107 @@ mod tests {
     use super::*;
     use jam_audio::Player;
     use jam_core::AudioSpec;
+
+    /// Y6 (Antworten 278/311): Bei Radio bekommt jeder ICY-Titel eine neue `mpris:trackid`;
+    /// ohne Titelwechsel bleibt sie gleich. Eigener ICY-Server auf 127.0.0.1 (stille
+    /// WAV-Daten, Titel wechselt nach 5 s).
+    #[test]
+    fn radio_track_id_per_icy_title() {
+        use std::io::{Read, Write};
+        // WAV 8 kHz mono, 20 s Stille, Kopf mit „unbegrenzter“ Länge
+        let mut audio = b"RIFF\xff\xff\xff\xffWAVEfmt ".to_vec();
+        audio.extend_from_slice(&16u32.to_le_bytes());
+        audio.extend_from_slice(&[1, 0, 1, 0]);
+        audio.extend_from_slice(&8000u32.to_le_bytes());
+        audio.extend_from_slice(&16000u32.to_le_bytes());
+        audio.extend_from_slice(&[2, 0, 16, 0]);
+        audio.extend_from_slice(b"data\xff\xff\xff\xff");
+        audio.resize(audio.len() + 16000 * 20, 0);
+        const METAINT: usize = 8000;
+        let mut body = Vec::new();
+        for (k, c) in audio.chunks(METAINT).enumerate() {
+            body.extend_from_slice(c);
+            if c.len() == METAINT {
+                let t = if k < 10 { "Band - Eins" } else { "Band - Zwei" };
+                let text = format!("StreamTitle='{t}';");
+                let n = text.len().div_ceil(16);
+                body.push(n as u8);
+                let mut b = text.into_bytes();
+                b.resize(n * 16, 0);
+                body.extend(b);
+            }
+        }
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/live", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if s.read(&mut b).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    head.push(b[0]);
+                }
+                let _ = write!(
+                    s,
+                    "ICY 200 OK\r\nicy-name: Testsender\r\nicy-metaint: {METAINT}\r\n\
+                     content-type: audio/wav\r\n\r\n"
+                );
+                // in Echtzeit (16 000 Byte/s)
+                for c in body.chunks(4000) {
+                    if s.write_all(c).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+        });
+        let (p, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
+        p.set_volume(0.0);
+        crate::radio::attach(&p, 1, 0);
+        std::thread::spawn(move || {
+            let mut buf = vec![0f32; 80];
+            for _ in 0..3000 {
+                pipe.pull(&mut buf);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let mut s = Session::new(p, 1);
+        let list = s.playlists.create("Radio");
+        let ids = s
+            .playlists
+            .get_mut(list)
+            .unwrap()
+            .add([jam_playlist::Entry::url(&url)])
+            .unwrap();
+        assert!(s.play_item(jam_playlist::ItemRef {
+            playlist: list,
+            entry: ids[0],
+        }));
+        let mut seen: Vec<(String, String)> = Vec::new();
+        let t = std::time::Instant::now();
+        while seen.len() < 2 {
+            assert!(t.elapsed() < Duration::from_secs(25), "{seen:?}");
+            s.poll();
+            if let Some(tr) = snapshot(&s).track {
+                let title = tr.title.clone().unwrap_or_default();
+                let id = tr.track_id();
+                match seen.iter().find(|(t, _)| *t == title) {
+                    // gleicher Titel: gleiche Kennung
+                    Some((_, i)) => assert_eq!(*i, id, "{title}"),
+                    None if title == "Eins" || title == "Zwei" => seen.push((title, id)),
+                    None => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(seen[0].0, "Eins");
+        assert_eq!(seen[1].0, "Zwei");
+        assert_ne!(seen[0].1, seen[1].1);
+        s.stop();
+    }
 
     #[test]
     fn cover_lookup_order() {

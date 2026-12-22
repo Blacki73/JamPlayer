@@ -63,6 +63,10 @@ pub struct RecordOptions {
     pub unknown: String,
     /// Encoder für [`RecordFormat::Convert`]
     pub encoders: Encoders,
+    /// nur den laufenden Titel aufnehmen und beim nächsten Titelwechsel selbst beenden
+    /// (`acPlayerRadioCaptureSingleTrack`, Y6, Antwort 295 [UNBESTÄTIGT]); Name wie beim
+    /// Aufteilen
+    pub single: bool,
 }
 
 impl RecordOptions {
@@ -76,6 +80,7 @@ impl RecordOptions {
             station: None,
             unknown: "Unbekannt".into(),
             encoders: Encoders::default(),
+            single: false,
         }
     }
 }
@@ -99,6 +104,8 @@ pub struct RecordStatus {
     pub converting: usize,
     /// Fehler (beendet die Aufnahme bzw. betrifft eine Umwandlung)
     pub error: Option<String>,
+    /// nur ein Titel ([`RecordOptions::single`])
+    pub single: bool,
 }
 
 /// Was im Hintergrund fertig wird (Umwandlungen).
@@ -169,7 +176,7 @@ impl Recorder {
         station: String,
         title: Option<String>,
     ) -> Recorder {
-        let waiting = opts.discard_first && opts.split && title.is_some();
+        let waiting = opts.discard_first && opts.split && !opts.single && title.is_some();
         Recorder {
             opts,
             raw_ext: raw_ext.to_owned(),
@@ -221,6 +228,12 @@ impl Recorder {
             }
             return;
         }
+        if self.split_pending && self.opts.single {
+            // nur ein Titel: an der ersten Seite des nächsten Titels Schluss
+            self.split_pending = false;
+            self.finish();
+            return;
+        }
         if self.cur.is_none() || self.split_pending {
             self.split_pending = false;
             self.close();
@@ -242,6 +255,15 @@ impl Recorder {
         }
         if self.waiting {
             self.waiting = false;
+            return;
+        }
+        if self.opts.single {
+            // nur ein Titel (Y6): beim Wechsel beenden; Ogg an der nächsten Seite
+            if self.ogg() && self.cur.is_some() {
+                self.split_pending = true;
+            } else {
+                self.finish();
+            }
             return;
         }
         if !self.opts.split {
@@ -275,6 +297,7 @@ impl Recorder {
             finished: out.finished.clone(),
             converting: out.converting,
             error: self.error.clone().or_else(|| out.error.clone()),
+            single: self.opts.single,
         }
     }
 
@@ -315,7 +338,7 @@ impl Recorder {
             comment: self.url.clone(),
             ..TagFields::default()
         };
-        let rel = if self.opts.split {
+        let rel = if self.opts.split || self.opts.single {
             let v = Values {
                 artist: tags.artist.clone(),
                 title: tags.title.clone(),
@@ -634,6 +657,55 @@ mod tests {
             f[0].starts_with("S/S 20") && f[0].ends_with(".mp3"),
             "{f:?}"
         );
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d2);
+    }
+
+    /// Y6: nur den laufenden Titel aufnehmen; der nächste Wechsel beendet die Aufnahme
+    /// (roh sofort, Ogg an der nächsten Seite).
+    #[test]
+    fn single_track_ends_at_next_title() {
+        let d = dir("single-track");
+        let mut o = RecordOptions::new(d.clone());
+        o.single = true;
+        o.split = false;
+        o.discard_first = true;
+        let mut r = Recorder::new(o, "mp3", "u", "S".into(), Some("X - 1".into()));
+        r.write(b"laufend");
+        assert!(r.status().single);
+        r.title("X - 2");
+        assert!(!r.active());
+        r.write(b"danach");
+        assert_eq!(files(&d), ["S/X - 1.mp3"]);
+        assert!(std::fs::read(d.join("S/X - 1.mp3"))
+            .unwrap()
+            .ends_with(b"laufend"));
+        // Ogg: die Seite nach dem Wechsel gehört nicht mehr dazu
+        use crate::ogg::tests::page;
+        let d2 = dir("single-ogg");
+        let mut o = RecordOptions::new(d2.clone());
+        o.single = true;
+        let mut r = Recorder::new(o, "ogg", "u", "S".into(), Some("A - 1".into()));
+        let mut h = crate::ogg::Headers::default();
+        let pages: Vec<Page> = [
+            page(true, 0, 0, b"id"),
+            page(false, 0, 1, b"setup"),
+            page(false, 100, 2, b"a1"),
+            page(false, 200, 3, b"a2"),
+        ]
+        .into_iter()
+        .map(Page)
+        .collect();
+        for p in &pages[..3] {
+            let hd = h.observe(p);
+            r.page(p, hd, h.bytes());
+        }
+        r.title("A - 2");
+        assert!(r.active(), "Ogg: bis zur nächsten Seite");
+        let hd = h.observe(&pages[3]);
+        r.page(&pages[3], hd, h.bytes());
+        assert!(!r.active());
+        assert_eq!(files(&d2), ["S/A - 1.ogg"]);
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&d2);
     }
