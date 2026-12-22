@@ -23,6 +23,8 @@ pub mod mlwin;
 pub mod plmanage;
 #[path = "qsearch.rs"]
 mod qsearch;
+#[path = "rbctl.rs"]
+pub mod rbctl;
 #[path = "schedctl.rs"]
 pub mod schedctl;
 #[path = "settingsctl.rs"]
@@ -686,6 +688,8 @@ pub struct FormWindow {
     sched: schedctl::SchedState,
     /// Konverter (X4)
     conv: convctl::ConvState,
+    /// Radio-Browser (Y3b)
+    rb: rbctl::RbState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -748,6 +752,7 @@ impl FormWindow {
             plm: plmanage::PlState::default(),
             sched: schedctl::SchedState::default(),
             conv: convctl::ConvState::default(),
+            rb: rbctl::RbState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1098,8 +1103,14 @@ impl FormWindow {
                 }
             });
         }
-        // Cover des laufenden Titels (W3)
-        st.cover = st.track.as_ref().and_then(|t| self.cover_for(&t.path));
+        // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
+        st.cover = st.track.as_ref().and_then(|t| {
+            if t.stream {
+                crate::rbrowser::stream_logo(&t.path).map(jam_skin_engine::CoverArt)
+            } else {
+                self.cover_for(&t.path)
+            }
+        });
         self.forms_apply(&mut st);
         self.set_state(st)
     }
@@ -1252,7 +1263,8 @@ impl WindowContent for FormWindow {
                 || self.library_busy()
                 || self.library_open()
                 || self.sched_active()
-                || self.conv_active())
+                || self.conv_active()
+                || self.rb_active())
             .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
@@ -1278,6 +1290,10 @@ impl WindowContent for FormWindow {
         }
         // Konverter: Ordnerauswahl, Fortschritt (X4)
         changed |= self.conv_tick();
+        // Radio-Browser: Antworten und Logos (Y3b)
+        if self.rb_active() {
+            changed |= self.rb_tick();
+        }
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self
@@ -1383,6 +1399,7 @@ impl WindowContent for FormWindow {
         v.extend(self.plm_specs(env));
         v.extend(self.sched_specs(env));
         v.extend(self.conv_specs(env));
+        v.extend(self.rb_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
         v
@@ -1399,6 +1416,7 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_render(size),
             crate::msgwin::MSG_KEY => self.msg_render(size),
             crate::convwin::CONV_KEY => self.conv_render(size),
+            crate::rbwin::RB_KEY => self.rb_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
@@ -1415,6 +1433,7 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_pointer(event),
             crate::msgwin::MSG_KEY => self.msg_pointer(event),
             crate::convwin::CONV_KEY => self.conv_pointer(event),
+            crate::rbwin::RB_KEY => self.rb_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
@@ -1428,6 +1447,7 @@ impl WindowContent for FormWindow {
             || (key == crate::schedwin::SCHED_KEY && self.sched.pane.is_some())
             || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
+            || (key == crate::rbwin::RB_KEY && self.rb.pane.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1458,6 +1478,9 @@ impl WindowContent for FormWindow {
         if key == crate::convwin::CONV_KEY {
             return self.conv_key(k, text);
         }
+        if key == crate::rbwin::RB_KEY {
+            return self.rb_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1481,6 +1504,7 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_close(),
             crate::msgwin::MSG_KEY => self.msg_close(),
             crate::convwin::CONV_KEY => self.conv_close(),
+            crate::rbwin::RB_KEY => self.rb_close(),
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1500,6 +1524,7 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_moved(pos),
             crate::msgwin::MSG_KEY => self.msg_moved(pos),
             crate::convwin::CONV_KEY => self.conv_moved(pos),
+            crate::rbwin::RB_KEY => self.rb_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1710,6 +1735,7 @@ impl FormWindow {
             "library" => return self.run_menu_command("library"),
             "open_url" => return self.run_menu_command("open.url"),
             "record" => return self.run_menu_command("radio.record"),
+            "radio_browser" => return self.run_menu_command("radio.browser"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {

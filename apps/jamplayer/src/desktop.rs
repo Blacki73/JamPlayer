@@ -268,6 +268,13 @@ impl Desktop {
                             .map(|p| jam_desktop::file_url(&p));
                     }
                 }
+                // Sender aus dem Radio-Browser (Y3b): Logo als Cover-Ersatz
+                if let (Some(t), Some((_, info))) = (snap.track.as_mut(), s.now_playing()) {
+                    if t.art_url.is_none() && jam_audio::is_stream_url(&info.path) {
+                        t.art_url = crate::rbrowser::stream_logo_file(&info.path)
+                            .map(|p| jam_desktop::file_url(&p));
+                    }
+                }
                 snap
             }
             None => Snapshot::default(),

@@ -28,6 +28,8 @@ impl FormWindow {
             self.on_top = true;
             self.pending_on_top = Some(true);
         }
+        // Radio-Browser (Y3b): Logos der Favoriten auch für Einträge der Playlist „Radio“
+        crate::rbrowser::register_favorites(&s.radio_browser.favorites);
         self.settings = s;
         self.settings_path = path;
         self.apply_volume_step();

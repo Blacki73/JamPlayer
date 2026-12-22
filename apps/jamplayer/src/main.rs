@@ -21,6 +21,8 @@ mod lyricsync;
 mod msgwin;
 mod namewin;
 mod radio;
+mod rbrowser;
+mod rbwin;
 mod sched;
 mod schedwin;
 mod settingswin;

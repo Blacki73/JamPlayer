@@ -73,6 +73,92 @@ pub struct Settings {
     /// Stream-Aufnahme (Y3): Zielordner, Vorlage, Aufteilen, Format
     #[serde(skip_serializing_if = "RecordSettings::is_default")]
     pub record: RecordSettings,
+    /// Radio-Browser (Y3b): Klickzählung und Favoriten
+    #[serde(skip_serializing_if = "RadioBrowserSettings::is_default")]
+    pub radio_browser: RadioBrowserSettings,
+}
+
+/// Höchstzahl der Favoriten im Radio-Browser (Y3b).
+pub const MAX_RADIO_FAVORITES: usize = 500;
+
+/// Ein Favorit des Radio-Browsers (Y3b): auch ohne Netz anzeig- und abspielbar.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioFavorite {
+    /// `stationuuid` des Dienstes
+    pub uuid: String,
+    pub name: String,
+    /// Adresse zum Abspielen (`url_resolved`, sonst `url`)
+    pub url: String,
+    /// Adresse des Senderlogos (leer = keins)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub favicon: String,
+    /// Land (ISO 3166-1, zwei Buchstaben), Codec, Bitrate und Tags für die Anzeige
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub countrycode: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub codec: String,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub bitrate: u32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tags: String,
+}
+
+/// Einstellungen des Radio-Browsers (Y3b).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioBrowserSettings {
+    /// Abrufe für die Beliebtheitsstatistik melden (`/json/url/…`, Vorgabe an)
+    pub report_clicks: bool,
+    /// Favoriten in der gewählten Reihenfolge
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<RadioFavorite>,
+}
+
+impl Default for RadioBrowserSettings {
+    fn default() -> Self {
+        Self {
+            report_clicks: true,
+            favorites: Vec::new(),
+        }
+    }
+}
+
+impl RadioBrowserSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Favoriten ohne Kennung oder Adresse und Doppelte entfernen, Anzahl begrenzen.
+    pub fn clamp(&mut self) {
+        let mut seen = Vec::new();
+        self.favorites.retain(|f| {
+            let ok =
+                !f.uuid.trim().is_empty() && !f.url.trim().is_empty() && !seen.contains(&f.uuid);
+            if ok {
+                seen.push(f.uuid.clone());
+            }
+            ok
+        });
+        self.favorites.truncate(MAX_RADIO_FAVORITES);
+    }
+
+    /// Ist `uuid` ein Favorit?
+    pub fn is_favorite(&self, uuid: &str) -> bool {
+        self.favorites.iter().any(|f| f.uuid == uuid)
+    }
+
+    /// Favorit an- oder abwählen; `true` = jetzt Favorit.
+    pub fn toggle_favorite(&mut self, fav: RadioFavorite) -> bool {
+        if self.is_favorite(&fav.uuid) {
+            self.favorites.retain(|f| f.uuid != fav.uuid);
+            false
+        } else {
+            self.favorites.push(fav);
+            self.clamp();
+            true
+        }
+    }
 }
 
 /// Vorgabe-Vorlage der Stream-Aufnahme (Y3).
@@ -373,6 +459,7 @@ impl Default for Settings {
             radio_max_kbps: 0,
             recent_urls: Vec::new(),
             record: RecordSettings::default(),
+            radio_browser: RadioBrowserSettings::default(),
         }
     }
 }
@@ -394,6 +481,7 @@ impl Settings {
         s.alarm.clamp();
         s.convert.clamp();
         s.record.clamp();
+        s.radio_browser.clamp();
         if !(1..=60).contains(&s.radio_buffer_secs) {
             s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
         }
@@ -545,6 +633,44 @@ mod tests {
             }
         );
         assert_eq!(Settings::from_json(&t.to_json()).unwrap(), t);
+    }
+
+    /// Y3b: Favoriten speichern und laden; Klickzählung an als Vorgabe.
+    #[test]
+    fn radio_browser_settings() {
+        let d = Settings::default();
+        assert!(d.radio_browser.report_clicks);
+        assert!(!d.to_json().contains("radio_browser"));
+        let mut s = Settings::default();
+        let fav = |u: &str| RadioFavorite {
+            uuid: u.into(),
+            name: format!("Sender {u}"),
+            url: format!("http://127.0.0.1/{u}"),
+            ..RadioFavorite::default()
+        };
+        assert!(s.radio_browser.toggle_favorite(fav("a")));
+        assert!(s.radio_browser.toggle_favorite(fav("b")));
+        assert!(!s.radio_browser.toggle_favorite(fav("a")));
+        assert!(s.radio_browser.toggle_favorite(fav("a")));
+        s.radio_browser.report_clicks = false;
+        let t = Settings::from_json(&s.to_json()).unwrap();
+        assert_eq!(t, s);
+        let uuids: Vec<&str> = t
+            .radio_browser
+            .favorites
+            .iter()
+            .map(|f| f.uuid.as_str())
+            .collect();
+        assert_eq!(uuids, ["b", "a"]);
+        // ohne Adresse bzw. doppelt: entfernt
+        let u = Settings::from_json(
+            r#"{"radio_browser": {"favorites": [{"uuid": "x", "name": "X"},
+                {"uuid": "y", "url": "http://h/y"}, {"uuid": "y", "url": "http://h/z"}]}}"#,
+        )
+        .unwrap();
+        assert!(u.radio_browser.report_clicks);
+        assert_eq!(u.radio_browser.favorites.len(), 1);
+        assert_eq!(u.radio_browser.favorites[0].url, "http://h/y");
     }
 
     #[test]

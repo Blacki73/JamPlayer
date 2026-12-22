@@ -4828,3 +4828,40 @@ Rückfragen: 288–298.
 
 2026-12-22 Spec-Team: Y3 zusammengeführt (0dc6be6), Antworten 288–298; make ci grün (890 Tests);
   PLAN-Tabelle nach Zusammenführung bereinigt (Y3 doppelt).
+
+2026-12-22 Implementierungs-Team: Y3b „Radio-Browser“ auf t07-y3b (ab 54dff61), Wunsch des
+  Projektinhabers. Grundlage: Y3b-Zeile in PLAN, öffentliche API-Doku von radio-browser.info
+  (docs.radio-browser.info: Serverwahl, User-Agent, Endpunkte, Felder), RFC 1035 (DNS);
+  sonst nichts Fremdes gelesen. Alle Tests gegen eigene Attrappen auf 127.0.0.1 (HTTP und
+  UDP-Namensserver), nie gegen den echten Dienst; keine Senderdaten im Repo oder Paket.
+- jam-net: dns (PTR-Abfrage über UDP an die Namensserver aus resolv.conf, komprimierte Namen,
+  Zeitlimit), radiobrowser (Discovery: DNS all.api.radio-browser.info → Adressen →
+  Rückwärtsauflösung → zufällige Reihenfolge, Ersatz /json/servers, feste Liste über
+  JAMPLAYER_RADIOBROWSER; Liste je Sitzung, bei Ausfall nächster Server; search mit
+  name/tag/countrycode bzw. country/language/codec/order/reverse/offset/limit/hidebroken,
+  topclick/topvote, tags/countries/languages nach stationcount, byuuid, url/{uuid};
+  nachsichtiges Lesen der Felder, Zahlen auch als Text), logos (LogoCache: nur PNG/JPEG/ICO,
+  512 KiB je Logo, 16 MiB gesamt, älteste zuerst weg). Abhängigkeit serde_json (schon im Baum).
+- jam-session: Einstellungen radio_browser (report_clicks, Vorgabe an; favorites mit uuid,
+  Name, Adresse, Logo, Land, Codec, Bitrate, Tags; höchstens 500, ohne Doppelte).
+- jamplayer: Fenster „Radio-Browser“ (rbwin/rbctl; Reiter, Suchfeld, Filter als Auswahl,
+  Liste mit Logo/Name/Land/Codec/Tags, Mehr laden, Klickzählung mit Datenschutzhinweis,
+  Abspielen/Zur Playlist „Radio“/Favorit/Schließen; Abfragen in Threads, veraltete Antworten
+  verworfen, ohne Netz Meldung, Favoriten offline), Menüpunkt und Kürzel Strg+Umschalt+R,
+  rbrowser (Client, Logo-Speicher, Zuordnung Abspieladresse → Logo; ICO-Leser für PNG und
+  BMP 24/32 Bit), Logo als Cover-Ersatz im Hauptfenster/Infobox (PlaybackState.cover) und
+  MPRIS (art_url). Tastenkürzel: Umschalt zählt bei Buchstaben.
+Angepasste Tests: GUI sleep_timer_stops_playback: Hauptmenü mit „Radio-Browser …“,
+  „Schlaftimer …“ jetzt Zeile 9 statt 8.
+Tests (neu): jam-net dns names_queries_and_answers, reverse_over_udp; radiobrowser
+  parse_station_and_query, shuffle_keeps_elements; logos sniff_formats; tests/radiobrowser.rs
+  search_paging_filters_and_user_agent, top_lists_categories_uuids_and_clicks,
+  failing_server_switches_to_next, dns_discovery_and_servers_fallback,
+  logo_cache_fetch_reject_and_limit; jam-session radio_browser_settings; jamplayer keys
+  (Strg+R/Strg+Umschalt+R), rbrowser decode_ico_bmp_and_png, favorites_and_stations, rbwin
+  layout_fits_and_hits, search_paging_selection_and_actions, tabs_filters_and_favorites,
+  rbctl search_play_clicks_and_favorites (Klickzählung an/aus, Favorit, Playlist „Radio“,
+  Favoriten ohne Netz); GUI radio_browser_search_and_play (Xvfb: Strg+Umschalt+R, Suche,
+  Doppelklick spielt den Attrappen-Sender, ICY-Titel angezeigt, Abruf gemeldet, Logo im
+  Speicher).
+Rückfragen: 299–305.
