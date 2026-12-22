@@ -4742,3 +4742,11 @@ Rückfragen: 272–279.
 2026-12-22 Spec-Team: Auf Wunsch des Projektinhabers Zwischenschritt „Editor-Grundlage“ in den PLAN
   aufgenommen: E0 (Spec-Team beobachtet den Original-Skin-Editor, Vorgabewerte/Typen/Wertebereiche,
   parallel zu 0.7.0) und E1 (schreibgeschützter Inspektor, nach 0.7.0).
+
+2026-12-22 Spec-Team (E0, erster Durchgang): Original-Skin-Editor 5.40.1435 in der Referenzumgebung
+  gestartet (Sprache Englisch gewählt), im Projekt „NewSkin“ einen LayoutContainer angelegt und alle
+  27 Elementklassen der Werkzeugleiste eingefügt; Objektinspektor per Bildschirmfoto + Texterkennung
+  (tesseract, in containers/spec-reference/setup.sh ergänzt) abgelesen → docs/spec/skin-editor-properties.md
+  v0.1 (28 Klassen, 441 Eigenschaften mit Vorgabe; Namen gegen den Katalog abgeglichen, unsichere Werte
+  [OCR?]). Auffällig: neue Elemente bringen Vorgabe-Bindungen mit (z. B. SeekBar „Waveform <-> prv…“).
+  Offen für E0: aufklappbare Eigenschaften, Wertebereiche, Container-Typen aus dem Kontextmenü.
