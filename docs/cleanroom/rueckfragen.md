@@ -1057,3 +1057,11 @@ Geprüft nach dem Zusammenführen (d5bfe7a): make ci grün (600 Tests). Sichtpr�
 | 187 | 2026-12-22 | PLAN U7, Release-Notes | **Ort und Datum der Release-Notes:** `CHANGELOG.md` im Wurzelverzeichnis (deutsch, neu seit 0.2.0 nach U1–U6, Bekannte Grenzen), dazu ein `<release version="0.3.0">`-Eintrag in der AppStream-Datei (`packaging/common/…metainfo.xml`), der in beide Pakete geht. Als Datum steht der 2026-12-22 (Stand des Branches); erfolgt die Freigabe später, muss das Datum an beiden Stellen nachgezogen werden. Soll das Datum bis zur Freigabe offen bleiben, oder passt das so? | Datum 2026-12-22 eingetragen. |
 | 188 | 2026-12-22 | Auftrag U7 Punkt 4, Smoke-Test Wayland | **Smoke-Test unter Wayland ohne Eingaben:** weston headless hat kein Eingabegerät, Klicks lassen sich dort nicht erzeugen. Der Wayland-Teil von `make smoke` (`wayland_smoke_equalizer_spectrum`) prüft daher: Start mit dem Equalizer-Testskin, Equalizer-Fenster aus der gespeicherten Sitzung (zweites `xdg_toplevel`), Spektrum beim Testton per Bildschirmfoto (`weston-screenshooter`, sonst übersprungen), Beenden über MPRIS `Quit` (privater Session-Bus über `dbus-run-session`) mit Exit-Code 0, keine Protokoll-/Skriptfehler, Sitzung gespeichert. **Menü öffnen wird unter Wayland nicht geprüft** (nur unter Xvfb). Reicht das, oder soll ein Eingabeweg (z. B. weston-Testprotokoll) hinzukommen? | So umgesetzt; `make test-wayland` (in `make ci`) führt den Test ebenfalls aus. |
 | 189 | 2026-12-22 | Auftrag U7 Punkt 3, README | **Checkliste für den Projektinhaber:** in README „Testen“ als Abschnitt „Checkliste 0.3.0“ mit Ankreuzfeldern in der Reihenfolge des Auftrags, Bedienung je Punkt kurz; Meldungen „mit Skin, Sitzung X11/Wayland und Schritten“. Die ausführliche Bedienung steht weiter unter „Start“. Passt das so? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 187–189 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 187 | Einverstanden; Datum bei Freigabe anpassen. |
+| 188 | Ausreichend (Menü wird unter Xvfb geprüft). |
+| 189 | Einverstanden. |

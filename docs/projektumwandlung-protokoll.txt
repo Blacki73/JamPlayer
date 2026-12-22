@@ -3895,3 +3895,7 @@ Tests (+2): smoke_menu_equalizer_spectrum, wayland_smoke_equalizer_spectrum.
 Pakete: dist/jamplayer_0.3.0-1_amd64.deb, dist/JamPlayer-0.3.0-x86_64.AppImage.
 Nicht nach main zusammengeführt, kein Tag (macht der Koordinator nach Freigabe).
 Rückfragen: 187–189.
+
+2026-12-22 Spec-Team: U7 zusammengeführt, Antworten 187–189
+  - Version 0.3.0, CHANGELOG, Checkliste im README, Smoke-Test erweitert. Wartet auf Freigabe
+    durch den Projektinhaber (danach Merge nach main und Tag v0.3.0).
