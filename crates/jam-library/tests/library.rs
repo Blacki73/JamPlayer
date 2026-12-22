@@ -254,6 +254,7 @@ fn synthetic(k: usize) -> Scanned {
             track: Some((k % 10) as u32 + 1),
         },
         cover: Cover::Embedded,
+        rating: 0,
     }
 }
 
@@ -355,4 +356,34 @@ fn ten_thousand_entries() {
     );
     assert_eq!(back.len(), 10_000);
     assert!(t.elapsed() < Duration::from_secs(10));
+}
+
+/// Antwort 221: Bewertung aus dem Tag (FLAC, `FMPS_RATING`) wird beim ersten Einlesen
+/// übernommen. Ohne `flac` im System übersprungen.
+#[test]
+fn rating_from_tag_on_first_scan() {
+    let d = TempDir::new("rating");
+    let w = d.0.join("src.wav");
+    wav(&w, 300, 1, "Bewertet", "X", "Y");
+    let music = d.0.join("musik");
+    std::fs::create_dir_all(&music).unwrap();
+    let flac = music.join("r.flac");
+    let ok = std::process::Command::new("flac")
+        .args([
+            "-s",
+            "-f",
+            "-o",
+            flac.to_str().unwrap(),
+            w.to_str().unwrap(),
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok {
+        eprintln!("flac fehlt, übersprungen");
+        return;
+    }
+    jam_tags::rating::write_rating(&flac, Some(Stamp::of(&flac).unwrap()), 4).unwrap();
+    let s = open(&d.0.join("lib.json"), &[&music]);
+    assert_eq!(s.rating(&flac), Some(4));
+    s.shutdown();
 }

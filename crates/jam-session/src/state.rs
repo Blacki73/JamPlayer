@@ -238,6 +238,16 @@ pub struct WindowLayout {
     /// `scope`; fehlt = aus.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visualization: Option<String>,
+    /// Fenster der Musikbibliothek (W2): Lage und Größe, offen, Lage des Teilers (Größe des
+    /// Baums in Pixeln), gewählte Gruppierung (Index der Vorlage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<WindowGeom>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub library_open: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_split: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_grouping: Option<usize>,
 }
 
 impl WindowLayout {

@@ -183,7 +183,7 @@ impl Combo {
 }
 
 /// Belegbare Aktionen: Kennung, Vorgabe, Schlüssel der Beschriftung.
-pub const ACTIONS: [(&str, &str, &str); 13] = [
+pub const ACTIONS: [(&str, &str, &str); 14] = [
     ("play_pause", "Space", "keys.play_pause"),
     ("next", "Ctrl+Right", "keys.next"),
     ("previous", "Ctrl+Left", "keys.previous"),
@@ -197,6 +197,8 @@ pub const ACTIONS: [(&str, &str, &str); 13] = [
     ("info", "F4", "keys.info"),
     ("quick_search", "Ctrl+f", "keys.quick_search"),
     ("settings", "Ctrl+p", "keys.settings"),
+    // W2: Musikbibliothek (wie das Hauptmenü des Vorbilds, `ui-menus.md` §5)
+    ("library", "Ctrl+m", "keys.library"),
 ];
 
 /// Feste Tasten (Playlist, Dialoge), nicht belegbar.

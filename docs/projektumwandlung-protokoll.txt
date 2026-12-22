@@ -4282,3 +4282,34 @@ Tests (neu): jam-library db (add_update_remove_and_orphans, json_round_trip_with
 Rückfragen: 219–221.
 
 2026-12-22 Spec-Team: W1 zusammengeführt (ab232cd), Antworten 219–221; make ci grün (695 Tests).
+
+2026-12-22 Implementierungs-Team: W2 „Musikbibliothek im Skin“ (Branch t05-w2 ab db0b7de)
+Grundlage: docs/spec/skin-library.md v0.1, skin-list-controls.md, Antworten 219/221.
+- jam-library: Bewertung aus Tags (POPM/FMPS_RATING) beim ersten Einlesen, solange die
+  Bibliothek keine hat (Antwort 221); ausgeschlossene Titel (`excluded` in library.json,
+  Schema bleibt 1): Entfernen aus der Bibliothek ohne Löschen, übergangen beim Einlesen bis
+  zum erneuten Aufnehmen des Ordners (Library::exclude/include_under, Service exclude/
+  include_folder).
+- jam-skin-engine: library.rs (LibraryView, TreeNode, LibraryHit, LibraryMetrics);
+  RestState/PinSource mit Bibliotheksdaten (MLTable Count/Duration/Size/ContentInfo/
+  GroupMode, GroupingPresets, DataSources, aktive Registerkarte); Listen zeichnen Zellen
+  (Tabelle mit waagerechtem Bildlauf, Baum mit Einrückung, Auswahl/Fokus), Trefferprüfung
+  und Maße; LayoutSplitView-Teiler verschiebbar (splitter_at/split_size/set_split_size);
+  playlist_drop_index für Ablegen in der Playlist.
+- jam-session: WindowLayout library, library_open, library_split, library_grouping.
+- jamplayer: mlwin.rs (Fenster MusicLibraryFrame: Öffnen per Hauptmenü mit Haken, Strg+M,
+  Skin-Knöpfe/Aktionen acML…; Datenquellen Lokale Dateien/Lesezeichen; Gruppierungen mit
+  Baum und Knoten „*“; Tabelle nach §3.2; Schnellsuche wie Playlist; Doppelklick/Eingabe →
+  aktive Playlist und abspielen; Ziehen von Zeilen/Knoten in die Playlist; Kontextmenü mit
+  Bewertung; Entfernen mit Nachfrage; Ordner aufnehmen; Teiler; Lage/Zustand in der
+  Sitzung); offenes Fenster folgt dem Einlesen (Tick); Testskin mit kleinem
+  MusicLibraryFrame; Sprachdateien.
+- PLAN §5 Risiko R10 (Ladezeit großer Bibliotheken, messen in W7), Stand 0.5.0; CHANGELOG.
+Angepasste Tests: jamplayer keys (ACTIONS jetzt 14 mit „library“ Strg+M), jam-session
+  tests/state.rs (neue Felder im Literal).
+Tests (neu): jam-library db rating_from_tags_only_without_own,
+  excluded_stay_out_until_folder_added, tests/library.rs rating_from_tag_on_first_scan;
+  jamplayer mlwin empty_library_rest, grouping_and_tree_filter, quick_search_filters,
+  double_click_and_drag_to_playlist, remove_asks_and_keeps_files,
+  splitter_moves_and_is_saved, rows_show_cells, texts; GUI (Xvfb) music_library_window.
+Rückfragen: 222–224.

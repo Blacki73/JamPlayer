@@ -206,6 +206,15 @@ impl FormWindow {
         );
         // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
         // als Popup, V6)
+        // W2: Musikbibliothek (Haken = Fenster offen)
+        v.push(
+            with_key(
+                MenuItem::new("library", tr("menu.library")),
+                self.bindings.label("library"),
+            )
+            .mark(Mark::Check, self.library_open())
+            .enabled(self.has_library_window()),
+        );
         v.push(
             MenuItem::new("infobox", tr("menu.infobox"))
                 .mark(Mark::Check, self.infobox_open())
@@ -362,6 +371,10 @@ impl FormWindow {
                 let open = !self.infobox_open();
                 r.redraw = self.set_infobox_open(open);
             }
+            "library" => {
+                let open = !self.library_open();
+                r.redraw = self.set_library_open(open);
+            }
             "qfi" => {
                 let on = !self.quick_info_enabled();
                 self.set_quick_info(on);
@@ -373,6 +386,7 @@ impl FormWindow {
                 r.redraw = self.edit_playlist(id);
             }
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
+            _ if id.starts_with("ml.") => return self.ml_menu_command(id),
             "pl.detach" => return self.detach_playlist(false),
             "pl.dock" => return self.dock_playlist(),
             _ => {
@@ -536,7 +550,11 @@ impl FormWindow {
             Choice::Chosen(paths) if !paths.is_empty() => match after {
                 AfterChoose::Add => self.add_paths(&paths) > 0,
                 AfterChoose::Open => self.open_paths(&paths),
-                AfterChoose::LibraryFolder => self.add_library_folders(&paths),
+                AfterChoose::LibraryFolder => {
+                    // erneut aufgenommene Ordner: entfernte Titel wieder zulassen (W2)
+                    self.ml_include_folders(&paths);
+                    self.add_library_folders(&paths)
+                }
             },
             Choice::Unavailable(msg) => {
                 eprintln!("{msg}");

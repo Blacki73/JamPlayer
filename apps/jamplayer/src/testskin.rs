@@ -28,6 +28,15 @@
 //! waagerechter Schieber `Bal` (`prvBalance`) bei [`EQ_BALANCE`], `EqualizerDisplay` bei
 //! [`EQ_CURVE`] (Kurve [`EQ_CURVE_COLOR`]), Knopf `Switch` (`acEqualizerSwitch`) bei
 //! [`EQ_SWITCH`] und Menüknopf `Presets` (`pmEQPresets`) bei [`EQ_PRESETS`].
+//!
+//! W2: [`skin_with_forms`] enthält ein kleines `MusicLibraryFrame` ([`ML_SIZE`]): Kopfleiste
+//! 20 hoch mit Gruppierungsknopf [`ML_GROUP_BTN`] (`prvMusicLibraryManager.GroupingPresets`),
+//! Infotext [`ML_INFO`] (`MLTable.ContentInfo`) und Schließen [`ML_CLOSE`]
+//! (`MusicLibraryFrame.Visible`); Fußleiste 20 hoch mit Hinzufügen [`ML_ADD`]
+//! (`acMLAddFiles`), Entfernen [`ML_DEL`] (`acMLTableDeleteSelected`) und Suchfeld
+//! [`ML_SEARCH`]; dazwischen `MLContent` (`LayoutSplitView`, Teiler [`ML_SPLITTER`] breit) mit
+//! dem Baum (`laLeft`, [`ML_TREE_W`] breit) und der Tabelle (`laClient`). Listen ohne Rahmen
+//! und Gitter, Zeilenfarben [`ML_ROW1`]/[`ML_ROW2`], Schrift Tahoma −9 weiß.
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -865,6 +874,8 @@ pub fn skin_with_forms() -> Skin {
         image("TrayBg", tw, th, 1, |_, _, _| TRAY_BG),
         image("Gauge", 40, 8, 3, |k, _, _| GAUGE_FRAMES[k as usize]),
     ]);
+    // W2: Musikbibliothek
+    s.resources.extend(ml_form());
     for r in &mut s.resources {
         if r.kind == ResourceKind::Layout && r.name == "Schema" {
             let mut forms = Element::new("forms");
@@ -877,6 +888,15 @@ pub fn skin_with_forms() -> Skin {
             ] {
                 forms = forms.child(Element::new("form").attr("name", f));
             }
+            let (mw, mh) = ML_SIZE;
+            forms = forms.child(
+                Element::new("form")
+                    .attr("name", "MusicLibraryFrame")
+                    .child(
+                        Element::new("properties")
+                            .child(prop("InitialSize", &format!("{mw},{mh}"))),
+                    ),
+            );
             let schema = Element::new("skin")
                 .child(Element::new("properties").child(menu_group()))
                 .child(forms);
@@ -884,6 +904,197 @@ pub fn skin_with_forms() -> Skin {
         }
     }
     s
+}
+
+/// W2: Größe des Formulars `MusicLibraryFrame` in [`skin_with_forms`].
+pub const ML_SIZE: (u32, u32) = (300, 200);
+/// W2: Hintergrund des Bibliotheksfensters.
+pub const ML_BG: [u8; 4] = px(15, 15, 35);
+/// W2: Zeilenfarben der Listen (gerade/ungerade).
+pub const ML_ROW1: [u8; 4] = px(30, 30, 30);
+pub const ML_ROW2: [u8; 4] = px(40, 40, 40);
+/// W2: Breite des Baums und des Teilers.
+pub const ML_TREE_W: i32 = 100;
+pub const ML_SPLITTER: i32 = 4;
+/// W2: Farbe des Teilers.
+pub const ML_SPLIT_COLOR: [u8; 4] = px(200, 200, 0);
+/// W2: Knöpfe und Felder (x, y, w, h im Fenster; Kopf- und Fußleiste je 20 hoch).
+pub const ML_GROUP_BTN: (i32, i32, i32, i32) = (2, 2, 60, 16);
+pub const ML_INFO: (i32, i32, i32, i32) = (66, 3, 150, 14);
+pub const ML_CLOSE: (i32, i32, i32, i32) = (280, 2, 16, 16);
+pub const ML_ADD: (i32, i32, i32, i32) = (2, 182, 16, 16);
+pub const ML_DEL: (i32, i32, i32, i32) = (20, 182, 16, 16);
+pub const ML_SEARCH: (i32, i32, i32, i32) = (40, 182, 120, 16);
+
+/// W2: Formular `MusicLibraryFrame` (siehe Moduldoku).
+fn ml_form() -> Vec<Resource> {
+    let argb = |c: [u8; 4]| {
+        (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
+            .to_string()
+    };
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let font = |name: &str| {
+        nested(
+            name,
+            vec![
+                prop("Name", "Tahoma"),
+                prop("Height", "-9"),
+                prop("Color", "-1"),
+            ],
+        )
+    };
+    let color = |name: &str, c: [u8; 4]| nested(name, vec![prop("Value", &argb(c))]);
+    let btn = |name: &str, r: (i32, i32, i32, i32), src: &str, pin: &str| {
+        bound_at(
+            "Button",
+            name,
+            r,
+            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+            (src, pin, "Action"),
+        )
+    };
+    // Kopf- und Fußleiste: Lage relativ zur Leiste
+    let in_bar = |r: (i32, i32, i32, i32), y0: i32| (r.0, r.1 - y0, r.2, r.3);
+    let bar = |name: &str, align: &str, controls: Vec<Element>| {
+        let mut c = item(
+            "LayoutContainer",
+            name,
+            vec![
+                prop("Alignment", align),
+                prop("SizeMinimal", "0,20"),
+                prop("SizeMaximal", "0,20"),
+            ],
+        );
+        let mut ctl = Element::new("controls");
+        ctl.children = controls;
+        c.children.push(ctl);
+        c
+    };
+    let head = bar(
+        "MLHead",
+        "laTop",
+        vec![
+            btn(
+                "MLGroupBtn",
+                ML_GROUP_BTN,
+                "prvMusicLibraryManager",
+                "GroupingPresets",
+            ),
+            bound_at(
+                "TextDisplay",
+                "MLInfo",
+                ML_INFO,
+                vec![Element::new("property")
+                    .attr("name", "Font")
+                    .child(prop("Color", "-1"))],
+                ("MLTable", "ContentInfo", "DisplayValue"),
+            ),
+            btn("MLClose", ML_CLOSE, "MusicLibraryFrame", "Visible"),
+        ],
+    );
+    let foot_y = ML_SIZE.1 as i32 - 20;
+    let foot = bar(
+        "MLFoot",
+        "laBottom",
+        vec![
+            btn("MLAdd", in_bar(ML_ADD, foot_y), "acMLAddFiles", "Action"),
+            btn(
+                "MLDel",
+                in_bar(ML_DEL, foot_y),
+                "acMLTableDeleteSelected",
+                "Action",
+            ),
+            control_at(
+                "SearchEdit",
+                "MLSearch",
+                in_bar(ML_SEARCH, foot_y),
+                vec![font("Font")],
+                None,
+            ),
+        ],
+    );
+    let list = |link: &str, name: &str, w: i32| {
+        let place = Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,1,1")
+            .attr("margins", "0,0,0,0")
+            .attr("Size", format!("{w},160"));
+        Element::new("control")
+            .attr("link", link)
+            .attr("name", name)
+            .child(
+                Element::new("properties")
+                    .child(place)
+                    .child(prop("Borders", ""))
+                    .child(prop("GridLines", ""))
+                    .child(prop("ParentBackground", "False"))
+                    .child(color("BackgroundColor", ML_BG))
+                    .child(color("RowColor1", ML_ROW1))
+                    .child(color("RowColor2", ML_ROW2))
+                    .child(font("Font"))
+                    .child(font("ColumnHeaderFont"))
+                    .child(font("AlphabeticIndexCellFont"))
+                    .child(prop("TextureBackgroundHorz", "MLsbBg"))
+                    .child(prop("TextureThumbHorz", "MLsbTh")),
+            )
+    };
+    let pane = |name: &str, align: &str, min: &str, control: Element| {
+        let mut c = item(
+            "LayoutContainer",
+            name,
+            vec![prop("Alignment", align), prop("SizeMinimal", min)],
+        );
+        c.children.push(Element::new("controls").child(control));
+        c
+    };
+    let mut split = item(
+        "LayoutSplitView",
+        "MLContent",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("TextureSplitter", "MLSplit"),
+        ],
+    );
+    split.children.push(
+        Element::new("items")
+            .child(pane(
+                "MLTreePane",
+                "laLeft",
+                &format!("{ML_TREE_W},0"),
+                list("MLGroupingTree", "MLTree", ML_TREE_W),
+            ))
+            .child(pane(
+                "MLTablePane",
+                "laClient",
+                "0,0",
+                list("MLTable", "MLTbl", 196),
+            )),
+    );
+    let mut root = item(
+        "LayoutContainer",
+        "MusicLibraryFrame",
+        vec![prop("Alignment", "laClient"), prop("Texture", "MLBg")],
+    );
+    root.children
+        .push(Element::new("items").child(head).child(foot).child(split));
+    let (w, h) = ML_SIZE;
+    vec![
+        Resource {
+            kind: ResourceKind::Layout,
+            name: "MusicLibraryFrame".into(),
+            data: write_sxml(&layout(vec![root])).unwrap(),
+        },
+        image("MLBg", w, h, 1, |_, _, _| ML_BG),
+        image("MLSplit", ML_SPLITTER as u32, 10, 1, |_, _, _| {
+            ML_SPLIT_COLOR
+        }),
+        image("MLsbBg", 10, 6, 1, |_, _, _| px(70, 70, 70)),
+        image("MLsbTh", 10, 6, 1, |_, _, _| px(160, 160, 160)),
+    ]
 }
 
 /// [`skin_with_forms`] als ACS5-Datei.

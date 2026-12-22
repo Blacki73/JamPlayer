@@ -15,6 +15,8 @@ pub mod infoctl;
 pub mod libctl;
 #[path = "menus.rs"]
 pub mod menus;
+#[path = "mlwin.rs"]
+pub mod mlwin;
 #[path = "qsearch.rs"]
 mod qsearch;
 #[path = "settingsctl.rs"]
@@ -367,6 +369,7 @@ impl ActionHandler for Handler {
         match ACTIONS
             .iter()
             .chain(formwins::FORM_ACTIONS)
+            .chain(mlwin::ML_ACTIONS)
             .find(|a| a.eq_ignore_ascii_case(name))
         {
             Some(a) => {
@@ -925,6 +928,7 @@ impl FormWindow {
                     r.redraw |= self.set_equalizer_open(open);
                 }
                 Command::Action(a) if self.forms_command(&a, r) => {}
+                Command::Action(a) if self.ml_command(&a, r) => {}
                 c => {
                     if let Some(live) = self.live.as_mut() {
                         live.run(&c);
@@ -998,7 +1002,12 @@ impl WindowContent for FormWindow {
         } else if self.menu.is_some() || self.chooser.is_some() || self.qfi_waiting() {
             Some(MENU_TICK)
         } else {
-            (self.live.is_some() || self.desktop.is_some() || self.library_busy()).then_some(TICK)
+            // offene Musikbibliothek (W2): Änderungen der Bibliothek nachführen
+            (self.live.is_some()
+                || self.desktop.is_some()
+                || self.library_busy()
+                || self.library_open())
+            .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
         let clock = self.form.next_wakeup().map(|t| {
@@ -1090,6 +1099,9 @@ impl WindowContent for FormWindow {
                 self.menu_request = Some((MenuRequest::PlaylistContext(x, y), None));
             }
         }
+        if self.menu.is_none() || self.forms.ml.menu_request.is_some() {
+            self.ml_open_menu(env);
+        }
         if let Some((req, from)) = self.menu_request.take() {
             let mut env = *env;
             let pos = match from {
@@ -1113,6 +1125,7 @@ impl WindowContent for FormWindow {
         v.extend(self.info_specs(env));
         v.extend(self.settings_specs(env));
         v.extend(self.forms_specs(env));
+        v.extend(self.ml_spec(env.screen));
         v
     }
 
@@ -1122,6 +1135,7 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.pl_render(size),
             crate::infowin::INFO_KEY => self.info_render(size),
             crate::settingswin::SETTINGS_KEY => self.settings_render(size),
+            mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
     }
@@ -1132,6 +1146,7 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.pl_pointer(event),
             crate::infowin::INFO_KEY => self.info_pointer(event),
             crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
+            mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
     }
@@ -1141,6 +1156,8 @@ impl WindowContent for FormWindow {
             || (key == crate::settingswin::SETTINGS_KEY && self.prefs.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
+            // Musikbibliothek (W2): Tabelle und Schnellsuche
+            || (key == mlwin::ML_KEY && self.library_open())
     }
 
     fn extra_key(&mut self, key: u64, k: Option<Key>, text: Option<&str>) -> Reaction {
@@ -1149,6 +1166,9 @@ impl WindowContent for FormWindow {
         }
         if key == crate::settingswin::SETTINGS_KEY {
             return self.settings_key(k);
+        }
+        if key == mlwin::ML_KEY {
+            return self.ml_key(k, text);
         }
         k.map_or_else(Reaction::default, |k| self.key(k))
     }
@@ -1162,6 +1182,10 @@ impl WindowContent for FormWindow {
             winlayout::PL_KEY => self.dock_playlist(),
             crate::infowin::INFO_KEY => self.info_close_requested(),
             crate::settingswin::SETTINGS_KEY => self.close_settings(),
+            mlwin::ML_KEY => Reaction {
+                redraw: self.set_library_open(false),
+                ..Reaction::default()
+            },
             k => self.forms_closed(k),
         }
     }
@@ -1365,6 +1389,7 @@ impl FormWindow {
             "locate" => return self.run_menu_command("locate"),
             "info" => return self.run_menu_command("info"),
             "settings" => return self.open_settings(),
+            "library" => return self.run_menu_command("library"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {

@@ -60,6 +60,14 @@ pub trait PinSource: Debug + Send + Sync {
     fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
         None
     }
+    /// Inhalt der Musikbibliothek (W2, `skin-library.md` §2); `None` = Ruhezustand.
+    fn library(&self) -> Option<&crate::library::LibraryView> {
+        None
+    }
+    /// Aktive Registerkarte eines `TabControl` an `source.pin` (Vorgabe die erste).
+    fn active_tab(&self, _source: &str, _pin: &str) -> usize {
+        0
+    }
     /// `PositionDefault` als Anteil 0…1 (Rechtsklick, `ui-behaviour.md` v0.2 §2.3); `None` =
     /// nicht festgelegt. Vorgaben nach [`default_slider_position`].
     fn slider_default(&self, source: &str, pin: &str) -> Option<f64> {
@@ -196,6 +204,8 @@ pub struct RestState {
     steps: HashMap<String, f64>,
     /// Inhalt der aktiven Playlist (T4).
     playlist: Option<crate::playback::PlaylistData>,
+    /// Inhalt der Musikbibliothek (W2).
+    library: Option<crate::library::LibraryView>,
     /// Pins, die zugleich Aktion und Zustand sind (z. B. `prvEqualizer.Enabled`): als Aktion
     /// immer verfügbar, unabhängig vom Zustandswert (U5).
     toggles: Vec<(String, String)>,
@@ -342,6 +352,7 @@ impl RestState {
             sliders: HashMap::new(),
             steps: HashMap::new(),
             playlist: None,
+            library: None,
             toggles: Vec::new(),
         }
     }
@@ -415,6 +426,42 @@ impl RestState {
         self.playlist = Some(playlist);
     }
 
+    /// Setzt den Inhalt der Musikbibliothek (W2) samt Pins: `MLTable.Count`, `.Duration`,
+    /// `.Size`, `.ContentInfo`, `.GroupMode`, `prvMusicLibraryManager.GroupingPresets`.
+    pub fn set_library(&mut self, lib: crate::library::LibraryView) {
+        self.set_display("MLTable", "Count", TextValue::Number(lib.rows.len() as i64));
+        self.set_display(
+            "MLTable",
+            "Duration",
+            TextValue::Time {
+                ms: lib.total_ms,
+                days: true,
+            },
+        );
+        self.set_display(
+            "MLTable",
+            "Size",
+            TextValue::Text(crate::playback::format_size(lib.total_size)),
+        );
+        self.set_display(
+            "MLTable",
+            "ContentInfo",
+            TextValue::Text(lib.content_info()),
+        );
+        self.set_builtin("MLTable", "GroupMode", ExprValue::Int(lib.group_mode));
+        self.set_builtin(
+            "prvMusicLibraryManager",
+            "GroupingPresets",
+            ExprValue::Text(lib.grouping.clone()),
+        );
+        self.set_display(
+            "prvMusicLibraryManager",
+            "GroupingPresets",
+            TextValue::Text(lib.grouping.clone()),
+        );
+        self.library = Some(lib);
+    }
+
     /// Setzt den Schritt je Mausrad-Raste eines Reglers (Anteil 0…1).
     pub fn set_slider_step(&mut self, source: &str, step: f64) {
         self.steps.insert(key(source), step);
@@ -429,6 +476,17 @@ impl RestState {
 impl PinSource for RestState {
     fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
         self.playlist.as_ref()
+    }
+
+    fn library(&self) -> Option<&crate::library::LibraryView> {
+        self.library.as_ref()
+    }
+
+    fn active_tab(&self, source: &str, pin: &str) -> usize {
+        match (&self.library, key(source).as_str(), key(pin).as_str()) {
+            (Some(l), "prvmusiclibrarymanager", "datasources") => l.source,
+            _ => 0,
+        }
     }
 
     fn slider_step(&self, source: &str, _pin: &str) -> f64 {
@@ -468,6 +526,12 @@ impl PinSource for RestState {
     /// `skin-list-controls.md` §1.1: eine Playlist „Default“ bzw. vier Datenquellen der
     /// Bibliothek (Sprache `english`).
     fn tabs(&self, source: &str, pin: &str) -> Option<Vec<String>> {
+        // Datenquellen des Players (W2, `skin-library.md` §2)
+        if let Some(l) = &self.library {
+            if key(source) == "prvmusiclibrarymanager" && key(pin) == "datasources" {
+                return Some(l.sources.clone());
+            }
+        }
         let names: &[&str] = match (key(source).as_str(), key(pin).as_str()) {
             ("prvplaylistmanager", "action") => &["Default"],
             ("prvmusiclibrarymanager", "datasources") => {

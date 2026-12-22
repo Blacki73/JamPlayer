@@ -310,6 +310,8 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Vom Benutzer verschobene Teiler (`LayoutSplitView`, W2): Größe des Nicht-Client-Kinds.
+    split_sizes: HashMap<usize, i32>,
     /// Fenster hat den Tastaturfokus (Listen: `…Inactive`-Farben ohne Fokus; U2).
     list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
@@ -473,6 +475,7 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            split_sizes: HashMap::new(),
             list_active: true,
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
@@ -1957,7 +1960,22 @@ impl Form {
             let bg = self.layout_background(c);
             let [ml, mt, mr, mb] = bg.margins;
             let avail = shrink(r, bg.margins);
-            let (pw, ph) = self.preferred_size(c);
+            let (mut pw, mut ph) = self.preferred_size(c);
+            // verschobener Teiler (W2): Größe des Nicht-Client-Kinds eines SplitView
+            if let Some(&s) = self.split_sizes.get(&i) {
+                if items.len() == 2 && bg.alignment != Alignment::Client {
+                    let (tw, th) = self.splitter_size(i);
+                    match bg.alignment {
+                        Alignment::Left | Alignment::Right => {
+                            pw = s.clamp(0, (r.w - tw - ml - mr).max(0));
+                        }
+                        Alignment::Top | Alignment::Bottom => {
+                            ph = s.clamp(0, (r.h - th - mt - mb).max(0));
+                        }
+                        _ => {}
+                    }
+                }
+            }
             // Quer zur Ausrichtung die volle Ausdehnung, ohne SizeMinimal/SizeMaximal (§2.2
             // Schritt 4 v0.14); `AllowResizeBy…` = False hält weiter die Wunschgröße
             // [UNBESTÄTIGT, Rückfrage 94]
@@ -2234,6 +2252,51 @@ impl Form {
             .and_then(|t| self.image_named(&t.image))
             .and_then(|img| img.frame_rect(0))
             .map_or((0, 0), |f| (f.width as i32, f.height as i32))
+    }
+
+    /// `LayoutSplitView` mit Teilerspur unter (`x`, `y`) (W2: Teiler verschieben). Die Spur
+    /// greift 3 Pixel weiter als gezeichnet, damit auch dünne Teiler zu fassen sind.
+    pub fn splitter_at(&self, x: i32, y: i32) -> Option<usize> {
+        (0..self.nodes.len()).find(|&k| {
+            self.nodes[k].visible
+                && self.nodes[k].splitter.is_some_and(|sp| {
+                    let g = Rect::new(sp.x - 3, sp.y - 3, sp.w + 6, sp.h + 6);
+                    g.contains(x, y)
+                })
+        })
+    }
+
+    /// Erster `LayoutSplitView` mit Teilerspur (Sitzung, W2).
+    pub fn first_splitter(&self) -> Option<usize> {
+        (0..self.nodes.len()).find(|&k| self.nodes[k].splitter.is_some())
+    }
+
+    /// Größe des Nicht-Client-Kinds des SplitView `i` und ob der Teiler senkrecht steht
+    /// (Kind links/rechts).
+    pub fn split_size(&self, i: usize) -> Option<(i32, bool)> {
+        self.nodes.get(i)?.splitter?;
+        let items = self.visible_items(i);
+        let c = items
+            .iter()
+            .copied()
+            .find(|&c| self.layout_background(c).alignment != Alignment::Client)?;
+        let r = self.nodes[c].rect;
+        match self.layout_background(c).alignment {
+            Alignment::Left | Alignment::Right => Some((r.w, true)),
+            _ => Some((r.h, false)),
+        }
+    }
+
+    /// Teiler des SplitView `i` verschieben: Größe des Nicht-Client-Kinds (begrenzt auf den
+    /// Platz); `true` bei Änderung.
+    pub fn set_split_size(&mut self, i: usize, size: i32) -> bool {
+        if self.nodes.get(i).is_none_or(|n| n.splitter.is_none()) {
+            return false;
+        }
+        let before = self.split_size(i);
+        self.split_sizes.insert(i, size.max(0));
+        self.relayout();
+        self.split_size(i) != before
     }
 
     /// Zeichnet `TextureSplitter` (Einzelbild 0) in die Teilerspur von `i` (§7.14).

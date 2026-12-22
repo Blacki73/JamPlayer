@@ -415,6 +415,21 @@ impl LibraryService {
         f(&mut lock(&self.shared.lib))
     }
 
+    /// Titel aus der Bibliothek entfernen (nicht von der Platte, W2) und speichern; Zahl der
+    /// entfernten.
+    pub fn exclude(&self, paths: &[PathBuf]) -> usize {
+        let n = lock(&self.shared.lib).exclude(paths, unix_now());
+        self.shared.save();
+        n
+    }
+
+    /// Ordner wieder aufnehmen: dort entfernte Titel zulassen und neu einlesen.
+    pub fn include_folder(&self, dir: &Path) {
+        if lock(&self.shared.lib).include_under(dir) {
+            self.rescan();
+        }
+    }
+
     /// Eine gezählte Wiedergabe.
     pub fn record_play(&self, path: &Path) -> bool {
         lock(&self.shared.lib).record_play(path, unix_now())

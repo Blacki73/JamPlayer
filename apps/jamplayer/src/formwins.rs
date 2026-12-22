@@ -175,6 +175,9 @@ pub struct Panes {
     pub copied: Vec<(String, String)>,
     /// Desktop-Zwischenablage benutzen (Tests: aus)
     pub desktop_clipboard: bool,
+    /// Musikbibliothek (W2): Formular und Zustand
+    pub library: Option<SkinPane>,
+    pub ml: super::mlwin::MlState,
 }
 
 impl Panes {
@@ -183,6 +186,7 @@ impl Panes {
             infobox: SkinPane::load(skin, main, &[INFOBOX_FORM], &handler),
             qfi: SkinPane::load(skin, main, &[QFI_FORM], &handler),
             tray: SkinPane::load(skin, main, &TRAY_FORMS, &handler),
+            library: SkinPane::load(skin, main, &[super::mlwin::ML_FORM], &handler),
             ..Panes::empty()
         }
     }
@@ -204,6 +208,8 @@ impl Panes {
             origin: (0, 0),
             copied: Vec::new(),
             desktop_clipboard: true,
+            library: None,
+            ml: Default::default(),
         }
     }
 
@@ -214,6 +220,15 @@ impl Panes {
         }
         if let Some(p) = self.infobox.as_mut() {
             p.open = l.infobox_open;
+        }
+        if let Some(p) = self.library.as_mut() {
+            p.pos = l.library.map(|g| (g.x, g.y));
+            p.open = l.library_open;
+        }
+        self.ml.size = l.library.map(|g| (g.w.max(1), g.h.max(1)));
+        self.ml.split = l.library_split;
+        if let Some(g) = l.library_grouping {
+            self.ml.set_grouping(g);
         }
         self.qfi_enabled = !l.quick_info_off;
         self.tray_pin = l.tray_pinned;
@@ -229,6 +244,15 @@ impl Panes {
                 .map(|(x, y)| jam_session::state::WindowGeom { x, y, w, h });
             l.infobox_open = p.open;
         }
+        if let Some(p) = self.library.as_ref() {
+            let (w, h) = self.ml.size.unwrap_or_else(|| p.size());
+            l.library = p
+                .pos
+                .map(|(x, y)| jam_session::state::WindowGeom { x, y, w, h });
+            l.library_open = p.open;
+        }
+        l.library_split = self.ml.split;
+        l.library_grouping = (self.ml.grouping != 0).then_some(self.ml.grouping);
         l.quick_info_off = !self.qfi_enabled;
         l.tray_pinned = self.tray_pin;
         l.tray_on_top = self.tray_on_top;
@@ -245,6 +269,9 @@ impl Panes {
         };
         keep(&mut self.infobox, old.infobox);
         keep(&mut self.tray, old.tray);
+        keep(&mut self.library, old.library);
+        self.ml = old.ml;
+        self.ml.invalidate();
         self.qfi_enabled = old.qfi_enabled;
         self.tray_pin = old.tray_pin;
         self.tray_on_top = old.tray_on_top;
@@ -259,6 +286,7 @@ impl Panes {
             .iter_mut()
             .chain(self.qfi.iter_mut())
             .chain(self.tray.iter_mut())
+            .chain(self.library.iter_mut())
     }
 }
 
@@ -442,6 +470,7 @@ impl FormWindow {
             INFOBOX_KEY => self.forms.infobox.as_ref(),
             QFI_KEY => self.forms.qfi.as_ref(),
             TRAY_KEY => self.forms.tray.as_ref(),
+            super::mlwin::ML_KEY => self.forms.library.as_ref(),
             _ => None,
         }
         .map(|p| &p.form)
@@ -450,8 +479,13 @@ impl FormWindow {
     /// Weitere Formulare im Wiedergabezustand: offene Fenster, Liedtext, Eintrag der
     /// Schnellinfo, Umschalter der Tray-Steuerung.
     pub(super) fn forms_apply(&mut self, st: &mut PlaybackState) {
+        // Musikbibliothek (W2): Inhalt nur bei offenem Fenster
+        st.library = self.ml_view();
         let f = &mut self.forms;
-        for p in [&f.infobox, &f.qfi, &f.tray].into_iter().flatten() {
+        for p in [&f.infobox, &f.qfi, &f.tray, &f.library]
+            .into_iter()
+            .flatten()
+        {
             let shown = if p.name == QFI_FORM {
                 f.hover.shown.is_some()
             } else {
@@ -549,6 +583,7 @@ impl FormWindow {
             INFOBOX_KEY => self.forms.infobox.as_mut(),
             QFI_KEY => self.forms.qfi.as_mut(),
             TRAY_KEY => self.forms.tray.as_mut(),
+            super::mlwin::ML_KEY => self.forms.library.as_mut(),
             _ => None,
         }
     }

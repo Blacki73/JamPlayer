@@ -173,6 +173,8 @@ pub struct PlaybackState {
     pub tray_pin: bool,
     /// siehe [`PlaybackState::tray_pin`]
     pub tray_on_top: bool,
+    /// Inhalt der Musikbibliothek (W2); `None` = Ruhezustand.
+    pub library: Option<crate::library::LibraryView>,
 }
 
 /// Equalizer-Werte für `prvEqualizer` (`skin-data-providers.md` §12, U4).
@@ -261,6 +263,7 @@ impl Default for PlaybackState {
             qfi: None,
             tray_pin: false,
             tray_on_top: false,
+            library: None,
         }
     }
 }
@@ -361,6 +364,9 @@ impl PlaybackState {
             TextValue::Text(pl.content_info()),
         );
         r.set_playlist(pl);
+        if let Some(lib) = &self.library {
+            r.set_library(lib.clone());
+        }
         // Umschalter (Testversion T3; Katalog: 0 = aus, 1 = an)
         for (src, on) in [
             ("acPlayerShuffle", self.shuffle),
