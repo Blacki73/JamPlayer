@@ -1476,3 +1476,18 @@ Geprüft nach dem Zusammenführen (73f1c49): make ci grün (844 Tests).
 | 277 | 2026-12-22 | Y1 Nr. 3 „Dauer ∞ bzw. leer“, Nr. 4 Anzeige | **Darstellung von Radio-Einträgen**: In der Playlist steht keine Dauer (wie bei nicht verfügbaren Einträgen). Zeile 1 zeigt Interpret – Titel aus ICY für den hörbaren Eintrag; sonst den Titel aus der Playlist, ersatzweise die Adresse. Im Hauptfenster: Titel/Interpret aus `StreamTitle` (Trennung am ersten „ - “; ohne Trenner alles als Titel), vor dem ersten Titel der Sendername (`icy-name`), Album = Sendername, Genre = `icy-genre`, Bitrate = `icy-br`, Länge 0 (Fortschrittsbalken leer, Spulen ohne Wirkung). Passt das zum Vorbild, oder soll „∞“ statt leer erscheinen? | Wie beschrieben. |
 | 278 | 2026-12-22 | Y1 Nr. 4 MPRIS | **MPRIS bei Radio**: `Metadata` ändert sich beim ICY-Wechsel mit derselben `mpris:trackid` (PropertiesChanged ohne Titelwechsel), `mpris:length` fehlt, `xesam:url` ist die Senderadresse, `xesam:album` der Sendername. `CanSeek` ist `false` (keine Länge). Soll beim Titelwechsel im Strom zusätzlich etwas anderes signalisiert werden (z. B. neue `trackid` je ICY-Titel, damit Scrobbler ihn als neuen Titel sehen; wichtig für Y4)? | Gleiche `trackid`, wie im Auftrag verlangt. |
 | 279 | 2026-12-22 | Y1 Nr. 3 „Adresse öffnen …“ | **Dialog „Adresse öffnen“**: Hauptmenü unter „Ordner öffnen …“, Strg+U (in den Einstellungen änderbar). Kleines Fenster wie „Umbenennen“: Feld „Adresse“, „Öffnen“/„Abbrechen“. Angenommen werden `http://` und `https://`, ohne Schema wird `http://` ergänzt, Leerzeichen und andere Schemata werden abgelehnt. Der Eintrag wird an die angezeigte Playlist gehängt und sofort gespielt (wie „Dateien öffnen“). Im Feld gehen Strg+C/X/V (Ablage des Desktops wie in der Schnellsuche). Wie verhält sich das Vorbild (eigene Playlist? Liste der letzten Adressen)? | Wie beschrieben. |
+
+### Antwort des Spec-Teams zu 272–279 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 272 | **Entscheidung des Projektinhabers:** `ring` als begründete Ausnahme (Kryptografie wird wie eine Systemschnittstelle behandelt; weit verbreitet und geprüft). In PLAN §3 und §6 (Entscheidungen) eintragen. |
+| 273 | Einverstanden; Öffnen eines Senders bitte nicht im UI-Thread blockieren (Fenster muss reagieren) – in Y2 nachziehen, falls derzeit blockierend. |
+| 274 | Einverstanden; Füllstand vorerst nur Tooltip. |
+| 275 | Bitte in Y2 beheben: Ogg/FLAC nach Neuverbinden mit neuem Dekoder fortsetzen (neuer Ogg-Strom). |
+| 276 | Einverstanden; HE-AAC als bekannte Grenze. |
+| 277 | Einverstanden. |
+| 278 | Einverstanden; für Y4 neue Track-ID je ICY-Titel zulässig, dann umstellen. |
+| 279 | Einverstanden (Anhängen an die gezeigte Playlist); Liste der letzten 10 Adressen im Dialog gern in Y2. |
+
+Geprüft nach dem Zusammenführen (b794f56): make ci grün (860 Tests).

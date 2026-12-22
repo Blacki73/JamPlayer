@@ -4735,3 +4735,6 @@ Tests (neu): jam-net url/http/icy (5) und tests/radio.rs (7: Engine bitgleich mi
   radio_open_address_shows_icy_titles (Xvfb: Strg+U, Adresse tippen, ICY-Titel und Wechsel).
 Nicht getestet: AAC-LC (kein AAC-Encoder im Container, Rückfrage 276).
 Rückfragen: 272–279.
+
+2026-12-22 Spec-Team: Y1 zusammengeführt (b794f56), Antworten 272–279; make ci grün (860 Tests).
+  Projektinhaber entscheidet: `ring` als Ausnahme für HTTPS (PLAN §6).

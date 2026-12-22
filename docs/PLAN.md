@@ -335,6 +335,7 @@ Getroffen am 2026-12-11 durch den Projektinhaber:
 
 | Thema | Entscheidung | Folge |
 |---|---|---|
+| Kryptografie (HTTPS) | `ring` (über rustls) als Ausnahme von „C nur für Systemschnittstellen“ | Entscheidung des Projektinhabers 2026-12-22 (Rückfrage 272): Kryptografie gilt wie eine Systemschnittstelle; `ring` ist weit verbreitet und geprüft. |
 | Lizenz | GPL-3.0 (im Projekt als `GPL-3.0-or-later` eingetragen) | Alle Abhängigkeiten müssen GPL-3-kompatibel sein (MIT, Apache-2.0, BSD, MPL-2.0, LGPL, GPL-3). Prüfung per `cargo-deny`, sobald es Abhängigkeiten gibt. |
 | Name | JamPlayer | – |
 | Quellen | Alle öffentlich verfügbaren Informationen | Skin-Editor-Hilfe, Foren, Blog und SDK-*Dokumentation* sind Spec-Quellen. Keine Disassemblierung von AIMP-Binärdateien (Cleanroom). |
