@@ -152,13 +152,15 @@ jamplayer --help
   „Beim Schließen in den Infobereich“ im Hauptmenü versteckt Schließen die Fenster, statt zu
   beenden (nur wenn ein Infobereich da ist; unter Wayland: minimieren).
 - **Dateiinfo (0.4, in Arbeit):** F4 oder „Dateiinfo“ im Kontextmenü der Playlist öffnet ein
-  eigenes Fenster (Farben und Schrift aus dem Skin-Menü) zum Eintrag mit Fokus: Pfad mit
+  eigenes Fenster (Farben und Schrift aus dem Skin-Menü, bei zu wenig Kontrast ganz in der
+  Vorgabe) zum Eintrag mit Fokus: Pfad mit
   Knöpfen Pfad kopieren, Ordner öffnen, vorheriger/nächster Eintrag (durch die markierten
   bzw. alle Einträge, Zähler „i / n“); Karten „Allgemein“ (Titel, Interpret, Album,
   Albuminterpret, Genre, Jahr, Titelnummer, Kommentar; Format, Dauer, Qualität, Größe,
   Geändert, ReplayGain; Cover aus der Datei oder `cover`/`folder`/`front`/`album` im Ordner)
   und „Liedtext“. Felder: Tab/Eingabe nächstes Feld, Strg+A/C/X/V, Strg+S speichert, Escape
-  schließt (ungespeicherte Änderungen verfallen, auch beim Blättern). Gespeichert wird nur,
+  schließt; bei ungespeicherten Änderungen fragen Schließen und Blättern „Änderungen
+  speichern?“ (Ja/Nein/Abbrechen, Tasten J/N/Escape). Gespeichert wird nur,
   wenn die Datei seit dem Öffnen unverändert ist; Playlist und MPRIS zeigen die neuen Werte
   sofort. Nicht beschreibbare Formate sind nur lesbar. Die Zwischenablage des Desktops nutzt
   `wl-copy`/`wl-paste` (Wayland) bzw. `xclip`/`xsel` (X11), sonst nur innerhalb von JamPlayer.

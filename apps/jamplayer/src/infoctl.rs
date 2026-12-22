@@ -9,7 +9,7 @@ use jam_render::Surface;
 use jam_tags::fileinfo::{self, TagFields};
 
 use super::{menus, shown_playlist, FormWindow};
-use crate::infowin::{Action, InfoPane, INFO_KEY, INFO_OFFSET, INFO_SIZE};
+use crate::infowin::{Action, After, InfoPane, INFO_KEY, INFO_OFFSET, INFO_SIZE};
 
 /// Leerer Text = Feld fehlt.
 fn opt(s: &str) -> Option<String> {
@@ -72,6 +72,11 @@ impl FormWindow {
         let Some((items, index)) = self.info_items() else {
             return Reaction::default();
         };
+        // offenes Fenster: bei Änderungen erst nachfragen (Rückfrage 198)
+        if let Some(p) = self.info.as_mut() {
+            let a = p.request(After::Replace(items, index));
+            return self.info_action(a);
+        }
         let pos = self.info.as_ref().and_then(|p| p.pos);
         let generation = self.info.as_ref().map_or(0, |p| p.generation + 1);
         let mut pane = InfoPane::open(self.form.menu_look(), items, index);
@@ -137,6 +142,17 @@ impl FormWindow {
         }
     }
 
+    /// Schließen durch die Fensterverwaltung: bei Änderungen erst nachfragen.
+    pub(super) fn info_close_requested(&mut self) -> Reaction {
+        match self.info.as_mut() {
+            Some(p) => {
+                let a = p.request(After::Close);
+                self.info_action(a)
+            }
+            None => Reaction::default(),
+        }
+    }
+
     pub(super) fn close_info(&mut self) -> Reaction {
         Reaction {
             redraw: self.info.take().is_some(),
@@ -159,34 +175,52 @@ impl FormWindow {
                 start_drag: true,
                 ..Reaction::default()
             },
-            Action::Close => self.close_info(),
             Action::OpenFolder => {
                 menus::open_folder(p.path());
                 Reaction::default()
-            }
-            Action::Prev => {
-                p.load(p.index.saturating_sub(1));
-                redraw
-            }
-            Action::Next => {
-                p.load(p.index + 1);
-                redraw
             }
             Action::Save => {
                 self.save_info();
                 redraw
             }
+            Action::Do(after) => self.info_after(after),
+            Action::SaveThen(after) => {
+                if self.save_info() {
+                    self.info_after(after)
+                } else {
+                    redraw
+                }
+            }
+        }
+    }
+
+    /// Entschiedene Folge ausführen (schließen, blättern, neue Einträge).
+    fn info_after(&mut self, after: After) -> Reaction {
+        let Some(p) = self.info.as_mut() else {
+            return Reaction::default();
+        };
+        match after {
+            After::Close => return self.close_info(),
+            After::Goto(i) => p.load(i),
+            After::Replace(items, index) => {
+                p.items = items;
+                p.load(index);
+            }
+        }
+        Reaction {
+            redraw: true,
+            ..Reaction::default()
         }
     }
 
     /// Felder in die Datei schreiben (nur wenn sie seit dem Lesen gleich geblieben ist) und
     /// danach Playlist, Titeldaten und MPRIS aktualisieren.
-    pub(super) fn save_info(&mut self) {
+    pub(super) fn save_info(&mut self) -> bool {
         let Some(p) = self.info.as_mut() else {
-            return;
+            return false;
         };
         let Some(info) = p.info.as_ref() else {
-            return;
+            return false;
         };
         let path = info.path.clone();
         let fields = p.current();
@@ -195,8 +229,12 @@ impl FormWindow {
                 p.load(p.index);
                 p.message = Some(("Gespeichert.".into(), false));
                 self.tags_changed(&path, &fields);
+                true
             }
-            Err(e) => p.message = Some((e.to_string(), true)),
+            Err(e) => {
+                p.message = Some((e.to_string(), true));
+                false
+            }
         }
     }
 
@@ -326,8 +364,17 @@ mod tests {
             .as_ref()
             .is_some_and(|(m, err)| *err && m.contains("geändert")));
         assert_eq!(std::fs::read(&a).unwrap(), bytes);
-        // Schließen
+        // Schließen durch die Fensterverwaltung: Rückfrage; „Ja“ scheitert (Datei geändert),
+        // das Fenster bleibt offen; „Nein“ schließt
         let r = jam_render::window::WindowContent::extra_closed(&mut win, INFO_KEY);
+        assert!(r.redraw && win.info.as_ref().is_some_and(|p| p.ask.is_some()));
+        let act = win.info_pane().unwrap().answer(0);
+        assert_eq!(act, Action::SaveThen(After::Close));
+        win.info_action(act);
+        assert!(win.info.is_some(), "Speichern gescheitert: bleibt offen");
+        assert_eq!(std::fs::read(&a).unwrap(), bytes);
+        jam_render::window::WindowContent::extra_closed(&mut win, INFO_KEY);
+        let r = win.info_key(None, Some("n"));
         assert!(r.redraw && win.info.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1785,8 +1785,17 @@ fn fileinfo_f4_edit_save() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    // Escape schließt das Fenster
+    // V2b (Rückfrage 198): neue Änderung, Escape fragt nach („Änderungen speichern?“), das
+    // Fenster bleibt; „n“ = Nein verwirft und schließt
+    tap(&conn, root, 0x78);
+    std::thread::sleep(Duration::from_millis(200));
     tap(&conn, root, XK_ESCAPE);
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(
+        find_titled(&conn, root, "Dateiinfo").is_some(),
+        "Rückfrage statt Schließen"
+    );
+    tap(&conn, root, 0x6e);
     let t = Instant::now();
     while find_titled(&conn, root, "Dateiinfo").is_some() {
         assert!(t.elapsed() < TIMEOUT, "Dateiinfo nicht geschlossen");

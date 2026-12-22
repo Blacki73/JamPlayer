@@ -3980,3 +3980,26 @@ Rückfragen: 195–200. Bekannte Grenze 194 (Wayland: minimieren statt verstecke
   „Bekannte Einschränkungen“ ergänzt.
 
 2026-12-22 Spec-Team: V2 zusammengeführt (45f5209), Antworten 195–200, BUG-017 (Kontrast Dateiinfo).
+
+2026-12-22 Implementierungs-Team: V2b „Dateiinfo: Farben und Nachfrage“ (Branch t04-v2b ab
+e6e5991; BUG-017, Antwort 198)
+jam-skin-engine: MenuLook::texture_color (mittlere Farbe eines Einzelbilds von `Texture`).
+JamPlayer:
+  - infowin.rs: Palette und palette(): alle Farben samt Schrift aus der Skin-Gruppe `menu`
+    (Texture 0/1, ColorBorder1, Font/FontDisabled/FontSelected) oder alle aus der Vorgabe;
+    Kontrastprüfung ≥ 4,5:1 (WCAG 2) für Schrift auf Hintergrund und Feldern. BUG-017,
+    Rückfrage 201.
+  - infowin.rs: Nachfrage „Änderungen speichern?“ (Ja/Nein/Abbrechen) als Feld im Fenster;
+    After (Schließen, Blättern, neue Einträge), Action::Do/SaveThen; Escape ohne Änderungen
+    schließt sofort. Rückfrage 202.
+  - infoctl.rs: Schließen durch die Fensterverwaltung und erneutes F4 fragen ebenfalls;
+    save_info meldet Erfolg, „Ja“ führt nur bei Erfolg aus.
+  - testskin.rs: skin_menu/acs5_menu (Gruppe `menu` mit anderen Farben, heller Testskin).
+Angepasste Tests: infowin edit_fields_and_navigate (Escape/Blättern mit Änderungen fragen
+  jetzt nach), infoctl f4_edit_and_save_updates_playlist (Schließen mit Änderungen fragt,
+  „Ja“ mit geänderter Datei lässt das Fenster offen, „Nein“ schließt), gui.rs
+  fileinfo_f4_edit_save (zusätzlich: Änderung, Escape fragt, „n“ schließt).
+Tests (+4; make ci 628): infowin no_question_without_changes, dark_skin_colors_together,
+  light_skin_colors_together, low_contrast_uses_default_everywhere.
+Systempakete: keine neuen.
+Rückfragen: 201, 202.

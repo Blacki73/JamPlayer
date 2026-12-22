@@ -285,4 +285,15 @@ Vorlage:
 - Erwartung: Hintergrund und Rahmen aus dem Skin (Farbe aus `Texture` Einzelbild 0 bzw.
   `ColorBorder1/2`) **zusammen** mit der Skin-Schrift, oder beides aus der Vorgabe; nie gemischt.
   Mindestkontrast prüfen (Vorschlag WCAG 4,5:1), sonst Vorgabe.
-- Status: offen.
+- Ursache: Hintergrund, Felder und Hervorhebung kamen aus den Ersatzfarben von `MenuLook`
+  (die nur ohne `Texture` gelten), die Schrift dagegen aus dem Skin.
+- Lösung (V2b, Branch t04-v2b): `infowin::palette` – mit `Texture` alles aus dem Skin
+  (Hintergrund = mittlere Farbe von Einzelbild 0, Hervorhebung = Einzelbild 1, Rahmen
+  `ColorBorder1`, Schrift `Font`/`FontDisabled`, Felder 12 % von der Schriftfarbe weg
+  abgesetzt); ohne `Texture` oder bei Kontrast Schrift/Hintergrund bzw. Schrift/Feld unter
+  4,5:1 alles aus der Vorgabe einschließlich Schrift. Schrift auf der Hervorhebung: `FontSelected`
+  oder `Font`, je nachdem, was mehr Kontrast hat. Rückfrage 201.
+- Tests: apps/jamplayer/src/infowin.rs `dark_skin_colors_together`,
+  `light_skin_colors_together`, `low_contrast_uses_default_everywhere` (Testskin dunkel wie
+  bisher, hell über `testskin::skin_menu`).
+- Status: behoben (2026-12-22, V2b); Sichtprüfung mit Pandemic durch das Spec-Team offen.
