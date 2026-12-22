@@ -6,6 +6,7 @@
 
 pub mod fileinfo;
 pub mod lrc;
+pub mod lyrics;
 pub mod rating;
 pub mod riff;
 

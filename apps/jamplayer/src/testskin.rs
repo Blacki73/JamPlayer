@@ -440,6 +440,8 @@ pub const PL_WIDTH: i32 = 105;
 pub const PL_SELECTED: [u8; 4] = px(75, 75, 75);
 /// Laufender Titel, nicht ausgewählt.
 pub const PL_PLAYING: [u8; 4] = px(55, 55, 55);
+/// Schriftfarbe des laufenden Eintrags (`ItemLine1Fonts.Playing`, X5: aktuelle Liedtextzeile).
+pub const PL_PLAYING_FONT: [u8; 4] = px(250, 210, 40);
 /// Laufender Titel, ausgewählt.
 pub const PL_PLAYING_SELECTED: [u8; 4] = px(90, 90, 90);
 /// Ausgewählter Gruppenkopf.
@@ -531,18 +533,25 @@ fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
         p
     };
     let color = |name: &str, c: [u8; 4]| nested(name, vec![prop("Value", &argb(c))]);
-    let fonts = |group: &str| {
+    let font = |state: &str, color: &str| {
         nested(
-            group,
-            vec![nested(
-                "Normal",
-                vec![
-                    prop("Name", "Tahoma"),
-                    prop("Height", "-9"),
-                    prop("Color", "-1"),
-                ],
-            )],
+            state,
+            vec![
+                prop("Name", "Tahoma"),
+                prop("Height", "-9"),
+                prop("Color", color),
+            ],
         )
+    };
+    let fonts = |group: &str| {
+        let mut v = vec![font("Normal", "-1")];
+        // X5: Schriftfarbe des laufenden Eintrags (ARGB als Zahl mit Vorzeichen wie `-1`)
+        if group == "ItemLine1Fonts" {
+            let [b, g, r, a] = PL_PLAYING_FONT;
+            let c = u32::from_be_bytes([a, r, g, b]) as i32;
+            v.push(font("Playing", &c.to_string()));
+        }
+        nested(group, v)
     };
     let place = |x: i32, w: i32| {
         Element::new("property")

@@ -17,6 +17,7 @@ mod desktop;
 mod i18n;
 mod infowin;
 mod keys;
+mod lyricsync;
 mod msgwin;
 mod namewin;
 mod sched;

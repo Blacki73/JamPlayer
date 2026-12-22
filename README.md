@@ -74,6 +74,10 @@ Schritten):
 - [ ] **Liedtext scrollen:** langer Liedtext in der Infobox mit Mausrad, Leiste und – nach
   einem Klick hinein – Pfeiltasten/Bild ↑/↓; in der Dateiinfo (Karte „Liedtext“) ebenso;
   LRC-Liedtexte erscheinen ohne Zeitmarken.
+- [ ] **Synchroner Liedtext:** `Lied.lrc` neben eine Audiodatei legen, abspielen, Infobox
+  öffnen: die aktuelle Zeile ist farbig (bzw. fett) und rückt mit; mit → vorspulen, die
+  Hervorhebung folgt sofort; mit dem Rad blättern – 5 s kein Mitscrollen; Klick auf eine
+  Zeile springt zu ihrer Zeit; Dateiinfo (F4), Karte „Liedtext“: ebenso hervorgehoben.
 - [ ] **Intelligente Playlists:** Playlist-Liste bzw. Rechtsklick auf eine Registerkarte →
   „Neue intelligente Playlist …“; jede Vorlage („5 Sterne“, „Zuletzt hinzugefügt
   (30 Tage)“, „Nie gespielt“, „Am häufigsten gespielt (50)“, „Zufällige 100“) und eine
@@ -146,6 +150,11 @@ jamplayer --help
   (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden übernommen, mehrere
   Titel gleichzeitig. Für FLAC/Ogg/MP3/Opus müssen `flac`, `vorbis-tools`, `lame` bzw.
   `opus-tools` installiert sein.
+- **Synchroner Liedtext (0.6, in Arbeit):** Liedtext mit LRC-Zeitmarken im Tag, als
+  `.lrc`-Datei gleichen Namens neben der Audiodatei (z. B. `Lied.mp3` + `Lied.lrc`) oder als
+  ID3-`SYLT` läuft in der Infobox und der Dateiinfo mit; die aktuelle Zeile ist hervorgehoben
+  und bleibt im oberen Drittel. Selbst blättern hält das Mitscrollen 5 s an; ein Klick auf eine
+  Zeile der Infobox springt dorthin.
 - **Schlaftimer und Wecker (0.6, in Arbeit):** Hauptmenü „Schlaftimer …“ bzw. „Wecker …“.
   Schlaftimer nach N Minuten, zu einer Uhrzeit, am Ende des Titels oder der Playlist: anhalten
   (wahlweise ausklingen lassen), JamPlayer beenden, Ruhezustand oder Herunterfahren (über
