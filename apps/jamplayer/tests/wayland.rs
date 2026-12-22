@@ -233,3 +233,176 @@ fn wayland_window_opens_without_protocol_error() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
+
+/// Kleine WAV-Datei mit Sinuston (PCM 16 bit, Stereo).
+fn tone_wav(path: &std::path::Path, secs: u32, freq: f64, amp: f64) {
+    let rate = 44_100u32;
+    let data_len = rate * 4 * secs;
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data_len).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&rate.to_le_bytes());
+    v.extend_from_slice(&(rate * 4).to_le_bytes());
+    v.extend_from_slice(&4u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&data_len.to_le_bytes());
+    for k in 0..rate * secs {
+        let t = f64::from(k) / f64::from(rate);
+        let s = (amp * (std::f64::consts::TAU * freq * t).sin() * 32767.0) as i16;
+        v.extend_from_slice(&s.to_le_bytes());
+        v.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, v).unwrap();
+}
+
+/// U7: Bildschirmfoto über `weston-screenshooter` enthält ein Pixel in der Säulenfarbe des
+/// Spektrums. `None`, wenn kein Bildschirmfoto möglich ist.
+fn screenshot_has(dir: &std::path::Path, rgb: [u8; 3]) -> Option<bool> {
+    let shots = dir.join("shot-smoke");
+    let _ = std::fs::remove_dir_all(&shots);
+    std::fs::create_dir_all(&shots).ok()?;
+    let ok = Command::new("weston-screenshooter")
+        .current_dir(&shots)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?
+        .success();
+    if !ok {
+        return None;
+    }
+    let file = std::fs::read_dir(&shots)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.extension().is_some_and(|e| e == "png"))?;
+    let img = jam_render::decode_png(&std::fs::read(&file).ok()?).ok()?;
+    Some(img.data.chunks_exact(4).any(|c| c[..3] == rgb))
+}
+
+/// U7 (Freigabe 0.3.0): Smoke-Test unter Wayland (weston headless). Ohne Eingabegerät lassen
+/// sich dort keine Klicks erzeugen (Rückfrage 188): Das Equalizer-Fenster öffnet über den
+/// gespeicherten Zustand, das Spektrum beim Testton wird per Bildschirmfoto geprüft (wenn
+/// `weston-screenshooter` geht), Beenden über MPRIS `Quit` (mit Session-Bus, sonst Abbruch
+/// ohne Prüfung des Exit-Codes). Erwartet: zwei Fenster (Haupt- und Equalizer-Fenster), keine
+/// Protokollfehler, keine Skriptfehler, Exit-Code 0 und gespeicherte Sitzung.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make smoke / make test-wayland starten weston)"]
+fn wayland_smoke_equalizer_spectrum() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("smoke-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-smoke-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eq.acs5");
+    std::fs::write(&skin, testskin::acs5_equalizer()).unwrap();
+    let tone = dir.join("ton.wav");
+    tone_wav(&tone, 30, 1000.0, 0.5);
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.equalizer_window = true;
+    st.save(&session).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&tone)
+        .env_remove("DISPLAY")
+        .env("WAYLAND_DEBUG", "1")
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let toplevels = || {
+        stderr()
+            .lines()
+            .filter(|l| l.contains("-> ") && l.contains(".get_toplevel("))
+            .count()
+    };
+    let start = Instant::now();
+    while toplevels() < 2 {
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "kein Equalizer-Fenster ({} Fenster)",
+            toplevels()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let shots = std::env::var_os("JAM_WL_SCREENSHOT").is_some_and(|v| !v.is_empty());
+    if shots {
+        let c = testskin::SPECTRUM_COLOR;
+        let bar = [c[2], c[1], c[0]];
+        let t = Instant::now();
+        loop {
+            match screenshot_has(&dir, bar) {
+                Some(true) => break,
+                None => {
+                    eprintln!("smoke-wayland: kein Bildschirmfoto möglich");
+                    break;
+                }
+                Some(false) => {}
+            }
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "Spektrum im Bildschirmfoto nicht gefunden"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    } else {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let bus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some();
+    let status = if bus {
+        let ok = Command::new("dbus-send")
+            .args(["--session", "--type=method_call", "--print-reply"])
+            .arg("--dest=org.mpris.MediaPlayer2.jamplayer")
+            .arg("/org/mpris/MediaPlayer2")
+            .arg("org.mpris.MediaPlayer2.Quit")
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "MPRIS Quit:\n{}", stderr());
+        let t = Instant::now();
+        loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break Some(s);
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "nicht beendet");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    } else {
+        eprintln!("smoke-wayland: kein Session-Bus, Beenden durch Abbruch");
+        assert!(child.0.try_wait().unwrap().is_none(), "{}", stderr());
+        None
+    };
+    drop(child);
+    let err = stderr();
+    let plain: Vec<&str> = err.lines().filter(|l| !l.contains("] ")).collect();
+    assert!(!err.contains("Protocol error"), "{}", plain.join("\n"));
+    assert!(!err.contains("Skriptfehler"), "{}", plain.join("\n"));
+    assert!(!err.contains("panicked"), "{}", plain.join("\n"));
+    if let Some(s) = status {
+        assert!(s.success(), "Exit-Code {s:?}:\n{}", plain.join("\n"));
+        let st = jam_session::state::SessionState::load(&session)
+            .unwrap()
+            .unwrap();
+        assert!(st.equalizer_window, "Equalizer-Fenster gespeichert");
+    }
+    eprintln!("smoke-wayland: Equalizer-Fenster, Spektrum (Bildschirmfoto {shots}), Beenden ok");
+    let _ = std::fs::remove_dir_all(&dir);
+}

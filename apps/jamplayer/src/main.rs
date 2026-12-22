@@ -29,7 +29,7 @@ use jam_session::collect::collect;
 use jam_session::Session;
 
 const HELP: &str = "\
-JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.2)
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.3)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
