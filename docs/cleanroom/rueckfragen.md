@@ -1120,3 +1120,12 @@ Hintergrund der Vorgabe mit der hellen Menüschrift des Skins (FFCBCBCB).
 |---|---|---|---|---|
 | 201 | 2026-12-22 | BUG-017, `ui-fileinfo.md` §1 | **Farben aus dem Skin:** nur wenn die Gruppe `menu` eine `Texture` hat. Hintergrund = mittlere Farbe von Einzelbild 0 (mit der Deckkraft gewichtet, deckend), Hervorhebung (aktive Karte, Knopf mit Fokus, Markierung) = Einzelbild 1 (fehlt es: Hintergrund 30 % zur Schrift), Rahmen `ColorBorder1`, Schrift `Font`/`FontDisabled`, Kopf = Hintergrund 35 % zur Hervorhebung, Trennlinie = Hintergrund 30 % zur Schrift. Eingabefelder 12 % **von der Schriftfarbe weg** (dunkler Skin: dunkler, heller Skin: heller), damit der Kontrast in den Feldern nicht sinkt. Prüfung: Schrift/Hintergrund **und** Schrift/Feld ≥ 4,5:1 (WCAG 2), sonst alles aus der Vorgabe samt Schrift (Tahoma 13 schwarz). Schrift auf der Hervorhebung: `FontSelected` oder `Font`, was mehr Kontrast hat (ohne eigene Schwelle). `ColorBorder2` wird nicht gebraucht (einfache Rahmen). Passt das? | So umgesetzt (`infowin::palette`). |
 | 202 | 2026-12-22 | Antwort 198 | **Nachfrage „Änderungen speichern?“:** als Feld mitten im Dateiinfo-Fenster (Fenster dahinter abgedunkelt, gleiche Farben), Titel „Änderungen speichern?“, darunter der Dateiname, Knöpfe „Ja“ (Fokus), „Nein“, „Abbrechen“; Tasten J/N, Escape = Abbrechen, Eingabe/Leertaste = Knopf mit Fokus, ←/→/Tab wechseln. Kommt beim Schließen (Knopf, Escape, Fensterverwaltung), beim Blättern und bei erneutem F4 mit anderem Eintrag. „Ja“ speichert und führt nur bei Erfolg aus (sonst Meldung, Fenster bleibt). Ohne Änderungen schließt Escape sofort. Beenden des ganzen Programms fragt nicht. Ein eigenes Fenster für die Frage wäre möglich, unter Wayland aber ohne Lage. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 201–202 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 201 | Einverstanden. Sichtprüfung mit Pandemic unter Xvfb: dunkles Fenster in den Skin-Farben, gut lesbar; BUG-017 bestätigt behoben. |
+| 202 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (6b97563): make ci grün (628 Tests).

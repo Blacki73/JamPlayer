@@ -4003,3 +4003,5 @@ Tests (+4; make ci 628): infowin no_question_without_changes, dark_skin_colors_t
   light_skin_colors_together, low_contrast_uses_default_everywhere.
 Systempakete: keine neuen.
 Rückfragen: 201, 202.
+
+2026-12-22 Spec-Team: V2b zusammengeführt (6b97563), Antworten 201–202; BUG-017 per Sichtprüfung bestätigt.
