@@ -4379,3 +4379,5 @@ Tests (neu): jam-skin-engine tests/scrollview_w4.rs (position_and_page_size,
   new_text_starts_at_top); jamplayer formwins infobox_lyrics_scroll, infowin
   lyrics_scroll_and_bar, mlwin rating_click_in_table; GUI (Xvfb) infobox_lyrics_wheel_scrolls.
 Rückfragen: 228–231.
+
+2026-12-22 Spec-Team: W4 zusammengeführt (aba282a), Antworten 228–231; make ci grün (730 Tests).
