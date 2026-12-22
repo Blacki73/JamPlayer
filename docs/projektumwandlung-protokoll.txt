@@ -4825,3 +4825,6 @@ Tests (neu): jam-net id3 encode_round_trip, ogg pages_and_headers, record
   settingswin record_page; GUI radio_record_two_titles (Xvfb: Strg+U, Strg+R, Titelwechsel,
   Strg+R, zwei Dateien).
 Rückfragen: 288–298.
+
+2026-12-22 Spec-Team: Y3 zusammengeführt (0dc6be6), Antworten 288–298; make ci grün (890 Tests);
+  PLAN-Tabelle nach Zusammenführung bereinigt (Y3 doppelt).

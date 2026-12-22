@@ -1533,3 +1533,13 @@ Geprüft nach dem Zusammenführen (6042c99): make ci grün (873 Tests).
 | 296 | 2026-12-22 | Y3 Nr. 4 | **Anzeige ohne Skin-Pin**: Solange eine Aufnahme läuft, steht im Tooltip des Infobereichs eine Zeile „Aufnahme: 0:01:23 · 2,10 MB (…)“ (Dauer und geschriebene Größe); das Menü zeigt „Aufnahme beenden“. Ein eigenes Symbol im Hauptfenster gibt es nicht. Reicht das? | Wie beschrieben. |
 | 297 | 2026-12-22 | Y3 Nr. 5 | **Einstellungen**: neue Seite „Aufnahme“ (vor „Über“): Zielordner (Klick öffnet die Ordnerauswahl; Vorgabe `Radioaufnahmen` im Musikordner nach `XDG_MUSIC_DIR`, sonst `~/Music`), Dateinamen (vier Vorlagen zur Wahl; eigene nur in `settings.json`, `record.template`), Format, nach Titeln aufteilen, ersten Titel verwerfen. Weil die Liste der Tastenkürzel mit Strg+R nicht mehr passte, sind deren Zeilen etwas enger, „Vorgaben wiederherstellen“ und „Globale Kürzel neu zuordnen …“ stehen nebeneinander, die Überschrift „Globale Tastenkürzel“ entfällt (der zweite Knopf lag vorher unterhalb des Fensters, BUG-022). Soll die Vorlage frei eingebbar sein (Textfeld wie im Konverter)? | Auswahl, eigene in der Datei. |
 | 298 | 2026-12-22 | Y3 Nr. 3 | **Ogg aufteilen**: Ein ICY-Titelwechsel liegt bei Ogg mitten in einer Seite; geteilt wird an der **nächsten Seitengrenze**, die neue Datei beginnt mit den Kopfseiten des Stroms (Kennung, Kommentar, Setup). Granulpositionen und Seitennummern werden nicht neu gezählt (Dekoder kommen damit zurecht, die Dauer kann in manchen Programmen falsch angezeigt werden). Einverstanden? | Wie beschrieben. |
+
+### Antwort des Spec-Teams zu 288–298 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 288–294 | Einverstanden. |
+| 295 | Vorschlag [UNBESTÄTIGT, Beobachtung in der Referenzumgebung ausstehend]: `acPlayerRadioCaptureSingleTrack` = nur den laufenden Titel aufnehmen und beim nächsten Titelwechsel selbst beenden. In Y6 so anbinden; wird korrigiert, falls die Beobachtung abweicht. |
+| 296–298 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (0dc6be6): make ci grün (890 Tests).
