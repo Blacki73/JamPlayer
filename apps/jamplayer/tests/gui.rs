@@ -3719,6 +3719,153 @@ fn playlist_manage_export_import() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// X7 (Smoke-Test 0.6.0): eine `.aimppl4` (UTF-16 LE mit BOM, CRLF; synthetisch) über
+/// „Importieren …“ im Kartenmenü öffnen (`JAMPLAYER_TEST_CHOOSE`). Die neue Karte ist aktiv;
+/// die Sitzung enthält die Playlist mit dem Namen aus `Name=`, den umgesetzten Pfaden (`Z:\` →
+/// `/`) und dem nicht verfügbaren Eintrag (anderes Laufwerk) mit seinem Titel.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn smoke_import_aimppl4() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-x7-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let music = dir.join("lieder");
+    std::fs::create_dir_all(&music).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let files: Vec<_> = (1..=2)
+        .map(|n| {
+            let p = music.join(format!("Ä {n}.wav"));
+            silent_wav(&p, 20);
+            p
+        })
+        .collect();
+    let z = |p: &std::path::Path| format!("Z:{}", p.display()).replace('/', "\\");
+    let text = [
+        "#-----SUMMARY-----#".to_string(),
+        "Name=Aus der Referenz".into(),
+        "PlaybackCursor=1".into(),
+        String::new(),
+        "#-----CONTENT-----#".into(),
+        format!("-{}", z(&music)),
+        format!("{}|Eins|Ich||||2026|1|||||||20000|", z(&files[0])),
+        format!("{}|Zwei|Ich||||2026|2|||||||20000|", z(&files[1])),
+        "D:\\Weg\\fehlt.wav|Fehlt|Jemand|Platte|||1999|4||||0|0|0|0|".into(),
+    ]
+    .join("\r\n")
+        + "\r\n";
+    let mut bytes = vec![0xFF, 0xFE];
+    for u in text.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    let list = dir.join("Referenz.aimppl4");
+    std::fs::write(&list, bytes).unwrap();
+    // Startdatei: offene Sitzung mit „Default“
+    let start = dir.join("Start.wav");
+    silent_wav(&start, 20);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_TEST_CHOOSE", &list)
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&start)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| {
+        find_titled(&conn, root, "JamPlayer").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let win = find_titled(&conn, root, "JamPlayer").unwrap();
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let (tx, ty, _, th) = testskin::PL_TABS;
+    let tab_w = testskin::PL_TAB_W;
+    let [_, active] = testskin::PL_TAB_FRAMES;
+    let tab = |k: i32| {
+        win_shot(&conn, win, (tx + k * tab_w + 3, ty + th / 2, 1, 1))
+            .first()
+            .copied()
+    };
+    let border = {
+        let c = testskin::MENU_BORDER1;
+        u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])
+    };
+    let (wx, wy) = origin(&conn, win, root);
+    let (mx, my) = (wx + (tx + 10) as i16, wy + (ty + th / 2) as i16);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", x, y);
+        std::thread::sleep(Duration::from_millis(150));
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    wait("Karte „Default“ nicht aktiv", &|| {
+        tab(0) == Some(rgb(active))
+    });
+    // Kartenmenü der ersten Karte, Zeile 5 „Importieren …“
+    std::thread::sleep(Duration::from_millis(300));
+    fake(&conn, root, "move", mx + 1, my);
+    fake(&conn, root, "move", mx, my);
+    fake_right(&conn, root, mx, my, true);
+    fake_right(&conn, root, mx, my, false);
+    wait("kein Kartenmenü", &|| {
+        root_shot(&conn, root, (mx, my, 1, 1))[0] == border
+    });
+    let (ix, iy) = menu_row(tab_menu_items(), mx, my, 5);
+    click(ix, iy);
+    wait("importierte Karte nicht aktiv", &|| {
+        tab(1) == Some(rgb(active))
+    });
+    // Beenden über den Knopf; Sitzung prüfen
+    click(wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "{status:?}\n{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    let json = st.to_json();
+    assert!(json.contains("\"Aus der Referenz\""), "{json}");
+    for f in &files {
+        assert!(json.contains(&*f.to_string_lossy()), "{json}");
+    }
+    assert!(json.contains("/Weg/fehlt.wav"), "{json}");
+    assert!(json.contains("\"Fehlt\""), "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// X3: Schlaftimer unter Xvfb mit simulierter Uhr (`JAMPLAYER_TEST_CLOCK_SPEED=60`: eine
 /// Minute in einer Sekunde). Gespeicherte Einstellung „nach 1 Minute“; Hauptmenü
 /// „Schlaftimer …“, im Dialog „Schlaftimer“ › (an), OK. Der Timer hält die laufende Wiedergabe
@@ -3878,7 +4025,25 @@ fn convert_two_titles_to_flac() {
         eprintln!("flac nicht gefunden (Paket flac) – übersprungen");
         return;
     }
-    let dir = std::env::temp_dir().join(format!("jamplayer-x4-{}", std::process::id()));
+    convert_two_titles("flac", "flac");
+}
+
+/// X7 (Smoke-Test 0.6.0): wie [`convert_two_titles_to_flac`], Ziel WAV (ohne externen
+/// Encoder).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn smoke_convert_wav() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    convert_two_titles("wav", "wav");
+}
+
+/// Ablauf von [`convert_two_titles_to_flac`] mit Zielformat `format` (Einstellung) und
+/// Endung `ext`.
+fn convert_two_titles(format: &str, ext: &str) {
+    let dir = std::env::temp_dir().join(format!("jamplayer-x4-{ext}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("lieder")).unwrap();
     let skin = dir.join("liste.acs5");
@@ -3894,6 +4059,7 @@ fn convert_two_titles_to_flac() {
     let target = dir.join("aus");
     let settings = jam_session::settings::Settings {
         convert: jam_session::settings::ConvertSettings {
+            format: format.into(),
             template: "%FileName%".into(),
             ..Default::default()
         },
@@ -3976,8 +4142,8 @@ fn convert_two_titles_to_flac() {
     click(dx + 347, dy + 195);
     std::thread::sleep(Duration::from_millis(400));
     click(dx + 295, dy + 381);
-    let outs: Vec<_> = (1..=2).map(|n| target.join(format!("{n}.flac"))).collect();
-    wait("FLAC-Dateien fehlen", &|| {
+    let outs: Vec<_> = (1..=2).map(|n| target.join(format!("{n}.{ext}"))).collect();
+    wait("Zieldateien fehlen", &|| {
         outs.iter().all(|p| p.exists())
             && std::fs::read_dir(&target).is_ok_and(|d| {
                 d.flatten()
@@ -4018,6 +4184,8 @@ fn convert_two_titles_to_flac() {
     assert!(!err.contains("panicked"), "{err}");
     assert!(err.contains("Konverter: 2 Titel"), "{err}");
     let text = std::fs::read_to_string(&session).unwrap();
-    assert_eq!(text.matches(".flac").count(), 2, "{text}");
+    for n in 1..=2 {
+        assert!(text.contains(&format!("aus/{n}.{ext}")), "{text}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

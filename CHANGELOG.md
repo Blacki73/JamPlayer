@@ -1,9 +1,17 @@
 # Änderungen
 
-## 0.6.0 – in Arbeit
+## 0.6.0 – Testversion (2026-12-22)
+
+Schwerpunkt: Werkzeuge rund um die Playlist – Playlists verwalten, Schlaftimer und Wecker,
+Konverter, synchroner Liedtext, Import aus `.aimppl4` – und der Abgleich der Musikbibliothek.
 
 ### Neu
 
+- **Bibliothek sparsamer (X1):** Interpret, Album, Album-Interpret, Genre, Jahr, Format und
+  Ordner liegen nur einmal im Speicher; die Suche (ohne Groß-/Kleinschreibung) braucht keinen
+  vorberechneten Suchtext mehr; `library.json` wird als Strom gelesen (Format unverändert).
+  100 000 Titel belegen 63 MB statt 324 MB und laden in 0,46 s statt 0,86 s; Abfragen sind
+  gleich schnell oder schneller.
 - **Playlists verwalten (X2):** Neue Playlist (Strg+N), Umbenennen (F2, kleiner Dialog),
   Löschen (Strg+W; mit Nachfrage, wenn die Playlist Einträge hat; die letzte Playlist wird
   geleert; Löschen der laufenden stoppt die Wiedergabe; bei intelligenten Playlists auch die
@@ -43,13 +51,16 @@
   Pfade `Z:\…` → `/…`, Dateien neben der Playlist werden gefunden, sonst bleibt der Eintrag
   „nicht gefunden“ mit Titel, Interpret, Album usw. aus der Datei; der markierte Eintrag wird
   (bei gestoppter Wiedergabe) der aktuelle Titel.
+- **Freigabe (X7):** Der Smoke-Test (`make smoke`) importiert zusätzlich eine `.aimppl4`,
+  konvertiert zwei Titel nach WAV und lässt einen Schlaftimer mit beschleunigter Uhr ablaufen.
 
 ### Geändert
 
 - **Bibliothek (X6):** Zeilen in Tabelle und linker Liste sind höher (Schriftzeile + 5 px, Text
   mittig). Ohne Gruppierung zeigt die linke Liste „(alle anzeigen)“ und die Musikordner (Klick
   filtert); über der Liste stehen nach `*` die Anfangsbuchstaben der Einträge (Klick filtert die
-  Liste). Die Tabelle ist nach Dateipfad sortiert.
+  Liste). Die Tabelle ist nach Dateipfad sortiert. Zelltext beginnt 4 px (Tabelle) bzw. 3 px
+  (linke Liste) rechts vom Rand, die Buchstabenzellen stehen direkt neben `*` (X7).
 - **Hinweise (X6):** „Über JamPlayer“ und Fehlermeldungen (Skin, Playlist-Import/-Export,
   fehlende Dateiauswahl) erscheinen im eigenen Meldungsfenster statt über `zenity`/`kdialog`;
   diese werden nur noch für die Dateiauswahl ohne XDG-Portal gebraucht.
@@ -63,13 +74,20 @@
 - Nach den GUI-Tests blieben Xvfb, dbus-daemon und weston-Hilfsprogramme als Zombies im
   Container (BUG-021; nur Entwicklung, neues Werkzeug `jam-reap`).
 
-### Verbessert
+### Bekannte Grenzen
 
-- **Bibliothek sparsamer (X1):** Interpret, Album, Album-Interpret, Genre, Jahr, Format und
-  Ordner liegen nur einmal im Speicher; die Suche (ohne Groß-/Kleinschreibung) braucht keinen
-  vorberechneten Suchtext mehr; `library.json` wird als Strom gelesen (Format unverändert).
-  100 000 Titel belegen 63 MB statt 324 MB und laden in 0,46 s statt 0,86 s; Abfragen sind
-  gleich schnell oder schneller.
+- Ziehen von Titeln aus der Musikbibliothek in die Playlist nur unter X11.
+- Eine in das Hauptfenster angedockte Musikbibliothek lässt sich nicht bedienen (eigenes
+  Fenster benutzen).
+- Die Fensterschicht nutzt weiterhin eine Vorabversion von winit (0.31.0-beta.5; 0.31.0 ist
+  noch nicht erschienen).
+- Der Wecker weckt nur, solange JamPlayer läuft.
+- `.aimppl4`-Playlists werden nur gelesen, nicht geschrieben.
+- Der Konverter braucht für FLAC, Ogg Vorbis, MP3 und Opus die externen Encoder (`flac`,
+  `oggenc`, `lame`, `opusenc`); WAV geht ohne.
+- Wayland: Fenster verstecken heißt minimieren; Einrasten und gemeinsames Verschieben nur
+  unter X11.
+- Unter weston klappen Menüs am Bildschirmrand nicht um (der Compositor setzt es nicht um).
 
 ## 0.5.0 – Testversion (2026-12-22)
 
