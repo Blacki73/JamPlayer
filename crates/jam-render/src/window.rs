@@ -192,10 +192,13 @@ pub struct PopupEnv {
     pub screen: (i32, i32, u32, u32),
     /// Fensterlagen abfragbar und setzbar (X11; unter Wayland nicht, U6)
     pub positions: bool,
+    /// Mauszeiger (Bildschirm), nur wenn der Inhalt ihn erbittet
+    /// ([`WindowContent::wants_screen_pointer`]) und er abfragbar ist (X11, V3)
+    pub pointer: Option<(i32, i32)>,
 }
 
 /// Ein weiteres eigenes Fenster (U5).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExtraSpec {
     /// fester Schlüssel (bleibt, solange das Fenster offen ist)
     pub key: u64,
@@ -211,6 +214,12 @@ pub struct ExtraSpec {
     pub min_size: (u32, u32),
     /// Höchstgröße je Seite (U6); gleich der Mindestgröße = fest
     pub max_size: (Option<u32>, Option<u32>),
+    /// Immer im Vordergrund (V3: Schnellinfo, Tray-Steuerung)
+    pub on_top: bool,
+    /// Beim Öffnen nicht aktivieren (V3: Schnellinfo nimmt den Fokus nicht)
+    pub passive: bool,
+    /// Bleibt sichtbar, wenn die übrigen Fenster versteckt sind (V3: Tray-Steuerung)
+    pub standalone: bool,
 }
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
@@ -307,6 +316,14 @@ pub trait WindowContent {
     /// Lage (Inhalt oben links, Bildschirm) des weiteren Fensters `key` (nach dem Öffnen und
     /// Verschieben, soweit abfragbar).
     fn extra_moved(&mut self, _key: u64, _pos: (i32, i32)) {}
+    /// Ein weiteres Fenster hat den Fokus bekommen bzw. verloren (V3).
+    fn extra_focus(&mut self, _key: u64, _focused: bool) -> Reaction {
+        Reaction::default()
+    }
+    /// Braucht der Inhalt die Lage des Mauszeigers in [`PopupEnv::pointer`] (V3)?
+    fn wants_screen_pointer(&self) -> bool {
+        false
+    }
     /// Griffzone bei (`x`, `y`) des Hauptfensters (`None`) bzw. des weiteren Fensters `key`
     /// (U6); `None` = Ereignis an den Inhalt.
     fn edge_hit(&self, _key: Option<u64>, _x: i32, _y: i32) -> Option<EdgeHit> {
@@ -858,12 +875,13 @@ impl<C: WindowContent> App<C> {
     }
 
     /// Lage des Hauptfensters und Bildschirm für die Menüs.
-    fn popup_env(&self) -> PopupEnv {
+    fn popup_env(&mut self) -> PopupEnv {
         let Some(o) = self.open.as_ref() else {
             return PopupEnv {
                 origin: (0, 0),
                 screen: (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE),
                 positions: false,
+                pointer: None,
             };
         };
         let origin = o.window.inner_position().map_or((0, 0), |p| (p.x, p.y));
@@ -875,10 +893,19 @@ impl<C: WindowContent> App<C> {
                     let (p, s) = (m.position(), m.size());
                     (p.x, p.y, s.width.max(1), s.height.max(1))
                 });
+        let pointer = if positions && self.content.wants_screen_pointer() {
+            self.root_pointer
+                .get_or_insert_with(RootPointer::connect)
+                .as_ref()
+                .and_then(RootPointer::position)
+        } else {
+            None
+        };
         PopupEnv {
             origin,
             screen,
             positions,
+            pointer,
         }
     }
 
@@ -1133,6 +1160,12 @@ impl<C: WindowContent> App<C> {
         if let Some((x, y)) = spec.pos {
             attrs = attrs.with_position(PhysicalPosition::new(x, y));
         }
+        if spec.on_top {
+            attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
+        }
+        if spec.passive {
+            attrs = attrs.with_active(false);
+        }
         {
             use winit::platform::wayland::WindowAttributesExtWayland;
             attrs = attrs.with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
@@ -1187,11 +1220,18 @@ impl<C: WindowContent> App<C> {
                     if e.spec.title != s.title {
                         e.window.set_title(&s.title);
                     }
+                    if e.spec.on_top != s.on_top {
+                        e.window.set_window_level(if s.on_top {
+                            WindowLevel::AlwaysOnTop
+                        } else {
+                            WindowLevel::Normal
+                        });
+                    }
                     e.spec = s;
                 }
                 None => match Self::open_extra(el, &s) {
                     Ok(e) => {
-                        if self.hidden {
+                        if self.hidden && !s.standalone {
                             e.window.set_visible(false);
                         } else if self.content.extra_wants_keys(s.key) {
                             // Fenster mit Texteingabe (V2) bekommt die Tastatur
@@ -1317,6 +1357,11 @@ impl<C: WindowContent> App<C> {
                 self.modifiers_changed(m);
                 return;
             }
+            WindowEvent::Focused(f) => {
+                let r = self.content.extra_focus(key, f);
+                self.simple_reaction(el, r);
+                return;
+            }
             _ => return,
         };
         self.extra_pointer(el, key, ev);
@@ -1428,7 +1473,7 @@ impl<C: WindowContent> App<C> {
             .open
             .as_ref()
             .is_some_and(|o| o.window.outer_position().is_err());
-        for e in &self.extras {
+        for e in self.extras.iter().filter(|e| !e.spec.standalone) {
             e.window.set_visible(v);
             if wayland && !v {
                 e.window.set_minimized(true);

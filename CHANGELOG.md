@@ -22,6 +22,14 @@
   unverändert ist. Playlist und MPRIS übernehmen die neuen Werte sofort. Bei ungespeicherten
   Änderungen fragen Schließen und Blättern nach („Änderungen speichern?“). Farben und Schrift
   kommen ganz aus dem Skin-Menü oder ganz aus der Vorgabe (Kontrast mindestens 4,5:1).
+- **Weitere Formulare des Skins (V3):** Infobox (`InfoBoxWindow`, Hauptmenü „Infobox“,
+  öffnet mittig): Titeldaten und Liedtext des laufenden Titels, Knöpfe Tags bearbeiten
+  (Dateiinfo), Info kopieren („Interpret – Titel (Album, Jahr)“), Datei kopieren
+  (`text/uri-list`). Schnellinfo (`QFI`) nach 1 s über einem Playlist-Eintrag neben der Maus;
+  schließt beim Wegbewegen, Klick, Mausrad und Tastendruck; Hauptmenü „Schnellinfo“ (Vorgabe
+  an). Tray-Steuerung (`TrayControl`) über „Steuerung zeigen“ im Menü des Symbols, an der Maus,
+  mit Anheften und Vordergrund; schließt bei Fokusverlust. Pegelanzeigen (`Gauge`) folgen der
+  Ausgabe. Skins ohne diese Formulare: Einträge ausgegraut.
 
 ### Bekannte Grenzen
 
@@ -30,6 +38,8 @@
   wie bisher.
 - Dateiinfo: noch keine Karte „Wellenform“; Cover nur anzeigen. Zwischenablage des Desktops
   nur mit `wl-clipboard` (Wayland) bzw. `xclip`/`xsel` (X11).
+- Schnellinfo unter Wayland aus (keine Fensterlagen); Tray-Steuerung dort an der Stelle, die
+  der Compositor wählt. Infobox und Schnellinfo zeigen noch kein Cover und keine Bewertung.
 
 ## 0.3.0 – Testversion (2026-12-22)
 

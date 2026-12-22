@@ -178,6 +178,21 @@ impl FormWindow {
                 .mark(Mark::Check, self.equalizer_open())
                 .enabled(self.has_equalizer_window()),
         );
+        // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo auch unter
+        // Wayland, Rückfrage 204)
+        v.push(
+            MenuItem::new("infobox", "Infobox")
+                .mark(Mark::Check, self.infobox_open())
+                .enabled(self.has_infobox()),
+        );
+        v.push(
+            MenuItem::new("qfi", "Schnellinfo")
+                .mark(
+                    Mark::Check,
+                    self.quick_info_enabled() && self.has_quick_info(),
+                )
+                .enabled(self.has_quick_info()),
+        );
         if !self.skin_has_eq_menu() {
             v.push(MenuItem::submenu(
                 "eq",
@@ -302,6 +317,15 @@ impl FormWindow {
             "tray.close" => {
                 let on = !self.close_to_tray();
                 self.set_close_to_tray(on);
+            }
+            "infobox" => {
+                let open = !self.infobox_open();
+                r.redraw = self.set_infobox_open(open);
+            }
+            "qfi" => {
+                let on = !self.quick_info_enabled();
+                self.set_quick_info(on);
+                r.redraw = true;
             }
             "quit" => r.close = true,
             "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"
@@ -489,6 +513,13 @@ impl FormWindow {
         let eq_open = self.equalizer_open();
         self.form = new.form;
         self.eq = new.eq;
+        let mut forms = new.forms;
+        forms.take_over(std::mem::replace(&mut self.forms, forms_placeholder()));
+        self.forms = forms;
+        let tray = self.has_tray_control();
+        if let Some(d) = self.desktop.as_mut() {
+            d.tray_control = tray;
+        }
         if let Some(e) = self.eq.as_mut() {
             e.open = eq_open;
             e.form.set_pin_source(Arc::new(self.state.pin_source()));
@@ -510,6 +541,11 @@ impl FormWindow {
             ..Reaction::default()
         }
     }
+}
+
+/// Leerer Platzhalter beim Austausch der weiteren Formulare (Skinwechsel).
+fn forms_placeholder() -> super::formwins::Panes {
+    super::formwins::Panes::empty()
 }
 
 /// Pfad ohne Verweise (zum Vergleichen), sonst wie gegeben.

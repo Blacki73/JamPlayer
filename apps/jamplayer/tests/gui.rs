@@ -1825,3 +1825,148 @@ fn fileinfo_f4_edit_save() {
     assert!(json.contains("\"neu\""), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// V3 (`skin-forms.md` §2, §3): Die Infobox (gespeichert offen) öffnet mittig auf dem
+/// Bildschirm und zeigt den Titel des laufenden Eintrags; die Schnellinfo erscheint nach dem
+/// Verweilen über einem Playlist-Eintrag neben der Maus und verschwindet beim Wegbewegen.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn infobox_and_quick_info() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-v3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let files: Vec<_> = (1..=5)
+        .map(|n| {
+            let p = dir.join(format!("lieder/{n}.wav"));
+            silent_wav(&p, 30);
+            let info = jam_tags::fileinfo::read(&p).unwrap();
+            let fields = jam_tags::fileinfo::TagFields {
+                title: format!("Titel {n}"),
+                ..info.tags
+            };
+            jam_tags::fileinfo::write_tags(&p, info.stamp, &fields).unwrap();
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.infobox_open = true;
+    st.save(&session).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let scr = &conn.setup().roots[screen];
+    let (root, sw, sh) = (scr.root, scr.width_in_pixels, scr.height_in_pixels);
+    let mut wait_titled = |prefix: &str| {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let win = wait_titled("JamPlayer");
+    let ib = wait_titled("Infobox");
+    // mittig auf dem Bildschirm, in Formulargröße
+    let (iw, ih) = testskin::INFOBOX_SIZE;
+    let (x, y, w, h) = geometry(&conn, ib, root);
+    assert_eq!((w, h), (iw, ih));
+    assert_eq!(
+        (x, y),
+        (
+            (i32::from(sw) - iw as i32) / 2,
+            (i32::from(sh) - ih as i32) / 2
+        )
+    );
+    // Titel des laufenden Eintrags (weiße Schrift auf dem Hintergrund der Infobox)
+    let t = Instant::now();
+    loop {
+        let shot = win_shot(&conn, ib, testskin::INFOBOX_TITLE);
+        if shot.iter().any(|p| p.iter().all(|&c| c > 200)) {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "kein Titel in der Infobox\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Schnellinfo: Verweilen über Eintrag 3 (Kopf 50…74, Eintrag k ab 75 + 32 k)
+    let (wx, wy) = origin(&conn, win, root);
+    let (mx, my) = (wx + 50, wy + 75 + 32 * 2 + 16);
+    fake(&conn, root, "move", mx - 1, my);
+    fake(&conn, root, "move", mx, my);
+    let qfi = wait_titled("Schnellinfo");
+    let (qx, qy, qw, qh) = geometry(&conn, qfi, root);
+    assert_eq!((qw, qh), testskin::QFI_SIZE);
+    assert!(
+        (i32::from(mx)..i32::from(mx) + 40).contains(&qx)
+            && (i32::from(my)..i32::from(my) + 40).contains(&qy),
+        "neben der Maus: ({qx}, {qy}) zu ({mx}, {my})"
+    );
+    let bg = testskin::QFI_BG;
+    let t = Instant::now();
+    while !win_shot(&conn, qfi, (100, 30, 4, 4))
+        .iter()
+        .all(|p| *p == [bg[0], bg[1], bg[2]])
+    {
+        assert!(t.elapsed() < TIMEOUT, "Schnellinfo nicht gezeichnet");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Wegbewegen (obere Fläche ohne Playlist): verschwindet
+    fake(&conn, root, "move", wx + 5, wy + 5);
+    let t = Instant::now();
+    while find_titled(&conn, root, "Schnellinfo").is_some() {
+        assert!(t.elapsed() < TIMEOUT, "Schnellinfo bleibt\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Schließen; die Infobox bleibt als offen gespeichert
+    let (wx, wy) = origin(&conn, win, root);
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.windows.infobox_open);
+    assert_eq!(st.windows.infobox.map(|g| (g.x, g.y)), Some((x, y)));
+    let _ = std::fs::remove_dir_all(&dir);
+}

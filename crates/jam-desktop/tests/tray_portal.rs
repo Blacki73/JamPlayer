@@ -154,6 +154,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         title: "Künstler – Titel".into(),
         playing: false,
         visible: true,
+        control: true,
     });
     let (rev1, l) = labels(&host, &name);
     let want = [
@@ -163,6 +164,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         Some("Zurück"),
         None,
         Some("Fenster verstecken"),
+        Some("Steuerung zeigen"),
         None,
         Some("Beenden"),
     ];
@@ -188,6 +190,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         title: "Künstler – Titel".into(),
         playing: true,
         visible: false,
+        control: true,
     });
     let (rev2, l) = labels(&host, &name);
     assert!(rev2 > rev1);
@@ -204,6 +207,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
         (ids::PLAY_PAUSE, TrayCommand::PlayPause),
         (ids::NEXT, TrayCommand::Next),
         (ids::WINDOW, TrayCommand::ToggleWindow),
+        (ids::CONTROL, TrayCommand::ShowControl),
         (ids::QUIT, TrayCommand::Quit),
     ] {
         host.call_method(

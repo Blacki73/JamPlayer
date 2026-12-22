@@ -1,0 +1,1318 @@
+//! Weitere Formulare des Skins als eigene Fenster (V3, `skin-forms.md` v0.1): Infobox
+//! (`InfoBoxWindow`, §2), Schnellinfo (`QFI`, §3) und Tray-Steuerung (`TrayControl` bzw.
+//! `TrayControlFlow`, §4). Fehlt ein Formular im Skin, sind die Einträge ausgegraut.
+//!
+//! - Infobox: Hauptmenü „Infobox“ (Haken) bzw. `InfoBoxWindow.Visible` an einem Knopf; erste
+//!   Lage mittig auf dem Bildschirm des Hauptfensters, danach die gespeicherte. Knöpfe:
+//!   `acPlayableFileShowQTE` → Dateiinfo (V2) zum laufenden Titel,
+//!   `acPlayableFileCopyInfoToClipboard` → „Interpret – Titel (Album, Jahr)“,
+//!   `acPlayableFileCopyFileToClipboard` → Pfad als `text/uri-list`.
+//! - Schnellinfo: nach [`QFI_DELAY`] Verweilen über einem Playlist-Eintrag (nicht über
+//!   Kopfzeilen) neben der Maus ([`qfi_position`]), immer im Vordergrund, ohne Fokus; schließt
+//!   beim Verlassen des Eintrags bzw. der Schnellinfo (nach [`QFI_GRACE`], damit die Maus in die
+//!   Schnellinfo wechseln kann), bei Klick, Mausrad und Tastendruck. Hauptmenü „Schnellinfo“
+//!   (Vorgabe an). Unter Wayland (keine Fensterlagen) aus (Rückfrage 204).
+//! - Tray-Steuerung: Menü des Infobereichs „Steuerung zeigen“; Lage an der Maus bzw. unten
+//!   rechts am Bildschirm ([`tray_position`], Rückfrage 206); bleibt sichtbar, wenn die übrigen
+//!   Fenster im Infobereich sind. `TrayControl.RestoreFromTray` zeigt das Hauptfenster,
+//!   `TrayControl.Pin`/`StayOnTop` sind Umschalter; schließt bei Fokusverlust, außer angeheftet.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use jam_render::window::{ExtraSpec, PointerEvent, PopupEnv, Reaction};
+use jam_render::Surface;
+use jam_skin_engine::{ActionHandler, Form, PlaybackState, TrackData};
+use jam_skin_format::Skin;
+
+use super::{form_pointer, winlayout, FormWindow};
+
+/// Formular der Infobox.
+pub const INFOBOX_FORM: &str = "InfoBoxWindow";
+/// Formular der Schnellinfo.
+pub const QFI_FORM: &str = "QFI";
+/// Formulare der Tray-Steuerung, in dieser Reihenfolge gesucht (Rückfrage 206).
+pub const TRAY_FORMS: [&str; 2] = ["TrayControl", "TrayControlFlow"];
+
+/// Fensterschlüssel der Infobox.
+pub const INFOBOX_KEY: u64 = 4;
+/// Fensterschlüssel der Schnellinfo.
+pub const QFI_KEY: u64 = 5;
+/// Fensterschlüssel der Tray-Steuerung.
+pub const TRAY_KEY: u64 = 6;
+
+/// Verweilzeit über einem Eintrag bis zur Schnellinfo.
+pub const QFI_DELAY: Duration = Duration::from_secs(1);
+/// Nach dem Verlassen des Eintrags bleibt die Schnellinfo so lange, damit die Maus hinein
+/// wechseln kann.
+pub const QFI_GRACE: Duration = Duration::from_millis(300);
+/// Abstand der Schnellinfo zur Maus (rechts unterhalb, wie ein Tooltip).
+pub const QFI_OFFSET: (i32, i32) = (12, 18);
+/// Abstand der Tray-Steuerung zu Maus und Bildschirmrand.
+pub const TRAY_MARGIN: i32 = 8;
+
+/// Aktionen der weiteren Formulare (an [`super::ACTIONS`] angehängt).
+pub const FORM_ACTIONS: &[&str] = &[
+    "InfoBoxWindow.Visible",
+    "acPlayableFileShowQTE",
+    "acPlayableFileCopyInfoToClipboard",
+    "acPlayableFileCopyFileToClipboard",
+    "prvQFI.ActionEditInfo",
+    "prvQFI.ActionCopyInfo",
+    "prvQFI.ActionCopyFile",
+    "prvQFI.ActionClose",
+    "TrayControl.RestoreFromTray",
+    "TrayControl.Pin",
+    "TrayControl.StayOnTop",
+    "TrayControlFlow.RestoreFromTray",
+    "TrayControlFlow.Pin",
+    "TrayControlFlow.StayOnTop",
+];
+
+/// Ein Formular des Skins als eigenes Fenster.
+pub struct SkinPane {
+    pub form: Form,
+    /// Name des geladenen Formulars
+    pub name: String,
+    pub open: bool,
+    /// Bildzähler
+    pub generation: u64,
+    /// Lage (Bildschirm)
+    pub pos: Option<(i32, i32)>,
+}
+
+impl SkinPane {
+    /// Erstes vorhandene Formular aus `names`, das das Hauptformular nicht selbst einbettet.
+    pub fn load(
+        skin: &Skin,
+        main: &Form,
+        names: &[&str],
+        handler: &Arc<dyn ActionHandler>,
+    ) -> Option<SkinPane> {
+        names.iter().find_map(|&n| {
+            if main.embeds_form(n) {
+                return None;
+            }
+            let mut form = Form::load(skin, n).ok()?;
+            form.set_action_handler(handler.clone());
+            Some(SkinPane {
+                form,
+                name: n.to_owned(),
+                open: false,
+                generation: 0,
+                pos: None,
+            })
+        })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.form.initial_size()
+    }
+
+    fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
+        self.form.layout(size);
+        let mut s = Surface::new(size.0, size.1)?;
+        self.form.render(&mut s);
+        Some(s)
+    }
+
+    fn spec(&self, key: u64, title: String, pos: (i32, i32)) -> ExtraSpec {
+        let size = self.size();
+        ExtraSpec {
+            key,
+            title,
+            size,
+            pos: Some(pos),
+            generation: self.generation,
+            min_size: size,
+            max_size: (Some(size.0), Some(size.1)),
+            ..ExtraSpec::default()
+        }
+    }
+}
+
+/// Verweilen und Anzeige der Schnellinfo.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Hover {
+    /// Eintrag unter der Maus, seit wann, Maus (Bildschirm)
+    pub pending: Option<(usize, Instant, (i32, i32))>,
+    /// gezeigter Eintrag und Lage der Schnellinfo
+    pub shown: Option<(usize, (i32, i32))>,
+    /// Schließen fällig (Maus hat Eintrag bzw. Schnellinfo verlassen)
+    pub close_at: Option<Instant>,
+    /// Kein neues Verweilen über diesem Eintrag (nach Klick, Mausrad, Taste)
+    pub blocked: Option<usize>,
+}
+
+/// Zustand der weiteren Formulare.
+pub struct Panes {
+    pub infobox: Option<SkinPane>,
+    pub qfi: Option<SkinPane>,
+    pub tray: Option<SkinPane>,
+    /// Schnellinfo eingeschaltet (Hauptmenü, Vorgabe an)
+    pub qfi_enabled: bool,
+    pub hover: Hover,
+    /// `TrayControl.Pin`: nicht bei Fokusverlust schließen
+    pub tray_pin: bool,
+    /// `TrayControl.StayOnTop`
+    pub tray_on_top: bool,
+    /// Tray-Steuerung wartet auf ihre Lage (Maus)
+    pub tray_request: bool,
+    /// Tray-Steuerung hat den Fokus
+    pub tray_focused: bool,
+    /// Liedtext des laufenden Titels (Pfad, Text)
+    pub lyrics: Option<(PathBuf, String)>,
+    /// Bildschirm und Ursprung des Hauptfensters (letzte Umgebung)
+    pub screen: (i32, i32, u32, u32),
+    pub origin: (i32, i32),
+    /// Kopiertes (Inhaltsart, Text), zuletzt zuerst; nur für Tests ausgewertet
+    pub copied: Vec<(String, String)>,
+    /// Desktop-Zwischenablage benutzen (Tests: aus)
+    pub desktop_clipboard: bool,
+}
+
+impl Panes {
+    pub fn load(skin: &Skin, main: &Form, handler: Arc<dyn ActionHandler>) -> Panes {
+        Panes {
+            infobox: SkinPane::load(skin, main, &[INFOBOX_FORM], &handler),
+            qfi: SkinPane::load(skin, main, &[QFI_FORM], &handler),
+            tray: SkinPane::load(skin, main, &TRAY_FORMS, &handler),
+            ..Panes::empty()
+        }
+    }
+
+    /// Ohne Formulare (Platzhalter).
+    pub fn empty() -> Panes {
+        Panes {
+            infobox: None,
+            qfi: None,
+            tray: None,
+            qfi_enabled: true,
+            hover: Hover::default(),
+            tray_pin: false,
+            tray_on_top: false,
+            tray_request: false,
+            tray_focused: false,
+            lyrics: None,
+            screen: (0, 0, 1024, 768),
+            origin: (0, 0),
+            copied: Vec::new(),
+            desktop_clipboard: true,
+        }
+    }
+
+    /// Gespeicherte Einstellungen und Lagen übernehmen (V3).
+    pub fn restore(&mut self, l: &jam_session::state::WindowLayout) {
+        if let (Some(g), Some(p)) = (l.infobox, self.infobox.as_mut()) {
+            p.pos = Some((g.x, g.y));
+        }
+        if let Some(p) = self.infobox.as_mut() {
+            p.open = l.infobox_open;
+        }
+        self.qfi_enabled = !l.quick_info_off;
+        self.tray_pin = l.tray_pinned;
+        self.tray_on_top = l.tray_on_top;
+    }
+
+    /// Zustand zum Speichern (V3).
+    pub fn save(&self, l: &mut jam_session::state::WindowLayout) {
+        if let Some(p) = self.infobox.as_ref() {
+            let (w, h) = p.size();
+            l.infobox = p
+                .pos
+                .map(|(x, y)| jam_session::state::WindowGeom { x, y, w, h });
+            l.infobox_open = p.open;
+        }
+        l.quick_info_off = !self.qfi_enabled;
+        l.tray_pinned = self.tray_pin;
+        l.tray_on_top = self.tray_on_top;
+    }
+
+    /// Zustand (offen, Lagen, Einstellungen) aus `old` übernehmen (Skinwechsel).
+    pub fn take_over(&mut self, old: Panes) {
+        let keep = |new: &mut Option<SkinPane>, old: Option<SkinPane>| {
+            if let (Some(n), Some(o)) = (new.as_mut(), old) {
+                n.open = o.open;
+                n.pos = o.pos;
+                n.generation = o.generation + 1;
+            }
+        };
+        keep(&mut self.infobox, old.infobox);
+        keep(&mut self.tray, old.tray);
+        self.qfi_enabled = old.qfi_enabled;
+        self.tray_pin = old.tray_pin;
+        self.tray_on_top = old.tray_on_top;
+        self.lyrics = old.lyrics;
+        self.screen = old.screen;
+        self.origin = old.origin;
+        self.desktop_clipboard = old.desktop_clipboard;
+    }
+
+    fn forms_mut(&mut self) -> impl Iterator<Item = &mut SkinPane> {
+        self.infobox
+            .iter_mut()
+            .chain(self.qfi.iter_mut())
+            .chain(self.tray.iter_mut())
+    }
+}
+
+/// Textzeile für „Info kopieren“: „Interpret – Titel (Album, Jahr)“; fehlende Teile entfallen,
+/// ohne Titel der Dateiname (Rückfrage 203).
+pub fn copy_info_text(t: &TrackData) -> String {
+    fn nonempty(s: &Option<String>) -> Option<&str> {
+        s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+    let title = nonempty(&t.title).map(str::to_owned).unwrap_or_else(|| {
+        t.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    });
+    let mut s = match nonempty(&t.artist) {
+        Some(a) => format!("{a} – {title}"),
+        None => title,
+    };
+    let year = nonempty(&t.date).map(|d| d.chars().take(4).collect::<String>());
+    let extra: Vec<String> = [nonempty(&t.album).map(str::to_owned), year]
+        .into_iter()
+        .flatten()
+        .collect();
+    if !extra.is_empty() {
+        s.push_str(&format!(" ({})", extra.join(", ")));
+    }
+    s
+}
+
+/// Linke obere Ecke eines Fensters der Größe `size` mittig auf `screen` (§2).
+pub fn centered(screen: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
+    let (x, y, w, h) = screen;
+    (
+        x + (w as i32 - size.0 as i32) / 2,
+        y + (h as i32 - size.1 as i32) / 2,
+    )
+}
+
+/// `v` so, dass [v, v + len) in [lo, lo + span) liegt (bei zu großem Fenster am Anfang).
+fn clamp_into(v: i32, len: u32, lo: i32, span: u32) -> i32 {
+    let hi = lo + span as i32 - len as i32;
+    v.min(hi).max(lo)
+}
+
+/// Lage der Schnellinfo zur Maus `mouse` (Bildschirm): rechts unterhalb um [`QFI_OFFSET`];
+/// reicht der Platz nicht, links bzw. oberhalb der Maus; immer innerhalb des Bildschirms.
+pub fn qfi_position(
+    mouse: (i32, i32),
+    size: (u32, u32),
+    screen: (i32, i32, u32, u32),
+) -> (i32, i32) {
+    let (sx, sy, sw, sh) = screen;
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let mut x = mouse.0 + QFI_OFFSET.0;
+    if x + w > sx + sw as i32 {
+        x = mouse.0 - QFI_OFFSET.0 - w;
+    }
+    let mut y = mouse.1 + QFI_OFFSET.1;
+    if y + h > sy + sh as i32 {
+        y = mouse.1 - QFI_OFFSET.0 - h;
+    }
+    (clamp_into(x, size.0, sx, sw), clamp_into(y, size.1, sy, sh))
+}
+
+/// Lage der Tray-Steuerung (Rückfrage 206): mit bekannter Maus waagerecht mittig an ihr, über
+/// ihr in der unteren Bildschirmhälfte, sonst unter ihr; ohne Maus unten rechts. Abstand
+/// [`TRAY_MARGIN`], immer innerhalb des Bildschirms.
+pub fn tray_position(
+    pointer: Option<(i32, i32)>,
+    size: (u32, u32),
+    screen: (i32, i32, u32, u32),
+) -> (i32, i32) {
+    let (sx, sy, sw, sh) = screen;
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let (x, y) = match pointer {
+        Some((px, py)) => {
+            let below = py < sy + sh as i32 / 2;
+            (
+                px - w / 2,
+                if below {
+                    py + TRAY_MARGIN
+                } else {
+                    py - TRAY_MARGIN - h
+                },
+            )
+        }
+        None => (
+            sx + sw as i32 - w - TRAY_MARGIN,
+            sy + sh as i32 - h - TRAY_MARGIN,
+        ),
+    };
+    (clamp_into(x, size.0, sx, sw), clamp_into(y, size.1, sy, sh))
+}
+
+impl FormWindow {
+    /// Hat der Skin eine Infobox?
+    pub fn has_infobox(&self) -> bool {
+        self.forms.infobox.is_some()
+    }
+
+    /// Ist die Infobox offen?
+    pub fn infobox_open(&self) -> bool {
+        self.forms.infobox.as_ref().is_some_and(|p| p.open)
+    }
+
+    /// Infobox öffnen/schließen; `true` bei Änderung.
+    pub fn set_infobox_open(&mut self, open: bool) -> bool {
+        let Some(p) = self.forms.infobox.as_mut() else {
+            return false;
+        };
+        if p.open == open {
+            return false;
+        }
+        p.open = open;
+        p.generation += 1;
+        self.update();
+        true
+    }
+
+    /// Schnellinfo möglich: Formular vorhanden und Fensterlagen setzbar (nicht unter Wayland).
+    pub fn has_quick_info(&self) -> bool {
+        self.forms.qfi.is_some() && self.positions
+    }
+
+    /// Schnellinfo eingeschaltet (Hauptmenü)?
+    pub fn quick_info_enabled(&self) -> bool {
+        self.forms.qfi_enabled
+    }
+
+    /// Schnellinfo ein/aus; aus schließt eine offene.
+    pub fn set_quick_info(&mut self, on: bool) {
+        self.forms.qfi_enabled = on;
+        if !on {
+            self.qfi_close(None);
+        }
+    }
+
+    /// Hat der Skin eine Tray-Steuerung?
+    pub fn has_tray_control(&self) -> bool {
+        self.forms.tray.is_some()
+    }
+
+    /// Ist die Tray-Steuerung offen? (Tests)
+    #[cfg(test)]
+    pub fn tray_control_open(&self) -> bool {
+        self.forms.tray.as_ref().is_some_and(|p| p.open)
+    }
+
+    /// Tray-Steuerung zeigen (Menü des Infobereichs); Lage beim nächsten Abgleich.
+    pub fn show_tray_control(&mut self) -> bool {
+        let Some(p) = self.forms.tray.as_mut() else {
+            return false;
+        };
+        if p.open {
+            return false;
+        }
+        p.open = true;
+        p.generation += 1;
+        self.forms.tray_request = true;
+        self.forms.tray_focused = false;
+        self.update();
+        true
+    }
+
+    /// Tray-Steuerung schließen; `true` bei Änderung.
+    pub fn close_tray_control(&mut self) -> bool {
+        let Some(p) = self.forms.tray.as_mut().filter(|p| p.open) else {
+            return false;
+        };
+        p.open = false;
+        self.forms.tray_request = false;
+        self.update();
+        true
+    }
+
+    /// Formular der Schnellinfo bzw. der anderen Fenster (für Tests).
+    #[cfg(test)]
+    pub fn pane_form(&self, key: u64) -> Option<&Form> {
+        match key {
+            INFOBOX_KEY => self.forms.infobox.as_ref(),
+            QFI_KEY => self.forms.qfi.as_ref(),
+            TRAY_KEY => self.forms.tray.as_ref(),
+            _ => None,
+        }
+        .map(|p| &p.form)
+    }
+
+    /// Weitere Formulare im Wiedergabezustand: offene Fenster, Liedtext, Eintrag der
+    /// Schnellinfo, Umschalter der Tray-Steuerung.
+    pub(super) fn forms_apply(&mut self, st: &mut PlaybackState) {
+        let f = &mut self.forms;
+        for p in [&f.infobox, &f.qfi, &f.tray].into_iter().flatten() {
+            let shown = if p.name == QFI_FORM {
+                f.hover.shown.is_some()
+            } else {
+                p.open
+            };
+            if shown {
+                st.open_forms.push(p.name.clone());
+            }
+        }
+        if f.tray.as_ref().is_some_and(|p| p.open) {
+            st.tray_pin = f.tray_pin;
+            st.tray_on_top = f.tray_on_top;
+        }
+        st.qfi = f.hover.shown.and_then(|(k, _)| st.playlist.get(k).cloned());
+        // Liedtext aus dem Tag (nur mit Infobox im Skin; je Titel einmal gelesen)
+        if f.infobox.is_some() {
+            if let Some(t) = &st.track {
+                if f.lyrics.as_ref().is_none_or(|(p, _)| *p != t.path) {
+                    let text = jam_tags::fileinfo::read(&t.path)
+                        .map(|i| i.tags.lyrics)
+                        .unwrap_or_default();
+                    f.lyrics = Some((t.path.clone(), text));
+                }
+                st.lyrics = f.lyrics.as_ref().map(|(_, l)| l.clone());
+            }
+        }
+    }
+
+    /// Neue Werte an die Formulare der weiteren Fenster.
+    pub(super) fn forms_set_pins(&mut self, pins: &Arc<jam_skin_engine::RestState>) {
+        for p in self.forms.forms_mut() {
+            p.form.set_pin_source(pins.clone());
+            p.generation += 1;
+        }
+    }
+
+    /// Fensterliste der weiteren Formulare.
+    pub(super) fn forms_specs(&mut self, env: &PopupEnv) -> Vec<ExtraSpec> {
+        self.forms.screen = env.screen;
+        self.forms.origin = env.origin;
+        let mut v = Vec::new();
+        let screen = env.screen;
+        if let Some(p) = self.forms.infobox.as_ref().filter(|p| p.open) {
+            let pos = p.pos.unwrap_or_else(|| centered(screen, p.size()));
+            v.push(p.spec(INFOBOX_KEY, format!("Infobox – {}", self.title), pos));
+        }
+        if let (Some(p), Some((_, pos))) = (self.forms.qfi.as_ref(), self.forms.hover.shown) {
+            v.push(ExtraSpec {
+                on_top: true,
+                passive: true,
+                ..p.spec(QFI_KEY, format!("Schnellinfo – {}", self.title), pos)
+            });
+        }
+        if self.forms.tray_request {
+            if let Some(p) = self.forms.tray.as_mut().filter(|p| p.open) {
+                p.pos = Some(tray_position(env.pointer, p.size(), screen));
+                self.forms.tray_request = false;
+            }
+        }
+        if let Some(p) = self.forms.tray.as_ref().filter(|p| p.open) {
+            let pos = p
+                .pos
+                .unwrap_or_else(|| tray_position(None, p.size(), screen));
+            v.push(ExtraSpec {
+                on_top: self.forms.tray_on_top,
+                standalone: true,
+                ..p.spec(TRAY_KEY, format!("Steuerung – {}", self.title), pos)
+            });
+        }
+        v
+    }
+
+    fn pane_mut(&mut self, key: u64) -> Option<&mut SkinPane> {
+        match key {
+            INFOBOX_KEY => self.forms.infobox.as_mut(),
+            QFI_KEY => self.forms.qfi.as_mut(),
+            TRAY_KEY => self.forms.tray.as_mut(),
+            _ => None,
+        }
+    }
+
+    /// Bild eines weiteren Formulars.
+    pub(super) fn forms_render(&mut self, key: u64, size: (u32, u32)) -> Option<Surface> {
+        self.pane_mut(key)?.render(size)
+    }
+
+    /// Mausereignis in einem weiteren Formular.
+    pub(super) fn forms_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
+        if self.menu.is_some() {
+            if matches!(
+                event,
+                PointerEvent::Pressed(..) | PointerEvent::DoubleClicked(..)
+            ) {
+                self.menu = None;
+            }
+            return Reaction::default();
+        }
+        if key == QFI_KEY {
+            match event {
+                PointerEvent::Moved(..) => self.forms.hover.close_at = None,
+                PointerEvent::Left => {
+                    self.forms.hover.close_at = Some(Instant::now());
+                }
+                _ => {}
+            }
+        }
+        let Some(p) = self.pane_mut(key) else {
+            return Reaction::default();
+        };
+        let resp = form_pointer(&mut p.form, event);
+        if resp.redraw {
+            p.generation += 1;
+        }
+        let errors = p.form.take_script_errors();
+        let mut r = Reaction {
+            // die Schnellinfo bleibt, wo sie ist
+            start_drag: resp.window_drag_started && key != QFI_KEY,
+            move_by: resp.move_window.filter(|_| key != QFI_KEY),
+            ..Reaction::default()
+        };
+        if resp.acted {
+            self.run_commands(&mut r);
+            r.redraw |= self.update();
+        }
+        // Klick in die Schnellinfo schließt sie (nach dem Knopf)
+        if key == QFI_KEY && matches!(event, PointerEvent::Released(..)) {
+            r.redraw |= self.qfi_close(None);
+        }
+        for e in errors {
+            eprintln!("Skriptfehler: {e}");
+        }
+        r
+    }
+
+    /// Fensterverwaltung schließt ein weiteres Formular.
+    pub(super) fn forms_closed(&mut self, key: u64) -> Reaction {
+        let redraw = match key {
+            INFOBOX_KEY => self.set_infobox_open(false),
+            QFI_KEY => self.qfi_close(None),
+            TRAY_KEY => self.close_tray_control(),
+            _ => false,
+        };
+        Reaction {
+            redraw,
+            ..Reaction::default()
+        }
+    }
+
+    /// Lage eines weiteren Formulars merken (Schnellinfo nicht).
+    pub(super) fn forms_moved(&mut self, key: u64, pos: (i32, i32)) {
+        if key != QFI_KEY {
+            if let Some(p) = self.pane_mut(key) {
+                p.pos = Some(pos);
+            }
+        }
+    }
+
+    /// Fokus eines weiteren Formulars: die Tray-Steuerung schließt bei Verlust, außer angeheftet.
+    pub(super) fn forms_focus(&mut self, key: u64, focused: bool) -> Reaction {
+        if key != TRAY_KEY {
+            return Reaction::default();
+        }
+        // nur ein Verlust nach erhaltenem Fokus zählt (ohne Fensterverwaltung bekommt ein neues
+        // Fenster ihn womöglich nie)
+        let had = std::mem::replace(&mut self.forms.tray_focused, focused);
+        let redraw = had && !focused && !self.forms.tray_pin && self.close_tray_control();
+        Reaction {
+            redraw,
+            ..Reaction::default()
+        }
+    }
+
+    /// Aufträge der weiteren Formulare; `false`, wenn `a` keiner davon ist.
+    pub(super) fn forms_command(&mut self, a: &str, r: &mut Reaction) -> bool {
+        let a = a.replace("TrayControlFlow.", "TrayControl.");
+        match a.as_str() {
+            "InfoBoxWindow.Visible" => {
+                let open = !self.infobox_open();
+                r.redraw |= self.set_infobox_open(open);
+            }
+            "acPlayableFileShowQTE" | "prvQFI.ActionEditInfo" => {
+                let t = if a.starts_with("prvQFI") {
+                    self.qfi_track()
+                } else {
+                    self.state.track.clone()
+                };
+                if a.starts_with("prvQFI") {
+                    self.qfi_close(None);
+                }
+                if let Some(t) = t {
+                    let rr = self.open_info_paths(vec![t.path], 0);
+                    r.redraw |= rr.redraw;
+                }
+            }
+            "acPlayableFileCopyInfoToClipboard" | "prvQFI.ActionCopyInfo" => {
+                let t = if a.starts_with("prvQFI") {
+                    self.qfi_track()
+                } else {
+                    self.state.track.clone()
+                };
+                if let Some(t) = t {
+                    self.copy_text(&copy_info_text(&t));
+                }
+            }
+            "acPlayableFileCopyFileToClipboard" | "prvQFI.ActionCopyFile" => {
+                let t = if a.starts_with("prvQFI") {
+                    self.qfi_track()
+                } else {
+                    self.state.track.clone()
+                };
+                if let Some(t) = t {
+                    self.copy_file(&t.path);
+                }
+            }
+            "prvQFI.ActionClose" => r.redraw |= self.qfi_close(None),
+            "TrayControl.RestoreFromTray" => {
+                if self.hidden {
+                    self.set_hidden(false, r);
+                }
+                r.raise = true;
+                if !self.forms.tray_pin {
+                    r.redraw |= self.close_tray_control();
+                }
+            }
+            "TrayControl.Pin" => {
+                self.forms.tray_pin = !self.forms.tray_pin;
+                r.redraw |= self.update();
+            }
+            "TrayControl.StayOnTop" => {
+                self.forms.tray_on_top = !self.forms.tray_on_top;
+                if let Some(p) = self.forms.tray.as_mut() {
+                    p.generation += 1;
+                }
+                r.redraw |= self.update();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Eintrag der offenen Schnellinfo.
+    fn qfi_track(&self) -> Option<TrackData> {
+        let (k, _) = self.forms.hover.shown?;
+        self.state.playlist.get(k).cloned()
+    }
+
+    fn copy_text(&mut self, text: &str) {
+        self.forms
+            .copied
+            .insert(0, ("text/plain".into(), text.to_owned()));
+        if self.forms.desktop_clipboard && !jam_desktop::clipboard::copy(text) {
+            eprintln!("Hinweis: keine Zwischenablage (wl-copy, xclip oder xsel fehlt)");
+        }
+    }
+
+    fn copy_file(&mut self, path: &Path) {
+        self.forms.copied.insert(
+            0,
+            (
+                "text/uri-list".into(),
+                jam_desktop::clipboard::uri_list(path),
+            ),
+        );
+        if self.forms.desktop_clipboard && !jam_desktop::clipboard::copy_file(path) {
+            eprintln!("Hinweis: keine Zwischenablage (wl-copy, xclip oder xsel fehlt)");
+        }
+    }
+
+    /// Zuletzt kopiert (Inhaltsart, Text), für Tests.
+    #[cfg(test)]
+    pub fn last_copied(&self) -> Option<&(String, String)> {
+        self.forms.copied.first()
+    }
+
+    /// Schnellinfo schließen; `block` sperrt das Verweilen über diesem Eintrag, bis die Maus
+    /// einen anderen erreicht. `true`, wenn eine offen war.
+    pub(super) fn qfi_close(&mut self, block: Option<usize>) -> bool {
+        let h = &mut self.forms.hover;
+        let was = h.shown.take().is_some();
+        h.close_at = None;
+        if block.is_some() {
+            h.pending = None;
+            h.blocked = block;
+        }
+        if was {
+            if let Some(p) = self.forms.qfi.as_mut() {
+                p.generation += 1;
+            }
+            self.update();
+        }
+        was
+    }
+
+    /// Mausereignis im Hauptfenster (`window` = `None`) bzw. in der abgelösten Playlist:
+    /// Verweilen über einem Eintrag beginnt, Verlassen, Klick und Mausrad schließen. `true`,
+    /// wenn sich die Fenster ändern.
+    pub(super) fn qfi_hover(&mut self, window: Option<u64>, event: PointerEvent) -> bool {
+        if !self.forms.qfi_enabled || !self.has_quick_info() {
+            return false;
+        }
+        let under = |me: &FormWindow, x: i32, y: i32| -> Option<usize> {
+            match window {
+                None => me.form.playlist_item_at(x, y),
+                Some(winlayout::PL_KEY) => {
+                    let name = &me.pl.as_ref()?.name;
+                    me.form.undocked_form(name)?.playlist_item_at(x, y)
+                }
+                _ => None,
+            }
+        };
+        match event {
+            PointerEvent::Moved(x, y) => {
+                let entry = under(self, x, y);
+                let origin = match window {
+                    None => self.main_pos.unwrap_or(self.forms.origin),
+                    _ => self.pl.as_ref().and_then(|p| p.pos).unwrap_or_default(),
+                };
+                let mouse = (origin.0 + x, origin.1 + y);
+                let h = &mut self.forms.hover;
+                if h.blocked.is_some() && h.blocked != entry {
+                    h.blocked = None;
+                }
+                match entry {
+                    Some(k) if h.blocked == Some(k) => {}
+                    Some(k) => {
+                        if h.shown.is_some_and(|(s, _)| s == k) {
+                            h.close_at = None;
+                        } else if h.pending.is_none_or(|(p, _, _)| p != k) {
+                            h.pending = Some((k, Instant::now(), mouse));
+                            if h.shown.is_some() && h.close_at.is_none() {
+                                h.close_at = Some(Instant::now());
+                            }
+                        } else if let Some(p) = h.pending.as_mut() {
+                            p.2 = mouse;
+                        }
+                    }
+                    None => {
+                        h.pending = None;
+                        if h.shown.is_some() && h.close_at.is_none() {
+                            h.close_at = Some(Instant::now());
+                        }
+                    }
+                }
+                false
+            }
+            PointerEvent::Left => {
+                let h = &mut self.forms.hover;
+                h.pending = None;
+                if h.shown.is_some() && h.close_at.is_none() {
+                    h.close_at = Some(Instant::now());
+                }
+                false
+            }
+            PointerEvent::Pressed(x, y, _)
+            | PointerEvent::DoubleClicked(x, y)
+            | PointerEvent::Wheel(x, y, _) => {
+                let entry = under(self, x, y);
+                self.qfi_close(entry.or(Some(usize::MAX)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Taste: Schnellinfo schließen.
+    pub(super) fn qfi_key(&mut self) -> bool {
+        let entry = self.forms.hover.pending.map(|(k, _, _)| k);
+        self.qfi_close(entry.or(self.forms.hover.shown.map(|(k, _)| k)))
+    }
+
+    /// Wartet die Schnellinfo auf den Takt (Verweilen oder Schließen)?
+    pub(super) fn qfi_waiting(&self) -> bool {
+        let h = &self.forms.hover;
+        (h.pending.is_some() && h.shown.is_none()) || h.close_at.is_some()
+    }
+
+    /// Takt der Schnellinfo zum Zeitpunkt `now`: zeigen nach [`QFI_DELAY`], schließen nach
+    /// [`QFI_GRACE`]. `true` bei Änderung.
+    pub(super) fn qfi_tick_at(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        if self
+            .forms
+            .hover
+            .close_at
+            .is_some_and(|t| now.duration_since(t) >= QFI_GRACE)
+        {
+            changed |= self.qfi_close(None);
+        }
+        let size = self.forms.qfi.as_ref().map(SkinPane::size);
+        let h = &mut self.forms.hover;
+        if let (Some((k, t, mouse)), None, Some(size)) = (h.pending, h.shown, size) {
+            if now.duration_since(t) >= QFI_DELAY && self.forms.qfi_enabled {
+                h.shown = Some((k, qfi_position(mouse, size, self.forms.screen)));
+                h.pending = None;
+                h.close_at = None;
+                if let Some(p) = self.forms.qfi.as_mut() {
+                    p.generation += 1;
+                }
+                self.update();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Offene Tray-Steuerung mit Pegelanzeigen (braucht den Takt der Visualisierung)?
+    pub(super) fn tray_has_gauges(&self) -> bool {
+        self.forms
+            .tray
+            .as_ref()
+            .is_some_and(|p| p.open && p.form.has_level_gauge())
+    }
+
+    /// Ein Bild der Pegel in der Tray-Steuerung; `true` bei Änderung.
+    pub(super) fn tray_visual_step(&mut self, input: &jam_skin_engine::VisualInput<'_>) -> bool {
+        let Some(p) = self.forms.tray.as_mut().filter(|p| p.open) else {
+            return false;
+        };
+        let changed = p.form.visual_step(input);
+        if changed {
+            p.generation += 1;
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(title: &str, artist: &str, album: &str, date: &str) -> TrackData {
+        let opt = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+        TrackData {
+            path: PathBuf::from("/m/datei.flac"),
+            title: opt(title),
+            artist: opt(artist),
+            album: opt(album),
+            date: opt(date),
+            ..TrackData::default()
+        }
+    }
+
+    #[test]
+    fn copy_info_line() {
+        assert_eq!(
+            copy_info_text(&track("Titel", "Interpret", "Album", "2001-05-02")),
+            "Interpret – Titel (Album, 2001)"
+        );
+        assert_eq!(
+            copy_info_text(&track("Titel", "Interpret", "", "")),
+            "Interpret – Titel"
+        );
+        assert_eq!(
+            copy_info_text(&track("Titel", "", "", "1999")),
+            "Titel (1999)"
+        );
+        assert_eq!(copy_info_text(&track("", "", "A", "")), "datei.flac (A)");
+    }
+
+    #[test]
+    fn positions_stay_on_screen() {
+        let screen = (0, 0, 1600, 1000);
+        // §2: Pandemic 328×170 mittig auf 1600×1000
+        assert_eq!(centered(screen, (328, 170)), (636, 415));
+        assert_eq!(centered((100, 50, 800, 600), (200, 100)), (400, 300));
+        // Schnellinfo rechts unterhalb, am Rand links bzw. oberhalb
+        assert_eq!(qfi_position((100, 100), (140, 40), screen), (112, 118));
+        assert_eq!(
+            qfi_position((1590, 990), (140, 40), screen),
+            (1590 - 12 - 140, 990 - 12 - 40)
+        );
+        let p = qfi_position((5, 5), (2000, 40), screen);
+        assert_eq!(p.0, 0, "zu breit: am linken Rand");
+        // Tray-Steuerung: unten an der Maus darüber, oben darunter, ohne Maus unten rechts
+        assert_eq!(
+            tray_position(Some((1500, 990)), (100, 30), screen),
+            (1450, 990 - 8 - 30)
+        );
+        assert_eq!(tray_position(Some((800, 5)), (100, 30), screen), (750, 13));
+        assert_eq!(
+            tray_position(Some((1595, 5)), (100, 30), screen),
+            (1500, 13)
+        );
+        assert_eq!(
+            tray_position(None, (100, 30), screen),
+            (1600 - 108, 1000 - 38)
+        );
+    }
+
+    use super::super::tests_support::wav;
+    use super::super::{load_skin, MAIN_FORM};
+    use crate::testskin;
+    use jam_render::window::{PointerButton, WindowContent};
+    use jam_session::Session;
+
+    const ENV: PopupEnv = PopupEnv {
+        origin: (100, 100),
+        screen: (0, 0, 1000, 800),
+        positions: true,
+        pointer: None,
+    };
+
+    /// Fenster mit dem Skin `skin` und fünf Titeln „Eins“ … „Fünf“; Lagen setzbar (X11).
+    fn window(tag: &str, skin: &[u8]) -> (FormWindow, PathBuf) {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+
+        let dir = std::env::temp_dir().join(format!("jam-v3-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(skin).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_opener(Box::new(|| {
+            let (p, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
+            p.set_volume(0.0);
+            // Ausgabe abnehmen, damit Titel beginnen (höchstens 20 s)
+            std::thread::spawn(move || {
+                let mut buf = vec![0f32; 160];
+                for _ in 0..2000 {
+                    pipe.pull(&mut buf);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render((120, 250));
+        win.forms.desktop_clipboard = false;
+        win.extra_windows(&ENV);
+        (win, dir)
+    }
+
+    /// Eine Zeile (y bei x = 50) über Eintrag `k` der Playlist im Hauptfenster.
+    fn y_of(w: &FormWindow, k: usize) -> i32 {
+        (0..250)
+            .find(|&y| w.form.playlist_item_at(50, y) == Some(k))
+            .unwrap_or_else(|| panic!("Eintrag {k} nicht sichtbar"))
+    }
+
+    fn spec(w: &mut FormWindow, key: u64) -> Option<ExtraSpec> {
+        w.extra_windows(&ENV).into_iter().find(|s| s.key == key)
+    }
+
+    fn texts(w: &mut FormWindow, key: u64) -> Vec<String> {
+        let size = spec(w, key).unwrap().size;
+        w.render_extra(key, size).unwrap();
+        w.pane_form(key)
+            .unwrap()
+            .texts()
+            .into_iter()
+            .map(|t| t.text)
+            .collect()
+    }
+
+    fn press(w: &mut FormWindow, key: u64, (x, y, bw, bh): (i32, i32, i32, i32)) -> Reaction {
+        // Layout wie im Fenster
+        if let Some(s) = spec(w, key) {
+            w.render_extra(key, s.size);
+        }
+        let (cx, cy) = (x + bw / 2, y + bh / 2);
+        w.extra_pointer(key, PointerEvent::Moved(cx, cy));
+        w.extra_pointer(key, PointerEvent::Pressed(cx, cy, PointerButton::Left));
+        w.extra_pointer(key, PointerEvent::Released(cx, cy, PointerButton::Left))
+    }
+
+    /// Wiedergabe starten und warten, bis der Titel läuft.
+    fn play(w: &mut FormWindow) {
+        assert!(w.session().unwrap().play());
+        let start = Instant::now();
+        while w.state().track.is_none() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "Titel beginnt nicht"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+            w.tick();
+        }
+    }
+
+    /// Zeigen nach dem Verweilen (Zeit vorgestellt).
+    fn dwell(w: &mut FormWindow) {
+        let t = w.forms.hover.pending.expect("Verweilen läuft").1;
+        assert!(w.qfi_tick_at(t + QFI_DELAY));
+    }
+
+    /// Testfall 1: Infobox zeigt den Titel des laufenden Eintrags, öffnet mittig; Knöpfe
+    /// kopieren Info und Datei, Tags bearbeiten öffnet die Dateiinfo, Schließen schließt.
+    #[test]
+    fn infobox_centered_with_title_and_buttons() {
+        let (mut win, dir) = window("ib", &testskin::acs5_forms());
+        assert!(win.has_infobox());
+        let item = win
+            .main_menu()
+            .into_iter()
+            .find(|i| i.id == "infobox")
+            .unwrap();
+        assert!(item.enabled);
+        assert_eq!(item.mark, jam_skin_engine::menu::Mark::None);
+        play(&mut win);
+        win.run_menu_command("infobox");
+        assert!(win.infobox_open());
+        let s = spec(&mut win, INFOBOX_KEY).expect("Infobox offen");
+        assert_eq!(s.size, testskin::INFOBOX_SIZE);
+        assert_eq!(s.pos, Some((420, 370)), "mittig auf 1000×800");
+        assert!(texts(&mut win, INFOBOX_KEY).contains(&"Eins".to_owned()));
+        let item = win
+            .main_menu()
+            .into_iter()
+            .find(|i| i.id == "infobox")
+            .unwrap();
+        assert_eq!(item.mark, jam_skin_engine::menu::Mark::Check);
+        press(&mut win, INFOBOX_KEY, testskin::INFOBOX_BUTTONS[1]);
+        assert_eq!(
+            win.last_copied().map(|c| c.1.as_str()),
+            Some("Eins"),
+            "nur der Titel ist bekannt"
+        );
+        press(&mut win, INFOBOX_KEY, testskin::INFOBOX_BUTTONS[2]);
+        let (mime, text) = win.last_copied().unwrap().clone();
+        assert_eq!(mime, "text/uri-list");
+        assert!(
+            text.starts_with("file:///") && text.ends_with("/lieder/1.wav\r\n"),
+            "{text}"
+        );
+        press(&mut win, INFOBOX_KEY, testskin::INFOBOX_BUTTONS[0]);
+        assert!(win.info_pane().is_some(), "Dateiinfo offen");
+        // Lage merken, Schließen-Knopf, Wiederöffnen an der gemerkten Lage
+        win.extra_moved(INFOBOX_KEY, (30, 40));
+        press(&mut win, INFOBOX_KEY, testskin::INFOBOX_BUTTONS[3]);
+        assert!(!win.infobox_open());
+        assert!(spec(&mut win, INFOBOX_KEY).is_none());
+        win.run_menu_command("infobox");
+        assert_eq!(spec(&mut win, INFOBOX_KEY).unwrap().pos, Some((30, 40)));
+        let l = win.window_layout();
+        assert!(l.infobox_open);
+        assert_eq!(l.infobox.map(|g| (g.x, g.y)), Some((30, 40)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Liedtext aus dem Tag als `prvPlayingFileInfo.LiveLyrics`.
+    #[test]
+    fn infobox_lyrics_from_tag() {
+        let (mut win, dir) = window("lyr", &testskin::acs5_forms());
+        let path = dir.join("lieder/1.wav");
+        let info = jam_tags::fileinfo::read(&path).unwrap();
+        let fields = jam_tags::fileinfo::TagFields {
+            title: "Eins".into(),
+            lyrics: "La la la".into(),
+            ..info.tags.clone()
+        };
+        jam_tags::fileinfo::write_tags(&path, info.stamp, &fields).unwrap();
+        play(&mut win);
+        win.run_menu_command("infobox");
+        assert_eq!(win.state().lyrics.as_deref(), Some("La la la"));
+        assert!(texts(&mut win, INFOBOX_KEY).contains(&"La la la".to_owned()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Testfall 2: Schnellinfo für Eintrag 3 nach 1 s Verweilen neben der Maus, mit dessen
+    /// Dateinamen; Wegbewegen, Klick und Taste schließen; abschaltbar.
+    #[test]
+    fn quick_info_after_dwell() {
+        let (mut win, dir) = window("qfi", &testskin::acs5_forms());
+        assert!(win.has_quick_info());
+        let y = y_of(&win, 2);
+        win.pointer(PointerEvent::Moved(50, y));
+        assert!(win.qfi_waiting());
+        let t0 = win.forms.hover.pending.unwrap().1;
+        assert!(!win.qfi_tick_at(t0 + Duration::from_millis(900)));
+        assert!(spec(&mut win, QFI_KEY).is_none(), "noch nicht");
+        assert!(win.qfi_tick_at(t0 + QFI_DELAY));
+        let s = spec(&mut win, QFI_KEY).expect("Schnellinfo");
+        assert!(s.on_top && s.passive);
+        assert_eq!(s.size, testskin::QFI_SIZE);
+        // Maus im Bildschirm: Ursprung (100, 100) + (50, y), rechts unterhalb
+        assert_eq!(
+            s.pos,
+            Some((100 + 50 + QFI_OFFSET.0, 100 + y + QFI_OFFSET.1))
+        );
+        assert_eq!(win.state().qfi.as_ref().map(|t| t.index), Some(3));
+        assert!(texts(&mut win, QFI_KEY).contains(&"3.wav".to_owned()));
+        // Info kopieren über `prvQFI` (Eintrag 3)
+        win.commands.push(super::super::Command::Action(
+            "prvQFI.ActionCopyInfo".into(),
+        ));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert_eq!(win.last_copied().map(|c| c.1.as_str()), Some("Drei"));
+        // Wegbewegen auf einen anderen Eintrag: schließt nach der Gnadenfrist
+        let y4 = y_of(&win, 3);
+        win.pointer(PointerEvent::Moved(50, y4));
+        let tc = win.forms.hover.close_at.expect("Schließen fällig");
+        assert!(win.qfi_tick_at(tc + QFI_GRACE));
+        assert!(spec(&mut win, QFI_KEY).is_none());
+        assert!(win.state().qfi.is_none());
+        // Maus in die Schnellinfo hält sie offen; Verlassen schließt
+        dwell(&mut win);
+        assert!(spec(&mut win, QFI_KEY).is_some());
+        win.pointer(PointerEvent::Left);
+        win.extra_pointer(QFI_KEY, PointerEvent::Moved(5, 5));
+        assert!(win.forms.hover.close_at.is_none());
+        win.extra_pointer(QFI_KEY, PointerEvent::Left);
+        let tc = win.forms.hover.close_at.unwrap();
+        win.qfi_tick_at(tc + QFI_GRACE);
+        assert!(spec(&mut win, QFI_KEY).is_none());
+        // Klick schließt und sperrt den Eintrag bis zum Wechsel
+        win.pointer(PointerEvent::Moved(50, y));
+        dwell(&mut win);
+        win.pointer(PointerEvent::Pressed(50, y, PointerButton::Left));
+        win.pointer(PointerEvent::Released(50, y, PointerButton::Left));
+        assert!(win.forms.hover.shown.is_none());
+        win.pointer(PointerEvent::Moved(51, y));
+        assert!(!win.qfi_waiting(), "gesperrt");
+        // Mausrad schließt
+        win.pointer(PointerEvent::Moved(50, y4));
+        dwell(&mut win);
+        win.pointer(PointerEvent::Wheel(50, y4, -1.0));
+        assert!(win.forms.hover.shown.is_none());
+        // Taste schließt
+        win.pointer(PointerEvent::Moved(50, y));
+        dwell(&mut win);
+        win.key(jam_render::window::Key::Down);
+        assert!(win.forms.hover.shown.is_none());
+        // abschalten über das Hauptmenü (Vorgabe an)
+        let item = win.main_menu().into_iter().find(|i| i.id == "qfi").unwrap();
+        assert_eq!(item.mark, jam_skin_engine::menu::Mark::Check);
+        win.run_menu_command("qfi");
+        let y1 = y_of(&win, 0);
+        win.pointer(PointerEvent::Moved(50, y1));
+        assert!(!win.qfi_waiting());
+        assert!(win.window_layout().quick_info_off);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Kopfzeilen und Wayland (keine Fensterlagen) lösen keine Schnellinfo aus.
+    #[test]
+    fn quick_info_not_on_headers_or_wayland() {
+        let (mut win, dir) = window("qfih", &testskin::acs5_forms());
+        let first = y_of(&win, 0);
+        // Zeilen über dem ersten Eintrag (Kopfzeile der Gruppe) zählen nicht
+        for y in testskin::WINDOW_TOP..first {
+            win.pointer(PointerEvent::Moved(50, y));
+            assert!(!win.qfi_waiting(), "y = {y}");
+        }
+        win.extra_windows(&PopupEnv {
+            positions: false,
+            ..ENV
+        });
+        assert!(!win.has_quick_info());
+        let item = win.main_menu().into_iter().find(|i| i.id == "qfi").unwrap();
+        assert!(!item.enabled);
+        let y = y_of(&win, 1);
+        win.pointer(PointerEvent::Moved(50, y));
+        assert!(!win.qfi_waiting());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Testfall 3 und Punkt 4: Skin ohne die Formulare: Einträge ausgegraut, keine
+    /// Schnellinfo, kein Fehler.
+    #[test]
+    fn skin_without_forms() {
+        let (mut win, dir) = window("none", &testskin::acs5_playlist());
+        assert!(!win.has_infobox() && !win.has_quick_info() && !win.has_tray_control());
+        let m = win.main_menu();
+        for id in ["infobox", "qfi"] {
+            assert!(!m.iter().find(|i| i.id == id).unwrap().enabled, "{id}");
+        }
+        let y = y_of(&win, 2);
+        win.pointer(PointerEvent::Moved(50, y));
+        assert!(!win.qfi_waiting());
+        assert!(!win.show_tray_control());
+        win.run_menu_command("infobox");
+        assert!(win.extra_windows(&ENV).is_empty());
+        assert!(win.commands.unknown().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Tray-Steuerung: Lage an der Maus, Umschalter, Wiederherstellen, Fokusverlust, Pegel.
+    #[test]
+    fn tray_control_pins_focus_and_levels() {
+        let (mut win, dir) = window("tray", &testskin::acs5_forms());
+        assert!(win.has_tray_control());
+        assert!(win.show_tray_control());
+        assert!(win.wants_screen_pointer());
+        let s = win
+            .extra_windows(&PopupEnv {
+                pointer: Some((990, 790)),
+                ..ENV
+            })
+            .into_iter()
+            .find(|s| s.key == TRAY_KEY)
+            .unwrap();
+        assert!(s.standalone && !s.on_top);
+        assert_eq!(s.size, testskin::TRAY_SIZE);
+        assert_eq!(s.pos, Some((900, 790 - TRAY_MARGIN - 30)));
+        assert!(!win.wants_screen_pointer());
+        // Im Vordergrund und Anheften als Umschalter
+        press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[2]);
+        assert!(spec(&mut win, TRAY_KEY).unwrap().on_top);
+        press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[1]);
+        assert!(win.forms.tray_pin && win.state().tray_pin);
+        win.extra_focus(TRAY_KEY, false);
+        assert!(win.tray_control_open(), "nie fokussiert: bleibt offen");
+        win.extra_focus(TRAY_KEY, true);
+        win.extra_focus(TRAY_KEY, false);
+        assert!(win.tray_control_open(), "angeheftet bleibt offen");
+        press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[1]);
+        win.extra_focus(TRAY_KEY, true);
+        win.extra_focus(TRAY_KEY, false);
+        assert!(!win.tray_control_open(), "Fokusverlust schließt");
+        // Wiederherstellen zeigt das versteckte Hauptfenster
+        win.show_tray_control();
+        win.hidden = true;
+        let r = press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[0]);
+        assert_eq!(r.visible, Some(true));
+        assert!(r.raise && !win.hidden);
+        assert!(!win.tray_control_open());
+        // Pegel (Rückfrage 205): gkSequence mit 3 Einzelbildern
+        win.show_tray_control();
+        win.extra_windows(&ENV);
+        assert!(win.tray_has_gauges());
+        let frames = vec![[0.9f32, 0.3]; 400];
+        let input = jam_skin_engine::VisualInput {
+            frames: Some(&frames),
+            sample_rate: 8000,
+            stopped: false,
+        };
+        assert!(win.tray_visual_step(&input));
+        let px = |w: &mut FormWindow, (x, y, _, _): (i32, i32, i32, i32)| {
+            let f = w
+                .render_extra(TRAY_KEY, testskin::TRAY_SIZE)
+                .unwrap()
+                .to_frame();
+            f[((y + 2) as u32 * testskin::TRAY_SIZE.0 + (x + 2) as u32) as usize].to_le_bytes()
+        };
+        assert_eq!(
+            px(&mut win, testskin::TRAY_GAUGES[0]),
+            testskin::GAUGE_FRAMES[2]
+        );
+        assert_eq!(
+            px(&mut win, testskin::TRAY_GAUGES[1]),
+            testskin::GAUGE_FRAMES[1]
+        );
+        // leiser: fällt langsam; gestoppt: sofort Einzelbild 0
+        let quiet = vec![[0.0f32, 0.0]; 400];
+        win.tray_visual_step(&jam_skin_engine::VisualInput {
+            frames: Some(&quiet),
+            sample_rate: 8000,
+            stopped: false,
+        });
+        let l = win.pane_form(TRAY_KEY).unwrap().levels();
+        assert!(
+            (l[0] - (0.9 - jam_skin_engine::LEVEL_FALL)).abs() < 1e-6,
+            "{l:?}"
+        );
+        win.tray_visual_step(&jam_skin_engine::VisualInput {
+            frames: None,
+            sample_rate: 0,
+            stopped: true,
+        });
+        assert_eq!(
+            px(&mut win, testskin::TRAY_GAUGES[0]),
+            testskin::GAUGE_FRAMES[0]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

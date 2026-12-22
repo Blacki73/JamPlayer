@@ -161,6 +161,7 @@ impl FormWindow {
             generation: e.generation,
             min_size: size,
             max_size: (Some(size.0), Some(size.1)),
+            ..ExtraSpec::default()
         }]
     }
 
@@ -292,6 +293,7 @@ mod tests {
         origin: (100, 100),
         screen: (0, 0, 1000, 800),
         positions: false,
+        pointer: None,
     };
 
     fn eq_window(dsp: Option<DspSettings>) -> FormWindow {

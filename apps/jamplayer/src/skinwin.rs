@@ -7,6 +7,8 @@
 
 #[path = "eqwin.rs"]
 pub mod eqwin;
+#[path = "formwins.rs"]
+pub mod formwins;
 #[path = "infoctl.rs"]
 pub mod infoctl;
 #[path = "menus.rs"]
@@ -196,6 +198,7 @@ pub fn playback_state(
         }),
         balance: f64::from(dsp.balance),
         equalizer_window: false,
+        ..PlaybackState::default()
     }
 }
 
@@ -356,7 +359,11 @@ struct Handler(Arc<Commands>);
 impl ActionHandler for Handler {
     fn execute(&self, name: &str) -> bool {
         let name = name.trim();
-        match ACTIONS.iter().find(|a| a.eq_ignore_ascii_case(name)) {
+        match ACTIONS
+            .iter()
+            .chain(formwins::FORM_ACTIONS)
+            .find(|a| a.eq_ignore_ascii_case(name))
+        {
             Some(a) => {
                 self.0.push(Command::Action((*a).to_owned()));
                 true
@@ -497,6 +504,8 @@ pub struct FormWindow {
     close_to_tray: bool,
     /// Dateiinfo-Fenster (V2).
     info: Option<crate::infowin::InfoPane>,
+    /// Infobox, Schnellinfo, Tray-Steuerung (V3)
+    forms: formwins::Panes,
 }
 
 impl FormWindow {
@@ -506,6 +515,7 @@ impl FormWindow {
         let commands = Arc::new(Commands::default());
         form.set_action_handler(Arc::new(Handler(commands.clone())));
         let eq = eqwin::load_pane(skin, &form, Arc::new(Handler(commands.clone())));
+        let forms = formwins::Panes::load(skin, &form, Arc::new(Handler(commands.clone())));
         let size = form.initial_size();
         let pl = winlayout::pane_of(&form);
         Ok(FormWindow {
@@ -536,6 +546,7 @@ impl FormWindow {
             hidden: false,
             close_to_tray: false,
             info: None,
+            forms,
         })
     }
 
@@ -543,29 +554,48 @@ impl FormWindow {
     /// noch Säulen fallen (im Stillstand kein Takt, `skin-visual.md` §6).
     fn visual_running(&self) -> bool {
         self.live.is_some()
-            && self.form.has_spectrum()
-            && (self.state.status != PlayStatus::Stopped || self.form.spectrum_active())
+            && self.has_visual_forms()
+            && (self.state.status != PlayStatus::Stopped || self.visual_active())
+    }
+
+    /// Braucht ein Formular Daten der Ausgabe (Spektrum, Pegel; V3: auch Tray-Steuerung)?
+    fn has_visual_forms(&self) -> bool {
+        self.form.has_visual() || self.tray_has_gauges()
+    }
+
+    /// Zeigt eine Anzeige noch etwas (fallende Säulen bzw. Pegel)?
+    fn visual_active(&self) -> bool {
+        self.form.visual_active()
+            || self
+                .forms
+                .tray
+                .as_ref()
+                .is_some_and(|p| p.open && p.form.visual_active())
     }
 
     /// Ein Bild der Spektrumanzeigen (höchstens alle 40 ms); `true` bei Änderung.
     fn visual_tick(&mut self) -> bool {
-        let Some(live) = self.live.as_ref() else {
-            return false;
-        };
-        if !self.form.has_spectrum() {
+        if self.live.is_none() || !self.has_visual_forms() {
             return false;
         }
         let now = Instant::now();
-        let v = &mut self.vis;
         if self.state.status == PlayStatus::Stopped {
-            v.last = None;
-            return self.form.spectrum_active()
-                && self.form.visual_step(&VisualInput {
-                    frames: None,
-                    sample_rate: 0,
-                    stopped: true,
-                });
+            self.vis.last = None;
+            if !self.visual_active() {
+                return false;
+            }
+            let input = VisualInput {
+                frames: None,
+                sample_rate: 0,
+                stopped: true,
+            };
+            let a = self.form.visual_step(&input);
+            return self.tray_visual_step(&input) || a;
         }
+        let Some(live) = self.live.as_ref() else {
+            return false;
+        };
+        let v = &mut self.vis;
         // fällige Bilder seit dem letzten (Takt bleibt gleichmäßig, höchstens 3 nachholen)
         let steps = match v.last {
             None => 1,
@@ -598,10 +628,20 @@ impl FormWindow {
             stopped: false,
         };
         let mut changed = false;
+        let tray = self.forms.tray.as_mut().filter(|p| p.open);
+        let mut tray_changed = false;
         for _ in 0..steps.min(3) {
             changed |= self.form.visual_step(&input);
         }
-        changed
+        if let Some(p) = tray {
+            for _ in 0..steps.min(3) {
+                tray_changed |= p.form.visual_step(&input);
+            }
+            if tray_changed {
+                p.generation += 1;
+            }
+        }
+        changed || tray_changed
     }
 
     /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3).
@@ -662,7 +702,8 @@ impl FormWindow {
         }
     }
 
-    pub fn set_desktop(&mut self, desktop: crate::desktop::Desktop) {
+    pub fn set_desktop(&mut self, mut desktop: crate::desktop::Desktop) {
+        desktop.tray_control = self.has_tray_control();
         self.desktop = Some(desktop);
     }
 
@@ -751,6 +792,7 @@ impl FormWindow {
         }
         let pins = Arc::new(state.pin_source());
         self.form.set_pin_source(pins.clone());
+        self.forms_set_pins(&pins);
         if let Some(e) = self.eq.as_mut() {
             e.form.set_pin_source(pins);
             e.generation += 1;
@@ -771,8 +813,13 @@ impl FormWindow {
     fn update(&mut self) -> bool {
         let eq_open = self.equalizer_open();
         let Some(live) = self.live.as_mut() else {
-            let mut st = self.state.clone();
+            let mut st = PlaybackState {
+                open_forms: Vec::new(),
+                qfi: None,
+                ..self.state.clone()
+            };
             st.equalizer_window = eq_open;
+            self.forms_apply(&mut st);
             return self.set_state(st);
         };
         live.session.poll();
@@ -782,6 +829,7 @@ impl FormWindow {
             st.volume = f64::from(v);
         }
         st.equalizer_window = eq_open;
+        self.forms_apply(&mut st);
         self.set_state(st)
     }
 
@@ -814,6 +862,7 @@ impl FormWindow {
                     let open = !self.equalizer_open();
                     r.redraw |= self.set_equalizer_open(open);
                 }
+                Command::Action(a) if self.forms_command(&a, r) => {}
                 c => {
                     if let Some(live) = self.live.as_mut() {
                         live.run(&c);
@@ -883,7 +932,7 @@ impl WindowContent for FormWindow {
             Some(MARQUEE_TICK)
         } else if self.visual_running() {
             Some(VIS_TICK)
-        } else if self.menu.is_some() || self.chooser.is_some() {
+        } else if self.menu.is_some() || self.chooser.is_some() || self.qfi_waiting() {
             Some(MENU_TICK)
         } else {
             (self.live.is_some() || self.desktop.is_some()).then_some(TICK)
@@ -913,6 +962,7 @@ impl WindowContent for FormWindow {
             changed |= self.update();
         }
         changed |= self.visual_tick();
+        changed |= self.qfi_tick_at(Instant::now());
         self.report_script_errors();
         if self.form.has_running_text() {
             let ms = self.marquee_start.map(|t| t.elapsed().as_millis() as u64);
@@ -939,6 +989,7 @@ impl WindowContent for FormWindow {
                 _ => return Reaction::default(),
             }
         }
+        let qfi = self.qfi_hover(None, event);
         let resp = form_pointer(&mut self.form, event);
         // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
         if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
@@ -948,7 +999,7 @@ impl WindowContent for FormWindow {
             }
         }
         let mut r = Reaction {
-            redraw: resp.redraw,
+            redraw: resp.redraw || qfi,
             start_drag: resp.window_drag_started,
             move_by: resp.move_window,
             ..Reaction::default()
@@ -987,6 +1038,7 @@ impl WindowContent for FormWindow {
         let mut v = self.pl_specs();
         v.extend(self.eq_specs(env));
         v.extend(self.info_specs(env));
+        v.extend(self.forms_specs(env));
         v
     }
 
@@ -995,7 +1047,7 @@ impl WindowContent for FormWindow {
             eqwin::EQ_KEY => self.eq_render(size),
             winlayout::PL_KEY => self.pl_render(size),
             crate::infowin::INFO_KEY => self.info_render(size),
-            _ => None,
+            k => self.forms_render(k, size),
         }
     }
 
@@ -1004,12 +1056,14 @@ impl WindowContent for FormWindow {
             eqwin::EQ_KEY => self.eq_pointer(event),
             winlayout::PL_KEY => self.pl_pointer(event),
             crate::infowin::INFO_KEY => self.info_pointer(event),
-            _ => Reaction::default(),
+            k => self.forms_pointer(k, event),
         }
     }
 
     fn extra_wants_keys(&self, key: u64) -> bool {
-        key == crate::infowin::INFO_KEY && self.info.is_some()
+        (key == crate::infowin::INFO_KEY && self.info.is_some())
+            // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
+            || (key == formwins::TRAY_KEY && self.has_tray_control())
     }
 
     fn extra_key(&mut self, key: u64, k: Option<Key>, text: Option<&str>) -> Reaction {
@@ -1027,7 +1081,7 @@ impl WindowContent for FormWindow {
             },
             winlayout::PL_KEY => self.dock_playlist(),
             crate::infowin::INFO_KEY => self.info_close_requested(),
-            _ => Reaction::default(),
+            k => self.forms_closed(k),
         }
     }
 
@@ -1036,8 +1090,16 @@ impl WindowContent for FormWindow {
             eqwin::EQ_KEY => self.eq_moved(pos),
             winlayout::PL_KEY => self.pl_moved(pos),
             crate::infowin::INFO_KEY => self.info_moved(pos),
-            _ => {}
+            k => self.forms_moved(k, pos),
         }
+    }
+
+    fn extra_focus(&mut self, key: u64, focused: bool) -> Reaction {
+        self.forms_focus(key, focused)
+    }
+
+    fn wants_screen_pointer(&self) -> bool {
+        self.forms.tray_request
     }
 
     fn render_popup(&mut self, i: usize) -> Option<Surface> {
@@ -1082,6 +1144,9 @@ impl WindowContent for FormWindow {
             close: out.quit,
             ..Reaction::default()
         };
+        if out.show_control {
+            r.redraw |= self.show_tray_control();
+        }
         if out.toggle_window {
             let h = !self.hidden;
             self.set_hidden(h, &mut r);
@@ -1098,6 +1163,40 @@ impl WindowContent for FormWindow {
     }
 
     fn key(&mut self, key: Key) -> Reaction {
+        // Taste schließt die Schnellinfo (V3)
+        let qfi = self.qfi_key();
+        let mut r = self.key_inner(key);
+        r.redraw |= qfi;
+        r
+    }
+
+    fn modifiers(&mut self, m: KeyModifiers) {
+        self.modifiers = m;
+        self.form.set_modifiers(Modifiers {
+            shift: m.shift,
+            ctrl: m.ctrl,
+        });
+    }
+
+    fn focus_changed(&mut self, focused: bool) -> Reaction {
+        Reaction {
+            redraw: self.list_form_mut().set_list_active(focused),
+            ..Reaction::default()
+        }
+    }
+
+    fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
+        let n = self.add_paths(&paths);
+        Reaction {
+            redraw: n > 0,
+            ..Reaction::default()
+        }
+    }
+}
+
+impl FormWindow {
+    /// Taste im Hauptfenster (ohne Schnellinfo).
+    fn key_inner(&mut self, key: Key) -> Reaction {
         // Menü offen: Pfeile und Eingabe bedienen es (§4)
         if let Some(st) = self.menu.as_mut() {
             let k = match key {
@@ -1167,29 +1266,6 @@ impl WindowContent for FormWindow {
         }
         self.report_script_errors();
         r
-    }
-
-    fn modifiers(&mut self, m: KeyModifiers) {
-        self.modifiers = m;
-        self.form.set_modifiers(Modifiers {
-            shift: m.shift,
-            ctrl: m.ctrl,
-        });
-    }
-
-    fn focus_changed(&mut self, focused: bool) -> Reaction {
-        Reaction {
-            redraw: self.list_form_mut().set_list_active(focused),
-            ..Reaction::default()
-        }
-    }
-
-    fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
-        let n = self.add_paths(&paths);
-        Reaction {
-            redraw: n > 0,
-            ..Reaction::default()
-        }
     }
 }
 
@@ -2081,6 +2157,7 @@ mod tests {
         origin: (100, 100),
         screen: (0, 0, 1000, 800),
         positions: false,
+        pointer: None,
     };
 
     /// Mitte des Eintrags `text` im Menü `level` (relativ zum Menü).

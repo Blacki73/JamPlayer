@@ -695,3 +695,133 @@ fn tray_and_global_shortcuts() {
     assert!(st.close_to_tray, "Einstellung gespeichert");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Sichtbares Fenster, dessen Titel (`_NET_WM_NAME`) mit `prefix` beginnt (rekursiv).
+fn find_titled(conn: &RustConnection, w: Window, prefix: &str) -> Option<Window> {
+    let tree = conn.query_tree(w).ok()?.reply().ok()?;
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        let name = property(conn, c, b"_NET_WM_NAME", AtomEnum::ANY).unwrap_or_default();
+        if viewable && String::from_utf8_lossy(&name).starts_with(prefix) {
+            return Some(c);
+        }
+        if let Some(f) = find_titled(conn, c, prefix) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// V3 (`skin-forms.md` §4, Rückfrage 206): „Steuerung zeigen“ im Menü des Symbols (Eintrag 9)
+/// öffnet die Tray-Steuerung des Skins, auch wenn die übrigen Fenster im Infobereich sind;
+/// sie liegt innerhalb des Bildschirms.
+#[test]
+#[ignore = "braucht Session-Bus und X-Server (make test-desktop)"]
+fn tray_control_from_menu() {
+    if !ready("traycontrol", true) {
+        return;
+    }
+    let dir = tmpdir("traycontrol");
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let a = dir.join("a.wav");
+    wav(&a, 30, "Steuer-Titel", "V3-Band");
+    let session = dir.join("sitzung.json");
+    let items = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let bus = zbus::blocking::Connection::session().unwrap();
+    bus.object_server()
+        .at(
+            "/StatusNotifierWatcher",
+            TestWatcher {
+                items: items.clone(),
+            },
+        )
+        .unwrap();
+    bus.request_name("org.kde.StatusNotifierWatcher").unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&a)
+        .env("JAMPLAYER_DEBUG", "1")
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    wait("beim Watcher angemeldet", &log, || {
+        !items.lock().unwrap().is_empty()
+    });
+    let item = items.lock().unwrap()[0].clone();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let scr = &conn.setup().roots[screen];
+    let (root, sw, sh) = (scr.root, scr.width_in_pixels, scr.height_in_pixels);
+    wait("Hauptfenster", &log, || {
+        find_titled(&conn, root, "JamPlayer").is_some()
+    });
+    // Linksklick versteckt alle Fenster
+    bus.call_method(
+        Some(item.as_str()),
+        "/StatusNotifierItem",
+        Some("org.kde.StatusNotifierItem"),
+        "Activate",
+        &(0i32, 0i32),
+    )
+    .unwrap();
+    wait("versteckt", &log, || {
+        find_titled(&conn, root, "JamPlayer").is_none()
+    });
+    let menu = |id: i32| {
+        bus.call_method(
+            Some(item.as_str()),
+            "/MenuBar",
+            Some("com.canonical.dbusmenu"),
+            "Event",
+            &(id, "clicked", zvariant::Value::from(0i32), 0u32),
+        )
+        .unwrap();
+    };
+    menu(9);
+    let mut tray = None;
+    wait("Tray-Steuerung", &log, || {
+        tray = find_titled(&conn, root, "Steuerung");
+        tray.is_some()
+    });
+    let tray = tray.unwrap();
+    let g = conn.get_geometry(tray).unwrap().reply().unwrap();
+    let t = conn
+        .translate_coordinates(tray, root, 0, 0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    assert_eq!(
+        (u32::from(g.width), u32::from(g.height)),
+        testskin::TRAY_SIZE
+    );
+    let (x, y) = (i32::from(t.dst_x), i32::from(t.dst_y));
+    assert!(
+        x >= 0
+            && y >= 0
+            && x + i32::from(g.width) <= i32::from(sw)
+            && y + i32::from(g.height) <= i32::from(sh),
+        "im Bildschirm: ({x}, {y})"
+    );
+    assert!(
+        find_titled(&conn, root, "JamPlayer").is_none(),
+        "Hauptfenster bleibt versteckt"
+    );
+    // Beenden über das Menü des Symbols
+    menu(8);
+    let status = wait_exit(&mut child, &log);
+    assert!(
+        status.success(),
+        "{status:?}\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
