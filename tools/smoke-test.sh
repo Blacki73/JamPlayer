@@ -4,6 +4,10 @@
 # Startet jamplayer unter Xvfb mit dem eigenen Testskin und erzeugten WAV-Dateien, klickt
 # Abspielen/Pause/Weiter/Stopp/Beenden per XTEST und prüft Exit-Code 0, keine Skriptfehler und
 # die geschriebene Sitzung (Test `smoke_play_pause_stop_next` in apps/jamplayer/tests/gui.rs).
+# U7 (0.3.0): dazu `smoke_menu_equalizer_spectrum` (Hauptmenü öffnen, Equalizer-Fenster öffnen,
+# Spektrum beim Testton, Beenden ohne Fehler) und, wenn weston vorhanden ist, unter Wayland
+# `wayland_smoke_equalizer_spectrum` (apps/jamplayer/tests/wayland.rs; ohne Eingabegerät:
+# Equalizer-Fenster aus der Sitzung, Spektrum per Bildschirmfoto, Beenden über MPRIS).
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -18,7 +22,7 @@ if ! command -v xvfb-run > /dev/null 2>&1; then
     exit 1
 fi
 
-tests="smoke_play_pause_stop_next"
+tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum"
 if [ -n "${SMOKE_SKINS:-}" ]; then
     tests="$tests skins_run_scripts_without_errors"
 fi
@@ -26,5 +30,12 @@ fi
 # shellcheck disable=SC2086 # Testnamen bewusst getrennt
 JAM_SMOKE_SKINS="${SMOKE_SKINS:-}" xvfb-run -a -s "-screen 0 1280x1024x24" \
     "$CARGO" test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 $tests
+
+# Wayland (weston headless), soweit vorhanden
+if command -v weston > /dev/null 2>&1; then
+    CARGO="$CARGO" "$(dirname "$0")/wayland-test.sh" wayland_smoke
+else
+    echo "smoke: weston nicht gefunden – Wayland übersprungen"
+fi
 
 echo "smoke: ok"

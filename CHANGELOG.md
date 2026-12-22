@@ -1,0 +1,55 @@
+# Änderungen
+
+## 0.3.0 – Testversion (2026-12-22)
+
+Schwerpunkt: die Lücken, die beim Test der 0.2.0 sofort auffielen – Bedienung, Menüs,
+Desktop-Einbindung, Anzeigen und Fenster.
+
+### Neu
+
+- **Desktop (U1):** Steuerung über MPRIS 2 (`org.mpris.MediaPlayer2.jamplayer`: Wiedergabe,
+  Titelwechsel, Spulen, Lautstärke, Metadaten), damit auch Medientasten und die
+  Mediensteuerung der Leiste. Eine Instanz: Ein zweiter Aufruf übergibt seine Dateien an das
+  laufende Fenster (`--new-instance` startet trotzdem ein weiteres). Fensterbild unter X11
+  und Wayland.
+- **Playlist-Bedienung (U2):** Mehrfachauswahl mit Umschalt/Strg, Gruppen wählen und
+  zuklappen, Tastatur (Pfeile, Pos1/Ende, Bild ↑/↓, Strg+A, Eingabe, Entf), Mausrad und
+  Bildlaufleiste, Umsortieren per Ziehen; Änderungen bleiben in der Sitzung.
+- **Menüs und Tastenkürzel (U3):** Kontextmenü der Playlist (Abspielen, Hinzufügen, Entfernen,
+  Sortieren, Dateiordner öffnen), Hauptmenü am Menüknopf des Skins (Dateien/Ordner öffnen,
+  Skinwechsel zur Laufzeit, Immer im Vordergrund, Beenden), Liste der Playlists; Aussehen aus
+  dem Skin. Dateiauswahl über das XDG Desktop Portal, sonst `zenity`/`kdialog`. Lokale
+  Tastenkürzel (Leertaste, Strg+→/←, →/←, +/−, Einfg, Strg+Einfg, Alt+O, Entf, Eingabe).
+- **Spektrum (U4):** `SpectrumDisplay` zeigt die Ausgabe mit 25 Bildern/s (Säulen fallen nach,
+  Spitzenmarken); `EqualizerDisplay` zeigt die Equalizer-Kurve.
+- **Equalizer-Fenster (U5):** Das Equalizer-Formular des Skins öffnet als eigenes Fenster
+  (Skin-Knopf oder Hauptmenü): Bänder, Vorverstärkung, Balance, Ein/Aus, Voreinstellungen;
+  Werte und offenes Fenster bleiben in der Sitzung.
+- **Fenster (U6):** Größe ändern am Fensterrand (soweit der Skin es erlaubt), eingebettete
+  Playlist als eigenes Fenster ablösen (Ziehen oder Hauptmenü) und wieder andocken, Einrasten
+  bis 8 px an anderen Fenstern und am Bildschirmrand, eingerastete Fenster gehen mit dem
+  Hauptfenster mit; Lagen, Größen und Andockzustand bleiben in der Sitzung.
+- **Smoke-Test (U7):** `make smoke` prüft zusätzlich Hauptmenü, Equalizer-Fenster und Spektrum
+  unter Xvfb und, wenn weston vorhanden ist, Start, Equalizer-Fenster, Spektrum und Beenden
+  unter Wayland.
+
+### Behoben
+
+- Keine `ALSA lib`-Meldungen mehr auf stderr beim Start ohne Audiogerät (BUG-015).
+- Balance-Regler: Füllung nach den Einzelbildern des Skins (links Bild 0, rechts Bild 1).
+
+### Bekannte Grenzen
+
+- **Wayland:** Die Lage der Menüs bestimmt der Compositor; Fensterlagen sind weder abfragbar
+  noch setzbar, daher kein Ablösen durch Ziehen, kein Einrasten und kein gemeinsames
+  Verschieben (Ablösen/Andocken über das Hauptmenü geht).
+- **Einrasten** und gemeinsames Verschieben nur unter X11.
+- **Dateiinfo** (F4) im Kontextmenü ist ausgegraut.
+- **Wellenform** (`WaveformDisplay`) und Vollbild-Visualisierungen (`VisualDisplay`) zeigen nur
+  ihren Hintergrund.
+- Playlist ohne Registerkarten und Schnellsuche; die Bibliothek ist leer.
+
+## 0.2.0 – Testversion (2026-12-21)
+
+Skin-Oberfläche (ACS3/ACS4/ACS5) mit Playlist, Skripten der Skins, Sitzung und Drag and Drop;
+Pakete als .deb und AppImage.

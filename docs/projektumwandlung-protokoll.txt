@@ -3871,3 +3871,27 @@ Rückfragen: 181–186.
 
 2026-12-22 Spec-Team: U6 zusammengeführt (d5bfe7a), Antworten 181–186
   - Fenster: Größe ändern, Ablösen, Einrasten, gemeinsames Verschieben; make ci grün (600 Tests).
+
+2026-12-22 Implementierungs-Team: U7 „Freigabe 0.3.0 vorbereiten“ (Branch t03-u7 ab fbd5276)
+Grundlage: PLAN §4 (Testversion 0.3) U7, Auftrag des Koordinators.
+- Version 0.3.0: Cargo-Workspace (alle Crates, `--version`, „Über JamPlayer“ über
+  CARGO_PKG_VERSION; Pakete über packaging/common/version.sh), Hilfetext „Testversion 0.3“,
+  AppStream-Eintrag <release version="0.3.0">.
+- CHANGELOG.md (neu, deutsch): neu seit 0.2.0 nach U1–U6, behoben, Bekannte Grenzen
+  (Wayland-Menüs und -Fensterlage, Dateiinfo ausgegraut, Wellenform/Visual leer, Einrasten nur
+  X11). Rückfrage 187.
+- README: Status 0.3.0, „Checkliste 0.3.0“ im Abschnitt Testen (MPRIS/Medientasten, zweiter
+  Aufruf, Playlist, Menüs, Tastenkürzel, Spektrum, Equalizer-Fenster, Fenster X11, Fantasy/
+  Pandemic; Rückfrage 189), Paketnamen, Einschränkungen (Dateiinfo ausgegraut, Wayland-
+  Fenster).
+- Smoke-Test: gui.rs smoke_menu_equalizer_spectrum (Xvfb: Spektrum beim Testton, Hauptmenü
+  öffnen/schließen, Equalizer-Fenster über den Knopf, Beenden mit Exit-Code 0 ohne
+  Skriptfehler, Sitzung); wayland.rs wayland_smoke_equalizer_spectrum (weston headless:
+  Equalizer-Fenster aus der Sitzung, Spektrum per Bildschirmfoto, Beenden über MPRIS Quit;
+  ohne Klicks, Rückfrage 188). tools/smoke-test.sh ruft beide auf (Wayland nur mit weston);
+  tools/wayland-test.sh nimmt einen Testfilter und läuft mit dbus-run-session, wenn vorhanden.
+Angepasste Tests: keine (nur neue).
+Tests (+2): smoke_menu_equalizer_spectrum, wayland_smoke_equalizer_spectrum.
+Pakete: dist/jamplayer_0.3.0-1_amd64.deb, dist/JamPlayer-0.3.0-x86_64.AppImage.
+Nicht nach main zusammengeführt, kein Tag (macht der Koordinator nach Freigabe).
+Rückfragen: 187–189.

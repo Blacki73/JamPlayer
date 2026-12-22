@@ -1567,3 +1567,117 @@ fn window_resize_detach_snap_restore() {
     exit(&mut child, mx2, my2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// U7 (Freigabe 0.3.0): Smoke-Test über die Neuerungen der Testversion 0.3 in einem Lauf mit
+/// dem eigenen Equalizer-Testskin: Spektrum beim Testton, Hauptmenü am Menüknopf öffnen und
+/// per Klick daneben schließen, Equalizer-Fenster über den Knopf öffnen (Kurve sichtbar),
+/// Beenden über den Knopf mit Exit-Code 0, ohne Skriptfehler und Panik; die Sitzung merkt sich
+/// das offene Equalizer-Fenster.
+#[test]
+#[ignore = "braucht einen X-Server (make smoke / make test-gui starten Xvfb)"]
+fn smoke_menu_equalizer_spectrum() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("smoke: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-smoke3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eq.acs5");
+    std::fs::write(&skin, testskin::acs5_equalizer()).unwrap();
+    let tone = dir.join("ton.wav");
+    tone_wav(&tone, 30, 1000.0, 0.5);
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut child = start_eq(&skin, &session, std::slice::from_ref(&tone), &log);
+    let start = Instant::now();
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_until = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let main = wait_win(&mut child, "JamPlayer");
+    std::thread::sleep(Duration::from_millis(400));
+    let (wx, wy) = origin(&conn, main, root);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+    };
+    // Spektrum: Säule 1 beim 1-kHz-Ton
+    let (sx, sy, _, sh) = testskin::SPECTRUM;
+    let bar = {
+        let c = testskin::SPECTRUM_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    let spectrum_bar = || win_pixel(&conn, main, (sx + 6) as i16, (sy + sh - 1) as i16) == bar;
+    wait_until("Spektrum beim Testton", &spectrum_bar);
+    // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
+    let bgr = |c: [u8; 4]| u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+    let border = bgr(testskin::MENU_BORDER1);
+    let menu_at = || root_shot(&conn, root, (wx + 60, wy + 48, 1, 1))[0];
+    click(70, 41);
+    wait_until("Hauptmenü offen", &|| menu_at() == border);
+    click(5, 20);
+    wait_until("Hauptmenü zu", &|| menu_at() != border);
+    // Equalizer-Fenster über den Knopf (vorher die Maus neu bewegen, wie im Menütest)
+    std::thread::sleep(Duration::from_millis(300));
+    fake(&conn, root, "move", wx + 1, wy + 20);
+    let (bx, by, bw, bh) = testskin::EQ_BUTTON;
+    click((bx + bw / 2) as i16, (by + bh / 2) as i16);
+    let eq = wait_win(&mut child, "Equalizer");
+    let red = {
+        let c = testskin::EQ_CURVE_COLOR;
+        [c[0], c[1], c[2]]
+    };
+    wait_until("Equalizer-Kurve", &|| {
+        win_shot(&conn, eq, testskin::EQ_CURVE).contains(&red)
+    });
+    wait_until("Spektrum nach dem Equalizer", &spectrum_bar);
+    // Beenden
+    click(70, 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "Exit-Code {status:?}:\n{err}");
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert!(st.equalizer_window, "offenes Equalizer-Fenster gespeichert");
+    eprintln!("smoke: Menü, Equalizer, Spektrum, Beenden ok");
+    let _ = std::fs::remove_dir_all(&dir);
+}
