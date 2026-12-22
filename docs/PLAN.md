@@ -258,7 +258,7 @@ mit Freigabe des Projektinhabers nach `main` zusammengeführt, Tag `v0.5.0` (nic
 | **X4** | **Konverter (Grundstufe):** gewählte Titel in WAV/FLAC/Ogg/MP3 umwandeln, Encoder extern (flac, oggenc, lame), Tags übernehmen, parallel, Fortschritt. **Umgesetzt (t06-x4):** Crate `jam-convert` (WAV 16/24, FLAC, Ogg Vorbis, MP3, Opus; Vorlagen, freie Namen, N Aufträge, Abbrechen), Dialog „Konverter“ aus dem Kontextmenü von Playlist und Bibliothek, Abtastrate 44,1/48 kHz über `rubato`, „In Playlist aufnehmen“ (Rückfragen 252–258) | – | Tests mit eigenen Dateien |
 | **X5** | **Synchroner Liedtext:** LRC/SYLT lesen, aktuelle Zeile hervorheben und mitscrollen (Antwort 230). **Umgesetzt (t06-x5):** `jam_tags::lrc::parse` (mehrere Marken, `[offset]`, Wortmarken entfernt), `jam_tags::lyrics` (SYLT ms/MPEG-Frames, `.lrc`, Reihenfolge SYLT > Tag mit Marken > `.lrc` > Tag), Hervorhebung in Infobox und Dateiinfo in der Farbe des laufenden Playlist-Eintrags (sonst fett), weiches Mitscrollen mit 5 s Ruhe nach eigenem Blättern, Klick auf eine Zeile springt (Rückfragen 259–264) | `skin-visual.md`/`skin-layout.md`: Hervorhebung (Beobachtung) | Tests |
 | **X6** | **Abgleich mit AIMP (Spec-Team):** `playlist-aimppl.md` (Dateiformat als Daten aus eigenen Testplaylists) und `.aimppl4`-Import; Bibliothek mit Inhalt, Cover, Bewertungen, Bildlauf-Klick, Splitter – nach Neustart des Containers; Korrekturen als Nachaufträge. **Umgesetzt (t06-x6):** `jam_playlist::formats::aimppl` (Abschnitte, Felder 2–11/15, `Name=`, `PlaybackCursor`, Pfade `Z:\` → `/`, Nachbarordner), Import über Menü und Registerleiste; Bibliothek nach §3.10 (Zeilenhöhe Schrift + 5, „(alle anzeigen)“ und Musikordner, Buchstabenindex, Sortierung Dateipfad); übrige zenity-Hinweise im eigenen Meldungsfenster (Rückfragen 265–270) | Beobachtung | Bildvergleiche |
-| **X7** | **Freigabe 0.6.0** | – | Projektinhaber testet; Tag `v0.6.0` nur nach seiner Freigabe |
+| **X7** | **Freigabe 0.6.0**. **Umgesetzt (t06-x7):** Version 0.6.0 (Workspace, Hilfe, AppStream-Release 2026-12-22), CHANGELOG 0.6.0 mit bekannten Grenzen, README-Checkliste 0.6.0, Smoke-Test mit `.aimppl4`-Import, WAV-Konvertierung und Schlaftimer (beschleunigte Uhr); Nachtrag Bibliothek (Zelltext 4/3 px eingerückt, Buchstabenzellen direkt neben `*`, Rückfrage 271) | – | Projektinhaber testet; Tag `v0.6.0` nur nach seiner Freigabe |
 
 Reihenfolge: X1 sofort; X2 → X3 → X4 → X5; X6, sobald der Container neu gestartet ist; X7.
 Branch: `testversion-0.6` (ab `main`), Schritte als `t06-xN`.
@@ -286,6 +286,13 @@ Rückfragen 232–236. W6 entfällt (winit 0.31.0 noch nicht erschienen, weiter 
 CHANGELOG, README-Checkliste 0.5.0, Smoke-Test mit Bibliothek und intelligenter Playlist,
 Pakete) auf `t05-w7` fertig, Rückfrage 237; wartet auf die Freigabe durch den
 Projektinhaber (danach Merge nach `main` und Tag `v0.5.0`).
+
+**Stand 0.6.0 (2026-12-22):** X1 (Bibliothek sparsamer), X2 (Playlists verwalten, Export/Import),
+X3 (Schlaftimer und Wecker, Meldungsfenster, nicht verfügbare Einträge), X4 (Konverter), X5
+(synchroner Liedtext) und X6 (`.aimppl4`-Import, Bibliothek nach §3.10, Hinweise im eigenen
+Meldungsfenster) sind in `testversion-0.6` zusammengeführt. X7 (Freigabe 0.6.0) auf `t06-x7`
+fertig, Rückfrage 271; wartet auf die Freigabe durch den Projektinhaber (danach Merge nach
+`main` und Tag `v0.6.0` durch das Spec-Team).
 
 ## 5. Risiken
 

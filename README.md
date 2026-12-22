@@ -11,8 +11,9 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.5.0** – Skin-Oberfläche mit Playlist, Musikbibliothek, Bewertungen, Cover,
-intelligenten Playlists, Menüs, Spektrum, Dateiinfo, Einstellungen, Equalizer-Fenster,
+Status: **Testversion 0.6.0** – Skin-Oberfläche mit Playlist (verwalten, Export/Import),
+Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker, Konverter,
+synchronem Liedtext, Menüs, Spektrum, Dateiinfo, Einstellungen, Equalizer-Fenster,
 Fensterverwaltung, Skripten und Sitzung (siehe [Testen](#testen),
 Änderungen: [CHANGELOG.md](CHANGELOG.md)); dazu Terminal- und Zeilenoberfläche. Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
@@ -41,63 +42,60 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.5.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
-Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Menüs, Spektrum,
+Die Testversion 0.6.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
+Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker,
+Konverter, synchronem Liedtext, Menüs, Spektrum,
 Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe und den
 Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt. Neu seit 0.4.0: [CHANGELOG.md](CHANGELOG.md).
+vorhandene Skin-Dateien benutzt. Neu seit 0.5.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.5.0
+### Checkliste 0.6.0
 
 Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland und
 Schritten):
 
-- [ ] **Musikordner einlesen:** Einstellungen (Strg+P) → „Bibliothek“ → Ordner hinzufügen;
-  Fortschritt und Anzahl erscheinen, Abbrechen und erneutes Einlesen gehen; nach dem
-  Neustart wird nur Neues eingelesen.
-- [ ] **Überwachung:** eine Datei in den Musikordner kopieren bzw. löschen – sie erscheint
-  bzw. verschwindet ohne neues Einlesen in der Musikbibliothek.
-- [ ] **Musikbibliothek** (Skins mit `MusicLibraryFrame`, Strg+M bzw. Hauptmenü):
-  Gruppierung wechseln (Interpret, Album, Genre, Jahr, Ordner), Baum und Tabelle, Suche im
-  Suchfeld, Doppelklick spielt, Ziehen in die Playlist (X11) fügt an der Ablagestelle ein,
-  Entfernen fragt nach und lässt die Dateien liegen.
-- [ ] **Bewertungen an allen Stellen:** Sterne in Infobox, Schnellinfo, Tray-Steuerung,
-  Bewertungsbilder der Playlist, „Bewertung ▸“ in den Kontextmenüs von Playlist und
-  Bibliothek, Klick in die Spalte „Rating“ der Bibliothekstabelle; überall derselbe Wert,
-  auch nach dem Neustart.
-- [ ] **Bewertung in Tags schreiben:** Einstellung „Bewertungen auch in die Dateien schreiben“ an,
-  Titel bewerten, Datei in einem anderen Programm prüfen (MP3 `POPM`, FLAC/Ogg
-  `FMPS_RATING`); ohne die Einstellung bleibt die Datei unverändert.
-- [ ] **Cover:** Cover aus dem Tag bzw. Ordnerbild (`cover.jpg`, `folder.jpg`) in
-  Hauptfenster, Infobox, Schnellinfo, Tray-Steuerung und Dateiinfo; MPRIS-Cover in der
-  Mediensteuerung des Desktops.
-- [ ] **Liedtext scrollen:** langer Liedtext in der Infobox mit Mausrad, Leiste und – nach
-  einem Klick hinein – Pfeiltasten/Bild ↑/↓; in der Dateiinfo (Karte „Liedtext“) ebenso;
-  LRC-Liedtexte erscheinen ohne Zeitmarken.
+- [ ] **Playlists verwalten:** Rechtsklick auf eine Registerkarte bzw. die Playlist-Liste:
+  Neue Playlist (Strg+N), Umbenennen … (F2), Löschen (Strg+W; Nachfrage im Meldungsfenster,
+  die letzte Playlist wird geleert); Registerkarten per Ziehen umsortieren, nach dem Neustart
+  gleiche Reihenfolge.
+- [ ] **Export und Import:** „Exportieren …“ als M3U8, M3U, XSPF und PLS, die Dateien mit
+  „Importieren …“ bzw. durch Ablegen auf der Registerleiste wieder öffnen; ebenso eine
+  `.aimppl4`-Playlist (Name aus der Datei, Pfade `Z:\…` → `/…`, markierter Eintrag wird der
+  aktuelle Titel, fehlende Dateien mit den Angaben aus der Datei).
+- [ ] **Nicht verfügbare Einträge:** eine Datei einer Playlist umbenennen – der Eintrag zeigt
+  gedämpft „< nicht gefunden >“ ohne Dauer und wird beim Abspielen übersprungen.
+- [ ] **Schlaftimer und Wecker:** Hauptmenü „Schlaftimer …“: nach 1 Minute anhalten (mit
+  Ausklingen), Restzeit im Tooltip des Infobereichs, Abbrechen; „Ruhezustand“ zeigt 30 s
+  vorher ein Meldungsfenster mit Abbrechen. Wecker für die nächste Minute stellen – die
+  Wiedergabe startet und wird langsam lauter.
+- [ ] **Konverter:** Titel in Playlist oder Bibliothek wählen, Rechtsklick → „Konvertieren …“;
+  WAV, FLAC, Ogg Vorbis, MP3 und Opus (fehlt ein Encoder, ist das Format ausgegraut),
+  Zielordner mit Vorlage, Fortschritt, Abbrechen, „In Playlist aufnehmen“; Tags und Cover in
+  den neuen Dateien.
 - [ ] **Synchroner Liedtext:** `Lied.lrc` neben eine Audiodatei legen, abspielen, Infobox
   öffnen: die aktuelle Zeile ist farbig (bzw. fett) und rückt mit; mit → vorspulen, die
   Hervorhebung folgt sofort; mit dem Rad blättern – 5 s kein Mitscrollen; Klick auf eine
   Zeile springt zu ihrer Zeit; Dateiinfo (F4), Karte „Liedtext“: ebenso hervorgehoben.
-- [ ] **Intelligente Playlists:** Playlist-Liste bzw. Rechtsklick auf eine Registerkarte →
-  „Neue intelligente Playlist …“; jede Vorlage („5 Sterne“, „Zuletzt hinzugefügt
-  (30 Tage)“, „Nie gespielt“, „Am häufigsten gespielt (50)“, „Zufällige 100“) und eine
-  eigene Regel (z. B. Genre enthält „rock“ und Jahr größer als 1990, Begrenzung 60 Minuten)
-  mit Vorschau; Karte mit „(intelligent)“, Inhalt folgt Bewertungen und Wiedergaben, der
-  laufende Titel bleibt; Entf blendet aus, „Bearbeiten …“ im Kartenmenü.
-- [ ] **Drag & Drop von Hand:** Dateien und Ordner aus dem Dateimanager auf das Fenster ziehen
-  (X11 und Wayland; neue Schnittstelle von winit 0.31), auch Namen mit Leerzeichen und
-  Umlauten.
-- [ ] **Bisheriges (0.4.0):** Infobereich, globale Kürzel, Dateiinfo, Infobox/Schnellinfo/
-  Tray-Steuerung, Schnellsuche, Visualisierung, Einstellungen und Sprache, Wayland-Menüs;
-  MPRIS/Medientasten, Playlist-Bedienung, Equalizer-Fenster, Fenstergröße/Ablösen/Einrasten
-  (X11); Skins Fantasy und Pandemic ohne `Skriptfehler:` auf stderr.
+- [ ] **Musikbibliothek mit Inhalt:** Gruppierung „Keine Gruppierung“: links „(alle anzeigen)“
+  (gewählt) und die Musikordner, Klick auf einen Ordner filtert die Tabelle; über der Liste
+  `*` und die Anfangsbuchstaben (Klick filtert die Liste); Tabelle nach Dateipfad sortiert,
+  Zeilen so hoch wie im Original-Skin (z. B. Pandemic 21 px).
+- [ ] **Hinweise:** „Über JamPlayer“ und Fehlermeldungen erscheinen im eigenen
+  Meldungsfenster (kein `zenity` mehr nötig, außer für die Dateiauswahl ohne XDG-Portal).
+- [ ] **Bisheriges (0.5.0 und älter):** Musikordner einlesen und überwachen, Musikbibliothek
+  (Gruppierung, Suche, Doppelklick, Ziehen in die Playlist unter X11), Bewertungen an allen
+  Stellen und in Tags, Cover, Liedtext scrollen, intelligente Playlists, Drag & Drop aus dem
+  Dateimanager; Infobereich, globale Kürzel, Dateiinfo, Infobox/Schnellinfo/Tray-Steuerung,
+  Schnellsuche, Visualisierung, Einstellungen und Sprache, Wayland-Menüs; MPRIS/Medientasten,
+  Equalizer-Fenster, Fenstergröße/Ablösen/Einrasten (X11); Skins Fantasy und Pandemic ohne
+  `Skriptfehler:` auf stderr.
 
 ### Installation
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.5.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.6.0-1_amd64.deb`. Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.5.0-x86_64.AppImage`, dann
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.6.0-x86_64.AppImage`, dann
   direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
   Skin-Editor.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).

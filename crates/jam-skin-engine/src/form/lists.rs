@@ -117,6 +117,12 @@ fn shrink(r: Rect, k: i32) -> Rect {
 /// `RowContentOffsets` (`skin-list-controls.md` §3.10: bei Pandemic 21 px; Rückfrage 267).
 pub const ML_ROW_EXTRA: i32 = 5;
 
+/// Linker Textabstand in Tabellenzellen ohne `RowContentOffsets` (X7, Pandemic-Vergleich:
+/// Text 4 px rechts vom Spaltenrand; Vorschlag, Rückfrage 271).
+pub const ML_TABLE_TEXT_INSET: i32 = 4;
+/// Linker Textabstand im Baum ohne `RowContentOffsets` (X7: 3 px; Rückfrage 271).
+pub const ML_TREE_TEXT_INSET: i32 = 3;
+
 /// Zeilenhöhe der Stilschrift für Tabelle und Baum der Bibliothek mit Inhalt: `|Height|` gilt
 /// als Schriftgröße (wie negative Höhen, `skin-list-controls.md` §3.10: Tahoma 13 → 16 px).
 pub fn ml_line_height(fonts: &text::FontDb, style: &TextStyle) -> i32 {
@@ -505,10 +511,10 @@ impl Form {
                     cell,
                     content,
                 ));
-                // Buchstaben (X6): Zellen rechts daneben im Abstand `indent`
+                // Buchstaben (X6): Zellen direkt rechts daneben (X7, Rückfrage 271)
                 if let Some(l) = lib {
                     for k in 0..l.index.len() {
-                        let c = Rect::new(cell.x + (k as i32 + 1) * (cw + indent), cell.y, cw, ch);
+                        let c = Rect::new(cell.x + (k as i32 + 1) * cw, cell.y, cw, ch);
                         let sel = l.index_selected == Some(k);
                         ops.push(Op::Image(ct.clone(), if sel { 2 } else { 0 }, c, content));
                         letter_rects.push(c);
@@ -547,7 +553,7 @@ impl Form {
                 // Buchstaben (X6): gewählte Zelle wie „*“, die übrigen nur Text
                 if let Some(l) = lib {
                     for k in 0..l.index.len() {
-                        let c = Rect::new(cell.x + (k as i32 + 1) * (cw + 1), cell.y, cw, ch);
+                        let c = Rect::new(cell.x + (k as i32 + 1) * cw, cell.y, cw, ch);
                         if l.index_selected == Some(k) {
                             mark(&mut ops, c);
                         }
@@ -615,6 +621,26 @@ impl Form {
         (style, off)
     }
 
+    /// Abstände des Zelltexts: `RowContentOffsets`, ohne sie links
+    /// [`ML_TABLE_TEXT_INSET`] bzw. [`ML_TREE_TEXT_INSET`] (X7, Rückfrage 271).
+    fn ml_text_offsets(&self, i: usize, table: bool) -> (TextStyle, [i32; 4]) {
+        let style = self.lstyle(i, "Font", HAlign::Left, VAlign::Center);
+        let off = self
+            .lprop(i, "RowContentOffsets")
+            .and_then(offsets4)
+            .unwrap_or([
+                if table {
+                    ML_TABLE_TEXT_INSET
+                } else {
+                    ML_TREE_TEXT_INSET
+                },
+                0,
+                0,
+                0,
+            ]);
+        (style, off)
+    }
+
     /// Fläche einer ausgewählten Zeile: Schriftfarbe mit Deckkraft 0x50 [Festlegung W2,
     /// Rückfrage 223]; Fokus als 1 Pixel Rahmen in der Schriftfarbe mit Deckkraft 0xA0.
     fn ml_mark_row(ops: &mut Vec<Op>, row: Rect, area: Rect, color: u32, sel: bool, focus: bool) {
@@ -648,7 +674,7 @@ impl Form {
         pitch: i32,
         x0: i32,
     ) {
-        let (style, [ol, _, or, _]) = self.ml_row_style(i);
+        let (style, [ol, _, or, _]) = self.ml_text_offsets(i, true);
         let mut y = area.y;
         for k in lib.scroll..lib.rows.len() {
             if y >= area.bottom() {
@@ -693,7 +719,7 @@ impl Form {
         rh: i32,
         pitch: i32,
     ) {
-        let (style, [ol, _, or, _]) = self.ml_row_style(i);
+        let (style, [ol, _, or, _]) = self.ml_text_offsets(i, false);
         let mut y = area.y;
         for k in lib.tree_scroll..lib.tree.len() {
             if y >= area.bottom() {

@@ -2133,6 +2133,34 @@ mod tests {
             .map(|r| r[0].as_str())
             .collect();
         assert_eq!(nums, ["1", "2", "3", "4", "5"]);
+        // X7 (Rückfrage 271): Zelltext ohne `RowContentOffsets` 4 px (Tabelle) bzw. 3 px (Baum)
+        // vom linken Rand der Zeile; Tinte = Stift + Vorlauf des ersten Zeichens (0…3 px)
+        {
+            let f = fx.win.ml_form().unwrap();
+            let left = |want: LibraryHit, table: bool| {
+                let r = f.library_rect(table).unwrap();
+                (r.y..r.bottom())
+                    .find_map(|y| {
+                        (r.x..r.right())
+                            .find(|&x| f.library_hit(x, y) == Some(want))
+                            .map(|x| (x, y))
+                    })
+                    .unwrap()
+            };
+            let ink = |t: &str| {
+                f.texts_in(jam_render::Rect::new(0, 0, 4000, 4000))
+                    .into_iter()
+                    .find(|i| i.text == t)
+                    .and_then(|i| i.layout.ink())
+                    .unwrap_or_else(|| panic!("Text {t}"))
+            };
+            let (rx, _) = left(LibraryHit::Row(0), true);
+            let d = ink("1").x - rx;
+            assert!((4..=7).contains(&d), "Tabelle {d}");
+            let (tx, _) = left(LibraryHit::TreeNode(0), false);
+            let d = ink(tr("ml.show_all")).x - tx;
+            assert!((3..=6).contains(&d), "Baum {d}");
+        }
         // linke Liste mit Musikordnern (direkt aufgebaut)
         let music = fx.dir.join("m");
         let other = fx.dir.join("anderswo");

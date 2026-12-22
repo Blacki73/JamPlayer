@@ -14,6 +14,11 @@
 # W7 (0.5.0): dazu `smoke_library_smart_playlist` (Musikordner einlesen, Musikbibliothek mit
 # Strg+M öffnen, intelligente Playlist „Nie gespielt“ über die Registerkarte anlegen, Beenden
 # ohne Fehler; library.json, smart-playlists.json und Sitzung geprüft).
+# X7 (0.6.0): dazu `smoke_import_aimppl4` (eine synthetische .aimppl4 über „Importieren …“
+# öffnen, Sitzung mit Name, Pfaden und nicht verfügbarem Eintrag geprüft), `smoke_convert_wav`
+# (zwei Titel nach WAV konvertieren, ohne externen Encoder, bitgleich, „In Playlist
+# aufnehmen“) und `sleep_timer_stops_playback` (Schlaftimer „nach 1 Minute“ mit 60-fach
+# beschleunigter Uhr hält die Wiedergabe an).
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -28,7 +33,7 @@ if ! command -v xvfb-run > /dev/null 2>&1; then
     exit 1
 fi
 
-tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox smoke_library_smart_playlist"
+tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox smoke_library_smart_playlist smoke_import_aimppl4 smoke_convert_wav sleep_timer_stops_playback"
 if [ -n "${SMOKE_SKINS:-}" ]; then
     tests="$tests skins_run_scripts_without_errors"
 fi
