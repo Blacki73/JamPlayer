@@ -1351,3 +1351,16 @@ Geprüft nach dem Zusammenführen (f6b9e89): make ci grün (749 Tests), make dis
 | 241 | 2026-12-22 | Auftrag X2 Punkt 3/4 (`#EXTINF:sek,Interpret - Titel`) | **EXTINF-Text beim Import**: geteilt am ersten „ - “ in Interpret und Titel (nur wenn beide Teile nicht leer sind), sonst ganz als Titel. Titel, die selbst „ - “ enthalten, werden dadurch falsch geteilt, bis die Tags gelesen sind (die Anzeige nimmt danach die Tags der Datei). Einverstanden? | So umgesetzt. |
 | 242 | 2026-12-22 | Auftrag X2 Punkt 4 („Fehlende Dateien bleiben als nicht verfügbare Einträge“) | **Darstellung nicht verfügbarer Einträge**: Sie bleiben in der Playlist und zeigen Titel/Interpret/Dauer aus der Playlist-Datei; eine eigene Darstellung (z. B. grau) gibt es nicht, weil die Skin-Spec dafür keine Farbe nennt. „Nicht vorhandene entfernen“ entfernt sie wie bisher. Soll es eine Kennzeichnung geben, und woher kommt die Farbe? | Keine Kennzeichnung. |
 | 243 | 2026-12-22 | Auftrag X2 Punkt 3/4 | **Export/Import im Einzelnen**: Format nach Dateiendung (`.m3u8` Standard, wenn keine Endung; `.m3u` wie M3U8 in UTF-8 geschrieben – beim Lesen gilt Latin-1 nur, wenn die Datei kein gültiges UTF-8 ist –, `.xspf`, `.pls`); fehlende Tags werden vor dem Export aus den Dateien gelesen. Import über „Importieren …“ (Mehrfachauswahl) oder Ablegen auf der Registerleiste: jede Playlist-Datei wird eine neue Playlist (Name = Dateiname ohne Endung, bei Gleichheit „ (2)“ usw.), zugleich abgelegte Musikdateien/Ordner werden eine gemeinsame neue Playlist; anderswo Abgelegtes wird wie bisher an die gezeigte Playlist angehängt. Die zuletzt importierte wird gezeigt. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 238–243 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 238 | Einverstanden (Strg+N, F2, Strg+W; Zeilenhöhe 18 px). |
+| 239 | Einverstanden. |
+| 240 | Einverstanden bis ein Meldungsfenster existiert (X3 darf eines einführen, dann umstellen). |
+| 241 | Einverstanden. |
+| 242 | Beobachtet, siehe `skin-list-controls.md` §3.9 (v0.17): Dateiname ohne Endung, Zeile 2 „< nicht gefunden >“, keine Dauer, beide Zeilen gedämpft (Schema-`FontDisabled`). Bitte in X3 mit umsetzen. |
+| 243 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (331e72e): make ci grün (769 Tests).

@@ -601,6 +601,23 @@ eigene Testdateien (`V4B`, nur lokal):
 - Welche Felder durchsucht werden (Dateiname, Album …): [UNBESTÄTIGT, Vorschlag: Titel,
   Interpret, Album, Dateiname].
 
+### 3.9 Nicht verfügbare Einträge (v0.17, beobachtet; Rückfrage 242)
+
+Beobachtet mit Pandemic, eine Playlist aus 5 eigenen WAVs und einem Pfad auf eine fehlende Datei
+(`spec-ref/shots/ref/miss/main.png`):
+
+- Der Eintrag bleibt an seiner Stelle, mit laufender Nummer (`6.`), in seiner Ordnergruppe.
+- **Zeile 1:** Dateiname ohne Endung (`fehlt`), ohne Interpret-Teil; **keine Dauer** rechts.
+- **Zeile 2:** der feste Text `< not found >` (JamPlayer: Sprachtext „< nicht gefunden >“).
+- **Beide Zeilen in einer gedämpften Farbe:** gemessen RGB 117,117,117 auf Hintergrund 38,38,38
+  (normale Zeile 1: 203, Zeile 2: 144). Das Skin-Schema hat `FontDisabled` mit Farbe #808080;
+  Vorschlag: diese Farbe für beide Zeilen; die Abweichung 117↔128 liegt im Kantenglätten-Spielraum
+  der kleinen Schrift [UNBESTÄTIGT, ob AIMP `FontDisabled` nimmt]. Fehlt `FontDisabled`, Zeile-2-Farbe
+  mit halber Deckkraft auf den Hintergrund.
+- Die Bewertungssterne werden wie bei anderen Einträgen gezeigt.
+- In der Gruppenzeile zählt der Eintrag mit (`1`), trägt aber keine Dauer bei (Kopf `own … 1`).
+- In der Playlist-Datei (`playlist-aimppl.md` §3) stehen bei ihm Felder 12–17 auf `0`.
+
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.
 - Ihr Text wird wie anderer Text nach `skin-text.md` §7 geprüft (Hüllrechteck je Text in

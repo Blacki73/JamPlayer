@@ -4524,3 +4524,6 @@ Tests (neu): jam-playlist m3u extinf_artist_title, order forget_deleted_playlist
   delete_smart_playlist_removes_definition; smartwin char_key_with_text_types; GUI
   playlist_manage_export_import (anlegen, umbenennen, exportieren, löschen, importieren).
 Rückfragen: 238–243.
+
+2026-12-22 Spec-Team: X2 zusammengeführt (331e72e), Antworten 238–243; make ci grün (769 Tests).
+  Beobachtung nicht verfügbarer Playlist-Einträge in der Referenzumgebung → skin-list-controls.md §3.9.
