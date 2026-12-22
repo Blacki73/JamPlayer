@@ -171,6 +171,13 @@ jamplayer --help
   Wayland aus). „Steuerung zeigen“ im Menü des Symbols öffnet die Tray-Steuerung an der Maus
   (Anheften, Im Vordergrund, Wiederherstellen; schließt bei Fokusverlust). Pegelanzeigen
   folgen der Ausgabe.
+- **Schnellsuche (0.4, in Arbeit):** Klick ins Suchfeld des Skins oder Strg+F, dann tippen:
+  die Playlist zeigt nur Treffer in Titel, Interpret, Album oder Dateiname (Nummern und
+  Gruppensummen bleiben); Eingabe spielt den ausgewählten Treffer, Escape leert das Feld.
+- **Wellenform und Visualisierung (0.4, in Arbeit):** `WaveformDisplay` zeigt die Wellenform
+  der Ausgabe; ein Klick auf `VisualDisplay` schaltet die eingebaute Visualisierung um (aus,
+  Spektrum, Oszilloskop; in der Sitzung gespeichert). Bildlaufleisten an anderen Bereichen als
+  der Playlist erscheinen nur, wenn es etwas zu blättern gibt.
 - **Globale Tastenkürzel (0.4, in Arbeit):** über das XDG Desktop Portal (`GlobalShortcuts`,
   z. B. KDE Plasma, GNOME ab 48): Abspielen/Pause, Stopp, Weiter, Zurück, Lauter, Leiser,
   Fenster zeigen; Vorschläge Strg+Alt+Pos1/Ende/Bild↓/Bild↑/Plus/Minus/J, der Desktop fragt
@@ -189,10 +196,9 @@ jamplayer --help
 
 ### Bekannte Einschränkungen
 
-- Wellenform (`WaveformDisplay`) und Vollbild-Visualisierungen (`VisualDisplay`) zeigen nur
-  ihren Hintergrund.
+- `VisualDisplay`: nur die eingebaute Visualisierung, keine Vollbild-Visualisierungen.
 - Laufschrift: Bewegung nur angenähert.
-- Playlist: keine Registerkarten, keine Schnellsuche. Beim Ziehen zum Umsortieren gibt es
+- Playlist: keine Registerkarten. Beim Ziehen zum Umsortieren gibt es
   noch keine Einfügemarke.
 - Menüs: unter Wayland bestimmt der Compositor die Lage der Menüs (winit kennt dort keine
   Popups).

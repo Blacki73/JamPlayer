@@ -30,6 +30,17 @@
   an). Tray-Steuerung (`TrayControl`) über „Steuerung zeigen“ im Menü des Symbols, an der Maus,
   mit Anheften und Vordergrund; schließt bei Fokusverlust. Pegelanzeigen (`Gauge`) folgen der
   Ausgabe. Skins ohne diese Formulare: Einträge ausgegraut.
+- **Schnellsuche (V4):** Das Suchfeld des Skins (`SearchEdit`) nimmt Eingaben an (Klick ins
+  Feld oder Strg+F). Beim Tippen zeigt die Playlist nur Einträge, deren Titel, Interpret,
+  Album oder Dateiname den Text enthält (ohne Groß-/Kleinschreibung); Nummern und
+  Gruppensummen bleiben, der erste Treffer wird ausgewählt, Eingabe spielt ihn. Escape leert
+  das Feld und behält die Auswahl.
+- **Wellenform und Visualisierung (V4):** `WaveformDisplay` zeigt die Echtzeit-Wellenform der
+  Ausgabe. `VisualDisplay` hat eine eingebaute Visualisierung: Klick schaltet zwischen aus,
+  Spektrum (Fläche mit Farbverlauf auf Schwarz) und Oszilloskop; die Wahl bleibt in der
+  Sitzung.
+- **Bildlaufleisten (V4):** Leisten an anderen Bereichen als der Playlist (z. B. Liedtext der
+  Infobox) erscheinen nur, wenn es etwas zu blättern gibt.
 
 ### Bekannte Grenzen
 
@@ -40,6 +51,8 @@
   nur mit `wl-clipboard` (Wayland) bzw. `xclip`/`xsel` (X11).
 - Schnellinfo unter Wayland aus (keine Fensterlagen); Tray-Steuerung dort an der Stelle, die
   der Compositor wählt. Infobox und Schnellinfo zeigen noch kein Cover und keine Bewertung.
+- Schnellsuche: markierter Text wird nicht hervorgehoben; Liedtext und andere Textbereiche
+  lassen sich noch nicht blättern. Visualisierung: kein Menü `pmDisplay`, kein Vollbild.
 
 ## 0.3.0 – Testversion (2026-12-22)
 

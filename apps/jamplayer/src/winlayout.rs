@@ -20,7 +20,7 @@ use jam_render::dock::{self, EdgeHit, Insets};
 use jam_render::window::{ExtraSpec, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
 use jam_session::state::{WindowGeom, WindowLayout};
-use jam_skin_engine::Form;
+use jam_skin_engine::{Form, VisualMode};
 
 use super::{form_pointer, FormWindow};
 
@@ -235,7 +235,10 @@ impl FormWindow {
         };
         let resp = form_pointer(f, event);
         let errors = f.take_script_errors();
-        if resp.redraw {
+        // Schnellsuche und Visualisierung (V4) ins Hauptformular
+        let search = self.sync_search();
+        self.visual_mode_changed(resp.visual_mode);
+        if resp.redraw || search {
             if let Some(p) = self.pl.as_mut() {
                 p.generation += 1;
             }
@@ -327,6 +330,8 @@ impl FormWindow {
                 .as_ref()
                 .filter(|e| e.pos.is_some())
                 .map(|e| geom(e.pos, e.form.initial_size())),
+            visualization: (self.form.visual_mode() != VisualMode::Off)
+                .then(|| self.form.visual_mode().name().to_owned()),
             ..WindowLayout::default()
         };
         self.forms.save(&mut l);
@@ -350,6 +355,9 @@ impl FormWindow {
             e.pos = Some((g.x, g.y));
         }
         self.forms.restore(l);
+        if let Some(v) = &l.visualization {
+            self.form.set_visual_mode(VisualMode::from_name(v));
+        }
         self.update();
     }
 }

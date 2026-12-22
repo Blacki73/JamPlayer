@@ -144,6 +144,29 @@ pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
     out
 }
 
+/// Treffer der Schnellsuche (§3.8): `needle` (kleingeschrieben) ist Teilzeichenkette von
+/// Titel, Interpret, Album oder Dateiname, ohne Groß-/Kleinschreibung; leer passt alles.
+pub fn search_matches(t: &TrackData, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let file = t
+        .path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let hit = [
+        t.title.as_deref(),
+        t.artist.as_deref(),
+        t.album.as_deref(),
+        Some(file.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|s| s.to_lowercase().contains(needle));
+    hit
+}
+
 pub(super) fn signature(data: &PlaylistData) -> u64 {
     let mut h = DefaultHasher::new();
     for t in &data.entries {
@@ -357,14 +380,24 @@ impl Form {
         let r = self.nodes[i].rect;
         let mut rows = Vec::new();
         let mut y = 0;
+        // Schnellsuche (§3.8): nur Treffer; Gruppen ohne Treffer fallen ganz weg, zugeklappte
+        // Gruppen zeigen ihre Treffer [Vorschlag, Rückfrage 209]
+        let needle = self.quick_search.needle();
         for (g, (_, entries)) in playlist_groups(data).into_iter().enumerate() {
+            let entries: Vec<usize> = entries
+                .into_iter()
+                .filter(|&k| search_matches(&data.entries[k], &needle))
+                .collect();
+            if !needle.is_empty() && entries.is_empty() {
+                continue;
+            }
             rows.push(PlRow {
                 kind: PlRowKind::Header(g),
                 y: r.y + y,
                 h: m.header_h,
             });
             y += m.header_h;
-            if ui.collapsed.get(g).copied().unwrap_or(false) {
+            if needle.is_empty() && ui.collapsed.get(g).copied().unwrap_or(false) {
                 continue;
             }
             for k in entries {

@@ -13,6 +13,8 @@ pub mod formwins;
 pub mod infoctl;
 #[path = "menus.rs"]
 pub mod menus;
+#[path = "qsearch.rs"]
+mod qsearch;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 
@@ -506,6 +508,10 @@ pub struct FormWindow {
     info: Option<crate::infowin::InfoPane>,
     /// Infobox, Schnellinfo, Tray-Steuerung (V3)
     forms: formwins::Panes,
+    /// Text der Schnellsuche mit Schreibmarke (V4)
+    search: crate::textedit::TextEdit,
+    /// Ablage für Strg+C/X/V in der Schnellsuche (V4)
+    search_clip: jam_desktop::clipboard::Clipboard,
 }
 
 impl FormWindow {
@@ -547,6 +553,8 @@ impl FormWindow {
             close_to_tray: false,
             info: None,
             forms,
+            search: crate::textedit::TextEdit::default(),
+            search_clip: jam_desktop::clipboard::Clipboard::default(),
         })
     }
 
@@ -556,6 +564,17 @@ impl FormWindow {
         self.live.is_some()
             && self.has_visual_forms()
             && (self.state.status != PlayStatus::Stopped || self.visual_active())
+    }
+
+    /// Klick auf eine `VisualDisplay` (V4): Darstellung in allen Formularen gleich; sie wird
+    /// mit der Sitzung gespeichert.
+    fn visual_mode_changed(&mut self, mode: Option<jam_skin_engine::VisualMode>) {
+        if let Some(m) = mode {
+            self.form.set_visual_mode(m);
+            if let Some(p) = self.pl.as_mut() {
+                p.generation += 1;
+            }
+        }
     }
 
     /// Braucht ein Formular Daten der Ausgabe (Spektrum, Pegel; V3: auch Tray-Steuerung)?
@@ -991,6 +1010,9 @@ impl WindowContent for FormWindow {
         }
         let qfi = self.qfi_hover(None, event);
         let resp = form_pointer(&mut self.form, event);
+        // Schnellsuche und Visualisierung (V4)
+        let search = self.sync_search();
+        self.visual_mode_changed(resp.visual_mode);
         // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
         if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
             if resp.window_drag_started && self.positions && self.in_detachable(x, y) {
@@ -999,7 +1021,7 @@ impl WindowContent for FormWindow {
             }
         }
         let mut r = Reaction {
-            redraw: resp.redraw || qfi,
+            redraw: resp.redraw || qfi || search,
             start_drag: resp.window_drag_started,
             move_by: resp.move_window,
             ..Reaction::default()
@@ -1170,6 +1192,21 @@ impl WindowContent for FormWindow {
         r
     }
 
+    fn wants_text(&self) -> bool {
+        self.menu.is_none() && self.search_focused()
+    }
+
+    fn text_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        let qfi = self.qfi_key();
+        let mut r = if self.wants_text() {
+            self.search_key(k, text)
+        } else {
+            k.map_or_else(Reaction::default, |k| self.key_inner(k))
+        };
+        r.redraw |= qfi;
+        r
+    }
+
     fn modifiers(&mut self, m: KeyModifiers) {
         self.modifiers = m;
         self.form.set_modifiers(Modifiers {
@@ -1237,6 +1274,13 @@ impl FormWindow {
         }
         // Tastenkürzel der Menüs
         match key {
+            // Schnellsuche (V4, JamPlayer-Festlegung)
+            Key::Char('f') if m.ctrl => {
+                return Reaction {
+                    redraw: self.focus_search(),
+                    ..Reaction::default()
+                };
+            }
             Key::Insert if m.ctrl => return self.run_menu_command("add.folder"),
             Key::Insert => return self.run_menu_command("add.files"),
             Key::Char('o') if m.alt => return self.run_menu_command("locate"),
@@ -2348,5 +2392,153 @@ mod tests {
         win.key(Key::Char('+'));
         assert!((vol(&mut win) - 0.48).abs() < 1e-4);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Fenster mit dem Such-Testskin (V4) und fünf eigenen Titeln.
+    fn search_window(tag: &str) -> (FormWindow, PathBuf) {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+
+        let dir = std::env::temp_dir().join(format!("jam-v4-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        let titles = [
+            "Morning Light",
+            "Quiet River",
+            "Night Drive",
+            "Open Road",
+            "Last Call",
+        ];
+        for (n, t) in titles.iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5_search()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.search_clip.local_only = true;
+        win.set_opener(Box::new(|| {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            std::mem::forget(pipe);
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render((120, 250));
+        (win, dir)
+    }
+
+    /// Zeilen der Playlist und ausgewählte Einträge.
+    fn rows_and_selection(w: &FormWindow) -> (usize, Vec<usize>) {
+        let f = w.list_form();
+        let (forms, node) = f.key_playlist().unwrap();
+        let f = f.target_form(&forms).unwrap();
+        (
+            f.playlist_rows(node).0.len(),
+            f.playlist_ui(node).selected_items(),
+        )
+    }
+
+    fn type_text(w: &mut FormWindow, s: &str) {
+        for c in s.chars() {
+            let t = c.to_string();
+            w.text_key(Some(Key::Char(c.to_ascii_lowercase())), Some(&t));
+        }
+    }
+
+    /// V4 (`skin-list-controls.md` §3.8): Strg+F bzw. Klick ins Feld, Tippen filtert und wählt
+    /// den ersten Treffer, Escape leert (Auswahl bleibt), zweites Escape nimmt den Fokus;
+    /// ↵ spielt den Treffer; Klick in die Playlist nimmt den Fokus.
+    #[test]
+    fn quick_search_keys() {
+        let (mut win, dir) = search_window("keys");
+        assert_eq!(rows_and_selection(&win).0, 6);
+        assert!(!win.wants_text());
+        win.modifiers(KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        });
+        assert!(win.key(Key::Char('f')).redraw);
+        win.modifiers(KeyModifiers::default());
+        assert!(win.wants_text());
+        type_text(&mut win, "Riv");
+        assert_eq!(win.form.quick_search().text, "Riv");
+        assert_eq!(rows_and_selection(&win), (3, vec![1]));
+        // Rücktaste, ←, Einfügen in der Mitte
+        win.text_key(Some(Key::Backspace), None);
+        assert_eq!(win.form.quick_search().text, "Ri");
+        win.text_key(Some(Key::Left), None);
+        type_text(&mut win, "x");
+        assert_eq!(win.form.quick_search().text, "Rxi");
+        assert_eq!(rows_and_selection(&win).0, 0);
+        // Escape: leer, alles sichtbar, Auswahl bleibt, Fokus bleibt
+        win.text_key(Some(Key::Escape), None);
+        assert_eq!(win.form.quick_search().text, "");
+        assert_eq!(rows_and_selection(&win), (6, vec![1]));
+        assert!(win.wants_text());
+        win.text_key(Some(Key::Escape), None);
+        assert!(!win.wants_text());
+        // Klick ins Feld (Fenster: Playlist ab y 50)
+        let (x, y, _, h) = testskin::SEARCH_EDIT;
+        win.pointer(PointerEvent::Pressed(
+            x + 20,
+            50 + y + h / 2,
+            PointerButton::Left,
+        ));
+        win.pointer(PointerEvent::Released(
+            x + 20,
+            50 + y + h / 2,
+            PointerButton::Left,
+        ));
+        assert!(win.wants_text());
+        type_text(&mut win, "ROAD");
+        assert_eq!(rows_and_selection(&win), (2, vec![3]));
+        // Leertaste ist Text, keine Wiedergabe
+        type_text(&mut win, " ");
+        assert_eq!(win.form.quick_search().text, "ROAD ");
+        win.text_key(Some(Key::Backspace), None);
+        win.text_key(Some(Key::Enter), None);
+        win.update();
+        assert_eq!(win.state().playlist_current, Some(3));
+        // Klick in die Playlist: Fokus weg, Filter bleibt
+        win.pointer(PointerEvent::Pressed(50, 80, PointerButton::Left));
+        win.pointer(PointerEvent::Released(50, 80, PointerButton::Left));
+        assert!(!win.wants_text());
+        assert_eq!(win.form.quick_search().text, "ROAD");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// V4: Klick auf die `VisualDisplay` schaltet aus → Spektrum → Oszilloskop → aus; die
+    /// Wahl wird in der Sitzung gespeichert und beim Start übernommen.
+    #[test]
+    fn visual_display_mode_in_session() {
+        use jam_skin_engine::VisualMode;
+        let (mut win, dir) = search_window("vis");
+        assert!(win.form.has_visual(), "Wellenform braucht den Takt");
+        let (x, y, w, h) = testskin::VIS;
+        let click = |win: &mut FormWindow| {
+            win.pointer(PointerEvent::Pressed(
+                x + w / 2,
+                50 + y + h / 2,
+                PointerButton::Left,
+            ));
+            win.pointer(PointerEvent::Released(
+                x + w / 2,
+                50 + y + h / 2,
+                PointerButton::Left,
+            ));
+        };
+        assert_eq!(win.window_layout().visualization, None);
+        click(&mut win);
+        assert_eq!(win.form.visual_mode(), VisualMode::Spectrum);
+        click(&mut win);
+        assert_eq!(win.form.visual_mode(), VisualMode::Scope);
+        let l = win.window_layout();
+        assert_eq!(l.visualization.as_deref(), Some("scope"));
+        let (mut other, dir2) = search_window("vis2");
+        other.restore_layout(&l);
+        assert_eq!(other.form.visual_mode(), VisualMode::Scope);
+        click(&mut win);
+        assert_eq!(win.form.visual_mode(), VisualMode::Off);
+        assert_eq!(win.window_layout().visualization, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 }

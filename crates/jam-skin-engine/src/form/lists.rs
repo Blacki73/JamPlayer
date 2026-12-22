@@ -15,8 +15,9 @@ use crate::props;
 use crate::resources::{ColorRef, ResolvedTexture, TextureRef};
 use crate::text::{self, HAlign, TextLayout, TextStyle, VAlign};
 pub use playlist::{
-    inactive_states, playlist_groups, state_names, text_offset as playlist_text_offset, PlMetrics,
-    PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
+    inactive_states, playlist_groups, search_matches, state_names,
+    text_offset as playlist_text_offset, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
+    FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
 pub use playlist_input::{moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 

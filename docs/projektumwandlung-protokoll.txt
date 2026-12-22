@@ -4060,3 +4060,49 @@ Systempakete: keine neuen. Abhängigkeiten: keine neuen.
 Rückfragen: 203–208.
 
 2026-12-22 Spec-Team: V3 zusammengeführt (e3c8275), Antworten 203–208; make ci grün (640 Tests).
+
+2026-12-22 Implementierungs-Team: V4 „Schnellsuche, Wellenform, Visualisierung“ (Branch t04-v4
+ab e0aec6b; `docs/spec/skin-list-controls.md` v0.16 §3.8, `skin-visual.md` v0.3 §9, Antwort
+zu 203–208: Bildlaufleiste nur bei Bedarf)
+jam-skin-engine:
+  - form/search.rs (neu): QuickSearch (Text, Schreibmarke, Fokus) in allen eingebetteten und
+    abgedockten Formularen; set_search_text (geänderter Text wählt in jeder Playlist den
+    ersten Treffer, leerer macht den Fokus sichtbar), set_search_focus, has_search_edit,
+    search_pin (`<SearchEdit>.Text`/`Focused`/`Cancel`), search_caret (1 px). Rückfrage 209.
+  - form/lists/playlist.rs: search_matches (Titel, Interpret, Album, Dateiname, ohne
+    Groß-/Kleinschreibung); playlist_rows_unscrolled zeigt nur Treffer, Gruppen ohne Treffer
+    fallen weg, Nummern und Kopfsummen bleiben. playlist_input.rs: playlist_search_select,
+    playlist_reveal_focus.
+  - form.rs: SearchEdit zeigt den Suchtext (zu lang: Ende sichtbar), mit Fokus und leer keinen
+    Hinweis, Schreibmarke; Verfügbarkeit von `<SearchEdit>.Cancel`; text_layout_with;
+    scrollbar_not_needed (ScrollBar an `<Bereich>.Viewport`/`Scrolling` außer Playlist
+    unsichtbar ohne Viewport = 1; Rückfrage 212). input.rs: Klick ins Suchfeld setzt den
+    Fokus, anderswohin nimmt ihn; Knopf an `S.Cancel` leert im Formular (nicht an den
+    Player); Klick auf `VisualDisplay` schaltet um (PointerResponse.visual_mode).
+  - form/wave.rs (neu): WaveformDisplay nach §9 (wave_shape, flat_wave; Rückfrage 210);
+    VisualMode (aus/Spektrum/Oszilloskop) und eingebaute Visualisierung der VisualDisplay
+    (VIS_LOW/VIS_HIGH/VIS_BACKGROUND, Bänder ⌊W/4⌋, Zeitverhalten §5; Rückfrage 211);
+    has_wave, wave_active, wave_frame, visual_display_heights. visual.rs: has_visual,
+    visual_active und visual_step schließen sie ein; Source::sample öffentlich.
+jam-render (window.rs): WindowContent::wants_text/text_key – Eingabefeld des Hauptfensters mit
+  Fokus bekommt Tasten mit Text und Escape (auch aus dem abgelösten Playlist-Fenster).
+jam-session: WindowLayout.visualization (`spectrum`/`scope`, fehlt = aus).
+JamPlayer:
+  - qsearch.rs (neu, Untermodul von skinwin): Schnellsuche mit TextEdit aus V2 (Zeichen,
+    ←/→, Pos1/Ende, Rücktaste, Entf, Strg+A/C/X/V), Escape leert bzw. nimmt den Fokus, Tab
+    nimmt ihn, ↑/↓/↵ an die Playlist; Strg+F; Abgleich mit dem abgelösten Playlist-Formular.
+  - skinwin.rs/winlayout.rs: wants_text/text_key, Strg+F, sync_search und Visualisierung nach
+    Mausereignissen (auch abgelöstes Fenster), Sitzung `visualization`; menus.rs: Skinwechsel
+    behält die Visualisierung, leert die Suche.
+  - testskin.rs: skin_with_search/acs5_search (Playlist 150 hoch, SearchEdit QS,
+    WaveformDisplay Wave, VisualDisplay Vis); skin_with_playlist über playlist_variant.
+Angepasste Tests: visual_u4 waveform_and_visual_show_skin_only ersetzt durch
+  waveform_and_visual_rest_image_skin_only (Ruhebild weiter nur `Skin`; nach einem Bildschritt
+  zeigt die Wellenform jetzt etwas); jam-session tests/state.rs (Feld visualization).
+Tests (+12; make ci 652): search_v4 riv_example, riv_texts, fields_and_case,
+  enter_plays_hit, focus_and_cancel, scrollbar_only_when_needed; visual_u4
+  waveform_test_case_9 (Testfall 9), wave_shape_channels, visual_display_cycles_modes;
+  skinwin quick_search_keys, visual_display_mode_in_session; gui.rs quick_search_and_waveform
+  (Xvfb: Tippen „riv“ filtert, Escape stellt her, Wellenform beim Testton).
+Systempakete: keine neuen. Abhängigkeiten: keine neuen.
+Rückfragen: 209–212.

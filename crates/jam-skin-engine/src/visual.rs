@@ -39,7 +39,8 @@ impl Source {
         }
     }
 
-    fn sample(self, f: [f32; 2]) -> f32 {
+    /// Wert eines Frames nach der Quelle.
+    pub fn sample(self, f: [f32; 2]) -> f32 {
         match self {
             Source::Common => 0.5 * (f[0] + f[1]),
             Source::Left => f[0],

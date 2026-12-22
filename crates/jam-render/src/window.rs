@@ -262,6 +262,17 @@ pub trait WindowContent {
     fn key(&mut self, _key: Key) -> Reaction {
         Reaction::default()
     }
+    /// Das Hauptfenster nimmt gerade Text an (Eingabefeld mit Fokus, V4): Tasten des Haupt-
+    /// und der übrigen Fenster ohne eigene Tastatur gehen dann mit dem eingegebenen Text an
+    /// [`WindowContent::text_key`], auch Escape.
+    fn wants_text(&self) -> bool {
+        false
+    }
+    /// Taste mit eingegebenem Text (ohne Steuerzeichen), solange
+    /// [`WindowContent::wants_text`] gilt; Vorgabe: wie [`WindowContent::key`].
+    fn text_key(&mut self, k: Option<Key>, _text: Option<&str>) -> Reaction {
+        k.map_or_else(Reaction::default, |k| self.key(k))
+    }
     /// Umschalt/Strg geändert (U2).
     fn modifiers(&mut self, _m: KeyModifiers) {}
     /// Fenster hat den Tastaturfokus bekommen bzw. verloren (U2); ausgewertet wie bei
@@ -1059,20 +1070,26 @@ impl<C: WindowContent> App<C> {
         if event.state != ElementState::Pressed {
             return;
         }
+        let escape =
+            event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape);
+        let key = if escape {
+            Some(Key::Escape)
+        } else {
+            key_of(&event.logical_key)
+        };
+        let text = event
+            .text
+            .as_ref()
+            .map(|t| t.as_str())
+            .filter(|t| !t.is_empty() && !t.chars().any(char::is_control));
         if let Some(k) = from.filter(|&k| self.content.extra_wants_keys(k)) {
-            let key = if event.logical_key
-                == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
-            {
-                Some(Key::Escape)
-            } else {
-                key_of(&event.logical_key)
-            };
-            let text = event
-                .text
-                .as_ref()
-                .map(|t| t.as_str())
-                .filter(|t| !t.is_empty() && !t.chars().any(char::is_control));
             let r = self.content.extra_key(k, key, text);
+            self.simple_reaction(el, r);
+            return;
+        }
+        // Eingabefeld des Hauptfensters mit Fokus (V4): Text und Escape dorthin
+        if self.content.wants_text() && self.drag.is_none() {
+            let r = self.content.text_key(key, text);
             self.simple_reaction(el, r);
             return;
         }

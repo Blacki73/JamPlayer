@@ -114,7 +114,7 @@ fn value_number(v: &TextValue) -> Option<i64> {
 }
 
 impl Form {
-    fn is_class(&self, i: usize, class: &str) -> bool {
+    pub(super) fn is_class(&self, i: usize, class: &str) -> bool {
         let n = &self.nodes[i];
         n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(class)
     }
