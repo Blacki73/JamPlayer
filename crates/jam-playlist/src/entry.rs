@@ -55,6 +55,11 @@ pub struct Entry {
     pub genre: Option<String>,
     pub date: Option<String>,
     pub track_number: Option<u32>,
+    /// Album-Interpret, CD-Nummer, Komponist, Verlag (Vorgabe-Metadaten aus `.aimppl4`, X6)
+    pub album_artist: Option<String>,
+    pub disc_number: Option<u32>,
+    pub composer: Option<String>,
+    pub publisher: Option<String>,
     pub duration: Option<Duration>,
     /// CUE-Sheet, aus dem der Eintrag stammt (für den Export in Formate ohne Abschnitte).
     pub cue_sheet: Option<PathBuf>,

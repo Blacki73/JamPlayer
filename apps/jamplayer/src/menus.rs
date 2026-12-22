@@ -403,7 +403,10 @@ impl FormWindow {
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "locate" => self.locate(),
             "info" => return self.open_info(),
-            "about" => show_message(tr("menu.about"), &about_text()),
+            "about" => {
+                self.notice(tr("menu.about"), &about_text());
+                r.redraw = true;
+            }
             "settings" => return self.open_settings(),
             "sched.sleep" | "sched.alarm" => r.redraw = self.sched_open(),
             "convert" => r.redraw = self.conv_open(self.playlist_menu_paths()),
@@ -615,8 +618,8 @@ impl FormWindow {
                 }
             },
             Choice::Unavailable(msg) => {
-                eprintln!("{msg}");
-                false
+                self.notice(tr("msg.no_chooser"), &msg);
+                true
             }
             _ => false,
         }
@@ -628,9 +631,11 @@ impl FormWindow {
         let new = match open_skin(path) {
             Ok((w, _)) => w,
             Err(e) => {
-                eprintln!("{e}");
-                show_message(tr("msg.skin_failed"), &e);
-                return Reaction::default();
+                self.notice(tr("msg.skin_failed"), &e);
+                return Reaction {
+                    redraw: true,
+                    ..Reaction::default()
+                };
             }
         };
         let eq_open = self.equalizer_open();
@@ -700,7 +705,6 @@ fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// Meldung in einem Fenster (`zenity`, sonst `kdialog`), sonst auf stderr; kehrt sofort zurück.
 /// Ordner der Datei `path` im Dateimanager öffnen (`xdg-open`).
 pub fn open_folder(path: &Path) {
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
@@ -719,24 +723,4 @@ pub fn open_folder(path: &Path) {
             )
         ),
     }
-}
-
-pub fn show_message(title: &str, text: &str) {
-    let (title, text) = (title.to_owned(), text.to_owned());
-    std::thread::spawn(move || {
-        let zenity = std::process::Command::new("zenity")
-            .args(["--info", "--no-wrap"])
-            .arg(format!("--title={title}"))
-            .arg(format!("--text={text}"))
-            .status();
-        if zenity.is_ok() {
-            return;
-        }
-        let kdialog = std::process::Command::new("kdialog")
-            .args(["--title", &title, "--msgbox", &text])
-            .status();
-        if kdialog.is_err() {
-            eprintln!("{title}: {text}");
-        }
-    });
 }

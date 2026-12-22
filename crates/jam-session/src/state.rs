@@ -72,6 +72,14 @@ struct EntryState {
     #[serde(skip_serializing_if = "Option::is_none")]
     track: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    album_artist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disc: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    composer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publisher: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     duration_ns: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_sheet: Option<PathRepr>,
@@ -95,6 +103,10 @@ impl From<&Entry> for EntryState {
             genre: e.genre.clone(),
             date: e.date.clone(),
             track: e.track_number,
+            album_artist: e.album_artist.clone(),
+            disc: e.disc_number,
+            composer: e.composer.clone(),
+            publisher: e.publisher.clone(),
             duration_ns: e.duration.map(ns),
             cue_sheet: e.cue_sheet.as_deref().map(PathRepr::from),
         }
@@ -127,6 +139,10 @@ impl EntryState {
             genre: self.genre.clone(),
             date: self.date.clone(),
             track_number: self.track,
+            album_artist: self.album_artist.clone(),
+            disc_number: self.disc,
+            composer: self.composer.clone(),
+            publisher: self.publisher.clone(),
             duration: self.duration_ns.map(Duration::from_nanos),
             cue_sheet: self.cue_sheet.as_ref().map(PathRepr::to_path),
             ..Default::default()

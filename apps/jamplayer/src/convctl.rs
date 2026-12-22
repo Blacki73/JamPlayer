@@ -101,8 +101,8 @@ impl FormWindow {
                 true
             }
             Choice::Unavailable(m) => {
-                eprintln!("{m}");
-                false
+                self.notice(tr("msg.no_chooser"), &m);
+                true
             }
             _ => false,
         }

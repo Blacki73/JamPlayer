@@ -136,6 +136,11 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
                     path: path.clone(),
                     title: entry.title.clone(),
                     artist: entry.artist.clone(),
+                    album: entry.album.clone(),
+                    album_artist: entry.album_artist.clone(),
+                    genre: entry.genre.clone(),
+                    date: entry.date.clone(),
+                    track_number: entry.track_number,
                     missing: true,
                     ..TrackData::default()
                 };
@@ -147,6 +152,11 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
                     path: path.clone(),
                     title: entry.title.clone(),
                     artist: entry.artist.clone(),
+                    album: entry.album.clone(),
+                    album_artist: entry.album_artist.clone(),
+                    genre: entry.genre.clone(),
+                    date: entry.date.clone(),
+                    track_number: entry.track_number,
                     duration_ms: entry.duration.map_or(0, |d| d.as_millis() as u64),
                     file_size: size,
                     ..TrackData::default()

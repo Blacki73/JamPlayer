@@ -1,7 +1,10 @@
 //! Kleines Meldungsfenster (X3, JamPlayer-Festlegung; Rückfrage 240): Text und Knöpfe wie
 //! „Ja/Nein“ oder „OK“ im Stil der Einstellungen (Farben und Schrift der Skin-Gruppe `menu`
 //! mit Kontrastregel). Dient der Nachfrage beim Löschen einer Playlist (X2) und dem
-//! 30-Sekunden-Hinweis vor Ruhezustand/Herunterfahren (Schlaftimer).
+//! 30-Sekunden-Hinweis vor Ruhezustand/Herunterfahren (Schlaftimer). Seit X6 zeigt es auch
+//! die Hinweise mit nur „OK“ (Über JamPlayer, Fehler beim Öffnen eines Skins, beim Import
+//! und Export von Playlists, fehlende Dateiauswahl), die vorher `zenity`/`kdialog` zeigte
+//! (Rückfrage 248/269).
 //!
 //! Eingabe wählt den Standardknopf, Escape schließt (wie „Abbrechen“), ←/→ wechseln den
 //! Standardknopf. Dazu Zeichenhilfen, die auch der Dialog „Schlaftimer und Wecker“ nutzt.
@@ -17,6 +20,8 @@ use crate::infowin::{blit_fit, button, field_box, outline, palette, Palette};
 pub const MSG_KEY: u64 = 12;
 /// Größe des Fensters.
 pub const MSG_SIZE: (u32, u32) = (420, 170);
+/// Größte Höhe des Fensters (lange Hinweise).
+pub const MSG_MAX_H: i32 = 480;
 /// Abstand zum Hauptfenster beim ersten Öffnen.
 pub const MSG_OFFSET: (i32, i32) = (80, 70);
 
@@ -92,6 +97,15 @@ impl MsgPane {
         self.text = text.to_owned();
         self.generation += 1;
         true
+    }
+
+    /// Fenstergröße: Breite [`MSG_SIZE`], Höhe nach der Zahl der Textzeilen (mindestens
+    /// [`MSG_SIZE`], höchstens [`MSG_MAX_H`]; X6, Hinweise wie „Über“ oder Fehler).
+    pub fn size(&self) -> (u32, u32) {
+        let st = style(&self.look, false);
+        let n = wrap(&self.look, &st, &self.text, MSG_SIZE.0 as i32 - 24).len() as i32;
+        let h = (HEAD_H + 12 + n * LINE_H + 12 + FOOT_H).clamp(MSG_SIZE.1 as i32, MSG_MAX_H);
+        (MSG_SIZE.0, h as u32)
     }
 
     fn button_rects(&self, size: (u32, u32)) -> Vec<Rect> {

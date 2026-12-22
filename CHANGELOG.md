@@ -38,8 +38,21 @@
   laufenden Playlist-Eintrags (sonst fett) und rückt weich ins obere Drittel; nach eigenem
   Blättern ruht das Mitscrollen 5 s. Ein Klick auf eine Zeile der Infobox springt zu ihrer
   Zeit. `[offset:]`, mehrere Zeitmarken je Zeile und Wortmarken werden beachtet.
+- **`.aimppl4`-Import (X6):** Playlists im Format `.aimppl4` (UTF-16 oder UTF-8) lassen sich
+  über „Importieren …“ oder durch Ablegen auf der Registerleiste öffnen: Name aus der Datei,
+  Pfade `Z:\…` → `/…`, Dateien neben der Playlist werden gefunden, sonst bleibt der Eintrag
+  „nicht gefunden“ mit Titel, Interpret, Album usw. aus der Datei; der markierte Eintrag wird
+  (bei gestoppter Wiedergabe) der aktuelle Titel.
 
 ### Geändert
+
+- **Bibliothek (X6):** Zeilen in Tabelle und linker Liste sind höher (Schriftzeile + 5 px, Text
+  mittig). Ohne Gruppierung zeigt die linke Liste „(alle anzeigen)“ und die Musikordner (Klick
+  filtert); über der Liste stehen nach `*` die Anfangsbuchstaben der Einträge (Klick filtert die
+  Liste). Die Tabelle ist nach Dateipfad sortiert.
+- **Hinweise (X6):** „Über JamPlayer“ und Fehlermeldungen (Skin, Playlist-Import/-Export,
+  fehlende Dateiauswahl) erscheinen im eigenen Meldungsfenster statt über `zenity`/`kdialog`;
+  diese werden nur noch für die Dateiauswahl ohne XDG-Portal gebraucht.
 
 - M3U-Export schreibt `#EXTINF:Sekunden,Interpret - Titel`; beim Import wird dieser Text an
   „ - “ in Interpret und Titel geteilt. XSPF-Export schreibt immer absolute `file://`-URIs.

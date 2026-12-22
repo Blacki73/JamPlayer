@@ -144,7 +144,8 @@ jamplayer --help
   die letzte Playlist wird geleert), Exportieren … (M3U8, M3U, XSPF, PLS), Importieren ….
   Registerkarten lassen sich per Ziehen umsortieren. Playlist-Dateien auf die Registerleiste
   gezogen werden als neue Playlists geöffnet. Fehlende Dateien erscheinen gedämpft als
-  „< nicht gefunden >“ und werden beim Abspielen übersprungen.
+  „< nicht gefunden >“ und werden beim Abspielen übersprungen. Auch `.aimppl4`-Playlists
+  lassen sich so importieren (Pfade `Z:\…` werden zu `/…`).
 - **Konverter (0.6, in Arbeit):** Titel in der Playlist oder Bibliothek wählen, Rechtsklick →
   „Konvertieren …“. WAV, FLAC, Ogg Vorbis, MP3 oder Opus, Zielordner mit Vorlage
   (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden übernommen, mehrere

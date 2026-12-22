@@ -16,6 +16,11 @@
 //!   ein; Rechtsklick öffnet das Kontextmenü; Entf entfernt nach Nachfrage aus der Bibliothek
 //!   (nicht von der Platte); `acMLAddFiles` nimmt einen Ordner auf.
 //! - Teiler eines `LayoutSplitView` lässt sich ziehen [Vorschlag, Rückfrage 222].
+//! - Bibliothek mit Inhalt (X6, `skin-list-controls.md` §3.10): bei „Keine Gruppierung“ zeigt
+//!   die linke Liste „(alle anzeigen)“ (anfangs gewählt) und je Musikordner einen Eintrag, der
+//!   die Tabelle auf den Ordner beschränkt. Der Buchstabenindex hat nach „*“ je Anfangsbuchstabe
+//!   der linken Liste eine Zelle; sie beschränkt die linke Liste. Die Tabelle ist nach
+//!   Dateipfad sortiert, Spalte „#“ ist die Titelnummer.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -105,6 +110,22 @@ enum Press {
     Node { at: (i32, i32), dragging: bool },
 }
 
+/// Filter eines Eintrags der linken Liste: Gruppen und/oder Musikordner (X6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NodeFilter {
+    pub within: Vec<(GroupBy, String)>,
+    pub under: Option<PathBuf>,
+}
+
+/// Anfangsbuchstabe eines Eintrags der linken Liste für den Index (erstes Zeichen, das
+/// Buchstabe oder Ziffer ist, groß geschrieben; X6, Rückfrage 268).
+pub fn index_letter(label: &str) -> Option<String> {
+    label
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+}
+
 /// Zustand der Bibliothek im Fenster (unabhängig vom Skin).
 pub struct MlState {
     /// Gewählte Gruppierung (Index in [`GROUPINGS`]).
@@ -113,9 +134,11 @@ pub struct MlState {
     pub source: usize,
     /// Gewählter Knoten (`None` = „*“), mit seinem Filter (bleibt beim Neuaufbau).
     pub node: Option<usize>,
-    node_filter: Option<Vec<(GroupBy, String)>>,
+    node_filter: Option<NodeFilter>,
     /// Filter je Baumknoten.
-    nodes: Vec<Vec<(GroupBy, String)>>,
+    nodes: Vec<NodeFilter>,
+    /// Gewählter Buchstabe des Index (`None` = „*“, X6).
+    pub letter: Option<String>,
     /// Dateien der Tabellenzeilen.
     pub paths: Vec<PathBuf>,
     /// Text der Schnellsuche.
@@ -144,7 +167,9 @@ struct BuildKey {
     generation: u64,
     grouping: usize,
     source: usize,
-    node: Option<Vec<(GroupBy, String)>>,
+    node: Option<NodeFilter>,
+    letter: Option<String>,
+    folders: Vec<PathBuf>,
     search: String,
     bookmarks: usize,
 }
@@ -157,6 +182,7 @@ impl Default for MlState {
             node: None,
             node_filter: None,
             nodes: Vec::new(),
+            letter: None,
             paths: Vec::new(),
             search: TextEdit::new("", false),
             view: LibraryView::default(),
@@ -306,13 +332,20 @@ pub fn tree_nodes(lib: &Library, levels: &[GroupBy]) -> Vec<(TreeNode, Vec<(Grou
 
 impl MlState {
     /// Neu aufbauen, falls sich Bibliothek oder Auswahl geändert haben; `true` bei Änderung.
-    /// `bookmarks`: Dateien und Namen der Lesezeichen der Sitzung.
-    pub fn rebuild(&mut self, lib: Option<&Library>, bookmarks: &[(PathBuf, String)]) -> bool {
+    /// `bookmarks`: Dateien und Namen der Lesezeichen der Sitzung; `folders`: Musikordner.
+    pub fn rebuild(
+        &mut self,
+        lib: Option<&Library>,
+        bookmarks: &[(PathBuf, String)],
+        folders: &[PathBuf],
+    ) -> bool {
         let key = BuildKey {
             generation: lib.map_or(0, Library::generation),
             grouping: self.grouping,
             source: self.source,
             node: self.node_filter.clone(),
+            letter: self.letter.clone(),
+            folders: folders.to_vec(),
             search: self.search.text.to_lowercase(),
             bookmarks: bookmarks.len(),
         };
@@ -351,9 +384,79 @@ impl MlState {
         self.nodes.clear();
         if self.source == 0 {
             if let Some(lib) = lib {
-                for (n, f) in tree_nodes(lib, GROUPINGS[self.grouping].1) {
-                    v.tree.push(n);
-                    self.nodes.push(f);
+                let levels = GROUPINGS[self.grouping].1;
+                // linke Liste: Gruppen bzw. (keine Gruppierung, X6) „(alle anzeigen)“ und die
+                // Musikordner – nur mit Inhalt (die leere Bibliothek bleibt wie bisher)
+                let mut all: Vec<(TreeNode, NodeFilter)> = Vec::new();
+                let mut fixed = 0;
+                if levels.is_empty() {
+                    if !lib.is_empty() {
+                        all.push((
+                            TreeNode {
+                                label: tr("ml.show_all").to_owned(),
+                                depth: 0,
+                            },
+                            NodeFilter::default(),
+                        ));
+                        fixed = 1;
+                        for f in folders {
+                            all.push((
+                                TreeNode {
+                                    label: f.to_string_lossy().replace('\\', "/"),
+                                    depth: 0,
+                                },
+                                NodeFilter {
+                                    under: Some(f.clone()),
+                                    ..NodeFilter::default()
+                                },
+                            ));
+                        }
+                    }
+                } else {
+                    for (n, f) in tree_nodes(lib, levels) {
+                        all.push((
+                            n,
+                            NodeFilter {
+                                within: f,
+                                ..NodeFilter::default()
+                            },
+                        ));
+                    }
+                }
+                // Buchstabenindex: Anfangsbuchstaben der oberen Ebene (ohne „(alle anzeigen)“)
+                let mut letters: Vec<String> = all[fixed..]
+                    .iter()
+                    .filter(|(n, _)| n.depth == 0)
+                    .filter_map(|(n, _)| index_letter(&n.label))
+                    .collect();
+                letters.sort();
+                letters.dedup();
+                if self.letter.as_ref().is_some_and(|l| !letters.contains(l)) {
+                    self.letter = None;
+                }
+                v.index_selected = self
+                    .letter
+                    .as_ref()
+                    .and_then(|l| letters.iter().position(|x| x == l));
+                v.index = letters;
+                // Buchstabe gewählt: nur Einträge mit diesem Anfangsbuchstaben (Unterknoten
+                // gehören zu ihrem oberen Eintrag)
+                let mut keep = true;
+                for (k, (n, f)) in all.into_iter().enumerate() {
+                    if k >= fixed && n.depth == 0 {
+                        keep = self
+                            .letter
+                            .as_ref()
+                            .is_none_or(|l| index_letter(&n.label).as_ref() == Some(l));
+                    }
+                    if k < fixed || keep {
+                        v.tree.push(n);
+                        self.nodes.push(f);
+                    }
+                }
+                // keine Gruppierung: ohne Wahl gilt „(alle anzeigen)“
+                if fixed == 1 && self.node_filter.is_none() {
+                    self.node_filter = Some(NodeFilter::default());
                 }
                 // gewählter Knoten nach seinem Filter
                 self.node = self
@@ -363,15 +466,14 @@ impl MlState {
                 if self.node.is_none() {
                     self.node_filter = None;
                 }
+                let nf = self.node_filter.clone().unwrap_or_default();
                 let filter = Filter {
-                    within: self.node_filter.clone().unwrap_or_default(),
+                    within: nf.within,
+                    under: nf.under,
                     ..Filter::default()
                 };
-                let sort = [
-                    Sort::asc(SortKey::AlbumArtist),
-                    Sort::asc(SortKey::Album),
-                    Sort::asc(SortKey::TrackNumber),
-                ];
+                // Vorgabesortierung: Dateipfad (§3.10)
+                let sort = [Sort::asc(SortKey::Path)];
                 for t in lib.query(&filter, &sort) {
                     if !search_hit(t, &needle) {
                         continue;
@@ -495,6 +597,18 @@ impl MlState {
         true
     }
 
+    /// Buchstaben des Index wählen (`None` = „*“, X6); `true` bei Änderung.
+    pub fn select_letter(&mut self, k: Option<usize>) -> bool {
+        let l = k.and_then(|k| self.view.index.get(k).cloned());
+        if l == self.letter {
+            return false;
+        }
+        self.letter = l;
+        self.view.index_selected = k.filter(|_| self.letter.is_some());
+        self.view.tree_scroll = 0;
+        true
+    }
+
     /// Gruppierung wählen; der Knoten geht auf „*“.
     pub fn set_grouping(&mut self, g: usize) -> bool {
         if g >= GROUPINGS.len() || g == self.grouping {
@@ -503,6 +617,7 @@ impl MlState {
         self.grouping = g;
         self.node = None;
         self.node_filter = None;
+        self.letter = None;
         self.view.tree_scroll = 0;
         self.view.scroll = 0;
         true
@@ -569,10 +684,15 @@ impl FormWindow {
                     .collect()
             })
             .unwrap_or_default();
+        let folders = self
+            .library
+            .as_ref()
+            .map(|l| l.folders())
+            .unwrap_or_default();
         let ml = &mut self.forms.ml;
         let changed = match self.library.as_ref() {
-            Some(l) => l.read(|lib| ml.rebuild(Some(lib), &bookmarks)),
-            None => ml.rebuild(None, &bookmarks),
+            Some(l) => l.read(|lib| ml.rebuild(Some(lib), &bookmarks, &folders)),
+            None => ml.rebuild(None, &bookmarks, &folders),
         };
         if changed {
             if let Some(p) = self.forms.library.as_mut() {
@@ -847,7 +967,12 @@ impl FormWindow {
         let ml = &mut self.forms.ml;
         match (hit, b) {
             (LibraryHit::TreeAll, PointerButton::Left) => {
+                ml.select_letter(None);
                 ml.select_node(None);
+            }
+            // Buchstabe des Index (X6): beschränkt die linke Liste
+            (LibraryHit::IndexCell(k), PointerButton::Left) => {
+                ml.select_letter(Some(k));
             }
             (LibraryHit::TreeNode(k), PointerButton::Left) => {
                 ml.select_node(Some(k));
@@ -1951,5 +2076,162 @@ mod tests {
         assert_eq!(date_text(1_797_947_100), "2026-12-22 13:45");
         assert_eq!(stars_text(0), "");
         assert_eq!(stars_text(3), "★★★☆☆");
+    }
+
+    /// Zeilenhöhe (Bereich eines Treffers) und Abstand der ersten beiden Zeilen.
+    fn row_geometry(f: &jam_skin_engine::Form, a: LibraryHit, b: LibraryHit) -> (i32, i32) {
+        let ys = |want: LibraryHit| -> Vec<i32> {
+            let mut v = Vec::new();
+            for table in [false, true] {
+                let Some(r) = f.library_rect(table) else {
+                    continue;
+                };
+                for y in r.y..r.bottom() {
+                    if f.library_hit(r.x + 20, y) == Some(want) {
+                        v.push(y);
+                    }
+                }
+            }
+            v
+        };
+        let (ya, yb) = (ys(a), ys(b));
+        (ya.len() as i32, yb.first().map_or(0, |y| y - ya[0]))
+    }
+
+    /// X6 (`skin-list-controls.md` §3.10): Bibliothek mit Inhalt, „Keine Gruppierung“: linke
+    /// Liste „(alle anzeigen)“ (gewählt) und je Musikordner ein Eintrag mit Filter; Index „*“
+    /// plus Anfangsbuchstaben; Tabelle nach Dateipfad, „#“ = Titelnummer; Zeilenhöhe ohne
+    /// `RowContentOffsets` = Zeilenhöhe der Schrift + 5, im Ruhezustand wie bisher.
+    #[test]
+    fn content_without_grouping() {
+        let mut fx = fixture(
+            "x6",
+            &[
+                ("Zeta", "B", "Eins"),
+                ("Alpha", "A", "Zwei"),
+                ("Mitte", "C", "Drei"),
+                ("Alpha", "D", "Vier"),
+                ("Beta", "E", "Fünf"),
+            ],
+        );
+        // Tabelle: Dateipfad (00 … 04), nicht Interpret/Album
+        let titles: Vec<&str> = fx
+            .win
+            .ml()
+            .view
+            .rows
+            .iter()
+            .map(|r| r[2].as_str())
+            .collect();
+        assert_eq!(titles, ["Eins", "Zwei", "Drei", "Vier", "Fünf"]);
+        let nums: Vec<&str> = fx
+            .win
+            .ml()
+            .view
+            .rows
+            .iter()
+            .map(|r| r[0].as_str())
+            .collect();
+        assert_eq!(nums, ["1", "2", "3", "4", "5"]);
+        // linke Liste mit Musikordnern (direkt aufgebaut)
+        let music = fx.dir.join("m");
+        let other = fx.dir.join("anderswo");
+        let folders = vec![music.clone(), other.clone()];
+        let mut ml = MlState::default();
+        fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
+        let labels: Vec<String> = ml.view.tree.iter().map(|n| n.label.clone()).collect();
+        assert_eq!(
+            labels,
+            [
+                tr("ml.show_all").to_string(),
+                music.to_string_lossy().into_owned(),
+                other.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(ml.view.tree_selected, Some(0), "„(alle anzeigen)“ gewählt");
+        assert_eq!(ml.view.rows.len(), 5);
+        let letter = index_letter(&music.to_string_lossy()).unwrap();
+        assert_eq!(ml.view.index, [letter]);
+        assert_eq!(ml.view.index_selected, None);
+        // Ordner filtert die Tabelle
+        assert!(ml.select_node(Some(2)));
+        fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
+        assert_eq!((ml.view.tree_selected, ml.view.rows.len()), (Some(2), 0));
+        assert!(ml.select_node(Some(1)));
+        fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
+        assert_eq!(ml.view.rows.len(), 5);
+        // Buchstabe beschränkt die linke Liste, „*“ hebt auf
+        assert!(ml.select_letter(Some(0)));
+        fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
+        assert_eq!(ml.view.index_selected, Some(0));
+        assert_eq!(ml.view.tree.len(), 3);
+        assert!(ml.select_letter(None));
+        // Index-Buchstaben: erstes Zeichen, das Buchstabe oder Ziffer ist
+        assert_eq!(index_letter("/home/x").as_deref(), Some("H"));
+        assert_eq!(index_letter("(unbekannt)").as_deref(), Some("U"));
+        assert_eq!(index_letter("--"), None);
+        // Interpret-Gruppierung: Buchstaben A, B, M, Z; „B“ lässt nur „Beta“
+        fx.win.run_menu_command("ml.group:1");
+        rerender(&mut fx.win);
+        assert_eq!(fx.win.ml().view.index, ["A", "B", "M", "Z"]);
+        let f = fx.win.ml_form().unwrap();
+        let r = f.library_rect(false).unwrap();
+        // Index oben in der Liste (ohne Textur: Zellen rechts neben „*“)
+        let at = (r.y..r.y + 30)
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .find(|&(x, y)| f.library_hit(x, y) == Some(LibraryHit::IndexCell(1)))
+            .expect("Zelle „B“");
+        click(&mut fx.win, at);
+        rerender(&mut fx.win);
+        let labels: Vec<&str> = fx
+            .win
+            .ml()
+            .view
+            .tree
+            .iter()
+            .map(|n| n.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Beta"]);
+        assert_eq!(fx.win.ml().view.index_selected, Some(1));
+        let at = point_of(fx.win.ml_form().unwrap(), LibraryHit::TreeAll);
+        click(&mut fx.win, at);
+        rerender(&mut fx.win);
+        assert_eq!(fx.win.ml().view.tree.len(), 4);
+        // Zeilenhöhe: Schrift (Tahoma −9) + 5, Tabelle und Baum
+        let f = fx.win.ml_form().unwrap();
+        let style = jam_skin_engine::text::TextStyle {
+            family: "Tahoma".into(),
+            height: -9,
+            color: 0,
+            bold: false,
+            italic: false,
+            underline: false,
+            strikeout: false,
+            shadow: None,
+            halign: jam_skin_engine::text::HAlign::Left,
+            valign: jam_skin_engine::text::VAlign::Center,
+            bitmaps: true,
+            mono_hinting: false,
+            embedded_fonts: true,
+        };
+        let h = jam_skin_engine::text::line_height(f.fonts(), &style).unwrap();
+        assert_eq!(jam_skin_engine::ml_line_height(f.fonts(), &style), h);
+        // positive Höhe gilt hier als Schriftgröße (Tahoma 13 → wie −13)
+        let pos = jam_skin_engine::text::TextStyle {
+            height: 13,
+            ..style.clone()
+        };
+        let neg = jam_skin_engine::text::TextStyle {
+            height: -13,
+            ..style.clone()
+        };
+        let h13 = jam_skin_engine::text::line_height(f.fonts(), &neg).unwrap();
+        assert_eq!(jam_skin_engine::ml_line_height(f.fonts(), &pos), h13);
+        assert!(h13 > jam_skin_engine::text::line_height(f.fonts(), &pos).unwrap());
+        let (rh, pitch) = row_geometry(f, LibraryHit::Row(0), LibraryHit::Row(1));
+        assert_eq!(rh, h + jam_skin_engine::ML_ROW_EXTRA, "Zeilenhöhe Tabelle");
+        assert!(pitch == rh || pitch == rh + 1, "{pitch}");
+        let (th, tpitch) = row_geometry(f, LibraryHit::TreeNode(0), LibraryHit::TreeNode(1));
+        assert_eq!((th, tpitch), (rh, pitch), "Baum wie Tabelle");
     }
 }

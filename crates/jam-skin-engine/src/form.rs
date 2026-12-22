@@ -34,8 +34,9 @@ mod wave;
 
 pub use lists::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use lists::{
-    playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
-    PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
+    ml_line_height, playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics,
+    PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
+    ML_COLUMNS, ML_ROW_EXTRA,
 };
 
 pub use scroll::LineMark;
