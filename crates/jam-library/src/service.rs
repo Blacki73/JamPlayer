@@ -149,7 +149,11 @@ impl Shared {
             let mut lib = lock(&self.lib);
             let present: std::collections::HashSet<&Path> =
                 found.iter().map(|f| f.path.as_path()).collect();
+            // nicht indexierte Einträge (W3) bleiben, solange die Datei da ist
             lib.remove_where(now, |t| {
+                if t.unindexed {
+                    return !t.path.exists();
+                }
                 !present.contains(t.path.as_path()) || !roots.iter().any(|r| t.path.starts_with(r))
             });
             lib.prune_orphans(now);
@@ -441,10 +445,17 @@ impl LibraryService {
     }
 
     /// Bewertung setzen; mit `write_tags` auch in die Datei (Fehler als Text; die Bewertung
-    /// in der Bibliothek gilt trotzdem). `Ok(false)`: Datei nicht in der Bibliothek.
+    /// in der Bibliothek gilt trotzdem). Eine Datei außerhalb der Bibliothek wird als „nicht
+    /// indexiert“ aufgenommen (W3); ist sie nicht lesbar, kommt ein Fehler.
     pub fn set_rating(&self, path: &Path, stars: u8, write_tags: bool) -> Result<bool, String> {
         if !lock(&self.shared.lib).set_rating(path, stars) {
-            return Ok(false);
+            // außerhalb der Musikordner: als „nicht indexiert“ aufnehmen (W3)
+            let s = scan::read_file(path, &mut CoverCache::default()).map_err(|e| e.to_string())?;
+            let mut lib = lock(&self.shared.lib);
+            lib.add_unindexed(s, unix_now());
+            if !lib.set_rating(path, stars) {
+                return Ok(false);
+            }
         }
         if write_tags {
             jam_tags::rating::write_rating(path, None, stars).map_err(|e| e.to_string())?;

@@ -236,6 +236,8 @@ pub struct Node {
     /// Wert eines Schiebereglers während des Ziehens (`ui-behaviour.md` §2.3); hat Vorrang
     /// vor dem Wert der Quelle.
     pub drag_value: Option<f64>,
+    /// `Rating` (`skin-layout.md` v0.23 §7.20): Vorschau beim Überfahren (Sterne 1…5).
+    pub rating_hover: Option<u8>,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
     /// Teilerspur eines `LayoutSplitView` (`skin-layout.md` v0.16 §7.14), Stand des letzten
@@ -1656,6 +1658,7 @@ impl Form {
             available: true,
             mouse: MouseLook::Normal,
             drag_value: None,
+            rating_hover: None,
             background,
             place,
             properties: props,
@@ -2511,6 +2514,10 @@ impl Form {
     fn render_slider_or_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
         let n = &self.nodes[i];
         let r = n.rect;
+        if n.class.eq_ignore_ascii_case("CoverArtDisplay") {
+            self.render_cover(i, s, clip);
+            return;
+        }
         let Some(tex) = self.texture_of(i) else {
             return;
         };
@@ -2518,14 +2525,6 @@ impl Form {
             return;
         };
         let frames = img.frame_count().max(1);
-        if n.class.eq_ignore_ascii_case("CoverArtDisplay") {
-            // Platzhalter; bei 3 Einzelbildern darüber Einzelbild 2 (Glanz/Rahmen)
-            draw_skin_image(s, &img, 0, r, clip);
-            if frames == 3 {
-                draw_skin_image(s, &img, 2, r, clip);
-            }
-            return;
-        }
         let p = self.slider_position(i);
         if n.class.eq_ignore_ascii_case("SliderMasked") {
             draw_skin_image(s, &img, slider_masked_frame(p, frames), r, clip);
@@ -2645,8 +2644,90 @@ impl Form {
         })
     }
 
-    /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am
-    /// Element beginnend, Höhe des Elements [UNBESTÄTIGT: Einzelbilder 1–3].
+    /// Quelle eines `Rating`: Binding auf `DisplayValue` (Quelle, Pin), z. B.
+    /// (`prvPlayingFileInfo`, `Mark`).
+    pub fn rating_binding(&self, i: usize) -> Option<(String, String)> {
+        self.nodes[i]
+            .bindings
+            .iter()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
+            .map(|b| (b.source.clone(), b.source_pin.clone()))
+    }
+
+    /// Zustand eines `Rating` (`skin-layout.md` v0.23 §7.20): (verfügbar, Wert 0…5).
+    /// Verfügbar, wenn `MarkAvailable` der Quelle wahr ist; ohne Binding nicht verfügbar.
+    pub fn rating_state(&self, i: usize) -> (bool, u8) {
+        let Some((source, pin)) = self.rating_binding(i) else {
+            return (false, 0);
+        };
+        let available = self
+            .pin_source
+            .builtin(&source, "MarkAvailable")
+            .is_some_and(|v| v.is_true());
+        let class = self.object_class(&source);
+        let value = match self.pin_source.display_value(&source, class, &pin) {
+            Some(TextValue::Number(n)) => n.clamp(0, 5) as u8,
+            Some(TextValue::Text(t)) => t.trim().parse::<i64>().map_or(0, |n| n.clamp(0, 5) as u8),
+            _ => 0,
+        };
+        (available, value)
+    }
+
+    /// Stern (1…5) eines `Rating` unter der Stelle `x`; `None` außerhalb der Sterne.
+    pub fn rating_star_at(&self, i: usize, x: i32, y: i32) -> Option<u8> {
+        let fw = self.rating_frame_width(i)?;
+        let r = self.nodes[i].rect;
+        if !r.contains(x, y) || fw <= 0 {
+            return None;
+        }
+        let k = (x - r.x) / fw;
+        (0..5).contains(&k).then(|| k as u8 + 1)
+    }
+
+    /// `CoverArtDisplay` (`skin-layout.md` §7.17, W3): mit Cover das Bild eingepasst in die
+    /// Fläche ohne `ContentOffsets` (Seitenverhältnis, mittig, gefiltert), sonst der
+    /// Platzhalter (Einzelbild 0 von `Skin`); hat `Skin` 3 Einzelbilder, darüber Einzelbild 2
+    /// (Glanz/Rahmen) [UNBESTÄTIGT mit Cover, Rückfrage 226].
+    fn render_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let r = n.rect;
+        let img = self.texture_of(i).and_then(|t| self.tinted_image(&t));
+        match self.cover_of(i) {
+            Some(cover) => {
+                let o = props::value(&n.properties, "ContentOffsets")
+                    .and_then(props::parse_list::<4>)
+                    .unwrap_or([0; 4]);
+                let area = Rect::new(r.x + o[0], r.y + o[1], r.w - o[0] - o[2], r.h - o[1] - o[3]);
+                cover.draw_fit(s, area, &clip.intersect(&r));
+            }
+            None => {
+                if let Some(img) = &img {
+                    draw_skin_image(s, img, 0, r, clip);
+                }
+            }
+        }
+        if let Some(img) = img.as_ref().filter(|m| m.frame_count() == 3) {
+            draw_skin_image(s, img, 2, r, clip);
+        }
+    }
+
+    /// Cover eines `CoverArtDisplay` (W3): Bild der Quelle seines `DisplayValue`-Bindings
+    /// (`<Quelle>.CoverArt`).
+    pub fn cover_of(&self, i: usize) -> Option<std::sync::Arc<jam_render::ScaledImage>> {
+        let b = self.nodes[i]
+            .bindings
+            .iter()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))?;
+        self.pin_source.cover(&b.source)
+    }
+
+    /// Ist `i` ein `Rating`?
+    pub fn is_rating(&self, i: usize) -> bool {
+        self.rating_frame_width(i).is_some()
+    }
+
+    /// `Rating` (`skin-layout.md` v0.17 §7.15, v0.23 §7.20): fünf Sterne nebeneinander, links
+    /// am Element beginnend, Höhe des Elements; Einzelbild je Stern nach [`rating_frame`].
     fn render_rating(&self, i: usize, fw: i32, s: &mut Surface, clip: &Rect) {
         let n = &self.nodes[i];
         let Some(tex) = self.texture_of(i) else {
@@ -2663,11 +2744,35 @@ impl Form {
             }
             None => img,
         };
-        for k in 0..5 {
-            let r = Rect::new(n.rect.x + k * fw, n.rect.y, fw, n.rect.h);
-            draw_skin_image(s, img, 0, r, clip);
+        let frames = img.frame_count().max(1);
+        let (available, value) = self.rating_state(i);
+        for k in 0..5u8 {
+            let r = Rect::new(n.rect.x + i32::from(k) * fw, n.rect.y, fw, n.rect.h);
+            let f = rating_frame(k, available, value, n.rating_hover, frames);
+            draw_skin_image(s, img, f, r, clip);
         }
     }
+}
+
+/// Einzelbild des Sterns `k` (0…4) eines `Rating` (`skin-layout.md` v0.23 §7.20, Vorschlag):
+/// 0 = nicht verfügbar; sonst 1 = gesetzt (k < Wert), 2 = nicht gesetzt; mit Vorschlag der
+/// Maus (`hover` Sterne) die Sterne darunter als 3 (falls vorhanden, sonst 1). Begrenzt auf
+/// die vorhandenen Einzelbilder.
+pub fn rating_frame(k: u8, available: bool, value: u8, hover: Option<u8>, frames: u32) -> u32 {
+    let f = if !available {
+        0
+    } else if let Some(h) = hover {
+        match (k < h, frames >= 4) {
+            (true, true) => 3,
+            (true, false) => 1,
+            _ => 2,
+        }
+    } else if k < value {
+        1
+    } else {
+        2
+    };
+    f.min(frames.saturating_sub(1))
 }
 
 /// Schattenzuschlag Z der Button-Kürzung (`skin-text.md` §5 v0.18): Z = 2·Size, bei Blur > 0
@@ -3557,4 +3662,30 @@ pub fn slider_masked_frame(p: f64, frames: u32) -> u32 {
     }
     let k = (p.clamp(0.0, 1.0) * f64::from(frames - 1)).floor() as u32;
     k.min(frames - 2)
+}
+
+#[cfg(test)]
+mod rating_tests {
+    use super::rating_frame;
+
+    /// `skin-layout.md` v0.23 §7.20: Einzelbilder je Stern.
+    #[test]
+    fn rating_frames() {
+        let frames = |avail, value, hover, n| -> Vec<u32> {
+            (0..5u8)
+                .map(|k| rating_frame(k, avail, value, hover, n))
+                .collect()
+        };
+        // nicht verfügbar (Ruhezustand, §7.15): Einzelbild 0
+        assert_eq!(frames(false, 3, None, 4), [0; 5]);
+        // Wert 2: zwei gesetzt (1), drei nicht gesetzt (2)
+        assert_eq!(frames(true, 2, None, 3), [1, 1, 2, 2, 2]);
+        assert_eq!(frames(true, 0, None, 3), [2; 5]);
+        // Vorschau 4: mit 4 Einzelbildern Einzelbild 3, sonst 1
+        assert_eq!(frames(true, 1, Some(4), 4), [3, 3, 3, 3, 2]);
+        assert_eq!(frames(true, 1, Some(4), 3), [1, 1, 1, 1, 2]);
+        // weniger Einzelbilder: begrenzt
+        assert_eq!(frames(true, 2, None, 2), [1, 1, 1, 1, 1]);
+        assert_eq!(frames(true, 2, None, 1), [0; 5]);
+    }
 }

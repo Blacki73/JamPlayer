@@ -1228,19 +1228,7 @@ impl FormWindow {
                     .first()
                     .and_then(|p| self.library.as_ref()?.rating(p))
                     .unwrap_or(0);
-                let mut stars = vec![MenuItem::new("ml.rate:0", tr("ml.menu.rating.none"))
-                    .mark(Mark::Radio, rating == 0)];
-                for n in 1..=5u8 {
-                    let label = if n == 1 {
-                        tr("ml.menu.star1").to_owned()
-                    } else {
-                        trf("ml.menu.stars", &[("n", &n.to_string())])
-                    };
-                    stars.push(
-                        MenuItem::new(&format!("ml.rate:{n}"), &label)
-                            .mark(Mark::Radio, rating == n),
-                    );
-                }
+                let stars = super::libctl::rating_items("ml.rate:", rating);
                 vec![
                     MenuItem::new("ml.play", tr("ml.menu.play"))
                         .shortcut(tr("key.enter"))
@@ -1327,7 +1315,7 @@ impl FormWindow {
                         r.redraw = self.ml_redraw();
                     }
                 } else if let Some(n) = id.strip_prefix("ml.rate:").and_then(|n| n.parse().ok()) {
-                    r.redraw = self.ml_rate(&paths, n);
+                    r.redraw = self.rate_paths(&paths, n);
                 }
             }
         }
@@ -1335,20 +1323,6 @@ impl FormWindow {
     }
 
     /// Bewertung setzen (Bibliothek; in die Datei nach der Einstellung).
-    fn ml_rate(&mut self, paths: &[PathBuf], stars: u8) -> bool {
-        let Some(lib) = self.library.clone() else {
-            return false;
-        };
-        let write = self.settings.library_write_ratings;
-        for p in paths {
-            if let Err(e) = lib.set_rating(p, stars, write) {
-                eprintln!("{}: {e}", p.display());
-            }
-        }
-        self.forms.ml.invalidate();
-        self.ml_redraw()
-    }
-
     /// Aktionen des Bibliotheksfensters; `false`, wenn `a` keine davon ist.
     pub(super) fn ml_command(&mut self, a: &str, r: &mut Reaction) -> bool {
         let paths = || self.forms.ml.selected_paths();

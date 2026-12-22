@@ -264,31 +264,7 @@ pub struct InfoPane {
     pub ask: Option<Ask>,
 }
 
-/// Bild aus PNG- oder JPEG-Daten.
-pub fn decode_image(data: &[u8]) -> Option<Surface> {
-    if data.starts_with(b"\x89PNG") {
-        let img = jam_render::decode_png(data).ok()?;
-        return Surface::from_rgba(img.width, img.height, &img.data);
-    }
-    if data.starts_with(&[0xFF, 0xD8]) {
-        let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(data));
-        let px = dec.decode().ok()?;
-        let info = dec.info()?;
-        let (w, h) = (u32::from(info.width), u32::from(info.height));
-        let rgba: Vec<u8> = match info.pixel_format {
-            jpeg_decoder::PixelFormat::RGB24 => px
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .flat_map(|p| [p[0], p[1], p[2], 255])
-                .collect(),
-            jpeg_decoder::PixelFormat::L8 => px.iter().flat_map(|&v| [v, v, v, 255]).collect(),
-            _ => return None,
-        };
-        return Surface::from_rgba(w, h, &rgba);
-    }
-    None
-}
+pub use crate::covers::decode_image;
 
 /// Cover: eingebettet, sonst ein Bild im Ordner (`cover`, `folder`, `front`, `album`).
 fn load_cover(info: Option<&FileInfo>, path: &Path) -> Option<Surface> {
@@ -1240,24 +1216,19 @@ fn draw_icon(s: &mut Surface, t: Target, r: Rect, argb: u32) {
     }
 }
 
-/// Bild in `dst` einpassen (Seitenverhältnis bleibt, mittig; nächster Nachbar).
+/// Bild in `dst` einpassen (Seitenverhältnis bleibt, mittig; gefiltert, W3).
 pub(crate) fn blit_fit(s: &mut Surface, img: &Surface, dst: Rect) {
-    let (iw, ih) = (img.width() as i32, img.height() as i32);
-    if iw == 0 || ih == 0 || dst.w <= 0 || dst.h <= 0 {
+    let r = jam_render::fit_rect(img.width(), img.height(), dst);
+    if r.w <= 0 || r.h <= 0 {
         return;
     }
-    let scale = (dst.w as f32 / iw as f32).min(dst.h as f32 / ih as f32);
-    let (w, h) = (
-        ((iw as f32 * scale).round() as i32).max(1),
-        ((ih as f32 * scale).round() as i32).max(1),
-    );
-    let (x0, y0) = (dst.x + (dst.w - w) / 2, dst.y + (dst.h - h) / 2);
-    for y in 0..h {
-        for x in 0..w {
-            let sx = (x * iw / w).min(iw - 1);
-            let sy = (y * ih / h).min(ih - 1);
-            if let Some(p) = img.pixel(sx, sy) {
-                s.blend_pixel(x0 + x, y0 + y, p, &dst);
+    let Some(scaled) = jam_render::resample(img, r.w as u32, r.h as u32) else {
+        return;
+    };
+    for y in 0..r.h {
+        for x in 0..r.w {
+            if let Some(p) = scaled.pixel(x, y) {
+                s.blend_pixel(r.x + x, r.y + y, p, &dst);
             }
         }
     }

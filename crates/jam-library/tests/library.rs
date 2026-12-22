@@ -101,10 +101,8 @@ fn index_change_delete_rename() {
     // Statistik und Bewertung
     assert!(s.record_play(&eins));
     assert_eq!(s.set_rating(&eins, 4, false), Ok(true));
-    assert_eq!(
-        s.set_rating(Path::new("/nicht/da.wav"), 4, false),
-        Ok(false)
-    );
+    // W3: Dateien außerhalb werden aufgenommen; eine fehlende Datei ist ein Fehler
+    assert!(s.set_rating(Path::new("/nicht/da.wav"), 4, false).is_err());
     let zwei = music.join("a/zwei.wav");
     s.set_rating(&zwei, 2, false).unwrap();
     // Nichts geändert: nichts zu lesen
@@ -385,5 +383,34 @@ fn rating_from_tag_on_first_scan() {
     jam_tags::rating::write_rating(&flac, Some(Stamp::of(&flac).unwrap()), 4).unwrap();
     let s = open(&d.0.join("lib.json"), &[&music]);
     assert_eq!(s.rating(&flac), Some(4));
+    s.shutdown();
+}
+
+/// W3: Bewertung einer Datei außerhalb der Musikordner – als „nicht indexiert“ gespeichert,
+/// nicht in Abfragen, übersteht neues Einlesen und Neustart.
+#[test]
+fn rating_outside_folders_is_kept_unindexed() {
+    let d = TempDir::new("unindexed");
+    let music = d.0.join("musik");
+    wav(&music.join("a.wav"), 300, 1, "A", "X", "Y");
+    let other = d.0.join("anderswo/b.wav");
+    wav(&other, 300, 2, "B", "X", "Y");
+    let file = d.0.join("lib.json");
+    let s = open(&file, &[&music]);
+    assert_eq!(s.rating(&other), None);
+    assert_eq!(s.set_rating(&other, 5, false), Ok(true));
+    assert_eq!(s.rating(&other), Some(5));
+    s.read(|l| {
+        assert_eq!(l.len(), 1);
+        assert!(l.get(&other).unwrap().unindexed);
+        assert_eq!(l.query(&Filter::default(), &[]).len(), 1);
+    });
+    s.rescan();
+    assert!(s.wait_idle(Duration::from_secs(30)));
+    assert_eq!(s.rating(&other), Some(5));
+    s.shutdown();
+    drop(s);
+    let s = open(&file, &[&music]);
+    assert_eq!(s.rating(&other), Some(5));
     s.shutdown();
 }

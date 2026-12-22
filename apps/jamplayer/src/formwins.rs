@@ -281,7 +281,7 @@ impl Panes {
         self.desktop_clipboard = old.desktop_clipboard;
     }
 
-    fn forms_mut(&mut self) -> impl Iterator<Item = &mut SkinPane> {
+    pub(super) fn forms_mut(&mut self) -> impl Iterator<Item = &mut SkinPane> {
         self.infobox
             .iter_mut()
             .chain(self.qfi.iter_mut())
@@ -500,6 +500,10 @@ impl FormWindow {
             st.tray_on_top = f.tray_on_top;
         }
         st.qfi = f.hover.shown.and_then(|(k, _)| st.playlist.get(k).cloned());
+        // Cover der Schnellinfo (W3)
+        let qfi_path = st.qfi.as_ref().map(|t| t.path.clone());
+        st.qfi_cover = qfi_path.and_then(|p| self.cover_for(&p));
+        let f = &mut self.forms;
         // Liedtext aus dem Tag (nur mit Infobox im Skin; je Titel einmal gelesen)
         if f.infobox.is_some() {
             if let Some(t) = &st.track {
@@ -1115,7 +1119,8 @@ mod tests {
         assert!(win.infobox_open());
         let s = spec(&mut win, INFOBOX_KEY).expect("Infobox offen");
         assert_eq!(s.size, testskin::INFOBOX_SIZE);
-        assert_eq!(s.pos, Some((420, 370)), "mittig auf 1000×800");
+        // mittig (W3: Testskin-Infobox 160×100)
+        assert_eq!(s.pos, Some((420, 350)), "mittig auf 1000×800");
         assert!(texts(&mut win, INFOBOX_KEY).contains(&"Eins".to_owned()));
         let item = win
             .main_menu()
@@ -1364,7 +1369,10 @@ mod tests {
             .unwrap();
         assert!(s.standalone && !s.on_top);
         assert_eq!(s.size, testskin::TRAY_SIZE);
-        assert_eq!(s.pos, Some((900, 790 - TRAY_MARGIN - 30)));
+        assert_eq!(
+            s.pos,
+            Some((900, 790 - TRAY_MARGIN - testskin::TRAY_SIZE.1 as i32))
+        );
         assert!(!win.wants_screen_pointer());
         // Im Vordergrund und Anheften als Umschalter
         press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[2]);
@@ -1434,6 +1442,158 @@ mod tests {
             px(&mut win, testskin::TRAY_GAUGES[0]),
             testskin::GAUGE_FRAMES[0]
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Fläche einfarbig als PNG.
+    fn png(w: u32, h: u32, c: [u8; 4]) -> Vec<u8> {
+        // `c` wie [`testskin::px`] (BGRA)
+        let px: Vec<u8> = (0..w * h).flat_map(|_| [c[2], c[1], c[0], 255]).collect();
+        jam_render::encode_png(w, h, &px).unwrap()
+    }
+
+    fn count(s: &jam_render::Surface, c: [u8; 4]) -> usize {
+        s.data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| **p == c)
+            .count()
+    }
+
+    /// W3 (`skin-layout.md` v0.23 §7.20, §7.17): Bewertung in der Infobox – fünf graue Sterne
+    /// beim unbewerteten Titel, Vorschau beim Überfahren, Klick setzt den Wert (Bibliothek,
+    /// Titel außerhalb der Musikordner „nicht indexiert“), Playlist zeigt ihn, Klick auf den
+    /// Stern des Werts setzt 0; Klick auf ein Bewertungsbild der Playlist setzt dort. Cover
+    /// aus dem Ordnerbild eingepasst in Infobox und Hauptfenster; ohne Cover der Platzhalter.
+    #[test]
+    fn rating_and_cover_in_forms() {
+        use testskin::{INFOBOX_COVER, INFOBOX_RATING, MAIN_COVER, RATE_FRAMES};
+
+        let red = testskin::px(220, 0, 0);
+        let (mut win, dir) = window("w3", &testskin::acs5_forms());
+        let (lib, _) = jam_library::LibraryService::open(Some(dir.join("lib/library.json")));
+        let lib = Arc::new(lib);
+        win.set_library(lib.clone());
+        play(&mut win);
+        // angehalten: der kurze Testtitel bleibt der laufende
+        win.session().unwrap().pause();
+        win.update();
+        let path = win.state().track.as_ref().unwrap().path.clone();
+        win.run_menu_command("infobox");
+        let size = testskin::INFOBOX_SIZE;
+        let render = |w: &mut FormWindow| -> Surface {
+            w.update();
+            w.render_extra(INFOBOX_KEY, size).unwrap()
+        };
+        let (rx, ry, sw, _) = INFOBOX_RATING;
+        let star = |s: &Surface, k: i32| s.pixel(rx + k * sw + 5, ry + 5).unwrap();
+        let stars = |s: &Surface| (0..5).map(|k| star(s, k)).collect::<Vec<_>>();
+        // ohne Bewertung: fünf graue Sterne; ohne Cover der Platzhalter mit Rahmen
+        let s = render(&mut win);
+        assert_eq!(stars(&s), vec![RATE_FRAMES[2]; 5]);
+        let (cx, cy, cw, ch) = INFOBOX_COVER;
+        assert_eq!(
+            s.pixel(cx + cw / 2, cy + ch / 2),
+            Some(testskin::COVER_PLACEHOLDER)
+        );
+        assert_eq!(s.pixel(cx, cy), Some(testskin::COVER_FRAME));
+        assert_eq!(lib.rating(&path), None);
+        // Vorschau: Maus über Stern 3
+        let (mx, my) = (rx + 2 * sw + 5, ry + 5);
+        win.extra_pointer(INFOBOX_KEY, PointerEvent::Moved(mx, my));
+        let s = win.render_extra(INFOBOX_KEY, size).unwrap();
+        assert_eq!(
+            stars(&s),
+            [
+                RATE_FRAMES[3],
+                RATE_FRAMES[3],
+                RATE_FRAMES[3],
+                RATE_FRAMES[2],
+                RATE_FRAMES[2]
+            ]
+        );
+        // Klick: Wert 3, gespeichert (nicht indexiert); Playlist zeigt drei Sterne
+        win.extra_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Pressed(mx, my, PointerButton::Left),
+        );
+        win.extra_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Released(mx, my, PointerButton::Left),
+        );
+        assert_eq!(lib.rating(&path), Some(3));
+        assert!(lib.read(|l| l.get(&path).unwrap().unindexed));
+        assert_eq!(win.state().playlist[0].rating, Some(3));
+        win.extra_pointer(INFOBOX_KEY, PointerEvent::Moved(0, 0));
+        let s = render(&mut win);
+        assert_eq!(
+            stars(&s),
+            [
+                RATE_FRAMES[1],
+                RATE_FRAMES[1],
+                RATE_FRAMES[1],
+                RATE_FRAMES[2],
+                RATE_FRAMES[2]
+            ]
+        );
+        let main = win.render((120, 250)).unwrap();
+        assert_eq!(count(&main, testskin::PL_MARK_SET), 3 * 9 * 14);
+        // Klick auf den Stern des Werts: 0
+        win.extra_pointer(INFOBOX_KEY, PointerEvent::Moved(mx, my));
+        win.extra_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Pressed(mx, my, PointerButton::Left),
+        );
+        win.extra_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Released(mx, my, PointerButton::Left),
+        );
+        assert_eq!(lib.rating(&path), Some(0));
+        // Bewertungsbild der Playlist: fünfter Stern des ersten Eintrags
+        let main = win.render((120, 250)).unwrap();
+        assert_eq!(count(&main, testskin::PL_MARK_SET), 0);
+        let mark = testskin::px(3, 3, 3);
+        let (x0, y0) = (0..250)
+            .flat_map(|y| (0..120).map(move |x| (x, y)))
+            .find(|&(x, y)| main.pixel(x, y) == Some(mark))
+            .expect("Bewertungsbilder");
+        let (x, y) = (x0 + 4 * 9 + 4, y0 + 7);
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+        assert_eq!(lib.rating(&path), Some(5));
+        let main = win.render((120, 250)).unwrap();
+        assert_eq!(count(&main, testskin::PL_MARK_SET), 5 * 9 * 14);
+        // Kontextmenü der Playlist (Rechtsklick wählt Eintrag 1): Bewertung ▸ 2 Sterne
+        let y = y_of(&win, 0);
+        win.pointer(PointerEvent::Pressed(50, y, PointerButton::Right));
+        win.pointer(PointerEvent::Released(50, y, PointerButton::Right));
+        let rating = win
+            .playlist_menu()
+            .into_iter()
+            .find(|i| i.id == "rating")
+            .unwrap();
+        assert!(rating.enabled);
+        win.run_menu_command("rate:2");
+        assert_eq!(lib.rating(&path), Some(2));
+        // Cover: Ordnerbild 40×20 rot
+        std::fs::write(path.parent().unwrap().join("cover.png"), png(40, 20, red)).unwrap();
+        // neuer Speicher (der alte kennt „kein Cover“, solange die Datei gleich ist)
+        win.set_cover_dir(Some(dir.join("covers")));
+        let s = render(&mut win);
+        // 40×20 in 34×34 → 34×17, mittig (y 67…83); darüber Hintergrund, kein Platzhalter
+        assert_eq!(s.pixel(cx + cw / 2, cy + ch / 2), Some(red));
+        assert_eq!(s.pixel(cx + 1, cy + 9), Some(red));
+        assert_eq!(s.pixel(cx + cw / 2, cy + 4), Some(testskin::INFOBOX_BG));
+        assert_eq!(s.pixel(cx, cy), Some(testskin::COVER_FRAME));
+        // Hauptfenster: 9×20 → 9×5 rot
+        let main = win.render((120, 250)).unwrap();
+        let (mx, my, mw, mh) = MAIN_COVER;
+        assert_eq!(main.pixel(mx + mw / 2, my + mh / 2), Some(red));
+        assert_ne!(main.pixel(mx + mw / 2, my + 2), Some(red));
+        // Plattenspeicher mit dem Cover (für MPRIS)
+        let files = std::fs::read_dir(dir.join("covers")).unwrap().count();
+        assert_eq!(files, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

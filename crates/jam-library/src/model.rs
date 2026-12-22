@@ -140,6 +140,10 @@ pub struct Track {
     pub cover: Cover,
     #[serde(default)]
     pub stats: Stats,
+    /// „Nicht indexiert“ (W3): Datei außerhalb der Musikordner, nur wegen ihrer Bewertung
+    /// gespeichert; erscheint nicht in Abfragen und Gruppen und bleibt beim Einlesen erhalten.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unindexed: bool,
     /// Kleingeschriebene Schlüssel für Suche, Sortierung und Gruppen (nicht gespeichert).
     #[serde(skip)]
     pub(crate) keys: Keys,

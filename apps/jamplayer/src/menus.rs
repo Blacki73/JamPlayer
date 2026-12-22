@@ -118,6 +118,24 @@ impl FormWindow {
             .unwrap_or(0)
     }
 
+    /// Einträge, auf die das Kontextmenü wirkt: ausgewählte, sonst der fokussierte (Pfade).
+    fn playlist_menu_paths(&self) -> Vec<PathBuf> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let mut ks = ui.selected_items();
+        if ks.is_empty() {
+            ks.extend(ui.focused_item());
+        }
+        ks.into_iter().filter_map(|k| self.entry_path(k)).collect()
+    }
+
+    /// Bewertung des ersten Eintrags, auf den das Kontextmenü wirkt (Radiopunkt).
+    fn playlist_menu_rating(&self) -> u8 {
+        self.playlist_menu_paths()
+            .first()
+            .and_then(|p| self.library_rating(p))
+            .unwrap_or(0)
+    }
+
     /// Kontextmenü der Playlist.
     pub fn playlist_menu(&self) -> Vec<MenuItem> {
         let ui = self.list_form().key_playlist_ui().unwrap_or_default();
@@ -143,6 +161,13 @@ impl FormWindow {
             )
             .glyph(5)
             .enabled(focus.and_then(|k| self.entry_path(k)).is_some()),
+            // Bewertung (W3): ausgewählte Einträge, sonst der fokussierte
+            MenuItem::submenu(
+                "rating",
+                tr("ml.menu.rating"),
+                super::libctl::rating_items("rate:", self.playlist_menu_rating()),
+            )
+            .enabled(self.library.is_some() && (selected || focus.is_some())),
             MenuItem::separator(),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
@@ -387,6 +412,12 @@ impl FormWindow {
             }
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ if id.starts_with("ml.") => return self.ml_menu_command(id),
+            _ if id.starts_with("rate:") => {
+                if let Some(n) = id.strip_prefix("rate:").and_then(|n| n.parse::<u8>().ok()) {
+                    let paths = self.playlist_menu_paths();
+                    r.redraw |= self.rate_paths(&paths, n);
+                }
+            }
             "pl.detach" => return self.detach_playlist(false),
             "pl.dock" => return self.dock_playlist(),
             _ => {

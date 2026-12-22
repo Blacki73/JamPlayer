@@ -16,6 +16,14 @@
   Schnellsuche und Infotext; Doppelklick/Eingabe spielt, Ziehen in die Playlist fügt an der
   Ablagestelle ein, Kontextmenü mit Bewertung; Entfernen nur aus der Bibliothek (mit
   Nachfrage); Teiler verschiebbar; Lage und Zustand in der Sitzung.
+- **Bewertungen und Cover (W3):** Sterne des Skins (`Rating`) in Infobox, Schnellinfo und
+  Tray-Steuerung mit Vorschau beim Überfahren; Klick setzt die Bewertung, Klick auf den
+  aktuellen Wert löscht sie; Bewertungsbilder der Playlist zeigen und setzen sie;
+  „Bewertung ▸“ im Kontextmenü von Playlist und Bibliothek. Auch Titel außerhalb der
+  Musikordner lassen sich bewerten. Cover (aus dem Tag oder dem Ordnerbild) erscheinen im
+  `CoverArtDisplay` von Hauptfenster, Infobox, Schnellinfo und Tray-Steuerung, eingepasst und
+  gefiltert; Zwischenspeicher im Speicher und unter `~/.cache/jamplayer/covers`, der auch das
+  Cover für MPRIS liefert.
 
 ## 0.4.0 – Testversion (2026-12-22)
 
