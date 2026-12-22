@@ -36,22 +36,23 @@ impl Drop for Bus {
 
 impl Bus {
     fn start() -> Option<Bus> {
-        let mut child = Command::new("dbus-daemon")
+        let child = Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .ok()?;
+        // ab hier beendet und erntet `Drop` den Prozess auch bei frühem Abbruch (BUG-018)
+        let mut bus = Bus {
+            child,
+            addr: String::new(),
+        };
         let mut line = String::new();
-        BufReader::new(child.stdout.take()?)
+        BufReader::new(bus.child.stdout.take()?)
             .read_line(&mut line)
             .ok()?;
-        let addr = line.trim().to_owned();
-        if addr.is_empty() {
-            let _ = child.kill();
-            return None;
-        }
-        Some(Bus { child, addr })
+        bus.addr = line.trim().to_owned();
+        (!bus.addr.is_empty()).then_some(bus)
     }
 
     fn connect(&self) -> Connection {

@@ -218,6 +218,10 @@ Reihenfolge: V1 sofort (keine Spec nötig), parallel Spec-Arbeit für V2 und V3;
 V4 → V5 → V6 → V7. Branch des Meilensteins: `testversion-0.4` (ab `main`), Schritte als
 `t04-vN`.
 
+**Stand (2026-12-22):** V1–V6 erledigt und in `testversion-0.4` zusammengeführt; V7 (Version
+0.4.0, CHANGELOG, Checkliste, Smoke-Test, Pakete) auf `t04-v7` fertig. Wartet auf die
+Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |
@@ -229,6 +233,7 @@ V4 → V5 → V6 → V7. Branch des Meilensteins: `testversion-0.4` (ab `main`),
 | R5 | Proprietäre und seltene Codecs (WMA Pro, TAK, OFR, MO3) haben keine offene Spezifikation | Priorisierung nach Verbreitung; Cleanroom-Specs nur aus öffentlichen Quellen |
 | R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
 | R8 | Paketabhängigkeiten auf C-Bibliotheken unterscheiden sich je nach Distribution (z. B. `libasound2` auf Debian 12 und Ubuntu 22.04, `libasound2t64` auf Ubuntu 24.04) | Sobald die erste C-Bibliothek dazukommt: alternative Abhängigkeiten (`libasound2 \| libasound2t64`) in `build-deb.sh` eintragen und das AppImage auf Debian 12, Ubuntu 22.04/24.04 und Mint testen |
+| R9 | Fensterschicht hängt an einer Vorabversion (`winit` =0.31.0-beta.5, V6/Rückfrage 217): API kann sich bis 0.31.0 ändern, Fehler der Beta | Version genau gepinnt; nach Erscheinen von winit 0.31.0 umstellen (eigener Schritt, GUI- und Wayland-Tests als Abnahme); Drag & Drop und Menüs bei jeder Freigabe von Hand prüfen |
 | R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
 
 ## 6. Entscheidungen

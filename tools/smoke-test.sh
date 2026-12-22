@@ -8,6 +8,9 @@
 # Spektrum beim Testton, Beenden ohne Fehler) und, wenn weston vorhanden ist, unter Wayland
 # `wayland_smoke_equalizer_spectrum` (apps/jamplayer/tests/wayland.rs; ohne Eingabegerät:
 # Equalizer-Fenster aus der Sitzung, Spektrum per Bildschirmfoto, Beenden über MPRIS).
+# V7 (0.4.0): dazu `smoke_settings_fileinfo_infobox` (Infobox, Dateiinfo öffnen/schließen,
+# Einstellungen mit Sprachwechsel, Beenden ohne Fehler) und unter weston
+# `wayland_menu_is_popup_at_anchor` (Menü-Popup über den Testzugang JAMPLAYER_TEST_MENU).
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -22,7 +25,7 @@ if ! command -v xvfb-run > /dev/null 2>&1; then
     exit 1
 fi
 
-tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum"
+tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox"
 if [ -n "${SMOKE_SKINS:-}" ]; then
     tests="$tests skins_run_scripts_without_errors"
 fi
@@ -33,7 +36,7 @@ JAM_SMOKE_SKINS="${SMOKE_SKINS:-}" xvfb-run -a -s "-screen 0 1280x1024x24" \
 
 # Wayland (weston headless), soweit vorhanden
 if command -v weston > /dev/null 2>&1; then
-    CARGO="$CARGO" "$(dirname "$0")/wayland-test.sh" wayland_smoke
+    CARGO="$CARGO" "$(dirname "$0")/wayland-test.sh" wayland_smoke wayland_menu_is_popup
 else
     echo "smoke: weston nicht gefunden – Wayland übersprungen"
 fi

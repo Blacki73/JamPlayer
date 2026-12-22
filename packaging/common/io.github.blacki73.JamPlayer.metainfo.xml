@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.4.0" date="2026-12-22">
+      <description><p>Testversion: Infobereich und globale Tastenkürzel, Dateiinfo mit Tag-Bearbeitung, Infobox, Schnellinfo und Tray-Steuerung des Skins, Schnellsuche, Wellenform und Visualisierung, Einstellungen, Deutsch und Englisch, Menüs als Popups unter Wayland.</p></description>
+    </release>
     <release version="0.3.0" date="2026-12-22">
       <description><p>Testversion: Desktop-Einbindung (MPRIS, eine Instanz), Playlist-Bedienung, Kontext- und Hauptmenü, Tastenkürzel, Spektrum, Equalizer-Fenster, Fenstergröße, Ablösen und Einrasten.</p></description>
     </release>

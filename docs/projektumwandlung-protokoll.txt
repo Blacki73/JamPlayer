@@ -4200,3 +4200,35 @@ Systempakete: keine neuen. Abhängigkeiten: winit 0.31.0-beta.5 (PLAN §3 ergän
 Rückfragen: 217.
 
 2026-12-22 Spec-Team: V6 zusammengeführt (1305221), Antwort 217 (winit 0.31-beta, MSRV 1.88); make ci grün (675 Tests).
+
+2026-12-22 Implementierungs-Team: V7 „Freigabe 0.4.0 vorbereiten“ (Branch t04-v7 ab 1a17ecb)
+Grundlage: PLAN §4 (Testversion 0.4) V7, Auftrag des Koordinators, Antworten 216/217.
+- Version 0.4.0: Cargo-Workspace (alle Crates, `--version`, „Über“), Hilfe „Testversion 0.4“
+  (de/en), AppStream-Eintrag <release version="0.4.0" date="2026-12-22">.
+- Übersetzung (Antwort 216, Rückfrage 218): main.rs – Meldungen zu Optionen (cli.*: unbekannte
+  Option mit Vorschlag, Wert fehlt/falsch, unbekannter Wert/Modus/Effekt/Kodierung, Zahl der
+  EQ-Werte) und Zeilenmodus/Rendern (line.*); Hilfsfunktionen opt_err, value_err, on_off,
+  repeat_text. --list-* und JAMPLAYER_DEBUG-Hinweise bleiben deutsch.
+- CHANGELOG 0.4.0 als Release (kurz): Neu V1–V7, Behoben BUG-016/017, Bekannte Grenzen
+  (Liedtext nicht blätterbar, Cover/Bewertung fehlen, Wayland verstecken = minimieren,
+  Einrasten nur X11, winit-Beta, weston ohne Umklappen am Rand).
+- PLAN: Stand des Meilensteins 0.4.0; Risiko R9 (winit-Beta, Wechsel auf 0.31.0).
+- README: Status 0.4.0, „Checkliste 0.4.0“ (Infobereich, globale Kürzel, Dateiinfo mit
+  Speichern, Infobox/Schnellinfo/Tray-Steuerung, Schnellsuche, Visualisierung per Klick,
+  Einstellungen mit Sprache und Kürzeln, Wayland-Menüs, Drag & Drop von Hand), Paketnamen,
+  Smoke-Beschreibung, Einschränkungen.
+- Smoke-Test: gui.rs smoke_settings_fileinfo_infobox (Xvfb: Infobox aus der Sitzung, F4/Escape,
+  Strg+P → Sprache Englisch → settings.json, Dateiinfo heißt danach „File info“, Beenden mit
+  Exit-Code 0 ohne Skriptfehler, Infobox gespeichert); tools/smoke-test.sh ruft ihn auf und
+  unter weston zusätzlich wayland_menu_is_popup_at_anchor (Menü-Popup über den Testzugang).
+- BUG-018 (Hinweis Koordinator: PID-Limit 2048 voller Zombies): Testhilfen ernten Kindprozesse
+  auch in Fehlerpfaden (desktop.rs second_call kill+wait; tray_portal Bus::start legt
+  dbus-daemon sofort in Bus mit Drop kill+wait). Übrige spawn()-Stellen geprüft, ernten bereits.
+  make ci/dist nacheinander mit CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2.
+Angepasste Tests: keine (nur neue bzw. erweiterte).
+Tests (neu/erweitert): i18n every_key_in_both_languages (cli.*/line.* vorhanden und übersetzt);
+  main.rs option_errors_in_english; gui.rs smoke_settings_fileinfo_infobox. make smoke grün;
+  make ci grün (677 Tests), make dist grün.
+Pakete: dist/jamplayer_0.4.0-1_amd64.deb, dist/JamPlayer-0.4.0-x86_64.AppImage.
+Nicht nach main zusammengeführt, kein Tag (macht der Koordinator nach Freigabe).
+Rückfragen: 218.
