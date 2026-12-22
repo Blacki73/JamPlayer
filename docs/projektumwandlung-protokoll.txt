@@ -4058,3 +4058,5 @@ Tests (+12; make ci 640): formwins copy_info_line, positions_stay_on_screen,
   Fenstern).
 Systempakete: keine neuen. Abhängigkeiten: keine neuen.
 Rückfragen: 203–208.
+
+2026-12-22 Spec-Team: V3 zusammengeführt (e3c8275), Antworten 203–208; make ci grün (640 Tests).

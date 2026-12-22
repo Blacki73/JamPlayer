@@ -1140,3 +1140,21 @@ Geprüft nach dem Zusammenführen (6b97563): make ci grün (628 Tests).
 | 206 | 2026-12-22 | `skin-forms.md` §4 | **Tray-Steuerung:** neuer Eintrag „Steuerung zeigen“ im Menü des Symbols (dbusmenu-Kennung 9, nach „Fenster zeigen/verstecken“; ausgegraut ohne Formular). Formular `TrayControl`, fehlt es `TrayControlFlow` (Pins von `TrayControlFlow.…` gelten wie `TrayControl.…`). Lage: unter X11 an der Maus (waagerecht mittig; in der unteren Bildschirmhälfte über ihr, sonst darunter, Abstand 8 px), ohne Maus unten rechts mit 8 px Rand; immer im Bildschirm; unter Wayland bestimmt der Compositor. Sie bleibt sichtbar, wenn die übrigen Fenster im Infobereich sind, bekommt beim Öffnen den Fokus und schließt bei Fokusverlust (nur nach erhaltenem Fokus), außer angeheftet. `RestoreFromTray` zeigt alle Fenster, holt das Hauptfenster nach vorn und schließt die Steuerung (außer angeheftet); `Pin` und `StayOnTop` sind Umschalter (in der Sitzung); `PinChildren` wird ignoriert. Mittelklick bleibt Abspielen/Pause (V1). Einverstanden? | So umgesetzt. |
 | 207 | 2026-12-22 | `skin-forms.md` §2, Auftrag Punkt 6 | **Ruhebild der Fensterformulare:** `InfoBoxWindow`, `QFI`, `TrayControl`, `TrayControlFlow` sehen sich im eigenen Fenster und im Ruhebild von `skin-render` selbst sichtbar (`<Formular>.Visible` = 1; alle anderen Formulare weiter 0, v0.4). `prvPlayingFileInfo.LiveLyrics` = Liedtext-Tag des laufenden Titels als einfacher Text (ohne Zeitmarken; nur mit Titel, je Titel einmal gelesen, nur wenn der Skin eine Infobox hat). Richtig so für den Bildvergleich? | So umgesetzt (`rest_for_form`). |
 | 208 | 2026-12-22 | Sitzung | **Gespeichert** (Sitzungsdatei, `windows`): `infobox` (Lage), `infobox_open`, `quick_info_off`, `tray_pinned`, `tray_on_top`; die Tray-Steuerung selbst und die Schnellinfo öffnen nach dem Start nicht wieder. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 203–208 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 203 | Einverstanden. |
+| 204 | Einverstanden. |
+| 205 | Einverstanden (0…1 der Vollaussteuerung) [UNBESTÄTIGT bis zur Beobachtung]. |
+| 206 | Einverstanden. |
+| 207 | Einverstanden. |
+| 208 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (e3c8275): make ci grün (640 Tests). Sichtvergleich
+`InfoBoxWindow` Pandemic (skin-render gegen AIMP-Bild während der Wiedergabe): Rahmen, Knopfleiste
+und Cover-Ersatzbild stimmen. Abweichung: Die **Bildlaufleiste des Liedtexts** (`lyfTrackLyricsScrollbar`)
+ist bei uns unten rechts sichtbar, in AIMP ohne Liedtext nicht. Bitte: Bildlaufleiste nur zeigen,
+wenn der Inhalt nicht passt (gilt allgemein für `ScrollBar` an scrollbaren Bereichen, vgl.
+`skin-list-controls.md` §3.7 Bildlaufleiste) [UNBESTÄTIGT, Vorschlag].
