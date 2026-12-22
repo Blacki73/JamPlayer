@@ -21,9 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jam_render::window::{Anchor, AnchorSide, ExtraSpec, PointerEvent, PopupEnv, Reaction};
+use jam_render::window::{Anchor, AnchorSide, ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
-use jam_skin_engine::{ActionHandler, Form, PlaybackState, TrackData};
+use jam_skin_engine::{ActionHandler, Form, ListKey, PlaybackState, TrackData};
 use jam_skin_format::Skin;
 
 use super::{form_pointer, winlayout, FormWindow};
@@ -645,6 +645,39 @@ impl FormWindow {
         r
     }
 
+    /// Nimmt das Formular `key` Tasten an? Ja, solange ein Textbereich (`LayoutScrollView`)
+    /// darin den Fokus hat (W4: nach Klick hinein).
+    pub(super) fn forms_wants_keys(&self, key: u64) -> bool {
+        key == INFOBOX_KEY
+            && self
+                .forms
+                .infobox
+                .as_ref()
+                .is_some_and(|p| p.form.has_scroll_focus())
+    }
+
+    /// Taste im Formular `key` (W4): ↑/↓, Bild ↑/↓, Pos1/Ende blättern den Textbereich mit
+    /// Fokus. `None`, wenn die Taste dort nicht wirkt.
+    pub(super) fn forms_key(&mut self, key: u64, k: Option<Key>) -> Option<Reaction> {
+        let lk = match k? {
+            Key::Up => ListKey::Up,
+            Key::Down => ListKey::Down,
+            Key::PageUp => ListKey::PageUp,
+            Key::PageDown => ListKey::PageDown,
+            Key::Home => ListKey::Home,
+            Key::End => ListKey::End,
+            _ => return None,
+        };
+        let p = self.pane_mut(key)?;
+        if !p.form.has_scroll_focus() {
+            return None;
+        }
+        if p.form.key_down(lk).redraw {
+            p.generation += 1;
+        }
+        Some(Reaction::default())
+    }
+
     /// Fensterverwaltung schließt ein weiteres Formular.
     pub(super) fn forms_closed(&mut self, key: u64) -> Reaction {
         let redraw = match key {
@@ -670,6 +703,12 @@ impl FormWindow {
 
     /// Fokus eines weiteren Formulars: die Tray-Steuerung schließt bei Verlust, außer angeheftet.
     pub(super) fn forms_focus(&mut self, key: u64, focused: bool) -> Reaction {
+        // Fokusverlust: der Liedtext nimmt keine Tasten mehr (W4)
+        if !focused {
+            if let Some(p) = self.pane_mut(key) {
+                p.form.clear_scroll_focus();
+            }
+        }
         if key != TRAY_KEY {
             return Reaction::default();
         }
@@ -1211,6 +1250,93 @@ mod tests {
         let (bar, area_w) = bar_of(&mut win);
         assert_eq!(bar, Some(jam_render::Rect::new(x, y, w, h)));
         assert_eq!(area_w, 150 - w);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// W4: Der Liedtext der Infobox blättert mit dem Rad (drei Zeilen je Raste) und nach einem
+    /// Klick hinein mit den Tasten; der Schieber der Leiste folgt. Fokusverlust beendet die
+    /// Tastenannahme.
+    #[test]
+    fn infobox_lyrics_scroll() {
+        let (mut win, dir) = window("lyrscroll", &testskin::acs5_forms());
+        play(&mut win);
+        win.run_menu_command("infobox");
+        let path = win.state().track.as_ref().unwrap().path.clone();
+        let info = jam_tags::fileinfo::read(&path).unwrap();
+        let fields = jam_tags::fileinfo::TagFields {
+            lyrics: (1..=12).map(|k| format!("Zeile {k}\n")).collect(),
+            ..info.tags.clone()
+        };
+        jam_tags::fileinfo::write_tags(&path, info.stamp, &fields).unwrap();
+        win.forms.lyrics = None;
+        win.update();
+        let size = spec(&mut win, INFOBOX_KEY).unwrap().size;
+        let thumb = testskin::px(0, 0, 220);
+        // (Bildlauf, Zeilenhöhe, größter Bildlauf, Oberkante des Schiebers)
+        let state = |w: &mut FormWindow| {
+            let s = w.render_extra(INFOBOX_KEY, size).unwrap();
+            let f = w.pane_form(INFOBOX_KEY).unwrap();
+            let a = f
+                .nodes()
+                .iter()
+                .position(|n| n.name.as_deref() == Some("IBLyricsArea"))
+                .unwrap();
+            let (bx, by, _, bh) = testskin::INFOBOX_LYRICS_BAR;
+            let top = (by..by + bh).find(|&y| s.pixel(bx + 5, y) == Some(thumb));
+            (
+                f.scroll_view_offset(a),
+                f.scroll_view_line(a),
+                f.scroll_view_max(a),
+                top,
+            )
+        };
+        let (off, lh, max, top) = state(&mut win);
+        assert_eq!(off, 0);
+        let first_line = |w: &mut FormWindow| {
+            texts(w, INFOBOX_KEY)
+                .into_iter()
+                .find(|t| t.starts_with("Zeile"))
+        };
+        assert_eq!(
+            first_line(&mut win).as_deref(),
+            Some("Zeile 1"),
+            "je Zeile ein Text"
+        );
+        assert_eq!(max, 12 * lh - 14);
+        let (bx, by, _, bh) = testskin::INFOBOX_LYRICS_BAR;
+        assert_eq!(top, Some(by));
+        // Rad über dem Text: drei Zeilen
+        let (x, y) = (40, by + 7);
+        win.extra_pointer(INFOBOX_KEY, PointerEvent::Wheel(x, y, -1.0));
+        let (off, _, _, top) = state(&mut win);
+        assert_eq!(off, 3 * lh);
+        assert_eq!(first_line(&mut win).as_deref(), Some("Zeile 4"));
+        let free = bh - 8;
+        assert_eq!(top, Some(by + free * off / max));
+        // über der Leiste ebenso, bis zum Ende
+        win.extra_pointer(INFOBOX_KEY, PointerEvent::Wheel(bx + 5, y, -20.0));
+        let (off, _, _, top) = state(&mut win);
+        assert_eq!(off, max);
+        assert_eq!(top, Some(by + free));
+        // Tasten erst nach Klick hinein
+        assert!(!win.extra_wants_keys(INFOBOX_KEY));
+        win.extra_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Pressed(x, y, PointerButton::Left),
+        );
+        win.extra_pointer(
+            INFOBOX_KEY,
+            PointerEvent::Released(x, y, PointerButton::Left),
+        );
+        assert!(win.extra_wants_keys(INFOBOX_KEY));
+        win.extra_key(INFOBOX_KEY, Some(Key::Home), None);
+        assert_eq!(state(&mut win).0, 0);
+        win.extra_key(INFOBOX_KEY, Some(Key::Down), None);
+        assert_eq!(state(&mut win).0, lh);
+        win.extra_key(INFOBOX_KEY, Some(Key::End), None);
+        assert_eq!(state(&mut win).0, max);
+        win.extra_focus(INFOBOX_KEY, false);
+        assert!(!win.extra_wants_keys(INFOBOX_KEY));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

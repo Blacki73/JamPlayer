@@ -71,8 +71,9 @@ enum Press {
         deferred: bool,
         y0: i32,
     },
-    /// Schieber einer Bildlaufleiste der Playlist wird gezogen (U2)
-    ScrollBar(HitTarget),
+    /// Schieber einer Bildlaufleiste wird gezogen (Playlist U2, Ansicht W4); Griffpunkt im
+    /// Schieber
+    ScrollBar(HitTarget, i32),
     /// Druck auf einen Stern eines `Rating` (W3): beim Loslassen darüber setzen
     Rating(HitTarget),
     /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
@@ -93,6 +94,8 @@ pub(super) struct InputState {
     modifiers: Modifiers,
     /// `Rating` mit Vorschau unter der Maus (W3).
     rating_hover: Option<HitTarget>,
+    /// `LayoutScrollView` mit Tastaturfokus (W4: nach Klick hinein oder auf seine Leiste).
+    scroll_focus: Option<HitTarget>,
 }
 
 fn is_slider_class(n: &Node) -> bool {
@@ -309,9 +312,9 @@ impl Form {
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
             Press::Button(_) | Press::Ignored | Press::Playlist { .. } => {}
-            Press::ScrollBar(t) => {
+            Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
-                    r.redraw = f.scrollbar_drag(t.node, y);
+                    r.redraw = f.scrollbar_drag(t.node, y, grab);
                 }
             }
             Press::Slider(t, _) => {
@@ -464,6 +467,8 @@ impl Form {
         if !on_cancel {
             r.redraw |= self.set_search_focus(on_search);
         }
+        // Tastaturfokus eines `LayoutScrollView` (W4): Klick hinein oder auf seine Leiste
+        self.input.scroll_focus = self.scroll_view_target(hit.as_ref(), x, y);
         let Some(t) = hit else {
             // freie Fläche (nur Layout-Objekte): Fenster verschieben (§1)
             self.input.press = Press::Window(x, y);
@@ -518,10 +523,10 @@ impl Form {
                             y0: y,
                         };
                     }
-                } else if let Some((changed, drag)) = f.scrollbar_press(t.node, y) {
+                } else if let Some((changed, grab)) = f.scrollbar_press(t.node, y) {
                     r.redraw = changed;
-                    if drag {
-                        press = Press::ScrollBar(t.clone());
+                    if let Some(grab) = grab {
+                        press = Press::ScrollBar(t.clone(), grab);
                     }
                 }
             }
@@ -535,9 +540,19 @@ impl Form {
         self.input.modifiers = m;
     }
 
-    /// Taste: geht an die erste sichtbare Playlist (§3.7, U2).
+    /// Taste: geht an den `LayoutScrollView` mit Fokus (W4), sonst an die erste sichtbare
+    /// Playlist (§3.7, U2).
     pub fn key_down(&mut self, key: ListKey) -> PointerResponse {
         let mut r = PointerResponse::default();
+        if let Some(t) = self.input.scroll_focus.clone() {
+            if let Some(f) = self.target_form_mut(&t.forms) {
+                if f.nodes.get(t.node).is_some_and(|n| n.visible) && f.is_scroll_view(t.node) {
+                    r.redraw = f.scroll_view_key(t.node, key);
+                    return r;
+                }
+            }
+            self.input.scroll_focus = None;
+        }
         let m = self.input.modifiers;
         let Some((forms, node)) = self.key_playlist() else {
             return r;
@@ -636,9 +651,9 @@ impl Form {
                 }
                 r.redraw |= self.update_hover(self.hit_test(x, y));
             }
-            Press::ScrollBar(t) => {
+            Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
-                    r.redraw = f.scrollbar_drag(t.node, y);
+                    r.redraw = f.scrollbar_drag(t.node, y, grab);
                 }
             }
             Press::Rating(t) => {
@@ -714,7 +729,15 @@ impl Form {
     /// `PositionSmallChange` (§2.3).
     pub fn wheel(&mut self, x: i32, y: i32, notches: f64) -> PointerResponse {
         let mut r = PointerResponse::default();
-        let Some(t) = self.hit_test(x, y) else {
+        let hit = self.hit_test(x, y);
+        let view = self.scroll_view_target(hit.as_ref(), x, y);
+        let Some(t) = hit else {
+            // freie Fläche einer Ansicht (W4)
+            if let Some(v) = view {
+                if let Some(f) = self.target_form_mut(&v.forms) {
+                    r.redraw = f.scroll_view_wheel(v.node, notches);
+                }
+            }
             return r;
         };
         let Some(f) = self.target_form_mut(&t.forms) else {
@@ -732,6 +755,10 @@ impl Form {
             return r;
         }
         if !n.available || !is_slider_class(n) {
+            // `LayoutScrollView` und seine Leiste: drei Zeilen je Raste (W4)
+            if let Some(v) = f.scroll_view_of(t.node) {
+                r.redraw = f.scroll_view_wheel(v, notches);
+            }
             return r;
         }
         let Some((source, pin)) = f.slider_binding(t.node) else {
@@ -742,6 +769,45 @@ impl Form {
         r.acted = f.send_slider(&source, &pin, v);
         r.redraw = true;
         r
+    }
+
+    /// `LayoutScrollView` zum Treffer `hit` (Element darin oder seine Leiste), ohne Treffer die
+    /// Ansicht unter (`x`, `y`) im obersten oder einem eingebetteten Formular (W4).
+    fn scroll_view_target(&self, hit: Option<&HitTarget>, x: i32, y: i32) -> Option<HitTarget> {
+        if let Some(t) = hit {
+            let f = self.target_form(&t.forms)?;
+            return f.scroll_view_of(t.node).map(|v| HitTarget {
+                forms: t.forms.clone(),
+                node: v,
+            });
+        }
+        fn find(f: &Form, x: i32, y: i32, path: &mut Vec<usize>) -> Option<HitTarget> {
+            for d in &f.docked {
+                if !f.nodes[d.node].visible || !f.nodes[d.node].rect.contains(x, y) {
+                    continue;
+                }
+                path.push(d.node);
+                if let Some(t) = find(&d.form, x, y, path) {
+                    return Some(t);
+                }
+                path.pop();
+            }
+            f.scroll_view_at(x, y).map(|v| HitTarget {
+                forms: path.clone(),
+                node: v,
+            })
+        }
+        find(self, x, y, &mut Vec::new())
+    }
+
+    /// Hat ein `LayoutScrollView` den Tastaturfokus (W4)?
+    pub fn has_scroll_focus(&self) -> bool {
+        self.input.scroll_focus.is_some()
+    }
+
+    /// Tastaturfokus des `LayoutScrollView` aufgeben (Fenster verliert den Fokus).
+    pub fn clear_scroll_focus(&mut self) {
+        self.input.scroll_focus = None;
     }
 
     /// Bindung `Action` → (Quelle, Pin) eines Schiebereglers.

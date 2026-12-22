@@ -24,6 +24,17 @@
   `CoverArtDisplay` von Hauptfenster, Infobox, Schnellinfo und Tray-Steuerung, eingepasst und
   gefiltert; Zwischenspeicher im Speicher und unter `~/.cache/jamplayer/covers`, der auch das
   Cover für MPRIS liefert.
+- **Bildlauf in Textbereichen (W4):** Bildlaufbereiche des Skins (`LayoutScrollView`, z. B.
+  der Liedtext der Infobox) zeigen mehrzeiligen Text Zeile für Zeile und blättern mit dem
+  Mausrad (3 Zeilen), mit Pfeilen, Bahn und Schieber ihrer Leiste und nach einem Klick hinein
+  mit ↑/↓, Bild ↑/↓, Pos1 und Ende. Die Karte „Liedtext“ der Dateiinfo hat eine Leiste und
+  blättert mit dem Rad. In der Musikbibliothek setzt ein Klick auf einen Stern in den Spalten
+  „Rating“/„User Rating“ die Bewertung.
+
+### Behoben
+
+- Liedtext der Infobox erschien als eine einzige Zeile; das Mausrad im Liedtext der Dateiinfo
+  sprang sofort zurück (BUG-019).
 
 ## 0.4.0 – Testversion (2026-12-22)
 

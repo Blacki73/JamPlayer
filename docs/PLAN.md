@@ -252,7 +252,10 @@ Nachfrage, Teiler) auf `t05-w2` fertig, Rückfragen 222–224; Bildvergleich des
 0,087 %. W3 (Bewertungen und Cover: `Rating` mit Wert und Bedienung, Bewertungsbilder der
 Playlist, „Bewertung ▸“, nicht indexierte Einträge; `CoverArtDisplay` mit Cover, gefiltertes
 Einpassen, Zwischenspeicher im Speicher und auf der Platte, MPRIS `artUrl`) auf `t05-w3`
-fertig, Rückfragen 225–227.
+fertig, Rückfragen 225–227. W4 (Bildlauf: `LayoutScrollView` mit Lage/Seitengröße, Rad,
+Pfeilen, Bahn, Ziehen und Tasten; Liedtext der Infobox zeilenweise und scrollbar, Dateiinfo
+„Liedtext“ mit Leiste; Bewerten per Klick in der Bibliothekstabelle) auf `t05-w4` fertig,
+Rückfragen 228–231 (LRC/SYLT offen).
 
 ## 5. Risiken
 

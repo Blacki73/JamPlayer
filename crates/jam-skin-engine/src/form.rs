@@ -26,6 +26,7 @@ mod menu_skin;
 mod runtime;
 mod script_config;
 mod script_host;
+mod scroll;
 mod search;
 mod tabs;
 mod visual;
@@ -314,6 +315,8 @@ pub struct Form {
     playlist_ui: HashMap<usize, PlaylistUi>,
     /// Vom Benutzer verschobene Teiler (`LayoutSplitView`, W2): Größe des Nicht-Client-Kinds.
     split_sizes: HashMap<usize, i32>,
+    /// Bildlauf der `LayoutScrollView` (W4): Knoten → Versatz und Inhaltskennung.
+    scroll_views: HashMap<usize, scroll::ScrollViewState>,
     /// Fenster hat den Tastaturfokus (Listen: `…Inactive`-Farben ohne Fokus; U2).
     list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
@@ -478,6 +481,7 @@ impl Form {
             running_ms: None,
             playlist_ui: HashMap::new(),
             split_sizes: HashMap::new(),
+            scroll_views: HashMap::new(),
             list_active: true,
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
@@ -2062,6 +2066,11 @@ impl Form {
             self.layout_node(c, rc);
         }
         self.layout_controls(i);
+        // `LayoutScrollView` (W4): Texte auf ihre Zeilen strecken, Inhalt um den Bildlauf
+        // nach oben schieben
+        if self.is_scroll_view(i) {
+            self.apply_scroll_view(i);
+        }
     }
 
     /// Client-Kinder im Restrechteck `r` (§2.2 v0.12): Jedes bekommt in `LayoutDirection`
@@ -2213,10 +2222,11 @@ impl Form {
         self.render_controls(0, surface, &clip);
     }
 
-    /// Beschnitt für die Kinder von `i` (`ClipChildren`).
+    /// Beschnitt für die Kinder von `i` (`ClipChildren`; ein `LayoutScrollView` beschneidet
+    /// seinen Inhalt immer, W4).
     fn child_clip(&self, i: usize, clip: &Rect) -> Rect {
         let n = &self.nodes[i];
-        if n.clip_children {
+        if n.clip_children || self.is_scroll_view(i) {
             clip.intersect(&n.rect)
         } else {
             *clip
@@ -2429,7 +2439,12 @@ impl Form {
             self.render_list(i, s, clip);
         }
         // Text (`skin-text.md` §6): Schatten unter dem Text
-        if let Some((_, t)) = self.text_layout(i).filter(|_| self.text_enabled) {
+        let layouts = if self.text_enabled {
+            self.text_layouts(i)
+        } else {
+            Vec::new()
+        };
+        for (_, t) in layouts {
             if let Some((m, c)) = &t.shadow {
                 text::draw_mask(s, m, *c, clip);
             }
@@ -2964,6 +2979,28 @@ impl Form {
 
     /// Wie [`Form::text_layout`] mit vorgegebenem Text.
     pub(super) fn text_layout_with(&self, i: usize, txt: String) -> Option<(String, TextLayout)> {
+        self.text_layout_at(i, txt, None)
+    }
+
+    /// Gesetzte Texte von Objekt `i` in Zeichenreihenfolge: mehrzeiliger Text in einem
+    /// `LayoutScrollView` je Zeile (W4), sonst wie [`Form::text_layout`].
+    pub fn text_layouts(&self, i: usize) -> Vec<(String, TextLayout)> {
+        let Some(txt) = self.text_of(i) else {
+            return Vec::new();
+        };
+        if let Some(lines) = self.scroll_text_layouts(i, &txt) {
+            return lines;
+        }
+        self.text_layout_with(i, txt).into_iter().collect()
+    }
+
+    /// Wie [`Form::text_layout_with`]; `line` ersetzt das Textrechteck (eine Zeile, W4).
+    pub(super) fn text_layout_at(
+        &self,
+        i: usize,
+        txt: String,
+        line: Option<Rect>,
+    ) -> Option<(String, TextLayout)> {
         let n = &self.nodes[i];
         let mut f = self.text_font_of(i);
         let button = n.class.eq_ignore_ascii_case("Button");
@@ -3006,7 +3043,7 @@ impl Form {
         if search {
             style.embedded_fonts = false;
         }
-        let rect = self.text_rect(i);
+        let rect = line.unwrap_or_else(|| self.text_rect(i));
         // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
         // Textrechteck beschnitten
         let txt = if hint_shown {
@@ -3159,7 +3196,7 @@ impl Form {
         if !n.visible || clip.is_empty() {
             return;
         }
-        if let Some((text, mut layout)) = self.text_layout(i) {
+        for (text, mut layout) in self.text_layouts(i) {
             layout.clip_to(clip);
             out.push(TextItem {
                 node: i,
@@ -3190,11 +3227,7 @@ impl Form {
                 });
             }
         }
-        let child_clip = if n.clip_children {
-            clip.intersect(&n.rect)
-        } else {
-            *clip
-        };
+        let child_clip = self.child_clip(i, clip);
         for list in [&n.items, &n.controls] {
             let mut order: Vec<usize> = list.clone();
             order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
@@ -3311,61 +3344,6 @@ impl Form {
             .is_some_and(|v| v.is_true())
     }
 
-    /// Ist `i` ein `LayoutScrollView`?
-    fn is_scroll_view(&self, i: usize) -> bool {
-        self.nodes[i].class.eq_ignore_ascii_case("LayoutScrollView")
-    }
-
-    /// Inhaltshöhe eines `LayoutScrollView` (V5, Antwort 212): größte Unterkante der
-    /// sichtbaren Nachkommen relativ zur Oberkante der Ansicht; ein Text zählt mit seinen
-    /// Zeilen (Zeilenumbrüche) zu je einer Zeilenhöhe der Schrift. Leerer Text zählt nicht.
-    pub fn scroll_view_content_height(&self, i: usize) -> i32 {
-        let top = self.nodes[i].rect.y;
-        let mut stack: Vec<usize> = self.nodes[i]
-            .items
-            .iter()
-            .chain(&self.nodes[i].controls)
-            .copied()
-            .collect();
-        let mut h = 0;
-        while let Some(k) = stack.pop() {
-            let n = &self.nodes[k];
-            if !n.visible {
-                continue;
-            }
-            stack.extend(n.items.iter().chain(&n.controls).copied());
-            if n.kind != NodeKind::Control {
-                continue;
-            }
-            let Some(t) = self.text_of(k).filter(|t| !t.trim().is_empty()) else {
-                continue;
-            };
-            let lines = t.lines().count().max(1) as i32;
-            let f = self.text_font_of(k);
-            let style = self.make_style(&f, HAlign::Left, VAlign::Top);
-            let line_h = text::line_height(&self.fonts, &style).unwrap_or(0);
-            let bottom = n.rect.y - top + lines * line_h;
-            h = h.max(bottom).max(n.rect.bottom() - top);
-        }
-        h
-    }
-
-    /// `LayoutScrollView.ScrollBarVert`: 1, wenn der Inhalt höher als die Ansicht ist
-    /// (Antwort 212 [UNBESTÄTIGT]); `ScrollBarHorz`: 0 (Text wird nicht umbrochen).
-    fn scroll_view_pin(&self, source: &str, pin: &str) -> Option<ExprValue> {
-        let k = self
-            .local_index(source)
-            .filter(|&k| self.is_scroll_view(k))?;
-        if pin.eq_ignore_ascii_case("ScrollBarVert") {
-            let more = self.scroll_view_content_height(k) > self.nodes[k].rect.h;
-            Some(ExprValue::Int(i64::from(more)))
-        } else if pin.eq_ignore_ascii_case("ScrollBarHorz") {
-            Some(ExprValue::Int(0))
-        } else {
-            None
-        }
-    }
-
     /// Playlist, deren Lage die senkrechte `ScrollBar` `i` zeigt (Bindung
     /// `Playlist.Viewport` → `Action`).
     pub(in crate::form) fn scrollbar_list(&self, i: usize) -> Option<usize> {
@@ -3386,74 +3364,6 @@ impl Form {
             .filter(|&k| self.is_playlist(k))
         })
     }
-
-    /// Lage einer senkrechten Playlist-Bildlaufleiste (§7.13): Bahn zwischen den Knöpfen
-    /// (absolut) und Schieber (Anfang absolut, Länge), falls es etwas zu blättern gibt.
-    pub(in crate::form) fn scrollbar_geometry(&self, i: usize) -> Option<ScrollGeometry> {
-        let list = self.scrollbar_list(i)?;
-        let r = self.nodes[i].rect;
-        let frame_h = |p: &str| {
-            self.texture_prop(i, p)
-                .and_then(|t| self.image_named(&t.image))
-                .and_then(|img| img.frame_rect(0))
-                .map_or(0, |f| f.height as i32)
-        };
-        let track = (
-            r.y + frame_h("SkinButtonUp"),
-            r.bottom() - frame_h("SkinButtonDown"),
-        );
-        let min = frame_h("SkinThumb");
-        let thumb = self
-            .playlist_thumb(list, track.1 - track.0, min)
-            .map(|(pos, len)| (track.0 + pos, len));
-        Some(ScrollGeometry { list, track, thumb })
-    }
-
-    /// Druck auf eine Playlist-Bildlaufleiste (Vorschlag nach `Slider`-Regeln, Rückfrage
-    /// 158): Pfeilknöpfe eine Zeile; Bahn und Schieber: Schiebermitte unter die Maus, danach
-    /// Ziehen. `None` = keine solche Leiste; sonst (neu zeichnen, Ziehen beginnt).
-    pub(in crate::form) fn scrollbar_press(&mut self, i: usize, y: i32) -> Option<(bool, bool)> {
-        let g = self.scrollbar_geometry(i)?;
-        if y < g.track.0 {
-            return Some((self.playlist_scroll(g.list, 1.0), false));
-        }
-        if y >= g.track.1 {
-            return Some((self.playlist_scroll(g.list, -1.0), false));
-        }
-        Some((self.scrollbar_drag(i, y), g.thumb.is_some()))
-    }
-
-    /// Ziehen des Schiebers: Schiebermitte folgt der Maus (`ui-behaviour.md` §2.3), Bildlauf
-    /// anteilig.
-    pub(in crate::form) fn scrollbar_drag(&mut self, i: usize, y: i32) -> bool {
-        let Some(g) = self.scrollbar_geometry(i) else {
-            return false;
-        };
-        let Some((_, len)) = g.thumb else {
-            return false;
-        };
-        let free = g.track.1 - g.track.0 - len;
-        let (_, content) = self.playlist_rows(g.list);
-        let max = (content - self.nodes[g.list].rect.h).max(0);
-        if free <= 0 || max == 0 {
-            return false;
-        }
-        let pos = (y - g.track.0 - len / 2).clamp(0, free);
-        let scroll =
-            ((i64::from(pos) * i64::from(max) + i64::from(free) / 2) / i64::from(free)) as i32;
-        self.playlist_scroll_to(g.list, scroll)
-    }
-}
-
-/// Lage einer Playlist-Bildlaufleiste ([`Form::scrollbar_geometry`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::form) struct ScrollGeometry {
-    /// Knoten der Playlist.
-    pub list: usize,
-    /// Bahn (oben, unten; absolut).
-    pub track: (i32, i32),
-    /// Schieber (oben absolut, Länge).
-    pub thumb: Option<(i32, i32)>,
 }
 
 fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
