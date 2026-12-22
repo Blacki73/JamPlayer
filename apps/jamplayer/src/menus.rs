@@ -117,7 +117,7 @@ impl FormWindow {
             MenuItem::new("info", "Dateiinfo")
                 .shortcut("F4")
                 .glyph(3)
-                .enabled(false),
+                .enabled(focus.and_then(|k| self.entry_path(k)).is_some() || selected),
             MenuItem::new("locate", "Dateiordner öffnen")
                 .shortcut("Alt+O")
                 .glyph(5)
@@ -293,6 +293,7 @@ impl FormWindow {
             "open.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Open),
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "locate" => self.locate(),
+            "info" => return self.open_info(),
             "about" => show_message("Über JamPlayer", &about_text()),
             "ontop" => {
                 self.on_top = !self.on_top;
@@ -421,13 +422,7 @@ impl FormWindow {
         let Some(path) = ui.focused_item().and_then(|k| self.entry_path(k)) else {
             return;
         };
-        let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-        match std::process::Command::new("xdg-open").arg(&dir).spawn() {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-            }
-            Err(e) => eprintln!("Ordner {} nicht geöffnet (xdg-open: {e})", dir.display()),
-        }
+        open_folder(&path);
     }
 
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
@@ -523,6 +518,17 @@ fn canonical(p: &Path) -> PathBuf {
 }
 
 /// Meldung in einem Fenster (`zenity`, sonst `kdialog`), sonst auf stderr; kehrt sofort zurück.
+/// Ordner der Datei `path` im Dateimanager öffnen (`xdg-open`).
+pub fn open_folder(path: &Path) {
+    let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+    match std::process::Command::new("xdg-open").arg(&dir).spawn() {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
+        }
+        Err(e) => eprintln!("Ordner {} nicht geöffnet (xdg-open: {e})", dir.display()),
+    }
+}
+
 pub fn show_message(title: &str, text: &str) {
     let (title, text) = (title.to_owned(), text.to_owned());
     std::thread::spawn(move || {

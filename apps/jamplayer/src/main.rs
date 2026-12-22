@@ -11,10 +11,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 mod desktop;
+mod infowin;
 mod skinwin;
 mod start;
 #[cfg(test)]
 mod testskin;
+mod textedit;
 // Byte-Builder für synthetische Skin-Dateien (ACS3 A/B) aus den Tests von jam-skin-format
 #[cfg(test)]
 #[path = "../../../crates/jam-skin-format/tests/common/mod.rs"]

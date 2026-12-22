@@ -122,6 +122,12 @@ pub enum Key {
     Insert,
     /// F4 (U3)
     F4,
+    /// Rücktaste (V2)
+    Backspace,
+    /// Tabulator (V2)
+    Tab,
+    /// Escape (V2; nur an weitere Fenster mit eigener Tastatur, sonst Abbrechen)
+    Escape,
     /// Zeichen (z. B. `a` für Strg+A), klein geschrieben
     Char(char),
 }
@@ -284,6 +290,16 @@ pub trait WindowContent {
     fn extra_pointer(&mut self, _key: u64, _event: PointerEvent) -> Reaction {
         Reaction::default()
     }
+    /// Das weitere Fenster `key` bearbeitet Tasten selbst (Texteingabe, V2): alle Tasten
+    /// gehen dann an [`WindowContent::extra_key`].
+    fn extra_wants_keys(&self, _key: u64) -> bool {
+        false
+    }
+    /// Taste im weiteren Fenster `key` (V2) mit dem eingegebenen Text (ohne Steuerzeichen);
+    /// Vorgabe: wie [`WindowContent::key`].
+    fn extra_key(&mut self, _key: u64, k: Option<Key>, _text: Option<&str>) -> Reaction {
+        k.map_or_else(Reaction::default, |k| self.key(k))
+    }
     /// Die Fensterverwaltung will das weitere Fenster `key` schließen.
     fn extra_closed(&mut self, _key: u64) -> Reaction {
         Reaction::default()
@@ -363,6 +379,8 @@ fn key_of(k: &winit::keyboard::Key) -> Option<Key> {
         K::Named(N::Space) => Key::Space,
         K::Named(N::Insert) => Key::Insert,
         K::Named(N::F4) => Key::F4,
+        K::Named(N::Backspace) => Key::Backspace,
+        K::Named(N::Tab) => Key::Tab,
         K::Character(s) if s.as_str() == " " => Key::Space,
         K::Character(s) => {
             let mut c = s.chars();
@@ -977,8 +995,15 @@ impl<C: WindowContent> App<C> {
                     ElementState::Released => PointerEvent::Released(x, y, b),
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                self.keyboard(el, &event);
+            // nachgereichte Tasten beim Fokuswechsel (X11) nicht noch einmal auswerten
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if !is_synthetic {
+                    self.keyboard(el, &event);
+                }
                 return;
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -993,7 +1018,35 @@ impl<C: WindowContent> App<C> {
 
     /// Taste aus einem beliebigen eigenen Fenster.
     fn keyboard(&mut self, el: &ActiveEventLoop, event: &winit::event::KeyEvent) {
+        self.keyboard_from(el, event, None);
+    }
+
+    /// Taste aus dem Fenster `from` (`None` = Haupt- oder Menüfenster). Weitere Fenster mit
+    /// eigener Tastatur (V2) bekommen alle Tasten mit dem eingegebenen Text.
+    fn keyboard_from(
+        &mut self,
+        el: &ActiveEventLoop,
+        event: &winit::event::KeyEvent,
+        from: Option<u64>,
+    ) {
         if event.state != ElementState::Pressed {
+            return;
+        }
+        if let Some(k) = from.filter(|&k| self.content.extra_wants_keys(k)) {
+            let key = if event.logical_key
+                == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
+            {
+                Some(Key::Escape)
+            } else {
+                key_of(&event.logical_key)
+            };
+            let text = event
+                .text
+                .as_ref()
+                .map(|t| t.as_str())
+                .filter(|t| !t.is_empty() && !t.chars().any(char::is_control));
+            let r = self.content.extra_key(k, key, text);
+            self.simple_reaction(el, r);
             return;
         }
         if event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
@@ -1140,6 +1193,9 @@ impl<C: WindowContent> App<C> {
                     Ok(e) => {
                         if self.hidden {
                             e.window.set_visible(false);
+                        } else if self.content.extra_wants_keys(s.key) {
+                            // Fenster mit Texteingabe (V2) bekommt die Tastatur
+                            e.window.focus_window();
                         }
                         if let Ok(p) = e.window.inner_position() {
                             self.content.extra_moved(s.key, (p.x, p.y));
@@ -1247,8 +1303,14 @@ impl<C: WindowContent> App<C> {
                 let (x, y) = self.extras[i].cursor;
                 PointerEvent::Wheel(x, y, notches)
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                self.keyboard(el, &event);
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if !is_synthetic {
+                    self.keyboard_from(el, &event, Some(key));
+                }
                 return;
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -1627,7 +1689,12 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                 let r = self.content.focus_changed(f);
                 self.simple_reaction(el, r);
             }
-            WindowEvent::KeyboardInput { event, .. } => self.keyboard(el, &event),
+            // nachgereichte Tasten beim Fokuswechsel (X11): sonst doppelte Eingabe (V2)
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => self.keyboard(el, &event),
             WindowEvent::MouseInput { state, button, .. } => {
                 let b = match button {
                     winit::event::MouseButton::Left => PointerButton::Left,

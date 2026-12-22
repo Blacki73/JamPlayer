@@ -3937,3 +3937,42 @@ Systempakete: keine neuen (dbus-daemon, dbus-bin schon im Containerfile).
 Rückfragen: 190–194.
 
 2026-12-22 Spec-Team: V1 zusammengeführt (5353cc6), Antworten 190–194; make ci grün (611 Tests).
+
+2026-12-22 Implementierungs-Team: V2 „Dateiinfo“ (Branch t04-v2 ab f88ce98; `ui-fileinfo.md` v0.1)
+jam-tags:
+  - fileinfo.rs (neu): Dateiinfo über lofty (Tags Titel … Kommentar und Liedtext, Format,
+    Dauer, Abtastrate, Bitrate, Bittiefe, Kanäle, ReplayGain, erstes Bild, Stamp aus Größe und
+    Änderungszeit); write_tags schreibt den Haupttag (bei WAV zusätzlich RIFF-INFO) nur, wenn
+    Größe/Zeit unverändert sind (WriteError::Changed), sonst ReadOnly/Failed. Deutsche
+    Schreibweise: size_text, duration_text, quality_text, date_text (chrono, Ortszeit),
+    gain_text/replay_gain_text. Rückfragen 199, 200.
+  - Abhängigkeiten lofty 0.26, chrono 0.4 (PLAN §3).
+jam-desktop: clipboard.rs (neu): wl-copy/wl-paste, xclip, xsel mit Zeitgrenze; Clipboard mit
+  eigener Ablage als Rückfall. Rückfrage 196.
+jam-render (Fenster): Key::Backspace/Tab/Escape; WindowContent::extra_wants_keys/extra_key:
+  weitere Fenster mit Texteingabe bekommen alle Tasten samt eingegebenem Text (ohne
+  Steuerzeichen), Escape als Taste statt Abbrechen; solche Fenster bekommen beim Öffnen den
+  Tastaturfokus. BUG-016: nachgereichte Tasten beim Fokuswechsel (`is_synthetic`) übergangen.
+jam-session: Session::update_playing (Daten des laufenden Titels nach geänderten Tags).
+JamPlayer:
+  - textedit.rs (neu): Eingabefeld (Schreibmarke, Markierung, ein-/mehrzeilig).
+  - infowin.rs (neu): Dateiinfo-Fenster 600×450 in Farben/Schrift der Skin-Gruppe `menu`,
+    JamPlayer-Symbol im Kopf, Zähler, Pfadzeile mit Knöpfen, Karten Allgemein/Liedtext,
+    Technik, Cover (eingebettet bzw. cover/folder/front/album im Ordner; PNG, JPEG über
+    jpeg-decoder 0.3, PLAN §3), Fußleiste mit Meldung; Maus (Schreibmarke, Ziehen markiert,
+    Doppelklick alles) und Tasten (Tab, Eingabe, Pfeile, Pos1/Ende, Strg+A/C/X/V/S, Escape).
+    Rückfragen 195, 197, 198.
+  - skinwin/infoctl.rs (neu): Öffnen über F4 und Kontextmenü „Dateiinfo“ (jetzt aktiv), Menge
+    zum Blättern, Speichern, danach Playlist-Einträge (alle Playlists), Titeldaten-Cache und
+    laufender Titel (MPRIS) aktualisiert; menus::open_folder aus locate herausgelöst.
+Angepasste Tests: keine.
+Tests (+13; make ci 624): jam-tags fileinfo (Zahlen/Zeit) und tests/fileinfo.rs (WAV 95 s Qualität/Dauer/
+  Schreiben/RIFF-INFO, geänderte Datei nicht beschrieben, unbekanntes Format nur lesbar,
+  MP3/FLAC aus lame/flac mit Cover und ReplayGain über metaflac); jam-desktop Ablage;
+  jamplayer textedit (2), infowin (Bearbeiten, Blättern, Liedtext, Ordner-Cover; PNG),
+  infoctl (F4, Speichern, Playlist und laufender Titel, geänderte Datei; Zahlen);
+  gui.rs fileinfo_f4_edit_save (Xvfb: F4, Titel tippen, Strg+S, Datei und Sitzung tragen
+  ihn, Escape schließt).
+Systempakete: keine neuen (lame, flac, metaflac schon im Containerfile).
+Rückfragen: 195–200. Bekannte Grenze 194 (Wayland: minimieren statt verstecken) in README
+  „Bekannte Einschränkungen“ ergänzt.
