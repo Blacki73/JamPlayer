@@ -26,5 +26,5 @@ pub mod vis;
 pub use output::{list_devices, take_alsa_messages, DeviceEntry, DeviceOutput};
 pub use pipe::OutputPipe;
 pub use player::{render_until_finished, Player};
-pub use stream::{is_stream_url, OpenedStream, StreamOpener};
+pub use stream::{is_stream_url, OpenedStream, SeekSource, StreamOpener};
 pub use vis::VisTap;

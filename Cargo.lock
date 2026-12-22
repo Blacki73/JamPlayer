@@ -1228,15 +1228,18 @@ name = "jam-net"
 version = "0.6.0"
 dependencies = [
  "chrono",
+ "encoding_rs",
  "hound",
  "jam-audio",
  "jam-convert",
  "jam-core",
  "jam-playlist",
  "jam-tags",
+ "quick-xml 0.42.0",
  "rcgen",
  "rustls",
  "rustls-native-certs",
+ "serde",
  "serde_json",
 ]
 

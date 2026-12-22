@@ -27,7 +27,9 @@ use jam_core::{PlaybackSettings, ReplayGainMode};
 use jam_net::scrobble::ServiceId;
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
-use jam_session::settings::{RecordSettings, ScrobbleSettings};
+use jam_session::settings::{
+    PodcastSettings, RecordSettings, ScrobbleSettings, PODCAST_DELETE_DAYS, PODCAST_REFRESH_HOURS,
+};
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
@@ -75,17 +77,19 @@ pub enum Page {
     Library,
     Record,
     Scrobble,
+    Podcasts,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
         Page::Playback,
         Page::Interface,
         Page::Shortcuts,
         Page::Library,
         Page::Record,
         Page::Scrobble,
+        Page::Podcasts,
         Page::About,
     ];
 
@@ -97,6 +101,7 @@ impl Page {
             Page::Library => tr("set.page.library"),
             Page::Record => tr("set.page.record"),
             Page::Scrobble => tr("set.page.scrobble"),
+            Page::Podcasts => tr("set.page.podcasts"),
             Page::About => tr("set.page.about"),
         }
     }
@@ -132,6 +137,10 @@ pub enum RowId {
     ScRadio,
     ScQueue,
     ScExclude,
+    /// Podcasts (Y5)
+    PcRefresh,
+    PcAuto,
+    PcDelete,
 }
 
 /// Bedienung auf der Seite „Scrobbling“, die das Hauptfenster ausführt (Y4).
@@ -246,6 +255,8 @@ pub enum Change {
     Scrobble(ScrobbleSettings),
     /// Scrobbling: Bedienung (Eingabe, Anmeldung, Senden, Ausschluss)
     ScrobbleAction(ScrobbleAction),
+    /// Podcasts (Y5)
+    Podcasts(PodcastSettings),
 }
 
 /// Ergebnis einer Bedienung.
@@ -283,6 +294,8 @@ pub struct Model {
     pub record_folder: String,
     /// Scrobbling (Y4)
     pub scrobble: ScrobbleModel,
+    /// Podcasts (Y5)
+    pub podcasts: PodcastSettings,
 }
 
 /// Werte der Seite „Bibliothek“ (W1).
@@ -345,6 +358,7 @@ impl Default for Model {
             record: RecordSettings::default(),
             record_folder: String::new(),
             scrobble: ScrobbleModel::default(),
+            podcasts: PodcastSettings::default(),
         }
     }
 }
@@ -620,6 +634,49 @@ impl Model {
                     button(RowId::ScExclude, "set.sc.exclude", &m.exclude, true),
                 ]
             }
+            Page::Podcasts => {
+                let pc = &self.podcasts;
+                vec![
+                    Row {
+                        id: RowId::PcRefresh,
+                        label: tr("set.pc.refresh"),
+                        kind: Kind::Choice {
+                            options: PODCAST_REFRESH_HOURS
+                                .iter()
+                                .map(|&h| match h {
+                                    0 => tr("set.pc.refresh.manual").to_owned(),
+                                    1 => tr("set.pc.refresh.hour").to_owned(),
+                                    h => trf("set.pc.refresh.hours", &[("n", &h.to_string())]),
+                                })
+                                .collect(),
+                            index: nearest(&PODCAST_REFRESH_HOURS, pc.refresh_hours),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::PcAuto,
+                        label: tr("set.pc.auto"),
+                        kind: Kind::Toggle(pc.auto_download),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::PcDelete,
+                        label: tr("set.pc.delete"),
+                        kind: Kind::Choice {
+                            options: PODCAST_DELETE_DAYS
+                                .iter()
+                                .map(|&d| match d {
+                                    0 => tr("set.pc.delete.never").to_owned(),
+                                    1 => tr("set.pc.delete.day").to_owned(),
+                                    d => trf("set.pc.delete.days", &[("n", &d.to_string())]),
+                                })
+                                .collect(),
+                            index: nearest(&PODCAST_DELETE_DAYS, pc.delete_after_days),
+                        },
+                        enabled: true,
+                    },
+                ]
+            }
             Page::Shortcuts | Page::Library | Page::About => Vec::new(),
         }
     }
@@ -746,6 +803,22 @@ impl Model {
                 Change::ScrobbleAction(ScrobbleAction::Login(ServiceId::LibreFm))
             }
             RowId::ScQueue => Change::ScrobbleAction(ScrobbleAction::Flush),
+            RowId::PcRefresh => {
+                let n = PODCAST_REFRESH_HOURS.len();
+                let k = nearest(&PODCAST_REFRESH_HOURS, self.podcasts.refresh_hours);
+                self.podcasts.refresh_hours = PODCAST_REFRESH_HOURS[cycle(n, k)];
+                Change::Podcasts(self.podcasts.clone())
+            }
+            RowId::PcAuto => {
+                self.podcasts.auto_download = !self.podcasts.auto_download;
+                Change::Podcasts(self.podcasts.clone())
+            }
+            RowId::PcDelete => {
+                let n = PODCAST_DELETE_DAYS.len();
+                let k = nearest(&PODCAST_DELETE_DAYS, self.podcasts.delete_after_days);
+                self.podcasts.delete_after_days = PODCAST_DELETE_DAYS[cycle(n, k)];
+                Change::Podcasts(self.podcasts.clone())
+            }
             RowId::ScExclude => Change::ScrobbleAction(ScrobbleAction::Exclude),
         };
         self.playback = pb;
@@ -1263,6 +1336,7 @@ impl SettingsPane {
             Page::Playback => tr("set.device.next_start"),
             Page::Record => tr("set.rec.note"),
             Page::Scrobble => tr("set.sc.privacy"),
+            Page::Podcasts => tr("set.pc.note"),
             _ => "",
         };
         if !note.is_empty() {

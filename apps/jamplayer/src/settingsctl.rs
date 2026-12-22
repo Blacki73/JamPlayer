@@ -35,6 +35,7 @@ impl FormWindow {
         self.apply_volume_step();
         self.apply_library_folders();
         self.scrob_init();
+        self.pc_init();
     }
 
     /// Aktuelle Einstellungen (zum Speichern beim Beenden).
@@ -98,6 +99,7 @@ impl FormWindow {
                 .display()
                 .to_string(),
             scrobble: self.scrobble_model(),
+            podcasts: self.settings.podcasts.clone(),
         }
     }
 
@@ -268,6 +270,8 @@ impl FormWindow {
                 self.scrob_apply();
             }
             Change::ScrobbleAction(a) => self.scrob_action(a),
+            // Podcasts (Y5): gilt sofort (nächstes Aktualisieren nach dem neuen Abstand)
+            Change::Podcasts(pc) => self.settings.podcasts = pc,
             Change::RebindGlobal => {
                 let ok = self
                     .desktop

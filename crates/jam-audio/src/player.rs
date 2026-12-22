@@ -337,7 +337,15 @@ impl Dec {
     fn seek_frame(&mut self, target: u64) -> Result<u64> {
         match self {
             Dec::File(d) => d.seek_frame(target),
-            Dec::Stream(_) => Err(AudioError::Unsupported("Strom: kein Spulen".into())),
+            Dec::Stream(d) => d.seek_frame(target),
+        }
+    }
+
+    /// Spulen möglich (Dateien immer, Netzströme nur mit spulbarer Quelle, Y5)?
+    fn seekable(&self) -> bool {
+        match self {
+            Dec::File(_) => true,
+            Dec::Stream(d) => d.seekable(),
         }
     }
 }
@@ -388,6 +396,8 @@ struct Engine {
     next_id: u64,
     decoding: Option<Decoding>,
     connecting: Option<Connecting>,
+    /// Spulziel, das während des Verbindungsaufbaus kam (Y5: Fortsetzen einer Folge)
+    pending_seek: Option<Duration>,
     converter: Option<Converter>,
     shaper: Option<TrackShaper>,
     stretch: Option<TempoPitch>,
@@ -431,6 +441,7 @@ impl Engine {
             next_id: 1,
             decoding: None,
             connecting: None,
+            pending_seek: None,
             converter: None,
             shaper: None,
             stretch: None,
@@ -496,6 +507,7 @@ impl Engine {
                 self.reset_pipeline();
                 self.decoding = None;
                 self.connecting = None;
+                self.pending_seek = None;
                 self.queue = items.into();
                 self.start_queue();
             }
@@ -533,6 +545,7 @@ impl Engine {
                 self.reset_pipeline();
                 self.decoding = None;
                 self.connecting = None;
+                self.pending_seek = None;
                 self.active = false;
                 self.set_state(PlayerState::Stopped);
             }
@@ -542,6 +555,7 @@ impl Engine {
                     self.reset_pipeline();
                     self.decoding = None;
                     self.connecting = None;
+                    self.pending_seek = None;
                     self.advance();
                 }
             }
@@ -847,7 +861,12 @@ impl Engine {
         };
         let source = self.connecting.take().expect("geprüft").source;
         match result.and_then(|(d, info)| Self::decoding_of(&source, Dec::Stream(d), info)) {
-            Ok(d) => self.continue_with(Some(d)),
+            Ok(d) => {
+                self.continue_with(Some(d));
+                if let Some(p) = self.pending_seek.take() {
+                    self.seek(p);
+                }
+            }
             Err(e) => {
                 self.emit(PlayerEvent::TrackError {
                     path: source.path,
@@ -947,10 +966,21 @@ impl Engine {
         let (target, was_audible) = match (&self.audible, self.marks.front()) {
             (Some(a), _) => (a.clone(), true),
             (None, Some(m)) => (m.clone(), false),
-            (None, None) => return,
+            (None, None) => {
+                // Strom im Aufbau (Y5): nach dem Verbinden spulen
+                if self.connecting.is_some() {
+                    self.pending_seek = Some(pos);
+                }
+                return;
+            }
         };
-        // Netzstrom: kein Spulen (Y1)
-        if is_stream_url(&target.info.path) {
+        // Netzstrom: Spulen nur mit spulbarer Quelle, die gerade dekodiert wird (Y1/Y5)
+        if is_stream_url(&target.info.path)
+            && !self
+                .decoding
+                .as_ref()
+                .is_some_and(|d| d.info.id == target.info.id && d.dec.seekable())
+        {
             return;
         }
         self.rewind_lookahead();

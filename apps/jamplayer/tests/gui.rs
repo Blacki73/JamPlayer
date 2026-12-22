@@ -3530,6 +3530,7 @@ fn smoke_library_smart_playlist() {
 }
 
 const XK_RETURN: u32 = 0xff0d;
+const XK_INSERT: u32 = 0xff63;
 const XK_F2: u32 = 0xffbf;
 
 /// X2: Playlists verwalten unter Xvfb (Formular-Testskin mit Registerkarten). Strg+N legt
@@ -3958,7 +3959,7 @@ fn sleep_timer_stops_playback() {
         root_shot(&conn, root, (mx, my, 1, 1))[0] == border
     });
     // Zeilen bis „Schlaftimer …“ wie `menus.rs` (Über, Einstellungen, —, Dateien, Ordner,
-    // Adresse, Radio-Browser (Y3b), Aufnahme (Y3), —)
+    // Adresse, Radio-Browser (Y3b), Podcasts und Podcast abonnieren (Y5), Aufnahme (Y3), —)
     use jam_skin_engine::menu::MenuItem;
     let items = vec![
         MenuItem::new("about", "Über JamPlayer"),
@@ -3968,6 +3969,8 @@ fn sleep_timer_stops_playback() {
         MenuItem::new("open.folder", "Ordner öffnen …"),
         MenuItem::new("open.url", "Adresse öffnen …").shortcut("Strg+U"),
         MenuItem::new("radio.browser", "Radio-Browser …").shortcut("Strg+Umschalt+R"),
+        MenuItem::new("podcasts", "Podcasts …").shortcut("Strg+Umschalt+P"),
+        MenuItem::new("podcast.subscribe", "Podcast abonnieren …"),
         MenuItem::new("radio.record", "Aufnahme starten")
             .shortcut("Strg+R")
             .enabled(false),
@@ -3977,7 +3980,7 @@ fn sleep_timer_stops_playback() {
         MenuItem::separator(),
         MenuItem::new("quit", "Beenden"),
     ];
-    let (ix, iy) = menu_row(items, mx, my, 9);
+    let (ix, iy) = menu_row(items, mx, my, 11);
     click(ix, iy);
     wait("kein Dialog „Schlaftimer und Wecker“", &|| {
         find_titled(&conn, root, "Schlaftimer und Wecker").is_some()
@@ -5189,5 +5192,251 @@ fn scrobble_listenbrainz_mock() {
     drop(conn);
     let _ = child.0.kill();
     let _ = child.0.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Y5: Podcasts unter Xvfb gegen einen lokalen Testserver (127.0.0.1; eigener RSS-Feed mit
+/// iTunes-Angaben und eine selbst mit `lame` erzeugte MP3-Folge, Bereichsanfragen).
+/// Strg+Umschalt+P öffnet „Podcasts“, Einfg den Dialog „Podcast abonnieren“, Adresse tippen,
+/// Eingabe: das Fenster zeigt das Abo.
+/// ↓ und Eingabe streamen die Folge; nach einigen Sekunden beenden: die Position steht in
+/// `$XDG_DATA_HOME/jamplayer/podcasts.json`. Neustart, Strg+Umschalt+P, ↓, Eingabe: die Folge
+/// setzt an der Position fort (Range-Anfrage; neue Position ≥ alte).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn podcast_subscribe_stream_resume() {
+    use std::io::{Read, Write};
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-y5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    // Folge: 60 s Stille als MP3 (lame, 320 kbit/s CBR: 10 s ≈ 400 KB, mehr als das Vorlesen
+    // beim Spulen; so braucht der Ansprung eine Bereichsanfrage)
+    let wav = dir.join("folge.wav");
+    silent_wav(&wav, 60);
+    let mp3 = dir.join("folge.mp3");
+    let ok = Command::new("lame")
+        .args(["--quiet", "--cbr", "-b", "320"])
+        .arg(&wav)
+        .arg(&mp3)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    assert!(ok, "lame fehlt (Containerfile)");
+    let audio = std::sync::Arc::new(std::fs::read(&mp3).unwrap());
+    let ranges = std::sync::Arc::new(std::sync::Mutex::new(Vec::<usize>::new()));
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let rg = ranges.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let audio = audio.clone();
+            let rg = rg.clone();
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if s.read(&mut b).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let path = head.split_whitespace().nth(1).unwrap_or("").to_owned();
+                if path == "/feed.xml" {
+                    let body = format!(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                         <rss version=\"2.0\" xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\">\
+                         <channel><title>Attrappenfunk</title><item>\
+                         <title>Folge über Stille</title><guid>stille-1</guid>\
+                         <pubDate>Tue, 01 Dec 2026 10:00:00 +0000</pubDate>\
+                         <itunes:duration>1:00</itunes:duration><itunes:episode>1</itunes:episode>\
+                         <enclosure url=\"/folge.mp3\" type=\"audio/mpeg\" length=\"{}\"/>\
+                         <description>&lt;p&gt;Eine &lt;b&gt;stille&lt;/b&gt; Folge.&lt;/p&gt;</description>\
+                         </item></channel></rss>",
+                        audio.len()
+                    );
+                    let _ = write!(
+                        s,
+                        "HTTP/1.0 200 OK\r\nContent-Type: application/rss+xml\r\n\
+                         Content-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    return;
+                }
+                let range = head.lines().find_map(|l| {
+                    l.strip_prefix("Range: bytes=")?
+                        .split('-')
+                        .next()?
+                        .parse::<usize>()
+                        .ok()
+                });
+                let a = range.unwrap_or(0).min(audio.len());
+                let reply = match range {
+                    Some(_) => {
+                        rg.lock().unwrap().push(a);
+                        format!(
+                            "HTTP/1.0 206 Partial Content\r\nContent-Type: audio/mpeg\r\n\
+                             Content-Range: bytes {a}-{}/{}\r\nContent-Length: {}\r\n\r\n",
+                            audio.len() - 1,
+                            audio.len(),
+                            audio.len() - a
+                        )
+                    }
+                    None => format!(
+                        "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nAccept-Ranges: bytes\r\n\
+                         Content-Length: {}\r\n\r\n",
+                        audio.len()
+                    ),
+                };
+                let _ = s.write_all(reply.as_bytes());
+                // gedrosselt wie ein Netz (etwa 130 KB/s), damit nicht alles sofort da ist
+                for c in audio[a..].chunks(16_384) {
+                    if s.write_all(c).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+            });
+        }
+    });
+    let session = dir.join("conf/sitzung.json");
+    let data = dir.join("data");
+    let store_dir = data.join("jamplayer");
+    let stderr_file = dir.join("stderr.txt");
+    let launch = || {
+        Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .env("LANG", "de_DE.UTF-8")
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES")
+            .env("JAMPLAYER_DEBUG", "1")
+            .env("XDG_DATA_HOME", &data)
+            .arg("--new-instance")
+            .arg("--session")
+            .arg(&session)
+            .arg("--skin")
+            .arg(&skin)
+            .stderr(std::fs::File::create(&stderr_file).unwrap())
+            .spawn()
+            .unwrap()
+    };
+    let stderr = || std::fs::read_to_string(&stderr_file).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let episode = || {
+        jam_net::podcast::Library::load(Some(store_dir.clone()))
+            .subs
+            .first()
+            .and_then(|s| s.episodes.first().cloned())
+    };
+    let position = || episode().map_or(0, |e| e.position_ms);
+    let focus = |w: Window| {
+        conn.set_input_focus(xproto::InputFocus::PARENT, w, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let chord = |keysym: u32| {
+        fake_key(&conn, root, XK_CONTROL_L, true);
+        fake_key(&conn, root, XK_SHIFT_L, true);
+        tap(&conn, root, keysym);
+        fake_key(&conn, root, XK_SHIFT_L, false);
+        fake_key(&conn, root, XK_CONTROL_L, false);
+    };
+    let quit = |child: &mut Kill, win: Window| {
+        let (wx, wy) = origin(&conn, win, root);
+        fake(&conn, root, "move", wx + 70, wy + 20);
+        std::thread::sleep(Duration::from_millis(150));
+        fake(&conn, root, "down", wx + 70, wy + 20);
+        fake(&conn, root, "up", wx + 70, wy + 20);
+        let t = Instant::now();
+        while child.0.try_wait().unwrap().is_none() {
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    // 1. Lauf: abonnieren, streamen, beenden
+    let mut child = Kill(launch());
+    wait("kein Hauptfenster", &|| find_window(&conn, root).is_some());
+    std::thread::sleep(Duration::from_millis(800));
+    let win = find_window(&conn, root).unwrap();
+    focus(win);
+    chord(0x70);
+    wait("kein Fenster „Podcasts“", &|| {
+        find_titled(&conn, root, "Podcasts").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    focus(find_titled(&conn, root, "Podcasts").unwrap());
+    tap(&conn, root, XK_INSERT);
+    wait("kein Dialog „Podcast abonnieren“", &|| {
+        find_titled(&conn, root, "Podcast abonnieren").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    focus(find_titled(&conn, root, "Podcast abonnieren").unwrap());
+    type_text(&conn, root, &format!("127.0.0.1:{port}/feed.xml"));
+    tap(&conn, root, XK_RETURN);
+    wait("Feed nicht abgerufen", &|| {
+        stderr().contains("Podcasts: Attrappenfunk: 1 Folgen, 1 neu")
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    focus(find_titled(&conn, root, "Podcasts").unwrap());
+    tap(&conn, root, XK_DOWN);
+    tap(&conn, root, XK_RETURN);
+    wait("Folge spielt nicht", &|| {
+        stderr().contains("Podcasts: spiele „Folge über Stille“ (Stream)")
+    });
+    wait("Position nicht gemerkt", &|| position() >= 8000);
+    quit(&mut child, win);
+    let saved = position();
+    assert!(saved >= 8000, "{saved}\n{}", stderr());
+    assert_eq!(episode().unwrap().status, jam_net::podcast::Status::Started);
+    // 2. Lauf: Neustart, Fenster öffnen, Folge fortsetzen
+    let mut child = Kill(launch());
+    wait("kein Hauptfenster (2)", &|| {
+        find_window(&conn, root).is_some()
+    });
+    std::thread::sleep(Duration::from_millis(800));
+    let win = find_window(&conn, root).unwrap();
+    focus(win);
+    chord(0x70);
+    wait("kein Fenster „Podcasts“ (2)", &|| {
+        find_titled(&conn, root, "Podcasts").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    focus(find_titled(&conn, root, "Podcasts").unwrap());
+    tap(&conn, root, XK_DOWN);
+    tap(&conn, root, XK_RETURN);
+    wait("nicht fortgesetzt", &|| {
+        stderr().contains(&format!(
+            "Podcasts: spiele „Folge über Stille“ (Stream) ab {saved} ms"
+        ))
+    });
+    wait("keine Bereichsanfrage", &|| {
+        !ranges.lock().unwrap().is_empty()
+    });
+    // kurz weiterspielen, beenden: die gemerkte Position liegt hinter der alten (von vorn
+    // wären es nur wenige Sekunden)
+    std::thread::sleep(Duration::from_secs(4));
+    quit(&mut child, win);
+    let after = position();
+    assert!(
+        after >= saved && after < saved + 15_000,
+        "{saved} → {after}\n{}",
+        stderr()
+    );
+    drop(conn);
     let _ = std::fs::remove_dir_all(&dir);
 }

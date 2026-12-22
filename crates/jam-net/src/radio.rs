@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-use jam_audio::{OpenedStream, StreamOpener};
+use jam_audio::{OpenedStream, SeekSource, StreamOpener};
 use jam_playlist::formats::{self, Format};
 use jam_playlist::Location;
 
@@ -507,6 +507,27 @@ impl StreamOpener for Radio {
     fn open(&self, url: &str, tag: u64) -> Result<OpenedStream, String> {
         let settings = self.settings();
         let (r, first) = match self.connect(url, 0)? {
+            // Datei auf dem Server (Podcast-Folge, Y5): spulbar, mit Länge
+            Conn::Icy(r) if crate::httpseek::is_file_response(&r) => {
+                let (ext, mime) = media_type(&r);
+                let src = crate::httpseek::HttpSeek::from_response(self.client.clone(), r);
+                let closed = src.closer();
+                if std::env::var_os("JAMPLAYER_DEBUG").is_some() {
+                    eprintln!(
+                        "Netz: Datei {url} ({} Bytes, Bereiche: {})",
+                        src.byte_len().unwrap_or(0),
+                        if src.ranges { "ja" } else { "nein" }
+                    );
+                }
+                return Ok(OpenedStream {
+                    reader: Box::new(std::io::empty()),
+                    ext,
+                    mime,
+                    close: Arc::new(move || closed.store(true, Ordering::Relaxed)),
+                    restart: None,
+                    seekable: Some(Box::new(src)),
+                });
+            }
             Conn::Icy(r) => (Source::Icy(r), None),
             Conn::Hls(mut h) => {
                 // erstes Segment schon hier: Format und Bitrate für den Dekoder
@@ -618,6 +639,7 @@ impl StreamOpener for Radio {
             mime,
             close,
             restart: Some(restart),
+            seekable: None,
         })
     }
 }
@@ -839,6 +861,7 @@ fn media_type(r: &Response) -> (Option<String>, Option<String>) {
         Some("application/ogg" | "audio/ogg" | "audio/vorbis" | "audio/x-ogg") => Some("ogg"),
         Some("audio/flac" | "audio/x-flac") => Some("flac"),
         Some("audio/wav" | "audio/x-wav" | "audio/wave") => Some("wav"),
+        Some("audio/mp4" | "audio/x-m4a" | "audio/m4a") => Some("m4a"),
         _ => None,
     }
     .map(str::to_owned)

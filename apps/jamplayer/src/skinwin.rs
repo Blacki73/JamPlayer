@@ -19,6 +19,8 @@ pub mod libctl;
 pub mod menus;
 #[path = "mlwin.rs"]
 pub mod mlwin;
+#[path = "pcctl.rs"]
+pub mod pcctl;
 #[path = "plmanage.rs"]
 pub mod plmanage;
 #[path = "qsearch.rs"]
@@ -694,6 +696,8 @@ pub struct FormWindow {
     rb: rbctl::RbState,
     /// Scrobbling (Y4)
     scrob: scrobctl::ScrobState,
+    /// Podcasts (Y5)
+    pc: pcctl::PcState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -758,6 +762,7 @@ impl FormWindow {
             conv: convctl::ConvState::default(),
             rb: rbctl::RbState::default(),
             scrob: scrobctl::ScrobState::default(),
+            pc: pcctl::PcState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1270,7 +1275,8 @@ impl WindowContent for FormWindow {
                 || self.sched_active()
                 || self.conv_active()
                 || self.rb_active()
-                || self.scrob_active())
+                || self.scrob_active()
+                || self.pc_active())
             .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
@@ -1302,6 +1308,8 @@ impl WindowContent for FormWindow {
         }
         // Scrobbling: Hörzeit, Meldungen, Anmeldung (Y4)
         changed |= self.scrob_tick();
+        // Podcasts: Abrufe, Downloads, Position der laufenden Folge (Y5)
+        changed |= self.pc_tick();
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self
@@ -1408,6 +1416,7 @@ impl WindowContent for FormWindow {
         v.extend(self.sched_specs(env));
         v.extend(self.conv_specs(env));
         v.extend(self.rb_specs(env));
+        v.extend(self.pc_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
         v
@@ -1425,6 +1434,7 @@ impl WindowContent for FormWindow {
             crate::msgwin::MSG_KEY => self.msg_render(size),
             crate::convwin::CONV_KEY => self.conv_render(size),
             crate::rbwin::RB_KEY => self.rb_render(size),
+            crate::pcwin::PC_KEY => self.pc_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
@@ -1442,6 +1452,7 @@ impl WindowContent for FormWindow {
             crate::msgwin::MSG_KEY => self.msg_pointer(event),
             crate::convwin::CONV_KEY => self.conv_pointer(event),
             crate::rbwin::RB_KEY => self.rb_pointer(event),
+            crate::pcwin::PC_KEY => self.pc_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
@@ -1456,6 +1467,7 @@ impl WindowContent for FormWindow {
             || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
             || (key == crate::rbwin::RB_KEY && self.rb.pane.is_some())
+            || (key == crate::pcwin::PC_KEY && self.pc.pane.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1489,6 +1501,9 @@ impl WindowContent for FormWindow {
         if key == crate::rbwin::RB_KEY {
             return self.rb_key(k, text);
         }
+        if key == crate::pcwin::PC_KEY {
+            return self.pc_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1513,6 +1528,7 @@ impl WindowContent for FormWindow {
             crate::msgwin::MSG_KEY => self.msg_close(),
             crate::convwin::CONV_KEY => self.conv_close(),
             crate::rbwin::RB_KEY => self.rb_close(),
+            crate::pcwin::PC_KEY => self.pc_close(),
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1533,6 +1549,7 @@ impl WindowContent for FormWindow {
             crate::msgwin::MSG_KEY => self.msg_moved(pos),
             crate::convwin::CONV_KEY => self.conv_moved(pos),
             crate::rbwin::RB_KEY => self.rb_moved(pos),
+            crate::pcwin::PC_KEY => self.pc_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1659,9 +1676,20 @@ impl WindowContent for FormWindow {
     }
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
-        let n = self.add_paths(&paths);
+        // Feed-Adressen abonnieren (Y5), der Rest wie bisher
+        let (feeds, rest): (Vec<PathBuf>, Vec<PathBuf>) = paths
+            .into_iter()
+            .partition(|p| p.to_str().is_some_and(pcctl::looks_like_feed));
+        for f in &feeds {
+            self.pc_subscribe(&f.to_string_lossy());
+        }
+        let n = if rest.is_empty() {
+            0
+        } else {
+            self.add_paths(&rest)
+        };
         Reaction {
-            redraw: n > 0,
+            redraw: n > 0 || !feeds.is_empty(),
             ..Reaction::default()
         }
     }
@@ -1744,6 +1772,7 @@ impl FormWindow {
             "open_url" => return self.run_menu_command("open.url"),
             "record" => return self.run_menu_command("radio.record"),
             "radio_browser" => return self.run_menu_command("radio.browser"),
+            "podcasts" => return self.run_menu_command("podcasts"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
@@ -1959,7 +1988,9 @@ pub fn run(
     if let Some(l) = &library {
         content.set_library(l.clone());
     }
-    let content = window::run(content).map_err(|e| e.to_string())?;
+    let mut content = window::run(content).map_err(|e| e.to_string())?;
+    // Podcasts (Y5): Position der laufenden Folge speichern, Downloads abbrechen
+    content.pc_shutdown();
     if let Some(l) = &library {
         l.shutdown();
     }

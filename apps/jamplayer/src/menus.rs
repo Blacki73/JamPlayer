@@ -374,6 +374,12 @@ impl FormWindow {
                 MenuItem::new("radio.browser", tr("menu.radio_browser")),
                 self.bindings.label("radio_browser"),
             ),
+            // Y5: Podcasts
+            with_key(
+                MenuItem::new("podcasts", tr("menu.podcasts")),
+                self.bindings.label("podcasts"),
+            ),
+            MenuItem::new("podcast.subscribe", tr("menu.podcast.subscribe")),
             // Y3: Stream-Aufnahme
             self.record_item(),
             MenuItem::separator(),
@@ -560,6 +566,8 @@ impl FormWindow {
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "open.url" => r.redraw = self.url_open(),
             "radio.browser" => r.redraw = self.rb_open(),
+            "podcasts" => r.redraw = self.pc_open(),
+            "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
             "locate" => self.locate(),
             "info" => return self.open_info(),
             "about" => {
@@ -865,6 +873,9 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some(p) = self.rb.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.pc.pane.as_mut() {
             p.set_look(look);
         }
         self.update();

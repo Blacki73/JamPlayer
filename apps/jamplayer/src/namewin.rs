@@ -62,6 +62,8 @@ pub enum Purpose {
     Address,
     /// Zugangsdaten fürs Scrobbling (Y4)
     Secret(SecretField),
+    /// Podcast abonnieren (Y5): Adresse des Feeds
+    Podcast,
 }
 
 /// Eingabefeld fürs Scrobbling (Y4).
@@ -83,6 +85,7 @@ impl Purpose {
                 "pl.rename.err",
             ],
             Purpose::Address => ["url.title", "url.label", "url.ok", "url.err"],
+            Purpose::Podcast => ["pc.sub.title", "pc.sub.label", "pc.sub.ok", "url.err"],
             Purpose::Secret(SecretField::ListenBrainzToken) => {
                 ["sc.lb.title", "sc.lb.label", "sc.ok", "sc.err"]
             }
@@ -192,6 +195,14 @@ impl NamePane {
         }
     }
 
+    /// Dialog „Podcast abonnieren“ (Y5), Feld leer.
+    pub fn podcast(look: MenuLook) -> NamePane {
+        NamePane {
+            purpose: Purpose::Podcast,
+            ..NamePane::open(look, 0, "")
+        }
+    }
+
     /// Eingabe von Zugangsdaten (Y4), Feld mit dem bisherigen Wert.
     pub fn secret(look: MenuLook, field: SecretField, value: &str) -> NamePane {
         NamePane {
@@ -251,7 +262,7 @@ impl NamePane {
         let name = self.edit.text.trim();
         let value = match self.purpose {
             Purpose::Rename => (!name.is_empty()).then(|| name.to_owned()),
-            Purpose::Address => normalize_address(name),
+            Purpose::Address | Purpose::Podcast => normalize_address(name),
             // Zugangsdaten: ohne Leerraum (leer = löschen)
             Purpose::Secret(_) => (!name.chars().any(char::is_whitespace)).then(|| name.to_owned()),
         };

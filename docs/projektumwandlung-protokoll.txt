@@ -4900,3 +4900,31 @@ Rückfragen: 306–312.
 
 2026-12-22 Spec-Team: Y4 zusammengeführt (c428f36), Antworten 306–312; make ci grün (925 Tests).
   ListenBrainz-Doku geprüft; Last.fm-/Libre.fm-Doku nicht erreichbar (402/403) – ungetestet gegen echte Dienste.
+
+2026-12-22 Implementierungs-Team: Y5 „Podcasts“ auf t07-y5 (ab b7014fa). Vorab aus Antwort 306:
+  „Last.fm/Libre.fm ungetestet gegen den echten Dienst“ in CHANGELOG (Bekannte Grenzen) und README.
+- jam-audio: spulbare Ströme (SeekSource, OpenedStream.seekable; Dekoder-Thread nimmt Spulbefehle
+  an, Länge aus dem Dekoder); Engine merkt Spulen während des Verbindens und führt es danach aus.
+- jam-net: httpseek (HttpSeek: Range-Anfragen, Vorlesen kleiner Sprünge, Rückfall ohne Range;
+  is_file_response); radio öffnet Datei-Antworten spulbar; podcast: feed (RSS/iTunes/Atom,
+  Zeichensätze, relative Adressen, Klartext), opml, Library (podcasts.json, merge, Ordner,
+  Aufräumen nur eigener Dateien), fetch mit ETag/Last-Modified, download mit .part/Fortsetzen/
+  Abbruch.
+- jam-session: settings.podcasts (Abstand 6 h, neueste laden, Löschen nach Tagen).
+- jamplayer: pcwin (Fenster „Podcasts“), pcctl (Abrufe/Downloads im Hintergrund, Takt,
+  Position und „gehört“, Playlist „Podcasts“, OPML über Dateiauswahl, Bilder über den
+  Logo-Speicher), Dialog „Podcast abonnieren“ (namewin Purpose::Podcast), Ablegen von
+  Feed-Adressen, Menüeinträge, Kürzel Strg+Umschalt+P (Einfg im Fenster abonniert), Einstellungsseite „Podcasts“
+  (vor „Über“); Texte de/en.
+Angepasste Tests: GUI sleep_timer_stops_playback (Hauptmenü hat vor „Schlaftimer …“ zwei
+  Zeilen mehr: „Podcasts …“, „Podcast abonnieren …“; Zeile 9 → 11). ACTIONS hat einen Eintrag
+  mehr, die Seite „Tastenkürzel“ ist damit voll; Seite „Scrobbling“ bleibt Nr. 5.
+  Sporadischer Fehler plmanage rename_and_delete unter Last als BUG-023 (offen) eingetragen.
+Tests (neu): jam-net podcast feed (3), mod (3), tests/podcast.rs fetch_with_etag_and_merge,
+  download_progress_cancel_and_resume, http_seek_ranges, engine_streams_episode_with_range_seek,
+  engine_streams_mp3_episode_and_seeks (lame); jam-session podcast_settings; jamplayer pcwin
+  layout_fits_and_hits, selection_actions_and_details; pcctl
+  subscribe_stream_resume_played_download, feed_addresses_recognised; GUI
+  podcast_subscribe_stream_resume (Xvfb: abonnieren über den Dialog, Folge streamen, beenden,
+  Neustart, Fortsetzen an der gemerkten Position mit Range-Anfrage).
+Rückfragen: 313–320.

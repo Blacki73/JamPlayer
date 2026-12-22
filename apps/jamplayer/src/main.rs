@@ -20,6 +20,7 @@ mod keys;
 mod lyricsync;
 mod msgwin;
 mod namewin;
+mod pcwin;
 mod radio;
 mod rbrowser;
 mod rbwin;

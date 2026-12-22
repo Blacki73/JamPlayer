@@ -1,4 +1,4 @@
-//! Netz für JamPlayer: Internetradio (Y1), Stream-Aufnahme (Y3); später Scrobbling, Podcasts.
+//! Netz für JamPlayer: Internetradio (Y1), Stream-Aufnahme (Y3), Scrobbling (Y4), Podcasts (Y5).
 //!
 //! - [`http`]: kleiner HTTP/1.0-Client über TCP bzw. TLS (rustls mit ring, Zertifikate des
 //!   Systems über `rustls-native-certs`), Weiterleitungen, Shoutcast-`ICY 200 OK`.
@@ -13,17 +13,21 @@
 //!   Serverwahl per DNS (mit Rückwärtsauflösung), Abfragen, Senderlogos auf der Platte.
 //! - [`scrobble`], [`md5`]: Scrobbling (Y4) an ListenBrainz, Last.fm und Libre.fm mit
 //!   Hörzeit-Regeln und Warteschlange auf der Platte.
+//! - [`podcast`], [`httpseek`]: Podcasts (Y5): RSS/Atom, OPML, Abos mit Status und Position,
+//!   Abruf mit ETag, Downloads mit `.part`; spulbare HTTP-Dateien über `Range`-Anfragen.
 #![forbid(unsafe_code)]
 
 pub mod dns;
 pub mod hls;
 pub mod hlslive;
 pub mod http;
+pub mod httpseek;
 pub mod icy;
 pub mod id3;
 pub mod logos;
 pub mod md5;
 pub mod ogg;
+pub mod podcast;
 pub mod radio;
 pub mod radiobrowser;
 pub mod record;

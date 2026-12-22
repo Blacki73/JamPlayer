@@ -80,6 +80,48 @@ pub struct Settings {
     /// `scrobble-credentials.json` (0600)
     #[serde(skip_serializing_if = "ScrobbleSettings::is_default")]
     pub scrobble: ScrobbleSettings,
+    /// Podcasts (Y5): Aktualisieren, automatisch laden, aufräumen; die Abos selbst stehen in
+    /// `$XDG_DATA_HOME/jamplayer/podcasts.json`
+    #[serde(skip_serializing_if = "PodcastSettings::is_default")]
+    pub podcasts: PodcastSettings,
+}
+
+/// Wählbare Abstände des Aktualisierens in Stunden (0 = nur von Hand).
+pub const PODCAST_REFRESH_HOURS: [u32; 7] = [0, 1, 2, 3, 6, 12, 24];
+/// Wählbare Tage bis zum Löschen gehörter, geladener Folgen (0 = nie).
+pub const PODCAST_DELETE_DAYS: [u32; 6] = [0, 1, 3, 7, 14, 30];
+
+/// Einstellungen der Podcasts (Y5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PodcastSettings {
+    /// Aktualisieren beim Start und alle N Stunden (0 = nur von Hand)
+    pub refresh_hours: u32,
+    /// neueste Folge eines Abos automatisch laden, wenn sie neu ist
+    pub auto_download: bool,
+    /// geladene, gehörte Folgen nach N Tagen löschen (0 = nie)
+    pub delete_after_days: u32,
+}
+
+impl Default for PodcastSettings {
+    fn default() -> Self {
+        PodcastSettings {
+            refresh_hours: 6,
+            auto_download: false,
+            delete_after_days: 0,
+        }
+    }
+}
+
+impl PodcastSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn clamp(&mut self) {
+        self.refresh_hours = self.refresh_hours.min(24 * 7);
+        self.delete_after_days = self.delete_after_days.min(365);
+    }
 }
 
 /// Einstellungen des Scrobblings (Y4); Vorgabe: alles aus.
@@ -507,6 +549,7 @@ impl Default for Settings {
             record: RecordSettings::default(),
             radio_browser: RadioBrowserSettings::default(),
             scrobble: ScrobbleSettings::default(),
+            podcasts: PodcastSettings::default(),
         }
     }
 }
@@ -529,6 +572,7 @@ impl Settings {
         s.convert.clamp();
         s.record.clamp();
         s.radio_browser.clamp();
+        s.podcasts.clamp();
         if !(1..=60).contains(&s.radio_buffer_secs) {
             s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
         }
@@ -680,6 +724,23 @@ mod tests {
             }
         );
         assert_eq!(Settings::from_json(&t.to_json()).unwrap(), t);
+    }
+
+    /// Y5: Podcasts – alle 6 h, nichts automatisch; Werte begrenzt.
+    #[test]
+    fn podcast_settings() {
+        let d = Settings::default();
+        assert_eq!(d.podcasts.refresh_hours, 6);
+        assert!(!d.podcasts.auto_download);
+        assert_eq!(d.podcasts.delete_after_days, 0);
+        assert!(!d.to_json().contains("podcasts"));
+        let s = Settings::from_json(
+            r#"{"podcasts":{"refresh_hours":9999,"auto_download":true,"delete_after_days":7}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.podcasts.refresh_hours, 24 * 7);
+        assert!(s.podcasts.auto_download);
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
     }
 
     /// Y4: Scrobbling ist aus; Ausschlüsse nach Ordner.

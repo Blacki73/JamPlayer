@@ -264,6 +264,11 @@ jamplayer --help
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
 - Die Bibliothek ist leer.
+- Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
+  Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
+  öffentlichen Doku.
+- Podcasts: nur gegen eigene lokale Feeds getestet; Spulen in gestreamten Folgen braucht
+  Bereichsanfragen (`Range`) des Servers, sonst wird bis zur Stelle vorgelesen.
 
 ### Geprüfte Skins
 
