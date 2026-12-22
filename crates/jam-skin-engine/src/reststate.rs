@@ -185,6 +185,11 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn select_tab(&self, _source: &str, _pin: &str, _index: usize) -> bool {
         false
     }
+    /// Registerkarte `from` per Ziehen auf die Stelle `to` verschieben (X2, Playlist-Karten
+    /// `prvPlaylistManager`). Liefert, ob es ausgeführt wurde.
+    fn move_tab(&self, _source: &str, _pin: &str, _from: usize, _to: usize) -> bool {
+        false
+    }
 }
 
 /// Formulare, die als eigenes Fenster erscheinen und sich dabei selbst sichtbar sehen

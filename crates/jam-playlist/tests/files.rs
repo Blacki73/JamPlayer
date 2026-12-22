@@ -90,3 +90,140 @@ fn cue_tracks_export_as_sheet_reference() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// X2: Export und Import mit Umlauten, Leerzeichen, relativen Pfaden (unterhalb des
+/// Zielordners) und absoluten Pfaden (anderswo); fehlende Dateien bleiben Einträge.
+#[test]
+fn export_import_umlauts_spaces_relative() {
+    use std::time::Duration;
+    let d = tmp("x2");
+    let music = d.join("Meine Musik");
+    std::fs::create_dir_all(&music).unwrap();
+    let entries = vec![
+        Entry {
+            title: Some("Schrei nach Liebe".into()),
+            artist: Some("Die Ärzte".into()),
+            album: Some("Die Bestie in Menschengestalt".into()),
+            duration: Some(Duration::from_millis(250_000)),
+            ..Entry::file(music.join("Ärzte/01 Schrei nach Liebe.mp3"))
+        },
+        Entry {
+            title: Some("Grüße aus Köln".into()),
+            duration: Some(Duration::from_secs(61)),
+            ..Entry::file(music.join("Gemischt/ä ö ü ß.flac"))
+        },
+        // außerhalb des Zielordners: absolut
+        Entry {
+            title: Some("Fern".into()),
+            artist: Some("Niemand".into()),
+            ..Entry::file("/anderswo/mit Leerzeichen/x.ogg")
+        },
+    ];
+    for ext in ["m3u8", "xspf", "pls"] {
+        let p = music.join(format!("Export {ext}.{ext}"));
+        formats::write(&p, &entries).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        let back = formats::read(&p, jam_playlist::text::DEFAULT_FALLBACK).unwrap();
+        assert_eq!(back.len(), 3, "{ext}: fehlende Dateien bleiben");
+        for (a, b) in back.iter().zip(&entries) {
+            assert_eq!(a.location, b.location, "{ext}");
+            assert_eq!(
+                a.duration.map(|d| d.as_secs()),
+                b.duration.map(|d| d.as_secs()),
+                "{ext}"
+            );
+        }
+        match ext {
+            "m3u8" => {
+                assert!(text.starts_with("#EXTM3U\n"), "{text}");
+                assert!(
+                    text.contains(
+                        "#EXTINF:250,Die Ärzte - Schrei nach Liebe\nÄrzte/01 Schrei nach Liebe.mp3\n"
+                    ),
+                    "{text}"
+                );
+                assert!(
+                    text.contains("\n/anderswo/mit Leerzeichen/x.ogg\n"),
+                    "{text}"
+                );
+                assert_eq!(back[0].artist.as_deref(), Some("Die Ärzte"));
+                assert_eq!(back[0].title.as_deref(), Some("Schrei nach Liebe"));
+                assert_eq!(back[1].title.as_deref(), Some("Grüße aus Köln"));
+            }
+            "xspf" => {
+                assert!(text.contains("<location>file://"), "{text}");
+                assert!(text.contains("Meine%20Musik/%C3%84rzte/01%20Schrei%20nach%20Liebe.mp3"));
+                assert!(text.contains("<creator>Die Ärzte</creator>"));
+                assert!(text.contains("<album>Die Bestie in Menschengestalt</album>"));
+                assert!(text.contains("<duration>250000</duration>"));
+                for (a, b) in back.iter().zip(&entries) {
+                    assert_eq!(
+                        (&a.title, &a.artist, &a.album),
+                        (&b.title, &b.artist, &b.album)
+                    );
+                }
+            }
+            _ => {
+                assert!(
+                    text.contains("File1=Ärzte/01 Schrei nach Liebe.mp3\n"),
+                    "{text}"
+                );
+                assert!(
+                    text.contains("File3=/anderswo/mit Leerzeichen/x.ogg\n"),
+                    "{text}"
+                );
+            }
+        }
+        // verschoben samt Musik: relative Verweise folgen, absolute bleiben
+        if ext != "xspf" {
+            let moved = d.join("Kopie");
+            std::fs::create_dir_all(&moved).unwrap();
+            let q = moved.join(p.file_name().unwrap());
+            std::fs::copy(&p, &q).unwrap();
+            let back = formats::read(&q, jam_playlist::text::DEFAULT_FALLBACK).unwrap();
+            assert_eq!(
+                back[1].location,
+                Some(Location::File(moved.join("Gemischt/ä ö ü ß.flac"))),
+                "{ext}"
+            );
+            assert_eq!(back[2].location, entries[2].location);
+        }
+    }
+    // Dateien anderer Programme: .m3u in Latin-1 mit Windows-Trennern, XSPF mit relativer
+    // URI, PLS mit Titel
+    std::fs::write(
+        music.join("alt.m3u"),
+        b"#EXTM3U\r\n#EXTINF:61,K\xFCnstler - Gr\xFC\xDFe\r\nGemischt\\\xE4 \xF6 \xFC \xDF.flac\r\n..\\Kopie\\fehlt.mp3\r\n",
+    )
+    .unwrap();
+    let e = formats::read(&music.join("alt.m3u"), jam_playlist::text::DEFAULT_FALLBACK).unwrap();
+    assert_eq!(e[0].location, entries[1].location);
+    assert_eq!(e[0].artist.as_deref(), Some("Künstler"));
+    assert_eq!(e[0].title.as_deref(), Some("Grüße"));
+    assert_eq!(e[0].duration, Some(Duration::from_secs(61)));
+    assert_eq!(
+        e[1].location,
+        Some(Location::File(d.join("Kopie/fehlt.mp3")))
+    );
+    std::fs::write(
+        music.join("rel.xspf"),
+        "<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\"><trackList><track><location>Gemischt/%C3%A4%20%C3%B6%20%C3%BC%20%C3%9F.flac</location><title>T</title><duration>1500</duration></track></trackList></playlist>",
+    )
+    .unwrap();
+    let e = formats::read(
+        &music.join("rel.xspf"),
+        jam_playlist::text::DEFAULT_FALLBACK,
+    )
+    .unwrap();
+    assert_eq!(e[0].location, entries[1].location);
+    assert_eq!(e[0].duration, Some(Duration::from_millis(1500)));
+    std::fs::write(
+        music.join("x.pls"),
+        "[playlist]\nFile1=Gemischt/ä ö ü ß.flac\nTitle1=Grüße\nLength1=61\nNumberOfEntries=1\n",
+    )
+    .unwrap();
+    let e = formats::read(&music.join("x.pls"), jam_playlist::text::DEFAULT_FALLBACK).unwrap();
+    assert_eq!(e[0].location, entries[1].location);
+    assert_eq!(e[0].title.as_deref(), Some("Grüße"));
+    std::fs::remove_dir_all(d).unwrap();
+}

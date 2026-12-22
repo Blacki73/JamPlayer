@@ -58,7 +58,7 @@ pub fn about_text() -> String {
 }
 
 /// Tastenkürzel in Menüs: nur wenn belegt.
-fn with_key(item: MenuItem, label: String) -> MenuItem {
+pub(super) fn with_key(item: MenuItem, label: String) -> MenuItem {
     if label.is_empty() {
         item
     } else {
@@ -288,7 +288,10 @@ impl FormWindow {
                     .mark(Mark::Radio, Some(p.id) == shown)
             })
             .collect();
-        // intelligente Playlists (W5)
+        // Verwaltung der angezeigten Playlist (X2), intelligente Playlists (W5)
+        v.push(MenuItem::separator());
+        let k = shown.and_then(|id| all.iter().position(|p| p.id == id));
+        v.extend(self.pl_items(k));
         v.push(MenuItem::separator());
         v.push(MenuItem::new("smart.new", tr("smart.menu.new")).enabled(self.smart_available()));
         v
@@ -322,6 +325,8 @@ impl FormWindow {
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
         let items = self.menu_items(req);
         self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
+        // Nachfrage eines Befehls daraus an derselben Stelle (X2)
+        self.plm.last_menu = Some((at, from));
     }
 
     /// Offene Menüs als Fensterliste.
@@ -419,6 +424,7 @@ impl FormWindow {
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ if id.starts_with("ml.") => return self.ml_menu_command(id),
             _ if id.starts_with("smart.") => return self.smart_menu_command(id),
+            _ if id.starts_with("plm.") => return self.pl_menu_command(id),
             _ if id.starts_with("rate:") => {
                 if let Some(n) = id.strip_prefix("rate:").and_then(|n| n.parse::<u8>().ok()) {
                     let paths = self.playlist_menu_paths();
@@ -649,6 +655,9 @@ impl FormWindow {
             p.model.skin = Some(path.to_path_buf());
         }
         if let Some(p) = self.smart.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.plm.rename.as_mut() {
             p.set_look(look);
         }
         self.update();

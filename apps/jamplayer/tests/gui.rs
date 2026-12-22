@@ -3003,7 +3003,7 @@ fn infobox_lyrics_wheel_scrolls() {
 #[test]
 #[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
 fn smart_playlist_five_stars() {
-    use jam_skin_engine::menu::{MenuItem, MenuStack};
+    use jam_skin_engine::menu::MenuStack;
     if std::env::var_os("DISPLAY").is_none() {
         eprintln!("test-gui: kein DISPLAY, übersprungen");
         return;
@@ -3097,11 +3097,9 @@ fn smart_playlist_five_stars() {
         "AIMPMainForm",
     )
     .unwrap();
-    let items = vec![
-        MenuItem::new("smart.edit:0", "Bearbeiten …").enabled(false),
-        MenuItem::separator(),
-        MenuItem::new("smart.new", "Neue intelligente Playlist …"),
-    ];
+    // X2: vorn die Verwaltung, dann die intelligenten Playlists (Zeilen hängen nur von der
+    // Folge der Einträge und Trennlinien ab)
+    let items = tab_menu_items();
     let stack = MenuStack::open(
         form.menu_look(),
         items,
@@ -3109,7 +3107,7 @@ fn smart_playlist_five_stars() {
         jam_render::Rect::new(0, 0, 4000, 4000),
     );
     let level = &stack.levels()[0];
-    let (ry, rh) = level.layout.rows[2];
+    let (ry, rh) = level.layout.rows[9];
     let (ix, iy) = (
         (level.rect.x + 30) as i16,
         (level.rect.y + ry + rh / 2) as i16,
@@ -3182,7 +3180,7 @@ fn smart_playlist_five_stars() {
 /// „Neue intelligente Playlist …“ (dritte Zeile des Kartenmenüs; Zeilenlage wie das Menü des
 /// Formular-Testskins).
 fn tab_menu_new_smart(conn: &RustConnection, root: Window, mx: i16, my: i16, log: &str) {
-    use jam_skin_engine::menu::{MenuItem, MenuStack};
+    use jam_skin_engine::menu::MenuStack;
     fake(conn, root, "move", mx, my);
     fake_right(conn, root, mx, my, true);
     fake_right(conn, root, mx, my, false);
@@ -3193,11 +3191,9 @@ fn tab_menu_new_smart(conn: &RustConnection, root: Window, mx: i16, my: i16, log
         "AIMPMainForm",
     )
     .unwrap();
-    let items = vec![
-        MenuItem::new("smart.edit:0", "Bearbeiten …").enabled(false),
-        MenuItem::separator(),
-        MenuItem::new("smart.new", "Neue intelligente Playlist …"),
-    ];
+    // X2: vorn die Verwaltung, dann die intelligenten Playlists (Zeilen hängen nur von der
+    // Folge der Einträge und Trennlinien ab)
+    let items = tab_menu_items();
     let stack = MenuStack::open(
         form.menu_look(),
         items,
@@ -3205,7 +3201,7 @@ fn tab_menu_new_smart(conn: &RustConnection, root: Window, mx: i16, my: i16, log
         jam_render::Rect::new(0, 0, 4000, 4000),
     );
     let level = &stack.levels()[0];
-    let (ry, rh) = level.layout.rows[2];
+    let (ry, rh) = level.layout.rows[9];
     let (ix, iy) = (
         (level.rect.x + 30) as i16,
         (level.rect.y + ry + rh / 2) as i16,
@@ -3223,6 +3219,53 @@ fn tab_menu_new_smart(conn: &RustConnection, root: Window, mx: i16, my: i16, log
     std::thread::sleep(Duration::from_millis(200));
     fake(conn, root, "down", ix, iy);
     fake(conn, root, "up", ix, iy);
+}
+
+/// Einträge des Kartenmenüs (X2: Verwaltung, dann intelligente Playlists), wie
+/// `plmanage.rs`/`smartctl.rs` sie bilden; für die Lage der Zeilen.
+fn tab_menu_items() -> Vec<jam_skin_engine::menu::MenuItem> {
+    use jam_skin_engine::menu::MenuItem;
+    vec![
+        MenuItem::new("plm.new", "Neue Playlist").shortcut("Strg+N"),
+        MenuItem::new("plm.rename:0", "Umbenennen …").shortcut("F2"),
+        MenuItem::new("plm.delete:0", "Löschen").shortcut("Strg+W"),
+        MenuItem::separator(),
+        MenuItem::new("plm.export:0", "Exportieren …"),
+        MenuItem::new("plm.import", "Importieren …"),
+        MenuItem::separator(),
+        MenuItem::new("smart.edit:0", "Bearbeiten …").enabled(false),
+        MenuItem::separator(),
+        MenuItem::new("smart.new", "Neue intelligente Playlist …"),
+    ]
+}
+
+/// Bildschirmlage der Mitte von Zeile `row` eines Menüs mit `items`, geöffnet bei
+/// (`mx`, `my`), im Aussehen des Formular-Testskins.
+fn menu_row(
+    items: Vec<jam_skin_engine::menu::MenuItem>,
+    mx: i16,
+    my: i16,
+    row: usize,
+) -> (i16, i16) {
+    let form = Form::load(
+        &migrate_skin(&read_skin(&testskin::acs5_forms()).unwrap().skin)
+            .unwrap()
+            .skin,
+        "AIMPMainForm",
+    )
+    .unwrap();
+    let stack = jam_skin_engine::menu::MenuStack::open(
+        form.menu_look(),
+        items,
+        (i32::from(mx), i32::from(my)),
+        jam_render::Rect::new(0, 0, 4000, 4000),
+    );
+    let level = &stack.levels()[0];
+    let (ry, rh) = level.layout.rows[row];
+    (
+        (level.rect.x + 30) as i16,
+        (level.rect.y + ry + rh / 2) as i16,
+    )
 }
 
 /// W7 (Freigabe 0.5.0): Smoke-Test der Bibliothek unter Xvfb mit dem Formular-Testskin. Ein
@@ -3377,5 +3420,207 @@ fn smoke_library_smart_playlist() {
     let json = std::fs::read_to_string(&session).unwrap();
     assert!(json.contains("\"smart\""), "{json}");
     assert_eq!(json.matches("titel-").count(), 3, "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const XK_RETURN: u32 = 0xff0d;
+const XK_F2: u32 = 0xffbf;
+
+/// X2: Playlists verwalten unter Xvfb (Formular-Testskin mit Registerkarten). Strg+N legt
+/// „Neue Playlist“ an, F2 öffnet „Playlist umbenennen“ (Eingabe „rock“, Eingabe-Taste);
+/// über das Kartenmenü wird „Default“ exportiert (`JAMPLAYER_TEST_CHOOSE` statt
+/// Dateiauswahl), Strg+W löscht sie nach Nachfrage, „Importieren …“ holt sie als neue
+/// Playlist zurück. Sitzung und M3U8-Datei werden geprüft.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn playlist_manage_export_import() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-x2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let music = dir.join("lieder mit Leerzeichen");
+    std::fs::create_dir_all(&music).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let files: Vec<_> = (1..=3)
+        .map(|n| {
+            let p = music.join(format!("Ä {n}.wav"));
+            silent_wav(&p, 20);
+            p
+        })
+        .collect();
+    let export = dir.join("Liste Ä.m3u8");
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_TEST_CHOOSE", &export)
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let mut win = None;
+    wait("kein Hauptfenster", &|| {
+        find_titled(&conn, root, "JamPlayer").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    if let Some(w) = find_titled(&conn, root, "JamPlayer") {
+        win = Some(w);
+    }
+    let win = win.unwrap();
+    let focus = |w: Window| {
+        conn.set_input_focus(xproto::InputFocus::PARENT, w, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
+    let (tx, ty, _, th) = testskin::PL_TABS;
+    let tab_w = testskin::PL_TAB_W;
+    let [_, active] = testskin::PL_TAB_FRAMES;
+    let tab = |k: i32| {
+        win_shot(&conn, win, (tx + k * tab_w + 3, ty + th / 2, 1, 1))
+            .first()
+            .copied()
+    };
+    let border = {
+        let c = testskin::MENU_BORDER1;
+        u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])
+    };
+    let (wx, wy) = origin(&conn, win, root);
+    let (mx, my) = (wx + (tx + 10) as i16, wy + (ty + th / 2) as i16);
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", x, y);
+        std::thread::sleep(Duration::from_millis(150));
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    // Kartenmenü der ersten Karte öffnen und Zeile `row` wählen
+    let tab_menu = |row: usize| {
+        std::thread::sleep(Duration::from_millis(300));
+        fake(&conn, root, "move", mx + 1, my);
+        fake(&conn, root, "move", mx, my);
+        fake_right(&conn, root, mx, my, true);
+        fake_right(&conn, root, mx, my, false);
+        wait("kein Kartenmenü", &|| {
+            root_shot(&conn, root, (mx, my, 1, 1))[0] == border
+        });
+        let (ix, iy) = menu_row(tab_menu_items(), mx, my, row);
+        click(ix, iy);
+    };
+    wait("Karte „Default“ nicht aktiv", &|| {
+        tab(0) == Some(rgb(active))
+    });
+    // Strg+N: neue Playlist, gezeigt
+    focus(win);
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x6e);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("neue Karte nicht aktiv", &|| tab(1) == Some(rgb(active)));
+    // F2: umbenennen
+    tap(&conn, root, XK_F2);
+    wait("kein Dialog „Playlist umbenennen“", &|| {
+        find_titled(&conn, root, "Playlist umbenennen").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let dlg = find_titled(&conn, root, "Playlist umbenennen").unwrap();
+    focus(dlg);
+    for k in [0x72, 0x6f, 0x63, 0x6b] {
+        tap(&conn, root, k);
+    }
+    tap(&conn, root, XK_RETURN);
+    wait("Dialog bleibt offen", &|| {
+        find_titled(&conn, root, "Playlist umbenennen").is_none()
+    });
+    // „Default“ exportieren (Kartenmenü, Zeile „Exportieren …“)
+    focus(win);
+    tab_menu(4);
+    wait("keine Exportdatei", &|| export.exists());
+    wait("Karte „Default“ nicht gewählt", &|| {
+        tab(0) == Some(rgb(active))
+    });
+    // Strg+W: Nachfrage an der Maus (letzte Lage im Hauptfenster), „Löschen“
+    focus(win);
+    fake(&conn, root, "move", mx + 1, my);
+    fake(&conn, root, "move", mx, my);
+    std::thread::sleep(Duration::from_millis(200));
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x77);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("keine Nachfrage", &|| {
+        root_shot(&conn, root, (mx, my, 1, 1))[0] == border
+    });
+    let ask = vec![
+        jam_skin_engine::menu::MenuItem::new("plm.ask", "„Default“ mit 3 Einträgen löschen?")
+            .enabled(false),
+        jam_skin_engine::menu::MenuItem::new("plm.delete.yes:1", "Löschen"),
+        jam_skin_engine::menu::MenuItem::new("plm.no", "Abbrechen"),
+    ];
+    let (ix, iy) = menu_row(ask, mx, my, 1);
+    click(ix, iy);
+    wait("Nachfrage bleibt offen", &|| {
+        root_shot(&conn, root, (mx, my, 1, 1))[0] != border
+    });
+    // nur noch „rock“; „Importieren …“ legt die exportierte Liste als zweite an
+    focus(win);
+    tab_menu(5);
+    wait("importierte Karte nicht aktiv", &|| {
+        tab(1) == Some(rgb(active))
+    });
+    // Beenden über den Knopf; Sitzung und Datei prüfen
+    click(wx + 70, wy + 20);
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let err = stderr();
+    assert!(status.success(), "{status:?}\n{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let text = std::fs::read_to_string(&export).unwrap();
+    assert!(text.starts_with("#EXTM3U\n"), "{text}");
+    assert!(
+        text.contains("\nlieder mit Leerzeichen/Ä 1.wav\n"),
+        "relativ: {text}"
+    );
+    assert_eq!(text.matches("#EXTINF:20,").count(), 3, "{text}");
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    let json: String = st
+        .to_json()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let rock = json.find("\"name\":\"rock\"").expect(&json);
+    let list = json.find("\"name\":\"ListeÄ\"").expect(&json);
+    assert!(rock < list, "{json}");
+    assert!(!json.contains("\"name\":\"Default\""), "{json}");
+    assert_eq!(json.matches("Ä1.wav").count(), 1, "{json}");
+    assert_eq!(json.matches(".wav").count(), 3, "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }

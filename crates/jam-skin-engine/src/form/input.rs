@@ -76,6 +76,14 @@ enum Press {
     ScrollBar(HitTarget, i32),
     /// Druck auf einen Stern eines `Rating` (W3): beim Loslassen darüber setzen
     Rating(HitTarget),
+    /// Druck auf Registerkarte `k` eines `TabControl` mit Datenquelle `src.pin` (X2):
+    /// Loslassen über einer anderen Karte verschiebt sie dorthin
+    Tab {
+        t: HitTarget,
+        k: usize,
+        src: String,
+        pin: String,
+    },
     /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
     Ignored,
 }
@@ -311,7 +319,7 @@ impl Form {
                 }
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
-            Press::Button(_) | Press::Ignored | Press::Playlist { .. } => {}
+            Press::Button(_) | Press::Ignored | Press::Playlist { .. } | Press::Tab { .. } => {}
             Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
                     r.redraw = f.scrollbar_drag(t.node, y, grab);
@@ -391,6 +399,23 @@ impl Form {
         }
         self.input.hover = new;
         changed
+    }
+
+    /// Liegt (`x`, `y`) auf einem `TabControl` der Playlists (Datenquelle
+    /// `prvPlaylistManager`)? X2: Ablegen von Dateien dort importiert sie als Playlists.
+    pub fn playlist_tabs_at(&self, x: i32, y: i32) -> bool {
+        let Some(t) = self.hit_test(x, y) else {
+            return false;
+        };
+        let Some(f) = self.target_form(&t.forms) else {
+            return false;
+        };
+        let n = &f.nodes[t.node];
+        n.kind == NodeKind::Control
+            && n.class.eq_ignore_ascii_case("TabControl")
+            && n.bindings
+                .iter()
+                .any(|b| b.source.trim().eq_ignore_ascii_case("prvPlaylistManager"))
     }
 
     /// Taste gedrückt bei (`x`, `y`). Links: Knöpfe, Regler, Verschieben; rechts auf einem
@@ -520,14 +545,19 @@ impl Form {
             let m = self.input.modifiers;
             let mut press = Press::Ignored;
             if let Some(f) = self.target_form_mut(&t.forms) {
-                // Registerkarte (W5): Datenquelle umschalten
+                // Registerkarte (W5): Datenquelle umschalten; Ziehen verschiebt sie (X2)
                 if let Some((k, src, pin)) = f.tab_at(t.node, x, y) {
                     r.acted = f
                         .actions
                         .as_ref()
                         .is_some_and(|a| a.select_tab(&src, &pin, k));
                     r.redraw = r.acted;
-                    self.input.press = Press::Ignored;
+                    self.input.press = Press::Tab {
+                        t: t.clone(),
+                        k,
+                        src,
+                        pin,
+                    };
                     return r;
                 }
                 if f.is_playlist(t.node) && f.click_playlist_mark(t.node, x, y) {
@@ -688,6 +718,21 @@ impl Form {
                 let hit = self.hit_test(x, y);
                 self.update_rating_hover(hit.as_ref(), x, y);
                 self.update_hover(hit);
+            }
+            Press::Tab { t, k, src, pin } => {
+                // Loslassen über einer anderen Karte desselben `TabControl` (X2)
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    if let Some((to, s2, p2)) = f.tab_at(t.node, x, y) {
+                        if to != k && s2 == src && p2 == pin {
+                            r.acted = f
+                                .actions
+                                .as_ref()
+                                .is_some_and(|a| a.move_tab(&src, &pin, k, to));
+                            r.redraw = r.acted;
+                        }
+                    }
+                }
+                r.redraw |= self.update_hover(self.hit_test(x, y));
             }
             Press::Window(..) | Press::Ignored | Press::None => {
                 r.redraw = self.update_hover(self.hit_test(x, y));

@@ -333,3 +333,15 @@ Vorlage:
 - Tests: jam-skin-engine tests/scrollview_w4.rs (`position_and_page_size`,
   `wheel_scrolls_three_lines`); jamplayer formwins `infobox_lyrics_scroll`, infowin
   `lyrics_scroll_and_bar`; GUI `infobox_lyrics_wheel_scrolls`.
+
+## BUG-020: Tippen im Dialog „Intelligente Playlist“ wirkungslos
+- Status: behoben (verifiziert am 2026-12-22)
+- Komponente(n): apps/jamplayer/src/smartwin.rs (W5), gefunden mit apps/jamplayer/src/namewin.rs (X2)
+- Symptom: In einem echten Fenster erschienen getippte Buchstaben, Ziffern und Leerzeichen nicht
+  in den Textfeldern des Dialogs; nur Rücktaste, Pfeile usw. wirkten.
+- Ursache: Das Fenster meldet Zeichentasten mit Taste (`Key::Char`/`Key::Space`) und Text. Der
+  Dialog wertete den Text nur ohne Taste aus; die Komponententests riefen ihn nur so auf.
+- Lösung: Eingegebener Text (ohne Strg/Alt, ohne Steuerzeichen) wird zuerst eingefügt, wie in
+  der Dateiinfo; der neue Umbenennen-Dialog macht es ebenso.
+- Tests: jamplayer smartwin `char_key_with_text_types`, namewin
+  `typing_replaces_and_enter_renames`; GUI `playlist_manage_export_import` (tippt „rock“).

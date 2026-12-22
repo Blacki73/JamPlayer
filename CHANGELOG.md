@@ -2,6 +2,25 @@
 
 ## 0.6.0 – in Arbeit
 
+### Neu
+
+- **Playlists verwalten (X2):** Neue Playlist (Strg+N), Umbenennen (F2, kleiner Dialog),
+  Löschen (Strg+W; mit Nachfrage, wenn die Playlist Einträge hat; die letzte Playlist wird
+  geleert; Löschen der laufenden stoppt die Wiedergabe; bei intelligenten Playlists auch die
+  Definition) über das Kartenmenü und die Playlist-Liste. Registerkarten per Ziehen
+  umsortieren (in der Sitzung gespeichert). Export als M3U8 (Standard), M3U, XSPF oder PLS;
+  Import über das Menü oder Ablegen auf der Registerleiste, fehlende Dateien bleiben als
+  Einträge mit den Angaben aus der Playlist-Datei.
+
+### Geändert
+
+- M3U-Export schreibt `#EXTINF:Sekunden,Interpret - Titel`; beim Import wird dieser Text an
+  „ - “ in Interpret und Titel geteilt. XSPF-Export schreibt immer absolute `file://`-URIs.
+
+### Behoben
+
+- Tippen in die Textfelder des Dialogs „Intelligente Playlist“ blieb wirkungslos (BUG-020).
+
 ### Verbessert
 
 - **Bibliothek sparsamer (X1):** Interpret, Album, Album-Interpret, Genre, Jahr, Format und

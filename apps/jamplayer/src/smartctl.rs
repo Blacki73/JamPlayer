@@ -111,7 +111,7 @@ impl FormWindow {
     }
 
     /// Definitionen speichern.
-    fn smart_save(&self) {
+    pub(super) fn smart_save(&self) {
         if let Some(f) = &self.smart.file {
             if let Err(e) = self.smart.store.save(f) {
                 eprintln!("{}: {e}", f.display());
@@ -237,8 +237,9 @@ impl FormWindow {
         true
     }
 
-    /// Kontextmenü der Registerkarte `k` (W5).
-    pub(super) fn tab_menu(&self, k: usize) -> Vec<MenuItem> {
+    /// Einträge für intelligente Playlists im Kontextmenü der Registerkarte `k` (W5; davor
+    /// die Verwaltung, X2).
+    pub(super) fn smart_tab_items(&self, k: usize) -> Vec<MenuItem> {
         let smart = self.smart_id_at(k);
         let mut v = vec![
             MenuItem::new(&format!("smart.edit:{k}"), tr("smart.menu.edit"))
@@ -699,6 +700,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// X2: Umbenennen ändert auch den Namen der Definition; Löschen entfernt die
+    /// Definition.
+    #[test]
+    fn delete_smart_playlist_removes_definition() {
+        let (mut win, _lib, dir) = smart_window("delete");
+        create_five_stars(&mut win);
+        let k = win.state().playlist_tab;
+        let pid = win.session().unwrap().playlists.all()[k].id;
+        win.pl_rename(pid, "Beste");
+        assert_eq!(win.smart_store().playlists[0].name, "Beste");
+        // ohne bewertete Titel leer: ohne Nachfrage gelöscht
+        assert!(titles(&win).is_empty());
+        win.run_menu_command(&format!("plm.delete:{k}"));
+        assert_eq!(win.pl_asking(), None);
+        assert!(
+            win.smart_store().playlists.is_empty(),
+            "Definition entfernt"
+        );
+        assert_eq!(win.session().unwrap().playlists.all().len(), 1);
+        assert_eq!(win.state().playlist_tabs, ["Default"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Registerkarte anklicken wechselt die Playlist; Rechtsklick öffnet ihr Menü.
     #[test]
     fn tab_click_selects_playlist() {
@@ -733,9 +757,14 @@ mod tests {
         ));
         win.tick();
         assert_eq!(win.state().playlist_tab, 1);
-        let items = win.tab_menu(1);
-        assert!(items[0].enabled, "Bearbeiten verfügbar");
-        assert!(!win.tab_menu(0)[0].enabled, "gewöhnliche Playlist");
+        let edit = |items: Vec<MenuItem>| {
+            items
+                .into_iter()
+                .find(|i| i.id.starts_with("smart.edit:"))
+                .unwrap()
+        };
+        assert!(edit(win.tab_menu(1)).enabled, "Bearbeiten verfügbar");
+        assert!(!edit(win.tab_menu(0)).enabled, "gewöhnliche Playlist");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
