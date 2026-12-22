@@ -3978,3 +3978,5 @@ Tests (+13; make ci 624): jam-tags fileinfo (Zahlen/Zeit) und tests/fileinfo.rs 
 Systempakete: keine neuen (lame, flac, metaflac schon im Containerfile).
 Rückfragen: 195–200. Bekannte Grenze 194 (Wayland: minimieren statt verstecken) in README
   „Bekannte Einschränkungen“ ergänzt.
+
+2026-12-22 Spec-Team: V2 zusammengeführt (45f5209), Antworten 195–200, BUG-017 (Kontrast Dateiinfo).

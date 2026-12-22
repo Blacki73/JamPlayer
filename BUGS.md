@@ -276,3 +276,13 @@ Vorlage:
   des Hauptfensters (z. B. Entf zweimal).
 - Lösung: nachgereichte Ereignisse (`is_synthetic`) werden in allen Fenstern übergangen.
 - Tests: apps/jamplayer/tests/gui.rs `fileinfo_f4_edit_save`.
+
+## BUG-017: Dateiinfo mit dunklem Skin kaum lesbar
+- Status (Fund): Spec-Team 2026-12-22 (Sichtprüfung V2 unter Xvfb, Skin Pandemic)
+- Komponente(n): apps/jamplayer infowin (Farben aus Skin-Gruppe `menu`)
+- Symptom: Hintergrund hell (Vorgabe), Beschriftungen und Werte in der hellen Menüschrift des
+  Skins (FFCBCBCB) → kaum Kontrast; aktive Registerkarte hellblau.
+- Erwartung: Hintergrund und Rahmen aus dem Skin (Farbe aus `Texture` Einzelbild 0 bzw.
+  `ColorBorder1/2`) **zusammen** mit der Skin-Schrift, oder beides aus der Vorgabe; nie gemischt.
+  Mindestkontrast prüfen (Vorschlag WCAG 4,5:1), sonst Vorgabe.
+- Status: offen.

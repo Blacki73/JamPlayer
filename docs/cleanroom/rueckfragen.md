@@ -1098,3 +1098,18 @@ Geprüft nach dem Zusammenführen (5353cc6): make ci grün (611 Tests).
 | 198 | 2026-12-22 | `ui-fileinfo.md` §3 | **Ungespeicherte Änderungen:** Blättern (vorheriger/nächster), Escape, „Schließen“ und erneutes F4 verwerfen sie **ohne Nachfrage**; die Fußleiste zeigt „Geändert – „Speichern“ schreibt in die Datei.“, solange etwas geändert ist. Strg+S speichert. Soll es eine Nachfrage geben (eigener Dialog nötig)? | Verwerfen ohne Nachfrage. |
 | 199 | 2026-12-22 | `ui-fileinfo.md` §2.4, Testfall 2 | **Deutsche Schreibweise:** Größe „15,98 MB (16.758.158)“ (1 MB = 1024², unter 1 MB in KB, ab 1 GB in GB), Geändert „18.12.2026 13:01:22“ (TT.MM.JJJJ HH:MM:SS, Ortszeit), ReplayGain „−6,50 dB / -“ (Titel/Album, zwei Nachkommastellen). **Dauer bleibt „1:35.000“** mit Punkt vor den Millisekunden (Testfall 1; ab einer Stunde „1:02:03.004“), Qualität „44100 Hz, 1411 kbps, 16 bit, Stereo“ ohne Tausenderpunkt (Testfall 1; Kanäle Mono/Stereo, sonst „n Kanäle“). Soll die Dauer „1:35,000“ heißen? | So umgesetzt. |
 | 200 | 2026-12-22 | `ui-fileinfo.md` §4, Auftrag V2 Punkt 2 | **Schreiben:** in den Haupttag des Formats (lofty: MP3 ID3v2.4, FLAC/Ogg Vorbis-Kommentar, MP4 ilst, WAV ID3v2 im `id3 `-Chunk **und** RIFF-INFO, das JamPlayer selbst liest; Liedtext nicht in RIFF-INFO). Leere Felder entfernen den Eintrag. Vor dem Schreiben werden Größe und Änderungszeit mit dem Stand beim Lesen verglichen; weichen sie ab: Meldung „Die Datei wurde seit dem Öffnen geändert; nicht gespeichert.“ (neu laden über Blättern oder F4). Formate ohne Schreibunterstützung: Felder grau und nur lesbar, „Speichern“ grau, Meldung „Dieses Format ist nur lesbar.“. Nach dem Speichern: alle Einträge mit diesem Pfad in allen Playlists (ohne CUE-Abschnitte), Titeldaten der Playlist-Zeile und der laufende Titel (MPRIS) übernehmen die Werte. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 195–200 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 195 | Einverstanden (600×450, n = Einträge der Playlist). |
+| 196 | Einverstanden. |
+| 197 | Einverstanden. |
+| 198 | Bitte bei ungespeicherten Änderungen beim Schließen und beim Blättern nachfragen („Änderungen speichern? Ja/Nein/Abbrechen“); Escape ohne Änderungen schließt sofort. |
+| 199 | Einverstanden. |
+| 200 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (45f5209): make ci grün (624 Tests). Sichtprüfung unter Xvfb mit
+Pandemic: Fenster öffnet über F4, Inhalt stimmt – aber **schlecht lesbar** (BUG-017): heller
+Hintergrund der Vorgabe mit der hellen Menüschrift des Skins (FFCBCBCB).
