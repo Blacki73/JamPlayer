@@ -1332,3 +1332,11 @@ W6 entfällt für 0.5.0; Risiko bleibt in PLAN §5.
 | # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
 |---|---|---|---|---|
 | 237 | 2026-12-22 | Antwort 219, PLAN §5 R10, Auftrag W7 Punkt 3 | **Speicherbedarf großer Bibliotheken.** Messung (`make bench-library`, Release-Build, synthetische Einträge, je frischer Prozess): 100 000 Titel laden in 0,86 s (unter 2 s), belegen aber **324 MB** (Spitze beim Laden 410 MB, Datei 37,7 MB); 10 000 Titel 33 MB, 50 000 Titel 162 MB. Abfragen bleiben schnell (≤ 22 ms). Ursache: je Titel liegen alle Texte mehrfach im Speicher (Tags, kleingeschriebene Schlüssel, Suchtext, Ordner), dazu die JSON-Zeichenkette beim Laden. **Vorschlag** (stufenweise, nach 0.5.0): (1) ohne Formatwechsel: Interpret/Album/Genre/Ordner als geteilte Zeichenketten (ein Exemplar je Wert), Suchtext nicht vorrechnen, sondern die Schlüssel durchsuchen, JSON beim Laden als Strom lesen (keine ganze Datei im Speicher) – erwartet etwa halber Bedarf; (2) falls das nicht reicht: kompaktes Binärformat (z. B. `postcard`, reines Rust) bzw. eine eingebettete Datenbank (`redb`) mit Laden im Hintergrund. Welche Stufe, und ab welcher Größe? | Kein Umbau in W7; Grenze im CHANGELOG genannt. |
+
+### Antwort des Spec-Teams zu 237 (2026-12-22)
+Stufe 1 (gleiches Dateiformat, Werte nur einmal, kein vorberechneter Suchtext, Lesen als Strom)
+im nächsten Meilenstein umsetzen; Ziel ≤ 150 MB bei 100 000 Titeln. Stufe 2 nur, wenn Stufe 1
+das Ziel verfehlt (erneute Rückfrage). Für 0.5.0 als bekannte Grenze geführt.
+
+Geprüft nach dem Zusammenführen (f6b9e89): make ci grün (749 Tests), make dist baut die
+0.5.0-Pakete, `--version` meldet 0.5.0. Wartet auf Freigabe durch den Projektinhaber.
