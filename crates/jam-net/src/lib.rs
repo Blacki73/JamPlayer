@@ -9,21 +9,30 @@
 //!   MPEG-TS-Demultiplexer, Titel aus ID3.
 //! - [`record`], [`ogg`]: Stream-Aufnahme (Y3): Rohdaten bzw. über den Konverter, eine Datei
 //!   je Titel, Ogg an Seitengrenzen mit Kopfseiten.
+//! - [`radiobrowser`], [`dns`], [`logos`]: Sendersuche über radio-browser.info (Y3b):
+//!   Serverwahl per DNS (mit Rückwärtsauflösung), Abfragen, Senderlogos auf der Platte.
 #![forbid(unsafe_code)]
 
+pub mod dns;
 pub mod hls;
 pub mod hlslive;
 pub mod http;
 pub mod icy;
 pub mod id3;
+pub mod logos;
 pub mod ogg;
 pub mod radio;
+pub mod radiobrowser;
 pub mod record;
 pub mod ts;
 pub mod url;
 
 pub use http::{Client, HttpError, Response};
+pub use logos::LogoCache;
 pub use radio::{LinkState, Radio, RadioSettings, StreamStatus};
+pub use radiobrowser::{
+    Category, CategoryKind, Discovery, Query, RadioBrowser, RbError, Station, Top,
+};
 pub use record::{RecordFormat, RecordOptions, RecordStatus};
 pub use url::Url;
 

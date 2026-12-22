@@ -36,8 +36,20 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   „Aufnahme“ in den Einstellungen (Zielordner, Dateinamen, Format, Aufteilen); Dauer und
   Größe im Tooltip des Infobereichs und an den Skin-Pins (`State`, `Flashing`,
   `RecordingDuration`, `RecordingFileName`, `RecordingFileSize`).
+- **Radio-Browser (Y3b):** „Radio-Browser …“ im Hauptmenü (Strg+Umschalt+R) sucht Sender
+  über die öffentliche API von radio-browser.info: Suche nach Namen mit den Filtern Genre,
+  Land und Sprache, Listen „Beliebt“ und „Bestbewertet“, „Mehr laden“ für weitere Seiten.
+  Doppelklick spielt den Sender, „Zur Playlist ‚Radio‘“ speichert ihn, „Favorit“ merkt ihn
+  (auch ohne Netz nutzbar). Senderlogos werden im Hintergrund geladen und zwischengespeichert
+  (`~/.cache/jamplayer/radio-logos`) und erscheinen beim Abspielen als Cover im Hauptfenster,
+  in der Infobox und über MPRIS. „Abrufe für Beliebtheitsstatistik melden“ (Vorgabe an)
+  meldet den Start eines Senders an den Dienst; dieser sieht dabei die IP-Adresse.
+  Senderdaten werden nur abgefragt, nicht mitgeliefert.
 
 ### Geändert
+
+- **Tastenkürzel (Y3b):** Bei Buchstaben zählt Umschalt jetzt mit (Strg+Umschalt+R ist
+  nicht mehr dasselbe wie Strg+R).
 
 - **Einstellungen, Seite „Tastenkürzel“ (Y3):** Zeilen etwas enger, „Vorgaben
   wiederherstellen“ und „Globale Kürzel neu zuordnen …“ nebeneinander; der zweite Knopf lag

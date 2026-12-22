@@ -367,6 +367,11 @@ impl FormWindow {
                 MenuItem::new("open.url", tr("menu.open.url")),
                 self.bindings.label("open_url"),
             ),
+            // Y3b: Radio-Browser
+            with_key(
+                MenuItem::new("radio.browser", tr("menu.radio_browser")),
+                self.bindings.label("radio_browser"),
+            ),
             // Y3: Stream-Aufnahme
             self.record_item(),
             MenuItem::separator(),
@@ -552,6 +557,7 @@ impl FormWindow {
             "open.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Open),
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "open.url" => r.redraw = self.url_open(),
+            "radio.browser" => r.redraw = self.rb_open(),
             "locate" => self.locate(),
             "info" => return self.open_info(),
             "about" => {
@@ -848,6 +854,9 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some(p) = self.conv.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.rb.pane.as_mut() {
             p.set_look(look);
         }
         self.update();

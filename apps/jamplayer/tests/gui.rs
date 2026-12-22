@@ -3958,7 +3958,7 @@ fn sleep_timer_stops_playback() {
         root_shot(&conn, root, (mx, my, 1, 1))[0] == border
     });
     // Zeilen bis „Schlaftimer …“ wie `menus.rs` (Über, Einstellungen, —, Dateien, Ordner,
-    // Adresse, Aufnahme (Y3), —)
+    // Adresse, Radio-Browser (Y3b), Aufnahme (Y3), —)
     use jam_skin_engine::menu::MenuItem;
     let items = vec![
         MenuItem::new("about", "Über JamPlayer"),
@@ -3967,6 +3967,7 @@ fn sleep_timer_stops_playback() {
         MenuItem::new("open.files", "Dateien öffnen …"),
         MenuItem::new("open.folder", "Ordner öffnen …"),
         MenuItem::new("open.url", "Adresse öffnen …").shortcut("Strg+U"),
+        MenuItem::new("radio.browser", "Radio-Browser …").shortcut("Strg+Umschalt+R"),
         MenuItem::new("radio.record", "Aufnahme starten")
             .shortcut("Strg+R")
             .enabled(false),
@@ -3976,7 +3977,7 @@ fn sleep_timer_stops_playback() {
         MenuItem::separator(),
         MenuItem::new("quit", "Beenden"),
     ];
-    let (ix, iy) = menu_row(items, mx, my, 8);
+    let (ix, iy) = menu_row(items, mx, my, 9);
     click(ix, iy);
     wait("kein Dialog „Schlaftimer und Wecker“", &|| {
         find_titled(&conn, root, "Schlaftimer und Wecker").is_some()
@@ -4768,6 +4769,225 @@ fn radio_record_two_titles() {
         let len = std::fs::metadata(station.join(n)).unwrap().len();
         assert!(len > 4000, "{n}: {len} Byte");
     }
+    // Beenden über den Knopf `Exit` (60, 10, 20, 20)
+    let (wx, wy) = origin(&conn, win, root);
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    std::thread::sleep(Duration::from_millis(150));
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let t = Instant::now();
+    while child.0.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Y3b: Radio-Browser gegen eine eigene Attrappe (127.0.0.1, `JAMPLAYER_RADIOBROWSER`):
+/// Strg+Umschalt+R öffnet das Fenster, Suche, Doppelklick spielt den Attrappen-Sender, sein
+/// ICY-Titel erscheint, der Abruf wird gemeldet und das Logo landet im Plattenspeicher.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn radio_browser_search_and_play() {
+    use std::io::{Read, Write};
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-y3b-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let start = dir.join("Start.wav");
+    silent_wav(&start, 30);
+    // Sender: MP3-Rahmen mit ICY-Titel
+    const METAINT: usize = 4000;
+    let mut body = Vec::new();
+    for _ in 0..200 {
+        let mut c = Vec::new();
+        while c.len() < METAINT {
+            c.extend_from_slice(&[0xFF, 0xFB, 0x90, 0xC0]);
+            c.resize(c.len() + 417 - 4, 0);
+        }
+        c.truncate(METAINT);
+        body.extend(c);
+        let text = "StreamTitle='Attrappenband - Radiolied';";
+        let n = text.len().div_ceil(16);
+        body.push(n as u8);
+        let mut b = text.as_bytes().to_vec();
+        b.resize(n * 16, 0);
+        body.extend(b);
+    }
+    let body = std::sync::Arc::new(body);
+    type Handler = std::sync::Arc<dyn Fn(&str, &mut std::net::TcpStream) + Send + Sync>;
+    let serve = |handler: Handler| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                let h = handler.clone();
+                std::thread::spawn(move || {
+                    let mut head = Vec::new();
+                    let mut b = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        if s.read(&mut b).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        head.push(b[0]);
+                    }
+                    let head = String::from_utf8_lossy(&head).into_owned();
+                    let path = head.split_whitespace().nth(1).unwrap_or("").to_owned();
+                    h(&path, &mut s);
+                });
+            }
+        });
+        port
+    };
+    let stream_port = serve(std::sync::Arc::new(move |_p, s| {
+        let _ = write!(
+            s,
+            "ICY 200 OK\r\nicy-name: Attrappe ICY\r\nicy-br: 128\r\n\
+             icy-metaint: {METAINT}\r\ncontent-type: audio/mpeg\r\n\r\n"
+        );
+        for c in body.chunks(1600) {
+            if s.write_all(c).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }));
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let lg = log.clone();
+    let api_port = std::sync::Arc::new(std::sync::Mutex::new(0u16));
+    let ap = api_port.clone();
+    let logo: Vec<u8> = {
+        let px: Vec<u8> = (0..16 * 16).flat_map(|_| [200u8, 30, 30, 255]).collect();
+        jam_render::encode_png(16, 16, &px).unwrap()
+    };
+    let port = serve(std::sync::Arc::new(move |p, s| {
+        lg.lock().unwrap().push(p.to_owned());
+        let api = *ap.lock().unwrap();
+        let (ctype, data): (&str, Vec<u8>) = if p.starts_with("/json/stations/search") {
+            let j = format!(
+                r#"[{{"stationuuid":"u-gui","name":"Attrappen-Sender",
+                "url":"http://127.0.0.1:{stream_port}/live","url_resolved":"http://127.0.0.1:{stream_port}/live",
+                "codec":"MP3","bitrate":128,"hls":0,"favicon":"http://127.0.0.1:{api}/logo.png",
+                "tags":"eigen","countrycode":"DE","language":"deutsch","votes":1,"clickcount":2,
+                "lastcheckok":1}}]"#
+            );
+            ("application/json", j.into_bytes())
+        } else if p.starts_with("/json/url/") {
+            ("application/json", br#"{"ok":"true"}"#.to_vec())
+        } else if p == "/logo.png" {
+            ("image/png", logo.clone())
+        } else {
+            ("application/json", b"[]".to_vec())
+        };
+        let _ = write!(
+            s,
+            "HTTP/1.0 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\r\n",
+            data.len()
+        );
+        let _ = s.write_all(&data);
+    }));
+    *api_port.lock().unwrap() = port;
+    let session = dir.join("sitzung.json");
+    let stderr_file = dir.join("stderr.txt");
+    let cache = dir.join("cache");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("LANG", "de_DE.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("JAMPLAYER_DEBUG", "1")
+        .env("JAMPLAYER_RADIOBROWSER", format!("http://127.0.0.1:{port}"))
+        .env("XDG_CACHE_HOME", &cache)
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&start)
+        .stderr(std::fs::File::create(&stderr_file).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&stderr_file).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("kein Hauptfenster", &|| find_window(&conn, root).is_some());
+    std::thread::sleep(Duration::from_millis(800));
+    let win = find_window(&conn, root).unwrap();
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    // Strg+Umschalt+R
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_SHIFT_L, true);
+    tap(&conn, root, 0x72);
+    fake_key(&conn, root, XK_SHIFT_L, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("kein Fenster „Radio-Browser“", &|| {
+        find_titled(&conn, root, "Radio-Browser").is_some()
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    let dlg = find_titled(&conn, root, "Radio-Browser").unwrap();
+    conn.set_input_focus(xproto::InputFocus::PARENT, dlg, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // Suchfeld hat den Fokus: tippen, Eingabe
+    type_text(&conn, root, "Attrappe");
+    tap(&conn, root, XK_RETURN);
+    wait("keine Suchergebnisse", &|| {
+        stderr().contains("Radio-Browser: 1 Sender (Search)")
+    });
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/json/stations/search?name=Attrappe")),
+        "{:?}",
+        log.lock().unwrap()
+    );
+    // Doppelklick auf die erste Zeile (Liste ab y = 146, Zeilen 44 px)
+    let (dx, dy) = origin(&conn, dlg, root);
+    let (x, y) = (dx + 320, dy + 146 + 22);
+    fake(&conn, root, "move", x, y);
+    fake(&conn, root, "down", x, y);
+    fake(&conn, root, "up", x, y);
+    fake(&conn, root, "down", x, y);
+    fake(&conn, root, "up", x, y);
+    wait("Sender nicht gestartet", &|| {
+        stderr().contains("Radio-Browser: spiele „Attrappen-Sender“")
+    });
+    wait("ICY-Titel nicht angezeigt", &|| {
+        stderr().contains("Anzeige Radio: „Attrappenband“ – „Radiolied“")
+    });
+    wait("Abruf nicht gemeldet", &|| {
+        log.lock().unwrap().iter().any(|p| p == "/json/url/u-gui")
+    });
+    let logos = cache.join("jamplayer").join("radio-logos");
+    wait("Logo nicht im Plattenspeicher", &|| {
+        std::fs::read_dir(&logos).is_ok_and(|d| {
+            d.flatten()
+                .any(|e| e.path().extension().is_some_and(|x| x == "logo"))
+        })
+    });
+    // Escape schließt das Fenster
+    tap(&conn, root, XK_ESCAPE);
+    wait("Fenster bleibt offen", &|| {
+        find_titled(&conn, root, "Radio-Browser").is_none()
+    });
     // Beenden über den Knopf `Exit` (60, 10, 20, 20)
     let (wx, wy) = origin(&conn, win, root);
     fake(&conn, root, "move", wx + 70, wy + 20);
