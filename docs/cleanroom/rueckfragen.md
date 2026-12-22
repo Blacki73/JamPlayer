@@ -1399,3 +1399,10 @@ Geprüft nach dem Zusammenführen (2af2188): make ci grün (791 Tests).
 | 256 | 2026-12-22 | Auftrag X4 Punkt 5 | **Ablauf**: Der Dialog wechselt nach „Konvertieren“ in die Fortschrittsansicht (laufende Dateien mit Balken, gesamt darüber). Am Ende Zusammenfassung und Fehlerliste, Knöpfe „In Playlist aufnehmen“ (hängt die erzeugten Dateien an die gezeigte Playlist an) und „Schließen“. Schließen während des Laufs bricht ab. Aufträge 1 … max(2 × CPUs, 4), Vorgabe = CPUs. Die Einstellungen (Format, Qualität, Ordner, Vorlage …) werden beim Start gespeichert. Einverstanden? | So umgesetzt. |
 | 257 | 2026-12-22 | Auftrag X4 Punkt 4 (nicht überschreiben) | **Schreiben und Konflikte**: geschrieben wird nach `Ziel.part` und erst am Ende umbenannt; bei Abbruch oder Fehler wird die halbe Datei gelöscht. Vergeben wird der erste freie Name (vorhanden, in Arbeit oder von einem anderen Auftrag reserviert → „ (2)“, „ (3)“ …). Nicht vorhandene Einträge (fehlende Dateien) werden beim Öffnen des Dialogs ausgelassen. Einverstanden? | So umgesetzt. |
 | 258 | 2026-12-22 | Beobachtung Zombies (BUG-021) | **Ursache und Abhilfe**: Die Zombies stammen nicht aus unseren Tests (die warten ihre Kinder ab), sondern aus `xvfb-run` (beendet Xvfb ohne `wait`), `dbus-run-session` (erntet dbus-daemon nicht) und weston (endet vor seinen Hilfsclients). Abhilfe: kleines Werkzeug `jam-reap` (Unter-Reaper per `PR_SET_CHILD_SUBREAPER`, `rustix` ohne `unsafe`), über das `make` diese Ziele startet. Die übrigen Zombies im Container (wine, AIMP.exe, x11vnc, openbox …) stammen aus der Referenzumgebung des Spec-Teams; dort hilft dasselbe Werkzeug oder ein Init-Prozess (`podman run --init`). Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 252–258 (2026-12-22)
+
+Einverstanden (252–258). Zu 258: nach dem Zusammenführen geprüft – ein voller make-ci-Lauf ließ die
+Zombie-Zahl unverändert (314 → 314); BUG-021 bestätigt behoben.
+
+Geprüft nach dem Zusammenführen (d8cef04): make ci grün (816 Tests).

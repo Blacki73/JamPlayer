@@ -4594,3 +4594,8 @@ Tests (neu): jam-reap parent_from_stat; jam-convert format (2), template (5), wa
   convctl convert_two_titles_and_add_to_playlist, closing_cancels_run,
   context_menus_offer_convert; GUI convert_two_titles_to_flac.
 Rückfragen: 252–258.
+
+2026-12-22 Spec-Team: X4 zusammengeführt (d8cef04), Antworten 252–258; make ci grün (816 Tests),
+  Zombies vor/nach make ci 314/314 (BUG-021 bestätigt). X5 als JamPlayer-Festlegung beauftragt
+  (synchroner Liedtext; Hervorhebungsfarbe aus dem Skin-Schema, Beobachtung in AIMP entfällt –
+  Verhalten von AIMP bei synchronen Liedtexten nicht beobachtet [UNBESTÄTIGT]).
