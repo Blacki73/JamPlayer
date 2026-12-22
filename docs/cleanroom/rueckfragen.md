@@ -1583,3 +1583,17 @@ Geprüft nach dem Zusammenführen (a7f08db): make ci grün (908 Tests).
 | 310 | 2026-12-22 | Y4 Nr. 3 (Warteschlange) | **Warteschlange und Fehler**: Ein Eintrag je Titel und eingeschaltetem Dienst in `$XDG_DATA_HOME/jamplayer/scrobble-queue.json` (höchstens 10 000, die ältesten fallen weg), sofort gespeichert. Gesendet wird im Hintergrund, je Dienst bis zu 50 Titel je Anfrage (ListenBrainz: `single` bei einem, sonst `import`; die Doku erlaubt bis 1000). Netzfehler und HTTP 5xx/429: Wartezeit ab 30 s, verdoppelt bis 1 h; „Jetzt senden“ setzt sie zurück. Anmeldefehler (ListenBrainz 401/403, Audioscrobbler-Codes s. 306): der Dienst pausiert, die Titel bleiben, einmal Hinweis im Meldungsfenster; nach neuer Anmeldung bzw. neuem Token geht es weiter. Ungültig (400/413 bzw. sonstige Codes): diese Anfrage wird verworfen. „Spielt gerade“ wird nicht wiederholt. Einverstanden? | Wie beschrieben. |
 | 311 | 2026-12-22 | Y4 Nr. 2 (MPRIS) | **MPRIS-Kennung je ICY-Titel**: Antwort 278 erlaubt eine neue `mpris:trackid` je ICY-Titel. Y4 ändert daran nichts (Kennung je Sender wie bisher); das Scrobbling braucht sie nicht. Soll die Kennung trotzdem je Titel wechseln? | Unverändert. |
 | 312 | 2026-12-22 | Y4 Nr. 4/5 (Seite „Scrobbling“) | **Bedienung**: Seite „Scrobbling“ zwischen „Aufnahme“ und „Über“: je Dienst ein Schalter; ListenBrainz-Token über ein Eingabefeld (geprüft mit `validate-token`, Nutzername als Status); Last.fm „API-Schlüssel“ (zwei Eingaben nacheinander) und „Konto“ (Anmelden … → Browser per `xdg-open`, Adresse zusätzlich im Meldungsfenster → „Freigabe abschließen“ → „Name – abmelden“); Libre.fm „Konto“ ebenso; „Radio scrobbeln“ (aus); „Warteschlange: N – jetzt senden“; „Ausschlüsse: N Ordner – wählen …“ (Ordnerauswahl; denselben Ordner erneut wählen = wieder einschließen). Ein Dienst sendet nur, wenn er eingeschaltet ist **und** Zugangsdaten hat. Darunter der Datenschutzhinweis (was an wen geht, IP-Adresse, Ablage der Zugangsdaten). Eingaben im Feld sind sichtbar (keine Sternchen). Reicht das? | Wie beschrieben. |
+
+### Antwort des Spec-Teams zu 306–312 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 306 | Auch für das Spec-Team nicht prüfbar: Last.fm-API-Doku antwortet mit HTTP 402, libre.fm mit 403, das gnu-fm-Repo ist nicht erreichbar. Übergang bleibt; in CHANGELOG/README als „Last.fm/Libre.fm ungetestet gegen den echten Dienst“ führen. ListenBrainz geprüft (listenbrainz.readthedocs.io): `POST /1/submit-listens`, `Authorization: Token …`, `listen_type` single/playing_now/import, höchstens 1000 Listens bzw. 10 240 000 Byte je Anfrage, `GET /1/validate-token`; Regel „half the track or 4 minutes, whichever is lower“ – passt zur Umsetzung. |
+| 307 | Einverstanden. |
+| 308 | Einverstanden. |
+| 309 | Einverstanden (0600-Datei); Secret Service später. |
+| 310 | Einverstanden. |
+| 311 | Bitte in Y6 nachziehen: neue MPRIS-Track-ID je ICY-Titel (Antwort 278). |
+| 312 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (c428f36): make ci grün (925 Tests).

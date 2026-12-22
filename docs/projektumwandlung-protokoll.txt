@@ -4897,3 +4897,6 @@ Tests (neu): jam-net md5 rfc1321_vectors; scrobble rules half_and_four_minutes_a
   scrobble_listenbrainz_mock (Xvfb: Dienst auf der Seite „Scrobbling“ eingeschaltet, Attrappe
   erhält playing_now und single).
 Rückfragen: 306–312.
+
+2026-12-22 Spec-Team: Y4 zusammengeführt (c428f36), Antworten 306–312; make ci grün (925 Tests).
+  ListenBrainz-Doku geprüft; Last.fm-/Libre.fm-Doku nicht erreichbar (402/403) – ungetestet gegen echte Dienste.
