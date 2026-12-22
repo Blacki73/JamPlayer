@@ -4928,3 +4928,5 @@ Tests (neu): jam-net podcast feed (3), mod (3), tests/podcast.rs fetch_with_etag
   podcast_subscribe_stream_resume (Xvfb: abonnieren über den Dialog, Folge streamen, beenden,
   Neustart, Fortsetzen an der gemerkten Position mit Range-Anfrage).
 Rückfragen: 313–320.
+
+2026-12-22 Spec-Team: Y5 zusammengeführt (2edd2a9), Antworten 313–320; make ci grün (942 Tests).
