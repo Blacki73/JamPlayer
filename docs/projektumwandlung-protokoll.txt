@@ -4489,3 +4489,7 @@ Rückfragen: keine.
   63 MB / 0,46 s (vorher 324 MB / 0,86 s). Vorhandene Referenz-Playlist (pl5-pandemic, Default.aimppl4)
   ist leer (nur SUMMARY/SETTINGS, UTF-16 LE mit BOM); eine Playlist mit Inhalt braucht einen AIMP-Start,
   der bei 1964/2048 PIDs nicht ratsam ist → .aimppl4-Import von X2 nach X6 verschoben.
+
+2026-12-22 Spec-Team: Container neu gestartet (PIDs 24). Spec `playlist-aimppl.md` v0.1: .aimppl4 als
+  Daten aus Dateien, die die Referenzumgebung beim Beenden schreibt (eigene Test-WAVs mit RIFF-INFO
+  bzw. id3-Chunk, Feldbelegung durch unterscheidbare Werte ermittelt). Für X6.
