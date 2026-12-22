@@ -489,6 +489,10 @@ pub struct FormWindow {
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
     saved_size: Option<(u32, u32)>,
+    /// Alle Fenster versteckt (Infobereich, V1).
+    hidden: bool,
+    /// Schließen versteckt die Fenster im Infobereich (Einstellung, V1).
+    close_to_tray: bool,
 }
 
 impl FormWindow {
@@ -525,6 +529,8 @@ impl FormWindow {
             positions: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
+            hidden: false,
+            close_to_tray: false,
         })
     }
 
@@ -611,6 +617,46 @@ impl FormWindow {
     }
 
     /// Verbindet das Fenster mit dem Desktop (MPRIS, U1).
+    /// Schließen in den Infobereich ein/aus (V1).
+    pub fn set_close_to_tray(&mut self, on: bool) {
+        self.close_to_tray = on;
+    }
+
+    /// Schließen in den Infobereich eingestellt (V1).
+    pub fn close_to_tray(&self) -> bool {
+        self.close_to_tray
+    }
+
+    /// Fenster versteckt (V1; für Tests).
+    #[cfg(test)]
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Schließen versteckt statt zu beenden: eingestellt und ein Infobereich ist da (V1).
+    fn hide_on_close(&self) -> bool {
+        self.close_to_tray && self.desktop.as_ref().is_some_and(|d| d.tray_available())
+    }
+
+    /// Alle Fenster zeigen bzw. verstecken (V1); offene Menüs schließen beim Verstecken.
+    fn set_hidden(&mut self, hidden: bool, r: &mut Reaction) {
+        if hidden {
+            self.menu = None;
+            self.menu_request = None;
+        }
+        self.hidden = hidden;
+        r.visible = Some(!hidden);
+    }
+
+    /// Schließen (Fensterverwaltung, `acMainExit`): beenden bzw. verstecken (V1).
+    fn close_or_hide(&mut self, r: &mut Reaction) {
+        if self.hide_on_close() {
+            self.set_hidden(true, r);
+        } else {
+            r.close = true;
+        }
+    }
+
     pub fn set_desktop(&mut self, desktop: crate::desktop::Desktop) {
         self.desktop = Some(desktop);
     }
@@ -757,7 +803,7 @@ impl FormWindow {
     fn run_commands(&mut self, r: &mut Reaction) {
         for c in self.commands.take() {
             match c {
-                Command::Action(a) if a == "acMainExit" => r.close = true,
+                Command::Action(a) if a == "acMainExit" => self.close_or_hide(r),
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
                 Command::Action(a) if EQ_WINDOW_ACTIONS.contains(&a.as_str()) => {
                     let open = !self.equalizer_open();
@@ -1001,7 +1047,7 @@ impl WindowContent for FormWindow {
         let Some(desktop) = self.desktop.as_mut() else {
             return Reaction::default();
         };
-        let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session));
+        let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session), !self.hidden);
         let mut redraw = out.changed;
         if !out.open.is_empty() {
             redraw |= self.open_paths(&out.open);
@@ -1009,12 +1055,25 @@ impl WindowContent for FormWindow {
         if redraw {
             self.update();
         }
-        Reaction {
+        let mut r = Reaction {
             redraw,
-            raise: out.raise,
+            raise: out.raise || out.show_window,
             close: out.quit,
             ..Reaction::default()
+        };
+        if out.toggle_window {
+            let h = !self.hidden;
+            self.set_hidden(h, &mut r);
+        } else if self.hidden && (out.raise || out.show_window) {
+            self.set_hidden(false, &mut r);
         }
+        r
+    }
+
+    fn close_requested(&mut self) -> Reaction {
+        let mut r = Reaction::default();
+        self.close_or_hide(&mut r);
+        r
     }
 
     fn key(&mut self, key: Key) -> Reaction {
@@ -1280,12 +1339,14 @@ pub fn run(
     if let Some(o) = opener {
         content.set_opener(o);
     }
-    if let Some(d) = desktop {
+    if let Some(mut d) = desktop {
+        d.enable_shell();
         content.set_desktop(d);
     }
     content.set_skin(path, crate::start::skins_dir());
     content.set_equalizer_open(windows.equalizer);
     content.restore_layout(&windows.layout);
+    content.set_close_to_tray(windows.close_to_tray);
     let content = window::run(content).map_err(|e| e.to_string())?;
     let skin = content
         .skin_path()
@@ -1293,6 +1354,7 @@ pub fn run(
     let windows = Windows {
         equalizer: content.equalizer_open(),
         layout: content.window_layout(),
+        close_to_tray: content.close_to_tray(),
     };
     Ok((content.into_session(), skin, windows))
 }
@@ -1304,6 +1366,8 @@ pub struct Windows {
     pub equalizer: bool,
     /// Lagen, Größen, Andocken (U6)
     pub layout: jam_session::state::WindowLayout,
+    /// Schließen in den Infobereich (V1)
+    pub close_to_tray: bool,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -2087,6 +2151,25 @@ mod tests {
         let list = win.playlist_list_menu();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].mark, jam_skin_engine::menu::Mark::Radio);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// V1: „Beim Schließen in den Infobereich“ schaltet um (Haken); ohne Infobereich beenden
+    /// Schließen und `acMainExit` trotzdem (Rückfrage 193).
+    #[test]
+    fn close_to_tray_needs_tray() {
+        let (mut win, dir) = playlist_window("tray");
+        assert!(!win.close_to_tray());
+        win.run_menu_command("tray.close");
+        assert!(win.close_to_tray());
+        let m = win.main_menu();
+        let item = m.iter().find(|i| i.id == "tray.close").unwrap();
+        assert_eq!(item.mark, jam_skin_engine::menu::Mark::Check);
+        let r = win.close_requested();
+        assert!(r.close && r.visible.is_none(), "ohne Infobereich beenden");
+        assert!(!win.hidden());
+        win.run_menu_command("tray.close");
+        assert!(!win.close_to_tray());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

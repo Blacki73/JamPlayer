@@ -14,6 +14,8 @@
 #![forbid(unsafe_code)]
 
 pub mod chooser;
+pub mod shortcuts;
+pub mod tray;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

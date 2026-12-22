@@ -146,6 +146,15 @@ jamplayer --help
   (Medientasten, Mediensteuerung der Leiste, `playerctl play-pause`, `playerctl next`,
   `playerctl volume 0.5`, `playerctl metadata`); Name `jamplayer`. Ohne Session-Bus läuft
   JamPlayer ohne diese Einbindung (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+- **Infobereich (0.4, in Arbeit):** Symbol mit Tooltip (aktueller Titel) und Menü
+  (Abspielen/Pause, Stopp, Weiter, Zurück, Fenster zeigen/verstecken, Beenden); Linksklick
+  zeigt/versteckt alle Fenster, Mittelklick Abspielen/Pause, Mausrad Lautstärke. Mit
+  „Beim Schließen in den Infobereich“ im Hauptmenü versteckt Schließen die Fenster, statt zu
+  beenden (nur wenn ein Infobereich da ist; unter Wayland: minimieren).
+- **Globale Tastenkürzel (0.4, in Arbeit):** über das XDG Desktop Portal (`GlobalShortcuts`,
+  z. B. KDE Plasma, GNOME ab 48): Abspielen/Pause, Stopp, Weiter, Zurück, Lauter, Leiser,
+  Fenster zeigen; Vorschläge Strg+Alt+Pos1/Ende/Bild↓/Bild↑/Plus/Minus/J, der Desktop fragt
+  beim ersten Start nach und legt die Tasten fest.
 - **Eine Instanz:** Läuft JamPlayer schon, hängt `jamplayer titel.flac` (auch Doppelklick im
   Dateimanager) die Eingaben an die Playlist der laufenden Instanz an, spielt den ersten neuen
   Titel und endet sofort; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
@@ -155,7 +164,8 @@ jamplayer --help
   mit weston zusätzlich unter Wayland ohne Klicks: Equalizer-Fenster, Spektrum, Beenden über
   MPRIS). Eigene Skins zusätzlich prüfen:
   `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`. MPRIS, eine Instanz und Fensterbild:
-  `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`).
+  `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`;
+  dazu Infobereich und globale Kürzel mit Test-Watcher und Test-Portal).
 
 ### Bekannte Einschränkungen
 

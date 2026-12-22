@@ -168,6 +168,9 @@ impl FormWindow {
             MenuItem::separator(),
             MenuItem::submenu("skins", "Skins", self.skins_items()).glyph(39),
             MenuItem::new("ontop", "Immer im Vordergrund").mark(Mark::Check, self.on_top),
+            // V1 (Rückfrage 193): wirkt nur, wenn ein Infobereich das Symbol angenommen hat
+            MenuItem::new("tray.close", "Beim Schließen in den Infobereich")
+                .mark(Mark::Check, self.close_to_tray()),
             MenuItem::separator(),
         ];
         v.push(
@@ -294,6 +297,10 @@ impl FormWindow {
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);
+            }
+            "tray.close" => {
+                let on = !self.close_to_tray();
+                self.set_close_to_tray(on);
             }
             "quit" => r.close = true,
             "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"

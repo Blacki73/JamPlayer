@@ -160,6 +160,8 @@ pub struct Reaction {
     /// Das weitere Fenster mit diesem Schlüssel (nach dem Öffnen) mit der Maus verschieben,
     /// solange die Taste gedrückt bleibt (Ablösen, U6).
     pub drag_extra: Option<u64>,
+    /// Alle eigenen Fenster zeigen (`true`) bzw. verstecken (`false`; Infobereich, V1).
+    pub visible: Option<bool>,
 }
 
 /// Ein Menüfenster (U3): Lage (Bildschirm), Größe und ein Zähler, der sich bei jeder Änderung
@@ -303,6 +305,15 @@ pub trait WindowContent {
     /// Wunschlage des Hauptfensters beim Öffnen (U6; unter Wayland ohne Wirkung).
     fn initial_position(&self) -> Option<(i32, i32)> {
         None
+    }
+    /// Die Fensterverwaltung will das Hauptfenster schließen (V1); Vorgabe: beenden.
+    /// Ausgewertet wie bei [`WindowContent::external`] (z. B. `visible: Some(false)` =
+    /// verstecken statt beenden).
+    fn close_requested(&mut self) -> Reaction {
+        Reaction {
+            close: true,
+            ..Reaction::default()
+        }
     }
 }
 
@@ -574,6 +585,8 @@ struct App<C: WindowContent> {
     resize: Option<ResizeOp>,
     /// Gesetzte Mauszeiger je Fenster (U6).
     cursors: Vec<(Option<u64>, CursorIcon)>,
+    /// Alle Fenster versteckt (Infobereich, V1).
+    hidden: bool,
 }
 
 impl<C: WindowContent> App<C> {
@@ -1125,6 +1138,9 @@ impl<C: WindowContent> App<C> {
                 }
                 None => match Self::open_extra(el, &s) {
                     Ok(e) => {
+                        if self.hidden {
+                            e.window.set_visible(false);
+                        }
                         if let Ok(p) = e.window.inner_position() {
                             self.content.extra_moved(s.key, (p.x, p.y));
                         }
@@ -1310,6 +1326,9 @@ impl<C: WindowContent> App<C> {
 
     /// Vordergrund und Größe (U3).
     fn apply_window_changes(&mut self, r: Reaction) {
+        if let Some(v) = r.visible {
+            self.set_all_visible(v);
+        }
         let Some(o) = self.open.as_mut() else {
             return;
         };
@@ -1332,6 +1351,38 @@ impl<C: WindowContent> App<C> {
                 .request_inner_size(PhysicalSize::new(l.inner.0, l.inner.1));
             o.frame = None;
             o.window.request_redraw();
+        }
+    }
+
+    /// Alle eigenen Fenster zeigen bzw. verstecken (V1). Beim Zeigen kommt das Hauptfenster
+    /// nach vorn; laufendes Ziehen endet. Wayland kennt kein Verstecken (winit): dort werden
+    /// die Fenster minimiert, Zeigen bittet um Aktivierung (Rückfrage 194).
+    fn set_all_visible(&mut self, v: bool) {
+        self.hidden = !v;
+        self.drag = None;
+        self.resize = None;
+        // Fensterlage nicht abfragbar = Wayland
+        let wayland = self
+            .open
+            .as_ref()
+            .is_some_and(|o| o.window.outer_position().is_err());
+        for e in &self.extras {
+            e.window.set_visible(v);
+            if wayland && !v {
+                e.window.set_minimized(true);
+            }
+        }
+        if let Some(o) = self.open.as_mut() {
+            o.window.set_visible(v);
+            if wayland && !v {
+                o.window.set_minimized(true);
+            }
+            if v {
+                o.window.set_minimized(false);
+                o.frame = None;
+                o.window.request_redraw();
+                o.window.focus_window();
+            }
         }
     }
 
@@ -1537,7 +1588,11 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
             return;
         }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
+            WindowEvent::CloseRequested => {
+                let r = self.content.close_requested();
+                self.simple_reaction(el, r);
+            }
+            WindowEvent::Destroyed => el.exit(),
             WindowEvent::Resized(_) => {
                 if let Some(o) = &self.open {
                     o.window.request_redraw();
@@ -1646,6 +1701,7 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         extras: Vec::new(),
         resize: None,
         cursors: Vec::new(),
+        hidden: false,
     };
     event_loop
         .run_app(&mut app)

@@ -28,3 +28,7 @@ x11rb = { version = "0.13", features = ["xtest"] }
 # zlib für synthetische ACS3-Testdateien (Byte-Builder aus jam-skin-format/tests/common;
 # schon Abhängigkeit von jam-skin-format), MIT OR Zlib OR Apache-2.0
 miniz_oxide = "0.8"
+# Test-Watcher und Test-Portal auf dem privaten Bus (tests/desktop.rs, V1); schon Abhängigkeit
+# von jam-desktop, MIT
+zbus = { version = "5.13", default-features = false, features = ["async-io", "blocking-api"] }
+zvariant = { version = "5.15", default-features = false }

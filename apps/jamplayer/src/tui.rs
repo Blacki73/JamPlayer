@@ -457,7 +457,7 @@ pub fn run(
             while session.poll_one().is_some() {}
             // MPRIS (U1); „Raise“ hat im Terminal keine Wirkung
             if let Some(d) = desktop.as_mut() {
-                let out = d.pump(Some(session));
+                let out = d.pump(Some(session), true);
                 if !out.open.is_empty() {
                     crate::desktop::open_in_session(session, &out.open);
                 }

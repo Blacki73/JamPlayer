@@ -48,7 +48,7 @@ Die Engine muss außerdem **unkompilierte** Skripte und Ausdrücke (ACS3/ACS4) u
 
 ```
 apps/jamplayer ─┬─ jam-skin-engine ── jam-skin-format
-                ├─ jam-desktop (MPRIS, eine Instanz; zbus)
+                ├─ jam-desktop (MPRIS, eine Instanz, Infobereich, globale Kürzel; zbus)
                 ├─ jam-render (Fenster, 2D, Eingabe)
                 ├─ jam-audio ── jam-dsp
                 ├─ jam-session ── jam-audio, jam-playlist (Wiedergabesitzung)
@@ -89,7 +89,7 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
 | Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |
 | HTTP/Streams | `ureq` oder `reqwest` + `rustls` | |
-| D-Bus (MPRIS, globale Hotkeys) | `zbus` 5 (MIT), ohne Standard-Features: `async-io`, `blocking-api` | im Einsatz seit 0.3-U1 in `jam-desktop`: MPRIS 2 (`org.mpris.MediaPlayer2.jamplayer`), Übergabe an die laufende Instanz (`io.github.blacki73.JamPlayer.Open`). Reines Rust, eigener Bus-Thread (async-io, kein tokio); zieht u. a. `zvariant`, `async-io`, `async-executor`, `event-listener`, `serde` nach (MIT bzw. MIT OR Apache-2.0). Medientasten kommen über MPRIS vom Desktop, keine eigene Tastenbehandlung. Seit 0.3-U3 auch Dateiauswahl über das XDG Desktop Portal (`org.freedesktop.portal.FileChooser`); ohne Portal werden, falls vorhanden, die Programme `zenity` bzw. `kdialog` aufgerufen (keine Abhängigkeit; Paket: Recommends `xdg-desktop-portal`, `xdg-utils` für „Dateiordner öffnen“, Suggests `zenity \| kdialog`) |
+| D-Bus (MPRIS, globale Hotkeys) | `zbus` 5 (MIT), ohne Standard-Features: `async-io`, `blocking-api` | im Einsatz seit 0.3-U1 in `jam-desktop`: MPRIS 2 (`org.mpris.MediaPlayer2.jamplayer`), Übergabe an die laufende Instanz (`io.github.blacki73.JamPlayer.Open`). Reines Rust, eigener Bus-Thread (async-io, kein tokio); zieht u. a. `zvariant`, `async-io`, `async-executor`, `event-listener`, `serde` nach (MIT bzw. MIT OR Apache-2.0). Medientasten kommen über MPRIS vom Desktop, keine eigene Tastenbehandlung. Seit 0.3-U3 auch Dateiauswahl über das XDG Desktop Portal (`org.freedesktop.portal.FileChooser`); ohne Portal werden, falls vorhanden, die Programme `zenity` bzw. `kdialog` aufgerufen (keine Abhängigkeit; Paket: Recommends `xdg-desktop-portal`, `xdg-utils` für „Dateiordner öffnen“, Suggests `zenity \| kdialog`). Seit 0.4-V1: Symbol im Infobereich (StatusNotifierItem + dbusmenu) und globale Kürzel über das Portal `org.freedesktop.portal.GlobalShortcuts`; dafür `zvariant` (MIT, schon über zbus da) und `serde` (MIT OR Apache-2.0, schon da) als direkte Abhängigkeiten von `jam-desktop` (Typ des dbusmenu-Layouts). Kein X11-Tastatur-Grab |
 | Programmsymbol rastern | `resvg` 0.45 (Apache-2.0 OR MIT), ohne Standard-Features (kein Text, keine Systemschriften, keine Rasterbilder) | nur im Werkzeug `apps/jam-icons` (`make icons`): SVG → PNG 32/64/128/256 unter `packaging/common/icons/hicolor` (eingecheckt, Test prüft Aktualität). Das Programm bettet 32/64/128 ein und setzt `_NET_WM_ICON` über `x11rb`; zur Laufzeit keine neue Abhängigkeit |
 
 ## 4. Phasen

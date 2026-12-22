@@ -1,5 +1,26 @@
 # Änderungen
 
+## 0.4.0 – in Arbeit
+
+### Neu
+
+- **Infobereich (V1):** Symbol im Infobereich (StatusNotifierItem) mit dem Programmbild,
+  Tooltip mit dem aktuellen Titel und Menü (Abspielen/Pause, Stopp, Weiter, Zurück, Fenster
+  zeigen/verstecken, Beenden). Linksklick zeigt oder versteckt alle Fenster, Mittelklick
+  schaltet Abspielen/Pause, das Mausrad ändert die Lautstärke. Hauptmenü „Beim Schließen in
+  den Infobereich“ (Vorgabe aus, in der Sitzung gespeichert): Schließen versteckt dann die
+  Fenster, solange ein Infobereich da ist.
+- **Globale Tastenkürzel (V1):** über das XDG Desktop Portal `GlobalShortcuts`: Abspielen/
+  Pause, Stopp, Weiter, Zurück, Lauter, Leiser, Fenster zeigen. Vorschläge Strg+Alt+Pos1/
+  Ende/Bild↓/Bild↑/Plus/Minus/J; die Tasten legt der Desktop fest. Ohne Portal keine
+  globalen Kürzel (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+
+### Bekannte Grenzen
+
+- Unter Wayland lassen sich Fenster nicht verstecken; dort werden sie minimiert.
+- Ohne Infobereich (z. B. GNOME ohne Erweiterung) gibt es kein Symbol; Schließen beendet dann
+  wie bisher.
+
 ## 0.3.0 – Testversion (2026-12-22)
 
 Schwerpunkt: die Lücken, die beim Test der 0.2.0 sofort auffielen – Bedienung, Menüs,
