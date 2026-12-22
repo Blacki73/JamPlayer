@@ -1,0 +1,416 @@
+//! Dateiinfo (V2, `docs/spec/ui-fileinfo.md` v0.1): Tags und technische Daten einer Datei
+//! lesen und Tags schreiben, über `lofty`.
+//!
+//! - Gelesen wird zuerst das Haupttag des Formats, fehlende Felder aus den übrigen Tags (z. B.
+//!   RIFF-INFO neben ID3v2 in WAV).
+//! - Geschrieben wird in das Haupttag (angelegt, falls es fehlt); bei WAV zusätzlich in
+//!   RIFF-INFO, das JamPlayer selbst zum Anzeigen liest. Formate, deren Haupttag `lofty` nur
+//!   lesen kann, sind nicht schreibbar ([`FileInfo::writable`]).
+//! - **Sicherheit (Auftrag V2):** [`write_tags`] schreibt nur in die gelesene Datei und nur,
+//!   wenn Größe und Änderungszeit noch dem Stand beim Lesen entsprechen ([`Stamp`]).
+//!
+//! Die Anzeige-Texte (deutsche Zahlen- und Datumsformate, Rückfrage 197) liefern die
+//! `*_text`-Funktionen.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use lofty::config::WriteOptions;
+use lofty::file::{AudioFile, FileType, TaggedFileExt};
+use lofty::picture::PictureType;
+use lofty::prelude::ItemKey;
+use lofty::tag::{Tag, TagSupport, TagType};
+
+/// Bearbeitbare Felder (leer = nicht gesetzt).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TagFields {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_artist: String,
+    pub genre: String,
+    pub year: String,
+    pub track: String,
+    pub comment: String,
+    pub lyrics: String,
+}
+
+impl TagFields {
+    /// Felder mit ihren Tag-Schlüsseln (ohne Liedtext).
+    fn keyed(&self) -> [(ItemKey, &str); 8] {
+        [
+            (ItemKey::TrackTitle, &self.title),
+            (ItemKey::TrackArtist, &self.artist),
+            (ItemKey::AlbumTitle, &self.album),
+            (ItemKey::AlbumArtist, &self.album_artist),
+            (ItemKey::Genre, &self.genre),
+            (ItemKey::RecordingDate, &self.year),
+            (ItemKey::TrackNumber, &self.track),
+            (ItemKey::Comment, &self.comment),
+        ]
+    }
+}
+
+/// Stand der Datei beim Lesen: Größe und Änderungszeit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+}
+
+impl Stamp {
+    /// Stand der Datei `path` jetzt.
+    pub fn of(path: &Path) -> std::io::Result<Stamp> {
+        let m = std::fs::metadata(path)?;
+        Ok(Stamp {
+            size: m.len(),
+            modified: m.modified().ok(),
+        })
+    }
+}
+
+/// Eingebettetes Bild (Cover).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    /// MIME-Typ, soweit bekannt (`image/jpeg`, `image/png`)
+    pub mime: Option<String>,
+    pub data: Vec<u8>,
+}
+
+/// Inhalt der Dateiinfo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileInfo {
+    pub path: PathBuf,
+    pub stamp: Stamp,
+    pub tags: TagFields,
+    /// Tags lassen sich schreiben.
+    pub writable: bool,
+    /// Formatname („WAVE (PCM)“, „MP3“, „FLAC“ …); `None` = von `lofty` nicht erkannt.
+    pub format: Option<String>,
+    pub duration: Option<Duration>,
+    pub sample_rate: Option<u32>,
+    /// Bitrate in kbit/s.
+    pub bitrate: Option<u32>,
+    pub bit_depth: Option<u8>,
+    pub channels: Option<u8>,
+    /// ReplayGain Titel und Album (Text aus dem Tag, z. B. „-6.50 dB“).
+    pub replay_gain: (Option<String>, Option<String>),
+    /// Eingebettetes Cover (Vorderseite, sonst das erste Bild).
+    pub cover: Option<Cover>,
+}
+
+/// Fehler beim Schreiben.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteError {
+    /// Format nicht schreibbar.
+    ReadOnly,
+    /// Datei seit dem Lesen geändert (Größe oder Änderungszeit).
+    Changed,
+    /// Sonstiger Fehler (Text).
+    Failed(String),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WriteError::ReadOnly => write!(f, "Dieses Format kann JamPlayer nicht beschreiben."),
+            WriteError::Changed => write!(
+                f,
+                "Die Datei wurde seit dem Öffnen geändert; nicht gespeichert."
+            ),
+            WriteError::Failed(e) => write!(f, "Speichern fehlgeschlagen: {e}"),
+        }
+    }
+}
+
+/// Formatname für die Anzeige.
+fn format_name(t: FileType) -> String {
+    match t {
+        FileType::Aac => "AAC (ADTS)",
+        FileType::Aiff => "AIFF",
+        FileType::Ape => "Monkey's Audio (APE)",
+        FileType::Dff => "DSDIFF",
+        FileType::Dsf => "DSF",
+        FileType::Flac => "FLAC",
+        FileType::Mpeg => "MP3",
+        FileType::Mp4 => "MP4 (AAC/ALAC)",
+        FileType::Mpc => "Musepack",
+        FileType::Opus => "Ogg Opus",
+        FileType::Vorbis => "Ogg Vorbis",
+        FileType::Speex => "Ogg Speex",
+        FileType::Wav => "WAVE (PCM)",
+        FileType::WavPack => "WavPack",
+        FileType::Custom(n) => n,
+        _ => "Audio",
+    }
+    .to_owned()
+}
+
+/// Text eines Schlüssels aus dem ersten Tag, das ihn hat (Haupttag zuerst).
+fn lookup(tags: &[&Tag], keys: &[ItemKey]) -> String {
+    for t in tags {
+        for k in keys {
+            if let Some(s) = t.get_string(*k).filter(|s| !s.is_empty()) {
+                return s.to_owned();
+            }
+        }
+    }
+    String::new()
+}
+
+/// Liest Tags und technische Daten. Ohne erkanntes Format bleiben Tags leer, die Datei ist
+/// dann nicht schreibbar; nur ein Lesefehler der Datei selbst ist ein Fehler.
+pub fn read(path: &Path) -> Result<FileInfo, String> {
+    let stamp = Stamp::of(path).map_err(|e| e.to_string())?;
+    let mut info = FileInfo {
+        path: path.to_path_buf(),
+        stamp,
+        tags: TagFields::default(),
+        writable: false,
+        format: None,
+        duration: None,
+        sample_rate: None,
+        bitrate: None,
+        bit_depth: None,
+        channels: None,
+        replay_gain: (None, None),
+        cover: None,
+    };
+    let Ok(file) = lofty::probe::Probe::open(path)
+        .and_then(|p| p.guess_file_type().map_err(Into::into))
+        .and_then(|p| p.read())
+    else {
+        return Ok(info);
+    };
+    let ft = file.file_type();
+    info.format = Some(format_name(ft));
+    info.writable = ft.tag_support(ft.primary_tag_type()) == TagSupport::ReadWrite;
+    let p = file.properties();
+    info.duration = Some(p.duration());
+    info.sample_rate = p.sample_rate();
+    info.bitrate = p.audio_bitrate().or(p.overall_bitrate());
+    info.bit_depth = p.bit_depth();
+    info.channels = p.channels();
+    let mut tags: Vec<&Tag> = Vec::new();
+    tags.extend(file.primary_tag());
+    tags.extend(
+        file.tags()
+            .iter()
+            .filter(|t| t.tag_type() != ft.primary_tag_type()),
+    );
+    info.tags = TagFields {
+        title: lookup(&tags, &[ItemKey::TrackTitle]),
+        artist: lookup(&tags, &[ItemKey::TrackArtist]),
+        album: lookup(&tags, &[ItemKey::AlbumTitle]),
+        album_artist: lookup(&tags, &[ItemKey::AlbumArtist]),
+        genre: lookup(&tags, &[ItemKey::Genre]),
+        year: lookup(&tags, &[ItemKey::RecordingDate, ItemKey::Year]),
+        track: lookup(&tags, &[ItemKey::TrackNumber]),
+        comment: lookup(&tags, &[ItemKey::Comment]),
+        lyrics: lookup(&tags, &[ItemKey::Lyrics, ItemKey::UnsyncLyrics]),
+    };
+    let rg = |k| Some(lookup(&tags, &[k])).filter(|s| !s.is_empty());
+    info.replay_gain = (
+        rg(ItemKey::ReplayGainTrackGain),
+        rg(ItemKey::ReplayGainAlbumGain),
+    );
+    info.cover = tags.iter().find_map(|t| {
+        let pic = t
+            .get_picture_type(PictureType::CoverFront)
+            .or_else(|| t.pictures().first())?;
+        Some(Cover {
+            mime: pic.mime_type().map(|m| m.as_str().to_owned()),
+            data: pic.data().to_vec(),
+        })
+    });
+    Ok(info)
+}
+
+/// Setzt bzw. entfernt die Felder in `tag`.
+fn apply(tag: &mut Tag, fields: &TagFields, lyrics: bool) {
+    for (k, v) in fields.keyed() {
+        if v.trim().is_empty() {
+            tag.remove_key(k);
+        } else {
+            tag.insert_text(k, v.trim().to_owned());
+        }
+    }
+    if lyrics {
+        // ID3v2 kennt nur ungetakteten Liedtext (USLT); Vorbis/MP4: LYRICS
+        tag.remove_key(ItemKey::Lyrics);
+        tag.remove_key(ItemKey::UnsyncLyrics);
+        if !fields.lyrics.trim().is_empty()
+            && !tag.insert_text(ItemKey::Lyrics, fields.lyrics.clone())
+        {
+            tag.insert_text(ItemKey::UnsyncLyrics, fields.lyrics.clone());
+        }
+    }
+}
+
+/// Schreibt `fields` in die Datei `path`, wenn sie sich seit `stamp` nicht geändert hat.
+/// Liefert den neuen Stand.
+pub fn write_tags(path: &Path, stamp: Stamp, fields: &TagFields) -> Result<Stamp, WriteError> {
+    let now = Stamp::of(path).map_err(|e| WriteError::Failed(e.to_string()))?;
+    if now != stamp {
+        return Err(WriteError::Changed);
+    }
+    let mut file = lofty::probe::Probe::open(path)
+        .and_then(|p| p.guess_file_type().map_err(Into::into))
+        .and_then(|p| p.read())
+        .map_err(|e| WriteError::Failed(e.to_string()))?;
+    let ft = file.file_type();
+    let primary = ft.primary_tag_type();
+    if ft.tag_support(primary) != TagSupport::ReadWrite {
+        return Err(WriteError::ReadOnly);
+    }
+    if file.tag(primary).is_none() {
+        file.insert_tag(Tag::new(primary));
+    }
+    if let Some(t) = file.tag_mut(primary) {
+        apply(t, fields, true);
+    }
+    // WAV: auch RIFF-INFO (liest JamPlayer selbst); ohne Liedtext (kein Feld dafür)
+    if ft == FileType::Wav && ft.tag_support(TagType::RiffInfo) == TagSupport::ReadWrite {
+        if file.tag(TagType::RiffInfo).is_none() {
+            file.insert_tag(Tag::new(TagType::RiffInfo));
+        }
+        if let Some(t) = file.tag_mut(TagType::RiffInfo) {
+            apply(t, fields, false);
+        }
+    }
+    file.save_to_path(path, WriteOptions::default())
+        .map_err(|e| WriteError::Failed(e.to_string()))?;
+    Stamp::of(path).map_err(|e| WriteError::Failed(e.to_string()))
+}
+
+/// Zahl mit Tausenderpunkten (deutsch): 16758158 → „16.758.158“.
+pub fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Größe: „15,98 MB (16.758.158)“ (1 MB = 1024 × 1024 Byte; unter 1 MB in KB).
+pub fn size_text(bytes: u64) -> String {
+    let (v, unit) = if bytes >= 1 << 30 {
+        (bytes as f64 / f64::from(1u32 << 30), "GB")
+    } else if bytes >= 1 << 20 {
+        (bytes as f64 / f64::from(1u32 << 20), "MB")
+    } else {
+        (bytes as f64 / 1024.0, "KB")
+    };
+    format!(
+        "{} {unit} ({})",
+        format!("{v:.2}").replace('.', ","),
+        thousands(bytes)
+    )
+}
+
+/// Dauer: „1:35.000“ (Minuten:Sekunden.Millisekunden; ab einer Stunde „1:02:03.004“).
+pub fn duration_text(d: Duration) -> String {
+    let ms = d.as_millis();
+    let (h, m, s, f) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}.{f:03}")
+    } else {
+        format!("{m}:{s:02}.{f:03}")
+    }
+}
+
+/// Kanäle als Wort.
+fn channels_text(c: u8) -> String {
+    match c {
+        1 => "Mono".into(),
+        2 => "Stereo".into(),
+        n => format!("{n} Kanäle"),
+    }
+}
+
+/// Qualität: „44100 Hz, 1411 kbps, 16 bit, Stereo“ (fehlende Teile entfallen).
+pub fn quality_text(info: &FileInfo) -> String {
+    let mut parts = Vec::new();
+    if let Some(r) = info.sample_rate {
+        parts.push(format!("{r} Hz"));
+    }
+    if let Some(b) = info.bitrate.filter(|&b| b > 0) {
+        parts.push(format!("{b} kbps"));
+    }
+    if let Some(d) = info.bit_depth.filter(|&d| d > 0) {
+        parts.push(format!("{d} bit"));
+    }
+    if let Some(c) = info.channels.filter(|&c| c > 0) {
+        parts.push(channels_text(c));
+    }
+    parts.join(", ")
+}
+
+/// Datum und Uhrzeit „TT.MM.JJJJ HH:MM:SS“ mit Abstand `offset_secs` zu UTC.
+pub fn date_text_with_offset(t: SystemTime, offset_secs: i32) -> String {
+    let utc: chrono::DateTime<chrono::Utc> = t.into();
+    let tz = chrono::FixedOffset::east_opt(offset_secs)
+        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).expect("0 gültig"));
+    utc.with_timezone(&tz)
+        .format("%d.%m.%Y %H:%M:%S")
+        .to_string()
+}
+
+/// Datum und Uhrzeit in Ortszeit „TT.MM.JJJJ HH:MM:SS“.
+pub fn date_text(t: SystemTime) -> String {
+    let local: chrono::DateTime<chrono::Local> = t.into();
+    local.format("%d.%m.%Y %H:%M:%S").to_string()
+}
+
+/// ReplayGain-Wert deutsch: „-6.5 dB“ → „−6,50 dB“; fehlt → „-“.
+pub fn gain_text(v: Option<&str>) -> String {
+    let Some(v) = v else {
+        return "-".into();
+    };
+    let num: String = v
+        .trim()
+        .trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace())
+        .to_owned();
+    match num.trim().parse::<f64>() {
+        Ok(x) => format!("{x:+.2} dB").replace('.', ",").replace('-', "−"),
+        Err(_) => v.to_owned(),
+    }
+}
+
+/// ReplayGain „Titel / Album“.
+pub fn replay_gain_text(info: &FileInfo) -> String {
+    format!(
+        "{} / {}",
+        gain_text(info.replay_gain.0.as_deref()),
+        gain_text(info.replay_gain.1.as_deref())
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn number_and_time_formats() {
+        // Testfall 2 (deutsch)
+        assert_eq!(size_text(16_758_158), "15,98 MB (16.758.158)");
+        assert_eq!(size_text(1000), "0,98 KB (1.000)");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1_000_000), "1.000.000");
+        // Testfall 1: Dauer
+        assert_eq!(duration_text(Duration::from_secs(95)), "1:35.000");
+        assert_eq!(
+            duration_text(Duration::from_millis(3_723_004)),
+            "1:02:03.004"
+        );
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_595_282);
+        assert_eq!(date_text_with_offset(t, 3600), "18.12.2026 13:01:22");
+        assert_eq!(gain_text(Some("-6.5 dB")), "−6,50 dB");
+        assert_eq!(gain_text(Some("+1.25 dB")), "+1,25 dB");
+        assert_eq!(gain_text(None), "-");
+    }
+}

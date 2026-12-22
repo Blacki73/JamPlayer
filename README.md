@@ -151,6 +151,17 @@ jamplayer --help
   zeigt/versteckt alle Fenster, Mittelklick Abspielen/Pause, Mausrad Lautstärke. Mit
   „Beim Schließen in den Infobereich“ im Hauptmenü versteckt Schließen die Fenster, statt zu
   beenden (nur wenn ein Infobereich da ist; unter Wayland: minimieren).
+- **Dateiinfo (0.4, in Arbeit):** F4 oder „Dateiinfo“ im Kontextmenü der Playlist öffnet ein
+  eigenes Fenster (Farben und Schrift aus dem Skin-Menü) zum Eintrag mit Fokus: Pfad mit
+  Knöpfen Pfad kopieren, Ordner öffnen, vorheriger/nächster Eintrag (durch die markierten
+  bzw. alle Einträge, Zähler „i / n“); Karten „Allgemein“ (Titel, Interpret, Album,
+  Albuminterpret, Genre, Jahr, Titelnummer, Kommentar; Format, Dauer, Qualität, Größe,
+  Geändert, ReplayGain; Cover aus der Datei oder `cover`/`folder`/`front`/`album` im Ordner)
+  und „Liedtext“. Felder: Tab/Eingabe nächstes Feld, Strg+A/C/X/V, Strg+S speichert, Escape
+  schließt (ungespeicherte Änderungen verfallen, auch beim Blättern). Gespeichert wird nur,
+  wenn die Datei seit dem Öffnen unverändert ist; Playlist und MPRIS zeigen die neuen Werte
+  sofort. Nicht beschreibbare Formate sind nur lesbar. Die Zwischenablage des Desktops nutzt
+  `wl-copy`/`wl-paste` (Wayland) bzw. `xclip`/`xsel` (X11), sonst nur innerhalb von JamPlayer.
 - **Globale Tastenkürzel (0.4, in Arbeit):** über das XDG Desktop Portal (`GlobalShortcuts`,
   z. B. KDE Plasma, GNOME ab 48): Abspielen/Pause, Stopp, Weiter, Zurück, Lauter, Leiser,
   Fenster zeigen; Vorschläge Strg+Alt+Pos1/Ende/Bild↓/Bild↑/Plus/Minus/J, der Desktop fragt
@@ -174,8 +185,11 @@ jamplayer --help
 - Laufschrift: Bewegung nur angenähert.
 - Playlist: keine Registerkarten, keine Schnellsuche. Beim Ziehen zum Umsortieren gibt es
   noch keine Einfügemarke.
-- Menüs: „Dateiinfo“ (F4) ist ausgegraut; unter Wayland bestimmt der Compositor die Lage der
-  Menüs (winit kennt dort keine Popups).
+- Menüs: unter Wayland bestimmt der Compositor die Lage der Menüs (winit kennt dort keine
+  Popups).
+- Dateiinfo: keine Karte „Wellenform“; Cover nur anzeigen (nicht ändern); CUE-Abschnitte
+  werden nicht beschrieben.
+- Unter Wayland lassen sich Fenster nicht verstecken (Infobereich); dort werden sie minimiert.
 - Fenster unter Wayland: Lagen sind weder abfragbar noch setzbar; kein Ablösen durch Ziehen,
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.

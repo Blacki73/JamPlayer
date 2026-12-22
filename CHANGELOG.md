@@ -14,12 +14,20 @@
   Pause, Stopp, Weiter, Zurück, Lauter, Leiser, Fenster zeigen. Vorschläge Strg+Alt+Pos1/
   Ende/Bild↓/Bild↑/Plus/Minus/J; die Tasten legt der Desktop fest. Ohne Portal keine
   globalen Kürzel (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+- **Dateiinfo (V2):** F4 bzw. „Dateiinfo“ im Kontextmenü der Playlist öffnet ein eigenes
+  Fenster mit Pfad (kopieren, Ordner öffnen, Blättern), Tags (Titel, Interpret, Album,
+  Albuminterpret, Genre, Jahr, Titelnummer, Kommentar, Liedtext), technischen Daten in
+  deutscher Schreibweise und Cover. Tags lassen sich bearbeiten und speichern (MP3, FLAC,
+  Ogg, MP4, WAV u. a. über `lofty`); gespeichert wird nur, wenn die Datei seit dem Öffnen
+  unverändert ist. Playlist und MPRIS übernehmen die neuen Werte sofort.
 
 ### Bekannte Grenzen
 
 - Unter Wayland lassen sich Fenster nicht verstecken; dort werden sie minimiert.
 - Ohne Infobereich (z. B. GNOME ohne Erweiterung) gibt es kein Symbol; Schließen beendet dann
   wie bisher.
+- Dateiinfo: noch keine Karte „Wellenform“; Cover nur anzeigen. Zwischenablage des Desktops
+  nur mit `wl-clipboard` (Wayland) bzw. `xclip`/`xsel` (X11).
 
 ## 0.3.0 – Testversion (2026-12-22)
 

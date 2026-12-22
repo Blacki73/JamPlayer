@@ -264,3 +264,15 @@ Vorlage:
 - Status: behoben (U4, 2026-12-21).
 - Tests: apps/jamplayer/tests/gui.rs `spectrum_shows_test_tone` (unter Xvfb ohne Soundkarte kein
   `ALSA lib` auf stderr); `make ci`-Protokoll ohne `ALSA lib`-Zeilen.
+
+## BUG-016: Erstes Zeichen nach dem Öffnen eines Fensters doppelt (X11)
+- Status: behoben (verifiziert am 2026-12-22; vorher etwa jeder vierte Lauf mit „nneu“, danach
+  12 Läufe ohne Fehler)
+- Komponente(n): crates/jam-render/src/window.rs (Tastaturereignisse), gefunden mit V2
+- Symptom: Im Dateiinfo-Fenster stand nach dem Tippen von „neu“ gelegentlich „nneu“ im Feld.
+- Ursache: winit meldet beim Fokuswechsel unter X11 gerade gedrückte Tasten noch einmal als
+  `KeyboardInput` mit `is_synthetic = true` (beide Ereignisse mit `repeat = false`). Wechselt
+  der Fokus, während die erste Taste gedrückt ist, kam sie doppelt an. Betraf auch Tastenkürzel
+  des Hauptfensters (z. B. Entf zweimal).
+- Lösung: nachgereichte Ereignisse (`is_synthetic`) werden in allen Fenstern übergangen.
+- Tests: apps/jamplayer/tests/gui.rs `fileinfo_f4_edit_save`.

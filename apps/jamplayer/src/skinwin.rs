@@ -7,6 +7,8 @@
 
 #[path = "eqwin.rs"]
 pub mod eqwin;
+#[path = "infoctl.rs"]
+pub mod infoctl;
 #[path = "menus.rs"]
 pub mod menus;
 #[path = "winlayout.rs"]
@@ -493,6 +495,8 @@ pub struct FormWindow {
     hidden: bool,
     /// Schließen versteckt die Fenster im Infobereich (Einstellung, V1).
     close_to_tray: bool,
+    /// Dateiinfo-Fenster (V2).
+    info: Option<crate::infowin::InfoPane>,
 }
 
 impl FormWindow {
@@ -531,6 +535,7 @@ impl FormWindow {
             saved_size: None,
             hidden: false,
             close_to_tray: false,
+            info: None,
         })
     }
 
@@ -981,6 +986,7 @@ impl WindowContent for FormWindow {
         self.note_env(env);
         let mut v = self.pl_specs();
         v.extend(self.eq_specs(env));
+        v.extend(self.info_specs(env));
         v
     }
 
@@ -988,6 +994,7 @@ impl WindowContent for FormWindow {
         match key {
             eqwin::EQ_KEY => self.eq_render(size),
             winlayout::PL_KEY => self.pl_render(size),
+            crate::infowin::INFO_KEY => self.info_render(size),
             _ => None,
         }
     }
@@ -996,8 +1003,20 @@ impl WindowContent for FormWindow {
         match key {
             eqwin::EQ_KEY => self.eq_pointer(event),
             winlayout::PL_KEY => self.pl_pointer(event),
+            crate::infowin::INFO_KEY => self.info_pointer(event),
             _ => Reaction::default(),
         }
+    }
+
+    fn extra_wants_keys(&self, key: u64) -> bool {
+        key == crate::infowin::INFO_KEY && self.info.is_some()
+    }
+
+    fn extra_key(&mut self, key: u64, k: Option<Key>, text: Option<&str>) -> Reaction {
+        if key == crate::infowin::INFO_KEY {
+            return self.info_key(k, text);
+        }
+        k.map_or_else(Reaction::default, |k| self.key(k))
     }
 
     fn extra_closed(&mut self, key: u64) -> Reaction {
@@ -1007,6 +1026,7 @@ impl WindowContent for FormWindow {
                 ..Reaction::default()
             },
             winlayout::PL_KEY => self.dock_playlist(),
+            crate::infowin::INFO_KEY => self.close_info(),
             _ => Reaction::default(),
         }
     }
@@ -1015,6 +1035,7 @@ impl WindowContent for FormWindow {
         match key {
             eqwin::EQ_KEY => self.eq_moved(pos),
             winlayout::PL_KEY => self.pl_moved(pos),
+            crate::infowin::INFO_KEY => self.info_moved(pos),
             _ => {}
         }
     }
@@ -1120,6 +1141,7 @@ impl WindowContent for FormWindow {
             Key::Insert if m.ctrl => return self.run_menu_command("add.folder"),
             Key::Insert => return self.run_menu_command("add.files"),
             Key::Char('o') if m.alt => return self.run_menu_command("locate"),
+            Key::F4 => return self.run_menu_command("info"),
             _ => {}
         }
         let k = match key {

@@ -19,6 +19,9 @@ encoding_rs = "0.8"
 jam-render = { path = "../../crates/jam-render", features = ["window"] }
 jam-skin-engine = { path = "../../crates/jam-skin-engine" }
 jam-skin-format = { path = "../../crates/jam-skin-format" }
+jam-tags = { path = "../../crates/jam-tags" }
+# JPEG-Cover im Dateiinfo-Fenster (V2, Rückfrage 197); reines Rust, MIT OR Apache-2.0
+jpeg-decoder = { version = "0.3", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 
 [dev-dependencies]

@@ -1003,10 +1003,7 @@ fn expected_context_menu() -> Surface {
         MenuItem::separator(),
         MenuItem::submenu("add", "Hinzufügen", add).glyph(17),
         MenuItem::separator(),
-        MenuItem::new("info", "Dateiinfo")
-            .shortcut("F4")
-            .glyph(3)
-            .enabled(false),
+        MenuItem::new("info", "Dateiinfo").shortcut("F4").glyph(3),
         MenuItem::new("locate", "Dateiordner öffnen")
             .shortcut("Alt+O")
             .glyph(5),
@@ -1679,5 +1676,143 @@ fn smoke_menu_equalizer_spectrum() {
         .unwrap();
     assert!(st.equalizer_window, "offenes Equalizer-Fenster gespeichert");
     eprintln!("smoke: Menü, Equalizer, Spektrum, Beenden ok");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const XK_F4: u32 = 0xffc1;
+
+/// Taste drücken und loslassen.
+fn tap(conn: &RustConnection, root: Window, keysym: u32) {
+    fake_key(conn, root, keysym, true);
+    fake_key(conn, root, keysym, false);
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+/// V2 (`ui-fileinfo.md` v0.1): F4 öffnet das Dateiinfo-Fenster zum laufenden Eintrag; Titel
+/// eintippen, Strg+S speichert in die Datei; Escape schließt; die Playlist (gespeicherte
+/// Sitzung) zeigt den neuen Titel.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn fileinfo_f4_edit_save() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-v2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let files: Vec<_> = (1..=2)
+        .map(|n| {
+            let p = dir.join(format!("{n}.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(&files)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(800));
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    tap(&conn, root, XK_F4);
+    let t = Instant::now();
+    let info = loop {
+        if let Some(w) = find_titled(&conn, root, "Dateiinfo") {
+            break w;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "kein Dateiinfo-Fenster\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let (_, _, w, h) = geometry(&conn, info, root);
+    assert_eq!((w, h), (600, 450));
+    std::thread::sleep(Duration::from_millis(300));
+    conn.set_input_focus(xproto::InputFocus::PARENT, info, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // Fokus im Feld „Titel“ (leer): „neu“ tippen, Strg+S
+    for k in [0x6e, 0x65, 0x75] {
+        tap(&conn, root, k);
+    }
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x73);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    let t = Instant::now();
+    loop {
+        let title = jam_tags::fileinfo::read(&files[0])
+            .map(|i| i.tags.title)
+            .unwrap_or_default();
+        if title == "neu" {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Titel nicht gespeichert: {title:?}\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Escape schließt das Fenster
+    tap(&conn, root, XK_ESCAPE);
+    let t = Instant::now();
+    while find_titled(&conn, root, "Dateiinfo").is_some() {
+        assert!(t.elapsed() < TIMEOUT, "Dateiinfo nicht geschlossen");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Beenden über den Knopf; die Sitzung trägt den neuen Titel
+    let (wx, wy) = origin(&conn, win, root);
+    fake(&conn, root, "move", wx + 70, wy + 20);
+    fake(&conn, root, "down", wx + 70, wy + 20);
+    fake(&conn, root, "up", wx + 70, wy + 20);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let json = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap()
+        .to_json();
+    assert!(json.contains("\"neu\""), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }
