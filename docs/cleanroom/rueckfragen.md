@@ -1504,3 +1504,16 @@ Geprüft nach dem Zusammenführen (b794f56): make ci grün (860 Tests).
 | 285 | 2026-12-22 | Antwort 273 | **Verbindungsaufbau im Hintergrund**: Verbinden und Formaterkennung laufen jetzt in einem eigenen Thread. Die Engine nimmt währenddessen Befehle an (Stopp, Weiter, anderer Titel brechen den Aufbau ab), das Fenster bleibt bedienbar. Solange der gewählte Radio-Eintrag noch nicht hörbar ist, zeigen sein Playlist-Eintrag und die Titelanzeige „Verbinde …“. Bei einem Wechsel von einer Datei zu einem Sender endet die Datei sofort (wie bisher bei jedem Titelwechsel per Klick). Kommt der Sender in der Playlist automatisch als Nächster, spielt die Datei zu Ende, und danach ist bis zur Antwort Stille. Überblenden zu einem Sender beginnt erst mit dessen ersten Daten. Passt das? | Wie beschrieben. |
 | 286 | 2026-12-22 | Antwort 275 | **Neuer Teilstrom**: Nach jedem Wiederverbinden sowie bei `#EXT-X-DISCONTINUITY`, einem Formatwechsel zwischen Segmenten oder einer Lücke im Live-Fenster fängt der Dekoder neu an (Ogg/FLAC/WAV mit neuen Kopfdaten; MP3/AAC ebenso, schadet nicht). Ändern sich dabei Abtastrate oder Kanäle, baut die Engine ihren Konverter neu, ohne dass der Titel endet; an der Stelle kann ein kurzer Knack hörbar sein. Einverstanden? | Wie beschrieben. |
 | 287 | 2026-12-22 | Y2 Nr. 3 | **Gruppe „Radio“ und „Sender speichern“**: Aufeinanderfolgende Radio-Einträge bilden in der Playlist die Gruppe „Radio“ statt eines Ordners. Der Name wird nicht übersetzt (ist im Deutschen und Englischen gleich). Liegen Radio-Einträge zwischen Dateien, entstehen mehrere Gruppen, wie bei Ordnern. „Sender speichern“ steht im Kontextmenü der Playlist (nach „Konvertieren …“) und gilt für die markierten bzw. den fokussierten Radio-Eintrag. Die Einträge werden mit Titel an die Playlist „Radio“ gehängt; fehlt sie, wird sie angelegt. Adressen, die schon darin stehen, kommen nicht doppelt hinzu. Die gezeigte Playlist bleibt dieselbe. Soll „Sender speichern“ auch ins Hauptmenü (für den laufenden Sender), und soll die Playlist „Radio“ gezeigt werden? | Wie beschrieben. |
+
+### Antwort des Spec-Teams zu 280–287 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 280 | Einverstanden (↑/↓ mit Hinweis). |
+| 281 | fMP4-AAC (AAC-LC) in **Y6** nachrüsten; HE-AAC bleibt bekannte Grenze. |
+| 282 | Ja, AES-128 (CBC, Schlüssel per URI) in **Y6**, reines Rust (RustCrypto `aes`/`cbc`, Lizenzen in PLAN §3). |
+| 283 | Einverstanden (nur Datei, keine Anpassung an die Leitung). |
+| 284–286 | Einverstanden. |
+| 287 | Einverstanden; Gruppenname „Radio“ über die Sprachdatei übersetzbar machen, wenn einfach (Y6). |
+
+Geprüft nach dem Zusammenführen (6042c99): make ci grün (873 Tests).
