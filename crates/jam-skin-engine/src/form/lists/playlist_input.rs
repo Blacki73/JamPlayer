@@ -720,6 +720,37 @@ impl Form {
         })
     }
 
+    /// Einfügestelle in einer sichtbaren Playlist unter (`x`, `y`), auch in eingebetteten
+    /// Formularen (Ablegen aus der Bibliothek, W2): obere Hälfte eines Eintrags davor, untere
+    /// danach, Gruppenkopf vor dem ersten Eintrag der Gruppe, freie Fläche ans Ende. `None`
+    /// außerhalb jeder Playlist.
+    pub fn playlist_drop_index(&self, x: i32, y: i32) -> Option<usize> {
+        let own = (0..self.nodes.len())
+            .filter(|&k| self.is_playlist(k) && self.nodes[k].visible)
+            .find_map(|k| {
+                let len = self.pin_source.playlist().map_or(0, |d| d.entries.len());
+                let (rows, _) = self.playlist_rows(k);
+                Some(match self.pl_row_at(k, x, y)? {
+                    Ok(PlRowKind::Item(t)) => {
+                        let row = rows.iter().find(|row| row.kind == PlRowKind::Item(t));
+                        t + usize::from(row.is_some_and(|row| y >= row.y + row.h / 2))
+                    }
+                    Ok(PlRowKind::Header(g)) => self
+                        .pin_source
+                        .playlist()
+                        .map(playlist_groups)
+                        .and_then(|gs| gs.get(g).and_then(|g| g.1.first().copied()))
+                        .unwrap_or(len),
+                    Err(()) => len,
+                })
+            });
+        own.or_else(|| {
+            self.docked
+                .iter()
+                .find_map(|d| d.form.playlist_drop_index(x, y))
+        })
+    }
+
     /// Erste sichtbare Playlist (für Tasten): Weg über eingebettete Formulare und Knoten.
     pub fn key_playlist(&self) -> Option<(Vec<usize>, usize)> {
         if let Some(k) = (0..self.nodes.len()).find(|&k| {

@@ -40,6 +40,8 @@ pub enum AfterChoose {
     Add,
     /// anhängen und den ersten neuen Titel abspielen (Öffnen)
     Open,
+    /// Musikordner der Bibliothek (Einstellungen, W1)
+    LibraryFolder,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -116,6 +118,24 @@ impl FormWindow {
             .unwrap_or(0)
     }
 
+    /// Einträge, auf die das Kontextmenü wirkt: ausgewählte, sonst der fokussierte (Pfade).
+    fn playlist_menu_paths(&self) -> Vec<PathBuf> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let mut ks = ui.selected_items();
+        if ks.is_empty() {
+            ks.extend(ui.focused_item());
+        }
+        ks.into_iter().filter_map(|k| self.entry_path(k)).collect()
+    }
+
+    /// Bewertung des ersten Eintrags, auf den das Kontextmenü wirkt (Radiopunkt).
+    fn playlist_menu_rating(&self) -> u8 {
+        self.playlist_menu_paths()
+            .first()
+            .and_then(|p| self.library_rating(p))
+            .unwrap_or(0)
+    }
+
     /// Kontextmenü der Playlist.
     pub fn playlist_menu(&self) -> Vec<MenuItem> {
         let ui = self.list_form().key_playlist_ui().unwrap_or_default();
@@ -141,6 +161,13 @@ impl FormWindow {
             )
             .glyph(5)
             .enabled(focus.and_then(|k| self.entry_path(k)).is_some()),
+            // Bewertung (W3): ausgewählte Einträge, sonst der fokussierte
+            MenuItem::submenu(
+                "rating",
+                tr("ml.menu.rating"),
+                super::libctl::rating_items("rate:", self.playlist_menu_rating()),
+            )
+            .enabled(self.library.is_some() && (selected || focus.is_some())),
             MenuItem::separator(),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
@@ -204,6 +231,15 @@ impl FormWindow {
         );
         // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
         // als Popup, V6)
+        // W2: Musikbibliothek (Haken = Fenster offen)
+        v.push(
+            with_key(
+                MenuItem::new("library", tr("menu.library")),
+                self.bindings.label("library"),
+            )
+            .mark(Mark::Check, self.library_open())
+            .enabled(self.has_library_window()),
+        );
         v.push(
             MenuItem::new("infobox", tr("menu.infobox"))
                 .mark(Mark::Check, self.infobox_open())
@@ -244,19 +280,25 @@ impl FormWindow {
         if all.is_empty() {
             return vec![MenuItem::new("playlist.none", tr("menu.playlist.none")).enabled(false)];
         }
-        all.iter()
+        let mut v: Vec<MenuItem> = all
+            .iter()
             .enumerate()
             .map(|(k, p)| {
-                MenuItem::new(&format!("playlist:{k}"), &p.name)
+                MenuItem::new(&format!("playlist:{k}"), &super::smartctl::tab_name(p))
                     .mark(Mark::Radio, Some(p.id) == shown)
             })
-            .collect()
+            .collect();
+        // intelligente Playlists (W5)
+        v.push(MenuItem::separator());
+        v.push(MenuItem::new("smart.new", tr("smart.menu.new")).enabled(self.smart_available()));
+        v
     }
 
     /// Einträge eines gewünschten Menüs.
     pub fn menu_items(&self, req: MenuRequest) -> Vec<MenuItem> {
         match req {
             MenuRequest::PlaylistContext(..) => self.playlist_menu(),
+            MenuRequest::TabContext(k, ..) => self.tab_menu(k),
             MenuRequest::Button(m, ..) => match m {
                 PopupMenu::Main => self.main_menu(),
                 PopupMenu::PlaylistList => self.playlist_list_menu(),
@@ -272,9 +314,9 @@ impl FormWindow {
     pub(super) fn open_menu(&mut self, req: MenuRequest, env: &PopupEnv, from: Option<u64>) {
         self.menu_parent = from;
         let at = match req {
-            MenuRequest::PlaylistContext(x, y) | MenuRequest::Button(_, x, y) => {
-                (env.origin.0 + x, env.origin.1 + y)
-            }
+            MenuRequest::PlaylistContext(x, y)
+            | MenuRequest::Button(_, x, y)
+            | MenuRequest::TabContext(_, x, y) => (env.origin.0 + x, env.origin.1 + y),
         };
         let (sx, sy, sw, sh) = env.screen;
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
@@ -360,6 +402,10 @@ impl FormWindow {
                 let open = !self.infobox_open();
                 r.redraw = self.set_infobox_open(open);
             }
+            "library" => {
+                let open = !self.library_open();
+                r.redraw = self.set_library_open(open);
+            }
             "qfi" => {
                 let on = !self.quick_info_enabled();
                 self.set_quick_info(on);
@@ -371,6 +417,14 @@ impl FormWindow {
                 r.redraw = self.edit_playlist(id);
             }
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
+            _ if id.starts_with("ml.") => return self.ml_menu_command(id),
+            _ if id.starts_with("smart.") => return self.smart_menu_command(id),
+            _ if id.starts_with("rate:") => {
+                if let Some(n) = id.strip_prefix("rate:").and_then(|n| n.parse::<u8>().ok()) {
+                    let paths = self.playlist_menu_paths();
+                    r.redraw |= self.rate_paths(&paths, n);
+                }
+            }
             "pl.detach" => return self.detach_playlist(false),
             "pl.dock" => return self.dock_playlist(),
             _ => {
@@ -400,7 +454,7 @@ impl FormWindow {
     }
 
     /// Playlist `k` (Reihenfolge der Sitzung) anzeigen.
-    fn show_playlist(&mut self, k: usize) -> bool {
+    pub(super) fn show_playlist(&mut self, k: usize) -> bool {
         let Some(live) = self.live.as_mut() else {
             return false;
         };
@@ -408,6 +462,8 @@ impl FormWindow {
             return false;
         };
         let _ = live.session.playlists.set_active(id);
+        // intelligente Playlist: neu berechnen, wenn ihr Stand älter als ein Tag ist (W7)
+        self.smart_sync(false);
         self.update();
         true
     }
@@ -487,12 +543,18 @@ impl FormWindow {
         open_folder(&path);
     }
 
+    /// Dateiauswahl für einen Musikordner (Einstellungen, Seite „Bibliothek“, W1).
+    pub(super) fn start_library_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Folder, AfterChoose::LibraryFolder);
+    }
+
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
     fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
         if self.chooser.is_some() {
             return;
         }
         let title = match (kind, after) {
+            (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
@@ -528,6 +590,11 @@ impl FormWindow {
             Choice::Chosen(paths) if !paths.is_empty() => match after {
                 AfterChoose::Add => self.add_paths(&paths) > 0,
                 AfterChoose::Open => self.open_paths(&paths),
+                AfterChoose::LibraryFolder => {
+                    // erneut aufgenommene Ordner: entfernte Titel wieder zulassen (W2)
+                    self.ml_include_folders(&paths);
+                    self.add_library_folders(&paths)
+                }
             },
             Choice::Unavailable(msg) => {
                 eprintln!("{msg}");
@@ -578,8 +645,11 @@ impl FormWindow {
         // Dialog „Einstellungen“ folgt dem neuen Skin (V5)
         let look = self.form.menu_look();
         if let Some(p) = self.prefs.as_mut() {
-            p.set_look(look);
+            p.set_look(look.clone());
             p.model.skin = Some(path.to_path_buf());
+        }
+        if let Some(p) = self.smart.pane.as_mut() {
+            p.set_look(look);
         }
         self.update();
         Reaction {

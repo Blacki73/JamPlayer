@@ -249,3 +249,42 @@ fn tiny_png() -> Vec<u8> {
     chunk(b"IEND", &[]);
     out
 }
+
+/// W1: Bewertung in MP3 (`POPM`) und FLAC (`FMPS_RATING`) schreiben, lesen und entfernen;
+/// WAV ist nicht vorgesehen, eine geänderte Datei wird nicht beschrieben.
+#[test]
+fn rating_roundtrip() {
+    use jam_tags::rating::{read_rating, write_rating};
+    let d = TempDir::new("rating");
+    let w = d.0.join("r.wav");
+    wav(&w, 1);
+    assert_eq!(write_rating(&w, None, 3), Err(WriteError::ReadOnly));
+    let mp3 = d.0.join("r.mp3");
+    let flac = d.0.join("r.flac");
+    let ws = w.to_str().unwrap();
+    if !tool("lame", &["--quiet", "-b", "128", ws, mp3.to_str().unwrap()])
+        || !tool("flac", &["-s", "-f", "-o", flac.to_str().unwrap(), ws])
+    {
+        return;
+    }
+    for p in [&mp3, &flac] {
+        assert_eq!(read_rating(p), None, "{p:?}");
+        let st = write_rating(p, Some(Stamp::of(p).unwrap()), 4).unwrap();
+        assert_eq!(read_rating(p), Some(4), "{p:?}");
+        // Tags und Dauer bleiben lesbar
+        let info = fileinfo::read(p).unwrap();
+        assert!(
+            info.duration.unwrap() >= Duration::from_millis(900),
+            "{p:?}"
+        );
+        write_rating(p, Some(st), 1).unwrap();
+        assert_eq!(read_rating(p), Some(1));
+        write_rating(p, None, 0).unwrap();
+        assert_eq!(read_rating(p), None, "{p:?}");
+        let old = Stamp {
+            size: 1,
+            modified: None,
+        };
+        assert_eq!(write_rating(p, Some(old), 2), Err(WriteError::Changed));
+    }
+}

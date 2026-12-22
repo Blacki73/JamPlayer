@@ -26,6 +26,7 @@ mod menu_skin;
 mod runtime;
 mod script_config;
 mod script_host;
+mod scroll;
 mod search;
 mod tabs;
 mod visual;
@@ -236,6 +237,8 @@ pub struct Node {
     /// Wert eines Schiebereglers während des Ziehens (`ui-behaviour.md` §2.3); hat Vorrang
     /// vor dem Wert der Quelle.
     pub drag_value: Option<f64>,
+    /// `Rating` (`skin-layout.md` v0.23 §7.20): Vorschau beim Überfahren (Sterne 1…5).
+    pub rating_hover: Option<u8>,
     /// Berechnetes Rechteck (absolut, in Pixeln).
     pub rect: Rect,
     /// Teilerspur eines `LayoutSplitView` (`skin-layout.md` v0.16 §7.14), Stand des letzten
@@ -310,6 +313,10 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Vom Benutzer verschobene Teiler (`LayoutSplitView`, W2): Größe des Nicht-Client-Kinds.
+    split_sizes: HashMap<usize, i32>,
+    /// Bildlauf der `LayoutScrollView` (W4): Knoten → Versatz und Inhaltskennung.
+    scroll_views: HashMap<usize, scroll::ScrollViewState>,
     /// Fenster hat den Tastaturfokus (Listen: `…Inactive`-Farben ohne Fokus; U2).
     list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
@@ -473,6 +480,8 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            split_sizes: HashMap::new(),
+            scroll_views: HashMap::new(),
             list_active: true,
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
@@ -1653,6 +1662,7 @@ impl Form {
             available: true,
             mouse: MouseLook::Normal,
             drag_value: None,
+            rating_hover: None,
             background,
             place,
             properties: props,
@@ -1957,7 +1967,22 @@ impl Form {
             let bg = self.layout_background(c);
             let [ml, mt, mr, mb] = bg.margins;
             let avail = shrink(r, bg.margins);
-            let (pw, ph) = self.preferred_size(c);
+            let (mut pw, mut ph) = self.preferred_size(c);
+            // verschobener Teiler (W2): Größe des Nicht-Client-Kinds eines SplitView
+            if let Some(&s) = self.split_sizes.get(&i) {
+                if items.len() == 2 && bg.alignment != Alignment::Client {
+                    let (tw, th) = self.splitter_size(i);
+                    match bg.alignment {
+                        Alignment::Left | Alignment::Right => {
+                            pw = s.clamp(0, (r.w - tw - ml - mr).max(0));
+                        }
+                        Alignment::Top | Alignment::Bottom => {
+                            ph = s.clamp(0, (r.h - th - mt - mb).max(0));
+                        }
+                        _ => {}
+                    }
+                }
+            }
             // Quer zur Ausrichtung die volle Ausdehnung, ohne SizeMinimal/SizeMaximal (§2.2
             // Schritt 4 v0.14); `AllowResizeBy…` = False hält weiter die Wunschgröße
             // [UNBESTÄTIGT, Rückfrage 94]
@@ -2041,6 +2066,11 @@ impl Form {
             self.layout_node(c, rc);
         }
         self.layout_controls(i);
+        // `LayoutScrollView` (W4): Texte auf ihre Zeilen strecken, Inhalt um den Bildlauf
+        // nach oben schieben
+        if self.is_scroll_view(i) {
+            self.apply_scroll_view(i);
+        }
     }
 
     /// Client-Kinder im Restrechteck `r` (§2.2 v0.12): Jedes bekommt in `LayoutDirection`
@@ -2192,10 +2222,11 @@ impl Form {
         self.render_controls(0, surface, &clip);
     }
 
-    /// Beschnitt für die Kinder von `i` (`ClipChildren`).
+    /// Beschnitt für die Kinder von `i` (`ClipChildren`; ein `LayoutScrollView` beschneidet
+    /// seinen Inhalt immer, W4).
     fn child_clip(&self, i: usize, clip: &Rect) -> Rect {
         let n = &self.nodes[i];
-        if n.clip_children {
+        if n.clip_children || self.is_scroll_view(i) {
             clip.intersect(&n.rect)
         } else {
             *clip
@@ -2234,6 +2265,51 @@ impl Form {
             .and_then(|t| self.image_named(&t.image))
             .and_then(|img| img.frame_rect(0))
             .map_or((0, 0), |f| (f.width as i32, f.height as i32))
+    }
+
+    /// `LayoutSplitView` mit Teilerspur unter (`x`, `y`) (W2: Teiler verschieben). Die Spur
+    /// greift 3 Pixel weiter als gezeichnet, damit auch dünne Teiler zu fassen sind.
+    pub fn splitter_at(&self, x: i32, y: i32) -> Option<usize> {
+        (0..self.nodes.len()).find(|&k| {
+            self.nodes[k].visible
+                && self.nodes[k].splitter.is_some_and(|sp| {
+                    let g = Rect::new(sp.x - 3, sp.y - 3, sp.w + 6, sp.h + 6);
+                    g.contains(x, y)
+                })
+        })
+    }
+
+    /// Erster `LayoutSplitView` mit Teilerspur (Sitzung, W2).
+    pub fn first_splitter(&self) -> Option<usize> {
+        (0..self.nodes.len()).find(|&k| self.nodes[k].splitter.is_some())
+    }
+
+    /// Größe des Nicht-Client-Kinds des SplitView `i` und ob der Teiler senkrecht steht
+    /// (Kind links/rechts).
+    pub fn split_size(&self, i: usize) -> Option<(i32, bool)> {
+        self.nodes.get(i)?.splitter?;
+        let items = self.visible_items(i);
+        let c = items
+            .iter()
+            .copied()
+            .find(|&c| self.layout_background(c).alignment != Alignment::Client)?;
+        let r = self.nodes[c].rect;
+        match self.layout_background(c).alignment {
+            Alignment::Left | Alignment::Right => Some((r.w, true)),
+            _ => Some((r.h, false)),
+        }
+    }
+
+    /// Teiler des SplitView `i` verschieben: Größe des Nicht-Client-Kinds (begrenzt auf den
+    /// Platz); `true` bei Änderung.
+    pub fn set_split_size(&mut self, i: usize, size: i32) -> bool {
+        if self.nodes.get(i).is_none_or(|n| n.splitter.is_none()) {
+            return false;
+        }
+        let before = self.split_size(i);
+        self.split_sizes.insert(i, size.max(0));
+        self.relayout();
+        self.split_size(i) != before
     }
 
     /// Zeichnet `TextureSplitter` (Einzelbild 0) in die Teilerspur von `i` (§7.14).
@@ -2363,7 +2439,12 @@ impl Form {
             self.render_list(i, s, clip);
         }
         // Text (`skin-text.md` §6): Schatten unter dem Text
-        if let Some((_, t)) = self.text_layout(i).filter(|_| self.text_enabled) {
+        let layouts = if self.text_enabled {
+            self.text_layouts(i)
+        } else {
+            Vec::new()
+        };
+        for (_, t) in layouts {
             if let Some((m, c)) = &t.shadow {
                 text::draw_mask(s, m, *c, clip);
             }
@@ -2448,6 +2529,10 @@ impl Form {
     fn render_slider_or_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
         let n = &self.nodes[i];
         let r = n.rect;
+        if n.class.eq_ignore_ascii_case("CoverArtDisplay") {
+            self.render_cover(i, s, clip);
+            return;
+        }
         let Some(tex) = self.texture_of(i) else {
             return;
         };
@@ -2455,14 +2540,6 @@ impl Form {
             return;
         };
         let frames = img.frame_count().max(1);
-        if n.class.eq_ignore_ascii_case("CoverArtDisplay") {
-            // Platzhalter; bei 3 Einzelbildern darüber Einzelbild 2 (Glanz/Rahmen)
-            draw_skin_image(s, &img, 0, r, clip);
-            if frames == 3 {
-                draw_skin_image(s, &img, 2, r, clip);
-            }
-            return;
-        }
         let p = self.slider_position(i);
         if n.class.eq_ignore_ascii_case("SliderMasked") {
             draw_skin_image(s, &img, slider_masked_frame(p, frames), r, clip);
@@ -2582,8 +2659,90 @@ impl Form {
         })
     }
 
-    /// Ruhebild eines `Rating` (`Mark` = 0): fünfmal Einzelbild 0 nebeneinander, links am
-    /// Element beginnend, Höhe des Elements [UNBESTÄTIGT: Einzelbilder 1–3].
+    /// Quelle eines `Rating`: Binding auf `DisplayValue` (Quelle, Pin), z. B.
+    /// (`prvPlayingFileInfo`, `Mark`).
+    pub fn rating_binding(&self, i: usize) -> Option<(String, String)> {
+        self.nodes[i]
+            .bindings
+            .iter()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
+            .map(|b| (b.source.clone(), b.source_pin.clone()))
+    }
+
+    /// Zustand eines `Rating` (`skin-layout.md` v0.23 §7.20): (verfügbar, Wert 0…5).
+    /// Verfügbar, wenn `MarkAvailable` der Quelle wahr ist; ohne Binding nicht verfügbar.
+    pub fn rating_state(&self, i: usize) -> (bool, u8) {
+        let Some((source, pin)) = self.rating_binding(i) else {
+            return (false, 0);
+        };
+        let available = self
+            .pin_source
+            .builtin(&source, "MarkAvailable")
+            .is_some_and(|v| v.is_true());
+        let class = self.object_class(&source);
+        let value = match self.pin_source.display_value(&source, class, &pin) {
+            Some(TextValue::Number(n)) => n.clamp(0, 5) as u8,
+            Some(TextValue::Text(t)) => t.trim().parse::<i64>().map_or(0, |n| n.clamp(0, 5) as u8),
+            _ => 0,
+        };
+        (available, value)
+    }
+
+    /// Stern (1…5) eines `Rating` unter der Stelle `x`; `None` außerhalb der Sterne.
+    pub fn rating_star_at(&self, i: usize, x: i32, y: i32) -> Option<u8> {
+        let fw = self.rating_frame_width(i)?;
+        let r = self.nodes[i].rect;
+        if !r.contains(x, y) || fw <= 0 {
+            return None;
+        }
+        let k = (x - r.x) / fw;
+        (0..5).contains(&k).then(|| k as u8 + 1)
+    }
+
+    /// `CoverArtDisplay` (`skin-layout.md` §7.17, W3): mit Cover das Bild eingepasst in die
+    /// Fläche ohne `ContentOffsets` (Seitenverhältnis, mittig, gefiltert), sonst der
+    /// Platzhalter (Einzelbild 0 von `Skin`); hat `Skin` 3 Einzelbilder, darüber Einzelbild 2
+    /// (Glanz/Rahmen) [UNBESTÄTIGT mit Cover, Rückfrage 226].
+    fn render_cover(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let n = &self.nodes[i];
+        let r = n.rect;
+        let img = self.texture_of(i).and_then(|t| self.tinted_image(&t));
+        match self.cover_of(i) {
+            Some(cover) => {
+                let o = props::value(&n.properties, "ContentOffsets")
+                    .and_then(props::parse_list::<4>)
+                    .unwrap_or([0; 4]);
+                let area = Rect::new(r.x + o[0], r.y + o[1], r.w - o[0] - o[2], r.h - o[1] - o[3]);
+                cover.draw_fit(s, area, &clip.intersect(&r));
+            }
+            None => {
+                if let Some(img) = &img {
+                    draw_skin_image(s, img, 0, r, clip);
+                }
+            }
+        }
+        if let Some(img) = img.as_ref().filter(|m| m.frame_count() == 3) {
+            draw_skin_image(s, img, 2, r, clip);
+        }
+    }
+
+    /// Cover eines `CoverArtDisplay` (W3): Bild der Quelle seines `DisplayValue`-Bindings
+    /// (`<Quelle>.CoverArt`).
+    pub fn cover_of(&self, i: usize) -> Option<std::sync::Arc<jam_render::ScaledImage>> {
+        let b = self.nodes[i]
+            .bindings
+            .iter()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))?;
+        self.pin_source.cover(&b.source)
+    }
+
+    /// Ist `i` ein `Rating`?
+    pub fn is_rating(&self, i: usize) -> bool {
+        self.rating_frame_width(i).is_some()
+    }
+
+    /// `Rating` (`skin-layout.md` v0.17 §7.15, v0.23 §7.20): fünf Sterne nebeneinander, links
+    /// am Element beginnend, Höhe des Elements; Einzelbild je Stern nach [`rating_frame`].
     fn render_rating(&self, i: usize, fw: i32, s: &mut Surface, clip: &Rect) {
         let n = &self.nodes[i];
         let Some(tex) = self.texture_of(i) else {
@@ -2600,11 +2759,35 @@ impl Form {
             }
             None => img,
         };
-        for k in 0..5 {
-            let r = Rect::new(n.rect.x + k * fw, n.rect.y, fw, n.rect.h);
-            draw_skin_image(s, img, 0, r, clip);
+        let frames = img.frame_count().max(1);
+        let (available, value) = self.rating_state(i);
+        for k in 0..5u8 {
+            let r = Rect::new(n.rect.x + i32::from(k) * fw, n.rect.y, fw, n.rect.h);
+            let f = rating_frame(k, available, value, n.rating_hover, frames);
+            draw_skin_image(s, img, f, r, clip);
         }
     }
+}
+
+/// Einzelbild des Sterns `k` (0…4) eines `Rating` (`skin-layout.md` v0.23 §7.20, Vorschlag):
+/// 0 = nicht verfügbar; sonst 1 = gesetzt (k < Wert), 2 = nicht gesetzt; mit Vorschlag der
+/// Maus (`hover` Sterne) die Sterne darunter als 3 (falls vorhanden, sonst 1). Begrenzt auf
+/// die vorhandenen Einzelbilder.
+pub fn rating_frame(k: u8, available: bool, value: u8, hover: Option<u8>, frames: u32) -> u32 {
+    let f = if !available {
+        0
+    } else if let Some(h) = hover {
+        match (k < h, frames >= 4) {
+            (true, true) => 3,
+            (true, false) => 1,
+            _ => 2,
+        }
+    } else if k < value {
+        1
+    } else {
+        2
+    };
+    f.min(frames.saturating_sub(1))
 }
 
 /// Schattenzuschlag Z der Button-Kürzung (`skin-text.md` §5 v0.18): Z = 2·Size, bei Blur > 0
@@ -2796,6 +2979,28 @@ impl Form {
 
     /// Wie [`Form::text_layout`] mit vorgegebenem Text.
     pub(super) fn text_layout_with(&self, i: usize, txt: String) -> Option<(String, TextLayout)> {
+        self.text_layout_at(i, txt, None)
+    }
+
+    /// Gesetzte Texte von Objekt `i` in Zeichenreihenfolge: mehrzeiliger Text in einem
+    /// `LayoutScrollView` je Zeile (W4), sonst wie [`Form::text_layout`].
+    pub fn text_layouts(&self, i: usize) -> Vec<(String, TextLayout)> {
+        let Some(txt) = self.text_of(i) else {
+            return Vec::new();
+        };
+        if let Some(lines) = self.scroll_text_layouts(i, &txt) {
+            return lines;
+        }
+        self.text_layout_with(i, txt).into_iter().collect()
+    }
+
+    /// Wie [`Form::text_layout_with`]; `line` ersetzt das Textrechteck (eine Zeile, W4).
+    pub(super) fn text_layout_at(
+        &self,
+        i: usize,
+        txt: String,
+        line: Option<Rect>,
+    ) -> Option<(String, TextLayout)> {
         let n = &self.nodes[i];
         let mut f = self.text_font_of(i);
         let button = n.class.eq_ignore_ascii_case("Button");
@@ -2838,7 +3043,7 @@ impl Form {
         if search {
             style.embedded_fonts = false;
         }
-        let rect = self.text_rect(i);
+        let rect = line.unwrap_or_else(|| self.text_rect(i));
         // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
         // Textrechteck beschnitten
         let txt = if hint_shown {
@@ -2991,7 +3196,7 @@ impl Form {
         if !n.visible || clip.is_empty() {
             return;
         }
-        if let Some((text, mut layout)) = self.text_layout(i) {
+        for (text, mut layout) in self.text_layouts(i) {
             layout.clip_to(clip);
             out.push(TextItem {
                 node: i,
@@ -3022,11 +3227,7 @@ impl Form {
                 });
             }
         }
-        let child_clip = if n.clip_children {
-            clip.intersect(&n.rect)
-        } else {
-            *clip
-        };
+        let child_clip = self.child_clip(i, clip);
         for list in [&n.items, &n.controls] {
             let mut order: Vec<usize> = list.clone();
             order.sort_by_key(|&c| self.nodes[c].zorder.unwrap_or(0));
@@ -3143,61 +3344,6 @@ impl Form {
             .is_some_and(|v| v.is_true())
     }
 
-    /// Ist `i` ein `LayoutScrollView`?
-    fn is_scroll_view(&self, i: usize) -> bool {
-        self.nodes[i].class.eq_ignore_ascii_case("LayoutScrollView")
-    }
-
-    /// Inhaltshöhe eines `LayoutScrollView` (V5, Antwort 212): größte Unterkante der
-    /// sichtbaren Nachkommen relativ zur Oberkante der Ansicht; ein Text zählt mit seinen
-    /// Zeilen (Zeilenumbrüche) zu je einer Zeilenhöhe der Schrift. Leerer Text zählt nicht.
-    pub fn scroll_view_content_height(&self, i: usize) -> i32 {
-        let top = self.nodes[i].rect.y;
-        let mut stack: Vec<usize> = self.nodes[i]
-            .items
-            .iter()
-            .chain(&self.nodes[i].controls)
-            .copied()
-            .collect();
-        let mut h = 0;
-        while let Some(k) = stack.pop() {
-            let n = &self.nodes[k];
-            if !n.visible {
-                continue;
-            }
-            stack.extend(n.items.iter().chain(&n.controls).copied());
-            if n.kind != NodeKind::Control {
-                continue;
-            }
-            let Some(t) = self.text_of(k).filter(|t| !t.trim().is_empty()) else {
-                continue;
-            };
-            let lines = t.lines().count().max(1) as i32;
-            let f = self.text_font_of(k);
-            let style = self.make_style(&f, HAlign::Left, VAlign::Top);
-            let line_h = text::line_height(&self.fonts, &style).unwrap_or(0);
-            let bottom = n.rect.y - top + lines * line_h;
-            h = h.max(bottom).max(n.rect.bottom() - top);
-        }
-        h
-    }
-
-    /// `LayoutScrollView.ScrollBarVert`: 1, wenn der Inhalt höher als die Ansicht ist
-    /// (Antwort 212 [UNBESTÄTIGT]); `ScrollBarHorz`: 0 (Text wird nicht umbrochen).
-    fn scroll_view_pin(&self, source: &str, pin: &str) -> Option<ExprValue> {
-        let k = self
-            .local_index(source)
-            .filter(|&k| self.is_scroll_view(k))?;
-        if pin.eq_ignore_ascii_case("ScrollBarVert") {
-            let more = self.scroll_view_content_height(k) > self.nodes[k].rect.h;
-            Some(ExprValue::Int(i64::from(more)))
-        } else if pin.eq_ignore_ascii_case("ScrollBarHorz") {
-            Some(ExprValue::Int(0))
-        } else {
-            None
-        }
-    }
-
     /// Playlist, deren Lage die senkrechte `ScrollBar` `i` zeigt (Bindung
     /// `Playlist.Viewport` → `Action`).
     pub(in crate::form) fn scrollbar_list(&self, i: usize) -> Option<usize> {
@@ -3218,74 +3364,6 @@ impl Form {
             .filter(|&k| self.is_playlist(k))
         })
     }
-
-    /// Lage einer senkrechten Playlist-Bildlaufleiste (§7.13): Bahn zwischen den Knöpfen
-    /// (absolut) und Schieber (Anfang absolut, Länge), falls es etwas zu blättern gibt.
-    pub(in crate::form) fn scrollbar_geometry(&self, i: usize) -> Option<ScrollGeometry> {
-        let list = self.scrollbar_list(i)?;
-        let r = self.nodes[i].rect;
-        let frame_h = |p: &str| {
-            self.texture_prop(i, p)
-                .and_then(|t| self.image_named(&t.image))
-                .and_then(|img| img.frame_rect(0))
-                .map_or(0, |f| f.height as i32)
-        };
-        let track = (
-            r.y + frame_h("SkinButtonUp"),
-            r.bottom() - frame_h("SkinButtonDown"),
-        );
-        let min = frame_h("SkinThumb");
-        let thumb = self
-            .playlist_thumb(list, track.1 - track.0, min)
-            .map(|(pos, len)| (track.0 + pos, len));
-        Some(ScrollGeometry { list, track, thumb })
-    }
-
-    /// Druck auf eine Playlist-Bildlaufleiste (Vorschlag nach `Slider`-Regeln, Rückfrage
-    /// 158): Pfeilknöpfe eine Zeile; Bahn und Schieber: Schiebermitte unter die Maus, danach
-    /// Ziehen. `None` = keine solche Leiste; sonst (neu zeichnen, Ziehen beginnt).
-    pub(in crate::form) fn scrollbar_press(&mut self, i: usize, y: i32) -> Option<(bool, bool)> {
-        let g = self.scrollbar_geometry(i)?;
-        if y < g.track.0 {
-            return Some((self.playlist_scroll(g.list, 1.0), false));
-        }
-        if y >= g.track.1 {
-            return Some((self.playlist_scroll(g.list, -1.0), false));
-        }
-        Some((self.scrollbar_drag(i, y), g.thumb.is_some()))
-    }
-
-    /// Ziehen des Schiebers: Schiebermitte folgt der Maus (`ui-behaviour.md` §2.3), Bildlauf
-    /// anteilig.
-    pub(in crate::form) fn scrollbar_drag(&mut self, i: usize, y: i32) -> bool {
-        let Some(g) = self.scrollbar_geometry(i) else {
-            return false;
-        };
-        let Some((_, len)) = g.thumb else {
-            return false;
-        };
-        let free = g.track.1 - g.track.0 - len;
-        let (_, content) = self.playlist_rows(g.list);
-        let max = (content - self.nodes[g.list].rect.h).max(0);
-        if free <= 0 || max == 0 {
-            return false;
-        }
-        let pos = (y - g.track.0 - len / 2).clamp(0, free);
-        let scroll =
-            ((i64::from(pos) * i64::from(max) + i64::from(free) / 2) / i64::from(free)) as i32;
-        self.playlist_scroll_to(g.list, scroll)
-    }
-}
-
-/// Lage einer Playlist-Bildlaufleiste ([`Form::scrollbar_geometry`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::form) struct ScrollGeometry {
-    /// Knoten der Playlist.
-    pub list: usize,
-    /// Bahn (oben, unten; absolut).
-    pub track: (i32, i32),
-    /// Schieber (oben absolut, Länge).
-    pub thumb: Option<(i32, i32)>,
 }
 
 fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
@@ -3494,4 +3572,30 @@ pub fn slider_masked_frame(p: f64, frames: u32) -> u32 {
     }
     let k = (p.clamp(0.0, 1.0) * f64::from(frames - 1)).floor() as u32;
     k.min(frames - 2)
+}
+
+#[cfg(test)]
+mod rating_tests {
+    use super::rating_frame;
+
+    /// `skin-layout.md` v0.23 §7.20: Einzelbilder je Stern.
+    #[test]
+    fn rating_frames() {
+        let frames = |avail, value, hover, n| -> Vec<u32> {
+            (0..5u8)
+                .map(|k| rating_frame(k, avail, value, hover, n))
+                .collect()
+        };
+        // nicht verfügbar (Ruhezustand, §7.15): Einzelbild 0
+        assert_eq!(frames(false, 3, None, 4), [0; 5]);
+        // Wert 2: zwei gesetzt (1), drei nicht gesetzt (2)
+        assert_eq!(frames(true, 2, None, 3), [1, 1, 2, 2, 2]);
+        assert_eq!(frames(true, 0, None, 3), [2; 5]);
+        // Vorschau 4: mit 4 Einzelbildern Einzelbild 3, sonst 1
+        assert_eq!(frames(true, 1, Some(4), 4), [3, 3, 3, 3, 2]);
+        assert_eq!(frames(true, 1, Some(4), 3), [1, 1, 1, 1, 2]);
+        // weniger Einzelbilder: begrenzt
+        assert_eq!(frames(true, 2, None, 2), [1, 1, 1, 1, 1]);
+        assert_eq!(frames(true, 2, None, 1), [0; 5]);
+    }
 }

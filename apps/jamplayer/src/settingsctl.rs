@@ -31,6 +31,7 @@ impl FormWindow {
         self.settings = s;
         self.settings_path = path;
         self.apply_volume_step();
+        self.apply_library_folders();
     }
 
     /// Aktuelle Einstellungen (zum Speichern beim Beenden).
@@ -88,6 +89,7 @@ impl FormWindow {
             on_top: self.on_top,
             close_to_tray: self.close_to_tray(),
             bindings: self.bindings.clone(),
+            library: self.library_model(),
         }
     }
 
@@ -236,6 +238,19 @@ impl FormWindow {
             }
             Change::CloseToTray(on) => self.set_close_to_tray(on),
             Change::Shortcuts(b) => self.bindings = b,
+            Change::LibraryAdd => self.start_library_chooser(),
+            Change::LibraryRemove(k) => self.remove_library_folder(k),
+            Change::LibraryRescan => {
+                if let Some(l) = &self.library {
+                    l.rescan();
+                }
+            }
+            Change::LibraryCancel => {
+                if let Some(l) = &self.library {
+                    l.request_cancel();
+                }
+            }
+            Change::LibraryWriteRatings(on) => self.settings.library_write_ratings = on,
             Change::RebindGlobal => {
                 let ok = self
                     .desktop
@@ -252,7 +267,7 @@ impl FormWindow {
     }
 
     /// `settings.json` schreiben (wenn ein Ort bekannt ist).
-    fn save_settings(&self) {
+    pub(super) fn save_settings(&self) {
         let Some(path) = &self.settings_path else {
             return;
         };

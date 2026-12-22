@@ -74,6 +74,8 @@ fn snapshot_roundtrip_is_lossless() {
         .add([Entry::file("/x.ogg")])
         .unwrap();
     s.playlists.get_mut(b).unwrap().set_locked(true);
+    // intelligente Playlist (W5): Kennung der Definition
+    s.playlists.get_mut(b).unwrap().smart = Some(7);
     s.playlists.set_active(b).unwrap();
     s.nav.set_mode(PlayMode {
         repeat: Repeat::Playlist,
@@ -110,6 +112,8 @@ fn snapshot_roundtrip_is_lossless() {
     assert_eq!(t.snapshot(), snap, "wiederhergestellt = Original");
     let lists = t.playlists.all();
     assert!(lists[1].is_locked());
+    assert_eq!((lists[0].smart, lists[1].smart), (None, Some(7)));
+    assert!(json.contains("\"smart\": 7") || json.contains("\"smart\":7"));
     assert_eq!(t.playlists.active(), Some(lists[1].id));
     assert_eq!(
         lists[0].entries()[1].location,
@@ -250,6 +254,16 @@ fn window_layout_roundtrip() {
         tray_on_top: false,
         // V4: eingebaute Visualisierung
         visualization: Some("scope".into()),
+        // W2: Musikbibliothek
+        library: Some(WindowGeom {
+            x: 10,
+            y: 20,
+            w: 640,
+            h: 476,
+        }),
+        library_open: true,
+        library_split: Some(180),
+        library_grouping: Some(2),
     };
     let json = st.to_json();
     assert!(json.contains("visualization") && json.contains("scope"));

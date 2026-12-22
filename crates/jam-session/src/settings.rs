@@ -44,6 +44,13 @@ pub struct Settings {
     /// keine Taste); nicht genannte Aktionen haben ihre Vorgabe.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shortcuts: BTreeMap<String, String>,
+    /// Musikordner der Bibliothek (W1); als Text, Ordner ohne UTF-8-Namen nimmt der Dialog
+    /// nicht an.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_folders: Vec<String>,
+    /// Bewertungen auch in die Tags der Dateien schreiben (W1, Vorgabe aus).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub library_write_ratings: bool,
 }
 
 impl Default for Settings {
@@ -55,6 +62,8 @@ impl Default for Settings {
             volume_step: DEFAULT_VOLUME_STEP,
             always_on_top: false,
             shortcuts: BTreeMap::new(),
+            library_folders: Vec::new(),
+            library_write_ratings: false,
         }
     }
 }
@@ -118,12 +127,15 @@ mod tests {
         // Vorgaben bleiben knapp
         let json = d.to_json();
         assert!(!json.contains("language") && !json.contains("shortcuts"));
+        assert!(!json.contains("library"));
         let mut s = d.clone();
         s.language = Some("en".into());
         s.output_device = Some("hw:1".into());
         s.volume_step = 5;
         s.always_on_top = true;
         s.shortcuts.insert("settings".into(), "Ctrl+Comma".into());
+        s.library_folders = vec!["/home/u/Musik".into()];
+        s.library_write_ratings = true;
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
     }
 

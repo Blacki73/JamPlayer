@@ -97,19 +97,22 @@ impl Form {
             return Vec::new();
         }
         // Datenquelle: Binding auf `Action` (§1.1); das letzte mit angebotenen Karten
-        let Some(names) = n
+        let Some((names, active)) = n
             .bindings
             .iter()
             .rev()
             .filter(|b| b.target_pin.eq_ignore_ascii_case("Action"))
-            .find_map(|b| self.pin_source.tabs(&b.source, &b.source_pin))
+            .find_map(|b| {
+                let names = self.pin_source.tabs(&b.source, &b.source_pin)?;
+                Some((names, self.pin_source.active_tab(&b.source, &b.source_pin)))
+            })
         else {
             return Vec::new();
         };
         if names.is_empty() {
             return Vec::new();
         }
-        let active = 0usize;
+        let active = active.min(names.len() - 1);
         let empty = Element::new("property");
         let opts = props::find(&n.properties, "TabsOptions").unwrap_or(&empty);
         let opt_bool = |name: &str| {
@@ -290,6 +293,25 @@ impl Form {
     }
 
     /// Zeichnet die Registerkarten von `TabControl` `i` (§1.3–§1.5).
+    /// Registerkarte des `TabControl` `i` unter (`x`, `y`) (W5): (Index, Quelle, Pin der
+    /// Datenquelle). Die zuletzt gezeichnete (oben liegende) gewinnt.
+    pub fn tab_at(&self, i: usize, x: i32, y: i32) -> Option<(usize, String, String)> {
+        let t = self
+            .tabs(i)
+            .into_iter()
+            .rev()
+            .find(|t| t.clip.contains(x, y))?;
+        let b = self.nodes[i].bindings.iter().rev().find(|b| {
+            b.target_pin.eq_ignore_ascii_case("Action")
+                && self.pin_source.tabs(&b.source, &b.source_pin).is_some()
+        })?;
+        Some((
+            t.index,
+            b.source.trim().to_owned(),
+            b.source_pin.trim().to_owned(),
+        ))
+    }
+
     pub(super) fn render_tabs(&self, i: usize, s: &mut Surface, clip: &Rect) {
         let tex = self.tab_texture(i);
         let img = tex.as_ref().and_then(|t| self.image_named(&t.image));

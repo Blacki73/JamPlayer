@@ -60,6 +60,19 @@ pub trait PinSource: Debug + Send + Sync {
     fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
         None
     }
+    /// Cover der Datei einer Quelle (`<Quelle>.CoverArt`, z. B. `prvPlayingFileInfo`,
+    /// `prvQFI`; W3); `None` = kein Cover (Ersatzbild des Skins, `skin-layout.md` §7.17).
+    fn cover(&self, _source: &str) -> Option<std::sync::Arc<jam_render::ScaledImage>> {
+        None
+    }
+    /// Inhalt der Musikbibliothek (W2, `skin-library.md` §2); `None` = Ruhezustand.
+    fn library(&self) -> Option<&crate::library::LibraryView> {
+        None
+    }
+    /// Aktive Registerkarte eines `TabControl` an `source.pin` (Vorgabe die erste).
+    fn active_tab(&self, _source: &str, _pin: &str) -> usize {
+        0
+    }
     /// `PositionDefault` als Anteil 0…1 (Rechtsklick, `ui-behaviour.md` v0.2 §2.3); `None` =
     /// nicht festgelegt. Vorgaben nach [`default_slider_position`].
     fn slider_default(&self, source: &str, pin: &str) -> Option<f64> {
@@ -157,6 +170,21 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn move_entries(&self, _indices: &[usize], _to: usize) -> bool {
         false
     }
+    /// Bewertung `value` (0…5) für die Datei der Quelle `source` setzen (`Rating`, W3:
+    /// `prvPlayingFileInfo`, `prvQFI`). Liefert, ob es ausgeführt wurde.
+    fn set_rating(&self, _source: &str, _value: u8) -> bool {
+        false
+    }
+    /// Bewertung `value` (0…5) für die Einträge `indices` der angezeigten Playlist setzen
+    /// (Bewertungsbilder `ItemMarks`, W3). Liefert, ob es ausgeführt wurde.
+    fn rate_entries(&self, _indices: &[usize], _value: u8) -> bool {
+        false
+    }
+    /// Klick auf Registerkarte `index` eines `TabControl` mit Datenquelle `source.pin`
+    /// (W5: Playlist-Karten `prvPlaylistManager.Action`). Liefert, ob es ausgeführt wurde.
+    fn select_tab(&self, _source: &str, _pin: &str, _index: usize) -> bool {
+        false
+    }
 }
 
 /// Formulare, die als eigenes Fenster erscheinen und sich dabei selbst sichtbar sehen
@@ -196,6 +224,12 @@ pub struct RestState {
     steps: HashMap<String, f64>,
     /// Inhalt der aktiven Playlist (T4).
     playlist: Option<crate::playback::PlaylistData>,
+    /// Inhalt der Musikbibliothek (W2).
+    library: Option<crate::library::LibraryView>,
+    /// Cover je Quelle (W3).
+    covers: HashMap<String, crate::playback::CoverArt>,
+    /// Registerkarten der Playlists (W5): Namen und aktive Karte; `None` = Ruhezustand.
+    playlist_tabs: Option<(Vec<String>, usize)>,
     /// Pins, die zugleich Aktion und Zustand sind (z. B. `prvEqualizer.Enabled`): als Aktion
     /// immer verfügbar, unabhängig vom Zustandswert (U5).
     toggles: Vec<(String, String)>,
@@ -342,6 +376,9 @@ impl RestState {
             sliders: HashMap::new(),
             steps: HashMap::new(),
             playlist: None,
+            library: None,
+            covers: HashMap::new(),
+            playlist_tabs: None,
             toggles: Vec::new(),
         }
     }
@@ -410,9 +447,57 @@ impl RestState {
         self.sliders.insert((key(source), key(pin)), position);
     }
 
+    /// Cover der Datei der Quelle `source` (W3); `<Quelle>.CoverArt` wird 1.
+    pub fn set_cover(&mut self, source: &str, img: std::sync::Arc<jam_render::ScaledImage>) {
+        self.covers
+            .insert(key(source), crate::playback::CoverArt(img));
+        self.set_builtin(source, "CoverArt", ExprValue::Int(1));
+    }
+
     /// Setzt den Inhalt der aktiven Playlist.
     pub fn set_playlist(&mut self, playlist: crate::playback::PlaylistData) {
         self.playlist = Some(playlist);
+    }
+
+    /// Registerkarten der Playlists (W5): Namen in der Reihenfolge der Sitzung, aktive Karte.
+    pub fn set_playlist_tabs(&mut self, names: Vec<String>, active: usize) {
+        self.playlist_tabs = Some((names, active));
+    }
+
+    /// Setzt den Inhalt der Musikbibliothek (W2) samt Pins: `MLTable.Count`, `.Duration`,
+    /// `.Size`, `.ContentInfo`, `.GroupMode`, `prvMusicLibraryManager.GroupingPresets`.
+    pub fn set_library(&mut self, lib: crate::library::LibraryView) {
+        self.set_display("MLTable", "Count", TextValue::Number(lib.rows.len() as i64));
+        self.set_display(
+            "MLTable",
+            "Duration",
+            TextValue::Time {
+                ms: lib.total_ms,
+                days: true,
+            },
+        );
+        self.set_display(
+            "MLTable",
+            "Size",
+            TextValue::Text(crate::playback::format_size(lib.total_size)),
+        );
+        self.set_display(
+            "MLTable",
+            "ContentInfo",
+            TextValue::Text(lib.content_info()),
+        );
+        self.set_builtin("MLTable", "GroupMode", ExprValue::Int(lib.group_mode));
+        self.set_builtin(
+            "prvMusicLibraryManager",
+            "GroupingPresets",
+            ExprValue::Text(lib.grouping.clone()),
+        );
+        self.set_display(
+            "prvMusicLibraryManager",
+            "GroupingPresets",
+            TextValue::Text(lib.grouping.clone()),
+        );
+        self.library = Some(lib);
     }
 
     /// Setzt den Schritt je Mausrad-Raste eines Reglers (Anteil 0…1).
@@ -429,6 +514,26 @@ impl RestState {
 impl PinSource for RestState {
     fn playlist(&self) -> Option<&crate::playback::PlaylistData> {
         self.playlist.as_ref()
+    }
+
+    fn cover(&self, source: &str) -> Option<std::sync::Arc<jam_render::ScaledImage>> {
+        self.covers.get(&key(source)).map(|c| c.0.clone())
+    }
+
+    fn library(&self) -> Option<&crate::library::LibraryView> {
+        self.library.as_ref()
+    }
+
+    fn active_tab(&self, source: &str, pin: &str) -> usize {
+        if let Some((_, active)) = &self.playlist_tabs {
+            if key(source) == "prvplaylistmanager" && key(pin) == "action" {
+                return *active;
+            }
+        }
+        match (&self.library, key(source).as_str(), key(pin).as_str()) {
+            (Some(l), "prvmusiclibrarymanager", "datasources") => l.source,
+            _ => 0,
+        }
     }
 
     fn slider_step(&self, source: &str, _pin: &str) -> f64 {
@@ -468,6 +573,18 @@ impl PinSource for RestState {
     /// `skin-list-controls.md` §1.1: eine Playlist „Default“ bzw. vier Datenquellen der
     /// Bibliothek (Sprache `english`).
     fn tabs(&self, source: &str, pin: &str) -> Option<Vec<String>> {
+        // Playlists der Sitzung (W5)
+        if let Some((names, _)) = &self.playlist_tabs {
+            if key(source) == "prvplaylistmanager" && key(pin) == "action" && !names.is_empty() {
+                return Some(names.clone());
+            }
+        }
+        // Datenquellen des Players (W2, `skin-library.md` §2)
+        if let Some(l) = &self.library {
+            if key(source) == "prvmusiclibrarymanager" && key(pin) == "datasources" {
+                return Some(l.sources.clone());
+            }
+        }
         let names: &[&str] = match (key(source).as_str(), key(pin).as_str()) {
             ("prvplaylistmanager", "action") => &["Default"],
             ("prvmusiclibrarymanager", "datasources") => {

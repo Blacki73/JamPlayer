@@ -1,0 +1,1951 @@
+//! Musikbibliothek im Skin (W2, `skin-library.md` v0.1): Formular `MusicLibraryFrame` als
+//! eigenes Fenster mit Gruppierungsbaum (`MLGroupingTree`), Tabelle (`MLTable`), Datenquellen
+//! (`TabControl` an `prvMusicLibraryManager.DataSources`), Gruppierungswahl
+//! (`prvMusicLibraryManager.GroupingPresets`) und Schnellsuche (`SearchEdit`).
+//!
+//! - Öffnen/Schließen: Hauptmenü „Musikbibliothek“ (Haken), Strg+M (belegbar), Knöpfe an
+//!   `MusicLibraryFrame.Visible`. Lage, Größe, offen/zu, Teiler und Gruppierung stehen in der
+//!   Sitzung.
+//! - Datenquellen „Lokale Dateien“ (jam-library) und „Lesezeichen“ (Sitzung) (§2).
+//! - Gruppierungen nach [`GROUPINGS`]; der Baum zeigt die Gruppen der Abfrage-API, die Zelle
+//!   „*“ wählt alle. Die Tabelle zeigt den gewählten Knoten, gefiltert wie die Schnellsuche der
+//!   Playlist (`skin-list-controls.md` §3.8: Teilzeichenkette von Titel, Interpret, Album oder
+//!   Dateiname).
+//! - Bedienung (§3): Klick wählt (Strg/Umschalt wie in der Playlist), Doppelklick bzw. Eingabe
+//!   fügt zur aktiven Playlist hinzu und spielt; Ziehen in die Playlist fügt an der Ablagestelle
+//!   ein; Rechtsklick öffnet das Kontextmenü; Entf entfernt nach Nachfrage aus der Bibliothek
+//!   (nicht von der Platte); `acMLAddFiles` nimmt einen Ordner auf.
+//! - Teiler eines `LayoutSplitView` lässt sich ziehen [Vorschlag, Rückfrage 222].
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use jam_library::{Filter, GroupBy, Library, Sort, SortKey, Track};
+use jam_render::window::{
+    ExtraSpec, Key, KeyModifiers, PointerButton, PointerEvent, PopupEnv, Reaction, WindowContent,
+};
+use jam_render::Rect;
+use jam_skin_engine::menu::{Mark, MenuItem, MenuStack};
+use jam_skin_engine::{LibraryHit, LibraryView, TreeNode, DRAG_THRESHOLD, ML_COLUMNS};
+
+use super::formwins::SkinPane;
+use super::{form_pointer, shown_playlist, FormWindow};
+use crate::i18n::{tr, trf};
+use crate::textedit::TextEdit;
+
+/// Name des Formulars.
+pub const ML_FORM: &str = "MusicLibraryFrame";
+/// Fensterschlüssel.
+pub const ML_KEY: u64 = 7;
+
+/// Gruppierungsvorlagen (`GroupingPresets`, §2): Sprachschlüssel und Ebenen des Baums. Der
+/// Index ist `MLTable.GroupMode` [UNBESTÄTIGT, Rückfrage 223].
+pub const GROUPINGS: [(&str, &[GroupBy]); 7] = [
+    ("ml.group.none", &[]),
+    ("ml.group.artist", &[GroupBy::Artist]),
+    ("ml.group.artist_album", &[GroupBy::Artist, GroupBy::Album]),
+    ("ml.group.album", &[GroupBy::Album]),
+    ("ml.group.genre", &[GroupBy::Genre]),
+    ("ml.group.year", &[GroupBy::Year]),
+    ("ml.group.folder", &[GroupBy::Folder]),
+];
+
+/// Datenquellen (§2): Lokale Dateien, Lesezeichen.
+pub const SOURCES: [&str; 2] = ["ml.source.local", "ml.source.bookmarks"];
+
+/// Aktionen des Fensters (an [`super::ACTIONS`] angehängt).
+pub const ML_ACTIONS: &[&str] = &[
+    "MusicLibraryFrame.Visible",
+    "acMLAddFiles",
+    "acMLTableDeleteSelected",
+    "acMLGroupingTreeDeleteSelected",
+    "acMLTableFileFolder",
+    "acMLPlaySelectedFiles",
+    "acMLSendFilesToActivePlaylist",
+    "acMLTableFocusedItemShowQTE",
+    "prvMusicLibraryManager.GroupingPresets",
+    "MLTable.QuickSearch",
+];
+
+/// Höchstens so oft wird während des Einlesens neu aufgebaut.
+const REBUILD_EVERY: Duration = Duration::from_millis(500);
+/// Bildlauf je Raste: Zeilen bzw. Pixel (Umschalt: waagerecht).
+const WHEEL_ROWS: f64 = 3.0;
+const WHEEL_PIXELS: f64 = 40.0;
+
+/// Menüs der Bibliothek.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MlMenu {
+    /// Kontextmenü der Tabelle bzw. des Baums
+    Context,
+    /// Gruppierungsvorlagen
+    Grouping,
+    /// Nachfrage vor dem Entfernen dieser Dateien
+    AskRemove(Vec<PathBuf>),
+}
+
+/// Laufender Druck im Fenster.
+#[derive(Debug, Clone, PartialEq)]
+enum Press {
+    /// Teiler des SplitView `node` wird gezogen: Druckpunkt und Größe beim Druck
+    Splitter {
+        node: usize,
+        at: (i32, i32),
+        size: i32,
+        vertical: bool,
+    },
+    /// Druck auf Zeile `row`; `deferred` = Auswahl erst beim Loslassen ohne Ziehen
+    Row {
+        row: usize,
+        at: (i32, i32),
+        deferred: bool,
+        dragging: bool,
+    },
+    /// Druck auf einen Baumknoten (Ziehen in die Playlist)
+    Node { at: (i32, i32), dragging: bool },
+}
+
+/// Zustand der Bibliothek im Fenster (unabhängig vom Skin).
+pub struct MlState {
+    /// Gewählte Gruppierung (Index in [`GROUPINGS`]).
+    pub grouping: usize,
+    /// Datenquelle (Index in [`SOURCES`]).
+    pub source: usize,
+    /// Gewählter Knoten (`None` = „*“), mit seinem Filter (bleibt beim Neuaufbau).
+    pub node: Option<usize>,
+    node_filter: Option<Vec<(GroupBy, String)>>,
+    /// Filter je Baumknoten.
+    nodes: Vec<Vec<(GroupBy, String)>>,
+    /// Dateien der Tabellenzeilen.
+    pub paths: Vec<PathBuf>,
+    /// Text der Schnellsuche.
+    pub search: TextEdit,
+    /// Gezeigter Inhalt.
+    pub view: LibraryView,
+    /// Anker für Umschalt+Klick.
+    anchor: Option<usize>,
+    /// Kennung des aufgebauten Inhalts und Zeitpunkt.
+    built: Option<(BuildKey, Instant)>,
+    /// Lage des Teilers (Größe des Nicht-Client-Kinds), aus der Sitzung bzw. gezogen.
+    pub split: Option<i32>,
+    /// Fenstergröße (zuletzt gezeichnet).
+    pub size: Option<(u32, u32)>,
+    press: Option<Press>,
+    /// Gewünschtes Menü und Lage im Fenster.
+    pub menu_request: Option<(MlMenu, (i32, i32))>,
+    /// Nachfrage im offenen Menü (Dateien zum Entfernen).
+    ask: Option<Vec<PathBuf>>,
+    /// Letzte Mauslage im Fenster.
+    mouse: (i32, i32),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BuildKey {
+    generation: u64,
+    grouping: usize,
+    source: usize,
+    node: Option<Vec<(GroupBy, String)>>,
+    search: String,
+    bookmarks: usize,
+}
+
+impl Default for MlState {
+    fn default() -> Self {
+        MlState {
+            grouping: 0,
+            source: 0,
+            node: None,
+            node_filter: None,
+            nodes: Vec::new(),
+            paths: Vec::new(),
+            search: TextEdit::new("", false),
+            view: LibraryView::default(),
+            anchor: None,
+            built: None,
+            split: None,
+            size: None,
+            press: None,
+            menu_request: None,
+            ask: None,
+            mouse: (0, 0),
+        }
+    }
+}
+
+/// Text einer Gruppe; leer → „(unbekannt)“.
+fn label_or_unknown(s: &str) -> String {
+    if s.trim().is_empty() {
+        tr("ml.unknown").to_owned()
+    } else {
+        s.to_owned()
+    }
+}
+
+/// Dauer als `m:ss` bzw. `h:mm:ss`.
+pub fn duration_text(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` (UTC).
+pub fn date_text(t: i64) -> String {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    // Tage seit 1970 → Datum (Algorithmus nach H. Hinnant, „civil_from_days“)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        secs / 3600,
+        secs / 60 % 60
+    )
+}
+
+/// Bewertung als Sterne (leer bei 0).
+pub fn stars_text(r: u8) -> String {
+    if r == 0 {
+        return String::new();
+    }
+    let r = usize::from(r.min(5));
+    format!("{}{}", "★".repeat(r), "☆".repeat(5 - r))
+}
+
+/// Treffer der Schnellsuche nach der Regel der Playlist (`skin-list-controls.md` §3.8).
+pub fn search_hit(t: &Track, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let file = t
+        .path
+        .file_name()
+        .map(|f| f.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    [
+        t.display_title().to_lowercase(),
+        t.tags.artist.to_lowercase(),
+        t.tags.album.to_lowercase(),
+        file,
+    ]
+    .iter()
+    .any(|s| s.contains(needle))
+}
+
+/// Zellen einer Tabellenzeile in der Spaltenfolge von [`ML_COLUMNS`] (§3.2).
+pub fn row_cells(t: &Track) -> Vec<String> {
+    let file = t
+        .path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stars = stars_text(t.stats.rating);
+    let cells = vec![
+        t.tags.track.map(|n| n.to_string()).unwrap_or_default(),
+        file,
+        t.display_title(),
+        t.tags.album.clone(),
+        t.tags.artist.clone(),
+        t.tags.genre.clone(),
+        jam_library::model::year_of(&t.tags.year),
+        String::new(),
+        t.duration_ms.map(duration_text).unwrap_or_default(),
+        stars.clone(),
+        stars,
+        t.stats.last_played.map(date_text).unwrap_or_default(),
+    ];
+    debug_assert_eq!(cells.len(), ML_COLUMNS.len());
+    cells
+}
+
+/// Baumknoten einer Gruppierung: Beschriftung, Tiefe und Filter. Zwei Ebenen: jede obere
+/// Gruppe gefolgt von ihren Untergruppen.
+pub fn tree_nodes(lib: &Library, levels: &[GroupBy]) -> Vec<(TreeNode, Vec<(GroupBy, String)>)> {
+    let mut out = Vec::new();
+    let Some(&top) = levels.first() else {
+        return out;
+    };
+    for g in lib.groups(top, &Filter::default()) {
+        let within = vec![(top, g.key.clone())];
+        out.push((
+            TreeNode {
+                label: label_or_unknown(&g.label),
+                depth: 0,
+            },
+            within.clone(),
+        ));
+        if let Some(&sub) = levels.get(1) {
+            let f = Filter {
+                within: within.clone(),
+                ..Filter::default()
+            };
+            for s in lib.groups(sub, &f) {
+                let mut w = within.clone();
+                w.push((sub, s.key.clone()));
+                out.push((
+                    TreeNode {
+                        label: label_or_unknown(&s.label),
+                        depth: 1,
+                    },
+                    w,
+                ));
+            }
+        }
+    }
+    out
+}
+
+impl MlState {
+    /// Neu aufbauen, falls sich Bibliothek oder Auswahl geändert haben; `true` bei Änderung.
+    /// `bookmarks`: Dateien und Namen der Lesezeichen der Sitzung.
+    pub fn rebuild(&mut self, lib: Option<&Library>, bookmarks: &[(PathBuf, String)]) -> bool {
+        let key = BuildKey {
+            generation: lib.map_or(0, Library::generation),
+            grouping: self.grouping,
+            source: self.source,
+            node: self.node_filter.clone(),
+            search: self.search.text.to_lowercase(),
+            bookmarks: bookmarks.len(),
+        };
+        if let Some((k, at)) = &self.built {
+            if *k == key {
+                return false;
+            }
+            // während des Einlesens nicht bei jeder Änderung
+            let only_data = BuildKey {
+                generation: k.generation,
+                ..key.clone()
+            } == *k;
+            if only_data && at.elapsed() < REBUILD_EVERY {
+                return false;
+            }
+        }
+        let needle = key.search.clone();
+        let old_sel: Vec<PathBuf> = self
+            .view
+            .selected
+            .iter()
+            .enumerate()
+            .filter(|(_, &s)| s)
+            .filter_map(|(k, _)| self.paths.get(k).cloned())
+            .collect();
+        let old_focus = self.view.focus.and_then(|k| self.paths.get(k).cloned());
+        let mut v = LibraryView {
+            sources: SOURCES.iter().map(|k| tr(k).to_owned()).collect(),
+            source: self.source,
+            grouping: tr(GROUPINGS[self.grouping].0).to_owned(),
+            group_mode: self.grouping as i64,
+            hscroll: self.view.hscroll,
+            ..LibraryView::default()
+        };
+        let mut paths = Vec::new();
+        self.nodes.clear();
+        if self.source == 0 {
+            if let Some(lib) = lib {
+                for (n, f) in tree_nodes(lib, GROUPINGS[self.grouping].1) {
+                    v.tree.push(n);
+                    self.nodes.push(f);
+                }
+                // gewählter Knoten nach seinem Filter
+                self.node = self
+                    .node_filter
+                    .as_ref()
+                    .and_then(|f| self.nodes.iter().position(|n| n == f));
+                if self.node.is_none() {
+                    self.node_filter = None;
+                }
+                let filter = Filter {
+                    within: self.node_filter.clone().unwrap_or_default(),
+                    ..Filter::default()
+                };
+                let sort = [
+                    Sort::asc(SortKey::AlbumArtist),
+                    Sort::asc(SortKey::Album),
+                    Sort::asc(SortKey::TrackNumber),
+                ];
+                for t in lib.query(&filter, &sort) {
+                    if !search_hit(t, &needle) {
+                        continue;
+                    }
+                    v.rows.push(row_cells(t));
+                    v.total_ms += t.duration_ms.unwrap_or(0);
+                    v.total_size += t.size;
+                    paths.push(t.path.clone());
+                }
+            }
+        } else {
+            // Lesezeichen: Name als Titel, übrige Spalten aus der Bibliothek, falls bekannt
+            for (p, name) in bookmarks {
+                let track = lib.and_then(|l| l.get(p));
+                let mut cells = track.map(row_cells).unwrap_or_else(|| {
+                    let mut c = vec![String::new(); ML_COLUMNS.len()];
+                    c[1] = p
+                        .file_name()
+                        .map(|f| f.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    c
+                });
+                cells[2] = name.clone();
+                let hay = format!("{}\n{}", name, cells[1]).to_lowercase();
+                if !needle.is_empty()
+                    && !hay.contains(&needle)
+                    && !track.is_some_and(|t| search_hit(t, &needle))
+                {
+                    continue;
+                }
+                if let Some(t) = track {
+                    v.total_ms += t.duration_ms.unwrap_or(0);
+                    v.total_size += t.size;
+                }
+                v.rows.push(cells);
+                paths.push(p.clone());
+            }
+            self.node = None;
+        }
+        v.tree_selected = self.node;
+        v.selected = paths.iter().map(|p| old_sel.contains(p)).collect();
+        v.focus = old_focus.and_then(|f| paths.iter().position(|p| *p == f));
+        v.scroll = self.view.scroll.min(paths.len().saturating_sub(1));
+        v.tree_scroll = self.view.tree_scroll.min(v.tree.len().saturating_sub(1));
+        self.paths = paths;
+        self.view = v;
+        self.built = Some((key, Instant::now()));
+        true
+    }
+
+    /// Neuaufbau erzwingen (beim nächsten Abgleich).
+    pub fn invalidate(&mut self) {
+        self.built = None;
+    }
+
+    /// Gewählte Dateien (in Tabellenreihenfolge); ohne Auswahl die fokussierte.
+    pub fn selected_paths(&self) -> Vec<PathBuf> {
+        let v: Vec<PathBuf> = (0..self.paths.len())
+            .filter(|&k| self.view.is_selected(k))
+            .map(|k| self.paths[k].clone())
+            .collect();
+        if v.is_empty() {
+            self.view
+                .focus
+                .and_then(|k| self.paths.get(k).cloned())
+                .into_iter()
+                .collect()
+        } else {
+            v
+        }
+    }
+
+    /// Nur Zeile `k` wählen und fokussieren.
+    fn select_only(&mut self, k: usize) {
+        self.view.selected = vec![false; self.paths.len()];
+        if let Some(s) = self.view.selected.get_mut(k) {
+            *s = true;
+        }
+        self.view.focus = Some(k);
+        self.anchor = Some(k);
+    }
+
+    /// Klick auf Zeile `k` mit Strg/Umschalt (wie die Playlist, §3.7).
+    fn click_row(&mut self, k: usize, m: KeyModifiers) {
+        if self.view.selected.len() != self.paths.len() {
+            self.view.selected = vec![false; self.paths.len()];
+        }
+        if m.shift {
+            let a = self.anchor.unwrap_or(k);
+            let (lo, hi) = (a.min(k), a.max(k));
+            if !m.ctrl {
+                self.view.selected.iter_mut().for_each(|s| *s = false);
+            }
+            for s in &mut self.view.selected[lo..=hi] {
+                *s = true;
+            }
+            self.view.focus = Some(k);
+        } else if m.ctrl {
+            self.view.selected[k] = !self.view.selected[k];
+            self.view.focus = Some(k);
+            self.anchor = Some(k);
+        } else {
+            self.select_only(k);
+        }
+    }
+
+    /// Knoten wählen (`None` = „*“); `true` bei Änderung.
+    pub fn select_node(&mut self, node: Option<usize>) -> bool {
+        let f = node.and_then(|k| self.nodes.get(k).cloned());
+        let node = f.as_ref().and(node);
+        if node == self.node && f == self.node_filter {
+            return false;
+        }
+        self.node = node;
+        self.node_filter = f;
+        self.view.tree_selected = node;
+        self.view.scroll = 0;
+        self.view.selected.clear();
+        self.view.focus = None;
+        self.anchor = None;
+        true
+    }
+
+    /// Gruppierung wählen; der Knoten geht auf „*“.
+    pub fn set_grouping(&mut self, g: usize) -> bool {
+        if g >= GROUPINGS.len() || g == self.grouping {
+            return false;
+        }
+        self.grouping = g;
+        self.node = None;
+        self.node_filter = None;
+        self.view.tree_scroll = 0;
+        self.view.scroll = 0;
+        true
+    }
+}
+
+impl FormWindow {
+    /// Hat der Skin ein Bibliotheksfenster?
+    pub fn has_library_window(&self) -> bool {
+        self.forms.library.is_some()
+    }
+
+    /// Ist das Bibliotheksfenster offen?
+    pub fn library_open(&self) -> bool {
+        self.forms.library.as_ref().is_some_and(|p| p.open)
+    }
+
+    /// Bibliotheksfenster öffnen/schließen; `true` bei Änderung.
+    pub fn set_library_open(&mut self, open: bool) -> bool {
+        let Some(p) = self.forms.library.as_mut() else {
+            return false;
+        };
+        if p.open == open {
+            return false;
+        }
+        p.open = open;
+        p.generation += 1;
+        if open {
+            self.forms.ml.invalidate();
+        }
+        self.update();
+        true
+    }
+
+    /// Zustand der Bibliothek (Tests).
+    #[cfg(test)]
+    pub fn ml(&self) -> &MlState {
+        &self.forms.ml
+    }
+
+    /// Formular des Bibliotheksfensters (Tests).
+    #[cfg(test)]
+    pub fn ml_form(&self) -> Option<&jam_skin_engine::Form> {
+        self.forms.library.as_ref().map(|p| &p.form)
+    }
+
+    /// Inhalt für den Wiedergabezustand (nur bei offenem Fenster aufgebaut).
+    pub(super) fn ml_view(&mut self) -> Option<LibraryView> {
+        if !self.library_open() {
+            return None;
+        }
+        let bookmarks: Vec<(PathBuf, String)> = self
+            .live
+            .as_ref()
+            .map(|l| {
+                l.session
+                    .bookmarks
+                    .all()
+                    .iter()
+                    .filter_map(|b| {
+                        let p = b.location.as_path()?.to_path_buf();
+                        Some((p, b.name.clone()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let ml = &mut self.forms.ml;
+        let changed = match self.library.as_ref() {
+            Some(l) => l.read(|lib| ml.rebuild(Some(lib), &bookmarks)),
+            None => ml.rebuild(None, &bookmarks),
+        };
+        if changed {
+            if let Some(p) = self.forms.library.as_mut() {
+                p.generation += 1;
+            }
+        }
+        Some(self.forms.ml.view.clone())
+    }
+
+    /// Fensterangaben des offenen Bibliotheksfensters.
+    pub(super) fn ml_spec(&self, screen: (i32, i32, u32, u32)) -> Option<ExtraSpec> {
+        let p = self.forms.library.as_ref().filter(|p| p.open)?;
+        let size = self.forms.ml.size.unwrap_or_else(|| p.size());
+        let pos = p
+            .pos
+            .unwrap_or_else(|| super::formwins::centered(screen, size));
+        Some(ExtraSpec {
+            key: ML_KEY,
+            title: format!("{} – {}", tr("title.library"), self.title),
+            size,
+            pos: Some(pos),
+            generation: p.generation,
+            min_size: p.form.min_size(),
+            max_size: p.form.max_size(),
+            ..ExtraSpec::default()
+        })
+    }
+
+    /// Bild des Bibliotheksfensters (merkt die Größe).
+    pub(super) fn ml_render(&mut self, size: (u32, u32)) -> Option<jam_render::Surface> {
+        self.forms.ml.size = Some(size);
+        let split = self.forms.ml.split;
+        let p = self.forms.library.as_mut()?;
+        p.form.layout(size);
+        // gespeicherter Teiler (Sitzung, Skinwechsel)
+        if let (Some(s), Some(n)) = (split, p.form.first_splitter()) {
+            if p.form.split_size(n).is_some_and(|(now, _)| now != s) {
+                p.form.set_split_size(n, s);
+            }
+        }
+        let mut s = jam_render::Surface::new(size.0, size.1)?;
+        p.form.render(&mut s);
+        Some(s)
+    }
+
+    fn ml_pane(&mut self) -> Option<&mut SkinPane> {
+        self.forms.library.as_mut()
+    }
+
+    fn ml_redraw(&mut self) -> bool {
+        self.update();
+        if let Some(p) = self.forms.library.as_mut() {
+            p.generation += 1;
+        }
+        true
+    }
+
+    /// Registerkarte der Datenquellen unter (`x`, `y`).
+    fn ml_tab_at(&self, x: i32, y: i32) -> Option<usize> {
+        let f = &self.forms.library.as_ref()?.form;
+        (0..f.nodes().len()).find_map(|i| {
+            f.tabs(i)
+                .into_iter()
+                .find(|t| t.clip.contains(x, y))
+                .map(|t| t.index)
+        })
+    }
+
+    /// Mausereignis im Bibliotheksfenster.
+    pub(super) fn ml_pointer(&mut self, event: PointerEvent) -> Reaction {
+        if self.menu.is_some() {
+            if matches!(
+                event,
+                PointerEvent::Pressed(..) | PointerEvent::DoubleClicked(..)
+            ) {
+                self.menu = None;
+                self.forms.ml.ask = None;
+            }
+            return Reaction::default();
+        }
+        let m = self.modifiers;
+        let mut redraw = false;
+        match event {
+            PointerEvent::Pressed(x, y, b) => {
+                self.forms.ml.mouse = (x, y);
+                let Some(p) = self.forms.library.as_ref() else {
+                    return Reaction::default();
+                };
+                if b == PointerButton::Left {
+                    if let Some(node) = p.form.splitter_at(x, y) {
+                        if let Some((size, vertical)) = p.form.split_size(node) {
+                            self.forms.ml.press = Some(Press::Splitter {
+                                node,
+                                at: (x, y),
+                                size,
+                                vertical,
+                            });
+                            return Reaction::default();
+                        }
+                    }
+                    if let Some(k) = self.ml_tab_at(x, y) {
+                        if k != self.forms.ml.source && k < SOURCES.len() {
+                            self.forms.ml.source = k;
+                            self.forms.ml.select_node(None);
+                            redraw = self.ml_redraw();
+                        }
+                        return Reaction {
+                            redraw,
+                            ..Reaction::default()
+                        };
+                    }
+                }
+                let hit = p.form.library_hit(x, y);
+                if let Some(hit) = hit {
+                    return self.ml_list_press(hit, x, y, b, m);
+                }
+            }
+            PointerEvent::DoubleClicked(x, y) => {
+                let hit = self
+                    .forms
+                    .library
+                    .as_ref()
+                    .and_then(|p| p.form.library_hit(x, y));
+                if let Some(LibraryHit::Row(k)) = hit {
+                    self.forms.ml.press = None;
+                    let ml = &self.forms.ml;
+                    let paths = if ml.view.is_selected(k) {
+                        ml.selected_paths()
+                    } else {
+                        vec![ml.paths[k].clone()]
+                    };
+                    return Reaction {
+                        redraw: self.ml_send(&paths, None, true),
+                        ..Default::default()
+                    };
+                }
+                if hit.is_some() {
+                    return Reaction::default();
+                }
+            }
+            PointerEvent::Moved(x, y) => {
+                self.forms.ml.mouse = (x, y);
+                match self.forms.ml.press.clone() {
+                    Some(Press::Splitter {
+                        node,
+                        at,
+                        size,
+                        vertical,
+                    }) => {
+                        let d = if vertical { x - at.0 } else { y - at.1 };
+                        let changed = self
+                            .forms
+                            .library
+                            .as_mut()
+                            .is_some_and(|p| p.form.set_split_size(node, size + d));
+                        if changed {
+                            let now = self
+                                .forms
+                                .library
+                                .as_ref()
+                                .and_then(|p| p.form.split_size(node))
+                                .map(|s| s.0);
+                            self.forms.ml.split = now;
+                            redraw = self.ml_redraw();
+                        }
+                        return Reaction {
+                            redraw,
+                            ..Reaction::default()
+                        };
+                    }
+                    Some(Press::Row { at, .. }) | Some(Press::Node { at, .. }) => {
+                        if (x - at.0).abs() >= DRAG_THRESHOLD || (y - at.1).abs() >= DRAG_THRESHOLD
+                        {
+                            match self.forms.ml.press.as_mut() {
+                                Some(Press::Row { dragging, .. })
+                                | Some(Press::Node { dragging, .. }) => *dragging = true,
+                                _ => {}
+                            }
+                        }
+                        return Reaction::default();
+                    }
+                    None => {}
+                }
+            }
+            PointerEvent::Released(x, y, PointerButton::Left) => {
+                if let Some(press) = self.forms.ml.press.take() {
+                    return self.ml_release(press, x, y);
+                }
+            }
+            PointerEvent::Cancel => {
+                if self.forms.ml.press.take().is_some() {
+                    return Reaction::default();
+                }
+            }
+            PointerEvent::Wheel(x, y, n) => {
+                let hit = self
+                    .forms
+                    .library
+                    .as_ref()
+                    .and_then(|p| p.form.library_hit(x, y));
+                if let Some(hit) = hit {
+                    return Reaction {
+                        redraw: self.ml_wheel(hit, n, m.shift),
+                        ..Reaction::default()
+                    };
+                }
+            }
+            _ => {}
+        }
+        // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen)
+        let Some(p) = self.ml_pane() else {
+            return Reaction::default();
+        };
+        let resp = form_pointer(&mut p.form, event);
+        if resp.redraw {
+            p.generation += 1;
+        }
+        let errors = p.form.take_script_errors();
+        let mut r = Reaction {
+            redraw: resp.redraw || redraw,
+            start_drag: resp.window_drag_started,
+            move_by: resp.move_window,
+            ..Reaction::default()
+        };
+        if resp.acted {
+            self.run_commands(&mut r);
+            r.redraw |= self.update();
+        }
+        // Suchtext (z. B. `Cancel`) und Fokus übernehmen
+        r.redraw |= self.ml_sync_search();
+        for e in errors {
+            eprintln!("Skriptfehler: {e}");
+        }
+        r
+    }
+
+    /// Druck in Baum oder Tabelle.
+    fn ml_list_press(
+        &mut self,
+        hit: LibraryHit,
+        x: i32,
+        y: i32,
+        b: PointerButton,
+        m: KeyModifiers,
+    ) -> Reaction {
+        // Klick in die Liste nimmt dem Suchfeld den Fokus
+        if let Some(p) = self.forms.library.as_mut() {
+            p.form.set_search_focus(false);
+        }
+        // Stern in „Rating“/„User Rating“ (W4, Antwort 227): Zeile wählen und bewerten wie das
+        // Element `Rating` (Klick auf den Stern der aktuellen Bewertung setzt 0)
+        if let (LibraryHit::Row(k), PointerButton::Left) = (hit, b) {
+            let star = self
+                .forms
+                .library
+                .as_ref()
+                .and_then(|p| p.form.library_rating_at(x, y))
+                .filter(|&(row, _)| row == k)
+                .map(|(_, s)| s);
+            let path = self.forms.ml.paths.get(k).cloned();
+            if let (Some(star), Some(path)) = (star, path) {
+                self.forms.ml.select_only(k);
+                let current = self.library_rating(&path).unwrap_or(0);
+                let new = if star == current { 0 } else { star };
+                self.rate_paths(&[path], new);
+                return Reaction {
+                    redraw: self.ml_redraw(),
+                    ..Reaction::default()
+                };
+            }
+        }
+        let ml = &mut self.forms.ml;
+        match (hit, b) {
+            (LibraryHit::TreeAll, PointerButton::Left) => {
+                ml.select_node(None);
+            }
+            (LibraryHit::TreeNode(k), PointerButton::Left) => {
+                ml.select_node(Some(k));
+                ml.press = Some(Press::Node {
+                    at: (x, y),
+                    dragging: false,
+                });
+            }
+            (LibraryHit::TreeNode(k), PointerButton::Right) => {
+                ml.select_node(Some(k));
+                ml.menu_request = Some((MlMenu::Context, (x, y)));
+            }
+            (LibraryHit::TreeAll, PointerButton::Right) => {
+                ml.select_node(None);
+                ml.menu_request = Some((MlMenu::Context, (x, y)));
+            }
+            (LibraryHit::Row(k), PointerButton::Left) => {
+                let deferred = ml.view.is_selected(k) && !m.ctrl && !m.shift;
+                if deferred {
+                    ml.view.focus = Some(k);
+                } else {
+                    ml.click_row(k, m);
+                }
+                ml.press = Some(Press::Row {
+                    row: k,
+                    at: (x, y),
+                    deferred,
+                    dragging: false,
+                });
+            }
+            (LibraryHit::Row(k), PointerButton::Right) => {
+                if !ml.view.is_selected(k) {
+                    ml.select_only(k);
+                }
+                ml.menu_request = Some((MlMenu::Context, (x, y)));
+            }
+            (LibraryHit::Table, PointerButton::Left) => {
+                ml.view.selected.iter_mut().for_each(|s| *s = false);
+                ml.view.focus = None;
+            }
+            (LibraryHit::Table | LibraryHit::Tree, PointerButton::Right) => {
+                ml.menu_request = Some((MlMenu::Context, (x, y)));
+            }
+            _ => {}
+        }
+        Reaction {
+            redraw: self.ml_redraw(),
+            ..Reaction::default()
+        }
+    }
+
+    /// Loslassen nach einem Druck im Fenster.
+    fn ml_release(&mut self, press: Press, x: i32, y: i32) -> Reaction {
+        let mut r = Reaction::default();
+        match press {
+            Press::Splitter { .. } => {}
+            Press::Row {
+                row,
+                deferred,
+                dragging,
+                ..
+            } => {
+                if dragging {
+                    let paths = self.forms.ml.selected_paths();
+                    r.redraw = self.ml_drop(&paths, x, y);
+                } else if deferred {
+                    self.forms.ml.select_only(row);
+                    r.redraw = self.ml_redraw();
+                }
+            }
+            Press::Node { dragging, .. } => {
+                if dragging {
+                    let paths = self.forms.ml.paths.clone();
+                    r.redraw = self.ml_drop(&paths, x, y);
+                }
+            }
+        }
+        r
+    }
+
+    /// Ablegen außerhalb des Fensters bei (`x`, `y`) (Fensterkoordinaten): über einer Playlist
+    /// des Hauptfensters bzw. der abgelösten Playlist an der Einfügestelle einfügen.
+    fn ml_drop(&mut self, paths: &[PathBuf], x: i32, y: i32) -> bool {
+        let Some(origin) = self.forms.library.as_ref().and_then(|p| p.pos) else {
+            return false;
+        };
+        let (sx, sy) = (origin.0 + x, origin.1 + y);
+        let at = self.drop_target(sx, sy);
+        match at {
+            Some(k) => self.ml_send(paths, Some(k), false),
+            None => false,
+        }
+    }
+
+    /// Einfügestelle in der Playlist unter dem Bildschirmpunkt (`sx`, `sy`).
+    pub(super) fn drop_target(&self, sx: i32, sy: i32) -> Option<usize> {
+        if let Some(p) = self.pl.as_ref().filter(|p| p.open) {
+            if let Some((px, py)) = p.pos {
+                let (lx, ly) = (sx - px, sy - py);
+                if lx >= 0 && ly >= 0 && lx < p.size.0 as i32 && ly < p.size.1 as i32 {
+                    return self.list_form().playlist_drop_index(lx, ly);
+                }
+            }
+        }
+        let (mx, my) = self.main_pos?;
+        self.form.playlist_drop_index(sx - mx, sy - my)
+    }
+
+    /// Bildlauf in Baum oder Tabelle; `true` bei Änderung.
+    fn ml_wheel(&mut self, hit: LibraryHit, n: f64, shift: bool) -> bool {
+        let metrics = self
+            .forms
+            .library
+            .as_ref()
+            .map(|p| p.form.library_metrics())
+            .unwrap_or_default();
+        let ml = &mut self.forms.ml;
+        let step = |v: usize, len: usize, page: usize| -> usize {
+            let d = (-n * WHEEL_ROWS).round() as i64;
+            let max = len.saturating_sub(page.max(1)) as i64;
+            (v as i64 + d).clamp(0, max.max(0)) as usize
+        };
+        let changed = match hit {
+            LibraryHit::TreeAll | LibraryHit::TreeNode(_) | LibraryHit::Tree => {
+                let v = step(ml.view.tree_scroll, ml.view.tree.len(), metrics.tree_rows);
+                std::mem::replace(&mut ml.view.tree_scroll, v) != v
+            }
+            _ if shift => {
+                let d = (-n * WHEEL_PIXELS).round() as i32;
+                let v = (ml.view.hscroll + d).clamp(0, metrics.max_hscroll);
+                std::mem::replace(&mut ml.view.hscroll, v) != v
+            }
+            _ => {
+                let v = step(ml.view.scroll, ml.view.rows.len(), metrics.table_rows);
+                std::mem::replace(&mut ml.view.scroll, v) != v
+            }
+        };
+        changed && self.ml_redraw()
+    }
+
+    /// Dateien zur aktiven Playlist: an Stelle `at` (sonst ans Ende); mit `play` den ersten
+    /// neuen Eintrag abspielen. `true` bei Änderung.
+    pub fn ml_send(&mut self, paths: &[PathBuf], at: Option<usize>, play: bool) -> bool {
+        if paths.is_empty() {
+            return false;
+        }
+        if at.is_none() {
+            return if play {
+                self.open_paths(paths)
+            } else {
+                self.add_paths(paths) > 0
+            };
+        }
+        let c = jam_session::collect::collect(paths, jam_playlist::text::DEFAULT_FALLBACK);
+        if c.entries.is_empty() {
+            return false;
+        }
+        let Some(live) = self.live.as_mut() else {
+            return self.add_paths(paths) > 0;
+        };
+        let s = &mut live.session;
+        let id = match shown_playlist(s) {
+            Some(id) => id,
+            None => {
+                let id = s.playlists.create("Default");
+                let _ = s.playlists.set_active(id);
+                id
+            }
+        };
+        let Ok(list) = s.playlists.get_mut(id) else {
+            return false;
+        };
+        let ids = match list.insert(at.unwrap_or(usize::MAX), c.entries) {
+            Ok(ids) => ids,
+            Err(e) => {
+                eprintln!("Playlist nicht geändert: {e}");
+                return false;
+            }
+        };
+        s.refresh();
+        if play {
+            if let Some(&e) = ids.first() {
+                s.play_item(jam_playlist::ItemRef {
+                    playlist: id,
+                    entry: e,
+                });
+            }
+        }
+        self.update();
+        true
+    }
+
+    /// Taste im Bibliotheksfenster.
+    pub(super) fn ml_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        let redraw = Reaction {
+            redraw: true,
+            ..Reaction::default()
+        };
+        let focused = self
+            .forms
+            .library
+            .as_ref()
+            .is_some_and(|p| p.form.quick_search().focused);
+        let m = self.modifiers;
+        if self.menu.is_some() {
+            return k.map_or_else(Reaction::default, |k| self.key(k));
+        }
+        if focused {
+            if let (Some(t), false) = (text, m.ctrl) {
+                self.forms.ml.search.insert(t);
+                self.ml_search_changed();
+                return redraw;
+            }
+            let Some(k) = k else {
+                return Reaction::default();
+            };
+            let e = &mut self.forms.ml.search;
+            match k {
+                Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
+                Key::Escape | Key::Tab => {
+                    if let Some(p) = self.forms.library.as_mut() {
+                        p.form.set_search_focus(false);
+                    }
+                }
+                Key::Left => e.left(m.shift),
+                Key::Right => e.right(m.shift),
+                Key::Home => e.home(m.shift),
+                Key::End => e.end(m.shift),
+                Key::Backspace => e.backspace(),
+                Key::Delete => e.delete(),
+                Key::Char('a') if m.ctrl => e.select_all(),
+                Key::Enter | Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
+                    return self.ml_list_key(k);
+                }
+                _ => return self.key(k),
+            }
+            self.ml_search_changed();
+            return redraw;
+        }
+        match k {
+            Some(Key::Char('f')) if m.ctrl => {
+                if let Some(p) = self.forms.library.as_mut() {
+                    p.form.set_search_focus(true);
+                    self.forms.ml.search.select_all();
+                    p.generation += 1;
+                }
+                redraw
+            }
+            Some(k) => self.ml_list_key(k),
+            None => Reaction::default(),
+        }
+    }
+
+    /// Tasten der Tabelle: Pfeile, Bild, Pos1/Ende wählen; Eingabe spielt; Entf entfernt (mit
+    /// Nachfrage); Strg+A wählt alles; andere wie im Hauptfenster.
+    fn ml_list_key(&mut self, k: Key) -> Reaction {
+        let m = self.modifiers;
+        let page = self
+            .forms
+            .library
+            .as_ref()
+            .map(|p| p.form.library_metrics().table_rows)
+            .unwrap_or(1)
+            .max(1);
+        let len = self.forms.ml.paths.len();
+        let cur = self.forms.ml.view.focus;
+        let target = match k {
+            Key::Up => Some(cur.map_or(0, |c| c.saturating_sub(1))),
+            Key::Down => Some(cur.map_or(0, |c| c + 1)),
+            Key::PageUp => Some(cur.map_or(0, |c| c.saturating_sub(page))),
+            Key::PageDown => Some(cur.map_or(0, |c| c + page)),
+            Key::Home if !m.ctrl || len > 0 => Some(0),
+            Key::End => Some(len.saturating_sub(1)),
+            Key::Enter => {
+                let paths = self.forms.ml.selected_paths();
+                return Reaction {
+                    redraw: self.ml_send(&paths, None, true),
+                    ..Reaction::default()
+                };
+            }
+            Key::Delete => {
+                let paths = self.forms.ml.selected_paths();
+                self.ml_ask_remove(paths, None);
+                return Reaction::default();
+            }
+            Key::Char('a') if m.ctrl => {
+                let ml = &mut self.forms.ml;
+                ml.view.selected = vec![true; len];
+                return Reaction {
+                    redraw: self.ml_redraw(),
+                    ..Reaction::default()
+                };
+            }
+            _ => return self.key(k),
+        };
+        let Some(t) = target.filter(|_| len > 0).map(|t| t.min(len - 1)) else {
+            return Reaction::default();
+        };
+        let ml = &mut self.forms.ml;
+        if m.shift {
+            ml.click_row(
+                t,
+                KeyModifiers {
+                    shift: true,
+                    ..KeyModifiers::default()
+                },
+            );
+        } else {
+            ml.select_only(t);
+        }
+        // Fokus sichtbar halten
+        if t < ml.view.scroll {
+            ml.view.scroll = t;
+        } else if t >= ml.view.scroll + page {
+            ml.view.scroll = t + 1 - page;
+        }
+        Reaction {
+            redraw: self.ml_redraw(),
+            ..Reaction::default()
+        }
+    }
+
+    /// Text der Schnellsuche an das Formular und neu filtern.
+    fn ml_search_changed(&mut self) {
+        let (text, cursor) = (
+            self.forms.ml.search.text.clone(),
+            self.forms.ml.search.cursor,
+        );
+        if let Some(p) = self.forms.library.as_mut() {
+            p.form.set_search_text(&text, cursor);
+            p.generation += 1;
+        }
+        self.forms.ml.view.scroll = 0;
+        self.update();
+    }
+
+    /// Nach Mausereignissen: Suchtext des Formulars (z. B. nach `Cancel`) übernehmen.
+    fn ml_sync_search(&mut self) -> bool {
+        let Some(p) = self.forms.library.as_ref() else {
+            return false;
+        };
+        let text = p.form.quick_search().text.clone();
+        if text == self.forms.ml.search.text {
+            return false;
+        }
+        self.forms.ml.search = TextEdit::new(&text, false);
+        self.update();
+        true
+    }
+
+    /// Nachfrage vor dem Entfernen (als Menü an der Maus bzw. an `at`).
+    fn ml_ask_remove(&mut self, paths: Vec<PathBuf>, at: Option<(i32, i32)>) {
+        if paths.is_empty() {
+            return;
+        }
+        let at = at.unwrap_or(self.forms.ml.mouse);
+        self.forms.ml.menu_request = Some((MlMenu::AskRemove(paths), at));
+    }
+
+    /// Dateien aus der Bibliothek entfernen (nicht von der Platte); Zahl der entfernten.
+    pub fn ml_remove(&mut self, paths: &[PathBuf]) -> usize {
+        let Some(lib) = self.library.as_ref() else {
+            return 0;
+        };
+        let n = lib.exclude(paths);
+        self.forms.ml.view.selected.clear();
+        self.forms.ml.view.focus = None;
+        self.forms.ml.invalidate();
+        self.ml_redraw();
+        n
+    }
+
+    /// Einträge eines Bibliotheksmenüs.
+    pub(super) fn ml_menu_items(&self, menu: &MlMenu) -> Vec<MenuItem> {
+        let ml = &self.forms.ml;
+        match menu {
+            MlMenu::Grouping => GROUPINGS
+                .iter()
+                .enumerate()
+                .map(|(k, (name, _))| {
+                    MenuItem::new(&format!("ml.group:{k}"), tr(name))
+                        .mark(Mark::Radio, k == ml.grouping)
+                })
+                .collect(),
+            MlMenu::AskRemove(paths) => vec![
+                MenuItem::new(
+                    "ml.ask",
+                    &trf("ml.ask.remove", &[("n", &paths.len().to_string())]),
+                )
+                .enabled(false),
+                MenuItem::separator(),
+                MenuItem::new("ml.remove.yes", tr("ml.ask.yes")).bold(),
+                MenuItem::new("ml.remove.no", tr("ml.ask.no")),
+            ],
+            MlMenu::Context => {
+                let any = !ml.selected_paths().is_empty();
+                let local = ml.source == 0 && self.library.is_some();
+                let rating = ml
+                    .selected_paths()
+                    .first()
+                    .and_then(|p| self.library.as_ref()?.rating(p))
+                    .unwrap_or(0);
+                let stars = super::libctl::rating_items("ml.rate:", rating);
+                vec![
+                    MenuItem::new("ml.play", tr("ml.menu.play"))
+                        .shortcut(tr("key.enter"))
+                        .bold()
+                        .glyph(4)
+                        .enabled(any),
+                    MenuItem::new("ml.add", tr("ml.menu.add"))
+                        .glyph(17)
+                        .enabled(any),
+                    MenuItem::separator(),
+                    MenuItem::new("ml.info", tr("ml.menu.info"))
+                        .glyph(3)
+                        .enabled(any),
+                    MenuItem::submenu("ml.rating", tr("ml.menu.rating"), stars)
+                        .enabled(any && local),
+                    MenuItem::new("ml.locate", tr("ml.menu.locate"))
+                        .glyph(5)
+                        .enabled(any),
+                    MenuItem::separator(),
+                    MenuItem::new("ml.add_folder", tr("ml.menu.add_folder"))
+                        .enabled(self.library.is_some()),
+                    MenuItem::new("ml.remove", tr("ml.menu.remove"))
+                        .shortcut(tr("key.delete"))
+                        .glyph(15)
+                        .enabled(any && local),
+                ]
+            }
+        }
+    }
+
+    /// Gewünschtes Bibliotheksmenü öffnen (bei der Abfrage der Menüfenster).
+    pub(super) fn ml_open_menu(&mut self, env: &PopupEnv) -> bool {
+        let Some((menu, (x, y))) = self.forms.ml.menu_request.take() else {
+            return false;
+        };
+        let origin = match (
+            env.positions,
+            self.forms.library.as_ref().and_then(|p| p.pos),
+        ) {
+            (true, Some(p)) => p,
+            _ => env.origin,
+        };
+        let (sx, sy, sw, sh) = env.screen;
+        let screen = Rect::new(sx, sy, sw as i32, sh as i32);
+        let items = self.ml_menu_items(&menu);
+        self.forms.ml.ask = match menu {
+            MlMenu::AskRemove(p) => Some(p),
+            _ => None,
+        };
+        self.menu_parent = Some(ML_KEY);
+        self.menu = Some(MenuStack::open(
+            self.form.menu_look(),
+            items,
+            (origin.0 + x, origin.1 + y),
+            screen,
+        ));
+        true
+    }
+
+    /// Befehl aus einem Bibliotheksmenü.
+    pub(super) fn ml_menu_command(&mut self, id: &str) -> Reaction {
+        let mut r = Reaction::default();
+        let paths = self.forms.ml.selected_paths();
+        match id {
+            "ml.play" => r.redraw = self.ml_send(&paths, None, true),
+            "ml.add" => r.redraw = self.ml_send(&paths, None, false),
+            "ml.info" => return self.open_info_paths(paths, 0),
+            "ml.locate" => {
+                if let Some(p) = paths.first() {
+                    super::menus::open_folder(p);
+                }
+            }
+            "ml.add_folder" => self.start_library_chooser(),
+            "ml.remove" => self.ml_ask_remove(paths, None),
+            "ml.remove.yes" => {
+                if let Some(p) = self.forms.ml.ask.take() {
+                    r.redraw = self.ml_remove(&p) > 0;
+                }
+            }
+            "ml.remove.no" => self.forms.ml.ask = None,
+            _ => {
+                if let Some(g) = id.strip_prefix("ml.group:").and_then(|g| g.parse().ok()) {
+                    if self.forms.ml.set_grouping(g) {
+                        r.redraw = self.ml_redraw();
+                    }
+                } else if let Some(n) = id.strip_prefix("ml.rate:").and_then(|n| n.parse().ok()) {
+                    r.redraw = self.rate_paths(&paths, n);
+                }
+            }
+        }
+        r
+    }
+
+    /// Bewertung setzen (Bibliothek; in die Datei nach der Einstellung).
+    /// Aktionen des Bibliotheksfensters; `false`, wenn `a` keine davon ist.
+    pub(super) fn ml_command(&mut self, a: &str, r: &mut Reaction) -> bool {
+        let paths = || self.forms.ml.selected_paths();
+        match a {
+            "MusicLibraryFrame.Visible" => {
+                let open = !self.library_open();
+                r.redraw |= self.set_library_open(open);
+            }
+            "acMLAddFiles" => self.start_library_chooser(),
+            "acMLTableDeleteSelected" => {
+                let p = paths();
+                self.ml_ask_remove(p, None);
+            }
+            "acMLGroupingTreeDeleteSelected" => {
+                // Inhalt des gewählten Knotens (ohne Knoten: nichts)
+                if self.forms.ml.node.is_some() {
+                    let p = self.forms.ml.paths.clone();
+                    self.ml_ask_remove(p, None);
+                }
+            }
+            "acMLTableFileFolder" => {
+                if let Some(p) = paths().first() {
+                    super::menus::open_folder(p);
+                }
+            }
+            "acMLPlaySelectedFiles" => {
+                let p = paths();
+                r.redraw |= self.ml_send(&p, None, true);
+            }
+            "acMLSendFilesToActivePlaylist" => {
+                let p = paths();
+                r.redraw |= self.ml_send(&p, None, false);
+            }
+            "acMLTableFocusedItemShowQTE" => {
+                let p = paths();
+                let rr = self.open_info_paths(p, 0);
+                r.redraw |= rr.redraw;
+            }
+            "prvMusicLibraryManager.GroupingPresets" => {
+                let at = self.forms.ml.mouse;
+                self.forms.ml.menu_request = Some((MlMenu::Grouping, at));
+            }
+            "MLTable.QuickSearch" => {
+                if let Some(p) = self.forms.library.as_mut() {
+                    r.redraw |= p.form.set_search_focus(true);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Ordner in die Bibliothek aufnehmen (auch erneut: vorher entfernte Titel dort wieder
+    /// zulassen).
+    pub(super) fn ml_include_folders(&self, paths: &[PathBuf]) {
+        if let Some(l) = &self.library {
+            for p in paths.iter().filter(|p| p.is_dir()) {
+                l.include_folder(p);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use super::super::tests_support::wav;
+    use super::super::{load_skin, MAIN_FORM};
+    use crate::testskin;
+    use jam_audio::Player;
+    use jam_core::AudioSpec;
+    use jam_library::{LibraryService, Scanned};
+    use jam_render::window::PopupEnv;
+    use jam_session::Session;
+    use std::sync::Arc;
+
+    const ENV: PopupEnv = PopupEnv {
+        origin: (0, 0),
+        screen: (0, 0, 1600, 1000),
+        positions: true,
+        pointer: None,
+    };
+
+    struct Fixture {
+        win: FormWindow,
+        lib: Arc<LibraryService>,
+        dir: PathBuf,
+        files: Vec<PathBuf>,
+        _pipe: jam_audio::OutputPipe,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            self.lib.shutdown();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// Fenster mit dem Test-Skin (Formulare) und einer Bibliothek aus `tracks` (Interpret,
+    /// Album, Titel) als echte WAV-Dateien; Bibliotheksfenster offen und gezeichnet.
+    fn fixture(tag: &str, tracks: &[(&str, &str, &str)]) -> Fixture {
+        let dir = std::env::temp_dir().join(format!("jam-w2-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("m")).unwrap();
+        let (player, pipe) = Player::offline(AudioSpec::new(8000, 1));
+        player.set_volume(0.0);
+        let mut session = Session::new(player, 1);
+        session.playlists.create("Default");
+        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        let (lib, warn) = LibraryService::open(Some(dir.join("library.json")));
+        assert_eq!(warn, None);
+        let lib = Arc::new(lib);
+        win.set_library(lib.clone());
+        assert!(lib.wait_idle(Duration::from_secs(30)));
+        let mut files = Vec::new();
+        for (k, (artist, album, title)) in tracks.iter().enumerate() {
+            let p = dir.join("m").join(format!("{k:02} {title}.wav"));
+            wav(&p, 8000, 10, title);
+            lib.write(|l| {
+                l.apply_scanned(
+                    Scanned {
+                        path: p.clone(),
+                        size: 1000 + k as u64,
+                        mtime_ns: 1,
+                        fingerprint: k as u64,
+                        format: Some("WAV".into()),
+                        duration_ms: Some(60_000),
+                        tags: jam_library::model::Tags {
+                            title: (*title).into(),
+                            artist: (*artist).into(),
+                            album: (*album).into(),
+                            track: Some(k as u32 + 1),
+                            ..Default::default()
+                        },
+                        cover: Default::default(),
+                        rating: 0,
+                    },
+                    1,
+                )
+            });
+            files.push(p);
+        }
+        assert!(win.has_library_window());
+        assert!(win.set_library_open(true));
+        win.extra_moved(ML_KEY, (500, 100));
+        assert!(win.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+        Fixture {
+            win,
+            lib,
+            dir,
+            files,
+            _pipe: pipe,
+        }
+    }
+
+    /// Erster Punkt in `r` mit dem Treffer `want` (zeilenweise gesucht).
+    fn point_of(f: &jam_skin_engine::Form, want: LibraryHit) -> (i32, i32) {
+        for table in [false, true] {
+            let Some(r) = f.library_rect(table) else {
+                continue;
+            };
+            for y in r.y..r.bottom() {
+                let x = r.x + 20;
+                if f.library_hit(x, y) == Some(want) {
+                    return (x, y);
+                }
+            }
+        }
+        panic!("{want:?} nicht gefunden");
+    }
+
+    fn click(win: &mut FormWindow, (x, y): (i32, i32)) -> Reaction {
+        win.extra_pointer(ML_KEY, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.extra_pointer(ML_KEY, PointerEvent::Released(x, y, PointerButton::Left))
+    }
+
+    fn rerender(win: &mut FormWindow) {
+        win.update();
+        assert!(win.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+    }
+
+    fn info(win: &FormWindow) -> String {
+        win.ml().view.content_info()
+    }
+
+    /// Testfall 1: leere Bibliothek → Infotext „0 / 00:00:00:00 / 0 B“, Baum nur „*“
+    /// (ausgewählt); Fenster in der Sitzung; Strg+M und Hauptmenü schalten.
+    #[test]
+    fn empty_library_rest() {
+        let mut fx = fixture("empty", &[]);
+        let win = &mut fx.win;
+        assert_eq!(info(win), "0 / 00:00:00:00 / 0 B");
+        assert!(win.ml().view.tree.is_empty());
+        assert_eq!(win.ml().view.tree_selected, None);
+        let f = win.ml_form().unwrap();
+        let dump = f.dump_rects();
+        assert!(dump.contains("0 / 00:00:00:00 / 0 B"), "{dump}");
+        assert!(dump.contains("„*“"), "{dump}");
+        point_of(f, LibraryHit::TreeAll);
+        // Datenquellen und Gruppierung als Pins
+        assert_eq!(
+            win.ml().view.sources,
+            [tr("ml.source.local"), tr("ml.source.bookmarks")]
+        );
+        assert_eq!(win.ml().view.grouping, tr("ml.group.none"));
+        // Fenster: Angaben, Sitzung, Strg+M, Hauptmenü
+        let spec = win.ml_spec((0, 0, 1600, 1000)).unwrap();
+        assert_eq!(spec.size, testskin::ML_SIZE);
+        assert_eq!(spec.pos, Some((500, 100)));
+        let l = win.window_layout();
+        assert!(l.library_open);
+        assert_eq!(l.library.map(|g| (g.x, g.y)), Some((500, 100)));
+        win.key_action("library");
+        assert!(!win.library_open());
+        assert!(!win.window_layout().library_open);
+        let item = win
+            .main_menu()
+            .into_iter()
+            .find(|i| i.id == "library")
+            .unwrap();
+        assert!(item.enabled);
+        win.run_menu_command("library");
+        assert!(win.library_open());
+        // Schließen-Knopf (`MusicLibraryFrame.Visible`)
+        rerender(win);
+        let (x, y, w, h) = testskin::ML_CLOSE;
+        click(win, (x + w / 2, y + h / 2));
+        assert!(!win.library_open());
+    }
+
+    /// Testfall 2: fünf Einträge, Gruppierung Interpret (Knopf → Menü) → Baum „*“ und zwei
+    /// Interpreten; Auswahl filtert die Tabelle; „*“ zeigt wieder alle.
+    #[test]
+    fn grouping_and_tree_filter() {
+        let mut fx = fixture(
+            "group",
+            &[
+                ("River Band", "Flow", "Delta"),
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Rapids"),
+                ("Stone", "Rock", "Pebble"),
+                ("River Band", "Mouth", "Estuary"),
+            ],
+        );
+        let win = &mut fx.win;
+        assert_eq!(win.ml().view.rows.len(), 5);
+        assert_eq!(info(win), "5 / 00:00:05:00 / 4.89 KB");
+        // Gruppierungsknopf öffnet das Menü der Vorlagen
+        let (x, y, w, h) = testskin::ML_GROUP_BTN;
+        click(win, (x + w / 2, y + h / 2));
+        assert_eq!(
+            win.forms.ml.menu_request.as_ref().map(|m| &m.0),
+            Some(&MlMenu::Grouping)
+        );
+        win.popups(&ENV);
+        assert!(win.menu.is_some());
+        win.run_menu_command("ml.group:1");
+        win.menu = None;
+        rerender(win);
+        let labels: Vec<&str> = win
+            .ml()
+            .view
+            .tree
+            .iter()
+            .map(|n| n.label.as_str())
+            .collect();
+        assert_eq!(labels, ["River Band", "Stone"]);
+        assert_eq!(win.ml().view.group_mode, 1);
+        assert!(win.ml_form().unwrap().dump_rects().contains("„River Band“"));
+        // Knoten „Stone“ filtert
+        let at = point_of(win.ml_form().unwrap(), LibraryHit::TreeNode(1));
+        click(win, at);
+        rerender(win);
+        assert_eq!(win.ml().view.tree_selected, Some(1));
+        assert_eq!(win.ml().view.rows.len(), 2);
+        assert!(win.ml().view.rows.iter().all(|r| r[4] == "Stone"));
+        assert_eq!(info(win), "2 / 00:00:02:00 / 1.96 KB");
+        // „*“ zeigt wieder alle
+        let at = point_of(win.ml_form().unwrap(), LibraryHit::TreeAll);
+        click(win, at);
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 5);
+        // Interpret/Album: zwei Ebenen
+        win.run_menu_command("ml.group:2");
+        rerender(win);
+        let tree: Vec<(String, u8)> = win
+            .ml()
+            .view
+            .tree
+            .iter()
+            .map(|n| (n.label.clone(), n.depth))
+            .collect();
+        assert_eq!(
+            tree,
+            [
+                ("River Band".to_string(), 0),
+                ("Flow".to_string(), 1),
+                ("Mouth".to_string(), 1),
+                ("Stone".to_string(), 0),
+                ("Rock".to_string(), 1),
+            ]
+        );
+        assert_eq!(win.window_layout().library_grouping, Some(2));
+    }
+
+    /// Testfall 3: Schnellsuche „riv“ → nur passende Einträge, Infotext passt sich an; Escape
+    /// leert.
+    #[test]
+    fn quick_search_filters() {
+        let mut fx = fixture(
+            "search",
+            &[
+                ("River Band", "Flow", "Delta"),
+                ("Stone", "Rock", "Granite"),
+                ("Stone", "Rivulets", "Pebble"),
+            ],
+        );
+        let win = &mut fx.win;
+        let (x, y, w, h) = testskin::ML_SEARCH;
+        click(win, (x + w / 2, y + h / 2));
+        assert!(win.ml_form().unwrap().quick_search().focused);
+        win.extra_key(ML_KEY, None, Some("riv"));
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 2);
+        assert_eq!(info(win), "2 / 00:00:02:00 / 1.96 KB");
+        assert_eq!(win.ml_form().unwrap().quick_search().text, "riv");
+        win.extra_key(ML_KEY, Some(Key::Escape), None);
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 3);
+    }
+
+    /// Doppelklick bzw. Eingabe: zur aktiven Playlist und abspielen; Ziehen in die Playlist
+    /// fügt an der Ablagestelle ein.
+    #[test]
+    fn double_click_and_drag_to_playlist() {
+        let mut fx = fixture(
+            "play",
+            &[("A", "X", "Eins"), ("A", "X", "Zwei"), ("B", "Y", "Drei")],
+        );
+        let files = fx.files.clone();
+        let win = &mut fx.win;
+        let row0 = point_of(win.ml_form().unwrap(), LibraryHit::Row(0));
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Pressed(row0.0, row0.1, PointerButton::Left),
+        );
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(row0.0, row0.1, PointerButton::Left),
+        );
+        win.extra_pointer(ML_KEY, PointerEvent::DoubleClicked(row0.0, row0.1));
+        let paths = |win: &mut FormWindow| -> Vec<PathBuf> {
+            let s = win.session().unwrap();
+            let id = shown_playlist(s).unwrap();
+            s.playlists
+                .get(id)
+                .unwrap()
+                .entries()
+                .iter()
+                .filter_map(|e| {
+                    e.location
+                        .as_ref()?
+                        .as_path()
+                        .map(std::path::Path::to_path_buf)
+                })
+                .collect()
+        };
+        assert_eq!(paths(win), [files[0].clone()]);
+        assert!(win.session().unwrap().nav.current().is_some());
+        // Eingabe auf Zeile 3 („Drei“)
+        let row2 = point_of(win.ml_form().unwrap(), LibraryHit::Row(2));
+        click(win, row2);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        assert_eq!(paths(win), [files[0].clone(), files[2].clone()]);
+        // Ziehen von Zeile 2 („Zwei“) auf die obere Hälfte des ersten Playlist-Eintrags
+        win.main_pos = Some((0, 0));
+        win.update();
+        let mut drop_at = None;
+        'find: for y in 0..400 {
+            for x in [10, 40] {
+                if win.form.playlist_item_at(x, y) == Some(0) {
+                    drop_at = Some((x, y));
+                    break 'find;
+                }
+            }
+        }
+        let (dx, dy) = drop_at.expect("Playlist-Eintrag 0 im Hauptfenster");
+        let row1 = point_of(win.ml_form().unwrap(), LibraryHit::Row(1));
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Pressed(row1.0, row1.1, PointerButton::Left),
+        );
+        win.extra_pointer(ML_KEY, PointerEvent::Moved(row1.0 - 50, row1.1));
+        // Fenster bei (500, 100): Bildschirmpunkt (dx, dy) in Fensterkoordinaten
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(dx - 500, dy - 100, PointerButton::Left),
+        );
+        assert_eq!(
+            paths(win),
+            [files[1].clone(), files[0].clone(), files[2].clone()]
+        );
+    }
+
+    /// W4 (Antwort 227): Klick auf einen Stern in „Rating“ bzw. „User Rating“ wählt die Zeile
+    /// und setzt die Bewertung; Klick auf den Stern der aktuellen Bewertung setzt 0.
+    #[test]
+    fn rating_click_in_table() {
+        let mut fx = fixture("rateclick", &[("A", "X", "Eins"), ("B", "Y", "Zwei")]);
+        let files = fx.files.clone();
+        let lib = fx.lib.clone();
+        let win = &mut fx.win;
+        // so weit nach rechts, dass „Rating“ (nach neun Spalten zu je 100) vorn steht
+        let max = win.ml_form().unwrap().library_metrics().max_hscroll;
+        win.forms.ml.view.hscroll = max.min(900);
+        rerender(win);
+        let row1 = point_of(win.ml_form().unwrap(), LibraryHit::Row(1));
+        let r = win.ml_form().unwrap().library_rect(true).unwrap();
+        // je Stern 1…5 der beiden Spalten die erste x-Lage
+        let stars: Vec<(i32, u8)> = {
+            let f = win.ml_form().unwrap();
+            let mut v: Vec<(i32, u8)> = Vec::new();
+            for x in r.x..r.right() {
+                if let Some((row, s)) = f.library_rating_at(x, row1.1) {
+                    assert_eq!(row, 1);
+                    if v.last().is_none_or(|l| l.1 != s) {
+                        v.push((x, s));
+                    }
+                }
+            }
+            v
+        };
+        let seq: Vec<u8> = stars.iter().map(|s| s.1).collect();
+        assert_eq!(
+            seq,
+            [1, 2, 3, 4, 5, 1, 2, 3, 4, 5],
+            "Rating und User Rating {stars:?} {r:?}"
+        );
+        let last = r.right() - 10;
+        assert_eq!(win.ml_form().unwrap().library_rating_at(last, row1.1), None);
+        // Stern 3 in „Rating“
+        click(win, (stars[2].0 + 1, row1.1));
+        assert_eq!(lib.rating(&files[1]), Some(3));
+        assert!(win.ml().view.is_selected(1) && !win.ml().view.is_selected(0));
+        rerender(win);
+        assert_eq!(win.ml().view.rows[1][9], "★★★☆☆");
+        // Stern 5 in „User Rating“, dann nochmals: 0
+        click(win, (stars[9].0 + 1, row1.1));
+        assert_eq!(lib.rating(&files[1]), Some(5));
+        click(win, (stars[9].0 + 1, row1.1));
+        assert_eq!(lib.rating(&files[1]).unwrap_or(0), 0);
+        assert_eq!(
+            lib.rating(&files[0]).unwrap_or(0),
+            0,
+            "andere Zeile unverändert"
+        );
+    }
+
+    /// Entfernen: nur aus der Bibliothek (Datei bleibt), mit Nachfrage; Kontextmenü.
+    #[test]
+    fn remove_asks_and_keeps_files() {
+        let mut fx = fixture("remove", &[("A", "X", "Eins"), ("B", "Y", "Zwei")]);
+        let files = fx.files.clone();
+        let lib = fx.lib.clone();
+        let win = &mut fx.win;
+        let row0 = point_of(win.ml_form().unwrap(), LibraryHit::Row(0));
+        // Rechtsklick: Kontextmenü mit den Einträgen nach §3
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Pressed(row0.0, row0.1, PointerButton::Right),
+        );
+        assert_eq!(
+            win.forms.ml.menu_request.as_ref().map(|m| &m.0),
+            Some(&MlMenu::Context)
+        );
+        let ids: Vec<String> = win
+            .ml_menu_items(&MlMenu::Context)
+            .iter()
+            .map(|i| i.id.clone())
+            .filter(|i| !i.is_empty())
+            .collect();
+        for id in [
+            "ml.play",
+            "ml.add",
+            "ml.info",
+            "ml.rating",
+            "ml.locate",
+            "ml.remove",
+        ] {
+            assert!(ids.iter().any(|i| i == id), "{id} fehlt: {ids:?}");
+        }
+        win.forms.ml.menu_request = None;
+        // Bewertung über das Menü
+        win.run_menu_command("ml.rate:4");
+        assert_eq!(lib.rating(&files[0]), Some(4));
+        rerender(win);
+        assert_eq!(win.ml().view.rows[0][10], "★★★★☆");
+        // Entf fragt nach; „Abbrechen“ lässt alles
+        win.extra_key(ML_KEY, Some(Key::Delete), None);
+        win.popups(&ENV);
+        assert!(win.menu.is_some());
+        win.menu = None;
+        win.run_menu_command("ml.remove.no");
+        assert_eq!(lib.read(Library::len), 2);
+        // Bestätigt: aus der Bibliothek, die Datei bleibt; beim Einlesen übergangen
+        win.extra_key(ML_KEY, Some(Key::Delete), None);
+        win.popups(&ENV);
+        win.menu = None;
+        win.run_menu_command("ml.remove.yes");
+        assert_eq!(lib.read(Library::len), 1);
+        assert!(files[0].exists());
+        assert!(lib.read(|l| l.is_excluded(&files[0])));
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 1);
+    }
+
+    /// Teiler verschieben (Vorschlag, Rückfrage 222); Lage in der Sitzung und beim nächsten
+    /// Start wieder da.
+    #[test]
+    fn splitter_moves_and_is_saved() {
+        let mut fx = fixture("split", &[]);
+        let win = &mut fx.win;
+        let tree = win.ml_form().unwrap().library_rect(false).unwrap();
+        assert_eq!(tree.w, testskin::ML_TREE_W);
+        let x = tree.right() + testskin::ML_SPLITTER / 2;
+        let y = tree.y + 50;
+        win.extra_pointer(ML_KEY, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.extra_pointer(ML_KEY, PointerEvent::Moved(x + 30, y));
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(x + 30, y, PointerButton::Left),
+        );
+        rerender(win);
+        let tree = win.ml_form().unwrap().library_rect(false).unwrap();
+        assert_eq!(tree.w, testskin::ML_TREE_W + 30);
+        let table = win.ml_form().unwrap().library_rect(true).unwrap();
+        assert_eq!(table.x, tree.right() + testskin::ML_SPLITTER);
+        let l = win.window_layout();
+        assert_eq!(l.library_split, Some(testskin::ML_TREE_W + 30));
+        // neues Fenster mit der gespeicherten Lage
+        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let mut w2 = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w2.restore_layout(&l);
+        assert!(w2.library_open());
+        w2.update();
+        assert!(w2.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+        let tree = w2.ml_form().unwrap().library_rect(false).unwrap();
+        assert_eq!(tree.w, testskin::ML_TREE_W + 30);
+    }
+
+    /// Zeilen zeigen die Zellen der Spalten nach §3.2 (hier „#“ und „File Name“ sichtbar),
+    /// der Baum die Gruppen; die Zeilenfarben bleiben.
+    #[test]
+    fn rows_show_cells() {
+        let mut fx = fixture("cells", &[("River Band", "Flow", "Delta")]);
+        let win = &mut fx.win;
+        win.run_menu_command("ml.group:1");
+        win.update();
+        let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+        let dump = win.ml_form().unwrap().dump_rects();
+        for t in ["„1“", "„00 Delta.wav“", "„File Name“", "„River Band“"] {
+            assert!(dump.contains(t), "{t} fehlt:\n{dump}");
+        }
+        assert_eq!(
+            win.ml().view.rows[0],
+            [
+                "1",
+                "00 Delta.wav",
+                "Delta",
+                "Flow",
+                "River Band",
+                "",
+                "",
+                "",
+                "1:00",
+                "",
+                "",
+                ""
+            ]
+        );
+        // Text weiß auf den Zeilenfarben
+        let table = win.ml_form().unwrap().library_rect(true).unwrap();
+        let white = (table.y..table.y + 40)
+            .flat_map(|y| (table.x..table.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| s.pixel(x, y).unwrap()[..3].iter().all(|&c| c > 200))
+            .count();
+        assert!(white > 50, "{white}");
+    }
+
+    #[test]
+    fn texts() {
+        assert_eq!(duration_text(0), "0:00");
+        assert_eq!(duration_text(185_000), "3:05");
+        assert_eq!(duration_text(3_725_000), "1:02:05");
+        assert_eq!(date_text(0), "1970-01-01 00:00");
+        // 2026-12-22 13:45 UTC
+        assert_eq!(date_text(1_797_947_100), "2026-12-22 13:45");
+        assert_eq!(stars_text(0), "");
+        assert_eq!(stars_text(3), "★★★☆☆");
+    }
+}

@@ -50,6 +50,10 @@ pub struct Desktop {
     shortcuts: Option<GlobalShortcuts>,
     /// Lautstärkeschritt (Einstellung, V5)
     pub volume_step: f64,
+    /// Bibliothek für die Bewertung des laufenden Titels (W1)
+    pub library: Option<std::sync::Arc<jam_library::LibraryService>>,
+    /// Cover-Speicher (W3): `mpris:artUrl` aus dem Plattenspeicher
+    pub covers: Option<std::sync::Arc<std::sync::Mutex<crate::covers::CoverStore>>>,
 }
 
 /// Menütexte des Infobereichs in der Sprache der Oberfläche (V5).
@@ -104,6 +108,8 @@ impl Desktop {
                     tray: None,
                     shortcuts: None,
                     volume_step: VOLUME_STEP,
+                    library: None,
+                    covers: None,
                 })
             }
             Err(e) => {
@@ -231,7 +237,25 @@ impl Desktop {
                 if out.changed {
                     s.poll();
                 }
-                snapshot(s)
+                let mut snap = snapshot(s);
+                // Bewertung aus der Bibliothek (W1)
+                if let (Some(t), Some(lib), Some((_, info))) =
+                    (snap.track.as_mut(), &self.library, s.now_playing())
+                {
+                    t.rating = lib.rating(&info.path).map(|r| f64::from(r) / 5.0);
+                }
+                // Cover (W3): Datei im Plattenspeicher; ohne ihn bleibt das Ordnerbild
+                if let (Some(t), Some(c), Some((_, info))) =
+                    (snap.track.as_mut(), &self.covers, s.now_playing())
+                {
+                    let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+                    if c.disk_dir().is_some() {
+                        t.art_url = c
+                            .disk_file(&info.path, self.library.as_deref())
+                            .map(|p| jam_desktop::file_url(&p));
+                    }
+                }
+                snap
             }
             None => Snapshot::default(),
         };
@@ -378,29 +402,15 @@ fn track_of(info: &jam_core::TrackInfo) -> Track {
         url: Some(jam_desktop::file_url(&info.path)),
         length_us: info.duration.map(|d| d.as_micros() as i64),
         art_url: cover_of(&info.path).map(|p| jam_desktop::file_url(&p)),
+        rating: None,
     }
 }
 
 /// Coverbild im Ordner des Titels (Rückfrage 153): `cover`, `folder`, `front`, `album`
 /// (`.jpg`, `.jpeg`, `.png`, Groß-/Kleinschreibung egal), erster Treffer in dieser
-/// Reihenfolge.
+/// Reihenfolge. Seit W1 gemeinsam mit der Bibliothek.
 pub fn cover_of(track: &Path) -> Option<PathBuf> {
-    const NAMES: [&str; 4] = ["cover", "folder", "front", "album"];
-    const EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
-    let dir = track.parent()?;
-    let mut found: Vec<(usize, PathBuf)> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|e| {
-            let p = e.path();
-            let stem = p.file_stem()?.to_str()?.to_ascii_lowercase();
-            let ext = p.extension()?.to_str()?.to_ascii_lowercase();
-            let rank = NAMES.iter().position(|n| *n == stem)?;
-            EXTS.contains(&ext.as_str()).then_some((rank, p))
-        })
-        .collect();
-    found.sort();
-    found.into_iter().next().map(|(_, p)| p)
+    jam_library::scan::folder_cover(track)
 }
 
 /// Einzelinstanz (Rückfrage 150): Läuft schon eine Instanz, bekommt sie die Dateien (bzw. ohne

@@ -315,3 +315,21 @@ Vorlage:
   `xvfb-run`/`dbus-run-session`. Im Programm werden `xdg-open` (Thread mit `wait`), zenity/
   kdialog (`status()`/`output()`) und Zwischenablage-Programme (`wait`) ebenfalls geerntet.
 - Tests: make ci / make test-desktop (keine neuen; Fehlerpfade).
+
+## BUG-019: Mehrzeiliger Liedtext in der Infobox als eine Zeile; Mausrad im Dateiinfo-Liedtext wirkungslos
+- Status: behoben (verifiziert am 2026-12-22)
+- Komponente(n): crates/jam-skin-engine/src/form.rs (Textsatz in `LayoutScrollView`, seit V5),
+  apps/jamplayer/src/infowin.rs (Karte „Liedtext“)
+- Symptom: (1) Der Liedtext in der Infobox (Text in einem `LayoutScrollView`) wurde als eine
+  einzige lange Zeile gesetzt, senkrecht in der Mitte eines nur eine Zeile hohen Rechtecks; die
+  Zeilenumbrüche fehlten, obwohl die Leiste (Antwort 212) mehrere Zeilen meldete. (2) In der
+  Dateiinfo, Karte „Liedtext“, sprang die Ansicht nach jedem Mausrad beim nächsten Zeichnen
+  zurück zur Schreibmarke; das Rad wirkte also nicht.
+- Ursache: (1) Der Textsatz kennt nur einzeilige Texte; V5 zählte die Zeilen nur für die
+  Inhaltshöhe. (2) Das Zeichnen hielt die Schreibmarke bei jedem Aufruf sichtbar.
+- Lösung: (1) Texte in einer Ansicht werden je Zeile untereinander gesetzt (Zeilenabstand der
+  Schrift), das Element auf seine Zeilen gestreckt (W4, `Form::text_layouts`). (2) Die Ansicht
+  folgt der Schreibmarke nur, wenn diese sich bewegt hat oder eine Taste gedrückt wurde.
+- Tests: jam-skin-engine tests/scrollview_w4.rs (`position_and_page_size`,
+  `wheel_scrolls_three_lines`); jamplayer formwins `infobox_lyrics_scroll`, infowin
+  `lyrics_scroll_and_bar`; GUI `infobox_lyrics_wheel_scrolls`.

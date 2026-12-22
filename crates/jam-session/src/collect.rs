@@ -9,17 +9,8 @@ use jam_playlist::formats::{self, Format};
 use jam_playlist::playlist::natural_cmp;
 use jam_playlist::{Entry, Location};
 
-/// Dateiendungen, die beim Durchsuchen von Ordnern als Audio gelten (Phase 1/9).
-pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "mp1", "mp2", "mp3", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "aifc", "caf", "m4a",
-    "m4b", "mp4", "mka", "mkv", "webm",
-];
-
-pub fn is_audio(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
+// Liste der Audio-Endungen seit W1 in `jam-core` (auch für die Bibliothek)
+pub use jam_core::track::{is_audio, AUDIO_EXTENSIONS};
 
 #[derive(Debug, Default)]
 pub struct Collected {

@@ -37,6 +37,25 @@ pub const ML_COLUMNS: [(&str, i32, bool); 12] = [
     ("Last playback", 100, true),
 ];
 
+/// Lage von Zeilenbereich und Zelle „*“ einer Bibliotheksliste (für Inhalt und Treffer, W2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ListGeom {
+    table: bool,
+    /// Zeilenbereich
+    rows: Rect,
+    /// Zeilenhöhe und Abstand zweier Zeilen (mit Gitterlinie)
+    rh: i32,
+    pitch: i32,
+    /// Zelle „*“ (Baum)
+    cell: Rect,
+    /// ganze Liste
+    rect: Rect,
+    /// Inhaltsbreite und größter waagerechter Bildlauf (Tabelle)
+    max_hscroll: i32,
+    /// Linke Kante der ersten Spalte nach dem waagerechten Bildlauf (Tabelle, W4)
+    cols_x: i32,
+}
+
 /// Ein Zeichenschritt einer Liste; jeder mit eigenem Beschnitt.
 #[derive(Debug, Clone)]
 enum Op {
@@ -208,19 +227,25 @@ impl Form {
         .collect()
     }
 
-    /// Zeichenschritte der Liste `i` (leer für `Playlist`, `DropWheel_*` und andere).
+    /// Zeichenschritte der Liste `i` (leer für `DropWheel_*` und andere).
     fn list_ops(&self, i: usize) -> Vec<Op> {
+        self.list_ops_geom(i).0
+    }
+
+    /// Zeichenschritte und Lage der Liste `i`.
+    fn list_ops_geom(&self, i: usize) -> (Vec<Op>, Option<ListGeom>) {
         let n = &self.nodes[i];
         let Some(link) = n.link.as_deref() else {
-            return Vec::new();
+            return (Vec::new(), None);
         };
         if link.eq_ignore_ascii_case("Playlist") {
-            return self.playlist_ops(i);
+            return (self.playlist_ops(i), None);
         }
         let table = link.eq_ignore_ascii_case("MLTable");
         if !table && !link.eq_ignore_ascii_case("MLGroupingTree") {
-            return Vec::new();
+            return (Vec::new(), None);
         }
+        let lib = self.pin_source.library();
         let r = n.rect;
         let mut ops = Vec::new();
         // Rahmen (§3.1): ohne `Borders` 1 Pixel `BorderColor`, darin 1 Pixel Hintergrund
@@ -265,6 +290,9 @@ impl Form {
             .unwrap_or([0; 4]);
         let rh = (h + ot + ob).max(1);
         let rows_area;
+        let mut cell_rect = Rect::new(0, 0, 0, 0);
+        let mut max_hs = 0;
+        let mut cols_x = 0;
         if table {
             // Kopfzeile (§3.2)
             let head = self.limg(i, "ColumnHeader");
@@ -308,10 +336,18 @@ impl Form {
                 content.w,
                 (content.h - hh - sbh).max(0),
             );
+            // waagerechter Bildlauf (W2): Spalten und Kopf um `hs` nach links
+            max_hs = (total - content.w).max(0);
+            let hs = lib.map_or(0, |l| l.hscroll.clamp(0, max_hs));
+            cols_x = content.x - hs;
             self.rows(&mut ops, i, rows_area, rh, grid.filter(|_| hgrid));
+            if let Some(l) = lib {
+                let pitch = rh + i32::from(grid.is_some() && hgrid);
+                self.ml_table_rows(&mut ops, i, l, rows_area, rh, pitch, content.x - hs);
+            }
             if vgrid {
                 if let Some(g) = grid {
-                    let mut x = content.x;
+                    let mut x = content.x - hs;
                     for (_, w, _) in ML_COLUMNS {
                         x += w;
                         ops.push(Op::Fill(
@@ -329,7 +365,7 @@ impl Form {
                     let f = im.frame_rect(0)?;
                     Some((t, f.width as i32, f.height as i32))
                 });
-            let mut x = content.x;
+            let mut x = content.x - hs;
             for (title, w, has_filter) in ML_COLUMNS {
                 let col = Rect::new(x, content.y, w, hh);
                 if let Some((t, _)) = &head {
@@ -394,7 +430,13 @@ impl Form {
                 }
                 if let Some(t) = self.ltex(i, "TextureThumbHorz") {
                     let len = (i64::from(track.w) * i64::from(content.w) / i64::from(total)) as i32;
-                    ops.push(Op::Image(t, 0, Rect::new(track.x, y, len, bh), bar));
+                    // Lage nach dem Bildlauf (W2; im Ruhezustand am linken Ende)
+                    let off = if max_hs > 0 {
+                        (i64::from(track.w - len) * i64::from(hs) / i64::from(max_hs)) as i32
+                    } else {
+                        0
+                    };
+                    ops.push(Op::Image(t, 0, Rect::new(track.x + off, y, len, bh), bar));
                 }
             }
         } else {
@@ -432,9 +474,16 @@ impl Form {
                 if let Some((t, _)) = index_img {
                     ops.push(Op::Image(t, 0, index, content));
                 }
-                // Zelle an der Inhaltsecke plus B links/oben, nicht um den Abstand eingerückt
+                // Zelle an der Inhaltsecke plus B links/oben, nicht um den Abstand eingerückt;
+                // ausgewählt Einzelbild 2, sonst 0 (W2, Rückfrage 223)
                 let cell = Rect::new(content.x + ib.left, content.y + ib.top, cw, ch);
-                ops.push(Op::Image(ct.clone(), 2, cell, content));
+                let all = lib.is_none_or(|l| l.tree_selected.is_none());
+                ops.push(Op::Image(
+                    ct.clone(),
+                    if all { 2 } else { 0 },
+                    cell,
+                    content,
+                ));
                 (ih, cell)
             } else {
                 // ohne Texturen (beobachtet bei Tahoma −11: Zelle 39×19, Index 27); für andere
@@ -463,10 +512,13 @@ impl Form {
                 (ih, cell)
             };
             let cclip = cell.intersect(&content);
-            if let Some(l) = text::layout_text_in(&self.fonts, &sel_style, "*", cell, cclip, cclip)
+            let all = lib.is_none_or(|l| l.tree_selected.is_none());
+            let star_style = if all { &sel_style } else { &cell_style };
+            if let Some(l) = text::layout_text_in(&self.fonts, star_style, "*", cell, cclip, cclip)
             {
                 ops.push(Op::Text("*".into(), l, cclip));
             }
+            cell_rect = cell;
             rows_area = Rect::new(
                 content.x,
                 content.y + ih,
@@ -474,8 +526,266 @@ impl Form {
                 (content.h - ih).max(0),
             );
             self.rows(&mut ops, i, rows_area, rh, grid.filter(|_| hgrid));
+            if let Some(l) = lib {
+                let pitch = rh + i32::from(grid.is_some() && hgrid);
+                self.ml_tree_rows(&mut ops, i, l, rows_area, rh, pitch);
+            }
         }
-        ops
+        let pitch = rh + i32::from(grid.is_some() && hgrid);
+        let geom = ListGeom {
+            table,
+            rows: rows_area,
+            rh,
+            pitch,
+            cell: cell_rect,
+            rect: r,
+            max_hscroll: max_hs,
+            cols_x,
+        };
+        (ops, Some(geom))
+    }
+
+    /// Textstil der Zeilen (`Font`) und Abstände `RowContentOffsets`.
+    fn ml_row_style(&self, i: usize) -> (TextStyle, [i32; 4]) {
+        let style = self.lstyle(i, "Font", HAlign::Left, VAlign::Center);
+        let off = self
+            .lprop(i, "RowContentOffsets")
+            .and_then(offsets4)
+            .unwrap_or([0; 4]);
+        (style, off)
+    }
+
+    /// Fläche einer ausgewählten Zeile: Schriftfarbe mit Deckkraft 0x50 [Festlegung W2,
+    /// Rückfrage 223]; Fokus als 1 Pixel Rahmen in der Schriftfarbe mit Deckkraft 0xA0.
+    fn ml_mark_row(ops: &mut Vec<Op>, row: Rect, area: Rect, color: u32, sel: bool, focus: bool) {
+        let rgb = color & 0x00FF_FFFF;
+        if sel {
+            ops.push(Op::Fill(row, 0x5000_0000 | rgb, area));
+        }
+        if focus {
+            let c = 0xA000_0000 | rgb;
+            for e in [
+                Rect::new(row.x, row.y, row.w, 1),
+                Rect::new(row.x, row.bottom() - 1, row.w, 1),
+                Rect::new(row.x, row.y + 1, 1, (row.h - 2).max(0)),
+                Rect::new(row.right() - 1, row.y + 1, 1, (row.h - 2).max(0)),
+            ] {
+                ops.push(Op::Fill(e, c, area));
+            }
+        }
+    }
+
+    /// Zeilen der Tabelle (W2): je Spalte der Zelltext, links um `RowContentOffsets` eingerückt,
+    /// gekürzt wie die Kopfzeile; Spalten ab `x0` (nach waagerechtem Bildlauf).
+    #[allow(clippy::too_many_arguments)]
+    fn ml_table_rows(
+        &self,
+        ops: &mut Vec<Op>,
+        i: usize,
+        lib: &crate::library::LibraryView,
+        area: Rect,
+        rh: i32,
+        pitch: i32,
+        x0: i32,
+    ) {
+        let (style, [ol, _, or, _]) = self.ml_row_style(i);
+        let mut y = area.y;
+        for k in lib.scroll..lib.rows.len() {
+            if y >= area.bottom() {
+                break;
+            }
+            let row = Rect::new(area.x, y, area.w, rh);
+            Self::ml_mark_row(
+                ops,
+                row,
+                area,
+                style.color,
+                lib.is_selected(k),
+                lib.focus == Some(k),
+            );
+            let mut x = x0;
+            for (c, (_, w, _)) in ML_COLUMNS.iter().enumerate() {
+                let cell = lib.rows[k].get(c).map(String::as_str).unwrap_or("");
+                if !cell.is_empty() && x + w > area.x && x < area.right() {
+                    let tr = Rect::new(x + ol, y, (w - ol - or).max(0), rh);
+                    let clip = Rect::new(x, y, *w, rh).intersect(&area);
+                    let shown = ellipsize(cell, tr.w, &|s| text::measure(&self.fonts, &style, s));
+                    if let Some(l) =
+                        text::layout_text_in(&self.fonts, &style, &shown, tr, clip, clip)
+                    {
+                        ops.push(Op::Text(shown, l, clip));
+                    }
+                }
+                x += w;
+            }
+            y += pitch;
+        }
+    }
+
+    /// Knoten des Baums (W2): Beschriftung eingerückt um `RowContentOffsets` links und
+    /// [`crate::library::TREE_INDENT`] je Ebene.
+    fn ml_tree_rows(
+        &self,
+        ops: &mut Vec<Op>,
+        i: usize,
+        lib: &crate::library::LibraryView,
+        area: Rect,
+        rh: i32,
+        pitch: i32,
+    ) {
+        let (style, [ol, _, or, _]) = self.ml_row_style(i);
+        let mut y = area.y;
+        for k in lib.tree_scroll..lib.tree.len() {
+            if y >= area.bottom() {
+                break;
+            }
+            let node = &lib.tree[k];
+            let row = Rect::new(area.x, y, area.w, rh);
+            let sel = lib.tree_selected == Some(k);
+            Self::ml_mark_row(ops, row, area, style.color, sel, false);
+            let ind = ol + crate::library::TREE_INDENT * i32::from(node.depth);
+            let tr = Rect::new(area.x + ind, y, (area.w - ind - or).max(0), rh);
+            let clip = row.intersect(&area);
+            let shown = ellipsize(&node.label, tr.w, &|s| {
+                text::measure(&self.fonts, &style, s)
+            });
+            if let Some(l) = text::layout_text_in(&self.fonts, &style, &shown, tr, clip, clip) {
+                ops.push(Op::Text(shown, l, clip));
+            }
+            y += pitch;
+        }
+    }
+
+    /// Bibliothekslisten dieses Formulars (sichtbar, mit Fläche).
+    fn ml_lists(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.nodes.len()).filter(|&k| {
+            let n = &self.nodes[k];
+            n.visible
+                && !n.rect.is_empty()
+                && n.link.as_deref().is_some_and(|l| {
+                    l.eq_ignore_ascii_case("MLTable") || l.eq_ignore_ascii_case("MLGroupingTree")
+                })
+        })
+    }
+
+    /// Treffer in Baum oder Tabelle der Bibliothek unter (`x`, `y`), auch in eingebetteten
+    /// Formularen (W2).
+    pub fn library_hit(&self, x: i32, y: i32) -> Option<crate::library::LibraryHit> {
+        use crate::library::LibraryHit;
+        let lib = self.pin_source.library();
+        for k in self.ml_lists() {
+            if !self.nodes[k].rect.contains(x, y) {
+                continue;
+            }
+            let Some(g) = self.list_ops_geom(k).1 else {
+                continue;
+            };
+            let row_at = |first: usize, len: usize| -> Option<usize> {
+                if !g.rows.contains(x, y) || g.pitch <= 0 {
+                    return None;
+                }
+                let d = y - g.rows.y;
+                if d % g.pitch >= g.rh {
+                    return None;
+                }
+                let r = first + (d / g.pitch) as usize;
+                (r < len).then_some(r)
+            };
+            return Some(if g.table {
+                match lib.and_then(|l| row_at(l.scroll, l.rows.len())) {
+                    Some(r) => LibraryHit::Row(r),
+                    None => LibraryHit::Table,
+                }
+            } else if g.cell.contains(x, y) {
+                LibraryHit::TreeAll
+            } else {
+                match lib.and_then(|l| row_at(l.tree_scroll, l.tree.len())) {
+                    Some(r) => LibraryHit::TreeNode(r),
+                    None => LibraryHit::Tree,
+                }
+            });
+        }
+        self.docked.iter().find_map(|d| d.form.library_hit(x, y))
+    }
+
+    /// Stern unter (`x`, `y`) in den Spalten „Rating“/„User Rating“ der Tabelle (W4, nach
+    /// Antwort 227): (Zeile, Stern 1…5). Die Sterne stehen ab `RowContentOffsets` links, je
+    /// Stern die Breite von „★“ in der Zeilenschrift; ein leeres Feld (Bewertung 0) nimmt die
+    /// Klicks an denselben Stellen an.
+    pub fn library_rating_at(&self, x: i32, y: i32) -> Option<(usize, u8)> {
+        use crate::library::LibraryHit;
+        let LibraryHit::Row(row) = self.library_hit(x, y)? else {
+            return None;
+        };
+        self.ml_lists()
+            .filter(|&k| self.nodes[k].rect.contains(x, y))
+            .find_map(|k| {
+                let g = self.list_ops_geom(k).1.filter(|g| g.table)?;
+                let (style, [ol, ..]) = self.ml_row_style(k);
+                let star_w = text::measure(&self.fonts, &style, "\u{2605}")
+                    .filter(|&w| w > 0)
+                    .unwrap_or(10);
+                let mut cx = g.cols_x;
+                for (name, w, _) in ML_COLUMNS {
+                    if (cx..cx + w).contains(&x) && (name == "Rating" || name == "User Rating") {
+                        let k = (x - cx - ol).div_euclid(star_w);
+                        return (0..5).contains(&k).then_some((row, k as u8 + 1));
+                    }
+                    cx += w;
+                }
+                None
+            })
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.library_rating_at(x, y))
+            })
+    }
+
+    /// Maße der Bibliothekslisten (W2): ganz sichtbare Zeilen, größter waagerechter Bildlauf.
+    pub fn library_metrics(&self) -> crate::library::LibraryMetrics {
+        let mut m = crate::library::LibraryMetrics::default();
+        let mut found = false;
+        for k in self.ml_lists() {
+            let Some(g) = self.list_ops_geom(k).1 else {
+                continue;
+            };
+            found = true;
+            let n = if g.pitch > 0 {
+                ((g.rows.h + g.pitch - g.rh) / g.pitch).max(1) as usize
+            } else {
+                1
+            };
+            if g.table {
+                m.table_rows = n;
+                m.max_hscroll = g.max_hscroll;
+            } else {
+                m.tree_rows = n;
+            }
+        }
+        if !found {
+            for d in &self.docked {
+                let dm = d.form.library_metrics();
+                if dm != crate::library::LibraryMetrics::default() {
+                    return dm;
+                }
+            }
+        }
+        m
+    }
+
+    /// Rechteck der Tabelle bzw. des Baums der Bibliothek (W2, Tests und Ziehen).
+    pub fn library_rect(&self, table: bool) -> Option<Rect> {
+        let name = if table { "MLTable" } else { "MLGroupingTree" };
+        self.ml_lists()
+            .find(|&k| {
+                self.nodes[k]
+                    .link
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(name))
+            })
+            .map(|k| self.nodes[k].rect)
+            .or_else(|| self.docked.iter().find_map(|d| d.form.library_rect(table)))
     }
 
     /// Leere Zeilen im Wechsel `RowColor1`/`RowColor2`, waagerechte Gitterlinien in `line`

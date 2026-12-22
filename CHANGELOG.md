@@ -1,5 +1,78 @@
 # Änderungen
 
+## 0.5.0 – Testversion (2026-12-22)
+
+Schwerpunkt: Musikbibliothek – Sammlung einlesen, im Skin durchsuchen, bewerten, Cover
+anzeigen und als intelligente Playlists nutzen.
+
+### Neu
+
+- **Bibliothek (W1):** Musikordner in den Einstellungen (Seite „Bibliothek“); Einlesen im
+  Hintergrund mit Fortschritt und Abbrechen, danach nur Neues und Geändertes; Überwachung
+  der Ordner. Wiedergaben (ab der Hälfte bzw. 4 Minuten), zuletzt gespielt, hinzugefügt am,
+  Bewertungen 0–5 (übersteht Umbenennen; auf Wunsch auch in die Dateien). Anzeige im Skin
+  folgt mit W2/W3; MPRIS meldet die Bewertung. Bewertungen aus vorhandenen Tags werden beim
+  ersten Einlesen übernommen.
+- **Musikbibliothek im Skin (W2):** Fenster `MusicLibraryFrame` des Skins (Strg+M, Hauptmenü
+  „Musikbibliothek“, Knöpfe des Skins): Datenquellen „Lokale Dateien“ und „Lesezeichen“,
+  Gruppierung (Interpret, Interpret/Album, Album, Genre, Jahr, Ordner) mit Baum, Tabelle mit
+  Schnellsuche und Infotext; Doppelklick/Eingabe spielt, Ziehen in die Playlist fügt an der
+  Ablagestelle ein, Kontextmenü mit Bewertung; Entfernen nur aus der Bibliothek (mit
+  Nachfrage); Teiler verschiebbar; Lage und Zustand in der Sitzung.
+- **Bewertungen und Cover (W3):** Sterne des Skins (`Rating`) in Infobox, Schnellinfo und
+  Tray-Steuerung mit Vorschau beim Überfahren; Klick setzt die Bewertung, Klick auf den
+  aktuellen Wert löscht sie; Bewertungsbilder der Playlist zeigen und setzen sie;
+  „Bewertung ▸“ im Kontextmenü von Playlist und Bibliothek. Auch Titel außerhalb der
+  Musikordner lassen sich bewerten. Cover (aus dem Tag oder dem Ordnerbild) erscheinen im
+  `CoverArtDisplay` von Hauptfenster, Infobox, Schnellinfo und Tray-Steuerung, eingepasst und
+  gefiltert; Zwischenspeicher im Speicher und unter `~/.cache/jamplayer/covers`, der auch das
+  Cover für MPRIS liefert.
+- **Bildlauf in Textbereichen (W4):** Bildlaufbereiche des Skins (`LayoutScrollView`, z. B.
+  der Liedtext der Infobox) zeigen mehrzeiligen Text Zeile für Zeile und blättern mit dem
+  Mausrad (3 Zeilen), mit Pfeilen, Bahn und Schieber ihrer Leiste und nach einem Klick hinein
+  mit ↑/↓, Bild ↑/↓, Pos1 und Ende. Die Karte „Liedtext“ der Dateiinfo hat eine Leiste und
+  blättert mit dem Rad. In der Musikbibliothek setzt ein Klick auf einen Stern in den Spalten
+  „Rating“/„User Rating“ die Bewertung.
+- **Intelligente Playlists (W5):** gespeicherte Abfragen über die Bibliothek mit Regeln
+  (Interpret, Album, Genre, Jahr, Bewertung, Wiedergaben, zuletzt gespielt, hinzugefügt,
+  Dauer, Format, Ordner), „alle“ oder „eine“ der Regeln, Sortierung und Begrenzung nach
+  Anzahl oder Minuten; Vorlagen „5 Sterne“, „Zuletzt hinzugefügt (30 Tage)“, „Nie gespielt“,
+  „Am häufigsten gespielt (50)“, „Zufällige 100“. Sie erscheinen als Registerkarte mit dem
+  Zusatz „(intelligent)“ und folgen jeder Änderung der Bibliothek, ohne den laufenden Titel
+  herauszunehmen; Entf blendet einen Titel aus. Anlegen über „Neue intelligente Playlist …“
+  (Playlist-Liste, Kartenmenü), ändern über „Bearbeiten …“ im Kartenmenü; Dialog mit
+  Vorschau. Gespeichert in `smart-playlists.json` neben der Bibliothek. Registerkarten der
+  Playlists zeigen jetzt alle Playlists der Sitzung; ein Klick wechselt die Playlist.
+- **Liedtexte im LRC-Format:** Infobox und Dateiinfo zeigen sie ohne Zeitmarken; der
+  gespeicherte Text bleibt unverändert.
+- **Freigabe (W7):** Intelligente Playlists werden zusätzlich einmal täglich und beim Öffnen
+  ihrer Registerkarte neu berechnet, wenn ihr Stand älter als ein Tag ist. Messung der
+  Bibliotheksdatei mit 10 000 bis 100 000 Einträgen (`make bench-library`). Smoke-Test liest
+  zusätzlich einen Musikordner ein, öffnet die Musikbibliothek und legt eine intelligente
+  Playlist an.
+
+### Behoben
+
+- Liedtext der Infobox erschien als eine einzige Zeile; das Mausrad im Liedtext der Dateiinfo
+  sprang sofort zurück (BUG-019).
+
+### Bekannte Grenzen
+
+- Ziehen von Titeln aus der Musikbibliothek in die Playlist nur unter X11.
+- Eine in das Hauptfenster angedockte Musikbibliothek lässt sich nicht bedienen (eigenes
+  Fenster benutzen).
+- Zeitgestempelte Liedtexte (LRC/SYLT): keine Hervorhebung der aktuellen Zeile; die
+  Zeitmarken werden nur ausgeblendet.
+- Playlists (auch intelligente) lassen sich nicht löschen.
+- Sehr große Bibliotheken: 100 000 Titel brauchen beim Start knapp 1 s und gut 300 MB
+  Speicher (Rückfrage 237).
+- Die Fensterschicht nutzt weiterhin eine Vorabversion von winit (0.31.0-beta.5; 0.31.0 ist
+  noch nicht erschienen). Dateien ziehen läuft über die neue Schnittstelle (bitte von Hand
+  prüfen).
+- Wayland: Fenster verstecken heißt minimieren; Einrasten und gemeinsames Verschieben nur
+  unter X11.
+- Unter weston klappen Menüs am Bildschirmrand nicht um (der Compositor setzt es nicht um).
+
 ## 0.4.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Funktionen für den täglichen Gebrauch – Desktop, Dateiinfo, die übrigen

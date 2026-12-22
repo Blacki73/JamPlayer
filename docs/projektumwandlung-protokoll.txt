@@ -4239,3 +4239,219 @@ Rückfragen: 218.
 
 2026-12-22 Spec-Team: Freigabe 0.4.0 durch den Projektinhaber („Freigeben und weiter“);
   testversion-0.4 nach main zusammengeführt, Tag v0.4.0 (nicht gepusht).
+
+2026-12-22 Spec-Team: Meilenstein Testversion 0.5.0 „Bibliothek“ (W1–W7) im PLAN festgelegt,
+  Branch testversion-0.5 ab main (v0.4.0).
+
+2026-12-22 Spec-Team: skin-library.md v0.1 (Ruhezustand, Skin-Daten) für W2. Beobachtung mit
+  Inhalt erst nach Container-Neustart (Zombie-Prozesse, PID-Limit).
+2026-12-22 Implementierungs-Team: W1 „Bibliothek-Kern“ (Branch t05-w1 ab 8e94932)
+Grundlage: PLAN §4 (Testversion 0.5) W1, Auftrag des Koordinators; keine Spec (JamPlayer-Festlegung).
+- jam-library (neu befüllt): model (Titel, Tags, Cover-Verweis, Statistik; Pfade auch ohne
+  UTF-8), db (Library im Speicher, JSON-Datei mit Formatkennung/Schemaversion 1, Migration
+  mit Sicherung, neuere Version wird nicht überschrieben, verwaiste Statistik 90 Tage mit
+  Inhaltskennung), scan (Ordner durchlaufen, Kennung aus Größe + erste/letzte 64 KiB, Tags/
+  Dauer/Format über jam-tags, Ordnerbild bzw. eingebettetes Cover), watch (inotify über
+  rustix, rekursiv, neue Ordner, Entprellung, Überlauf → neu einlesen), stats (PlayTracker:
+  gezählt ab 50 % bzw. 4 min gehörter Zeit), query (Gruppen Interpret/Album-Interpret/Album/
+  Genre/Jahr/Ordner, Suche ohne Groß-/Kleinschreibung, Filter Bewertung/hinzugefügt/gespielt,
+  Sortierung), service (LibraryService: Einlesen im Hintergrund mit Fortschritt, abbrechbar,
+  inkrementell; Überwachung; Speichern verzögert und beim Beenden).
+- jam-tags: rating (POPM/FMPS_RATING schreiben und lesen, nur auf Wunsch).
+- jam-core: AUDIO_EXTENSIONS/is_audio aus jam-session hierher (gemeinsam mit der Bibliothek).
+- jam-session Settings: library_folders, library_write_ratings.
+- jamplayer: libctl.rs (Bibliothek im Hauptprogramm: Ordner aus den Einstellungen, Wiedergaben
+  zählen, Bewertung in TrackData/Infobox und MPRIS xesam:userRating); Einstellungen mit
+  Seite „Bibliothek“ (Ordnerliste, Hinzufügen über die Dateiauswahl, Entfernen, Einlesen/
+  Abbrechen mit Fortschritt, Bewertungen in Dateien); Ort der Bibliothek
+  $XDG_DATA_HOME/jamplayer/library/library.json bzw. neben einer eigenen Sitzungsdatei.
+  desktop.rs cover_of nutzt jam_library::scan::folder_cover.
+- jam-skin-engine TrackData::rating, jam-desktop Track::rating (MPRIS).
+- PLAN §3 (Datenbank, rustix), Stand 0.5.0; CHANGELOG 0.5.0 in Arbeit; Rückfragen 219–221.
+Angepasste Tests: keine (bestehende Tests unverändert; neue Felder mit Vorgabe).
+Tests (neu): jam-library db (add_update_remove_and_orphans, json_round_trip_with_odd_paths,
+  migration_steps, file_save_and_load), query (groups_ignore_case_and_put_unknown_last,
+  search_filter_sort), stats (thresholds, counts_at_half, counts_after_four_minutes,
+  seeking_and_pause_do_not_count), tests/library.rs (index_change_delete_rename,
+  cancel_keeps_progress, watcher_follows_changes, ten_thousand_entries: jede Abfrage < 50 ms);
+  jam-tags rating value_mapping, tests/fileinfo.rs rating_roundtrip (MP3/FLAC); jam-desktop
+  metadata_fields (userRating); jamplayer settingswin library_page, skinwin
+  library_counts_plays_and_shows_rating; jam-session Settings-Rundreise erweitert.
+  make ci grün (695 Tests; CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=2), make dist grün (Version
+  bleibt 0.4.0). Nicht gepusht, kein Tag.
+Rückfragen: 219–221.
+
+2026-12-22 Spec-Team: W1 zusammengeführt (ab232cd), Antworten 219–221; make ci grün (695 Tests).
+
+2026-12-22 Implementierungs-Team: W2 „Musikbibliothek im Skin“ (Branch t05-w2 ab db0b7de)
+Grundlage: docs/spec/skin-library.md v0.1, skin-list-controls.md, Antworten 219/221.
+- jam-library: Bewertung aus Tags (POPM/FMPS_RATING) beim ersten Einlesen, solange die
+  Bibliothek keine hat (Antwort 221); ausgeschlossene Titel (`excluded` in library.json,
+  Schema bleibt 1): Entfernen aus der Bibliothek ohne Löschen, übergangen beim Einlesen bis
+  zum erneuten Aufnehmen des Ordners (Library::exclude/include_under, Service exclude/
+  include_folder).
+- jam-skin-engine: library.rs (LibraryView, TreeNode, LibraryHit, LibraryMetrics);
+  RestState/PinSource mit Bibliotheksdaten (MLTable Count/Duration/Size/ContentInfo/
+  GroupMode, GroupingPresets, DataSources, aktive Registerkarte); Listen zeichnen Zellen
+  (Tabelle mit waagerechtem Bildlauf, Baum mit Einrückung, Auswahl/Fokus), Trefferprüfung
+  und Maße; LayoutSplitView-Teiler verschiebbar (splitter_at/split_size/set_split_size);
+  playlist_drop_index für Ablegen in der Playlist.
+- jam-session: WindowLayout library, library_open, library_split, library_grouping.
+- jamplayer: mlwin.rs (Fenster MusicLibraryFrame: Öffnen per Hauptmenü mit Haken, Strg+M,
+  Skin-Knöpfe/Aktionen acML…; Datenquellen Lokale Dateien/Lesezeichen; Gruppierungen mit
+  Baum und Knoten „*“; Tabelle nach §3.2; Schnellsuche wie Playlist; Doppelklick/Eingabe →
+  aktive Playlist und abspielen; Ziehen von Zeilen/Knoten in die Playlist; Kontextmenü mit
+  Bewertung; Entfernen mit Nachfrage; Ordner aufnehmen; Teiler; Lage/Zustand in der
+  Sitzung); offenes Fenster folgt dem Einlesen (Tick); Testskin mit kleinem
+  MusicLibraryFrame; Sprachdateien.
+- PLAN §5 Risiko R10 (Ladezeit großer Bibliotheken, messen in W7), Stand 0.5.0; CHANGELOG.
+Angepasste Tests: jamplayer keys (ACTIONS jetzt 14 mit „library“ Strg+M), jam-session
+  tests/state.rs (neue Felder im Literal).
+Tests (neu): jam-library db rating_from_tags_only_without_own,
+  excluded_stay_out_until_folder_added, tests/library.rs rating_from_tag_on_first_scan;
+  jamplayer mlwin empty_library_rest, grouping_and_tree_filter, quick_search_filters,
+  double_click_and_drag_to_playlist, remove_asks_and_keeps_files,
+  splitter_moves_and_is_saved, rows_show_cells, texts; GUI (Xvfb) music_library_window.
+Rückfragen: 222–224.
+
+2026-12-22 Spec-Team: W2 zusammengeführt (6805d8c), Antworten 222–224; make ci grün (707 Tests);
+  MusicLibraryFrame Pandemic Ruhebild 0,087 %.
+
+2026-12-22 Spec-Team: skin-layout v0.23 §7.20 Rating (Skin-Daten, Zuordnung als Vorschlag) für W3.
+
+2026-12-22 Implementierungs-Team: W3 „Bewertungen und Cover überall“ (Branch t05-w3 ab b294855)
+Grundlage: docs/spec/skin-layout.md v0.23 §7.20 (Rating) und §7.17 (CoverArtDisplay),
+  skin-list-controls.md §3.6, Antworten 221/222–224.
+- jam-skin-engine: Rating mit Wert und Bedienung (rating_state/rating_frame: 0 nicht verfügbar,
+  1 gesetzt, 2 nicht gesetzt, 3 Vorschau; Vorschau beim Überfahren, Klick setzt bzw. 0 beim
+  aktuellen Wert; ActionHandler::set_rating); Bewertungsbilder der Playlist zeigen den Wert
+  und setzen ihn per Klick (playlist_mark_at, ActionHandler::rate_entries); Mark/MarkAvailable
+  für prvPlayingFileInfo und prvQFI aus TrackData::rating; CoverArtDisplay mit Cover
+  (PinSource::cover, RestState::set_cover, PlaybackState::cover/qfi_cover, ContentOffsets,
+  Einzelbild 2 darüber; auch ohne Skin).
+- jam-render: scale.rs (fit_rect, resample mit Filterung, ScaledImage mit Größen-Speicher).
+- jam-library: nicht indexierte Einträge (Track::unindexed, add_unindexed; nicht in Abfragen,
+  bleiben beim Einlesen; werden indexiert, wenn im Musikordner gefunden); set_rating nimmt
+  Dateien außerhalb auf.
+- jamplayer: covers.rs (CoverStore: Speicher LRU 48 MiB/512, Platte $XDG_CACHE_HOME/jamplayer/
+  covers bzw. neben der Sitzung, 600 px, PNG; decode_image hierher); Bewertungen aller
+  Playlist-Einträge aus der Bibliothek; Command::Rate/RateEntries, rate_paths, Untermenü
+  „Bewertung ▸“ in Playlist (rate:N) und Bibliothek (gemeinsam rating_items); MPRIS artUrl aus
+  dem Plattenspeicher; Dateiinfo mit gefiltertem Einpassen; Testskin mit Rating/Cover in
+  Infobox, Schnellinfo, Tray-Steuerung und Hauptfenster, PLmarks mit 2 Einzelbildern.
+- PLAN Stand 0.5.0, CHANGELOG.
+Angepasste Tests: jam-library tests/library.rs index_change_delete_rename (Bewertung einer
+  fehlenden Datei ist jetzt ein Fehler statt Ok(false)); jamplayer formwins
+  infobox_centered_with_title_and_buttons (Infobox 160×100) und
+  tray_control_pins_focus_and_levels (Tray-Steuerung 44 hoch); skinwin playlist_context_menu
+  und GUI expected_context_menu sowie menus_open_choose_and_shortcuts (Eintrag „Bewertung“,
+  „Ausgewählte entfernen“ 20 px tiefer).
+Tests (neu): jam-render scale (fit_keeps_aspect_and_centers, solid_color_stays_solid,
+  downscale_averages, upscale_is_smooth_and_premultiplied_stays_valid,
+  scaled_image_caches_sizes); jam-skin-engine rating_frames; jam-library
+  unindexed_entries_keep_rating_but_stay_hidden, rating_outside_folders_is_kept_unindexed;
+  jamplayer covers (folder_cover_memory_and_disk, memory_is_limited_lru, disk_is_pruned),
+  formwins rating_and_cover_in_forms; GUI (Xvfb) rating_click_and_embedded_cover.
+Rückfragen: 225–227.
+
+2026-12-22 Spec-Team: W3 zusammengeführt (e4f76a6), Antworten 225–227; make ci grün (720 Tests).
+
+2026-12-22 Implementierungs-Team: W4 „Bildlauf in Textbereichen“ (Branch t05-w4 ab d435eb6)
+Quellen: skin-list-controls.md §3.7, skin-layout.md §7.13, Antworten 212, 227; fehlende Regeln
+  als Vorschlag (Rückfragen 228–231).
+- jam-skin-engine: form/scroll.rs (neu): LayoutScrollView mit senkrechtem Bildlauf (Versatz je
+  Ansicht, neuer Text → oben; Texte auf ihre Zeilen gestreckt; Inhalt um den Versatz
+  verschoben und auf die Ansicht beschnitten); ScrollBarVert/ScrollBarHorz hierher; Leisten
+  allgemein für Playlist und Ansicht (ScrollTarget, ScrollGeometry, thumb_of): Pfeile eine
+  Zeile, Bahn seitenweise (Ansicht), Ziehen mit Griffpunkt; Mausrad 3 Zeilen über Ansicht und
+  Leiste; Tastaturfokus nach Klick (↑/↓, Bild ↑/↓, Pos1/Ende; has_scroll_focus,
+  clear_scroll_focus); mehrzeiliger Text in einer Ansicht je Zeile gesetzt (text_layouts,
+  BUG-019); Form::library_rating_at für die Bewertungsspalten der Tabelle.
+- jamplayer: Infobox nimmt Tasten, solange ihr Liedtext den Fokus hat (forms_wants_keys,
+  forms_key; Fokusverlust gibt ihn ab); Dateiinfo „Liedtext“ mit Leiste, Rad, Bahn, Ziehen,
+  Bild ↑/↓, Schreibmarke folgt nur bei Bewegung (BUG-019); Bibliothekstabelle: Klick auf einen
+  Stern in Rating/User Rating bewertet die Zeile (Antwort 227).
+- Zeitgestempelte Liedtexte (LRC/SYLT) nicht umgesetzt (Rückfrage 230).
+- PLAN Stand 0.5.0, CHANGELOG, BUGS (BUG-019).
+Angepasste Tests: keine (Playlist-Leiste unverändert; scrollbar_input, scrollview_v5 grün).
+Tests (neu): jam-skin-engine tests/scrollview_w4.rs (position_and_page_size,
+  wheel_scrolls_three_lines, arrows_and_track, drag_thumb, keys_with_focus,
+  new_text_starts_at_top); jamplayer formwins infobox_lyrics_scroll, infowin
+  lyrics_scroll_and_bar, mlwin rating_click_in_table; GUI (Xvfb) infobox_lyrics_wheel_scrolls.
+Rückfragen: 228–231.
+
+2026-12-22 Spec-Team: W4 zusammengeführt (aba282a), Antworten 228–231; make ci grün (730 Tests).
+
+2026-12-22 Implementierungs-Team: W5 „Intelligente Playlists“ (Branch t05-w5 ab 7c65041)
+Quellen: Auftrag W5 (JamPlayer-Festlegung ohne Spec), Antwort 230; Abfrage-API aus W1.
+- jam-tags: lrc.rs (neu): LRC-Zeitmarken, Kennungszeilen und Wortmarken für die Anzeige
+  ausblenden (display_text); Infobox und Dateiinfo zeigen den bereinigten Text, unverändert
+  gespeichert bleibt der Text samt Marken (Rückfrage 236).
+- jam-library: smart.rs (neu): Regeln (Feld, Vergleich, Wert), alle/eine, Sortierung
+  (auch zufällig mit festem Startwert), Begrenzung nach Anzahl oder Minuten, ausgeblendete
+  Titel, Vorgaben (5 Sterne, Zuletzt hinzugefügt (30 Tage), Nie gespielt, Am häufigsten
+  gespielt (50), Zufällige 100), SmartStore in smart-playlists.json neben library.json
+  (Rückfragen 232, 234).
+- jam-playlist: Playlist::smart (Kennung der Definition), Playlist::sync_files (Abgleich
+  einer gesperrten Playlist, Kennungen bleiben, laufender Eintrag bleibt); jam-session:
+  PlaylistState::smart gespeichert.
+- jam-skin-engine: Registerkarten der Playlists aus der Sitzung (PlaybackState::playlist_tabs,
+  RestState::set_playlist_tabs); Klick auf eine Karte (ActionHandler::select_tab),
+  Rechtsklick wählt und öffnet MenuRequest::TabContext; Form::tab_at.
+- jamplayer: smartctl.rs, smartwin.rs (neu): Abgleich bei jeder Änderung der Bibliothek
+  (Rückfrage 235), Entf blendet aus, Verschieben abgelehnt (Rückfrage 233); Dialog im Stil der
+  Einstellungen mit Vorschau; „Neue intelligente Playlist …“ im Playlist-Listenmenü und im
+  Kartenmenü, „Bearbeiten …“ und „Ausgeblendete wieder zeigen“ im Kartenmenü; Karten mit
+  Zusatz „(intelligent)“. Testskin: TabControl PLTabs.
+- PLAN Stand 0.5.0, CHANGELOG.
+Angepasste Tests: skinwin playlist_context_menu (Playlist-Liste hat jetzt auch „Neue
+  intelligente Playlist …“).
+Tests (neu): jam-tags lrc (3); jam-library smart (rules_text_number_time,
+  all_or_any_sort_and_limits, presets, store_save_load, parse_helpers); jam-playlist
+  sync_files_keeps_ids_and_current; jam-session state (smart-Kennung); jamplayer smartwin
+  (preset_rules_and_limit, tab_cycles_fields_and_buttons_hit), smartctl
+  (five_stars_follows_ratings, hide_keep_playing_and_edit, tab_click_selects_playlist),
+  formwins infobox_hides_lrc_times, infowin lyrics_hide_lrc_times; GUI (Xvfb)
+  smart_playlist_five_stars.
+Rückfragen: 232–236.
+
+2026-12-22 Spec-Team: W5 zusammengeführt (7d513bd), Antworten 232–236; make ci grün (747 Tests).
+  W6 entfällt (winit 0.31.0 nicht veröffentlicht).
+
+2026-12-22 Implementierungs-Team: W7 „Freigabe 0.5.0 vorbereiten“ (Branch t05-w7 ab 12e3341)
+- Version 0.5.0: Workspace, Hilfe (de/en), AppStream-Release 0.5.0 (2026-12-22).
+- Antwort 235: intelligente Playlists zusätzlich neu berechnet, wenn ihr Stand älter als ein
+  Tag ist – im Takt (täglich) und beim Öffnen ihrer Registerkarte (smartctl.rs
+  RECOMPUTE_AFTER, Stand je Definition). Ohne offene Sitzung lässt sich eine intelligente
+  Playlist jetzt auch anlegen (die Sitzung öffnet sich beim Speichern, ensure_live).
+- „Zufällige 100“: Sortierschlüssel einmal je Titel berechnet (sort_by_cached_key; vorher
+  445 ms bei 100 000 Titeln, jetzt 27 ms).
+- Messung R10 (Antwort 219): jam-library Beispiel library-bench, `make bench-library`
+  (Release-Build, 10 000/50 000/100 000 synthetische Einträge, Laden je in frischem Prozess;
+  Ryzen 5 3600):
+    n        Datei    Aufbau  Speichern  Laden   Speicher (Spitze)  Abfragen
+    10 000   3,7 MB   24 ms   18 ms      79 ms   33 MB (41 MB)      ≤ 2,3 ms
+    50 000   18,9 MB  130 ms  72–78 ms   426 ms  162 MB (205 MB)    ≤ 12,8 ms
+    100 000  37,7 MB  260 ms  137–168 ms 856 ms  324 MB (410 MB)    ≤ 26,5 ms
+  Ladezeit unter 2 s, Speicher über 300 MB → Rückfrage 237 (Vorschlag, kein Umbau).
+  Ergebnis in PLAN §5 R10.
+- CHANGELOG 0.5.0 (Neu W1–W5 und W7, Behoben BUG-019, Bekannte Grenzen), README
+  „Checkliste 0.5.0“ und Installation 0.5.0, PLAN-Stand (W6 entfällt).
+- Smoke-Test: smoke_library_smart_playlist (Musikordner einlesen, Strg+M, intelligente
+  Playlist „Nie gespielt“ über die Registerkarte, Beenden; library.json,
+  smart-playlists.json, Sitzung geprüft); tools/smoke-test.sh.
+Angepasste Tests: keine.
+Tests (neu): jamplayer smartctl recompute_after_a_day; GUI (Xvfb, Smoke)
+  smoke_library_smart_playlist.
+Rückfragen: 237.
+
+2026-12-22 Spec-Team: W7 zusammengeführt (f6b9e89), Antwort 237 (Speicher großer Bibliotheken:
+  Stufe 1 im nächsten Meilenstein); make ci grün (749 Tests); wartet auf Freigabe 0.5.0.
+
+2026-12-22 Spec-Team: Platz geschaffen auf Wunsch des Projektinhabers (Projektordner ~200 GB):
+  target/ in /workspace und beiden Agenten-Worktrees (zusammen ~163 GB, v. a. target/debug mit
+  inkrementellen Zwischenständen) und alte Pakete 0.3.0/0.4.0 gelöscht. Gegen erneutes Wachsen:
+  [profile.dev] incremental = false, debug = "line-tables-only" (target nach make ci: 4,9 GB).
+
+2026-12-22 Spec-Team: Freigabe 0.5.0 durch den Projektinhaber („Freigeben und weiter“);
+  testversion-0.5 nach main zusammengeführt, Tag v0.5.0 (nicht gepusht).

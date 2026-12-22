@@ -18,6 +18,7 @@ mod draw;
 #[cfg(feature = "window")]
 pub mod icon;
 mod png_io;
+pub mod scale;
 mod tint;
 #[cfg(feature = "window")]
 pub mod window;
@@ -27,6 +28,7 @@ mod wl_parent;
 pub use compare::{compare, CompareResult};
 pub use draw::{FillMode, ImageView, TileAreas};
 pub use png_io::{decode_png, encode_png, PngError, RgbaImage};
+pub use scale::{fit_rect, resample, ScaledImage};
 pub use tint::{hsl_to_rgb, rgb_to_hsl, tint_pixels, TintMode};
 
 /// Name dieses Crates, für Diagnosezwecke.

@@ -10,12 +10,14 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod covers;
 mod desktop;
 mod i18n;
 mod infowin;
 mod keys;
 mod settingswin;
 mod skinwin;
+mod smartwin;
 mod start;
 #[cfg(test)]
 mod testskin;
@@ -667,6 +669,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             .session_file
             .as_deref()
             .map(jam_session::settings::path_for),
+        library_file: library_file(args.session_file.as_deref()),
+        cover_dir: cover_dir(args.session_file.as_deref()),
     };
     let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
     if let Some(p) = &windows.settings_path {
@@ -702,6 +706,33 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Ort der Bibliothek (W1, Rückfrage 219): zur Standard-Sitzung
+/// `$XDG_DATA_HOME/jamplayer/library/library.json`, zu einer eigenen Sitzungsdatei
+/// (`--session`) daneben im Ordner `library`; ohne Sitzungsdatei keine Bibliothek.
+fn library_file(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
+    let s = session_file?;
+    if Some(s) == jam_session::state::default_path().as_deref() {
+        jam_library::service::default_file()
+    } else {
+        Some(
+            s.parent()?
+                .join("library")
+                .join(jam_library::service::LIBRARY_FILE),
+        )
+    }
+}
+
+/// Plattenspeicher der Cover (W3): zur Standard-Sitzung `$XDG_CACHE_HOME/jamplayer/covers`,
+/// zu einer eigenen Sitzungsdatei daneben im Ordner `covers`; ohne Sitzungsdatei keiner.
+fn cover_dir(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
+    let s = session_file?;
+    if Some(s) == jam_session::state::default_path().as_deref() {
+        covers::default_dir()
+    } else {
+        Some(s.parent()?.join("covers"))
+    }
 }
 
 fn seed() -> u64 {

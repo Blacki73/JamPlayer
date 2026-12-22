@@ -76,6 +76,9 @@ pub struct Track {
     pub length_us: Option<i64>,
     /// `file://…`-URL eines Coverbilds.
     pub art_url: Option<String>,
+    /// Bewertung 0…1 aus der Bibliothek (W1, `xesam:userRating`); `None` = nicht in der
+    /// Bibliothek.
+    pub rating: Option<f64>,
 }
 
 impl Track {
@@ -250,6 +253,9 @@ pub fn metadata(track: Option<&Track>) -> HashMap<String, OwnedValue> {
     }
     if let Some(s) = &t.art_url {
         put("mpris:artUrl", Value::from(s.clone()));
+    }
+    if let Some(r) = t.rating {
+        put("xesam:userRating", Value::from(r.clamp(0.0, 1.0)));
     }
     m
 }
@@ -630,6 +636,7 @@ mod tests {
             url: Some("file:///x.wav".into()),
             length_us: Some(2_000_000),
             art_url: None,
+            rating: Some(0.8),
         };
         let m = metadata(Some(&t));
         let get = |k: &str| m.get(k).map(|v| format!("{v:?}"));
@@ -638,6 +645,7 @@ mod tests {
         assert!(get("xesam:artist").unwrap().contains("Künstler"));
         assert!(get("mpris:length").unwrap().contains("2000000"));
         assert!(!m.contains_key("xesam:album"));
+        assert!(get("xesam:userRating").unwrap().contains("0.8"));
         let m = metadata(None);
         assert_eq!(m.len(), 1);
     }

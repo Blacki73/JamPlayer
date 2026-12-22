@@ -87,7 +87,7 @@ apps/jam-skin-editor ── jam-skin-format, jam-skin-engine, jam-render
 | Text | `ttf-parser` 0.25 (MIT OR Apache-2.0, ohne Standard-Features außer `std`) + `ab_glyph_rasterizer` 0.1 (Apache-2.0) | im Einsatz in `jam-skin-engine` (Phase 5 Schritt 3, `skin-text.md`): Tabellen (`name`, `OS/2`, `head`, `gasp`) und Konturen lesen, Abdeckung rastern; reines Rust, keine weiteren Abhängigkeiten. Eingebettete Bitmaps (`EBLC`/`EBDT`, `skin-text.md` §6 v0.5) mit eigenem kleinem Leser (`sbit.rs`), weil `ttf-parser` keinen Strike-Vorschub liefert und nur den nächstliegenden Strike wählt. Gehintete Vorschübe für das Textmaß (`skin-text.md` §5.1 v0.8): `skrifa` 0.44 (MIT OR Apache-2.0, ohne Standard-Features außer `std`; zieht `read-fonts`, `font-types`, `bytemuck`(+`_derive`), `once_cell` nach, alle MIT/Apache/Zlib) als reiner Rust-Hinter (`hint.rs`, Engine-Wahl wie FreeType: TrueType-Interpreter, bei Schriften ohne Instruktionen Autohinter); eigener Interpreter wäre unverhältnismäßig, `ttf-parser` hintet nicht. Schriftsuche ohne fontconfig (Schriftverzeichnisse selbst durchsucht). Mehrzeiliger Satz/Bidi später ggf. `cosmic-text`/`swash` |
 | Bilder | `png` 0.17 (MIT OR Apache-2.0), später ggf. `image` | `png` im Einsatz in `jam-render` (PNG-Ausgabe, Bildvergleich, Phase 5 Schritt 1) |
 | Kompression im Skin-Container | je nach Spec (`flate2`/`miniz_oxide`, `lzma-rs`, `zstd`-Rust …) | |
-| Datenbank (Bibliothek) | `redb` | statt SQLite, reines Rust |
+| Datenbank (Bibliothek) | eigene JSON-Datei über `serde_json` (schon im Baum); Überwachung mit `rustix` 1 (Features `std`, `fs`; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, schon über winit/wayland im Baum) | **Seit 0.5-W1 (Rückfrage 219):** `jam-library` hält alle Titel im Speicher (vorberechnete Schlüssel für Suche, Gruppen, Sortierung; 10 000 Titel je Abfrage wenige ms) und speichert eine Datei mit Formatkennung und Schemaversion (Migration Schritt für Schritt, Sicherung der alten Datei). Statt `redb` (Schlüssel-Wert ohne Teilwortsuche, Binärformat) bzw. SQLite (C-Code). inotify über die sichere Schnittstelle `rustix::fs::inotify` (kein eigenes `unsafe`, kein `notify`-Crate); Entprellung selbst. Bewertungen in Tags (`POPM`/`FMPS_RATING`) über `lofty` in `jam-tags` |
 | HTTP/Streams | `ureq` oder `reqwest` + `rustls` | |
 | D-Bus (MPRIS, globale Hotkeys) | `zbus` 5 (MIT), ohne Standard-Features: `async-io`, `blocking-api` | im Einsatz seit 0.3-U1 in `jam-desktop`: MPRIS 2 (`org.mpris.MediaPlayer2.jamplayer`), Übergabe an die laufende Instanz (`io.github.blacki73.JamPlayer.Open`). Reines Rust, eigener Bus-Thread (async-io, kein tokio); zieht u. a. `zvariant`, `async-io`, `async-executor`, `event-listener`, `serde` nach (MIT bzw. MIT OR Apache-2.0). Medientasten kommen über MPRIS vom Desktop, keine eigene Tastenbehandlung. Seit 0.3-U3 auch Dateiauswahl über das XDG Desktop Portal (`org.freedesktop.portal.FileChooser`); ohne Portal werden, falls vorhanden, die Programme `zenity` bzw. `kdialog` aufgerufen (keine Abhängigkeit; Paket: Recommends `xdg-desktop-portal`, `xdg-utils` für „Dateiordner öffnen“, Suggests `zenity \| kdialog`). Seit 0.4-V1: Symbol im Infobereich (StatusNotifierItem + dbusmenu) und globale Kürzel über das Portal `org.freedesktop.portal.GlobalShortcuts`; dafür `zvariant` (MIT, schon über zbus da) und `serde` (MIT OR Apache-2.0, schon da) als direkte Abhängigkeiten von `jam-desktop` (Typ des dbusmenu-Layouts). Kein X11-Tastatur-Grab |
 | Programmsymbol rastern | `resvg` 0.45 (Apache-2.0 OR MIT), ohne Standard-Features (kein Text, keine Systemschriften, keine Rasterbilder) | nur im Werkzeug `apps/jam-icons` (`make icons`): SVG → PNG 32/64/128/256 unter `packaging/common/icons/hicolor` (eingecheckt, Test prüft Aktualität). Das Programm bettet 32/64/128 ein und setzt `_NET_WM_ICON` über `x11rb`; zur Laufzeit keine neue Abhängigkeit |
@@ -218,9 +218,51 @@ Reihenfolge: V1 sofort (keine Spec nötig), parallel Spec-Arbeit für V2 und V3;
 V4 → V5 → V6 → V7. Branch des Meilensteins: `testversion-0.4` (ab `main`), Schritte als
 `t04-vN`.
 
+**Stand (2026-12-22):** V1–V7 erledigt; mit Freigabe des Projektinhabers nach `main`
+zusammengeführt, Tag `v0.4.0` gesetzt (nicht gepusht).
+
+### Meilenstein Testversion v0.5.0 „Bibliothek“ (festgelegt 2026-12-22)
+
+**Ziel:** Musik nicht nur über Ordner und Playlists, sondern über eine Bibliothek finden
+(Phase 7 in Grundzügen), dazu die offenen Reste der 0.4.0: Cover und Bewertungen überall,
+Bildlauf in Textbereichen.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **W1** | **Bibliothek-Kern (ohne AIMP-Spec):** `jam-library`: Musikordner indexieren (Tags, Dauer, Cover-Verweis), Datenbank (Wahl begründen, reines Rust bevorzugt), Überwachung auf Änderungen (inotify), Statistik (Wiedergaben, zuletzt gespielt), Bewertungen 0–5 | – | Tests mit eigenen Dateien; 10 000 Einträge in vertretbarer Zeit |
+| **W2** | **Musikbibliothek im Skin:** `MusicLibraryFrame` mit Baum (Interpret/Album/Genre/Jahr/Ordner) und Liste, Suche, Doppelklick/Ziehen in die Playlist | `skin-library.md` (neu): Aufbau, Pins, Bedienung (Beobachtung, Skin-Daten) | Bildvergleich gegen AIMP |
+| **W3** | **Bewertungen und Cover überall:** `Rating` in Playlist, Infobox, Schnellinfo, Tray-Steuerung (Klick setzt); `CoverArtDisplay` aus Tags/Ordner mit Cache | `skin-layout.md`: Rating-Darstellung (Beobachtung) | Bildvergleich, Tests |
+| **W4** | **Bildlauf in Textbereichen:** `LayoutScrollView` mit Lage/Seitengröße, Mausrad, Ziehen; Liedtext-Bildlauf | – (Regeln aus §3.7/§7.13 übertragen) | Tests |
+| **W5** | **Intelligente Playlists:** gespeicherte Bibliothekssuchen (z. B. „5 Sterne“, „zuletzt hinzugefügt“, „nie gespielt“) als dynamische Playlists | – (JamPlayer-Festlegung) | Tests |
+| **W6** | **winit 0.31.0** (sobald veröffentlicht) statt Beta; sonst Prüfung und Rückfrage *(2026-12-22: noch nicht veröffentlicht, entfällt für 0.5.0)* | – | Wayland-/Xvfb-Tests grün |
+| **W7** | **Freigabe 0.5.0:** Smoke-Test, README „Testen“, `make dist`, Version 0.5.0 | – | Projektinhaber testet; Tag `v0.5.0` nur nach seiner Freigabe |
+
+Reihenfolge: W1 sofort, parallel Spec-Arbeit für W2 und W3; danach W2 → W3 → W4 → W5 → W6 → W7.
+Branch: `testversion-0.5` (ab `main`), Schritte als `t05-wN`.
+
 **Stand (2026-12-22):** V1–V6 erledigt und in `testversion-0.4` zusammengeführt; V7 (Version
 0.4.0, CHANGELOG, Checkliste, Smoke-Test, Pakete) auf `t04-v7` fertig. Wartet auf die
 Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
+
+**Stand 0.5.0 (2026-12-22):** W1 (Bibliothek-Kern `jam-library`: Einlesen, Datenbank,
+Überwachung, Statistik, Bewertungen, Abfrage-API, Seite „Bibliothek“ in den Einstellungen) auf
+`t05-w1` fertig, Rückfragen 219–221. W2 (Musikbibliothek im Skin: Fenster
+`MusicLibraryFrame`, Baum, Tabelle, Suche, Doppelklick/Ziehen in die Playlist, Entfernen mit
+Nachfrage, Teiler) auf `t05-w2` fertig, Rückfragen 222–224; Bildvergleich des Ruhezustands
+0,087 %. W3 (Bewertungen und Cover: `Rating` mit Wert und Bedienung, Bewertungsbilder der
+Playlist, „Bewertung ▸“, nicht indexierte Einträge; `CoverArtDisplay` mit Cover, gefiltertes
+Einpassen, Zwischenspeicher im Speicher und auf der Platte, MPRIS `artUrl`) auf `t05-w3`
+fertig, Rückfragen 225–227. W4 (Bildlauf: `LayoutScrollView` mit Lage/Seitengröße, Rad,
+Pfeilen, Bahn, Ziehen und Tasten; Liedtext der Infobox zeilenweise und scrollbar, Dateiinfo
+„Liedtext“ mit Leiste; Bewerten per Klick in der Bibliothekstabelle) auf `t05-w4` fertig,
+Rückfragen 228–231 (LRC/SYLT offen). W5 (intelligente Playlists: Regeln, Vorgaben,
+Registerkarten mit Zusatz, Abgleich bei Bibliotheksänderung, Dialog mit Vorschau, Datei
+`smart-playlists.json`; LRC-Zeitmarken in der Anzeige ausgeblendet) auf `t05-w5` fertig,
+Rückfragen 232–236. W6 entfällt (winit 0.31.0 noch nicht erschienen, weiter beta.5). W7
+(Freigabe 0.5.0: Version 0.5.0, tägliche Neuberechnung intelligenter Playlists, Messung R10,
+CHANGELOG, README-Checkliste 0.5.0, Smoke-Test mit Bibliothek und intelligenter Playlist,
+Pakete) auf `t05-w7` fertig, Rückfrage 237; wartet auf die Freigabe durch den
+Projektinhaber (danach Merge nach `main` und Tag `v0.5.0`).
 
 ## 5. Risiken
 
@@ -234,6 +276,7 @@ Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.4.0`).
 | R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
 | R8 | Paketabhängigkeiten auf C-Bibliotheken unterscheiden sich je nach Distribution (z. B. `libasound2` auf Debian 12 und Ubuntu 22.04, `libasound2t64` auf Ubuntu 24.04) | Sobald die erste C-Bibliothek dazukommt: alternative Abhängigkeiten (`libasound2 \| libasound2t64`) in `build-deb.sh` eintragen und das AppImage auf Debian 12, Ubuntu 22.04/24.04 und Mint testen |
 | R9 | Fensterschicht hängt an einer Vorabversion (`winit` =0.31.0-beta.5, V6/Rückfrage 217): API kann sich bis 0.31.0 ändern, Fehler der Beta | Version genau gepinnt; nach Erscheinen von winit 0.31.0 umstellen (eigener Schritt, GUI- und Wayland-Tests als Abnahme); Drag & Drop und Menüs bei jeder Freigabe von Hand prüfen |
+| R10 | Ladezeit großer Bibliotheken: jam-library liest die ganze Datenbank (JSON) beim Start ein und hält sie im Speicher (W1, Rückfrage 219); bei sehr großen Sammlungen (100 000 Titel und mehr) kann der Start spürbar dauern | In W7 mit erzeugten Bibliotheken (10 000, 100 000 Titel) messen (Laden, Speichern, Abfragen, Speicherbedarf); bei Bedarf Laden im Hintergrund bzw. ein kompakteres oder inkrementelles Format. **Gemessen (W7, 2026-12-22, `make bench-library`, Release-Build, Ryzen 5 3600, je frischer Prozess):** 10 000 Titel: Datei 3,7 MB, Laden 79 ms, Speicher 33 MB (Spitze 41 MB), Speichern 18 ms; 50 000: 18,9 MB, 426 ms, 162 MB (205 MB), 78 ms; 100 000: 37,7 MB, **856 ms**, **324 MB** (Spitze 410 MB), Speichern 137–205 ms. Abfragen bei 100 000: Gruppen 17–22 ms, Suche 15–17 ms, alles sortiert 14 ms, intelligente Playlists 2–27 ms. Ladezeit unter 2 s, Speicher über 300 MB → Vorschlag Rückfrage 237 (kein Umbau in W7) |
 | R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
 
 ## 6. Entscheidungen

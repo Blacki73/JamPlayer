@@ -71,8 +71,11 @@ enum Press {
         deferred: bool,
         y0: i32,
     },
-    /// Schieber einer Bildlaufleiste der Playlist wird gezogen (U2)
-    ScrollBar(HitTarget),
+    /// Schieber einer Bildlaufleiste wird gezogen (Playlist U2, Ansicht W4); Griffpunkt im
+    /// Schieber
+    ScrollBar(HitTarget, i32),
+    /// Druck auf einen Stern eines `Rating` (W3): beim Loslassen darüber setzen
+    Rating(HitTarget),
     /// Druck auf ein Element ohne Reaktion (nicht verfügbar, andere Klasse)
     Ignored,
 }
@@ -89,6 +92,10 @@ pub(super) struct InputState {
     capture: Option<(HitTarget, MouseButton)>,
     /// Umschalt/Strg (für Klicks in Listen, U2).
     modifiers: Modifiers,
+    /// `Rating` mit Vorschau unter der Maus (W3).
+    rating_hover: Option<HitTarget>,
+    /// `LayoutScrollView` mit Tastaturfokus (W4: nach Klick hinein oder auf seine Leiste).
+    scroll_focus: Option<HitTarget>,
 }
 
 fn is_slider_class(n: &Node) -> bool {
@@ -305,19 +312,52 @@ impl Form {
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
             Press::Button(_) | Press::Ignored | Press::Playlist { .. } => {}
-            Press::ScrollBar(t) => {
+            Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
-                    r.redraw = f.scrollbar_drag(t.node, y);
+                    r.redraw = f.scrollbar_drag(t.node, y, grab);
                 }
             }
             Press::Slider(t, _) => {
                 r = self.drag_slider(&t, x, y, false);
             }
             Press::None => {
-                r.redraw = self.update_hover(self.hit_test(x, y));
+                let hit = self.hit_test(x, y);
+                r.redraw = self.update_rating_hover(hit.as_ref(), x, y);
+                r.redraw |= self.update_hover(hit);
+            }
+            Press::Rating(t) => {
+                let hit = self.hit_test(x, y).filter(|h| *h == t);
+                r.redraw = self.update_rating_hover(hit.as_ref(), x, y);
             }
         }
         r
+    }
+
+    /// Vorschau eines `Rating` (`skin-layout.md` v0.23 §7.20): Maus über Stern k → k Sterne;
+    /// verlässt die Maus das Element, gilt wieder der Wert. Nur bei verfügbarer Bewertung.
+    fn update_rating_hover(&mut self, hit: Option<&HitTarget>, x: i32, y: i32) -> bool {
+        let new = hit.and_then(|t| {
+            let f = self.target_form(&t.forms)?;
+            if !f.is_rating(t.node) || !f.rating_state(t.node).0 {
+                return None;
+            }
+            Some((t.clone(), f.rating_star_at(t.node, x, y)?))
+        });
+        let mut changed = false;
+        if let Some(old) = self.input.rating_hover.take() {
+            if new.as_ref().is_none_or(|(t, _)| *t != old) {
+                if let Some(f) = self.target_form_mut(&old.forms) {
+                    changed |= f.nodes[old.node].rating_hover.take().is_some();
+                }
+            }
+        }
+        if let Some((t, star)) = new {
+            if let Some(f) = self.target_form_mut(&t.forms) {
+                changed |= f.nodes[t.node].rating_hover.replace(star) != Some(star);
+            }
+            self.input.rating_hover = Some(t);
+        }
+        changed
     }
 
     /// Maus hat das Fenster verlassen: kein Element mehr unter der Maus (außer bei gehaltener
@@ -326,6 +366,7 @@ impl Form {
         let mut r = PointerResponse::default();
         if self.input.press == Press::None {
             r.redraw = self.update_hover(None);
+            r.redraw |= self.update_rating_hover(None, 0, 0);
         }
         if self.input.capture.is_none() {
             if let Some(old) = self.input.script_hover.take() {
@@ -382,6 +423,18 @@ impl Form {
                         r.menu = Some(MenuRequest::PlaylistContext(x, y));
                         return r;
                     }
+                    // Playlist-Registerkarte (W5): erst wählen, dann ihr Kontextmenü
+                    if let Some((k, src, pin)) = f.tab_at(t.node, x, y) {
+                        if src.eq_ignore_ascii_case("prvPlaylistManager") {
+                            r.acted = f
+                                .actions
+                                .as_ref()
+                                .is_some_and(|a| a.select_tab(&src, &pin, k));
+                            r.redraw = r.acted;
+                            r.menu = Some(MenuRequest::TabContext(k, x, y));
+                            return r;
+                        }
+                    }
                     let n = &f.nodes[t.node];
                     if is_button(n) && n.available && f.has_action_binding(t.node) {
                         if let Some(req) = f.button_menu(t.node) {
@@ -426,6 +479,8 @@ impl Form {
         if !on_cancel {
             r.redraw |= self.set_search_focus(on_search);
         }
+        // Tastaturfokus eines `LayoutScrollView` (W4): Klick hinein oder auf seine Leiste
+        self.input.scroll_focus = self.scroll_view_target(hit.as_ref(), x, y);
         let Some(t) = hit else {
             // freie Fläche (nur Layout-Objekte): Fenster verschieben (§1)
             self.input.press = Press::Window(x, y);
@@ -437,8 +492,14 @@ impl Form {
         };
         // Ein nicht verfügbares Element sperrt das Verschieben, reagiert aber nicht
         // [UNBESTÄTIGT, §1]
+        let rating = self
+            .target_form(&t.forms)
+            .is_some_and(|f| f.is_rating(t.node) && f.rating_state(t.node).0);
         if !n.available {
             self.input.press = Press::Ignored;
+        } else if rating {
+            // Bewertung (W3): gesetzt wird beim Loslassen über dem Element
+            self.input.press = Press::Rating(t);
         } else if is_button(n) {
             self.update_hover(Some(t.clone()));
             r.redraw = self.set_look(&t, MouseLook::Pressed);
@@ -459,7 +520,21 @@ impl Form {
             let m = self.input.modifiers;
             let mut press = Press::Ignored;
             if let Some(f) = self.target_form_mut(&t.forms) {
-                if f.is_playlist(t.node) {
+                // Registerkarte (W5): Datenquelle umschalten
+                if let Some((k, src, pin)) = f.tab_at(t.node, x, y) {
+                    r.acted = f
+                        .actions
+                        .as_ref()
+                        .is_some_and(|a| a.select_tab(&src, &pin, k));
+                    r.redraw = r.acted;
+                    self.input.press = Press::Ignored;
+                    return r;
+                }
+                if f.is_playlist(t.node) && f.click_playlist_mark(t.node, x, y) {
+                    // Bewertungsbild (W3): Bewertung setzen, sonst nichts
+                    r.acted = true;
+                    r.redraw = true;
+                } else if f.is_playlist(t.node) {
                     let p = f.playlist_press(t.node, x, y, button, m);
                     r.redraw = p.changed;
                     if let Some(item) = p.item {
@@ -470,10 +545,10 @@ impl Form {
                             y0: y,
                         };
                     }
-                } else if let Some((changed, drag)) = f.scrollbar_press(t.node, y) {
+                } else if let Some((changed, grab)) = f.scrollbar_press(t.node, y) {
                     r.redraw = changed;
-                    if drag {
-                        press = Press::ScrollBar(t.clone());
+                    if let Some(grab) = grab {
+                        press = Press::ScrollBar(t.clone(), grab);
                     }
                 }
             }
@@ -487,9 +562,19 @@ impl Form {
         self.input.modifiers = m;
     }
 
-    /// Taste: geht an die erste sichtbare Playlist (§3.7, U2).
+    /// Taste: geht an den `LayoutScrollView` mit Fokus (W4), sonst an die erste sichtbare
+    /// Playlist (§3.7, U2).
     pub fn key_down(&mut self, key: ListKey) -> PointerResponse {
         let mut r = PointerResponse::default();
+        if let Some(t) = self.input.scroll_focus.clone() {
+            if let Some(f) = self.target_form_mut(&t.forms) {
+                if f.nodes.get(t.node).is_some_and(|n| n.visible) && f.is_scroll_view(t.node) {
+                    r.redraw = f.scroll_view_key(t.node, key);
+                    return r;
+                }
+            }
+            self.input.scroll_focus = None;
+        }
         let m = self.input.modifiers;
         let Some((forms, node)) = self.key_playlist() else {
             return r;
@@ -588,10 +673,21 @@ impl Form {
                 }
                 r.redraw |= self.update_hover(self.hit_test(x, y));
             }
-            Press::ScrollBar(t) => {
+            Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
-                    r.redraw = f.scrollbar_drag(t.node, y);
+                    r.redraw = f.scrollbar_drag(t.node, y, grab);
                 }
+            }
+            Press::Rating(t) => {
+                if self.hit_test(x, y).as_ref() == Some(&t) {
+                    if let Some(f) = self.target_form_mut(&t.forms) {
+                        r.acted = f.click_rating(t.node, x, y);
+                    }
+                }
+                r.redraw = true;
+                let hit = self.hit_test(x, y);
+                self.update_rating_hover(hit.as_ref(), x, y);
+                self.update_hover(hit);
             }
             Press::Window(..) | Press::Ignored | Press::None => {
                 r.redraw = self.update_hover(self.hit_test(x, y));
@@ -655,7 +751,15 @@ impl Form {
     /// `PositionSmallChange` (§2.3).
     pub fn wheel(&mut self, x: i32, y: i32, notches: f64) -> PointerResponse {
         let mut r = PointerResponse::default();
-        let Some(t) = self.hit_test(x, y) else {
+        let hit = self.hit_test(x, y);
+        let view = self.scroll_view_target(hit.as_ref(), x, y);
+        let Some(t) = hit else {
+            // freie Fläche einer Ansicht (W4)
+            if let Some(v) = view {
+                if let Some(f) = self.target_form_mut(&v.forms) {
+                    r.redraw = f.scroll_view_wheel(v.node, notches);
+                }
+            }
             return r;
         };
         let Some(f) = self.target_form_mut(&t.forms) else {
@@ -673,6 +777,10 @@ impl Form {
             return r;
         }
         if !n.available || !is_slider_class(n) {
+            // `LayoutScrollView` und seine Leiste: drei Zeilen je Raste (W4)
+            if let Some(v) = f.scroll_view_of(t.node) {
+                r.redraw = f.scroll_view_wheel(v, notches);
+            }
             return r;
         }
         let Some((source, pin)) = f.slider_binding(t.node) else {
@@ -685,6 +793,45 @@ impl Form {
         r
     }
 
+    /// `LayoutScrollView` zum Treffer `hit` (Element darin oder seine Leiste), ohne Treffer die
+    /// Ansicht unter (`x`, `y`) im obersten oder einem eingebetteten Formular (W4).
+    fn scroll_view_target(&self, hit: Option<&HitTarget>, x: i32, y: i32) -> Option<HitTarget> {
+        if let Some(t) = hit {
+            let f = self.target_form(&t.forms)?;
+            return f.scroll_view_of(t.node).map(|v| HitTarget {
+                forms: t.forms.clone(),
+                node: v,
+            });
+        }
+        fn find(f: &Form, x: i32, y: i32, path: &mut Vec<usize>) -> Option<HitTarget> {
+            for d in &f.docked {
+                if !f.nodes[d.node].visible || !f.nodes[d.node].rect.contains(x, y) {
+                    continue;
+                }
+                path.push(d.node);
+                if let Some(t) = find(&d.form, x, y, path) {
+                    return Some(t);
+                }
+                path.pop();
+            }
+            f.scroll_view_at(x, y).map(|v| HitTarget {
+                forms: path.clone(),
+                node: v,
+            })
+        }
+        find(self, x, y, &mut Vec::new())
+    }
+
+    /// Hat ein `LayoutScrollView` den Tastaturfokus (W4)?
+    pub fn has_scroll_focus(&self) -> bool {
+        self.input.scroll_focus.is_some()
+    }
+
+    /// Tastaturfokus des `LayoutScrollView` aufgeben (Fenster verliert den Fokus).
+    pub fn clear_scroll_focus(&mut self) {
+        self.input.scroll_focus = None;
+    }
+
     /// Bindung `Action` → (Quelle, Pin) eines Schiebereglers.
     fn slider_binding(&self, i: usize) -> Option<(String, String)> {
         self.nodes[i]
@@ -692,6 +839,45 @@ impl Form {
             .iter()
             .find(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
             .map(|b| (b.source.trim().to_owned(), b.source_pin.trim().to_owned()))
+    }
+
+    /// Klick auf Stern k eines `Rating` (`skin-layout.md` v0.23 §7.20): setzt k; Klick auf den
+    /// Stern des aktuellen Werts setzt 0. Liefert, ob die Bewertung übergeben wurde.
+    pub fn click_rating(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some(star) = self.rating_star_at(i, x, y) else {
+            return false;
+        };
+        let (available, value) = self.rating_state(i);
+        let Some((source, _)) = self.rating_binding(i).filter(|_| available) else {
+            return false;
+        };
+        let new = if star == value { 0 } else { star };
+        let done = self
+            .actions
+            .as_ref()
+            .is_some_and(|a| a.set_rating(&source, new));
+        self.scripts_log(format!(
+            "Bewertung „{source}“ = {new}{}",
+            if done { "" } else { " (nicht übernommen)" }
+        ));
+        done
+    }
+
+    /// Klick auf ein Bewertungsbild eines Playlist-Eintrags (W3): wie [`Form::click_rating`].
+    /// `false`, wenn (`x`, `y`) kein Bewertungsbild trifft oder niemand die Bewertung annimmt.
+    pub fn click_playlist_mark(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some((k, star)) = self.playlist_mark_at(i, x, y) else {
+            return false;
+        };
+        let value = self
+            .pin_source
+            .playlist()
+            .and_then(|d| d.entries.get(k))
+            .map_or(0, |t| t.rating.unwrap_or(0));
+        let new = if star == value { 0 } else { star };
+        self.actions
+            .as_ref()
+            .is_some_and(|a| a.rate_entries(&[k], new))
     }
 
     fn send_slider(&mut self, source: &str, pin: &str, v: f64) -> bool {

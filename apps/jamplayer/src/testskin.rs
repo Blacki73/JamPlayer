@@ -28,6 +28,28 @@
 //! waagerechter Schieber `Bal` (`prvBalance`) bei [`EQ_BALANCE`], `EqualizerDisplay` bei
 //! [`EQ_CURVE`] (Kurve [`EQ_CURVE_COLOR`]), Knopf `Switch` (`acEqualizerSwitch`) bei
 //! [`EQ_SWITCH`] und Menüknopf `Presets` (`pmEQPresets`) bei [`EQ_PRESETS`].
+//!
+//! W2: [`skin_with_forms`] enthält ein kleines `MusicLibraryFrame` ([`ML_SIZE`]): Kopfleiste
+//! 20 hoch mit Gruppierungsknopf [`ML_GROUP_BTN`] (`prvMusicLibraryManager.GroupingPresets`),
+//! Infotext [`ML_INFO`] (`MLTable.ContentInfo`) und Schließen [`ML_CLOSE`]
+//! (`MusicLibraryFrame.Visible`); Fußleiste 20 hoch mit Hinzufügen [`ML_ADD`]
+//! (`acMLAddFiles`), Entfernen [`ML_DEL`] (`acMLTableDeleteSelected`) und Suchfeld
+//! [`ML_SEARCH`]; dazwischen `MLContent` (`LayoutSplitView`, Teiler [`ML_SPLITTER`] breit) mit
+//! dem Baum (`laLeft`, [`ML_TREE_W`] breit) und der Tabelle (`laClient`). Listen ohne Rahmen
+//! und Gitter, Zeilenfarben [`ML_ROW1`]/[`ML_ROW2`], Schrift Tahoma −9 weiß.
+//!
+//! W3: Bewertung und Cover in [`skin_with_forms`]. `Rating` mit Textur `RateStar` (10×10 bzw.
+//! 8×8 je Stern, 4 Einzelbilder [`RATE_FRAMES`]: nicht verfügbar, gesetzt, nicht gesetzt,
+//! unter der Maus), Bindungen `Mark` → `DisplayValue`, `MarkAvailable` → `Visibility`:
+//! Infobox [`INFOBOX_RATING`], Schnellinfo [`QFI_RATING`], Tray-Steuerung [`TRAY_RATING`].
+//! `CoverArtDisplay` an `CoverArt` → `DisplayValue`: Hauptfenster [`MAIN_COVER`] (ohne
+//! `Skin`), Infobox [`INFOBOX_COVER`], Schnellinfo [`QFI_COVER`], Tray-Steuerung
+//! [`TRAY_COVER`] (mit `Skin` `CoverPh`: 3 Einzelbilder, Platzhalter [`COVER_PLACEHOLDER`],
+//! durchsichtig, Rahmen [`COVER_FRAME`]; `ContentOffsets` 1,1,1,1). Die Bewertungsbilder der
+//! Playlist (`PLmarks`) haben 2 Einzelbilder (0 = keine, 1 = gesetzt, [`PL_MARK_SET`]).
+//!
+//! W5: `TabControl` `PLTabs` an `prvPlaylistManager.Action` im Container `Top` bei [`PL_TABS`]
+//! (Textur `PLTab`, Karten [`PL_TAB_W`] × 10, Einzelbilder [`PL_TAB_FRAMES`]).
 #![allow(dead_code)]
 
 use jam_skin_format::image::{
@@ -598,7 +620,13 @@ fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
     s.resources.extend([
         image("PLhsw", 16, 12, 2, |k, _, _| px(1, 1, 1 + k as u8)),
         image("PLisw", 16, 13, 2, |k, _, _| px(2, 2, 2 + k as u8)),
-        image("PLmarks", 9, 14, 1, |_, _, _| px(3, 3, 3)),
+        image("PLmarks", 9, 14, 2, |k, _, _| {
+            if k == 0 {
+                px(3, 3, 3)
+            } else {
+                PL_MARK_SET
+            }
+        }),
         image("PLbtn", 10, 9, 2, |k, _, _| {
             if k == 0 {
                 px(200, 0, 0)
@@ -611,8 +639,88 @@ fn playlist_variant(list_h: i32, extra: Vec<Element>) -> Skin {
     s
 }
 
-/// V3: Größe des Formulars `InfoBoxWindow` in [`skin_with_forms`].
-pub const INFOBOX_SIZE: (u32, u32) = (160, 60);
+/// W3: Farbe des gesetzten Bewertungsbilds der Playlist (`PLmarks` Einzelbild 1).
+pub const PL_MARK_SET: [u8; 4] = px(250, 200, 0);
+/// W3: Einzelbilder der Bewertungssterne (`RateStar`): nicht verfügbar, gesetzt, nicht
+/// gesetzt, unter der Maus.
+pub const RATE_FRAMES: [[u8; 4]; 4] = [
+    px(5, 5, 5),
+    px(255, 200, 0),
+    px(110, 110, 110),
+    px(255, 255, 255),
+];
+/// W3: Platzhalter (`CoverPh` Einzelbild 0) und Rahmen (Einzelbild 2, äußerste Pixel).
+pub const COVER_PLACEHOLDER: [u8; 4] = px(80, 80, 80);
+pub const COVER_FRAME: [u8; 4] = px(0, 200, 200);
+/// W3: Cover im Hauptfenster (oben rechts, ohne `Skin`).
+pub const MAIN_COVER: (i32, i32, i32, i32) = (111, 10, 9, 20);
+/// W5: Registerkarten der Playlists im Hauptfenster (`TabControl` an
+/// `prvPlaylistManager.Action`, oben links), Karten je [`PL_TAB_W`] × 10 ohne Schrift.
+pub const PL_TABS: (i32, i32, i32, i32) = (0, 0, 110, 10);
+/// W5: Breite einer Registerkarte (Einzelbild der Textur `PLTab`).
+pub const PL_TAB_W: i32 = 50;
+/// W5: Einzelbilder der Registerkarten: inaktiv, aktiv.
+pub const PL_TAB_FRAMES: [[u8; 4]; 2] = [px(90, 0, 90), px(180, 0, 180)];
+/// W3: Cover und Bewertung der Infobox (unter den Knöpfen; Stern 10×10, Element 50 breit).
+pub const INFOBOX_COVER: (i32, i32, i32, i32) = (4, 58, 36, 36);
+pub const INFOBOX_RATING: (i32, i32, i32, i32) = (44, 70, 10, 10);
+/// W3: Cover und Bewertung der Schnellinfo (Stern 8×8).
+pub const QFI_COVER: (i32, i32, i32, i32) = (110, 4, 26, 32);
+pub const QFI_RATING: (i32, i32, i32, i32) = (30, 26, 8, 8);
+/// W3: Cover und Bewertung der Tray-Steuerung (Stern 8×8).
+pub const TRAY_COVER: (i32, i32, i32, i32) = (4, 28, 14, 14);
+pub const TRAY_RATING: (i32, i32, i32, i32) = (20, 31, 8, 8);
+
+/// W3: `Rating` an `source.Mark` (Wert) und `source.MarkAvailable` (Sichtbarkeit); Stern
+/// `r.2`×`r.3`, Element 5 Sterne breit.
+fn rating_ctl(name: &str, (x, y, w, h): (i32, i32, i32, i32), source: &str) -> Element {
+    let link = |pin: &str, target: &str| {
+        Element::new("link")
+            .attr("Source", source)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", target)
+    };
+    Element::new("control")
+        .attr("class", "Rating")
+        .attr("name", name)
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(prop("Skin", if w == 10 { "RateStar" } else { "RateStarS" }))
+                .child(
+                    Element::new("property")
+                        .attr("name", "Bindings")
+                        .child(link("Mark", "DisplayValue"))
+                        .child(link("MarkAvailable", "Visibility")),
+                ),
+        )
+}
+
+/// W3: `CoverArtDisplay` an `source.CoverArt`; mit `skin` die Textur `CoverPh`.
+fn cover_ctl(name: &str, r: (i32, i32, i32, i32), source: &str, skin: bool) -> Element {
+    let props = if skin {
+        vec![prop("Skin", "CoverPh"), prop("ContentOffsets", "1,1,1,1")]
+    } else {
+        Vec::new()
+    };
+    bound_at(
+        "CoverArtDisplay",
+        name,
+        r,
+        props,
+        (source, "CoverArt", "DisplayValue"),
+    )
+}
+
+/// V3: Größe des Formulars `InfoBoxWindow` in [`skin_with_forms`] (W3: 100 hoch für Cover und
+/// Bewertung).
+pub const INFOBOX_SIZE: (u32, u32) = (160, 100);
 /// V3: Hintergrund der Infobox.
 pub const INFOBOX_BG: [u8; 4] = px(20, 60, 20);
 /// V3: Knöpfe der Infobox (Tags bearbeiten, Info kopieren, Datei kopieren, Schließen).
@@ -630,8 +738,8 @@ pub const QFI_SIZE: (u32, u32) = (140, 40);
 pub const QFI_BG: [u8; 4] = px(60, 20, 20);
 /// V3: Schließen-Knopf der Schnellinfo (`prvQFI.ActionClose`).
 pub const QFI_CLOSE: (i32, i32, i32, i32) = (4, 22, 20, 14);
-/// V3: Größe der Tray-Steuerung `TrayControl`.
-pub const TRAY_SIZE: (u32, u32) = (100, 30);
+/// V3: Größe der Tray-Steuerung `TrayControl` (W3: 44 hoch für Cover und Bewertung).
+pub const TRAY_SIZE: (u32, u32) = (100, 44);
 /// V3: Hintergrund der Tray-Steuerung.
 pub const TRAY_BG: [u8; 4] = px(20, 20, 60);
 /// V3: Pegel links/rechts (`Gauge`, `gkSequence`, 3 Einzelbilder).
@@ -818,6 +926,8 @@ pub fn skin_with_forms() -> Skin {
                 "Action",
             ),
             btn("IBClose", b[3], "InfoBoxWindow", "Visible"),
+            cover_ctl("IBCover", INFOBOX_COVER, "prvPlayingFileInfo", true),
+            rating_ctl("IBRating", INFOBOX_RATING, "prvPlayingFileInfo"),
         ],
         vec![lyrics_box],
     );
@@ -828,11 +938,13 @@ pub fn skin_with_forms() -> Skin {
         vec![
             text(
                 "QName",
-                (4, 4, 130, 14),
+                (4, 4, 100, 14),
                 "",
                 ("prvQFI", "FileName", "DisplayValue"),
             ),
             btn("QClose", QFI_CLOSE, "prvQFI", "ActionClose"),
+            cover_ctl("QCover", QFI_COVER, "prvQFI", true),
+            rating_ctl("QRating", QFI_RATING, "prvQFI"),
         ],
     ));
     let gauge = |name: &str, r, pin: &str| {
@@ -854,6 +966,8 @@ pub fn skin_with_forms() -> Skin {
             btn("TRestore", t[0], "TrayControl", "RestoreFromTray"),
             btn("TPin", t[1], "TrayControl", "Pin"),
             btn("TTop", t[2], "TrayControl", "StayOnTop"),
+            cover_ctl("TCover", TRAY_COVER, "prvPlayingFileInfo", true),
+            rating_ctl("TRating", TRAY_RATING, "prvPlayingFileInfo"),
         ],
     ));
     let (iw, ih) = INFOBOX_SIZE;
@@ -864,7 +978,49 @@ pub fn skin_with_forms() -> Skin {
         image("QFIBg", qw, qh, 1, |_, _, _| QFI_BG),
         image("TrayBg", tw, th, 1, |_, _, _| TRAY_BG),
         image("Gauge", 40, 8, 3, |k, _, _| GAUGE_FRAMES[k as usize]),
+        // W3: Bewertung und Cover
+        image("RateStar", 10, 10, 4, |k, _, _| RATE_FRAMES[k as usize]),
+        image("RateStarS", 8, 8, 4, |k, _, _| RATE_FRAMES[k as usize]),
+        // W5: Registerkarten der Playlists
+        image("PLTab", PL_TAB_W as u32, 10, 2, |k, _, _| {
+            PL_TAB_FRAMES[k as usize]
+        }),
+        image("CoverPh", 36, 36, 3, |k, x, y| match k {
+            0 => COVER_PLACEHOLDER,
+            1 => [0; 4],
+            _ if x == 0 || y == 0 || x == 35 || y == 35 => COVER_FRAME,
+            _ => [0; 4],
+        }),
     ]);
+    // W3: Cover im Hauptfenster (oben rechts im Container `Top`)
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let mut tab_opts = Element::new("property").attr("name", "TabsOptions");
+            tab_opts.children.push(prop("Skin", "PLTab"));
+            let ok = add_control(
+                &mut root,
+                "Top",
+                cover_ctl("MainCover", MAIN_COVER, "prvPlayingFileInfo", false),
+            ) && add_control(
+                &mut root,
+                "Top",
+                bound_at(
+                    "TabControl",
+                    "PLTabs",
+                    PL_TABS,
+                    vec![tab_opts],
+                    ("prvPlaylistManager", "Action", "Action"),
+                ),
+            );
+            if ok {
+                r.data = write_sxml(&root).unwrap();
+            }
+        }
+    }
+    // W2: Musikbibliothek
+    s.resources.extend(ml_form());
     for r in &mut s.resources {
         if r.kind == ResourceKind::Layout && r.name == "Schema" {
             let mut forms = Element::new("forms");
@@ -877,6 +1033,15 @@ pub fn skin_with_forms() -> Skin {
             ] {
                 forms = forms.child(Element::new("form").attr("name", f));
             }
+            let (mw, mh) = ML_SIZE;
+            forms = forms.child(
+                Element::new("form")
+                    .attr("name", "MusicLibraryFrame")
+                    .child(
+                        Element::new("properties")
+                            .child(prop("InitialSize", &format!("{mw},{mh}"))),
+                    ),
+            );
             let schema = Element::new("skin")
                 .child(Element::new("properties").child(menu_group()))
                 .child(forms);
@@ -884,6 +1049,219 @@ pub fn skin_with_forms() -> Skin {
         }
     }
     s
+}
+
+/// Steuerelement `ctl` an den Container `name` (unter `controls`) anhängen; `true`, wenn er
+/// gefunden wurde.
+fn add_control(e: &mut Element, name: &str, ctl: Element) -> bool {
+    if e.name == "item" && e.get_attr("name") == Some(name) {
+        if let Some(c) = e.children.iter_mut().find(|c| c.name == "controls") {
+            c.children.push(ctl);
+        } else {
+            e.children.push(Element::new("controls").child(ctl));
+        }
+        return true;
+    }
+    match e.children.iter_mut().find(|c| contains_item(c, name)) {
+        Some(c) => add_control(c, name, ctl),
+        None => false,
+    }
+}
+
+fn contains_item(e: &Element, name: &str) -> bool {
+    (e.name == "item" && e.get_attr("name") == Some(name))
+        || e.children.iter().any(|c| contains_item(c, name))
+}
+
+/// W2: Größe des Formulars `MusicLibraryFrame` in [`skin_with_forms`].
+pub const ML_SIZE: (u32, u32) = (300, 200);
+/// W2: Hintergrund des Bibliotheksfensters.
+pub const ML_BG: [u8; 4] = px(15, 15, 35);
+/// W2: Zeilenfarben der Listen (gerade/ungerade).
+pub const ML_ROW1: [u8; 4] = px(30, 30, 30);
+pub const ML_ROW2: [u8; 4] = px(40, 40, 40);
+/// W2: Breite des Baums und des Teilers.
+pub const ML_TREE_W: i32 = 100;
+pub const ML_SPLITTER: i32 = 4;
+/// W2: Farbe des Teilers.
+pub const ML_SPLIT_COLOR: [u8; 4] = px(200, 200, 0);
+/// W2: Knöpfe und Felder (x, y, w, h im Fenster; Kopf- und Fußleiste je 20 hoch).
+pub const ML_GROUP_BTN: (i32, i32, i32, i32) = (2, 2, 60, 16);
+pub const ML_INFO: (i32, i32, i32, i32) = (66, 3, 150, 14);
+pub const ML_CLOSE: (i32, i32, i32, i32) = (280, 2, 16, 16);
+pub const ML_ADD: (i32, i32, i32, i32) = (2, 182, 16, 16);
+pub const ML_DEL: (i32, i32, i32, i32) = (20, 182, 16, 16);
+pub const ML_SEARCH: (i32, i32, i32, i32) = (40, 182, 120, 16);
+
+/// W2: Formular `MusicLibraryFrame` (siehe Moduldoku).
+fn ml_form() -> Vec<Resource> {
+    let argb = |c: [u8; 4]| {
+        (u32::from(c[3]) << 24 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]))
+            .to_string()
+    };
+    let nested = |name: &str, children: Vec<Element>| {
+        let mut p = Element::new("property").attr("name", name);
+        p.children = children;
+        p
+    };
+    let font = |name: &str| {
+        nested(
+            name,
+            vec![
+                prop("Name", "Tahoma"),
+                prop("Height", "-9"),
+                prop("Color", "-1"),
+            ],
+        )
+    };
+    let color = |name: &str, c: [u8; 4]| nested(name, vec![prop("Value", &argb(c))]);
+    let btn = |name: &str, r: (i32, i32, i32, i32), src: &str, pin: &str| {
+        bound_at(
+            "Button",
+            name,
+            r,
+            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+            (src, pin, "Action"),
+        )
+    };
+    // Kopf- und Fußleiste: Lage relativ zur Leiste
+    let in_bar = |r: (i32, i32, i32, i32), y0: i32| (r.0, r.1 - y0, r.2, r.3);
+    let bar = |name: &str, align: &str, controls: Vec<Element>| {
+        let mut c = item(
+            "LayoutContainer",
+            name,
+            vec![
+                prop("Alignment", align),
+                prop("SizeMinimal", "0,20"),
+                prop("SizeMaximal", "0,20"),
+            ],
+        );
+        let mut ctl = Element::new("controls");
+        ctl.children = controls;
+        c.children.push(ctl);
+        c
+    };
+    let head = bar(
+        "MLHead",
+        "laTop",
+        vec![
+            btn(
+                "MLGroupBtn",
+                ML_GROUP_BTN,
+                "prvMusicLibraryManager",
+                "GroupingPresets",
+            ),
+            bound_at(
+                "TextDisplay",
+                "MLInfo",
+                ML_INFO,
+                vec![Element::new("property")
+                    .attr("name", "Font")
+                    .child(prop("Color", "-1"))],
+                ("MLTable", "ContentInfo", "DisplayValue"),
+            ),
+            btn("MLClose", ML_CLOSE, "MusicLibraryFrame", "Visible"),
+        ],
+    );
+    let foot_y = ML_SIZE.1 as i32 - 20;
+    let foot = bar(
+        "MLFoot",
+        "laBottom",
+        vec![
+            btn("MLAdd", in_bar(ML_ADD, foot_y), "acMLAddFiles", "Action"),
+            btn(
+                "MLDel",
+                in_bar(ML_DEL, foot_y),
+                "acMLTableDeleteSelected",
+                "Action",
+            ),
+            control_at(
+                "SearchEdit",
+                "MLSearch",
+                in_bar(ML_SEARCH, foot_y),
+                vec![font("Font")],
+                None,
+            ),
+        ],
+    );
+    let list = |link: &str, name: &str, w: i32| {
+        let place = Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,1,1")
+            .attr("margins", "0,0,0,0")
+            .attr("Size", format!("{w},160"));
+        Element::new("control")
+            .attr("link", link)
+            .attr("name", name)
+            .child(
+                Element::new("properties")
+                    .child(place)
+                    .child(prop("Borders", ""))
+                    .child(prop("GridLines", ""))
+                    .child(prop("ParentBackground", "False"))
+                    .child(color("BackgroundColor", ML_BG))
+                    .child(color("RowColor1", ML_ROW1))
+                    .child(color("RowColor2", ML_ROW2))
+                    .child(font("Font"))
+                    .child(font("ColumnHeaderFont"))
+                    .child(font("AlphabeticIndexCellFont"))
+                    .child(prop("TextureBackgroundHorz", "MLsbBg"))
+                    .child(prop("TextureThumbHorz", "MLsbTh")),
+            )
+    };
+    let pane = |name: &str, align: &str, min: &str, control: Element| {
+        let mut c = item(
+            "LayoutContainer",
+            name,
+            vec![prop("Alignment", align), prop("SizeMinimal", min)],
+        );
+        c.children.push(Element::new("controls").child(control));
+        c
+    };
+    let mut split = item(
+        "LayoutSplitView",
+        "MLContent",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("TextureSplitter", "MLSplit"),
+        ],
+    );
+    split.children.push(
+        Element::new("items")
+            .child(pane(
+                "MLTreePane",
+                "laLeft",
+                &format!("{ML_TREE_W},0"),
+                list("MLGroupingTree", "MLTree", ML_TREE_W),
+            ))
+            .child(pane(
+                "MLTablePane",
+                "laClient",
+                "0,0",
+                list("MLTable", "MLTbl", 196),
+            )),
+    );
+    let mut root = item(
+        "LayoutContainer",
+        "MusicLibraryFrame",
+        vec![prop("Alignment", "laClient"), prop("Texture", "MLBg")],
+    );
+    root.children
+        .push(Element::new("items").child(head).child(foot).child(split));
+    let (w, h) = ML_SIZE;
+    vec![
+        Resource {
+            kind: ResourceKind::Layout,
+            name: "MusicLibraryFrame".into(),
+            data: write_sxml(&layout(vec![root])).unwrap(),
+        },
+        image("MLBg", w, h, 1, |_, _, _| ML_BG),
+        image("MLSplit", ML_SPLITTER as u32, 10, 1, |_, _, _| {
+            ML_SPLIT_COLOR
+        }),
+        image("MLsbBg", 10, 6, 1, |_, _, _| px(70, 70, 70)),
+        image("MLsbTh", 10, 6, 1, |_, _, _| px(160, 160, 160)),
+    ]
 }
 
 /// [`skin_with_forms`] als ACS5-Datei.
