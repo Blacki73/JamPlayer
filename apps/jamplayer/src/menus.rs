@@ -58,7 +58,7 @@ pub fn about_text() -> String {
 }
 
 /// Tastenkürzel in Menüs: nur wenn belegt.
-fn with_key(item: MenuItem, label: String) -> MenuItem {
+pub(super) fn with_key(item: MenuItem, label: String) -> MenuItem {
     if label.is_empty() {
         item
     } else {
@@ -168,6 +168,9 @@ impl FormWindow {
                 super::libctl::rating_items("rate:", self.playlist_menu_rating()),
             )
             .enabled(self.library.is_some() && (selected || focus.is_some())),
+            // X4: Konverter für die gewählten Einträge
+            MenuItem::new("convert", tr("menu.convert"))
+                .enabled(self.playlist_menu_paths().iter().any(|p| p.is_file())),
             MenuItem::separator(),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
@@ -216,6 +219,14 @@ impl FormWindow {
             MenuItem::separator(),
             MenuItem::new("open.files", tr("menu.open.files")),
             MenuItem::new("open.folder", tr("menu.open.folder")),
+            MenuItem::separator(),
+            // X3: Dialog „Schlaftimer und Wecker“ (Haken = läuft bzw. eingeschaltet; Symbol
+            // „Scheduler“ 2, `ui-menus.md`)
+            MenuItem::new("sched.sleep", tr("menu.sleep"))
+                .glyph(2)
+                .mark(Mark::Check, self.sched.sleep.is_some()),
+            MenuItem::new("sched.alarm", tr("menu.alarm"))
+                .mark(Mark::Check, self.settings.alarm.enabled),
             MenuItem::separator(),
             MenuItem::submenu("skins", tr("menu.skins"), self.skins_items()).glyph(39),
             MenuItem::new("ontop", tr("menu.ontop")).mark(Mark::Check, self.on_top),
@@ -288,7 +299,10 @@ impl FormWindow {
                     .mark(Mark::Radio, Some(p.id) == shown)
             })
             .collect();
-        // intelligente Playlists (W5)
+        // Verwaltung der angezeigten Playlist (X2), intelligente Playlists (W5)
+        v.push(MenuItem::separator());
+        let k = shown.and_then(|id| all.iter().position(|p| p.id == id));
+        v.extend(self.pl_items(k));
         v.push(MenuItem::separator());
         v.push(MenuItem::new("smart.new", tr("smart.menu.new")).enabled(self.smart_available()));
         v
@@ -322,6 +336,7 @@ impl FormWindow {
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
         let items = self.menu_items(req);
         self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
+        // Nachfrage eines Befehls daraus an derselben Stelle (X2)
     }
 
     /// Offene Menüs als Fensterliste.
@@ -388,8 +403,13 @@ impl FormWindow {
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "locate" => self.locate(),
             "info" => return self.open_info(),
-            "about" => show_message(tr("menu.about"), &about_text()),
+            "about" => {
+                self.notice(tr("menu.about"), &about_text());
+                r.redraw = true;
+            }
             "settings" => return self.open_settings(),
+            "sched.sleep" | "sched.alarm" => r.redraw = self.sched_open(),
+            "convert" => r.redraw = self.conv_open(self.playlist_menu_paths()),
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);
@@ -419,6 +439,7 @@ impl FormWindow {
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ if id.starts_with("ml.") => return self.ml_menu_command(id),
             _ if id.starts_with("smart.") => return self.smart_menu_command(id),
+            _ if id.starts_with("plm.") => return self.pl_menu_command(id),
             _ if id.starts_with("rate:") => {
                 if let Some(n) = id.strip_prefix("rate:").and_then(|n| n.parse::<u8>().ok()) {
                     let paths = self.playlist_menu_paths();
@@ -597,8 +618,8 @@ impl FormWindow {
                 }
             },
             Choice::Unavailable(msg) => {
-                eprintln!("{msg}");
-                false
+                self.notice(tr("msg.no_chooser"), &msg);
+                true
             }
             _ => false,
         }
@@ -610,9 +631,11 @@ impl FormWindow {
         let new = match open_skin(path) {
             Ok((w, _)) => w,
             Err(e) => {
-                eprintln!("{e}");
-                show_message(tr("msg.skin_failed"), &e);
-                return Reaction::default();
+                self.notice(tr("msg.skin_failed"), &e);
+                return Reaction {
+                    redraw: true,
+                    ..Reaction::default()
+                };
             }
         };
         let eq_open = self.equalizer_open();
@@ -649,6 +672,18 @@ impl FormWindow {
             p.model.skin = Some(path.to_path_buf());
         }
         if let Some(p) = self.smart.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.plm.rename.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.sched.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some((_, p)) = self.sched.msg.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.conv.pane.as_mut() {
             p.set_look(look);
         }
         self.update();
@@ -670,7 +705,6 @@ fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// Meldung in einem Fenster (`zenity`, sonst `kdialog`), sonst auf stderr; kehrt sofort zurück.
 /// Ordner der Datei `path` im Dateimanager öffnen (`xdg-open`).
 pub fn open_folder(path: &Path) {
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
@@ -689,24 +723,4 @@ pub fn open_folder(path: &Path) {
             )
         ),
     }
-}
-
-pub fn show_message(title: &str, text: &str) {
-    let (title, text) = (title.to_owned(), text.to_owned());
-    std::thread::spawn(move || {
-        let zenity = std::process::Command::new("zenity")
-            .args(["--info", "--no-wrap"])
-            .arg(format!("--title={title}"))
-            .arg(format!("--text={text}"))
-            .status();
-        if zenity.is_ok() {
-            return;
-        }
-        let kdialog = std::process::Command::new("kdialog")
-            .args(["--title", &title, "--msgbox", &text])
-            .status();
-        if kdialog.is_err() {
-            eprintln!("{title}: {text}");
-        }
-    });
 }

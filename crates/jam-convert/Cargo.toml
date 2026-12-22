@@ -1,0 +1,13 @@
+[package]
+name = "jam-convert"
+description = "Konverter (X4): Dekodieren über jam-audio, Kodieren mit WAV-Schreiber oder externen Encodern, Zielnamen aus Vorlagen, parallele Aufträge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+jam-core = { path = "../jam-core" }
+jam-audio = { path = "../jam-audio" }
+jam-tags = { path = "../jam-tags" }

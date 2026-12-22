@@ -491,6 +491,7 @@ impl Form {
             current: data
                 .current
                 .and_then(|c| order.iter().position(|&k| k == c)),
+            missing_text: data.missing_text.clone(),
         };
         let groups = playlist_groups(&new);
         let collapsed: Vec<bool> = groups

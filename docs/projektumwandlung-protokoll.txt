@@ -4455,3 +4455,248 @@ Rückfragen: 237.
 
 2026-12-22 Spec-Team: Freigabe 0.5.0 durch den Projektinhaber („Freigeben und weiter“);
   testversion-0.5 nach main zusammengeführt, Tag v0.5.0 (nicht gepusht).
+
+2026-12-22 Spec-Team: Tag v0.5.0 auf main (61b18ef). Meilenstein 0.6.0 „Werkzeuge“ (X1–X7)
+  im PLAN festgelegt, Branch testversion-0.6. Hinweis: PID-Auslastung 1953/2048 (Zombies),
+  make ci nur noch mit CARGO_BUILD_JOBS=2 stabil.
+
+2026-12-22 Implementierungs-Team: X1 „Bibliothek sparsamer“ (Antwort 237, Stufe 1) auf t06-x1.
+- jam-library: neues Modul intern (Sym = geteilte Zeichenkette auf Arc<str>, wie &str
+  vergleichbar, in JSON als Text; Interner je Library, ungenutzte Werte fallen beim Speichern,
+  Entfernen und Aufräumen weg). Tags.artist/album/album_artist/genre/year und Track.format sind
+  Sym; Schlüssel (kleingeschrieben) ebenfalls geteilt; Titel-Schlüssel und Suchtext (haystack)
+  entfallen.
+- Suche direkt in Titel, Schlüsseln, Album-Interpret und Dateiname ohne Groß-/Kleinschreibung,
+  ASCII-Abkürzung auf Bytes (eigene kurze Suche statt str::contains, das je Aufruf einen
+  Suchautomaten baut); Sortierung nach Titel mit cmp_ci.
+- Library::load liest aktuelle Dateien als Strom (BufReader, serde direkt in die Datensätze,
+  Werte beim Lesen geteilt); ältere Versionen und Fehler wie bisher über den JSON-Baum
+  (Migration, .v<N>.bak, gleiche Fehlermeldung). Format und Schema unverändert.
+- Messung (make bench-library, Release, je frischer Prozess):
+    n        Laden   Speicher (Spitze)  Abfragen (vorher)
+    10 000   46 ms   6,5 MB (9,4 MB)    ≤ 1,5 ms (≤ 2,3 ms)
+    50 000   229 ms  31,6 MB (48,5 MB)  ≤ 10 ms (≤ 12,8 ms)
+    100 000  458 ms  63 MB (97 MB)      ≤ 20,3 ms (≤ 26,5 ms); Suche 15–20 ms (15–17 ms)
+  Ziel (≤ 150 MB, ≤ 1 s, Abfragen ≤ 2×) erreicht; PLAN §5 R10, CHANGELOG 0.6.0 (in Arbeit).
+- jamplayer mlwin: Zellen aus Sym per to_string.
+Angepasste Tests: library.rs/library-bench (Tags-Felder per .into()), smart.rs-Test (.into()).
+Tests (neu): intern same_value_same_string, keys_and_prune, serde_shares_inside_pool,
+  case_insensitive_helpers; db interned_values_shared_and_changed,
+  stream_load_equals_text_load; query direct_search_equals_lowercased_haystack.
+Rückfragen: keine.
+
+2026-12-22 Spec-Team: X1 zusammengeführt (b21088f); make ci grün (756 Tests); 100 000 Titel jetzt
+  63 MB / 0,46 s (vorher 324 MB / 0,86 s). Vorhandene Referenz-Playlist (pl5-pandemic, Default.aimppl4)
+  ist leer (nur SUMMARY/SETTINGS, UTF-16 LE mit BOM); eine Playlist mit Inhalt braucht einen AIMP-Start,
+  der bei 1964/2048 PIDs nicht ratsam ist → .aimppl4-Import von X2 nach X6 verschoben.
+
+2026-12-22 Spec-Team: Container neu gestartet (PIDs 24). Spec `playlist-aimppl.md` v0.1: .aimppl4 als
+  Daten aus Dateien, die die Referenzumgebung beim Beenden schreibt (eigene Test-WAVs mit RIFF-INFO
+  bzw. id3-Chunk, Feldbelegung durch unterscheidbare Werte ermittelt). Für X6.
+2026-12-22 Implementierungs-Team: X2 „Playlists verwalten“ auf t06-x2 (ab 8376e27, nach
+  Container-Neustart neu begonnen; .aimppl4-Import nicht Teil von X2, siehe X6).
+- jamplayer: neues Modul plmanage (Untermodul von skinwin): Kartenmenü und Playlist-Liste mit
+  Neue Playlist / Umbenennen … / Löschen bzw. Leeren / Exportieren … / Importieren …; Kürzel
+  playlist_new (Strg+N), playlist_rename (F2), playlist_delete (Strg+W) in keys.rs (neu
+  belegbar; Einstellungen-Zeilenhöhe 20 → 18 px für 17 Zeilen). Löschen mit Nachfrage als Menü
+  (nur bei Einträgen), letzte Playlist wird geleert, laufende stoppt die Wiedergabe
+  (Navigator::forget_playlist), intelligente: Definition entfernt; Umbenennen ändert sie mit.
+- jamplayer namewin: Dialog „Playlist umbenennen“ (Fenster 11, Aussehen der Einstellungen).
+- Registerkarten ziehen: jam-skin-engine Press::Tab + ActionHandler::move_tab; App
+  Command::MoveTab → PlaylistSet::move_playlist (Reihenfolge = Sitzung).
+- Export: M3U8 (Standard ohne Endung)/M3U/XSPF/PLS nach Endung, fehlende Tags vorher aus den
+  Dateien; m3u.rs schreibt „#EXTINF:sek,Interpret - Titel“ und teilt beim Lesen an „ - “;
+  xspf.rs schreibt immer absolute file://-URIs. Import per Menü (Mehrfachauswahl) oder Ablegen
+  auf der Registerleiste (jam-render: Lage beim Ablegen, WindowContent::dropped_at;
+  Form::playlist_tabs_at): je Playlist-Datei eine neue Playlist, fehlende Dateien bleiben.
+- jam-desktop chooser: choose_save (Portal SaveFile, sonst zenity/kdialog);
+  JAMPLAYER_TEST_CHOOSE für Tests. jam-render: Key::F2.
+- BUG-020 (Tippen im Dialog „Intelligente Playlist“ wirkungslos) behoben.
+Angepasste Tests: jam-playlist xspf parse_and_roundtrip (absolute URIs); jamplayer skinwin
+  playlist_context_menu (Playlist-Liste mit Verwaltung), smartctl tab_click_selects_playlist
+  (Eintrag per Kennung), GUI smart_playlist_five_stars/smoke_library_smart_playlist
+  (Kartenmenü-Zeilen über tab_menu_items/menu_row).
+Tests (neu): jam-playlist m3u extinf_artist_title, order forget_deleted_playlist, files
+  export_import_umlauts_spaces_relative; jam-desktop chooser missing_tool (erweitert);
+  jamplayer plmanage menus_offer_management, rename_and_delete,
+  drag_tab_reorders_and_session_keeps_it, export_and_import, unique_names_and_file_names;
+  namewin typing_replaces_and_enter_renames, empty_name_rejected_and_buttons; smartctl
+  delete_smart_playlist_removes_definition; smartwin char_key_with_text_types; GUI
+  playlist_manage_export_import (anlegen, umbenennen, exportieren, löschen, importieren).
+Rückfragen: 238–243.
+
+2026-12-22 Spec-Team: X2 zusammengeführt (331e72e), Antworten 238–243; make ci grün (769 Tests).
+  Beobachtung nicht verfügbarer Playlist-Einträge in der Referenzumgebung → skin-list-controls.md §3.9.
+
+2026-12-22 Spec-Team (X6-Vorarbeit): Klick auf den 4. Stern eines Playlist-Eintrags, der nicht in der
+  Bibliothek der Referenzumgebung ist (Pandemic, spec-ref/shots/ref/rate/): keine sichtbare Änderung,
+  auch kein Hover-Vorschau-Bild. Deutung [UNBESTÄTIGT]: AIMP bewertet nur Bibliothekseinträge.
+  JamPlayer bleibt bei Antwort 225/227 (Bewertung auch außerhalb der Bibliothek) – bewusste Abweichung,
+  in FEATURES.md als JamPlayer-Erweiterung führen. Bibliothek mit Inhalt in AIMP folgt in X6.
+2026-12-22 Implementierungs-Team: X3 „Schlaftimer und Wecker, nicht verfügbare Einträge“ auf
+  t06-x3 (ab e7d9c4e). Grundlage: Auftrag X3, skin-list-controls.md §3.9, skin-data-providers.md
+  (prvScheduler, acOptionShutdown), ui-menus.md (Symbol „Scheduler“); Antworten 238–243.
+- §3.9: jam-skin-engine TrackData.missing, PlaylistData.missing_text; Zeile 1 Dateiname ohne
+  Endung, Zeile 2 „< nicht gefunden >“, keine Dauer, Farbe FontDisabled aus der Menügruppe des
+  Schemas (MenuSkin::scheme_disabled_color); Gruppensumme ohne diese Dauern. jam-session merkt
+  fehlende Dateien beim Abspielen (take_missing) und überspringt sie; App prüft beim Laden/Import.
+- Meldungsfenster msgwin.rs (Fensterschlüssel 12): Ja/Nein/OK, Tasten; Löschnachfrage der
+  Playlists dorthin (Antwort 240), alte Menü-Nachfrage entfernt.
+- Schlaftimer/Wecker: clock.rs (Uhr, JAMPLAYER_TEST_CLOCK_SPEED für Xvfb), sched.rs (Logik,
+  Ausklingen, Anstieg), schedwin.rs (Dialog, Schlüssel 13), schedctl.rs (Anbindung, Countdown
+  30 s vor Ruhezustand/Herunterfahren, Tooltip). jam-desktop power.rs: logind Suspend/PowerOff
+  (system bus); TrayState.extra als zweite Tooltip-Zeile. jam-session Settings.sleep/alarm
+  (Timer laufen nach Neustart nicht weiter, der Wecker schon). Neue direkte Abhängigkeit chrono
+  in jamplayer (schon im Workspace über jam-tags).
+Angepasste Tests: jamplayer plmanage rename_and_delete (Meldungsfenster statt Menü); GUI
+  playlist_manage_export_import (Knopf „Löschen“ im Fenster „Playlist löschen“); jam-desktop
+  tray menu_layout_and_labels (Feld extra); jam-skin-engine playlist_t4 two_groups (Default).
+Tests (neu): jam-skin-engine playlist_t4 missing_entry_shown_dimmed,
+  missing_entry_without_scheme_color; jam-session missing_entries_skipped_and_reported,
+  settings sleep_and_alarm; jam-desktop logind_suspend_and_power_off (Attrappe auf privatem
+  Bus), Tooltip-Zeile in tray_portal; jamplayer clock, sched (5), msgwin, schedwin (2),
+  schedctl sleep_after_one_minute_fades_and_stops, sleep_at_end_of_track,
+  sleep_quit_and_power, alarm_plays_playlist_with_ramp, alarm_plays_file,
+  dialog_saves_settings_and_restart, missing_entries_shown_and_skipped; GUI
+  sleep_timer_stops_playback (simulierte Uhr, Menü → Dialog → OK, Wiedergabe angehalten).
+Rückfragen: 244–251.
+
+2026-12-22 Spec-Team: X3 zusammengeführt (2af2188), Antworten 244–251; make ci grün (791 Tests).
+  Hinweis: Test-Xvfb-Prozesse bleiben als Zombies (306 nach drei CI-Läufen; PID 1 räumt nicht ab) –
+  BUG-018-Folge außerhalb der Tests? beobachten.
+
+2026-12-22 Implementierungs-Team: BUG-021 und X4 „Konverter, Grundstufe“ auf t06-x4 (ab
+  894d6dc). Grundlage: Auftrag X4 (JamPlayer-Festlegung), Antworten 244–251.
+- BUG-021: Zombies nach CI. Gemessen: je `xvfb-run` ein Xvfb, je `dbus-run-session` ein
+  dbus-daemon, je weston-Lauf weston-keyboard/-desktop-shell. Neues Werkzeug apps/jam-reap
+  (Unter-Reaper, erntet Waisen, beendet Reste, reicht den Exit-Code durch); Makefile startet
+  test-gui, test-desktop, test-wayland, smoke, test-skin-scripts über $(REAP). PID-Namensraum
+  (unshare) verworfen (Xvfb als Init nicht beendbar).
+- X4: Crate jam-convert (format.rs Encoder-Argumente und Erkennung im PATH, template.rs
+  Vorlagen/Bereinigung/freie Namen, wav.rs eigener Schreiber 16/24 bit inkl. EXTENSIBLE,
+  job.rs Dekodieren → [Converter] → PCM-Pipe → .part → Tags/Cover → Umbenennen, batch.rs
+  N Arbeits-Threads mit Reservierung der Namen, Fortschritt, Abbrechen, Fehlerliste).
+  jam-tags fileinfo::write_new (Tags + Titelbild in neue Dateien). jam-session
+  Settings.convert. App: convwin.rs (Dialog, Fensterschlüssel 14), convctl.rs (Anbindung,
+  Ordnerauswahl, Takt, „In Playlist aufnehmen“), Kontextmenüs Playlist („convert“) und
+  Bibliothek („ml.convert“). Containerfile + opus-tools; .deb Recommends flac, vorbis-tools,
+  lame, opus-tools.
+Angepasste Tests: jamplayer skinwin playlist_context_menu (Eintrag „Konvertieren …“,
+  Höhe +20); GUI menus_open_choose_and_shortcuts (erwartetes Kontextmenü mit
+  „Konvertieren …“, Liste jetzt context_menu_items; Klick auf „Ausgewählte entfernen“ eine
+  Zeile tiefer); jamplayer mlwin Kontextmenü-Kennungen
+  (+ ml.convert).
+Tests (neu): jam-reap parent_from_stat; jam-convert format (2), template (5), wav (2),
+  tests/convert.rs flac_round_trip_is_bit_exact (16/24 bit, Mono/Stereo/6 Kanäle),
+  wav_round_trip, lossy_formats_keep_duration_and_tags (Vorbis, MP3 CBR/VBR, Mono, 6 → 2,
+  Opus), resample_to_48k, batch_names_conflicts_and_errors, cancel_leaves_nothing,
+  single_job_reports_progress; jam-session settings convert_settings; jamplayer convwin (3),
+  convctl convert_two_titles_and_add_to_playlist, closing_cancels_run,
+  context_menus_offer_convert; GUI convert_two_titles_to_flac.
+Rückfragen: 252–258.
+
+2026-12-22 Spec-Team: X4 zusammengeführt (d8cef04), Antworten 252–258; make ci grün (816 Tests),
+  Zombies vor/nach make ci 314/314 (BUG-021 bestätigt). X5 als JamPlayer-Festlegung beauftragt
+  (synchroner Liedtext; Hervorhebungsfarbe aus dem Skin-Schema, Beobachtung in AIMP entfällt –
+  Verhalten von AIMP bei synchronen Liedtexten nicht beobachtet [UNBESTÄTIGT]).
+
+2026-12-22 Spec-Team (X6): Bibliothek mit Inhalt in der Referenzumgebung beobachtet (Ordner über
+  „Files Monitoring“ hinzugefügt) und mit JamPlayer verglichen → skin-list-controls.md §3.10:
+  Zeilenhöhe 21 statt 13, linke Liste „(show all)“ + Ordner bei „No grouping“, Buchstabenindex,
+  Vorgabesortierung. Nachauftrag in X6.
+2026-12-22 Implementierungs-Team: X5 „Synchroner Liedtext“ auf t06-x5 (ab afcbb51). Grundlage:
+  Auftrag X5 (JamPlayer-Festlegung, Antwort 230), Antworten 252–258; kein Verhalten des
+  Fremdprodukts verwendet.
+- jam-tags: lrc.rs parse() → Synced { text, times } (Anzeigetext wie bisher, Zeitmarken je
+  Zeile; mehrere Marken, [offset:±ms], Bruchteile 1–3 Stellen, kaputte Zeilen als Text),
+  current_line(), line_time(), from_entries() (SYLT, Silben); display_text() nutzt parse().
+  Neues Modul lyrics.rs: load(path, tag) mit Reihenfolge SYLT > Tag mit Marken > .lrc > Tag,
+  sylt() über lofty (Frame::Binary „SYLT“ → SynchronizedTextFrame::parse; MP3/WAV/AIFF;
+  MPEG-Frames über Samples je Frame und Abtastrate), .lrc als UTF-8/BOM/Latin-1.
+- jam-skin-engine: LineMark (Zeile, Farbe) je Text in einem LayoutScrollView
+  (set_line_mark/line_mark; Farbe ersetzt die Textfarbe der Zeile, ohne Farbe fett),
+  text_line_in_view, text_line_at, nodes_bound_to, Form::playlist_playing_color
+  (ItemLine1Fonts.Playing, auch in angedockten Formularen).
+- jamplayer: lyricsync.rs (Ziel im oberen Drittel, weiche Schritte, 5 s Ruhe; reine Logik mit
+  simulierter Zeit getestet); formwins.rs lädt den Liedtext über jam_tags::lyrics, bestimmt die
+  aktuelle Zeile aus position_ms der Engine, markiert und scrollt die Infobox (Takt 50 ms
+  während der Bewegung), erkennt eigenes Blättern am geänderten Bildlauf nach Rad/Leiste/
+  Tasten, Klick auf eine Zeile → Session::seek. infowin.rs: Karte „Liedtext“ aus derselben
+  Quelle, Hervorhebung (Kontrastprüfung) und Mitscrollen in Zeilen.
+Angepasste Tests: keine geänderten Erwartungen. testskin: ItemLine1Fonts der Test-Playlist hat
+  zusätzlich den Zustand „Playing“ (PL_PLAYING_FONT) für die Farbe der aktuellen Zeile.
+Tests (neu): jam-tags lrc times_and_fractions, parse_with_several_times_and_offset,
+  negative_offset_and_unsorted, current_line_by_position, sylt_entries; lyrics frame_lengths,
+  decode_bom_and_latin1; tests/lyrics.rs source_order, lrc_file_upper_case_and_latin1,
+  sylt_in_mpeg_frames (lame); jamplayer lyricsync target_in_upper_third,
+  steps_are_smooth_and_reach_target, user_scroll_pauses_five_seconds,
+  no_current_line_and_reset; formwins infobox_synced_lyrics (Spulen, Farbe, Mitscrollen, Rad
+  hält an, Klick springt); infowin lyrics_synced_card; GUI infobox_synced_lyrics_follow_seek
+  (Xvfb: eigene .lrc, → spult vor, hervorgehobene Zeile wechselt).
+Rückfragen: 259–264.
+
+2026-12-22 Spec-Team: X5 zusammengeführt (ea27c23), Antworten 259–264; make ci grün (833 Tests).
+  Hinweis: assets/JAMPlayerIcon.svg ist im Arbeitsverzeichnis geändert (14:08, nicht durch Spec- oder
+  Implementierungs-Team) – vermutlich vom Projektinhaber; nicht mit eingecheckt.
+
+2026-12-22 Spec-Team: Neues Programm-Icon und Logo des Projektinhabers übernommen
+  (assets/JAMPlayerIcon.svg, assets/JAMPlayer-Logo.svg). Icon nach
+  packaging/common/icons/io.github.blacki73.JamPlayer.svg kopiert, PNGs mit `make icons` neu
+  gerastert (hicolor 32–256, Fensterbild); make ci grün (833 Tests).
+2026-12-22 Implementierungs-Team: X6 „Abgleich mit AIMP“ auf t06-x6 (ab e92aec3). Grundlage:
+  docs/spec/playlist-aimppl.md v0.1 und skin-list-controls.md §3.10; sonst nichts Fremdes gelesen
+  (keine Referenzbilder, keine fremden Skins, keine Dateien unter testdata/thirdparty/ oder
+  spec-ref/). Testdateien synthetisch im Testcode (UTF-16 LE mit BOM, CRLF).
+- jam-playlist: formats/aimppl.rs (Abschnitte #-----X-----#, Name/PlaybackCursor, Einträge mit
+  bis zu 27 Feldern, Felder 2–11 und 15 als Vorgabe, Gruppenköpfe „-…“ übergangen; Pfade:
+  umgesetzt → Nachbarordner → nicht verfügbar), Format::Aimppl4 (nur lesen), read_list() mit
+  Name und Cursor; Entry um album_artist, disc_number, composer, publisher erweitert (auch im
+  Sitzungsstand).
+- jamplayer: pl_import nimmt Name und Cursor (Cursor wird bei gestoppter Wiedergabe der aktuelle
+  Titel); fehlende Dateien zeigen alle Angaben aus der Playlist. Bibliothek: linke Liste bei
+  „Keine Gruppierung“ mit „(alle anzeigen)“ und Musikordnern (Filter Filter::under), Buchstaben-
+  index (LibraryView.index/index_selected, LibraryHit::IndexCell), Sortierung nach Dateipfad.
+  Meldungsfenster: Hinweise mit „OK“ (MsgPurpose::Notice, Höhe nach Text) statt zenity/kdialog
+  für Über, Skinfehler, Import/Export, fehlende Dateiauswahl; menus::show_message entfernt.
+- jam-skin-engine: Zeilenhöhe von MLTable/MLGroupingTree mit Inhalt ohne RowContentOffsets =
+  Zeilenhöhe der Schrift mit |Height| als Größe + 5 (ML_ROW_EXTRA, ml_line_height); ohne Inhalt
+  unverändert (Ruhezustands-Bildtests gleich); Index-Zellen nach „*“ gezeichnet und treffbar.
+Angepasste Tests: keine geänderten Erwartungen (Ruhezustand unverändert).
+Tests (neu): jam-playlist aimppl sections_and_fields, cursor_and_short_lines, paths;
+  tests/aimppl.rs five_entries_group_header_bom_crlf, underscore_title_empty_list_utf8_missing_
+  and_short, neighbour_folder_wins_for_other_drive; jamplayer plmanage import_aimppl4,
+  notices_use_own_message_window; mlwin content_without_grouping.
+Nicht möglich (Cleanroom): Bildtest mit Pandemic – Rückfrage 267 an das Spec-Team.
+Rückfragen: 265–270.
+
+2026-12-22 Spec-Team: X6 zusammengeführt (b767411), Antworten 265–270; make ci grün (842 Tests).
+  Bildvergleich Bibliothek mit Inhalt (Pandemic): Zeilenraster identisch; Rest (Textabstand links
+  3–4 px, Buchstabenzelle) als Nachtrag in X7.
+
+2026-12-22 Implementierungs-Team: X7 „Freigabe 0.6.0“ auf t06-x7 (ab de677ac). Grundlage:
+  Antworten 265–270 (267: Bildvergleich des Spec-Teams), sonst nichts Fremdes gelesen.
+- jam-skin-engine: Zelltext in MLTable/MLGroupingTree ohne RowContentOffsets 4 bzw. 3 px vom
+  linken Rand (ML_TABLE_TEXT_INSET, ML_TREE_TEXT_INSET); Buchstabenzellen des Index ohne Abstand
+  direkt neben „*“. Keine Skin-Eigenschaft dafür in den Specs gefunden → Vorschlag, Rückfrage
+  271. Ruhezustand unverändert.
+- 265 geprüft: anderes Laufwerk als Z: nimmt den umgesetzten Pfad schon jetzt nicht, nur die
+  Nachbarordner-Regel – keine Änderung nötig.
+- Version 0.6.0 (Workspace, Hilfe de/en, AppStream-Release 0.6.0 vom 2026-12-22), CHANGELOG
+  0.6.0 (Neu X1–X7, Geändert, Behoben BUG-020/021, Bekannte Grenzen neu), README (Status,
+  Checkliste 0.6.0, Bisheriges zusammengefasst, Paketnamen), PLAN (X7, Stand 0.6.0).
+- Smoke-Test (tools/smoke-test.sh): dazu smoke_import_aimppl4 (neu), smoke_convert_wav (neu,
+  gemeinsamer Ablauf convert_two_titles mit convert_two_titles_to_flac) und
+  sleep_timer_stops_playback (beschleunigte Uhr).
+Angepasste Tests: convert_two_titles_to_flac nutzt den gemeinsamen Ablauf; die Prüfung der
+  Sitzung sucht die Zieldateien über ihren Pfad („aus/N.ext“) statt die Endung zu zählen.
+Tests (neu): GUI smoke_import_aimppl4, smoke_convert_wav; mlwin content_without_grouping prüft
+  zusätzlich die Textabstände.
+Rückfragen: 271.
+
+2026-12-22 Spec-Team: X7 zusammengeführt (73f1c49), Antwort 271; make ci grün (844 Tests), make dist
+  baut jamplayer_0.6.0-1_amd64.deb und JamPlayer-0.6.0-x86_64.AppImage, `--version` meldet 0.6.0.
+  Bildvergleich Bibliothek: Textabstand behoben; Rest (Kürzung, Indexbuchstabe) für 0.7.
+  Wartet auf Freigabe durch den Projektinhaber.
+
+2026-12-22 Spec-Team: Freigabe 0.6.0 durch den Projektinhaber („Freigeben und weiter“);
+  testversion-0.6 nach main zusammengeführt, Tag v0.6.0 (nicht gepusht).

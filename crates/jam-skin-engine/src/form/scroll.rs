@@ -41,6 +41,15 @@ pub(super) struct ScrollViewState {
     pub sig: u64,
 }
 
+/// Hervorgehobene Zeile eines mehrzeiligen Texts in einer Ansicht (X5, synchroner Liedtext).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineMark {
+    /// Zeile (ab 0, Zeilen des Texts)
+    pub line: usize,
+    /// Textfarbe der Zeile (ARGB); `None` = fett in der Schriftfarbe
+    pub color: Option<u32>,
+}
+
 /// Was eine Bildlaufleiste bewegt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::form) enum ScrollTarget {
@@ -202,15 +211,100 @@ impl Form {
         let lh = text::line_height(&self.fonts, &style).unwrap_or(0).max(1);
         let rect = self.text_rect(i);
         let vr = self.nodes[view].rect;
+        let mark = self.line_marks.get(&i).copied();
         let mut out = Vec::new();
         for (k, line) in txt.lines().enumerate() {
             let lr = Rect::new(rect.x, rect.y + k as i32 * lh, rect.w, lh);
             if lr.bottom() <= vr.y || lr.y >= vr.bottom() || line.trim().is_empty() {
                 continue;
             }
-            out.extend(self.text_layout_at(i, line.to_owned(), Some(lr)));
+            let m = mark.filter(|m| m.line == k);
+            let bold = m.is_some_and(|m| m.color.is_none());
+            let mut l = self.text_layout_at(i, line.to_owned(), Some(lr), bold);
+            if let (Some((_, layout)), Some(c)) = (l.as_mut(), m.and_then(|m| m.color)) {
+                layout.color = c;
+            }
+            out.extend(l);
         }
         Some(out)
+    }
+
+    /// Zeile `mark` des mehrzeiligen Texts `i` hervorheben (X5; `None` = keine); `true` bei
+    /// Änderung. Wirkt nur, solange `i` in einem `LayoutScrollView` steht.
+    pub fn set_line_mark(&mut self, i: usize, mark: Option<LineMark>) -> bool {
+        if i >= self.nodes.len() {
+            return false;
+        }
+        let old = match mark {
+            Some(m) => self.line_marks.insert(i, m),
+            None => self.line_marks.remove(&i),
+        };
+        old != mark
+    }
+
+    /// Hervorgehobene Zeile des Texts `i` (X5).
+    pub fn line_mark(&self, i: usize) -> Option<LineMark> {
+        self.line_marks.get(&i).copied()
+    }
+
+    /// Ansicht über dem Element `i` (der nächste `LayoutScrollView` darüber).
+    fn enclosing_view(&self, i: usize) -> Option<usize> {
+        let mut cur = self.nodes.get(i)?.parent;
+        while let Some(c) = cur {
+            if self.is_scroll_view(c) {
+                return Some(c);
+            }
+            cur = self.nodes[c].parent;
+        }
+        None
+    }
+
+    /// Zeile `line` des mehrzeiligen Texts `i` in seiner Ansicht (X5): (Ansicht, Oberkante der
+    /// Zeile relativ zur Oberkante des Inhalts ohne Bildlauf, Zeilenhöhe). `None` außerhalb
+    /// einer Ansicht.
+    pub fn text_line_in_view(&self, i: usize, line: usize) -> Option<(usize, i32, i32)> {
+        let view = self.enclosing_view(i)?;
+        let style = self.make_style(&self.text_font_of(i), HAlign::Left, VAlign::Top);
+        let lh = text::line_height(&self.fonts, &style).unwrap_or(0).max(1);
+        let top = self.text_rect(i).y + self.scroll_view_offset(view) - self.nodes[view].rect.y;
+        Some((view, top + line as i32 * lh, lh))
+    }
+
+    /// Text in einer Ansicht unter (`x`, `y`) und die Zeile darin (X5, Klick auf eine
+    /// Liedtextzeile): (Element, Zeile). Nur sichtbare Zeilen innerhalb der Ansicht.
+    pub fn text_line_at(&self, x: i32, y: i32) -> Option<(usize, usize)> {
+        (0..self.nodes.len()).rev().find_map(|i| {
+            let n = &self.nodes[i];
+            if n.kind != NodeKind::Control || !n.visible {
+                return None;
+            }
+            let txt = self.text_of(i)?;
+            let view = self.enclosing_view(i)?;
+            let vr = self.nodes[view].rect;
+            let r = self.text_rect(i);
+            if !self.nodes[view].visible
+                || x < r.x
+                || x >= r.right()
+                || y < vr.y.max(r.y)
+                || y >= vr.bottom()
+            {
+                return None;
+            }
+            let (_, _, lh) = self.text_line_in_view(i, 0)?;
+            let k = ((y - r.y) / lh) as usize;
+            (k < txt.lines().count()).then_some((i, k))
+        })
+    }
+
+    /// Elemente mit einer Bindung an `source`.`pin` (z. B. `prvPlayingFileInfo`.`LiveLyrics`).
+    pub fn nodes_bound_to(&self, source: &str, pin: &str) -> Vec<usize> {
+        (0..self.nodes.len())
+            .filter(|&i| {
+                self.nodes[i].bindings.iter().any(|b| {
+                    b.source.eq_ignore_ascii_case(source) && b.source_pin.eq_ignore_ascii_case(pin)
+                })
+            })
+            .collect()
     }
 
     /// Zeilenhöhe der Ansicht `i`: die größte ihrer Texte, ohne Text [`FALLBACK_LINE`].

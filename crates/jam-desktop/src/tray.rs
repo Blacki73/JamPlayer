@@ -97,6 +97,9 @@ pub struct TrayState {
     pub control: bool,
     /// Menütexte in der Sprache der Oberfläche (V5); Vorgabe Deutsch
     pub labels: TrayLabels,
+    /// Weitere Zeile des Tooltips (X3: Schlaftimer mit Restzeit, nächster Wecker); leer =
+    /// keine
+    pub extra: String,
 }
 
 /// Texte des Menüs und Tooltips (V5: von der Anwendung übersetzt).
@@ -347,16 +350,20 @@ impl Item {
     /// Tooltip: (Symbolname, Bilder, Überschrift, Text).
     #[zbus(property(emits_changed_signal = "false"))]
     fn tool_tip(&self) -> (String, Vec<IconPixmap>, String, String) {
-        let (title, none) = {
+        let (title, none, extra) = {
             let g = lock(&self.shared);
-            (g.state.title.clone(), g.state.labels.no_title.clone())
+            (
+                g.state.title.clone(),
+                g.state.labels.no_title.clone(),
+                g.state.extra.clone(),
+            )
         };
-        (
-            ICON_NAME.into(),
-            Vec::new(),
-            "JamPlayer".into(),
-            if title.is_empty() { none } else { title },
-        )
+        let mut text = if title.is_empty() { none } else { title };
+        if !extra.is_empty() {
+            text.push('\n');
+            text.push_str(&extra);
+        }
+        (ICON_NAME.into(), Vec::new(), "JamPlayer".into(), text)
     }
     #[zbus(property(emits_changed_signal = "const"))]
     fn item_is_menu(&self) -> bool {
@@ -560,7 +567,10 @@ impl Tray {
             (old, g.revision)
         };
         let server = self.conn.object_server();
-        if old.title != st.title || old.labels.no_title != st.labels.no_title {
+        if old.title != st.title
+            || old.labels.no_title != st.labels.no_title
+            || old.extra != st.extra
+        {
             if let Ok(i) = server.interface::<_, Item>(ITEM_PATH) {
                 let _ = zbus::block_on(Item::new_tool_tip(i.signal_emitter()));
             }
@@ -617,6 +627,7 @@ mod tests {
             visible: false,
             control: false,
             labels: TrayLabels::default(),
+            extra: String::new(),
         };
         let l = layout(0, -1, &[], &st).unwrap();
         assert_eq!(l.children.len(), 9);

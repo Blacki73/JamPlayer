@@ -246,6 +246,25 @@ impl Form {
         self.make_style(&f, h, VAlign::Center)
     }
 
+    /// Schriftfarbe des laufenden Eintrags (`ItemLine1Fonts`, Zustand `Playing`) der ersten
+    /// Playlist dieses Formulars bzw. seiner angedockten Formulare (z. B. `PlaylistFrame`),
+    /// falls der Skin sie setzt (X5: aktuelle Liedtextzeile).
+    pub fn playlist_playing_color(&self) -> Option<u32> {
+        (0..self.nodes.len())
+            .filter(|&k| self.is_playlist(k))
+            .find_map(|k| {
+                let g = self.pl_prop(k, "ItemLine1Fonts")?;
+                let el = find_in(&g.children, "Playing")?;
+                self.resources.resolve_list_font(el).color
+            })
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .chain(&self.undocked)
+                    .find_map(|d| d.form.playlist_playing_color())
+            })
+    }
+
     /// Farbe aus `ItemBackgroundColors` im ersten vorhandenen Zustand.
     fn pl_state_color(&self, i: usize, states: &[String]) -> Option<u32> {
         self.pl_group_color(i, "ItemBackgroundColors", states)
@@ -534,7 +553,13 @@ impl Form {
                     // Antwort 134 (b): Text senkrecht mittig im Kasten der Schalter (y 7, Höhe
                     // max(h, Schalter) = Kopfhöhe − 13) [UNBESTÄTIGT]
                     let bx = Rect::new(0, row.y + 7, 0, (row.h - 13).max(0));
-                    let total: u64 = entries.iter().map(|&k| data.entries[k].duration_ms).sum();
+                    // nicht verfügbare Einträge zählen mit, ohne Dauer (§3.9)
+                    let total: u64 = entries
+                        .iter()
+                        .map(|&k| &data.entries[k])
+                        .filter(|t| !t.missing)
+                        .map(|t| t.duration_ms)
+                        .sum();
                     let info = format!("{} / {}", entries.len(), template::short_duration(total));
                     // Angabe rechts, nur auf die Liste beschnitten (Antworten 132 (4), 134 (b),
                     // 137 (b)): letztes deckendes Pixel bei Knopf-x − 4 (Knopf rechts), sonst
@@ -586,8 +611,14 @@ impl Form {
                     // Antwort 134 (a): Pandemic (Schalter 16 breit bei 6) Nummer ab 25,
                     // Text ab 40 → Spalte beginnt 1 px nach dem Schalter
                     nx += 1;
-                    let s1 = self.pl_style(i, "ItemLine1Fonts", &states, HAlign::Left);
-                    let s2 = self.pl_style(i, "ItemLine2Fonts", &states, HAlign::Left);
+                    let mut s1 = self.pl_style(i, "ItemLine1Fonts", &states, HAlign::Left);
+                    let mut s2 = self.pl_style(i, "ItemLine2Fonts", &states, HAlign::Left);
+                    // nicht verfügbar (§3.9): beide Zeilen gedämpft
+                    if t.missing {
+                        let c = self.missing_color(&s2);
+                        s1.color = c;
+                        s2.color = c;
+                    }
                     // Antwort 132 (1): Nummernspalte ab nx, Breite = Vorschub von „N.“ der
                     // höchsten Nummer; Text 7 px danach; Nummer rechtsbündig (Vorschub) bis
                     // Text − 5 [UNBESTÄTIGT]
@@ -597,12 +628,22 @@ impl Form {
                     let num_x = tx - 5 - self.advance(&s1, &num);
                     let line = |x: i32, w: i32, t: Rect| Rect::new(x0 + x, t.y, w.max(0), t.h);
                     self.push_text(ops, &num, &s1, line(num_x, tx - num_x, t1), r);
-                    // Antwort 132 (3): Dauer, letztes deckendes Pixel bei R − 7
-                    let dur = template::short_duration(t.duration_ms);
-                    let dur_x = self.push_text_ink_right(ops, &dur, &s1, x0 + m.right - 7, t1, r);
+                    // Antwort 132 (3): Dauer, letztes deckendes Pixel bei R − 7; nicht verfügbar:
+                    // keine Dauer, Zeile 1 = Dateiname ohne Endung (§3.9)
+                    let dur_x = if t.missing {
+                        x0 + m.right - 1
+                    } else {
+                        let dur = template::short_duration(t.duration_ms);
+                        self.push_text_ink_right(ops, &dur, &s1, x0 + m.right - 7, t1, r)
+                    };
                     let info = TextValue::FileInfo(Box::new(t.clone()));
                     let main_w = (dur_x - x0 - 6 - tx).max(0);
-                    let main = self.fit(&s1, &template::render(FORMAT_MAIN_LINE, &info), main_w);
+                    let main_text = if t.missing {
+                        t.file_stem()
+                    } else {
+                        template::render(FORMAT_MAIN_LINE, &info)
+                    };
+                    let main = self.fit(&s1, &main_text, main_w);
                     self.push_text(ops, &main, &s1, line(tx, main_w, t1), r);
                     // Bewertungsbilder: fünf nebeneinander, das letzte endet bei R; Einzelbild 0 =
                     // keine Bewertung, 1 = gesetzter Stern (W3) [UNBESTÄTIGT: Einzelbild 1]
@@ -622,13 +663,26 @@ impl Form {
                         }
                     }
                     let second_w = (marks_x - 6 - tx).max(0);
-                    let second =
-                        self.fit(&s2, &template::render(FORMAT_SECOND_LINE, &info), second_w);
+                    let second_text = if t.missing {
+                        data.missing_line().to_owned()
+                    } else {
+                        template::render(FORMAT_SECOND_LINE, &info)
+                    };
+                    let second = self.fit(&s2, &second_text, second_w);
                     self.push_text(ops, &second, &s2, line(tx, second_w, t2), r);
                 }
             }
         }
         let _ = bw;
+    }
+
+    /// Farbe nicht verfügbarer Einträge (§3.9): `FontDisabled` des Schemas (Gruppe `menu`),
+    /// sonst die Farbe der Zeile 2 mit halber Deckkraft.
+    fn missing_color(&self, line2: &TextStyle) -> u32 {
+        self.scheme_disabled_color().unwrap_or_else(|| {
+            let a = (line2.color >> 24) / 2;
+            (a << 24) | (line2.color & 0x00FF_FFFF)
+        })
     }
 
     fn pl_color_prop(&self, i: usize, name: &str) -> Option<u32> {

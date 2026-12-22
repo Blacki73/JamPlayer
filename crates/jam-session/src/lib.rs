@@ -31,6 +31,8 @@ pub struct Session {
     position: Duration,
     /// Position für [`Session::resume`] nach dem Wiederherstellen.
     resume_position: Duration,
+    /// Beim Abspielen als fehlend erkannte Dateien (X3), bis [`Session::take_missing`].
+    missing: Vec<std::path::PathBuf>,
 }
 
 /// Quelle für die Engine; `None` für nicht (noch nicht) abspielbare Orte (URLs, Phase 11).
@@ -60,6 +62,21 @@ impl Session {
             state: PlayerState::Stopped,
             position: Duration::ZERO,
             resume_position: Duration::ZERO,
+            missing: Vec::new(),
+        }
+    }
+
+    /// Seit dem letzten Aufruf beim Abspielen als fehlend erkannte Dateien (X3,
+    /// `skin-list-controls.md` §3.9: die Oberfläche zeigt sie danach als nicht verfügbar).
+    pub fn take_missing(&mut self) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut self.missing)
+    }
+
+    /// Datei des Eintrags fehlt (nur lokale Dateien).
+    fn file_missing(&self, item: ItemRef) -> Option<std::path::PathBuf> {
+        match self.entry(item)?.location.as_ref()? {
+            Location::File(p) if !p.exists() => Some(p.clone()),
+            _ => None,
         }
     }
 
@@ -122,9 +139,28 @@ impl Session {
     fn start_current(&mut self) -> bool {
         // eine wiederhergestellte Position gilt nur bis zum nächsten Start
         self.resume_position = Duration::ZERO;
-        let Some(item) = self.nav.current() else {
+        let Some(mut item) = self.nav.current() else {
             return false;
         };
+        // fehlende Dateien überspringen (X3); höchstens einmal rund um die Playlist
+        let limit = self.playlists.get(item.playlist).map_or(0, |l| l.len()) + 1;
+        for _ in 0..limit {
+            let Some(path) = self.file_missing(item) else {
+                break;
+            };
+            self.missing.push(path);
+            match self.nav.advance(Advance::Skip, &self.playlists) {
+                Some(next) if next != item => item = next,
+                _ => {
+                    self.stop();
+                    return false;
+                }
+            }
+        }
+        if self.file_missing(item).is_some() {
+            self.stop();
+            return false;
+        }
         let Some(src) = self.tagged_source(item) else {
             return false;
         };
@@ -272,8 +308,14 @@ impl Session {
                 self.fill_metadata(item, info);
                 self.playing = Some((item, info.clone()));
             }
-            // Auch ein fehlerhafter Titel ist „verbraucht“: danach weiterplanen.
-            PlayerEvent::TrackError { tag, .. } => self.committed(*tag),
+            // Auch ein fehlerhafter Titel ist „verbraucht“: danach weiterplanen. Fehlt die
+            // Datei, erfährt es die Oberfläche (X3).
+            PlayerEvent::TrackError { tag, path, .. } => {
+                if !path.exists() {
+                    self.missing.push(path.clone());
+                }
+                self.committed(*tag)
+            }
             PlayerEvent::Position { position, .. } => self.position = *position,
             PlayerEvent::StateChanged(s) => self.state = *s,
             PlayerEvent::QueueFinished => {

@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-wine \
         vorbis-tools \
         lame \
+        opus-tools \
         xvfb \
         xauth \
         weston \
@@ -32,7 +33,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # binutils/curl/file: Paketbau (.deb via dpkg-deb, AppImage via appimagetool).
 # libasound2-dev: ALSA-Ausgabe (cpal, jam-audio).
-# flac/vorbis-tools/lame: erzeugen Testdateien für `make test-formats` (nur Test, nicht im Paket).
+# flac/vorbis-tools/lame: erzeugen Testdateien für `make test-formats`; seit X4 mit opus-tools
+#   auch die Encoder des Konverters (Tests in jam-convert und GUI; im .deb als Recommends).
 # xvfb/xauth: virtueller X-Server für `make test-gui` (Smoke-Test des Fensters, Testversion T1).
 # weston: Wayland-Compositor ohne Bildschirm (headless) für `make test-wayland` (BUG-010).
 # libx11-xcb1/libxcursor1/libxrandr2/libxi6/libxkbcommon-x11-0: Laufzeitbibliotheken, die winit

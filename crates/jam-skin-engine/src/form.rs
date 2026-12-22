@@ -34,10 +34,12 @@ mod wave;
 
 pub use lists::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use lists::{
-    playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
-    PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE, ML_COLUMNS,
+    ml_line_height, playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics,
+    PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
+    ML_COLUMNS, ML_ROW_EXTRA,
 };
 
+pub use scroll::LineMark;
 pub use tabs::TabItem;
 
 pub use displays::{
@@ -317,6 +319,8 @@ pub struct Form {
     split_sizes: HashMap<usize, i32>,
     /// Bildlauf der `LayoutScrollView` (W4): Knoten → Versatz und Inhaltskennung.
     scroll_views: HashMap<usize, scroll::ScrollViewState>,
+    /// Hervorgehobene Zeile mehrzeiliger Texte in einer Ansicht (X5): Text → Zeile, Farbe.
+    line_marks: HashMap<usize, scroll::LineMark>,
     /// Fenster hat den Tastaturfokus (Listen: `…Inactive`-Farben ohne Fokus; U2).
     list_active: bool,
     /// Zeittakt: Timer, Verzögerer, Animatoren, `OnResize` (T6).
@@ -482,6 +486,7 @@ impl Form {
             playlist_ui: HashMap::new(),
             split_sizes: HashMap::new(),
             scroll_views: HashMap::new(),
+            line_marks: HashMap::new(),
             list_active: true,
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
@@ -2979,7 +2984,7 @@ impl Form {
 
     /// Wie [`Form::text_layout`] mit vorgegebenem Text.
     pub(super) fn text_layout_with(&self, i: usize, txt: String) -> Option<(String, TextLayout)> {
-        self.text_layout_at(i, txt, None)
+        self.text_layout_at(i, txt, None, false)
     }
 
     /// Gesetzte Texte von Objekt `i` in Zeichenreihenfolge: mehrzeiliger Text in einem
@@ -3000,9 +3005,14 @@ impl Form {
         i: usize,
         txt: String,
         line: Option<Rect>,
+        bold: bool,
     ) -> Option<(String, TextLayout)> {
         let n = &self.nodes[i];
         let mut f = self.text_font_of(i);
+        if bold {
+            let st = f.style.unwrap_or_default();
+            f.style = Some(crate::resources::FontStyle { bold: true, ..st });
+        }
         let button = n.class.eq_ignore_ascii_case("Button");
         let search = n.class.eq_ignore_ascii_case("SearchEdit");
         let halign = if search {

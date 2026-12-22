@@ -1340,3 +1340,126 @@ das Ziel verfehlt (erneute Rückfrage). Für 0.5.0 als bekannte Grenze geführt.
 
 Geprüft nach dem Zusammenführen (f6b9e89): make ci grün (749 Tests), make dist baut die
 0.5.0-Pakete, `--version` meldet 0.5.0. Wartet auf Freigabe durch den Projektinhaber.
+
+## Rückfragen zu X2 „Playlists verwalten“ (2026-12-22, Branch t06-x2; JamPlayer-Festlegung)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 238 | 2026-12-22 | Auftrag X2 Punkt 1; Specs nennen keine Kürzel für Playlist-Verwaltung | **Tastenkürzel.** Vorschlag: Strg+N neue Playlist, F2 umbenennen, Strg+W löschen (bzw. leeren, wenn es die letzte ist), alle im Dialog „Einstellungen“ neu belegbar. Export/Import bekommen kein Kürzel (Strg+S/Strg+O frei gelassen; die Seite „Tastenkürzel“ hat nur Platz für 17 Zeilen, Zeilenhöhe dafür 20 → 18 px). Einverstanden? | So umgesetzt. |
+| 239 | 2026-12-22 | Auftrag X2 Punkt 1 („Eingabedialog … oder direkt in der Registerkarte“) | **Umbenennen** über einen eigenen kleinen Dialog „Playlist umbenennen“ (Aussehen wie die Einstellungen, Name vorausgewählt, Eingabe bestätigt, Escape bricht ab, leerer Name wird abgelehnt) statt Bearbeiten in der Karte, weil Skins die Karten ohne Textfeld zeichnen. Bei intelligenten Playlists wird der Name der Definition mitgeändert. Einverstanden? | Dialog. |
+| 240 | 2026-12-22 | Auftrag X2 Punkt 1 („Löschen mit Nachfrage“) | **Nachfrage als Menü**: „„Name“ mit n Einträgen löschen?“ (nicht wählbare Kopfzeile), „Löschen“, „Abbrechen“; bei der letzten Playlist entsprechend „Leeren“. Geöffnet an der Stelle des auslösenden Menüs bzw. an der Maus (Strg+W). Ein eigenes Meldungsfenster gibt es noch nicht. Leere Playlists werden ohne Nachfrage gelöscht. Einverstanden? | Menü als Nachfrage. |
+| 241 | 2026-12-22 | Auftrag X2 Punkt 3/4 (`#EXTINF:sek,Interpret - Titel`) | **EXTINF-Text beim Import**: geteilt am ersten „ - “ in Interpret und Titel (nur wenn beide Teile nicht leer sind), sonst ganz als Titel. Titel, die selbst „ - “ enthalten, werden dadurch falsch geteilt, bis die Tags gelesen sind (die Anzeige nimmt danach die Tags der Datei). Einverstanden? | So umgesetzt. |
+| 242 | 2026-12-22 | Auftrag X2 Punkt 4 („Fehlende Dateien bleiben als nicht verfügbare Einträge“) | **Darstellung nicht verfügbarer Einträge**: Sie bleiben in der Playlist und zeigen Titel/Interpret/Dauer aus der Playlist-Datei; eine eigene Darstellung (z. B. grau) gibt es nicht, weil die Skin-Spec dafür keine Farbe nennt. „Nicht vorhandene entfernen“ entfernt sie wie bisher. Soll es eine Kennzeichnung geben, und woher kommt die Farbe? | Keine Kennzeichnung. |
+| 243 | 2026-12-22 | Auftrag X2 Punkt 3/4 | **Export/Import im Einzelnen**: Format nach Dateiendung (`.m3u8` Standard, wenn keine Endung; `.m3u` wie M3U8 in UTF-8 geschrieben – beim Lesen gilt Latin-1 nur, wenn die Datei kein gültiges UTF-8 ist –, `.xspf`, `.pls`); fehlende Tags werden vor dem Export aus den Dateien gelesen. Import über „Importieren …“ (Mehrfachauswahl) oder Ablegen auf der Registerleiste: jede Playlist-Datei wird eine neue Playlist (Name = Dateiname ohne Endung, bei Gleichheit „ (2)“ usw.), zugleich abgelegte Musikdateien/Ordner werden eine gemeinsame neue Playlist; anderswo Abgelegtes wird wie bisher an die gezeigte Playlist angehängt. Die zuletzt importierte wird gezeigt. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 238–243 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 238 | Einverstanden (Strg+N, F2, Strg+W; Zeilenhöhe 18 px). |
+| 239 | Einverstanden. |
+| 240 | Einverstanden bis ein Meldungsfenster existiert (X3 darf eines einführen, dann umstellen). |
+| 241 | Einverstanden. |
+| 242 | Beobachtet, siehe `skin-list-controls.md` §3.9 (v0.17): Dateiname ohne Endung, Zeile 2 „< nicht gefunden >“, keine Dauer, beide Zeilen gedämpft (Schema-`FontDisabled`). Bitte in X3 mit umsetzen. |
+| 243 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (331e72e): make ci grün (769 Tests).
+
+## Rückfragen zu X3 „Schlaftimer und Wecker, nicht verfügbare Einträge“ (2026-12-22, Branch t06-x3)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 244 | 2026-12-22 | Auftrag X3 Punkt 3 („wahlweise vorher ausklingen lassen“) | **Ausklingen** gilt für alle Aktionen (auch Beenden/Ruhezustand/Herunterfahren), nur bei laufender Wiedergabe, linear über 5–60 s (Schritte 5, 10, 15, 20, 30, 45, 60). Nach dem Anhalten wird die vorige Lautstärke wiederhergestellt. „Am Ende der Playlist“ klingt nicht aus (Ende nicht sicher vorhersehbar), „am Ende des Titels“ schon (Restzeit des Titels). Einverstanden? | So umgesetzt. |
+| 245 | 2026-12-22 | Auftrag X3 Punkt 3 (Restzeit im Tooltip) | **Restzeit „am Ende der Playlist“** = Rest des laufenden Titels + Summe der bekannten Dauern der folgenden Einträge der laufenden Playlist (ohne Zufall/Warteschlange, ohne nicht verfügbare). „Am Ende der Playlist“ löst aus, wenn die Wiedergabe von selbst endet (Stopp durch Nutzer zählt auch). Einverstanden? | Näherung. |
+| 246 | 2026-12-22 | Auftrag X3 Punkt 3/4 (Menü „Schlaftimer …“) | **Ein Dialog** „Schlaftimer und Wecker“ für beide (Abschnitte untereinander, Werte mit ‹ ›). Im Hauptmenü zwei Einträge „Schlaftimer …“ (Symbol 2 „Scheduler“, Haken solange er läuft) und „Wecker …“ (Haken wenn eingeschaltet), beide öffnen diesen Dialog; die Skin-Aktion `acOptionShutdown` ebenso. Minuten wählbar aus 1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240; Uhrzeiten in 5-Minuten-Schritten. Einverstanden? | So umgesetzt. |
+| 247 | 2026-12-22 | Auftrag X3 Punkt 4 (Quelle Playlist oder Datei) | **Wecker-Quelle**: Playlist nach Name (leer oder nicht gefunden = die gezeigte), gespielt ab ihrem ersten Eintrag; Datei wird an die gezeigte Playlist angehängt (falls sie dort noch nicht steht) und gespielt. Der Wecker startet auch, wenn schon etwas läuft (Neustart mit Anstieg von 0 auf die eingestellte Lautstärke). Verpasste Weckzeiten (Rechner im Ruhezustand) werden nicht nachgeholt, wenn mehr als eine Minute vergangen ist. Einverstanden? | So umgesetzt. |
+| 248 | 2026-12-22 | Antwort 240 (Meldungsfenster) | **Meldungsfenster**: eigenes kleines Fenster (420×170, Aussehen wie die Einstellungen, immer im Vordergrund) mit Ja/Nein bzw. OK; Löschnachfrage jetzt dort („Löschen“ ist vorausgewählt, Escape = Abbrechen). Die übrigen Hinweise (Fehler beim Öffnen usw.) bleiben vorerst bei zenity. Soll die Vorauswahl bei „Abbrechen“ liegen, und sollen die übrigen Hinweise ebenfalls umziehen? | „Löschen“ vorausgewählt; Hinweise über zenity. |
+| 249 | 2026-12-22 | `skin-list-controls.md` §3.9 | **FontDisabled** wird aus der Menügruppe des Schemas gelesen (dort steht sie im Test-Skin); fehlt sie, wird Zeile 2 mit halber Deckkraft genommen. Die laufende Nummer wird ebenfalls gedämpft. Die Gruppensumme der Dauer lässt nicht verfügbare Einträge aus, die Anzahl zählt sie. Einverstanden? | So umgesetzt. |
+| 250 | 2026-12-22 | `skin-data-providers.md` `prvScheduler` | **Pins des Zeitplaners**: `State` = 1 bei laufendem Timer oder eingeschaltetem Wecker, `Time` = Restzeit (Wecker: bis zur nächsten Weckzeit), `Task` = „Schlaftimer“ bzw. „Wecker“, `DisplayValue` = „Task H:MM:SS“, `Flashing` wechselt jede Sekunde. `acOptionShutdown.State` = 1 dazu. Stimmt das Blinken mit der Referenz überein? | Wechsel je Sekunde. |
+| 251 | 2026-12-22 | Auftrag X3 Punkt 5 | **Uhr**: Zeitpunkte „zu einer Uhrzeit“ werden beim Einschalten in eine Laufzeit umgerechnet (Monotonuhr); eine Zeitumstellung während des laufenden Timers verschiebt ihn daher um eine Stunde. Der Wecker vergleicht dagegen jede Sekunde mit der Ortszeit. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 244–251 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 244–247 | Einverstanden. |
+| 248 | Einverstanden; übrige zenity-Hinweise in X7 auf das eigene Meldungsfenster umstellen (keine Fremdabhängigkeit für einfache Hinweise). |
+| 249–251 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (2af2188): make ci grün (791 Tests).
+
+## Rückfragen zu X4 „Konverter, Grundstufe“ (2026-12-22, Branch t06-x4; JamPlayer-Festlegung)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 252 | 2026-12-22 | Auftrag X4 Punkt 2/3 | **Bittiefe und Rundung**: Die Engine dekodiert zu `f32`; zurück geht es gerundet ohne Dither. FLAC übernimmt die Tiefe der Quelle (16 bzw. 24 bit; 8 → 16, über 24 → 24, unbekannt → 16), damit verlustfrei bleibt, was verlustfrei war (16/24-bit-Quellen kommen bitgleich heraus); WAV wie eingestellt (16/24); Vorbis, MP3, Opus bekommen 16 bit. Einverstanden, oder Dither beim Verkleinern? | Rundung, kein Dither. |
+| 253 | 2026-12-22 | Auftrag X4 Punkt 4 (Zielordner, Vorlage) | **Vorgabe-Zielordner** (solange keiner gewählt ist): Unterordner „konvertiert“ neben der ersten Quelle. **Vorlage**: Platzhalter `%Artist%` (ersatzweise Album-Interpret), `%AlbumArtist%`, `%Album%`, `%Title%` (ersatzweise Dateiname), `%TrackNumber%` (zweistellig), `%Year%`, `%Genre%`, `%FileName%`; `/` trennt Ordner, `/` in Werten wird `_`. Ersetzt werden Steuerzeichen und `\ : * ? " < > \|` (auch für FAT/exFAT-Datenträger); Leerzeichen, `-`, `_`, `.` am Rand entfallen (kein „ - Titel“ ohne Nummer, kein `..`); leere Ordner heißen „Unbekannt“. Teile höchstens 200 Bytes. Einverstanden? | So umgesetzt. |
+| 254 | 2026-12-22 | Auftrag X4 Punkt 4 (Tags) | **Tags** werden nach dem Kodieren mit `jam-tags` (lofty) geschrieben, nicht über Encoder-Optionen – für alle Formate gleich: Titel, Interpret, Album, Album-Interpret, Genre, Jahr, Nummer, Kommentar, Liedtext und das vordere Titelbild. ReplayGain-Werte werden **nicht** übernommen (nach verlustbehafteter Kodierung nicht mehr genau). Einverstanden? | So umgesetzt. |
+| 255 | 2026-12-22 | Auftrag X4 Punkt 3 (Abtastrate) | **Resampler vorhanden** (`rubato` in `jam-audio`): Auswahl „wie die Quelle“, 44,1 kHz, 48 kHz. Kanäle bleiben, außer MP3 (`lame` kann nur Mono/Stereo: mehr Kanäle werden mit der Mischmatrix der Engine auf Stereo gebracht). Opus kodiert `opusenc` intern immer mit 48 kHz. Einverstanden? | So umgesetzt. |
+| 256 | 2026-12-22 | Auftrag X4 Punkt 5 | **Ablauf**: Der Dialog wechselt nach „Konvertieren“ in die Fortschrittsansicht (laufende Dateien mit Balken, gesamt darüber). Am Ende Zusammenfassung und Fehlerliste, Knöpfe „In Playlist aufnehmen“ (hängt die erzeugten Dateien an die gezeigte Playlist an) und „Schließen“. Schließen während des Laufs bricht ab. Aufträge 1 … max(2 × CPUs, 4), Vorgabe = CPUs. Die Einstellungen (Format, Qualität, Ordner, Vorlage …) werden beim Start gespeichert. Einverstanden? | So umgesetzt. |
+| 257 | 2026-12-22 | Auftrag X4 Punkt 4 (nicht überschreiben) | **Schreiben und Konflikte**: geschrieben wird nach `Ziel.part` und erst am Ende umbenannt; bei Abbruch oder Fehler wird die halbe Datei gelöscht. Vergeben wird der erste freie Name (vorhanden, in Arbeit oder von einem anderen Auftrag reserviert → „ (2)“, „ (3)“ …). Nicht vorhandene Einträge (fehlende Dateien) werden beim Öffnen des Dialogs ausgelassen. Einverstanden? | So umgesetzt. |
+| 258 | 2026-12-22 | Beobachtung Zombies (BUG-021) | **Ursache und Abhilfe**: Die Zombies stammen nicht aus unseren Tests (die warten ihre Kinder ab), sondern aus `xvfb-run` (beendet Xvfb ohne `wait`), `dbus-run-session` (erntet dbus-daemon nicht) und weston (endet vor seinen Hilfsclients). Abhilfe: kleines Werkzeug `jam-reap` (Unter-Reaper per `PR_SET_CHILD_SUBREAPER`, `rustix` ohne `unsafe`), über das `make` diese Ziele startet. Die übrigen Zombies im Container (wine, AIMP.exe, x11vnc, openbox …) stammen aus der Referenzumgebung des Spec-Teams; dort hilft dasselbe Werkzeug oder ein Init-Prozess (`podman run --init`). Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 252–258 (2026-12-22)
+
+Einverstanden (252–258). Zu 258: nach dem Zusammenführen geprüft – ein voller make-ci-Lauf ließ die
+Zombie-Zahl unverändert (314 → 314); BUG-021 bestätigt behoben.
+
+Geprüft nach dem Zusammenführen (d8cef04): make ci grün (816 Tests).
+
+## Rückfragen zu X5 „Synchroner Liedtext“ (2026-12-22, Branch t06-x5; JamPlayer-Festlegung, Antwort 230)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 259 | 2026-12-22 | Auftrag X5 Punkt 2 (Hervorhebung) | **Farbe der aktuellen Zeile**: Schriftfarbe `ItemLine1Fonts` im Zustand `Playing` der ersten Playlist des Hauptformulars bzw. seiner angedockten Formulare (`PlaylistFrame`) – dieselbe, die der laufende Eintrag in der Playlist hat. Setzt der Skin sie nicht, wird die Zeile **fett** in der normalen Schriftfarbe gezeichnet. In der Dateiinfo (eigene Farben) gilt die Skin-Farbe nur, wenn sie zum Feldhintergrund mindestens den Kontrast 4,5 hat (Rückfrage 201), sonst ebenfalls fett. Der Hintergrund der Zeile bleibt unverändert. Einverstanden? | So umgesetzt. |
+| 260 | 2026-12-22 | Auftrag X5 Punkt 2 (Mitscrollen) | **Mitscrollen**: Oberkante der aktuellen Zeile auf ein Drittel der Ansichtshöhe; ist die Ansicht so niedrig, dass die Zeile dann unten abgeschnitten wäre (Test-Skin: eine Zeile hoch), so weit, dass sie ganz sichtbar ist. Weich: je 50 ms 35 % des Abstands (mindestens 1 px, ab 2 px direkt). Eigenes Blättern = Mausrad, Leiste oder Tasten haben den Bildlauf geändert; danach ruht das Mitscrollen 5 s ab dem letzten Blättern. Die Dateiinfo blättert in ganzen Zeilen und folgt nur, solange die Karte „Liedtext“ offen ist; Tasten im Liedtextfeld zählen dort als Blättern. Einverstanden? | So umgesetzt. |
+| 261 | 2026-12-22 | Auftrag X5 Punkt 3 (Klick) | **Klick auf eine Zeile** (linke Taste, Infobox) springt zur frühesten Zeitmarke dieser Zeile und beendet eine laufende Ruhezeit des Mitscrollens. Zeilen ohne Marke und gestoppte Wiedergabe: kein Sprung; der Klick setzt wie bisher den Tastaturfokus in die Ansicht. In der Dateiinfo **kein** Sprung (das Feld ist ein Editor, der Klick setzt die Schreibmarke). Einverstanden, oder dort z. B. Doppelklick? | Nur Infobox. |
+| 262 | 2026-12-22 | Auftrag X5 Punkt 1 (LRC) | **LRC-Einzelheiten**: Die Anzeige behält die Reihenfolge der Datei; eine Zeile mit mehreren Marken steht einmal da und wird zu jeder ihrer Zeiten hervorgehoben (die Hervorhebung springt bei Wiederholungen zurück). `[offset:+ms]` = Text früher (Zeit = Marke − Versatz, nicht unter 0), `-ms` später. Bruchteile: 1 Stelle Zehntel, 2 Hundertstel, 3 Tausendstel; `mm:ss:xx` wie `mm:ss.xx`. Zeilen ohne Marke bleiben als Text stehen, werden aber nie hervorgehoben; kaputte Marken (`[00:1x]`) bleiben als Text. Gleiche Zeit in mehreren Zeilen: die spätere Zeile der Datei. Vor der ersten Marke ist keine Zeile hervorgehoben. Einverstanden? | So umgesetzt. |
+| 263 | 2026-12-22 | Auftrag X5 Punkt 1 (SYLT) | **SYLT**: gelesen aus dem ID3v2-Tag von MP3, WAV und AIFF; bei mehreren Rahmen der erste mit Inhaltsart „Liedtext“, sonst der erste. Zeitformat ms direkt; MPEG-Frames × Samples je Frame (Layer I 384, Layer II 1152, Layer III 1152 bei MPEG-1, 576 bei MPEG-2/2.5) / Abtastrate des ersten Rahmens; in WAV/AIFF (keine MPEG-Rahmen) wird ein Frame-SYLT übergangen. Ein Eintrag je Zeile; beginnt mindestens ein Eintrag mit einem Zeilenumbruch, gelten Einträge ohne Umbruch als Silben der vorigen Zeile (die Zeile gilt ab ihrer ersten Silbe). Einverstanden? | So umgesetzt. |
+| 264 | 2026-12-22 | Auftrag X5 Punkt 1/2 (Quellen, Dateiinfo) | **Quellen**: `.lrc` heißt wie die Audiodatei mit Endung `.lrc` (sonst `.LRC`), UTF-8 mit/ohne BOM, ungültiges UTF-8 als Latin-1. Eine `.lrc` ohne Zeitmarken geht dem Tag ohne Zeitmarken ebenfalls vor. Die Dateiinfo zeigt auf der Karte „Liedtext“ **dieselbe Quelle** wie die Infobox; „Speichern“ ohne Änderung am Liedtext schreibt den Tag unverändert (SYLT bzw. `.lrc` werden nicht in den Tag kopiert), bearbeiteter Text geht in den Tag. Hervorgehoben wird dort nur, solange die angezeigte Datei läuft und der Text unbearbeitet ist. Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 259–264 (2026-12-22)
+
+Einverstanden (259–264). Zu 261: in der Karte kein Sprung (Texteditor) – so lassen.
+
+Geprüft nach dem Zusammenführen (ea27c23): make ci grün (833 Tests).
+
+## Rückfragen zu X6 „Abgleich mit AIMP“ (2026-12-22, Branch t06-x6; `playlist-aimppl.md` v0.1, `skin-list-controls.md` §3.10)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 265 | 2026-12-22 | `playlist-aimppl.md` §4 Regel 1 | **Pfade**: Laufwerksbuchstabe weg, `\` → `/`. Reihenfolge: (a) der umgesetzte Pfad, wenn es ihn gibt (`Z:` = `/`); (b) sonst „neben der `.aimppl4`“: das **letzte** Vorkommen des Namens des Playlist-Ordners im Pfad, der Rest an den Playlist-Ordner gehängt, wenn es die Datei gibt; (c) sonst nicht verfügbarer Eintrag mit dem umgesetzten Pfad (auch bei anderem Laufwerk: `D:\Weg\x.wav` → `/Weg/x.wav`). Relative Pfade gelten zum Playlist-Ordner. Einen **Wurzel-Ersatz in den Einstellungen** habe ich **nicht** gebaut (optional). Einverstanden? Gibt es bei einem anderen Laufwerk als `Z:` einen umgesetzten Pfad, der zufällig existiert, wird er genommen – lieber immer „nicht verfügbar“? | So umgesetzt, ohne Wurzel-Ersatz. |
+| 266 | 2026-12-22 | `playlist-aimppl.md` (`PlaybackCursor`) | **Markierter Eintrag**: `PlaybackCursor` (0-basiert; −1 oder außerhalb = keiner) wird der aktuelle Titel der neuen Playlist (Eingabe/Abspielen startet dort, er ist hervorgehoben) – aber **nur bei gestoppter Wiedergabe**; läuft etwas, bleibt der laufende Titel aktuell. Mehrere Dateien auf einmal: der Cursor der letzten Datei mit Cursor. Einverstanden? | So umgesetzt. |
+| 267 | 2026-12-22 | `skin-list-controls.md` §3.10 Punkt 1 | **Zeilenhöhe**: Ohne `RowContentOffsets` und mit Inhalt (Baum oder Tabelle nicht leer): Zeilenhöhe der Stilschrift mit **\|Height\| als Schriftgröße** + 5 – „Tahoma 13 → 16 px“ wie in §3.10. Positive `Height` gilt sonst als Zellhöhe (13 → 13 px, daher bisher 13); hier nehme ich die Spec wörtlich, sonst ergäbe Pandemic 18 statt 21. Mit `RowContentOffsets` unverändert §3.1 (Testfall 15: 17). **Ohne Inhalt** bleibt die bisherige Höhe (Bildtests im Ruhezustand unverändert). Den **Bildtest mit Pandemic** kann ich nicht bauen (fremder Skin, Cleanroom): bitte im Spec-Team mit `jam-ml.png` gegen `ml-content.png` prüfen (erwartet: Zeilenabstand 21). Mein Test nutzt den eigenen Test-Skin. Bestätigt ein zweiter Skin die Regel? | So umgesetzt; Pandemic-Vergleich beim Spec-Team. |
+| 268 | 2026-12-22 | §3.10 Punkt 3 | **Buchstabenindex**: nach `*` je Anfangsbuchstabe der oberen Ebene der linken Liste eine Zelle (erstes Zeichen, das Buchstabe oder Ziffer ist, groß; sortiert, ohne Doppel; „(alle anzeigen)“ zählt nicht). Bei Ordnerpfaden ist das der erste Buchstabe des Pfads nach `/` (`/home/…` → `H`). Klick zeigt in der linken Liste nur Einträge mit diesem Buchstaben (samt Unterknoten), „(alle anzeigen)“ bleibt; Klick auf `*` hebt das auf. Zellen gleich groß wie `*`, rechts daneben im Abstand `indent` der Textur (ohne Textur 1 px); was nicht mehr in die Breite passt, wird abgeschnitten (kein Umbruch, kein Blättern). Einverstanden? | So umgesetzt. |
+| 269 | 2026-12-22 | Rückfrage 248, Auftrag X6 Punkt 3 | **zenity-Rest**: Alle reinen Hinweise laufen jetzt über das eigene Meldungsfenster mit „OK“ („Über JamPlayer“, Skin nicht ladbar, Import/Export einer Playlist fehlgeschlagen, keine Dateiauswahl verfügbar); Höhe nach der Textlänge (bis 480 px); eine offene Nachfrage (Löschen, Countdown) wird von einem Hinweis nicht verdrängt; der Text geht weiter auch auf stderr. **Antwort auf die Frage**: Dateidialoge bleiben beim **Portal** (`org.freedesktop.portal.FileChooser`), ersatzweise `zenity`, dann `kdialog` – ein eigener Dateidialog wäre großer Aufwand ohne Nutzen auf Desktops mit Portal. zenity bleibt damit optional (nur Dateiauswahl ohne Portal). Einverstanden? | So umgesetzt. |
+| 270 | 2026-12-22 | §3.10 Punkte 2, 4, 5 | **Linke Liste und Sortierung**: Bei „Keine Gruppierung“ und **nicht leerer** Bibliothek: „(alle anzeigen)“ (anfangs gewählt) und je Musikordner der Pfad mit `/`; Auswahl filtert auf Dateien unter dem Ordner. Leere Bibliothek: wie bisher nur `*` (Ruhezustand unverändert). Die Vorgabesortierung nach **Dateipfad** gilt für alle Gruppierungen (vorher Album-Interpret/Album/Nummer). `#` war schon die Titelnummer (Tag). Einverstanden? | So umgesetzt. |
+
+### Antwort des Spec-Teams zu 265–270 (2026-12-22)
+
+| # | Antwort |
+|---|---|
+| 265 | Ja: anderer Laufwerksbuchstabe als `Z:` → nicht verfügbar, außer die Nachbarordner-Regel greift. |
+| 266 | Einverstanden. |
+| 267 | Geprüft (`spec-ref/shots/ref/mlc/cmp2.png`, Pandemic, 5 Titel): Zeilenanfänge Tabelle 89/110/130/151/172 – **identisch** mit der Referenz. Regel |Height| als Größe bestätigt (für Pandemic). Restabweichungen für X7: Text in Tabellenzellen und linker Liste beginnt 4 px (Tabelle) bzw. 3 px (Liste) weiter links als in der Referenz (Referenz: Spalte `#` Text x=225, `File Name` x=325, Liste x=20); Kürzung mit „…“ entsprechend früher. Buchstabenzelle: Referenz setzt den Buchstaben direkt neben `*` (x≈62), JamPlayer bei x≈68. |
+| 268 | Einverstanden; führende `/` beim Anfangsbuchstaben überspringen (Pfad `/workspace/…` → `W`, wie umgesetzt). |
+| 269 | Einverstanden. |
+| 270 | Einverstanden. |
+
+Geprüft nach dem Zusammenführen (b767411): make ci grün (842 Tests).
+
+## Rückfragen zu X7 „Freigabe 0.6.0“ (2026-12-22, Branch t06-x7)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 271 | 2026-12-22 | `skin-list-controls.md` §3.10, Antwort 267 (Restabweichungen) | **Textabstände in der Bibliothek**: In den Specs finde ich keine Skin-Eigenschaft, die die beobachteten Abstände erklärt. `RowContentOffsets` fehlt bei Pandemic (sonst gälte §3.1). Ein `TextOffsets` oder Content Offsets einer Zellentextur sind für `MLTable`/`MLGroupingTree` nicht beschrieben, und die Pandemic-Daten darf ich nicht einsehen. Deshalb die Werte als **Vorschlag**, nur **ohne** `RowContentOffsets`: Zelltext der Tabelle 4 px, der linken Liste 3 px rechts vom Rand der Zeile bzw. Spalte. Der rechte Rand des Textbereichs bleibt der Spaltenrand, die Kürzung mit „…“ setzt also 4 px früher ein. Mit `RowContentOffsets` gilt §3.1 unverändert. **Buchstabenzellen** stehen jetzt ohne Abstand direkt rechts neben `*` (vorher im Abstand `indent` der Textur bzw. 1 px), gleich groß wie `*`, Buchstabe mittig. Damit verschiebt sich der Buchstabe um `indent` nach links. Bei Pandemic passt das nur, wenn `indent` dort 6 ist. Bitte (a) prüfen, ob Pandemic `RowContentOffsets`, `TextOffsets` o. Ä. an Tabelle/Liste oder Content Offsets an `AlphabeticIndexCell` setzt, aus denen sich 4/3 px bzw. die Lage des Buchstabens ergeben, und (b) mit einem zweiten Skin vergleichen. Ruhezustand unverändert (dort gibt es keinen Zelltext und keine Buchstaben). | Vorschlag so umgesetzt (`ML_TABLE_TEXT_INSET`, `ML_TREE_TEXT_INSET`). |
+
+### Antwort des Spec-Teams zu 271 (2026-12-22)
+
+Geprüft (`spec-ref/shots/ref/mlc/cmp3.png`): Zellentext Tabelle und linke Liste beginnen jetzt an
+derselben Stelle wie in der Referenz – einverstanden. Rest für 0.7: (a) Kürzung mit „…“ setzt in der
+Referenz ~1 Zeichen früher ein (rechter Innenabstand vermutlich ebenfalls 4 px); (b) Buchstabe der
+Indexzelle weiterhin bei x≈68 statt ≈62 (Indexzelle der Referenz beginnt direkt am Ende von `*`, der
+Buchstabe steht linksbündig mit ~3 px Abstand) [UNBESTÄTIGT, Regel aus Skin-Daten offen].
+
+Geprüft nach dem Zusammenführen (73f1c49): make ci grün (844 Tests).

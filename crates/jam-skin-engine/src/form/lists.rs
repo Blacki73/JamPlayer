@@ -38,7 +38,7 @@ pub const ML_COLUMNS: [(&str, i32, bool); 12] = [
 ];
 
 /// Lage von Zeilenbereich und Zelle „*“ einer Bibliotheksliste (für Inhalt und Treffer, W2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ListGeom {
     table: bool,
     /// Zeilenbereich
@@ -48,6 +48,8 @@ struct ListGeom {
     pitch: i32,
     /// Zelle „*“ (Baum)
     cell: Rect,
+    /// Zellen der Buchstaben nach „*“ (Baum, X6)
+    letters: Vec<Rect>,
     /// ganze Liste
     rect: Rect,
     /// Inhaltsbreite und größter waagerechter Bildlauf (Tabelle)
@@ -109,6 +111,24 @@ pub(crate) fn offsets4(el: &Element) -> Option<[i32; 4]> {
 
 fn shrink(r: Rect, k: i32) -> Rect {
     Rect::new(r.x + k, r.y + k, (r.w - 2 * k).max(0), (r.h - 2 * k).max(0))
+}
+
+/// Zuschlag zur Schrifthöhe für die Zeilenhöhe von Tabelle und Baum ohne
+/// `RowContentOffsets` (`skin-list-controls.md` §3.10: bei Pandemic 21 px; Rückfrage 267).
+pub const ML_ROW_EXTRA: i32 = 5;
+
+/// Linker Textabstand in Tabellenzellen ohne `RowContentOffsets` (X7, Pandemic-Vergleich:
+/// Text 4 px rechts vom Spaltenrand; Vorschlag, Rückfrage 271).
+pub const ML_TABLE_TEXT_INSET: i32 = 4;
+/// Linker Textabstand im Baum ohne `RowContentOffsets` (X7: 3 px; Rückfrage 271).
+pub const ML_TREE_TEXT_INSET: i32 = 3;
+
+/// Zeilenhöhe der Stilschrift für Tabelle und Baum der Bibliothek mit Inhalt: `|Height|` gilt
+/// als Schriftgröße (wie negative Höhen, `skin-list-controls.md` §3.10: Tahoma 13 → 16 px).
+pub fn ml_line_height(fonts: &text::FontDb, style: &TextStyle) -> i32 {
+    let mut st = style.clone();
+    st.height = -st.height.abs();
+    text::line_height(fonts, &st).unwrap_or(0)
 }
 
 impl Form {
@@ -284,13 +304,20 @@ impl Form {
         let grid = self.lcolor(i, "GridColor");
         let row_style = self.lstyle(i, "Font", HAlign::Left, VAlign::Center);
         let h = text::line_height(&self.fonts, &row_style).unwrap_or(0);
-        let [_, ot, _, ob] = self
-            .lprop(i, "RowContentOffsets")
-            .and_then(offsets4)
-            .unwrap_or([0; 4]);
-        let rh = (h + ot + ob).max(1);
+        // Zeilenhöhe (§3.1): h + `RowContentOffsets` oben + unten. Ohne `RowContentOffsets`
+        // und mit Inhalt (§3.10): Zeilenhöhe der Stilschrift mit |Height| als Schriftgröße
+        // („Tahoma 13 → 16 px“) + 5, bei Pandemic 21; ohne Inhalt wie bisher h (Ruhezustand
+        // unverändert). Rückfrage 267.
+        let filled = lib.is_some_and(|l| !l.tree.is_empty() || !l.rows.is_empty());
+        let rh = match self.lprop(i, "RowContentOffsets").and_then(offsets4) {
+            Some([_, ot, _, ob]) => h + ot + ob,
+            None if filled => ml_line_height(&self.fonts, &row_style) + ML_ROW_EXTRA,
+            None => h,
+        }
+        .max(1);
         let rows_area;
         let mut cell_rect = Rect::new(0, 0, 0, 0);
+        let mut letter_rects = Vec::new();
         let mut max_hs = 0;
         let mut cols_x = 0;
         if table {
@@ -477,13 +504,22 @@ impl Form {
                 // Zelle an der Inhaltsecke plus B links/oben, nicht um den Abstand eingerückt;
                 // ausgewählt Einzelbild 2, sonst 0 (W2, Rückfrage 223)
                 let cell = Rect::new(content.x + ib.left, content.y + ib.top, cw, ch);
-                let all = lib.is_none_or(|l| l.tree_selected.is_none());
+                let all = lib.is_none_or(|l| l.index_selected.is_none());
                 ops.push(Op::Image(
                     ct.clone(),
                     if all { 2 } else { 0 },
                     cell,
                     content,
                 ));
+                // Buchstaben (X6): Zellen direkt rechts daneben (X7, Rückfrage 271)
+                if let Some(l) = lib {
+                    for k in 0..l.index.len() {
+                        let c = Rect::new(cell.x + (k as i32 + 1) * cw, cell.y, cw, ch);
+                        let sel = l.index_selected == Some(k);
+                        ops.push(Op::Image(ct.clone(), if sel { 2 } else { 0 }, c, content));
+                        letter_rects.push(c);
+                    }
+                }
                 (ih, cell)
             } else {
                 // ohne Texturen (beobachtet bei Tahoma −11: Zelle 39×19, Index 27); für andere
@@ -507,16 +543,45 @@ impl Form {
                     ));
                 }
                 let cell = Rect::new(content.x + 2, content.y + 2, cw, ch);
-                ops.push(Op::Fill(cell, 0xFF00_0000, content));
-                ops.push(Op::Fill(shrink(cell, 1), 0xFFFF_B22F, content));
+                let mark = |ops: &mut Vec<Op>, c: Rect| {
+                    ops.push(Op::Fill(c, 0xFF00_0000, content));
+                    ops.push(Op::Fill(shrink(c, 1), 0xFFFF_B22F, content));
+                };
+                if lib.is_none_or(|l| l.index_selected.is_none()) {
+                    mark(&mut ops, cell);
+                }
+                // Buchstaben (X6): gewählte Zelle wie „*“, die übrigen nur Text
+                if let Some(l) = lib {
+                    for k in 0..l.index.len() {
+                        let c = Rect::new(cell.x + (k as i32 + 1) * cw, cell.y, cw, ch);
+                        if l.index_selected == Some(k) {
+                            mark(&mut ops, c);
+                        }
+                        letter_rects.push(c);
+                    }
+                }
                 (ih, cell)
             };
             let cclip = cell.intersect(&content);
-            let all = lib.is_none_or(|l| l.tree_selected.is_none());
+            let all = lib.is_none_or(|l| l.index_selected.is_none());
             let star_style = if all { &sel_style } else { &cell_style };
             if let Some(l) = text::layout_text_in(&self.fonts, star_style, "*", cell, cclip, cclip)
             {
                 ops.push(Op::Text("*".into(), l, cclip));
+            }
+            if let Some(lib) = lib {
+                for (k, c) in letter_rects.iter().enumerate() {
+                    let st = if lib.index_selected == Some(k) {
+                        &sel_style
+                    } else {
+                        &cell_style
+                    };
+                    let clip = c.intersect(&content);
+                    let t = &lib.index[k];
+                    if let Some(l) = text::layout_text_in(&self.fonts, st, t, *c, clip, clip) {
+                        ops.push(Op::Text(t.clone(), l, clip));
+                    }
+                }
             }
             cell_rect = cell;
             rows_area = Rect::new(
@@ -538,6 +603,7 @@ impl Form {
             rh,
             pitch,
             cell: cell_rect,
+            letters: letter_rects,
             rect: r,
             max_hscroll: max_hs,
             cols_x,
@@ -552,6 +618,26 @@ impl Form {
             .lprop(i, "RowContentOffsets")
             .and_then(offsets4)
             .unwrap_or([0; 4]);
+        (style, off)
+    }
+
+    /// Abstände des Zelltexts: `RowContentOffsets`, ohne sie links
+    /// [`ML_TABLE_TEXT_INSET`] bzw. [`ML_TREE_TEXT_INSET`] (X7, Rückfrage 271).
+    fn ml_text_offsets(&self, i: usize, table: bool) -> (TextStyle, [i32; 4]) {
+        let style = self.lstyle(i, "Font", HAlign::Left, VAlign::Center);
+        let off = self
+            .lprop(i, "RowContentOffsets")
+            .and_then(offsets4)
+            .unwrap_or([
+                if table {
+                    ML_TABLE_TEXT_INSET
+                } else {
+                    ML_TREE_TEXT_INSET
+                },
+                0,
+                0,
+                0,
+            ]);
         (style, off)
     }
 
@@ -588,7 +674,7 @@ impl Form {
         pitch: i32,
         x0: i32,
     ) {
-        let (style, [ol, _, or, _]) = self.ml_row_style(i);
+        let (style, [ol, _, or, _]) = self.ml_text_offsets(i, true);
         let mut y = area.y;
         for k in lib.scroll..lib.rows.len() {
             if y >= area.bottom() {
@@ -633,7 +719,7 @@ impl Form {
         rh: i32,
         pitch: i32,
     ) {
-        let (style, [ol, _, or, _]) = self.ml_row_style(i);
+        let (style, [ol, _, or, _]) = self.ml_text_offsets(i, false);
         let mut y = area.y;
         for k in lib.tree_scroll..lib.tree.len() {
             if y >= area.bottom() {
@@ -698,6 +784,8 @@ impl Form {
                 }
             } else if g.cell.contains(x, y) {
                 LibraryHit::TreeAll
+            } else if let Some(k) = g.letters.iter().position(|c| c.contains(x, y)) {
+                LibraryHit::IndexCell(k)
             } else {
                 match lib.and_then(|l| row_at(l.tree_scroll, l.tree.len())) {
                     Some(r) => LibraryHit::TreeNode(r),

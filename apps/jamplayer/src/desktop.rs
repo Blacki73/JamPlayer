@@ -54,6 +54,8 @@ pub struct Desktop {
     pub library: Option<std::sync::Arc<jam_library::LibraryService>>,
     /// Cover-Speicher (W3): `mpris:artUrl` aus dem Plattenspeicher
     pub covers: Option<std::sync::Arc<std::sync::Mutex<crate::covers::CoverStore>>>,
+    /// Zeile für den Tooltip im Infobereich (X3: Schlaftimer, Wecker)
+    pub sched_tip: String,
 }
 
 /// Menütexte des Infobereichs in der Sprache der Oberfläche (V5).
@@ -110,6 +112,7 @@ impl Desktop {
                     volume_step: VOLUME_STEP,
                     library: None,
                     covers: None,
+                    sched_tip: String::new(),
                 })
             }
             Err(e) => {
@@ -263,6 +266,7 @@ impl Desktop {
             let mut st = tray_state(&snap, visible);
             st.control = self.tray_control;
             st.labels = tray_labels();
+            st.extra = self.sched_tip.clone();
             t.update(st);
         }
         self.mpris.update(snap);
@@ -288,6 +292,7 @@ pub fn tray_state(snap: &Snapshot, visible: bool) -> TrayState {
         visible,
         control: false,
         labels: tray::TrayLabels::default(),
+        extra: String::new(),
     }
 }
 

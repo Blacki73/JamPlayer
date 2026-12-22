@@ -601,6 +601,45 @@ eigene Testdateien (`V4B`, nur lokal):
 - Welche Felder durchsucht werden (Dateiname, Album …): [UNBESTÄTIGT, Vorschlag: Titel,
   Interpret, Album, Dateiname].
 
+### 3.9 Nicht verfügbare Einträge (v0.17, beobachtet; Rückfrage 242)
+
+Beobachtet mit Pandemic, eine Playlist aus 5 eigenen WAVs und einem Pfad auf eine fehlende Datei
+(`spec-ref/shots/ref/miss/main.png`):
+
+- Der Eintrag bleibt an seiner Stelle, mit laufender Nummer (`6.`), in seiner Ordnergruppe.
+- **Zeile 1:** Dateiname ohne Endung (`fehlt`), ohne Interpret-Teil; **keine Dauer** rechts.
+- **Zeile 2:** der feste Text `< not found >` (JamPlayer: Sprachtext „< nicht gefunden >“).
+- **Beide Zeilen in einer gedämpften Farbe:** gemessen RGB 117,117,117 auf Hintergrund 38,38,38
+  (normale Zeile 1: 203, Zeile 2: 144). Das Skin-Schema hat `FontDisabled` mit Farbe #808080;
+  Vorschlag: diese Farbe für beide Zeilen; die Abweichung 117↔128 liegt im Kantenglätten-Spielraum
+  der kleinen Schrift [UNBESTÄTIGT, ob AIMP `FontDisabled` nimmt]. Fehlt `FontDisabled`, Zeile-2-Farbe
+  mit halber Deckkraft auf den Hintergrund.
+- Die Bewertungssterne werden wie bei anderen Einträgen gezeigt.
+- In der Gruppenzeile zählt der Eintrag mit (`1`), trägt aber keine Dauer bei (Kopf `own … 1`).
+- In der Playlist-Datei (`playlist-aimppl.md` §3) stehen bei ihm Felder 12–17 auf `0`.
+
+### 3.10 Bibliothek mit Inhalt (v0.18, beobachtet; Grundlage für X6)
+
+Beobachtet mit Pandemic: Bibliothek mit dem überwachten Ordner `Z:/ref/own/audio` (5 eigene WAVs,
+Tags wie in `playlist-aimppl.md` Beispiel), Gruppierung „No grouping“, Fenster 640×476
+(`spec-ref/shots/ref/mlc/ml-content.png`; JamPlayer-Vergleich `jam-ml.png`, `cmp.png`).
+
+1. **Zeilenhöhe** in `MLTable` und `MLGroupingTree`: **21 px** (Auswahlband „(show all)“ y 115–135;
+   Texte der Tabellenzeilen im Abstand 21). `Style.Font` hat Höhe 13 (Tahoma). Regel (Vorschlag):
+   Zeilenhöhe = Zeilenhöhe der Stilschrift (Tahoma 13 → 16 px) + 5 [UNBESTÄTIGT; mit einem zweiten
+   Skin prüfen]. Text senkrecht mittig. JamPlayer zeichnet derzeit 13 px – zu eng.
+2. **Linke Liste bei „No grouping“:** nicht leer, sondern
+   - Eintrag `(show all)` (JamPlayer: „(alle anzeigen)“), anfangs gewählt (Auswahlband);
+   - darunter je **überwachtem Ordner** ein Eintrag mit dem Ordnerpfad (Schrägstriche `/`);
+     Auswahl filtert die Tabelle auf diesen Ordner.
+3. **Buchstabenindex** über der linken Liste: Zelle `*` (gewählt) plus je **Anfangsbuchstabe** der
+   Einträge der linken Liste eine Zelle (hier `Z`); Klick filtert die linke Liste.
+4. **Tabelle, Vorgabesortierung:** nach Dateipfad (bzw. Titelnummer – bei diesen Daten gleich):
+   `01 … 05`. JamPlayer sortiert derzeit nach Interpret/Album – abweichend.
+5. Spalte `#` zeigt die Titelnummer (Tag), nicht die laufende Nummer [UNBESTÄTIGT, gleich bei diesen Daten].
+6. Zähler oben rechts `5 / 00:00:08:38 / 87.14 MB` – stimmt mit JamPlayer überein.
+7. Registerkarte „My Clouds“ fehlt in JamPlayer – bewusst (keine Cloud-Dienste).
+
 ## 4. Bildvergleich
 - `TabControl` und `SearchEdit` werden im Hauptvergleich nicht mehr maskiert.
 - Ihr Text wird wie anderer Text nach `skin-text.md` §7 geprüft (Hüllrechteck je Text in

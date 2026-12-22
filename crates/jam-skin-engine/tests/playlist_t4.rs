@@ -600,6 +600,7 @@ fn two_groups() {
             track("/b/y", 3, 10, 1),
         ],
         current: None,
+        ..Default::default()
     };
     let g = jam_skin_engine::playlist_groups(&d);
     assert_eq!(g.len(), 2);
@@ -884,4 +885,83 @@ fn ms_sans_serif_is_liberation_sans() {
         let m = db.find(fam, false, false).unwrap();
         assert_eq!(m.file.family, "liberation sans", "{fam}: {}", m.file.origin);
     }
+}
+
+// ------------------------------------------- nicht verfügbare Einträge (§3.9, X3)
+
+/// Fünf Titel, der dritte fehlt (Hinweis übersetzt).
+fn missing_state() -> PlaybackState {
+    let mut st = five();
+    st.playlist[2].missing = true;
+    st.playlist[2].duration_ms = 0;
+    st.playlist[2].title = None;
+    st.missing_text = "< nicht gefunden >".into();
+    st
+}
+
+/// Schema mit der Gruppe `menu` und `FontDisabled` in `disabled`.
+fn with_disabled_font(mut s: Skin, disabled: [u8; 4]) -> Skin {
+    let menu = Element::new("menu").child(nested(
+        "FontDisabled",
+        vec![
+            prop("Name", "Tahoma"),
+            prop("Height", "-11"),
+            prop("Color", &argb(disabled)),
+        ],
+    ));
+    let schema = Element::new("skin")
+        .child(Element::new("properties").child(menu))
+        .child(Element::new("forms").child(Element::new("form").attr("name", "Main")));
+    let r = s.resources.iter_mut().find(|r| r.name == "Schema").unwrap();
+    r.data = write_sxml(&schema).unwrap();
+    s
+}
+
+/// §3.9: Zeile 1 Dateiname ohne Endung, keine Dauer, Zeile 2 der Hinweis; beide Zeilen (mit
+/// Nummer) in `FontDisabled`; die Gruppe zählt den Eintrag ohne seine Dauer.
+#[test]
+fn missing_entry_shown_dimmed() {
+    if !fonts_present() {
+        return;
+    }
+    const DIS: [u8; 4] = px(128, 128, 128);
+    let skin = with_disabled_font(column_skin(true), DIS);
+    let (f, _) = load(&skin, (300, 300), &missing_state(), true);
+    let texts = f.texts();
+    let find = |s: &str| texts.iter().find(|t| t.text == s);
+    let stem = find("03 Track").expect("Dateiname ohne Endung");
+    let note = find("< nicht gefunden >").expect("Zeile 2");
+    let gray = 0xFF80_8080;
+    assert_eq!(stem.layout.color, gray);
+    assert_eq!(note.layout.color, gray);
+    assert_eq!(find("3.").unwrap().layout.color, gray);
+    // 96 + 97 + 99 + 100 s = 392 s; fünf Einträge
+    assert!(
+        find("5 / 6:32").is_some(),
+        "Gruppe ohne Dauer des fehlenden"
+    );
+    assert!(find("1:38").is_none(), "keine Dauer");
+    assert!(find("Synth - Track 3").is_none());
+    // andere Einträge unverändert
+    assert_ne!(find("Synth - Track 2").unwrap().layout.color, gray);
+    assert!(find("1:37").is_some());
+    // Inhaltsangabe der Playlist ebenso ohne die Dauer
+    let pins = missing_state().pin_source();
+    assert_eq!(pins.playlist().unwrap().total_ms(), 392_000);
+}
+
+/// §3.9: ohne `FontDisabled` die Farbe der Zeile 2 mit halber Deckkraft; ohne Übersetzung
+/// lautet der Hinweis „< not found >“.
+#[test]
+fn missing_entry_without_scheme_color() {
+    if !fonts_present() {
+        return;
+    }
+    let mut st = missing_state();
+    st.missing_text.clear();
+    let (f, _) = load(&column_skin(true), (300, 300), &st, true);
+    let texts = f.texts();
+    let note = texts.iter().find(|t| t.text == "< not found >").unwrap();
+    // Zeile 2 schwarz (FF000000) → halbe Deckkraft
+    assert_eq!(note.layout.color, 0x7F00_0000);
 }

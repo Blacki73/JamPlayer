@@ -132,6 +132,22 @@ impl Navigator {
         self.invalidate();
     }
 
+    /// Alle Verweise auf die Playlist `id` vergessen (sie wurde gelöscht, X2): Warteschlange,
+    /// Verlauf, Zufallsrunde und – wenn er darin lag – den aktuellen Titel.
+    pub fn forget_playlist(&mut self, id: PlaylistId) {
+        self.queue.retain(|q| q.playlist != id);
+        self.history.retain(|h| h.playlist != id);
+        if self.bag_playlist == Some(id) {
+            self.bag.clear();
+            self.bag_playlist = None;
+        }
+        if self.current.is_some_and(|c| c.playlist == id) {
+            self.current = None;
+            self.current_index = 0;
+        }
+        self.invalidate();
+    }
+
     // ---- Navigation ----
 
     /// Die Wiedergabe ist zu Ende (oder wurde gestoppt): einmalige Haltepunkte zurücksetzen.
@@ -352,6 +368,31 @@ mod tests {
 
     fn run(nav: &mut Navigator, set: &PlaylistSet, how: Advance, n: usize) -> Vec<Option<ItemRef>> {
         (0..n).map(|_| nav.advance(how, set)).collect()
+    }
+
+    /// X2: gelöschte Playlist – keine Verweise mehr in Warteschlange und aktuellem Titel.
+    #[test]
+    fn forget_deleted_playlist() {
+        let (mut set, p, it) = setup(3);
+        let q = set.create("Q");
+        let qe = set
+            .get_mut(q)
+            .unwrap()
+            .add([Entry::file("/q.flac")])
+            .unwrap()[0];
+        let other = ItemRef {
+            playlist: q,
+            entry: qe,
+        };
+        let mut nav = Navigator::new(1);
+        nav.select(it[1], &set);
+        nav.enqueue(it[2]);
+        nav.enqueue(other);
+        nav.forget_playlist(p);
+        assert_eq!(nav.current(), None);
+        assert_eq!(nav.queue().copied().collect::<Vec<_>>(), [other]);
+        set.remove(p).unwrap();
+        assert_eq!(nav.advance(Advance::Auto, &set), Some(other));
     }
 
     #[test]

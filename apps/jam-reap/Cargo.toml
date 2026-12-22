@@ -1,0 +1,13 @@
+[package]
+name = "jam-reap"
+description = "Startet einen Befehl als Unter-Reaper und erntet alle verwaisten Nachkommen (BUG-021)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# prctl(PR_SET_CHILD_SUBREAPER), wait, kill ohne eigenen unsafe-Code; Apache-2.0 WITH
+# LLVM-exception OR Apache-2.0 OR MIT (schon im Baum über async-io/zbus und calloop)
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }

@@ -37,6 +37,7 @@ fn key_name(k: Key) -> String {
         Key::Right => "Right".into(),
         Key::Space => "Space".into(),
         Key::Insert => "Insert".into(),
+        Key::F2 => "F2".into(),
         Key::F4 => "F4".into(),
         Key::Backspace => "Backspace".into(),
         Key::Tab => "Tab".into(),
@@ -45,7 +46,7 @@ fn key_name(k: Key) -> String {
     }
 }
 
-const NAMED: [Key; 16] = [
+const NAMED: [Key; 17] = [
     Key::Up,
     Key::Down,
     Key::PageUp,
@@ -58,6 +59,7 @@ const NAMED: [Key; 16] = [
     Key::Right,
     Key::Space,
     Key::Insert,
+    Key::F2,
     Key::F4,
     Key::Backspace,
     Key::Tab,
@@ -171,6 +173,7 @@ impl Combo {
             Key::Right => tr("key.right").to_owned(),
             Key::Space => tr("key.space").to_owned(),
             Key::Insert => tr("key.insert").to_owned(),
+            Key::F2 => "F2".to_owned(),
             Key::F4 => "F4".to_owned(),
             Key::Backspace => tr("key.backspace").to_owned(),
             Key::Tab => tr("key.tab").to_owned(),
@@ -183,7 +186,7 @@ impl Combo {
 }
 
 /// Belegbare Aktionen: Kennung, Vorgabe, Schlüssel der Beschriftung.
-pub const ACTIONS: [(&str, &str, &str); 14] = [
+pub const ACTIONS: [(&str, &str, &str); 17] = [
     ("play_pause", "Space", "keys.play_pause"),
     ("next", "Ctrl+Right", "keys.next"),
     ("previous", "Ctrl+Left", "keys.previous"),
@@ -199,6 +202,10 @@ pub const ACTIONS: [(&str, &str, &str); 14] = [
     ("settings", "Ctrl+p", "keys.settings"),
     // W2: Musikbibliothek (wie das Hauptmenü des Vorbilds, `ui-menus.md` §5)
     ("library", "Ctrl+m", "keys.library"),
+    // X2: Playlists verwalten (JamPlayer-Vorschlag, Rückfrage 238)
+    ("playlist_new", "Ctrl+n", "keys.playlist_new"),
+    ("playlist_rename", "F2", "keys.playlist_rename"),
+    ("playlist_delete", "Ctrl+w", "keys.playlist_delete"),
 ];
 
 /// Feste Tasten (Playlist, Dialoge), nicht belegbar.
