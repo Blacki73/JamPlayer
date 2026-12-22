@@ -3937,3 +3937,6 @@ Systempakete: keine neuen (dbus-daemon, dbus-bin schon im Containerfile).
 Rückfragen: 190–194.
 
 2026-12-22 Spec-Team: V1 zusammengeführt (5353cc6), Antworten 190–194; make ci grün (611 Tests).
+
+2026-12-22 Spec-Team: skin-forms.md v0.1 (Infobox, Schnellinfo, Tray-Steuerung) für V3;
+  PLAN V3 angepasst (kein eigenes Mini-Formular in Pandemic/Fantasy gefunden).
