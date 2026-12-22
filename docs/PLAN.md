@@ -250,11 +250,11 @@ mit Freigabe des Projektinhabers nach `main` zusammengeführt, Tag `v0.5.0` (nic
 | Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
 |---|---|---|---|
 | **X1** | **Bibliothek sparsamer** (Antwort 237, Stufe 1): Werte nur einmal, kein vorberechneter Suchtext, Lesen als Strom; Ziel ≤ 150 MB bei 100 000 Titeln. **Umgesetzt (t06-x1):** 63 MB, Laden 0,46 s (§5 R10) | – | `make bench-library` |
-| **X2** | **Playlists verwalten:** löschen, umbenennen, neu, Reihenfolge der Registerkarten; Export/Import M3U8/XSPF; AIMP-Playlists (`.aimppl4`) lesen | `playlist-aimppl.md` (neu, Dateiformat als Daten aus eigenen Testplaylists) | Round-Trip-Tests |
+| **X2** | **Playlists verwalten:** löschen, umbenennen, neu, Reihenfolge der Registerkarten; Export/Import M3U8/XSPF *(`.aimppl4`-Import verschoben nach X6: Referenz-Playlist mit Inhalt muss erst in AIMP erzeugt werden, nach Container-Neustart)* | – | Round-Trip-Tests |
 | **X3** | **Schlaftimer und Wecker:** Wiedergabe nach Zeit/Ende der Playlist anhalten, ausklingen lassen, optional Rechner herunterfahren/ruhen (über logind, mit Nachfrage); Wecker startet Wiedergabe zu einer Uhrzeit (nur solange JamPlayer läuft) | – (JamPlayer-Festlegung) | Tests mit simulierter Uhr |
 | **X4** | **Konverter (Grundstufe):** gewählte Titel in WAV/FLAC/Ogg/MP3 umwandeln, Encoder extern (flac, oggenc, lame), Tags übernehmen, parallel, Fortschritt | – | Tests mit eigenen Dateien |
 | **X5** | **Synchroner Liedtext:** LRC/SYLT lesen, aktuelle Zeile hervorheben und mitscrollen (Antwort 230) | `skin-visual.md`/`skin-layout.md`: Hervorhebung (Beobachtung) | Tests |
-| **X6** | **Abgleich mit AIMP (Spec-Team):** Bibliothek mit Inhalt, Cover, Bewertungen, Bildlauf-Klick, Splitter – nach Neustart des Containers; Korrekturen als Nachaufträge | Beobachtung | Bildvergleiche |
+| **X6** | **Abgleich mit AIMP (Spec-Team):** `playlist-aimppl.md` (Dateiformat als Daten aus eigenen Testplaylists) und `.aimppl4`-Import; Bibliothek mit Inhalt, Cover, Bewertungen, Bildlauf-Klick, Splitter – nach Neustart des Containers; Korrekturen als Nachaufträge | Beobachtung | Bildvergleiche |
 | **X7** | **Freigabe 0.6.0** | – | Projektinhaber testet; Tag `v0.6.0` nur nach seiner Freigabe |
 
 Reihenfolge: X1 sofort; X2 → X3 → X4 → X5; X6, sobald der Container neu gestartet ist; X7.

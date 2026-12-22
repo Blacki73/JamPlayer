@@ -4484,3 +4484,8 @@ Tests (neu): intern same_value_same_string, keys_and_prune, serde_shares_inside_
   case_insensitive_helpers; db interned_values_shared_and_changed,
   stream_load_equals_text_load; query direct_search_equals_lowercased_haystack.
 Rückfragen: keine.
+
+2026-12-22 Spec-Team: X1 zusammengeführt (b21088f); make ci grün (756 Tests); 100 000 Titel jetzt
+  63 MB / 0,46 s (vorher 324 MB / 0,86 s). Vorhandene Referenz-Playlist (pl5-pandemic, Default.aimppl4)
+  ist leer (nur SUMMARY/SETTINGS, UTF-16 LE mit BOM); eine Playlist mit Inhalt braucht einen AIMP-Start,
+  der bei 1964/2048 PIDs nicht ratsam ist → .aimppl4-Import von X2 nach X6 verschoben.
