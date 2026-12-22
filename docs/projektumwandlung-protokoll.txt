@@ -4280,3 +4280,5 @@ Tests (neu): jam-library db (add_update_remove_and_orphans, json_round_trip_with
   make ci grün (695 Tests; CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=2), make dist grün (Version
   bleibt 0.4.0). Nicht gepusht, kein Tag.
 Rückfragen: 219–221.
+
+2026-12-22 Spec-Team: W1 zusammengeführt (ab232cd), Antworten 219–221; make ci grün (695 Tests).
