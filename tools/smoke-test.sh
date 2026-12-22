@@ -11,6 +11,9 @@
 # V7 (0.4.0): dazu `smoke_settings_fileinfo_infobox` (Infobox, Dateiinfo öffnen/schließen,
 # Einstellungen mit Sprachwechsel, Beenden ohne Fehler) und unter weston
 # `wayland_menu_is_popup_at_anchor` (Menü-Popup über den Testzugang JAMPLAYER_TEST_MENU).
+# W7 (0.5.0): dazu `smoke_library_smart_playlist` (Musikordner einlesen, Musikbibliothek mit
+# Strg+M öffnen, intelligente Playlist „Nie gespielt“ über die Registerkarte anlegen, Beenden
+# ohne Fehler; library.json, smart-playlists.json und Sitzung geprüft).
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -25,7 +28,7 @@ if ! command -v xvfb-run > /dev/null 2>&1; then
     exit 1
 fi
 
-tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox"
+tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox smoke_library_smart_playlist"
 if [ -n "${SMOKE_SKINS:-}" ]; then
     tests="$tests skins_run_scripts_without_errors"
 fi

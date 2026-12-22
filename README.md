@@ -11,8 +11,9 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.4.0** – Skin-Oberfläche mit Playlist, Menüs, Spektrum, Dateiinfo, Einstellungen,
-Equalizer-Fenster, Fensterverwaltung, Skripten und Sitzung (siehe [Testen](#testen),
+Status: **Testversion 0.5.0** – Skin-Oberfläche mit Playlist, Musikbibliothek, Bewertungen, Cover,
+intelligenten Playlists, Menüs, Spektrum, Dateiinfo, Einstellungen, Equalizer-Fenster,
+Fensterverwaltung, Skripten und Sitzung (siehe [Testen](#testen),
 Änderungen: [CHANGELOG.md](CHANGELOG.md)); dazu Terminal- und Zeilenoberfläche. Plan: [docs/PLAN.md](docs/PLAN.md) ·
 Cleanroom-Regeln: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) ·
 Build: [BUILD.md](BUILD.md)
@@ -40,48 +41,59 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.4.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
-Menüs, Spektrum, Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen,
-Wiedergabe und den Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt. Neu seit 0.3.0: [CHANGELOG.md](CHANGELOG.md).
+Die Testversion 0.5.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
+Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Menüs, Spektrum,
+Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe und den
+Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
+vorhandene Skin-Dateien benutzt. Neu seit 0.4.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.4.0
+### Checkliste 0.5.0
 
 Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland und
 Schritten):
 
-- [ ] **Infobereich:** Symbol erscheint; Linksklick zeigt/versteckt die Fenster, Mittelklick
-  Abspielen/Pause, Mausrad Lautstärke, Menü des Symbols (auch „Steuerung zeigen“); mit
-  „Beim Schließen in den Infobereich“ versteckt Schließen nur.
-- [ ] **Globale Kürzel:** beim ersten Start fragt der Desktop nach; Strg+Alt+Pos1/Ende/Bild↓/
-  Bild↑/Plus/Minus/J wirken auch ohne Fokus; „Globale Kürzel neu zuordnen …“ in den
-  Einstellungen.
-- [ ] **Dateiinfo:** F4 bzw. Kontextmenü „Dateiinfo“; Tag ändern, Speichern, Playlist zeigt den
-  neuen Wert; Nachfrage bei ungespeicherten Änderungen; mit dunklem Skin lesbar.
-- [ ] **Infobox, Schnellinfo, Tray-Steuerung** (Skins mit diesen Formularen): Infobox aus dem
-  Hauptmenü, Schnellinfo nach 1 s über einem Eintrag, Tray-Steuerung über „Steuerung zeigen“.
-- [ ] **Schnellsuche:** Strg+F bzw. Klick ins Suchfeld, Tippen filtert, Eingabe spielt, Escape
-  leert.
-- [ ] **Visualisierung:** Klick auf die Visualisierung schaltet aus → Spektrum → Oszilloskop;
-  Wellenform folgt der Ausgabe.
-- [ ] **Einstellungen:** Strg+P; Sprache Deutsch/Englisch (Menüs sofort), Tastenkürzel neu
-  belegen (Konflikte werden gemeldet), Skin wechseln; nach dem Neustart gleich.
-- [ ] **Wayland-Menüs:** Kontextmenü und Hauptmenü erscheinen am Mauspunkt bzw. Knopf,
-  Untermenüs neben dem Eintrag, am Bildschirmrand umgeklappt; Klick außerhalb schließt;
-  Schnellinfo neben der Maus.
+- [ ] **Musikordner einlesen:** Einstellungen (Strg+P) → „Bibliothek“ → Ordner hinzufügen;
+  Fortschritt und Anzahl erscheinen, Abbrechen und erneutes Einlesen gehen; nach dem
+  Neustart wird nur Neues eingelesen.
+- [ ] **Überwachung:** eine Datei in den Musikordner kopieren bzw. löschen – sie erscheint
+  bzw. verschwindet ohne neues Einlesen in der Musikbibliothek.
+- [ ] **Musikbibliothek** (Skins mit `MusicLibraryFrame`, Strg+M bzw. Hauptmenü):
+  Gruppierung wechseln (Interpret, Album, Genre, Jahr, Ordner), Baum und Tabelle, Suche im
+  Suchfeld, Doppelklick spielt, Ziehen in die Playlist (X11) fügt an der Ablagestelle ein,
+  Entfernen fragt nach und lässt die Dateien liegen.
+- [ ] **Bewertungen an allen Stellen:** Sterne in Infobox, Schnellinfo, Tray-Steuerung,
+  Bewertungsbilder der Playlist, „Bewertung ▸“ in den Kontextmenüs von Playlist und
+  Bibliothek, Klick in die Spalte „Rating“ der Bibliothekstabelle; überall derselbe Wert,
+  auch nach dem Neustart.
+- [ ] **Bewertung in Tags schreiben:** Einstellung „Bewertungen auch in die Dateien schreiben“ an,
+  Titel bewerten, Datei in einem anderen Programm prüfen (MP3 `POPM`, FLAC/Ogg
+  `FMPS_RATING`); ohne die Einstellung bleibt die Datei unverändert.
+- [ ] **Cover:** Cover aus dem Tag bzw. Ordnerbild (`cover.jpg`, `folder.jpg`) in
+  Hauptfenster, Infobox, Schnellinfo, Tray-Steuerung und Dateiinfo; MPRIS-Cover in der
+  Mediensteuerung des Desktops.
+- [ ] **Liedtext scrollen:** langer Liedtext in der Infobox mit Mausrad, Leiste und – nach
+  einem Klick hinein – Pfeiltasten/Bild ↑/↓; in der Dateiinfo (Karte „Liedtext“) ebenso;
+  LRC-Liedtexte erscheinen ohne Zeitmarken.
+- [ ] **Intelligente Playlists:** Playlist-Liste bzw. Rechtsklick auf eine Registerkarte →
+  „Neue intelligente Playlist …“; jede Vorlage („5 Sterne“, „Zuletzt hinzugefügt
+  (30 Tage)“, „Nie gespielt“, „Am häufigsten gespielt (50)“, „Zufällige 100“) und eine
+  eigene Regel (z. B. Genre enthält „rock“ und Jahr größer als 1990, Begrenzung 60 Minuten)
+  mit Vorschau; Karte mit „(intelligent)“, Inhalt folgt Bewertungen und Wiedergaben, der
+  laufende Titel bleibt; Entf blendet aus, „Bearbeiten …“ im Kartenmenü.
 - [ ] **Drag & Drop von Hand:** Dateien und Ordner aus dem Dateimanager auf das Fenster ziehen
   (X11 und Wayland; neue Schnittstelle von winit 0.31), auch Namen mit Leerzeichen und
   Umlauten.
-- [ ] **Bisheriges (0.3.0):** MPRIS/Medientasten, zweiter Aufruf, Playlist-Bedienung,
-  Tastenkürzel, Spektrum, Equalizer-Fenster, Fenstergröße/Ablösen/Einrasten (X11), Skins
-  Fantasy und Pandemic ohne `Skriptfehler:` auf stderr.
+- [ ] **Bisheriges (0.4.0):** Infobereich, globale Kürzel, Dateiinfo, Infobox/Schnellinfo/
+  Tray-Steuerung, Schnellsuche, Visualisierung, Einstellungen und Sprache, Wayland-Menüs;
+  MPRIS/Medientasten, Playlist-Bedienung, Equalizer-Fenster, Fenstergröße/Ablösen/Einrasten
+  (X11); Skins Fantasy und Pandemic ohne `Skriptfehler:` auf stderr.
 
 ### Installation
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.4.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.5.0-1_amd64.deb`. Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.4.0-x86_64.AppImage`, dann
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.5.0-x86_64.AppImage`, dann
   direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
   Skin-Editor.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).

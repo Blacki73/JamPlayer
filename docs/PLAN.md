@@ -258,7 +258,11 @@ Pfeilen, Bahn, Ziehen und Tasten; Liedtext der Infobox zeilenweise und scrollbar
 Rückfragen 228–231 (LRC/SYLT offen). W5 (intelligente Playlists: Regeln, Vorgaben,
 Registerkarten mit Zusatz, Abgleich bei Bibliotheksänderung, Dialog mit Vorschau, Datei
 `smart-playlists.json`; LRC-Zeitmarken in der Anzeige ausgeblendet) auf `t05-w5` fertig,
-Rückfragen 232–236.
+Rückfragen 232–236. W6 entfällt (winit 0.31.0 noch nicht erschienen, weiter beta.5). W7
+(Freigabe 0.5.0: Version 0.5.0, tägliche Neuberechnung intelligenter Playlists, Messung R10,
+CHANGELOG, README-Checkliste 0.5.0, Smoke-Test mit Bibliothek und intelligenter Playlist,
+Pakete) auf `t05-w7` fertig, Rückfrage 237; wartet auf die Freigabe durch den
+Projektinhaber (danach Merge nach `main` und Tag `v0.5.0`).
 
 ## 5. Risiken
 
@@ -272,7 +276,7 @@ Rückfragen 232–236.
 | R6 | Unklares Urheberrecht an Katalog-Skins | Nie ins Repo einchecken, nur lokale Tests |
 | R8 | Paketabhängigkeiten auf C-Bibliotheken unterscheiden sich je nach Distribution (z. B. `libasound2` auf Debian 12 und Ubuntu 22.04, `libasound2t64` auf Ubuntu 24.04) | Sobald die erste C-Bibliothek dazukommt: alternative Abhängigkeiten (`libasound2 \| libasound2t64`) in `build-deb.sh` eintragen und das AppImage auf Debian 12, Ubuntu 22.04/24.04 und Mint testen |
 | R9 | Fensterschicht hängt an einer Vorabversion (`winit` =0.31.0-beta.5, V6/Rückfrage 217): API kann sich bis 0.31.0 ändern, Fehler der Beta | Version genau gepinnt; nach Erscheinen von winit 0.31.0 umstellen (eigener Schritt, GUI- und Wayland-Tests als Abnahme); Drag & Drop und Menüs bei jeder Freigabe von Hand prüfen |
-| R10 | Ladezeit großer Bibliotheken: jam-library liest die ganze Datenbank (JSON) beim Start ein und hält sie im Speicher (W1, Rückfrage 219); bei sehr großen Sammlungen (100 000 Titel und mehr) kann der Start spürbar dauern | In W7 mit erzeugten Bibliotheken (10 000, 100 000 Titel) messen (Laden, Speichern, Abfragen, Speicherbedarf); bei Bedarf Laden im Hintergrund bzw. ein kompakteres oder inkrementelles Format |
+| R10 | Ladezeit großer Bibliotheken: jam-library liest die ganze Datenbank (JSON) beim Start ein und hält sie im Speicher (W1, Rückfrage 219); bei sehr großen Sammlungen (100 000 Titel und mehr) kann der Start spürbar dauern | In W7 mit erzeugten Bibliotheken (10 000, 100 000 Titel) messen (Laden, Speichern, Abfragen, Speicherbedarf); bei Bedarf Laden im Hintergrund bzw. ein kompakteres oder inkrementelles Format. **Gemessen (W7, 2026-12-22, `make bench-library`, Release-Build, Ryzen 5 3600, je frischer Prozess):** 10 000 Titel: Datei 3,7 MB, Laden 79 ms, Speicher 33 MB (Spitze 41 MB), Speichern 18 ms; 50 000: 18,9 MB, 426 ms, 162 MB (205 MB), 78 ms; 100 000: 37,7 MB, **856 ms**, **324 MB** (Spitze 410 MB), Speichern 137–205 ms. Abfragen bei 100 000: Gruppen 17–22 ms, Suche 15–17 ms, alles sortiert 14 ms, intelligente Playlists 2–27 ms. Ladezeit unter 2 s, Speicher über 300 MB → Vorschlag Rückfrage 237 (kein Umbau in W7) |
 | R7 | Umfang: das Projekt umfasst viele Personenjahre | Strikte Phasen; nach Phase 5 ein nutzbares Produkt (Player + Skins) |
 
 ## 6. Entscheidungen

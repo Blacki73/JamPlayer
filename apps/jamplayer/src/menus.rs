@@ -462,6 +462,8 @@ impl FormWindow {
             return false;
         };
         let _ = live.session.playlists.set_active(id);
+        // intelligente Playlist: neu berechnen, wenn ihr Stand älter als ein Tag ist (W7)
+        self.smart_sync(false);
         self.update();
         true
     }

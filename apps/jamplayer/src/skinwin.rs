@@ -856,6 +856,27 @@ impl FormWindow {
         self.live.map(|l| l.session)
     }
 
+    /// Sitzung bei Bedarf öffnen (Drag & Drop, intelligente Playlist); liefert, ob eine da ist.
+    pub(super) fn ensure_live(&mut self) -> bool {
+        if self.live.is_some() {
+            return true;
+        }
+        let Some(open) = self.opener.as_mut() else {
+            eprintln!("Fehler: keine Sitzung");
+            return false;
+        };
+        match open() {
+            Ok(s) => {
+                self.attach(s);
+                true
+            }
+            Err(e) => {
+                eprintln!("Fehler: {e}");
+                false
+            }
+        }
+    }
+
     /// Dateien/Ordner an die Playlist anhängen (Drag & Drop, T5): Ordner rekursiv, natürlich
     /// sortiert; ohne Sitzung wird eine geöffnet. Liefert die Anzahl der neuen Einträge.
     pub fn add_paths(&mut self, paths: &[PathBuf]) -> usize {
@@ -863,21 +884,8 @@ impl FormWindow {
         for (p, e) in &c.errors {
             eprintln!("✗ {}: {e}", p.display());
         }
-        if c.entries.is_empty() {
+        if c.entries.is_empty() || !self.ensure_live() {
             return 0;
-        }
-        if self.live.is_none() {
-            let Some(open) = self.opener.as_mut() else {
-                eprintln!("Fehler: keine Sitzung für Drag & Drop");
-                return 0;
-            };
-            match open() {
-                Ok(s) => self.attach(s),
-                Err(e) => {
-                    eprintln!("Fehler: {e}");
-                    return 0;
-                }
-            }
         }
         let Some(live) = self.live.as_mut() else {
             return 0;

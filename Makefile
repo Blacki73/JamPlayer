@@ -165,6 +165,18 @@ skin-compat:
 	    echo "skin-compat (Rundreise): $$rok ok, $$rbad fehlerhaft"; \
 	    [ $$bad -eq 0 ] && [ $$rbad -eq 0 ]; }
 
+# Messung der Bibliotheksdatei (W7, Risiko R10): 10 000, 50 000 und 100 000 synthetische
+# Einträge im Release-Build erzeugen, je in einem frischen Prozess laden und abfragen
+BENCH_DIR ?= target/bench-library
+.PHONY: bench-library
+bench-library:
+	$(CARGO) build --release -p jam-library --example library-bench
+	@mkdir -p $(BENCH_DIR)
+	@for n in 10000 50000 100000; do \
+	  target/release/examples/library-bench gen $$n $(BENCH_DIR)/library-$$n.json || exit 1; \
+	  target/release/examples/library-bench load $(BENCH_DIR)/library-$$n.json || exit 1; \
+	done
+
 # Werkzeuge für den Bildvergleich (Phase 5): skin-render, png-compare
 .PHONY: skin-tools
 skin-tools:

@@ -1326,3 +1326,9 @@ Geprüft nach dem Zusammenführen (7d513bd): make ci grün (747 Tests).
 
 **W6 (winit 0.31.0):** Stand crates.io 2026-12-22: neueste Version weiterhin `0.31.0-beta.5`.
 W6 entfällt für 0.5.0; Risiko bleibt in PLAN §5.
+
+## Rückfragen zu W7 „Freigabe 0.5.0“ (2026-12-22, Branch t05-w7)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 237 | 2026-12-22 | Antwort 219, PLAN §5 R10, Auftrag W7 Punkt 3 | **Speicherbedarf großer Bibliotheken.** Messung (`make bench-library`, Release-Build, synthetische Einträge, je frischer Prozess): 100 000 Titel laden in 0,86 s (unter 2 s), belegen aber **324 MB** (Spitze beim Laden 410 MB, Datei 37,7 MB); 10 000 Titel 33 MB, 50 000 Titel 162 MB. Abfragen bleiben schnell (≤ 22 ms). Ursache: je Titel liegen alle Texte mehrfach im Speicher (Tags, kleingeschriebene Schlüssel, Suchtext, Ordner), dazu die JSON-Zeichenkette beim Laden. **Vorschlag** (stufenweise, nach 0.5.0): (1) ohne Formatwechsel: Interpret/Album/Genre/Ordner als geteilte Zeichenketten (ein Exemplar je Wert), Suchtext nicht vorrechnen, sondern die Schlüssel durchsuchen, JSON beim Laden als Strom lesen (keine ganze Datei im Speicher) – erwartet etwa halber Bedarf; (2) falls das nicht reicht: kompaktes Binärformat (z. B. `postcard`, reines Rust) bzw. eine eingebettete Datenbank (`redb`) mit Laden im Hintergrund. Welche Stufe, und ab welcher Größe? | Kein Umbau in W7; Grenze im CHANGELOG genannt. |
