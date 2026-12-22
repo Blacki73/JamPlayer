@@ -34,6 +34,7 @@ impl FormWindow {
         self.settings_path = path;
         self.apply_volume_step();
         self.apply_library_folders();
+        self.scrob_init();
     }
 
     /// Aktuelle Einstellungen (zum Speichern beim Beenden).
@@ -96,6 +97,7 @@ impl FormWindow {
             record_folder: crate::radio::record_folder(&self.settings.record)
                 .display()
                 .to_string(),
+            scrobble: self.scrobble_model(),
         }
     }
 
@@ -260,6 +262,12 @@ impl FormWindow {
             // Aufnahme (Y3): gilt für die nächste Aufnahme
             Change::Record(rs) => self.settings.record = rs,
             Change::RecordFolder => self.start_record_chooser(),
+            // Scrobbling (Y4): gilt sofort
+            Change::Scrobble(s) => {
+                self.settings.scrobble = s;
+                self.scrob_apply();
+            }
+            Change::ScrobbleAction(a) => self.scrob_action(a),
             Change::RebindGlobal => {
                 let ok = self
                     .desktop

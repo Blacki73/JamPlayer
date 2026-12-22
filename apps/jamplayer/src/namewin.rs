@@ -60,6 +60,16 @@ pub enum Purpose {
     Rename,
     /// Adresse öffnen (Y1)
     Address,
+    /// Zugangsdaten fürs Scrobbling (Y4)
+    Secret(SecretField),
+}
+
+/// Eingabefeld fürs Scrobbling (Y4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretField {
+    ListenBrainzToken,
+    LastfmKey,
+    LastfmSecret,
 }
 
 impl Purpose {
@@ -73,6 +83,15 @@ impl Purpose {
                 "pl.rename.err",
             ],
             Purpose::Address => ["url.title", "url.label", "url.ok", "url.err"],
+            Purpose::Secret(SecretField::ListenBrainzToken) => {
+                ["sc.lb.title", "sc.lb.label", "sc.ok", "sc.err"]
+            }
+            Purpose::Secret(SecretField::LastfmKey) => {
+                ["sc.key.title", "sc.key.label", "sc.next", "sc.err"]
+            }
+            Purpose::Secret(SecretField::LastfmSecret) => {
+                ["sc.secret.title", "sc.secret.label", "sc.ok", "sc.err"]
+            }
         }
     }
 }
@@ -173,6 +192,14 @@ impl NamePane {
         }
     }
 
+    /// Eingabe von Zugangsdaten (Y4), Feld mit dem bisherigen Wert.
+    pub fn secret(look: MenuLook, field: SecretField, value: &str) -> NamePane {
+        NamePane {
+            purpose: Purpose::Secret(field),
+            ..NamePane::open(look, 0, value)
+        }
+    }
+
     /// Neues Aussehen (Skinwechsel).
     pub fn set_look(&mut self, look: MenuLook) {
         let (p, l) = palette(&look);
@@ -225,6 +252,8 @@ impl NamePane {
         let value = match self.purpose {
             Purpose::Rename => (!name.is_empty()).then(|| name.to_owned()),
             Purpose::Address => normalize_address(name),
+            // Zugangsdaten: ohne Leerraum (leer = löschen)
+            Purpose::Secret(_) => (!name.chars().any(char::is_whitespace)).then(|| name.to_owned()),
         };
         match value {
             Some(v) => Action::Rename(v),

@@ -4869,3 +4869,31 @@ Rückfragen: 299–305.
 2026-12-22 Spec-Team: Y3b zusammengeführt (a7f08db), Antworten 299–305; make ci grün (908 Tests).
   Nutzungsbedingungen radio-browser.info geprüft: Senderdaten laut Betreiber gemeinfrei, Nutzung in
   freier und unfreier Software erlaubt; Pflichten nur User-Agent und Klickmeldung (siehe rueckfragen.md).
+
+2026-12-22 Implementierungs-Team: Y4 „Scrobbling“ auf t07-y4 (ab 56c1b2b). Vorab aus den Antworten
+  299/300: SRV-Hinweis in PLAN (Zeile Y6) vorgemerkt, Tastenkürzel-Änderung (300) im CHANGELOG als
+  Verhaltensänderung.
+- jam-net: http `send` (beliebige Methode, Rumpf, jeder Status ohne Weiterleitung); md5 (RFC 1321,
+  eigen); scrobble: rules (Tracker mit Hörzeit, 50 %/4 min/30 s, Pause/Spulen, Radio je ICY-Titel),
+  listenbrainz (playing_now/single/import, validate-token), audioscrobbler (Last.fm/Libre.fm,
+  getToken/getSession, updateNowPlaying, scrobble zu 50, Signatur, Fehlercodes → Netz/Anmeldung/
+  ungültig), queue (scrobble-queue.json), worker (Thread, mehrere Dienste, Wartezeit 30 s…1 h,
+  Hinweis bei Anmeldefehler einmal, Ungültiges verworfen). Basisadressen per Umgebungsvariable.
+- jam-session: settings.scrobble (Schalter, Radio, Ausschlüsse; Vorgabe aus), credentials
+  (scrobble-credentials.json, 0600).
+- jamplayer: scrobctl (Beobachtung je Takt, Uhr mit JAMPLAYER_SCROBBLE_SPEED für Tests, Anmeldung
+  im Hintergrund, xdg-open der Freigabeseite, Hinweise), Einstellungsseite „Scrobbling“ mit
+  Datenschutzhinweis, Eingabedialog für Token/Schlüssel/Secret (namewin Purpose::Secret),
+  Ordnerauswahl für Ausschlüsse; Texte de/en.
+Angepasste Tests: keine (die Seitenzahl der Einstellungen wird in den Tests nicht fest geprüft;
+  die Seite „Über“ rückt eine Zeile nach unten).
+Tests (neu): jam-net md5 rfc1321_vectors; scrobble rules half_and_four_minutes_and_minimum,
+  pause_and_seek_do_not_count, radio_per_icy_title; listenbrainz body_shapes; audioscrobbler
+  signature_fixed_values, error_kinds; queue save_load_batch_remove; tests/scrobble.rs
+  listenbrainz_requests_and_errors, audioscrobbler_auth_flow_now_playing_and_batch,
+  queue_offline_restart_and_batches, auth_error_notice_once_and_invalid_dropped; jam-session
+  scrobble_settings, credentials save_load_mode_0600; jamplayer scrobctl
+  listenbrainz_token_model_and_auth_notice, exclusions_and_observation; GUI
+  scrobble_listenbrainz_mock (Xvfb: Dienst auf der Seite „Scrobbling“ eingeschaltet, Attrappe
+  erhält playing_now und single).
+Rückfragen: 306–312.

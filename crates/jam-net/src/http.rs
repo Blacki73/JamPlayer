@@ -156,8 +156,32 @@ impl Client {
         Err(HttpError::TooManyRedirects)
     }
 
+    /// Anfrage mit Methode und Rumpf (Scrobbling, Y4), ohne Weiterleitung; die Antwort kommt
+    /// mit jedem Status zurück (auch 4xx/5xx mit ihrem Rumpf).
+    pub fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Result<Response, HttpError> {
+        let u = Url::parse(url).map_err(HttpError::Url)?;
+        let body = (!body.is_empty() || method != "GET").then_some(body);
+        self.request_with(method, &u, headers, body)
+    }
+
     /// Eine Anfrage ohne Weiterleitung.
     fn request(&self, u: &Url, headers: &[(&str, &str)]) -> Result<Response, HttpError> {
+        self.request_with("GET", u, headers, None)
+    }
+
+    fn request_with(
+        &self,
+        method: &str,
+        u: &Url,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> Result<Response, HttpError> {
         let addrs: Vec<_> = (u.host.as_str(), u.port).to_socket_addrs()?.collect();
         let mut last = io::Error::new(io::ErrorKind::NotFound, "Rechner nicht gefunden");
         let mut tcp = None;
@@ -184,16 +208,29 @@ impl Client {
             Box::new(tcp)
         };
         let mut req = format!(
-            "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: */*\r\nConnection: close\r\n",
+            "{method} {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {}\r\nConnection: close\r\n",
             u.path,
             u.host_header(),
             self.user_agent
         );
+        if !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("accept"))
+        {
+            req.push_str("Accept: */*\r\n");
+        }
         for (k, v) in headers {
             req.push_str(&format!("{k}: {v}\r\n"));
         }
+        if let Some(b) = body {
+            req.push_str(&format!("Content-Length: {}\r\n", b.len()));
+        }
         req.push_str("\r\n");
-        conn.write_all(req.as_bytes()).map_err(tls_or_io)?;
+        let mut data = req.into_bytes();
+        if let Some(b) = body {
+            data.extend_from_slice(b);
+        }
+        conn.write_all(&data).map_err(tls_or_io)?;
         conn.flush().map_err(tls_or_io)?;
         let mut rd = BufReader::new(conn);
         let status_line = read_line(&mut rd)?;

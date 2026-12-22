@@ -11,6 +11,8 @@
 //!   je Titel, Ogg an Seitengrenzen mit Kopfseiten.
 //! - [`radiobrowser`], [`dns`], [`logos`]: Sendersuche über radio-browser.info (Y3b):
 //!   Serverwahl per DNS (mit Rückwärtsauflösung), Abfragen, Senderlogos auf der Platte.
+//! - [`scrobble`], [`md5`]: Scrobbling (Y4) an ListenBrainz, Last.fm und Libre.fm mit
+//!   Hörzeit-Regeln und Warteschlange auf der Platte.
 #![forbid(unsafe_code)]
 
 pub mod dns;
@@ -20,10 +22,12 @@ pub mod http;
 pub mod icy;
 pub mod id3;
 pub mod logos;
+pub mod md5;
 pub mod ogg;
 pub mod radio;
 pub mod radiobrowser;
 pub mod record;
+pub mod scrobble;
 pub mod ts;
 pub mod url;
 
