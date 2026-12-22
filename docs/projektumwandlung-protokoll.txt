@@ -4634,3 +4634,7 @@ Tests (neu): jam-tags lrc times_and_fractions, parse_with_several_times_and_offs
   hält an, Klick springt); infowin lyrics_synced_card; GUI infobox_synced_lyrics_follow_seek
   (Xvfb: eigene .lrc, → spult vor, hervorgehobene Zeile wechselt).
 Rückfragen: 259–264.
+
+2026-12-22 Spec-Team: X5 zusammengeführt (ea27c23), Antworten 259–264; make ci grün (833 Tests).
+  Hinweis: assets/JAMPlayerIcon.svg ist im Arbeitsverzeichnis geändert (14:08, nicht durch Spec- oder
+  Implementierungs-Team) – vermutlich vom Projektinhaber; nicht mit eingecheckt.
