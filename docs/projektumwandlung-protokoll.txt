@@ -3902,3 +3902,6 @@ Rückfragen: 187–189.
 
 2026-12-22 Spec-Team: Freigabe 0.3.0 durch den Projektinhaber („Freigeben und weiter“);
   testversion-0.3 nach main zusammengeführt, Tag v0.3.0 (nicht gepusht).
+
+2026-12-22 Spec-Team: Meilenstein Testversion 0.4.0 „Komfort“ (V1–V7) im PLAN festgelegt,
+  Branch testversion-0.4 ab main (v0.3.0).

@@ -195,6 +195,29 @@ Reihenfolge: U1 sofort (keine Spec nötig), parallel Spec-Arbeit für U2 und U3;
 U4/U5 → U6 → U7. Branch des Meilensteins: `testversion-0.3` (ab `main`), Schritte als
 `t03-uN`.
 
+**Stand (2026-12-22):** U1–U7 erledigt; mit Freigabe des Projektinhabers nach `main`
+zusammengeführt, Tag `v0.3.0` gesetzt (nicht gepusht).
+
+### Meilenstein Testversion v0.4.0 „Komfort“ (festgelegt 2026-12-22)
+
+**Ziel:** Die Grenzen der 0.3.0 schließen und die Funktionen ergänzen, die man im täglichen
+Gebrauch neben dem Hauptfenster erwartet: Tray, globale Tastenkürzel, Dateiinfo, Einstellungen,
+Mini-Formulare des Skins und die restlichen Anzeigen.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **V1** | **Tray und globale Tastenkürzel (ohne AIMP-Spec):** Symbol im Infobereich über StatusNotifierItem (D-Bus, zbus), Menü Wiedergabe/Beenden, Klick zeigt/versteckt das Fenster; globale Kürzel über das XDG-Portal `GlobalShortcuts`, sonst Hinweis | – | Tests mit privatem Bus; Portal-Fallback |
+| **V2** | **Dateiinfo:** Fenster mit Tags, technischen Daten und Cover (eigene Gestaltung in den Farben des Skin-Menüs), Tags bearbeiten für die gängigen Formate (`lofty`) | `ui-fileinfo.md` (neu): Inhalt des AIMP-Dateiinfo-Fensters aus Beobachtung (Felder, Reihenfolge) | Tags ändern und zurücklesen |
+| **V3** | **Weitere Formulare des Skins:** Mini-Modus/„Transformer“-Umschaltung, Schnellinfo (QFI) beim Überfahren der Playlist | `skin-forms.md` (neu): welche Formulare es gibt, wie umgeschaltet wird (Beobachtung, Skin-Daten) | Bildvergleich gegen AIMP |
+| **V4** | **Restliche Anzeigen:** `WaveformDisplay`, `VisualDisplay` (eingebaute einfache Visualisierung), Schnellsuche der Playlist | `skin-visual.md` §9 (Wellenform), `skin-list-controls.md` (Schnellsuche) | Bildvergleich, Tests mit Testtönen |
+| **V5** | **Einstellungen:** eigener Dialog (Ausgabegerät, Skin, Sprache, Kürzel, Verhalten beim Schließen), Mehrsprachigkeit über eigene Sprachdateien (de, en) | – (JamPlayer-Festlegung) | Einstellungen bleiben erhalten |
+| **V6** | **Wayland-Verbesserungen:** Menüs als echte Popups, sobald `winit` es kann, sonst eigene Lösung über `smithay-client-toolkit` [Rückfrage] | – | Weston-Test |
+| **V7** | **Freigabe 0.4.0:** Smoke-Test, README „Testen“, `make dist`, Version 0.4.0 | – | Projektinhaber testet; Tag `v0.4.0` nur nach seiner Freigabe |
+
+Reihenfolge: V1 sofort (keine Spec nötig), parallel Spec-Arbeit für V2 und V3; danach V2 → V3 →
+V4 → V5 → V6 → V7. Branch des Meilensteins: `testversion-0.4` (ab `main`), Schritte als
+`t04-vN`.
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |
