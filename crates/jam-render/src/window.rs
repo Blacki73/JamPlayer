@@ -130,6 +130,8 @@ pub enum Key {
     Space,
     /// Einfg (U3)
     Insert,
+    /// F2 (X2: Playlist umbenennen)
+    F2,
     /// F4 (U3)
     F4,
     /// Rücktaste (V2)
@@ -311,6 +313,11 @@ pub trait WindowContent {
     /// Reaktion.
     fn dropped(&mut self, _paths: Vec<std::path::PathBuf>) -> Reaction {
         Reaction::default()
+    }
+    /// Wie [`WindowContent::dropped`], mit der Lage im Fenster, an der abgelegt wurde (X2;
+    /// soweit die Fensterverwaltung sie meldet). Vorgabe: [`WindowContent::dropped`].
+    fn dropped_at(&mut self, paths: Vec<std::path::PathBuf>, _at: (i32, i32)) -> Reaction {
+        self.dropped(paths)
     }
     /// Im Takt aufgerufen: Aufträge von außen (Desktop, zweite Instanz; U1). Ausgewertet
     /// werden `redraw`, `raise`, `minimize` und `close`.
@@ -597,6 +604,7 @@ fn key_of(k: &winit::keyboard::Key) -> Option<Key> {
         K::Named(N::ArrowLeft) => Key::Left,
         K::Named(N::ArrowRight) => Key::Right,
         K::Named(N::Insert) => Key::Insert,
+        K::Named(N::F2) => Key::F2,
         K::Named(N::F4) => Key::F4,
         K::Named(N::Backspace) => Key::Backspace,
         K::Named(N::Tab) => Key::Tab,
@@ -705,6 +713,8 @@ struct Open {
     cursor: (i32, i32),
     /// Letzter Druck der linken Taste (Zeit, Lage) für Doppelklicks.
     last_press: Option<(Instant, (i32, i32))>,
+    /// Letzte Lage beim Ziehen von Dateien über das Fenster (X2: Ablegen auf Registerkarten).
+    drag_pos: Option<(i32, i32)>,
 }
 
 /// Ein offenes Menüfenster.
@@ -1382,6 +1392,7 @@ impl<C: WindowContent> App<C> {
             frame: None,
             cursor: (0, 0),
             last_press: None,
+            drag_pos: None,
         })
     }
 
@@ -1976,9 +1987,21 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
             }
             WindowEvent::PointerLeft { .. } => self.pointer(el, PointerEvent::Left),
             // Dateien ziehen (T5): annehmen, beim Loslassen die URI-Liste anfordern
-            WindowEvent::DragEntered { id, .. } | WindowEvent::DragPosition { id, .. } => {
+            WindowEvent::DragEntered { id, .. } => {
                 use winit::event_loop::DndAction;
                 let _ = el.set_valid_dnd_actions(id, &[DndAction::Copy, DndAction::Move]);
+            }
+            WindowEvent::DragPosition { id, position, .. } => {
+                use winit::event_loop::DndAction;
+                if let Some(o) = self.open.as_mut() {
+                    o.drag_pos = Some(pixel(position));
+                }
+                let _ = el.set_valid_dnd_actions(id, &[DndAction::Copy, DndAction::Move]);
+            }
+            WindowEvent::DragLeft { .. } => {
+                if let Some(o) = self.open.as_mut() {
+                    o.drag_pos = None;
+                }
             }
             WindowEvent::DragDropped { id, .. } => {
                 use winit::data_transfer::TypeHint;
@@ -1990,7 +2013,11 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
                     .map(|u| paths_from_uris(&u))
                     .unwrap_or_default();
                 if !paths.is_empty() {
-                    let r = self.content.dropped(paths);
+                    let at = self.open.as_mut().and_then(|o| o.drag_pos.take());
+                    let r = match at {
+                        Some(at) => self.content.dropped_at(paths, at),
+                        None => self.content.dropped(paths),
+                    };
                     if let (true, Some(o)) = (r.redraw, self.open.as_mut()) {
                         o.frame = None;
                         o.window.request_redraw();

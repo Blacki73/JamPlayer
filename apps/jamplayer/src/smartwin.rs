@@ -568,18 +568,16 @@ impl SmartPane {
         };
         let before = self.edit.text.clone();
         let e = &mut self.edit;
-        match k {
-            Some(Key::Backspace) => e.backspace(),
-            Some(Key::Delete) => e.delete(),
-            Some(Key::Left) => e.left(m.shift),
-            Some(Key::Right) => e.right(m.shift),
-            Some(Key::Home) => e.home(m.shift),
-            Some(Key::End) => e.end(m.shift),
-            Some(_) => return Action::None,
-            None => match text {
-                Some(t) if !t.chars().any(char::is_control) => e.insert(t),
-                _ => return Action::None,
-            },
+        // Zeichentasten meldet das Fenster mit Taste und Text: Text zuerst (X2, BUGS.md)
+        match (text, k) {
+            (Some(t), _) if !m.ctrl && !m.alt && !t.chars().any(char::is_control) => e.insert(t),
+            (_, Some(Key::Backspace)) => e.backspace(),
+            (_, Some(Key::Delete)) => e.delete(),
+            (_, Some(Key::Left)) => e.left(m.shift),
+            (_, Some(Key::Right)) => e.right(m.shift),
+            (_, Some(Key::Home)) => e.home(m.shift),
+            (_, Some(Key::End)) => e.end(m.shift),
+            _ => return Action::None,
         }
         if self.edit.text == before {
             return Action::Redraw;
@@ -955,5 +953,24 @@ mod tests {
         }
         assert_eq!(p.def.rules.len(), MAX_RULES);
         assert_eq!(p.hit(x, y, SMART_SIZE), None, "voll");
+    }
+
+    /// BUG-020: Zeichentasten kommen vom Fenster mit Taste und Text; der Text zählt.
+    #[test]
+    fn char_key_with_text_types() {
+        let mut p = pane();
+        p.set_focus(Some(Focus::Name));
+        let m = KeyModifiers::default();
+        p.edit.select_all();
+        p.key(Some(Key::Char('r')), Some("R"), m);
+        p.key(Some(Key::Space), Some(" "), m);
+        p.key(Some(Key::Char('ä')), Some("ä"), m);
+        assert_eq!(p.edit.text, "R ä");
+        let ctrl = KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        };
+        p.key(Some(Key::Char('a')), Some("a"), ctrl);
+        assert_eq!(p.edit.text, "R ä", "Strg+Zeichen fügt nichts ein");
     }
 }

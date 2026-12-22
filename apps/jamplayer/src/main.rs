@@ -15,6 +15,7 @@ mod desktop;
 mod i18n;
 mod infowin;
 mod keys;
+mod namewin;
 mod settingswin;
 mod skinwin;
 mod smartwin;

@@ -90,16 +90,10 @@ pub fn render(entries: &[Entry], base: &Path) -> String {
         let Some(loc) = &e.location else { continue };
         let location = match loc {
             Location::Url(u) => u.clone(),
-            Location::File(p) => {
-                // XSPF verlangt URIs; relative Verweise bleiben relativ (prozentkodiert).
-                let full = percent_encode_path(p);
-                match p.strip_prefix(base) {
-                    Ok(rel) if !base.as_os_str().is_empty() => percent_encode_path(rel)
-                        .trim_start_matches("file://")
-                        .to_owned(),
-                    _ => full,
-                }
-            }
+            // X2: immer eine absolute `file://`-URI (prozentkodiert); relative Pfade gelten
+            // vom Ordner der Playlist aus
+            Location::File(p) if p.is_absolute() => percent_encode_path(p),
+            Location::File(p) => percent_encode_path(&base.join(p)),
         };
         s.push_str("    <track>\n");
         let mut field = |tag: &str, v: &str| {
@@ -162,8 +156,11 @@ mod tests {
         assert_eq!(e[1].location, Some(Location::File("/m/rel/c.ogg".into())));
 
         let out = render(&e, Path::new("/m"));
-        assert!(out.contains("<location>rel/c.ogg</location>"));
+        assert!(out.contains("<location>file:///m/rel/c.ogg</location>"));
+        assert!(out.contains("<location>file:///music/R%26B/a%20b.flac</location>"));
         assert_eq!(parse(&out, Path::new("/m")).unwrap(), e);
+        // anderer Ort der Playlist: gleiche Einträge
+        assert_eq!(parse(&out, Path::new("/anders")).unwrap(), e);
     }
 
     #[test]

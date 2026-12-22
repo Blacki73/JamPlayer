@@ -133,8 +133,13 @@ jamplayer --help
 - **Tastenkürzel** (Fenster mit Fokus): Leertaste Abspielen/Pause, Strg+→/← nächster/
   vorheriger Titel, →/← 5 s spulen, +/− Lautstärke (2 %), Einfg Dateien hinzufügen,
   Strg+Einfg Ordner hinzufügen, Alt+O Dateiordner öffnen, F4 Dateiinfo, Strg+F Schnellsuche,
-  Strg+P Einstellungen, Entf entfernen, Eingabe abspielen. Seit 0.4 im Dialog
-  „Einstellungen“ neu belegbar.
+  Strg+P Einstellungen, Entf entfernen, Eingabe abspielen, Strg+N neue Playlist, F2 Playlist
+  umbenennen, Strg+W Playlist löschen. Seit 0.4 im Dialog „Einstellungen“ neu belegbar.
+- **Playlists verwalten (0.6, in Arbeit):** Rechtsklick auf eine Registerkarte bzw. die
+  Playlist-Liste: Neue Playlist, Umbenennen …, Löschen (mit Nachfrage, wenn sie Einträge hat;
+  die letzte Playlist wird geleert), Exportieren … (M3U8, M3U, XSPF, PLS), Importieren ….
+  Registerkarten lassen sich per Ziehen umsortieren. Playlist-Dateien auf die Registerleiste
+  gezogen werden als neue Playlists geöffnet.
 - **Einstellungen (0.4, in Arbeit):** Hauptmenü „Einstellungen …“ oder Strg+P. Seiten
   Wiedergabe (Ausgabegerät – gilt ab dem nächsten Start, `--device` hat Vorrang –,
   ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt), Oberfläche (Skin,

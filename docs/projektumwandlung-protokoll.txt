@@ -4489,3 +4489,35 @@ Rückfragen: keine.
   63 MB / 0,46 s (vorher 324 MB / 0,86 s). Vorhandene Referenz-Playlist (pl5-pandemic, Default.aimppl4)
   ist leer (nur SUMMARY/SETTINGS, UTF-16 LE mit BOM); eine Playlist mit Inhalt braucht einen AIMP-Start,
   der bei 1964/2048 PIDs nicht ratsam ist → .aimppl4-Import von X2 nach X6 verschoben.
+
+2026-12-22 Implementierungs-Team: X2 „Playlists verwalten“ auf t06-x2 (ab 8376e27, nach
+  Container-Neustart neu begonnen; .aimppl4-Import nicht Teil von X2, siehe X6).
+- jamplayer: neues Modul plmanage (Untermodul von skinwin): Kartenmenü und Playlist-Liste mit
+  Neue Playlist / Umbenennen … / Löschen bzw. Leeren / Exportieren … / Importieren …; Kürzel
+  playlist_new (Strg+N), playlist_rename (F2), playlist_delete (Strg+W) in keys.rs (neu
+  belegbar; Einstellungen-Zeilenhöhe 20 → 18 px für 17 Zeilen). Löschen mit Nachfrage als Menü
+  (nur bei Einträgen), letzte Playlist wird geleert, laufende stoppt die Wiedergabe
+  (Navigator::forget_playlist), intelligente: Definition entfernt; Umbenennen ändert sie mit.
+- jamplayer namewin: Dialog „Playlist umbenennen“ (Fenster 11, Aussehen der Einstellungen).
+- Registerkarten ziehen: jam-skin-engine Press::Tab + ActionHandler::move_tab; App
+  Command::MoveTab → PlaylistSet::move_playlist (Reihenfolge = Sitzung).
+- Export: M3U8 (Standard ohne Endung)/M3U/XSPF/PLS nach Endung, fehlende Tags vorher aus den
+  Dateien; m3u.rs schreibt „#EXTINF:sek,Interpret - Titel“ und teilt beim Lesen an „ - “;
+  xspf.rs schreibt immer absolute file://-URIs. Import per Menü (Mehrfachauswahl) oder Ablegen
+  auf der Registerleiste (jam-render: Lage beim Ablegen, WindowContent::dropped_at;
+  Form::playlist_tabs_at): je Playlist-Datei eine neue Playlist, fehlende Dateien bleiben.
+- jam-desktop chooser: choose_save (Portal SaveFile, sonst zenity/kdialog);
+  JAMPLAYER_TEST_CHOOSE für Tests. jam-render: Key::F2.
+- BUG-020 (Tippen im Dialog „Intelligente Playlist“ wirkungslos) behoben.
+Angepasste Tests: jam-playlist xspf parse_and_roundtrip (absolute URIs); jamplayer skinwin
+  playlist_context_menu (Playlist-Liste mit Verwaltung), smartctl tab_click_selects_playlist
+  (Eintrag per Kennung), GUI smart_playlist_five_stars/smoke_library_smart_playlist
+  (Kartenmenü-Zeilen über tab_menu_items/menu_row).
+Tests (neu): jam-playlist m3u extinf_artist_title, order forget_deleted_playlist, files
+  export_import_umlauts_spaces_relative; jam-desktop chooser missing_tool (erweitert);
+  jamplayer plmanage menus_offer_management, rename_and_delete,
+  drag_tab_reorders_and_session_keeps_it, export_and_import, unique_names_and_file_names;
+  namewin typing_replaces_and_enter_renames, empty_name_rejected_and_buttons; smartctl
+  delete_smart_playlist_removes_definition; smartwin char_key_with_text_types; GUI
+  playlist_manage_export_import (anlegen, umbenennen, exportieren, löschen, importieren).
+Rückfragen: 238–243.

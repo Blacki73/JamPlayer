@@ -46,6 +46,9 @@ per Drag & Drop oder als Argument hinzufügen.";
 
 /// Auswahl mit dem ersten verfügbaren Weg: Portal, `zenity`, `kdialog`.
 pub fn choose(kind: ChooseKind, title: &str) -> Choice {
+    if let Some(c) = test_choice() {
+        return c;
+    }
     match portal(kind, title) {
         Ok(c) => return c,
         Err(e) => {
@@ -62,12 +65,113 @@ pub fn choose(kind: ChooseKind, title: &str) -> Choice {
     Choice::Unavailable(NO_CHOOSER.into())
 }
 
+/// Testzugang (X2): Ist `JAMPLAYER_TEST_CHOOSE` gesetzt, liefert jede Auswahl (Öffnen wie
+/// Speichern) sofort diesen Pfad, ohne Dialog.
+pub fn test_choice() -> Option<Choice> {
+    std::env::var_os("JAMPLAYER_TEST_CHOOSE")
+        .filter(|v| !v.is_empty())
+        .map(|v| Choice::Chosen(vec![PathBuf::from(v)]))
+}
+
+/// Ziel zum Speichern wählen (X2: Playlist exportieren), Vorschlag `suggested` (Ordner und
+/// Name): Portal (`SaveFile`), sonst `zenity`, sonst `kdialog`. Liefert höchstens einen Pfad.
+pub fn choose_save(title: &str, suggested: &Path) -> Choice {
+    if let Some(c) = test_choice() {
+        return c;
+    }
+    match portal_save(title, suggested) {
+        Ok(c) => return c,
+        Err(e) => {
+            if std::env::var_os("JAMPLAYER_DEBUG").is_some() {
+                eprintln!("Hinweis: Portal-Dateiauswahl nicht verfügbar ({e})");
+            }
+        }
+    }
+    for tool in ["zenity", "kdialog"] {
+        if let Some(c) = external_save(tool, title, suggested) {
+            return c;
+        }
+    }
+    Choice::Unavailable(NO_CHOOSER.into())
+}
+
+/// Speichern über ein Programm (`zenity` oder `kdialog`); `None`, wenn es fehlt.
+fn external_save(tool: &str, title: &str, suggested: &Path) -> Option<Choice> {
+    let mut cmd = Command::new(tool);
+    if tool == "kdialog" {
+        cmd.args(["--title", title, "--getsavefilename"])
+            .arg(suggested);
+    } else {
+        cmd.args(["--file-selection", "--save", "--confirm-overwrite"])
+            .arg(format!("--title={title}"))
+            .arg(format!("--filename={}", suggested.display()));
+    }
+    let out = match cmd.output() {
+        Ok(o) => o,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(Choice::Unavailable(format!("{tool}: {e}"))),
+    };
+    if !out.status.success() {
+        return Some(Choice::Cancelled);
+    }
+    let mut v = parse_lines(&out.stdout);
+    v.truncate(1);
+    Some(if v.is_empty() {
+        Choice::Cancelled
+    } else {
+        Choice::Chosen(v)
+    })
+}
+
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
 /// Auswahl über das Portal; `Err`, wenn es nicht erreichbar ist (dann gilt der nächste Weg).
 pub fn portal(kind: ChooseKind, title: &str) -> Result<Choice, String> {
+    let mut options: HashMap<&'static str, Value<'static>> = HashMap::new();
+    match kind {
+        ChooseKind::Files => {
+            options.insert("multiple", Value::from(true));
+        }
+        ChooseKind::Folder => {
+            options.insert("directory", Value::from(true));
+        }
+    }
+    portal_request("OpenFile", title, options)
+}
+
+/// Speichern über das Portal (`SaveFile`); `Err`, wenn es nicht erreichbar ist.
+fn portal_save(title: &str, suggested: &Path) -> Result<Choice, String> {
+    let mut options: HashMap<&'static str, Value<'static>> = HashMap::new();
+    if let Some(name) = suggested.file_name() {
+        options.insert(
+            "current_name",
+            Value::from(name.to_string_lossy().into_owned()),
+        );
+    }
+    if let Some(dir) = suggested.parent().filter(|d| !d.as_os_str().is_empty()) {
+        // Pfad als Bytefolge mit abschließender Null (Portal-Schnittstelle)
+        let mut bytes = dir.as_os_str().as_encoded_bytes().to_vec();
+        bytes.push(0);
+        options.insert("current_folder", Value::from(bytes));
+    }
+    let c = portal_request("SaveFile", title, options)?;
+    Ok(match c {
+        Choice::Chosen(mut v) => {
+            v.truncate(1);
+            Choice::Chosen(v)
+        }
+        other => other,
+    })
+}
+
+/// Anfrage an `org.freedesktop.portal.FileChooser` (`OpenFile`/`SaveFile`) mit Zusatzoptionen.
+fn portal_request(
+    method: &str,
+    title: &str,
+    mut options: HashMap<&'static str, Value<'static>>,
+) -> Result<Choice, String> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let conn = Connection::session().map_err(|e| e.to_string())?;
     let sender = conn
@@ -95,23 +199,14 @@ pub fn portal(kind: ChooseKind, title: &str) -> Result<Choice, String> {
     let mut responses = proxy
         .receive_signal("Response")
         .map_err(|e| e.to_string())?;
-    let mut options: HashMap<&str, Value> = HashMap::new();
-    options.insert("handle_token", Value::from(token.as_str()));
+    options.insert("handle_token", Value::from(token.clone()));
     options.insert("modal", Value::from(true));
-    match kind {
-        ChooseKind::Files => {
-            options.insert("multiple", Value::from(true));
-        }
-        ChooseKind::Folder => {
-            options.insert("directory", Value::from(true));
-        }
-    }
     let reply = conn
         .call_method(
             Some(PORTAL),
             PORTAL_PATH,
             Some(FILE_CHOOSER),
-            "OpenFile",
+            method,
             &("", title, options),
         )
         .map_err(|e| e.to_string())?;
@@ -202,6 +297,10 @@ mod tests {
     fn missing_tool() {
         assert_eq!(
             external("jamplayer-gibt-es-nicht", ChooseKind::Files, "x", None),
+            None
+        );
+        assert_eq!(
+            external_save("jamplayer-gibt-es-nicht", "x", Path::new("/tmp/a.m3u8")),
             None
         );
     }

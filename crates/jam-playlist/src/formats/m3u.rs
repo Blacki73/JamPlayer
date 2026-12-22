@@ -24,6 +24,7 @@ pub fn parse(text: &str, base: &Path) -> Vec<Entry> {
             let duration = secs.filter(|s| *s >= 0.0).map(Duration::from_secs_f64);
             let title = Some(title.trim().to_owned()).filter(|t| !t.is_empty());
             pending = Some((duration, title));
+            // „Interpret - Titel“ (X2): getrennt übernommen, bis die Tags gelesen sind
             continue;
         }
         if line.starts_with('#') {
@@ -33,23 +34,49 @@ pub fn parse(text: &str, base: &Path) -> Vec<Entry> {
             continue;
         };
         let (duration, title) = pending.take().unwrap_or((None, None));
+        let (artist, title) = split_artist(title);
         out.push(Entry {
             location: Some(location),
             duration,
             title,
+            artist,
             ..Default::default()
         });
     }
     out
 }
 
+/// Text nach `#EXTINF:sek,` in Interpret und Titel trennen („Interpret - Titel“, erstes
+/// „ - “); ohne Trenner nur Titel.
+fn split_artist(text: Option<String>) -> (Option<String>, Option<String>) {
+    let Some(t) = text else {
+        return (None, None);
+    };
+    match t.split_once(" - ") {
+        Some((a, b)) if !a.trim().is_empty() && !b.trim().is_empty() => {
+            (Some(a.trim().to_owned()), Some(b.trim().to_owned()))
+        }
+        _ => (None, Some(t)),
+    }
+}
+
+/// Text für `#EXTINF`: „Interpret - Titel“ bzw. nur Titel.
+fn extinf_text(e: &Entry) -> String {
+    match (&e.artist, &e.title) {
+        (Some(a), Some(t)) => format!("{a} - {t}"),
+        (_, Some(t)) => t.clone(),
+        (Some(a), None) => a.clone(),
+        _ => String::new(),
+    }
+}
+
 pub fn render(entries: &[Entry], base: &Path) -> String {
     let mut s = String::from("#EXTM3U\n");
     for e in entries {
         let Some(loc) = &e.location else { continue };
-        if e.title.is_some() || e.duration.is_some() {
+        if e.title.is_some() || e.artist.is_some() || e.duration.is_some() {
             let secs = e.duration.map_or(-1, |d| d.as_secs_f64().round() as i64);
-            s.push_str(&format!("#EXTINF:{secs},{}\n", super::title_text(e)));
+            s.push_str(&format!("#EXTINF:{secs},{}\n", extinf_text(e)));
         }
         s.push_str(&reference(loc, base));
         s.push('\n');
@@ -80,5 +107,24 @@ mod tests {
         assert!(out.contains("#EXTINF:-1,Radio\n/abs/b.mp3\n"));
         let again = parse(&out, Path::new("/m"));
         assert_eq!(again, e);
+    }
+
+    /// X2: `#EXTINF:sek,Interpret - Titel` wird getrennt gelesen und so geschrieben.
+    #[test]
+    fn extinf_artist_title() {
+        let e = parse(
+            "#EXTM3U\n#EXTINF:61,Die Ärzte - Schrei nach Liebe\n/m/a.mp3\n#EXTINF:5, - x\n/m/b.mp3\n",
+            Path::new("/m"),
+        );
+        assert_eq!(e[0].artist.as_deref(), Some("Die Ärzte"));
+        assert_eq!(e[0].title.as_deref(), Some("Schrei nach Liebe"));
+        assert_eq!(e[1].artist, None);
+        assert_eq!(e[1].title.as_deref(), Some("- x"));
+        let out = render(&e, Path::new("/m"));
+        assert!(
+            out.contains("#EXTINF:61,Die Ärzte - Schrei nach Liebe\na.mp3\n"),
+            "{out}"
+        );
+        assert_eq!(parse(&out, Path::new("/m")), e);
     }
 }

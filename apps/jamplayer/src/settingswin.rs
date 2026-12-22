@@ -53,7 +53,7 @@ const CTRL_X: i32 = 350;
 const ROW_H: i32 = 30;
 const FIELD_H: i32 = 22;
 const ARROW_W: i32 = 22;
-const KEY_ROW: i32 = 20;
+const KEY_ROW: i32 = 18;
 const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
 /// Sichtbare Zeilen der Ordnerliste (Bibliothek)
