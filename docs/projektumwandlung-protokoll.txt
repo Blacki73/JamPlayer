@@ -3899,3 +3899,6 @@ Rückfragen: 187–189.
 2026-12-22 Spec-Team: U7 zusammengeführt, Antworten 187–189
   - Version 0.3.0, CHANGELOG, Checkliste im README, Smoke-Test erweitert. Wartet auf Freigabe
     durch den Projektinhaber (danach Merge nach main und Tag v0.3.0).
+
+2026-12-22 Spec-Team: Freigabe 0.3.0 durch den Projektinhaber („Freigeben und weiter“);
+  testversion-0.3 nach main zusammengeführt, Tag v0.3.0 (nicht gepusht).
