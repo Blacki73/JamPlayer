@@ -493,6 +493,7 @@ fn file_macro(name: &str, t: &TrackData) -> String {
             n => n.to_string(),
         },
         "s" | "filesize" => format!("{:.2} MB", t.file_size as f64 / 1_048_576.0),
+        "l" | "duration" if t.stream => String::new(),
         "l" | "duration" => short_duration(t.duration_ms),
         "e" | "fileformat" => t.format_name(),
         "f" | "filename" => t.file_stem(),

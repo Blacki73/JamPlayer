@@ -75,7 +75,8 @@ depends="$depends, libx11-6, libx11-xcb1, libxcursor1, libxrandr2, libxi6, libxk
 depends="$depends, fonts-liberation, fonts-wine, fonts-dejavu-core"
 # U3: Dateiauswahl über das Portal (sonst zenity/kdialog), Dateiordner öffnen über xdg-open
 # X4: Encoder des Konverters (FLAC, Ogg Vorbis, MP3, Opus); WAV schreibt JamPlayer selbst
-recommends="libwayland-client0, xdg-desktop-portal, xdg-utils, flac, vorbis-tools, lame, opus-tools"
+# Y1: Zertifikate des Systems für HTTPS-Radio (rustls-native-certs)
+recommends="libwayland-client0, xdg-desktop-portal, xdg-utils, flac, vorbis-tools, lame, opus-tools, ca-certificates"
 suggests="zenity | kdialog"
 size_kb="$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)"
 

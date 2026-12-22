@@ -1,5 +1,30 @@
 # Änderungen
 
+## 0.7.0 – in Arbeit
+
+Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
+
+### Neu
+
+- **Internetradio (Y1):** `http://`- und `https://`-Adressen spielen als Radio (Icecast,
+  Shoutcast v1 mit `ICY 200 OK`), auch aus M3U/M3U8/PLS/XSPF/`.aimppl4` und von der
+  Befehlszeile. Eine Adresse, die auf eine PLS-, M3U- oder XSPF-Datei zeigt, wird aufgelöst.
+  „Adresse öffnen …“ im Hauptmenü (Strg+U) hängt die Adresse an die Playlist und spielt sie.
+  Der laufende Titel aus den ICY-Metadaten erscheint im Hauptfenster, in der Playlist, im
+  Tooltip des Infobereichs und über MPRIS (ohne Titelwechsel), dazu Sendername, Genre und
+  Bitrate. Ringpuffer von 5 s (`radio_buffer_secs` in `settings.json`), Füllstand im Tooltip.
+  Nach einem Abbruch verbindet JamPlayer bis zu fünfmal neu (wachsende Wartezeit). Formate
+  MP3, AAC-LC (ADTS), Ogg Vorbis, FLAC (nativ und in Ogg). Radio hat keine Länge; Spulen ist
+  ohne Wirkung. HTTPS prüft die Zertifikate gegen den Speicher des Systems
+  (`ca-certificates`).
+
+### Bekannte Grenzen
+
+- HE-AAC/AAC+-Sender spielen nicht (symphonia kann nur AAC-LC); HLS folgt in Y2.
+- Ogg-/FLAC-Sender enden nach dem Wiederverbinden mit einem Fehler (Rückfrage 275).
+- Das Öffnen eines Senders blockiert die Wiedergabesteuerung bis zur Antwort (Zeitlimit 10 s,
+  Rückfrage 273).
+
 ## 0.6.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Werkzeuge rund um die Playlist – Playlists verwalten, Schlaftimer und Wecker,

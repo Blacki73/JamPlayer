@@ -61,6 +61,16 @@ pub struct Settings {
     /// Konverter (X4): zuletzt gewähltes Format, Ziel und Vorlage
     #[serde(skip_serializing_if = "ConvertSettings::is_default")]
     pub convert: ConvertSettings,
+    /// Puffer für Internetradio in Sekunden (Y1, Vorgabe 5, 1–60).
+    #[serde(skip_serializing_if = "is_default_radio_buffer")]
+    pub radio_buffer_secs: u32,
+}
+
+/// Vorgabe des Radio-Puffers in Sekunden (Y1).
+pub const DEFAULT_RADIO_BUFFER_SECS: u32 = 5;
+
+fn is_default_radio_buffer(v: &u32) -> bool {
+    *v == DEFAULT_RADIO_BUFFER_SECS
 }
 
 /// Wann der Schlaftimer auslöst (X3).
@@ -286,6 +296,7 @@ impl Default for Settings {
             sleep: SleepSettings::default(),
             alarm: AlarmSettings::default(),
             convert: ConvertSettings::default(),
+            radio_buffer_secs: DEFAULT_RADIO_BUFFER_SECS,
         }
     }
 }
@@ -306,6 +317,9 @@ impl Settings {
         s.sleep.clamp();
         s.alarm.clamp();
         s.convert.clamp();
+        if !(1..=60).contains(&s.radio_buffer_secs) {
+            s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
+        }
         Ok(s)
     }
 

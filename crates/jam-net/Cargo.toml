@@ -8,4 +8,15 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-audio = { path = "../jam-audio" }
+jam-playlist = { path = "../jam-playlist" }
+# TLS in Rust; Kryptografie über ring (PLAN §3, Rückfrage 272)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Zertifikate des Systems (folgen den Updates der Distribution)
+rustls-native-certs = "0.8"
+
+[dev-dependencies]
+jam-core = { path = "../jam-core" }
+hound = "3.5"
+# eigenes Zertifikat für den HTTPS-Testserver
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

@@ -22,6 +22,7 @@ use crate::decoder::FileDecoder;
 use crate::error::{AudioError, Result};
 use crate::output::DeviceOutput;
 use crate::pipe::{OutputPipe, SharedState};
+use crate::stream::{is_stream_url, Step, StreamDecoder, StreamOpener};
 use crate::transitions::{Crossfader, TrackShaper};
 
 /// Puffergröße in Sekunden (Vorlauf für lückenlose Übergänge).
@@ -57,6 +58,8 @@ pub struct Player {
     silent: Option<(Arc<std::sync::atomic::AtomicBool>, JoinHandle<()>)>,
     /// Zuletzt gesetzte Wiedergabeeinstellungen (für [`Player::playback`]).
     playback: std::sync::Mutex<PlaybackSettings>,
+    /// Öffnet Netzadressen (Y1).
+    opener: OpenerSlot,
 }
 
 impl Player {
@@ -101,6 +104,15 @@ impl Player {
         player
     }
 
+    /// Öffner für Netzadressen (`http://`, `https://`; Y1). Ohne ihn melden solche Quellen
+    /// einen Fehler.
+    pub fn set_stream_opener(&self, opener: Arc<dyn StreamOpener>) {
+        *self
+            .opener
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(opener);
+    }
+
     /// `true` bei stummem Ausgabeweg ([`Player::open_silent`]).
     pub fn is_silent(&self) -> bool {
         self.silent.is_some()
@@ -119,13 +131,15 @@ impl Player {
         let shared = SharedState::new(spec);
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (ev_tx, ev_rx) = mpsc::channel();
-        let engine = Engine::new(
+        let opener: OpenerSlot = Arc::default();
+        let mut engine = Engine::new(
             spec,
             output_layout(spec.channels, order),
             producer,
             shared.clone(),
             ev_tx,
         );
+        engine.opener = opener.clone();
         let thread = std::thread::Builder::new()
             .name("jam-audio-engine".into())
             .spawn(move || engine.run(cmd_rx))
@@ -139,6 +153,7 @@ impl Player {
             device: None,
             silent: None,
             playback: std::sync::Mutex::new(PlaybackSettings::default()),
+            opener,
         };
         (player, OutputPipe::new(consumer, shared, spec))
     }
@@ -293,8 +308,42 @@ pub fn render_until_finished(
     }
 }
 
+/// Gemeinsamer Zugriff auf den [`StreamOpener`] (Player setzt, Engine liest).
+type OpenerSlot = Arc<std::sync::Mutex<Option<Arc<dyn StreamOpener>>>>;
+
+/// Dekoder einer Datei oder eines Netzstroms (Y1).
+enum Dec {
+    File(FileDecoder),
+    Stream(StreamDecoder),
+}
+
+impl Dec {
+    fn spec(&self) -> AudioSpec {
+        match self {
+            Dec::File(d) => d.spec(),
+            Dec::Stream(d) => d.spec(),
+        }
+    }
+
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<Step> {
+        match self {
+            Dec::File(d) => d
+                .decode_next(out)
+                .map(|more| if more { Step::Data } else { Step::End }),
+            Dec::Stream(d) => d.decode_next(out),
+        }
+    }
+
+    fn seek_frame(&mut self, target: u64) -> Result<u64> {
+        match self {
+            Dec::File(d) => d.seek_frame(target),
+            Dec::Stream(_) => Err(AudioError::Unsupported("Strom: kein Spulen".into())),
+        }
+    }
+}
+
 struct Decoding {
-    dec: FileDecoder,
+    dec: Dec,
     info: TrackInfo,
     /// Abschnitt in Frames der Quelle; `frame` = nächstes zu dekodierendes Frame.
     start_frame: u64,
@@ -348,6 +397,7 @@ struct Engine {
     state: PlayerState,
     active: bool,
     last_position: Instant,
+    opener: OpenerSlot,
 }
 
 impl Engine {
@@ -388,6 +438,7 @@ impl Engine {
             state: PlayerState::Stopped,
             active: false,
             last_position: Instant::now(),
+            opener: Arc::default(),
         }
     }
 
@@ -549,7 +600,7 @@ impl Engine {
             self.next_id += 1;
             TrackId(self.next_id - 1)
         });
-        match Self::open_source(&source, id) {
+        match self.open_source(&source, id) {
             Ok(d) => Some(d),
             Err(e) => {
                 self.emit(PlayerEvent::TrackError {
@@ -562,8 +613,22 @@ impl Engine {
         }
     }
 
-    fn open_source(source: &TrackSource, id: TrackId) -> crate::error::Result<Decoding> {
-        let (mut dec, mut info) = FileDecoder::open(&source.path, id)?;
+    fn open_source(&self, source: &TrackSource, id: TrackId) -> crate::error::Result<Decoding> {
+        let (mut dec, mut info) = if is_stream_url(&source.path) {
+            // Netzstrom (Y1): ohne Abschnitt, ohne Länge
+            let opener = self
+                .opener
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| AudioError::Unsupported("Netzadressen nicht verfügbar".into()))?;
+            let url = source.path.to_string_lossy();
+            let (d, info) = StreamDecoder::open(opener.as_ref(), &url, source.tag, id)?;
+            (Dec::Stream(d), info)
+        } else {
+            let (d, info) = FileDecoder::open(&source.path, id)?;
+            (Dec::File(d), info)
+        };
         let spec = dec.spec();
         let start_frame = spec.nearest_frame(source.start);
         let end_frame = source.end.map(|e| spec.nearest_frame(e));
@@ -784,6 +849,10 @@ impl Engine {
             (None, Some(m)) => (m.clone(), false),
             (None, None) => return,
         };
+        // Netzstrom: kein Spulen (Y1)
+        if is_stream_url(&target.info.path) {
+            return;
+        }
         self.rewind_lookahead();
         if self.decoding.as_ref().map(|d| d.info.id) != Some(target.info.id) {
             if let Some(d) = self.decoding.take() {
@@ -857,7 +926,12 @@ impl Engine {
                 return;
             };
             self.decoded.clear();
-            let result = d.dec.decode_next(&mut self.decoded);
+            let result = match d.dec.decode_next(&mut self.decoded) {
+                // Netzpuffer leer: später wieder versuchen
+                Ok(Step::Pending) => return,
+                Ok(step) => Ok(step == Step::Data),
+                Err(e) => Err(e),
+            };
             let path = d.info.path.clone();
             let tag = d.info.tag;
             let mut section_end = false;
