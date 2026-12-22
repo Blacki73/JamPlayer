@@ -33,3 +33,4 @@ Geplante Specs (Reihenfolge = Priorität):
 | `skin-visual.md` | Spektrumanzeige (`SpectrumDisplay`): Säulen, Bänder, Pegel, Zeitverhalten, Spitzen | v0.1 Entwurf (2026-12-21) |
 - `ui-fileinfo.md` v0.1 – Dateiinfo-Fenster (Inhalt, Aufbau, Bedienung)
 - `skin-forms.md` v0.1 – weitere Formulare (Infobox, Schnellinfo, Tray-Steuerung)
+- `skin-library.md` v0.1 – Musikbibliothek im Skin (`MusicLibraryFrame`)
