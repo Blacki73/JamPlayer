@@ -4982,6 +4982,10 @@ Rückfragen: 321–330.
   podcast_subscribe_stream_resume und scrobble_listenbrainz_mock (alle nur gegen eigene
   Server auf 127.0.0.1); keine neuen Testfunktionen nötig.
 - Paket geprüft: Recommends enthält ca-certificates.
+- Geprüft: make smoke, make ci (1068 Tests), make dist grün; jamplayer_0.8.0-1_amd64.deb
+  (Version 0.8.0-1, enthält jam-skin-editor und beide Desktop-Dateien),
+  JamPlayer-0.8.0-x86_64.AppImage meldet „jamplayer 0.8.0“ bzw. mit --skin-editor --version
+  „jam-skin-editor 0.8.0“. Kein Tag, nicht nach main zusammengeführt.
 Angepasste Tests: keine. Rückfragen: keine.
 
 2026-12-23 Spec-Team: Y7 zusammengeführt (7a46b41); make ci grün (955 Tests), make dist grün.
@@ -5138,3 +5142,23 @@ Angepasste Tests: app::tests::preview_matches_rest_image_and_click_selects (nach
   Rückfragen: 369–373.
 
 2026-12-23 Spec-Team: Z6 zusammengeführt (f56c831), Antworten 369–373; make ci grün (1068 Tests).
+
+2026-12-23 Implementierungs-Team: Z7 „Freigabe 0.8.0 vorbereiten“ auf t08-z7 (ab 692d647).
+- Version 0.8.0: Cargo.toml (Workspace, Cargo.lock), Hilfe de/en („Testversion 0.8“, Hinweis
+  auf jam-skin-editor), AppStream-Release 0.8.0 vom 2026-12-23 in der Metainfo. Die
+  Desktop-Datei des Editors ist nicht versioniert; `jam-skin-editor --version` meldet die
+  Workspace-Version. Editor-Hilfe (`--help`) um die Kürzel aus Z3–Z6 ergänzt.
+- CHANGELOG 0.8.0 als Testversion „Editor“: Neu Z1–Z6 und jam-ui, Behoben BUG-024/BUG-025,
+  bekannte Grenzen nach Auftrag (ACS2/ACS3 A, Speichern als .acs5, Skript-Kommentare und nicht
+  darstellbare Konstrukte, nur TrueType, Wertebereiche, Vorgaben unbekannt/OCR,
+  Layout-Rückrechnung als Vorschlag) plus die weiter gültigen Grenzen aus 0.7.0.
+- README: Status 0.8.0, „Checkliste 0.8.0“ (Skin-Editor), Checkliste 0.7.0 unter
+  „Bisheriges“, Abschnitt „Skin-Editor“ (Start, Tastenkürzel), Installation 0.8.0.
+- Smoke-Test (tools/smoke-test.sh): dazu die vorhandenen Editor-Xvfb-Tests
+  edit_undo_save_reopen, script_error_fix_save_engine und
+  new_skin_drag_undo_paste_save_player; keine neuen Testfunktionen.
+- Geprüft: make smoke, make ci (1068 Tests), make dist grün; jamplayer_0.8.0-1_amd64.deb
+  (Version 0.8.0-1, enthält jam-skin-editor und beide Desktop-Dateien),
+  JamPlayer-0.8.0-x86_64.AppImage meldet „jamplayer 0.8.0“ bzw. mit --skin-editor --version
+  „jam-skin-editor 0.8.0“. Kein Tag, nicht nach main zusammengeführt.
+Angepasste Tests: keine. Rückfragen: keine.

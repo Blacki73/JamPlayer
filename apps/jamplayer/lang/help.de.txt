@@ -1,4 +1,4 @@
-JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.7)
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.8)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
@@ -17,6 +17,9 @@ Desktop: Skin- und Terminal-Oberfläche melden sich per MPRIS am Session-Bus an 
 playerctl, Desktop-Steuerung). Läuft JamPlayer schon, übergibt ein weiterer Aufruf seine Eingaben
 an die laufende Instanz (angehängt, der erste neue Titel spielt) und endet; ohne Eingaben holt er
 deren Fenster nach vorn. --new-instance startet trotzdem eine weitere Instanz.
+
+Skin-Editor: das eigene Programm jam-skin-editor [DATEI] öffnet, bearbeitet und erstellt Skins
+(Hilfe: jam-skin-editor --help; Start aus dem AppImage siehe README).
 
 Einstellungen: Hauptmenü „Einstellungen …“ oder Strg+P (Wiedergabe, Oberfläche, Sprache,
 Tastenkürzel). Gespeichert in settings.json neben der Sitzungsdatei (Standard

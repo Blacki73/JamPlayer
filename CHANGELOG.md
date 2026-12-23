@@ -1,8 +1,10 @@
 # Änderungen
 
-## 0.8.0 – in Arbeit
+## 0.8.0 – Testversion (2026-12-23)
 
-Schwerpunkt: Skin-Editor (Z1–Z7).
+Schwerpunkt: Editor – der Skin-Editor `jam-skin-editor` (Z1–Z6) als eigenes Programm im .deb
+und im AppImage (`--skin-editor`). Der Player selbst ist gegenüber 0.7.0 bis auf die
+Fehlerbehebungen unverändert.
 
 ### Neu
 
@@ -81,13 +83,29 @@ Schwerpunkt: Skin-Editor (Z1–Z7).
 
 ### Bekannte Grenzen
 
-- **Skript-Editor (Z5):** Was der Syntaxbaum nicht abbildet, lehnt der Parser mit Meldung ab:
-  globale `var`, lokale `const`, `try … except`, Feld-Literale `[a, b]`. Indizes `a[i]` werden
-  wie Aufrufe gelesen und als `a(i)` ausgegeben; Parametermodifikatoren `const`/`out`
-  entfallen. Kommentare und eigene Formatierung gehen beim Speichern verloren.
-- **Vorschau (Z6):** Die Größe von Hintergrundobjekten (`Alignment`) lässt sich nicht mit der
-  Maus ändern, verschoben werden sie nur innerhalb ihrer `AlignmentMargins`; das Formular
+- **Formate:** ACS2 und ACS3 Variante A lassen sich im Editor nicht öffnen (nur teilweise
+  umwandelbar, Rückfrage 336). ACS4 und ACS3 B werden umgewandelt und als neue
+  `.acs5` gespeichert, nie im alten Format.
+- **Skripte:** Kommentare und eigene Formatierung gehen beim Speichern verloren (gespeichert
+  wird der Syntaxbaum). Was der Baum nicht abbildet, lehnt der Parser mit Meldung ab: globale
+  `var`, lokale `const`, `try … except`, Feld-Literale `[a, b]`; Indizes `a[i]` werden wie
+  Aufrufe gelesen und als `a(i)` ausgegeben, Parametermodifikatoren `const`/`out` entfallen.
+- **Schriften:** Import nur von TrueType-Schriften (`.ttf`).
+- **Wertebereiche** sind nur teilweise bekannt: Viele Zahlen werden nur auf ihren Typ, nicht
+  auf einen gültigen Bereich geprüft.
+- **Vorgaben** sind teils „unbekannt“ oder als `[OCR?]` (aus gescannter Dokumentation, nicht
+  gesichert) gekennzeichnet.
+- **Vorschau-Bearbeitung:** Lage und Größe nach Ziehen werden als Vorschlag in `PlaceInfo`
+  (Ränder für die aktuelle Größe des Elternobjekts, Verankerung bleibt) bzw.
+  `AlignmentMargins` zurückgerechnet – bei anderer Fenstergröße im Inspektor prüfen. Die Größe
+  von Hintergrundobjekten (`Alignment`) lässt sich nicht mit der Maus ändern, das Formular
   selbst wird nicht verschoben.
+- **Weiter gültig aus 0.7.0:** HE-AAC/AAC+ und Opus nicht abspielbar, AAC in Strömen und
+  Last.fm/Libre.fm ungetestet gegen echte Dienste, HLS ohne LATM-AAC/`SAMPLE-AES`,
+  Scrobbling-Zugangsdaten in einer 0600-Datei, keine Aufnahme von WAV/FLAC-Sendern, Ziehen aus
+  der Musikbibliothek nur unter X11, angedockte Musikbibliothek nicht bedienbar, winit
+  0.31.0-beta.5, Wecker nur bei laufendem JamPlayer, Podcast-Spulen ohne `Range` (Details im
+  Abschnitt 0.7.0).
 
 ## 0.7.0 – Testversion (2026-12-22)
 

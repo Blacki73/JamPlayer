@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.8.0" date="2026-12-23">
+      <description><p>Testversion mit Skin-Editor (jam-skin-editor, im AppImage --skin-editor): Skins öffnen und im Inspektor ansehen, Eigenschaften, Elemente und Formulare bearbeiten mit Rückgängig, Ressourcen importieren und exportieren, Textur-Editor, Skript-Editor mit Prüfung und Bindungen, Kopieren und Einfügen auch zwischen Skins, neuer Skin aus eigener Vorlage, Verschieben und Ausrichten in der Vorschau; Speichern als ACS5.</p></description>
+    </release>
     <release version="0.7.0" date="2026-12-22">
       <description><p>Testversion: Internetradio (Icecast/Shoutcast mit Titeln, HLS auch mit fMP4 und AES-128), Stream-Aufnahme mit Aufteilen am Titelwechsel, Radio-Browser mit Favoriten und Senderlogos, Scrobbling (ListenBrainz, Last.fm, Libre.fm; ausgeschaltet bis zum Einschalten), Podcasts (abonnieren, streamen, laden, fortsetzen) und Nachbesserungen.</p></description>
     </release>

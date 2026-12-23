@@ -349,7 +349,7 @@ Grundsatz: Testskins nur selbst erstellt (`testdata/own/`); Vergleiche mit fremd
 | **Z4** | **Textur-Editor:** Teilbilder/Rahmen (9-Slice), Kacheln, DPI-Varianten importieren/exportieren, Vorschau skaliert | skin-image-formats, skin-resources | Bildtests — **Umgesetzt (t08-z4)**, Rückfragen 356–361; BUG-024 behoben |
 | **Z5** | **Skript-Editor:** Quelltext mit Syntaxhervorhebung, Prüfen über den vorhandenen Parser mit Fehlerstelle, Ereignisse zuordnen | skin-script | Tests — **Umgesetzt (t08-z5)**, Rückfragen 362–368; dazu Bindungen bearbeiten |
 | **Z6** | **Kopieren/Klonen und Neu:** Elemente/Formulare kopieren mit Link-Korrektur, neuer Skin aus eigener Vorlage, Vorschau mit Ziehen/Größe im Formular (Ausrichtungshilfen) | Beobachtung E0 | Tests, Bildvergleich — **Umgesetzt (t08-z6)**, Rückfragen 369–373 |
-| **Z7** | **Freigabe 0.8.0**: Version, CHANGELOG, README-Checkliste, Smoke-Test, Pakete (Editor als eigenes Programm im .deb/AppImage) | – | Projektinhaber testet; Tag `v0.8.0` nur nach seiner Freigabe |
+| **Z7** | **Freigabe 0.8.0**: Version, CHANGELOG, README-Checkliste, Smoke-Test, Pakete (Editor als eigenes Programm im .deb/AppImage) | – | Projektinhaber testet; Tag `v0.8.0` nur nach seiner Freigabe — **Vorbereitet (t08-z7)** |
 
 Branch: `testversion-0.8` (ab `main`), Schritte als `t08-zN`.
 

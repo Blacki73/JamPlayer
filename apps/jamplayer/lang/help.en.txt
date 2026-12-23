@@ -1,4 +1,4 @@
-JamPlayer – audio player with a skinned interface (test version 0.7)
+JamPlayer – audio player with a skinned interface (test version 0.8)
 
 Usage:
   jamplayer [--skin FILE] [INPUT...]      Skinned interface; with inputs a new playlist from the
@@ -17,6 +17,9 @@ Desktop: the skinned and terminal interfaces register via MPRIS on the session b
 playerctl, desktop controls). If JamPlayer is already running, another call hands its inputs to
 the running instance (appended, the first new track plays) and exits; without inputs it brings
 that instance's window to the front. --new-instance starts another instance anyway.
+
+Skin editor: the separate program jam-skin-editor [FILE] opens, edits and creates skins
+(help: jam-skin-editor --help; starting it from the AppImage: see README).
 
 Settings: main menu "Settings …" or Ctrl+P (playback, interface, language, shortcuts). Stored in
 settings.json next to the session file (default ~/.config/jamplayer/settings.json). Otherwise
