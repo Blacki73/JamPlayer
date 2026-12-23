@@ -342,7 +342,7 @@ Grundsatz: Testskins nur selbst erstellt (`testdata/own/`); Vergleiche mit fremd
 
 | Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
 |---|---|---|---|
-| **Z1** | **= E1: Schreibgeschützter Inspektor:** Skin (ACS5/ACS4/ACS3) öffnen, Strukturbaum mit Filter, Eigenschaften und Ereignisse eines Elements (Typ, Wert, Vorgabe aus E0 markiert, unbekannte Vorgaben als „unbekannt“), Ressourcen-Liste mit Vorschau und „wird verwendet von“, Live-Vorschau des gewählten Formulars mit der echten Engine | E0 (erste Fassung vorhanden) | Tests; Bildvergleich Vorschau ↔ Ruhebild |
+| **Z1** | **= E1: Schreibgeschützter Inspektor:** Skin (ACS5/ACS4/ACS3) öffnen, Strukturbaum mit Filter, Eigenschaften und Ereignisse eines Elements (Typ, Wert, Vorgabe aus E0 markiert, unbekannte Vorgaben als „unbekannt“), Ressourcen-Liste mit Vorschau und „wird verwendet von“, Live-Vorschau des gewählten Formulars mit der echten Engine | E0 (erste Fassung vorhanden) | Tests; Bildvergleich Vorschau ↔ Ruhebild — **Umgesetzt (t08-z1)**, Rückfragen 331–339 |
 | **Z2** | **Bearbeiten mit Undo/Redo:** Eigenschaften ändern (Editoren je Typ: Zahl, Bool, Aufzählung, Farbe, Schrift, Rechteck/Abstände, Ressourcen-Verweis), Elemente anlegen/löschen/verschieben im Baum, Mehrfach-Undo, „geändert“-Markierung; Speichern als ACS5 (vorhandener Schreiber), Round-Trip ohne Änderung inhaltsgleich | Wertebereiche aus E0 | Round-Trip-Tests, Undo-Tests |
 | **Z3** | **Ressourcen-Repository:** Bilder/Schriften/Skripte importieren, exportieren, umbenennen (mit Link-Korrektur), ungenutzte finden, Abhängigkeitssuche | – | Tests |
 | **Z4** | **Textur-Editor:** Teilbilder/Rahmen (9-Slice), Kacheln, DPI-Varianten importieren/exportieren, Vorschau skaliert | skin-image-formats, skin-resources | Bildtests |

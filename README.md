@@ -108,6 +108,7 @@ jamplayer --skin /pfad/zum/skin.acs5 musik/ liste.m3u titel.flac
 jamplayer                       # letzte Sitzung, gestoppt am gespeicherten Titel
 jamplayer --tui musik/          # Terminal-Oberfläche
 jamplayer --help
+jam-skin-editor skin.acs5       # Skin ansehen (schreibgeschützter Inspektor, ab 0.8 in Arbeit)
 ```
 
 - **Eingaben:** Dateien, Ordner (rekursiv) und Playlists ersetzen die gespeicherte Playlist;
