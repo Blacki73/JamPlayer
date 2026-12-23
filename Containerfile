@@ -55,6 +55,8 @@ RUN set -e; cd /tmp; \
 # libasound2-dev: ALSA-Ausgabe (cpal, jam-audio).
 # flac/vorbis-tools/lame: erzeugen Testdateien für `make test-formats`; seit X4 mit opus-tools
 #   auch die Encoder des Konverters (Tests in jam-convert und GUI; im .deb als Recommends).
+#   Seit F5 prüfen `flac -t`/`flac -d` und `wvunpack -v`/`-r` die eingebauten Encoder
+#   (FLAC, WavPack); `flac`, `wavpack` und `mac` bleiben wählbare externe Encoder.
 # wavpack (BSD-3), dazu ttaenc/mac aus den Quellen (cmake, unzip zum Bauen): Testdateien für
 #   WavPack, TTA und Monkey's Audio in `make test-formats` (F2).
 # ffmpeg (nur Testwerkzeug: AC-3/E-AC-3/DTS kodieren, Matroska/MP4, Referenzdekoder; nicht im

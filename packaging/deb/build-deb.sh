@@ -103,9 +103,11 @@ if [[ $package == jamplayer ]]; then
   # U3: Dateiauswahl über das Portal (sonst zenity/kdialog), Dateiordner öffnen über xdg-open
   # X4: Encoder des Konverters (FLAC, Ogg Vorbis, MP3, Opus); WAV schreibt JamPlayer selbst
   # Y1: Zertifikate des Systems für HTTPS-Radio (rustls-native-certs)
-  recommends="libwayland-client0, xdg-desktop-portal, xdg-utils, flac, vorbis-tools, lame, opus-tools, ca-certificates"
+  # F5: FLAC und WavPack schreibt der Konverter selbst; `flac`/`wavpack` nur noch als
+  # wählbare externe Encoder (Suggests)
+  recommends="libwayland-client0, xdg-desktop-portal, xdg-utils, vorbis-tools, lame, opus-tools, ca-certificates"
   # F1: der Skin-Editor ist ein eigenes Paket
-  suggests="zenity | kdialog, jamplayer-skin-editor"
+  suggests="zenity | kdialog, jamplayer-skin-editor, flac, wavpack"
   section=sound
   description="Skinnable audio player
  JamPlayer is a skinnable audio player for Linux written in Rust. It shows

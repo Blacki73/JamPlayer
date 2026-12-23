@@ -159,10 +159,11 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   „< nicht gefunden >“ und werden beim Abspielen übersprungen. Auch `.aimppl4`-Playlists
   lassen sich so importieren (Pfade `Z:\…` werden zu `/…`).
 - **Konverter (0.6, in Arbeit):** Titel in der Playlist oder Bibliothek wählen, Rechtsklick →
-  „Konvertieren …“. WAV, FLAC, Ogg Vorbis, MP3 oder Opus, Zielordner mit Vorlage
-  (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden übernommen, mehrere
-  Titel gleichzeitig. Für FLAC/Ogg/MP3/Opus müssen `flac`, `vorbis-tools`, `lame` bzw.
-  `opus-tools` installiert sein.
+  „Konvertieren …“. WAV, AIFF, FLAC, WavPack, Monkey's Audio, Ogg Vorbis, MP3 oder Opus,
+  Zielordner mit Vorlage (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden
+  übernommen, mehrere Titel gleichzeitig. WAV, AIFF, FLAC und WavPack schreibt JamPlayer
+  selbst (seit 0.9/F5); wahlweise und für Ogg/MP3/Opus/Monkey's Audio externe Programme:
+  `flac`, `wavpack`, `vorbis-tools`, `lame`, `opus-tools` bzw. `mac`.
 - **Synchroner Liedtext (0.6, in Arbeit):** Liedtext mit LRC-Zeitmarken im Tag, als
   `.lrc`-Datei gleichen Namens neben der Audiodatei (z. B. `Lied.mp3` + `Lied.lrc`) oder als
   ID3-`SYLT` läuft in der Infobox und der Dateiinfo mit; die aktuelle Zeile ist hervorgehoben
