@@ -5241,3 +5241,27 @@ Angepasste Tests: keine. Rückfragen: 383–390.
 
 2026-12-23 Spec-Team: F3 zusammengeführt (2cc9f16), Antworten 383–390; make ci grün (1112 Tests).
   Projektinhaber entscheidet: Opus einschalten (386), WMA später (387); PLAN §6 aktualisiert.
+
+2026-12-23 Implementierungs-Team: F4 „DSD, Tracker-Module, MIDI“ auf t09-f4 (ab 27d4152).
+- Opus eingeschaltet (Entscheidung 386): Feature opus in jam-audio Vorgabe, .opus in
+  Endungsliste/Dateidialog/Bibliothek, Konverter-Test mit Opus-Quelle, Hilfe. MPL-2.0:
+  packaging/common/licenses/{THIRD-PARTY.txt,MPL-2.0.txt} ins .deb (dazu copyright-Absatz)
+  und ins Player-AppImage, check-dist.sh prüft. make test-formats/clippy zusätzlich ohne opus.
+- DSD (eigene Umsetzung): jam-tags/src/dsd.rs (DSF/DSDIFF-Köpfe, DST erkannt, ID3v2/DIIN),
+  jam-audio/src/dsd.rs (Kaiser-FIR 110 dB, Bytetabellen, Dezimation auf 88,2/176,4 kHz,
+  Verzögerung ausgeglichen, sample-genaues Spulen, −6-dB-Konvention).
+- Tracker-Module über xmrsplayer =0.15.0/xmrs =0.15.2 (MIT, forbid unsafe): Spieler im
+  eigenen Thread, Dauer aus der Zeitleiste, Spulen zeilengenau; Info in jam-tags/src/tracker.rs.
+- MIDI über rustysynth =1.3.8 mit eigenem SMF-Leser/Sequenzer (jam-tags/src/midi.rs,
+  jam-audio/src/midi.rs); SoundFont aus den Einstellungen, ohne SoundFont Meldung.
+- jam-tags/src/rawid3.rs: ID3v2 aus rohen Bytes (DSD, F3-Rohströme nur lesen, Antwort 390).
+- jam-audio/src/formats.rs: prozessweite Format-Einstellungen; jam-session FormatSettings
+  (dsd_pcm_rate, soundfont); Einstellungen → Wiedergabe: „DSD → PCM“, „SoundFont (MIDI)“
+  mit Dateiauswahl (Filter SF2).
+- Endungen dsf/dff/mod/s3m/xm/it/mid/midi/kar/rmi; Hilfe „Formate“ (mit SV7-Hinweis mpc2sv8).
+- Tests: tests/dsd_tracker_midi.rs (alle Dateien im Test erzeugt: Sigma-Delta-Modulator,
+  MOD/S3M/XM/IT-Bauer, SMF und Mini-SF2), Einheitentests in jam-tags/jam-audio/jam-session.
+- PLAN §3/F4, CHANGELOG, BUILD.md, Rückfragen 391–398. Version bleibt 0.8.0.
+Angepasste Tests: lossy.rs opus_is_off_by_default → opus_without_feature_is_rejected (nur noch
+mit --no-default-features), convert.rs lossy_sources_convert_to_wav um Opus erweitert.
+Rückfragen: 391–398.

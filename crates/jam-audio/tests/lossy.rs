@@ -821,12 +821,12 @@ fn damaged_files_do_not_panic() {
     }
 }
 
-/// Ohne Feature `opus` (Vorgabe, Entscheidung 330): Opus wird abgelehnt, nicht falsch
-/// abgespielt.
+/// Mit abgeschaltetem Feature `opus` (`--no-default-features`): Opus wird abgelehnt, nicht
+/// falsch abgespielt.
 #[cfg(not(feature = "opus"))]
 #[test]
 #[ignore = "benötigt opusenc: make test-formats"]
-fn opus_is_off_by_default() {
+fn opus_without_feature_is_rejected() {
     let dir = TempDir::new("opusoff");
     let wav = dir.path("s.wav");
     S48.write_wav(&wav);
@@ -835,7 +835,7 @@ fn opus_is_off_by_default() {
     assert!(matches!(open(&p), Err(AudioError::Unsupported(_))));
 }
 
-/// Opus (`symphonia-opus`, nur mit Feature `opus`): gegen `opusdec --float` ≥ 80 dB
+/// Opus (`symphonia-opus`, Feature `opus`, Vorgabe an): gegen `opusdec --float` ≥ 80 dB
 /// (dieselbe Gleitkomma-Rechnung, gemessen 135 dB), 5.1 gegen `ffmpeg` (libopus) ≥ 70 dB
 /// (gemessen 80 dB), gegen die Quelle ≥ 30 dB bei 128 kbit/s (gemessen 41 dB auf Mischsignal),
 /// genaue Länge (Vorlauf `pre-skip` und Nachlauf gekürzt), Kennwerte, Spulen, Gapless.

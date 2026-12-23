@@ -35,10 +35,10 @@ test:
 	$(CARGO) test --workspace
 
 # Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame, wavpack, ttaenc, mac,
-# mpcenc, ffmpeg, opusenc – siehe Containerfile); Opus (F3) mit dem Feature `opus`
+# mpcenc, ffmpeg, opusenc – siehe Containerfile); zusätzlich ohne Opus (Feature abgeschaltet)
 test-formats:
 	$(CARGO) test -p jam-audio --test formats --test lossless --test lossy -- --ignored
-	$(CARGO) test -p jam-audio --features opus --test lossy -- --ignored
+	$(CARGO) test -p jam-audio --no-default-features --test lossy -- --ignored opus
 
 # Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile),
 # danach der Skin-Editor (Z1) auf einem größeren Bildschirm.
@@ -97,7 +97,7 @@ fmt-check:
 
 clippy:
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
-	$(CARGO) clippy -p jam-audio --features opus --all-targets -- -D warnings
+	$(CARGO) clippy -p jam-audio --no-default-features --all-targets -- -D warnings
 
 lint: fmt-check clippy
 

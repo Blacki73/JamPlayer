@@ -46,6 +46,11 @@ check_appimage() { # datei programm anderes-programm
     ls "$r/usr/share/fonts/$pkg/"*.ttf > /dev/null 2>&1 || fail "$(basename "$img"): Schriften $pkg fehlen"
     [[ -f "$r/usr/share/fonts/$pkg/copyright" ]] || fail "$(basename "$img"): Lizenz $pkg fehlt"
   done
+  if [[ "$prog" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386)
+    for f in THIRD-PARTY MPL-2.0; do
+      [[ -f "$r/usr/share/doc/jamplayer/$f" ]] || fail "$(basename "$img"): doc/$f fehlt"
+    done
+  fi
   local g
   g="$("$common/min-glibc.sh" "$r/usr/bin/$prog")"
   echo "check-dist: $(basename "$img"): $v, nur $prog, Schriften mit Lizenzen, glibc >= $g"
@@ -70,6 +75,11 @@ check_deb() { # datei paket programm app-id
     grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
   done
   [[ "$(grep -c '^\./usr/bin/' <<< "$list")" == 1 ]] || fail "$(basename "$deb"): weitere Programme"
+  if [[ "$pkg" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386)
+    for f in "./usr/share/doc/$pkg/THIRD-PARTY" "./usr/share/doc/$pkg/MPL-2.0"; do
+      grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
+    done
+  fi
   mkdir -p "$work/$pkg.deb"
   dpkg-deb -x "$deb" "$work/$pkg.deb"
   local g

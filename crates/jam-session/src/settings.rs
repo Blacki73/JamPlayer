@@ -84,6 +84,59 @@ pub struct Settings {
     /// `$XDG_DATA_HOME/jamplayer/podcasts.json`
     #[serde(skip_serializing_if = "PodcastSettings::is_default")]
     pub podcasts: PodcastSettings,
+    /// Formate (F4): Zielrate der DSD-Wandlung, SoundFont für MIDI
+    #[serde(skip_serializing_if = "FormatSettings::is_default")]
+    pub formats: FormatSettings,
+}
+
+/// Wählbare Zielraten der DSD → PCM-Wandlung in Hz (für DSD auf 48-kHz-Basis entsprechend
+/// 96 bzw. 192 kHz).
+pub const DSD_PCM_RATES: [u32; 2] = [88_200, 176_400];
+
+/// Einstellungen der Formate (F4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatSettings {
+    /// DSD → PCM: 88 200 oder 176 400 Hz
+    pub dsd_pcm_rate: u32,
+    /// SoundFont (SF2) für MIDI; leer = keine (MIDI wird mit Meldung abgelehnt)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub soundfont: String,
+}
+
+impl Default for FormatSettings {
+    fn default() -> Self {
+        FormatSettings {
+            dsd_pcm_rate: DSD_PCM_RATES[0],
+            soundfont: String::new(),
+        }
+    }
+}
+
+impl FormatSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn clamp(&mut self) {
+        if !DSD_PCM_RATES.contains(&self.dsd_pcm_rate) {
+            self.dsd_pcm_rate = DSD_PCM_RATES[0];
+        }
+    }
+
+    /// An die Dekoder weitergeben (gilt ab dem nächsten geöffneten Titel).
+    pub fn apply(&self) {
+        use jam_audio::formats::{set_options, DsdRate, FormatOptions};
+        set_options(FormatOptions {
+            dsd_rate: if self.dsd_pcm_rate >= 176_400 {
+                DsdRate::X4
+            } else {
+                DsdRate::X2
+            },
+            soundfont: Some(PathBuf::from(self.soundfont.trim()))
+                .filter(|p| !p.as_os_str().is_empty()),
+        });
+    }
 }
 
 /// Wählbare Abstände des Aktualisierens in Stunden (0 = nur von Hand).
@@ -550,6 +603,7 @@ impl Default for Settings {
             radio_browser: RadioBrowserSettings::default(),
             scrobble: ScrobbleSettings::default(),
             podcasts: PodcastSettings::default(),
+            formats: FormatSettings::default(),
         }
     }
 }
@@ -573,6 +627,7 @@ impl Settings {
         s.record.clamp();
         s.radio_browser.clamp();
         s.podcasts.clamp();
+        s.formats.clamp();
         if !(1..=60).contains(&s.radio_buffer_secs) {
             s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
         }
@@ -635,6 +690,21 @@ mod tests {
         s.library_write_ratings = true;
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
         assert!(!json.contains("sleep") && !json.contains("alarm"));
+        assert!(!json.contains("formats"));
+    }
+
+    /// F4: Format-Einstellungen; unbekannte DSD-Rate fällt auf 88,2 kHz zurück.
+    #[test]
+    fn format_settings() {
+        let s = Settings::from_json(
+            r#"{"formats": {"dsd_pcm_rate": 176400, "soundfont": "/sf/gm.sf2"}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.formats.dsd_pcm_rate, 176_400);
+        assert_eq!(s.formats.soundfont, "/sf/gm.sf2");
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+        let s = Settings::from_json(r#"{"formats": {"dsd_pcm_rate": 5}}"#).unwrap();
+        assert_eq!(s.formats, FormatSettings::default());
     }
 
     /// X3: Schlaftimer und Wecker; Werte außerhalb der Grenzen werden angepasst.

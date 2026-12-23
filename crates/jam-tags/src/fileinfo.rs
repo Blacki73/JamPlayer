@@ -187,7 +187,26 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
     }
     if crate::elementary::sniff_file(path).is_some() {
         if let Ok(Some((_, s))) = crate::elementary::read_file(path) {
-            read_elementary(&mut info, &s);
+            read_elementary(path, &mut info, &s);
+            return Ok(info);
+        }
+    }
+    // F4: DSD, Tracker-Module, MIDI – eigene Leser, keine Tags schreibbar
+    if crate::dsd::sniff_file(path).is_some() {
+        if let Ok(d) = crate::dsd::parse(path) {
+            read_dsd(path, &mut info, &d);
+            return Ok(info);
+        }
+    }
+    if crate::tracker::sniff_file(path).is_some() {
+        if let Ok(m) = crate::tracker::read(path) {
+            read_module(&mut info, &m);
+            return Ok(info);
+        }
+    }
+    if crate::midi::sniff_file(path) {
+        if let Ok(m) = crate::midi::read(path) {
+            read_midi(&mut info, &m);
             return Ok(info);
         }
     }
@@ -267,8 +286,9 @@ fn read_tta(path: &Path, info: &mut FileInfo, h: crate::apefile::TtaHeader) {
     ape_cover(path, info);
 }
 
-/// AC-3/E-AC-3/DTS (F3): technische Daten aus den Rahmenköpfen; keine Tags.
-fn read_elementary(info: &mut FileInfo, s: &crate::elementary::Stream) {
+/// AC-3/E-AC-3/DTS (F3): technische Daten aus den Rahmenköpfen. Tags werden nur gelesen,
+/// falls vorhanden (ID3v2 am Anfang, APEv2/ID3v1 am Ende), nie geschrieben (Antwort 390).
+fn read_elementary(path: &Path, info: &mut FileInfo, s: &crate::elementary::Stream) {
     let name = s.kind.name();
     info.format = Some(if s.in_wav {
         format!("{name} (in WAV)")
@@ -283,6 +303,77 @@ fn read_elementary(info: &mut FileInfo, s: &crate::elementary::Stream) {
         ));
     }
     info.bitrate = s.bitrate().map(|b| (b as f64 / 1000.0).round() as u32);
+    let mut tags: Vec<Tag> = Vec::new();
+    if !s.in_wav {
+        tags.extend(leading_id3(path));
+    }
+    if let Ok((ape, id3)) = crate::apefile::read_tags(path) {
+        tags.extend(ape);
+        tags.extend(id3);
+    }
+    if !tags.is_empty() {
+        fill_tags(info, &tags.iter().collect::<Vec<_>>());
+    }
+}
+
+/// ID3v2 am Dateianfang (Rohströme).
+fn leading_id3(path: &Path) -> Option<Tag> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 10];
+    f.read_exact(&mut head).ok()?;
+    let len = crate::rawid3::id3v2_len(&head);
+    if len == 0 || len > 64 << 20 {
+        return None;
+    }
+    let mut b = head.to_vec();
+    b.resize(len, 0);
+    f.read_exact(&mut b[10..]).ok()?;
+    crate::rawid3::parse(&b)
+}
+
+/// DSF/DSDIFF (F4): Kopfdaten (Rate = DSD-Abtastrate, 1 Bit), Tags aus ID3v2 bzw. `DIIN`.
+fn read_dsd(path: &Path, info: &mut FileInfo, d: &crate::dsd::DsdFile) {
+    info.format = Some(d.format_name());
+    info.sample_rate = Some(d.rate);
+    info.bit_depth = Some(1);
+    info.channels = u8::try_from(d.channels).ok();
+    info.duration = Some(d.duration());
+    info.bitrate = Some((u64::from(d.rate) * u64::from(d.channels) / 1000) as u32);
+    if let Some(t) = crate::dsd::read_tag(path, d) {
+        fill_tags(info, &[&t]);
+    }
+}
+
+/// Tracker-Modul (F4): Titel aus dem Modul, Instrumentennamen (und IT-Nachricht) als
+/// Kommentar, Dauer aus der Zeitleiste; Wiedergabe in Stereo.
+fn read_module(info: &mut FileInfo, m: &crate::tracker::ModuleInfo) {
+    info.format = Some(m.kind.name().into());
+    info.duration = Some(m.duration);
+    info.channels = Some(2);
+    info.tags.title = m.title.clone();
+    let mut c = m.instruments.join("\n");
+    if !m.message.is_empty() {
+        c = if c.is_empty() {
+            m.message.clone()
+        } else {
+            format!("{}\n\n{c}", m.message)
+        };
+    }
+    info.tags.comment = c;
+}
+
+/// MIDI (F4): Titel (Spurname bzw. Karaoke-`@T`), Copyright als Kommentar, Dauer.
+fn read_midi(info: &mut FileInfo, m: &crate::midi::Smf) {
+    info.format = Some(if m.karaoke {
+        format!("MIDI (Format {}, Karaoke)", m.format)
+    } else {
+        format!("MIDI (Format {})", m.format)
+    });
+    info.duration = Some(m.duration);
+    info.channels = Some(2);
+    info.tags.title = m.title.clone().unwrap_or_default();
+    info.tags.comment = m.copyright.clone().unwrap_or_default();
 }
 
 /// Felder, ReplayGain und Cover aus `tags` (Haupttag zuerst).

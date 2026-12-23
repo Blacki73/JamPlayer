@@ -36,6 +36,44 @@ enum Inner {
     Sym(SymDecoder),
     Lossless(Box<Lossless>),
     Lossy(Box<Lossy>),
+    /// F4: DSD, Tracker-Module, MIDI
+    Other(Box<dyn FrameSource>),
+}
+
+/// Geöffnete F4-Quelle: Dekoder, Format, Frames, Lautsprecher.
+type Opened = (Box<dyn FrameSource>, AudioSpec, u64, Vec<Speaker>);
+
+/// Quelle mit eigener Dekodierung (F4).
+trait FrameSource: Send {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool>;
+    fn seek_frame(&mut self, frame: u64) -> Result<u64>;
+}
+
+impl FrameSource for crate::dsd::Dsd {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        crate::dsd::Dsd::decode_next(self, out)
+    }
+    fn seek_frame(&mut self, frame: u64) -> Result<u64> {
+        crate::dsd::Dsd::seek_frame(self, frame)
+    }
+}
+
+impl FrameSource for crate::tracker::Tracker {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        crate::tracker::Tracker::decode_next(self, out)
+    }
+    fn seek_frame(&mut self, frame: u64) -> Result<u64> {
+        crate::tracker::Tracker::seek_frame(self, frame)
+    }
+}
+
+impl FrameSource for crate::midi::Midi {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        crate::midi::Midi::decode_next(self, out)
+    }
+    fn seek_frame(&mut self, frame: u64) -> Result<u64> {
+        crate::midi::Midi::seek_frame(self, frame)
+    }
 }
 
 /// Opus: Vorlauf vor einem Sprungziel, 240 ms bei 48 kHz. RFC 7845 §4.6 nennt mindestens
@@ -50,7 +88,7 @@ enum PacketDecoder {
     Frames(Box<FrameDecoder>),
 }
 
-/// Codecs von symphonia, mit dem Feature `opus` zusätzlich Opus (`symphonia-opus`).
+/// Codecs von symphonia, mit dem Feature `opus` (Vorgabe) zusätzlich Opus (`symphonia-opus`).
 fn codecs() -> &'static CodecRegistry {
     #[cfg(feature = "opus")]
     {
@@ -113,6 +151,9 @@ impl FileDecoder {
         }
         if let Some(kind) = lossy::sniff_file(path) {
             return Self::open_lossy(path, kind, id);
+        }
+        if let Some(r) = Self::open_other(path, id) {
+            return r;
         }
         let file = File::open(path)?;
         let ext = path.extension().and_then(|e| e.to_str());
@@ -375,6 +416,80 @@ impl FileDecoder {
         ))
     }
 
+    /// F4: DSD, Tracker-Modul oder MIDI an der Kennung erkennen und öffnen; `None` = keins.
+    fn open_other(path: &Path, id: TrackId) -> Option<Result<(Self, TrackInfo)>> {
+        let opened: Result<Opened> = if jam_tags::dsd::sniff_file(path).is_some() {
+            crate::dsd::Dsd::open(path, crate::formats::options().dsd_rate).map(|d| {
+                let spec = AudioSpec::new(d.rate, d.channels());
+                let layout = match d.channel_mask() {
+                    Some(_) => d
+                        .speakers()
+                        .iter()
+                        .flat_map(|&b| speakers_from_bits(u64::from(b)))
+                        .collect(),
+                    None => default_layout(d.channels()),
+                };
+                let frames = d.frames;
+                (Box::new(d) as Box<dyn FrameSource>, spec, frames, layout)
+            })
+        } else if let Some(kind) = jam_tags::tracker::sniff_file(path) {
+            crate::tracker::Tracker::open(path, kind).map(|t| {
+                let spec = AudioSpec::new(crate::tracker::RATE, 2);
+                let frames =
+                    (t.duration.as_secs_f64() * f64::from(crate::tracker::RATE)).round() as u64;
+                (
+                    Box::new(t) as Box<dyn FrameSource>,
+                    spec,
+                    frames,
+                    default_layout(2),
+                )
+            })
+        } else if jam_tags::midi::sniff_file(path) {
+            crate::midi::Midi::open(path).map(|m| {
+                let spec = AudioSpec::new(crate::midi::RATE, 2);
+                let frames = m.frames;
+                (
+                    Box::new(m) as Box<dyn FrameSource>,
+                    spec,
+                    frames,
+                    default_layout(2),
+                )
+            })
+        } else {
+            return None;
+        };
+        Some(opened.map(|(src, spec, frames, channel_layout)| {
+            let mut info = TrackInfo {
+                id,
+                path: PathBuf::from(path),
+                source_spec: spec,
+                bits_per_sample: None,
+                duration: Some(spec.duration_of_frames(frames)),
+                title: None,
+                artist: None,
+                album: None,
+                album_artist: None,
+                genre: None,
+                date: None,
+                track_number: None,
+                comment: None,
+                replay_gain: ReplayGain::default(),
+                channel_layout,
+                start: Duration::ZERO,
+                end: None,
+                tag: 0,
+            };
+            read_file_tags(path, &mut info);
+            (
+                Self {
+                    inner: Inner::Other(src),
+                    spec,
+                },
+                info,
+            )
+        }))
+    }
+
     pub fn spec(&self) -> AudioSpec {
         self.spec
     }
@@ -385,6 +500,7 @@ impl FileDecoder {
             Inner::Sym(d) => d.decode_next(out),
             Inner::Lossless(d) => d.decode_next(out),
             Inner::Lossy(d) => d.decode_next(out),
+            Inner::Other(d) => d.decode_next(out),
         }
     }
 
@@ -395,6 +511,7 @@ impl FileDecoder {
             Inner::Sym(d) => d.seek_frame(target),
             Inner::Lossless(d) => Ok(d.seek_frame(target)),
             Inner::Lossy(d) => d.seek_frame(target),
+            Inner::Other(d) => d.seek_frame(target),
         }
     }
 
@@ -408,6 +525,11 @@ impl FileDecoder {
                 Ok(Duration::from_secs_f64(f as f64 / rate))
             }
             Inner::Lossy(d) => {
+                let rate = f64::from(self.spec.sample_rate);
+                let f = d.seek_frame((pos.as_secs_f64() * rate).round() as u64)?;
+                Ok(Duration::from_secs_f64(f as f64 / rate))
+            }
+            Inner::Other(d) => {
                 let rate = f64::from(self.spec.sample_rate);
                 let f = d.seek_frame((pos.as_secs_f64() * rate).round() as u64)?;
                 Ok(Duration::from_secs_f64(f as f64 / rate))

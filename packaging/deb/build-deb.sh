@@ -53,6 +53,24 @@ License: GPL-3.0-or-later
  On Debian systems, the full text of the GNU General Public License
  version 3 can be found in the file '/usr/share/common-licenses/GPL-3'.
 COPY
+# Player: symphonia/symphonia-opus (MPL-2.0) sind hineingebunden (Entscheidung 386) – Hinweis
+# und Lizenztext; der Editor enthält keine MPL-Bestandteile
+if [[ "$package" == jamplayer ]]; then
+  {
+    echo
+    echo "Files: usr/bin/jamplayer"
+    echo "Copyright: $(date +%Y) JamPlayer contributors"
+    echo "           The Project Symphonia Developers"
+    echo "License: GPL-3.0-or-later and MPL-2.0"
+    echo "Comment: Hineingebunden sind die Rust-Bibliotheken symphonia* und symphonia-opus"
+    echo " (MPL-2.0), siehe /usr/share/doc/$package/THIRD-PARTY."
+    echo
+    echo "License: MPL-2.0"
+    sed -e 's/^$/./' -e 's/^/ /' "$common/licenses/MPL-2.0.txt"
+  } >> "$doc/copyright"
+  install -m644 "$common/licenses/THIRD-PARTY.txt" "$doc/THIRD-PARTY"
+  install -m644 "$common/licenses/MPL-2.0.txt" "$doc/MPL-2.0"
+fi
 cat > "$work/changelog" <<CL
 $package ($version-$rev) unstable; urgency=medium
 

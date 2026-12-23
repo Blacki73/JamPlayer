@@ -20,15 +20,22 @@ musepack-rs = "=0.2.0"
 oxideav-ac3 = "=0.0.13"
 oxideav-dts = "=0.0.4"
 oxideav-core = "0.1"
-# Opus (F3, Rückfrage 386): nur mit Feature `opus`, Vorgabe aus (Entscheidung 330)
+# Opus (F3; seit F4 Vorgabe an, Entscheidung zu Rückfrage 386); MPL-2.0 wie symphonia
 symphonia-opus = { version = "=0.1.3", optional = true }
+# Tracker-Module MOD/S3M/XM/IT (F4, Rückfrage 394): reines Rust, MIT, forbid(unsafe_code);
+# ohne SID/DW-Import (nicht gefragt)
+xmrsplayer = { version = "=0.15.0", default-features = false, features = ["std", "import_mod", "import_xm", "import_s3m", "import_it"] }
+# MIDI mit SoundFont (F4, Rückfrage 395): reines Rust, MIT, keine Abhängigkeiten
+rustysynth = "=1.3.8"
 symphonia = { version = "0.6", features = ["all"] }
 rubato = "5"
 rtrb = "0.4"
 cpal = "0.18"
 
 [features]
-# Opus-Wiedergabe (reines Rust, `symphonia-opus`); bis zur Entscheidung zu Rückfrage 386 aus
+default = ["opus"]
+# Opus-Wiedergabe (reines Rust, `symphonia-opus`); Vorgabe an (Entscheidung 386), abschaltbar
+# mit `--no-default-features`
 opus = ["dep:symphonia-opus"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -37,3 +44,5 @@ alsa = "0.11"
 
 [dev-dependencies]
 hound = "3.5"
+# ID3v2-Tags für DSD-Testdateien (F4); schon Abhängigkeit von jam-tags
+lofty = "0.26"

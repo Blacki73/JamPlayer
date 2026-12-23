@@ -43,6 +43,7 @@ chooser.add.folder = Add folder
 chooser.open.files = Open files
 chooser.filter.audio = Audio files and playlists
 chooser.filter.all = All files
+chooser.filter.soundfont = SoundFonts (SF2)
 chooser.open.folder = Open folder
 chooser.library.folder = Add music folder
 
@@ -162,6 +163,9 @@ set.crossfade.off = off (gapless)
 set.gap = Pause between tracks
 set.gap.none = none
 set.volume_step = Volume step
+set.dsd_rate = DSD → PCM
+set.soundfont = SoundFont (MIDI)
+set.soundfont.none = none – MIDI is not played
 set.playback.no_session = Transitions and ReplayGain need a playlist first.
 set.skin = Skin
 set.skin.none = (no skins in the skin folder)
@@ -408,6 +412,7 @@ msg.export_format = Unknown format “{file}”; export as .m3u8, .m3u, .xspf or
 msg.import_failed = Playlist “{file}” not imported: {error}
 msg.ok = OK
 msg.no_chooser = No file chooser
+msg.soundfont_failed = SoundFont not accepted
 
 # X3: unavailable entries, message window, sleep timer and alarm
 pl.missing = < not found >
@@ -526,6 +531,7 @@ rec.failed = Cannot record: {error}
 rec.encoder_missing = {program} not found (package “{package}”); change the format in the settings or install the package.
 rec.tooltip = Recording: {time} · {size}
 chooser.record.folder = Folder for recordings
+chooser.soundfont = Choose SoundFont for MIDI
 set.page.record = Recording
 set.rec.folder = Folder
 set.rec.template = File names

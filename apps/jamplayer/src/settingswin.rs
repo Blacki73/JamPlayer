@@ -28,7 +28,8 @@ use jam_net::scrobble::ServiceId;
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
 use jam_session::settings::{
-    PodcastSettings, RecordSettings, ScrobbleSettings, PODCAST_DELETE_DAYS, PODCAST_REFRESH_HOURS,
+    FormatSettings, PodcastSettings, RecordSettings, ScrobbleSettings, DSD_PCM_RATES,
+    PODCAST_DELETE_DAYS, PODCAST_REFRESH_HOURS,
 };
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
@@ -119,6 +120,9 @@ pub enum RowId {
     Crossfade,
     Gap,
     VolumeStep,
+    /// Formate (F4): Zielrate DSD → PCM, SoundFont für MIDI
+    DsdRate,
+    SoundFont,
     Skin,
     Language,
     QuickInfo,
@@ -261,6 +265,10 @@ pub enum Change {
     ScrobbleAction(ScrobbleAction),
     /// Podcasts (Y5)
     Podcasts(PodcastSettings),
+    /// Formate (F4): Einstellungen geändert (ab dem nächsten geöffneten Titel)
+    Formats(FormatSettings),
+    /// Formate: Dateiauswahl für die SoundFont öffnen
+    SoundFont,
 }
 
 /// Ergebnis einer Bedienung.
@@ -300,6 +308,8 @@ pub struct Model {
     pub scrobble: ScrobbleModel,
     /// Podcasts (Y5)
     pub podcasts: PodcastSettings,
+    /// Formate (F4)
+    pub formats: FormatSettings,
 }
 
 /// Werte der Seite „Bibliothek“ (W1).
@@ -363,6 +373,7 @@ impl Default for Model {
             record_folder: String::new(),
             scrobble: ScrobbleModel::default(),
             podcasts: PodcastSettings::default(),
+            formats: FormatSettings::default(),
         }
     }
 }
@@ -396,6 +407,12 @@ fn ms_label(ms: u32, zero: &'static str) -> String {
     } else {
         format!("{ms} ms")
     }
+}
+
+/// Rate in kHz mit einer Nachkommastelle („88,2 kHz“; englisch mit Punkt).
+fn khz(rate: u32, lang: Lang) -> String {
+    let sep = if lang == Lang::En { '.' } else { ',' };
+    format!("{}{sep}{} kHz", rate / 1000, rate % 1000 / 100)
 }
 
 fn nearest(list: &[u32], v: u32) -> usize {
@@ -497,6 +514,25 @@ impl Model {
                                 .collect(),
                             index: nearest(&jam_session::settings::VOLUME_STEPS, self.volume_step),
                         },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::DsdRate,
+                        label: tr("set.dsd_rate"),
+                        kind: Kind::Choice {
+                            options: DSD_PCM_RATES.iter().map(|&r| khz(r, self.lang)).collect(),
+                            index: nearest(&DSD_PCM_RATES, self.formats.dsd_pcm_rate),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::SoundFont,
+                        label: tr("set.soundfont"),
+                        kind: Kind::Button(if self.formats.soundfont.is_empty() {
+                            tr("set.soundfont.none").to_owned()
+                        } else {
+                            self.formats.soundfont.clone()
+                        }),
                         enabled: true,
                     },
                 ]
@@ -729,6 +765,12 @@ impl Model {
                 self.volume_step = steps[cycle(steps.len(), nearest(&steps, self.volume_step))];
                 Change::VolumeStep(self.volume_step)
             }
+            RowId::DsdRate => {
+                let k = nearest(&DSD_PCM_RATES, self.formats.dsd_pcm_rate);
+                self.formats.dsd_pcm_rate = DSD_PCM_RATES[cycle(DSD_PCM_RATES.len(), k)];
+                Change::Formats(self.formats.clone())
+            }
+            RowId::SoundFont => Change::SoundFont,
             RowId::Skin => {
                 if self.skins.len() < 2 {
                     return None;

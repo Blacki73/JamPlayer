@@ -43,6 +43,7 @@ chooser.add.folder = Ordner hinzufügen
 chooser.open.files = Dateien öffnen
 chooser.filter.audio = Audiodateien und Playlists
 chooser.filter.all = Alle Dateien
+chooser.filter.soundfont = SoundFonts (SF2)
 chooser.open.folder = Ordner öffnen
 chooser.library.folder = Musikordner hinzufügen
 
@@ -162,6 +163,9 @@ set.crossfade.off = aus (lückenlos)
 set.gap = Pause zwischen Titeln
 set.gap.none = keine
 set.volume_step = Lautstärkeschritt
+set.dsd_rate = DSD → PCM
+set.soundfont = SoundFont (MIDI)
+set.soundfont.none = keine – MIDI wird nicht abgespielt
 set.playback.no_session = Übergänge und ReplayGain erst mit einer Playlist.
 set.skin = Skin
 set.skin.none = (keine Skins im Skin-Ordner)
@@ -408,6 +412,7 @@ msg.export_format = Unbekanntes Format „{file}“; exportiert wird als .m3u8, 
 msg.import_failed = Playlist „{file}“ nicht importiert: {error}
 msg.ok = OK
 msg.no_chooser = Keine Dateiauswahl
+msg.soundfont_failed = SoundFont nicht übernommen
 
 # X3: nicht verfügbare Einträge, Meldungsfenster, Schlaftimer und Wecker
 pl.missing = < nicht gefunden >
@@ -526,6 +531,7 @@ rec.failed = Aufnahme nicht möglich: {error}
 rec.encoder_missing = {program} nicht gefunden (Paket „{package}“); Format in den Einstellungen ändern oder das Paket installieren.
 rec.tooltip = Aufnahme: {time} · {size}
 chooser.record.folder = Zielordner der Aufnahmen
+chooser.soundfont = SoundFont für MIDI wählen
 set.page.record = Aufnahme
 set.rec.folder = Zielordner
 set.rec.template = Dateinamen
