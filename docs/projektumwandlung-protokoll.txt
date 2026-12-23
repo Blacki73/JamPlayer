@@ -5162,3 +5162,7 @@ Angepasste Tests: app::tests::preview_matches_rest_image_and_click_selects (nach
   JamPlayer-0.8.0-x86_64.AppImage meldet „jamplayer 0.8.0“ bzw. mit --skin-editor --version
   „jam-skin-editor 0.8.0“. Kein Tag, nicht nach main zusammengeführt.
 Angepasste Tests: keine. Rückfragen: keine.
+
+2026-12-23 Spec-Team: Z7 zusammengeführt (dfeebd6); make ci grün (1068 Tests), make dist grün.
+  jamplayer_0.8.0-1_amd64.deb mit /usr/bin/jam-skin-editor und Desktop-Datei; AppImage meldet
+  „jamplayer 0.8.0“ bzw. mit --skin-editor „jam-skin-editor 0.8.0“. Wartet auf Freigabe.
