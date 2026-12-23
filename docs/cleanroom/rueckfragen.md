@@ -1800,3 +1800,17 @@ alle APE-Stufen, WavPack normal/`-hh -x6`/Hybrid mit `.wvc`.
 | 380 | 2026-12-23 | F2 (Tags) | **APEv2/ID3v1 und „Ersetzungsregeln“.** `lofty` kann APEv2 in `.ape` und `.wv` lesen und schreiben, `.tta` kennt es nicht. | `.ape`/`.wv`: wie die übrigen Formate über `lofty` (Haupttag APEv2; fehlende Felder aus ID3v1 bzw. ID3v2; Schreiben ersetzt/entfernt die bearbeiteten Felder, übrige Felder bleiben). `.tta`: eigener kleiner Leser/Schreiber für den Anhang am Dateiende (`jam-tags/src/apefile.rs`), der die Schlüssel-Zuordnung von `lofty` benutzt (gleiche Felder, gleiche Regeln). Cover: `Cover Art (Front)` (Binärwert `Dateiname\0Bilddaten`) lesen und schreiben (Konverter). ID3v1 am Ende: lesen als Rückfall; beim Schreiben bleibt ein vorhandenes ID3v1 hinter dem APEv2 und wird mit den neuen Werten (gekürzt auf 30 Zeichen, Latin-1) mitgeschrieben; ein fehlendes wird nicht angelegt. „Ersetzungsregeln wie bei den anderen Formaten“ verstanden als: gleiche Felder, gleiche Rückfallreihenfolge, leeres Feld entfernt den Schlüssel, Stand-Prüfung vor dem Schreiben. Bitte bestätigen oder genauer fassen. Bewertung (FMPS) in APEv2: nicht in F2. |
 | 381 | 2026-12-23 | F2 (Testdaten) | **Encoder im Container.** `wavpack` gibt es in Debian 12, `ttaenc` und `mac` nicht. | `Containerfile`: `wavpack` (BSD-3) per apt; `ttaenc` 3.4.1 (GPL-2, SourceForge) und `mac` 13.72 (BSD-3, monkeysaudio.com, statisch gebaut) aus den Quellen, beide mit festem SHA-256; dazu `cmake`, `unzip`. Nur Werkzeuge der Testumgebung, nicht im Paket. Die Tests (`crates/jam-audio/tests/lossless.rs`, in `make test-formats`) erzeugen ihre Dateien zur Laufzeit aus eigenen WAVs, nichts Fremdes im Repo. Risiko: Der Hersteller ersetzt ältere SDK-Archive; dann Version und Prüfsumme im Containerfile anheben. |
 | 382 | 2026-12-23 | F2 (Oberfläche) | **Dateidialog-Filter und Formatliste.** Bisher hatten die Dialoge „Dateien hinzufügen/öffnen“ keinen Filter. | Filter „Audiodateien und Playlists“ (alle Endungen aus `AUDIO_EXTENSIONS` und `m3u`, `m3u8`, `pls`, `xspf`, `cue`; jeweils klein und groß) und „Alle Dateien“, über Portal, zenity und kdialog. Neue Endungen `wv`, `tta`, `ape` beim Ordner-Durchsuchen und in der Bibliothek; `.wvc` ist kein Titel. Hilfe (`--help`, de/en) bekommt einen Absatz „Formate“. Der Konverter nimmt die drei Formate als Quelle (Ziele unverändert). |
+
+### Antwort des Spec-Teams zu 376–382 (2026-12-23)
+
+| # | Antwort |
+|---|---|
+| 376 | Einverstanden. Spec-Team hat die Crates gesichtet: MIT, `#![forbid(unsafe_code)]` in allen drei; `oxideav-core` (MIT) enthält `unsafe` nur im Arena-Modul. Jung (0.0.x, ein Betreuer) – abgesichert durch die Bit-Vergleichstests; Versionen fest (`=`) lassen. |
+| 377 | 8-Bit-TTA: eigene Ergänzung in F6, niedrige Priorität. |
+| 378 | APE-Gleitkomma: zurückgestellt; später nach dem BSD-3-Quelltext. |
+| 379 | Vorerst einverstanden; in CHANGELOG als bekannte Grenze (ganze Datei im Speicher, keine Netzströme). |
+| 380 | Bestätigt. |
+| 381 | Einverstanden. |
+| 382 | Einverstanden. MSRV 1.95 in BUILD.md/README nennen, falls noch nicht. |
+
+Geprüft nach dem Zusammenführen (319107d): make ci grün (1085 Tests).

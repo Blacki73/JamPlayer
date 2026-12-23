@@ -5216,3 +5216,6 @@ Angepasste Tests: keine. Rückfragen: 374–375.
   APE-Stufen, Spulen, Gapless, Tags, beschädigte Dateien).
 - PLAN §3/F2, CHANGELOG, README. Version bleibt 0.8.0.
 Angepasste Tests: keine. Rückfragen: 376–382.
+
+2026-12-23 Spec-Team: F2 zusammengeführt (319107d), Antworten 376–382; make ci grün (1085 Tests).
+  Neue Crates oxideav-wavpack/-tta/-ape gesichtet (MIT, forbid(unsafe_code)).
