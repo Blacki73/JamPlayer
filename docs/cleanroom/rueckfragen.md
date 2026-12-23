@@ -1765,3 +1765,10 @@ Einverstanden (369–373). Zu 371: Regel als Vorschlag in `skin-layout.md` über
 Spec-Team sie mit dem Original-Editor (E0-Fortsetzung) gegengeprüft hat.
 
 Geprüft nach dem Zusammenführen (f56c831): make ci grün (1068 Tests).
+
+## Rückfragen zu F1 „Pakete trennen“ (2026-12-23, Branch t09-f1; JamPlayer-Festlegung)
+
+| # | Datum | Spec / Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 374 | 2026-12-23 | F1 (Pakete) | **Zuschnitt des Editor-Pakets.** Was braucht `jamplayer-skin-editor`, und wie bleiben gemeinsame Dateien konfliktfrei? | Depends wie beim Player, aber ohne ALSA (aus NEEDED abgeleitet): libc6 (≥ min-glibc), libgcc-s1, X11-Bibliotheken des Fensters, Schriften (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`; die Vorschau zeichnet wie die Engine). Recommends: `libwayland-client0`, `xdg-desktop-portal`, `wl-clipboard \| xclip \| xsel` (Zwischenablage, Z6); Suggests: `zenity \| kdialog`; keine Beziehung zum Player. Section `graphics`. Symbol, Desktop-Datei und Metainfo liegen unter der App-ID `io.github.blacki73.JamPlayer.SkinEditor` (Symbol inhaltlich das JamPlayer-Symbol, nur anderer Dateiname), Dokumentation unter `/usr/share/doc/jamplayer-skin-editor`. Das Player-AppImage startet mit `--skin-editor` nicht mehr den Editor (unbekannte Option, Meldung des Players). |
+| 375 | 2026-12-23 | F1 (Symbol) | **Eigenes Symbol für den Skin-Editor?** Im Menü stehen Player und Editor jetzt mit demselben Bild nebeneinander. | Vorerst das JamPlayer-Symbol unter der App-ID des Editors (keine Änderung an `assets/` und `packaging/common/icons/`). Vorschlag: eigenes Symbol (JamPlayer-Symbol mit Pinsel/Stift-Abzeichen) als eigene SVG-Datei des Projektinhabers; der Einbau ist dann eine Zeile in beiden Bauskripten (`icon_src`). |

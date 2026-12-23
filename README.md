@@ -58,7 +58,8 @@ Bitte den Skin-Editor ausprobieren und Abweichungen melden (am besten mit Skin, 
 X11/Wayland und Schritten). Vorher eine Kopie des Skins anlegen – gespeichert wird als ACS5.
 
 - [ ] **Skin öffnen, Element wählen:** `jam-skin-editor skin.acs5` (AppImage:
-  `--skin-editor skin.acs5`); im Baum tippen filtert, ein Klick in die Vorschau wählt das
+  `JamSkinEditor-0.8.0-x86_64.AppImage skin.acs5`; Paket `jamplayer-skin-editor` bzw. eigenes
+  AppImage); im Baum tippen filtert, ein Klick in die Vorschau wählt das
   Element im Baum, der Inspektor zeigt Eigenschaften mit Vorgaben.
 - [ ] **Wert ändern, Strg+Z, speichern, im Player öffnen:** z. B. `PlaceInfo` eines Knopfs
   ändern (Vorschau folgt), Strg+Z und Strg+Y, Strg+S; den Skin mit
@@ -94,14 +95,18 @@ X11/Wayland und Schritten). Vorher eine Kopie des Skins anlegen – gespeichert 
 
 ### Installation
 
+Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das andere.
+
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.8.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.8.0-1_amd64.deb` (Player). Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
-  Konverter.
+  Konverter. Der Skin-Editor: `sudo apt install ./jamplayer-skin-editor_0.8.0-1_amd64.deb`
+  (Menüeintrag „JamPlayer Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
+  Zwischenablage). Beide lassen sich zusammen installieren.
 - **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.8.0-x86_64.AppImage`, dann
-  direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
-  Skin-Editor. Das .deb enthält den Skin-Editor als eigenes Programm mit Menüeintrag.
+  direkt starten; der Skin-Editor ist `JamSkinEditor-0.8.0-x86_64.AppImage`. Die Schriften
+  sind jeweils enthalten.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
 
 ### Start
@@ -255,8 +260,8 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 
 ### Skin-Editor
 
-Start: `jam-skin-editor [DATEI]` (im .deb mit Menüeintrag „JamPlayer Skin-Editor“), im
-AppImage `JamPlayer-0.8.0-x86_64.AppImage --skin-editor [DATEI]`; `--help`, `--version`.
+Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JamPlayer
+Skin-Editor“) bzw. `JamSkinEditor-0.8.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
 Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.

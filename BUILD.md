@@ -18,8 +18,8 @@ Alle Abläufe laufen über das `Makefile`.
 | `make ci` | lint + test + test-formats + test-gui + test-wayland + test-desktop (wie CI) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
-| `make deb` | Debian-Paket → `dist/jamplayer_<ver>-1_amd64.deb` |
-| `make appimage` | AppImage → `dist/JamPlayer-<ver>-x86_64.AppImage` |
+| `make deb` | Debian-Pakete → `dist/jamplayer_<ver>-1_amd64.deb` (Player), `dist/jamplayer-skin-editor_<ver>-1_amd64.deb` (Skin-Editor) |
+| `make appimage` | AppImages → `dist/JamPlayer-<ver>-x86_64.AppImage` (Player), `dist/JamSkinEditor-<ver>-x86_64.AppImage` (Skin-Editor) |
 | `make dist` | beide Pakete + `dist/SHA256SUMS` |
 | `make container-ci` | `make ci` im Container (`Containerfile`, podman/docker via `CONTAINER=`) |
 
@@ -37,20 +37,25 @@ Die Pakete entstehen aus dem Cargo-Profil `dist` (Release, gestrippt). Die Skrip
 | Datei | Zweck |
 |---|---|
 | `packaging/common/` | `.desktop`-Dateien, Icon (SVG), AppStream-Metainfo, Hilfsskripte |
-| `packaging/deb/build-deb.sh` | baut das `.deb` mit `dpkg-deb` (ohne root). `Depends: libc6 (>= X)` wird aus den Binaries ermittelt |
-| `packaging/appimage/build-appimage.sh` | baut das AppImage. `appimagetool` und der Runtime sind in `tools.lock` fest versioniert und per SHA-256 geprüft, Ablage in `build/tools/`. Braucht kein FUSE |
+| `packaging/deb/build-deb.sh player\|editor` | baut ein `.deb` mit `dpkg-deb` (ohne root). `Depends: libc6 (>= X)` wird aus dem Binary ermittelt |
+| `packaging/appimage/build-appimage.sh player\|editor` | baut ein AppImage (`AppRun` bzw. `AppRun.skin-editor`). `appimagetool` und der Runtime sind in `tools.lock` fest versioniert und per SHA-256 geprüft, Ablage in `build/tools/`. Braucht kein FUSE |
 
 **Zielsysteme:** glibc ≥ 2.34 (Wert steht in der Ausgabe des Bauskripts), also Debian 12+,
 Ubuntu 22.04+, Linux Mint 21+ (.deb). Das AppImage läuft zusätzlich auf anderen Distributionen mit
 glibc ≥ 2.34. Derzeit nur x86_64/amd64.
 
-Das AppImage startet mit `--skin-editor` als erstem Argument den Skin-Editor. Ohne FUSE (z. B. in
+`make dist` baut alle vier Pakete, prüft sie mit `packaging/check-dist.sh` (Versionen, kein
+Editor im Player-AppImage und umgekehrt, Schriften mit Lizenzen, Inhalt beider .deb ohne
+gemeinsame Dateien, beide zusammen per `dpkg --root` installierbar, min-glibc je Paket) und
+schreibt `SHA256SUMS`. Ohne FUSE (z. B. in
 Containern) startet man es mit `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 **Release erstellen:** Version in `Cargo.toml` (`[workspace.package]`) und in
-`packaging/common/io.github.blacki73.JamPlayer.metainfo.xml` (`<releases>`) anheben, committen und
-das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut daraufhin beide
-Pakete und hängt sie an ein GitHub-Release.
+`packaging/common/io.github.blacki73.JamPlayer.metainfo.xml` sowie
+`packaging/common/io.github.blacki73.JamPlayer.SkinEditor.metainfo.xml` (`<releases>`) anheben,
+committen und das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut
+daraufhin alle vier Pakete (`make dist`, mit Prüfung) und hängt sie samt `SHA256SUMS` an ein
+GitHub-Release.
 
 ## Player über die Kommandozeile
 

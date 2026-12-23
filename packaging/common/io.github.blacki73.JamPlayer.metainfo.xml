@@ -7,8 +7,8 @@
   <summary>Skinnable audio player</summary>
   <summary xml:lang="de">Skinfähiger Audioplayer</summary>
   <description>
-    <p>JamPlayer is a skinnable audio player for Linux written in Rust, with its own skin editor.</p>
-    <p xml:lang="de">JamPlayer ist ein skinfähiger Audioplayer für Linux in Rust, mit eigenem Skin-Editor.</p>
+    <p>JamPlayer is a skinnable audio player for Linux written in Rust. The skin editor is available as a separate package.</p>
+    <p xml:lang="de">JamPlayer ist ein skinfähiger Audioplayer für Linux in Rust. Der Skin-Editor ist als eigenes Paket erhältlich.</p>
   </description>
   <launchable type="desktop-id">io.github.blacki73.JamPlayer.desktop</launchable>
   <url type="homepage">https://github.com/Blacki73/JamPlayer</url>
@@ -16,7 +16,6 @@
   <content_rating type="oars-1.1"/>
   <provides>
     <binary>jamplayer</binary>
-    <binary>jam-skin-editor</binary>
   </provides>
   <releases>
     <release version="0.8.0" date="2026-12-23">

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Baut dist/JamPlayer-<version>-<arch>.AppImage aus den Binaries in target/dist.
+# Baut ein AppImage aus den Binaries in target/dist (F1: Player und Skin-Editor getrennt):
+#   build-appimage.sh player   → dist/JamPlayer-<version>-<arch>.AppImage (nur jamplayer)
+#   build-appimage.sh editor   → dist/JamSkinEditor-<version>-<arch>.AppImage (nur jam-skin-editor)
+# Ohne Argument: player. Beide enthalten die Schriften der Referenzumgebung samt Lizenzen.
 # Lädt appimagetool und den Type-2-Runtime gemäß tools.lock (SHA-256 geprüft) nach build/tools.
 # Läuft ohne FUSE (APPIMAGE_EXTRACT_AND_RUN), also auch in Containern/CI.
 set -euo pipefail
@@ -12,8 +15,16 @@ outdir="${OUTDIR:-$root/dist}"
 tools="$root/build/tools"
 version="$("$common/version.sh")"
 arch="$(uname -m)"
-app_id="io.github.blacki73.JamPlayer"
-bins=(jamplayer jam-skin-editor)
+icon_src="io.github.blacki73.JamPlayer"
+case "${1:-player}" in
+  player)
+    app_id="io.github.blacki73.JamPlayer"; appname="JamPlayer"; bins=(jamplayer)
+    apprun="$here/AppRun"; docname="jamplayer" ;;
+  editor)
+    app_id="io.github.blacki73.JamPlayer.SkinEditor"; appname="JamSkinEditor"; bins=(jam-skin-editor)
+    apprun="$here/AppRun.skin-editor"; docname="jamplayer-skin-editor" ;;
+  *) echo "Aufruf: $0 [player|editor]" >&2; exit 2 ;;
+esac
 
 [[ "$arch" == x86_64 ]] || { echo "AppImage-Bau derzeit nur für x86_64 (tools.lock)" >&2; exit 1; }
 for b in "${bins[@]}"; do
@@ -40,21 +51,22 @@ done < "$here/tools.lock"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-appdir="$work/JamPlayer.AppDir"
+appdir="$work/$appname.AppDir"
 
 install -Dm755 -t "$appdir/usr/bin" "${bins[@]/#/$bindir/}"
-install -Dm755 "$here/AppRun" "$appdir/AppRun"
+install -Dm755 "$apprun" "$appdir/AppRun"
 install -Dm644 "$common/$app_id.desktop" "$appdir/$app_id.desktop"
 install -Dm644 -t "$appdir/usr/share/applications" "$common/$app_id.desktop"
-install -Dm644 "$common/icons/$app_id.svg" "$appdir/$app_id.svg"
-install -Dm644 "$common/icons/$app_id.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+# Symbol: vorerst das JamPlayer-Symbol, beim Editor unter dessen App-ID (Rückfrage 375)
+install -Dm644 "$common/icons/$icon_src.svg" "$appdir/$app_id.svg"
+install -Dm644 "$common/icons/$icon_src.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
 # Rastergrößen (U1; aus dem SVG mit `make icons`, eingecheckt)
 for n in 32 64 128 256; do
-  install -Dm644 "$common/icons/hicolor/${n}x${n}/apps/$app_id.png" \
+  install -Dm644 "$common/icons/hicolor/${n}x${n}/apps/$icon_src.png" \
     "$appdir/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
 done
 install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
-install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/jamplayer/LICENSE"
+install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/$docname/LICENSE"
 ln -s "$app_id.svg" "$appdir/.DirIcon"
 
 # Schriften wie die Referenzumgebung (skin-text.md §3) aus den Paketen des Bau-Rechners
@@ -80,7 +92,7 @@ bundle_font fonts-dejavu-core /usr/share/fonts/truetype/dejavu 'DejaVuSans*.ttf'
 bundle_font fonts-wine /usr/share/wine/fonts tahoma.ttf tahomabd.ttf
 
 mkdir -p "$outdir"
-out="$outdir/JamPlayer-${version}-${arch}.AppImage"
+out="$outdir/${appname}-${version}-${arch}.AppImage"
 rm -f "$out"
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" VERSION="$version" \
   "${tool[appimagetool-x86_64.AppImage]}" --no-appstream \

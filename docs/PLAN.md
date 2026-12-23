@@ -363,7 +363,7 @@ gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quell
 
 | Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
 |---|---|---|---|
-| **F1** | **Pakete trennen:** `JamPlayer-<v>-x86_64.AppImage` nur Player, `JamSkinEditor-<v>-x86_64.AppImage` nur Editor (eigener AppRun, Desktop-Datei, Icon, Metainfo, Schriften); .deb `jamplayer` und `jamplayer-skin-editor` (Editor schlägt Player nicht vor; Player `Suggests: jamplayer-skin-editor`); README/Installation, Smoke-Test, Release-Workflow | – | beide AppImages und beide .deb starten bzw. installieren getrennt |
+| **F1** | **Pakete trennen:** `JamPlayer-<v>-x86_64.AppImage` nur Player, `JamSkinEditor-<v>-x86_64.AppImage` nur Editor (eigener AppRun, Desktop-Datei, Icon, Metainfo, Schriften); .deb `jamplayer` und `jamplayer-skin-editor` (Editor schlägt Player nicht vor; Player `Suggests: jamplayer-skin-editor`); README/Installation, Smoke-Test, Release-Workflow | – | beide AppImages und beide .deb starten bzw. installieren getrennt — **Umgesetzt (t09-f1)**, Rückfragen 374–375 |
 | **F2** | **Verlustfreie Formate:** WavPack, TTA, Monkey's Audio (APE), dazu APEv2-Tags lesen/schreiben (Tag-Editor, Bibliothek); Weg je Format (Crate oder eigene Umsetzung nach öffentlicher Beschreibung) mit Rückfrage | – | Bit-Vergleich gegen Referenz-WAVs |
 | **F3** | **Verlustbehaftete Formate:** Musepack (SV7/SV8), AC3 und DTS-Kern, Opus neu bewerten (Entscheidung 2026-12-22, Rückfrage 330); WMA nur nach Prüfung des Aufwands | – | Vergleich gegen Referenz-Dekodierung (Toleranz) |
 | **F4** | **DSD und Module:** DSF/DFF (DSD → PCM, optional DoP), Tracker-Module (MOD/S3M/XM/IT), MIDI mit SoundFont (Nutzer wählt SF2; Lizenzfrage einer mitgelieferten SoundFont als Rückfrage) | – | Tests mit eigenen Dateien |

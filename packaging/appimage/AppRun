@@ -1,11 +1,8 @@
 #!/bin/sh
-# Einstieg des AppImages. "--skin-editor" als erstes Argument startet den Skin-Editor.
+# Einstieg des Player-AppImages (JamPlayer-<v>-x86_64.AppImage). Der Skin-Editor hat ein
+# eigenes AppImage (JamSkinEditor-<v>-x86_64.AppImage, AppRun.skin-editor).
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
 # Mitgelieferte Schriften (Liberation, DejaVu, Tahoma aus fonts-wine; skin-text.md §3)
 export JAMPLAYER_FONT_DIR="$HERE/usr/share/fonts"
-if [ "$1" = "--skin-editor" ]; then
-  shift
-  exec "$HERE/usr/bin/jam-skin-editor" "$@"
-fi
 exec "$HERE/usr/bin/jamplayer" "$@"

@@ -1,5 +1,18 @@
 # Änderungen
 
+## 0.9.0 – in Arbeit
+
+Schwerpunkt: Formate (F1–F7).
+
+### Geändert
+
+- **Pakete getrennt (F1):** Player und Skin-Editor sind eigene Pakete – `jamplayer` und
+  `jamplayer-skin-editor` (.deb, zusammen installierbar; der Player schlägt den Editor vor,
+  der Editor hängt nicht vom Player ab) sowie `JamPlayer-<v>-x86_64.AppImage` (nur Player) und
+  `JamSkinEditor-<v>-x86_64.AppImage` (nur Editor, eigene Desktop-Datei und Metainfo
+  `io.github.blacki73.JamPlayer.SkinEditor`, Schriften enthalten). Das Player-AppImage kennt
+  `--skin-editor` nicht mehr.
+
 ## 0.8.0 – Testversion (2026-12-23)
 
 Schwerpunkt: Editor – der Skin-Editor `jam-skin-editor` (Z1–Z6) als eigenes Programm im .deb

@@ -5170,3 +5170,22 @@ Angepasste Tests: keine. Rückfragen: keine.
 2026-12-23 Spec-Team: 0.8.0 vom Projektinhaber freigegeben; testversion-0.8 nach main zusammengeführt,
   Tag v0.8.0 gesetzt (nicht gepusht). Projektinhaber wünscht Skin-Editor als eigenes AppImage und
   eigenes .deb und wählt als nächsten Meilenstein 0.9.0 „Formate“ (F1–F7 in PLAN); Branch testversion-0.9.
+
+2026-12-23 Implementierungs-Team: F1 „Pakete trennen“ auf t09-f1 (ab 486dd52).
+- packaging/appimage/build-appimage.sh und packaging/deb/build-deb.sh mit Argument
+  player|editor (statt Kopie): JamPlayer-<v>-x86_64.AppImage nur mit jamplayer (AppRun ohne
+  --skin-editor), neu JamSkinEditor-<v>-x86_64.AppImage (AppRun.skin-editor, Desktop-Datei
+  und Metainfo io.github.blacki73.JamPlayer.SkinEditor als Haupteintrag, Symbol unter dieser
+  ID, Schriften mit Lizenzen); .deb jamplayer (Suggests: jamplayer-skin-editor) und neu
+  jamplayer-skin-editor (ohne ALSA, ohne Beziehung zum Player; Recommends für die
+  Zwischenablage). Neue Metainfo des Editors mit Release 0.8.0; die Player-Metainfo nennt
+  jam-skin-editor nicht mehr. Desktop-Datei des Editors: Icon unter der Editor-ID.
+- packaging/check-dist.sh (läuft in make dist vor SHA256SUMS): Versionen beider AppImages,
+  kein jam-skin-editor im Player-AppImage (und umgekehrt), Schriften mit Lizenzen, Inhalt
+  beider .deb, keine gemeinsamen Dateien, Suggests/keine Player-Abhängigkeit, beide zusammen
+  per dpkg --root installiert, min-glibc je Paket = libc6-Abhängigkeit. Lintian ist im
+  Container nicht installiert (nicht geprüft, wie bisher).
+- README (Installation, Skin-Editor, Checkliste), BUILD.md, CHANGELOG 0.9.0 „in Arbeit“.
+  Release-Workflow lädt dist/* hoch (keine festen Dateinamen, unverändert). Hilfe des
+  Players verweist auf Paket bzw. AppImage des Editors. Version bleibt 0.8.0.
+Angepasste Tests: keine. Rückfragen: 374–375.

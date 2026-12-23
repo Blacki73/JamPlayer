@@ -19,7 +19,7 @@ an die laufende Instanz (angehängt, der erste neue Titel spielt) und endet; ohn
 deren Fenster nach vorn. --new-instance startet trotzdem eine weitere Instanz.
 
 Skin-Editor: das eigene Programm jam-skin-editor [DATEI] öffnet, bearbeitet und erstellt Skins
-(Hilfe: jam-skin-editor --help; Start aus dem AppImage siehe README).
+(eigenes Paket jamplayer-skin-editor bzw. JamSkinEditor-AppImage; Hilfe: jam-skin-editor --help).
 
 Einstellungen: Hauptmenü „Einstellungen …“ oder Strg+P (Wiedergabe, Oberfläche, Sprache,
 Tastenkürzel). Gespeichert in settings.json neben der Sitzungsdatei (Standard
