@@ -4964,3 +4964,22 @@ Rückfragen: 321–330.
 2026-12-22 Spec-Team: Y6 zusammengeführt (679c108), Antworten 321–330; make ci grün (955 Tests).
   Bildvergleich Bibliothek (Pandemic) jetzt deckungsgleich in Text, Kürzung und Indexbuchstabe.
   Projektinhaber entscheidet: Opus vorerst nicht abspielen, später neu bewerten (PLAN §6).
+
+2026-12-22 Implementierungs-Team: Y7 „Freigabe 0.7.0 vorbereiten“ auf t07-y7 (ab a5ddffc).
+- Version 0.7.0: Cargo.toml (Workspace), Hilfe de/en („Testversion 0.7“), AppStream-Release
+  0.7.0 vom 2026-12-22 in der Metainfo.
+- CHANGELOG 0.7.0 als Testversion: Einleitung Y1–Y6, eigener Abschnitt „Verhaltensänderung“
+  (Umschalt bei Buchstaben-Kürzeln), Behoben BUG-022 und BUG-023, bekannte Grenzen nach
+  Auftrag (HE-AAC, AAC in Strömen ungetestet, Opus, Last.fm/Libre.fm ungetestet, 0600-Datei
+  statt Schlüsselbund, WAV/FLAC-Sender, Ziehen nur X11, angedockte Bibliothek, winit-Beta,
+  Wecker) plus HLS- und Podcast-Grenzen.
+- README: Status 0.7.0, „Checkliste 0.7.0“ (Adresse öffnen, ICY-Titel, HLS, Aufnahme mit
+  Aufteilen, Radio-Browser, ListenBrainz-Token, Podcast) mit Hinweis „Netz braucht Internet,
+  Tests laufen ohne“; Checkliste 0.6.0 zu „Bisheriges“ zusammengefasst; Installation 0.7.0
+  mit Hinweis auf `ca-certificates`.
+- Smoke-Test (tools/smoke-test.sh): dazu die vorhandenen GUI-Tests
+  radio_open_address_shows_icy_titles, radio_browser_search_and_play,
+  podcast_subscribe_stream_resume und scrobble_listenbrainz_mock (alle nur gegen eigene
+  Server auf 127.0.0.1); keine neuen Testfunktionen nötig.
+- Paket geprüft: Recommends enthält ca-certificates.
+Angepasste Tests: keine. Rückfragen: keine.

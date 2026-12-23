@@ -1,8 +1,10 @@
 # Änderungen
 
-## 0.7.0 – in Arbeit
+## 0.7.0 – Testversion (2026-12-22)
 
-Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
+Schwerpunkt: Netz – Internetradio (Y1), HLS (Y2), Aufnahme (Y3), Radio-Browser (Y3b),
+Scrobbling (Y4), Podcasts (Y5) und Nachbesserungen (Y6). Netzfunktionen brauchen Internet;
+alle Tests laufen ohne (nur gegen eigene Server auf 127.0.0.1).
 
 ### Neu
 
@@ -81,6 +83,13 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   den laufenden Titel auf und beendet die Aufnahme beim nächsten Titelwechsel selbst.
 - **Kürzel für „Podcast abonnieren …“ (Y6):** Strg+Umschalt+A.
 
+### Verhaltensänderung
+
+- **Tastenkürzel (Y3b, Antwort 300):** Bei Buchstaben zählt Umschalt jetzt mit:
+  Strg+Umschalt+R ist nicht mehr dasselbe wie Strg+R. Wer bisher ein Kürzel mit zusätzlich
+  gehaltener Umschalttaste ausgelöst hat, muss es jetzt ohne Umschalt drücken oder eigens
+  belegen.
+
 ### Geändert
 
 - **MPRIS (Y6):** Bei Radio bekommt jeder neue Titel aus ICY bzw. HLS eine eigene Track-ID;
@@ -93,15 +102,8 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
   speichern“ kommen aus der Sprachdatei; vorhandene Playlists „Radio“ werden weiter erkannt.
 - **Bibliothek (Y6):** Zelltext ohne `RowContentOffsets` hält rechts denselben Abstand wie
   links (Kürzung mit „…“); Indexbuchstaben stehen linksbündig in ihrer Zelle.
-
-- **Verhaltensänderung – Tastenkürzel (Y3b, Antwort 300):** Bei Buchstaben zählt Umschalt
-  jetzt mit: Strg+Umschalt+R ist nicht mehr dasselbe wie Strg+R. Wer bisher ein Kürzel mit
-  zusätzlich gehaltener Umschalttaste ausgelöst hat, muss es jetzt ohne Umschalt drücken
-  oder eigens belegen.
-
 - **Einstellungen, Seite „Tastenkürzel“ (Y3):** Zeilen etwas enger, „Vorgaben
-  wiederherstellen“ und „Globale Kürzel neu zuordnen …“ nebeneinander; der zweite Knopf lag
-  vorher außerhalb des Fensters (BUG-022).
+  wiederherstellen“ und „Globale Kürzel neu zuordnen …“ nebeneinander.
 - **Verbinden im Hintergrund (Y2):** Das Öffnen eines Senders blockiert die Wiedergabe-
   steuerung nicht mehr; bis zur ersten Antwort steht „Verbinde …“ im Eintrag und in der
   Titelanzeige. Stopp und Weiter brechen den Aufbau ab.
@@ -111,20 +113,32 @@ Schwerpunkt: Netz – Internetradio, Aufnahme, Scrobbling, Podcasts.
 
 ### Behoben
 
+- Einstellungen, Seite „Tastenkürzel“: der Knopf „Globale Kürzel neu zuordnen …“ lag
+  außerhalb des Fensters (BUG-022).
 - Nach dem Löschen der laufenden Playlist zeigte die Navigation manchmal noch auf einen
   Eintrag der gelöschten Playlist (BUG-023).
 
 ### Bekannte Grenzen
 
-- HE-AAC/AAC+-Sender spielen nicht (symphonia kann nur AAC-LC).
-- HLS: LATM-AAC, HE-AAC in fMP4 und `SAMPLE-AES`/CENC werden nicht unterstützt (Meldung,
-  nächster Eintrag); keine Anpassung der Variante an die Leitung. fMP4-Wiedergabe nur mit
-  eigenen Testdaten geprüft (ohne echte AAC-Rahmen).
-- Opus-Dateien spielen nicht (der Konverter schreibt Opus); Weg offen (Rückfrage 330).
-- Aufnahme: WAV- und FLAC-Sender ohne Ogg lassen sich nicht mitschneiden; eine beim
-  Beenden von JamPlayer noch laufende Neukodierung bleibt als `….part`-Datei liegen.
+- HE-AAC/AAC+ ist nicht abspielbar (symphonia kann nur AAC-LC), weder in Dateien noch in
+  Strömen.
+- AAC in Strömen (ADTS, MPEG-TS, fMP4) ist ungetestet mit echtem AAC: im Container gibt es
+  keinen AAC-Kodierer, geprüft ist nur der ausgepackte Strom mit eigenen Testdaten.
+- HLS: LATM-AAC und `SAMPLE-AES`/CENC werden nicht unterstützt (Meldung, nächster Eintrag);
+  keine Anpassung der Variante an die Leitung.
+- Opus ist nicht abspielbar, obwohl der Konverter Opus schreibt (Entscheidung des
+  Projektinhabers: vorerst kein libopus; reine Rust-Dekoder werden später neu bewertet).
 - Scrobbling: **Last.fm/Libre.fm ungetestet gegen den echten Dienst** (Antwort 306; nur
   gegen eigene Attrappen, die API-Doku war nicht erreichbar).
+- Zugangsdaten fürs Scrobbling liegen in einer Datei mit Rechten 0600
+  (`scrobble-credentials.json`), nicht im Schlüsselbund des Desktops.
+- Aufnahme: WAV- und FLAC-Sender (ohne Ogg) lassen sich nicht aufnehmen; eine beim Beenden
+  von JamPlayer noch laufende Neukodierung bleibt als `….part`-Datei liegen.
+- Ziehen von Titeln aus der Musikbibliothek in die Playlist nur unter X11.
+- Eine in das Hauptfenster angedockte Musikbibliothek lässt sich nicht bedienen (eigenes
+  Fenster benutzen).
+- Die Fensterschicht nutzt weiterhin eine Vorabversion von winit (0.31.0-beta.5).
+- Der Wecker weckt nur, solange JamPlayer läuft.
 - Podcasts: Spulen in einer gestreamten Folge ohne `Range`-Unterstützung des Servers liest
   bis zur Stelle vor (rückwärts von vorn); ein beim Beenden laufender Download bleibt als
   `….part` liegen und wird beim nächsten Laden fortgesetzt.

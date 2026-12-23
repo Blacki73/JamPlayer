@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.7.0" date="2026-12-22">
+      <description><p>Testversion: Internetradio (Icecast/Shoutcast mit Titeln, HLS auch mit fMP4 und AES-128), Stream-Aufnahme mit Aufteilen am Titelwechsel, Radio-Browser mit Favoriten und Senderlogos, Scrobbling (ListenBrainz, Last.fm, Libre.fm; ausgeschaltet bis zum Einschalten), Podcasts (abonnieren, streamen, laden, fortsetzen) und Nachbesserungen.</p></description>
+    </release>
     <release version="0.6.0" date="2026-12-22">
       <description><p>Testversion: Playlists verwalten (neu, umbenennen, löschen, Reihenfolge) mit Export und Import (M3U8, M3U, XSPF, PLS, .aimppl4 lesen), Schlaftimer und Wecker, Konverter (WAV, FLAC, Ogg Vorbis, MP3, Opus), synchroner Liedtext (LRC, SYLT), nicht verfügbare Einträge, sparsamere Bibliothek und Musikbibliothek mit „(alle anzeigen)“ und Musikordnern.</p></description>
     </release>
