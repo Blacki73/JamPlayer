@@ -5088,3 +5088,5 @@ Angepasste Tests: app::tests::resources_and_back_references (Rückverweise sind 
   pixelgleich zur Engine aus der gespeicherten Datei, Strg+Z). Nur eigene Testdaten;
   testdata/thirdparty nicht gelesen. Keine neuen Abhängigkeiten.
 Angepasste Tests: keine. Rückfragen: 356–361.
+
+2026-12-23 Spec-Team: Z4 zusammengeführt (8ea4541), Antworten 356–361; make ci grün (1023 Tests).
