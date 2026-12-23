@@ -373,6 +373,18 @@ gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quell
 
 Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
 
+### Wünsche des Projektinhabers (2026-12-23, noch keinem Schritt zugeordnet)
+
+- **Eigene Aktionsnamen:** Skins rufen weiter die Original-Aktionsnamen auf (z. B. `AIMPMainForm.Minimize`,
+  `acOptions`); intern bildet eine Zuordnungstabelle sie auf eigene Namen ab (z. B. `JAMPMainForm.Minimize`).
+  Ziel: spätere eigene Theme-Engine mit eigenen Namen, kompatibel zu den Original-Skins. Meldungen und
+  Doku verwenden die eigenen Namen.
+- **Tooltips:** in den Einstellungen abschaltbar; Knöpfe der Skins und der eigenen Fenster erhalten Tooltips.
+- **Skin-Editor mit dem Original vergleichen:** je geladenem Skin Aussehen und Eigenschaften gegen den
+  Original-Editor prüfen (Spec-Team, E0-Fortsetzung).
+- **Eigenes Symbol für den Skin-Editor:** liefert der Projektinhaber (Rückfrage 375).
+- Fehlermeldungen BUG-026–BUG-043 (Testversion 0.8.0) siehe BUGS.md.
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |

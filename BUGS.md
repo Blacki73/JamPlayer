@@ -432,3 +432,146 @@ Vorlage:
 - Lösung: Kennung und Titel stammen aus derselben Ablesung (`radio::title_id_with`).
 - Tests: `radio_track_id_per_icy_title` (unverändert) deckt den Fall ab.
 
+## BUG-026: Playlist: keine Bildlaufleiste rechts
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Playlist im Hauptfenster (Skin-Liste, `skin-list-controls`)
+- Symptom: In der Playlist wird rechts keine Bildlaufleiste angezeigt.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-027: Playlist-Fußleiste: Knöpfe „−“, der Knopf rechts daneben und „Blatt“ ohne Funktion
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Playlist-Fußleiste (Skin-Knöpfe, Aktionszuordnung)
+- Symptom: Der Knopf „−“ (Entfernen-Menü), der Knopf rechts daneben und der Knopf ganz rechts (Blatt-Symbol) tun beim Klick nichts; keine Meldung.
+- Ursache: [UNBESTÄTIGT] Aktionen bzw. Menüs dieser Knöpfe sind nicht angebunden.
+- Lösung: –
+- Tests: –
+
+## BUG-028: Sortiermenü der Playlist ohne „nach Album“ und „nach Ordner“
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Playlist-Sortierung (Menü des Sortierknopfs)
+- Symptom: Das Menü des Sortierknopfs bietet kein Sortieren nach Album oder nach Ordner an.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-029: Aktionen `acSearchAdvanced` und `acSearchQuick` nicht unterstützt
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Aktionszuordnung (Lupe und Doppelpfeil neben dem Suchfeld der Playlist-Fußleiste)
+- Symptom: Lupe: Hinweis „Aktion "acSearchAdvanced" wird noch nicht unterstützt (ignoriert)“. Doppelpfeil neben dem Suchfeld: Hinweis „Aktion "acSearchQuick" wird noch nicht unterstützt (ignoriert)“.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-030: Textmarkierung im Suchfeld unsichtbar, allgemein kontrastarm
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Eingabefelder im Skin (Suchfeld der Playlist) und eigene Dialoge
+- Symptom: Im Suchfeld der Playlist ist markierter Text nicht hervorgehoben. Auch sonst ist die Markierung sehr kontrastarm (grau auf grau).
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-031: Ziehen in der Playlist ohne Rückmeldung; Alben nicht verschiebbar
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Playlist (Ziehen und Ablegen)
+- Symptom: Titel lassen sich umsortieren, aber beim Ziehen gibt es keine Anzeige, was gezogen wird und wo es landen wird. Alben (Gruppen) lassen sich nicht per Ziehen umsortieren.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-032: Titel lassen sich nicht in eine andere Playlist kopieren oder verschieben
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Playlist (Zwischenablage, Ziehen auf Playlist-Reiter)
+- Symptom: Weder Strg+C → Strg+V noch Strg+A → Strg+C → Strg+V noch Ziehen auf die andere Playlist überträgt Titel.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-033: Playlist-Kopf: Stern- und Menü-Symbol ohne Funktion
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Playlist-Kopf (drei Symbole rechts unter dem Playlist-Namen)
+- Symptom: Das erste Symbol öffnet die Playlist-Verwaltung (funktioniert). Das zweite (Stern) und das dritte (Hamburger-Menü) tun nichts.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-034: Schreibmarke in Eingabefeldern versetzt; Löschen trifft falsche Zeichen
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Eingabefelder (Umbenennen der Playlist, auch andere Felder)
+- Symptom: Beim Umbenennen einer Playlist steht die Schreibmarke optisch zwei Zeichen zu weit rechts; Markieren markiert zwei Leerzeichen; Entf bzw. Löschen der Markierung löscht die letzten Zeichen des sichtbaren Titels. Mit weniger Zeichen ist der Versatz kleiner. Auch in anderen Eingabefeldern beobachtet.
+- Ursache: [UNBESTÄTIGT] Gleiche Ursache wie BUG-024: Position der Schreibmarke wird mit dem Textmaß M (skin-text §5.1) statt mit der gezeichneten Breite berechnet; die Behebung in Z4 galt nur für `jam_ui` (Editor/Dialoge), nicht für Eingabefelder im Skin.
+- Lösung: –
+- Tests: –
+
+## BUG-035: Hauptfenster (Pandemic) nur in der Höhe änderbar, nicht in der Breite
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Hauptfenster, Größenänderung an den Rändern
+- Symptom: Am unteren Rand der Playlist lässt sich die Höhe ändern, links und rechts nicht die Breite. Mit AimpModern geht es.
+- Ursache: [UNBESTÄTIGT] Mindest- und Höchstbreite gleich (Inspektor zeigt für AIMPMainForm 369 × 476 bis 369 × frei) – dann wäre es Skin-Absicht; mit der Referenzumgebung prüfen.
+- Lösung: –
+- Tests: –
+
+## BUG-036: Titelleisten-Knöpfe: Optionen, Minimieren, „Immer im Vordergrund“ ohne Funktion
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Titelleiste des Hauptfensters (Aktionszuordnung)
+- Symptom: Links: Knopf 1 öffnet das Menü (geht); Knopf 2 meldet „Aktion „acOptions“ wird noch nicht unterstützt (ignoriert)“; Knopf 3 ohne Funktion. Rechts: Knopf 1 meldet „Aktion „AIMPMainForm.Minimize“ wird noch nicht unterstützt (ignoriert)“; Knopf 2 meldet „Aktion „acMainStayOnTop“ wird noch nicht unterstützt (ignoriert)“.
+- Ursache: Wunsch des Projektinhabers dazu (siehe PLAN): Aktionsnamen der Skins intern auf eigene Namen abbilden (z. B. `AIMPMainForm.Minimize` → `JAMPMainForm.Minimize`); Meldungen zeigen den eigenen Namen.
+- Lösung: –
+- Tests: –
+
+## BUG-037: Knopf für die Musikbibliothek (unter dem Equalizer-Knopf) ohne Wirkung
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Hauptfenster, Knopf unter dem EQ-Knopf rechts
+- Symptom: Der Knopf öffnet die Musikbibliothek nicht. Strg+M und das Menü in der Titelleiste funktionieren.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-038: Musikbibliothek: Fenster nicht in der Größe änderbar
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Fenster Musikbibliothek
+- Symptom: Das Fenster lässt sich weder vergrößern noch verkleinern (Pandemic und AimpModern).
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-039: Musikbibliothek: Gruppierungsauswahl ohne Funktion
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek, Auswahlfeld „Keine Gruppierung“
+- Symptom: Das Auswahlfeld reagiert nicht.
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-040: Musikbibliothek: Bildlaufleisten fehlen bzw. funktionieren nicht
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek, Titelliste
+- Symptom: Die waagerechte Bildlaufleiste unter den Titeln funktioniert nicht (Umschalt+Mausrad scrollt waagerecht). Rechts neben den Titeln ist keine senkrechte Bildlaufleiste (Mausrad scrollt senkrecht).
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
+
+## BUG-041: Musikbibliothek: Alphabet-Index zeigt nur „*“ und „R“
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek, Index unter dem Gruppierungsfeld
+- Symptom: Bei etwa 500 indizierten Titeln verschiedener Interpreten, Genres und Alben zeigt der Index nur „*“ und „R“.
+- Ursache: [UNBESTÄTIGT] Index wird ohne Gruppierung aus den Ordnernamen gebildet (alle Titel unter einem Ordner mit „R…“?).
+- Lösung: –
+- Tests: –
+
+## BUG-042: Musikbibliothek träge; Visualisierung ruckelt, solange sie offen ist
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek (Zeichnen/Aktualisieren), Hauptfenster-Visualisierung
+- Symptom: Die Bibliothek reagiert insgesamt träge; die Visualisierung im Player ruckelt, solange die Bibliothek geöffnet ist. Nach dem Schließen läuft sie wieder normal.
+- Ursache: [UNBESTÄTIGT] Bibliotheksfenster wird ständig neu gezeichnet bzw. im selben Thread wie die Visualisierung.
+- Lösung: –
+- Tests: –
+
+## BUG-043: Skin-Editor: Bedienung reagiert schlecht
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): apps/jam-skin-editor
+- Symptom: Reagiert in vielen Bereichen schlecht; Mouseover-Rückmeldung fehlt; Doppelklick auf ein Skript öffnet den Skript-Editor nicht (nur Enter/Strg+T).
+- Ursache: noch nicht untersucht
+- Lösung: –
+- Tests: –
