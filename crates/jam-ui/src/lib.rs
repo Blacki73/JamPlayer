@@ -184,12 +184,13 @@ pub fn draw_text(s: &mut Surface, look: &MenuLook, st: &TextStyle, txt: &str, re
     }
 }
 
-/// Breite eines Texts.
+/// Breite eines Texts, wie er gezeichnet wird (BUG-024: nicht das Textmaß M der Engine, das
+/// einen Zuschlag enthält und bei eingebetteten Bitmaps andere Vorschübe nutzt).
 pub fn measure(look: &MenuLook, st: &TextStyle, txt: &str) -> i32 {
     if txt.is_empty() {
         return 0;
     }
-    text::measure(&look.fonts, st, txt).unwrap_or(0)
+    text::drawn_width(&look.fonts, st, txt).unwrap_or(0)
 }
 
 /// Zeilen höchstens `width` breit, an Leerzeichen umbrochen; `\n` beginnt eine neue Zeile.
@@ -322,5 +323,86 @@ mod tests {
         let look = MenuLook::fallback(Arc::new(Default::default()));
         let st = style(&look, false);
         assert_eq!(wrap(&look, &st, "a\nb", 1000), ["a", "b"]);
+    }
+
+    /// Rechter Rand der gezeichneten Pixel (relativ zu `x0`), 0 ohne Pixel.
+    fn ink(look: &MenuLook, st: &TextStyle, t: &str, x0: i32) -> (Surface, i32) {
+        let mut s = Surface::new(1200, 60).unwrap();
+        draw_text(&mut s, look, st, t, Rect::new(x0, 0, 1100, 60));
+        let mut right = x0;
+        for y in 0..60 {
+            for x in 0..1200 {
+                if s.pixel(x, y).unwrap()[3] > 0 {
+                    right = right.max(x + 1);
+                }
+            }
+        }
+        (s, right - x0)
+    }
+
+    /// BUG-024: `measure` liefert die gezeichnete Breite (mehrere Größen, fett, verschiedene
+    /// Zeichen; eingebettete Bitmaps und Konturen): nichts liegt rechts davon, und der Abstand
+    /// zum letzten Pixel ist höchstens der Seitenabstand der letzten Glyphe. Zusammengesetzt:
+    /// `a` und dahinter `b` bei `measure(a)` deckt dieselben Pixel wie `a+b` (Schreibmarke).
+    #[test]
+    fn measure_equals_drawn_width() {
+        let look = MenuLook::fallback(Arc::new(Default::default()));
+        let words = [
+            "AIMPMainForm › Play › Skin",
+            "Btn (Bild)",
+            "iiiii",
+            "WWWW",
+            "Hallo Welt",
+            "Größe 160 × 90",
+            "fl.,;:!|",
+        ];
+        for h in [9, 11, 13, 16, 20, 28] {
+            for bold in [false, true] {
+                let mut st = style(&look, bold);
+                st.height = h;
+                for t in words {
+                    let m = measure(&look, &st, t);
+                    let (_, w) = ink(&look, &st, t, 10);
+                    assert!(w <= m, "h={h} bold={bold} „{t}“: Pixel bis {w}, Maß {m}");
+                    // Abstand rechts = Seitenabstand der letzten Glyphe
+                    let last = t.chars().last().unwrap().to_string();
+                    let gap = measure(&look, &st, &last) - ink(&look, &st, &last, 10).1;
+                    assert!(
+                        m - w <= gap.max(1),
+                        "h={h} bold={bold} „{t}“: Maß {m}, Pixel bis {w}"
+                    );
+                }
+                for (a, b) in [("Hallo ", "Welt"), ("Btn", " (Bild)"), ("Größe", " 160")] {
+                    let whole = format!("{a}{b}");
+                    let l = text::layout_text(
+                        &look.fonts,
+                        &st,
+                        &whole,
+                        Rect::new(0, 0, 1 << 20, 60),
+                        Rect::new(0, 0, 0, 0),
+                    )
+                    .unwrap();
+                    if l.advance > l.measure {
+                        // Die Engine beschneidet am Textmaß M (skin-text §5.1); dann ist das
+                        // Ganze schmaler als seine Teile.
+                        continue;
+                    }
+                    let (joined, _) = ink(&look, &st, &whole, 10);
+                    let mut parts = Surface::new(1200, 60).unwrap();
+                    draw_text(&mut parts, &look, &st, a, Rect::new(10, 0, 1100, 60));
+                    let x = 10 + measure(&look, &st, a);
+                    draw_text(&mut parts, &look, &st, b, Rect::new(x, 0, 1100, 60));
+                    // gleiche Lage aller Pixel; die Deckung der Kantenglättung kann je
+                    // Zeichenkette um wenige Stufen abweichen (Hinting im Zusammenhang)
+                    let mask = |s: &Surface| -> Vec<bool> {
+                        s.data().chunks(4).map(|p| p[3] > 0).collect()
+                    };
+                    assert!(
+                        mask(&parts) == mask(&joined),
+                        "h={h} bold={bold} „{a}“+„{b}“"
+                    );
+                }
+            }
+        }
     }
 }

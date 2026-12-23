@@ -289,6 +289,7 @@ impl Editor {
                     }
                 }
             }
+            Tab::Resources if self.tex.is_some() => self.draw_tex(s),
             Tab::Resources => {
                 ui::fill(s, a.preview, c.field);
                 let Some(r) = self.res_selected.and_then(|k| m.resources.get(k)) else {
@@ -386,7 +387,7 @@ impl Editor {
         ui::fill(s, Rect::new(a.right.x, a.right.y, 1, a.right.h), c.line);
         let cols = insp_cols(a.right);
         let head_y = a.right.y + 4;
-        if self.tab == Tab::Tree {
+        if self.tab == Tab::Tree || self.tex.is_some() {
             for (i, key) in ["col.name", "col.type", "col.value", "col.default"]
                 .iter()
                 .enumerate()
@@ -470,8 +471,11 @@ impl Editor {
                     let st = ui::style(look, false);
                     let w = a.right.right() - 8 - x;
                     let v = ui::ellipsize(look, &st, v, w);
-                    // Verweise in der Rahmenfarbe (Klick/Enter springt)
+                    // Verweise unterstrichen in der Rahmenfarbe (Klick/Enter springt); die Linie
+                    // ist so breit wie der gezeichnete Text (BUG-024 behoben)
                     ui::draw_colored(s, look, &v, Rect::new(x, y, w, ROW_H), c.frame, false);
+                    let uw = ui::measure(look, &st, &v).min(w);
+                    ui::fill(s, Rect::new(x, y + ROW_H - 3, uw, 1), c.frame);
                 }
                 InspLine::Prop(r) => {
                     if r.deviates {

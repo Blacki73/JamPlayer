@@ -349,6 +349,11 @@ fn launch_with(
 
 /// Wartet, bis die Vorschau im Fensterbild `want` zeigt (RGB).
 fn wait_preview(conn: &RustConnection, win: Window, want: &Surface, what: &str) {
+    wait_region(conn, win, PREVIEW, want, what);
+}
+
+/// Wartet, bis das Fensterbild bei `at` `want` zeigt (RGB).
+fn wait_region(conn: &RustConnection, win: Window, at: (i32, i32), want: &Surface, what: &str) {
     let (w, h) = (want.width() as u16, want.height() as u16);
     let want_px: Vec<u32> = want.to_frame().iter().map(|p| p & 0x00FF_FFFF).collect();
     let start = Instant::now();
@@ -357,8 +362,8 @@ fn wait_preview(conn: &RustConnection, win: Window, want: &Surface, what: &str) 
             .get_image(
                 ImageFormat::Z_PIXMAP,
                 win,
-                PREVIEW.0 as i16,
-                PREVIEW.1 as i16,
+                at.0 as i16,
+                at.1 as i16,
                 w,
                 h,
                 !0,
@@ -608,4 +613,90 @@ fn import_assign_save_reopen() {
     );
     wait_preview(&conn, win, &expected_preview(&saved), "nach Neustart");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Erwartete Vorschau einer Textur in Zielgröße: Bild `name` aus der gespeicherten Datei mit
+/// der Zeichenroutine der Engine auf dem Schachbrett.
+fn expected_texture(file: &[u8], name: &str, w: u32, h: u32) -> Surface {
+    let skin = read_skin(file).unwrap().skin;
+    let r = skin.resources.iter().find(|r| r.name == name).unwrap();
+    let img = jam_skin_format::image::read_image(&r.data).unwrap();
+    let mut s = Surface::new(w, h).unwrap();
+    let all = s.bounds();
+    ui::fill_checker(&mut s, all, (0, 0));
+    jam_skin_engine::draw_skin_image(&mut s, &img, 0, Rect::new(0, 0, w as i32, h as i32), &all);
+    s
+}
+
+/// Z4: Textur öffnen, Rand im Inspektor ändern, Vorschau in Zielgröße ändert sich
+/// (pixelgleich zur Engine), Strg+Z stellt sie wieder her.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn texture_margin_preview_undo() {
+    let dir = std::env::temp_dir().join(format!("jam-skin-editor-gui4-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin_path = dir.join("tex.acs5");
+    std::fs::write(&skin_path, testskin::acs5()).unwrap();
+    let state = dir.join("state.txt");
+    // eigenes Muster 24×12 (deckend, jedes Pixel anders)
+    let png_path = dir.join("muster.png");
+    let mut rgba = Vec::new();
+    for y in 0..12u8 {
+        for x in 0..24u8 {
+            rgba.extend_from_slice(&[x * 10, y * 20, (x ^ y) * 8, 255]);
+        }
+    }
+    std::fs::write(&png_path, jam_render::encode_png(24, 12, &rgba).unwrap()).unwrap();
+    let (_kill, conn, root, win) = launch_with(&skin_path, &state, Some(&png_path));
+    wait_state(&state, &["selected=AIMPMainForm/AIMPMainForm/Form"]);
+    let (ox, oy) = origin(&conn, win, root);
+    click(&conn, root, ox + LIST.0 as i16 + 40, oy + LIST.1 as i16 + 5);
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    press(&conn, root, 'i' as u32, true);
+    wait_state(&state, &["tab=resources", "resource=muster"]);
+    // Strg+T öffnet den Textur-Editor; Strg+S speichert den Ausgangszustand
+    press(&conn, root, 't' as u32, true);
+    wait_state(&state, &["tex=muster|zoom=4|frame=0|dpi=96|playing=false"]);
+    press(&conn, root, 's' as u32, true);
+    let s = wait_state(
+        &state,
+        &[
+            "dirty=false",
+            "tex=muster|zoom=4|frame=0|dpi=96|playing=false",
+        ],
+    );
+    let p: Vec<i32> = state_value(&s, "texpreview=")
+        .expect("Vorschau in Zielgröße")
+        .split('|')
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let (at, w, h) = ((p[0], p[1]), p[2] as u32, p[3] as u32);
+    let before = expected_texture(&std::fs::read(&skin_path).unwrap(), "muster", w, h);
+    wait_region(&conn, win, at, &before, "Textur vorher");
+    // Rand links = 9 über den Inspektor
+    let y: i32 = state_value(&s, "rowy=Margins|")
+        .expect("Zeile sichtbar")
+        .parse()
+        .unwrap();
+    click(&conn, root, ox + 900, oy + y as i16);
+    wait_state(&state, &["row=Margins", "focus=Inspector"]);
+    press(&conn, root, RETURN, false);
+    wait_state(&state, &["focus=Edit"]);
+    press(&conn, root, BACKSPACE, false);
+    type_text(&conn, root, "9");
+    press(&conn, root, RETURN, false);
+    wait_line(&state, "prop=Margins|", "|9,0,0,0|");
+    wait_state(&state, &["focus=Inspector", "dirty=true"]);
+    press(&conn, root, 's' as u32, true);
+    wait_state(&state, &["dirty=false"]);
+    let after = expected_texture(&std::fs::read(&skin_path).unwrap(), "muster", w, h);
+    assert!(after.data() != before.data(), "Rand ändert die Vorschau");
+    wait_region(&conn, win, at, &after, "Textur mit Rand");
+    // Strg+Z: Vorschau wie vorher
+    press(&conn, root, 'z' as u32, true);
+    wait_line(&state, "prop=Margins|", "|0,0,0,0|");
+    wait_region(&conn, win, at, &before, "Textur nach Strg+Z");
 }

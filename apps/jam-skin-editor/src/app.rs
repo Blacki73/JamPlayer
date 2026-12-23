@@ -16,12 +16,17 @@
 //! Dateien), Exportieren (Strg+E; alle: Strg+Umschalt+E), Ersetzen, Umbenennen mit
 //! Verweis-Korrektur (F2), Löschen mit Warnung (Entf), „Ungenutzte finden“; Filter
 //! „Ungenutzt“; Rückverweise und verwendete Ressourcen springen in den Baum bzw. die Liste.
+//!
+//! Z4 (Textur-Editor): Enter bzw. Strg+T auf einem Bild öffnet den Textur-Editor in der
+//! Vorschau (Zoom Strg+Plus/Minus, Einzelbild Alt+Links/Rechts, Animation Strg+P, Escape schließt);
+//! seine Einstellungen stehen als Zeilen im Inspektor.
 
 mod draw;
 mod modal;
 mod ops;
 mod panel;
 mod resops;
+mod texedit;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -115,6 +120,7 @@ pub enum Cmd {
     ResDelete,
     FindUnused,
     ToggleUnused,
+    EditTexture,
 }
 
 /// Was nach „Speichern/Verwerfen“ geschieht.
@@ -217,6 +223,8 @@ enum Chooser {
     Export(Receiver<Choice>, usize, bool),
     /// alle in einen Ordner (als PNG)
     ExportAll(Receiver<Choice>, bool),
+    /// DPI-Variante (Bild, dpi) importieren
+    Variant(Receiver<Choice>, usize, u32),
 }
 
 impl Chooser {
@@ -227,7 +235,8 @@ impl Chooser {
             | Chooser::Import(r)
             | Chooser::Replace(r, _)
             | Chooser::Export(r, _, _)
-            | Chooser::ExportAll(r, _) => r,
+            | Chooser::ExportAll(r, _)
+            | Chooser::Variant(r, _, _) => r,
         }
     }
 }
@@ -358,6 +367,8 @@ pub struct Editor {
     pub res_unused_only: bool,
     /// laufender Import (Konflikte werden nacheinander gefragt)
     import: Option<resops::ImportJob>,
+    /// Textur-Editor (Z4), offen in der Ressourcenansicht
+    pub tex: Option<texedit::TexView>,
     pub insp_scroll: usize,
     /// gewählte Zeile des Inspektors (Name)
     pub insp_sel: Option<String>,
@@ -397,6 +408,7 @@ impl Editor {
             res_scroll: 0,
             res_unused_only: false,
             import: None,
+            tex: None,
             insp_scroll: 0,
             insp_sel: None,
             preview_scroll: (0, 0),
@@ -436,6 +448,7 @@ impl Editor {
         self.res_filter.clear();
         self.res_unused_only = false;
         self.import = None;
+        self.tex = None;
         self.tree_scroll = 0;
         self.res_scroll = 0;
         self.insp_scroll = 0;
@@ -827,6 +840,7 @@ impl Editor {
                     ));
                 }
             }
+            Tab::Resources if self.tex.is_some() => return self.tex_lines(),
             Tab::Resources => {
                 let Some(r) = self.res_selected.and_then(|k| m.resources.get(k)) else {
                     return out;
@@ -848,6 +862,24 @@ impl Editor {
                 }
                 if let Some(f) = &r.family {
                     out.push(InspLine::Text(tr("res.family").into(), f.clone()));
+                }
+                // Textur-Einstellungen (Z4), bearbeitbar im Textur-Editor
+                if r.kind == jam_skin_format::ResourceKind::Image {
+                    if let Ok(img) = crate::tex::image_at(&m.skin, r.index) {
+                        let s = crate::tex::TexSettings::of(&img);
+                        for f in crate::tex::Field::ALL {
+                            out.push(InspLine::Text(f.name().into(), f.value(&s)));
+                        }
+                        out.push(InspLine::Text("XDPI".into(), s.xdpi.to_string()));
+                        let missing = crate::tex::missing(&m.skin, r.index);
+                        if !missing.is_empty() && missing.len() < 4 {
+                            let l: Vec<String> = missing.iter().map(|d| d.to_string()).collect();
+                            out.push(InspLine::Text(
+                                tr("tex.dpi_missing_list").into(),
+                                l.join(", "),
+                            ));
+                        }
+                    }
                 }
                 out.push(InspLine::Title(trf(
                     "res.used_by",
@@ -1011,6 +1043,7 @@ impl Editor {
 
     /// Mausereignis (Fenstergröße aus dem letzten Zeichnen).
     pub fn pointer_event(&mut self, ev: PointerEvent) -> Reaction {
+        self.tex_sync();
         if self.modal.is_some() {
             return self.modal_pointer(ev);
         }
@@ -1139,6 +1172,9 @@ impl Editor {
                     }
                     return redraw();
                 }
+                if a.preview.contains(x, y) && self.tex_res().is_some() {
+                    return self.tex_pointer(ev);
+                }
                 if a.preview.contains(x, y) && self.tab == Tab::Tree {
                     self.close_editor(true);
                     let (ox, oy) = self.preview_origin();
@@ -1155,6 +1191,9 @@ impl Editor {
                 Reaction::default()
             }
             PointerEvent::Moved(x, y) => {
+                if self.tex.as_ref().is_some_and(|t| t.drag.is_some()) {
+                    return self.tex_pointer(ev);
+                }
                 let Some(d) = self.drag.clone() else {
                     return Reaction::default();
                 };
@@ -1176,6 +1215,9 @@ impl Editor {
                 }
             }
             PointerEvent::Released(_, _, PointerButton::Left) => {
+                if self.tex.as_ref().is_some_and(|t| t.drag.is_some()) {
+                    return self.tex_pointer(ev);
+                }
                 if let Some(d) = self.drag.take() {
                     if let (true, Some((t, place))) = (d.active, d.target) {
                         self.drop_move(d.from, t, place);
@@ -1200,7 +1242,9 @@ impl Editor {
                     }
                     return redraw();
                 }
-                if self.insp_area().contains(x, y) && self.tab == Tab::Tree && self.editor.is_none()
+                if self.insp_area().contains(x, y)
+                    && (self.tab == Tab::Tree || self.tex.is_some())
+                    && self.editor.is_none()
                 {
                     self.open_editor();
                     return redraw();
@@ -1234,6 +1278,9 @@ impl Editor {
                     self.insp_scroll =
                         (self.insp_scroll as isize + steps).clamp(0, max as isize) as usize;
                     return redraw();
+                }
+                if a.preview.contains(x, y) && self.tex_res().is_some() {
+                    return self.tex_pointer(ev);
                 }
                 if a.preview.contains(x, y) && self.tab == Tab::Tree {
                     let img = self
@@ -1291,6 +1338,7 @@ impl Editor {
 
     /// Taste mit eingegebenem Text.
     pub fn key_event(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        self.tex_sync();
         if self.modal.is_some() {
             return self.modal_key(k, text);
         }
@@ -1312,6 +1360,10 @@ impl Editor {
                 ('d', _) => Cmd::Duplicate,
                 ('n', true) => Cmd::NewForm,
                 ('i', _) => Cmd::Import,
+                ('t', _) => Cmd::EditTexture,
+                ('+', _) | ('=', _) | ('-', _) | ('p', _) if self.tex.is_some() => {
+                    return self.tex_key(k).unwrap_or_default();
+                }
                 ('e', false) => Cmd::Export,
                 ('e', true) => Cmd::ExportAll,
                 _ => return Reaction::default(),
@@ -1343,13 +1395,15 @@ impl Editor {
                 Some(Key::Down) => self.insp_move(1),
                 Some(Key::Home) => self.insp_move(-100_000),
                 Some(Key::End) => self.insp_move(100_000),
-                Some(Key::Enter) => {
+                Some(Key::Enter) | Some(Key::F2) => {
                     let lines = self.inspector_lines();
-                    if let Some(InspLine::Link(_, _, j)) =
-                        self.insp_index(&lines).and_then(|i| lines.get(i))
-                    {
-                        let j = j.clone();
-                        self.jump(&j);
+                    match self.insp_index(&lines).and_then(|i| lines.get(i)) {
+                        Some(InspLine::Link(_, _, j)) => {
+                            let j = j.clone();
+                            self.jump(&j);
+                        }
+                        Some(InspLine::Prop(_)) => self.open_editor(),
+                        _ => {}
                     }
                 }
                 Some(Key::Tab) | Some(Key::Escape) => self.focus = Focus::List,
@@ -1358,6 +1412,11 @@ impl Editor {
             return redraw();
         }
         // Liste
+        if self.tab == Tab::Resources {
+            if let Some(r) = self.tex_key(k) {
+                return r;
+            }
+        }
         if self.mods.alt && self.tab == Tab::Tree {
             let cmd = match k {
                 Some(Key::Up) => Cmd::MoveUp,
@@ -1396,6 +1455,9 @@ impl Editor {
             Some(Key::Insert) => return self.run(Cmd::Import),
             Some(Key::Delete) => return self.run(Cmd::ResDelete),
             Some(Key::F2) => return self.run(Cmd::ResRename),
+            Some(Key::Enter) if self.tex.is_none() && self.tex_possible() => {
+                return self.run(Cmd::EditTexture);
+            }
             Some(Key::F4) => {
                 self.close_editor(true);
                 self.tab = match self.tab {
@@ -1513,6 +1575,7 @@ impl Editor {
             s.push_str(&format!("modal={}\n", modal_name(m)));
         }
         s.push_str(&format!("visible={}\n", self.visible_tree().len()));
+        s.push_str(&self.tex_state());
         if let Some(m) = &self.model {
             s.push_str(&format!("unused_only={}\n", self.res_unused_only));
             for r in &m.resources {
@@ -1659,17 +1722,25 @@ impl WindowContent for Editor {
     }
 
     fn tick_interval(&self) -> Option<Duration> {
-        self.chooser.as_ref().map(|_| Duration::from_millis(100))
+        let anim = self
+            .tex_interval()
+            .map(|ms| Duration::from_millis(u64::from(ms)));
+        let choose = self.chooser.as_ref().map(|_| Duration::from_millis(100));
+        match (anim, choose) {
+            (Some(a), Some(c)) => Some(a.min(c)),
+            (a, c) => a.or(c),
+        }
     }
 
     fn tick(&mut self) -> bool {
+        let anim = self.tex_tick();
         let res = match &self.chooser {
             Some(c) => c.rx().try_recv(),
-            None => return false,
+            None => return anim,
         };
         let choice = match res {
             Ok(c) => c,
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return anim,
             Err(TryRecvError::Disconnected) => {
                 self.chooser = None;
                 return false;
@@ -1707,6 +1778,12 @@ impl WindowContent for Editor {
             (Some(Chooser::Export(_, idx, png)), Choice::Chosen(paths)) => {
                 if let Some(p) = paths.first() {
                     self.export_to(idx, png, p);
+                }
+                true
+            }
+            (Some(Chooser::Variant(_, idx, dpi)), Choice::Chosen(paths)) => {
+                if let Some(p) = paths.first() {
+                    self.import_variant_file(idx, dpi, p);
                 }
                 true
             }
@@ -1790,3 +1867,5 @@ mod tests;
 mod tests_edit;
 #[cfg(test)]
 mod tests_res;
+#[cfg(test)]
+mod tests_tex;

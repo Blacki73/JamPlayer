@@ -108,6 +108,8 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             Some(Cmd::FindUnused),
             None,
             Some(Cmd::ToggleUnused),
+            None,
+            Some(Cmd::EditTexture),
         ],
     }
 }
@@ -136,6 +138,7 @@ pub fn shortcut(c: Cmd) -> &'static str {
         Cmd::ExportAll => "Strg+Umschalt+E",
         Cmd::ResRename => "F2",
         Cmd::ResDelete => "Entf",
+        Cmd::EditTexture => "Strg+T",
         Cmd::ExportOriginal | Cmd::Replace | Cmd::FindUnused | Cmd::ToggleUnused => "",
     }
 }
@@ -156,6 +159,7 @@ impl Editor {
         let res_key = self.res_key();
         let Some(m) = &mut self.model else { return };
         m.rebuild();
+        // (Textur-Editor gleicht sich beim nächsten Ereignis ab)
         let mut found = None;
         if let Some((form, path)) = &select {
             let mut p = path.clone();
@@ -250,6 +254,7 @@ impl Editor {
             | Cmd::Indent => el,
             Cmd::DeleteForm => sel.is_some(),
             Cmd::Import | Cmd::ExportAll | Cmd::FindUnused | Cmd::ToggleUnused => has,
+            Cmd::EditTexture => self.tex.is_some() || self.tex_possible(),
             Cmd::Export | Cmd::ResRename | Cmd::ResDelete => self.current_res().is_some(),
             Cmd::Replace => self.current_res().is_some_and(|i| {
                 self.model.as_ref().is_some_and(|m| {
@@ -313,6 +318,13 @@ impl Editor {
                 Cmd::ResRename => "cmd.res_rename",
                 Cmd::ResDelete => "cmd.res_delete",
                 Cmd::FindUnused => "cmd.find_unused",
+                Cmd::EditTexture => {
+                    if self.tex.is_some() {
+                        "cmd.close_texture"
+                    } else {
+                        "cmd.edit_texture"
+                    }
+                }
                 Cmd::Undo | Cmd::Redo | Cmd::ToggleUnused => unreachable!(),
             })
             .to_owned(),
@@ -379,6 +391,7 @@ impl Editor {
             | Cmd::ResDelete
             | Cmd::FindUnused
             | Cmd::ToggleUnused => self.run_res(c),
+            Cmd::EditTexture => self.toggle_tex(),
         }
         redraw()
     }
@@ -461,6 +474,23 @@ impl Editor {
             self.info = Some(trf("info.readonly", &[("name", &row.name)]));
             return;
         };
+        if super::texedit::tex_key_kind(&key).is_some() {
+            self.history.seal();
+            let ed = FieldEditor::open(
+                kind,
+                key,
+                &row.name,
+                row.value.as_deref(),
+                None,
+                None,
+                &[],
+                false,
+                self.history.undo_len(),
+            );
+            self.editor = Some(ed);
+            self.focus = super::Focus::Edit;
+            return;
+        }
         let Some(m) = &self.model else { return };
         let Some(el) = self.selected.and_then(|k| m.element(k)) else {
             return;
@@ -509,6 +539,13 @@ impl Editor {
 
     /// Kennung zum Zusammenfassen der Eingaben in dieses Feld.
     fn merge_key(&self, key: &PropKey) -> String {
+        if super::texedit::tex_key_kind(key).is_some() {
+            return format!(
+                "tex|{}|{}",
+                self.tex_res().unwrap_or(0),
+                key.names.get(1).map_or("", String::as_str)
+            );
+        }
         format!("{:?}|{key:?}", self.sel_key())
     }
 
@@ -520,6 +557,16 @@ impl Editor {
             return;
         }
         let (key, compact, label) = (ed.key.clone(), ed.compact, ed.label.clone());
+        if super::texedit::tex_key_kind(&key).is_some() {
+            let res = match out {
+                Output::Set(v) => self.apply_tex(&key, &v, &label),
+                _ => Ok(()),
+            };
+            if let Some(ed) = &mut self.editor {
+                ed.error = res.err();
+            }
+            return;
+        }
         if let Err(e) = self.apply_output(&key, out, compact, &label) {
             if let Some(ed) = &mut self.editor {
                 ed.error = Some(e);

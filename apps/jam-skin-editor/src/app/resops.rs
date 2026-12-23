@@ -193,6 +193,19 @@ impl Editor {
         }
     }
 
+    /// Bilddatei für die DPI-Variante `dpi` des Bilds `idx` wählen (Z4).
+    pub(super) fn start_variant_import(&mut self, idx: usize, dpi: u32) {
+        if self.chooser.is_some() {
+            return;
+        }
+        let title = trf("chooser.variant", &[("dpi", &dpi.to_string())]);
+        self.chooser = Some(Chooser::Variant(
+            spawn(move || chooser::choose(ChooseKind::Files, &title)),
+            idx,
+            dpi,
+        ));
+    }
+
     // ---------- Import ----------
 
     /// Dateien lesen und importieren (ein Schritt; Konflikte werden gefragt).
