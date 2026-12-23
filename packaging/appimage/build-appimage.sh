@@ -67,6 +67,11 @@ for n in 32 64 128 256; do
 done
 install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
 install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/$docname/LICENSE"
+# Player: hineingebundene MPL-2.0-Bibliotheken (symphonia, symphonia-opus; Entscheidung 386)
+if [[ "$appname" == JamPlayer ]]; then
+  install -Dm644 "$common/licenses/THIRD-PARTY.txt" "$appdir/usr/share/doc/$docname/THIRD-PARTY"
+  install -Dm644 "$common/licenses/MPL-2.0.txt" "$appdir/usr/share/doc/$docname/MPL-2.0"
+fi
 ln -s "$app_id.svg" "$appdir/.DirIcon"
 
 # Schriften wie die Referenzumgebung (skin-text.md §3) aus den Paketen des Bau-Rechners

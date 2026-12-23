@@ -23,10 +23,29 @@ Schwerpunkt: Formate (F1–F7).
   letzten auch als Spur in MKA/MKV/MP4; Mehrkanal (5.1) mit Lautsprecherbelegung, Spulen,
   Dauer, Bitrate und Dateiinfo aus den Rahmenköpfen. Dekoder: `musepack-rs` (BSD-3),
   `oxideav-ac3`, `oxideav-dts` (MIT), reines Rust. Die Formate zählen beim
-  Ordner-Durchsuchen, in der Bibliothek und als Konverter-Quelle. Opus ist mit
-  `symphonia-opus` umgesetzt (Pre-Skip, Kanalordnung, Spulen, Bild-Tag, R128-Gain), aber bis
-  zur Entscheidung des Projektinhabers nur mit dem Cargo-Feature `opus` gebaut, Vorgabe aus
+  Ordner-Durchsuchen, in der Bibliothek und als Konverter-Quelle. Musepack SV7 wird nicht
+  abgespielt: vorher mit `mpc2sv8` (musepack-tools) verlustfrei nach SV8 umwandeln
   (Rückfragen 383–390).
+- **Opus (F3/F4):** Ogg Opus spielt mit `symphonia-opus` (reines Rust, MPL-2.0): lückenlos
+  (Pre-Skip, Endkürzung), Mehrkanal in Lautsprecherreihenfolge, Spulen, Titelbild
+  (`METADATA_BLOCK_PICTURE`), R128-Gain als ReplayGain-Ersatz. `.opus` zählt beim
+  Ordner-Durchsuchen, in der Bibliothek, im Dateidialog und als Konverter-Quelle. Die
+  Lizenzhinweise der MPL-2.0-Bibliotheken (symphonia, symphonia-opus) liegen im Paket unter
+  `/usr/share/doc/jamplayer/` (`THIRD-PARTY`, `MPL-2.0`; Entscheidung 386, Rückfrage 398).
+- **DSD (F4):** DSF und DSDIFF (`.dsf`, `.dff`, DSD64 bis DSD512) werden in PCM gewandelt –
+  eigener linearphasiger Tiefpass mit Dezimation auf 88,2 kHz (Vorgabe) oder 176,4 kHz
+  (Einstellungen → Wiedergabe → „DSD → PCM“), sample-genaues Spulen, Mehrkanal mit
+  Lautsprecherbelegung. Pegel nach der −6-dB-Konvention: der SACD-Referenzpegel (50 %
+  Modulation) erscheint mit −6 dBFS, nichts wird angehoben. Tags aus ID3v2 (DSF, DSDIFF) bzw.
+  `DIIN` (DSDIFF), Dateiinfo mit DSD-Rate (Rückfragen 391–393, 397).
+- **Tracker-Module (F4):** MOD, S3M, XM und IT spielen über `xmrsplayer` (reines Rust, MIT);
+  Dauer bis zur ersten Wiederholung des Liedes, Spulen auf Zeilenanfang, Liedtitel als Titel,
+  Instrumentennamen als Kommentar (Rückfrage 394).
+- **MIDI (F4):** `.mid`, `.midi`, `.kar`, `.rmi` mit einer SoundFont (SF2), die in den
+  Einstellungen unter „Wiedergabe“ gewählt wird; Synthesizer `rustysynth` (reines Rust,
+  MIT), eigener Sequenzer mit Tempokarte. Ohne SoundFont erscheint eine Meldung, Dateiinfo und
+  Bibliothek (Titel, Dauer) gehen trotzdem. Es wird keine SoundFont mitgeliefert
+  (Rückfragen 395, 396).
 - **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
   (alle bekannten Endungen) und „Alle Dateien“ (Portal, zenity, kdialog).
 - `jamplayer --help` nennt die unterstützten Formate.
@@ -40,6 +59,8 @@ Schwerpunkt: Formate (F1–F7).
   `io.github.blacki73.JamPlayer.SkinEditor`, Schriften enthalten). Das Player-AppImage kennt
   `--skin-editor` nicht mehr.
 - Mindestversion von Rust (MSRV) 1.95 (wegen der neuen Dekoder).
+- AC-3/E-AC-3/DTS-Rohströme: vorhandene Tags (ID3v2 am Anfang, APEv2/ID3v1 am Ende) werden
+  gelesen, nie geschrieben (Antwort 390).
 
 ### Bekannte Grenzen
 
@@ -47,8 +68,13 @@ Schwerpunkt: Formate (F1–F7).
   werden beim Öffnen ganz in den Speicher gelesen und lassen sich nicht als Netzstrom
   abspielen (Rückfragen 379, 388). Musepack SV7 wird nicht unterstützt (mit `mpc2sv8`
   verlustfrei nach SV8 umwandeln); DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS haben keine
-  Gapless-Angaben (die Kodierverzögerung von 256 bzw. 512 Samples bleibt als kurze Stille am Anfang); WMA fehlt noch
-  (Rückfrage 387). Opus nur mit dem Feature `opus`.
+  Gapless-Angaben (die Kodierverzögerung von 256 bzw. 512 Samples bleibt als kurze Stille
+  am Anfang); WMA fehlt noch (Rückfrage 387).
+- **F4:** DSDIFF mit DST-Kompression wird nur erkannt, nicht abgespielt; kein DoP (DSD an
+  den DAC, Rückfrage 393). Tracker-Module: Soundtracker-MODs mit 15 Samples (ohne Kennung)
+  werden nicht erkannt, Spulen nur zeilengenau. MIDI: beim Spulen fehlen Noten, die vor der
+  Sprungstelle angeschlagen wurden; SF3-SoundFonts werden nicht gelesen. Tags von DSD,
+  Modulen und MIDI sind nur lesbar.
 
 ## 0.8.0 – Testversion (2026-12-23)
 

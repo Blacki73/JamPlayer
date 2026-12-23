@@ -408,7 +408,7 @@ fn load_settings(session_file: Option<&std::path::Path>) -> jam_session::setting
     let Some(path) = session_file.map(jam_session::settings::path_for) else {
         return jam_session::settings::Settings::default();
     };
-    jam_session::settings::Settings::load(&path).unwrap_or_else(|e| {
+    let s = jam_session::settings::Settings::load(&path).unwrap_or_else(|e| {
         eprintln!(
             "{}",
             i18n::trf(
@@ -420,7 +420,10 @@ fn load_settings(session_file: Option<&std::path::Path>) -> jam_session::setting
             )
         );
         jam_session::settings::Settings::default()
-    })
+    });
+    // F4: DSD-Zielrate und SoundFont an die Dekoder
+    s.formats.apply();
+    s
 }
 
 fn main() -> ExitCode {

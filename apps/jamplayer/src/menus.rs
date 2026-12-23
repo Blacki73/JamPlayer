@@ -46,6 +46,8 @@ pub enum AfterChoose {
     RecordFolder,
     /// Ordner vom Scrobbling aus- bzw. wieder einschließen (Einstellungen, Y4)
     ScrobbleExclude,
+    /// SoundFont für MIDI (Einstellungen, F4)
+    SoundFont,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -776,6 +778,11 @@ impl FormWindow {
         self.start_chooser(ChooseKind::Folder, AfterChoose::ScrobbleExclude);
     }
 
+    /// Dateiauswahl für die SoundFont (Einstellungen, F4).
+    pub(super) fn start_soundfont_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Files, AfterChoose::SoundFont);
+    }
+
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
     fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
         if self.chooser.is_some() {
@@ -785,6 +792,7 @@ impl FormWindow {
             (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
             (_, AfterChoose::RecordFolder) => tr("chooser.record.folder"),
             (_, AfterChoose::ScrobbleExclude) => tr("chooser.scrobble.exclude"),
+            (_, AfterChoose::SoundFont) => tr("chooser.soundfont"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
@@ -793,6 +801,10 @@ impl FormWindow {
         // Dateien hinzufügen/öffnen: Filter Audio und Playlists, dazu „Alle Dateien“ (F2)
         let filters = match (kind, after) {
             (ChooseKind::Files, AfterChoose::Add | AfterChoose::Open) => audio_filters(),
+            (_, AfterChoose::SoundFont) => vec![
+                chooser::FileFilter::extensions(tr("chooser.filter.soundfont"), &["sf2"]),
+                chooser::FileFilter::all(tr("chooser.filter.all")),
+            ],
             _ => Vec::new(),
         };
         let (tx, rx) = channel();
@@ -832,6 +844,7 @@ impl FormWindow {
                 }
                 AfterChoose::RecordFolder => self.set_record_folder(&paths[0]),
                 AfterChoose::ScrobbleExclude => self.scrob_exclude(&paths[0]),
+                AfterChoose::SoundFont => self.set_soundfont(&paths[0]),
             },
             Choice::Unavailable(msg) => {
                 self.notice(tr("msg.no_chooser"), &msg);
@@ -965,7 +978,8 @@ mod filter_tests {
         let f = super::audio_filters();
         assert_eq!(f.len(), 2);
         for p in [
-            "*.wv", "*.WV", "*.tta", "*.ape", "*.flac", "*.m3u8", "*.cue",
+            "*.wv", "*.WV", "*.tta", "*.ape", "*.flac", "*.m3u8", "*.cue", "*.opus", "*.dsf",
+            "*.dff", "*.mod", "*.xm", "*.it", "*.s3m", "*.mid", "*.kar",
         ] {
             assert!(f[0].patterns.iter().any(|x| x == p), "{p} fehlt");
         }

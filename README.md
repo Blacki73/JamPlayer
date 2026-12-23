@@ -121,9 +121,10 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 
 - **Eingaben:** Dateien, Ordner (rekursiv) und Playlists ersetzen die gespeicherte Playlist;
   Dateien und Ordner lassen sich auch auf das Fenster ziehen (angehängt).
-- **Formate:** MP3, AAC-LC, ALAC, FLAC, Ogg Vorbis, WAV/AIFF/CAF, seit 0.9 auch WavPack
-  (`.wv`, Hybrid mit `.wvc`), TTA (`.tta`) und Monkey's Audio (`.ape`) mit APEv2-Tags und
-  Titelbild (`jamplayer --help`, Abschnitt „Formate“).
+- **Formate:** MP3, AAC-LC, ALAC, FLAC, Ogg Vorbis, WAV/AIFF/CAF, seit 0.9 auch Opus, WavPack
+  (`.wv`, Hybrid mit `.wvc`), TTA (`.tta`), Monkey's Audio (`.ape`), Musepack SV8, AC-3/E-AC-3,
+  DTS-Kern, DSD (`.dsf`/`.dff`), Tracker-Module (MOD/S3M/XM/IT) und MIDI mit eigener SoundFont
+  (Einstellungen → Wiedergabe) (`jamplayer --help`, Abschnitt „Formate“).
 - **Skin-Ordner:** Ohne `--skin` gilt der zuletzt benutzte Skin, sonst der erste Skin
   (`.acs5`/`.acs4`/`.acs3`) in `$XDG_DATA_HOME/jamplayer/skins`
   (Standard `~/.local/share/jamplayer/skins`). `--skin` nimmt einen Pfad oder den Namen eines
@@ -300,8 +301,9 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
 - Skin-Editor: Skript-Kommentare gehen beim Speichern verloren; Grenzen im
   [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
-- TTA mit 8 Bit und Monkey's Audio mit Gleitkomma werden nicht abgespielt; WavPack-, TTA- und
-  APE-Dateien werden beim Öffnen ganz in den Speicher gelesen.
+- TTA mit 8 Bit, Monkey's Audio mit Gleitkomma, Musepack SV7 und DST-komprimiertes DSDIFF
+  werden nicht abgespielt; WavPack-, TTA-, APE- und AC-3/DTS-Dateien werden beim Öffnen ganz
+  in den Speicher gelesen. MIDI braucht eine selbst gewählte SoundFont (SF2).
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
   öffentlichen Doku.

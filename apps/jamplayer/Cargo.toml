@@ -30,11 +30,6 @@ jpeg-decoder = { version = "0.3", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 
-[features]
-# Opus-Wiedergabe (F3, Rückfrage 386): Vorgabe aus, bis der Projektinhaber entscheidet
-# (`cargo build -p jamplayer --features opus`)
-opus = ["jam-audio/opus"]
-
 [dev-dependencies]
 # Smoke-Test unter Xvfb (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks per XTEST
 # (T3); reines Rust, MIT OR Apache-2.0

@@ -431,8 +431,9 @@ fn lossless_sources_convert_to_wav() {
     }
 }
 
-/// F3: Musepack (mit APEv2-Tags und Titelbild), AC-3 und DTS als Quelle → WAV mit den
-/// Samples des Dekoders (auf 16 Bit gerundet). Ohne `mpcenc`/`ffmpeg` übersprungen.
+/// F3/F4: Musepack (mit APEv2-Tags und Titelbild), AC-3, DTS und Opus (48 kHz) als Quelle →
+/// WAV mit den Samples des Dekoders (auf 16 Bit gerundet). Ohne `mpcenc`/`ffmpeg`/`opusenc`
+/// übersprungen.
 #[test]
 fn lossy_sources_convert_to_wav() {
     let dir = Dir::new("lossysrc");
@@ -449,7 +450,12 @@ fn lossy_sources_convert_to_wav() {
         a.push(s(&dir.path(out)));
         a
     };
-    let encoders: [(&str, &str, Vec<String>); 3] = [
+    let encoders: [(&str, &str, Vec<String>); 4] = [
+        (
+            "opusenc",
+            "opus",
+            vec!["--quiet".into(), s(&wav), s(&dir.path("q.opus"))],
+        ),
         (
             "mpcenc",
             "mpc",
