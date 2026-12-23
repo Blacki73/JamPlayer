@@ -1,12 +1,16 @@
-//! JamPlayer Skin-/Theme-Editor. 0.8-Z1: schreibgeschützter Inspektor – Skin öffnen
-//! (ACS5/ACS4/ACS3), Strukturbaum mit Filter, Eigenschaften mit Vorgaben aus
-//! `docs/spec/skin-editor-properties.md`, Ressourcen mit Rückverweisen, Vorschau mit der Engine.
+//! JamPlayer Skin-/Theme-Editor. 0.8-Z1: Inspektor – Skin öffnen (ACS5/ACS4/ACS3),
+//! Strukturbaum mit Filter, Eigenschaften mit Vorgaben aus `docs/spec/skin-editor-properties.md`,
+//! Ressourcen mit Rückverweisen, Vorschau mit der Engine. Z2: Bearbeiten (Editoren je Typ,
+//! Struktur), Rückgängig/Wiederholen, Speichern als ACS5.
 //!
 //! Aufruf: `jam-skin-editor [DATEI]`, `--help`, `--version`.
 #![forbid(unsafe_code)]
 
 mod app;
+mod catalog;
 mod defaults;
+mod edit;
+mod editors;
 mod i18n;
 mod inspect;
 mod model;

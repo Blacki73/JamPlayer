@@ -16,6 +16,19 @@ Schwerpunkt: Skin-Editor (Z1–Z7).
   Vorschau des gewählten Formulars mit der Engine im Ruhezustand, Klick wählt das Element im
   Baum und umgekehrt. Deutsch/Englisch. Es wird nichts verändert oder gespeichert.
 
+- **Skin-Editor: Bearbeiten (Z2):** Eigenschaften im Inspektor ändern mit Editor je Typ
+  (Zahl, Bool, Aufzählung, Farbe mit Hex und Palette, Text, Rechteck/Abstände/Punkt, Schrift,
+  Ressourcen-Verweis mit Vorschau, „Auf Vorgabe zurücksetzen“); ungültige Eingaben werden
+  abgelehnt und begründet. Elemente anlegen (Klasse aus der Spec), löschen, duplizieren,
+  umbenennen (eindeutig, Bindungen nachgezogen), verschieben per Tastatur und Ziehen;
+  Formulare anlegen und löschen. Unbegrenztes Rückgängig/Wiederholen (Strg+Z, Strg+Y,
+  Strg+Umschalt+Z), Menü „Bearbeiten“ mit Schrittname, Eingaben in ein Feld als ein Schritt,
+  „*“ im Titel und Rückfrage vor Schließen/Öffnen. Vorschau aktualisiert sofort. Speichern
+  (Strg+S) und „Speichern unter …“ als ACS5 über Temp-Datei; ACS4/ACS3 werden als neue
+  `.acs5` gespeichert.
+- **Gemeinsame Zeichenhilfen `jam-ui`:** Player-Dialoge und Skin-Editor zeichnen mit
+  derselben Bibliothek (Player sichtbar unverändert).
+
 ## 0.7.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Netz – Internetradio (Y1), HLS (Y2), Aufnahme (Y3), Radio-Browser (Y3b),

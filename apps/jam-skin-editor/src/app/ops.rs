@@ -1,0 +1,1036 @@
+//! Befehle des Editors (Z2): Eigenschaften übernehmen, Struktur ändern, Rückgängig/Wiederholen,
+//! Speichern; dazu Menüs und Dialoge.
+
+use std::path::{Path, PathBuf};
+
+use jam_render::window::{Key, PointerEvent, Reaction};
+use jam_render::Rect;
+use jam_skin_format::xml::{Element, XmlEncoding};
+use jam_skin_format::{random_key, write_acs5, ContainerFormat, Resource, ResourceKind};
+
+use super::{redraw, After, Cmd, Editor, Focus, Menu, Modal, PromptFor, Tab, MENU_ROW};
+use crate::edit::{self, Change, ElPath, Place, PropKey, Step};
+use crate::editors::{self, FieldEditor, Output};
+use crate::i18n::{tr, trf};
+use crate::inspect::{Default as Dflt, EditKind, ResKind};
+
+/// Pfad mit Endung `.acs5` (fehlt sie, wird sie angehängt).
+pub fn with_acs5_extension(p: &Path) -> PathBuf {
+    match p.extension() {
+        Some(e) if e.eq_ignore_ascii_case("acs5") => p.to_owned(),
+        _ => {
+            let mut s = p.as_os_str().to_owned();
+            s.push(".acs5");
+            PathBuf::from(s)
+        }
+    }
+}
+
+/// Datei sicher schreiben: Temp-Datei im selben Ordner, `fsync`, Umbenennen.
+pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let res = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Klassen für „Element anlegen“ (Rückfrage 342): die Klassen der Spec E0 (ohne `TASE`,
+/// ohne Doppelte), dazu die Hintergrundklassen `Layout…` des Katalogs.
+pub fn element_classes() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in crate::defaults::CLASSES {
+        let n = c.class.trim_start_matches("TASE").to_owned();
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    for c in crate::catalog::CATALOG {
+        if c.class.starts_with("Layout") && !out.iter().any(|x| x == c.class) {
+            out.push(c.class.to_owned());
+        }
+    }
+    out
+}
+
+/// Einträge eines Menüs (`None` = Trennlinie).
+pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
+    match m {
+        Menu::File => vec![
+            Some(Cmd::Open),
+            Some(Cmd::Save),
+            Some(Cmd::SaveAs),
+            None,
+            Some(Cmd::Quit),
+        ],
+        Menu::Edit => vec![
+            Some(Cmd::Undo),
+            Some(Cmd::Redo),
+            None,
+            Some(Cmd::NewElement),
+            Some(Cmd::Duplicate),
+            Some(Cmd::Rename),
+            Some(Cmd::Delete),
+            None,
+            Some(Cmd::MoveUp),
+            Some(Cmd::MoveDown),
+            Some(Cmd::Outdent),
+            Some(Cmd::Indent),
+            None,
+            Some(Cmd::NewForm),
+            Some(Cmd::DeleteForm),
+        ],
+    }
+}
+
+/// Tastenkürzel zur Anzeige.
+pub fn shortcut(c: Cmd) -> &'static str {
+    match c {
+        Cmd::Open => "Strg+O",
+        Cmd::Save => "Strg+S",
+        Cmd::SaveAs => "Strg+Umschalt+S",
+        Cmd::Quit => "Strg+Q",
+        Cmd::Undo => "Strg+Z",
+        Cmd::Redo => "Strg+Y",
+        Cmd::NewElement => "Einfg",
+        Cmd::Duplicate => "Strg+D",
+        Cmd::Rename => "F2",
+        Cmd::Delete => "Entf",
+        Cmd::MoveUp => "Alt+Hoch",
+        Cmd::MoveDown => "Alt+Runter",
+        Cmd::Outdent => "Alt+Links",
+        Cmd::Indent => "Alt+Rechts",
+        Cmd::NewForm => "Strg+Umschalt+N",
+        Cmd::DeleteForm => "Entf",
+    }
+}
+
+/// Dialogflächen: Rahmen, Eingabefeld, Listenzeilen (Index, Fläche), Knöpfe.
+pub(super) type ModalRects = (Rect, Option<Rect>, Vec<(usize, Rect)>, Vec<Rect>);
+
+const MENU_W: i32 = 300;
+const SEP_H: i32 = 7;
+
+impl Editor {
+    // ---------- Auswahl über Änderungen hinweg ----------
+
+    pub(super) fn sel_key(&self) -> Option<(String, Option<ElPath>)> {
+        self.selected.and_then(|k| self.tree_key(k))
+    }
+
+    /// Nach einer Änderung von `skin`: Modell neu aufbauen, Auswahl wiederherstellen (sonst der
+    /// nächste Vorfahre, sonst das Formular, sonst der erste Eintrag).
+    pub(super) fn after_change(&mut self, select: Option<(String, Option<ElPath>)>) {
+        let Some(m) = &mut self.model else { return };
+        m.rebuild();
+        let mut found = None;
+        if let Some((form, path)) = &select {
+            let mut p = path.clone();
+            loop {
+                if let Some(k) = m.entry_by_path(form, p.as_deref()) {
+                    found = Some(k);
+                    break;
+                }
+                match p {
+                    Some(mut v) if !v.is_empty() => {
+                        v.pop();
+                        p = if v.is_empty() { None } else { Some(v) };
+                    }
+                    _ => break,
+                }
+            }
+        }
+        let found = found.or_else(|| (!m.tree.is_empty()).then_some(0));
+        let n_res = m.resources.len();
+        self.selected = found;
+        if self.res_selected.is_some_and(|r| r >= n_res) {
+            self.res_selected = (n_res > 0).then_some(0);
+        }
+        if let Some(k) = found {
+            self.expand_to(k);
+            self.reveal_selected();
+        }
+    }
+
+    /// Schritt ausführen.
+    fn push(&mut self, step: Step, select: Option<(String, Option<ElPath>)>) {
+        let Some(m) = &mut self.model else { return };
+        self.history.push(&mut m.skin, step);
+        self.info = None;
+        self.message = None;
+        self.after_change(select);
+    }
+
+    /// Änderung des Layouts von Formular `fi` als Ressourcen-Änderung.
+    fn layout_change(&self, fi: usize, layout: &Element) -> Result<Change, String> {
+        let m = self.model.as_ref().ok_or("")?;
+        let f = &m.forms[fi];
+        let old = m.skin.resources[f.res].clone();
+        let data = edit::write_doc(f.enc, layout)?;
+        Ok(Change {
+            index: f.res,
+            before: Some(old.clone()),
+            after: Some(Resource { data, ..old }),
+        })
+    }
+
+    /// Gewählter Baumeintrag als (Formular, Pfad, Layout-Kopie).
+    fn selection(&self) -> Option<(usize, Option<ElPath>, Element)> {
+        let m = self.model.as_ref()?;
+        let e = m.tree.get(self.selected?)?;
+        Some((e.form, e.path.clone(), m.forms[e.form].layout.clone()))
+    }
+
+    fn form_name(&self, fi: usize) -> String {
+        self.model
+            .as_ref()
+            .map(|m| m.forms[fi].name.clone())
+            .unwrap_or_default()
+    }
+
+    // ---------- Befehle ----------
+
+    /// Ist der Befehl gerade möglich?
+    pub(super) fn enabled(&self, c: Cmd) -> bool {
+        let has = self.model.is_some();
+        let sel = self
+            .selected
+            .and_then(|s| self.model.as_ref()?.tree.get(s))
+            .filter(|_| self.tab == Tab::Tree);
+        let el = sel.is_some_and(|e| !e.is_form());
+        match c {
+            Cmd::Open | Cmd::Quit => true,
+            Cmd::Save | Cmd::SaveAs | Cmd::NewForm => has,
+            Cmd::Undo => self.history.undo_label().is_some(),
+            Cmd::Redo => self.history.redo_label().is_some(),
+            Cmd::NewElement => sel.is_some(),
+            Cmd::Duplicate
+            | Cmd::Rename
+            | Cmd::Delete
+            | Cmd::MoveUp
+            | Cmd::MoveDown
+            | Cmd::Outdent
+            | Cmd::Indent => el,
+            Cmd::DeleteForm => sel.is_some(),
+        }
+    }
+
+    /// Beschriftung eines Menüeintrags.
+    pub(super) fn cmd_label(&self, c: Cmd) -> String {
+        match c {
+            Cmd::Undo => match self.history.undo_label() {
+                Some(l) => trf("cmd.undo_step", &[("step", l)]),
+                None => tr("cmd.undo").to_owned(),
+            },
+            Cmd::Redo => match self.history.redo_label() {
+                Some(l) => trf("cmd.redo_step", &[("step", l)]),
+                None => tr("cmd.redo").to_owned(),
+            },
+            _ => tr(match c {
+                Cmd::Open => "cmd.open",
+                Cmd::Save => "cmd.save",
+                Cmd::SaveAs => "cmd.save_as",
+                Cmd::Quit => "cmd.quit",
+                Cmd::NewElement => "cmd.new_element",
+                Cmd::Duplicate => "cmd.duplicate",
+                Cmd::Rename => "cmd.rename",
+                Cmd::Delete => "cmd.delete",
+                Cmd::MoveUp => "cmd.move_up",
+                Cmd::MoveDown => "cmd.move_down",
+                Cmd::Outdent => "cmd.outdent",
+                Cmd::Indent => "cmd.indent",
+                Cmd::NewForm => "cmd.new_form",
+                Cmd::DeleteForm => "cmd.delete_form",
+                Cmd::Undo | Cmd::Redo => unreachable!(),
+            })
+            .to_owned(),
+        }
+    }
+
+    /// Befehl ausführen.
+    pub fn run(&mut self, c: Cmd) -> Reaction {
+        self.menu = None;
+        if !self.enabled(c) {
+            return redraw();
+        }
+        if !matches!(c, Cmd::Quit | Cmd::Open) {
+            self.close_editor(true);
+        }
+        match c {
+            Cmd::Open => return self.guarded(After::OpenDialog),
+            Cmd::Quit => return self.guarded(After::Close),
+            Cmd::Save => return self.save(None),
+            Cmd::SaveAs => self.start_save_chooser(None),
+            Cmd::Undo => self.undo(),
+            Cmd::Redo => self.redo(),
+            Cmd::NewElement => {
+                self.modal = Some(Modal::NewElement { sel: 0, scroll: 0 });
+            }
+            Cmd::Duplicate => self.duplicate(),
+            Cmd::Rename => {
+                if let Some(k) = self.selected {
+                    let name = self
+                        .model
+                        .as_ref()
+                        .map(|m| m.tree[k].name.clone())
+                        .unwrap_or_default();
+                    self.modal = Some(Modal::Prompt {
+                        purpose: PromptFor::Rename(k),
+                        text: name,
+                        error: None,
+                    });
+                }
+            }
+            Cmd::Delete => self.delete(),
+            Cmd::MoveUp => self.structure(tr("step.move"), |l, p| edit::move_sibling(l, p, -1)),
+            Cmd::MoveDown => self.structure(tr("step.move"), |l, p| edit::move_sibling(l, p, 1)),
+            Cmd::Outdent => self.structure(tr("step.move"), edit::outdent),
+            Cmd::Indent => self.structure(tr("step.move"), edit::indent),
+            Cmd::NewForm => {
+                self.modal = Some(Modal::Prompt {
+                    purpose: PromptFor::NewForm,
+                    text: String::new(),
+                    error: None,
+                });
+            }
+            Cmd::DeleteForm => {
+                if let Some(fi) = self.current_form() {
+                    self.delete_form(fi);
+                }
+            }
+        }
+        redraw()
+    }
+
+    fn undo(&mut self) {
+        let sel = self.sel_key();
+        let Some(m) = &mut self.model else { return };
+        if let Some(l) = self.history.undo(&mut m.skin) {
+            self.after_change(sel);
+            self.info = Some(trf("info.undone", &[("step", &l)]));
+        }
+    }
+
+    fn redo(&mut self) {
+        let sel = self.sel_key();
+        let Some(m) = &mut self.model else { return };
+        if let Some(l) = self.history.redo(&mut m.skin) {
+            self.after_change(sel);
+            self.info = Some(trf("info.redone", &[("step", &l)]));
+        }
+    }
+
+    // ---------- Speichern ----------
+
+    /// Speichern: ACS5-Datei an ihren Ort; ältere Formate immer als neue `.acs5` (Hinweis).
+    pub(super) fn save(&mut self, then: Option<After>) -> Reaction {
+        let Some(m) = &self.model else {
+            return Reaction::default();
+        };
+        if m.format == ContainerFormat::Acs5 {
+            let p = m.path.clone();
+            if self.write_to(&p).is_ok() {
+                if let Some(then) = then {
+                    return self.proceed(then);
+                }
+            }
+            return redraw();
+        }
+        self.info = Some(trf("info.save_new", &[("format", &m.format.to_string())]));
+        self.start_save_chooser(then);
+        redraw()
+    }
+
+    /// Als ACS5 nach `path` schreiben (Temp-Datei, Umbenennen).
+    pub fn write_to(&mut self, path: &Path) -> Result<(), String> {
+        let Some(m) = &mut self.model else {
+            return Err(String::new());
+        };
+        let res = write_acs5(&m.skin, &random_key())
+            .map_err(|e| e.to_string())
+            .and_then(|o| write_atomic(path, &o.data).map_err(|e| e.to_string()));
+        match res {
+            Ok(()) => {
+                m.path = path.to_owned();
+                m.format = ContainerFormat::Acs5;
+                self.history.mark_saved();
+                self.message = None;
+                self.info = Some(trf("info.saved", &[("file", &path.display().to_string())]));
+                Ok(())
+            }
+            Err(e) => {
+                let msg = trf(
+                    "err.save",
+                    &[("file", &path.display().to_string()), ("error", &e)],
+                );
+                self.message = Some(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    // ---------- Editor ----------
+
+    /// Editor für die gewählte Zeile öffnen.
+    pub(super) fn open_editor(&mut self) {
+        let Some(row) = self.selected_row() else {
+            return;
+        };
+        let (Some(kind), Some(key)) = (row.edit.clone(), row.key.clone()) else {
+            self.info = Some(trf("info.readonly", &[("name", &row.name)]));
+            return;
+        };
+        let Some(m) = &self.model else { return };
+        let Some(el) = self.selected.and_then(|k| m.element(k)) else {
+            return;
+        };
+        let current = edit::get_value(el, &key);
+        let default = match &row.default {
+            Dflt::Known {
+                text,
+                ocr: false,
+                comparable: true,
+            } if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        let prop = edit::find_prop(el, &key.names);
+        let resources: Vec<String> = match kind {
+            EditKind::Resource(rk) => m
+                .skin
+                .resources
+                .iter()
+                .filter(|r| match rk {
+                    ResKind::Image => {
+                        matches!(r.kind, ResourceKind::Image | ResourceKind::ImageSet)
+                    }
+                    ResKind::Script => r.kind == ResourceKind::Script,
+                })
+                .map(|r| r.name.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.history.seal();
+        let label = row.name.clone();
+        let ed = FieldEditor::open(
+            kind,
+            key,
+            &label,
+            current.as_deref(),
+            default.as_deref(),
+            prop,
+            &resources,
+            row.resettable,
+            self.history.undo_len(),
+        );
+        self.editor = Some(ed);
+        self.focus = super::Focus::Edit;
+    }
+
+    /// Kennung zum Zusammenfassen der Eingaben in dieses Feld.
+    fn merge_key(&self, key: &PropKey) -> String {
+        format!("{:?}|{key:?}", self.sel_key())
+    }
+
+    /// Eingabe im Editor geändert: prüfen und (außer Namen) sofort übernehmen.
+    pub(super) fn editor_changed(&mut self) {
+        let Some(ed) = &mut self.editor else { return };
+        let Some(out) = ed.validate() else { return };
+        if ed.kind == EditKind::Name {
+            return;
+        }
+        let (key, compact, label) = (ed.key.clone(), ed.compact, ed.label.clone());
+        if let Err(e) = self.apply_output(&key, out, compact, &label) {
+            if let Some(ed) = &mut self.editor {
+                ed.error = Some(e);
+            }
+        }
+    }
+
+    /// Ergebnis eines Editors in das gewählte Element schreiben (zusammengefasst je Feld).
+    fn apply_output(
+        &mut self,
+        key: &PropKey,
+        out: Output,
+        compact: bool,
+        label: &str,
+    ) -> Result<(), String> {
+        let (fi, path, mut layout) = self.selection().ok_or("")?;
+        let el = match &path {
+            Some(p) => edit::get_mut(&mut layout, p),
+            None => Some(&mut layout),
+        }
+        .ok_or("")?;
+        match out {
+            Output::Set(v) => edit::set_value(el, key, Some(&v)),
+            Output::Remove => edit::set_value(el, key, None),
+            Output::Font(f) => editors::write_font(el, &key.names, &f, compact),
+        }
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|m| m.forms[fi].layout == layout)
+        {
+            return Ok(());
+        }
+        let ch = self.layout_change(fi, &layout)?;
+        let merge = self.merge_key(key);
+        let sel = self.sel_key();
+        self.push(
+            Step::new(trf("step.set", &[("name", label)]), vec![ch]).merging(merge),
+            sel,
+        );
+        Ok(())
+    }
+
+    /// Editor schließen: übernehmen (Namen jetzt umbenennen) oder abbrechen (Eingaben dieses
+    /// Felds zurücknehmen).
+    pub(super) fn close_editor(&mut self, commit: bool) {
+        let Some(ed) = self.editor.take() else { return };
+        if self.focus == Focus::Edit {
+            self.focus = Focus::Inspector;
+        }
+        if commit {
+            if ed.kind == EditKind::Name {
+                if let (Ok(Output::Set(new)), Some(k)) = (ed.output(), self.selected) {
+                    if let Err(e) = self.rename(k, &new) {
+                        self.message = Some(e);
+                    }
+                }
+            }
+            self.history.seal();
+            return;
+        }
+        let merge = self.merge_key(&ed.key);
+        let mut reverted = false;
+        while self.history.undo_len() > ed.base
+            && self
+                .history
+                .top()
+                .is_some_and(|t| t.merge.as_deref() == Some(&merge))
+        {
+            let Some(m) = &mut self.model else { break };
+            self.history.revert_top(&mut m.skin);
+            reverted = true;
+        }
+        self.history.seal();
+        if reverted {
+            let sel = self.sel_key();
+            self.after_change(sel);
+        }
+    }
+
+    /// Gewählte Zeile auf die Vorgabe zurücksetzen (Wert entfernen).
+    pub(super) fn reset_selected_row(&mut self) {
+        let Some(row) = self.selected_row() else {
+            return;
+        };
+        let Some(key) = row.key.clone().filter(|_| row.resettable) else {
+            self.info = Some(trf("info.no_reset", &[("name", &row.name)]));
+            return;
+        };
+        self.close_editor(true);
+        let Some((fi, path, mut layout)) = self.selection() else {
+            return;
+        };
+        let Some(el) = (match &path {
+            Some(p) => edit::get_mut(&mut layout, p),
+            None => Some(&mut layout),
+        }) else {
+            return;
+        };
+        if row.edit == Some(EditKind::Font) {
+            edit::remove_prop(el, &key.names);
+        } else {
+            edit::set_value(el, &key, None);
+        }
+        if let Ok(ch) = self.layout_change(fi, &layout) {
+            let sel = self.sel_key();
+            self.push(
+                Step::new(trf("step.reset", &[("name", &row.name)]), vec![ch]),
+                sel,
+            );
+        }
+    }
+
+    // ---------- Struktur ----------
+
+    /// Element umbenennen (eindeutig im Formular; Bindungen auf den Namen nachziehen).
+    pub(super) fn rename(&mut self, k: usize, new: &str) -> Result<(), String> {
+        edit::valid_name(new).map_err(|e| tr(e).to_owned())?;
+        let m = self.model.as_ref().ok_or("")?;
+        let e = m.tree.get(k).ok_or("")?.clone();
+        let path = e
+            .path
+            .clone()
+            .ok_or_else(|| tr("err.rename_form").to_owned())?;
+        let old = e.name.clone();
+        if old == new {
+            return Ok(());
+        }
+        let mut layout = m.forms[e.form].layout.clone();
+        let taken: Vec<String> = edit::names_in(&layout)
+            .into_iter()
+            .filter(|n| !n.eq_ignore_ascii_case(&old))
+            .collect();
+        if taken.iter().any(|t| t.eq_ignore_ascii_case(new)) {
+            return Err(trf("err.name_taken", &[("name", new)]));
+        }
+        let el = edit::get_mut(&mut layout, &path).ok_or("")?;
+        edit::set_value(
+            el,
+            &PropKey {
+                names: Vec::new(),
+                attr: "name".into(),
+            },
+            Some(new),
+        );
+        if !old.is_empty() {
+            edit::rename_refs(&mut layout, &old, new);
+        }
+        let ch = self.layout_change(e.form, &layout)?;
+        let sel = Some((self.form_name(e.form), Some(path)));
+        self.push(
+            Step::new(trf("step.rename", &[("old", &old), ("new", new)]), vec![ch]),
+            sel,
+        );
+        Ok(())
+    }
+
+    /// Element der Klasse anlegen: in das gewählte Hintergrundobjekt/Formular, wenn es diese Art
+    /// aufnimmt; bei gewähltem Steuerelement dahinter (sonst beim nächsten passenden Vorfahren).
+    pub(super) fn new_element(&mut self, class: &str) {
+        let Some((fi, path, mut layout)) = self.selection() else {
+            return;
+        };
+        let item = edit::is_item_class(class);
+        let path = path.unwrap_or_default();
+        // Ziel: das gewählte Element bzw. sein nächster passender Vorfahre
+        let mut parent = path.clone();
+        let mut idx = usize::MAX;
+        let mut first = true;
+        loop {
+            let el = edit::get(&layout, &parent);
+            // ein gewähltes Steuerelement bekommt das neue Element dahinter, nicht hinein
+            let ok = el.is_some_and(|e| !(first && e.name == "control") && edit::holds(e, item));
+            first = false;
+            if ok {
+                break;
+            }
+            match parent.pop() {
+                Some(last) => {
+                    if last.item == item {
+                        idx = last.idx + 1;
+                    } else {
+                        idx = usize::MAX;
+                    }
+                }
+                None => break,
+            }
+        }
+        let name = edit::unique_name(class, &edit::names_in(&layout));
+        let Some(new_path) =
+            edit::insert(&mut layout, &parent, idx, edit::new_element(class, &name))
+        else {
+            self.info = Some(tr("info.not_possible").to_owned());
+            return;
+        };
+        if let Ok(ch) = self.layout_change(fi, &layout) {
+            let sel = Some((self.form_name(fi), Some(new_path)));
+            self.push(
+                Step::new(trf("step.new", &[("name", &name)]), vec![ch]),
+                sel,
+            );
+        }
+    }
+
+    fn duplicate(&mut self) {
+        let Some((fi, Some(path), mut layout)) = self.selection() else {
+            return;
+        };
+        let Some(mut el) = edit::get(&layout, &path).cloned() else {
+            return;
+        };
+        let old = el.get_attr("name").unwrap_or("").to_owned();
+        let mut taken = edit::names_in(&layout);
+        edit::rename_all_unique(&mut el, &mut taken);
+        let (last, parent) = path.split_last().expect("Element");
+        let Some(np) = edit::insert(&mut layout, parent, last.idx + 1, el) else {
+            return;
+        };
+        if let Ok(ch) = self.layout_change(fi, &layout) {
+            let sel = Some((self.form_name(fi), Some(np)));
+            self.push(
+                Step::new(trf("step.duplicate", &[("name", &old)]), vec![ch]),
+                sel,
+            );
+        }
+    }
+
+    fn delete(&mut self) {
+        let Some((fi, Some(path), mut layout)) = self.selection() else {
+            return;
+        };
+        let Some(el) = edit::remove(&mut layout, &path) else {
+            return;
+        };
+        let name = el.get_attr("name").unwrap_or("").to_owned();
+        if let Ok(ch) = self.layout_change(fi, &layout) {
+            let parent = path[..path.len() - 1].to_vec();
+            let sel = Some((self.form_name(fi), (!parent.is_empty()).then_some(parent)));
+            self.push(
+                Step::new(trf("step.delete", &[("name", &name)]), vec![ch]),
+                sel,
+            );
+        }
+    }
+
+    /// Verschieben mit einer Pfad-Funktion.
+    fn structure(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Element, &[edit::PathStep]) -> Option<ElPath>,
+    ) {
+        let label = label.to_owned();
+        let Some((fi, Some(path), mut layout)) = self.selection() else {
+            return;
+        };
+        let name = edit::get(&layout, &path)
+            .and_then(|e| e.get_attr("name"))
+            .unwrap_or("")
+            .to_owned();
+        let Some(np) = f(&mut layout, &path) else {
+            self.info = Some(tr("info.not_possible").to_owned());
+            return;
+        };
+        if let Ok(ch) = self.layout_change(fi, &layout) {
+            let sel = Some((self.form_name(fi), Some(np)));
+            self.push(Step::new(format!("{label}: {name}"), vec![ch]), sel);
+        }
+    }
+
+    /// Ziehen im Baum beendet.
+    pub(super) fn drop_move(&mut self, from: usize, target: usize, place: Place) {
+        let Some(m) = &self.model else { return };
+        let (Some(f), Some(t)) = (m.tree.get(from), m.tree.get(target)) else {
+            return;
+        };
+        let (Some(fp), tp) = (f.path.clone(), t.path.clone().unwrap_or_default()) else {
+            return;
+        };
+        let fi = f.form;
+        self.selected = Some(from);
+        let label = tr("step.move").to_owned();
+        self.structure(&label, move |l, _| edit::move_to(l, &fp, &tp, place));
+        let _ = fi;
+    }
+
+    /// Schema-Änderung: Formular `name` eintragen (`add`) bzw. austragen.
+    fn schema_change(&self, name: &str, add: bool) -> Option<Change> {
+        let m = self.model.as_ref()?;
+        let si = edit::schema_index(&m.skin)?;
+        let old = m.skin.resources[si].clone();
+        let (enc, mut root) = edit::read_doc(&old.data)?;
+        let fi = match root.children.iter().position(|c| c.name == "forms") {
+            Some(i) => i,
+            None if add => {
+                root.children.push(Element::new("forms"));
+                root.children.len() - 1
+            }
+            None => return None,
+        };
+        let forms = &mut root.children[fi];
+        if add {
+            forms.children.push(Element::new("form").attr("name", name));
+        } else {
+            forms.children.retain(|c| {
+                !(c.name == "form"
+                    && c.get_attr("name")
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            });
+        }
+        let data = edit::write_doc(enc, &root).ok()?;
+        Some(Change {
+            index: si,
+            before: Some(old.clone()),
+            after: Some(Resource { data, ..old }),
+        })
+    }
+
+    /// Formular anlegen.
+    pub(super) fn new_form(&mut self, name: &str) -> Result<(), String> {
+        edit::valid_name(name).map_err(|e| tr(e).to_owned())?;
+        let m = self.model.as_ref().ok_or("")?;
+        if m.skin
+            .resources
+            .iter()
+            .any(|r| r.name.eq_ignore_ascii_case(name))
+        {
+            return Err(trf("err.name_taken", &[("name", name)]));
+        }
+        let layout = edit::new_form_layout("Container1");
+        let data = edit::write_doc(XmlEncoding::Sxml, &layout)?;
+        let mut changes: Vec<Change> = self.schema_change(name, true).into_iter().collect();
+        changes.push(Change {
+            index: m.skin.resources.len(),
+            before: None,
+            after: Some(Resource {
+                kind: ResourceKind::Layout,
+                name: name.to_owned(),
+                data,
+            }),
+        });
+        self.expanded.insert((name.to_owned(), None));
+        self.push(
+            Step::new(trf("step.new_form", &[("name", name)]), changes),
+            Some((name.to_owned(), None)),
+        );
+        Ok(())
+    }
+
+    fn delete_form(&mut self, fi: usize) {
+        let Some(m) = &self.model else { return };
+        let f = &m.forms[fi];
+        let name = f.name.clone();
+        let mut changes: Vec<Change> = self.schema_change(&name, false).into_iter().collect();
+        changes.push(Change {
+            index: f.res,
+            before: Some(m.skin.resources[f.res].clone()),
+            after: None,
+        });
+        self.push(
+            Step::new(trf("step.delete_form", &[("name", &name)]), changes),
+            None,
+        );
+    }
+
+    // ---------- Menüs ----------
+
+    /// Rechteck des aufgeklappten Menüs und seiner Einträge.
+    pub(super) fn menu_rects(&self, m: Menu) -> (Rect, Vec<(Option<Cmd>, Rect)>) {
+        let a = super::Areas::of(self.size);
+        let b = match m {
+            Menu::File => a.menu_file,
+            Menu::Edit => a.menu_edit,
+        };
+        let mut y = b.bottom() + 1;
+        let mut out = Vec::new();
+        for it in menu_items(m) {
+            let h = if it.is_some() { MENU_ROW } else { SEP_H };
+            out.push((it, Rect::new(b.x + 1, y, MENU_W - 2, h)));
+            y += h;
+        }
+        (Rect::new(b.x, b.bottom(), MENU_W, y - b.bottom() + 1), out)
+    }
+
+    pub(super) fn menu_hit(&self, m: Menu, x: i32, y: i32) -> Option<Cmd> {
+        let (_, items) = self.menu_rects(m);
+        items
+            .into_iter()
+            .find(|(c, r)| c.is_some() && r.contains(x, y))
+            .and_then(|(c, _)| c)
+    }
+
+    pub(super) fn menu_key(&mut self, _m: Menu, k: Option<Key>) -> Reaction {
+        if k == Some(Key::Escape) {
+            self.menu = None;
+            return redraw();
+        }
+        Reaction::default()
+    }
+
+    // ---------- Dialoge ----------
+
+    /// Flächen des Dialogs: Rahmen, Eingabefeld, Listenzeilen, Knöpfe.
+    pub(super) fn modal_rects(&self) -> ModalRects {
+        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+        let Some(m) = &self.modal else {
+            return (Rect::new(0, 0, 0, 0), None, Vec::new(), Vec::new());
+        };
+        let (bw, bh) = match m {
+            Modal::NewElement { .. } => (340, 420),
+            _ => (420, 150),
+        };
+        let b = Rect::new((w - bw) / 2, (h - bh) / 2, bw, bh);
+        let buttons = |n: usize| -> Vec<Rect> {
+            (0..n)
+                .map(|i| {
+                    let bw = 110;
+                    let x = b.right() - 12 - (n - i) as i32 * (bw + 8) + 8;
+                    Rect::new(x, b.bottom() - 34, bw, 24)
+                })
+                .collect()
+        };
+        match m {
+            Modal::Prompt { .. } => (
+                b,
+                Some(Rect::new(b.x + 12, b.y + 50, b.w - 24, 24)),
+                Vec::new(),
+                buttons(2),
+            ),
+            Modal::Confirm { .. } => (b, None, Vec::new(), buttons(3)),
+            Modal::NewElement { scroll, .. } => {
+                let classes = element_classes();
+                let rows = ((b.h - 40 - 44) / super::ROW_H) as usize;
+                let list = classes
+                    .iter()
+                    .enumerate()
+                    .skip(*scroll)
+                    .take(rows)
+                    .enumerate()
+                    .map(|(i, (k, _))| {
+                        (
+                            k,
+                            Rect::new(
+                                b.x + 12,
+                                b.y + 40 + i as i32 * super::ROW_H,
+                                b.w - 24,
+                                super::ROW_H,
+                            ),
+                        )
+                    })
+                    .collect();
+                (b, None, list, buttons(2))
+            }
+        }
+    }
+
+    fn modal_submit(&mut self) -> Reaction {
+        let Some(m) = self.modal.take() else {
+            return redraw();
+        };
+        match m {
+            Modal::Prompt { purpose, text, .. } => {
+                let res = match purpose {
+                    PromptFor::Rename(k) => self.rename(k, text.trim()),
+                    PromptFor::NewForm => self.new_form(text.trim()),
+                };
+                if let Err(e) = res {
+                    self.modal = Some(Modal::Prompt {
+                        purpose,
+                        text,
+                        error: Some(e),
+                    });
+                }
+                redraw()
+            }
+            Modal::NewElement { sel, .. } => {
+                if let Some(c) = element_classes().get(sel) {
+                    let c = c.clone();
+                    self.new_element(&c);
+                }
+                redraw()
+            }
+            Modal::Confirm { then, sel } => match sel {
+                0 => self.save(Some(then)),
+                1 => {
+                    // Verwerfen
+                    self.history.mark_saved();
+                    self.proceed(then)
+                }
+                _ => redraw(),
+            },
+        }
+    }
+
+    pub(super) fn modal_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        if k == Some(Key::Escape) {
+            self.modal = None;
+            return redraw();
+        }
+        if k == Some(Key::Enter) {
+            return self.modal_submit();
+        }
+        let n_classes = element_classes().len();
+        let rows = {
+            let (_, _, list, _) = self.modal_rects();
+            list.len().max(1)
+        };
+        match &mut self.modal {
+            Some(Modal::Prompt { text: t, error, .. }) => match (k, text) {
+                (Some(Key::Backspace), _) => {
+                    t.pop();
+                    *error = None;
+                }
+                (_, Some(s)) => {
+                    t.push_str(s);
+                    *error = None;
+                }
+                _ => return Reaction::default(),
+            },
+            Some(Modal::NewElement { sel, scroll }) => {
+                let j = match k {
+                    Some(Key::Up) => sel.saturating_sub(1),
+                    Some(Key::Down) => (*sel + 1).min(n_classes - 1),
+                    Some(Key::PageUp) => sel.saturating_sub(rows),
+                    Some(Key::PageDown) => (*sel + rows).min(n_classes - 1),
+                    Some(Key::Home) => 0,
+                    Some(Key::End) => n_classes - 1,
+                    _ => return Reaction::default(),
+                };
+                *sel = j;
+                if j < *scroll {
+                    *scroll = j;
+                } else if j >= *scroll + rows {
+                    *scroll = j + 1 - rows;
+                }
+            }
+            Some(Modal::Confirm { sel, .. }) => match k {
+                Some(Key::Left) => *sel = sel.saturating_sub(1),
+                Some(Key::Right) | Some(Key::Tab) => *sel = (*sel + 1) % 3,
+                _ => return Reaction::default(),
+            },
+            None => return Reaction::default(),
+        }
+        redraw()
+    }
+
+    pub(super) fn modal_pointer(&mut self, ev: PointerEvent) -> Reaction {
+        let (b, _field, list, buttons) = self.modal_rects();
+        let (x, y, double) = match ev {
+            PointerEvent::Pressed(x, y, _) => (x, y, false),
+            PointerEvent::DoubleClicked(x, y) => (x, y, true),
+            _ => return Reaction::default(),
+        };
+        if !b.contains(x, y) {
+            return Reaction::default();
+        }
+        if let Some(i) = buttons.iter().position(|r| r.contains(x, y)) {
+            match &mut self.modal {
+                Some(Modal::Confirm { sel, .. }) => {
+                    *sel = i;
+                    return self.modal_submit();
+                }
+                _ if i == 0 => return self.modal_submit(),
+                _ => {
+                    self.modal = None;
+                    return redraw();
+                }
+            }
+        }
+        if let Some((k, _)) = list.iter().find(|(_, r)| r.contains(x, y)) {
+            if let Some(Modal::NewElement { sel, .. }) = &mut self.modal {
+                *sel = *k;
+            }
+            if double {
+                return self.modal_submit();
+            }
+            return redraw();
+        }
+        Reaction::default()
+    }
+}

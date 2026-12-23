@@ -1,0 +1,11 @@
+[package]
+name = "jam-ui"
+description = "Gemeinsame Zeichenhilfen der eigenen Fenster (Player-Dialoge, Skin-Editor)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+jam-render = { path = "../jam-render" }
+jam-skin-engine = { path = "../jam-skin-engine" }

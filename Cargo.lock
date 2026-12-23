@@ -1378,6 +1378,7 @@ dependencies = [
  "jam-render",
  "jam-skin-engine",
  "jam-skin-format",
+ "jam-ui",
  "miniz_oxide 0.8.9",
  "x11rb 0.13.2",
 ]
@@ -1416,6 +1417,14 @@ name = "jam-tools"
 version = "0.7.0"
 
 [[package]]
+name = "jam-ui"
+version = "0.7.0"
+dependencies = [
+ "jam-render",
+ "jam-skin-engine",
+]
+
+[[package]]
 name = "jamplayer"
 version = "0.7.0"
 dependencies = [
@@ -1435,6 +1444,7 @@ dependencies = [
  "jam-skin-engine",
  "jam-skin-format",
  "jam-tags",
+ "jam-ui",
  "jpeg-decoder",
  "miniz_oxide 0.8.9",
  "ratatui",

@@ -25,6 +25,10 @@ use jam_tags::fileinfo::{self, FileInfo, TagFields};
 use crate::i18n::{tr, trf};
 use crate::textedit::TextEdit;
 
+// Farben und Zeichenhilfen: gemeinsam mit dem Skin-Editor in jam-ui (Z2)
+pub(crate) use jam_ui::{blit_fit, button, field_box, outline};
+pub use jam_ui::{contrast, palette, Palette, MIN_CONTRAST};
+
 /// Schlüssel des Fensters (weitere Fenster).
 pub const INFO_KEY: u64 = 3;
 /// Größe des Fensters (Rückfrage 195: passt auf 640 × 480).
@@ -140,106 +144,6 @@ pub struct Ask {
     pub after: After,
     /// Knopf mit Fokus (0 = Ja)
     pub button: usize,
-}
-
-/// Farben des Fensters: alle aus dem Skin oder alle aus der Vorgabe (BUG-017).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Palette {
-    /// aus der Skin-Gruppe `menu`
-    pub from_skin: bool,
-    pub bg: u32,
-    pub fg: u32,
-    pub dim: u32,
-    pub border: u32,
-    pub field: u32,
-    pub head: u32,
-    pub select: u32,
-    /// Schrift auf `select`
-    pub select_fg: u32,
-    pub line: u32,
-    pub error: u32,
-}
-
-/// Kleinster Kontrast Schrift/Hintergrund (WCAG 2, Rückfrage 201).
-pub const MIN_CONTRAST: f64 = 4.5;
-
-/// Relative Leuchtdichte (WCAG 2) einer ARGB-Farbe.
-fn luminance(c: u32) -> f64 {
-    let lin = |v: u32| {
-        let s = f64::from(v & 255) / 255.0;
-        if s <= 0.039_28 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
-}
-
-/// Kontrastverhältnis zweier Farben (1 … 21).
-pub fn contrast(a: u32, b: u32) -> f64 {
-    let (x, y) = (luminance(a), luminance(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
-/// Farben der Vorgabe ([`MenuLook::fallback`]).
-fn default_palette(look: &MenuLook) -> Palette {
-    Palette {
-        from_skin: false,
-        bg: look.background,
-        fg: look.font.color,
-        dim: look.font_disabled.color,
-        border: look.border1,
-        field: 0xFFFF_FFFF,
-        head: mix(look.background, look.highlight, 0.25),
-        select: look.highlight,
-        select_fg: look.font_selected.color,
-        line: look.separator_color,
-        error: 0xFFC0_2020,
-    }
-}
-
-/// Farben und Schrift für das Fenster: aus der Skin-Gruppe `menu`, wenn sie `Texture` hat und
-/// die Schrift auf Hintergrund und Eingabefeldern mindestens [`MIN_CONTRAST`] erreicht; sonst
-/// insgesamt die Vorgabe (auch die Schrift).
-pub fn palette(look: &MenuLook) -> (Palette, MenuLook) {
-    let fallback = MenuLook::fallback(look.fonts.clone());
-    let Some(bg) = look.texture_color(0) else {
-        return (default_palette(&fallback), fallback);
-    };
-    let fg = look.font.color | 0xFF00_0000;
-    let light = luminance(bg) > 0.18;
-    // Eingabefelder etwas vom Hintergrund abgesetzt, weg von der Schriftfarbe
-    let away = if luminance(fg) < luminance(bg) {
-        0xFFFF_FFFF
-    } else {
-        0xFF00_0000
-    };
-    let field = mix(bg, away, 0.12);
-    let select = look.texture_color(1).unwrap_or_else(|| mix(bg, fg, 0.3));
-    let sel_font = look.font_selected.color | 0xFF00_0000;
-    let select_fg = if contrast(sel_font, select) >= contrast(fg, select) {
-        sel_font
-    } else {
-        fg
-    };
-    let p = Palette {
-        from_skin: true,
-        bg,
-        fg,
-        dim: look.font_disabled.color | 0xFF00_0000,
-        border: look.border1 | 0xFF00_0000,
-        field,
-        head: mix(bg, select, 0.35),
-        select,
-        select_fg,
-        line: mix(bg, fg, 0.3),
-        error: if light { 0xFFC0_2020 } else { 0xFFFF_7070 },
-    };
-    if contrast(p.fg, p.bg) < MIN_CONTRAST || contrast(p.fg, p.field) < MIN_CONTRAST {
-        return (default_palette(&fallback), fallback);
-    }
-    (p, look.clone())
 }
 
 /// Geöffnete Dateiinfo.
@@ -1356,24 +1260,6 @@ impl InfoPane {
     }
 }
 
-/// Mischung zweier ARGB-Farben (`t` = Anteil von `b`), deckend.
-pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
-    let ch = |s: u32| {
-        let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
-        ((x + (y - x) * t).round() as u32) << s
-    };
-    0xFF00_0000 | ch(16) | ch(8) | ch(0)
-}
-
-pub(crate) fn outline(s: &mut Surface, r: Rect, argb: u32) {
-    let c = Pargb::from_argb(argb);
-    let all = s.bounds();
-    s.fill_rect(Rect::new(r.x, r.y, r.w, 1), c, &all);
-    s.fill_rect(Rect::new(r.x, r.bottom() - 1, r.w, 1), c, &all);
-    s.fill_rect(Rect::new(r.x, r.y, 1, r.h), c, &all);
-    s.fill_rect(Rect::new(r.right() - 1, r.y, 1, r.h), c, &all);
-}
-
 fn dashed(s: &mut Surface, r: Rect, argb: u32) {
     let c = Pargb::from_argb(argb);
     let all = s.bounds();
@@ -1385,16 +1271,6 @@ fn dashed(s: &mut Surface, r: Rect, argb: u32) {
         s.fill_rect(Rect::new(r.x, y, 1, 2), c, &all);
         s.fill_rect(Rect::new(r.right() - 1, y, 1, 2), c, &all);
     }
-}
-
-pub(crate) fn field_box(s: &mut Surface, r: Rect, fill: u32, border: u32) {
-    let all = s.bounds();
-    s.fill_rect(r, Pargb::from_argb(fill), &all);
-    outline(s, r, border);
-}
-
-pub(crate) fn button(s: &mut Surface, r: Rect, fill: u32, border: u32) {
-    field_box(s, r, fill, border);
 }
 
 /// Symbole der Pfadzeile (eigene Zeichnung).
@@ -1425,27 +1301,10 @@ fn draw_icon(s: &mut Surface, t: Target, r: Rect, argb: u32) {
     }
 }
 
-/// Bild in `dst` einpassen (Seitenverhältnis bleibt, mittig; gefiltert, W3).
-pub(crate) fn blit_fit(s: &mut Surface, img: &Surface, dst: Rect) {
-    let r = jam_render::fit_rect(img.width(), img.height(), dst);
-    if r.w <= 0 || r.h <= 0 {
-        return;
-    }
-    let Some(scaled) = jam_render::resample(img, r.w as u32, r.h as u32) else {
-        return;
-    };
-    for y in 0..r.h {
-        for x in 0..r.w {
-            if let Some(p) = scaled.pixel(x, y) {
-                s.blend_pixel(r.x + x, r.y + y, p, &dst);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jam_ui::luminance;
     use std::sync::Arc;
 
     fn look() -> MenuLook {

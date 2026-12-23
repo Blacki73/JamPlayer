@@ -1,15 +1,18 @@
-//! Inspektor (Z1): Eigenschaften und Ereignisse eines Elements mit Typ, Wert und Vorgabe aus
-//! der Spec ([`crate::defaults`]), gruppiert nach Klasse und den gemeinsamen Gruppen.
+//! Inspektor: Eigenschaften und Ereignisse eines Elements mit Typ, Wert und Vorgabe aus der
+//! Spec ([`crate::defaults`]), gruppiert nach Klasse und den gemeinsamen Gruppen; seit Z2 je
+//! Zeile die Adresse des Werts ([`PropKey`]) und der passende Editor ([`EditKind`]).
 //!
 //! - Vorgabe: nur aus der Spec; sonst „unbekannt“ (nie geraten).
 //! - Abweichung: nur bei gesetzter Eigenschaft mit vergleichbarer Vorgabe; `Name` und
-//!   `ZOrder` vergibt der Original-Editor je Element, sie werden nicht hervorgehoben
-//!   (Rückfrage 333).
-//! - Typ: abgeleitet aus Vorgabe, Name und Wert (die Spec nennt keine Typen; Rückfrage 334).
+//!   `ZOrder` werden nicht hervorgehoben (Rückfrage 333).
+//! - Typ: aus dem Namen (Ereignis, Farbe, Schrift, Bild), sonst aus der Wertart des Katalogs
+//!   (Rückfrage 340), sonst aus Vorgabe und Wert (Rückfrage 334).
 
 use jam_skin_format::xml::Element;
 
+use crate::catalog;
 use crate::defaults::{class_for, group_of, Group, SpecClass, SpecProp};
+use crate::edit::PropKey;
 
 /// Vorgabe einer Zeile.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,36 @@ impl Kind {
     }
 }
 
+/// Welche Ressourcen ein Verweis-Editor anbietet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResKind {
+    /// Bilder und Bildsätze
+    Image,
+    /// Skripte (Ereignisse)
+    Script,
+}
+
+/// Editor einer Zeile (Z2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditKind {
+    /// Ganzzahl (Wertebereich aus E0 unbekannt → frei, Rückfrage 341)
+    Number,
+    Bool,
+    /// Aufzählung mit Werten aus Katalog/Spec
+    Enum(Vec<String>),
+    /// Farbe `AARRGGBB` mit Farbfeld
+    Color,
+    Text,
+    /// Zahlenliste (Rechteck, Abstände, Punkt) mit Beschriftungen (Schlüssel der Sprachdatei)
+    List(Vec<&'static str>),
+    /// Schrift (Name, Größe, Stil, Farbe)
+    Font,
+    /// Verweis auf eine Ressource
+    Resource(ResKind),
+    /// Elementname (Umbenennen)
+    Name,
+}
+
 /// Eine Zeile des Inspektors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -73,6 +106,12 @@ pub struct Row {
     pub default: Default,
     /// gesetzt und von der Vorgabe abweichend
     pub deviates: bool,
+    /// Adresse des Werts (bearbeitbar), `None` = nur Anzeige
+    pub key: Option<PropKey>,
+    /// Editor
+    pub edit: Option<EditKind>,
+    /// „Auf Vorgabe zurücksetzen“ möglich (gesetzt und Vorgabe bekannt)
+    pub resettable: bool,
 }
 
 /// Abschnitt des Inspektors.
@@ -108,25 +147,42 @@ pub fn color_hex(v: &str) -> Option<String> {
     Some(format!("{:08X}", n as u32))
 }
 
-/// Art aus Name, Vorgabe, Wert und Aufbau.
-pub fn kind_of(name: &str, default: Option<&str>, value: Option<&str>, nested: bool) -> Kind {
-    let lname = name.to_lowercase();
-    if lname.starts_with("on") && name.chars().nth(2).is_some_and(char::is_uppercase) {
-        return Kind::Event;
+fn last_part(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// Art allein aus dem Namen (Ereignis, Bindungen, Farbe, Schrift, Bild).
+fn kind_by_name(name: &str) -> Option<Kind> {
+    let last = last_part(name);
+    let l = last.to_lowercase();
+    if l.starts_with("on") && last.chars().nth(2).is_some_and(char::is_uppercase) {
+        return Some(Kind::Event);
     }
-    if lname == "bindings" {
-        return Kind::Bindings;
+    if l == "bindings" {
+        return Some(Kind::Bindings);
     }
-    if lname.contains("color") {
-        return Kind::Color;
+    if l.contains("color") && l != "colormode" && l != "allowcoloration" {
+        return Some(Kind::Color);
     }
-    if lname.contains("font") && !lname.contains("fonts") {
-        return Kind::Font;
+    if l.ends_with("font") {
+        return Some(Kind::Font);
     }
+    // Fonts.Normal, Fonts.Hot …: einzelne Schriften
+    let parent = name
+        .rsplit_once('.')
+        .map(|(p, _)| last_part(p).to_lowercase());
+    if parent.as_deref() == Some("fonts") {
+        return Some(Kind::Font);
+    }
+    if l == "skin" || (l.starts_with("skin") && !l.starts_with("skinmode")) || l.contains("texture")
+    {
+        return Some(Kind::Image);
+    }
+    None
+}
+
+fn kind_by_value(default: Option<&str>, value: Option<&str>, nested: bool) -> Kind {
     let probe = default.filter(|d| !d.is_empty()).or(value).unwrap_or("");
-    if lname == "skin" || lname.starts_with("skin") || lname.contains("texture") {
-        return Kind::Image;
-    }
     if probe.starts_with("(TASE") {
         return Kind::Composite;
     }
@@ -157,6 +213,104 @@ pub fn kind_of(name: &str, default: Option<&str>, value: Option<&str>, nested: b
         return Kind::Composite;
     }
     Kind::Text
+}
+
+/// Art mit Katalog: Name, dann Wertart des Katalogs, dann Vorgabe/Wert.
+fn classify(
+    class: &str,
+    path: &str,
+    default: Option<&str>,
+    value: Option<&str>,
+    nested: bool,
+) -> Kind {
+    if let Some(k) = kind_by_name(path) {
+        return k;
+    }
+    let by_value = kind_by_value(default, value, nested);
+    if by_value == Kind::Composite {
+        return by_value;
+    }
+    match catalog::prop(class, path).map(|p| p.kind) {
+        // „text“ im Katalog ist schwächer als eine erkannte Aufzählung/Zahl/Bool
+        Some("text") if by_value != Kind::Text => by_value,
+        Some("int") => Kind::Number,
+        Some("bool") => Kind::Bool,
+        Some("enum") => Kind::Enum,
+        Some("farbe?") => Kind::Color,
+        Some("ressource") => Kind::Image,
+        Some("text") => Kind::Text,
+        Some(k) if k == "float" || k.starts_with("liste") => Kind::List,
+        _ => by_value,
+    }
+}
+
+/// Zahl der Werte einer Liste (Katalog `listeN`, `float` = 2, sonst aus Wert/Vorgabe).
+fn list_len(class: &str, path: &str, default: Option<&str>, value: Option<&str>) -> usize {
+    if let Some(k) = catalog::prop(class, path).map(|p| p.kind) {
+        if let Some(n) = k.strip_prefix("liste").and_then(|n| n.parse().ok()) {
+            return n;
+        }
+    }
+    let probe = value.or(default).unwrap_or("");
+    let n = probe
+        .trim_matches(|c| c == '(' || c == ')')
+        .split(',')
+        .count();
+    n.max(2)
+}
+
+/// Beschriftungen einer Liste.
+pub fn list_labels(path: &str, n: usize) -> Vec<&'static str> {
+    let l = last_part(path).to_lowercase();
+    match n {
+        4 => vec!["lbl.left", "lbl.top", "lbl.right", "lbl.bottom"],
+        2 if l.contains("size") => vec!["lbl.width", "lbl.height"],
+        2 => vec!["lbl.x", "lbl.y"],
+        _ => (0..n).map(|_| "lbl.value").collect(),
+    }
+}
+
+/// Editor zur Art.
+fn editor(
+    class: &str,
+    path: &str,
+    kind: Kind,
+    default: Option<&str>,
+    value: Option<&str>,
+) -> Option<EditKind> {
+    Some(match kind {
+        Kind::Number => EditKind::Number,
+        Kind::Bool => EditKind::Bool,
+        Kind::Enum => {
+            let mut v: Vec<String> = catalog::enum_values(class, path)
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            // dazu Vorgaben derselben Eigenschaft in allen Klassen der Spec E0
+            let last = path.rsplit('.').next().unwrap_or(path);
+            let e0 = crate::defaults::CLASSES
+                .iter()
+                .flat_map(|c| c.props)
+                .filter(|p| !p.ocr && p.name.eq_ignore_ascii_case(last))
+                .map(|p| p.default);
+            for x in [default, value].into_iter().flatten().chain(e0) {
+                let x = x.trim();
+                if kind_by_value(Some(x), None, false) == Kind::Enum
+                    && !v.iter().any(|y| y.eq_ignore_ascii_case(x))
+                {
+                    v.push(x.to_owned());
+                }
+            }
+            EditKind::Enum(v)
+        }
+        Kind::Color => EditKind::Color,
+        Kind::Font => EditKind::Font,
+        Kind::Image => EditKind::Resource(ResKind::Image),
+        Kind::Event => EditKind::Resource(ResKind::Script),
+        Kind::List => EditKind::List(list_labels(path, list_len(class, path, default, value))),
+        Kind::Text => EditKind::Text,
+        Kind::Composite | Kind::Bindings => return None,
+    })
 }
 
 /// Vergleichbare Form eines Werts (ohne Klammern und Leerzeichen, klein; Farben hex).
@@ -201,6 +355,22 @@ fn value_text(e: &Element, kind: Kind) -> String {
         }
         return v;
     }
+    if kind == Kind::Font {
+        let sub = |n: &str| {
+            e.children
+                .iter()
+                .find(|c| c.name == "property" && c.get_attr("name") == Some(n))
+                .and_then(plain_value)
+        };
+        let parts: Vec<String> = ["Name", "Height", "Style"]
+            .iter()
+            .filter_map(|n| sub(n))
+            .chain(sub("Color").and_then(|c| color_hex(&c)))
+            .collect();
+        if !parts.is_empty() {
+            return parts.join(", ");
+        }
+    }
     let attrs: Vec<String> = e
         .attributes
         .iter()
@@ -216,25 +386,151 @@ fn value_text(e: &Element, kind: Kind) -> String {
     String::new()
 }
 
-/// Unterzeilen eines zusammengesetzten Werts.
-fn sub_rows(e: &Element, path: &str, level: u8, out: &mut Vec<Row>) {
-    for c in &e.children {
-        match c.name.as_str() {
-            "property" => {
-                let n = c.get_attr("name").unwrap_or("?");
-                let name = format!("{path}.{n}");
-                let kind = kind_of(n, None, c.get_attr("value"), !c.children.is_empty());
+fn prop_name(e: &Element) -> Option<&str> {
+    (e.name == "property").then(|| e.get_attr("name")).flatten()
+}
+
+fn child_prop<'a>(e: &'a Element, name: &str) -> Option<&'a Element> {
+    e.children
+        .iter()
+        .find(|c| prop_name(c).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+}
+
+fn is_event(name: &str) -> bool {
+    kind_by_name(name) == Some(Kind::Event)
+}
+
+/// Spec-Klasse des Elements (`Orientation` entscheidet bei doppelten Abschnitten).
+pub fn spec_class(class: &str, props: &[Element]) -> Option<&'static SpecClass> {
+    let orientation = props
+        .iter()
+        .find(|e| prop_name(e) == Some("Orientation"))
+        .and_then(|e| e.get_attr("value"));
+    class_for(class, orientation)
+}
+
+/// Attribute von `PlaceInfo` (`skin-object-model.md` §5).
+const PLACE_ATTRS: [&str; 3] = ["anchors", "margins", "Size"];
+
+/// Zeilenbauer für ein Element.
+struct Builder<'a> {
+    class: &'a str,
+}
+
+impl Builder<'_> {
+    /// Zeile für die Eigenschaft `path` (gesetzt: `e`) mit Spec-Eintrag `p`, dazu Unterzeilen.
+    fn rows(
+        &self,
+        path: &str,
+        level: u8,
+        e: Option<&Element>,
+        p: Option<&SpecProp>,
+        out: &mut Vec<Row>,
+    ) {
+        let raw = e.and_then(plain_value);
+        let nested = p.is_some_and(|p| p.nested) || e.is_some_and(|e| !e.children.is_empty());
+        let dflt = p.filter(|p| !p.ocr).map(|p| p.default);
+        let mut kind = classify(self.class, path, dflt, raw.as_deref(), nested);
+        // Liste aus PlaceInfo-Attributen bzw. „Fonts“ (Behälter der Schriften)
+        if last_part(path).eq_ignore_ascii_case("PlaceInfo")
+            || (kind == Kind::Font && last_part(path).eq_ignore_ascii_case("Fonts"))
+        {
+            kind = Kind::Composite;
+        }
+        let value = e.map(|e| value_text(e, kind));
+        let default = match p {
+            Some(p) => Default::Known {
+                text: p.default.to_owned(),
+                comparable: p.comparable(),
+                ocr: p.ocr,
+            },
+            None => Default::Unknown,
+        };
+        let dev = match (p, e) {
+            (Some(p), Some(e)) => {
+                let v = plain_value(e).unwrap_or_else(|| value_text(e, kind));
+                deviates(path, &v, p, kind)
+            }
+            _ => false,
+        };
+        // Adresse: Farbe mit `Value`-Unterwert, sonst `value`
+        let value_child = kind == Kind::Color
+            && (e.is_some_and(|e| child_prop(e, "Value").is_some())
+                || (e.is_none_or(|e| e.get_attr("value").is_none())
+                    && catalog::prop(self.class, &format!("{path}.Value")).is_some()));
+        let key = match kind {
+            Kind::Composite | Kind::Bindings => None,
+            _ if value_child => Some(PropKey::value(&format!("{path}.Value"))),
+            _ => Some(PropKey::value(path)),
+        };
+        let edit = key
+            .as_ref()
+            .and_then(|_| editor(self.class, path, kind, dflt, raw.as_deref()));
+        let resettable = e.is_some() && p.is_some_and(|p| !p.ocr) && key.is_some();
+        out.push(Row {
+            name: path.to_owned(),
+            level,
+            kind,
+            value,
+            default,
+            deviates: dev,
+            key,
+            edit,
+            resettable,
+        });
+        self.sub_rows(path, level + 1, e, kind, out);
+    }
+
+    /// Unterzeilen: `PlaceInfo`-Attribute, gesetzte Untereigenschaften, Katalog-Kinder (eine
+    /// Ebene), Bindungen.
+    fn sub_rows(&self, path: &str, level: u8, e: Option<&Element>, kind: Kind, out: &mut Vec<Row>) {
+        if last_part(path).eq_ignore_ascii_case("PlaceInfo") {
+            for a in PLACE_ATTRS {
+                let v = e.and_then(|e| e.get_attr(a)).map(str::to_owned);
+                let n = if a == "Size" { 2 } else { 4 };
                 out.push(Row {
-                    name: name.clone(),
+                    name: format!("{path}.{a}"),
                     level,
-                    kind,
-                    value: Some(value_text(c, kind)),
+                    kind: Kind::List,
+                    value: v.clone(),
                     default: Default::Unknown,
                     deviates: false,
+                    key: Some(PropKey::attr(path, a)),
+                    edit: Some(EditKind::List(list_labels(a, n))),
+                    resettable: false,
                 });
-                sub_rows(c, &name, level + 1, out);
             }
-            "link" => {
+            return;
+        }
+        if kind == Kind::Font {
+            // Schrift: als Ganzes bearbeitet; gesetzte Teile nur zur Anzeige
+            return;
+        }
+        let mut names: Vec<String> = Vec::new();
+        if let Some(e) = e {
+            for c in &e.children {
+                if let Some(n) = prop_name(c) {
+                    names.push(n.to_owned());
+                }
+            }
+        }
+        if kind == Kind::Composite {
+            for c in catalog::children(self.class, path) {
+                if !names.iter().any(|n| n.eq_ignore_ascii_case(c)) {
+                    names.push(c.to_owned());
+                }
+            }
+        }
+        if kind == Kind::Color {
+            // `Value` ist die Zeile selbst
+            names.retain(|n| !n.eq_ignore_ascii_case("Value"));
+        }
+        for n in names {
+            let c = e.and_then(|e| child_prop(e, &n));
+            self.rows(&format!("{path}.{n}"), level, c, None, out);
+        }
+        if let Some(e) = e {
+            for c in e.children.iter().filter(|c| c.name == "link") {
                 let a = |k: &str| c.get_attr(k).unwrap_or("");
                 let mut v = format!("{}.{}", a("Source"), a("SourcePin"));
                 for extra in ["Expression", "TextFormat"] {
@@ -249,75 +545,39 @@ fn sub_rows(e: &Element, path: &str, level: u8, out: &mut Vec<Row>) {
                     value: Some(v),
                     default: Default::Unknown,
                     deviates: false,
+                    key: None,
+                    edit: None,
+                    resettable: false,
                 });
             }
-            _ => {}
         }
     }
 }
 
-fn prop_name(e: &Element) -> Option<&str> {
-    (e.name == "property").then(|| e.get_attr("name")).flatten()
-}
-
-fn is_event(name: &str) -> bool {
-    kind_of(name, None, None, false) == Kind::Event
-}
-
-/// Spec-Klasse des Elements (`Orientation` entscheidet bei doppelten Abschnitten).
-pub fn spec_class(class: &str, props: &[Element]) -> Option<&'static SpecClass> {
-    let orientation = props
-        .iter()
-        .find(|e| prop_name(e) == Some("Orientation"))
-        .and_then(|e| e.get_attr("value"));
-    class_for(class, orientation)
-}
-
-/// Abschnitte für ein Element der Klasse `class` mit den Eigenschaften `props`.
-pub fn sections(class: &str, props: &[Element]) -> Vec<Section> {
+/// Abschnitte für ein Element der Klasse `class` mit Namen `name` und den Eigenschaften
+/// `props` (Kinder von `properties`).
+pub fn sections(class: &str, name: Option<&str>, props: &[Element]) -> Vec<Section> {
     let spec = spec_class(class, props);
+    let b = Builder { class };
     let find = |p: &SpecProp| {
         props
             .iter()
             .find(|e| prop_name(e).is_some_and(|n| p.matches(n)))
     };
     let mut out = Vec::new();
-    let row_for = |name: &str, e: Option<&Element>, p: Option<&SpecProp>, rows: &mut Vec<Row>| {
-        let raw = e.and_then(plain_value);
-        let nested = p.is_some_and(|p| p.nested) || e.is_some_and(|e| !e.children.is_empty());
-        let kind = kind_of(
-            name,
-            p.filter(|p| !p.ocr).map(|p| p.default),
-            raw.as_deref(),
-            nested,
-        );
-        let value = e.map(|e| value_text(e, kind));
-        let default = match p {
-            Some(p) => Default::Known {
-                text: p.default.to_owned(),
-                comparable: p.comparable(),
-                ocr: p.ocr,
-            },
-            None => Default::Unknown,
-        };
-        let dev = match (p, e) {
-            (Some(p), Some(e)) => {
-                let v = plain_value(e).unwrap_or_else(|| value_text(e, kind));
-                deviates(name, &v, p, kind)
-            }
-            _ => false,
-        };
-        rows.push(Row {
-            name: name.to_owned(),
-            level: 0,
-            kind,
-            value,
-            default,
-            deviates: dev,
-        });
-        if let Some(e) = e {
-            sub_rows(e, name, 1, rows);
-        }
+    let name_row = |default: Default| Row {
+        name: "Name".into(),
+        level: 0,
+        kind: Kind::Text,
+        value: name.map(str::to_owned),
+        default,
+        deviates: false,
+        key: Some(PropKey {
+            names: Vec::new(),
+            attr: "name".into(),
+        }),
+        edit: Some(EditKind::Name),
+        resettable: false,
     };
     if let Some(s) = spec {
         for (g, title) in [
@@ -327,9 +587,17 @@ pub fn sections(class: &str, props: &[Element]) -> Vec<Section> {
         ] {
             let mut rows = Vec::new();
             for p in s.props.iter().filter(|p| group_of(s, p.name) == g) {
+                if p.name.eq_ignore_ascii_case("Name") {
+                    rows.push(name_row(Default::Known {
+                        text: p.default.to_owned(),
+                        comparable: false,
+                        ocr: p.ocr,
+                    }));
+                    continue;
+                }
                 let e = find(p);
-                let name = e.and_then(prop_name).unwrap_or(p.name);
-                row_for(name, e, Some(p), &mut rows);
+                let n = e.and_then(prop_name).unwrap_or(p.name);
+                b.rows(n, 0, e, Some(p), &mut rows);
             }
             if !rows.is_empty() {
                 out.push(Section { title, rows });
@@ -338,12 +606,15 @@ pub fn sections(class: &str, props: &[Element]) -> Vec<Section> {
     }
     // im Skin gesetzt, aber nicht in der Spec der Klasse (ohne Ereignisse)
     let mut rows = Vec::new();
+    if spec.is_none() {
+        rows.push(name_row(Default::Unknown));
+    }
     for e in props {
         let Some(n) = prop_name(e) else { continue };
         if is_event(n) || spec.is_some_and(|s| s.prop(n).is_some()) {
             continue;
         }
-        row_for(n, Some(e), None, &mut rows);
+        b.rows(n, 0, Some(e), None, &mut rows);
     }
     if !rows.is_empty() {
         out.push(Section {
@@ -372,12 +643,15 @@ pub fn sections(class: &str, props: &[Element]) -> Vec<Section> {
             .iter()
             .find(|e| prop_name(e).is_some_and(|x| x.eq_ignore_ascii_case(&n)));
         rows.push(Row {
+            key: Some(PropKey::value(&n)),
             name: n,
             level: 0,
             kind: Kind::Event,
             value: e.map(|e| value_text(e, Kind::Event)),
             default: Default::Unknown,
             deviates: false,
+            edit: Some(EditKind::Resource(ResKind::Script)),
+            resettable: false,
         });
     }
     if !rows.is_empty() {
@@ -389,130 +663,14 @@ pub fn sections(class: &str, props: &[Element]) -> Vec<Section> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn prop(n: &str, v: &str) -> Element {
-        Element::new("property").attr("name", n).attr("value", v)
-    }
-
-    fn row<'a>(s: &'a [Section], name: &str) -> &'a Row {
-        s.iter()
-            .flat_map(|x| &x.rows)
-            .find(|r| r.name == name)
-            .unwrap_or_else(|| panic!("Zeile {name}"))
-    }
-
-    /// Werte, Vorgaben, Abweichungen und Gruppen eines Knopfs.
-    #[test]
-    fn button_values_and_defaults() {
-        let props = vec![
-            Element::new("property")
-                .attr("name", "PlaceInfo")
-                .attr("anchors", "1,1,0,0")
-                .attr("margins", "3,4,0,0")
-                .attr("Size", "20,20"),
-            prop("Skin", "Play"),
-            prop("FramesPerState", "3"),
-            prop("BlendingModeOpacity", "255"),
-            prop("Hint", "Spielen"),
-            prop("AllowFading", "true"),
-            prop("Erfunden", "1"),
-            prop("OnClick", "Klick"),
-            Element::new("property").attr("name", "Bindings").child(
-                Element::new("link")
-                    .attr("Source", "acPlayerPlayPause")
-                    .attr("SourcePin", "Action")
-                    .attr("TargetPin", "Action"),
-            ),
-        ];
-        let s = sections("Button", &props);
-        assert_eq!(s[0].title, "TASEButton");
-        let titles: Vec<&str> = s.iter().map(|x| x.title.as_str()).collect();
-        assert!(titles.contains(&"group.controls"), "{titles:?}");
-        assert!(titles.contains(&"group.other") && titles.contains(&"group.events"));
-        // abweichend: 3 statt 4
-        let f = row(&s, "FramesPerState");
-        assert_eq!(f.value.as_deref(), Some("3"));
-        assert!(f.deviates);
-        assert_eq!(f.kind, Kind::Number);
-        // gleich der Vorgabe (auch Groß-/Kleinschreibung bei Bool)
-        assert!(!row(&s, "BlendingModeOpacity").deviates);
-        assert!(!row(&s, "AllowFading").deviates);
-        assert_eq!(row(&s, "AllowFading").kind, Kind::Bool);
-        // Vorgabe „(leer)“
-        assert!(row(&s, "Hint").deviates);
-        // nicht gesetzt: Vorgabe gilt
-        let c = row(&s, "Caption");
-        assert_eq!(c.value, None);
-        assert!(!c.deviates);
-        // OCR-unsicher gekennzeichnet, nicht verglichen
-        let a = row(&s, "AutoSize");
-        assert!(matches!(a.default, Default::Known { ocr: true, .. }));
-        // Bildgröße der Vorlage: nicht vergleichbar
-        let sk = row(&s, "Skin");
-        assert!(!sk.deviates);
-        assert_eq!(sk.kind, Kind::Image);
-        assert!(matches!(
-            sk.default,
-            Default::Known {
-                comparable: false,
-                ..
-            }
-        ));
-        // PlaceInfo mit Attributen
-        assert_eq!(
-            row(&s, "PlaceInfo").value.as_deref(),
-            Some("anchors=1,1,0,0; margins=3,4,0,0; Size=20,20")
-        );
-        // nicht in der Spec: unbekannt
-        assert_eq!(row(&s, "Erfunden").default, Default::Unknown);
-        // Ereignis mit Wert, Bindung als Unterzeile
-        assert_eq!(row(&s, "OnClick").value.as_deref(), Some("Klick"));
-        assert_eq!(row(&s, "OnMouseUp").value, None);
-        assert_eq!(
-            row(&s, "-> Action").value.as_deref(),
-            Some("acPlayerPlayPause.Action")
-        );
-        // Name/ZOrder nie hervorgehoben
-        let s = sections("Button", &[prop("Name", "Play"), prop("ZOrder", "7")]);
-        assert!(!row(&s, "Name").deviates && !row(&s, "ZOrder").deviates);
-    }
-
-    /// Farben (Dezimalwert des Skins ↔ Hex der Spec), unbekannte Klassen, Varianten.
-    #[test]
-    fn colors_unknown_class_and_variants() {
-        assert_eq!(color_hex("-657931").as_deref(), Some("FFF5F5F5"));
-        assert_eq!(color_hex("4294967295").as_deref(), Some("FFFFFFFF"));
-        // SearchEdit: SelectionTextColor = FFFFFFFF
-        let s = sections("SearchEdit", &[prop("SelectionTextColor", "4294967295")]);
-        let r = row(&s, "SelectionTextColor");
-        assert_eq!(r.value.as_deref(), Some("FFFFFFFF"));
-        assert!(!r.deviates);
-        let s = sections("SearchEdit", &[prop("SelectionTextColor", "-16777216")]);
-        assert!(row(&s, "SelectionTextColor").deviates);
-        // Farbe mit Vorgabe „None“: gesetzt weicht ab
-        let s = sections("Panel", &[]);
-        assert!(s.iter().any(|x| x.title == "TASEPanel"));
-        let s = sections(
-            "Slider",
-            &[Element::new("property")
-                .attr("name", "Color")
-                .child(prop("Value", "-1"))],
-        );
-        let r = row(&s, "Color");
-        assert_eq!(r.value.as_deref(), Some("FFFFFFFF"));
-        assert!(r.deviates);
-        assert_eq!(row(&s, "Color.Value").level, 1);
-        // unbekannte Klasse: alles unbekannt
-        let s = sections("MLTable", &[prop("RowHeight", "20")]);
-        assert_eq!(s[0].title, "group.unknown_class");
-        assert_eq!(row(&s, "RowHeight").default, Default::Unknown);
-        // senkrechte Bildlaufleiste: eigener Abschnitt der Spec
-        let s = sections("ScrollBar", &[prop("Orientation", "oVertical")]);
-        let o = row(&s, "Orientation");
-        assert!(!o.deviates);
-        assert_eq!(o.kind, Kind::Enum);
-    }
+/// Eigenschaften eines Elements (Kinder von `properties`).
+pub fn props_of(el: &Element) -> Vec<Element> {
+    el.children
+        .iter()
+        .filter(|c| c.name == "properties")
+        .flat_map(|p| p.children.iter().cloned())
+        .collect()
 }
+
+#[cfg(test)]
+mod tests;

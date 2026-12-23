@@ -3,13 +3,16 @@
 //! per XTEST), Element wählen, Inspektor zeigt den Wert; Klick in die Vorschau wählt das
 //! Element. Zustand über den Testzugang `JAM_SKIN_EDITOR_STATE`. Nur der eigene Testskin.
 //!
+//! Z2: Wert im Editor ändern (Abstand von `Play`), Vorschau zeigt die Änderung, Strg+Z stellt
+//! wieder her, Strg+Y wiederholt, Strg+S speichert, Neustart auf der Datei zeigt die Änderung.
+//!
 //! Start: `make test-gui` (Xvfb 1280×1024).
 
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use jam_render::Surface;
+use jam_render::{Rect, Surface};
 use jam_skin_engine::Form;
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::read_skin;
@@ -21,7 +24,7 @@ use x11rb::rust_connection::RustConnection;
 
 #[path = "../src/testskin.rs"]
 mod testskin;
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 #[path = "../src/ui.rs"]
 mod ui;
 
@@ -277,5 +280,206 @@ fn open_filter_select_inspect() {
             .any(|l| l == "prop=Hint|Text|Spielen|(leer)|abweichend"),
         "{s}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Taste per Keysym, wahlweise mit Strg.
+fn press(conn: &RustConnection, root: Window, keysym: u32, ctrl: bool) {
+    let code = keycode(conn, keysym);
+    let ctl = keycode(conn, 0xFFE3);
+    let mut seq = Vec::new();
+    if ctrl {
+        seq.push((xproto::KEY_PRESS_EVENT, ctl));
+    }
+    seq.push((xproto::KEY_PRESS_EVENT, code));
+    seq.push((xproto::KEY_RELEASE_EVENT, code));
+    if ctrl {
+        seq.push((xproto::KEY_RELEASE_EVENT, ctl));
+    }
+    for (ty, c) in seq {
+        conn.xtest_fake_input(ty, c, 0, root, 0, 0, 0).unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+    }
+}
+
+const RETURN: u32 = 0xFF0D;
+const BACKSPACE: u32 = 0xFF08;
+
+/// Editor starten und Fenster suchen.
+fn launch(skin: &Path, state: &Path) -> (Kill, RustConnection, Window, Window) {
+    let _ = std::fs::remove_file(state);
+    let child = Command::new(env!("CARGO_BIN_EXE_jam-skin-editor"))
+        .arg(skin)
+        .env("JAM_SKIN_EDITOR_STATE", state)
+        .env("LANG", "C.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .spawn()
+        .unwrap();
+    let kill = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).expect("X-Server");
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(start.elapsed() < TIMEOUT, "kein Editorfenster");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    (kill, conn, root, win)
+}
+
+/// Wartet, bis die Vorschau im Fensterbild `want` zeigt (RGB).
+fn wait_preview(conn: &RustConnection, win: Window, want: &Surface, what: &str) {
+    let (w, h) = (want.width() as u16, want.height() as u16);
+    let want_px: Vec<u32> = want.to_frame().iter().map(|p| p & 0x00FF_FFFF).collect();
+    let start = Instant::now();
+    loop {
+        let img = conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                win,
+                PREVIEW.0 as i16,
+                PREVIEW.1 as i16,
+                w,
+                h,
+                !0,
+            )
+            .unwrap()
+            .reply()
+            .unwrap();
+        let shot: Vec<u32> = img
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c) & 0x00FF_FFFF)
+            .collect();
+        let diff = shot.iter().zip(&want_px).filter(|(a, b)| a != b).count();
+        if shot.len() == want_px.len() && diff == 0 {
+            return;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT,
+            "{what}: {diff} von {} Pixeln abweichend",
+            want_px.len()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Auswahlrahmen wie im Fenster (rot innen, weiß außen) um `r` zeichnen.
+fn with_frame(mut s: Surface, (x, y, w, h): (i32, i32, i32, i32)) -> Surface {
+    let (_, pal) = ui::look();
+    let clip = s.bounds();
+    for (k, col) in [(1, pal.frame), (2, 0xFFFF_FFFF)] {
+        ui::outline_clipped(
+            &mut s,
+            Rect::new(x - k, y - k, w + 2 * k, h + 2 * k),
+            col,
+            clip,
+        );
+    }
+    s
+}
+
+/// Wert aus dem Zustand (`key=` …).
+fn state_value(s: &str, prefix: &str) -> Option<String> {
+    s.lines()
+        .find_map(|l| l.strip_prefix(prefix).map(str::to_owned))
+}
+
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn edit_undo_save_reopen() {
+    let dir = std::env::temp_dir().join(format!("jam-skin-editor-gui2-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = testskin::acs5();
+    let skin_path = dir.join("edit.acs5");
+    std::fs::write(&skin_path, &file).unwrap();
+    let state = dir.join("state.txt");
+    let original = expected_preview(&file);
+    let (px, py, pw, ph) = testskin::PLAY;
+    let changed_file = testskin::acs5_with((40, py, pw, ph), testskin::BOX_COLOR);
+    let changed = expected_preview(&changed_file);
+    // mit gewähltem `Play`: Rahmen um den Knopf
+    let original_sel = with_frame(expected_preview(&file), (px, py, pw, ph));
+    let changed_sel = with_frame(expected_preview(&changed_file), (40, py, pw, ph));
+    {
+        let (_kill, conn, root, win) = launch(&skin_path, &state);
+        wait_state(
+            &state,
+            &["selected=AIMPMainForm/AIMPMainForm/Form", "dirty=false"],
+        );
+        wait_preview(&conn, win, &original, "Start");
+        let (ox, oy) = origin(&conn, win, root);
+        click(&conn, root, ox + LIST.0 as i16 + 40, oy + LIST.1 as i16 + 5);
+        conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        type_text(&conn, root, "play");
+        let s = wait_state(&state, &["selected=AIMPMainForm/Play/Button"]);
+        // Zeile „PlaceInfo.margins“ im Inspektor anklicken (Lage aus dem Zustand)
+        let y: i32 = state_value(&s, "rowy=PlaceInfo.margins|")
+            .expect("Zeile sichtbar")
+            .parse()
+            .unwrap();
+        // rechte Spalte (Fensterbreite 1100, Inspektor ab 1100 − 420)
+        let x = ox + 720;
+        click(&conn, root, x, oy + y as i16);
+        wait_state(&state, &["row=PlaceInfo.margins", "focus=Inspector"]);
+        press(&conn, root, RETURN, false);
+        wait_state(
+            &state,
+            &[
+                "focus=Edit",
+                &format!("editor=PlaceInfo.margins|{px},{py},0,0|"),
+            ],
+        );
+        for _ in 0..px.to_string().len() {
+            press(&conn, root, BACKSPACE, false);
+        }
+        type_text(&conn, root, "40");
+        wait_state(
+            &state,
+            &[
+                &format!("editor=PlaceInfo.margins|40,{py},0,0|"),
+                "dirty=true",
+            ],
+        );
+        wait_preview(&conn, win, &changed_sel, "nach Änderung");
+        press(&conn, root, RETURN, false);
+        let s = wait_state(
+            &state,
+            &["focus=Inspector", "undo=PlaceInfo.margins ändern"],
+        );
+        assert!(s.contains("title=") && s.contains("edit.acs5*"), "{s}");
+        // Strg+Z stellt wieder her, Strg+Y wiederholt
+        press(&conn, root, 'z' as u32, true);
+        wait_state(&state, &["dirty=false", "redo=PlaceInfo.margins ändern"]);
+        wait_preview(&conn, win, &original_sel, "nach Strg+Z");
+        press(&conn, root, 'y' as u32, true);
+        wait_state(&state, &["dirty=true"]);
+        wait_preview(&conn, win, &changed_sel, "nach Strg+Y");
+        // Strg+S speichert an Ort und Stelle
+        press(&conn, root, 's' as u32, true);
+        let s = wait_state(&state, &["dirty=false"]);
+        assert!(
+            state_value(&s, "info=").is_some_and(|i| i.contains("edit.acs5")),
+            "{s}"
+        );
+    }
+    // Neustart auf der gespeicherten Datei: Änderung sichtbar
+    let saved = std::fs::read(&skin_path).unwrap();
+    assert_ne!(saved, file);
+    let (_kill, conn, _root, win) = launch(&skin_path, &state);
+    wait_state(
+        &state,
+        &["selected=AIMPMainForm/AIMPMainForm/Form", "dirty=false"],
+    );
+    wait_preview(&conn, win, &changed, "nach Neustart");
     let _ = std::fs::remove_dir_all(&dir);
 }
