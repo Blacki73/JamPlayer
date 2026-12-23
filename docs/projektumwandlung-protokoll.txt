@@ -5189,3 +5189,6 @@ Angepasste Tests: keine. Rückfragen: keine.
   Release-Workflow lädt dist/* hoch (keine festen Dateinamen, unverändert). Hilfe des
   Players verweist auf Paket bzw. AppImage des Editors. Version bleibt 0.8.0.
 Angepasste Tests: keine. Rückfragen: 374–375.
+
+2026-12-23 Spec-Team: F1 zusammengeführt (5fd688e), Antworten 374–375; make ci grün (1068 Tests),
+  make dist grün (zwei AppImages, zwei .deb).
