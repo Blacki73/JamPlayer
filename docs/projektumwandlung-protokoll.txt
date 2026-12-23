@@ -4982,8 +4982,187 @@ Rückfragen: 321–330.
   podcast_subscribe_stream_resume und scrobble_listenbrainz_mock (alle nur gegen eigene
   Server auf 127.0.0.1); keine neuen Testfunktionen nötig.
 - Paket geprüft: Recommends enthält ca-certificates.
+- Geprüft: make smoke, make ci (1068 Tests), make dist grün; jamplayer_0.8.0-1_amd64.deb
+  (Version 0.8.0-1, enthält jam-skin-editor und beide Desktop-Dateien),
+  JamPlayer-0.8.0-x86_64.AppImage meldet „jamplayer 0.8.0“ bzw. mit --skin-editor --version
+  „jam-skin-editor 0.8.0“. Kein Tag, nicht nach main zusammengeführt.
 Angepasste Tests: keine. Rückfragen: keine.
 
 2026-12-23 Spec-Team: Y7 zusammengeführt (7a46b41); make ci grün (955 Tests), make dist grün.
   jamplayer_0.7.0-1_amd64.deb (Version 0.7.0-1, Recommends mit ca-certificates),
   JamPlayer-0.7.0-x86_64.AppImage meldet „jamplayer 0.7.0“. Wartet auf Freigabe durch den Projektinhaber.
+
+2026-12-23 Spec-Team: 0.7.0 vom Projektinhaber freigegeben; testversion-0.7 nach main zusammengeführt,
+  Tag v0.7.0 gesetzt (nicht gepusht).
+  Auf Wunsch des Projektinhabers die E-Mail-Adresse in allen Commits und Tags (auch alten) auf
+  Blacki73@users.noreply.github.com umgeschrieben (git filter-branch, Tags mit Original-Datum und
+  -Text neu angelegt); Sicherung vorher als Git-Bundle außerhalb des Repos. Lokale git-Identität
+  ebenfalls auf die noreply-Adresse gesetzt. Hinweis: Die Commit-IDs haben sich geändert; zum
+  Veröffentlichen ist ein Force-Push nötig (macht der Projektinhaber).
+  Meilenstein 0.8.0 „Editor“ (Z1–Z7) in PLAN festgelegt; Branch testversion-0.8.
+
+2026-12-23 Spec-Team: Auf Wunsch des Projektinhabers die Adresse in allen Commits und Tags nochmals
+  umgeschrieben, jetzt auf die ID-Form 144556210+Blacki73@users.noreply.github.com (damit GitHub die
+  Commits dem Profil zuordnet). Commit-IDs haben sich erneut geändert; Force-Push nötig.
+2026-12-23 Implementierungs-Team: Z1 (= E1) schreibgeschützter Inspektor in apps/jam-skin-editor
+  (Branch t08-z1, Basis 4937fa2).
+- Module: defaults (Vorgaben aus skin-editor-properties.md als Tabelle defaults_table.rs, Test
+  table_matches_spec gegen die Spec), model (Skin lesen + umwandeln, Formulare mit Ruhebild,
+  Baum, Ressourcen mit Rückverweisen), inspect (Abschnitte/Zeilen mit Typ, Wert, Vorgabe,
+  Abweichung), ui (Zeichenhilfen im Stil der Player-Dialoge), i18n mit lang/de.lang, en.lang,
+  app (Fenster: Baum/Ressourcen mit Filter, Vorschau mit Rahmen und Klick-Auswahl, Inspektor,
+  Dateiauswahl über jam-desktop::chooser im Hintergrund-Thread, Ablegen).
+- Testzugang JAM_SKIN_EDITOR_STATE=<Datei>: Zustand (Auswahl, Filter, Inspektorzeilen) nach
+  jedem Zeichnen.
+- Tests: 12 Unit-Tests (Spec-Tabelle, Gruppen, Inspektorwerte, Farben, Baum/Filter/Tasten,
+  Rückverweise, Vorschau pixelgleich mit dem Ruhebild + Fensterbild auf dem Schachbrett,
+  Klick-Auswahl, ACS4/ACS3 B, Fehler, Sprachdateien); Xvfb-Test tests/gui.rs
+  (open_filter_select_inspect) in make test-gui mit Bildschirm 1280×1024.
+- Testskin selbst erzeugt (src/testskin.rs, ACS5-Schreiber); testdata/thirdparty nicht gelesen.
+- Pakete: Editor war schon im .deb und AppImage (bins, Desktop-Datei SkinEditor.desktop,
+  AppRun --skin-editor); unverändert.
+- Neue Dev-Abhängigkeiten des Editors: x11rb 0.13 (xtest), miniz_oxide 0.8 (beide schon im
+  Workspace).
+Angepasste Tests: keine. Rückfragen: 331–339.
+
+2026-12-23 Spec-Team: Z1 zusammengeführt (c6d7848), Antworten 331–339; make ci grün (967 Tests);
+  Inspektor mit Fremdskin im Referenz-Xvfb geprüft.
+
+2026-12-23 Implementierungs-Team: Z2 Bearbeiten mit Undo/Redo und Speichern als ACS5 in
+  apps/jam-skin-editor (Branch t08-z2, Basis dea3bc5).
+- Neue Bibliothek crates/jam-ui (Zeichenhilfen aus jamplayer infowin/msgwin, wörtlich
+  verschoben; Player nutzt sie per Re-Export, Bildtests unverändert grün) – Antwort zu 339.
+- Editor-Module: catalog (Katalog aus skin-object-model-katalog.md als Tabelle, Test gegen die
+  Spec), edit (Elementpfade in Engine-Reihenfolge, Eigenschaften lesen/setzen, Namen,
+  Struktur-Operationen, Verlauf mit Zusammenfassen), editors (Feldeditoren je Typ mit
+  Prüfung), inspect (Zeilen mit Adresse und Editor-Art), model (Formulare aus dem XML,
+  gezielter Neuaufbau), app (Menüs, Dialoge, Editor-Bereich, Ziehen, Speichern).
+- Testzugang JAM_SKIN_EDITOR_STATE um dirty/undo/redo/editor/focus/rowy erweitert.
+- Tests: Unit-Tests je Editortyp, Verlauf, Struktur, Round-Trip, Änderung → Speichern →
+  Engine-Bild, ACS4 → neue .acs5, ungültige Eingaben, Rückfrage beim Schließen, Menüs;
+  Xvfb-Test edit_undo_save_reopen (Wert ändern, Vorschau, Strg+Z, Strg+Y, Strg+S, Neustart).
+- Testskin um Variante skin_with/acs5_with erweitert (erwartete Bilder); testdata/thirdparty
+  nicht gelesen.
+Angepasste Tests: app::tests::resources_and_back_references (F4 statt Tab für den Wechsel zu den
+  Ressourcen). Rückfragen: 340–347.
+
+2026-12-23 Spec-Team: Z2 zusammengeführt (e9309da), Antworten 340–347; make ci grün (993 Tests).
+
+2026-12-23 Implementierungs-Team: Z3 Ressourcen-Repository im Skin-Editor (Branch t08-z3,
+  Basis 802b2c7).
+- Neues Modul res (Import mit Erkennung am Inhalt: PNG/JPEG/BMP -> ACLIMG32, ACLIMG32
+  unverändert, TrueType, FSXMLBIN; eindeutige Namen je Namensgruppe; Export PNG/Original;
+  „möglicherweise genutzt“; Umbenennen mit Verweis-Korrektur in Formularen, Bildbeschreibungen
+  und Schema; Löschen als Änderungen des Verlaufs). Eigene Testdaten im Code (res/testdata.rs:
+  PNG, handgebautes 8×8-JPEG, BMP 24/32, minimale TrueType-Schrift, FSXMLBIN-Skript).
+- Fenster: Menü „Ressourcen“, Dialoge neu in app/modal.rs (Namenskonflikt, Liste der Stellen,
+  Löschen mit Warnung, Ungenutzte finden), Befehle in app/resops.rs; Filter „Ungenutzt“;
+  Rückverweise/verwendete Ressourcen als Sprünge; Ablegen importiert; Pos1/Ende im
+  Auswahl-Editor.
+- Modell: Neuaufbau der Vorschau auch bei geänderten Bildern/Schriften (Prüfsumme der übrigen
+  Ressourcen); Bildbeschreibungen werden nach Verweisen durchsucht.
+- Tests: res::tests (8), app::tests_res (9: Import je Art, Konflikt, Ersetzen mit Bildvergleich,
+  Umbenennen, Löschen, Ungenutzte/Filter, Sprünge, Export, Speichern+Wiederöffnen);
+  Xvfb-Test import_assign_save_reopen (Strg+I über JAMPLAYER_TEST_CHOOSE, Skin = neu,
+  Vorschau, Strg+S, Neustart).
+- Abhängigkeiten: jpeg-decoder 0.3 und ttf-parser 0.25 jetzt auch im Editor (schon im
+  Workspace). testdata/thirdparty nicht gelesen.
+Angepasste Tests: app::tests::resources_and_back_references (Rückverweise sind jetzt Sprünge:
+  `link=` statt `text=` im Zustand). Rückfragen: 348–355.
+
+2026-12-23 Spec-Team: Z3 zusammengeführt (9ab04a0), Antworten 348–355; make ci grün (1011 Tests).
+
+2026-12-23 Implementierungs-Team: Z4 Textur-Editor und BUG-024 (Branch t08-z4, Basis 16e2ad5).
+- BUG-024: Ursache ist das Textmaß M (skin-text §5.1), das `jam_ui::measure` lieferte; gezeichnet
+  wird mit Bitmap- bzw. gehinteten Vorschüben. Neu `jam_skin_engine::text::drawn_width`
+  (min(Vorschübe, M)), `jam_ui::measure` nutzt sie; M unverändert. Test
+  jam-ui tests::measure_equals_drawn_width (6 Größen, fett, 7 Zeichenketten); Verweise im
+  Inspektor wieder unterstrichen.
+- Neues Modul tex (Einstellungen lesen/schreiben: layt, draw, fram/ifam, XDPI; Grenzen;
+  Übertragen auf DPI-Varianten; Variante importieren mit imageSet; Vorschau über
+  draw_skin_image; Pipette; Animationstakt aus Animator-Elementen) mit tex::tests (6).
+- Fenster: app/texedit.rs (Zoom, Raster, Schachbrett, Einzelbilder, ziehbare Randlinien,
+  Kachelbereiche, Zielgrößen, DPI-Tasten, Abspielen, Pipette, Bereich); Inspektorzeilen
+  `@tex` mit den Z2-Editoren, Schritte je Feld zusammengefasst; Menü „Ressourcen › Textur
+  bearbeiten“ (Strg+T); Ressourcen-Inspektor zeigt die Textureinstellungen.
+- res::possibly_used: Ressourcen-IDs `Skin.Fonts.*` (Antwort zu 352), Test ergänzt.
+- Tests: app::tests_tex (4: Ränder per Editor mit Vorschau = Engine und Undo/Redo; Einzelbilder,
+  Zoom, Animation; Randlinie ziehen, Pipette, Bereich; DPI-Import/Umschalten/Undo);
+  Xvfb-Test texture_margin_preview_undo (Import, Strg+T, Rand im Inspektor, Vorschau
+  pixelgleich zur Engine aus der gespeicherten Datei, Strg+Z). Nur eigene Testdaten;
+  testdata/thirdparty nicht gelesen. Keine neuen Abhängigkeiten.
+Angepasste Tests: keine. Rückfragen: 356–361.
+
+2026-12-23 Spec-Team: Z4 zusammengeführt (8ea4541), Antworten 356–361; make ci grün (1023 Tests).
+
+2026-12-23 Implementierungs-Team: Z5 Skript-Editor und Bindungen (Branch t08-z5, Basis b1af027).
+- jam-skin-format: neues Modul script::source – Quelltext-Parser (Pascal-Teilmenge nach
+  skin-script §2/§3, Positionen `pos`/`pos1`), Rückwandlung Baum → Text, Hervorhebung
+  (Token-Arten), Fehler mit Zeile/Spalte; Tests script::source::tests (9: Testfälle aus
+  skin-script, Round-Trip aller Formen, Fehlerpositionen, Token-Arten). Engine-Tests
+  script_source (3: Testfälle 2, 3, 7 über Text → Baum → FSXMLBIN → Ausführung).
+- Skin-Editor: Modul script (Quelltext je Skript im Verlauf, Schritte mit Text und Baum,
+  Handler, Gerüste, Umbenennen in Skripten) mit Tests (3); app/script.rs (Editorfeld mit
+  Zeilennummern, Hervorhebung, Auswahl, Einrücken, Suchen, Fehlerstelle, Maus); Frage-Dialog
+  (Speichern mit Fehlern, Umbenennen in Skripten); Strg+H „Handler anlegen“; Bindungen als
+  bearbeitbare Inspektorzeilen (Ausdruck über jam_skin_engine::expr geprüft); Import von
+  Skript-Quelltext.
+- Tests: app::tests_script (8: Tippen/Fehler/Sprung/Undo, Einrücken/Suchen, Speichern mit
+  Fehler, Handler → Engine beim Klick, Formularskript beim Laden, Bindung → Sichtbarkeit in
+  der Engine-Vorschau, Umbenennen in Skripten, unlesbares Skript); Xvfb-Test
+  script_error_fix_save_engine. Nur eigene Testdaten; testdata/thirdparty nicht gelesen.
+  Keine neuen Abhängigkeiten.
+- BUG-025 (im make-ci-Lauf beobachtet): MPRIS-Schnappschuss las den Radio-Zustand zweimal;
+  Kennung und Titel jetzt aus derselben Ablesung (radio::title_id_with).
+Angepasste Tests: res::tests::import_fonts_scripts_and_rejects (Quelltext wird jetzt
+  übersetzt statt abgelehnt); Testhilfe crates/jam-skin-engine/tests/common/pascal.rs nutzt
+  jetzt den Parser aus jam-skin-format statt der eigenen Testkopie. Rückfragen: 362–368.
+
+2026-12-23 Spec-Team: Z5 zusammengeführt (5cb4c91), Antworten 362–368; make ci grün (1047 Tests).
+
+2026-12-23 Implementierungs-Team: Z6 Kopieren/Klonen, neuer Skin, Bearbeiten in der Vorschau
+(Branch t08-z6, Basis 5eaae47).
+- Skin-Editor: Modul clip (Ablage als Text-XML, benutzte Ressourcen sammeln, Einfügen
+  vorbereiten: eindeutige Namen, Bindungen und Skripte umgestellt, Ressourcen übernehmen bzw.
+  bei Konflikt umbenennen; script::rename_names_in_data); app/clipops.rs (Strg+C/X/V,
+  „Formular klonen“, „Neuer Skin“ Strg+N mit Modell ohne Datei); Modul template (eigene
+  Vorlage, Bilder im Code erzeugt); Modul arrange (Rückrechnung nach skin-layout §2/§3,
+  Ausrichtungshilfen, Raster, Griffe, Ausrichten/Verteilen); app/preview.rs (Ziehen, Größe,
+  Rahmen, Strg+Klick, Pfeiltasten, Hilfslinien, Fokus „Preview“); Menü „Anordnen“.
+- Tests: clip::tests (5), template::tests (2: Engine lädt und zeichnet, Knöpfe lösen Aktionen
+  aus), arrange::tests (4), app::tests_z6 (9: Kopieren/Ausschneiden/Einfügen mit Undo,
+  Mehrfachauswahl zwischen zwei Editoren/Skins mit Ressourcen, Formular klonen, neuer Skin →
+  Speichern → Engine, Ziehen mit Hilfslinien/Raster, Größe am Griff, Ablehnungen,
+  Pfeiltasten, Ausrichten/Verteilen, Rahmen); Xvfb-Test new_skin_drag_undo_paste_save_player
+  (Strg+C, Strg+N, Ziehen, Strg+Z, Strg+V, Speichern, Player öffnet den Skin, „Schließen“
+  beendet ihn). Nur eigene Testdaten; testdata/thirdparty nicht gelesen. Keine neuen
+  Abhängigkeiten. CHANGELOG: „Bekannte Grenzen“ (Antwort zu 366) ergänzt.
+Angepasste Tests: app::tests::preview_matches_rest_image_and_click_selects (nach Klick in die
+  Vorschau erscheinen Griffe; geprüft werden jetzt Griff und Elementmitte statt Rahmenkante).
+  Rückfragen: 369–373.
+
+2026-12-23 Spec-Team: Z6 zusammengeführt (f56c831), Antworten 369–373; make ci grün (1068 Tests).
+
+2026-12-23 Implementierungs-Team: Z7 „Freigabe 0.8.0 vorbereiten“ auf t08-z7 (ab 692d647).
+- Version 0.8.0: Cargo.toml (Workspace, Cargo.lock), Hilfe de/en („Testversion 0.8“, Hinweis
+  auf jam-skin-editor), AppStream-Release 0.8.0 vom 2026-12-23 in der Metainfo. Die
+  Desktop-Datei des Editors ist nicht versioniert; `jam-skin-editor --version` meldet die
+  Workspace-Version. Editor-Hilfe (`--help`) um die Kürzel aus Z3–Z6 ergänzt.
+- CHANGELOG 0.8.0 als Testversion „Editor“: Neu Z1–Z6 und jam-ui, Behoben BUG-024/BUG-025,
+  bekannte Grenzen nach Auftrag (ACS2/ACS3 A, Speichern als .acs5, Skript-Kommentare und nicht
+  darstellbare Konstrukte, nur TrueType, Wertebereiche, Vorgaben unbekannt/OCR,
+  Layout-Rückrechnung als Vorschlag) plus die weiter gültigen Grenzen aus 0.7.0.
+- README: Status 0.8.0, „Checkliste 0.8.0“ (Skin-Editor), Checkliste 0.7.0 unter
+  „Bisheriges“, Abschnitt „Skin-Editor“ (Start, Tastenkürzel), Installation 0.8.0.
+- Smoke-Test (tools/smoke-test.sh): dazu die vorhandenen Editor-Xvfb-Tests
+  edit_undo_save_reopen, script_error_fix_save_engine und
+  new_skin_drag_undo_paste_save_player; keine neuen Testfunktionen.
+- Geprüft: make smoke, make ci (1068 Tests), make dist grün; jamplayer_0.8.0-1_amd64.deb
+  (Version 0.8.0-1, enthält jam-skin-editor und beide Desktop-Dateien),
+  JamPlayer-0.8.0-x86_64.AppImage meldet „jamplayer 0.8.0“ bzw. mit --skin-editor --version
+  „jam-skin-editor 0.8.0“. Kein Tag, nicht nach main zusammengeführt.
+Angepasste Tests: keine. Rückfragen: keine.
+
+2026-12-23 Spec-Team: Z7 zusammengeführt (dfeebd6); make ci grün (1068 Tests), make dist grün.
+  jamplayer_0.8.0-1_amd64.deb mit /usr/bin/jam-skin-editor und Desktop-Datei; AppImage meldet
+  „jamplayer 0.8.0“ bzw. mit --skin-editor „jam-skin-editor 0.8.0“. Wartet auf Freigabe.

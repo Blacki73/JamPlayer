@@ -24,6 +24,11 @@
 # (Radio-Browser-Attrappe durchsuchen und spielen), `podcast_subscribe_stream_resume`
 # (Podcast-Feed abonnieren, streamen, fortsetzen) und `scrobble_listenbrainz_mock`
 # (ListenBrainz-Attrappe erhält `playing_now`).
+# Z7 (0.8.0), Skin-Editor (apps/jam-skin-editor/tests/gui.rs, nur eigener Testskin):
+# `edit_undo_save_reopen` (Wert ändern, Strg+Z/Strg+Y, Strg+S, Neustart zeigt die Änderung),
+# `script_error_fix_save_engine` (Skriptfehler eintippen und korrigieren, die Engine führt das
+# gespeicherte Skript aus) und `new_skin_drag_undo_paste_save_player` (kopieren, Strg+N, ziehen,
+# Strg+Z, einfügen, speichern; der eben gebaute jamplayer öffnet den neuen Skin).
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -46,6 +51,11 @@ fi
 # shellcheck disable=SC2086 # Testnamen bewusst getrennt
 JAM_SMOKE_SKINS="${SMOKE_SKINS:-}" xvfb-run -a -s "-screen 0 1280x1024x24" \
     "$CARGO" test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 $tests
+
+# Skin-Editor (braucht den oben gebauten jamplayer für den Z6-Test)
+xvfb-run -a -s "-screen 0 1280x1024x24" \
+    "$CARGO" test -p jam-skin-editor --test gui -- --ignored --nocapture --test-threads=1 \
+    edit_undo_save_reopen script_error_fix_save_engine new_skin_drag_undo_paste_save_player
 
 # Wayland (weston headless), soweit vorhanden
 if command -v weston > /dev/null 2>&1; then

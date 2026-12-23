@@ -46,7 +46,13 @@ pub fn status_of(info: &TrackInfo) -> Option<StreamStatus> {
 /// 278/311): bei Dateien die Kennung der Quelle, bei Radio (ICY und HLS) je Titel im Strom
 /// eine neue – aus der Quelle und der Zahl der Titelwechsel.
 pub fn title_id(info: &TrackInfo) -> u64 {
-    match status_of(info) {
+    title_id_with(info, status_of(info).as_ref())
+}
+
+/// Wie [`title_id`] mit bereits gelesenem Stromzustand: Kennung und Titel aus derselben
+/// Ablesung (BUG-025).
+pub fn title_id_with(info: &TrackInfo, status: Option<&StreamStatus>) -> u64 {
+    match status {
         Some(st) if st.stream_title.is_some() => stream_title_id(info.tag, st.title_changes),
         _ => info.tag,
     }

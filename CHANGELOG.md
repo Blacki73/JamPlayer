@@ -1,5 +1,112 @@
 # Änderungen
 
+## 0.8.0 – Testversion (2026-12-23)
+
+Schwerpunkt: Editor – der Skin-Editor `jam-skin-editor` (Z1–Z6) als eigenes Programm im .deb
+und im AppImage (`--skin-editor`). Der Player selbst ist gegenüber 0.7.0 bis auf die
+Fehlerbehebungen unverändert.
+
+### Neu
+
+- **Skin-Editor: schreibgeschützter Inspektor (Z1):** `jam-skin-editor [DATEI]` (im AppImage
+  `--skin-editor`) öffnet Skins (ACS5, ACS4, ACS3 B) per Befehlszeile, „Öffnen …“ (Strg+O,
+  Dateiauswahl über das Portal) oder Ablegen. Strukturbaum aller Formulare und Elemente mit
+  Filter nach Name oder Klasse, Auf-/Zuklappen und Tastaturbedienung; Inspektor mit
+  Eigenschaften und Ereignissen (Typ, Wert, Vorgabe aus der Spec, abweichende Werte
+  hervorgehoben, unbekannte Vorgaben als „unbekannt“, `[OCR?]` gekennzeichnet);
+  Ressourcen-Liste (Bilder, Schriften, Skripte) mit Vorschau und „wird verwendet von“;
+  Vorschau des gewählten Formulars mit der Engine im Ruhezustand, Klick wählt das Element im
+  Baum und umgekehrt. Deutsch/Englisch. Es wird nichts verändert oder gespeichert.
+
+- **Skin-Editor: Bearbeiten (Z2):** Eigenschaften im Inspektor ändern mit Editor je Typ
+  (Zahl, Bool, Aufzählung, Farbe mit Hex und Palette, Text, Rechteck/Abstände/Punkt, Schrift,
+  Ressourcen-Verweis mit Vorschau, „Auf Vorgabe zurücksetzen“); ungültige Eingaben werden
+  abgelehnt und begründet. Elemente anlegen (Klasse aus der Spec), löschen, duplizieren,
+  umbenennen (eindeutig, Bindungen nachgezogen), verschieben per Tastatur und Ziehen;
+  Formulare anlegen und löschen. Unbegrenztes Rückgängig/Wiederholen (Strg+Z, Strg+Y,
+  Strg+Umschalt+Z), Menü „Bearbeiten“ mit Schrittname, Eingaben in ein Feld als ein Schritt,
+  „*“ im Titel und Rückfrage vor Schließen/Öffnen. Vorschau aktualisiert sofort. Speichern
+  (Strg+S) und „Speichern unter …“ als ACS5 über Temp-Datei; ACS4/ACS3 werden als neue
+  `.acs5` gespeichert.
+- **Skin-Editor: Ressourcen (Z3):** Menü „Ressourcen“: Bilder (PNG, JPEG, BMP, auch mit
+  Alpha), TrueType-Schriften und Skripte importieren (Strg+I, Ablegen, mehrere Dateien; bei
+  vergebenem Namen Ersetzen/Umbenennen/Überspringen), Inhalt ersetzen (Vorschau aktualisiert),
+  exportieren als PNG oder im Originalformat, alle in einen Ordner; umbenennen mit
+  Nachziehen aller Verweise und Liste der geänderten Stellen; löschen mit Warnung
+  („wird verwendet von“); „Ungenutzte finden“ (möglicherweise von der Engine geladene
+  Ressourcen werden nicht angeboten); Filter „Ungenutzt“; Sprünge zwischen Ressourcen und
+  Elementen. Alles mit Rückgängig/Wiederholen.
+- **Gemeinsame Zeichenhilfen `jam-ui`:** Player-Dialoge und Skin-Editor zeichnen mit
+  derselben Bibliothek (Player sichtbar unverändert).
+- **Skin-Editor: Textur-Editor (Z4):** Enter bzw. Strg+T auf einem Bild öffnet es in der
+  Vorschau: Zoom 1–16× mit Pixelraster ab 4×, Schachbrett unter Transparenz, Einzelbilder
+  (Anzahl, Anordnung, Vorschau je Einzelbild, Abspielen mit dem Takt eines Animators),
+  9-Slice-Ränder als ziehbare Linien oder Zahlen, Kachelbereiche, Inhaltsversatz,
+  Stretch-Modus; Vorschau in mehreren Zielgrößen mit der Zeichenroutine der Engine.
+  DPI-Varianten 96/120/144/192: vorhandene zeigen und umschalten, fehlende melden und
+  importieren (Bildbeschreibung wird gepflegt), Export über das Ressourcen-Menü. Pipette
+  (Farbe und Lage) und Maße eines aufgezogenen Bereichs. Alles mit Rückgängig/Wiederholen,
+  sichtbar im Inspektor, gespeichert wie in Z2.
+- **Skin-Editor: Skript-Editor und Bindungen (Z5):** Enter bzw. Strg+T auf einem Skript
+  öffnet es als lesbaren Pascal-Quelltext (Rückwandlung des Syntaxbaums) mit
+  Zeilennummern, Syntaxhervorhebung (Schlüsselwörter, Zeichenketten, Zahlen, Kommentare),
+  Einrücken mit Tab/Umschalt+Tab, Suchen (Strg+F) und laufender Prüfung: Fehler mit Zeile,
+  Spalte und Meldung, Strg+G springt hin. Übersetzbarer Text ändert sofort den Syntaxbaum
+  (FSXMLBIN), Eingaben sind Schritte im Verlauf; Speichern mit Fehlern nur nach Rückfrage
+  (dann der zuletzt gültige Baum). Kommentare gehen beim Speichern verloren (Hinweis).
+  Skript-Quelltext (`.pas`, `.script`) lässt sich importieren. Ereignisse wählen Handler aus
+  den Skripten; „Handler anlegen“ (Strg+H) erzeugt ein Gerüst bzw. das Formularskript.
+  Bindungen sind im Inspektor bearbeitbar (Ziel-Pin, Quelle, Quell-Pin, Ausdruck mit
+  Prüfung, Textformat; anlegen, ändern, löschen), die Vorschau folgt. Beim Umbenennen eines
+  Elements werden Fundstellen in Skripten zur Änderung angeboten.
+- **Skin-Editor: Kopieren/Klonen, neuer Skin, Bearbeiten in der Vorschau (Z6):**
+  Ausschneiden, Kopieren, Einfügen (Strg+X/C/V) von Elementen samt Teilbaum, Bindungen,
+  Skripten und Ressourcen – auch zwischen Formularen, Fenstern und Skins (Zwischenablage als
+  Text-XML mit eigenem Typ). Namen werden eindeutig gemacht, Bindungen und `FindObject` in
+  mitkopierten Skripten auf die neuen Namen umgestellt, Verweise nach außen bleiben; fehlende
+  Ressourcen werden mitkopiert, bei Namenskonflikt umbenannt. „Formular klonen“ mit allen
+  Elementen und Skripten. „Neuer Skin“ (Strg+N) aus eigener Vorlage: Hauptfenster mit
+  Titelleiste, Wiedergabeknöpfen, Zeit, Titel, Lautstärke und Playlist; der Player lädt und
+  bedient ihn. In der Vorschau: Elemente mit der Maus verschieben und an Griffen in der Größe
+  ändern, Pfeiltasten (1 px, Umschalt 10 px), Ausrichtungshilfen an Kanten und Mitten,
+  abschaltbares Raster (Strg+G), Mehrfachauswahl (Strg+Klick, Rahmen), Menü „Anordnen“
+  (ausrichten, gleichmäßig verteilen). Lage wird in `PlaceInfo` bzw. `AlignmentMargins`
+  zurückgerechnet; alles mit Rückgängig, ein Ziehen ist ein Schritt.
+
+### Behoben
+
+- **BUG-024:** Textbreiten in Editor und Player-Dialogen waren etwas größer als der
+  gezeichnete Text (Schreibmarke stand rechts daneben); Verweise im Inspektor des Skin-Editors
+  sind wieder unterstrichen.
+- **BUG-025:** Die MPRIS-Kennung eines Radiotitels konnte unter Last zum vorigen Titel
+  gehören (Zustand wurde zweimal gelesen).
+
+### Bekannte Grenzen
+
+- **Formate:** ACS2 und ACS3 Variante A lassen sich im Editor nicht öffnen (nur teilweise
+  umwandelbar, Rückfrage 336). ACS4 und ACS3 B werden umgewandelt und als neue
+  `.acs5` gespeichert, nie im alten Format.
+- **Skripte:** Kommentare und eigene Formatierung gehen beim Speichern verloren (gespeichert
+  wird der Syntaxbaum). Was der Baum nicht abbildet, lehnt der Parser mit Meldung ab: globale
+  `var`, lokale `const`, `try … except`, Feld-Literale `[a, b]`; Indizes `a[i]` werden wie
+  Aufrufe gelesen und als `a(i)` ausgegeben, Parametermodifikatoren `const`/`out` entfallen.
+- **Schriften:** Import nur von TrueType-Schriften (`.ttf`).
+- **Wertebereiche** sind nur teilweise bekannt: Viele Zahlen werden nur auf ihren Typ, nicht
+  auf einen gültigen Bereich geprüft.
+- **Vorgaben** sind teils „unbekannt“ oder als `[OCR?]` (aus gescannter Dokumentation, nicht
+  gesichert) gekennzeichnet.
+- **Vorschau-Bearbeitung:** Lage und Größe nach Ziehen werden als Vorschlag in `PlaceInfo`
+  (Ränder für die aktuelle Größe des Elternobjekts, Verankerung bleibt) bzw.
+  `AlignmentMargins` zurückgerechnet – bei anderer Fenstergröße im Inspektor prüfen. Die Größe
+  von Hintergrundobjekten (`Alignment`) lässt sich nicht mit der Maus ändern, das Formular
+  selbst wird nicht verschoben.
+- **Weiter gültig aus 0.7.0:** HE-AAC/AAC+ und Opus nicht abspielbar, AAC in Strömen und
+  Last.fm/Libre.fm ungetestet gegen echte Dienste, HLS ohne LATM-AAC/`SAMPLE-AES`,
+  Scrobbling-Zugangsdaten in einer 0600-Datei, keine Aufnahme von WAV/FLAC-Sendern, Ziehen aus
+  der Musikbibliothek nur unter X11, angedockte Musikbibliothek nicht bedienbar, winit
+  0.31.0-beta.5, Wecker nur bei laufendem JamPlayer, Podcast-Spulen ohne `Range` (Details im
+  Abschnitt 0.7.0).
+
 ## 0.7.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Netz – Internetradio (Y1), HLS (Y2), Aufnahme (Y3), Radio-Browser (Y3b),

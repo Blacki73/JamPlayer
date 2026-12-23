@@ -400,3 +400,35 @@ Vorlage:
   `plmanage` ruft beim Löschen diese Methode. Regressionstest
   `stale_events_after_forgetting_playlist_are_ignored` (jam-session); `rename_and_delete`
   20 von 20 Mal grün, der neue Test ebenso.
+
+## BUG-024: Textbreite (`jam_ui::measure`) etwas größer als der gezeichnete Text
+- Status: behoben (Z4, 2026-12-23)
+- Komponente(n): crates/jam-ui (`measure`), crates/jam-skin-engine (`text::drawn_width`),
+  Nutzer: Skin-Editor (Schreibmarke im Filter- und Eingabefeld, Spaltenbreiten, Verweise),
+  Player-Dialoge
+- Symptom: Eine Unterstreichung mit der Breite aus `measure` ragte bei allen Zeilen etwa
+  10–12 px über den mit demselben Stil gezeichneten Text hinaus; die Schreibmarke im Filterfeld
+  steht entsprechend etwas rechts vom Text.
+- Ursache: `measure` lieferte das Textmaß M aus skin-text §5.1 (Summe der gehinteten
+  Kontur-Vorschübe + k = (ppem±1)/3). Gezeichnet wird aber mit den Vorschüben der eingebetteten
+  Bitmaps (Tahoma 9–16 ppem) bzw. den gehinteten Vorschüben ohne k; zudem wird die Zeichnung
+  bei [Stift, Stift + M) beschnitten. Beispiel 13 px: M = 143, gezeichnet 130.
+- Lösung: neue Engine-Funktion `text::drawn_width` = min(Summe der Zeichen-Vorschübe, M);
+  `jam_ui::measure` nutzt sie. M selbst (Ausrichtung im Skin, Player) bleibt unverändert.
+  Der Skin-Editor unterstreicht Verweise im Inspektor wieder.
+- Tests: `jam-ui` `tests::measure_equals_drawn_width` (Größen 9, 11, 13, 16, 20, 28, normal und
+  fett, sieben Zeichenketten: keine Pixel rechts vom Maß, Abstand höchstens der Seitenabstand
+  der letzten Glyphe; `a` und `b` bei `measure(a)` decken dieselben Pixel wie `a+b`). Der Test
+  schlägt mit dem alten `measure` fehl.
+
+## BUG-025: `desktop::tests::radio_track_id_per_icy_title` schlägt unter Last sporadisch fehl
+- Status: behoben (Z5, t08-z5; beobachtet am 2026-12-23 in einem `make ci`-Lauf)
+- Komponente(n): apps/jamplayer/src/desktop.rs (`snapshot`), apps/jamplayer/src/radio.rs
+- Symptom: „Eins“ und „Zwei“ bekamen dieselbe `mpris:trackid`
+  (`assert_ne!(seen[0].1, seen[1].1)` schlug fehl); einzeln laufend grün.
+- Ursache: `snapshot` las den Stromzustand zweimal – einmal für die Kennung (`title_id`, Zahl
+  der Titelwechsel), einmal für Titel/Interpret. Wechselte der ICY-Titel dazwischen, paarte
+  der Schnappschuss den neuen Titel mit der alten Kennung. Unter Last häufiger.
+- Lösung: Kennung und Titel stammen aus derselben Ablesung (`radio::title_id_with`).
+- Tests: `radio_track_id_per_icy_title` (unverändert) deckt den Fall ab.
+

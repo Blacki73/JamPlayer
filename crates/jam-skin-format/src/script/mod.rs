@@ -8,6 +8,7 @@
 
 mod ast;
 mod expr;
+pub mod source;
 
 pub use ast::{
     CaseBranch, ConstDecl, Designator, DesignatorPart, Ident, ParamGroup, Program, Routine,
