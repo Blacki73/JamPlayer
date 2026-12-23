@@ -364,12 +364,14 @@ pub fn script_literals(skin: &Skin) -> Vec<String> {
 }
 
 /// DPI-Endungen der Bildnamen (`skin-container-acs5.md`, Namen `*.Skin-120` …).
-const DPI_SUFFIXES: [&str; 3] = ["-120", "-144", "-192"];
+pub const DPI_SUFFIXES: [&str; 3] = ["-120", "-144", "-192"];
 
 /// Grund, warum eine ungenutzte Ressource trotzdem genutzt sein kann (Rückfrage 352):
 /// Sprachdateien lädt die Engine immer; ein Skript mit dem Namen eines Formulars ist dessen
 /// Formularskript; DPI-Varianten `Name-120/-144/-192` gehören zu `Name`; Bild und
-/// Bildbeschreibung gleichen Namens gehören zusammen; Skripte können Namen als Text nennen.
+/// Bildbeschreibung gleichen Namens gehören zusammen; Skripte können Namen als Text nennen;
+/// Namen der Form `Skin.Fonts.*` sind Ressourcen-IDs (`skin-object-model.md` §3), die über
+/// das Ressourcen-Repository angesprochen werden können (Antwort zu Rückfrage 352).
 pub fn possibly_used(
     skin: &Skin,
     index: usize,
@@ -387,6 +389,9 @@ pub fn possibly_used(
             return Some(tr("why.unknown").to_owned())
         }
         _ => {}
+    }
+    if lname.starts_with("skin.fonts.") {
+        return Some(tr("why.resource_id").to_owned());
     }
     if name_group(r.kind) == 1 {
         for s in DPI_SUFFIXES {

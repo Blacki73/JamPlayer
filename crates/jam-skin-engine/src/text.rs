@@ -685,6 +685,27 @@ pub fn measure(db: &FontDb, style: &TextStyle, text: &str) -> Option<i32> {
     .map(|l| l.measure)
 }
 
+/// Gezeichnete Breite von `text` (BUG-024): Summe der Vorschübe beim Zeichnen
+/// ([`TextLayout::advance`]), höchstens das Textmaß M, an dem die Zeichnung beschnitten wird.
+/// Anders als M (§5.1, für die Ausrichtung im Skin) ohne den Zuschlag k und mit den Vorschüben
+/// eingebetteter Bitmaps; für Schreibmarken, Umbruch und Kürzen in eigenen Fenstern.
+pub fn drawn_width(db: &FontDb, style: &TextStyle, text: &str) -> Option<i32> {
+    let mut st = style.clone();
+    st.halign = HAlign::Left;
+    st.valign = VAlign::Top;
+    st.shadow = None;
+    st.underline = false;
+    st.strikeout = false;
+    layout_text(
+        db,
+        &st,
+        text,
+        Rect::new(0, 0, 1 << 20, 1 << 10),
+        Rect::new(0, 0, 0, 0),
+    )
+    .map(|l| l.advance.min(l.measure))
+}
+
 /// Setzt `text` einzeilig im Textrechteck `rect` und rastert Text und Schatten (§5, §6).
 /// Alles außerhalb von `rect` wird abgeschnitten (§5 Überlauf), der Schatten an `shadow_clip`.
 pub fn layout_text(

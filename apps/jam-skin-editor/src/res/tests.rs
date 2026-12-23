@@ -189,6 +189,13 @@ fn possibly_used_rules() {
     let set = push(&mut skin, ResourceKind::ImageSet, "Btn", Vec::new());
     let by_script = push(&mut skin, ResourceKind::Image, "Theme.Dark", png.clone());
     let plain = push(&mut skin, ResourceKind::Image, "Nix", png);
+    let font_id = push(
+        &mut skin,
+        ResourceKind::Font,
+        "Skin.Fonts.Buttons",
+        Vec::new(),
+    );
+    let not_id = push(&mut skin, ResourceKind::Font, "MySkin.FontsX", Vec::new());
     push(
         &mut skin,
         ResourceKind::Script,
@@ -205,6 +212,12 @@ fn possibly_used_rules() {
     assert!(why(set).is_some());
     assert!(why(by_script).unwrap().contains("Theme."));
     assert_eq!(why(plain), None);
+    assert!(
+        why(font_id).unwrap().contains("Ressourcen-ID"),
+        "{:?}",
+        why(font_id)
+    );
+    assert_eq!(why(not_id), None);
     // kurzer Text (< 3 Zeichen) zählt nicht
     assert_eq!(
         why(skin

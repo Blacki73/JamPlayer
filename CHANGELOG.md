@@ -36,6 +36,21 @@ Schwerpunkt: Skin-Editor (Z1–Z7).
   Elementen. Alles mit Rückgängig/Wiederholen.
 - **Gemeinsame Zeichenhilfen `jam-ui`:** Player-Dialoge und Skin-Editor zeichnen mit
   derselben Bibliothek (Player sichtbar unverändert).
+- **Skin-Editor: Textur-Editor (Z4):** Enter bzw. Strg+T auf einem Bild öffnet es in der
+  Vorschau: Zoom 1–16× mit Pixelraster ab 4×, Schachbrett unter Transparenz, Einzelbilder
+  (Anzahl, Anordnung, Vorschau je Einzelbild, Abspielen mit dem Takt eines Animators),
+  9-Slice-Ränder als ziehbare Linien oder Zahlen, Kachelbereiche, Inhaltsversatz,
+  Stretch-Modus; Vorschau in mehreren Zielgrößen mit der Zeichenroutine der Engine.
+  DPI-Varianten 96/120/144/192: vorhandene zeigen und umschalten, fehlende melden und
+  importieren (Bildbeschreibung wird gepflegt), Export über das Ressourcen-Menü. Pipette
+  (Farbe und Lage) und Maße eines aufgezogenen Bereichs. Alles mit Rückgängig/Wiederholen,
+  sichtbar im Inspektor, gespeichert wie in Z2.
+
+### Behoben
+
+- **BUG-024:** Textbreiten in Editor und Player-Dialogen waren etwas größer als der
+  gezeichnete Text (Schreibmarke stand rechts daneben); Verweise im Inspektor des Skin-Editors
+  sind wieder unterstrichen.
 
 ## 0.7.0 – Testversion (2026-12-22)
 

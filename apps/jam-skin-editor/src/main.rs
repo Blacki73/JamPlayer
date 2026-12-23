@@ -17,6 +17,7 @@ mod model;
 mod res;
 #[cfg(test)]
 mod testskin;
+mod tex;
 mod ui;
 // Byte-Builder für synthetische ACS3/ACS4-Dateien aus den Tests von jam-skin-format
 #[cfg(test)]

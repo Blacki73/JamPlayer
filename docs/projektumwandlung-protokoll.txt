@@ -5067,3 +5067,24 @@ Angepasste Tests: app::tests::resources_and_back_references (Rückverweise sind 
   `link=` statt `text=` im Zustand). Rückfragen: 348–355.
 
 2026-12-23 Spec-Team: Z3 zusammengeführt (9ab04a0), Antworten 348–355; make ci grün (1011 Tests).
+
+2026-12-23 Implementierungs-Team: Z4 Textur-Editor und BUG-024 (Branch t08-z4, Basis 16e2ad5).
+- BUG-024: Ursache ist das Textmaß M (skin-text §5.1), das `jam_ui::measure` lieferte; gezeichnet
+  wird mit Bitmap- bzw. gehinteten Vorschüben. Neu `jam_skin_engine::text::drawn_width`
+  (min(Vorschübe, M)), `jam_ui::measure` nutzt sie; M unverändert. Test
+  jam-ui tests::measure_equals_drawn_width (6 Größen, fett, 7 Zeichenketten); Verweise im
+  Inspektor wieder unterstrichen.
+- Neues Modul tex (Einstellungen lesen/schreiben: layt, draw, fram/ifam, XDPI; Grenzen;
+  Übertragen auf DPI-Varianten; Variante importieren mit imageSet; Vorschau über
+  draw_skin_image; Pipette; Animationstakt aus Animator-Elementen) mit tex::tests (6).
+- Fenster: app/texedit.rs (Zoom, Raster, Schachbrett, Einzelbilder, ziehbare Randlinien,
+  Kachelbereiche, Zielgrößen, DPI-Tasten, Abspielen, Pipette, Bereich); Inspektorzeilen
+  `@tex` mit den Z2-Editoren, Schritte je Feld zusammengefasst; Menü „Ressourcen › Textur
+  bearbeiten“ (Strg+T); Ressourcen-Inspektor zeigt die Textureinstellungen.
+- res::possibly_used: Ressourcen-IDs `Skin.Fonts.*` (Antwort zu 352), Test ergänzt.
+- Tests: app::tests_tex (4: Ränder per Editor mit Vorschau = Engine und Undo/Redo; Einzelbilder,
+  Zoom, Animation; Randlinie ziehen, Pipette, Bereich; DPI-Import/Umschalten/Undo);
+  Xvfb-Test texture_margin_preview_undo (Import, Strg+T, Rand im Inspektor, Vorschau
+  pixelgleich zur Engine aus der gespeicherten Datei, Strg+Z). Nur eigene Testdaten;
+  testdata/thirdparty nicht gelesen. Keine neuen Abhängigkeiten.
+Angepasste Tests: keine. Rückfragen: 356–361.
