@@ -1,9 +1,11 @@
-//! Geöffneter Skin (Z1, schreibgeschützt): Formulare mit Objektbaum aus der Engine, Vorschau im
-//! Ruhezustand wie `skin-render`, Ressourcen mit Rückverweisen („wird verwendet von“).
+//! Geöffneter Skin: Formulare mit Objektbaum (aus dem Layout-Dokument, zugeordnet zu den
+//! Objekten der Engine), Vorschau im Ruhezustand wie `skin-render`, Ressourcen mit
+//! Rückverweisen („wird verwendet von“).
 //!
 //! Gelesen wird mit den vorhandenen Lesern (`read_skin`), ältere Skins (ACS3 B, ACS4) werden
 //! wie im Player nach `skin-migration.md` umgewandelt; Stufe 1 (ACS2, ACS3 A) wird mit Meldung
-//! abgelehnt (Rückfrage 336). Nichts wird verändert oder gespeichert.
+//! abgelehnt (Rückfrage 336). Nach einer Änderung (Z2) baut [`SkinModel::rebuild`] nur die
+//! Formulare neu auf, deren Layout (oder das Schema) sich geändert hat.
 
 use std::path::{Path, PathBuf};
 
@@ -11,13 +13,23 @@ use jam_render::Surface;
 use jam_skin_engine::text::FontDb;
 use jam_skin_engine::Form;
 use jam_skin_format::migrate::migrate_skin;
-use jam_skin_format::xml::{read_any, Element};
+use jam_skin_format::xml::{read_any, Element, XmlEncoding};
+
+use crate::edit::{self, ElPath};
 use jam_skin_format::{read_skin, strip_extension, ContainerFormat, Error, ResourceKind, Skin};
 
 /// Ein Formular des Skins.
 pub struct FormEntry {
     /// Name (Ressourcenname des Layouts)
     pub name: String,
+    /// Index der Layout-Ressource in `Skin::resources`
+    pub res: usize,
+    /// Kodierung des Dokuments
+    pub enc: XmlEncoding,
+    /// Wurzel `layout` des Dokuments
+    pub layout: Element,
+    /// Bytes, aus denen Formular und Vorschau gebaut sind (Layout und Schema)
+    built_from: (Vec<u8>, Vec<u8>),
     /// geladenes Formular (Layout in Anfangsgröße) oder Fehler
     pub form: Result<Form, String>,
     /// Ruhebild in Anfangsgröße (wie `skin-render`)
@@ -60,12 +72,14 @@ pub struct ResEntry {
     pub uses: Vec<Use>,
 }
 
-/// Eintrag des Strukturbaums: Formular (`node = None`) oder Element.
+/// Eintrag des Strukturbaums: Formular (`path = None`) oder Element.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeEntry {
     /// Index in [`SkinModel::forms`]
     pub form: usize,
-    /// Index in `Form::nodes`
+    /// Pfad im Layout (`None` = das Formular)
+    pub path: Option<ElPath>,
+    /// Index in `Form::nodes` (wenn die Engine das Formular laden konnte)
     pub node: Option<usize>,
     /// Tiefe (Formular 0)
     pub depth: usize,
@@ -80,6 +94,11 @@ pub struct TreeEntry {
 }
 
 impl TreeEntry {
+    /// Ist der Eintrag ein Formular?
+    pub fn is_form(&self) -> bool {
+        self.path.is_none()
+    }
+
     /// Passt der Filter (Name oder Klasse enthält `f`, ohne Groß-/Kleinschreibung)?
     pub fn matches(&self, f: &str) -> bool {
         let f = f.to_lowercase();
@@ -108,11 +127,6 @@ pub fn rest_image(form: &mut Form) -> Option<Surface> {
     let mut s = Surface::new(size.0.max(1), size.1.max(1))?;
     form.render(&mut s);
     Some(s)
-}
-
-fn root_name(data: &[u8]) -> Option<String> {
-    let (_, doc) = read_any(data).ok()?;
-    doc.roots.first().map(|r| r.name.clone())
 }
 
 fn eq_ci(a: &str, b: &str) -> bool {
@@ -199,35 +213,62 @@ impl SkinModel {
             Err(Error::Unsupported(msg)) => return Err(format!("{name}: {msg}")),
             Err(e) => return Err(format!("{name}: {e}")),
         };
-        let mut forms = Vec::new();
-        for r in skin
-            .resources
-            .iter()
-            .filter(|r| r.kind == ResourceKind::Layout)
-        {
-            if root_name(&r.data).as_deref() != Some("layout") {
-                continue;
-            }
-            let mut form = Form::load(&skin, &r.name).map_err(|e| e.to_string());
-            let preview = form.as_mut().ok().and_then(rest_image);
-            forms.push(FormEntry {
-                name: r.name.clone(),
-                form,
-                preview,
-            });
-        }
         let mut m = SkinModel {
             path: path.to_owned(),
             format,
             skin,
             warnings,
-            forms,
+            forms: Vec::new(),
             tree: Vec::new(),
             resources: Vec::new(),
         };
-        m.tree = m.build_tree();
-        m.resources = m.build_resources();
+        m.rebuild();
         Ok(m)
+    }
+
+    /// Formulare, Baum und Ressourcen nach einer Änderung von `skin` neu aufbauen; Formulare
+    /// mit unverändertem Layout und Schema behalten Engine-Objekt und Vorschau.
+    pub fn rebuild(&mut self) {
+        let schema = edit::schema_index(&self.skin)
+            .map(|i| self.skin.resources[i].data.clone())
+            .unwrap_or_default();
+        let mut old: Vec<FormEntry> = std::mem::take(&mut self.forms);
+        let mut forms = Vec::new();
+        for (res, r) in self.skin.resources.iter().enumerate() {
+            if r.kind != ResourceKind::Layout {
+                continue;
+            }
+            let Some((enc, layout)) = edit::read_doc(&r.data) else {
+                continue;
+            };
+            if layout.name != "layout" {
+                continue;
+            }
+            let key = (r.data.clone(), schema.clone());
+            if let Some(i) = old
+                .iter()
+                .position(|f| f.name == r.name && f.built_from == key)
+            {
+                let mut f = old.swap_remove(i);
+                f.res = res;
+                forms.push(f);
+                continue;
+            }
+            let mut form = Form::load(&self.skin, &r.name).map_err(|e| e.to_string());
+            let preview = form.as_mut().ok().and_then(rest_image);
+            forms.push(FormEntry {
+                name: r.name.clone(),
+                res,
+                enc,
+                layout,
+                built_from: key,
+                form,
+                preview,
+            });
+        }
+        self.forms = forms;
+        self.tree = self.build_tree();
+        self.resources = self.build_resources();
     }
 
     fn build_tree(&self) -> Vec<TreeEntry> {
@@ -236,6 +277,7 @@ impl SkinModel {
             let at = out.len();
             out.push(TreeEntry {
                 form: fi,
+                path: None,
                 node: None,
                 depth: 0,
                 parent: None,
@@ -243,55 +285,33 @@ impl SkinModel {
                 name: f.name.clone(),
                 class: "Form".into(),
             });
-            let Ok(form) = &f.form else {
-                continue;
-            };
-            let nodes = form.nodes();
-            fn visit(
-                nodes: &[jam_skin_engine::Node],
-                fi: usize,
-                k: usize,
-                parent: usize,
-                depth: usize,
-                out: &mut Vec<TreeEntry>,
-            ) {
-                let n = &nodes[k];
-                let me = out.len();
+            // Engine-Objekte in derselben Reihenfolge (Wurzel `layout` = Objekt 0)
+            let nodes = f.form.as_ref().ok().map(|x| x.nodes().len());
+            let all = edit::walk(&f.layout);
+            let mapped = nodes == Some(all.len() + 1);
+            let mut stack: Vec<usize> = vec![at];
+            for (k, (path, depth)) in all.into_iter().enumerate() {
+                let el = edit::get(&f.layout, &path).expect("Pfad aus walk");
+                stack.truncate(depth);
+                let parent = *stack.last().expect("Formular unten");
+                out[parent].has_children = true;
+                let class = el
+                    .get_attr("class")
+                    .filter(|c| !c.is_empty())
+                    .or_else(|| el.get_attr("link"))
+                    .unwrap_or("")
+                    .to_owned();
+                stack.push(out.len());
                 out.push(TreeEntry {
                     form: fi,
-                    node: Some(k),
+                    path: Some(path),
+                    node: mapped.then_some(k + 1),
                     depth,
                     parent: Some(parent),
-                    has_children: !n.items.is_empty() || !n.controls.is_empty(),
-                    name: n.name.clone().unwrap_or_default(),
-                    class: n.class_or_link().to_owned(),
+                    has_children: false,
+                    name: el.get_attr("name").unwrap_or("").to_owned(),
+                    class,
                 });
-                for &c in n.items.iter().chain(&n.controls) {
-                    visit(nodes, fi, c, me, depth + 1, out);
-                }
-            }
-            let roots: Vec<usize> = (0..nodes.len())
-                .filter(|&k| nodes[k].parent.is_none())
-                .collect();
-            // Wurzel `layout` der Engine ist das Formular selbst: ihre Kinder direkt darunter
-            let tops: Vec<usize> = roots
-                .iter()
-                .flat_map(|&k| {
-                    if is_layout_root(&nodes[k]) {
-                        nodes[k]
-                            .items
-                            .iter()
-                            .chain(&nodes[k].controls)
-                            .copied()
-                            .collect()
-                    } else {
-                        vec![k]
-                    }
-                })
-                .collect();
-            out[at].has_children = !tops.is_empty();
-            for k in tops {
-                visit(nodes, fi, k, at, 1, &mut out);
             }
         }
         out
@@ -414,17 +434,37 @@ impl SkinModel {
             .max_by_key(|&k| (nodes[k].depth, k))
     }
 
-    /// Baumeintrag zu (Formular, Element).
+    /// Baumeintrag zu (Formular, Engine-Objekt); Wurzel `layout` → Formular.
     pub fn entry_of(&self, fi: usize, node: Option<usize>) -> Option<usize> {
-        // Wurzel `layout` → Eintrag des Formulars
         let node = node.filter(|&k| {
             self.forms
                 .get(fi)
                 .and_then(|f| f.form.as_ref().ok())
                 .is_none_or(|f| !is_layout_root(&f.nodes()[k]))
         });
-        self.tree
-            .iter()
-            .position(|e| e.form == fi && e.node == node)
+        self.tree.iter().position(|e| {
+            e.form == fi
+                && match node {
+                    None => e.is_form(),
+                    Some(n) => e.node == Some(n),
+                }
+        })
+    }
+
+    /// Baumeintrag zu (Formularname, Pfad).
+    pub fn entry_by_path(&self, form: &str, path: Option<&[edit::PathStep]>) -> Option<usize> {
+        self.tree.iter().position(|e| {
+            self.forms[e.form].name.eq_ignore_ascii_case(form) && e.path.as_deref() == path
+        })
+    }
+
+    /// Element des Baumeintrags im Layout.
+    pub fn element(&self, k: usize) -> Option<&Element> {
+        let e = self.tree.get(k)?;
+        let f = &self.forms[e.form];
+        match &e.path {
+            Some(p) => edit::get(&f.layout, p),
+            None => Some(&f.layout),
+        }
     }
 }

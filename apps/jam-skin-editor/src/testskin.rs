@@ -121,11 +121,16 @@ const fn px(r: u8, g: u8, b: u8) -> [u8; 4] {
 
 /// Der Testskin als Modell.
 pub fn skin() -> Skin {
+    skin_with(PLAY, BOX_COLOR)
+}
+
+/// Variante mit anderer Lage von `Play` und anderer Farbe von `Box` (erwartete Bilder in Z2).
+pub fn skin_with(play_at: (i32, i32, i32, i32), box_color: u32) -> Skin {
     let play = control(
         "Button",
         "Play",
         vec![
-            place(PLAY),
+            place(play_at),
             prop("Skin", "Btn"),
             prop("FramesPerState", "3"),
             prop("Hint", "Spielen"),
@@ -156,7 +161,7 @@ pub fn skin() -> Skin {
             place(BOX),
             Element::new("property")
                 .attr("name", "Color")
-                .child(prop("Value", &BOX_COLOR.to_string())),
+                .child(prop("Value", &box_color.to_string())),
         ],
         vec![inner],
     );
@@ -217,4 +222,11 @@ pub fn skin() -> Skin {
 /// Der Testskin als ACS5-Datei.
 pub fn acs5() -> Vec<u8> {
     write_acs5(&skin(), &[5u8; 16]).unwrap().data
+}
+
+/// Variante als ACS5-Datei.
+pub fn acs5_with(play_at: (i32, i32, i32, i32), box_color: u32) -> Vec<u8> {
+    write_acs5(&skin_with(play_at, box_color), &[5u8; 16])
+        .unwrap()
+        .data
 }

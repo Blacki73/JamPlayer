@@ -10,11 +10,14 @@
 //! Standardknopf. Dazu Zeichenhilfen, die auch der Dialog „Schlaftimer und Wecker“ nutzt.
 
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
-use jam_render::{Pargb, Rect, Surface};
+use jam_render::{Rect, Surface};
 use jam_skin_engine::menu::MenuLook;
-use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
-use crate::infowin::{blit_fit, button, field_box, outline, palette, Palette};
+use crate::infowin::{palette, Palette};
+// Zeichenhilfen der Dialoge: gemeinsam mit dem Skin-Editor in jam-ui (Z2)
+pub(crate) use jam_ui::{
+    choice, draw_text, foot_button, foot_line, frame, measure, style, wrap, ARROW_W, FOOT_H, HEAD_H,
+};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const MSG_KEY: u64 = 12;
@@ -26,11 +29,8 @@ pub const MSG_MAX_H: i32 = 480;
 pub const MSG_OFFSET: (i32, i32) = (80, 70);
 
 // Maße (Pixel)
-pub(crate) const HEAD_H: i32 = 40;
-pub(crate) const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (110, 24);
 const LINE_H: i32 = 18;
-pub(crate) const ARROW_W: i32 = 22;
 
 /// Ergebnis einer Bedienung.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,144 +196,6 @@ impl MsgPane {
         }
         Some(s)
     }
-}
-
-/// Schrift des Dialogs (links, senkrecht mittig).
-pub(crate) fn style(look: &MenuLook, bold: bool) -> TextStyle {
-    let mut s = look.font.clone();
-    s.bold = bold;
-    s.halign = HAlign::Left;
-    s.valign = VAlign::Center;
-    s
-}
-
-/// Text in `rect` (beschnitten).
-pub(crate) fn draw_text(s: &mut Surface, look: &MenuLook, st: &TextStyle, txt: &str, rect: Rect) {
-    if txt.is_empty() || rect.w <= 0 {
-        return;
-    }
-    let clip = rect.intersect(&s.bounds());
-    if let Some(l) = text::layout_text_in(&look.fonts, st, txt, rect, clip, s.bounds()) {
-        text::draw_mask(s, &l.mask, l.color, &clip);
-    }
-}
-
-/// Breite eines Texts.
-pub(crate) fn measure(look: &MenuLook, st: &TextStyle, txt: &str) -> i32 {
-    if txt.is_empty() {
-        return 0;
-    }
-    text::measure(&look.fonts, st, txt).unwrap_or(0)
-}
-
-/// Zeilen höchstens `width` breit, an Leerzeichen umbrochen; `\n` beginnt eine neue Zeile.
-pub(crate) fn wrap(look: &MenuLook, st: &TextStyle, txt: &str, width: i32) -> Vec<String> {
-    let mut out = Vec::new();
-    for para in txt.split('\n') {
-        let mut line = String::new();
-        for word in para.split(' ') {
-            let cand = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if !line.is_empty() && measure(look, st, &cand) > width {
-                out.push(std::mem::take(&mut line));
-                line = word.to_owned();
-            } else {
-                line = cand;
-            }
-        }
-        out.push(line);
-    }
-    out
-}
-
-/// Hintergrund, Rahmen und Kopf mit Programmsymbol und Titel.
-pub(crate) fn frame(s: &mut Surface, look: &MenuLook, c: &Palette, title: &str) {
-    let all = s.bounds();
-    let w = all.w;
-    s.fill_rect(all, Pargb::from_argb(c.bg), &all);
-    outline(s, all, c.border);
-    s.fill_rect(
-        Rect::new(1, 1, w - 2, HEAD_H - 1),
-        Pargb::from_argb(c.head),
-        &all,
-    );
-    if let Some(img) = jam_render::icon::images()
-        .into_iter()
-        .find(|i| i.size == 32)
-    {
-        if let Some(icon) = Surface::from_rgba(img.size, img.size, &img.rgba) {
-            blit_fit(s, &icon, Rect::new(6, 4, 32, 32));
-        }
-    }
-    draw_text(
-        s,
-        look,
-        &style(look, true),
-        title,
-        Rect::new(46, 0, w - 60, HEAD_H),
-    );
-}
-
-/// Trennlinie über der Fußleiste.
-pub(crate) fn foot_line(s: &mut Surface, c: &Palette, size: (u32, u32)) {
-    let all = s.bounds();
-    let (w, h) = (size.0 as i32, size.1 as i32);
-    s.fill_rect(
-        Rect::new(8, h - FOOT_H, w - 16, 1),
-        Pargb::from_argb(c.line),
-        &all,
-    );
-}
-
-/// Knopf mit mittiger Beschriftung (Standardknopf fett).
-pub(crate) fn foot_button(
-    s: &mut Surface,
-    look: &MenuLook,
-    c: &Palette,
-    r: Rect,
-    label: &str,
-    default: bool,
-) {
-    button(s, r, c.field, c.border);
-    let mut st = style(look, default);
-    st.halign = HAlign::Center;
-    draw_text(s, look, &st, label, r);
-}
-
-/// Auswahlfeld „‹ Wert ›“ (wie in den Einstellungen); `enabled = false` gedämpft.
-pub(crate) fn choice(
-    s: &mut Surface,
-    look: &MenuLook,
-    c: &Palette,
-    r: Rect,
-    value: &str,
-    enabled: bool,
-) {
-    let mut st = style(look, false);
-    if !enabled {
-        st.color = c.dim;
-    }
-    field_box(s, r, c.field, c.border);
-    for (x, glyph) in [(r.x, "‹"), (r.right() - ARROW_W, "›")] {
-        let b = Rect::new(x, r.y, ARROW_W, r.h);
-        button(s, b, c.head, c.border);
-        let mut g = st.clone();
-        g.halign = HAlign::Center;
-        g.bold = true;
-        draw_text(s, look, &g, glyph, b);
-    }
-    let mut v = st;
-    v.halign = HAlign::Center;
-    draw_text(
-        s,
-        look,
-        &v,
-        value,
-        Rect::new(r.x + ARROW_W + 4, r.y, r.w - 2 * ARROW_W - 8, r.h),
-    );
 }
 
 #[cfg(test)]

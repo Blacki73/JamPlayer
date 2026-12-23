@@ -223,7 +223,7 @@ fn resources_and_back_references() {
         .iter()
         .all(|r| r.kind != jam_skin_format::ResourceKind::Layout));
     // Tab wechselt, Filter auf Ressourcen
-    e.key_event(Some(Key::Tab), None);
+    e.key_event(Some(Key::F4), None);
     assert_eq!(e.tab, Tab::Resources);
     typ(&mut e, "bg");
     let names: Vec<String> = e

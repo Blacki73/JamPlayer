@@ -1,12 +1,14 @@
-//! Zeichenhilfen im Stil der Player-Dialoge (Konverter, Einstellungen): Farben und Schrift der
-//! Menü-Vorgabe (`MenuLook::fallback`), Text über die Textschicht der Engine, Rahmen, Knöpfe,
-//! Felder. Eigenständig im Editor (der Player hält seine Hilfen privat).
+//! Zeichenhilfen des Editors. Farben, Schrift, Text und Rahmen kommen aus der gemeinsamen
+//! Bibliothek `jam-ui` (wie die Player-Dialoge, Antwort zu Rückfrage 339); hier nur, was der
+//! Editor zusätzlich braucht (Farben für Abweichung und Auswahlrahmen, Schachbrett, Kürzen).
 
 use std::sync::Arc;
 
 use jam_render::{FillMode, Pargb, Rect, Surface};
 use jam_skin_engine::menu::MenuLook;
-use jam_skin_engine::text::{self, FontDb, HAlign, TextStyle, VAlign};
+use jam_skin_engine::text::{FontDb, HAlign, TextStyle};
+
+pub use jam_ui::{draw_text, measure, mix, outline, style};
 
 /// Farben des Fensters.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,52 +28,24 @@ pub struct Palette {
     pub frame: u32,
 }
 
-/// Mischung zweier Farben (`t` = Anteil von `b`), deckend.
-pub fn mix(a: u32, b: u32, t: f32) -> u32 {
-    let ch = |s: u32| {
-        let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
-        ((x + (y - x) * t).round() as u32) << s
-    };
-    0xFF00_0000 | ch(16) | ch(8) | ch(0)
-}
-
 /// Schrift und Farben (Vorgabe der Menüs, wie die Player-Dialoge ohne Skin-Farben).
 pub fn look() -> (MenuLook, Palette) {
     let look = MenuLook::fallback(Arc::new(FontDb::default()));
+    let b = jam_ui::default_palette(&look);
     let p = Palette {
-        bg: look.background,
-        fg: look.font.color,
-        dim: look.font_disabled.color,
-        border: look.border1,
-        field: 0xFFFF_FFFF,
-        head: mix(look.background, look.highlight, 0.25),
-        select: look.highlight,
-        line: look.separator_color,
-        error: 0xFFC0_2020,
+        bg: b.bg,
+        fg: b.fg,
+        dim: b.dim,
+        border: b.border,
+        field: b.field,
+        head: b.head,
+        select: b.select,
+        line: b.line,
+        error: b.error,
         changed: 0xFFFF_E9A8,
         frame: 0xFFE0_1E5A,
     };
     (look, p)
-}
-
-/// Schrift (links, senkrecht mittig).
-pub fn style(look: &MenuLook, bold: bool) -> TextStyle {
-    let mut s = look.font.clone();
-    s.bold = bold;
-    s.halign = HAlign::Left;
-    s.valign = VAlign::Center;
-    s
-}
-
-/// Text in `rect` (beschnitten auf `rect`).
-pub fn draw_text(s: &mut Surface, look: &MenuLook, st: &TextStyle, txt: &str, rect: Rect) {
-    if txt.is_empty() || rect.w <= 0 || rect.h <= 0 {
-        return;
-    }
-    let clip = rect.intersect(&s.bounds());
-    if let Some(l) = text::layout_text_in(&look.fonts, st, txt, rect, clip, s.bounds()) {
-        text::draw_mask(s, &l.mask, l.color, &clip);
-    }
 }
 
 /// Text in einer Farbe.
@@ -88,26 +62,10 @@ pub fn draw_colored(
     draw_text(s, look, &st, txt, rect);
 }
 
-/// Breite eines Texts.
-pub fn measure(look: &MenuLook, st: &TextStyle, txt: &str) -> i32 {
-    if txt.is_empty() {
-        return 0;
-    }
-    text::measure(&look.fonts, st, txt).unwrap_or(0)
-}
-
 /// Fläche füllen.
 pub fn fill(s: &mut Surface, r: Rect, argb: u32) {
     let all = s.bounds();
     s.fill_rect(r, Pargb::from_argb(argb), &all);
-}
-
-/// 1-px-Rahmen.
-pub fn outline(s: &mut Surface, r: Rect, argb: u32) {
-    fill(s, Rect::new(r.x, r.y, r.w, 1), argb);
-    fill(s, Rect::new(r.x, r.bottom() - 1, r.w, 1), argb);
-    fill(s, Rect::new(r.x, r.y, 1, r.h), argb);
-    fill(s, Rect::new(r.right() - 1, r.y, 1, r.h), argb);
 }
 
 /// 1-px-Rahmen, beschnitten auf `clip`.
@@ -126,8 +84,7 @@ pub fn outline_clipped(s: &mut Surface, r: Rect, argb: u32, clip: Rect) {
 
 /// Knopf mit mittiger Beschriftung.
 pub fn button(s: &mut Surface, look: &MenuLook, c: &Palette, r: Rect, label: &str, on: bool) {
-    fill(s, r, if on { c.select } else { c.field });
-    outline(s, r, c.border);
+    jam_ui::button(s, r, if on { c.select } else { c.field }, c.border);
     let mut st = style(look, on);
     st.halign = HAlign::Center;
     draw_text(s, look, &st, label, r);
@@ -135,8 +92,7 @@ pub fn button(s: &mut Surface, look: &MenuLook, c: &Palette, r: Rect, label: &st
 
 /// Eingabefeld.
 pub fn field_box(s: &mut Surface, c: &Palette, r: Rect, focused: bool) {
-    fill(s, r, c.field);
-    outline(s, r, if focused { c.select } else { c.border });
+    jam_ui::field_box(s, r, c.field, if focused { c.select } else { c.border });
 }
 
 /// Schachbrett hinter durchsichtigen Vorschauen (8 px, relativ zum Ursprung der Vorschau).

@@ -5023,3 +5023,21 @@ Angepasste Tests: keine. Rückfragen: 331–339.
 
 2026-12-23 Spec-Team: Z1 zusammengeführt (c6d7848), Antworten 331–339; make ci grün (967 Tests);
   Inspektor mit Fremdskin im Referenz-Xvfb geprüft.
+
+2026-12-23 Implementierungs-Team: Z2 Bearbeiten mit Undo/Redo und Speichern als ACS5 in
+  apps/jam-skin-editor (Branch t08-z2, Basis dea3bc5).
+- Neue Bibliothek crates/jam-ui (Zeichenhilfen aus jamplayer infowin/msgwin, wörtlich
+  verschoben; Player nutzt sie per Re-Export, Bildtests unverändert grün) – Antwort zu 339.
+- Editor-Module: catalog (Katalog aus skin-object-model-katalog.md als Tabelle, Test gegen die
+  Spec), edit (Elementpfade in Engine-Reihenfolge, Eigenschaften lesen/setzen, Namen,
+  Struktur-Operationen, Verlauf mit Zusammenfassen), editors (Feldeditoren je Typ mit
+  Prüfung), inspect (Zeilen mit Adresse und Editor-Art), model (Formulare aus dem XML,
+  gezielter Neuaufbau), app (Menüs, Dialoge, Editor-Bereich, Ziehen, Speichern).
+- Testzugang JAM_SKIN_EDITOR_STATE um dirty/undo/redo/editor/focus/rowy erweitert.
+- Tests: Unit-Tests je Editortyp, Verlauf, Struktur, Round-Trip, Änderung → Speichern →
+  Engine-Bild, ACS4 → neue .acs5, ungültige Eingaben, Rückfrage beim Schließen, Menüs;
+  Xvfb-Test edit_undo_save_reopen (Wert ändern, Vorschau, Strg+Z, Strg+Y, Strg+S, Neustart).
+- Testskin um Variante skin_with/acs5_with erweitert (erwartete Bilder); testdata/thirdparty
+  nicht gelesen.
+Angepasste Tests: app::tests::resources_and_back_references (F4 statt Tab für den Wechsel zu den
+  Ressourcen). Rückfragen: 340–347.
