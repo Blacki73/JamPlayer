@@ -4,7 +4,9 @@
 //! - Gelesen wird zuerst das Haupttag des Formats, fehlende Felder aus den übrigen Tags (z. B.
 //!   RIFF-INFO neben ID3v2 in WAV).
 //! - Geschrieben wird in das Haupttag (angelegt, falls es fehlt); bei WAV zusätzlich in
-//!   RIFF-INFO, das JamPlayer selbst zum Anzeigen liest. Formate, deren Haupttag `lofty` nur
+//!   RIFF-INFO, das JamPlayer selbst zum Anzeigen liest; bei APE/WavPack/TTA zusätzlich in ein
+//!   schon vorhandenes ID3v1 (F2). TTA kennt `lofty` nicht: Kopf und Anhang über
+//!   [`crate::apefile`] (Rückfrage 380). Formate, deren Haupttag `lofty` nur
 //!   lesen kann, sind nicht schreibbar ([`FileInfo::writable`]).
 //! - **Sicherheit (Auftrag V2):** [`write_tags`] schreibt nur in die gelesene Datei und nur,
 //!   wenn Größe und Änderungszeit noch dem Stand beim Lesen entsprechen ([`Stamp`]).
@@ -95,6 +97,8 @@ pub struct FileInfo {
     pub channels: Option<u8>,
     /// ReplayGain Titel und Album (Text aus dem Tag, z. B. „-6.50 dB“).
     pub replay_gain: (Option<String>, Option<String>),
+    /// ReplayGain-Spitzenwerte Titel und Album (Text aus dem Tag).
+    pub replay_gain_peak: (Option<String>, Option<String>),
     /// Eingebettetes Cover (Vorderseite, sonst das erste Bild).
     pub cover: Option<Cover>,
 }
@@ -174,8 +178,13 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
         bit_depth: None,
         channels: None,
         replay_gain: (None, None),
+        replay_gain_peak: (None, None),
         cover: None,
     };
+    if let Some(h) = crate::apefile::tta_header(path) {
+        read_tta(path, &mut info, h);
+        return Ok(info);
+    }
     let Ok(file) = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))
         .and_then(|p| p.read())
@@ -198,6 +207,63 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
             .iter()
             .filter(|t| t.tag_type() != ft.primary_tag_type()),
     );
+    fill_tags(&mut info, &tags);
+    if matches!(ft, FileType::Ape | FileType::WavPack) {
+        ape_cover(path, &mut info);
+    }
+    Ok(info)
+}
+
+/// Titelbild aus dem APEv2 am Dateiende (`lofty` überträgt APE-Bilder nicht ins `Tag`).
+fn ape_cover(path: &Path, info: &mut FileInfo) {
+    if let Ok((Some(ape), _)) = crate::apefile::read_raw(path) {
+        if let Some(p) = crate::apefile::cover(&ape) {
+            info.cover = Some(Cover {
+                mime: p.mime_type().map(|m| m.as_str().to_owned()),
+                data: p.data().to_vec(),
+            });
+        }
+    }
+}
+
+/// Titelbild ins APEv2 am Dateiende schreiben (`.ape`/`.wv` nach dem Speichern über `lofty`).
+fn write_ape_cover(path: &Path, c: &Cover) -> std::io::Result<()> {
+    let (ape, _) = crate::apefile::read_raw(path)?;
+    let mut ape = ape.unwrap_or_default();
+    crate::apefile::set_cover(&mut ape, &c.data, c.mime.as_deref());
+    crate::apefile::write_tags(path, &ape, None)
+}
+
+/// TTA (F2): technische Daten aus dem Kopf, Tags aus APEv2 und ID3v1 am Ende.
+fn read_tta(path: &Path, info: &mut FileInfo, h: crate::apefile::TtaHeader) {
+    info.format = Some("TTA".into());
+    info.writable = true;
+    info.sample_rate = Some(h.sample_rate).filter(|&r| r > 0);
+    info.bit_depth = u8::try_from(h.bits).ok();
+    info.channels = u8::try_from(h.channels).ok();
+    if h.sample_rate > 0 {
+        let secs = f64::from(h.samples) / f64::from(h.sample_rate);
+        info.duration = Some(Duration::from_secs_f64(secs));
+        let end = std::fs::File::open(path)
+            .and_then(|mut f| crate::apefile::scan(&mut f))
+            .map(|t| t.audio_end)
+            .unwrap_or(info.stamp.size);
+        if secs > 0.0 {
+            let kbit = end.saturating_sub(h.offset) as f64 * 8.0 / secs / 1000.0;
+            info.bitrate = Some(kbit.round() as u32);
+        }
+    }
+    let Ok((ape, id3)) = crate::apefile::read_tags(path) else {
+        return;
+    };
+    let tags: Vec<&Tag> = ape.iter().chain(id3.iter()).collect();
+    fill_tags(info, &tags);
+    ape_cover(path, info);
+}
+
+/// Felder, ReplayGain und Cover aus `tags` (Haupttag zuerst).
+fn fill_tags(info: &mut FileInfo, tags: &[&Tag]) {
+    let tags = tags.to_vec();
     info.tags = TagFields {
         title: lookup(&tags, &[ItemKey::TrackTitle]),
         artist: lookup(&tags, &[ItemKey::TrackArtist]),
@@ -214,6 +280,10 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
         rg(ItemKey::ReplayGainTrackGain),
         rg(ItemKey::ReplayGainAlbumGain),
     );
+    info.replay_gain_peak = (
+        rg(ItemKey::ReplayGainTrackPeak),
+        rg(ItemKey::ReplayGainAlbumPeak),
+    );
     info.cover = tags.iter().find_map(|t| {
         let pic = t
             .get_picture_type(PictureType::CoverFront)
@@ -223,7 +293,6 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
             data: pic.data().to_vec(),
         })
     });
-    Ok(info)
 }
 
 /// Setzt bzw. entfernt die Felder in `tag`.
@@ -264,7 +333,37 @@ pub fn write_new(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Resu
     write_file(path, fields, cover)
 }
 
+/// Setzt das Titelbild (Vorderseite) in `tag`.
+fn set_cover(tag: &mut Tag, c: &Cover) {
+    tag.remove_picture_type(PictureType::CoverFront);
+    let mut b = Picture::unchecked(c.data.clone()).pic_type(PictureType::CoverFront);
+    if let Some(m) = &c.mime {
+        b = b.mime_type(MimeType::from_str(m));
+    }
+    tag.push_picture(b.build());
+}
+
+/// TTA (F2): APEv2 am Ende ersetzen, ein vorhandenes ID3v1 mitschreiben.
+fn write_tta(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    let fail = |e: std::io::Error| WriteError::Failed(e.to_string());
+    let (ape, id3) = crate::apefile::read_tags(path).map_err(fail)?;
+    let mut ape = ape.unwrap_or_else(|| Tag::new(TagType::Ape));
+    apply(&mut ape, fields, true);
+    let mut ape = lofty::ape::ApeTag::from(ape);
+    if let Some(c) = cover {
+        crate::apefile::set_cover(&mut ape, &c.data, c.mime.as_deref());
+    }
+    let id3 = id3.map(|mut t| {
+        apply(&mut t, fields, false);
+        t
+    });
+    crate::apefile::write_tags(path, &ape, id3.as_ref()).map_err(fail)
+}
+
 fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    if crate::apefile::tta_header(path).is_some() {
+        return write_tta(path, fields, cover);
+    }
     let mut file = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))
         .and_then(|p| p.read())
@@ -280,12 +379,13 @@ fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<
     if let Some(t) = file.tag_mut(primary) {
         apply(t, fields, true);
         if let Some(c) = cover {
-            t.remove_picture_type(PictureType::CoverFront);
-            let mut b = Picture::unchecked(c.data.clone()).pic_type(PictureType::CoverFront);
-            if let Some(m) = &c.mime {
-                b = b.mime_type(MimeType::from_str(m));
-            }
-            t.push_picture(b.build());
+            set_cover(t, c);
+        }
+    }
+    // APE/WavPack (F2): ein vorhandenes ID3v1 am Ende mit den neuen Werten
+    if matches!(ft, FileType::Ape | FileType::WavPack) {
+        if let Some(t) = file.tag_mut(TagType::Id3v1) {
+            apply(t, fields, false);
         }
     }
     // WAV: auch RIFF-INFO (liest JamPlayer selbst); ohne Liedtext (kein Feld dafür)
@@ -298,7 +398,13 @@ fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<
         }
     }
     file.save_to_path(path, WriteOptions::default())
-        .map_err(|e| WriteError::Failed(e.to_string()))
+        .map_err(|e| WriteError::Failed(e.to_string()))?;
+    match cover {
+        Some(c) if matches!(ft, FileType::Ape | FileType::WavPack) => {
+            write_ape_cover(path, c).map_err(|e| WriteError::Failed(e.to_string()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Zahl mit Tausenderpunkten (deutsch): 16758158 → „16.758.158“.

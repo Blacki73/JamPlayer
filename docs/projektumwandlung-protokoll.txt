@@ -5196,3 +5196,23 @@ Angepasste Tests: keine. Rückfragen: 374–375.
 2026-12-23 Spec-Team: Fehlermeldungen des Projektinhabers zur Testversion 0.8.0 als BUG-026–BUG-043
   in BUGS.md aufgenommen (Playlist, Titelleiste, Musikbibliothek, Eingabefelder, Skin-Editor);
   Wünsche (eigene Aktionsnamen, Tooltips, Editor-Vergleich mit dem Original, Editor-Symbol) in PLAN.
+2026-12-23 Implementierungs-Team: F2 „Verlustfreie Formate“ auf t09-f2 (ab 6b11bdb).
+- Bestandsaufnahme als Rückfragen 376–382 (Crates, Lizenzen, Prüfung mit eigenen Dateien):
+  WavPack über oxideav-wavpack 0.0.6, TTA über oxideav-tta 0.0.5, Monkey's Audio über
+  oxideav-ape 0.0.6 (alle MIT, reines Rust, genau gepinnt); APE-SDK seit 10.18 (08/2023)
+  BSD-3 (Lizenzseite, Versionsgeschichte, License.txt im SDK 13.72). ape-decoder scheitert an
+  32 Bit, symphonia-codec-wavpack/wavicle ohne .wvc. Keine C-Bibliothek.
+- jam-audio/src/lossless.rs: Erkennung über die Kennung (auch hinter ID3v2), Dekodieren je
+  Block/Rahmen, sample-genaues Spulen, Gapless, WavPack mit .wvc, Lautsprechermaske; Fehler
+  statt Panik (8-Bit-TTA, Float-APE, DSD-WavPack: „nicht unterstützt“). FileDecoder trennt
+  symphonia- und F2-Zweig; Tags des F2-Zweigs über jam-tags.
+- jam-tags/src/apefile.rs: APEv2/ID3v1 am Dateiende (TTA), Cover „Cover Art (Front)“ für
+  TTA/APE/WV (lofty überträgt APE-Bilder nicht ins Tag); fileinfo: TTA-Kopf, Bitrate,
+  ReplayGain-Spitzen, ID3v1 mitschreiben.
+- Endungen wv/tta/ape (Ordner, Bibliothek), Dateidialog-Filter (Portal, zenity, kdialog),
+  Hilfe „Formate“, Konverter-Test mit den drei Quellen. MSRV 1.95.
+- Containerfile: wavpack, cmake, unzip; ttaenc 3.4.1 und mac 13.72 aus den Quellen (SHA-256).
+  make test-formats führt zusätzlich tests/lossless.rs aus (Bit-Vergleich aller Bittiefen und
+  APE-Stufen, Spulen, Gapless, Tags, beschädigte Dateien).
+- PLAN §3/F2, CHANGELOG, README. Version bleibt 0.8.0.
+Angepasste Tests: keine. Rückfragen: 376–382.

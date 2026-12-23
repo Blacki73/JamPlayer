@@ -1,4 +1,5 @@
-//! Dateidekodierung über symphonia (reines Rust).
+//! Dateidekodierung über symphonia (reines Rust); WavPack, TTA und Monkey's Audio über
+//! [`crate::lossless`] (F2).
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -16,9 +17,21 @@ use symphonia::core::meta::{MetadataOptions, StandardTag};
 use symphonia::core::units::{Time, TimeBase};
 
 use crate::error::{AudioError, Result};
+use crate::lossless::{self, Lossless};
 
 /// Dekodiert eine Datei in verschachtelte `f32`-Samples im Quellformat.
 pub struct FileDecoder {
+    inner: Inner,
+    spec: AudioSpec,
+}
+
+enum Inner {
+    Sym(SymDecoder),
+    Lossless(Box<Lossless>),
+}
+
+/// Dekodierung über symphonia.
+struct SymDecoder {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track_id: u32,
@@ -40,6 +53,9 @@ fn sym_err(e: SymError) -> AudioError {
 impl FileDecoder {
     /// Öffnet `path`. `id` wird in die zurückgegebenen Titelinformationen übernommen.
     pub fn open(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
+        if let Some(kind) = lossless::sniff_file(path) {
+            return Self::open_lossless(path, kind, id);
+        }
         let file = File::open(path)?;
         let ext = path.extension().and_then(|e| e.to_str());
         let (dec, mut info) = Self::from_source(Box::new(file), ext, None, path, id)?;
@@ -139,13 +155,55 @@ impl FileDecoder {
 
         Ok((
             Self {
-                format,
-                decoder,
-                track_id,
-                time_base,
+                inner: Inner::Sym(SymDecoder {
+                    format,
+                    decoder,
+                    track_id,
+                    time_base,
+                    spec,
+                    skip_frames: 0,
+                    scratch: Vec::new(),
+                }),
                 spec,
-                skip_frames: 0,
-                scratch: Vec::new(),
+            },
+            info,
+        ))
+    }
+
+    /// WavPack, TTA oder Monkey's Audio (F2).
+    fn open_lossless(path: &Path, kind: lossless::Kind, id: TrackId) -> Result<(Self, TrackInfo)> {
+        let dec = Lossless::open(path, kind)?;
+        let f = &dec.format;
+        let spec = AudioSpec::new(f.sample_rate, f.channels);
+        let channel_layout = match f.channel_mask {
+            Some(m) if m.count_ones() == u32::from(f.channels) => speakers_from_bits(u64::from(m)),
+            _ => default_layout(f.channels),
+        };
+        let mut info = TrackInfo {
+            id,
+            path: PathBuf::from(path),
+            source_spec: spec,
+            bits_per_sample: Some(f.bits),
+            duration: Some(spec.duration_of_frames(f.frames)),
+            title: None,
+            artist: None,
+            album: None,
+            album_artist: None,
+            genre: None,
+            date: None,
+            track_number: None,
+            comment: None,
+            replay_gain: ReplayGain::default(),
+            channel_layout,
+            start: Duration::ZERO,
+            end: None,
+            tag: 0,
+        };
+        read_file_tags(path, &mut info);
+        Ok((
+            Self {
+                inner: Inner::Lossless(Box::new(dec)),
+                spec,
             },
             info,
         ))
@@ -157,6 +215,36 @@ impl FileDecoder {
 
     /// Hängt die Samples des nächsten Pakets an `out` an. `Ok(false)` am Dateiende.
     pub fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        match &mut self.inner {
+            Inner::Sym(d) => d.decode_next(out),
+            Inner::Lossless(d) => d.decode_next(out),
+        }
+    }
+
+    /// Springt exakt zu Frame `target` (Ausgabe beginnt genau dort). Liefert das erreichte Frame
+    /// (nur größer als `target`, wenn das Format nicht genauer suchen kann).
+    pub fn seek_frame(&mut self, target: u64) -> Result<u64> {
+        match &mut self.inner {
+            Inner::Sym(d) => d.seek_frame(target),
+            Inner::Lossless(d) => Ok(d.seek_frame(target)),
+        }
+    }
+
+    /// Springt an `pos`. Gibt die erreichte Position zurück.
+    pub fn seek(&mut self, pos: Duration) -> Result<Duration> {
+        match &mut self.inner {
+            Inner::Sym(d) => d.seek(pos),
+            Inner::Lossless(d) => {
+                let rate = f64::from(self.spec.sample_rate);
+                let f = d.seek_frame((pos.as_secs_f64() * rate).round() as u64);
+                Ok(Duration::from_secs_f64(f as f64 / rate))
+            }
+        }
+    }
+}
+
+impl SymDecoder {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
         loop {
             let packet = match self.format.next_packet() {
                 Ok(Some(p)) => p,
@@ -195,10 +283,7 @@ impl FileDecoder {
         }
     }
 
-    /// Springt sample-genau an `pos`. Gibt die erreichte Position zurück.
-    /// Springt exakt zu Frame `target` (Ausgabe beginnt genau dort). Liefert das erreichte Frame
-    /// (nur größer als `target`, wenn das Format nicht genauer suchen kann).
-    pub fn seek_frame(&mut self, target: u64) -> Result<u64> {
+    fn seek_frame(&mut self, target: u64) -> Result<u64> {
         let rate = f64::from(self.spec.sample_rate);
         // knapp davor zielen, Rest exakt überspringen
         let t = (target as f64 - 0.5).max(0.0) / rate;
@@ -212,7 +297,7 @@ impl FileDecoder {
         }
     }
 
-    pub fn seek(&mut self, pos: Duration) -> Result<Duration> {
+    fn seek(&mut self, pos: Duration) -> Result<Duration> {
         let time = Time::try_from_secs_f64(pos.as_secs_f64())
             .ok_or_else(|| AudioError::Decode("ungültige Zielposition".into()))?;
         let seeked = self
@@ -329,6 +414,32 @@ fn read_riff_info(path: &Path, info: &mut TrackInfo) {
     if info.track_number.is_none() {
         info.track_number = t.track_number;
     }
+}
+
+/// Tags über `jam-tags` (APEv2/ID3v1 der F2-Formate, Rückfrage 380). Fehler werden ignoriert.
+fn read_file_tags(path: &Path, info: &mut TrackInfo) {
+    let Ok(fi) = jam_tags::fileinfo::read(path) else {
+        return;
+    };
+    let t = &fi.tags;
+    let some = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
+    info.title = some(&t.title);
+    info.artist = some(&t.artist);
+    info.album = some(&t.album);
+    info.album_artist = some(&t.album_artist);
+    info.genre = some(&t.genre);
+    info.date = some(&t.year);
+    info.comment = some(&t.comment);
+    info.track_number = t
+        .track
+        .split('/')
+        .next()
+        .and_then(|n| n.trim().parse().ok());
+    let rg = |v: &Option<String>| v.as_deref().and_then(ReplayGain::parse_value);
+    info.replay_gain.track_gain_db = rg(&fi.replay_gain.0);
+    info.replay_gain.album_gain_db = rg(&fi.replay_gain.1);
+    info.replay_gain.track_peak = rg(&fi.replay_gain_peak.0);
+    info.replay_gain.album_peak = rg(&fi.replay_gain_peak.1);
 }
 
 /// Kanäle liegen in aufsteigender Bitreihenfolge vor (wie bei WAVE_FORMAT_EXTENSIBLE).

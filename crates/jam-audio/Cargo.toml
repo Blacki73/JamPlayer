@@ -11,6 +11,10 @@ publish = false
 jam-core = { path = "../jam-core" }
 jam-dsp = { path = "../jam-dsp" }
 jam-tags = { path = "../jam-tags" }
+# Verlustfreie Formate (F2, Rückfragen 376–378); 0.0.x: genau gepinnt
+oxideav-wavpack = "=0.0.6"
+oxideav-tta = { version = "=0.0.5", default-features = false }
+oxideav-ape = { version = "=0.0.6", default-features = false }
 symphonia = { version = "0.6", features = ["all"] }
 rubato = "5"
 rtrb = "0.4"
