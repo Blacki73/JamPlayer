@@ -6,6 +6,10 @@
 //! Z2: Wert im Editor ändern (Abstand von `Play`), Vorschau zeigt die Änderung, Strg+Z stellt
 //! wieder her, Strg+Y wiederholt, Strg+S speichert, Neustart auf der Datei zeigt die Änderung.
 //!
+//! Z3: Bild importieren (Strg+I, Dateiwahl über den Testzugang `JAMPLAYER_TEST_CHOOSE`), dem
+//! Knopf `Play` zuweisen (Editor der Eigenschaft `Skin`, Ende wählt das neue Bild), Vorschau
+//! zeigt es, Strg+S, Neustart zeigt es weiter.
+//!
 //! Start: `make test-gui` (Xvfb 1280×1024).
 
 use std::path::Path;
@@ -308,15 +312,27 @@ const BACKSPACE: u32 = 0xFF08;
 
 /// Editor starten und Fenster suchen.
 fn launch(skin: &Path, state: &Path) -> (Kill, RustConnection, Window, Window) {
+    launch_with(skin, state, None)
+}
+
+/// Wie [`launch`], wahlweise mit fester Antwort der Dateiwahl.
+fn launch_with(
+    skin: &Path,
+    state: &Path,
+    choose: Option<&Path>,
+) -> (Kill, RustConnection, Window, Window) {
     let _ = std::fs::remove_file(state);
-    let child = Command::new(env!("CARGO_BIN_EXE_jam-skin-editor"))
-        .arg(skin)
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_jam-skin-editor"));
+    cmd.arg(skin)
         .env("JAM_SKIN_EDITOR_STATE", state)
         .env("LANG", "C.UTF-8")
         .env_remove("LC_ALL")
-        .env_remove("LC_MESSAGES")
-        .spawn()
-        .unwrap();
+        .env_remove("LC_MESSAGES");
+    match choose {
+        Some(p) => cmd.env("JAMPLAYER_TEST_CHOOSE", p),
+        None => cmd.env_remove("JAMPLAYER_TEST_CHOOSE"),
+    };
+    let child = cmd.spawn().unwrap();
     let kill = Kill(child);
     let (conn, screen) = RustConnection::connect(None).expect("X-Server");
     let root = conn.setup().roots[screen].root;
@@ -481,5 +497,115 @@ fn edit_undo_save_reopen() {
         &["selected=AIMPMainForm/AIMPMainForm/Form", "dirty=false"],
     );
     wait_preview(&conn, win, &changed, "nach Neustart");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const F4: u32 = 0xFFC1;
+const END: u32 = 0xFF57;
+
+/// Wartet, bis eine Zeile des Zustands mit `prefix` beginnt und `part` enthält.
+fn wait_line(path: &Path, prefix: &str, part: &str) -> String {
+    let start = Instant::now();
+    loop {
+        let s = std::fs::read_to_string(path).unwrap_or_default();
+        if s.lines().any(|l| l.starts_with(prefix) && l.contains(part)) {
+            return s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT,
+            "Zustand ohne {prefix}…{part}:\n{s}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn import_assign_save_reopen() {
+    let dir = std::env::temp_dir().join(format!("jam-skin-editor-gui3-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = testskin::acs5();
+    let skin_path = dir.join("res.acs5");
+    std::fs::write(&skin_path, &file).unwrap();
+    let state = dir.join("state.txt");
+    // eigenes Bild: 10×10 gelb
+    let png_path = dir.join("neu.png");
+    let rgba = [250u8, 250, 0, 255].repeat(100);
+    std::fs::write(&png_path, jam_render::encode_png(10, 10, &rgba).unwrap()).unwrap();
+    let (px, py, pw, ph) = testskin::PLAY;
+    let saved;
+    {
+        let (_kill, conn, root, win) = launch_with(&skin_path, &state, Some(&png_path));
+        wait_state(
+            &state,
+            &["selected=AIMPMainForm/AIMPMainForm/Form", "dirty=false"],
+        );
+        wait_preview(&conn, win, &expected_preview(&file), "Start");
+        let (ox, oy) = origin(&conn, win, root);
+        click(&conn, root, ox + LIST.0 as i16 + 40, oy + LIST.1 as i16 + 5);
+        conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        // Strg+I importiert die vom Testzugang gewählte Datei
+        press(&conn, root, 'i' as u32, true);
+        let s = wait_state(
+            &state,
+            &[
+                "tab=resources",
+                "resource=neu",
+                "res=neu|Bild|unused",
+                "dirty=true",
+            ],
+        );
+        assert!(
+            state_value(&s, "undo=").is_some_and(|u| u.contains("importieren")),
+            "{s}"
+        );
+        // zurück zur Struktur, Play wählen, Skin = neu
+        press(&conn, root, F4, false);
+        wait_state(&state, &["tab=tree"]);
+        type_text(&conn, root, "play");
+        let s = wait_state(&state, &["selected=AIMPMainForm/Play/Button"]);
+        let y: i32 = state_value(&s, "rowy=Skin|")
+            .expect("Zeile sichtbar")
+            .parse()
+            .unwrap();
+        click(&conn, root, ox + 720, oy + y as i16);
+        wait_state(&state, &["row=Skin", "focus=Inspector"]);
+        press(&conn, root, RETURN, false);
+        wait_state(&state, &["focus=Edit"]);
+        press(&conn, root, END, false);
+        press(&conn, root, RETURN, false);
+        wait_line(&state, "prop=Skin|", "|neu|");
+        wait_state(&state, &["focus=Inspector"]);
+        // Strg+S; erwartet: Ruhebild der Engine aus der gespeicherten Datei, mit Rahmen
+        press(&conn, root, 's' as u32, true);
+        wait_state(&state, &["dirty=false"]);
+        saved = std::fs::read(&skin_path).unwrap();
+        let want = expected_preview(&saved);
+        // das neue Bild ist im Knopf zu sehen (gelb)
+        assert_eq!(
+            want.pixel(px + 2, py + 2),
+            Some(jam_render::Pargb::from_argb(0xFFFA_FA00).0)
+        );
+        wait_preview(
+            &conn,
+            win,
+            &with_frame(want, (px, py, pw, ph)),
+            "nach Zuweisung",
+        );
+    }
+    // Neustart: neues Bild weiter sichtbar, Ressource benutzt
+    let (_kill, conn, _root, win) = launch(&skin_path, &state);
+    wait_state(
+        &state,
+        &[
+            "selected=AIMPMainForm/AIMPMainForm/Form",
+            "dirty=false",
+            "res=neu|Bild|used",
+        ],
+    );
+    wait_preview(&conn, win, &expected_preview(&saved), "nach Neustart");
     let _ = std::fs::remove_dir_all(&dir);
 }

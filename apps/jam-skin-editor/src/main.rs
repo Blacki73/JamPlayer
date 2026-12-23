@@ -14,6 +14,7 @@ mod editors;
 mod i18n;
 mod inspect;
 mod model;
+mod res;
 #[cfg(test)]
 mod testskin;
 mod ui;

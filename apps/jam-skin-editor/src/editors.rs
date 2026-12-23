@@ -467,6 +467,15 @@ impl FieldEditor {
                 };
                 true
             }
+            // Pos1/Ende in Auswahllisten (Z3: neu importierte Ressourcen stehen am Ende)
+            Some(Key::Home) | Some(Key::End) if !self.options.is_empty() => {
+                self.choice = if k == Some(Key::Home) {
+                    0
+                } else {
+                    self.options.len() - 1
+                };
+                true
+            }
             Some(Key::Up) | Some(Key::Down) if self.kind == EditKind::Number => {
                 let d = if k == Some(Key::Up) { 1 } else { -1 };
                 match self.fields[0].trim().parse::<i32>() {
