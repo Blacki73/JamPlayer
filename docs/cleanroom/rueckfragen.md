@@ -1829,3 +1829,19 @@ Messverfahren aller Zahlen: eigene Testsignale (Sinus je Kanal mit Stille, dazu 
 | 388 | 2026-12-23 | F3 (Einbindung) | **Speicher und Gapless.** AC-3/E-AC-3/DTS-Rohströme werden wie in F2 ganz in den Speicher gelesen (Index der Rahmen, Spulen rahmengenau mit 1–2 Rahmen Vorlauf, dann sample-genau). Diese Formate haben keine Gapless-Angaben: ausgegeben wird alles, was der Dekoder liefert (wie ffmpeg). Musepack wird gestreamt (Gapless aus dem Kopf). Opus: Pre-Skip und Endkürzung aus dem Ogg-Strom. Netzströme dieser Formate gibt es nicht. | Wie beschrieben; als bekannte Grenze im CHANGELOG. |
 | 389 | 2026-12-23 | F3 (Testdaten) | **Werkzeuge für die Testdaten.** `ffmpeg` (nur Testwerkzeug: AC-3/E-AC-3/DTS kodieren, Matroska/MP4 schreiben, Referenzdekoder), `musepack-tools` (`mpcenc`, `mpcdec`, `mpcgain`), `opus-tools` (schon da: `opusenc`, `opusdec`). Alle aus Debian 12, keine Quellbauten nötig. Die Tests überspringen sich, wenn ein Werkzeug fehlt. | Im Containerfile nachgetragen; `make test-formats` führt `tests/lossy.rs` aus, Opus zusätzlich mit `--features opus`. |
 | 390 | 2026-12-23 | F3 (Tags, Info) | **Tags und Dateiinfo.** Musepack: APEv2 (mit Titelbild) und ID3v1 lesen/schreiben über den F2-Weg; ReplayGain aus APEv2, sonst aus dem SV8-Kopf (`mpcgain`). Opus: Vorbis-Kommentare und `METADATA_BLOCK_PICTURE` über `lofty`; `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` werden nur ohne ReplayGain-Tags benutzt und auf ReplayGain-Bezug umgerechnet (+5 dB, −23 → −18 LUFS). AC-3/E-AC-3/DTS: keine Tags (Rohströme haben keine), Info (Format, Rate, Kanäle, Dauer, Bitrate) aus den Rahmenköpfen, „DTS (in WAV)“ bei DTS in WAV; nicht schreibbar. | Wie beschrieben. Frage: Sollen für `.ac3`/`.dts` APEv2/ID3v1 am Dateiende geschrieben werden dürfen (manche Programme tun das)? Bis dahin nicht. |
+
+### Antwort des Spec-Teams zu 383–390 (2026-12-23)
+
+| # | Antwort |
+|---|---|
+| 383 | SV7 zurückgestellt (Hinweis auf `mpc2sv8` in Hilfe/CHANGELOG); später neu prüfen. |
+| 384 | E-AC-3 anbieten. Patentangaben bleiben Recherche des Teams, keine Rechtsberatung; in CHANGELOG nicht als „patentfrei“ bewerben. |
+| 385 | DTS-Kern reicht für 0.9.0; HD-Erweiterungen nicht geplant. |
+| 386 | **Entscheidung des Projektinhabers (2026-12-23):** Opus einschalten (`symphonia-opus` =0.1.3, Feature standardmäßig an). Ersetzt die Entscheidung zu 330. MPL-2.0 ohne Exhibit-B-Vermerk („Incompatible With Secondary Licenses“ nicht gesetzt) – mit GPL-3.0-or-later vereinbar; MPL-Lizenztext in die Paket-Lizenzhinweise aufnehmen. |
+| 387 | **Entscheidung des Projektinhabers:** WMA nicht in 0.9.0; später eigener Schritt nach Klärung der Patentlage. |
+| 388–389 | Einverstanden. |
+| 390 | Keine Tags in rohe `.ac3`/`.dts` schreiben (kein Standard); nur lesen, falls vorhanden. |
+
+Geprüft nach dem Zusammenführen (2cc9f16): make ci grün (1112 Tests). Neue Crates gesichtet:
+musepack-rs (BSD-3, forbid unsafe), oxideav-ac3 (MIT, `unsafe` nur in einem Test), oxideav-dts (MIT,
+forbid unsafe), symphonia-opus (MPL-2.0, forbid unsafe).

@@ -5238,3 +5238,6 @@ Angepasste Tests: keine. Rückfragen: 376–382.
 - PLAN §3/F3, CHANGELOG (F3, bekannte Grenzen inkl. Antwort 379), README/BUILD.md (MSRV 1.95).
   Version bleibt 0.8.0.
 Angepasste Tests: keine. Rückfragen: 383–390.
+
+2026-12-23 Spec-Team: F3 zusammengeführt (2cc9f16), Antworten 383–390; make ci grün (1112 Tests).
+  Projektinhaber entscheidet: Opus einschalten (386), WMA später (387); PLAN §6 aktualisiert.
