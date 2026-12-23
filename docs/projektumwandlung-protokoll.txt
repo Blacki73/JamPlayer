@@ -5115,3 +5115,24 @@ Angepasste Tests: res::tests::import_fonts_scripts_and_rejects (Quelltext wird j
   jetzt den Parser aus jam-skin-format statt der eigenen Testkopie. Rückfragen: 362–368.
 
 2026-12-23 Spec-Team: Z5 zusammengeführt (5cb4c91), Antworten 362–368; make ci grün (1047 Tests).
+
+2026-12-23 Implementierungs-Team: Z6 Kopieren/Klonen, neuer Skin, Bearbeiten in der Vorschau
+(Branch t08-z6, Basis 5eaae47).
+- Skin-Editor: Modul clip (Ablage als Text-XML, benutzte Ressourcen sammeln, Einfügen
+  vorbereiten: eindeutige Namen, Bindungen und Skripte umgestellt, Ressourcen übernehmen bzw.
+  bei Konflikt umbenennen; script::rename_names_in_data); app/clipops.rs (Strg+C/X/V,
+  „Formular klonen“, „Neuer Skin“ Strg+N mit Modell ohne Datei); Modul template (eigene
+  Vorlage, Bilder im Code erzeugt); Modul arrange (Rückrechnung nach skin-layout §2/§3,
+  Ausrichtungshilfen, Raster, Griffe, Ausrichten/Verteilen); app/preview.rs (Ziehen, Größe,
+  Rahmen, Strg+Klick, Pfeiltasten, Hilfslinien, Fokus „Preview“); Menü „Anordnen“.
+- Tests: clip::tests (5), template::tests (2: Engine lädt und zeichnet, Knöpfe lösen Aktionen
+  aus), arrange::tests (4), app::tests_z6 (9: Kopieren/Ausschneiden/Einfügen mit Undo,
+  Mehrfachauswahl zwischen zwei Editoren/Skins mit Ressourcen, Formular klonen, neuer Skin →
+  Speichern → Engine, Ziehen mit Hilfslinien/Raster, Größe am Griff, Ablehnungen,
+  Pfeiltasten, Ausrichten/Verteilen, Rahmen); Xvfb-Test new_skin_drag_undo_paste_save_player
+  (Strg+C, Strg+N, Ziehen, Strg+Z, Strg+V, Speichern, Player öffnet den Skin, „Schließen“
+  beendet ihn). Nur eigene Testdaten; testdata/thirdparty nicht gelesen. Keine neuen
+  Abhängigkeiten. CHANGELOG: „Bekannte Grenzen“ (Antwort zu 366) ergänzt.
+Angepasste Tests: app::tests::preview_matches_rest_image_and_click_selects (nach Klick in die
+  Vorschau erscheinen Griffe; geprüft werden jetzt Griff und Elementmitte statt Rahmenkante).
+  Rückfragen: 369–373.

@@ -25,10 +25,12 @@
 //! Vorschau und Inspektor (Fokus „Code“); Strg+H legt für das gewählte Ereignis einen Handler
 //! bzw. für ein Formular das Formularskript an. Bindungen sind Zeilen des Inspektors.
 
+mod clipops;
 mod draw;
 mod modal;
 mod ops;
 mod panel;
+mod preview;
 mod resops;
 mod script;
 mod texedit;
@@ -89,6 +91,8 @@ pub enum Focus {
     Edit,
     /// Skript-Editor (Z5)
     Code,
+    /// Vorschau (Z6): Pfeiltasten verschieben die Auswahl
+    Preview,
 }
 
 /// Menüs der Werkzeugleiste.
@@ -97,6 +101,8 @@ pub enum Menu {
     File,
     Edit,
     Res,
+    /// Anordnen (Z6)
+    Arrange,
 }
 
 /// Befehle der Menüs.
@@ -130,6 +136,14 @@ pub enum Cmd {
     EditTexture,
     EditScript,
     NewHandler,
+    // Z6
+    NewSkin,
+    Copy,
+    Cut,
+    Paste,
+    CloneForm,
+    ToggleGrid,
+    Align(crate::arrange::Align),
 }
 
 /// Was nach „Speichern/Verwerfen“ geschieht.
@@ -140,6 +154,8 @@ pub enum After {
     OpenDialog,
     /// diese Datei öffnen
     Open(PathBuf),
+    /// neuen Skin aus der Vorlage anlegen (Z6)
+    NewSkin,
 }
 
 /// Wofür eine Frage dient (Z5).
@@ -157,6 +173,8 @@ pub enum PromptFor {
     /// Baumeintrag umbenennen
     Rename(usize),
     NewForm,
+    /// gewähltes Formular klonen (Z6)
+    CloneForm(usize),
     /// Ressource (Index in `Skin::resources`) umbenennen
     ResRename(usize),
 }
@@ -273,6 +291,7 @@ pub struct Areas {
     pub menu_file: Rect,
     pub menu_edit: Rect,
     pub menu_res: Rect,
+    pub menu_arrange: Rect,
     pub tab_tree: Rect,
     pub tab_res: Rect,
     pub filter: Rect,
@@ -295,6 +314,7 @@ impl Areas {
             menu_file: Rect::new(8, HEAD_H + 5, 80, 22),
             menu_edit: Rect::new(92, HEAD_H + 5, 100, 22),
             menu_res: Rect::new(196, HEAD_H + 5, 100, 22),
+            menu_arrange: Rect::new(300, HEAD_H + 5, 100, 22),
             tab_tree: Rect::new(6, top + 4, tabw, 22),
             tab_res: Rect::new(10 + tabw, top + 4, tabw, 22),
             filter: Rect::new(6, top + 30, LEFT_W - 12, 22),
@@ -409,6 +429,14 @@ pub struct Editor {
     pub menu: Option<Menu>,
     pub modal: Option<Modal>,
     pub drag: Option<TreeDrag>,
+    /// weitere gewählte Elemente des aktuellen Formulars (Z6, Mehrfachauswahl)
+    pub multi: Vec<ElPath>,
+    /// Ziehen in der Vorschau (Z6)
+    pub pdrag: Option<preview::PreviewDrag>,
+    /// Raster beim Verschieben (Z6)
+    pub grid: bool,
+    /// Zwischenablage (Z6; in Tests nur lokal)
+    pub clip: jam_desktop::clipboard::Clipboard,
     look: MenuLook,
     palette: Palette,
     mods: KeyModifiers,
@@ -448,6 +476,14 @@ impl Editor {
             menu: None,
             modal: None,
             drag: None,
+            multi: Vec::new(),
+            clip: {
+                let mut c = jam_desktop::clipboard::Clipboard::default();
+                c.local_only = cfg!(test);
+                c
+            },
+            pdrag: None,
+            grid: true,
             look,
             palette,
             mods: KeyModifiers::default(),
@@ -490,12 +526,16 @@ impl Editor {
         self.modal = None;
         self.focus = Focus::List;
         self.history = History::default();
+        self.multi.clear();
+        self.pdrag = None;
         self.model = Some(m);
     }
 
     /// Ungespeicherte Änderungen?
     pub fn dirty(&self) -> bool {
-        self.model.is_some() && self.history.dirty()
+        self.model
+            .as_ref()
+            .is_some_and(|m| m.untitled || self.history.dirty())
     }
 
     // ---------- Listen ----------
@@ -621,6 +661,7 @@ impl Editor {
 
     fn select_entry(&mut self, k: Option<usize>) {
         if self.selected != k {
+            self.multi.clear();
             self.close_editor(true);
             self.insp_scroll = 0;
             self.insp_sel = None;
@@ -1060,6 +1101,10 @@ impl Editor {
                 self.open(&p);
                 redraw()
             }
+            After::NewSkin => {
+                self.new_skin();
+                redraw()
+            }
         }
     }
 
@@ -1100,6 +1145,7 @@ impl Editor {
                     (a.menu_file, Menu::File),
                     (a.menu_edit, Menu::Edit),
                     (a.menu_res, Menu::Res),
+                    (a.menu_arrange, Menu::Arrange),
                 ] {
                     if r.contains(x, y) && menu != m {
                         self.menu = Some(m);
@@ -1112,6 +1158,7 @@ impl Editor {
         let a = Areas::of(self.size);
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => {
+                self.pdrag = None;
                 if a.close.contains(x, y) {
                     return self.guarded(After::Close);
                 }
@@ -1134,6 +1181,11 @@ impl Editor {
                 if a.menu_res.contains(x, y) {
                     self.close_editor(true);
                     self.menu = Some(Menu::Res);
+                    return redraw();
+                }
+                if a.menu_arrange.contains(x, y) {
+                    self.close_editor(true);
+                    self.menu = Some(Menu::Arrange);
                     return redraw();
                 }
                 if self.editor.is_some() && a.panel().contains(x, y) {
@@ -1218,19 +1270,17 @@ impl Editor {
                     return self.tex_pointer(ev);
                 }
                 if a.preview.contains(x, y) && self.tab == Tab::Tree {
-                    self.close_editor(true);
-                    let (ox, oy) = self.preview_origin();
-                    if let Some(fi) = self.current_form() {
-                        let node = self
-                            .model
-                            .as_ref()
-                            .and_then(|m| m.node_at(fi, x - ox, y - oy));
-                        self.select_node(fi, node);
-                        self.focus = Focus::List;
-                        return redraw();
-                    }
+                    return self.preview_pointer(ev);
                 }
                 Reaction::default()
+            }
+            PointerEvent::Moved(..)
+            | PointerEvent::Released(..)
+            | PointerEvent::Cancel
+            | PointerEvent::Left
+                if self.pdrag.is_some() =>
+            {
+                self.preview_pointer(ev)
             }
             PointerEvent::Moved(x, y) => {
                 if self.tex.as_ref().is_some_and(|t| t.drag.is_some()) {
@@ -1404,6 +1454,11 @@ impl Editor {
                 ('z', true) | ('y', _) => Cmd::Redo,
                 ('d', _) => Cmd::Duplicate,
                 ('n', true) => Cmd::NewForm,
+                ('n', false) => Cmd::NewSkin,
+                ('c', false) => Cmd::Copy,
+                ('x', false) => Cmd::Cut,
+                ('v', false) => Cmd::Paste,
+                ('g', false) => Cmd::ToggleGrid,
                 ('i', _) => Cmd::Import,
                 ('t', _) => Cmd::EditTexture,
                 ('h', _) => Cmd::NewHandler,
@@ -1418,6 +1473,11 @@ impl Editor {
         }
         if self.focus == Focus::Edit && self.editor.is_some() {
             return self.panel_key(k, text);
+        }
+        if self.focus == Focus::Preview && self.tab == Tab::Tree {
+            if let Some(r) = self.preview_key(k) {
+                return r;
+            }
         }
         if self.focus == Focus::Inspector && self.tab == Tab::Tree {
             match k {
@@ -1568,6 +1628,7 @@ impl Editor {
         let mut s = String::new();
         if let Some(m) = &self.model {
             s.push_str(&format!("file={}\n", m.path.display()));
+            s.push_str(&self.preview_state());
         }
         s.push_str(&format!(
             "tab={}\nfilter={}\nfocus={:?}\ndirty={}\ntitle={}\n",
@@ -1922,3 +1983,5 @@ mod tests_res;
 mod tests_script;
 #[cfg(test)]
 mod tests_tex;
+#[cfg(test)]
+mod tests_z6;

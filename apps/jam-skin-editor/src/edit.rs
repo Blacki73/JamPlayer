@@ -13,7 +13,7 @@ use jam_skin_format::{Resource, ResourceKind, Skin};
 
 /// Ein Schritt im Pfad: Hintergrundobjekt (`item`) oder Steuerelement (`control`) mit Index
 /// unter allen gleichartigen Kindern (über alle `items`- bzw. `controls`-Gruppen).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PathStep {
     pub item: bool,
     pub idx: usize,

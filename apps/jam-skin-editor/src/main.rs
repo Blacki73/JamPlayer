@@ -7,7 +7,9 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod arrange;
 mod catalog;
+mod clip;
 mod defaults;
 mod edit;
 mod editors;
@@ -16,6 +18,7 @@ mod inspect;
 mod model;
 mod res;
 mod script;
+mod template;
 #[cfg(test)]
 mod testskin;
 mod tex;

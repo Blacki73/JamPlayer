@@ -57,12 +57,37 @@ Schwerpunkt: Skin-Editor (Z1–Z7).
   Bindungen sind im Inspektor bearbeitbar (Ziel-Pin, Quelle, Quell-Pin, Ausdruck mit
   Prüfung, Textformat; anlegen, ändern, löschen), die Vorschau folgt. Beim Umbenennen eines
   Elements werden Fundstellen in Skripten zur Änderung angeboten.
+- **Skin-Editor: Kopieren/Klonen, neuer Skin, Bearbeiten in der Vorschau (Z6):**
+  Ausschneiden, Kopieren, Einfügen (Strg+X/C/V) von Elementen samt Teilbaum, Bindungen,
+  Skripten und Ressourcen – auch zwischen Formularen, Fenstern und Skins (Zwischenablage als
+  Text-XML mit eigenem Typ). Namen werden eindeutig gemacht, Bindungen und `FindObject` in
+  mitkopierten Skripten auf die neuen Namen umgestellt, Verweise nach außen bleiben; fehlende
+  Ressourcen werden mitkopiert, bei Namenskonflikt umbenannt. „Formular klonen“ mit allen
+  Elementen und Skripten. „Neuer Skin“ (Strg+N) aus eigener Vorlage: Hauptfenster mit
+  Titelleiste, Wiedergabeknöpfen, Zeit, Titel, Lautstärke und Playlist; der Player lädt und
+  bedient ihn. In der Vorschau: Elemente mit der Maus verschieben und an Griffen in der Größe
+  ändern, Pfeiltasten (1 px, Umschalt 10 px), Ausrichtungshilfen an Kanten und Mitten,
+  abschaltbares Raster (Strg+G), Mehrfachauswahl (Strg+Klick, Rahmen), Menü „Anordnen“
+  (ausrichten, gleichmäßig verteilen). Lage wird in `PlaceInfo` bzw. `AlignmentMargins`
+  zurückgerechnet; alles mit Rückgängig, ein Ziehen ist ein Schritt.
 
 ### Behoben
 
 - **BUG-024:** Textbreiten in Editor und Player-Dialogen waren etwas größer als der
   gezeichnete Text (Schreibmarke stand rechts daneben); Verweise im Inspektor des Skin-Editors
   sind wieder unterstrichen.
+- **BUG-025:** Die MPRIS-Kennung eines Radiotitels konnte unter Last zum vorigen Titel
+  gehören (Zustand wurde zweimal gelesen).
+
+### Bekannte Grenzen
+
+- **Skript-Editor (Z5):** Was der Syntaxbaum nicht abbildet, lehnt der Parser mit Meldung ab:
+  globale `var`, lokale `const`, `try … except`, Feld-Literale `[a, b]`. Indizes `a[i]` werden
+  wie Aufrufe gelesen und als `a(i)` ausgegeben; Parametermodifikatoren `const`/`out`
+  entfallen. Kommentare und eigene Formatierung gehen beim Speichern verloren.
+- **Vorschau (Z6):** Die Größe von Hintergrundobjekten (`Alignment`) lässt sich nicht mit der
+  Maus ändern, verschoben werden sie nur innerhalb ihrer `AlignmentMargins`; das Formular
+  selbst wird nicht verschoben.
 
 ## 0.7.0 – Testversion (2026-12-22)
 
