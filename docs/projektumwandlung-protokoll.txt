@@ -5065,3 +5065,5 @@ Angepasste Tests: app::tests::resources_and_back_references (F4 statt Tab für d
   Workspace). testdata/thirdparty nicht gelesen.
 Angepasste Tests: app::tests::resources_and_back_references (Rückverweise sind jetzt Sprünge:
   `link=` statt `text=` im Zustand). Rückfragen: 348–355.
+
+2026-12-23 Spec-Team: Z3 zusammengeführt (9ab04a0), Antworten 348–355; make ci grün (1011 Tests).

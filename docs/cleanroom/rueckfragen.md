@@ -1700,3 +1700,12 @@ Geprüft nach dem Zusammenführen (e9309da): make ci grün (993 Tests).
 | 353 | 2026-12-23 | Z3 Nr. 4 (Umbenennen) | **Welche Verweise werden nachgezogen?** | Alle Eigenschaftswerte (`value`, `link`) in Formularen, Bildbeschreibungen und im Schema, die dem alten Namen gleichen (ohne Groß-/Kleinschreibung, auch ohne Endung, wie in 338); die geänderten Stellen werden als Liste gezeigt. Bindungen verweisen auf Elemente/Aktionen, nicht auf Ressourcen. Schriften: Verweise über den Familiennamen bleiben (Hinweis). Skripte und Formularskripte werden nur gemeldet (Zeichenkette im Skript, Formularskript läuft nach Umbenennen nicht mehr). Ein Schritt im Verlauf. |
 | 354 | 2026-12-23 | Z3 Nr. 2 (Export) | **Exportformate** | Bilder und Bitmaps: PNG (Pixel wie die Engine sie liest, ungemultipliziert) oder Original (`.img` = ACLIMG32-Bytes, `.bmp`); Bildbeschreibungen und Layouts als Text-XML (`.xml`); Schriften `.ttf`, Skripte `.script` (FSXMLBIN), Sprachen `.lng`, sonst `.bin` – jeweils die Bytes der Ressource. „Alle exportieren“ schreibt alle außer Layouts (PNG für Bilder) in einen Ordner; gleiche Dateinamen bekommen `_2`, `_3`. |
 | 355 | 2026-12-23 | Z3 Nr. 3/6/7 (Ersetzen, Abhängigkeiten, Filter) | **Bedienung** | Menü „Ressourcen“ (Importieren Strg+I, Ersetzen, Exportieren Strg+E, Original, Alle Strg+Umschalt+E, Umbenennen F2, Löschen Entf, Ungenutzte finden, Nur ungenutzte zeigen); in der Ressourcenliste Einfg/Entf/F2. Ablegen: Skin-Dateien werden geöffnet, alle anderen importiert. Ersetzen nimmt nur dieselbe Namensgruppe (Bild durch Bild usw.; nicht Bildbeschreibungen/Sprachen). Rückverweise im Inspektor springen in den Baum, „Verwendete Ressourcen“ eines Elements in die Liste (Klick oder Tab + Enter). Ungenutzte erscheinen in der Liste gedämpft, möglicherweise genutzte mit „?“. Nach jeder Änderung baut die Vorschau die betroffenen Formulare mit der Engine neu (auch bei geänderten Bildern/Schriften). |
+
+### Antwort des Spec-Teams zu 348–355 (2026-12-23)
+
+Einverstanden (348–355). Zu 352: Weitere feste Namenskonventionen sind in den Specs nicht belegt;
+die Regeln aus dem Vorschlag bleiben (zusätzlich Ressourcen-IDs der Form `Skin.Fonts.*` aus
+`skin-object-model.md` §3 als „möglicherweise genutzt“ werten, falls noch nicht). Das Spec-Team
+ergänzt bei Befund. BUG-024 (Textmessung) in Z4 klären und beheben.
+
+Geprüft nach dem Zusammenführen (9ab04a0): make ci grün (1011 Tests).
