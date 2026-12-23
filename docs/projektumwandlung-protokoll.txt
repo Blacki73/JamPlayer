@@ -5136,3 +5136,5 @@ Angepasste Tests: res::tests::import_fonts_scripts_and_rejects (Quelltext wird j
 Angepasste Tests: app::tests::preview_matches_rest_image_and_click_selects (nach Klick in die
   Vorschau erscheinen Griffe; geprüft werden jetzt Griff und Elementmitte statt Rahmenkante).
   Rückfragen: 369–373.
+
+2026-12-23 Spec-Team: Z6 zusammengeführt (f56c831), Antworten 369–373; make ci grün (1068 Tests).
