@@ -6,7 +6,7 @@ use jam_render::window::{Key, PointerEvent, Reaction};
 use jam_render::{Rect, Surface};
 
 use super::ops::element_classes;
-use super::{kind_label, redraw, Editor, Modal, PromptFor, ROW_H};
+use super::{kind_label, redraw, AskFor, Editor, Modal, PromptFor, ROW_H};
 use crate::i18n::{tr, trf};
 use crate::ui;
 
@@ -33,6 +33,14 @@ fn button_keys(m: &Modal) -> &'static [&'static str] {
         Modal::Report { .. } => &["dlg.ok"],
         Modal::ConfirmDelete { .. } => &["dlg.delete", "dlg.cancel"],
         Modal::Unused { .. } => &["dlg.delete_checked", "dlg.cancel"],
+        Modal::Ask {
+            purpose: AskFor::SaveWithErrors(..),
+            ..
+        } => &["dlg.save_old_tree", "dlg.goto_error"],
+        Modal::Ask {
+            purpose: AskFor::ScriptRename(_),
+            ..
+        } => &["dlg.change", "dlg.keep"],
     }
 }
 
@@ -41,7 +49,8 @@ fn button_sel(m: &Modal) -> Option<usize> {
     match m {
         Modal::Confirm { sel, .. }
         | Modal::Conflict { sel, .. }
-        | Modal::ConfirmDelete { sel, .. } => Some(*sel),
+        | Modal::ConfirmDelete { sel, .. }
+        | Modal::Ask { sel, .. } => Some(*sel),
         _ => None,
     }
 }
@@ -51,7 +60,9 @@ fn list_state(m: &Modal) -> Option<(usize, usize, Option<usize>)> {
     match m {
         Modal::NewElement { sel, scroll } => Some((element_classes().len(), *scroll, Some(*sel))),
         Modal::Report { lines, scroll, .. } => Some((lines.len(), *scroll, None)),
-        Modal::ConfirmDelete { lines, .. } => Some((lines.len(), 0, None)),
+        Modal::ConfirmDelete { lines, .. } | Modal::Ask { lines, .. } => {
+            Some((lines.len(), 0, None))
+        }
         Modal::Unused { items, sel, scroll } => Some((items.len(), *scroll, Some(*sel))),
         _ => None,
     }
@@ -67,7 +78,7 @@ impl Editor {
         let (bw, bh, top) = match m {
             Modal::NewElement { .. } => (340, 420, 40),
             Modal::Report { .. } | Modal::Unused { .. } => (540, 420, 56),
-            Modal::ConfirmDelete { .. } => (540, 300, 56),
+            Modal::ConfirmDelete { .. } | Modal::Ask { .. } => (540, 300, 56),
             Modal::Conflict { .. } => (480, 170, 0),
             _ => (420, 150, 0),
         };
@@ -159,6 +170,24 @@ impl Editor {
                 }
                 redraw()
             }
+            Modal::Ask { purpose, sel, .. } => match purpose {
+                AskFor::SaveWithErrors(then, script) => {
+                    if sel == 0 {
+                        self.save_with_errors = true;
+                        return self.save(then);
+                    }
+                    self.open_script_named(&script);
+                    self.script_jump_error();
+                    redraw()
+                }
+                AskFor::ScriptRename(step) => {
+                    if sel == 0 {
+                        let sel = self.sel_key();
+                        self.push(*step, sel);
+                    }
+                    redraw()
+                }
+            },
             Modal::Unused { items, .. } => {
                 let chosen: Vec<usize> = items
                     .iter()
@@ -204,7 +233,8 @@ impl Editor {
             },
             Some(Modal::Confirm { sel, .. })
             | Some(Modal::Conflict { sel, .. })
-            | Some(Modal::ConfirmDelete { sel, .. }) => match k {
+            | Some(Modal::ConfirmDelete { sel, .. })
+            | Some(Modal::Ask { sel, .. }) => match k {
                 Some(Key::Left) => *sel = sel.saturating_sub(1),
                 Some(Key::Right) | Some(Key::Tab) => *sel = (*sel + 1) % n_buttons,
                 _ => return Reaction::default(),
@@ -286,7 +316,8 @@ impl Editor {
             match &mut self.modal {
                 Some(Modal::Confirm { sel, .. })
                 | Some(Modal::Conflict { sel, .. })
-                | Some(Modal::ConfirmDelete { sel, .. }) => {
+                | Some(Modal::ConfirmDelete { sel, .. })
+                | Some(Modal::Ask { sel, .. }) => {
                     *sel = i;
                     return self.modal_submit();
                 }
@@ -440,6 +471,22 @@ impl Editor {
                 );
                 self.draw_modal_lines(s, &r, m);
             }
+            Modal::Ask { title, purpose, .. } => {
+                ui::draw_text(s, look, &bold, title, title_r);
+                let hint = match purpose {
+                    AskFor::SaveWithErrors(..) => tr("dlg.script_errors_text"),
+                    AskFor::ScriptRename(_) => tr("dlg.script_rename_text"),
+                };
+                ui::draw_colored(
+                    s,
+                    look,
+                    hint,
+                    Rect::new(b.x + 12, b.y + 32, b.w - 24, ROW_H),
+                    c.dim,
+                    false,
+                );
+                self.draw_modal_lines(s, &r, m);
+            }
             Modal::Unused { items, .. } => {
                 let n = items.iter().filter(|i| i.checked).count();
                 ui::draw_text(
@@ -474,7 +521,9 @@ impl Editor {
         for (k, row) in &r.list {
             let inner = Rect::new(row.x + 4, row.y, row.w - 8, row.h);
             match m {
-                Modal::Report { lines, .. } | Modal::ConfirmDelete { lines, .. } => {
+                Modal::Report { lines, .. }
+                | Modal::ConfirmDelete { lines, .. }
+                | Modal::Ask { lines, .. } => {
                     let t = ui::ellipsize(look, &st, &lines[*k], inner.w);
                     let col = if lines[*k].starts_with("! ") {
                         c.error

@@ -45,6 +45,18 @@ Schwerpunkt: Skin-Editor (Z1–Z7).
   importieren (Bildbeschreibung wird gepflegt), Export über das Ressourcen-Menü. Pipette
   (Farbe und Lage) und Maße eines aufgezogenen Bereichs. Alles mit Rückgängig/Wiederholen,
   sichtbar im Inspektor, gespeichert wie in Z2.
+- **Skin-Editor: Skript-Editor und Bindungen (Z5):** Enter bzw. Strg+T auf einem Skript
+  öffnet es als lesbaren Pascal-Quelltext (Rückwandlung des Syntaxbaums) mit
+  Zeilennummern, Syntaxhervorhebung (Schlüsselwörter, Zeichenketten, Zahlen, Kommentare),
+  Einrücken mit Tab/Umschalt+Tab, Suchen (Strg+F) und laufender Prüfung: Fehler mit Zeile,
+  Spalte und Meldung, Strg+G springt hin. Übersetzbarer Text ändert sofort den Syntaxbaum
+  (FSXMLBIN), Eingaben sind Schritte im Verlauf; Speichern mit Fehlern nur nach Rückfrage
+  (dann der zuletzt gültige Baum). Kommentare gehen beim Speichern verloren (Hinweis).
+  Skript-Quelltext (`.pas`, `.script`) lässt sich importieren. Ereignisse wählen Handler aus
+  den Skripten; „Handler anlegen“ (Strg+H) erzeugt ein Gerüst bzw. das Formularskript.
+  Bindungen sind im Inspektor bearbeitbar (Ziel-Pin, Quelle, Quell-Pin, Ausdruck mit
+  Prüfung, Textformat; anlegen, ändern, löschen), die Vorschau folgt. Beim Umbenennen eines
+  Elements werden Fundstellen in Skripten zur Änderung angeboten.
 
 ### Behoben
 

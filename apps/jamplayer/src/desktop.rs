@@ -407,8 +407,10 @@ pub fn snapshot(s: &Session) -> Snapshot {
         }
         // Internetradio (Y1): Angaben des Stroms; je ICY- bzw. HLS-Titel eine neue
         // `mpris:trackid` (Y6, Antworten 278/311)
-        t.id = crate::radio::title_id(info);
-        if let Some(st) = crate::radio::status_of(info) {
+        // Kennung und Titel aus derselben Ablesung des Stromzustands (BUG-025)
+        let stream = crate::radio::status_of(info);
+        t.id = crate::radio::title_id_with(info, stream.as_ref());
+        if let Some(st) = stream {
             t.length_us = None;
             t.url = Some(st.url.clone());
             if st.stream_title.is_some() {

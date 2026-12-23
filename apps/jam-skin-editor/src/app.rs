@@ -20,12 +20,17 @@
 //! Z4 (Textur-Editor): Enter bzw. Strg+T auf einem Bild öffnet den Textur-Editor in der
 //! Vorschau (Zoom Strg+Plus/Minus, Einzelbild Alt+Links/Rechts, Animation Strg+P, Escape schließt);
 //! seine Einstellungen stehen als Zeilen im Inspektor.
+//!
+//! Z5 (Skripte, Bindungen): Enter bzw. Strg+T auf einem Skript öffnet den Skript-Editor über
+//! Vorschau und Inspektor (Fokus „Code“); Strg+H legt für das gewählte Ereignis einen Handler
+//! bzw. für ein Formular das Formularskript an. Bindungen sind Zeilen des Inspektors.
 
 mod draw;
 mod modal;
 mod ops;
 mod panel;
 mod resops;
+mod script;
 mod texedit;
 
 use std::collections::HashSet;
@@ -82,6 +87,8 @@ pub enum Focus {
     List,
     Inspector,
     Edit,
+    /// Skript-Editor (Z5)
+    Code,
 }
 
 /// Menüs der Werkzeugleiste.
@@ -121,6 +128,8 @@ pub enum Cmd {
     FindUnused,
     ToggleUnused,
     EditTexture,
+    EditScript,
+    NewHandler,
 }
 
 /// Was nach „Speichern/Verwerfen“ geschieht.
@@ -131,6 +140,15 @@ pub enum After {
     OpenDialog,
     /// diese Datei öffnen
     Open(PathBuf),
+}
+
+/// Wofür eine Frage dient (Z5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskFor {
+    /// Speichern trotz Skriptfehlern (zuletzt gültiger Baum) / zur Fehlerstelle (Skript)
+    SaveWithErrors(Option<After>, String),
+    /// Elementnamen auch in Skripten ändern
+    ScriptRename(Box<crate::edit::Step>),
 }
 
 /// Wofür eine Texteingabe dient.
@@ -191,6 +209,13 @@ pub enum Modal {
     /// Löschen einer benutzten Ressource: Löschen / Abbrechen
     ConfirmDelete {
         index: usize,
+        lines: Vec<String>,
+        sel: usize,
+    },
+    /// Frage mit Liste: erster Knopf führt aus, zweiter die Alternative (Z5)
+    Ask {
+        purpose: AskFor,
+        title: String,
         lines: Vec<String>,
         sel: usize,
     },
@@ -369,6 +394,10 @@ pub struct Editor {
     import: Option<resops::ImportJob>,
     /// Textur-Editor (Z4), offen in der Ressourcenansicht
     pub tex: Option<texedit::TexView>,
+    /// Skript-Editor (Z5), offen in der Ressourcenansicht
+    pub script: Option<script::ScriptView>,
+    /// Speichern ohne erneute Frage nach Skriptfehlern (nach Bestätigung)
+    save_with_errors: bool,
     pub insp_scroll: usize,
     /// gewählte Zeile des Inspektors (Name)
     pub insp_sel: Option<String>,
@@ -409,6 +438,8 @@ impl Editor {
             res_unused_only: false,
             import: None,
             tex: None,
+            script: None,
+            save_with_errors: false,
             insp_scroll: 0,
             insp_sel: None,
             preview_scroll: (0, 0),
@@ -449,6 +480,7 @@ impl Editor {
         self.res_unused_only = false;
         self.import = None;
         self.tex = None;
+        self.script = None;
         self.tree_scroll = 0;
         self.res_scroll = 0;
         self.insp_scroll = 0;
@@ -1047,6 +1079,16 @@ impl Editor {
         if self.modal.is_some() {
             return self.modal_pointer(ev);
         }
+        if self.script.is_some() && self.tab == Tab::Resources && self.menu.is_none() {
+            if let PointerEvent::Pressed(x, y, _) | PointerEvent::Wheel(x, y, _) = ev {
+                if self.script_rects().all.contains(x, y) {
+                    return self.script_pointer(ev);
+                }
+                if matches!(ev, PointerEvent::Pressed(..)) {
+                    self.focus = Focus::List;
+                }
+            }
+        }
         if let Some(menu) = self.menu {
             if let PointerEvent::Pressed(x, y, _) = ev {
                 self.menu = None;
@@ -1345,6 +1387,9 @@ impl Editor {
         if let Some(menu) = self.menu {
             return self.menu_key(menu, k);
         }
+        if self.focus == Focus::Code && self.script.is_some() && self.tab == Tab::Resources {
+            return self.script_key(k, text);
+        }
         if self.mods.ctrl {
             let c = match k {
                 Some(Key::Char(c)) => c.to_ascii_lowercase(),
@@ -1361,6 +1406,7 @@ impl Editor {
                 ('n', true) => Cmd::NewForm,
                 ('i', _) => Cmd::Import,
                 ('t', _) => Cmd::EditTexture,
+                ('h', _) => Cmd::NewHandler,
                 ('+', _) | ('=', _) | ('-', _) | ('p', _) if self.tex.is_some() => {
                     return self.tex_key(k).unwrap_or_default();
                 }
@@ -1457,6 +1503,9 @@ impl Editor {
             Some(Key::F2) => return self.run(Cmd::ResRename),
             Some(Key::Enter) if self.tex.is_none() && self.tex_possible() => {
                 return self.run(Cmd::EditTexture);
+            }
+            Some(Key::Enter) if self.script_possible() => {
+                self.open_script();
             }
             Some(Key::F4) => {
                 self.close_editor(true);
@@ -1576,6 +1625,7 @@ impl Editor {
         }
         s.push_str(&format!("visible={}\n", self.visible_tree().len()));
         s.push_str(&self.tex_state());
+        s.push_str(&self.script_state());
         if let Some(m) = &self.model {
             s.push_str(&format!("unused_only={}\n", self.res_unused_only));
             for r in &m.resources {
@@ -1651,6 +1701,7 @@ fn modal_name(m: &Modal) -> &'static str {
         Modal::Conflict { .. } => "conflict",
         Modal::Report { .. } => "report",
         Modal::ConfirmDelete { .. } => "confirmdelete",
+        Modal::Ask { .. } => "ask",
         Modal::Unused { .. } => "unused",
     }
 }
@@ -1867,5 +1918,7 @@ mod tests;
 mod tests_edit;
 #[cfg(test)]
 mod tests_res;
+#[cfg(test)]
+mod tests_script;
 #[cfg(test)]
 mod tests_tex;

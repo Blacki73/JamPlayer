@@ -26,6 +26,8 @@ pub struct ImportJob {
     errors: Vec<String>,
     /// zuletzt importiert (Art, Name)
     last: Option<(ResourceKind, String)>,
+    /// Quelltexte importierter Skripte (Name, Text; `None` = FSXMLBIN ohne eigenen Text)
+    texts: Vec<(String, Option<String>)>,
 }
 
 fn spawn(f: impl FnOnce() -> Choice + Send + 'static) -> Receiver<Choice> {
@@ -282,6 +284,9 @@ impl Editor {
         let index = job.base + job.added.len();
         job.added.push(item.name.clone());
         job.last = Some((item.kind, item.name.clone()));
+        if item.kind == ResourceKind::Script {
+            job.texts.push((item.name.clone(), item.source.clone()));
+        }
         job.changes.push(Change {
             index,
             before: None,
@@ -301,6 +306,9 @@ impl Editor {
             0 => {
                 let old = m.skin.resources[existing].clone();
                 job.last = Some((item.kind, old.name.clone()));
+                if item.kind == ResourceKind::Script {
+                    job.texts.push((old.name.clone(), item.source.clone()));
+                }
                 // schon ersetzt? dann die frühere Ersetzung überschreiben
                 job.changes
                     .retain(|c| !(c.index == existing && c.before.is_some()));
@@ -333,10 +341,15 @@ impl Editor {
         let n = changes.len();
         if n > 0 {
             let sel = self.sel_key();
-            self.push(
-                Step::new(trf("step.import", &[("n", &n.to_string())]), changes),
-                sel,
-            );
+            let mut step = Step::new(trf("step.import", &[("n", &n.to_string())]), changes);
+            for (name, text) in job.texts {
+                let key = crate::script::text_key(&name);
+                let before = self.history.text(&key).map(str::to_owned);
+                if before != text {
+                    step = step.text(key, before, text);
+                }
+            }
+            self.push(step, sel);
             if let Some((kind, name)) = &job.last {
                 self.tab = Tab::Resources;
                 self.select_res(res::name_group(*kind), name);
@@ -394,10 +407,15 @@ impl Editor {
             }),
         };
         let sel = self.sel_key();
-        self.push(
-            Step::new(trf("step.replace", &[("name", &name)]), vec![ch]),
-            sel,
-        );
+        let mut step = Step::new(trf("step.replace", &[("name", &name)]), vec![ch]);
+        if item.kind == ResourceKind::Script {
+            let key = crate::script::text_key(&name);
+            let before = self.history.text(&key).map(str::to_owned);
+            if before != item.source {
+                step = step.text(key, before, item.source.clone());
+            }
+        }
+        self.push(step, sel);
         self.select_res(res::name_group(item.kind), &name);
         Ok(())
     }

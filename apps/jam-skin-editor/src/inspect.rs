@@ -91,6 +91,8 @@ pub enum EditKind {
     Resource(ResKind),
     /// Elementname (Umbenennen)
     Name,
+    /// Bindung (Ziel, Quelle, Quell-Pin, Ausdruck, Textformat; Z5)
+    Binding,
 }
 
 /// Eine Zeile des Inspektors.
@@ -459,13 +461,17 @@ impl Builder<'_> {
                 || (e.is_none_or(|e| e.get_attr("value").is_none())
                     && catalog::prop(self.class, &format!("{path}.Value")).is_some()));
         let key = match kind {
-            Kind::Composite | Kind::Bindings => None,
+            Kind::Composite => None,
+            Kind::Bindings => Some(crate::edit::binding_key(None)),
             _ if value_child => Some(PropKey::value(&format!("{path}.Value"))),
             _ => Some(PropKey::value(path)),
         };
-        let edit = key
-            .as_ref()
-            .and_then(|_| editor(self.class, path, kind, dflt, raw.as_deref()));
+        let edit = if kind == Kind::Bindings {
+            Some(EditKind::Binding)
+        } else {
+            key.as_ref()
+                .and_then(|_| editor(self.class, path, kind, dflt, raw.as_deref()))
+        };
         let resettable = e.is_some() && p.is_some_and(|p| !p.ocr) && key.is_some();
         out.push(Row {
             name: path.to_owned(),
@@ -530,7 +536,7 @@ impl Builder<'_> {
             self.rows(&format!("{path}.{n}"), level, c, None, out);
         }
         if let Some(e) = e {
-            for c in e.children.iter().filter(|c| c.name == "link") {
+            for (i, c) in e.children.iter().filter(|c| c.name == "link").enumerate() {
                 let a = |k: &str| c.get_attr(k).unwrap_or("");
                 let mut v = format!("{}.{}", a("Source"), a("SourcePin"));
                 for extra in ["Expression", "TextFormat"] {
@@ -545,9 +551,9 @@ impl Builder<'_> {
                     value: Some(v),
                     default: Default::Unknown,
                     deviates: false,
-                    key: None,
-                    edit: None,
-                    resettable: false,
+                    key: Some(crate::edit::binding_key(Some(i))),
+                    edit: Some(EditKind::Binding),
+                    resettable: true,
                 });
             }
         }

@@ -612,6 +612,9 @@ impl Editor {
         self.draw_left(&mut s, &a);
         self.draw_preview(&mut s, &a);
         self.draw_right(&mut s, &a);
+        if self.script.is_some() && self.tab == Tab::Resources {
+            self.draw_script(&mut s);
+        }
         self.draw_status(&mut s, &a);
         self.draw_menu(&mut s);
         self.draw_modal(&mut s);

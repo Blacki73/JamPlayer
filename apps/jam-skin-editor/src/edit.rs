@@ -284,6 +284,93 @@ pub fn set_value(el: &mut Element, key: &PropKey, v: Option<&str>) {
     }
 }
 
+/// Attribute einer Bindung in der Reihenfolge der Editorfelder (`skin-binding-expressions.md`).
+pub const BINDING_ATTRS: [&str; 5] = [
+    "TargetPin",
+    "Source",
+    "SourcePin",
+    "Expression",
+    "TextFormat",
+];
+
+/// Adresse der Bindung Nr. `idx` (`None` = neue Bindung) im Inspektor (Z5).
+pub fn binding_key(idx: Option<usize>) -> PropKey {
+    PropKey {
+        names: vec!["Bindings".into()],
+        attr: idx.map_or_else(|| "#new".to_owned(), |i| format!("#{i}")),
+    }
+}
+
+/// Bindungsadresse: `Some(None)` = neu, `Some(Some(i))` = Nr. `i`; `None` = keine Bindung.
+pub fn binding_index(key: &PropKey) -> Option<Option<usize>> {
+    if key.names.len() != 1 || !key.names[0].eq_ignore_ascii_case("Bindings") {
+        return None;
+    }
+    let n = key.attr.strip_prefix('#')?;
+    if n == "new" {
+        return Some(None);
+    }
+    n.parse().ok().map(Some)
+}
+
+/// Bindung Nr. `idx` (`None` = neu anhängen) setzen oder (`values` = `None`) entfernen; leere
+/// Felder entfallen. Liefert den Index der Bindung.
+pub fn set_binding(
+    el: &mut Element,
+    idx: Option<usize>,
+    values: Option<&[String]>,
+) -> Option<usize> {
+    if values.is_none() && find_prop(el, &["Bindings".to_owned()]).is_none() {
+        return None;
+    }
+    // Eigenschaft sicherstellen (legt `properties`/`Bindings` an)
+    set_value(el, &PropKey::attr("Bindings", "name"), Some("Bindings"));
+    let pi = el.children.iter().position(|c| c.name == "properties")?;
+    let props = &mut el.children[pi];
+    let bi = props.children.iter().position(|c| is_prop(c, "Bindings"))?;
+    let b = &mut props.children[bi];
+    let links: Vec<usize> = b
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.name == "link")
+        .map(|(i, _)| i)
+        .collect();
+    let result = match values {
+        Some(v) => {
+            let mut link = Element::new("link");
+            for (a, x) in BINDING_ATTRS.iter().zip(v) {
+                if !x.trim().is_empty() {
+                    link = link.attr(*a, x.trim());
+                }
+            }
+            match idx.and_then(|i| links.get(i)) {
+                Some(&ci) => {
+                    b.children[ci] = link;
+                    idx
+                }
+                None => {
+                    b.children.push(link);
+                    Some(links.len())
+                }
+            }
+        }
+        None => {
+            if let Some(&ci) = idx.and_then(|i| links.get(i)) {
+                b.children.remove(ci);
+            }
+            None
+        }
+    };
+    if b.children.is_empty() {
+        props.children.remove(bi);
+        if props.children.is_empty() {
+            el.children.remove(pi);
+        }
+    }
+    result
+}
+
 /// Ganze Eigenschaft entfernen (mit Untereigenschaften).
 pub fn remove_prop(el: &mut Element, names: &[String]) {
     let Some((last, parents)) = names.split_last() else {
@@ -618,11 +705,22 @@ pub struct Change {
     pub after: Option<Resource>,
 }
 
+/// Geänderter Skript-Quelltext (Z5): Schlüssel (Skriptname, klein), vorher/nachher; `None` =
+/// kein eigener Text (Anzeige aus dem Syntaxbaum).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextChange {
+    pub key: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
 /// Ein Schritt mit Beschriftung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub label: String,
     pub changes: Vec<Change>,
+    /// Quelltexte (Z5), mit den Ressourcen zurückgenommen und wiederholt
+    pub texts: Vec<TextChange>,
     /// Zusammenfassen mit dem vorigen Schritt gleicher Kennung (Eingaben in dasselbe Feld)
     pub merge: Option<String>,
     id: u64,
@@ -633,9 +731,26 @@ impl Step {
         Step {
             label: label.into(),
             changes,
+            texts: Vec::new(),
             merge: None,
             id: 0,
         }
+    }
+
+    /// Quelltext-Änderung anhängen.
+    #[must_use]
+    pub fn text(
+        mut self,
+        key: impl Into<String>,
+        before: Option<String>,
+        after: Option<String>,
+    ) -> Step {
+        self.texts.push(TextChange {
+            key: key.into(),
+            before,
+            after,
+        });
+        self
     }
 
     #[must_use]
@@ -687,6 +802,32 @@ pub struct History {
     saved: u64,
     /// Zusammenfassen beendet (Feld verlassen, anderer Befehl)
     sealed: bool,
+    /// Skript-Quelltexte mit Kommentaren und eigener Formatierung (Z5); Schlüssel = Skriptname
+    /// in Kleinbuchstaben
+    texts: std::collections::BTreeMap<String, String>,
+}
+
+fn apply_texts(
+    map: &mut std::collections::BTreeMap<String, String>,
+    texts: &[TextChange],
+    forward: bool,
+) {
+    let mut run = |t: &TextChange| {
+        let to = if forward { &t.after } else { &t.before };
+        match to {
+            Some(s) => {
+                map.insert(t.key.clone(), s.clone());
+            }
+            None => {
+                map.remove(&t.key);
+            }
+        }
+    };
+    if forward {
+        texts.iter().for_each(&mut run);
+    } else {
+        texts.iter().rev().for_each(&mut run);
+    }
 }
 
 impl History {
@@ -694,9 +835,16 @@ impl History {
     /// Schritt → zusammengefasst.
     pub fn push(&mut self, skin: &mut Skin, mut step: Step) {
         apply_changes(skin, &step.changes, true);
+        apply_texts(&mut self.texts, &step.texts, true);
         self.redo.clear();
         if let (Some(k), Some(top), false) = (&step.merge, self.undo.last_mut(), self.sealed) {
             if top.merge.as_ref() == Some(k) && top.id != self.saved {
+                for t in std::mem::take(&mut step.texts) {
+                    match top.texts.iter_mut().find(|x| x.key == t.key) {
+                        Some(x) => x.after = t.after,
+                        None => top.texts.push(t),
+                    }
+                }
                 for c in step.changes {
                     match top
                         .changes
@@ -725,6 +873,7 @@ impl History {
     pub fn undo(&mut self, skin: &mut Skin) -> Option<String> {
         let s = self.undo.pop()?;
         apply_changes(skin, &s.changes, false);
+        apply_texts(&mut self.texts, &s.texts, false);
         let l = s.label.clone();
         self.redo.push(s);
         self.sealed = true;
@@ -738,6 +887,7 @@ impl History {
             return false;
         };
         apply_changes(skin, &s.changes, false);
+        apply_texts(&mut self.texts, &s.texts, false);
         self.sealed = true;
         true
     }
@@ -746,6 +896,7 @@ impl History {
     pub fn redo(&mut self, skin: &mut Skin) -> Option<String> {
         let s = self.redo.pop()?;
         apply_changes(skin, &s.changes, true);
+        apply_texts(&mut self.texts, &s.texts, true);
         let l = s.label.clone();
         self.undo.push(s);
         self.sealed = true;
@@ -773,6 +924,11 @@ impl History {
     pub fn mark_saved(&mut self) {
         self.saved = self.undo.last().map_or(0, |s| s.id);
         self.sealed = true;
+    }
+
+    /// Eigener Quelltext des Skripts `key` (Kleinbuchstaben), falls vorhanden.
+    pub fn text(&self, key: &str) -> Option<&str> {
+        self.texts.get(key).map(String::as_str)
     }
 
     /// Ungespeicherte Änderungen?
