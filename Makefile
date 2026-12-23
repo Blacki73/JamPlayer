@@ -38,12 +38,15 @@ test:
 test-formats:
 	$(CARGO) test -p jam-audio --test formats -- --ignored
 
-# Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile).
+# Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile),
+# danach der Skin-Editor (Z1) auf einem größeren Bildschirm.
 # Ohne xvfb-run wird er mit Hinweis übersprungen.
 test-gui:
 	@if command -v xvfb-run > /dev/null 2>&1; then \
 	  $(REAP) xvfb-run -a -s "-screen 0 640x480x24" \
-	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1; \
+	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 && \
+	  $(REAP) xvfb-run -a -s "-screen 0 1280x1024x24" \
+	    $(CARGO) test -p jam-skin-editor --test gui -- --ignored --nocapture --test-threads=1; \
 	else \
 	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
 	fi

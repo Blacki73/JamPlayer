@@ -1373,6 +1373,14 @@ dependencies = [
 [[package]]
 name = "jam-skin-editor"
 version = "0.7.0"
+dependencies = [
+ "jam-desktop",
+ "jam-render",
+ "jam-skin-engine",
+ "jam-skin-format",
+ "miniz_oxide 0.8.9",
+ "x11rb 0.13.2",
+]
 
 [[package]]
 name = "jam-skin-engine"

@@ -8,4 +8,16 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-render = { path = "../../crates/jam-render", features = ["window"] }
+jam-skin-engine = { path = "../../crates/jam-skin-engine" }
+jam-skin-format = { path = "../../crates/jam-skin-format" }
+# Dateiauswahl über das XDG-Portal wie im Player
+jam-desktop = { path = "../../crates/jam-desktop" }
+
+[dev-dependencies]
+# Xvfb-Test (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks/Tasten per XTEST; wie im
+# Player, MIT OR Apache-2.0
+x11rb = { version = "0.13", features = ["xtest"] }
+# zlib für synthetische ACS3/ACS4-Testdateien (Builder aus jam-skin-format/tests/common; schon
+# Abhängigkeit von jam-skin-format), MIT OR Zlib OR Apache-2.0
+miniz_oxide = "0.8"

@@ -4996,3 +4996,24 @@ Angepasste Tests: keine. Rückfragen: keine.
   ebenfalls auf die noreply-Adresse gesetzt. Hinweis: Die Commit-IDs haben sich geändert; zum
   Veröffentlichen ist ein Force-Push nötig (macht der Projektinhaber).
   Meilenstein 0.8.0 „Editor“ (Z1–Z7) in PLAN festgelegt; Branch testversion-0.8.
+
+2026-12-23 Implementierungs-Team: Z1 (= E1) schreibgeschützter Inspektor in apps/jam-skin-editor
+  (Branch t08-z1, Basis 4937fa2).
+- Module: defaults (Vorgaben aus skin-editor-properties.md als Tabelle defaults_table.rs, Test
+  table_matches_spec gegen die Spec), model (Skin lesen + umwandeln, Formulare mit Ruhebild,
+  Baum, Ressourcen mit Rückverweisen), inspect (Abschnitte/Zeilen mit Typ, Wert, Vorgabe,
+  Abweichung), ui (Zeichenhilfen im Stil der Player-Dialoge), i18n mit lang/de.lang, en.lang,
+  app (Fenster: Baum/Ressourcen mit Filter, Vorschau mit Rahmen und Klick-Auswahl, Inspektor,
+  Dateiauswahl über jam-desktop::chooser im Hintergrund-Thread, Ablegen).
+- Testzugang JAM_SKIN_EDITOR_STATE=<Datei>: Zustand (Auswahl, Filter, Inspektorzeilen) nach
+  jedem Zeichnen.
+- Tests: 12 Unit-Tests (Spec-Tabelle, Gruppen, Inspektorwerte, Farben, Baum/Filter/Tasten,
+  Rückverweise, Vorschau pixelgleich mit dem Ruhebild + Fensterbild auf dem Schachbrett,
+  Klick-Auswahl, ACS4/ACS3 B, Fehler, Sprachdateien); Xvfb-Test tests/gui.rs
+  (open_filter_select_inspect) in make test-gui mit Bildschirm 1280×1024.
+- Testskin selbst erzeugt (src/testskin.rs, ACS5-Schreiber); testdata/thirdparty nicht gelesen.
+- Pakete: Editor war schon im .deb und AppImage (bins, Desktop-Datei SkinEditor.desktop,
+  AppRun --skin-editor); unverändert.
+- Neue Dev-Abhängigkeiten des Editors: x11rb 0.13 (xtest), miniz_oxide 0.8 (beide schon im
+  Workspace).
+Angepasste Tests: keine. Rückfragen: 331–339.

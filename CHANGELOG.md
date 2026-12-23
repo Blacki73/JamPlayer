@@ -1,5 +1,21 @@
 # Änderungen
 
+## 0.8.0 – in Arbeit
+
+Schwerpunkt: Skin-Editor (Z1–Z7).
+
+### Neu
+
+- **Skin-Editor: schreibgeschützter Inspektor (Z1):** `jam-skin-editor [DATEI]` (im AppImage
+  `--skin-editor`) öffnet Skins (ACS5, ACS4, ACS3 B) per Befehlszeile, „Öffnen …“ (Strg+O,
+  Dateiauswahl über das Portal) oder Ablegen. Strukturbaum aller Formulare und Elemente mit
+  Filter nach Name oder Klasse, Auf-/Zuklappen und Tastaturbedienung; Inspektor mit
+  Eigenschaften und Ereignissen (Typ, Wert, Vorgabe aus der Spec, abweichende Werte
+  hervorgehoben, unbekannte Vorgaben als „unbekannt“, `[OCR?]` gekennzeichnet);
+  Ressourcen-Liste (Bilder, Schriften, Skripte) mit Vorschau und „wird verwendet von“;
+  Vorschau des gewählten Formulars mit der Engine im Ruhezustand, Klick wählt das Element im
+  Baum und umgekehrt. Deutsch/Englisch. Es wird nichts verändert oder gespeichert.
+
 ## 0.7.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Netz – Internetradio (Y1), HLS (Y2), Aufnahme (Y3), Radio-Browser (Y3b),

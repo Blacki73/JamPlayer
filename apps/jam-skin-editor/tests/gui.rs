@@ -1,0 +1,281 @@
+//! Xvfb-Test des Skin-Editors (Z1): Skin über die Befehlszeile öffnen, Vorschau im
+//! Fensterbild = Ruhebild der Engine auf dem Schachbrett (pixelgleich), im Baum filtern (Tippen
+//! per XTEST), Element wählen, Inspektor zeigt den Wert; Klick in die Vorschau wählt das
+//! Element. Zustand über den Testzugang `JAM_SKIN_EDITOR_STATE`. Nur der eigene Testskin.
+//!
+//! Start: `make test-gui` (Xvfb 1280×1024).
+
+use std::path::Path;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use jam_render::Surface;
+use jam_skin_engine::Form;
+use jam_skin_format::migrate::migrate_skin;
+use jam_skin_format::read_skin;
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto;
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat, MapState, Window};
+use x11rb::protocol::xtest::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
+
+#[path = "../src/testskin.rs"]
+mod testskin;
+#[allow(dead_code)]
+#[path = "../src/ui.rs"]
+mod ui;
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+/// Lage der Vorschau im Fenster (Kopf 30 + Werkzeugleiste 32 + 6; linke Spalte 300 + 6)
+const PREVIEW: (i32, i32) = (306, 68);
+/// erste Zeile der Liste (Werkzeugleiste + 58 + 1)
+const LIST: (i32, i32) = (12, 30 + 32 + 58 + 1);
+
+fn title(conn: &RustConnection, w: Window) -> String {
+    let atom = |n: &[u8]| {
+        conn.intern_atom(false, n)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|r| r.atom)
+    };
+    let mut out = String::new();
+    for (prop, ty) in [
+        (atom(b"_NET_WM_NAME"), atom(b"UTF8_STRING")),
+        (
+            Some(AtomEnum::WM_NAME.into()),
+            Some(AtomEnum::STRING.into()),
+        ),
+    ] {
+        let (Some(prop), Some(ty)) = (prop, ty) else {
+            continue;
+        };
+        if let Some(r) = conn
+            .get_property(false, w, prop, ty, 0, 1024)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        {
+            out.push_str(&String::from_utf8_lossy(&r.value));
+        }
+    }
+    out
+}
+
+fn find_window(conn: &RustConnection, w: Window) -> Option<Window> {
+    let tree = conn.query_tree(w).ok()?.reply().ok()?;
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        if viewable && title(conn, c).contains("Skin-Editor") {
+            return Some(c);
+        }
+        if let Some(f) = find_window(conn, c) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+fn origin(conn: &RustConnection, win: Window, root: Window) -> (i16, i16) {
+    let t = conn
+        .translate_coordinates(win, root, 0, 0)
+        .unwrap()
+        .reply()
+        .unwrap();
+    (t.dst_x, t.dst_y)
+}
+
+fn fake(conn: &RustConnection, root: Window, ev: &str, x: i16, y: i16) {
+    let (ty, detail) = match ev {
+        "move" => (xproto::MOTION_NOTIFY_EVENT, 0),
+        "down" => (xproto::BUTTON_PRESS_EVENT, 1),
+        "up" => (xproto::BUTTON_RELEASE_EVENT, 1),
+        _ => unreachable!(),
+    };
+    conn.xtest_fake_input(ty, detail, 0, root, x, y, 0).unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+fn click(conn: &RustConnection, root: Window, x: i16, y: i16) {
+    fake(conn, root, "move", x, y);
+    fake(conn, root, "down", x, y);
+    fake(conn, root, "up", x, y);
+}
+
+fn keycode(conn: &RustConnection, keysym: u32) -> u8 {
+    let setup = conn.setup();
+    let (min, max) = (setup.min_keycode, setup.max_keycode);
+    let map = conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let per = map.keysyms_per_keycode as usize;
+    let k = map
+        .keysyms
+        .chunks(per)
+        .position(|c| c.contains(&keysym))
+        .expect("Taste in der Belegung");
+    min + k as u8
+}
+
+/// Kleinbuchstaben tippen (Keysym = ASCII).
+fn type_text(conn: &RustConnection, root: Window, s: &str) {
+    for c in s.chars() {
+        let code = keycode(conn, c as u32);
+        for ty in [xproto::KEY_PRESS_EVENT, xproto::KEY_RELEASE_EVENT] {
+            conn.xtest_fake_input(ty, code, 0, root, 0, 0, 0).unwrap();
+            conn.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+        }
+    }
+}
+
+struct Kill(Child);
+
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Wartet, bis der Zustand `want` (alle Zeilen) enthält.
+fn wait_state(path: &Path, want: &[&str]) -> String {
+    let start = Instant::now();
+    loop {
+        let s = std::fs::read_to_string(path).unwrap_or_default();
+        if want.iter().all(|w| s.lines().any(|l| l == *w)) {
+            return s;
+        }
+        assert!(start.elapsed() < TIMEOUT, "Zustand ohne {want:?}:\n{s}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Erwartete Vorschau: Ruhebild wie `skin-render` über dem Schachbrett.
+fn expected_preview(file: &[u8]) -> Surface {
+    let skin = migrate_skin(&read_skin(file).unwrap().skin).unwrap().skin;
+    let mut f = Form::load(&skin, "AIMPMainForm").unwrap();
+    let size = f.initial_size();
+    f.layout(size);
+    let mut rest = Surface::new(size.0, size.1).unwrap();
+    f.render(&mut rest);
+    let mut s = Surface::new(size.0, size.1).unwrap();
+    let all = s.bounds();
+    ui::fill_checker(&mut s, all, (0, 0));
+    ui::blit(&mut s, &rest, (0, 0), all);
+    s
+}
+
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn open_filter_select_inspect() {
+    let dir = std::env::temp_dir().join(format!("jam-skin-editor-gui-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = testskin::acs5();
+    let skin_path = dir.join("test.acs5");
+    std::fs::write(&skin_path, &file).unwrap();
+    let state = dir.join("state.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jam-skin-editor"))
+        .arg(&skin_path)
+        .env("JAM_SKIN_EDITOR_STATE", &state)
+        .env("LANG", "C.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .spawn()
+        .unwrap();
+    let _kill = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).expect("X-Server");
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_window(&conn, root) {
+            break w;
+        }
+        assert!(start.elapsed() < TIMEOUT, "kein Editorfenster");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // geöffnet, Formular gewählt
+    wait_state(&state, &["selected=AIMPMainForm/AIMPMainForm/Form"]);
+
+    // Vorschau im Fensterbild = Ruhebild auf dem Schachbrett (RGB)
+    let want = expected_preview(&file);
+    let (w, h) = (want.width() as u16, want.height() as u16);
+    let start = Instant::now();
+    let want_px: Vec<u32> = want.to_frame().iter().map(|p| p & 0x00FF_FFFF).collect();
+    loop {
+        let img = conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                win,
+                PREVIEW.0 as i16,
+                PREVIEW.1 as i16,
+                w,
+                h,
+                !0,
+            )
+            .unwrap()
+            .reply()
+            .unwrap();
+        let shot: Vec<u32> = img
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c) & 0x00FF_FFFF)
+            .collect();
+        let diff = shot.iter().zip(&want_px).filter(|(a, b)| a != b).count();
+        if shot.len() == want_px.len() && diff == 0 {
+            break;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT,
+            "Vorschau: {diff} von {} Pixeln abweichend",
+            want_px.len()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Klick in die Liste (Fokus), dann Filter tippen
+    let (ox, oy) = origin(&conn, win, root);
+    click(&conn, root, ox + LIST.0 as i16 + 40, oy + LIST.1 as i16 + 5);
+    // Tastatur an das Fenster (ohne Fenstermanager)
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    type_text(&conn, root, "inner");
+    let s = wait_state(
+        &state,
+        &[
+            "filter=inner",
+            "selected=AIMPMainForm/Inner/Button",
+            "visible=4",
+        ],
+    );
+    assert!(
+        s.lines()
+            .any(|l| l == "prop=FramesPerState|Zahl|3|4|abweichend"),
+        "{s}"
+    );
+
+    // Klick in die Vorschau auf `Play` wählt es im Baum (Filter wird geleert)
+    let (px, py, _, _) = testskin::PLAY;
+    click(
+        &conn,
+        root,
+        ox + (PREVIEW.0 + px + 4) as i16,
+        oy + (PREVIEW.1 + py + 4) as i16,
+    );
+    let s = wait_state(&state, &["selected=AIMPMainForm/Play/Button", "filter="]);
+    assert!(
+        s.lines()
+            .any(|l| l == "prop=Hint|Text|Spielen|(leer)|abweichend"),
+        "{s}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
