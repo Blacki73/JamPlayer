@@ -317,8 +317,8 @@ Branch: `testversion-0.7` (ab `main`), Schritte als `t07-yN`.
 
 **Stand 0.7.0 (2026-12-22):** Y1–Y6 (Internetradio, HLS, Aufnahme, Radio-Browser, Scrobbling,
 Podcasts, Nachbesserungen) sind zusammengeführt. Y7 (Freigabe 0.7.0) auf `t07-y7` fertig; wartet
-auf die Freigabe durch den Projektinhaber (danach Merge nach `main` und Tag `v0.7.0` durch das
-Spec-Team).
+vom Projektinhaber freigegeben am 2026-12-23: nach `main` zusammengeführt, Tag `v0.7.0` gesetzt
+(nicht gepusht).
 
 ### Zwischenschritt „Editor-Grundlage“ (festgelegt 2026-12-22, Wunsch des Projektinhabers)
 
@@ -331,6 +331,26 @@ Spec-Team).
 
 E1 nutzt den Stand von E0, soweit fertig; fehlende Vorgaben werden als „unbekannt“ gezeigt, nicht geraten.
 Danach (0.8.0 ff.): Bearbeiten mit Undo, Textur-Editor, Skript-Editor, Export ACS5 (Phase 12).
+
+### Meilenstein Testversion v0.8.0 „Editor“ (festgelegt 2026-12-23)
+
+**Ziel:** Phase 12 in Grundzügen – eigener Skin-Editor `apps/jam-skin-editor`, der Skins öffnet,
+anzeigt, bearbeitet (mit Undo, das dem Original fehlt) und als ACS5 speichert. Grundlage: Specs
+`skin-*.md`, `skin-editor-properties.md` (E0) und die vorhandene Engine. Das Spec-Team setzt E0
+parallel fort (verschachtelte Eigenschaften, Wertebereiche, Containertypen, `[OCR?]`-Werte).
+Grundsatz: Testskins nur selbst erstellt (`testdata/own/`); Vergleiche mit fremden Skins macht das Spec-Team.
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **Z1** | **= E1: Schreibgeschützter Inspektor:** Skin (ACS5/ACS4/ACS3) öffnen, Strukturbaum mit Filter, Eigenschaften und Ereignisse eines Elements (Typ, Wert, Vorgabe aus E0 markiert, unbekannte Vorgaben als „unbekannt“), Ressourcen-Liste mit Vorschau und „wird verwendet von“, Live-Vorschau des gewählten Formulars mit der echten Engine | E0 (erste Fassung vorhanden) | Tests; Bildvergleich Vorschau ↔ Ruhebild |
+| **Z2** | **Bearbeiten mit Undo/Redo:** Eigenschaften ändern (Editoren je Typ: Zahl, Bool, Aufzählung, Farbe, Schrift, Rechteck/Abstände, Ressourcen-Verweis), Elemente anlegen/löschen/verschieben im Baum, Mehrfach-Undo, „geändert“-Markierung; Speichern als ACS5 (vorhandener Schreiber), Round-Trip ohne Änderung inhaltsgleich | Wertebereiche aus E0 | Round-Trip-Tests, Undo-Tests |
+| **Z3** | **Ressourcen-Repository:** Bilder/Schriften/Skripte importieren, exportieren, umbenennen (mit Link-Korrektur), ungenutzte finden, Abhängigkeitssuche | – | Tests |
+| **Z4** | **Textur-Editor:** Teilbilder/Rahmen (9-Slice), Kacheln, DPI-Varianten importieren/exportieren, Vorschau skaliert | skin-image-formats, skin-resources | Bildtests |
+| **Z5** | **Skript-Editor:** Quelltext mit Syntaxhervorhebung, Prüfen über den vorhandenen Parser mit Fehlerstelle, Ereignisse zuordnen | skin-script | Tests |
+| **Z6** | **Kopieren/Klonen und Neu:** Elemente/Formulare kopieren mit Link-Korrektur, neuer Skin aus eigener Vorlage, Vorschau mit Ziehen/Größe im Formular (Ausrichtungshilfen) | Beobachtung E0 | Tests, Bildvergleich |
+| **Z7** | **Freigabe 0.8.0**: Version, CHANGELOG, README-Checkliste, Smoke-Test, Pakete (Editor als eigenes Programm im .deb/AppImage) | – | Projektinhaber testet; Tag `v0.8.0` nur nach seiner Freigabe |
+
+Branch: `testversion-0.8` (ab `main`), Schritte als `t08-zN`.
 
 ## 5. Risiken
 
