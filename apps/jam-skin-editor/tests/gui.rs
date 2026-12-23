@@ -10,6 +10,8 @@
 //! Knopf `Play` zuweisen (Editor der Eigenschaft `Skin`, Ende wählt das neue Bild), Vorschau
 //! zeigt es, Strg+S, Neustart zeigt es weiter.
 //!
+//! Z5: Skript öffnen, Fehler eintippen und korrigieren, speichern; die Engine führt es aus.
+//!
 //! Start: `make test-gui` (Xvfb 1280×1024).
 
 use std::path::Path;
@@ -700,3 +702,84 @@ fn texture_margin_preview_undo() {
     wait_line(&state, "prop=Margins|", "|0,0,0,0|");
     wait_region(&conn, win, at, &before, "Textur nach Strg+Z");
 }
+
+/// Z5: Skript öffnen (F4, Filter, Enter), Fehler eintippen – Fehler mit Lage im Zustand –,
+/// korrigieren, Strg+S; die Engine lädt das gespeicherte Skript und führt es beim Klick aus.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn script_error_fix_save_engine() {
+    use jam_skin_format::script::source::{compile, compile_fsxml, strip_positions};
+    const SRC: &str = "procedure Execute(Sender, Arguments: TComponent);
+begin
+  FindObject('Box').Set('Hint', 'alt');
+end;";
+    let dir = std::env::temp_dir().join(format!("jam-skin-editor-gui5-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut skin = testskin::skin();
+    let i = skin
+        .resources
+        .iter()
+        .position(|r| r.name == "Klick")
+        .unwrap();
+    skin.resources[i].data = compile_fsxml(SRC).unwrap();
+    let skin_path = dir.join("skript.acs5");
+    std::fs::write(
+        &skin_path,
+        jam_skin_format::write_acs5(&skin, &[7u8; 16]).unwrap().data,
+    )
+    .unwrap();
+    let state = dir.join("state.txt");
+    let (_kill, conn, root, win) = launch(&skin_path, &state);
+    wait_state(&state, &["selected=AIMPMainForm/AIMPMainForm/Form"]);
+    let (ox, oy) = origin(&conn, win, root);
+    click(&conn, root, ox + LIST.0 as i16 + 40, oy + LIST.1 as i16 + 5);
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    press(&conn, root, F4, false);
+    wait_state(&state, &["tab=resources"]);
+    type_text(&conn, root, "klick");
+    wait_state(&state, &["resource=Klick"]);
+    press(&conn, root, RETURN, false);
+    wait_state(&state, &["script=Klick|1|1|code", "script_error=-"]);
+    // Zeile 3 ans Ende, „ x x“ tippen: Fehler an der zweiten Anweisung (Zeile 3, Spalte 43)
+    press(&conn, root, DOWN, false);
+    press(&conn, root, DOWN, false);
+    press(&conn, root, END, false);
+    type_text(&conn, root, " x x");
+    let s = wait_line(&state, "script_error=", "3:43:");
+    assert!(s.contains("dirty=true"), "{s}");
+    // korrigieren: „x x“ durch „exit“ ersetzen
+    for _ in 0..3 {
+        press(&conn, root, BACKSPACE, false);
+    }
+    type_text(&conn, root, "exit");
+    wait_state(&state, &["script=Klick|3|45|code", "script_error=-"]);
+    press(&conn, root, 's' as u32, true);
+    wait_state(&state, &["dirty=false"]);
+    // gespeichertes Skript = übersetzter Text; die Engine führt es aus
+    let saved = read_skin(&std::fs::read(&skin_path).unwrap()).unwrap().skin;
+    let r = saved.resources.iter().find(|r| r.name == "Klick").unwrap();
+    let tree = jam_skin_format::script::read_fsxml(&r.data).unwrap();
+    let want = SRC.replace("'alt');", "'alt'); exit");
+    assert_eq!(
+        strip_positions(&tree),
+        strip_positions(&compile(&want).unwrap())
+    );
+    let mut f = Form::load(&saved, "AIMPMainForm").unwrap();
+    f.layout((200, 100));
+    assert_eq!(f.fire_event("Play", "Click", vec![]), Ok(true));
+    let hint = f
+        .find("Box")
+        .unwrap()
+        .properties
+        .iter()
+        .find(|p| p.get_attr("name") == Some("Hint"))
+        .and_then(|p| p.get_attr("value"))
+        .map(str::to_owned);
+    assert_eq!(hint.as_deref(), Some("alt"), "{:?}", f.script_log());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const DOWN: u32 = 0xFF54;

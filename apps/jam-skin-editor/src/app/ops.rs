@@ -94,6 +94,8 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             None,
             Some(Cmd::NewForm),
             Some(Cmd::DeleteForm),
+            None,
+            Some(Cmd::NewHandler),
         ],
         Menu::Res => vec![
             Some(Cmd::Import),
@@ -110,6 +112,7 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             Some(Cmd::ToggleUnused),
             None,
             Some(Cmd::EditTexture),
+            Some(Cmd::EditScript),
         ],
     }
 }
@@ -138,7 +141,8 @@ pub fn shortcut(c: Cmd) -> &'static str {
         Cmd::ExportAll => "Strg+Umschalt+E",
         Cmd::ResRename => "F2",
         Cmd::ResDelete => "Entf",
-        Cmd::EditTexture => "Strg+T",
+        Cmd::EditTexture | Cmd::EditScript => "Strg+T",
+        Cmd::NewHandler => "Strg+H",
         Cmd::ExportOriginal | Cmd::Replace | Cmd::FindUnused | Cmd::ToggleUnused => "",
     }
 }
@@ -254,7 +258,14 @@ impl Editor {
             | Cmd::Indent => el,
             Cmd::DeleteForm => sel.is_some(),
             Cmd::Import | Cmd::ExportAll | Cmd::FindUnused | Cmd::ToggleUnused => has,
-            Cmd::EditTexture => self.tex.is_some() || self.tex_possible(),
+            Cmd::EditTexture => {
+                self.tex.is_some()
+                    || self.tex_possible()
+                    || self.script.is_some()
+                    || self.script_possible()
+            }
+            Cmd::EditScript => self.script.is_some() || self.script_possible(),
+            Cmd::NewHandler => sel.is_some(),
             Cmd::Export | Cmd::ResRename | Cmd::ResDelete => self.current_res().is_some(),
             Cmd::Replace => self.current_res().is_some_and(|i| {
                 self.model.as_ref().is_some_and(|m| {
@@ -325,6 +336,14 @@ impl Editor {
                         "cmd.edit_texture"
                     }
                 }
+                Cmd::EditScript => {
+                    if self.script.is_some() {
+                        "cmd.close_script"
+                    } else {
+                        "cmd.edit_script"
+                    }
+                }
+                Cmd::NewHandler => "cmd.new_handler",
                 Cmd::Undo | Cmd::Redo | Cmd::ToggleUnused => unreachable!(),
             })
             .to_owned(),
@@ -391,7 +410,12 @@ impl Editor {
             | Cmd::ResDelete
             | Cmd::FindUnused
             | Cmd::ToggleUnused => self.run_res(c),
+            Cmd::EditTexture if self.script.is_some() => self.close_script(),
+            Cmd::EditTexture if self.script_possible() => self.open_script(),
             Cmd::EditTexture => self.toggle_tex(),
+            Cmd::EditScript if self.script.is_some() => self.close_script(),
+            Cmd::EditScript => self.open_script(),
+            Cmd::NewHandler => self.new_handler(),
         }
         redraw()
     }
@@ -421,6 +445,23 @@ impl Editor {
         let Some(m) = &self.model else {
             return Reaction::default();
         };
+        // Skripte mit Fehlern: nur nach Rückfrage (es bleibt der zuletzt gültige Baum)
+        if !std::mem::take(&mut self.save_with_errors) {
+            let errs = crate::script::errors(&m.skin, &self.history);
+            if let Some((first, _)) = errs.first() {
+                let lines = errs
+                    .iter()
+                    .map(|(n, e)| format!("! {n} {}:{}: {}", e.line, e.column, e.message))
+                    .collect();
+                self.modal = Some(Modal::Ask {
+                    purpose: super::AskFor::SaveWithErrors(then, first.clone()),
+                    title: tr("dlg.script_errors").to_owned(),
+                    lines,
+                    sel: 1,
+                });
+                return redraw();
+            }
+        }
         if m.format == ContainerFormat::Acs5 {
             let p = m.path.clone();
             if self.write_to(&p).is_ok() {
@@ -514,9 +555,13 @@ impl Editor {
                     ResKind::Image => {
                         matches!(r.kind, ResourceKind::Image | ResourceKind::ImageSet)
                     }
-                    ResKind::Script => r.kind == ResourceKind::Script,
+                    ResKind::Script => false,
                 })
                 .map(|r| r.name.clone())
+                .chain(match rk {
+                    ResKind::Script => crate::script::handlers(&m.skin),
+                    ResKind::Image => Vec::new(),
+                })
                 .collect(),
             _ => Vec::new(),
         };
@@ -544,6 +589,14 @@ impl Editor {
                 "tex|{}|{}",
                 self.tex_res().unwrap_or(0),
                 key.names.get(1).map_or("", String::as_str)
+            );
+        }
+        if edit::binding_index(key).is_some() {
+            // neue Bindung bekommt beim ersten Übernehmen einen Index: gleiche Kennung
+            return format!(
+                "{:?}|binding|{}",
+                self.sel_key(),
+                self.editor.as_ref().map_or(0, |e| e.base)
             );
         }
         format!("{:?}|{key:?}", self.sel_key())
@@ -588,10 +641,18 @@ impl Editor {
             None => Some(&mut layout),
         }
         .ok_or("")?;
+        let mut new_key = None;
         match out {
             Output::Set(v) => edit::set_value(el, key, Some(&v)),
             Output::Remove => edit::set_value(el, key, None),
             Output::Font(f) => editors::write_font(el, &key.names, &f, compact),
+            Output::Binding(v) => {
+                let idx = edit::binding_index(key).flatten();
+                let at = edit::set_binding(el, idx, Some(&v));
+                if idx.is_none() {
+                    new_key = at.map(|i| edit::binding_key(Some(i)));
+                }
+            }
         }
         if self
             .model
@@ -607,6 +668,9 @@ impl Editor {
             Step::new(trf("step.set", &[("name", label)]), vec![ch]).merging(merge),
             sel,
         );
+        if let (Some(k), Some(ed)) = (new_key, &mut self.editor) {
+            ed.key = k;
+        }
         Ok(())
     }
 
@@ -668,6 +732,8 @@ impl Editor {
         };
         if row.edit == Some(EditKind::Font) {
             edit::remove_prop(el, &key.names);
+        } else if let Some(idx) = edit::binding_index(&key) {
+            edit::set_binding(el, idx, None);
         } else {
             edit::set_value(el, &key, None);
         }
@@ -721,7 +787,126 @@ impl Editor {
             Step::new(trf("step.rename", &[("old", &old), ("new", new)]), vec![ch]),
             sel,
         );
+        self.offer_script_rename(&old, new);
         Ok(())
+    }
+
+    /// Nach dem Umbenennen eines Elements: Fundstellen in Skripten anbieten (Liste, Bestätigung).
+    pub(super) fn offer_script_rename(&mut self, old: &str, new: &str) {
+        if old.is_empty() {
+            return;
+        }
+        let Some(m) = &self.model else { return };
+        let (places, changes, texts) =
+            crate::script::rename_in_scripts(&m.skin, &self.history, old, new);
+        if places.is_empty() {
+            return;
+        }
+        let mut step = Step::new(
+            trf("step.script_rename", &[("old", old), ("new", new)]),
+            changes,
+        );
+        step.texts = texts;
+        self.modal = Some(Modal::Ask {
+            purpose: super::AskFor::ScriptRename(Box::new(step)),
+            title: trf(
+                "dlg.script_rename",
+                &[("old", old), ("new", new), ("n", &places.len().to_string())],
+            ),
+            lines: places
+                .iter()
+                .map(crate::script::ScriptPlace::label)
+                .collect(),
+            sel: 0,
+        });
+    }
+
+    /// Strg+H: Handler für das gewählte Ereignis anlegen (Gerüst nach `skin-script-runtime.md`
+    /// §2) bzw. für ein Formular das Formularskript; danach im Skript-Editor öffnen.
+    pub(super) fn new_handler(&mut self) {
+        let Some((fi, path, mut layout)) = self.selection() else {
+            return;
+        };
+        let m = self.model.as_ref().expect("Modell");
+        let form = self.form_name(fi);
+        let row = self
+            .selected_row()
+            .filter(|r| r.kind == crate::inspect::Kind::Event);
+        let Some(path) = path.filter(|_| row.is_some() || self.selected_is_control()) else {
+            // Formular: Formularskript (runtime §2.1)
+            if m.skin
+                .resources
+                .iter()
+                .any(|r| r.kind == ResourceKind::Script && r.name.eq_ignore_ascii_case(&form))
+            {
+                self.open_script_named(&form);
+                return;
+            }
+            let src = crate::script::skeleton_form(&form);
+            let data = jam_skin_format::script::source::compile_fsxml(&src).unwrap_or_default();
+            let step = Step::new(
+                trf("step.new_handler", &[("name", &form)]),
+                vec![Change {
+                    index: m.skin.resources.len(),
+                    before: None,
+                    after: Some(Resource {
+                        kind: ResourceKind::Script,
+                        name: form.clone(),
+                        data,
+                    }),
+                }],
+            )
+            .text(crate::script::text_key(&form), None, Some(src));
+            let sel = self.sel_key();
+            self.push(step, sel);
+            self.open_script_named(&form);
+            return;
+        };
+        let event = row.map_or_else(|| "OnClick".to_owned(), |r| r.name.clone());
+        let Some(el) = edit::get(&layout, &path) else {
+            return;
+        };
+        let elname = el.get_attr("name").unwrap_or("Element").to_owned();
+        let name = crate::res::unique_name(
+            &m.skin,
+            ResourceKind::Script,
+            &format!("{elname}_{event}"),
+            &[],
+        );
+        let src = crate::script::skeleton_event(&elname, &event);
+        let data = jam_skin_format::script::source::compile_fsxml(&src).unwrap_or_default();
+        let Some(el) = edit::get_mut(&mut layout, &path) else {
+            return;
+        };
+        edit::set_value(el, &PropKey::value(&event), Some(&name));
+        let Ok(lc) = self.layout_change(fi, &layout) else {
+            return;
+        };
+        let insert = Change {
+            index: m.skin.resources.len(),
+            before: None,
+            after: Some(Resource {
+                kind: ResourceKind::Script,
+                name: name.clone(),
+                data,
+            }),
+        };
+        let step = Step::new(
+            trf("step.new_handler", &[("name", &name)]),
+            vec![lc, insert],
+        )
+        .text(crate::script::text_key(&name), None, Some(src));
+        let sel = Some((form, Some(path)));
+        self.push(step, sel);
+        self.info = Some(trf("info.handler", &[("event", &event), ("name", &name)]));
+        self.open_script_named(&name);
+    }
+
+    /// Ist ein Steuerelement (kein Formular) gewählt?
+    fn selected_is_control(&self) -> bool {
+        self.selected
+            .and_then(|s| self.model.as_ref()?.tree.get(s))
+            .is_some_and(|e| !e.is_form())
     }
 
     /// Element der Klasse anlegen: in das gewählte Hintergrundobjekt/Formular, wenn es diese Art

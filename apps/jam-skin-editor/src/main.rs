@@ -15,6 +15,7 @@ mod i18n;
 mod inspect;
 mod model;
 mod res;
+mod script;
 #[cfg(test)]
 mod testskin;
 mod tex;

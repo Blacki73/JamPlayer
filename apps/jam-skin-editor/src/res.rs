@@ -4,8 +4,9 @@
 //! Formate nach `skin-container-acs5.md` (Typen 1/4/7) und `skin-image-formats.md` §4:
 //! Bilder (PNG, JPEG, BMP, ACLIMG32) werden als `ACLIMG32` gespeichert (PARGB, `bitz`, `draw`
 //! Flags 1 „Stretch“, `layt` ein Einzelbild, `XDPI` 96); Schriften nur mit TrueType-Umrissen
-//! (Signatur `00 01 00 00` bzw. `true`); Skripte nur als `FSXMLBIN` (Quelltext wird nicht
-//! übersetzt). Rückfragen 348–351.
+//! (Signatur `00 01 00 00` bzw. `true`); Skripte als `FSXMLBIN` oder seit Z5 als Quelltext
+//! (`.pas`, `.script`, UTF-8), der mit dem eigenen Parser übersetzt wird; der Text
+//! (mit Kommentaren) bleibt im Verlauf. Rückfragen 348–351, 362.
 
 use jam_render::Surface;
 use jam_skin_format::image::{
@@ -26,6 +27,8 @@ pub struct Imported {
     pub kind: ResourceKind,
     pub name: String,
     pub data: Vec<u8>,
+    /// Quelltext eines übersetzten Skripts (Z5)
+    pub source: Option<String>,
 }
 
 /// Gruppe für eindeutige Namen: Bilder aller Arten teilen einen Namensraum, weil Verweise im
@@ -186,6 +189,7 @@ pub fn image_resource(s: &Surface) -> Result<Vec<u8>, String> {
 /// Datei importieren: Art aus dem Inhalt (Signatur), Name aus dem Dateinamen.
 pub fn import_bytes(file: &str, data: &[u8]) -> Result<Imported, String> {
     let name = name_from_file(file);
+    let mut source = None;
     let (kind, data) = if data.starts_with(b"ACLIMG32") {
         read_image(data).map_err(|e| trf("err.image", &[("error", &e.to_string())]))?;
         (ResourceKind::Image, data.to_vec())
@@ -208,15 +212,41 @@ pub fn import_bytes(file: &str, data: &[u8]) -> Result<Imported, String> {
     } else if data.starts_with(b"FSXMLBIN") {
         read_fsxml(data).map_err(|e| trf("err.script", &[("error", &e.to_string())]))?;
         (ResourceKind::Script, data.to_vec())
-    } else if std::str::from_utf8(data).is_ok() && file.to_lowercase().ends_with(".script")
-        || file.to_lowercase().ends_with(".pas")
-    {
-        return Err(tr("err.script_source").to_owned());
+    } else if let Some(text) = script_text(file, data) {
+        let bin = jam_skin_format::script::source::compile_fsxml(&text).map_err(|e| {
+            trf(
+                "err.script_compile",
+                &[
+                    ("line", &e.line.to_string()),
+                    ("column", &e.column.to_string()),
+                    ("error", &e.message),
+                ],
+            )
+        })?;
+        source = Some(text);
+        (ResourceKind::Script, bin)
     } else {
         return Err(tr("err.unknown_format").to_owned());
     };
     valid_res_name(&name)?;
-    Ok(Imported { kind, name, data })
+    Ok(Imported {
+        kind,
+        name,
+        data,
+        source,
+    })
+}
+
+/// Skript-Quelltext: UTF-8 (BOM erlaubt) mit Endung `.pas` oder `.script`.
+fn script_text(file: &str, data: &[u8]) -> Option<String> {
+    let lower = file.to_lowercase();
+    if ![".pas", ".script"].iter().any(|e| lower.ends_with(e)) {
+        return None;
+    }
+    let data = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
+    std::str::from_utf8(data)
+        .ok()
+        .map(|s| s.replace("\r\n", "\n"))
 }
 
 /// Kann `new` den Inhalt einer Ressource der Art `old` ersetzen?

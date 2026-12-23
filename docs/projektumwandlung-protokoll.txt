@@ -5090,3 +5090,26 @@ Angepasste Tests: app::tests::resources_and_back_references (Rückverweise sind 
 Angepasste Tests: keine. Rückfragen: 356–361.
 
 2026-12-23 Spec-Team: Z4 zusammengeführt (8ea4541), Antworten 356–361; make ci grün (1023 Tests).
+
+2026-12-23 Implementierungs-Team: Z5 Skript-Editor und Bindungen (Branch t08-z5, Basis b1af027).
+- jam-skin-format: neues Modul script::source – Quelltext-Parser (Pascal-Teilmenge nach
+  skin-script §2/§3, Positionen `pos`/`pos1`), Rückwandlung Baum → Text, Hervorhebung
+  (Token-Arten), Fehler mit Zeile/Spalte; Tests script::source::tests (9: Testfälle aus
+  skin-script, Round-Trip aller Formen, Fehlerpositionen, Token-Arten). Engine-Tests
+  script_source (3: Testfälle 2, 3, 7 über Text → Baum → FSXMLBIN → Ausführung).
+- Skin-Editor: Modul script (Quelltext je Skript im Verlauf, Schritte mit Text und Baum,
+  Handler, Gerüste, Umbenennen in Skripten) mit Tests (3); app/script.rs (Editorfeld mit
+  Zeilennummern, Hervorhebung, Auswahl, Einrücken, Suchen, Fehlerstelle, Maus); Frage-Dialog
+  (Speichern mit Fehlern, Umbenennen in Skripten); Strg+H „Handler anlegen“; Bindungen als
+  bearbeitbare Inspektorzeilen (Ausdruck über jam_skin_engine::expr geprüft); Import von
+  Skript-Quelltext.
+- Tests: app::tests_script (8: Tippen/Fehler/Sprung/Undo, Einrücken/Suchen, Speichern mit
+  Fehler, Handler → Engine beim Klick, Formularskript beim Laden, Bindung → Sichtbarkeit in
+  der Engine-Vorschau, Umbenennen in Skripten, unlesbares Skript); Xvfb-Test
+  script_error_fix_save_engine. Nur eigene Testdaten; testdata/thirdparty nicht gelesen.
+  Keine neuen Abhängigkeiten.
+- BUG-025 (im make-ci-Lauf beobachtet): MPRIS-Schnappschuss las den Radio-Zustand zweimal;
+  Kennung und Titel jetzt aus derselben Ablesung (radio::title_id_with).
+Angepasste Tests: res::tests::import_fonts_scripts_and_rejects (Quelltext wird jetzt
+  übersetzt statt abgelehnt); Testhilfe crates/jam-skin-engine/tests/common/pascal.rs nutzt
+  jetzt den Parser aus jam-skin-format statt der eigenen Testkopie. Rückfragen: 362–368.

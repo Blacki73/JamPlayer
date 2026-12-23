@@ -420,3 +420,15 @@ Vorlage:
   fett, sieben Zeichenketten: keine Pixel rechts vom Maß, Abstand höchstens der Seitenabstand
   der letzten Glyphe; `a` und `b` bei `measure(a)` decken dieselben Pixel wie `a+b`). Der Test
   schlägt mit dem alten `measure` fehl.
+
+## BUG-025: `desktop::tests::radio_track_id_per_icy_title` schlägt unter Last sporadisch fehl
+- Status: behoben (Z5, t08-z5; beobachtet am 2026-12-23 in einem `make ci`-Lauf)
+- Komponente(n): apps/jamplayer/src/desktop.rs (`snapshot`), apps/jamplayer/src/radio.rs
+- Symptom: „Eins“ und „Zwei“ bekamen dieselbe `mpris:trackid`
+  (`assert_ne!(seen[0].1, seen[1].1)` schlug fehl); einzeln laufend grün.
+- Ursache: `snapshot` las den Stromzustand zweimal – einmal für die Kennung (`title_id`, Zahl
+  der Titelwechsel), einmal für Titel/Interpret. Wechselte der ICY-Titel dazwischen, paarte
+  der Schnappschuss den neuen Titel mit der alten Kennung. Unter Last häufiger.
+- Lösung: Kennung und Titel stammen aus derselben Ablesung (`radio::title_id_with`).
+- Tests: `radio_track_id_per_icy_title` (unverändert) deckt den Fall ab.
+

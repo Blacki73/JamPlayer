@@ -82,6 +82,24 @@ pub fn rects(ed: &FieldEditor, p: Rect) -> PanelRects {
                 r.fields.push(Rect::new(x, top + ROW_H, fw, FIELD_H));
             }
         }
+        EditKind::Binding => {
+            let fw = (w - 16) / 3;
+            for (i, l) in ["lbl.target_pin", "lbl.source", "lbl.source_pin"]
+                .iter()
+                .enumerate()
+            {
+                let x = x0 + i as i32 * (fw + 8);
+                r.labels
+                    .push((Rect::new(x, top, fw, ROW_H), tr(l).to_owned()));
+                r.fields.push(Rect::new(x, top + ROW_H, fw, FIELD_H));
+            }
+            for (i, l) in ["lbl.expression", "lbl.text_format"].iter().enumerate() {
+                let y = top + (i as i32 + 1) * (ROW_H + FIELD_H + 4);
+                r.labels
+                    .push((Rect::new(x0, y, w, ROW_H), tr(l).to_owned()));
+                r.fields.push(Rect::new(x0, y + ROW_H, w, FIELD_H));
+            }
+        }
         EditKind::Font => {
             let nw = w - 90 - 8;
             r.labels
@@ -336,5 +354,6 @@ fn kind_key(k: &EditKind) -> &'static str {
         EditKind::Resource(ResKind::Image) => "type.image",
         EditKind::Resource(ResKind::Script) => "type.event",
         EditKind::Name => "type.name",
+        EditKind::Binding => "type.bindings",
     }
 }

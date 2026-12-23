@@ -39,6 +39,8 @@ pub enum Output {
     Remove,
     /// Schrift setzen (Kurzform oder Untereigenschaften)
     Font(FontValue),
+    /// Bindung setzen (Felder nach `edit::BINDING_ATTRS`; Z5)
+    Binding(Vec<String>),
 }
 
 /// Ein offener Editor.
@@ -307,6 +309,15 @@ impl FieldEditor {
                 }
                 e.fields = parts;
             }
+            EditKind::Binding => {
+                let link = edit::binding_index(&e.key).flatten().and_then(|i| {
+                    prop.and_then(|p| p.children.iter().filter(|c| c.name == "link").nth(i))
+                });
+                e.fields = edit::BINDING_ATTRS
+                    .iter()
+                    .map(|a| link.and_then(|l| l.get_attr(a)).unwrap_or("").to_owned())
+                    .collect();
+            }
             EditKind::Font => {
                 let (f, compact) = read_font(prop);
                 e.fields = vec![f.name, f.height.to_string(), format!("{:08X}", f.color)];
@@ -335,6 +346,7 @@ impl FieldEditor {
             | EditKind::Text
             | EditKind::Name
             | EditKind::Color
+            | EditKind::Binding
             | EditKind::List(_) => true,
             _ => false,
         }
@@ -391,6 +403,28 @@ impl FieldEditor {
                     out.push(v.to_string());
                 }
                 Ok(Output::Set(out.join(",")))
+            }
+            EditKind::Binding => {
+                for (i, k) in [
+                    (0, "lbl.target_pin"),
+                    (1, "lbl.source"),
+                    (2, "lbl.source_pin"),
+                ] {
+                    if self.fields[i].trim().is_empty() {
+                        return Err(trf("err.binding_empty", &[("field", tr(k))]));
+                    }
+                }
+                let ex = self.fields[3].trim();
+                if !ex.is_empty() {
+                    if let Err(e) = jam_skin_engine::expr::Expression::parse(ex) {
+                        let col = ex[..e.pos.min(ex.len())].chars().count() + 1;
+                        return Err(trf(
+                            "err.expression",
+                            &[("column", &col.to_string()), ("error", &e.message)],
+                        ));
+                    }
+                }
+                Ok(Output::Binding(self.fields.clone()))
             }
             EditKind::Font => {
                 let name = self.fields[0].trim();

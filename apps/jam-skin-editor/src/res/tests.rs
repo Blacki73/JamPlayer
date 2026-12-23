@@ -50,7 +50,8 @@ fn import_images() {
         .contains("Bild"));
 }
 
-/// Schriften (nur TrueType-Umrisse) und Skripte (nur FSXMLBIN); Ablehnungen mit Begründung.
+/// Schriften (nur TrueType-Umrisse) und Skripte (FSXMLBIN oder seit Z5 Quelltext); Ablehnungen
+/// mit Begründung.
 #[test]
 fn import_fonts_scripts_and_rejects() {
     let f = import_bytes("Meine.ttf", &td::ttf("Meine Schrift")).unwrap();
@@ -68,8 +69,17 @@ fn import_fonts_scripts_and_rejects() {
     assert!(import_bytes("x.ttf", &bad).is_err());
     let s = import_bytes("Klick2.script", &td::script(&["Logo"])).unwrap();
     assert_eq!((s.kind, s.name.as_str()), (ResourceKind::Script, "Klick2"));
-    let e = import_bytes("q.script", b"procedure Execute; begin end;").unwrap_err();
-    assert!(e.contains("Quelltext"), "{e}");
+    // Z5: Quelltext wird übersetzt (Text bleibt für den Verlauf), Fehler mit Zeile und Spalte
+    let src = "\u{FEFF}procedure Execute;\r\n{ Kommentar }\r\nbegin\r\nend;\r\n";
+    let q = import_bytes("q.pas", src.as_bytes()).unwrap();
+    assert_eq!((q.kind, q.name.as_str()), (ResourceKind::Script, "q"));
+    assert_eq!(
+        q.source.as_deref(),
+        Some("procedure Execute;\n{ Kommentar }\nbegin\nend;\n")
+    );
+    assert!(jam_skin_format::script::read_program(&q.data).is_ok());
+    let e = import_bytes("q.script", b"procedure Execute;\nbegin\n  x = 1;\nend;").unwrap_err();
+    assert!(e.contains("Quelltext, Zeile 3"), "{e}");
     assert!(import_bytes("x.txt", b"hallo")
         .unwrap_err()
         .contains("Format"));
