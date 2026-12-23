@@ -293,13 +293,15 @@ fn preview_matches_rest_image_and_click_selects() {
     assert!(labels(&e).contains(&"Inner".to_owned()));
     let r = e.selected_rect().unwrap();
     assert_eq!((r.x, r.y, r.w, r.h), (bx + ix, by + iy, 10, 10));
-    // Rahmen außen um das Element, Inneres unverändert
+    // Rahmen außen um das Element, Inneres unverändert (außer den Griffen, Z6)
     let win = e.draw(SIZE).unwrap();
     let frame = jam_render::Pargb::from_argb(e.palette.frame).0;
-    assert_eq!(win.pixel(ox + r.x - 1, oy + r.y + 2), Some(frame));
+    // Griff links oben: weiß mit Rand in Rahmenfarbe
+    assert_eq!(win.pixel(ox + r.x, oy + r.y), Some([255; 4]));
+    assert_eq!(win.pixel(ox + r.x - 3, oy + r.y), Some(frame));
     assert_eq!(
-        win.pixel(ox + r.x + 2, oy + r.y + 2),
-        expect.pixel(r.x + 2, r.y + 2)
+        win.pixel(ox + r.x + 5, oy + r.y + 5),
+        expect.pixel(r.x + 5, r.y + 5)
     );
     // Klick auf freie Fläche des Containers wählt den Container
     e.pointer_event(PointerEvent::Pressed(

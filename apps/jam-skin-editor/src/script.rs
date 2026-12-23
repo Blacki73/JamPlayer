@@ -240,6 +240,21 @@ fn rename_text(text: &str, old: &str, new: &str) -> String {
     out
 }
 
+/// Skript (FSXMLBIN) mit Elementnamen nach `map` (alt, neu) geändert: Zeichenketten und
+/// Designator-Anfänge wie beim Umbenennen (Z6, Einfügen). `None`, wenn nichts zu ändern ist
+/// oder das Skript nicht lesbar ist.
+pub fn rename_names_in_data(data: &[u8], map: &[(String, String)]) -> Option<Vec<u8>> {
+    let mut tree = read_fsxml(data).ok()?;
+    let mut found = Vec::new();
+    for (old, new) in map {
+        rename_tree(&mut tree, old, new, &mut found);
+    }
+    if found.is_empty() {
+        return None;
+    }
+    write_fsxml(&tree).ok()
+}
+
 /// Fundstellen von `old` in allen Skripten und die Änderungen, die sie durch `new` ersetzen
 /// (Ressourcen und eigene Quelltexte).
 pub fn rename_in_scripts(

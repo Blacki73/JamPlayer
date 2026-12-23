@@ -122,6 +122,8 @@ pub struct SkinModel {
     pub forms: Vec<FormEntry>,
     pub tree: Vec<TreeEntry>,
     pub resources: Vec<ResEntry>,
+    /// Neuer Skin ohne Datei (Z6): Speichern fragt nach dem Ort
+    pub untitled: bool,
 }
 
 /// Ruhebild eines Formulars wie `skin-render` (Anfangsgröße, Ruhezustand, mit Text).
@@ -242,9 +244,27 @@ impl SkinModel {
             forms: Vec::new(),
             tree: Vec::new(),
             resources: Vec::new(),
+            untitled: false,
         };
         m.rebuild();
         Ok(m)
+    }
+
+    /// Neuer Skin aus der eigenen Vorlage (Z6, [`crate::template`]); noch ohne Datei.
+    pub fn new_skin(path: &Path) -> Result<SkinModel, String> {
+        let s = crate::template::skin();
+        let key: Vec<u8> = (0u8..16).collect();
+        let data = jam_skin_format::write_acs5(&s, &key)
+            .map_err(|e| e.to_string())?
+            .data;
+        let mut m = Self::from_bytes(path, &data)?;
+        m.untitled = true;
+        Ok(m)
+    }
+
+    /// Element eines Formulars nach Pfad.
+    pub fn element_at(&self, form: usize, path: &[edit::PathStep]) -> Option<&Element> {
+        edit::get(&self.forms.get(form)?.layout, path)
     }
 
     /// Formulare, Baum und Ressourcen nach einer Änderung von `skin` neu aufbauen; Formulare

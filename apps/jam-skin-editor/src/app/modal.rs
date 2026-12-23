@@ -128,6 +128,7 @@ impl Editor {
                 let res = match purpose {
                     PromptFor::Rename(k) => self.rename(k, text.trim()),
                     PromptFor::NewForm => self.new_form(text.trim()),
+                    PromptFor::CloneForm(fi) => self.clone_form(fi, text.trim()),
                     PromptFor::ResRename(i) => self.res_rename(i, text.trim()),
                 };
                 if let Err(e) = res {
@@ -381,6 +382,7 @@ impl Editor {
                 let title = match purpose {
                     PromptFor::Rename(_) => tr("dlg.rename"),
                     PromptFor::NewForm => tr("dlg.new_form"),
+                    PromptFor::CloneForm(_) => tr("dlg.clone_form"),
                     PromptFor::ResRename(_) => tr("dlg.res_rename"),
                 };
                 ui::draw_text(s, look, &bold, title, title_r);

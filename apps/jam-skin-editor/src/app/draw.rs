@@ -53,6 +53,14 @@ impl Editor {
             tr("menu.res"),
             self.menu == Some(super::Menu::Res),
         );
+        ui::button(
+            s,
+            &self.look,
+            c,
+            a.menu_arrange,
+            tr("menu.arrange"),
+            self.menu == Some(super::Menu::Arrange),
+        );
         if let Some(m) = &self.model {
             let info = trf(
                 "tool.info",
@@ -67,9 +75,9 @@ impl Editor {
                 &self.look,
                 &info,
                 Rect::new(
-                    a.menu_res.right() + 12,
+                    a.menu_arrange.right() + 12,
                     HEAD_H,
-                    w - a.menu_res.right() - 20,
+                    w - a.menu_arrange.right() - 20,
                     TOOL_H,
                 ),
                 c.dim,
@@ -279,6 +287,7 @@ impl Editor {
                                 );
                             }
                         }
+                        self.draw_preview_overlay(s, a.preview);
                     }
                     None => {
                         let err = match &m.forms[fi].form {

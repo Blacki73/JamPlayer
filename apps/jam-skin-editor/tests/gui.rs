@@ -12,6 +12,10 @@
 //!
 //! Z5: Skript öffnen, Fehler eintippen und korrigieren, speichern; die Engine führt es aus.
 //!
+//! Z6: Element kopieren, neuer Skin (Strg+N), Element in der Vorschau ziehen, Strg+Z,
+//! einfügen, speichern (Dateiwahl über den Testzugang); der Player öffnet den neuen Skin und
+//! sein Schließen-Knopf beendet ihn.
+//!
 //! Start: `make test-gui` (Xvfb 1280×1024).
 
 use std::path::Path;
@@ -783,3 +787,156 @@ end;";
 }
 
 const DOWN: u32 = 0xFF54;
+
+/// Player-Fenster (Titel mit „JamPlayer“, nicht der Editor).
+fn find_player(conn: &RustConnection, w: Window) -> Option<Window> {
+    let tree = conn.query_tree(w).ok()?.reply().ok()?;
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        let t = title(conn, c);
+        if viewable && t.contains("JamPlayer") && !t.contains("Skin-Editor") {
+            return Some(c);
+        }
+        if let Some(f) = find_player(conn, c) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// Ziehen mit der Maus (Fensterkoordinaten der Vorschau).
+fn drag_preview(
+    conn: &RustConnection,
+    root: Window,
+    o: (i16, i16),
+    from: (i32, i32),
+    to: (i32, i32),
+) {
+    let at = |p: (i32, i32)| {
+        (
+            o.0 + (PREVIEW.0 + p.0) as i16,
+            o.1 + (PREVIEW.1 + p.1) as i16,
+        )
+    };
+    let (fx, fy) = at(from);
+    let (tx, ty) = at(to);
+    fake(conn, root, "move", fx, fy);
+    fake(conn, root, "down", fx, fy);
+    for k in 1..=4 {
+        let x = fx + (tx - fx) * k / 4;
+        let y = fy + (ty - fy) * k / 4;
+        fake(conn, root, "move", x, y);
+    }
+    fake(conn, root, "up", tx, ty);
+}
+
+/// Z6: kopieren, neuer Skin, ziehen, Strg+Z, einfügen, speichern, im Player öffnen.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn new_skin_drag_undo_paste_save_player() {
+    let dir = std::env::temp_dir().join(format!("jam-skin-editor-gui6-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin_path = dir.join("quelle.acs5");
+    std::fs::write(&skin_path, testskin::acs5()).unwrap();
+    let state = dir.join("state.txt");
+    let target = dir.join("neu.acs5");
+    {
+        let (_kill, conn, root, win) = launch_with(&skin_path, &state, Some(&target));
+        wait_state(&state, &["selected=AIMPMainForm/AIMPMainForm/Form"]);
+        let o = origin(&conn, win, root);
+        // `Play` in der Vorschau wählen und kopieren
+        let (px, py, _, _) = testskin::PLAY;
+        click(
+            &conn,
+            root,
+            o.0 + (PREVIEW.0 + px + 4) as i16,
+            o.1 + (PREVIEW.1 + py + 4) as i16,
+        );
+        wait_state(
+            &state,
+            &["selected=AIMPMainForm/Play/Button", "focus=Preview"],
+        );
+        conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        press(&conn, root, 'c' as u32, true);
+        wait_line(&state, "info=", "1 Element(e) kopiert");
+        // neuer Skin
+        press(&conn, root, 'n' as u32, true);
+        let s = wait_state(&state, &["dirty=true"]);
+        assert!(s.contains("Neuer Skin.acs5"), "{s}");
+        // Knopf `Stopp` (Bedienfeld unter der Titelleiste: 64, 20 + 4) ziehen
+        drag_preview(&conn, root, o, (76, 36), (76 + 30, 36 + 8));
+        wait_state(&state, &["selected=AIMPMainForm/Stopp/Button"]);
+        wait_line(&state, "undo=", "Verschieben");
+        press(&conn, root, 'z' as u32, true);
+        wait_line(&state, "redo=", "Verschieben");
+        // einfügen hinter `Stopp`
+        press(&conn, root, 'v' as u32, true);
+        wait_state(&state, &["selected=AIMPMainForm/Play/Button"]);
+        wait_line(&state, "info=", "1 Element(e) eingefügt");
+        // speichern: neuer Skin fragt nach dem Ort (Testzugang)
+        press(&conn, root, 's' as u32, true);
+        wait_state(&state, &["dirty=false"]);
+    }
+    // gespeichert: Play samt Bild im Hauptformular, Stopp an alter Stelle
+    let saved = read_skin(&std::fs::read(&target).unwrap()).unwrap().skin;
+    assert!(saved.resources.iter().any(|r| r.name == "Btn"));
+    let f = Form::load(&saved, "AIMPMainForm").unwrap();
+    assert!(f.find("Play").is_some());
+    let size = f.initial_size();
+    // der Player öffnet den Skin: Fenster in der Anfangsgröße; „Schließen“ beendet ihn
+    let player = Path::new(env!("CARGO_BIN_EXE_jam-skin-editor")).with_file_name("jamplayer");
+    assert!(
+        player.exists(),
+        "{} fehlt (make test-gui baut ihn vorher)",
+        player.display()
+    );
+    let child = Command::new(&player)
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&target)
+        .env("HOME", &dir)
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_player(&conn, root) {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet"
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Player-Fenster");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let geo = conn.get_geometry(win).unwrap().reply().unwrap();
+    assert_eq!((u32::from(geo.width), u32::from(geo.height)), size);
+    std::thread::sleep(Duration::from_millis(500));
+    let o = origin(&conn, win, root);
+    click(&conn, root, o.0 + size.0 as i16 - 12, o.1 + 10);
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "Player nach „Schließen“ nicht beendet"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -9,6 +9,7 @@ use jam_skin_format::xml::{Element, XmlEncoding};
 use jam_skin_format::{random_key, write_acs5, ContainerFormat, Resource, ResourceKind};
 
 use super::{redraw, After, Cmd, Editor, Focus, Menu, Modal, PromptFor, Tab, MENU_ROW};
+use crate::arrange::Align;
 use crate::edit::{self, Change, ElPath, Place, PropKey, Step};
 use crate::editors::{self, FieldEditor, Output};
 use crate::i18n::{tr, trf};
@@ -72,6 +73,7 @@ pub fn element_classes() -> Vec<String> {
 pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
     match m {
         Menu::File => vec![
+            Some(Cmd::NewSkin),
             Some(Cmd::Open),
             Some(Cmd::Save),
             Some(Cmd::SaveAs),
@@ -81,6 +83,10 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
         Menu::Edit => vec![
             Some(Cmd::Undo),
             Some(Cmd::Redo),
+            None,
+            Some(Cmd::Cut),
+            Some(Cmd::Copy),
+            Some(Cmd::Paste),
             None,
             Some(Cmd::NewElement),
             Some(Cmd::Duplicate),
@@ -93,9 +99,24 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             Some(Cmd::Indent),
             None,
             Some(Cmd::NewForm),
+            Some(Cmd::CloneForm),
             Some(Cmd::DeleteForm),
             None,
             Some(Cmd::NewHandler),
+        ],
+        Menu::Arrange => vec![
+            Some(Cmd::Align(Align::Left)),
+            Some(Cmd::Align(Align::HCenter)),
+            Some(Cmd::Align(Align::Right)),
+            None,
+            Some(Cmd::Align(Align::Top)),
+            Some(Cmd::Align(Align::VCenter)),
+            Some(Cmd::Align(Align::Bottom)),
+            None,
+            Some(Cmd::Align(Align::DistributeH)),
+            Some(Cmd::Align(Align::DistributeV)),
+            None,
+            Some(Cmd::ToggleGrid),
         ],
         Menu::Res => vec![
             Some(Cmd::Import),
@@ -115,6 +136,39 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             Some(Cmd::EditScript),
         ],
     }
+}
+
+/// Einfügestelle für ein Element (Hintergrundobjekt: `item`): in das gewählte
+/// Hintergrundobjekt/Formular, wenn es diese Art aufnimmt; bei gewähltem Steuerelement dahinter
+/// (sonst beim nächsten passenden Vorfahren). Liefert (Elternpfad, Index; `usize::MAX` = ans Ende).
+pub(super) fn insert_point(
+    layout: &Element,
+    path: &[edit::PathStep],
+    item: bool,
+) -> (ElPath, usize) {
+    let mut parent = path.to_vec();
+    let mut idx = usize::MAX;
+    let mut first = true;
+    loop {
+        let el = edit::get(layout, &parent);
+        // ein gewähltes Steuerelement bekommt das neue Element dahinter, nicht hinein
+        let ok = el.is_some_and(|e| !(first && e.name == "control") && edit::holds(e, item));
+        first = false;
+        if ok {
+            break;
+        }
+        match parent.pop() {
+            Some(last) => {
+                if last.item == item {
+                    idx = last.idx + 1;
+                } else {
+                    idx = usize::MAX;
+                }
+            }
+            None => break,
+        }
+    }
+    (parent, idx)
 }
 
 /// Tastenkürzel zur Anzeige.
@@ -143,6 +197,12 @@ pub fn shortcut(c: Cmd) -> &'static str {
         Cmd::ResDelete => "Entf",
         Cmd::EditTexture | Cmd::EditScript => "Strg+T",
         Cmd::NewHandler => "Strg+H",
+        Cmd::NewSkin => "Strg+N",
+        Cmd::Copy => "Strg+C",
+        Cmd::Cut => "Strg+X",
+        Cmd::Paste => "Strg+V",
+        Cmd::ToggleGrid => "Strg+G",
+        Cmd::CloneForm | Cmd::Align(_) => "",
         Cmd::ExportOriginal | Cmd::Replace | Cmd::FindUnused | Cmd::ToggleUnused => "",
     }
 }
@@ -201,13 +261,14 @@ impl Editor {
     pub(super) fn push(&mut self, step: Step, select: Option<(String, Option<ElPath>)>) {
         let Some(m) = &mut self.model else { return };
         self.history.push(&mut m.skin, step);
+        self.multi.clear();
         self.info = None;
         self.message = None;
         self.after_change(select);
     }
 
     /// Änderung des Layouts von Formular `fi` als Ressourcen-Änderung.
-    fn layout_change(&self, fi: usize, layout: &Element) -> Result<Change, String> {
+    pub(super) fn layout_change(&self, fi: usize, layout: &Element) -> Result<Change, String> {
         let m = self.model.as_ref().ok_or("")?;
         let f = &m.forms[fi];
         let old = m.skin.resources[f.res].clone();
@@ -220,13 +281,13 @@ impl Editor {
     }
 
     /// Gewählter Baumeintrag als (Formular, Pfad, Layout-Kopie).
-    fn selection(&self) -> Option<(usize, Option<ElPath>, Element)> {
+    pub(super) fn selection(&self) -> Option<(usize, Option<ElPath>, Element)> {
         let m = self.model.as_ref()?;
         let e = m.tree.get(self.selected?)?;
         Some((e.form, e.path.clone(), m.forms[e.form].layout.clone()))
     }
 
-    fn form_name(&self, fi: usize) -> String {
+    pub(super) fn form_name(&self, fi: usize) -> String {
         self.model
             .as_ref()
             .map(|m| m.forms[fi].name.clone())
@@ -244,7 +305,19 @@ impl Editor {
             .filter(|_| self.tab == Tab::Tree);
         let el = sel.is_some_and(|e| !e.is_form());
         match c {
-            Cmd::Open | Cmd::Quit => true,
+            Cmd::Open | Cmd::Quit | Cmd::NewSkin => true,
+            Cmd::Copy | Cmd::Cut => self.tab == Tab::Tree && (el || !self.multi.is_empty()),
+            Cmd::Paste => sel.is_some(),
+            Cmd::CloneForm => sel.is_some(),
+            Cmd::ToggleGrid => true,
+            Cmd::Align(a) => {
+                let need = if matches!(a, Align::DistributeH | Align::DistributeV) {
+                    3
+                } else {
+                    2
+                };
+                self.tab == Tab::Tree && self.selected_paths().len() >= need
+            }
             Cmd::Save | Cmd::SaveAs | Cmd::NewForm => has,
             Cmd::Undo => self.history.undo_label().is_some(),
             Cmd::Redo => self.history.redo_label().is_some(),
@@ -298,6 +371,11 @@ impl Editor {
                 if self.res_unused_only { "[x]" } else { "[ ]" },
                 tr("cmd.toggle_unused")
             ),
+            Cmd::ToggleGrid => format!(
+                "{} {}",
+                if self.grid { "[x]" } else { "[ ]" },
+                tr("cmd.grid")
+            ),
             Cmd::Undo => match self.history.undo_label() {
                 Some(l) => trf("cmd.undo_step", &[("step", l)]),
                 None => tr("cmd.undo").to_owned(),
@@ -344,7 +422,22 @@ impl Editor {
                     }
                 }
                 Cmd::NewHandler => "cmd.new_handler",
-                Cmd::Undo | Cmd::Redo | Cmd::ToggleUnused => unreachable!(),
+                Cmd::NewSkin => "cmd.new_skin",
+                Cmd::Copy => "cmd.copy",
+                Cmd::Cut => "cmd.cut",
+                Cmd::Paste => "cmd.paste",
+                Cmd::CloneForm => "cmd.clone_form",
+                Cmd::Align(a) => match a {
+                    Align::Left => "cmd.align_left",
+                    Align::Right => "cmd.align_right",
+                    Align::Top => "cmd.align_top",
+                    Align::Bottom => "cmd.align_bottom",
+                    Align::HCenter => "cmd.align_hcenter",
+                    Align::VCenter => "cmd.align_vcenter",
+                    Align::DistributeH => "cmd.distribute_h",
+                    Align::DistributeV => "cmd.distribute_v",
+                },
+                Cmd::Undo | Cmd::Redo | Cmd::ToggleUnused | Cmd::ToggleGrid => unreachable!(),
             })
             .to_owned(),
         }
@@ -356,7 +449,7 @@ impl Editor {
         if !self.enabled(c) {
             return redraw();
         }
-        if !matches!(c, Cmd::Quit | Cmd::Open) {
+        if !matches!(c, Cmd::Quit | Cmd::Open | Cmd::NewSkin) {
             self.close_editor(true);
         }
         match c {
@@ -416,6 +509,15 @@ impl Editor {
             Cmd::EditScript if self.script.is_some() => self.close_script(),
             Cmd::EditScript => self.open_script(),
             Cmd::NewHandler => self.new_handler(),
+            Cmd::NewSkin => return self.guarded(After::NewSkin),
+            Cmd::Copy => {
+                self.copy();
+            }
+            Cmd::Cut => self.cut(),
+            Cmd::Paste => self.paste(),
+            Cmd::CloneForm => self.ask_clone_form(),
+            Cmd::ToggleGrid => self.grid = !self.grid,
+            Cmd::Align(a) => self.align_selection(a),
         }
         redraw()
     }
@@ -462,7 +564,7 @@ impl Editor {
                 return redraw();
             }
         }
-        if m.format == ContainerFormat::Acs5 {
+        if m.format == ContainerFormat::Acs5 && !m.untitled {
             let p = m.path.clone();
             if self.write_to(&p).is_ok() {
                 if let Some(then) = then {
@@ -488,6 +590,7 @@ impl Editor {
             Ok(()) => {
                 m.path = path.to_owned();
                 m.format = ContainerFormat::Acs5;
+                m.untitled = false;
                 self.history.mark_saved();
                 self.message = None;
                 self.info = Some(trf("info.saved", &[("file", &path.display().to_string())]));
@@ -916,30 +1019,7 @@ impl Editor {
             return;
         };
         let item = edit::is_item_class(class);
-        let path = path.unwrap_or_default();
-        // Ziel: das gewählte Element bzw. sein nächster passender Vorfahre
-        let mut parent = path.clone();
-        let mut idx = usize::MAX;
-        let mut first = true;
-        loop {
-            let el = edit::get(&layout, &parent);
-            // ein gewähltes Steuerelement bekommt das neue Element dahinter, nicht hinein
-            let ok = el.is_some_and(|e| !(first && e.name == "control") && edit::holds(e, item));
-            first = false;
-            if ok {
-                break;
-            }
-            match parent.pop() {
-                Some(last) => {
-                    if last.item == item {
-                        idx = last.idx + 1;
-                    } else {
-                        idx = usize::MAX;
-                    }
-                }
-                None => break,
-            }
-        }
+        let (parent, idx) = insert_point(&layout, &path.unwrap_or_default(), item);
         let name = edit::unique_name(class, &edit::names_in(&layout));
         let Some(new_path) =
             edit::insert(&mut layout, &parent, idx, edit::new_element(class, &name))
@@ -1038,7 +1118,7 @@ impl Editor {
     }
 
     /// Schema-Änderung: Formular `name` eintragen (`add`) bzw. austragen.
-    fn schema_change(&self, name: &str, add: bool) -> Option<Change> {
+    pub(super) fn schema_change(&self, name: &str, add: bool) -> Option<Change> {
         let m = self.model.as_ref()?;
         let si = edit::schema_index(&m.skin)?;
         let old = m.skin.resources[si].clone();
@@ -1125,6 +1205,7 @@ impl Editor {
             Menu::File => a.menu_file,
             Menu::Edit => a.menu_edit,
             Menu::Res => a.menu_res,
+            Menu::Arrange => a.menu_arrange,
         };
         let mut y = b.bottom() + 1;
         let mut out = Vec::new();
