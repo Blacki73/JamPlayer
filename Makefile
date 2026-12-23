@@ -122,13 +122,17 @@ container-ci: container-image
 dist-build:
 	$(CARGO) build --workspace --profile dist --locked
 
+# F1: Player und Skin-Editor als getrennte Pakete (je .deb und AppImage)
 deb: dist-build
-	BINDIR=$(DIST_BINDIR) packaging/deb/build-deb.sh
+	BINDIR=$(DIST_BINDIR) packaging/deb/build-deb.sh player
+	BINDIR=$(DIST_BINDIR) packaging/deb/build-deb.sh editor
 
 appimage: dist-build
-	BINDIR=$(DIST_BINDIR) packaging/appimage/build-appimage.sh
+	BINDIR=$(DIST_BINDIR) packaging/appimage/build-appimage.sh player
+	BINDIR=$(DIST_BINDIR) packaging/appimage/build-appimage.sh editor
 
 dist: deb appimage
+	packaging/check-dist.sh
 	cd dist && sha256sum *.deb *.AppImage > SHA256SUMS && cat SHA256SUMS
 
 # --- Referenzumgebung des Spec-Teams (AIMP unter Wine), siehe docs/cleanroom/REFERENZUMGEBUNG.md

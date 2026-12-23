@@ -19,7 +19,7 @@ the running instance (appended, the first new track plays) and exits; without in
 that instance's window to the front. --new-instance starts another instance anyway.
 
 Skin editor: the separate program jam-skin-editor [FILE] opens, edits and creates skins
-(help: jam-skin-editor --help; starting it from the AppImage: see README).
+(separate package jamplayer-skin-editor or JamSkinEditor AppImage; help: jam-skin-editor --help).
 
 Settings: main menu "Settings …" or Ctrl+P (playback, interface, language, shortcuts). Stored in
 settings.json next to the session file (default ~/.config/jamplayer/settings.json). Otherwise
