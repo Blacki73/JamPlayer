@@ -1739,3 +1739,12 @@ Geprüft nach dem Zusammenführen (8ea4541): make ci grün (1023 Tests).
 | 366 | 2026-12-23 | skin-script.md §2/§3 | **Nicht darstellbare Konstrukte** | Der Parser lehnt mit Meldung ab, was der Baum nach §2 nicht abbildet: globale `var`, lokale `const`, `try … except`, Feld-Literale `[a, b]`. Indizes `a[i]` werden wie Aufrufe `a(i)` gelesen und so ausgegeben (der Baum unterscheidet nicht); Parametermodifikatoren `const`/`out` entfallen (nur `var` ist im Baum). Schleifen und `case` nach der Übergangslösung zu 75. |
 | 367 | 2026-12-23 | Antworten 343/353 (Umbenennen) | **Was wird in Skripten umbenannt?** | Zeichenketten gleich dem alten Namen (z. B. `FindObject('Name')`) und Bezeichner am Anfang eines Designators (`Name.Set(…)`), jeweils ohne Groß-/Kleinschreibung; nicht Eigenschaften nach `.` und nicht Kommentare. Nach dem Umbenennen erscheint eine Liste der Fundstellen (Skript Zeile:Spalte); „In Skripten ändern“ ist ein eigener Schritt, „Nicht ändern“ lässt die Skripte. |
 | 368 | 2026-12-23 | skin-binding-expressions.md, Z5 (Bedienung) | **Bedienung von Skript-Editor und Bindungen** | Skript-Editor über Vorschau und Inspektor: Enter/Strg+T öffnen, Escape/Strg+T schließen, Strg+F suchen (Enter weiter, ohne Groß-/Kleinschreibung), Strg+G zum Fehler (das Fenster-API kennt keine Funktionstasten außer F2/F4), Tab/Umschalt+Tab rücken die Zeilen der Auswahl um 2 Leerzeichen ein/aus, Enter übernimmt die Einrückung (eine Stufe mehr nach `begin`, `then`, `do`, `of`, …). Rückwandlung mit 2 Leerzeichen je Ebene, `begin … end` in allen Zweigen, unäres Minus als `-`. Bindungen: Zeile „Bindings“ legt eine neue an, Zeilen „-> Ziel-Pin“ ändern, „Zurücksetzen“ löscht. Felder Ziel-Pin, Quelle, Quell-Pin (Pflicht), Ausdruck (geprüft mit dem Parser der Engine, Fehler mit Spalte) und Textformat; gültige Eingaben werden sofort übernommen, die Vorschau baut das Formular mit der Engine neu. |
+
+### Antwort des Spec-Teams zu 362–368 (2026-12-23)
+
+Einverstanden (362–368). Zu 365: passt zu skin-object-model (Provider `ScriptableEventHandler`
+mit Skript-Ressource je Handler). Zu 366: nicht darstellbare Konstrukte als bekannte Grenze in
+CHANGELOG führen; das Spec-Team ergänzt skin-script „Offene Punkte“ bei Befund. BUG-025 als
+behoben übernommen.
+
+Geprüft nach dem Zusammenführen (5cb4c91): make ci grün (1047 Tests).

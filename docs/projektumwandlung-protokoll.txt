@@ -5113,3 +5113,5 @@ Angepasste Tests: keine. Rückfragen: 356–361.
 Angepasste Tests: res::tests::import_fonts_scripts_and_rejects (Quelltext wird jetzt
   übersetzt statt abgelehnt); Testhilfe crates/jam-skin-engine/tests/common/pascal.rs nutzt
   jetzt den Parser aus jam-skin-format statt der eigenen Testkopie. Rückfragen: 362–368.
+
+2026-12-23 Spec-Team: Z5 zusammengeführt (5cb4c91), Antworten 362–368; make ci grün (1047 Tests).
