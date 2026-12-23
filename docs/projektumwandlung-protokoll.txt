@@ -5268,3 +5268,31 @@ Rückfragen: 391–398.
 
 2026-12-23 Spec-Team: F4 zusammengeführt (8ccf1ed), Antworten 391–398; make ci grün (1116 Tests).
   SoundFont-Lizenzen geprüft (FluidR3 MIT/145 MB, TimGM6mb GPL-2-only): keine mitliefern, nur vorschlagen.
+
+2026-12-23 Implementierungs-Team: F5 „Eingebaute Encoder im Konverter“ auf t09-f5 (ab ad06b77).
+- Bestandsaufnahme reiner Rust-Encoder als Rückfragen 399–403 (FLAC flac-codec/flacenc,
+  WavPack oxideav-wavpack, Opus opus-rs/oxideav-opus, MP3 shine-rs/oxideav-mp3, Vorbis
+  oxideav-vorbis, AAC oxideav-aac; Lizenz, Reife, unsafe, Tempo/Größe gemessen).
+- jam-convert: eingebaut und Vorgabe WAV (wav.rs, Kopf als Funktion), AIFF (aiff.rs, eigen),
+  FLAC (flac.rs, flac-codec =1.3.3, Stufen 0–8 nach Referenz-Voreinstellungen, Flush-Fehler
+  gemeldet), WavPack verlustfrei (wavpack.rs, oxideav-wavpack =0.0.6, Länge nachgetragen);
+  pcm.rs: Quantisierer mit TPDF-Dither (nur bei Auflösungsverlust). format.rs: neue Ziele
+  AIFF, WavPack, Monkey's Audio (extern mac, WAV mit offener Länge über die Pipe), Engine
+  eingebaut/extern, Encoders::engine, target_bits. Options: external, bits, dither.
+- jam-session ConvertSettings: wavpack_level, ape_level, bits, dither, external (Liste),
+  Raten 88,2/96 kHz; CONVERT_FORMATS/CONVERT_RATES. Dialog: Format|Encoder und
+  Bit-Tiefe|Dither als Doppelzeilen (Fenster bleibt 540×400 für Xvfb 640×480).
+  jam-net-Aufnahme übernimmt die Encoder-Wahl.
+- Testerzeuger aus jam-audio/tests/dsd_tracker_midi.rs nach tests/synth/mod.rs verschoben,
+  auch von jam-convert/tests/convert.rs genutzt (DSF, MOD, XM, MIDI+SF2 → FLAC).
+- Tests: builtin_flac_round_trip_is_bit_exact (+ flac -t/-d), wavpack_round_trip_is_bit_exact
+  (+ wvunpack -v/-r, auch extern), wav_and_aiff_round_trip_bit_exact, ape_external_round_trip,
+  depth_and_dither, cancel_builtin_removes_part, dsd_module_midi_sources_convert; Einheiten-
+  tests aiff/pcm/flac/format, convwin paired_rows_hit_separately.
+- .deb: flac nicht mehr Recommends, flac/wavpack in Suggests. PLAN §3/F5, CHANGELOG, README,
+  Containerfile-Kommentar. Version bleibt 0.8.0.
+Angepasste Tests: convert.rs flac_round_trip_is_bit_exact jetzt explizit extern; batch-Test
+„Encoder fehlt“ mit external=true (FLAC ist eingebaut immer da); lossy_sources_convert_to_wav
+ohne Dither (Dither ist Vorgabe); convwin-Tests (Formatreihenfolge, eingebautes FLAC),
+convctl (WAV-Bit-Tiefe in Zeile „Bit-Tiefe“), gui.rs Koordinaten des Zielordners (Zeile 6).
+Rückfragen: 399–404.

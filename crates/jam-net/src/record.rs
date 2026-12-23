@@ -63,6 +63,8 @@ pub struct RecordOptions {
     pub unknown: String,
     /// Encoder für [`RecordFormat::Convert`]
     pub encoders: Encoders,
+    /// externes Programm statt des eingebauten Encoders (F5)
+    pub external: bool,
     /// nur den laufenden Titel aufnehmen und beim nächsten Titelwechsel selbst beenden
     /// (`acPlayerRadioCaptureSingleTrack`, Y6, Antwort 295 [UNBESTÄTIGT]); Name wie beim
     /// Aufteilen
@@ -80,6 +82,7 @@ impl RecordOptions {
             station: None,
             unknown: "Unbekannt".into(),
             encoders: Encoders::default(),
+            external: false,
             single: false,
         }
     }
@@ -497,6 +500,9 @@ impl Recorder {
             jobs: 1,
             unknown: self.opts.unknown.clone(),
             encoders: self.opts.encoders.clone(),
+            external: self.opts.external,
+            bits: 0,
+            dither: true,
         };
         let raw_ext = self.raw_ext.clone();
         let spawned = std::thread::Builder::new()

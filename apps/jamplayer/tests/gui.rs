@@ -4152,9 +4152,9 @@ fn convert_two_titles(format: &str, ext: &str) {
     std::thread::sleep(Duration::from_millis(300));
     let dlg = find_titled(&conn, root, "Konverter").unwrap();
     let (dx, dy) = origin(&conn, dlg, root);
-    // Zielordner (Zeile 5: y 184…206, Feld ab x 170) → Testauswahl; „Konvertieren“ (220…370,
-    // 369…393)
-    click(dx + 347, dy + 195);
+    // Zielordner (Zeile 6 seit F5: y 216…238, Feld ab x 170) → Testauswahl; „Konvertieren“
+    // (220…370, 369…393)
+    click(dx + 347, dy + 227);
     std::thread::sleep(Duration::from_millis(400));
     click(dx + 295, dy + 381);
     let outs: Vec<_> = (1..=2).map(|n| target.join(format!("{n}.{ext}"))).collect();

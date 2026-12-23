@@ -46,6 +46,16 @@ Schwerpunkt: Formate (F1–F7).
   MIT), eigener Sequenzer mit Tempokarte. Ohne SoundFont erscheint eine Meldung, Dateiinfo und
   Bibliothek (Titel, Dauer) gehen trotzdem. Es wird keine SoundFont mitgeliefert
   (Rückfragen 395, 396).
+- **Konverter mit eingebauten Encodern (F5):** WAV, AIFF, FLAC und WavPack (verlustfrei)
+  schreibt JamPlayer selbst (reines Rust: eigene WAV/AIFF-Schreiber, `flac-codec`,
+  `oxideav-wavpack`) – das ist die Vorgabe, ein externes Programm ist dafür nicht mehr nötig.
+  Externe Encoder bleiben je Format wählbar (Zeile „Format“, rechts „eingebaut“/„extern“):
+  `flac`, `wavpack`, `mac` (Monkey's Audio, neu als Ziel), `oggenc`, `lame`, `opusenc`.
+  Neue Einstellungen: Bit-Tiefe (WAV/AIFF 16/24; FLAC, WavPack, Monkey's Audio auch „wie die
+  Quelle“), Dither (TPDF, Vorgabe an, nur wenn Auflösung verloren geht), Abtastrate auch
+  88,2 und 96 kHz; WavPack-Stufen schnell bis sehr hoch. Tags, Titelbild, mehrere Aufträge,
+  Fortschritt und Abbruch wie bisher. DSD, Tracker-Module und MIDI (mit SoundFont) lassen
+  sich ebenfalls umwandeln (Rückfragen 399–404).
 - **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
   (alle bekannten Endungen) und „Alle Dateien“ (Portal, zenity, kdialog).
 - `jamplayer --help` nennt die unterstützten Formate.
@@ -59,6 +69,8 @@ Schwerpunkt: Formate (F1–F7).
   `io.github.blacki73.JamPlayer.SkinEditor`, Schriften enthalten). Das Player-AppImage kennt
   `--skin-editor` nicht mehr.
 - Mindestversion von Rust (MSRV) 1.95 (wegen der neuen Dekoder).
+- `.deb`: `flac` ist nicht mehr empfohlen, sondern wie `wavpack` nur vorgeschlagen
+  (Suggests), weil der Konverter FLAC und WavPack selbst schreibt.
 - AC-3/E-AC-3/DTS-Rohströme: vorhandene Tags (ID3v2 am Anfang, APEv2/ID3v1 am Ende) werden
   gelesen, nie geschrieben (Antwort 390).
 
@@ -75,6 +87,11 @@ Schwerpunkt: Formate (F1–F7).
   werden nicht erkannt, Spulen nur zeilengenau. MIDI: beim Spulen fehlen Noten, die vor der
   Sprungstelle angeschlagen wurden; SF3-SoundFonts werden nicht gelesen. Tags von DSD,
   Modulen und MIDI sind nur lesbar.
+- **F5:** Ogg Vorbis, MP3 und Opus brauchen weiter die externen Programme; AAC ist kein Ziel
+  (Rückfragen 400–403). Der eingebaute WavPack-Encoder ist deutlich langsamer als `wavpack`
+  (etwa 20-fache statt 260-fache Echtzeit bei „normal“), der eingebaute FLAC-Encoder etwa
+  ein Viertel so schnell wie `flac` bei gleicher Größe. Monkey's Audio nur mit `mac` (kein
+  Debian-Paket).
 
 ## 0.8.0 – Testversion (2026-12-23)
 

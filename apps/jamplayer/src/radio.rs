@@ -150,6 +150,7 @@ pub fn record_options(
             ..conv.clone()
         };
         o.format = RecordFormat::Convert(crate::convwin::format_of(&c));
+        o.external = crate::convwin::external_of(&c);
         o.encoders = jam_convert::Encoders::detect();
     }
     o
