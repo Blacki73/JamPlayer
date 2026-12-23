@@ -11,7 +11,8 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.7.0** – Internetradio (auch HLS) mit Aufnahme, Radio-Browser,
+Status: **Testversion 0.8.0** – Skin-Editor (`jam-skin-editor`): Skins ansehen, bearbeiten,
+neu anlegen und als ACS5 speichern; Internetradio (auch HLS) mit Aufnahme, Radio-Browser,
 Scrobbling und Podcasts; Skin-Oberfläche mit Playlist (verwalten, Export/Import),
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker, Konverter,
 synchronem Liedtext, Menüs, Spektrum, Dateiinfo, Einstellungen, Equalizer-Fenster,
@@ -43,41 +44,43 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.7.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit
-Internetradio, Aufnahme, Radio-Browser, Scrobbling, Podcasts, Playlist,
+Die Testversion 0.8.0 bringt den Skin-Editor (siehe [Skin-Editor](#skin-editor)) und zeigt
+AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Internetradio, Aufnahme, Radio-Browser, Scrobbling, Podcasts, Playlist,
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker,
 Konverter, synchronem Liedtext, Menüs, Spektrum,
 Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe und den
 Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt. Neu seit 0.6.0: [CHANGELOG.md](CHANGELOG.md).
+vorhandene Skin-Dateien benutzt. Neu seit 0.7.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.7.0
+### Checkliste 0.8.0
 
-Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland und
-Schritten). **Die Netzfunktionen brauchen Internet**; die automatischen Tests laufen ohne
-(nur gegen eigene Server auf 127.0.0.1).
+Bitte den Skin-Editor ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung
+X11/Wayland und Schritten). Vorher eine Kopie des Skins anlegen – gespeichert wird als ACS5.
 
-- [ ] **Adresse öffnen:** Hauptmenü „Adresse öffnen …“ (Strg+U), eine `http(s)`-Adresse eines
-  Senders oder einer PLS/M3U-Datei eingeben; ↑/↓ blättert durch die letzten Adressen.
-- [ ] **Radio mit ICY-Titel:** einen Icecast/Shoutcast-Sender spielen – „Verbinde …“, dann der
-  laufende Titel im Hauptfenster, in der Playlist (Gruppe „Radio“), im Tooltip des
-  Infobereichs und über MPRIS (neuer Titel = neuer Eintrag in der Desktop-Anzeige).
-- [ ] **HLS-Sender:** eine `.m3u8`-Adresse spielen (Titel aus `#EXTINF`/ID3, auch längere Zeit
-  ohne Abbruch).
-- [ ] **Aufnahme mit Aufteilen:** beim laufenden Sender Strg+R; nach zwei Titelwechseln
-  wieder Strg+R – im Zielordner (Einstellungen, Seite „Aufnahme“) je Titel eine Datei
-  `Sender/Interpret - Titel.mp3` mit Tags; Dauer und Größe im Tooltip.
-- [ ] **Radio-Browser:** Strg+Umschalt+R, nach einem Namen suchen (Filter Genre/Land/Sprache),
-  Doppelklick spielt; „Favorit“ merkt den Sender (auch ohne Netz in der Liste); das
-  Senderlogo erscheint als Cover im Hauptfenster und in der Infobox.
-- [ ] **Scrobbling mit ListenBrainz-Token:** Einstellungen, Seite „Scrobbling“, ListenBrainz
-  einschalten und Token eintragen; einen Titel spielen – „spielt gerade“ und nach der Hälfte
-  das Hören erscheinen im eigenen ListenBrainz-Profil; ohne Netz sammelt die Warteschlange,
-  „Jetzt senden“ schickt nach.
-- [ ] **Podcast abonnieren, streamen und fortsetzen:** Hauptmenü „Podcast abonnieren …“
-  (Strg+Umschalt+A), Feed-Adresse eingeben; im Fenster „Podcasts“ (Strg+Umschalt+P) eine
-  Folge streamen, spulen, JamPlayer beenden und neu starten – die Folge setzt an der
-  gemerkten Stelle fort; eine Folge laden (Fortschritt, Abbrechen).
+- [ ] **Skin öffnen, Element wählen:** `jam-skin-editor skin.acs5` (AppImage:
+  `--skin-editor skin.acs5`); im Baum tippen filtert, ein Klick in die Vorschau wählt das
+  Element im Baum, der Inspektor zeigt Eigenschaften mit Vorgaben.
+- [ ] **Wert ändern, Strg+Z, speichern, im Player öffnen:** z. B. `PlaceInfo` eines Knopfs
+  ändern (Vorschau folgt), Strg+Z und Strg+Y, Strg+S; den Skin mit
+  `jamplayer --skin skin.acs5` öffnen – die Änderung ist zu sehen.
+- [ ] **Bild importieren und zuweisen:** Strg+I (oder Ablegen) eine PNG-Datei, dann bei einem
+  Knopf `Skin` das neue Bild wählen; Vorschau und Player zeigen es.
+- [ ] **Textur-Ränder:** ein Bild in der Ressourcenansicht mit Enter öffnen, Ränder ziehen,
+  Zielgrößen ansehen, Strg+Z.
+- [ ] **Skript-Fehler und -Korrektur:** ein Skript öffnen (Enter/Strg+T), einen Fehler
+  eintippen – Zeile, Spalte und Meldung erscheinen, Strg+G springt hin –, korrigieren und
+  speichern; im Player läuft das Skript ohne `Skriptfehler:`.
+- [ ] **Neuer Skin aus Vorlage:** Strg+N, ein Element in der Vorschau ziehen und an den Griffen
+  verkleinern, Strg+Z, speichern (fragt nach dem Ort) und mit `jamplayer --skin` öffnen –
+  Knöpfe, Zeit, Lautstärke und Playlist funktionieren.
+- [ ] **Kopieren zwischen Skins:** in einem Editor-Fenster Elemente wählen (Strg+Klick) und
+  Strg+C, in einem zweiten Fenster mit anderem Skin Strg+V – Namen werden eindeutig, benutzte
+  Bilder und Skripte kommen mit.
+- [ ] **Bisheriges (0.7.0):** Adresse öffnen (Strg+U), Radio mit ICY-Titel (Hauptfenster,
+  Playlist, Infobereich, MPRIS), HLS-Sender, Aufnahme mit Aufteilen (Strg+R), Radio-Browser
+  (Strg+Umschalt+R, Favoriten, Senderlogo), Scrobbling mit ListenBrainz-Token, Podcast
+  abonnieren, streamen und fortsetzen. **Die Netzfunktionen brauchen Internet**; die
+  automatischen Tests laufen ohne (nur gegen eigene Server auf 127.0.0.1).
 - [ ] **Bisheriges (0.6.0 und älter):** Playlists verwalten (neu, umbenennen, löschen,
   umsortieren), Export und Import (M3U8, M3U, XSPF, PLS, `.aimppl4`), nicht verfügbare
   Einträge, Schlaftimer und Wecker, Konverter, synchroner Liedtext, Musikbibliothek mit Inhalt
@@ -92,13 +95,13 @@ Schritten). **Die Netzfunktionen brauchen Internet**; die automatischen Tests la
 ### Installation
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.7.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.8.0-1_amd64.deb`. Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
   Konverter.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.7.0-x86_64.AppImage`, dann
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.8.0-x86_64.AppImage`, dann
   direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
-  Skin-Editor.
+  Skin-Editor. Das .deb enthält den Skin-Editor als eigenes Programm mit Menüeintrag.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
 
 ### Start
@@ -108,7 +111,7 @@ jamplayer --skin /pfad/zum/skin.acs5 musik/ liste.m3u titel.flac
 jamplayer                       # letzte Sitzung, gestoppt am gespeicherten Titel
 jamplayer --tui musik/          # Terminal-Oberfläche
 jamplayer --help
-jam-skin-editor skin.acs5       # Skin ansehen und bearbeiten (Undo/Redo, Ressourcen, Textur-, Skript-Editor, Bindungen, Kopieren/Einfügen, neuer Skin, Ziehen in der Vorschau, Speichern als ACS5; ab 0.8 in Arbeit)
+jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 ```
 
 - **Eingaben:** Dateien, Ordner (rekursiv) und Playlists ersetzen die gespeicherte Playlist;
@@ -244,10 +247,31 @@ jam-skin-editor skin.acs5       # Skin ansehen und bearbeiten (Undo/Redo, Ressou
   Abspielen/Pause/Weiter/Stopp/Beenden; Hauptmenü, Equalizer-Fenster, Spektrum beim Testton;
   Einstellungen mit Sprachwechsel, Dateiinfo, Infobox; mit weston zusätzlich unter Wayland
   ohne Klicks: Equalizer-Fenster, Spektrum, Menü-Popup über den Testzugang
-  `JAMPLAYER_TEST_MENU`, Beenden über MPRIS). Eigene Skins zusätzlich prüfen:
+  `JAMPLAYER_TEST_MENU`, Beenden über MPRIS; Skin-Editor: ändern/Strg+Z/speichern,
+  Skriptfehler korrigieren, neuer Skin → kopieren/ziehen/einfügen → im Player öffnen). Eigene Skins zusätzlich prüfen:
   `make smoke SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4`. MPRIS, eine Instanz und Fensterbild:
   `make test-desktop` (privater Session-Bus, braucht `dbus-run-session` und `playerctl`;
   dazu Infobereich und globale Kürzel mit Test-Watcher und Test-Portal).
+
+### Skin-Editor
+
+Start: `jam-skin-editor [DATEI]` (im .deb mit Menüeintrag „JamPlayer Skin-Editor“), im
+AppImage `JamPlayer-0.8.0-x86_64.AppImage --skin-editor [DATEI]`; `--help`, `--version`.
+Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
+auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
+Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
+
+| Bereich | Tasten |
+|---|---|
+| Datei | Strg+N neuer Skin, Strg+O öffnen, Strg+S speichern (ACS5), Strg+Umschalt+S speichern unter, Strg+Q beenden |
+| Rückgängig | Strg+Z, Strg+Y bzw. Strg+Umschalt+Z (unbegrenzt; Menü zeigt den Schritt) |
+| Liste | Tippen filtert, ↑/↓, Bild ↑/↓, Pos1/Ende wählen, ←/→ klappen, Tab zum Inspektor |
+| Elemente | Einfg anlegen, Entf löschen, F2 umbenennen, Strg+D duplizieren, Alt+Pfeile verschieben, Strg+C/X/V kopieren/ausschneiden/einfügen (auch zwischen Fenstern und Skins), Strg+Umschalt+N neues Formular, Menü „Bearbeiten › Formular klonen …“ |
+| Inspektor | Eingabe/F2 öffnet den Editor des Werts, Entf setzt auf die Vorgabe zurück |
+| Vorschau | Klick wählt, Ziehen verschiebt, Griffe ändern die Größe, Pfeile 1 px (Umschalt 10 px), Strg+Klick oder Rahmen wählt mehrere, Strg+G Raster, Menü „Anordnen“ (ausrichten, verteilen), Escape bricht ab |
+| Ressourcen | Strg+I importieren, Strg+E exportieren (Strg+Umschalt+E alle), Menü „Ressourcen“ (ersetzen, umbenennen, löschen, ungenutzte finden) |
+| Textur | Enter/Strg+T öffnet, Strg+Plus/Minus bzw. Strg+Rad zoomt, Strg+P spielt Einzelbilder ab, Escape schließt |
+| Skript | Enter/Strg+T öffnet, Strg+F suchen, Strg+G zum Fehler, Tab/Umschalt+Tab einrücken, Strg+H Handler anlegen, Escape schließt |
 
 ### Bekannte Einschränkungen
 
@@ -264,7 +288,9 @@ jam-skin-editor skin.acs5       # Skin ansehen und bearbeiten (Undo/Redo, Ressou
 - Unter Wayland lassen sich Fenster nicht verstecken (Infobereich); dort werden sie minimiert.
 - Fenster unter Wayland: Lagen sind weder abfragbar noch setzbar; kein Ablösen durch Ziehen,
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).
-- AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
+- AIMP2-Skins (ACS2, ACS3 Variante A) nur grob; im Skin-Editor nicht zu öffnen.
+- Skin-Editor: Skript-Kommentare gehen beim Speichern verloren; Grenzen im
+  [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
