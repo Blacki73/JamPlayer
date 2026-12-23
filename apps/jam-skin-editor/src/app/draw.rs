@@ -4,10 +4,10 @@
 use jam_render::{Rect, Surface};
 use jam_skin_engine::text::HAlign;
 
-use super::ops::{element_classes, shortcut};
+use super::ops::shortcut;
 use super::{
-    default_text, insp_cols, kind_label, Areas, Editor, Focus, InspLine, Modal, PromptFor, Tab,
-    HEAD_H, INDENT, ROW_H, STATUS_H, TOOL_H,
+    default_text, insp_cols, kind_label, Areas, Editor, Focus, InspLine, Tab, HEAD_H, INDENT,
+    ROW_H, STATUS_H, TOOL_H,
 };
 use crate::edit::Place;
 use crate::i18n::{tr, trf};
@@ -45,6 +45,14 @@ impl Editor {
             tr("menu.edit"),
             self.menu == Some(super::Menu::Edit),
         );
+        ui::button(
+            s,
+            &self.look,
+            c,
+            a.menu_res,
+            tr("menu.res"),
+            self.menu == Some(super::Menu::Res),
+        );
         if let Some(m) = &self.model {
             let info = trf(
                 "tool.info",
@@ -59,9 +67,9 @@ impl Editor {
                 &self.look,
                 &info,
                 Rect::new(
-                    a.menu_edit.right() + 12,
+                    a.menu_res.right() + 12,
                     HEAD_H,
-                    w - a.menu_edit.right() - 20,
+                    w - a.menu_res.right() - 20,
                     TOOL_H,
                 ),
                 c.dim,
@@ -90,12 +98,20 @@ impl Editor {
             self.tab == Tab::Resources,
         );
         let list_focus = self.focus == Focus::List && self.modal.is_none();
-        ui::field_box(s, c, a.filter, list_focus);
+        let filter = match self.tab {
+            Tab::Tree => a.filter,
+            Tab::Resources => {
+                let (f, t) = a.res_filter();
+                ui::button(s, look, c, t, tr("filter.unused"), self.res_unused_only);
+                f
+            }
+        };
+        ui::field_box(s, c, filter, list_focus);
         let f = match self.tab {
             Tab::Tree => &self.tree_filter,
             Tab::Resources => &self.res_filter,
         };
-        let inner = Rect::new(a.filter.x + 5, a.filter.y, a.filter.w - 10, a.filter.h);
+        let inner = Rect::new(filter.x + 5, filter.y, filter.w - 10, filter.h);
         if f.is_empty() {
             ui::draw_colored(s, look, tr("filter.hint"), inner, c.dim, false);
         } else {
@@ -184,10 +200,20 @@ impl Editor {
                     if self.res_selected == Some(k) {
                         ui::fill(s, row, c.select);
                     }
-                    let st = ui::style(look, false);
+                    let mut st = ui::style(look, false);
+                    // ungenutzt: gedämpft; möglicherweise genutzt: Kennzeichen „?“
+                    let unused = r.uses.is_empty();
+                    if unused && r.possibly.is_none() {
+                        st.color = c.dim;
+                    }
                     let kind = kind_label(r.kind);
                     let kw = ui::measure(look, &st, kind);
-                    let name = ui::ellipsize(look, &st, &r.name, row.w - kw - 20);
+                    let label = if unused && r.possibly.is_some() {
+                        format!("{} ?", r.name)
+                    } else {
+                        r.name.clone()
+                    };
+                    let name = ui::ellipsize(look, &st, &label, row.w - kw - 20);
                     ui::draw_text(
                         s,
                         look,
@@ -419,6 +445,34 @@ impl Editor {
                     let v = ui::ellipsize(look, &st, v, w);
                     ui::draw_text(s, look, &st, &v, Rect::new(x, y, w, ROW_H));
                 }
+                InspLine::Link(k, v, _) => {
+                    if sel == Some(i) {
+                        let col = if self.focus == Focus::List {
+                            ui::mix(c.select, c.field, 0.5)
+                        } else {
+                            c.select
+                        };
+                        ui::fill(s, full, col);
+                    }
+                    ui::draw_colored(
+                        s,
+                        look,
+                        k,
+                        Rect::new(cols[0].0, y, cols[0].1 - 4, ROW_H),
+                        c.dim,
+                        false,
+                    );
+                    let x = if k.is_empty() {
+                        cols[0].0 + 8
+                    } else {
+                        cols[1].0
+                    };
+                    let st = ui::style(look, false);
+                    let w = a.right.right() - 8 - x;
+                    let v = ui::ellipsize(look, &st, v, w);
+                    // Verweise in der Rahmenfarbe (Klick/Enter springt)
+                    ui::draw_colored(s, look, &v, Rect::new(x, y, w, ROW_H), c.frame, false);
+                }
                 InspLine::Prop(r) => {
                     if r.deviates {
                         ui::fill(s, full, c.changed);
@@ -538,96 +592,6 @@ impl Editor {
                         Rect::new(r.right() - sw - 10, r.y, sw + 4, r.h),
                         c.dim,
                         false,
-                    );
-                }
-            }
-        }
-    }
-
-    fn draw_modal(&self, s: &mut Surface) {
-        let Some(m) = &self.modal else { return };
-        let c = &self.palette;
-        let look = &self.look;
-        let (b, field, list, buttons) = self.modal_rects();
-        ui::fill(s, b, c.bg);
-        ui::outline(s, b, c.border);
-        let title_r = Rect::new(b.x + 12, b.y + 8, b.w - 24, ROW_H + 4);
-        let bold = ui::style(look, true);
-        match m {
-            Modal::Prompt {
-                purpose,
-                text,
-                error,
-            } => {
-                let title = match purpose {
-                    PromptFor::Rename(_) => tr("dlg.rename"),
-                    PromptFor::NewForm => tr("dlg.new_form"),
-                };
-                ui::draw_text(s, look, &bold, title, title_r);
-                if let Some(f) = field {
-                    ui::field_box(s, c, f, true);
-                    let st = ui::style(look, false);
-                    let inner = Rect::new(f.x + 4, f.y, f.w - 8, f.h);
-                    ui::draw_text(s, look, &st, text, inner);
-                    let x = inner.x + ui::measure(look, &st, text) + 1;
-                    ui::fill(s, Rect::new(x, f.y + 4, 1, f.h - 8), c.fg);
-                    if let Some(e) = error {
-                        ui::draw_colored(
-                            s,
-                            look,
-                            e,
-                            Rect::new(f.x, f.bottom() + 4, f.w, ROW_H),
-                            c.error,
-                            false,
-                        );
-                    }
-                }
-                for (i, r) in buttons.iter().enumerate() {
-                    ui::button(s, look, c, *r, tr(["dlg.ok", "dlg.cancel"][i]), i == 0);
-                }
-            }
-            Modal::NewElement { sel, .. } => {
-                ui::draw_text(s, look, &bold, tr("dlg.new_element"), title_r);
-                let classes = element_classes();
-                for (k, r) in &list {
-                    if k == sel {
-                        ui::fill(s, *r, c.select);
-                    }
-                    ui::draw_text(
-                        s,
-                        look,
-                        &ui::style(look, k == sel),
-                        &classes[*k],
-                        Rect::new(r.x + 4, r.y, r.w - 8, r.h),
-                    );
-                }
-                for (i, r) in buttons.iter().enumerate() {
-                    ui::button(s, look, c, *r, tr(["dlg.create", "dlg.cancel"][i]), i == 0);
-                }
-            }
-            Modal::Confirm { sel, .. } => {
-                ui::draw_text(s, look, &bold, tr("dlg.unsaved"), title_r);
-                let st = ui::style(look, false);
-                for (i, line) in jam_ui::wrap(look, &st, tr("dlg.unsaved_text"), b.w - 24)
-                    .iter()
-                    .enumerate()
-                {
-                    ui::draw_text(
-                        s,
-                        look,
-                        &st,
-                        line,
-                        Rect::new(b.x + 12, b.y + 36 + i as i32 * ROW_H, b.w - 24, ROW_H),
-                    );
-                }
-                for (i, r) in buttons.iter().enumerate() {
-                    ui::button(
-                        s,
-                        look,
-                        c,
-                        *r,
-                        tr(["dlg.save", "dlg.discard", "dlg.cancel"][i]),
-                        i == *sel,
                     );
                 }
             }

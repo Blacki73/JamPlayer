@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use jam_render::window::{Key, PointerEvent, Reaction};
+use jam_render::window::{Key, Reaction};
 use jam_render::Rect;
 use jam_skin_format::xml::{Element, XmlEncoding};
 use jam_skin_format::{random_key, write_acs5, ContainerFormat, Resource, ResourceKind};
@@ -95,6 +95,20 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             Some(Cmd::NewForm),
             Some(Cmd::DeleteForm),
         ],
+        Menu::Res => vec![
+            Some(Cmd::Import),
+            Some(Cmd::Replace),
+            None,
+            Some(Cmd::Export),
+            Some(Cmd::ExportOriginal),
+            Some(Cmd::ExportAll),
+            None,
+            Some(Cmd::ResRename),
+            Some(Cmd::ResDelete),
+            Some(Cmd::FindUnused),
+            None,
+            Some(Cmd::ToggleUnused),
+        ],
     }
 }
 
@@ -117,11 +131,14 @@ pub fn shortcut(c: Cmd) -> &'static str {
         Cmd::Indent => "Alt+Rechts",
         Cmd::NewForm => "Strg+Umschalt+N",
         Cmd::DeleteForm => "Entf",
+        Cmd::Import => "Strg+I",
+        Cmd::Export => "Strg+E",
+        Cmd::ExportAll => "Strg+Umschalt+E",
+        Cmd::ResRename => "F2",
+        Cmd::ResDelete => "Entf",
+        Cmd::ExportOriginal | Cmd::Replace | Cmd::FindUnused | Cmd::ToggleUnused => "",
     }
 }
-
-/// Dialogflächen: Rahmen, Eingabefeld, Listenzeilen (Index, Fläche), Knöpfe.
-pub(super) type ModalRects = (Rect, Option<Rect>, Vec<(usize, Rect)>, Vec<Rect>);
 
 const MENU_W: i32 = 300;
 const SEP_H: i32 = 7;
@@ -136,6 +153,7 @@ impl Editor {
     /// Nach einer Änderung von `skin`: Modell neu aufbauen, Auswahl wiederherstellen (sonst der
     /// nächste Vorfahre, sonst das Formular, sonst der erste Eintrag).
     pub(super) fn after_change(&mut self, select: Option<(String, Option<ElPath>)>) {
+        let res_key = self.res_key();
         let Some(m) = &mut self.model else { return };
         m.rebuild();
         let mut found = None;
@@ -165,10 +183,14 @@ impl Editor {
             self.expand_to(k);
             self.reveal_selected();
         }
+        // gewählte Ressource nach Art und Namen wiederfinden
+        if let Some((g, name)) = res_key {
+            self.select_res(g, &name);
+        }
     }
 
     /// Schritt ausführen.
-    fn push(&mut self, step: Step, select: Option<(String, Option<ElPath>)>) {
+    pub(super) fn push(&mut self, step: Step, select: Option<(String, Option<ElPath>)>) {
         let Some(m) = &mut self.model else { return };
         self.history.push(&mut m.skin, step);
         self.info = None;
@@ -227,12 +249,39 @@ impl Editor {
             | Cmd::Outdent
             | Cmd::Indent => el,
             Cmd::DeleteForm => sel.is_some(),
+            Cmd::Import | Cmd::ExportAll | Cmd::FindUnused | Cmd::ToggleUnused => has,
+            Cmd::Export | Cmd::ResRename | Cmd::ResDelete => self.current_res().is_some(),
+            Cmd::Replace => self.current_res().is_some_and(|i| {
+                self.model.as_ref().is_some_and(|m| {
+                    !matches!(
+                        m.skin.resources[i].kind,
+                        jam_skin_format::ResourceKind::ImageSet
+                            | jam_skin_format::ResourceKind::Language
+                            | jam_skin_format::ResourceKind::Unknown(_)
+                            | jam_skin_format::ResourceKind::Unclassified
+                    )
+                })
+            }),
+            Cmd::ExportOriginal => self.current_res().is_some_and(|i| {
+                self.model.as_ref().is_some_and(|m| {
+                    matches!(
+                        m.skin.resources[i].kind,
+                        jam_skin_format::ResourceKind::Image
+                            | jam_skin_format::ResourceKind::Bitmap
+                    )
+                })
+            }),
         }
     }
 
     /// Beschriftung eines Menüeintrags.
     pub(super) fn cmd_label(&self, c: Cmd) -> String {
         match c {
+            Cmd::ToggleUnused => format!(
+                "{} {}",
+                if self.res_unused_only { "[x]" } else { "[ ]" },
+                tr("cmd.toggle_unused")
+            ),
             Cmd::Undo => match self.history.undo_label() {
                 Some(l) => trf("cmd.undo_step", &[("step", l)]),
                 None => tr("cmd.undo").to_owned(),
@@ -256,7 +305,15 @@ impl Editor {
                 Cmd::Indent => "cmd.indent",
                 Cmd::NewForm => "cmd.new_form",
                 Cmd::DeleteForm => "cmd.delete_form",
-                Cmd::Undo | Cmd::Redo => unreachable!(),
+                Cmd::Import => "cmd.import",
+                Cmd::Export => "cmd.export",
+                Cmd::ExportOriginal => "cmd.export_original",
+                Cmd::ExportAll => "cmd.export_all",
+                Cmd::Replace => "cmd.replace",
+                Cmd::ResRename => "cmd.res_rename",
+                Cmd::ResDelete => "cmd.res_delete",
+                Cmd::FindUnused => "cmd.find_unused",
+                Cmd::Undo | Cmd::Redo | Cmd::ToggleUnused => unreachable!(),
             })
             .to_owned(),
         }
@@ -313,6 +370,15 @@ impl Editor {
                     self.delete_form(fi);
                 }
             }
+            Cmd::Import
+            | Cmd::Export
+            | Cmd::ExportOriginal
+            | Cmd::ExportAll
+            | Cmd::Replace
+            | Cmd::ResRename
+            | Cmd::ResDelete
+            | Cmd::FindUnused
+            | Cmd::ToggleUnused => self.run_res(c),
         }
         redraw()
     }
@@ -826,6 +892,7 @@ impl Editor {
         let b = match m {
             Menu::File => a.menu_file,
             Menu::Edit => a.menu_edit,
+            Menu::Res => a.menu_res,
         };
         let mut y = b.bottom() + 1;
         let mut out = Vec::new();
@@ -848,187 +915,6 @@ impl Editor {
     pub(super) fn menu_key(&mut self, _m: Menu, k: Option<Key>) -> Reaction {
         if k == Some(Key::Escape) {
             self.menu = None;
-            return redraw();
-        }
-        Reaction::default()
-    }
-
-    // ---------- Dialoge ----------
-
-    /// Flächen des Dialogs: Rahmen, Eingabefeld, Listenzeilen, Knöpfe.
-    pub(super) fn modal_rects(&self) -> ModalRects {
-        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
-        let Some(m) = &self.modal else {
-            return (Rect::new(0, 0, 0, 0), None, Vec::new(), Vec::new());
-        };
-        let (bw, bh) = match m {
-            Modal::NewElement { .. } => (340, 420),
-            _ => (420, 150),
-        };
-        let b = Rect::new((w - bw) / 2, (h - bh) / 2, bw, bh);
-        let buttons = |n: usize| -> Vec<Rect> {
-            (0..n)
-                .map(|i| {
-                    let bw = 110;
-                    let x = b.right() - 12 - (n - i) as i32 * (bw + 8) + 8;
-                    Rect::new(x, b.bottom() - 34, bw, 24)
-                })
-                .collect()
-        };
-        match m {
-            Modal::Prompt { .. } => (
-                b,
-                Some(Rect::new(b.x + 12, b.y + 50, b.w - 24, 24)),
-                Vec::new(),
-                buttons(2),
-            ),
-            Modal::Confirm { .. } => (b, None, Vec::new(), buttons(3)),
-            Modal::NewElement { scroll, .. } => {
-                let classes = element_classes();
-                let rows = ((b.h - 40 - 44) / super::ROW_H) as usize;
-                let list = classes
-                    .iter()
-                    .enumerate()
-                    .skip(*scroll)
-                    .take(rows)
-                    .enumerate()
-                    .map(|(i, (k, _))| {
-                        (
-                            k,
-                            Rect::new(
-                                b.x + 12,
-                                b.y + 40 + i as i32 * super::ROW_H,
-                                b.w - 24,
-                                super::ROW_H,
-                            ),
-                        )
-                    })
-                    .collect();
-                (b, None, list, buttons(2))
-            }
-        }
-    }
-
-    fn modal_submit(&mut self) -> Reaction {
-        let Some(m) = self.modal.take() else {
-            return redraw();
-        };
-        match m {
-            Modal::Prompt { purpose, text, .. } => {
-                let res = match purpose {
-                    PromptFor::Rename(k) => self.rename(k, text.trim()),
-                    PromptFor::NewForm => self.new_form(text.trim()),
-                };
-                if let Err(e) = res {
-                    self.modal = Some(Modal::Prompt {
-                        purpose,
-                        text,
-                        error: Some(e),
-                    });
-                }
-                redraw()
-            }
-            Modal::NewElement { sel, .. } => {
-                if let Some(c) = element_classes().get(sel) {
-                    let c = c.clone();
-                    self.new_element(&c);
-                }
-                redraw()
-            }
-            Modal::Confirm { then, sel } => match sel {
-                0 => self.save(Some(then)),
-                1 => {
-                    // Verwerfen
-                    self.history.mark_saved();
-                    self.proceed(then)
-                }
-                _ => redraw(),
-            },
-        }
-    }
-
-    pub(super) fn modal_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
-        if k == Some(Key::Escape) {
-            self.modal = None;
-            return redraw();
-        }
-        if k == Some(Key::Enter) {
-            return self.modal_submit();
-        }
-        let n_classes = element_classes().len();
-        let rows = {
-            let (_, _, list, _) = self.modal_rects();
-            list.len().max(1)
-        };
-        match &mut self.modal {
-            Some(Modal::Prompt { text: t, error, .. }) => match (k, text) {
-                (Some(Key::Backspace), _) => {
-                    t.pop();
-                    *error = None;
-                }
-                (_, Some(s)) => {
-                    t.push_str(s);
-                    *error = None;
-                }
-                _ => return Reaction::default(),
-            },
-            Some(Modal::NewElement { sel, scroll }) => {
-                let j = match k {
-                    Some(Key::Up) => sel.saturating_sub(1),
-                    Some(Key::Down) => (*sel + 1).min(n_classes - 1),
-                    Some(Key::PageUp) => sel.saturating_sub(rows),
-                    Some(Key::PageDown) => (*sel + rows).min(n_classes - 1),
-                    Some(Key::Home) => 0,
-                    Some(Key::End) => n_classes - 1,
-                    _ => return Reaction::default(),
-                };
-                *sel = j;
-                if j < *scroll {
-                    *scroll = j;
-                } else if j >= *scroll + rows {
-                    *scroll = j + 1 - rows;
-                }
-            }
-            Some(Modal::Confirm { sel, .. }) => match k {
-                Some(Key::Left) => *sel = sel.saturating_sub(1),
-                Some(Key::Right) | Some(Key::Tab) => *sel = (*sel + 1) % 3,
-                _ => return Reaction::default(),
-            },
-            None => return Reaction::default(),
-        }
-        redraw()
-    }
-
-    pub(super) fn modal_pointer(&mut self, ev: PointerEvent) -> Reaction {
-        let (b, _field, list, buttons) = self.modal_rects();
-        let (x, y, double) = match ev {
-            PointerEvent::Pressed(x, y, _) => (x, y, false),
-            PointerEvent::DoubleClicked(x, y) => (x, y, true),
-            _ => return Reaction::default(),
-        };
-        if !b.contains(x, y) {
-            return Reaction::default();
-        }
-        if let Some(i) = buttons.iter().position(|r| r.contains(x, y)) {
-            match &mut self.modal {
-                Some(Modal::Confirm { sel, .. }) => {
-                    *sel = i;
-                    return self.modal_submit();
-                }
-                _ if i == 0 => return self.modal_submit(),
-                _ => {
-                    self.modal = None;
-                    return redraw();
-                }
-            }
-        }
-        if let Some((k, _)) = list.iter().find(|(_, r)| r.contains(x, y)) {
-            if let Some(Modal::NewElement { sel, .. }) = &mut self.modal {
-                *sel = *k;
-            }
-            if double {
-                return self.modal_submit();
-            }
             return redraw();
         }
         Reaction::default()

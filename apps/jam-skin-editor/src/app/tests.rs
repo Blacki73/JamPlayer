@@ -236,7 +236,8 @@ fn resources_and_back_references() {
     let s = e.state_text();
     assert!(s.contains("resource=Bg2"), "{s}");
     assert!(s.contains("title=Wird verwendet von (2)"), "{s}");
-    assert!(s.contains("text=|SecondForm › Other › Texture"), "{s}");
+    // Z3: Rückverweise auf Elemente sind Sprünge
+    assert!(s.contains("link=|SecondForm › Other › Texture"), "{s}");
     assert!(s.contains("text=Bild|80 × 40"), "{s}");
     // Vorschau des Bildes zeichnet ohne Fehler
     assert!(e.draw(SIZE).is_some());

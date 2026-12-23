@@ -11,9 +11,13 @@ publish = false
 jam-render = { path = "../../crates/jam-render", features = ["window"] }
 jam-skin-engine = { path = "../../crates/jam-skin-engine" }
 jam-skin-format = { path = "../../crates/jam-skin-format" }
-# Dateiauswahl über das XDG-Portal wie im Player
 jam-ui = { path = "../../crates/jam-ui" }
+# Dateiauswahl über das XDG-Portal wie im Player
 jam-desktop = { path = "../../crates/jam-desktop" }
+# Import (Z3): JPEG lesen wie im Player (Cover), MIT OR Apache-2.0; TrueType prüfen wie die
+# Engine, MIT OR Apache-2.0 (beide schon im Workspace)
+jpeg-decoder = { version = "0.3", default-features = false }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # Xvfb-Test (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks/Tasten per XTEST; wie im

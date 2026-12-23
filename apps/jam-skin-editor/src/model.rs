@@ -29,7 +29,9 @@ pub struct FormEntry {
     /// Wurzel `layout` des Dokuments
     pub layout: Element,
     /// Bytes, aus denen Formular und Vorschau gebaut sind (Layout und Schema)
-    built_from: (Vec<u8>, Vec<u8>),
+    /// Layout, Schema und Prüfsumme der übrigen Ressourcen (Bilder, Schriften …), aus denen
+    /// das Formular gebaut wurde
+    built_from: (Vec<u8>, Vec<u8>, u64),
     /// geladenes Formular (Layout in Anfangsgröße) oder Fehler
     pub form: Result<Form, String>,
     /// Ruhebild in Anfangsgröße (wie `skin-render`)
@@ -70,6 +72,8 @@ pub struct ResEntry {
     pub family: Option<String>,
     /// Fundstellen
     pub uses: Vec<Use>,
+    /// Ungenutzt, aber möglicherweise von der Engine geladen (Grund), Rückfrage 352
+    pub possibly: Option<String>,
 }
 
 /// Eintrag des Strukturbaums: Formular (`path = None`) oder Element.
@@ -127,6 +131,23 @@ pub fn rest_image(form: &mut Form) -> Option<Surface> {
     let mut s = Surface::new(size.0.max(1), size.1.max(1))?;
     form.render(&mut s);
     Some(s)
+}
+
+/// Prüfsumme aller Ressourcen außer den Layouts (Bilder, Schriften, Skripte …): ändert sich
+/// eine davon (Z3: Import, Ersetzen, Umbenennen), werden alle Formulare neu gebaut.
+fn others_hash(skin: &Skin) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for r in skin
+        .resources
+        .iter()
+        .filter(|r| r.kind != ResourceKind::Layout)
+    {
+        format!("{:?}", r.kind).hash(&mut h);
+        r.name.hash(&mut h);
+        r.data.hash(&mut h);
+    }
+    h.finish()
 }
 
 fn eq_ci(a: &str, b: &str) -> bool {
@@ -232,6 +253,7 @@ impl SkinModel {
         let schema = edit::schema_index(&self.skin)
             .map(|i| self.skin.resources[i].data.clone())
             .unwrap_or_default();
+        let others = others_hash(&self.skin);
         let mut old: Vec<FormEntry> = std::mem::take(&mut self.forms);
         let mut forms = Vec::new();
         for (res, r) in self.skin.resources.iter().enumerate() {
@@ -244,7 +266,7 @@ impl SkinModel {
             if layout.name != "layout" {
                 continue;
             }
-            let key = (r.data.clone(), schema.clone());
+            let key = (r.data.clone(), schema.clone(), others);
             if let Some(i) = old
                 .iter()
                 .position(|f| f.name == r.name && f.built_from == key)
@@ -324,7 +346,7 @@ impl SkinModel {
             .skin
             .resources
             .iter()
-            .filter(|r| r.kind == ResourceKind::Layout)
+            .filter(|r| matches!(r.kind, ResourceKind::Layout | ResourceKind::ImageSet))
         {
             let Ok((_, doc)) = read_any(&r.data) else {
                 continue;
@@ -332,12 +354,15 @@ impl SkinModel {
             let Some(root) = doc.roots.first() else {
                 continue;
             };
-            let form = (root.name == "layout").then(|| r.name.clone());
+            let form =
+                (root.name == "layout" || r.kind == ResourceKind::ImageSet).then(|| r.name.clone());
             let mut v = Vec::new();
             collect_values(root, None, "", &mut v);
             values.extend(v.into_iter().map(|(e, p, val)| (form.clone(), e, p, val)));
         }
         let fonts = FontDb::from_skin(&self.skin);
+        let forms: Vec<String> = self.forms.iter().map(|f| f.name.clone()).collect();
+        let literals = crate::res::script_literals(&self.skin);
         self.skin
             .resources
             .iter()
@@ -353,7 +378,7 @@ impl SkinModel {
                             .map(|f| f.family.clone())
                     })
                     .flatten();
-                let uses = values
+                let uses: Vec<Use> = values
                     .iter()
                     .filter(|(_, _, prop, v)| {
                         refers_to(v, &r.name)
@@ -368,8 +393,14 @@ impl SkinModel {
                         property: p.clone(),
                     })
                     .collect();
+                let possibly = if uses.is_empty() {
+                    crate::res::possibly_used(&self.skin, index, &forms, &literals)
+                } else {
+                    None
+                };
                 ResEntry {
                     index,
+                    possibly,
                     name: r.name.clone(),
                     kind: r.kind,
                     size: r.data.len(),

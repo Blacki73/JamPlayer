@@ -1379,7 +1379,9 @@ dependencies = [
  "jam-skin-engine",
  "jam-skin-format",
  "jam-ui",
+ "jpeg-decoder",
  "miniz_oxide 0.8.9",
+ "ttf-parser",
  "x11rb 0.13.2",
 ]
 

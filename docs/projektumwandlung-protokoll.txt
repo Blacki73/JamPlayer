@@ -5043,3 +5043,25 @@ Angepasste Tests: app::tests::resources_and_back_references (F4 statt Tab für d
   Ressourcen). Rückfragen: 340–347.
 
 2026-12-23 Spec-Team: Z2 zusammengeführt (e9309da), Antworten 340–347; make ci grün (993 Tests).
+
+2026-12-23 Implementierungs-Team: Z3 Ressourcen-Repository im Skin-Editor (Branch t08-z3,
+  Basis 802b2c7).
+- Neues Modul res (Import mit Erkennung am Inhalt: PNG/JPEG/BMP -> ACLIMG32, ACLIMG32
+  unverändert, TrueType, FSXMLBIN; eindeutige Namen je Namensgruppe; Export PNG/Original;
+  „möglicherweise genutzt“; Umbenennen mit Verweis-Korrektur in Formularen, Bildbeschreibungen
+  und Schema; Löschen als Änderungen des Verlaufs). Eigene Testdaten im Code (res/testdata.rs:
+  PNG, handgebautes 8×8-JPEG, BMP 24/32, minimale TrueType-Schrift, FSXMLBIN-Skript).
+- Fenster: Menü „Ressourcen“, Dialoge neu in app/modal.rs (Namenskonflikt, Liste der Stellen,
+  Löschen mit Warnung, Ungenutzte finden), Befehle in app/resops.rs; Filter „Ungenutzt“;
+  Rückverweise/verwendete Ressourcen als Sprünge; Ablegen importiert; Pos1/Ende im
+  Auswahl-Editor.
+- Modell: Neuaufbau der Vorschau auch bei geänderten Bildern/Schriften (Prüfsumme der übrigen
+  Ressourcen); Bildbeschreibungen werden nach Verweisen durchsucht.
+- Tests: res::tests (8), app::tests_res (9: Import je Art, Konflikt, Ersetzen mit Bildvergleich,
+  Umbenennen, Löschen, Ungenutzte/Filter, Sprünge, Export, Speichern+Wiederöffnen);
+  Xvfb-Test import_assign_save_reopen (Strg+I über JAMPLAYER_TEST_CHOOSE, Skin = neu,
+  Vorschau, Strg+S, Neustart).
+- Abhängigkeiten: jpeg-decoder 0.3 und ttf-parser 0.25 jetzt auch im Editor (schon im
+  Workspace). testdata/thirdparty nicht gelesen.
+Angepasste Tests: app::tests::resources_and_back_references (Rückverweise sind jetzt Sprünge:
+  `link=` statt `text=` im Zustand). Rückfragen: 348–355.

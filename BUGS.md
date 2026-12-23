@@ -400,3 +400,15 @@ Vorlage:
   `plmanage` ruft beim Löschen diese Methode. Regressionstest
   `stale_events_after_forgetting_playlist_are_ignored` (jam-session); `rename_and_delete`
   20 von 20 Mal grün, der neue Test ebenso.
+
+## BUG-024: Textbreite (`jam_ui::measure`) etwas größer als der gezeichnete Text [UNBESTÄTIGT]
+- Status: offen (beobachtet am 2026-12-23 in Z3, Bildschirmfoto des Skin-Editors)
+- Komponente(n): crates/jam-ui (`measure`), Nutzer: Skin-Editor (Schreibmarke im Filter- und
+  Eingabefeld, Spaltenbreiten), Player-Dialoge
+- Symptom: Eine Unterstreichung mit der Breite aus `measure` ragte bei allen Zeilen etwa
+  10–12 px über den mit demselben Stil gezeichneten Text hinaus; die Schreibmarke im Filterfeld
+  steht entsprechend etwas rechts vom Text.
+- Ursache: [UNBESTÄTIGT] vermutlich unterschiedliche Vorschübe beim Messen (gehintet/ohne
+  Unterschneidung) und beim Zeichnen.
+- Lösung: noch keine; der Editor verzichtet vorerst auf Unterstreichungen (Verweise nur farbig).
+- Tests: keiner (erst nach Ursachenklärung, Bildvergleich gemessene gegen gezeichnete Breite).

@@ -26,6 +26,14 @@ Schwerpunkt: Skin-Editor (Z1–Z7).
   „*“ im Titel und Rückfrage vor Schließen/Öffnen. Vorschau aktualisiert sofort. Speichern
   (Strg+S) und „Speichern unter …“ als ACS5 über Temp-Datei; ACS4/ACS3 werden als neue
   `.acs5` gespeichert.
+- **Skin-Editor: Ressourcen (Z3):** Menü „Ressourcen“: Bilder (PNG, JPEG, BMP, auch mit
+  Alpha), TrueType-Schriften und Skripte importieren (Strg+I, Ablegen, mehrere Dateien; bei
+  vergebenem Namen Ersetzen/Umbenennen/Überspringen), Inhalt ersetzen (Vorschau aktualisiert),
+  exportieren als PNG oder im Originalformat, alle in einen Ordner; umbenennen mit
+  Nachziehen aller Verweise und Liste der geänderten Stellen; löschen mit Warnung
+  („wird verwendet von“); „Ungenutzte finden“ (möglicherweise von der Engine geladene
+  Ressourcen werden nicht angeboten); Filter „Ungenutzt“; Sprünge zwischen Ressourcen und
+  Elementen. Alles mit Rückgängig/Wiederholen.
 - **Gemeinsame Zeichenhilfen `jam-ui`:** Player-Dialoge und Skin-Editor zeichnen mit
   derselben Bibliothek (Player sichtbar unverändert).
 

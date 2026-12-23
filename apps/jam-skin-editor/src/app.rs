@@ -11,10 +11,17 @@
 //! zurück, Tab/Escape zurück zur Liste. Editor: Tippen, Tab nächstes Feld, ↑/↓ wählt, Eingabe
 //! übernimmt, Escape bricht ab. Überall: Strg+Z/Strg+Y (Strg+Umschalt+Z), Strg+S speichert,
 //! Strg+Umschalt+S speichert unter, Strg+O öffnet, Strg+Q beendet.
+//!
+//! Z3 (Ressourcen): Menü „Ressourcen“ mit Importieren (Strg+I, auch per Ablegen, mehrere
+//! Dateien), Exportieren (Strg+E; alle: Strg+Umschalt+E), Ersetzen, Umbenennen mit
+//! Verweis-Korrektur (F2), Löschen mit Warnung (Entf), „Ungenutzte finden“; Filter
+//! „Ungenutzt“; Rückverweise und verwendete Ressourcen springen in den Baum bzw. die Liste.
 
 mod draw;
+mod modal;
 mod ops;
 mod panel;
+mod resops;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -77,6 +84,7 @@ pub enum Focus {
 pub enum Menu {
     File,
     Edit,
+    Res,
 }
 
 /// Befehle der Menüs.
@@ -98,6 +106,15 @@ pub enum Cmd {
     Indent,
     NewForm,
     DeleteForm,
+    Import,
+    Export,
+    ExportOriginal,
+    ExportAll,
+    Replace,
+    ResRename,
+    ResDelete,
+    FindUnused,
+    ToggleUnused,
 }
 
 /// Was nach „Speichern/Verwerfen“ geschieht.
@@ -116,6 +133,28 @@ pub enum PromptFor {
     /// Baumeintrag umbenennen
     Rename(usize),
     NewForm,
+    /// Ressource (Index in `Skin::resources`) umbenennen
+    ResRename(usize),
+}
+
+/// Eintrag in „Ungenutzte finden“.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnusedItem {
+    /// Index in `Skin::resources`
+    pub index: usize,
+    pub label: String,
+    /// möglicherweise genutzt (nicht wählbar), mit Grund
+    pub reason: Option<String>,
+    pub checked: bool,
+}
+
+/// Sprungziel aus dem Inspektor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Jump {
+    /// Element (Formular, Name) im Baum
+    Element(String, String),
+    /// Ressource (Index in `Skin::resources`)
+    Resource(usize),
 }
 
 /// Dialoge über dem Fenster.
@@ -131,6 +170,30 @@ pub enum Modal {
     NewElement { sel: usize, scroll: usize },
     /// Ungespeicherte Änderungen: Speichern / Verwerfen / Abbrechen
     Confirm { then: After, sel: usize },
+    /// Import: Name schon vergeben – Ersetzen / Umbenennen / Abbrechen
+    Conflict {
+        item: crate::res::Imported,
+        existing: usize,
+        sel: usize,
+    },
+    /// Liste zur Kenntnis (geänderte Stellen, abgelehnte Dateien)
+    Report {
+        title: String,
+        lines: Vec<String>,
+        scroll: usize,
+    },
+    /// Löschen einer benutzten Ressource: Löschen / Abbrechen
+    ConfirmDelete {
+        index: usize,
+        lines: Vec<String>,
+        sel: usize,
+    },
+    /// Ungenutzte Ressourcen zum Löschen wählen
+    Unused {
+        items: Vec<UnusedItem>,
+        sel: usize,
+        scroll: usize,
+    },
 }
 
 /// Ziehen im Baum.
@@ -146,6 +209,27 @@ pub struct TreeDrag {
 enum Chooser {
     Open(Receiver<Choice>),
     SaveAs(Receiver<Choice>, Option<After>),
+    /// Dateien importieren
+    Import(Receiver<Choice>),
+    /// Inhalt der Ressource (Index in `Skin::resources`) ersetzen
+    Replace(Receiver<Choice>, usize),
+    /// eine Ressource exportieren (Index, als PNG)
+    Export(Receiver<Choice>, usize, bool),
+    /// alle in einen Ordner (als PNG)
+    ExportAll(Receiver<Choice>, bool),
+}
+
+impl Chooser {
+    fn rx(&self) -> &Receiver<Choice> {
+        match self {
+            Chooser::Open(r)
+            | Chooser::SaveAs(r, _)
+            | Chooser::Import(r)
+            | Chooser::Replace(r, _)
+            | Chooser::Export(r, _, _)
+            | Chooser::ExportAll(r, _) => r,
+        }
+    }
 }
 
 /// Flächen des Fensters.
@@ -154,6 +238,7 @@ pub struct Areas {
     pub close: Rect,
     pub menu_file: Rect,
     pub menu_edit: Rect,
+    pub menu_res: Rect,
     pub tab_tree: Rect,
     pub tab_res: Rect,
     pub filter: Rect,
@@ -175,6 +260,7 @@ impl Areas {
             close: Rect::new(w - HEAD_H, 0, HEAD_H, HEAD_H),
             menu_file: Rect::new(8, HEAD_H + 5, 80, 22),
             menu_edit: Rect::new(92, HEAD_H + 5, 100, 22),
+            menu_res: Rect::new(196, HEAD_H + 5, 100, 22),
             tab_tree: Rect::new(6, top + 4, tabw, 22),
             tab_res: Rect::new(10 + tabw, top + 4, tabw, 22),
             filter: Rect::new(6, top + 30, LEFT_W - 12, 22),
@@ -188,6 +274,15 @@ impl Areas {
             right: Rect::new(w - RIGHT_W, top, RIGHT_W, body_h),
             status: Rect::new(0, h - STATUS_H, w, STATUS_H),
         }
+    }
+
+    /// Filterfeld der Ressourcen (Platz für den Schalter „Ungenutzt“) und der Schalter.
+    pub fn res_filter(&self) -> (Rect, Rect) {
+        let f = self.filter;
+        (
+            Rect::new(f.x, f.y, f.w - 96, f.h),
+            Rect::new(f.right() - 90, f.y, 90, f.h),
+        )
     }
 
     /// Fläche des Editors (unten in der rechten Spalte).
@@ -225,6 +320,19 @@ pub enum InspLine {
     Prop(Row),
     /// Freier Text (Formularangaben, Ressourcen)
     Text(String, String),
+    /// Verweis mit Sprungziel (Bezeichnung, Text, Ziel)
+    Link(String, String, Jump),
+}
+
+impl InspLine {
+    /// Schlüssel wählbarer Zeilen (Eigenschaft: Name, Verweis: `@` + Text).
+    pub fn key(&self) -> Option<String> {
+        match self {
+            InspLine::Prop(r) => Some(r.name.clone()),
+            InspLine::Link(_, v, _) => Some(format!("@{v}")),
+            _ => None,
+        }
+    }
 }
 
 /// Der Editor.
@@ -246,6 +354,10 @@ pub struct Editor {
     /// gewählte Ressource (Index in `SkinModel::resources`)
     pub res_selected: Option<usize>,
     pub res_scroll: usize,
+    /// Filter: nur ungenutzte Ressourcen
+    pub res_unused_only: bool,
+    /// laufender Import (Konflikte werden nacheinander gefragt)
+    import: Option<resops::ImportJob>,
     pub insp_scroll: usize,
     /// gewählte Zeile des Inspektors (Name)
     pub insp_sel: Option<String>,
@@ -283,6 +395,8 @@ impl Editor {
             tree_scroll: 0,
             res_selected: None,
             res_scroll: 0,
+            res_unused_only: false,
+            import: None,
             insp_scroll: 0,
             insp_sel: None,
             preview_scroll: (0, 0),
@@ -320,6 +434,8 @@ impl Editor {
         self.info = None;
         self.tree_filter.clear();
         self.res_filter.clear();
+        self.res_unused_only = false;
+        self.import = None;
         self.tree_scroll = 0;
         self.res_scroll = 0;
         self.insp_scroll = 0;
@@ -407,9 +523,10 @@ impl Editor {
         (0..m.resources.len())
             .filter(|&k| {
                 let r = &m.resources[k];
-                f.is_empty()
-                    || r.name.to_lowercase().contains(&f)
-                    || kind_label(r.kind).to_lowercase().contains(&f)
+                (!self.res_unused_only || r.uses.is_empty() && r.possibly.is_none())
+                    && (f.is_empty()
+                        || r.name.to_lowercase().contains(&f)
+                        || kind_label(r.kind).to_lowercase().contains(&f))
             })
             .collect()
     }
@@ -680,6 +797,35 @@ impl Editor {
                     out.push(InspLine::Title(section_title(&s)));
                     out.extend(s.rows.into_iter().map(InspLine::Prop));
                 }
+                // verwendete Ressourcen (Sprung in die Ressourcenliste)
+                let used: Vec<&crate::model::ResEntry> = m
+                    .resources
+                    .iter()
+                    .filter(|r| {
+                        !e.name.is_empty()
+                            && r.uses.iter().any(|u| {
+                                u.form.as_deref() == Some(f.name.as_str())
+                                    && u.element.as_deref() == Some(e.name.as_str())
+                            })
+                    })
+                    .collect();
+                out.push(InspLine::Title(trf(
+                    "insp.uses_res",
+                    &[("n", &used.len().to_string())],
+                )));
+                for r in used {
+                    let props: Vec<&str> = r
+                        .uses
+                        .iter()
+                        .filter(|u| u.element.as_deref() == Some(e.name.as_str()))
+                        .map(|u| u.property.as_str())
+                        .collect();
+                    out.push(InspLine::Link(
+                        props.join(", "),
+                        format!("{} ({})", r.name, kind_label(r.kind)),
+                        Jump::Resource(r.index),
+                    ));
+                }
             }
             Tab::Resources => {
                 let Some(r) = self.res_selected.and_then(|k| m.resources.get(k)) else {
@@ -708,10 +854,24 @@ impl Editor {
                     &[("n", &r.uses.len().to_string())],
                 )));
                 if r.uses.is_empty() {
-                    out.push(InspLine::Text(String::new(), tr("res.unused").into()));
+                    match &r.possibly {
+                        Some(why) => {
+                            out.push(InspLine::Text(tr("res.possibly").into(), why.clone()))
+                        }
+                        None => out.push(InspLine::Text(String::new(), tr("res.unused").into())),
+                    }
                 }
                 for u in &r.uses {
-                    out.push(InspLine::Text(String::new(), u.label(tr("res.schema"))));
+                    let label = u.label(tr("res.schema"));
+                    match (&u.form, &u.element) {
+                        (Some(form), Some(el)) if m.forms.iter().any(|f| &f.name == form) => out
+                            .push(InspLine::Link(
+                                String::new(),
+                                label,
+                                Jump::Element(form.clone(), el.clone()),
+                            )),
+                        _ => out.push(InspLine::Text(String::new(), label)),
+                    }
                 }
             }
         }
@@ -721,9 +881,7 @@ impl Editor {
     /// Gewählte Zeile des Inspektors (Index in `lines`).
     fn insp_index(&self, lines: &[InspLine]) -> Option<usize> {
         let n = self.insp_sel.as_deref()?;
-        lines
-            .iter()
-            .position(|l| matches!(l, InspLine::Prop(r) if r.name == n))
+        lines.iter().position(|l| l.key().as_deref() == Some(n))
     }
 
     /// Gewählte Zeile.
@@ -739,7 +897,7 @@ impl Editor {
     fn insp_move(&mut self, delta: isize) {
         let lines = self.inspector_lines();
         let props: Vec<usize> = (0..lines.len())
-            .filter(|&i| matches!(lines[i], InspLine::Prop(_)))
+            .filter(|&i| lines[i].key().is_some())
             .collect();
         if props.is_empty() {
             return;
@@ -751,9 +909,7 @@ impl Editor {
             Some(c) => (c as isize + delta).clamp(0, props.len() as isize - 1) as usize,
             None => 0,
         };
-        if let InspLine::Prop(r) = &lines[props[j]] {
-            self.insp_sel = Some(r.name.clone());
-        }
+        self.insp_sel = lines[props[j]].key();
         // sichtbar halten
         let vis = self.insp_rows_visible();
         let i = props[j];
@@ -865,10 +1021,14 @@ impl Editor {
                     return self.run(cmd);
                 }
                 let a = Areas::of(self.size);
-                if a.menu_file.contains(x, y) && menu != Menu::File {
-                    self.menu = Some(Menu::File);
-                } else if a.menu_edit.contains(x, y) && menu != Menu::Edit {
-                    self.menu = Some(Menu::Edit);
+                for (r, m) in [
+                    (a.menu_file, Menu::File),
+                    (a.menu_edit, Menu::Edit),
+                    (a.menu_res, Menu::Res),
+                ] {
+                    if r.contains(x, y) && menu != m {
+                        self.menu = Some(m);
+                    }
                 }
                 return redraw();
             }
@@ -896,6 +1056,11 @@ impl Editor {
                     self.menu = Some(Menu::Edit);
                     return redraw();
                 }
+                if a.menu_res.contains(x, y) {
+                    self.close_editor(true);
+                    self.menu = Some(Menu::Res);
+                    return redraw();
+                }
                 if self.editor.is_some() && a.panel().contains(x, y) {
                     return self.panel_pointer(x, y);
                 }
@@ -913,6 +1078,9 @@ impl Editor {
                 if a.filter.contains(x, y) {
                     self.close_editor(true);
                     self.focus = Focus::List;
+                    if self.tab == Tab::Resources && a.res_filter().1.contains(x, y) {
+                        return self.run(Cmd::ToggleUnused);
+                    }
                     return redraw();
                 }
                 if a.list.contains(x, y) {
@@ -951,15 +1119,22 @@ impl Editor {
                     }
                     return redraw();
                 }
-                if a.right.contains(x, y) && self.tab == Tab::Tree {
+                if a.right.contains(x, y) {
                     self.close_editor(true);
                     let lines = self.inspector_lines();
                     let ia = self.insp_area();
                     if ia.contains(x, y) {
                         let i = self.insp_scroll + ((y - ia.y) / ROW_H) as usize;
-                        if let Some(InspLine::Prop(r)) = lines.get(i) {
-                            self.insp_sel = Some(r.name.clone());
-                            self.focus = Focus::Inspector;
+                        match lines.get(i) {
+                            Some(InspLine::Link(_, _, j)) => {
+                                let j = j.clone();
+                                self.jump(&j);
+                            }
+                            Some(l @ InspLine::Prop(_)) => {
+                                self.insp_sel = l.key();
+                                self.focus = Focus::Inspector;
+                            }
+                            _ => {}
                         }
                     }
                     return redraw();
@@ -1136,6 +1311,9 @@ impl Editor {
                 ('z', true) | ('y', _) => Cmd::Redo,
                 ('d', _) => Cmd::Duplicate,
                 ('n', true) => Cmd::NewForm,
+                ('i', _) => Cmd::Import,
+                ('e', false) => Cmd::Export,
+                ('e', true) => Cmd::ExportAll,
                 _ => return Reaction::default(),
             };
             return self.run(cmd);
@@ -1154,6 +1332,26 @@ impl Editor {
                 Some(Key::Enter) | Some(Key::F2) => self.open_editor(),
                 Some(Key::Delete) => self.reset_selected_row(),
                 Some(Key::Insert) => return self.run(Cmd::NewElement),
+                Some(Key::Tab) | Some(Key::Escape) => self.focus = Focus::List,
+                _ => return Reaction::default(),
+            }
+            return redraw();
+        }
+        if self.focus == Focus::Inspector && self.tab == Tab::Resources {
+            match k {
+                Some(Key::Up) => self.insp_move(-1),
+                Some(Key::Down) => self.insp_move(1),
+                Some(Key::Home) => self.insp_move(-100_000),
+                Some(Key::End) => self.insp_move(100_000),
+                Some(Key::Enter) => {
+                    let lines = self.inspector_lines();
+                    if let Some(InspLine::Link(_, _, j)) =
+                        self.insp_index(&lines).and_then(|i| lines.get(i))
+                    {
+                        let j = j.clone();
+                        self.jump(&j);
+                    }
+                }
                 Some(Key::Tab) | Some(Key::Escape) => self.focus = Focus::List,
                 _ => return Reaction::default(),
             }
@@ -1195,6 +1393,9 @@ impl Editor {
                 return self.run(if form { Cmd::DeleteForm } else { Cmd::Delete });
             }
             Some(Key::F2) if self.tab == Tab::Tree => return self.run(Cmd::Rename),
+            Some(Key::Insert) => return self.run(Cmd::Import),
+            Some(Key::Delete) => return self.run(Cmd::ResDelete),
+            Some(Key::F2) => return self.run(Cmd::ResRename),
             Some(Key::F4) => {
                 self.close_editor(true);
                 self.tab = match self.tab {
@@ -1202,9 +1403,10 @@ impl Editor {
                     Tab::Resources => Tab::Tree,
                 };
             }
-            Some(Key::Tab) if self.tab == Tab::Tree && self.model.is_some() => {
+            Some(Key::Tab) if self.model.is_some() => {
                 self.focus = Focus::Inspector;
-                if self.insp_sel.is_none() {
+                let lines = self.inspector_lines();
+                if self.insp_index(&lines).is_none() {
                     self.insp_move(0);
                 }
             }
@@ -1311,12 +1513,26 @@ impl Editor {
             s.push_str(&format!("modal={}\n", modal_name(m)));
         }
         s.push_str(&format!("visible={}\n", self.visible_tree().len()));
+        if let Some(m) = &self.model {
+            s.push_str(&format!("unused_only={}\n", self.res_unused_only));
+            for r in &m.resources {
+                let state = if !r.uses.is_empty() {
+                    "used"
+                } else if r.possibly.is_some() {
+                    "possibly"
+                } else {
+                    "unused"
+                };
+                s.push_str(&format!("res={}|{}|{state}\n", r.name, kind_label(r.kind)));
+            }
+        }
         let lines = self.inspector_lines();
         let ia = self.insp_area();
         for (i, l) in lines.iter().enumerate() {
             match l {
                 InspLine::Title(t) => s.push_str(&format!("title={t}\n")),
                 InspLine::Text(k, v) => s.push_str(&format!("text={k}|{v}\n")),
+                InspLine::Link(k, v, _) => s.push_str(&format!("link={k}|{v}\n")),
                 InspLine::Prop(r) => {
                     s.push_str(&format!(
                         "prop={}|{}|{}|{}|{}\n",
@@ -1369,6 +1585,10 @@ fn modal_name(m: &Modal) -> &'static str {
         Modal::Prompt { .. } => "rename",
         Modal::NewElement { .. } => "newelement",
         Modal::Confirm { .. } => "confirm",
+        Modal::Conflict { .. } => "conflict",
+        Modal::Report { .. } => "report",
+        Modal::ConfirmDelete { .. } => "confirmdelete",
+        Modal::Unused { .. } => "unused",
     }
 }
 
@@ -1444,7 +1664,7 @@ impl WindowContent for Editor {
 
     fn tick(&mut self) -> bool {
         let res = match &self.chooser {
-            Some(Chooser::Open(rx)) | Some(Chooser::SaveAs(rx, _)) => rx.try_recv(),
+            Some(c) => c.rx().try_recv(),
             None => return false,
         };
         let choice = match res {
@@ -1474,6 +1694,28 @@ impl WindowContent for Editor {
                 }
                 true
             }
+            (Some(Chooser::Import(_)), Choice::Chosen(paths)) => {
+                self.import_files(&paths);
+                true
+            }
+            (Some(Chooser::Replace(_, idx)), Choice::Chosen(paths)) => {
+                if let Some(p) = paths.first() {
+                    self.replace_from(idx, p);
+                }
+                true
+            }
+            (Some(Chooser::Export(_, idx, png)), Choice::Chosen(paths)) => {
+                if let Some(p) = paths.first() {
+                    self.export_to(idx, png, p);
+                }
+                true
+            }
+            (Some(Chooser::ExportAll(_, png)), Choice::Chosen(paths)) => {
+                if let Some(p) = paths.first() {
+                    self.export_all_to(png, p);
+                }
+                true
+            }
             (_, Choice::Cancelled) => false,
             (_, Choice::Unavailable(msg)) => {
                 self.message = Some(msg);
@@ -1488,10 +1730,22 @@ impl WindowContent for Editor {
     }
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
-        match paths.into_iter().next() {
-            Some(p) => self.guarded(After::Open(p)),
-            None => Reaction::default(),
+        // Skins öffnen, alle anderen Dateien als Ressourcen importieren (Z3)
+        let is_skin = |p: &PathBuf| {
+            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                ["acs5", "acs4", "acs3", "acs"]
+                    .iter()
+                    .any(|x| e.eq_ignore_ascii_case(x))
+            })
+        };
+        if let Some(p) = paths.iter().find(|p| is_skin(p)) {
+            return self.guarded(After::Open(p.clone()));
         }
+        if paths.is_empty() || self.model.is_none() {
+            return Reaction::default();
+        }
+        self.import_files(&paths);
+        redraw()
     }
 
     fn wants_text(&self) -> bool {
@@ -1534,3 +1788,5 @@ impl WindowContent for Editor {
 mod tests;
 #[cfg(test)]
 mod tests_edit;
+#[cfg(test)]
+mod tests_res;
