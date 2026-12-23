@@ -5020,3 +5020,6 @@ Angepasste Tests: keine. Rückfragen: keine.
 - Neue Dev-Abhängigkeiten des Editors: x11rb 0.13 (xtest), miniz_oxide 0.8 (beide schon im
   Workspace).
 Angepasste Tests: keine. Rückfragen: 331–339.
+
+2026-12-23 Spec-Team: Z1 zusammengeführt (c6d7848), Antworten 331–339; make ci grün (967 Tests);
+  Inspektor mit Fremdskin im Referenz-Xvfb geprüft.

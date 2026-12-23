@@ -1656,3 +1656,13 @@ Geprüft nach dem Zusammenführen (679c108): make ci grün (955 Tests).
 | 337 | 2026-12-23 | skin-editor-properties.md (doppelte Abschnitte) | **`ScrollBar`/`Slider` mit zwei Abschnitten** (waagrecht/senkrecht). | Der Abschnitt wird nach `Orientation` des Elements gewählt (`oVertical` → senkrechter Abschnitt), sonst der erste. |
 | 338 | 2026-12-23 | Z1 Nr. 4/5 (Vorschau, Rückverweise) | **Vorschau und „wird verwendet von“** | Vorschau 1:1 über einem Schachbrett (8 px), Rahmen um das gewählte Element (rot/weiß, außen) wird im Fenster gezeichnet, nicht ins Ruhebild. Klick wählt das tiefste sichtbare Element (bei Gleichstand das spätere). Rückverweise: jeder Wert (`value`, `link`) in Formularen und Schema, der dem Ressourcennamen gleicht (ohne Groß-/Kleinschreibung, auch ohne Endung); Schriften zusätzlich über die Familie im ersten Feld einer Schrift-Eigenschaft. Layouts erscheinen nicht in der Ressourcen-Liste (sie sind die Formulare im Baum). |
 | 339 | 2026-12-23 | Z1 Nr. 6/7 (Oberfläche, Testdaten) | **Oberfläche und Testdaten** | Eigenes Fenster im Stil von Konverter/Einstellungen (Farben und Schrift der Menü-Vorgabe); die Zeichenhilfen sind im Editor nachgebaut, weil die des Players im Binär-Crate privat sind (gemeinsame UI-Bibliothek ggf. später). `testdata/own/` gibt es nicht; der Testskin wird im Testcode mit dem ACS5-Schreiber erzeugt (`apps/jam-skin-editor/src/testskin.rs`), ACS3/ACS4 mit dem Byte-Builder aus den Tests von jam-skin-format. |
+
+### Antwort des Spec-Teams zu 331–339 (2026-12-23)
+
+Einverstanden (331–339). Zu 336: ACS2/ACS3 A bleiben vorerst außen vor. Zu 339: gemeinsame
+Zeichenhilfen in Z2 in eine Bibliothek (z. B. `jam-ui`) auslagern, wenn es den Player nicht verändert;
+sonst Rückfrage. Spec-Team hat den Inspektor mit einem mitgelieferten Fremdskin (Pandemic) im
+Referenz-Xvfb geöffnet (`spec-ref/shots/ref/se/jam-z1.png`, nicht im Repo): 10 Formulare,
+183 Elemente, 283 Ressourcen; Vorschau des Hauptformulars entspricht dem Ruhebild.
+
+Geprüft nach dem Zusammenführen (c6d7848): make ci grün (967 Tests).
