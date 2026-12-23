@@ -185,6 +185,12 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
         read_tta(path, &mut info, h);
         return Ok(info);
     }
+    if crate::elementary::sniff_file(path).is_some() {
+        if let Ok(Some((_, s))) = crate::elementary::read_file(path) {
+            read_elementary(&mut info, &s);
+            return Ok(info);
+        }
+    }
     let Ok(file) = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))
         .and_then(|p| p.read())
@@ -208,7 +214,7 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
             .filter(|t| t.tag_type() != ft.primary_tag_type()),
     );
     fill_tags(&mut info, &tags);
-    if matches!(ft, FileType::Ape | FileType::WavPack) {
+    if matches!(ft, FileType::Ape | FileType::WavPack | FileType::Mpc) {
         ape_cover(path, &mut info);
     }
     Ok(info)
@@ -261,6 +267,24 @@ fn read_tta(path: &Path, info: &mut FileInfo, h: crate::apefile::TtaHeader) {
     ape_cover(path, info);
 }
 
+/// AC-3/E-AC-3/DTS (F3): technische Daten aus den Rahmenköpfen; keine Tags.
+fn read_elementary(info: &mut FileInfo, s: &crate::elementary::Stream) {
+    let name = s.kind.name();
+    info.format = Some(if s.in_wav {
+        format!("{name} (in WAV)")
+    } else {
+        name.to_owned()
+    });
+    info.sample_rate = Some(s.sample_rate);
+    info.channels = u8::try_from(s.channels()).ok().filter(|&c| c > 0);
+    if s.sample_rate > 0 {
+        info.duration = Some(Duration::from_secs_f64(
+            s.total_samples as f64 / f64::from(s.sample_rate),
+        ));
+    }
+    info.bitrate = s.bitrate().map(|b| (b as f64 / 1000.0).round() as u32);
+}
+
 /// Felder, ReplayGain und Cover aus `tags` (Haupttag zuerst).
 fn fill_tags(info: &mut FileInfo, tags: &[&Tag]) {
     let tags = tags.to_vec();
@@ -280,6 +304,15 @@ fn fill_tags(info: &mut FileInfo, tags: &[&Tag]) {
         rg(ItemKey::ReplayGainTrackGain),
         rg(ItemKey::ReplayGainAlbumGain),
     );
+    // Opus: R128-Gain (F3), nur ohne ReplayGain-Tags
+    if info.replay_gain == (None, None) {
+        let r128 = |k| {
+            rg(k)
+                .and_then(|v| r128_gain_db(&v))
+                .map(|g| format!("{g:+.2} dB"))
+        };
+        info.replay_gain = (r128(ItemKey::R128TrackGain), r128(ItemKey::R128AlbumGain));
+    }
     info.replay_gain_peak = (
         rg(ItemKey::ReplayGainTrackPeak),
         rg(ItemKey::ReplayGainAlbumPeak),
@@ -293,6 +326,15 @@ fn fill_tags(info: &mut FileInfo, tags: &[&Tag]) {
             data: pic.data().to_vec(),
         })
     });
+}
+
+/// Opus-Tag `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (ganze Zahl in 1/256 dB, Bezug −23 LUFS,
+/// RFC 7845 §5.2.1) als ReplayGain-Wert in dB (Bezug −18 LUFS, also 5 dB mehr; F3).
+pub fn r128_gain_db(s: &str) -> Option<f32> {
+    let q: i32 = s.trim().parse().ok()?;
+    (-32768..=32767)
+        .contains(&q)
+        .then(|| q as f32 / 256.0 + 5.0)
 }
 
 /// Setzt bzw. entfernt die Felder in `tag`.
@@ -382,8 +424,8 @@ fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<
             set_cover(t, c);
         }
     }
-    // APE/WavPack (F2): ein vorhandenes ID3v1 am Ende mit den neuen Werten
-    if matches!(ft, FileType::Ape | FileType::WavPack) {
+    // APE/WavPack (F2), Musepack (F3): ein vorhandenes ID3v1 am Ende mit den neuen Werten
+    if matches!(ft, FileType::Ape | FileType::WavPack | FileType::Mpc) {
         if let Some(t) = file.tag_mut(TagType::Id3v1) {
             apply(t, fields, false);
         }
@@ -400,7 +442,7 @@ fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<
     file.save_to_path(path, WriteOptions::default())
         .map_err(|e| WriteError::Failed(e.to_string()))?;
     match cover {
-        Some(c) if matches!(ft, FileType::Ape | FileType::WavPack) => {
+        Some(c) if matches!(ft, FileType::Ape | FileType::WavPack | FileType::Mpc) => {
             write_ape_cover(path, c).map_err(|e| WriteError::Failed(e.to_string()))
         }
         _ => Ok(()),
@@ -517,6 +559,15 @@ pub fn replay_gain_text(info: &FileInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r128_to_replay_gain() {
+        assert_eq!(r128_gain_db("0"), Some(5.0));
+        assert_eq!(r128_gain_db("-2560"), Some(-5.0));
+        assert_eq!(r128_gain_db(" 128 "), Some(5.5));
+        assert_eq!(r128_gain_db("-6 dB"), None);
+        assert_eq!(r128_gain_db("40000"), None);
+    }
 
     #[test]
     fn number_and_time_formats() {

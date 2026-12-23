@@ -32,6 +32,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         wavpack \
         cmake \
         unzip \
+        ffmpeg \
+        musepack-tools \
     && rm -rf /var/lib/apt/lists/*
 
 # Encoder für die Testdateien der verlustfreien Formate (F2, Rückfrage 381), nicht in Debian 12:
@@ -55,6 +57,10 @@ RUN set -e; cd /tmp; \
 #   auch die Encoder des Konverters (Tests in jam-convert und GUI; im .deb als Recommends).
 # wavpack (BSD-3), dazu ttaenc/mac aus den Quellen (cmake, unzip zum Bauen): Testdateien für
 #   WavPack, TTA und Monkey's Audio in `make test-formats` (F2).
+# ffmpeg (nur Testwerkzeug: AC-3/E-AC-3/DTS kodieren, Matroska/MP4, Referenzdekoder; nicht im
+#   Paket) und musepack-tools (mpcenc/mpcdec/mpcgain, LGPL/BSD): Testdateien der
+#   verlustbehafteten Formate in `make test-formats` (F3, Rückfrage 389); opusdec aus
+#   opus-tools ist Referenz für Opus.
 # xvfb/xauth: virtueller X-Server für `make test-gui` (Smoke-Test des Fensters, Testversion T1).
 # weston: Wayland-Compositor ohne Bildschirm (headless) für `make test-wayland` (BUG-010).
 # libx11-xcb1/libxcursor1/libxrandr2/libxi6/libxkbcommon-x11-0: Laufzeitbibliotheken, die winit

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod apefile;
+pub mod elementary;
 pub mod fileinfo;
 pub mod lrc;
 pub mod lyrics;

@@ -107,7 +107,7 @@ Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das an
 - **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.8.0-x86_64.AppImage`, dann
   direkt starten; der Skin-Editor ist `JamSkinEditor-0.8.0-x86_64.AppImage`. Die Schriften
   sind jeweils enthalten.
-- Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
+- Selbst bauen: `make dist` (Pakete unter `dist/`; Rust ab 1.95), siehe [BUILD.md](BUILD.md).
 
 ### Start
 

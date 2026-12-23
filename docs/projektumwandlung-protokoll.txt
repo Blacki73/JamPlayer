@@ -5219,3 +5219,22 @@ Angepasste Tests: keine. Rückfragen: 376–382.
 
 2026-12-23 Spec-Team: F2 zusammengeführt (319107d), Antworten 376–382; make ci grün (1085 Tests).
   Neue Crates oxideav-wavpack/-tta/-ape gesichtet (MIT, forbid(unsafe_code)).
+2026-12-23 Implementierungs-Team: F3 „Verlustbehaftete Formate“ auf t09-f3 (ab 2c332df).
+- Bestandsaufnahme als Rückfragen 383–390 (Crates, Lizenzen, Patentlage, Messungen gegen
+  mpcdec/ffmpeg/opusdec und gegen die Quelle): Musepack SV8 über musepack-rs 0.2.0 (BSD-3),
+  AC-3/E-AC-3 über oxideav-ac3 0.0.13, DTS-Kern über oxideav-dts 0.0.4 (MIT); SV7 abgelehnt
+  (oxideav-musepack ~11-fache Echtzeit); Opus über symphonia-opus 0.1.3 (MPL-2.0) hinter dem
+  Cargo-Feature opus, Vorgabe aus; WMA nur eingeschätzt (oxideav-wma + eigener ASF-Leser).
+- jam-audio/src/lossy.rs: Musepack gestreamt im eigenen Thread (Gapless, Spulen per Neustart),
+  AC-3/E-AC-3/DTS-Rohströme mit Rahmenindex (Spulen mit Vorlauf), FrameDecoder auch für
+  Spuren in MKA/MP4 (symphonia zerlegt den Behälter); DTS-Kanäle in WAV-Ordnung.
+  decoder.rs: Opus-Pre-Skip, Endkürzung, Vorbis→WAV-Kanalordnung, 240 ms Vorlauf; R128-Gain.
+- jam-tags/src/elementary.rs: Rahmenköpfe AC-3/E-AC-3/DTS (alle vier DTS-Wortformen), DTS in
+  WAV, Dateiinfo aus den Köpfen; fileinfo: MPC mit APEv2-Cover/ID3v1, R128 → ReplayGain.
+- Endungen mpc/ac3/eac3/ec3/dts (Ordner, Bibliothek, Dateidialog), Hilfe „Formate“,
+  Konverter-Test mit MPC/AC-3/DTS als Quelle; Feature opus auch in jamplayer.
+- Containerfile: ffmpeg (nur Testwerkzeug), musepack-tools. make test-formats führt
+  tests/lossy.rs aus, zusätzlich mit --features opus; make clippy auch mit --features opus.
+- PLAN §3/F3, CHANGELOG (F3, bekannte Grenzen inkl. Antwort 379), README/BUILD.md (MSRV 1.95).
+  Version bleibt 0.8.0.
+Angepasste Tests: keine. Rückfragen: 383–390.

@@ -430,3 +430,70 @@ fn lossless_sources_convert_to_wav() {
         check_tags_and_duration(&out, &title, 1.0, 0.01);
     }
 }
+
+/// F3: Musepack (mit APEv2-Tags und Titelbild), AC-3 und DTS als Quelle → WAV mit den
+/// Samples des Dekoders (auf 16 Bit gerundet). Ohne `mpcenc`/`ffmpeg` übersprungen.
+#[test]
+fn lossy_sources_convert_to_wav() {
+    let dir = Dir::new("lossysrc");
+    let wav = dir.path("q.wav");
+    write_wav(&wav, 44100, 2, 16, 44100);
+    let s = |p: &Path| p.to_str().unwrap().to_owned();
+    let ff = |codec: &[&str], out: &str| -> Vec<String> {
+        let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        a.push(s(&wav));
+        a.extend(codec.iter().map(|x| x.to_string()));
+        a.push(s(&dir.path(out)));
+        a
+    };
+    let encoders: [(&str, &str, Vec<String>); 3] = [
+        (
+            "mpcenc",
+            "mpc",
+            vec![
+                "--silent".into(),
+                "--overwrite".into(),
+                s(&wav),
+                s(&dir.path("q.mpc")),
+            ],
+        ),
+        ("ffmpeg", "ac3", ff(&["-c:a", "ac3"], "q.ac3")),
+        (
+            "ffmpeg",
+            "dts",
+            ff(&["-strict", "-2", "-c:a", "dca"], "q.dts"),
+        ),
+    ];
+    for (tool, ext, args) in encoders {
+        let ok = std::process::Command::new(tool)
+            .args(&args)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("{tool} nicht gefunden – übersprungen (siehe Containerfile)");
+            continue;
+        }
+        let src = dir.path(&format!("q.{ext}"));
+        let (want, spec) = decode(&src);
+        let out = if ext == "mpc" {
+            let title = format!("Quelle {ext}");
+            fileinfo::write_new(&src, &tags(&title), Some(&cover())).unwrap();
+            let out = run_one(&src, options(&dir, Format::Wav { bits: 16 }));
+            check_tags_and_duration(&out, &title, 1.0, 0.001);
+            out
+        } else {
+            run_one(&src, options(&dir, Format::Wav { bits: 16 }))
+        };
+        let (got, ospec) = decode(&out);
+        assert_eq!(ospec, spec, "{ext}");
+        assert_eq!(got.len(), want.len(), "{ext}: Länge");
+        let err = got
+            .iter()
+            .zip(&want)
+            .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(err <= 1.0 / 32768.0 + 1e-6, "{ext}: Abweichung {err}");
+    }
+}
