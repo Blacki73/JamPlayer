@@ -26,8 +26,10 @@ Tastenkürzel). Gespeichert in settings.json neben der Sitzungsdatei (Standard
 ~/.config/jamplayer/settings.json). Sprache sonst aus LANG (Deutsch, mit „en“ Englisch).
 
 Formate: MP3 (MP1/MP2), AAC-LC, ALAC, FLAC, Ogg Vorbis, WAV/AIFF/CAF (PCM), WavPack (.wv, Hybrid mit
-.wvc verlustfrei), TTA (.tta, 16/24 Bit), Monkey's Audio (.ape, alle Stufen, ohne Gleitkomma);
-Behälter MP4/M4A, MKV/WebM, Ogg. Tags: ID3v1/v2, Vorbis-Kommentare, MP4, APEv2, RIFF-INFO.
+.wvc verlustfrei), TTA (.tta, 16/24 Bit), Monkey's Audio (.ape, alle Stufen, ohne Gleitkomma),
+Musepack (.mpc, SV8), AC-3/E-AC-3 (.ac3/.eac3), DTS-Kern (.dts, auch DTS in WAV), AC-3/E-AC-3/DTS
+auch als Spur in MKA/MKV/MP4; Behälter MP4/M4A, MKV/WebM, Ogg. Tags: ID3v1/v2,
+Vorbis-Kommentare, MP4, APEv2, RIFF-INFO.
 
 EINGABE: Audiodatei, Ordner (rekursiv; CUE-Sheets ersetzen ihre Abbilddatei), Playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) oder URL (URLs werden erst ab Phase 11 abgespielt).

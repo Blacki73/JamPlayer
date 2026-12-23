@@ -98,10 +98,11 @@ impl TrackInfo {
 }
 
 /// Dateiendungen, die beim Durchsuchen von Ordnern als Audio gelten (Phase 1/9; seit W1 hier,
-/// gemeinsam für Playlists und Bibliothek).
+/// gemeinsam für Playlists und Bibliothek). F2: WavPack, TTA, Monkey's Audio; F3: Musepack,
+/// AC-3/E-AC-3, DTS (Opus erst nach Rückfrage 386).
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     "mp1", "mp2", "mp3", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "aifc", "caf", "m4a",
-    "m4b", "mp4", "mka", "mkv", "webm", "wv", "tta", "ape",
+    "m4b", "mp4", "mka", "mkv", "webm", "wv", "tta", "ape", "mpc", "ac3", "eac3", "ec3", "dts",
 ];
 
 /// Hat `path` eine Audio-Endung ([`AUDIO_EXTENSIONS`], Groß-/Kleinschreibung egal)?

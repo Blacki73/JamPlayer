@@ -13,6 +13,7 @@ pub mod convert;
 pub mod decoder;
 pub mod error;
 pub mod lossless;
+pub mod lossy;
 pub mod transitions;
 
 pub use convert::Converter;

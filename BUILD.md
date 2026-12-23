@@ -8,7 +8,7 @@ Alle Abläufe laufen über das `Makefile`.
 | `make release` | Release-Build |
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
-| `make test-formats` | Formattests (FLAC/Vorbis/MP3) mit Dateien, die `flac`, `oggenc` und `lame` zur Laufzeit erzeugen |
+| `make test-formats` | Formattests mit Dateien, die zur Laufzeit erzeugt werden (`flac`, `oggenc`, `lame`, `wavpack`, `ttaenc`, `mac`, `mpcenc`, `ffmpeg`, `opusenc`); Opus zusätzlich mit `--features opus` |
 | `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test); ohne `xvfb-run` übersprungen |
 | `make smoke` | Smoke-Test der Testversion unter Xvfb (`tools/smoke-test.sh`): eigener Testskin, erzeugte WAVs, Abspielen/Pause/Weiter/Stopp/Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung geschrieben. Ohne Audiogerät stumme Wiedergabe. Optional `SMOKE_SKINS=a.acs5:b.acs4` (lokale Skins, keine Skriptfehler) |
 | `make test-skin-scripts` | Nur die Skript-Prüfung mit `SMOKE_SKINS` (ohne: eigener Testskin) |
@@ -25,7 +25,10 @@ Alle Abläufe laufen über das `Makefile`.
 
 ## Voraussetzungen
 
-- Rust stable (siehe `rust-toolchain.toml`), MSRV in `Cargo.toml`
+- Rust stable (siehe `rust-toolchain.toml`), mindestens **Rust 1.95** (MSRV, `rust-version` in
+  `Cargo.toml`; seit 0.9.0 wegen der Dekoder-Crates)
+- Optionales Cargo-Feature `opus` (Paket `jamplayer`/`jam-audio`): Opus-Wiedergabe, Vorgabe
+  aus (Rückfrage 386)
 - Systempakete: siehe `Containerfile` (einzige gepflegte Liste)
 
 Das Makefile ergänzt `~/.cargo/bin` im `PATH`, falls rustup dort installiert ist.

@@ -17,6 +17,16 @@ Schwerpunkt: Formate (F1–F7).
   der Konverter nimmt sie als Quelle. Grenzen: TTA mit 8 Bit und Monkey's Audio mit
   Gleitkomma werden mit Meldung übersprungen; die Datei wird beim Öffnen ganz in den Speicher
   gelesen (Rückfragen 376–382).
+- **Verlustbehaftete Formate (F3):** Musepack SV8 (`.mpc`, gestreamt, lückenlos, mit
+  APEv2-Tags, Titelbild und ReplayGain aus Tag oder Kopf), AC-3 und E-AC-3 (`.ac3`,
+  `.eac3`/`.ec3`) und der DTS-Kern (`.dts`, auch DTS in WAV mit 14/16-Bit-Wörtern), die drei
+  letzten auch als Spur in MKA/MKV/MP4; Mehrkanal (5.1) mit Lautsprecherbelegung, Spulen,
+  Dauer, Bitrate und Dateiinfo aus den Rahmenköpfen. Dekoder: `musepack-rs` (BSD-3),
+  `oxideav-ac3`, `oxideav-dts` (MIT), reines Rust. Die Formate zählen beim
+  Ordner-Durchsuchen, in der Bibliothek und als Konverter-Quelle. Opus ist mit
+  `symphonia-opus` umgesetzt (Pre-Skip, Kanalordnung, Spulen, Bild-Tag, R128-Gain), aber bis
+  zur Entscheidung des Projektinhabers nur mit dem Cargo-Feature `opus` gebaut, Vorgabe aus
+  (Rückfragen 383–390).
 - **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
   (alle bekannten Endungen) und „Alle Dateien“ (Portal, zenity, kdialog).
 - `jamplayer --help` nennt die unterstützten Formate.
@@ -30,6 +40,15 @@ Schwerpunkt: Formate (F1–F7).
   `io.github.blacki73.JamPlayer.SkinEditor`, Schriften enthalten). Das Player-AppImage kennt
   `--skin-editor` nicht mehr.
 - Mindestversion von Rust (MSRV) 1.95 (wegen der neuen Dekoder).
+
+### Bekannte Grenzen
+
+- **Audioformate (F2/F3):** WavPack, TTA, Monkey's Audio sowie AC-3/E-AC-3/DTS als Rohstrom
+  werden beim Öffnen ganz in den Speicher gelesen und lassen sich nicht als Netzstrom
+  abspielen (Rückfragen 379, 388). Musepack SV7 wird nicht unterstützt (mit `mpc2sv8`
+  verlustfrei nach SV8 umwandeln); DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS haben keine
+  Gapless-Angaben (die Kodierverzögerung von 256 bzw. 512 Samples bleibt als kurze Stille am Anfang); WMA fehlt noch
+  (Rückfrage 387). Opus nur mit dem Feature `opus`.
 
 ## 0.8.0 – Testversion (2026-12-23)
 
