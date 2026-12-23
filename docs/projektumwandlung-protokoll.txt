@@ -5041,3 +5041,5 @@ Angepasste Tests: keine. Rückfragen: 331–339.
   nicht gelesen.
 Angepasste Tests: app::tests::resources_and_back_references (F4 statt Tab für den Wechsel zu den
   Ressourcen). Rückfragen: 340–347.
+
+2026-12-23 Spec-Team: Z2 zusammengeführt (e9309da), Antworten 340–347; make ci grün (993 Tests).

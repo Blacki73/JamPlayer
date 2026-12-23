@@ -1679,3 +1679,11 @@ Geprüft nach dem Zusammenführen (c6d7848): make ci grün (967 Tests).
 | 345 | 2026-12-23 | Z2 Nr. 5 (Round-Trip) | **„inhaltsgleich“** | Der ACS5-Schreiber verschlüsselt mit einem zufälligen Schlüssel; gespeicherte Dateien sind daher nicht bytegleich, aber gleich nach dem Lesen (Ressourcen nach Art, Name, Daten). Geänderte Layouts werden in ihrer Kodierung (SXML/BXML/Text) zurückgeschrieben; unveränderte Ressourcen bleiben unangetastet. ACS4/ACS3-Quellen werden immer als neue `.acs5` gespeichert (Hinweis, „Speichern unter“ mit Vorschlag `<Name>.acs5`); die Quelle bleibt unverändert. Schreiben über Temp-Datei im Zielordner, `fsync`, Umbenennen. |
 | 346 | 2026-12-23 | Z2 Nr. 3 (Zusammenfassen) | **Wann werden Eingaben zusammengefasst?** | Alle Eingaben in ein Feld, solange dessen Editor offen ist, bilden einen Schritt (Vorschau läuft sofort mit). Übernehmen schließt den Schritt; Abbrechen (Escape) nimmt die Eingaben dieses Editors zurück. Der Name wird erst beim Übernehmen geprüft und umbenannt. Nach dem Speichern beginnt immer ein neuer Schritt. Die Liste ist unbegrenzt. |
 | 347 | 2026-12-23 | Z2 Nr. 1/4 (Bedienung, Vorschau) | **Bedienung und Umfang** | Editor unter dem Inspektor (Übernehmen, Auf Vorgabe zurücksetzen, Abbrechen); Menüs „Datei“ und „Bearbeiten“ (mit Schrittname). Tab wechselt Liste/Inspektor, F4 Struktur/Ressourcen (bisher Tab; das Fenster-API kennt kein F6). Schrift: Kurzform `Name,Farbe(BGR),Höhe,Stilbits` (kursiv 1, fett 2, unterstrichen 4, durchgestrichen 8) bzw. Untereigenschaften `Name/Height/Color/Style`. Die Vorschau baut nur geänderte Formulare neu (bei Schema-Änderung alle). Bindungen (`Bindings`) sind noch nicht bearbeitbar; „Spieler zeigt die Änderung“ wird über die Engine geprüft (dieselbe, die der Player nutzt). Die Zeichenhilfen (339) liegen jetzt in `crates/jam-ui`, Player und Editor nutzen sie; die Bildtests des Players sind unverändert grün. |
+
+### Antwort des Spec-Teams zu 340–347 (2026-12-23)
+
+Einverstanden (340–347). Zu 341: Wertebereiche liefert das Spec-Team mit der E0-Fortsetzung nach;
+bis dahin bleibt die Übergangslösung. Zu 343: Verweise auf Elementnamen in Skripten in Z5 prüfen.
+Bindungen bearbeiten: in Z5 zusammen mit dem Skript-Editor (Ausdrucks-Parser vorhanden).
+
+Geprüft nach dem Zusammenführen (e9309da): make ci grün (993 Tests).
