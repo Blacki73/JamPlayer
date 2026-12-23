@@ -5265,3 +5265,6 @@ Angepasste Tests: keine. Rückfragen: 383–390.
 Angepasste Tests: lossy.rs opus_is_off_by_default → opus_without_feature_is_rejected (nur noch
 mit --no-default-features), convert.rs lossy_sources_convert_to_wav um Opus erweitert.
 Rückfragen: 391–398.
+
+2026-12-23 Spec-Team: F4 zusammengeführt (8ccf1ed), Antworten 391–398; make ci grün (1116 Tests).
+  SoundFont-Lizenzen geprüft (FluidR3 MIT/145 MB, TimGM6mb GPL-2-only): keine mitliefern, nur vorschlagen.
