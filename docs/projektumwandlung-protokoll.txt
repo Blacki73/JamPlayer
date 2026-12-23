@@ -5296,3 +5296,8 @@ Angepasste Tests: convert.rs flac_round_trip_is_bit_exact jetzt explizit extern;
 ohne Dither (Dither ist Vorgabe); convwin-Tests (Formatreihenfolge, eingebautes FLAC),
 convctl (WAV-Bit-Tiefe in Zeile „Bit-Tiefe“), gui.rs Koordinaten des Zielordners (Zeile 6).
 Rückfragen: 399–404.
+
+2026-12-23 Spec-Team: F5 zusammengeführt (8b31aec), Antworten 399–404. Neues Verfahren: kein zweiter
+  make-ci-Lauf, wenn der Schritt-Branch auf dem aktuellen Stand aufsetzt und sich beim Zusammenführen
+  nur Doku-Dateien unterscheiden (Code identisch mit dem geprüften Stand).
+  Projektinhaber hat assets/JAMSkinEditorIcon.svg geliefert (Editor-Symbol, Rückfrage 375).
