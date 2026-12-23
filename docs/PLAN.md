@@ -368,7 +368,7 @@ gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quell
 | **F3** | **Verlustbehaftete Formate:** Musepack (SV7/SV8), AC3 und DTS-Kern, Opus neu bewerten (Entscheidung 2026-12-22, Rückfrage 330); WMA nur nach Prüfung des Aufwands | – | Vergleich gegen Referenz-Dekodierung (Toleranz) |
 | **F4** | **DSD und Module:** DSF/DFF (DSD → PCM, optional DoP), Tracker-Module (MOD/S3M/XM/IT), MIDI mit SoundFont (Nutzer wählt SF2; Lizenzfrage einer mitgelieferten SoundFont als Rückfrage) | – | Tests mit eigenen Dateien |
 | **F5** | **Konverter:** eingebaute Encoder wo reines Rust reif (z. B. FLAC, WAV/AIFF), externe Encoder bleiben; neue Formate als Quelle | – | Round-Trip-Tests |
-| **F6** | **Reste:** Formatliste in Dateidialogen, Bibliothek/Tag-Editor für neue Formate, Dauer/Bitrate/Info-Anzeige, Gapless wo das Format es erlaubt | – | Tests |
+| **F6** | **Reste und Fehlerbehebung** (Entscheidung des Projektinhabers 2026-12-23): BUG-026–BUG-043 aus BUGS.md (Playlist, Titelleiste, Musikbibliothek, Eingabefelder, Skin-Editor), eigene Aktionsnamen (Zuordnung Original → JAMP), Tooltips; dazu Formatliste in Dateidialogen, Bibliothek/Tag-Editor für neue Formate, Dauer/Bitrate/Info-Anzeige, Gapless wo das Format es erlaubt | – | Tests |
 | **F7** | **Freigabe 0.9.0** | – | Projektinhaber testet; Tag `v0.9.0` nur nach seiner Freigabe |
 
 Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
@@ -383,7 +383,7 @@ Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
 - **Skin-Editor mit dem Original vergleichen:** je geladenem Skin Aussehen und Eigenschaften gegen den
   Original-Editor prüfen (Spec-Team, E0-Fortsetzung).
 - **Eigenes Symbol für den Skin-Editor:** liefert der Projektinhaber (Rückfrage 375).
-- Fehlermeldungen BUG-026–BUG-043 (Testversion 0.8.0) siehe BUGS.md.
+- Fehlermeldungen BUG-026–BUG-043 (Testversion 0.8.0) siehe BUGS.md; Behebung in F6 (Entscheidung 2026-12-23).
 
 ## 5. Risiken
 
