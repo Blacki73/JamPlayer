@@ -25,6 +25,10 @@ Settings: main menu "Settings …" or Ctrl+P (playback, interface, language, sho
 settings.json next to the session file (default ~/.config/jamplayer/settings.json). Otherwise
 the language follows LANG (German; English when it starts with "en").
 
+Formats: MP3 (MP1/MP2), AAC-LC, ALAC, FLAC, Ogg Vorbis, WAV/AIFF/CAF (PCM), WavPack (.wv, hybrid with
+.wvc lossless), TTA (.tta, 16/24 bit), Monkey's Audio (.ape, all levels, no floating point);
+containers MP4/M4A, MKV/WebM, Ogg. Tags: ID3v1/v2, Vorbis comments, MP4, APEv2, RIFF INFO.
+
 INPUT: audio file, folder (recursive; CUE sheets replace their image file), playlist
 (.m3u/.m3u8/.pls/.xspf/.cue) or URL (URLs are played from phase 11 on).
 

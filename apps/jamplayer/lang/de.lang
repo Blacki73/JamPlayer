@@ -41,6 +41,8 @@ menu.sort.shuffle = zufällig
 chooser.add.files = Dateien hinzufügen
 chooser.add.folder = Ordner hinzufügen
 chooser.open.files = Dateien öffnen
+chooser.filter.audio = Audiodateien und Playlists
+chooser.filter.all = Alle Dateien
 chooser.open.folder = Ordner öffnen
 chooser.library.folder = Musikordner hinzufügen
 

@@ -1247,6 +1247,9 @@ dependencies = [
  "jam-core",
  "jam-dsp",
  "jam-tags",
+ "oxideav-ape",
+ "oxideav-tta",
+ "oxideav-wavpack",
  "rtrb",
  "rubato",
  "symphonia",
@@ -2093,6 +2096,38 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "oxideav-ape"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31838b15e94d1ff02366b4a907eb3d1d39ceb8a811ca965e6d1e06f5bd182969"
+
+[[package]]
+name = "oxideav-core"
+version = "0.1.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7b2a6947a75b82bf8acc0e04caf64d3a7d97a77475bc79f7ea58e810e4c10da"
+dependencies = [
+ "bytemuck",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "oxideav-tta"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53f1ad1471184da0d286d749d99d3b96fdbe8db54aba5193ff9faab3f8c2bb9a"
+
+[[package]]
+name = "oxideav-wavpack"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc11b05ca0147bf5a0cc3a55bb24d29d727b42375601e2ed9d36ffc40c7b4aa5"
+dependencies = [
+ "oxideav-core",
 ]
 
 [[package]]

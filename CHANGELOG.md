@@ -4,6 +4,23 @@
 
 Schwerpunkt: Formate (F1–F7).
 
+### Neu
+
+- **Verlustfreie Formate (F2):** WavPack (`.wv`; Hybrid mit `.wvc` daneben verlustfrei, ohne
+  `.wvc` die verlustbehaftete Fassung), TTA (`.tta`, 16/24 Bit) und Monkey's Audio (`.ape`,
+  alle Kompressionsstufen) spielen bitgleich, mit sample-genauem Spulen und lückenlosen
+  Übergängen; 8/16/24/32 Bit, bei WavPack auch Gleitkomma, Mehrkanal mit
+  Lautsprecherbelegung. Dekoder: `oxideav-wavpack`, `oxideav-tta`, `oxideav-ape` (reines Rust,
+  MIT). Tags: APEv2 lesen und schreiben (Dateiinfo, Bibliothek, Konverter) samt Titelbild
+  `Cover Art (Front)`; ID3v1 am Dateiende als Rückfall gelesen und beim Speichern
+  mitgeschrieben. Die drei Formate zählen beim Ordner-Durchsuchen und in der Bibliothek,
+  der Konverter nimmt sie als Quelle. Grenzen: TTA mit 8 Bit und Monkey's Audio mit
+  Gleitkomma werden mit Meldung übersprungen; die Datei wird beim Öffnen ganz in den Speicher
+  gelesen (Rückfragen 376–382).
+- **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
+  (alle bekannten Endungen) und „Alle Dateien“ (Portal, zenity, kdialog).
+- `jamplayer --help` nennt die unterstützten Formate.
+
 ### Geändert
 
 - **Pakete getrennt (F1):** Player und Skin-Editor sind eigene Pakete – `jamplayer` und
@@ -12,6 +29,7 @@ Schwerpunkt: Formate (F1–F7).
   `JamSkinEditor-<v>-x86_64.AppImage` (nur Editor, eigene Desktop-Datei und Metainfo
   `io.github.blacki73.JamPlayer.SkinEditor`, Schriften enthalten). Das Player-AppImage kennt
   `--skin-editor` nicht mehr.
+- Mindestversion von Rust (MSRV) 1.95 (wegen der neuen Dekoder).
 
 ## 0.8.0 – Testversion (2026-12-23)
 

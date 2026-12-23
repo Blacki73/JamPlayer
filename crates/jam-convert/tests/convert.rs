@@ -379,3 +379,54 @@ fn single_job_reports_progress() {
     assert_eq!(seen.last(), Some(&1.0));
     assert!(!job::part_path(&out).exists());
 }
+
+/// F2: WavPack, TTA und Monkey's Audio als Quelle (mit APEv2-Tags und Titelbild) → WAV
+/// bitgleich, Tags und Titelbild übernommen. Ohne `wavpack`/`ttaenc`/`mac` übersprungen.
+#[test]
+fn lossless_sources_convert_to_wav() {
+    let dir = Dir::new("lossless");
+    let wav = dir.path("q.wav");
+    write_wav(&wav, 44100, 2, 16, 44100);
+    let s = |p: &Path| p.to_str().unwrap().to_owned();
+    let encoders: [(&str, &str, Vec<String>); 3] = [
+        (
+            "wavpack",
+            "wv",
+            vec![
+                "-q".into(),
+                "-y".into(),
+                s(&wav),
+                "-o".into(),
+                s(&dir.path("q.wv")),
+            ],
+        ),
+        (
+            "ttaenc",
+            "tta",
+            vec!["-e".into(), s(&wav), "-o".into(), s(&dir.path("q.tta"))],
+        ),
+        (
+            "mac",
+            "ape",
+            vec![s(&wav), s(&dir.path("q.ape")), "-c2000".into()],
+        ),
+    ];
+    let (want, _) = decode(&wav);
+    for (tool, ext, args) in encoders {
+        let ok = std::process::Command::new(tool)
+            .args(&args)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("{tool} nicht gefunden – übersprungen (siehe Containerfile)");
+            continue;
+        }
+        let src = dir.path(&format!("q.{ext}"));
+        let title = format!("Quelle {ext}");
+        fileinfo::write_new(&src, &tags(&title), Some(&cover())).unwrap();
+        let out = run_one(&src, options(&dir, Format::Wav { bits: 16 }));
+        let (got, _) = decode(&out);
+        assert!(got == want, "{ext}: Samples verschieden");
+        check_tags_and_duration(&out, &title, 1.0, 0.01);
+    }
+}

@@ -101,7 +101,7 @@ impl TrackInfo {
 /// gemeinsam für Playlists und Bibliothek).
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     "mp1", "mp2", "mp3", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "aifc", "caf", "m4a",
-    "m4b", "mp4", "mka", "mkv", "webm",
+    "m4b", "mp4", "mka", "mkv", "webm", "wv", "tta", "ape",
 ];
 
 /// Hat `path` eine Audio-Endung ([`AUDIO_EXTENSIONS`], Groß-/Kleinschreibung egal)?

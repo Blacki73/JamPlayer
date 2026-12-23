@@ -41,6 +41,8 @@ menu.sort.shuffle = randomly
 chooser.add.files = Add files
 chooser.add.folder = Add folder
 chooser.open.files = Open files
+chooser.filter.audio = Audio files and playlists
+chooser.filter.all = All files
 chooser.open.folder = Open folder
 chooser.library.folder = Add music folder
 

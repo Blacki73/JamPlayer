@@ -790,9 +790,14 @@ impl FormWindow {
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
             (ChooseKind::Folder, AfterChoose::Open) => tr("chooser.open.folder"),
         };
+        // Dateien hinzufügen/öffnen: Filter Audio und Playlists, dazu „Alle Dateien“ (F2)
+        let filters = match (kind, after) {
+            (ChooseKind::Files, AfterChoose::Add | AfterChoose::Open) => audio_filters(),
+            _ => Vec::new(),
+        };
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let _ = tx.send((after, chooser::choose(kind, title)));
+            let _ = tx.send((after, chooser::choose_filtered(kind, title, &filters)));
         });
         self.chooser = Some(rx);
     }
@@ -939,5 +944,32 @@ pub fn open_folder(path: &Path) {
                 ]
             )
         ),
+    }
+}
+
+/// Filter der Dialoge „Dateien hinzufügen/öffnen“ (F2, Rückfrage 382): alle Audio-Endungen
+/// und Playlists, dazu „Alle Dateien“.
+pub fn audio_filters() -> Vec<chooser::FileFilter> {
+    let mut exts: Vec<&str> = jam_core::track::AUDIO_EXTENSIONS.to_vec();
+    exts.extend(["m3u", "m3u8", "pls", "xspf", "cue"]);
+    vec![
+        chooser::FileFilter::extensions(tr("chooser.filter.audio"), &exts),
+        chooser::FileFilter::all(tr("chooser.filter.all")),
+    ]
+}
+
+#[cfg(test)]
+mod filter_tests {
+    #[test]
+    fn audio_filter_lists_lossless_formats_and_playlists() {
+        let f = super::audio_filters();
+        assert_eq!(f.len(), 2);
+        for p in [
+            "*.wv", "*.WV", "*.tta", "*.ape", "*.flac", "*.m3u8", "*.cue",
+        ] {
+            assert!(f[0].patterns.iter().any(|x| x == p), "{p} fehlt");
+        }
+        assert!(!f[0].patterns.iter().any(|x| x == "*.wvc"));
+        assert_eq!(f[1].patterns, ["*"]);
     }
 }

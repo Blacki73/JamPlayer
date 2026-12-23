@@ -36,7 +36,7 @@ test:
 
 # Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame – siehe Containerfile)
 test-formats:
-	$(CARGO) test -p jam-audio --test formats -- --ignored
+	$(CARGO) test -p jam-audio --test formats --test lossless -- --ignored
 
 # Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile),
 # danach der Skin-Editor (Z1) auf einem größeren Bildschirm.

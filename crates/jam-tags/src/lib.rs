@@ -4,6 +4,7 @@
 //! `jam-audio` über symphonia; Ausbau siehe docs/PLAN.md.
 #![forbid(unsafe_code)]
 
+pub mod apefile;
 pub mod fileinfo;
 pub mod lrc;
 pub mod lyrics;

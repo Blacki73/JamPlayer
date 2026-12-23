@@ -39,6 +39,40 @@ pub enum Choice {
     Unavailable(String),
 }
 
+/// Dateifilter einer Auswahl (F2, Rückfrage 382): Name und Muster wie `*.flac`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileFilter {
+    pub name: String,
+    pub patterns: Vec<String>,
+}
+
+impl FileFilter {
+    /// Filter für Dateiendungen (je Endung klein und groß, z. B. `*.flac` und `*.FLAC`).
+    pub fn extensions(name: &str, exts: &[&str]) -> FileFilter {
+        let mut patterns = Vec::new();
+        for e in exts {
+            for v in [e.to_ascii_lowercase(), e.to_ascii_uppercase()] {
+                let p = format!("*.{v}");
+                if !patterns.contains(&p) {
+                    patterns.push(p);
+                }
+            }
+        }
+        FileFilter {
+            name: name.to_owned(),
+            patterns,
+        }
+    }
+
+    /// Filter „alle Dateien“ (`*`).
+    pub fn all(name: &str) -> FileFilter {
+        FileFilter {
+            name: name.to_owned(),
+            patterns: vec!["*".into()],
+        }
+    }
+}
+
 /// Meldung ohne Portal, `zenity` und `kdialog`.
 pub const NO_CHOOSER: &str = "Keine Dateiauswahl verfügbar: weder das XDG Desktop Portal \
 (org.freedesktop.portal.FileChooser) noch zenity oder kdialog gefunden. Dateien lassen sich \
@@ -46,10 +80,15 @@ per Drag & Drop oder als Argument hinzufügen.";
 
 /// Auswahl mit dem ersten verfügbaren Weg: Portal, `zenity`, `kdialog`.
 pub fn choose(kind: ChooseKind, title: &str) -> Choice {
+    choose_filtered(kind, title, &[])
+}
+
+/// Wie [`choose`], bei Dateien mit Filtern (der erste ist voreingestellt).
+pub fn choose_filtered(kind: ChooseKind, title: &str, filters: &[FileFilter]) -> Choice {
     if let Some(c) = test_choice() {
         return c;
     }
-    match portal(kind, title) {
+    match portal_filtered(kind, title, filters) {
         Ok(c) => return c,
         Err(e) => {
             if std::env::var_os("JAMPLAYER_DEBUG").is_some() {
@@ -58,7 +97,7 @@ pub fn choose(kind: ChooseKind, title: &str) -> Choice {
         }
     }
     for tool in ["zenity", "kdialog"] {
-        if let Some(c) = external(tool, kind, title, home().as_deref()) {
+        if let Some(c) = external_filtered(tool, kind, title, home().as_deref(), filters) {
             return c;
         }
     }
@@ -129,10 +168,35 @@ fn home() -> Option<PathBuf> {
 
 /// Auswahl über das Portal; `Err`, wenn es nicht erreichbar ist (dann gilt der nächste Weg).
 pub fn portal(kind: ChooseKind, title: &str) -> Result<Choice, String> {
+    portal_filtered(kind, title, &[])
+}
+
+/// Filter als Portal-Wert `a(sa(us))` (Art 0 = Glob-Muster).
+fn portal_filters(filters: &[FileFilter]) -> Value<'static> {
+    let v: Vec<(String, Vec<(u32, String)>)> = filters
+        .iter()
+        .map(|f| {
+            (
+                f.name.clone(),
+                f.patterns.iter().map(|p| (0u32, p.clone())).collect(),
+            )
+        })
+        .collect();
+    Value::from(v)
+}
+
+fn portal_filtered(
+    kind: ChooseKind,
+    title: &str,
+    filters: &[FileFilter],
+) -> Result<Choice, String> {
     let mut options: HashMap<&'static str, Value<'static>> = HashMap::new();
     match kind {
         ChooseKind::Files => {
             options.insert("multiple", Value::from(true));
+            if !filters.is_empty() {
+                options.insert("filters", portal_filters(filters));
+            }
         }
         ChooseKind::Folder => {
             options.insert("directory", Value::from(true));
@@ -239,11 +303,42 @@ fn portal_request(
 
 /// Auswahl über ein Programm (`zenity` oder `kdialog`); `None`, wenn es fehlt.
 pub fn external(tool: &str, kind: ChooseKind, title: &str, start: Option<&Path>) -> Option<Choice> {
+    external_filtered(tool, kind, title, start, &[])
+}
+
+/// Argumente für Filter: zenity `--file-filter=Name | *.a *.b`, kdialog `*.a *.b|Name` je
+/// Zeile.
+fn filter_args(tool: &str, filters: &[FileFilter]) -> Vec<String> {
+    if filters.is_empty() {
+        return Vec::new();
+    }
+    if tool == "kdialog" {
+        let lines: Vec<String> = filters
+            .iter()
+            .map(|f| format!("{}|{}", f.patterns.join(" "), f.name))
+            .collect();
+        vec![lines.join("\n")]
+    } else {
+        filters
+            .iter()
+            .map(|f| format!("--file-filter={} | {}", f.name, f.patterns.join(" ")))
+            .collect()
+    }
+}
+
+fn external_filtered(
+    tool: &str,
+    kind: ChooseKind,
+    title: &str,
+    start: Option<&Path>,
+    filters: &[FileFilter],
+) -> Option<Choice> {
     let mut cmd = Command::new(tool);
     match (tool, kind) {
         ("kdialog", ChooseKind::Files) => {
             cmd.args(["--title", title, "--getopenfilename"])
                 .arg(start.unwrap_or(Path::new(".")))
+                .args(filter_args(tool, filters))
                 .args(["--multiple", "--separate-output"]);
         }
         ("kdialog", ChooseKind::Folder) => {
@@ -252,7 +347,8 @@ pub fn external(tool: &str, kind: ChooseKind, title: &str, start: Option<&Path>)
         }
         (_, ChooseKind::Files) => {
             cmd.args(["--file-selection", "--multiple", "--separator=\n"])
-                .arg(format!("--title={title}"));
+                .arg(format!("--title={title}"))
+                .args(filter_args(tool, filters));
         }
         (_, ChooseKind::Folder) => {
             cmd.args(["--file-selection", "--directory"])
@@ -291,6 +387,28 @@ mod tests {
             parse_lines(b"/a/b c.mp3\n\n/d/e.flac\n"),
             vec![PathBuf::from("/a/b c.mp3"), PathBuf::from("/d/e.flac")]
         );
+    }
+
+    #[test]
+    fn filters() {
+        let a = FileFilter::extensions("Audio", &["flac", "WV"]);
+        assert_eq!(a.patterns, ["*.flac", "*.FLAC", "*.wv", "*.WV"]);
+        let all = FileFilter::all("Alle");
+        let f = [a, all];
+        assert_eq!(
+            filter_args("zenity", &f),
+            [
+                "--file-filter=Audio | *.flac *.FLAC *.wv *.WV",
+                "--file-filter=Alle | *"
+            ]
+        );
+        assert_eq!(
+            filter_args("kdialog", &f),
+            ["*.flac *.FLAC *.wv *.WV|Audio\n*|Alle"]
+        );
+        assert!(filter_args("zenity", &[]).is_empty());
+        let v = portal_filters(&f);
+        assert_eq!(v.value_signature().to_string(), "a(sa(us))");
     }
 
     #[test]
