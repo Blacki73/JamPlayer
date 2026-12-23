@@ -4996,3 +4996,7 @@ Angepasste Tests: keine. Rückfragen: keine.
   ebenfalls auf die noreply-Adresse gesetzt. Hinweis: Die Commit-IDs haben sich geändert; zum
   Veröffentlichen ist ein Force-Push nötig (macht der Projektinhaber).
   Meilenstein 0.8.0 „Editor“ (Z1–Z7) in PLAN festgelegt; Branch testversion-0.8.
+
+2026-12-23 Spec-Team: Auf Wunsch des Projektinhabers die Adresse in allen Commits und Tags nochmals
+  umgeschrieben, jetzt auf die ID-Form 144556210+Blacki73@users.noreply.github.com (damit GitHub die
+  Commits dem Profil zuordnet). Commit-IDs haben sich erneut geändert; Force-Push nötig.
