@@ -5166,3 +5166,7 @@ Angepasste Tests: keine. Rückfragen: keine.
 2026-12-23 Spec-Team: Z7 zusammengeführt (dfeebd6); make ci grün (1068 Tests), make dist grün.
   jamplayer_0.8.0-1_amd64.deb mit /usr/bin/jam-skin-editor und Desktop-Datei; AppImage meldet
   „jamplayer 0.8.0“ bzw. mit --skin-editor „jam-skin-editor 0.8.0“. Wartet auf Freigabe.
+
+2026-12-23 Spec-Team: 0.8.0 vom Projektinhaber freigegeben; testversion-0.8 nach main zusammengeführt,
+  Tag v0.8.0 gesetzt (nicht gepusht). Projektinhaber wünscht Skin-Editor als eigenes AppImage und
+  eigenes .deb und wählt als nächsten Meilenstein 0.9.0 „Formate“ (F1–F7 in PLAN); Branch testversion-0.9.

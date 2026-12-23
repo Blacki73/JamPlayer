@@ -353,6 +353,26 @@ Grundsatz: Testskins nur selbst erstellt (`testdata/own/`); Vergleiche mit fremd
 
 Branch: `testversion-0.8` (ab `main`), Schritte als `t08-zN`.
 
+### Meilenstein Testversion v0.9.0 „Formate“ (festgelegt 2026-12-23)
+
+**Ziel:** Phase 9 – Formatabdeckung – plus Aufteilung der Pakete (Wunsch des Projektinhabers 2026-12-23:
+Skin-Editor als eigenes AppImage und eigenes .deb). Grundsatz: reines Rust; wo es keinen reifen
+Rust-Weg gibt, **vorher Rückfrage** an den Projektinhaber (wie bei ring/Opus). Fremde Open-Source-
+Decoder dürfen als Referenz gelesen werden, sofern die Lizenz zu GPL-3.0-or-later passt (Cleanroom
+gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quellen eigene WAVs).
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **F1** | **Pakete trennen:** `JamPlayer-<v>-x86_64.AppImage` nur Player, `JamSkinEditor-<v>-x86_64.AppImage` nur Editor (eigener AppRun, Desktop-Datei, Icon, Metainfo, Schriften); .deb `jamplayer` und `jamplayer-skin-editor` (Editor schlägt Player nicht vor; Player `Suggests: jamplayer-skin-editor`); README/Installation, Smoke-Test, Release-Workflow | – | beide AppImages und beide .deb starten bzw. installieren getrennt |
+| **F2** | **Verlustfreie Formate:** WavPack, TTA, Monkey's Audio (APE), dazu APEv2-Tags lesen/schreiben (Tag-Editor, Bibliothek); Weg je Format (Crate oder eigene Umsetzung nach öffentlicher Beschreibung) mit Rückfrage | – | Bit-Vergleich gegen Referenz-WAVs |
+| **F3** | **Verlustbehaftete Formate:** Musepack (SV7/SV8), AC3 und DTS-Kern, Opus neu bewerten (Entscheidung 2026-12-22, Rückfrage 330); WMA nur nach Prüfung des Aufwands | – | Vergleich gegen Referenz-Dekodierung (Toleranz) |
+| **F4** | **DSD und Module:** DSF/DFF (DSD → PCM, optional DoP), Tracker-Module (MOD/S3M/XM/IT), MIDI mit SoundFont (Nutzer wählt SF2; Lizenzfrage einer mitgelieferten SoundFont als Rückfrage) | – | Tests mit eigenen Dateien |
+| **F5** | **Konverter:** eingebaute Encoder wo reines Rust reif (z. B. FLAC, WAV/AIFF), externe Encoder bleiben; neue Formate als Quelle | – | Round-Trip-Tests |
+| **F6** | **Reste:** Formatliste in Dateidialogen, Bibliothek/Tag-Editor für neue Formate, Dauer/Bitrate/Info-Anzeige, Gapless wo das Format es erlaubt | – | Tests |
+| **F7** | **Freigabe 0.9.0** | – | Projektinhaber testet; Tag `v0.9.0` nur nach seiner Freigabe |
+
+Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |
