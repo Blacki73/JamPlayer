@@ -4983,3 +4983,7 @@ Rückfragen: 321–330.
   Server auf 127.0.0.1); keine neuen Testfunktionen nötig.
 - Paket geprüft: Recommends enthält ca-certificates.
 Angepasste Tests: keine. Rückfragen: keine.
+
+2026-12-23 Spec-Team: Y7 zusammengeführt (7a46b41); make ci grün (955 Tests), make dist grün.
+  jamplayer_0.7.0-1_amd64.deb (Version 0.7.0-1, Recommends mit ca-certificates),
+  JamPlayer-0.7.0-x86_64.AppImage meldet „jamplayer 0.7.0“. Wartet auf Freigabe durch den Projektinhaber.
