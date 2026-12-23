@@ -1,5 +1,148 @@
 # Änderungen
 
+## 0.7.0 – Testversion (2026-12-22)
+
+Schwerpunkt: Netz – Internetradio (Y1), HLS (Y2), Aufnahme (Y3), Radio-Browser (Y3b),
+Scrobbling (Y4), Podcasts (Y5) und Nachbesserungen (Y6). Netzfunktionen brauchen Internet;
+alle Tests laufen ohne (nur gegen eigene Server auf 127.0.0.1).
+
+### Neu
+
+- **Internetradio (Y1):** `http://`- und `https://`-Adressen spielen als Radio (Icecast,
+  Shoutcast v1 mit `ICY 200 OK`), auch aus M3U/M3U8/PLS/XSPF/`.aimppl4` und von der
+  Befehlszeile. Eine Adresse, die auf eine PLS-, M3U- oder XSPF-Datei zeigt, wird aufgelöst.
+  „Adresse öffnen …“ im Hauptmenü (Strg+U) hängt die Adresse an die Playlist und spielt sie.
+  Der laufende Titel aus den ICY-Metadaten erscheint im Hauptfenster, in der Playlist, im
+  Tooltip des Infobereichs und über MPRIS (ohne Titelwechsel), dazu Sendername, Genre und
+  Bitrate. Ringpuffer von 5 s (`radio_buffer_secs` in `settings.json`), Füllstand im Tooltip.
+  Nach einem Abbruch verbindet JamPlayer bis zu fünfmal neu (wachsende Wartezeit). Formate
+  MP3, AAC-LC (ADTS), Ogg Vorbis, FLAC (nativ und in Ogg). Radio hat keine Länge; Spulen ist
+  ohne Wirkung. HTTPS prüft die Zertifikate gegen den Speicher des Systems
+  (`ca-certificates`).
+- **HLS-Radio (Y2):** `.m3u8`-Sender (HTTP Live Streaming) spielen live: Master-Playlist mit
+  Wahl der Variante (die höchste bis `radio_max_kbps` in `settings.json`, Vorgabe ohne
+  Grenze), Neuladen der Playlist, Segmente als MPEG-TS (AAC/MP3) oder rohe AAC/MP3,
+  Diskontinuitäten; Titel aus `#EXTINF` bzw. ID3.
+- **Gruppe „Radio“ (Y2):** Radio-Einträge bilden in der Playlist die Gruppe „Radio“ statt
+  eines Ordners. „Sender speichern“ im Kontextmenü hängt die gewählten Sender an die Playlist
+  „Radio“ (wird bei Bedarf angelegt). Eine eingebaute Senderliste gibt es nicht.
+- **Adresse öffnen (Y2):** ↑/↓ blättert durch die letzten 10 Adressen.
+- **Stream-Aufnahme (Y3):** „Aufnahme starten/beenden“ im Hauptmenü und im Kontextmenü der
+  Playlist (Strg+R, Skin-Aktion `acPlayerRadioCapture`) schneidet den hörbaren Sender mit
+  (ICY und HLS), ab der Stelle, die gerade zu hören ist. Vorgabe: Rohdaten ohne Neukodierung
+  (MP3, AAC-ADTS, Ogg; bei HLS der ausgepackte Strom), eine Datei je Titel, genau am
+  Titelwechsel geteilt, Name nach Vorlage `%Station%/%Artist% - %Title%`, Tags mit Titel,
+  Interpret, Sender (Album) und Adresse (Kommentar). Wahlweise neu kodiert über den Konverter
+  (WAV, FLAC, Ogg Vorbis, MP3, Opus), ohne Aufteilen oder ohne den angefangenen ersten
+  Titel. Nichts wird überschrieben; bis zum Ende heißt die Datei `….part`. Neue Seite
+  „Aufnahme“ in den Einstellungen (Zielordner, Dateinamen, Format, Aufteilen); Dauer und
+  Größe im Tooltip des Infobereichs und an den Skin-Pins (`State`, `Flashing`,
+  `RecordingDuration`, `RecordingFileName`, `RecordingFileSize`).
+- **Radio-Browser (Y3b):** „Radio-Browser …“ im Hauptmenü (Strg+Umschalt+R) sucht Sender
+  über die öffentliche API von radio-browser.info: Suche nach Namen mit den Filtern Genre,
+  Land und Sprache, Listen „Beliebt“ und „Bestbewertet“, „Mehr laden“ für weitere Seiten.
+  Doppelklick spielt den Sender, „Zur Playlist ‚Radio‘“ speichert ihn, „Favorit“ merkt ihn
+  (auch ohne Netz nutzbar). Senderlogos werden im Hintergrund geladen und zwischengespeichert
+  (`~/.cache/jamplayer/radio-logos`) und erscheinen beim Abspielen als Cover im Hauptfenster,
+  in der Infobox und über MPRIS. „Abrufe für Beliebtheitsstatistik melden“ (Vorgabe an)
+  meldet den Start eines Senders an den Dienst; dieser sieht dabei die IP-Adresse.
+  Senderdaten werden nur abgefragt, nicht mitgeliefert.
+
+- **Scrobbling (Y4):** Neue Einstellungsseite „Scrobbling“ für ListenBrainz (Token),
+  Last.fm (eigener API-Schlüssel und Secret, Anmeldung über die Freigabe im Browser) und
+  Libre.fm (Anmeldung im Browser), auch mehrere zugleich. Gemeldet wird „spielt gerade“ beim
+  Start und der Titel nach der Hälfte der Länge bzw. spätestens nach 4 min Hörzeit (nicht
+  unter 30 s; Pause und Spulen zählen nicht). Radio optional („Radio scrobbeln“) je ICY-Titel
+  nach 30 s. Ohne Netz sammelt eine Warteschlange
+  (`$XDG_DATA_HOME/jamplayer/scrobble-queue.json`) und sendet später in Gruppen zu 50, mit
+  wachsender Wartezeit; „Jetzt senden“ auf der Seite. Bei ungültiger Anmeldung erscheint
+  einmal ein Hinweis. Ordner lassen sich ausschließen. Zugangsdaten liegen getrennt in
+  `scrobble-credentials.json` (nur für den Besitzer lesbar). **Alles ist ausgeschaltet, bis es
+  eingeschaltet wird**; die Seite sagt, was übertragen wird. Titel ohne Interpret oder Titel
+  werden nicht gemeldet.
+- **Podcasts (Y5):** Neues Fenster „Podcasts“ (Hauptmenü „Podcasts …“, Strg+Umschalt+P).
+  Abonniert wird über „Podcast abonnieren …“ im Hauptmenü, den Knopf „Abonnieren …“ (Einfg)
+  im Fenster oder durch Ablegen einer Feed-Adresse auf dem Hauptfenster; RSS 2.0 (mit
+  iTunes-Angaben: Bild, Dauer, Folge, Staffel, explizit) und Atom, auch fehlerhafte Einträge,
+  relative Adressen und andere Zeichensätze. OPML-Import und -Export. Links die Abos mit
+  Bild und Zahl der neuen Folgen, rechts die Folgen mit Datum, Dauer, Status (neu,
+  angefangen, gehört, geladen) und der Beschreibung als Klartext. Folgen werden gestreamt
+  (spulbar über `Range`-Anfragen) oder nach `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>/`
+  geladen (Fortschritt, Abbrechen, `.part`-Datei, Fortsetzen nach Netzfehler). Die
+  Wiedergabeposition je Folge bleibt über einen Neustart erhalten; ab 95 % oder am Ende gilt
+  eine Folge als gehört (auch von Hand). Aktualisiert wird beim Start und alle 6 Stunden im
+  Hintergrund (mit ETag/Last-Modified); neue Einstellungsseite „Podcasts“ (Abstand, neueste
+  Folge automatisch laden, gehörte geladene Folgen nach N Tagen löschen – nur eigene Dateien
+  im Podcast-Ordner). Abgespielt wird über die Playlist „Podcasts“.
+- **Spulen in Netzdateien (Y5):** Eine `http(s)`-Adresse, die eine gewöhnliche Datei liefert
+  (Länge bekannt, keine ICY-Angaben), hat jetzt eine Länge und lässt sich spulen.
+- **HLS mit fMP4 und AES-128 (Y6):** HLS-Sender mit fMP4-Segmenten (AAC-LC, `#EXT-X-MAP`)
+  und mit AES-128-verschlüsselten Segmenten (Schlüssel über die Adresse aus `#EXT-X-KEY`)
+  spielen jetzt; Entschlüsselung in reinem Rust (RustCrypto `aes`/`cbc`).
+- **Aufnahme „nur dieser Titel“ (Y6):** Skin-Aktion `acPlayerRadioCaptureSingleTrack` nimmt
+  den laufenden Titel auf und beendet die Aufnahme beim nächsten Titelwechsel selbst.
+- **Kürzel für „Podcast abonnieren …“ (Y6):** Strg+Umschalt+A.
+
+### Verhaltensänderung
+
+- **Tastenkürzel (Y3b, Antwort 300):** Bei Buchstaben zählt Umschalt jetzt mit:
+  Strg+Umschalt+R ist nicht mehr dasselbe wie Strg+R. Wer bisher ein Kürzel mit zusätzlich
+  gehaltener Umschalttaste ausgelöst hat, muss es jetzt ohne Umschalt drücken oder eigens
+  belegen.
+
+### Geändert
+
+- **MPRIS (Y6):** Bei Radio bekommt jeder neue Titel aus ICY bzw. HLS eine eigene Track-ID;
+  Desktop-Anzeigen und Scrobbler erkennen den Titelwechsel.
+- **Einstellungen, Seite „Tastenkürzel“ (Y6):** Die Liste hat einen Bildlauf (Mausrad,
+  Schieber), damit beliebig viele Kürzel passen; die Knöpfe stehen fest darunter.
+- **Radio-Browser (Y6):** Die Serverwahl fragt zuerst den SRV-Eintrag
+  `_api._tcp.radio-browser.info` ab.
+- **Gruppe „Radio“ übersetzbar (Y6):** Der Gruppenname und der Name der Playlist für „Sender
+  speichern“ kommen aus der Sprachdatei; vorhandene Playlists „Radio“ werden weiter erkannt.
+- **Bibliothek (Y6):** Zelltext ohne `RowContentOffsets` hält rechts denselben Abstand wie
+  links (Kürzung mit „…“); Indexbuchstaben stehen linksbündig in ihrer Zelle.
+- **Einstellungen, Seite „Tastenkürzel“ (Y3):** Zeilen etwas enger, „Vorgaben
+  wiederherstellen“ und „Globale Kürzel neu zuordnen …“ nebeneinander.
+- **Verbinden im Hintergrund (Y2):** Das Öffnen eines Senders blockiert die Wiedergabe-
+  steuerung nicht mehr; bis zur ersten Antwort steht „Verbinde …“ im Eintrag und in der
+  Titelanzeige. Stopp und Weiter brechen den Aufbau ab.
+- **Wiederverbinden (Y2):** Nach einem Abbruch fängt der Dekoder mit dem neuen Strom neu an;
+  Ogg-Vorbis- und FLAC-Sender spielen weiter. Wechselt das Format (Abtastrate, Kanäle),
+  läuft der Sender ohne Titelwechsel weiter.
+
+### Behoben
+
+- Einstellungen, Seite „Tastenkürzel“: der Knopf „Globale Kürzel neu zuordnen …“ lag
+  außerhalb des Fensters (BUG-022).
+- Nach dem Löschen der laufenden Playlist zeigte die Navigation manchmal noch auf einen
+  Eintrag der gelöschten Playlist (BUG-023).
+
+### Bekannte Grenzen
+
+- HE-AAC/AAC+ ist nicht abspielbar (symphonia kann nur AAC-LC), weder in Dateien noch in
+  Strömen.
+- AAC in Strömen (ADTS, MPEG-TS, fMP4) ist ungetestet mit echtem AAC: im Container gibt es
+  keinen AAC-Kodierer, geprüft ist nur der ausgepackte Strom mit eigenen Testdaten.
+- HLS: LATM-AAC und `SAMPLE-AES`/CENC werden nicht unterstützt (Meldung, nächster Eintrag);
+  keine Anpassung der Variante an die Leitung.
+- Opus ist nicht abspielbar, obwohl der Konverter Opus schreibt (Entscheidung des
+  Projektinhabers: vorerst kein libopus; reine Rust-Dekoder werden später neu bewertet).
+- Scrobbling: **Last.fm/Libre.fm ungetestet gegen den echten Dienst** (Antwort 306; nur
+  gegen eigene Attrappen, die API-Doku war nicht erreichbar).
+- Zugangsdaten fürs Scrobbling liegen in einer Datei mit Rechten 0600
+  (`scrobble-credentials.json`), nicht im Schlüsselbund des Desktops.
+- Aufnahme: WAV- und FLAC-Sender (ohne Ogg) lassen sich nicht aufnehmen; eine beim Beenden
+  von JamPlayer noch laufende Neukodierung bleibt als `….part`-Datei liegen.
+- Ziehen von Titeln aus der Musikbibliothek in die Playlist nur unter X11.
+- Eine in das Hauptfenster angedockte Musikbibliothek lässt sich nicht bedienen (eigenes
+  Fenster benutzen).
+- Die Fensterschicht nutzt weiterhin eine Vorabversion von winit (0.31.0-beta.5).
+- Der Wecker weckt nur, solange JamPlayer läuft.
+- Podcasts: Spulen in einer gestreamten Folge ohne `Range`-Unterstützung des Servers liest
+  bis zur Stelle vor (rückwärts von vorn); ein beim Beenden laufender Download bleibt als
+  `….part` liegen und wird beim nächsten Laden fortgesetzt.
+
 ## 0.6.0 – Testversion (2026-12-22)
 
 Schwerpunkt: Werkzeuge rund um die Playlist – Playlists verwalten, Schlaftimer und Wecker,

@@ -19,6 +19,11 @@
 # (zwei Titel nach WAV konvertieren, ohne externen Encoder, bitgleich, „In Playlist
 # aufnehmen“) und `sleep_timer_stops_playback` (Schlaftimer „nach 1 Minute“ mit 60-fach
 # beschleunigter Uhr hält die Wiedergabe an).
+# Y7 (0.7.0), nur gegen eigene Server auf 127.0.0.1: `radio_open_address_shows_icy_titles`
+# (ICY-Sender über „Adresse öffnen …“, der Titel erscheint), `radio_browser_search_and_play`
+# (Radio-Browser-Attrappe durchsuchen und spielen), `podcast_subscribe_stream_resume`
+# (Podcast-Feed abonnieren, streamen, fortsetzen) und `scrobble_listenbrainz_mock`
+# (ListenBrainz-Attrappe erhält `playing_now`).
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -33,7 +38,7 @@ if ! command -v xvfb-run > /dev/null 2>&1; then
     exit 1
 fi
 
-tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox smoke_library_smart_playlist smoke_import_aimppl4 smoke_convert_wav sleep_timer_stops_playback"
+tests="smoke_play_pause_stop_next smoke_menu_equalizer_spectrum smoke_settings_fileinfo_infobox smoke_library_smart_playlist smoke_import_aimppl4 smoke_convert_wav sleep_timer_stops_playback radio_open_address_shows_icy_titles radio_browser_search_and_play podcast_subscribe_stream_resume scrobble_listenbrainz_mock"
 if [ -n "${SMOKE_SKINS:-}" ]; then
     tests="$tests skins_run_scripts_without_errors"
 fi

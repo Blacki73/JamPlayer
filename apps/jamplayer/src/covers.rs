@@ -267,7 +267,7 @@ fn load_source(track: &Path, lib: Option<&LibraryService>) -> Option<Surface> {
 }
 
 /// Als PNG schreiben (Zwischendatei, dann umbenennen).
-fn write_png(file: &Path, s: &Surface) -> std::io::Result<()> {
+pub(crate) fn write_png(file: &Path, s: &Surface) -> std::io::Result<()> {
     if let Some(d) = file.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -298,7 +298,7 @@ fn prune_disk(dir: &Path, max: usize) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {

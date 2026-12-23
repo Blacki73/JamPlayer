@@ -4700,3 +4700,290 @@ Rückfragen: 271.
 
 2026-12-22 Spec-Team: Freigabe 0.6.0 durch den Projektinhaber („Freigeben und weiter“);
   testversion-0.6 nach main zusammengeführt, Tag v0.6.0 (nicht gepusht).
+
+2026-12-22 Spec-Team: Tag v0.6.0 auf main (5f8d84b, make ci grün 844 Tests). Meilenstein 0.7.0 „Netz“
+  (Y1–Y7) im PLAN festgelegt, Branch testversion-0.7.
+
+2026-12-22 Implementierungs-Team: Y1 „Internetradio“ auf t07-y1 (ab 33d56b1). Grundlage: öffentliche
+  Protokolle (HTTP/1.x, ICY-Metadaten von Icecast/Shoutcast, PLS/M3U), sonst nichts Fremdes
+  gelesen; keine echten Dienste, alle Tests gegen lokale Testserver (127.0.0.1) mit eigenen Daten.
+- jam-net (neu befüllt): url (http/https, IPv6, relative Weiterleitungen), http (HTTP/1.0 über
+  TCP bzw. rustls/ring, Zertifikate über rustls-native-certs, `ICY 200 OK`, Chunked, höchstens 5
+  Weiterleitungen, Zeitlimits), icy (StreamTitle/StreamUrl, UTF-8 sonst Latin-1, Trennung am
+  ersten „ - “, Leser übersteht Metadaten über Paketgrenzen), radio (Radio als StreamOpener:
+  PLS/M3U/XSPF-Adressen bis Tiefe 3 auflösen, Ringpuffer icy-br × N s mit Füllstand, Nachpuffern
+  auf 50 % nach Leerlauf, Wiederverbinden mit Backoff 0,5 s × 2^n bis 5 Versuche, Titel gelten ab
+  der Lese-Position des Dekoders, StreamStatus je Tag).
+- jam-audio: FileDecoder::from_source; stream.rs (StreamOpener, StreamDecoder in eigenem Thread,
+  Engine blockiert beim Dekodieren nicht); Player::set_stream_opener; Strom ohne Länge, Spulen
+  ohne Wirkung.
+- jam-playlist: `.aimppl4`-Einträge mit http(s) sind Radio-Einträge. jam-session: source_of für
+  http(s)-Adressen; Radio-Fehler gelten nicht als fehlende Datei; Einstellung radio_buffer_secs.
+- jam-skin-engine: TrackData.stream (keine Dauer in Liste und `%l`), TrackData.bitrate (aus dem
+  Strom).
+- jamplayer: radio.rs (gemeinsames Radio, Anzeige); Hauptfenster/Playlist/Infobereich-Tooltip
+  (Sender, Füllstand)/MPRIS mit ICY-Titel ohne Titelwechsel; „Adresse öffnen …“ (Hauptmenü,
+  Strg+U, Dialog wie „Umbenennen“ mit Strg+C/X/V); Protokollzeile „Anzeige Radio: …“ mit
+  JAMPLAYER_DEBUG.
+- Paket: Recommends ca-certificates. PLAN §3 (HTTP/Streams), PLAN Y1, CHANGELOG 0.7.0 (in Arbeit).
+Angepasste Tests: GUI sleep_timer_stops_playback (neue Menüzeile „Adresse öffnen …“, Index 7).
+Tests (neu): jam-net url/http/icy (5) und tests/radio.rs (7: Engine bitgleich mit ICY-WAV, Status
+  aus Kopfzeilen und Metadaten, Wiederverbinden und Aufgeben, Weiterleitungen ≤ 5 und 404, PLS →
+  M3U-Auflösung, HTTPS mit eigenem Zertifikat, MP3/Ogg Vorbis/FLAC/Ogg-FLAC aus eigenen Testtönen);
+  jam-playlist radio_entry_is_url; jam-session url_entries_become_stream_sources; jamplayer
+  radio apply_prefers_stream_title, namewin address_dialog_validates; GUI
+  radio_open_address_shows_icy_titles (Xvfb: Strg+U, Adresse tippen, ICY-Titel und Wechsel).
+Nicht getestet: AAC-LC (kein AAC-Encoder im Container, Rückfrage 276).
+Rückfragen: 272–279.
+
+2026-12-22 Spec-Team: Y1 zusammengeführt (b794f56), Antworten 272–279; make ci grün (860 Tests).
+  Projektinhaber entscheidet: `ring` als Ausnahme für HTTPS (PLAN §6).
+
+2026-12-22 Spec-Team: Auf Wunsch des Projektinhabers Zwischenschritt „Editor-Grundlage“ in den PLAN
+  aufgenommen: E0 (Spec-Team beobachtet den Original-Skin-Editor, Vorgabewerte/Typen/Wertebereiche,
+  parallel zu 0.7.0) und E1 (schreibgeschützter Inspektor, nach 0.7.0).
+
+2026-12-22 Spec-Team (E0, erster Durchgang): Original-Skin-Editor 5.40.1435 in der Referenzumgebung
+  gestartet (Sprache Englisch gewählt), im Projekt „NewSkin“ einen LayoutContainer angelegt und alle
+  27 Elementklassen der Werkzeugleiste eingefügt; Objektinspektor per Bildschirmfoto + Texterkennung
+  (tesseract, in containers/spec-reference/setup.sh ergänzt) abgelesen → docs/spec/skin-editor-properties.md
+  v0.1 (28 Klassen, 441 Eigenschaften mit Vorgabe; Namen gegen den Katalog abgeglichen, unsichere Werte
+  [OCR?]). Auffällig: neue Elemente bringen Vorgabe-Bindungen mit (z. B. SeekBar „Waveform <-> prv…“).
+  Offen für E0: aufklappbare Eigenschaften, Wertebereiche, Container-Typen aus dem Kontextmenü.
+2026-12-22 Implementierungs-Team: Y2 „HLS, Gruppe Radio, Nachträge Y1“ auf t07-y2 (ab 5bdd84e).
+  Grundlage: Antworten 272–279, öffentliche Spezifikationen (RFC 8216 HLS, ISO/IEC 13818-1
+  MPEG-TS, ID3v2.3/2.4), sonst nichts Fremdes gelesen; alle Tests gegen lokale Testserver
+  (127.0.0.1) mit eigenen Daten, keine fremden Adressen im Repo.
+- PLAN §3: rustls-Zeile verweist auf die Entscheidung in §6 (ring als begründete Ausnahme).
+- jam-audio: Verbinden mit Netzströmen in eigenem Thread (Engine-Zustand `connecting`; Stopp,
+  Weiter, Laden brechen ab; kein QueueFinished während des Aufbaus) – Antwort 273. Teilströme:
+  `OpenedStream::restart`, StreamDecoder legt nach Ende an einer Grenze den Dekoder über
+  demselben Leser neu an; Formatwechsel → Engine baut den Konverter neu – Antwort 275.
+- jam-net: Radio markiert Grenzen beim Wiederverbinden (Ring liefert dort einmal Ende); HLS:
+  hls (Playlists, Variantenwahl, Einstieg), hlslive (Neuladen, Segmente, 404 überspringen,
+  Formatwechsel/Lücke = Diskontinuität), ts (PAT/PMT/PES, ADTS/MP3, ID3-PID), id3 (TIT2/TPE1);
+  AES-128/SAMPLE-AES und fMP4 als nicht unterstützt gemeldet; RadioSettings.max_kbps.
+- jam-session: Session::connecting; Einstellungen radio_max_kbps, recent_urls (10).
+- jam-skin-engine: Gruppe „Radio“ für Radio-Einträge (playlist_groups).
+- jamplayer: „Verbinde …“ in Eintrag und Titelanzeige; Dialog „Adresse öffnen“ mit letzten
+  Adressen (↑/↓, Hinweis unter dem Feld); Kontextmenü „Sender speichern“ (Playlist „Radio“).
+Angepasste Tests: jam-net reconnects_after_drop_then_gives_up liest an der Grenze zum neuen
+  Teilstrom über `restart` weiter; GUI-Hilfsliste des Playlist-Kontextmenüs und skinwin
+  playlist_context_menu (Texte, Höhe 11 statt 10 Zeilen) um „Sender speichern“ ergänzt
+  (im Bild ausgegraut); GUI menus_open_choose_and_shortcuts klickt „Ausgewählte entfernen“
+  eine Zeile tiefer (y + 167 statt + 147).
+Tests (neu): jam-net hls (master_and_choice, media_with_discontinuity_key_and_titles), ts
+  (demux_audio_and_id3), id3 (titles_from_id3), hlslive (unpack_raw_and_ts); tests/radio.rs
+  connecting_does_not_block_engine, ogg_continues_after_reconnect; tests/hls.rs
+  live_ts_variants_discontinuity_titles (Live-Fenster, Variante 128k von 3, Diskontinuität mit
+  Wechsel 44,1→22,05 kHz, Titel aus EXTINF/ID3), raw_mp3_segments_with_id3 (lame-Testton),
+  encrypted_and_fmp4_rejected; jam-skin-engine radio_entries_form_own_group; jamplayer
+  save_stations_to_radio_playlist, namewin address_dialog_validates (↑/↓); GUI
+  hls_open_address_plays_with_title (Xvfb: Strg+U, „Verbinde …“, HLS-Titel und Wechsel).
+Nicht getestet: AAC in HLS (kein AAC-Encoder, Rückfrage 276/281).
+Rückfragen: 280–287.
+
+2026-12-22 Spec-Team: Y2 zusammengeführt (6042c99), Antworten 280–287; make ci grün (873 Tests).
+
+2026-12-22 Spec-Team: Auf Wunsch des Projektinhabers Schritt Y3b „Radio-Browser“ (radio-browser.info-API)
+  in den Meilenstein 0.7.0 aufgenommen (nach Y3). Grundlage: öffentliche API-Doku docs.radio-browser.info.
+  Offen: Nutzungsbedingungen/Lizenz der Senderdaten (Doku: „can be used freely but without guarantee“).
+2026-12-22 Implementierungs-Team: Y3 „Stream-Aufnahme“ auf t07-y3 (ab 2ac7627).
+  Grundlage: Antworten 280–287, Katalog `acPlayerRadioCapture` (skin-data-providers-katalog.md),
+  öffentliche Spezifikationen (RFC 3533 Ogg, ID3v2.4), sonst nichts Fremdes gelesen; alle
+  Tests gegen lokale Testserver (127.0.0.1) mit eigenen Daten.
+- jam-net: record (Recorder: Rohdaten ab der Hörposition – ungelesener Pufferinhalt mit seinen
+  Titelwechseln zuerst –, dann jede Pufferschreibung; eine Datei je Titel, bytegenau am
+  ICY-Metadatenblock bzw. am HLS-Segment; Vorlage wie Konverter mit %Station%; ID3v2.4 vor
+  MP3/AAC, Vorbis-Kommentare über jam-tags; `.part`/`.part.ROH`, nichts überschrieben;
+  „ersten Titel verwerfen“; ohne Aufteilen „Sender Datum Uhrzeit“; Neukodieren im
+  Hintergrund über jam-convert, Rohdatei bleibt bei Fehler), ogg (Seiten, Kopfseiten),
+  id3::encode; Radio::start_recording/stop_recording/recording/is_recording/
+  stop_all_recordings; Sender/Genre schon beim Öffnen im Status; WAV/FLAC ohne Ogg abgelehnt.
+- jam-convert: Platzhalter %Station%.
+- jam-session: Einstellungen `record` (Ordner, Vorlage, Aufteilen, Verwerfen, Format).
+- jam-skin-engine: PlaybackState::radio_capture → acPlayerRadioCapture (Action verfügbar,
+  State, Flashing, RecordingDuration, RecordingFileName, RecordingFileSize).
+- jamplayer: „Aufnahme starten/beenden“ in Hauptmenü und Playlist-Kontextmenü, Strg+R, Skin-
+  Aktionen `acPlayerRadioCapture` und `.RecordingFileName` (Ordner öffnen), Tooltip-Zeile im
+  Infobereich, Seite „Aufnahme“ in den Einstellungen (Ordnerauswahl), Aufnahmen beim Beenden
+  abgeschlossen. Seite „Tastenkürzel“ enger, Knöpfe nebeneinander (BUG-022).
+Angepasste Tests: skinwin playlist_context_menu und GUI-Hilfsliste des Kontextmenüs um
+  „Aufnahme starten“ (Strg+R, ohne Radiostrom ausgegraut; Höhe 12 statt 11 Zeilen); GUI
+  menus_open_choose_and_shortcuts klickt „Ausgewählte entfernen“ bei y + 187 statt + 167;
+  GUI sleep_timer_stops_playback: Hauptmenü mit „Aufnahme starten“, „Schlaftimer …“ jetzt
+  Zeile 8 statt 7.
+Tests (neu): jam-net id3 encode_round_trip, ogg pages_and_headers, record
+  split_names_part_and_no_overwrite, discard_first_and_single_file,
+  ogg_splits_at_page_with_headers, unwritable_folder_stops_with_error; tests/record.rs
+  icy_split_byte_exact_with_tags (Teilung bytegenau, Tags über ID3 und lofty, vorhandener Name
+  → „ (2)“, keine .part, Verbindungsende schließt ab), discard_first_stop_and_restart (Abbruch
+  mitten im Titel), ogg_split_files_decode_with_tags (oggenc), convert_to_flac (lame/flac),
+  wav_stream_and_unknown_tag_rejected; tests/hls.rs recording_splits_at_segment_titles;
+  jam-convert placeholders_and_cleanup (%Station%); jam-session record_settings;
+  jam-skin-engine radio_capture_values; jamplayer radio record_options_and_tooltip,
+  settingswin record_page; GUI radio_record_two_titles (Xvfb: Strg+U, Strg+R, Titelwechsel,
+  Strg+R, zwei Dateien).
+Rückfragen: 288–298.
+
+2026-12-22 Spec-Team: Y3 zusammengeführt (0dc6be6), Antworten 288–298; make ci grün (890 Tests);
+  PLAN-Tabelle nach Zusammenführung bereinigt (Y3 doppelt).
+
+2026-12-22 Implementierungs-Team: Y3b „Radio-Browser“ auf t07-y3b (ab 54dff61), Wunsch des
+  Projektinhabers. Grundlage: Y3b-Zeile in PLAN, öffentliche API-Doku von radio-browser.info
+  (docs.radio-browser.info: Serverwahl, User-Agent, Endpunkte, Felder), RFC 1035 (DNS);
+  sonst nichts Fremdes gelesen. Alle Tests gegen eigene Attrappen auf 127.0.0.1 (HTTP und
+  UDP-Namensserver), nie gegen den echten Dienst; keine Senderdaten im Repo oder Paket.
+- jam-net: dns (PTR-Abfrage über UDP an die Namensserver aus resolv.conf, komprimierte Namen,
+  Zeitlimit), radiobrowser (Discovery: DNS all.api.radio-browser.info → Adressen →
+  Rückwärtsauflösung → zufällige Reihenfolge, Ersatz /json/servers, feste Liste über
+  JAMPLAYER_RADIOBROWSER; Liste je Sitzung, bei Ausfall nächster Server; search mit
+  name/tag/countrycode bzw. country/language/codec/order/reverse/offset/limit/hidebroken,
+  topclick/topvote, tags/countries/languages nach stationcount, byuuid, url/{uuid};
+  nachsichtiges Lesen der Felder, Zahlen auch als Text), logos (LogoCache: nur PNG/JPEG/ICO,
+  512 KiB je Logo, 16 MiB gesamt, älteste zuerst weg). Abhängigkeit serde_json (schon im Baum).
+- jam-session: Einstellungen radio_browser (report_clicks, Vorgabe an; favorites mit uuid,
+  Name, Adresse, Logo, Land, Codec, Bitrate, Tags; höchstens 500, ohne Doppelte).
+- jamplayer: Fenster „Radio-Browser“ (rbwin/rbctl; Reiter, Suchfeld, Filter als Auswahl,
+  Liste mit Logo/Name/Land/Codec/Tags, Mehr laden, Klickzählung mit Datenschutzhinweis,
+  Abspielen/Zur Playlist „Radio“/Favorit/Schließen; Abfragen in Threads, veraltete Antworten
+  verworfen, ohne Netz Meldung, Favoriten offline), Menüpunkt und Kürzel Strg+Umschalt+R,
+  rbrowser (Client, Logo-Speicher, Zuordnung Abspieladresse → Logo; ICO-Leser für PNG und
+  BMP 24/32 Bit), Logo als Cover-Ersatz im Hauptfenster/Infobox (PlaybackState.cover) und
+  MPRIS (art_url). Tastenkürzel: Umschalt zählt bei Buchstaben.
+Angepasste Tests: GUI sleep_timer_stops_playback: Hauptmenü mit „Radio-Browser …“,
+  „Schlaftimer …“ jetzt Zeile 9 statt 8.
+Tests (neu): jam-net dns names_queries_and_answers, reverse_over_udp; radiobrowser
+  parse_station_and_query, shuffle_keeps_elements; logos sniff_formats; tests/radiobrowser.rs
+  search_paging_filters_and_user_agent, top_lists_categories_uuids_and_clicks,
+  failing_server_switches_to_next, dns_discovery_and_servers_fallback,
+  logo_cache_fetch_reject_and_limit; jam-session radio_browser_settings; jamplayer keys
+  (Strg+R/Strg+Umschalt+R), rbrowser decode_ico_bmp_and_png, favorites_and_stations, rbwin
+  layout_fits_and_hits, search_paging_selection_and_actions, tabs_filters_and_favorites,
+  rbctl search_play_clicks_and_favorites (Klickzählung an/aus, Favorit, Playlist „Radio“,
+  Favoriten ohne Netz); GUI radio_browser_search_and_play (Xvfb: Strg+Umschalt+R, Suche,
+  Doppelklick spielt den Attrappen-Sender, ICY-Titel angezeigt, Abruf gemeldet, Logo im
+  Speicher).
+Rückfragen: 299–305.
+
+2026-12-22 Spec-Team: Y3b zusammengeführt (a7f08db), Antworten 299–305; make ci grün (908 Tests).
+  Nutzungsbedingungen radio-browser.info geprüft: Senderdaten laut Betreiber gemeinfrei, Nutzung in
+  freier und unfreier Software erlaubt; Pflichten nur User-Agent und Klickmeldung (siehe rueckfragen.md).
+
+2026-12-22 Implementierungs-Team: Y4 „Scrobbling“ auf t07-y4 (ab 56c1b2b). Vorab aus den Antworten
+  299/300: SRV-Hinweis in PLAN (Zeile Y6) vorgemerkt, Tastenkürzel-Änderung (300) im CHANGELOG als
+  Verhaltensänderung.
+- jam-net: http `send` (beliebige Methode, Rumpf, jeder Status ohne Weiterleitung); md5 (RFC 1321,
+  eigen); scrobble: rules (Tracker mit Hörzeit, 50 %/4 min/30 s, Pause/Spulen, Radio je ICY-Titel),
+  listenbrainz (playing_now/single/import, validate-token), audioscrobbler (Last.fm/Libre.fm,
+  getToken/getSession, updateNowPlaying, scrobble zu 50, Signatur, Fehlercodes → Netz/Anmeldung/
+  ungültig), queue (scrobble-queue.json), worker (Thread, mehrere Dienste, Wartezeit 30 s…1 h,
+  Hinweis bei Anmeldefehler einmal, Ungültiges verworfen). Basisadressen per Umgebungsvariable.
+- jam-session: settings.scrobble (Schalter, Radio, Ausschlüsse; Vorgabe aus), credentials
+  (scrobble-credentials.json, 0600).
+- jamplayer: scrobctl (Beobachtung je Takt, Uhr mit JAMPLAYER_SCROBBLE_SPEED für Tests, Anmeldung
+  im Hintergrund, xdg-open der Freigabeseite, Hinweise), Einstellungsseite „Scrobbling“ mit
+  Datenschutzhinweis, Eingabedialog für Token/Schlüssel/Secret (namewin Purpose::Secret),
+  Ordnerauswahl für Ausschlüsse; Texte de/en.
+Angepasste Tests: keine (die Seitenzahl der Einstellungen wird in den Tests nicht fest geprüft;
+  die Seite „Über“ rückt eine Zeile nach unten).
+Tests (neu): jam-net md5 rfc1321_vectors; scrobble rules half_and_four_minutes_and_minimum,
+  pause_and_seek_do_not_count, radio_per_icy_title; listenbrainz body_shapes; audioscrobbler
+  signature_fixed_values, error_kinds; queue save_load_batch_remove; tests/scrobble.rs
+  listenbrainz_requests_and_errors, audioscrobbler_auth_flow_now_playing_and_batch,
+  queue_offline_restart_and_batches, auth_error_notice_once_and_invalid_dropped; jam-session
+  scrobble_settings, credentials save_load_mode_0600; jamplayer scrobctl
+  listenbrainz_token_model_and_auth_notice, exclusions_and_observation; GUI
+  scrobble_listenbrainz_mock (Xvfb: Dienst auf der Seite „Scrobbling“ eingeschaltet, Attrappe
+  erhält playing_now und single).
+Rückfragen: 306–312.
+
+2026-12-22 Spec-Team: Y4 zusammengeführt (c428f36), Antworten 306–312; make ci grün (925 Tests).
+  ListenBrainz-Doku geprüft; Last.fm-/Libre.fm-Doku nicht erreichbar (402/403) – ungetestet gegen echte Dienste.
+
+2026-12-22 Implementierungs-Team: Y5 „Podcasts“ auf t07-y5 (ab b7014fa). Vorab aus Antwort 306:
+  „Last.fm/Libre.fm ungetestet gegen den echten Dienst“ in CHANGELOG (Bekannte Grenzen) und README.
+- jam-audio: spulbare Ströme (SeekSource, OpenedStream.seekable; Dekoder-Thread nimmt Spulbefehle
+  an, Länge aus dem Dekoder); Engine merkt Spulen während des Verbindens und führt es danach aus.
+- jam-net: httpseek (HttpSeek: Range-Anfragen, Vorlesen kleiner Sprünge, Rückfall ohne Range;
+  is_file_response); radio öffnet Datei-Antworten spulbar; podcast: feed (RSS/iTunes/Atom,
+  Zeichensätze, relative Adressen, Klartext), opml, Library (podcasts.json, merge, Ordner,
+  Aufräumen nur eigener Dateien), fetch mit ETag/Last-Modified, download mit .part/Fortsetzen/
+  Abbruch.
+- jam-session: settings.podcasts (Abstand 6 h, neueste laden, Löschen nach Tagen).
+- jamplayer: pcwin (Fenster „Podcasts“), pcctl (Abrufe/Downloads im Hintergrund, Takt,
+  Position und „gehört“, Playlist „Podcasts“, OPML über Dateiauswahl, Bilder über den
+  Logo-Speicher), Dialog „Podcast abonnieren“ (namewin Purpose::Podcast), Ablegen von
+  Feed-Adressen, Menüeinträge, Kürzel Strg+Umschalt+P (Einfg im Fenster abonniert), Einstellungsseite „Podcasts“
+  (vor „Über“); Texte de/en.
+Angepasste Tests: GUI sleep_timer_stops_playback (Hauptmenü hat vor „Schlaftimer …“ zwei
+  Zeilen mehr: „Podcasts …“, „Podcast abonnieren …“; Zeile 9 → 11). ACTIONS hat einen Eintrag
+  mehr, die Seite „Tastenkürzel“ ist damit voll; Seite „Scrobbling“ bleibt Nr. 5.
+  Sporadischer Fehler plmanage rename_and_delete unter Last als BUG-023 (offen) eingetragen.
+Tests (neu): jam-net podcast feed (3), mod (3), tests/podcast.rs fetch_with_etag_and_merge,
+  download_progress_cancel_and_resume, http_seek_ranges, engine_streams_episode_with_range_seek,
+  engine_streams_mp3_episode_and_seeks (lame); jam-session podcast_settings; jamplayer pcwin
+  layout_fits_and_hits, selection_actions_and_details; pcctl
+  subscribe_stream_resume_played_download, feed_addresses_recognised; GUI
+  podcast_subscribe_stream_resume (Xvfb: abonnieren über den Dialog, Folge streamen, beenden,
+  Neustart, Fortsetzen an der gemerkten Position mit Range-Anfrage).
+Rückfragen: 313–320.
+
+2026-12-22 Spec-Team: Y5 zusammengeführt (2edd2a9), Antworten 313–320; make ci grün (942 Tests).
+
+2026-12-22 Implementierungs-Team: Y6 „Nachbesserungen für 0.7.0“ auf t07-y6 (ab 675ef7a).
+- BUG-023 behoben: späte TrackOpened-Ereignisse vorab geöffneter Titel setzten die Navigation
+  nach dem Löschen der laufenden Playlist zurück; neu Session::forget_playlist (Navigation,
+  Ereignis-Zuordnungen, Warteschlange, laufender Eintrag), plmanage ruft sie. Regressionstest
+  und rename_and_delete je 20 von 20 grün.
+- jamplayer settingswin: Seite „Tastenkürzel“ mit eigener Bildlaufleiste (Rad, Schieber,
+  Seitenklick), Knöpfe fest über der Fußzeile; keys: Aktion podcast_subscribe (Strg+Umschalt+A).
+- MPRIS: radio::title_id (neue Track-ID je Stromtitel); desktop und scrobctl nutzen sie.
+- jam-net record: RecordOptions.single (endet beim nächsten Titel); Skin-Pin und Aktion
+  acPlayerRadioCaptureSingleTrack (playback.rs, reststate.rs [UNBESTÄTIGT], skinwin, menus).
+- jam-net: fmp4 (Box-Leser, AudioSpecificConfig, moof/trun → ADTS), hls Key/Map mit URI, IV,
+  BYTERANGE; hlslive entschlüsselt AES-128-CBC (aes/cbc, PLAN §3), lädt den
+  Initialisierungsabschnitt; dns SRV (Typ 33), radiobrowser fragt SRV zuerst.
+- jam-skin-engine: RADIO_GROUP in playback.rs, radio_group in PlaybackState/PlaylistData
+  (übersetzt über pl.group.radio); lists.rs rechter Abstand wie links ohne RowContentOffsets,
+  Indexbuchstabe linksbündig (B links von AlphabeticIndexCell, sonst 3 px).
+- Opus: nur Bericht (Rückfrage 330), nichts umgesetzt.
+Angepasste Tests: settingswin record_page (Lage der Knöpfe/Zeilen mit Bildlauf); GUI
+  sleep_timer_stops_playback (Menüeintrag „Podcast abonnieren …“ zeigt jetzt das Kürzel
+  Strg+Umschalt+A); jam-net hls encrypted_and_fmp4_rejected ersetzt durch
+  encrypted_fmp4_aac_segments (AES-128 und fMP4 werden jetzt gespielt, SAMPLE-AES abgelehnt);
+  hlslive unpack_raw_and_ts (fMP4 ohne Initialisierungsabschnitt weiter Fehler).
+Tests (neu): jam-session stale_events_after_forgetting_playlist_are_ignored; settingswin
+  shortcut_list_scrolls; radio stream_title_ids_differ; desktop radio_track_id_per_icy_title;
+  record single_track_ends_at_next_title; dns srv_records; tests/radiobrowser
+  dns_discovery_prefers_srv; fmp4 asc_and_adts, init_and_segment_to_adts; hls key_iv_and_map;
+  hlslive aes128_cbc_and_iv, unpack_fmp4; tests/hls encrypted_fmp4_aac_segments; lists
+  library_text_insets; playlist-Gruppe mit übersetztem Namen.
+Rückfragen: 321–330.
+
+2026-12-22 Spec-Team: Y6 zusammengeführt (679c108), Antworten 321–330; make ci grün (955 Tests).
+  Bildvergleich Bibliothek (Pandemic) jetzt deckungsgleich in Text, Kürzung und Indexbuchstabe.
+  Projektinhaber entscheidet: Opus vorerst nicht abspielen, später neu bewerten (PLAN §6).
+
+2026-12-22 Implementierungs-Team: Y7 „Freigabe 0.7.0 vorbereiten“ auf t07-y7 (ab a5ddffc).
+- Version 0.7.0: Cargo.toml (Workspace), Hilfe de/en („Testversion 0.7“), AppStream-Release
+  0.7.0 vom 2026-12-22 in der Metainfo.
+- CHANGELOG 0.7.0 als Testversion: Einleitung Y1–Y6, eigener Abschnitt „Verhaltensänderung“
+  (Umschalt bei Buchstaben-Kürzeln), Behoben BUG-022 und BUG-023, bekannte Grenzen nach
+  Auftrag (HE-AAC, AAC in Strömen ungetestet, Opus, Last.fm/Libre.fm ungetestet, 0600-Datei
+  statt Schlüsselbund, WAV/FLAC-Sender, Ziehen nur X11, angedockte Bibliothek, winit-Beta,
+  Wecker) plus HLS- und Podcast-Grenzen.
+- README: Status 0.7.0, „Checkliste 0.7.0“ (Adresse öffnen, ICY-Titel, HLS, Aufnahme mit
+  Aufteilen, Radio-Browser, ListenBrainz-Token, Podcast) mit Hinweis „Netz braucht Internet,
+  Tests laufen ohne“; Checkliste 0.6.0 zu „Bisheriges“ zusammengefasst; Installation 0.7.0
+  mit Hinweis auf `ca-certificates`.
+- Smoke-Test (tools/smoke-test.sh): dazu die vorhandenen GUI-Tests
+  radio_open_address_shows_icy_titles, radio_browser_search_and_play,
+  podcast_subscribe_stream_resume und scrobble_listenbrainz_mock (alle nur gegen eigene
+  Server auf 127.0.0.1); keine neuen Testfunktionen nötig.
+- Paket geprüft: Recommends enthält ca-certificates.
+Angepasste Tests: keine. Rückfragen: keine.
+
+2026-12-23 Spec-Team: Y7 zusammengeführt (7a46b41); make ci grün (955 Tests), make dist grün.
+  jamplayer_0.7.0-1_amd64.deb (Version 0.7.0-1, Recommends mit ca-certificates),
+  JamPlayer-0.7.0-x86_64.AppImage meldet „jamplayer 0.7.0“. Wartet auf Freigabe durch den Projektinhaber.

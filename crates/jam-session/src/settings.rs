@@ -61,6 +61,263 @@ pub struct Settings {
     /// Konverter (X4): zuletzt gewähltes Format, Ziel und Vorlage
     #[serde(skip_serializing_if = "ConvertSettings::is_default")]
     pub convert: ConvertSettings,
+    /// Puffer für Internetradio in Sekunden (Y1, Vorgabe 5, 1–60).
+    #[serde(skip_serializing_if = "is_default_radio_buffer")]
+    pub radio_buffer_secs: u32,
+    /// HLS: höchste Bandbreite der Variante in kbit/s (Y2); 0 = die höchste.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub radio_max_kbps: u32,
+    /// Zuletzt geöffnete Adressen, neueste zuerst (Y2, höchstens [`RECENT_URLS`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_urls: Vec<String>,
+    /// Stream-Aufnahme (Y3): Zielordner, Vorlage, Aufteilen, Format
+    #[serde(skip_serializing_if = "RecordSettings::is_default")]
+    pub record: RecordSettings,
+    /// Radio-Browser (Y3b): Klickzählung und Favoriten
+    #[serde(skip_serializing_if = "RadioBrowserSettings::is_default")]
+    pub radio_browser: RadioBrowserSettings,
+    /// Scrobbling (Y4): Dienste, Radio, Ausschlüsse; Zugangsdaten stehen getrennt in
+    /// `scrobble-credentials.json` (0600)
+    #[serde(skip_serializing_if = "ScrobbleSettings::is_default")]
+    pub scrobble: ScrobbleSettings,
+    /// Podcasts (Y5): Aktualisieren, automatisch laden, aufräumen; die Abos selbst stehen in
+    /// `$XDG_DATA_HOME/jamplayer/podcasts.json`
+    #[serde(skip_serializing_if = "PodcastSettings::is_default")]
+    pub podcasts: PodcastSettings,
+}
+
+/// Wählbare Abstände des Aktualisierens in Stunden (0 = nur von Hand).
+pub const PODCAST_REFRESH_HOURS: [u32; 7] = [0, 1, 2, 3, 6, 12, 24];
+/// Wählbare Tage bis zum Löschen gehörter, geladener Folgen (0 = nie).
+pub const PODCAST_DELETE_DAYS: [u32; 6] = [0, 1, 3, 7, 14, 30];
+
+/// Einstellungen der Podcasts (Y5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PodcastSettings {
+    /// Aktualisieren beim Start und alle N Stunden (0 = nur von Hand)
+    pub refresh_hours: u32,
+    /// neueste Folge eines Abos automatisch laden, wenn sie neu ist
+    pub auto_download: bool,
+    /// geladene, gehörte Folgen nach N Tagen löschen (0 = nie)
+    pub delete_after_days: u32,
+}
+
+impl Default for PodcastSettings {
+    fn default() -> Self {
+        PodcastSettings {
+            refresh_hours: 6,
+            auto_download: false,
+            delete_after_days: 0,
+        }
+    }
+}
+
+impl PodcastSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn clamp(&mut self) {
+        self.refresh_hours = self.refresh_hours.min(24 * 7);
+        self.delete_after_days = self.delete_after_days.min(365);
+    }
+}
+
+/// Einstellungen des Scrobblings (Y4); Vorgabe: alles aus.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScrobbleSettings {
+    pub listenbrainz: bool,
+    pub lastfm: bool,
+    pub librefm: bool,
+    /// Radio scrobbeln (je ICY-Titel)
+    pub radio: bool,
+    /// Ordner, deren Titel nicht gemeldet werden
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
+}
+
+impl ScrobbleSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Ist `path` ausgeschlossen (liegt in einem der Ordner)?
+    pub fn excluded(&self, path: &Path) -> bool {
+        self.exclude
+            .iter()
+            .any(|d| !d.trim().is_empty() && path.starts_with(Path::new(d.trim())))
+    }
+
+    /// Ordner aus- bzw. wieder einschließen; `true` = jetzt ausgeschlossen.
+    pub fn toggle_exclude(&mut self, dir: &str) -> bool {
+        let d = dir.trim().trim_end_matches('/').to_owned();
+        if d.is_empty() {
+            return false;
+        }
+        if self.exclude.contains(&d) {
+            self.exclude.retain(|e| *e != d);
+            false
+        } else {
+            self.exclude.push(d);
+            true
+        }
+    }
+}
+
+/// Höchstzahl der Favoriten im Radio-Browser (Y3b).
+pub const MAX_RADIO_FAVORITES: usize = 500;
+
+/// Ein Favorit des Radio-Browsers (Y3b): auch ohne Netz anzeig- und abspielbar.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioFavorite {
+    /// `stationuuid` des Dienstes
+    pub uuid: String,
+    pub name: String,
+    /// Adresse zum Abspielen (`url_resolved`, sonst `url`)
+    pub url: String,
+    /// Adresse des Senderlogos (leer = keins)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub favicon: String,
+    /// Land (ISO 3166-1, zwei Buchstaben), Codec, Bitrate und Tags für die Anzeige
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub countrycode: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub codec: String,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub bitrate: u32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tags: String,
+}
+
+/// Einstellungen des Radio-Browsers (Y3b).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioBrowserSettings {
+    /// Abrufe für die Beliebtheitsstatistik melden (`/json/url/…`, Vorgabe an)
+    pub report_clicks: bool,
+    /// Favoriten in der gewählten Reihenfolge
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<RadioFavorite>,
+}
+
+impl Default for RadioBrowserSettings {
+    fn default() -> Self {
+        Self {
+            report_clicks: true,
+            favorites: Vec::new(),
+        }
+    }
+}
+
+impl RadioBrowserSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Favoriten ohne Kennung oder Adresse und Doppelte entfernen, Anzahl begrenzen.
+    pub fn clamp(&mut self) {
+        let mut seen = Vec::new();
+        self.favorites.retain(|f| {
+            let ok =
+                !f.uuid.trim().is_empty() && !f.url.trim().is_empty() && !seen.contains(&f.uuid);
+            if ok {
+                seen.push(f.uuid.clone());
+            }
+            ok
+        });
+        self.favorites.truncate(MAX_RADIO_FAVORITES);
+    }
+
+    /// Ist `uuid` ein Favorit?
+    pub fn is_favorite(&self, uuid: &str) -> bool {
+        self.favorites.iter().any(|f| f.uuid == uuid)
+    }
+
+    /// Favorit an- oder abwählen; `true` = jetzt Favorit.
+    pub fn toggle_favorite(&mut self, fav: RadioFavorite) -> bool {
+        if self.is_favorite(&fav.uuid) {
+            self.favorites.retain(|f| f.uuid != fav.uuid);
+            false
+        } else {
+            self.favorites.push(fav);
+            self.clamp();
+            true
+        }
+    }
+}
+
+/// Vorgabe-Vorlage der Stream-Aufnahme (Y3).
+pub const DEFAULT_RECORD_TEMPLATE: &str = "%Station%/%Artist% - %Title%";
+
+/// Einstellungen der Stream-Aufnahme (Y3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordSettings {
+    /// Zielordner (leer = „Radioaufnahmen“ im Musikordner)
+    pub folder: String,
+    /// Vorlage für Ordner und Namen (wie beim Konverter, zusätzlich `%Station%`)
+    pub template: String,
+    /// eine Datei je Titel
+    pub split: bool,
+    /// ersten, unvollständigen Titel verwerfen
+    pub discard_first: bool,
+    /// `original` (Rohdaten) oder ein Format des Konverters (`wav`, `flac`, `vorbis`, `mp3`,
+    /// `opus`; Stufe/Qualität wie im Konverter eingestellt)
+    pub format: String,
+}
+
+impl Default for RecordSettings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            template: DEFAULT_RECORD_TEMPLATE.into(),
+            split: true,
+            discard_first: false,
+            format: "original".into(),
+        }
+    }
+}
+
+impl RecordSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Werte in ihre Grenzen bringen.
+    pub fn clamp(&mut self) {
+        if !["original", "wav", "flac", "vorbis", "mp3", "opus"].contains(&self.format.as_str()) {
+            self.format = "original".into();
+        }
+        if self.template.trim().is_empty() {
+            self.template = DEFAULT_RECORD_TEMPLATE.into();
+        }
+    }
+}
+
+/// Länge der Liste „letzte Adressen“ (Y2, Antwort 279).
+pub const RECENT_URLS: usize = 10;
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+impl Settings {
+    /// Adresse vorne in die Liste der letzten Adressen (ohne Doppelte, gekürzt).
+    pub fn remember_url(&mut self, url: &str) {
+        self.recent_urls.retain(|u| u != url);
+        self.recent_urls.insert(0, url.to_owned());
+        self.recent_urls.truncate(RECENT_URLS);
+    }
+}
+
+/// Vorgabe des Radio-Puffers in Sekunden (Y1).
+pub const DEFAULT_RADIO_BUFFER_SECS: u32 = 5;
+
+fn is_default_radio_buffer(v: &u32) -> bool {
+    *v == DEFAULT_RADIO_BUFFER_SECS
 }
 
 /// Wann der Schlaftimer auslöst (X3).
@@ -286,6 +543,13 @@ impl Default for Settings {
             sleep: SleepSettings::default(),
             alarm: AlarmSettings::default(),
             convert: ConvertSettings::default(),
+            radio_buffer_secs: DEFAULT_RADIO_BUFFER_SECS,
+            radio_max_kbps: 0,
+            recent_urls: Vec::new(),
+            record: RecordSettings::default(),
+            radio_browser: RadioBrowserSettings::default(),
+            scrobble: ScrobbleSettings::default(),
+            podcasts: PodcastSettings::default(),
         }
     }
 }
@@ -306,6 +570,14 @@ impl Settings {
         s.sleep.clamp();
         s.alarm.clamp();
         s.convert.clamp();
+        s.record.clamp();
+        s.radio_browser.clamp();
+        s.podcasts.clamp();
+        if !(1..=60).contains(&s.radio_buffer_secs) {
+            s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
+        }
+        s.recent_urls.retain(|u| !u.trim().is_empty());
+        s.recent_urls.truncate(RECENT_URLS);
         Ok(s)
     }
 
@@ -436,6 +708,96 @@ mod tests {
     }
 
     /// X4: Konverter; Vorgaben werden nicht geschrieben, Grenzen gelten beim Lesen.
+    #[test]
+    fn record_settings() {
+        assert!(!Settings::default().to_json().contains("record"));
+        let t = Settings::from_json(
+            r#"{"record": {"format": "ape", "template": " ", "split": false, "folder": "/x"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            t.record,
+            RecordSettings {
+                folder: "/x".into(),
+                split: false,
+                ..RecordSettings::default()
+            }
+        );
+        assert_eq!(Settings::from_json(&t.to_json()).unwrap(), t);
+    }
+
+    /// Y5: Podcasts – alle 6 h, nichts automatisch; Werte begrenzt.
+    #[test]
+    fn podcast_settings() {
+        let d = Settings::default();
+        assert_eq!(d.podcasts.refresh_hours, 6);
+        assert!(!d.podcasts.auto_download);
+        assert_eq!(d.podcasts.delete_after_days, 0);
+        assert!(!d.to_json().contains("podcasts"));
+        let s = Settings::from_json(
+            r#"{"podcasts":{"refresh_hours":9999,"auto_download":true,"delete_after_days":7}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.podcasts.refresh_hours, 24 * 7);
+        assert!(s.podcasts.auto_download);
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+    }
+
+    /// Y4: Scrobbling ist aus; Ausschlüsse nach Ordner.
+    #[test]
+    fn scrobble_settings() {
+        let d = Settings::default();
+        assert!(!d.scrobble.listenbrainz && !d.scrobble.lastfm && !d.scrobble.librefm);
+        assert!(!d.scrobble.radio);
+        assert!(!d.to_json().contains("scrobble"));
+        let mut s = Settings::default();
+        s.scrobble.lastfm = true;
+        assert!(s.scrobble.toggle_exclude("/musik/hörbuch/"));
+        assert!(s.scrobble.excluded(Path::new("/musik/hörbuch/a.mp3")));
+        assert!(!s.scrobble.excluded(Path::new("/musik/hörbuch2/a.mp3")));
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+        assert!(!s.scrobble.toggle_exclude("/musik/hörbuch"));
+        assert!(!s.scrobble.excluded(Path::new("/musik/hörbuch/a.mp3")));
+    }
+
+    /// Y3b: Favoriten speichern und laden; Klickzählung an als Vorgabe.
+    #[test]
+    fn radio_browser_settings() {
+        let d = Settings::default();
+        assert!(d.radio_browser.report_clicks);
+        assert!(!d.to_json().contains("radio_browser"));
+        let mut s = Settings::default();
+        let fav = |u: &str| RadioFavorite {
+            uuid: u.into(),
+            name: format!("Sender {u}"),
+            url: format!("http://127.0.0.1/{u}"),
+            ..RadioFavorite::default()
+        };
+        assert!(s.radio_browser.toggle_favorite(fav("a")));
+        assert!(s.radio_browser.toggle_favorite(fav("b")));
+        assert!(!s.radio_browser.toggle_favorite(fav("a")));
+        assert!(s.radio_browser.toggle_favorite(fav("a")));
+        s.radio_browser.report_clicks = false;
+        let t = Settings::from_json(&s.to_json()).unwrap();
+        assert_eq!(t, s);
+        let uuids: Vec<&str> = t
+            .radio_browser
+            .favorites
+            .iter()
+            .map(|f| f.uuid.as_str())
+            .collect();
+        assert_eq!(uuids, ["b", "a"]);
+        // ohne Adresse bzw. doppelt: entfernt
+        let u = Settings::from_json(
+            r#"{"radio_browser": {"favorites": [{"uuid": "x", "name": "X"},
+                {"uuid": "y", "url": "http://h/y"}, {"uuid": "y", "url": "http://h/z"}]}}"#,
+        )
+        .unwrap();
+        assert!(u.radio_browser.report_clicks);
+        assert_eq!(u.radio_browser.favorites.len(), 1);
+        assert_eq!(u.radio_browser.favorites[0].url, "http://h/y");
+    }
+
     #[test]
     fn convert_settings() {
         assert!(!Settings::default().to_json().contains("convert"));

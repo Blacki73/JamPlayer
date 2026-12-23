@@ -19,12 +19,18 @@ pub mod libctl;
 pub mod menus;
 #[path = "mlwin.rs"]
 pub mod mlwin;
+#[path = "pcctl.rs"]
+pub mod pcctl;
 #[path = "plmanage.rs"]
 pub mod plmanage;
 #[path = "qsearch.rs"]
 mod qsearch;
+#[path = "rbctl.rs"]
+pub mod rbctl;
 #[path = "schedctl.rs"]
 pub mod schedctl;
+#[path = "scrobctl.rs"]
+pub mod scrobctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
 #[path = "smartctl.rs"]
@@ -178,6 +184,8 @@ pub fn playback_state(
         PlayerState::Paused => PlayStatus::Paused,
     };
     let mut playlist_name = None;
+    // Verbindungsaufbau zu einem Sender (Y2, Antwort 273): „Verbinde …“
+    let connecting = session.connecting();
     let track = session.now_playing().map(|(item, info)| {
         let list = session.playlists.get(item.playlist);
         playlist_name = list.map(|l| l.name.clone());
@@ -188,8 +196,33 @@ pub fn playback_state(
             .get(&info.path)
             .map(|t| t.file_size)
             .unwrap_or_else(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
-        TrackData::from_core(info, size, index)
+        let mut t = TrackData::from_core(info, size, index);
+        // Internetradio (Y1): Titel, Sender und Bitrate aus dem Strom
+        if let Some(st) = crate::radio::status_of(info) {
+            if t.title.is_none() {
+                t.title = session.now_playing_entry().and_then(|e| e.title.clone());
+            }
+            crate::radio::apply(&mut t, &st);
+        }
+        t
     });
+    let track = match connecting {
+        Some(c) => Some(TrackData {
+            path: session
+                .playlists
+                .get(c.playlist)
+                .and_then(|l| l.entries().iter().find(|e| e.id == c.entry))
+                .and_then(|e| match &e.location {
+                    Some(jam_playlist::Location::Url(u)) => Some(PathBuf::from(u)),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            title: Some(crate::i18n::tr("radio.connecting").to_owned()),
+            stream: true,
+            ..TrackData::default()
+        }),
+        None => track,
+    };
     // Playlist: die des hörbaren Titels, sonst die aktive; aktueller Titel auch gestoppt
     let current_item = session
         .now_playing()
@@ -204,6 +237,26 @@ pub fn playback_state(
             t.index = k + 1;
             if current_item.is_some_and(|c| Some(c.playlist) == list_id && c.entry == e.id) {
                 playlist_current = Some(k);
+            }
+            // Radio-Eintrag (Y1): keine Dauer; der hörbare zeigt den ICY-Titel
+            if let Some(jam_playlist::Location::Url(u)) = &e.location {
+                t.stream = true;
+                t.duration_ms = 0;
+                t.path = PathBuf::from(u);
+                if t.title.is_none() {
+                    t.title = Some(u.clone());
+                }
+                if connecting.is_some_and(|c| c.entry == e.id && Some(c.playlist) == list_id) {
+                    t.title = Some(crate::i18n::tr("radio.connecting").to_owned());
+                    t.artist = None;
+                }
+                if let Some((item, info)) = session.now_playing() {
+                    if item.entry == e.id && Some(item.playlist) == list_id {
+                        if let Some(st) = crate::radio::status_of(info) {
+                            crate::radio::apply(&mut t, &st);
+                        }
+                    }
+                }
             }
             playlist.push(t);
         }
@@ -247,6 +300,12 @@ pub fn playback_state(
             .and_then(|id| session.playlists.all().iter().position(|p| p.id == id))
             .unwrap_or(0),
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
+        // Gruppe der Radio-Einträge (Y6, Antwort 287)
+        radio_group: crate::i18n::tr("pl.group.radio").to_owned(),
+        // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
+        radio_capture: session
+            .now_playing()
+            .and_then(|(_, i)| crate::radio::capture_of(i)),
         ..PlaybackState::default()
     }
 }
@@ -277,6 +336,11 @@ pub const ACTIONS: &[&str] = &[
     "acEqualizerSwitch",
     "acEqualizerSwitch.State",
     "prvEqualizer.Enabled",
+    // Stream-Aufnahme (Y3): ein/aus, Ordner der Datei öffnen
+    "acPlayerRadioCapture",
+    "acPlayerRadioCapture.RecordingFileName",
+    // Y6: nur den laufenden Titel aufnehmen (Antwort 295)
+    "acPlayerRadioCaptureSingleTrack",
 ];
 
 /// Aktionen, die das Equalizer-Fenster öffnen/schließen (U5, Rückfrage 175).
@@ -632,6 +696,12 @@ pub struct FormWindow {
     sched: schedctl::SchedState,
     /// Konverter (X4)
     conv: convctl::ConvState,
+    /// Radio-Browser (Y3b)
+    rb: rbctl::RbState,
+    /// Scrobbling (Y4)
+    scrob: scrobctl::ScrobState,
+    /// Podcasts (Y5)
+    pc: pcctl::PcState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -694,6 +764,9 @@ impl FormWindow {
             plm: plmanage::PlState::default(),
             sched: schedctl::SchedState::default(),
             conv: convctl::ConvState::default(),
+            rb: rbctl::RbState::default(),
+            scrob: scrobctl::ScrobState::default(),
+            pc: pcctl::PcState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1010,6 +1083,24 @@ impl FormWindow {
             }
         }
         let mut st = playback_state(&live.session, &mut live.tracks);
+        // Radio (Y1): angezeigten Titel protokollieren (Fehlersuche, Xvfb-Test)
+        if st.track.as_ref().is_some_and(|t| t.stream) && debug_enabled() {
+            let show = |s: &PlaybackState| {
+                s.track
+                    .as_ref()
+                    .map(|t| (t.artist.clone(), t.title.clone(), t.bitrate))
+            };
+            if show(&st) != show(&self.state) {
+                if let Some((a, t, b)) = show(&st) {
+                    eprintln!(
+                        "Anzeige Radio: „{}“ – „{}“, {} kbit/s",
+                        a.unwrap_or_default(),
+                        t.unwrap_or_default(),
+                        b.unwrap_or(0)
+                    );
+                }
+            }
+        }
         st.scheduler = scheduler;
         if let Some(v) = live.muted {
             st.mute = true;
@@ -1026,8 +1117,14 @@ impl FormWindow {
                 }
             });
         }
-        // Cover des laufenden Titels (W3)
-        st.cover = st.track.as_ref().and_then(|t| self.cover_for(&t.path));
+        // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
+        st.cover = st.track.as_ref().and_then(|t| {
+            if t.stream {
+                crate::rbrowser::stream_logo(&t.path).map(jam_skin_engine::CoverArt)
+            } else {
+                self.cover_for(&t.path)
+            }
+        });
         self.forms_apply(&mut st);
         self.set_state(st)
     }
@@ -1058,6 +1155,15 @@ impl FormWindow {
                 Command::Action(a) if a == "acMainExit" => self.close_or_hide(r),
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
                 Command::Action(a) if a == "acOptionShutdown" => r.redraw |= self.sched_open(),
+                Command::Action(a) if a == "acPlayerRadioCapture" => {
+                    r.redraw |= self.toggle_recording();
+                }
+                Command::Action(a) if a == "acPlayerRadioCaptureSingleTrack" => {
+                    r.redraw |= self.toggle_recording_single();
+                }
+                Command::Action(a) if a == "acPlayerRadioCapture.RecordingFileName" => {
+                    self.open_recording_folder();
+                }
                 Command::Action(a) if EQ_WINDOW_ACTIONS.contains(&a.as_str()) => {
                     let open = !self.equalizer_open();
                     r.redraw |= self.set_equalizer_open(open);
@@ -1174,7 +1280,10 @@ impl WindowContent for FormWindow {
                 || self.library_busy()
                 || self.library_open()
                 || self.sched_active()
-                || self.conv_active())
+                || self.conv_active()
+                || self.rb_active()
+                || self.scrob_active()
+                || self.pc_active())
             .then_some(TICK)
         };
         // Zeittakt (T6): bis zum nächsten fälligen Timer/Bildwechsel, mindestens 5 ms
@@ -1200,6 +1309,14 @@ impl WindowContent for FormWindow {
         }
         // Konverter: Ordnerauswahl, Fortschritt (X4)
         changed |= self.conv_tick();
+        // Radio-Browser: Antworten und Logos (Y3b)
+        if self.rb_active() {
+            changed |= self.rb_tick();
+        }
+        // Scrobbling: Hörzeit, Meldungen, Anmeldung (Y4)
+        changed |= self.scrob_tick();
+        // Podcasts: Abrufe, Downloads, Position der laufenden Folge (Y5)
+        changed |= self.pc_tick();
         // Zeittakt: Timer, Verzögerer, Animatoren (T6); Aufträge der Timer ausführen
         if self.form.has_clock_work() {
             changed |= self
@@ -1305,6 +1422,8 @@ impl WindowContent for FormWindow {
         v.extend(self.plm_specs(env));
         v.extend(self.sched_specs(env));
         v.extend(self.conv_specs(env));
+        v.extend(self.rb_specs(env));
+        v.extend(self.pc_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
         v
@@ -1321,6 +1440,8 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_render(size),
             crate::msgwin::MSG_KEY => self.msg_render(size),
             crate::convwin::CONV_KEY => self.conv_render(size),
+            crate::rbwin::RB_KEY => self.rb_render(size),
+            crate::pcwin::PC_KEY => self.pc_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
@@ -1337,6 +1458,8 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_pointer(event),
             crate::msgwin::MSG_KEY => self.msg_pointer(event),
             crate::convwin::CONV_KEY => self.conv_pointer(event),
+            crate::rbwin::RB_KEY => self.rb_pointer(event),
+            crate::pcwin::PC_KEY => self.pc_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
             k => self.forms_pointer(k, event),
         }
@@ -1350,6 +1473,8 @@ impl WindowContent for FormWindow {
             || (key == crate::schedwin::SCHED_KEY && self.sched.pane.is_some())
             || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
+            || (key == crate::rbwin::RB_KEY && self.rb.pane.is_some())
+            || (key == crate::pcwin::PC_KEY && self.pc.pane.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1380,6 +1505,12 @@ impl WindowContent for FormWindow {
         if key == crate::convwin::CONV_KEY {
             return self.conv_key(k, text);
         }
+        if key == crate::rbwin::RB_KEY {
+            return self.rb_key(k, text);
+        }
+        if key == crate::pcwin::PC_KEY {
+            return self.pc_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1403,6 +1534,8 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_close(),
             crate::msgwin::MSG_KEY => self.msg_close(),
             crate::convwin::CONV_KEY => self.conv_close(),
+            crate::rbwin::RB_KEY => self.rb_close(),
+            crate::pcwin::PC_KEY => self.pc_close(),
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1422,6 +1555,8 @@ impl WindowContent for FormWindow {
             crate::schedwin::SCHED_KEY => self.sched_moved(pos),
             crate::msgwin::MSG_KEY => self.msg_moved(pos),
             crate::convwin::CONV_KEY => self.conv_moved(pos),
+            crate::rbwin::RB_KEY => self.rb_moved(pos),
+            crate::pcwin::PC_KEY => self.pc_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1548,9 +1683,20 @@ impl WindowContent for FormWindow {
     }
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
-        let n = self.add_paths(&paths);
+        // Feed-Adressen abonnieren (Y5), der Rest wie bisher
+        let (feeds, rest): (Vec<PathBuf>, Vec<PathBuf>) = paths
+            .into_iter()
+            .partition(|p| p.to_str().is_some_and(pcctl::looks_like_feed));
+        for f in &feeds {
+            self.pc_subscribe(&f.to_string_lossy());
+        }
+        let n = if rest.is_empty() {
+            0
+        } else {
+            self.add_paths(&rest)
+        };
         Reaction {
-            redraw: n > 0,
+            redraw: n > 0 || !feeds.is_empty(),
             ..Reaction::default()
         }
     }
@@ -1630,6 +1776,11 @@ impl FormWindow {
             "info" => return self.run_menu_command("info"),
             "settings" => return self.open_settings(),
             "library" => return self.run_menu_command("library"),
+            "open_url" => return self.run_menu_command("open.url"),
+            "record" => return self.run_menu_command("radio.record"),
+            "radio_browser" => return self.run_menu_command("radio.browser"),
+            "podcasts" => return self.run_menu_command("podcasts"),
+            "podcast_subscribe" => return self.run_menu_command("podcast.subscribe"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
@@ -1845,7 +1996,9 @@ pub fn run(
     if let Some(l) = &library {
         content.set_library(l.clone());
     }
-    let content = window::run(content).map_err(|e| e.to_string())?;
+    let mut content = window::run(content).map_err(|e| e.to_string())?;
+    // Podcasts (Y5): Position der laufenden Folge speichern, Downloads abbrechen
+    content.pc_shutdown();
     if let Some(l) = &library {
         l.shutdown();
     }
@@ -2674,6 +2827,10 @@ mod tests {
                 "Bewertung",
                 // X4
                 "Konvertieren …",
+                // Y2
+                "Sender speichern",
+                // Y3 (ohne Radiostrom ausgegraut)
+                "Aufnahme starten",
                 "",
                 "Ausgewählte entfernen",
                 "Doppelte entfernen",
@@ -2683,7 +2840,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 10 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

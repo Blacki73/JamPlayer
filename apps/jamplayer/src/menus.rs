@@ -42,6 +42,10 @@ pub enum AfterChoose {
     Open,
     /// Musikordner der Bibliothek (Einstellungen, W1)
     LibraryFolder,
+    /// Zielordner der Stream-Aufnahme (Einstellungen, Y3)
+    RecordFolder,
+    /// Ordner vom Scrobbling aus- bzw. wieder einschließen (Einstellungen, Y4)
+    ScrobbleExclude,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -93,6 +97,15 @@ fn sort_items(any: bool) -> Vec<MenuItem> {
     .collect()
 }
 
+/// Name der Playlist für gespeicherte Sender (Y2).
+pub const RADIO_PLAYLIST: &str = "Radio";
+
+/// Ist `name` der Name der Playlist „Radio“? Übersetzt (Y6, Antwort 287) oder wie bis 0.7-Y5
+/// unübersetzt.
+pub fn is_radio_playlist(name: &str) -> bool {
+    name == tr("pl.radio") || name == RADIO_PLAYLIST
+}
+
 impl FormWindow {
     /// Pfad des Eintrags `k` der angezeigten Playlist.
     fn entry_path(&self, k: usize) -> Option<PathBuf> {
@@ -126,6 +139,155 @@ impl FormWindow {
             ks.extend(ui.focused_item());
         }
         ks.into_iter().filter_map(|k| self.entry_path(k)).collect()
+    }
+
+    /// Radio-Einträge, auf die das Kontextmenü wirkt (markierte, sonst der fokussierte; Y2).
+    fn playlist_menu_stations(&self) -> Vec<jam_playlist::Entry> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let mut ks = ui.selected_items();
+        if ks.is_empty() {
+            ks.extend(ui.focused_item());
+        }
+        let Some(s) = self.live.as_ref().map(|l| &l.session) else {
+            return Vec::new();
+        };
+        let Some(list) = shown_playlist(s).and_then(|id| s.playlists.get(id)) else {
+            return Vec::new();
+        };
+        ks.into_iter()
+            .filter_map(|k| list.entries().get(k))
+            .filter(|e| matches!(e.location, Some(jam_playlist::Location::Url(_))))
+            .cloned()
+            .collect()
+    }
+
+    /// „Sender speichern“ (Y2): Radio-Einträge an die Playlist „Radio“ hängen (wird bei Bedarf
+    /// angelegt; schon enthaltene Adressen nicht doppelt). Liefert die Zahl neuer Einträge.
+    pub fn save_stations(&mut self, stations: Vec<jam_playlist::Entry>) -> usize {
+        let Some(live) = self.live.as_mut() else {
+            return 0;
+        };
+        let lists = &mut live.session.playlists;
+        let id = match lists
+            .all()
+            .iter()
+            .find(|p| is_radio_playlist(&p.name) && p.smart.is_none())
+        {
+            Some(p) => p.id,
+            None => lists.create(tr("pl.radio")),
+        };
+        let Ok(list) = lists.get_mut(id) else {
+            return 0;
+        };
+        let have: Vec<String> = list
+            .entries()
+            .iter()
+            .filter_map(|e| match &e.location {
+                Some(jam_playlist::Location::Url(u)) => Some(u.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut seen = have;
+        let new: Vec<jam_playlist::Entry> = stations
+            .into_iter()
+            .filter(|e| match &e.location {
+                Some(jam_playlist::Location::Url(u)) if !seen.contains(u) => {
+                    seen.push(u.clone());
+                    true
+                }
+                _ => false,
+            })
+            .collect();
+        let n = list.add(new).map_or(0, |ids| ids.len());
+        self.update();
+        n
+    }
+
+    /// Hörbarer Radiostrom und Name des Senders aus der Playlist (Y3).
+    fn playing_stream(&self) -> Option<(jam_core::TrackInfo, Option<String>)> {
+        let live = self.live.as_ref()?;
+        let (_, info) = live.session.now_playing()?;
+        if !jam_audio::is_stream_url(&info.path) {
+            return None;
+        }
+        let station = live
+            .session
+            .now_playing_entry()
+            .and_then(|e| e.title.clone())
+            .filter(|t| !t.trim().is_empty() && !jam_audio::is_stream_url(Path::new(t)));
+        Some((info.clone(), station))
+    }
+
+    /// Läuft eine Stream-Aufnahme (Y3)?
+    pub fn recording_active(&self) -> bool {
+        self.playing_stream()
+            .and_then(|(i, _)| crate::radio::recording_of(&i))
+            .is_some_and(|s| s.active)
+    }
+
+    /// Menüpunkt „Aufnahme starten/beenden“ (Y3): nur bei einem hörbaren Radiostrom.
+    fn record_item(&self) -> MenuItem {
+        let label = if self.recording_active() {
+            tr("menu.rec.stop")
+        } else {
+            tr("menu.rec.start")
+        };
+        with_key(
+            MenuItem::new("radio.record", label),
+            self.bindings.label("record"),
+        )
+        .enabled(self.playing_stream().is_some())
+    }
+
+    /// Stream-Aufnahme des hörbaren Senders starten bzw. beenden (Y3); `true`, wenn es einen
+    /// gibt.
+    pub fn toggle_recording(&mut self) -> bool {
+        self.toggle_recording_mode(false)
+    }
+
+    /// `acPlayerRadioCaptureSingleTrack` (Y6, Antwort 295 [UNBESTÄTIGT]): nur den laufenden
+    /// Titel aufnehmen und beim nächsten Titelwechsel selbst beenden; eine laufende Aufnahme
+    /// beendet es.
+    pub fn toggle_recording_single(&mut self) -> bool {
+        self.toggle_recording_mode(true)
+    }
+
+    fn toggle_recording_mode(&mut self, single: bool) -> bool {
+        let Some((info, station)) = self.playing_stream() else {
+            return false;
+        };
+        let mut opts =
+            crate::radio::record_options(&self.settings.record, &self.settings.convert, station);
+        if single {
+            opts.single = true;
+            opts.split = true;
+            opts.discard_first = false;
+        }
+        let folder = opts.folder.clone();
+        match crate::radio::toggle_recording(&info, opts) {
+            Ok(on) => {
+                if super::debug_enabled() {
+                    eprintln!(
+                        "Aufnahme {}: {}",
+                        if on { "gestartet" } else { "beendet" },
+                        folder.display()
+                    );
+                }
+            }
+            Err(e) => self.notice(tr("rec.title"), &trf("rec.failed", &[("error", &e)])),
+        }
+        self.update();
+        true
+    }
+
+    /// Ordner der Aufnahme öffnen (`acPlayerRadioCapture.RecordingFileName`).
+    pub fn open_recording_folder(&self) {
+        let file = self
+            .playing_stream()
+            .and_then(|(i, _)| crate::radio::recording_file(&i));
+        if let Some(f) = file {
+            open_folder(&f);
+        }
     }
 
     /// Bewertung des ersten Eintrags, auf den das Kontextmenü wirkt (Radiopunkt).
@@ -171,6 +333,11 @@ impl FormWindow {
             // X4: Konverter für die gewählten Einträge
             MenuItem::new("convert", tr("menu.convert"))
                 .enabled(self.playlist_menu_paths().iter().any(|p| p.is_file())),
+            // Y2: Senderliste
+            MenuItem::new("radio.save", tr("menu.radio.save"))
+                .enabled(!self.playlist_menu_stations().is_empty()),
+            // Y3: Aufnahme des hörbaren Senders
+            self.record_item(),
             MenuItem::separator(),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
@@ -219,6 +386,27 @@ impl FormWindow {
             MenuItem::separator(),
             MenuItem::new("open.files", tr("menu.open.files")),
             MenuItem::new("open.folder", tr("menu.open.folder")),
+            // Y1: Internetradio
+            with_key(
+                MenuItem::new("open.url", tr("menu.open.url")),
+                self.bindings.label("open_url"),
+            ),
+            // Y3b: Radio-Browser
+            with_key(
+                MenuItem::new("radio.browser", tr("menu.radio_browser")),
+                self.bindings.label("radio_browser"),
+            ),
+            // Y5: Podcasts
+            with_key(
+                MenuItem::new("podcasts", tr("menu.podcasts")),
+                self.bindings.label("podcasts"),
+            ),
+            with_key(
+                MenuItem::new("podcast.subscribe", tr("menu.podcast.subscribe")),
+                self.bindings.label("podcast_subscribe"),
+            ),
+            // Y3: Stream-Aufnahme
+            self.record_item(),
             MenuItem::separator(),
             // X3: Dialog „Schlaftimer und Wecker“ (Haken = läuft bzw. eingeschaltet; Symbol
             // „Scheduler“ 2, `ui-menus.md`)
@@ -401,6 +589,10 @@ impl FormWindow {
             "add.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Add),
             "open.files" => self.start_chooser(ChooseKind::Files, AfterChoose::Open),
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
+            "open.url" => r.redraw = self.url_open(),
+            "radio.browser" => r.redraw = self.rb_open(),
+            "podcasts" => r.redraw = self.pc_open(),
+            "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
             "locate" => self.locate(),
             "info" => return self.open_info(),
             "about" => {
@@ -410,6 +602,12 @@ impl FormWindow {
             "settings" => return self.open_settings(),
             "sched.sleep" | "sched.alarm" => r.redraw = self.sched_open(),
             "convert" => r.redraw = self.conv_open(self.playlist_menu_paths()),
+            "radio.save" => {
+                let st = self.playlist_menu_stations();
+                self.save_stations(st);
+                r.redraw = true;
+            }
+            "radio.record" => r.redraw = self.toggle_recording(),
             "ontop" => {
                 self.on_top = !self.on_top;
                 r.on_top = Some(self.on_top);
@@ -569,6 +767,15 @@ impl FormWindow {
         self.start_chooser(ChooseKind::Folder, AfterChoose::LibraryFolder);
     }
 
+    /// Dateiauswahl für den Zielordner der Aufnahme (Einstellungen, Y3).
+    pub(super) fn start_record_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Folder, AfterChoose::RecordFolder);
+    }
+
+    pub(super) fn start_scrobble_exclude_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Folder, AfterChoose::ScrobbleExclude);
+    }
+
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
     fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
         if self.chooser.is_some() {
@@ -576,6 +783,8 @@ impl FormWindow {
         }
         let title = match (kind, after) {
             (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
+            (_, AfterChoose::RecordFolder) => tr("chooser.record.folder"),
+            (_, AfterChoose::ScrobbleExclude) => tr("chooser.scrobble.exclude"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
@@ -616,6 +825,8 @@ impl FormWindow {
                     self.ml_include_folders(&paths);
                     self.add_library_folders(&paths)
                 }
+                AfterChoose::RecordFolder => self.set_record_folder(&paths[0]),
+                AfterChoose::ScrobbleExclude => self.scrob_exclude(&paths[0]),
             },
             Choice::Unavailable(msg) => {
                 self.notice(tr("msg.no_chooser"), &msg);
@@ -684,6 +895,12 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some(p) = self.conv.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.rb.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.pc.pane.as_mut() {
             p.set_look(look);
         }
         self.update();

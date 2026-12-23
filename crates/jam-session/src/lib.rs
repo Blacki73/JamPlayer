@@ -5,16 +5,18 @@
 #![forbid(unsafe_code)]
 
 pub mod collect;
+pub mod credentials;
 pub mod settings;
 pub mod state;
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use jam_audio::Player;
 use jam_core::{PlayerEvent, PlayerState, TrackInfo, TrackSource};
 use jam_playlist::{
-    Advance, Bookmark, Bookmarks, Entry, ItemRef, Location, Navigator, PlaylistSet,
+    Advance, Bookmark, Bookmarks, Entry, ItemRef, Location, Navigator, PlaylistId, PlaylistSet,
 };
 
 pub struct Session {
@@ -42,6 +44,13 @@ pub fn source_of(entry: &Entry, tag: u64) -> Option<TrackSource> {
             path: p.clone(),
             start: entry.range.map(|r| r.start).unwrap_or_default(),
             end: entry.range.and_then(|r| r.end),
+            tag,
+        }),
+        // Radio (Y1): die Engine öffnet http(s)-Adressen über ihren Stream-Öffner
+        Location::Url(u) if jam_audio::is_stream_url(Path::new(u)) => Some(TrackSource {
+            path: PathBuf::from(u),
+            start: Duration::ZERO,
+            end: None,
             tag,
         }),
         Location::Url(_) => None,
@@ -116,6 +125,18 @@ impl Session {
 
     pub fn position(&self) -> Duration {
         self.position
+    }
+
+    /// Radio-Eintrag, der gewählt ist, aber noch nicht hörbar (Verbindungsaufbau, Y2): der
+    /// aktuelle Eintrag ist eine Netzadresse, die Wiedergabe läuft, hörbar ist (noch) etwas
+    /// anderes bzw. nichts.
+    pub fn connecting(&self) -> Option<ItemRef> {
+        if self.state != PlayerState::Playing {
+            return None;
+        }
+        let cur = self.nav.current()?;
+        let url = matches!(self.entry(cur)?.location, Some(Location::Url(_)));
+        (url && self.playing.as_ref().map(|(i, _)| *i) != Some(cur)).then_some(cur)
     }
 
     fn entry(&self, item: ItemRef) -> Option<&Entry> {
@@ -207,6 +228,26 @@ impl Session {
         self.nav.finished();
         self.enqueued = None;
         self.player.set_queue(Vec::<TrackSource>::new());
+    }
+
+    /// Playlist `id` vergessen (vor dem Löschen, BUG-023): Navigation, eingereihter Titel und
+    /// die Zuordnung der Kennungen. Noch anstehende Meldungen der Engine zu Titeln daraus
+    /// (`TrackOpened`, `TrackStarted`) laufen danach ins Leere, statt die Navigation auf die
+    /// gelöschte Playlist zurückzusetzen.
+    pub fn forget_playlist(&mut self, id: PlaylistId) {
+        self.nav.forget_playlist(id);
+        self.tags.retain(|_, item| item.playlist != id);
+        if self.enqueued.is_some_and(|(item, _)| item.playlist == id) {
+            self.enqueued = None;
+            self.player.set_queue(Vec::<TrackSource>::new());
+        }
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|(item, _)| item.playlist == id)
+        {
+            self.playing = None;
+        }
     }
 
     /// „Weiter“; am Ende der Liste wird angehalten.
@@ -311,7 +352,7 @@ impl Session {
             // Auch ein fehlerhafter Titel ist „verbraucht“: danach weiterplanen. Fehlt die
             // Datei, erfährt es die Oberfläche (X3).
             PlayerEvent::TrackError { tag, path, .. } => {
-                if !path.exists() {
+                if !path.exists() && !jam_audio::is_stream_url(path) {
                     self.missing.push(path.clone());
                 }
                 self.committed(*tag)
@@ -382,5 +423,22 @@ impl Session {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod radio_tests {
+    use super::*;
+
+    /// Y1: Radio-Einträge (http/https) werden zur Quelle mit der Adresse als Pfad; andere
+    /// Schemata bleiben unspielbar.
+    #[test]
+    fn url_entries_become_stream_sources() {
+        let e = Entry::url("http://127.0.0.1:8000/live");
+        let s = source_of(&e, 4).unwrap();
+        assert_eq!(s.path, PathBuf::from("http://127.0.0.1:8000/live"));
+        assert_eq!((s.start, s.end, s.tag), (Duration::ZERO, None, 4));
+        assert!(source_of(&Entry::url("HTTPS://x/y.pls"), 1).is_some());
+        assert!(source_of(&Entry::url("ftp://x/y"), 1).is_none());
     }
 }

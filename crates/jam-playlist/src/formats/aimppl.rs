@@ -92,8 +92,14 @@ fn entry(line: &str, base: &Path) -> Option<Entry> {
     if path.is_empty() {
         return None;
     }
+    // Radio-Einträge (Y1): Adresse unverändert
+    let location = if super::is_url(path) && !path.to_ascii_lowercase().starts_with("file://") {
+        Location::Url(path.to_owned())
+    } else {
+        Location::File(map_path(path, base))
+    };
     Some(Entry {
-        location: Some(Location::File(map_path(path, base))),
+        location: Some(location),
         title: text(2),
         artist: text(3),
         album: text(4),
@@ -146,6 +152,17 @@ pub fn map_path(win: &str, base: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn radio_entry_is_url() {
+        let t = "#-----CONTENT-----#\r\nhttp://127.0.0.1:8000/live|Sender||||||||||||||0|\r\n";
+        let p = parse(t, Path::new("/tmp"));
+        assert_eq!(
+            p.entries[0].location,
+            Some(Location::Url("http://127.0.0.1:8000/live".into()))
+        );
+        assert_eq!(p.entries[0].title.as_deref(), Some("Sender"));
+    }
 
     #[test]
     fn sections_and_fields() {

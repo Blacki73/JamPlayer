@@ -11,7 +11,8 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.6.0** – Skin-Oberfläche mit Playlist (verwalten, Export/Import),
+Status: **Testversion 0.7.0** – Internetradio (auch HLS) mit Aufnahme, Radio-Browser,
+Scrobbling und Podcasts; Skin-Oberfläche mit Playlist (verwalten, Export/Import),
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker, Konverter,
 synchronem Liedtext, Menüs, Spektrum, Dateiinfo, Einstellungen, Equalizer-Fenster,
 Fensterverwaltung, Skripten und Sitzung (siehe [Testen](#testen),
@@ -42,60 +43,60 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.6.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Playlist,
+Die Testversion 0.7.0 zeigt AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit
+Internetradio, Aufnahme, Radio-Browser, Scrobbling, Podcasts, Playlist,
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker,
 Konverter, synchronem Liedtext, Menüs, Spektrum,
 Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe und den
 Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt. Neu seit 0.5.0: [CHANGELOG.md](CHANGELOG.md).
+vorhandene Skin-Dateien benutzt. Neu seit 0.6.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.6.0
+### Checkliste 0.7.0
 
 Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland und
-Schritten):
+Schritten). **Die Netzfunktionen brauchen Internet**; die automatischen Tests laufen ohne
+(nur gegen eigene Server auf 127.0.0.1).
 
-- [ ] **Playlists verwalten:** Rechtsklick auf eine Registerkarte bzw. die Playlist-Liste:
-  Neue Playlist (Strg+N), Umbenennen … (F2), Löschen (Strg+W; Nachfrage im Meldungsfenster,
-  die letzte Playlist wird geleert); Registerkarten per Ziehen umsortieren, nach dem Neustart
-  gleiche Reihenfolge.
-- [ ] **Export und Import:** „Exportieren …“ als M3U8, M3U, XSPF und PLS, die Dateien mit
-  „Importieren …“ bzw. durch Ablegen auf der Registerleiste wieder öffnen; ebenso eine
-  `.aimppl4`-Playlist (Name aus der Datei, Pfade `Z:\…` → `/…`, markierter Eintrag wird der
-  aktuelle Titel, fehlende Dateien mit den Angaben aus der Datei).
-- [ ] **Nicht verfügbare Einträge:** eine Datei einer Playlist umbenennen – der Eintrag zeigt
-  gedämpft „< nicht gefunden >“ ohne Dauer und wird beim Abspielen übersprungen.
-- [ ] **Schlaftimer und Wecker:** Hauptmenü „Schlaftimer …“: nach 1 Minute anhalten (mit
-  Ausklingen), Restzeit im Tooltip des Infobereichs, Abbrechen; „Ruhezustand“ zeigt 30 s
-  vorher ein Meldungsfenster mit Abbrechen. Wecker für die nächste Minute stellen – die
-  Wiedergabe startet und wird langsam lauter.
-- [ ] **Konverter:** Titel in Playlist oder Bibliothek wählen, Rechtsklick → „Konvertieren …“;
-  WAV, FLAC, Ogg Vorbis, MP3 und Opus (fehlt ein Encoder, ist das Format ausgegraut),
-  Zielordner mit Vorlage, Fortschritt, Abbrechen, „In Playlist aufnehmen“; Tags und Cover in
-  den neuen Dateien.
-- [ ] **Synchroner Liedtext:** `Lied.lrc` neben eine Audiodatei legen, abspielen, Infobox
-  öffnen: die aktuelle Zeile ist farbig (bzw. fett) und rückt mit; mit → vorspulen, die
-  Hervorhebung folgt sofort; mit dem Rad blättern – 5 s kein Mitscrollen; Klick auf eine
-  Zeile springt zu ihrer Zeit; Dateiinfo (F4), Karte „Liedtext“: ebenso hervorgehoben.
-- [ ] **Musikbibliothek mit Inhalt:** Gruppierung „Keine Gruppierung“: links „(alle anzeigen)“
-  (gewählt) und die Musikordner, Klick auf einen Ordner filtert die Tabelle; über der Liste
-  `*` und die Anfangsbuchstaben (Klick filtert die Liste); Tabelle nach Dateipfad sortiert,
-  Zeilen so hoch wie im Original-Skin (z. B. Pandemic 21 px).
-- [ ] **Hinweise:** „Über JamPlayer“ und Fehlermeldungen erscheinen im eigenen
-  Meldungsfenster (kein `zenity` mehr nötig, außer für die Dateiauswahl ohne XDG-Portal).
-- [ ] **Bisheriges (0.5.0 und älter):** Musikordner einlesen und überwachen, Musikbibliothek
-  (Gruppierung, Suche, Doppelklick, Ziehen in die Playlist unter X11), Bewertungen an allen
-  Stellen und in Tags, Cover, Liedtext scrollen, intelligente Playlists, Drag & Drop aus dem
-  Dateimanager; Infobereich, globale Kürzel, Dateiinfo, Infobox/Schnellinfo/Tray-Steuerung,
-  Schnellsuche, Visualisierung, Einstellungen und Sprache, Wayland-Menüs; MPRIS/Medientasten,
-  Equalizer-Fenster, Fenstergröße/Ablösen/Einrasten (X11); Skins Fantasy und Pandemic ohne
-  `Skriptfehler:` auf stderr.
+- [ ] **Adresse öffnen:** Hauptmenü „Adresse öffnen …“ (Strg+U), eine `http(s)`-Adresse eines
+  Senders oder einer PLS/M3U-Datei eingeben; ↑/↓ blättert durch die letzten Adressen.
+- [ ] **Radio mit ICY-Titel:** einen Icecast/Shoutcast-Sender spielen – „Verbinde …“, dann der
+  laufende Titel im Hauptfenster, in der Playlist (Gruppe „Radio“), im Tooltip des
+  Infobereichs und über MPRIS (neuer Titel = neuer Eintrag in der Desktop-Anzeige).
+- [ ] **HLS-Sender:** eine `.m3u8`-Adresse spielen (Titel aus `#EXTINF`/ID3, auch längere Zeit
+  ohne Abbruch).
+- [ ] **Aufnahme mit Aufteilen:** beim laufenden Sender Strg+R; nach zwei Titelwechseln
+  wieder Strg+R – im Zielordner (Einstellungen, Seite „Aufnahme“) je Titel eine Datei
+  `Sender/Interpret - Titel.mp3` mit Tags; Dauer und Größe im Tooltip.
+- [ ] **Radio-Browser:** Strg+Umschalt+R, nach einem Namen suchen (Filter Genre/Land/Sprache),
+  Doppelklick spielt; „Favorit“ merkt den Sender (auch ohne Netz in der Liste); das
+  Senderlogo erscheint als Cover im Hauptfenster und in der Infobox.
+- [ ] **Scrobbling mit ListenBrainz-Token:** Einstellungen, Seite „Scrobbling“, ListenBrainz
+  einschalten und Token eintragen; einen Titel spielen – „spielt gerade“ und nach der Hälfte
+  das Hören erscheinen im eigenen ListenBrainz-Profil; ohne Netz sammelt die Warteschlange,
+  „Jetzt senden“ schickt nach.
+- [ ] **Podcast abonnieren, streamen und fortsetzen:** Hauptmenü „Podcast abonnieren …“
+  (Strg+Umschalt+A), Feed-Adresse eingeben; im Fenster „Podcasts“ (Strg+Umschalt+P) eine
+  Folge streamen, spulen, JamPlayer beenden und neu starten – die Folge setzt an der
+  gemerkten Stelle fort; eine Folge laden (Fortschritt, Abbrechen).
+- [ ] **Bisheriges (0.6.0 und älter):** Playlists verwalten (neu, umbenennen, löschen,
+  umsortieren), Export und Import (M3U8, M3U, XSPF, PLS, `.aimppl4`), nicht verfügbare
+  Einträge, Schlaftimer und Wecker, Konverter, synchroner Liedtext, Musikbibliothek mit Inhalt
+  („(alle anzeigen)“, Musikordner, Anfangsbuchstaben), eigenes Meldungsfenster; Musikordner
+  einlesen und überwachen, Bewertungen, Cover, intelligente Playlists, Drag & Drop aus dem
+  Dateimanager; Infobereich, globale Kürzel (Seite „Tastenkürzel“ jetzt mit Bildlauf),
+  Dateiinfo, Infobox/Schnellinfo/Tray-Steuerung, Schnellsuche, Visualisierung, Einstellungen
+  und Sprache, Wayland-Menüs; MPRIS/Medientasten, Equalizer-Fenster,
+  Fenstergröße/Ablösen/Einrasten (X11); Skins Fantasy und Pandemic ohne `Skriptfehler:` auf
+  stderr.
 
 ### Installation
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.6.0-1_amd64.deb`. Das Paket zieht die Schriften
-  (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.6.0-x86_64.AppImage`, dann
+  `sudo apt install ./jamplayer_0.7.0-1_amd64.deb`. Das Paket zieht die Schriften
+  (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
+  empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
+  Konverter.
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.7.0-x86_64.AppImage`, dann
   direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
   Skin-Editor.
 - Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
@@ -264,6 +265,11 @@ jamplayer --help
   kein Einrasten, kein gemeinsames Verschieben (X11: alles).
 - AIMP2-Skins (ACS2, ACS3 Variante A) nur grob.
 - Die Bibliothek ist leer.
+- Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
+  Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
+  öffentlichen Doku.
+- Podcasts: nur gegen eigene lokale Feeds getestet; Spulen in gestreamten Folgen braucht
+  Bereichsanfragen (`Range`) des Servers, sonst wird bis zur Stelle vorgelesen.
 
 ### Geprüfte Skins
 

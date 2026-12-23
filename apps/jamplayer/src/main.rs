@@ -20,6 +20,10 @@ mod keys;
 mod lyricsync;
 mod msgwin;
 mod namewin;
+mod pcwin;
+mod radio;
+mod rbrowser;
+mod rbwin;
 mod sched;
 mod schedwin;
 mod settingswin;
@@ -621,6 +625,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     let mode = args.mode;
     let dsp = args.given.dsp.then_some(args.dsp);
     let playback = args.given.playback.then_some(args.playback);
+    let radio_buffer = settings.radio_buffer_secs;
+    let radio_max = settings.radio_max_kbps;
     let player = move || -> Result<Player, String> {
         // Ohne Audiogerät: stummer Ausgabeweg, Meldung einmal (Rückfrage 138)
         let p = match Player::open_device(device.as_deref()) {
@@ -644,6 +650,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         if let Some(pb) = playback {
             p.set_playback(pb);
         }
+        // Internetradio (Y1)
+        radio::attach(&p, radio_buffer, radio_max);
         Ok(p)
     };
     let overrides = start::Overrides {
@@ -680,6 +688,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         cover_dir: cover_dir(args.session_file.as_deref()),
     };
     let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
+    // Stream-Aufnahme (Y3): laufende Dateien abschließen
+    radio::finish_recordings();
     if let Some(p) = &windows.settings_path {
         if let Err(e) = windows.settings.save(p) {
             eprintln!(
@@ -866,6 +876,8 @@ fn run_play(args: &Args) -> Result<(), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
+    let st = load_settings(args.session_file.as_deref());
+    radio::attach(&player, st.radio_buffer_secs, st.radio_max_kbps);
     println!(
         "{}",
         i18n::trf(

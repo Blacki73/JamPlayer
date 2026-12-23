@@ -13,6 +13,9 @@
 //!   Globale Kürzel legt der Desktop fest; der Knopf fragt beim Portal erneut an.
 //! - **Bibliothek (W1):** Musikordner (hinzufügen über die Dateiauswahl, entfernen), Einlesen
 //!   starten bzw. abbrechen mit Fortschritt, Bewertungen in die Tags schreiben (Vorgabe aus).
+//! - **Aufnahme (Y3):** Zielordner (Klick: Ordnerauswahl), Dateinamen (Vorlagen zur Wahl,
+//!   eigene in `settings.json`), Format (Original oder ein Format des Konverters), nach Titeln
+//!   aufteilen, ersten (unvollständigen) Titel verwerfen.
 //! - **Über:** Version, Lizenz, Hinweis zur Cleanroom-Umsetzung.
 //!
 //! Auswahllisten werden mit den Pfeilknöpfen ‹ › (oder Klick in das Feld: nächster Wert)
@@ -21,8 +24,12 @@
 use std::path::PathBuf;
 
 use jam_core::{PlaybackSettings, ReplayGainMode};
+use jam_net::scrobble::ServiceId;
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
+use jam_session::settings::{
+    PodcastSettings, RecordSettings, ScrobbleSettings, PODCAST_DELETE_DAYS, PODCAST_REFRESH_HOURS,
+};
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
@@ -54,6 +61,12 @@ const ROW_H: i32 = 30;
 const FIELD_H: i32 = 22;
 const ARROW_W: i32 = 22;
 const KEY_ROW: i32 = 18;
+/// Zeilenhöhe der Tastenkürzel (Liste mit Bildlauf, Y6)
+const SHORTCUT_ROW: i32 = 18;
+/// Breite der Bildlaufleiste der Kürzelliste
+const SCROLL_W: i32 = 10;
+/// Höhe einer Zeile des Hinweises unter den Knöpfen
+const HINT_LINE: i32 = 14;
 const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
 /// Sichtbare Zeilen der Ordnerliste (Bibliothek)
@@ -66,15 +79,21 @@ pub enum Page {
     Interface,
     Shortcuts,
     Library,
+    Record,
+    Scrobble,
+    Podcasts,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
+    pub const ALL: [Page; 8] = [
         Page::Playback,
         Page::Interface,
         Page::Shortcuts,
         Page::Library,
+        Page::Record,
+        Page::Scrobble,
+        Page::Podcasts,
         Page::About,
     ];
 
@@ -84,6 +103,9 @@ impl Page {
             Page::Interface => tr("set.page.interface"),
             Page::Shortcuts => tr("set.page.shortcuts"),
             Page::Library => tr("set.page.library"),
+            Page::Record => tr("set.page.record"),
+            Page::Scrobble => tr("set.page.scrobble"),
+            Page::Podcasts => tr("set.page.podcasts"),
             Page::About => tr("set.page.about"),
         }
     }
@@ -102,6 +124,81 @@ pub enum RowId {
     QuickInfo,
     OnTop,
     CloseToTray,
+    /// Aufnahme (Y3)
+    RecFolder,
+    RecTemplate,
+    RecFormat,
+    RecSplit,
+    RecDiscard,
+    /// Scrobbling (Y4)
+    ScLb,
+    ScLbToken,
+    ScLastfm,
+    ScLastfmKeys,
+    ScLastfmLogin,
+    ScLibrefm,
+    ScLibrefmLogin,
+    ScRadio,
+    ScQueue,
+    ScExclude,
+    /// Podcasts (Y5)
+    PcRefresh,
+    PcAuto,
+    PcDelete,
+}
+
+/// Bedienung auf der Seite „Scrobbling“, die das Hauptfenster ausführt (Y4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrobbleAction {
+    /// ListenBrainz-Token eingeben
+    LbToken,
+    /// Last.fm: API-Schlüssel und Secret eingeben
+    LastfmKeys,
+    /// Anmelden, Anmeldung abschließen bzw. abmelden
+    Login(ServiceId),
+    /// Warteschlange jetzt senden
+    Flush,
+    /// Ordner aus- bzw. wieder einschließen (Ordnerauswahl)
+    Exclude,
+}
+
+/// Werte der Seite „Scrobbling“ (Y4): Einstellungen und vom Hauptfenster gebildete
+/// Beschriftungen (Zustand der Dienste).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScrobbleModel {
+    pub settings: ScrobbleSettings,
+    pub lb: String,
+    pub lastfm_keys: String,
+    pub lastfm: String,
+    pub librefm: String,
+    pub queue: String,
+    pub exclude: String,
+}
+
+/// Vorlagen der Aufnahme zur Wahl (Y3); Beschriftung aus der Sprachdatei.
+pub const RECORD_TEMPLATES: [(&str, &str); 4] = [
+    (
+        "%Station%/%Artist% - %Title%",
+        "set.rec.tpl.station_artist_title",
+    ),
+    ("%Station%/%Title%", "set.rec.tpl.station_title"),
+    ("%Station% - %Artist% - %Title%", "set.rec.tpl.flat"),
+    ("%Artist% - %Title%", "set.rec.tpl.artist_title"),
+];
+
+/// Formate der Aufnahme zur Wahl (Y3): Kennung wie in `settings.json`.
+pub const RECORD_FORMATS: [&str; 6] = ["original", "wav", "flac", "vorbis", "mp3", "opus"];
+
+fn record_format_label(id: &str) -> String {
+    match id {
+        "original" => tr("set.rec.original").to_owned(),
+        "wav" => "WAV".into(),
+        "flac" => "FLAC".into(),
+        "vorbis" => "Ogg Vorbis".into(),
+        "mp3" => "MP3".into(),
+        "opus" => "Opus".into(),
+        o => o.to_owned(),
+    }
 }
 
 /// Knöpfe.
@@ -154,6 +251,16 @@ pub enum Change {
     LibraryRescan,
     LibraryCancel,
     LibraryWriteRatings(bool),
+    /// Aufnahme (Y3): Einstellungen geändert
+    Record(RecordSettings),
+    /// Aufnahme: Ordnerauswahl für den Zielordner öffnen
+    RecordFolder,
+    /// Scrobbling (Y4): Einstellungen geändert
+    Scrobble(ScrobbleSettings),
+    /// Scrobbling: Bedienung (Eingabe, Anmeldung, Senden, Ausschluss)
+    ScrobbleAction(ScrobbleAction),
+    /// Podcasts (Y5)
+    Podcasts(PodcastSettings),
 }
 
 /// Ergebnis einer Bedienung.
@@ -186,6 +293,13 @@ pub struct Model {
     pub bindings: Bindings,
     /// Bibliothek; `None` = nicht verfügbar (ohne Sitzungsdatei)
     pub library: Option<LibraryModel>,
+    /// Aufnahme (Y3) und der Zielordner, der tatsächlich gilt
+    pub record: RecordSettings,
+    pub record_folder: String,
+    /// Scrobbling (Y4)
+    pub scrobble: ScrobbleModel,
+    /// Podcasts (Y5)
+    pub podcasts: PodcastSettings,
 }
 
 /// Werte der Seite „Bibliothek“ (W1).
@@ -245,6 +359,10 @@ impl Default for Model {
             close_to_tray: false,
             bindings: Bindings::default(),
             library: None,
+            record: RecordSettings::default(),
+            record_folder: String::new(),
+            scrobble: ScrobbleModel::default(),
+            podcasts: PodcastSettings::default(),
         }
     }
 }
@@ -252,8 +370,13 @@ impl Default for Model {
 /// Art einer Zeile.
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
-    Choice { options: Vec<String>, index: usize },
+    Choice {
+        options: Vec<String>,
+        index: usize,
+    },
     Toggle(bool),
+    /// Feld mit Text; Klick öffnet etwas (Ordnerauswahl)
+    Button(String),
 }
 
 /// Zeile einer Seite.
@@ -429,6 +552,135 @@ impl Model {
                     },
                 ]
             }
+            Page::Record => {
+                let r = &self.record;
+                let mut tpls: Vec<String> = RECORD_TEMPLATES
+                    .iter()
+                    .map(|(_, k)| tr(k).to_owned())
+                    .collect();
+                let tpl_index = match RECORD_TEMPLATES.iter().position(|(t, _)| *t == r.template) {
+                    Some(k) => k,
+                    None => {
+                        tpls.push(trf("set.rec.tpl.own", &[("template", &r.template)]));
+                        tpls.len() - 1
+                    }
+                };
+                vec![
+                    Row {
+                        id: RowId::RecFolder,
+                        label: tr("set.rec.folder"),
+                        kind: Kind::Button(self.record_folder.clone()),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecTemplate,
+                        label: tr("set.rec.template"),
+                        kind: Kind::Choice {
+                            options: tpls,
+                            index: tpl_index,
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecFormat,
+                        label: tr("set.rec.format"),
+                        kind: Kind::Choice {
+                            options: RECORD_FORMATS
+                                .iter()
+                                .map(|f| record_format_label(f))
+                                .collect(),
+                            index: RECORD_FORMATS
+                                .iter()
+                                .position(|f| *f == r.format)
+                                .unwrap_or(0),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecSplit,
+                        label: tr("set.rec.split"),
+                        kind: Kind::Toggle(r.split),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::RecDiscard,
+                        label: tr("set.rec.discard"),
+                        kind: Kind::Toggle(r.discard_first),
+                        enabled: r.split,
+                    },
+                ]
+            }
+            Page::Scrobble => {
+                let m = &self.scrobble;
+                let s = &m.settings;
+                let toggle = |id, label, on| Row {
+                    id,
+                    label: tr(label),
+                    kind: Kind::Toggle(on),
+                    enabled: true,
+                };
+                let button = |id, label, text: &String, enabled| Row {
+                    id,
+                    label: tr(label),
+                    kind: Kind::Button(text.clone()),
+                    enabled,
+                };
+                vec![
+                    toggle(RowId::ScLb, "set.sc.listenbrainz", s.listenbrainz),
+                    button(RowId::ScLbToken, "set.sc.token", &m.lb, true),
+                    toggle(RowId::ScLastfm, "set.sc.lastfm", s.lastfm),
+                    button(RowId::ScLastfmKeys, "set.sc.keys", &m.lastfm_keys, true),
+                    button(RowId::ScLastfmLogin, "set.sc.account", &m.lastfm, true),
+                    toggle(RowId::ScLibrefm, "set.sc.librefm", s.librefm),
+                    button(RowId::ScLibrefmLogin, "set.sc.account", &m.librefm, true),
+                    toggle(RowId::ScRadio, "set.sc.radio", s.radio),
+                    button(RowId::ScQueue, "set.sc.queue", &m.queue, true),
+                    button(RowId::ScExclude, "set.sc.exclude", &m.exclude, true),
+                ]
+            }
+            Page::Podcasts => {
+                let pc = &self.podcasts;
+                vec![
+                    Row {
+                        id: RowId::PcRefresh,
+                        label: tr("set.pc.refresh"),
+                        kind: Kind::Choice {
+                            options: PODCAST_REFRESH_HOURS
+                                .iter()
+                                .map(|&h| match h {
+                                    0 => tr("set.pc.refresh.manual").to_owned(),
+                                    1 => tr("set.pc.refresh.hour").to_owned(),
+                                    h => trf("set.pc.refresh.hours", &[("n", &h.to_string())]),
+                                })
+                                .collect(),
+                            index: nearest(&PODCAST_REFRESH_HOURS, pc.refresh_hours),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::PcAuto,
+                        label: tr("set.pc.auto"),
+                        kind: Kind::Toggle(pc.auto_download),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::PcDelete,
+                        label: tr("set.pc.delete"),
+                        kind: Kind::Choice {
+                            options: PODCAST_DELETE_DAYS
+                                .iter()
+                                .map(|&d| match d {
+                                    0 => tr("set.pc.delete.never").to_owned(),
+                                    1 => tr("set.pc.delete.day").to_owned(),
+                                    d => trf("set.pc.delete.days", &[("n", &d.to_string())]),
+                                })
+                                .collect(),
+                            index: nearest(&PODCAST_DELETE_DAYS, pc.delete_after_days),
+                        },
+                        enabled: true,
+                    },
+                ]
+            }
             Page::Shortcuts | Page::Library | Page::About => Vec::new(),
         }
     }
@@ -508,6 +760,70 @@ impl Model {
                 self.close_to_tray = !self.close_to_tray;
                 Change::CloseToTray(self.close_to_tray)
             }
+            RowId::RecFolder => Change::RecordFolder,
+            RowId::RecTemplate => {
+                let n = RECORD_TEMPLATES.len();
+                let k = RECORD_TEMPLATES
+                    .iter()
+                    .position(|(t, _)| *t == self.record.template)
+                    // eigene Vorlage: weiter mit der ersten bzw. letzten
+                    .unwrap_or(if step > 0 { n - 1 } else { 0 });
+                self.record.template = RECORD_TEMPLATES[cycle(n, k)].0.to_owned();
+                Change::Record(self.record.clone())
+            }
+            RowId::RecFormat => {
+                let k = RECORD_FORMATS
+                    .iter()
+                    .position(|f| *f == self.record.format)
+                    .unwrap_or(0);
+                self.record.format = RECORD_FORMATS[cycle(RECORD_FORMATS.len(), k)].to_owned();
+                Change::Record(self.record.clone())
+            }
+            RowId::RecSplit => {
+                self.record.split = !self.record.split;
+                Change::Record(self.record.clone())
+            }
+            RowId::RecDiscard => {
+                self.record.discard_first = !self.record.discard_first;
+                Change::Record(self.record.clone())
+            }
+            RowId::ScLb | RowId::ScLastfm | RowId::ScLibrefm | RowId::ScRadio => {
+                let s = &mut self.scrobble.settings;
+                let v = match id {
+                    RowId::ScLb => &mut s.listenbrainz,
+                    RowId::ScLastfm => &mut s.lastfm,
+                    RowId::ScLibrefm => &mut s.librefm,
+                    _ => &mut s.radio,
+                };
+                *v = !*v;
+                Change::Scrobble(s.clone())
+            }
+            RowId::ScLbToken => Change::ScrobbleAction(ScrobbleAction::LbToken),
+            RowId::ScLastfmKeys => Change::ScrobbleAction(ScrobbleAction::LastfmKeys),
+            RowId::ScLastfmLogin => {
+                Change::ScrobbleAction(ScrobbleAction::Login(ServiceId::LastFm))
+            }
+            RowId::ScLibrefmLogin => {
+                Change::ScrobbleAction(ScrobbleAction::Login(ServiceId::LibreFm))
+            }
+            RowId::ScQueue => Change::ScrobbleAction(ScrobbleAction::Flush),
+            RowId::PcRefresh => {
+                let n = PODCAST_REFRESH_HOURS.len();
+                let k = nearest(&PODCAST_REFRESH_HOURS, self.podcasts.refresh_hours);
+                self.podcasts.refresh_hours = PODCAST_REFRESH_HOURS[cycle(n, k)];
+                Change::Podcasts(self.podcasts.clone())
+            }
+            RowId::PcAuto => {
+                self.podcasts.auto_download = !self.podcasts.auto_download;
+                Change::Podcasts(self.podcasts.clone())
+            }
+            RowId::PcDelete => {
+                let n = PODCAST_DELETE_DAYS.len();
+                let k = nearest(&PODCAST_DELETE_DAYS, self.podcasts.delete_after_days);
+                self.podcasts.delete_after_days = PODCAST_DELETE_DAYS[cycle(n, k)];
+                Change::Podcasts(self.podcasts.clone())
+            }
+            RowId::ScExclude => Change::ScrobbleAction(ScrobbleAction::Exclude),
         };
         self.playback = pb;
         Some(change)
@@ -527,6 +843,10 @@ pub struct SettingsPane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// Bildlauf der Kürzelliste: erste sichtbare Zeile (Y6)
+    pub keys_scroll: usize,
+    /// Ziehen des Schiebers: Mausposition und Bildlauf beim Drücken
+    keys_drag: Option<(i32, usize)>,
 }
 
 impl SettingsPane {
@@ -541,6 +861,8 @@ impl SettingsPane {
             message: None,
             pos: None,
             generation: 0,
+            keys_scroll: 0,
+            keys_drag: None,
         }
     }
 
@@ -582,26 +904,86 @@ impl SettingsPane {
         Rect::new(CTRL_X, Self::row_y(k), size.0 as i32 - CTRL_X - 12, FIELD_H)
     }
 
+    /// Sichtbarer Bereich der Kürzelliste (mit Bildlaufleiste rechts; Y6, Bildlauf wie
+    /// `LayoutScrollView` aus W4: Rad, Schieber ziehen, Klick in die Leiste blättert).
+    fn keys_view(size: (u32, u32)) -> Rect {
+        let bottom = Self::shortcut_buttons(size)[0].1.y - 6;
+        Rect::new(BODY_X, TOP, size.0 as i32 - BODY_X - 12, bottom - TOP)
+    }
+
+    /// Ganze sichtbare Zeilen der Kürzelliste.
+    fn keys_rows(size: (u32, u32)) -> usize {
+        (Self::keys_view(size).h / SHORTCUT_ROW).max(1) as usize
+    }
+
+    /// Größter Bildlauf der Kürzelliste.
+    fn keys_max_scroll(size: (u32, u32)) -> usize {
+        ACTIONS.len().saturating_sub(Self::keys_rows(size))
+    }
+
+    /// Bildlaufleiste (Leiste, Schieber); `None`, wenn alles sichtbar ist.
+    fn keys_scrollbar(&self, size: (u32, u32)) -> Option<(Rect, Rect)> {
+        let max = Self::keys_max_scroll(size);
+        if max == 0 {
+            return None;
+        }
+        let v = Self::keys_view(size);
+        let track = Rect::new(v.right() - SCROLL_W, v.y, SCROLL_W, v.h);
+        let rows = Self::keys_rows(size);
+        let h = (track.h * rows as i32 / ACTIONS.len() as i32).max(16);
+        let y = track.y + (track.h - h) * self.keys_scroll.min(max) as i32 / max as i32;
+        Some((track, Rect::new(track.x, y, track.w, h)))
+    }
+
+    /// Feld des Kürzels Nr. `k` an seiner Stelle in der Liste (ohne Bildlauf).
     fn key_rect(k: usize, size: (u32, u32)) -> Rect {
         Rect::new(
             CTRL_X,
-            TOP + k as i32 * KEY_ROW,
-            size.0 as i32 - CTRL_X - 12,
-            KEY_ROW - 2,
+            TOP + k as i32 * SHORTCUT_ROW,
+            size.0 as i32 - CTRL_X - 12 - SCROLL_W - 6,
+            SHORTCUT_ROW - 2,
         )
     }
 
+    /// Feld des Kürzels Nr. `k` im Fenster (mit Bildlauf); `None`, wenn nicht sichtbar.
+    fn key_rect_shown(&self, k: usize, size: (u32, u32)) -> Option<Rect> {
+        let v = k.checked_sub(self.keys_scroll)?;
+        (v < Self::keys_rows(size)).then(|| Self::key_rect(v, size))
+    }
+
+    /// Bildlauf der Kürzelliste setzen (begrenzt); `true` bei Änderung.
+    pub fn scroll_keys_to(&mut self, s: usize, size: (u32, u32)) -> bool {
+        let s = s.min(Self::keys_max_scroll(size));
+        if s == self.keys_scroll {
+            return false;
+        }
+        self.keys_scroll = s;
+        self.generation += 1;
+        true
+    }
+
+    /// Kürzel Nr. `k` in den sichtbaren Bereich holen.
+    fn reveal_key(&mut self, k: usize, size: (u32, u32)) {
+        let rows = Self::keys_rows(size);
+        if k < self.keys_scroll {
+            self.scroll_keys_to(k, size);
+        } else if k >= self.keys_scroll + rows {
+            self.scroll_keys_to(k + 1 - rows, size);
+        }
+    }
+
+    /// „Vorgaben“ und „Globale Kürzel“ nebeneinander unter der Liste, darunter der Hinweis;
+    /// fest über der Fußleiste (Y6; die Liste darüber hat einen Bildlauf).
     fn shortcut_buttons(size: (u32, u32)) -> [(ButtonId, Rect); 2] {
-        let y = TOP + ACTIONS.len() as i32 * KEY_ROW + 4;
-        let w = size.0 as i32;
+        let hint = tr("set.global.hint").lines().count().max(1) as i32 * HINT_LINE;
+        let y = size.1 as i32 - FOOT_H - 6 - hint - 3 - FIELD_H;
+        let w = size.0 as i32 - BODY_X - 12;
+        let half = (w - 8) / 2;
         [
-            (
-                ButtonId::ResetKeys,
-                Rect::new(CTRL_X, y, w - CTRL_X - 12, FIELD_H),
-            ),
+            (ButtonId::ResetKeys, Rect::new(BODY_X, y, half, FIELD_H)),
             (
                 ButtonId::RebindGlobal,
-                Rect::new(BODY_X, y + 74, w - BODY_X - 12, FIELD_H),
+                Rect::new(BODY_X + half + 8, y, w - half - 8, FIELD_H),
             ),
         ]
     }
@@ -679,7 +1061,10 @@ impl SettingsPane {
             }
             Page::Shortcuts => {
                 for k in 0..ACTIONS.len() {
-                    if Self::key_rect(k, size).contains(x, y) {
+                    if self
+                        .key_rect_shown(k, size)
+                        .is_some_and(|r| r.contains(x, y))
+                    {
                         return Some(Target::Key(k));
                     }
                 }
@@ -695,7 +1080,7 @@ impl SettingsPane {
                         continue;
                     }
                     return Some(match row.kind {
-                        Kind::Toggle(_) => Target::Toggle(row.id),
+                        Kind::Toggle(_) | Kind::Button(_) => Target::Toggle(row.id),
                         Kind::Choice { .. } if x < r.x + ARROW_W => Target::Prev(row.id),
                         Kind::Choice { .. } => Target::Next(row.id),
                     });
@@ -720,6 +1105,7 @@ impl SettingsPane {
             Target::Prev(id) => self.apply_step(id, -1),
             Target::Next(id) | Target::Toggle(id) => self.apply_step(id, 1),
             Target::Key(k) => {
+                self.reveal_key(k, SETTINGS_SIZE);
                 self.capture = if self.capture == Some(k) {
                     None
                 } else {
@@ -791,8 +1177,61 @@ impl SettingsPane {
         }
     }
 
+    /// Bildlauf der Kürzelliste mit der Maus: Rad, Schieber, Leiste. `None`, wenn das
+    /// Ereignis nicht dazu gehört.
+    fn keys_pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Option<Action> {
+        if self.page != Page::Shortcuts {
+            self.keys_drag = None;
+            return None;
+        }
+        let redraw = |b: bool| if b { Action::Redraw } else { Action::None };
+        let rows = Self::keys_rows(size);
+        match ev {
+            PointerEvent::Wheel(x, y, d) if Self::keys_view(size).contains(x, y) => {
+                let s = if d > 0.0 {
+                    self.keys_scroll.saturating_sub(3)
+                } else {
+                    self.keys_scroll + 3
+                };
+                Some(redraw(self.scroll_keys_to(s, size)))
+            }
+            PointerEvent::Pressed(x, y, PointerButton::Left) => {
+                let (track, thumb) = self.keys_scrollbar(size)?;
+                if thumb.contains(x, y) {
+                    self.keys_drag = Some((y, self.keys_scroll));
+                    return Some(Action::None);
+                }
+                if !track.contains(x, y) {
+                    return None;
+                }
+                // Klick in die Leiste: eine Seite weiter bzw. zurück
+                let s = if y < thumb.y {
+                    self.keys_scroll.saturating_sub(rows)
+                } else {
+                    self.keys_scroll + rows
+                };
+                Some(redraw(self.scroll_keys_to(s, size)))
+            }
+            PointerEvent::Moved(_, y) => {
+                let (y0, s0) = self.keys_drag?;
+                let (track, thumb) = self.keys_scrollbar(size)?;
+                let free = (track.h - thumb.h).max(1);
+                let max = Self::keys_max_scroll(size) as i32;
+                let s = s0 as i32 + ((y - y0) * max + free / 2 * (y - y0).signum()) / free;
+                Some(redraw(self.scroll_keys_to(s.max(0) as usize, size)))
+            }
+            PointerEvent::Released(..) | PointerEvent::Left | PointerEvent::Cancel => {
+                self.keys_drag.take().map(|_| Action::None)
+            }
+            _ => None,
+        }
+    }
+
     /// Mausereignis (Koordinaten im Fenster).
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        if let Some(a) = self.keys_pointer(ev, size) {
+            return a;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -1012,32 +1451,61 @@ impl SettingsPane {
                     let label = if *on { tr("set.on") } else { tr("set.off") };
                     self.draw_text(s, &st, label, Rect::new(b.right() + 8, r.y, r.w - 24, r.h));
                 }
+                Kind::Button(text) => {
+                    button(s, r, c.field, c.border);
+                    self.draw_text(s, &st, text, Rect::new(r.x + 6, r.y, r.w - 12, r.h));
+                }
             }
         }
         // Hinweise unter den Zeilen
         let note = match page {
             Page::Playback if self.model.playback.is_none() => tr("set.playback.no_session"),
             Page::Playback => tr("set.device.next_start"),
+            Page::Record => tr("set.rec.note"),
+            Page::Scrobble => tr("set.sc.privacy"),
+            Page::Podcasts => tr("set.pc.note"),
             _ => "",
         };
         if !note.is_empty() {
             let mut st = self.style(false);
             st.color = c.dim;
             let y = Self::row_y(self.model.rows(page).len()) + 6;
-            self.draw_text(
-                s,
-                &st,
-                note,
-                Rect::new(BODY_X, y, size.0 as i32 - BODY_X - 12, FIELD_H),
-            );
+            for (k, line) in note.lines().enumerate() {
+                self.draw_text(
+                    s,
+                    &st,
+                    line,
+                    Rect::new(
+                        BODY_X,
+                        y + k as i32 * 18,
+                        size.0 as i32 - BODY_X - 12,
+                        FIELD_H,
+                    ),
+                );
+            }
         }
     }
 
     fn render_shortcuts(&self, s: &mut Surface, size: (u32, u32)) {
         let c = &self.palette;
         let w = size.0 as i32;
+        if let Some((track, thumb)) = self.keys_scrollbar(size) {
+            field_box(s, track, c.field, c.border);
+            let fill = if self.keys_drag.is_some() {
+                c.select
+            } else {
+                c.border
+            };
+            s.fill_rect(
+                Rect::new(thumb.x + 2, thumb.y + 2, thumb.w - 4, thumb.h - 4),
+                jam_render::Pargb::from_argb(fill),
+                &track,
+            );
+        }
         for (k, (id, _, _)) in ACTIONS.iter().enumerate() {
-            let r = Self::key_rect(k, size);
+            let Some(r) = self.key_rect_shown(k, size) else {
+                continue;
+            };
             let st = self.style(false);
             self.draw_text(
                 s,
@@ -1078,22 +1546,15 @@ impl SettingsPane {
             st.halign = HAlign::Center;
             self.draw_text(s, &st, t, r);
         }
-        let mut st = self.style(true);
-        let y = reset.bottom() + 8;
-        self.draw_text(
-            s,
-            &st,
-            tr("set.global.title"),
-            Rect::new(BODY_X, y, w - BODY_X - 12, 18),
-        );
-        st.bold = false;
+        let mut st = self.style(false);
         st.color = c.dim;
+        let y = reset.bottom() + 3;
         for (k, line) in tr("set.global.hint").lines().enumerate() {
             self.draw_text(
                 s,
                 &st,
                 line,
-                Rect::new(BODY_X, y + 20 + 16 * k as i32, w - BODY_X - 12, 16),
+                Rect::new(BODY_X, y + HINT_LINE * k as i32, w - BODY_X - 12, HINT_LINE),
             );
         }
     }
@@ -1263,6 +1724,127 @@ mod tests {
             PointerEvent::Pressed(r.x + r.w / 2, r.y + r.h / 2, PointerButton::Left),
             SETTINGS_SIZE,
         )
+    }
+
+    /// Y3: Seite „Aufnahme“: Ordner (Auswahl), Vorlage, Format, Aufteilen, Verwerfen.
+    #[test]
+    fn record_page() {
+        let mut p = pane();
+        p.model.record_folder = "/musik/Radioaufnahmen".into();
+        assert_eq!(click(&mut p, SettingsPane::page_rect(4)), Action::Redraw);
+        assert_eq!(p.page, Page::Record);
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        let next = |k: usize| {
+            let r = SettingsPane::ctrl_rect(k, SETTINGS_SIZE);
+            Rect::new(r.right() - 10, r.y, 5, r.h)
+        };
+        let prev = |k: usize| {
+            let r = SettingsPane::ctrl_rect(k, SETTINGS_SIZE);
+            Rect::new(r.x, r.y, 5, r.h)
+        };
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(0, SETTINGS_SIZE)),
+            Action::Apply(Change::RecordFolder)
+        );
+        let rec = |a: Action| match a {
+            Action::Apply(Change::Record(r)) => r,
+            a => panic!("{a:?}"),
+        };
+        assert_eq!(rec(click(&mut p, next(1))).template, "%Station%/%Title%");
+        assert_eq!(
+            rec(click(&mut p, prev(1))).template,
+            "%Station%/%Artist% - %Title%"
+        );
+        assert_eq!(rec(click(&mut p, next(2))).format, "wav");
+        assert_eq!(rec(click(&mut p, prev(2))).format, "original");
+        // eigene Vorlage aus der Datei: steht als „Eigene: …“ in der Liste
+        p.model.record.template = "%Title%".into();
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        assert_eq!(
+            rec(click(&mut p, next(1))).template,
+            "%Station%/%Artist% - %Title%"
+        );
+        // Aufteilen aus: „Ersten Titel verwerfen“ ausgegraut
+        assert!(!rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE)),
+            Action::None
+        );
+        assert!(rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
+        assert!(rec(click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE))).discard_first);
+        // Tastenkürzel: beide Knöpfe und der Hinweis im Fenster, die Liste darüber
+        click(&mut p, SettingsPane::page_rect(2));
+        let [(_, reset), (_, global)] = SettingsPane::shortcut_buttons(SETTINGS_SIZE);
+        let foot = SETTINGS_SIZE.1 as i32 - FOOT_H;
+        let hint = tr("set.global.hint").lines().count() as i32 * HINT_LINE;
+        assert!(reset.bottom() + 3 + hint <= foot && global.bottom() <= foot);
+        assert_eq!(reset.y, global.y);
+        assert!(SettingsPane::keys_view(SETTINGS_SIZE).bottom() < reset.y);
+        let rows = SettingsPane::keys_rows(SETTINGS_SIZE);
+        assert!(SettingsPane::key_rect(rows - 1, SETTINGS_SIZE).bottom() < reset.y);
+    }
+
+    /// Y6: Die Kürzelliste hat einen Bildlauf (Rad, Schieber ziehen, Klick in die Leiste);
+    /// jedes Kürzel lässt sich erreichen und belegen, die Knöpfe bleiben stehen.
+    #[test]
+    fn shortcut_list_scrolls() {
+        let mut p = pane();
+        let size = SETTINGS_SIZE;
+        click(&mut p, SettingsPane::page_rect(2));
+        let rows = SettingsPane::keys_rows(size);
+        assert!(
+            ACTIONS.len() > rows,
+            "Liste länger als der sichtbare Bereich"
+        );
+        let max = SettingsPane::keys_max_scroll(size);
+        let last = ACTIONS.len() - 1;
+        assert!(p.key_rect_shown(last, size).is_none());
+        let (track, thumb) = p.keys_scrollbar(size).unwrap();
+        assert_eq!(thumb.y, track.y);
+        // Rad nach unten: drei Zeilen, nie über das Ende hinaus
+        let v = SettingsPane::keys_view(size);
+        let (cx, cy) = (v.x + 20, v.y + 20);
+        assert_eq!(
+            p.pointer(PointerEvent::Wheel(cx, cy, -1.0), size),
+            Action::Redraw
+        );
+        assert_eq!(p.keys_scroll, 3.min(max));
+        for _ in 0..20 {
+            p.pointer(PointerEvent::Wheel(cx, cy, -1.0), size);
+        }
+        assert_eq!(p.keys_scroll, max);
+        let r = p.key_rect_shown(last, size).unwrap();
+        assert!(r.bottom() <= v.bottom());
+        // das letzte Kürzel belegen
+        assert_eq!(click(&mut p, r), Action::Redraw);
+        assert_eq!(p.capture, Some(last));
+        p.key(Some(Key::Escape), KeyModifiers::default());
+        // Schieber ganz nach oben ziehen
+        let (_, thumb) = p.keys_scrollbar(size).unwrap();
+        let (tx, ty) = (thumb.x + thumb.w / 2, thumb.y + thumb.h / 2);
+        p.pointer(PointerEvent::Pressed(tx, ty, PointerButton::Left), size);
+        assert_eq!(
+            p.pointer(PointerEvent::Moved(tx, ty - 400), size),
+            Action::Redraw
+        );
+        p.pointer(
+            PointerEvent::Released(tx, ty - 400, PointerButton::Left),
+            size,
+        );
+        assert_eq!(p.keys_scroll, 0);
+        // Klick unten in die Leiste: eine Seite weiter
+        let (track, thumb) = p.keys_scrollbar(size).unwrap();
+        click(&mut p, Rect::new(track.x, thumb.bottom() + 2, track.w, 2));
+        assert_eq!(p.keys_scroll, rows.min(max));
+        // Rad über den Knöpfen bewegt die Liste nicht
+        let [(_, reset), _] = SettingsPane::shortcut_buttons(size);
+        let before = p.keys_scroll;
+        assert_eq!(
+            p.pointer(PointerEvent::Wheel(reset.x + 4, reset.y + 4, 1.0), size),
+            Action::None
+        );
+        assert_eq!(p.keys_scroll, before);
+        assert!(p.render(size).is_some());
     }
 
     #[test]

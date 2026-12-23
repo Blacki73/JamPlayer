@@ -3,6 +3,9 @@
 //!
 //! Ein Textfeld mit dem bisherigen Namen (ganz markiert), darunter „Umbenennen“ und
 //! „Abbrechen“. Eingabe übernimmt, Escape bricht ab; ein leerer Name wird abgelehnt.
+//!
+//! Derselbe Dialog dient für „Adresse öffnen …“ (Y1, Internetradio): Feld „Adresse“, Knopf
+//! „Öffnen“; angenommen werden `http://` und `https://` (ohne Schema wird `http://` ergänzt).
 
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
@@ -50,8 +53,72 @@ pub enum Action {
     Rename(String),
 }
 
+/// Zweck des Dialogs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Playlist umbenennen (X2)
+    Rename,
+    /// Adresse öffnen (Y1)
+    Address,
+    /// Zugangsdaten fürs Scrobbling (Y4)
+    Secret(SecretField),
+    /// Podcast abonnieren (Y5): Adresse des Feeds
+    Podcast,
+}
+
+/// Eingabefeld fürs Scrobbling (Y4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretField {
+    ListenBrainzToken,
+    LastfmKey,
+    LastfmSecret,
+}
+
+impl Purpose {
+    /// Schlüssel der Texte: Titel, Feldname, Knopf, Fehlermeldung.
+    pub fn texts(self) -> [&'static str; 4] {
+        match self {
+            Purpose::Rename => [
+                "pl.rename.title",
+                "pl.rename.name",
+                "pl.rename.ok",
+                "pl.rename.err",
+            ],
+            Purpose::Address => ["url.title", "url.label", "url.ok", "url.err"],
+            Purpose::Podcast => ["pc.sub.title", "pc.sub.label", "pc.sub.ok", "url.err"],
+            Purpose::Secret(SecretField::ListenBrainzToken) => {
+                ["sc.lb.title", "sc.lb.label", "sc.ok", "sc.err"]
+            }
+            Purpose::Secret(SecretField::LastfmKey) => {
+                ["sc.key.title", "sc.key.label", "sc.next", "sc.err"]
+            }
+            Purpose::Secret(SecretField::LastfmSecret) => {
+                ["sc.secret.title", "sc.secret.label", "sc.ok", "sc.err"]
+            }
+        }
+    }
+}
+
+/// Eingegebene Adresse prüfen: `http(s)://host…`; ohne Schema wird `http://` ergänzt.
+pub fn normalize_address(s: &str) -> Option<String> {
+    let s = s.trim();
+    if s.is_empty() || s.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let full = if lower.starts_with("http://") || lower.starts_with("https://") {
+        s.to_owned()
+    } else if s.contains("://") {
+        return None;
+    } else {
+        format!("http://{s}")
+    };
+    jam_net::Url::parse(&full).ok().map(|_| full)
+}
+
 /// Zustand des Dialogs.
 pub struct NamePane {
+    pub purpose: Purpose,
     pub look: MenuLook,
     pub palette: Palette,
     /// Kennung der Playlist (`PlaylistId.0`)
@@ -62,6 +129,14 @@ pub struct NamePane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// Ablage für Strg+C/X/V (Desktop, sonst eigene)
+    pub clipboard: jam_desktop::clipboard::Clipboard,
+    /// Adresse (Y2, Antwort 279): letzte Adressen, neueste zuerst; ↑/↓ blättert
+    pub history: Vec<String>,
+    /// gewählter Eintrag der Liste; `None` = eigene Eingabe
+    hist_pos: Option<usize>,
+    /// eigene Eingabe vor dem Blättern
+    draft: String,
 }
 
 impl NamePane {
@@ -70,6 +145,7 @@ impl NamePane {
         let mut edit = TextEdit::new(name, false);
         edit.select_all();
         NamePane {
+            purpose: Purpose::Rename,
             look,
             palette,
             playlist,
@@ -77,6 +153,61 @@ impl NamePane {
             message: None,
             pos: None,
             generation: 0,
+            clipboard: Default::default(),
+            history: Vec::new(),
+            hist_pos: None,
+            draft: String::new(),
+        }
+    }
+
+    /// Letzte Adressen blättern: `older` = ↑ (ältere), sonst ↓ (neuere, zuletzt die eigene
+    /// Eingabe).
+    fn browse(&mut self, older: bool) -> Action {
+        if self.history.is_empty() {
+            return Action::None;
+        }
+        let next = match (self.hist_pos, older) {
+            (None, true) => {
+                self.draft = self.edit.text.clone();
+                Some(0)
+            }
+            (None, false) => return Action::None,
+            (Some(p), true) => Some((p + 1).min(self.history.len() - 1)),
+            (Some(0), false) => None,
+            (Some(p), false) => Some(p - 1),
+        };
+        self.hist_pos = next;
+        let text = match next {
+            Some(p) => self.history[p].clone(),
+            None => self.draft.clone(),
+        };
+        self.edit = TextEdit::new(&text, false);
+        self.edit.end(false);
+        self.message = None;
+        Action::Redraw
+    }
+
+    /// Dialog „Adresse öffnen“ (Y1), Feld leer.
+    pub fn address(look: MenuLook) -> NamePane {
+        NamePane {
+            purpose: Purpose::Address,
+            ..NamePane::open(look, 0, "")
+        }
+    }
+
+    /// Dialog „Podcast abonnieren“ (Y5), Feld leer.
+    pub fn podcast(look: MenuLook) -> NamePane {
+        NamePane {
+            purpose: Purpose::Podcast,
+            ..NamePane::open(look, 0, "")
+        }
+    }
+
+    /// Eingabe von Zugangsdaten (Y4), Feld mit dem bisherigen Wert.
+    pub fn secret(look: MenuLook, field: SecretField, value: &str) -> NamePane {
+        NamePane {
+            purpose: Purpose::Secret(field),
+            ..NamePane::open(look, 0, value)
         }
     }
 
@@ -129,11 +260,19 @@ impl NamePane {
     /// Übernehmen, wenn der Name nicht leer ist; sonst Meldung.
     fn validate(&mut self) -> Action {
         let name = self.edit.text.trim();
-        if name.is_empty() {
-            self.message = Some(tr("pl.rename.err").to_owned());
-            return Action::Redraw;
+        let value = match self.purpose {
+            Purpose::Rename => (!name.is_empty()).then(|| name.to_owned()),
+            Purpose::Address | Purpose::Podcast => normalize_address(name),
+            // Zugangsdaten: ohne Leerraum (leer = löschen)
+            Purpose::Secret(_) => (!name.chars().any(char::is_whitespace)).then(|| name.to_owned()),
+        };
+        match value {
+            Some(v) => Action::Rename(v),
+            None => {
+                self.message = Some(tr(self.purpose.texts()[3]).to_owned());
+                Action::Redraw
+            }
         }
-        Action::Rename(name.to_owned())
     }
 
     /// Ziel ausführen (Klick).
@@ -169,11 +308,14 @@ impl NamePane {
             }
             e.insert(t);
             self.message = None;
+            self.hist_pos = None;
             return Action::Redraw;
         }
         match k {
             Some(Key::Escape) => return Action::Close,
             Some(Key::Enter) => return self.validate(),
+            Some(Key::Up) if self.purpose == Purpose::Address => return self.browse(true),
+            Some(Key::Down) if self.purpose == Purpose::Address => return self.browse(false),
             Some(Key::Backspace) => e.backspace(),
             Some(Key::Delete) => e.delete(),
             Some(Key::Left) => e.left(m.shift),
@@ -181,6 +323,25 @@ impl NamePane {
             Some(Key::Home) => e.home(m.shift),
             Some(Key::End) => e.end(m.shift),
             Some(Key::Char('a')) if m.ctrl => e.select_all(),
+            // Zwischenablage (Y1: Adresse einfügen)
+            Some(Key::Char('c')) if m.ctrl => {
+                let s = e.selected_text();
+                if !s.is_empty() {
+                    self.clipboard.set(&s);
+                }
+                return Action::None;
+            }
+            Some(Key::Char('x')) if m.ctrl => {
+                let s = e.selected_text();
+                if !s.is_empty() {
+                    self.clipboard.set(&s);
+                    e.delete_selection();
+                }
+            }
+            Some(Key::Char('v')) if m.ctrl => {
+                let s = self.clipboard.get().replace(['\r', '\n'], " ");
+                self.edit.insert(s.trim());
+            }
             _ => return Action::None,
         }
         self.message = None;
@@ -257,16 +418,35 @@ impl NamePane {
         self.draw_text(
             &mut s,
             &self.style(true),
-            tr("pl.rename.title"),
+            tr(self.purpose.texts()[0]),
             Rect::new(46, 0, w - 60, HEAD_H),
         );
         self.draw_text(
             &mut s,
             &self.style(false),
-            tr("pl.rename.name"),
+            tr(self.purpose.texts()[1]),
             Rect::new(LABEL_X, FIELD_Y, CTRL_X - LABEL_X - 8, FIELD_H),
         );
         self.render_input(&mut s, Self::field_rect(size));
+        // Y2: Hinweis auf die letzten Adressen unter dem Feld
+        if self.purpose == Purpose::Address && !self.history.is_empty() {
+            let mut st = self.style(false);
+            st.color = (c.fg & 0x00FF_FFFF) | 0xA000_0000;
+            let hint = match self.hist_pos {
+                Some(p) => crate::i18n::trf(
+                    "url.history.pos",
+                    &[
+                        ("n", &(p + 1).to_string()),
+                        ("count", &self.history.len().to_string()),
+                    ],
+                ),
+                None => {
+                    crate::i18n::trf("url.history", &[("count", &self.history.len().to_string())])
+                }
+            };
+            let f = Self::field_rect(size);
+            self.draw_text(&mut s, &st, &hint, Rect::new(f.x, f.bottom() + 4, f.w, 18));
+        }
         let foot_y = h - FOOT_H;
         s.fill_rect(
             Rect::new(8, foot_y, w - 16, 1),
@@ -288,7 +468,7 @@ impl NamePane {
             let mut st = self.style(t == Target::Ok);
             st.halign = HAlign::Center;
             let label = if t == Target::Ok {
-                tr("pl.rename.ok")
+                tr(self.purpose.texts()[2])
             } else {
                 tr("pl.rename.cancel")
             };
@@ -324,6 +504,63 @@ mod tests {
             Action::Rename("Rock Ä".into())
         );
         assert_eq!(p.key(Some(Key::Escape), None, m), Action::Close);
+        assert!(p.render(NAME_SIZE).is_some());
+    }
+
+    /// Adresse (Y1): Schema prüfen bzw. ergänzen; Fehlermeldung bei Unsinn.
+    #[test]
+    fn address_dialog_validates() {
+        assert_eq!(
+            normalize_address(" https://radio.example:8000/live "),
+            Some("https://radio.example:8000/live".into())
+        );
+        assert_eq!(
+            normalize_address("127.0.0.1:8000/a.pls"),
+            Some("http://127.0.0.1:8000/a.pls".into())
+        );
+        assert_eq!(normalize_address("ftp://x/y"), None);
+        assert_eq!(normalize_address("a b"), None);
+        assert_eq!(normalize_address(""), None);
+        let mut p = NamePane::address(MenuLook::fallback(Default::default()));
+        p.clipboard.local_only = true;
+        let m = KeyModifiers::default();
+        // Strg+V fügt ein, Strg+A/Strg+X schneidet wieder aus
+        let ctrl = KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        };
+        p.clipboard.set("radio.test/a.pls\n");
+        assert_eq!(p.key(Some(Key::Char('v')), None, ctrl), Action::Redraw);
+        assert_eq!(p.edit.text, "radio.test/a.pls");
+        p.key(Some(Key::Char('a')), None, ctrl);
+        p.key(Some(Key::Char('x')), None, ctrl);
+        assert_eq!(p.edit.text, "");
+        // Y2: letzte Adressen mit ↑/↓, zurück zur eigenen Eingabe
+        p.history = vec!["a.test/1".into(), "b.test/2".into()];
+        p.key(None, Some("eigen"), m);
+        assert_eq!(p.key(Some(Key::Up), None, m), Action::Redraw);
+        assert_eq!(p.edit.text, "a.test/1");
+        p.key(Some(Key::Up), None, m);
+        p.key(Some(Key::Up), None, m);
+        assert_eq!(p.edit.text, "b.test/2");
+        assert!(p.render(NAME_SIZE).is_some());
+        p.key(Some(Key::Down), None, m);
+        p.key(Some(Key::Down), None, m);
+        assert_eq!(p.edit.text, "eigen");
+        assert_eq!(p.key(Some(Key::Down), None, m), Action::None);
+        p.key(Some(Key::Up), None, m);
+        assert_eq!(
+            p.key(Some(Key::Enter), None, m),
+            Action::Rename("http://a.test/1".into())
+        );
+        p.edit = TextEdit::new("", false);
+        assert_eq!(p.key(Some(Key::Enter), None, m), Action::Redraw);
+        assert!(p.message.is_some());
+        p.key(None, Some("localhost/x"), m);
+        assert_eq!(
+            p.key(Some(Key::Enter), None, m),
+            Action::Rename("http://localhost/x".into())
+        );
         assert!(p.render(NAME_SIZE).is_some());
     }
 

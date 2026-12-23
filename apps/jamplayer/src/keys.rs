@@ -83,12 +83,13 @@ impl Combo {
             key,
             ctrl: m.ctrl,
             alt: m.alt,
-            // Zeichen tragen die Umschalttaste schon in sich (`+`)
-            shift: m.shift && !matches!(key, Key::Char(_)),
+            // Zeichen tragen die Umschalttaste schon in sich (`+`); bei Buchstaben zählt sie
+            // (Y3b: Strg+Umschalt+R neben Strg+R)
+            shift: m.shift && !matches!(key, Key::Char(c) if !c.is_ascii_alphabetic()),
         }
     }
 
-    /// Passt die gedrückte Taste? Bei Zeichen zählt Umschalt nicht.
+    /// Passt die gedrückte Taste? Bei Zeichen außer Buchstaben zählt Umschalt nicht.
     pub fn matches(self, key: Key, m: KeyModifiers) -> bool {
         self == Combo::from_key(key, m)
     }
@@ -139,7 +140,7 @@ impl Combo {
                     _ => None,
                 }
             })?;
-        if matches!(c.key, Key::Char(_)) {
+        if matches!(c.key, Key::Char(x) if !x.is_ascii_alphabetic()) {
             c.shift = false;
         }
         Some(c)
@@ -186,7 +187,7 @@ impl Combo {
 }
 
 /// Belegbare Aktionen: Kennung, Vorgabe, Schlüssel der Beschriftung.
-pub const ACTIONS: [(&str, &str, &str); 17] = [
+pub const ACTIONS: [(&str, &str, &str); 22] = [
     ("play_pause", "Space", "keys.play_pause"),
     ("next", "Ctrl+Right", "keys.next"),
     ("previous", "Ctrl+Left", "keys.previous"),
@@ -206,6 +207,20 @@ pub const ACTIONS: [(&str, &str, &str); 17] = [
     ("playlist_new", "Ctrl+n", "keys.playlist_new"),
     ("playlist_rename", "F2", "keys.playlist_rename"),
     ("playlist_delete", "Ctrl+w", "keys.playlist_delete"),
+    // Y1: „Adresse öffnen …“ (Internetradio)
+    ("open_url", "Ctrl+u", "keys.open_url"),
+    // Y3: Stream-Aufnahme starten/beenden (JamPlayer-Vorschlag, Rückfrage 288)
+    ("record", "Ctrl+r", "keys.record"),
+    // Y3b: Radio-Browser (Vorschlag des Auftrags, Rückfrage 300)
+    ("radio_browser", "Ctrl+Shift+r", "keys.radio_browser"),
+    // Y5: Podcasts (JamPlayer-Vorschlag, Rückfrage 313)
+    ("podcasts", "Ctrl+Shift+p", "keys.podcasts"),
+    // Y6: „Podcast abonnieren …“ (JamPlayer-Vorschlag, Rückfrage 321; A wie „abonnieren“)
+    (
+        "podcast_subscribe",
+        "Ctrl+Shift+a",
+        "keys.podcast_subscribe",
+    ),
 ];
 
 /// Feste Tasten (Playlist, Dialoge), nicht belegbar.
@@ -419,6 +434,18 @@ mod tests {
         };
         assert_eq!(b.action(Key::Char('+'), shift), Some("volume_up"));
         assert_eq!(b.action(Key::Char('a'), CTRL), None);
+        // Y3b: Umschalt unterscheidet bei Buchstaben
+        let ctrl_shift = KeyModifiers {
+            ctrl: true,
+            shift: true,
+            ..KeyModifiers::default()
+        };
+        assert_eq!(b.action(Key::Char('r'), CTRL), Some("record"));
+        assert_eq!(b.action(Key::Char('r'), ctrl_shift), Some("radio_browser"));
+        assert_eq!(
+            b.combo("radio_browser").map(Combo::to_text).as_deref(),
+            Some("Ctrl+Shift+r")
+        );
         assert!(b.overrides().is_empty());
     }
 

@@ -22,6 +22,7 @@ use crate::decoder::FileDecoder;
 use crate::error::{AudioError, Result};
 use crate::output::DeviceOutput;
 use crate::pipe::{OutputPipe, SharedState};
+use crate::stream::{is_stream_url, Step, StreamDecoder, StreamOpener};
 use crate::transitions::{Crossfader, TrackShaper};
 
 /// Puffergröße in Sekunden (Vorlauf für lückenlose Übergänge).
@@ -57,6 +58,8 @@ pub struct Player {
     silent: Option<(Arc<std::sync::atomic::AtomicBool>, JoinHandle<()>)>,
     /// Zuletzt gesetzte Wiedergabeeinstellungen (für [`Player::playback`]).
     playback: std::sync::Mutex<PlaybackSettings>,
+    /// Öffnet Netzadressen (Y1).
+    opener: OpenerSlot,
 }
 
 impl Player {
@@ -101,6 +104,15 @@ impl Player {
         player
     }
 
+    /// Öffner für Netzadressen (`http://`, `https://`; Y1). Ohne ihn melden solche Quellen
+    /// einen Fehler.
+    pub fn set_stream_opener(&self, opener: Arc<dyn StreamOpener>) {
+        *self
+            .opener
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(opener);
+    }
+
     /// `true` bei stummem Ausgabeweg ([`Player::open_silent`]).
     pub fn is_silent(&self) -> bool {
         self.silent.is_some()
@@ -119,13 +131,15 @@ impl Player {
         let shared = SharedState::new(spec);
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (ev_tx, ev_rx) = mpsc::channel();
-        let engine = Engine::new(
+        let opener: OpenerSlot = Arc::default();
+        let mut engine = Engine::new(
             spec,
             output_layout(spec.channels, order),
             producer,
             shared.clone(),
             ev_tx,
         );
+        engine.opener = opener.clone();
         let thread = std::thread::Builder::new()
             .name("jam-audio-engine".into())
             .spawn(move || engine.run(cmd_rx))
@@ -139,6 +153,7 @@ impl Player {
             device: None,
             silent: None,
             playback: std::sync::Mutex::new(PlaybackSettings::default()),
+            opener,
         };
         (player, OutputPipe::new(consumer, shared, spec))
     }
@@ -293,8 +308,57 @@ pub fn render_until_finished(
     }
 }
 
+/// Gemeinsamer Zugriff auf den [`StreamOpener`] (Player setzt, Engine liest).
+type OpenerSlot = Arc<std::sync::Mutex<Option<Arc<dyn StreamOpener>>>>;
+
+/// Dekoder einer Datei oder eines Netzstroms (Y1).
+enum Dec {
+    File(FileDecoder),
+    Stream(StreamDecoder),
+}
+
+impl Dec {
+    fn spec(&self) -> AudioSpec {
+        match self {
+            Dec::File(d) => d.spec(),
+            Dec::Stream(d) => d.spec(),
+        }
+    }
+
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<Step> {
+        match self {
+            Dec::File(d) => d
+                .decode_next(out)
+                .map(|more| if more { Step::Data } else { Step::End }),
+            Dec::Stream(d) => d.decode_next(out),
+        }
+    }
+
+    fn seek_frame(&mut self, target: u64) -> Result<u64> {
+        match self {
+            Dec::File(d) => d.seek_frame(target),
+            Dec::Stream(d) => d.seek_frame(target),
+        }
+    }
+
+    /// Spulen möglich (Dateien immer, Netzströme nur mit spulbarer Quelle, Y5)?
+    fn seekable(&self) -> bool {
+        match self {
+            Dec::File(_) => true,
+            Dec::Stream(d) => d.seekable(),
+        }
+    }
+}
+
+/// Netzstrom im Aufbau (Y2, Antwort 273): Verbinden und Formaterkennung laufen in einem
+/// eigenen Thread, die Engine bleibt bedienbar.
+struct Connecting {
+    source: TrackSource,
+    rx: Receiver<crate::error::Result<(StreamDecoder, TrackInfo)>>,
+}
+
 struct Decoding {
-    dec: FileDecoder,
+    dec: Dec,
     info: TrackInfo,
     /// Abschnitt in Frames der Quelle; `frame` = nächstes zu dekodierendes Frame.
     start_frame: u64,
@@ -331,6 +395,9 @@ struct Engine {
     queue: VecDeque<TrackSource>,
     next_id: u64,
     decoding: Option<Decoding>,
+    connecting: Option<Connecting>,
+    /// Spulziel, das während des Verbindungsaufbaus kam (Y5: Fortsetzen einer Folge)
+    pending_seek: Option<Duration>,
     converter: Option<Converter>,
     shaper: Option<TrackShaper>,
     stretch: Option<TempoPitch>,
@@ -348,6 +415,7 @@ struct Engine {
     state: PlayerState,
     active: bool,
     last_position: Instant,
+    opener: OpenerSlot,
 }
 
 impl Engine {
@@ -372,6 +440,8 @@ impl Engine {
             queue: VecDeque::new(),
             next_id: 1,
             decoding: None,
+            connecting: None,
+            pending_seek: None,
             converter: None,
             shaper: None,
             stretch: None,
@@ -388,6 +458,7 @@ impl Engine {
             state: PlayerState::Stopped,
             active: false,
             last_position: Instant::now(),
+            opener: Arc::default(),
         }
     }
 
@@ -435,6 +506,8 @@ impl Engine {
             Command::Load(items) => {
                 self.reset_pipeline();
                 self.decoding = None;
+                self.connecting = None;
+                self.pending_seek = None;
                 self.queue = items.into();
                 self.start_queue();
             }
@@ -467,9 +540,12 @@ impl Engine {
                     .audible
                     .as_ref()
                     .map(|m| m.info.source())
-                    .or_else(|| self.decoding.as_ref().map(|d| d.info.source()));
+                    .or_else(|| self.decoding.as_ref().map(|d| d.info.source()))
+                    .or_else(|| self.connecting.as_ref().map(|c| c.source.clone()));
                 self.reset_pipeline();
                 self.decoding = None;
+                self.connecting = None;
+                self.pending_seek = None;
                 self.active = false;
                 self.set_state(PlayerState::Stopped);
             }
@@ -478,6 +554,8 @@ impl Engine {
                     self.rewind_lookahead();
                     self.reset_pipeline();
                     self.decoding = None;
+                    self.connecting = None;
+                    self.pending_seek = None;
                     self.advance();
                 }
             }
@@ -506,7 +584,11 @@ impl Engine {
     /// Der Decoder war schon am Ende der Warteschlange, die Ausgabe läuft aber noch: neu
     /// eingereihte Titel direkt anschließen.
     fn resume_queue(&mut self) {
-        if self.active && self.decoding.is_none() && self.state != PlayerState::Stopped {
+        if self.active
+            && self.decoding.is_none()
+            && self.connecting.is_none()
+            && self.state != PlayerState::Stopped
+        {
             self.advance();
         }
     }
@@ -536,6 +618,12 @@ impl Engine {
     /// vorausgelesene Titel wieder vorne in die Warteschlange gestellt.
     fn rewind_lookahead(&mut self) {
         let audible_id = self.audible.as_ref().map(|m| m.info.id);
+        // ein Strom im Aufbau ist nie hörbar: vorne wieder einreihen
+        if audible_id.is_some() {
+            if let Some(c) = self.connecting.take() {
+                self.queue.push_front(c.source);
+            }
+        }
         if let (Some(a), Some(d)) = (audible_id, &self.decoding) {
             if d.info.id != a {
                 let d = self.decoding.take().expect("geprüft");
@@ -549,7 +637,7 @@ impl Engine {
             self.next_id += 1;
             TrackId(self.next_id - 1)
         });
-        match Self::open_source(&source, id) {
+        match self.open_source(&source, id) {
             Ok(d) => Some(d),
             Err(e) => {
                 self.emit(PlayerEvent::TrackError {
@@ -562,8 +650,22 @@ impl Engine {
         }
     }
 
-    fn open_source(source: &TrackSource, id: TrackId) -> crate::error::Result<Decoding> {
-        let (mut dec, mut info) = FileDecoder::open(&source.path, id)?;
+    fn open_source(&self, source: &TrackSource, id: TrackId) -> crate::error::Result<Decoding> {
+        if is_stream_url(&source.path) {
+            return Err(AudioError::Unsupported(
+                "Netzstrom: nur über die Warteschlange".into(),
+            ));
+        }
+        let (d, info) = FileDecoder::open(&source.path, id)?;
+        Self::decoding_of(source, Dec::File(d), info)
+    }
+
+    /// Abschnitt, Startposition und Länge zu einem geöffneten Dekoder.
+    fn decoding_of(
+        source: &TrackSource,
+        mut dec: Dec,
+        mut info: TrackInfo,
+    ) -> crate::error::Result<Decoding> {
         let spec = dec.spec();
         let start_frame = spec.nearest_frame(source.start);
         let end_frame = source.end.map(|e| spec.nearest_frame(e));
@@ -691,12 +793,94 @@ impl Engine {
             match self.queue.pop_front() {
                 None => break None,
                 Some(source) => {
+                    // Netzstrom (Y1/Y2): im Hintergrund verbinden, danach `continue_with`
+                    if is_stream_url(&source.path) {
+                        if self.start_connect(source) {
+                            return;
+                        }
+                        continue;
+                    }
                     if let Some(d) = self.open(source, None) {
                         break Some(d);
                     }
                 }
             }
         };
+        self.continue_with(next);
+    }
+
+    /// Verbinden mit einem Netzstrom anstoßen; `false`, wenn es nicht geht (Fehler gemeldet).
+    fn start_connect(&mut self, source: TrackSource) -> bool {
+        let opener = self
+            .opener
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(opener) = opener else {
+            self.emit(PlayerEvent::TrackError {
+                path: source.path,
+                tag: source.tag,
+                message: "Netzadressen nicht verfügbar".into(),
+            });
+            return false;
+        };
+        self.next_id += 1;
+        let id = TrackId(self.next_id - 1);
+        let (tx, rx) = mpsc::channel();
+        let url = source.path.to_string_lossy().into_owned();
+        let tag = source.tag;
+        let spawned = std::thread::Builder::new()
+            .name("jam-audio-connect".into())
+            .spawn(move || {
+                let _ = tx.send(StreamDecoder::open(opener.as_ref(), &url, tag, id));
+            });
+        if let Err(e) = spawned {
+            self.emit(PlayerEvent::TrackError {
+                path: source.path,
+                tag: source.tag,
+                message: e.to_string(),
+            });
+            return false;
+        }
+        self.connecting = Some(Connecting { source, rx });
+        true
+    }
+
+    /// Strom im Aufbau fertig? Dann weiter wie beim Titelwechsel; `true`, wenn jetzt
+    /// dekodiert wird.
+    fn poll_connect(&mut self) -> bool {
+        let Some(c) = &self.connecting else {
+            return false;
+        };
+        let result = match c.rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(AudioError::Decode("Verbindungsaufbau abgebrochen".into()))
+            }
+        };
+        let source = self.connecting.take().expect("geprüft").source;
+        match result.and_then(|(d, info)| Self::decoding_of(&source, Dec::Stream(d), info)) {
+            Ok(d) => {
+                self.continue_with(Some(d));
+                if let Some(p) = self.pending_seek.take() {
+                    self.seek(p);
+                }
+            }
+            Err(e) => {
+                self.emit(PlayerEvent::TrackError {
+                    path: source.path,
+                    tag: source.tag,
+                    message: e.to_string(),
+                });
+                self.advance();
+            }
+        }
+        self.decoding.is_some()
+    }
+
+    /// Übergang zum geöffneten Titel `next` (bzw. Ende der Warteschlange).
+    fn continue_with(&mut self, next: Option<Decoding>) {
         // Resampler-Rest gehört noch zum alten Titel, wenn sich das Format ändert.
         let reusable = match (&self.converter, &next) {
             (Some(c), Some(d)) => c.accepts(d.dec.spec(), &d.info.channel_layout),
@@ -782,8 +966,23 @@ impl Engine {
         let (target, was_audible) = match (&self.audible, self.marks.front()) {
             (Some(a), _) => (a.clone(), true),
             (None, Some(m)) => (m.clone(), false),
-            (None, None) => return,
+            (None, None) => {
+                // Strom im Aufbau (Y5): nach dem Verbinden spulen
+                if self.connecting.is_some() {
+                    self.pending_seek = Some(pos);
+                }
+                return;
+            }
         };
+        // Netzstrom: Spulen nur mit spulbarer Quelle, die gerade dekodiert wird (Y1/Y5)
+        if is_stream_url(&target.info.path)
+            && !self
+                .decoding
+                .as_ref()
+                .is_some_and(|d| d.info.id == target.info.id && d.dec.seekable())
+        {
+            return;
+        }
         self.rewind_lookahead();
         if self.decoding.as_ref().map(|d| d.info.id) != Some(target.info.id) {
             if let Some(d) = self.decoding.take() {
@@ -853,11 +1052,37 @@ impl Engine {
             if self.state == PlayerState::Stopped {
                 return;
             }
+            if self.decoding.is_none() && !self.poll_connect() {
+                // Ende des Vorgängers schon geschrieben?
+                if self.pending_pos < self.pending.len() {
+                    continue;
+                }
+                return;
+            }
             let Some(d) = self.decoding.as_mut() else {
                 return;
             };
             self.decoded.clear();
-            let result = d.dec.decode_next(&mut self.decoded);
+            let result = match d.dec.decode_next(&mut self.decoded) {
+                // Netzpuffer leer: später wieder versuchen
+                Ok(Step::Pending) => return,
+                Ok(step) => Ok(step == Step::Data),
+                Err(e) => Err(e),
+            };
+            // neuer Teilstrom mit anderem Format (Y2): Konverter neu
+            if let Dec::Stream(s) = &mut d.dec {
+                if let Some(layout) = s.take_format_change() {
+                    let spec = s.spec();
+                    d.info.source_spec = spec;
+                    d.info.channel_layout = layout.clone();
+                    if let Some(c) = self.converter.as_mut() {
+                        let _ = c.flush(&mut self.converted);
+                    }
+                    self.emit_converted();
+                    self.converter = self.converter_for(spec, &layout).ok();
+                    continue;
+                }
+            }
             let path = d.info.path.clone();
             let tag = d.info.tag;
             let mut section_end = false;
@@ -943,6 +1168,7 @@ impl Engine {
             }
         }
         let drained = self.decoding.is_none()
+            && self.connecting.is_none()
             && self.queue.is_empty()
             && self.pending_pos >= self.pending.len()
             && self.marks.is_empty()

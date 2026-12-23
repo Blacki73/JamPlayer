@@ -330,3 +330,50 @@ fn collect_prefers_cue_tracks() {
         vec![Some(Duration::from_secs(1)), Some(Duration::from_secs(1))]
     );
 }
+
+/// BUG-023: Wird die laufende Playlist gelöscht, während noch Ereignisse der Engine zu
+/// vorab geöffneten Titeln anstehen (`TrackOpened`, `TrackStarted`), darf die Navigation
+/// danach nicht auf einen Eintrag der gelöschten Playlist zeigen.
+#[test]
+fn stale_events_after_forgetting_playlist_are_ignored() {
+    let d = TempDir::new("forget");
+    let files: Vec<PathBuf> = (1..=8).map(|i| d.path(&format!("{i}.wav"))).collect();
+    for (i, f) in files.iter().enumerate() {
+        wav(f, 1500, 1000 * (i as i16 + 1));
+    }
+    let (mut s, mut pipe) = session();
+    let (p, items) = playlist(&mut s, &files);
+    // eine zweite Playlist, damit die erste wirklich entfernt wird
+    s.playlists.create("Andere");
+    assert!(s.play_item(items[0]));
+    // bis zum ersten Titel verarbeiten; der zweite ist dann eingereiht
+    let mut buf = vec![0.0f32; 1024];
+    let t = Instant::now();
+    while s.now_playing().is_none() {
+        pipe.pull(&mut buf);
+        s.poll();
+        assert!(t.elapsed() < Duration::from_secs(10), "startet nicht");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Ausgabe weiter abnehmen, ohne Ereignisse zu verarbeiten: die Engine öffnet den
+    // eingereihten Titel, die Meldungen bleiben liegen
+    for _ in 0..40 {
+        pipe.pull(&mut buf);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    s.stop();
+    s.forget_playlist(p);
+    s.playlists.remove(p).unwrap();
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(300) {
+        pipe.pull(&mut buf);
+        s.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(s.nav.current(), None);
+    assert!(
+        s.now_playing().is_none_or(|(i, _)| i.playlist != p),
+        "{:?}",
+        s.now_playing().map(|(i, _)| i)
+    );
+}

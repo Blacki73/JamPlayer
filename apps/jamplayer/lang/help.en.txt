@@ -1,4 +1,4 @@
-JamPlayer – audio player with a skinned interface (test version 0.6)
+JamPlayer – audio player with a skinned interface (test version 0.7)
 
 Usage:
   jamplayer [--skin FILE] [INPUT...]      Skinned interface; with inputs a new playlist from the
