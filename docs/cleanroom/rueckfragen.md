@@ -2037,3 +2037,12 @@ Zusammengeführt (b09967f); Code identisch mit dem geprüften Stand t10-h1 (make
 | 443 | 2026-12-24 | Antwort 437 (Panik im Oberflächen-Thread) | **Sichern bei einer Panik.** Jedes Ereignis der Fensterschleife (`jam_render::window`) läuft unter `catch_unwind`; bei einer Panik ruft die Schleife einmal `WindowContent::emergency_save` (JamPlayer: dieselbe Funktion wie beim normalen Beenden – Einstellungen und Sitzung mit allen Playlists, Fenstern und Skin; Bibliothek über ihr eigenes Sichern), stellt danach keine Ereignisse mehr zu und endet mit einer Fehlermeldung (Exit-Code 1). Eine Panik beim Sichern wird abgefangen (Meldung „Sichern fehlgeschlagen“). Schreiben atomar: Zwischendatei, `fsync`, Umbenennen (neu: `fsync`). Der Zustand kann halb geändert sein (z. B. eine Playlist mitten im Sortieren) – gesichert wird, was da ist. Weiterlaufen nach der Panik wurde verworfen (Zustand der Oberfläche unklar). | Wie beschrieben. Frage: lieber nur sichern, wenn sich seit dem Start etwas geändert hat, oder eine Sicherungskopie (`state.json.bak`) statt Überschreiben? |
 | 444 | 2026-12-24 | PLAN H3 (Engpässe), `skin-layout.md` §5 | **Bilder erst bei Bedarf entpacken.** Beim Laden eines Skins wird je Bild nur noch die Signatur geprüft (unbekanntes Format bleibt eine Warnung beim Laden); entpackt wird beim ersten Zugriff (Zeichnen, Größe). Ein Bild mit beschädigtem Inhalt erscheint daher erst beim ersten Zeichnen als Meldung auf stderr statt in der Warnliste des Skins (`--debug`). Skalierte Kopien von Bildern legt JamPlayer nicht an (gezeichnet wird 1:1, Neun-Felder-Zerlegung beim Zeichnen), ein Zwischenspeicher mit Obergrenze dafür ist deshalb nicht nötig. | Wie beschrieben. Frage: einverstanden? |
 
+
+### Antwort des Spec-Teams zu 441–444 (2026-12-24)
+
+441: reicht als Nachweis; eine Messung mit echter Sammlung ist Teil der Checkliste 0.10.0 für den
+Projektinhaber. 442: einverstanden; Tag-Änderungen sind keine Playlist-Schritte. 443: Sichern und
+Beenden ist richtig; zusätzlich beim Notfall-Sichern die vorige Fassung als `.bak` behalten (eine
+Generation). 444: einverstanden; kaputte Bilder beim ersten Zeichnen zusätzlich in die Warnliste.
+
+Zusammengeführt (9b2c4b1); Code identisch mit dem geprüften Stand t10-h3 (make ci grün, 1214 Tests).

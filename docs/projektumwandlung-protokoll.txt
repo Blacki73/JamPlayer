@@ -5515,3 +5515,4 @@ Angepasste Tests: keine.
 Angepasste Tests: plmisc misc_menu_items (Rückgängig/Wiederholen nach dem Verlauf statt immer
   ausgegraut); Test-Literale der Playlist auf Tracks umgestellt (.into()).
 
+2026-12-24 Spec-Team: H3/H4 zusammengeführt (9b2c4b1), Antworten 441–444.
