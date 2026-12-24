@@ -128,6 +128,9 @@ pub struct TrackData {
     /// den Dateinamen ohne Endung, keine Dauer und als Zeile 2 den Hinweis
     /// [`PlaylistData::missing_text`], gedämpft.
     pub missing: bool,
+    /// Deaktiviert (H5d, Antwort zu 470): wird beim Weiterschalten übersprungen und wie
+    /// nicht verfügbare Einträge gedämpft gezeichnet (`FontDisabled` bzw. halbe Deckkraft).
+    pub disabled: bool,
     /// Radio-Strom (Y1): ohne Länge; die Liste zeigt keine Dauer.
     pub stream: bool,
     /// Bitrate in kbit/s aus dem Strom (`icy-br`, Y1); sonst aus Größe und Dauer berechnet.
@@ -155,6 +158,7 @@ impl TrackData {
             index,
             rating: None,
             missing: false,
+            disabled: false,
             stream: false,
             bitrate: None,
         }
@@ -666,6 +670,8 @@ impl PlaybackState {
         }) {
             r.set_toggle("TrayControl", "Pin", self.tray_pin);
             r.set_toggle("TrayControl", "StayOnTop", self.tray_on_top);
+            // H5d: `PinChildren` zeigt denselben Zustand [UNBESTÄTIGT, Rückfrage 477]
+            r.set_toggle("TrayControl", "PinChildren", self.tray_on_top);
         }
         // Schnellinfo (V3): Daten des Eintrags
         if let Some(t) = &self.qfi {

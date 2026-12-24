@@ -18,7 +18,7 @@ Alle Abläufe laufen über das `Makefile`.
 | `make fuzz` | Fuzzing aller Parser mit der eigenen Harness (`crates/jam-fuzz`, siehe „Fuzzing“): `FUZZ_SECS` je Ziel (Vorgabe 60), `FUZZ_SEED` (1), `FUZZ_TARGETS` (`all` oder Namen aus `target/debug/jam-fuzz list`), `FUZZ_JOBS` (Kerne) |
 | `make audit` | Sicherheitsmeldungen (H6): holt die RustSec-Datenbank als Archiv nach `AUDIT_DIR` (Vorgabe `~/.cache/jamplayer-audit`, nicht ins Repo) und gleicht `Cargo.lock` mit `tools/audit.py` ab; Funde → Exit-Code 1, „unmaintained“ nur als Hinweis, bewusst ignorierte Meldungen in `tools/audit-ignore.txt`. Braucht Netz, nicht in `make ci` |
 | `make msrv` | Prüfbau mit der kleinsten unterstützten Rust-Version (`rust-version` im Workspace, zurzeit 1.95; H6). Braucht die Toolchain: `rustup toolchain install 1.95 --profile minimal`; nicht in `make ci` |
-| `make bench` | Messungen zu Speicher und Tempo (H3, siehe „Messungen“): 4K-Skin (1×/2×/4×), Bibliothek und Playlist mit 50 000 Titeln, großer ACS4-Skin (H5b); Release-Bau, nicht in `make ci`; `BENCH_CASES` wählt Fälle |
+| `make bench` | Messungen zu Speicher und Tempo (H3, siehe „Messungen“): 4K-Skin (1×/2×/4×), Bibliothek und Playlist mit 50 000 Titeln, großer ACS4-Skin (H5b), Speicherung in der Datenbank (H5d); Release-Bau, nicht in `make ci`; `BENCH_CASES` wählt Fälle |
 | `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats + Fuzz-Kurzlauf gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
@@ -132,6 +132,12 @@ einem eigenen Prozess aus, damit Speicherwerte nicht vom vorigen Fall abhängen.
 - `bench_c_acs4_layouts` (H5c): eigener ACS4-Skin nach dem Muster aus Antwort 450 (viele
   Bilder, 55 große Layout-Gruppen mit Ausdrücken, Docking und Nebenformularen; etwa 2,4 MB
   Layouts) – gleiche Stufen; Größe über `ACS4_IMAGES` (2200), `ACS4_GROUPS` (55).
+- `bench_d_storage` (H5d): Bibliothek mit `LIB_N` Titeln (Vorgabe 50 000; Auftrag: auch
+  200 000) und Sitzung mit einer Playlist von 50 000 Einträgen in der gemeinsamen Datenbank
+  `jamplayer.db` – ganz speichern, Dateigröße, Laden (Start), Speicher, Suche (wenige
+  Treffer, 1 %, alle), Gruppieren, eine Änderung speichern; Sitzung ganz speichern, laden,
+  eine Änderung speichern. Die Konstanten `STORE_LIBRARY`/`STORE_SESSION` in `bench.rs`
+  auf `library.json`/`session.json` gesetzt messen den Stand vor H5d (JSON).
 
 Für fremde Skins (nur lokal, Dateien nicht im Repo): `jamplayer --skin-report DATEI` gibt
 Ladezeiten je Stufe, Ressourcen, Warnungen, Skriptfehler, verwendete Aktionen mit Stand der

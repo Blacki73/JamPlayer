@@ -152,13 +152,22 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   DTS-Kern, DSD (`.dsf`/`.dff`), Tracker-Module (MOD/S3M/XM/IT) und MIDI mit eigener SoundFont
   (Einstellungen → Wiedergabe) (`jamplayer --help`, Abschnitt „Formate“).
 - **Skin-Ordner:** Ohne `--skin` gilt der zuletzt benutzte Skin, sonst der erste Skin
-  (`.acs5`/`.acs4`/`.acs3`) in `$XDG_DATA_HOME/jamplayer/skins`
-  (Standard `~/.local/share/jamplayer/skins`). `--skin` nimmt einen Pfad oder den Namen eines
-  Skins in diesem Ordner, mit oder ohne Endung und ohne Groß-/Kleinschreibung
-  (`jamplayer --skin MeinSkin`).
-- **Sitzung:** Beim Schließen des Fensters werden Playlist, aktueller Titel, Position,
-  Lautstärke und Skin in `~/.config/jamplayer/session.json` gespeichert (`--session DATEI`,
-  `--no-session`).
+  (`.acs5`/`.acs4`/`.acs3`) in `~/.config/jamplayer/skins` (`$XDG_CONFIG_HOME/jamplayer/skins`)
+  und im bisherigen Ordner `~/.local/share/jamplayer/skins` (`$XDG_DATA_HOME/jamplayer/skins`);
+  bei gleichem Namen gilt `~/.config`. „Skin installieren“ und `.aimppack`-Pakete schreiben nach
+  `~/.config/jamplayer/skins`. `--skin` nimmt einen Pfad oder den Namen eines Skins in diesen
+  Ordnern, mit oder ohne Endung und ohne Groß-/Kleinschreibung (`jamplayer --skin MeinSkin`).
+- **Sitzung und Daten (seit 0.10):** Playlists, aktueller Titel, Position, Lautstärke und Skin,
+  die Musikbibliothek und die Podcast-Abos liegen in einer SQLite-Datenbank
+  `~/.config/jamplayer/jamplayer.db` (`$XDG_CONFIG_HOME/jamplayer`); geschrieben werden nur
+  geänderte Zeilen. Daneben bleiben `settings.json`, `smart-playlists.json`,
+  `scrobble-queue.json` und `scrobble-credentials.json`. Beim ersten Start werden vorhandene
+  Daten übernommen: `session.json` aus demselben Ordner, `library/library.json` und
+  `podcasts.json` aus `~/.local/share/jamplayer` in die Datenbank, Warteschlange und intelligente
+  Playlists nach `~/.config/jamplayer`; die Originale bleiben als Sicherung liegen.
+  Heruntergeladene Podcast-Folgen und Caches bleiben unter `~/.local/share/jamplayer` bzw.
+  `~/.cache`. `--session DATEI` wählt eine andere Datenbank (`.db`) oder eine JSON-Sitzung
+  (`.json`, Bibliothek dann in `library/` daneben); `--no-session`.
 - **Playlist bedienen:** Klick wählt, Umschalt+Klick einen Bereich, Strg+Klick einzelne
   Einträge dazu; Klick auf den Gruppenkopf wählt die Gruppe, sein Knopf klappt sie zu.
   Doppelklick oder Eingabe spielt; ↑/↓ (mit Umschalt: Bereich), Pos1, Ende, Bild ↑/↓,

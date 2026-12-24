@@ -1,0 +1,14 @@
+[package]
+name = "jam-store"
+description = "Gemeinsame SQLite-Datenbank (Bibliothek, Podcasts, Sitzung) und Ablageorte"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# H5d (Entscheidung des Projektinhabers 2026-12-24): SQLite mit mitgebauter Quelle
+# (Feature `bundled`, kein System-SQLite nötig). Begründete C-Ausnahme wie `ring`, siehe
+# PLAN §3; `unsafe` bleibt in rusqlite/libsqlite3-sys gekapselt.
+rusqlite = { version = "0.44", features = ["bundled"] }

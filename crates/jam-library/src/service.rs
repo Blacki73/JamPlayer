@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::db::{write_atomic, Library, LoadError};
 use crate::scan::{self, CoverCache};
+use crate::sqlstore::LibraryDb;
 use crate::watch::{Change, Watcher};
 
 /// Mindestabstand zwischen zwei Speichervorgängen wegen Statistik ([`LibraryService::tick`]).
@@ -25,9 +26,15 @@ pub const DEBOUNCE: Duration = Duration::from_millis(1000);
 /// Name der Datei im Bibliotheksordner.
 pub const LIBRARY_FILE: &str = "library.json";
 
-/// Standardort: `$XDG_DATA_HOME/jamplayer/library/library.json` (sonst
-/// `~/.local/share/jamplayer/library/library.json`).
+/// Standardort (H5d): die gemeinsame Datenbank `$XDG_CONFIG_HOME/jamplayer/jamplayer.db`.
 pub fn default_file() -> Option<PathBuf> {
+    jam_store::paths::db_file()
+}
+
+/// Bisheriger Ort der JSON-Datei (Übernahme beim ersten Start):
+/// `$XDG_DATA_HOME/jamplayer/library/library.json` (sonst
+/// `~/.local/share/jamplayer/library/library.json`).
+pub fn legacy_file() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -67,6 +74,8 @@ struct Shared {
     lib: Mutex<Library>,
     /// Ort der Datei; `None` = nur im Speicher
     file: Option<PathBuf>,
+    /// H5d: Verbindung zum Schreiben, wenn `file` eine Datenbank ist
+    db: Option<Mutex<LibraryDb>>,
     /// Datei einer neueren Version: nicht überschreiben
     read_only: bool,
     roots: Mutex<Vec<PathBuf>>,
@@ -89,6 +98,27 @@ impl Shared {
             return;
         };
         if self.read_only {
+            return;
+        }
+        if let Some(db) = &self.db {
+            // H5d: nur die Änderungen, außerhalb der Sperre der Bibliothek
+            let pending = {
+                let mut lib = lock(&self.lib);
+                if !lib.is_dirty() && lib.change_log().is_empty() {
+                    return;
+                }
+                lib.prune_pool();
+                lib.pending()
+            };
+            let gen = pending.generation;
+            match lock(db).write(&pending) {
+                Ok(()) => {
+                    lock(&self.lib).mark_saved(gen);
+                    self.saved_gen.store(gen, Ordering::Relaxed);
+                }
+                Err(e) => eprintln!("Bibliothek nicht gespeichert ({}): {e}", file.display()),
+            }
+            *lock(&self.last_save) = Instant::now();
             return;
         }
         let (text, gen) = {
@@ -274,19 +304,42 @@ impl LibraryService {
     /// Öffnet die Bibliothek aus `file` (`None` = nur im Speicher). Eine unlesbare Datei wird
     /// nicht überschrieben (nur im Speicher weiter); die Meldung kommt als zweiter Wert.
     pub fn open(file: Option<PathBuf>) -> (LibraryService, Option<String>) {
-        let (lib, read_only, warning) = match file.as_deref().map(Library::load) {
+        Self::open_importing(file, None)
+    }
+
+    /// Wie [`LibraryService::open`]; H5d: ist `file` eine Datenbank ohne Bibliothek, wird
+    /// `legacy` (`library.json` vom bisherigen Ort) übernommen – die Datei bleibt liegen.
+    pub fn open_importing(
+        file: Option<PathBuf>,
+        legacy: Option<&Path>,
+    ) -> (LibraryService, Option<String>) {
+        let mut db = None;
+        let (lib, read_only, warning) = match file.as_deref() {
             None => (Library::new(), false, None),
-            Some(Ok(l)) => (l, false, None),
-            Some(Err(e)) => {
-                let keep = matches!(e, LoadError::TooNew(_) | LoadError::Format(_));
-                (Library::new(), keep, Some(e.to_string()))
-            }
+            Some(f) if jam_store::is_db(f) => match Self::open_db(f, legacy) {
+                Ok((lib, writer)) => {
+                    db = Some(Mutex::new(writer));
+                    (lib, false, None)
+                }
+                Err(e) => {
+                    let keep = matches!(e, LoadError::TooNew(_) | LoadError::Format(_));
+                    (Library::new(), keep, Some(e.to_string()))
+                }
+            },
+            Some(f) => match Library::load(f) {
+                Ok(l) => (l, false, None),
+                Err(e) => {
+                    let keep = matches!(e, LoadError::TooNew(_) | LoadError::Format(_));
+                    (Library::new(), keep, Some(e.to_string()))
+                }
+            },
         };
         let generation = lib.generation();
         let s = LibraryService {
             shared: Arc::new(Shared {
                 lib: Mutex::new(lib),
                 file,
+                db,
                 read_only,
                 roots: Mutex::new(Vec::new()),
                 progress: Mutex::new(Progress::default()),
@@ -300,6 +353,21 @@ impl LibraryService {
             debounce: DEBOUNCE,
         };
         (s, warning)
+    }
+
+    /// Datenbank öffnen, ggf. `legacy` übernehmen, lesen; dazu eine Verbindung zum Schreiben.
+    fn open_db(f: &Path, legacy: Option<&Path>) -> Result<(Library, LibraryDb), LoadError> {
+        let writer = LibraryDb::open(f)?;
+        if let Some(j) = legacy {
+            match writer.import_json(j) {
+                Ok(true) => eprintln!("Bibliothek übernommen aus {}", j.display()),
+                Ok(false) => {}
+                // unlesbare alte Datei: nicht abbrechen, leer anfangen (Datei bleibt liegen)
+                Err(e) => eprintln!("Bibliothek aus {} nicht übernommen: {e}", j.display()),
+            }
+        }
+        let lib = LibraryDb::open(f)?.load()?;
+        Ok((lib, writer))
     }
 
     /// Ruhezeit der Überwachung ändern (Tests).

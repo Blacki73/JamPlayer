@@ -57,6 +57,19 @@
   Stimmung, `+`-Gruppen, `PREIMAGE`); XSPF mit AIMP-Erweiterungen (Name, markierter Eintrag,
   Ausschnitt `clipStart`/`clipFinish`, deaktiviert). Deaktivierte Einträge werden beim
   Weiterschalten übersprungen (469–471).
+- **Gemeinsame Datenbank (H5d):** Sitzung mit allen Playlists, Musikbibliothek und
+  Podcast-Abos liegen in einer SQLite-Datenbank `~/.config/jamplayer/jamplayer.db` (WAL,
+  Schema mit Versionsnummer und schrittweiser Migration). Geschrieben werden nur geänderte
+  Zeilen; die Suche der Bibliothek nutzt einen Volltextindex (FTS5, Trigramme) als Vorauswahl
+  bei gleichem Ergebnis. Vorhandene `session.json`, `library.json` und `podcasts.json` werden
+  beim ersten Start übernommen, die Originale bleiben liegen (473–475, 480).
+- **Playlist: Einträge deaktivieren (H5d, Antwort zu 470):** Kontextmenü „Deaktivieren“ bzw.
+  „Aktivieren“ und Strg+Leertaste (belegbar); deaktivierte Einträge erscheinen gedämpft
+  (`FontDisabled` bzw. halbe Deckkraft) (478).
+- **ACS4: Fensterbefehle (H5d):** `<Formular>.Visible` blendet eingedockte Formulare bzw.
+  Equalizer, Infobox und Bibliothek ein und aus; `<Hauptformular>.Pin` schaltet „Immer im
+  Vordergrund“, `PlaylistFrame.Pin` dockt an bzw. ab, `TrayControl.PinChildren` wie „Immer im
+  Vordergrund“ der Tray-Steuerung (476, 477).
 
 ### Geändert
 
@@ -115,6 +128,31 @@
   Einstellungen als `.bak` erhalten (Antwort 443).
 - Beschädigte Skin-Bilder erscheinen beim ersten Entpacken zusätzlich in der Warnliste des
   Skins (Antwort 444).
+- **Ablageorte (H5d):** Datenbank und Zustandsdateien unter `$XDG_CONFIG_HOME/jamplayer`
+  (Standard `~/.config/jamplayer`); `scrobble-queue.json` und `smart-playlists.json` werden
+  vom bisherigen Ort `~/.local/share/jamplayer` übernommen (Original bleibt). Skins kommen
+  zusätzlich aus `~/.config/jamplayer/skins` (gewinnt bei gleichem Namen; der bisherige
+  Ordner bleibt Suchort); „Skin installieren“ und `.aimppack` schreiben dorthin.
+  Podcast-Folgen und Caches bleiben, wo sie waren.
+- **Speicherung (H5d)**, `make bench` Fall `bench_d_storage` (vorher JSON → nachher
+  Datenbank; Rechner teils unter Last):
+
+  | Messung | 50 000 Titel | 200 000 Titel |
+  |---|---|---|
+  | Bibliothek laden (Start) | 203 → 162 ms | 848 → 738 ms |
+  | Speicher nach Laden | 35 → 20 MiB | 72 → 69 MiB |
+  | Suche, wenige Treffer | 6,5 → 0,9 ms | 28 → 1,6 ms |
+  | Suche, 1 % / alle | 9,9 / 10,5 → 10,3 / 12,9 ms | 37 / 43 → 39 / 51 ms |
+  | Gruppieren (längste) | 6,5 → 6,6 ms | 26 → 40 ms |
+  | Eine Änderung speichern | 50 → 23 ms | 213 → 18 ms |
+  | Bibliothek ganz speichern | 66 → 950 ms | 211 → 4120 ms |
+  | Datei | 16 → 33 MiB | 64 → 134 MiB |
+  | Sitzung (50 000 Einträge) laden | 44 → 51 ms | |
+  | Sitzung: Änderung speichern | 32 → 31 ms | |
+
+- **Start großer ACS4-Skins (H5d):** Layouts je Ladevorgang nur einmal gelesen, Bilder des
+  ersten Bildes parallel entpackt; eigenes Muster (`bench_c_acs4_layouts`) 352 → 286 ms, mit
+  150 Gruppen 864 → 633 ms (479).
 
 ### Behoben
 

@@ -602,6 +602,7 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     let Some(desk) = desktop_or_hand_over(args) else {
         return Ok(());
     };
+    adopt_legacy_files(args.session_file.as_deref());
     let saved = match &args.session_file {
         Some(p) => match jam_session::state::SessionState::load(p) {
             Ok(s) => s,
@@ -621,11 +622,11 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         },
         None => None,
     };
-    let dir = start::skins_dir();
+    let dirs = start::skin_dirs();
     let skin = start::choose_skin(
         args.skin.as_deref(),
         saved.as_ref().and_then(|s| s.skin.as_deref()),
-        dir.as_deref(),
+        &dirs,
     )?;
     let mut entries = Vec::new();
     if !args.files.is_empty() {
@@ -706,6 +707,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             .as_deref()
             .map(jam_session::settings::path_for),
         library_file: library_file(args.session_file.as_deref()),
+        library_legacy: library_legacy(args.session_file.as_deref()),
+        podcast_db: podcast_db(args.session_file.as_deref()),
         cover_dir: cover_dir(args.session_file.as_deref()),
     };
     // Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437)
@@ -788,22 +791,81 @@ fn save_all(
                 )
             );
         }
+        // H5d: Datenbank auf den Stand bringen (WAL übertragen), auch nach einer Panik
+        jam_session::state::finish(path);
     }
 }
 
-/// Ort der Bibliothek (W1, Rückfrage 219): zur Standard-Sitzung
-/// `$XDG_DATA_HOME/jamplayer/library/library.json`, zu einer eigenen Sitzungsdatei
-/// (`--session`) daneben im Ordner `library`; ohne Sitzungsdatei keine Bibliothek.
+/// Ort der Bibliothek (W1, Rückfrage 219; H5d): ist die Sitzung eine Datenbank (Standard
+/// `~/.config/jamplayer/jamplayer.db`), liegt die Bibliothek darin; zu einer eigenen
+/// JSON-Sitzungsdatei (`--session x.json`) wie bisher daneben in `library/library.json`;
+/// ohne Sitzungsdatei keine Bibliothek.
 fn library_file(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
     let s = session_file?;
-    if Some(s) == jam_session::state::default_path().as_deref() {
-        jam_library::service::default_file()
+    if jam_store::is_db(s) {
+        Some(s.to_path_buf())
     } else {
         Some(
             s.parent()?
                 .join("library")
                 .join(jam_library::service::LIBRARY_FILE),
         )
+    }
+}
+
+/// H5d: bisherige Bibliotheksdatei, die beim ersten Start in die Datenbank übernommen wird:
+/// zur Standard-Sitzung `$XDG_DATA_HOME/jamplayer/library/library.json`, sonst
+/// `library/library.json` neben der Sitzungsdatei.
+fn library_legacy(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
+    let s = session_file?;
+    if !jam_store::is_db(s) {
+        return None;
+    }
+    if Some(s) == jam_session::state::default_path().as_deref() {
+        jam_library::service::legacy_file()
+    } else {
+        Some(
+            s.parent()?
+                .join("library")
+                .join(jam_library::service::LIBRARY_FILE),
+        )
+    }
+}
+
+/// H5d: Datenbank der Podcasts – die Sitzungsdatenbank bzw. `jamplayer.db` neben einer
+/// JSON-Sitzungsdatei; ohne Sitzungsdatei keine (nur im Speicher).
+fn podcast_db(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
+    let s = session_file?;
+    if jam_store::is_db(s) {
+        Some(s.to_path_buf())
+    } else {
+        Some(s.parent()?.join(jam_store::DB_FILE))
+    }
+}
+
+/// H5d: Zustandsdateien vom bisherigen Ort (`~/.local/share/jamplayer`) einmalig nach
+/// `~/.config/jamplayer` übernehmen (Original bleibt). Nur zur Standard-Sitzung; Bibliothek,
+/// Podcasts und Sitzung liest die Datenbank selbst ein.
+fn adopt_legacy_files(session_file: Option<&std::path::Path>) {
+    let Some(s) = session_file else {
+        return;
+    };
+    let adopted = if Some(s) == jam_session::state::default_path().as_deref() {
+        jam_store::paths::adopt_legacy()
+    } else if jam_store::is_db(s) {
+        // eigene Datenbank-Sitzung: Definitionen der intelligenten Playlists aus `library/`
+        // daneben übernehmen (wie die Bibliothek selbst)
+        s.parent()
+            .map(|d| jam_store::paths::adopt_files(d, d))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for p in adopted {
+        eprintln!(
+            "{}",
+            i18n::trf("msg.adopted", &[("path", &p.display().to_string())])
+        );
     }
 }
 

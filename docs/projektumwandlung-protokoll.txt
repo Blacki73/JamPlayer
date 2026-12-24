@@ -5624,3 +5624,50 @@ Angepasste Tests: ui_menus.rs more_popup_menus_and_bookmarks (pmJump ist jetzt b
   pmNochUnbekannt); skinwin main_menu_on_top_and_skins (Skins-Untermenü hat jetzt Trenner und
   „Skin installieren …“, 4 statt 2 Einträge).
 2026-12-24 Spec-Team: H5c zusammengeführt (e7ccd0e), Antworten 453–472; ACS4 nachgemessen.
+2026-12-24 Implementierungs-Team: H5d „SQLite, Ablageorte, ACS4-Reste“ auf t10-h5d (ab
+  caa1ded), Rückfragen 473–480. Version bleibt 0.9.0. Fremdskins und testdata/thirdparty
+  nicht gelesen; alle Testdaten synthetisch; nur Quelltext von rusqlite/libsqlite3-sys (MIT)
+  zur Prüfung gelesen.
+- Neue Abhängigkeit rusqlite 0.44 (bundled, SQLite 3.55, C-Ausnahme wie ring) im neuen Crate
+  jam-store (open/Migration über PRAGMA user_version, Fehler TooNew, WAL, synchronous=FULL,
+  checkpoint; paths.rs: config_dir, legacy_dir, db_file, skin_dirs, install_skin_dir,
+  adopt/adopt_legacy). PLAN §3 begründet, Lizenzliste neu erzeugt.
+- jam-library: sqlstore.rs (ChangeLog je Titel, LibraryDb schreibt nur Geändertes mit
+  UPSERT, Nebenindizes ab 2000 Zeilen neu, FTS5-Trigramm als Vorauswahl der Suche bis 0,5 %
+  Treffer, Ergebnis wie im Speicher), Übernahme von library.json (Marke lib.created),
+  service open_importing, default_file → jamplayer.db.
+- jam-net podcast/store.rs (pc_sub/pc_episode, Prüfsummen, Übernahme podcasts.json);
+  Scrobble-Warteschlange neben settings.json. jam-session sessdb.rs (sess_state/playlist/
+  entry, nur geänderte Zeilen, Übernahme session.json, finish → checkpoint, auch nach dem
+  Notfall-Sichern).
+- jamplayer: main.rs library_file/library_legacy/podcast_db, adopt_legacy_files; start.rs
+  skin_dirs/skins_in_all (erster Ordner gewinnt), Installieren nach ~/.config/jamplayer/skins;
+  winvis.rs (<Formular>.Visible/.Pin), Form::toggle_docked, PinChildren; plmisc
+  Deaktivieren/Aktivieren, TrackData::disabled, Taste toggle_disabled (Strg+Leertaste).
+- ACS4-Start: FormLoader merkt vorbereitete Layout-Wurzeln (LoadCtx::roots), Form::render
+  entpackt Bilder sichtbarer Objekte vorab parallel (bis 8 Fäden). bench_c_acs4_layouts
+  352 → 286 ms, 150 Gruppen 864 → 633 ms.
+- make bench: Fall bench_d_storage (LIB_N), Zahlen vorher/nachher in CHANGELOG und Rückfrage 473.
+- README, Hilfe (help.de/en.txt, --help), BUILD.md angepasst.
+- Tests: jam-store open_migrate_and_too_new, paths bases_and_adoption; jam-library
+  sqlstore index_candidates, tests/sqlstore.rs roundtrip_and_only_changes,
+  search_with_index_equals_memory, import_json_once_and_too_new; jam-net podcast store
+  import_and_changed_rows; jam-session tests/sessdb.rs roundtrip_and_only_changed_rows,
+  import_legacy_and_version; jamplayer start skin_dirs_merge_first_wins, winvis
+  names_and_pins, skinwin window_visible_and_pin_on_form_names, plmisc
+  disable_and_enable_entries.
+Angepasste Tests: skinwin playlist_context_menu (neuer Eintrag „Deaktivieren“, Höhe 12 statt
+  11 Einträge); start.rs skins_dir_follows_xdg ersetzt durch skin_dirs_merge_first_wins,
+  skin_choice_order und resolve_skin_arg-Tests mit Ordnerliste statt Option (first_skin
+  entfällt); pcctl subscribe_stream_resume_played_download prüft jamplayer.db statt
+  podcasts.json; formwins
+  tray_control_pins_focus_and_levels um PinChildren ergänzt; tests/gui.rs
+  podcast_subscribe_stream_resume liest die Abos aus conf/jamplayer.db,
+  settings_language_and_skin setzt XDG_CONFIG_HOME (Skin-Ordner leer halten);
+  context_menu_items (Bildvergleich der Kontextmenüs) mit „Deaktivieren“, dadurch in
+  menus_open_choose_and_shortcuts „Ausgewählte entfernen“ 20 px tiefer und in
+  convert_two_titles_to_flac/smoke_convert_wav „Konvertieren …“ Zeile 8 statt 7.
+  plmisc undo_redo_menu_and_keys: Titel 60 s statt 1 s (window_len), weil die Wiedergabe in
+  make ci unter Last vor der Prüfung „läuft weiter“ endete (zweimal rot, einzeln grün).
+- Vor dem Commit gefunden: der Podcast-Ort wurde erst nach set_settings gesetzt (pc_init
+  dort), die Abos landeten am Standardort; jetzt davor (GUI-Test podcast_subscribe_stream_resume).

@@ -826,8 +826,8 @@ impl Form {
                     nx += 1;
                     let mut s1 = self.pl_style(i, "ItemLine1Fonts", &states, HAlign::Left);
                     let mut s2 = self.pl_style(i, "ItemLine2Fonts", &states, HAlign::Left);
-                    // nicht verfügbar (§3.9): beide Zeilen gedämpft
-                    if t.missing {
+                    // nicht verfügbar (§3.9) bzw. deaktiviert (H5d): beide Zeilen gedämpft
+                    if t.missing || t.disabled {
                         let c = self.missing_color(&s2);
                         s1.color = c;
                         s2.color = c;

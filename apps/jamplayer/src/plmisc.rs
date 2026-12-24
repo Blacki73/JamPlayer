@@ -381,6 +381,79 @@ impl FormWindow {
     }
 }
 
+/// H5d (Antwort zu 470): deaktivierte Einträge umschalten. Sie werden grau gezeichnet
+/// (`FontDisabled` bzw. halbe Deckkraft, wie nicht verfügbare) und beim Weiterschalten
+/// übersprungen.
+impl FormWindow {
+    /// Einträge, auf die das Kontextmenü wirkt: markierte, sonst der fokussierte.
+    fn menu_entry_keys(&self) -> Vec<usize> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let mut ks = ui.selected_items();
+        if ks.is_empty() {
+            ks.extend(ui.focused_item());
+        }
+        ks.retain(|&k| k < self.shown_len());
+        ks
+    }
+
+    /// Sind alle Einträge des Kontextmenüs deaktiviert? `None`: keine Einträge.
+    pub fn menu_entries_disabled(&self) -> Option<bool> {
+        let ks = self.menu_entry_keys();
+        let s = &self.live.as_ref()?.session;
+        let list = shown_playlist(s).and_then(|id| s.playlists.get(id))?;
+        let v: Vec<bool> = ks
+            .iter()
+            .filter_map(|&k| list.entries().get(k).map(|e| e.disabled))
+            .collect();
+        (!v.is_empty()).then(|| v.iter().all(|&d| d))
+    }
+
+    /// Menüeintrag „Deaktivieren“ bzw. „Aktivieren“ (alle gewählten schon deaktiviert).
+    pub fn disable_item(&self) -> MenuItem {
+        let state = self.menu_entries_disabled();
+        let text = if state == Some(true) {
+            tr("menu.entries.enable")
+        } else {
+            tr("menu.entries.disable")
+        };
+        let item = MenuItem::new("entries.toggle_disabled", text)
+            .enabled(state.is_some() && self.shown_smart().is_none());
+        super::menus::with_key(item, self.bindings.label("toggle_disabled"))
+    }
+
+    /// Gewählte Einträge deaktivieren bzw. (alle schon deaktiviert) aktivieren.
+    pub fn toggle_disabled(&mut self) -> bool {
+        let Some(all) = self.menu_entries_disabled() else {
+            return false;
+        };
+        if self.shown_smart().is_some() {
+            return false;
+        }
+        let ks = self.menu_entry_keys();
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &mut live.session;
+        let Some(id) = shown_playlist(s) else {
+            return false;
+        };
+        let Ok(list) = s.playlists.get_mut(id) else {
+            return false;
+        };
+        let ids: Vec<_> = ks
+            .iter()
+            .filter_map(|&k| list.entries().get(k).map(|e| e.id))
+            .collect();
+        for e in ids {
+            list.update(e, |x| x.disabled = !all);
+        }
+        // eingereihten Nachfolger neu bestimmen (übersprungene Einträge)
+        s.refresh();
+        self.update();
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -397,6 +470,11 @@ mod tests {
 
     /// Fenster mit Playlist „Default“ aus drei WAV-Dateien „Lied 1“ … (je 1 s).
     fn window(tag: &str) -> (FormWindow, PathBuf) {
+        window_len(tag, 10)
+    }
+
+    /// Wie [`window`], Titel je `tenths` Zehntelsekunden lang.
+    fn window_len(tag: &str, tenths: u32) -> (FormWindow, PathBuf) {
         let dir = std::env::temp_dir().join(format!("jam-f6c-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub")).unwrap();
@@ -408,7 +486,7 @@ mod tests {
         let files: Vec<_> = (1..=3)
             .map(|n| {
                 let p = dir.join(format!("{n}.wav"));
-                wav(&p, 8000, 10, &format!("Lied {n}"));
+                wav(&p, 8000, tenths, &format!("Lied {n}"));
                 jam_playlist::Entry::file(p)
             })
             .collect();
@@ -427,6 +505,50 @@ mod tests {
             .as_ref()
             .and_then(|l| shown_playlist(&l.session))
             .unwrap()
+    }
+
+    /// H5d (Antwort zu 470): „Deaktivieren“ im Kontextmenü (und Strg+Leertaste) schaltet die
+    /// gewählten Einträge; sie werden grau gezeichnet (Überspringen: `jam-playlist`,
+    /// `disabled_entries_are_skipped`); danach heißt der Eintrag „Aktivieren“.
+    #[test]
+    fn disable_and_enable_entries() {
+        let (mut win, dir) = window("disable");
+        let item = |w: &FormWindow| {
+            w.playlist_menu()
+                .into_iter()
+                .find(|i| i.id == "entries.toggle_disabled")
+                .unwrap()
+        };
+        assert!(!item(&win).enabled, "nichts gewählt");
+        for _ in 0..3 {
+            if win.list_form().key_playlist_ui().unwrap().focused_item() == Some(1) {
+                break;
+            }
+            win.list_form_mut().key_down(ListKey::Down);
+        }
+        let focus = win.list_form().key_playlist_ui().unwrap().focused_item();
+        assert_eq!(focus, Some(1));
+        let it = item(&win);
+        assert!(it.enabled);
+        assert_eq!(it.text, tr("menu.entries.disable"));
+        assert!(win.run_menu_command("entries.toggle_disabled").redraw);
+        let disabled = |w: &FormWindow| {
+            let s = &w.live.as_ref().unwrap().session;
+            s.playlists
+                .get(shown(w))
+                .unwrap()
+                .entries()
+                .iter()
+                .map(|e| e.disabled)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(disabled(&win), [false, true, false]);
+        assert!(win.state().playlist[1].disabled, "grau gezeichnet");
+        assert_eq!(item(&win).text, tr("menu.entries.enable"));
+        // Taste: wieder aktiv
+        win.key_action("toggle_disabled");
+        assert_eq!(disabled(&win), [false, false, false]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -538,7 +660,8 @@ mod tests {
     /// Einträge wieder aus; neue Änderung verwirft Wiederholen.
     #[test]
     fn undo_redo_menu_and_keys() {
-        let (mut win, dir) = window("undo");
+        // H5d: Titel je 60 s (bei 1 s endete die Wiedergabe unter Last vor der Prüfung)
+        let (mut win, dir) = window_len("undo", 600);
         let start = names(&win);
         assert!(win.live.as_mut().unwrap().session.play());
         win.run_menu_command("sort.reverse");

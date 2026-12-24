@@ -153,7 +153,7 @@ msrv:
 # 50 000 Titeln). Release-Bau, jeder Fall in einem eigenen Prozess (Speicherwerte ohne
 # Reste des vorigen Falls); Ergebnis auch in target/bench/results.txt (angehängt). Nicht in ci.
 BENCH_CASES ?= bench_a_skin_1x bench_a_skin_2x bench_a_skin_4x bench_b_library_50k \
-  bench_b_playlist_50k bench_c_acs4_start bench_c_acs4_layouts
+  bench_b_playlist_50k bench_c_acs4_start bench_c_acs4_layouts bench_d_storage
 bench:
 	$(CARGO) test -q --release -p jamplayer --no-run
 	@set -e; for c in $(BENCH_CASES); do \

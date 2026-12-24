@@ -84,7 +84,7 @@ pub struct Settings {
     #[serde(skip_serializing_if = "ScrobbleSettings::is_default")]
     pub scrobble: ScrobbleSettings,
     /// Podcasts (Y5): Aktualisieren, automatisch laden, aufräumen; die Abos selbst stehen in
-    /// `$XDG_DATA_HOME/jamplayer/podcasts.json`
+    /// der gemeinsamen Datenbank (H5d; bisher `$XDG_DATA_HOME/jamplayer/podcasts.json`)
     #[serde(skip_serializing_if = "PodcastSettings::is_default")]
     pub podcasts: PodcastSettings,
     /// Formate (F4): Zielrate der DSD-Wandlung, SoundFont für MIDI

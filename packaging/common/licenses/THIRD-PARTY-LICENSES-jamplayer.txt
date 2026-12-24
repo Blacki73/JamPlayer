@@ -381,6 +381,16 @@ extended 0.1.0
   Autoren: Dietrich Epp <depp@zdome.net>
   Texte: [968761f09aa8]
 
+fallible-iterator 0.3.0
+  Lizenz: MIT/Apache-2.0
+  Autoren: Steven Fackler <sfackler@gmail.com>
+  Texte: [6dc0e068dcf3], [2ff0b8901359]
+
+fallible-streaming-iterator 0.1.9
+  Lizenz: MIT/Apache-2.0
+  Autoren: Steven Fackler <sfackler@gmail.com>
+  Texte: [6dc0e068dcf3], [dfc632cd74cc]
+
 fastrand 2.5.0
   Lizenz: Apache-2.0 OR MIT
   Autoren: Stjepan Glavina <stjepang@gmail.com>
@@ -440,6 +450,11 @@ hashbrown 0.17.2
   Lizenz: MIT OR Apache-2.0
   Autoren: –
   Texte: [954f335b8baf], [ae9791f02f2b]
+
+hashlink 0.12.3
+  Lizenz: MIT OR Apache-2.0
+  Autoren: –
+  Texte: [7e1b38c60796], [e915669a595b]
 
 heck 0.5.0
   Lizenz: MIT OR Apache-2.0
@@ -535,6 +550,11 @@ libloading 0.9.1
   Lizenz: ISC
   Autoren: Simonas Kazlauskas <libloading@kazlauskas.me>
   Texte: [bbf1ea3140c4]
+
+libsqlite3-sys 0.41.0
+  Lizenz: MIT
+  Autoren: The rusqlite developers
+  Texte: [6061b8ea5b16]
 
 line-clipping 0.3.8
   Lizenz: MIT OR Apache-2.0
@@ -825,6 +845,11 @@ rubato 5.1.1
   Lizenz: MIT OR Apache-2.0
   Autoren: HEnquist <henrik.enquist@gmail.com>
   Texte: [9b3cc0c095cc], [36dbd32f27ad], [8d0fc6ceb85d]
+
+rusqlite 0.44.0
+  Lizenz: MIT
+  Autoren: The rusqlite developers
+  Texte: [6061b8ea5b16]
 
 rustfft 6.4.1
   Lizenz: MIT OR Apache-2.0
@@ -3874,7 +3899,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[6dc0e068dcf3] für: crc32fast 1.5.6 (LICENSE-APACHE); ctor 0.10.1 (LICENSE-APACHE); dpi 0.1.2 (LICENSE); hex 0.4.3 (LICENSE-APACHE); no_std_io2 0.9.4 (LICENSE-APACHE); rustfft 6.4.1 (LICENSE-APACHE); strength_reduce 0.2.4 (LICENSE-APACHE); winit 0.31.0-beta.5 (LICENSE); winit-common 0.31.0-beta.5 (LICENSE); winit-core 0.31.0-beta.5 (LICENSE); winit-wayland 0.31.0-beta.5 (LICENSE); winit-x11 0.31.0-beta.5 (LICENSE)
+[6dc0e068dcf3] für: crc32fast 1.5.6 (LICENSE-APACHE); ctor 0.10.1 (LICENSE-APACHE); dpi 0.1.2 (LICENSE); fallible-iterator 0.3.0 (LICENSE-APACHE); fallible-streaming-iterator 0.1.9 (LICENSE-APACHE); hex 0.4.3 (LICENSE-APACHE); no_std_io2 0.9.4 (LICENSE-APACHE); rustfft 6.4.1 (LICENSE-APACHE); strength_reduce 0.2.4 (LICENSE-APACHE); winit 0.31.0-beta.5 (LICENSE); winit-common 0.31.0-beta.5 (LICENSE); winit-core 0.31.0-beta.5 (LICENSE); winit-wayland 0.31.0-beta.5 (LICENSE); winit-x11 0.31.0-beta.5 (LICENSE)
 
 Apache License
                            Version 2.0, January 2004
@@ -4685,7 +4710,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[7e1b38c60796] für: downcast-rs 1.2.1 (LICENSE-APACHE)
+[7e1b38c60796] für: downcast-rs 1.2.1 (LICENSE-APACHE); hashlink 0.12.3 (LICENSE-APACHE)
 
 Apache License
                         Version 2.0, January 2004
@@ -5406,6 +5431,54 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
+[2ff0b8901359] für: fallible-iterator 0.3.0 (LICENSE-MIT)
+
+Copyright (c) 2015 The rust-openssl-verify Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+
+[dfc632cd74cc] für: fallible-streaming-iterator 0.1.9 (LICENSE-MIT)
+
+Copyright (c) 2016 The fallible-streaming-iterator Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+
 [77949ead506e] für: fdeflate 0.3.7 (LICENSE-MIT)
 
 MIT License
@@ -6070,6 +6143,37 @@ DEALINGS IN THE SOFTWARE.
 [ae9791f02f2b] für: hashbrown 0.17.2 (LICENSE-MIT)
 
 Copyright (c) 2016 Amanieu d'Antras
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+[e915669a595b] für: hashlink 0.12.3 (LICENSE-MIT)
+
+This work is derived in part from the `linked-hash-map` crate, Copyright (c)
+2015 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6857,6 +6961,30 @@ AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR 
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
 NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+
+------------------------------------------------------------------------
+
+[6061b8ea5b16] für: libsqlite3-sys 0.41.0 (LICENSE); rusqlite 0.44.0 (LICENSE)
+
+Copyright (c) 2014 The rusqlite developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ------------------------------------------------------------------------
 

@@ -7,8 +7,10 @@ Aufruf:
   jamplayer --line [OPTIONEN] [EINGABE...] Zeilenmodus
 
 Skinwahl: --skin, sonst der zuletzt benutzte Skin, sonst der erste Skin (.acs5/.acs4/.acs3) in
-$XDG_DATA_HOME/jamplayer/skins (Standard ~/.local/share/jamplayer/skins). --skin nimmt einen
-Pfad oder den Namen eines Skins in diesem Ordner (mit oder ohne Endung, z. B. --skin Fantasy). Dateien und Ordner
+~/.config/jamplayer/skins ($XDG_CONFIG_HOME/jamplayer/skins) und im bisherigen Ordner
+~/.local/share/jamplayer/skins ($XDG_DATA_HOME/jamplayer/skins); bei gleichem Namen gilt der
+erste. „Skin installieren“ schreibt in den ersten. --skin nimmt einen Pfad oder den Namen eines
+Skins in diesen Ordnern (mit oder ohne Endung, z. B. --skin Fantasy). Dateien und Ordner
 lassen sich auf das Fenster ziehen (an die Playlist angehängt). Ohne Audiogerät öffnet das
 Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
 Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
@@ -63,7 +65,11 @@ Optionen:
   --repeat M           off | track | all
   --codepage NAME      Kodierung älterer Playlists ohne UTF-8 (Standard windows-1252)
   --save-playlist DATEI  Zusammengestellte Playlist speichern (.m3u/.m3u8/.pls/.xspf)
-  --session DATEI      Sitzungsdatei (Standard ~/.config/jamplayer/session.json)
+  --session DATEI      Sitzung (Standard ~/.config/jamplayer/jamplayer.db: Datenbank mit
+                       Sitzung, Playlists, Bibliothek und Podcasts; beim ersten Start werden
+                       session.json daneben sowie library/library.json und podcasts.json aus
+                       ~/.local/share/jamplayer übernommen, die Originale bleiben liegen).
+                       DATEI.json speichert die Sitzung wie bisher als JSON
   --no-session         Sitzung weder laden noch speichern
   --skin DATEI         Skin (.acs5/.acs4/.acs3) für das Fenster; Schließen beendet und
                        speichert die Sitzung (mit dem Skin)

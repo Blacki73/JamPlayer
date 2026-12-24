@@ -883,3 +883,7 @@ addon.unreadable = „{name}“ ist nicht lesbar: {error}
 chooser.install_skin = Skin installieren
 chooser.filter.addons = Add-on-Pakete
 menu.skins.install = Skin installieren …
+msg.adopted = Übernommen vom bisherigen Ort: {path}
+menu.entries.disable = Deaktivieren
+menu.entries.enable = Aktivieren
+keys.toggle_disabled = Playlist: Einträge deaktivieren/aktivieren

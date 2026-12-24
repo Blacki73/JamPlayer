@@ -49,6 +49,8 @@ pub mod smartctl;
 pub mod tipctl;
 #[path = "winlayout.rs"]
 pub mod winlayout;
+#[path = "winvis.rs"]
+pub mod winvis;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -257,6 +259,8 @@ fn base_row(
 ) -> TrackData {
     let mut t = entry_track(e, tracks);
     t.index = k + 1;
+    // H5d: deaktiviert (grau gezeichnet)
+    t.disabled = e.disabled;
     if let Some(jam_playlist::Location::Url(u)) = &e.location {
         t.stream = true;
         t.duration_ms = 0;
@@ -745,6 +749,15 @@ impl ActionHandler for Handler {
             }
             None => name,
         };
+        // H5d: `TrayControl.PinChildren` wie „Immer im Vordergrund“ der Tray-Steuerung
+        // [UNBESTÄTIGT, Rückfrage 477]
+        if name.eq_ignore_ascii_case("TrayControl.PinChildren")
+            || name.eq_ignore_ascii_case("TrayControlFlow.PinChildren")
+        {
+            self.0
+                .push(Command::Action("TrayControl.StayOnTop".to_owned()));
+            return true;
+        }
         // H5c: Knopf an `prvVolume` schaltet stumm [UNBESTÄTIGT, Rückfrage 458]
         if name.eq_ignore_ascii_case("prvVolume") || name.eq_ignore_ascii_case("prvVolume.Action") {
             self.0
@@ -777,6 +790,11 @@ impl ActionHandler for Handler {
                         self.0.push(Command::Action("acMainMaximize".to_owned()));
                         return true;
                     }
+                }
+                // H5d: `<Formular>.Visible`/`.Pin` als Fensterbefehl (ACS4, `winvis`)
+                if winvis::is_window_command(name) {
+                    self.0.push(Command::Action(name.to_owned()));
+                    return true;
                 }
                 // Bewertung des laufenden Titels (`acPlayableFileSetMark0` … `5`)
                 if let Some(n) = name
@@ -1002,6 +1020,8 @@ pub struct FormWindow {
     skin_path: Option<PathBuf>,
     /// Skin-Ordner (Menü „Skins“).
     skins_dir: Option<PathBuf>,
+    /// H5d: weitere Skin-Ordner (bisheriger Ort)
+    extra_skin_dirs: Vec<PathBuf>,
     /// Laufende Dateiauswahl.
     chooser: Option<menus::ChooserRx>,
     /// Spektrumanzeige (U4).
@@ -1104,6 +1124,7 @@ impl FormWindow {
             on_top: false,
             skin_path: None,
             skins_dir: None,
+            extra_skin_dirs: Vec::new(),
             chooser: None,
             vis: VisClock::default(),
             eq,
@@ -1282,10 +1303,22 @@ impl FormWindow {
         changed || tray_changed
     }
 
-    /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3).
+    /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3; H5d: Ziel von „Skin installieren“).
     pub fn set_skin(&mut self, path: &Path, dir: Option<PathBuf>) {
         self.skin_path = Some(path.to_path_buf());
         self.skins_dir = dir;
+    }
+
+    /// H5d: weitere Skin-Ordner (nach dem Skin-Ordner gelistet; gleicher Name: der frühere).
+    pub fn set_extra_skin_dirs(&mut self, dirs: Vec<PathBuf>) {
+        self.extra_skin_dirs = dirs;
+    }
+
+    /// Skins aller Skin-Ordner (Menü „Skins“, Einstellungen).
+    pub fn skin_list(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = self.skins_dir.iter().cloned().collect();
+        dirs.extend(self.extra_skin_dirs.iter().cloned());
+        crate::start::skins_in_all(&dirs)
     }
 
     /// Laufender Skin (nach einem Wechsel über das Menü der neue).
@@ -1391,6 +1424,8 @@ impl FormWindow {
             settings: self.settings(),
             settings_path: base.settings_path.clone(),
             library_file: base.library_file.clone(),
+            library_legacy: base.library_legacy.clone(),
+            podcast_db: base.podcast_db.clone(),
             cover_dir: base.cover_dir.clone(),
         }
     }
@@ -1622,6 +1657,7 @@ impl FormWindow {
                 Command::Action(a) if self.extra_command(&a, r) => {}
                 Command::Action(a) if self.forms_command(&a, r) => {}
                 Command::Action(a) if self.ml_command(&a, r) => {}
+                Command::Action(a) if self.window_command(&a, r) => {}
                 Command::Rate(src, v) => {
                     let t = if src == "prvQFI" {
                         self.state.qfi.as_ref()
@@ -2302,6 +2338,7 @@ impl FormWindow {
             // H4: Playlist Rückgängig/Wiederholen
             "undo" => return self.run_menu_command("misc.undo"),
             "redo" => return self.run_menu_command("misc.redo"),
+            "toggle_disabled" => return self.run_menu_command("entries.toggle_disabled"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
@@ -2500,15 +2537,20 @@ pub fn run(
         d.enable_shell();
         content.set_desktop(d);
     }
+    // H5d: installiert wird nach ~/.config/jamplayer/skins, gelistet werden beide Ordner
     content.set_skin(path, crate::start::skins_dir());
+    content.set_extra_skin_dirs(crate::start::skin_dirs());
     content.set_equalizer_open(windows.equalizer);
     content.restore_layout(&windows.layout);
     content.set_close_to_tray(windows.close_to_tray);
+    // H5d: vor den Einstellungen (sie laden die Podcasts)
+    content.pc.db = windows.podcast_db.clone();
     content.set_settings(windows.settings.clone(), windows.settings_path.clone());
     content.set_cover_dir(windows.cover_dir.clone());
     // Bibliothek (W1): öffnen, Musikordner aus den Einstellungen einlesen
     let library = windows.library_file.clone().map(|f| {
-        let (lib, warning) = jam_library::LibraryService::open(Some(f));
+        let (lib, warning) =
+            jam_library::LibraryService::open_importing(Some(f), windows.library_legacy.as_deref());
         if let Some(w) = warning {
             eprintln!(
                 "{}",
@@ -2560,6 +2602,10 @@ pub struct Windows {
     pub settings_path: Option<PathBuf>,
     /// Ort der Bibliothek (W1); `None` = keine Bibliothek
     pub library_file: Option<PathBuf>,
+    /// H5d: bisherige `library.json`, beim ersten Start in die Datenbank übernommen
+    pub library_legacy: Option<PathBuf>,
+    /// H5d: Datenbank der Podcasts; `None` = Standardort
+    pub podcast_db: Option<PathBuf>,
     /// Ordner des Cover-Speichers auf der Platte (W3); `None` = nur im Speicher
     pub cover_dir: Option<PathBuf>,
 }
@@ -2724,7 +2770,9 @@ mod tests {
 
         // über --skin NAME im Skin-Ordner
         for (arg, file) in [("Galantis.acs3", &a), ("galantis", &a), ("Bee", &b)] {
-            let p = crate::start::choose_skin(Some(Path::new(arg)), None, Some(&dir)).unwrap();
+            let p =
+                crate::start::choose_skin(Some(Path::new(arg)), None, std::slice::from_ref(&dir))
+                    .unwrap();
             assert_eq!(&p, file);
             let (win, _) = open_skin(&p).unwrap_or_else(|e| panic!("{arg}: {e}"));
             let (w, h) = win.initial_size();
@@ -3362,6 +3410,8 @@ mod tests {
                 "Dateiinfo",
                 "Dateiordner öffnen",
                 "Bewertung",
+                // H5d (Antwort zu 470)
+                "Deaktivieren",
                 // X4
                 "Konvertieren …",
                 // Y2
@@ -3377,7 +3427,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 11 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);
@@ -4006,6 +4056,32 @@ mod tests {
         assert_eq!(
             win.commands.unknown(),
             ["Aktion „JAMPMainForm.Gibts“".to_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// H5d (Antwort zu 453–472): `<Formular>.Visible` blendet ein eingebettetes Formular aus
+    /// und wieder ein; `AIMPMainForm.Pin` schaltet „Immer im Vordergrund“; unbekannte Fenster
+    /// werden gemeldet.
+    #[test]
+    fn window_visible_and_pin_on_form_names() {
+        let (mut win, dir) = playlist_window("h5d-winvis");
+        let shown = |w: &FormWindow| {
+            w.form
+                .pin_value("PlaylistFrame", "Visible")
+                .map(|v| v.is_true())
+        };
+        assert_eq!(shown(&win), Some(true));
+        assert!(act(&mut win, "PlaylistFrame.Visible").redraw);
+        assert_eq!(shown(&win), Some(false));
+        act(&mut win, "playlistframe.visible");
+        assert_eq!(shown(&win), Some(true));
+        assert_eq!(act(&mut win, "AIMPMainForm.Pin").on_top, Some(true));
+        assert_eq!(act(&mut win, "JAMPMainForm.Pin").on_top, Some(false));
+        act(&mut win, "Visualizer.Visible");
+        assert_eq!(
+            win.commands.unknown(),
+            ["Fenster „Visualizer.Visible“".to_owned()]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

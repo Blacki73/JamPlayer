@@ -425,6 +425,11 @@ fn is_missing_source_warning(w: &str) -> bool {
     w.starts_with("Quelle „") && w.ends_with(MISSING_SOURCE)
 }
 
+/// H5d: Ab so vielen gepackten Bildern entpackt [`Form::render`] sie vorab parallel.
+const PREFETCH_MIN: usize = 16;
+/// H5d: höchstens so viele Fäden dafür.
+const PREFETCH_THREADS: usize = 8;
+
 /// Zustand eines Ladevorgangs (über alle verschachtelten Formulare).
 #[derive(Debug, Default)]
 struct LoadCtx {
@@ -452,6 +457,8 @@ struct LoadCtx {
     /// H5c: fertig geladene Formulare (Schlüssel: Name ohne Endung, klein), die nicht vom
     /// Zyklenschutz abhingen; ein weiteres Laden (Dock-Bereich, Nebenfenster) kopiert sie.
     forms: HashMap<String, Form>,
+    /// H5d: gelesene Layouts (Schlüssel: Ressourcenname) als Wurzel-Container mit Warnungen.
+    roots: HashMap<String, Arc<(Element, Vec<String>)>>,
     /// H5c: wie oft der Zyklenschutz ein Formular übersprungen hat (Formulare, bei denen das
     /// geschah, hängen vom Ladeweg ab und kommen nicht in `forms`).
     skips: usize,
@@ -551,6 +558,59 @@ struct DockedForm {
     docked_min: (i32, i32),
 }
 
+/// Wurzel-Container eines Layout-Dokuments (§7.8) und die Warnungen beim Lesen.
+fn prepare_root(data: &[u8], name: &str) -> Result<(Element, Vec<String>), EngineError> {
+    let (_, doc) = read_any(data).map_err(EngineError::Format)?;
+    let warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
+    let layout = doc
+        .roots
+        .iter()
+        .find(|e| e.name == "layout")
+        // Stufe 1 (`skin-legacy-aimp2.md` §2): Wurzel `<item class="Item">`
+        .or_else(|| doc.roots.iter().find(|e| e.name == "item"))
+        .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
+    // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
+    // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
+    let has_children = layout
+        .children_named("items")
+        .any(|i| i.children_named("item").next().is_some())
+        || layout
+            .children_named("controls")
+            .any(|i| i.children_named("control").next().is_some());
+    if !has_children {
+        return Err(EngineError::Invalid(format!(
+            "„{name}“ hat weder `item` noch `control`"
+        )));
+    }
+    // Wurzel `item` (Stufe 1): ihre Eigenschaften gelten für den Wurzel-Container.
+    let mut root_props = if layout.name == "item" {
+        layout
+            .children_named("properties")
+            .next()
+            .cloned()
+            .unwrap_or_else(|| Element::new("properties"))
+    } else {
+        Element::new("properties")
+    };
+    for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
+        if let Some(v) = layout.get_attr(a) {
+            root_props =
+                root_props.child(Element::new("property").attr("name", a).attr("value", v));
+        }
+    }
+    let mut root = Element::new("item")
+        .attr("class", "layout")
+        .child(root_props);
+    root.children.extend(
+        layout
+            .children
+            .iter()
+            .filter(|c| c.name == "items" || c.name == "controls")
+            .cloned(),
+    );
+    Ok((root, warnings))
+}
+
 /// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
 pub fn load_schema(skin: &Skin) -> Option<Element> {
     let root_of = |data: &[u8]| {
@@ -608,8 +668,18 @@ impl Form {
         let res = skin
             .resolve(Some(ResourceKind::Layout), name)
             .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
-        let (_, doc) = read_any(&res.data).map_err(EngineError::Format)?;
-        let mut warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
+        // H5d: gelesenes Layout je Ressource einmal je Ladevorgang (Dock-Bereiche, §7.9 und
+        // Nebenfenster laden dieselben Formulare mehrfach; große ACS4-Layouts kosten je Lesen
+        // 10–25 ms)
+        let prepared = match ctx.roots.get(&res.name) {
+            Some(p) => p.clone(),
+            None => {
+                let p = Arc::new(prepare_root(&res.data, name)?);
+                ctx.roots.insert(res.name.clone(), p.clone());
+                p
+            }
+        };
+        let mut warnings: Vec<String> = prepared.1.clone();
         let schema = ctx.schema.get_or_insert_with(|| load_schema(skin)).clone();
         let (resources, providers, form_props) = match &schema {
             Some(sc) => {
@@ -685,59 +755,13 @@ impl Form {
             library_scroll: None,
             wave: Default::default(),
         };
-        let layout = doc
-            .roots
-            .iter()
-            .find(|e| e.name == "layout")
-            // Stufe 1 (`skin-legacy-aimp2.md` §2): Wurzel `<item class="Item">`
-            .or_else(|| doc.roots.iter().find(|e| e.name == "item"))
-            .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
-        // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
-        // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
-        let has_children = layout
-            .children_named("items")
-            .any(|i| i.children_named("item").next().is_some())
-            || layout
-                .children_named("controls")
-                .any(|i| i.children_named("control").next().is_some());
-        if !has_children {
-            return Err(EngineError::Invalid(format!(
-                "„{name}“ hat weder `item` noch `control`"
-            )));
-        }
-        // Wurzel `item` (Stufe 1): ihre Eigenschaften gelten für den Wurzel-Container.
-        let mut root_props = if layout.name == "item" {
-            layout
-                .children_named("properties")
-                .next()
-                .cloned()
-                .unwrap_or_else(|| Element::new("properties"))
-        } else {
-            Element::new("properties")
-        };
-        for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
-            if let Some(v) = layout.get_attr(a) {
-                root_props =
-                    root_props.child(Element::new("property").attr("name", a).attr("value", v));
-            }
-        }
-        let mut root = Element::new("item")
-            .attr("class", "layout")
-            .child(root_props);
-        root.children.extend(
-            layout
-                .children
-                .iter()
-                .filter(|c| c.name == "items" || c.name == "controls")
-                .cloned(),
-        );
         let (programs, script_warnings) = ctx
             .scripts
             .get_or_insert_with(|| script_host::ScriptState::compile(skin))
             .clone();
         form.warnings.extend(script_warnings);
         form.scripts = script_host::ScriptState::with_programs(skin, programs);
-        form.build(&root, None, 0);
+        form.build(&prepared.0, None, 0);
         form.index_names();
         let index = ctx
             .index
@@ -825,6 +849,32 @@ impl Form {
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
     pub fn docked_form_names(&self) -> Vec<&str> {
         self.docked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// H5d (Antwort 470 ff.): `<Formular>.Visible` für ein eingebettetes Formular – blendet
+    /// seinen Dock-Bereich ein bzw. aus (auch in eingebetteten Formularen gesucht). Liefert
+    /// die neue Sichtbarkeit; `None`, wenn kein Dock-Bereich dieses Formular zeigt.
+    pub fn toggle_docked(&mut self, name: &str) -> Option<bool> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let want = stem(name);
+        if let Some(node) = self
+            .docked
+            .iter()
+            .find(|d| stem(&d.form.name) == want)
+            .map(|d| d.node)
+        {
+            let shown = !self.nodes[node].visible;
+            self.vis_override.insert(node, shown);
+            self.refresh_bindings();
+            return Some(shown);
+        }
+        let mut docked = std::mem::take(&mut self.docked);
+        let r = docked.iter_mut().find_map(|d| d.form.toggle_docked(name));
+        self.docked = docked;
+        if r.is_some() {
+            self.refresh_bindings();
+        }
+        r
     }
 
     /// Mindestgröße im angedockten Zustand (§7.12 v0.12): `Docked` = 1, §7.5 vollständig
@@ -1345,6 +1395,16 @@ impl Form {
                     .any(|d| snapshot[d.node] && stem(&d.form.name) == stem(source));
             if shown {
                 return Some(ExprValue::Int(1));
+            }
+            // H5d: ein eingebettetes Formular mit ausgeblendetem Dock-Bereich ist unsichtbar
+            // (sonst gälte der Ruhezustand, für `PlaylistFrame` 1)
+            if pin.eq_ignore_ascii_case("Visible")
+                && self
+                    .docked
+                    .iter()
+                    .any(|d| stem(&d.form.name) == stem(source))
+            {
+                return Some(ExprValue::Int(0));
             }
         }
         if self
@@ -2607,9 +2667,65 @@ impl Form {
     /// Durchgängen (`skin-layout.md` v0.15 §4.1): erst alle Hintergründe des Baums, dann alle
     /// Steuerelemente (die eines Elternobjekts vor denen seiner Hintergrund-Kinder).
     pub fn render(&self, surface: &mut Surface) {
+        self.prefetch_images();
         let clip = surface.bounds();
         self.render_backgrounds(0, surface, &clip);
         self.render_controls(0, surface, &clip);
+    }
+
+    /// H5d: Bilder sichtbarer Objekte (auch eingebetteter Formulare), die noch gepackt sind,
+    /// vor dem Zeichnen auf mehreren Kernen entpacken (erstes Bild großer ACS4-Skins: sonst
+    /// nacheinander beim Zeichnen). Verborgene Objekte bleiben gepackt (H3).
+    fn prefetch_images(&self) {
+        let mut todo: Vec<&LazyImage> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        self.pending_images(&mut todo, &mut seen);
+        if todo.len() < PREFETCH_MIN {
+            return;
+        }
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(PREFETCH_THREADS);
+        let chunk = todo.len().div_ceil(threads);
+        std::thread::scope(|sc| {
+            for part in todo.chunks(chunk) {
+                sc.spawn(move || {
+                    for img in part {
+                        img.get();
+                    }
+                });
+            }
+        });
+    }
+
+    /// Noch gepackte Bilder der sichtbaren Objekte (Haupttextur) dieses und der eingebetteten
+    /// Formulare.
+    fn pending_images<'a>(
+        &'a self,
+        out: &mut Vec<&'a LazyImage>,
+        seen: &mut std::collections::HashSet<*const std::sync::OnceLock<Option<Arc<SkinImage>>>>,
+    ) {
+        for (i, n) in self.nodes.iter().enumerate() {
+            if !n.visible || n.texture.is_none() {
+                continue;
+            }
+            let Some(t) = self.texture_of(i) else {
+                continue;
+            };
+            if let Some(img) = self.images.get(&t.image.to_lowercase()) {
+                if img.data.is_some()
+                    && img.cell.get().is_none()
+                    && seen.insert(Arc::as_ptr(&img.cell))
+                {
+                    out.push(img);
+                }
+            }
+        }
+        for d in &self.docked {
+            if self.nodes[d.node].visible {
+                d.form.pending_images(out, seen);
+            }
+        }
     }
 
     /// Beschnitt für die Kinder von `i` (`ClipChildren`; ein `LayoutScrollView` beschneidet

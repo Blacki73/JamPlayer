@@ -1679,6 +1679,14 @@ mod tests {
         // Im Vordergrund und Anheften als Umschalter
         press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[2]);
         assert!(spec(&mut win, TRAY_KEY).unwrap().on_top);
+        // H5d: `PinChildren` schaltet denselben Zustand (Rückfrage 477)
+        assert!(super::super::Handler(win.commands.clone()).execute("TrayControl.PinChildren"));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(!spec(&mut win, TRAY_KEY).unwrap().on_top);
+        assert!(super::super::Handler(win.commands.clone()).execute("TrayControlFlow.PinChildren"));
+        win.run_commands(&mut r);
+        assert!(spec(&mut win, TRAY_KEY).unwrap().on_top);
         press(&mut win, TRAY_KEY, testskin::TRAY_BUTTONS[1]);
         assert!(win.forms.tray_pin && win.state().tray_pin);
         win.extra_focus(TRAY_KEY, false);
