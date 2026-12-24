@@ -1,4 +1,4 @@
-//! Ausdrücke in Bindings (`docs/spec/skin-binding-expressions.md` v0.1).
+//! Ausdrücke in Bindings (`docs/spec/skin-binding-expressions.md` v0.2, mit Ersatz-Rangfolge).
 //!
 //! Ein Ausdruck wird einmal übersetzt ([`Expression::parse`]) und dann beliebig oft mit einem
 //! [`ExprContext`] ausgewertet. Neue Funktionen kommen in [`Func`] hinzu, neue Variablen in
@@ -174,30 +174,37 @@ enum Expr {
 pub struct Expression {
     source: String,
     ast: Expr,
+    relaxed: bool,
 }
 
 impl Expression {
     /// Übersetzt einen Ausdruck; Schlüsselwörter und Bezeichner ohne Beachtung der
     /// Groß-/Kleinschreibung, Leerraum bedeutungslos.
+    ///
+    /// Zuerst nach der Pascal-Rangfolge (§2); scheitert das, ein zweiter Versuch mit der
+    /// Ersatz-Rangfolge aus dem Nachtrag v0.2 (Vergleiche binden stärker als `AND`, `OR`,
+    /// `XOR`), siehe [`Expression::relaxed`]. Scheitern beide, gilt der Fehler des ersten.
     pub fn parse(source: &str) -> Result<Expression, ExprError> {
         let tokens = lex(source)?;
-        let mut p = Parser {
-            tokens,
-            pos: 0,
-            depth: 0,
-            nodes: 0,
+        let strict = Parser::run(tokens.clone(), false);
+        let (ast, relaxed) = match strict {
+            Ok(ast) => (ast, false),
+            Err(e) => match Parser::run(tokens, true) {
+                Ok(ast) => (ast, true),
+                Err(_) => return Err(e),
+            },
         };
-        let ast = p.comparison()?;
-        if let Some(t) = p.tokens.get(p.pos) {
-            return Err(ExprError {
-                pos: t.pos,
-                message: format!("unerwartet: {:?}", t.tok),
-            });
-        }
         Ok(Expression {
             source: source.to_owned(),
             ast,
+            relaxed,
         })
+    }
+
+    /// Nur mit der Ersatz-Rangfolge übersetzbar (Nachtrag v0.2, z. B. `Value > 0 AND
+    /// Value < 39`); `--skin-report` gibt dafür einen Hinweis.
+    pub fn relaxed(&self) -> bool {
+        self.relaxed
     }
 
     /// Quelltext.
@@ -337,9 +344,59 @@ struct Parser {
     pos: usize,
     depth: usize,
     nodes: usize,
+    /// Ersatz-Rangfolge (Nachtrag v0.2): `AND`, `OR`, `XOR` unterhalb der Vergleiche.
+    relaxed: bool,
 }
 
 impl Parser {
+    fn run(tokens: Vec<Token>, relaxed: bool) -> Result<Expr, ExprError> {
+        let mut p = Parser {
+            tokens,
+            pos: 0,
+            depth: 0,
+            nodes: 0,
+            relaxed,
+        };
+        let ast = p.expr()?;
+        if let Some(t) = p.tokens.get(p.pos) {
+            return Err(ExprError {
+                pos: t.pos,
+                message: format!("unerwartet: {:?}", t.tok),
+            });
+        }
+        Ok(ast)
+    }
+
+    /// Ganzer Ausdruck: Pascal-Rangfolge = Vergleich; Ersatz-Rangfolge =
+    /// UndTerm { (`OR` | `XOR`) UndTerm }, UndTerm = Vergleich { `AND` Vergleich }.
+    fn expr(&mut self) -> Result<Expr, ExprError> {
+        if !self.relaxed {
+            return self.comparison();
+        }
+        let mut left = self.and_term()?;
+        loop {
+            let op = match self.keyword().as_deref() {
+                Some("or") => BinOp::Or,
+                Some("xor") => BinOp::Xor,
+                _ => return Ok(left),
+            };
+            self.pos += 1;
+            self.count_node()?;
+            let right = self.and_term()?;
+            left = Expr::Bin(op, Box::new(left), Box::new(right));
+        }
+    }
+
+    fn and_term(&mut self) -> Result<Expr, ExprError> {
+        let mut left = self.comparison()?;
+        while self.keyword().as_deref() == Some("and") {
+            self.pos += 1;
+            self.count_node()?;
+            let right = self.comparison()?;
+            left = Expr::Bin(BinOp::And, Box::new(left), Box::new(right));
+        }
+        Ok(left)
+    }
     fn peek(&self) -> Option<&Tok> {
         self.tokens.get(self.pos).map(|t| &t.tok)
     }
@@ -386,8 +443,8 @@ impl Parser {
             let op = match (self.peek(), self.keyword().as_deref()) {
                 (Some(Tok::Op("+")), _) => BinOp::Add,
                 (Some(Tok::Op("-")), _) => BinOp::Sub,
-                (_, Some("or")) => BinOp::Or,
-                (_, Some("xor")) => BinOp::Xor,
+                (_, Some("or")) if !self.relaxed => BinOp::Or,
+                (_, Some("xor")) if !self.relaxed => BinOp::Xor,
                 _ => return Ok(left),
             };
             self.pos += 1;
@@ -405,7 +462,7 @@ impl Parser {
                 (Some(Tok::Op("/")), _) => BinOp::Div,
                 (_, Some("div")) => BinOp::IntDiv,
                 (_, Some("mod")) => BinOp::Mod,
-                (_, Some("and")) => BinOp::And,
+                (_, Some("and")) if !self.relaxed => BinOp::And,
                 _ => return Ok(left),
             };
             self.pos += 1;
@@ -465,7 +522,7 @@ impl Parser {
             }
             Tok::LParen => {
                 self.pos += 1;
-                let e = self.comparison()?;
+                let e = self.expr()?;
                 if self.peek() != Some(&Tok::RParen) {
                     return self.error("„)“ fehlt");
                 }
@@ -486,7 +543,7 @@ impl Parser {
                     let mut args = Vec::new();
                     if self.peek() != Some(&Tok::RParen) {
                         loop {
-                            args.push(self.comparison()?);
+                            args.push(self.expr()?);
                             if self.peek() == Some(&Tok::Comma) {
                                 self.pos += 1;
                             } else {

@@ -31,6 +31,9 @@ jpeg-decoder = { version = "0.3", default-features = false }
 # Ortszeit für Schlaftimer und Wecker (X3); schon Abhängigkeit von jam-tags, MIT OR Apache-2.0
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+# R3 (BUG-057): SIGTERM/SIGINT/SIGHUP über eine sichere Schnittstelle (Marke statt eigenem
+# Handler); schon über crossterm im Baum, MIT OR Apache-2.0 (PLAN §3)
+signal-hook = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 # Smoke-Test unter Xvfb (tests/gui.rs): Fenster suchen, Bildschirmfoto, Klicks per XTEST

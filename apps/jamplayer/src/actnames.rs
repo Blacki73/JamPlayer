@@ -275,6 +275,17 @@ pub const ACTION_NAMES: &[(&str, &str, &str)] = &[
         "act.qfi.copy_file",
     ),
     ("prvQFI.ActionClose", "qfi.close", "act.qfi.close"),
+    ("prvQFI.FileName", "qfi.folder", "act.qfi.folder"),
+    (
+        "acPlayableFileShowFileInfoAtCursor",
+        "file.quick_info",
+        "act.file.quick_info",
+    ),
+    (
+        "TrayControl.MinimizedToTray",
+        "tray.minimize",
+        "act.tray.minimize",
+    ),
     (
         "TrayControl.RestoreFromTray",
         "tray.restore",

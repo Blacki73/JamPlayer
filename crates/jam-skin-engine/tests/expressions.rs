@@ -1,5 +1,5 @@
-//! Binding-Ausdrücke (`docs/spec/skin-binding-expressions.md` v0.1, Testfälle 1 (Auswahl der
-//! Formen aus §1), 2, 3 und 4). Alle Ausdrücke synthetisch.
+//! Binding-Ausdrücke (`docs/spec/skin-binding-expressions.md` v0.2, Testfälle 1 (Auswahl der
+//! Formen aus §1), 2, 3, 4 und 5). Alle Ausdrücke synthetisch.
 
 use jam_skin_engine::{ExprContext, ExprValue, Expression};
 
@@ -122,6 +122,39 @@ fn input_variables() {
     assert_eq!(e("value9"), ExprValue::Int(0));
     assert!(Expression::parse("Value0").is_err());
     assert!(Expression::parse("Value10").is_err());
+}
+
+/// Testfall 5, Nachtrag v0.2 (BUG-056, R2): ungeklammerte Vergleiche neben `AND`/`OR`
+/// gelingen erst mit der Ersatz-Rangfolge; Pascal-übersetzbare behalten ihre Bedeutung.
+#[test]
+fn relaxed_precedence() {
+    let src = "Value > 0 AND Value < 39";
+    assert!(Expression::parse(src).unwrap().relaxed());
+    assert_eq!(int(src, 0), 0);
+    assert_eq!(int(src, 5), 1);
+    assert_eq!(int(src, 39), 0);
+    let three = Expression::parse("Value1 = 0 AND Value2 = 2 AND Value3 = 0").unwrap();
+    assert!(three.relaxed());
+    for (a, b, c, want) in [(0, 2, 0, 1), (1, 2, 0, 0), (0, 1, 0, 0), (0, 2, 3, 0)] {
+        let mut ctx = ExprContext::with_value(ExprValue::Int(0));
+        ctx.inputs = vec![ExprValue::Int(a), ExprValue::Int(b), ExprValue::Int(c)];
+        assert_eq!(three.eval(&ctx), ExprValue::Int(want), "{a}/{b}/{c}");
+    }
+    // Pascal-Bedeutung bleibt: (5 AND 3) = 1
+    let p = Expression::parse("5 AND 3 = 1").unwrap();
+    assert!(!p.relaxed());
+    assert_eq!(int("5 AND 3 = 1", 0), 1);
+    assert!(!Expression::parse("(Value> 1) AND (Value <3)")
+        .unwrap()
+        .relaxed());
+    // OR/XOR schwächer als AND, Vergleiche in Klammern und Funktionsargumenten
+    assert_eq!(int("Value = 1 OR Value = 2 AND Value = 3", 2), 0);
+    assert_eq!(int("Value = 1 OR Value = 2 AND Value = 3", 1), 1);
+    assert_eq!(int("If(Value > 0 AND Value < 10, 7, 8)", 3), 7);
+    assert_eq!(int("NOT (Value > 0 AND Value < 10)", 30), 1);
+    // scheitern beide, bleibt es ein Fehler (der des ersten Versuchs)
+    assert!(Expression::parse("Value > 0 AND").is_err());
+    assert!(Expression::parse("Value < 1 < 2 AND Value").is_err());
 }
 
 /// BUG-050 (H1-Fund `skin-expr`): tausende `(` ließen den Parser rekursiv den Stapel

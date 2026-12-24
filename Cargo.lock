@@ -1577,6 +1577,7 @@ dependencies = [
  "jpeg-decoder",
  "miniz_oxide 0.8.9",
  "ratatui",
+ "signal-hook",
  "x11rb 0.13.2",
  "zbus",
  "zvariant",

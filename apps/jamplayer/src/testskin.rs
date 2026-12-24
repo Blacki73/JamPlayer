@@ -1824,3 +1824,199 @@ fn acs4_build(images: u32, big: u32, scripts: u32, groups: u32) -> Vec<u8> {
     let info = info_block("Viele Bilder", "Test", "", None);
     acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
 }
+
+/// R2 (BUG-056): Muster nach den Befunden des Spec-Teams zu M5 (eigener Nachbau, keine
+/// fremden Daten): [`skin_with_forms`], dazu Provider im Schema – Zähler `ShowHideArt3`
+/// (`Module` 2), Umschalter `VisWaveSeekBar` mit `Value1 = 0 AND Value2 = 2 AND Value3 = 0`,
+/// `Notificator` (`StringOperatorConcatenatorNotificator`) und `RadioCaptureStatusHelper`
+/// (`StringOperatorConcatenator`) an den Pins der Aufnahme, `NewCustomContextMenu1`
+/// (`CustomContextMenu`) – und in der Schnellinfo `QFI` Elemente mit den genannten Quellen,
+/// Aktionen und Menüs (je 4×4 rechts unten gestapelt).
+pub fn skin_r2() -> Skin {
+    let mut s = skin_with_forms();
+    let link = |src: &str, pin: &str, target: &str| {
+        Element::new("link")
+            .attr("Source", src)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", target)
+    };
+    let provider = |name: &str, class: &str, props: Vec<Element>, links: Vec<Element>| {
+        let mut p = Element::new("properties");
+        p.children = props;
+        if !links.is_empty() {
+            let mut b = Element::new("property").attr("name", "Bindings");
+            b.children = links;
+            p.children.push(b);
+        }
+        Element::new("provider")
+            .attr("name", name)
+            .attr("class", class)
+            .child(p)
+    };
+    let providers = Element::new("providers")
+        .child(provider(
+            "ShowHideArt3",
+            "LogicalOperatorCounter",
+            vec![prop("Module", "2")],
+            vec![],
+        ))
+        .child(provider(
+            "VisWaveSeekBar",
+            "LogicalOperatorCommutator",
+            vec![prop(
+                "Expression",
+                "Value1 = 0 AND Value2 = 2 AND Value3 = 0",
+            )],
+            vec![
+                link("prvPlayerState", "State", "Value1"),
+                link("acPlayerRepeat", "State", "Value2"),
+                link("acPlayerShuffle", "State", "Value3"),
+            ],
+        ))
+        .child(provider(
+            "Notificator",
+            "StringOperatorConcatenatorNotificator",
+            vec![prop("Expression", "%TextValue1 / %TextValue2")],
+            vec![
+                link("acPlayerRadioCapture", "RecordingFileName", "Value1"),
+                link("prvPlaylistManager", "ActivePlaylistName", "Value2"),
+            ],
+        ))
+        .child(provider(
+            "RadioCaptureStatusHelper",
+            "StringOperatorConcatenator",
+            vec![prop("Expression", "%Value1")],
+            vec![link("acPlayerRadioCapture", "State", "Value1")],
+        ))
+        .child(provider(
+            "NewCustomContextMenu1",
+            "CustomContextMenu",
+            vec![],
+            vec![],
+        ));
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut root = jam_skin_format::xml::read_sxml(&r.data)
+                .unwrap()
+                .roots
+                .remove(0);
+            root.children.push(providers.clone());
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    // Elemente der Schnellinfo, je 4×4 rechts unten
+    let mut k = 0;
+    let mut at = || {
+        k += 1;
+        (136 - (k % 8) * 4, 36 - (k / 8) * 4, 4, 4)
+    };
+    let shown = |name: &str, r, src: &str, pin: &str, expr: Option<&str>| {
+        let mut l = Element::new("link")
+            .attr("Source", src)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", "Visibility");
+        if let Some(x) = expr {
+            l = l.attr("Expression", x);
+        }
+        let (x, y, w, h) = r;
+        Element::new("control")
+            .attr("class", "TextDisplay")
+            .attr("name", name)
+            .child(
+                Element::new("properties")
+                    .child(
+                        Element::new("property")
+                            .attr("name", "PlaceInfo")
+                            .attr("anchors", "1,1,0,0")
+                            .attr("margins", format!("{x},{y},0,0"))
+                            .attr("Size", format!("{w},{h}")),
+                    )
+                    .child(Element::new("property").attr("name", "Bindings").child(l)),
+            )
+    };
+    let act = |name: &str, r, src: &str, pin: &str| {
+        bound_at(
+            "Button",
+            name,
+            r,
+            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+            (src, pin, "Action"),
+        )
+    };
+    let mut controls = vec![
+        bound_at(
+            "TextDisplay",
+            "QName",
+            (4, 4, 100, 14),
+            vec![Element::new("property")
+                .attr("name", "Font")
+                .child(prop("Color", "-1"))],
+            ("prvQFI", "FileName", "DisplayValue"),
+        ),
+        act("QClose", QFI_CLOSE, "prvQFI", "ActionClose"),
+        cover_ctl("QCover", QFI_COVER, "prvQFI", true),
+        rating_ctl("QRating", QFI_RATING, "prvQFI"),
+        // (a) Ausdrücke mit Ersatz-Rangfolge
+        shown(
+            "SizeAnimTimer1",
+            at(),
+            "prvPlayerState",
+            "State",
+            Some("Value > 0 AND Value < 39"),
+        ),
+        shown("WaveBar", at(), "VisWaveSeekBar", "Result", None),
+    ];
+    // (b) Quellen
+    for (src, pin) in [
+        ("acPlayerRadioCapture", "State"),
+        ("acPlayerRadioCapture", "Flashing"),
+        ("acPlayerRadioCapture", "RecordingFileName"),
+        ("acPlayerStop", "Flashing"),
+        ("acPlayerPauseOnNextTrack", "Flashing"),
+        ("prvScheduler", "Flashing"),
+        ("TrayControl", "State"),
+        ("prvPlayerState", "TrackDuration"),
+        ("prvPlayerState", "TrackPosition"),
+        ("prvPlayerState", "TrackSelection"),
+        ("prvPlaylistManager", "ActivePlaylistName"),
+        ("Notificator", "Result"),
+        ("RadioCaptureStatusHelper", "Result"),
+    ] {
+        let name = format!("Src{src}{pin}");
+        controls.push(shown(&name, at(), src, pin, None));
+    }
+    // (c) Aktionen, R1
+    for (name, src, pin) in [
+        ("ToTray", "TrayControl", "MinimizedToTray"),
+        ("ArtToggle", "ShowHideArt3", "Position"),
+        ("CustomMenu", "NewCustomContextMenu1", "ContextMenu"),
+        (
+            "InfoAtCursor",
+            "acPlayableFileShowFileInfoAtCursor",
+            "Action",
+        ),
+        ("QFolder", "prvQFI", "FileName"),
+    ] {
+        controls.push(act(name, at(), src, pin));
+    }
+    // (d) Menüs
+    for m in [
+        "pmNewPlaylist",
+        "pmPlaylistTabs",
+        "pmTray",
+        "CopyToClipboardContextMenu",
+    ] {
+        controls.push(menu_button(m, at(), m));
+    }
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "QFI" {
+            *r = simple_form("QFI", "QFIBg", controls.clone());
+        }
+    }
+    s
+}
+
+/// [`skin_r2`] als ACS5-Datei.
+pub fn acs5_r2() -> Vec<u8> {
+    write_acs5(&skin_r2(), &[7u8; 16]).unwrap().data
+}

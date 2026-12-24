@@ -482,6 +482,11 @@ pub fn run(
     let mut tui = Tui::new(session);
     let result = (|| -> Result<(), String> {
         while !tui.quit {
+            // R3 (BUG-057): SIGTERM/SIGHUP wie Beenden (Strg+C ist im Terminal eine Taste)
+            tui.quit |= crate::signals::requested();
+            if tui.quit {
+                break;
+            }
             while session.poll_one().is_some() {}
             // MPRIS (U1); „Raise“ hat im Terminal keine Wirkung
             if let Some(d) = desktop.as_mut() {

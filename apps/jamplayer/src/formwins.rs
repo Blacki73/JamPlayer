@@ -61,6 +61,9 @@ pub const FORM_ACTIONS: &[&str] = &[
     "prvQFI.ActionCopyInfo",
     "prvQFI.ActionCopyFile",
     "prvQFI.ActionClose",
+    "prvQFI.FileName",
+    "acPlayableFileShowFileInfoAtCursor",
+    "TrayControl.MinimizedToTray",
     "TrayControl.RestoreFromTray",
     "TrayControl.Pin",
     "TrayControl.StayOnTop",
@@ -147,6 +150,12 @@ pub struct Hover {
     pub from: (Option<u64>, (i32, i32)),
     /// `from` beim Zeigen (bleibt, solange die Schnellinfo offen ist)
     pub shown_from: (Option<u64>, (i32, i32)),
+    /// R1: letzte Maus über dem Hauptfenster bzw. der abgelösten Playlist (wie `from`),
+    /// auch außerhalb der Einträge
+    pub last_mouse: (Option<u64>, (i32, i32)),
+    /// R1: die Schnellinfo zeigt die laufende Datei (`acPlayableFileShowFileInfoAtCursor`),
+    /// nicht den Eintrag `shown`
+    pub playing: bool,
 }
 
 /// Zustand der weiteren Formulare.
@@ -511,7 +520,11 @@ impl FormWindow {
             st.tray_pin = f.tray_pin;
             st.tray_on_top = f.tray_on_top;
         }
-        st.qfi = f.hover.shown.and_then(|(k, _)| st.playlist.get(k).cloned());
+        st.qfi = if f.hover.playing && f.hover.shown.is_some() {
+            st.track.clone()
+        } else {
+            f.hover.shown.and_then(|(k, _)| st.playlist.get(k).cloned())
+        };
         // Cover der Schnellinfo (W3)
         let qfi_path = st.qfi.as_ref().map(|t| t.path.clone());
         st.qfi_cover = qfi_path.and_then(|p| self.cover_for(&p));
@@ -912,6 +925,24 @@ impl FormWindow {
                 }
             }
             "prvQFI.ActionClose" => r.redraw |= self.qfi_close(None),
+            // R1: Klick auf den Dateinamen der Schnellinfo öffnet ihren Ordner (wie
+            // `acPlayerRadioCapture.RecordingFileName`) [UNBESTÄTIGT, Rückfrage 486]
+            "prvQFI.FileName" => {
+                if let Some(t) = self.qfi_track() {
+                    super::menus::open_folder(&t.path);
+                }
+            }
+            // R1 (Katalog): Schnellinfo der laufenden Datei an der Maus
+            "acPlayableFileShowFileInfoAtCursor" => r.redraw |= self.qfi_show_playing(),
+            // R2 (BUG-056): Hauptfenster in den Infobereich (ohne Infobereich minimieren)
+            // [UNBESTÄTIGT, Rückfrage 487]
+            "TrayControl.MinimizedToTray" => {
+                if self.desktop.as_ref().is_some_and(|d| d.tray_available()) {
+                    self.set_hidden(true, r);
+                } else {
+                    r.minimize = true;
+                }
+            }
             "TrayControl.RestoreFromTray" => {
                 if self.hidden {
                     self.set_hidden(false, r);
@@ -937,10 +968,43 @@ impl FormWindow {
         true
     }
 
-    /// Eintrag der offenen Schnellinfo.
+    /// Eintrag der offenen Schnellinfo (bzw. die laufende Datei, R1).
     fn qfi_track(&self) -> Option<TrackData> {
         let (k, _) = self.forms.hover.shown?;
+        if self.forms.hover.playing {
+            return self.state.track.clone();
+        }
         self.state.playlist.get(k).cloned()
+    }
+
+    /// R1 (`acPlayableFileShowFileInfoAtCursor`, Katalog „Infokarte der laufenden Datei am
+    /// Mauszeiger“): Schnellinfo der laufenden Datei an der letzten Maus; ohne Titel bzw.
+    /// ohne `QFI` im Skin nichts. Schließt wie sonst bei Klick, Mausrad, Taste und Verlassen
+    /// des Fensters, nicht beim Bewegen außerhalb der Einträge.
+    pub(super) fn qfi_show_playing(&mut self) -> bool {
+        let Some(size) = self.forms.qfi.as_ref().map(SkinPane::size) else {
+            return false;
+        };
+        if self.state.track.is_none() {
+            return false;
+        }
+        let h = &mut self.forms.hover;
+        let (window, mouse) = h.last_mouse;
+        h.pending = None;
+        h.close_at = None;
+        h.blocked = None;
+        h.playing = true;
+        h.shown = Some((
+            self.state.playlist_current.unwrap_or(0),
+            qfi_position(mouse, size, self.forms.screen),
+        ));
+        h.from = (window, mouse);
+        h.shown_from = (window, mouse);
+        if let Some(p) = self.forms.qfi.as_mut() {
+            p.generation += 1;
+        }
+        self.update();
+        true
     }
 
     pub(super) fn copy_text(&mut self, text: &str) {
@@ -976,6 +1040,7 @@ impl FormWindow {
     pub(super) fn qfi_close(&mut self, block: Option<usize>) -> bool {
         let h = &mut self.forms.hover;
         let was = h.shown.take().is_some();
+        h.playing = false;
         h.close_at = None;
         if block.is_some() {
             h.pending = None;
@@ -1016,6 +1081,11 @@ impl FormWindow {
                 };
                 let mouse = (origin.0 + x, origin.1 + y);
                 let h = &mut self.forms.hover;
+                h.last_mouse = (window, mouse);
+                // R1: die Infokarte der laufenden Datei bleibt beim Bewegen
+                if h.playing && h.shown.is_some() {
+                    return false;
+                }
                 if h.blocked.is_some() && h.blocked != entry {
                     h.blocked = None;
                 }
@@ -1904,6 +1974,128 @@ mod tests {
         // Plattenspeicher mit dem Cover (für MPRIS)
         let files = std::fs::read_dir(dir.join("covers")).unwrap().count();
         assert_eq!(files, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R1 (BUG-055): Die Schnellinfo zeigt Cover, Name und Bewertung des überfahrenen
+    /// Eintrags, nicht die des laufenden; ohne eigenes Cover den Platzhalter.
+    #[test]
+    fn quick_info_shows_cover_of_hovered_entry() {
+        let red = testskin::px(220, 0, 0);
+        let blue = testskin::px(0, 0, 220);
+        let (mut win, dir) = window("r1", &testskin::acs5_forms());
+        std::fs::write(dir.join("lieder/cover.png"), png(40, 40, red)).unwrap();
+        std::fs::create_dir_all(dir.join("blau")).unwrap();
+        std::fs::create_dir_all(dir.join("ohne")).unwrap();
+        wav(&dir.join("blau/6.wav"), 8000, 5, "Sechs");
+        wav(&dir.join("ohne/7.wav"), 8000, 5, "Sieben");
+        std::fs::write(dir.join("blau/cover.png"), png(40, 40, blue)).unwrap();
+        win.dropped(vec![dir.join("blau/6.wav"), dir.join("ohne/7.wav")]);
+        win.set_cover_dir(Some(dir.join("covers")));
+        play(&mut win);
+        win.session().unwrap().pause();
+        win.render((120, 250));
+        let (cx, cy, cw, ch) = testskin::QFI_COVER;
+        let hover = |w: &mut FormWindow, k: usize| {
+            // nur fünf Zeilen sichtbar: zum Eintrag blättern
+            w.pointer(PointerEvent::Wheel(
+                50,
+                100,
+                if k > 4 { -10.0 } else { 10.0 },
+            ));
+            w.render((120, 250));
+            w.pointer(PointerEvent::Left);
+            w.forms.hover = Hover::default();
+            let y = y_of(w, k);
+            w.pointer(PointerEvent::Moved(50, y));
+            dwell(w);
+            w.update();
+            let size = spec(w, QFI_KEY).expect("Schnellinfo").size;
+            let s = w.render_extra(QFI_KEY, size).unwrap();
+            (s.pixel(cx + cw / 2, cy + ch / 2), texts(w, QFI_KEY))
+        };
+        // laufender Eintrag 0 (rot), Eintrag 5 mit eigenem blauen Cover
+        let (px, names) = hover(&mut win, 5);
+        assert_eq!(
+            win.state().qfi.as_ref().map(|t| t.index),
+            Some(6),
+            "1-basiert"
+        );
+        assert_eq!(px, Some(blue), "Cover des überfahrenen Eintrags");
+        assert!(names.contains(&"6.wav".to_owned()), "{names:?}");
+        // Eintrag 6 ohne Cover: Platzhalter, nicht das laufende
+        let (px, names) = hover(&mut win, 6);
+        assert_eq!(px, Some(testskin::COVER_PLACEHOLDER));
+        assert!(names.contains(&"7.wav".to_owned()), "{names:?}");
+        // Eintrag 1 im Ordner des laufenden: dessen (rotes) Ordnerbild
+        let (px, _) = hover(&mut win, 1);
+        assert_eq!(px, Some(red));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R1 (`acPlayableFileShowFileInfoAtCursor`): Schnellinfo der laufenden Datei an der
+    /// letzten Maus; Bewegen außerhalb der Einträge schließt sie nicht, eine Taste schon;
+    /// ohne Titel nichts. R2: Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`,
+    /// `CopyToClipboardContextMenu` und das eines `CustomContextMenu` haben Einträge;
+    /// `TrayControl.MinimizedToTray` minimiert ohne Infobereich.
+    #[test]
+    fn quick_info_of_playing_file_and_r2_menus() {
+        let (mut win, dir) = window("r1c", &testskin::acs5_r2());
+        let run = |w: &mut FormWindow, a: &str| {
+            w.commands.push(super::super::Command::Action(a.to_owned()));
+            let mut r = Reaction::default();
+            w.run_commands(&mut r);
+            r
+        };
+        // ohne Titel: nichts
+        run(&mut win, "acPlayableFileShowFileInfoAtCursor");
+        assert!(spec(&mut win, QFI_KEY).is_none());
+        play(&mut win);
+        win.session().unwrap().pause();
+        win.update();
+        // Maus über dem Kopf (kein Eintrag), dann der Befehl
+        win.pointer(PointerEvent::Moved(5, 40));
+        run(&mut win, "acPlayableFileShowFileInfoAtCursor");
+        let s = spec(&mut win, QFI_KEY).expect("Schnellinfo der laufenden Datei");
+        assert_eq!(
+            s.pos,
+            Some((100 + 5 + QFI_OFFSET.0, 100 + 40 + QFI_OFFSET.1))
+        );
+        let playing = win.state().track.as_ref().unwrap().path.clone();
+        assert_eq!(
+            win.state().qfi.as_ref().map(|t| t.path.clone()),
+            Some(playing)
+        );
+        assert!(texts(&mut win, QFI_KEY).contains(&"1.wav".to_owned()));
+        // Bewegen (auch über Einträge) lässt sie offen
+        win.pointer(PointerEvent::Moved(8, 42));
+        let y = y_of(&win, 2);
+        win.pointer(PointerEvent::Moved(50, y));
+        win.qfi_tick_at(Instant::now() + Duration::from_secs(2));
+        assert!(spec(&mut win, QFI_KEY).is_some());
+        assert_eq!(win.state().qfi.as_ref().map(|t| t.index), Some(1));
+        win.key(jam_render::window::Key::Down);
+        assert!(spec(&mut win, QFI_KEY).is_none());
+        assert!(!win.forms.hover.playing);
+        // R2: eigene Menüinhalte
+        for m in [
+            "pmNewPlaylist",
+            "pmPlaylistTabs",
+            "pmTray",
+            "CopyToClipboardContextMenu",
+            "CustomContextMenu",
+        ] {
+            let items = win.extra_menu_items(m).unwrap_or_else(|| panic!("{m}"));
+            assert!(items.iter().any(|i| i.enabled), "{m}");
+        }
+        assert!(win
+            .extra_menu_items("pmNewPlaylist")
+            .unwrap()
+            .iter()
+            .any(|i| i.id == "plm.new"));
+        // R2: ohne Infobereich minimieren
+        let r = run(&mut win, "TrayControl.MinimizedToTray");
+        assert!(r.minimize);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1579,6 +1579,14 @@ impl FormWindow {
             }
         }
         st.scheduler = scheduler;
+        // R2 (BUG-056): `acPlayerStop.Flashing` blinkt im Sekundentakt, solange „nach dem
+        // aktuellen Titel stoppen“ gewählt ist; `TrayControl.State` = im Infobereich
+        st.stop_after_current = live.session.nav.stop_after_current;
+        st.blink = st.stop_after_current
+            && std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .is_ok_and(|d| d.as_secs() % 2 == 1);
+        st.in_tray = self.hidden;
         if let Some(v) = live.muted {
             st.mute = true;
             st.volume = f64::from(v);
@@ -1820,6 +1828,8 @@ impl WindowContent for FormWindow {
             let now = self.loaded.elapsed().as_millis() as u64;
             Duration::from_millis(t.saturating_sub(now).max(5))
         });
+        // R3: mit Signalbehandlung immer ein Takt (die Marke wird in `external` geprüft)
+        let base = base.or_else(|| crate::signals::installed().then_some(TICK));
         match (base, clock) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -2133,6 +2143,14 @@ impl WindowContent for FormWindow {
     }
 
     fn external(&mut self) -> Reaction {
+        // R3 (BUG-057): Signal beendet wie das Schließen (nicht in den Infobereich);
+        // gespeichert wird nach dem Ende der Ereignisschleife
+        if crate::signals::requested() {
+            return Reaction {
+                close: true,
+                ..Reaction::default()
+            };
+        }
         // gespeichertes „Immer im Vordergrund“ (V5)
         let on_top = self.pending_on_top.take();
         // Schlaftimer „JamPlayer beenden“ (X3)

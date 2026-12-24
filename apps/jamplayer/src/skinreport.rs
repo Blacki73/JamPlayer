@@ -5,7 +5,8 @@
 //! Inhalt: Zeiten je Ladestufe (Datei, Container, Umwandeln, Formulare, erstes Bild), Format
 //! und Ressourcen je Art, Warnungen, Klassen je Formular, verwendete Aktionen mit Stand der
 //! Unterstützung, unbekannte `PopupMenu`-Werte, Bindings ohne Quelle (Ruhezustand ohne
-//! Sitzung) und Skriptfehler nach dem ersten Bild.
+//! Sitzung) und Skriptfehler nach dem ersten Bild. R1/R2: Ausdrücke, die nur mit der
+//! Ersatz-Rangfolge übersetzbar sind (Hinweis), und die Bindungen der Schnellinfo `QFI`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -36,6 +37,9 @@ struct Findings {
     sources: BTreeMap<String, BTreeSet<String>>,
     /// Knöpfe ohne Aktion, Menü und Skript-Ereignis („Formular: Name“)
     idle_buttons: Vec<String>,
+    /// R2: Ausdrücke, die nur mit der Ersatz-Rangfolge übersetzbar sind (Hinweis, keine
+    /// Warnung; `skin-binding-expressions.md` Nachtrag v0.2)
+    relaxed: BTreeSet<String>,
 }
 
 impl Findings {
@@ -86,6 +90,14 @@ impl Findings {
                     .insert(form.clone());
             }
             for b in &n.bindings {
+                if b.expression.as_ref().is_some_and(|e| e.relaxed()) {
+                    self.relaxed.insert(format!(
+                        "{form}: „{}“, Pin {}: {}",
+                        n.name.as_deref().unwrap_or("(ohne Namen)"),
+                        b.target_pin,
+                        b.expression.as_ref().map_or("", |e| e.source())
+                    ));
+                }
                 let (s, p) = (b.source.trim(), b.source_pin.trim());
                 if s.is_empty() {
                     continue;
@@ -109,6 +121,19 @@ impl Findings {
                         .or_default()
                         .insert(form.clone());
                 }
+            }
+        }
+        for p in f.providers().iter() {
+            let relaxed = p
+                .inputs
+                .iter()
+                .filter_map(|b| b.expression.as_ref())
+                .chain(p.expression.as_ref())
+                .filter(|e| e.relaxed());
+            for e in relaxed {
+                // Provider gelten für den ganzen Skin (ohne Formular)
+                self.relaxed
+                    .insert(format!("Provider „{}“: {}", p.name, e.source()));
             }
         }
         for (i, _) in f.nodes().iter().enumerate() {
@@ -244,6 +269,17 @@ pub fn skin_report(path: &Path) -> Result<String, String> {
     };
     section(&mut out, "Warnungen", &dedup(warnings));
     section(&mut out, "Skriptfehler", &dedup(errors));
+    let relaxed: Vec<String> = f.relaxed.iter().cloned().collect();
+    let _ = writeln!(
+        out,
+        "\n## Hinweise: Ausdrücke mit Ersatz-Rangfolge ({})\n\nUngeklammerte Vergleiche neben \
+         AND/OR/XOR; nach der Pascal-Rangfolge nicht übersetzbar, gelten mit Vergleichen vor \
+         AND/OR/XOR (keine Warnung).\n",
+        relaxed.len()
+    );
+    for w in &relaxed {
+        let _ = writeln!(out, "- {w}");
+    }
 
     // Aktionen: Probe gegen die Aktions-Schnittstelle des Fensters
     let probe = Handler(Arc::new(Commands::default()));
@@ -289,6 +325,39 @@ pub fn skin_report(path: &Path) -> Result<String, String> {
     );
     for b in &f.idle_buttons {
         let _ = writeln!(out, "- {b}");
+    }
+    // R1 (BUG-055): Bindungen der Schnellinfo, damit das Spec-Team die Quellen von Cover
+    // und Angaben in fremden Skins nennen kann
+    let qfi_rows: Vec<String> = win
+        .forms
+        .qfi
+        .as_ref()
+        .map(|p| {
+            p.form
+                .nodes()
+                .iter()
+                .flat_map(|n| {
+                    n.bindings.iter().map(move |b| {
+                        format!(
+                            "| {} | {} | {}.{} | {} |",
+                            n.name.as_deref().unwrap_or("(ohne Namen)"),
+                            n.class_or_link(),
+                            b.source.trim(),
+                            b.source_pin.trim(),
+                            b.target_pin.trim()
+                        )
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let _ = writeln!(
+        out,
+        "\n## Schnellinfo (QFI): Bindungen ({})\n\n| Element | Klasse | Quelle.Pin | Ziel |\n|---|---|---|---|",
+        qfi_rows.len()
+    );
+    for row in &qfi_rows {
+        let _ = writeln!(out, "{row}");
     }
     let _ = writeln!(
         out,
@@ -336,6 +405,83 @@ mod tests {
             "{r}"
         );
         assert!(skin_report(&dir.join("fehlt.acs4")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Abschnitt `## titel (n)` des Berichts (bis zum nächsten).
+    fn section<'a>(r: &'a str, title: &str) -> &'a str {
+        let start = r
+            .find(&format!("\n## {title} ("))
+            .unwrap_or_else(|| panic!("{title}"));
+        let rest = &r[start + 1..];
+        let end = rest[3..].find("\n## ").map_or(rest.len(), |e| e + 3);
+        &rest[..end]
+    }
+
+    /// R2 (BUG-056): Muster nach den M5-Befunden – keine Warnung, alle Quellen mit Wert,
+    /// alle Aktionen unterstützt, alle Menüs bekannt; zwei Ausdrücke als Hinweis
+    /// (Ersatz-Rangfolge); R1-Aktionen der Schnellinfo unterstützt.
+    #[test]
+    fn report_on_m5_pattern() {
+        let dir = std::env::temp_dir().join(format!("jam-r2-report-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Muster.acs5");
+        std::fs::write(&file, testskin::acs5_r2()).unwrap();
+        let r = skin_report(&file).unwrap();
+        assert!(
+            r.contains("## Warnungen (0)"),
+            "{}",
+            section(&r, "Warnungen")
+        );
+        let hints = section(&r, "Hinweise: Ausdrücke mit Ersatz-Rangfolge");
+        assert!(
+            hints.starts_with("## Hinweise: Ausdrücke mit Ersatz-Rangfolge (2)"),
+            "{hints}"
+        );
+        assert!(hints.contains("SizeAnimTimer1"), "{hints}");
+        assert!(hints.contains("Provider „VisWaveSeekBar“"), "{hints}");
+        assert!(
+            r.contains("## Unbekannte Menüs (0)"),
+            "{}",
+            section(&r, "Unbekannte Menüs")
+        );
+        let unbound = section(&r, "Bindings ohne Wert");
+        for src in [
+            "acPlayerRadioCapture",
+            "acPlayerStop",
+            "acPlayerPauseOnNextTrack",
+            "prvScheduler",
+            "TrayControl",
+            "prvPlayerState",
+            "prvPlaylistManager",
+            "Notificator",
+            "RadioCaptureStatusHelper",
+            "VisWaveSeekBar",
+        ] {
+            assert!(!unbound.contains(&format!("| {src}.")), "{src}: {unbound}");
+        }
+        let actions = section(&r, "Aktionen");
+        for a in [
+            "TrayControl.MinimizedToTray",
+            "ShowHideArt3.Position",
+            "NewCustomContextMenu1.ContextMenu",
+            "acPlayableFileShowFileInfoAtCursor",
+            "prvQFI.FileName",
+        ] {
+            let row = actions
+                .lines()
+                .find(|l| l.starts_with(&format!("| {a} |")))
+                .unwrap_or_else(|| panic!("{a}: {actions}"));
+            assert!(row.contains("| ja"), "{row}");
+        }
+        // nur `acQueueManager` des Grund-Testskins bleibt nicht unterstützt
+        assert_eq!(actions.matches("| nein |").count(), 1, "{actions}");
+        let qfi = section(&r, "Schnellinfo (QFI): Bindungen");
+        assert!(
+            qfi.contains("| QCover | CoverArtDisplay | prvQFI.CoverArt | DisplayValue |"),
+            "{qfi}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -8,7 +8,7 @@
 //! - **Playlist-Verwaltung** (`acPlaylistManager`): die Playlist-Liste (`pmPlaylistList`) an der
 //!   Stelle des Drucks [UNBESTÄTIGT, Rückfrage 456].
 //! - **`DSPPluginInfo`**: Meldung, dass JamPlayer keine DSP-Plugins lädt.
-//! - **Eigene Inhalte für unbekannte Menüs** (Rückfragen 459–468), bis das Spec-Team sie
+//! - **Eigene Inhalte für unbekannte Menüs** (Rückfragen 459–468, R2: 489), bis das Spec-Team sie
 //!   beobachtet hat: [`FormWindow::extra_menu_items`].
 
 use std::path::PathBuf;
@@ -192,6 +192,54 @@ impl FormWindow {
             vec![MenuItem::new("ml.remove", tr("ml.menu.remove")).enabled(lib)]
         } else if is("pmMLTableViews") {
             self.ml_menu_items(&super::mlwin::MlMenu::Grouping)
+        } else if is("pmNewPlaylist") {
+            // R2 (BUG-056, M5): neue Playlist, intelligente Playlist, Import
+            // [UNBESTÄTIGT, Rückfrage 489]
+            vec![
+                MenuItem::new("plm.new", tr("pl.menu.new")),
+                MenuItem::new("smart.new", tr("smart.menu.new")).enabled(self.smart_available()),
+                MenuItem::separator(),
+                MenuItem::new("plm.import", tr("pl.menu.import")),
+            ]
+        } else if is("pmPlaylistTabs") {
+            // Liste der Playlists wie `pmPlaylistList`
+            self.playlist_list_menu()
+        } else if is("pmTray") {
+            // wie das Menü des Infobereichs
+            let playing = self
+                .live
+                .as_ref()
+                .is_some_and(|l| l.session.state() == PlayerState::Playing);
+            vec![
+                MenuItem::new(
+                    "action:acPlayerPlayPause",
+                    tr(if playing { "tray.pause" } else { "tray.play" }),
+                ),
+                MenuItem::new("action:acPlayerStop", tr("tray.stop")),
+                MenuItem::new("action:acPlayerNextTrack", tr("tray.next")),
+                MenuItem::new("action:acPlayerPrevTrack", tr("tray.previous")),
+                MenuItem::separator(),
+                MenuItem::new("action:acMainExit", tr("tray.quit")),
+            ]
+        } else if is("CopyToClipboardContextMenu") {
+            // Angaben bzw. Datei des laufenden Titels kopieren
+            let has = self.state.track.is_some();
+            vec![
+                MenuItem::new(
+                    "action:acPlayableFileCopyInfoToClipboard",
+                    tr("act.file.copy_info"),
+                )
+                .enabled(has),
+                MenuItem::new(
+                    "action:acPlayableFileCopyFileToClipboard",
+                    tr("act.file.copy_file"),
+                )
+                .enabled(has),
+            ]
+        } else if is("CustomContextMenu") {
+            // Menü eines `CustomContextMenu`-Providers des Skins: Inhalt nicht beschrieben,
+            // bis dahin das Hauptmenü [UNBESTÄTIGT, Rückfrage 489]
+            self.main_menu()
         } else if is("LyricsBoxFontScalingContextMenu") {
             let has = self.forms.lyrics.is_some();
             vec![
