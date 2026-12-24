@@ -666,7 +666,7 @@ Vorlage:
 - Nachtrag R8 (Antwort 492–497, Branch t11-r8): `delete_sort_and_bookmark_menus` war in R4 unter Last erneut zeitweise rot (allein grün). Ursache wie oben: außer der schon abgesicherten Stelle prüfte der Test den aktuellen Titel auch direkt nach `PlayEntry(0)` und nach dem Lesezeichen auf eine neue Datei sofort. Lösung: alle drei Prüfungen über eine Hilfsfunktion, die bis zu 5 s auf die Meldung wartet; danach unverändert streng. Programmcode unverändert. Tests: jamplayer-Unit-Tests 3-mal hintereinander grün (205 Tests), `make ci` grün.
 
 ## BUG-055: Playlist-Detailinfo beim Überfahren zeigt das Cover des laufenden Titels statt des überfahrenen
-- Status: behoben (verifiziert am 2026-12-24, R2c, Branch t11-r2c; mit eigenem Muster nachgestellt, Sichtprüfung mit AimpModern durch Projektinhaber/Spec-Team ausstehend)
+- Status: behoben (verifiziert am 2026-12-24, R2c; vom Projektinhaber mit AimpModern in 0.11.0 bestätigt: „Schnellinfo sieht im Moment ok aus“)
 - Komponente(n): Playlist-Fenster, Hinweis/Detailinfo beim Überfahren mit der Maus [UNBESTÄTIGT: genaue Stelle]
 - Symptom: Fährt man im Playlist-Editor mit der Maus über einen Eintrag, erscheint die Detailinfo. Das Bild darin ist immer das Cover des gerade spielenden Titels, nicht das des Eintrags unter dem Mauszeiger.
 - Erwartet: Bild (und Angaben) des überfahrenen Eintrags; ohne eigenes Cover ein Platzhalter bzw. kein Bild, nicht das laufende Cover.
@@ -732,3 +732,22 @@ Vorlage:
 - Symptom: SIGTERM an die PID des AppImage-Prozesses beendet diesen; das Kind `jamplayer` speichert nicht (Exit 143, `-wal`/`-shm` bleiben, keine `settings.json`). Strg+C im Terminal (Signal an die ganze Prozessgruppe), Abmelden/Herunterfahren (Signal an alle Prozesse der Sitzung), `kill` an die PID von `jamplayer` und das .deb-Paket sind nicht betroffen: Dort wird geordnet beendet und gespeichert (geprüft).
 - Ursache: Die AppImage-Laufzeit reicht Signale nicht an das Kind weiter [UNBESTÄTIGT: Verhalten der Laufzeit nicht im Einzelnen untersucht].
 - Mögliche Abhilfe: `AppRun` als kleines Skript mit `exec`, oder das Kind beendet sich, wenn der Elternprozess verschwindet (Elternwechsel erkennen) – Entscheidung offen.
+
+## BUG-061: Messa: Ausblenden der Playlist (`PlaylistFrame.Visible`) verkleinert das Hauptfenster nicht
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): ACS4-Dock-Bereiche, Fenstergröße (R2c/R2d)
+- Symptom: Bei eingedockter Playlist blendet der Knopf mit `PlaylistFrame.Visible` → `Action` die Playlist aus, das Fenster bleibt aber so groß wie mit Playlist. Ebenso beim **Abdocken** der Playlist: Das Hauptfenster behält die Größe.
+- Erwartet: Wie beim ersten Start (R2c/R2d): Ausblenden bzw. Abdocken verkleinert das Fenster um den Bereich der Playlist (nur in der Höhe), Einblenden bzw. Andocken vergrößert es wieder. [UNBESTÄTIGT: AIMP-Verhalten beim Abdocken; Spec-Team prüft]
+
+## BUG-062: Abgedockte Playlist: `PlaylistFrame.Visible` meldet „Fenster … wird noch nicht unterstützt“
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0, Skin Messa)
+- Komponente(n): `<Formular>.Visible` (H5d, Antwort 476), abgedockte Playlist (U6)
+- Symptom: Ist die Playlist abgedockt, erscheinen beim Knopf ≡ im Player und beim Schließen-Knopf der abgedockten Playlist die Meldung „Hinweis: Fenster „PlaylistFrame.Visible“ wird noch nicht unterstützt (ignoriert)“; nichts passiert.
+- Erwartet: `PlaylistFrame.Visible` blendet die abgedockte Playlist als eigenes Fenster aus bzw. ein (Zustand am Knopf); der Schließen-Knopf der abgedockten Playlist verbirgt sie.
+- Ursache: `<Formular>.Visible` kennt nur eingedockte Bereiche und die festen Fenster (Equalizer, Infobox, Bibliothek), nicht die abgedockte Playlist.
+
+## BUG-063: Terminal-Oberfläche: bei Radiosendern fehlt der laufende Titel
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): apps/jamplayer/src/tui.rs
+- Symptom: In der Terminal-Oberfläche wird bei einem Sender aus einer Playlist nur der Sender angezeigt, nicht der laufende Titel (Strom-Metadaten); die Skin-Oberfläche zeigt ihn.
+- Erwartet: Titelzeile wie in der Skin-Oberfläche („Interpret – Titel“ aus dem Strom, darunter bzw. daneben der Sender).

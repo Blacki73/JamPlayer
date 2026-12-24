@@ -5875,3 +5875,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-24  Merge t11-r8 (Freigabe 0.11.0 vorbereitet; make ci grün, 1292 Tests, Agent). make dist in /workspace:
             4 Pakete 0.11.0, --version 0.11.0. Rauchtest AppImage (M5, Deep Dark): Start ok; Strg+C an die
             Prozessgruppe speichert; kill an die AppImage-PID nicht → BUG-060 (bekannte Grenze).
+
+2026-12-24  Nach Freigabe 0.11.0 (main 1cbc85a, Tag v0.11.0, nicht gepusht): Branch testversion-0.12.
+            Projektinhaber: Schnellinfo ok. Neu: BUG-061/062 (Messa Playlist aus-/abdocken), BUG-063
+            (Terminal: Sendertitel), W7 (Podcasts ohne Bewertung), W8 (Terminal: Playlist-Verwaltung).
+            Plan 0.12.0 „Feinschliff“ S1–S6.
