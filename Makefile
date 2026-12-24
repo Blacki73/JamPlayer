@@ -18,7 +18,7 @@ test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSA
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: audit msrv bench fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -46,7 +46,8 @@ test:
 # Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame, wavpack, ttaenc, mac,
 # mpcenc, ffmpeg, opusenc – siehe Containerfile); zusätzlich ohne Opus (Feature abgeschaltet)
 test-formats:
-	$(CARGO) test -p jam-audio --test formats --test lossless --test lossy -- --ignored
+	$(CARGO) test -p jam-audio --test formats --test lossless --test lossy \
+	  --test dsd_tracker_midi -- --ignored
 	$(CARGO) test -p jam-audio --no-default-features --test lossy -- --ignored opus
 
 # Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile),
@@ -112,7 +113,53 @@ doc:
 # Skin-Editor, Wayland, Desktop) gleichzeitig, jede mit eigenem Xvfb bzw. weston und Session-Bus.
 # Zeiten je Stufe in target/ci-logs/summary.txt.
 ci: fmt-check clippy
-	$(REAP) $(CI_RUN) --build "test formats" "gui-player gui-editor wayland desktop"
+	$(REAP) $(CI_RUN) --build "test formats fuzz" "gui-player gui-editor wayland desktop"
+
+# H1: Fuzzing mit der eigenen Harness (crates/jam-fuzz, stable, Rückfrage 436). Jedes Ziel
+# läuft FUZZ_SECS Sekunden in einem eigenen Prozess (Überwachung auf Panik, Hänger, Speicher);
+# Funde mit Eingabe unter target/fuzz/findings/, Übersicht target/fuzz/summary.txt.
+# Beispiele: make fuzz FUZZ_SECS=600 · make fuzz FUZZ_TARGETS="playlist net-hls" FUZZ_SEED=7
+# Erneut ausführen: target/debug/jam-fuzz run ZIEL target/fuzz/findings/<fund>.case
+FUZZ_SECS ?= 60
+FUZZ_SEED ?= 1
+FUZZ_TARGETS ?= all
+FUZZ_JOBS ?= $(TEST_THREADS)
+fuzz:
+	$(CARGO) build -q --workspace --bin jam-fuzz
+	target/debug/jam-fuzz $(FUZZ_TARGETS) --secs $(FUZZ_SECS) --seed $(FUZZ_SEED) \
+	  --jobs $(FUZZ_JOBS) --out target/fuzz
+
+# H6: Sicherheitsmeldungen. Holt die RustSec-Datenbank als Archiv nach AUDIT_DIR (nicht ins
+# Repo) und gleicht Cargo.lock mit tools/audit.py ab (Funde: Exit-Code 1; „unmaintained“ nur als
+# Hinweis). Braucht Netz, deshalb nicht in ci.
+AUDIT_DIR ?= $(HOME)/.cache/jamplayer-audit
+AUDIT_URL ?= https://github.com/rustsec/advisory-db/archive/refs/heads/main.tar.gz
+audit:
+	python3 tools/audit.py --selftest
+	mkdir -p "$(AUDIT_DIR)"
+	curl -fsSL -o "$(AUDIT_DIR)/advisory-db.tar.gz" "$(AUDIT_URL)"
+	rm -rf "$(AUDIT_DIR)/db" && mkdir -p "$(AUDIT_DIR)/db"
+	tar -xzf "$(AUDIT_DIR)/advisory-db.tar.gz" -C "$(AUDIT_DIR)/db"
+	python3 tools/audit.py --db "$$(ls -d "$(AUDIT_DIR)"/db/*/ | head -n1)" Cargo.lock
+
+# H6: Bau mit der kleinsten unterstützten Rust-Version (MSRV = `rust-version` im Workspace,
+# vorgegeben von den oxideav-Crates). Braucht die Toolchain (`rustup toolchain install 1.95
+# --profile minimal`), deshalb nicht in ci; eigenes Zielverzeichnis.
+MSRV ?= $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+msrv:
+	$(CARGO) +$(MSRV) check --workspace --all-targets --target-dir target/msrv
+
+# H3: Messungen (Speicher, Start, Zeit je Bild, Skinwechsel; Bibliothek und Playlist mit
+# 50 000 Titeln). Release-Bau, jeder Fall in einem eigenen Prozess (Speicherwerte ohne
+# Reste des vorigen Falls); Ergebnis auch in target/bench/results.txt (angehängt). Nicht in ci.
+BENCH_CASES ?= bench_a_skin_1x bench_a_skin_2x bench_a_skin_4x bench_b_library_50k \
+  bench_b_playlist_50k bench_c_acs4_start bench_c_acs4_layouts bench_d_storage
+bench:
+	$(CARGO) test -q --release -p jamplayer --no-run
+	@set -e; for c in $(BENCH_CASES); do \
+	  $(CARGO) test -q --release -p jamplayer --bin jamplayer -- --ignored --nocapture \
+	    --exact skinwin::bench::$$c; \
+	done
 
 clean:
 	$(CARGO) clean

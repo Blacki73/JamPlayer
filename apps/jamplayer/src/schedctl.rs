@@ -52,6 +52,10 @@ pub enum MsgPurpose {
     Notice,
     /// Nachfrage „Fehlende Dateien entfernen?“ (`pmMisc`, F6c)
     RemoveMissing(PlaylistId),
+    /// H5c: Skin-Datei gibt es schon – ersetzen? (Daten in `FormWindow::addon_pending`)
+    AddonReplace,
+    /// H5c: Skin installiert – anwenden?
+    AddonApply,
 }
 
 /// Zustand im Fenster.
@@ -731,6 +735,9 @@ impl FormWindow {
                     (MsgPurpose::Power(a, _), "now") => self.power_now(a),
                     (MsgPurpose::RemoveMissing(pid), "yes") => {
                         self.remove_missing(pid);
+                    }
+                    (p @ (MsgPurpose::AddonReplace | MsgPurpose::AddonApply), id) => {
+                        return self.addon_answer(p, id);
                     }
                     _ => {}
                 }

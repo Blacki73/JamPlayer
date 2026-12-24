@@ -21,6 +21,8 @@ jam-skin-engine = { path = "../../crates/jam-skin-engine" }
 jam-skin-format = { path = "../../crates/jam-skin-format" }
 jam-tags = { path = "../../crates/jam-tags" }
 jam-library = { path = "../../crates/jam-library" }
+# H5d: gemeinsame Datenbank und Ablageorte
+jam-store = { path = "../../crates/jam-store" }
 jam-convert = { path = "../../crates/jam-convert" }
 jam-net = { path = "../../crates/jam-net" }
 jam-ui = { path = "../../crates/jam-ui" }

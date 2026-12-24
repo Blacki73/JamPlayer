@@ -2,7 +2,8 @@
 //!
 //! Der Takt beobachtet die Wiedergabe ([`Tracker`]: Hörzeit, Pause, Radio je ICY-Titel) und
 //! gibt „spielt gerade“ und gehörte Titel an den [`Scrobbler`] (Hintergrund, Warteschlange in
-//! `$XDG_DATA_HOME/jamplayer/scrobble-queue.json`). Zugangsdaten liegen in
+//! `scrobble-queue.json` neben `settings.json`, H5d; bisher `$XDG_DATA_HOME/jamplayer`).
+//! Zugangsdaten liegen in
 //! `scrobble-credentials.json` neben `settings.json` (0600). Anmeldefehler erscheinen einmal
 //! im Meldungsfenster.
 //!
@@ -134,6 +135,10 @@ impl FormWindow {
             .map(|d| d.join(CREDENTIALS_FILE));
         if let Some(p) = &self.scrob.creds_path {
             self.scrob.creds = ScrobbleCredentials::load(p);
+        }
+        // H5d: Warteschlange ebenfalls neben `settings.json` (Standard ~/.config/jamplayer)
+        if let Some(d) = self.settings_path.as_ref().and_then(|p| p.parent()) {
+            self.scrob.queue_path = Some(d.join(queue::FILE_NAME));
         }
         self.scrob_apply();
     }

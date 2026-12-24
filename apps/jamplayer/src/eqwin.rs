@@ -16,8 +16,7 @@ use jam_render::window::{ExtraSpec, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
 use jam_session::Session;
 use jam_skin_engine::menu::{Mark, MenuItem};
-use jam_skin_engine::{ActionHandler, Form, PopupMenu};
-use jam_skin_format::Skin;
+use jam_skin_engine::{ActionHandler, Form, FormLoader, PopupMenu};
 use std::sync::Arc;
 
 use super::{form_pointer, FormWindow};
@@ -41,11 +40,15 @@ pub struct EqPane {
 }
 
 /// Lädt `EqualizerFrame`, falls der Skin es hat und das Hauptformular es nicht einbettet.
-pub fn load_pane(skin: &Skin, main: &Form, handler: Arc<dyn ActionHandler>) -> Option<EqPane> {
+pub fn load_pane(
+    loader: &mut FormLoader<'_>,
+    main: &Form,
+    handler: Arc<dyn ActionHandler>,
+) -> Option<EqPane> {
     if main.embeds_form(EQ_FORM) {
         return None;
     }
-    let mut form = Form::load(skin, EQ_FORM).ok()?;
+    let mut form = loader.load(EQ_FORM).ok()?;
     form.set_action_handler(handler);
     Some(EqPane {
         form,

@@ -75,7 +75,8 @@ pub fn artist_title(tag: &[u8]) -> (Option<String>, Option<String>) {
         };
         i = i.saturating_add(ext);
     }
-    while i + 10 <= end {
+    // BUG-046: `i` kann nach einem riesigen erweiterten Kopf usize::MAX sein – nicht addieren
+    while end.checked_sub(i).is_some_and(|rest| rest >= 10) {
         let id = &tag[i..i + 4];
         if id[0] == 0 {
             break;
@@ -184,6 +185,20 @@ pub(crate) mod tests {
         }
         t.extend(frames);
         t
+    }
+
+    /// BUG-046 (H1-Fund `tags-id3`): erweiterter v2.4-Kopf mit ungültiger Länge (Bit 7 gesetzt)
+    /// ergab Position usize::MAX; `i + 10` lief über (Debug: Panik, Release: Index-Panik).
+    #[test]
+    fn huge_extended_header_does_not_panic() {
+        let mut t = b"ID3\x04\x00\x40\x00\x00\x01\x00\x80\x00\x00\x00".to_vec();
+        t.resize(140, 0x41);
+        assert_eq!(artist_title(&t), (None, None));
+        assert_eq!(display(&t), None);
+        // v2.3: Länge 0xFFFF_FFFF + 4
+        let mut t = b"ID3\x03\x00\x40\x00\x00\x01\x00\xFF\xFF\xFF\xFF".to_vec();
+        t.resize(140, 0x41);
+        assert_eq!(artist_title(&t), (None, None));
     }
 
     #[test]

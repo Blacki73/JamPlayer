@@ -58,6 +58,24 @@ impl FrameSource for crate::dsd::Dsd {
     }
 }
 
+/// DoP (H5): Samples als `f32` = S32-Wort / 2³¹ – exakt (höchstens 24 signifikante Bit), die
+/// Ganzzahlausgabe des Geräts stellt das Wort wieder her.
+impl FrameSource for crate::dop::DopReader {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        let mut w = Vec::new();
+        let more = self.next(&mut w)?;
+        let scale = match self.format {
+            crate::dop::DopFormat::S32 => 1.0 / 2147483648.0,
+            crate::dop::DopFormat::S24 => 1.0 / 8388608.0,
+        };
+        out.extend(w.iter().map(|&s| s as f32 * scale));
+        Ok(more)
+    }
+    fn seek_frame(&mut self, frame: u64) -> Result<u64> {
+        Ok(self.seek(frame))
+    }
+}
+
 impl FrameSource for crate::tracker::Tracker {
     fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
         crate::tracker::Tracker::decode_next(self, out)
@@ -145,19 +163,27 @@ fn sym_err(e: SymError) -> AudioError {
 
 impl FileDecoder {
     /// Öffnet `path`. `id` wird in die zurückgegebenen Titelinformationen übernommen.
+    ///
+    /// H2: Öffnen, Dekodieren und Spulen sind abgeschottet – eine Panik in einem Dekoder
+    /// (eigener Code oder Fremd-Crate, z. B. Überlaufprüfungen in symphonia, BUG-052) wird zu
+    /// [`AudioError::Decode`]. Gilt für alle Nutzer (Engine, Konverter, Analyse).
     pub fn open(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
+        jam_core::guard_result("Dekoder (Öffnen)", || Self::open_unguarded(path, id))
+    }
+
+    fn open_unguarded(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
         if let Some(kind) = lossless::sniff_file(path) {
             return Self::open_lossless(path, kind, id);
         }
         if let Some(kind) = lossy::sniff_file(path) {
             return Self::open_lossy(path, kind, id);
         }
-        if let Some(r) = Self::open_other(path, id) {
+        if let Some(r) = Self::open_other(path, id, None) {
             return r;
         }
         let file = File::open(path)?;
         let ext = path.extension().and_then(|e| e.to_str());
-        let (dec, mut info) = Self::from_source(Box::new(file), ext, None, path, id)?;
+        let (dec, mut info) = Self::from_source_unguarded(Box::new(file), ext, None, path, id)?;
         read_riff_info(path, &mut info);
         Ok((dec, info))
     }
@@ -165,6 +191,18 @@ impl FileDecoder {
     /// Öffnet eine beliebige Quelle (auch nicht suchbar, z. B. ein Netzstrom, Y1). `ext` und
     /// `mime` helfen beim Erkennen des Formats; `path` kommt in die Titelinformationen.
     pub fn from_source(
+        source: Box<dyn MediaSource>,
+        ext: Option<&str>,
+        mime: Option<&str>,
+        path: &Path,
+        id: TrackId,
+    ) -> Result<(Self, TrackInfo)> {
+        jam_core::guard_result("Dekoder (Öffnen)", || {
+            Self::from_source_unguarded(source, ext, mime, path, id)
+        })
+    }
+
+    fn from_source_unguarded(
         source: Box<dyn MediaSource>,
         ext: Option<&str>,
         mime: Option<&str>,
@@ -416,11 +454,34 @@ impl FileDecoder {
         ))
     }
 
+    /// DSD-Datei als DoP öffnen (H5), wenn sie DoP mit `spec` ergibt (Rate = DSD-Rate / 16,
+    /// gleiche Kanalzahl); sonst `None` (dann wie gewohnt nach PCM).
+    pub fn open_dop(
+        path: &Path,
+        id: TrackId,
+        spec: AudioSpec,
+        format: crate::dop::DopFormat,
+    ) -> Option<Result<(Self, TrackInfo)>> {
+        let d = crate::dsd::Dsd::open(path, crate::formats::options().dsd_rate).ok()?;
+        if crate::dop::pcm_rate(d.dsd_rate()) != spec.sample_rate || d.channels() != spec.channels {
+            return None;
+        }
+        Self::open_other(path, id, Some(format))
+    }
+
     /// F4: DSD, Tracker-Modul oder MIDI an der Kennung erkennen und öffnen; `None` = keins.
-    fn open_other(path: &Path, id: TrackId) -> Option<Result<(Self, TrackInfo)>> {
+    /// DSD mit `dop` als DoP-Frames (H5).
+    fn open_other(
+        path: &Path,
+        id: TrackId,
+        dop: Option<crate::dop::DopFormat>,
+    ) -> Option<Result<(Self, TrackInfo)>> {
         let opened: Result<Opened> = if jam_tags::dsd::sniff_file(path).is_some() {
             crate::dsd::Dsd::open(path, crate::formats::options().dsd_rate).map(|d| {
-                let spec = AudioSpec::new(d.rate, d.channels());
+                let spec = match dop {
+                    Some(_) => AudioSpec::new(crate::dop::pcm_rate(d.dsd_rate()), d.channels()),
+                    None => AudioSpec::new(d.rate, d.channels()),
+                };
                 let layout = match d.channel_mask() {
                     Some(_) => d
                         .speakers()
@@ -429,8 +490,17 @@ impl FileDecoder {
                         .collect(),
                     None => default_layout(d.channels()),
                 };
-                let frames = d.frames;
-                (Box::new(d) as Box<dyn FrameSource>, spec, frames, layout)
+                match dop {
+                    Some(f) => {
+                        let r = crate::dop::DopReader::new(d, f);
+                        let frames = r.frames;
+                        (Box::new(r) as Box<dyn FrameSource>, spec, frames, layout)
+                    }
+                    None => {
+                        let frames = d.frames;
+                        (Box::new(d) as Box<dyn FrameSource>, spec, frames, layout)
+                    }
+                }
             })
         } else if let Some(kind) = jam_tags::tracker::sniff_file(path) {
             crate::tracker::Tracker::open(path, kind).map(|t| {
@@ -496,27 +566,31 @@ impl FileDecoder {
 
     /// Hängt die Samples des nächsten Pakets an `out` an. `Ok(false)` am Dateiende.
     pub fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
-        match &mut self.inner {
+        jam_core::guard_result("Dekoder", || match &mut self.inner {
             Inner::Sym(d) => d.decode_next(out),
             Inner::Lossless(d) => d.decode_next(out),
             Inner::Lossy(d) => d.decode_next(out),
             Inner::Other(d) => d.decode_next(out),
-        }
+        })
     }
 
     /// Springt exakt zu Frame `target` (Ausgabe beginnt genau dort). Liefert das erreichte Frame
     /// (nur größer als `target`, wenn das Format nicht genauer suchen kann).
     pub fn seek_frame(&mut self, target: u64) -> Result<u64> {
-        match &mut self.inner {
+        jam_core::guard_result("Dekoder (Spulen)", || match &mut self.inner {
             Inner::Sym(d) => d.seek_frame(target),
             Inner::Lossless(d) => Ok(d.seek_frame(target)),
             Inner::Lossy(d) => d.seek_frame(target),
             Inner::Other(d) => d.seek_frame(target),
-        }
+        })
     }
 
     /// Springt an `pos`. Gibt die erreichte Position zurück.
     pub fn seek(&mut self, pos: Duration) -> Result<Duration> {
+        jam_core::guard_result("Dekoder (Spulen)", || self.seek_unguarded(pos))
+    }
+
+    fn seek_unguarded(&mut self, pos: Duration) -> Result<Duration> {
         match &mut self.inner {
             Inner::Sym(d) => d.seek(pos),
             Inner::Lossless(d) => {

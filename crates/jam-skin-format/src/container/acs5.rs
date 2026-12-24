@@ -3,7 +3,7 @@
 use super::{parse_info, ContainerFormat, LoadedSkin, Resource, ResourceKind, Skin, SkinInfo};
 use crate::bytes::{len_u32, put_str16, Reader, WriteLe};
 use crate::error::{Error, Result, Warning};
-use crate::zlib::{deflate_zlib, inflate_zlib, InflateError};
+use crate::zlib::{deflate_zlib, inflate_zlib_sized, InflateError};
 
 /// Schlüssellänge, die der Schreiber verwendet (Spec ACS5 §6).
 pub const ACS5_KEY_LEN: usize = 16;
@@ -77,7 +77,7 @@ pub(super) fn read(data: &[u8]) -> Result<LoadedSkin> {
             1 => {
                 let cl = r.u32().map_err(|e| e.within(&c))? as usize;
                 let stream = r.bytes(cl).map_err(|e| e.within(&c))?;
-                match inflate_zlib(stream, u) {
+                match inflate_zlib_sized(stream, u) {
                     Ok((d, used)) if d.len() == u => {
                         if used != stream.len() {
                             warnings.push(Warning::new(

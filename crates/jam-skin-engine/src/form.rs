@@ -6,7 +6,7 @@ use std::sync::Arc;
 use jam_render::{tint_pixels, FillMode, ImageView, Pargb, Rect, Surface, TileAreas, TintMode};
 use jam_skin_format::image::{read_image, SkinImage, StretchMode, TileDirection};
 use jam_skin_format::xml::{read_any, Element, ImageSet};
-use jam_skin_format::{ResourceKind, Skin};
+use jam_skin_format::{ResourceIndex, ResourceKind, Skin};
 
 use crate::expr::ExprValue;
 use crate::props;
@@ -23,6 +23,7 @@ mod displays;
 mod input;
 mod lists;
 mod menu_skin;
+mod pinwrite;
 mod runtime;
 mod script_config;
 mod script_host;
@@ -46,7 +47,7 @@ pub use displays::{
     digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
 };
 pub use input::{HitTarget, MouseLook, PointerResponse, Tooltip};
-pub use menu_skin::{MenuRequest, PopupMenu};
+pub use menu_skin::{MenuRequest, PopupMenu, EXTRA_MENUS};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
 pub use search::QuickSearch;
@@ -271,13 +272,78 @@ pub struct ForeignObject {
     pub visible: bool,
 }
 
+/// H3: Bild, erst beim ersten Zugriff entpackt (verborgene Objekte und nie gezeigte Bilder
+/// kosten nur die gepackten Daten). Kopien des Formulars teilen das Ergebnis.
+#[derive(Debug, Clone)]
+struct LazyImage {
+    reference: String,
+    data: Option<Arc<[u8]>>,
+    cell: Arc<std::sync::OnceLock<Option<Arc<SkinImage>>>>,
+    /// Warnliste für Fehler beim Entpacken (Antwort 444), geteilt mit dem Formular.
+    late: LateWarnings,
+}
+
+/// Warnungen, die erst beim Zeichnen entstehen (Antwort 444); geteilt zwischen Formular und
+/// seinen Bildern.
+type LateWarnings = Arc<std::sync::Mutex<Vec<String>>>;
+
+impl LazyImage {
+    fn missing(reference: &str) -> LazyImage {
+        LazyImage {
+            reference: reference.to_owned(),
+            data: None,
+            cell: Arc::new(std::sync::OnceLock::from(None)),
+            late: LateWarnings::default(),
+        }
+    }
+
+    fn get(&self) -> Option<&Arc<SkinImage>> {
+        self.cell
+            .get_or_init(|| {
+                let data = self.data.as_ref()?;
+                match read_image(data) {
+                    Ok(i) => Some(Arc::new(i)),
+                    Err(e) => {
+                        // Signatur wurde beim Laden geprüft; Fehler im Inhalt erst jetzt:
+                        // auf stderr und in die Warnliste (Antwort 444)
+                        let msg = format!("Bild „{}“ nicht lesbar: {e}", self.reference);
+                        eprintln!("{msg}");
+                        let mut late = self.late.lock().unwrap_or_else(|p| p.into_inner());
+                        if !late.contains(&msg) {
+                            late.push(msg);
+                        }
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    /// Schon entpackt?
+    fn decoded(&self) -> bool {
+        self.cell.get().is_some_and(Option::is_some)
+    }
+}
+
 /// Ein Formular (Layout-Dokument) mit aufgelösten Bildern.
 #[derive(Debug, Clone)]
 pub struct Form {
     name: String,
     nodes: Vec<Node>,
-    images: HashMap<String, Option<Arc<SkinImage>>>,
+    /// H5c: erstes Objekt je Name und je `link` (klein); Bindings suchen ihre Quelle sonst
+    /// in allen Objekten (große ACS4-Layouts: quadratisch).
+    name_index: HashMap<String, usize>,
+    link_index: HashMap<String, usize>,
+    /// H5c: per Klick gesetzte Sichtbarkeit von Objekten (`<Element>.Visible`, `ActivePage`).
+    vis_override: HashMap<usize, bool>,
+    /// H5c: Stelle des letzten Drucks (Menüs von Aktionen ohne `PopupMenu` dort öffnen).
+    last_press: Option<(i32, i32)>,
+    /// H5c: per Klick geschriebene andere Pins von Objekten (Index, Pin klein).
+    pin_writes: HashMap<(usize, String), ExprValue>,
+    images: HashMap<String, LazyImage>,
     warnings: Vec<String>,
+    /// Warnungen beim ersten Zeichnen (Antwort 444).
+    late_warnings: LateWarnings,
     resources: Resources,
     providers: SkinProviders,
     /// Eigenschaften des Formulars im Schema (`skin/forms/form`).
@@ -315,6 +381,8 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Zwischenspeicher der Playlist (Gruppen, Zeilen; H3).
+    pl_cache: std::cell::RefCell<lists::PlCache>,
     /// Vom Benutzer verschobene Teiler (`LayoutSplitView`, W2): Größe des Nicht-Client-Kinds.
     split_sizes: HashMap<usize, i32>,
     /// Bildlauf der `LayoutScrollView` (W4): Knoten → Versatz und Inhaltskennung.
@@ -350,6 +418,18 @@ pub struct TextItem {
     pub layout: TextLayout,
 }
 
+/// Schluss der Warnung zu einer nicht angebotenen Quelle (§7.2).
+const MISSING_SOURCE: &str = " für Visibility noch nicht angeboten, Objekt bleibt sichtbar";
+
+fn is_missing_source_warning(w: &str) -> bool {
+    w.starts_with("Quelle „") && w.ends_with(MISSING_SOURCE)
+}
+
+/// H5d: Ab so vielen gepackten Bildern entpackt [`Form::render`] sie vorab parallel.
+const PREFETCH_MIN: usize = 16;
+/// H5d: höchstens so viele Fäden dafür.
+const PREFETCH_THREADS: usize = 8;
+
 /// Zustand eines Ladevorgangs (über alle verschachtelten Formulare).
 #[derive(Debug, Default)]
 struct LoadCtx {
@@ -362,13 +442,110 @@ struct LoadCtx {
     /// Ruhezustand der für §7.9 berechneten Formulare (Schlüssel: Name ohne Endung, klein);
     /// `None` = nicht ladbar. Jedes Formular wird so höchstens einmal geladen (BUG-003).
     rest: HashMap<String, Option<RestForm>>,
+    /// Nachschlagetabelle der Ressourcen, einmal je Ladevorgang gebaut (H5b: große
+    /// ACS4-Skins haben tausende Bilder; `Skin::resolve` durchsucht je Verweis alles).
+    index: Option<Arc<ResourceIndex>>,
+    /// Schema-Dokument (H5b: einmal je Ladevorgang gelesen; äußeres `None` = noch nicht).
+    schema: Option<Option<Element>>,
+    /// Übersetzte Skripte und ihre Warnungen (H5b).
+    scripts: Option<ScriptCache>,
+    /// Sprachtabellen (H5b).
+    localization: Option<Localization>,
+    /// H5c: vorgemerkte Bilder aller Formulare dieses Ladevorgangs (Schlüssel: Verweis, klein)
+    /// mit der Warnung beim Auflösen. Formulare teilen so gepackte Daten und das Entpackte.
+    images: ImageCache,
+    /// H5c: fertig geladene Formulare (Schlüssel: Name ohne Endung, klein), die nicht vom
+    /// Zyklenschutz abhingen; ein weiteres Laden (Dock-Bereich, Nebenfenster) kopiert sie.
+    forms: HashMap<String, Form>,
+    /// H5d: gelesene Layouts (Schlüssel: Ressourcenname) als Wurzel-Container mit Warnungen.
+    roots: HashMap<String, Arc<(Element, Vec<String>)>>,
+    /// H5c: wie oft der Zyklenschutz ein Formular übersprungen hat (Formulare, bei denen das
+    /// geschah, hängen vom Ladeweg ab und kommen nicht in `forms`).
+    skips: usize,
+    /// H5c (Antwort 451 Nr. 2): benannte Objekte der Formulare, in deren Dock-Bereiche das
+    /// gerade geladene Formular eingebettet wird (innerstes zuletzt). Sie werden selbst gerade
+    /// geladen (Zyklenschutz), liefern ihre Objekte aber schon.
+    parents: Vec<Vec<ForeignObject>>,
 }
+
+/// Vorgemerkte Bilder eines Ladevorgangs mit der Warnung beim Auflösen (H5c).
+type ImageCache = HashMap<String, (LazyImage, Vec<String>)>;
+
+/// Übersetzte Skripte eines Skins und Warnungen beim Übersetzen.
+type ScriptCache = (
+    HashMap<String, Option<Arc<jam_skin_format::script::Program>>>,
+    Vec<String>,
+);
 
 /// Ruhezustand eines anderen Formulars (§7.9): benannte Objekte und Warnungen.
 #[derive(Debug, Clone)]
 struct RestForm {
     objects: Vec<ForeignObject>,
     unstable: Vec<String>,
+}
+
+impl RestForm {
+    /// Ruhezustand von `other`: Layout in seiner Mindestgröße, benannte Objekte.
+    fn of(mut other: Form) -> RestForm {
+        let size = other.min_size();
+        other.layout(size);
+        RestForm {
+            objects: other
+                .nodes
+                .iter()
+                .filter_map(|n| {
+                    Some(ForeignObject {
+                        form: other.name.clone(),
+                        name: n.name.clone()?,
+                        class: n.class_or_link().to_owned(),
+                        visible: n.visible,
+                    })
+                })
+                .collect(),
+            unstable: other
+                .warnings
+                .iter()
+                .filter(|w| w.contains("nicht stabil"))
+                .map(|w| format!("{}: {w}", other.name))
+                .collect(),
+        }
+    }
+}
+
+/// Lädt mehrere Formulare eines Skins mit gemeinsamem Zustand (H5b): Nachschlagetabelle,
+/// Schriften und Ruhezustände anderer Formulare (§7.9) werden nur einmal berechnet. Ein
+/// Fenster mit Hauptformular und Nebenfenstern (Equalizer, InfoBox, Tray …) brauchte sonst
+/// für jedes Nebenfenster das Hauptformular erneut (große ACS4-Skins: je Ladung zig ms).
+/// Jedes [`FormLoader::load`] liefert dasselbe wie [`Form::load`].
+#[derive(Debug)]
+pub struct FormLoader<'a> {
+    skin: &'a Skin,
+    ctx: LoadCtx,
+}
+
+impl<'a> FormLoader<'a> {
+    /// Neuer Lader für `skin`.
+    pub fn new(skin: &'a Skin) -> Self {
+        FormLoader {
+            skin,
+            ctx: LoadCtx::default(),
+        }
+    }
+
+    /// Lädt das Formular `name` (wie [`Form::load`]). Sein Ruhezustand wird für spätere
+    /// Formulare gemerkt, die Quellen darin haben (§7.9).
+    pub fn load(&mut self, name: &str) -> Result<Form, EngineError> {
+        self.ctx.loads = 0;
+        self.ctx.visited.clear();
+        let mut form = Form::load_with(self.skin, name, &mut self.ctx)?;
+        form.documents_loaded = self.ctx.loads;
+        let key = jam_skin_format::strip_extension(&form.name).to_ascii_lowercase();
+        self.ctx
+            .rest
+            .entry(key)
+            .or_insert_with(|| Some(RestForm::of(form.clone())));
+        Ok(form)
+    }
 }
 
 /// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
@@ -379,6 +556,59 @@ struct DockedForm {
     form: Box<Form>,
     /// Mindestgröße des Formulars im angedockten Zustand (§7.12 v0.12).
     docked_min: (i32, i32),
+}
+
+/// Wurzel-Container eines Layout-Dokuments (§7.8) und die Warnungen beim Lesen.
+fn prepare_root(data: &[u8], name: &str) -> Result<(Element, Vec<String>), EngineError> {
+    let (_, doc) = read_any(data).map_err(EngineError::Format)?;
+    let warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
+    let layout = doc
+        .roots
+        .iter()
+        .find(|e| e.name == "layout")
+        // Stufe 1 (`skin-legacy-aimp2.md` §2): Wurzel `<item class="Item">`
+        .or_else(|| doc.roots.iter().find(|e| e.name == "item"))
+        .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
+    // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
+    // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
+    let has_children = layout
+        .children_named("items")
+        .any(|i| i.children_named("item").next().is_some())
+        || layout
+            .children_named("controls")
+            .any(|i| i.children_named("control").next().is_some());
+    if !has_children {
+        return Err(EngineError::Invalid(format!(
+            "„{name}“ hat weder `item` noch `control`"
+        )));
+    }
+    // Wurzel `item` (Stufe 1): ihre Eigenschaften gelten für den Wurzel-Container.
+    let mut root_props = if layout.name == "item" {
+        layout
+            .children_named("properties")
+            .next()
+            .cloned()
+            .unwrap_or_else(|| Element::new("properties"))
+    } else {
+        Element::new("properties")
+    };
+    for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
+        if let Some(v) = layout.get_attr(a) {
+            root_props =
+                root_props.child(Element::new("property").attr("name", a).attr("value", v));
+        }
+    }
+    let mut root = Element::new("item")
+        .attr("class", "layout")
+        .child(root_props);
+    root.children.extend(
+        layout
+            .children
+            .iter()
+            .filter(|c| c.name == "items" || c.name == "controls")
+            .cloned(),
+    );
+    Ok((root, warnings))
 }
 
 /// Sucht das Schema-Dokument (Typ 3, Wurzel `skin`); bevorzugt die Ressource `Schema`.
@@ -429,13 +659,28 @@ impl Form {
     /// Wie [`Form::load`]; `visited` enthält die Formulare, die gerade geladen werden
     /// (Schutz vor Zyklen bei formularübergreifenden Quellen, §7.9).
     fn load_with(skin: &Skin, name: &str, ctx: &mut LoadCtx) -> Result<Form, EngineError> {
+        let cache_key = jam_skin_format::strip_extension(name).to_ascii_lowercase();
+        if let Some(f) = ctx.forms.get(&cache_key) {
+            return Ok(f.clone());
+        }
+        let skips = ctx.skips;
         ctx.loads += 1;
         let res = skin
             .resolve(Some(ResourceKind::Layout), name)
             .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
-        let (_, doc) = read_any(&res.data).map_err(EngineError::Format)?;
-        let mut warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
-        let schema = load_schema(skin);
+        // H5d: gelesenes Layout je Ressource einmal je Ladevorgang (Dock-Bereiche, §7.9 und
+        // Nebenfenster laden dieselben Formulare mehrfach; große ACS4-Layouts kosten je Lesen
+        // 10–25 ms)
+        let prepared = match ctx.roots.get(&res.name) {
+            Some(p) => p.clone(),
+            None => {
+                let p = Arc::new(prepare_root(&res.data, name)?);
+                ctx.roots.insert(res.name.clone(), p.clone());
+                p
+            }
+        };
+        let mut warnings: Vec<String> = prepared.1.clone();
+        let schema = ctx.schema.get_or_insert_with(|| load_schema(skin)).clone();
         let (resources, providers, form_props) = match &schema {
             Some(sc) => {
                 let r = Resources::from_schema(sc, &mut warnings);
@@ -464,8 +709,14 @@ impl Form {
         let mut form = Form {
             name: res.name.clone(),
             nodes: Vec::new(),
+            name_index: HashMap::new(),
+            link_index: HashMap::new(),
+            vis_override: HashMap::new(),
+            last_press: None,
+            pin_writes: HashMap::new(),
             images: HashMap::new(),
             warnings,
+            late_warnings: LateWarnings::default(),
             resources,
             providers,
             form_props,
@@ -479,7 +730,10 @@ impl Form {
                 .fonts
                 .get_or_insert_with(|| Arc::new(FontDb::from_skin(skin)))
                 .clone(),
-            localization: Localization::from_skin(skin, schema.as_ref()),
+            localization: ctx
+                .localization
+                .get_or_insert_with(|| Localization::from_skin(skin, schema.as_ref()))
+                .clone(),
             text_enabled: true,
             scripts: Default::default(),
             undocked: Vec::new(),
@@ -488,6 +742,7 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            pl_cache: Default::default(),
             split_sizes: HashMap::new(),
             scroll_views: HashMap::new(),
             line_marks: HashMap::new(),
@@ -500,55 +755,19 @@ impl Form {
             library_scroll: None,
             wave: Default::default(),
         };
-        let layout = doc
-            .roots
-            .iter()
-            .find(|e| e.name == "layout")
-            // Stufe 1 (`skin-legacy-aimp2.md` §2): Wurzel `<item class="Item">`
-            .or_else(|| doc.roots.iter().find(|e| e.name == "item"))
-            .ok_or_else(|| EngineError::Invalid(format!("„{name}“ hat keine Wurzel `layout`")))?;
-        // §7.8: `layout` selbst ist der Wurzel-Container, `item`/`control` darunter sind
-        // seine Kinder. Seine Attribute AllowResizeBy… gelten für diesen Container.
-        let has_children = layout
-            .children_named("items")
-            .any(|i| i.children_named("item").next().is_some())
-            || layout
-                .children_named("controls")
-                .any(|i| i.children_named("control").next().is_some());
-        if !has_children {
-            return Err(EngineError::Invalid(format!(
-                "„{name}“ hat weder `item` noch `control`"
-            )));
-        }
-        // Wurzel `item` (Stufe 1): ihre Eigenschaften gelten für den Wurzel-Container.
-        let mut root_props = if layout.name == "item" {
-            layout
-                .children_named("properties")
-                .next()
-                .cloned()
-                .unwrap_or_else(|| Element::new("properties"))
-        } else {
-            Element::new("properties")
-        };
-        for a in ["AllowResizeByWidth", "AllowResizeByHeight"] {
-            if let Some(v) = layout.get_attr(a) {
-                root_props =
-                    root_props.child(Element::new("property").attr("name", a).attr("value", v));
-            }
-        }
-        let mut root = Element::new("item")
-            .attr("class", "layout")
-            .child(root_props);
-        root.children.extend(
-            layout
-                .children
-                .iter()
-                .filter(|c| c.name == "items" || c.name == "controls")
-                .cloned(),
-        );
-        form.scripts = script_host::ScriptState::from_skin(skin, &mut form.warnings);
-        form.build(&root, None, 0);
-        form.preload_images(skin);
+        let (programs, script_warnings) = ctx
+            .scripts
+            .get_or_insert_with(|| script_host::ScriptState::compile(skin))
+            .clone();
+        form.warnings.extend(script_warnings);
+        form.scripts = script_host::ScriptState::with_programs(skin, programs);
+        form.build(&prepared.0, None, 0);
+        form.index_names();
+        let index = ctx
+            .index
+            .get_or_insert_with(|| Arc::new(ResourceIndex::new(skin)))
+            .clone();
+        form.preload_images(skin, &index, &mut ctx.images);
         form.refresh_bindings();
         ctx.visited.push(form.name.clone());
         form.load_docked(skin, ctx);
@@ -556,7 +775,13 @@ impl Form {
             form.load_foreign(skin, sc, ctx);
         }
         ctx.visited.pop();
+        // H5c: Quellen aus anderen und eingebetteten Formularen sind erst jetzt bekannt; die
+        // Warnungen des ersten Durchlaufs entstehen beim zweiten neu, falls noch nötig
+        form.warnings.retain(|w| !is_missing_source_warning(w));
         form.refresh_bindings();
+        if ctx.skips == skips {
+            ctx.forms.insert(cache_key, form.clone());
+        }
         Ok(form)
     }
 
@@ -580,12 +805,16 @@ impl Form {
                 continue;
             };
             if ctx.visited.iter().any(|v| stem(v) == stem(&fname)) {
+                ctx.skips += 1;
                 self.warnings.push(format!(
                     "„{label}“: Formular „{fname}“ wird bereits geladen (Zyklus), Dock-Bereich bleibt leer"
                 ));
                 continue;
             }
-            match Form::load_with(skin, &fname, ctx) {
+            ctx.parents.push(self.named_objects());
+            let loaded = Form::load_with(skin, &fname, ctx);
+            ctx.parents.pop();
+            match loaded {
                 Ok(mut f) => {
                     f.embedded = true;
                     let docked_min = f.docked_min_size();
@@ -620,6 +849,32 @@ impl Form {
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
     pub fn docked_form_names(&self) -> Vec<&str> {
         self.docked.iter().map(|d| d.form.name()).collect()
+    }
+
+    /// H5d (Antwort 470 ff.): `<Formular>.Visible` für ein eingebettetes Formular – blendet
+    /// seinen Dock-Bereich ein bzw. aus (auch in eingebetteten Formularen gesucht). Liefert
+    /// die neue Sichtbarkeit; `None`, wenn kein Dock-Bereich dieses Formular zeigt.
+    pub fn toggle_docked(&mut self, name: &str) -> Option<bool> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let want = stem(name);
+        if let Some(node) = self
+            .docked
+            .iter()
+            .find(|d| stem(&d.form.name) == want)
+            .map(|d| d.node)
+        {
+            let shown = !self.nodes[node].visible;
+            self.vis_override.insert(node, shown);
+            self.refresh_bindings();
+            return Some(shown);
+        }
+        let mut docked = std::mem::take(&mut self.docked);
+        let r = docked.iter_mut().find_map(|d| d.form.toggle_docked(name));
+        self.docked = docked;
+        if r.is_some() {
+            self.refresh_bindings();
+        }
+        r
     }
 
     /// Mindestgröße im angedockten Zustand (§7.12 v0.12): `Docked` = 1, §7.5 vollständig
@@ -696,47 +951,58 @@ impl Form {
         if missing.is_empty() {
             return;
         }
-        let names: Vec<String> = schema
+        // H5c (Antwort 451 Nr. 2, §7.5 formularübergreifend): zuerst die eigenen
+        // eingebetteten Formulare (laufend aktuell), dann die Formulare, in die dieses
+        // eingebettet wird (sie werden gerade geladen und fehlten bisher wegen des Zyklenschutzes)
+        let docked: Vec<ForeignObject> = self
+            .docked
+            .iter()
+            .flat_map(|d| d.form.named_objects())
+            .collect();
+        if self.adopt_objects(&docked, &mut missing) {
+            // die Objekte hängen von diesem Ladeweg ab (nicht zwischenspeichern)
+            ctx.skips += 1;
+        }
+        for objects in ctx.parents.iter().rev() {
+            if self.adopt_objects(objects, &mut missing) {
+                ctx.skips += 1;
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let mut names: Vec<String> = schema
             .children_named("forms")
             .flat_map(|f| f.children_named("form"))
             .filter_map(|f| f.get_attr("name"))
             .map(str::to_owned)
             .collect();
+        // H5c: Layout-Dokumente, die das Schema nicht als Formular nennt, zuletzt [UNBESTÄTIGT]
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let listed: std::collections::HashSet<String> = names.iter().map(|n| stem(n)).collect();
+        names.extend(
+            skin.resources
+                .iter()
+                .filter(|r| r.kind == ResourceKind::Layout)
+                .map(|r| r.name.clone())
+                .filter(|n| {
+                    let k = stem(n);
+                    k != "schema" && k != stem(&self.name) && !listed.contains(&k)
+                }),
+        );
         for fname in names {
             if missing.is_empty() {
                 break;
             }
             let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
             if ctx.visited.iter().any(|v| stem(v) == stem(&fname)) {
+                ctx.skips += 1;
                 continue;
             }
             // BUG-003: jedes Formular höchstens einmal je Ladevorgang berechnen
             let key = stem(&fname);
             if !ctx.rest.contains_key(&key) {
-                let rest = Form::load_with(skin, &fname, ctx).ok().map(|mut other| {
-                    let size = other.min_size();
-                    other.layout(size);
-                    RestForm {
-                        objects: other
-                            .nodes
-                            .iter()
-                            .filter_map(|n| {
-                                Some(ForeignObject {
-                                    form: other.name.clone(),
-                                    name: n.name.clone()?,
-                                    class: n.class_or_link().to_owned(),
-                                    visible: n.visible,
-                                })
-                            })
-                            .collect(),
-                        unstable: other
-                            .warnings
-                            .iter()
-                            .filter(|w| w.contains("nicht stabil"))
-                            .map(|w| format!("{}: {w}", other.name))
-                            .collect(),
-                    }
-                });
+                let rest = Form::load_with(skin, &fname, ctx).ok().map(RestForm::of);
                 ctx.rest.insert(key.clone(), rest);
             }
             let Some(Some(rest)) = ctx.rest.get(&key) else {
@@ -755,6 +1021,61 @@ impl Form {
                 self.warnings.extend(rest.unstable.iter().cloned());
             }
         }
+    }
+
+    /// Benannte Objekte dieses Formulars mit ihrer jetzigen Sichtbarkeit, dazu die schon
+    /// übernommenen Objekte anderer Formulare (H5c).
+    fn named_objects(&self) -> Vec<ForeignObject> {
+        self.nodes
+            .iter()
+            .filter_map(|n| {
+                Some(ForeignObject {
+                    form: self.name.clone(),
+                    name: n.name.clone()?,
+                    class: n.class_or_link().to_owned(),
+                    visible: n.visible,
+                })
+            })
+            .chain(self.foreign.iter().cloned())
+            .collect()
+    }
+
+    /// Übernimmt aus `objects` die Objekte, deren Namen in `missing` stehen (und streicht sie
+    /// dort). Liefert, ob eines übernommen wurde (H5c).
+    fn adopt_objects(&mut self, objects: &[ForeignObject], missing: &mut Vec<String>) -> bool {
+        let mut found = false;
+        for o in objects {
+            let lc = o.name.to_ascii_lowercase();
+            if let Some(k) = missing.iter().position(|m| *m == lc) {
+                missing.remove(k);
+                self.foreign.push(o.clone());
+                found = true;
+            }
+        }
+        found
+    }
+
+    /// Gibt die jetzige Sichtbarkeit der eigenen Objekte an eingebettete Formulare weiter,
+    /// die sie als Quelle haben (H5c, Antwort 451 Nr. 2); geänderte werden neu ausgewertet.
+    fn sync_docked_sources(&mut self) {
+        let mut docked = std::mem::take(&mut self.docked);
+        for d in &mut docked {
+            let mut changed = false;
+            for o in &mut d.form.foreign {
+                if !o.form.eq_ignore_ascii_case(&self.name) {
+                    continue;
+                }
+                if let Some(k) = self.local_index(&o.name) {
+                    let v = self.nodes[k].visible;
+                    changed |= o.visible != v;
+                    o.visible = v;
+                }
+            }
+            if changed {
+                d.form.refresh_bindings();
+            }
+        }
+        self.docked = docked;
     }
 
     /// Lässt sich die Quelle ohne andere Formulare auflösen?
@@ -783,23 +1104,28 @@ impl Form {
     }
 
     fn local_index(&self, source: &str) -> Option<usize> {
-        self.nodes
-            .iter()
-            .position(|n| {
-                n.name
-                    .as_deref()
-                    .is_some_and(|x| x.eq_ignore_ascii_case(source))
-            })
-            .or_else(|| {
-                // BUG-026: verknüpfte Listen heißen in Bindings auch nach ihrem
-                // `link` (`Playlist.Viewport`, `Playlist.QuickSearch`; Katalog Abschnitt B:
-                // `Playlist`, `MLTable` sind keine Skin-Objekte)
-                self.nodes.iter().position(|n| {
-                    n.link
-                        .as_deref()
-                        .is_some_and(|l| l.eq_ignore_ascii_case(source))
-                })
-            })
+        let key = source.to_ascii_lowercase();
+        self.name_index
+            .get(&key)
+            // BUG-026: verknüpfte Listen heißen in Bindings auch nach ihrem
+            // `link` (`Playlist.Viewport`, `Playlist.QuickSearch`; Katalog Abschnitt B:
+            // `Playlist`, `MLTable` sind keine Skin-Objekte)
+            .or_else(|| self.link_index.get(&key))
+            .copied()
+    }
+
+    /// Baut die Namenstabellen für [`Form::local_index`] (H5c).
+    fn index_names(&mut self) {
+        self.name_index.clear();
+        self.link_index.clear();
+        for (i, n) in self.nodes.iter().enumerate() {
+            if let Some(x) = &n.name {
+                self.name_index.entry(x.to_ascii_lowercase()).or_insert(i);
+            }
+            if let Some(l) = &n.link {
+                self.link_index.entry(l.to_ascii_lowercase()).or_insert(i);
+            }
+        }
     }
 
     fn foreign_object(&self, source: &str) -> Option<&ForeignObject> {
@@ -836,7 +1162,7 @@ impl Form {
         f(&mut self.resources);
         self.resources.end_update();
         self.warnings.extend(self.resources.check());
-        self.preload_images(skin);
+        self.preload_images(skin, &ResourceIndex::new(skin), &mut ImageCache::new());
     }
 
     /// Provider des Skins.
@@ -867,9 +1193,10 @@ impl Form {
         }
         for _ in 0..MAX_LAYOUT_PASSES {
             if !self.update_visibility() {
-                return;
+                break;
             }
         }
+        self.sync_docked_sources();
     }
 
     /// Ersetzt die eingebauten Quellen (Vorgabe: [`RestState`]) und wertet die Bindings neu
@@ -1069,6 +1396,16 @@ impl Form {
             if shown {
                 return Some(ExprValue::Int(1));
             }
+            // H5d: ein eingebettetes Formular mit ausgeblendetem Dock-Bereich ist unsichtbar
+            // (sonst gälte der Ruhezustand, für `PlaylistFrame` 1)
+            if pin.eq_ignore_ascii_case("Visible")
+                && self
+                    .docked
+                    .iter()
+                    .any(|d| stem(&d.form.name) == stem(source))
+            {
+                return Some(ExprValue::Int(0));
+            }
         }
         if self
             .form_names
@@ -1085,11 +1422,24 @@ impl Form {
                 .action_pin(source, pin, class)
                 .map(|a| ExprValue::Int(i64::from(a)))
         };
+        // H5c: per Klick geschriebene Pins (`ActivePage` …)
+        if let Some(v) = self
+            .local_index(source)
+            .and_then(|k| self.written_pin(k, pin, snapshot))
+        {
+            return Some(v);
+        }
         let visible = match self.local_index(source) {
             Some(k) => snapshot[k],
             // §7.9: Objekt eines anderen Formulars, im Ruhezustand jenes Formulars
             None => match self.foreign_object(source) {
-                Some(f) => f.visible,
+                // H5c: Objekte eingebetteter Formulare mit ihrer jetzigen Sichtbarkeit
+                Some(f) => self
+                    .docked
+                    .iter()
+                    .find(|d| d.form.name.eq_ignore_ascii_case(&f.form))
+                    .and_then(|d| d.form.find_ci(&f.name))
+                    .map_or(f.visible, |n| n.visible),
                 None => return action(None),
             },
         };
@@ -1220,6 +1570,10 @@ impl Form {
                 }
             }
             next[i] = result.unwrap_or(n.static_visible) && !n.auto_hidden;
+            // H5c: per Klick geschriebene Sichtbarkeit gilt vor den Bindings
+            if let Some(&v) = self.vis_override.get(&i) {
+                next[i] = v && !n.auto_hidden;
+            }
             if next[i] && self.scrollbar_not_needed(i, &next) {
                 next[i] = false;
             }
@@ -1284,8 +1638,7 @@ impl Form {
         missing.sort();
         missing.dedup();
         for m in missing {
-            let w =
-                format!("Quelle „{m}“ für Visibility noch nicht angeboten, Objekt bleibt sichtbar");
+            let w = format!("Quelle „{m}“{MISSING_SOURCE}");
             if !self.warnings.contains(&w) {
                 self.warnings.push(w);
             }
@@ -1374,7 +1727,7 @@ impl Form {
     }
 
     /// Lädt alle Bilder, die Objekte oder Texturen-Einträge nennen.
-    fn preload_images(&mut self, skin: &Skin) {
+    fn preload_images(&mut self, skin: &Skin, index: &ResourceIndex, shared: &mut ImageCache) {
         let mut names: Vec<String> = Vec::new();
         for i in 0..self.nodes.len() {
             if let Some(t) = self.texture_of(i) {
@@ -1414,7 +1767,7 @@ impl Form {
             }
         }
         for n in names {
-            self.load_image(skin, &n);
+            self.load_image(skin, index, &n, shared);
         }
     }
 
@@ -1542,6 +1895,18 @@ impl Form {
         self.nodes.iter().find(|n| n.name.as_deref() == Some(name))
     }
 
+    /// Stelle des letzten Maus-Drucks im Fenster (H5c), falls es einen gab.
+    pub fn last_press(&self) -> Option<(i32, i32)> {
+        self.last_press
+    }
+
+    /// Objekt nach Name ohne Beachtung der Groß-/Kleinschreibung (wie Bindings, H5c).
+    fn find_ci(&self, name: &str) -> Option<&Node> {
+        self.name_index
+            .get(&name.to_ascii_lowercase())
+            .map(|&k| &self.nodes[k])
+    }
+
     /// Ist das Formular `name` in einen Dock-Bereich eingebettet (auch verschachtelt)?
     pub fn embeds_form(&self, name: &str) -> bool {
         self.docked
@@ -1549,9 +1914,13 @@ impl Form {
             .any(|d| d.form.name.eq_ignore_ascii_case(name) || d.form.embeds_form(name))
     }
 
-    /// Hinweise beim Laden (z. B. nicht gefundene Bilder).
-    pub fn warnings(&self) -> &[String] {
-        &self.warnings
+    /// Hinweise beim Laden (z. B. nicht gefundene Bilder) und beim ersten Zeichnen
+    /// (beschädigte Bilder, Antwort 444).
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out = self.warnings.clone();
+        let late = self.late_warnings.lock().unwrap_or_else(|p| p.into_inner());
+        out.extend(late.iter().filter(|w| !self.warnings.contains(w)).cloned());
+        out
     }
 
     fn build(&mut self, el: &Element, parent: Option<usize>, depth: usize) -> usize {
@@ -1729,14 +2098,29 @@ impl Form {
     }
 
     /// Löst einen Bildverweis auf (`skin-layout.md` §5): Bildsatz gleichen Namens → Variante für
-    /// 96 dpi, sonst das Bild selbst; Suche über `Skin::resolve`.
-    fn load_image(&mut self, skin: &Skin, reference: &str) {
+    /// 96 dpi, sonst das Bild selbst; Suche wie `Skin::resolve` (über `index`).
+    fn load_image(
+        &mut self,
+        skin: &Skin,
+        index: &ResourceIndex,
+        reference: &str,
+        shared: &mut ImageCache,
+    ) {
         let key = reference.to_lowercase();
         if self.images.contains_key(&key) {
             return;
         }
+        // H5c: schon von einem anderen Formular dieses Ladevorgangs vorgemerkt
+        if let Some((img, warning)) = shared.get(&key) {
+            let mut img = img.clone();
+            img.late = self.late_warnings.clone();
+            self.warnings.extend(warning.iter().cloned());
+            self.images.insert(key, img);
+            return;
+        }
+        let before = self.warnings.len();
         let mut target = reference.to_owned();
-        if let Some(set) = skin.resolve(Some(ResourceKind::ImageSet), reference) {
+        if let Some(set) = index.resolve(skin, Some(ResourceKind::ImageSet), reference) {
             let parsed = read_any(&set.data)
                 .ok()
                 .and_then(|(_, d)| d.into_single_root().ok())
@@ -1748,26 +2132,55 @@ impl Form {
                     .push(format!("Bildsatz „{reference}“ nicht lesbar")),
             }
         }
-        let img = match skin.resolve(Some(ResourceKind::Image), &target) {
+        let img = match index.resolve(skin, Some(ResourceKind::Image), &target) {
             None => {
                 self.warnings
                     .push(format!("Bild „{reference}“ nicht gefunden"));
-                None
+                LazyImage::missing(reference)
             }
-            Some(r) => match read_image(&r.data) {
-                Ok(i) => Some(Arc::new(i)),
-                Err(e) => {
-                    self.warnings
-                        .push(format!("Bild „{reference}“ nicht lesbar: {e}"));
-                    None
-                }
+            // H3: nur die Signatur jetzt prüfen, entpackt wird beim ersten Zugriff
+            Some(r)
+                if ![&b"ACLIMG32"[..], b"ASEIMG32", b"MySknImg"]
+                    .iter()
+                    .any(|m| r.data.starts_with(m)) =>
+            {
+                self.warnings.push(format!(
+                    "Bild „{reference}“ nicht lesbar: unbekanntes Bildformat"
+                ));
+                LazyImage::missing(reference)
+            }
+            Some(r) => LazyImage {
+                reference: reference.to_owned(),
+                data: Some(Arc::from(r.data.as_slice())),
+                cell: Arc::default(),
+                late: self.late_warnings.clone(),
             },
         };
+        shared.insert(key.clone(), (img.clone(), self.warnings[before..].to_vec()));
         self.images.insert(key, img);
     }
 
+    /// Bild nach Name (entpackt es beim ersten Zugriff).
+    fn image_arc(&self, name: &str) -> Option<Arc<SkinImage>> {
+        self.images.get(&name.to_lowercase())?.get().cloned()
+    }
+
     fn image_named(&self, name: &str) -> Option<&SkinImage> {
-        self.images.get(&name.to_lowercase())?.as_deref()
+        self.images.get(&name.to_lowercase())?.get().map(|a| &**a)
+    }
+
+    /// Ist das Bild `name` vorgemerkt (gefunden, ob entpackt oder nicht; Diagnose und Tests)?
+    pub fn image_known(&self, name: &str) -> bool {
+        self.images
+            .get(&name.to_lowercase())
+            .is_some_and(|i| i.data.is_some())
+    }
+
+    /// Ist das Bild `name` schon entpackt (H3: erst bei Bedarf; Diagnose und Tests)?
+    pub fn image_decoded(&self, name: &str) -> bool {
+        self.images
+            .get(&name.to_lowercase())
+            .is_some_and(LazyImage::decoded)
     }
 
     fn image_of(&self, i: usize) -> Option<&SkinImage> {
@@ -2254,9 +2667,65 @@ impl Form {
     /// Durchgängen (`skin-layout.md` v0.15 §4.1): erst alle Hintergründe des Baums, dann alle
     /// Steuerelemente (die eines Elternobjekts vor denen seiner Hintergrund-Kinder).
     pub fn render(&self, surface: &mut Surface) {
+        self.prefetch_images();
         let clip = surface.bounds();
         self.render_backgrounds(0, surface, &clip);
         self.render_controls(0, surface, &clip);
+    }
+
+    /// H5d: Bilder sichtbarer Objekte (auch eingebetteter Formulare), die noch gepackt sind,
+    /// vor dem Zeichnen auf mehreren Kernen entpacken (erstes Bild großer ACS4-Skins: sonst
+    /// nacheinander beim Zeichnen). Verborgene Objekte bleiben gepackt (H3).
+    fn prefetch_images(&self) {
+        let mut todo: Vec<&LazyImage> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        self.pending_images(&mut todo, &mut seen);
+        if todo.len() < PREFETCH_MIN {
+            return;
+        }
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(PREFETCH_THREADS);
+        let chunk = todo.len().div_ceil(threads);
+        std::thread::scope(|sc| {
+            for part in todo.chunks(chunk) {
+                sc.spawn(move || {
+                    for img in part {
+                        img.get();
+                    }
+                });
+            }
+        });
+    }
+
+    /// Noch gepackte Bilder der sichtbaren Objekte (Haupttextur) dieses und der eingebetteten
+    /// Formulare.
+    fn pending_images<'a>(
+        &'a self,
+        out: &mut Vec<&'a LazyImage>,
+        seen: &mut std::collections::HashSet<*const std::sync::OnceLock<Option<Arc<SkinImage>>>>,
+    ) {
+        for (i, n) in self.nodes.iter().enumerate() {
+            if !n.visible || n.texture.is_none() {
+                continue;
+            }
+            let Some(t) = self.texture_of(i) else {
+                continue;
+            };
+            if let Some(img) = self.images.get(&t.image.to_lowercase()) {
+                if img.data.is_some()
+                    && img.cell.get().is_none()
+                    && seen.insert(Arc::as_ptr(&img.cell))
+                {
+                    out.push(img);
+                }
+            }
+        }
+        for d in &self.docked {
+            if self.nodes[d.node].visible {
+                d.form.pending_images(out, seen);
+            }
+        }
     }
 
     /// Beschnitt für die Kinder von `i` (`ClipChildren`; ein `LayoutScrollView` beschneidet

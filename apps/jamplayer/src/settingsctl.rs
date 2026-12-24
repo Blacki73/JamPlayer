@@ -82,11 +82,7 @@ impl FormWindow {
             device: self.settings.output_device.clone(),
             playback: self.live.as_ref().map(|l| l.session.player().playback()),
             volume_step: self.settings.volume_step,
-            skins: self
-                .skins_dir
-                .as_deref()
-                .map(crate::start::skins_in)
-                .unwrap_or_default(),
+            skins: self.skin_list(),
             skin: self.skin_path.clone(),
             lang: i18n::lang(),
             quick_info: self.has_quick_info().then(|| self.quick_info_enabled()),

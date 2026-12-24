@@ -11,7 +11,11 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.9.0 „Formate“** – WavPack, TTA, Monkey's Audio, Musepack, AC-3/E-AC-3,
+Status: **Testversion 0.10.0 „Härtung“** – gemeinsame Datenbank für Sitzung, Playlists,
+Bibliothek und Podcasts unter `~/.config/jamplayer` (einmalige Übernahme, tägliche Sicherung),
+Rückgängig/Wiederholen in der Playlist, deaktivierte Einträge, vollständigere ACS4-Skins,
+Skins installieren (`.aimppack`), `.aimppl4`/XSPF mit AIMP-Erweiterungen, Fuzzing und
+abgefangene Abstürze. Seit 0.9.0: WavPack, TTA, Monkey's Audio, Musepack, AC-3/E-AC-3,
 DTS, Opus, DSD, Tracker-Module und MIDI; Konverter mit eingebauten Encodern; Player und
 Skin-Editor als getrennte Pakete; Playlist „Podcasts“ mit Podcast-Suche, Kurzinfos.
 Skin-Editor (`jam-skin-editor`): Skins ansehen, bearbeiten,
@@ -47,16 +51,56 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.9.0 bringt neue Formate, eingebaute Encoder, getrennte Pakete für Player
-und Skin-Editor (siehe [Skin-Editor](#skin-editor)) und die Fehlerbehebungen aus 0.8.0; sie zeigt
+Die Testversion 0.10.0 bringt die gemeinsame Datenbank mit neuen Ablageorten, Rückgängig in
+der Playlist, ACS4-Nachträge und viele Härtungen; seit 0.9.0 neue Formate, eingebaute Encoder
+und getrennte Pakete für Player und Skin-Editor (siehe [Skin-Editor](#skin-editor)). Sie zeigt
 AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Internetradio, Aufnahme, Radio-Browser, Scrobbling, Podcasts, Playlist,
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker,
 Konverter, synchronem Liedtext, Menüs, Spektrum,
 Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe und den
 Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt. Neu seit 0.8.0: [CHANGELOG.md](CHANGELOG.md).
+vorhandene Skin-Dateien benutzt. Neu seit 0.9.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.9.0
+### Prüfliste 0.10.0
+
+Für den Projektinhaber vor der Freigabe. **Vorher sichern:** `~/.local/share/jamplayer` und
+`~/.config/jamplayer` kopieren (0.10.0 lässt die alten Dateien zwar liegen, schreibt aber
+neue daneben).
+
+- [ ] **Start mit der echten Sammlung, Übernahme:** 0.10.0 zum ersten Mal starten (bisherige
+  Daten aus 0.9.0 in `~/.local/share/jamplayer` bzw. `~/.config/jamplayer/session.json`). Das
+  Fenster öffnet sofort; Playlists, aktueller Titel und Position, Lautstärke, Skin, Podcast-Abos
+  und intelligente Playlists sind da. Einstellungen › Bibliothek zeigt kurz „Bibliothek wird
+  übernommen …“, danach die gewohnte Zahl der Titel; Suche, Gruppierungen, Bewertungen und
+  Wiedergabezähler der Musikbibliothek stimmen. Auf stderr stehen Meldungen zur Übernahme
+  („Übernommen vom bisherigen Ort …“, „Bibliothek wird übernommen aus …“). Danach liegt `~/.config/jamplayer/jamplayer.db`, die alten Dateien sind
+  unverändert. Zweiter Start: nichts wird erneut übernommen, Änderungen aus dem ersten Lauf
+  sind da.
+- [ ] **Skins in `~/.config/jamplayer/skins`:** einen Skin dorthin legen – er erscheint im Menü
+  „Skins“ und mit `jamplayer --skin NAME`; ein gleichnamiger Skin im bisherigen Ordner
+  `~/.local/share/jamplayer/skins` tritt dahinter zurück, die übrigen dort bleiben wählbar.
+- [ ] **ACS4-Skins:** WMP11, WMP12BetaX und eigene ACS4-Skins starten (etwa 0,5 s), Knöpfe für
+  eingebettete Fenster, Equalizer, Bibliothek und „Immer im Vordergrund“ wirken;
+  `jamplayer --skin-report DATEI` ohne Warnungen.
+- [ ] **`.aimppack` installieren:** Menü „Skins“ → „Skin installieren …“ bzw. Paket aufs Fenster
+  ziehen; Rückfrage beim Ersetzen, danach „Anwenden“; landet in `~/.config/jamplayer/skins`.
+- [ ] **`.aimppl4`/XSPF importieren:** Playlist aus AIMP (`.aimppl4`) bzw. XSPF mit
+  AIMP-Erweiterungen importieren – Namen, Gruppen, Ausschnitte und deaktivierte Einträge
+  stimmen; Export und erneuter Import ergeben dieselbe Playlist.
+- [ ] **Deaktivierte Einträge:** Kontextmenü „Deaktivieren“ bzw. Strg+Leertaste – der Eintrag
+  wird gedämpft gezeigt und beim Weiterschalten übersprungen; „Aktivieren“ hebt es auf; bleibt
+  nach einem Neustart erhalten.
+- [ ] **Rückgängig in der Playlist:** Hinzufügen, Entfernen, Verschieben, Sortieren,
+  Umbenennen und Löschen einer Playlist mit Strg+Z zurücknehmen und mit Umschalt+Strg+Z
+  wiederholen (auch Menü „Weiteres“); die Wiedergabe läuft dabei weiter.
+- [ ] **Sicherung `jamplayer.db.bak`:** nach dem ersten Beenden liegt
+  `~/.config/jamplayer/jamplayer.db.bak` daneben (höchstens einmal je 24 h neu). Probe der
+  Wiederherstellung an einer **Kopie**: `~/.config/jamplayer` nach `/tmp/probe/jamplayer`
+  kopieren, dort `jamplayer.db` mit Unsinn überschreiben (`echo x > jamplayer.db`), dann
+  `XDG_CONFIG_HOME=/tmp/probe jamplayer`: Hinweis „Datenbank beschädigt“, die Datei liegt als
+  `jamplayer.db.defekt-<Zeit>` daneben, Playlists und Bibliothek kommen aus der Sicherung.
+
+### Checkliste 0.9.0 (bisheriges)
 
 Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland, Datei
 bzw. Format und Schritten). Testdateien lassen sich mit den üblichen Encodern aus einer
@@ -93,7 +137,7 @@ eigenen Quellen).
   Strg+V (fügt nach dem fokussierten Titel ein); Ziehen auf eine Registerkarte verschiebt, mit
   Strg kopiert.
 - [ ] **Bisheriges (0.8.0, Skin-Editor):** Skin öffnen und Element wählen
-  (`jam-skin-editor skin.acs5` bzw. `JamSkinEditor-0.9.0-x86_64.AppImage skin.acs5`), Wert
+  (`jam-skin-editor skin.acs5` bzw. `JamSkinEditor-0.10.0-x86_64.AppImage skin.acs5`), Wert
   ändern mit Strg+Z/Strg+Y und speichern (im Player prüfen), Bild importieren und zuweisen,
   Textur-Ränder, Skript-Fehler und -Korrektur (Strg+G), neuer Skin aus Vorlage (Strg+N),
   Kopieren zwischen Skins. Vorher eine Kopie des Skins anlegen – gespeichert wird als ACS5.
@@ -118,19 +162,19 @@ eigenen Quellen).
 Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das andere.
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.9.0-1_amd64.deb` (Player). Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.10.0-1_amd64.deb` (Player). Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
   Konverter, vorgeschlagen `fluid-soundfont-gm` (SoundFont für MIDI). Der Skin-Editor:
-  `sudo apt install ./jamplayer-skin-editor_0.9.0-1_amd64.deb`
+  `sudo apt install ./jamplayer-skin-editor_0.10.0-1_amd64.deb`
   (Menüeintrag „JamPlayer Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
   Zwischenablage). Beide lassen sich zusammen installieren.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.9.0-x86_64.AppImage`, dann
-  direkt starten; der Skin-Editor ist `JamSkinEditor-0.9.0-x86_64.AppImage`. Die Schriften
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.10.0-x86_64.AppImage`, dann
+  direkt starten; der Skin-Editor ist `JamSkinEditor-0.10.0-x86_64.AppImage`. Die Schriften
   sind jeweils enthalten.
-- Die vier Pakete der Testversion 0.9.0: `jamplayer_0.9.0-1_amd64.deb`,
-  `jamplayer-skin-editor_0.9.0-1_amd64.deb`, `JamPlayer-0.9.0-x86_64.AppImage`,
-  `JamSkinEditor-0.9.0-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
+- Die vier Pakete der Testversion 0.10.0: `jamplayer_0.10.0-1_amd64.deb`,
+  `jamplayer-skin-editor_0.10.0-1_amd64.deb`, `JamPlayer-0.10.0-x86_64.AppImage`,
+  `JamSkinEditor-0.10.0-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
   eingebundenen Bibliotheken: `/usr/share/doc/<paket>/THIRD-PARTY` bzw. im AppImage unter
   `usr/share/doc/`.
 - Selbst bauen: `make dist` (Pakete unter `dist/`; Rust ab 1.95), siehe [BUILD.md](BUILD.md).
@@ -152,13 +196,28 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   DTS-Kern, DSD (`.dsf`/`.dff`), Tracker-Module (MOD/S3M/XM/IT) und MIDI mit eigener SoundFont
   (Einstellungen → Wiedergabe) (`jamplayer --help`, Abschnitt „Formate“).
 - **Skin-Ordner:** Ohne `--skin` gilt der zuletzt benutzte Skin, sonst der erste Skin
-  (`.acs5`/`.acs4`/`.acs3`) in `$XDG_DATA_HOME/jamplayer/skins`
-  (Standard `~/.local/share/jamplayer/skins`). `--skin` nimmt einen Pfad oder den Namen eines
-  Skins in diesem Ordner, mit oder ohne Endung und ohne Groß-/Kleinschreibung
-  (`jamplayer --skin MeinSkin`).
-- **Sitzung:** Beim Schließen des Fensters werden Playlist, aktueller Titel, Position,
-  Lautstärke und Skin in `~/.config/jamplayer/session.json` gespeichert (`--session DATEI`,
-  `--no-session`).
+  (`.acs5`/`.acs4`/`.acs3`) in `~/.config/jamplayer/skins` (`$XDG_CONFIG_HOME/jamplayer/skins`)
+  und im bisherigen Ordner `~/.local/share/jamplayer/skins` (`$XDG_DATA_HOME/jamplayer/skins`);
+  bei gleichem Namen gilt `~/.config`. „Skin installieren“ und `.aimppack`-Pakete schreiben nach
+  `~/.config/jamplayer/skins`. `--skin` nimmt einen Pfad oder den Namen eines Skins in diesen
+  Ordnern, mit oder ohne Endung und ohne Groß-/Kleinschreibung (`jamplayer --skin MeinSkin`).
+- **Sitzung und Daten (seit 0.10):** Playlists, aktueller Titel, Position, Lautstärke und Skin,
+  die Musikbibliothek und die Podcast-Abos liegen in einer SQLite-Datenbank
+  `~/.config/jamplayer/jamplayer.db` (`$XDG_CONFIG_HOME/jamplayer`); geschrieben werden nur
+  geänderte Zeilen. Daneben bleiben `settings.json`, `smart-playlists.json`,
+  `scrobble-queue.json` und `scrobble-credentials.json`. Beim ersten Start werden vorhandene
+  Daten übernommen: `session.json` aus demselben Ordner, `library/library.json` und
+  `podcasts.json` aus `~/.local/share/jamplayer` in die Datenbank, Warteschlange und intelligente
+  Playlists nach `~/.config/jamplayer`; die Originale bleiben als Sicherung liegen. Die
+  Bibliothek steht dabei sofort bereit, in die Datenbank schreibt sie ein Hintergrund-Faden
+  (Einstellungen › Bibliothek: „Bibliothek wird übernommen …“); bricht das Programm vorher ab,
+  wiederholt der nächste Start die Übernahme. Vor jeder Umstellung des Datenbankformats und
+  beim Beenden höchstens einmal am Tag entsteht die Sicherung `jamplayer.db.bak`. Ist die
+  Datenbank beim Start beschädigt, wird sie als `jamplayer.db.defekt-<Zeit>` beiseitegelegt
+  und aus der Sicherung wiederhergestellt (sonst beginnt sie leer); ein Hinweis erklärt das.
+  Heruntergeladene Podcast-Folgen und Caches bleiben unter `~/.local/share/jamplayer` bzw.
+  `~/.cache`. `--session DATEI` wählt eine andere Datenbank (`.db`) oder eine JSON-Sitzung
+  (`.json`, Bibliothek dann in `library/` daneben); `--no-session`.
 - **Playlist bedienen:** Klick wählt, Umschalt+Klick einen Bereich, Strg+Klick einzelne
   Einträge dazu; Klick auf den Gruppenkopf wählt die Gruppe, sein Knopf klappt sie zu.
   Doppelklick oder Eingabe spielt; ↑/↓ (mit Umschalt: Bereich), Pos1, Ende, Bild ↑/↓,
@@ -292,7 +351,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 ### Skin-Editor
 
 Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JamPlayer
-Skin-Editor“) bzw. `JamSkinEditor-0.9.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
+Skin-Editor“) bzw. `JamSkinEditor-0.10.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
 Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
@@ -329,11 +388,12 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
   [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
 - Formate und Konverter: Grenzen im [CHANGELOG.md](CHANGELOG.md) (0.9.0, „Bekannte
-  Grenzen“), u. a. kein DoP, keine WMA, Playlist-Rückgängig noch ausgegraut.
-- Monkey's Audio mit Gleitkomma, Musepack SV7 und DST-komprimiertes DSDIFF werden nicht
-  abgespielt; WavPack-, TTA-, APE- und AC-3/DTS-Dateien werden beim Öffnen ganz in den
-  Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst gewählt oder aus
-  `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
+  Grenzen“; Stand 0.10.0 ebenda), u. a. keine WMA. WavPack-, TTA-, APE-, Musepack-SV7- und AC-3/DTS-Dateien
+  werden beim Öffnen ganz in den Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst
+  gewählt oder aus `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
+- DSD als DoP nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
+  Ganzzahl läuft. JamPlayer schaltet das Gerät nicht je Titel um, auch nicht in 0.10.0
+  (bekannte Grenze, Antwort 447); sonst wird DSD wie bisher als PCM ausgegeben.
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
   öffentlichen Doku.

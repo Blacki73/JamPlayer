@@ -8,6 +8,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# H2: Panik-Abschottung (jam_core::guard)
+jam-core = { path = "../jam-core" }
 # Tags lesen und schreiben (Dateiinfo, V2): reines Rust, MIT OR Apache-2.0. Siehe PLAN §3.
 lofty = "0.26"
 # Tracker-Module (F4, Rückfrage 394): Titel, Instrumente, Dauer aus dem Modul; MIT,

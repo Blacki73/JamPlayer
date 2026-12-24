@@ -60,7 +60,7 @@ fn id3v2_len(head: &[u8]) -> usize {
     }
 }
 
-/// Musepack-Kennung: `MPCK` (SV8) oder `MP+` (SV7, nicht unterstützt).
+/// Musepack-Kennung: `MPCK` (SV8) oder `MP+` (SV7, seit H5).
 fn mpc_magic(path: &Path) -> Option<(u64, bool)> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
@@ -117,6 +117,21 @@ pub struct StreamGain {
 }
 
 impl Eq for StreamGain {}
+
+/// ReplayGain im SV7-Kopf (Antwort 445): Verstärkung vorzeichenbehaftet in 1/100 dB, Spitze
+/// als größter Abtastwert auf 16-Bit-Skala; 0 = nicht gesetzt. Entspricht der SV8-Angabe nach
+/// Umrechnung (`MPC_GAIN_REF − g8/256 = g7/100`, `10^(p8/5120) = p7`).
+fn sv7_stream_gain(h: &oxideav_musepack::sv7_header::Sv7HeaderFields) -> Option<StreamGain> {
+    let gain = |v: u16| (v != 0).then(|| f32::from(v as i16) / 100.0);
+    let peak = |v: u16| (v != 0).then(|| f32::from(v) / 32768.0);
+    Some(StreamGain {
+        title_db: gain(h.title_gain),
+        album_db: gain(h.album_gain),
+        title_peak: peak(h.title_peak),
+        album_peak: peak(h.album_peak),
+    })
+    .filter(|g| g.title_db.is_some() || g.album_db.is_some())
+}
 
 fn dec<E: std::fmt::Display>(e: E) -> AudioError {
     AudioError::Decode(e.to_string())
@@ -299,6 +314,8 @@ enum Source {
         ended: bool,
     },
     Mpc(MpcWorker),
+    /// Musepack SV7 (H5)
+    Mpc7(Box<crate::mpc7::Sv7>),
 }
 
 /// Dekoder für eine Datei in einem der Formate.
@@ -380,7 +397,7 @@ impl Lossy {
         let (offset, sv8) =
             mpc_magic(path).ok_or_else(|| AudioError::Decode("keine Musepack-Kennung".into()))?;
         if !sv8 {
-            return Err(AudioError::Unsupported("Musepack SV7".into()));
+            return Lossy::musepack7(path, offset);
         }
         let (worker, info) = MpcWorker::start(path.to_path_buf(), offset, 0)?;
         let gain = |v: u16| (v != 0).then(|| MPC_GAIN_REF - f32::from(v) / 256.0);
@@ -419,6 +436,39 @@ impl Lossy {
         })
     }
 
+    /// Musepack SV7 (H5): ganze Datei im Speicher, Dekodierung je Rahmen.
+    fn musepack7(path: &Path, offset: u64) -> Result<Lossy> {
+        let size = std::fs::metadata(path).map_err(AudioError::Io)?.len();
+        if size > crate::mpc7::MAX_FILE {
+            return Err(AudioError::Decode("Musepack SV7: Datei zu groß".into()));
+        }
+        let bytes = std::fs::read(path).map_err(AudioError::Io)?;
+        let d = crate::mpc7::Sv7::new(bytes.get(offset as usize..).unwrap_or_default())?;
+        let frames = d.total();
+        let rate = d.sample_rate();
+        let bitrate = (frames > 0).then(|| {
+            (size.saturating_sub(offset) as f64 * 8.0 * f64::from(rate) / frames as f64).round()
+                as u32
+        });
+        Ok(Lossy {
+            format: StreamFormat {
+                kind: Kind::Musepack,
+                sample_rate: rate,
+                channels: 2,
+                frames,
+                channel_mask: None,
+                bitrate,
+                in_wav: false,
+                // Antwort 445: ReplayGain aus dem SV7-Kopf
+                stream_gain: sv7_stream_gain(&d.header),
+            },
+            src: Source::Mpc7(Box::new(d)),
+            pos: 0,
+            skip: 0,
+            buf: Vec::new(),
+        })
+    }
+
     /// Dekodiert weiter und hängt an `out` an; `Ok(false)` am Ende.
     fn decode_more(&mut self, out: &mut Vec<f32>) -> Result<bool> {
         match &mut self.src {
@@ -450,6 +500,7 @@ impl Lossy {
                 Ok(true)
             }
             Source::Mpc(w) => w.next(out),
+            Source::Mpc7(d) => d.next(out),
         }
     }
 
@@ -520,10 +571,24 @@ impl Lossy {
                 *w = nw;
                 self.skip = 0;
             }
+            Source::Mpc7(d) => {
+                d.seek(target)?;
+                self.skip = 0;
+            }
         }
         self.pos = target;
         Ok(target)
     }
+}
+
+/// Musepack-SV7-Datei aus 16-Bit-Stereo-Samples (44,1 kHz) – nur für Tests und Fuzz-Startdateien
+/// (kein SV7-Kodierer im Container; Kodierer von `oxideav-musepack`).
+#[doc(hidden)]
+pub fn sv7_test_file(stereo: &[i16]) -> Vec<u8> {
+    use oxideav_musepack::sv7_pcm_encode::{encode_sv7_from_pcm_s16, Sv7EncoderSettings};
+    encode_sv7_from_pcm_s16(stereo, 2, 0, &Sv7EncoderSettings::default())
+        .map(|e| e.bytes)
+        .unwrap_or_default()
 }
 
 /// Bezugspegel der Musepack-ReplayGain-Werte im Stromkopf (dB), wie beim Referenzdekoder.
@@ -662,9 +727,10 @@ mod tests {
         assert_eq!(sniff_file(&p), Some(Kind::Musepack));
         assert!(Lossy::open(&p, Kind::Musepack).is_err());
         std::fs::write(&p, b"MP+\x07rest").unwrap();
+        // SV7 seit H5: kaputter Kopf ist ein Dekodierfehler
         assert!(matches!(
             Lossy::open(&p, Kind::Musepack),
-            Err(AudioError::Unsupported(_))
+            Err(AudioError::Decode(_))
         ));
         std::fs::write(&p, b"nothing here at all").unwrap();
         assert_eq!(sniff_file(&p), None);

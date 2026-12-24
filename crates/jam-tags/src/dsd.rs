@@ -48,7 +48,7 @@ pub struct DsdFile {
     pub block: u32,
     /// Bits LSB zuerst (DSF mit 1 Bit je Sample).
     pub lsb_first: bool,
-    /// DST-komprimiert (DSDIFF): nicht dekodierbar, nur Info.
+    /// DST-komprimiert (DSDIFF; dekodiert in jam-audio seit H5).
     pub dst: bool,
     /// Lautsprecher je Kanal in Dateireihenfolge (WAVE-Bit, 0 = unbekannt).
     pub speakers: Vec<u32>,
@@ -233,7 +233,8 @@ fn dff_speaker(id: &[u8]) -> u32 {
 fn dff_chunks(f: &mut File, start: u64, end: u64) -> std::io::Result<Vec<([u8; 4], u64, u64)>> {
     let mut v = Vec::new();
     let mut pos = start;
-    while pos + 12 <= end {
+    // BUG-049: `pos` kann nach einer riesigen Länge u64::MAX sein – nicht addieren
+    while end.checked_sub(pos).is_some_and(|rest| rest >= 12) {
         f.seek(SeekFrom::Start(pos))?;
         let mut h = [0u8; 12];
         f.read_exact(&mut h)?;
@@ -266,7 +267,7 @@ fn parse_dff(f: &mut File, size: u64) -> std::io::Result<DsdFile> {
     let mut h = [0u8; 16];
     f.seek(SeekFrom::Start(0))?;
     f.read_exact(&mut h)?;
-    let end = (12 + be64(&h, 4)).min(size);
+    let end = be64(&h, 4).saturating_add(12).min(size);
     let mut d = DsdFile {
         container: Container::Dff,
         channels: 0,
@@ -479,6 +480,45 @@ mod tests {
         assert!(d.lsb_first);
         assert_eq!(d.duration().as_secs(), 1);
         assert!(d.id3.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// BUG-051 (H1-Fund `tags-file`, Fremd-Crate): lofty 0.26.0 rechnet bei einer DSF mit
+    /// riesiger Dateigrößenangabe `u64::MAX + x` (Debug: Panik in `div_round`). Abgefangen in
+    /// `fileinfo::read` (H2); die Datei liefert Fehler oder leere Tags, keine Panik nach außen.
+    #[test]
+    fn dsf_huge_size_field_is_caught() {
+        let dir = std::env::temp_dir().join(format!("jam-dsdz-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("z.dsf");
+        let mut b = dsf_bytes(2, 1000, &[]);
+        b[12..20].copy_from_slice(&(u64::MAX / 3).to_le_bytes());
+        std::fs::write(&p, &b).unwrap();
+        let _ = crate::fileinfo::read(&p);
+        let _ = crate::rating::read_rating(&p);
+        let d = parse(&p).unwrap();
+        assert_eq!(d.channels, 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// BUG-049 (H1-Fund `tags-file`/`decoder`): DSDIFF mit riesiger Chunk- bzw. Formlänge –
+    /// `pos + 12` lief über (Debug: Panik; Release: Endlosschleife möglich). Jetzt Fehler.
+    #[test]
+    fn dff_huge_lengths_do_not_panic() {
+        let dir = std::env::temp_dir().join(format!("jam-dsdh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("h.dff");
+        for form in [u64::MAX, 100] {
+            let mut b = b"FRM8".to_vec();
+            b.extend_from_slice(&form.to_be_bytes());
+            b.extend_from_slice(b"DSD PROP");
+            b.extend_from_slice(&(u64::MAX - 3).to_be_bytes());
+            b.extend_from_slice(b"SND FS  ");
+            b.extend_from_slice(&u64::MAX.to_be_bytes());
+            b.resize(100, 0);
+            std::fs::write(&p, &b).unwrap();
+            assert!(parse(&p).is_err());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

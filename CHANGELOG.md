@@ -1,5 +1,264 @@
 # Änderungen
 
+## 0.10.0 – Testversion „Härtung“ (2026-12-24)
+
+**Hinweis zum Update – neue Ablageorte, einmalige Übernahme:** Sitzung, Playlists,
+Musikbibliothek und Podcast-Abos liegen jetzt in einer Datenbank
+`~/.config/jamplayer/jamplayer.db` (`$XDG_CONFIG_HOME/jamplayer`), daneben `settings.json`,
+`smart-playlists.json`, `scrobble-queue.json` und `scrobble-credentials.json`; zusätzliche Skins
+kommen aus `~/.config/jamplayer/skins`. Beim **ersten Start** übernimmt 0.10.0 einmalig die
+bisherigen Dateien: `session.json` aus `~/.config/jamplayer`, `library/library.json` und
+`podcasts.json` aus `~/.local/share/jamplayer` in die Datenbank (die Bibliothek im Hintergrund,
+das Fenster öffnet sofort), Warteschlange und intelligente Playlists nach
+`~/.config/jamplayer`. Die Originale bleiben unverändert liegen – auch als Rückweg zu 0.9.0,
+die neue Datenbank liest 0.9.0 nicht. Skins im bisherigen Ordner
+`~/.local/share/jamplayer/skins` bleiben gültig; heruntergeladene Podcast-Folgen und Caches
+bleiben, wo sie waren. Täglich beim Beenden entsteht die Sicherung `jamplayer.db.bak`.
+
+Schwerpunkt: Härtung (H1–H7) – Fuzzing und abgefangene Abstürze, Messungen und schnellere
+große Skins und Playlists, Rückgängig/Wiederholen in der Playlist, Sichern bei einem Absturz,
+ACS4-Kompatibilität (Bedienprobe mit fremden Skins, Skins installieren, AIMP-Playlists),
+gemeinsame SQLite-Datenbank mit neuen Ablageorten und Sicherung; dazu Musepack SV7, Monkey's
+Audio mit Gleitkomma, DSDIFF mit DST und DSD als DoP.
+
+### Neu
+
+- **Fuzzing (H1):** eigene Harness `jam-fuzz` auf stable (keine neue Abhängigkeit,
+  Rückfrage 436) mit 23 Zielen: Skin-Container ACS2–ACS5 (roh und unverschleiert),
+  Skin-XML, Skript-Quelltext und FSXMLBIN samt Interpreter, Bindungsausdrücke,
+  Sprachdateien/INI, ganzer Skin bis zum Zeichnen, Skin-Bilder, PNG, Tag-Leser (ID3, APE,
+  Dateien über lofty: Vorbis, MP4, RIFF; DSD), Tracker/MIDI/AC-3/DTS/LRC, Playlists
+  (M3U/M3U8, PLS, XSPF, CUE, AIMPPL4), ICY, HLS, RSS/Atom, OPML, Radio-Browser- und
+  iTunes-JSON, TS/fMP4/Ogg und der Dekoder-Einstieg aller F2/F3-Formate. `make fuzz`
+  (`FUZZ_SECS` je Ziel), Kurzlauf in `make ci`.
+- **Robustheit (H2):** Paniken in Dekoder, Tag-Lesern, Bibliothek, Radio, Konverter und
+  Skript-Interpreter werden abgefangen (`jam_core::guard`): der Titel wird übersprungen bzw.
+  der Fehler gemeldet, der Player läuft weiter (Rückfrage 437). Neue Grenzen: Bilder aus
+  Dateien höchstens 64 Mpx (PNG, JPEG, Skin-Bilder), entpackte Skin-Daten je Strom höchstens
+  256 MiB, Playlist-Dateien 64 MiB, OPML 16 MiB, Bindungsausdrücke Tiefe 64 (Rückfrage 438).
+- **Playlist: Rückgängig/Wiederholen (H4):** Strg+Z / Umschalt+Strg+Z (belegbar) und die
+  Einträge im Menü „Verschiedenes“ (`pmMisc`) nehmen Hinzufügen, Einfügen (auch aus der
+  Zwischenablage), Entfernen (alle Arten), Verschieben, Sortieren, Umbenennen und das Löschen
+  einer Playlist zurück bzw. wiederholen es; je Playlist bis zu 50 Schritte (64 MiB), nicht
+  über einen Neustart. Die Wiedergabe läuft weiter, wieder eingefügte Einträge sind
+  ausgewählt (Rückfrage 442).
+- **Sichern bei einem Absturz der Oberfläche (Antwort 437):** Eine Panik im Oberflächen-Thread
+  sichert vor dem Beenden Playlists, Sitzung, Einstellungen und Bibliothek; Dateien werden
+  atomar geschrieben, jetzt mit `fsync` (Rückfrage 443).
+- **`make bench` (H3):** Messungen zu Speicher und Tempo (Rückfrage 441), siehe BUILD.md.
+- **Musepack SV7 (H5):** `.mpc` mit Kennung `MP+` wird abgespielt, gapless und sample-genau
+  spulbar (Rückfrage 445); ReplayGain aus dem SV7-Kopf gilt, wenn das Tag keine hat
+  (Antwort 445, H5b).
+- **Monkey's Audio mit Gleitkomma (H5):** 32-Bit-Float-APE (`MACF`) bitgenau (Rückfrage 446).
+- **DST-komprimiertes DSDIFF (H5):** `.dff` mit DST wird abgespielt und gespult (Rückfrage 448).
+- **DSD als DoP (H5):** Einstellung „DSD als DoP ausgeben“ (Vorgabe aus) unter Wiedergabe:
+  DSD geht unverändert als DoP an den Wandler, wenn die Lautstärke 100 % ist, keine
+  Klangbearbeitung, Blende oder ReplayGain aktiv ist und das Gerät in der DoP-Rate mit 32 Bit
+  Ganzzahl läuft; sonst wie bisher als PCM. Das Gerät wird je Titel nicht umgeschaltet
+  (bekannte Grenze, siehe unten).
+- **Skin-Bericht (H5b):** `jamplayer --skin-report DATEI` gibt für einen Skin Ladezeiten je
+  Stufe, Ressourcen, Warnungen, Skriptfehler, die Knopf-Aktionen mit Stand der Unterstützung,
+  unbekannte Menüs, Bindings ohne Wert, Knöpfe ohne Wirkung und die Klassen als Markdown aus
+  (Bedienprobe mit fremden Skins, Rückfrage 451).
+- **`make audit` und `make msrv` (H6):** Abgleich von `Cargo.lock` mit einer lokal geholten
+  RustSec-Datenbank (eigenes Werkzeug `tools/audit.py`); Prüfbau mit der MSRV 1.95.
+- **ACS4-Nachtrag (H5c):** Knöpfe, deren Aktion auf einen Pin eines anderen Elements zeigt
+  (`Visible`, `ActivePage`, `ScrollUp`, `Cancel`, `Maximize` …), wirken jetzt allgemein,
+  auch über Formulargrenzen (Rückfrage 453); angedockte Formulare sehen die Objekte des
+  umgebenden (454). Neue Befehle: A-B-Wiederholung, nächste/vorige Visualisierung,
+  Playlist-Verwaltung, Abbrechen des Bibliothek-Einlesens, Gruppierungsmodus, DSP-Info,
+  `prvVolume` (Stumm); Inhalte für zehn weitere Skin-Menüs (455–468). Große ACS4-Skins
+  starten schneller (Formulare und Bilder einmal geladen, Namensindex; Fall C2 in `make bench`).
+- **Skins installieren (H5c):** Menü „Skins“ → „Skin installieren …“ oder Ziehen einer
+  `.aimppack`/`.zip` aufs Fenster; Rückfrage vor dem Ersetzen, danach „Anwenden“.
+  Plugin-Pakete werden mit Hinweis abgelehnt, unsichere Pfade verworfen (472).
+- **AIMP-Playlists (H5c):** `.aimppl4` nach Spec v0.2 (deaktivierte Einträge, Texter,
+  Stimmung, `+`-Gruppen, `PREIMAGE`); XSPF mit AIMP-Erweiterungen (Name, markierter Eintrag,
+  Ausschnitt `clipStart`/`clipFinish`, deaktiviert). Deaktivierte Einträge werden beim
+  Weiterschalten übersprungen (469–471).
+- **Gemeinsame Datenbank (H5d):** Sitzung mit allen Playlists, Musikbibliothek und
+  Podcast-Abos liegen in einer SQLite-Datenbank `~/.config/jamplayer/jamplayer.db` (WAL,
+  Schema mit Versionsnummer und schrittweiser Migration). Geschrieben werden nur geänderte
+  Zeilen; die Suche der Bibliothek nutzt einen Volltextindex (FTS5, Trigramme) als Vorauswahl
+  bei gleichem Ergebnis. Vorhandene `session.json`, `library.json` und `podcasts.json` werden
+  beim ersten Start übernommen, die Originale bleiben liegen (473–475, 480).
+- **Sicherung der Datenbank (H5e, Antwort 474):** Vor jeder Umstellung des
+  Datenbankformats und beim Beenden höchstens einmal je 24 h entsteht `jamplayer.db.bak`
+  (`VACUUM INTO` in eine Zwischendatei, dann Umbenennen). Beim Start prüft JamPlayer die
+  Datenbank (`PRAGMA quick_check`); eine beschädigte wird als `jamplayer.db.defekt-<Zeit>`
+  beiseitegelegt und aus der Sicherung wiederhergestellt, ohne brauchbare Sicherung beginnt
+  die Datenbank leer. Ein Hinweisfenster nennt beide Dateien.
+- **Übernahme der Bibliothek im Hintergrund (H5e, Antwort 480):** Beim ersten Start mit
+  einer vorhandenen `library.json` öffnet das Fenster sofort mit der daraus gelesenen
+  Bibliothek; geschrieben wird sie in einem Hintergrund-Faden (Einstellungen › Bibliothek:
+  „Bibliothek wird übernommen …“). Die Marke der Übernahme steht erst nach dem Abschluss in
+  der Datenbank, ein Abbruch wiederholt die Übernahme beim nächsten Start; Änderungen in der
+  Zwischenzeit werden danach geschrieben.
+- **Playlist: Einträge deaktivieren (H5d, Antwort zu 470):** Kontextmenü „Deaktivieren“ bzw.
+  „Aktivieren“ und Strg+Leertaste (belegbar); deaktivierte Einträge erscheinen gedämpft
+  (`FontDisabled` bzw. halbe Deckkraft) (478).
+- **ACS4: Fensterbefehle (H5d):** `<Formular>.Visible` blendet eingedockte Formulare bzw.
+  Equalizer, Infobox und Bibliothek ein und aus; `<Hauptformular>.Pin` schaltet „Immer im
+  Vordergrund“, `PlaylistFrame.Pin` dockt an bzw. ab, `TrayControl.PinChildren` wie „Immer im
+  Vordergrund“ der Tray-Steuerung (476, 477).
+
+### Geändert
+
+- **Speicher und Tempo (H3).** Gemessen mit `make bench` (Release, je Fall ein Prozess),
+  vorher = Stand 0.9.0/H2 (f4f9602) mit demselben Messwerkzeug:
+
+  | Fall | Größe | vorher | nachher |
+  |---|---|---|---|
+  | 4K-Skin 1× | Start bis erstes Bild | 88 ms | 27 ms |
+  | 4K-Skin 2× | Start bis erstes Bild | 130 ms | 38 ms |
+  | 4K-Skin 4× | Start bis erstes Bild | 306 ms | 64 ms |
+  | 4K-Skin 4× | Speicher nach Start / Spitze | +153 / +180 MiB | +6 / +16 MiB |
+  | 4K-Skin 4× | Skinwechsel zurück | 254 ms | 64 ms |
+  | 4K-Skin 4× | Bild im Leerlauf / bei Wiedergabe | 21 / 22 ms | 21 / 21 ms |
+  | Playlist 50 000 | Laden bis Bild | 526 ms | 203 ms |
+  | Playlist 50 000 | Takt im Leerlauf | 25,6 ms | 0,01 ms |
+  | Playlist 50 000 | Takt+Bild bei Wiedergabe | 386 ms | 19 ms |
+  | Playlist 50 000 | Bildlauf Seite+Bild | 296 ms | 18 ms |
+  | Playlist 50 000 | Sortieren Titel / Pfad | 1455 / 409 ms | 95 / 60 ms |
+  | Playlist 50 000 | Speicher Spitze | +150 MiB | +127 MiB |
+  | Playlist 50 000 | Sitzung speichern | 43 ms | 70 ms (jetzt mit `fsync`) |
+  | Bibliothek 50 000 | Öffnen bis Bild / Suche / Gruppieren (Mittel) | 431 / 68 / 129 ms | 416 / 63 / 129 ms |
+
+  Ursachen und Abhilfen: Skin-Bilder werden erst beim ersten Zeichnen entpackt (verborgene
+  Texturen kosten nur die gepackten Daten, Rückfrage 444); die Zeilen der angezeigten
+  Playlist werden nur bei geändertem Inhalt neu aufgebaut und zwischen Zustand, Pin-Tabelle
+  und Liste geteilt statt je Takt kopiert und verglichen; Gruppen, Kennung und Zeilen der
+  Liste werden je Inhalt zwischengespeichert, gezeichnet werden nur die sichtbaren Zeilen;
+  Entfernen, Verschieben, Doppelte entfernen und das Ergänzen der Angaben vor dem Sortieren
+  waren quadratisch, Sortieren nach Pfad bildet die Schlüssel einmal. Die Bibliothek war
+  nicht der Engpass und ist unverändert.
+
+- **Start großer ACS4-Skins (H5b, Rückfrage 450).** Nachgestellt mit einem eigenen ACS4-Skin
+  (2085 Einträge: 2000 Bilder, 8 große, 40 Skripte, 6 Sprachdateien; `make bench` Fall C),
+  Release-Bau, Mittel aus zwei Läufen:
+
+  | Stufe | vorher | nachher |
+  |---|---|---|
+  | Container lesen | 92 ms | 88 ms |
+  | Umwandeln | 352 ms | 17 ms |
+  | Formulare laden (mit Nebenfenstern) | 1614 ms | 81 ms |
+  | Start bis erstes Bild | 2060 ms | 188 ms |
+
+  Ursachen: Die Skripte wurden für jedes geladene Formular neu übersetzt, das Hauptformular
+  für jedes Nebenfenster neu geladen; das Umwandeln entpackte jedes Bild nur für seinen Kopf;
+  Verweise wurden linear über alle Ressourcen gesucht, Doppelte quadratisch. Jetzt teilen
+  Haupt- und Nebenformulare einen Ladezustand (Schema, Skripte, Sprachen, Ruhezustände,
+  Nachschlagetabelle), das Umwandeln liest nur Bildköpfe.
+- `make test-gui`/`make ci`: jede Stufe startet ihr Xvfb selbst und prüft es vor jedem Test
+  (BUG-053).
+- Abhängigkeiten (H6, Rückfrage 449): `cargo update` auf die neuesten kompatiblen Fassungen;
+  winit bleibt bei 0.31.0-beta.5 (0.31.0 noch nicht erschienen). Keine RustSec-Meldung trifft
+  zu; als nicht mehr gepflegt gemeldet: chrono, ttf-parser, zvariant/zbus_names (zbus 5),
+  paste (nur beim Bauen). Neu: `oxideav-musepack` 0.0.5, `dsd-dst` 0.1.0.
+- Beim Sichern nach einem Absturz der Oberfläche bleibt die vorige Fassung von Sitzung und
+  Einstellungen als `.bak` erhalten (Antwort 443).
+- Beschädigte Skin-Bilder erscheinen beim ersten Entpacken zusätzlich in der Warnliste des
+  Skins (Antwort 444).
+- **Ablageorte (H5d):** Datenbank und Zustandsdateien unter `$XDG_CONFIG_HOME/jamplayer`
+  (Standard `~/.config/jamplayer`); `scrobble-queue.json` und `smart-playlists.json` werden
+  vom bisherigen Ort `~/.local/share/jamplayer` übernommen (Original bleibt). Skins kommen
+  zusätzlich aus `~/.config/jamplayer/skins` (gewinnt bei gleichem Namen; der bisherige
+  Ordner bleibt Suchort); „Skin installieren“ und `.aimppack` schreiben dorthin.
+  Podcast-Folgen und Caches bleiben, wo sie waren.
+- **Speicherung (H5d)**, `make bench` Fall `bench_d_storage` (vorher JSON → nachher
+  Datenbank; Rechner teils unter Last):
+
+  | Messung | 50 000 Titel | 200 000 Titel |
+  |---|---|---|
+  | Bibliothek laden (Start) | 203 → 162 ms | 848 → 738 ms |
+  | Speicher nach Laden | 35 → 20 MiB | 72 → 69 MiB |
+  | Suche, wenige Treffer | 6,5 → 0,9 ms | 28 → 1,6 ms |
+  | Suche, 1 % / alle | 9,9 / 10,5 → 10,3 / 12,9 ms | 37 / 43 → 39 / 51 ms |
+  | Gruppieren (längste) | 6,5 → 6,6 ms | 26 → 40 ms |
+  | Eine Änderung speichern | 50 → 23 ms | 213 → 18 ms |
+  | Bibliothek ganz speichern | 66 → 950 ms | 211 → 4120 ms |
+  | Datei | 16 → 33 MiB | 64 → 134 MiB |
+  | Sitzung (50 000 Einträge) laden | 44 → 51 ms | |
+  | Sitzung: Änderung speichern | 32 → 31 ms | |
+
+- **Speicherung (H5e)**, `make bench` Fall `bench_d_storage` (H5d → H5e): Schema 2 ohne die
+  ungenutzten Nebenindizes, Suchindex nur mit Trigramm-Mengen (`detail='none'`, Abfrage je
+  Trigramm), Index beim ganzen Speichern im Speicher gesammelt, Seiten 16 KiB, Migration in
+  einer Transaktion, ganzes Speichern ohne Kopie der Titel, geteilte Werte schon beim Lesen;
+  Gruppieren ohne Nachschlagen, solange der Schlüssel gleich bleibt (Rückfrage 484):
+
+  | Messung | 50 000 Titel | 200 000 Titel |
+  |---|---|---|
+  | Bibliothek ganz speichern | 950 → 530 ms | 4120 → 2090 ms |
+  | Datei | 33 → 18 MiB | 134 → 74 MiB |
+  | Übernahme `library.json`: bereit / fertig | 226 / 685 ms (vorher 2 s vor dem Fenster) | 1030 / 3135 ms (vorher 6 s) |
+  | Bibliothek laden (Start) | 162 → 146 ms | 738 → 665 ms |
+  | Suche, wenige Treffer | 0,9 → 1,5 ms | 1,6 → 4,7 ms |
+  | Suche, 1 % / alle | 10,3 / 12,9 → 7,5 / 9,8 ms | 39 / 51 → 28 / 44 ms |
+  | Gruppieren (längste) | 6,6 → 3,5 ms | 40 → 22–27 ms |
+  | Eine Änderung speichern | 23 → 23 ms | 18 → 24 ms |
+
+  Richtwert ganz speichern (0,4 s / 1,6 s) nicht erreicht, siehe Rückfrage 481.
+- **Start großer ACS4-Skins (H5d):** Layouts je Ladevorgang nur einmal gelesen, Bilder des
+  ersten Bildes parallel entpackt; eigenes Muster (`bench_c_acs4_layouts`) 352 → 286 ms, mit
+  150 Gruppen 864 → 633 ms (479).
+
+### Behoben
+
+- BUG-046: ID3 in HLS-Segmenten mit ungültigem erweitertem Kopf beendete den Radio-Thread.
+- BUG-047: M3U mit `#EXTINF:inf` oder riesiger Dauer ließ das Laden abstürzen.
+- BUG-048: CUE mit riesiger Minutenzahl ließ das Laden abstürzen.
+- BUG-049: DSDIFF mit riesiger Chunk-Länge ließ Tag-Leser und Dekoder abstürzen.
+- BUG-050: Bindungsausdruck mit tausenden Klammern: Stapelüberlauf beim Laden des Skins.
+- BUG-051 (lofty 0.26.0, umgangen): DSF mit riesiger Größenangabe; Fehlerbericht vorbereitet.
+- BUG-052 (symphonia 0.6.1, umgangen): AIFF mit absurder Kanalzahl, beschädigtes FLAC in MKA;
+  Dekoder jetzt selbst abgeschottet; Fehlerbericht vorbereitet.
+- BUG-053 (abgesichert, Ursache nicht reproduziert): `make ci` – alle Oberflächentests nach
+  einem Zeitpunkt mit „Connection refused“ zum Xvfb.
+- BUG-054 (Tests): zwei Oberflächen-Unit-Tests prüften den Zustand der Wiedergabe, bevor der
+  Wiedergabe-Faden ihn gemeldet hatte, und waren in `make ci` zeitweise rot.
+
+### Bekannte Grenzen
+
+- **DSD als DoP:** nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
+  Ganzzahl läuft. JamPlayer schaltet das Gerät nicht je Titel um; das bleibt in 0.10.0 so
+  (Antwort 447). Sonst wird DSD wie bisher als PCM ausgegeben. „DSD +6 dB“ begrenzt weich je
+  Sample, ohne Vorschau (Rückfrage 430).
+- **Datenbank:** Die Bibliothek bleibt ganz im Speicher, die Datenbank ist Ablage und
+  Suchindex („nur sichtbare Zeilen im Speicher“ folgt nach 0.10.0, Antwort 473). Ganz
+  gespeichert wird nur bei der Übernahme und beim ersten Einlesen, im Hintergrund: etwa 0,5 s
+  bei 50 000 und 2 s bei 200 000 Titeln (Antwort 481). `settings.json`,
+  `smart-playlists.json` und die Scrobbling-Dateien bleiben JSON. 0.9.0 liest die Datenbank
+  nicht (die alten Dateien bleiben aber liegen). Eine eigene JSON-Sitzung
+  (`--session x.json`) hält die Bibliothek weiter in `library/library.json` daneben.
+- **Rückgängig/Wiederholen** nur in der Playlist und nicht über einen Neustart; je Playlist bis
+  zu 50 Schritte bzw. 64 MiB (Rückfrage 442).
+- **ACS4:** Fensterbefehle `<Formular>.Visible`/`.Pin` und `TrayControl.PinChildren` nach
+  eigener Deutung, vom Spec-Team noch nicht bestätigt (476, 477 [UNBESTÄTIGT]). Deaktivierte
+  Einträge: Strg+Leertaste (Leertaste bleibt Abspielen/Pause, 478). Skin-Pakete mit Plugins
+  werden abgelehnt (472).
+- **Ganze Datei im Speicher (F2/F3):** WavPack, TTA, Monkey's Audio, Musepack SV7 sowie
+  AC-3/E-AC-3/DTS als Rohstrom werden beim Öffnen ganz in den Speicher gelesen und lassen sich
+  nicht als Netzstrom abspielen (Rückfragen 379, 388).
+- **Nicht abspielbar:** WMA (Rückfrage 387), HE-AAC/AAC+ (symphonia kann nur AAC-LC),
+  Soundtracker-MODs mit 15 Samples, SF3-SoundFonts.
+- **DTS, AC-3:** DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS ohne Gapless-Angaben.
+- **Spulen:** Tracker-Module nur zeilengenau; bei MIDI fehlen Noten, die vor der
+  Sprungstelle angeschlagen wurden.
+- **Tags:** DSDIFF, Module und MIDI nur lesbar (DSF schreibbar); AC-3/E-AC-3/DTS-Rohströme
+  nur lesen (Antwort 390).
+- **Konverter:** Ogg Vorbis, MP3 und Opus brauchen die externen Programme; AAC ist kein Ziel;
+  Monkey's Audio nur mit `mac`. Eingebauter WavPack-Encoder etwa 20-fache Echtzeit, FLAC etwa
+  ein Viertel so schnell wie `flac`.
+- **Podcast-Suche** nur über Apple Podcasts (höchstens 20 Anfragen je Minute); Kurzinfos nur
+  in den Skin-Fenstern.
+- **Fremd-Crates:** zwei Überläufe in lofty 0.26.0 und symphonia 0.6.1 sind abgeschottet
+  (BUG-051, BUG-052), die Fehlerberichte vorbereitet, aber nicht gesendet.
+- **Weiter gültig aus 0.8.0 und 0.7.0:** siehe dort (Skin-Editor öffnet kein ACS2/ACS3 A, speichert
+  immer als `.acs5`, Skript-Kommentare gehen verloren; HLS ohne LATM-AAC/`SAMPLE-AES`;
+  Last.fm/Libre.fm ungetestet gegen die echten Dienste; Ziehen aus der Musikbibliothek nur unter
+  X11; winit 0.31.0-beta.5; Wecker nur bei laufendem JamPlayer).
+
 ## 0.9.0 – Testversion „Formate“ (2026-12-24)
 
 **Hinweis zu älteren Versionen:** Den Paketen 0.5.0–0.8.0 fehlten die Lizenzhinweise der MIT/BSD/Apache/ISC/Zlib-Bibliotheken; ab 0.9.0 vollständig enthalten. Die alten GitHub-Releases erhalten einen Hinweis und die Lizenzdatei als Anhang.

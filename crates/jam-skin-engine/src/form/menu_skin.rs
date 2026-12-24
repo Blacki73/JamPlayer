@@ -67,7 +67,25 @@ pub enum PopupMenu {
     GroupingPresets,
     /// Lesezeichen: Knopf an `prvBookmarks.ContextMenu` (F6a, BUG-033)
     Bookmarks,
+    /// H5c (Antwort 451 Nr. 4): Menüs aus ACS4-Skins, deren Inhalt noch nicht beobachtet ist;
+    /// der Player füllt sie mit eigenen Einträgen [UNBESTÄTIGT, Rückfragen 459–468]. Wert:
+    /// Name im Skin (siehe [`EXTRA_MENUS`]).
+    Extra(&'static str),
 }
+
+/// Menünamen für [`PopupMenu::Extra`] (Antwort 451 Nr. 4).
+pub const EXTRA_MENUS: &[&str] = &[
+    "pmPlaylistMain",
+    "pmDisplay",
+    "pmJump",
+    "pmMLTable",
+    "pmMLGroupingTree",
+    "pmMLMainMenu",
+    "pmMLMisc",
+    "pmMLDelete",
+    "pmMLTableViews",
+    "LyricsBoxFontScalingContextMenu",
+];
 
 impl PopupMenu {
     /// Wert von `PopupMenu` (ohne Groß-/Kleinschreibung); andere Werte: `None`.
@@ -90,6 +108,12 @@ impl PopupMenu {
         .into_iter()
         .find(|(n, _)| s.eq_ignore_ascii_case(n))
         .map(|(_, m)| m)
+        .or_else(|| {
+            EXTRA_MENUS
+                .iter()
+                .find(|n| s.eq_ignore_ascii_case(n))
+                .map(|n| PopupMenu::Extra(n))
+        })
     }
 
     /// Menü eines Providers mit dem Pin `ContextMenu` (Katalog: `prvBookmarks`); andere:
@@ -133,6 +157,16 @@ impl Form {
     pub fn key_playlist_ui(&self) -> Option<super::PlaylistUi> {
         let (forms, k) = self.key_playlist()?;
         Some(self.target_form(&forms)?.playlist_ui(k))
+    }
+
+    /// Einträge `items` (Indizes) der Playlist, die Tasten erhält, auswählen und den ersten
+    /// fokussieren und zeigen (H4). Liefert, ob neu zu zeichnen ist.
+    pub fn key_playlist_select(&mut self, items: &[usize]) -> bool {
+        let Some((forms, k)) = self.key_playlist() else {
+            return false;
+        };
+        self.target_form_mut(&forms)
+            .is_some_and(|f| f.playlist_select_items(k, items))
     }
 
     /// Farbe `FontDisabled` der Gruppe `menu` (Schema), falls der Skin sie setzt (X3,
@@ -185,7 +219,7 @@ impl Form {
         let image = |name: &str| {
             let t = TextureRef::parse(props::find(list, name)?);
             let r = self.resources.resolve_texture(&t)?;
-            self.images.get(&r.image.to_lowercase())?.clone()
+            self.image_arc(&r.image)
         };
         look.texture = image("Texture");
         look.gutter = image("TextureGutter");

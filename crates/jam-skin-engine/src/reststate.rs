@@ -150,6 +150,13 @@ pub fn default_slider_position(source: &str, pin: &str) -> Option<f64> {
 pub trait ActionHandler: Debug + Send + Sync {
     /// Aktion `name` ausführen.
     fn execute(&self, name: &str) -> bool;
+    /// Klick auf ein Element, dessen `Action` an den Pin `pin` eines Objekts eines anderen
+    /// Formulars bzw. eines Formulars `source` gebunden ist (H5c, Antwort 451 Nr. 1): neuer
+    /// Wert `value` (Ergebnis des Ausdrucks bzw. umgeschaltet). Liefert, ob es übernommen
+    /// wurde; sonst geht `source.pin` als Aktion an [`ActionHandler::execute`]. Vorgabe: nein.
+    fn set_pin(&self, _source: &str, _pin: &str, _value: &ExprValue) -> bool {
+        false
+    }
     /// Neuen Wert `value` (0…1) eines Schiebereglers übernehmen, dessen `Action` an
     /// `source.pin` gebunden ist (`ui-behaviour.md` §2.3). Liefert, ob er übernommen wurde.
     fn set_slider(&self, _source: &str, _pin: &str, _value: f64) -> bool {

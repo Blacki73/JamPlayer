@@ -86,7 +86,7 @@ struct View {
     rows: Vec<(PlRowKind, i32, i32)>,
     view_h: i32,
     content_h: i32,
-    groups: Vec<(String, Vec<usize>)>,
+    groups: std::sync::Arc<super::playlist::Groups>,
 }
 
 impl View {
@@ -215,7 +215,7 @@ impl Form {
                 .collect(),
             view_h: r.h,
             content_h,
-            groups: playlist_groups(data),
+            groups: self.pl_groups(data),
         })
     }
 
@@ -253,6 +253,29 @@ impl Form {
         if let Some(row) = ui.focus {
             ensure_visible(&mut ui, row, &view);
         }
+        self.store_ui(i, ui, &before)
+    }
+
+    /// Genau die Einträge `items` auswählen, Fokus und Anker auf den ersten, sichtbar machen
+    /// (H4: nach Rückgängig/Wiederholen); leer = Auswahl unverändert. Liefert, ob neu zu
+    /// zeichnen ist.
+    pub(in crate::form) fn playlist_select_items(&mut self, i: usize, items: &[usize]) -> bool {
+        let Some(&first) = items.first() else {
+            return false;
+        };
+        let Some(view) = self.pl_view(i) else {
+            return false;
+        };
+        let before = self.playlist_ui(i);
+        let mut ui = before.clone();
+        clear(&mut ui);
+        for &k in items {
+            set_row(&mut ui, PlRowKind::Item(k), true, &view.groups);
+        }
+        let row = PlRowKind::Item(first);
+        ui.focus = Some(row);
+        ui.anchor = Some(row);
+        ensure_visible(&mut ui, row, &view);
         self.store_ui(i, ui, &before)
     }
 
@@ -493,7 +516,7 @@ impl Form {
         let Some(data) = self.pin_source.playlist() else {
             return;
         };
-        let old_groups = playlist_groups(data);
+        let old_groups = self.pl_groups(data);
         let new = PlaylistData {
             entries: order.iter().map(|&k| data.entries[k].clone()).collect(),
             current: data
@@ -504,13 +527,17 @@ impl Form {
             group_by_album: data.group_by_album,
         };
         let groups = playlist_groups(&new);
+        // H3: erste Gruppe je Name über eine Tabelle (vorher quadratisch in den Gruppen)
+        let mut first: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for (g, (n, _)) in old_groups.iter().enumerate() {
+            first.entry(n.as_str()).or_insert(g);
+        }
         let collapsed: Vec<bool> = groups
             .iter()
             .map(|(name, _)| {
-                old_groups
-                    .iter()
-                    .position(|(n, _)| n == name)
-                    .and_then(|g| old.collapsed.get(g).copied())
+                first
+                    .get(name.as_str())
+                    .and_then(|&g| old.collapsed.get(g).copied())
                     .unwrap_or(false)
             })
             .collect();
@@ -852,7 +879,7 @@ impl Form {
                     Ok(PlRowKind::Header(g)) => self
                         .pin_source
                         .playlist()
-                        .map(playlist_groups)
+                        .map(|d| self.pl_groups(d))
                         .and_then(|gs| gs.get(g).and_then(|g| g.1.first().copied()))
                         .unwrap_or(len),
                     Err(()) => len,

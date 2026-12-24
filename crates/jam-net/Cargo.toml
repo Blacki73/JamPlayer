@@ -8,11 +8,15 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# H2: Panik-Abschottung (jam_core::guard)
+jam-core = { path = "../jam-core" }
 jam-audio = { path = "../jam-audio" }
 jam-playlist = { path = "../jam-playlist" }
 # Stream-Aufnahme (Y3): Namen nach Vorlage und Neukodieren über den Konverter, Tags
 jam-convert = { path = "../jam-convert" }
 jam-tags = { path = "../jam-tags" }
+# H5d: Podcasts in der gemeinsamen Datenbank
+jam-store = { path = "../jam-store" }
 # Datum/Uhrzeit im Namen einer Aufnahme ohne Aufteilen (wie jam-tags), MIT OR Apache-2.0
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Antworten des Radio-Browsers (Y3b); schon über jam-session im Baum
@@ -30,7 +34,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 
 [dev-dependencies]
-jam-core = { path = "../jam-core" }
 hound = "3.5"
 # eigenes Zertifikat für den HTTPS-Testserver
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

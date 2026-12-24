@@ -226,7 +226,7 @@ impl Form {
         Some(f)
     }
 
-    fn target_form_mut(&mut self, forms: &[usize]) -> Option<&mut Form> {
+    pub(in crate::form) fn target_form_mut(&mut self, forms: &[usize]) -> Option<&mut Form> {
         let mut f = self;
         for &k in forms {
             f = f
@@ -456,6 +456,7 @@ impl Form {
     /// Taste gedrückt bei (`x`, `y`). Links: Knöpfe, Regler, Verschieben; rechts auf einem
     /// Regler: `PositionDefault` (`ui-behaviour.md` v0.2 §2.3); andere Tasten wirken nicht.
     pub fn pointer_down(&mut self, x: i32, y: i32, button: MouseButton) -> PointerResponse {
+        self.last_press = Some((x, y));
         // `OnMouseDown` zuerst; das getroffene Element fängt die Maus ein (T6)
         let mut ran = false;
         if self.input.capture.is_none() {
@@ -1118,6 +1119,18 @@ impl Form {
                 Ok(v) => ran = v,
                 Err(e) => self.report_runtime(e),
             }
+        }
+        // H5c: Aktion auf einen Pin eines Elements bzw. Formulars (Antwort 451 Nr. 1)
+        let pin_binding = self.nodes[k]
+            .bindings
+            .iter()
+            .rev()
+            .find(|b| b.target_pin.eq_ignore_ascii_case("Action") && !b.source.trim().is_empty())
+            .cloned();
+        if let Some(done) = pin_binding.and_then(|b| self.element_pin_action(&b)) {
+            let _ = done;
+            self.relayout();
+            return true;
         }
         let action = self.action_name_of(k);
         let mut acted = false;

@@ -1,7 +1,6 @@
 //! Laden und Start der Skin-Oberfläche (Testversion T5, eigene Festlegungen): Skinwahl,
 //! Sitzung aus Eingaben oder aus der gespeicherten Sitzung, Speichern beim Beenden.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use jam_audio::Player;
@@ -12,19 +11,50 @@ use jam_session::Session;
 /// Endungen von Skin-Dateien.
 pub const SKIN_EXTENSIONS: &[&str] = &["acs5", "acs4", "acs3"];
 
-/// Skin-Ordner: `$XDG_DATA_HOME/jamplayer/skins` (nur absolut), sonst
-/// `$HOME/.local/share/jamplayer/skins`.
+/// Skin-Ordner für Installationen (H5d): `$XDG_CONFIG_HOME/jamplayer/skins` (nur absolut),
+/// sonst `$HOME/.config/jamplayer/skins`.
 pub fn skins_dir() -> Option<PathBuf> {
-    skins_dir_from(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
+    jam_store::paths::install_skin_dir()
 }
 
-/// [`skins_dir`] mit vorgegebenen Umgebungswerten.
-pub fn skins_dir_from(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let base = xdg_data_home
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".local").join("share")))?;
-    Some(base.join("jamplayer").join("skins"))
+/// Alle Skin-Ordner in der Reihenfolge des Vorrangs (H5d): `~/.config/jamplayer/skins`,
+/// dann der bisherige `~/.local/share/jamplayer/skins` (bzw. `$XDG_…`).
+pub fn skin_dirs() -> Vec<PathBuf> {
+    jam_store::paths::skin_dirs()
+}
+
+/// Skin-Dateien aller Ordner `dirs` (H5d): bei gleichem Dateinamen gilt der erste Ordner;
+/// natürlich nach Dateinamen sortiert.
+pub fn skins_in_all(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    let mut v: Vec<PathBuf> = Vec::new();
+    for d in dirs {
+        for p in skins_in(d) {
+            if let Some(n) = p.file_name() {
+                if seen.insert(n.to_ascii_lowercase()) {
+                    v.push(p);
+                }
+            }
+        }
+    }
+    let key = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    v.sort_by(|a, b| jam_playlist::playlist::natural_cmp(&key(a), &key(b)));
+    v
+}
+
+/// Ordner für Meldungen (`~/.config/jamplayer/skins, ~/.local/share/jamplayer/skins`).
+fn places(dirs: &[PathBuf]) -> String {
+    if dirs.is_empty() {
+        return "~/.config/jamplayer/skins".to_owned();
+    }
+    dirs.iter()
+        .map(|d| d.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn is_skin(p: &Path) -> bool {
@@ -32,11 +62,6 @@ fn is_skin(p: &Path) -> bool {
         && p.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| SKIN_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-/// Erste Skin-Datei im Ordner (nicht rekursiv, nach Namen sortiert).
-pub fn first_skin(dir: &Path) -> Option<PathBuf> {
-    skins_in(dir).into_iter().next()
 }
 
 /// Skin-Dateien im Ordner (nicht rekursiv, natürlich nach Namen sortiert).
@@ -55,16 +80,17 @@ pub fn skins_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// `--skin` auflösen (Rückfrage 144): ein vorhandener Pfad gilt direkt. Sonst, wenn das
-/// Argument keinen Pfadtrenner enthält, im Skin-Ordner suchen, ohne Groß-/Kleinschreibung:
-/// erst der genaue Dateiname, dann der Name ohne Endung (`Fantasy` → `Fantasy.acs5`, dann
-/// `.acs4`, `.acs3`). Nichts gefunden: Meldung mit dem Ordner und den vorhandenen Skins.
-pub fn resolve_skin_arg(arg: &Path, dir: Option<&Path>) -> Result<PathBuf, String> {
+/// Argument keinen Pfadtrenner enthält, in den Skin-Ordnern suchen (H5d: erster Ordner
+/// gewinnt), ohne Groß-/Kleinschreibung: erst der genaue Dateiname, dann der Name ohne
+/// Endung (`Fantasy` → `Fantasy.acs5`, dann `.acs4`, `.acs3`). Nichts gefunden: Meldung mit
+/// den Ordnern und den vorhandenen Skins.
+pub fn resolve_skin_arg(arg: &Path, dirs: &[PathBuf]) -> Result<PathBuf, String> {
     if arg.is_file() {
         return Ok(arg.to_path_buf());
     }
     let text = arg.to_string_lossy();
     let bare = arg.components().count() == 1 && !text.contains('/');
-    let list = dir.map(skins_in).unwrap_or_default();
+    let list = skins_in_all(dirs);
     if bare {
         let want = text.to_lowercase();
         let name = |p: &Path, stem: bool| {
@@ -94,10 +120,7 @@ pub fn resolve_skin_arg(arg: &Path, dir: Option<&Path>) -> Result<PathBuf, Strin
             return Ok(p.clone());
         }
     }
-    let place = dir.map_or_else(
-        || "~/.local/share/jamplayer/skins".to_owned(),
-        |d| d.display().to_string(),
-    );
+    let place = places(dirs);
     let names: Vec<String> = list
         .iter()
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -119,32 +142,28 @@ pub fn resolve_skin_arg(arg: &Path, dir: Option<&Path>) -> Result<PathBuf, Strin
     })
 }
 
-/// Skinwahl: `--skin` (Pfad oder Name im Skin-Ordner, [`resolve_skin_arg`]) > zuletzt benutzter
-/// Skin (falls vorhanden) > erster Skin im Skin-Ordner.
+/// Skinwahl: `--skin` (Pfad oder Name in den Skin-Ordnern, [`resolve_skin_arg`]) > zuletzt
+/// benutzter Skin (falls vorhanden) > erster Skin der Skin-Ordner.
 pub fn choose_skin(
     arg: Option<&Path>,
     last: Option<&Path>,
-    dir: Option<&Path>,
+    dirs: &[PathBuf],
 ) -> Result<PathBuf, String> {
     if let Some(a) = arg {
-        return resolve_skin_arg(a, dir);
+        return resolve_skin_arg(a, dirs);
     }
     if let Some(l) = last.filter(|l| l.is_file()) {
         return Ok(l.to_path_buf());
     }
-    if let Some(f) = dir.and_then(first_skin) {
+    if let Some(f) = skins_in_all(dirs).into_iter().next() {
         return Ok(f);
     }
-    Err(no_skin_message(dir))
+    Err(no_skin_message(dirs))
 }
 
 /// Meldung, wenn kein Skin gefunden wurde.
-pub fn no_skin_message(dir: Option<&Path>) -> String {
-    let place = dir.map_or_else(
-        || "~/.local/share/jamplayer/skins".to_owned(),
-        |d| d.display().to_string(),
-    );
-    crate::i18n::trf("start.no_skin", &[("dir", &place)])
+pub fn no_skin_message(dirs: &[PathBuf]) -> String {
+    crate::i18n::trf("start.no_skin", &[("dir", &places(dirs))])
 }
 
 /// Einstellungen für eine neue Sitzung.
@@ -187,12 +206,10 @@ pub fn start_session(
         }
         let id = session.playlists.create("Default");
         let _ = session.playlists.set_active(id);
-        session
-            .playlists
-            .get_mut(id)
-            .map_err(|e| e.to_string())?
-            .add(entries)
-            .map_err(|e| e.to_string())?;
+        let list = session.playlists.get_mut(id).map_err(|e| e.to_string())?;
+        list.add(entries).map_err(|e| e.to_string())?;
+        // H4: Dateien vom Start sind kein Schritt
+        list.clear_history();
         if !session.play() {
             return Err(crate::i18n::tr("msg.nothing_playable").into());
         }
@@ -230,18 +247,38 @@ mod tests {
         d
     }
 
+    /// H5d: Skins aus beiden Ordnern; bei gleichem Namen gewinnt der erste
+    /// (`~/.config/jamplayer/skins`), auch bei der Suche nach dem Namen.
     #[test]
-    fn skins_dir_follows_xdg() {
+    fn skin_dirs_merge_first_wins() {
+        let d = tmp("dirs");
+        let (neu, alt) = (d.join("config"), d.join("share"));
+        std::fs::create_dir_all(&neu).unwrap();
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(neu.join("Gleich.acs5"), b"n").unwrap();
+        std::fs::write(alt.join("gleich.ACS5"), b"a").unwrap();
+        std::fs::write(alt.join("Alt.acs4"), b"a").unwrap();
+        std::fs::write(neu.join("Zett.acs5"), b"n").unwrap();
+        let dirs = [neu.clone(), alt.clone()];
         assert_eq!(
-            skins_dir_from(Some("/x/data".into()), Some("/home/u".into())),
-            Some(PathBuf::from("/x/data/jamplayer/skins"))
+            skins_in_all(&dirs),
+            vec![
+                alt.join("Alt.acs4"),
+                neu.join("Gleich.acs5"),
+                neu.join("Zett.acs5")
+            ]
         );
-        // relativ: ignoriert
         assert_eq!(
-            skins_dir_from(Some("rel".into()), Some("/home/u".into())),
-            Some(PathBuf::from("/home/u/.local/share/jamplayer/skins"))
+            resolve_skin_arg(Path::new("gleich"), &dirs).unwrap(),
+            neu.join("Gleich.acs5")
         );
-        assert_eq!(skins_dir_from(None, None), None);
+        assert_eq!(
+            resolve_skin_arg(Path::new("alt"), &dirs).unwrap(),
+            alt.join("Alt.acs4")
+        );
+        let e = resolve_skin_arg(Path::new("fehlt"), &dirs).unwrap_err();
+        assert!(e.contains(&alt.display().to_string()), "{e}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Rückfrage 144: `--skin NAME` sucht im Skin-Ordner (Dateiname, dann ohne Endung, ohne
@@ -254,7 +291,7 @@ mod tests {
         std::fs::write(d.join("Fantasy.acs5"), b"x").unwrap();
         std::fs::write(d.join("Other.ACS3"), b"x").unwrap();
         std::fs::write(d.join("notes.txt"), b"x").unwrap();
-        let r = |a: &str| resolve_skin_arg(Path::new(a), Some(&d));
+        let r = |a: &str| resolve_skin_arg(Path::new(a), std::slice::from_ref(&d));
         assert_eq!(r("Fantasy.acs4").unwrap(), d.join("Fantasy.acs4"));
         assert_eq!(r("fantasy.ACS4").unwrap(), d.join("Fantasy.acs4"));
         assert_eq!(r("Fantasy").unwrap(), d.join("Fantasy.acs5"));
@@ -263,7 +300,7 @@ mod tests {
         // vorhandener Pfad direkt
         let own = d.join("notes.txt");
         assert_eq!(
-            resolve_skin_arg(&own, Some(&d)).unwrap(),
+            resolve_skin_arg(&own, std::slice::from_ref(&d)).unwrap(),
             own,
             "vorhandene Datei gilt"
         );
@@ -277,7 +314,7 @@ mod tests {
         assert!(r("notes").is_err(), "nur Skin-Dateien");
         // über choose_skin
         assert_eq!(
-            choose_skin(Some(Path::new("fantasy")), None, Some(&d)).unwrap(),
+            choose_skin(Some(Path::new("fantasy")), None, std::slice::from_ref(&d)).unwrap(),
             d.join("Fantasy.acs5")
         );
         let _ = std::fs::remove_dir_all(&d);
@@ -291,23 +328,32 @@ mod tests {
         std::fs::write(d.join("0.txt"), b"x").unwrap();
         std::fs::create_dir_all(d.join("0dir.acs5")).unwrap();
         let last = d.join("b.acs5");
-        assert_eq!(first_skin(&d), Some(d.join("a.ACS3")));
+        assert_eq!(
+            skins_in_all(std::slice::from_ref(&d)).first(),
+            Some(&d.join("a.ACS3"))
+        );
         // --skin vor allem (vorhandene Datei; fehlende: Meldung, BUG-011)
         let arg = d.join("a.ACS3");
-        assert_eq!(choose_skin(Some(&arg), Some(&last), Some(&d)).unwrap(), arg);
+        assert_eq!(
+            choose_skin(Some(&arg), Some(&last), std::slice::from_ref(&d)).unwrap(),
+            arg
+        );
         let missing = PathBuf::from("/arg.acs5");
-        assert!(choose_skin(Some(&missing), Some(&last), Some(&d)).is_err());
+        assert!(choose_skin(Some(&missing), Some(&last), std::slice::from_ref(&d)).is_err());
         // zuletzt benutzter Skin vor dem Ordner
-        assert_eq!(choose_skin(None, Some(&last), Some(&d)).unwrap(), last);
+        assert_eq!(
+            choose_skin(None, Some(&last), std::slice::from_ref(&d)).unwrap(),
+            last
+        );
         // fehlender letzter Skin → Ordner
         let gone = d.join("weg.acs5");
         assert_eq!(
-            choose_skin(None, Some(&gone), Some(&d)).unwrap(),
+            choose_skin(None, Some(&gone), std::slice::from_ref(&d)).unwrap(),
             d.join("a.ACS3")
         );
         // nichts → Meldung mit Hinweis auf --tui und den Ordner
         let empty = tmp("noskins");
-        let e = choose_skin(None, None, Some(&empty)).unwrap_err();
+        let e = choose_skin(None, None, std::slice::from_ref(&empty)).unwrap_err();
         assert!(e.contains("--tui"), "{e}");
         assert!(e.contains(&empty.display().to_string()), "{e}");
         let _ = std::fs::remove_dir_all(&d);
@@ -378,12 +424,12 @@ mod tests {
         let st = SessionState::load(&session_file).unwrap().unwrap();
         assert_eq!(st.skin.as_deref(), Some(skin.as_path()));
         assert_eq!(
-            choose_skin(None, st.skin.as_deref(), None).unwrap_err(),
-            no_skin_message(None),
+            choose_skin(None, st.skin.as_deref(), &[]).unwrap_err(),
+            no_skin_message(&[]),
             "Skin-Datei fehlt noch"
         );
         std::fs::write(&skin, b"x").unwrap();
-        assert_eq!(choose_skin(None, st.skin.as_deref(), None).unwrap(), skin);
+        assert_eq!(choose_skin(None, st.skin.as_deref(), &[]).unwrap(), skin);
         let mut s2 = start_session(Vec::new(), Some(&st), Overrides::default(), &mut open, 2)
             .unwrap()
             .unwrap();

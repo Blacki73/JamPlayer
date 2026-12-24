@@ -53,6 +53,16 @@ der Implementierungsagent erhält nur `docs/spec/**`.
    PLAN.md §6): Doku, Skin-Editor-Hilfe, Foren, Blogs, SDK-Dokumentation sowie die Analyse von
    Skin-, Playlist- und Konfigurations*dateien* als Daten. Weiterhin verboten: Disassemblieren oder
    Dekompilieren von AIMP-Programmcode und das Kopieren von Code aus dem AIMP-SDK.
+4a. **AIMP-SDK** (Entscheidung des Projektinhabers 2026-12-24; Lizenzprüfung: das SDK 5.40 enthält
+   keine Lizenz, die AIMP-Lizenz §1.3 erlaubt nur Add-ons für AIMP, Rechte beim Autor §5.1):
+   - Die Dokumente des SDK (RTF-Formatbeschreibungen, Hilfe-CHM) sind Spec-Quelle wie andere Doku.
+   - Header und Beispiel-Plugins darf **nur das Spec-Team** lesen, als Referenz dafür, welche
+     Funktionen angefragt oder bereitgestellt werden und wie sie auf den Player wirken.
+   - Specs beschreiben das **Verhalten in eigenen Worten**; keine Codeauszüge, Signaturen,
+     Deklarationen oder Kennzahlen-Tabellen abschreiben. Quelle angeben („SDK 5.40, Beispiel X“).
+   - Das Implementierungsteam sieht das SDK nie; das SDK kommt nicht ins Repo.
+   - JamPlayers eigene Plugin-Schnittstelle (Phase 10) wird eigenständig entworfen und bildet
+     Aufbau, Namen und Reihenfolge des AIMP-SDK nicht nach.
 5. Unsicherheiten in Specs werden mit **[UNBESTÄTIGT]** markiert.
 6. Referenzumgebung (AIMP unter Wine, eigener Container) und ihre Zusatzregeln:
    `docs/cleanroom/REFERENZUMGEBUNG.md`.

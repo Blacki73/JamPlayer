@@ -19,8 +19,15 @@ pub fn parse_time(s: &str) -> Option<Duration> {
     if it.next().is_some() || sec >= 60 || f >= 75 {
         return None;
     }
-    let frames = (m * 60 + sec) * 75 + f;
-    Some(Duration::from_nanos(frames * 1_000_000_000 / 75))
+    // BUG-048: riesige Minutenzahlen liefen über – dann keine Zeit
+    let frames = m
+        .checked_mul(60)?
+        .checked_add(sec)?
+        .checked_mul(75)?
+        .checked_add(f)?;
+    Some(Duration::from_nanos(
+        u64::try_from(u128::from(frames) * 1_000_000_000 / 75).ok()?,
+    ))
 }
 
 /// Zerlegt eine Zeile in Wörter; Anführungszeichen fassen zusammen.
@@ -178,6 +185,14 @@ FILE "bonus.flac" WAVE
         assert_eq!(parse_time("00:01:75"), None);
         assert_eq!(parse_time("x"), None);
         assert_eq!(parse_time("99:59:74").unwrap().as_secs(), 99 * 60 + 59);
+        // BUG-048 (H1-Fund `playlist`): riesige Minutenzahl lief über
+        assert_eq!(parse_time("18446744073709551615:00:00"), None);
+        assert_eq!(parse_time("307445734561825860:59:74"), None);
+        let e = parse(
+            "FILE \"a.wav\" WAVE\n TRACK 01 AUDIO\n INDEX 01 99999999999999999:00:00\n",
+            Path::new("/m"),
+        );
+        assert!(e.len() <= 1);
     }
 
     #[test]

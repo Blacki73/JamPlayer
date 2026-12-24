@@ -187,7 +187,7 @@ impl Combo {
 }
 
 /// Belegbare Aktionen: Kennung, Vorgabe, Schlüssel der Beschriftung.
-pub const ACTIONS: [(&str, &str, &str); 22] = [
+pub const ACTIONS: [(&str, &str, &str); 25] = [
     ("play_pause", "Space", "keys.play_pause"),
     ("next", "Ctrl+Right", "keys.next"),
     ("previous", "Ctrl+Left", "keys.previous"),
@@ -221,6 +221,12 @@ pub const ACTIONS: [(&str, &str, &str); 22] = [
         "Ctrl+Shift+a",
         "keys.podcast_subscribe",
     ),
+    // H4: Playlist Rückgängig/Wiederholen (Antwort 422; Kürzel wie im Menü `pmMisc`)
+    ("undo", "Ctrl+z", "keys.undo"),
+    ("redo", "Ctrl+Shift+z", "keys.redo"),
+    // H5d (Antwort zu 470): Einträge deaktivieren/aktivieren; die Leertaste spielt schon ab
+    // bzw. pausiert, daher Strg+Leertaste [UNBESTÄTIGT, Rückfrage 478]
+    ("toggle_disabled", "Ctrl+Space", "keys.toggle_disabled"),
 ];
 
 /// Feste Tasten (Playlist, Dialoge), nicht belegbar.

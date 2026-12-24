@@ -1447,3 +1447,380 @@ pub fn acs5_with_top_max(max: &str) -> Vec<u8> {
         .unwrap()
         .data
 }
+
+/// H3: Eigenschaften, deren Wert (Liste ganzer Zahlen) beim Hochskalieren mit `k` malgenommen
+/// wird.
+const SCALED_PROPS: [&str; 10] = [
+    "SizeMinimal",
+    "SizeMaximal",
+    "Height",
+    "InitialSize",
+    "Borders",
+    "ContentOffsets",
+    "AlignmentMargins",
+    "TextOffsets",
+    "Padding",
+    "Spacing",
+];
+
+fn scale_list(v: &str, k: i64) -> String {
+    v.split(',')
+        .map(|p| match p.trim().parse::<i64>() {
+            Ok(n) => (n * k).to_string(),
+            Err(_) => p.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn scale_element(e: &mut Element, k: i64) {
+    if e.name == "property" {
+        let name = e.get_attr("name").unwrap_or_default().to_owned();
+        for (a, v) in e.attributes.iter_mut() {
+            let scale = match a.as_str() {
+                "margins" | "Size" => name == "PlaceInfo",
+                "value" => SCALED_PROPS.contains(&name.as_str()),
+                _ => false,
+            };
+            if scale {
+                *v = scale_list(v, k);
+            }
+        }
+    }
+    for c in &mut e.children {
+        scale_element(c, k);
+    }
+}
+
+/// Bild mit Faktor `k` vergrößern (nächster Nachbar; die Einzelbilder bleiben gleich groß
+/// zueinander), Ränder mitskaliert.
+fn scale_image(data: &[u8], k: u32) -> Option<Vec<u8>> {
+    let mut img = jam_skin_format::image::read_image(data).ok()?;
+    let p = img.pixels.as_mut()?;
+    let (w, h) = (p.width, p.height);
+    let mut out = Vec::with_capacity((w * h * k * k * 4) as usize);
+    for y in 0..h * k {
+        let row = &p.data[((y / k) * w * 4) as usize..((y / k + 1) * w * 4) as usize];
+        for x in 0..w * k {
+            let i = ((x / k) * 4) as usize;
+            out.extend_from_slice(&row[i..i + 4]);
+        }
+    }
+    p.width = w * k;
+    p.height = h * k;
+    p.data = out;
+    let ki = k as i32;
+    if let Some(l) = img.layout.as_mut() {
+        let m = &mut l.margins;
+        (m.left, m.top, m.right, m.bottom) = (m.left * k, m.top * k, m.right * k, m.bottom * k);
+        let c = &mut l.content_offsets;
+        (c.left, c.top, c.right, c.bottom) = (c.left * ki, c.top * ki, c.right * ki, c.bottom * ki);
+        for t in &mut l.tile_areas {
+            t.position *= ki;
+            t.length *= ki;
+        }
+    }
+    img.source = ImageFormat::Aclimg32;
+    img.fram = None;
+    img.ifam = None;
+    img.xdpi = Some((96 * k).min(u32::from(u16::MAX)) as u16);
+    write_aclimg32(&img).ok()
+}
+
+/// H3 Fall A: [`skin_with_forms`] mit Faktor `k` hochskaliert (Bilder, Lagen, Größen,
+/// Schrifthöhen; „2×/4× DPI“) und mit `textures` zusätzlichen großen Hintergründen
+/// (je 480·k × 270·k, verlaufend gefärbt) in verborgenen Containern des Hauptfensters – wie
+/// Skins mit vielen großen Texturen für Zustände, die nur zeitweise zu sehen sind.
+pub fn skin_scaled(k: u32, textures: u32) -> Skin {
+    let mut s = skin_with_forms();
+    let ki = i64::from(k);
+    for r in &mut s.resources {
+        match r.kind {
+            ResourceKind::Image => {
+                if let Some(d) = scale_image(&r.data, k) {
+                    r.data = d;
+                }
+            }
+            ResourceKind::Layout => {
+                let Ok((_, doc)) = jam_skin_format::xml::read_any(&r.data) else {
+                    continue;
+                };
+                let Ok(mut root) = doc.into_single_root() else {
+                    continue;
+                };
+                scale_element(&mut root, ki);
+                if r.name == "AIMPMainForm" {
+                    if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
+                        for t in 0..textures {
+                            items.children.push(item(
+                                "LayoutContainer",
+                                &format!("Big{t}"),
+                                vec![
+                                    prop("Alignment", "laClient"),
+                                    prop("Texture", &format!("BigTex{t}")),
+                                    prop("Visible", "0"),
+                                ],
+                            ));
+                        }
+                    }
+                }
+                if let Ok(d) = write_sxml(&root) {
+                    r.data = d;
+                }
+            }
+            _ => {}
+        }
+    }
+    for t in 0..textures {
+        let (w, h) = (480 * k, 270 * k);
+        s.resources
+            .push(image(&format!("BigTex{t}"), w, h, 1, |_, x, y| {
+                px(
+                    (x * 255 / w) as u8,
+                    (y * 255 / h) as u8,
+                    (t * 40 % 256) as u8,
+                )
+            }));
+    }
+    s
+}
+
+/// [`skin_scaled`] als ACS5-Datei.
+pub fn acs5_scaled(k: u32, textures: u32) -> Vec<u8> {
+    write_acs5(&skin_scaled(k, textures), &[7u8; 16])
+        .unwrap()
+        .data
+}
+
+/// H5b: ACS4-Testskin mit vielen Bildern (Muster großer ACS4-Skins: tausende Einträge, Bilder
+/// als `.img` mit ACLIMG32, Layouts als `.xml` mit BXML, eine zlib-Kompression über alles).
+/// Grundlage ist [`skin_with_forms`]; dazu `images` Bilder (16…143 px, 1–4 Einzelbilder) und
+/// `big` große Bilder (1200×800), jedes von einem verborgenen Container in `AIMPMainForm`
+/// über `Texture` mit Endung (`Img7.img`) verwendet; außerdem 40 Skripte (`.script`, je 50
+/// Funktionen) und 6 Sprachdateien (`.lng`, je 500 Einträge).
+pub fn acs4_many(images: u32, big: u32) -> Vec<u8> {
+    acs4_build(images, big, 40, 0)
+}
+
+/// H5c: ACS4-Testskin nach dem Muster von WMP11/WMP12BetaX (Antwort 450): viele kleine
+/// Bilder, nur 3 Skripte und sehr große Layouts – jedes Formular erhält `groups` Gruppen aus
+/// [`heavy_group`] (je Gruppe ein Container mit 10 Steuerelementen, Bindings mit Ausdrücken
+/// und eine Sichtbarkeitskette über die Gruppen).
+pub fn acs4_wmp(images: u32, groups: u32) -> Vec<u8> {
+    acs4_build(images, 0, 3, groups)
+}
+
+/// Gruppe `k` des Formulars `form` für [`acs4_wmp`]: Container (oben angeordnet, Textur,
+/// Sichtbarkeit an die vorige Gruppe gebunden) mit 6 Knöpfen (Aktion, Kurzinfo, Bild), 2
+/// Texten (Titel mit Ausdruck) und 2 Schiebern (Lautstärke, Position).
+fn heavy_group(form: &str, k: u32, img: &dyn Fn(u32) -> String) -> Element {
+    let link = |source: &str, pin: &str, target: &str, expr: Option<&str>| {
+        let mut l = Element::new("link")
+            .attr("Source", source)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", target);
+        if let Some(e) = expr {
+            l = l.attr("Expression", e);
+        }
+        l
+    };
+    let bindings = |links: Vec<Element>| {
+        let mut b = Element::new("property").attr("name", "Bindings");
+        b.children = links;
+        b
+    };
+    let place = |x: i32, y: i32, w: i32, h: i32| {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}"))
+    };
+    let control = |class: &str, name: String, props: Vec<Element>| {
+        let mut p = Element::new("properties");
+        p.children = props;
+        Element::new("control")
+            .attr("class", class)
+            .attr("name", name)
+            .child(p)
+    };
+    let g = format!("{form}G{k}");
+    let mut controls = Element::new("controls");
+    for b in 0..6u32 {
+        let i = k * 10 + b;
+        controls.children.push(control(
+            "Button",
+            format!("{g}B{b}"),
+            vec![
+                place(2 + 12 * b as i32, 1, 10, 10),
+                prop("Skin", &format!("{}.img", img(i))),
+                prop("Hint", &format!("Knopf {b} der Gruppe {k}")),
+                prop("Cursor", "crHandPoint"),
+                bindings(vec![
+                    link("acPlayerPlayPause", "", "Action", None),
+                    link(
+                        "prvPlayerState",
+                        "State",
+                        "Visibility",
+                        Some("If((Value > 0) AND (Value < 3), 1, (value + 1) MOD 2)"),
+                    ),
+                ]),
+            ],
+        ));
+    }
+    for t in 0..2u32 {
+        controls.children.push(control(
+            "TextDisplay",
+            format!("{g}T{t}"),
+            vec![
+                place(80, 1 + 5 * t as i32, 40, 4),
+                prop("Font", "Tahoma,-9,0,0"),
+                prop("Alignment", "taLeftJustify"),
+                bindings(vec![link(
+                    "prvPlayingFileInfo",
+                    "Title",
+                    "Text",
+                    Some("If(Value = 100, 0, Value)"),
+                )]),
+            ],
+        ));
+    }
+    for s in 0..2u32 {
+        controls.children.push(control(
+            "Slider",
+            format!("{g}S{s}"),
+            vec![
+                place(124, 1 + 5 * s as i32, 30, 4),
+                prop("Orientation", "oHorizontal"),
+                prop("Skin", &format!("{}.img", img(k * 10 + 6 + s))),
+                bindings(vec![link(
+                    if s == 0 {
+                        "prvVolume"
+                    } else {
+                        "prvPlayerState"
+                    },
+                    if s == 0 { "Value" } else { "Position" },
+                    "Value",
+                    None,
+                )]),
+            ],
+        ));
+    }
+    let mut props = vec![
+        prop("Alignment", "laTop"),
+        prop("SizeMinimal", "0,12"),
+        prop("Texture", &format!("{}.img", img(k * 10 + 8))),
+        prop("ClipChildren", "True"),
+    ];
+    if k > 0 {
+        props.push(bindings(vec![link(
+            &format!("{form}G{}", k - 1),
+            "Visibility",
+            "Visibility",
+            Some("NOT (NOT Value)"),
+        )]));
+    }
+    let mut c = item("LayoutContainer", &g, props);
+    c.children.push(controls);
+    c
+}
+
+/// Gemeinsamer Bau der ACS4-Testskins: `images` kleine Bilder, `big` große, `scripts`
+/// Skripte, `groups` Gruppen je Formular ([`heavy_group`]).
+fn acs4_build(images: u32, big: u32, scripts: u32, groups: u32) -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
+    let mut s = skin_with_forms();
+    let mut names = Vec::new();
+    for k in 0..images {
+        let (w, h, n) = (16 + k % 128, 16 + (k * 7) % 96, 1 + k % 4);
+        s.resources
+            .push(image(&format!("Img{k}"), w, h, n, |f, x, y| {
+                px((x * 3 + f * 40) as u8, (y * 5) as u8, (k % 256) as u8)
+            }));
+        names.push(format!("Img{k}"));
+    }
+    for k in 0..big {
+        s.resources
+            .push(image(&format!("Big{k}"), 1200, 800, 1, |_, x, y| {
+                px((x / 5) as u8, (y / 4) as u8, (k * 30) as u8)
+            }));
+        names.push(format!("Big{k}"));
+    }
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for k in 0..scripts {
+        let mut src = String::new();
+        for f in 0..50 {
+            src.push_str(&format!(
+                "function F{f}(X: Integer): Integer;\nbegin\n  if X > {f} then\n    Result := X * {k} + {f}\n  else\n    Result := F{f}(X + 1);\nend;\n\n"
+            ));
+        }
+        src.push_str("procedure Execute;\nbegin\nend;\n");
+        let bin = jam_skin_format::script::source::compile_fsxml(&src).unwrap();
+        entries.push((format!("Script{k}.script"), bin));
+    }
+    for lang in [
+        "english", "deutsch", "francais", "espanol", "italiano", "polski",
+    ] {
+        let mut text = String::from("[SkinCustoms]\r\n");
+        for n in 0..500 {
+            text.push_str(&format!("{n}={lang} {n}\r\n"));
+        }
+        let mut lng = vec![0xFF, 0xFE];
+        lng.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        entries.push((format!("{lang}.lng"), lng));
+    }
+    for r in &s.resources {
+        let (ext, data) = match r.kind {
+            ResourceKind::Image => ("img", r.data.clone()),
+            ResourceKind::Layout => {
+                let (_, doc) = jam_skin_format::xml::read_any(&r.data).unwrap();
+                let mut root = doc.into_single_root().unwrap();
+                let img_names = names.clone();
+                let img = move |i: u32| {
+                    img_names
+                        .get(i as usize % img_names.len().max(1))
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                if root.name == "layout" && groups > 0 && !names.is_empty() {
+                    if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
+                        for k in 0..groups {
+                            items.children.push(heavy_group(&r.name, k, &img));
+                        }
+                    }
+                }
+                if r.name == "AIMPMainForm" && groups == 0 {
+                    if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
+                        for n in &names {
+                            items.children.push(item(
+                                "LayoutContainer",
+                                &format!("C{n}"),
+                                vec![
+                                    prop("Alignment", "laClient"),
+                                    prop("Texture", &format!("{n}.img")),
+                                    prop("Visible", "0"),
+                                ],
+                            ));
+                        }
+                    }
+                }
+                ("xml", jam_skin_format::xml::write_bxml(&root).unwrap())
+            }
+            ResourceKind::ImageSet => ("imgset", r.data.clone()),
+            ResourceKind::Language => ("lng", r.data.clone()),
+            ResourceKind::Script => ("script", r.data.clone()),
+            ResourceKind::Font => ("ttf", r.data.clone()),
+            _ => ("bin", r.data.clone()),
+        };
+        entries.push((format!("{}.{ext}", r.name), data));
+    }
+    let mut area = Vec::new();
+    let mut toc = Vec::new();
+    for (n, d) in &entries {
+        toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+        area.extend_from_slice(d);
+    }
+    let arc = archive(&toc, &area);
+    let info = info_block("Viele Bilder", "Test", "", None);
+    acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}

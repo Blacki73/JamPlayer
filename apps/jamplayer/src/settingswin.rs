@@ -124,6 +124,7 @@ pub enum RowId {
     DsdRate,
     /// „DSD +6 dB“ (F6c)
     DsdBoost,
+    DsdDop,
     SoundFont,
     Skin,
     Language,
@@ -339,6 +340,10 @@ impl LibraryModel {
     pub fn status(&self) -> String {
         let p = &self.progress;
         let n = jam_tags::fileinfo::thousands(self.count as u64);
+        // H5e: Übernahme der library.json in die Datenbank (Hintergrund)
+        if p.importing && !p.running {
+            return tr("set.lib.importing").to_owned();
+        }
         if p.running && p.searching {
             return tr("set.lib.searching").to_owned();
         }
@@ -541,6 +546,12 @@ impl Model {
                         id: RowId::DsdBoost,
                         label: tr("set.dsd_boost"),
                         kind: Kind::Toggle(self.formats.dsd_boost),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::DsdDop,
+                        label: tr("set.dsd_dop"),
+                        kind: Kind::Toggle(self.formats.dsd_dop),
                         enabled: true,
                     },
                     Row {
@@ -798,6 +809,10 @@ impl Model {
             }
             RowId::DsdBoost => {
                 self.formats.dsd_boost = !self.formats.dsd_boost;
+                Change::Formats(self.formats.clone())
+            }
+            RowId::DsdDop => {
+                self.formats.dsd_dop = !self.formats.dsd_dop;
                 Change::Formats(self.formats.clone())
             }
             RowId::SoundFont => Change::SoundFont,
@@ -2116,6 +2131,9 @@ mod tests {
         );
         m.progress.cancelled = true;
         assert!(m.status().starts_with("Einlesen abgebrochen"));
+        m.progress.importing = true;
+        assert_eq!(m.status(), "Bibliothek wird übernommen …");
+        m.progress.importing = false;
         assert!(p.render(SETTINGS_SIZE).is_some());
     }
 }

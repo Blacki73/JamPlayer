@@ -111,6 +111,12 @@ pub fn decode_image(data: &[u8]) -> Result<Surface, String> {
     }
     if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
         let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(data));
+        // H2: Abmessungen prüfen, bevor der Dekoder Speicher anfordert
+        dec.read_info().map_err(|e| fail(e.to_string()))?;
+        let i = dec.info().ok_or_else(|| fail("JPEG".into()))?;
+        if !jam_render::decode_size_ok(u32::from(i.width), u32::from(i.height)) {
+            return Err(fail(tr("err.too_big").into()));
+        }
         let px = dec.decode().map_err(|e| fail(e.to_string()))?;
         let info = dec.info().ok_or_else(|| fail("JPEG".into()))?;
         let (w, h) = (u32::from(info.width), u32::from(info.height));

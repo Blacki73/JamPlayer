@@ -4,9 +4,9 @@ mod common;
 use common::*;
 
 use jam_skin_format::image::{
-    decode_bmp, frame_rect, nine_slice, read_image, read_image_with_warnings, write_aclimg32,
-    ContentOffsets, DecodedBmp, Draw, DrawFlags, ImageFormat, Margins, Orientation, Rect,
-    StretchMode, TileArea, TileDirection,
+    decode_bmp, frame_rect, nine_slice, read_image, read_image_header, read_image_with_warnings,
+    write_aclimg32, ContentOffsets, DecodedBmp, Draw, DrawFlags, ImageFormat, Margins, Orientation,
+    Rect, StretchMode, TileArea, TileDirection,
 };
 
 #[test]
@@ -730,4 +730,54 @@ fn bits_extra_bytes_ignored() {
     assert_eq!((p.width, p.height), (2, 1));
     assert_eq!(p.data, px[..8].to_vec());
     assert!(read_image(&aclimg(&[(b"bits", bits(3, 2, 1, &px[..7]))])).is_err());
+}
+
+/// H2: Bildgröße über `MAX_IMAGE_PIXELS` (hier 16384×8192 = 128 Mpx) ist ein Fehler, bevor
+/// entpackt wird – ein kleiner `bitz`-Strom kann sonst Gigabytes anfordern.
+#[test]
+fn oversized_image_is_rejected() {
+    use jam_skin_format::image::MAX_IMAGE_PIXELS;
+    assert_eq!(MAX_IMAGE_PIXELS, 1 << 26);
+    let e = read_image(&aclimg(&[(b"bitz", bitz(3, 16_384, 8_192, &[0; 64]))])).unwrap_err();
+    assert!(e.to_string().contains("zu groß"), "{e}");
+    assert!(read_image(&aclimg(&[(b"bits", bits(3, 16_384, 8_192, &[]))])).is_err());
+    // genau an der Grenze: nur die Größenangabe, Daten fehlen → anderer Fehler
+    let e = read_image(&aclimg(&[(b"bits", bits(3, 8_192, 8_192, &[]))])).unwrap_err();
+    assert!(!e.to_string().contains("zu groß"), "{e}");
+}
+
+/// H5b: `read_image_header` liefert alle Kopfdaten wie `read_image`, entpackt aber keine
+/// Pixel (Daten leer); kaputte Pixel-Ströme fallen erst beim vollen Lesen auf.
+#[test]
+fn header_read_skips_pixels() {
+    let px = test_pixels(6, 4);
+    for chunk in [&b"bits", &b"bitz"] {
+        let data = if chunk == &b"bits" {
+            bits(3, 6, 4, &px)
+        } else {
+            bitz(3, 6, 4, &px)
+        };
+        let file = aclimg(&[
+            (chunk, data),
+            (b"layt", layt(0, 2, [1, 2, 0, 0], [0; 4], 0, [0; 4])),
+            (b"draw", draw(1, 0)),
+        ]);
+        let full = read_image(&file).unwrap();
+        let head = read_image_header(&file).unwrap();
+        assert_eq!(head.layout, full.layout);
+        assert_eq!(head.draw, full.draw);
+        assert_eq!((head.width(), head.height()), (6, 4));
+        assert_eq!(head.frame_count(), 2);
+        let p = head.pixels.as_ref().unwrap();
+        assert!(p.data.is_empty());
+        assert_eq!(p.compressed, chunk == &b"bitz");
+        assert_eq!(full.pixels.unwrap().data.len(), 6 * 4 * 4);
+    }
+    // kaputter zlib-Strom: Kopf lesbar, volles Lesen scheitert
+    let mut z = bitz(3, 6, 4, &px);
+    let n = z.len();
+    z[n - 3] ^= 0xFF;
+    let file = aclimg(&[(b"bitz", z)]);
+    assert!(read_image_header(&file).is_ok());
+    assert!(read_image(&file).is_err());
 }

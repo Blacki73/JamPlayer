@@ -123,3 +123,26 @@ fn input_variables() {
     assert!(Expression::parse("Value0").is_err());
     assert!(Expression::parse("Value10").is_err());
 }
+
+/// BUG-050 (H1-Fund `skin-expr`): tausende `(` ließen den Parser rekursiv den Stapel
+/// überlaufen (Abbruch des Programms). Jetzt Fehler ab der Tiefe 64; lange Ketten ab 1024
+/// Operationen; normale Ausdrücke bleiben unberührt.
+#[test]
+fn deep_and_long_expressions_are_errors() {
+    use jam_skin_engine::expr::{MAX_DEPTH, MAX_NODES};
+    let deep = "(".repeat(6000) + "1" + &")".repeat(6000);
+    assert!(Expression::parse(&deep).is_err());
+    assert!(Expression::parse(&"not -".repeat(5000)).is_err());
+    assert!(Expression::parse(&format!(
+        "Min({}1{})",
+        "Abs(".repeat(5000),
+        ")".repeat(5000)
+    ))
+    .is_err());
+    let ok = "(".repeat(MAX_DEPTH - 2) + "Value" + &")".repeat(MAX_DEPTH - 2);
+    assert_eq!(int(&ok, 3), 3);
+    let chain = vec!["1"; MAX_NODES + 2].join("+");
+    assert!(Expression::parse(&chain).is_err());
+    let chain = vec!["1"; MAX_NODES + 1].join("+");
+    assert_eq!(int(&chain, 0), MAX_NODES as i64 + 1);
+}

@@ -253,6 +253,23 @@ pub fn convert(
     progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> Result<(), JobError> {
+    // H2: Panik in Dekoder oder Encoder → Fehler dieser Datei (Stapel und Aufnahme laufen
+    // weiter; die halbe Zieldatei bleibt als `.part` und wird wie bei Fehlern behandelt)
+    jam_core::guard("Umwandeln", || {
+        convert_unguarded(src, out, opts, tags, cover, progress, cancel)
+    })
+    .unwrap_or_else(|m| Err(JobError::Failed(m)))
+}
+
+fn convert_unguarded(
+    src: &Path,
+    out: &Path,
+    opts: &Options,
+    tags: &TagFields,
+    cover: Option<&Cover>,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> Result<(), JobError> {
     let fail = |e: String| JobError::Failed(e);
     let (mut dec, info) = FileDecoder::open(src, TrackId(0)).map_err(|e| fail(e.to_string()))?;
     let in_spec = dec.spec();

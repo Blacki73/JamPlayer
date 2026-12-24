@@ -164,7 +164,14 @@ fn lookup(tags: &[&Tag], keys: &[ItemKey]) -> String {
 
 /// Liest Tags und technische Daten. Ohne erkanntes Format bleiben Tags leer, die Datei ist
 /// dann nicht schreibbar; nur ein Lesefehler der Datei selbst ist ein Fehler.
+///
+/// H2: Eine Panik in einem Leser (lofty, eigene Leser) wird zum Fehler – Bibliothek,
+/// Dateiinfo und Playlist überspringen die Datei, statt dass der Thread endet.
 pub fn read(path: &Path) -> Result<FileInfo, String> {
+    jam_core::guard_result("Tags lesen", || read_unguarded(path))
+}
+
+fn read_unguarded(path: &Path) -> Result<FileInfo, String> {
     let stamp = Stamp::of(path).map_err(|e| e.to_string())?;
     let mut info = FileInfo {
         path: path.to_path_buf(),

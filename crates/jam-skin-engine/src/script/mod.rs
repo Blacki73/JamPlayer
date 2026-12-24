@@ -92,6 +92,11 @@ pub fn run(
     seed: u64,
     limits: Limits,
 ) -> Result<Value, RunError> {
-    let mut it = Interp::new(program, host, owner, seed, limits);
-    it.call_entry(entry, args)
+    // H2: Panik im Interpreter (oder in einem Host-Aufruf) wird zum Laufzeitfehler des
+    // Skripts; die Oberfläche meldet ihn wie jeden anderen Skriptfehler.
+    jam_core::guard("Skript", || {
+        let mut it = Interp::new(program, host, owner, seed, limits);
+        it.call_entry(entry, args)
+    })
+    .unwrap_or_else(|message| Err(RunError { message, pos: None }))
 }

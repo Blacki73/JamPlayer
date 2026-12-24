@@ -91,6 +91,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "-V",
     "--version",
     "--action-names",
+    "--skin-report",
     "--device",
     "--volume",
     "--curve",
@@ -247,6 +248,15 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
             // eigene Aktionsnamen als Markdown (F6c)
             "--action-names" => {
                 print!("{}", actnames::table_markdown());
+                return Ok(None);
+            }
+            // H5b: Bericht zur Bedienbarkeit eines Skins (Markdown)
+            "--skin-report" => {
+                let f = value("--skin-report")?;
+                print!(
+                    "{}",
+                    skinwin::skinreport::skin_report(std::path::Path::new(&f))?
+                );
                 return Ok(None);
             }
             "--list-devices" => a.list_devices = true,
@@ -592,6 +602,9 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     let Some(desk) = desktop_or_hand_over(args) else {
         return Ok(());
     };
+    // H5e: Datenbank prüfen, bevor ein Teil sie öffnet
+    let startup_notice = check_database(args.session_file.as_deref());
+    adopt_legacy_files(args.session_file.as_deref());
     let saved = match &args.session_file {
         Some(p) => match jam_session::state::SessionState::load(p) {
             Ok(s) => s,
@@ -611,11 +624,11 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         },
         None => None,
     };
-    let dir = start::skins_dir();
+    let dirs = start::skin_dirs();
     let skin = start::choose_skin(
         args.skin.as_deref(),
         saved.as_ref().and_then(|s| s.skin.as_deref()),
-        dir.as_deref(),
+        &dirs,
     )?;
     let mut entries = Vec::new();
     if !args.files.is_empty() {
@@ -696,11 +709,60 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             .as_deref()
             .map(jam_session::settings::path_for),
         library_file: library_file(args.session_file.as_deref()),
+        library_legacy: library_legacy(args.session_file.as_deref()),
+        podcast_db: podcast_db(args.session_file.as_deref()),
         cover_dir: cover_dir(args.session_file.as_deref()),
+        startup_notice,
     };
-    let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
+    // Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437)
+    let session_file = args.session_file.clone();
+    let save: skinwin::SaveFn = std::rc::Rc::new(move |session, skin, windows, emergency| {
+        save_all(
+            session_file.as_deref(),
+            saved.clone(),
+            session,
+            skin,
+            windows,
+            emergency,
+        );
+    });
+    let (session, skin, windows) = skinwin::run(
+        &skin,
+        session,
+        Some(opener),
+        desk,
+        windows,
+        Some(save.clone()),
+    )?;
     // Stream-Aufnahme (Y3): laufende Dateien abschließen
     radio::finish_recordings();
+    save(session.as_ref(), &skin, &windows, false);
+    Ok(())
+}
+
+/// Einstellungen und Sitzung (Playlists, Skin, Fenster) speichern, je atomar; Fehler auf
+/// stderr. `emergency` (Panik, Antwort 443): vorher die bisherigen Dateien als `.bak`
+/// behalten (eine Generation).
+fn save_all(
+    session_file: Option<&std::path::Path>,
+    saved: Option<jam_session::state::SessionState>,
+    session: Option<&Session>,
+    skin: &std::path::Path,
+    windows: &skinwin::Windows,
+    emergency: bool,
+) {
+    if emergency {
+        for p in windows
+            .settings_path
+            .as_deref()
+            .into_iter()
+            .chain(session_file)
+        {
+            if let Err(e) = jam_session::state::keep_backup(p) {
+                eprintln!("Sicherungskopie von {} nicht angelegt: {e}", p.display());
+            }
+        }
+    }
     if let Some(p) = &windows.settings_path {
         if let Err(e) = windows.settings.save(p) {
             eprintln!(
@@ -715,10 +777,10 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             );
         }
     }
-    if let Some(path) = &args.session_file {
-        let mut st = start::state_to_save(session.as_ref(), saved, &skin);
+    if let Some(path) = session_file {
+        let mut st = start::state_to_save(session, saved, skin);
         st.equalizer_window = windows.equalizer;
-        st.windows = windows.layout;
+        st.windows = windows.layout.clone();
         st.close_to_tray = windows.close_to_tray;
         if let Err(e) = st.save(path) {
             eprintln!(
@@ -732,23 +794,152 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
                 )
             );
         }
+        // H5d: Datenbank auf den Stand bringen (WAL übertragen), auch nach einer Panik
+        jam_session::state::finish(path);
     }
-    Ok(())
+    // H5e: beim Beenden höchstens einmal je 24 h sichern (nicht nach einer Panik)
+    if !emergency {
+        daily_backup(session_file);
+    }
 }
 
-/// Ort der Bibliothek (W1, Rückfrage 219): zur Standard-Sitzung
-/// `$XDG_DATA_HOME/jamplayer/library/library.json`, zu einer eigenen Sitzungsdatei
-/// (`--session`) daneben im Ordner `library`; ohne Sitzungsdatei keine Bibliothek.
+/// H5e (Antwort 474): Datenbank der Sitzung beim Beenden sichern, höchstens einmal je 24 h.
+fn daily_backup(session_file: Option<&std::path::Path>) {
+    let Some(db) = podcast_db(session_file) else {
+        return;
+    };
+    if let Err(e) = jam_store::backup_daily(&db) {
+        eprintln!(
+            "{}",
+            i18n::trf(
+                "msg.db_backup_failed",
+                &[
+                    ("path", &db.display().to_string()),
+                    ("error", &e.to_string())
+                ]
+            )
+        );
+    }
+}
+
+/// H5e (Antwort 474): Datenbank beim Start prüfen (`quick_check`). Eine beschädigte liegt
+/// danach als `jamplayer.db.defekt-<Zeit>` daneben und ist aus der Sicherung zurückgeholt
+/// (sonst beginnt sie leer); geliefert wird der Hinweis für das Meldungsfenster (Titel, Text).
+fn check_database(session_file: Option<&std::path::Path>) -> Option<(String, String)> {
+    let db = podcast_db(session_file)?;
+    match jam_store::check(&db) {
+        Ok(None) => None,
+        Ok(Some(r)) => Some((
+            i18n::tr("msg.db_damaged_title").to_owned(),
+            damaged_text(&db, &r),
+        )),
+        Err(e) => {
+            eprintln!(
+                "{}",
+                i18n::trf(
+                    "msg.db_not_checked",
+                    &[
+                        ("path", &db.display().to_string()),
+                        ("error", &e.to_string())
+                    ]
+                )
+            );
+            None
+        }
+    }
+}
+
+fn damaged_text(db: &std::path::Path, r: &jam_store::Recovery) -> String {
+    let mut text = i18n::trf(
+        "msg.db_damaged",
+        &[
+            ("path", &db.display().to_string()),
+            ("problem", &r.problem),
+            ("moved", &r.moved.display().to_string()),
+        ],
+    );
+    text.push('\n');
+    if r.restored {
+        text.push_str(&i18n::trf(
+            "msg.db_restored",
+            &[("backup", &jam_store::backup_file(db).display().to_string())],
+        ));
+    } else {
+        text.push_str(i18n::tr("msg.db_empty"));
+    }
+    text
+}
+
+/// Ort der Bibliothek (W1, Rückfrage 219; H5d): ist die Sitzung eine Datenbank (Standard
+/// `~/.config/jamplayer/jamplayer.db`), liegt die Bibliothek darin; zu einer eigenen
+/// JSON-Sitzungsdatei (`--session x.json`) wie bisher daneben in `library/library.json`;
+/// ohne Sitzungsdatei keine Bibliothek.
 fn library_file(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
     let s = session_file?;
-    if Some(s) == jam_session::state::default_path().as_deref() {
-        jam_library::service::default_file()
+    if jam_store::is_db(s) {
+        Some(s.to_path_buf())
     } else {
         Some(
             s.parent()?
                 .join("library")
                 .join(jam_library::service::LIBRARY_FILE),
         )
+    }
+}
+
+/// H5d: bisherige Bibliotheksdatei, die beim ersten Start in die Datenbank übernommen wird:
+/// zur Standard-Sitzung `$XDG_DATA_HOME/jamplayer/library/library.json`, sonst
+/// `library/library.json` neben der Sitzungsdatei.
+fn library_legacy(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
+    let s = session_file?;
+    if !jam_store::is_db(s) {
+        return None;
+    }
+    if Some(s) == jam_session::state::default_path().as_deref() {
+        jam_library::service::legacy_file()
+    } else {
+        Some(
+            s.parent()?
+                .join("library")
+                .join(jam_library::service::LIBRARY_FILE),
+        )
+    }
+}
+
+/// H5d: Datenbank der Podcasts – die Sitzungsdatenbank bzw. `jamplayer.db` neben einer
+/// JSON-Sitzungsdatei; ohne Sitzungsdatei keine (nur im Speicher).
+fn podcast_db(session_file: Option<&std::path::Path>) -> Option<PathBuf> {
+    let s = session_file?;
+    if jam_store::is_db(s) {
+        Some(s.to_path_buf())
+    } else {
+        Some(s.parent()?.join(jam_store::DB_FILE))
+    }
+}
+
+/// H5d: Zustandsdateien vom bisherigen Ort (`~/.local/share/jamplayer`) einmalig nach
+/// `~/.config/jamplayer` übernehmen (Original bleibt). Nur zur Standard-Sitzung; Bibliothek,
+/// Podcasts und Sitzung liest die Datenbank selbst ein.
+fn adopt_legacy_files(session_file: Option<&std::path::Path>) {
+    let Some(s) = session_file else {
+        return;
+    };
+    let adopted = if Some(s) == jam_session::state::default_path().as_deref() {
+        jam_store::paths::adopt_legacy()
+    } else if jam_store::is_db(s) {
+        // eigene Datenbank-Sitzung: Definitionen der intelligenten Playlists aus `library/`
+        // daneben übernehmen (wie die Bibliothek selbst)
+        s.parent()
+            .map(|d| jam_store::paths::adopt_files(d, d))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for p in adopted {
+        eprintln!(
+            "{}",
+            i18n::trf("msg.adopted", &[("path", &p.display().to_string())])
+        );
     }
 }
 
@@ -873,6 +1064,10 @@ fn run_play(args: &Args) -> Result<(), String> {
     } else {
         None
     };
+    // H5e: Datenbank prüfen (der Hinweis steht auf stderr)
+    if let Some((title, text)) = check_database(args.session_file.as_deref()) {
+        eprintln!("{title}: {text}");
+    }
     let player = match Player::open_device(args.device.as_deref()) {
         Ok(p) => p,
         // Terminal-Oberfläche ohne Audiogerät wie die Skin-Oberfläche: ohne Ton (Rückfrage 138;
@@ -929,6 +1124,7 @@ fn run_play(args: &Args) -> Result<(), String> {
             ),
         }
     }
+    daily_backup(args.session_file.as_deref());
     result
 }
 
@@ -1020,7 +1216,9 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                     }
                 }
                 Some("s") => match parts.next().and_then(|v| v.parse::<f64>().ok()) {
-                    Some(sec) if sec >= 0.0 => session.seek(Duration::from_secs_f64(sec)),
+                    Some(sec) if Duration::try_from_secs_f64(sec).is_ok() => {
+                        session.seek(Duration::from_secs_f64(sec))
+                    }
                     _ => eprintln!("{}", i18n::tr("line.usage_seek")),
                 },
                 Some("+") => {
@@ -1192,5 +1390,47 @@ mod arg_tests {
                 assert!(KNOWN_OPTIONS.contains(&w), "{w} fehlt in KNOWN_OPTIONS");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod db_tests {
+    use super::*;
+
+    /// H5e: beschädigte Datenbank zur Sitzung – beiseitegelegt, aus der Sicherung zurück,
+    /// Hinweis mit Pfaden; gesunde Datei: kein Hinweis. Nur im Testordner (nie `~/.config`).
+    #[test]
+    fn damaged_database_notice() {
+        // ohne set_lang (gilt für alle gleichzeitig laufenden Tests): Prüfung über die Pfade
+        let dir = std::env::temp_dir().join(format!("jam-dbcheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = dir.join("jamplayer.db");
+        {
+            let c = jam_store::open(&db).unwrap();
+            jam_store::meta_set(&c, "x", "1").unwrap();
+        }
+        assert_eq!(check_database(Some(&db)), None);
+        assert!(jam_store::backup_daily(&db).unwrap());
+        std::fs::write(&db, b"kaputt, keine Datenbank").unwrap();
+        let (title, text) = check_database(Some(&db)).unwrap();
+        assert!(!title.is_empty());
+        let bak = jam_store::backup_file(&db).display().to_string();
+        assert!(text.contains("jamplayer.db.defekt-"), "{text}");
+        assert!(text.contains(&bak), "{text}");
+        let c = jam_store::open(&db).unwrap();
+        assert_eq!(jam_store::meta_get(&c, "x").unwrap().as_deref(), Some("1"));
+        drop(c);
+        // ohne Sicherung: leer weiter
+        std::fs::remove_file(jam_store::backup_file(&db)).unwrap();
+        std::fs::write(&db, b"wieder kaputt").unwrap();
+        let (_, text) = check_database(Some(&db)).unwrap();
+        assert!(
+            text.contains("jamplayer.db.defekt-") && !text.contains(&bak),
+            "{text}"
+        );
+        assert!(!db.exists());
+        // JSON-Sitzung: geprüft wird jamplayer.db daneben
+        assert_eq!(check_database(Some(&dir.join("state.json"))), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

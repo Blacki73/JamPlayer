@@ -4,6 +4,11 @@
 //! Playlist, aktueller Titel mit Position, Wiedergabemodus, Warteschlange, Lesezeichen,
 //! Lautstärke sowie DSP- und Wiedergabeeinstellungen. Pfade, die kein gültiges UTF-8 sind,
 //! werden als Bytefolge gespeichert und bleiben so verlustfrei.
+//!
+//! H5d: Endet der Pfad auf `.db`, liegt die Sitzung in der gemeinsamen SQLite-Datenbank
+//! ([`sessdb`]; nur geänderte Zeilen werden geschrieben). Standardort ist jetzt
+//! `$XDG_CONFIG_HOME/jamplayer/jamplayer.db`; eine `session.json` daneben wird beim ersten
+//! Lesen übernommen.
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -16,6 +21,9 @@ use jam_playlist::{Bookmark, Entry, ItemRef, Location, PlayMode, PlaylistSet, Ra
 use serde::{Deserialize, Serialize};
 
 use crate::Session;
+
+#[path = "sessdb.rs"]
+pub mod sessdb;
 
 pub const VERSION: u32 = 1;
 
@@ -83,6 +91,13 @@ struct EntryState {
     duration_ns: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_sheet: Option<PathRepr>,
+    /// H5c: Texter, Stimmung, deaktiviert (aus `.aimppl4`/XSPF)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lyricist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mood: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    disabled: bool,
 }
 
 impl From<&Entry> for EntryState {
@@ -109,6 +124,9 @@ impl From<&Entry> for EntryState {
             publisher: e.publisher.clone(),
             duration_ns: e.duration.map(ns),
             cue_sheet: e.cue_sheet.as_deref().map(PathRepr::from),
+            lyricist: e.lyricist.clone(),
+            mood: e.mood.clone(),
+            disabled: e.disabled,
         }
     }
 }
@@ -145,6 +163,9 @@ impl EntryState {
             publisher: self.publisher.clone(),
             duration: self.duration_ns.map(Duration::from_nanos),
             cue_sheet: self.cue_sheet.as_ref().map(PathRepr::to_path),
+            lyricist: self.lyricist.clone(),
+            mood: self.mood.clone(),
+            disabled: self.disabled,
             ..Default::default()
         }
     }
@@ -348,18 +369,21 @@ impl SessionState {
         Ok(s)
     }
 
-    /// Schreibt atomar (temporäre Datei, dann umbenennen).
+    /// Schreibt atomar (temporäre Datei, dann umbenennen); H5d: `.db` → Datenbank, nur
+    /// Änderungen, eine Transaktion.
     pub fn save(&self, path: &Path) -> Result<(), Error> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(Error::Io)?;
+        if jam_store::is_db(path) {
+            return sessdb::save(path, self);
         }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, self.to_json()).map_err(Error::Io)?;
-        std::fs::rename(&tmp, path).map_err(Error::Io)
+        write_atomic(path, self.to_json().as_bytes())
     }
 
-    /// Liest den Zustand; `Ok(None)`, wenn es noch keine Datei gibt.
+    /// Liest den Zustand; `Ok(None)`, wenn es noch keine Datei gibt. H5d: `.db` → Datenbank
+    /// (beim ersten Mal mit Übernahme von `session.json` daneben).
     pub fn load(path: &Path) -> Result<Option<Self>, Error> {
+        if jam_store::is_db(path) {
+            return sessdb::load(path);
+        }
         match std::fs::read_to_string(path) {
             Ok(text) => Self::from_json(&text).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -375,15 +399,42 @@ impl SessionState {
     pub fn is_empty(&self) -> bool {
         self.playlists.is_empty()
     }
+
+    /// Playlists ersetzen (Name, Einträge; Messungen und Tests, H5d).
+    #[doc(hidden)]
+    pub fn set_playlists(&mut self, lists: Vec<(String, Vec<Entry>)>) {
+        self.playlists = lists
+            .into_iter()
+            .map(|(name, entries)| PlaylistState {
+                name,
+                entries: entries.iter().map(EntryState::from).collect(),
+                ..PlaylistState::default()
+            })
+            .collect();
+    }
+
+    /// Einträge der Playlist `k` (Messungen und Tests, H5d).
+    #[doc(hidden)]
+    pub fn playlist_entries(&self, k: usize) -> Vec<Entry> {
+        self.playlists
+            .get(k)
+            .map(|p| p.entries.iter().map(EntryState::to_entry).collect())
+            .unwrap_or_default()
+    }
 }
 
-/// Standardort: `$XDG_CONFIG_HOME/jamplayer/session.json`, sonst `~/.config/jamplayer/…`.
+/// Standardort (H5d): die gemeinsame Datenbank `$XDG_CONFIG_HOME/jamplayer/jamplayer.db`,
+/// sonst `~/.config/jamplayer/jamplayer.db` (bisher `session.json` im selben Ordner).
 pub fn default_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("jamplayer").join("session.json"))
+    jam_store::paths::db_file()
+}
+
+/// Nach dem Speichern beim Beenden bzw. bei einer Panik: Datenbank auf den Stand bringen
+/// (WAL übertragen); bei einer JSON-Datei nichts.
+pub fn finish(path: &Path) {
+    if jam_store::is_db(path) {
+        sessdb::checkpoint(path);
+    }
 }
 
 impl Session {
@@ -462,6 +513,8 @@ impl Session {
             let id = self.playlists.create(p.name.clone());
             if let Ok(list) = self.playlists.get_mut(id) {
                 let _ = list.add(p.entries.iter().map(EntryState::to_entry));
+                // H4: Wiederherstellen ist kein Schritt (Verlauf nicht über einen Neustart)
+                list.clear_history();
                 list.set_locked(p.locked);
                 list.smart = p.smart;
             }
@@ -515,5 +568,63 @@ impl Session {
             self.seek(pos);
         }
         true
+    }
+}
+
+/// Schreibt `data` atomar nach `path`: Ordner anlegen, Zwischendatei `<name>.json.tmp`
+/// schreiben und auf die Platte bringen (`fsync`), dann umbenennen. Ein Absturz oder
+/// Stromausfall hinterlässt die alte oder die neue Datei, nie eine halbe (Antwort 437).
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), Error> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(Error::Io)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut f = std::fs::File::create(&tmp).map_err(Error::Io)?;
+    f.write_all(data).map_err(Error::Io)?;
+    f.sync_all().map_err(Error::Io)?;
+    drop(f);
+    std::fs::rename(&tmp, path).map_err(Error::Io)
+}
+
+/// Antwort 443: die bisherige Fassung von `path` als `<name>.bak` behalten (eine Generation,
+/// ersetzt eine ältere); ohne Datei nichts. Atomar wie [`write_atomic`].
+pub fn keep_backup(path: &Path) -> Result<(), Error> {
+    // H5d: die Datenbank schreibt jede Änderung als Transaktion (alt oder neu, nie halb)
+    if jam_store::is_db(path) {
+        return Ok(());
+    }
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(Error::Io(e)),
+    };
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    write_atomic(Path::new(&name), &data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// H5c: Texter, Stimmung und „deaktiviert“ überstehen das Speichern; Vorgabe fehlt im JSON.
+    #[test]
+    fn entry_flags_roundtrip() {
+        let e = Entry {
+            lyricist: Some("T".into()),
+            mood: Some("ruhig".into()),
+            disabled: true,
+            ..Entry::file("/m/a.wav")
+        };
+        let s = EntryState::from(&e);
+        let json = serde_json::to_string(&s).unwrap();
+        let back: EntryState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.to_entry(), e);
+        let plain = serde_json::to_string(&EntryState::from(&Entry::file("/m/b.wav"))).unwrap();
+        assert!(
+            !plain.contains("disabled") && !plain.contains("mood"),
+            "{plain}"
+        );
     }
 }

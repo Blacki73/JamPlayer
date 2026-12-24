@@ -84,7 +84,7 @@ pub struct Settings {
     #[serde(skip_serializing_if = "ScrobbleSettings::is_default")]
     pub scrobble: ScrobbleSettings,
     /// Podcasts (Y5): Aktualisieren, automatisch laden, aufräumen; die Abos selbst stehen in
-    /// `$XDG_DATA_HOME/jamplayer/podcasts.json`
+    /// der gemeinsamen Datenbank (H5d; bisher `$XDG_DATA_HOME/jamplayer/podcasts.json`)
     #[serde(skip_serializing_if = "PodcastSettings::is_default")]
     pub podcasts: PodcastSettings,
     /// Formate (F4): Zielrate der DSD-Wandlung, SoundFont für MIDI
@@ -105,6 +105,10 @@ pub struct FormatSettings {
     /// DSD um +6 dB anheben, mit Begrenzer (F6c, Vorgabe aus)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dsd_boost: bool,
+    /// DSD als DoP ausgeben (H5, Vorgabe aus): nur ohne Klangbearbeitung, bei 100 % Lautstärke,
+    /// ohne Blenden und mit einem Gerät, das 32 Bit Ganzzahl in der DoP-Rate annimmt
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dsd_dop: bool,
     /// SoundFont (SF2) für MIDI; leer = automatisch aus `/usr/share/sounds/sf2/` (F6c,
     /// Antwort 396), ohne Fund wird MIDI mit Meldung abgelehnt
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -116,6 +120,7 @@ impl Default for FormatSettings {
         FormatSettings {
             dsd_pcm_rate: DSD_PCM_RATES[0],
             dsd_boost: false,
+            dsd_dop: false,
             soundfont: String::new(),
         }
     }
@@ -142,6 +147,7 @@ impl FormatSettings {
                 DsdRate::X2
             },
             dsd_boost: self.dsd_boost,
+            dsd_dop: self.dsd_dop,
             soundfont: Some(PathBuf::from(self.soundfont.trim()))
                 .filter(|p| !p.as_os_str().is_empty()),
         });
@@ -693,14 +699,9 @@ impl Settings {
         Ok(s)
     }
 
-    /// Schreibt die Datei (Ordner anlegen, erst in eine Zwischendatei).
+    /// Schreibt die Datei atomar (Ordner anlegen, erst in eine Zwischendatei, `fsync`).
     pub fn save(&self, path: &Path) -> Result<(), Error> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(Error::Io)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, self.to_json()).map_err(Error::Io)?;
-        std::fs::rename(&tmp, path).map_err(Error::Io)
+        crate::state::write_atomic(path, self.to_json().as_bytes())
     }
 
     /// Liest die Datei; ohne Datei die Vorgaben.

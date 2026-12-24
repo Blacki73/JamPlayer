@@ -9,7 +9,7 @@ use jam_skin_format::image::{read_image, ImageFormat};
 use jam_skin_format::migrate::{migrate_skin, parse_color, tcolor_to_argb, STAGE1_MESSAGE};
 use jam_skin_format::xml::{read_any, read_text_xml, write_text_xml, Element, XmlEncoding};
 use jam_skin_format::{
-    read_skin, write_acs5, ContainerFormat, Error, Resource, ResourceKind, Skin,
+    read_skin, write_acs5, ContainerFormat, Error, Resource, ResourceIndex, ResourceKind, Skin,
 };
 
 /// ACS3/ACS4-Archiv aus (Name, Daten).
@@ -846,4 +846,62 @@ fn scrollbar_orientation_and_offsets() {
     assert_eq!(t.layout.unwrap().content_offsets, Default::default());
     let d4 = doc(&m4.skin, "Main");
     assert!(prop(find(&d4, "S1").unwrap(), "Orientation").is_some());
+}
+
+/// H5b: `ResourceIndex` findet dasselbe wie `Skin::resolve`/`Skin::get` (exakt, ohne
+/// Groß-/Kleinschreibung, ohne Endung; bei mehreren Treffern der erste, je Art).
+#[test]
+fn resource_index_matches_resolve() {
+    let res = |kind, name: &str| Resource {
+        kind,
+        name: name.into(),
+        data: name.as_bytes().to_vec(),
+    };
+    let mut s = Skin::new(None);
+    s.resources = vec![
+        res(ResourceKind::Layout, "Btn"),
+        res(ResourceKind::Image, "btn.img"),
+        res(ResourceKind::Image, "BTN"),
+        res(ResourceKind::ImageSet, "Btn.imgset"),
+        res(ResourceKind::Image, "Ärger.Skin.img"),
+        res(ResourceKind::Image, "x.png"),
+        res(ResourceKind::Script, "Btn"),
+    ];
+    let ix = ResourceIndex::new(&s);
+    let kinds = [
+        None,
+        Some(ResourceKind::Image),
+        Some(ResourceKind::ImageSet),
+        Some(ResourceKind::Layout),
+        Some(ResourceKind::Script),
+        Some(ResourceKind::Font),
+    ];
+    let refs = [
+        "Btn",
+        "btn",
+        "BTN",
+        "btn.img",
+        "Btn.IMG",
+        "btn.imgset",
+        "btn.xml",
+        "ärger.skin",
+        "ÄRGER.SKIN.IMG",
+        "x.png",
+        "X",
+        "x",
+        "fehlt",
+        "",
+    ];
+    for k in kinds {
+        for r in refs {
+            let a = s.resolve(k, r).map(|x| x as *const Resource);
+            let b = ix.resolve(&s, k, r).map(|x| x as *const Resource);
+            assert_eq!(a, b, "resolve({k:?}, {r:?})");
+            if let Some(k) = k {
+                let a = s.get(k, r).map(|x| x as *const Resource);
+                let b = ix.get(&s, k, r).map(|x| x as *const Resource);
+                assert_eq!(a, b, "get({k:?}, {r:?})");
+            }
+        }
+    }
 }

@@ -606,6 +606,18 @@ pub fn nine_slice(r: Rect, m: Margins) -> [Rect; 9] {
     out
 }
 
+/// Nur die Kopfdaten eines Bildes (H5b): bei ACLIMG32 ohne Entpacken der Pixel (`pixels.data`
+/// ist dann leer; Breite, Höhe, Einzelbilder, Ränder usw. sind gesetzt). ASEIMG32/MySknImg
+/// werden voll gelesen (unkomprimiert, billig). Fehler in den Pixeldaten selbst (zlib) meldet
+/// erst [`read_image`].
+pub fn read_image_header(data: &[u8]) -> Result<SkinImage> {
+    if data.starts_with(b"ACLIMG32") {
+        aclimg::read_with(data, false)
+    } else {
+        read_image(data)
+    }
+}
+
 /// Liest ein Bild in einem der drei Formate (anhand der Signatur); Warnungen werden verworfen.
 /// Siehe [`read_image_with_warnings`].
 pub fn read_image(data: &[u8]) -> Result<SkinImage> {
@@ -643,16 +655,16 @@ pub fn read_image_with_warnings(data: &[u8]) -> Result<(SkinImage, Vec<Warning>)
     Ok((img, warnings))
 }
 
-/// Pixelbytes für Breite×Höhe (Fehler bei Überlauf).
+/// H2: größte Fläche eines Skin-Bildes (Pixel, 64 Mpx = 256 MiB BGRA). Größere Angaben
+/// sind Fehler, bevor entpackt oder Speicher angefordert wird.
+pub const MAX_IMAGE_PIXELS: u64 = 1 << 26;
+
+/// Pixelbytes für Breite×Höhe (Fehler bei Überlauf und über [`MAX_IMAGE_PIXELS`]).
 pub(crate) fn pixel_bytes(width: u32, height: u32, context: &str) -> Result<usize> {
     (width as u64)
         .checked_mul(height as u64)
+        .filter(|&p| p <= MAX_IMAGE_PIXELS)
         .and_then(|p| p.checked_mul(4))
         .and_then(|p| usize::try_from(p).ok())
-        .ok_or_else(|| {
-            Error::invalid(
-                context,
-                format!("Bildgröße {width}×{height} zu groß (Überlauf)"),
-            )
-        })
+        .ok_or_else(|| Error::invalid(context, format!("Bildgröße {width}×{height} zu groß")))
 }

@@ -5460,3 +5460,273 @@ Angepasste Tests: keine.
 2026-12-24 Spec-Team: F7 zusammengeführt (c48da3d), Antworten 434–435; 0.9.0 wartet auf Freigabe.
 2026-12-24 Projektinhaber: 0.9.0 freigegeben; Merge nach main, Tag v0.9.0 (nicht gepusht).
   Zu 434: Hinweis + Lizenzdatei an den alten Releases (dist/release-notes/).
+2026-12-24 Projektinhaber: nächster Meilenstein 0.10.0 „Härtung“ (H1–H7 in PLAN.md).
+
+2026-12-24 Implementierungs-Team: H1 „Fuzzing“ und H2 „Robustheit“ auf t10-h1 (ab a1fd867),
+  Rückfragen 436–440, BUG-046 bis BUG-052. Version bleibt 0.9.0.
+- Werkzeug (436): eigene Harness crates/jam-fuzz auf stable, keine neue Abhängigkeit; 23 Ziele
+  (Skin-Container ACS2–5, XML, Skripte Quelltext/FSXMLBIN, Ausdrücke, Sprachdateien, ganzer
+  Skin, Bilder, PNG, Tags ID3/APE/lofty/DSD, Tracker/MIDI/AC-3/DTS/LRC, Playlists, ICY, HLS,
+  RSS/Atom, OPML, Radio-Browser/iTunes-JSON, TS/fMP4/Ogg, Dekoder aller F2/F3-Formate).
+  Startdateien nur selbst erzeugt. make fuzz (FUZZ_SECS/SEED/TARGETS/JOBS), Kurzlauf als
+  CI-Stufe fuzz (440). Regressionskorpus testdata/own/fuzz (alle Funde, Test
+  findings_do_not_panic).
+- Funde: BUG-046 (jam-net id3), 047 (M3U/PLS Dauer), 048 (CUE Zeit), 049 (DSDIFF), 050
+  (Ausdruck Stapelüberlauf), 051 (lofty, umgangen), 052 (symphonia riff/flac, umgangen);
+  Fehlerberichte docs/upstream/ (nicht gesendet, 439).
+- H2 (437, 438): jam_core::guard/guard_result; abgeschottet FileDecoder (Öffnen, Dekodieren,
+  Spulen), Engine, Tag-Leser, Bibliothek, Radio-Pumpe, Konverter, Skript-Interpreter, Skin
+  laden, Cover-Bilder. Grenzen: Bilder 64 Mpx, entpackt 256 MiB je Strom, Playlist 64 MiB,
+  OPML 16 MiB, Ausdrücke Tiefe 64/1024 Knoten. Durchsicht unwrap/Index/Größen in den Parsern;
+  from_secs_f64 mit Fremdwerten ersetzt (PLS, MIDI, Terminal-Spulbefehl).
+- Tests mit kaputten Dateien: engine broken_files_are_skipped_and_playback_continues,
+  aiff_with_absurd_channel_count_is_an_error, Grenzen-Tests (PNG, Skin-Bild, Playlist).
+- Doku: BUILD.md (make fuzz, Abschnitt Fuzzing), PLAN §3 (Fuzzing), CHANGELOG 0.10.0 (in Arbeit).
+Angepasste Tests: keine.
+2026-12-24 Spec-Team: H1/H2 zusammengeführt (b09967f), Antworten 436–440; BUG-046–052 behoben bzw. umgangen.
+
+2026-12-24 Implementierungs-Team: H3 „Speicher und Tempo“ und H4 „Playlist Rückgängig/
+  Wiederholen“ auf t10-h3 (ab f4f9602), Rückfragen 441–444; dazu Antwort 437 (Sichern bei
+  einer Panik im Oberflächen-Thread). Version bleibt 0.9.0.
+- Messwerkzeug (441): make bench (Release, je Fall ein Prozess; apps/jamplayer/src/bench.rs,
+  testskin::skin_scaled für den 4K-Skin 1×/2×/4× mit 8 großen verborgenen Texturen;
+  Bibliothek und Playlist mit 50 000 Titeln, Daten im Test erzeugt). Vorher gemessen mit
+  demselben Werkzeug auf einem Export von f4f9602; Werte im CHANGELOG.
+- Engpässe: Skin-Bilder erst bei Bedarf entpacken (444); Zeilen der angezeigten Playlist
+  zwischengespeichert und geteilt (jam_skin_engine::Tracks, RowCache in der App, Bewertungen
+  nur bei geänderter Bibliothek); Gruppen/Kennung/Zeilen der Liste je Inhalt zwischengespeichert,
+  nur sichtbare Zeilen zeichnen; jam-playlist remove/move/remove_duplicates linear,
+  Ergänzen vor dem Sortieren in einem Durchgang (update_all), Sortierschlüssel Pfad einmal.
+  Bibliothek unverändert (kein Engpass).
+- H4 (442): jam_playlist::undo (Splice/Reihenfolge/Umbenennen/Wiederherstellen), Grenzen 50
+  Schritte bzw. 64 MiB; PlaylistSet::undo/redo; Löschen einer Playlist im Verlauf der
+  Nachbarin; Tastenkürzel undo/redo (Strg+Z, Umschalt+Strg+Z), pmMisc-Einträge aktiv;
+  Auswahl der wieder eingefügten Einträge (Form::key_playlist_select).
+- 437/443: jam_render::window fängt Paniken je Ereignis ab, ruft WindowContent::emergency_save
+  (JamPlayer: dieselbe Speicherfunktion wie beim Beenden, main::save_all) und endet mit
+  Fehler; jam_session::state::write_atomic mit fsync für Sitzung und Einstellungen.
+- Tests: jam-playlist undo_* (jede Änderungsart, Folgen, Sperre, Grenze, 50 000 Einträge),
+  jam-render panic_in_event_saves_and_stops, jamplayer undo_redo_menu_and_keys,
+  undo_rename_and_delete, emergency_save_writes_session_and_settings,
+  hidden_textures_stay_packed.
+- API-Änderung: PlaylistSet::remove liefert () statt der entfernten Playlist (sie liegt im
+  Verlauf); PlaybackState::playlist und PlaylistData::entries sind Tracks (geteilt).
+- Doku: BUILD.md (make bench, Abschnitt Messungen), PLAN H3/H4, CHANGELOG 0.10.0.
+Angepasste Tests: plmisc misc_menu_items (Rückgängig/Wiederholen nach dem Verlauf statt immer
+  ausgegraut); Test-Literale der Playlist auf Tracks umgestellt (.into()).
+
+2026-12-24 Spec-Team: H3/H4 zusammengeführt (9b2c4b1), Antworten 441–444.
+2026-12-24 Projektinhaber: Entwicklung auf ACS5/ACS4-Skins beschränken, ältere ggf. später (PLAN §6, Schritt H5b).
+
+2026-12-24 Implementierungs-Team: H5 „Format-Grenzen“ und H6 „Abhängigkeiten“ auf t10-h5 (ab
+  ba71b25), Rückfragen 445–449; dazu Antworten 443 (.bak beim Notfall-Sichern) und 444
+  (kaputte Bilder in die Warnliste). Version bleibt 0.9.0.
+- 443: jam_session::state::keep_backup; main::save_all(…, emergency) legt vor dem Notfall-
+  Sichern <datei>.bak von Sitzung und Einstellungen an (eine Generation); SaveFn mit Notfall-
+  Kennung. 444: Form::warnings() liefert zusätzlich die beim Entpacken gemeldeten Bildfehler
+  (LazyImage meldet in eine geteilte Liste, ohne Doppelte); Rückgabe jetzt Vec<String>.
+- H5 SV7 (445): jam-audio/src/mpc7.rs mit oxideav-musepack =0.0.5 (Kopf, Bitleser, Rahmen,
+  M/S), eigene Synthese (vorab berechnete Matrix, bitgleich zur Crate), Rahmenindex aus den
+  Längenfeldern, Spulen über Bitstrom-Vorlauf, Gapless nach Kopf; lossy.rs Source::Mpc7.
+- H5 APE-Gleitkomma (446): lossless.rs nimmt MACF wie 32 Bit an und wandelt die Wörter zurück
+  (ape_float; Abbildung aus Beobachtung von mac an eigenen Dateien, SDK-Quelltext nicht gelesen).
+- H5 DoP (447): jam-audio/src/dop.rs (Packung, DopReader, Bedingungen, DopSink), Dsd::raw,
+  FileDecoder::open_dop, Engine::try_dop (Einstellung, Lautstärke 100 %, Klang aus, keine
+  Blenden, Gerät S32 in DSD/16), Ausgabe lässt den DoP-Bereich unberührt (SharedState dop_from/
+  dop_until), DeviceOutput::dop_format, Player::set_dop_output; Einstellung dsd_dop (Session,
+  Einstellungsfenster, Sprachdateien, Hilfe).
+- H5 DST (448): dsd.rs mit dsd-dst =0.1.0 (Rahmenindex DSTF, Rahmen-Zwischenspeicher);
+  Test-Kodierer der Crate unverändert nach jam-audio/tests/dst_enc/ (Herkunft im Kopf).
+- H6 (449): winit bleibt 0.31.0-beta.5 (keine stabile 0.31.0); cargo update (18 Pakete);
+  =-Pins geprüft (alle aktuell); RustSec-Archiv nach ~/.cache/jamplayer-audit, tools/audit.py
+  (eigener Abgleich mit Selbsttest), make audit (nicht in ci): keine Funde, Hinweise
+  „unmaintained“ bewertet; MSRV 1.95 mit make msrv (Toolchain 1.95) geprüft; Lizenzliste neu
+  (tools/third-party.py write).
+- Tests: mpc7 matches_crate_decoder_and_seeks_exactly, broken_files_are_errors; lossy
+  musepack_sv7_matches_reference_and_source (mpcdec); lossless ape_float_keeps_every_bit_pattern;
+  dop word_layout, conditions; dsd_tracker_midi dsd_as_dop_is_bit_exact (Attrappe),
+  dop_through_engine_is_bit_exact, dst_decodes_like_uncompressed, dst_frames_are_valid_for_ffmpeg;
+  bench broken_images_reach_warning_list; Fuzz-Startdatei SV7. make test-formats und die
+  ci-Stufe formats laufen jetzt auch mit --test dsd_tracker_midi.
+- Doku: rueckfragen 445–449, PLAN H5/H6 und §3 (neue Crates), BUILD.md (make audit, make
+  msrv, MSRV), README (Grenzen), Hilfe de/en, CHANGELOG 0.10.0.
+Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung entfernt, SV7
+  eigener Test), lossy garbage_is_not_sniffed (kaputtes SV7 jetzt Decode- statt
+  Unsupported-Fehler), lossless ape_is_bit_exact_at_all_levels (Gleitkomma jetzt bitgleich
+  statt abgelehnt), dsd_tracker_midi dsd_to_pcm (DST ohne Rahmen: Decode-Fehler),
+  plmisc emergency_save_writes_session_and_settings (.bak), providers_v12 (warnings() als Vec).
+2026-12-24 Spec-Team: H5/H6 zusammengeführt (a633d92), Antworten 445–449.
+2026-12-24 Projektinhaber: AIMP-SDK – Doku als Spec-Quelle; Header/Beispiele nur Spec-Team als Funktionsreferenz, Verhalten in eigenen Worten (PROCESS.md 4a).
+2026-12-24 Spec-Team: SDK-Dokumente ausgewertet – playlist-aimppl.md v0.2, neu playlist-xspf-aimp.md und addon-package.md; Schritt H5c.
+2026-12-24 Projektinhaber: Bibliothek künftig in SQLite (Variante 1, FTS5-Trigramm); Schritt H5d.
+2026-12-24 Projektinhaber: auch podcasts.json in SQLite (H5d).
+2026-12-24 Projektinhaber: auch Sitzung (sitzung.json/session.json) in SQLite; übrige JSON-Dateien bleiben vorerst (H5d).
+2026-12-24 Projektinhaber: Datenbank/Einstellungen nach ~/.config/jamplayer, Skins zusätzlich aus ~/.config/jamplayer/skins (H5d).
+2026-12-24 Implementierungs-Team: H5b „ACS4-Kompatibilität“ auf t10-h5b (ab 2de476b),
+  Rückfragen 450–452, BUG-053; dazu Antworten 445 (SV7-ReplayGain), 447 (DoP-Grenze),
+  448 (Risiko R11). Version bleibt 0.9.0. Fremdskins nicht gelesen; Muster mit eigenem Skin.
+- Startzeit (450): testskin::acs4_many (ACS4 mit 2000 Bildern, 8 großen, 40 Skripten,
+  6 Sprachdateien, BXML-Layouts), bench_c_acs4_start (make bench Fall C, Zeiten je Stufe).
+  Vorher 2,06 s, nachher 0,19 s (Release). jam-skin-engine: FormLoader (gemeinsamer
+  LoadCtx für Haupt- und Nebenformulare: Schema, übersetzte Skripte, Localization,
+  Ruhezustände §7.9 samt dem des zuerst geladenen Formulars, ResourceIndex), RestForm::of,
+  Form::image_known; Bilder vorladen über ResourceIndex. jamplayer: FormWindow::load,
+  eqwin::load_pane, formwins::Panes/SkinPane::load über FormLoader. jam-skin-format:
+  ResourceIndex und fold_ci (container), read_image_header (ACLIMG32 ohne Entpacken der
+  Pixel), migrate_skin mit Index, Bildköpfen und HashSet für Doppelte, inflate_zlib_sized
+  (Puffer in Kopfgröße, höchstens max_inflated; ACS4-Archiv, ACS5-Ressourcen, bitz).
+- Bedienbarkeit (451): Specs ohne ACS4-eigene Lücken jenseits der umgesetzten
+  Umwandlungsregeln; neu jamplayer --skin-report DATEI (skinwin/skinreport.rs, Hilfe de/en)
+  für die Bedienprobe des Spec-Teams.
+- SV7 (445): lossy.rs sv7_stream_gain (Verstärkung i16/100 dB, Spitze /32768, 0 = fehlt;
+  gleich der SV8-Angabe nach Umrechnung), gilt wie bei SV8 nur ohne Tag-Werte.
+- Doku: DoP als bekannte Grenze (CHANGELOG 0.10.0 „Bekannte Grenzen“, README; dabei den
+  in H5 verrutschten README-Absatz zu den Formaten wieder getrennt), PLAN §5 R11 (dsd-dst,
+  junge Crates), PLAN H5b, BUILD.md (Xvfb je Stufe, Fall C, --skin-report).
+- BUG-053 (452): tools/ci-run.sh startet Xvfb je Stufe mit -displayfd (statt xvfb-run -a -n N,
+  das N ungeprüft nahm), Oberflächentests einzeln über das Testprogramm (Paketverzeichnis),
+  Prüfung vor jedem Test, Neustart und eine Wiederholung nur, wenn Xvfb nach einem
+  Fehlschlag weg ist; Desktop-Stufe ebenso mit eigenem Xvfb. Probe mit SIGKILL.
+- Tests: format image header_read_skips_pixels, migrate resource_index_matches_resolve;
+  engine layout_v10 h5b_form_loader_shares_rest_states; jamplayer bench
+  acs4_many_images_load, skinreport report_on_acs4_test_skin; jam-audio lossy
+  musepack_sv7_header_replay_gain. tests/gui.rs, desktop.rs und wayland.rs binden die Byte-Builder ein (für testskin).
+Angepasste Tests: keine.
+2026-12-24 Spec-Team: H5b zusammengeführt (83cb6d9), Antworten 450–452 mit Nachmessung der ACS4-Skins.
+2026-12-24 Implementierungs-Team: H5c „ACS4-Nachtrag“ und „Austausch mit AIMP-Dateien“ auf
+  t10-h5c (ab cf97a8b), Rückfragen 453–472. Version bleibt 0.9.0. Fremdskins und
+  testdata/thirdparty nicht gelesen; alle Testdaten synthetisch.
+- A1 Startzeit (450): testskin::acs4_wmp (große Layout-Gruppen mit Ausdrücken, Docking,
+  Nebenformulare), bench_c_acs4_layouts (make bench). Formular laden 356 → 151 ms, erstes
+  Bild 160 → 74 ms, Start gesamt 645 → 352 ms (Release). jam-skin-engine: LoadCtx mit
+  gemeinsamem Bild-Cache und Cache vollständig geladener Formulare, Namens-/Verweisindex
+  statt linearer Suche. Container lesen (~90 ms) ist zu 80 % Entpacken (miniz_oxide,
+  ~680 MB/s); unverändert, ein schnellerer Entpacker wäre eine neue Abhängigkeit.
+- A2 (453): form/pinwrite.rs (element_pin_action, write_pin, Befehls-Pins), ActionHandler::set_pin,
+  Command::SetPin, write_pin_anywhere, Reaction::maximize (jam-render).
+- A3 (454): load_docked/load_foreign mit Objekten des umgebenden und der angedockten
+  Formulare, nicht gelistete Layouts; sync_docked_sources; aufgelöste Warnungen entfallen.
+- A4/A5 (455–468): skinwin/extractl.rs (A-B, Visual, PlaylistManager, DSP-Info, zehn Menüs
+  als PopupMenu::Extra), mlwin (GroupMode, Abbrechen), actnames, Sprachdateien,
+  docs/spec/eigene-aktionsnamen.md neu erzeugt.
+- A6: AGENT.md/BUILD.md Hinweis „make ci nicht in mehreren Arbeitskopien gleichzeitig“.
+- B addon (472): jam-skin-format/addon.rs (eigener ZIP-Leser, Prüfungen), skinwin/addonctl.rs
+  (Installieren, Ersetzen-Rückfrage, Anwenden, Ziehen, Menü „Skin installieren …“).
+- B aimppl v0.2 (469/470): Entry lyricist/mood/disabled (auch in der Sitzung), Feld 18/21/22,
+  `+`-Gruppen, Flags/Shuffled gemerkt; Navigator überspringt deaktivierte Einträge.
+- B XSPF (471): xspf::parse_list mit AIMP-Erweiterungen, read_list für XSPF.
+- Tests: engine pins_h5c (4), layout_v10 h5c_form_loader_reuses_complete_forms; jamplayer
+  bench acs4_wmp_layouts_load, set_pin_reaches_window_with_element,
+  extra_commands_ab_visual_and_names, extra_menus_have_items, extractl ab_states,
+  addonctl install_cases; format addon (6); playlist aimppl v02_switch_lyricist_mood_preimage_flags,
+  xspf_aimp (3), order disabled_entries_are_skipped; session entry_flags_roundtrip.
+Angepasste Tests: ui_menus.rs more_popup_menus_and_bookmarks (pmJump ist jetzt bekannt →
+  pmNochUnbekannt); skinwin main_menu_on_top_and_skins (Skins-Untermenü hat jetzt Trenner und
+  „Skin installieren …“, 4 statt 2 Einträge).
+2026-12-24 Spec-Team: H5c zusammengeführt (e7ccd0e), Antworten 453–472; ACS4 nachgemessen.
+2026-12-24 Implementierungs-Team: H5d „SQLite, Ablageorte, ACS4-Reste“ auf t10-h5d (ab
+  caa1ded), Rückfragen 473–480. Version bleibt 0.9.0. Fremdskins und testdata/thirdparty
+  nicht gelesen; alle Testdaten synthetisch; nur Quelltext von rusqlite/libsqlite3-sys (MIT)
+  zur Prüfung gelesen.
+- Neue Abhängigkeit rusqlite 0.44 (bundled, SQLite 3.55, C-Ausnahme wie ring) im neuen Crate
+  jam-store (open/Migration über PRAGMA user_version, Fehler TooNew, WAL, synchronous=FULL,
+  checkpoint; paths.rs: config_dir, legacy_dir, db_file, skin_dirs, install_skin_dir,
+  adopt/adopt_legacy). PLAN §3 begründet, Lizenzliste neu erzeugt.
+- jam-library: sqlstore.rs (ChangeLog je Titel, LibraryDb schreibt nur Geändertes mit
+  UPSERT, Nebenindizes ab 2000 Zeilen neu, FTS5-Trigramm als Vorauswahl der Suche bis 0,5 %
+  Treffer, Ergebnis wie im Speicher), Übernahme von library.json (Marke lib.created),
+  service open_importing, default_file → jamplayer.db.
+- jam-net podcast/store.rs (pc_sub/pc_episode, Prüfsummen, Übernahme podcasts.json);
+  Scrobble-Warteschlange neben settings.json. jam-session sessdb.rs (sess_state/playlist/
+  entry, nur geänderte Zeilen, Übernahme session.json, finish → checkpoint, auch nach dem
+  Notfall-Sichern).
+- jamplayer: main.rs library_file/library_legacy/podcast_db, adopt_legacy_files; start.rs
+  skin_dirs/skins_in_all (erster Ordner gewinnt), Installieren nach ~/.config/jamplayer/skins;
+  winvis.rs (<Formular>.Visible/.Pin), Form::toggle_docked, PinChildren; plmisc
+  Deaktivieren/Aktivieren, TrackData::disabled, Taste toggle_disabled (Strg+Leertaste).
+- ACS4-Start: FormLoader merkt vorbereitete Layout-Wurzeln (LoadCtx::roots), Form::render
+  entpackt Bilder sichtbarer Objekte vorab parallel (bis 8 Fäden). bench_c_acs4_layouts
+  352 → 286 ms, 150 Gruppen 864 → 633 ms.
+- make bench: Fall bench_d_storage (LIB_N), Zahlen vorher/nachher in CHANGELOG und Rückfrage 473.
+- README, Hilfe (help.de/en.txt, --help), BUILD.md angepasst.
+- Tests: jam-store open_migrate_and_too_new, paths bases_and_adoption; jam-library
+  sqlstore index_candidates, tests/sqlstore.rs roundtrip_and_only_changes,
+  search_with_index_equals_memory, import_json_once_and_too_new; jam-net podcast store
+  import_and_changed_rows; jam-session tests/sessdb.rs roundtrip_and_only_changed_rows,
+  import_legacy_and_version; jamplayer start skin_dirs_merge_first_wins, winvis
+  names_and_pins, skinwin window_visible_and_pin_on_form_names, plmisc
+  disable_and_enable_entries.
+Angepasste Tests: skinwin playlist_context_menu (neuer Eintrag „Deaktivieren“, Höhe 12 statt
+  11 Einträge); start.rs skins_dir_follows_xdg ersetzt durch skin_dirs_merge_first_wins,
+  skin_choice_order und resolve_skin_arg-Tests mit Ordnerliste statt Option (first_skin
+  entfällt); pcctl subscribe_stream_resume_played_download prüft jamplayer.db statt
+  podcasts.json; formwins
+  tray_control_pins_focus_and_levels um PinChildren ergänzt; tests/gui.rs
+  podcast_subscribe_stream_resume liest die Abos aus conf/jamplayer.db,
+  settings_language_and_skin setzt XDG_CONFIG_HOME (Skin-Ordner leer halten);
+  context_menu_items (Bildvergleich der Kontextmenüs) mit „Deaktivieren“, dadurch in
+  menus_open_choose_and_shortcuts „Ausgewählte entfernen“ 20 px tiefer und in
+  convert_two_titles_to_flac/smoke_convert_wav „Konvertieren …“ Zeile 8 statt 7.
+  plmisc undo_redo_menu_and_keys: Titel 60 s statt 1 s (window_len), weil die Wiedergabe in
+  make ci unter Last vor der Prüfung „läuft weiter“ endete (zweimal rot, einzeln grün).
+- Vor dem Commit gefunden: der Podcast-Ort wurde erst nach set_settings gesetzt (pc_init
+  dort), die Abos landeten am Standardort; jetzt davor (GUI-Test podcast_subscribe_stream_resume).
+
+2026-12-24  Merge t10-h5d (5461136): SQLite (jam-store), ~/.config/jamplayer, ACS4-Reste; make ci grün
+            (1266 Tests, Agent). Spec-Team-Nachmessung: WMP11 454 ms, WMP12BetaX 518 ms, 0 Warnungen.
+            Antworten 473–480; Nachtrag H5e: Übernahme im Hintergrund, schnelleres ganzes Speichern,
+            Datenbank-Sicherung (.bak, quick_check), Gruppieren prüfen.
+
+2026-12-24 Implementierungs-Team: H5e „Nachtrag zu H5d“ auf t10-h5e (ab fc14b2e; Antworten
+  473–480). Rückfragen 481–484.
+- Übernahme der library.json im Hintergrund (480): LibraryDb::pending_import liest nur und
+  markiert alles als geändert; LibraryService schreibt in einem Faden (jam-library-import,
+  Progress::importing, Statuszeile „Bibliothek wird übernommen …“). Die Marke lib.created
+  kommt in derselben Transaktion (Herkunft „übernommen aus …“); Shared::save nimmt die
+  Datenbank-Sperre vor der Bibliothek (kein doppeltes Schreiben); shutdown wartet auf die
+  Übernahme, save/tick/exclude aus der Oberfläche warten nicht (schreiben danach). Prüfhilfen sqlstore::test_hooks (Abbruch nach n Titeln, Verzögerung).
+- Schema 2 (jam-store): Nebenindizes weg, lib_fts mit detail='none', Marke lib.fts →
+  Neuaufbau im Hintergrund; Suche fragt jedes Trigramm einzeln ab. Seiten 16 KiB, Migration
+  in einer Transaktion, Index beim ganzen Speichern im Speicher (hashsize), Pending ohne Kopie
+  (pending_ref). Ganz speichern 950 → 530 ms (50 000), 4,12 → 2,09 s (200 000); Richtwert
+  nicht erreicht (481).
+- Sicherung (474): jam_store::backup (VACUUM INTO .bak.tmp, fsync, Umbenennen) vor jeder
+  Migration, backup_daily beim Beenden (save_all, run_play), check beim Start
+  (quick_check; beiseite als .defekt-<Zeit> samt WAL, Wiederherstellung aus geprüfter Kopie
+  der Sicherung, sonst leer); Hinweisfenster über Windows::startup_notice.
+- Gruppieren (473): Werte beim Lesen aus der Datenbank gleich geteilt (read_tracks mit
+  Interner), groups ohne Nachschlagen bei gleichem Schlüssel; 200 000 Titel 40 → 22 ms.
+- make bench: bench_d_storage misst zusätzlich die Übernahme (bereit / fertig).
+- README, BUILD.md, CHANGELOG, PLAN (§3, H5e) angepasst.
+- Tests: jam-store backup_before_migration, backup_daily_once_a_day,
+  check_restores_from_backup, check_without_backup_starts_empty; jam-library
+  tests/import_bg.rs aborted_import_is_repeated, changes_during_import_survive,
+  shutdown_waits_for_import, index_rebuilt_after_migration; jamplayer main
+  damaged_database_notice; settingswin library_page Statuszeile der Übernahme.
+Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) statt 2);
+  skinwin delete_sort_and_bookmark_menus wartet nach „Lesezeichen“ bis zu 5 s, bis der
+  hörbare Titel gewechselt hat (mit LANG=C.UTF-8 wie in make ci etwa jeder fünfte Lauf rot,
+  auch auf fc14b2e nachgestellt).
+
+2026-12-24  Merge t10-h5e: Übernahme im Hintergrund, Schema 2, Sicherung/quick_check, Gruppieren 40 → 22 ms;
+            make ci grün (1275 Tests, Agent). Antworten 481–484 (UNIQUE(path) bleibt). Weiter mit H7.
+
+2026-12-24 Implementierungs-Team: H7 Freigabe 0.10.0 vorbereitet (Branch t10-h7, ab 72cd277).
+  Version 0.10.0 in Cargo.toml (alle Crates über version.workspace) und Cargo.lock, Hilfe de/en
+  („Testversion 0.10“), Paket-Metadaten (metainfo von Player und Skin-Editor je mit Release
+  0.10.0 vom 2026-12-24); `jamplayer --version` und `jam-skin-editor --version` melden 0.10.0.
+  CHANGELOG 0.10.0 abgeschlossen (Datum, Hinweis auf die neuen Ablageorte unter ~/.config/jamplayer
+  und die einmalige Übernahme aus ~/.local/share/jamplayer mit belassenen Originalen, Schwerpunkt,
+  Bekannte Grenzen um Datenbank, Rückgängig, ACS4 und die weiter gültigen Grenzen aus 0.9.0/0.8.0/
+  0.7.0 ergänzt). README: Status 0.10.0, „Prüfliste 0.10.0“ für den Projektinhaber (Übernahme mit
+  der echten Sammlung, Skins in ~/.config/jamplayer/skins, ACS4, .aimppack, .aimppl4/XSPF,
+  deaktivierte Einträge, Rückgängig, Sicherung jamplayer.db.bak samt Wiederherstellungsprobe an
+  einer Kopie), Checkliste 0.9.0 als „bisheriges“, Paketnamen 0.10.0. Lizenzlisten mit
+  tools/third-party.py write neu erzeugt (unverändert; 277 bzw. 134 Crates), make audit ohne Funde
+  (sechs Hinweise „unmaintained“ wie bisher), make msrv (1.95) grün. BUGS.md: BUG-054 neu
+  (Oberflächen-Unit-Tests prüften den Wiedergabezustand vor der Meldung des Wiedergabe-Fadens;
+  der in H5e gesehene Fall in skinwin und derselbe Fall in plmisc `undo_redo_menu_and_keys`, in
+  einem früheren Lauf von make ci rot). Kein Tag, kein Merge, nicht gepusht; nach der Freigabe
+  durch den Projektinhaber `make dist` in /workspace (Pakete nach /workspace/dist).
+  Angepasste Tests: plmisc `undo_redo_menu_and_keys` wartet bis zu 5 s auf den Zustand „spielt“
+  (Prüfung danach unverändert); skinwin `delete_sort_and_bookmark_menus` nur Kommentar (BUG-054).

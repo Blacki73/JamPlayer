@@ -7,6 +7,9 @@
 
 #[path = "../src/testskin.rs"]
 mod testskin;
+// Byte-Builder für ACS3/ACS4, von `testskin::acs4_many` gebraucht (H5b)
+#[path = "../../../crates/jam-skin-format/tests/common/mod.rs"]
+mod skin_bytes;
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -1034,6 +1037,9 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
             .glyph(5),
         // W3: Bewertung der Einträge
         MenuItem::submenu("rating", t("Bewertung", "Rating"), Vec::new()),
+        // H5d (Antwort zu 470): Einträge deaktivieren
+        MenuItem::new("entries.toggle_disabled", t("Deaktivieren", "Disable"))
+            .shortcut(t("Strg+Leertaste", "Ctrl+Space")),
         // X4: Konverter
         MenuItem::new("convert", t("Konvertieren …", "Convert …")),
         // Y2: Senderliste (ohne Radio-Eintrag ausgegraut)
@@ -1188,7 +1194,8 @@ fn menus_open_choose_and_shortcuts() {
     fake_key(&conn, root, XK_ESCAPE, false);
     wait_root(mx, my, None, Some(border), "Menü zu");
     // erneut öffnen, „Ausgewählte entfernen“ (W3/X4/Y2/Y3: nach „Bewertung“, „Konvertieren …“,
-    // „Sender speichern“ und „Aufnahme starten“, F6a: nach „Entfernen ▸“, y 197…216); vorher die Maus
+    // „Sender speichern“ und „Aufnahme starten“, F6a: nach „Entfernen ▸“, H5d: nach
+    // „Deaktivieren“, y 217…236); vorher die Maus
     // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
     std::thread::sleep(Duration::from_millis(300));
     fake(&conn, root, "move", mx + 1, my);
@@ -1196,9 +1203,9 @@ fn menus_open_choose_and_shortcuts() {
     fake_right(&conn, root, mx, my, true);
     fake_right(&conn, root, mx, my, false);
     wait_root(mx, my, Some(border), None, "Kontextmenü 2");
-    fake(&conn, root, "move", mx + 40, my + 207);
-    fake(&conn, root, "down", mx + 40, my + 207);
-    fake(&conn, root, "up", mx + 40, my + 207);
+    fake(&conn, root, "move", mx + 40, my + 227);
+    fake(&conn, root, "down", mx + 40, my + 227);
+    fake(&conn, root, "up", mx + 40, my + 227);
     wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
     // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
     fake(&conn, root, "move", wx + 70, wy + 41);
@@ -2199,6 +2206,8 @@ fn settings_language_and_skin() {
     let log = dir.join("stderr.txt");
     let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
         .env("XDG_DATA_HOME", dir.join("data"))
+        // H5d: Skins auch aus $XDG_CONFIG_HOME/jamplayer/skins – leer halten
+        .env("XDG_CONFIG_HOME", dir.join("config"))
         .env("LANG", "de_DE.UTF-8")
         .env_remove("LC_ALL")
         .env_remove("LC_MESSAGES")
@@ -4135,13 +4144,13 @@ fn convert_two_titles(format: &str, ext: &str) {
     fake_key(&conn, root, XK_A, false);
     fake_key(&conn, root, XK_CONTROL_L, false);
     std::thread::sleep(Duration::from_millis(300));
-    // Kontextmenü an der Maus, Zeile 7 „Konvertieren …“
+    // Kontextmenü an der Maus, Zeile 8 „Konvertieren …“ (H5d: nach „Deaktivieren“)
     fake_right(&conn, root, mx, my, true);
     fake_right(&conn, root, mx, my, false);
     wait("kein Kontextmenü", &|| {
         root_shot(&conn, root, (mx, my, 1, 1))[0] == border
     });
-    let (ix, iy) = menu_row(context_menu_items(false), mx, my, 7);
+    let (ix, iy) = menu_row(context_menu_items(false), mx, my, 8);
     click(ix, iy);
     wait("kein Dialog „Konverter“", &|| {
         find_titled(&conn, root, "Konverter").is_some()
@@ -5209,7 +5218,7 @@ fn scrobble_listenbrainz_mock() {
 /// Strg+Umschalt+P öffnet „Podcasts“, Einfg den Dialog „Podcast abonnieren“, Adresse tippen,
 /// Eingabe: das Fenster zeigt das Abo.
 /// ↓ und Eingabe streamen die Folge; nach einigen Sekunden beenden: die Position steht in
-/// `$XDG_DATA_HOME/jamplayer/podcasts.json`. Neustart, Strg+Umschalt+P, ↓, Eingabe: die Folge
+/// der Datenbank neben der Sitzungsdatei (H5d; vorher `$XDG_DATA_HOME/jamplayer/podcasts.json`). Neustart, Strg+Umschalt+P, ↓, Eingabe: die Folge
 /// setzt an der Position fort (Range-Anfrage; neue Position ≥ alte).
 #[test]
 #[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
@@ -5345,11 +5354,16 @@ fn podcast_subscribe_stream_resume() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
+    // H5d: Abos in der Datenbank neben der Sitzungsdatei
     let episode = || {
-        jam_net::podcast::Library::load(Some(store_dir.clone()))
-            .subs
-            .first()
-            .and_then(|s| s.episodes.first().cloned())
+        jam_net::podcast::Library::open(
+            Some(session.with_file_name(jam_store::DB_FILE)),
+            None,
+            store_dir.join("podcasts"),
+        )
+        .subs
+        .first()
+        .and_then(|s| s.episodes.first().cloned())
     };
     let position = || episode().map_or(0, |e| e.position_ms);
     let focus = |w: Window| {

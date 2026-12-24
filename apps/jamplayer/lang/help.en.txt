@@ -1,4 +1,4 @@
-JamPlayer – audio player with a skinned interface (test version 0.9)
+JamPlayer – audio player with a skinned interface (test version 0.10)
 
 Usage:
   jamplayer [--skin FILE] [INPUT...]      Skinned interface; with inputs a new playlist from the
@@ -7,8 +7,10 @@ Usage:
   jamplayer --line [OPTIONS] [INPUT...]   Line mode
 
 Skin choice: --skin, else the skin used last, else the first skin (.acs5/.acs4/.acs3) in
-$XDG_DATA_HOME/jamplayer/skins (default ~/.local/share/jamplayer/skins). --skin takes a path
-or the name of a skin in that folder (with or without extension, e.g. --skin Fantasy). Files and
+~/.config/jamplayer/skins ($XDG_CONFIG_HOME/jamplayer/skins) and in the previous folder
+~/.local/share/jamplayer/skins ($XDG_DATA_HOME/jamplayer/skins); with equal names the first
+wins. "Install skin" writes to the first. --skin takes a path or the name of a skin in these
+folders (with or without extension, e.g. --skin Fantasy). Files and
 folders can be dragged onto the window (appended to the playlist). Without an audio device the
 window still opens; playback then runs without sound.
 Skin hints (e.g. unsupported sources) with JAMPLAYER_DEBUG=1 on stderr.
@@ -26,10 +28,11 @@ settings.json next to the session file (default ~/.config/jamplayer/settings.jso
 the language follows LANG (German; English when it starts with "en").
 
 Formats: MP3 (MP1/MP2), AAC-LC, ALAC, FLAC, Ogg Vorbis, Opus, WAV/AIFF/CAF (PCM), WavPack (.wv,
-hybrid with .wvc lossless), TTA (.tta, 8/16/24 bit), Monkey's Audio (.ape, all levels, no floating
-point), Musepack (.mpc, SV8; convert SV7 losslessly with `mpc2sv8` first), AC-3/E-AC-3
+hybrid with .wvc lossless), TTA (.tta, 8/16/24 bit), Monkey's Audio (.ape, all levels, also floating
+point), Musepack (.mpc, SV7 and SV8), AC-3/E-AC-3
 (.ac3/.eac3), DTS core (.dts, also DTS in WAV), AC-3/E-AC-3/DTS also as a track in MKA/MKV/MP4;
-DSD (.dsf/.dff without DST, as PCM at 88.2 or 176.4 kHz, settings "DSD → PCM", "DSD +6 dB"); tracker modules
+DSD (.dsf/.dff without DST, as PCM at 88.2 or 176.4 kHz, settings "DSD → PCM", "DSD +6 dB";
+"Output DSD as DoP" only at 100 % volume, without sound effects/fades, device with 32 bit at DSD/16); tracker modules
 (.mod/.s3m/.xm/.it); MIDI (.mid/.midi/.kar/.rmi, needs a SoundFont: Settings → Playback →
 "SoundFont (MIDI)", otherwise from /usr/share/sounds/sf2/). Containers MP4/M4A, MKV/WebM, Ogg. Tags: ID3v1/v2, Vorbis comments, MP4,
 APEv2, RIFF INFO.
@@ -62,7 +65,11 @@ Options:
   --repeat M           off | track | all
   --codepage NAME      Encoding of older playlists without UTF-8 (default windows-1252)
   --save-playlist FILE  Save the assembled playlist (.m3u/.m3u8/.pls/.xspf)
-  --session FILE       Session file (default ~/.config/jamplayer/session.json)
+  --session FILE       Session (default ~/.config/jamplayer/jamplayer.db: database with the
+                       session, playlists, library and podcasts; on first start session.json
+                       next to it and library/library.json and podcasts.json from
+                       ~/.local/share/jamplayer are taken over, the originals stay).
+                       FILE.json keeps saving the session as JSON
   --no-session         Neither load nor save the session
   --skin FILE          Skin (.acs5/.acs4/.acs3) for the window; closing exits and
                        saves the session (with the skin)
@@ -78,6 +85,8 @@ Options:
   -h, --help           This help
   -V, --version        Version
       --action-names   Print own action names (Markdown)
+      --skin-report FILE   Usability report for a skin (load times, warnings, actions,
+                       menus; Markdown)
 
 In a terminal an interface starts (key help in the footer, quit with Ctrl+Q).
 Line mode (--line or without a terminal), input + Enter:

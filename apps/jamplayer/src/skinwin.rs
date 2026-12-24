@@ -5,10 +5,14 @@
 //! aus; freie Flächen verschieben das Fenster.
 //! U3: Menüs ([`menus`]) und Tastenkürzel (Rückfrage 167).
 
+#[path = "addonctl.rs"]
+pub mod addonctl;
 #[path = "convctl.rs"]
 pub mod convctl;
 #[path = "eqwin.rs"]
 pub mod eqwin;
+#[path = "extractl.rs"]
+pub mod extractl;
 #[path = "formwins.rs"]
 pub mod formwins;
 #[path = "infoctl.rs"]
@@ -37,12 +41,16 @@ pub mod schedctl;
 pub mod scrobctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
+#[path = "skinreport.rs"]
+pub mod skinreport;
 #[path = "smartctl.rs"]
 pub mod smartctl;
 #[path = "tipctl.rs"]
 pub mod tipctl;
 #[path = "winlayout.rs"]
 pub mod winlayout;
+#[path = "winvis.rs"]
+pub mod winvis;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -60,7 +68,7 @@ use jam_session::Session;
 use jam_skin_engine::menu::{MenuKey, MenuOutcome, MenuStack};
 use jam_skin_engine::{
     ActionHandler, EqualizerValues, Form, ListKey, MenuRequest, Modifiers, MouseButton, PlayStatus,
-    PlaybackState, PointerResponse, TrackData, VisualInput,
+    PlaybackState, PointerResponse, TrackData, Tracks, VisualInput,
 };
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Skin};
@@ -74,6 +82,11 @@ pub const TICK: Duration = Duration::from_millis(100);
 /// Liest eine Skin-Datei und wandelt sie in das ACS5-Modell um (wie `skin-render`). Warnungen
 /// der Umwandlung kommen zurück.
 pub fn load_skin(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
+    // H2: Panik beim Lesen eines fremden Skins → Fehlermeldung „Skin nicht ladbar“
+    jam_core::guard_result("Skin lesen", || load_skin_unguarded(data))
+}
+
+fn load_skin_unguarded(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
     let loaded = read_skin(data).map_err(|e| e.to_string())?;
     let m = migrate_skin(&loaded.skin).map_err(|e| e.to_string())?;
     let warnings = m.warnings.iter().map(|w| w.to_string()).collect();
@@ -100,7 +113,9 @@ pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
-    let content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
+    let title = format!("JamPlayer – {name}");
+    let content = jam_core::guard("Skin laden", || FormWindow::load(&skin, MAIN_FORM, title))
+        .map_err(|m| err("msg.skin_unloadable", &m))?
         .map_err(|e| err("msg.skin_no_main_form", &e))?;
     Ok((content, warnings))
 }
@@ -181,11 +196,97 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
         .clone()
 }
 
+/// Zeilen der angezeigten Playlist, zwischengespeichert (H3): neu aufgebaut nur, wenn sich
+/// Playlist, ihr Inhalt (Revision) oder die Titeldaten (`gen`) ändern; Radio-Zeilen (hörbarer
+/// Sender, Verbindungsaufbau) werden aufgesetzt, Bewertungen nach dem Stand der Bibliothek.
+#[derive(Debug, Default)]
+pub struct RowCache {
+    /// Zähler der Titeldaten; bei jedem Entfernen aus `tracks` erhöhen.
+    pub gen: u64,
+    key: Option<(jam_playlist::PlaylistId, u64, u64)>,
+    base: Tracks,
+    patch: Vec<(usize, TrackData)>,
+    patched: Tracks,
+    rated: Option<(Tracks, u64, Tracks)>,
+}
+
+impl RowCache {
+    /// Titeldaten zu `path` verwerfen (neu lesen).
+    pub fn forget(&mut self, tracks: &mut HashMap<PathBuf, TrackData>, path: &Path) {
+        if tracks.remove(path).is_some() {
+            self.gen += 1;
+        }
+    }
+
+    /// Bewertungen (W3) eintragen; kopiert die Zeilen nur, wenn sich Zeilen oder Bibliothek
+    /// (`generation`) geändert haben.
+    pub fn rated(
+        &mut self,
+        rows: &Tracks,
+        generation: u64,
+        rating: impl Fn(&Path) -> Option<u8>,
+    ) -> Tracks {
+        if let Some((src, g, out)) = &self.rated {
+            if src.same(rows) && *g == generation {
+                return out.clone();
+            }
+        }
+        let mut out = rows.clone();
+        let changed: Vec<(usize, Option<u8>)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(k, t)| {
+                let r = rating(&t.path);
+                (r != t.rating).then_some((k, r))
+            })
+            .collect();
+        if !changed.is_empty() {
+            let v: &mut Vec<TrackData> = &mut out;
+            for (k, r) in changed {
+                v[k].rating = r;
+            }
+        }
+        self.rated = Some((rows.clone(), generation, out.clone()));
+        out
+    }
+}
+
+/// Zeile eines Playlist-Eintrags ohne Laufzeitzustand (Radio: Adresse, keine Dauer).
+fn base_row(
+    e: &jam_playlist::Entry,
+    k: usize,
+    tracks: &mut HashMap<PathBuf, TrackData>,
+) -> TrackData {
+    let mut t = entry_track(e, tracks);
+    t.index = k + 1;
+    // H5d: deaktiviert (grau gezeichnet)
+    t.disabled = e.disabled;
+    if let Some(jam_playlist::Location::Url(u)) = &e.location {
+        t.stream = true;
+        t.duration_ms = 0;
+        t.path = PathBuf::from(u);
+        if t.title.is_none() {
+            t.title = Some(u.clone());
+        }
+    }
+    t
+}
+
 /// Wiedergabezustand einer Sitzung für die Provider (`skin-data-providers.md` §11) mit der
 /// Playlist (T4). `tracks` merkt sich die Titeldaten je Pfad.
+#[cfg(test)]
 pub fn playback_state(
     session: &Session,
     tracks: &mut HashMap<PathBuf, TrackData>,
+) -> PlaybackState {
+    playback_state_cached(session, tracks, &mut RowCache::default())
+}
+
+/// Wie [`playback_state`], die Zeilen der Playlist aus `rows` (H3).
+pub fn playback_state_cached(
+    session: &Session,
+    tracks: &mut HashMap<PathBuf, TrackData>,
+    rows: &mut RowCache,
 ) -> PlaybackState {
     let status = match session.state() {
         PlayerState::Stopped => PlayStatus::Stopped,
@@ -238,37 +339,76 @@ pub fn playback_state(
         .map(|(i, _)| *i)
         .or(session.nav.current());
     let list_id = shown_playlist(session);
-    let mut playlist = Vec::new();
+    let mut playlist = Tracks::default();
     let mut playlist_current = None;
     if let Some(list) = list_id.and_then(|id| session.playlists.get(id)) {
-        for (k, e) in list.entries().iter().enumerate() {
-            let mut t = entry_track(e, tracks);
-            t.index = k + 1;
-            if current_item.is_some_and(|c| Some(c.playlist) == list_id && c.entry == e.id) {
-                playlist_current = Some(k);
+        let key = (list.id, list.revision(), rows.gen);
+        if rows.key != Some(key) {
+            rows.base = list
+                .entries()
+                .iter()
+                .enumerate()
+                .map(|(k, e)| base_row(e, k, tracks))
+                .collect();
+            rows.key = Some(key);
+            rows.patch.clear();
+            rows.patched = rows.base.clone();
+        }
+        playlist_current = current_item
+            .filter(|c| c.playlist == list.id)
+            .and_then(|c| list.index_of(c.entry));
+        // Radio-Eintrag (Y1): beim Verbindungsaufbau „Verbinde …“, der hörbare zeigt den
+        // ICY-Titel – nur diese Zeilen werden aufgesetzt
+        let mut patch: Vec<(usize, TrackData)> = Vec::new();
+        let is_url = |k: usize| {
+            matches!(
+                list.entries()[k].location,
+                Some(jam_playlist::Location::Url(_))
+            )
+        };
+        let mut row = |k: usize, f: &dyn Fn(&mut TrackData)| {
+            if let Some(p) = patch.iter_mut().find(|p| p.0 == k) {
+                f(&mut p.1);
+            } else {
+                let mut t = rows.base[k].clone();
+                f(&mut t);
+                patch.push((k, t));
             }
-            // Radio-Eintrag (Y1): keine Dauer; der hörbare zeigt den ICY-Titel
-            if let Some(jam_playlist::Location::Url(u)) = &e.location {
-                t.stream = true;
-                t.duration_ms = 0;
-                t.path = PathBuf::from(u);
-                if t.title.is_none() {
-                    t.title = Some(u.clone());
-                }
-                if connecting.is_some_and(|c| c.entry == e.id && Some(c.playlist) == list_id) {
-                    t.title = Some(crate::i18n::tr("radio.connecting").to_owned());
-                    t.artist = None;
-                }
-                if let Some((item, info)) = session.now_playing() {
-                    if item.entry == e.id && Some(item.playlist) == list_id {
-                        if let Some(st) = crate::radio::status_of(info) {
-                            crate::radio::apply(&mut t, &st);
-                        }
+        };
+        if let Some(k) = connecting
+            .filter(|c| c.playlist == list.id)
+            .and_then(|c| list.index_of(c.entry))
+            .filter(|&k| is_url(k))
+        {
+            row(k, &|t| {
+                t.title = Some(crate::i18n::tr("radio.connecting").to_owned());
+                t.artist = None;
+            });
+        }
+        if let Some((item, info)) = session.now_playing() {
+            if item.playlist == list.id {
+                if let (Some(k), Some(st)) =
+                    (list.index_of(item.entry), crate::radio::status_of(info))
+                {
+                    if is_url(k) {
+                        row(k, &|t| crate::radio::apply(t, &st));
                     }
                 }
             }
-            playlist.push(t);
         }
+        if patch != rows.patch {
+            rows.patched = if patch.is_empty() {
+                rows.base.clone()
+            } else {
+                let mut v = (*rows.base).clone();
+                for (k, t) in &patch {
+                    v[*k] = t.clone();
+                }
+                v.into()
+            };
+            rows.patch = patch;
+        }
+        playlist = rows.patched.clone();
     }
     let d = PlaybackState::default();
     let playlist_name = playlist_name
@@ -354,6 +494,13 @@ pub const ACTIONS: &[&str] = &[
     "acPlayerRadioCapture.RecordingFileName",
     // Y6: nur den laufenden Titel aufnehmen (Antwort 295)
     "acPlayerRadioCaptureSingleTrack",
+    // H5c (Antwort 451 Nr. 3): A-B-Wiederholung, Visualisierung, Playlist-Verwaltung,
+    // Hinweis zu DSP-Plugins (`extractl`)
+    "acPlayerRepeatPartAB",
+    "acVisualNext",
+    "acVisualPrev",
+    "acPlaylistManager",
+    "DSPPluginInfo",
 ];
 
 /// Aktionen des Katalogs, die einen Menübefehl ausführen (F6a; `skin-data-providers-katalog.md`):
@@ -485,6 +632,9 @@ pub enum Command {
     /// Einträge der angezeigten Playlist auf Registerkarte k gezogen; `true` = kopieren
     /// (F6a, BUG-032).
     DropOnTab(usize, Vec<usize>, bool),
+    /// Pin eines Elements in einem anderen Fenster schreiben (Quelle, Pin, Wert; H5c,
+    /// Antwort 451 Nr. 1).
+    SetPin(String, String, jam_skin_engine::ExprValue),
 }
 
 /// Ergebnis `b` in `a` übernehmen (F6a: Menübefehle aus Aktionen).
@@ -493,6 +643,7 @@ pub fn merge_reaction(a: &mut Reaction, b: Reaction) {
     a.start_drag |= b.start_drag;
     a.close |= b.close;
     a.minimize |= b.minimize;
+    a.maximize |= b.maximize;
     a.raise |= b.raise;
     a.move_by = b.move_by.or(a.move_by);
     a.on_top = b.on_top.or(a.on_top);
@@ -589,6 +740,30 @@ struct Handler(Arc<Commands>);
 impl ActionHandler for Handler {
     fn execute(&self, name: &str) -> bool {
         let name = name.trim();
+        // H5c: eigene Namen `cmd.…` wie `ac…` (Berichte nennen die eigenen Namen)
+        let own;
+        let name = match name.get(..4).filter(|p| p.eq_ignore_ascii_case("cmd.")) {
+            Some(_) => {
+                own = format!("ac{}", &name[4..]);
+                own.as_str()
+            }
+            None => name,
+        };
+        // H5d: `TrayControl.PinChildren` wie „Immer im Vordergrund“ der Tray-Steuerung
+        // [UNBESTÄTIGT, Rückfrage 477]
+        if name.eq_ignore_ascii_case("TrayControl.PinChildren")
+            || name.eq_ignore_ascii_case("TrayControlFlow.PinChildren")
+        {
+            self.0
+                .push(Command::Action("TrayControl.StayOnTop".to_owned()));
+            return true;
+        }
+        // H5c: Knopf an `prvVolume` schaltet stumm [UNBESTÄTIGT, Rückfrage 458]
+        if name.eq_ignore_ascii_case("prvVolume") || name.eq_ignore_ascii_case("prvVolume.Action") {
+            self.0
+                .push(Command::Action("acPlayerVolumeMute".to_owned()));
+            return true;
+        }
         match ACTIONS
             .iter()
             .chain(formwins::FORM_ACTIONS)
@@ -604,12 +779,22 @@ impl ActionHandler for Handler {
                     self.0.push(Command::Action(name.to_owned()));
                     return true;
                 }
-                // `<Formular>.Minimize` (Titelleiste, BUG-036): Fenster minimieren
+                // `<Formular>.Minimize` (Titelleiste, BUG-036): Fenster minimieren;
+                // `.Maximize` (H5c, Antwort 451 Nr. 1): maximieren bzw. zurück
                 if let Some((_, pin)) = name.rsplit_once('.') {
                     if pin.eq_ignore_ascii_case("Minimize") {
                         self.0.push(Command::Action("acMainMinimize".to_owned()));
                         return true;
                     }
+                    if pin.eq_ignore_ascii_case("Maximize") {
+                        self.0.push(Command::Action("acMainMaximize".to_owned()));
+                        return true;
+                    }
+                }
+                // H5d: `<Formular>.Visible`/`.Pin` als Fensterbefehl (ACS4, `winvis`)
+                if winvis::is_window_command(name) {
+                    self.0.push(Command::Action(name.to_owned()));
+                    return true;
                 }
                 // Bewertung des laufenden Titels (`acPlayableFileSetMark0` … `5`)
                 if let Some(n) = name
@@ -631,6 +816,16 @@ impl ActionHandler for Handler {
 
     fn unknown_menu(&self, name: &str) {
         self.0.report_unknown(format!("Menü „{name}“"));
+    }
+
+    fn set_pin(&self, source: &str, pin: &str, value: &jam_skin_engine::ExprValue) -> bool {
+        // das Fenster mit dem Element sucht `FormWindow::write_pin_anywhere`
+        self.0.push(Command::SetPin(
+            source.trim().to_owned(),
+            pin.trim().to_owned(),
+            value.clone(),
+        ));
+        true
     }
 
     fn unavailable_pressed(&self, name: &str) {
@@ -745,6 +940,8 @@ impl ActionHandler for Handler {
 struct Live {
     session: Session,
     tracks: HashMap<PathBuf, TrackData>,
+    /// Zeilen der angezeigten Playlist (H3).
+    rows: RowCache,
     /// Lautstärke vor dem Stummschalten (`acPlayerVolumeMute`).
     muted: Option<f32>,
     /// Lautstärkeschritt (Einstellung, V5)
@@ -753,6 +950,14 @@ struct Live {
 
 /// Öffnet bei Bedarf eine Sitzung (Audiogerät), z. B. beim ersten Drag & Drop (T5).
 pub type SessionOpener = Box<dyn FnMut() -> Result<Session, String>>;
+
+/// Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437): Sitzung
+/// (Playlists), Skin, Fenster und Einstellungen; atomar geschrieben.
+/// Letztes Argument: Notfall (Panik) – dann bleibt die vorige Fassung als `.bak` (Antwort 443).
+pub type SaveFn = std::rc::Rc<dyn Fn(Option<&Session>, &Path, &Windows, bool)>;
+
+/// Einmaliges Sichern bei einer Panik (siehe [`FormWindow::set_emergency_save`]).
+type EmergencySave = Box<dyn FnOnce(&FormWindow)>;
 
 /// Hängt Einträge an die angezeigte Playlist an; ohne Playlist entsteht `Default` (aktiv).
 /// Liefert die Anzahl der neuen Einträge. Die Wiedergabe ändert sich nicht [Festlegung T5,
@@ -779,6 +984,8 @@ pub fn append_entries(session: &mut Session, entries: Vec<jam_playlist::Entry>) 
 pub struct FormWindow {
     /// Öffnet eine Sitzung, wenn noch keine verbunden ist (Drag & Drop).
     opener: Option<SessionOpener>,
+    /// Sichern bei einer Panik (Antwort 437); wird einmal ausgeführt.
+    emergency: Option<EmergencySave>,
     form: Form,
     title: String,
     live: Option<Live>,
@@ -813,6 +1020,8 @@ pub struct FormWindow {
     skin_path: Option<PathBuf>,
     /// Skin-Ordner (Menü „Skins“).
     skins_dir: Option<PathBuf>,
+    /// H5d: weitere Skin-Ordner (bisheriger Ort)
+    extra_skin_dirs: Vec<PathBuf>,
     /// Laufende Dateiauswahl.
     chooser: Option<menus::ChooserRx>,
     /// Spektrumanzeige (U4).
@@ -875,6 +1084,10 @@ pub struct FormWindow {
     library: Option<Arc<jam_library::LibraryService>>,
     /// Zählt Wiedergaben für die Bibliothek (W1)
     plays: jam_library::PlayTracker,
+    /// A-B-Wiederholung (H5c)
+    ab: extractl::AbRepeat,
+    /// Wartende Entscheidung beim Installieren eines Add-on-Pakets (H5c)
+    addon_pending: Option<addonctl::AddonPending>,
     /// Cover (W3), geteilt mit MPRIS
     covers: Arc<Mutex<crate::covers::CoverStore>>,
 }
@@ -882,15 +1095,18 @@ pub struct FormWindow {
 impl FormWindow {
     /// Lädt das Formular `name` aus einem (umgewandelten) Skin. `title` ist der Fenstertitel.
     pub fn load(skin: &Skin, name: &str, title: String) -> Result<Self, String> {
-        let mut form = Form::load(skin, name).map_err(|e| e.to_string())?;
+        // H5b: ein Lader für Haupt- und Nebenformulare (Hauptformular nur einmal berechnet)
+        let mut loader = jam_skin_engine::FormLoader::new(skin);
+        let mut form = loader.load(name).map_err(|e| e.to_string())?;
         let commands = Arc::new(Commands::default());
         form.set_action_handler(Arc::new(Handler(commands.clone())));
-        let eq = eqwin::load_pane(skin, &form, Arc::new(Handler(commands.clone())));
-        let forms = formwins::Panes::load(skin, &form, Arc::new(Handler(commands.clone())));
+        let eq = eqwin::load_pane(&mut loader, &form, Arc::new(Handler(commands.clone())));
+        let forms = formwins::Panes::load(&mut loader, &form, Arc::new(Handler(commands.clone())));
         let size = form.initial_size();
         let pl = winlayout::pane_of(&form);
         Ok(FormWindow {
             opener: None,
+            emergency: None,
             form,
             title,
             live: None,
@@ -908,6 +1124,7 @@ impl FormWindow {
             on_top: false,
             skin_path: None,
             skins_dir: None,
+            extra_skin_dirs: Vec::new(),
             chooser: None,
             vis: VisClock::default(),
             eq,
@@ -940,7 +1157,45 @@ impl FormWindow {
             library: None,
             covers: Arc::default(),
             plays: jam_library::PlayTracker::default(),
+            ab: extractl::AbRepeat::default(),
+            addon_pending: None,
         })
+    }
+
+    /// Schreibt den Pin `source.pin` des Elements im ersten Fenster, das es hat (Haupt-,
+    /// Equalizer-, Infobox-, Schnellinfo- und Tray-Formular; H5c, Antwort 451 Nr. 1).
+    /// Liefert, ob es eines gab.
+    fn write_pin_anywhere(
+        &mut self,
+        source: &str,
+        pin: &str,
+        value: &jam_skin_engine::ExprValue,
+    ) -> bool {
+        if self.form.write_pin(source, pin, value) {
+            return true;
+        }
+        if let Some(e) = self.eq.as_mut() {
+            if e.form.write_pin(source, pin, value) {
+                e.generation += 1;
+                return true;
+            }
+        }
+        for p in [
+            self.forms.infobox.as_mut(),
+            self.forms.qfi.as_mut(),
+            self.forms.tray.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if p.form.write_pin(source, pin, value) {
+                p.generation += 1;
+                return true;
+            }
+        }
+        self.commands
+            .report_unknown(format!("Element „{source}“ (Pin {pin})"));
+        false
     }
 
     /// Spektrumanzeigen: braucht das Formular den 25-Hz-Takt? Nur bei Wiedergabe oder solange
@@ -1048,10 +1303,22 @@ impl FormWindow {
         changed || tray_changed
     }
 
-    /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3).
+    /// Laufender Skin und Skin-Ordner (Menü „Skins“, U3; H5d: Ziel von „Skin installieren“).
     pub fn set_skin(&mut self, path: &Path, dir: Option<PathBuf>) {
         self.skin_path = Some(path.to_path_buf());
         self.skins_dir = dir;
+    }
+
+    /// H5d: weitere Skin-Ordner (nach dem Skin-Ordner gelistet; gleicher Name: der frühere).
+    pub fn set_extra_skin_dirs(&mut self, dirs: Vec<PathBuf>) {
+        self.extra_skin_dirs = dirs;
+    }
+
+    /// Skins aller Skin-Ordner (Menü „Skins“, Einstellungen).
+    pub fn skin_list(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = self.skins_dir.iter().cloned().collect();
+        dirs.extend(self.extra_skin_dirs.iter().cloned());
+        crate::start::skins_in_all(&dirs)
     }
 
     /// Laufender Skin (nach einem Wechsel über das Menü der neue).
@@ -1131,6 +1398,7 @@ impl FormWindow {
         self.live = Some(Live {
             session,
             tracks: HashMap::new(),
+            rows: RowCache::default(),
             muted: None,
             volume_step: self.volume_step(),
         });
@@ -1145,6 +1413,36 @@ impl FormWindow {
     /// Gibt die Sitzung zurück (beim Beenden, zum Speichern).
     pub fn into_session(self) -> Option<Session> {
         self.live.map(|l| l.session)
+    }
+
+    /// Fensterzustand zum Speichern; Orte aus `base`.
+    pub fn windows_now(&self, base: &Windows) -> Windows {
+        Windows {
+            equalizer: self.equalizer_open(),
+            layout: self.window_layout(),
+            close_to_tray: self.close_to_tray(),
+            settings: self.settings(),
+            settings_path: base.settings_path.clone(),
+            library_file: base.library_file.clone(),
+            library_legacy: base.library_legacy.clone(),
+            podcast_db: base.podcast_db.clone(),
+            cover_dir: base.cover_dir.clone(),
+            startup_notice: None,
+        }
+    }
+
+    /// Sichern bei einer Panik festlegen (Antwort 437): `save` mit Sitzung, Skin (sonst
+    /// `skin`) und Fensterzustand (Orte aus `base`).
+    pub fn set_emergency_save(&mut self, save: SaveFn, skin: PathBuf, base: Windows) {
+        self.emergency = Some(Box::new(move |w: &FormWindow| {
+            let skin = w.skin_path().map_or(skin, Path::to_path_buf);
+            save(
+                w.live.as_ref().map(|l| &l.session),
+                &skin,
+                &w.windows_now(&base),
+                true,
+            );
+        }));
     }
 
     /// Sitzung bei Bedarf öffnen (Drag & Drop, intelligente Playlist); liefert, ob eine da ist.
@@ -1253,14 +1551,15 @@ impl FormWindow {
         live.session.poll();
         // beim Abspielen als fehlend erkannt (X3): neu prüfen; der hörbare Titel ist da
         for p in live.session.take_missing() {
-            live.tracks.remove(&p);
+            live.rows.forget(&mut live.tracks, &p);
         }
         if let Some((_, info)) = live.session.now_playing() {
             if live.tracks.get(&info.path).is_some_and(|t| t.missing) {
-                live.tracks.remove(&info.path);
+                let p = info.path.clone();
+                live.rows.forget(&mut live.tracks, &p);
             }
         }
-        let mut st = playback_state(&live.session, &mut live.tracks);
+        let mut st = playback_state_cached(&live.session, &mut live.tracks, &mut live.rows);
         // Radio (Y1): angezeigten Titel protokollieren (Fehlersuche, Xvfb-Test)
         if st.track.as_ref().is_some_and(|t| t.stream) && debug_enabled() {
             let show = |s: &PlaybackState| {
@@ -1288,11 +1587,15 @@ impl FormWindow {
         // Bibliothek (W1): Wiedergaben zählen, Bewertung des laufenden Titels
         self.library_observe(Instant::now());
         // Bewertungen des laufenden Titels und der Playlist-Einträge (W3)
-        if let Some(lib) = &self.library {
+        if let (Some(lib), Some(live)) = (&self.library, self.live.as_mut()) {
             lib.read(|l| {
-                for t in st.track.iter_mut().chain(st.playlist.iter_mut()) {
+                if let Some(t) = st.track.as_mut() {
                     t.rating = l.rating(&t.path);
                 }
+                // H3: nur bei geänderten Zeilen oder geänderter Bibliothek
+                st.playlist = live
+                    .rows
+                    .rated(&st.playlist, l.generation(), |p| l.rating(p));
             });
         }
         // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
@@ -1332,6 +1635,7 @@ impl FormWindow {
             match c {
                 Command::Action(a) if a == "acMainExit" => self.close_or_hide(r),
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
+                Command::Action(a) if a == "acMainMaximize" => r.maximize = true,
                 Command::Action(a) if a == "acOptionShutdown" => r.redraw |= self.sched_open(),
                 Command::Action(a) if a == "acPlayerRadioCapture" => {
                     r.redraw |= self.toggle_recording();
@@ -1351,8 +1655,10 @@ impl FormWindow {
                     let rr = self.run_menu_command(id);
                     merge_reaction(r, rr);
                 }
+                Command::Action(a) if self.extra_command(&a, r) => {}
                 Command::Action(a) if self.forms_command(&a, r) => {}
                 Command::Action(a) if self.ml_command(&a, r) => {}
+                Command::Action(a) if self.window_command(&a, r) => {}
                 Command::Rate(src, v) => {
                     let t = if src == "prvQFI" {
                         self.state.qfi.as_ref()
@@ -1368,6 +1674,9 @@ impl FormWindow {
                 Command::DropOnTab(k, ks, copy) => {
                     let rr = self.pl_drop_on_tab(k, &ks, copy);
                     merge_reaction(r, rr);
+                }
+                Command::SetPin(source, pin, value) => {
+                    r.redraw |= self.write_pin_anywhere(&source, &pin, &value);
                 }
                 // intelligente Playlist (W5): Entf blendet aus, Verschieben geht nicht
                 Command::RemoveEntries(ks) if self.shown_smart().is_some() => {
@@ -1393,7 +1702,7 @@ impl FormWindow {
     }
 
     /// Hinweise der Engine beim Laden.
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> Vec<String> {
         self.form.warnings()
     }
 
@@ -1433,6 +1742,13 @@ impl FormWindow {
 impl WindowContent for FormWindow {
     fn title(&self) -> String {
         self.title.clone()
+    }
+
+    /// Antwort 437: Playlists und Einstellungen sichern (einmal).
+    fn emergency_save(&mut self) {
+        if let Some(f) = self.emergency.take() {
+            f(self);
+        }
     }
 
     fn initial_size(&self) -> (u32, u32) {
@@ -1540,6 +1856,8 @@ impl WindowContent for FormWindow {
             changed |= self.update();
         }
         changed |= self.visual_tick();
+        // A-B-Wiederholung (H5c)
+        changed |= self.ab_tick();
         changed |= self.qfi_tick_at(Instant::now());
         changed |= self.tip_tick_at(Instant::now());
         changed |= self.library_tick();
@@ -1904,6 +2222,13 @@ impl WindowContent for FormWindow {
     }
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
+        // H5c: Add-on-Pakete installieren (`addon-package.md` §2)
+        let (addons, paths): (Vec<PathBuf>, Vec<PathBuf>) =
+            paths.into_iter().partition(|p| addonctl::is_addon(p));
+        let mut installed = false;
+        for a in &addons {
+            installed |= self.install_addon(a);
+        }
         // Feed-Adressen abonnieren (Y5), der Rest wie bisher
         let (feeds, rest): (Vec<PathBuf>, Vec<PathBuf>) = paths
             .into_iter()
@@ -1917,7 +2242,7 @@ impl WindowContent for FormWindow {
             self.add_paths(&rest)
         };
         Reaction {
-            redraw: n > 0 || !feeds.is_empty(),
+            redraw: n > 0 || !feeds.is_empty() || installed,
             ..Reaction::default()
         }
     }
@@ -2011,6 +2336,10 @@ impl FormWindow {
             "radio_browser" => return self.run_menu_command("radio.browser"),
             "podcasts" => return self.run_menu_command("podcasts"),
             "podcast_subscribe" => return self.run_menu_command("podcast.subscribe"),
+            // H4: Playlist Rückgängig/Wiederholen
+            "undo" => return self.run_menu_command("misc.undo"),
+            "redo" => return self.run_menu_command("misc.redo"),
+            "toggle_disabled" => return self.run_menu_command("entries.toggle_disabled"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
@@ -2051,7 +2380,8 @@ impl Live {
             | Command::RateEntries(..)
             | Command::SelectTab(_)
             | Command::MoveTab(..)
-            | Command::DropOnTab(..) => {}
+            | Command::DropOnTab(..)
+            | Command::SetPin(..) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;
@@ -2186,6 +2516,7 @@ pub fn run(
     opener: Option<SessionOpener>,
     desktop: Option<crate::desktop::Desktop>,
     windows: Windows,
+    save: Option<SaveFn>,
 ) -> Result<(Option<Session>, PathBuf, Windows), String> {
     let debug = debug_enabled();
     let (mut content, warnings) = open_skin(path)?;
@@ -2207,15 +2538,20 @@ pub fn run(
         d.enable_shell();
         content.set_desktop(d);
     }
+    // H5d: installiert wird nach ~/.config/jamplayer/skins, gelistet werden beide Ordner
     content.set_skin(path, crate::start::skins_dir());
+    content.set_extra_skin_dirs(crate::start::skin_dirs());
     content.set_equalizer_open(windows.equalizer);
     content.restore_layout(&windows.layout);
     content.set_close_to_tray(windows.close_to_tray);
+    // H5d: vor den Einstellungen (sie laden die Podcasts)
+    content.pc.db = windows.podcast_db.clone();
     content.set_settings(windows.settings.clone(), windows.settings_path.clone());
     content.set_cover_dir(windows.cover_dir.clone());
     // Bibliothek (W1): öffnen, Musikordner aus den Einstellungen einlesen
     let library = windows.library_file.clone().map(|f| {
-        let (lib, warning) = jam_library::LibraryService::open(Some(f));
+        let (lib, warning) =
+            jam_library::LibraryService::open_importing(Some(f), windows.library_legacy.as_deref());
         if let Some(w) = warning {
             eprintln!(
                 "{}",
@@ -2227,7 +2563,22 @@ pub fn run(
     if let Some(l) = &library {
         content.set_library(l.clone());
     }
-    let mut content = window::run(content).map_err(|e| e.to_string())?;
+    if let Some((title, text)) = &windows.startup_notice {
+        content.notice(title, text);
+    }
+    if let Some(save) = save {
+        content.set_emergency_save(save, path.to_path_buf(), windows.clone());
+    }
+    let mut content = match window::run(content) {
+        Ok(c) => c,
+        Err(e) => {
+            // auch nach einer Panik (Antwort 437): Bibliothek sichern und beenden
+            if let Some(l) = &library {
+                l.shutdown();
+            }
+            return Err(e.to_string());
+        }
+    };
     // Podcasts (Y5): Position der laufenden Folge speichern, Downloads abbrechen
     content.pc_shutdown();
     if let Some(l) = &library {
@@ -2236,15 +2587,7 @@ pub fn run(
     let skin = content
         .skin_path()
         .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
-    let windows = Windows {
-        equalizer: content.equalizer_open(),
-        layout: content.window_layout(),
-        close_to_tray: content.close_to_tray(),
-        settings: content.settings(),
-        settings_path: windows.settings_path,
-        library_file: windows.library_file,
-        cover_dir: windows.cover_dir,
-    };
+    let windows = content.windows_now(&windows);
     Ok((content.into_session(), skin, windows))
 }
 
@@ -2263,8 +2606,14 @@ pub struct Windows {
     pub settings_path: Option<PathBuf>,
     /// Ort der Bibliothek (W1); `None` = keine Bibliothek
     pub library_file: Option<PathBuf>,
+    /// H5d: bisherige `library.json`, beim ersten Start in die Datenbank übernommen
+    pub library_legacy: Option<PathBuf>,
+    /// H5d: Datenbank der Podcasts; `None` = Standardort
+    pub podcast_db: Option<PathBuf>,
     /// Ordner des Cover-Speichers auf der Platte (W3); `None` = nur im Speicher
     pub cover_dir: Option<PathBuf>,
+    /// H5e: Hinweis beim Start (Titel, Text), etwa „Datenbank beschädigt“
+    pub startup_notice: Option<(String, String)>,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -2288,6 +2637,11 @@ pub fn parse_test_menu(v: &str) -> Option<(i32, i32)> {
 fn test_menu_from_env() -> Option<(i32, i32)> {
     parse_test_menu(&std::env::var(TEST_MENU_ENV).ok()?)
 }
+
+/// H3: Messungen (`make bench`).
+#[cfg(test)]
+#[path = "bench.rs"]
+mod bench;
 
 #[cfg(test)]
 pub mod tests_support {
@@ -2422,7 +2776,9 @@ mod tests {
 
         // über --skin NAME im Skin-Ordner
         for (arg, file) in [("Galantis.acs3", &a), ("galantis", &a), ("Bee", &b)] {
-            let p = crate::start::choose_skin(Some(Path::new(arg)), None, Some(&dir)).unwrap();
+            let p =
+                crate::start::choose_skin(Some(Path::new(arg)), None, std::slice::from_ref(&dir))
+                    .unwrap();
             assert_eq!(&p, file);
             let (win, _) = open_skin(&p).unwrap_or_else(|e| panic!("{arg}: {e}"));
             let (w, h) = win.initial_size();
@@ -3060,6 +3416,8 @@ mod tests {
                 "Dateiinfo",
                 "Dateiordner öffnen",
                 "Bewertung",
+                // H5d (Antwort zu 470)
+                "Deaktivieren",
                 // X4
                 "Konvertieren …",
                 // Y2
@@ -3075,7 +3433,7 @@ mod tests {
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 11 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);
@@ -3180,7 +3538,9 @@ mod tests {
             .submenu
             .clone()
             .unwrap();
-        assert_eq!(sub.len(), 2);
+        // H5c: zwei Skins, Trenner, „Skin installieren …“
+        assert_eq!(sub.len(), 4);
+        assert_eq!(sub[3].id, "skin.install");
         assert_eq!(sub[0].mark, jam_skin_engine::menu::Mark::Radio);
         assert_eq!(sub[1].mark, jam_skin_engine::menu::Mark::None);
         let r = win.run_menu_command(&sub[1].id);
@@ -3578,6 +3938,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// H5c (Antwort 451 Nr. 3): A-B-Wiederholung, Visualisierung, eigene Namen `cmd.…`,
+    /// `prvVolume` als Knopf, DSP-Hinweis.
+    #[test]
+    fn extra_commands_ab_visual_and_names() {
+        let (mut win, dir) = playlist_window("h5c-ab");
+        // gestoppt: A-B tut nichts
+        act(&mut win, "acPlayerRepeatPartAB");
+        assert_eq!(win.ab_repeat().a, None);
+        act(&mut win, "cmd.PlayerRepeatPartAB");
+        assert!(win.commands.unknown().is_empty());
+        // Visualisierung vor und zurück
+        let m0 = win.form.visual_mode();
+        act(&mut win, "acVisualNext");
+        assert_eq!(win.form.visual_mode(), m0.next());
+        act(&mut win, "cmd.VisualPrev");
+        assert_eq!(win.form.visual_mode(), m0);
+        // `prvVolume` als Knopf: stumm und wieder laut
+        let vol = |w: &FormWindow| w.live.as_ref().unwrap().session.player().volume();
+        let v0 = vol(&win);
+        act(&mut win, "prvVolume");
+        assert_eq!(vol(&win), 0.0);
+        act(&mut win, "prvVolume");
+        assert_eq!(vol(&win), v0);
+        act(&mut win, "DSPPluginInfo");
+        assert!(
+            win.commands.unknown().is_empty(),
+            "{:?}",
+            win.commands.unknown()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// H5c (Antwort 451 Nr. 4): eigene Inhalte für die noch unbekannten Menüs.
+    #[test]
+    fn extra_menus_have_items() {
+        use jam_skin_engine::{MenuRequest, PopupMenu};
+        let (mut win, dir) = playlist_window("h5c-menus");
+        for m in jam_skin_engine::EXTRA_MENUS {
+            assert!(
+                matches!(PopupMenu::parse(m), Some(PopupMenu::Extra(_))),
+                "{m}"
+            );
+            let items = win.menu_items(MenuRequest::Button(PopupMenu::parse(m).unwrap(), 0, 0));
+            assert!(!items.is_empty(), "{m}");
+        }
+        let jump = win.extra_menu_items("pmJump").unwrap();
+        assert!(jump.iter().any(|i| i.id == "search.quick"));
+        // Darstellung über das Menü wählen
+        assert!(win.run_menu_command("vis:scope").redraw);
+        assert_eq!(win.form.visual_mode(), jam_skin_engine::VisualMode::Scope);
+        assert!(win.extra_menu_items("pmUnbekannt").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// H5c (Antwort 451 Nr. 1): Pins von Elementen anderer Formulare erreichen das Fenster,
+    /// das sie hat; unbekannte Elemente ändern nichts.
+    #[test]
+    fn set_pin_reaches_window_with_element() {
+        let skin = testskin::skin_with_forms();
+        let mut win = FormWindow::load(&skin, "AIMPMainForm", "t".into()).unwrap();
+        let h = Handler(win.commands.clone());
+        assert!(win.form.find("MainCover").unwrap().visible);
+        assert!(h.set_pin("MainCover", "Visible", &jam_skin_engine::ExprValue::Int(0)));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(r.redraw);
+        assert!(!win.form.find("MainCover").unwrap().visible);
+        assert!(h.set_pin("Nirgends", "Visible", &jam_skin_engine::ExprValue::Int(0)));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(!r.redraw);
+    }
+
     fn act(w: &mut FormWindow, name: &str) -> Reaction {
         assert!(Handler(w.commands.clone()).execute(name), "{name}");
         let mut r = Reaction::default();
@@ -3614,6 +4047,8 @@ mod tests {
         );
         assert_eq!(act(&mut win, "acMainStayOnTop").on_top, Some(false));
         assert!(act(&mut win, "AIMPMainForm.Minimize").minimize);
+        // H5c: `<Formular>.Maximize` schaltet Maximieren um
+        assert!(act(&mut win, "AIMPMainForm.Maximize").maximize);
         // Entfernen: nicht ausgewählte, dann alle
         win.list_form_mut().key_down(ListKey::End);
         let sel = win.list_form().key_playlist_ui().unwrap().selected_items();
@@ -3627,6 +4062,32 @@ mod tests {
         assert_eq!(
             win.commands.unknown(),
             ["Aktion „JAMPMainForm.Gibts“".to_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// H5d (Antwort zu 453–472): `<Formular>.Visible` blendet ein eingebettetes Formular aus
+    /// und wieder ein; `AIMPMainForm.Pin` schaltet „Immer im Vordergrund“; unbekannte Fenster
+    /// werden gemeldet.
+    #[test]
+    fn window_visible_and_pin_on_form_names() {
+        let (mut win, dir) = playlist_window("h5d-winvis");
+        let shown = |w: &FormWindow| {
+            w.form
+                .pin_value("PlaylistFrame", "Visible")
+                .map(|v| v.is_true())
+        };
+        assert_eq!(shown(&win), Some(true));
+        assert!(act(&mut win, "PlaylistFrame.Visible").redraw);
+        assert_eq!(shown(&win), Some(false));
+        act(&mut win, "playlistframe.visible");
+        assert_eq!(shown(&win), Some(true));
+        assert_eq!(act(&mut win, "AIMPMainForm.Pin").on_top, Some(true));
+        assert_eq!(act(&mut win, "JAMPMainForm.Pin").on_top, Some(false));
+        act(&mut win, "Visualizer.Visible");
+        assert_eq!(
+            win.commands.unknown(),
+            ["Fenster „Visualizer.Visible“".to_owned()]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3696,6 +4157,13 @@ mod tests {
         win.update();
         assert_eq!(win.state().playlist_current, Some(0));
         assert!(win.run_menu_command("bookmark:0").redraw);
+        // BUG-054 (H5e): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet ist,
+        // kann er noch Titel 1 heißen (in make ci gesehen, auch vor H5e)
+        let start = std::time::Instant::now();
+        while win.state().playlist_current != Some(2) && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+            win.update();
+        }
         assert_eq!(win.state().playlist_current, Some(2));
         // Datei in keiner Playlist: wird angehängt
         let session = &mut win.live.as_mut().unwrap().session;

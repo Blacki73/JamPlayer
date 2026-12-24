@@ -29,6 +29,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod addon;
 mod bytes;
 pub mod container;
 mod error;
@@ -39,12 +40,17 @@ pub mod script;
 pub mod xml;
 mod zlib;
 
+pub use container::fold_ci;
 pub use container::{
     classify, compatibility_mode_of, detect_format, random_key, read_skin, roundtrip, sniff,
     strip_extension, write_acs5, write_acs5_with_random_key, Acs5Output, ContainerFormat,
-    DataFormat, LoadedSkin, Resource, ResourceKind, RoundTripReport, Skin, SkinInfo,
+    DataFormat, LoadedSkin, Resource, ResourceIndex, ResourceKind, RoundTripReport, Skin, SkinInfo,
 };
 pub use error::{Error, Result, Warning};
+
+/// H2: größte entpackte Größe eines zlib-Stroms (Ressource, Archiv, Bilddaten): 256 MiB.
+/// Schützt vor Entpack-Bomben (Deflate erreicht etwa 1000:1); echte Skins liegen weit darunter.
+pub const MAX_UNPACKED: usize = 256 << 20;
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
