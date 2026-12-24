@@ -503,4 +503,18 @@ Weitere Meldungen des Projektinhabers nach 0.11.0 (BUG-060–063, W7, W8).
 | **S11** *(erledigt)* | **BUG-068:** Strom in PipeWire als „JAM|Player“ (Symbol, Medienrolle Musik); ohne `unsafe` im eigenen Code; ohne PipeWire unverändert lauffähig | Test: Umgebung/Eigenschaften gesetzt (Einheitentest); Rauchtest mit `pw-dump` bzw. `pactl list sink-inputs`, falls verfügbar |
 | **S12** *(erledigt)* | **BUG-069:** richtiges Symbol in der Anwendungsleiste unter Wayland für .deb und AppImage (app_id aller Fenster prüfen; AppImage: `xdg-toplevel-icon-v1` oder abschaltbare Desktop-Integration) | Wayland-Test (`make test-wayland`): app_id gesetzt; Prüfpunkt für den Projektinhaber |
 | **S13** *(erledigt)* | **BUG-070:** Kurze Geräteliste (Systemstandard, Soundserver, je Kartenausgang ein lesbarer Eintrag); „Alle ALSA-Geräte anzeigen“ bzw. `--list-devices --all` für den Rest; gespeichertes Gerät bleibt gültig | Tests mit festen Hinweis-Listen (Namen/Beschreibungen wie in BUG-070) |
-| **S6** | **Freigabe 0.12.0** | wie R8; Pakete auch in `/workspace/dist/` |
+| **S6** | **Freigabe 0.12.0** (dazu: Beschriftungen im eigenen Equalizer-Fenster überlappen – „Vorverst.“ abgeschnitten, „11.2k“/„16k“ ineinander; Abstände bzw. Schrift anpassen) | wie R8; Pakete auch in `/workspace/dist/` |
+
+## Meilenstein Testversion v0.13.0 „Skalierung“ (geplant, Entscheidung des Projektinhabers 2026-12-24)
+
+Anlass: Projektinhaber nutzt 4K mit 130 % Desktop-Skalierung; JamPlayer zeichnet fest mit 100 % (T1, Rückfrage 128).
+Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` §4, `ui-window.md`.
+
+| Schritt | Inhalt |
+|---|---|
+| **D1** | Skalierungsfaktor je Fenster aus dem Desktop (winit `scale_factor`, Wayland fractional-scale, X11 Xft.dpi/Einstellung), Wechsel zwischen Bildschirmen |
+| **D2** | Einstellung „Skalierung: Automatisch / 100 / 125 / 150 / 175 / 200 %“ |
+| **D3** | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
+| **D4** | Eigene Oberflächen (Einstellungen, Dialoge, Equalizer, Menüs, Schnellinfo) skaliert |
+| **D5** | Skin-Editor: Vorschau mit wählbarer Skalierung |
+| **D6** | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
