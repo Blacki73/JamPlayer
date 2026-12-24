@@ -18,6 +18,9 @@
     <binary>jamplayer</binary>
   </provides>
   <releases>
+    <release version="0.10.0" date="2026-12-24">
+      <description><p>Testversion „Härtung“: gemeinsame Datenbank für Sitzung, Playlists, Bibliothek und Podcasts unter ~/.config/jamplayer (einmalige Übernahme der bisherigen Dateien, tägliche Sicherung, Prüfung beim Start); Rückgängig/Wiederholen in der Playlist; Einträge deaktivieren; ACS4-Skins vollständiger und schneller, Skins installieren (.aimppack), .aimppl4 und XSPF mit AIMP-Erweiterungen; Musepack SV7, Monkey's Audio mit Gleitkomma, DSDIFF mit DST, DSD als DoP; Fuzzing und abgefangene Abstürze; schneller bei großen Skins und Playlists.</p></description>
+    </release>
     <release version="0.9.0" date="2026-12-24">
       <description><p>Testversion „Formate“: getrennte Pakete für Player und Skin-Editor; WavPack, TTA, Monkey's Audio, Musepack SV8, AC-3/E-AC-3, DTS-Kern, Opus, DSD (DSF/DSDIFF), Tracker-Module und MIDI mit SoundFont; eingebaute Encoder im Konverter (WAV, AIFF, FLAC, WavPack); Playlist „Podcasts“ und Podcast-Suche; Kurzinfos an Knöpfen; Playlist-Menü „Weiteres“; viele Fehlerbehebungen in Playlist, Titelleiste und Musikbibliothek.</p></description>
     </release>

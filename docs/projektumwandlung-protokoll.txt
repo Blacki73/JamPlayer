@@ -5710,3 +5710,23 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-24  Merge t10-h5e: Übernahme im Hintergrund, Schema 2, Sicherung/quick_check, Gruppieren 40 → 22 ms;
             make ci grün (1275 Tests, Agent). Antworten 481–484 (UNIQUE(path) bleibt). Weiter mit H7.
+
+2026-12-24 Implementierungs-Team: H7 Freigabe 0.10.0 vorbereitet (Branch t10-h7, ab 72cd277).
+  Version 0.10.0 in Cargo.toml (alle Crates über version.workspace) und Cargo.lock, Hilfe de/en
+  („Testversion 0.10“), Paket-Metadaten (metainfo von Player und Skin-Editor je mit Release
+  0.10.0 vom 2026-12-24); `jamplayer --version` und `jam-skin-editor --version` melden 0.10.0.
+  CHANGELOG 0.10.0 abgeschlossen (Datum, Hinweis auf die neuen Ablageorte unter ~/.config/jamplayer
+  und die einmalige Übernahme aus ~/.local/share/jamplayer mit belassenen Originalen, Schwerpunkt,
+  Bekannte Grenzen um Datenbank, Rückgängig, ACS4 und die weiter gültigen Grenzen aus 0.9.0/0.8.0/
+  0.7.0 ergänzt). README: Status 0.10.0, „Prüfliste 0.10.0“ für den Projektinhaber (Übernahme mit
+  der echten Sammlung, Skins in ~/.config/jamplayer/skins, ACS4, .aimppack, .aimppl4/XSPF,
+  deaktivierte Einträge, Rückgängig, Sicherung jamplayer.db.bak samt Wiederherstellungsprobe an
+  einer Kopie), Checkliste 0.9.0 als „bisheriges“, Paketnamen 0.10.0. Lizenzlisten mit
+  tools/third-party.py write neu erzeugt (unverändert; 277 bzw. 134 Crates), make audit ohne Funde
+  (sechs Hinweise „unmaintained“ wie bisher), make msrv (1.95) grün. BUGS.md: BUG-054 neu
+  (Oberflächen-Unit-Tests prüften den Wiedergabezustand vor der Meldung des Wiedergabe-Fadens;
+  der in H5e gesehene Fall in skinwin und derselbe Fall in plmisc `undo_redo_menu_and_keys`, in
+  einem früheren Lauf von make ci rot). Kein Tag, kein Merge, nicht gepusht; nach der Freigabe
+  durch den Projektinhaber `make dist` in /workspace (Pakete nach /workspace/dist).
+  Angepasste Tests: plmisc `undo_redo_menu_and_keys` wartet bis zu 5 s auf den Zustand „spielt“
+  (Prüfung danach unverändert); skinwin `delete_sort_and_bookmark_menus` nur Kommentar (BUG-054).
