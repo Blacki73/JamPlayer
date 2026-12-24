@@ -5456,3 +5456,5 @@ hls raw_mp3_segments_with_id3 (verschärft), menus filter_tests (mehr Filter).
 - Geprüft: make ci (1183 Tests), make dist, make smoke grün; alle vier Pakete melden 0.9.0
   (`jamplayer 0.9.0`, `jam-skin-editor 0.9.0`). Kein Tag, nicht nach main zusammengeführt.
 Angepasste Tests: keine.
+
+2026-12-24 Spec-Team: F7 zusammengeführt (c48da3d), Antworten 434–435; 0.9.0 wartet auf Freigabe.
