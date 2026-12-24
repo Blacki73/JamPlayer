@@ -5331,3 +5331,6 @@ Rückfragen: 405–408.
 
 2026-12-24 Spec-Team: F5b zusammengeführt (9a29758), Antworten 405–408; make ci grün (1130 Tests),
   warm 94 s statt ~750 s. Editor-Symbol des Projektinhabers eingebaut.
+
+2026-12-24 Spec-Team: BUG-035 in der Referenzumgebung geprüft – AIMP lässt beim Skin Pandemic die
+  Breite des Hauptfensters ebenfalls nicht ändern (fest 369 px, Höhe 476…frei); kein Fehler.

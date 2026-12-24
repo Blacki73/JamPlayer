@@ -505,7 +505,7 @@ Vorlage:
 - Tests: –
 
 ## BUG-035: Hauptfenster (Pandemic) nur in der Höhe änderbar, nicht in der Breite
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: kein Fehler (geprüft vom Spec-Team am 2026-12-24 in der Referenzumgebung: AIMP hält das Pandemic-Hauptfenster bei 369 px Breite – Größenwünsche 50×50 → 369×476, 3000×3000 → 369×1012, 600×700 → 369×700; Breite ist Skin-Vorgabe)
 - Komponente(n): Hauptfenster, Größenänderung an den Rändern
 - Symptom: Am unteren Rand der Playlist lässt sich die Höhe ändern, links und rechts nicht die Breite. Mit AimpModern geht es.
 - Ursache: [UNBESTÄTIGT] Mindest- und Höchstbreite gleich (Inspektor zeigt für AIMPMainForm 369 × 476 bis 369 × frei) – dann wäre es Skin-Absicht; mit der Referenzumgebung prüfen.
