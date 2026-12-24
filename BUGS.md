@@ -665,22 +665,29 @@ Vorlage:
 - Tests: jamplayer-Unit-Tests 8-mal hintereinander grün (196 Tests), `make ci` grün.
 
 ## BUG-055: Playlist-Detailinfo beim Überfahren zeigt das Cover des laufenden Titels statt des überfahrenen
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.10.0)
+- Status: in Arbeit (R1, Branch t11-r1: mit eigenem Muster-Skin nicht nachgestellt; Angaben zu M5 ausstehend, Rückfrage 485)
 - Komponente(n): Playlist-Fenster, Hinweis/Detailinfo beim Überfahren mit der Maus [UNBESTÄTIGT: genaue Stelle]
 - Symptom: Fährt man im Playlist-Editor mit der Maus über einen Eintrag, erscheint die Detailinfo. Das Bild darin ist immer das Cover des gerade spielenden Titels, nicht das des Eintrags unter dem Mauszeiger.
 - Erwartet: Bild (und Angaben) des überfahrenen Eintrags; ohne eigenes Cover ein Platzhalter bzw. kein Bild, nicht das laufende Cover.
 - Ursache: offen; vermutlich ist die Cover-Quelle der Detailinfo an die Wiedergabe gebunden statt an den Eintrag [UNBESTÄTIGT].
+- Befund R1: Bindet die Schnellinfo (Formular `QFI`) Cover, Name und Bewertung an `prvQFI.*`, zeigt JamPlayer die Angaben des überfahrenen Eintrags (ohne eigenes Cover den Platzhalter); der Fehler tritt also nur bei einer anderen Bindung bzw. einem anderen Fenster auf. `--skin-report` listet jetzt die Bindungen der Schnellinfo („Schnellinfo (QFI): Bindungen“), damit das Spec-Team die Quellen in M5 nennen kann.
+- Lösung (soweit R1): `acPlayableFileShowFileInfoAtCursor` (Schnellinfo der laufenden Datei an der Maus, Rückfrage 490), Aktion `prvQFI.FileName` (Ordner öffnen, Rückfrage 486), weitere Pins `prvQFI.Bitrate/SampleRate/BitDepth/Source/Duration`.
+- Tests: formwins.rs `quick_info_shows_cover_of_hovered_entry`, `quick_info_of_playing_file_and_r2_menus`; skinreport.rs `report_on_m5_pattern`.
 
 ## BUG-056: Skins M5, Deep Dark und Messa: Darstellungs-/Bedienprobleme
-- Status: offen, Einzelheiten ausstehend (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.10.0)
+- Status: in Arbeit (R2, Branch t11-r1: alle Befunde des Spec-Teams mit eigenem Muster-Skin umgesetzt; Nachmessung von M5 durch das Spec-Team ausstehend; „Deep Dark“ und „Messa“ liegen nicht vor)
 - Komponente(n): Skin-Engine (ACS5) [UNBESTÄTIGT]
 - Symptom: Beim Testen der Skins „M5“, „Deep Dark“ und „Messa“ bestehen laut Projektinhaber „noch einige Probleme“. Was genau falsch ist, steht noch aus.
 - Erste Befunde (Spec-Team, `--skin-report`, Stand 0.10.0): 11 Warnungen – Ausdrücke mit Vergleichen innerhalb von `AND` werden abgelehnt (`Value > 0 AND Value < 39` in „SizeAnimTimer1/2“, `Value1 = 0 AND Value2 = 2 AND Value3 = 0` im Provider „VisWaveSeekBar“, je in Hauptformular, `ml`, `playlistframe`), dadurch Animationen und Wellenform-Suchleiste ohne Wirkung; Sichtbarkeit nach `acPlayerRadioCapture.State` und `TrayControl.State` nicht angeboten; nicht unterstützte Aktionen `TrayControl.MinimizedToTray`, `ShowHideArt3.Position`, `NewCustomContextMenu1.ContextMenu`, `acPlayableFileShowFileInfoAtCursor`, `prvQFI.FileName`; unbekannte Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`, `CopyToClipboardContextMenu`. Die Schnellinfo (Formular `QFI`, `prvQFI.*`) hängt mit BUG-055 zusammen. Umsetzung: PLAN R1/R2.
+- Lösung (R2): (a) Ausdrücke nach `skin-binding-expressions.md` v0.2: scheitert die Pascal-Rangfolge, ein zweiter Versuch mit Vergleichen vor `AND`/`OR`/`XOR` (keine Warnung, Hinweis im `--skin-report`); (b) Quellen `acPlayerRadioCapture.State/Flashing/RecordingFileName`, `acPlayerStop.Flashing`, `acPlayerPauseOnNextTrack.State/Flashing`, `prvScheduler.Flashing`, `TrayControl.State`, `prvPlayerState.TrackDuration/TrackPosition/TrackSelection` (Zahl), `prvPlaylistManager.ActivePlaylistName` (Text) mit Ruhe- und Live-Werten, damit auch `Notificator.Result`/`RadioCaptureStatusHelper.Result` (Concatenator) einen Wert haben (Rückfrage 487); (c) `TrayControl.MinimizedToTray`, `<Zähler>.Position` als Pin-Schreiben (Rückfrage 488), `<CustomContextMenu>.ContextMenu` als Menü; (d) Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`, `CopyToClipboardContextMenu` mit eigenen Inhalten (Rückfrage 489).
+- Tests: expressions.rs `relaxed_precedence` (Testfall 5), pins_h5c.rs `counter_position_and_custom_menu`, skinreport.rs `report_on_m5_pattern` (Muster-Skin `testskin::skin_r2`: 0 Warnungen, keine nicht unterstützte Aktion außer dem absichtlich fehlenden `acQueueManager` des Grund-Testskins, keine unbekannten Menüs, keine Quelle ohne Wert), formwins.rs `quick_info_of_playing_file_and_r2_menus`.
 - Hinweise: M5 liegt in der Referenzumgebung (`testdata/thirdparty/skins/unz/1246/M5.acs5`); „Deep Dark“ und „Messa“ liegen dort nicht vor. Das Spec-Team vergleicht M5 mit AIMP (`--skin-report`, Bildschirmfotos) und trägt die Einzelfehler hier nach.
 
 ## BUG-057: SIGTERM/SIGINT beenden den Player ohne Speichern
-- Status: offen (gefunden vom Spec-Team am 2026-12-24, Rauchtest 0.10.0)
+- Status: behoben (verifiziert am 2026-12-24, R3, Branch t11-r1)
 - Komponente(n): apps/jamplayer (Programmende)
 - Symptom: Strg+C im Terminal oder `kill` (SIGTERM, etwa beim Abmelden/Herunterfahren) beenden den Prozess sofort mit der Standardwirkung des Signals. Sitzung und Bibliothek werden nicht gespeichert; Änderungen seit dem letzten Speichern gehen verloren. Die Datenbank bleibt dank Transaktionen heil, Nebendateien (`-journal`, `-wal`, `-shm`) bleiben liegen.
 - Erwartet: Wie Schließen über das Fenster: Sitzung speichern, WAL übertragen, sauber beenden; ein zweites Signal beendet sofort.
-- Ursache: Keine Signalbehandlung (unser Code ist `forbid(unsafe_code)`; braucht eine sichere Kapselung, etwa ein Crate mit Signal-Pipe) [UNBESTÄTIGT: Wahl des Weges].
+- Ursache: Keine Signalbehandlung (unser Code ist `forbid(unsafe_code)`; braucht eine sichere Kapselung, etwa ein Crate mit Signal-Pipe).
+- Lösung: `apps/jamplayer/src/signals.rs` über `signal-hook` 0.3 (`flag::register_conditional_shutdown` vor `flag::register`, PLAN §3): erstes SIGTERM/SIGINT/SIGHUP setzt eine Marke; die Skin-Oberfläche beendet im nächsten Takt wie über das Fenster (auch mit „In den Infobereich schließen“), danach Speichern und Abschluss der Datenbank wie bisher; Terminal-Oberfläche und Zeilen-Wiedergabe ebenso, die Terminal-Wiedergabe überträgt jetzt auch das WAL (`state::finish`). Zweites Signal: sofort, Exit 130 (Rückfrage 491).
+- Tests: gui.rs `sigterm_saves_and_exits` (Xvfb: Start mit Titel, SIGTERM → Exit 0, Titel in der Datenbank, keine `-wal`/`-journal`-Reste); signals.rs `signal_list`.

@@ -1,5 +1,43 @@
 # Änderungen
 
+## 0.11.0 – Testversion „Rückmeldungen“ (unveröffentlicht)
+
+### Neu
+
+- **Schnellinfo der laufenden Datei (R1):** Aktion `acPlayableFileShowFileInfoAtCursor` zeigt
+  die Schnellinfo der laufenden Datei an der Maus (Rückfrage 490); Klick auf den Dateinamen
+  (`prvQFI.FileName`) öffnet ihren Ordner (486); weitere Angaben `prvQFI.Bitrate`,
+  `SampleRate`, `BitDepth`, `Source`, `Duration`.
+- **Skin M5 (R2, BUG-056):** Quellen `acPlayerRadioCapture.State/Flashing/RecordingFileName`,
+  `acPlayerStop.Flashing` (blinkt bei „nach dem aktuellen Titel stoppen“),
+  `acPlayerPauseOnNextTrack.State/Flashing`, `prvScheduler.Flashing`, `TrayControl.State`,
+  `prvPlayerState.TrackDuration/TrackPosition/TrackSelection`,
+  `prvPlaylistManager.ActivePlaylistName`; Aktionen `TrayControl.MinimizedToTray`,
+  `<Zähler>.Position` (schaltet einen Zähler des Skins weiter) und `<Menü>.ContextMenu` eines
+  `CustomContextMenu`; Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`,
+  `CopyToClipboardContextMenu` mit eigenen Inhalten (Rückfragen 487–489).
+- **Bindungsausdrücke (R2, Spec v0.2):** ungeklammerte Vergleiche neben `AND`/`OR`
+  (`Value > 0 AND Value < 39`) gelten jetzt mit Vergleichen vor `AND`/`OR`/`XOR`, wenn die
+  Pascal-Rangfolge scheitert; keine Warnung mehr, Hinweis im `--skin-report`.
+- **`--skin-report`:** Abschnitte „Hinweise: Ausdrücke mit Ersatz-Rangfolge“ und
+  „Schnellinfo (QFI): Bindungen“.
+- **Signale (R3, BUG-057):** SIGTERM, SIGINT und SIGHUP beenden geordnet wie das Schließen
+  über das Fenster (Sitzung speichern, Datenbank abschließen); ein zweites Signal beendet
+  sofort (Rückfrage 491). Neue Abhängigkeit `signal-hook` (MIT/Apache-2.0, schon im Baum).
+
+### Behoben
+
+- BUG-057: `kill`/Strg+C beendeten ohne Speichern, Nebendateien der Datenbank blieben liegen.
+- BUG-056 (in Arbeit): Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht
+  unterstützte Aktionen, unbekannte Menüs); Nachmessung mit M5 steht aus.
+- BUG-055 (in Arbeit): mit eigenem Skin nicht nachgestellt; der Bericht nennt jetzt die
+  Bindungen der Schnellinfo (Rückfrage 485).
+
+### Bekannte Grenzen
+
+- Inhalte der neuen Menüs, `TrayControl.*` und `<Zähler>.Position` sind eigene Deutungen, vom
+  Spec-Team noch nicht beobachtet (487–489). `TrackSelection` bleibt 0.
+
 ## 0.10.0 – Testversion „Härtung“ (2026-12-24)
 
 **Hinweis zum Update – neue Ablageorte, einmalige Übernahme:** Sitzung, Playlists,

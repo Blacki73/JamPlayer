@@ -76,6 +76,16 @@ impl Form {
         if pin.is_empty() || pin.eq_ignore_ascii_case("Action") {
             return None;
         }
+        if self.is_counter_position(source, pin) {
+            return Some("Pin");
+        }
+        // R2: Knopf an `<Provider>.ContextMenu` öffnet ein Menü
+        if pin.eq_ignore_ascii_case("ContextMenu")
+            && (crate::PopupMenu::of_provider(source).is_some()
+                || self.is_custom_context_menu(source))
+        {
+            return Some("Menü");
+        }
         match self.pin_target(source.trim())? {
             Target::Window => None,
             Target::Local(_) if is_command_pin(pin) => {
@@ -94,6 +104,24 @@ impl Form {
         let (source, pin) = (b.source.trim().to_owned(), b.source_pin.trim().to_owned());
         if pin.is_empty() || pin.eq_ignore_ascii_case("Action") {
             return None;
+        }
+        // R2 (BUG-056, M5 `ShowHideArt3.Position`): `Position` eines Zählers des Skins
+        // schreiben – mit Ausdruck dessen Ergebnis (`value` = jetzige Position), sonst wie
+        // ein Steuersignal um 1 weiter (modulo `Module`) [UNBESTÄTIGT, Rückfrage 488]
+        if self.is_counter_position(&source, &pin) {
+            let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+            let current = self
+                .source_value(&source, &pin, &snapshot)
+                .unwrap_or(ExprValue::Int(0));
+            let new = match &b.expression {
+                Some(_) => b.apply(current).as_int(),
+                None => current.as_int() + 1,
+            };
+            self.scripts_log(format!("Pin „{source}.{pin}“ ← {new}"));
+            self.update_providers(|p| {
+                p.set_position(&source, new);
+            });
+            return Some(true);
         }
         let target = self.pin_target(&source)?;
         if is_command_pin(&pin) {
@@ -138,6 +166,16 @@ impl Form {
             // Fensterzustände schaltet der Player (`InfoBoxWindow.Visible` …)
             Target::Window => self.execute_action(&format!("{source}.{pin}")),
         })
+    }
+
+    /// Ist `source.pin` die `Position` eines Zählers des Skins (`LogicalOperatorCounter`,
+    /// `ScriptableOperatorCounter` ohne Binding auf `Position`)?
+    fn is_counter_position(&self, source: &str, pin: &str) -> bool {
+        pin.trim().eq_ignore_ascii_case("Position")
+            && self.skin_provider(source.trim()).is_some_and(|p| {
+                matches!(p.state, crate::providers::ProviderState::Counter { .. })
+                    && !(p.is_scriptable() && p.input("Position").is_some())
+            })
     }
 
     /// Befehls-Pin `pin` des Elements bzw. Formulars `source`.

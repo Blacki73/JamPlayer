@@ -5735,3 +5735,26 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Meldungen des Projektinhabers aufgenommen: BUG-055 (Detailinfo-Cover), BUG-056 (Skins M5,
             Deep Dark, Messa), Wünsche W1–W6 (Podcast-Fortschritt/Gehört/Sortierung/Zielordner,
             Kontextmenü Hinzufügen, Dropdowns in den Einstellungen); BUG-057 (Signale) vom Spec-Team.
+
+2026-12-24 Implementierungs-Team: R1–R3 (Meilenstein 0.11.0 „Rückmeldungen“, Branch t11-r1 ab 026f595,
+  testversion-0.11 mit Spec skin-binding-expressions v0.2 zusammengeführt). Version bleibt 0.10.0;
+  CHANGELOG-Abschnitt 0.11.0 (unveröffentlicht) angelegt.
+  R1 (BUG-055): Mit einem eigenen Muster-Skin (Schnellinfo an prvQFI.*) zeigt die Schnellinfo Cover,
+  Name und Bewertung des überfahrenen Eintrags bereits richtig (neuer Test mit drei Ordnern: eigenes
+  Cover, kein Cover → Platzhalter, Ordner des laufenden) – Ursache in M5 offen, Rückfrage 485;
+  --skin-report listet dafür die Bindungen der Schnellinfo. Neu: acPlayableFileShowFileInfoAtCursor
+  (laufende Datei an der Maus, nach Katalog, Rückfrage 490), prvQFI.FileName als Aktion (Ordner,
+  486), weitere prvQFI-Pins.
+  R2 (BUG-056): (a) Expression::parse übersetzt zuerst nach Pascal, sonst mit Ersatz-Rangfolge
+  (Vergleiche vor AND, OR/XOR zuletzt), Expression::relaxed() für den Hinweis im Bericht;
+  (b) Ruhe- und Live-Werte der genannten Quellen (Rückfrage 487); (c) Zähler-Position als
+  Pin-Schreiben (488), CustomContextMenu als Menü, TrayControl.MinimizedToTray; (d) vier Menüs mit
+  eigenen Inhalten (489). Muster-Skin testskin::skin_r2 bildet die M5-Befunde nach (M5 selbst nicht
+  gelesen); Bericht darauf: 0 Warnungen, keine Quelle ohne Wert, keine unbekannten Menüs.
+  R3 (BUG-057): signals.rs über signal-hook 0.3 (PLAN §3), Skin-Oberfläche (external/Takt),
+  Terminal-Oberfläche und Zeilen-Wiedergabe; Terminal-Wiedergabe überträgt jetzt auch das WAL.
+  Rückfragen 485–491.
+  Angepasste Tests: keine bestehenden geändert; neu expressions.rs relaxed_precedence, pins_h5c.rs
+  counter_position_and_custom_menu, formwins.rs quick_info_shows_cover_of_hovered_entry und
+  quick_info_of_playing_file_and_r2_menus, skinreport.rs report_on_m5_pattern, gui.rs
+  sigterm_saves_and_exits, signals.rs signal_list.

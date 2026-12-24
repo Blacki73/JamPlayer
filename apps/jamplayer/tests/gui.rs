@@ -948,6 +948,83 @@ fn playlist_clicks_keys_and_session() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// R3 (BUG-057): SIGTERM beendet wie das Schließen über das Fenster – Exit 0, Sitzung in
+/// der Datenbank gespeichert (mit dem beim Start übergebenen Titel), Datenbank abgeschlossen
+/// (keine `-wal`-/`-journal`-Reste). Alle Dateien im Testordner (`XDG_CONFIG_HOME` dort).
+#[test]
+fn sigterm_saves_and_exits() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-r3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let song = dir.join("lieder/signal.wav");
+    silent_wav(&song, 30);
+    let db = dir.join("cfg/jamplayer/jamplayer.db");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("XDG_CONFIG_HOME", dir.join("cfg"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&db)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&song)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    loop {
+        if find_window(&conn, root).is_some() {
+            break;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let pid = child.0.id().to_string();
+    let sent = Command::new("kill").args(["-TERM", &pid]).status().unwrap();
+    assert!(sent.success());
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT * 2,
+            "nach SIGTERM nicht beendet:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let json = jam_session::state::SessionState::load(&db)
+        .unwrap()
+        .expect("Sitzung gespeichert")
+        .to_json();
+    assert!(json.contains("lieder/signal.wav"), "{json}");
+    for ext in ["db-wal", "db-journal"] {
+        let side = db.with_extension(ext);
+        let len = std::fs::metadata(&side).map_or(0, |m| m.len());
+        assert_eq!(len, 0, "{} bleibt liegen", side.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 const XK_ESCAPE: u32 = 0xff1b;
 const XK_MINUS: u32 = 0x002d;
 const XK_RIGHT: u32 = 0xff53;
