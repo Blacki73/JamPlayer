@@ -675,6 +675,7 @@ Vorlage:
 - Status: offen, Einzelheiten ausstehend (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.10.0)
 - Komponente(n): Skin-Engine (ACS5) [UNBESTÄTIGT]
 - Symptom: Beim Testen der Skins „M5“, „Deep Dark“ und „Messa“ bestehen laut Projektinhaber „noch einige Probleme“. Was genau falsch ist, steht noch aus.
+- Erste Befunde (Spec-Team, `--skin-report`, Stand 0.10.0): 11 Warnungen – Ausdrücke mit Vergleichen innerhalb von `AND` werden abgelehnt (`Value > 0 AND Value < 39` in „SizeAnimTimer1/2“, `Value1 = 0 AND Value2 = 2 AND Value3 = 0` im Provider „VisWaveSeekBar“, je in Hauptformular, `ml`, `playlistframe`), dadurch Animationen und Wellenform-Suchleiste ohne Wirkung; Sichtbarkeit nach `acPlayerRadioCapture.State` und `TrayControl.State` nicht angeboten; nicht unterstützte Aktionen `TrayControl.MinimizedToTray`, `ShowHideArt3.Position`, `NewCustomContextMenu1.ContextMenu`, `acPlayableFileShowFileInfoAtCursor`, `prvQFI.FileName`; unbekannte Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`, `CopyToClipboardContextMenu`. Die Schnellinfo (Formular `QFI`, `prvQFI.*`) hängt mit BUG-055 zusammen. Umsetzung: PLAN R1/R2.
 - Hinweise: M5 liegt in der Referenzumgebung (`testdata/thirdparty/skins/unz/1246/M5.acs5`); „Deep Dark“ und „Messa“ liegen dort nicht vor. Das Spec-Team vergleicht M5 mit AIMP (`--skin-report`, Bildschirmfotos) und trägt die Einzelfehler hier nach.
 
 ## BUG-057: SIGTERM/SIGINT beenden den Player ohne Speichern
