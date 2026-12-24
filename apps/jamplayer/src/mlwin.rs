@@ -1459,7 +1459,7 @@ impl FormWindow {
     }
 
     /// Text der Schnellsuche an das Formular und neu filtern.
-    fn ml_search_changed(&mut self) {
+    pub(super) fn ml_search_changed(&mut self) {
         let (text, cursor) = (
             self.forms.ml.search.text.clone(),
             self.forms.ml.search.cursor,

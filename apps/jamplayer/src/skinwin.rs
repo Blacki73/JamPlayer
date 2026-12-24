@@ -60,7 +60,7 @@ use jam_session::Session;
 use jam_skin_engine::menu::{MenuKey, MenuOutcome, MenuStack};
 use jam_skin_engine::{
     ActionHandler, EqualizerValues, Form, ListKey, MenuRequest, Modifiers, MouseButton, PlayStatus,
-    PlaybackState, PointerResponse, TrackData, VisualInput,
+    PlaybackState, PointerResponse, TrackData, Tracks, VisualInput,
 };
 use jam_skin_format::migrate::migrate_skin;
 use jam_skin_format::{read_skin, Skin};
@@ -188,11 +188,95 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
         .clone()
 }
 
+/// Zeilen der angezeigten Playlist, zwischengespeichert (H3): neu aufgebaut nur, wenn sich
+/// Playlist, ihr Inhalt (Revision) oder die Titeldaten (`gen`) ändern; Radio-Zeilen (hörbarer
+/// Sender, Verbindungsaufbau) werden aufgesetzt, Bewertungen nach dem Stand der Bibliothek.
+#[derive(Debug, Default)]
+pub struct RowCache {
+    /// Zähler der Titeldaten; bei jedem Entfernen aus `tracks` erhöhen.
+    pub gen: u64,
+    key: Option<(jam_playlist::PlaylistId, u64, u64)>,
+    base: Tracks,
+    patch: Vec<(usize, TrackData)>,
+    patched: Tracks,
+    rated: Option<(Tracks, u64, Tracks)>,
+}
+
+impl RowCache {
+    /// Titeldaten zu `path` verwerfen (neu lesen).
+    pub fn forget(&mut self, tracks: &mut HashMap<PathBuf, TrackData>, path: &Path) {
+        if tracks.remove(path).is_some() {
+            self.gen += 1;
+        }
+    }
+
+    /// Bewertungen (W3) eintragen; kopiert die Zeilen nur, wenn sich Zeilen oder Bibliothek
+    /// (`generation`) geändert haben.
+    pub fn rated(
+        &mut self,
+        rows: &Tracks,
+        generation: u64,
+        rating: impl Fn(&Path) -> Option<u8>,
+    ) -> Tracks {
+        if let Some((src, g, out)) = &self.rated {
+            if src.same(rows) && *g == generation {
+                return out.clone();
+            }
+        }
+        let mut out = rows.clone();
+        let changed: Vec<(usize, Option<u8>)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(k, t)| {
+                let r = rating(&t.path);
+                (r != t.rating).then_some((k, r))
+            })
+            .collect();
+        if !changed.is_empty() {
+            let v: &mut Vec<TrackData> = &mut out;
+            for (k, r) in changed {
+                v[k].rating = r;
+            }
+        }
+        self.rated = Some((rows.clone(), generation, out.clone()));
+        out
+    }
+}
+
+/// Zeile eines Playlist-Eintrags ohne Laufzeitzustand (Radio: Adresse, keine Dauer).
+fn base_row(
+    e: &jam_playlist::Entry,
+    k: usize,
+    tracks: &mut HashMap<PathBuf, TrackData>,
+) -> TrackData {
+    let mut t = entry_track(e, tracks);
+    t.index = k + 1;
+    if let Some(jam_playlist::Location::Url(u)) = &e.location {
+        t.stream = true;
+        t.duration_ms = 0;
+        t.path = PathBuf::from(u);
+        if t.title.is_none() {
+            t.title = Some(u.clone());
+        }
+    }
+    t
+}
+
 /// Wiedergabezustand einer Sitzung für die Provider (`skin-data-providers.md` §11) mit der
 /// Playlist (T4). `tracks` merkt sich die Titeldaten je Pfad.
+#[cfg(test)]
 pub fn playback_state(
     session: &Session,
     tracks: &mut HashMap<PathBuf, TrackData>,
+) -> PlaybackState {
+    playback_state_cached(session, tracks, &mut RowCache::default())
+}
+
+/// Wie [`playback_state`], die Zeilen der Playlist aus `rows` (H3).
+pub fn playback_state_cached(
+    session: &Session,
+    tracks: &mut HashMap<PathBuf, TrackData>,
+    rows: &mut RowCache,
 ) -> PlaybackState {
     let status = match session.state() {
         PlayerState::Stopped => PlayStatus::Stopped,
@@ -245,37 +329,76 @@ pub fn playback_state(
         .map(|(i, _)| *i)
         .or(session.nav.current());
     let list_id = shown_playlist(session);
-    let mut playlist = Vec::new();
+    let mut playlist = Tracks::default();
     let mut playlist_current = None;
     if let Some(list) = list_id.and_then(|id| session.playlists.get(id)) {
-        for (k, e) in list.entries().iter().enumerate() {
-            let mut t = entry_track(e, tracks);
-            t.index = k + 1;
-            if current_item.is_some_and(|c| Some(c.playlist) == list_id && c.entry == e.id) {
-                playlist_current = Some(k);
+        let key = (list.id, list.revision(), rows.gen);
+        if rows.key != Some(key) {
+            rows.base = list
+                .entries()
+                .iter()
+                .enumerate()
+                .map(|(k, e)| base_row(e, k, tracks))
+                .collect();
+            rows.key = Some(key);
+            rows.patch.clear();
+            rows.patched = rows.base.clone();
+        }
+        playlist_current = current_item
+            .filter(|c| c.playlist == list.id)
+            .and_then(|c| list.index_of(c.entry));
+        // Radio-Eintrag (Y1): beim Verbindungsaufbau „Verbinde …“, der hörbare zeigt den
+        // ICY-Titel – nur diese Zeilen werden aufgesetzt
+        let mut patch: Vec<(usize, TrackData)> = Vec::new();
+        let is_url = |k: usize| {
+            matches!(
+                list.entries()[k].location,
+                Some(jam_playlist::Location::Url(_))
+            )
+        };
+        let mut row = |k: usize, f: &dyn Fn(&mut TrackData)| {
+            if let Some(p) = patch.iter_mut().find(|p| p.0 == k) {
+                f(&mut p.1);
+            } else {
+                let mut t = rows.base[k].clone();
+                f(&mut t);
+                patch.push((k, t));
             }
-            // Radio-Eintrag (Y1): keine Dauer; der hörbare zeigt den ICY-Titel
-            if let Some(jam_playlist::Location::Url(u)) = &e.location {
-                t.stream = true;
-                t.duration_ms = 0;
-                t.path = PathBuf::from(u);
-                if t.title.is_none() {
-                    t.title = Some(u.clone());
-                }
-                if connecting.is_some_and(|c| c.entry == e.id && Some(c.playlist) == list_id) {
-                    t.title = Some(crate::i18n::tr("radio.connecting").to_owned());
-                    t.artist = None;
-                }
-                if let Some((item, info)) = session.now_playing() {
-                    if item.entry == e.id && Some(item.playlist) == list_id {
-                        if let Some(st) = crate::radio::status_of(info) {
-                            crate::radio::apply(&mut t, &st);
-                        }
+        };
+        if let Some(k) = connecting
+            .filter(|c| c.playlist == list.id)
+            .and_then(|c| list.index_of(c.entry))
+            .filter(|&k| is_url(k))
+        {
+            row(k, &|t| {
+                t.title = Some(crate::i18n::tr("radio.connecting").to_owned());
+                t.artist = None;
+            });
+        }
+        if let Some((item, info)) = session.now_playing() {
+            if item.playlist == list.id {
+                if let (Some(k), Some(st)) =
+                    (list.index_of(item.entry), crate::radio::status_of(info))
+                {
+                    if is_url(k) {
+                        row(k, &|t| crate::radio::apply(t, &st));
                     }
                 }
             }
-            playlist.push(t);
         }
+        if patch != rows.patch {
+            rows.patched = if patch.is_empty() {
+                rows.base.clone()
+            } else {
+                let mut v = (*rows.base).clone();
+                for (k, t) in &patch {
+                    v[*k] = t.clone();
+                }
+                v.into()
+            };
+            rows.patch = patch;
+        }
+        playlist = rows.patched.clone();
     }
     let d = PlaybackState::default();
     let playlist_name = playlist_name
@@ -752,6 +875,8 @@ impl ActionHandler for Handler {
 struct Live {
     session: Session,
     tracks: HashMap<PathBuf, TrackData>,
+    /// Zeilen der angezeigten Playlist (H3).
+    rows: RowCache,
     /// Lautstärke vor dem Stummschalten (`acPlayerVolumeMute`).
     muted: Option<f32>,
     /// Lautstärkeschritt (Einstellung, V5)
@@ -760,6 +885,13 @@ struct Live {
 
 /// Öffnet bei Bedarf eine Sitzung (Audiogerät), z. B. beim ersten Drag & Drop (T5).
 pub type SessionOpener = Box<dyn FnMut() -> Result<Session, String>>;
+
+/// Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437): Sitzung
+/// (Playlists), Skin, Fenster und Einstellungen; atomar geschrieben.
+pub type SaveFn = std::rc::Rc<dyn Fn(Option<&Session>, &Path, &Windows)>;
+
+/// Einmaliges Sichern bei einer Panik (siehe [`FormWindow::set_emergency_save`]).
+type EmergencySave = Box<dyn FnOnce(&FormWindow)>;
 
 /// Hängt Einträge an die angezeigte Playlist an; ohne Playlist entsteht `Default` (aktiv).
 /// Liefert die Anzahl der neuen Einträge. Die Wiedergabe ändert sich nicht [Festlegung T5,
@@ -786,6 +918,8 @@ pub fn append_entries(session: &mut Session, entries: Vec<jam_playlist::Entry>) 
 pub struct FormWindow {
     /// Öffnet eine Sitzung, wenn noch keine verbunden ist (Drag & Drop).
     opener: Option<SessionOpener>,
+    /// Sichern bei einer Panik (Antwort 437); wird einmal ausgeführt.
+    emergency: Option<EmergencySave>,
     form: Form,
     title: String,
     live: Option<Live>,
@@ -898,6 +1032,7 @@ impl FormWindow {
         let pl = winlayout::pane_of(&form);
         Ok(FormWindow {
             opener: None,
+            emergency: None,
             form,
             title,
             live: None,
@@ -1138,6 +1273,7 @@ impl FormWindow {
         self.live = Some(Live {
             session,
             tracks: HashMap::new(),
+            rows: RowCache::default(),
             muted: None,
             volume_step: self.volume_step(),
         });
@@ -1152,6 +1288,32 @@ impl FormWindow {
     /// Gibt die Sitzung zurück (beim Beenden, zum Speichern).
     pub fn into_session(self) -> Option<Session> {
         self.live.map(|l| l.session)
+    }
+
+    /// Fensterzustand zum Speichern; Orte aus `base`.
+    pub fn windows_now(&self, base: &Windows) -> Windows {
+        Windows {
+            equalizer: self.equalizer_open(),
+            layout: self.window_layout(),
+            close_to_tray: self.close_to_tray(),
+            settings: self.settings(),
+            settings_path: base.settings_path.clone(),
+            library_file: base.library_file.clone(),
+            cover_dir: base.cover_dir.clone(),
+        }
+    }
+
+    /// Sichern bei einer Panik festlegen (Antwort 437): `save` mit Sitzung, Skin (sonst
+    /// `skin`) und Fensterzustand (Orte aus `base`).
+    pub fn set_emergency_save(&mut self, save: SaveFn, skin: PathBuf, base: Windows) {
+        self.emergency = Some(Box::new(move |w: &FormWindow| {
+            let skin = w.skin_path().map_or(skin, Path::to_path_buf);
+            save(
+                w.live.as_ref().map(|l| &l.session),
+                &skin,
+                &w.windows_now(&base),
+            );
+        }));
     }
 
     /// Sitzung bei Bedarf öffnen (Drag & Drop, intelligente Playlist); liefert, ob eine da ist.
@@ -1260,14 +1422,15 @@ impl FormWindow {
         live.session.poll();
         // beim Abspielen als fehlend erkannt (X3): neu prüfen; der hörbare Titel ist da
         for p in live.session.take_missing() {
-            live.tracks.remove(&p);
+            live.rows.forget(&mut live.tracks, &p);
         }
         if let Some((_, info)) = live.session.now_playing() {
             if live.tracks.get(&info.path).is_some_and(|t| t.missing) {
-                live.tracks.remove(&info.path);
+                let p = info.path.clone();
+                live.rows.forget(&mut live.tracks, &p);
             }
         }
-        let mut st = playback_state(&live.session, &mut live.tracks);
+        let mut st = playback_state_cached(&live.session, &mut live.tracks, &mut live.rows);
         // Radio (Y1): angezeigten Titel protokollieren (Fehlersuche, Xvfb-Test)
         if st.track.as_ref().is_some_and(|t| t.stream) && debug_enabled() {
             let show = |s: &PlaybackState| {
@@ -1295,11 +1458,15 @@ impl FormWindow {
         // Bibliothek (W1): Wiedergaben zählen, Bewertung des laufenden Titels
         self.library_observe(Instant::now());
         // Bewertungen des laufenden Titels und der Playlist-Einträge (W3)
-        if let Some(lib) = &self.library {
+        if let (Some(lib), Some(live)) = (&self.library, self.live.as_mut()) {
             lib.read(|l| {
-                for t in st.track.iter_mut().chain(st.playlist.iter_mut()) {
+                if let Some(t) = st.track.as_mut() {
                     t.rating = l.rating(&t.path);
                 }
+                // H3: nur bei geänderten Zeilen oder geänderter Bibliothek
+                st.playlist = live
+                    .rows
+                    .rated(&st.playlist, l.generation(), |p| l.rating(p));
             });
         }
         // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
@@ -1440,6 +1607,13 @@ impl FormWindow {
 impl WindowContent for FormWindow {
     fn title(&self) -> String {
         self.title.clone()
+    }
+
+    /// Antwort 437: Playlists und Einstellungen sichern (einmal).
+    fn emergency_save(&mut self) {
+        if let Some(f) = self.emergency.take() {
+            f(self);
+        }
     }
 
     fn initial_size(&self) -> (u32, u32) {
@@ -2018,6 +2192,9 @@ impl FormWindow {
             "radio_browser" => return self.run_menu_command("radio.browser"),
             "podcasts" => return self.run_menu_command("podcasts"),
             "podcast_subscribe" => return self.run_menu_command("podcast.subscribe"),
+            // H4: Playlist Rückgängig/Wiederholen
+            "undo" => return self.run_menu_command("misc.undo"),
+            "redo" => return self.run_menu_command("misc.redo"),
             // Schnellsuche (V4, JamPlayer-Festlegung)
             "quick_search" => {
                 return Reaction {
@@ -2193,6 +2370,7 @@ pub fn run(
     opener: Option<SessionOpener>,
     desktop: Option<crate::desktop::Desktop>,
     windows: Windows,
+    save: Option<SaveFn>,
 ) -> Result<(Option<Session>, PathBuf, Windows), String> {
     let debug = debug_enabled();
     let (mut content, warnings) = open_skin(path)?;
@@ -2234,7 +2412,19 @@ pub fn run(
     if let Some(l) = &library {
         content.set_library(l.clone());
     }
-    let mut content = window::run(content).map_err(|e| e.to_string())?;
+    if let Some(save) = save {
+        content.set_emergency_save(save, path.to_path_buf(), windows.clone());
+    }
+    let mut content = match window::run(content) {
+        Ok(c) => c,
+        Err(e) => {
+            // auch nach einer Panik (Antwort 437): Bibliothek sichern und beenden
+            if let Some(l) = &library {
+                l.shutdown();
+            }
+            return Err(e.to_string());
+        }
+    };
     // Podcasts (Y5): Position der laufenden Folge speichern, Downloads abbrechen
     content.pc_shutdown();
     if let Some(l) = &library {
@@ -2243,15 +2433,7 @@ pub fn run(
     let skin = content
         .skin_path()
         .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
-    let windows = Windows {
-        equalizer: content.equalizer_open(),
-        layout: content.window_layout(),
-        close_to_tray: content.close_to_tray(),
-        settings: content.settings(),
-        settings_path: windows.settings_path,
-        library_file: windows.library_file,
-        cover_dir: windows.cover_dir,
-    };
+    let windows = content.windows_now(&windows);
     Ok((content.into_session(), skin, windows))
 }
 
@@ -2295,6 +2477,11 @@ pub fn parse_test_menu(v: &str) -> Option<(i32, i32)> {
 fn test_menu_from_env() -> Option<(i32, i32)> {
     parse_test_menu(&std::env::var(TEST_MENU_ENV).ok()?)
 }
+
+/// H3: Messungen (`make bench`).
+#[cfg(test)]
+#[path = "bench.rs"]
+mod bench;
 
 #[cfg(test)]
 pub mod tests_support {

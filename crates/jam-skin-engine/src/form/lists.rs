@@ -14,6 +14,7 @@ mod playlist_input;
 use crate::props;
 use crate::resources::{ColorRef, ResolvedTexture, TextureRef};
 use crate::text::{self, HAlign, TextLayout, TextStyle, VAlign};
+pub(in crate::form) use playlist::PlCache;
 pub use playlist::{
     inactive_states, playlist_groups, search_matches, state_names,
     text_offset as playlist_text_offset, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,

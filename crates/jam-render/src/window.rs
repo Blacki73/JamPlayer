@@ -363,6 +363,10 @@ pub trait WindowContent {
     fn popups_dismissed(&mut self) -> Reaction {
         Reaction::default()
     }
+    /// Antwort 437: Panik im Oberflächen-Thread – vor dem Beenden sichern, was zu sichern ist
+    /// (Playlists, Einstellungen; atomar). Der Zustand kann unvollständig sein; eine Panik
+    /// hierin wird abgefangen. Vorgabe: nichts.
+    fn emergency_save(&mut self) {}
     /// Weitere offene Fenster (U5); nach jedem Ereignis abgefragt.
     fn extra_windows(&mut self, _env: &PopupEnv) -> Vec<ExtraSpec> {
         Vec::new()
@@ -869,6 +873,8 @@ struct App<C: WindowContent> {
     hidden: bool,
     /// Ereignisschleife unter Wayland (Menüs als `xdg_popup`, V6).
     wayland: bool,
+    /// Panik im Oberflächen-Thread (Antwort 437): keine Ereignisse mehr.
+    panicked: bool,
 }
 
 impl<C: WindowContent> App<C> {
@@ -1893,10 +1899,10 @@ impl<C: WindowContent> App<C> {
     }
 }
 
-impl<C: WindowContent> ApplicationHandler for App<C> {
+impl<C: WindowContent> App<C> {
     /// Rohe Mausbewegung während des Verschiebens: winit meldet `CursorMoved` nicht, wenn die
     /// Maus relativ zum (mitbewegten) Fenster an derselben Stelle bleibt.
-    fn device_event(
+    fn on_device_event(
         &mut self,
         _el: &dyn ActiveEventLoop,
         _id: Option<winit::event::DeviceId>,
@@ -1913,7 +1919,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
 
     /// Takt (Testversion T2): nach Ablauf `tick`; bei Änderung den Rahmen verwerfen und neu
     /// zeichnen. Ohne Takt wartet die Schleife nur auf Ereignisse.
-    fn about_to_wait(&mut self, el: &dyn ActiveEventLoop) {
+    fn on_about_to_wait(&mut self, el: &dyn ActiveEventLoop) {
         // Fokus ganz verloren, während Menüs offen sind: schließen (U3)
         let mut focus_wake = None;
         if let Some(t) = self.focus_lost {
@@ -1970,7 +1976,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         }
     }
 
-    fn can_create_surfaces(&mut self, el: &dyn ActiveEventLoop) {
+    fn on_can_create_surfaces(&mut self, el: &dyn ActiveEventLoop) {
         if self.open.is_some() {
             return;
         }
@@ -1994,7 +2000,7 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
         }
     }
 
-    fn window_event(&mut self, el: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn on_window_event(&mut self, el: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if let WindowEvent::Focused(f) = event {
             if f {
                 self.focused.insert(id);
@@ -2147,6 +2153,74 @@ impl<C: WindowContent> ApplicationHandler for App<C> {
     }
 }
 
+/// Text einer Panik (Nachricht als `&str` oder `String`).
+fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unbekannt".to_owned())
+}
+
+impl<C: WindowContent> App<C> {
+    /// Antwort 437: Ereignis im Oberflächen-Thread ausführen; bei einer Panik den Inhalt
+    /// sichern lassen ([`WindowContent::emergency_save`]), die Schleife beenden und
+    /// [`run`] mit einem Fehler zurückkehren lassen. Danach werden keine Ereignisse mehr
+    /// zugestellt.
+    fn guarded(&mut self, el: &dyn ActiveEventLoop, f: impl FnOnce(&mut Self)) {
+        if self.catch_panic(f) {
+            el.exit();
+        }
+    }
+
+    /// Kern von [`App::guarded`] ohne Ereignisschleife; `true` nach einer Panik (auch einer
+    /// früheren: dann läuft `f` nicht).
+    fn catch_panic(&mut self, f: impl FnOnce(&mut Self)) -> bool {
+        if self.panicked {
+            return true;
+        }
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        if let Err(p) = r {
+            self.panicked = true;
+            let msg = panic_message(&*p);
+            let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.content.emergency_save()
+            }));
+            let note = if saved.is_ok() {
+                "Playlists und Einstellungen gesichert"
+            } else {
+                "Sichern fehlgeschlagen"
+            };
+            self.error = Some(WindowError(format!(
+                "Absturz im Oberflächen-Thread: {msg} ({note})"
+            )));
+        }
+        self.panicked
+    }
+}
+
+impl<C: WindowContent> ApplicationHandler for App<C> {
+    fn device_event(
+        &mut self,
+        el: &dyn ActiveEventLoop,
+        id: Option<winit::event::DeviceId>,
+        event: winit::event::DeviceEvent,
+    ) {
+        self.guarded(el, |a| a.on_device_event(el, id, event));
+    }
+
+    fn about_to_wait(&mut self, el: &dyn ActiveEventLoop) {
+        self.guarded(el, |a| a.on_about_to_wait(el));
+    }
+
+    fn can_create_surfaces(&mut self, el: &dyn ActiveEventLoop) {
+        self.guarded(el, |a| a.on_can_create_surfaces(el));
+    }
+
+    fn window_event(&mut self, el: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.guarded(el, |a| a.on_window_event(el, id, event));
+    }
+}
+
 /// Öffnet ein Fenster für `content` und kehrt zurück, wenn es geschlossen wird.
 /// Öffnet das Fenster und läuft bis zum Schließen; liefert den Inhalt zurück (z. B. um die
 /// Sitzung zu speichern).
@@ -2170,6 +2244,7 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         cursors: Vec::new(),
         hidden: false,
         wayland: false,
+        panicked: false,
     };
     // Bis zum Ende laufen und danach den Inhalt zurückgeben: `run_app_on_demand` mit `&mut`
     let mut event_loop = event_loop;
@@ -2187,6 +2262,65 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Antwort 437: Panik in einem Ereignis → Sichern, Fehler, keine weiteren Ereignisse.
+    #[test]
+    fn panic_in_event_saves_and_stops() {
+        struct Content {
+            saved: u32,
+            events: u32,
+        }
+        impl WindowContent for Content {
+            fn title(&self) -> String {
+                String::new()
+            }
+            fn initial_size(&self) -> (u32, u32) {
+                (1, 1)
+            }
+            fn min_size(&self) -> (u32, u32) {
+                (1, 1)
+            }
+            fn max_size(&self) -> (Option<u32>, Option<u32>) {
+                (None, None)
+            }
+            fn render(&mut self, _size: (u32, u32)) -> Option<Surface> {
+                None
+            }
+            fn emergency_save(&mut self) {
+                self.saved += 1;
+            }
+        }
+        let mut app = App {
+            content: Content {
+                saved: 0,
+                events: 0,
+            },
+            next_tick: None,
+            open: None,
+            error: None,
+            root_pointer: None,
+            drag: None,
+            popups: Vec::new(),
+            focused: HashSet::new(),
+            focus_lost: None,
+            extras: Vec::new(),
+            resize: None,
+            cursors: Vec::new(),
+            hidden: false,
+            wayland: false,
+            panicked: false,
+        };
+        assert!(!app.catch_panic(|a| a.content.events += 1));
+        assert!(app.error.is_none());
+        // Ausgabe des Standard-Hooks im Testprotokoll ist erwartet
+        assert!(app.catch_panic(|_| panic!("Testpanik")));
+        assert_eq!(app.content.saved, 1);
+        let e = app.error.as_ref().unwrap().0.clone();
+        assert!(e.contains("Testpanik") && e.contains("gesichert"), "{e}");
+        assert!(app.catch_panic(|a| a.content.events += 1));
+        assert_eq!(app.content.events, 1, "keine Ereignisse mehr");
+        assert_eq!(app.content.saved, 1, "einmal gesichert");
+    }
 
     /// BUG-010: Keine Größe an winit über [`MAX_WINDOW_SIDE`] (Wayland: `i32`, u32::MAX wurde
     /// zu −1 → Protokollfehler „width and height must be positive or zero“).

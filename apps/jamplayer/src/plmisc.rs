@@ -8,7 +8,11 @@
 //!   nächsten Aufbau der Liste neu gelesen (auch „nicht verfügbar“).
 //! - **Titelliste speichern:** Textdatei (UTF-8), je Eintrag eine Zeile
 //!   „Nr. Interpret – Titel (m:ss)“ [UNBESTÄTIGT, Rückfrage 421].
-//! - **Rückgängig/Wiederholen:** vorerst nicht verfügbar [Rückfrage 422].
+//! - **Rückgängig/Wiederholen (H4, Antwort 422):** je Playlist ein Verlauf
+//!   (`jam_playlist::undo`, höchstens 50 Schritte bzw. 64 MiB, nicht über einen Neustart):
+//!   Hinzufügen, Entfernen, Verschieben, Sortieren, Einfügen, Umbenennen, Löschen einer
+//!   Playlist (der Schritt liegt in der danach angezeigten). Die Wiedergabe läuft weiter;
+//!   wieder eingefügte Einträge werden ausgewählt [UNBESTÄTIGT, Rückfrage 442].
 //! - **Neue Dateien finden:** durchsucht die Ordner der Dateien der Playlist (mit
 //!   Unterordnern) und hängt Audiodateien an, die noch nicht in ihr stehen [UNBESTÄTIGT,
 //!   Rückfrage 423].
@@ -54,6 +58,9 @@ impl FormWindow {
         });
         let ui = self.list_form().key_playlist_ui().unwrap_or_default();
         let selected = !ui.selected_items().is_empty();
+        let (can_undo, can_redo) = list.map_or((false, false), |l| {
+            (l.history().can_undo(), l.history().can_redo())
+        });
         let current = s.is_some_and(|s| {
             let c = s.now_playing().map(|(i, _)| *i).or(s.nav.current());
             c.is_some_and(|c| Some(c.playlist) == shown_playlist(s))
@@ -70,10 +77,10 @@ impl FormWindow {
             MenuItem::separator(),
             MenuItem::new("misc.undo", tr("misc.undo"))
                 .shortcut("Ctrl+Z")
-                .enabled(false),
+                .enabled(can_undo),
             MenuItem::new("misc.redo", tr("misc.redo"))
                 .shortcut("Shift+Ctrl+Z")
-                .enabled(false),
+                .enabled(can_redo),
             MenuItem::separator(),
             MenuItem::new("misc.find_new", tr("misc.find_new")).enabled(has_files),
             MenuItem::new("misc.find_missing", tr("misc.find_missing")).enabled(has_files),
@@ -125,10 +132,74 @@ impl FormWindow {
                     ..Reaction::default()
                 });
             }
-            "misc.undo" | "misc.redo" => return Some(Reaction::default()),
+            "misc.undo" | "misc.redo" => {
+                return Some(Reaction {
+                    redraw: self.undo_playlist(id == "misc.undo"),
+                    ..Reaction::default()
+                });
+            }
             _ => return None,
         };
         Some(self.misc_list_key(key))
+    }
+
+    /// H4: Letzte Änderung der angezeigten Playlist zurücknehmen (`undo`) bzw. wiederholen.
+    /// Die Wiedergabe läuft weiter; wieder eingefügte Einträge werden ausgewählt. Liefert,
+    /// ob sich etwas geändert hat.
+    pub fn undo_playlist(&mut self, undo: bool) -> bool {
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &mut live.session;
+        let Some(pid) = shown_playlist(s) else {
+            return false;
+        };
+        let res = if undo {
+            s.playlists.undo(pid)
+        } else {
+            s.playlists.redo(pid)
+        };
+        let done = match res {
+            Ok(Some(u)) => u,
+            Ok(None) => return false,
+            Err(e) => {
+                eprintln!("Playlist nicht geändert: {e}");
+                return false;
+            }
+        };
+        // Löschen zurückgenommen: die Playlist ist wieder da und angezeigt; ihre intelligente
+        // Definition wurde beim Löschen entfernt → gewöhnliche Playlist
+        if done.kind == jam_playlist::EditKind::DeletePlaylist {
+            let _ = s.playlists.set_active(done.playlist);
+            if let Ok(l) = s.playlists.get_mut(done.playlist) {
+                if l.smart
+                    .is_some_and(|sid| self.smart.store.get(sid).is_none())
+                {
+                    l.smart = None;
+                    l.set_locked(false);
+                }
+            }
+        }
+        s.refresh();
+        self.update();
+        if !done.entries.is_empty() {
+            let idx: Vec<usize> = self
+                .live
+                .as_ref()
+                .and_then(|l| l.session.playlists.get(done.playlist))
+                .map(|l| {
+                    let want: HashSet<_> = done.entries.iter().copied().collect();
+                    l.entries()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, e)| want.contains(&e.id))
+                        .map(|(k, _)| k)
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.list_form_mut().key_playlist_select(&idx);
+        }
+        true
     }
 
     fn misc_list_key(&mut self, k: ListKey) -> Reaction {
@@ -167,7 +238,7 @@ impl FormWindow {
             return 0;
         };
         for f in &files {
-            live.tracks.remove(f);
+            live.rows.forget(&mut live.tracks, f);
         }
         self.update();
         files.len()
@@ -341,7 +412,9 @@ mod tests {
                 jam_playlist::Entry::file(p)
             })
             .collect();
-        session.playlists.get_mut(id).unwrap().add(files).unwrap();
+        let list = session.playlists.get_mut(id).unwrap();
+        list.add(files).unwrap();
+        list.clear_history();
         let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         win.attach(session);
@@ -366,14 +439,17 @@ mod tests {
         assert_eq!(tracklist_line(1, "x", Some(Duration::ZERO)), "1. x");
     }
 
-    /// Einträge nach `ui-menus.md` §5; Rückgängig/Wiederholen ausgegraut (Rückfrage 422).
+    /// Einträge nach `ui-menus.md` §5; Rückgängig/Wiederholen nach dem Verlauf (H4).
     #[test]
     fn misc_menu_items() {
         let (win, dir) = window("items");
         let items = win.misc_items();
         assert_eq!(items.len(), 14, "11 Einträge und 3 Trennlinien");
         let get = |id: &str| items.iter().find(|i| i.id == id).unwrap();
-        assert!(!get("misc.undo").enabled && !get("misc.redo").enabled);
+        assert!(
+            !get("misc.undo").enabled && !get("misc.redo").enabled,
+            "kein Schritt"
+        );
         assert!(get("misc.reload_all").enabled && get("misc.select_all").enabled);
         assert!(!get("misc.reload_selected").enabled, "nichts gewählt");
         assert!(!get("misc.show_current").enabled, "kein aktueller Titel");
@@ -434,6 +510,156 @@ mod tests {
         let pid = shown(&win);
         assert_eq!(win.remove_missing(pid), 1);
         assert!(win.missing_entries().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn names(win: &FormWindow) -> Vec<String> {
+        let s = &win.live.as_ref().unwrap().session;
+        s.playlists
+            .get(shown(win))
+            .unwrap()
+            .entries()
+            .iter()
+            // Datei statt Anzeigename: die Wiedergabe trägt Titel nach
+            .map(|e| {
+                e.location
+                    .as_ref()
+                    .map(|l| l.display_name())
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    fn enabled(win: &FormWindow, id: &str) -> bool {
+        win.misc_items().iter().any(|i| i.id == id && i.enabled)
+    }
+
+    /// H4: Menü und Tastenkürzel; Wiedergabe läuft weiter; Entfernen zurücknehmen wählt die
+    /// Einträge wieder aus; neue Änderung verwirft Wiederholen.
+    #[test]
+    fn undo_redo_menu_and_keys() {
+        let (mut win, dir) = window("undo");
+        let start = names(&win);
+        assert!(win.live.as_mut().unwrap().session.play());
+        win.run_menu_command("sort.reverse");
+        let reversed = names(&win);
+        assert_ne!(reversed, start);
+        assert!(enabled(&win, "misc.undo") && !enabled(&win, "misc.redo"));
+        // Tastenkürzel (Standardbelegung)
+        let b = crate::keys::Bindings::default();
+        assert_eq!(
+            b.action(
+                jam_render::window::Key::Char('z'),
+                jam_render::window::KeyModifiers {
+                    shift: false,
+                    ctrl: true,
+                    alt: false,
+                }
+            ),
+            Some("undo")
+        );
+        assert_eq!(
+            b.action(
+                jam_render::window::Key::Char('z'),
+                jam_render::window::KeyModifiers {
+                    shift: true,
+                    ctrl: true,
+                    alt: false,
+                }
+            ),
+            Some("redo")
+        );
+        win.key_action("undo");
+        assert_eq!(names(&win), start);
+        assert!(enabled(&win, "misc.redo"));
+        win.key_action("redo");
+        assert_eq!(names(&win), reversed);
+        win.run_menu_command("misc.undo");
+        assert_eq!(names(&win), start);
+        // Entfernen aller, zurücknehmen: wieder da und ausgewählt
+        win.run_menu_command("misc.select_all");
+        win.list_key(ListKey::Delete);
+        assert!(names(&win).is_empty());
+        assert!(!enabled(&win, "misc.redo"), "neue Änderung");
+        win.run_menu_command("misc.undo");
+        assert_eq!(names(&win), start);
+        assert_eq!(win.misc_selected(), vec![0, 1, 2]);
+        assert_eq!(
+            win.live.as_ref().unwrap().session.state(),
+            jam_core::PlayerState::Playing,
+            "Wiedergabe nicht unterbrochen"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// H4: Umbenennen und Löschen einer Playlist zurücknehmen.
+    #[test]
+    fn undo_rename_and_delete() {
+        let (mut win, dir) = window("undo-pl");
+        let first = shown(&win);
+        assert!(win.pl_rename(first, "Erste"));
+        let second = win.pl_new().unwrap();
+        assert_eq!(shown(&win), second);
+        assert!(win.pl_delete(second));
+        assert_eq!(shown(&win), first);
+        win.run_menu_command("misc.undo");
+        assert_eq!(shown(&win), second, "wieder da und angezeigt");
+        win.run_menu_command("misc.redo");
+        assert_eq!(shown(&win), first, "wieder gelöscht");
+        win.run_menu_command("misc.undo");
+        win.run_menu_command("misc.redo");
+        let s = &win.live.as_ref().unwrap().session;
+        assert_eq!(s.playlists.all().len(), 1);
+        // Umbenennen liegt weiter im Verlauf der ersten (nach dem Löschschritt)
+        win.run_menu_command("misc.undo");
+        win.key_action("redo");
+        let name = |w: &FormWindow| {
+            w.live
+                .as_ref()
+                .unwrap()
+                .session
+                .playlists
+                .get(first)
+                .unwrap()
+                .name
+                .clone()
+        };
+        assert_eq!(name(&win), "Erste");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Antwort 437: Sichern bei einer Panik schreibt Sitzung (Playlists) und Einstellungen,
+    /// einmal, atomar (keine Zwischendatei bleibt liegen).
+    #[test]
+    fn emergency_save_writes_session_and_settings() {
+        let (mut win, dir) = window("panic");
+        let state = dir.join("state.json");
+        let settings = dir.join("settings.json");
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let (st, c) = (state.clone(), calls.clone());
+        let save: super::super::SaveFn = std::rc::Rc::new(move |session, skin, w| {
+            c.set(c.get() + 1);
+            crate::start::state_to_save(session, None, skin)
+                .save(&st)
+                .unwrap();
+            w.settings.save(w.settings_path.as_ref().unwrap()).unwrap();
+        });
+        let base = super::super::Windows {
+            settings_path: Some(settings.clone()),
+            ..Default::default()
+        };
+        win.set_emergency_save(save, dir.join("x.acs5"), base);
+        win.emergency_save();
+        win.emergency_save();
+        assert_eq!(calls.get(), 1, "einmal");
+        let saved = jam_session::state::SessionState::load(&state)
+            .unwrap()
+            .unwrap();
+        assert!(!saved.is_empty());
+        let text = std::fs::read_to_string(&state).unwrap();
+        assert!(text.contains("1.wav") && text.contains("3.wav"));
+        assert!(settings.exists());
+        assert!(!dir.join("state.json.tmp").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

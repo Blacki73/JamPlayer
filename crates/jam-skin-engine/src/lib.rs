@@ -58,7 +58,7 @@ pub use form::{
 pub use library::{LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
 pub use playback::{
     format_size, CoverArt, EqualizerValues, PlayStatus, PlaybackState, PlaylistData, RadioCapture,
-    StateFile, TrackData,
+    StateFile, TrackData, Tracks,
 };
 pub use providers::{Binding, ProviderState, SkinProvider, SkinProviders};
 pub use resources::{

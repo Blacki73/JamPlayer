@@ -5484,3 +5484,34 @@ Angepasste Tests: keine.
 - Doku: BUILD.md (make fuzz, Abschnitt Fuzzing), PLAN §3 (Fuzzing), CHANGELOG 0.10.0 (in Arbeit).
 Angepasste Tests: keine.
 2026-12-24 Spec-Team: H1/H2 zusammengeführt (b09967f), Antworten 436–440; BUG-046–052 behoben bzw. umgangen.
+
+2026-12-24 Implementierungs-Team: H3 „Speicher und Tempo“ und H4 „Playlist Rückgängig/
+  Wiederholen“ auf t10-h3 (ab f4f9602), Rückfragen 441–444; dazu Antwort 437 (Sichern bei
+  einer Panik im Oberflächen-Thread). Version bleibt 0.9.0.
+- Messwerkzeug (441): make bench (Release, je Fall ein Prozess; apps/jamplayer/src/bench.rs,
+  testskin::skin_scaled für den 4K-Skin 1×/2×/4× mit 8 großen verborgenen Texturen;
+  Bibliothek und Playlist mit 50 000 Titeln, Daten im Test erzeugt). Vorher gemessen mit
+  demselben Werkzeug auf einem Export von f4f9602; Werte im CHANGELOG.
+- Engpässe: Skin-Bilder erst bei Bedarf entpacken (444); Zeilen der angezeigten Playlist
+  zwischengespeichert und geteilt (jam_skin_engine::Tracks, RowCache in der App, Bewertungen
+  nur bei geänderter Bibliothek); Gruppen/Kennung/Zeilen der Liste je Inhalt zwischengespeichert,
+  nur sichtbare Zeilen zeichnen; jam-playlist remove/move/remove_duplicates linear,
+  Ergänzen vor dem Sortieren in einem Durchgang (update_all), Sortierschlüssel Pfad einmal.
+  Bibliothek unverändert (kein Engpass).
+- H4 (442): jam_playlist::undo (Splice/Reihenfolge/Umbenennen/Wiederherstellen), Grenzen 50
+  Schritte bzw. 64 MiB; PlaylistSet::undo/redo; Löschen einer Playlist im Verlauf der
+  Nachbarin; Tastenkürzel undo/redo (Strg+Z, Umschalt+Strg+Z), pmMisc-Einträge aktiv;
+  Auswahl der wieder eingefügten Einträge (Form::key_playlist_select).
+- 437/443: jam_render::window fängt Paniken je Ereignis ab, ruft WindowContent::emergency_save
+  (JamPlayer: dieselbe Speicherfunktion wie beim Beenden, main::save_all) und endet mit
+  Fehler; jam_session::state::write_atomic mit fsync für Sitzung und Einstellungen.
+- Tests: jam-playlist undo_* (jede Änderungsart, Folgen, Sperre, Grenze, 50 000 Einträge),
+  jam-render panic_in_event_saves_and_stops, jamplayer undo_redo_menu_and_keys,
+  undo_rename_and_delete, emergency_save_writes_session_and_settings,
+  hidden_textures_stay_packed.
+- API-Änderung: PlaylistSet::remove liefert () statt der entfernten Playlist (sie liegt im
+  Verlauf); PlaybackState::playlist und PlaylistData::entries sind Tracks (geteilt).
+- Doku: BUILD.md (make bench, Abschnitt Messungen), PLAN H3/H4, CHANGELOG 0.10.0.
+Angepasste Tests: plmisc misc_menu_items (Rückgängig/Wiederholen nach dem Verlauf statt immer
+  ausgegraut); Test-Literale der Playlist auf Tracks umgestellt (.into()).
+

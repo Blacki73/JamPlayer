@@ -271,12 +271,52 @@ pub struct ForeignObject {
     pub visible: bool,
 }
 
+/// H3: Bild, erst beim ersten Zugriff entpackt (verborgene Objekte und nie gezeigte Bilder
+/// kosten nur die gepackten Daten). Kopien des Formulars teilen das Ergebnis.
+#[derive(Debug, Clone)]
+struct LazyImage {
+    reference: String,
+    data: Option<Arc<[u8]>>,
+    cell: Arc<std::sync::OnceLock<Option<Arc<SkinImage>>>>,
+}
+
+impl LazyImage {
+    fn missing(reference: &str) -> LazyImage {
+        LazyImage {
+            reference: reference.to_owned(),
+            data: None,
+            cell: Arc::new(std::sync::OnceLock::from(None)),
+        }
+    }
+
+    fn get(&self) -> Option<&Arc<SkinImage>> {
+        self.cell
+            .get_or_init(|| {
+                let data = self.data.as_ref()?;
+                match read_image(data) {
+                    Ok(i) => Some(Arc::new(i)),
+                    Err(e) => {
+                        // Signatur wurde beim Laden geprüft; Fehler im Inhalt erst jetzt
+                        eprintln!("Bild „{}“ nicht lesbar: {e}", self.reference);
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    /// Schon entpackt?
+    fn decoded(&self) -> bool {
+        self.cell.get().is_some_and(Option::is_some)
+    }
+}
+
 /// Ein Formular (Layout-Dokument) mit aufgelösten Bildern.
 #[derive(Debug, Clone)]
 pub struct Form {
     name: String,
     nodes: Vec<Node>,
-    images: HashMap<String, Option<Arc<SkinImage>>>,
+    images: HashMap<String, LazyImage>,
     warnings: Vec<String>,
     resources: Resources,
     providers: SkinProviders,
@@ -315,6 +355,8 @@ pub struct Form {
     running_ms: Option<u64>,
     /// Bedienzustand der Playlists (Knoten → Auswahl, Fokus, Bildlauf; T4).
     playlist_ui: HashMap<usize, PlaylistUi>,
+    /// Zwischenspeicher der Playlist (Gruppen, Zeilen; H3).
+    pl_cache: std::cell::RefCell<lists::PlCache>,
     /// Vom Benutzer verschobene Teiler (`LayoutSplitView`, W2): Größe des Nicht-Client-Kinds.
     split_sizes: HashMap<usize, i32>,
     /// Bildlauf der `LayoutScrollView` (W4): Knoten → Versatz und Inhaltskennung.
@@ -488,6 +530,7 @@ impl Form {
             input: Default::default(),
             running_ms: None,
             playlist_ui: HashMap::new(),
+            pl_cache: Default::default(),
             split_sizes: HashMap::new(),
             scroll_views: HashMap::new(),
             line_marks: HashMap::new(),
@@ -1752,22 +1795,42 @@ impl Form {
             None => {
                 self.warnings
                     .push(format!("Bild „{reference}“ nicht gefunden"));
-                None
+                LazyImage::missing(reference)
             }
-            Some(r) => match read_image(&r.data) {
-                Ok(i) => Some(Arc::new(i)),
-                Err(e) => {
-                    self.warnings
-                        .push(format!("Bild „{reference}“ nicht lesbar: {e}"));
-                    None
-                }
+            // H3: nur die Signatur jetzt prüfen, entpackt wird beim ersten Zugriff
+            Some(r)
+                if ![&b"ACLIMG32"[..], b"ASEIMG32", b"MySknImg"]
+                    .iter()
+                    .any(|m| r.data.starts_with(m)) =>
+            {
+                self.warnings.push(format!(
+                    "Bild „{reference}“ nicht lesbar: unbekanntes Bildformat"
+                ));
+                LazyImage::missing(reference)
+            }
+            Some(r) => LazyImage {
+                reference: reference.to_owned(),
+                data: Some(Arc::from(r.data.as_slice())),
+                cell: Arc::default(),
             },
         };
         self.images.insert(key, img);
     }
 
+    /// Bild nach Name (entpackt es beim ersten Zugriff).
+    fn image_arc(&self, name: &str) -> Option<Arc<SkinImage>> {
+        self.images.get(&name.to_lowercase())?.get().cloned()
+    }
+
     fn image_named(&self, name: &str) -> Option<&SkinImage> {
-        self.images.get(&name.to_lowercase())?.as_deref()
+        self.images.get(&name.to_lowercase())?.get().map(|a| &**a)
+    }
+
+    /// Ist das Bild `name` schon entpackt (H3: erst bei Bedarf; Diagnose und Tests)?
+    pub fn image_decoded(&self, name: &str) -> bool {
+        self.images
+            .get(&name.to_lowercase())
+            .is_some_and(LazyImage::decoded)
     }
 
     fn image_of(&self, i: usize) -> Option<&SkinImage> {

@@ -1447,3 +1447,147 @@ pub fn acs5_with_top_max(max: &str) -> Vec<u8> {
         .unwrap()
         .data
 }
+
+/// H3: Eigenschaften, deren Wert (Liste ganzer Zahlen) beim Hochskalieren mit `k` malgenommen
+/// wird.
+const SCALED_PROPS: [&str; 10] = [
+    "SizeMinimal",
+    "SizeMaximal",
+    "Height",
+    "InitialSize",
+    "Borders",
+    "ContentOffsets",
+    "AlignmentMargins",
+    "TextOffsets",
+    "Padding",
+    "Spacing",
+];
+
+fn scale_list(v: &str, k: i64) -> String {
+    v.split(',')
+        .map(|p| match p.trim().parse::<i64>() {
+            Ok(n) => (n * k).to_string(),
+            Err(_) => p.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn scale_element(e: &mut Element, k: i64) {
+    if e.name == "property" {
+        let name = e.get_attr("name").unwrap_or_default().to_owned();
+        for (a, v) in e.attributes.iter_mut() {
+            let scale = match a.as_str() {
+                "margins" | "Size" => name == "PlaceInfo",
+                "value" => SCALED_PROPS.contains(&name.as_str()),
+                _ => false,
+            };
+            if scale {
+                *v = scale_list(v, k);
+            }
+        }
+    }
+    for c in &mut e.children {
+        scale_element(c, k);
+    }
+}
+
+/// Bild mit Faktor `k` vergrößern (nächster Nachbar; die Einzelbilder bleiben gleich groß
+/// zueinander), Ränder mitskaliert.
+fn scale_image(data: &[u8], k: u32) -> Option<Vec<u8>> {
+    let mut img = jam_skin_format::image::read_image(data).ok()?;
+    let p = img.pixels.as_mut()?;
+    let (w, h) = (p.width, p.height);
+    let mut out = Vec::with_capacity((w * h * k * k * 4) as usize);
+    for y in 0..h * k {
+        let row = &p.data[((y / k) * w * 4) as usize..((y / k + 1) * w * 4) as usize];
+        for x in 0..w * k {
+            let i = ((x / k) * 4) as usize;
+            out.extend_from_slice(&row[i..i + 4]);
+        }
+    }
+    p.width = w * k;
+    p.height = h * k;
+    p.data = out;
+    let ki = k as i32;
+    if let Some(l) = img.layout.as_mut() {
+        let m = &mut l.margins;
+        (m.left, m.top, m.right, m.bottom) = (m.left * k, m.top * k, m.right * k, m.bottom * k);
+        let c = &mut l.content_offsets;
+        (c.left, c.top, c.right, c.bottom) = (c.left * ki, c.top * ki, c.right * ki, c.bottom * ki);
+        for t in &mut l.tile_areas {
+            t.position *= ki;
+            t.length *= ki;
+        }
+    }
+    img.source = ImageFormat::Aclimg32;
+    img.fram = None;
+    img.ifam = None;
+    img.xdpi = Some((96 * k).min(u32::from(u16::MAX)) as u16);
+    write_aclimg32(&img).ok()
+}
+
+/// H3 Fall A: [`skin_with_forms`] mit Faktor `k` hochskaliert (Bilder, Lagen, Größen,
+/// Schrifthöhen; „2×/4× DPI“) und mit `textures` zusätzlichen großen Hintergründen
+/// (je 480·k × 270·k, verlaufend gefärbt) in verborgenen Containern des Hauptfensters – wie
+/// Skins mit vielen großen Texturen für Zustände, die nur zeitweise zu sehen sind.
+pub fn skin_scaled(k: u32, textures: u32) -> Skin {
+    let mut s = skin_with_forms();
+    let ki = i64::from(k);
+    for r in &mut s.resources {
+        match r.kind {
+            ResourceKind::Image => {
+                if let Some(d) = scale_image(&r.data, k) {
+                    r.data = d;
+                }
+            }
+            ResourceKind::Layout => {
+                let Ok((_, doc)) = jam_skin_format::xml::read_any(&r.data) else {
+                    continue;
+                };
+                let Ok(mut root) = doc.into_single_root() else {
+                    continue;
+                };
+                scale_element(&mut root, ki);
+                if r.name == "AIMPMainForm" {
+                    if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
+                        for t in 0..textures {
+                            items.children.push(item(
+                                "LayoutContainer",
+                                &format!("Big{t}"),
+                                vec![
+                                    prop("Alignment", "laClient"),
+                                    prop("Texture", &format!("BigTex{t}")),
+                                    prop("Visible", "0"),
+                                ],
+                            ));
+                        }
+                    }
+                }
+                if let Ok(d) = write_sxml(&root) {
+                    r.data = d;
+                }
+            }
+            _ => {}
+        }
+    }
+    for t in 0..textures {
+        let (w, h) = (480 * k, 270 * k);
+        s.resources
+            .push(image(&format!("BigTex{t}"), w, h, 1, |_, x, y| {
+                px(
+                    (x * 255 / w) as u8,
+                    (y * 255 / h) as u8,
+                    (t * 40 % 256) as u8,
+                )
+            }));
+    }
+    s
+}
+
+/// [`skin_scaled`] als ACS5-Datei.
+pub fn acs5_scaled(k: u32, textures: u32) -> Vec<u8> {
+    write_acs5(&skin_scaled(k, textures), &[7u8; 16])
+        .unwrap()
+        .data
+}

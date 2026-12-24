@@ -198,7 +198,7 @@ fn track(dir: &str, n: usize, secs: u64, size: u64) -> TrackData {
 
 fn state(entries: Vec<TrackData>, current: Option<usize>) -> PlaybackState {
     PlaybackState {
-        playlist: entries,
+        playlist: entries.into(),
         playlist_current: current,
         ..PlaybackState::default()
     }
@@ -598,7 +598,8 @@ fn two_groups() {
             track("/a/x", 1, 10, 1),
             track("/a/x", 2, 10, 1),
             track("/b/y", 3, 10, 1),
-        ],
+        ]
+        .into(),
         current: None,
         ..Default::default()
     };

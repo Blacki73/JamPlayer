@@ -135,6 +135,16 @@ impl Form {
         Some(self.target_form(&forms)?.playlist_ui(k))
     }
 
+    /// Einträge `items` (Indizes) der Playlist, die Tasten erhält, auswählen und den ersten
+    /// fokussieren und zeigen (H4). Liefert, ob neu zu zeichnen ist.
+    pub fn key_playlist_select(&mut self, items: &[usize]) -> bool {
+        let Some((forms, k)) = self.key_playlist() else {
+            return false;
+        };
+        self.target_form_mut(&forms)
+            .is_some_and(|f| f.playlist_select_items(k, items))
+    }
+
     /// Farbe `FontDisabled` der Gruppe `menu` (Schema), falls der Skin sie setzt (X3,
     /// `skin-list-controls.md` §3.9).
     pub fn scheme_disabled_color(&self) -> Option<u32> {
@@ -185,7 +195,7 @@ impl Form {
         let image = |name: &str| {
             let t = TextureRef::parse(props::find(list, name)?);
             let r = self.resources.resolve_texture(&t)?;
-            self.images.get(&r.image.to_lowercase())?.clone()
+            self.image_arc(&r.image)
         };
         look.texture = image("Texture");
         look.gutter = image("TextureGutter");

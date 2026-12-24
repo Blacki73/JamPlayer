@@ -698,9 +698,40 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         library_file: library_file(args.session_file.as_deref()),
         cover_dir: cover_dir(args.session_file.as_deref()),
     };
-    let (session, skin, windows) = skinwin::run(&skin, session, Some(opener), desk, windows)?;
+    // Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437)
+    let session_file = args.session_file.clone();
+    let save: skinwin::SaveFn = std::rc::Rc::new(move |session, skin, windows| {
+        save_all(
+            session_file.as_deref(),
+            saved.clone(),
+            session,
+            skin,
+            windows,
+        );
+    });
+    let (session, skin, windows) = skinwin::run(
+        &skin,
+        session,
+        Some(opener),
+        desk,
+        windows,
+        Some(save.clone()),
+    )?;
     // Stream-Aufnahme (Y3): laufende Dateien abschließen
     radio::finish_recordings();
+    save(session.as_ref(), &skin, &windows);
+    Ok(())
+}
+
+/// Einstellungen und Sitzung (Playlists, Skin, Fenster) speichern, je atomar; Fehler auf
+/// stderr.
+fn save_all(
+    session_file: Option<&std::path::Path>,
+    saved: Option<jam_session::state::SessionState>,
+    session: Option<&Session>,
+    skin: &std::path::Path,
+    windows: &skinwin::Windows,
+) {
     if let Some(p) = &windows.settings_path {
         if let Err(e) = windows.settings.save(p) {
             eprintln!(
@@ -715,10 +746,10 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             );
         }
     }
-    if let Some(path) = &args.session_file {
-        let mut st = start::state_to_save(session.as_ref(), saved, &skin);
+    if let Some(path) = session_file {
+        let mut st = start::state_to_save(session, saved, skin);
         st.equalizer_window = windows.equalizer;
-        st.windows = windows.layout;
+        st.windows = windows.layout.clone();
         st.close_to_tray = windows.close_to_tray;
         if let Err(e) = st.save(path) {
             eprintln!(
@@ -733,7 +764,6 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
             );
         }
     }
-    Ok(())
 }
 
 /// Ort der Bibliothek (W1, Rückfrage 219): zur Standard-Sitzung

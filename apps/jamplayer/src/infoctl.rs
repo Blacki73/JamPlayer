@@ -253,7 +253,7 @@ impl FormWindow {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        live.tracks.remove(path);
+        live.rows.forget(&mut live.tracks, path);
         let s = &mut live.session;
         let lists: Vec<_> = s.playlists.all().iter().map(|l| l.id).collect();
         for id in lists {

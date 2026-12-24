@@ -682,6 +682,8 @@ set.pc.delete.days = nach {n} Tagen
 set.pc.note = Aktualisiert wird beim Start und im gewählten Abstand. „Neueste Folge laden“\nlädt eine neue Folge sofort herunter. Gelöscht werden nur geladene, gehörte Folgen\nim Podcast-Ordner ($XDG_DATA_HOME/jamplayer/podcasts).
 keys.podcasts = Podcasts öffnen
 keys.podcast_subscribe = Podcast abonnieren
+keys.undo = Playlist: Rückgängig
+keys.redo = Playlist: Wiederholen
 pl.group.radio = Radio
 pl.radio = Radio
 

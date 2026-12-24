@@ -187,12 +187,10 @@ pub fn start_session(
         }
         let id = session.playlists.create("Default");
         let _ = session.playlists.set_active(id);
-        session
-            .playlists
-            .get_mut(id)
-            .map_err(|e| e.to_string())?
-            .add(entries)
-            .map_err(|e| e.to_string())?;
+        let list = session.playlists.get_mut(id).map_err(|e| e.to_string())?;
+        list.add(entries).map_err(|e| e.to_string())?;
+        // H4: Dateien vom Start sind kein Schritt
+        list.clear_history();
         if !session.play() {
             return Err(crate::i18n::tr("msg.nothing_playable").into());
         }

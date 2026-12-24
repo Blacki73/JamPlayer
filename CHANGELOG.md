@@ -17,6 +17,47 @@
   der Fehler gemeldet, der Player läuft weiter (Rückfrage 437). Neue Grenzen: Bilder aus
   Dateien höchstens 64 Mpx (PNG, JPEG, Skin-Bilder), entpackte Skin-Daten je Strom höchstens
   256 MiB, Playlist-Dateien 64 MiB, OPML 16 MiB, Bindungsausdrücke Tiefe 64 (Rückfrage 438).
+- **Playlist: Rückgängig/Wiederholen (H4):** Strg+Z / Umschalt+Strg+Z (belegbar) und die
+  Einträge im Menü „Verschiedenes“ (`pmMisc`) nehmen Hinzufügen, Einfügen (auch aus der
+  Zwischenablage), Entfernen (alle Arten), Verschieben, Sortieren, Umbenennen und das Löschen
+  einer Playlist zurück bzw. wiederholen es; je Playlist bis zu 50 Schritte (64 MiB), nicht
+  über einen Neustart. Die Wiedergabe läuft weiter, wieder eingefügte Einträge sind
+  ausgewählt (Rückfrage 442).
+- **Sichern bei einem Absturz der Oberfläche (Antwort 437):** Eine Panik im Oberflächen-Thread
+  sichert vor dem Beenden Playlists, Sitzung, Einstellungen und Bibliothek; Dateien werden
+  atomar geschrieben, jetzt mit `fsync` (Rückfrage 443).
+- **`make bench` (H3):** Messungen zu Speicher und Tempo (Rückfrage 441), siehe BUILD.md.
+
+### Geändert
+
+- **Speicher und Tempo (H3).** Gemessen mit `make bench` (Release, je Fall ein Prozess),
+  vorher = Stand 0.9.0/H2 (f4f9602) mit demselben Messwerkzeug:
+
+  | Fall | Größe | vorher | nachher |
+  |---|---|---|---|
+  | 4K-Skin 1× | Start bis erstes Bild | 88 ms | 27 ms |
+  | 4K-Skin 2× | Start bis erstes Bild | 130 ms | 38 ms |
+  | 4K-Skin 4× | Start bis erstes Bild | 306 ms | 64 ms |
+  | 4K-Skin 4× | Speicher nach Start / Spitze | +153 / +180 MiB | +6 / +16 MiB |
+  | 4K-Skin 4× | Skinwechsel zurück | 254 ms | 64 ms |
+  | 4K-Skin 4× | Bild im Leerlauf / bei Wiedergabe | 21 / 22 ms | 21 / 21 ms |
+  | Playlist 50 000 | Laden bis Bild | 526 ms | 203 ms |
+  | Playlist 50 000 | Takt im Leerlauf | 25,6 ms | 0,01 ms |
+  | Playlist 50 000 | Takt+Bild bei Wiedergabe | 386 ms | 19 ms |
+  | Playlist 50 000 | Bildlauf Seite+Bild | 296 ms | 18 ms |
+  | Playlist 50 000 | Sortieren Titel / Pfad | 1455 / 409 ms | 95 / 60 ms |
+  | Playlist 50 000 | Speicher Spitze | +150 MiB | +127 MiB |
+  | Playlist 50 000 | Sitzung speichern | 43 ms | 70 ms (jetzt mit `fsync`) |
+  | Bibliothek 50 000 | Öffnen bis Bild / Suche / Gruppieren (Mittel) | 431 / 68 / 129 ms | 416 / 63 / 129 ms |
+
+  Ursachen und Abhilfen: Skin-Bilder werden erst beim ersten Zeichnen entpackt (verborgene
+  Texturen kosten nur die gepackten Daten, Rückfrage 444); die Zeilen der angezeigten
+  Playlist werden nur bei geändertem Inhalt neu aufgebaut und zwischen Zustand, Pin-Tabelle
+  und Liste geteilt statt je Takt kopiert und verglichen; Gruppen, Kennung und Zeilen der
+  Liste werden je Inhalt zwischengespeichert, gezeichnet werden nur die sichtbaren Zeilen;
+  Entfernen, Verschieben, Doppelte entfernen und das Ergänzen der Angaben vor dem Sortieren
+  waren quadratisch, Sortieren nach Pfad bildet die Schlüssel einmal. Die Bibliothek war
+  nicht der Engpass und ist unverändert.
 
 ### Behoben
 

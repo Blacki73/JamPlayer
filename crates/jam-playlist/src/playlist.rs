@@ -1,10 +1,12 @@
 //! Playlist und Sammlung mehrerer Playlists.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 
 use crate::entry::{Entry, EntryId};
+use crate::undo::{apply_order, apply_splice, Change, EditKind, History, Step};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PlaylistId(pub u64);
@@ -51,6 +53,21 @@ pub struct Playlist {
     locked: bool,
     entries: Vec<Entry>,
     next_entry: u64,
+    /// H3: Stand des Inhalts; jede Änderung (auch der Angaben eines Eintrags) zählt hoch.
+    revision: u64,
+    /// H4: Rückgängig/Wiederholen.
+    pub(crate) history: History,
+}
+
+/// Ergebnis von Rückgängig/Wiederholen (H4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undone {
+    /// Playlist, die danach angezeigt werden soll (bei einer wiederhergestellten die neue).
+    pub playlist: PlaylistId,
+    /// Art des Schritts.
+    pub kind: EditKind,
+    /// Einträge, die (wieder) eingefügt wurden (für Auswahl und Fokus).
+    pub entries: Vec<EntryId>,
 }
 
 impl Playlist {
@@ -62,11 +79,46 @@ impl Playlist {
             locked: false,
             entries: Vec::new(),
             next_entry: 1,
+            revision: 0,
+            history: History::default(),
         }
     }
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// Stand des Inhalts (H3): ändert sich mit jeder Änderung der Einträge.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Verlauf für Rückgängig/Wiederholen (H4).
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// Verlauf verwerfen (z. B. nach dem Wiederherstellen beim Start).
+    pub fn clear_history(&mut self) {
+        self.history.clear();
+    }
+
+    /// Reihenfolge `before` (Kennungen) als Schritt ablegen, falls sie sich geändert hat.
+    fn record_order(&mut self, kind: EditKind, before: Vec<EntryId>) {
+        let changed = before.len() != self.entries.len()
+            || before.iter().zip(&self.entries).any(|(a, e)| *a != e.id);
+        if changed {
+            self.touch();
+            self.history.record(Step::new(kind, Change::Order(before)));
+        }
+    }
+
+    fn ids(&self) -> Vec<EntryId> {
+        self.entries.iter().map(|e| e.id).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -99,10 +151,20 @@ impl Playlist {
         match self.entries.iter_mut().find(|e| e.id == id) {
             Some(e) => {
                 f(e);
+                self.touch();
                 true
             }
             None => false,
         }
+    }
+
+    /// Angaben aller Einträge ändern (wie [`Playlist::update`], in einem Durchgang; H3:
+    /// `update` je Kennung war bei 50 000 Einträgen quadratisch). `f` erhält Index und Eintrag.
+    pub fn update_all(&mut self, mut f: impl FnMut(usize, &mut Entry)) {
+        for (k, e) in self.entries.iter_mut().enumerate() {
+            f(k, e);
+        }
+        self.touch();
     }
 
     fn check(&self) -> Result<()> {
@@ -137,7 +199,19 @@ impl Playlist {
                 e
             })
             .collect();
+        let n = new.len();
         self.entries.splice(index..index, new);
+        if n > 0 {
+            self.touch();
+            let take = (index..index + n).collect();
+            self.history.record(Step::new(
+                EditKind::Add,
+                Change::Splice {
+                    take,
+                    put: Vec::new(),
+                },
+            ));
+        }
         Ok(ids)
     }
 
@@ -185,6 +259,9 @@ impl Playlist {
             return false;
         }
         self.entries = out;
+        // ohne Schritt: die Stellen im Verlauf stimmen nicht mehr (H4)
+        self.history.clear();
+        self.touch();
         true
     }
 
@@ -216,32 +293,55 @@ impl Playlist {
             return false;
         }
         self.entries = out;
+        self.history.clear();
+        self.touch();
         true
     }
 
     /// Entfernt die angegebenen Einträge; gibt die Anzahl zurück.
     pub fn remove(&mut self, ids: &[EntryId]) -> Result<usize> {
+        // H3: Menge statt Liste (50 000 aus 50 000 war quadratisch)
+        let ids: HashSet<EntryId> = ids.iter().copied().collect();
         self.remove_where(|e| ids.contains(&e.id))
     }
 
     /// Entfernt alle Einträge, auf die `pred` zutrifft (z. B. fehlende Dateien).
     pub fn remove_where(&mut self, mut pred: impl FnMut(&Entry) -> bool) -> Result<usize> {
         self.check()?;
-        let before = self.entries.len();
-        self.entries.retain(|e| !pred(e));
-        Ok(before - self.entries.len())
+        let mut removed: Vec<(usize, Entry)> = Vec::new();
+        let mut kept: Vec<Entry> = Vec::with_capacity(self.entries.len());
+        for (k, e) in std::mem::take(&mut self.entries).into_iter().enumerate() {
+            if pred(&e) {
+                removed.push((k, e));
+            } else {
+                kept.push(e);
+            }
+        }
+        self.entries = kept;
+        let n = removed.len();
+        if n > 0 {
+            self.touch();
+            self.history.record(Step::new(
+                EditKind::Remove,
+                Change::Splice {
+                    take: Vec::new(),
+                    put: removed,
+                },
+            ));
+        }
+        Ok(n)
     }
 
     pub fn clear(&mut self) -> Result<()> {
-        self.check()?;
-        self.entries.clear();
-        Ok(())
+        self.remove_where(|_| true).map(|_| ())
     }
 
     /// Verschiebt die Einträge (in ihrer bisherigen Reihenfolge) vor den Eintrag, der vorher an
     /// Position `to` stand (`to` = Länge: ans Ende).
     pub fn move_entries(&mut self, ids: &[EntryId], to: usize) -> Result<()> {
         self.check()?;
+        let before_ids = self.ids();
+        let ids: HashSet<EntryId> = ids.iter().copied().collect();
         let to = to.min(self.entries.len());
         let before = self.entries[..to]
             .iter()
@@ -253,51 +353,114 @@ impl Playlist {
         self.entries = rest;
         let at = to - before;
         self.entries.splice(at..at, moved);
+        self.record_order(EditKind::Move, before_ids);
         Ok(())
     }
 
     /// Stabile Sortierung.
     pub fn sort(&mut self, key: SortKey, descending: bool) -> Result<()> {
         self.check()?;
-        self.entries.sort_by(|a, b| {
-            let o = compare(a, b, key);
-            if descending {
-                o.reverse()
-            } else {
-                o
-            }
-        });
+        let before = self.ids();
+        let dir = |o: Ordering| if descending { o.reverse() } else { o };
+        // H3: Pfad/Dateiname einmal je Eintrag statt je Vergleich bilden
+        let text_key = |e: &Entry| match key {
+            SortKey::Path => Some(match &e.location {
+                Some(crate::Location::File(p)) => p.to_string_lossy().into_owned(),
+                Some(crate::Location::Url(u)) => u.clone(),
+                None => String::new(),
+            }),
+            SortKey::FileName => Some(
+                e.location
+                    .as_ref()
+                    .map(|l| l.display_name())
+                    .unwrap_or_default(),
+            ),
+            _ => None,
+        };
+        if matches!(key, SortKey::Path | SortKey::FileName) {
+            let keys: Vec<(String, std::time::Duration)> = self
+                .entries
+                .iter()
+                .map(|e| {
+                    (
+                        text_key(e).unwrap_or_default(),
+                        e.range.map(|r| r.start).unwrap_or_default(),
+                    )
+                })
+                .collect();
+            let mut idx: Vec<usize> = (0..keys.len()).collect();
+            idx.sort_by(|&i, &j| {
+                dir(natural_cmp(&keys[i].0, &keys[j].0).then(keys[i].1.cmp(&keys[j].1)))
+            });
+            let mut old: Vec<Option<Entry>> = std::mem::take(&mut self.entries)
+                .into_iter()
+                .map(Some)
+                .collect();
+            self.entries = idx.iter().filter_map(|&i| old[i].take()).collect();
+        } else {
+            self.entries.sort_by(|a, b| dir(compare(a, b, key)));
+        }
+        self.record_order(EditKind::Sort, before);
         Ok(())
     }
 
     pub fn reverse(&mut self) -> Result<()> {
         self.check()?;
+        let before = self.ids();
         self.entries.reverse();
+        self.record_order(EditKind::Sort, before);
         Ok(())
     }
 
     /// Ordnet zufällig an (`rand` liefert gleichverteilte Zahlen; Fisher-Yates).
     pub fn shuffle(&mut self, mut rand: impl FnMut() -> u64) -> Result<()> {
         self.check()?;
+        let before = self.ids();
         for i in (1..self.entries.len()).rev() {
             let j = (rand() % (i as u64 + 1)) as usize;
             self.entries.swap(i, j);
         }
+        self.record_order(EditKind::Sort, before);
         Ok(())
     }
 
     /// Entfernt doppelte Einträge (gleiche Quelle), der erste bleibt.
     pub fn remove_duplicates(&mut self) -> Result<usize> {
-        self.check()?;
-        let before = self.entries.len();
-        let mut seen: Vec<Entry> = Vec::with_capacity(before);
-        for e in std::mem::take(&mut self.entries) {
-            if !seen.iter().any(|s| s.same_source(&e)) {
-                seen.push(e);
+        // H3: Menge der Quellen statt Vergleich mit allen bisherigen (quadratisch)
+        let mut seen: HashSet<(Option<crate::Location>, Option<crate::Range>)> = HashSet::new();
+        self.remove_where(|e| !seen.insert((e.location.clone(), e.range)))
+    }
+
+    /// Schritt auf Inhalt oder Namen anwenden (H4). `Ok`: umgekehrter Schritt und die
+    /// eingefügten Einträge; `Err`: nicht anwendbar (gesperrt), der Schritt unverändert.
+    fn apply_step(&mut self, step: Step) -> std::result::Result<(Step, Vec<EntryId>), Step> {
+        let kind = step.kind;
+        match step.change {
+            Change::Splice { take, put } => {
+                if self.locked {
+                    return Err(Step::new(kind, Change::Splice { take, put }));
+                }
+                let new: Vec<EntryId> = put.iter().map(|(_, e)| e.id).collect();
+                let (entries, inv) = apply_splice(std::mem::take(&mut self.entries), take, put);
+                self.entries = entries;
+                self.touch();
+                Ok((Step::new(kind, inv), new))
             }
+            Change::Order(order) => {
+                if self.locked {
+                    return Err(Step::new(kind, Change::Order(order)));
+                }
+                let (entries, before) = apply_order(std::mem::take(&mut self.entries), &order);
+                self.entries = entries;
+                self.touch();
+                Ok((Step::new(kind, Change::Order(before)), Vec::new()))
+            }
+            Change::Rename(name) => {
+                let old = std::mem::replace(&mut self.name, name);
+                Ok((Step::new(kind, Change::Rename(old)), Vec::new()))
+            }
+            other => Err(Step::new(kind, other)),
         }
-        self.entries = seen;
-        Ok(before - self.entries.len())
     }
 
     /// Einträge, die alle Wörter der Suchanfrage enthalten (ohne Groß-/Kleinschreibung) in Titel,
@@ -463,13 +626,21 @@ impl PlaylistSet {
     }
 
     pub fn rename(&mut self, id: PlaylistId, name: impl Into<String>) -> Result<()> {
-        self.get_mut(id)?.name = name.into();
+        let p = self.get_mut(id)?;
+        let name = name.into();
+        if p.name != name {
+            let old = std::mem::replace(&mut p.name, name);
+            p.history
+                .record(Step::new(EditKind::Rename, Change::Rename(old)));
+        }
         Ok(())
     }
 
     /// Entfernt eine Playlist (auch gesperrte: die Sperre schützt den Inhalt, nicht die Karte –
-    /// Verhalten des Originals [UNBESTÄTIGT]). Aktiv wird die Nachbarkarte.
-    pub fn remove(&mut self, id: PlaylistId) -> Result<Playlist> {
+    /// Verhalten des Originals [UNBESTÄTIGT]). Aktiv wird die Nachbarkarte. H4: Das Löschen
+    /// liegt als Schritt im Verlauf der danach aktiven Playlist (Rückgängig stellt sie mit
+    /// ihrem Verlauf wieder her); gibt es keine andere mehr, ist es nicht rückgängig zu machen.
+    pub fn remove(&mut self, id: PlaylistId) -> Result<()> {
         let i = self
             .lists
             .iter()
@@ -482,7 +653,125 @@ impl PlaylistSet {
                 .get(i.min(self.lists.len().saturating_sub(1)))
                 .map(|p| p.id);
         }
-        Ok(p)
+        let host = self.active.or_else(|| {
+            self.lists
+                .get(i.min(self.lists.len().saturating_sub(1)))
+                .map(|p| p.id)
+        });
+        if let Some(h) = host.and_then(|h| self.lists.iter_mut().find(|p| p.id == h)) {
+            h.history.record(Step::new(
+                EditKind::DeletePlaylist,
+                Change::Restore {
+                    list: Box::new(p),
+                    index: i,
+                },
+            ));
+        }
+        Ok(())
+    }
+
+    /// H4: Letzten Schritt der Playlist `id` zurücknehmen. `Ok(None)`: nichts zurückzunehmen;
+    /// `Err(Locked)`: Inhalt gesperrt (der Schritt bleibt).
+    pub fn undo(&mut self, id: PlaylistId) -> Result<Option<Undone>> {
+        self.step(id, true)
+    }
+
+    /// H4: Zurückgenommenen Schritt der Playlist `id` wiederholen.
+    pub fn redo(&mut self, id: PlaylistId) -> Result<Option<Undone>> {
+        self.step(id, false)
+    }
+
+    fn step(&mut self, id: PlaylistId, undo: bool) -> Result<Option<Undone>> {
+        let i = self
+            .lists
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or(Error::UnknownPlaylist)?;
+        // Schritt vom einen Stapel nehmen, die Umkehrung auf den anderen legen
+        fn take(l: &mut Playlist, undo: bool) -> Option<Step> {
+            if undo {
+                l.history.pop_undo()
+            } else {
+                l.history.pop_redo()
+            }
+        }
+        fn give(l: &mut Playlist, undo: bool, s: Step) {
+            if undo {
+                l.history.push_redo(s);
+            } else {
+                l.history.push_undo(s);
+            }
+        }
+        fn keep(l: &mut Playlist, undo: bool, s: Step) {
+            give(l, !undo, s);
+        }
+        let Some(step) = take(&mut self.lists[i], undo) else {
+            return Ok(None);
+        };
+        let kind = step.kind;
+        match step.change {
+            Change::Restore {
+                list: mut restored,
+                index,
+            } => {
+                // gelöschte Playlist wieder einfügen; der Gegenschritt (erneut löschen) liegt
+                // in ihrem eigenen Verlauf, sie ist danach die angezeigte
+                let rid = restored.id;
+                give(&mut restored, undo, Step::new(kind, Change::DeleteSelf));
+                let at = index.min(self.lists.len());
+                self.lists.insert(at, *restored);
+                self.active = Some(rid);
+                Ok(Some(Undone {
+                    playlist: rid,
+                    kind,
+                    entries: Vec::new(),
+                }))
+            }
+            Change::DeleteSelf => {
+                if self.lists.len() < 2 {
+                    keep(
+                        &mut self.lists[i],
+                        undo,
+                        Step::new(kind, Change::DeleteSelf),
+                    );
+                    return Ok(None);
+                }
+                let p = self.lists.remove(i);
+                let host = self.lists[i.min(self.lists.len() - 1)].id;
+                self.active = Some(host);
+                let restore = Step::new(
+                    kind,
+                    Change::Restore {
+                        list: Box::new(p),
+                        index: i,
+                    },
+                );
+                let h = self.get_mut(host)?;
+                give(h, undo, restore);
+                Ok(Some(Undone {
+                    playlist: host,
+                    kind,
+                    entries: Vec::new(),
+                }))
+            }
+            change => {
+                let list = &mut self.lists[i];
+                match list.apply_step(Step::new(kind, change)) {
+                    Ok((inv, entries)) => {
+                        give(list, undo, inv);
+                        Ok(Some(Undone {
+                            playlist: id,
+                            kind,
+                            entries,
+                        }))
+                    }
+                    Err(s) => {
+                        keep(list, undo, s);
+                        Err(Error::Locked)
+                    }
+                }
+            }
+        }
     }
 
     /// Kopie mit neuer Kennung, direkt hinter dem Original.
@@ -498,6 +787,7 @@ impl PlaylistSet {
         copy.name = name.into();
         copy.locked = false;
         copy.smart = None;
+        copy.history = History::default();
         let new = copy.id;
         self.lists.insert(i + 1, copy);
         Ok(new)
@@ -699,5 +989,272 @@ mod tests {
         // unbekannte Kennung: neue
         assert!(p.replace_keeping(vec![with(EntryId(99), "http://d")], None));
         assert!(p.entries()[0].id != EntryId(99));
+    }
+
+    // --- H4: Rückgängig/Wiederholen ---
+
+    /// Inhalt als (Kennung, Name).
+    fn snap(s: &PlaylistSet, id: PlaylistId) -> Vec<(EntryId, String)> {
+        s.get(id)
+            .unwrap()
+            .entries()
+            .iter()
+            .map(|e| (e.id, e.display_name()))
+            .collect()
+    }
+
+    fn set_with(names: &[&str]) -> (PlaylistSet, PlaylistId) {
+        let mut s = PlaylistSet::new();
+        let id = s.create("L");
+        let l = s.get_mut(id).unwrap();
+        l.add(names.iter().map(|n| Entry::file(format!("/m/{n}"))))
+            .unwrap();
+        l.clear_history();
+        (s, id)
+    }
+
+    /// Änderung `f`, dann Rückgängig (= Zustand vorher, gleiche Kennungen), Wiederholen
+    /// (= Zustand nachher), noch einmal Rückgängig; liefert die Art des Schritts.
+    fn round_trip(names: &[&str], f: impl FnOnce(&mut Playlist)) -> EditKind {
+        let (mut s, id) = set_with(names);
+        let before = snap(&s, id);
+        f(s.get_mut(id).unwrap());
+        let after = snap(&s, id);
+        assert_ne!(before, after, "keine Änderung");
+        assert!(s.get(id).unwrap().history().can_undo());
+        let u = s.undo(id).unwrap().unwrap();
+        assert_eq!(snap(&s, id), before);
+        assert!(s.get(id).unwrap().history().can_redo());
+        let r = s.redo(id).unwrap().unwrap();
+        assert_eq!(snap(&s, id), after);
+        assert_eq!(u.kind, r.kind);
+        s.undo(id).unwrap().unwrap();
+        assert_eq!(snap(&s, id), before);
+        assert_eq!(s.undo(id).unwrap(), None, "nur ein Schritt");
+        u.kind
+    }
+
+    /// Jede Änderungsart ist ein Schritt, rückgängig und wiederholbar.
+    #[test]
+    fn undo_redo_every_kind() {
+        let abc = ["a", "b", "c", "d"];
+        assert_eq!(
+            round_trip(&abc, |l| {
+                l.add([Entry::file("/m/x")]).unwrap();
+            }),
+            EditKind::Add
+        );
+        assert_eq!(
+            round_trip(&abc, |l| {
+                l.insert(1, [Entry::file("/m/x"), Entry::file("/m/y")])
+                    .unwrap();
+            }),
+            EditKind::Add
+        );
+        assert_eq!(
+            round_trip(&abc, |l| {
+                let ids = [l.entries()[0].id, l.entries()[2].id];
+                l.remove(&ids).unwrap();
+            }),
+            EditKind::Remove
+        );
+        assert_eq!(
+            round_trip(&abc, |l| {
+                l.remove_where(|e| e.display_name() == "d").unwrap();
+            }),
+            EditKind::Remove
+        );
+        assert_eq!(round_trip(&abc, |l| l.clear().unwrap()), EditKind::Remove);
+        assert_eq!(
+            round_trip(&["a", "b", "a", "c", "b"], |l| {
+                assert_eq!(l.remove_duplicates().unwrap(), 2);
+            }),
+            EditKind::Remove
+        );
+        assert_eq!(
+            round_trip(&abc, |l| {
+                let ids = [l.entries()[0].id, l.entries()[1].id];
+                l.move_entries(&ids, 4).unwrap();
+            }),
+            EditKind::Move
+        );
+        assert_eq!(
+            round_trip(&["c", "a", "d", "b"], |l| l
+                .sort(SortKey::Path, false)
+                .unwrap()),
+            EditKind::Sort
+        );
+        assert_eq!(round_trip(&abc, |l| l.reverse().unwrap()), EditKind::Sort);
+        let mut n = 7u64;
+        assert_eq!(
+            round_trip(&["a", "b", "c", "d", "e", "f", "g", "h"], |l| l
+                .shuffle(|| {
+                    n = n.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    n >> 33
+                })
+                .unwrap()),
+            EditKind::Sort
+        );
+        // ohne Änderung kein Schritt
+        let (mut s, id) = set_with(&["a", "b"]);
+        let l = s.get_mut(id).unwrap();
+        l.sort(SortKey::Path, false).unwrap();
+        l.remove(&[EntryId(999)]).unwrap();
+        l.move_entries(&[], 0).unwrap();
+        assert!(!l.history().can_undo());
+    }
+
+    /// Umbenennen und Löschen einer Playlist (Schritt in der danach aktiven).
+    #[test]
+    fn undo_rename_and_delete_playlist() {
+        let mut s = PlaylistSet::new();
+        let a = s.create("A");
+        let b = s.create("B");
+        let c = s.create("C");
+        s.get_mut(b).unwrap().add([Entry::file("/m/1")]).unwrap();
+        s.rename(b, "Bravo").unwrap();
+        assert_eq!(
+            s.get(b).unwrap().history().undo_kind(),
+            Some(EditKind::Rename)
+        );
+        s.undo(b).unwrap().unwrap();
+        assert_eq!(s.get(b).unwrap().name, "B");
+        s.redo(b).unwrap().unwrap();
+        assert_eq!(s.get(b).unwrap().name, "Bravo");
+        // Löschen der aktiven B: C wird aktiv, der Schritt liegt dort
+        s.set_active(b).unwrap();
+        s.remove(b).unwrap();
+        assert_eq!(s.active(), Some(c));
+        assert_eq!(
+            s.get(c).unwrap().history().undo_kind(),
+            Some(EditKind::DeletePlaylist)
+        );
+        let u = s.undo(c).unwrap().unwrap();
+        assert_eq!(u.playlist, b);
+        assert_eq!(s.active(), Some(b));
+        let order: Vec<PlaylistId> = s.all().iter().map(|p| p.id).collect();
+        assert_eq!(order, [a, b, c], "an alter Stelle");
+        // mit Inhalt und eigenem Verlauf (Umbenennen, Hinzufügen)
+        assert_eq!(s.get(b).unwrap().name, "Bravo");
+        assert_eq!(s.get(b).unwrap().len(), 1);
+        // Wiederholen (in B) löscht sie wieder, Rückgängig (in C) stellt sie wieder her
+        assert_eq!(
+            s.get(b).unwrap().history().redo_kind(),
+            Some(EditKind::DeletePlaylist)
+        );
+        let r = s.redo(b).unwrap().unwrap();
+        assert_eq!(r.playlist, c);
+        assert!(s.get(b).is_none());
+        s.undo(c).unwrap().unwrap();
+        s.undo(b).unwrap().unwrap(); // Umbenennen
+        assert_eq!(s.get(b).unwrap().name, "B");
+        s.undo(b).unwrap().unwrap(); // Hinzufügen
+        assert!(s.get(b).unwrap().is_empty());
+        // letzte Playlist: Löschen ohne Schritt
+        let mut t = PlaylistSet::new();
+        let x = t.create("X");
+        t.remove(x).unwrap();
+        assert!(t.all().is_empty());
+    }
+
+    /// Folgen: mehrmals Rückgängig, Wiederholen, neue Änderung verwirft Wiederholen; Sperre.
+    #[test]
+    fn undo_sequences_and_lock() {
+        let (mut s, id) = set_with(&["a", "b", "c"]);
+        let s0 = snap(&s, id);
+        s.get_mut(id).unwrap().reverse().unwrap();
+        let s1 = snap(&s, id);
+        s.get_mut(id).unwrap().add([Entry::file("/m/d")]).unwrap();
+        let s2 = snap(&s, id);
+        let first = s.get(id).unwrap().entries()[0].id;
+        s.get_mut(id).unwrap().remove(&[first]).unwrap();
+        let s3 = snap(&s, id);
+        s.undo(id).unwrap();
+        s.undo(id).unwrap();
+        assert_eq!(snap(&s, id), s1);
+        s.redo(id).unwrap();
+        assert_eq!(snap(&s, id), s2);
+        assert_eq!(s.get(id).unwrap().history().len(), (2, 1));
+        // neue Änderung: Wiederholen verfällt
+        s.get_mut(id).unwrap().sort(SortKey::Path, true).unwrap();
+        assert!(!s.get(id).unwrap().history().can_redo());
+        assert_eq!(s.redo(id).unwrap(), None);
+        s.undo(id).unwrap();
+        assert_eq!(snap(&s, id), s2);
+        assert_ne!(snap(&s, id), s3);
+        // gesperrt: kein Rückgängig, der Schritt bleibt
+        s.get_mut(id).unwrap().set_locked(true);
+        assert_eq!(s.undo(id), Err(Error::Locked));
+        assert_eq!(snap(&s, id), s2);
+        s.get_mut(id).unwrap().set_locked(false);
+        s.undo(id).unwrap();
+        s.undo(id).unwrap();
+        assert_eq!(snap(&s, id), s0);
+        // Abgleich ohne Schritt (intelligente Playlist) verwirft den Verlauf
+        s.redo(id).unwrap();
+        let l = s.get_mut(id).unwrap();
+        assert!(l.sync_files(vec![Entry::file("/m/z")], None));
+        assert_eq!(l.history().len(), (0, 0));
+        // Kopie ohne Verlauf
+        let l = s.get_mut(id).unwrap();
+        l.add([Entry::file("/m/y")]).unwrap();
+        let copy = s.duplicate(id, "Kopie").unwrap();
+        assert!(!s.get(copy).unwrap().history().can_undo());
+    }
+
+    /// Grenze: höchstens `MAX_STEPS` Schritte, die ältesten fallen weg.
+    #[test]
+    fn undo_depth_is_limited() {
+        let (mut s, id) = set_with(&[]);
+        for k in 0..crate::undo::MAX_STEPS + 5 {
+            s.get_mut(id)
+                .unwrap()
+                .add([Entry::file(format!("/m/{k}"))])
+                .unwrap();
+        }
+        let mut n = 0;
+        while s.undo(id).unwrap().is_some() {
+            n += 1;
+        }
+        assert_eq!(n, crate::undo::MAX_STEPS);
+        assert_eq!(s.get(id).unwrap().len(), 5, "die ersten fünf bleiben");
+    }
+
+    /// Große Playlist (H3/H4): 50 000 Einträge sortieren, entfernen, rückgängig und
+    /// wiederholen in linearer Zeit; Speicher des Verlaufs je Schritt klein.
+    #[test]
+    fn undo_large_playlist_is_fast() {
+        let n = 50_000;
+        let names: Vec<String> = (0..n).map(|k| format!("{:05}", (k * 7919) % n)).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut s, id) = set_with(&refs);
+        let before = snap(&s, id);
+        let t = std::time::Instant::now();
+        s.get_mut(id).unwrap().sort(SortKey::Path, false).unwrap();
+        let sorted = snap(&s, id);
+        // jede zweite entfernen (25 000 Kennungen)
+        let ids: Vec<EntryId> = s
+            .get(id)
+            .unwrap()
+            .entries()
+            .iter()
+            .step_by(2)
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(s.get_mut(id).unwrap().remove(&ids).unwrap(), n / 2);
+        let dups = s.get_mut(id).unwrap().remove_duplicates().unwrap();
+        assert_eq!(dups, 0);
+        s.undo(id).unwrap().unwrap();
+        assert_eq!(snap(&s, id), sorted);
+        s.undo(id).unwrap().unwrap();
+        assert_eq!(snap(&s, id), before);
+        s.redo(id).unwrap().unwrap();
+        s.redo(id).unwrap().unwrap();
+        assert_eq!(s.get(id).unwrap().len(), n / 2);
+        let el = t.elapsed();
+        // Entwicklungsbau: großzügig; quadratisch wären es Minuten
+        assert!(el < std::time::Duration::from_secs(20), "{el:?}");
+        let bytes = s.get(id).unwrap().history().bytes();
+        assert!(bytes < 32 << 20, "{bytes}");
     }
 }
