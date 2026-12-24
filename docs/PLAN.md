@@ -390,6 +390,7 @@ Restpunkte aus Phase 9). Branch `testversion-0.10`, Schritt-Branches `t10-hN`.
 | **H3** | *(umgesetzt t10-h3, Rückfragen 441, 444; `make bench`)* **Speicher und Tempo:** großer 4K-Skin und Bibliothek 50 000 Titel messen (Speicher, Startzeit, Zeit je Bild); Engpässe beheben | Messwerte vorher/nachher im CHANGELOG |
 | **H4** | *(umgesetzt t10-h3, Rückfragen 442, 443)* **Playlist Rückgängig/Wiederholen** (Strg+Z / Umschalt+Strg+Z, Menü `pmMisc`; Rückfrage 422) | Tests für alle Änderungsarten |
 | **H5** | **Format-Grenzen:** Musepack SV7, APE Gleitkomma, DSD DoP-Ausgabe, DST [nach Aufwand, sonst Rückfrage] | Testdateien selbst erzeugt, bitgenaue bzw. Referenzvergleiche |
+| **H5b** | **ACS4-Kompatibilität** (Entscheidung des Projektinhabers 2026-12-24: Entwicklung auf ACS5 und ACS4 beschränken, ACS2/ACS3 ggf. später): alle lokalen ACS4-Skins starten zügig und sind bedienbar; Befund Spec-Team: WMP11/WMP12BetaX brauchen ~25 s bis zum Fenster (Debug-Bau) | Startzeit und Bedienprobe je ACS4-Skin; Vergleich mit AIMP im Referenz-Xvfb |
 | **H6** | **Abhängigkeiten:** winit 0.31.0 (falls erschienen) statt Beta, Aktualisierungen, Lizenzliste, Sicherheitsmeldungen (RustSec, offline gespiegelt) | `make ci`, Wayland-/Xvfb-Tests grün |
 | **H7** | **Freigabe 0.10.0** | wie F7; Pakete auch in `/workspace/dist/` |
 
@@ -444,3 +445,4 @@ Getroffen am 2026-12-11 durch den Projektinhaber:
 | Skin-Dateien | Analyse als Daten erlaubt, auch der kompilierten Skripte und Ausdrücke in ACS5 | Spec-Team darf Bytecode-Format aus Skin-Dateien ableiten (Phase 4/5, Risiko R2 entschärft). AIMP-Programmdateien bleiben tabu. |
 | Native Bibliotheken | Erlaubt, wenn keine brauchbare Rust-Alternative existiert | Jede C-Abhängigkeit wird mit Begründung in §3 eingetragen. Erste Fälle: libasound (ALSA), libpipewire. |
 | Plugins | Vorerst nur native Linux-Plugins | Phase 10: Rust-/C-ABI-Plugins (`.so`) sowie LV2/VST3 (Linux). Keine Windows-DLLs, keine Wine-Brücke. |
+| Skin-Formate | Entwicklung auf ACS5 und ACS4 beschränkt; ACS2/ACS3 bleiben im bisherigen Stand (Lesen, grobe Darstellung), weitere Arbeit ggf. später | Entscheidung des Projektinhabers 2026-12-24 |

@@ -5516,3 +5516,4 @@ Angepasste Tests: plmisc misc_menu_items (Rückgängig/Wiederholen nach dem Verl
   ausgegraut); Test-Literale der Playlist auf Tracks umgestellt (.into()).
 
 2026-12-24 Spec-Team: H3/H4 zusammengeführt (9b2c4b1), Antworten 441–444.
+2026-12-24 Projektinhaber: Entwicklung auf ACS5/ACS4-Skins beschränken, ältere ggf. später (PLAN §6, Schritt H5b).
