@@ -1,8 +1,15 @@
 # Änderungen
 
-## 0.12.0 – Testversion „Feinschliff“ (unveröffentlicht)
+## 0.12.0 – Testversion „Feinschliff“ (2026-12-24)
 
-**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.11.0.
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.11.0; die Datenbank wird nicht
+umgestellt. Das AppImage legt beim Start eine eigene Desktop-Datei unter
+`~/.local/share/applications` an, wenn keine installiert ist (abschaltbar mit
+`appimage_desktop_integration = false` in `settings.toml`). Der Eintrag „Standardgerät“ der
+Geräteauswahl heißt jetzt „Systemstandard“; ein gespeichertes Gerät bleibt gültig.
+
+Schwerpunkt: Feinschliff nach den Rückmeldungen zu 0.11.0 (S1–S13) – Podcasts,
+Terminal-Oberfläche, Messa und Deep Dark, Geräteliste, PipeWire und Wayland.
 
 ### Neu
 
@@ -51,6 +58,23 @@
   `RowColorHoveredText` statt schwarz (Rückfrage 509).
 - **Wayland-Symbol (S12, BUG-069):** Fenster schicken ihr Bild zusätzlich über
   `xdg-toplevel-icon-v1`, wo der Compositor es anbietet.
+- **Eigenes Equalizer-Fenster (S6):** Beschriftungen überlappen nicht mehr – „Vorverst.“ hat
+  eine eigene, breitere Fläche, die Frequenzen stehen abwechselnd in zwei Zeilen; das Fenster
+  ist dafür etwas größer (690×356).
+
+### Bekannte Grenzen
+
+- Name des Stroms in PipeWire (S11) und Symbol unter Wayland (S12) sind ohne PipeWire bzw.
+  Wayland-Leiste im Testsystem nur in Einheitentests geprüft; Sichtprüfung beim
+  Projektinhaber (Prüfliste).
+- Der Player startet sich beim Programmstart einmal selbst neu, um `PIPEWIRE_ALSA` zu setzen
+  (gleiche PID); eine selbst gesetzte Variable bleibt unverändert (Rückfrage 510).
+- Die Geräteliste zeigt ALSA-Namen; eine echte Liste der PipeWire-Senken mit ihren
+  Beschreibungen bräuchte eine eigene PipeWire-/Pulse-Ausgabe (vorgemerkt).
+- Fette Anfangsbuchstaben in der Bibliothek ohne Schnellsuche (BUG-065) ließen sich mit eigenen
+  Mustern nicht nachstellen (Rückfrage 509).
+- Weiter gültig: die Grenzen aus 0.11.0, 0.10.0, 0.9.0, 0.8.0 und 0.7.0 (siehe dort), außer
+  BUG-060 (AppImage und `kill`, behoben).
 
 ## 0.11.0 – Testversion „Rückmeldungen“ (2026-12-24)
 

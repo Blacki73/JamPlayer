@@ -833,3 +833,11 @@ Vorlage:
 - [UNBESTÄTIGT] Eine echte PipeWire-Geräteliste (Senken mit ihren Beschreibungen) bräuchte eine eigene PipeWire-/Pulse-Ausgabe; vorgemerkt für später, nicht Teil dieses Fehlers.
 - Lösung: `jam-audio/devices.rs` ordnet die Namen (Systemstandard, Soundserver, `plughw` je Kartenausgang, `hw`, Rest), blendet Kartennummern mit benanntem Gegenstück und `usbstream` aus; `short_list` für die kurze Liste mit gespeichertem Gerät; Schalter „Alle ALSA-Geräte anzeigen“, `--list-devices --all`.
 - Tests: devices.rs `short_list_one_entry_per_output`, `all_list_direct_then_rest_without_duplicates`, `saved_device_outside_short_list_stays`; settingsctl.rs `device_options_short_all_and_saved`; settingswin.rs `device_all_toggle_and_direct_note`.
+
+## BUG-071: Eigenes Equalizer-Fenster: Beschriftungen überlappen
+- Status: behoben in 0.12.0 (S6, 2026-12-24)
+- Komponente(n): apps/jamplayer/src/owneq.rs (eigenes Equalizer-Fenster, S8)
+- Symptom: „Vorverst.“ ist abgeschnitten, „11.2k“ und „16k“ laufen ineinander (Sichtprüfung des Spec-Teams mit Messa).
+- Ursache: Jede Frequenz hatte nur die Spaltenbreite des Schiebers (27 px), die Vorverstärkung 50 px; mit der Schrift des Skins reicht das nicht.
+- Lösung: Frequenzen abwechselnd in zwei Zeilen, je zwei Spalten breit um den Schieber zentriert; Vorverstärkung mit eigener Fläche (88 px); Fenster 690×356 statt 640×340.
+- Tests: owneq.rs `labels_do_not_overlap` (keine Überlappung, gemessene Textbreite passt, de/en), `hit_areas`.
