@@ -5,6 +5,14 @@
 //! entfernen, deren Datei fehlt oder nicht mehr unter einem Musikordner liegt (ihre Statistik
 //! bleibt verwaist erhalten), dann nur neue und geänderte Dateien lesen. Abbrechen behält das
 //! bis dahin Gelesene; das nächste Einlesen macht dort weiter.
+//!
+//! **Übernahme** (H5e, Antwort 480): hat die Datenbank noch keine Bibliothek, aber es gibt
+//! die bisherige `library.json`, steht die daraus gelesene Bibliothek sofort bereit; in die
+//! Datenbank schreibt sie ein Hintergrund-Faden ([`Progress::importing`], Statuszeile
+//! „Bibliothek wird übernommen …“). Die Marke `lib.created` kommt erst mit dem Abschluss;
+//! bricht das Programm vorher ab, übernimmt der nächste Start erneut. Änderungen in der
+//! Zwischenzeit haben eine neuere Generation und werden danach wie gewohnt geschrieben.
+//! Ebenso im Hintergrund: der Neuaufbau des Suchindex nach der Migration auf Version 2.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -68,6 +76,8 @@ pub struct Progress {
     pub cancelled: bool,
     /// nicht lesbare Dateien im letzten Durchlauf
     pub errors: usize,
+    /// H5e: die Bibliothek wird gerade in die Datenbank übernommen (Hintergrund)
+    pub importing: bool,
 }
 
 struct Shared {
@@ -86,6 +96,8 @@ struct Shared {
     last_save: Mutex<Instant>,
     /// Ein Einlesen zur Zeit
     scan_lock: Mutex<()>,
+    /// H5e: Übernahme in die Datenbank läuft
+    importing: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -101,7 +113,11 @@ impl Shared {
             return;
         }
         if let Some(db) = &self.db {
-            // H5d: nur die Änderungen, außerhalb der Sperre der Bibliothek
+            // H5d: nur die Änderungen, außerhalb der Sperre der Bibliothek. H5e: die Sperre
+            // der Datenbank zuerst – ein zweites Speichern wartet, bis das erste fertig und
+            // vermerkt ist (sonst schriebe es dieselben Zeilen, bei der Übernahme alle, noch
+            // einmal)
+            let db = lock(db);
             let pending = {
                 let mut lib = lock(&self.lib);
                 if !lib.is_dirty() && lib.change_log().is_empty() {
@@ -111,7 +127,7 @@ impl Shared {
                 lib.pending()
             };
             let gen = pending.generation;
-            match lock(db).write(&pending) {
+            match db.write(&pending) {
                 Ok(()) => {
                     lock(&self.lib).mark_saved(gen);
                     self.saved_gen.store(gen, Ordering::Relaxed);
@@ -296,6 +312,8 @@ fn is_cover_name(p: &Path) -> bool {
 pub struct LibraryService {
     shared: Arc<Shared>,
     scanner: Mutex<Option<JoinHandle<()>>>,
+    /// H5e: Übernahme in die Datenbank (Hintergrund)
+    importer: Mutex<Option<JoinHandle<()>>>,
     watcher: Mutex<Option<Watcher>>,
     debounce: Duration,
 }
@@ -347,21 +365,66 @@ impl LibraryService {
                 saved_gen: AtomicU64::new(generation),
                 last_save: Mutex::new(Instant::now()),
                 scan_lock: Mutex::new(()),
+                importing: AtomicBool::new(false),
             }),
             scanner: Mutex::new(None),
+            importer: Mutex::new(None),
             watcher: Mutex::new(None),
             debounce: DEBOUNCE,
         };
+        if s.shared.db.is_some() && lock(&s.shared.lib).change_log().is_all() {
+            s.start_import();
+        }
         (s, warning)
     }
 
+    /// H5e: ganz geänderte Bibliothek (Übernahme, Neuaufbau) im Hintergrund schreiben.
+    fn start_import(&self) {
+        let sh = self.shared.clone();
+        sh.importing.store(true, Ordering::Relaxed);
+        let h = std::thread::Builder::new()
+            .name("jam-library-import".into())
+            .spawn(move || {
+                if let Err(m) = jam_core::guard("Bibliothek übernehmen", || sh.save()) {
+                    eprintln!("{m}");
+                }
+                sh.importing.store(false, Ordering::Relaxed);
+            });
+        match h {
+            Ok(h) => *lock(&self.importer) = Some(h),
+            Err(e) => {
+                // ohne Faden: beim nächsten Speichern (spätestens beim Beenden)
+                self.shared.importing.store(false, Ordering::Relaxed);
+                eprintln!("Bibliothek: Übernahme im Hintergrund nicht möglich: {e}");
+            }
+        }
+    }
+
+    /// Läuft die Übernahme in die Datenbank noch?
+    pub fn importing(&self) -> bool {
+        self.shared.importing.load(Ordering::Relaxed)
+    }
+
+    /// Auf das Ende der Übernahme warten (Tests, Beenden).
+    pub fn wait_import(&self) {
+        let h = lock(&self.importer).take();
+        if let Some(h) = h {
+            let _ = h.join();
+        }
+    }
+
     /// Datenbank öffnen, ggf. `legacy` übernehmen, lesen; dazu eine Verbindung zum Schreiben.
+    /// H5e: die Übernahme liest nur (≈ Startzeit mit JSON); geschrieben wird im Hintergrund.
     fn open_db(f: &Path, legacy: Option<&Path>) -> Result<(Library, LibraryDb), LoadError> {
-        let writer = LibraryDb::open(f)?;
+        let mut writer = LibraryDb::open(f)?;
         if let Some(j) = legacy {
-            match writer.import_json(j) {
-                Ok(true) => eprintln!("Bibliothek übernommen aus {}", j.display()),
-                Ok(false) => {}
+            match writer.pending_import(j) {
+                Ok(Some(mut lib)) => {
+                    eprintln!("Bibliothek wird übernommen aus {}", j.display());
+                    lib.attach_index(crate::sqlstore::SearchIndex::open(f)?);
+                    return Ok((lib, writer));
+                }
+                Ok(None) => {}
                 // unlesbare alte Datei: nicht abbrechen, leer anfangen (Datei bleibt liegen)
                 Err(e) => eprintln!("Bibliothek aus {} nicht übernommen: {e}", j.display()),
             }
@@ -472,7 +535,10 @@ impl LibraryService {
 
     /// Stand des Einlesens.
     pub fn progress(&self) -> Progress {
-        lock(&self.shared.progress).clone()
+        Progress {
+            importing: self.importing(),
+            ..lock(&self.shared.progress).clone()
+        }
     }
 
     /// Bis das laufende Einlesen fertig ist (höchstens `timeout`); `true`, wenn fertig.
@@ -505,7 +571,7 @@ impl LibraryService {
     /// entfernten.
     pub fn exclude(&self, paths: &[PathBuf]) -> usize {
         let n = lock(&self.shared.lib).exclude(paths, unix_now());
-        self.shared.save();
+        self.save();
         n
     }
 
@@ -555,19 +621,25 @@ impl LibraryService {
             && lock(&self.shared.last_save).elapsed() >= SAVE_DELAY
             && !self.progress().running
         {
-            self.shared.save();
+            self.save();
         }
     }
 
-    /// Sofort speichern (wenn etwas geändert ist).
+    /// Sofort speichern (wenn etwas geändert ist). H5e: während der Übernahme nicht – das
+    /// würde den Aufrufer (Oberfläche) bis zu ihrem Ende aufhalten; die Änderungen schreibt
+    /// danach [`LibraryService::tick`] bzw. das Beenden.
     pub fn save(&self) {
-        self.shared.save();
+        if !self.importing() {
+            self.shared.save();
+        }
     }
 
     /// Einlesen und Überwachung beenden, speichern.
     pub fn shutdown(&self) {
         self.shared.cancel.store(true, Ordering::Relaxed);
         self.cancel();
+        // H5e: eine laufende Übernahme zu Ende schreiben
+        self.wait_import();
         let w = lock(&self.watcher).take();
         drop(w);
         self.shared.save();

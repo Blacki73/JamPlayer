@@ -712,6 +712,7 @@ fn bench_d_storage() {
         }
         let (_, t) = timed(|| lib.save(&file).unwrap());
         report(case, "Bibliothek ganz speichern", ms(t), "ms");
+        lib.save(&dir.join("alt/library.json")).unwrap();
     }
     report(case, "Datei Bibliothek", mib(dir_kb(&dir)), "MiB");
     let base = status_kb("VmRSS:");
@@ -790,6 +791,24 @@ fn bench_d_storage() {
     st.set_playlists(vec![("Gross".into(), changed)]);
     let (_, t) = timed(|| st.save(&sfile).unwrap());
     report(case, "Sitzung: Änderung speichern", ms(t), "ms");
+    // H5e: Übernahme der library.json – bereit nach dem Lesen, geschrieben im Hintergrund
+    // (zuletzt: verfälscht sonst die Speicherwerte)
+    {
+        let idir = dir.join("import");
+        let (s, t) = timed(|| {
+            jam_library::LibraryService::open_importing(
+                Some(idir.join(STORE_LIBRARY)),
+                Some(&dir.join("alt/library.json")),
+            )
+            .0
+        });
+        report(case, "Übernahme: Bibliothek bereit", ms(t), "ms");
+        assert_eq!(s.read(Library::len), n);
+        let (_, t2) = timed(|| s.wait_import());
+        report(case, "Übernahme: im Hintergrund fertig", ms(t + t2), "ms");
+        drop(s);
+        let _ = std::fs::remove_dir_all(&idir);
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 

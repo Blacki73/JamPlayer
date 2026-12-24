@@ -340,6 +340,10 @@ impl LibraryModel {
     pub fn status(&self) -> String {
         let p = &self.progress;
         let n = jam_tags::fileinfo::thousands(self.count as u64);
+        // H5e: Übernahme der library.json in die Datenbank (Hintergrund)
+        if p.importing && !p.running {
+            return tr("set.lib.importing").to_owned();
+        }
         if p.running && p.searching {
             return tr("set.lib.searching").to_owned();
         }
@@ -2127,6 +2131,9 @@ mod tests {
         );
         m.progress.cancelled = true;
         assert!(m.status().starts_with("Einlesen abgebrochen"));
+        m.progress.importing = true;
+        assert_eq!(m.status(), "Bibliothek wird übernommen …");
+        m.progress.importing = false;
         assert!(p.render(SETTINGS_SIZE).is_some());
     }
 }

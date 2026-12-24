@@ -63,6 +63,18 @@
   Zeilen; die Suche der Bibliothek nutzt einen Volltextindex (FTS5, Trigramme) als Vorauswahl
   bei gleichem Ergebnis. Vorhandene `session.json`, `library.json` und `podcasts.json` werden
   beim ersten Start übernommen, die Originale bleiben liegen (473–475, 480).
+- **Sicherung der Datenbank (H5e, Antwort 474):** Vor jeder Umstellung des
+  Datenbankformats und beim Beenden höchstens einmal je 24 h entsteht `jamplayer.db.bak`
+  (`VACUUM INTO` in eine Zwischendatei, dann Umbenennen). Beim Start prüft JamPlayer die
+  Datenbank (`PRAGMA quick_check`); eine beschädigte wird als `jamplayer.db.defekt-<Zeit>`
+  beiseitegelegt und aus der Sicherung wiederhergestellt, ohne brauchbare Sicherung beginnt
+  die Datenbank leer. Ein Hinweisfenster nennt beide Dateien.
+- **Übernahme der Bibliothek im Hintergrund (H5e, Antwort 480):** Beim ersten Start mit
+  einer vorhandenen `library.json` öffnet das Fenster sofort mit der daraus gelesenen
+  Bibliothek; geschrieben wird sie in einem Hintergrund-Faden (Einstellungen › Bibliothek:
+  „Bibliothek wird übernommen …“). Die Marke der Übernahme steht erst nach dem Abschluss in
+  der Datenbank, ein Abbruch wiederholt die Übernahme beim nächsten Start; Änderungen in der
+  Zwischenzeit werden danach geschrieben.
 - **Playlist: Einträge deaktivieren (H5d, Antwort zu 470):** Kontextmenü „Deaktivieren“ bzw.
   „Aktivieren“ und Strg+Leertaste (belegbar); deaktivierte Einträge erscheinen gedämpft
   (`FontDisabled` bzw. halbe Deckkraft) (478).
@@ -150,6 +162,24 @@
   | Sitzung (50 000 Einträge) laden | 44 → 51 ms | |
   | Sitzung: Änderung speichern | 32 → 31 ms | |
 
+- **Speicherung (H5e)**, `make bench` Fall `bench_d_storage` (H5d → H5e): Schema 2 ohne die
+  ungenutzten Nebenindizes, Suchindex nur mit Trigramm-Mengen (`detail='none'`, Abfrage je
+  Trigramm), Index beim ganzen Speichern im Speicher gesammelt, Seiten 16 KiB, Migration in
+  einer Transaktion, ganzes Speichern ohne Kopie der Titel, geteilte Werte schon beim Lesen;
+  Gruppieren ohne Nachschlagen, solange der Schlüssel gleich bleibt (Rückfrage 484):
+
+  | Messung | 50 000 Titel | 200 000 Titel |
+  |---|---|---|
+  | Bibliothek ganz speichern | 950 → 530 ms | 4120 → 2090 ms |
+  | Datei | 33 → 18 MiB | 134 → 74 MiB |
+  | Übernahme `library.json`: bereit / fertig | 226 / 685 ms (vorher 2 s vor dem Fenster) | 1030 / 3135 ms (vorher 6 s) |
+  | Bibliothek laden (Start) | 162 → 146 ms | 738 → 665 ms |
+  | Suche, wenige Treffer | 0,9 → 1,5 ms | 1,6 → 4,7 ms |
+  | Suche, 1 % / alle | 10,3 / 12,9 → 7,5 / 9,8 ms | 39 / 51 → 28 / 44 ms |
+  | Gruppieren (längste) | 6,6 → 3,5 ms | 40 → 22–27 ms |
+  | Eine Änderung speichern | 23 → 23 ms | 18 → 24 ms |
+
+  Richtwert ganz speichern (0,4 s / 1,6 s) nicht erreicht, siehe Rückfrage 481.
 - **Start großer ACS4-Skins (H5d):** Layouts je Ladevorgang nur einmal gelesen, Bilder des
   ersten Bildes parallel entpackt; eigenes Muster (`bench_c_acs4_layouts`) 352 → 286 ms, mit
   150 Gruppen 864 → 633 ms (479).

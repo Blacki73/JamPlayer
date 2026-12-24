@@ -1427,6 +1427,7 @@ impl FormWindow {
             library_legacy: base.library_legacy.clone(),
             podcast_db: base.podcast_db.clone(),
             cover_dir: base.cover_dir.clone(),
+            startup_notice: None,
         }
     }
 
@@ -2562,6 +2563,9 @@ pub fn run(
     if let Some(l) = &library {
         content.set_library(l.clone());
     }
+    if let Some((title, text)) = &windows.startup_notice {
+        content.notice(title, text);
+    }
     if let Some(save) = save {
         content.set_emergency_save(save, path.to_path_buf(), windows.clone());
     }
@@ -2608,6 +2612,8 @@ pub struct Windows {
     pub podcast_db: Option<PathBuf>,
     /// Ordner des Cover-Speichers auf der Platte (W3); `None` = nur im Speicher
     pub cover_dir: Option<PathBuf>,
+    /// H5e: Hinweis beim Start (Titel, Text), etwa „Datenbank beschädigt“
+    pub startup_notice: Option<(String, String)>,
 }
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
@@ -4151,6 +4157,13 @@ mod tests {
         win.update();
         assert_eq!(win.state().playlist_current, Some(0));
         assert!(win.run_menu_command("bookmark:0").redraw);
+        // H5e: der aktuelle Titel ist der hörbare – bis die Wiedergabe von Titel 1 gemeldet
+        // ist, kann er noch Titel 1 heißen (unter Last in make ci gesehen, auch vor H5e)
+        let start = std::time::Instant::now();
+        while win.state().playlist_current != Some(2) && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+            win.update();
+        }
         assert_eq!(win.state().playlist_current, Some(2));
         // Datei in keiner Playlist: wird angehängt
         let session = &mut win.live.as_mut().unwrap().session;

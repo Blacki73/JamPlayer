@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::db::Library;
-use crate::intern::{bytes_contain, bytes_contain_ci, cmp_ci, contains_ci};
+use crate::intern::{bytes_contain, bytes_contain_ci, cmp_ci, contains_ci, Sym};
 use crate::model::Track;
 
 /// Gruppierung.
@@ -98,7 +98,7 @@ pub struct Filter {
     pub under: Option<std::path::PathBuf>,
 }
 
-fn group_key(t: &Track, by: GroupBy) -> &str {
+fn group_key(t: &Track, by: GroupBy) -> &Sym {
     let k = &t.keys;
     match by {
         GroupBy::Artist => &k.artist,
@@ -305,19 +305,31 @@ impl Library {
     /// Titel ohne Angabe (leerer Schlüssel) zuletzt.
     pub fn groups(&self, by: GroupBy, filter: &Filter) -> Vec<Group> {
         let terms = filter.terms();
-        let mut map: HashMap<&str, Group> = HashMap::new();
+        let mut map: HashMap<&str, usize> = HashMap::new();
+        let mut v: Vec<Group> = Vec::new();
+        // H5e: Titel einer Gruppe stehen meist hintereinander (ein Ordner, ein Album), und
+        // gleiche Schlüssel sind dieselbe geteilte Zeichenkette – dann ohne Nachschlagen
+        // (200 000 Titel, Ordner: gemessen 40 → 9 ms)
+        let mut last: Option<(&Sym, usize)> = None;
         for t in self.filtered(filter, &terms) {
             let key = group_key(t, by);
-            let g = map.entry(key).or_insert_with(|| Group {
-                key: key.to_owned(),
-                label: group_label(t, by),
-                count: 0,
-                duration_ms: 0,
-            });
+            let k = match last {
+                Some((l, k)) if Sym::ptr_eq(l, key) => k,
+                _ => *map.entry(key.as_str()).or_insert_with(|| {
+                    v.push(Group {
+                        key: key.to_string(),
+                        label: group_label(t, by),
+                        count: 0,
+                        duration_ms: 0,
+                    });
+                    v.len() - 1
+                }),
+            };
+            last = Some((key, k));
+            let g = &mut v[k];
             g.count += 1;
             g.duration_ms += t.duration_ms.unwrap_or(0);
         }
-        let mut v: Vec<Group> = map.into_values().collect();
         v.sort_by(|a, b| {
             a.key
                 .is_empty()

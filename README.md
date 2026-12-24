@@ -164,7 +164,13 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   `scrobble-queue.json` und `scrobble-credentials.json`. Beim ersten Start werden vorhandene
   Daten übernommen: `session.json` aus demselben Ordner, `library/library.json` und
   `podcasts.json` aus `~/.local/share/jamplayer` in die Datenbank, Warteschlange und intelligente
-  Playlists nach `~/.config/jamplayer`; die Originale bleiben als Sicherung liegen.
+  Playlists nach `~/.config/jamplayer`; die Originale bleiben als Sicherung liegen. Die
+  Bibliothek steht dabei sofort bereit, in die Datenbank schreibt sie ein Hintergrund-Faden
+  (Einstellungen › Bibliothek: „Bibliothek wird übernommen …“); bricht das Programm vorher ab,
+  wiederholt der nächste Start die Übernahme. Vor jeder Umstellung des Datenbankformats und
+  beim Beenden höchstens einmal am Tag entsteht die Sicherung `jamplayer.db.bak`. Ist die
+  Datenbank beim Start beschädigt, wird sie als `jamplayer.db.defekt-<Zeit>` beiseitegelegt
+  und aus der Sicherung wiederhergestellt (sonst beginnt sie leer); ein Hinweis erklärt das.
   Heruntergeladene Podcast-Folgen und Caches bleiben unter `~/.local/share/jamplayer` bzw.
   `~/.cache`. `--session DATEI` wählt eine andere Datenbank (`.db`) oder eine JSON-Sitzung
   (`.json`, Bibliothek dann in `library/` daneben); `--no-session`.
