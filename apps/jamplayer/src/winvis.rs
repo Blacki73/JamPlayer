@@ -14,10 +14,12 @@
 //!   Tray-Steuerung (wie `TrayControl.StayOnTop`); siehe [`super::formwins`].
 //! - R2c (BUG-058, Rückfragen 499–501): Bei Skins aus ACS4 (`CompatibilityMode` 4) sind
 //!   `PlaylistFrame` und `MusicLibraryFrame` beim ersten Start ohne gemerkten Zustand
-//!   verborgen und das Hauptfenster hat seine Grundgröße (Startgröße ohne die eingeklappten
-//!   Dock-Bereiche, kompakte Ansicht). `<Formular>.Visible` klappt sie auf bzw. zu: das
-//!   Fenster wächst bzw. schrumpft um den Platz des Dock-Bereichs. Sichtbarkeit und Größe
-//!   werden je Skin gemerkt ([`jam_session::state::SkinFrames`]).
+//!   verborgen und das Hauptfenster hat seine Grundgröße – R2d (Antwort 500): die
+//!   Mindestgröße des Hauptformulars nach `SizeMinimal` (und Texturen) seiner sichtbaren
+//!   Elemente ohne `AutoHide`, kompakte Ansicht. `<Formular>.Visible` klappt sie auf bzw. zu:
+//!   das Fenster wächst bzw. schrumpft nur in der Höhe um den Platz des Dock-Bereichs
+//!   (Rückfrage 502). Sichtbarkeit und Größe werden je Skin gemerkt
+//!   ([`jam_session::state::SkinFrames`]).
 
 use super::{eqwin, formwins, merge_reaction, mlwin, FormWindow, Reaction, MAIN_FORM};
 use jam_session::state::SkinFrames;
@@ -156,20 +158,29 @@ impl FormWindow {
         let key = self.skin_key()?;
         match self.skin_frames.get(&key).copied() {
             None => {
+                // Platz der Dock-Bereiche in der Startgröße (fürs spätere Aufklappen)
                 let full = self.form.initial_size();
                 self.form.layout(full);
-                let (mut w, mut h) = full;
                 for n in FOLD_FRAMES {
                     if self.form.docked_shown(n) == Some(true) {
                         let e = self.form.docked_extent(n).unwrap_or_default();
-                        w = w.saturating_sub(e.0);
-                        h = h.saturating_sub(e.1);
                         self.folds.insert(n.to_ascii_lowercase(), e);
                         self.form.set_docked_shown(n, false);
                     }
                 }
                 self.set_library_open(false);
-                Some(super::winlayout::clamp_to(&self.form, (w, h)))
+                // R2d (Antwort 500): Grundgröße = Mindestgröße ohne die Dock-Bereiche;
+                // angeordnet, bis sie sich nicht mehr ändert (Sichtbarkeiten hängen am Layout)
+                let mut size = self.form.min_size();
+                for _ in 0..4 {
+                    self.form.layout(size);
+                    let next = self.form.min_size();
+                    if next == size {
+                        break;
+                    }
+                    size = next;
+                }
+                Some(super::winlayout::clamp_to(&self.form, size))
             }
             Some(e) => {
                 for (n, want) in FOLD_FRAMES.into_iter().zip([e.playlist, e.library]) {
@@ -198,7 +209,8 @@ impl FormWindow {
             let e = self.form.docked_extent(form).unwrap_or_default();
             self.folds.insert(key, e);
             self.form.set_docked_shown(form, false);
-            (w.saturating_sub(e.0), h.saturating_sub(e.1))
+            // R2d: nur die Höhe ändert sich
+            (w, h.saturating_sub(e.1))
         } else {
             let e = self
                 .folds
@@ -207,7 +219,7 @@ impl FormWindow {
                 .or_else(|| self.form.docked_initial_extent(form))
                 .unwrap_or_default();
             self.form.set_docked_shown(form, true);
-            (w + e.0, h + e.1)
+            (w, h + e.1)
         };
         let size = super::winlayout::clamp_to(&self.form, size);
         self.size = size;
@@ -262,14 +274,23 @@ mod tests {
         assert!(win.acs4);
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
         assert_eq!(win.form.docked_shown("MusicLibraryFrame"), Some(false));
+        // R2d: Startgröße des Formulars breiter als die Schwelle von `Wide`
+        assert_eq!(
+            win.form.initial_size().0,
+            testskin::FRAMES_INITIAL_W,
+            "InitialSize"
+        );
         let compact = win.initial_size();
-        assert_eq!(compact, (tw, th), "Grundgröße");
+        assert_eq!(compact, (tw, th), "Grundgröße = Mindestgröße (SizeMinimal)");
         win.render(compact).unwrap();
+        let wide = |w: &FormWindow| w.form.find("Wide").map(|n| n.visible);
+        assert_eq!(wide(&win), Some(false), "AutoHide unter der Schwelle");
         // Playlist aufklappen
         let r = click(&mut win, testskin::FRAMES_PL_BTN);
-        assert_eq!(r.resize, Some((tw, th + pl)));
+        assert_eq!(r.resize, Some((tw, th + pl)), "nur die Höhe wächst");
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(true));
         win.render((tw, th + pl)).unwrap();
+        assert_eq!(wide(&win), Some(false));
         // Bibliothek aufklappen
         let r = click(&mut win, testskin::FRAMES_ML_BTN);
         assert_eq!(r.resize, Some((tw, th + pl + ml)));
@@ -300,6 +321,9 @@ mod tests {
         w3.set_skin(Path::new("/nirgends/Anders.acs4"), None);
         w3.restore_layout(&saved);
         assert_eq!(w3.initial_size(), (tw, th));
+        // breiter als die Schwelle: `Wide` erscheint (Gegenprobe zur Regel)
+        w3.render((testskin::FRAMES_INITIAL_W, th)).unwrap();
+        assert_eq!(wide(&w3), Some(true));
         // ACS5: eingebettete Playlist sichtbar, kein Eintrag
         let (skin, _) = super::super::load_skin(&testskin::acs5()).unwrap();
         let mut w4 = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();

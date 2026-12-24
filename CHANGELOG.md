@@ -49,7 +49,10 @@
   Folge bzw. des Podcasts oder der Platzhalter (Rückfragen 498, 501).
 - BUG-058 (R2c): ACS4-Skins starten ohne gemerkten Zustand kompakt – eingebettete Playlist und
   Bibliothek eingeklappt, Fenster in der Grundgröße; die Knöpfe `…Visible` klappen auf und zu,
-  das Fenster folgt; Zustand und Größe werden je Skin gemerkt (Rückfragen 499, 500).
+  das Fenster folgt; Zustand und Größe werden je Skin gemerkt (Rückfragen 499, 500). R2d: Die
+  kompakte Größe ist die Mindestgröße des Hauptformulars (`SizeMinimal`); Aufklappen ändert
+  nur die Höhe – Deep Dark startet 700 statt 1046 breit, `AutoHide`-Bereiche unter ihrer
+  Schwelle bleiben verborgen (Rückfrage 502).
 - BUG-057: `kill`/Strg+C beendeten ohne Speichern, Nebendateien der Datenbank blieben liegen.
 - BUG-056 (in Arbeit): Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht
   unterstützte Aktionen, unbekannte Menüs); Nachmessung mit M5 steht aus.

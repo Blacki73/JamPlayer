@@ -2298,3 +2298,9 @@ Sichtprüfung (Release nach Merge t11-r2c, erster Start, Vergleich mit AIMP in d
 
 Zusammengeführt; Code identisch mit dem geprüften Stand t11-r2c (make ci grün, 1290 Tests).
 Nachtrag als **R2d**.
+
+## Rückfragen zu R2d (2026-12-24, Branch t11-r2d)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 502 | 2026-12-24 | BUG-058, Antwort 500 | **Mindestgröße und Aufklappen im Detail:** (a) Zählen für die Mindestgröße neben `SizeMinimal` auch die Bildgrößen (`Texture`) der Elemente, und bleiben Elemente mit `AutoHide` außen vor? (b) „Nur in der Höhe“: Was geschieht mit einem Dock-Bereich links oder rechts (`laLeft`/`laRight`)? | (a) Ja: Grundgröße = Mindestgröße des Hauptformulars wie im Layout (`skin-layout.md` §2.3: `SizeMinimal`, Textur, sichtbare Kinder ohne `AutoHide`), ohne die eingeklappten Dock-Bereiche, mehrmals angeordnet, bis sie fest ist. (b) Auf- und Zuklappen ändert nur die Höhe, um die Höhe des Dock-Bereichs bei `laTop`/`laBottom`/`laClient`; bei `laLeft`/`laRight` bleibt die Fenstergröße gleich. |

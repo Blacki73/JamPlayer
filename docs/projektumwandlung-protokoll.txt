@@ -5824,3 +5824,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-24  Merge t11-r2c (BUG-055 Bindungen/Bilder, BUG-058 Startansicht); make ci grün (1290 Tests, Agent).
             Sichtprüfung: Messa wie AIMP; Deep Dark Breite 1046 statt 700 → R2d. Antworten 498–501.
+
+2026-12-24 Implementierungs-Team: R2d (Branch t11-r2d ab 17b27f0, t11-r2c zusammengeführt,
+  Antwort zu 498–501 gelesen). Version bleibt 0.10.0.
+  BUG-058 Nachtrag (Deep Dark 1046 statt 700 breit): winvis apply_frame_state setzt beim ersten
+  Start die Grundgröße jetzt auf Form::min_size ohne die eingeklappten Dock-Bereiche (angeordnet,
+  bis sie fest ist), statt Startgröße minus Dock-Bereiche; fold_toggle ändert nur die Höhe.
+  Damit bleiben AutoHide-Container unter ihrer AutoHideParentSizeThreshold verborgen.
+  Rückfrage 502 (Textur zählt mit, AutoHide außen vor; Dock links/rechts ändert die Größe nicht).
+  Muster testskin::acs4_frames erweitert: InitialSize 400 breit, Kopf SizeMinimal 200,40,
+  Container Wide (laRight, AutoHide, Schwelle 300).
+  Angepasste Tests: winvis.rs acs4_frames_start_compact_and_unfold (erweitert um InitialSize,
+  AutoHide unter/über der Schwelle und „nur Höhe“; erwartete Größen unverändert).
