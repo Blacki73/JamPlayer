@@ -37,6 +37,8 @@ pub mod schedctl;
 pub mod scrobctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
+#[path = "skinreport.rs"]
+pub mod skinreport;
 #[path = "smartctl.rs"]
 pub mod smartctl;
 #[path = "tipctl.rs"]
@@ -1024,11 +1026,13 @@ pub struct FormWindow {
 impl FormWindow {
     /// Lädt das Formular `name` aus einem (umgewandelten) Skin. `title` ist der Fenstertitel.
     pub fn load(skin: &Skin, name: &str, title: String) -> Result<Self, String> {
-        let mut form = Form::load(skin, name).map_err(|e| e.to_string())?;
+        // H5b: ein Lader für Haupt- und Nebenformulare (Hauptformular nur einmal berechnet)
+        let mut loader = jam_skin_engine::FormLoader::new(skin);
+        let mut form = loader.load(name).map_err(|e| e.to_string())?;
         let commands = Arc::new(Commands::default());
         form.set_action_handler(Arc::new(Handler(commands.clone())));
-        let eq = eqwin::load_pane(skin, &form, Arc::new(Handler(commands.clone())));
-        let forms = formwins::Panes::load(skin, &form, Arc::new(Handler(commands.clone())));
+        let eq = eqwin::load_pane(&mut loader, &form, Arc::new(Handler(commands.clone())));
+        let forms = formwins::Panes::load(&mut loader, &form, Arc::new(Handler(commands.clone())));
         let size = form.initial_size();
         let pl = winlayout::pane_of(&form);
         Ok(FormWindow {

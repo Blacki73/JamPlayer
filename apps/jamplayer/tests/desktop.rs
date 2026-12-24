@@ -15,6 +15,9 @@
 
 #[path = "../src/testskin.rs"]
 mod testskin;
+// Byte-Builder für ACS3/ACS4, von `testskin::acs4_many` gebraucht (H5b)
+#[path = "../../../crates/jam-skin-format/tests/common/mod.rs"]
+mod skin_bytes;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};

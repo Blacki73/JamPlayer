@@ -5562,3 +5562,33 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
 2026-12-24 Projektinhaber: auch podcasts.json in SQLite (H5d).
 2026-12-24 Projektinhaber: auch Sitzung (sitzung.json/session.json) in SQLite; übrige JSON-Dateien bleiben vorerst (H5d).
 2026-12-24 Projektinhaber: Datenbank/Einstellungen nach ~/.config/jamplayer, Skins zusätzlich aus ~/.config/jamplayer/skins (H5d).
+2026-12-24 Implementierungs-Team: H5b „ACS4-Kompatibilität“ auf t10-h5b (ab 2de476b),
+  Rückfragen 450–452, BUG-053; dazu Antworten 445 (SV7-ReplayGain), 447 (DoP-Grenze),
+  448 (Risiko R11). Version bleibt 0.9.0. Fremdskins nicht gelesen; Muster mit eigenem Skin.
+- Startzeit (450): testskin::acs4_many (ACS4 mit 2000 Bildern, 8 großen, 40 Skripten,
+  6 Sprachdateien, BXML-Layouts), bench_c_acs4_start (make bench Fall C, Zeiten je Stufe).
+  Vorher 2,06 s, nachher 0,19 s (Release). jam-skin-engine: FormLoader (gemeinsamer
+  LoadCtx für Haupt- und Nebenformulare: Schema, übersetzte Skripte, Localization,
+  Ruhezustände §7.9 samt dem des zuerst geladenen Formulars, ResourceIndex), RestForm::of,
+  Form::image_known; Bilder vorladen über ResourceIndex. jamplayer: FormWindow::load,
+  eqwin::load_pane, formwins::Panes/SkinPane::load über FormLoader. jam-skin-format:
+  ResourceIndex und fold_ci (container), read_image_header (ACLIMG32 ohne Entpacken der
+  Pixel), migrate_skin mit Index, Bildköpfen und HashSet für Doppelte, inflate_zlib_sized
+  (Puffer in Kopfgröße, höchstens max_inflated; ACS4-Archiv, ACS5-Ressourcen, bitz).
+- Bedienbarkeit (451): Specs ohne ACS4-eigene Lücken jenseits der umgesetzten
+  Umwandlungsregeln; neu jamplayer --skin-report DATEI (skinwin/skinreport.rs, Hilfe de/en)
+  für die Bedienprobe des Spec-Teams.
+- SV7 (445): lossy.rs sv7_stream_gain (Verstärkung i16/100 dB, Spitze /32768, 0 = fehlt;
+  gleich der SV8-Angabe nach Umrechnung), gilt wie bei SV8 nur ohne Tag-Werte.
+- Doku: DoP als bekannte Grenze (CHANGELOG 0.10.0 „Bekannte Grenzen“, README; dabei den
+  in H5 verrutschten README-Absatz zu den Formaten wieder getrennt), PLAN §5 R11 (dsd-dst,
+  junge Crates), PLAN H5b, BUILD.md (Xvfb je Stufe, Fall C, --skin-report).
+- BUG-053 (452): tools/ci-run.sh startet Xvfb je Stufe mit -displayfd (statt xvfb-run -a -n N,
+  das N ungeprüft nahm), Oberflächentests einzeln über das Testprogramm (Paketverzeichnis),
+  Prüfung vor jedem Test, Neustart und eine Wiederholung nur, wenn Xvfb nach einem
+  Fehlschlag weg ist; Desktop-Stufe ebenso mit eigenem Xvfb. Probe mit SIGKILL.
+- Tests: format image header_read_skips_pixels, migrate resource_index_matches_resolve;
+  engine layout_v10 h5b_form_loader_shares_rest_states; jamplayer bench
+  acs4_many_images_load, skinreport report_on_acs4_test_skin; jam-audio lossy
+  musepack_sv7_header_replay_gain. tests/gui.rs, desktop.rs und wayland.rs binden die Byte-Builder ein (für testskin).
+Angepasste Tests: keine.

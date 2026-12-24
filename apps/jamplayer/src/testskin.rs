@@ -1591,3 +1591,93 @@ pub fn acs5_scaled(k: u32, textures: u32) -> Vec<u8> {
         .unwrap()
         .data
 }
+
+/// H5b: ACS4-Testskin mit vielen Bildern (Muster großer ACS4-Skins: tausende Einträge, Bilder
+/// als `.img` mit ACLIMG32, Layouts als `.xml` mit BXML, eine zlib-Kompression über alles).
+/// Grundlage ist [`skin_with_forms`]; dazu `images` Bilder (16…143 px, 1–4 Einzelbilder) und
+/// `big` große Bilder (1200×800), jedes von einem verborgenen Container in `AIMPMainForm`
+/// über `Texture` mit Endung (`Img7.img`) verwendet; außerdem 40 Skripte (`.script`, je 50
+/// Funktionen) und 6 Sprachdateien (`.lng`, je 500 Einträge).
+pub fn acs4_many(images: u32, big: u32) -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
+    let mut s = skin_with_forms();
+    let mut names = Vec::new();
+    for k in 0..images {
+        let (w, h, n) = (16 + k % 128, 16 + (k * 7) % 96, 1 + k % 4);
+        s.resources
+            .push(image(&format!("Img{k}"), w, h, n, |f, x, y| {
+                px((x * 3 + f * 40) as u8, (y * 5) as u8, (k % 256) as u8)
+            }));
+        names.push(format!("Img{k}"));
+    }
+    for k in 0..big {
+        s.resources
+            .push(image(&format!("Big{k}"), 1200, 800, 1, |_, x, y| {
+                px((x / 5) as u8, (y / 4) as u8, (k * 30) as u8)
+            }));
+        names.push(format!("Big{k}"));
+    }
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for k in 0..40 {
+        let mut src = String::new();
+        for f in 0..50 {
+            src.push_str(&format!(
+                "function F{f}(X: Integer): Integer;\nbegin\n  if X > {f} then\n    Result := X * {k} + {f}\n  else\n    Result := F{f}(X + 1);\nend;\n\n"
+            ));
+        }
+        src.push_str("procedure Execute;\nbegin\nend;\n");
+        let bin = jam_skin_format::script::source::compile_fsxml(&src).unwrap();
+        entries.push((format!("Script{k}.script"), bin));
+    }
+    for lang in [
+        "english", "deutsch", "francais", "espanol", "italiano", "polski",
+    ] {
+        let mut text = String::from("[SkinCustoms]\r\n");
+        for n in 0..500 {
+            text.push_str(&format!("{n}={lang} {n}\r\n"));
+        }
+        let mut lng = vec![0xFF, 0xFE];
+        lng.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        entries.push((format!("{lang}.lng"), lng));
+    }
+    for r in &s.resources {
+        let (ext, data) = match r.kind {
+            ResourceKind::Image => ("img", r.data.clone()),
+            ResourceKind::Layout => {
+                let (_, doc) = jam_skin_format::xml::read_any(&r.data).unwrap();
+                let mut root = doc.into_single_root().unwrap();
+                if r.name == "AIMPMainForm" {
+                    if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
+                        for n in &names {
+                            items.children.push(item(
+                                "LayoutContainer",
+                                &format!("C{n}"),
+                                vec![
+                                    prop("Alignment", "laClient"),
+                                    prop("Texture", &format!("{n}.img")),
+                                    prop("Visible", "0"),
+                                ],
+                            ));
+                        }
+                    }
+                }
+                ("xml", jam_skin_format::xml::write_bxml(&root).unwrap())
+            }
+            ResourceKind::ImageSet => ("imgset", r.data.clone()),
+            ResourceKind::Language => ("lng", r.data.clone()),
+            ResourceKind::Script => ("script", r.data.clone()),
+            ResourceKind::Font => ("ttf", r.data.clone()),
+            _ => ("bin", r.data.clone()),
+        };
+        entries.push((format!("{}.{ext}", r.name), data));
+    }
+    let mut area = Vec::new();
+    let mut toc = Vec::new();
+    for (n, d) in &entries {
+        toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+        area.extend_from_slice(d);
+    }
+    let arc = archive(&toc, &area);
+    let info = info_block("Viele Bilder", "Test", "", None);
+    acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}

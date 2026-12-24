@@ -28,14 +28,19 @@
   atomar geschrieben, jetzt mit `fsync` (Rückfrage 443).
 - **`make bench` (H3):** Messungen zu Speicher und Tempo (Rückfrage 441), siehe BUILD.md.
 - **Musepack SV7 (H5):** `.mpc` mit Kennung `MP+` wird abgespielt, gapless und sample-genau
-  spulbar (Rückfrage 445).
+  spulbar (Rückfrage 445); ReplayGain aus dem SV7-Kopf gilt, wenn das Tag keine hat
+  (Antwort 445, H5b).
 - **Monkey's Audio mit Gleitkomma (H5):** 32-Bit-Float-APE (`MACF`) bitgenau (Rückfrage 446).
 - **DST-komprimiertes DSDIFF (H5):** `.dff` mit DST wird abgespielt und gespult (Rückfrage 448).
 - **DSD als DoP (H5):** Einstellung „DSD als DoP ausgeben“ (Vorgabe aus) unter Wiedergabe:
   DSD geht unverändert als DoP an den Wandler, wenn die Lautstärke 100 % ist, keine
   Klangbearbeitung, Blende oder ReplayGain aktiv ist und das Gerät in der DoP-Rate mit 32 Bit
-  Ganzzahl läuft; sonst wie bisher als PCM. Das Gerät wird je Titel noch nicht umgeschaltet
-  (Rückfrage 447).
+  Ganzzahl läuft; sonst wie bisher als PCM. Das Gerät wird je Titel nicht umgeschaltet
+  (bekannte Grenze, siehe unten).
+- **Skin-Bericht (H5b):** `jamplayer --skin-report DATEI` gibt für einen Skin Ladezeiten je
+  Stufe, Ressourcen, Warnungen, Skriptfehler, die Knopf-Aktionen mit Stand der Unterstützung,
+  unbekannte Menüs, Bindings ohne Wert, Knöpfe ohne Wirkung und die Klassen als Markdown aus
+  (Bedienprobe mit fremden Skins, Rückfrage 451).
 - **`make audit` und `make msrv` (H6):** Abgleich von `Cargo.lock` mit einer lokal geholten
   RustSec-Datenbank (eigenes Werkzeug `tools/audit.py`); Prüfbau mit der MSRV 1.95.
 
@@ -70,6 +75,24 @@
   waren quadratisch, Sortieren nach Pfad bildet die Schlüssel einmal. Die Bibliothek war
   nicht der Engpass und ist unverändert.
 
+- **Start großer ACS4-Skins (H5b, Rückfrage 450).** Nachgestellt mit einem eigenen ACS4-Skin
+  (2085 Einträge: 2000 Bilder, 8 große, 40 Skripte, 6 Sprachdateien; `make bench` Fall C),
+  Release-Bau, Mittel aus zwei Läufen:
+
+  | Stufe | vorher | nachher |
+  |---|---|---|
+  | Container lesen | 92 ms | 88 ms |
+  | Umwandeln | 352 ms | 17 ms |
+  | Formulare laden (mit Nebenfenstern) | 1614 ms | 81 ms |
+  | Start bis erstes Bild | 2060 ms | 188 ms |
+
+  Ursachen: Die Skripte wurden für jedes geladene Formular neu übersetzt, das Hauptformular
+  für jedes Nebenfenster neu geladen; das Umwandeln entpackte jedes Bild nur für seinen Kopf;
+  Verweise wurden linear über alle Ressourcen gesucht, Doppelte quadratisch. Jetzt teilen
+  Haupt- und Nebenformulare einen Ladezustand (Schema, Skripte, Sprachen, Ruhezustände,
+  Nachschlagetabelle), das Umwandeln liest nur Bildköpfe.
+- `make test-gui`/`make ci`: jede Stufe startet ihr Xvfb selbst und prüft es vor jedem Test
+  (BUG-053).
 - Abhängigkeiten (H6, Rückfrage 449): `cargo update` auf die neuesten kompatiblen Fassungen;
   winit bleibt bei 0.31.0-beta.5 (0.31.0 noch nicht erschienen). Keine RustSec-Meldung trifft
   zu; als nicht mehr gepflegt gemeldet: chrono, ttf-parser, zvariant/zbus_names (zbus 5),
@@ -89,6 +112,14 @@
 - BUG-051 (lofty 0.26.0, umgangen): DSF mit riesiger Größenangabe; Fehlerbericht vorbereitet.
 - BUG-052 (symphonia 0.6.1, umgangen): AIFF mit absurder Kanalzahl, beschädigtes FLAC in MKA;
   Dekoder jetzt selbst abgeschottet; Fehlerbericht vorbereitet.
+- BUG-053 (abgesichert, Ursache nicht reproduziert): `make ci` – alle Oberflächentests nach
+  einem Zeitpunkt mit „Connection refused“ zum Xvfb.
+
+### Bekannte Grenzen
+
+- **DSD als DoP:** nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
+  Ganzzahl läuft. JamPlayer schaltet das Gerät nicht je Titel um; das bleibt in 0.10.0 so
+  (Antwort 447). Sonst wird DSD wie bisher als PCM ausgegeben.
 
 ## 0.9.0 – Testversion „Formate“ (2026-12-24)
 

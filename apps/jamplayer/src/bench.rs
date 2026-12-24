@@ -15,6 +15,10 @@
 //!   laden, Bildlauf, Sortieren, Speichern, Takt im Leerlauf und bei Wiedergabe. Die Dateien
 //!   der Einträge gibt es nicht (nur der erste Titel ist eine echte WAV): gemessen wird die
 //!   Verwaltung, nicht das Lesen von 50 000 Dateiköpfen.
+//! - **Fall C (H5b, großer ACS4-Skin):** `testskin::acs4_many` (2000 Bilder, 8 große, 40
+//!   Skripte, 6 Sprachdateien, rund 2100 Einträge, entpackt etwa 48 MB): Zeiten je Stufe
+//!   (Container lesen, Umwandeln, Formular samt Nebenformularen laden, erstes Bild). Ziel:
+//!   Start unter 0,5 s.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -505,6 +509,47 @@ fn bench_b_playlist_50k() {
 
 /// H3: Bilder verborgener Objekte bleiben gepackt, bis sie gebraucht werden (läuft in
 /// `make ci`).
+/// H5b: Profil des Ladens eines großen ACS4-Skins (`testskin::acs4_many`): Zeiten je Stufe.
+/// Umgebung `ACS4_IMAGES`, `ACS4_BIG` (Vorgabe 2000 bzw. 8).
+#[test]
+#[ignore = "Messung, nur mit make bench"]
+fn bench_c_acs4_start() {
+    let env = |k: &str, d: u32| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let case = "C ACS4 (viele Bilder)";
+    let data = testskin::acs4_many(env("ACS4_IMAGES", 2000), env("ACS4_BIG", 8));
+    report(case, "Skin-Datei", data.len() as f64 / 1048576.0, "MiB");
+    let (loaded, t_read) = timed(|| jam_skin_format::read_skin(&data).unwrap());
+    report(case, "Container lesen", ms(t_read), "ms");
+    report(case, "Ressourcen", loaded.skin.resources.len() as f64, "");
+    let (m, t_mig) = timed(|| jam_skin_format::migrate::migrate_skin(&loaded.skin).unwrap());
+    report(case, "Umwandeln", ms(t_mig), "ms");
+    let (mut win, t_load) = timed(|| FormWindow::load(&m.skin, MAIN_FORM, "t".into()).unwrap());
+    report(case, "Formular laden", ms(t_load), "ms");
+    let (size, t_draw) = timed(|| {
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        size
+    });
+    report(case, "Erstes Bild", ms(t_draw), "ms");
+    report(
+        case,
+        "Start gesamt",
+        ms(t_read + t_mig + t_load + t_draw),
+        "ms",
+    );
+    report(
+        case,
+        "Fenstergröße",
+        f64::from(size.0 * size.1) / 1e6,
+        "Mpx",
+    );
+}
+
 #[test]
 fn hidden_textures_stay_packed() {
     let (skin, _) = load_skin(&testskin::acs5_scaled(1, 2)).unwrap();
@@ -516,6 +561,40 @@ fn hidden_textures_stay_packed() {
             !win.form().image_decoded(&format!("BigTex{t}")),
             "BigTex{t}"
         );
+    }
+}
+
+/// H5b: der ACS4-Testskin mit vielen Bildern lädt (Verweise mit Endung `Img7.img` lösen sich
+/// auf), verborgene Bilder bleiben gepackt, und `Umwandeln` entpackt kein Bild.
+#[test]
+fn acs4_many_images_load() {
+    let data = testskin::acs4_many(60, 1);
+    let loaded = jam_skin_format::read_skin(&data).unwrap();
+    assert_eq!(loaded.skin.format, jam_skin_format::ContainerFormat::Acs4);
+    let (skin, _) = load_skin(&data).unwrap();
+    assert!(skin
+        .get(jam_skin_format::ResourceKind::Image, "Img7")
+        .is_some());
+    let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+    let size = win.initial_size();
+    win.render(size).unwrap();
+    assert!(
+        !win.warnings()
+            .iter()
+            .any(|w| w.contains("nicht gefunden") || w.contains("nicht lesbar")),
+        "{:?}",
+        win.warnings()
+    );
+    assert_eq!(
+        skin.resources
+            .iter()
+            .filter(|r| r.kind == jam_skin_format::ResourceKind::Script)
+            .count(),
+        40
+    );
+    for n in ["Img0", "Img59", "Big0"] {
+        assert!(win.form().image_known(n), "{n}");
+        assert!(!win.form().image_decoded(n), "{n}");
     }
 }
 

@@ -606,6 +606,18 @@ pub fn nine_slice(r: Rect, m: Margins) -> [Rect; 9] {
     out
 }
 
+/// Nur die Kopfdaten eines Bildes (H5b): bei ACLIMG32 ohne Entpacken der Pixel (`pixels.data`
+/// ist dann leer; Breite, Höhe, Einzelbilder, Ränder usw. sind gesetzt). ASEIMG32/MySknImg
+/// werden voll gelesen (unkomprimiert, billig). Fehler in den Pixeldaten selbst (zlib) meldet
+/// erst [`read_image`].
+pub fn read_image_header(data: &[u8]) -> Result<SkinImage> {
+    if data.starts_with(b"ACLIMG32") {
+        aclimg::read_with(data, false)
+    } else {
+        read_image(data)
+    }
+}
+
 /// Liest ein Bild in einem der drei Formate (anhand der Signatur); Warnungen werden verworfen.
 /// Siehe [`read_image_with_warnings`].
 pub fn read_image(data: &[u8]) -> Result<SkinImage> {

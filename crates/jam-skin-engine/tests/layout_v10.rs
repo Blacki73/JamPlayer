@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use jam_render::Rect;
-use jam_skin_engine::Form;
+use jam_skin_engine::{Form, FormLoader};
 use jam_skin_format::xml::{write_sxml, Element};
 use jam_skin_format::{Resource, ResourceKind, Skin};
 
@@ -278,4 +278,35 @@ fn bug003_foreign_forms_loaded_once() {
         elapsed < Duration::from_secs(5),
         "Laden dauerte {elapsed:?} (BUG-003)"
     );
+}
+
+/// H5b: `FormLoader` lädt mehrere Formulare mit gemeinsamem Zustand. Jedes Formular gleicht
+/// dem von `Form::load`, andere Formulare (auch zuvor geladene) werden aber nicht erneut
+/// berechnet (Nebenfenster brauchten sonst jedes Mal das Hauptformular).
+#[test]
+fn h5b_form_loader_shares_rest_states() {
+    let (n, per) = (4, 3);
+    let s = many_sources_skin(n, per);
+    let mut loader = FormLoader::new(&s);
+    let f0 = loader.load("F0").unwrap();
+    assert_eq!(f0.documents_loaded(), n);
+    for i in 1..n {
+        let name = format!("F{i}");
+        let shared = loader.load(&name).unwrap();
+        let alone = Form::load(&s, &name).unwrap();
+        // nur das Formular selbst; F0 und die übrigen kommen aus dem Zwischenspeicher
+        assert_eq!(shared.documents_loaded(), 1, "{name}");
+        assert_eq!(alone.documents_loaded(), n, "{name}");
+        let key = |f: &Form| {
+            let mut v: Vec<_> = f
+                .foreign_objects()
+                .iter()
+                .map(|o| (o.form.clone(), o.name.clone(), o.visible))
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(key(&shared), key(&alone), "{name}");
+        assert_eq!(shared.foreign_objects().len(), (n - 1) * per);
+    }
 }

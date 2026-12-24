@@ -49,8 +49,10 @@ pub(super) struct ScriptState {
 }
 
 impl ScriptState {
-    /// Übersetzt alle Skriptressourcen des Skins; Fehler als Warnung.
-    pub(super) fn from_skin(skin: &Skin, warnings: &mut Vec<String>) -> ScriptState {
+    /// Übersetzte Skripte des Skins und Warnungen (H5b: einmal je Ladevorgang, alle
+    /// Formulare teilen die Programme).
+    pub(super) fn compile(skin: &Skin) -> (HashMap<String, Option<Arc<Program>>>, Vec<String>) {
+        let mut warnings = Vec::new();
         let mut programs = HashMap::new();
         for r in skin
             .resources
@@ -66,6 +68,14 @@ impl ScriptState {
             };
             programs.insert(stem(&r.name), p);
         }
+        (programs, warnings)
+    }
+
+    /// Zustand mit schon übersetzten Programmen.
+    pub(super) fn with_programs(
+        skin: &Skin,
+        programs: HashMap<String, Option<Arc<Program>>>,
+    ) -> ScriptState {
         // Datei je Skin; ohne Skinnamen (z. B. Testskins) nur im Speicher
         let path = skin.info.as_ref().and_then(|i| {
             skin_config_path(

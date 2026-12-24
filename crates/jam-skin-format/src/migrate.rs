@@ -11,11 +11,13 @@
 use std::collections::HashMap;
 
 use crate::container::{
-    compatibility_mode_of, eq_ci, sniff, strip_extension, ContainerFormat, DataFormat, Resource,
-    ResourceKind, Skin,
+    compatibility_mode_of, fold_ci, sniff, strip_extension, ContainerFormat, DataFormat, Resource,
+    ResourceIndex, ResourceKind, Skin,
 };
 use crate::error::{Error, Result, Warning};
-use crate::image::{read_image, write_aclimg32, ContentOffsets, ImageFormat, LegacyHeader};
+use crate::image::{
+    read_image, read_image_header, write_aclimg32, ContentOffsets, ImageFormat, LegacyHeader,
+};
 use crate::xml::{read_any, write_text_xml_fragment, Element};
 
 /// Meldung für Skins der Stufe 1 (`skin-migration.md` §7).
@@ -86,6 +88,8 @@ struct ImageInfo {
 struct Ctx<'a> {
     stage: u8,
     skin: &'a Skin,
+    /// Nachschlagetabelle der Quelle (H5b)
+    index: ResourceIndex,
     /// Originalname (klein) → Bildinfo.
     images: HashMap<String, ImageInfo>,
     /// Originalname (klein) → Name ohne Endung, nur wo verschieden.
@@ -98,7 +102,9 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn image(&self, reference: &str) -> Option<ImageInfo> {
-        let r = self.skin.resolve(Some(ResourceKind::Image), reference)?;
+        let r = self
+            .index
+            .resolve(self.skin, Some(ResourceKind::Image), reference)?;
         self.images.get(&r.name.to_lowercase()).copied()
     }
 
@@ -130,6 +136,7 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
     let mut ctx = Ctx {
         stage,
         skin,
+        index: ResourceIndex::new(skin),
         images: HashMap::new(),
         refs: HashMap::new(),
         warnings: Vec::new(),
@@ -142,7 +149,8 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
             ctx.refs.insert(r.name.to_lowercase(), stem.to_owned());
         }
         if r.kind == ResourceKind::Image {
-            if let Ok(img) = read_image(&r.data) {
+            // H5b: nur Kopfdaten (Einzelbilder, alter Kopf), Pixel bleiben gepackt
+            if let Ok(img) = read_image_header(&r.data) {
                 ctx.images.insert(
                     r.name.to_lowercase(),
                     ImageInfo {
@@ -186,6 +194,9 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
 
     let mut schema_seen = false;
     let mut out: Vec<Resource> = Vec::with_capacity(skin.resources.len());
+    // (Art, Name ohne Groß-/Kleinschreibung) schon ausgegeben (H5b: statt Suche je Ressource)
+    let mut seen: std::collections::HashSet<(ResourceKind, String)> =
+        std::collections::HashSet::with_capacity(skin.resources.len());
     for (r, doc) in skin.resources.iter().zip(docs) {
         ctx.resource = r.name.clone();
         let kind = match r.kind {
@@ -211,7 +222,7 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
             (ResourceKind::Image, _) => convert_image(r, &mut ctx),
             _ => r.data.clone(),
         };
-        if out.iter().any(|o| o.kind == kind && eq_ci(&o.name, &name)) {
+        if !seen.insert((kind, fold_ci(&name))) {
             ctx.warn(format!(
                 "Name „{name}“ nach Entfernen der Endung doppelt, Ressource weggelassen"
             ));
@@ -327,8 +338,8 @@ fn collect_offsets(el: &Element, ctx: &mut Ctx<'_>) {
             if let (Some(v), Some(img)) = (prop_value(el, offs_prop), prop_value(el, img_prop)) {
                 let parsed: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                 let target = ctx
-                    .skin
-                    .resolve(Some(ResourceKind::Image), img)
+                    .index
+                    .resolve(ctx.skin, Some(ResourceKind::Image), img)
                     .map(|r| r.name.to_lowercase());
                 match (<[i32; 4]>::try_from(parsed), target) {
                     (Ok(o), Some(t)) => match ctx.offsets.get(&t) {
@@ -758,7 +769,7 @@ const MISC_ENTRIES: [&str; 3] = ["FloatArrow", "FloatArrowVert", "TrayIcons"];
 fn add_misc(root: &mut Element, ctx: &Ctx<'_>) {
     let entries: Vec<Element> = MISC_ENTRIES
         .iter()
-        .filter(|n| ctx.skin.resolve(None, n).is_some())
+        .filter(|n| ctx.index.resolve(ctx.skin, None, n).is_some())
         .map(|n| new_prop(n, n))
         .collect();
     if entries.is_empty() {

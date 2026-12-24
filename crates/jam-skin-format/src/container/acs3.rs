@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::{classify, parse_info, ContainerFormat, LoadedSkin, Resource, Skin};
 use crate::bytes::Reader;
 use crate::error::{Error, Result, Warning};
-use crate::zlib::{inflate_zlib, max_inflated, InflateError};
+use crate::zlib::{inflate_zlib, inflate_zlib_sized, max_inflated, InflateError};
 
 const MAGIC: u32 = 0x4143_5333;
 
@@ -77,7 +77,11 @@ pub(super) fn read(data: &[u8], format: ContainerFormat) -> Result<LoadedSkin> {
 
     let stream = &plain[data_start..];
     let limit = expected_size.unwrap_or_else(|| max_inflated(stream.len()));
-    let (archive, used) = inflate_zlib(stream, limit).map_err(|e| match e {
+    let inflated = match expected_size {
+        Some(u) => inflate_zlib_sized(stream, u),
+        None => inflate_zlib(stream, limit),
+    };
+    let (archive, used) = inflated.map_err(|e| match e {
         InflateError::TooLarge => Error::invalid(
             "Datenteil",
             format!("Archiv größer als angegebene Größe U = {limit}"),

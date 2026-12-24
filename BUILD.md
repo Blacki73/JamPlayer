@@ -9,16 +9,16 @@ Alle Abläufe laufen über das `Makefile`.
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
 | `make test-formats` | Formattests mit Dateien, die zur Laufzeit erzeugt werden (`flac`, `oggenc`, `lame`, `wavpack`, `ttaenc`, `mac`, `mpcenc`, `ffmpeg`, `opusenc`); zusätzlich ohne das Feature `opus`. DSD, Tracker-Module und MIDI testet `make test` mit im Test erzeugten Dateien; DST gegen `ffmpeg` (H5) läuft hier mit |
-| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test), dazu der Skin-Editor; die jamplayer-Tests in `GUI_SHARDS` Teilen (Vorgabe 3) gleichzeitig, jeder Teil und der Editor mit eigenem Xvfb (`tools/ci-run.sh`); ohne `xvfb-run` übersprungen |
+| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test), dazu der Skin-Editor; die jamplayer-Tests in `GUI_SHARDS` Teilen (Vorgabe 3) gleichzeitig, jeder Teil und der Editor mit eigenem Xvfb (`tools/ci-run.sh`; BUG-053: vor jedem Test geprüft, bei Bedarf neu gestartet); ohne `Xvfb` übersprungen |
 | `make smoke` | Smoke-Test der Testversion unter Xvfb (`tools/smoke-test.sh`): eigener Testskin, erzeugte WAVs, Abspielen/Pause/Weiter/Stopp/Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung geschrieben. Ohne Audiogerät stumme Wiedergabe. Optional `SMOKE_SKINS=a.acs5:b.acs4` (lokale Skins, keine Skriptfehler) |
 | `make test-skin-scripts` | Nur die Skript-Prüfung mit `SMOKE_SKINS` (ohne: eigener Testskin) |
 | `make test-wayland` | Start unter Wayland ohne Bildschirm (`tools/wayland-test.sh`, weston headless): eigener Testskin und Varianten mit einseitiger Höchstgröße, prüft den Protokollmitschnitt auf gültige Größen (BUG-010); ohne `weston` übersprungen |
-| `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `xvfb-run`, `dbus-run-session` oder `playerctl` übersprungen |
+| `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `Xvfb`, `dbus-run-session` oder `playerctl` übersprungen |
 | `make icons` | Programmsymbol-PNGs (hicolor 32–256) aus dem SVG neu erzeugen (`apps/jam-icons`, resvg); eingecheckt, der Test von jam-icons meldet veraltete Dateien |
 | `make fuzz` | Fuzzing aller Parser mit der eigenen Harness (`crates/jam-fuzz`, siehe „Fuzzing“): `FUZZ_SECS` je Ziel (Vorgabe 60), `FUZZ_SEED` (1), `FUZZ_TARGETS` (`all` oder Namen aus `target/debug/jam-fuzz list`), `FUZZ_JOBS` (Kerne) |
 | `make audit` | Sicherheitsmeldungen (H6): holt die RustSec-Datenbank als Archiv nach `AUDIT_DIR` (Vorgabe `~/.cache/jamplayer-audit`, nicht ins Repo) und gleicht `Cargo.lock` mit `tools/audit.py` ab; Funde → Exit-Code 1, „unmaintained“ nur als Hinweis, bewusst ignorierte Meldungen in `tools/audit-ignore.txt`. Braucht Netz, nicht in `make ci` |
 | `make msrv` | Prüfbau mit der kleinsten unterstützten Rust-Version (`rust-version` im Workspace, zurzeit 1.95; H6). Braucht die Toolchain: `rustup toolchain install 1.95 --profile minimal`; nicht in `make ci` |
-| `make bench` | Messungen zu Speicher und Tempo (H3, siehe „Messungen“): 4K-Skin (1×/2×/4×), Bibliothek und Playlist mit 50 000 Titeln; Release-Bau, nicht in `make ci`; `BENCH_CASES` wählt Fälle |
+| `make bench` | Messungen zu Speicher und Tempo (H3, siehe „Messungen“): 4K-Skin (1×/2×/4×), Bibliothek und Playlist mit 50 000 Titeln, großer ACS4-Skin (H5b); Release-Bau, nicht in `make ci`; `BENCH_CASES` wählt Fälle |
 | `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats + Fuzz-Kurzlauf gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
@@ -36,8 +36,17 @@ gleichzeitig:
 
 1. Unit-Tests (`cargo test --workspace`) und Formattests,
 2. die Stufen mit Bildschirm: jamplayer-Oberflächentests in `GUI_SHARDS` Teilen (Vorgabe 3,
-   je eigenes `xvfb-run -a`), Skin-Editor (eigenes Xvfb 1280×1024), Wayland (eigenes weston,
+   je eigenes Xvfb 640×480), Skin-Editor (eigenes Xvfb 1280×1024), Wayland (eigenes weston,
    eigener Session-Bus), Desktop (eigenes Xvfb, eigener Session-Bus).
+
+   BUG-053: Jede Stufe startet ihr Xvfb selbst mit `-displayfd` (Xvfb wählt eine freie
+   Nummer, kein Wettlauf mit gleichzeitigen Läufen anderer Arbeitskopien). Die
+   Oberflächentests laufen einzeln (Testprogramm direkt, im Paketverzeichnis); vor jedem Test
+   wird geprüft, ob Xvfb noch läuft und sein Socket da ist, sonst wird es neu gestartet.
+   Scheitert ein Test und ist Xvfb danach weg, wird er nach dem Neustart einmal wiederholt;
+   beides steht mit „BUG-053“ im Protokoll der Stufe (`target/ci-logs/<stufe>.log`, Ausgaben
+   von Xvfb in `<stufe>.xvfb.log`). Scheitert ein Test bei laufendem Xvfb, ist es ein Fehler
+   wie bisher.
 
 Jede Stufe hat eigene XDG-Verzeichnisse (Einstellungen, Bibliothek, Zwischenspeicher unter
 `target/ci-logs/<stufe>.home/`) und schreibt nach `target/ci-logs/<stufe>.log`; schlägt eine
@@ -115,6 +124,15 @@ einem eigenen Prozess aus, damit Speicherwerte nicht vom vorigen Fall abhängen.
 - `bench_b_library_50k`: Bibliothek mit 50 000 Titeln öffnen und anzeigen, Suche, Gruppieren.
 - `bench_b_playlist_50k`: Playlist mit 50 000 Einträgen laden, Bildlauf, Sortieren, Speichern,
   Rückgängig/Wiederholen, Takt im Leerlauf und bei Wiedergabe.
+- `bench_c_acs4_start` (H5b): selbst erzeugter ACS4-Skin mit vielen Bildern
+  (`testskin::acs4_many`: 2000 Bilder, 8 große, 40 Skripte, 6 Sprachdateien, etwa 2100
+  Einträge, entpackt rund 48 MB) – Zeit je Ladestufe (Container lesen, Umwandeln, Formulare
+  samt Nebenfenstern, erstes Bild). Größe über `ACS4_IMAGES`, `ACS4_BIG`.
+
+Für fremde Skins (nur lokal, Dateien nicht im Repo): `jamplayer --skin-report DATEI` gibt
+Ladezeiten je Stufe, Ressourcen, Warnungen, Skriptfehler, verwendete Aktionen mit Stand der
+Unterstützung, unbekannte Menüs, Bindings ohne Wert, Knöpfe ohne Wirkung und Klassen als
+Markdown aus (H5b).
 
 Alle Daten entstehen im Test (Temp-Ordner); kein Netz, keine fremden Dateien (Rückfrage 441).
 
