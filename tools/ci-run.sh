@@ -41,7 +41,7 @@ have() { command -v "$1" > /dev/null 2>&1; }
 cargo_args() {
     case $1 in
         test) echo "test --workspace" ;;
-        formats) echo "test -p jam-audio --test formats --test lossless --test lossy" \
+        formats) echo "test -p jam-audio --test formats --test lossless --test lossy --test dsd_tracker_midi" \
             "|test -p jam-audio --no-default-features --test lossy" ;;
         fuzz) echo "build --workspace --bin jam-fuzz" ;;
         gui-*) echo "test --workspace --test gui" ;;
@@ -80,7 +80,8 @@ run_stage() {
             ;;
         formats)
             # Formattests mit selbst erzeugten Dateien, zusätzlich ohne Opus
-            $CARGO test -p jam-audio --test formats --test lossless --test lossy -- --ignored &&
+            $CARGO test -p jam-audio --test formats --test lossless --test lossy \
+                --test dsd_tracker_midi -- --ignored &&
                 $CARGO test -p jam-audio --no-default-features --test lossy -- --ignored opus
             ;;
         gui-player*)

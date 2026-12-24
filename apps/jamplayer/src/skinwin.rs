@@ -888,7 +888,8 @@ pub type SessionOpener = Box<dyn FnMut() -> Result<Session, String>>;
 
 /// Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437): Sitzung
 /// (Playlists), Skin, Fenster und Einstellungen; atomar geschrieben.
-pub type SaveFn = std::rc::Rc<dyn Fn(Option<&Session>, &Path, &Windows)>;
+/// Letztes Argument: Notfall (Panik) – dann bleibt die vorige Fassung als `.bak` (Antwort 443).
+pub type SaveFn = std::rc::Rc<dyn Fn(Option<&Session>, &Path, &Windows, bool)>;
 
 /// Einmaliges Sichern bei einer Panik (siehe [`FormWindow::set_emergency_save`]).
 type EmergencySave = Box<dyn FnOnce(&FormWindow)>;
@@ -1312,6 +1313,7 @@ impl FormWindow {
                 w.live.as_ref().map(|l| &l.session),
                 &skin,
                 &w.windows_now(&base),
+                true,
             );
         }));
     }
@@ -1567,7 +1569,7 @@ impl FormWindow {
     }
 
     /// Hinweise der Engine beim Laden.
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> Vec<String> {
         self.form.warnings()
     }
 

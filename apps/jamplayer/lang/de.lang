@@ -843,5 +843,6 @@ set.tooltips = Kurzinfos an Knöpfen anzeigen
 
 # Formate (F6c)
 set.dsd_boost = DSD +6 dB (mit Begrenzer)
+set.dsd_dop = DSD als DoP ausgeben
 set.soundfont.auto = automatisch: {path}
 chooser.filter.playlists = Playlists

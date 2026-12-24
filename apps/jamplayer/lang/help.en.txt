@@ -26,10 +26,11 @@ settings.json next to the session file (default ~/.config/jamplayer/settings.jso
 the language follows LANG (German; English when it starts with "en").
 
 Formats: MP3 (MP1/MP2), AAC-LC, ALAC, FLAC, Ogg Vorbis, Opus, WAV/AIFF/CAF (PCM), WavPack (.wv,
-hybrid with .wvc lossless), TTA (.tta, 8/16/24 bit), Monkey's Audio (.ape, all levels, no floating
-point), Musepack (.mpc, SV8; convert SV7 losslessly with `mpc2sv8` first), AC-3/E-AC-3
+hybrid with .wvc lossless), TTA (.tta, 8/16/24 bit), Monkey's Audio (.ape, all levels, also floating
+point), Musepack (.mpc, SV7 and SV8), AC-3/E-AC-3
 (.ac3/.eac3), DTS core (.dts, also DTS in WAV), AC-3/E-AC-3/DTS also as a track in MKA/MKV/MP4;
-DSD (.dsf/.dff without DST, as PCM at 88.2 or 176.4 kHz, settings "DSD → PCM", "DSD +6 dB"); tracker modules
+DSD (.dsf/.dff without DST, as PCM at 88.2 or 176.4 kHz, settings "DSD → PCM", "DSD +6 dB";
+"Output DSD as DoP" only at 100 % volume, without sound effects/fades, device with 32 bit at DSD/16); tracker modules
 (.mod/.s3m/.xm/.it); MIDI (.mid/.midi/.kar/.rmi, needs a SoundFont: Settings → Playback →
 "SoundFont (MIDI)", otherwise from /usr/share/sounds/sf2/). Containers MP4/M4A, MKV/WebM, Ogg. Tags: ID3v1/v2, Vorbis comments, MP4,
 APEv2, RIFF INFO.

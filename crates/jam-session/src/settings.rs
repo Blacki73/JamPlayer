@@ -105,6 +105,10 @@ pub struct FormatSettings {
     /// DSD um +6 dB anheben, mit Begrenzer (F6c, Vorgabe aus)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dsd_boost: bool,
+    /// DSD als DoP ausgeben (H5, Vorgabe aus): nur ohne Klangbearbeitung, bei 100 % Lautstärke,
+    /// ohne Blenden und mit einem Gerät, das 32 Bit Ganzzahl in der DoP-Rate annimmt
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dsd_dop: bool,
     /// SoundFont (SF2) für MIDI; leer = automatisch aus `/usr/share/sounds/sf2/` (F6c,
     /// Antwort 396), ohne Fund wird MIDI mit Meldung abgelehnt
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -116,6 +120,7 @@ impl Default for FormatSettings {
         FormatSettings {
             dsd_pcm_rate: DSD_PCM_RATES[0],
             dsd_boost: false,
+            dsd_dop: false,
             soundfont: String::new(),
         }
     }
@@ -142,6 +147,7 @@ impl FormatSettings {
                 DsdRate::X2
             },
             dsd_boost: self.dsd_boost,
+            dsd_dop: self.dsd_dop,
             soundfont: Some(PathBuf::from(self.soundfont.trim()))
                 .filter(|p| !p.as_os_str().is_empty()),
         });

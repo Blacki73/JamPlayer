@@ -1,0 +1,2 @@
+# Bewusst ignorierte RustSec-Meldungen für `make audit` (H6): eine Kennung je Zeile, dahinter
+# als Kommentar die Begründung und das Datum der Prüfung. Zurzeit keine.

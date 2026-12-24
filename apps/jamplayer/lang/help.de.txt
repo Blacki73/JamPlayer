@@ -26,10 +26,11 @@ Tastenkürzel). Gespeichert in settings.json neben der Sitzungsdatei (Standard
 ~/.config/jamplayer/settings.json). Sprache sonst aus LANG (Deutsch, mit „en“ Englisch).
 
 Formate: MP3 (MP1/MP2), AAC-LC, ALAC, FLAC, Ogg Vorbis, Opus, WAV/AIFF/CAF (PCM), WavPack (.wv,
-Hybrid mit .wvc verlustfrei), TTA (.tta, 8/16/24 Bit), Monkey's Audio (.ape, alle Stufen, ohne
-Gleitkomma), Musepack (.mpc, SV8; SV7 vorher mit `mpc2sv8` verlustfrei umwandeln), AC-3/E-AC-3
+Hybrid mit .wvc verlustfrei), TTA (.tta, 8/16/24 Bit), Monkey's Audio (.ape, alle Stufen, auch
+Gleitkomma), Musepack (.mpc, SV7 und SV8), AC-3/E-AC-3
 (.ac3/.eac3), DTS-Kern (.dts, auch DTS in WAV), AC-3/E-AC-3/DTS auch als Spur in MKA/MKV/MP4;
-DSD (.dsf/.dff ohne DST, als PCM mit 88,2 oder 176,4 kHz, Einstellungen „DSD → PCM“, „DSD +6 dB“);
+DSD (.dsf/.dff ohne DST, als PCM mit 88,2 oder 176,4 kHz, Einstellungen „DSD → PCM“, „DSD +6 dB“;
+„DSD als DoP ausgeben“ nur bei 100 % Lautstärke, ohne Klang/Blenden, Gerät mit 32 Bit in DSD/16);
 Tracker-Module (.mod/.s3m/.xm/.it); MIDI (.mid/.midi/.kar/.rmi, braucht eine SoundFont: Einstellungen
 → Wiedergabe → „SoundFont (MIDI)“, sonst aus /usr/share/sounds/sf2/). Behälter MP4/M4A, MKV/WebM, Ogg. Tags: ID3v1/v2,
 Vorbis-Kommentare, MP4, APEv2, RIFF-INFO.

@@ -809,6 +809,11 @@ pub fn encoded_audio(work: &Path) -> Vec<Input> {
         ),
     ];
     let mut out = vec![Input::new(wav(4410, 2, 44100, true), "wav")];
+    // Musepack SV7 (H5): kein SV7-Kodierer im Container, daher über jam-audio erzeugt
+    let tone: Vec<i16> = (0..4410 * 2)
+        .map(|i| ((i * 37) % 2000) as i16 - 1000)
+        .collect();
+    out.push(Input::new(jam_audio::lossy::sv7_test_file(&tone), "mpc"));
     let mut checked: Vec<(&str, bool)> = Vec::new();
     for (tool, path, args) in jobs {
         if !path.exists() {

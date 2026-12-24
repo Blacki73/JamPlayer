@@ -628,21 +628,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Antwort 437: Sichern bei einer Panik schreibt Sitzung (Playlists) und Einstellungen,
-    /// einmal, atomar (keine Zwischendatei bleibt liegen).
+    /// Antwort 437/443: Sichern bei einer Panik schreibt Sitzung (Playlists) und
+    /// Einstellungen, einmal, atomar (keine Zwischendatei bleibt liegen); die vorigen Fassungen
+    /// bleiben als `.bak`.
     #[test]
     fn emergency_save_writes_session_and_settings() {
         let (mut win, dir) = window("panic");
         let state = dir.join("state.json");
         let settings = dir.join("settings.json");
+        std::fs::write(&state, "alt").unwrap();
+        std::fs::write(&settings, "alt-e").unwrap();
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         let (st, c) = (state.clone(), calls.clone());
-        let save: super::super::SaveFn = std::rc::Rc::new(move |session, skin, w| {
+        let save: super::super::SaveFn = std::rc::Rc::new(move |session, skin, w, emergency| {
             c.set(c.get() + 1);
-            crate::start::state_to_save(session, None, skin)
-                .save(&st)
-                .unwrap();
-            w.settings.save(w.settings_path.as_ref().unwrap()).unwrap();
+            crate::save_all(Some(&st), None, session, skin, w, emergency);
         });
         let base = super::super::Windows {
             settings_path: Some(settings.clone()),
@@ -658,6 +658,14 @@ mod tests {
         assert!(!saved.is_empty());
         let text = std::fs::read_to_string(&state).unwrap();
         assert!(text.contains("1.wav") && text.contains("3.wav"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("state.json.bak")).unwrap(),
+            "alt"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json.bak")).unwrap(),
+            "alt-e"
+        );
         assert!(settings.exists());
         assert!(!dir.join("state.json.tmp").exists());
         let _ = std::fs::remove_dir_all(dir);

@@ -58,6 +58,24 @@ impl FrameSource for crate::dsd::Dsd {
     }
 }
 
+/// DoP (H5): Samples als `f32` = S32-Wort / 2³¹ – exakt (höchstens 24 signifikante Bit), die
+/// Ganzzahlausgabe des Geräts stellt das Wort wieder her.
+impl FrameSource for crate::dop::DopReader {
+    fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
+        let mut w = Vec::new();
+        let more = self.next(&mut w)?;
+        let scale = match self.format {
+            crate::dop::DopFormat::S32 => 1.0 / 2147483648.0,
+            crate::dop::DopFormat::S24 => 1.0 / 8388608.0,
+        };
+        out.extend(w.iter().map(|&s| s as f32 * scale));
+        Ok(more)
+    }
+    fn seek_frame(&mut self, frame: u64) -> Result<u64> {
+        Ok(self.seek(frame))
+    }
+}
+
 impl FrameSource for crate::tracker::Tracker {
     fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
         crate::tracker::Tracker::decode_next(self, out)
@@ -160,7 +178,7 @@ impl FileDecoder {
         if let Some(kind) = lossy::sniff_file(path) {
             return Self::open_lossy(path, kind, id);
         }
-        if let Some(r) = Self::open_other(path, id) {
+        if let Some(r) = Self::open_other(path, id, None) {
             return r;
         }
         let file = File::open(path)?;
@@ -436,11 +454,34 @@ impl FileDecoder {
         ))
     }
 
+    /// DSD-Datei als DoP öffnen (H5), wenn sie DoP mit `spec` ergibt (Rate = DSD-Rate / 16,
+    /// gleiche Kanalzahl); sonst `None` (dann wie gewohnt nach PCM).
+    pub fn open_dop(
+        path: &Path,
+        id: TrackId,
+        spec: AudioSpec,
+        format: crate::dop::DopFormat,
+    ) -> Option<Result<(Self, TrackInfo)>> {
+        let d = crate::dsd::Dsd::open(path, crate::formats::options().dsd_rate).ok()?;
+        if crate::dop::pcm_rate(d.dsd_rate()) != spec.sample_rate || d.channels() != spec.channels {
+            return None;
+        }
+        Self::open_other(path, id, Some(format))
+    }
+
     /// F4: DSD, Tracker-Modul oder MIDI an der Kennung erkennen und öffnen; `None` = keins.
-    fn open_other(path: &Path, id: TrackId) -> Option<Result<(Self, TrackInfo)>> {
+    /// DSD mit `dop` als DoP-Frames (H5).
+    fn open_other(
+        path: &Path,
+        id: TrackId,
+        dop: Option<crate::dop::DopFormat>,
+    ) -> Option<Result<(Self, TrackInfo)>> {
         let opened: Result<Opened> = if jam_tags::dsd::sniff_file(path).is_some() {
             crate::dsd::Dsd::open(path, crate::formats::options().dsd_rate).map(|d| {
-                let spec = AudioSpec::new(d.rate, d.channels());
+                let spec = match dop {
+                    Some(_) => AudioSpec::new(crate::dop::pcm_rate(d.dsd_rate()), d.channels()),
+                    None => AudioSpec::new(d.rate, d.channels()),
+                };
                 let layout = match d.channel_mask() {
                     Some(_) => d
                         .speakers()
@@ -449,8 +490,17 @@ impl FileDecoder {
                         .collect(),
                     None => default_layout(d.channels()),
                 };
-                let frames = d.frames;
-                (Box::new(d) as Box<dyn FrameSource>, spec, frames, layout)
+                match dop {
+                    Some(f) => {
+                        let r = crate::dop::DopReader::new(d, f);
+                        let frames = r.frames;
+                        (Box::new(r) as Box<dyn FrameSource>, spec, frames, layout)
+                    }
+                    None => {
+                        let frames = d.frames;
+                        (Box::new(d) as Box<dyn FrameSource>, spec, frames, layout)
+                    }
+                }
             })
         } else if let Some(kind) = jam_tags::tracker::sniff_file(path) {
             crate::tracker::Tracker::open(path, kind).map(|t| {

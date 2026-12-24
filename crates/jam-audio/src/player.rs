@@ -67,6 +67,7 @@ impl Player {
     pub fn open_device(device_id: Option<&str>) -> Result<Self> {
         let mut device = DeviceOutput::open(device_id)?;
         let (mut player, pipe) = Self::offline_with_order(device.spec(), OutputOrder::Alsa);
+        player.shared.set_dop_output(device.dop_format());
         device.start(pipe)?;
         player.device = Some(device);
         Ok(player)
@@ -156,6 +157,12 @@ impl Player {
             opener,
         };
         (player, OutputPipe::new(consumer, shared, spec))
+    }
+
+    /// Ausgabe nimmt DoP-Wörter unverändert an (H5; beim Gerät aus dessen Sampleformat, offline
+    /// vom Aufrufer gesetzt). Wirkt ab dem nächsten geöffneten DSD-Titel.
+    pub fn set_dop_output(&self, format: Option<crate::dop::DopFormat>) {
+        self.shared.set_dop_output(format);
     }
 
     /// Abgriff der Ausgabe für die Visualisierung (nach der Klangbearbeitung, vor der
@@ -366,6 +373,8 @@ struct Decoding {
     start_frame: u64,
     end_frame: Option<u64>,
     frame: u64,
+    /// DSD als DoP (H5)
+    dop: bool,
 }
 
 /// Titelgrenze im Ausgabestrom: ab Sample `at` ist `info` ab Position `offset` hörbar.
@@ -619,6 +628,20 @@ impl Engine {
         self.shared
             .discard_until
             .store(self.written, Ordering::Release);
+        self.mark_dop(false, self.written);
+    }
+
+    /// DoP-Bereich der Ausgabe ab Sample `at` öffnen bzw. dort schließen (H5).
+    fn mark_dop(&self, dop: bool, at: u64) {
+        let open = self.shared.dop_until.load(Ordering::Acquire) == u64::MAX;
+        match (dop, open) {
+            (true, false) => {
+                self.shared.dop_until.store(u64::MAX, Ordering::Release);
+                self.shared.dop_from.store(at, Ordering::Release);
+            }
+            (false, true) => self.shared.dop_until.store(at, Ordering::Release),
+            _ => {}
+        }
     }
 
     /// Ist der Decoder dem hörbaren Titel schon voraus (Vorlauf für gapless), wird der
@@ -663,9 +686,46 @@ impl Engine {
                 "Netzstrom: nur über die Warteschlange".into(),
             ));
         }
+        if let Some(r) = self.try_dop(source, id) {
+            let (d, info) = r?;
+            let mut dec = Self::decoding_of(source, Dec::File(d), info)?;
+            dec.dop = true;
+            return Ok(dec);
+        }
         let (d, info) =
             jam_core::guard_result("Dekoder (Öffnen)", || FileDecoder::open(&source.path, id))?;
         Self::decoding_of(source, Dec::File(d), info)
+    }
+
+    /// DSD als DoP (H5), wenn eingeschaltet und alles passt: Lautstärke 100 %, keine
+    /// Klangbearbeitung, keine Blenden/Mischung, Gerät mit Ganzzahlformat und passender Rate.
+    fn try_dop(
+        &self,
+        source: &TrackSource,
+        id: TrackId,
+    ) -> Option<crate::error::Result<(FileDecoder, TrackInfo)>> {
+        let enabled = crate::formats::options().dsd_dop;
+        if !enabled || jam_tags::dsd::sniff_file(&source.path).is_none() {
+            return None;
+        }
+        let format = self.shared.dop_output();
+        let c = crate::dop::Conditions {
+            enabled,
+            volume: self.shared.volume(),
+            dsp_off: crate::dop::dsp_off(&self.shared.dsp_settings()),
+            mixing_off: crate::dop::mixing_off(&self.settings),
+            device: crate::dop::DeviceCaps {
+                rate_ok: true,
+                format,
+            },
+        };
+        let format = crate::dop::check(&c).ok()?;
+        jam_core::guard_result("Dekoder (Öffnen)", || {
+            FileDecoder::open_dop(&source.path, id, self.spec, format)
+                .unwrap_or_else(|| Err(AudioError::Unsupported("DoP".into())))
+        })
+        .map(Ok)
+        .ok()
     }
 
     /// Abschnitt, Startposition und Länge zu einem geöffneten Dekoder.
@@ -700,6 +760,7 @@ impl Engine {
             start_frame,
             end_frame,
             frame,
+            dop: false,
         })
     }
 
@@ -949,6 +1010,7 @@ impl Engine {
         }
         self.shaper = Some(self.new_shaper(&d.info, true));
         self.ensure_stretch();
+        self.mark_dop(d.dop, self.write_head());
         self.emit(PlayerEvent::TrackOpened {
             track: d.info.id,
             tag: d.info.tag,
@@ -1018,6 +1080,8 @@ impl Engine {
                 self.converter = self.converter_for(spec, &info.channel_layout).ok();
                 self.shaper = Some(self.new_shaper(&info, false));
                 self.ensure_stretch();
+                let dop = self.decoding.as_ref().is_some_and(|d| d.dop);
+                self.mark_dop(dop, self.written);
                 self.marks.push_back(Mark {
                     at: self.written,
                     info,

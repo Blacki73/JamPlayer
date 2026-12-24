@@ -109,6 +109,11 @@ impl DeviceOutput {
         })
     }
 
+    /// Ganzzahlformat für DoP (H5): nur 32 Bit Ganzzahl gibt die Wörter unverändert weiter.
+    pub fn dop_format(&self) -> Option<crate::dop::DopFormat> {
+        (self.format == SampleFormat::I32).then_some(crate::dop::DopFormat::S32)
+    }
+
     /// Format, in dem das Gerät Daten erwartet.
     pub fn spec(&self) -> AudioSpec {
         AudioSpec::new(self.config.sample_rate, self.config.channels)

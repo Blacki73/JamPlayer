@@ -278,7 +278,13 @@ struct LazyImage {
     reference: String,
     data: Option<Arc<[u8]>>,
     cell: Arc<std::sync::OnceLock<Option<Arc<SkinImage>>>>,
+    /// Warnliste für Fehler beim Entpacken (Antwort 444), geteilt mit dem Formular.
+    late: LateWarnings,
 }
+
+/// Warnungen, die erst beim Zeichnen entstehen (Antwort 444); geteilt zwischen Formular und
+/// seinen Bildern.
+type LateWarnings = Arc<std::sync::Mutex<Vec<String>>>;
 
 impl LazyImage {
     fn missing(reference: &str) -> LazyImage {
@@ -286,6 +292,7 @@ impl LazyImage {
             reference: reference.to_owned(),
             data: None,
             cell: Arc::new(std::sync::OnceLock::from(None)),
+            late: LateWarnings::default(),
         }
     }
 
@@ -296,8 +303,14 @@ impl LazyImage {
                 match read_image(data) {
                     Ok(i) => Some(Arc::new(i)),
                     Err(e) => {
-                        // Signatur wurde beim Laden geprüft; Fehler im Inhalt erst jetzt
-                        eprintln!("Bild „{}“ nicht lesbar: {e}", self.reference);
+                        // Signatur wurde beim Laden geprüft; Fehler im Inhalt erst jetzt:
+                        // auf stderr und in die Warnliste (Antwort 444)
+                        let msg = format!("Bild „{}“ nicht lesbar: {e}", self.reference);
+                        eprintln!("{msg}");
+                        let mut late = self.late.lock().unwrap_or_else(|p| p.into_inner());
+                        if !late.contains(&msg) {
+                            late.push(msg);
+                        }
                         None
                     }
                 }
@@ -318,6 +331,8 @@ pub struct Form {
     nodes: Vec<Node>,
     images: HashMap<String, LazyImage>,
     warnings: Vec<String>,
+    /// Warnungen beim ersten Zeichnen (Antwort 444).
+    late_warnings: LateWarnings,
     resources: Resources,
     providers: SkinProviders,
     /// Eigenschaften des Formulars im Schema (`skin/forms/form`).
@@ -508,6 +523,7 @@ impl Form {
             nodes: Vec::new(),
             images: HashMap::new(),
             warnings,
+            late_warnings: LateWarnings::default(),
             resources,
             providers,
             form_props,
@@ -1592,9 +1608,13 @@ impl Form {
             .any(|d| d.form.name.eq_ignore_ascii_case(name) || d.form.embeds_form(name))
     }
 
-    /// Hinweise beim Laden (z. B. nicht gefundene Bilder).
-    pub fn warnings(&self) -> &[String] {
-        &self.warnings
+    /// Hinweise beim Laden (z. B. nicht gefundene Bilder) und beim ersten Zeichnen
+    /// (beschädigte Bilder, Antwort 444).
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out = self.warnings.clone();
+        let late = self.late_warnings.lock().unwrap_or_else(|p| p.into_inner());
+        out.extend(late.iter().filter(|w| !self.warnings.contains(w)).cloned());
+        out
     }
 
     fn build(&mut self, el: &Element, parent: Option<usize>, depth: usize) -> usize {
@@ -1812,6 +1832,7 @@ impl Form {
                 reference: reference.to_owned(),
                 data: Some(Arc::from(r.data.as_slice())),
                 cell: Arc::default(),
+                late: self.late_warnings.clone(),
             },
         };
         self.images.insert(key, img);

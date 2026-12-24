@@ -11,12 +11,14 @@
 
 pub mod convert;
 pub mod decoder;
+pub mod dop;
 pub mod dsd;
 pub mod error;
 pub mod formats;
 pub mod lossless;
 pub mod lossy;
 pub mod midi;
+mod mpc7;
 pub mod tracker;
 pub mod transitions;
 mod tta8;

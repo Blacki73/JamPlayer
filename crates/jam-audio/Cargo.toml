@@ -17,6 +17,11 @@ oxideav-tta = { version = "=0.0.5", default-features = false }
 oxideav-ape = { version = "=0.0.6", default-features = false }
 # Verlustbehaftete Formate (F3, Rückfragen 383–385); 0.0.x/junge Crates: genau gepinnt
 musepack-rs = "=0.2.0"
+# Musepack SV7 (H5, Rückfrage 445): Kopf, Bitleser, Rahmen-Dekodierung; MIT, forbid(unsafe_code)
+oxideav-musepack = "=0.0.5"
+# DST-komprimiertes DSDIFF (H5, Rückfrage 448): MIT OR Apache-2.0, forbid(unsafe_code), keine
+# Abhängigkeiten; junge Crate, genau gepinnt
+dsd-dst = "=0.1.0"
 oxideav-ac3 = "=0.0.13"
 oxideav-dts = "=0.0.4"
 oxideav-core = "0.1"

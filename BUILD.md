@@ -8,7 +8,7 @@ Alle Abläufe laufen über das `Makefile`.
 | `make release` | Release-Build |
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
-| `make test-formats` | Formattests mit Dateien, die zur Laufzeit erzeugt werden (`flac`, `oggenc`, `lame`, `wavpack`, `ttaenc`, `mac`, `mpcenc`, `ffmpeg`, `opusenc`); zusätzlich ohne das Feature `opus`. DSD, Tracker-Module und MIDI testet `make test` mit im Test erzeugten Dateien |
+| `make test-formats` | Formattests mit Dateien, die zur Laufzeit erzeugt werden (`flac`, `oggenc`, `lame`, `wavpack`, `ttaenc`, `mac`, `mpcenc`, `ffmpeg`, `opusenc`); zusätzlich ohne das Feature `opus`. DSD, Tracker-Module und MIDI testet `make test` mit im Test erzeugten Dateien; DST gegen `ffmpeg` (H5) läuft hier mit |
 | `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test), dazu der Skin-Editor; die jamplayer-Tests in `GUI_SHARDS` Teilen (Vorgabe 3) gleichzeitig, jeder Teil und der Editor mit eigenem Xvfb (`tools/ci-run.sh`); ohne `xvfb-run` übersprungen |
 | `make smoke` | Smoke-Test der Testversion unter Xvfb (`tools/smoke-test.sh`): eigener Testskin, erzeugte WAVs, Abspielen/Pause/Weiter/Stopp/Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung geschrieben. Ohne Audiogerät stumme Wiedergabe. Optional `SMOKE_SKINS=a.acs5:b.acs4` (lokale Skins, keine Skriptfehler) |
 | `make test-skin-scripts` | Nur die Skript-Prüfung mit `SMOKE_SKINS` (ohne: eigener Testskin) |
@@ -16,6 +16,8 @@ Alle Abläufe laufen über das `Makefile`.
 | `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `xvfb-run`, `dbus-run-session` oder `playerctl` übersprungen |
 | `make icons` | Programmsymbol-PNGs (hicolor 32–256) aus dem SVG neu erzeugen (`apps/jam-icons`, resvg); eingecheckt, der Test von jam-icons meldet veraltete Dateien |
 | `make fuzz` | Fuzzing aller Parser mit der eigenen Harness (`crates/jam-fuzz`, siehe „Fuzzing“): `FUZZ_SECS` je Ziel (Vorgabe 60), `FUZZ_SEED` (1), `FUZZ_TARGETS` (`all` oder Namen aus `target/debug/jam-fuzz list`), `FUZZ_JOBS` (Kerne) |
+| `make audit` | Sicherheitsmeldungen (H6): holt die RustSec-Datenbank als Archiv nach `AUDIT_DIR` (Vorgabe `~/.cache/jamplayer-audit`, nicht ins Repo) und gleicht `Cargo.lock` mit `tools/audit.py` ab; Funde → Exit-Code 1, „unmaintained“ nur als Hinweis, bewusst ignorierte Meldungen in `tools/audit-ignore.txt`. Braucht Netz, nicht in `make ci` |
+| `make msrv` | Prüfbau mit der kleinsten unterstützten Rust-Version (`rust-version` im Workspace, zurzeit 1.95; H6). Braucht die Toolchain: `rustup toolchain install 1.95 --profile minimal`; nicht in `make ci` |
 | `make bench` | Messungen zu Speicher und Tempo (H3, siehe „Messungen“): 4K-Skin (1×/2×/4×), Bibliothek und Playlist mit 50 000 Titeln; Release-Bau, nicht in `make ci`; `BENCH_CASES` wählt Fälle |
 | `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats + Fuzz-Kurzlauf gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
@@ -119,7 +121,8 @@ Alle Daten entstehen im Test (Temp-Ordner); kein Netz, keine fremden Dateien (R�
 ## Voraussetzungen
 
 - Rust stable (siehe `rust-toolchain.toml`), mindestens **Rust 1.95** (MSRV, `rust-version` in
-  `Cargo.toml`; seit 0.9.0 wegen der Dekoder-Crates)
+  `Cargo.toml`; seit 0.9.0 wegen der Dekoder-Crates `oxideav-*`, zuletzt geprüft mit
+  `make msrv` am 2026-12-24)
 - Cargo-Feature `opus` (`jam-audio`): Opus-Wiedergabe, Vorgabe an (Entscheidung 386);
   ohne Opus bauen mit `--no-default-features`
 - Systempakete: siehe `Containerfile` (einzige gepflegte Liste)

@@ -700,13 +700,14 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     };
     // Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437)
     let session_file = args.session_file.clone();
-    let save: skinwin::SaveFn = std::rc::Rc::new(move |session, skin, windows| {
+    let save: skinwin::SaveFn = std::rc::Rc::new(move |session, skin, windows, emergency| {
         save_all(
             session_file.as_deref(),
             saved.clone(),
             session,
             skin,
             windows,
+            emergency,
         );
     });
     let (session, skin, windows) = skinwin::run(
@@ -719,19 +720,33 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     )?;
     // Stream-Aufnahme (Y3): laufende Dateien abschließen
     radio::finish_recordings();
-    save(session.as_ref(), &skin, &windows);
+    save(session.as_ref(), &skin, &windows, false);
     Ok(())
 }
 
 /// Einstellungen und Sitzung (Playlists, Skin, Fenster) speichern, je atomar; Fehler auf
-/// stderr.
+/// stderr. `emergency` (Panik, Antwort 443): vorher die bisherigen Dateien als `.bak`
+/// behalten (eine Generation).
 fn save_all(
     session_file: Option<&std::path::Path>,
     saved: Option<jam_session::state::SessionState>,
     session: Option<&Session>,
     skin: &std::path::Path,
     windows: &skinwin::Windows,
+    emergency: bool,
 ) {
+    if emergency {
+        for p in windows
+            .settings_path
+            .as_deref()
+            .into_iter()
+            .chain(session_file)
+        {
+            if let Err(e) = jam_session::state::keep_backup(p) {
+                eprintln!("Sicherungskopie von {} nicht angelegt: {e}", p.display());
+            }
+        }
+    }
     if let Some(p) = &windows.settings_path {
         if let Err(e) = windows.settings.save(p) {
             eprintln!(
