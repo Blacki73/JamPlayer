@@ -19,6 +19,7 @@ pub mod lossy;
 pub mod midi;
 pub mod tracker;
 pub mod transitions;
+mod tta8;
 
 pub use convert::Converter;
 pub use decoder::FileDecoder;

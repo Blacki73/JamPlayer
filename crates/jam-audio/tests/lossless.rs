@@ -276,17 +276,8 @@ fn tta_is_bit_exact() {
         }
         let wav = dir.path(&format!("{name}.wav"));
         src.write_wav(&wav);
-        let tta = to_tta(&wav);
-        if src.bits == 8 {
-            // Rückfrage 377: 8 Bit nicht unterstützt – Fehler, keine Panik
-            match open(&tta) {
-                Err(AudioError::Unsupported(m)) => assert!(m.contains("8 Bit"), "{m}"),
-                Err(e) => panic!("8-Bit-TTA: falscher Fehler {e}"),
-                Ok(_) => panic!("8-Bit-TTA unerwartet geöffnet"),
-            }
-            continue;
-        }
-        check_exact(&tta, src);
+        // 8 Bit seit F6c (Antwort 377) über die eigene Dekodierung, ebenfalls bitgleich
+        check_exact(&to_tta(&wav), src);
     }
 }
 

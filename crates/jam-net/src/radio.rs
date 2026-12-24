@@ -127,7 +127,12 @@ struct Shared {
     /// Nutzbytes in den Puffer geschrieben bzw. vom Dekoder gelesen
     pushed: AtomicU64,
     consumed: AtomicU64,
-    /// `StreamTitle` mit Lage im Strom: gilt, sobald der Dekoder bis dorthin gelesen hat
+    /// Bytes, deren Audio die Engine ausgegeben hat (Hörposition, BUG-045)
+    played: AtomicU64,
+    /// Die Engine meldet die Hörposition; sonst (Leser ohne Engine) gilt die gelesene Lage
+    played_reported: AtomicBool,
+    /// `StreamTitle` mit Lage im Strom: gilt, sobald die Engine das Audio bis dorthin
+    /// übernommen hat (hörbarer Abschnitt, BUG-045)
     titles: Mutex<VecDeque<(u64, String)>>,
     /// Endung der Rohdaten (`mp3`, `aac`, `ogg` …) für die Aufnahme
     ext: String,
@@ -290,9 +295,21 @@ impl Shared {
         self.apply_titles();
     }
 
-    /// Titel übernehmen, deren Lage der Dekoder erreicht hat.
+    /// Hörposition melden (Engine) und fällige Titel übernehmen.
+    fn played_to(&self, at: u64) {
+        self.played_reported.store(true, Ordering::Release);
+        self.played.fetch_max(at, Ordering::AcqRel);
+        self.apply_titles();
+    }
+
+    /// Titel übernehmen, deren Lage die Hörposition (ohne Engine: die gelesene Lage)
+    /// erreicht hat.
     fn apply_titles(&self) {
-        let at = self.consumed.load(Ordering::Acquire);
+        let at = if self.played_reported.load(Ordering::Acquire) {
+            self.played.load(Ordering::Acquire)
+        } else {
+            self.consumed.load(Ordering::Acquire)
+        };
         let mut q = lock(&self.titles);
         while q.front().is_some_and(|(p, _)| *p <= at) {
             let (_, t) = q.pop_front().expect("geprüft");
@@ -526,6 +543,7 @@ impl StreamOpener for Radio {
                     close: Arc::new(move || closed.store(true, Ordering::Relaxed)),
                     restart: None,
                     seekable: Some(Box::new(src)),
+                    played: None,
                 });
             }
             Conn::Icy(r) => (Source::Icy(r), None),
@@ -589,6 +607,8 @@ impl StreamOpener for Radio {
             closed: AtomicBool::new(false),
             pushed: AtomicU64::new(0),
             consumed: AtomicU64::new(0),
+            played: AtomicU64::new(0),
+            played_reported: AtomicBool::new(false),
             titles: Mutex::new(VecDeque::new()),
             ext: ext.clone().unwrap_or_else(|| "mp3".into()),
             ogg: Mutex::new(
@@ -620,6 +640,7 @@ impl StreamOpener for Radio {
             .map_err(|e| e.to_string())?;
         let streams = self.streams.clone();
         let s3 = shared.clone();
+        let s5 = shared.clone();
         let s4 = shared.clone();
         let restart = Arc::new(move || s4.restart());
         let close = Arc::new(move || {
@@ -629,7 +650,12 @@ impl StreamOpener for Radio {
                 r.finish();
             }
             let mut m = lock(&streams);
-            if m.get(&tag).is_some_and(|x| Arc::ptr_eq(x, &s3)) {
+            if s3.played_reported.load(Ordering::Acquire) {
+                // Engine (BUG-045): der Rest ist noch nicht gespielt, Titel folgen weiter der
+                // Hörposition; der Zustand bleibt bis zum nächsten geschlossenen Strom
+                lock(&s3.ring).data = VecDeque::new();
+                m.retain(|_, x| Arc::ptr_eq(x, &s3) || !x.is_closed());
+            } else if m.get(&tag).is_some_and(|x| Arc::ptr_eq(x, &s3)) {
                 m.remove(&tag);
             }
         });
@@ -640,6 +666,7 @@ impl StreamOpener for Radio {
             close,
             restart: Some(restart),
             seekable: None,
+            played: Some(Arc::new(move |at| s5.played_to(at))),
         })
     }
 }

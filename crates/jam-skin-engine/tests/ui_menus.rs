@@ -772,3 +772,60 @@ fn grouping_button_opens_presets() {
     ));
     assert!(probe.locked.lock().unwrap().is_empty());
 }
+
+/// `pmMisc` (F6c, `ui-menus.md` §5): Menü am oberen Rand des Knopfs (öffnet nach oben).
+#[test]
+fn misc_button_opens_above() {
+    let s = skin_with(
+        true,
+        vec![button(
+            "Misc",
+            (20, 30, 16, 15),
+            vec![prop("PopupMenu", "pmMisc")],
+        )],
+    );
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    f.layout((100, 60));
+    f.pointer_down(25, 35, MouseButton::Left);
+    let r = f.pointer_up(25, 35, MouseButton::Left);
+    assert_eq!(r.menu, Some(MenuRequest::Button(PopupMenu::Misc, 20, 30)));
+}
+
+/// F6c: Kurzinfo – `Hint` aus dem Skin, sonst die Aktion des Knopfs; ohne beides keine.
+#[test]
+fn tooltip_hint_and_action() {
+    let bind = |src: &str| {
+        nested(
+            "Bindings",
+            vec![Element::new("link")
+                .attr("Source", src)
+                .attr("SourcePin", "Action")
+                .attr("TargetPin", "Action")],
+        )
+    };
+    let s = skin_with(
+        true,
+        vec![
+            button(
+                "Play",
+                (0, 0, 10, 10),
+                vec![bind("acPlayerPlay"), prop("Hint", "Abspielen!")],
+            ),
+            button("Stop", (20, 0, 10, 10), vec![bind("acPlayerStop")]),
+            button("Leer", (40, 0, 10, 10), vec![]),
+        ],
+    );
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    f.layout((100, 40));
+    let t = f.tooltip_at(5, 5).unwrap();
+    assert_eq!(t.hint.as_deref(), Some("Abspielen!"));
+    assert_eq!(t.action.as_deref(), Some("acPlayerPlay"));
+    let t2 = f.tooltip_at(25, 5).unwrap();
+    assert_eq!(
+        (t2.hint, t2.action.as_deref()),
+        (None, Some("acPlayerStop"))
+    );
+    assert!(t2.target != t.target);
+    assert!(f.tooltip_at(45, 5).is_none());
+    assert!(f.tooltip_at(80, 30).is_none());
+}

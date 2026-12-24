@@ -5408,3 +5408,27 @@ den Dialog, dafür Escape-Probe).
 
 2026-12-24 Spec-Team: F6b zusammengeführt (a5613ae), Antworten 416–420; Menü pmMisc in AIMP beobachtet
   (ui-menus.md §5 ergänzt).
+
+2026-12-24 Implementierungs-Team: F6c „pmMisc, Podcasts, Suche, Aktionsnamen, Kurzinfos, Formate, BUG-045“
+  auf t09-f6c (ab 199a6f7), Rückfragen 421–433.
+- pmMisc (ui-menus.md §5): plmisc.rs (Menü, Titelliste, Tags neu lesen, neue/fehlende Dateien),
+  MenuStack::open_at mit `above`, ListKey ClearSelection/SelectAvailable/ShowCurrent,
+  MsgPurpose::RemoveMissing.
+- Podcasts: pcctl::pc_sync_playlist (Playlist „Podcasts“, Ids bleiben über
+  Playlist::replace_keeping), PlaylistData.group_by_album (Gruppe nach Album, auch für Ströme).
+- Suche: jam-net podcast/search.rs (PodcastSource, ItunesSearch mit Drossel 20/min und Cache 1 h,
+  parse_itunes, country_from_locale), pcsearch.rs (Dialog); eine echte Anfrage von Hand
+  (Feldnamen geprüft), Tests nur gegen 127.0.0.1.
+- Aktionsnamen: actnames.rs (100 Einträge, Fallbacks JAMP*/cmd.*), --action-names erzeugt
+  docs/spec/eigene-aktionsnamen.md (Test vergleicht).
+- Kurzinfos: Form::tooltip_at (Engine), tipctl.rs (Verweilen 600 ms, Zeitlimit 8 s, passives
+  Fenster TIP_KEY 18), Einstellung show_tooltips.
+- Formate: jam-audio tta8.rs (8-Bit-TTA; Stufen am MIT-Crate oxideav-tta nachvollzogen, Stufe B
+  k = 4 für 8 Bit am Ergebnis von ttaenc geprüft), dsd::boost (+6 dB, weiche Begrenzung ab 0,9
+  auf 0,999), formats::soundfont_in/effective_soundfont, jam-tags dsd::write_dsf_id3,
+  menus::FORMAT_GROUPS; .deb Suggests fluid-soundfont-gm (check-dist prüft).
+- BUG-045 behoben (Byte-Marken bis zur hörbaren Ausgabe, siehe BUGS.md).
+Angepasste Tests: skinwin (Meldung nennt „cmd.QueueManager“), ui_menus misc_button_opens_above
+(neu), lossless tta_is_bit_exact (8 Bit jetzt bitgleich statt Fehlermeldung), dsd_tracker_midi
+(DSF schreibbar statt nur lesbar; MIDI-Meldung nur ohne automatisch gefundene SoundFont),
+hls raw_mp3_segments_with_id3 (verschärft), menus filter_tests (mehr Filter).

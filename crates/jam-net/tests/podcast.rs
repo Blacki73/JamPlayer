@@ -462,3 +462,66 @@ fn engine_streams_mp3_episode_and_seeks() {
         .any(|e| matches!(e, PlayerEvent::TrackError { .. })));
     let _ = Status::New;
 }
+
+/// F6c: Podcast-Suche gegen eine Attrappe der iTunes Search API: Abfrage, Zwischenspeicher,
+/// Drosselung.
+#[test]
+fn itunes_search_mock() {
+    use jam_net::podcast::search::{ItunesSearch, PodcastSource, Throttle};
+    let srv = Server::start(move |h, s| {
+        let term = h
+            .path
+            .split('&')
+            .find_map(|p| p.strip_prefix("term="))
+            .unwrap_or("")
+            .to_owned();
+        let body = format!(
+            "{{\"resultCount\":1,\"results\":[{{\"collectionName\":\"Treffer {term}\",\
+             \"artistName\":\"Autor\",\"primaryGenreName\":\"Technik\",\
+             \"feedUrl\":\"http://127.0.0.1:9/{term}.xml\",\
+             \"artworkUrl100\":\"http://127.0.0.1:9/{term}.jpg\",\
+             \"collectionViewUrl\":\"http://127.0.0.1:9/{term}\"}}]}}"
+        );
+        let _ = write!(
+            s,
+            "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    let src = ItunesSearch::with_base(Client::new(), &srv.url("/search"));
+    assert_eq!(src.name(), "Apple Podcasts");
+    let h = src.search("rust", 10, "de").unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].title, "Treffer rust");
+    assert_eq!(h[0].feed_url, "http://127.0.0.1:9/rust.xml");
+    let all: Vec<String> = srv
+        .hits
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h.path.clone())
+        .collect();
+    assert_eq!(
+        all,
+        ["/search?media=podcast&entity=podcast&term=rust&limit=10&country=DE"]
+    );
+    // gleiche Anfrage: Zwischenspeicher
+    assert_eq!(src.search("rust", 10, "DE").unwrap(), h);
+    assert_eq!(srv.hits.lock().unwrap().len(), 1);
+    // Drosselung: 2 je 400 ms – die dritte wartet
+    src.set_throttle(Throttle::new(2, Duration::from_millis(400)));
+    let t = std::time::Instant::now();
+    for term in ["a", "b", "c"] {
+        assert_eq!(
+            src.search(term, 5, "DE").unwrap()[0].title,
+            format!("Treffer {term}")
+        );
+    }
+    assert!(
+        t.elapsed() >= Duration::from_millis(350),
+        "{:?}",
+        t.elapsed()
+    );
+    assert_eq!(srv.hits.lock().unwrap().len(), 4);
+    assert!(src.search("  ", 5, "DE").unwrap().is_empty());
+}

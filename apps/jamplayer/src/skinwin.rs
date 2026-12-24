@@ -25,6 +25,8 @@ pub mod pcctl;
 pub mod plclip;
 #[path = "plmanage.rs"]
 pub mod plmanage;
+#[path = "plmisc.rs"]
+pub mod plmisc;
 #[path = "qsearch.rs"]
 mod qsearch;
 #[path = "rbctl.rs"]
@@ -37,6 +39,8 @@ pub mod scrobctl;
 pub mod settingsctl;
 #[path = "smartctl.rs"]
 pub mod smartctl;
+#[path = "tipctl.rs"]
+pub mod tipctl;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 
@@ -131,6 +135,9 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
         return TrackData {
             title: entry.title.clone(),
             artist: entry.artist.clone(),
+            // Podcast-Folgen (F6c): Album = Titel des Podcasts (Gruppe)
+            album: entry.album.clone(),
+            date: entry.date.clone(),
             duration_ms: entry.duration.map_or(0, |d| d.as_millis() as u64),
             ..TrackData::default()
         };
@@ -304,6 +311,10 @@ pub fn playback_state(
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
         // Gruppe der Radio-Einträge (Y6, Antwort 287)
         radio_group: crate::i18n::tr("pl.group.radio").to_owned(),
+        // Playlist „Podcasts“ (F6c): Gruppen nach Album (Titel des Podcasts)
+        group_by_album: list_id
+            .and_then(|id| session.playlists.get(id))
+            .is_some_and(|p| p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none()),
         // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
         radio_capture: session
             .now_playing()
@@ -410,14 +421,8 @@ pub fn menu_action(name: &str) -> Option<&'static str> {
         .map(|(_, id)| *id)
 }
 
-/// Eigener Name einer Skin-Aktion für Meldungen (BUG-036, Wunsch des Projektinhabers):
-/// `AIMPMainForm.Minimize` → `JAMPMainForm.Minimize`.
-pub fn own_action_name(name: &str) -> String {
-    match name.get(..4) {
-        Some(p) if p.eq_ignore_ascii_case("AIMP") => format!("JAMP{}", &name[4..]),
-        _ => name.to_owned(),
-    }
-}
+/// Eigener Name einer Skin-Aktion für Meldungen (BUG-036, F6c: zentrale Tabelle).
+pub use crate::actnames::own_action_name;
 
 /// Aktionen, die das Equalizer-Fenster öffnen/schließen (U5, Rückfrage 175).
 pub const EQ_WINDOW_ACTIONS: &[&str] = &[
@@ -862,6 +867,8 @@ pub struct FormWindow {
     scrob: scrobctl::ScrobState,
     /// Podcasts (Y5)
     pc: pcctl::PcState,
+    /// Kurzinfos an Knöpfen (F6c)
+    tips: tipctl::TipState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -928,6 +935,7 @@ impl FormWindow {
             rb: rbctl::RbState::default(),
             scrob: scrobctl::ScrobState::default(),
             pc: pcctl::PcState::default(),
+            tips: tipctl::TipState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1397,6 +1405,31 @@ impl FormWindow {
     }
 }
 
+impl FormWindow {
+    fn extra_pointer_inner(&mut self, key: u64, event: PointerEvent) -> Reaction {
+        match key {
+            tipctl::TIP_KEY => Reaction {
+                redraw: self.tip_hide(),
+                ..Reaction::default()
+            },
+            eqwin::EQ_KEY => self.eq_pointer(event),
+            winlayout::PL_KEY => self.pl_pointer(event),
+            crate::infowin::INFO_KEY => self.info_pointer(event),
+            crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
+            crate::smartwin::SMART_KEY => self.smart_pointer(event),
+            crate::namewin::NAME_KEY => self.pl_name_pointer(event),
+            crate::schedwin::SCHED_KEY => self.sched_pointer(event),
+            crate::msgwin::MSG_KEY => self.msg_pointer(event),
+            crate::convwin::CONV_KEY => self.conv_pointer(event),
+            crate::rbwin::RB_KEY => self.rb_pointer(event),
+            crate::pcwin::PC_KEY => self.pc_pointer(event),
+            crate::pcsearch::PCS_KEY => self.pcs_pointer(event),
+            mlwin::ML_KEY => self.ml_pointer(event),
+            k => self.forms_pointer(k, event),
+        }
+    }
+}
+
 impl WindowContent for FormWindow {
     fn title(&self) -> String {
         self.title.clone()
@@ -1448,6 +1481,7 @@ impl WindowContent for FormWindow {
         } else if self.menu.is_some()
             || self.chooser.is_some()
             || self.qfi_waiting()
+            || self.tip_waiting()
             || self.forms.lyrics_follow.moving()
             || self.info.as_ref().is_some_and(|p| p.lyrics_moving())
         {
@@ -1507,6 +1541,7 @@ impl WindowContent for FormWindow {
         }
         changed |= self.visual_tick();
         changed |= self.qfi_tick_at(Instant::now());
+        changed |= self.tip_tick_at(Instant::now());
         changed |= self.library_tick();
         self.report_script_errors();
         if self.form.has_running_text() {
@@ -1535,6 +1570,7 @@ impl WindowContent for FormWindow {
             }
         }
         let qfi = self.qfi_hover(None, event);
+        let tip = self.tip_pointer(None, event);
         let resp = form_pointer(&mut self.form, event);
         // Schnellsuche und Visualisierung (V4)
         let search = self.sync_search();
@@ -1547,7 +1583,7 @@ impl WindowContent for FormWindow {
             }
         }
         let mut r = Reaction {
-            redraw: resp.redraw || qfi || search,
+            redraw: resp.redraw || qfi || search || tip,
             start_drag: resp.window_drag_started,
             move_by: resp.move_window,
             ..Reaction::default()
@@ -1604,8 +1640,10 @@ impl WindowContent for FormWindow {
         v.extend(self.conv_specs(env));
         v.extend(self.rb_specs(env));
         v.extend(self.pc_specs(env));
+        v.extend(self.pcs_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
+        v.extend(self.tip_specs());
         v
     }
 
@@ -1622,27 +1660,20 @@ impl WindowContent for FormWindow {
             crate::convwin::CONV_KEY => self.conv_render(size),
             crate::rbwin::RB_KEY => self.rb_render(size),
             crate::pcwin::PC_KEY => self.pc_render(size),
+            crate::pcsearch::PCS_KEY => self.pcs_render(size),
+            tipctl::TIP_KEY => self.tip_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
     }
 
     fn extra_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
-        match key {
-            eqwin::EQ_KEY => self.eq_pointer(event),
-            winlayout::PL_KEY => self.pl_pointer(event),
-            crate::infowin::INFO_KEY => self.info_pointer(event),
-            crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
-            crate::smartwin::SMART_KEY => self.smart_pointer(event),
-            crate::namewin::NAME_KEY => self.pl_name_pointer(event),
-            crate::schedwin::SCHED_KEY => self.sched_pointer(event),
-            crate::msgwin::MSG_KEY => self.msg_pointer(event),
-            crate::convwin::CONV_KEY => self.conv_pointer(event),
-            crate::rbwin::RB_KEY => self.rb_pointer(event),
-            crate::pcwin::PC_KEY => self.pc_pointer(event),
-            mlwin::ML_KEY => self.ml_pointer(event),
-            k => self.forms_pointer(k, event),
-        }
+        // Kurzinfos (F6c) in abgelöster Playlist und Bibliothek
+        let tip =
+            matches!(key, winlayout::PL_KEY | mlwin::ML_KEY) && self.tip_pointer(Some(key), event);
+        let mut r = self.extra_pointer_inner(key, event);
+        r.redraw |= tip;
+        r
     }
 
     fn extra_wants_keys(&self, key: u64) -> bool {
@@ -1655,6 +1686,7 @@ impl WindowContent for FormWindow {
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
             || (key == crate::rbwin::RB_KEY && self.rb.pane.is_some())
             || (key == crate::pcwin::PC_KEY && self.pc.pane.is_some())
+            || (key == crate::pcsearch::PCS_KEY && self.pc.search.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1691,6 +1723,9 @@ impl WindowContent for FormWindow {
         if key == crate::pcwin::PC_KEY {
             return self.pc_key(k, text);
         }
+        if key == crate::pcsearch::PCS_KEY {
+            return self.pcs_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1716,6 +1751,11 @@ impl WindowContent for FormWindow {
             crate::convwin::CONV_KEY => self.conv_close(),
             crate::rbwin::RB_KEY => self.rb_close(),
             crate::pcwin::PC_KEY => self.pc_close(),
+            crate::pcsearch::PCS_KEY => self.pcs_close(),
+            tipctl::TIP_KEY => Reaction {
+                redraw: self.tip_hide(),
+                ..Reaction::default()
+            },
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1737,6 +1777,7 @@ impl WindowContent for FormWindow {
             crate::convwin::CONV_KEY => self.conv_moved(pos),
             crate::rbwin::RB_KEY => self.rb_moved(pos),
             crate::pcwin::PC_KEY => self.pc_moved(pos),
+            crate::pcsearch::PCS_KEY => self.pcs_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -2729,7 +2770,11 @@ mod tests {
             let r = win.pointer(PointerEvent::Released(95, 15, PointerButton::Left));
             assert!(!r.close);
         }
-        assert_eq!(win.commands().unknown(), ["Aktion „acQueueManager“"]);
+        assert_eq!(
+            win.commands().unknown(),
+            ["Aktion „cmd.QueueManager“"],
+            "eigener Name (F6c)"
+        );
         assert!(win
             .form()
             .script_log()

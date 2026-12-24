@@ -5390,11 +5390,12 @@ fn podcast_subscribe_stream_resume() {
     std::thread::sleep(Duration::from_millis(300));
     focus(find_titled(&conn, root, "Podcasts").unwrap());
     tap(&conn, root, XK_INSERT);
-    wait("kein Dialog „Podcast abonnieren“", &|| {
-        find_titled(&conn, root, "Podcast abonnieren").is_some()
+    // F6c: Suchdialog; eine Feed-Adresse im Suchfeld abonniert direkt
+    wait("kein Dialog „Podcast suchen und abonnieren“", &|| {
+        find_titled(&conn, root, "Podcast suchen und abonnieren").is_some()
     });
     std::thread::sleep(Duration::from_millis(300));
-    focus(find_titled(&conn, root, "Podcast abonnieren").unwrap());
+    focus(find_titled(&conn, root, "Podcast suchen und abonnieren").unwrap());
     type_text(&conn, root, &format!("127.0.0.1:{port}/feed.xml"));
     tap(&conn, root, XK_RETURN);
     wait("Feed nicht abgerufen", &|| {

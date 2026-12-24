@@ -45,7 +45,7 @@ pub use tabs::TabItem;
 pub use displays::{
     digit_frame, fit_cells, running_offset, time_text, RUNNING_LINE_TEMPLATE, RUNNING_REST_X,
 };
-pub use input::{HitTarget, MouseLook, PointerResponse};
+pub use input::{HitTarget, MouseLook, PointerResponse, Tooltip};
 pub use menu_skin::{MenuRequest, PopupMenu};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;

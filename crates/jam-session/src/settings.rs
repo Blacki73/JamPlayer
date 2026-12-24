@@ -40,6 +40,9 @@ pub struct Settings {
     /// Hauptfenster immer im Vordergrund.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub always_on_top: bool,
+    /// Kurzinfos (Tooltips) an Knöpfen zeigen (F6c, Vorgabe an).
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_tooltips: bool,
     /// Geänderte lokale Tastenkürzel: Aktion → Taste (z. B. `"settings": "Ctrl+P"`, leer =
     /// keine Taste); nicht genannte Aktionen haben ihre Vorgabe.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -99,7 +102,11 @@ pub const DSD_PCM_RATES: [u32; 2] = [88_200, 176_400];
 pub struct FormatSettings {
     /// DSD → PCM: 88 200 oder 176 400 Hz
     pub dsd_pcm_rate: u32,
-    /// SoundFont (SF2) für MIDI; leer = keine (MIDI wird mit Meldung abgelehnt)
+    /// DSD um +6 dB anheben, mit Begrenzer (F6c, Vorgabe aus)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dsd_boost: bool,
+    /// SoundFont (SF2) für MIDI; leer = automatisch aus `/usr/share/sounds/sf2/` (F6c,
+    /// Antwort 396), ohne Fund wird MIDI mit Meldung abgelehnt
     #[serde(skip_serializing_if = "String::is_empty")]
     pub soundfont: String,
 }
@@ -108,6 +115,7 @@ impl Default for FormatSettings {
     fn default() -> Self {
         FormatSettings {
             dsd_pcm_rate: DSD_PCM_RATES[0],
+            dsd_boost: false,
             soundfont: String::new(),
         }
     }
@@ -133,6 +141,7 @@ impl FormatSettings {
             } else {
                 DsdRate::X2
             },
+            dsd_boost: self.dsd_boost,
             soundfont: Some(PathBuf::from(self.soundfont.trim()))
                 .filter(|p| !p.as_os_str().is_empty()),
         });
@@ -154,6 +163,8 @@ pub struct PodcastSettings {
     pub auto_download: bool,
     /// geladene, gehörte Folgen nach N Tagen löschen (0 = nie)
     pub delete_after_days: u32,
+    /// Land der Podcast-Suche (ISO 3166, zwei Buchstaben; leer = aus dem Gebietsschema, F6c)
+    pub search_country: String,
 }
 
 impl Default for PodcastSettings {
@@ -162,6 +173,7 @@ impl Default for PodcastSettings {
             refresh_hours: 6,
             auto_download: false,
             delete_after_days: 0,
+            search_country: String::new(),
         }
     }
 }
@@ -174,6 +186,12 @@ impl PodcastSettings {
     pub fn clamp(&mut self) {
         self.refresh_hours = self.refresh_hours.min(24 * 7);
         self.delete_after_days = self.delete_after_days.min(365);
+        let c = self.search_country.trim().to_ascii_uppercase();
+        self.search_country = if c.len() == 2 && c.chars().all(|c| c.is_ascii_alphabetic()) {
+            c
+        } else {
+            String::new()
+        };
     }
 }
 
@@ -616,6 +634,10 @@ impl AlarmSettings {
     }
 }
 
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -624,6 +646,7 @@ impl Default for Settings {
             output_device: None,
             volume_step: DEFAULT_VOLUME_STEP,
             always_on_top: false,
+            show_tooltips: true,
             shortcuts: BTreeMap::new(),
             library_folders: Vec::new(),
             library_write_ratings: false,

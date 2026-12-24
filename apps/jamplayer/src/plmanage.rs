@@ -39,6 +39,8 @@ use crate::namewin::{Action, NamePane, Purpose, NAME_KEY, NAME_OFFSET, NAME_SIZE
 pub enum PlChoose {
     Export(PlaylistId),
     Import,
+    /// Titelliste als Textdatei (`pmMisc`, F6c)
+    Tracklist(PlaylistId),
 }
 
 /// Zustand der Playlist-Verwaltung im Fenster.
@@ -393,12 +395,22 @@ impl FormWindow {
     }
 
     /// Dateiauswahl für Export bzw. Import in einem eigenen Thread (eine zur Zeit).
+    /// Dateiauswahl „Titelliste speichern“ (`pmMisc`, F6c).
+    pub(super) fn pl_tracklist_chooser(&mut self, id: PlaylistId) {
+        self.pl_start_chooser(PlChoose::Tracklist(id));
+    }
+
     fn pl_start_chooser(&mut self, what: PlChoose) {
         if self.plm.chooser.is_some() {
             return;
         }
         let suggested = match what {
-            PlChoose::Export(id) => {
+            PlChoose::Export(id) | PlChoose::Tracklist(id) => {
+                let ext = if matches!(what, PlChoose::Export(_)) {
+                    "m3u8"
+                } else {
+                    "txt"
+                };
                 let name = self
                     .live
                     .as_ref()
@@ -410,13 +422,16 @@ impl FormWindow {
                     .clone()
                     .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
                     .unwrap_or_default();
-                Some(dir.join(format!("{}.m3u8", file_safe(&name))))
+                Some(dir.join(format!("{}.{ext}", file_safe(&name))))
             }
             PlChoose::Import => None,
         };
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let c = match &suggested {
+                Some(p) if matches!(what, PlChoose::Tracklist(_)) => {
+                    chooser::choose_save(tr("misc.save_tracklist"), p)
+                }
                 Some(p) => chooser::choose_save(tr("chooser.export"), p),
                 None => chooser::choose(ChooseKind::Files, tr("chooser.import")),
             };
@@ -448,6 +463,13 @@ impl FormWindow {
                 false
             }
             (PlChoose::Import, Choice::Chosen(p)) => self.pl_import(&p) > 0,
+            (PlChoose::Tracklist(id), Choice::Chosen(p)) if !p.is_empty() => {
+                if let Err(e) = self.pl_tracklist(id, &p[0]) {
+                    self.notice(tr("misc.save_tracklist"), &e);
+                    return true;
+                }
+                false
+            }
             (_, Choice::Unavailable(msg)) => {
                 self.notice(tr("msg.no_chooser"), &msg);
                 true
@@ -675,10 +697,6 @@ impl FormWindow {
                     }
                     // Scrobbling (Y4): Token, Schlüssel, Secret
                     Some((Purpose::Secret(f), _)) => self.scrob_secret_entered(f, &name),
-                    // Podcasts (Y5): Feed abonnieren
-                    Some((Purpose::Podcast, _)) => {
-                        self.pc_subscribe(&name);
-                    }
                     Some((Purpose::Search, _)) => {
                         self.search_all(&name);
                     }

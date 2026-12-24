@@ -11,6 +11,9 @@
 //! Gleichverstärkung 1. Volle Modulation (100 %) entspräche also 0 dBFS PCM. Der
 //! SACD-Referenzpegel „0 dB SACD“ ist 50 % Modulation und erscheint daher mit −6,02 dBFS; es
 //! wird nicht angehoben, Überpegel der DSD-Aufnahme (bis +6 dB SACD) übersteuern nicht.
+//! Mit der Einstellung „DSD +6 dB“ (F6c, Antwort 392) wird verdoppelt; oberhalb von
+//! [`KNEE`] (−0,9 dBFS) begrenzt eine weiche Kennlinie je Sample ([`boost`]) auf [`CEIL`]. Sie
+//! ist zustandslos, Spulen bleibt sample-genau.
 //!
 //! **Zeit:** Die Verzögerung des Filters wird ausgeglichen (Ausgabe m liegt bei DSD-Sample
 //! m × D); vor dem Anfang und hinter dem Ende wird das Ruhemuster `0x69` angenommen. Spulen
@@ -24,6 +27,24 @@ use jam_tags::dsd::{Container, DsdFile};
 
 use crate::error::{AudioError, Result};
 use crate::formats::DsdRate;
+
+/// Beginn der Begrenzung bei „+6 dB“.
+pub const KNEE: f32 = 0.9;
+/// Obergrenze der Begrenzung (−0,01 dBFS).
+pub const CEIL: f32 = 0.999;
+
+/// „+6 dB“: verdoppeln, oberhalb von [`KNEE`] weich begrenzen (stetig, Steigung 1 am Knick,
+/// Grenzwert [`CEIL`]).
+pub fn boost(x: f32) -> f32 {
+    let y = 2.0 * x;
+    let a = y.abs();
+    if a <= KNEE {
+        y
+    } else {
+        let room = CEIL - KNEE;
+        (KNEE + room * ((a - KNEE) / room).tanh()).copysign(y)
+    }
+}
 
 /// Ruhemuster (gleich viele Einsen und Nullen).
 const IDLE: u8 = 0x69;
@@ -121,6 +142,8 @@ pub struct Dsd {
     /// Lesepuffer je Kanal.
     buf: Vec<Vec<u8>>,
     raw: Vec<u8>,
+    /// „+6 dB“ mit Begrenzer
+    boost: bool,
 }
 
 impl Dsd {
@@ -167,8 +190,14 @@ impl Dsd {
             reverse,
             buf: vec![Vec::new(); usize::from(d.channels)],
             raw: Vec::new(),
+            boost: crate::formats::options().dsd_boost,
             d,
         })
+    }
+
+    /// „+6 dB“ ein- oder ausschalten (sonst aus den Einstellungen beim Öffnen).
+    pub fn set_boost(&mut self, on: bool) {
+        self.boost = on;
     }
 
     pub fn channels(&self) -> u16 {
@@ -254,7 +283,7 @@ impl Dsd {
                 for (j, t) in self.tables.iter().enumerate() {
                     acc += t[usize::from(b[newest - j])];
                 }
-                out[base + k * self.ch + c] = acc;
+                out[base + k * self.ch + c] = if self.boost { boost(acc) } else { acc };
             }
         }
         self.pos += n;
@@ -283,6 +312,21 @@ fn read_full(f: &mut File, buf: &mut [u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// „+6 dB“: unterhalb des Knicks genau doppelt, darüber stetig und unter 1.
+    #[test]
+    fn boost_curve() {
+        assert_eq!(boost(0.25), 0.5);
+        assert_eq!(boost(-0.45), -0.9);
+        assert!((boost(0.4501) - 0.9002).abs() < 1e-4);
+        let mut last = 0.0;
+        for k in 0..=2000 {
+            let y = boost(k as f32 / 1000.0);
+            assert!(y >= last && y <= CEIL, "{k}: {y}");
+            last = y;
+        }
+        assert_eq!(boost(-0.8), -boost(0.8));
+    }
 
     #[test]
     fn filter_passes_and_stops() {

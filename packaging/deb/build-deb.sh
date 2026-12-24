@@ -108,7 +108,8 @@ if [[ $package == jamplayer ]]; then
   # wählbare externe Encoder (Suggests)
   recommends="libwayland-client0, xdg-desktop-portal, xdg-utils, vorbis-tools, lame, opus-tools, ca-certificates"
   # F1: der Skin-Editor ist ein eigenes Paket
-  suggests="zenity | kdialog, jamplayer-skin-editor, flac, wavpack"
+  # F6c: SoundFont für MIDI (Antwort 396, automatisch aus /usr/share/sounds/sf2/)
+  suggests="zenity | kdialog, jamplayer-skin-editor, flac, wavpack, fluid-soundfont-gm"
   section=sound
   description="Skinnable audio player
  JamPlayer is a skinnable audio player for Linux written in Rust. It shows

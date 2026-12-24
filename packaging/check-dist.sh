@@ -99,6 +99,7 @@ check_deb() { # datei paket programm app-id
 check_deb "$player_deb" jamplayer jamplayer io.github.blacki73.JamPlayer
 check_deb "$editor_deb" jamplayer-skin-editor jam-skin-editor io.github.blacki73.JamPlayer.SkinEditor
 field "$player_deb" Suggests | grep -qw jamplayer-skin-editor || fail "jamplayer: Suggests ohne jamplayer-skin-editor"
+field "$player_deb" Suggests | grep -qw fluid-soundfont-gm || fail "jamplayer: Suggests ohne fluid-soundfont-gm"
 for f in Depends Recommends Suggests Pre-Depends; do
   field "$editor_deb" "$f" | tr ',|' '\n\n' | grep -qx ' *jamplayer *' \
     && fail "jamplayer-skin-editor: $f nennt den Player"
