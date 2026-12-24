@@ -12,8 +12,18 @@
 //!   „Immer im Vordergrund“ (`acMainStayOnTop`), bei der Playlist Andocken bzw. Ablösen (U6).
 //! - `TrayControl.PinChildren` [UNBESTÄTIGT, Rückfrage 477]: „Immer im Vordergrund“ der
 //!   Tray-Steuerung (wie `TrayControl.StayOnTop`); siehe [`super::formwins`].
+//! - R2c (BUG-058, Rückfragen 499–501): Bei Skins aus ACS4 (`CompatibilityMode` 4) sind
+//!   `PlaylistFrame` und `MusicLibraryFrame` beim ersten Start ohne gemerkten Zustand
+//!   verborgen und das Hauptfenster hat seine Grundgröße (Startgröße ohne die eingeklappten
+//!   Dock-Bereiche, kompakte Ansicht). `<Formular>.Visible` klappt sie auf bzw. zu: das
+//!   Fenster wächst bzw. schrumpft um den Platz des Dock-Bereichs. Sichtbarkeit und Größe
+//!   werden je Skin gemerkt ([`jam_session::state::SkinFrames`]).
 
 use super::{eqwin, formwins, merge_reaction, mlwin, FormWindow, Reaction, MAIN_FORM};
+use jam_session::state::SkinFrames;
+
+/// R2c (BUG-058): Formulare, die ACS4-Skins beim ersten Start einklappen.
+pub const FOLD_FRAMES: [&str; 2] = ["PlaylistFrame", mlwin::ML_FORM];
 
 /// Pins, die als Fensterbefehl auf einen Formularnamen gelten.
 pub const WINDOW_PINS: &[&str] = &["Visible", "Visibility", "Pin"];
@@ -82,6 +92,14 @@ impl FormWindow {
             }
             return true;
         }
+        // R2c (BUG-058): ACS4 – aufklappen bzw. einklappen, das Fenster folgt
+        if self.acs4 {
+            if let Some(size) = self.fold_toggle(form) {
+                r.redraw = true;
+                r.resize = Some(size);
+                return true;
+            }
+        }
         // Visible: zuerst ein eingebettetes Formular (Dock-Bereich)
         if self.form.toggle_docked(form).is_some() {
             r.redraw = true;
@@ -105,6 +123,97 @@ impl FormWindow {
         true
     }
 
+    /// Schlüssel des Skins für [`SkinFrames`]: Dateiname in Kleinbuchstaben.
+    fn skin_key(&self) -> Option<String> {
+        let p = self.skin_path.as_ref()?;
+        Some(p.file_name()?.to_string_lossy().to_lowercase())
+    }
+
+    /// Aktueller Zustand des ACS4-Skins zum Merken; `None` bei anderen Skins.
+    pub(super) fn frame_state_now(&self) -> Option<(String, SkinFrames)> {
+        if !self.acs4 {
+            return None;
+        }
+        let key = self.skin_key()?;
+        let shown = |n: &str| self.form.docked_shown(n);
+        Some((
+            key,
+            SkinFrames {
+                playlist: shown(FOLD_FRAMES[0]).unwrap_or(true),
+                library: shown(FOLD_FRAMES[1]).unwrap_or_else(|| self.library_open()),
+                w: self.size.0,
+                h: self.size.1,
+            },
+        ))
+    }
+
+    /// Zustand des ACS4-Skins anwenden: gemerkt, sonst erster Start (eingebettete Formulare
+    /// verborgen, Grundgröße). Liefert die Größe des Hauptfensters; `None` bei anderen Skins.
+    pub(super) fn apply_frame_state(&mut self) -> Option<(u32, u32)> {
+        if !self.acs4 {
+            return None;
+        }
+        let key = self.skin_key()?;
+        match self.skin_frames.get(&key).copied() {
+            None => {
+                let full = self.form.initial_size();
+                self.form.layout(full);
+                let (mut w, mut h) = full;
+                for n in FOLD_FRAMES {
+                    if self.form.docked_shown(n) == Some(true) {
+                        let e = self.form.docked_extent(n).unwrap_or_default();
+                        w = w.saturating_sub(e.0);
+                        h = h.saturating_sub(e.1);
+                        self.folds.insert(n.to_ascii_lowercase(), e);
+                        self.form.set_docked_shown(n, false);
+                    }
+                }
+                self.set_library_open(false);
+                Some(super::winlayout::clamp_to(&self.form, (w, h)))
+            }
+            Some(e) => {
+                for (n, want) in FOLD_FRAMES.into_iter().zip([e.playlist, e.library]) {
+                    if self.form.set_docked_shown(n, want).is_none() && n == mlwin::ML_FORM {
+                        self.set_library_open(want);
+                    }
+                }
+                let size = if e.w > 0 && e.h > 0 {
+                    (e.w, e.h)
+                } else {
+                    self.form.initial_size()
+                };
+                Some(super::winlayout::clamp_to(&self.form, size))
+            }
+        }
+    }
+
+    /// Eingebettetes Formular `form` auf- bzw. zuklappen; neue Fenstergröße, `None` ohne
+    /// Dock-Bereich.
+    fn fold_toggle(&mut self, form: &str) -> Option<(u32, u32)> {
+        let shown = self.form.docked_shown(form)?;
+        let key = jam_skin_format::strip_extension(form.trim()).to_ascii_lowercase();
+        let (w, h) = self.size;
+        let size = if shown {
+            self.form.layout(self.size);
+            let e = self.form.docked_extent(form).unwrap_or_default();
+            self.folds.insert(key, e);
+            self.form.set_docked_shown(form, false);
+            (w.saturating_sub(e.0), h.saturating_sub(e.1))
+        } else {
+            let e = self
+                .folds
+                .get(&key)
+                .copied()
+                .or_else(|| self.form.docked_initial_extent(form))
+                .unwrap_or_default();
+            self.form.set_docked_shown(form, true);
+            (w + e.0, h + e.1)
+        };
+        let size = super::winlayout::clamp_to(&self.form, size);
+        self.size = size;
+        Some(size)
+    }
+
     /// Fensterbefehl ohne Ziel: einmal melden (wie unbekannte Aktionen).
     fn report_window_command(&self, a: &str) {
         self.commands
@@ -115,6 +224,91 @@ impl FormWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testskin;
+    use jam_render::window::{PointerButton, PointerEvent, WindowContent};
+    use jam_session::state::WindowLayout;
+    use std::path::Path;
+
+    fn click(w: &mut FormWindow, (x, y, bw, bh): (i32, i32, i32, i32)) -> Reaction {
+        let (cx, cy) = (x + bw / 2, y + bh / 2);
+        w.pointer(PointerEvent::Moved(cx, cy));
+        w.pointer(PointerEvent::Pressed(cx, cy, PointerButton::Left));
+        w.pointer(PointerEvent::Released(cx, cy, PointerButton::Left))
+    }
+
+    fn frames_window(layout: &WindowLayout) -> FormWindow {
+        let (skin, _) = super::super::load_skin(&testskin::acs4_frames()).unwrap();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(Path::new("/nirgends/Klappen.acs4"), None);
+        w.restore_layout(layout);
+        w
+    }
+
+    /// R2c (BUG-058): eigenes ACS4-Muster mit `PlaylistFrame` und `MusicLibraryFrame` in
+    /// Dock-Bereichen und Knöpfen `…Visible` → `Action`. Erster Start ohne gemerkten Zustand:
+    /// beide verborgen, Hauptfenster in der Grundgröße (nur der Kopf); die Knöpfe klappen auf
+    /// und zu, das Fenster folgt; der Zustand wird je Skin gemerkt und beim nächsten Start
+    /// übernommen. Ein ACS5-Skin bleibt, wie er ist.
+    #[test]
+    fn acs4_frames_start_compact_and_unfold() {
+        let data = testskin::acs4_frames();
+        assert_eq!(
+            jam_skin_format::read_skin(&data).unwrap().skin.format,
+            jam_skin_format::ContainerFormat::Acs4
+        );
+        let (tw, th) = testskin::FRAMES_TOP;
+        let (pl, ml) = (testskin::FRAMES_PL_H, testskin::FRAMES_ML_H);
+        let mut win = frames_window(&WindowLayout::default());
+        assert!(win.acs4);
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
+        assert_eq!(win.form.docked_shown("MusicLibraryFrame"), Some(false));
+        let compact = win.initial_size();
+        assert_eq!(compact, (tw, th), "Grundgröße");
+        win.render(compact).unwrap();
+        // Playlist aufklappen
+        let r = click(&mut win, testskin::FRAMES_PL_BTN);
+        assert_eq!(r.resize, Some((tw, th + pl)));
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(true));
+        win.render((tw, th + pl)).unwrap();
+        // Bibliothek aufklappen
+        let r = click(&mut win, testskin::FRAMES_ML_BTN);
+        assert_eq!(r.resize, Some((tw, th + pl + ml)));
+        assert_eq!(win.form.docked_shown("MusicLibraryFrame"), Some(true));
+        win.render((tw, th + pl + ml)).unwrap();
+        assert_eq!(
+            win.window_layout().skin_frames.get("klappen.acs4"),
+            Some(&SkinFrames {
+                playlist: true,
+                library: true,
+                w: tw,
+                h: th + pl + ml,
+            })
+        );
+        // Playlist wieder zuklappen
+        let r = click(&mut win, testskin::FRAMES_PL_BTN);
+        assert_eq!(r.resize, Some((tw, th + ml)));
+        win.render((tw, th + ml)).unwrap();
+        let saved = win.window_layout();
+        // nächster Start: gemerkter Zustand
+        let w2 = frames_window(&saved);
+        assert_eq!(w2.form.docked_shown("PlaylistFrame"), Some(false));
+        assert_eq!(w2.form.docked_shown("MusicLibraryFrame"), Some(true));
+        assert_eq!(w2.initial_size(), (tw, th + ml));
+        // ein anderer ACS4-Skin startet trotzdem kompakt
+        let (skin, _) = super::super::load_skin(&testskin::acs4_frames()).unwrap();
+        let mut w3 = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w3.set_skin(Path::new("/nirgends/Anders.acs4"), None);
+        w3.restore_layout(&saved);
+        assert_eq!(w3.initial_size(), (tw, th));
+        // ACS5: eingebettete Playlist sichtbar, kein Eintrag
+        let (skin, _) = super::super::load_skin(&testskin::acs5()).unwrap();
+        let mut w4 = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w4.set_skin(Path::new("/nirgends/Test.acs5"), None);
+        w4.restore_layout(&WindowLayout::default());
+        assert!(!w4.acs4);
+        assert_eq!(w4.form.docked_shown("PlaylistFrame"), Some(true));
+        assert!(w4.window_layout().skin_frames.is_empty());
+    }
 
     #[test]
     fn names_and_pins() {

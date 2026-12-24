@@ -1074,6 +1074,12 @@ pub struct FormWindow {
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
     saved_size: Option<(u32, u32)>,
+    /// R2c (BUG-058): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4).
+    acs4: bool,
+    /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
+    skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
+    /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
+    folds: std::collections::HashMap<String, (u32, u32)>,
     /// Alle Fenster versteckt (Infobereich, V1).
     hidden: bool,
     /// Schließen versteckt die Fenster im Infobereich (Einstellung, V1).
@@ -1168,6 +1174,9 @@ impl FormWindow {
             positions: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
+            acs4: skin.compatibility_mode == Some(4),
+            skin_frames: Default::default(),
+            folds: Default::default(),
             hidden: false,
             close_to_tray: false,
             info: None,

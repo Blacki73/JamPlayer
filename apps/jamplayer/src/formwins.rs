@@ -198,9 +198,15 @@ impl Panes {
         main: &Form,
         handler: Arc<dyn ActionHandler>,
     ) -> Panes {
+        // R2c (BUG-055, Rückfrage 498): die Schnellinfo zeigt immer den überfahrenen Eintrag,
+        // auch wo der Skin sie an die Wiedergabe bindet
+        let mut qfi = SkinPane::load(loader, main, &[QFI_FORM], &handler);
+        if let Some(p) = qfi.as_mut() {
+            p.form.rebind_source("prvPlayingFileInfo", "prvQFI");
+        }
         Panes {
             infobox: SkinPane::load(loader, main, &[INFOBOX_FORM], &handler),
-            qfi: SkinPane::load(loader, main, &[QFI_FORM], &handler),
+            qfi,
             tray: SkinPane::load(loader, main, &TRAY_FORMS, &handler),
             library: SkinPane::load(loader, main, &[super::mlwin::ML_FORM], &handler),
             ..Panes::empty()
@@ -525,9 +531,9 @@ impl FormWindow {
         } else {
             f.hover.shown.and_then(|(k, _)| st.playlist.get(k).cloned())
         };
-        // Cover der Schnellinfo (W3)
-        let qfi_path = st.qfi.as_ref().map(|t| t.path.clone());
-        st.qfi_cover = qfi_path.and_then(|p| self.cover_for(&p));
+        // Cover der Schnellinfo (W3): nur das des Eintrags – Datei, Podcast-Folge bzw. Podcast,
+        // Senderlogo –, nie das laufende (R2c, BUG-055)
+        st.qfi_cover = st.qfi.as_ref().and_then(|t| self.entry_cover(t));
         let f = &mut self.forms;
         // Liedtext (nur mit Infobox im Skin; je Titel einmal gelesen): SYLT, Tag, `.lrc`
         // (X5); LRC-Zeitmarken ausgeblendet (W5, Antwort 230)
@@ -966,6 +972,31 @@ impl FormWindow {
             _ => return false,
         }
         true
+    }
+
+    /// Cover eines Playlist-Eintrags (R2c, BUG-055): Podcast-Folge – Bild der geladenen
+    /// Datei, sonst Bild der Folge bzw. des Podcasts (aus dem Bildspeicher); Sender – Logo
+    /// (Radio-Browser, Favoriten); Datei – eingebettet bzw. Ordnerbild. Sonst nichts (der
+    /// Platzhalter des Skins), nie das Cover des laufenden Titels.
+    pub(super) fn entry_cover(&self, t: &TrackData) -> Option<jam_skin_engine::CoverArt> {
+        let path = &t.path;
+        if let Some((img, sub_img, file)) = self.pc.lib.as_ref().and_then(|l| {
+            let (k, g) = l.locate(path)?;
+            let s = &l.subs[k];
+            let e = s.episodes.iter().find(|e| e.guid == g)?;
+            Some((e.image.clone(), s.image.clone(), l.file_of(k, &g)))
+        }) {
+            if let Some(c) = file.and_then(|f| self.cover_for(&f)) {
+                return Some(c);
+            }
+            return crate::rbrowser::logo(&img)
+                .or_else(|| crate::rbrowser::logo(&sub_img))
+                .map(jam_skin_engine::CoverArt);
+        }
+        if t.stream || path.to_str().is_some_and(|p| p.contains("://")) {
+            return crate::rbrowser::stream_logo(path).map(jam_skin_engine::CoverArt);
+        }
+        self.cover_for(path)
     }
 
     /// Eintrag der offenen Schnellinfo (bzw. die laufende Datei, R1).
@@ -2031,6 +2062,97 @@ mod tests {
         let (px, _) = hover(&mut win, 1);
         assert_eq!(px, Some(red));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R2c (BUG-055 Nachtrag): Ein Titel aus „Default“ (rotes Cover) läuft, angezeigt wird die
+    /// Playlist „Radio“ mit einem Sender und einer Podcast-Folge (Adresse) sowie einer Datei
+    /// ohne Cover. Überfahren zeigt je den Eintrag (Name) und nie das laufende Cover, sondern
+    /// den Platzhalter (Logo bzw. Podcast-Bild sind nicht im Bildspeicher) – auch mit einem
+    /// Skin, dessen Schnellinfo an `prvPlayingFileInfo` gebunden ist.
+    #[test]
+    fn quick_info_in_other_playlist_never_shows_playing_cover() {
+        for (tag, skin) in [
+            ("r2c-a", testskin::acs5_forms()),
+            ("r2c-b", testskin::acs5_forms_qfi_playing()),
+        ] {
+            let red = testskin::px(220, 0, 0);
+            let (mut win, dir) = window(tag, &skin);
+            std::fs::write(dir.join("lieder/cover.png"), png(40, 40, red)).unwrap();
+            std::fs::create_dir_all(dir.join("ohne")).unwrap();
+            wav(&dir.join("ohne/7.wav"), 8000, 5, "Sieben");
+            win.set_cover_dir(Some(dir.join("covers")));
+            play(&mut win);
+            win.session().unwrap().pause();
+            win.update();
+            assert!(
+                win.state().cover.is_some(),
+                "laufendes Cover vorhanden ({tag})"
+            );
+            // Abo mit der Folge (Bilder nicht im Bildspeicher, kein Netz)
+            let mut sub = jam_net::podcast::Subscription::new("http://127.0.0.1:9/feed.xml");
+            sub.image = "http://127.0.0.1:9/podcast.png".into();
+            sub.episodes.push(jam_net::podcast::Episode {
+                guid: "f1".into(),
+                url: "http://127.0.0.1:9/folge.mp3".into(),
+                image: "http://127.0.0.1:9/folge.png".into(),
+                ..Default::default()
+            });
+            win.pc.lib = Some(jam_net::podcast::Library {
+                subs: vec![sub],
+                ..Default::default()
+            });
+            // zweite Playlist mit Sender, Podcast-Folge und Datei ohne Cover, angezeigt
+            {
+                let s = win.session().unwrap();
+                let id = s.playlists.create("Radio");
+                s.playlists
+                    .get_mut(id)
+                    .unwrap()
+                    .add([
+                        jam_playlist::Entry {
+                            title: Some("Sender".into()),
+                            ..jam_playlist::Entry::url("http://127.0.0.1:9/stream")
+                        },
+                        jam_playlist::Entry {
+                            title: Some("Folge".into()),
+                            album: Some("Ein Podcast".into()),
+                            ..jam_playlist::Entry::url("http://127.0.0.1:9/folge.mp3")
+                        },
+                        jam_playlist::Entry::file(dir.join("ohne/7.wav")),
+                    ])
+                    .unwrap();
+                s.playlists.set_active(id).unwrap();
+            }
+            win.update();
+            assert_eq!(win.state().playlist.len(), 3, "{tag}");
+            assert_eq!(win.state().playlist_current, None, "{tag}");
+            win.render((120, 250));
+            let (cx, cy, cw, ch) = testskin::QFI_COVER;
+            for k in 0..3 {
+                win.pointer(PointerEvent::Left);
+                win.forms.hover = Hover::default();
+                let y = y_of(&win, k);
+                win.pointer(PointerEvent::Moved(50, y));
+                dwell(&mut win);
+                win.update();
+                let qfi = win.state().qfi.clone().expect("Schnellinfo");
+                assert_eq!(qfi.index, k + 1, "{tag}");
+                assert!(win.state().qfi_cover.is_none(), "{tag} Eintrag {k}");
+                let size = spec(&mut win, QFI_KEY).expect("Schnellinfo").size;
+                let s = win.render_extra(QFI_KEY, size).unwrap();
+                assert_eq!(
+                    s.pixel(cx + cw / 2, cy + ch / 2),
+                    Some(testskin::COVER_PLACEHOLDER),
+                    "{tag} Eintrag {k}"
+                );
+                let names = texts(&mut win, QFI_KEY);
+                assert!(
+                    !names.contains(&"1.wav".to_owned()),
+                    "{tag} Eintrag {k}: {names:?}"
+                );
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// R1 (`acPlayableFileShowFileInfoAtCursor`): Schnellinfo der laufenden Datei an der
