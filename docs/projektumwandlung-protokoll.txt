@@ -5912,3 +5912,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             S13 kurze Geräteliste, „Alle ALSA-Geräte anzeigen“, --list-devices --all (Rückfrage 512).
             Angepasste Tests: keine (Schalter „Alle ALSA-Geräte“ steht am Ende der Seite
             Wiedergabe, die übrigen Zeilen behalten ihre Lage).
+
+2026-12-24  Merge t12-s1 (S1–S5, S7–S13; make ci grün, 1312 Tests, Agent). Rückfragen 504–512 bestätigt.
+            Sichtprüfung Spec-Team (Messa): Playlist ein/aus ändert Höhe 247↔643; Equalizer ohne Skin-Formular
+            öffnet eigenes Fenster; Bibliothekstexte grau wie AIMP. Offen: PipeWire-Name und Wayland-Symbol am
+            System des Projektinhabers.
