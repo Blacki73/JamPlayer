@@ -10,11 +10,19 @@
 //!   warten nicht auf Schreiber, `busy_timeout` für gleichzeitige Schreiber). Schreiben nur in
 //!   Transaktionen (nie halb), `synchronous=FULL`.
 //! - **Schema** mit Versionsnummer (`PRAGMA user_version`): [`MIGRATIONS`] Schritt für Schritt,
-//!   jeder in einer Transaktion. Eine neuere Datenbank als bekannt wird nicht angefasst
-//!   ([`Error::TooNew`]).
+//!   alle in einer Transaktion, vorher eine Sicherung ([`backup`]). Eine neuere Datenbank als
+//!   bekannt wird nicht angefasst ([`Error::TooNew`]).
+//! - **Sicherung** (H5e, Antwort 474): `jamplayer.db.bak` über `VACUUM INTO` in eine
+//!   Zwischendatei und Umbenennen – vor jeder Schema-Migration und beim Beenden höchstens einmal
+//!   je 24 h ([`backup_daily`]). Beim Start prüft [`check`] die Datei (`PRAGMA quick_check`);
+//!   eine beschädigte wird als `jamplayer.db.defekt-<Zeit>` beiseitegelegt und aus der
+//!   Sicherung wiederhergestellt (sonst beginnt die Datenbank leer).
 #![forbid(unsafe_code)]
 
 pub mod paths;
+mod safety;
+
+pub use safety::{backup, backup_daily, backup_file, check, Recovery, BACKUP_EVERY};
 
 use std::path::Path;
 
@@ -25,7 +33,7 @@ use rusqlite::Connection;
 pub const DB_FILE: &str = "jamplayer.db";
 
 /// Schritte: Eintrag k hebt Version k auf k + 1 (Version 0 = leere Datei).
-pub const MIGRATIONS: &[&str] = &[SCHEMA_V1];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2];
 
 /// Aktuelle Schemaversion.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -111,6 +119,29 @@ CREATE TABLE sess_entry(
 ) WITHOUT ROWID;
 "#;
 
+/// Version 2 (H5e): ganzes Speichern schneller. Die Nebenindizes der Bibliothek fallen weg
+/// (keine Abfrage nutzt sie, die Titel stehen im Speicher; ein späterer Schritt mit „nur
+/// sichtbare Zeilen im Speicher“ legt sie wieder an). Der Suchindex speichert nur noch, welche
+/// Trigramme ein Titel enthält (`detail='none'`): die Suche fragt die Trigramme einzeln ab und
+/// prüft die Kandidaten wie bisher im Speicher. Der neue Index ist leer; `lib.fts` in `meta`
+/// sagt der Bibliothek (wenn sie Titel hat), dass sie nach dem Laden alles neu schreiben muss.
+const SCHEMA_V2: &str = r#"
+DROP INDEX lib_track_artist;
+DROP INDEX lib_track_album_artist;
+DROP INDEX lib_track_album;
+DROP INDEX lib_track_genre;
+DROP INDEX lib_track_year;
+DROP INDEX lib_track_folder;
+DROP INDEX lib_track_added;
+DROP INDEX lib_track_last_played;
+DROP TABLE lib_fts;
+CREATE VIRTUAL TABLE lib_fts USING fts5(
+    text, content='', contentless_delete=1, tokenize='trigram', detail='none'
+);
+INSERT OR REPLACE INTO meta(key, value)
+    SELECT 'lib.fts', 'neu aufbauen' WHERE EXISTS (SELECT 1 FROM lib_track);
+"#;
+
 /// Fehler der Datenbank.
 #[derive(Debug)]
 pub enum Error {
@@ -164,11 +195,19 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
     let mut c = Connection::open(path)?;
     c.busy_timeout(std::time::Duration::from_secs(10))?;
+    // H5e: größere Seiten (nur bei einer neuen Datei wirksam): ganzes Speichern der
+    // Bibliothek 50 000 Titel gemessen 556 → 511 ms (8 KiB: 556, 4 KiB: 588)
+    c.pragma_update(None, "page_size", 16384)?;
     // WAL: Leser blockieren Schreiber nicht; FULL: jede Transaktion ist nach dem Ende auf der
     // Platte (auch beim Sichern nach einer Panik)
     c.pragma_update(None, "journal_mode", "WAL")?;
     c.pragma_update(None, "synchronous", "FULL")?;
     c.pragma_update(None, "foreign_keys", "ON")?;
+    // H5e: vor einer Migration sichern (eine leere Datei nicht)
+    let from: u32 = c.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if from > 0 && from < SCHEMA_VERSION {
+        backup(&c, path)?;
+    }
     migrate(&mut c, MIGRATIONS)?;
     Ok(c)
 }
@@ -180,12 +219,16 @@ pub fn migrate(c: &mut Connection, steps: &[&str]) -> Result<u32> {
     if from > target {
         return Err(Error::TooNew(from));
     }
-    for v in from..target {
-        let tx = c.transaction()?;
-        tx.execute_batch(steps[v as usize])?;
-        tx.pragma_update(None, "user_version", v + 1)?;
-        tx.commit()?;
+    if from == target {
+        return Ok(from);
     }
+    // H5e: alle Schritte in einer Transaktion (ganz oder gar nicht; neue Datei gemessen 50 → 35 ms)
+    let tx = c.transaction()?;
+    for step in &steps[from as usize..] {
+        tx.execute_batch(step)?;
+    }
+    tx.pragma_update(None, "user_version", target)?;
+    tx.commit()?;
     Ok(from)
 }
 
@@ -229,6 +272,7 @@ pub fn path_from(b: &[u8]) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn tmp(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("jam-store-{tag}-{}", std::process::id()));
@@ -271,11 +315,11 @@ mod tests {
         drop(c);
         // weiterer Schritt in einem Test-Schema
         let mut c = Connection::open(&f).unwrap();
-        let steps = [SCHEMA_V1, "CREATE TABLE neu(x);"];
-        assert_eq!(migrate(&mut c, &steps).unwrap(), 1);
+        let steps = [SCHEMA_V1, SCHEMA_V2, "CREATE TABLE neu(x);"];
         assert_eq!(migrate(&mut c, &steps).unwrap(), 2);
+        assert_eq!(migrate(&mut c, &steps).unwrap(), 3);
         drop(c);
-        assert!(matches!(open(&f), Err(Error::TooNew(2))));
+        assert!(matches!(open(&f), Err(Error::TooNew(3))));
         // fehlerhafter Schritt: nichts halb
         let g = d.join("y.db");
         let mut c = Connection::open(&g).unwrap();
@@ -287,6 +331,174 @@ mod tests {
         assert!(is_db(&f) && !is_db(Path::new("a.json")));
         let p = path_from(&[b'/', b'a', 0xff]);
         assert_eq!(path_bytes(&p), &[b'/', b'a', 0xff]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    fn user_version(c: &Connection) -> u32 {
+        c.pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap()
+    }
+
+    /// H5e: vor der Migration (Version 1 → 2) entsteht `jamplayer.db.bak` mit dem alten
+    /// Stand; der Suchindex ist danach als neu aufzubauen markiert. Eine neue Datei wird nicht
+    /// gesichert.
+    #[test]
+    fn backup_before_migration() {
+        let d = tmp("migbak");
+        let f = d.join(DB_FILE);
+        drop(open(&f).unwrap());
+        assert!(!backup_file(&f).exists());
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut c = Connection::open(&f).unwrap();
+        c.pragma_update(None, "journal_mode", "WAL").unwrap();
+        migrate(&mut c, &[SCHEMA_V1]).unwrap();
+        meta_set(&c, "lib.created", "alt").unwrap();
+        c.execute(
+            "INSERT INTO lib_track(id, path, size, mtime_ns, fingerprint) VALUES (1, x'2f61', 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+        drop(c);
+        let c = open(&f).unwrap();
+        assert_eq!(user_version(&c), SCHEMA_VERSION);
+        assert_eq!(
+            meta_get(&c, "lib.fts").unwrap().as_deref(),
+            Some("neu aufbauen")
+        );
+        let n: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 0);
+        let b = Connection::open(backup_file(&f)).unwrap();
+        assert_eq!(user_version(&b), 1);
+        assert_eq!(meta_get(&b, "lib.created").unwrap().as_deref(), Some("alt"));
+        assert!(!d.join("jamplayer.db.bak.tmp").exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// H5e: beim Beenden höchstens einmal je 24 h sichern.
+    #[test]
+    fn backup_daily_once_a_day() {
+        let d = tmp("daily");
+        let f = d.join(DB_FILE);
+        assert!(!backup_daily(&f).unwrap());
+        let c = open(&f).unwrap();
+        meta_set(&c, "x", "1").unwrap();
+        assert!(backup_daily(&f).unwrap());
+        meta_set(&c, "x", "2").unwrap();
+        assert!(!backup_daily(&f).unwrap());
+        let old = std::time::SystemTime::now() - BACKUP_EVERY - Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(backup_file(&f))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(backup_daily(&f).unwrap());
+        let b = Connection::open(backup_file(&f)).unwrap();
+        assert_eq!(meta_get(&b, "x").unwrap().as_deref(), Some("2"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Datenbank mit vielen Seiten, WAL übertragen.
+    fn filled(f: &Path, value: &str) {
+        let c = open(f).unwrap();
+        let tx = c.unchecked_transaction().unwrap();
+        for i in 0..3000 {
+            meta_set(
+                &tx,
+                &format!("k{i:05}"),
+                &format!("{value} {}", "x".repeat(80)),
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        checkpoint(&c);
+    }
+
+    fn overwrite(f: &Path, at: u64, len: usize) {
+        use std::io::{Seek, Write};
+        let mut h = std::fs::File::options().write(true).open(f).unwrap();
+        h.seek(std::io::SeekFrom::Start(at)).unwrap();
+        h.write_all(&vec![0xA5; len]).unwrap();
+    }
+
+    fn moved_files(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".defekt-"))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// H5e: beschädigte Seiten – Datei (mit WAL) beiseite, aus der Sicherung zurück; danach
+    /// öffnet die Datenbank mit dem Stand der Sicherung. Eine gesunde Datei bleibt unberührt.
+    #[test]
+    fn check_restores_from_backup() {
+        let d = tmp("check-bak");
+        let f = d.join(DB_FILE);
+        assert_eq!(check(&f).unwrap(), None);
+        filled(&f, "gesichert");
+        assert_eq!(check(&f).unwrap(), None);
+        assert!(backup_daily(&f).unwrap());
+        // später: neuer Stand, dann Seiten in der Mitte zerstört (und ein fremdes WAL daneben)
+        {
+            let c = open(&f).unwrap();
+            meta_set(&c, "neu", "1").unwrap();
+            checkpoint(&c);
+        }
+        let size = std::fs::metadata(&f).unwrap().len();
+        overwrite(&f, size / 2, 3 * 16384);
+        std::fs::write(d.join("jamplayer.db-wal"), b"kein wal").unwrap();
+        let r = check(&f).unwrap().expect("beschädigt");
+        assert!(r.restored, "{r:?}");
+        assert!(!r.problem.is_empty());
+        assert!(r.moved.exists());
+        let m = moved_files(&d);
+        assert!(m[0].starts_with("jamplayer.db.defekt-"), "{m:?}");
+        // das WAL der beschädigten Datei liegt nicht mehr neben der wiederhergestellten
+        assert!(std::fs::read(d.join("jamplayer.db-wal")).map_or(true, |w| w != b"kein wal"));
+        let c = open(&f).unwrap();
+        assert_eq!(meta_get(&c, "neu").unwrap(), None);
+        assert!(meta_get(&c, "k02999")
+            .unwrap()
+            .unwrap()
+            .starts_with("gesichert"));
+        drop(c);
+        assert_eq!(check(&f).unwrap(), None);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// H5e: keine Datenbank mehr (Kopf zerstört), keine Sicherung – beiseite, leer weiter.
+    #[test]
+    fn check_without_backup_starts_empty() {
+        let d = tmp("check-empty");
+        let f = d.join(DB_FILE);
+        filled(&f, "verloren");
+        overwrite(&f, 0, 100);
+        let r = check(&f).unwrap().expect("beschädigt");
+        assert!(!r.restored);
+        assert!(!f.exists());
+        assert_eq!(moved_files(&d).len(), 1);
+        let c = open(&f).unwrap();
+        assert_eq!(meta_get(&c, "k00001").unwrap(), None);
+        // eine beschädigte Sicherung wird nicht zurückgeholt
+        drop(c);
+        filled(&f, "x");
+        assert!(backup_daily(&f).unwrap());
+        overwrite(&backup_file(&f), 0, 100);
+        overwrite(&f, 0, 100);
+        let r = check(&f).unwrap().expect("beschädigt");
+        assert!(!r.restored);
+        assert!(!f.exists());
         let _ = std::fs::remove_dir_all(d);
     }
 }

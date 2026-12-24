@@ -602,6 +602,8 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
     let Some(desk) = desktop_or_hand_over(args) else {
         return Ok(());
     };
+    // H5e: Datenbank prüfen, bevor ein Teil sie öffnet
+    let startup_notice = check_database(args.session_file.as_deref());
     adopt_legacy_files(args.session_file.as_deref());
     let saved = match &args.session_file {
         Some(p) => match jam_session::state::SessionState::load(p) {
@@ -710,6 +712,7 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         library_legacy: library_legacy(args.session_file.as_deref()),
         podcast_db: podcast_db(args.session_file.as_deref()),
         cover_dir: cover_dir(args.session_file.as_deref()),
+        startup_notice,
     };
     // Sichern beim Beenden und bei einer Panik im Oberflächen-Thread (Antwort 437)
     let session_file = args.session_file.clone();
@@ -794,6 +797,77 @@ fn save_all(
         // H5d: Datenbank auf den Stand bringen (WAL übertragen), auch nach einer Panik
         jam_session::state::finish(path);
     }
+    // H5e: beim Beenden höchstens einmal je 24 h sichern (nicht nach einer Panik)
+    if !emergency {
+        daily_backup(session_file);
+    }
+}
+
+/// H5e (Antwort 474): Datenbank der Sitzung beim Beenden sichern, höchstens einmal je 24 h.
+fn daily_backup(session_file: Option<&std::path::Path>) {
+    let Some(db) = podcast_db(session_file) else {
+        return;
+    };
+    if let Err(e) = jam_store::backup_daily(&db) {
+        eprintln!(
+            "{}",
+            i18n::trf(
+                "msg.db_backup_failed",
+                &[
+                    ("path", &db.display().to_string()),
+                    ("error", &e.to_string())
+                ]
+            )
+        );
+    }
+}
+
+/// H5e (Antwort 474): Datenbank beim Start prüfen (`quick_check`). Eine beschädigte liegt
+/// danach als `jamplayer.db.defekt-<Zeit>` daneben und ist aus der Sicherung zurückgeholt
+/// (sonst beginnt sie leer); geliefert wird der Hinweis für das Meldungsfenster (Titel, Text).
+fn check_database(session_file: Option<&std::path::Path>) -> Option<(String, String)> {
+    let db = podcast_db(session_file)?;
+    match jam_store::check(&db) {
+        Ok(None) => None,
+        Ok(Some(r)) => Some((
+            i18n::tr("msg.db_damaged_title").to_owned(),
+            damaged_text(&db, &r),
+        )),
+        Err(e) => {
+            eprintln!(
+                "{}",
+                i18n::trf(
+                    "msg.db_not_checked",
+                    &[
+                        ("path", &db.display().to_string()),
+                        ("error", &e.to_string())
+                    ]
+                )
+            );
+            None
+        }
+    }
+}
+
+fn damaged_text(db: &std::path::Path, r: &jam_store::Recovery) -> String {
+    let mut text = i18n::trf(
+        "msg.db_damaged",
+        &[
+            ("path", &db.display().to_string()),
+            ("problem", &r.problem),
+            ("moved", &r.moved.display().to_string()),
+        ],
+    );
+    text.push('\n');
+    if r.restored {
+        text.push_str(&i18n::trf(
+            "msg.db_restored",
+            &[("backup", &jam_store::backup_file(db).display().to_string())],
+        ));
+    } else {
+        text.push_str(i18n::tr("msg.db_empty"));
+    }
+    text
 }
 
 /// Ort der Bibliothek (W1, Rückfrage 219; H5d): ist die Sitzung eine Datenbank (Standard
@@ -990,6 +1064,10 @@ fn run_play(args: &Args) -> Result<(), String> {
     } else {
         None
     };
+    // H5e: Datenbank prüfen (der Hinweis steht auf stderr)
+    if let Some((title, text)) = check_database(args.session_file.as_deref()) {
+        eprintln!("{title}: {text}");
+    }
     let player = match Player::open_device(args.device.as_deref()) {
         Ok(p) => p,
         // Terminal-Oberfläche ohne Audiogerät wie die Skin-Oberfläche: ohne Ton (Rückfrage 138;
@@ -1046,6 +1124,7 @@ fn run_play(args: &Args) -> Result<(), String> {
             ),
         }
     }
+    daily_backup(args.session_file.as_deref());
     result
 }
 
@@ -1311,5 +1390,47 @@ mod arg_tests {
                 assert!(KNOWN_OPTIONS.contains(&w), "{w} fehlt in KNOWN_OPTIONS");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod db_tests {
+    use super::*;
+
+    /// H5e: beschädigte Datenbank zur Sitzung – beiseitegelegt, aus der Sicherung zurück,
+    /// Hinweis mit Pfaden; gesunde Datei: kein Hinweis. Nur im Testordner (nie `~/.config`).
+    #[test]
+    fn damaged_database_notice() {
+        // ohne set_lang (gilt für alle gleichzeitig laufenden Tests): Prüfung über die Pfade
+        let dir = std::env::temp_dir().join(format!("jam-dbcheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = dir.join("jamplayer.db");
+        {
+            let c = jam_store::open(&db).unwrap();
+            jam_store::meta_set(&c, "x", "1").unwrap();
+        }
+        assert_eq!(check_database(Some(&db)), None);
+        assert!(jam_store::backup_daily(&db).unwrap());
+        std::fs::write(&db, b"kaputt, keine Datenbank").unwrap();
+        let (title, text) = check_database(Some(&db)).unwrap();
+        assert!(!title.is_empty());
+        let bak = jam_store::backup_file(&db).display().to_string();
+        assert!(text.contains("jamplayer.db.defekt-"), "{text}");
+        assert!(text.contains(&bak), "{text}");
+        let c = jam_store::open(&db).unwrap();
+        assert_eq!(jam_store::meta_get(&c, "x").unwrap().as_deref(), Some("1"));
+        drop(c);
+        // ohne Sicherung: leer weiter
+        std::fs::remove_file(jam_store::backup_file(&db)).unwrap();
+        std::fs::write(&db, b"wieder kaputt").unwrap();
+        let (_, text) = check_database(Some(&db)).unwrap();
+        assert!(
+            text.contains("jamplayer.db.defekt-") && !text.contains(&bak),
+            "{text}"
+        );
+        assert!(!db.exists());
+        // JSON-Sitzung: geprüft wird jamplayer.db daneben
+        assert_eq!(check_database(Some(&dir.join("state.json"))), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

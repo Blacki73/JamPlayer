@@ -129,9 +129,12 @@ impl FormWindow {
         }
     }
 
-    /// Läuft gerade ein Einlesen (Takt nötig)?
+    /// Läuft gerade ein Einlesen oder die Übernahme (H5e) (Takt nötig)?
     pub(super) fn library_busy(&self) -> bool {
-        self.library.as_ref().is_some_and(|l| l.progress().running)
+        self.library.as_ref().is_some_and(|l| {
+            let p = l.progress();
+            p.running || p.importing
+        })
     }
 
     /// Werte der Seite „Bibliothek“; `None` ohne Bibliothek.

@@ -136,8 +136,9 @@ einem eigenen Prozess aus, damit Speicherwerte nicht vom vorigen Fall abhängen.
   200 000) und Sitzung mit einer Playlist von 50 000 Einträgen in der gemeinsamen Datenbank
   `jamplayer.db` – ganz speichern, Dateigröße, Laden (Start), Speicher, Suche (wenige
   Treffer, 1 %, alle), Gruppieren, eine Änderung speichern; Sitzung ganz speichern, laden,
-  eine Änderung speichern. Die Konstanten `STORE_LIBRARY`/`STORE_SESSION` in `bench.rs`
-  auf `library.json`/`session.json` gesetzt messen den Stand vor H5d (JSON).
+  eine Änderung speichern; seit H5e auch die Übernahme einer `library.json` (Bibliothek
+  bereit bzw. im Hintergrund fertig geschrieben). Die Konstanten `STORE_LIBRARY`/`STORE_SESSION`
+  in `bench.rs` auf `library.json`/`session.json` gesetzt messen den Stand vor H5d (JSON).
 
 Für fremde Skins (nur lokal, Dateien nicht im Repo): `jamplayer --skin-report DATEI` gibt
 Ladezeiten je Stufe, Ressourcen, Warnungen, Skriptfehler, verwendete Aktionen mit Stand der

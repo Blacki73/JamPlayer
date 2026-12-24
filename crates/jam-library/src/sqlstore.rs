@@ -1,20 +1,26 @@
 //! Bibliothek in der gemeinsamen SQLite-Datenbank (H5d, `jam_store`).
 //!
-//! - **Zeilen:** ein Titel je Zeile in `lib_track` (Schlüsselspalten mit Indizes für Gruppen
-//!   und Sortierung), verwaiste Statistik in `lib_orphan`, entfernte Dateien in
-//!   `lib_excluded`, nächste Kennung in `meta`.
+//! - **Zeilen:** ein Titel je Zeile in `lib_track` (mit Schlüsselspalten für Gruppen und
+//!   Sortierung, seit H5e ohne Indizes), verwaiste Statistik in `lib_orphan`, entfernte
+//!   Dateien in `lib_excluded`, nächste Kennung in `meta`.
 //! - **Nur Änderungen schreiben:** [`ChangeLog`] merkt sich je Titel die Generation der
 //!   letzten Änderung; [`LibraryDb::save`] schreibt nur diese Zeilen (eine Transaktion) und
 //!   markiert danach bis zu dieser Generation als gespeichert. Aus JSON eingelesen: alles.
 //! - **Suche:** `lib_fts` (FTS5, Trigramme) enthält die Suchfelder kleingeschrieben, genau so
-//!   wie sie die Suche im Speicher prüft. Wörter ab drei Zeichen liefern Kandidaten, dazu
+//!   wie sie die Suche im Speicher prüft; seit H5e nur, welche Trigramme vorkommen
+//!   (`detail='none'`). Wörter ab drei Zeichen liefern Kandidaten (alle Trigramme jedes
+//!   Worts), dazu
 //!   kommen die noch nicht gespeicherten Titel; geprüft wird wie bisher im Speicher. Das
 //!   Ergebnis ist also gleich, nur schneller. Liefert der Index zu viele Treffer (mehr als die
 //!   Hälfte), wird wie bisher alles durchsucht.
 //! - **Speicher:** die Titel bleiben im Speicher (geteilte Zeichenketten, X1); siehe
 //!   Rückfrage 473.
-//! - **Übernahme:** [`LibraryDb::import_json`] liest beim ersten Start eine vorhandene
-//!   `library.json` ein (die Datei bleibt liegen).
+//! - **Übernahme:** [`LibraryDb::pending_import`] liest beim ersten Start eine vorhandene
+//!   `library.json` ein (die Datei bleibt liegen); geschrieben wird sie wie ein ganzes
+//!   Speichern, im Programm im Hintergrund (H5e, `LibraryService`). Die Marke `lib.created`
+//!   in `meta` kommt in derselben Transaktion – erst mit dem Abschluss.
+//! - **Neu aufbauen:** steht `lib.fts` in `meta` (Migration auf Version 2), gilt beim Laden
+//!   alles als geändert; das nächste Speichern schreibt alles neu und löscht die Marke.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -30,6 +36,8 @@ use crate::model::{Cover, Stats, Tags, Track, TrackId};
 /// Schlüssel in `meta`: Bibliothek angelegt bzw. übernommen (Wert: Herkunft).
 pub const META_CREATED: &str = "lib.created";
 const META_NEXT_ID: &str = "lib.next_id";
+/// Schlüssel in `meta`: Suchindex muss neu aufgebaut werden (Migration, H5e).
+const META_FTS: &str = "lib.fts";
 
 /// Änderungen seit dem letzten Speichern (Generation der jeweils letzten Änderung).
 #[derive(Debug, Clone, Default)]
@@ -105,12 +113,13 @@ impl ChangeLog {
     }
 }
 
-/// Zu schreibende Änderungen (unter der Sperre erfasst, außerhalb geschrieben).
+/// Zu schreibende Änderungen (unter der Sperre erfasst, außerhalb geschrieben; mit
+/// [`Library::pending_ref`] ohne Kopie der Titel).
 #[derive(Debug, Clone, Default)]
-pub struct Pending {
+pub struct Pending<'a> {
     pub generation: u64,
     all: bool,
-    upsert: Vec<Track>,
+    upsert: std::borrow::Cow<'a, [Track]>,
     /// je Titel in `upsert`: neu (kein alter Suchtext zu löschen)
     fresh: Vec<bool>,
     delete: Vec<TrackId>,
@@ -119,7 +128,7 @@ pub struct Pending {
     next_id: TrackId,
 }
 
-impl Pending {
+impl Pending<'_> {
     /// Zahl der zu schreibenden Titel.
     pub fn upsert_len(&self) -> usize {
         self.upsert.len()
@@ -135,18 +144,30 @@ impl Pending {
 }
 
 impl Library {
-    /// Änderungen seit dem letzten Speichern erfassen (H5d).
-    pub fn pending(&self) -> Pending {
+    /// Änderungen seit dem letzten Speichern erfassen (H5d), als Kopie (zum Schreiben
+    /// außerhalb der Sperre).
+    pub fn pending(&self) -> Pending<'static> {
+        let p = self.pending_ref();
+        Pending {
+            upsert: std::borrow::Cow::Owned(p.upsert.into_owned()),
+            ..p
+        }
+    }
+
+    /// Wie [`Library::pending`], aber beim ganzen Speichern ohne Kopie der Titel.
+    pub fn pending_ref(&self) -> Pending<'_> {
         let c = &self.changes;
         let all = c.all.is_some();
         let upsert = if all {
-            self.tracks().to_vec()
+            std::borrow::Cow::Borrowed(self.tracks())
         } else {
             let mut ids: Vec<TrackId> = c.tracks.keys().copied().collect();
             ids.sort_unstable();
-            ids.iter()
-                .filter_map(|&id| self.by_id(id).cloned())
-                .collect()
+            std::borrow::Cow::Owned(
+                ids.iter()
+                    .filter_map(|&id| self.by_id(id).cloned())
+                    .collect(),
+            )
         };
         let fresh = upsert
             .iter()
@@ -205,22 +226,13 @@ impl SearchIndex {
     /// Titel, deren Suchfelder alle `terms` (kleingeschrieben) enthalten könnten; `None`, wenn
     /// der Index nicht hilft (kein Wort mit drei Zeichen, mehr als `limit` Treffer, Fehler).
     pub(crate) fn candidates(&self, terms: &[&str], limit: usize) -> Option<Vec<TrackId>> {
-        let query: Vec<String> = terms
-            .iter()
-            .filter(|t| t.chars().count() >= 3)
-            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
-            .collect();
-        if query.is_empty() {
-            return None;
-        }
+        let query = trigram_query(terms)?;
         let c = self.0.lock().ok()?;
         let mut st = c
             .prepare_cached("SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?1 LIMIT ?2")
             .ok()?;
         let ids: Vec<TrackId> = st
-            .query_map(params![query.join(" "), limit as i64 + 1], |r| {
-                r.get::<_, i64>(0)
-            })
+            .query_map(params![query, limit as i64 + 1], |r| r.get::<_, i64>(0))
             .ok()?
             .filter_map(|r| r.ok())
             .map(|i| i as TrackId)
@@ -229,9 +241,29 @@ impl SearchIndex {
     }
 }
 
+/// Abfrage für den Index: jedes Trigramm jedes Worts ab drei Zeichen (der Index kennt seit
+/// H5e keine Reihenfolge); `None` ohne solches Wort.
+fn trigram_query(terms: &[&str]) -> Option<String> {
+    let mut grams: Vec<String> = Vec::new();
+    for t in terms {
+        let c: Vec<char> = t.chars().collect();
+        for w in c.windows(3) {
+            let g: String = w.iter().collect();
+            let q = format!("\"{}\"", g.replace('"', "\"\""));
+            if !grams.contains(&q) {
+                grams.push(q);
+            }
+        }
+    }
+    (!grams.is_empty()).then(|| grams.join(" AND "))
+}
+
 /// Ab so vielen geänderten Titeln schreibt [`LibraryDb::write`] ohne die Nebenindizes und
 /// legt sie danach neu an (schneller als jede Zeile einzeln einzutragen).
 pub const BULK: usize = 2000;
+/// Größe des Index im Speicher beim Schreiben vieler Titel bzw. sonst (Vorgabe von FTS5).
+const BULK_HASH: i64 = 16 << 20;
+const DEFAULT_HASH: i64 = 1 << 20;
 
 /// Suchtext eines Titels: die Suchfelder kleingeschrieben, je Zeile eines – dieselben Texte,
 /// die die Suche im Speicher prüft (`query::search_hit`).
@@ -259,10 +291,35 @@ fn search_fields(t: &Track) -> [String; 7] {
     ]
 }
 
+/// Prüfhilfen für Tests (H5e): Schreiben nach so vielen Titeln abbrechen (0 = nie; wie ein
+/// Abbruch des Programms – die Transaktion wird nicht abgeschlossen) bzw. vor dem Abschluss
+/// so viele Millisekunden warten.
+#[doc(hidden)]
+pub mod test_hooks {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+    pub static FAIL_AFTER: AtomicUsize = AtomicUsize::new(0);
+    pub static DELAY_MS: AtomicU64 = AtomicU64::new(0);
+
+    pub(crate) fn fail(rows: usize) -> bool {
+        let n = FAIL_AFTER.load(Ordering::Relaxed);
+        n > 0 && rows >= n
+    }
+
+    pub(crate) fn delay() {
+        let ms = DELAY_MS.load(Ordering::Relaxed);
+        if ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+    }
+}
+
 /// Verbindung der Bibliothek zur Datenbank.
 pub struct LibraryDb {
     conn: Connection,
     path: PathBuf,
+    /// Wert der Marke `lib.created` beim ersten Schreiben (Herkunft)
+    origin: Option<String>,
 }
 
 impl LibraryDb {
@@ -270,6 +327,7 @@ impl LibraryDb {
         Ok(LibraryDb {
             conn: jam_store::open(path)?,
             path: path.to_path_buf(),
+            origin: None,
         })
     }
 
@@ -289,8 +347,10 @@ impl LibraryDb {
         let next_id = jam_store::meta_get(c, META_NEXT_ID)?
             .and_then(|v| v.parse().ok())
             .unwrap_or(1);
-        // geteilt werden die Werte in `Library::from_rows` (`rekey`)
-        let tracks = read_tracks(c)?;
+        // H5e: schon beim Lesen geteilt (keine Zwischenkopie je Zeile und Feld; die geteilten
+        // Werte liegen dichter beisammen)
+        let mut pool = Interner::default();
+        let tracks = read_tracks(c, &mut pool)?;
         let orphans = c
             .prepare(
                 "SELECT fingerprint, size, added, play_count, last_played, rating, removed, path
@@ -315,7 +375,15 @@ impl LibraryDb {
             .prepare("SELECT path FROM lib_excluded")?
             .query_map([], |r| Ok(path_from(&r.get::<_, Vec<u8>>(0)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut lib = Library::from_rows(tracks, orphans, excluded, next_id, Interner::default());
+        let rebuild = jam_store::meta_get(c, META_FTS)?.is_some();
+        if rebuild && tracks.is_empty() {
+            c.execute("DELETE FROM meta WHERE key = ?1", [META_FTS])?;
+        }
+        let mut lib = Library::from_rows(tracks, orphans, excluded, next_id, pool);
+        if rebuild && !lib.is_empty() {
+            // Suchindex leer (Migration): beim nächsten Speichern alles neu schreiben
+            lib.changes.all_changed(lib.generation());
+        }
         lib.attach_index(SearchIndex(Arc::new(Mutex::new(self.conn))));
         Ok(lib)
     }
@@ -323,18 +391,21 @@ impl LibraryDb {
     /// Änderungen von `lib` schreiben und als gespeichert markieren.
     pub fn save(&self, lib: &mut Library) -> jam_store::Result<()> {
         lib.prune_pool();
-        let p = lib.pending();
+        let p = lib.pending_ref();
+        let gen = p.generation;
         self.write(&p)?;
-        lib.mark_saved(p.generation);
+        lib.mark_saved(gen);
         Ok(())
     }
 
     /// Erfasste Änderungen in einer Transaktion schreiben.
     pub fn write(&self, p: &Pending) -> jam_store::Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        test_hooks::delay();
         if p.all {
             tx.execute("DELETE FROM lib_track", [])?;
             tx.execute("INSERT INTO lib_fts(lib_fts) VALUES ('delete-all')", [])?;
+            tx.execute("DELETE FROM meta WHERE key = ?1", [META_FTS])?;
         }
         // viele Zeilen (erste Übernahme, ganz neu speichern): größerer Zwischenspeicher und
         // seltener zusammenführen (gemessen: 200 000 Titel 5,0 s → 3,8 s); danach zurück
@@ -344,6 +415,12 @@ impl LibraryDb {
             tx.execute(
                 "INSERT INTO lib_fts(lib_fts, rank) VALUES ('automerge', 16)",
                 [],
+            )?;
+            // H5e: Index im Speicher sammeln und in wenigen großen Stücken schreiben (50 000
+            // Titel: Index 6,2 → 3,5 MiB, kein Zusammenführen danach)
+            tx.execute(
+                "INSERT INTO lib_fts(lib_fts, rank) VALUES ('hashsize', ?1)",
+                [BULK_HASH],
             )?;
         }
         // viele Zeilen: Nebenindizes weg, danach neu (in derselben Transaktion)
@@ -408,7 +485,10 @@ impl LibraryDb {
             )?;
             let mut put_fts =
                 tx.prepare_cached("INSERT INTO lib_fts(rowid, text) VALUES (?1, ?2)")?;
-            for (t, &fresh) in p.upsert.iter().zip(&p.fresh) {
+            for (k, (t, &fresh)) in p.upsert.iter().zip(&p.fresh).enumerate() {
+                if test_hooks::fail(k) {
+                    return Err(jam_store::Error::Io(std::io::Error::other("Testabbruch")));
+                }
                 let (kind, cover) = match &t.cover {
                     Cover::None => (0, None),
                     Cover::Embedded => (1, None),
@@ -485,12 +565,16 @@ impl LibraryDb {
         }
         jam_store::meta_set(&tx, META_NEXT_ID, &p.next_id.to_string())?;
         if jam_store::meta_get(&tx, META_CREATED)?.is_none() {
-            jam_store::meta_set(&tx, META_CREATED, "neu")?;
+            jam_store::meta_set(&tx, META_CREATED, self.origin.as_deref().unwrap_or("neu"))?;
         }
         if bulk {
             tx.execute(
                 "INSERT INTO lib_fts(lib_fts, rank) VALUES ('automerge', 4)",
                 [],
+            )?;
+            tx.execute(
+                "INSERT INTO lib_fts(lib_fts, rank) VALUES ('hashsize', ?1)",
+                [DEFAULT_HASH],
             )?;
         }
         tx.commit()?;
@@ -500,26 +584,33 @@ impl LibraryDb {
         Ok(())
     }
 
-    /// Erster Start: vorhandene `library.json` übernehmen, wenn die Datenbank noch keine
-    /// Bibliothek hat. Die Datei bleibt liegen. Liefert, ob übernommen wurde.
-    pub fn import_json(&self, json: &Path) -> Result<bool, LoadError> {
+    /// Erster Start: hat die Datenbank noch keine Bibliothek und gibt es `json`, die daraus
+    /// gelesene Bibliothek, ganz als geändert markiert (H5e: geschrieben wird sie danach, im
+    /// Programm im Hintergrund). Die Herkunft kommt mit dem ersten Schreiben als Marke
+    /// `lib.created` in die Datenbank – bricht das Programm vorher ab, übernimmt der nächste
+    /// Start erneut. Die Datei bleibt liegen.
+    pub fn pending_import(&mut self, json: &Path) -> Result<Option<Library>, LoadError> {
         if self.exists()? || !json.is_file() {
-            return Ok(false);
+            return Ok(None);
         }
         let mut lib = Library::load(json)?;
         lib.changes.all_changed(lib.generation());
-        let p = lib.pending();
-        self.write(&p)?;
-        jam_store::meta_set(
-            &self.conn,
-            META_CREATED,
-            &format!("übernommen aus {}", json.display()),
-        )?;
+        self.origin = Some(format!("übernommen aus {}", json.display()));
+        Ok(Some(lib))
+    }
+
+    /// `library.json` sofort übernehmen ([`LibraryDb::pending_import`] und schreiben); liefert,
+    /// ob übernommen wurde.
+    pub fn import_json(&mut self, json: &Path) -> Result<bool, LoadError> {
+        let Some(mut lib) = self.pending_import(json)? else {
+            return Ok(false);
+        };
+        self.save(&mut lib)?;
         Ok(true)
     }
 }
 
-fn read_tracks(c: &Connection) -> jam_store::Result<Vec<Track>> {
+fn read_tracks(c: &Connection, pool: &mut Interner) -> jam_store::Result<Vec<Track>> {
     let mut st = c.prepare(
         "SELECT id, path, size, mtime_ns, fingerprint, format, duration_ms,
                 title, artist, album, album_artist, genre, year, track,
@@ -527,8 +618,9 @@ fn read_tracks(c: &Connection) -> jam_store::Result<Vec<Track>> {
          FROM lib_track ORDER BY id",
     )?;
     let rows = st.query_map([], |r| {
-        let s = |k: usize| -> rusqlite::Result<crate::intern::Sym> {
-            Ok(crate::intern::Sym::from(r.get_ref(k)?.as_str()?))
+        let format = r.get_ref(5)?.as_str_or_null()?.map(|f| pool.intern(f));
+        let mut s = |k: usize| -> rusqlite::Result<crate::intern::Sym> {
+            Ok(pool.intern(r.get_ref(k)?.as_str()?))
         };
         let cover = match r.get::<_, i64>(14)? {
             1 => Cover::Embedded,
@@ -544,10 +636,7 @@ fn read_tracks(c: &Connection) -> jam_store::Result<Vec<Track>> {
             size: r.get::<_, i64>(2)? as u64,
             mtime_ns: r.get(3)?,
             fingerprint: r.get::<_, i64>(4)? as u64,
-            format: r
-                .get_ref(5)?
-                .as_str_or_null()?
-                .map(crate::intern::Sym::from),
+            format,
             duration_ms: r.get::<_, Option<i64>>(6)?.map(|d| d as u64),
             tags: Tags {
                 title: r.get(7)?,
