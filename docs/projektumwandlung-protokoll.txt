@@ -5795,3 +5795,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-24  Merge t11-r4 (R2b, R4–R7); make ci grün (1288 Tests, Agent). Sichtprüfung M5: Symbolknöpfe
             sichtbar. Antworten 492–497. Offen vor R8: BUG-055 (nicht nachgestellt), Deep Dark/Messa.
+
+2026-12-24  Skins des Projektinhabers (testdata/thirdparty/skins/user: M5, Messa, Deep_Dark) geprüft: Berichte
+            0–1 Warnungen; Schnellinfo korrekt in Datei-Playlists. BUG-055-Nachtrag (AimpModern, Radio-/
+            Podcast-Playlist), BUG-058 (ACS4-Startansicht vs. AIMP). Plan R2c.
