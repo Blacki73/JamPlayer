@@ -1,4 +1,4 @@
-//! X6: `.aimppl4` lesen (`playlist-aimppl.md` v0.1, Testfälle), Dateien synthetisch erzeugt.
+//! X6/H5c: `.aimppl4` lesen (`playlist-aimppl.md` v0.1/v0.2, Testfälle), Dateien synthetisch erzeugt.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -180,4 +180,63 @@ fn neighbour_folder_wins_for_other_drive() {
         p.entries[0].location,
         Some(Location::File(lists.join("Album/t.wav")))
     );
+}
+
+/// v0.2 (SDK-Doku): Feld 18 = 0 → deaktiviert, Felder 21/22 → Texter/Stimmung, `+`-Gruppenkopf
+/// (zugeklappt) und `PREIMAGE` entfallen, `Flags`/`Shuffled` werden gemerkt.
+#[test]
+fn v02_switch_lyricist_mood_preimage_flags() {
+    let d = TempDir::new("v02");
+    let mut a = vec![String::new(); 27];
+    a[0] = "Z:\\nirgends\\a.wav".into();
+    a[1] = "A".into();
+    a[17] = "0".into();
+    a[20] = "Texterin".into();
+    a[21] = "ruhig".into();
+    let mut b = a.clone();
+    b[0] = "Z:\\nirgends\\b.wav".into();
+    b[17] = "1".into();
+    b[20] = String::new();
+    b[21] = String::new();
+    let lines = vec![
+        "#-----SUMMARY-----#".to_owned(),
+        "Name=Zwei".into(),
+        "Shuffled=1".into(),
+        "FremderSchluessel=x".into(),
+        String::new(),
+        "#-----SETTINGS-----#".into(),
+        "Flags=1062".into(),
+        String::new(),
+        "#-----PREIMAGE-----#".into(),
+        "0A1B2C3D|4E5F".into(),
+        String::new(),
+        "#-----CONTENT-----#".into(),
+        "+Z:\\nirgends".into(),
+        a.join("|"),
+        "-Z:\\anderswo".into(),
+        b.join("|"),
+    ];
+    let p = d.0.join("v02.aimppl4");
+    std::fs::write(&p, utf16(&lines)).unwrap();
+    let l = formats::read_list(&p, DEFAULT_FALLBACK).unwrap();
+    assert_eq!(l.name.as_deref(), Some("Zwei"));
+    assert_eq!(
+        l.entries.len(),
+        2,
+        "PREIMAGE und Gruppenköpfe sind keine Einträge"
+    );
+    assert!(l.entries[0].disabled && !l.entries[1].disabled);
+    assert_eq!(l.entries[0].lyricist.as_deref(), Some("Texterin"));
+    assert_eq!(l.entries[0].mood.as_deref(), Some("ruhig"));
+    assert_eq!(
+        (l.entries[1].lyricist.as_ref(), l.entries[1].mood.as_ref()),
+        (None, None)
+    );
+    assert_eq!(l.flags, Some(1062));
+    assert!(l.shuffled);
+    // kurze Zeile ohne Feld 18: aktiv
+    let short = d.0.join("kurz.aimppl4");
+    std::fs::write(&short, "#-----CONTENT-----#\nC:\\a.wav|T\n").unwrap();
+    let l = formats::read_list(&short, DEFAULT_FALLBACK).unwrap();
+    assert!(!l.entries[0].disabled);
 }

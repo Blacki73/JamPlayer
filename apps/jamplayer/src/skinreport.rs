@@ -28,6 +28,8 @@ struct Findings {
     classes: BTreeMap<String, usize>,
     /// Aktion → Formulare
     actions: BTreeMap<String, BTreeSet<String>>,
+    /// Aktionen, die die Engine als Pin bzw. Befehl eines Elements behandelt (H5c)
+    element_actions: BTreeMap<String, &'static str>,
     /// unbekannte Menüs → Formulare
     menus: BTreeMap<String, BTreeSet<String>>,
     /// Quelle.Pin ohne Wert → Formulare
@@ -97,6 +99,9 @@ impl Findings {
                     } else {
                         format!("{s}.{p}")
                     };
+                    if let Some(kind) = f.pin_action_kind(s, p) {
+                        self.element_actions.insert(a.clone(), kind);
+                    }
                     self.actions.entry(a).or_default().insert(form.clone());
                 } else if f.pin_value(s, p).is_none() {
                     self.sources
@@ -248,7 +253,11 @@ pub fn skin_report(path: &Path) -> Result<String, String> {
         f.actions.len()
     );
     for (a, forms) in &f.actions {
-        let ok = if probe.execute(a) { "ja" } else { "nein" };
+        let ok = match f.element_actions.get(a) {
+            Some(&kind) => format!("ja ({kind})"),
+            None if probe.execute(a) => "ja".to_owned(),
+            None => "nein".to_owned(),
+        };
         let _ = writeln!(
             out,
             "| {a} | {} | {ok} | {} |",

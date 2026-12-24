@@ -5593,3 +5593,33 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
   musepack_sv7_header_replay_gain. tests/gui.rs, desktop.rs und wayland.rs binden die Byte-Builder ein (für testskin).
 Angepasste Tests: keine.
 2026-12-24 Spec-Team: H5b zusammengeführt (83cb6d9), Antworten 450–452 mit Nachmessung der ACS4-Skins.
+2026-12-24 Implementierungs-Team: H5c „ACS4-Nachtrag“ und „Austausch mit AIMP-Dateien“ auf
+  t10-h5c (ab cf97a8b), Rückfragen 453–472. Version bleibt 0.9.0. Fremdskins und
+  testdata/thirdparty nicht gelesen; alle Testdaten synthetisch.
+- A1 Startzeit (450): testskin::acs4_wmp (große Layout-Gruppen mit Ausdrücken, Docking,
+  Nebenformulare), bench_c_acs4_layouts (make bench). Formular laden 356 → 151 ms, erstes
+  Bild 160 → 74 ms, Start gesamt 645 → 352 ms (Release). jam-skin-engine: LoadCtx mit
+  gemeinsamem Bild-Cache und Cache vollständig geladener Formulare, Namens-/Verweisindex
+  statt linearer Suche. Container lesen (~90 ms) ist zu 80 % Entpacken (miniz_oxide,
+  ~680 MB/s); unverändert, ein schnellerer Entpacker wäre eine neue Abhängigkeit.
+- A2 (453): form/pinwrite.rs (element_pin_action, write_pin, Befehls-Pins), ActionHandler::set_pin,
+  Command::SetPin, write_pin_anywhere, Reaction::maximize (jam-render).
+- A3 (454): load_docked/load_foreign mit Objekten des umgebenden und der angedockten
+  Formulare, nicht gelistete Layouts; sync_docked_sources; aufgelöste Warnungen entfallen.
+- A4/A5 (455–468): skinwin/extractl.rs (A-B, Visual, PlaylistManager, DSP-Info, zehn Menüs
+  als PopupMenu::Extra), mlwin (GroupMode, Abbrechen), actnames, Sprachdateien,
+  docs/spec/eigene-aktionsnamen.md neu erzeugt.
+- A6: AGENT.md/BUILD.md Hinweis „make ci nicht in mehreren Arbeitskopien gleichzeitig“.
+- B addon (472): jam-skin-format/addon.rs (eigener ZIP-Leser, Prüfungen), skinwin/addonctl.rs
+  (Installieren, Ersetzen-Rückfrage, Anwenden, Ziehen, Menü „Skin installieren …“).
+- B aimppl v0.2 (469/470): Entry lyricist/mood/disabled (auch in der Sitzung), Feld 18/21/22,
+  `+`-Gruppen, Flags/Shuffled gemerkt; Navigator überspringt deaktivierte Einträge.
+- B XSPF (471): xspf::parse_list mit AIMP-Erweiterungen, read_list für XSPF.
+- Tests: engine pins_h5c (4), layout_v10 h5c_form_loader_reuses_complete_forms; jamplayer
+  bench acs4_wmp_layouts_load, set_pin_reaches_window_with_element,
+  extra_commands_ab_visual_and_names, extra_menus_have_items, extractl ab_states,
+  addonctl install_cases; format addon (6); playlist aimppl v02_switch_lyricist_mood_preimage_flags,
+  xspf_aimp (3), order disabled_entries_are_skipped; session entry_flags_roundtrip.
+Angepasste Tests: ui_menus.rs more_popup_menus_and_bookmarks (pmJump ist jetzt bekannt →
+  pmNochUnbekannt); skinwin main_menu_on_top_and_skins (Skins-Untermenü hat jetzt Trenner und
+  „Skin installieren …“, 4 statt 2 Einträge).

@@ -564,6 +564,47 @@ fn hidden_textures_stay_packed() {
     }
 }
 
+/// H5c: ACS4 nach dem Muster WMP11/WMP12BetaX (Antwort 450): 2200 kleine Bilder, 3 Skripte,
+/// große Layouts (`ACS4_GROUPS` Gruppen je Formular, Vorgabe 55). Zeiten je Stufe.
+#[test]
+#[ignore = "Messung, nur mit make bench"]
+fn bench_c_acs4_layouts() {
+    let env = |k: &str, d: u32| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let case = "C ACS4 (große Layouts)";
+    let data = testskin::acs4_wmp(env("ACS4_IMAGES", 2200), env("ACS4_GROUPS", 55));
+    report(case, "Skin-Datei", data.len() as f64 / 1048576.0, "MiB");
+    let (loaded, t_read) = timed(|| jam_skin_format::read_skin(&data).unwrap());
+    report(case, "Container lesen", ms(t_read), "ms");
+    let layout_bytes: usize = loaded
+        .skin
+        .resources
+        .iter()
+        .filter(|r| r.kind == jam_skin_format::ResourceKind::Layout)
+        .map(|r| r.data.len())
+        .sum();
+    report(case, "Layout-Bytes", layout_bytes as f64 / 1e6, "MB");
+    let (m, t_mig) = timed(|| jam_skin_format::migrate::migrate_skin(&loaded.skin).unwrap());
+    report(case, "Umwandeln", ms(t_mig), "ms");
+    let (mut win, t_load) = timed(|| FormWindow::load(&m.skin, MAIN_FORM, "t".into()).unwrap());
+    report(case, "Formular laden", ms(t_load), "ms");
+    let (_, t_draw) = timed(|| {
+        let size = win.initial_size();
+        win.render(size).unwrap();
+    });
+    report(case, "Erstes Bild", ms(t_draw), "ms");
+    report(
+        case,
+        "Start gesamt",
+        ms(t_read + t_mig + t_load + t_draw),
+        "ms",
+    );
+}
+
 /// H5b: der ACS4-Testskin mit vielen Bildern lädt (Verweise mit Endung `Img7.img` lösen sich
 /// auf), verborgene Bilder bleiben gepackt, und `Umwandeln` entpackt kein Bild.
 #[test]
@@ -596,6 +637,30 @@ fn acs4_many_images_load() {
         assert!(win.form().image_known(n), "{n}");
         assert!(!win.form().image_decoded(n), "{n}");
     }
+}
+
+/// H5c: ACS4 nach dem Muster WMP11/WMP12BetaX (große Layouts, Ketten von Sichtbarkeits-
+/// Bindings, wenige Skripte) lädt ohne Warnungen zu Bildern oder Quellen.
+#[test]
+fn acs4_wmp_layouts_load() {
+    let (skin, _) = load_skin(&testskin::acs4_wmp(80, 6)).unwrap();
+    let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+    let size = win.initial_size();
+    win.render(size).unwrap();
+    assert!(
+        !win.warnings().iter().any(|w| w.contains("nicht gefunden")
+            || w.contains("nicht lesbar")
+            || w.contains("nicht angeboten")),
+        "{:?}",
+        win.warnings()
+    );
+    let f = win.form();
+    let groups: Vec<_> = (0..6)
+        .filter_map(|k| f.find(&format!("{}G{k}", f.name())))
+        .collect();
+    assert_eq!(groups.len(), 6);
+    // die Kette G0 → G1 → … gibt die Sichtbarkeit weiter
+    assert!(groups.iter().all(|g| g.visible == groups[0].visible));
 }
 
 /// Antwort 444: beschädigte Bilder (gültige Signatur, kaputter Inhalt) stehen nach dem ersten

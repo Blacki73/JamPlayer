@@ -943,7 +943,7 @@ impl FormWindow {
         self.state.playlist.get(k).cloned()
     }
 
-    fn copy_text(&mut self, text: &str) {
+    pub(super) fn copy_text(&mut self, text: &str) {
         self.forms
             .copied
             .insert(0, ("text/plain".into(), text.to_owned()));

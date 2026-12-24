@@ -48,6 +48,8 @@ pub enum AfterChoose {
     ScrobbleExclude,
     /// SoundFont für MIDI (Einstellungen, F4)
     SoundFont,
+    /// Skin aus Add-on-Paket bzw. Skin-Datei installieren (H5c)
+    InstallSkin,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -438,10 +440,16 @@ impl FormWindow {
             .as_deref()
             .map(crate::start::skins_in)
             .unwrap_or_default();
+        // H5c: Add-on-Paket installieren (`addon-package.md` §2)
+        let install = MenuItem::new("skin.install", tr("menu.skins.install"));
         if skins.is_empty() {
-            return vec![MenuItem::new("skin.none", tr("menu.skins.none")).enabled(false)];
+            return vec![
+                MenuItem::new("skin.none", tr("menu.skins.none")).enabled(false),
+                MenuItem::separator(),
+                install,
+            ];
         }
-        skins
+        let mut v: Vec<MenuItem> = skins
             .iter()
             .map(|p| {
                 let name = p
@@ -451,7 +459,10 @@ impl FormWindow {
                 let on = current.as_deref() == Some(canonical(p).as_path());
                 MenuItem::new(&format!("skin:{}", p.display()), &name).mark(Mark::Radio, on)
             })
-            .collect()
+            .collect();
+        v.push(MenuItem::separator());
+        v.push(install);
+        v
     }
 
     /// Hauptmenü.
@@ -601,6 +612,8 @@ impl FormWindow {
                 PopupMenu::GroupingPresets => self.ml_menu_items(&super::mlwin::MlMenu::Grouping),
                 PopupMenu::Bookmarks => self.bookmark_items(),
                 PopupMenu::Misc => self.misc_items(),
+                // H5c: eigene Inhalte bis zur Beobachtung (Antwort 451 Nr. 4)
+                PopupMenu::Extra(n) => self.extra_menu_items(n).unwrap_or_default(),
             },
         }
     }
@@ -682,6 +695,9 @@ impl FormWindow {
 
     /// Einen Menübefehl ausführen (auch über Tastenkürzel).
     pub fn run_menu_command(&mut self, id: &str) -> Reaction {
+        if let Some(r) = self.extra_menu_command(id) {
+            return r;
+        }
         let mut r = Reaction::default();
         match id {
             "play" => return self.list_key(ListKey::Enter),
@@ -692,6 +708,7 @@ impl FormWindow {
             "open.folder" => self.start_chooser(ChooseKind::Folder, AfterChoose::Open),
             "open.url" => r.redraw = self.url_open(),
             "radio.browser" => r.redraw = self.rb_open(),
+            "skin.install" => self.start_chooser(ChooseKind::Files, AfterChoose::InstallSkin),
             "podcasts" => r.redraw = self.pc_open(),
             m if m.starts_with("misc.") => return self.misc_command(m).unwrap_or_default(),
             "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
@@ -1028,6 +1045,7 @@ impl FormWindow {
             (_, AfterChoose::RecordFolder) => tr("chooser.record.folder"),
             (_, AfterChoose::ScrobbleExclude) => tr("chooser.scrobble.exclude"),
             (_, AfterChoose::SoundFont) => tr("chooser.soundfont"),
+            (_, AfterChoose::InstallSkin) => tr("chooser.install_skin"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
@@ -1038,6 +1056,13 @@ impl FormWindow {
             (ChooseKind::Files, AfterChoose::Add | AfterChoose::Open) => audio_filters(),
             (_, AfterChoose::SoundFont) => vec![
                 chooser::FileFilter::extensions(tr("chooser.filter.soundfont"), &["sf2"]),
+                chooser::FileFilter::all(tr("chooser.filter.all")),
+            ],
+            (_, AfterChoose::InstallSkin) => vec![
+                chooser::FileFilter::extensions(
+                    tr("chooser.filter.addons"),
+                    super::addonctl::ADDON_EXTENSIONS,
+                ),
                 chooser::FileFilter::all(tr("chooser.filter.all")),
             ],
             _ => Vec::new(),
@@ -1080,6 +1105,7 @@ impl FormWindow {
                 AfterChoose::RecordFolder => self.set_record_folder(&paths[0]),
                 AfterChoose::ScrobbleExclude => self.scrob_exclude(&paths[0]),
                 AfterChoose::SoundFont => self.set_soundfont(&paths[0]),
+                AfterChoose::InstallSkin => self.install_addon(&paths[0]),
             },
             Choice::Unavailable(msg) => {
                 self.notice(tr("msg.no_chooser"), &msg);

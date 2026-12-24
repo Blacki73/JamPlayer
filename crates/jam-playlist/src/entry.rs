@@ -63,6 +63,12 @@ pub struct Entry {
     pub duration: Option<Duration>,
     /// CUE-Sheet, aus dem der Eintrag stammt (für den Export in Formate ohne Abschnitte).
     pub cue_sheet: Option<PathBuf>,
+    /// Texter und Stimmung (Vorgabe-Metadaten aus `.aimppl4` Felder 21/22, H5c)
+    pub lyricist: Option<String>,
+    pub mood: Option<String>,
+    /// Deaktiviert: beim Weiterschalten überspringen (`.aimppl4` Feld 18 = 0, XSPF `state` 10;
+    /// H5c). Ausdrücklich gewählt (Doppelklick) spielt er trotzdem.
+    pub disabled: bool,
 }
 
 impl Entry {

@@ -517,7 +517,11 @@ fn more_popup_menus_and_bookmarks() {
                 vec![prop("PopupMenu", "pmUtilities")],
             ),
             button("Star", (30, 0, 10, 10), vec![ctx]),
-            button("Odd", (40, 0, 10, 10), vec![prop("PopupMenu", "pmJump")]),
+            button(
+                "Odd",
+                (40, 0, 10, 10),
+                vec![prop("PopupMenu", "pmNochUnbekannt")],
+            ),
         ],
     );
     let mut f = Form::load(&s, "AIMPMainForm").unwrap();
@@ -545,7 +549,10 @@ fn more_popup_menus_and_bookmarks() {
         Some(MenuRequest::Button(PopupMenu::Bookmarks, 30, 10))
     );
     assert_eq!(click(45), None);
-    assert_eq!(*probe.menus.lock().unwrap(), vec!["pmJump".to_owned()]);
+    assert_eq!(
+        *probe.menus.lock().unwrap(),
+        vec!["pmNochUnbekannt".to_owned()]
+    );
 }
 
 /// Ohne Gruppe `menu`: Vorgabe (Rückfrage 161).

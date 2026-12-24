@@ -1,13 +1,17 @@
-//! Playlist-Datei `.aimppl4` lesen (X6, `playlist-aimppl.md` v0.1). Schreiben ist nicht
+//! Playlist-Datei `.aimppl4` lesen (X6, `playlist-aimppl.md` v0.2). Schreiben ist nicht
 //! verlangt.
 //!
-//! - Abschnitte `#-----NAME-----#`; aus `SUMMARY` gelten `Name` und `PlaybackCursor`
-//!   (§2), aus `CONTENT` die Einträge (§3); Gruppenköpfe (`-…`) und unbekannte Abschnitte
-//!   entfallen. Kodierung über [`crate::text::decode`] (UTF-16 LE mit BOM, UTF-8).
+//! - Abschnitte `#-----NAME-----#`; aus `SUMMARY` gelten `Name`, `PlaybackCursor` und
+//!   `Shuffled`, aus `SETTINGS` `Flags` (§2, §2a; nur gemerkt), aus `CONTENT` die Einträge
+//!   (§3); Gruppenköpfe (`-…` aufgeklappt, `+…` zugeklappt), `PREIMAGE` (Regeln einer
+//!   intelligenten Playlist) und unbekannte Abschnitte entfallen. Kodierung über
+//!   [`crate::text::decode`] (UTF-16 LE mit BOM, UTF-8).
 //! - Felder eines Eintrags durch `|`: 1 Pfad, 2–11 Titel, Interpret, Album, Album-Interpret,
-//!   Genre, Jahr, Titelnummer, CD-Nummer, Komponist, Verlag, 15 Dauer in ms – als
-//!   Vorgabe-Metadaten (§4.2). Fehlende Felder sind leer, überzählige entfallen, Nicht-Zahlen
-//!   gelten als 0 (= keine Angabe).
+//!   Genre, Jahr, Titelnummer, CD-Nummer, Komponist, Verlag, 15 Dauer in ms, 21 Texter,
+//!   22 Stimmung – als Vorgabe-Metadaten (§4.2b); Feld 18 = `0` → deaktiviert (§4.2). Feld 19
+//!   (Lage in der Wiedergabereihenfolge) entfällt: JamPlayer mischt selbst [UNBESTÄTIGT,
+//!   Rückfrage 469]. Fehlende Felder sind leer, überzählige entfallen, Nicht-Zahlen gelten
+//!   als 0 (= keine Angabe).
 //! - Pfade (§4.1, [`map_path`]): Laufwerk `Z:` ist die Wurzel (Wine). Liegt die Datei unter
 //!   dem gleichen relativen Teil neben der Playlist (ein Ordner des Pfads heißt wie der Ordner
 //!   der Playlist, der Rest liegt dort), gilt dieser Pfad. Sonst bleibt der umgesetzte Pfad
@@ -26,6 +30,11 @@ pub struct Parsed {
     /// `PlaybackCursor` (Index), wenn ≥ 0 und gültig
     pub cursor: Option<usize>,
     pub entries: Vec<Entry>,
+    /// `Flags` aus `SETTINGS` (Bits §2a); JamPlayer hat keine Ansichtseinstellungen je
+    /// Playlist, die Bits werden nur gemerkt (v0.2)
+    pub flags: Option<u32>,
+    /// `Shuffled=1`
+    pub shuffled: bool,
 }
 
 /// Name einer Abschnitts-Kopfzeile `#-----NAME-----#`.
@@ -61,12 +70,14 @@ pub fn parse(text: &str, base: &Path) -> Parsed {
                         }
                     }
                     "PlaybackCursor" => cursor = v.trim().parse().ok(),
+                    "Flags" => out.flags = v.trim().parse().ok(),
+                    "Shuffled" => out.shuffled = v.trim() == "1",
                     _ => {}
                 }
             }
             "CONTENT" => {
-                // Gruppenkopf: JamPlayer gruppiert selbst
-                if line.starts_with('-') {
+                // Gruppenkopf (`-` auf-, `+` zugeklappt): JamPlayer gruppiert selbst
+                if line.starts_with('-') || line.starts_with('+') {
                     continue;
                 }
                 if let Some(e) = entry(line, base) {
@@ -111,6 +122,10 @@ fn entry(line: &str, base: &Path) -> Option<Entry> {
         composer: text(10),
         publisher: text(11),
         duration: num(15).map(Duration::from_millis),
+        lyricist: text(21),
+        mood: text(22),
+        // Wiedergabe-Schalter 0 = beim Weiterschalten überspringen (fehlt: aktiv)
+        disabled: field(18) == "0",
         ..Default::default()
     })
 }

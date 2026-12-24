@@ -310,3 +310,61 @@ fn h5b_form_loader_shares_rest_states() {
         assert_eq!(shared.foreign_objects().len(), (n - 1) * per);
     }
 }
+
+/// H5c: Ein Formular, das beim Laden eines anderen für §7.9 vollständig geladen wurde und
+/// nicht vom Zyklenschutz abhing, wird vom `FormLoader` nicht erneut gelesen; das Ergebnis
+/// gleicht `Form::load`. Formulare, die selbst Quellen im ladenden Formular haben, werden
+/// weiterhin selbst gelesen (eigener Ladeweg).
+#[test]
+fn h5c_form_loader_reuses_complete_forms() {
+    let f0 = layout(vec![
+        item(
+            "LayoutContainer",
+            "A",
+            &[("SizeMinimal", "0,1")],
+            vec![bindings(vec![("C1", "Visibility", "")])],
+        ),
+        item("LayoutContainer", "B0", &[("SizeMinimal", "0,1")], vec![]),
+    ]);
+    let f1 = layout(vec![
+        item("LayoutContainer", "C1", &[("SizeMinimal", "0,1")], vec![]),
+        item(
+            "LayoutContainer",
+            "D1",
+            &[("SizeMinimal", "0,1")],
+            vec![bindings(vec![("C1", "Visibility", "NOT Value")])],
+        ),
+    ]);
+    let f2 = layout(vec![item(
+        "LayoutContainer",
+        "E2",
+        &[("SizeMinimal", "0,1")],
+        vec![bindings(vec![("B0", "Visibility", "")])],
+    )]);
+    let s = skin(vec![
+        ("F0".into(), f0),
+        ("F1".into(), f1),
+        ("F2".into(), f2),
+    ]);
+    let mut loader = FormLoader::new(&s);
+    let main = loader.load("F0").unwrap();
+    assert_eq!(main.documents_loaded(), 2);
+    assert!(main.find("A").unwrap().visible);
+    // F1 kommt aus dem Zwischenspeicher (kein Dokument gelesen) und gleicht Form::load
+    let shared = loader.load("F1").unwrap();
+    let alone = Form::load(&s, "F1").unwrap();
+    assert_eq!(shared.documents_loaded(), 0);
+    for n in ["C1", "D1"] {
+        assert_eq!(
+            shared.find(n).unwrap().visible,
+            alone.find(n).unwrap().visible,
+            "{n}"
+        );
+    }
+    assert!(!shared.find("D1").unwrap().visible);
+    assert_eq!(shared.warnings(), alone.warnings());
+    // F2 braucht F0 (Ruhezustand aus dem Zwischenspeicher), wird aber selbst gelesen
+    let f2 = loader.load("F2").unwrap();
+    assert_eq!(f2.documents_loaded(), 1);
+    assert_eq!(f2.foreign_objects().len(), 1);
+}

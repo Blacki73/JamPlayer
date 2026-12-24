@@ -83,6 +83,13 @@ struct EntryState {
     duration_ns: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_sheet: Option<PathRepr>,
+    /// H5c: Texter, Stimmung, deaktiviert (aus `.aimppl4`/XSPF)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lyricist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mood: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    disabled: bool,
 }
 
 impl From<&Entry> for EntryState {
@@ -109,6 +116,9 @@ impl From<&Entry> for EntryState {
             publisher: e.publisher.clone(),
             duration_ns: e.duration.map(ns),
             cue_sheet: e.cue_sheet.as_deref().map(PathRepr::from),
+            lyricist: e.lyricist.clone(),
+            mood: e.mood.clone(),
+            disabled: e.disabled,
         }
     }
 }
@@ -145,6 +155,9 @@ impl EntryState {
             publisher: self.publisher.clone(),
             duration: self.duration_ns.map(Duration::from_nanos),
             cue_sheet: self.cue_sheet.as_ref().map(PathRepr::to_path),
+            lyricist: self.lyricist.clone(),
+            mood: self.mood.clone(),
+            disabled: self.disabled,
             ..Default::default()
         }
     }
@@ -542,4 +555,29 @@ pub fn keep_backup(path: &Path) -> Result<(), Error> {
     let mut name = path.as_os_str().to_owned();
     name.push(".bak");
     write_atomic(Path::new(&name), &data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// H5c: Texter, Stimmung und „deaktiviert“ überstehen das Speichern; Vorgabe fehlt im JSON.
+    #[test]
+    fn entry_flags_roundtrip() {
+        let e = Entry {
+            lyricist: Some("T".into()),
+            mood: Some("ruhig".into()),
+            disabled: true,
+            ..Entry::file("/m/a.wav")
+        };
+        let s = EntryState::from(&e);
+        let json = serde_json::to_string(&s).unwrap();
+        let back: EntryState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.to_entry(), e);
+        let plain = serde_json::to_string(&EntryState::from(&Entry::file("/m/b.wav"))).unwrap();
+        assert!(
+            !plain.contains("disabled") && !plain.contains("mood"),
+            "{plain}"
+        );
+    }
 }

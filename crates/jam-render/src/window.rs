@@ -168,6 +168,8 @@ pub struct Reaction {
     pub close: bool,
     /// Fenster minimieren.
     pub minimize: bool,
+    /// Fenster maximieren bzw. zurück auf die vorige Größe (H5c, `<Formular>.Maximize`).
+    pub maximize: bool,
     /// Fenster nach vorn holen (z. B. zweiter Programmaufruf, MPRIS `Raise`).
     pub raise: bool,
     /// Immer im Vordergrund ein/aus (U3).
@@ -1753,6 +1755,9 @@ impl<C: WindowContent> App<C> {
             if r.minimize {
                 o.window.set_minimized(true);
             }
+            if r.maximize {
+                o.window.set_maximized(!o.window.is_maximized());
+            }
         }
         self.apply_window_changes(r);
         if r.close {
@@ -1850,6 +1855,9 @@ impl<C: WindowContent> App<C> {
         }
         if r.minimize {
             o.window.set_minimized(true);
+        }
+        if r.maximize {
+            o.window.set_maximized(!o.window.is_maximized());
         }
         if r.redraw {
             o.frame = None;
@@ -1956,6 +1964,9 @@ impl<C: WindowContent> App<C> {
                 }
                 if r.minimize {
                     o.window.set_minimized(true);
+                }
+                if r.maximize {
+                    o.window.set_maximized(!o.window.is_maximized());
                 }
             }
             if r.close {

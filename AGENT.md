@@ -15,6 +15,9 @@ Wenn du Systempakete installierst, trag sie auch in Containerfile im Projektordn
 ### 1. Stand
 
 Gebaut und getestet wird über das `Makefile` (siehe `CLAUDE.md`, `BUILD.md`).
+`make ci` nicht in mehreren Arbeitskopien gleichzeitig laufen lassen (Last, Oberflächentests;
+Antwort 452). Eine einmalige Wiederholung eines Oberflächentests nach nachweislich
+verschwundenem Xvfb ist in Ordnung (Protokollzeile „BUG-053“ bleibt).
 
 ---
 
