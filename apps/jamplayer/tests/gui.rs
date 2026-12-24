@@ -4339,19 +4339,31 @@ fn radio_open_address_shows_icy_titles() {
     conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
         .unwrap();
     conn.flush().unwrap();
-    // Strg+U: Dialog „Adresse öffnen“
+    // Strg+U: Dialog „Adresse öffnen“; Escape schließt ihn (F6b, Bedienprobe 414: ohne
+    // Fenstermanager bekommt der Dialog die Tastatur selbst)
     fake_key(&conn, root, XK_CONTROL_L, true);
     tap(&conn, root, 0x75);
     fake_key(&conn, root, XK_CONTROL_L, false);
     wait("kein Dialog „Adresse öffnen“", &|| {
         find_titled(&conn, root, "Adresse öffnen").is_some()
     });
-    std::thread::sleep(Duration::from_millis(300));
-    let dlg = find_titled(&conn, root, "Adresse öffnen").unwrap();
-    conn.set_input_focus(xproto::InputFocus::PARENT, dlg, x11rb::CURRENT_TIME)
+    std::thread::sleep(Duration::from_millis(500));
+    tap(&conn, root, XK_ESCAPE);
+    wait("Escape schließt den Dialog nicht", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_none()
+    });
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
         .unwrap();
     conn.flush().unwrap();
     std::thread::sleep(Duration::from_millis(200));
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x75);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("kein Dialog „Adresse öffnen“", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_some()
+    });
+    // F6b: der Dialog nimmt die Tastatur selbst (auch ohne Fenstermanager)
+    std::thread::sleep(Duration::from_millis(500));
     // ohne Schema: http:// wird ergänzt
     type_text(&conn, root, &format!("127.0.0.1:{port}/live"));
     tap(&conn, root, XK_RETURN);

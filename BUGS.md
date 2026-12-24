@@ -529,52 +529,52 @@ Vorlage:
 - Tests: `library_action_and_state`.
 
 ## BUG-038: Musikbibliothek: Fenster nicht in der Größe änderbar
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
 - Komponente(n): Fenster Musikbibliothek
 - Symptom: Das Fenster lässt sich weder vergrößern noch verkleinern (Pandemic und AimpModern).
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Ränder zum Ändern der Größe (`edge_hit_at`) kannten nur Hauptfenster, abgelöste Playlist und Equalizer; jeder andere Fensterschlüssel fiel in den Zweig des Equalizers (feste Größe bzw. bei geschlossenem Equalizer gar keine Ränder).
+- Lösung: Eigener Zweig für das Bibliotheksfenster (Grenzen aus dem Formular, Größe zuletzt gezeichnet); andere weitere Fenster bekommen keine Ränder des Equalizers mehr. Größe und Lage gehen wie bisher in die Sitzung.
+- Tests: `mlwin::library_window_resizable` (Ränder, 400×300 und 1200×900, Lage).
 
 ## BUG-039: Musikbibliothek: Gruppierungsauswahl ohne Funktion
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
 - Komponente(n): Musikbibliothek, Auswahlfeld „Keine Gruppierung“
 - Symptom: Das Auswahlfeld reagiert nicht.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Menüwünsche aus dem Bibliotheksfenster (`PopupMenu` an Knöpfen) wurden verworfen (`ml_pointer` ignorierte `resp.menu`); ein Knopf, der nur über `DisplayValue` an `prvMusicLibraryManager.GroupingPresets` gebunden ist, hatte gar keine Wirkung.
+- Lösung: Menüwünsche des Bibliotheksfensters öffnen das Menü unter dem Knopf (Gruppierungsvorlagen als Bibliotheksmenü); ein an `GroupingPresets` gebundener Knopf öffnet die Liste der Vorlagen [Vorschlag, Rückfrage 418]. Baum und Index folgen der gewählten Gruppierung (wie bisher).
+- Tests: ui_menus `grouping_button_opens_presets`; mlwin `grouping_and_tree_filter`.
 
 ## BUG-040: Musikbibliothek: Bildlaufleisten fehlen bzw. funktionieren nicht
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
 - Komponente(n): Musikbibliothek, Titelliste
 - Symptom: Die waagerechte Bildlaufleiste unter den Titeln funktioniert nicht (Umschalt+Mausrad scrollt waagerecht). Rechts neben den Titeln ist keine senkrechte Bildlaufleiste (Mausrad scrollt senkrecht).
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Die eingebaute waagerechte Leiste der Tabelle wurde nur gezeichnet (keine Bedienung); eine senkrechte gab es nicht; eine `ScrollBar` des Skins an `MLTable` war nicht angebunden (nur Playlist und `LayoutScrollView`), `MLTable.Viewport` lieferte keinen Wert, die Leiste blieb also verborgen.
+- Lösung: Waagerechte Leiste bedienbar (Knöpfe, Spur, Schieber, Mausrad über der Leiste); neue senkrechte Leiste rechts neben den Zeilen; `ScrollBar` des Skins an `MLTable`/`MLGroupingTree` über `Viewport`/`Scrolling`/`ScrollBarVert` (auch Verknüpfungsname) mit Lage, Pfeilen, Seite und Ziehen; Rückfrage 419.
+- Tests: lists_v03 `mltable_builtin_bars`, `mltable_bound_scrollbar`; mlwin `table_scrollbars_click_drag_wheel`.
 
 ## BUG-041: Musikbibliothek: Alphabet-Index zeigt nur „*“ und „R“
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
 - Komponente(n): Musikbibliothek, Index unter dem Gruppierungsfeld
 - Symptom: Bei etwa 500 indizierten Titeln verschiedener Interpreten, Genres und Alben zeigt der Index nur „*“ und „R“.
-- Ursache: [UNBESTÄTIGT] Index wird ohne Gruppierung aus den Ordnernamen gebildet (alle Titel unter einem Ordner mit „R…“?).
-- Lösung: –
-- Tests: –
+- Ursache: Bestätigt: Ohne Gruppierung kommen die Buchstaben aus der linken Liste, also aus den Musikordnern (Pfad `/root/…` → „R“), Regel nach Rückfrage 268.
+- Lösung: Ohne Gruppierung bilden die Interpreten aller Titel den Index; ein Buchstabe beschränkt die Tabelle (Vorschlag, Rückfrage 417). Mit Gruppierung unverändert.
+- Tests: mlwin `content_without_grouping` (angepasst: Index A/B/M/Z statt Ordnerbuchstabe), `library_not_rebuilt_without_change` (500 Titel, 26 Buchstaben).
 
 ## BUG-042: Musikbibliothek träge; Visualisierung ruckelt, solange sie offen ist
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
 - Komponente(n): Musikbibliothek (Zeichnen/Aktualisieren), Hauptfenster-Visualisierung
 - Symptom: Die Bibliothek reagiert insgesamt träge; die Visualisierung im Player ruckelt, solange die Bibliothek geöffnet ist. Nach dem Schließen läuft sie wieder normal.
-- Ursache: [UNBESTÄTIGT] Bibliotheksfenster wird ständig neu gezeichnet bzw. im selben Thread wie die Visualisierung.
-- Lösung: –
-- Tests: –
+- Ursache: Bestätigt und gemessen: Jede Zustandsänderung (beim Abspielen jeder Takt, neue Position) kopierte und verglich den ganzen Inhalt der Tabelle (alle Zeilen, je 12 Texte) zweimal und zeichnete das Bibliotheksfenster neu; dazu baute der Abgleich nach dem ersten Aufbau einmal unnötig neu auf (Schlüssel vor statt nach dem Setzen des Knotens). Release, 10 000 Titel: `update` 4,8 ms, Takt mit neuer Position 10,6 ms, Bibliothek in 49 von 50 Takten neu gezeichnet (je 4,6 ms).
+- Lösung: Zeilen geteilt (`Arc`, Vergleich über den Zeiger); Bibliotheksfenster nur neu zeichnen, wenn sich mehr als die Position innerhalb einer Sekunde ändert; Schlüssel nach dem Aufbau. Nachher: `update` 4 µs, Takt 0,14 ms, Bibliothek in 1 von 50 Takten neu gezeichnet.
+- Tests: mlwin `library_not_rebuilt_without_change`; Messung `library_frame_times` (ignoriert, von Hand).
 
 ## BUG-043: Skin-Editor: Bedienung reagiert schlecht
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
 - Komponente(n): apps/jam-skin-editor
 - Symptom: Reagiert in vielen Bereichen schlecht; Mouseover-Rückmeldung fehlt; Doppelklick auf ein Skript öffnet den Skript-Editor nicht (nur Enter/Strg+T).
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Es gab keine Rückmeldung unter der Maus; Doppelklick in der Ressourcenliste war nicht belegt. Das Neuzeichnen ist nicht die Ursache: Mausbewegungen zeichneten nichts neu, kein Takt ohne Animation; ein Bild kostet 6 ms (Release, Testskin).
+- Lösung: Rückmeldung unter der Maus (Zeilen in Baum, Ressourcen, Inspektor und Menüs, Knöpfe und Karten im Kopf, Rahmen um das Element der Vorschau); gezeichnet nur bei Wechsel. Doppelklick auf ein Bild öffnet den Textur-, auf ein Skript den Skript-Editor.
+- Tests: jam-skin-editor `tests_f6b` (Rückmeldung, Doppelklick; Messung `editor_frame_times` ignoriert).
 
 ## BUG-044: `make ci` baute in jedem Lauf jam-net, jamplayer und Teile von rustls neu
 - Status: behoben (verifiziert am 2026-12-24; zwei `make ci` hintereinander, im zweiten kein „Compiling“ im Bauschritt)
@@ -583,3 +583,11 @@ Vorlage:
 - Ursache: zwei Dinge. (1) `$(REAP)` war `cargo run -q -p jam-reap --`; `cargo run` gibt dem gestarteten Programm `CARGO_PKG_NAME`, `CARGO_MANIFEST_DIR` usw. von jam-reap mit, und darunter gestartete cargo-Aufrufe galten damit als geändert gegenüber `clippy` (ohne jam-reap) – einzeln nachgestellt: `CARGO_PKG_NAME=jam-reap cargo test --workspace --no-run` baut dieselben sechs Crates neu. (2) Die Stufen mit Bildschirm riefen `cargo test -p jamplayer --test …` auf, die Unit-Tests `cargo test --workspace`; beim Wechsel wurden jam-net und jamplayer neu gebaut (das Programm `jamplayer` trägt keinen Hash im Namen).
 - Lösung: `REAP` baut jam-reap und startet `target/debug/jam-reap` direkt (Umgebungen wie `CARGO=…` jetzt hinter `env` nach jam-reap); die Stufen mit Bildschirm nutzen `cargo test --workspace --test NAME` (auch `tools/wayland-test.sh`).
 - Tests: Messung, `target/ci-logs/build.log` des zweiten Laufs ohne „Compiling“.
+
+## BUG-045: Test `raw_mp3_segments_with_id3` (jam-net, HLS) schlägt zeitweise fehl
+- Status: offen (beobachtet am 2026-12-24 in F6b, `make ci` Stufe test; einzeln 2 von 5 Läufen rot; jam-net in F6b unverändert)
+- Komponente(n): crates/jam-net (HLS, ID3-Titel je Abschnitt), Test crates/jam-net/tests/hls.rs
+- Symptom: `titles.first()` ist „Ton - Stück 1“ statt „Ton - Stück 0“.
+- Ursache: [UNBESTÄTIGT] Der Test fragt den Titel erst ab dem ersten gezeichneten Block ab; bis dahin ist zeitweise schon Abschnitt 1 geladen. Offen, ob `stream_title` dem geladenen statt dem hörbaren Abschnitt folgt (dann ein echter Fehler: Titel zu früh).
+- Lösung: –
+- Tests: –

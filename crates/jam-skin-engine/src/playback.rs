@@ -487,6 +487,16 @@ impl PlaybackState {
         ] {
             r.set_builtin(src, "State", ExprValue::Int(i64::from(on)));
         }
+        // F6b: Aktionen am fokussierten Eintrag (angebunden seit F6a) sind verfügbar, sobald die
+        // Playlist Einträge hat [UNBESTÄTIGT, Rückfrage 416]; Ruhezustand: nicht verfügbar (v0.9)
+        if !self.playlist.is_empty() {
+            for a in [
+                "acPlaylistFocusedItemShowQTE",
+                "acPlaylistOpenFolderWithSelectedFile",
+            ] {
+                r.set_builtin(a, "Action", ExprValue::Int(1));
+            }
+        }
         // F6a (BUG-036/037): Zustand am Knopf; auch als Aktion `….State` immer verfügbar
         r.set_toggle("acMainStayOnTop", "State", self.on_top);
         r.set_toggle("acUtilsAudioLibrary", "State", self.library_window);

@@ -279,6 +279,19 @@ impl FormWindow {
                 let f = self.form.undocked_form(&p.name)?;
                 (p.size, p.insets, f.min_size(), f.max_size())
             }
+            // F6b (BUG-038): Bibliotheksfenster frei in der Größe änderbar (Grenzen aus dem
+            // Formular); vorher fiel es in den Zweig des Equalizers (feste Größe)
+            Some(super::mlwin::ML_KEY) => {
+                let p = self.forms.library.as_ref().filter(|p| p.open)?;
+                let size = self.forms.ml.size.unwrap_or_else(|| p.size());
+                (
+                    size,
+                    Insets::default(),
+                    p.form.min_size(),
+                    p.form.max_size(),
+                )
+            }
+            Some(k) if k != super::eqwin::EQ_KEY => return None,
             Some(_) => {
                 let e = self.eq.as_ref().filter(|e| e.open)?;
                 let s = e.form.initial_size();
@@ -293,7 +306,8 @@ impl FormWindow {
         match key {
             None => self.insets,
             Some(PL_KEY) => self.pl.as_ref().map(|p| p.insets).unwrap_or_default(),
-            Some(_) => self.eq.as_ref().map(|e| e.insets).unwrap_or_default(),
+            Some(super::eqwin::EQ_KEY) => self.eq.as_ref().map(|e| e.insets).unwrap_or_default(),
+            Some(_) => Insets::default(),
         }
     }
 

@@ -735,6 +735,8 @@ struct RootPointer {
     root: u32,
     /// Die Fensterverwaltung bietet `_NET_WM_MOVERESIZE` an (Größe ändern über sie, U6).
     wm_moveresize: bool,
+    /// Die Fensterverwaltung bietet `_NET_ACTIVE_WINDOW` an (Fokus über sie, F6b).
+    wm_active: bool,
 }
 
 impl RootPointer {
@@ -744,11 +746,36 @@ impl RootPointer {
         let (conn, screen) = x11rb::rust_connection::RustConnection::connect(None).ok()?;
         let root = conn.setup().roots.get(screen)?.root;
         let wm_moveresize = wm_supports(&conn, root, b"_NET_WM_MOVERESIZE");
+        let wm_active = wm_supports(&conn, root, b"_NET_ACTIVE_WINDOW");
         Some(RootPointer {
             conn,
             root,
             wm_moveresize,
+            wm_active,
         })
+    }
+
+    /// Tastaturfokus ohne Fensterverwaltung selbst setzen (F6b): `focus_window` geht unter
+    /// X11 über `_NET_ACTIVE_WINDOW`, das ohne Fensterverwaltung niemand ausführt.
+    fn focus(&self, window: &dyn Window) -> bool {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{ConnectionExt, InputFocus};
+        if self.wm_active {
+            return false;
+        }
+        let id = match window.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Xlib(h)) => u32::try_from(h.window).ok(),
+            Ok(RawWindowHandle::Xcb(h)) => Some(h.window.get()),
+            _ => None,
+        };
+        if let Some(id) = id {
+            let _ = self
+                .conn
+                .set_input_focus(InputFocus::PARENT, id, x11rb::CURRENT_TIME);
+            let _ = self.conn.flush();
+        }
+        id.is_some()
     }
 
     fn position(&self) -> Option<(i32, i32)> {
@@ -809,6 +836,12 @@ struct ExtraWin {
     spec: ExtraSpec,
     cursor: (i32, i32),
     last_press: Option<(Instant, (i32, i32))>,
+    /// Tastaturfokus noch zu setzen (F6b): Unter X11 ohne Fensterverwaltung setzt ihn das
+    /// Programm nach dem ersten Bild (dann ist das Fenster abgebildet) selbst.
+    focus_pending: bool,
+    /// Fokus selbst gesetzt (ohne Fensterverwaltung): beim Schließen geht er ans Hauptfenster
+    /// zurück, sonst fiele er an die Wurzel und Tasten gingen verloren (F6b).
+    self_focused: bool,
 }
 
 struct App<C: WindowContent> {
@@ -1446,6 +1479,8 @@ impl<C: WindowContent> App<C> {
             spec: spec.clone(),
             cursor: (0, 0),
             last_press: None,
+            focus_pending: false,
+            self_focused: false,
         })
     }
 
@@ -1458,11 +1493,19 @@ impl<C: WindowContent> App<C> {
         let specs = self.content.extra_windows(&env);
         // Wayland: ein angebundenes Fenster mit neuem Anker öffnet neu (Lage nur beim Öffnen)
         let wayland = self.wayland;
+        let mut refocus = false;
         self.extras.retain(|e| {
-            specs
+            let keep = specs
                 .iter()
-                .any(|s| s.key == e.spec.key && (!wayland || s.anchor == e.spec.anchor))
+                .any(|s| s.key == e.spec.key && (!wayland || s.anchor == e.spec.anchor));
+            refocus |= !keep && e.self_focused;
+            keep
         });
+        if refocus {
+            if let (Some(Some(rp)), Some(o)) = (self.root_pointer.as_ref(), self.open.as_ref()) {
+                rp.focus(&*o.window);
+            }
+        }
         if self
             .drag
             .as_ref()
@@ -1496,12 +1539,14 @@ impl<C: WindowContent> App<C> {
                     e.spec = s;
                 }
                 None => match self.open_extra(el, &s) {
-                    Ok(e) => {
+                    Ok(mut e) => {
                         if self.hidden && !s.standalone {
                             e.window.set_visible(false);
                         } else if self.content.extra_wants_keys(s.key) {
-                            // Fenster mit Texteingabe (V2) bekommt die Tastatur
+                            // Fenster mit Texteingabe (V2) bekommt die Tastatur (nach dem
+                            // ersten Bild noch einmal, F6b)
                             e.window.focus_window();
+                            e.focus_pending = !s.passive;
                         }
                         if let Some(p) = content_pos(&*e.window) {
                             self.content.extra_moved(s.key, p);
@@ -1540,6 +1585,12 @@ impl<C: WindowContent> App<C> {
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.draw_extra(i) {
                     eprintln!("Warnung: {e}");
+                }
+                if std::mem::take(&mut self.extras[i].focus_pending) && !self.wayland {
+                    let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
+                    if let Some(rp) = rp.as_ref() {
+                        self.extras[i].self_focused = rp.focus(&*self.extras[i].window);
+                    }
                 }
                 return;
             }
@@ -1629,6 +1680,9 @@ impl<C: WindowContent> App<C> {
                 return;
             }
             WindowEvent::Focused(f) => {
+                if f {
+                    self.extras[i].focus_pending = false;
+                }
                 let r = self.content.extra_focus(key, f);
                 self.simple_reaction(el, r);
                 return;

@@ -55,7 +55,7 @@ pub use form::{
     playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
     PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
-pub use library::{LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
+pub use library::{LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
 pub use playback::{
     format_size, CoverArt, EqualizerValues, PlayStatus, PlaybackState, PlaylistData, RadioCapture,
     StateFile, TrackData,

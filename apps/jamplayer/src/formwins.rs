@@ -629,10 +629,20 @@ impl FormWindow {
     }
 
     /// Neue Werte an die Formulare der weiteren Fenster.
-    pub(super) fn forms_set_pins(&mut self, pins: &Arc<jam_skin_engine::RestState>) {
+    /// Neuen Zustand an die weiteren Formulare geben. `library_dirty = false`: Das
+    /// Bibliotheksfenster bleibt ungezeichnet (F6b, BUG-042: es zeigt die Position nicht
+    /// feiner als in Sekunden, wurde aber bei jeder Änderung neu gezeichnet).
+    pub(super) fn forms_set_pins(
+        &mut self,
+        pins: &Arc<jam_skin_engine::RestState>,
+        library_dirty: bool,
+    ) {
+        let lib = self.forms.library.as_ref().map(|p| p as *const SkinPane);
         for p in self.forms.forms_mut() {
             p.form.set_pin_source(pins.clone());
-            p.generation += 1;
+            if library_dirty || lib != Some(p as *const SkinPane) {
+                p.generation += 1;
+            }
         }
     }
 

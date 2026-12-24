@@ -433,6 +433,8 @@ pub struct Editor {
     pub multi: Vec<ElPath>,
     /// Ziehen in der Vorschau (Z6)
     pub pdrag: Option<preview::PreviewDrag>,
+    /// Element unter der Maus (F6b, BUG-043): nur bei Wechsel neu zeichnen
+    pub hover: Option<Hover>,
     /// Raster beim Verschieben (Z6)
     pub grid: bool,
     /// Zwischenablage (Z6; in Tests nur lokal)
@@ -444,6 +446,17 @@ pub struct Editor {
     size: (u32, u32),
     /// Testzugang: Zustand nach jedem Zeichnen in diese Datei
     state_file: Option<PathBuf>,
+}
+
+/// Rückmeldung unter der Maus (F6b, BUG-043).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hover {
+    /// Zeile einer Liste (Baum, Ressourcen, Inspektor, Menü)
+    Row(Rect),
+    /// Knopf bzw. Menü- oder Kartenkopf
+    Button(Rect),
+    /// Element der Vorschau (Fensterkoordinaten)
+    Element(Rect),
 }
 
 impl Editor {
@@ -483,6 +496,7 @@ impl Editor {
                 c
             },
             pdrag: None,
+            hover: None,
             grid: true,
             look,
             palette,
@@ -1153,6 +1167,10 @@ impl Editor {
                 }
                 return redraw();
             }
+            // F6b (BUG-043): Eintrag unter der Maus hervorheben
+            if let PointerEvent::Moved(x, y) = ev {
+                return self.set_hover(self.hover_at(x, y));
+            }
             return Reaction::default();
         }
         let a = Areas::of(self.size);
@@ -1287,7 +1305,8 @@ impl Editor {
                     return self.tex_pointer(ev);
                 }
                 let Some(d) = self.drag.clone() else {
-                    return Reaction::default();
+                    // F6b (BUG-043): Rückmeldung unter der Maus, gezeichnet nur bei Wechsel
+                    return self.set_hover(self.hover_at(x, y));
                 };
                 let active = d.active || (x - d.start.0).abs() + (y - d.start.1).abs() > 4;
                 let target = if active {
@@ -1319,12 +1338,31 @@ impl Editor {
                 Reaction::default()
             }
             PointerEvent::Cancel | PointerEvent::Left => {
-                if self.drag.take().is_some_and(|d| d.active) {
+                let was = self.hover.take().is_some();
+                if self.drag.take().is_some_and(|d| d.active) || was {
                     return redraw();
                 }
                 Reaction::default()
             }
             PointerEvent::DoubleClicked(x, y) => {
+                // F6b (BUG-043): Doppelklick auf ein Bild öffnet den Textur-, auf ein Skript den
+                // Skript-Editor (wie Eingabe)
+                if a.list.contains(x, y) && self.tab == Tab::Resources {
+                    let i = ((y - a.list.y - 1) / ROW_H).max(0) as usize;
+                    let v = self.visible_resources();
+                    let Some(&k) = v.get(self.res_scroll + i) else {
+                        return Reaction::default();
+                    };
+                    self.res_selected = Some(k);
+                    self.focus = Focus::List;
+                    if self.tex.is_none() && self.tex_possible() {
+                        return self.run(Cmd::EditTexture);
+                    }
+                    if self.script.is_none() && self.script_possible() {
+                        self.open_script();
+                    }
+                    return redraw();
+                }
                 if a.list.contains(x, y) && self.tab == Tab::Tree {
                     self.drag = None;
                     if let Some(k) = self.selected {
@@ -1394,6 +1432,90 @@ impl Editor {
             }
             _ => Reaction::default(),
         }
+    }
+
+    /// Neue Rückmeldung unter der Maus; neu zeichnen nur bei Wechsel (F6b, BUG-043).
+    fn set_hover(&mut self, h: Option<Hover>) -> Reaction {
+        if h == self.hover {
+            return Reaction::default();
+        }
+        self.hover = h;
+        redraw()
+    }
+
+    /// Was unter (`x`, `y`) hervorgehoben wird: Menüeintrag, Knopf im Kopf, Zeile in Liste
+    /// bzw. Inspektor, Element der Vorschau (F6b, BUG-043).
+    pub(super) fn hover_at(&self, x: i32, y: i32) -> Option<Hover> {
+        if self.modal.is_some() {
+            return None;
+        }
+        if let Some(m) = self.menu {
+            let (_, items) = self.menu_rects(m);
+            return items
+                .into_iter()
+                .find(|(c, r)| c.is_some_and(|c| self.enabled(c)) && r.contains(x, y))
+                .map(|(_, r)| Hover::Row(r));
+        }
+        let a = Areas::of(self.size);
+        for r in [
+            a.close,
+            a.menu_file,
+            a.menu_edit,
+            a.menu_res,
+            a.menu_arrange,
+            a.tab_tree,
+            a.tab_res,
+        ] {
+            if r.contains(x, y) {
+                return Some(Hover::Button(r));
+            }
+        }
+        if self.script.is_some()
+            && self.tab == Tab::Resources
+            && self.script_rects().all.contains(x, y)
+        {
+            return None;
+        }
+        if a.list.contains(x, y) {
+            let i = ((y - a.list.y - 1) / ROW_H).max(0) as usize;
+            let len = match self.tab {
+                Tab::Tree => self.visible_tree().len().saturating_sub(self.tree_scroll),
+                Tab::Resources => self
+                    .visible_resources()
+                    .len()
+                    .saturating_sub(self.res_scroll),
+            };
+            return (i < len).then(|| {
+                Hover::Row(Rect::new(
+                    a.list.x + 1,
+                    a.list.y + 1 + i as i32 * ROW_H,
+                    a.list.w - 2,
+                    ROW_H,
+                ))
+            });
+        }
+        if self.editor.is_some() && a.panel().contains(x, y) {
+            return None;
+        }
+        let ia = self.insp_area();
+        if ia.contains(x, y) {
+            let i = ((y - ia.y) / ROW_H) as usize;
+            let n = self
+                .inspector_lines()
+                .len()
+                .saturating_sub(self.insp_scroll);
+            return (i < n)
+                .then(|| Hover::Row(Rect::new(ia.x, ia.y + i as i32 * ROW_H, ia.w, ROW_H)));
+        }
+        if a.preview.contains(x, y) && self.tab == Tab::Tree && self.tex_res().is_none() {
+            let fi = self.current_form()?;
+            let (ox, oy) = self.preview_origin();
+            let m = self.model.as_ref()?;
+            let node = m.node_at(fi, x - ox, y - oy)?;
+            let r = m.forms[fi].form.as_ref().ok()?.nodes()[node].rect;
+            return Some(Hover::Element(Rect::new(r.x + ox, r.y + oy, r.w, r.h)));
+        }
+        None
     }
 
     /// Ziel beim Ziehen im Baum: Zeile unter dem Zeiger, oberes/unteres Viertel davor/dahinter,
@@ -1977,6 +2099,8 @@ impl WindowContent for Editor {
 mod tests;
 #[cfg(test)]
 mod tests_edit;
+#[cfg(test)]
+mod tests_f6b;
 #[cfg(test)]
 mod tests_res;
 #[cfg(test)]

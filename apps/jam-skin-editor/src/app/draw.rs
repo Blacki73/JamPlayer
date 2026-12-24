@@ -6,9 +6,12 @@ use jam_skin_engine::text::HAlign;
 
 use super::ops::shortcut;
 use super::{
-    default_text, insp_cols, kind_label, Areas, Editor, Focus, InspLine, Tab, HEAD_H, INDENT,
-    ROW_H, STATUS_H, TOOL_H,
+    default_text, insp_cols, kind_label, Areas, Editor, Focus, Hover, InspLine, Tab, HEAD_H,
+    INDENT, ROW_H, STATUS_H, TOOL_H,
 };
+
+/// Rahmen um das Element unter der Maus in der Vorschau (F6b).
+pub(super) const HOVER_FRAME: u32 = 0xFF30_96FA;
 use crate::edit::Place;
 use crate::i18n::{tr, trf};
 use crate::ui;
@@ -611,6 +614,20 @@ impl Editor {
         }
     }
 
+    /// Rückmeldung unter der Maus (F6b, BUG-043): Zeilen und Knöpfe mit einem Rahmen in der
+    /// Auswahlfarbe, Elemente der Vorschau mit einem gestrichelten Rahmen.
+    fn draw_hover(&self, s: &mut Surface, a: &Areas) {
+        let c = &self.palette;
+        match self.hover {
+            Some(Hover::Row(r)) | Some(Hover::Button(r)) => ui::outline(s, r, c.select),
+            Some(Hover::Element(r)) => {
+                let r = Rect::new(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+                ui::outline_clipped(s, r, HOVER_FRAME, a.preview);
+            }
+            None => {}
+        }
+    }
+
     /// Fensterbild.
     pub fn draw(&self, size: (u32, u32)) -> Option<Surface> {
         let mut s = Surface::new(size.0.max(1), size.1.max(1))?;
@@ -626,6 +643,7 @@ impl Editor {
         }
         self.draw_status(&mut s, &a);
         self.draw_menu(&mut s);
+        self.draw_hover(&mut s, &a);
         self.draw_modal(&mut s);
         ui::outline(&mut s, all, self.palette.border);
         Some(s)

@@ -527,6 +527,14 @@ impl Form {
             .target_form(&t.forms)
             .is_some_and(|f| f.is_rating(t.node) && f.rating_state(t.node).0);
         if !n.available {
+            // F6b: Druck auf einen gesperrten Knopf melden (sonst „keine Reaktion“)
+            if is_button(n) {
+                if let Some(f) = self.target_form(&t.forms) {
+                    if let (Some(a), Some(name)) = (&f.actions, f.action_name_of(t.node)) {
+                        a.unavailable_pressed(&name);
+                    }
+                }
+            }
             self.input.press = Press::Ignored;
         } else if rating {
             // Bewertung (W3): gesetzt wird beim Loslassen über dem Element
@@ -682,14 +690,24 @@ impl Form {
                             }
                             _ => {
                                 // F6a: unbekanntes Menü melden statt still nichts zu tun
+                                let mut reported = false;
                                 if !f.has_action_binding(t.node) {
                                     if let Some(v) = f.unknown_popup_menu(t.node) {
                                         if let Some(a) = &f.actions {
                                             a.unknown_menu(&v);
+                                            reported = true;
                                         }
                                     }
                                 }
                                 r.acted = f.press_action(t.node);
+                                // F6b (Bedienprobe 414): Knopf ohne Aktion, Menü und Skript
+                                // melden
+                                if !r.acted && !reported && is_button(&f.nodes[t.node]) {
+                                    if let Some(a) = &f.actions {
+                                        let name = f.nodes[t.node].name.clone().unwrap_or_default();
+                                        a.no_effect(&name);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1046,15 +1064,10 @@ impl Form {
     /// Aktion eines Knopfs: `OnClick`-Skript und die über `Action` gebundene Aktion (wie
     /// [`Form::click`]). Bei einem anderen `SourcePin` als `Action` heißt die Aktion
     /// `Quelle.Pin`. Liefert, ob etwas ausgeführt wurde.
-    fn press_action(&mut self, k: usize) -> bool {
-        let mut ran = false;
-        if let Some(name) = self.nodes[k].name.clone() {
-            match self.run_element_event(&name, "Click", Vec::new()) {
-                Ok(v) => ran = v,
-                Err(e) => self.report_runtime(e),
-            }
-        }
-        let action = self.nodes[k]
+    /// Name der Aktion von Element `k` (`Source` bzw. `Source.Pin` der letzten Bindung an
+    /// `Action`).
+    pub(super) fn action_name_of(&self, k: usize) -> Option<String> {
+        self.nodes[k]
             .bindings
             .iter()
             .rev()
@@ -1066,7 +1079,18 @@ impl Form {
                 } else {
                     format!("{s}.{p}")
                 }
-            });
+            })
+    }
+
+    fn press_action(&mut self, k: usize) -> bool {
+        let mut ran = false;
+        if let Some(name) = self.nodes[k].name.clone() {
+            match self.run_element_event(&name, "Click", Vec::new()) {
+                Ok(v) => ran = v,
+                Err(e) => self.report_runtime(e),
+            }
+        }
+        let action = self.action_name_of(k);
         let mut acted = false;
         if let Some(a) = action {
             // `<SearchEdit>.Cancel` leert das Feld im Formular (V4), sonst an den Player

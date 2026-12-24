@@ -425,6 +425,7 @@ fn form_buttons_request_menus() {
 #[derive(Debug, Default)]
 struct Probe {
     menus: std::sync::Mutex<Vec<String>>,
+    locked: std::sync::Mutex<Vec<String>>,
 }
 
 impl jam_skin_engine::ActionHandler for Probe {
@@ -437,6 +438,56 @@ impl jam_skin_engine::ActionHandler for Probe {
     fn unknown_menu(&self, name: &str) {
         self.menus.lock().unwrap().push(name.to_owned());
     }
+    fn unavailable_pressed(&self, name: &str) {
+        self.locked.lock().unwrap().push(name.to_owned());
+    }
+    fn no_effect(&self, element: &str) {
+        self.locked.lock().unwrap().push(format!("ohne:{element}"));
+    }
+}
+
+/// F6b (Bedienprobe 414): Ein gesperrter Knopf (Aktion im Ruhezustand nicht verfügbar) meldet
+/// den Druck, statt still nichts zu tun.
+#[test]
+fn locked_button_reports_press() {
+    let bind = nested(
+        "Bindings",
+        vec![Element::new("link")
+            .attr("Source", "acPlayerStopAtEnd")
+            .attr("SourcePin", "Action")
+            .attr("TargetPin", "Action")],
+    );
+    let s = skin_with(true, vec![button("Dots", (0, 0, 10, 10), vec![bind])]);
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.set_pin_source(Arc::new(
+        jam_skin_engine::PlaybackState::default().pin_source(),
+    ));
+    f.layout((100, 40));
+    assert!(
+        !f.nodes()[f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("Dots"))
+            .unwrap()]
+        .available
+    );
+    f.pointer_down(5, 5, MouseButton::Left);
+    assert!(!f.pointer_up(5, 5, MouseButton::Left).acted);
+    assert_eq!(
+        *probe.locked.lock().unwrap(),
+        ["acPlayerStopAtEnd".to_owned()]
+    );
+    // Knopf ganz ohne Bindung, Menü und Skript
+    let s = skin_with(true, vec![button("Bare", (0, 0, 10, 10), vec![])]);
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.layout((100, 40));
+    f.pointer_down(5, 5, MouseButton::Left);
+    assert!(!f.pointer_up(5, 5, MouseButton::Left).acted);
+    assert_eq!(*probe.locked.lock().unwrap(), ["ohne:Bare".to_owned()]);
 }
 
 /// F6a (BUG-027/033): `pmDelete`, `pmManagePlaylist`, `pmUtilities` öffnen ihr Menü; ein
@@ -695,4 +746,29 @@ fn screen_edges() {
     st.key(MenuKey::Right);
     let s = st.levels()[1].rect;
     assert_eq!(s.right(), r.x + 2, "links vom Elternmenü");
+}
+
+/// F6b (BUG-039): Ein Knopf, dessen Beschriftung an `prvMusicLibraryManager.GroupingPresets`
+/// gebunden ist (ohne Aktion und `PopupMenu`), öffnet die Gruppierungsvorlagen.
+#[test]
+fn grouping_button_opens_presets() {
+    let bind = nested(
+        "Bindings",
+        vec![Element::new("link")
+            .attr("Source", "prvMusicLibraryManager")
+            .attr("SourcePin", "GroupingPresets")
+            .attr("TargetPin", "DisplayValue")],
+    );
+    let s = skin_with(true, vec![button("Grp", (0, 0, 10, 10), vec![bind])]);
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.layout((100, 40));
+    f.pointer_down(5, 5, MouseButton::Left);
+    let r = f.pointer_up(5, 5, MouseButton::Left);
+    assert!(matches!(
+        r.menu,
+        Some(MenuRequest::Button(PopupMenu::GroupingPresets, _, _))
+    ));
+    assert!(probe.locked.lock().unwrap().is_empty());
 }

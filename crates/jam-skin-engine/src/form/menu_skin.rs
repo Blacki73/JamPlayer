@@ -205,11 +205,21 @@ impl Form {
 
     /// Menü eines Knopfs, der an `<Provider>.ContextMenu` gebunden ist (Dienst `ContextMenu`,
     /// Katalog `prvBookmarks`; BUG-033).
+    ///
+    /// F6b (BUG-039): Ein Knopf, der an `prvMusicLibraryManager.GroupingPresets` gebunden ist
+    /// (Beschriftung über `DisplayValue` bzw. `Action`), öffnet die Liste der
+    /// Gruppierungsvorlagen [Vorschlag, Rückfrage 418].
     pub(super) fn context_menu_of(&self, k: usize) -> Option<PopupMenu> {
         self.nodes[k].bindings.iter().find_map(|b| {
-            b.source_pin
-                .trim()
-                .eq_ignore_ascii_case("ContextMenu")
+            let pin = b.source_pin.trim();
+            if pin.eq_ignore_ascii_case("GroupingPresets")
+                && b.source
+                    .trim()
+                    .eq_ignore_ascii_case("prvMusicLibraryManager")
+            {
+                return Some(PopupMenu::GroupingPresets);
+            }
+            pin.eq_ignore_ascii_case("ContextMenu")
                 .then(|| PopupMenu::of_provider(&b.source))
                 .flatten()
         })
