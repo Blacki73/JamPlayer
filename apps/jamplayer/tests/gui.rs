@@ -1081,6 +1081,16 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
         MenuItem::new("add.files", t("Dateien …", "Files …")).shortcut(t("Einfg", "Ins")),
         MenuItem::new("add.folder", t("Ordner …", "Folder …"))
             .shortcut(t("Strg+Einfg", "Ctrl+Ins")),
+        // R5 (W4)
+        MenuItem::separator(),
+        MenuItem::new(
+            "podcast.subscribe",
+            t("Podcast hinzufügen …", "Add podcast …"),
+        ),
+        MenuItem::new(
+            "radio.browser",
+            t("Radiosender hinzufügen …", "Add radio station …"),
+        ),
     ];
     let sort = [
         t("nach Titel", "by title"),
@@ -1090,6 +1100,9 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
         t("nach Ordner", "by folder"),
         t("nach Dateiname", "by file name"),
         t("nach Dauer", "by duration"),
+        // R5 (W3)
+        t("nach Datum (neueste zuerst)", "by date (newest first)"),
+        t("nach Datum (älteste zuerst)", "by date (oldest first)"),
     ]
     .into_iter()
     .chain([
@@ -2253,7 +2266,7 @@ fn wait_pixel_change(
 }
 
 /// V5: Dialog „Einstellungen“ unter Xvfb. Strg+P öffnet ihn; Seite „Oberfläche“, Sprache
-/// weiterschalten (Englisch), „Schließen“; das Kontextmenü der Playlist ist danach englisch
+/// in der Aufklappliste wählen (R6: Klick öffnet, Klick auf „English“), „Schließen“; das Kontextmenü der Playlist ist danach englisch
 /// (Bildvergleich wie in U3). Erneut öffnen und den Skin wechseln: das Hauptfenster bekommt die
 /// Größe des anderen Skins. Sprache und Skin stehen danach in `settings.json` bzw. der Sitzung.
 #[test]
@@ -2348,8 +2361,11 @@ fn settings_language_and_skin() {
     };
     // Maße wie apps/jamplayer/src/settingswin.rs (Fenster 580 × 450)
     let page_interface = (78, 93);
-    let lang_next = (557, 91);
-    let skin_next = (557, 61);
+    // R6: Aufklapplisten – Feld (öffnet), darunter je Wert 20 px ab Feldunterkante + 1
+    let lang_field = (450, 91);
+    let lang_en = (450, 133);
+    let skin_field = (450, 61);
+    let skin_b = (450, 103);
     let close = (520, 431);
     let dlg = open_dialog("Einstellungen");
     let (dx, dy) = origin(&conn, dlg, root);
@@ -2358,8 +2374,10 @@ fn settings_language_and_skin() {
     let before = root_shot(&conn, root, (px, py, 1, 1))[0];
     click(px, py);
     wait_pixel_change(&conn, root, (px, py), before, "Seite „Oberfläche“", &stderr);
-    let (lx, ly) = at(lang_next);
+    let (lx, ly) = at(lang_field);
     click(lx, ly);
+    let (ex, ey) = at(lang_en);
+    click(ex, ey);
     let (cx, cy) = at(close);
     click(cx, cy);
     let t = Instant::now();
@@ -2409,8 +2427,10 @@ fn settings_language_and_skin() {
     let before = root_shot(&conn, root, (px, py, 1, 1))[0];
     click(px, py);
     wait_pixel_change(&conn, root, (px, py), before, "page Interface", &stderr);
-    let (sx, sy) = at(skin_next);
+    let (sx, sy) = at(skin_field);
     click(sx, sy);
+    let (bx, by) = at(skin_b);
+    click(bx, by);
     let t = Instant::now();
     loop {
         let (_, _, w1, h1) = geometry(&conn, win, root);
@@ -2526,7 +2546,8 @@ fn smoke_settings_fileinfo_infobox() {
     focus(info);
     tap(&conn, root, XK_ESCAPE);
     wait_gone("Dateiinfo");
-    // Einstellungen: Strg+P, Seite „Oberfläche“, Sprache weiter (Englisch), Schließen
+    // Einstellungen: Strg+P, Seite „Oberfläche“, Sprache „English“ aus der Aufklappliste
+    // (R6), Schließen
     focus(win);
     fake_key(&conn, root, XK_CONTROL_L, true);
     tap(&conn, root, 0x70);
@@ -2542,7 +2563,8 @@ fn smoke_settings_fileinfo_infobox() {
     // Maße wie apps/jamplayer/src/settingswin.rs (wie settings_language_and_skin)
     click(78, 93);
     std::thread::sleep(Duration::from_millis(300));
-    click(557, 91);
+    click(450, 91);
+    click(450, 133);
     click(520, 431);
     wait_gone("Einstellungen");
     wait_gone("Settings");

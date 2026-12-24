@@ -135,6 +135,9 @@ pub struct TrackData {
     pub stream: bool,
     /// Bitrate in kbit/s aus dem Strom (`icy-br`, Y1); sonst aus Größe und Dauer berechnet.
     pub bitrate: Option<u32>,
+    /// R4 (W1): Hörstand einer Podcast-Folge („30 %“, „gehört“); die Playlist stellt ihn der
+    /// Zeile 2 voran (JamPlayer-Festlegung, Rückfrage 493).
+    pub progress: Option<String>,
 }
 
 impl TrackData {
@@ -161,6 +164,7 @@ impl TrackData {
             disabled: false,
             stream: false,
             bitrate: None,
+            progress: None,
         }
     }
 

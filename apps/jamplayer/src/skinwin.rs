@@ -208,6 +208,8 @@ pub struct RowCache {
     patch: Vec<(usize, TrackData)>,
     patched: Tracks,
     rated: Option<(Tracks, u64, Tracks)>,
+    /// R4: Hörstand der Podcast-Folgen (Zeilen, Stand, Ergebnis)
+    progressed: Option<(Tracks, u64, Tracks)>,
 }
 
 impl RowCache {
@@ -247,6 +249,38 @@ impl RowCache {
             }
         }
         self.rated = Some((rows.clone(), generation, out.clone()));
+        out
+    }
+
+    /// Hörstand der Podcast-Folgen eintragen (R4); wie [`RowCache::rated`] nur bei
+    /// geänderten Zeilen oder geändertem Stand (`generation`).
+    pub fn with_progress(
+        &mut self,
+        rows: &Tracks,
+        generation: u64,
+        progress: impl Fn(&Path) -> Option<String>,
+    ) -> Tracks {
+        if let Some((src, g, out)) = &self.progressed {
+            if src.same(rows) && *g == generation {
+                return out.clone();
+            }
+        }
+        let changed: Vec<(usize, Option<String>)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(k, t)| {
+                let p = progress(&t.path);
+                (p != t.progress).then_some((k, p))
+            })
+            .collect();
+        let mut out = rows.clone();
+        if !changed.is_empty() {
+            let v: &mut Vec<TrackData> = &mut out;
+            for (k, p) in changed {
+                v[k].progress = p;
+            }
+        }
+        self.progressed = Some((rows.clone(), generation, out.clone()));
         out
     }
 }
@@ -1605,6 +1639,13 @@ impl FormWindow {
                     .rows
                     .rated(&st.playlist, l.generation(), |p| l.rating(p));
             });
+        }
+        // R4: Hörstand der Podcast-Folgen vor Zeile 2
+        if let Some(live) = self.live.as_mut() {
+            let map = &self.pc.progress;
+            st.playlist = live
+                .rows
+                .with_progress(&st.playlist, self.pc.progress_gen, |p| map.get(p).cloned());
         }
         // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
         st.cover = st.track.as_ref().and_then(|t| {

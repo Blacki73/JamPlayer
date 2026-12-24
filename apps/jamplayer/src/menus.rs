@@ -44,6 +44,8 @@ pub enum AfterChoose {
     LibraryFolder,
     /// Zielordner der Stream-Aufnahme (Einstellungen, Y3)
     RecordFolder,
+    /// R7: Zielordner der Podcast-Folgen
+    PodcastFolder,
     /// Ordner vom Scrobbling aus- bzw. wieder einschließen (Einstellungen, Y4)
     ScrobbleExclude,
     /// SoundFont für MIDI (Einstellungen, F4)
@@ -84,6 +86,10 @@ fn add_items(keys: &crate::keys::Bindings) -> Vec<MenuItem> {
             MenuItem::new("add.folder", tr("menu.add.folder")),
             keys.label("add_folder"),
         ),
+        // R5 (W4): dieselben Dialoge wie im Hauptmenü
+        MenuItem::separator(),
+        MenuItem::new("podcast.subscribe", tr("menu.add.podcast")),
+        MenuItem::new("radio.browser", tr("menu.add.radio")),
     ]
 }
 
@@ -96,6 +102,9 @@ fn sort_items(any: bool) -> Vec<MenuItem> {
         ("sort.folder", tr("menu.sort.folder")),
         ("sort.filename", tr("menu.sort.filename")),
         ("sort.duration", tr("menu.sort.duration")),
+        // R5 (W3): Veröffentlichung bzw. Datum
+        ("sort.date_desc", tr("menu.sort.date_desc")),
+        ("sort.date_asc", tr("menu.sort.date_asc")),
         ("sort.reverse", tr("menu.sort.reverse")),
         ("sort.shuffle", tr("menu.sort.shuffle")),
     ]
@@ -146,6 +155,28 @@ impl FormWindow {
             ks.extend(ui.focused_item());
         }
         ks.into_iter().filter_map(|k| self.entry_path(k)).collect()
+    }
+
+    /// Quellen der Einträge, auf die das Kontextmenü wirkt (Datei bzw. Adresse als Pfad; R4).
+    pub(super) fn playlist_menu_locations(&self) -> Vec<PathBuf> {
+        let ui = self.list_form().key_playlist_ui().unwrap_or_default();
+        let mut ks = ui.selected_items();
+        if ks.is_empty() {
+            ks.extend(ui.focused_item());
+        }
+        let Some(s) = self.live.as_ref().map(|l| &l.session) else {
+            return Vec::new();
+        };
+        let Some(list) = shown_playlist(s).and_then(|id| s.playlists.get(id)) else {
+            return Vec::new();
+        };
+        ks.into_iter()
+            .filter_map(|k| match &list.entries().get(k)?.location {
+                Some(jam_playlist::Location::File(p)) => Some(p.clone()),
+                Some(jam_playlist::Location::Url(u)) => Some(PathBuf::from(u)),
+                None => None,
+            })
+            .collect()
     }
 
     /// Radio-Einträge, auf die das Kontextmenü wirkt (markierte, sonst der fokussierte; Y2).
@@ -312,7 +343,7 @@ impl FormWindow {
         let any = self.shown_len() > 0;
         let selected = !ui.selected_items().is_empty();
         let keys = &self.bindings;
-        vec![
+        let mut v = vec![
             MenuItem::new("play", tr("menu.play"))
                 .shortcut(tr("key.enter"))
                 .bold()
@@ -358,7 +389,26 @@ impl FormWindow {
                 .enabled(selected),
             MenuItem::separator(),
             MenuItem::submenu("sort", tr("menu.sort"), sort_items(any)).enabled(any),
-        ]
+        ];
+        // R4 (W2): Podcast-Folgen als gehört bzw. nicht gehört markieren
+        let eps = self.pc_menu_episodes();
+        if !eps.is_empty() {
+            let at = v
+                .iter()
+                .position(|m| m.id == "radio.save")
+                .unwrap_or(v.len());
+            v.insert(
+                at,
+                MenuItem::new("pc.mark_unplayed", tr("menu.pc.mark_unplayed"))
+                    .enabled(eps.iter().any(|e| e.2)),
+            );
+            v.insert(
+                at,
+                MenuItem::new("pc.mark_played", tr("menu.pc.mark_played"))
+                    .enabled(eps.iter().any(|e| !e.3)),
+            );
+        }
+        v
     }
 
     /// Menü „Entfernen“ (`pmDelete`, BUG-027; Aktionen `acPlaylistDelete*` des Katalogs).
@@ -710,6 +760,11 @@ impl FormWindow {
             "podcasts" => r.redraw = self.pc_open(),
             m if m.starts_with("misc.") => return self.misc_command(m).unwrap_or_default(),
             "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
+            "pc.mark_played" => r.redraw = self.pc_mark_menu(true),
+            "pc.mark_unplayed" => r.redraw = self.pc_mark_menu(false),
+            "sort.date_desc" | "sort.date_asc" => {
+                r.redraw = self.sort_by_date(id == "sort.date_desc");
+            }
             "locate" => self.locate(),
             "entries.toggle_disabled" => r.redraw = self.toggle_disabled(),
             "info" => return self.open_info(),
@@ -1025,6 +1080,11 @@ impl FormWindow {
         self.start_chooser(ChooseKind::Folder, AfterChoose::RecordFolder);
     }
 
+    /// Dateiauswahl für den Zielordner der Podcast-Folgen (Einstellungen, R7).
+    pub(super) fn start_podcast_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Folder, AfterChoose::PodcastFolder);
+    }
+
     pub(super) fn start_scrobble_exclude_chooser(&mut self) {
         self.start_chooser(ChooseKind::Folder, AfterChoose::ScrobbleExclude);
     }
@@ -1042,6 +1102,7 @@ impl FormWindow {
         let title = match (kind, after) {
             (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
             (_, AfterChoose::RecordFolder) => tr("chooser.record.folder"),
+            (_, AfterChoose::PodcastFolder) => tr("chooser.podcast.folder"),
             (_, AfterChoose::ScrobbleExclude) => tr("chooser.scrobble.exclude"),
             (_, AfterChoose::SoundFont) => tr("chooser.soundfont"),
             (_, AfterChoose::InstallSkin) => tr("chooser.install_skin"),
@@ -1102,6 +1163,7 @@ impl FormWindow {
                     self.add_library_folders(&paths)
                 }
                 AfterChoose::RecordFolder => self.set_record_folder(&paths[0]),
+                AfterChoose::PodcastFolder => self.set_podcast_folder(&paths[0]),
                 AfterChoose::ScrobbleExclude => self.scrob_exclude(&paths[0]),
                 AfterChoose::SoundFont => self.set_soundfont(&paths[0]),
                 AfterChoose::InstallSkin => self.install_addon(&paths[0]),

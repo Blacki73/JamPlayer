@@ -19,7 +19,13 @@
 //! - **Über:** Version, Lizenz, Hinweis zur Cleanroom-Umsetzung.
 //!
 //! Auswahllisten werden mit den Pfeilknöpfen ‹ › (oder Klick in das Feld: nächster Wert)
-//! durchgeschaltet; jede Änderung gilt sofort ([`Change`]).
+//! durchgeschaltet; jede Änderung gilt sofort ([`Change`]). Ausgabegerät, Skin und Sprache
+//! sind Aufklapplisten (R6, W5): Klick öffnet die Liste aller Werte unter (bzw. über) dem Feld,
+//! Klick auf einen Wert wählt ihn, Klick daneben oder Escape schließt; das Mausrad blättert in
+//! der Liste bzw. schaltet über dem geschlossenen Feld weiter.
+//!
+//! Seite **Podcasts** (R5, R7): Zielordner der Folgen (Klick: Ordnerauswahl, Vorgabe
+//! `<Musikordner>/Podcasts`) und Reihenfolge der Playlist „Podcasts“.
 
 use std::path::PathBuf;
 
@@ -28,7 +34,7 @@ use jam_net::scrobble::ServiceId;
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
 use jam_session::settings::{
-    FormatSettings, PodcastSettings, RecordSettings, ScrobbleSettings, DSD_PCM_RATES,
+    FormatSettings, PodcastSettings, PodcastSort, RecordSettings, ScrobbleSettings, DSD_PCM_RATES,
     PODCAST_DELETE_DAYS, PODCAST_REFRESH_HOURS,
 };
 use jam_skin_engine::menu::MenuLook;
@@ -72,6 +78,15 @@ const FOOT_H: i32 = 38;
 const FOOT_BTN: (i32, i32) = (96, 24);
 /// Sichtbare Zeilen der Ordnerliste (Bibliothek)
 const LIB_ROWS: usize = 7;
+/// Zeilenhöhe der Aufklappliste (R6)
+const DD_ROW: i32 = 20;
+
+/// Reihenfolgen der Playlist „Podcasts“ zur Wahl (R5).
+const PODCAST_SORTS: [PodcastSort; 3] = [
+    PodcastSort::NewestFirst,
+    PodcastSort::OldestFirst,
+    PodcastSort::Feed,
+];
 
 /// Seite des Dialogs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +166,8 @@ pub enum RowId {
     ScQueue,
     ScExclude,
     /// Podcasts (Y5)
+    PcFolder,
+    PcSort,
     PcRefresh,
     PcAuto,
     PcDelete,
@@ -233,6 +250,8 @@ pub enum Target {
     /// Taste des Kürzels Nr. k (in [`ACTIONS`])
     Key(usize),
     Button(ButtonId),
+    /// Aufklappliste öffnen bzw. schließen (R6)
+    Dropdown(RowId),
     /// Musikordner Nr. k (Auswahl)
     LibFolder(usize),
     /// „Bewertungen in Dateien schreiben“
@@ -272,6 +291,8 @@ pub enum Change {
     ScrobbleAction(ScrobbleAction),
     /// Podcasts (Y5)
     Podcasts(PodcastSettings),
+    /// Podcasts (R7): Ordnerauswahl für den Zielordner der Folgen öffnen
+    PodcastFolder,
     /// Formate (F4): Einstellungen geändert (ab dem nächsten geöffneten Titel)
     Formats(FormatSettings),
     /// Formate: Dateiauswahl für die SoundFont öffnen
@@ -317,6 +338,8 @@ pub struct Model {
     pub scrobble: ScrobbleModel,
     /// Podcasts (Y5)
     pub podcasts: PodcastSettings,
+    /// R7: Zielordner der Folgen (angezeigt; leer eingestellt = Vorgabe)
+    pub podcast_folder: String,
     /// Formate (F4)
     pub formats: FormatSettings,
     /// ohne gewählte SoundFont: automatisch gefundene (F6c)
@@ -389,6 +412,7 @@ impl Default for Model {
             record_folder: String::new(),
             scrobble: ScrobbleModel::default(),
             podcasts: PodcastSettings::default(),
+            podcast_folder: String::new(),
             formats: FormatSettings::default(),
             auto_soundfont: None,
         }
@@ -399,6 +423,11 @@ impl Default for Model {
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
     Choice {
+        options: Vec<String>,
+        index: usize,
+    },
+    /// Aufklappliste (R6): wie `Choice`, Auswahl aus der geöffneten Liste
+    Dropdown {
         options: Vec<String>,
         index: usize,
     },
@@ -463,7 +492,23 @@ impl Model {
         v
     }
 
+    /// Zeilen der Seite; Ausgabegerät, Skin und Sprache als Aufklappliste (R6).
     fn rows(&self, page: Page) -> Vec<Row> {
+        let mut v = self.rows_plain(page);
+        for r in &mut v {
+            if matches!(r.id, RowId::Device | RowId::Skin | RowId::Language) {
+                if let Kind::Choice { options, index } = &r.kind {
+                    r.kind = Kind::Dropdown {
+                        options: options.clone(),
+                        index: *index,
+                    };
+                }
+            }
+        }
+        v
+    }
+
+    fn rows_plain(&self, page: Page) -> Vec<Row> {
         let pb = self.playback.unwrap_or_default();
         let live = self.playback.is_some();
         match page {
@@ -714,6 +759,30 @@ impl Model {
             Page::Podcasts => {
                 let pc = &self.podcasts;
                 vec![
+                    // R7: Zielordner (Klick: Ordnerauswahl)
+                    Row {
+                        id: RowId::PcFolder,
+                        label: tr("set.pc.folder"),
+                        kind: Kind::Button(self.podcast_folder.clone()),
+                        enabled: true,
+                    },
+                    // R5: Reihenfolge der Playlist „Podcasts“
+                    Row {
+                        id: RowId::PcSort,
+                        label: tr("set.pc.sort"),
+                        kind: Kind::Choice {
+                            options: vec![
+                                tr("set.pc.sort.newest").into(),
+                                tr("set.pc.sort.oldest").into(),
+                                tr("set.pc.sort.feed").into(),
+                            ],
+                            index: PODCAST_SORTS
+                                .iter()
+                                .position(|s| *s == pc.sort)
+                                .unwrap_or(0),
+                        },
+                        enabled: true,
+                    },
                     Row {
                         id: RowId::PcRefresh,
                         label: tr("set.pc.refresh"),
@@ -898,6 +967,15 @@ impl Model {
                 Change::ScrobbleAction(ScrobbleAction::Login(ServiceId::LibreFm))
             }
             RowId::ScQueue => Change::ScrobbleAction(ScrobbleAction::Flush),
+            RowId::PcFolder => Change::PodcastFolder,
+            RowId::PcSort => {
+                let k = PODCAST_SORTS
+                    .iter()
+                    .position(|s| *s == self.podcasts.sort)
+                    .unwrap_or(0);
+                self.podcasts.sort = PODCAST_SORTS[cycle(PODCAST_SORTS.len(), k)];
+                Change::Podcasts(self.podcasts.clone())
+            }
             RowId::PcRefresh => {
                 let n = PODCAST_REFRESH_HOURS.len();
                 let k = nearest(&PODCAST_REFRESH_HOURS, self.podcasts.refresh_hours);
@@ -938,6 +1016,8 @@ pub struct SettingsPane {
     pub keys_scroll: usize,
     /// Ziehen des Schiebers: Mausposition und Bildlauf beim Drücken
     keys_drag: Option<(i32, usize)>,
+    /// R6: geöffnete Aufklappliste (Zeile, erste sichtbare Option)
+    dropdown: Option<(RowId, usize)>,
 }
 
 impl SettingsPane {
@@ -954,6 +1034,121 @@ impl SettingsPane {
             generation: 0,
             keys_scroll: 0,
             keys_drag: None,
+            dropdown: None,
+        }
+    }
+
+    /// Geöffnete Aufklappliste: Zeile, Werte, gewählter Wert, Rechteck, sichtbare Zeilen.
+    fn dropdown_geometry(
+        &self,
+        size: (u32, u32),
+    ) -> Option<(RowId, Vec<String>, usize, Rect, usize)> {
+        let (id, _) = self.dropdown?;
+        let rows = self.model.rows(self.page);
+        let (k, row) = rows.iter().enumerate().find(|(_, r)| r.id == id)?;
+        let Kind::Dropdown { options, index } = &row.kind else {
+            return None;
+        };
+        let r = Self::ctrl_rect(k, size);
+        let n = options.len().max(1);
+        let below = ((size.1 as i32 - FOOT_H - 4 - r.bottom()) / DD_ROW).max(0) as usize;
+        let above = ((r.y - HEAD_H) / DD_ROW).max(0) as usize;
+        let (vis, y) = if n <= below || below >= above {
+            let v = n.min(below).max(1);
+            (v, r.bottom())
+        } else {
+            let v = n.min(above).max(1);
+            (v, r.y - v as i32 * DD_ROW - 2)
+        };
+        let rect = Rect::new(r.x, y, r.w, vis as i32 * DD_ROW + 2);
+        Some((id, options.clone(), *index, rect, vis))
+    }
+
+    /// Aufklappliste öffnen bzw. schließen (R6); der gewählte Wert ist sichtbar.
+    fn toggle_dropdown(&mut self, id: RowId) -> Action {
+        if self.dropdown.is_some_and(|(d, _)| d == id) {
+            self.dropdown = None;
+            return Action::Redraw;
+        }
+        self.dropdown = Some((id, 0));
+        if let Some((_, options, index, _, vis)) = self.dropdown_geometry(SETTINGS_SIZE) {
+            let max = options.len().saturating_sub(vis);
+            let first = index.saturating_sub(vis / 2).min(max);
+            self.dropdown = Some((id, first));
+        }
+        Action::Redraw
+    }
+
+    /// Maus bei geöffneter Aufklappliste (R6); `None` = keine Liste offen.
+    fn dropdown_pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Option<Action> {
+        let (id, first) = self.dropdown?;
+        let Some((_, options, index, rect, vis)) = self.dropdown_geometry(size) else {
+            self.dropdown = None;
+            return None;
+        };
+        let max = options.len().saturating_sub(vis);
+        match ev {
+            PointerEvent::Pressed(x, y, PointerButton::Left) => {
+                self.generation += 1;
+                if !rect.contains(x, y) {
+                    // Klick daneben schließt (ein Klick auf das eigene Feld ebenso)
+                    self.dropdown = None;
+                    return Some(Action::Redraw);
+                }
+                let i = first + ((y - rect.y - 1).max(0) / DD_ROW) as usize;
+                self.dropdown = None;
+                if i >= options.len() || i == index {
+                    return Some(Action::Redraw);
+                }
+                Some(match self.apply_step(id, i as i32 - index as i32) {
+                    Action::None => Action::Redraw,
+                    a => a,
+                })
+            }
+            PointerEvent::Wheel(x, y, d) if rect.contains(x, y) => {
+                let f = if d > 0.0 {
+                    first.saturating_sub(1)
+                } else {
+                    (first + 1).min(max)
+                };
+                self.dropdown = Some((id, f));
+                self.generation += 1;
+                Some(Action::Redraw)
+            }
+            PointerEvent::Wheel(..) => Some(Action::None),
+            _ => None,
+        }
+    }
+
+    /// Geöffnete Aufklappliste zeichnen (über allem, R6).
+    fn render_dropdown(&self, s: &mut Surface, size: (u32, u32)) {
+        let Some((_, options, index, rect, vis)) = self.dropdown_geometry(size) else {
+            return;
+        };
+        let first = self.dropdown.map_or(0, |d| d.1);
+        let c = &self.palette;
+        let all = s.bounds();
+        field_box(s, rect, c.field, c.border);
+        for (j, text) in options.iter().enumerate().skip(first).take(vis) {
+            let y = rect.y + 1 + (j - first) as i32 * DD_ROW;
+            let r = Rect::new(rect.x + 1, y, rect.w - 2, DD_ROW);
+            let mut st = self.style(j == index);
+            if j == index {
+                s.fill_rect(r, Pargb::from_argb(c.head), &all);
+            }
+            st.halign = HAlign::Left;
+            self.draw_text(s, &st, text, Rect::new(r.x + 6, r.y, r.w - 12, r.h));
+        }
+        // Bildlaufanzeige, wenn nicht alle Werte passen
+        if options.len() > vis {
+            let h = (rect.h - 2) * vis as i32 / options.len() as i32;
+            let max = (options.len() - vis).max(1) as i32;
+            let y = rect.y + 1 + (rect.h - 2 - h) * first as i32 / max;
+            s.fill_rect(
+                Rect::new(rect.right() - 5, y, 4, h.max(6)),
+                Pargb::from_argb(c.border),
+                &all,
+            );
         }
     }
 
@@ -1172,6 +1367,7 @@ impl SettingsPane {
                     }
                     return Some(match row.kind {
                         Kind::Toggle(_) | Kind::Button(_) => Target::Toggle(row.id),
+                        Kind::Dropdown { .. } => Target::Dropdown(row.id),
                         Kind::Choice { .. } if x < r.x + ARROW_W => Target::Prev(row.id),
                         Kind::Choice { .. } => Target::Next(row.id),
                     });
@@ -1187,7 +1383,11 @@ impl SettingsPane {
         if !matches!(t, Target::Key(_)) {
             self.capture = None;
         }
+        if !matches!(t, Target::Dropdown(_)) {
+            self.dropdown = None;
+        }
         match t {
+            Target::Dropdown(id) => self.toggle_dropdown(id),
             Target::Page(p) => {
                 self.page = p;
                 self.message = None;
@@ -1320,6 +1520,9 @@ impl SettingsPane {
 
     /// Mausereignis (Koordinaten im Fenster).
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        if let Some(a) = self.dropdown_pointer(ev, size) {
+            return a;
+        }
         if let Some(a) = self.keys_pointer(ev, size) {
             return a;
         }
@@ -1330,7 +1533,7 @@ impl SettingsPane {
                 None => Action::None,
             },
             PointerEvent::Wheel(x, y, d) => match self.hit(x, y, size) {
-                Some(Target::Prev(id) | Target::Next(id)) => {
+                Some(Target::Prev(id) | Target::Next(id) | Target::Dropdown(id)) => {
                     self.apply_step(id, if d > 0.0 { -1 } else { 1 })
                 }
                 _ => Action::None,
@@ -1345,6 +1548,11 @@ impl SettingsPane {
             return Action::None;
         };
         self.generation += 1;
+        // R6: Escape schließt eine geöffnete Aufklappliste
+        if self.dropdown.is_some() && k == Key::Escape {
+            self.dropdown = None;
+            return Action::Redraw;
+        }
         if let Some(idx) = self.capture {
             let id = ACTIONS[idx].0;
             match k {
@@ -1489,6 +1697,7 @@ impl SettingsPane {
         let mut st = self.style(false);
         st.halign = HAlign::Center;
         self.draw_text(&mut s, &st, tr("set.close"), r);
+        self.render_dropdown(&mut s, size);
         Some(s)
     }
 
@@ -1527,6 +1736,24 @@ impl SettingsPane {
                         &v,
                         text,
                         Rect::new(r.x + ARROW_W + 4, r.y, r.w - 2 * ARROW_W - 8, r.h),
+                    );
+                }
+                Kind::Dropdown { options, index } => {
+                    // Feld mit Wert und Knopf ▾ (Dreieck gezeichnet)
+                    field_box(s, r, c.field, c.border);
+                    let b = Rect::new(r.right() - ARROW_W, r.y, ARROW_W, r.h);
+                    button(s, b, c.head, c.border);
+                    let fg = Pargb::from_argb(if row.enabled { c.fg } else { c.dim });
+                    let (cx, cy) = (b.x + b.w / 2, b.y + b.h / 2 - 2);
+                    for d in 0..4 {
+                        s.fill_rect(Rect::new(cx - 4 + d, cy + d, 9 - 2 * d, 1), fg, &all);
+                    }
+                    let text = options.get(*index).map_or("", String::as_str);
+                    self.draw_text(
+                        s,
+                        &st,
+                        text,
+                        Rect::new(r.x + 6, r.y, r.w - ARROW_W - 10, r.h),
                     );
                 }
                 Kind::Toggle(on) => {
@@ -1938,18 +2165,41 @@ mod tests {
         assert!(p.render(size).is_some());
     }
 
+    /// Wert Nr. `i` der unter dem Feld `r` geöffneten Aufklappliste (R6).
+    fn dd_item(r: Rect, i: i32) -> Rect {
+        Rect::new(r.x + 10, r.bottom() + 1 + i * DD_ROW + 5, 5, 5)
+    }
+
     #[test]
     fn pages_and_choices() {
         let mut p = pane();
         assert!(p.render(SETTINGS_SIZE).is_some());
-        // Gerät: Standard → hw:1 → Standard
+        // Gerät (R6: Aufklappliste): Klick öffnet, Klick auf „Karte 1“ wählt hw:1
         let r = SettingsPane::ctrl_rect(0, SETTINGS_SIZE);
         let next = Rect::new(r.right() - 10, r.y, 5, r.h);
+        assert_eq!(click(&mut p, next), Action::Redraw);
+        assert!(p.dropdown.is_some());
+        assert!(p.render(SETTINGS_SIZE).is_some());
         assert_eq!(
-            click(&mut p, next),
+            click(&mut p, dd_item(r, 1)),
             Action::Apply(Change::Device(Some("hw:1".into())))
         );
-        assert_eq!(click(&mut p, next), Action::Apply(Change::Device(None)));
+        assert!(p.dropdown.is_none());
+        // erneut öffnen: Escape schließt, ohne zu ändern; Klick daneben ebenso
+        assert_eq!(click(&mut p, next), Action::Redraw);
+        assert_eq!(
+            p.key(Some(Key::Escape), KeyModifiers::default()),
+            Action::Redraw
+        );
+        assert!(p.dropdown.is_none());
+        assert_eq!(click(&mut p, next), Action::Redraw);
+        assert_eq!(click(&mut p, SettingsPane::page_rect(0)), Action::Redraw);
+        assert!(p.dropdown.is_none());
+        // Rad über dem geschlossenen Feld: nächster Wert
+        assert_eq!(
+            p.pointer(PointerEvent::Wheel(r.x + 10, r.y + 5, -1.0), SETTINGS_SIZE),
+            Action::Apply(Change::Device(None))
+        );
         // ReplayGain: Aus → Album (rückwärts)
         let r = SettingsPane::ctrl_rect(1, SETTINGS_SIZE);
         match click(&mut p, Rect::new(r.x, r.y, 5, r.h)) {
@@ -1968,13 +2218,16 @@ mod tests {
         assert_eq!(click(&mut p, SettingsPane::page_rect(1)), Action::Redraw);
         assert_eq!(p.page, Page::Interface);
         let r = SettingsPane::ctrl_rect(0, SETTINGS_SIZE);
+        assert_eq!(click(&mut p, r), Action::Redraw);
         assert_eq!(
-            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            click(&mut p, dd_item(r, 1)),
             Action::Apply(Change::Skin(PathBuf::from("/s/b.acs5")))
         );
         let r = SettingsPane::ctrl_rect(1, SETTINGS_SIZE);
+        assert_eq!(click(&mut p, r), Action::Redraw);
+        let en = Lang::ALL.iter().position(|&l| l == Lang::En).unwrap() as i32;
         assert_eq!(
-            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            click(&mut p, dd_item(r, en)),
             Action::Apply(Change::Language(Lang::En))
         );
         assert_eq!(
@@ -1995,6 +2248,31 @@ mod tests {
             p.key(Some(Key::Escape), KeyModifiers::default()),
             Action::Close
         );
+    }
+
+    /// R5/R7: Seite „Podcasts“: Zielordner öffnet die Ordnerauswahl, Reihenfolge schaltet
+    /// neueste → älteste → Feed.
+    #[test]
+    fn podcast_folder_and_order() {
+        let mut p = pane();
+        p.model.podcast_folder = "/musik/Podcasts".into();
+        let k = Page::ALL.iter().position(|x| *x == Page::Podcasts).unwrap();
+        assert_eq!(click(&mut p, SettingsPane::page_rect(k)), Action::Redraw);
+        assert!(p.render(SETTINGS_SIZE).is_some());
+        assert_eq!(
+            click(&mut p, SettingsPane::ctrl_rect(0, SETTINGS_SIZE)),
+            Action::Apply(Change::PodcastFolder)
+        );
+        let r = SettingsPane::ctrl_rect(1, SETTINGS_SIZE);
+        let next = Rect::new(r.right() - 5, r.y, 5, r.h);
+        match click(&mut p, next) {
+            Action::Apply(Change::Podcasts(pc)) => assert_eq!(pc.sort, PodcastSort::OldestFirst),
+            a => panic!("{a:?}"),
+        }
+        match click(&mut p, next) {
+            Action::Apply(Change::Podcasts(pc)) => assert_eq!(pc.sort, PodcastSort::Feed),
+            a => panic!("{a:?}"),
+        }
     }
 
     #[test]

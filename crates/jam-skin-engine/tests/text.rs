@@ -2504,33 +2504,45 @@ fn sym_res() -> Vec<Resource> {
     vec![font_resource("sym.ttf", "Sym")]
 }
 
-/// Testfall 21 (v0.18), synthetische Symbolschrift `Sym` (hat `H`, nicht „…“): ppem 24,
+/// Testfall 21 (v0.18/v0.21), synthetische Symbolschrift `Sym` (hat `H`, nicht „…“): ppem 24,
 /// Vorschub 600 · 24/1000 → 14, k = 7, M = 21. Mit Shadow Blur 8 (Size fehlt → 1) ist
-/// Z = 6, P = 27 > 26 → nur „…“, gezeichnet als Ersatzglyphe. Ohne Shadow in 26 und 30
-/// das Zeichen.
+/// Z = 6, P = 27 > 26. Nach v0.18 ergäbe das nur „…“ (Kästchen der Referenzumgebung); nach
+/// v0.21 (R2b) wird ein einzelnes Zeichen nie gekürzt, sondern mittig gezeichnet und
+/// beschnitten, mit Schatten. Zwei Zeichen werden weiter gekürzt.
 #[test]
-fn case21_button_ellipsis_symbol_font() {
+fn case21_button_single_char_symbol_font() {
     let (txt, t) = button_text(26, "H", &SYM, Some((None, "8")), sym_res());
-    assert_eq!(txt, "\u{2026}");
-    // Ersatzglyphe: Rechteck 400 × 300 Einheiten → etwa 10 × 7 (statt 10 × 17 für `H`);
-    // nur die Textmaske, ohne Schatten
+    assert_eq!(txt, "H");
+    assert_eq!(t.measure, 21);
+    // ganzes `H` (17 hoch), mittig: Mitte der Tinte bei 13 ± 1, im Knopf
     let ink = t.mask.ink().unwrap();
-    assert!(ink.h <= 8 && ink.w >= 9, "{ink:?}");
-    // Vorschub der Ersatzglyphe 500 · 24/1000 = 12, M = 19
-    assert_eq!(t.measure, 19);
+    assert!(ink.h >= 16, "{ink:?}");
+    let mid = ink.x * 2 + ink.w;
+    assert!((24..=28).contains(&mid), "{ink:?}");
+    assert!(ink.x >= 0 && ink.x + ink.w <= 26, "{ink:?}");
+    // Schatten mitgezeichnet
+    assert!(t.shadow.is_some());
     for w in [26, 30] {
         let (txt, t) = button_text(w, "H", &SYM, None, sym_res());
         assert_eq!(txt, "H", "Breite {w}");
         assert_eq!(t.measure, 21);
         assert!(t.ink().unwrap().h >= 16);
     }
-    // ohne Shadow erst unter M gekürzt
-    assert_eq!(button_text(20, "H", &SYM, None, sym_res()).0, "\u{2026}");
-    assert_eq!(button_text(21, "H", &SYM, None, sym_res()).0, "H");
-    // mit Shadow Blur 8: 27 reicht
+    // auch in 12 und mit Leerraum nicht gekürzt
+    assert_eq!(button_text(12, "H", &SYM, None, sym_res()).0, "H");
     assert_eq!(
-        button_text(27, "H", &SYM, Some((None, "8")), sym_res()).0,
-        "H"
+        button_text(20, " H ", &SYM, Some((None, "8")), sym_res()).0,
+        " H "
+    );
+    // zwei Zeichen: weiter mit „…“ gekürzt
+    let (txt, _) = button_text(26, "HH", &SYM, Some((None, "8")), sym_res());
+    assert!(txt.ends_with('\u{2026}') && txt != "HH", "{txt}");
+    // `HH`: Vorschub 28, M = 35; mit Blur 8 reichen 41
+    assert_ne!(button_text(34, "HH", &SYM, None, sym_res()).0, "HH");
+    assert_eq!(button_text(35, "HH", &SYM, None, sym_res()).0, "HH");
+    assert_eq!(
+        button_text(41, "HH", &SYM, Some((None, "8")), sym_res()).0,
+        "HH"
     );
 }
 
@@ -2560,7 +2572,7 @@ fn case21_button_ellipsis_tahoma() {
     );
 }
 
-/// Schattenzuschlag Z (§5 v0.18) an der Grenze ohne Kürzung (P = 21 + Z): Size 1/2/3 bei
+/// Schattenzuschlag Z (§5 v0.18) an der Grenze ohne Kürzung (P = 35 + Z für `HH`): Size 1/2/3 bei
 /// Blur 0 → 2/4/6, Blur 1 → 6, Blur 16/32 → 8/12, Blur 4 mit Size 2 → 10, Blur 8 mit Size 3
 /// → 14.
 #[test]
@@ -2575,9 +2587,11 @@ fn button_shadow_allowance_table() {
         ("2", "4", 10),
         ("3", "8", 14),
     ] {
-        let fit = |w: i32| button_text(w, "H", &SYM, Some((Some(size), blur)), sym_res()).0 == "H";
-        assert!(fit(21 + z), "Size {size} Blur {blur}");
-        assert!(!fit(21 + z - 1), "Size {size} Blur {blur}");
+        // R2b (v0.21): zwei Zeichen, weil ein einzelnes nie gekürzt wird (`HH`: M = 35)
+        let fit =
+            |w: i32| button_text(w, "HH", &SYM, Some((Some(size), blur)), sym_res()).0 == "HH";
+        assert!(fit(35 + z), "Size {size} Blur {blur}");
+        assert!(!fit(35 + z - 1), "Size {size} Blur {blur}");
     }
 }
 
