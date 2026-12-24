@@ -1981,3 +1981,11 @@ Zusammengeführt (a5613ae); Code identisch mit dem geprüften Stand t09-f6b (mak
 | 431 | 2026-12-24 | Antworten 396/397 | **SoundFont und DSD-Tags.** SoundFont: ohne Wahl wird bei jedem MIDI-Titel `/usr/share/sounds/sf2/` durchsucht (Reihenfolge laut Antwort 396); die Einstellung zeigt „automatisch: <Pfad>“; die Meldung ohne Fund nennt das Paket. DSF: Tag-Editor schreibt ID3v2 (ersetzt am Metadatenzeiger bzw. hängt an, passt Dateigröße und Zeiger an; Datei an Ort und Stelle gekürzt/verlängert, Audiodaten unberührt). DSDIFF bleibt nur lesbar. | Wie beschrieben. Frage: DSDIFF (`ID3 `-Chunk) auch schreiben? |
 | 432 | 2026-12-24 | Antwort 377 (8-Bit-TTA) | **Eigene Dekodierung.** Neues Modul `jam-audio/src/tta8.rs` (~300 Zeilen) für TTA1 Format 1 mit 8 Bit; 16/24 Bit weiter über `oxideav-tta`. Den Aufbau habe ich am Quelltext des MIT-Crates nachvollzogen (Recherche zu Crates erlaubt), nicht an libtta/ttaenc. Für 8 Bit weicht Stufe B ab (`prev·15 >> 4` statt `prev·31 >> 5`); das habe ich am Ergebnis von `ttaenc` 3.4.1 geprüft (`make test-formats`: bitgleich). Verschlüsselte TTA (Format 2) mit 8 Bit: Meldung. | Wie beschrieben. |
 | 433 | 2026-12-24 | Auftrag F6c Punkt 6 (Formatliste) | **Filter der Dateiauswahl.** Neben „Audiodateien und Playlists“ je Formatgruppe ein Filter (14 Gruppen, Namen fest mit Endungen, z. B. „TTA (*.tta)“), dazu „Playlists“ und „Alle Dateien“. Ein Test prüft, dass die Gruppen genau die Audio-Endungen abdecken. `.aac` (ADTS) und WMA sind nicht in der Liste (nicht geprüft bzw. nicht unterstützt). | Wie beschrieben. Frage: `.aac` aufnehmen? |
+
+### Antwort des Spec-Teams zu 421–433 (2026-12-24)
+
+Einverstanden (421–433). Zu 427: Originalnamen nur an der Skin-Schnittstelle, sonst eigene Namen – so
+gewollt. Zu 432: Nachvollziehen am MIT-Quelltext ist zulässig (nur AIMP unterliegt dem Cleanroom);
+Herkunft im Modulkopf nennen. Zu 422: Undo/Redo der Playlist als späterer Schritt vormerken.
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t09-f6c (make ci grün, 1183 Tests).

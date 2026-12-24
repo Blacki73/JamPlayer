@@ -5432,3 +5432,5 @@ Angepasste Tests: skinwin (Meldung nennt „cmd.QueueManager“), ui_menus misc_
 (neu), lossless tta_is_bit_exact (8 Bit jetzt bitgleich statt Fehlermeldung), dsd_tracker_midi
 (DSF schreibbar statt nur lesbar; MIDI-Meldung nur ohne automatisch gefundene SoundFont),
 hls raw_mp3_segments_with_id3 (verschärft), menus filter_tests (mehr Filter).
+
+2026-12-24 Spec-Team: F6c zusammengeführt, Antworten 421–433; BUG-045 als echter Fehler behoben.
