@@ -518,7 +518,8 @@ impl InfoPane {
         if txt.is_empty() {
             return 0;
         }
-        text::measure(&self.look.fonts, &self.style(false), txt).unwrap_or(0)
+        // BUG-034: gezeichnete Breite (wie BUG-024), nicht das Textmaß M
+        text::drawn_width(&self.look.fonts, &self.style(false), txt).unwrap_or(0)
     }
 
     fn line_height(&self) -> i32 {
@@ -528,12 +529,28 @@ impl InfoPane {
     }
 
     fn draw_text(&self, s: &mut Surface, st: &TextStyle, txt: &str, rect: Rect, clip: Rect) {
+        self.draw_text_sel(s, st, txt, rect, clip, None);
+    }
+
+    /// Wie `draw_text`, mit markiertem Bereich `sel` (BUG-030).
+    fn draw_text_sel(
+        &self,
+        s: &mut Surface,
+        st: &TextStyle,
+        txt: &str,
+        rect: Rect,
+        clip: Rect,
+        sel: Option<Rect>,
+    ) {
         if txt.is_empty() || rect.w <= 0 {
+            if let Some(r) = sel {
+                s.fill_rect(r, Pargb::from_argb(jam_ui::TEXT_SELECTION), &clip);
+            }
             return;
         }
         let clip = clip.intersect(&s.bounds());
         if let Some(l) = text::layout_text_in(&self.look.fonts, st, txt, rect, clip, s.bounds()) {
-            text::draw_mask(s, &l.mask, l.color, &clip);
+            jam_ui::draw_edit_text(s, &l, sel, clip);
         }
     }
 
@@ -873,12 +890,11 @@ impl InfoPane {
                 }
                 let scroll = t.scroll;
                 let txt = t.text.clone();
-                if let Some((a, b)) = sel.filter(|_| focused) {
-                    let sr = Rect::new(inner.x + a - scroll, inner.y + 1, b - a, inner.h - 2);
-                    s.fill_rect(sr, Pargb::from_argb(c.select), &inner);
-                }
+                let sr = sel
+                    .filter(|_| focused)
+                    .map(|(a, b)| Rect::new(inner.x + a - scroll, inner.y + 1, b - a, inner.h - 2));
                 let tr = Rect::new(inner.x - scroll, inner.y, inner.w + scroll + 2000, inner.h);
-                self.draw_text(s, &st, &txt, tr, inner);
+                self.draw_text_sel(s, &st, &txt, tr, inner, sr);
                 if focused {
                     let x = inner.x + caret_x - scroll;
                     s.fill_rect(
@@ -933,6 +949,7 @@ impl InfoPane {
                         break;
                     }
                     let end = start + l.len();
+                    let mut line_sel = None;
                     if let Some((a, b)) = sel.filter(|_| focused) {
                         let (sa, sb) = (a.max(*start), b.min(end + 1));
                         if sa < sb || (a <= *start && b > end) {
@@ -942,11 +959,7 @@ impl InfoPane {
                             } else {
                                 self.measure(&l[..sb - start])
                             };
-                            s.fill_rect(
-                                Rect::new(inner.x + xa, y, (xb - xa).max(0), lh),
-                                Pargb::from_argb(c.select),
-                                &inner,
-                            );
+                            line_sel = Some(Rect::new(inner.x + xa, y, (xb - xa).max(0), lh));
                         }
                     }
                     let lr = Rect::new(inner.x, y, inner.w + 2000, lh);
@@ -958,9 +971,9 @@ impl InfoPane {
                                 Some(c) => hs.color = c,
                                 None => hs.bold = true,
                             }
-                            self.draw_text(s, &hs, l, lr, inner);
+                            self.draw_text_sel(s, &hs, l, lr, inner, line_sel);
                         }
-                        None => self.draw_text(s, &st, l, lr, inner),
+                        None => self.draw_text_sel(s, &st, l, lr, inner, line_sel),
                     }
                     if focused && cursor >= *start && cursor <= end {
                         let x = inner.x + self.measure(&l[..cursor - start]);

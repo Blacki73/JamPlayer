@@ -82,6 +82,32 @@ Schwerpunkt: Formate (F1–F7).
   (Oberflächentests in drei Teilen, je eigener Bildschirm und Session-Bus, Protokolle je
   Stufe); Abhängigkeiten auch im Entwicklungsbau optimiert, Unit-Tests mit so vielen Threads
   wie Kerne. Auf der Entwicklungsmaschine etwa 100 s statt 750 s (Rückfragen 406–408, BUG-044, BUILD.md).
+- **Aktionen der Skins (F6a):** Viele Katalog-Aktionen sind jetzt angebunden, u. a.
+  Einstellungen (`acOptions`), Minimieren (`<Formular>.Minimize`), „Immer im Vordergrund“ und
+  Musikbibliothek als Umschalter mit Zustand am Knopf, Entfernen-, Sortier- und
+  Playlist-Aktionen, Schnellsuche und erweiterte Suche, Lesezeichen, Bewertung des laufenden
+  Titels. Meldungen über nicht unterstützte Aktionen und Menüs nennen eigene Namen
+  (`JAMPMainForm.…` statt `AIMPMainForm.…`); auch unbekannte Knopfmenüs werden gemeldet
+  (Rückfragen 409–415).
+
+### Behoben
+
+- **Playlist (F6a):** Bildlaufleiste erscheint auch, wenn der Skin sie an `Playlist` bzw. den
+  alten Pin `Scrolling` bindet (BUG-026). Knopfmenüs „Entfernen“, „Playlist verwalten“,
+  „Schnelleinstellungen“, „Werkzeuge“, Gruppierungsvorlagen und Lesezeichen
+  (BUG-027, BUG-033). Sortieren nach Album und nach Ordner (BUG-028). Beim Ziehen eine
+  Einfügelinie und die Anzahl neben der Maus; Alben (Gruppenköpfe) lassen sich ziehen
+  (BUG-031). Strg+C/X/V kopieren bzw. verschieben Titel zwischen Playlists (auch als
+  Dateiliste für andere Programme), Ziehen auf eine Registerkarte verschiebt, mit Strg kopiert
+  (BUG-032).
+- **Eingabefelder (F6a):** Markierter Text ist im Suchfeld zu sehen (Skin-Farben
+  `SelectionColor`/`SelectionTextColor`, sonst Blau mit weißer Schrift) und in den eigenen
+  Dialogen kontrastreich (BUG-030). Schreibmarke und Markierung sitzen in Umbenennen,
+  Adresse, Dateiinfo und intelligenter Playlist genau am Text; Löschen trifft die markierten
+  Zeichen (BUG-034).
+- **Hauptfenster (F6a):** Titelleisten-Knöpfe Einstellungen, Minimieren und „Immer im
+  Vordergrund“ (BUG-036), Bibliotheksknopf (BUG-037), `acSearchQuick`/`acSearchAdvanced`
+  (BUG-029).
 
 ### Bekannte Grenzen
 

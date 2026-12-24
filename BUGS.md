@@ -433,76 +433,76 @@ Vorlage:
 - Tests: `radio_track_id_per_icy_title` (unverändert) deckt den Fall ab.
 
 ## BUG-026: Playlist: keine Bildlaufleiste rechts
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Playlist im Hauptfenster (Skin-Liste, `skin-list-controls`)
 - Symptom: In der Playlist wird rechts keine Bildlaufleiste angezeigt.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Bildlaufleisten nennen die Liste in ihren Bindings oft beim `link`-Namen (`Playlist`, kein Skin-Objekt; Katalog Abschnitt B), dazu mit dem alten Pin `Scrolling` (`skin-migration.md` §4.6). Die Engine suchte nur Objekte dieses Namens: kein Ziel, `Playlist.Viewport` lieferte den Ruhewert 0, die Leiste war verborgen.
+- Lösung: `Form::local_index` findet eine Liste auch über ihren `link`; `Scrolling` gilt wie `Viewport` (Bindung an `Action` und an `Visibility`).
+- Tests: `scrollbar_bound_by_link_name` (playlist_t4; beide Pins: sichtbar, Schieber gezeichnet, Mausrad blättert).
 
 ## BUG-027: Playlist-Fußleiste: Knöpfe „−“, der Knopf rechts daneben und „Blatt“ ohne Funktion
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Playlist-Fußleiste (Skin-Knöpfe, Aktionszuordnung)
 - Symptom: Der Knopf „−“ (Entfernen-Menü), der Knopf rechts daneben und der Knopf ganz rechts (Blatt-Symbol) tun beim Klick nichts; keine Meldung.
-- Ursache: [UNBESTÄTIGT] Aktionen bzw. Menüs dieser Knöpfe sind nicht angebunden.
-- Lösung: –
-- Tests: –
+- Ursache: Die Engine kannte nur die `PopupMenu`-Werte `pmMainMenu`, `pmPlaylistList`, `pmAdd`, `pmSorting`, `pmEqualizer`/`pmEQPresets`; andere (`pmDelete`, `pmManagePlaylist`, `pmQuickOptions`, `pmUtilities`, `pmMLGroupingPresets`) wurden still übergangen. Aktionen wie `acPlaylistDelete*` waren nicht angebunden.
+- Lösung: Menüs „Entfernen“ (ausgewählte, nicht ausgewählte, doppelte, nicht vorhandene, alle), „Playlist verwalten“, „Schnelleinstellungen“ [UNBESTÄTIGT], „Werkzeuge“ [UNBESTÄTIGT] und Gruppierungsvorlagen. Ein unbekanntes `PopupMenu` wird jetzt gemeldet („Menü „pm…“ wird noch nicht unterstützt“). Die Aktionen `acPlaylistDelete{Selected,NonSelected,Duplicates,NonExists,All}` sind angebunden. Welche Werte die drei Pandemic-Knöpfe tragen, kann ich nicht prüfen (Rückfrage 414); hat einer davon eine andere Aktion, nennt die Meldung sie jetzt.
+- Tests: `more_popup_menus_and_bookmarks` (ui_menus), `delete_sort_and_bookmark_menus`, `catalog_actions_run_menu_commands`, `playlist_context_menu` (angepasst: Untermenü „Entfernen“).
 
 ## BUG-028: Sortiermenü der Playlist ohne „nach Album“ und „nach Ordner“
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Playlist-Sortierung (Menü des Sortierknopfs)
 - Symptom: Das Menü des Sortierknopfs bietet kein Sortieren nach Album oder nach Ordner an.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Das Sortiermenü bot nur Titel, Interpret, Dateiname, Dauer, Umkehren und Zufall an, obwohl `jam_playlist::SortKey` Album und Pfad kennt.
+- Lösung: „nach Album“ (darin Titelnummer; fehlende Angaben aus dem Dateikopf) und „nach Ordner“ (vollständiger Pfad, natürliche Sortierung); `acPlaylistSortBy*`, `acPlaylistSortRandomize`, `acPlaylistReverse` angebunden.
+- Tests: `delete_sort_and_bookmark_menus`, `catalog_actions_run_menu_commands`.
 
 ## BUG-029: Aktionen `acSearchAdvanced` und `acSearchQuick` nicht unterstützt
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Aktionszuordnung (Lupe und Doppelpfeil neben dem Suchfeld der Playlist-Fußleiste)
 - Symptom: Lupe: Hinweis „Aktion "acSearchAdvanced" wird noch nicht unterstützt (ignoriert)“. Doppelpfeil neben dem Suchfeld: Hinweis „Aktion "acSearchQuick" wird noch nicht unterstützt (ignoriert)“.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: nicht angebunden.
+- Lösung: `acSearchQuick` (Katalog): Fokus in die Schnellsuche, ist er schon dort, zum nächsten Treffer. `acSearchAdvanced`: Dialog „Erweiterte Suche“ (Suchtext in Titel, Interpret, Album, Pfad aller Playlists; die erste Playlist mit Treffern wird gezeigt und gefiltert) [UNBESTÄTIGT, Rückfrage 410].
+- Tests: `search_actions_and_selection`.
 
 ## BUG-030: Textmarkierung im Suchfeld unsichtbar, allgemein kontrastarm
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Eingabefelder im Skin (Suchfeld der Playlist) und eigene Dialoge
 - Symptom: Im Suchfeld der Playlist ist markierter Text nicht hervorgehoben. Auch sonst ist die Markierung sehr kontrastarm (grau auf grau).
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Das `SearchEdit` zeichnete keine Markierung (der Player gab sie nicht an die Engine); die eigenen Dialoge malten die Markierung in der Hervorhebungsfarbe des Skin-Menüs (oft grau) unter unveränderter Schrift.
+- Lösung: Suchfeld: Markierung in `SelectionColor`, Schrift darin in `SelectionTextColor` des Felds, sonst die Vorgaben FF3096FA/FFFFFFFF (`skin-editor-properties.md`). Eigene Dialoge (Umbenennen/Adresse, Dateiinfo samt Liedtext, intelligente Playlist, Radio-Browser, Konverter): feste, kontrastreiche Markierung (FF3096FA, Schrift weiß) über `jam_ui::draw_edit_text`.
+- Tests: `search_actions_and_selection` (Markierung sichtbar), `selection_and_caret_use_drawn_width` (namewin).
 
 ## BUG-031: Ziehen in der Playlist ohne Rückmeldung; Alben nicht verschiebbar
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Playlist (Ziehen und Ablegen)
 - Symptom: Titel lassen sich umsortieren, aber beim Ziehen gibt es keine Anzeige, was gezogen wird und wo es landen wird. Alben (Gruppen) lassen sich nicht per Ziehen umsortieren.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Die Engine wertete das Ziehen erst beim Loslassen aus; ein Druck auf einen Gruppenkopf startete kein Ziehen.
+- Lösung: Ab der Ziehschwelle zeigt die Playlist eine Einfügelinie (2 px, Schriftfarbe der Einträge) an der Zielstelle und neben der Maus die Anzahl der gezogenen Einträge; außerhalb der Liste nur die Anzahl [UNBESTÄTIGT, Rückfrage 412]. Ein Gruppenkopf lässt sich ziehen und verschiebt die ganze Gruppe. Einen eigenen Mauszeiger mit Zahl gibt es nicht (die Anzahl steht neben dem Zeiger).
+- Tests: `drag_feedback_line_and_count`, `drag_group_header_moves_album` (playlist_u2).
 
 ## BUG-032: Titel lassen sich nicht in eine andere Playlist kopieren oder verschieben
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Playlist (Zwischenablage, Ziehen auf Playlist-Reiter)
 - Symptom: Weder Strg+C → Strg+V noch Strg+A → Strg+C → Strg+V noch Ziehen auf die andere Playlist überträgt Titel.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: Strg+C/X/V waren in der Playlist nicht belegt, Ablegen auf einer Registerkarte nicht vorgesehen.
+- Lösung: Strg+C/Strg+X legen die gewählten Einträge in eine eigene Ablage (alle Angaben) und als `text/uri-list` in die Zwischenablage; Strg+V hängt sie an die angezeigte Playlist an (liegt in der Zwischenablage inzwischen anderes, gelten deren Dateien) [UNBESTÄTIGT, Rückfrage 413]. Ziehen auf eine Registerkarte (`prvPlaylistManager`) verschiebt, mit Strg kopiert. `acPlaylistCopySelectedToClipboard` angebunden.
+- Tests: `copy_cut_paste_and_drop_between_playlists`, `uri_lists` (plclip), `drag_entries_onto_playlist_tab` (playlist_u2).
 
 ## BUG-033: Playlist-Kopf: Stern- und Menü-Symbol ohne Funktion
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Playlist-Kopf (drei Symbole rechts unter dem Playlist-Namen)
 - Symptom: Das erste Symbol öffnet die Playlist-Verwaltung (funktioniert). Das zweite (Stern) und das dritte (Hamburger-Menü) tun nichts.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: [UNBESTÄTIGT] wie BUG-027: Der Katalog nennt als einzigen Provider mit Pin `ContextMenu` `prvBookmarks` – ein Knopf daran öffnete nichts; ein `PopupMenu` wie `pmManagePlaylist` wurde übergangen.
+- Lösung: Knopf an `prvBookmarks.ContextMenu`: Menü der Lesezeichen (abspielen an der gemerkten Stelle, „Lesezeichen hinzufügen“). `pmManagePlaylist` öffnet die Playlist-Verwaltung. Die tatsächliche Bindung der beiden Pandemic-Symbole prüfe ich nicht (Rückfrage 414); andernfalls nennt die Meldung jetzt Aktion bzw. Menü.
+- Tests: `more_popup_menus_and_bookmarks` (ui_menus), `delete_sort_and_bookmark_menus`.
 
 ## BUG-034: Schreibmarke in Eingabefeldern versetzt; Löschen trifft falsche Zeichen
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Eingabefelder (Umbenennen der Playlist, auch andere Felder)
 - Symptom: Beim Umbenennen einer Playlist steht die Schreibmarke optisch zwei Zeichen zu weit rechts; Markieren markiert zwei Leerzeichen; Entf bzw. Löschen der Markierung löscht die letzten Zeichen des sichtbaren Titels. Mit weniger Zeichen ist der Versatz kleiner. Auch in anderen Eingabefeldern beobachtet.
 - Ursache: [UNBESTÄTIGT] Gleiche Ursache wie BUG-024: Position der Schreibmarke wird mit dem Textmaß M (skin-text §5.1) statt mit der gezeichneten Breite berechnet; die Behebung in Z4 galt nur für `jam_ui` (Editor/Dialoge), nicht für Eingabefelder im Skin.
-- Lösung: –
-- Tests: –
+- Lösung: Bestätigt: Umbenennen/Adresse (`namewin`), Dateiinfo samt Liedtext (`infowin`) und intelligente Playlist (`smartwin`) maßen mit `text::measure` (Textmaß M). Sie nehmen jetzt `text::drawn_width` wie BUG-024; Radio-Browser und Konverter nutzten schon `jam_ui::measure`. Das Suchfeld im Skin rechnete schon mit den Vorschüben.
+- Tests: `selection_and_caret_use_drawn_width` (fünf Texte verschiedener Länge: Markierung genau bis zur gezeichneten Breite, Schreibmarke dort, Umschalt+Pos1 und Rücktaste löschen alles).
 
 ## BUG-035: Hauptfenster (Pandemic) nur in der Höhe änderbar, nicht in der Breite
 - Status: kein Fehler (geprüft vom Spec-Team am 2026-12-24 in der Referenzumgebung: AIMP hält das Pandemic-Hauptfenster bei 369 px Breite – Größenwünsche 50×50 → 369×476, 3000×3000 → 369×1012, 600×700 → 369×700; Breite ist Skin-Vorgabe)
@@ -513,20 +513,20 @@ Vorlage:
 - Tests: –
 
 ## BUG-036: Titelleisten-Knöpfe: Optionen, Minimieren, „Immer im Vordergrund“ ohne Funktion
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Titelleiste des Hauptfensters (Aktionszuordnung)
 - Symptom: Links: Knopf 1 öffnet das Menü (geht); Knopf 2 meldet „Aktion „acOptions“ wird noch nicht unterstützt (ignoriert)“; Knopf 3 ohne Funktion. Rechts: Knopf 1 meldet „Aktion „AIMPMainForm.Minimize“ wird noch nicht unterstützt (ignoriert)“; Knopf 2 meldet „Aktion „acMainStayOnTop“ wird noch nicht unterstützt (ignoriert)“.
 - Ursache: Wunsch des Projektinhabers dazu (siehe PLAN): Aktionsnamen der Skins intern auf eigene Namen abbilden (z. B. `AIMPMainForm.Minimize` → `JAMPMainForm.Minimize`); Meldungen zeigen den eigenen Namen.
-- Lösung: –
-- Tests: –
+- Lösung: `acOptions` → Einstellungen; `<Formular>.Minimize` → minimieren; `acMainStayOnTop` schaltet um, `acMainStayOnTop.State` folgt dem Zustand (Knopf zeigt ihn, als Aktion immer verfügbar). Meldungen nennen eigene Namen (`AIMPMainForm.X` → `JAMPMainForm.X`). Knopf 3 links: Bindung unbekannt; trägt er ein unbekanntes `PopupMenu`, wird das jetzt gemeldet (Rückfrage 414).
+- Tests: `catalog_actions_run_menu_commands`, `library_action_and_state`.
 
 ## BUG-037: Knopf für die Musikbibliothek (unter dem Equalizer-Knopf) ohne Wirkung
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
 - Komponente(n): Hauptfenster, Knopf unter dem EQ-Knopf rechts
 - Symptom: Der Knopf öffnet die Musikbibliothek nicht. Strg+M und das Menü in der Titelleiste funktionieren.
-- Ursache: noch nicht untersucht
-- Lösung: –
-- Tests: –
+- Ursache: [UNBESTÄTIGT] Der Katalog nennt für das Bibliotheksfenster `acUtilsAudioLibrary` (mit `State`); nicht angebunden. Dass keine Meldung kam, spricht für einen Knopf ohne eigene Aktion (Menü bzw. Zustandspin) – Rückfrage 414.
+- Lösung: `acUtilsAudioLibrary` und `acUtilsAudioLibrary.State` schalten das Bibliotheksfenster wie Strg+M; `State` folgt dem Fenster.
+- Tests: `library_action_and_state`.
 
 ## BUG-038: Musikbibliothek: Fenster nicht in der Größe änderbar
 - Status: offen (gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)

@@ -4,7 +4,7 @@
 //! Anfangsgröße 120×58 (oben 50, Playlist 8 hoch nach ihrem Bild).
 //!
 //! Knöpfe (je 20×20, 4 Einzelbilder [`PLAY_LOOK`], Testversion T3): `Play` bei (30, 10) an
-//! `acPlayerPlayPause`, `Exit` bei (60, 10) an `acMainExit`, `Opt` bei (90, 10) an `acOptions`
+//! `acPlayerPlayPause`, `Exit` bei (60, 10) an `acMainExit`, `Opt` bei (90, 10) an `acQueueManager` (nicht unterstützt; bis F6a `acOptions`)
 //! (von JamPlayer nicht unterstützt). T7 (Smoke-Test): `Stop` bei (30, 34) an `acPlayerStop`,
 //! `Next` bei (90, 34) an `acPlayerNextTrack`, je 20×14. Freie Fläche z. B. bei (5, 40).
 //!
@@ -1326,7 +1326,7 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         Element::new("controls")
             .child(button("Play", 30, "acPlayerPlayPause"))
             .child(button("Exit", 60, "acMainExit"))
-            .child(button("Opt", 90, "acOptions"))
+            .child(button("Opt", 90, "acQueueManager"))
             .child(button_at("Stop", (30, 34, 20, 14), "acPlayerStop"))
             .child(button_at("Next", (90, 34, 20, 14), "acPlayerNextTrack"))
             .child(menu_button("MenuBtn", (60, 34, 20, 14), "pmMainMenu"))

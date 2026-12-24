@@ -1005,6 +1005,9 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
     let sort = [
         t("nach Titel", "by title"),
         t("nach Interpret", "by artist"),
+        // F6a (BUG-028)
+        t("nach Album", "by album"),
+        t("nach Ordner", "by folder"),
         t("nach Dateiname", "by file name"),
         t("nach Dauer", "by duration"),
     ]
@@ -1040,20 +1043,14 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
             .shortcut(t("Strg+R", "Ctrl+R"))
             .enabled(false),
         MenuItem::separator(),
+        // F6a (BUG-027): Untermenü „Entfernen“ vor „Ausgewählte entfernen“
+        MenuItem::submenu("remove", t("Entfernen", "Remove"), Vec::new()).glyph(18),
         MenuItem::new(
             "remove.selected",
             t("Ausgewählte entfernen", "Remove selected"),
         )
         .shortcut(t("Entf", "Del"))
         .glyph(15),
-        MenuItem::new(
-            "remove.duplicates",
-            t("Doppelte entfernen", "Remove duplicates"),
-        ),
-        MenuItem::new(
-            "remove.missing",
-            t("Nicht vorhandene entfernen", "Remove missing files"),
-        ),
         MenuItem::separator(),
         MenuItem::submenu("sort", t("Sortieren", "Sort"), sort),
     ];
@@ -1191,7 +1188,7 @@ fn menus_open_choose_and_shortcuts() {
     fake_key(&conn, root, XK_ESCAPE, false);
     wait_root(mx, my, None, Some(border), "Menü zu");
     // erneut öffnen, „Ausgewählte entfernen“ (W3/X4/Y2/Y3: nach „Bewertung“, „Konvertieren …“,
-    // „Sender speichern“ und „Aufnahme starten“ y 177…196); vorher die Maus
+    // „Sender speichern“ und „Aufnahme starten“, F6a: nach „Entfernen ▸“, y 197…216); vorher die Maus
     // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
     std::thread::sleep(Duration::from_millis(300));
     fake(&conn, root, "move", mx + 1, my);
@@ -1199,9 +1196,9 @@ fn menus_open_choose_and_shortcuts() {
     fake_right(&conn, root, mx, my, true);
     fake_right(&conn, root, mx, my, false);
     wait_root(mx, my, Some(border), None, "Kontextmenü 2");
-    fake(&conn, root, "move", mx + 40, my + 187);
-    fake(&conn, root, "down", mx + 40, my + 187);
-    fake(&conn, root, "up", mx + 40, my + 187);
+    fake(&conn, root, "move", mx + 40, my + 207);
+    fake(&conn, root, "down", mx + 40, my + 207);
+    fake(&conn, root, "up", mx + 40, my + 207);
     wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
     // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
     fake(&conn, root, "move", wx + 70, wy + 41);

@@ -23,7 +23,15 @@ pub struct QuickSearch {
     pub cursor: usize,
     /// Das Feld hat den Eingabefokus.
     pub focused: bool,
+    /// Anfang der Markierung (Byte-Index; das andere Ende ist `cursor`), BUG-030.
+    pub anchor: Option<usize>,
 }
+
+/// Vorgaben des `SearchEdit` für die Markierung (`skin-editor-properties.md`:
+/// `SelectionColor` FF3096FA, `SelectionTextColor` FFFFFFFF; BUG-030).
+pub const SELECTION_COLOR: u32 = 0xFF30_96FA;
+/// Siehe [`SELECTION_COLOR`].
+pub const SELECTION_TEXT_COLOR: u32 = 0xFFFF_FFFF;
 
 impl QuickSearch {
     /// Kleingeschriebener Suchtext für den Vergleich (leer = kein Filter).
@@ -72,6 +80,57 @@ impl Form {
         self.store_search(&q, text_changed);
         self.relayout();
         true
+    }
+
+    /// Setzt die Markierung im Suchfeld (Anfang `anchor`, Ende an der Schreibmarke; `None` =
+    /// keine; BUG-030). Liefert, ob neu zu zeichnen ist.
+    pub fn set_search_selection(&mut self, anchor: Option<usize>) -> bool {
+        let anchor = anchor
+            .map(|a| a.min(self.quick_search.text.len()))
+            .filter(|&a| a != self.quick_search.cursor);
+        if self.quick_search.anchor == anchor {
+            return false;
+        }
+        let q = QuickSearch {
+            anchor,
+            ..self.quick_search.clone()
+        };
+        self.store_search(&q, false);
+        self.relayout();
+        true
+    }
+
+    /// Markierter Bereich des Suchfelds `i` (Rechteck in Zeilenhöhe) mit den Farben für Fläche
+    /// und Schrift: `SelectionColor`/`SelectionTextColor` des Felds, sonst die Vorgaben
+    /// (BUG-030).
+    pub fn search_selection(&self, i: usize) -> Option<(Rect, u32, u32)> {
+        let q = &self.quick_search;
+        let anchor = q.anchor?;
+        if !q.focused || q.text.is_empty() || anchor == q.cursor {
+            return None;
+        }
+        let (shown, t) = self.text_layout(i)?;
+        let dropped = q.text.len().saturating_sub(shown.len());
+        let clampi = |k: usize| k.clamp(dropped, q.text.len());
+        let (a, b) = (clampi(anchor.min(q.cursor)), clampi(anchor.max(q.cursor)));
+        if a >= b || !q.text.is_char_boundary(a) || !q.text.is_char_boundary(b) {
+            return None;
+        }
+        let xa = t.pen + self.search_prefix_width(i, &q.text[dropped..a]);
+        let xb = t.pen + self.search_prefix_width(i, &q.text[dropped..b]);
+        let h = (t.baseline - t.line_top + (t.ppem as i32 + 3) / 4).max(1);
+        let color = |name: &str, dflt: u32| {
+            props::find(&self.nodes[i].properties, name)
+                .and_then(|p| crate::resources::ColorRef::parse_property(p, &mut Vec::new()))
+                .and_then(|c| self.resources.resolve_color(&c))
+                .filter(|c| c >> 24 != 0)
+                .unwrap_or(dflt)
+        };
+        Some((
+            Rect::new(xa, t.line_top, xb - xa, h),
+            color("SelectionColor", SELECTION_COLOR),
+            color("SelectionTextColor", SELECTION_TEXT_COLOR),
+        ))
     }
 
     /// Setzt oder nimmt den Eingabefokus des Suchfelds. Liefert, ob sich etwas ändert.

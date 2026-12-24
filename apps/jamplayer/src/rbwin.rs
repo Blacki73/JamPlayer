@@ -653,14 +653,13 @@ impl RbPane {
         let e = &self.edit;
         let caret = measure(look, &st, &e.text[..e.cursor]);
         let scroll = (caret - inner.w + 2).max(0);
-        if let Some((a, b)) = e.selection().filter(|_| self.editing) {
+        let sel = e.selection().filter(|_| self.editing).map(|(a, b)| {
             let (xa, xb) = (
                 measure(look, &st, &e.text[..a]),
                 measure(look, &st, &e.text[..b]),
             );
-            let sr = Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2);
-            s.fill_rect(sr, Pargb::from_argb(c.select), &inner);
-        }
+            Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2)
+        });
         let clip = inner.intersect(&s.bounds());
         if e.text.is_empty() && !self.editing {
             let mut d = st.clone();
@@ -670,7 +669,7 @@ impl RbPane {
             let tr_ = Rect::new(inner.x - scroll, inner.y, inner.w + scroll + 2000, inner.h);
             if let Some(l) = text::layout_text_in(&look.fonts, &st, &e.text, tr_, clip, s.bounds())
             {
-                text::draw_mask(s, &l.mask, l.color, &clip);
+                jam_ui::draw_edit_text(s, &l, sel, clip);
             }
         }
         if self.editing {

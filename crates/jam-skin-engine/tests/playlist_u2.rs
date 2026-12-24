@@ -145,6 +145,11 @@ fn control(
 /// Playlist 327×352 (Pandemic-Maße) mit Bildlaufleiste rechts daneben (10 breit, Pfeile 10
 /// hoch, Schieber mindestens 8).
 fn skin() -> Skin {
+    skin_with(Vec::new())
+}
+
+/// Wie [`skin`] mit weiteren Elementen über der Liste.
+fn skin_with(extra: Vec<Element>) -> Skin {
     let res = vec![
         fonts("HeaderFonts"),
         fonts("ItemLine1Fonts"),
@@ -192,6 +197,7 @@ fn skin() -> Skin {
     );
     let mut c = Element::new("controls");
     c.children = vec![list, bar];
+    c.children.extend(extra);
     let root = Element::new("item")
         .attr("class", "LayoutContainer")
         .attr("name", "Root")
@@ -217,6 +223,7 @@ fn skin() -> Skin {
         image("btn", 10, 9, &[CLOSED, OPEN]),
         image("thumb", 10, 8, &[THUMB]),
         image("arrow", 10, 10, &[ARROW]),
+        image("tab", 20, 20, &[px(5, 5, 5)]),
     ]);
     s
 }
@@ -675,4 +682,168 @@ fn scrollbar_input() {
     // Rad über der Leiste blättert die Liste
     f.wheel(bx, 100, -1.0);
     assert_eq!(f.playlist_scroll_offset(p), 25);
+}
+
+/// F6a (BUG-031): Beim Ziehen zeigt die Playlist eine Einfügelinie an der Zielstelle und die
+/// Anzahl der gezogenen Einträge neben der Maus; Loslassen nimmt beides weg.
+#[test]
+fn drag_feedback_line_and_count() {
+    let (mut f, p, rec) = load(5);
+    click_row(&mut f, p, PlRowKind::Item(0), NONE);
+    click_row(&mut f, p, PlRowKind::Item(1), SHIFT);
+    let before = render(&f);
+    let (rows, _) = f.playlist_rows(p);
+    let r4 = rows
+        .iter()
+        .find(|r| r.kind == PlRowKind::Item(3))
+        .copied()
+        .unwrap();
+    let y1 = row_y(&f, p, PlRowKind::Item(0));
+    f.pointer_down(100, y1, MouseButton::Left);
+    // unter der Schwelle: noch keine Rückmeldung
+    f.pointer_move(100, y1 + 2);
+    assert_eq!(f.playlist_drag(), None);
+    // obere Hälfte von Eintrag 4: Linie vor Eintrag 4 (Stelle 3), zwei Einträge
+    assert!(f.pointer_move(100, r4.y + 3).redraw);
+    assert_eq!(f.playlist_drag(), Some((Some(3), 2)));
+    let s = render(&f);
+    let line = |s: &Surface| (0..W).map(|x| at(s, x, r4.y)).collect::<Vec<_>>();
+    assert_ne!(line(&s), line(&before), "keine Einfügelinie");
+    // Anzahl: Fläche neben der Maus
+    assert_eq!(at(&s, 100 + 14, r4.y + 3 + 14), [0xFA, 0x96, 0x30, 0xFF]);
+    // außerhalb der Liste: keine Linie, Anzahl bleibt
+    f.pointer_move(100, H + 40);
+    assert_eq!(f.playlist_drag(), Some((None, 2)));
+    let r = f.pointer_up(100, r4.y + 3, MouseButton::Left);
+    assert!(r.acted);
+    assert_eq!(f.playlist_drag(), None);
+    assert_eq!(*rec.moved.lock().unwrap(), [(vec![0, 1], 3)]);
+}
+
+/// F6a (BUG-031): Ein Gruppenkopf (Album) lässt sich ziehen; verschoben wird die ganze Gruppe.
+#[test]
+fn drag_group_header_moves_album() {
+    let mut st = state(5);
+    for (k, t) in st.playlist.iter_mut().enumerate() {
+        t.album = Some(if k < 3 { "Erstes" } else { "Zweites" }.into());
+        t.path = format!("/own/{}/{k}.wav", if k < 3 { "a" } else { "b" }).into();
+    }
+    let (mut f, p, rec) = load(5);
+    f.set_pin_source(Arc::new(st.pin_source()));
+    f.layout(SIZE);
+    let (rows, _) = f.playlist_rows(p);
+    let heads: Vec<_> = rows
+        .iter()
+        .filter(|r| matches!(r.kind, PlRowKind::Header(_)))
+        .copied()
+        .collect();
+    assert_eq!(heads.len(), 2, "zwei Gruppen");
+    let h2 = heads[1];
+    let top = rows
+        .iter()
+        .find(|r| r.kind == PlRowKind::Item(0))
+        .copied()
+        .unwrap();
+    f.pointer_down(100, h2.y + h2.h / 2, MouseButton::Left);
+    assert_eq!(selected(&f, p), [3, 4]);
+    f.pointer_move(100, top.y + 3);
+    assert_eq!(f.playlist_drag(), Some((Some(0), 2)));
+    assert!(f.pointer_up(100, top.y + 3, MouseButton::Left).acted);
+    assert_eq!(*rec.moved.lock().unwrap(), [(vec![3, 4], 0)]);
+}
+
+/// Merkt sich Ablagen auf Registerkarten (F6a, BUG-032).
+#[derive(Debug, Default)]
+struct TabDrop {
+    drops: Mutex<Vec<(usize, Vec<usize>, bool)>>,
+    moved: Mutex<usize>,
+}
+
+impl ActionHandler for TabDrop {
+    fn execute(&self, _name: &str) -> bool {
+        false
+    }
+    fn move_entries(&self, _indices: &[usize], _to: usize) -> bool {
+        *self.moved.lock().unwrap() += 1;
+        true
+    }
+    fn select_tab(&self, _source: &str, _pin: &str, _index: usize) -> bool {
+        true
+    }
+    fn drop_on_tab(
+        &self,
+        source: &str,
+        pin: &str,
+        tab: usize,
+        entries: &[usize],
+        copy: bool,
+    ) -> bool {
+        assert_eq!((source, pin), ("prvPlaylistManager", "Action"));
+        self.drops
+            .lock()
+            .unwrap()
+            .push((tab, entries.to_vec(), copy));
+        true
+    }
+}
+
+/// F6a (BUG-032): Einträge auf eine Registerkarte der Playlists ziehen: verschieben, mit Strg
+/// kopieren; die Reihenfolge der Playlist bleibt.
+#[test]
+fn drag_entries_onto_playlist_tab() {
+    if !fonts_present() {
+        return;
+    }
+    let tabs = control(
+        ("class", "TabControl"),
+        "Tabs",
+        (0, H - 20, W, 20),
+        vec![
+            nested(
+                "TabsOptions",
+                vec![prop("Skin", "tab"), prop("FillTheWidth", "True")],
+            ),
+            nested(
+                "Bindings",
+                vec![Element::new("link")
+                    .attr("Source", "prvPlaylistManager")
+                    .attr("SourcePin", "Action")
+                    .attr("TargetPin", "Action")],
+            ),
+        ],
+    );
+    let res = skin_with(vec![tabs]);
+    let mut f = Form::load(&res, "Main").unwrap();
+    let mut st = state(5);
+    st.playlist_tabs = vec!["Eins".into(), "Zwei".into(), "Drei".into()];
+    f.set_pin_source(Arc::new(st.pin_source()));
+    f.layout(SIZE);
+    let h = Arc::new(TabDrop::default());
+    f.set_action_handler(h.clone());
+    let p = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("P"))
+        .unwrap();
+    let tabs = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("Tabs"))
+        .unwrap();
+    let tr = f.nodes()[tabs].rect;
+    // Stelle über Karte 2 suchen
+    let x2 = (tr.x..tr.right())
+        .find(|&x| f.tab_at(tabs, x, tr.y + tr.h / 2).map(|t| t.0) == Some(1))
+        .expect("Karte 2");
+    for (copy, m) in [(false, NONE), (true, CTRL)] {
+        let y = row_y(&f, p, PlRowKind::Item(2));
+        f.pointer_down(100, y, MouseButton::Left);
+        f.pointer_move(100, y + 40);
+        f.set_modifiers(m);
+        assert!(f.pointer_up(x2, tr.y + tr.h / 2, MouseButton::Left).acted);
+        f.set_modifiers(NONE);
+        assert_eq!(f.playlist_drag(), None);
+        assert_eq!(h.drops.lock().unwrap().last(), Some(&(1, vec![2], copy)));
+    }
+    assert_eq!(*h.moved.lock().unwrap(), 0);
 }

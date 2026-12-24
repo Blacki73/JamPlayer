@@ -256,6 +256,68 @@ impl Form {
         self.make_style(&f, h, VAlign::Center)
     }
 
+    /// Einfügelinie (2 px in der Schriftfarbe der Einträge) und Anzahl der gezogenen Einträge
+    /// neben der Maus (Fläche `SelectionColor`-Vorgabe, weiße Schrift) beim Ziehen (F6a,
+    /// BUG-031) [UNBESTÄTIGT, Rückfrage 412].
+    pub(in crate::form) fn render_playlist_drag(
+        &self,
+        i: usize,
+        s: &mut jam_render::Surface,
+        clip: &Rect,
+    ) {
+        let Some(d) = self.pl_drag.filter(|d| d.node == i) else {
+            return;
+        };
+        let r = self.nodes[i].rect;
+        let st = self.pl_style(i, "ItemLine1Fonts", &[], HAlign::Center);
+        if let Some(t) = d.target {
+            let (rows, _) = self.playlist_rows(i);
+            let items: Vec<(usize, &PlRow)> = rows
+                .iter()
+                .filter_map(|row| match row.kind {
+                    PlRowKind::Item(k) => Some((k, row)),
+                    PlRowKind::Header(_) => None,
+                })
+                .collect();
+            let y = items
+                .iter()
+                .find(|(k, _)| *k >= t)
+                .map(|(_, row)| row.y)
+                .or_else(|| items.last().map(|(_, row)| row.y + row.h));
+            if let Some(y) = y {
+                let color = if st.color >> 24 == 0 {
+                    0xFF30_96FA
+                } else {
+                    st.color | 0xFF00_0000
+                };
+                s.fill_rect(
+                    Rect::new(r.x, y - 1, r.w, 2),
+                    jam_render::Pargb::from_argb(color),
+                    &clip.intersect(&r),
+                );
+            }
+        }
+        if d.count > 0 {
+            let txt = d.count.to_string();
+            let mut st = st;
+            st.color = 0xFFFF_FFFF;
+            st.shadow = None;
+            let w = text::measure(&self.fonts, &st, &txt).unwrap_or(8) + 10;
+            let h = (st.height.abs() + 6).max(14);
+            let b = Rect::new(d.at.0 + 12, d.at.1 + 12, w.max(h), h);
+            let c = clip.intersect(&s.bounds());
+            s.fill_rect(b, jam_render::Pargb::from_argb(0xFF30_96FA), &c);
+            if !self.text_enabled {
+                return;
+            }
+            if let Some(l) =
+                text::layout_text_in(&self.fonts, &st, &txt, b, c.intersect(&b), s.bounds())
+            {
+                text::draw_mask(s, &l.mask, l.color, &c.intersect(&b));
+            }
+        }
+    }
+
     /// Schriftfarbe des laufenden Eintrags (`ItemLine1Fonts`, Zustand `Playing`) der ersten
     /// Playlist dieses Formulars bzw. seiner angedockten Formulare (z. B. `PlaylistFrame`),
     /// falls der Skin sie setzt (X5: aktuelle Liedtextzeile).

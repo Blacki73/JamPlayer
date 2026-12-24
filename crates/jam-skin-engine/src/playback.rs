@@ -187,6 +187,10 @@ pub struct PlaybackState {
     pub tray_pin: bool,
     /// siehe [`PlaybackState::tray_pin`]
     pub tray_on_top: bool,
+    /// Hauptfenster im Vordergrund (`acMainStayOnTop.State`, F6a BUG-036).
+    pub on_top: bool,
+    /// Fenster der Musikbibliothek offen (`acUtilsAudioLibrary.State`, F6a BUG-037).
+    pub library_window: bool,
     /// Inhalt der Musikbibliothek (W2); `None` = Ruhezustand.
     pub library: Option<crate::library::LibraryView>,
     /// Cover des laufenden Titels (`prvPlayingFileInfo.CoverArt`, W3).
@@ -356,6 +360,8 @@ impl Default for PlaybackState {
             qfi: None,
             tray_pin: false,
             tray_on_top: false,
+            on_top: false,
+            library_window: false,
             library: None,
             cover: None,
             qfi_cover: None,
@@ -481,6 +487,9 @@ impl PlaybackState {
         ] {
             r.set_builtin(src, "State", ExprValue::Int(i64::from(on)));
         }
+        // F6a (BUG-036/037): Zustand am Knopf; auch als Aktion `….State` immer verfügbar
+        r.set_toggle("acMainStayOnTop", "State", self.on_top);
+        r.set_toggle("acUtilsAudioLibrary", "State", self.library_window);
         r.set_slider("prvPlayerState", "Action", self.fraction());
         // Mausrad an der Position: 5 s je Raste (`SeekInc=5`, Antwort 130 b)
         let dur_ms = cur.map_or(0, |t| t.duration_ms);

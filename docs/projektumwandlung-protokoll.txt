@@ -5334,3 +5334,35 @@ Rückfragen: 405–408.
 
 2026-12-24 Spec-Team: BUG-035 in der Referenzumgebung geprüft – AIMP lässt beim Skin Pandemic die
   Breite des Hauptfensters ebenfalls nicht ändern (fest 369 px, Höhe 476…frei); kein Fehler.
+2026-12-24 Implementierungs-Team: F6a „Playlist, Eingabefelder, Hauptfenster“ auf t09-f6 (ab b81b7e3),
+  BUG-026 bis BUG-037 (BUG-035 kein Fehler, Eintrag unverändert).
+- BUG-026: Form::local_index findet Listen auch über ihren link (`Playlist.Viewport`), `Scrolling`
+  gilt wie `Viewport` (Bindungen an Action und Visibility).
+- BUG-027/033: PopupMenu kennt pmDelete, pmManagePlaylist, pmQuickOptions, pmUtilities,
+  pmMLGroupingPresets und Knöpfe an `prvBookmarks.ContextMenu` (Lesezeichen); unbekannte Werte
+  meldet ActionHandler::unknown_menu. App: Menüs Entfernen, Playlist verwalten,
+  Schnelleinstellungen, Werkzeuge, Gruppierung, Lesezeichen (abspielen an der Stelle,
+  hinzufügen); Kontextmenü der Playlist mit „Entfernen ▸“.
+- BUG-028: sort.album / sort.folder (SortKey::Album/Path).
+- BUG-029: acSearchQuick (Fokus bzw. nächster Treffer), acSearchAdvanced (Dialog
+  NamePane Purpose::Search, sucht in allen Playlists).
+- BUG-030: SearchEdit zeichnet die Markierung (QuickSearch.anchor, SelectionColor/
+  SelectionTextColor, Vorgaben FF3096FA/FFFFFFFF); eigene Dialoge über jam_ui::draw_edit_text
+  (namewin, infowin inkl. Liedtext, smartwin, rbwin, convwin).
+- BUG-031: PlDrag in der Engine: Einfügelinie und Anzahl beim Ziehen; Gruppenkopf ziehbar.
+- BUG-032: plclip.rs: Strg+C/X/V (eigene Ablage + text/uri-list, jam_desktop::clipboard::
+  copy_typed), ActionHandler::drop_on_tab → Command::DropOnTab (verschieben, Strg kopiert).
+- BUG-034: namewin/infowin/smartwin messen mit text::drawn_width.
+- BUG-036/037: skinwin::MENU_ACTIONS (Katalog-Aktion → Menübefehl, auch `….State`),
+  `<Formular>.Minimize`, acPlayableFileSetMark0–5; PlaybackState on_top/library_window als
+  Umschalter `acMainStayOnTop.State`/`acUtilsAudioLibrary.State`; Meldungen mit eigenem Namen
+  (AIMP… → JAMP…).
+- BUG-035: nur Test fixed_width_from_form_limits (resources).
+- Bereit-Signal für GUI-Tests nicht umgesetzt (die acht Wartestellen warten auf Verschiedenes;
+  nicht klein) – offen.
+Angepasste Tests: playlist_context_menu und gui.rs expected_context_menu_in/Klick auf
+„Ausgewählte entfernen“ (Untermenü „Entfernen“, y 187 → 207), ui_menus form_buttons_request_menus
+(pmQuickOptions ist jetzt bekannt), pointer_drives_session (Testskin-Knopf „Opt“ jetzt an
+acQueueManager statt acOptions, das unterstützt wird).
+make ci grün (1143 Tests, warm 96 s), make dist ok.
+Rückfragen: 409–415.

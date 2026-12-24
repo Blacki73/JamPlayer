@@ -331,6 +331,8 @@ pub struct Form {
     visual: visual::VisualState,
     /// Schnellsuche der Playlist (V4).
     quick_search: QuickSearch,
+    /// Rückmeldung beim Ziehen in einer Playlist (F6a, BUG-031).
+    pl_drag: Option<lists::PlDrag>,
     /// Wellenform und eingebaute Visualisierung (V4).
     wave: wave::WaveState,
 }
@@ -492,6 +494,7 @@ impl Form {
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
             visual: Default::default(),
             quick_search: QuickSearch::default(),
+            pl_drag: None,
             wave: Default::default(),
         };
         let layout = doc
@@ -777,11 +780,23 @@ impl Form {
     }
 
     fn local_index(&self, source: &str) -> Option<usize> {
-        self.nodes.iter().position(|n| {
-            n.name
-                .as_deref()
-                .is_some_and(|x| x.eq_ignore_ascii_case(source))
-        })
+        self.nodes
+            .iter()
+            .position(|n| {
+                n.name
+                    .as_deref()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(source))
+            })
+            .or_else(|| {
+                // BUG-026: verknüpfte Listen heißen in Bindings auch nach ihrem
+                // `link` (`Playlist.Viewport`, `Playlist.QuickSearch`; Katalog Abschnitt B:
+                // `Playlist`, `MLTable` sind keine Skin-Objekte)
+                self.nodes.iter().position(|n| {
+                    n.link
+                        .as_deref()
+                        .is_some_and(|l| l.eq_ignore_ascii_case(source))
+                })
+            })
     }
 
     fn foreign_object(&self, source: &str) -> Option<&ForeignObject> {
@@ -1095,8 +1110,9 @@ impl Form {
                 return Some(ExprValue::Int(i64::from(self.animator_frame(k))));
             }
         }
-        // `Playlist.Viewport` aus Inhalts- und Listenhöhe (T4)
-        if pin.eq_ignore_ascii_case("Viewport") {
+        // `Playlist.Viewport` aus Inhalts- und Listenhöhe (T4); `Scrolling` ist der alte Name
+        // (`skin-migration.md` §4.6), den Skins der Stichprobe noch benutzen (BUG-026)
+        if is_viewport_pin(pin) {
             if let Some(k) = self.local_index(source).filter(|&k| self.is_playlist(k)) {
                 if self.pin_source.playlist().is_some() {
                     return Some(ExprValue::Int(self.playlist_viewport(k)));
@@ -2442,6 +2458,10 @@ impl Form {
         }
         if n.kind == NodeKind::Control && n.link.is_some() {
             self.render_list(i, s, clip);
+            // Einfügelinie und Anzahl beim Ziehen (F6a, BUG-031)
+            if self.is_playlist(i) {
+                self.render_playlist_drag(i, s, clip);
+            }
         }
         // Text (`skin-text.md` §6): Schatten unter dem Text
         let layouts = if self.text_enabled {
@@ -2449,11 +2469,36 @@ impl Form {
         } else {
             Vec::new()
         };
+        // Markierung im Suchfeld (BUG-030): Fläche unter dem Text, Schrift darin in der
+        // Markierungsfarbe
+        let sel = if self.is_search_edit(i) {
+            self.search_selection(i)
+        } else {
+            None
+        };
+        if let Some((r, fill, _)) = sel {
+            s.fill_rect(r, Pargb::from_argb(fill), &clip.intersect(&n.rect));
+        }
         for (_, t) in layouts {
             if let Some((m, c)) = &t.shadow {
                 text::draw_mask(s, m, *c, clip);
             }
-            text::draw_mask(s, &t.mask, t.color, clip);
+            match sel {
+                Some((r, _, fg)) => {
+                    let left = Rect::new(clip.x, clip.y, (r.x - clip.x).max(0), clip.h);
+                    let right =
+                        Rect::new(r.right(), clip.y, (clip.right() - r.right()).max(0), clip.h);
+                    for c in [left, right] {
+                        let c = c.intersect(clip);
+                        if !c.is_empty() {
+                            text::draw_mask(s, &t.mask, t.color, &c);
+                        }
+                    }
+                    let mid = Rect::new(r.x, clip.y, r.w, clip.h).intersect(clip);
+                    text::draw_mask(s, &t.mask, fg | 0xFF00_0000, &mid);
+                }
+                None => text::draw_mask(s, &t.mask, t.color, clip),
+            }
         }
         if self.is_search_edit(i) && self.quick_search.focused {
             self.render_search_caret(i, s, clip);
@@ -3367,13 +3412,17 @@ impl Form {
             return None;
         }
         n.bindings.iter().find_map(|b| {
-            (b.target_pin.eq_ignore_ascii_case("Action")
-                && b.source_pin.trim().eq_ignore_ascii_case("Viewport"))
-            .then(|| self.local_index(b.source.trim()))
-            .flatten()
-            .filter(|&k| self.is_playlist(k))
+            (b.target_pin.eq_ignore_ascii_case("Action") && is_viewport_pin(b.source_pin.trim()))
+                .then(|| self.local_index(b.source.trim()))
+                .flatten()
+                .filter(|&k| self.is_playlist(k))
         })
     }
+}
+
+/// `Viewport` oder sein alter Name `Scrolling` (`skin-migration.md` §4.6, BUG-026).
+fn is_viewport_pin(pin: &str) -> bool {
+    pin.eq_ignore_ascii_case("Viewport") || pin.eq_ignore_ascii_case("Scrolling")
 }
 
 fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
