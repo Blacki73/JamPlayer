@@ -5560,3 +5560,4 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
 2026-12-24 Spec-Team: SDK-Dokumente ausgewertet – playlist-aimppl.md v0.2, neu playlist-xspf-aimp.md und addon-package.md; Schritt H5c.
 2026-12-24 Projektinhaber: Bibliothek künftig in SQLite (Variante 1, FTS5-Trigramm); Schritt H5d.
 2026-12-24 Projektinhaber: auch podcasts.json in SQLite (H5d).
+2026-12-24 Projektinhaber: auch Sitzung (sitzung.json/session.json) in SQLite; übrige JSON-Dateien bleiben vorerst (H5d).
