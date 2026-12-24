@@ -75,6 +75,10 @@ pub const ML_ACTIONS: &[&str] = &[
     "acMLTableFocusedItemShowQTE",
     "prvMusicLibraryManager.GroupingPresets",
     "MLTable.QuickSearch",
+    // H5c (Antwort 451 Nr. 3): Einlesen abbrechen; Gruppierung wählen [UNBESTÄTIGT,
+    // Rückfrage 457]
+    "prvMusicLibraryManager.BackgroundTaskCancelAction",
+    "MLTable.GroupMode",
 ];
 
 /// Höchstens so oft wird während des Einlesens neu aufgebaut.
@@ -1674,9 +1678,15 @@ impl FormWindow {
                 let rr = self.open_info_paths(p, 0);
                 r.redraw |= rr.redraw;
             }
-            "prvMusicLibraryManager.GroupingPresets" => {
+            "prvMusicLibraryManager.GroupingPresets" | "MLTable.GroupMode" => {
                 let at = self.forms.ml.mouse;
                 self.forms.ml.menu_request = Some((MlMenu::Grouping, at));
+            }
+            "prvMusicLibraryManager.BackgroundTaskCancelAction" => {
+                if let Some(l) = &self.library {
+                    l.request_cancel();
+                }
+                r.redraw = true;
             }
             "MLTable.QuickSearch" => {
                 if let Some(p) = self.forms.library.as_mut() {

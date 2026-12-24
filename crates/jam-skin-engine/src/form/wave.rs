@@ -52,6 +52,11 @@ impl VisualMode {
         }
     }
 
+    /// Vorige Darstellung (H5c, `acVisualPrev`): aus → Oszilloskop → Spektrum → aus.
+    pub fn prev(self) -> Self {
+        self.next().next()
+    }
+
     /// Name in der Sitzungsdatei.
     pub fn name(self) -> &'static str {
         match self {

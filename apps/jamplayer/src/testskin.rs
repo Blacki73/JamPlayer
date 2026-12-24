@@ -1599,6 +1599,135 @@ pub fn acs5_scaled(k: u32, textures: u32) -> Vec<u8> {
 /// über `Texture` mit Endung (`Img7.img`) verwendet; außerdem 40 Skripte (`.script`, je 50
 /// Funktionen) und 6 Sprachdateien (`.lng`, je 500 Einträge).
 pub fn acs4_many(images: u32, big: u32) -> Vec<u8> {
+    acs4_build(images, big, 40, 0)
+}
+
+/// H5c: ACS4-Testskin nach dem Muster von WMP11/WMP12BetaX (Antwort 450): viele kleine
+/// Bilder, nur 3 Skripte und sehr große Layouts – jedes Formular erhält `groups` Gruppen aus
+/// [`heavy_group`] (je Gruppe ein Container mit 10 Steuerelementen, Bindings mit Ausdrücken
+/// und eine Sichtbarkeitskette über die Gruppen).
+pub fn acs4_wmp(images: u32, groups: u32) -> Vec<u8> {
+    acs4_build(images, 0, 3, groups)
+}
+
+/// Gruppe `k` des Formulars `form` für [`acs4_wmp`]: Container (oben angeordnet, Textur,
+/// Sichtbarkeit an die vorige Gruppe gebunden) mit 6 Knöpfen (Aktion, Kurzinfo, Bild), 2
+/// Texten (Titel mit Ausdruck) und 2 Schiebern (Lautstärke, Position).
+fn heavy_group(form: &str, k: u32, img: &dyn Fn(u32) -> String) -> Element {
+    let link = |source: &str, pin: &str, target: &str, expr: Option<&str>| {
+        let mut l = Element::new("link")
+            .attr("Source", source)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", target);
+        if let Some(e) = expr {
+            l = l.attr("Expression", e);
+        }
+        l
+    };
+    let bindings = |links: Vec<Element>| {
+        let mut b = Element::new("property").attr("name", "Bindings");
+        b.children = links;
+        b
+    };
+    let place = |x: i32, y: i32, w: i32, h: i32| {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}"))
+    };
+    let control = |class: &str, name: String, props: Vec<Element>| {
+        let mut p = Element::new("properties");
+        p.children = props;
+        Element::new("control")
+            .attr("class", class)
+            .attr("name", name)
+            .child(p)
+    };
+    let g = format!("{form}G{k}");
+    let mut controls = Element::new("controls");
+    for b in 0..6u32 {
+        let i = k * 10 + b;
+        controls.children.push(control(
+            "Button",
+            format!("{g}B{b}"),
+            vec![
+                place(2 + 12 * b as i32, 1, 10, 10),
+                prop("Skin", &format!("{}.img", img(i))),
+                prop("Hint", &format!("Knopf {b} der Gruppe {k}")),
+                prop("Cursor", "crHandPoint"),
+                bindings(vec![
+                    link("acPlayerPlayPause", "", "Action", None),
+                    link(
+                        "prvPlayerState",
+                        "State",
+                        "Visibility",
+                        Some("If((Value > 0) AND (Value < 3), 1, (value + 1) MOD 2)"),
+                    ),
+                ]),
+            ],
+        ));
+    }
+    for t in 0..2u32 {
+        controls.children.push(control(
+            "TextDisplay",
+            format!("{g}T{t}"),
+            vec![
+                place(80, 1 + 5 * t as i32, 40, 4),
+                prop("Font", "Tahoma,-9,0,0"),
+                prop("Alignment", "taLeftJustify"),
+                bindings(vec![link(
+                    "prvPlayingFileInfo",
+                    "Title",
+                    "Text",
+                    Some("If(Value = 100, 0, Value)"),
+                )]),
+            ],
+        ));
+    }
+    for s in 0..2u32 {
+        controls.children.push(control(
+            "Slider",
+            format!("{g}S{s}"),
+            vec![
+                place(124, 1 + 5 * s as i32, 30, 4),
+                prop("Orientation", "oHorizontal"),
+                prop("Skin", &format!("{}.img", img(k * 10 + 6 + s))),
+                bindings(vec![link(
+                    if s == 0 {
+                        "prvVolume"
+                    } else {
+                        "prvPlayerState"
+                    },
+                    if s == 0 { "Value" } else { "Position" },
+                    "Value",
+                    None,
+                )]),
+            ],
+        ));
+    }
+    let mut props = vec![
+        prop("Alignment", "laTop"),
+        prop("SizeMinimal", "0,12"),
+        prop("Texture", &format!("{}.img", img(k * 10 + 8))),
+        prop("ClipChildren", "True"),
+    ];
+    if k > 0 {
+        props.push(bindings(vec![link(
+            &format!("{form}G{}", k - 1),
+            "Visibility",
+            "Visibility",
+            Some("NOT (NOT Value)"),
+        )]));
+    }
+    let mut c = item("LayoutContainer", &g, props);
+    c.children.push(controls);
+    c
+}
+
+/// Gemeinsamer Bau der ACS4-Testskins: `images` kleine Bilder, `big` große, `scripts`
+/// Skripte, `groups` Gruppen je Formular ([`heavy_group`]).
+fn acs4_build(images: u32, big: u32, scripts: u32, groups: u32) -> Vec<u8> {
     use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
     let mut s = skin_with_forms();
     let mut names = Vec::new();
@@ -1618,7 +1747,7 @@ pub fn acs4_many(images: u32, big: u32) -> Vec<u8> {
         names.push(format!("Big{k}"));
     }
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-    for k in 0..40 {
+    for k in 0..scripts {
         let mut src = String::new();
         for f in 0..50 {
             src.push_str(&format!(
@@ -1646,7 +1775,21 @@ pub fn acs4_many(images: u32, big: u32) -> Vec<u8> {
             ResourceKind::Layout => {
                 let (_, doc) = jam_skin_format::xml::read_any(&r.data).unwrap();
                 let mut root = doc.into_single_root().unwrap();
-                if r.name == "AIMPMainForm" {
+                let img_names = names.clone();
+                let img = move |i: u32| {
+                    img_names
+                        .get(i as usize % img_names.len().max(1))
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                if root.name == "layout" && groups > 0 && !names.is_empty() {
+                    if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
+                        for k in 0..groups {
+                            items.children.push(heavy_group(&r.name, k, &img));
+                        }
+                    }
+                }
+                if r.name == "AIMPMainForm" && groups == 0 {
                     if let Some(items) = root.children.iter_mut().find(|c| c.name == "items") {
                         for n in &names {
                             items.children.push(item(

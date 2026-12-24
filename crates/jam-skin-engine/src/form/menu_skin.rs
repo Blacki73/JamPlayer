@@ -67,7 +67,25 @@ pub enum PopupMenu {
     GroupingPresets,
     /// Lesezeichen: Knopf an `prvBookmarks.ContextMenu` (F6a, BUG-033)
     Bookmarks,
+    /// H5c (Antwort 451 Nr. 4): Menüs aus ACS4-Skins, deren Inhalt noch nicht beobachtet ist;
+    /// der Player füllt sie mit eigenen Einträgen [UNBESTÄTIGT, Rückfragen 459–468]. Wert:
+    /// Name im Skin (siehe [`EXTRA_MENUS`]).
+    Extra(&'static str),
 }
+
+/// Menünamen für [`PopupMenu::Extra`] (Antwort 451 Nr. 4).
+pub const EXTRA_MENUS: &[&str] = &[
+    "pmPlaylistMain",
+    "pmDisplay",
+    "pmJump",
+    "pmMLTable",
+    "pmMLGroupingTree",
+    "pmMLMainMenu",
+    "pmMLMisc",
+    "pmMLDelete",
+    "pmMLTableViews",
+    "LyricsBoxFontScalingContextMenu",
+];
 
 impl PopupMenu {
     /// Wert von `PopupMenu` (ohne Groß-/Kleinschreibung); andere Werte: `None`.
@@ -90,6 +108,12 @@ impl PopupMenu {
         .into_iter()
         .find(|(n, _)| s.eq_ignore_ascii_case(n))
         .map(|(_, m)| m)
+        .or_else(|| {
+            EXTRA_MENUS
+                .iter()
+                .find(|n| s.eq_ignore_ascii_case(n))
+                .map(|n| PopupMenu::Extra(n))
+        })
     }
 
     /// Menü eines Providers mit dem Pin `ContextMenu` (Katalog: `prvBookmarks`); andere:

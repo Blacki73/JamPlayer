@@ -25,6 +25,13 @@ Nicht aufgeführte Namen: `AIMP…` → `JAMP…`, `ac…` → `cmd.…`,
 | `acPlayerRadioCaptureSingleTrack` | `radio.capture_track` | Nur laufenden Titel aufnehmen | Record current track only |
 | `acMainExit` | `main.exit` | Beenden | Exit |
 | `acMainMinimize` | `main.minimize` | Minimieren | Minimize |
+| `acPlayerRepeatPartAB` | `player.repeat_ab` | A-B-Wiederholung | A-B repeat |
+| `acVisualNext` | `visual.next` | Nächste Visualisierung | Next visualization |
+| `acVisualPrev` | `visual.prev` | Vorige Visualisierung | Previous visualization |
+| `acPlaylistManager` | `playlist.manager` | Playlists verwalten | Manage playlists |
+| `DSPPluginInfo` | `dsp.plugin_info` | Info zu DSP-Plugins | DSP plugin info |
+| `prvMusicLibraryManager.BackgroundTaskCancelAction` | `library.cancel_task` | Einlesen der Bibliothek abbrechen | Cancel library scan |
+| `MLTable.GroupMode` | `library.group_mode` | Gruppierung der Bibliothek | Library grouping |
 | `acMainStayOnTop` | `main.on_top` | Immer im Vordergrund | Stay on top |
 | `acMainAbout` | `main.about` | Über JamPlayer | About JamPlayer |
 | `acHelp` | `main.help` | Hilfe | Help |

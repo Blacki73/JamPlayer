@@ -1,21 +1,46 @@
 //! XSPF (XML Shareable Playlist Format, Version 1).
+//!
+//! H5c: AIMP-Erweiterungen beim Lesen (`playlist-xspf-aimp.md` v0.1). Maßgeblich ist das
+//! Attribut `application` von `<extension>` (Namensraum der Elemente: `aimp`):
+//! - `…/summary/0` an `<playlist>`: `prop` `Name` (Playlist-Name, falls kein `<title>`
+//!   [UNBESTÄTIGT, Vorschlag der Spec]) und `PlaybackCursor`;
+//! - `…/track/0` an `<track>`: `clipStart`/`clipFinish` (Sekunden, nur als Paar) → Abschnitt
+//!   der Datei, `state` 10 → deaktiviert; übrige Angaben (`bits`, `size`, `fileURI` …) entfallen;
+//! - `…/settings/0`, `…/group/0`, `…/preimage/0` und fremde Erweiterungen: übersprungen (ihr
+//!   Inhalt, etwa `title` einer Gruppe, gilt nicht für den Eintrag).
 
 use std::path::Path;
 use std::time::Duration;
 
 use quick_xml::escape::escape;
 use quick_xml::events::Event;
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 
+use super::aimppl::Parsed;
 use super::{percent_decode, percent_encode_path, resolve, Error};
-use crate::entry::{Entry, Location};
+use crate::entry::{Entry, Location, Range};
+
+/// `application` der AIMP-Erweiterungen (§1).
+const AIMP_SUMMARY: &str = "http://www.aimp.ru/playlist/summary/0";
+const AIMP_TRACK: &str = "http://www.aimp.ru/playlist/track/0";
 
 pub fn parse(text: &str, base: &Path) -> Result<Vec<Entry>, Error> {
+    parse_list(text, base).map(|p| p.entries)
+}
+
+/// Wie [`parse`], dazu Name (`<title>`, sonst AIMP-Zusammenfassung) und markierter Eintrag.
+pub fn parse_list(text: &str, base: &Path) -> Result<Parsed, Error> {
     let mut reader = Reader::from_str(text);
-    let mut out = Vec::new();
+    let mut out = Parsed::default();
     let mut path: Vec<String> = Vec::new();
     let mut current: Option<Entry> = None;
     let mut buf = String::new();
+    // offene `<extension>`: (Tiefe in `path`, `application`)
+    let mut ext: Option<(usize, String)> = None;
+    let mut prop: Option<String> = None;
+    let (mut clip_start, mut clip_finish): (Option<f64>, Option<f64>) = (None, None);
+    let (mut title, mut summary_name, mut cursor): (Option<String>, Option<String>, Option<i64>) =
+        (None, None, None);
     loop {
         let ev = reader
             .read_event()
@@ -25,6 +50,24 @@ pub fn parse(text: &str, base: &Path) -> Result<Vec<Entry>, Error> {
                 let name = s.local_name().as_ref().to_owned();
                 if name == "track" && path.last().map(String::as_str) == Some("trackList") {
                     current = Some(Entry::default());
+                    clip_start = None;
+                    clip_finish = None;
+                }
+                let attr = |key: &str| {
+                    s.attributes()
+                        .flatten()
+                        .find(|a| a.key.local_name().as_ref() == key)
+                        .and_then(|a| {
+                            a.normalized_value(XmlVersion::Implicit1_0)
+                                .ok()
+                                .map(|v| v.into_owned())
+                        })
+                };
+                if name == "extension" && ext.is_none() {
+                    ext = Some((path.len(), attr("application").unwrap_or_default()));
+                }
+                if name == "prop" {
+                    prop = attr("name");
                 }
                 path.push(name);
                 buf.clear();
@@ -47,30 +90,62 @@ pub fn parse(text: &str, base: &Path) -> Result<Vec<Entry>, Error> {
             }
             Event::End(_) => {
                 let name = path.pop().unwrap_or_default();
-                if let Some(e) = current.as_mut() {
-                    let v = buf.trim();
-                    match name.as_str() {
-                        "location" if e.location.is_none() => {
-                            // URI-Referenz: relative Verweise sind ebenfalls prozentkodiert
-                            e.location = if v.contains("://") {
-                                resolve(v, base)
-                            } else {
-                                resolve(&percent_decode(v), base)
+                let v = buf.trim().to_owned();
+                let app = ext.as_ref().map(|(_, a)| a.as_str());
+                match app {
+                    // Inhalt einer Erweiterung
+                    Some(a) if name != "extension" => {
+                        if a == AIMP_SUMMARY && name == "prop" {
+                            match prop.take().as_deref() {
+                                Some("Name") if !v.is_empty() => summary_name = Some(v.clone()),
+                                Some("PlaybackCursor") => cursor = v.parse().ok(),
+                                _ => {}
                             }
                         }
-                        "title" => e.title = Some(v.to_owned()).filter(|s| !s.is_empty()),
-                        "creator" => e.artist = Some(v.to_owned()).filter(|s| !s.is_empty()),
-                        "album" => e.album = Some(v.to_owned()).filter(|s| !s.is_empty()),
-                        "trackNum" => e.track_number = v.parse().ok(),
-                        "duration" => e.duration = v.parse::<u64>().ok().map(Duration::from_millis),
-                        "track" => {
-                            if let Some(e) = current.take() {
-                                if e.location.is_some() {
-                                    out.push(e);
+                        if let (true, Some(e)) = (a == AIMP_TRACK, current.as_mut()) {
+                            match name.as_str() {
+                                "clipStart" => clip_start = v.replace(',', ".").parse().ok(),
+                                "clipFinish" => clip_finish = v.replace(',', ".").parse().ok(),
+                                "state" => e.disabled = v.parse::<i64>().ok() == Some(10),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {
+                        if name == "extension" {
+                            ext = ext.filter(|(d, _)| *d != path.len());
+                        } else if name == "title" && current.is_none() && path.len() == 1 {
+                            title = Some(v.clone()).filter(|s| !s.is_empty());
+                        }
+                        if let Some(e) = current.as_mut() {
+                            match name.as_str() {
+                                "location" if e.location.is_none() => {
+                                    // URI-Referenz: relative Verweise sind ebenfalls
+                                    // prozentkodiert
+                                    e.location = if v.contains("://") {
+                                        resolve(&v, base)
+                                    } else {
+                                        resolve(&percent_decode(&v), base)
+                                    }
                                 }
+                                "title" => e.title = Some(v.clone()).filter(|s| !s.is_empty()),
+                                "creator" => e.artist = Some(v.clone()).filter(|s| !s.is_empty()),
+                                "album" => e.album = Some(v.clone()).filter(|s| !s.is_empty()),
+                                "trackNum" => e.track_number = v.parse().ok(),
+                                "duration" => {
+                                    e.duration = v.parse::<u64>().ok().map(Duration::from_millis)
+                                }
+                                "track" => {
+                                    if let Some(mut e) = current.take() {
+                                        apply_clip(&mut e, clip_start, clip_finish);
+                                        if e.location.is_some() {
+                                            out.entries.push(e);
+                                        }
+                                    }
+                                }
+                                _ => {}
                             }
                         }
-                        _ => {}
                     }
                 }
                 buf.clear();
@@ -79,7 +154,28 @@ pub fn parse(text: &str, base: &Path) -> Result<Vec<Entry>, Error> {
             _ => {}
         }
     }
+    out.name = title.or(summary_name);
+    out.cursor = cursor
+        .and_then(|c| usize::try_from(c).ok())
+        .filter(|&c| c < out.entries.len());
     Ok(out)
+}
+
+/// `clipStart`/`clipFinish` (Sekunden) als Abschnitt der Datei; nur als Paar mit
+/// Ende nach dem Anfang, sonst die ganze Datei (§4, Testfall 5).
+fn apply_clip(e: &mut Entry, start: Option<f64>, finish: Option<f64>) {
+    let (Some(s), Some(f)) = (start, finish) else {
+        return;
+    };
+    if !(s.is_finite() && f.is_finite() && s >= 0.0 && f > s) {
+        return;
+    }
+    let (s, f) = (Duration::from_secs_f64(s), Duration::from_secs_f64(f));
+    e.range = Some(Range {
+        start: s,
+        end: Some(f),
+    });
+    e.duration = Some(f - s);
 }
 
 pub fn render(entries: &[Entry], base: &Path) -> String {

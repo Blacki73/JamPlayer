@@ -43,6 +43,20 @@
   (Bedienprobe mit fremden Skins, Rückfrage 451).
 - **`make audit` und `make msrv` (H6):** Abgleich von `Cargo.lock` mit einer lokal geholten
   RustSec-Datenbank (eigenes Werkzeug `tools/audit.py`); Prüfbau mit der MSRV 1.95.
+- **ACS4-Nachtrag (H5c):** Knöpfe, deren Aktion auf einen Pin eines anderen Elements zeigt
+  (`Visible`, `ActivePage`, `ScrollUp`, `Cancel`, `Maximize` …), wirken jetzt allgemein,
+  auch über Formulargrenzen (Rückfrage 453); angedockte Formulare sehen die Objekte des
+  umgebenden (454). Neue Befehle: A-B-Wiederholung, nächste/vorige Visualisierung,
+  Playlist-Verwaltung, Abbrechen des Bibliothek-Einlesens, Gruppierungsmodus, DSP-Info,
+  `prvVolume` (Stumm); Inhalte für zehn weitere Skin-Menüs (455–468). Große ACS4-Skins
+  starten schneller (Formulare und Bilder einmal geladen, Namensindex; Fall C2 in `make bench`).
+- **Skins installieren (H5c):** Menü „Skins“ → „Skin installieren …“ oder Ziehen einer
+  `.aimppack`/`.zip` aufs Fenster; Rückfrage vor dem Ersetzen, danach „Anwenden“.
+  Plugin-Pakete werden mit Hinweis abgelehnt, unsichere Pfade verworfen (472).
+- **AIMP-Playlists (H5c):** `.aimppl4` nach Spec v0.2 (deaktivierte Einträge, Texter,
+  Stimmung, `+`-Gruppen, `PREIMAGE`); XSPF mit AIMP-Erweiterungen (Name, markierter Eintrag,
+  Ausschnitt `clipStart`/`clipFinish`, deaktiviert). Deaktivierte Einträge werden beim
+  Weiterschalten übersprungen (469–471).
 
 ### Geändert
 

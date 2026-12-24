@@ -739,6 +739,8 @@ impl PlaybackState {
                 );
                 // ein Titel ist geladen: `acPlayableFile…` verfügbar (§10 v0.9 umgekehrt)
                 r.remove_action_prefix_unavailable("acPlayableFile");
+                // H5c: A-B-Wiederholung braucht einen Titel (Ruhezustand: nicht verfügbar, v0.9)
+                r.set_builtin("acPlayerRepeatPartAB", "Action", ExprValue::Int(1));
             }
             None => r.remove_display("prvPlayingFileInfo", "FileInfo"),
         }

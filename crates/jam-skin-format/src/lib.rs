@@ -29,6 +29,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod addon;
 mod bytes;
 pub mod container;
 mod error;

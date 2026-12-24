@@ -93,12 +93,19 @@ fn read_limited(path: &Path) -> Result<Vec<u8>, Error> {
 }
 
 /// Liest eine Playlist-Datei mit Name und markiertem Eintrag, soweit das Format sie kennt
-/// (`.aimppl4`: `Name`, `PlaybackCursor`; X6). Andere Formate: nur die Einträge.
+/// (`.aimppl4`: `Name`, `PlaybackCursor`; X6; XSPF: `<title>`, AIMP-Zusammenfassung; H5c).
+/// Andere Formate: nur die Einträge.
 pub fn read_list(path: &Path, fallback: &'static Encoding) -> Result<aimppl::Parsed, Error> {
     if Format::from_path(path) == Some(Format::Aimppl4) {
         let text = text::decode(&read_limited(path)?, fallback);
         let base = path.parent().unwrap_or(Path::new(""));
         return Ok(aimppl::parse(&text, base));
+    }
+    // H5c: XSPF mit Name (`<title>` bzw. AIMP-Zusammenfassung) und markiertem Eintrag
+    if Format::from_path(path) == Some(Format::Xspf) {
+        let text = text::decode(&read_limited(path)?, fallback);
+        let base = path.parent().unwrap_or(Path::new(""));
+        return xspf::parse_list(&text, base);
     }
     Ok(aimppl::Parsed {
         entries: read(path, fallback)?,

@@ -61,6 +61,30 @@ pub const ACTION_NAMES: &[(&str, &str, &str)] = &[
     ),
     ("acMainExit", "main.exit", "act.main.exit"),
     ("acMainMinimize", "main.minimize", "act.main.minimize"),
+    // H5c (Antwort 451 Nr. 3)
+    (
+        "acPlayerRepeatPartAB",
+        "player.repeat_ab",
+        "act.player.repeat_ab",
+    ),
+    ("acVisualNext", "visual.next", "act.visual.next"),
+    ("acVisualPrev", "visual.prev", "act.visual.prev"),
+    (
+        "acPlaylistManager",
+        "playlist.manager",
+        "act.playlist.manager",
+    ),
+    ("DSPPluginInfo", "dsp.plugin_info", "act.dsp.plugin_info"),
+    (
+        "prvMusicLibraryManager.BackgroundTaskCancelAction",
+        "library.cancel_task",
+        "act.library.cancel_task",
+    ),
+    (
+        "MLTable.GroupMode",
+        "library.group_mode",
+        "act.library.group_mode",
+    ),
     ("acMainStayOnTop", "main.on_top", "act.main.on_top"),
     ("acMainAbout", "main.about", "act.main.about"),
     ("acHelp", "main.help", "act.main.help"),

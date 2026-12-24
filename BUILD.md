@@ -29,7 +29,8 @@ Alle Abläufe laufen über das `Makefile`.
 
 ## CI-Laufzeit (F5b)
 
-`make ci` ist der einzige Einstieg. Nach `fmt-check` und `clippy` baut `tools/ci-run.sh --build`
+`make ci` ist der einzige Einstieg und läuft **nicht in mehreren Arbeitskopien gleichzeitig**
+auf einem Rechner (Last, Oberflächentests; Antwort 452). Nach `fmt-check` und `clippy` baut `tools/ci-run.sh --build`
 alle Testprogramme einmal mit genau den cargo-Aufrufen der Stufen (`--no-run`); danach halten
 die gleichzeitigen Läufe die Sperre des Build-Verzeichnisses nicht mehr. Dann laufen
 gleichzeitig:
@@ -128,6 +129,9 @@ einem eigenen Prozess aus, damit Speicherwerte nicht vom vorigen Fall abhängen.
   (`testskin::acs4_many`: 2000 Bilder, 8 große, 40 Skripte, 6 Sprachdateien, etwa 2100
   Einträge, entpackt rund 48 MB) – Zeit je Ladestufe (Container lesen, Umwandeln, Formulare
   samt Nebenfenstern, erstes Bild). Größe über `ACS4_IMAGES`, `ACS4_BIG`.
+- `bench_c_acs4_layouts` (H5c): eigener ACS4-Skin nach dem Muster aus Antwort 450 (viele
+  Bilder, 55 große Layout-Gruppen mit Ausdrücken, Docking und Nebenformularen; etwa 2,4 MB
+  Layouts) – gleiche Stufen; Größe über `ACS4_IMAGES` (2200), `ACS4_GROUPS` (55).
 
 Für fremde Skins (nur lokal, Dateien nicht im Repo): `jamplayer --skin-report DATEI` gibt
 Ladezeiten je Stufe, Ressourcen, Warnungen, Skriptfehler, verwendete Aktionen mit Stand der

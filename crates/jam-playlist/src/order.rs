@@ -285,13 +285,15 @@ impl Navigator {
                     None => self.current_index,
                 },
             };
-            if next < list.len() {
-                list.entries()[next].id
-            } else if self.mode.repeat == Repeat::Playlist {
-                list.entries()[0].id
-            } else {
-                return None;
-            }
+            // H5c: deaktivierte Einträge überspringen (`playlist-aimppl.md` §4.2)
+            let entries = list.entries();
+            let n = entries.len();
+            let wrap = self.mode.repeat == Repeat::Playlist;
+            let steps = if wrap { n } else { n.saturating_sub(next) };
+            (0..steps)
+                .map(|k| (next + k) % n)
+                .find(|&i| !entries[i].disabled)
+                .map(|i| entries[i].id)?
         };
         Some(ItemRef { playlist, entry })
     }
@@ -324,6 +326,7 @@ impl Navigator {
             .map(|p| {
                 p.entries()
                     .iter()
+                    .filter(|e| !e.disabled)
                     .map(|e| e.id)
                     .filter(|e| Some(*e) != cur)
                     .collect()
@@ -371,6 +374,52 @@ mod tests {
     }
 
     /// X2: gelöschte Playlist – keine Verweise mehr in Warteschlange und aktuellem Titel.
+    /// H5c: deaktivierte Einträge werden beim Weiterschalten übersprungen (der Reihe nach,
+    /// mit Wiederholung, zufällig); alle deaktiviert → Ende.
+    #[test]
+    fn disabled_entries_are_skipped() {
+        let (mut set, pid, items) = setup(4);
+        for k in [1usize, 3] {
+            let id = items[k].entry;
+            set.get_mut(pid).unwrap().update(id, |e| e.disabled = true);
+        }
+        let mut nav = Navigator::new(1);
+        let got = run(&mut nav, &set, Advance::Auto, 3);
+        assert_eq!(got, vec![Some(items[0]), Some(items[2]), None]);
+        let mut nav = Navigator::new(1);
+        nav.set_mode(PlayMode {
+            repeat: Repeat::Playlist,
+            shuffle: false,
+        });
+        let got = run(&mut nav, &set, Advance::Skip, 4);
+        assert_eq!(
+            got,
+            vec![
+                Some(items[0]),
+                Some(items[2]),
+                Some(items[0]),
+                Some(items[2])
+            ]
+        );
+        let mut nav = Navigator::new(7);
+        nav.set_mode(PlayMode {
+            repeat: Repeat::Off,
+            shuffle: true,
+        });
+        let got = run(&mut nav, &set, Advance::Auto, 3);
+        assert!(got[..2]
+            .iter()
+            .all(|i| matches!(i, Some(x) if *x == items[0] || *x == items[2])));
+        assert_eq!(got[2], None);
+        for e in [items[0], items[2]] {
+            set.get_mut(pid)
+                .unwrap()
+                .update(e.entry, |x| x.disabled = true);
+        }
+        let mut nav = Navigator::new(1);
+        assert_eq!(nav.advance(Advance::Auto, &set), None);
+    }
+
     #[test]
     fn forget_deleted_playlist() {
         let (mut set, p, it) = setup(3);

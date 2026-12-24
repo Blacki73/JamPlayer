@@ -5,10 +5,14 @@
 //! aus; freie Flächen verschieben das Fenster.
 //! U3: Menüs ([`menus`]) und Tastenkürzel (Rückfrage 167).
 
+#[path = "addonctl.rs"]
+pub mod addonctl;
 #[path = "convctl.rs"]
 pub mod convctl;
 #[path = "eqwin.rs"]
 pub mod eqwin;
+#[path = "extractl.rs"]
+pub mod extractl;
 #[path = "formwins.rs"]
 pub mod formwins;
 #[path = "infoctl.rs"]
@@ -486,6 +490,13 @@ pub const ACTIONS: &[&str] = &[
     "acPlayerRadioCapture.RecordingFileName",
     // Y6: nur den laufenden Titel aufnehmen (Antwort 295)
     "acPlayerRadioCaptureSingleTrack",
+    // H5c (Antwort 451 Nr. 3): A-B-Wiederholung, Visualisierung, Playlist-Verwaltung,
+    // Hinweis zu DSP-Plugins (`extractl`)
+    "acPlayerRepeatPartAB",
+    "acVisualNext",
+    "acVisualPrev",
+    "acPlaylistManager",
+    "DSPPluginInfo",
 ];
 
 /// Aktionen des Katalogs, die einen Menübefehl ausführen (F6a; `skin-data-providers-katalog.md`):
@@ -617,6 +628,9 @@ pub enum Command {
     /// Einträge der angezeigten Playlist auf Registerkarte k gezogen; `true` = kopieren
     /// (F6a, BUG-032).
     DropOnTab(usize, Vec<usize>, bool),
+    /// Pin eines Elements in einem anderen Fenster schreiben (Quelle, Pin, Wert; H5c,
+    /// Antwort 451 Nr. 1).
+    SetPin(String, String, jam_skin_engine::ExprValue),
 }
 
 /// Ergebnis `b` in `a` übernehmen (F6a: Menübefehle aus Aktionen).
@@ -625,6 +639,7 @@ pub fn merge_reaction(a: &mut Reaction, b: Reaction) {
     a.start_drag |= b.start_drag;
     a.close |= b.close;
     a.minimize |= b.minimize;
+    a.maximize |= b.maximize;
     a.raise |= b.raise;
     a.move_by = b.move_by.or(a.move_by);
     a.on_top = b.on_top.or(a.on_top);
@@ -721,6 +736,21 @@ struct Handler(Arc<Commands>);
 impl ActionHandler for Handler {
     fn execute(&self, name: &str) -> bool {
         let name = name.trim();
+        // H5c: eigene Namen `cmd.…` wie `ac…` (Berichte nennen die eigenen Namen)
+        let own;
+        let name = match name.get(..4).filter(|p| p.eq_ignore_ascii_case("cmd.")) {
+            Some(_) => {
+                own = format!("ac{}", &name[4..]);
+                own.as_str()
+            }
+            None => name,
+        };
+        // H5c: Knopf an `prvVolume` schaltet stumm [UNBESTÄTIGT, Rückfrage 458]
+        if name.eq_ignore_ascii_case("prvVolume") || name.eq_ignore_ascii_case("prvVolume.Action") {
+            self.0
+                .push(Command::Action("acPlayerVolumeMute".to_owned()));
+            return true;
+        }
         match ACTIONS
             .iter()
             .chain(formwins::FORM_ACTIONS)
@@ -736,10 +766,15 @@ impl ActionHandler for Handler {
                     self.0.push(Command::Action(name.to_owned()));
                     return true;
                 }
-                // `<Formular>.Minimize` (Titelleiste, BUG-036): Fenster minimieren
+                // `<Formular>.Minimize` (Titelleiste, BUG-036): Fenster minimieren;
+                // `.Maximize` (H5c, Antwort 451 Nr. 1): maximieren bzw. zurück
                 if let Some((_, pin)) = name.rsplit_once('.') {
                     if pin.eq_ignore_ascii_case("Minimize") {
                         self.0.push(Command::Action("acMainMinimize".to_owned()));
+                        return true;
+                    }
+                    if pin.eq_ignore_ascii_case("Maximize") {
+                        self.0.push(Command::Action("acMainMaximize".to_owned()));
                         return true;
                     }
                 }
@@ -763,6 +798,16 @@ impl ActionHandler for Handler {
 
     fn unknown_menu(&self, name: &str) {
         self.0.report_unknown(format!("Menü „{name}“"));
+    }
+
+    fn set_pin(&self, source: &str, pin: &str, value: &jam_skin_engine::ExprValue) -> bool {
+        // das Fenster mit dem Element sucht `FormWindow::write_pin_anywhere`
+        self.0.push(Command::SetPin(
+            source.trim().to_owned(),
+            pin.trim().to_owned(),
+            value.clone(),
+        ));
+        true
     }
 
     fn unavailable_pressed(&self, name: &str) {
@@ -1019,6 +1064,10 @@ pub struct FormWindow {
     library: Option<Arc<jam_library::LibraryService>>,
     /// Zählt Wiedergaben für die Bibliothek (W1)
     plays: jam_library::PlayTracker,
+    /// A-B-Wiederholung (H5c)
+    ab: extractl::AbRepeat,
+    /// Wartende Entscheidung beim Installieren eines Add-on-Pakets (H5c)
+    addon_pending: Option<addonctl::AddonPending>,
     /// Cover (W3), geteilt mit MPRIS
     covers: Arc<Mutex<crate::covers::CoverStore>>,
 }
@@ -1087,7 +1136,45 @@ impl FormWindow {
             library: None,
             covers: Arc::default(),
             plays: jam_library::PlayTracker::default(),
+            ab: extractl::AbRepeat::default(),
+            addon_pending: None,
         })
+    }
+
+    /// Schreibt den Pin `source.pin` des Elements im ersten Fenster, das es hat (Haupt-,
+    /// Equalizer-, Infobox-, Schnellinfo- und Tray-Formular; H5c, Antwort 451 Nr. 1).
+    /// Liefert, ob es eines gab.
+    fn write_pin_anywhere(
+        &mut self,
+        source: &str,
+        pin: &str,
+        value: &jam_skin_engine::ExprValue,
+    ) -> bool {
+        if self.form.write_pin(source, pin, value) {
+            return true;
+        }
+        if let Some(e) = self.eq.as_mut() {
+            if e.form.write_pin(source, pin, value) {
+                e.generation += 1;
+                return true;
+            }
+        }
+        for p in [
+            self.forms.infobox.as_mut(),
+            self.forms.qfi.as_mut(),
+            self.forms.tray.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if p.form.write_pin(source, pin, value) {
+                p.generation += 1;
+                return true;
+            }
+        }
+        self.commands
+            .report_unknown(format!("Element „{source}“ (Pin {pin})"));
+        false
     }
 
     /// Spektrumanzeigen: braucht das Formular den 25-Hz-Takt? Nur bei Wiedergabe oder solange
@@ -1512,6 +1599,7 @@ impl FormWindow {
             match c {
                 Command::Action(a) if a == "acMainExit" => self.close_or_hide(r),
                 Command::Action(a) if a == "acMainMinimize" => r.minimize = true,
+                Command::Action(a) if a == "acMainMaximize" => r.maximize = true,
                 Command::Action(a) if a == "acOptionShutdown" => r.redraw |= self.sched_open(),
                 Command::Action(a) if a == "acPlayerRadioCapture" => {
                     r.redraw |= self.toggle_recording();
@@ -1531,6 +1619,7 @@ impl FormWindow {
                     let rr = self.run_menu_command(id);
                     merge_reaction(r, rr);
                 }
+                Command::Action(a) if self.extra_command(&a, r) => {}
                 Command::Action(a) if self.forms_command(&a, r) => {}
                 Command::Action(a) if self.ml_command(&a, r) => {}
                 Command::Rate(src, v) => {
@@ -1548,6 +1637,9 @@ impl FormWindow {
                 Command::DropOnTab(k, ks, copy) => {
                     let rr = self.pl_drop_on_tab(k, &ks, copy);
                     merge_reaction(r, rr);
+                }
+                Command::SetPin(source, pin, value) => {
+                    r.redraw |= self.write_pin_anywhere(&source, &pin, &value);
                 }
                 // intelligente Playlist (W5): Entf blendet aus, Verschieben geht nicht
                 Command::RemoveEntries(ks) if self.shown_smart().is_some() => {
@@ -1727,6 +1819,8 @@ impl WindowContent for FormWindow {
             changed |= self.update();
         }
         changed |= self.visual_tick();
+        // A-B-Wiederholung (H5c)
+        changed |= self.ab_tick();
         changed |= self.qfi_tick_at(Instant::now());
         changed |= self.tip_tick_at(Instant::now());
         changed |= self.library_tick();
@@ -2091,6 +2185,13 @@ impl WindowContent for FormWindow {
     }
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
+        // H5c: Add-on-Pakete installieren (`addon-package.md` §2)
+        let (addons, paths): (Vec<PathBuf>, Vec<PathBuf>) =
+            paths.into_iter().partition(|p| addonctl::is_addon(p));
+        let mut installed = false;
+        for a in &addons {
+            installed |= self.install_addon(a);
+        }
         // Feed-Adressen abonnieren (Y5), der Rest wie bisher
         let (feeds, rest): (Vec<PathBuf>, Vec<PathBuf>) = paths
             .into_iter()
@@ -2104,7 +2205,7 @@ impl WindowContent for FormWindow {
             self.add_paths(&rest)
         };
         Reaction {
-            redraw: n > 0 || !feeds.is_empty(),
+            redraw: n > 0 || !feeds.is_empty() || installed,
             ..Reaction::default()
         }
     }
@@ -2241,7 +2342,8 @@ impl Live {
             | Command::RateEntries(..)
             | Command::SelectTab(_)
             | Command::MoveTab(..)
-            | Command::DropOnTab(..) => {}
+            | Command::DropOnTab(..)
+            | Command::SetPin(..) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;
@@ -3380,7 +3482,9 @@ mod tests {
             .submenu
             .clone()
             .unwrap();
-        assert_eq!(sub.len(), 2);
+        // H5c: zwei Skins, Trenner, „Skin installieren …“
+        assert_eq!(sub.len(), 4);
+        assert_eq!(sub[3].id, "skin.install");
         assert_eq!(sub[0].mark, jam_skin_engine::menu::Mark::Radio);
         assert_eq!(sub[1].mark, jam_skin_engine::menu::Mark::None);
         let r = win.run_menu_command(&sub[1].id);
@@ -3778,6 +3882,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// H5c (Antwort 451 Nr. 3): A-B-Wiederholung, Visualisierung, eigene Namen `cmd.…`,
+    /// `prvVolume` als Knopf, DSP-Hinweis.
+    #[test]
+    fn extra_commands_ab_visual_and_names() {
+        let (mut win, dir) = playlist_window("h5c-ab");
+        // gestoppt: A-B tut nichts
+        act(&mut win, "acPlayerRepeatPartAB");
+        assert_eq!(win.ab_repeat().a, None);
+        act(&mut win, "cmd.PlayerRepeatPartAB");
+        assert!(win.commands.unknown().is_empty());
+        // Visualisierung vor und zurück
+        let m0 = win.form.visual_mode();
+        act(&mut win, "acVisualNext");
+        assert_eq!(win.form.visual_mode(), m0.next());
+        act(&mut win, "cmd.VisualPrev");
+        assert_eq!(win.form.visual_mode(), m0);
+        // `prvVolume` als Knopf: stumm und wieder laut
+        let vol = |w: &FormWindow| w.live.as_ref().unwrap().session.player().volume();
+        let v0 = vol(&win);
+        act(&mut win, "prvVolume");
+        assert_eq!(vol(&win), 0.0);
+        act(&mut win, "prvVolume");
+        assert_eq!(vol(&win), v0);
+        act(&mut win, "DSPPluginInfo");
+        assert!(
+            win.commands.unknown().is_empty(),
+            "{:?}",
+            win.commands.unknown()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// H5c (Antwort 451 Nr. 4): eigene Inhalte für die noch unbekannten Menüs.
+    #[test]
+    fn extra_menus_have_items() {
+        use jam_skin_engine::{MenuRequest, PopupMenu};
+        let (mut win, dir) = playlist_window("h5c-menus");
+        for m in jam_skin_engine::EXTRA_MENUS {
+            assert!(
+                matches!(PopupMenu::parse(m), Some(PopupMenu::Extra(_))),
+                "{m}"
+            );
+            let items = win.menu_items(MenuRequest::Button(PopupMenu::parse(m).unwrap(), 0, 0));
+            assert!(!items.is_empty(), "{m}");
+        }
+        let jump = win.extra_menu_items("pmJump").unwrap();
+        assert!(jump.iter().any(|i| i.id == "search.quick"));
+        // Darstellung über das Menü wählen
+        assert!(win.run_menu_command("vis:scope").redraw);
+        assert_eq!(win.form.visual_mode(), jam_skin_engine::VisualMode::Scope);
+        assert!(win.extra_menu_items("pmUnbekannt").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// H5c (Antwort 451 Nr. 1): Pins von Elementen anderer Formulare erreichen das Fenster,
+    /// das sie hat; unbekannte Elemente ändern nichts.
+    #[test]
+    fn set_pin_reaches_window_with_element() {
+        let skin = testskin::skin_with_forms();
+        let mut win = FormWindow::load(&skin, "AIMPMainForm", "t".into()).unwrap();
+        let h = Handler(win.commands.clone());
+        assert!(win.form.find("MainCover").unwrap().visible);
+        assert!(h.set_pin("MainCover", "Visible", &jam_skin_engine::ExprValue::Int(0)));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(r.redraw);
+        assert!(!win.form.find("MainCover").unwrap().visible);
+        assert!(h.set_pin("Nirgends", "Visible", &jam_skin_engine::ExprValue::Int(0)));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(!r.redraw);
+    }
+
     fn act(w: &mut FormWindow, name: &str) -> Reaction {
         assert!(Handler(w.commands.clone()).execute(name), "{name}");
         let mut r = Reaction::default();
@@ -3814,6 +3991,8 @@ mod tests {
         );
         assert_eq!(act(&mut win, "acMainStayOnTop").on_top, Some(false));
         assert!(act(&mut win, "AIMPMainForm.Minimize").minimize);
+        // H5c: `<Formular>.Maximize` schaltet Maximieren um
+        assert!(act(&mut win, "AIMPMainForm.Maximize").maximize);
         // Entfernen: nicht ausgewählte, dann alle
         win.list_form_mut().key_down(ListKey::End);
         let sel = win.list_form().key_playlist_ui().unwrap().selected_items();
