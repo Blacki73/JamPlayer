@@ -1,6 +1,7 @@
 //! Podcasts im Hauptfenster (Y5, JamPlayer-Festlegung; Rückfragen 313 ff.).
 //!
-//! Die Abos ([`Library`]) liegen in `$XDG_DATA_HOME/jamplayer/podcasts.json`, geladene Folgen
+//! Die Abos ([`Library`]) liegen in der gemeinsamen Datenbank (H5d; bisher
+//! `$XDG_DATA_HOME/jamplayer/podcasts.json`, beim ersten Start übernommen), geladene Folgen
 //! unter `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>/`. Abrufe und Downloads laufen in eigenen
 //! Threads, der Takt holt die Ergebnisse. Aktualisiert wird beim Start (wenn es Abos gibt)
 //! und danach alle N Stunden (Einstellungen, Seite „Podcasts“).
@@ -64,6 +65,8 @@ pub struct PcState {
     pub lib: Option<Library>,
     /// Datenordner (Tests); sonst `$XDG_DATA_HOME/jamplayer`
     pub dir: Option<PathBuf>,
+    /// H5d: Datenbank (neben der Sitzung); `None` = Standardort
+    pub db: Option<PathBuf>,
     pub pane: Option<PcPane>,
     chan: Option<(Sender<Msg>, Receiver<Msg>)>,
     /// Abos im Abruf (Adressen)
@@ -132,14 +135,24 @@ impl FormWindow {
         if self.pc.lib.is_some() {
             return;
         }
-        let lib = match self.pc.dir.clone() {
-            Some(d) => Library::load(Some(d)),
+        let data = podcast::data_dir();
+        let lib = match (self.pc.dir.clone(), self.pc.db.clone()) {
+            (Some(d), _) => Library::load(Some(d)),
             // Unit-Tests lesen nie die Abos des Nutzers
-            None if cfg!(test) => Library {
+            (None, _) if cfg!(test) => Library {
                 root: std::env::temp_dir().join("jamplayer-test-podcasts"),
                 ..Library::default()
             },
-            None => Library::load(None),
+            // H5d: Datenbank neben der Sitzung, Folgen und alte Datei am bisherigen Ort
+            (None, Some(db)) => Library::open(
+                Some(db),
+                data.as_ref()
+                    .map(|d| d.join(podcast::STORE_FILE))
+                    .as_deref(),
+                data.map(|d| d.join(podcast::DIR_NAME))
+                    .unwrap_or_else(|| std::env::temp_dir().join("jamplayer-podcasts")),
+            ),
+            (None, None) => Library::load(None),
         };
         self.pc.lib = Some(lib);
     }
@@ -1359,7 +1372,7 @@ mod tests {
             win.pc.pane.as_ref().unwrap().subs[0].title,
             "Attrappen-Podcast"
         );
-        assert!(dir.join(podcast::STORE_FILE).is_file());
+        assert!(dir.join(jam_store::DB_FILE).is_file());
         // streamen
         assert!(win.pc_play(&feed, "g1"));
         wait(&mut win, "Position nicht gemerkt", |w| {

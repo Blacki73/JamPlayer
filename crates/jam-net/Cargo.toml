@@ -15,6 +15,8 @@ jam-playlist = { path = "../jam-playlist" }
 # Stream-Aufnahme (Y3): Namen nach Vorlage und Neukodieren über den Konverter, Tags
 jam-convert = { path = "../jam-convert" }
 jam-tags = { path = "../jam-tags" }
+# H5d: Podcasts in der gemeinsamen Datenbank
+jam-store = { path = "../jam-store" }
 # Datum/Uhrzeit im Namen einer Aufnahme ohne Aufteilen (wie jam-tags), MIT OR Apache-2.0
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Antworten des Radio-Browsers (Y3b); schon über jam-session im Baum

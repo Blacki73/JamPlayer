@@ -11,6 +11,7 @@
 //! - [`watch`] – Überwachung.
 //! - [`stats::PlayTracker`] – Zählregel für Wiedergaben.
 //! - [`service::LibraryService`] – alles zusammen mit Hintergrundthreads.
+//! - [`sqlstore`] – Ablage in der gemeinsamen SQLite-Datenbank (H5d).
 #![forbid(unsafe_code)]
 
 pub mod db;
@@ -20,6 +21,7 @@ pub mod query;
 pub mod scan;
 pub mod service;
 pub mod smart;
+pub mod sqlstore;
 pub mod stats;
 pub mod watch;
 

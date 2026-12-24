@@ -4,6 +4,11 @@
 //! Playlist, aktueller Titel mit Position, Wiedergabemodus, Warteschlange, Lesezeichen,
 //! Lautstärke sowie DSP- und Wiedergabeeinstellungen. Pfade, die kein gültiges UTF-8 sind,
 //! werden als Bytefolge gespeichert und bleiben so verlustfrei.
+//!
+//! H5d: Endet der Pfad auf `.db`, liegt die Sitzung in der gemeinsamen SQLite-Datenbank
+//! ([`sessdb`]; nur geänderte Zeilen werden geschrieben). Standardort ist jetzt
+//! `$XDG_CONFIG_HOME/jamplayer/jamplayer.db`; eine `session.json` daneben wird beim ersten
+//! Lesen übernommen.
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -16,6 +21,9 @@ use jam_playlist::{Bookmark, Entry, ItemRef, Location, PlayMode, PlaylistSet, Ra
 use serde::{Deserialize, Serialize};
 
 use crate::Session;
+
+#[path = "sessdb.rs"]
+pub mod sessdb;
 
 pub const VERSION: u32 = 1;
 
@@ -361,13 +369,21 @@ impl SessionState {
         Ok(s)
     }
 
-    /// Schreibt atomar (temporäre Datei, dann umbenennen).
+    /// Schreibt atomar (temporäre Datei, dann umbenennen); H5d: `.db` → Datenbank, nur
+    /// Änderungen, eine Transaktion.
     pub fn save(&self, path: &Path) -> Result<(), Error> {
+        if jam_store::is_db(path) {
+            return sessdb::save(path, self);
+        }
         write_atomic(path, self.to_json().as_bytes())
     }
 
-    /// Liest den Zustand; `Ok(None)`, wenn es noch keine Datei gibt.
+    /// Liest den Zustand; `Ok(None)`, wenn es noch keine Datei gibt. H5d: `.db` → Datenbank
+    /// (beim ersten Mal mit Übernahme von `session.json` daneben).
     pub fn load(path: &Path) -> Result<Option<Self>, Error> {
+        if jam_store::is_db(path) {
+            return sessdb::load(path);
+        }
         match std::fs::read_to_string(path) {
             Ok(text) => Self::from_json(&text).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -383,15 +399,42 @@ impl SessionState {
     pub fn is_empty(&self) -> bool {
         self.playlists.is_empty()
     }
+
+    /// Playlists ersetzen (Name, Einträge; Messungen und Tests, H5d).
+    #[doc(hidden)]
+    pub fn set_playlists(&mut self, lists: Vec<(String, Vec<Entry>)>) {
+        self.playlists = lists
+            .into_iter()
+            .map(|(name, entries)| PlaylistState {
+                name,
+                entries: entries.iter().map(EntryState::from).collect(),
+                ..PlaylistState::default()
+            })
+            .collect();
+    }
+
+    /// Einträge der Playlist `k` (Messungen und Tests, H5d).
+    #[doc(hidden)]
+    pub fn playlist_entries(&self, k: usize) -> Vec<Entry> {
+        self.playlists
+            .get(k)
+            .map(|p| p.entries.iter().map(EntryState::to_entry).collect())
+            .unwrap_or_default()
+    }
 }
 
-/// Standardort: `$XDG_CONFIG_HOME/jamplayer/session.json`, sonst `~/.config/jamplayer/…`.
+/// Standardort (H5d): die gemeinsame Datenbank `$XDG_CONFIG_HOME/jamplayer/jamplayer.db`,
+/// sonst `~/.config/jamplayer/jamplayer.db` (bisher `session.json` im selben Ordner).
 pub fn default_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("jamplayer").join("session.json"))
+    jam_store::paths::db_file()
+}
+
+/// Nach dem Speichern beim Beenden bzw. bei einer Panik: Datenbank auf den Stand bringen
+/// (WAL übertragen); bei einer JSON-Datei nichts.
+pub fn finish(path: &Path) {
+    if jam_store::is_db(path) {
+        sessdb::checkpoint(path);
+    }
 }
 
 impl Session {
@@ -547,6 +590,10 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), Error> {
 /// Antwort 443: die bisherige Fassung von `path` als `<name>.bak` behalten (eine Generation,
 /// ersetzt eine ältere); ohne Datei nichts. Atomar wie [`write_atomic`].
 pub fn keep_backup(path: &Path) -> Result<(), Error> {
+    // H5d: die Datenbank schreibt jede Änderung als Transaktion (alt oder neu, nie halb)
+    if jam_store::is_db(path) {
+        return Ok(());
+    }
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

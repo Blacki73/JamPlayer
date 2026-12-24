@@ -7,8 +7,10 @@ Usage:
   jamplayer --line [OPTIONS] [INPUT...]   Line mode
 
 Skin choice: --skin, else the skin used last, else the first skin (.acs5/.acs4/.acs3) in
-$XDG_DATA_HOME/jamplayer/skins (default ~/.local/share/jamplayer/skins). --skin takes a path
-or the name of a skin in that folder (with or without extension, e.g. --skin Fantasy). Files and
+~/.config/jamplayer/skins ($XDG_CONFIG_HOME/jamplayer/skins) and in the previous folder
+~/.local/share/jamplayer/skins ($XDG_DATA_HOME/jamplayer/skins); with equal names the first
+wins. "Install skin" writes to the first. --skin takes a path or the name of a skin in these
+folders (with or without extension, e.g. --skin Fantasy). Files and
 folders can be dragged onto the window (appended to the playlist). Without an audio device the
 window still opens; playback then runs without sound.
 Skin hints (e.g. unsupported sources) with JAMPLAYER_DEBUG=1 on stderr.
@@ -63,7 +65,11 @@ Options:
   --repeat M           off | track | all
   --codepage NAME      Encoding of older playlists without UTF-8 (default windows-1252)
   --save-playlist FILE  Save the assembled playlist (.m3u/.m3u8/.pls/.xspf)
-  --session FILE       Session file (default ~/.config/jamplayer/session.json)
+  --session FILE       Session (default ~/.config/jamplayer/jamplayer.db: database with the
+                       session, playlists, library and podcasts; on first start session.json
+                       next to it and library/library.json and podcasts.json from
+                       ~/.local/share/jamplayer are taken over, the originals stay).
+                       FILE.json keeps saving the session as JSON
   --no-session         Neither load nor save the session
   --skin FILE          Skin (.acs5/.acs4/.acs3) for the window; closing exits and
                        saves the session (with the skin)

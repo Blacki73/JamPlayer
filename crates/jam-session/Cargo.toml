@@ -11,6 +11,8 @@ publish = false
 jam-core = { path = "../jam-core" }
 jam-audio = { path = "../jam-audio" }
 jam-playlist = { path = "../jam-playlist" }
+# H5d: Sitzung in der gemeinsamen Datenbank, Ablageorte
+jam-store = { path = "../jam-store" }
 encoding_rs = "0.8"
 jam-dsp = { path = "../jam-dsp" }
 serde = { version = "1", features = ["derive"] }

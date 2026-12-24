@@ -128,7 +128,7 @@ impl FormWindow {
         )
     }
 
-    fn shown_len(&self) -> usize {
+    pub(super) fn shown_len(&self) -> usize {
         self.live
             .as_ref()
             .and_then(|l| {
@@ -337,6 +337,8 @@ impl FormWindow {
                 super::libctl::rating_items("rate:", self.playlist_menu_rating()),
             )
             .enabled(self.library.is_some() && (selected || focus.is_some())),
+            // H5d (Antwort zu 470): Deaktivieren/Aktivieren
+            self.disable_item(),
             // X4: Konverter für die gewählten Einträge
             MenuItem::new("convert", tr("menu.convert"))
                 .enabled(self.playlist_menu_paths().iter().any(|p| p.is_file())),
@@ -435,11 +437,7 @@ impl FormWindow {
     /// Untermenü „Skins“: Skins im Skin-Ordner, Radio-Punkt am laufenden.
     fn skins_items(&self) -> Vec<MenuItem> {
         let current = self.skin_path.as_deref().map(canonical);
-        let skins = self
-            .skins_dir
-            .as_deref()
-            .map(crate::start::skins_in)
-            .unwrap_or_default();
+        let skins = self.skin_list();
         // H5c: Add-on-Paket installieren (`addon-package.md` §2)
         let install = MenuItem::new("skin.install", tr("menu.skins.install"));
         if skins.is_empty() {
@@ -713,6 +711,7 @@ impl FormWindow {
             m if m.starts_with("misc.") => return self.misc_command(m).unwrap_or_default(),
             "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
             "locate" => self.locate(),
+            "entries.toggle_disabled" => r.redraw = self.toggle_disabled(),
             "info" => return self.open_info(),
             "about" => {
                 self.notice(tr("menu.about"), &about_text());

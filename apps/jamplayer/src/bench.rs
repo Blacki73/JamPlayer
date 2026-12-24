@@ -243,6 +243,11 @@ fn bench_a_skin_4x() {
 /// Anzahl der Titel in Fall B.
 const N: usize = 50_000;
 
+/// Dateien der Speicherung (H5d: gemeinsame Datenbank; vorher `library.json`,
+/// `session.json`).
+const STORE_LIBRARY: &str = "jamplayer.db";
+const STORE_SESSION: &str = "jamplayer.db";
+
 /// Titel `i` von 50 000 unter `root`: 500 Interpreten, je 10 Alben zu 10 Titeln.
 fn scanned(root: &Path, i: usize) -> Scanned {
     let (artist, album) = (i / 100, i / 10);
@@ -681,4 +686,122 @@ fn broken_images_reach_warning_list() {
         "{:?}",
         win.warnings()
     );
+}
+
+/// H5d: Speicherung von Bibliothek und Sitzung ohne Oberfläche, `LIB_N` Titel (Vorgabe 50 000;
+/// `make bench` misst 50 000 und 200 000): Start (Laden), Speicher, Suche, Gruppieren,
+/// Speichern einer Änderung; Sitzung mit einer Playlist von 50 000 Einträgen (ganz speichern,
+/// laden, eine Änderung speichern).
+#[test]
+#[ignore = "Messung, nur mit make bench"]
+fn bench_d_storage() {
+    use jam_library::{Filter, GroupBy};
+    let n: usize = std::env::var("LIB_N")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(N);
+    let case = format!("D Speicherung {n}");
+    let case = case.as_str();
+    let dir = tmp("store");
+    let file = dir.join(STORE_LIBRARY);
+    let root = Path::new("/bench/musik");
+    {
+        let mut lib = Library::new();
+        for i in 0..n {
+            lib.apply_scanned(scanned(root, i), 1);
+        }
+        let (_, t) = timed(|| lib.save(&file).unwrap());
+        report(case, "Bibliothek ganz speichern", ms(t), "ms");
+    }
+    report(case, "Datei Bibliothek", mib(dir_kb(&dir)), "MiB");
+    let base = status_kb("VmRSS:");
+    reset_peak();
+    let (mut lib, t) = timed(|| Library::load(&file).unwrap());
+    report(case, "Start: Bibliothek laden", ms(t), "ms");
+    assert_eq!(lib.len(), n);
+    report(
+        case,
+        "Speicher nach Laden (Zuwachs)",
+        mib(status_kb("VmRSS:").saturating_sub(base)),
+        "MiB",
+    );
+    for (q, label) in [
+        ("titel 4242", "Suche (wenige Treffer)"),
+        ("album 49", "Suche (1 %)"),
+        ("interpret", "Suche (alle)"),
+    ] {
+        let f = Filter::text(q);
+        let (hits, t) = timed(|| lib.query(&f, &[]).len());
+        assert!(hits > 0, "{q}");
+        report(case, label, ms(t), "ms");
+    }
+    let mut worst = Duration::ZERO;
+    for by in [
+        GroupBy::Artist,
+        GroupBy::AlbumArtist,
+        GroupBy::Album,
+        GroupBy::Genre,
+        GroupBy::Year,
+        GroupBy::Folder,
+    ] {
+        let (_, t) = timed(|| lib.groups(by, &Filter::default()).len());
+        worst = worst.max(t);
+    }
+    report(case, "Gruppieren (längste)", ms(worst), "ms");
+    let one = scanned(root, n / 2).path;
+    let (_, t) = timed(|| {
+        assert!(lib.record_play(&one, 100));
+        lib.save(&file).unwrap();
+    });
+    report(case, "Eine Änderung speichern", ms(t), "ms");
+    report(
+        case,
+        "Speicher Spitze (Zuwachs)",
+        mib(status_kb("VmHWM:").saturating_sub(base)),
+        "MiB",
+    );
+    drop(lib);
+    // Sitzung mit einer Playlist von 50 000 Einträgen
+    let sfile = dir.join(STORE_SESSION);
+    let mut st = jam_session::state::SessionState::default();
+    let entries: Vec<jam_playlist::Entry> = (0..N)
+        .map(|i| {
+            let s = scanned(root, i);
+            jam_playlist::Entry {
+                title: Some(s.tags.title.clone()),
+                artist: Some(s.tags.artist.to_string()),
+                duration: s.duration_ms.map(Duration::from_millis),
+                ..jam_playlist::Entry::file(s.path)
+            }
+        })
+        .collect();
+    st.set_playlists(vec![("Gross".into(), entries.clone())]);
+    let (_, t) = timed(|| st.save(&sfile).unwrap());
+    report(case, "Sitzung 50000 ganz speichern", ms(t), "ms");
+    let (loaded, t) = timed(|| {
+        jam_session::state::SessionState::load(&sfile)
+            .unwrap()
+            .unwrap()
+    });
+    report(case, "Sitzung 50000 laden", ms(t), "ms");
+    assert_eq!(loaded.playlist_entries(0).len(), N);
+    let mut changed = entries;
+    changed[N / 2].title = Some("geändert".into());
+    st.set_playlists(vec![("Gross".into(), changed)]);
+    let (_, t) = timed(|| st.save(&sfile).unwrap());
+    report(case, "Sitzung: Änderung speichern", ms(t), "ms");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Größe aller Dateien in `dir` (KiB, ohne Unterordner).
+fn dir_kb(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .map(|r| {
+            r.flatten()
+                .filter_map(|e| e.metadata().ok())
+                .filter(|m| m.is_file())
+                .map(|m| m.len() / 1024)
+                .sum()
+        })
+        .unwrap_or(0)
 }

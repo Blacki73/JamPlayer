@@ -3,7 +3,7 @@
 //! - Wege: Menü „Skins“ → „Skin installieren …“ (Dateiauswahl) und Ziehen einer
 //!   `.aimppack`/`.zip` auf das Fenster.
 //! - Genau eine `.acs5`/`.acs4` im Wurzelverzeichnis → in den Skin-Ordner
-//!   (`$XDG_DATA_HOME/jamplayer/skins`, [`crate::start::skins_dir`]) kopieren, danach Angebot
+//!   (H5d: `$XDG_CONFIG_HOME/jamplayer/skins`, [`crate::start::skins_dir`]) kopieren, danach Angebot
 //!   „Anwenden“; `.acs3`/`.acs2` ebenso mit Hinweis auf eingeschränkte Unterstützung.
 //! - Plugin-, Kodierer- und Symbolsatz-Pakete: Meldung, nichts installiert; sonst „Kein gültiges
 //!   Add-on-Paket“. Unsichere Pfade lehnen das Paket ab (`jam_skin_format::addon`).

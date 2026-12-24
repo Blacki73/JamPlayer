@@ -45,6 +45,16 @@ pub enum LoadError {
     TooNew(u32),
 }
 
+impl From<jam_store::Error> for LoadError {
+    fn from(e: jam_store::Error) -> Self {
+        match e {
+            jam_store::Error::TooNew(v) => LoadError::TooNew(v),
+            jam_store::Error::Io(e) => LoadError::Io(e),
+            jam_store::Error::Sql(e) => LoadError::Format(e.to_string()),
+        }
+    }
+}
+
 impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -126,6 +136,8 @@ struct Document {
 pub struct Library {
     tracks: Vec<Track>,
     by_path: HashMap<PathBuf, usize>,
+    /// H5d: Kennung → Stelle in `tracks`
+    by_id: HashMap<TrackId, usize>,
     orphans: Vec<Orphan>,
     /// Aus der Bibliothek entfernte Dateien (W2).
     excluded: HashSet<PathBuf>,
@@ -134,6 +146,10 @@ pub struct Library {
     generation: u64,
     /// Geteilte Zeichenketten der Titel (X1).
     pool: Interner,
+    /// H5d: Änderungen seit dem letzten Speichern in die Datenbank (Generation der Änderung)
+    pub(crate) changes: crate::sqlstore::ChangeLog,
+    /// H5d: Suchindex der Datenbank (FTS5), wenn die Bibliothek aus einer Datenbank stammt
+    pub(crate) index: Option<crate::sqlstore::SearchIndex>,
 }
 
 impl Library {
@@ -173,9 +189,14 @@ impl Library {
         self.by_path.get(path).map(|&k| &self.tracks[k])
     }
 
+    /// Stelle des Titels `id` in [`Library::tracks`].
+    pub(crate) fn position_of(&self, id: TrackId) -> Option<usize> {
+        self.by_id.get(&id).copied()
+    }
+
     /// Titel mit Kennung `id`.
     pub fn by_id(&self, id: TrackId) -> Option<&Track> {
-        self.tracks.iter().find(|t| t.id == id)
+        self.by_id.get(&id).map(|&k| &self.tracks[k])
     }
 
     /// Ungespeicherte Änderungen?
@@ -191,6 +212,30 @@ impl Library {
     fn touch(&mut self) {
         self.dirty = true;
         self.generation += 1;
+    }
+
+    /// Titel `id` geändert (H5d: beim nächsten Speichern schreiben).
+    fn touch_track(&mut self, id: TrackId) {
+        self.touch();
+        self.changes.track(id, self.generation);
+    }
+
+    fn touch_orphans(&mut self) {
+        self.touch();
+        self.changes.orphans_changed(self.generation);
+    }
+
+    fn touch_excluded(&mut self) {
+        self.touch();
+        self.changes.excluded_changed(self.generation);
+    }
+
+    /// Titel anhängen (Nachschlagetabellen mit).
+    fn push_track(&mut self, t: Track) {
+        let k = self.tracks.len();
+        self.by_path.insert(t.path.clone(), k);
+        self.by_id.insert(t.id, k);
+        self.tracks.push(t);
     }
 
     /// Muss die Datei (neu) gelesen werden?
@@ -210,7 +255,7 @@ impl Library {
             n += usize::from(self.remove(p, now));
             self.excluded.insert(p.clone());
         }
-        self.touch();
+        self.touch_excluded();
         n
     }
 
@@ -226,7 +271,7 @@ impl Library {
         self.excluded.retain(|p| !p.starts_with(dir));
         let changed = self.excluded.len() != before;
         if changed {
-            self.touch();
+            self.touch_excluded();
         }
         changed
     }
@@ -252,7 +297,7 @@ impl Library {
             }
             t.rekey(&mut self.pool);
             let id = t.id;
-            self.touch();
+            self.touch_track(id);
             return id;
         }
         let mut stats = match self
@@ -260,7 +305,11 @@ impl Library {
             .iter()
             .position(|o| o.fingerprint == s.fingerprint && o.size == s.size)
         {
-            Some(k) => self.orphans.swap_remove(k).stats,
+            Some(k) => {
+                let st = self.orphans.swap_remove(k).stats;
+                self.touch_orphans();
+                st
+            }
             None => Stats {
                 added: now,
                 ..Stats::default()
@@ -286,9 +335,9 @@ impl Library {
             keys: Default::default(),
         };
         t.rekey(&mut self.pool);
-        self.by_path.insert(t.path.clone(), self.tracks.len());
-        self.tracks.push(t);
+        self.push_track(t);
         self.touch();
+        self.changes.added(id, self.generation);
         id
     }
 
@@ -299,8 +348,9 @@ impl Library {
             return t.id;
         }
         let id = self.apply_scanned(s, now);
-        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) {
-            t.unindexed = true;
+        if let Some(&k) = self.by_id.get(&id) {
+            self.tracks[k].unindexed = true;
+            self.touch_track(id);
         }
         id
     }
@@ -311,10 +361,14 @@ impl Library {
             return false;
         };
         let t = self.tracks.swap_remove(k);
+        self.by_id.remove(&t.id);
         if k < self.tracks.len() {
             let moved = self.tracks[k].path.clone();
+            let moved_id = self.tracks[k].id;
             self.by_path.insert(moved, k);
+            self.by_id.insert(moved_id, k);
         }
+        let id = t.id;
         self.orphans.push(Orphan {
             fingerprint: t.fingerprint,
             size: t.size,
@@ -322,7 +376,8 @@ impl Library {
             removed: now,
             path: t.path,
         });
-        self.touch();
+        self.touch_orphans();
+        self.changes.removed(id, self.generation);
         true
     }
 
@@ -355,12 +410,14 @@ impl Library {
         self.orphans
             .retain(|o| now - o.removed <= ORPHAN_DAYS * 86_400);
         if self.orphans.len() != before {
-            self.touch();
+            self.touch_orphans();
         }
     }
 
     fn stats_mut(&mut self, path: &Path) -> Option<&mut Stats> {
         let k = *self.by_path.get(path)?;
+        let id = self.tracks[k].id;
+        self.touch_track(id);
         Some(&mut self.tracks[k].stats)
     }
 
@@ -375,7 +432,6 @@ impl Library {
         };
         s.play_count = s.play_count.saturating_add(1);
         s.last_played = Some(now);
-        self.touch();
         true
     }
 
@@ -385,7 +441,6 @@ impl Library {
             return false;
         };
         s.rating = stars.min(5);
-        self.touch();
         true
     }
 
@@ -399,7 +454,8 @@ impl Library {
         if let Some(&k) = self.by_path.get(path) {
             self.tracks[k].size = size;
             self.tracks[k].mtime_ns = mtime_ns;
-            self.touch();
+            let id = self.tracks[k].id;
+            self.touch_track(id);
         }
     }
 
@@ -483,18 +539,65 @@ impl Library {
         lib.excluded = d.excluded.into_iter().map(|e| e.path).collect();
         lib.tracks.reserve_exact(d.tracks.len());
         lib.by_path.reserve(d.tracks.len());
+        lib.by_id.reserve(d.tracks.len());
         for mut t in d.tracks {
+            if lib.by_path.contains_key(&t.path) || lib.by_id.contains_key(&t.id) {
+                continue;
+            }
+            t.rekey(&mut lib.pool);
+            lib.next_id = lib.next_id.max(t.id + 1);
+            lib.push_track(t);
+        }
+        lib.next_id = lib.next_id.max(d.next_id);
+        lib.dirty = dirty;
+        // H5d: aus JSON gelesen – in eine Datenbank ganz schreiben
+        lib.changes.all_changed(lib.generation);
+        lib
+    }
+
+    /// Aus Datenbankzeilen (H5d, [`crate::sqlstore`]): Titel, Waisen, Ausnahmen, nächste
+    /// Kennung. Nichts ist geändert.
+    pub(crate) fn from_rows(
+        tracks: Vec<Track>,
+        orphans: Vec<Orphan>,
+        excluded: HashSet<PathBuf>,
+        next_id: TrackId,
+        pool: Interner,
+    ) -> Library {
+        let mut lib = Library::new();
+        lib.pool = pool;
+        lib.orphans = orphans;
+        lib.excluded = excluded;
+        lib.tracks.reserve_exact(tracks.len());
+        lib.by_path.reserve(tracks.len());
+        lib.by_id.reserve(tracks.len());
+        for mut t in tracks {
             if lib.by_path.contains_key(&t.path) {
                 continue;
             }
             t.rekey(&mut lib.pool);
             lib.next_id = lib.next_id.max(t.id + 1);
-            lib.by_path.insert(t.path.clone(), lib.tracks.len());
-            lib.tracks.push(t);
+            lib.push_track(t);
         }
-        lib.next_id = lib.next_id.max(d.next_id);
-        lib.dirty = dirty;
+        lib.next_id = lib.next_id.max(next_id);
         lib
+    }
+
+    /// Ausnahmen (aus der Bibliothek entfernte Dateien), sortiert.
+    pub(crate) fn excluded_sorted(&self) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = self.excluded.iter().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// Nächste freie Kennung.
+    pub(crate) fn next_id(&self) -> TrackId {
+        self.next_id
+    }
+
+    /// Geteilte Zeichenketten aufräumen (vor dem Speichern).
+    pub(crate) fn prune_pool(&mut self) {
+        self.pool.prune();
     }
 
     /// Geteilte Zeichenketten (für Tests und Messungen).
@@ -503,8 +606,14 @@ impl Library {
     }
 
     /// Datei lesen; ohne Datei eine leere Bibliothek. Eine ältere Version wird angehoben und
-    /// die alte Datei als `<name>.v<N>.bak` aufbewahrt.
+    /// die alte Datei als `<name>.v<N>.bak` aufbewahrt. H5d: Endung `.db` → Datenbank
+    /// ([`crate::sqlstore`]).
     pub fn load(path: &Path) -> Result<Library, LoadError> {
+        if jam_store::is_db(path) {
+            return crate::sqlstore::LibraryDb::open(path)
+                .and_then(|db| db.load())
+                .map_err(LoadError::from);
+        }
         // aktuelle Version als Strom (X1: keine ganze Datei und kein JSON-Baum im Speicher)
         match std::fs::File::open(path) {
             Ok(f) => {
@@ -533,8 +642,13 @@ impl Library {
         Ok(lib)
     }
 
-    /// Schreibt die Datei (Ordner anlegen, Zwischendatei, Umbenennen).
+    /// Schreibt die Datei (Ordner anlegen, Zwischendatei, Umbenennen). H5d: Endung `.db` →
+    /// nur die Änderungen in die Datenbank.
     pub fn save(&mut self, path: &Path) -> std::io::Result<()> {
+        if jam_store::is_db(path) {
+            let db = crate::sqlstore::LibraryDb::open(path).map_err(std::io::Error::other)?;
+            return db.save(self).map_err(std::io::Error::other);
+        }
         self.pool.prune();
         let text = self.to_json();
         write_atomic(path, &text)?;
@@ -542,11 +656,13 @@ impl Library {
         Ok(())
     }
 
-    /// Als gespeichert markieren (nach [`write_atomic`] außerhalb einer Sperre).
+    /// Als gespeichert markieren (nach [`write_atomic`] bzw. dem Schreiben der Änderungen
+    /// außerhalb einer Sperre): Änderungen bis `generation` sind geschrieben.
     pub fn mark_saved(&mut self, generation: u64) {
         if self.generation == generation {
             self.dirty = false;
         }
+        self.changes.saved(generation);
     }
 }
 

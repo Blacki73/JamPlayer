@@ -1,5 +1,6 @@
 //! Warteschlange der Scrobbles (Y4): je Dienst und gehörtem Titel ein Eintrag, gespeichert in
-//! `$XDG_DATA_HOME/jamplayer/scrobble-queue.json` (sonst `~/.local/share/…`). Geschrieben wird
+//! `$XDG_CONFIG_HOME/jamplayer/scrobble-queue.json` (sonst `~/.config/…`; H5d, vom bisherigen
+//! Ort `~/.local/share/jamplayer` beim Start übernommen). Geschrieben wird
 //! über eine Zwischendatei mit anschließendem Umbenennen. Mehr als [`MAX_ENTRIES`] Einträge
 //! verdrängen die ältesten.
 
@@ -16,13 +17,8 @@ pub const MAX_ENTRIES: usize = 10_000;
 
 /// Standardort.
 pub fn default_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share"))
-        })?;
-    Some(base.join("jamplayer").join(FILE_NAME))
+    // H5d: im Konfigurationsordner (vom bisherigen Ort beim Start übernommen)
+    jam_store::paths::config_dir().map(|d| d.join(FILE_NAME))
 }
 
 /// Ein Eintrag.

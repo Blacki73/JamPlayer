@@ -2,8 +2,9 @@
 //!
 //! - [`feed`]: RSS 2.0 (mit iTunes-Namensraum) und Atom lesen.
 //! - [`opml`]: Abos als OPML exportieren und importieren.
-//! - Hier: Abos mit Folgen und Hörstand ([`Library`], gespeichert in
-//!   `$XDG_DATA_HOME/jamplayer/podcasts.json`), Abruf mit `ETag`/`Last-Modified`
+//! - Hier: Abos mit Folgen und Hörstand ([`Library`], H5d: gespeichert in der gemeinsamen
+//!   Datenbank `$XDG_CONFIG_HOME/jamplayer/jamplayer.db` ([`store`]), beim ersten Start aus
+//!   `$XDG_DATA_HOME/jamplayer/podcasts.json` übernommen), Abruf mit `ETag`/`Last-Modified`
 //!   ([`fetch`]), Zusammenführen ([`Subscription::merge`]), Herunterladen über eine
 //!   `.part`-Datei ([`download`]) nach `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>/` und
 //!   Aufräumen gehörter Folgen ([`Library::cleanup`]; nur eigene Dateien im Podcast-Ordner).
@@ -11,6 +12,7 @@
 pub mod feed;
 pub mod opml;
 pub mod search;
+pub mod store;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -285,10 +287,13 @@ impl Subscription {
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     pub subs: Vec<Subscription>,
-    /// `podcasts.json` (`None` = nur im Speicher)
+    /// Datenbank (H5d; bzw. eine `.json`-Datei) – `None` = nur im Speicher
     pub path: Option<PathBuf>,
     /// Ordner der geladenen Folgen
     pub root: PathBuf,
+    /// Stand der Zeilen in der Datenbank (nur Änderungen schreiben)
+    #[doc(hidden)]
+    pub saved: std::sync::Arc<std::sync::Mutex<store::Saved>>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -299,27 +304,72 @@ struct StoreFile {
 }
 
 impl Library {
-    /// Am Standardort (bzw. unter `dir`) laden; fehlt die Datei: leer.
+    /// Am Standardort laden (H5d: Datenbank im Konfigurationsordner, Folgen weiter unter
+    /// `$XDG_DATA_HOME/jamplayer/podcasts/`) bzw. unter `dir` (Tests: Datenbank, alte Datei und
+    /// Folgen dort). Beim ersten Mal wird `podcasts.json` übernommen; fehlt alles: leer.
     pub fn load(dir: Option<PathBuf>) -> Library {
-        let dir = dir.or_else(data_dir);
-        let (path, root) = match &dir {
-            Some(d) => (Some(d.join(STORE_FILE)), d.join(DIR_NAME)),
-            None => (None, std::env::temp_dir().join("jamplayer-podcasts")),
+        let (db, legacy, root) = match dir {
+            Some(d) => (
+                Some(d.join(jam_store::DB_FILE)),
+                Some(d.join(STORE_FILE)),
+                d.join(DIR_NAME),
+            ),
+            None => {
+                let data = data_dir();
+                (
+                    jam_store::paths::db_file(),
+                    data.as_ref().map(|d| d.join(STORE_FILE)),
+                    data.map(|d| d.join(DIR_NAME))
+                        .unwrap_or_else(|| std::env::temp_dir().join("jamplayer-podcasts")),
+                )
+            }
         };
-        let subs = path
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str::<StoreFile>(&t).ok())
-            .map(|s| s.subscriptions)
-            .unwrap_or_default();
-        Library { subs, path, root }
+        Self::open(db, legacy.as_deref(), root)
     }
 
-    /// Speichern (Zwischendatei, dann umbenennen).
+    /// Aus der Datenbank `db` (beim ersten Mal `legacy` übernehmen); Folgen unter `root`.
+    /// Fehler (z. B. Datenbank einer neueren Version): Meldung, nur im Speicher.
+    pub fn open(db: Option<PathBuf>, legacy: Option<&Path>, root: PathBuf) -> Library {
+        let Some(db) = db else {
+            return Library {
+                root,
+                ..Library::default()
+            };
+        };
+        match store::load(&db, legacy) {
+            Ok((subs, saved)) => Library {
+                subs,
+                path: Some(db),
+                root,
+                saved: std::sync::Arc::new(std::sync::Mutex::new(saved)),
+            },
+            Err(e) => {
+                eprintln!("Podcasts nicht geladen ({}): {e}", db.display());
+                Library {
+                    root,
+                    ..Library::default()
+                }
+            }
+        }
+    }
+
+    /// Zahl der Zeilen, die das nächste Speichern schreibt (Tests, H5d).
+    pub fn unsaved_rows(&self) -> usize {
+        let saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        store::changed_rows(&self.subs, &saved)
+    }
+
+    /// Speichern: Datenbank – nur geänderte Zeilen (H5d); `.json` – Zwischendatei, dann
+    /// umbenennen.
     pub fn save(&self) -> std::io::Result<()> {
         let Some(p) = &self.path else {
             return Ok(());
         };
+        if jam_store::is_db(p) {
+            let c = jam_store::open(p).map_err(std::io::Error::other)?;
+            let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+            return store::save(&c, &self.subs, &mut saved).map_err(std::io::Error::other);
+        }
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d)?;
         }
