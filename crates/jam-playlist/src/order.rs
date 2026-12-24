@@ -202,13 +202,19 @@ impl Navigator {
         Some(item)
     }
 
-    /// Vorheriger Titel: im Zufallsmodus aus dem Verlauf, sonst der vorige Eintrag.
+    /// Vorheriger Titel: im Zufallsmodus aus dem Verlauf, sonst der vorige Eintrag. S9
+    /// (BUG-067): deaktivierte Einträge werden wie beim Weiterschalten übersprungen.
     pub fn previous(&mut self, set: &PlaylistSet) -> Option<ItemRef> {
         self.invalidate();
+        let enabled = |item: ItemRef| {
+            set.get(item.playlist)
+                .and_then(|p| p.get(item.entry))
+                .is_some_and(|e| !e.disabled)
+        };
         let item = if self.mode.shuffle {
             loop {
                 let h = self.history.pop()?;
-                if Some(h) != self.current && exists(set, h) {
+                if Some(h) != self.current && enabled(h) {
                     break h;
                 }
             }
@@ -218,15 +224,21 @@ impl Navigator {
             if list.is_empty() {
                 return None;
             }
-            let i = list.index_of(cur.entry).unwrap_or(self.current_index);
-            let prev = match i.checked_sub(1) {
-                Some(p) => p.min(list.len() - 1),
-                None if self.mode.repeat == Repeat::Playlist => list.len() - 1,
-                None => return None,
-            };
+            let entries = list.entries();
+            let n = entries.len();
+            let i = list
+                .index_of(cur.entry)
+                .unwrap_or(self.current_index)
+                .min(n);
+            // Kandidaten rückwärts ab dem vorigen; mit „Playlist wiederholen“ ringsum
+            let wrap = self.mode.repeat == Repeat::Playlist;
+            let steps = if wrap { n } else { i };
+            let prev = (1..=steps)
+                .map(|k| (i + n - k) % n)
+                .find(|&p| !entries[p].disabled && entries[p].id != cur.entry)?;
             ItemRef {
                 playlist: cur.playlist,
-                entry: list.entries()[prev].id,
+                entry: entries[prev].id,
             }
         };
         self.current = Some(item);
@@ -376,6 +388,50 @@ mod tests {
     /// X2: gelöschte Playlist – keine Verweise mehr in Warteschlange und aktuellem Titel.
     /// H5c: deaktivierte Einträge werden beim Weiterschalten übersprungen (der Reihe nach,
     /// mit Wiederholung, zufällig); alle deaktiviert → Ende.
+    #[test]
+    fn previous_skips_disabled_entries() {
+        // S9 (BUG-067): A, B (deaktiviert), C – von C zurück zu A; mit Wiederholen ringsum
+        let mut set = PlaylistSet::new();
+        let pid = set.create("P");
+        let ids = set
+            .get_mut(pid)
+            .unwrap()
+            .add(["a", "b", "c"].map(Entry::file))
+            .unwrap();
+        set.get_mut(pid)
+            .unwrap()
+            .update(ids[1], |e| e.disabled = true);
+        let at = |entry| ItemRef {
+            playlist: pid,
+            entry,
+        };
+        let mut nav = Navigator::new(1);
+        nav.select(at(ids[2]), &set);
+        assert_eq!(nav.previous(&set), Some(at(ids[0])));
+        assert_eq!(nav.previous(&set), None, "am Anfang ohne Wiederholen");
+        nav.set_mode(PlayMode {
+            repeat: Repeat::Playlist,
+            ..nav.mode()
+        });
+        assert_eq!(nav.previous(&set), Some(at(ids[2])), "ringsum");
+        // Zufallsverlauf: deaktivierte überspringen
+        let mut nav = Navigator::new(1);
+        nav.set_mode(PlayMode {
+            shuffle: true,
+            ..nav.mode()
+        });
+        set.get_mut(pid)
+            .unwrap()
+            .update(ids[1], |e| e.disabled = false);
+        for k in [0, 1, 2] {
+            nav.select(at(ids[k]), &set);
+        }
+        set.get_mut(pid)
+            .unwrap()
+            .update(ids[1], |e| e.disabled = true);
+        assert_eq!(nav.previous(&set), Some(at(ids[0])));
+    }
+
     #[test]
     fn disabled_entries_are_skipped() {
         let (mut set, pid, items) = setup(4);

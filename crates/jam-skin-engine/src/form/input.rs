@@ -367,6 +367,7 @@ impl Form {
                 let hit = self.hit_test(x, y);
                 r.redraw = self.update_rating_hover(hit.as_ref(), x, y);
                 r.redraw |= self.update_hover(hit);
+                r.redraw |= self.update_library_hover(Some((x, y)));
             }
             Press::Rating(t) => {
                 let hit = self.hit_test(x, y).filter(|h| *h == t);
@@ -410,6 +411,7 @@ impl Form {
         if self.input.press == Press::None {
             r.redraw = self.update_hover(None);
             r.redraw |= self.update_rating_hover(None, 0, 0);
+            r.redraw |= self.update_library_hover(None);
         }
         if self.input.capture.is_none() {
             if let Some(old) = self.input.script_hover.take() {

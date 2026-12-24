@@ -100,6 +100,11 @@ pub struct PcState {
     /// R4: Hörstand je Datei bzw. Adresse für die Playlist und sein Stand
     pub progress: HashMap<PathBuf, String>,
     pub progress_gen: u64,
+    /// S1 (W7): Dateien und Adressen aller Folgen (ohne Bewertung); Stand wie `progress_gen`
+    pub episodes: HashSet<PathBuf>,
+    /// S7 (BUG-064): zuletzt gewählte andere Sortierung der Playlist „Podcasts“ (Schlüssel,
+    /// absteigend); gilt nach jedem Abgleich, bis wieder nach Datum sortiert wird
+    pub manual_sort: Option<(jam_playlist::SortKey, bool)>,
     /// R4: zuletzt gesehene Stelle der laufenden Folge (Abo, Kennung, Position, Dauer in ms),
     /// um das natürliche Ende zwischen zwei Takten zu erkennen
     last_pos: Option<((String, String), u64, u64)>,
@@ -261,6 +266,7 @@ impl FormWindow {
                 .is_some_and(|p| p.name == PODCAST_PLAYLIST && p.smart.is_none())
         });
         if podcasts {
+            self.pc.manual_sort = None;
             self.settings.podcasts.sort = if newest_first {
                 PodcastSort::NewestFirst
             } else {
@@ -312,23 +318,70 @@ impl FormWindow {
             return false;
         };
         let mut m = HashMap::new();
+        let mut eps = HashSet::new();
         for (k, s) in lib.subs.iter().enumerate() {
             for e in &s.episodes {
+                let file = lib.file_location(k, e);
+                eps.insert(PathBuf::from(&e.url));
+                if let Some(p) = &file {
+                    eps.insert(p.clone());
+                }
                 let Some(label) = progress_label(e) else {
                     continue;
                 };
-                if let Some(p) = lib.file_location(k, e) {
+                if let Some(p) = file {
                     m.insert(p, label.clone());
                 }
                 m.insert(PathBuf::from(&e.url), label);
             }
         }
-        if m == self.pc.progress {
+        if m == self.pc.progress && eps == self.pc.episodes {
             return false;
         }
         self.pc.progress = m;
+        self.pc.episodes = eps;
         self.pc.progress_gen += 1;
         true
+    }
+
+    /// S7 (BUG-064): Sortierung der angezeigten Playlist über das Menü (`sort.*`, außer Datum
+    /// und Zufall). Bei der Playlist „Podcasts“ merken, damit der Abgleich sie beibehält;
+    /// „umkehren“ dreht die gemerkte bzw. die Datumsreihenfolge.
+    pub fn pc_note_sort(&mut self, id: &str) {
+        use jam_playlist::SortKey;
+        let podcasts = self.live.as_ref().is_some_and(|l| {
+            let s = &l.session;
+            super::shown_playlist(s)
+                .and_then(|id| s.playlists.get(id))
+                .is_some_and(|p| p.name == PODCAST_PLAYLIST && p.smart.is_none())
+        });
+        if !podcasts {
+            return;
+        }
+        let key = match id {
+            "sort.title" => SortKey::Title,
+            "sort.artist" => SortKey::Artist,
+            "sort.album" => SortKey::Album,
+            "sort.folder" => SortKey::Path,
+            "sort.filename" => SortKey::FileName,
+            "sort.duration" => SortKey::Duration,
+            "sort.reverse" => {
+                match self.pc.manual_sort.as_mut() {
+                    Some((_, desc)) => *desc = !*desc,
+                    None => {
+                        self.settings.podcasts.sort = match self.settings.podcasts.sort {
+                            PodcastSort::NewestFirst => PodcastSort::OldestFirst,
+                            PodcastSort::OldestFirst => PodcastSort::NewestFirst,
+                            PodcastSort::Feed => PodcastSort::Feed,
+                        };
+                        self.save_settings();
+                    }
+                }
+                return;
+            }
+            _ => return,
+        };
+        self.pc.manual_sort = Some((key, false));
     }
 
     /// R7: Zielordner neuer Folgen: Einstellung, sonst `<Musikordner>/Podcasts`. In Tests
@@ -443,7 +496,14 @@ impl FormWindow {
             }
         }
         wanted.extend(rest);
-        let changed = list.replace_keeping(wanted, playing);
+        let mut changed = list.replace_keeping(wanted, playing);
+        // S7 (BUG-064): eine andere gewählte Sortierung (Titel, Interpret …) bleibt erhalten
+        if let Some((key, desc)) = self.pc.manual_sort {
+            let before: Vec<_> = list.entries().iter().map(|e| e.id).collect();
+            if list.sort(key, desc).is_ok() {
+                changed |= list.entries().iter().map(|e| e.id).ne(before);
+            }
+        }
         if changed {
             s.refresh();
             self.update();
@@ -1625,6 +1685,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (player, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
         player.set_volume(0.0);
+        // gemeinsames Radio: nicht gleichzeitig mit anderen Strom-Tests
+        let _radio = crate::radio::TEST_RADIO_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         crate::radio::attach(&player, 2, 0);
         // Ausgabe abnehmen (doppelte Geschwindigkeit)
         std::thread::spawn(move || {
@@ -1756,6 +1820,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (player, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
         player.set_volume(0.0);
+        // gemeinsames Radio: nicht gleichzeitig mit anderen Strom-Tests
+        let _radio = crate::radio::TEST_RADIO_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         crate::radio::attach(&player, 2, 0);
         std::thread::spawn(move || {
             let mut buf = vec![0f32; 160];
@@ -1951,6 +2019,107 @@ mod tests {
         assert!(!looks_like_feed("http://h/live"));
         assert!(!looks_like_feed("http://h/podcast/folge.mp3"));
         assert!(!looks_like_feed("/home/x/feed.xml"));
+    }
+
+    /// S7 (BUG-064): Die Sortierung der Playlist „Podcasts“ (Datum, neueste bzw. älteste
+    /// zuerst) bleibt nach „Als gehört markieren“ / „Als nicht gehört markieren“ und nach jedem
+    /// Abgleich erhalten – auch mit mehreren Abos, deren Folgen sich zeitlich mischen.
+    #[test]
+    fn podcast_sort_kept_after_marking() {
+        let (player, pipe) = Player::offline(AudioSpec::new(8000, 1));
+        std::mem::forget(pipe);
+        player.set_volume(0.0);
+        let mut session = Session::new(player, 1);
+        session.playlists.create("Default");
+        let (skin, _) = load_skin(&testskin::acs5_playlist()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        let dir = std::env::temp_dir().join(format!("jam-s7-pc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        win.pc.dir = Some(dir.clone());
+        win.set_settings(Settings::default(), None);
+        let day = 86_400;
+        let ep = |g: &str, d: i64| podcast::Episode {
+            guid: g.into(),
+            title: g.into(),
+            url: format!("http://127.0.0.1:9/{g}.mp3"),
+            published: Some(1_790_000_000 + d * day),
+            ..Default::default()
+        };
+        let sub = |url: &str, eps: Vec<podcast::Episode>| podcast::Subscription {
+            title: url.into(),
+            episodes: eps,
+            ..podcast::Subscription::new(url)
+        };
+        win.pc.lib = Some(Library {
+            root: dir.clone(),
+            subs: vec![
+                sub(
+                    "http://127.0.0.1:9/a.xml",
+                    vec![ep("a5", 5), ep("a3", 3), ep("a1", 1)],
+                ),
+                sub("http://127.0.0.1:9/b.xml", vec![ep("b4", 4), ep("b2", 2)]),
+            ],
+            ..Library::default()
+        });
+        win.pc_sync_playlist();
+        let titles = |w: &FormWindow| -> Vec<String> {
+            let s = &w.live.as_ref().unwrap().session;
+            s.playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap()
+                .entries()
+                .iter()
+                .map(|e| e.title.clone().unwrap_or_default())
+                .collect()
+        };
+        assert_eq!(titles(&win), ["a5", "b4", "a3", "b2", "a1"]);
+        {
+            let s = &mut win.live.as_mut().unwrap().session;
+            let id = s
+                .playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap()
+                .id;
+            s.playlists.set_active(id).unwrap();
+        }
+        win.update();
+        // „b4“ (Zeile 2) als gehört markieren: Rest bleibt neueste zuerst
+        win.list_form_mut().key_playlist_select(&[1]);
+        assert!(win.run_menu_command("pc.mark_played").redraw);
+        assert_eq!(titles(&win), ["a5", "a3", "b2", "a1"]);
+        win.pc_sync_playlist();
+        win.update();
+        assert_eq!(titles(&win), ["a5", "a3", "b2", "a1"], "Abgleich");
+        // älteste zuerst, dann „a3“ markieren und wieder abgleichen
+        assert!(win.run_menu_command("sort.date_asc").redraw);
+        assert_eq!(titles(&win), ["a1", "b2", "a3", "a5"]);
+        win.list_form_mut().key_playlist_select(&[2]);
+        assert!(win.run_menu_command("pc.mark_played").redraw);
+        assert_eq!(titles(&win), ["a1", "b2", "a5"]);
+        win.pc_sync_playlist();
+        win.update();
+        assert_eq!(titles(&win), ["a1", "b2", "a5"], "Abgleich");
+        // andere Sortierung (Titel, umgekehrt) bleibt nach Markieren und Abgleich
+        assert!(win.run_menu_command("sort.title").redraw);
+        assert!(win.run_menu_command("sort.reverse").redraw);
+        assert_eq!(titles(&win), ["b2", "a5", "a1"]);
+        win.list_form_mut().key_playlist_select(&[0]);
+        assert!(win.run_menu_command("pc.mark_played").redraw);
+        assert_eq!(titles(&win), ["a5", "a1"]);
+        // wieder ungehört (über die Bibliothek der Abos), Abgleich: Titel absteigend
+        for (k, g) in [(1, "b4"), (0, "a3")] {
+            let lib = win.pc.lib.as_mut().unwrap();
+            lib.subs[k].episode_mut(g).unwrap().mark_played(false, 1);
+        }
+        win.pc_sync_playlist();
+        win.update();
+        assert_eq!(titles(&win), ["b4", "a5", "a3", "a1"], "Titel absteigend");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// F6c: Playlist „Podcasts“: ungehörte Folgen je Abo, Album = Podcast, Interpret = Autor;

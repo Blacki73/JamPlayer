@@ -361,7 +361,8 @@ impl FormWindow {
             )
             .glyph(5)
             .enabled(focus.and_then(|k| self.entry_path(k)).is_some()),
-            // Bewertung (W3): ausgewählte Einträge, sonst der fokussierte
+            // Bewertung (W3): ausgewählte Einträge, sonst der fokussierte; S1 (W7): fehlt, wenn
+            // nur Podcast-Folgen betroffen sind
             MenuItem::submenu(
                 "rating",
                 tr("ml.menu.rating"),
@@ -407,6 +408,11 @@ impl FormWindow {
                 MenuItem::new("pc.mark_played", tr("menu.pc.mark_played"))
                     .enabled(eps.iter().any(|e| !e.3)),
             );
+        }
+        // S1 (W7): nur Podcast-Folgen betroffen → keine „Bewertung“
+        let paths = self.playlist_menu_locations();
+        if !paths.is_empty() && paths.iter().all(|p| self.pc.episodes.contains(p)) {
+            v.retain(|m| m.id != "rating");
         }
         v
     }
@@ -569,14 +575,19 @@ impl FormWindow {
         );
         // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
         // als Popup, V6)
-        // W2: Musikbibliothek (Haken = Fenster offen)
+        // W2: Musikbibliothek (Haken = Fenster offen); S8 (BUG-066): eingebettet der Bereich
+        // `MusicLibraryFrame` (Haken = sichtbar)
+        let docked_lib = self.form.docked_shown(super::mlwin::ML_FORM);
         v.push(
             with_key(
                 MenuItem::new("library", tr("menu.library")),
                 self.bindings.label("library"),
             )
-            .mark(Mark::Check, self.library_open())
-            .enabled(self.has_library_window()),
+            .mark(
+                Mark::Check,
+                docked_lib.unwrap_or_else(|| self.library_open()),
+            )
+            .enabled(docked_lib.is_some() || self.has_library_window()),
         );
         v.push(
             MenuItem::new("infobox", tr("menu.infobox"))
@@ -794,8 +805,14 @@ impl FormWindow {
                 r.redraw = self.set_infobox_open(open);
             }
             "library" => {
-                let open = !self.library_open();
-                r.redraw = self.set_library_open(open);
+                // S8 (BUG-066): eingebettete Bibliothek wie der Knopf `MusicLibraryFrame.Visible`
+                if self.form.docked_shown(super::mlwin::ML_FORM).is_some() {
+                    let a = format!("{}.Visible", super::mlwin::ML_FORM);
+                    self.window_command(&a, &mut r);
+                } else {
+                    let open = !self.library_open();
+                    r.redraw = self.set_library_open(open);
+                }
             }
             "qfi" => {
                 let on = !self.quick_info_enabled();
@@ -926,6 +943,8 @@ impl FormWindow {
 
     /// Doppelte/nicht vorhandene entfernen, sortieren.
     fn edit_playlist(&mut self, id: &str) -> bool {
+        // S7 (BUG-064): Sortierung der Playlist „Podcasts“ merken
+        self.pc_note_sort(id);
         let Some(live) = self.live.as_mut() else {
             return false;
         };

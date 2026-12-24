@@ -820,6 +820,53 @@ impl Form {
         (style, off)
     }
 
+    /// S10 (BUG-065): Schriftfarbe einer Bibliothekszeile aus der Stilgruppe (`RowColor*Text`,
+    /// als Wert oder `ID`): fokussiert `RowColorFocusedText`, ausgewählt
+    /// `RowColorSelectedText` bzw. `RowColorSelectedTextInactive` (jeweils die anderen
+    /// ersatzweise), unter der Maus `RowColorHoveredText`, sonst `RowColorText`; ohne diese
+    /// die Farbe der Schrift `Font`.
+    fn ml_text_color(&self, i: usize, font: u32, focus: bool, sel: bool, hover: bool) -> u32 {
+        const FOCUS: [&str; 3] = [
+            "RowColorFocusedText",
+            "RowColorSelectedText",
+            "RowColorSelectedTextInactive",
+        ];
+        const SEL: [&str; 3] = [
+            "RowColorSelectedText",
+            "RowColorSelectedTextInactive",
+            "RowColorFocusedText",
+        ];
+        let names: &[&str] = if focus {
+            &FOCUS
+        } else if sel {
+            &SEL
+        } else if hover {
+            &["RowColorHoveredText"]
+        } else {
+            &[]
+        };
+        names
+            .iter()
+            .chain(std::iter::once(&"RowColorText"))
+            .find_map(|n| self.ml_color(i, n))
+            .unwrap_or(font)
+    }
+
+    /// Farbe `name` einer Bibliotheksliste: wie [`Self::lcolor`], beim Gruppierungsbaum
+    /// außerdem aus `StyleTreeList` (auch unter `StyleFilterBox`, nach der Umwandlung,
+    /// `skin-migration.md` v0.5 §4.7).
+    fn ml_color(&self, i: usize, name: &str) -> Option<u32> {
+        self.lcolor(i, name).or_else(|| {
+            let ps = &self.nodes[i].properties;
+            let tree = find_in(ps, "StyleTreeList").or_else(|| {
+                find_in(ps, "StyleFilterBox").and_then(|f| find_in(&f.children, "StyleTreeList"))
+            })?;
+            let e = find_in(&tree.children, name)?;
+            let c = ColorRef::parse_property(e, &mut Vec::new())?;
+            self.resources.resolve_color(&c)
+        })
+    }
+
     /// Fläche einer ausgewählten Zeile: Schriftfarbe mit Deckkraft 0x50 [Festlegung W2,
     /// Rückfrage 223]; Fokus als 1 Pixel Rahmen in der Schriftfarbe mit Deckkraft 0xA0.
     fn ml_mark_row(ops: &mut Vec<Op>, row: Rect, area: Rect, color: u32, sel: bool, focus: bool) {
@@ -853,21 +900,19 @@ impl Form {
         pitch: i32,
         x0: i32,
     ) {
-        let (style, [ol, _, or, _]) = self.ml_text_offsets(i, true);
+        let (base, [ol, _, or, _]) = self.ml_text_offsets(i, true);
+        let plain = self.ml_text_color(i, base.color, false, false, false);
         let mut y = area.y;
         for k in lib.scroll..lib.rows.len() {
             if y >= area.bottom() {
                 break;
             }
             let row = Rect::new(area.x, y, area.w, rh);
-            Self::ml_mark_row(
-                ops,
-                row,
-                area,
-                style.color,
-                lib.is_selected(k),
-                lib.focus == Some(k),
-            );
+            let (sel, focus) = (lib.is_selected(k), lib.focus == Some(k));
+            Self::ml_mark_row(ops, row, area, plain, sel, focus);
+            let hover = self.library_hover == Some(crate::library::LibraryHit::Row(k));
+            let mut style = base.clone();
+            style.color = self.ml_text_color(i, base.color, focus, sel, hover);
             let mut x = x0;
             for (c, (_, w, _)) in ML_COLUMNS.iter().enumerate() {
                 let cell = lib.rows[k].get(c).map(String::as_str).unwrap_or("");
@@ -898,7 +943,8 @@ impl Form {
         rh: i32,
         pitch: i32,
     ) {
-        let (style, [ol, _, or, _]) = self.ml_text_offsets(i, false);
+        let (base, [ol, _, or, _]) = self.ml_text_offsets(i, false);
+        let plain = self.ml_text_color(i, base.color, false, false, false);
         let mut y = area.y;
         for k in lib.tree_scroll..lib.tree.len() {
             if y >= area.bottom() {
@@ -907,7 +953,11 @@ impl Form {
             let node = &lib.tree[k];
             let row = Rect::new(area.x, y, area.w, rh);
             let sel = lib.tree_selected == Some(k);
-            Self::ml_mark_row(ops, row, area, style.color, sel, false);
+            Self::ml_mark_row(ops, row, area, plain, sel, false);
+            // der gewählte Knoten ist zugleich der fokussierte
+            let hover = self.library_hover == Some(crate::library::LibraryHit::TreeNode(k));
+            let mut style = base.clone();
+            style.color = self.ml_text_color(i, base.color, sel, sel, hover);
             let ind = ol + crate::library::TREE_INDENT * i32::from(node.depth);
             let tr = Rect::new(area.x + ind, y, (area.w - ind - or).max(0), rh);
             let clip = row.intersect(&area);
@@ -936,6 +986,26 @@ impl Form {
     /// Treffer in Baum oder Tabelle der Bibliothek unter (`x`, `y`), auch in eingebetteten
     /// Formularen (W2).
     pub fn library_hit(&self, x: i32, y: i32) -> Option<crate::library::LibraryHit> {
+        self.library_hit_own(x, y)
+            .or_else(|| self.docked.iter().find_map(|d| d.form.library_hit(x, y)))
+    }
+
+    /// S10 (BUG-065): Zeile unter der Maus (Tabelle bzw. Baum) für `RowColorHoveredText`,
+    /// auch in eingebetteten Formularen; `None` beim Verlassen. `true` bei Änderung.
+    pub(in crate::form) fn update_library_hover(&mut self, at: Option<(i32, i32)>) -> bool {
+        use crate::library::LibraryHit;
+        let hit = at
+            .and_then(|(x, y)| self.library_hit_own(x, y))
+            .filter(|h| matches!(h, LibraryHit::Row(_) | LibraryHit::TreeNode(_)));
+        let mut changed = hit != self.library_hover;
+        self.library_hover = hit;
+        for d in &mut self.docked {
+            changed |= d.form.update_library_hover(at);
+        }
+        changed
+    }
+
+    fn library_hit_own(&self, x: i32, y: i32) -> Option<crate::library::LibraryHit> {
         use crate::library::LibraryHit;
         let lib = self.pin_source.library();
         for k in self.ml_lists() {
@@ -972,7 +1042,7 @@ impl Form {
                 }
             });
         }
-        self.docked.iter().find_map(|d| d.form.library_hit(x, y))
+        None
     }
 
     /// Stern unter (`x`, `y`) in den Spalten „Rating“/„User Rating“ der Tabelle (W4, nach

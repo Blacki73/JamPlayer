@@ -42,6 +42,8 @@ pub struct PlPane {
     pub generation: u64,
     /// durchsichtiger Rand des letzten Bilds
     pub insets: Insets,
+    /// S2 (BUG-062): abgedockt, aber ausgeblendet (`PlaylistFrame.Visible`, Schließen-Knopf)
+    pub hidden: bool,
 }
 
 /// Ablösbares Formular: das erste in einem Dock-Bereich des Hauptformulars.
@@ -54,6 +56,7 @@ pub fn pane_of(form: &Form) -> Option<PlPane> {
         size: (1, 1),
         generation: 0,
         insets: Insets::default(),
+        hidden: false,
     })
 }
 
@@ -120,6 +123,14 @@ impl FormWindow {
             return Reaction::default();
         };
         let rect = self.form.docked_form_rect(&name);
+        // S2 (BUG-061): ACS4 – das Hauptfenster verliert nur die Höhe des Dock-Bereichs
+        let fold = self
+            .acs4
+            .then(|| {
+                self.form.layout(self.size);
+                self.form.docked_extent(&name)
+            })
+            .flatten();
         if !self.form.undock(&name) {
             return Reaction::default();
         }
@@ -138,11 +149,20 @@ impl FormWindow {
         };
         if let Some(p) = self.pl.as_mut() {
             p.open = true;
+            p.hidden = false;
             p.size = size;
             p.pos = pos;
             p.generation += 1;
         }
-        let main = self.form.initial_size();
+        let main = match fold {
+            Some(e) => {
+                self.folds.insert(name.to_ascii_lowercase(), e);
+                let s = clamp_to(&self.form, (self.size.0, self.size.1.saturating_sub(e.1)));
+                self.size = s;
+                s
+            }
+            None => self.form.initial_size(),
+        };
         Reaction {
             redraw: true,
             resize: Some(main),
@@ -161,11 +181,27 @@ impl FormWindow {
         }
         if let Some(p) = self.pl.as_mut() {
             p.open = false;
+            p.hidden = false;
             p.generation += 1;
         }
+        // S2 (BUG-061): ACS4 – das Hauptfenster wächst um die Höhe des Dock-Bereichs
+        let resize = if self.acs4 {
+            self.form.set_docked_shown(&name, true);
+            let e = self
+                .folds
+                .get(&name.to_ascii_lowercase())
+                .copied()
+                .or_else(|| self.form.docked_initial_extent(&name))
+                .unwrap_or_default();
+            let s = clamp_to(&self.form, (self.size.0, self.size.1 + e.1));
+            self.size = s;
+            s
+        } else {
+            self.form.initial_size()
+        };
         Reaction {
             redraw: true,
-            resize: Some(self.form.initial_size()),
+            resize: Some(resize),
             ..Reaction::default()
         }
     }
@@ -181,7 +217,7 @@ impl FormWindow {
 
     /// Fensterliste: das abgelöste Formular.
     pub(super) fn pl_specs(&self) -> Vec<ExtraSpec> {
-        let Some(p) = self.pl.as_ref().filter(|p| p.open) else {
+        let Some(p) = self.pl.as_ref().filter(|p| p.open && !p.hidden) else {
             return Vec::new();
         };
         let Some(f) = self.form.undocked_form(&p.name) else {

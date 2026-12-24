@@ -94,6 +94,19 @@ impl FormWindow {
             }
             return true;
         }
+        // S2 (BUG-062): abgedockte Playlist – ihr eigenes Fenster aus- bzw. einblenden (auch
+        // ihr Schließen-Knopf)
+        let stem = jam_skin_format::strip_extension(form).to_ascii_lowercase();
+        if let Some(p) = self
+            .pl
+            .as_mut()
+            .filter(|p| p.open && p.name.to_ascii_lowercase() == stem)
+        {
+            p.hidden = !p.hidden;
+            p.generation += 1;
+            r.redraw = true;
+            return true;
+        }
         // R2c (BUG-058): ACS4 – aufklappen bzw. einklappen, das Fenster folgt
         if self.acs4 {
             if let Some(size) = self.fold_toggle(form) {
@@ -254,6 +267,166 @@ mod tests {
         w.set_skin(Path::new("/nirgends/Klappen.acs4"), None);
         w.restore_layout(layout);
         w
+    }
+
+    /// S8 (BUG-066): ACS4-Muster mit eingebetteter Bibliothek und ohne Equalizer-Formular.
+    /// Hauptmenü: „Musikbibliothek“ ist wählbar, ihr Haken folgt dem Bereich
+    /// `MusicLibraryFrame`, die Wahl klappt ihn auf und zu (das Fenster folgt); „Equalizer“ ist
+    /// wählbar und öffnet das eigene Equalizer-Fenster: Schieber, Ein/Aus, Voreinstellung,
+    /// Zurücksetzen und Schließen wirken auf den Equalizer der Sitzung.
+    #[test]
+    fn acs4_menu_library_frame_and_own_equalizer() {
+        use super::super::eqwin::EQ_KEY;
+        use super::super::owneq::OWN_EQ_SIZE;
+        use jam_render::window::WindowContent;
+        let (tw, th) = testskin::FRAMES_TOP;
+        let mut win = frames_window(&WindowLayout::default());
+        let (player, pipe) = jam_audio::Player::offline(jam_core::AudioSpec::new(8000, 1));
+        std::mem::forget(pipe);
+        win.attach(jam_session::Session::new(player, 1));
+        let size = win.initial_size();
+        assert_eq!(size, (tw, th), "kompakt");
+        win.render(size).unwrap();
+        assert!(!win.skin_has_equalizer());
+        let main = |w: &FormWindow, id: &str| {
+            w.main_menu()
+                .into_iter()
+                .find(|m| m.id == id)
+                .unwrap_or_else(|| panic!("{id} fehlt"))
+        };
+        let lib = main(&win, "library");
+        assert!(lib.enabled, "Musikbibliothek wählbar");
+        assert_eq!(lib.mark, jam_skin_engine::menu::Mark::None);
+        let r = win.run_menu_command("library");
+        assert_eq!(
+            r.resize,
+            Some((tw, th + testskin::FRAMES_ML_H)),
+            "aufgeklappt"
+        );
+        assert_eq!(win.form.docked_shown("MusicLibraryFrame"), Some(true));
+        let lib = main(&win, "library");
+        assert_eq!(lib.mark, jam_skin_engine::menu::Mark::Check);
+        win.render((tw, th + testskin::FRAMES_ML_H)).unwrap();
+        let r = win.run_menu_command("library");
+        assert_eq!(r.resize, Some((tw, th)), "eingeklappt");
+        // Equalizer: eigenes Fenster
+        let eq = main(&win, "eq.window");
+        assert!(eq.enabled, "Equalizer wählbar");
+        win.run_menu_command("eq.window");
+        assert!(win.equalizer_open());
+        let env = jam_render::window::PopupEnv {
+            origin: (100, 100),
+            screen: (0, 0, 1600, 1200),
+            positions: false,
+            pointer: None,
+        };
+        let specs = win.extra_windows(&env);
+        let spec = specs.iter().find(|s| s.key == EQ_KEY).expect("Fenster");
+        assert_eq!(spec.size, OWN_EQ_SIZE);
+        assert!(win.render_extra(EQ_KEY, OWN_EQ_SIZE).is_some());
+        let dsp = |w: &FormWindow| w.live.as_ref().unwrap().session.player().dsp();
+        // Band 0 ganz oben: +15 dB, schaltet ein
+        let (bx, by) = super::super::owneq::slider_point(1, 1.0);
+        win.extra_pointer(EQ_KEY, PointerEvent::Pressed(bx, by, PointerButton::Left));
+        win.extra_pointer(EQ_KEY, PointerEvent::Released(bx, by, PointerButton::Left));
+        assert_eq!(dsp(&win).eq.gains_db[0], 15.0);
+        assert!(dsp(&win).eq.enabled);
+        // Vorverstärkung ziehen: von oben nach unten → −15 dB
+        let (px, py) = super::super::owneq::slider_point(0, 1.0);
+        let (_, py2) = super::super::owneq::slider_point(0, 0.0);
+        win.extra_pointer(EQ_KEY, PointerEvent::Pressed(px, py, PointerButton::Left));
+        win.extra_pointer(EQ_KEY, PointerEvent::Moved(px, py2));
+        win.extra_pointer(EQ_KEY, PointerEvent::Released(px, py2, PointerButton::Left));
+        assert_eq!(dsp(&win).eq.preamp_db, -15.0);
+        // Ein/Aus, Voreinstellung (weiter: „Rock“), Zurücksetzen
+        let press = |w: &mut FormWindow, t: super::super::owneq::Target| {
+            let (x, y) = super::super::owneq::target_point(t);
+            w.extra_pointer(EQ_KEY, PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.extra_pointer(EQ_KEY, PointerEvent::Released(x, y, PointerButton::Left));
+        };
+        use super::super::owneq::Target;
+        press(&mut win, Target::Enabled);
+        assert!(!dsp(&win).eq.enabled);
+        press(&mut win, Target::PresetNext);
+        let rock = &jam_dsp::window_presets()[1];
+        assert_eq!(dsp(&win).eq.gains_db, rock.gains_db);
+        assert!(dsp(&win).eq.enabled);
+        press(&mut win, Target::Reset);
+        assert_eq!(dsp(&win).eq.gains_db, [0.0; jam_dsp::BANDS]);
+        press(&mut win, Target::Close);
+        assert!(!win.equalizer_open());
+        assert!(win.extra_windows(&env).iter().all(|s| s.key != EQ_KEY));
+    }
+
+    /// S2 (BUG-061, BUG-062): ACS4-Muster mit gemerktem Zustand (Playlist sichtbar). Der Knopf
+    /// `PlaylistFrame.Visible` blendet die eingedockte Playlist aus und ein, das Fenster
+    /// schrumpft bzw. wächst um ihre Höhe (auch ohne vorher gemessenen Platz); Abdocken
+    /// verkleinert, Andocken vergrößert das Hauptfenster; abgedockt blendet derselbe Knopf bzw.
+    /// der Schließen-Knopf (dieselbe Aktion) ihr Fenster aus und ein, `PlaylistFrame.Visible`
+    /// folgt; keine Meldung „nicht unterstützt“.
+    #[test]
+    fn acs4_playlist_hide_detach_and_close() {
+        let (tw, th) = testskin::FRAMES_TOP;
+        let pl = testskin::FRAMES_PL_H;
+        let mut l = WindowLayout::default();
+        l.skin_frames.insert(
+            "klappen.acs4".into(),
+            SkinFrames {
+                playlist: true,
+                library: false,
+                w: tw,
+                h: th + pl,
+            },
+        );
+        let mut win = frames_window(&l);
+        assert_eq!(win.initial_size(), (tw, th + pl));
+        win.render((tw, th + pl)).unwrap();
+        // eingedockt ausblenden und einblenden
+        let r = click(&mut win, testskin::FRAMES_PL_BTN);
+        assert_eq!(r.resize, Some((tw, th)), "ausblenden verkleinert");
+        win.render((tw, th)).unwrap();
+        let r = click(&mut win, testskin::FRAMES_PL_BTN);
+        assert_eq!(r.resize, Some((tw, th + pl)), "einblenden vergrößert");
+        win.render((tw, th + pl)).unwrap();
+        // abdocken: das Hauptfenster verliert die Höhe der Playlist
+        assert!(win.has_detachable());
+        let r = win.detach_playlist(false);
+        assert_eq!(r.resize, Some((tw, th)), "abdocken verkleinert");
+        win.render((tw, th)).unwrap();
+        assert!(win.playlist_detached());
+        assert_eq!(win.pl_specs().len(), 1);
+        let shown = |w: &mut FormWindow| {
+            w.update();
+            w.form
+                .pin_value("PlaylistFrame", "Visible")
+                .map(|v| v.is_true())
+        };
+        assert_eq!(shown(&mut win), Some(true));
+        // abgedockt: der Knopf blendet ihr Fenster aus, das Hauptfenster bleibt
+        let r = click(&mut win, testskin::FRAMES_PL_BTN);
+        assert_eq!(r.resize, None);
+        assert!(r.redraw);
+        assert!(win.pl_specs().is_empty(), "Fenster verborgen");
+        assert_eq!(shown(&mut win), Some(false), "Zustand am Knopf");
+        click(&mut win, testskin::FRAMES_PL_BTN);
+        assert_eq!(win.pl_specs().len(), 1, "wieder da");
+        assert_eq!(shown(&mut win), Some(true));
+        // Schließen-Knopf der abgedockten Playlist (dieselbe Aktion aus ihrem Formular)
+        use jam_skin_engine::ActionHandler;
+        assert!(super::super::Handler(win.commands.clone()).execute("PlaylistFrame.Visible"));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(win.pl_specs().is_empty());
+        assert!(
+            win.commands.unknown().is_empty(),
+            "{:?}",
+            win.commands.unknown()
+        );
+        // andocken: das Hauptfenster wächst wieder um die Playlist, sie ist sichtbar
+        let r = win.dock_playlist();
+        assert_eq!(r.resize, Some((tw, th + pl)), "andocken vergrößert");
+        assert!(!win.playlist_detached());
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(true));
     }
 
     /// R2c (BUG-058): eigenes ACS4-Muster mit `PlaylistFrame` und `MusicLibraryFrame` in

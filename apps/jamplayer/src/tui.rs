@@ -17,6 +17,9 @@ use ratatui::Frame;
 
 use crate::i18n::{tr, trf};
 
+#[path = "tuidlg.rs"]
+mod dlg;
+
 const SEEK_STEP: Duration = Duration::from_secs(5);
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 
@@ -26,6 +29,8 @@ pub struct Tui {
     table: TableState,
     search: Option<String>,
     message: Option<(String, Instant)>,
+    /// S4 (W8): offener Dialog (Hilfe, Menü, Eingabezeile)
+    dialog: Option<dlg::Dialog>,
     pub quit: bool,
 }
 
@@ -50,6 +55,7 @@ impl Tui {
             table: TableState::default(),
             search: None,
             message: None,
+            dialog: None,
             quit: false,
         };
         t.table.select(Some(0));
@@ -146,6 +152,10 @@ impl Tui {
             return;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // S4 (W8): Funktionstasten und offene Dialoge (nicht während der Suche)
+        if self.search.is_none() && self.dialog_key(s, key) {
+            return;
+        }
         // Suchzeile
         if let Some(q) = self.search.as_mut() {
             match key.code {
@@ -254,31 +264,15 @@ impl Tui {
                     }
                 }
             }
-            KeyCode::Delete => {
-                if let Some(item) = self.cursor_item(s) {
-                    match s.playlists.get_mut(item.playlist) {
-                        Ok(p) => match p.remove(&[item.entry]) {
-                            Ok(_) => {
-                                s.nav.dequeue(item);
-                                s.refresh();
-                                self.set_cursor(self.cursor(), s);
-                            }
-                            Err(e) => self.say(e.to_string()),
-                        },
-                        Err(e) => self.say(e.to_string()),
-                    }
-                }
-            }
+            KeyCode::Delete => self.remove_entry(s),
             KeyCode::Char('m') => {
                 if s.add_bookmark(None) {
                     self.say(trf("tui.bookmark", &[("time", &fmt_time(s.position()))]));
                 }
             }
             KeyCode::Char('g') => self.goto_playing(s),
-            KeyCode::Char('/') => self.search = Some(String::new()),
-            KeyCode::F(3) => {
-                self.say(tr("tui.search_first"));
-            }
+            // S4 (W8): F3 öffnet die Suche (in der Suche: nächster Treffer)
+            KeyCode::Char('/') | KeyCode::F(3) => self.search = Some(String::new()),
             _ => {}
         }
     }
@@ -383,13 +377,7 @@ impl Tui {
 
         // Wiedergabe
         let (name, pos, dur) = match s.now_playing() {
-            Some((_, info)) => (
-                s.now_playing_entry()
-                    .map(|e| e.display_name())
-                    .unwrap_or_else(|| info.display_name()),
-                s.position(),
-                info.duration,
-            ),
+            Some((_, info)) => (playing_name(s, info), s.position(), info.duration),
             None => ("—".into(), Duration::ZERO, None),
         };
         let state = match s.state() {
@@ -457,7 +445,9 @@ impl Tui {
         {
             self.message = None;
         }
-        let footer = if let Some(q) = &self.search {
+        let footer = if let Some(l) = self.input_line() {
+            l
+        } else if let Some(q) = &self.search {
             Line::from(vec![
                 Span::raw(format!("{}: ", tr("tui.search"))).bold(),
                 Span::raw(q.clone()),
@@ -466,10 +456,35 @@ impl Tui {
         } else if let Some((m, _)) = &self.message {
             Line::from(m.clone()).bold()
         } else {
-            Line::from(tr("tui.help")).dim()
+            // S4 (W8): Funktionstasten, passend zur Breite
+            dlg::footer(help_area.width)
         };
         f.render_widget(Paragraph::new(footer), help_area);
+        self.draw_dialog(f, list_area);
     }
+}
+
+/// Name des laufenden Titels. S3 (BUG-063): bei Sendern wie in der Skin-Oberfläche
+/// „Interpret – Titel“ aus dem Strom (`StreamTitle`), daneben der Sender; ohne Titel im Strom
+/// der Sender bzw. der Name des Eintrags.
+fn playing_name(s: &Session, info: &jam_core::TrackInfo) -> String {
+    let entry = s
+        .now_playing_entry()
+        .map(|e| e.display_name())
+        .unwrap_or_else(|| info.display_name());
+    let Some(st) = crate::radio::status_of(info) else {
+        return entry;
+    };
+    let station = st.station.clone().unwrap_or(entry);
+    if st.stream_title.is_none() {
+        return station;
+    }
+    let song = match (&st.artist, &st.title) {
+        (Some(a), Some(t)) if !a.is_empty() => format!("{a} – {t}"),
+        (_, Some(t)) => t.clone(),
+        _ => st.stream_title.clone().unwrap_or_default(),
+    };
+    format!("{song}  ·  {station}")
 }
 
 /// Startet die Oberfläche im Terminal, bis der Benutzer beendet oder die Wiedergabe endet und
@@ -553,6 +568,200 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// S3 (BUG-063): Sender aus einer Playlist – die Statuszeile zeigt „Interpret – Titel“
+    /// aus dem Strom und daneben den Sender; der Titelwechsel im Strom erscheint sofort.
+    /// Eigener ICY-Server auf 127.0.0.1.
+    #[test]
+    fn stream_title_and_station_in_status() {
+        let url = crate::radio::test_icy_server();
+        let (mut s, _radio) = crate::radio::test_radio_session();
+        let list = s.playlists.create("Radio");
+        let ids = s
+            .playlists
+            .get_mut(list)
+            .unwrap()
+            .add([Entry::url(&url)])
+            .unwrap();
+        assert!(s.play_item(ItemRef {
+            playlist: list,
+            entry: ids[0],
+        }));
+        let mut t = Tui::new(&s);
+        let start = Instant::now();
+        let mut seen = Vec::new();
+        while seen.len() < 2 {
+            assert!(
+                start.elapsed() < Duration::from_secs(25),
+                "{seen:?}\n{}",
+                screen(&mut t, &s)
+            );
+            s.poll();
+            let sc = screen(&mut t, &s);
+            for want in ["Band – Eins  ·  Testsender", "Band – Zwei  ·  Testsender"] {
+                if sc.contains(want) && !seen.contains(&want) {
+                    seen.push(want);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            seen,
+            ["Band – Eins  ·  Testsender", "Band – Zwei  ·  Testsender"]
+        );
+        s.stop();
+    }
+
+    fn typed(t: &mut Tui, s: &mut Session, text: &str) {
+        for c in text.chars() {
+            t.handle_key(s, key(KeyCode::Char(c)));
+        }
+    }
+
+    /// Eingabezeile leeren (Strg+U), `text` eingeben, Enter.
+    fn answer(t: &mut Tui, s: &mut Session, text: &str) {
+        t.handle_key(s, KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        typed(t, s, text);
+        t.handle_key(s, key(KeyCode::Enter));
+    }
+
+    fn names(s: &Session) -> Vec<String> {
+        s.playlists.all().iter().map(|p| p.name.clone()).collect()
+    }
+
+    fn shown_titles(t: &Tui, s: &Session) -> Vec<String> {
+        s.playlists
+            .get(t.shown.unwrap())
+            .unwrap()
+            .entries()
+            .iter()
+            .map(|e| e.display_name())
+            .collect()
+    }
+
+    /// S4 (W8): Funktionstasten – F7 neue Playlist, F2 Umbenennen, Speichern unter (M3U und
+    /// XSPF), Laden, Schließen; F4 Hinzufügen (Datei, Ordner, Adresse; Tab ergänzt Pfade), F8
+    /// Entfernen, F5 Sortieren, F1 Hilfe. Alle Dateien im eigenen Testordner.
+    #[test]
+    fn function_keys_manage_playlists_and_entries() {
+        let dir = std::env::temp_dir().join(format!("jam-s4-tui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("ordner/unter")).unwrap();
+        for f in ["einzeln.wav", "ordner/b.wav", "ordner/unter/a.wav"] {
+            std::fs::write(dir.join(f), b"").unwrap();
+        }
+        let d = format!("{}/", dir.display());
+        let (mut s, _p) = setup();
+        let mut t = Tui::new(&s);
+        // F7: neue Playlist mit vorgeschlagenem Namen, angezeigt
+        t.handle_key(&mut s, key(KeyCode::F(7)));
+        assert!(screen(&mut t, &s).contains("Name der neuen Playlist: Neue Playlist"));
+        t.handle_key(&mut s, key(KeyCode::Enter));
+        assert_eq!(names(&s), ["Rock", "Jazz", "Neue Playlist"]);
+        assert_eq!(
+            s.playlists.get(t.shown.unwrap()).unwrap().name,
+            "Neue Playlist"
+        );
+        // F2 → 4 Umbenennen
+        t.handle_key(&mut s, key(KeyCode::F(2)));
+        assert!(screen(&mut t, &s).contains("Speichern unter"));
+        t.handle_key(&mut s, key(KeyCode::Char('4')));
+        answer(&mut t, &mut s, "Mix");
+        assert_eq!(names(&s), ["Rock", "Jazz", "Mix"]);
+        // F4: Datei (Tab ergänzt), Ordner (rekursiv), Adresse
+        t.handle_key(&mut s, key(KeyCode::F(4)));
+        typed(&mut t, &mut s, &format!("{d}ein"));
+        t.handle_key(&mut s, key(KeyCode::Tab));
+        assert!(
+            screen(&mut t, &s).contains("einzeln.wav"),
+            "{}",
+            screen(&mut t, &s)
+        );
+        t.handle_key(&mut s, key(KeyCode::Enter));
+        t.handle_key(&mut s, key(KeyCode::F(4)));
+        typed(&mut t, &mut s, &format!("{d}or"));
+        t.handle_key(&mut s, key(KeyCode::Tab));
+        t.handle_key(&mut s, key(KeyCode::Enter));
+        t.handle_key(&mut s, key(KeyCode::F(4)));
+        answer(&mut t, &mut s, "http://127.0.0.1:9/strom");
+        assert_eq!(
+            shown_titles(&t, &s),
+            ["einzeln.wav", "b.wav", "a.wav", "http://127.0.0.1:9/strom"]
+        );
+        // F8 entfernt den Eintrag unter dem Cursor
+        t.set_cursor(3, &s);
+        t.handle_key(&mut s, key(KeyCode::F(8)));
+        assert_eq!(shown_titles(&t, &s), ["einzeln.wav", "b.wav", "a.wav"]);
+        // F5 → nach Dateiname
+        t.handle_key(&mut s, key(KeyCode::F(5)));
+        t.handle_key(&mut s, key(KeyCode::Down));
+        t.handle_key(&mut s, key(KeyCode::Down));
+        t.handle_key(&mut s, key(KeyCode::Down));
+        t.handle_key(&mut s, key(KeyCode::Enter));
+        assert_eq!(shown_titles(&t, &s), ["a.wav", "b.wav", "einzeln.wav"]);
+        // F2 → 3 Speichern unter (M3U und XSPF)
+        for ext in ["m3u", "xspf"] {
+            t.handle_key(&mut s, key(KeyCode::F(2)));
+            t.handle_key(&mut s, key(KeyCode::Char('3')));
+            answer(&mut t, &mut s, &format!("{d}mix.{ext}"));
+            assert!(dir.join(format!("mix.{ext}")).is_file(), "{ext}");
+        }
+        // F2 → 5 Schließen: die vorige wird angezeigt
+        t.handle_key(&mut s, key(KeyCode::F(2)));
+        t.handle_key(&mut s, key(KeyCode::Char('5')));
+        assert_eq!(names(&s), ["Rock", "Jazz"]);
+        assert_eq!(s.playlists.get(t.shown.unwrap()).unwrap().name, "Jazz");
+        // F2 → 2 Laden: M3U und XSPF als neue Playlists
+        for ext in ["m3u", "xspf"] {
+            t.handle_key(&mut s, key(KeyCode::F(2)));
+            t.handle_key(&mut s, key(KeyCode::Char('2')));
+            answer(&mut t, &mut s, &format!("{d}mix.{ext}"));
+            assert_eq!(
+                shown_titles(&t, &s),
+                ["a.wav", "b.wav", "einzeln.wav"],
+                "{ext}"
+            );
+        }
+        assert_eq!(names(&s).len(), 4, "{:?}", names(&s));
+        assert!(screen(&mut t, &s).contains("3 Einträge geladen"));
+        // Esc bricht ab, F1 zeigt die Hilfe (jede Taste schließt sie)
+        t.handle_key(&mut s, key(KeyCode::F(7)));
+        t.handle_key(&mut s, key(KeyCode::Esc));
+        assert_eq!(names(&s).len(), 4);
+        t.handle_key(&mut s, key(KeyCode::F(1)));
+        assert!(screen(&mut t, &s).contains("Warteschl."));
+        t.handle_key(&mut s, key(KeyCode::Char('x')));
+        assert!(!screen(&mut t, &s).contains("Warteschl."));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S4 (W8): Die Fußzeile zeigt alle Funktionstasten; breit mit vollen Beschriftungen,
+    /// schmal gekürzt, nie breiter als das Terminal.
+    #[test]
+    fn footer_fits_width() {
+        let text = |w: u16| -> String {
+            dlg::footer(w)
+                .spans
+                .iter()
+                .map(|s| s.content.to_string())
+                .collect()
+        };
+        let wide = text(120);
+        assert!(
+            wide.contains("F2 Playlist") && wide.contains("F10 Ende"),
+            "{wide}"
+        );
+        for w in [80u16, 60, 40, 24] {
+            let t = text(w);
+            assert!(t.chars().count() <= usize::from(w), "{w}: {t}");
+            for k in ["F1", "F2", "F3", "F4", "F5", "F7", "F8", "F10"] {
+                assert!(t.contains(k), "{w}: {t}");
+            }
+        }
+        let (s, _p) = setup();
+        let mut t = Tui::new(&s);
+        assert!(screen(&mut t, &s).contains("F4 Hinzufügen"));
     }
 
     #[test]

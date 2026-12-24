@@ -600,8 +600,10 @@ fn desktop_or_hand_over(args: &Args) -> Option<Option<desktop::Desktop>> {
 }
 
 fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<(), String> {
-    // R3 (BUG-057): SIGTERM/SIGINT/SIGHUP beenden geordnet (zweites Signal sofort)
+    // R3 (BUG-057): SIGTERM/SIGINT/SIGHUP beenden geordnet (zweites Signal sofort); S5
+    // (BUG-060): im AppImage auch das Ende der Laufzeit
     signals::install();
+    signals::watch_appimage_parent();
     let Some(desk) = desktop_or_hand_over(args) else {
         return Ok(());
     };
@@ -1058,6 +1060,7 @@ fn run_play(args: &Args) -> Result<(), String> {
     use std::io::IsTerminal;
     // R3 (BUG-057): wie in der Skin-Oberfläche
     signals::install();
+    signals::watch_appimage_parent();
     let use_tui =
         args.tui || !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // eine Instanz und MPRIS nur für die Terminal-Oberfläche (U1)

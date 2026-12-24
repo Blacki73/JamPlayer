@@ -727,39 +727,53 @@ Vorlage:
 - Tests: pcctl.rs `progress_resume_sort_and_menus`; jamplayer-Unit-Tests 3-mal hintereinander grün, `make ci` grün.
 
 ## BUG-060: AppImage: `kill <PID des AppImage>` beendet ohne Speichern (Signal wird nicht weitergereicht)
-- Status: offen, bekannte Grenze 0.11.0 (gefunden vom Spec-Team am 2026-12-24, Rauchtest 0.11.0)
+- Status: behoben in 0.12.0 (S5, 2026-12-24)
 - Komponente(n): AppImage-Laufzeit (Elternprozess, startet `jamplayer` als Kind)
 - Symptom: SIGTERM an die PID des AppImage-Prozesses beendet diesen; das Kind `jamplayer` speichert nicht (Exit 143, `-wal`/`-shm` bleiben, keine `settings.json`). Strg+C im Terminal (Signal an die ganze Prozessgruppe), Abmelden/Herunterfahren (Signal an alle Prozesse der Sitzung), `kill` an die PID von `jamplayer` und das .deb-Paket sind nicht betroffen: Dort wird geordnet beendet und gespeichert (geprüft).
 - Ursache: Die AppImage-Laufzeit reicht Signale nicht an das Kind weiter [UNBESTÄTIGT: Verhalten der Laufzeit nicht im Einzelnen untersucht].
 - Mögliche Abhilfe: `AppRun` als kleines Skript mit `exec`, oder das Kind beendet sich, wenn der Elternprozess verschwindet (Elternwechsel erkennen) – Entscheidung offen.
+- Ursache (nachgestellt): `AppRun` führt bereits `exec` aus; der Elternprozess ist die AppImage-Laufzeit (Type 2), die `AppRun` als Kind startet und SIGTERM nicht weiterreicht. Eigenes Test-AppImage im Extrahier-Modus: die Laufzeit endet mit 143, das Kind läuft verwaist weiter (im FUSE-Modus verliert es zusätzlich das eingehängte Abbild).
+- Lösung: Mit `APPIMAGE` beobachtet der Player seinen Elternprozess (alle 200 ms) und beendet sich bei einem Wechsel geordnet wie bei SIGTERM; die Programmdatei wird beim Start einmal ganz gelesen (Seiten-Cache), damit sie nach dem Aushängen lesbar bleibt (Rückfrage 507).
+- Tests: signals.rs `parent_change_requests_exit`; gui.rs `appimage_parent_term_saves` (Elternprozess `sh` mit `APPIMAGE`, `kill` an ihn → Exit des Players, Sitzung gespeichert, keine `-wal`-Reste).
 
 ## BUG-061: Messa: Ausblenden der Playlist (`PlaylistFrame.Visible`) verkleinert das Hauptfenster nicht
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S2, 2026-12-24)
 - Komponente(n): ACS4-Dock-Bereiche, Fenstergröße (R2c/R2d)
 - Symptom: Bei eingedockter Playlist blendet der Knopf mit `PlaylistFrame.Visible` → `Action` die Playlist aus, das Fenster bleibt aber so groß wie mit Playlist. Ebenso beim **Abdocken** der Playlist: Das Hauptfenster behält die Größe.
 - Erwartet: Wie beim ersten Start (R2c/R2d): Ausblenden bzw. Abdocken verkleinert das Fenster um den Bereich der Playlist (nur in der Höhe), Einblenden bzw. Andocken vergrößert es wieder. [UNBESTÄTIGT: AIMP-Verhalten beim Abdocken; Spec-Team prüft]
+- Ursache: Abdocken und Andocken setzten das Hauptfenster auf `InitialSize` statt um den Dock-Bereich zu verkleinern bzw. zu vergrößern. Das Ausblenden im eingedockten Zustand verkleinerte im eigenen Muster schon (R2c); ein Unterschied zu Messa ließ sich ohne den Skin nicht feststellen – abgesichert mit gemerktem Zustand (Neustart mit sichtbarer Playlist) [UNBESTÄTIGT: Sichtprüfung Messa].
+- Lösung: ACS4: Abdocken verkleinert die Höhe um den Dock-Bereich (gemessen vor dem Abdocken), Andocken zeigt den Bereich und vergrößert um diese Höhe.
+- Tests: winvis.rs `acs4_playlist_hide_detach_and_close`.
 
 ## BUG-062: Abgedockte Playlist: `PlaylistFrame.Visible` meldet „Fenster … wird noch nicht unterstützt“
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0, Skin Messa)
+- Status: behoben in 0.12.0 (S2, 2026-12-24)
 - Komponente(n): `<Formular>.Visible` (H5d, Antwort 476), abgedockte Playlist (U6)
 - Symptom: Ist die Playlist abgedockt, erscheinen beim Knopf ≡ im Player und beim Schließen-Knopf der abgedockten Playlist die Meldung „Hinweis: Fenster „PlaylistFrame.Visible“ wird noch nicht unterstützt (ignoriert)“; nichts passiert.
 - Erwartet: `PlaylistFrame.Visible` blendet die abgedockte Playlist als eigenes Fenster aus bzw. ein (Zustand am Knopf); der Schließen-Knopf der abgedockten Playlist verbirgt sie.
 - Ursache: `<Formular>.Visible` kennt nur eingedockte Bereiche und die festen Fenster (Equalizer, Infobox, Bibliothek), nicht die abgedockte Playlist.
+- Lösung: Abgedockte Playlist mit Zustand „verborgen“: `PlaylistFrame.Visible` (Knopf im Player wie Schließen-Knopf der abgedockten Playlist) blendet ihr Fenster aus und ein; `PlaylistFrame.Visible` meldet dann 0 bzw. 1 (Zustand am Knopf). Andocken zeigt sie wieder.
+- Tests: winvis.rs `acs4_playlist_hide_detach_and_close` (keine Meldung „nicht unterstützt“).
 
 ## BUG-063: Terminal-Oberfläche: bei Radiosendern fehlt der laufende Titel
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S3, 2026-12-24)
 - Komponente(n): apps/jamplayer/src/tui.rs
 - Symptom: In der Terminal-Oberfläche wird bei einem Sender aus einer Playlist nur der Sender angezeigt, nicht der laufende Titel (Strom-Metadaten); die Skin-Oberfläche zeigt ihn.
 - Erwartet: Titelzeile wie in der Skin-Oberfläche („Interpret – Titel“ aus dem Strom, darunter bzw. daneben der Sender).
+- Ursache: Die Statuszeile nutzte nur den Namen des Eintrags.
+- Lösung: Bei Sendern „Interpret – Titel“ aus `StreamTitle`, daneben der Sender (`icy-name`); ohne Titel im Strom der Sender.
+- Tests: tui.rs `stream_title_and_station_in_status` (eigener ICY-Server auf 127.0.0.1 mit Titelwechsel); Strom-Tests über das gemeinsame Radio laufen nacheinander (Sperre `TEST_RADIO_LOCK`: Kennungen der Quellen zählen je Player von vorn und trafen sich bei gleichzeitigen Tests).
 
 ## BUG-064: „Als gehört markieren“ im Kontextmenü stellt die Sortierung der Playlist „Podcasts“ um
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S7, 2026-12-24)
 - Komponente(n): pcctl (Abgleich der Playlist „Podcasts“, R4/R5)
 - Symptom: Nach „Als gehört markieren“ über das Kontextmenü ist die eingestellte Sortierung (z. B. nach Datum) nicht mehr wirksam.
 - Erwartet: Die gewählte Sortierung (Einstellung aus R5) bleibt nach jedem Abgleich und jeder Markierung erhalten.
+- Ursache: Mit der Datumssortierung (Einstellung R5) im Test nicht nachstellbar. Angenommen: eine andere Sortierung über das Menü wirkte nur einmal und fiel beim Abgleich nach dem Markieren auf die Datumsreihenfolge zurück [UNBESTÄTIGT, Rückfrage 508].
+- Lösung: Zuletzt gewählte Sortierung der Playlist „Podcasts“ wird gemerkt und nach jedem Abgleich angewandt; „Umkehren“ dreht sie bzw. die Datumsreihenfolge; „nach Datum“ hebt sie auf.
+- Tests: pcctl.rs `podcast_sort_kept_after_marking`.
 
 ## BUG-065: Musikbibliothek: Schriftfarben stimmen in mehreren Skins nicht
-- Status: offen, Einzelheiten ausstehend (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S10, 2026-12-24); fette Anfangsbuchstaben nicht nachgestellt (Rückfrage 509)
 - Komponente(n): Bibliothekslisten (MLTable, MLGroupingTree), Stilgruppen (skin-migration v0.5 §4.7, skin-list-controls)
 - Symptom: Die Schriftfarben der Bibliothek weichen in verschiedenen Skins ab. Welche Skins und welche Texte (Zeilen, Gruppen, Köpfe, ausgewählt) – Vergleich mit AIMP durch das Spec-Team.
 - Befund Spec-Team (2026-12-24, Messa, Bibliothek mit 5 eigenen Titeln, AIMP vs. JamPlayer 0.11-Stand, Pixelwerte):
@@ -768,15 +782,22 @@ Vorlage:
   - Zusätzlich zeichnet JamPlayer in den Spalten Interpret/Genre die **Anfangsbuchstaben der Wörter fett** („**J**am **T**est **B**…“); AIMP nicht. Vermutlich wird die Hervorhebung der Schnellsuche (`IncSearchColor*`) oder des Alphabet-Index ohne aktive Suche gezeichnet [UNBESTÄTIGT].
   - Umwandlung ist inhaltsgleich mit AIMP (`--write-acs5` vs. `Profile/Skins/Messa.acs5`, nach R2d): Die Abweichung liegt beim Zeichnen – die Listen nutzen die `RowColor*`-Eigenschaften der (umgewandelten) `Style`-Gruppe nicht bzw. fallen auf Schwarz zurück.
   - Bilder: `spec-ref/shots/ref-messa-lib.png` (AIMP), `spec-ref/shots/jam-messa-lib.png` (JamPlayer).
+- Ursache: Baum und Tabelle zeichneten den Text in der Farbe der Schrift `Font`; die `RowColor*Text` der (umgewandelten) Stilgruppen wurden nicht gelesen.
+- Lösung: Zeilentext `RowColorText`, fokussiert `RowColorFocusedText`, ausgewählt `RowColorSelectedText`/`…Inactive`, unter der Maus `RowColorHoveredText` (Wert oder `ID`; beim Baum auch `StyleTreeList`, auch unter `StyleFilterBox`); ohne sie wie bisher die Farbe der `Font`.
+- Tests: list_controls.rs `library_rows_use_row_text_colors` (umgewandeltes ACS4-Muster).
 
 ## BUG-066: Deep Dark: Musikbibliothek und Equalizer lassen sich nicht öffnen (im Hauptmenü ausgegraut); Messa: Equalizer ebenso
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S8, 2026-12-24)
 - Komponente(n): Hauptmenü (Einträge Musikbibliothek/Equalizer), ACS4-Formulare
 - Befund Spec-Team: Deep Dark und Messa enthalten **kein** Equalizer-Formular; die Bibliothek ist in Deep Dark als eingebetteter Bereich `MusicLibraryFrame` vorhanden (kein eigenes Fenster), in Messa offenbar als eigenes Fenster.
 - Erwartet: (1) Menüeintrag „Musikbibliothek“ schaltet bei eingebetteter Bibliothek den Bereich `MusicLibraryFrame` (wie der Knopf mit `MusicLibraryFrame.Visible`). (2) Ohne Equalizer-Formular im Skin öffnet „Equalizer“ ein JamPlayer-eigenes Equalizer-Fenster (wie die übrigen eigenen Dialoge gezeichnet) statt ausgegraut zu sein [UNBESTÄTIGT: AIMP zeigt dann seinen eingebauten Equalizer; Spec-Team prüft].
+- Lösung: Hauptmenü „Musikbibliothek“ schaltet bei eingebettetem `MusicLibraryFrame` den Bereich (wie der Knopf); ohne `EqualizerFrame` öffnet „Equalizer“ ein eigenes Equalizer-Fenster (owneq.rs, Rückfrage 506); beide Einträge nie ausgegraut.
+- Tests: winvis.rs `acs4_menu_library_frame_and_own_equalizer`, owneq.rs `hit_areas`; angepasst eqwin.rs `restored_values_show_in_window`.
 
 ## BUG-067: Deaktivierte Einträge werden beim Zurückspringen nicht übersprungen
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S9, 2026-12-24)
 - Komponente(n): Wiedergabereihenfolge (vorheriger Titel), H5d/470
 - Symptom: Beim Weiterschalten werden deaktivierte Einträge übersprungen, bei „Vorheriger Titel“ nicht.
 - Erwartet: Auch „Vorheriger Titel“ (und Zurück im Zufallsverlauf, soweit nicht gerade gespielt) überspringt deaktivierte Einträge; nur ausdrückliches Starten (Doppelklick) spielt einen deaktivierten Eintrag.
+- Lösung: `Navigator::previous` sucht rückwärts den nächsten nicht deaktivierten Eintrag (mit „Playlist wiederholen“ ringsum); im Zufallsverlauf werden deaktivierte übersprungen.
+- Tests: order.rs `previous_skips_disabled_entries`.

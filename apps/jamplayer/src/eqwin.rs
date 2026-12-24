@@ -119,18 +119,28 @@ pub fn change_dsp(s: &Session, f: impl FnOnce(&mut DspSettings) -> bool) -> bool
 impl FormWindow {
     /// Hat der Skin ein Equalizer-Fenster?
     pub fn has_equalizer_window(&self) -> bool {
+        // S8 (BUG-066): ohne Formular im Skin das eigene Fenster
+        true
+    }
+
+    /// Hat der Skin ein eigenes Equalizer-Formular (`EqualizerFrame`)?
+    #[cfg(test)]
+    pub fn skin_has_equalizer(&self) -> bool {
         self.eq.is_some()
     }
 
     /// Ist das Equalizer-Fenster offen?
     pub fn equalizer_open(&self) -> bool {
-        self.eq.as_ref().is_some_and(|e| e.open)
+        match self.eq.as_ref() {
+            Some(e) => e.open,
+            None => self.own_eq.open,
+        }
     }
 
     /// Equalizer-Fenster öffnen/schließen; `true` bei Änderung.
     pub fn set_equalizer_open(&mut self, open: bool) -> bool {
         let Some(e) = self.eq.as_mut() else {
-            return false;
+            return self.own_eq_set_open(open);
         };
         if e.open == open {
             return false;
@@ -149,6 +159,9 @@ impl FormWindow {
 
     /// Fensterliste: das Equalizer-Fenster, wenn offen; zuerst unter dem Hauptfenster.
     pub(super) fn eq_specs(&self, env: &PopupEnv) -> Vec<ExtraSpec> {
+        if self.own_eq_used() {
+            return self.own_eq_specs(env);
+        }
         let Some(e) = self.eq.as_ref().filter(|e| e.open) else {
             return Vec::new();
         };
@@ -170,6 +183,9 @@ impl FormWindow {
 
     /// Bild des Equalizer-Fensters.
     pub(super) fn eq_render(&mut self, size: (u32, u32)) -> Option<Surface> {
+        if self.own_eq_used() {
+            return self.own_eq_render(size);
+        }
         let e = self.eq.as_mut()?;
         e.form.layout(size);
         let mut s = Surface::new(size.0, size.1)?;
@@ -189,6 +205,9 @@ impl FormWindow {
                 PointerEvent::Left | PointerEvent::Released(..) => {}
                 _ => return Reaction::default(),
             }
+        }
+        if self.own_eq_used() {
+            return self.own_eq_pointer(event);
         }
         let Some(e) = self.eq.as_mut() else {
             return Reaction::default();
@@ -223,6 +242,9 @@ impl FormWindow {
 
     /// Lage des Equalizer-Fensters merken.
     pub(super) fn eq_moved(&mut self, pos: (i32, i32)) {
+        if self.own_eq_used() {
+            self.own_eq_moved(pos);
+        }
         if let Some(e) = self.eq.as_mut() {
             e.pos = Some(pos);
         }
@@ -454,13 +476,14 @@ mod tests {
         assert!((slider_pos(&win, "Pre") - 0.4).abs() < 1e-9);
         assert!((slider_pos(&win, "Bal") - 0.25).abs() < 1e-9);
         assert!(win.state().equalizer.as_ref().unwrap().enabled);
-        // ohne EqualizerFrame: kein Fenster, Menüeintrag nicht verfügbar
+        // ohne EqualizerFrame: S8 (BUG-066) eigenes Fenster, Menüeintrag verfügbar
         let (skin, _) = load_skin(&testskin::acs5()).unwrap();
         let mut plain = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
-        assert!(!plain.has_equalizer_window());
-        assert!(!plain.set_equalizer_open(true));
+        assert!(!plain.skin_has_equalizer());
+        assert!(plain.has_equalizer_window());
+        assert!(plain.set_equalizer_open(true));
         let m = plain.main_menu();
-        assert!(!m.iter().find(|i| i.id == "eq.window").unwrap().enabled);
+        assert!(m.iter().find(|i| i.id == "eq.window").unwrap().enabled);
         assert!(m.iter().any(|i| i.id == "eq"), "Einstellungen im Hauptmenü");
     }
 
