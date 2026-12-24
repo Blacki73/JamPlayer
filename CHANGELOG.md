@@ -1,6 +1,17 @@
 # Änderungen
 
-## 0.11.0 – Testversion „Rückmeldungen“ (unveröffentlicht)
+## 0.11.0 – Testversion „Rückmeldungen“ (2026-12-24)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.10.0; die Datenbank wird nicht
+umgestellt. Neu geladene Podcast-Folgen landen in `<Musikordner>/Podcasts/<Abo>` (einstellbar
+unter Einstellungen › Podcasts); schon geladene Folgen bleiben an ihrem bisherigen Ort und
+werden dort weiter gefunden und gelöscht. ACS4-Skins starten beim ersten Mal kompakt
+(eingeklappte Playlist und Bibliothek); danach merkt sich JamPlayer den Zustand je Skin.
+
+Schwerpunkt: Rückmeldungen des Projektinhabers (R1–R8) – Schnellinfo und Skins M5, Messa und
+Deep Dark im Vergleich mit dem Original, Podcast-Hörstand, Sortierung nach Datum und
+Zielordner, „Hinzufügen“-Menü, Aufklapplisten in den Einstellungen, geordnetes Beenden bei
+Signalen.
 
 ### Neu
 
@@ -58,8 +69,11 @@
   den alten Farben, `StyleTreeListContent` → `StyleTreeList`); die Spaltenköpfe der
   Bibliothek von Deep Dark sind nicht mehr klein und schwarz (Rückfrage 503).
 - BUG-057: `kill`/Strg+C beendeten ohne Speichern, Nebendateien der Datenbank blieben liegen.
-- BUG-056 (in Arbeit): Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht
-  unterstützte Aktionen, unbekannte Menüs); Nachmessung mit M5 steht aus.
+- BUG-056: Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht unterstützte Aktionen,
+  unbekannte Menüs, Symbolknöpfe als Kästchen); vom Spec-Team an M5, Messa und Deep Dark
+  gegen das Original geprüft.
+- BUG-054, BUG-059: zeitweise rote Oberflächen-Tests abgesichert (aktueller Titel und Zeile
+  der gestreamten Podcast-Folge werden erst nach der Meldung der Wiedergabe geprüft).
 
 ### Bekannte Grenzen
 
@@ -67,6 +81,15 @@
   Spec-Team noch nicht beobachtet (487–489). `TrackSelection` bleibt 0.
 - Nach Datum sortiert zerfallen die Gruppen je Podcast in der Playlist „Podcasts“, wenn sich
   Folgen verschiedener Podcasts abwechseln („wie im Feed“ hält sie zusammen).
+- Die Schnellinfo mit AimpModern (BUG-055) ist mit einem eigenen Muster nachgestellt; die
+  Prüfung mit dem Skin selbst steht aus (Rückfrage 498).
+- Kompakter Start und Aufklappen von ACS4-Skins folgen einer aus zwei Skins (Messa, Deep Dark)
+  abgeleiteten Regel (Mindestgröße, Aufklappen nur in der Höhe; Rückfragen 499–502). Die
+  Umstellung der Listen-Stile (`StyleTreeList`, `CheckMark`) ist im Einzelnen eigene Deutung
+  (Rückfrage 503).
+- Senderlogos und Podcast-Bilder erscheinen in der Schnellinfo nur, wenn sie schon im
+  Bildspeicher liegen; das Überfahren lädt nichts herunter (Rückfrage 501).
+- Weiter gültig: die Grenzen aus 0.10.0, 0.9.0, 0.8.0 und 0.7.0 (siehe dort).
 
 ## 0.10.0 – Testversion „Härtung“ (2026-12-24)
 

@@ -5850,3 +5850,24 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-24  Merge t11-r2d (Startgröße nach SizeMinimal, Listen-Stile v0.5); make ci grün (1292 Tests, Agent).
             Sichtprüfung Deep Dark und Messa: wie AIMP. BUG-058 behoben. Offen: BUG-055 mit AimpModern.
+
+2026-12-24 Implementierungs-Team: R8 Freigabe 0.11.0 vorbereitet (Branch t11-r8 ab 5997fee).
+  Version 0.11.0 in Cargo.toml (alle Crates über version.workspace) und Cargo.lock, Hilfe de/en
+  („Testversion 0.11“), metainfo von Player und Skin-Editor je mit Release 0.11.0 vom
+  2026-12-24; `jamplayer --version` und `jam-skin-editor --version` melden 0.11.0.
+  CHANGELOG 0.11.0 abgeschlossen (Datum, Hinweis zum Update: Ablageorte unverändert, neuer
+  Podcast-Zielordner, kompakter ACS4-Start; Schwerpunkt „Rückmeldungen“; Bekannte Grenzen um
+  AimpModern, ACS4-Regel, Listen-Stile, Bildspeicher der Schnellinfo und die weiter gültigen
+  Grenzen ergänzt; BUG-056 als behoben). README: Status 0.11.0, „Prüfliste 0.11.0“ (Schnellinfo
+  mit AimpModern in Radio/Podcasts, Podcast-Fortschritt/Fortsetzen/„gehört“/Datumssortierung/
+  Zielordner, „Hinzufügen“-Menü, Aufklapplisten, M5, Messa/Deep Dark, Strg+C/kill),
+  Prüfliste 0.10.0 als „bisheriges“, Prüfpunkt Playlist „Podcasts“ an die Datumssortierung
+  angepasst, Paketnamen 0.11.0. Lizenzlisten mit tools/third-party.py write neu erzeugt
+  (unverändert; 277 bzw. 134 Crates), check grün; make audit ohne Funde (sechs Hinweise
+  „unmaintained“ wie bisher); make msrv (1.95) grün. BUGS.md: Nachtrag BUG-054
+  (delete_sort_and_bookmark_menus, alle Prüfungen des aktuellen Titels warten), BUG-059 neu
+  (Zeile der gestreamten Folge über die Adresse statt den Titel). Kein Tag, kein Merge, nicht
+  gepusht; nach der Freigabe durch den Projektinhaber `make dist` in /workspace.
+  Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus (Hilfsfunktion current_becomes
+  wartet bis zu 5 s nach PlayEntry(0), Lesezeichen 0 und Lesezeichen 1; Prüfung danach
+  unverändert).
