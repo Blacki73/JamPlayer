@@ -5730,3 +5730,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   durch den Projektinhaber `make dist` in /workspace (Pakete nach /workspace/dist).
   Angepasste Tests: plmisc `undo_redo_menu_and_keys` wartet bis zu 5 s auf den Zustand „spielt“
   (Prüfung danach unverändert); skinwin `delete_sort_and_bookmark_menus` nur Kommentar (BUG-054).
+
+2026-12-24  Nach Freigabe 0.10.0 (main 9bba0f4, Tag v0.10.0, nicht gepusht): Branch testversion-0.11.
+            Meldungen des Projektinhabers aufgenommen: BUG-055 (Detailinfo-Cover), BUG-056 (Skins M5,
+            Deep Dark, Messa), Wünsche W1–W6 (Podcast-Fortschritt/Gehört/Sortierung/Zielordner,
+            Kontextmenü Hinzufügen, Dropdowns in den Einstellungen); BUG-057 (Signale) vom Spec-Team.

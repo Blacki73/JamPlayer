@@ -452,3 +452,16 @@ Getroffen am 2026-12-11 durch den Projektinhaber:
 | Plugins | Vorerst nur native Linux-Plugins | Phase 10: Rust-/C-ABI-Plugins (`.so`) sowie LV2/VST3 (Linux). Keine Windows-DLLs, keine Wine-Brücke. |
 | Skin-Formate | Entwicklung auf ACS5 und ACS4 beschränkt; ACS2/ACS3 bleiben im bisherigen Stand (Lesen, grobe Darstellung), weitere Arbeit ggf. später | Entscheidung des Projektinhabers 2026-12-24 |
 | Bibliothek-/Podcast-Speicher | SQLite (`rusqlite`, mitgebaut; Bibliothek, `podcasts.json`, Sitzung) mit FTS5-Trigramm-Index statt JSON im Speicher | Entscheidung des Projektinhabers 2026-12-24 (geringerer Speicher, schneller Start, Schreiben nur geänderter Zeilen); zweite begründete C-Ausnahme nach `ring`; ersetzt Rückfrage 219 |
+
+## Wünsche des Projektinhabers nach 0.10.0 (2026-12-24)
+
+Aufgenommen vor dem nächsten Meilenstein; Fehler dazu stehen in BUGS.md (BUG-055–057).
+
+| # | Wunsch | Anmerkung Spec-Team |
+|---|---|---|
+| W1 | **Podcast-Fortschritt:** sichtbar machen, wie viel einer Folge gehört ist (z. B. 30 %, 100 %), und beim nächsten Abspielen dort weitermachen, wo man aufgehört hat – auch beim Abspielen aus der Playlist „Podcasts“. | Position und Fortsetzen gibt es im Podcast-Fenster schon; fehlt: Anzeige in Prozent (Fenster und Playlist) und Fortsetzen aus der Playlist. |
+| W2 | **„Gehört“ nur bei vollständigem Hören** oder manuell; Kontextmenü der Podcast-Einträge in der Playlist bietet „Gehört“ (bzw. „Nicht gehört“). | Regel „vollständig“ festlegen (Vorschlag: Rest unter 30 s bzw. 2 %). |
+| W3 | **Podcasts in der Playlist nach Datum sortierbar** (Veröffentlichungsdatum, auf- und absteigend). | |
+| W4 | **„Podcast hinzufügen …“ und „Radiosender hinzufügen …“** auch im Kontextmenü der Playlist unter „Hinzufügen“. | |
+| W5 | **Einstellungen: Auswahllisten (Dropdown)** für Ausgabegerät, Skin und Sprache. | |
+| W6 | **Podcast-Zielordner einstellbar** wie bei den Aufnahmen; Vorgabe `<Musikordner>/Podcasts`, Musikordner aus `XDG_MUSIC_DIR` (Umgebung oder `user-dirs.dirs`), sonst `~/Music` – wie beim Aufnahmeordner. | Bisher `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>/`; vorhandene Folgen beim Wechsel nicht verlieren (Pfade in der Datenbank behalten oder verschieben – Rückfrage). |

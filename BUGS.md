@@ -663,3 +663,23 @@ Vorlage:
 - Ursache: Kein Fehler im Programm. Titelwechsel und Zustand meldet der Wiedergabe-Faden asynchron; die Tests prüften sofort nach dem Befehl, unter Last stand die Meldung noch aus.
 - Lösung: Die Tests warten bis zu 5 s auf die Meldung (mit `update()`), prüfen danach unverändert streng; ein echter Halt oder falscher Titel bleibt rot. Programmcode unverändert.
 - Tests: jamplayer-Unit-Tests 8-mal hintereinander grün (196 Tests), `make ci` grün.
+
+## BUG-055: Playlist-Detailinfo beim Überfahren zeigt das Cover des laufenden Titels statt des überfahrenen
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.10.0)
+- Komponente(n): Playlist-Fenster, Hinweis/Detailinfo beim Überfahren mit der Maus [UNBESTÄTIGT: genaue Stelle]
+- Symptom: Fährt man im Playlist-Editor mit der Maus über einen Eintrag, erscheint die Detailinfo. Das Bild darin ist immer das Cover des gerade spielenden Titels, nicht das des Eintrags unter dem Mauszeiger.
+- Erwartet: Bild (und Angaben) des überfahrenen Eintrags; ohne eigenes Cover ein Platzhalter bzw. kein Bild, nicht das laufende Cover.
+- Ursache: offen; vermutlich ist die Cover-Quelle der Detailinfo an die Wiedergabe gebunden statt an den Eintrag [UNBESTÄTIGT].
+
+## BUG-056: Skins M5, Deep Dark und Messa: Darstellungs-/Bedienprobleme
+- Status: offen, Einzelheiten ausstehend (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.10.0)
+- Komponente(n): Skin-Engine (ACS5) [UNBESTÄTIGT]
+- Symptom: Beim Testen der Skins „M5“, „Deep Dark“ und „Messa“ bestehen laut Projektinhaber „noch einige Probleme“. Was genau falsch ist, steht noch aus.
+- Hinweise: M5 liegt in der Referenzumgebung (`testdata/thirdparty/skins/unz/1246/M5.acs5`); „Deep Dark“ und „Messa“ liegen dort nicht vor. Das Spec-Team vergleicht M5 mit AIMP (`--skin-report`, Bildschirmfotos) und trägt die Einzelfehler hier nach.
+
+## BUG-057: SIGTERM/SIGINT beenden den Player ohne Speichern
+- Status: offen (gefunden vom Spec-Team am 2026-12-24, Rauchtest 0.10.0)
+- Komponente(n): apps/jamplayer (Programmende)
+- Symptom: Strg+C im Terminal oder `kill` (SIGTERM, etwa beim Abmelden/Herunterfahren) beenden den Prozess sofort mit der Standardwirkung des Signals. Sitzung und Bibliothek werden nicht gespeichert; Änderungen seit dem letzten Speichern gehen verloren. Die Datenbank bleibt dank Transaktionen heil, Nebendateien (`-journal`, `-wal`, `-shm`) bleiben liegen.
+- Erwartet: Wie Schließen über das Fenster: Sitzung speichern, WAL übertragen, sauber beenden; ein zweites Signal beendet sofort.
+- Ursache: Keine Signalbehandlung (unser Code ist `forbid(unsafe_code)`; braucht eine sichere Kapselung, etwa ein Crate mit Signal-Pipe) [UNBESTÄTIGT: Wahl des Weges].
