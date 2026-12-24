@@ -329,12 +329,12 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
   [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
 - Formate und Konverter: Grenzen im [CHANGELOG.md](CHANGELOG.md) (0.9.0, „Bekannte
-  Grenzen“), u. a. keine WMA.
+  Grenzen“), u. a. keine WMA. WavPack-, TTA-, APE-, Musepack-SV7- und AC-3/DTS-Dateien
+  werden beim Öffnen ganz in den Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst
+  gewählt oder aus `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
 - DSD als DoP nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
-  Ganzzahl läuft; das Gerät wird je Titel noch nicht umgeschaltet (Rückfrage 447).
-  WavPack-, TTA-, APE-, Musepack-SV7- und AC-3/DTS-Dateien werden beim Öffnen ganz in den
-  Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst gewählt oder aus
-  `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
+  Ganzzahl läuft. JamPlayer schaltet das Gerät nicht je Titel um, auch nicht in 0.10.0
+  (bekannte Grenze, Antwort 447); sonst wird DSD wie bisher als PCM ausgegeben.
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
   öffentlichen Doku.

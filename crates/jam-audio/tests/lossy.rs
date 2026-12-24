@@ -455,6 +455,48 @@ fn musepack_sv7_matches_reference_and_source() {
     }
 }
 
+/// Antwort 445: ReplayGain aus dem SV7-Kopf (Titel/Album: Verstärkung in 1/100 dB mit
+/// Vorzeichen, Spitze auf 16-Bit-Skala; 0 = nicht gesetzt). Die Felder liegen in den
+/// Kopfwörtern 3 und 4 (je 32 Bit, kleines Endian; erst Verstärkung, dann Spitze); die Lage
+/// wird mit dem Kopfleser der Crate gegengeprüft.
+#[test]
+fn musepack_sv7_header_replay_gain() {
+    use oxideav_musepack::sv7_header::Sv7HeaderFields;
+    use oxideav_musepack::sv7_pcm_encode::{encode_sv7_from_pcm_s16, Sv7EncoderSettings};
+    let dir = TempDir::new("mpc7rg");
+    let enc =
+        encode_sv7_from_pcm_s16(&S44.samples(), 2, 0, &Sv7EncoderSettings::default()).unwrap();
+    // ohne Angaben: keine ReplayGain
+    let plain = dir.path("plain.mpc");
+    std::fs::write(&plain, &enc.bytes).unwrap();
+    let (_, info) = open(&plain).unwrap();
+    assert_eq!(info.replay_gain.track_gain_db, None);
+    assert_eq!(info.replay_gain.album_gain_db, None);
+    // Titel −3,5 dB, Spitze 0,5; Album +2,1 dB, Spitze 32767/32768
+    let mut b = enc.bytes.clone();
+    let word = |g: i16, p: u16| ((u32::from(g as u16) << 16) | u32::from(p)).to_le_bytes();
+    b[12..16].copy_from_slice(&word(-350, 16384));
+    b[16..20].copy_from_slice(&word(210, 32767));
+    let h = Sv7HeaderFields::parse(&b).unwrap();
+    assert_eq!(
+        (h.title_gain, h.title_peak, h.album_gain, h.album_peak),
+        ((-350i16) as u16, 16384, 210, 32767)
+    );
+    let gained = dir.path("gain.mpc");
+    std::fs::write(&gained, &b).unwrap();
+    let (_, info) = open(&gained).unwrap();
+    let rg = info.replay_gain;
+    assert!((rg.track_gain_db.unwrap() + 3.5).abs() < 1e-6, "{rg:?}");
+    assert!((rg.album_gain_db.unwrap() - 2.1).abs() < 1e-6, "{rg:?}");
+    assert!((rg.track_peak.unwrap() - 0.5).abs() < 1e-6, "{rg:?}");
+    assert!(
+        (rg.album_peak.unwrap() - 32767.0 / 32768.0).abs() < 1e-6,
+        "{rg:?}"
+    );
+    // der Ton bleibt gleich (die Felder gehören nicht zu den Rahmen)
+    assert_eq!(decode(&gained).data, decode(&plain).data);
+}
+
 /// Gapless: zwei aufeinanderfolgende Teile ergeben ohne Lücke die Länge des Ganzen und
 /// klingen wie das Ganze am Übergang.
 #[test]

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use jam_render::{tint_pixels, FillMode, ImageView, Pargb, Rect, Surface, TileAreas, TintMode};
 use jam_skin_format::image::{read_image, SkinImage, StretchMode, TileDirection};
 use jam_skin_format::xml::{read_any, Element, ImageSet};
-use jam_skin_format::{ResourceKind, Skin};
+use jam_skin_format::{ResourceIndex, ResourceKind, Skin};
 
 use crate::expr::ExprValue;
 use crate::props;
@@ -419,13 +419,92 @@ struct LoadCtx {
     /// Ruhezustand der für §7.9 berechneten Formulare (Schlüssel: Name ohne Endung, klein);
     /// `None` = nicht ladbar. Jedes Formular wird so höchstens einmal geladen (BUG-003).
     rest: HashMap<String, Option<RestForm>>,
+    /// Nachschlagetabelle der Ressourcen, einmal je Ladevorgang gebaut (H5b: große
+    /// ACS4-Skins haben tausende Bilder; `Skin::resolve` durchsucht je Verweis alles).
+    index: Option<Arc<ResourceIndex>>,
+    /// Schema-Dokument (H5b: einmal je Ladevorgang gelesen; äußeres `None` = noch nicht).
+    schema: Option<Option<Element>>,
+    /// Übersetzte Skripte und ihre Warnungen (H5b).
+    scripts: Option<ScriptCache>,
+    /// Sprachtabellen (H5b).
+    localization: Option<Localization>,
 }
+
+/// Übersetzte Skripte eines Skins und Warnungen beim Übersetzen.
+type ScriptCache = (
+    HashMap<String, Option<Arc<jam_skin_format::script::Program>>>,
+    Vec<String>,
+);
 
 /// Ruhezustand eines anderen Formulars (§7.9): benannte Objekte und Warnungen.
 #[derive(Debug, Clone)]
 struct RestForm {
     objects: Vec<ForeignObject>,
     unstable: Vec<String>,
+}
+
+impl RestForm {
+    /// Ruhezustand von `other`: Layout in seiner Mindestgröße, benannte Objekte.
+    fn of(mut other: Form) -> RestForm {
+        let size = other.min_size();
+        other.layout(size);
+        RestForm {
+            objects: other
+                .nodes
+                .iter()
+                .filter_map(|n| {
+                    Some(ForeignObject {
+                        form: other.name.clone(),
+                        name: n.name.clone()?,
+                        class: n.class_or_link().to_owned(),
+                        visible: n.visible,
+                    })
+                })
+                .collect(),
+            unstable: other
+                .warnings
+                .iter()
+                .filter(|w| w.contains("nicht stabil"))
+                .map(|w| format!("{}: {w}", other.name))
+                .collect(),
+        }
+    }
+}
+
+/// Lädt mehrere Formulare eines Skins mit gemeinsamem Zustand (H5b): Nachschlagetabelle,
+/// Schriften und Ruhezustände anderer Formulare (§7.9) werden nur einmal berechnet. Ein
+/// Fenster mit Hauptformular und Nebenfenstern (Equalizer, InfoBox, Tray …) brauchte sonst
+/// für jedes Nebenfenster das Hauptformular erneut (große ACS4-Skins: je Ladung zig ms).
+/// Jedes [`FormLoader::load`] liefert dasselbe wie [`Form::load`].
+#[derive(Debug)]
+pub struct FormLoader<'a> {
+    skin: &'a Skin,
+    ctx: LoadCtx,
+}
+
+impl<'a> FormLoader<'a> {
+    /// Neuer Lader für `skin`.
+    pub fn new(skin: &'a Skin) -> Self {
+        FormLoader {
+            skin,
+            ctx: LoadCtx::default(),
+        }
+    }
+
+    /// Lädt das Formular `name` (wie [`Form::load`]). Sein Ruhezustand wird für spätere
+    /// Formulare gemerkt, die Quellen darin haben (§7.9).
+    pub fn load(&mut self, name: &str) -> Result<Form, EngineError> {
+        self.ctx.loads = 0;
+        self.ctx.visited.clear();
+        let mut form = Form::load_with(self.skin, name, &mut self.ctx)?;
+        form.documents_loaded = self.ctx.loads;
+        let key = jam_skin_format::strip_extension(&form.name).to_ascii_lowercase();
+        self.ctx
+            .rest
+            .entry(key)
+            .or_insert_with(|| Some(RestForm::of(form.clone())));
+        Ok(form)
+    }
 }
 
 /// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
@@ -492,7 +571,7 @@ impl Form {
             .ok_or_else(|| EngineError::NotFound(format!("Formular „{name}“")))?;
         let (_, doc) = read_any(&res.data).map_err(EngineError::Format)?;
         let mut warnings: Vec<String> = doc.warnings.iter().map(|w| w.to_string()).collect();
-        let schema = load_schema(skin);
+        let schema = ctx.schema.get_or_insert_with(|| load_schema(skin)).clone();
         let (resources, providers, form_props) = match &schema {
             Some(sc) => {
                 let r = Resources::from_schema(sc, &mut warnings);
@@ -537,7 +616,10 @@ impl Form {
                 .fonts
                 .get_or_insert_with(|| Arc::new(FontDb::from_skin(skin)))
                 .clone(),
-            localization: Localization::from_skin(skin, schema.as_ref()),
+            localization: ctx
+                .localization
+                .get_or_insert_with(|| Localization::from_skin(skin, schema.as_ref()))
+                .clone(),
             text_enabled: true,
             scripts: Default::default(),
             undocked: Vec::new(),
@@ -605,9 +687,18 @@ impl Form {
                 .filter(|c| c.name == "items" || c.name == "controls")
                 .cloned(),
         );
-        form.scripts = script_host::ScriptState::from_skin(skin, &mut form.warnings);
+        let (programs, script_warnings) = ctx
+            .scripts
+            .get_or_insert_with(|| script_host::ScriptState::compile(skin))
+            .clone();
+        form.warnings.extend(script_warnings);
+        form.scripts = script_host::ScriptState::with_programs(skin, programs);
         form.build(&root, None, 0);
-        form.preload_images(skin);
+        let index = ctx
+            .index
+            .get_or_insert_with(|| Arc::new(ResourceIndex::new(skin)))
+            .clone();
+        form.preload_images(skin, &index);
         form.refresh_bindings();
         ctx.visited.push(form.name.clone());
         form.load_docked(skin, ctx);
@@ -772,30 +863,7 @@ impl Form {
             // BUG-003: jedes Formular höchstens einmal je Ladevorgang berechnen
             let key = stem(&fname);
             if !ctx.rest.contains_key(&key) {
-                let rest = Form::load_with(skin, &fname, ctx).ok().map(|mut other| {
-                    let size = other.min_size();
-                    other.layout(size);
-                    RestForm {
-                        objects: other
-                            .nodes
-                            .iter()
-                            .filter_map(|n| {
-                                Some(ForeignObject {
-                                    form: other.name.clone(),
-                                    name: n.name.clone()?,
-                                    class: n.class_or_link().to_owned(),
-                                    visible: n.visible,
-                                })
-                            })
-                            .collect(),
-                        unstable: other
-                            .warnings
-                            .iter()
-                            .filter(|w| w.contains("nicht stabil"))
-                            .map(|w| format!("{}: {w}", other.name))
-                            .collect(),
-                    }
-                });
+                let rest = Form::load_with(skin, &fname, ctx).ok().map(RestForm::of);
                 ctx.rest.insert(key.clone(), rest);
             }
             let Some(Some(rest)) = ctx.rest.get(&key) else {
@@ -895,7 +963,7 @@ impl Form {
         f(&mut self.resources);
         self.resources.end_update();
         self.warnings.extend(self.resources.check());
-        self.preload_images(skin);
+        self.preload_images(skin, &ResourceIndex::new(skin));
     }
 
     /// Provider des Skins.
@@ -1433,7 +1501,7 @@ impl Form {
     }
 
     /// Lädt alle Bilder, die Objekte oder Texturen-Einträge nennen.
-    fn preload_images(&mut self, skin: &Skin) {
+    fn preload_images(&mut self, skin: &Skin, index: &ResourceIndex) {
         let mut names: Vec<String> = Vec::new();
         for i in 0..self.nodes.len() {
             if let Some(t) = self.texture_of(i) {
@@ -1473,7 +1541,7 @@ impl Form {
             }
         }
         for n in names {
-            self.load_image(skin, &n);
+            self.load_image(skin, index, &n);
         }
     }
 
@@ -1792,14 +1860,14 @@ impl Form {
     }
 
     /// Löst einen Bildverweis auf (`skin-layout.md` §5): Bildsatz gleichen Namens → Variante für
-    /// 96 dpi, sonst das Bild selbst; Suche über `Skin::resolve`.
-    fn load_image(&mut self, skin: &Skin, reference: &str) {
+    /// 96 dpi, sonst das Bild selbst; Suche wie `Skin::resolve` (über `index`).
+    fn load_image(&mut self, skin: &Skin, index: &ResourceIndex, reference: &str) {
         let key = reference.to_lowercase();
         if self.images.contains_key(&key) {
             return;
         }
         let mut target = reference.to_owned();
-        if let Some(set) = skin.resolve(Some(ResourceKind::ImageSet), reference) {
+        if let Some(set) = index.resolve(skin, Some(ResourceKind::ImageSet), reference) {
             let parsed = read_any(&set.data)
                 .ok()
                 .and_then(|(_, d)| d.into_single_root().ok())
@@ -1811,7 +1879,7 @@ impl Form {
                     .push(format!("Bildsatz „{reference}“ nicht lesbar")),
             }
         }
-        let img = match skin.resolve(Some(ResourceKind::Image), &target) {
+        let img = match index.resolve(skin, Some(ResourceKind::Image), &target) {
             None => {
                 self.warnings
                     .push(format!("Bild „{reference}“ nicht gefunden"));
@@ -1845,6 +1913,13 @@ impl Form {
 
     fn image_named(&self, name: &str) -> Option<&SkinImage> {
         self.images.get(&name.to_lowercase())?.get().map(|a| &**a)
+    }
+
+    /// Ist das Bild `name` vorgemerkt (gefunden, ob entpackt oder nicht; Diagnose und Tests)?
+    pub fn image_known(&self, name: &str) -> bool {
+        self.images
+            .get(&name.to_lowercase())
+            .is_some_and(|i| i.data.is_some())
     }
 
     /// Ist das Bild `name` schon entpackt (H3: erst bei Bedarf; Diagnose und Tests)?

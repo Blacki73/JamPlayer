@@ -91,6 +91,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "-V",
     "--version",
     "--action-names",
+    "--skin-report",
     "--device",
     "--volume",
     "--curve",
@@ -247,6 +248,15 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
             // eigene Aktionsnamen als Markdown (F6c)
             "--action-names" => {
                 print!("{}", actnames::table_markdown());
+                return Ok(None);
+            }
+            // H5b: Bericht zur Bedienbarkeit eines Skins (Markdown)
+            "--skin-report" => {
+                let f = value("--skin-report")?;
+                print!(
+                    "{}",
+                    skinwin::skinreport::skin_report(std::path::Path::new(&f))?
+                );
                 return Ok(None);
             }
             "--list-devices" => a.list_devices = true,

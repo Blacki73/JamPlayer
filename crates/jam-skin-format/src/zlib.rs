@@ -30,24 +30,56 @@ impl std::fmt::Display for InflateError {
 /// `limit` Bytes erzeugt; der Ausgabepuffer wächst nur mit den tatsächlich entpackten Daten.
 /// Die Adler-32-Prüfsumme wird geprüft.
 pub(crate) fn inflate_zlib(input: &[u8], limit: usize) -> Result<(Vec<u8>, usize), InflateError> {
+    inflate_impl(input, limit, false)
+}
+
+/// Wie [`inflate_zlib`], aber `size` ist die erwartete Größe (Kopfangabe): der Puffer wird
+/// gleich so groß angelegt (H5b: kein Umkopieren beim Wachsen), höchstens so groß, wie der
+/// Strom nach seiner Länge überhaupt liefern kann ([`max_inflated`], H2).
+pub(crate) fn inflate_zlib_sized(
+    input: &[u8],
+    size: usize,
+) -> Result<(Vec<u8>, usize), InflateError> {
+    inflate_impl(input, size, true)
+}
+
+fn inflate_impl(input: &[u8], limit: usize, sized: bool) -> Result<(Vec<u8>, usize), InflateError> {
+    const STEP: usize = 64 * 1024;
     // H2: unabhängig von Größenangaben der Datei nie mehr als MAX_UNPACKED
     let limit = limit.min(crate::MAX_UNPACKED);
     let mut state = InflateState::new_boxed(DataFormat::Zlib);
-    let mut out = Vec::new();
-    let mut buf = vec![0u8; 64 * 1024];
+    // Ein Byte über `limit` hinaus Platz, damit „zu groß“ erkennbar ist.
+    let cap = limit.saturating_add(1);
+    let first = if sized {
+        cap.min(max_inflated(input.len()))
+    } else {
+        cap.min(STEP)
+    };
+    let mut out = vec![0u8; first.max(1)];
+    let mut written = 0usize;
     let mut pos = 0usize;
     loop {
+        if written == out.len() {
+            let grow = out.len().max(STEP).min(cap - out.len().min(cap));
+            if grow == 0 {
+                return Err(InflateError::TooLarge);
+            }
+            out.resize(out.len() + grow, 0);
+        }
         let rest = input.get(pos..).unwrap_or(&[]);
-        let res = inflate(&mut state, rest, &mut buf, MZFlush::None);
+        let res = inflate(&mut state, rest, &mut out[written..], MZFlush::None);
         pos += res.bytes_consumed;
-        if out.len().saturating_add(res.bytes_written) > limit {
+        written += res.bytes_written;
+        if written > limit {
             return Err(InflateError::TooLarge);
         }
-        out.extend_from_slice(&buf[..res.bytes_written]);
         let stalled = res.bytes_consumed == 0 && res.bytes_written == 0;
         let at_end = pos >= input.len();
         match res.status {
-            Ok(MZStatus::StreamEnd) => return Ok((out, pos)),
+            Ok(MZStatus::StreamEnd) => {
+                out.truncate(written);
+                return Ok((out, pos));
+            }
             Ok(_) if !stalled => {}
             Ok(_) | Err(MZError::Buf) => {
                 return Err(if at_end {

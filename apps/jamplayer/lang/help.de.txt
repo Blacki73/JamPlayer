@@ -79,6 +79,8 @@ Optionen:
   -h, --help           Diese Hilfe
   -V, --version        Version
       --action-names   Eigene Aktionsnamen ausgeben (Markdown)
+      --skin-report DATEI  Bericht zur Bedienbarkeit eines Skins (Ladezeiten, Warnungen,
+                       Aktionen, Menüs; Markdown)
 
 Im Terminal startet eine Oberfläche (Tastenhilfe in der Fußzeile, Ende mit Strg+Q).
 Zeilenmodus (--line oder ohne Terminal), Eingabe + Enter:

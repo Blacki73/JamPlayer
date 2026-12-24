@@ -118,6 +118,21 @@ pub struct StreamGain {
 
 impl Eq for StreamGain {}
 
+/// ReplayGain im SV7-Kopf (Antwort 445): Verstärkung vorzeichenbehaftet in 1/100 dB, Spitze
+/// als größter Abtastwert auf 16-Bit-Skala; 0 = nicht gesetzt. Entspricht der SV8-Angabe nach
+/// Umrechnung (`MPC_GAIN_REF − g8/256 = g7/100`, `10^(p8/5120) = p7`).
+fn sv7_stream_gain(h: &oxideav_musepack::sv7_header::Sv7HeaderFields) -> Option<StreamGain> {
+    let gain = |v: u16| (v != 0).then(|| f32::from(v as i16) / 100.0);
+    let peak = |v: u16| (v != 0).then(|| f32::from(v) / 32768.0);
+    Some(StreamGain {
+        title_db: gain(h.title_gain),
+        album_db: gain(h.album_gain),
+        title_peak: peak(h.title_peak),
+        album_peak: peak(h.album_peak),
+    })
+    .filter(|g| g.title_db.is_some() || g.album_db.is_some())
+}
+
 fn dec<E: std::fmt::Display>(e: E) -> AudioError {
     AudioError::Decode(e.to_string())
 }
@@ -444,8 +459,8 @@ impl Lossy {
                 channel_mask: None,
                 bitrate,
                 in_wav: false,
-                // ReplayGain im SV7-Kopf: andere Kodierung als SV8, nicht ausgewertet (445)
-                stream_gain: None,
+                // Antwort 445: ReplayGain aus dem SV7-Kopf
+                stream_gain: sv7_stream_gain(&d.header),
             },
             src: Source::Mpc7(Box::new(d)),
             pos: 0,

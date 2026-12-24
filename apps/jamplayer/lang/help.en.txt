@@ -79,6 +79,8 @@ Options:
   -h, --help           This help
   -V, --version        Version
       --action-names   Print own action names (Markdown)
+      --skin-report FILE   Usability report for a skin (load times, warnings, actions,
+                       menus; Markdown)
 
 In a terminal an interface starts (key help in the footer, quit with Ctrl+Q).
 Line mode (--line or without a terminal), input + Enter:

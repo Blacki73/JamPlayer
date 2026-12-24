@@ -23,8 +23,7 @@ use std::time::{Duration, Instant};
 
 use jam_render::window::{Anchor, AnchorSide, ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
-use jam_skin_engine::{ActionHandler, Form, ListKey, PlaybackState, TrackData};
-use jam_skin_format::Skin;
+use jam_skin_engine::{ActionHandler, Form, FormLoader, ListKey, PlaybackState, TrackData};
 
 use super::{form_pointer, winlayout, FormWindow};
 
@@ -85,7 +84,7 @@ pub struct SkinPane {
 impl SkinPane {
     /// Erstes vorhandene Formular aus `names`, das das Hauptformular nicht selbst einbettet.
     pub fn load(
-        skin: &Skin,
+        loader: &mut FormLoader<'_>,
         main: &Form,
         names: &[&str],
         handler: &Arc<dyn ActionHandler>,
@@ -94,7 +93,7 @@ impl SkinPane {
             if main.embeds_form(n) {
                 return None;
             }
-            let mut form = Form::load(skin, n).ok()?;
+            let mut form = loader.load(n).ok()?;
             form.set_action_handler(handler.clone());
             Some(SkinPane {
                 form,
@@ -185,12 +184,16 @@ pub struct Panes {
 }
 
 impl Panes {
-    pub fn load(skin: &Skin, main: &Form, handler: Arc<dyn ActionHandler>) -> Panes {
+    pub fn load(
+        loader: &mut FormLoader<'_>,
+        main: &Form,
+        handler: Arc<dyn ActionHandler>,
+    ) -> Panes {
         Panes {
-            infobox: SkinPane::load(skin, main, &[INFOBOX_FORM], &handler),
-            qfi: SkinPane::load(skin, main, &[QFI_FORM], &handler),
-            tray: SkinPane::load(skin, main, &TRAY_FORMS, &handler),
-            library: SkinPane::load(skin, main, &[super::mlwin::ML_FORM], &handler),
+            infobox: SkinPane::load(loader, main, &[INFOBOX_FORM], &handler),
+            qfi: SkinPane::load(loader, main, &[QFI_FORM], &handler),
+            tray: SkinPane::load(loader, main, &TRAY_FORMS, &handler),
+            library: SkinPane::load(loader, main, &[super::mlwin::ML_FORM], &handler),
             ..Panes::empty()
         }
     }

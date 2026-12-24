@@ -369,6 +369,72 @@ pub(crate) fn schema_compatibility_mode(resources: &[Resource]) -> Option<u8> {
 }
 
 /// Vergleich ohne Beachtung der Groß-/Kleinschreibung (Unicode-Kleinschreibung).
+/// Schlüssel für Vergleiche ohne Groß-/Kleinschreibung (gleich [`eq_ci`]).
+pub fn fold_ci(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Nachschlagetabelle für [`Skin::resolve`] und [`Skin::get`] (H5b): gleiche Ergebnisse, aber
+/// ohne die Ressourcen bei jedem Verweis ganz zu durchsuchen (große ACS4-Skins haben tausende
+/// Einträge und Verweise). Gilt für den Stand des Skins beim Bauen.
+#[derive(Debug, Clone, Default)]
+pub struct ResourceIndex {
+    exact: std::collections::HashMap<String, Vec<usize>>,
+    folded: std::collections::HashMap<String, Vec<usize>>,
+    stem: std::collections::HashMap<String, Vec<usize>>,
+}
+
+impl ResourceIndex {
+    /// Tabelle für den jetzigen Stand von `skin`.
+    pub fn new(skin: &Skin) -> ResourceIndex {
+        let mut ix = ResourceIndex::default();
+        for (i, r) in skin.resources.iter().enumerate() {
+            ix.exact.entry(r.name.clone()).or_default().push(i);
+            ix.folded.entry(fold_ci(&r.name)).or_default().push(i);
+            ix.stem
+                .entry(fold_ci(strip_extension(&r.name)))
+                .or_default()
+                .push(i);
+        }
+        ix
+    }
+
+    fn first<'a>(
+        skin: &'a Skin,
+        list: Option<&Vec<usize>>,
+        kind: Option<ResourceKind>,
+    ) -> Option<&'a Resource> {
+        list?
+            .iter()
+            .map(|&i| &skin.resources[i])
+            .find(|r| kind.is_none_or(|k| r.kind == k))
+    }
+
+    /// Wie [`Skin::resolve`].
+    pub fn resolve<'a>(
+        &self,
+        skin: &'a Skin,
+        kind: Option<ResourceKind>,
+        reference: &str,
+    ) -> Option<&'a Resource> {
+        Self::first(skin, self.exact.get(reference), kind)
+            .or_else(|| Self::first(skin, self.folded.get(&fold_ci(reference)), kind))
+            .or_else(|| {
+                Self::first(
+                    skin,
+                    self.stem.get(&fold_ci(strip_extension(reference))),
+                    kind,
+                )
+            })
+    }
+
+    /// Wie [`Skin::get`].
+    pub fn get<'a>(&self, skin: &'a Skin, kind: ResourceKind, name: &str) -> Option<&'a Resource> {
+        Self::first(skin, self.exact.get(name), Some(kind))
+            .or_else(|| Self::first(skin, self.folded.get(&fold_ci(name)), Some(kind)))
+    }
+}
+
 pub(crate) fn eq_ci(a: &str, b: &str) -> bool {
     a.chars()
         .flat_map(char::to_lowercase)

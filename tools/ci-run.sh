@@ -12,7 +12,8 @@
 # Stufen: test, formats, fuzz (H1: Kurzlauf aller Fuzz-Ziele, fester Startwert), gui-player (in
 # GUI_SHARDS Teilen, je eigener Bildschirm), gui-editor, desktop, wayland. Jede Stufe schreibt nach target/ci-logs/<stufe>.log; bei Fehlschlag wird
 # das Protokoll der Stufe vollständig ausgegeben. Jede Stufe mit Bildschirm hat ihr eigenes
-# Xvfb (`xvfb-run -a`), die Desktop-Stufe ihren eigenen Session-Bus; jede Stufe bekommt eigene
+# Xvfb (BUG-053: Nummer wählt Xvfb selbst, Prüfung vor jedem Test, bei Bedarf Neustart), die
+# Desktop-Stufe ihren eigenen Session-Bus; jede Stufe bekommt eigene
 # XDG-Verzeichnisse (Einstellungen, Bibliothek, Zwischenspeicher), damit gleichzeitig laufende
 # Programme sich nicht in die Quere kommen.
 #
@@ -50,23 +51,107 @@ cargo_args() {
     esac
 }
 
-# Namen der (ignorierten) Tests in tests/gui.rs des Pakets unter $1 (apps/…): das gebaute
-# Testprogramm aus den cargo-Meldungen, dann dessen Liste. `--workspace --test gui` startet
-# beide gui-Programme; mit `--exact` und den Namen des einen läuft im anderen nichts.
-gui_names() {
-    local exe
-    exe=$($CARGO test --workspace --test gui --no-run --message-format=json 2> /dev/null |
+# Gebautes Testprogramm von tests/gui.rs des Pakets unter $1 (apps/…), aus den cargo-Meldungen
+# (`--workspace --test gui` baut beide gui-Programme).
+gui_exe() {
+    $CARGO test --workspace --test gui --no-run --message-format=json 2> /dev/null |
         grep "\"src_path\":\"[^\"]*/$1/tests/gui.rs\"" |
-        sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | head -n 1)
-    [ -n "$exe" ] || return 1
-    "$exe" --ignored --list 2> /dev/null | sed -n 's/: test$//p'
+        sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Namen der (ignorierten) Tests des Testprogramms $1.
+gui_names() {
+    "$1" --ignored --list 2> /dev/null | sed -n 's/: test$//p'
+}
+
+# BUG-053: eigenes Xvfb der Stufe. Xvfb wählt eine freie Bildschirmnummer selbst
+# (`-displayfd`, ohne Wettlauf mit gleichzeitigen Läufen anderer Arbeitskopien; `xvfb-run -a -n N`
+# nahm N ungeprüft) und meldet sie, sobald es Verbindungen annimmt.
+xvfb_pid=""
+xvfb_display=""
+xvfb_start() {
+    local screen=$1 numfile i
+    numfile=$(mktemp)
+    Xvfb -displayfd 3 -screen 0 "$screen" -nolisten tcp 3> "$numfile" 2>> "$logs/$stage.xvfb.log" &
+    xvfb_pid=$!
+    for i in $(seq 1 200); do
+        xvfb_display=$(head -n 1 "$numfile" 2> /dev/null)
+        [ -n "$xvfb_display" ] && break
+        if ! kill -0 "$xvfb_pid" 2> /dev/null; then
+            break
+        fi
+        sleep 0.05
+    done
+    rm -f "$numfile"
+    if [ -z "$xvfb_display" ]; then
+        echo "ci: Xvfb startet nicht (Protokoll target/ci-logs/$stage.xvfb.log)"
+        xvfb_stop
+        return 1
+    fi
+    export DISPLAY=":$xvfb_display"
+    echo "ci: Xvfb $DISPLAY ($screen, PID $xvfb_pid)"
+}
+
+# Läuft Xvfb noch und ist sein Socket da? („Connection refused“ = Socket ohne Server.)
+xvfb_alive() {
+    [ -n "$xvfb_pid" ] && kill -0 "$xvfb_pid" 2> /dev/null &&
+        [ -S "/tmp/.X11-unix/X$xvfb_display" ]
+}
+
+xvfb_stop() {
+    if [ -n "$xvfb_pid" ]; then
+        kill "$xvfb_pid" 2> /dev/null
+        wait "$xvfb_pid" 2> /dev/null
+    fi
+    xvfb_pid=""
+    xvfb_display=""
+}
+
+# Xvfb prüfen und, falls es weg ist, neu starten (mit Vermerk im Protokoll).
+xvfb_check() {
+    local screen=$1 why=$2
+    xvfb_alive && return 0
+    echo "ci: BUG-053: Xvfb $DISPLAY nicht mehr erreichbar ($why) – Neustart"
+    xvfb_stop
+    xvfb_start "$screen"
+}
+
+# Oberflächentests $3… des Testprogramms $2 einzeln unter eigenem Xvfb mit Bildschirm $1, im
+# Paketverzeichnis $GUI_DIR (wie cargo). Vor jedem Test wird Xvfb geprüft. Scheitert ein Test
+# und ist Xvfb danach weg, gilt der Lauf nicht: Xvfb neu, der Test noch einmal (Vermerk im
+# Protokoll); scheitert er mit laufendem Xvfb, ist es ein Fehler wie bisher.
+run_gui_tests() {
+    local screen=$1 exe=$2 rc=0 t
+    shift 2
+    xvfb_start "$screen" || return 1
+    for t in "$@"; do
+        xvfb_check "$screen" "vor $t" || {
+            rc=1
+            break
+        }
+        if (cd "$GUI_DIR" && "$exe" --ignored --nocapture --test-threads=1 --exact "$t"); then
+            continue
+        fi
+        if ! xvfb_alive; then
+            xvfb_check "$screen" "während $t" || {
+                rc=1
+                break
+            }
+            echo "ci: BUG-053: $t wird wiederholt, weil Xvfb währenddessen weg war"
+            (cd "$GUI_DIR" && "$exe" --ignored --nocapture --test-threads=1 --exact "$t") || rc=1
+        else
+            rc=1
+        fi
+    done
+    xvfb_stop
+    [ "$rc" -eq 0 ] && echo "ci: alle ${#} Tests ok"
+    return "$rc"
 }
 
 # Stufe ausführen (Ausgabe geht ins Protokoll)
 run_stage() {
-    local stage=$1 n=$2
-    local xvfb=(xvfb-run -a -n $((90 + 10 * n)))
-    local names=() t i k
+    local stage=$1 rc
+    local names=() t i k exe
     case $stage in
         test)
             $CARGO test --workspace
@@ -85,8 +170,8 @@ run_stage() {
                 $CARGO test -p jam-audio --no-default-features --test lossy -- --ignored opus
             ;;
         gui-player*)
-            if ! have xvfb-run; then
-                echo "$stage: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"
+            if ! have Xvfb; then
+                echo "$stage: Xvfb nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"
                 return 0
             fi
             # Teil k von GUI_SHARDS: jeder GUI_SHARDS-te Test der Liste (ohne Nummer: alle)
@@ -97,42 +182,44 @@ run_stage() {
                 k=1
                 shards=1
             fi
+            exe=$(gui_exe apps/jamplayer)
             i=0
             while read -r t; do
                 if [ $((i % shards)) -eq $((k - 1)) ]; then
                     names+=("$t")
                 fi
                 i=$((i + 1))
-            done < <(gui_names apps/jamplayer)
+            done < <([ -n "$exe" ] && gui_names "$exe")
             if [ ${#names[@]} -eq 0 ]; then
                 echo "$stage: keine Tests gefunden"
                 return 1
             fi
-            "${xvfb[@]}" -s "-screen 0 640x480x24" \
-                $CARGO test --workspace --test gui -- --ignored --nocapture --test-threads=1 \
-                --exact "${names[@]}"
+            GUI_DIR=apps/jamplayer run_gui_tests 640x480x24 "$exe" "${names[@]}"
             ;;
         gui-editor)
-            if ! have xvfb-run; then
-                echo "$stage: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"
+            if ! have Xvfb; then
+                echo "$stage: Xvfb nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"
                 return 0
             fi
-            mapfile -t names < <(gui_names apps/jam-skin-editor)
+            exe=$(gui_exe apps/jam-skin-editor)
+            mapfile -t names < <([ -n "$exe" ] && gui_names "$exe")
             if [ ${#names[@]} -eq 0 ]; then
                 echo "$stage: keine Tests gefunden"
                 return 1
             fi
-            "${xvfb[@]}" -s "-screen 0 1280x1024x24" \
-                $CARGO test --workspace --test gui -- --ignored --nocapture --test-threads=1 \
-                --exact "${names[@]}"
+            GUI_DIR=apps/jam-skin-editor run_gui_tests 1280x1024x24 "$exe" "${names[@]}"
             ;;
         desktop)
-            if ! have xvfb-run || ! have dbus-run-session || ! have playerctl; then
-                echo "desktop: xvfb-run, dbus-run-session oder playerctl fehlt – übersprungen"
+            if ! have Xvfb || ! have dbus-run-session || ! have playerctl; then
+                echo "desktop: Xvfb, dbus-run-session oder playerctl fehlt – übersprungen"
                 return 0
             fi
-            "${xvfb[@]}" -s "-screen 0 640x480x24" dbus-run-session -- \
+            xvfb_start 640x480x24 || return 1
+            dbus-run-session -- \
                 $CARGO test --workspace --test desktop -- --ignored --nocapture --test-threads=1
+            rc=$?
+            xvfb_stop
+            return "$rc"
             ;;
         wayland)
             CARGO="$CARGO" tools/wayland-test.sh

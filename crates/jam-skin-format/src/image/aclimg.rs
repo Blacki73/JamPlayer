@@ -6,7 +6,7 @@ use super::{
 };
 use crate::bytes::{len_u32, Reader, WriteLe};
 use crate::error::{Error, Result};
-use crate::zlib::{deflate_zlib, inflate_zlib, InflateError};
+use crate::zlib::{deflate_zlib, inflate_zlib_sized, InflateError};
 
 const KNOWN: [&[u8; 4]; 7] = [
     b"bits", b"bitz", b"draw", b"layt", b"fram", b"ifam", b"XDPI",
@@ -20,6 +20,12 @@ fn chunk_err(id: &[u8; 4], msg: impl Into<String>) -> Error {
 }
 
 pub(super) fn read(data: &[u8]) -> Result<SkinImage> {
+    read_with(data, true)
+}
+
+/// Wie [`read`], `pixels` = `false`: Pixelchunks werden nur im Kopf gelesen (Format, Breite,
+/// Höhe; `data` leer), nicht entpackt (H5b: Umwandeln braucht nur Kopfdaten).
+pub(super) fn read_with(data: &[u8], pixels: bool) -> Result<SkinImage> {
     let mut r = Reader::new(data, "ACLIMG32");
     r.bytes(8)?;
     let version = r.u32()?;
@@ -52,7 +58,11 @@ pub(super) fn read(data: &[u8]) -> Result<SkinImage> {
         img.chunk_order.push(id);
         let handled = match &id {
             b"bits" | b"bitz" if img.pixels.is_none() => {
-                img.pixels = Some(read_pixels(&id, body)?);
+                img.pixels = Some(if pixels {
+                    read_pixels(&id, body)?
+                } else {
+                    read_pixel_header(&id, body)?
+                });
                 true
             }
             b"layt" if img.layout.is_none() => {
@@ -136,6 +146,22 @@ pub(super) fn read(data: &[u8]) -> Result<SkinImage> {
     Ok(img)
 }
 
+/// Kopf eines Pixelchunks ohne die Pixel (Größe geprüft wie beim vollen Lesen).
+fn read_pixel_header(id: &[u8; 4], body: &[u8]) -> Result<Pixels> {
+    let mut c = Reader::new(body, "Pixelchunk");
+    let format = c.u32()?;
+    let width = c.u32()?;
+    let height = c.u32()?;
+    pixel_bytes(width, height, "Pixelchunk")?;
+    Ok(Pixels {
+        format,
+        width,
+        height,
+        data: Vec::new(),
+        compressed: id == b"bitz",
+    })
+}
+
 fn read_pixels(id: &[u8; 4], body: &[u8]) -> Result<Pixels> {
     let mut c = Reader::new(body, "Pixelchunk");
     let format = c.u32()?;
@@ -151,7 +177,7 @@ fn read_pixels(id: &[u8; 4], body: &[u8]) -> Result<Pixels> {
                 format!("Stromlänge L = {l}, aber {} Bytes vorhanden", c.remaining()),
             ));
         }
-        let (d, used) = inflate_zlib(c.rest(), expected).map_err(|e| match e {
+        let (d, used) = inflate_zlib_sized(c.rest(), expected).map_err(|e| match e {
             InflateError::TooLarge => chunk_err(id, "entpackt größer als Breite·Höhe·4"),
             e => chunk_err(id, e.to_string()),
         })?;

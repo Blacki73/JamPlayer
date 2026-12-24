@@ -39,10 +39,11 @@ pub mod script;
 pub mod xml;
 mod zlib;
 
+pub use container::fold_ci;
 pub use container::{
     classify, compatibility_mode_of, detect_format, random_key, read_skin, roundtrip, sniff,
     strip_extension, write_acs5, write_acs5_with_random_key, Acs5Output, ContainerFormat,
-    DataFormat, LoadedSkin, Resource, ResourceKind, RoundTripReport, Skin, SkinInfo,
+    DataFormat, LoadedSkin, Resource, ResourceIndex, ResourceKind, RoundTripReport, Skin, SkinInfo,
 };
 pub use error::{Error, Result, Warning};
 
