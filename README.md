@@ -11,7 +11,10 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.8.0** – Skin-Editor (`jam-skin-editor`): Skins ansehen, bearbeiten,
+Status: **Testversion 0.9.0 „Formate“** – WavPack, TTA, Monkey's Audio, Musepack, AC-3/E-AC-3,
+DTS, Opus, DSD, Tracker-Module und MIDI; Konverter mit eingebauten Encodern; Player und
+Skin-Editor als getrennte Pakete; Playlist „Podcasts“ mit Podcast-Suche, Kurzinfos.
+Skin-Editor (`jam-skin-editor`): Skins ansehen, bearbeiten,
 neu anlegen und als ACS5 speichern; Internetradio (auch HLS) mit Aufnahme, Radio-Browser,
 Scrobbling und Podcasts; Skin-Oberfläche mit Playlist (verwalten, Export/Import),
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker, Konverter,
@@ -44,38 +47,56 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.8.0 bringt den Skin-Editor (siehe [Skin-Editor](#skin-editor)) und zeigt
+Die Testversion 0.9.0 bringt neue Formate, eingebaute Encoder, getrennte Pakete für Player
+und Skin-Editor (siehe [Skin-Editor](#skin-editor)) und die Fehlerbehebungen aus 0.8.0; sie zeigt
 AIMP-kompatible Skins (ACS3/ACS4/ACS5) im Fenster, mit Internetradio, Aufnahme, Radio-Browser, Scrobbling, Podcasts, Playlist,
 Musikbibliothek, Bewertungen, Cover, intelligenten Playlists, Schlaftimer und Wecker,
 Konverter, synchronem Liedtext, Menüs, Spektrum,
 Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe und den
 Skripten der Skins. Skins liegen **nicht** bei; es werden eigene, lokal
-vorhandene Skin-Dateien benutzt. Neu seit 0.7.0: [CHANGELOG.md](CHANGELOG.md).
+vorhandene Skin-Dateien benutzt. Neu seit 0.8.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Checkliste 0.8.0
+### Checkliste 0.9.0
 
-Bitte den Skin-Editor ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung
-X11/Wayland und Schritten). Vorher eine Kopie des Skins anlegen – gespeichert wird als ACS5.
+Bitte ausprobieren und Abweichungen melden (am besten mit Skin, Sitzung X11/Wayland, Datei
+bzw. Format und Schritten). Testdateien lassen sich mit den üblichen Encodern aus einer
+eigenen WAV erzeugen (`wavpack`, `ttaenc`, `mac`, `mpcenc`, `opusenc`; DSD, Module und MIDI aus
+eigenen Quellen).
 
-- [ ] **Skin öffnen, Element wählen:** `jam-skin-editor skin.acs5` (AppImage:
-  `--skin-editor skin.acs5`); im Baum tippen filtert, ein Klick in die Vorschau wählt das
-  Element im Baum, der Inspektor zeigt Eigenschaften mit Vorgaben.
-- [ ] **Wert ändern, Strg+Z, speichern, im Player öffnen:** z. B. `PlaceInfo` eines Knopfs
-  ändern (Vorschau folgt), Strg+Z und Strg+Y, Strg+S; den Skin mit
-  `jamplayer --skin skin.acs5` öffnen – die Änderung ist zu sehen.
-- [ ] **Bild importieren und zuweisen:** Strg+I (oder Ablegen) eine PNG-Datei, dann bei einem
-  Knopf `Skin` das neue Bild wählen; Vorschau und Player zeigen es.
-- [ ] **Textur-Ränder:** ein Bild in der Ressourcenansicht mit Enter öffnen, Ränder ziehen,
-  Zielgrößen ansehen, Strg+Z.
-- [ ] **Skript-Fehler und -Korrektur:** ein Skript öffnen (Enter/Strg+T), einen Fehler
-  eintippen – Zeile, Spalte und Meldung erscheinen, Strg+G springt hin –, korrigieren und
-  speichern; im Player läuft das Skript ohne `Skriptfehler:`.
-- [ ] **Neuer Skin aus Vorlage:** Strg+N, ein Element in der Vorschau ziehen und an den Griffen
-  verkleinern, Strg+Z, speichern (fragt nach dem Ort) und mit `jamplayer --skin` öffnen –
-  Knöpfe, Zeit, Lautstärke und Playlist funktionieren.
-- [ ] **Kopieren zwischen Skins:** in einem Editor-Fenster Elemente wählen (Strg+Klick) und
-  Strg+C, in einem zweiten Fenster mit anderem Skin Strg+V – Namen werden eindeutig, benutzte
-  Bilder und Skripte kommen mit.
+- [ ] **Je ein neues Format abspielen**, spulen und die Dateiinfo ansehen: WavPack (`.wv`), TTA
+  (`.tta`), Monkey's Audio (`.ape`), Musepack SV8 (`.mpc`), AC-3/E-AC-3 (`.ac3`/`.eac3`), DTS
+  (`.dts`), Opus (`.opus`), DSD (`.dsf`/`.dff`, Einstellungen „DSD → PCM“ und „DSD +6 dB“),
+  Tracker-Modul (`.mod`/`.s3m`/`.xm`/`.it`), MIDI (`.mid`; SoundFont wählen oder
+  `fluid-soundfont-gm` installieren – dann automatisch). Übergänge zwischen zwei Titeln eines
+  verlustfreien Albums ohne Lücke.
+- [ ] **Konverter eingebaut nach FLAC:** Titel markieren, „Umwandeln“, Format FLAC
+  („eingebaut“, ohne installiertes `flac`), Ergebnis abspielen; Tags und Titelbild sind dabei.
+- [ ] **Podcast suchen und abonnieren:** Podcasts-Fenster (Strg+Umschalt+P), Einfg bzw.
+  „Abonnieren“, Suchwort eingeben, Enter – Treffer mit Bild, Titel, Autor, Genre; einen
+  „Abonnieren“, „Podcast-Seite öffnen“ öffnet den Browser. Eine Feed-Adresse im Suchfeld
+  abonniert direkt. **Braucht Internet.**
+- [ ] **Playlist „Podcasts“:** erscheint nach dem Abonnieren, je Podcast eine Gruppe mit den
+  ungehörten Folgen; eine Folge abspielen, als gehört markieren – sie verschwindet nach dem
+  Wechsel; „Aktualisieren“ fügt neue Folgen in ihre Gruppe ein. Die Playlist „Radio“ bleibt
+  unverändert.
+- [ ] **Kurzinfos:** Maus kurz über einem Knopf im Hauptfenster, in der Playlist und in der
+  Bibliothek ruhen lassen – Text des Skins bzw. Name der Aktion; unter Einstellungen →
+  Oberfläche abschaltbar.
+- [ ] **Pandemic-Knöpfe:** Fußleiste der Playlist („−“ Entfernen, Blatt „Playlist verwalten“,
+  Lupe „Erweiterte Suche“ – Escape schließt, Doppelpfeil Schnellsuche, drei Punkte Menü
+  „Weiteres“ über dem Knopf); Titelleiste (Hauptmenü, Einstellungen, Werkzeuge, Minimieren,
+  „Immer im Vordergrund“, Bibliothek).
+- [ ] **Musikbibliothek:** Fenster in der Größe ändern, Buchstabenindex (ohne Gruppierung
+  Interpreten), Gruppierungsauswahl öffnet ihre Liste, Bildlauf der Titelliste senkrecht und
+  waagerecht; die Visualisierung ruckelt bei offener Bibliothek nicht.
+- [ ] **Kopieren zwischen Playlists:** Titel markieren, Strg+C bzw. Strg+X, andere Playlist,
+  Strg+V (fügt nach dem fokussierten Titel ein); Ziehen auf eine Registerkarte verschiebt, mit
+  Strg kopiert.
+- [ ] **Bisheriges (0.8.0, Skin-Editor):** Skin öffnen und Element wählen
+  (`jam-skin-editor skin.acs5` bzw. `JamSkinEditor-0.9.0-x86_64.AppImage skin.acs5`), Wert
+  ändern mit Strg+Z/Strg+Y und speichern (im Player prüfen), Bild importieren und zuweisen,
+  Textur-Ränder, Skript-Fehler und -Korrektur (Strg+G), neuer Skin aus Vorlage (Strg+N),
+  Kopieren zwischen Skins. Vorher eine Kopie des Skins anlegen – gespeichert wird als ACS5.
 - [ ] **Bisheriges (0.7.0):** Adresse öffnen (Strg+U), Radio mit ICY-Titel (Hauptfenster,
   Playlist, Infobereich, MPRIS), HLS-Sender, Aufnahme mit Aufteilen (Strg+R), Radio-Browser
   (Strg+Umschalt+R, Favoriten, Senderlogo), Scrobbling mit ListenBrainz-Token, Podcast
@@ -94,15 +115,25 @@ X11/Wayland und Schritten). Vorher eine Kopie des Skins anlegen – gespeichert 
 
 ### Installation
 
+Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das andere.
+
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.8.0-1_amd64.deb`. Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.9.0-1_amd64.deb` (Player). Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
-  Konverter.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.8.0-x86_64.AppImage`, dann
-  direkt starten. Die Schriften sind enthalten. `--skin-editor` als erstes Argument startet den
-  Skin-Editor. Das .deb enthält den Skin-Editor als eigenes Programm mit Menüeintrag.
-- Selbst bauen: `make dist` (Pakete unter `dist/`), siehe [BUILD.md](BUILD.md).
+  Konverter, vorgeschlagen `fluid-soundfont-gm` (SoundFont für MIDI). Der Skin-Editor:
+  `sudo apt install ./jamplayer-skin-editor_0.9.0-1_amd64.deb`
+  (Menüeintrag „JamPlayer Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
+  Zwischenablage). Beide lassen sich zusammen installieren.
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.9.0-x86_64.AppImage`, dann
+  direkt starten; der Skin-Editor ist `JamSkinEditor-0.9.0-x86_64.AppImage`. Die Schriften
+  sind jeweils enthalten.
+- Die vier Pakete der Testversion 0.9.0: `jamplayer_0.9.0-1_amd64.deb`,
+  `jamplayer-skin-editor_0.9.0-1_amd64.deb`, `JamPlayer-0.9.0-x86_64.AppImage`,
+  `JamSkinEditor-0.9.0-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
+  eingebundenen Bibliotheken: `/usr/share/doc/<paket>/THIRD-PARTY` bzw. im AppImage unter
+  `usr/share/doc/`.
+- Selbst bauen: `make dist` (Pakete unter `dist/`; Rust ab 1.95), siehe [BUILD.md](BUILD.md).
 
 ### Start
 
@@ -116,6 +147,10 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 
 - **Eingaben:** Dateien, Ordner (rekursiv) und Playlists ersetzen die gespeicherte Playlist;
   Dateien und Ordner lassen sich auch auf das Fenster ziehen (angehängt).
+- **Formate:** MP3, AAC-LC, ALAC, FLAC, Ogg Vorbis, WAV/AIFF/CAF, seit 0.9 auch Opus, WavPack
+  (`.wv`, Hybrid mit `.wvc`), TTA (`.tta`), Monkey's Audio (`.ape`), Musepack SV8, AC-3/E-AC-3,
+  DTS-Kern, DSD (`.dsf`/`.dff`), Tracker-Module (MOD/S3M/XM/IT) und MIDI mit eigener SoundFont
+  (Einstellungen → Wiedergabe) (`jamplayer --help`, Abschnitt „Formate“).
 - **Skin-Ordner:** Ohne `--skin` gilt der zuletzt benutzte Skin, sonst der erste Skin
   (`.acs5`/`.acs4`/`.acs3`) in `$XDG_DATA_HOME/jamplayer/skins`
   (Standard `~/.local/share/jamplayer/skins`). `--skin` nimmt einen Pfad oder den Namen eines
@@ -150,10 +185,11 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   „< nicht gefunden >“ und werden beim Abspielen übersprungen. Auch `.aimppl4`-Playlists
   lassen sich so importieren (Pfade `Z:\…` werden zu `/…`).
 - **Konverter (0.6, in Arbeit):** Titel in der Playlist oder Bibliothek wählen, Rechtsklick →
-  „Konvertieren …“. WAV, FLAC, Ogg Vorbis, MP3 oder Opus, Zielordner mit Vorlage
-  (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden übernommen, mehrere
-  Titel gleichzeitig. Für FLAC/Ogg/MP3/Opus müssen `flac`, `vorbis-tools`, `lame` bzw.
-  `opus-tools` installiert sein.
+  „Konvertieren …“. WAV, AIFF, FLAC, WavPack, Monkey's Audio, Ogg Vorbis, MP3 oder Opus,
+  Zielordner mit Vorlage (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden
+  übernommen, mehrere Titel gleichzeitig. WAV, AIFF, FLAC und WavPack schreibt JamPlayer
+  selbst (seit 0.9/F5); wahlweise und für Ogg/MP3/Opus/Monkey's Audio externe Programme:
+  `flac`, `wavpack`, `vorbis-tools`, `lame`, `opus-tools` bzw. `mac`.
 - **Synchroner Liedtext (0.6, in Arbeit):** Liedtext mit LRC-Zeitmarken im Tag, als
   `.lrc`-Datei gleichen Namens neben der Audiodatei (z. B. `Lied.mp3` + `Lied.lrc`) oder als
   ID3-`SYLT` läuft in der Infobox und der Dateiinfo mit; die aktuelle Zeile ist hervorgehoben
@@ -255,8 +291,8 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 
 ### Skin-Editor
 
-Start: `jam-skin-editor [DATEI]` (im .deb mit Menüeintrag „JamPlayer Skin-Editor“), im
-AppImage `JamPlayer-0.8.0-x86_64.AppImage --skin-editor [DATEI]`; `--help`, `--version`.
+Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JamPlayer
+Skin-Editor“) bzw. `JamSkinEditor-0.9.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
 Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
@@ -292,6 +328,12 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
 - Skin-Editor: Skript-Kommentare gehen beim Speichern verloren; Grenzen im
   [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
+- Formate und Konverter: Grenzen im [CHANGELOG.md](CHANGELOG.md) (0.9.0, „Bekannte
+  Grenzen“), u. a. kein DoP, keine WMA, Playlist-Rückgängig noch ausgegraut.
+- Monkey's Audio mit Gleitkomma, Musepack SV7 und DST-komprimiertes DSDIFF werden nicht
+  abgespielt; WavPack-, TTA-, APE- und AC-3/DTS-Dateien werden beim Öffnen ganz in den
+  Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst gewählt oder aus
+  `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der
   öffentlichen Doku.

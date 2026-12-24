@@ -1,15 +1,20 @@
-//! Konverter mit selbst erzeugten Testtönen (X4). Tests mit externen Encodern überspringen
-//! sich mit Hinweis, wenn das Programm fehlt (Pakete: siehe Containerfile).
+//! Konverter mit selbst erzeugten Testtönen (X4; eingebaute Encoder F5). Tests mit externen
+//! Encodern oder Prüfprogrammen (`flac -t`, `wvunpack -v`) überspringen sich mit Hinweis, wenn
+//! das Programm fehlt (Pakete: siehe Containerfile).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use jam_audio::FileDecoder;
 use jam_convert::job::{self, Options};
-use jam_convert::{Batch, Encoders, FileStatus, Format, Mp3Mode};
+use jam_convert::{Batch, Encoders, Engine, FileStatus, Format, Mp3Mode};
 use jam_core::TrackId;
 use jam_tags::fileinfo::{self, Cover, TagFields};
+
+#[path = "../../jam-audio/tests/synth/mod.rs"]
+mod synth;
 
 /// Eigener Ordner je Test, am Ende gelöscht.
 struct Dir(PathBuf);
@@ -116,8 +121,16 @@ fn options(dir: &Dir, f: Format) -> Options {
     }
 }
 
+/// WAV 16 bit ohne Dither (F5: Dither ist Vorgabe; Vergleich hier nur mit Rundung).
+fn plain(dir: &Dir) -> Options {
+    Options {
+        dither: false,
+        ..options(dir, Format::Wav { bits: 16 })
+    }
+}
+
 fn have(f: Format) -> bool {
-    let ok = Encoders::detect().available(f);
+    let ok = Encoders::detect().engine(f, true).is_some();
     if !ok {
         eprintln!(
             "{} nicht gefunden (Paket {}) – übersprungen",
@@ -153,8 +166,84 @@ fn check_tags_and_duration(out: &Path, title: &str, secs: f32, tol: f32) {
     );
 }
 
-/// WAV → FLAC → dekodiert: bitgleiche Samples (16 und 24 bit), Tags, Titelbild, Name nach
-/// Vorlage (`/` im Album ersetzt).
+/// Ist das Prüfprogramm `prog` da? Sonst Hinweis.
+fn tool(prog: &str, pkg: &str) -> bool {
+    let ok = Command::new(prog).arg("--version").output().is_ok();
+    if !ok {
+        eprintln!("{prog} nicht gefunden (Paket {pkg}) – Gegenprobe übersprungen");
+    }
+    ok
+}
+
+/// Rohes PCM der Quelle (Little Endian, wie im WAV).
+fn raw_pcm(channels: u16, bits: u8, frames: usize) -> Vec<u8> {
+    let bps = usize::from(bits / 8);
+    let mut v = Vec::new();
+    for i in 0..frames {
+        for c in 0..usize::from(channels) {
+            v.extend_from_slice(&sample(i, c, bits).to_le_bytes()[..bps]);
+        }
+    }
+    v
+}
+
+/// Eingebauter FLAC-Encoder (F5): WAV → FLAC → Dekoder bitgleich (16/24 bit, Mono bis
+/// 6 Kanäle, Stufen 0, 5, 8), Tags und Titelbild, Name nach Vorlage (`/` im Album ersetzt).
+/// Gegenprobe mit dem Referenz-Werkzeug: `flac -t` prüft (auch MD5), `flac -d` liefert
+/// dieselben Bytes wie die Quelle.
+#[test]
+fn builtin_flac_round_trip_is_bit_exact() {
+    let dir = Dir::new("bflac");
+    let check = tool("flac", "flac");
+    for (bits, ch, level) in [(16u8, 2u16, 5u8), (24, 1, 8), (16, 6, 0), (24, 2, 3)] {
+        let f = Format::Flac { level };
+        assert_eq!(Encoders::only(&[]).engine(f, false), Some(Engine::Builtin));
+        let title = format!("Ton {bits} {ch}");
+        let src = source(&dir, &format!("q{bits}-{ch}.wav"), ch, bits, 1.5, &title);
+        let out = run_one(
+            &src,
+            Options {
+                encoders: Encoders::only(&[]),
+                ..options(&dir, f)
+            },
+        );
+        assert_eq!(
+            out,
+            dir.path(&format!("ziel/Testband/Töne_Klänge/04 - {title}.flac"))
+        );
+        let (a, sa) = decode(&src);
+        let (b, sb) = decode(&out);
+        assert_eq!(sa, sb);
+        assert_eq!(a.len(), b.len());
+        assert!(a == b, "Samples verschieden ({bits} bit, {ch} Kanäle)");
+        check_tags_and_duration(&out, &title, 1.5, 0.01);
+        let info = fileinfo::read(&out).unwrap();
+        assert_eq!(info.bit_depth, Some(bits));
+        if check {
+            let t = Command::new("flac").args(["-t", "-s"]).arg(&out).status();
+            assert!(t.unwrap().success(), "flac -t: {}", out.display());
+            let d = Command::new("flac")
+                .args([
+                    "-d",
+                    "-s",
+                    "-c",
+                    "--force-raw-format",
+                    "--endian=little",
+                    "--sign=signed",
+                ])
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(d.status.success(), "flac -d: {}", out.display());
+            assert!(
+                d.stdout == raw_pcm(ch, bits, (44100.0 * 1.5) as usize),
+                "flac -d: andere Bytes ({bits} bit, {ch} Kanäle)"
+            );
+        }
+    }
+}
+
+/// Externer FLAC-Encoder (`flac`, wählbar): WAV → FLAC → dekodiert bitgleich, Tags, Titelbild.
 #[test]
 fn flac_round_trip_is_bit_exact() {
     let f = Format::Flac { level: 8 };
@@ -165,7 +254,13 @@ fn flac_round_trip_is_bit_exact() {
     for (bits, ch) in [(16u8, 2u16), (24, 1), (16, 6)] {
         let title = format!("Ton {bits} {ch}");
         let src = source(&dir, &format!("q{bits}-{ch}.wav"), ch, bits, 1.5, &title);
-        let out = run_one(&src, options(&dir, f));
+        let out = run_one(
+            &src,
+            Options {
+                external: true,
+                ..options(&dir, f)
+            },
+        );
         assert_eq!(
             out,
             dir.path(&format!("ziel/Testband/Töne_Klänge/04 - {title}.flac"))
@@ -290,11 +385,12 @@ fn batch_names_conflicts_and_errors() {
     );
     assert!(matches!(files[4].status, FileStatus::Failed(_)));
     assert!(files[..4].iter().all(|f| f.status == FileStatus::Done));
-    // Encoder fehlt
+    // externer Encoder gewählt, fehlt aber
     let b = Batch::start(
         vec![srcs[0].clone()],
         Options {
             encoders: Encoders::only(&[]),
+            external: true,
             ..options(&dir, Format::Flac { level: 5 })
         },
     );
@@ -378,4 +474,410 @@ fn single_job_reports_progress() {
     assert!(seen.windows(2).all(|w| w[0] <= w[1]));
     assert_eq!(seen.last(), Some(&1.0));
     assert!(!job::part_path(&out).exists());
+}
+
+/// F2: WavPack, TTA und Monkey's Audio als Quelle (mit APEv2-Tags und Titelbild) → WAV
+/// bitgleich, Tags und Titelbild übernommen. Ohne `wavpack`/`ttaenc`/`mac` übersprungen.
+#[test]
+fn lossless_sources_convert_to_wav() {
+    let dir = Dir::new("lossless");
+    let wav = dir.path("q.wav");
+    write_wav(&wav, 44100, 2, 16, 44100);
+    let s = |p: &Path| p.to_str().unwrap().to_owned();
+    let encoders: [(&str, &str, Vec<String>); 3] = [
+        (
+            "wavpack",
+            "wv",
+            vec![
+                "-q".into(),
+                "-y".into(),
+                s(&wav),
+                "-o".into(),
+                s(&dir.path("q.wv")),
+            ],
+        ),
+        (
+            "ttaenc",
+            "tta",
+            vec!["-e".into(), s(&wav), "-o".into(), s(&dir.path("q.tta"))],
+        ),
+        (
+            "mac",
+            "ape",
+            vec![s(&wav), s(&dir.path("q.ape")), "-c2000".into()],
+        ),
+    ];
+    let (want, _) = decode(&wav);
+    for (tool, ext, args) in encoders {
+        let ok = std::process::Command::new(tool)
+            .args(&args)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("{tool} nicht gefunden – übersprungen (siehe Containerfile)");
+            continue;
+        }
+        let src = dir.path(&format!("q.{ext}"));
+        let title = format!("Quelle {ext}");
+        fileinfo::write_new(&src, &tags(&title), Some(&cover())).unwrap();
+        let out = run_one(&src, options(&dir, Format::Wav { bits: 16 }));
+        let (got, _) = decode(&out);
+        assert!(got == want, "{ext}: Samples verschieden");
+        check_tags_and_duration(&out, &title, 1.0, 0.01);
+    }
+}
+
+/// F3/F4: Musepack (mit APEv2-Tags und Titelbild), AC-3, DTS und Opus (48 kHz) als Quelle →
+/// WAV mit den Samples des Dekoders (auf 16 Bit gerundet). Ohne `mpcenc`/`ffmpeg`/`opusenc`
+/// übersprungen.
+#[test]
+fn lossy_sources_convert_to_wav() {
+    let dir = Dir::new("lossysrc");
+    let wav = dir.path("q.wav");
+    write_wav(&wav, 44100, 2, 16, 44100);
+    let s = |p: &Path| p.to_str().unwrap().to_owned();
+    let ff = |codec: &[&str], out: &str| -> Vec<String> {
+        let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        a.push(s(&wav));
+        a.extend(codec.iter().map(|x| x.to_string()));
+        a.push(s(&dir.path(out)));
+        a
+    };
+    let encoders: [(&str, &str, Vec<String>); 4] = [
+        (
+            "opusenc",
+            "opus",
+            vec!["--quiet".into(), s(&wav), s(&dir.path("q.opus"))],
+        ),
+        (
+            "mpcenc",
+            "mpc",
+            vec![
+                "--silent".into(),
+                "--overwrite".into(),
+                s(&wav),
+                s(&dir.path("q.mpc")),
+            ],
+        ),
+        ("ffmpeg", "ac3", ff(&["-c:a", "ac3"], "q.ac3")),
+        (
+            "ffmpeg",
+            "dts",
+            ff(&["-strict", "-2", "-c:a", "dca"], "q.dts"),
+        ),
+    ];
+    for (tool, ext, args) in encoders {
+        let ok = std::process::Command::new(tool)
+            .args(&args)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("{tool} nicht gefunden – übersprungen (siehe Containerfile)");
+            continue;
+        }
+        let src = dir.path(&format!("q.{ext}"));
+        let (want, spec) = decode(&src);
+        let out = if ext == "mpc" {
+            let title = format!("Quelle {ext}");
+            fileinfo::write_new(&src, &tags(&title), Some(&cover())).unwrap();
+            let out = run_one(&src, plain(&dir));
+            check_tags_and_duration(&out, &title, 1.0, 0.001);
+            out
+        } else {
+            run_one(&src, plain(&dir))
+        };
+        let (got, ospec) = decode(&out);
+        assert_eq!(ospec, spec, "{ext}");
+        assert_eq!(got.len(), want.len(), "{ext}: Länge");
+        let err = got
+            .iter()
+            .zip(&want)
+            .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(err <= 1.0 / 32768.0 + 1e-6, "{ext}: Abweichung {err}");
+    }
+}
+
+/// Eigene Schreiber für WAV und AIFF (F5): 16- und 24-bit-Quellen kommen in derselben
+/// Bit-Tiefe bitgleich zurück, 16 bit in 24 bit ebenfalls; Tags (AIFF: ID3v2-Chunk) und
+/// Titelbild übernommen; Mehrkanal.
+#[test]
+fn wav_and_aiff_round_trip_bit_exact() {
+    let dir = Dir::new("aiff");
+    for (sbits, ch) in [(16u8, 2u16), (24, 1), (24, 6)] {
+        let title = format!("A {sbits} {ch}");
+        let src = source(&dir, &format!("q{sbits}-{ch}.wav"), ch, sbits, 0.7, &title);
+        let (a, sa) = decode(&src);
+        for f in [
+            Format::Aiff { bits: sbits },
+            Format::Aiff { bits: 24 },
+            Format::Wav { bits: sbits },
+        ] {
+            let out = run_one(&src, options(&dir, f));
+            assert_eq!(out.extension().unwrap(), f.extension());
+            let (b, sb) = decode(&out);
+            assert_eq!(sa, sb, "{}", out.display());
+            assert!(a == b, "Samples verschieden: {}", out.display());
+            check_tags_and_duration(&out, &title, 0.7, 0.01);
+            let i = fileinfo::read(&out).unwrap();
+            assert_eq!(i.bit_depth, Some(f.bits(None)), "{}", out.display());
+        }
+    }
+    // AIFF-Kopf: FORM … AIFF, COMM zuerst
+    let any = walk(&dir.path("ziel"))
+        .into_iter()
+        .find(|p| p.extension().is_some_and(|e| e == "aiff"))
+        .unwrap();
+    let d = std::fs::read(&any).unwrap();
+    assert_eq!(&d[..4], b"FORM");
+    assert_eq!(&d[8..16], b"AIFFCOMM");
+}
+
+/// Eingebauter WavPack-Encoder (F5, verlustfrei): bitgleich (16/24 bit, Mono bis 6 Kanäle,
+/// alle vier Stufen), Länge im Kopf (Dauer), APEv2-Tags und Titelbild; Gegenprobe
+/// `wvunpack -v` (prüft die Blöcke) und `wvunpack -r` (dieselben Bytes). Extern (`wavpack`)
+/// ebenso bitgleich.
+#[test]
+fn wavpack_round_trip_is_bit_exact() {
+    let dir = Dir::new("wv");
+    let check = tool("wvunpack", "wavpack");
+    let ext = have(Format::WavPack { level: 1 });
+    for (bits, ch, level) in [(16u8, 2u16, 1u8), (24, 1, 2), (16, 6, 0), (16, 2, 3)] {
+        let title = format!("W {bits} {ch} {level}");
+        let src = source(
+            &dir,
+            &format!("q{bits}-{ch}-{level}.wav"),
+            ch,
+            bits,
+            1.2,
+            &title,
+        );
+        let (a, sa) = decode(&src);
+        for external in [false, true] {
+            if external && !ext {
+                continue;
+            }
+            let f = Format::WavPack { level };
+            let out = run_one(
+                &src,
+                Options {
+                    external,
+                    ..options(&dir, f)
+                },
+            );
+            assert_eq!(out.extension().unwrap(), "wv");
+            let (b, sb) = decode(&out);
+            assert_eq!(sa, sb, "{}", out.display());
+            assert!(a == b, "Samples verschieden: {}", out.display());
+            check_tags_and_duration(&out, &title, 1.2, 0.01);
+            if check && !external {
+                let v = Command::new("wvunpack")
+                    .args(["-q", "-v"])
+                    .arg(&out)
+                    .status();
+                assert!(v.unwrap().success(), "wvunpack -v: {}", out.display());
+                let raw = dir.path("roh.pcm");
+                let _ = std::fs::remove_file(&raw);
+                let r = Command::new("wvunpack")
+                    .args(["-q", "-y", "-r"])
+                    .arg(&out)
+                    .arg("-o")
+                    .arg(&raw)
+                    .status();
+                assert!(r.unwrap().success(), "wvunpack -r: {}", out.display());
+                assert!(
+                    std::fs::read(&raw).unwrap() == raw_pcm(ch, bits, (44100.0 * 1.2) as usize),
+                    "wvunpack: andere Bytes ({bits} bit, {ch} Kanäle)"
+                );
+            }
+        }
+    }
+}
+
+/// Monkey's Audio nur extern (`mac` bekommt WAV mit offener Länge): bitgleich, Tags.
+#[test]
+fn ape_external_round_trip() {
+    let f = Format::Ape { level: 2 };
+    assert!(!f.has_builtin());
+    if !have(f) {
+        return;
+    }
+    let dir = Dir::new("apeout");
+    for (bits, ch) in [(16u8, 2u16), (24, 1)] {
+        let title = format!("M {bits} {ch}");
+        let src = source(&dir, &format!("q{bits}-{ch}.wav"), ch, bits, 1.0, &title);
+        let out = run_one(&src, options(&dir, f));
+        let (a, _) = decode(&src);
+        let (b, _) = decode(&out);
+        assert!(a == b, "Samples verschieden ({bits} bit)");
+        check_tags_and_duration(&out, &title, 1.0, 0.01);
+    }
+}
+
+/// Bit-Tiefe und Dither (F5): 24 → 16 bit ohne Dither = gerundet; mit Dither höchstens
+/// 1 LSB daneben, aber nicht überall gleich; 16-bit-Quelle bleibt auch mit Dither bitgleich;
+/// „24 bit“ hebt eine 16-bit-Quelle an.
+#[test]
+fn depth_and_dither() {
+    let dir = Dir::new("dither");
+    let src = source(&dir, "q24.wav", 2, 24, 0.5, "D");
+    let (a, _) = decode(&src);
+    let rounded: Vec<f32> = a
+        .iter()
+        .map(|x| ((f64::from(*x) * 32768.0).round().clamp(-32768.0, 32767.0) / 32768.0) as f32)
+        .collect();
+    let flac = Format::Flac { level: 5 };
+    let plain = run_one(
+        &src,
+        Options {
+            bits: 16,
+            dither: false,
+            ..options(&dir, flac)
+        },
+    );
+    let (b, _) = decode(&plain);
+    assert!(b == rounded, "ohne Dither nicht gerundet");
+    assert_eq!(fileinfo::read(&plain).unwrap().bit_depth, Some(16));
+    let dithered = run_one(
+        &src,
+        Options {
+            bits: 16,
+            dither: true,
+            ..options(&dir, flac)
+        },
+    );
+    let (c, _) = decode(&dithered);
+    let lsb = |x: f32, y: f32| ((f64::from(x) - f64::from(y)) * 32768.0).abs();
+    assert!(c.iter().zip(&a).all(|(x, y)| lsb(*x, *y) <= 1.5));
+    assert!(c.iter().zip(&rounded).any(|(x, y)| x != y), "kein Dither");
+    // 16-bit-Quelle: Dither ändert nichts
+    let src16 = source(&dir, "q16.wav", 2, 16, 0.5, "E");
+    let out = run_one(
+        &src16,
+        Options {
+            dither: true,
+            ..options(&dir, Format::WavPack { level: 0 })
+        },
+    );
+    assert!(decode(&out).0 == decode(&src16).0);
+    // 24 bit aus 16 bit
+    let out = run_one(
+        &src16,
+        Options {
+            bits: 24,
+            ..options(&dir, flac)
+        },
+    );
+    assert_eq!(fileinfo::read(&out).unwrap().bit_depth, Some(24));
+    assert!(decode(&out).0 == decode(&src16).0);
+}
+
+/// Abbruch mitten im eingebauten Encoder (F5): während der Arbeit liegt nur `ZIEL.part`;
+/// danach bleibt nichts liegen, das Ziel entsteht nicht.
+#[test]
+fn cancel_builtin_removes_part() {
+    let dir = Dir::new("bcancel");
+    let src = source(&dir, "lang.wav", 2, 16, 30.0, "Lang");
+    for f in [
+        Format::Flac { level: 8 },
+        Format::WavPack { level: 3 },
+        Format::Aiff { bits: 16 },
+    ] {
+        let out = dir.path(&format!("aus/x.{}", f.extension()));
+        let part = job::part_path(&out);
+        assert!(part.to_string_lossy().ends_with(".part"));
+        let cancel = AtomicBool::new(false);
+        let mut saw_part = false;
+        let opts = options(&dir, f);
+        let (t, c) = job::source_tags(&src);
+        let r = job::convert(
+            &src,
+            &out,
+            &opts,
+            &t,
+            c.as_ref(),
+            &mut |p| {
+                if p > 0.05 && !cancel.load(Ordering::Relaxed) {
+                    saw_part = part.exists();
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            },
+            &cancel,
+        );
+        assert_eq!(r, Err(job::JobError::Cancelled), "{}", f.name());
+        assert!(
+            saw_part,
+            "{}: keine .part-Datei während der Arbeit",
+            f.name()
+        );
+        assert!(!part.exists(), "{}: .part übrig", f.name());
+        assert!(!out.exists());
+    }
+}
+
+/// F2/F3: Musterquellen der neuen Formate als Quelle sind in eigenen Tests; F4 (F5 geprüft):
+/// DSD (DSF), Tracker-Modul (MOD, XM) und MIDI (nur mit SoundFont) → FLAC eingebaut: Länge
+/// und Pegel plausibel, Titel aus den Tags der Quelle; MIDI ohne SoundFont scheitert mit
+/// Meldung.
+#[test]
+fn dsd_module_midi_sources_convert() {
+    use jam_audio::formats::{set_options, FormatOptions};
+    let dir = Dir::new("f4src");
+    let dsf = dir.path("ton.dsf");
+    synth::write_dsf(
+        &dsf,
+        &synth::dsd_bits(1.0),
+        &synth::id3("DSD-Ton", "Testband"),
+    );
+    let m = dir.path("lied.mod");
+    std::fs::write(&m, synth::build_mod(false)).unwrap();
+    let xm = dir.path("lied.xm");
+    std::fs::write(&xm, synth::build_xm()).unwrap();
+    let mid = dir.path("lied.mid");
+    std::fs::write(&mid, synth::build_mid(100)).unwrap();
+    let sf2 = dir.path("mini.sf2");
+    std::fs::write(&sf2, synth::build_sf2()).unwrap();
+    let flac = Format::Flac { level: 5 };
+    let opts = || Options {
+        template: "%FileName%".into(),
+        ..options(&dir, flac)
+    };
+    // ohne SoundFont: Fehler mit Meldung
+    set_options(FormatOptions::default());
+    let files = Batch::start(vec![mid.clone()], opts()).wait();
+    assert!(
+        matches!(&files[0].status, FileStatus::Failed(m) if m.contains("SoundFont")),
+        "{files:?}"
+    );
+    set_options(FormatOptions {
+        soundfont: Some(sf2.clone()),
+        ..FormatOptions::default()
+    });
+    for (src, secs, tol) in [
+        (&dsf, 1.0, 0.02),
+        (&m, 1.92, 0.05),
+        (&xm, 1.92, 0.05),
+        (&mid, 3.0, 0.05),
+    ] {
+        let out = run_one(src, opts());
+        assert_eq!(out.extension().unwrap(), "flac");
+        let (s, spec) = decode(&out);
+        let got = s.len() as f32 / f32::from(spec.channels) / spec.sample_rate as f32;
+        assert!(
+            (got - secs).abs() <= tol,
+            "{}: {got} s statt {secs}",
+            src.display()
+        );
+        let peak = s.iter().fold(0f32, |p, x| p.max(x.abs()));
+        assert!(peak > 0.05, "{}: still ({peak})", src.display());
+        let i = fileinfo::read(&out).unwrap();
+        assert_eq!(i.bit_depth, Some(16), "{}", src.display());
+        if src == &dsf {
+            assert_eq!(i.tags.title, "DSD-Ton");
+            assert_eq!(spec.sample_rate, 88200);
+        }
+    }
+    set_options(FormatOptions::default());
 }

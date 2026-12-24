@@ -95,6 +95,17 @@ pub fn copy_file(path: &std::path::Path) -> bool {
     copy(&list)
 }
 
+/// Text mit Inhaltsart `mime` in die Zwischenablage (F6a: Dateiliste der Playlist als
+/// `text/uri-list`); ohne Programm mit Inhaltsart als Text. `false`, wenn nichts kopiert wurde.
+pub fn copy_typed(text: &str, mime: &str) -> bool {
+    for (tool, args) in typed_copy_tools(mime) {
+        if run_copy(tool, &args, text) {
+            return true;
+        }
+    }
+    copy(text)
+}
+
 /// Startet `tool` mit `args` und schreibt `text` in seine Eingabe.
 fn run_copy<S: AsRef<std::ffi::OsStr>>(tool: &str, args: &[S], text: &str) -> bool {
     let Ok(mut child) = Command::new(tool)

@@ -18,7 +18,8 @@ use jam_render::Surface;
 
 use super::FormWindow;
 use crate::convwin::{
-    folder_of, format_of, Action, ConvModel, ConvPane, RunView, CONV_KEY, CONV_OFFSET, CONV_SIZE,
+    external_of, folder_of, format_of, Action, ConvModel, ConvPane, RunView, CONV_KEY, CONV_OFFSET,
+    CONV_SIZE,
 };
 use crate::i18n::tr;
 
@@ -231,6 +232,9 @@ impl FormWindow {
             jobs: m.jobs() as usize,
             unknown: tr("conv.unknown").to_owned(),
             encoders: m.encoders.clone(),
+            external: external_of(&cfg),
+            bits: cfg.bits,
+            dither: cfg.dither,
         };
         if super::debug_enabled() {
             eprintln!(
@@ -315,7 +319,7 @@ mod tests {
         assert_eq!(p.model.sources.len(), 2, "fehlende Datei weggelassen");
         p.model.cfg.folder = dir.join("aus").to_string_lossy().into_owned();
         p.model.cfg.format = "wav".into();
-        p.activate(Target::Next(Row::Quality, 0));
+        p.activate(Target::Next(Row::Bits, 0));
         p.edit = crate::textedit::TextEdit::new("%Title%", false);
         p.model.cfg.template = "%Title%".into();
         assert_eq!(p.model.format(), Format::Wav { bits: 24 });

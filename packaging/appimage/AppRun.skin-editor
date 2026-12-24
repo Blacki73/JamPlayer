@@ -1,0 +1,7 @@
+#!/bin/sh
+# Einstieg des Skin-Editor-AppImages (JamSkinEditor-<v>-x86_64.AppImage).
+HERE="$(dirname "$(readlink -f "$0")")"
+export PATH="$HERE/usr/bin:$PATH"
+# Mitgelieferte Schriften für Vorschau und Oberfläche (wie im Player; skin-text.md §3)
+export JAMPLAYER_FONT_DIR="$HERE/usr/share/fonts"
+exec "$HERE/usr/bin/jam-skin-editor" "$@"

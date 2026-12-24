@@ -53,6 +53,20 @@ pub enum PopupMenu {
     Equalizer,
     /// `pmEQPresets`: Equalizer-Voreinstellungen (U5)
     EqPresets,
+    /// `pmDelete`: Entfernen (F6a, BUG-027)
+    Delete,
+    /// `pmMisc`: Verschiedenes (`ui-menus.md` §5, F6c); öffnet oberhalb des Knopfs
+    Misc,
+    /// `pmManagePlaylist`: Playlist verwalten (F6a)
+    ManagePlaylist,
+    /// `pmQuickOptions`: Schnelleinstellungen (F6a)
+    QuickOptions,
+    /// `pmUtilities`: Werkzeuge (F6a)
+    Utilities,
+    /// `pmMLGroupingPresets`: Gruppierungsvorlagen der Bibliothek (F6a)
+    GroupingPresets,
+    /// Lesezeichen: Knopf an `prvBookmarks.ContextMenu` (F6a, BUG-033)
+    Bookmarks,
 }
 
 impl PopupMenu {
@@ -66,10 +80,25 @@ impl PopupMenu {
             ("pmSorting", PopupMenu::Sorting),
             ("pmEqualizer", PopupMenu::Equalizer),
             ("pmEQPresets", PopupMenu::EqPresets),
+            ("pmDelete", PopupMenu::Delete),
+            ("pmMisc", PopupMenu::Misc),
+            ("pmManagePlaylist", PopupMenu::ManagePlaylist),
+            ("pmQuickOptions", PopupMenu::QuickOptions),
+            ("pmUtilities", PopupMenu::Utilities),
+            ("pmMLGroupingPresets", PopupMenu::GroupingPresets),
         ]
         .into_iter()
         .find(|(n, _)| s.eq_ignore_ascii_case(n))
         .map(|(_, m)| m)
+    }
+
+    /// Menü eines Providers mit dem Pin `ContextMenu` (Katalog: `prvBookmarks`); andere:
+    /// `None`.
+    pub fn of_provider(source: &str) -> Option<PopupMenu> {
+        source
+            .trim()
+            .eq_ignore_ascii_case("prvBookmarks")
+            .then_some(PopupMenu::Bookmarks)
     }
 }
 
@@ -170,6 +199,35 @@ impl Form {
         props::value(&self.nodes[k].properties, "PopupMenu").and_then(PopupMenu::parse)
     }
 
+    /// Wert von `PopupMenu` an Knopf `k`, den JamPlayer nicht kennt (wird gemeldet, F6a).
+    pub(super) fn unknown_popup_menu(&self, k: usize) -> Option<String> {
+        props::value(&self.nodes[k].properties, "PopupMenu")
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty() && PopupMenu::parse(v).is_none())
+    }
+
+    /// Menü eines Knopfs, der an `<Provider>.ContextMenu` gebunden ist (Dienst `ContextMenu`,
+    /// Katalog `prvBookmarks`; BUG-033).
+    ///
+    /// F6b (BUG-039): Ein Knopf, der an `prvMusicLibraryManager.GroupingPresets` gebunden ist
+    /// (Beschriftung über `DisplayValue` bzw. `Action`), öffnet die Liste der
+    /// Gruppierungsvorlagen [Vorschlag, Rückfrage 418].
+    pub(super) fn context_menu_of(&self, k: usize) -> Option<PopupMenu> {
+        self.nodes[k].bindings.iter().find_map(|b| {
+            let pin = b.source_pin.trim();
+            if pin.eq_ignore_ascii_case("GroupingPresets")
+                && b.source
+                    .trim()
+                    .eq_ignore_ascii_case("prvMusicLibraryManager")
+            {
+                return Some(PopupMenu::GroupingPresets);
+            }
+            pin.eq_ignore_ascii_case("ContextMenu")
+                .then(|| PopupMenu::of_provider(&b.source))
+                .flatten()
+        })
+    }
+
     /// Hat Knopf `k` eine über `Action` gebundene Aktion?
     pub(super) fn has_action_binding(&self, k: usize) -> bool {
         self.nodes[k]
@@ -180,7 +238,8 @@ impl Form {
 
     /// Hat ein Knopf (auch in eingebetteten Formularen) `PopupMenu` = `m`?
     pub fn has_popup_menu(&self, m: PopupMenu) -> bool {
-        (0..self.nodes.len()).any(|k| self.popup_menu_of(k) == Some(m))
+        (0..self.nodes.len())
+            .any(|k| self.popup_menu_of(k) == Some(m) || self.context_menu_of(k) == Some(m))
             || self
                 .docked
                 .iter()
@@ -190,8 +249,14 @@ impl Form {
 
     /// Menüwunsch für Knopf `k` (Lage unter dem Knopf, §3).
     pub(super) fn button_menu(&self, k: usize) -> Option<MenuRequest> {
-        let m = self.popup_menu_of(k)?;
+        let m = self.popup_menu_of(k).or_else(|| self.context_menu_of(k))?;
         let r: Rect = self.nodes[k].rect;
-        Some(MenuRequest::Button(m, r.x, r.bottom()))
+        // `pmMisc` öffnet oberhalb: obere Kante des Knopfs (F6c)
+        let y = if m == PopupMenu::Misc {
+            r.y
+        } else {
+            r.bottom()
+        };
+        Some(MenuRequest::Button(m, r.x, y))
     }
 }

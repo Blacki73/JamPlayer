@@ -1,6 +1,7 @@
-//! Rastert `packaging/common/icons/io.github.blacki73.JamPlayer.svg` in die PNG-Größen unter
-//! `packaging/common/icons/hicolor/<N>x<N>/apps/` (U1): 32/64/128 für das Fensterbild zur
-//! Laufzeit (`_NET_WM_ICON`, in jam-render eingebettet), 64/128/256 für .deb und AppImage.
+//! Rastert die Symbole `packaging/common/icons/<APP-ID>.svg` (Player und seit F5b Skin-Editor,
+//! Rückfrage 375) in die PNG-Größen unter `packaging/common/icons/hicolor/<N>x<N>/apps/` (U1):
+//! 32/64/128 für das Fensterbild zur Laufzeit (`_NET_WM_ICON`, in jam-render eingebettet),
+//! 64/128/256 für .deb und AppImage.
 //!
 //! Aufruf (`make icons`): `jam-icons [ICONS-ORDNER]`. Der Test `committed_pngs_are_current`
 //! prüft, dass die eingecheckten Dateien zum SVG passen.
@@ -12,8 +13,11 @@ use std::process::ExitCode;
 
 use resvg::{tiny_skia, usvg};
 
-/// Kennung der Anwendung (Dateiname ohne Endung).
-pub const APP_ID: &str = "io.github.blacki73.JamPlayer";
+/// Kennungen der Anwendungen (Dateinamen ohne Endung): Player, Skin-Editor.
+pub const APP_IDS: [&str; 2] = [
+    "io.github.blacki73.JamPlayer",
+    "io.github.blacki73.JamPlayer.SkinEditor",
+];
 /// Erzeugte Kantenlängen.
 pub const SIZES: [u32; 4] = [32, 64, 128, 256];
 
@@ -50,22 +54,24 @@ pub fn encode(rgba: &[u8], n: u32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Pfad der PNG-Datei für `n` unter `icons`.
-pub fn png_path(icons: &Path, n: u32) -> PathBuf {
-    icons.join(format!("hicolor/{n}x{n}/apps/{APP_ID}.png"))
+/// Pfad der PNG-Datei von `id` für `n` unter `icons`.
+pub fn png_path(icons: &Path, id: &str, n: u32) -> PathBuf {
+    icons.join(format!("hicolor/{n}x{n}/apps/{id}.png"))
 }
 
 fn run(icons: &Path) -> Result<(), String> {
-    let svg_path = icons.join(format!("{APP_ID}.svg"));
-    let svg = std::fs::read(&svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
-    for n in SIZES {
-        let png = encode(&render(&svg, n)?, n)?;
-        let p = png_path(icons, n);
-        if let Some(d) = p.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    for id in APP_IDS {
+        let svg_path = icons.join(format!("{id}.svg"));
+        let svg = std::fs::read(&svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
+        for n in SIZES {
+            let png = encode(&render(&svg, n)?, n)?;
+            let p = png_path(icons, id, n);
+            if let Some(d) = p.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&p, png).map_err(|e| format!("{}: {e}", p.display()))?;
+            println!("{}", p.display());
         }
-        std::fs::write(&p, png).map_err(|e| format!("{}: {e}", p.display()))?;
-        println!("{}", p.display());
     }
     Ok(())
 }
@@ -102,27 +108,34 @@ mod tests {
         (info.width, buf)
     }
 
-    /// Die eingecheckten PNGs entsprechen dem SVG (sonst `make icons`).
+    /// Die eingecheckten PNGs beider Symbole entsprechen den SVGs (sonst `make icons`).
     #[test]
     fn committed_pngs_are_current() {
-        let svg = std::fs::read(icons().join(format!("{APP_ID}.svg"))).unwrap();
-        for n in SIZES {
-            let (w, got) = decode(&png_path(&icons(), n));
-            assert_eq!(w, n);
-            let want = render(&svg, n).unwrap();
-            let diff = got.iter().zip(&want).filter(|(a, b)| a != b).count();
-            assert_eq!(diff, 0, "{n}×{n} veraltet: make icons");
+        for id in APP_IDS {
+            let svg = std::fs::read(icons().join(format!("{id}.svg"))).unwrap();
+            for n in SIZES {
+                let (w, got) = decode(&png_path(&icons(), id, n));
+                assert_eq!(w, n);
+                let want = render(&svg, n).unwrap();
+                let diff = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+                assert_eq!(diff, 0, "{id} {n}×{n} veraltet: make icons");
+            }
         }
     }
 
-    /// Das Symbol ist sichtbar: Ecken durchsichtig (abgerundeter Rahmen), Mitte nicht leer.
+    /// Die Symbole sind sichtbar (Ecken durchsichtig, Mitte nicht leer) und verschieden.
     #[test]
     fn rendering_has_content() {
-        let svg = std::fs::read(icons().join(format!("{APP_ID}.svg"))).unwrap();
-        let px = render(&svg, 64).unwrap();
-        assert_eq!(px.len(), 64 * 64 * 4);
-        assert_eq!(px[3], 0, "Ecke oben links durchsichtig");
-        let opaque = px.chunks(4).filter(|p| p[3] > 128).count();
-        assert!(opaque > 300, "{opaque} deckende Pixel");
+        let mut all = Vec::new();
+        for id in APP_IDS {
+            let svg = std::fs::read(icons().join(format!("{id}.svg"))).unwrap();
+            let px = render(&svg, 64).unwrap();
+            assert_eq!(px.len(), 64 * 64 * 4);
+            assert_eq!(px[3], 0, "{id}: Ecke oben links durchsichtig");
+            let opaque = px.chunks(4).filter(|p| p[3] > 128).count();
+            assert!(opaque > 300, "{id}: {opaque} deckende Pixel");
+            all.push(px);
+        }
+        assert_ne!(all[0], all[1], "Editor-Symbol gleich dem Player-Symbol");
     }
 }

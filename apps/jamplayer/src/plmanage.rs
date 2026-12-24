@@ -39,6 +39,8 @@ use crate::namewin::{Action, NamePane, Purpose, NAME_KEY, NAME_OFFSET, NAME_SIZE
 pub enum PlChoose {
     Export(PlaylistId),
     Import,
+    /// Titelliste als Textdatei (`pmMisc`, F6c)
+    Tracklist(PlaylistId),
 }
 
 /// Zustand der Playlist-Verwaltung im Fenster.
@@ -215,6 +217,56 @@ impl FormWindow {
         true
     }
 
+    /// Dialog „Erweiterte Suche“ öffnen (`acSearchAdvanced`, F6a).
+    pub fn search_dialog(&mut self) -> bool {
+        let pos = self.plm.rename.as_ref().and_then(|p| p.pos);
+        let text = self.form.quick_search().text.clone();
+        let mut pane = NamePane::search(self.form.menu_look(), &text);
+        pane.pos = pos;
+        self.plm.rename = Some(pane);
+        true
+    }
+
+    /// Erweiterte Suche (F6a) [UNBESTÄTIGT, Rückfrage 410]: Text in Titel, Interpret, Album
+    /// oder Pfad aller Playlists suchen, zuerst in der angezeigten; die erste Playlist mit
+    /// Treffern wird gezeigt und mit der Schnellsuche gefiltert. Liefert, ob es Treffer gibt.
+    pub fn search_all(&mut self, text: &str) -> bool {
+        let needle = text.trim().to_lowercase();
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &live.session;
+        let shown = super::shown_playlist(s);
+        // Angaben wie angezeigt (fehlende aus dem Dateikopf)
+        let mut hit = |e: &jam_playlist::Entry| {
+            let t = entry_track(e, &mut live.tracks);
+            [&t.title, &t.artist, &t.album]
+                .into_iter()
+                .flatten()
+                .any(|t| t.to_lowercase().contains(&needle))
+                || t.path.to_string_lossy().to_lowercase().contains(&needle)
+        };
+        let all = s.playlists.all();
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by_key(|&k| Some(all[k].id) != shown);
+        let found = order
+            .into_iter()
+            .find(|&k| all[k].entries().iter().any(&mut hit))
+            .map(|k| (k, Some(all[k].id) != shown));
+        let Some((k, other)) = found else {
+            self.notice(tr("search.title"), &trf("search.none", &[("text", text)]));
+            return false;
+        };
+        if other {
+            self.show_playlist(k);
+        }
+        if self.focus_search() {
+            self.search = crate::textedit::TextEdit::new(text.trim(), false);
+            self.search_changed();
+        }
+        true
+    }
+
     /// Playlist `id` umbenennen (bei einer intelligenten auch ihre Definition).
     pub fn pl_rename(&mut self, id: PlaylistId, name: &str) -> bool {
         let name = name.trim();
@@ -343,12 +395,22 @@ impl FormWindow {
     }
 
     /// Dateiauswahl für Export bzw. Import in einem eigenen Thread (eine zur Zeit).
+    /// Dateiauswahl „Titelliste speichern“ (`pmMisc`, F6c).
+    pub(super) fn pl_tracklist_chooser(&mut self, id: PlaylistId) {
+        self.pl_start_chooser(PlChoose::Tracklist(id));
+    }
+
     fn pl_start_chooser(&mut self, what: PlChoose) {
         if self.plm.chooser.is_some() {
             return;
         }
         let suggested = match what {
-            PlChoose::Export(id) => {
+            PlChoose::Export(id) | PlChoose::Tracklist(id) => {
+                let ext = if matches!(what, PlChoose::Export(_)) {
+                    "m3u8"
+                } else {
+                    "txt"
+                };
                 let name = self
                     .live
                     .as_ref()
@@ -360,13 +422,16 @@ impl FormWindow {
                     .clone()
                     .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
                     .unwrap_or_default();
-                Some(dir.join(format!("{}.m3u8", file_safe(&name))))
+                Some(dir.join(format!("{}.{ext}", file_safe(&name))))
             }
             PlChoose::Import => None,
         };
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let c = match &suggested {
+                Some(p) if matches!(what, PlChoose::Tracklist(_)) => {
+                    chooser::choose_save(tr("misc.save_tracklist"), p)
+                }
                 Some(p) => chooser::choose_save(tr("chooser.export"), p),
                 None => chooser::choose(ChooseKind::Files, tr("chooser.import")),
             };
@@ -398,6 +463,13 @@ impl FormWindow {
                 false
             }
             (PlChoose::Import, Choice::Chosen(p)) => self.pl_import(&p) > 0,
+            (PlChoose::Tracklist(id), Choice::Chosen(p)) if !p.is_empty() => {
+                if let Err(e) = self.pl_tracklist(id, &p[0]) {
+                    self.notice(tr("misc.save_tracklist"), &e);
+                    return true;
+                }
+                false
+            }
             (_, Choice::Unavailable(msg)) => {
                 self.notice(tr("msg.no_chooser"), &msg);
                 true
@@ -625,9 +697,8 @@ impl FormWindow {
                     }
                     // Scrobbling (Y4): Token, Schlüssel, Secret
                     Some((Purpose::Secret(f), _)) => self.scrob_secret_entered(f, &name),
-                    // Podcasts (Y5): Feed abonnieren
-                    Some((Purpose::Podcast, _)) => {
-                        self.pc_subscribe(&name);
+                    Some((Purpose::Search, _)) => {
+                        self.search_all(&name);
                     }
                     None => {}
                 }

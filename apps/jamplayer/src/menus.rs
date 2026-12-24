@@ -25,12 +25,12 @@ use std::time::Instant;
 
 use jam_desktop::chooser::{self, Choice, ChooseKind};
 use jam_playlist::SortKey;
-use jam_render::window::{Anchor, AnchorSide, PopupEnv, PopupSpec, Reaction};
+use jam_render::window::{Anchor, AnchorSide, Key, PopupEnv, PopupSpec, Reaction};
 use jam_render::Rect;
 use jam_skin_engine::menu::{Mark, MenuItem, MenuOutcome, MenuStack};
 use jam_skin_engine::{ListKey, MenuRequest, PopupMenu};
 
-use super::{open_skin, shown_playlist, FormWindow};
+use super::{open_skin, shown_playlist, Command, FormWindow};
 use crate::i18n::{tr, trf};
 
 /// Was mit gewählten Dateien geschieht.
@@ -46,6 +46,8 @@ pub enum AfterChoose {
     RecordFolder,
     /// Ordner vom Scrobbling aus- bzw. wieder einschließen (Einstellungen, Y4)
     ScrobbleExclude,
+    /// SoundFont für MIDI (Einstellungen, F4)
+    SoundFont,
 }
 
 /// Laufende Dateiauswahl (eigener Thread).
@@ -87,6 +89,9 @@ fn sort_items(any: bool) -> Vec<MenuItem> {
     [
         ("sort.title", tr("menu.sort.title")),
         ("sort.artist", tr("menu.sort.artist")),
+        // BUG-028: Album (darin Titelnummer) und Ordner (vollständiger Pfad)
+        ("sort.album", tr("menu.sort.album")),
+        ("sort.folder", tr("menu.sort.folder")),
         ("sort.filename", tr("menu.sort.filename")),
         ("sort.duration", tr("menu.sort.duration")),
         ("sort.reverse", tr("menu.sort.reverse")),
@@ -339,15 +344,90 @@ impl FormWindow {
             // Y3: Aufnahme des hörbaren Senders
             self.record_item(),
             MenuItem::separator(),
+            // F6a (BUG-027): „Entfernen ▸“ vor „Ausgewählte entfernen“ (`ui-menus.md` §5)
+            MenuItem::submenu("remove", tr("menu.remove"), self.delete_items())
+                .glyph(18)
+                .enabled(any),
             MenuItem::new("remove.selected", tr("menu.remove.selected"))
                 .shortcut(tr("key.delete"))
                 .glyph(15)
                 .enabled(selected),
-            MenuItem::new("remove.duplicates", tr("menu.remove.duplicates")).enabled(any),
-            MenuItem::new("remove.missing", tr("menu.remove.missing")).enabled(any),
             MenuItem::separator(),
             MenuItem::submenu("sort", tr("menu.sort"), sort_items(any)).enabled(any),
         ]
+    }
+
+    /// Menü „Entfernen“ (`pmDelete`, BUG-027; Aktionen `acPlaylistDelete*` des Katalogs).
+    pub fn delete_items(&self) -> Vec<MenuItem> {
+        let any = self.shown_len() > 0;
+        let selected = self
+            .list_form()
+            .key_playlist_ui()
+            .is_some_and(|u| !u.selected_items().is_empty());
+        vec![
+            MenuItem::new("remove.selected", tr("menu.remove.selected"))
+                .shortcut(tr("key.delete"))
+                .glyph(15)
+                .enabled(selected),
+            MenuItem::new("remove.nonselected", tr("menu.remove.nonselected")).enabled(selected),
+            MenuItem::new("remove.duplicates", tr("menu.remove.duplicates")).enabled(any),
+            MenuItem::new("remove.missing", tr("menu.remove.missing")).enabled(any),
+            MenuItem::separator(),
+            MenuItem::new("remove.all", tr("menu.remove.all")).enabled(any),
+        ]
+    }
+
+    /// Schnelleinstellungen (`pmQuickOptions`, F6a) [UNBESTÄTIGT, Rückfrage 411]: Vordergrund,
+    /// Wiederholung, Zufall, Schließen in den Infobereich.
+    pub fn quick_options_items(&self) -> Vec<MenuItem> {
+        vec![
+            MenuItem::new("ontop", tr("menu.ontop")).mark(Mark::Check, self.on_top),
+            MenuItem::new("action:acPlayerRepeat", tr("menu.repeat"))
+                .mark(Mark::Check, self.state.repeat),
+            MenuItem::new("action:acPlayerShuffle", tr("menu.shuffle"))
+                .mark(Mark::Check, self.state.shuffle),
+            MenuItem::new("tray.close", tr("menu.tray.close"))
+                .mark(Mark::Check, self.close_to_tray()),
+        ]
+    }
+
+    /// Werkzeuge (`pmUtilities`, F6a) [UNBESTÄTIGT, Rückfrage 411].
+    pub fn utilities_items(&self) -> Vec<MenuItem> {
+        vec![
+            MenuItem::new("convert", tr("menu.convert")),
+            MenuItem::new("radio.browser", tr("menu.radio_browser")),
+            MenuItem::new("podcasts", tr("menu.podcasts")),
+            MenuItem::separator(),
+            MenuItem::new("sched.sleep", tr("menu.sleep")),
+            MenuItem::new("sched.alarm", tr("menu.alarm")),
+        ]
+    }
+
+    /// Lesezeichen (`prvBookmarks.ContextMenu`, BUG-033): je Lesezeichen ein Eintrag, dann
+    /// „Lesezeichen hinzufügen“.
+    pub fn bookmark_items(&self) -> Vec<MenuItem> {
+        let mut v: Vec<MenuItem> = self
+            .live
+            .as_ref()
+            .map(|l| {
+                l.session
+                    .bookmarks
+                    .all()
+                    .iter()
+                    .enumerate()
+                    .map(|(k, b)| MenuItem::new(&format!("bookmark:{k}"), &b.name))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if v.is_empty() {
+            v.push(MenuItem::new("bookmark.none", tr("menu.bookmark.none")).enabled(false));
+        }
+        v.push(MenuItem::separator());
+        v.push(
+            MenuItem::new("bookmark.add", tr("menu.bookmark.add"))
+                .enabled(self.state.track.is_some()),
+        );
+        v
     }
 
     /// Untermenü „Skins“: Skins im Skin-Ordner, Radio-Punkt am laufenden.
@@ -507,6 +587,20 @@ impl FormWindow {
                 PopupMenu::Add => add_items(&self.bindings),
                 PopupMenu::Sorting => sort_items(self.shown_len() > 0),
                 PopupMenu::Equalizer | PopupMenu::EqPresets => self.eq_menu(),
+                PopupMenu::Delete => self.delete_items(),
+                PopupMenu::ManagePlaylist => {
+                    let s = self.live.as_ref().map(|l| &l.session);
+                    let k = s.and_then(|s| {
+                        let id = shown_playlist(s)?;
+                        s.playlists.all().iter().position(|p| p.id == id)
+                    });
+                    self.pl_items(k)
+                }
+                PopupMenu::QuickOptions => self.quick_options_items(),
+                PopupMenu::Utilities => self.utilities_items(),
+                PopupMenu::GroupingPresets => self.ml_menu_items(&super::mlwin::MlMenu::Grouping),
+                PopupMenu::Bookmarks => self.bookmark_items(),
+                PopupMenu::Misc => self.misc_items(),
             },
         }
     }
@@ -523,7 +617,14 @@ impl FormWindow {
         let (sx, sy, sw, sh) = env.screen;
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
         let items = self.menu_items(req);
-        self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
+        let above = matches!(req, MenuRequest::Button(PopupMenu::Misc, ..));
+        self.menu = Some(MenuStack::open_at(
+            self.form.menu_look(),
+            items,
+            at,
+            above,
+            screen,
+        ));
         // Nachfrage eines Befehls daraus an derselben Stelle (X2)
     }
 
@@ -592,6 +693,7 @@ impl FormWindow {
             "open.url" => r.redraw = self.url_open(),
             "radio.browser" => r.redraw = self.rb_open(),
             "podcasts" => r.redraw = self.pc_open(),
+            m if m.starts_with("misc.") => return self.misc_command(m).unwrap_or_default(),
             "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
             "locate" => self.locate(),
             "info" => return self.open_info(),
@@ -631,13 +733,77 @@ impl FormWindow {
             }
             "quit" => r.close = true,
             "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"
-            | "sort.filename" | "sort.duration" | "sort.reverse" | "sort.shuffle" => {
+            | "sort.album" | "sort.folder" | "sort.filename" | "sort.duration" | "sort.reverse"
+            | "sort.shuffle" => {
                 r.redraw = self.edit_playlist(id);
+            }
+            "remove.nonselected" | "remove.all" => {
+                let n = self.shown_len();
+                let sel = self
+                    .list_form()
+                    .key_playlist_ui()
+                    .map(|u| u.selected_items())
+                    .unwrap_or_default();
+                let ks: Vec<usize> = (0..n)
+                    .filter(|k| id == "remove.all" || !sel.contains(k))
+                    .collect();
+                if !ks.is_empty() {
+                    self.commands.push(Command::RemoveEntries(ks));
+                    self.run_commands(&mut r);
+                    r.redraw |= self.update();
+                }
+            }
+            "playlist.next" | "playlist.prev" => {
+                if let Some((k, n)) = self.shown_index() {
+                    let to = if id == "playlist.next" {
+                        (k + 1) % n
+                    } else {
+                        (k + n - 1) % n
+                    };
+                    r.redraw = self.show_playlist(to);
+                }
+            }
+            "playlist.rename" | "playlist.close" | "playlist.export" => {
+                if let Some((k, _)) = self.shown_index() {
+                    let what = match id {
+                        "playlist.rename" => "rename",
+                        "playlist.close" => "delete",
+                        _ => "export",
+                    };
+                    return self.pl_menu_command(&format!("plm.{what}:{k}"));
+                }
+            }
+            "search.quick" => {
+                // Katalog: Fokus in die Schnellsuche; ist er schon dort, zum nächsten Treffer
+                if self.search_focused() {
+                    return self.key_inner(Key::Down);
+                }
+                r.redraw = self.focus_search();
+            }
+            "search.advanced" => r.redraw = self.search_dialog(),
+            "pl.copy" => return self.pl_copy(false),
+            "pl.cut" => return self.pl_copy(true),
+            "pl.paste" => return self.pl_paste(),
+            "bookmark.add" => {
+                if let Some(live) = self.live.as_mut() {
+                    r.redraw = live.session.add_bookmark(None);
+                }
             }
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ if id.starts_with("ml.") => return self.ml_menu_command(id),
             _ if id.starts_with("smart.") => return self.smart_menu_command(id),
             _ if id.starts_with("plm.") => return self.pl_menu_command(id),
+            _ if id.starts_with("bookmark:") => {
+                if let Some(k) = id.strip_prefix("bookmark:").and_then(|k| k.parse().ok()) {
+                    r.redraw = self.play_bookmark(k);
+                }
+            }
+            _ if id.starts_with("action:") => {
+                let a = &id["action:".len()..];
+                self.commands.push(Command::Action(a.to_owned()));
+                self.run_commands(&mut r);
+                r.redraw |= self.update();
+            }
             _ if id.starts_with("rate:") => {
                 if let Some(n) = id.strip_prefix("rate:").and_then(|n| n.parse::<u8>().ok()) {
                     let paths = self.playlist_menu_paths();
@@ -659,7 +825,7 @@ impl FormWindow {
     }
 
     /// Taste an die Playlist (wie Eingabe/Entf).
-    fn list_key(&mut self, k: ListKey) -> Reaction {
+    pub(super) fn list_key(&mut self, k: ListKey) -> Reaction {
         let resp = self.list_form_mut().key_down(k);
         let mut r = Reaction {
             redraw: resp.redraw,
@@ -702,7 +868,10 @@ impl FormWindow {
         };
         // Sortieren nach Titel/Interpret/Dauer: fehlende Angaben aus dem Dateikopf übernehmen
         // (wie angezeigt)
-        if matches!(id, "sort.title" | "sort.artist" | "sort.duration") {
+        if matches!(
+            id,
+            "sort.title" | "sort.artist" | "sort.duration" | "sort.album"
+        ) {
             let known: Vec<_> = list
                 .entries()
                 .iter()
@@ -715,6 +884,12 @@ impl FormWindow {
                     }
                     if e.artist.is_none() {
                         e.artist = t.artist.clone();
+                    }
+                    if e.album.is_none() {
+                        e.album = t.album.clone();
+                    }
+                    if e.track_number.is_none() {
+                        e.track_number = t.track_number;
                     }
                     if e.duration.is_none() && t.duration_ms > 0 {
                         e.duration = Some(std::time::Duration::from_millis(t.duration_ms));
@@ -734,6 +909,8 @@ impl FormWindow {
                 .map(|_| ()),
             "sort.title" => list.sort(SortKey::Title, false),
             "sort.artist" => list.sort(SortKey::Artist, false),
+            "sort.album" => list.sort(SortKey::Album, false),
+            "sort.folder" => list.sort(SortKey::Path, false),
             "sort.filename" => list.sort(SortKey::FileName, false),
             "sort.duration" => list.sort(SortKey::Duration, false),
             "sort.reverse" => list.reverse(),
@@ -749,6 +926,65 @@ impl FormWindow {
             eprintln!("Playlist nicht geändert: {e}");
         }
         s.refresh();
+        self.update();
+        true
+    }
+
+    /// Stelle der angezeigten Playlist und Anzahl der Playlists.
+    pub(super) fn shown_index(&self) -> Option<(usize, usize)> {
+        let s = &self.live.as_ref()?.session;
+        let id = shown_playlist(s)?;
+        let all = s.playlists.all();
+        let k = all.iter().position(|p| p.id == id)?;
+        Some((k, all.len()))
+    }
+
+    /// Lesezeichen `k` abspielen (BUG-033): Eintrag mit der Datei in der angezeigten bzw.
+    /// einer anderen Playlist suchen, sonst an die angezeigte anhängen; dann an die Position.
+    pub fn play_bookmark(&mut self, k: usize) -> bool {
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &mut live.session;
+        let Some(b) = s.bookmarks.all().get(k).cloned() else {
+            return false;
+        };
+        let shown = shown_playlist(s);
+        let find = |s: &jam_session::Session| {
+            let mut lists: Vec<_> = s.playlists.all().iter().collect();
+            lists.sort_by_key(|p| Some(p.id) != shown);
+            lists.into_iter().find_map(|p| {
+                p.entries()
+                    .iter()
+                    .find(|e| e.location.as_ref() == Some(&b.location) && e.range == b.range)
+                    .map(|e| jam_playlist::ItemRef {
+                        playlist: p.id,
+                        entry: e.id,
+                    })
+            })
+        };
+        let item = match find(s) {
+            Some(i) => Some(i),
+            None => {
+                let pid = shown.or_else(|| s.playlists.all().first().map(|p| p.id));
+                if let Some(list) = pid.and_then(|p| s.playlists.get_mut(p).ok()) {
+                    let mut e = jam_playlist::Entry {
+                        location: Some(b.location.clone()),
+                        range: b.range,
+                        ..Default::default()
+                    };
+                    e.title = Some(b.name.clone());
+                    let _ = list.add([e]);
+                }
+                find(s)
+            }
+        };
+        let Some(item) = item else {
+            return false;
+        };
+        if s.play_item(item) {
+            s.seek(b.position);
+        }
         self.update();
         true
     }
@@ -776,6 +1012,11 @@ impl FormWindow {
         self.start_chooser(ChooseKind::Folder, AfterChoose::ScrobbleExclude);
     }
 
+    /// Dateiauswahl für die SoundFont (Einstellungen, F4).
+    pub(super) fn start_soundfont_chooser(&mut self) {
+        self.start_chooser(ChooseKind::Files, AfterChoose::SoundFont);
+    }
+
     /// Dateiauswahl in einem eigenen Thread starten (eine zur Zeit).
     fn start_chooser(&mut self, kind: ChooseKind, after: AfterChoose) {
         if self.chooser.is_some() {
@@ -785,14 +1026,24 @@ impl FormWindow {
             (_, AfterChoose::LibraryFolder) => tr("chooser.library.folder"),
             (_, AfterChoose::RecordFolder) => tr("chooser.record.folder"),
             (_, AfterChoose::ScrobbleExclude) => tr("chooser.scrobble.exclude"),
+            (_, AfterChoose::SoundFont) => tr("chooser.soundfont"),
             (ChooseKind::Files, AfterChoose::Add) => tr("chooser.add.files"),
             (ChooseKind::Folder, AfterChoose::Add) => tr("chooser.add.folder"),
             (ChooseKind::Files, AfterChoose::Open) => tr("chooser.open.files"),
             (ChooseKind::Folder, AfterChoose::Open) => tr("chooser.open.folder"),
         };
+        // Dateien hinzufügen/öffnen: Filter Audio und Playlists, dazu „Alle Dateien“ (F2)
+        let filters = match (kind, after) {
+            (ChooseKind::Files, AfterChoose::Add | AfterChoose::Open) => audio_filters(),
+            (_, AfterChoose::SoundFont) => vec![
+                chooser::FileFilter::extensions(tr("chooser.filter.soundfont"), &["sf2"]),
+                chooser::FileFilter::all(tr("chooser.filter.all")),
+            ],
+            _ => Vec::new(),
+        };
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let _ = tx.send((after, chooser::choose(kind, title)));
+            let _ = tx.send((after, chooser::choose_filtered(kind, title, &filters)));
         });
         self.chooser = Some(rx);
     }
@@ -827,6 +1078,7 @@ impl FormWindow {
                 }
                 AfterChoose::RecordFolder => self.set_record_folder(&paths[0]),
                 AfterChoose::ScrobbleExclude => self.scrob_exclude(&paths[0]),
+                AfterChoose::SoundFont => self.set_soundfont(&paths[0]),
             },
             Choice::Unavailable(msg) => {
                 self.notice(tr("msg.no_chooser"), &msg);
@@ -901,6 +1153,9 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some(p) = self.pc.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.pc.search.as_mut() {
             p.set_look(look);
         }
         self.update();
@@ -922,6 +1177,20 @@ fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// Netzadresse (`http(s)://`) im Browser öffnen (`xdg-open`; Podcast-Seite, F6c).
+pub fn open_url(url: &str) {
+    let l = url.to_ascii_lowercase();
+    if !(l.starts_with("http://") || l.starts_with("https://")) || cfg!(test) {
+        return;
+    }
+    match std::process::Command::new("xdg-open").arg(url).spawn() {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
+        }
+        Err(e) => eprintln!("xdg-open {url}: {e}"),
+    }
+}
+
 /// Ordner der Datei `path` im Dateimanager öffnen (`xdg-open`).
 pub fn open_folder(path: &Path) {
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
@@ -939,5 +1208,94 @@ pub fn open_folder(path: &Path) {
                 ]
             )
         ),
+    }
+}
+
+/// Filter der Dialoge „Dateien hinzufügen/öffnen“ (F2, Rückfrage 382): alle Audio-Endungen
+/// und Playlists, dazu „Alle Dateien“.
+/// Einzelne Formatgruppen der Dateiauswahl (F6c): Name (fest, Formatnamen) und Endungen.
+/// Zusammen genau [`jam_core::track::AUDIO_EXTENSIONS`] (Test).
+pub const FORMAT_GROUPS: &[(&str, &[&str])] = &[
+    ("MPEG Audio (MP1, MP2, MP3)", &["mp1", "mp2", "mp3"]),
+    ("FLAC", &["flac"]),
+    ("Ogg Vorbis / Opus", &["ogg", "oga", "opus"]),
+    (
+        "WAV / AIFF / CAF",
+        &["wav", "wave", "aif", "aiff", "aifc", "caf"],
+    ),
+    ("MP4 / AAC / ALAC", &["m4a", "m4b", "mp4"]),
+    ("Matroska / WebM", &["mka", "mkv", "webm"]),
+    ("WavPack", &["wv"]),
+    ("TTA", &["tta"]),
+    ("Monkey's Audio", &["ape"]),
+    ("Musepack", &["mpc"]),
+    ("AC-3 / E-AC-3 / DTS", &["ac3", "eac3", "ec3", "dts"]),
+    ("DSD (DSF, DSDIFF)", &["dsf", "dff"]),
+    ("Tracker (MOD, S3M, XM, IT)", &["mod", "s3m", "xm", "it"]),
+    ("MIDI", &["mid", "midi", "kar", "rmi"]),
+];
+
+/// Endungen der Playlists in der Dateiauswahl.
+pub const PLAYLIST_EXTENSIONS: [&str; 5] = ["m3u", "m3u8", "pls", "xspf", "cue"];
+
+pub fn audio_filters() -> Vec<chooser::FileFilter> {
+    let mut exts: Vec<&str> = jam_core::track::AUDIO_EXTENSIONS.to_vec();
+    exts.extend(PLAYLIST_EXTENSIONS);
+    let mut v = vec![chooser::FileFilter::extensions(
+        tr("chooser.filter.audio"),
+        &exts,
+    )];
+    // F6c: vollständige Liste, je Formatgruppe ein Filter
+    for (name, e) in FORMAT_GROUPS {
+        let label = format!(
+            "{name} ({})",
+            e.iter()
+                .map(|x| format!("*.{x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        v.push(chooser::FileFilter::extensions(&label, e));
+    }
+    v.push(chooser::FileFilter::extensions(
+        tr("chooser.filter.playlists"),
+        &PLAYLIST_EXTENSIONS,
+    ));
+    v.push(chooser::FileFilter::all(tr("chooser.filter.all")));
+    v
+}
+
+#[cfg(test)]
+mod filter_tests {
+    #[test]
+    fn audio_filter_lists_lossless_formats_and_playlists() {
+        let f = super::audio_filters();
+        assert_eq!(f.len(), super::FORMAT_GROUPS.len() + 3);
+        for p in [
+            "*.wv", "*.WV", "*.tta", "*.ape", "*.flac", "*.m3u8", "*.cue", "*.opus", "*.dsf",
+            "*.dff", "*.mod", "*.xm", "*.it", "*.s3m", "*.mid", "*.kar",
+        ] {
+            assert!(f[0].patterns.iter().any(|x| x == p), "{p} fehlt");
+        }
+        assert!(!f[0].patterns.iter().any(|x| x == "*.wvc"));
+        assert_eq!(f.last().unwrap().patterns, ["*"]);
+        assert!(f[f.len() - 2].patterns.iter().any(|x| x == "*.xspf"));
+    }
+
+    /// F6c: Die Gruppen decken genau die Audio-Endungen ab, jede einmal.
+    #[test]
+    fn format_groups_complete() {
+        let mut all: Vec<&str> = super::FORMAT_GROUPS
+            .iter()
+            .flat_map(|(_, e)| e.iter().copied())
+            .collect();
+        let n = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), n, "doppelt");
+        let mut want = jam_core::track::AUDIO_EXTENSIONS.to_vec();
+        want.sort_unstable();
+        assert_eq!(all, want);
+        let f = super::audio_filters();
+        assert!(f[8].name.starts_with("TTA (*.tta)"), "{}", f[8].name);
     }
 }

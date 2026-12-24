@@ -1,0 +1,22 @@
+JamPlayer – Bestandteile unter der Mozilla Public License 2.0
+============================================================
+
+Das Programm `jamplayer` (GPL-3.0-or-later) enthält, in ausführbarer Form hineingebunden,
+die folgenden Rust-Bibliotheken unter der Mozilla Public License, Version 2.0 (MPL-2.0).
+Keine davon trägt den Vermerk „Incompatible With Secondary Licenses“ (Exhibit B); sie sind
+damit nach Abschnitt 3.3 der MPL-2.0 mit der GPL-3.0-or-later kombinierbar.
+
+  symphonia (mit symphonia-core, symphonia-common, symphonia-metadata,
+             symphonia-bundle-flac, symphonia-bundle-mp3, symphonia-codec-aac,
+             symphonia-codec-adpcm, symphonia-codec-alac, symphonia-codec-pcm,
+             symphonia-codec-vorbis, symphonia-format-caf, symphonia-format-isomp4,
+             symphonia-format-mkv, symphonia-format-ogg, symphonia-format-riff)
+             – Dekodieren und Zerlegen von Audiodateien
+  symphonia-opus – Opus-Dekoder
+
+Quelltext (Source Code Form im Sinne von Abschnitt 3.2 der MPL-2.0): unverändert auf
+crates.io, https://crates.io/crates/<name> in der Version aus `Cargo.lock` des
+JamPlayer-Quelltexts (https://github.com/Blacki73/JamPlayer). JamPlayer verändert diese
+Bibliotheken nicht.
+
+Der vollständige Lizenztext steht in der Datei MPL-2.0 neben dieser Datei.

@@ -40,6 +40,9 @@ pub struct Settings {
     /// Hauptfenster immer im Vordergrund.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub always_on_top: bool,
+    /// Kurzinfos (Tooltips) an Knöpfen zeigen (F6c, Vorgabe an).
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_tooltips: bool,
     /// Geänderte lokale Tastenkürzel: Aktion → Taste (z. B. `"settings": "Ctrl+P"`, leer =
     /// keine Taste); nicht genannte Aktionen haben ihre Vorgabe.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -84,6 +87,65 @@ pub struct Settings {
     /// `$XDG_DATA_HOME/jamplayer/podcasts.json`
     #[serde(skip_serializing_if = "PodcastSettings::is_default")]
     pub podcasts: PodcastSettings,
+    /// Formate (F4): Zielrate der DSD-Wandlung, SoundFont für MIDI
+    #[serde(skip_serializing_if = "FormatSettings::is_default")]
+    pub formats: FormatSettings,
+}
+
+/// Wählbare Zielraten der DSD → PCM-Wandlung in Hz (für DSD auf 48-kHz-Basis entsprechend
+/// 96 bzw. 192 kHz).
+pub const DSD_PCM_RATES: [u32; 2] = [88_200, 176_400];
+
+/// Einstellungen der Formate (F4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatSettings {
+    /// DSD → PCM: 88 200 oder 176 400 Hz
+    pub dsd_pcm_rate: u32,
+    /// DSD um +6 dB anheben, mit Begrenzer (F6c, Vorgabe aus)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dsd_boost: bool,
+    /// SoundFont (SF2) für MIDI; leer = automatisch aus `/usr/share/sounds/sf2/` (F6c,
+    /// Antwort 396), ohne Fund wird MIDI mit Meldung abgelehnt
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub soundfont: String,
+}
+
+impl Default for FormatSettings {
+    fn default() -> Self {
+        FormatSettings {
+            dsd_pcm_rate: DSD_PCM_RATES[0],
+            dsd_boost: false,
+            soundfont: String::new(),
+        }
+    }
+}
+
+impl FormatSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn clamp(&mut self) {
+        if !DSD_PCM_RATES.contains(&self.dsd_pcm_rate) {
+            self.dsd_pcm_rate = DSD_PCM_RATES[0];
+        }
+    }
+
+    /// An die Dekoder weitergeben (gilt ab dem nächsten geöffneten Titel).
+    pub fn apply(&self) {
+        use jam_audio::formats::{set_options, DsdRate, FormatOptions};
+        set_options(FormatOptions {
+            dsd_rate: if self.dsd_pcm_rate >= 176_400 {
+                DsdRate::X4
+            } else {
+                DsdRate::X2
+            },
+            dsd_boost: self.dsd_boost,
+            soundfont: Some(PathBuf::from(self.soundfont.trim()))
+                .filter(|p| !p.as_os_str().is_empty()),
+        });
+    }
 }
 
 /// Wählbare Abstände des Aktualisierens in Stunden (0 = nur von Hand).
@@ -101,6 +163,8 @@ pub struct PodcastSettings {
     pub auto_download: bool,
     /// geladene, gehörte Folgen nach N Tagen löschen (0 = nie)
     pub delete_after_days: u32,
+    /// Land der Podcast-Suche (ISO 3166, zwei Buchstaben; leer = aus dem Gebietsschema, F6c)
+    pub search_country: String,
 }
 
 impl Default for PodcastSettings {
@@ -109,6 +173,7 @@ impl Default for PodcastSettings {
             refresh_hours: 6,
             auto_download: false,
             delete_after_days: 0,
+            search_country: String::new(),
         }
     }
 }
@@ -121,6 +186,12 @@ impl PodcastSettings {
     pub fn clamp(&mut self) {
         self.refresh_hours = self.refresh_hours.min(24 * 7);
         self.delete_after_days = self.delete_after_days.min(365);
+        let c = self.search_country.trim().to_ascii_uppercase();
+        self.search_country = if c.len() == 2 && c.chars().all(|c| c.is_ascii_alphabetic()) {
+            c
+        } else {
+            String::new()
+        };
     }
 }
 
@@ -405,16 +476,34 @@ pub enum AlarmSource {
     File,
 }
 
+/// Zielformate des Konverters (Kurznamen, Reihenfolge der Auswahl).
+pub const CONVERT_FORMATS: [&str; 8] = [
+    "wav", "aiff", "flac", "wavpack", "ape", "vorbis", "mp3", "opus",
+];
+/// Zielraten des Konverters (0 = wie die Quelle).
+pub const CONVERT_RATES: [u32; 5] = [0, 44100, 48000, 88200, 96000];
+
 /// Einstellungen des Konverters (X4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConvertSettings {
-    /// `wav`, `flac`, `vorbis`, `mp3` oder `opus`
+    /// `wav`, `aiff`, `flac`, `wavpack`, `ape`, `vorbis`, `mp3` oder `opus`
     pub format: String,
-    /// WAV: 16 oder 24
+    /// WAV und AIFF: 16 oder 24
     pub wav_bits: u8,
     /// FLAC: Stufe 0…8
     pub flac_level: u8,
+    /// WavPack: 0 schnell, 1 normal, 2 hoch, 3 sehr hoch (F5)
+    pub wavpack_level: u8,
+    /// Monkey's Audio: Stufe 1…5 (F5)
+    pub ape_level: u8,
+    /// Bit-Tiefe für FLAC, WavPack, Monkey's Audio: 0 = wie die Quelle, 16, 24 (F5)
+    pub bits: u8,
+    /// TPDF-Dither, wenn die Bit-Tiefe sinkt (F5)
+    pub dither: bool,
+    /// Formate (Kurznamen), die das externe Programm statt des eingebauten Encoders nehmen
+    /// (F5; leer = überall eingebaut, wo vorhanden)
+    pub external: Vec<String>,
     /// Ogg Vorbis: Qualität −1…10
     pub vorbis_quality: i8,
     /// MP3: variable (`true`) oder feste Bitrate
@@ -425,7 +514,7 @@ pub struct ConvertSettings {
     pub mp3_quality: u8,
     /// Opus: kbit/s
     pub opus_kbps: u16,
-    /// Zielrate in Hz (0 = wie die Quelle; sonst 44100 oder 48000)
+    /// Zielrate in Hz (0 = wie die Quelle; sonst 44100, 48000, 88200 oder 96000)
     pub sample_rate: u32,
     /// Gleichzeitige Aufträge (0 = Anzahl der Prozessoren)
     pub jobs: u32,
@@ -441,6 +530,11 @@ impl Default for ConvertSettings {
             format: "flac".into(),
             wav_bits: 16,
             flac_level: 5,
+            wavpack_level: 1,
+            ape_level: 2,
+            bits: 0,
+            dither: true,
+            external: Vec::new(),
             vorbis_quality: 6,
             mp3_vbr: true,
             mp3_bitrate: 320,
@@ -461,16 +555,27 @@ impl ConvertSettings {
 
     /// Werte in ihre Grenzen bringen.
     pub fn clamp(&mut self) {
-        if !["wav", "flac", "vorbis", "mp3", "opus"].contains(&self.format.as_str()) {
+        if !CONVERT_FORMATS.contains(&self.format.as_str()) {
             self.format = "flac".into();
         }
         self.wav_bits = if self.wav_bits > 16 { 24 } else { 16 };
         self.flac_level = self.flac_level.min(8);
+        self.wavpack_level = self.wavpack_level.min(3);
+        self.ape_level = self.ape_level.clamp(1, 5);
+        self.bits = match self.bits {
+            0 => 0,
+            1..=16 => 16,
+            _ => 24,
+        };
+        self.external
+            .retain(|f| CONVERT_FORMATS.contains(&f.as_str()));
+        self.external.sort();
+        self.external.dedup();
         self.vorbis_quality = self.vorbis_quality.clamp(-1, 10);
         self.mp3_bitrate = self.mp3_bitrate.clamp(128, 320);
         self.mp3_quality = self.mp3_quality.min(9);
         self.opus_kbps = self.opus_kbps.clamp(6, 512);
-        if ![0, 44100, 48000].contains(&self.sample_rate) {
+        if !CONVERT_RATES.contains(&self.sample_rate) {
             self.sample_rate = 0;
         }
         self.jobs = self.jobs.min(64);
@@ -529,6 +634,10 @@ impl AlarmSettings {
     }
 }
 
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -537,6 +646,7 @@ impl Default for Settings {
             output_device: None,
             volume_step: DEFAULT_VOLUME_STEP,
             always_on_top: false,
+            show_tooltips: true,
             shortcuts: BTreeMap::new(),
             library_folders: Vec::new(),
             library_write_ratings: false,
@@ -550,6 +660,7 @@ impl Default for Settings {
             radio_browser: RadioBrowserSettings::default(),
             scrobble: ScrobbleSettings::default(),
             podcasts: PodcastSettings::default(),
+            formats: FormatSettings::default(),
         }
     }
 }
@@ -573,6 +684,7 @@ impl Settings {
         s.record.clamp();
         s.radio_browser.clamp();
         s.podcasts.clamp();
+        s.formats.clamp();
         if !(1..=60).contains(&s.radio_buffer_secs) {
             s.radio_buffer_secs = DEFAULT_RADIO_BUFFER_SECS;
         }
@@ -635,6 +747,21 @@ mod tests {
         s.library_write_ratings = true;
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
         assert!(!json.contains("sleep") && !json.contains("alarm"));
+        assert!(!json.contains("formats"));
+    }
+
+    /// F4: Format-Einstellungen; unbekannte DSD-Rate fällt auf 88,2 kHz zurück.
+    #[test]
+    fn format_settings() {
+        let s = Settings::from_json(
+            r#"{"formats": {"dsd_pcm_rate": 176400, "soundfont": "/sf/gm.sf2"}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.formats.dsd_pcm_rate, 176_400);
+        assert_eq!(s.formats.soundfont, "/sf/gm.sf2");
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+        let s = Settings::from_json(r#"{"formats": {"dsd_pcm_rate": 5}}"#).unwrap();
+        assert_eq!(s.formats, FormatSettings::default());
     }
 
     /// X3: Schlaftimer und Wecker; Werte außerhalb der Grenzen werden angepasst.
@@ -802,8 +929,10 @@ mod tests {
     fn convert_settings() {
         assert!(!Settings::default().to_json().contains("convert"));
         let t = Settings::from_json(
-            r#"{"convert": {"format": "ape", "flac_level": 12, "vorbis_quality": -5,
-                "mp3_bitrate": 64, "sample_rate": 96000, "template": " ", "folder": "/z"}}"#,
+            r#"{"convert": {"format": "aac", "flac_level": 12, "vorbis_quality": -5,
+                "mp3_bitrate": 64, "sample_rate": 22050, "template": " ", "folder": "/z",
+                "wavpack_level": 7, "ape_level": 0, "bits": 20,
+                "external": ["mp3", "flac", "aac", "flac"]}}"#,
         )
         .unwrap();
         let c = &t.convert;
@@ -813,6 +942,9 @@ mod tests {
             (8, -1, 128)
         );
         assert_eq!(c.sample_rate, 0);
+        assert_eq!((c.wavpack_level, c.ape_level, c.bits), (3, 1, 24));
+        assert_eq!(c.external, ["flac", "mp3"]);
+        assert!(c.dither);
         assert_eq!(c.template, ConvertSettings::default().template);
         assert_eq!(c.folder, "/z");
         assert!(t.to_json().contains(r#""folder": "/z""#));

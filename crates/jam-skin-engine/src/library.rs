@@ -32,8 +32,10 @@ pub struct LibraryView {
     pub index_selected: Option<usize>,
     /// Erster sichtbarer Baumknoten (Bildlauf in Zeilen).
     pub tree_scroll: usize,
-    /// Zellen je Tabellenzeile in der Spaltenreihenfolge von [`crate::ML_COLUMNS`].
-    pub rows: Vec<Vec<String>>,
+    /// Zellen je Tabellenzeile in der Spaltenreihenfolge von [`crate::ML_COLUMNS`]. Geteilt
+    /// (F6b, BUG-042): der Zustand wird bei jeder Änderung kopiert und verglichen; so kostet
+    /// das bei 10 000 Zeilen nichts.
+    pub rows: std::sync::Arc<Vec<Vec<String>>>,
     /// Ausgewählte Zeilen (Index in `rows`).
     pub selected: Vec<bool>,
     /// Zeile mit dem Fokus.
@@ -94,6 +96,24 @@ pub enum LibraryHit {
     Table,
 }
 
+/// Eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): ganze Leiste, Spur zwischen den
+/// Knöpfen und Schieber (absolut); Werte in Zeilen (senkrecht) bzw. Pixeln (waagerecht).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LibraryBar {
+    /// ganze Leiste (mit Knöpfen)
+    pub bar: jam_render::Rect,
+    /// Spur zwischen den Knöpfen
+    pub track: jam_render::Rect,
+    /// Schieber
+    pub thumb: jam_render::Rect,
+    /// größter Bildlauf
+    pub max: i32,
+    /// Bildlauf jetzt
+    pub pos: i32,
+    /// Seite (sichtbare Zeilen bzw. Breite)
+    pub page: i32,
+}
+
 /// Maße von Baum bzw. Tabelle (für Bildlauf und Seitenweise Bewegung).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LibraryMetrics {
@@ -103,4 +123,8 @@ pub struct LibraryMetrics {
     pub tree_rows: usize,
     /// Größter waagerechter Bildlauf der Tabelle.
     pub max_hscroll: i32,
+    /// Eingebaute Bildlaufleisten der Tabelle: waagerecht und senkrecht (F6b, BUG-040).
+    pub hbar: Option<LibraryBar>,
+    /// siehe `hbar`
+    pub vbar: Option<LibraryBar>,
 }

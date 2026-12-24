@@ -62,8 +62,8 @@ pub enum Purpose {
     Address,
     /// Zugangsdaten fürs Scrobbling (Y4)
     Secret(SecretField),
-    /// Podcast abonnieren (Y5): Adresse des Feeds
-    Podcast,
+    /// Erweiterte Suche (`acSearchAdvanced`, F6a BUG-029) [UNBESTÄTIGT, Rückfrage 410]
+    Search,
 }
 
 /// Eingabefeld fürs Scrobbling (Y4).
@@ -85,7 +85,7 @@ impl Purpose {
                 "pl.rename.err",
             ],
             Purpose::Address => ["url.title", "url.label", "url.ok", "url.err"],
-            Purpose::Podcast => ["pc.sub.title", "pc.sub.label", "pc.sub.ok", "url.err"],
+            Purpose::Search => ["search.title", "search.label", "search.ok", "search.err"],
             Purpose::Secret(SecretField::ListenBrainzToken) => {
                 ["sc.lb.title", "sc.lb.label", "sc.ok", "sc.err"]
             }
@@ -195,11 +195,11 @@ impl NamePane {
         }
     }
 
-    /// Dialog „Podcast abonnieren“ (Y5), Feld leer.
-    pub fn podcast(look: MenuLook) -> NamePane {
+    /// Dialog „Erweiterte Suche“ (F6a), Feld mit dem bisherigen Suchtext.
+    pub fn search(look: MenuLook, text: &str) -> NamePane {
         NamePane {
-            purpose: Purpose::Podcast,
-            ..NamePane::open(look, 0, "")
+            purpose: Purpose::Search,
+            ..NamePane::open(look, 0, text)
         }
     }
 
@@ -261,8 +261,8 @@ impl NamePane {
     fn validate(&mut self) -> Action {
         let name = self.edit.text.trim();
         let value = match self.purpose {
-            Purpose::Rename => (!name.is_empty()).then(|| name.to_owned()),
-            Purpose::Address | Purpose::Podcast => normalize_address(name),
+            Purpose::Rename | Purpose::Search => (!name.is_empty()).then(|| name.to_owned()),
+            Purpose::Address => normalize_address(name),
             // Zugangsdaten: ohne Leerraum (leer = löschen)
             Purpose::Secret(_) => (!name.chars().any(char::is_whitespace)).then(|| name.to_owned()),
         };
@@ -362,7 +362,8 @@ impl NamePane {
         if txt.is_empty() {
             return 0;
         }
-        text::measure(&self.look.fonts, &self.style(false), txt).unwrap_or(0)
+        // BUG-034: gezeichnete Breite (wie BUG-024), nicht das Textmaß M
+        text::drawn_width(&self.look.fonts, &self.style(false), txt).unwrap_or(0)
     }
 
     fn render_input(&self, s: &mut Surface, r: Rect) {
@@ -373,18 +374,17 @@ impl NamePane {
         let e = &self.edit;
         let caret = self.measure(&e.text[..e.cursor]);
         let scroll = (caret - inner.w + 2).max(0);
-        if let Some((a, b)) = e.selection() {
+        let sel = e.selection().map(|(a, b)| {
             let (xa, xb) = (self.measure(&e.text[..a]), self.measure(&e.text[..b]));
-            let sr = Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2);
-            s.fill_rect(sr, Pargb::from_argb(c.select), &inner);
-        }
+            Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2)
+        });
         let clip = inner.intersect(&s.bounds());
         let tr = Rect::new(inner.x - scroll, inner.y, inner.w + scroll + 2000, inner.h);
         if !e.text.is_empty() {
             if let Some(l) =
                 text::layout_text_in(&self.look.fonts, &st, &e.text, tr, clip, s.bounds())
             {
-                text::draw_mask(s, &l.mask, l.color, &clip);
+                jam_ui::draw_edit_text(s, &l, sel, clip);
             }
         }
         s.fill_rect(
@@ -592,5 +592,56 @@ mod tests {
             Action::Drag
         );
         assert!(p.render(NAME_SIZE).is_some());
+    }
+
+    /// BUG-030/034: Markierung und Schreibmarke mit der gezeichneten Breite (wie BUG-024);
+    /// Markierung in der deutlichen Vorgabefarbe, Text darin weiß; Löschen entfernt sie.
+    #[test]
+    fn selection_and_caret_use_drawn_width() {
+        let m = KeyModifiers::default();
+        let argb = |s: &Surface, x: i32, y: i32| u32::from_le_bytes(s.pixel(x, y).unwrap());
+        for t in ["i", "Wm", "Hallo Welt", "größer 160 × 90", "iiiiiiii WWW"] {
+            let mut p = NamePane::open(MenuLook::fallback(Default::default()), 1, t);
+            let w = p.measure(t);
+            assert_eq!(
+                w,
+                text::drawn_width(&p.look.fonts, &p.style(false), t).unwrap(),
+                "„{t}“"
+            );
+            assert!(w > 0, "„{t}“: keine Schrift");
+            let f = NamePane::field_rect(NAME_SIZE);
+            let x0 = f.x + 4;
+            let s = p.render(NAME_SIZE).unwrap();
+            // Zeile über den Glyphen: Markierung genau von x0 bis x0 + w
+            let row = f.y + 3;
+            let cols: Vec<i32> = (f.x..f.right())
+                .filter(|&x| argb(&s, x, row) == jam_ui::TEXT_SELECTION)
+                .collect();
+            assert_eq!(cols.first(), Some(&x0), "„{t}“");
+            assert_eq!(cols.last(), Some(&(x0 + w - 1)), "„{t}“");
+            // Text in der Markierung hell
+            let mid = f.y + f.h / 2;
+            assert!(
+                (x0..x0 + w).any(|x| {
+                    let c = argb(&s, x, mid);
+                    c != jam_ui::TEXT_SELECTION && (c & 0xFF) > 0xC0 && ((c >> 16) & 0xFF) > 0xC0
+                }),
+                "„{t}“: Text in der Markierung nicht hell"
+            );
+            // Ende ohne Markierung: Schreibmarke bei x0 + w (Schriftfarbe)
+            p.key(Some(Key::End), None, m);
+            let s = p.render(NAME_SIZE).unwrap();
+            assert_eq!(
+                argb(&s, x0 + w, f.y + 4),
+                p.palette.fg | 0xFF00_0000,
+                "„{t}“"
+            );
+            assert!(!(f.x..f.right()).any(|x| argb(&s, x, row) == jam_ui::TEXT_SELECTION));
+            // Umschalt+Pos1 markiert alles, Rücktaste löscht es
+            p.key(Some(Key::Home), None, KeyModifiers { shift: true, ..m });
+            assert_eq!(p.edit.selection(), Some((0, t.len())));
+            p.key(Some(Key::Backspace), None, m);
+            assert_eq!(p.edit.text, "");
+        }
     }
 }

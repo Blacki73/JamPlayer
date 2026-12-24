@@ -33,6 +33,43 @@ pub struct Palette {
     pub error: u32,
 }
 
+/// Fläche markierten Texts in Eingabefeldern (BUG-030): deutlich und unabhängig vom Skin – die
+/// Vorgabe des `SearchEdit` (`skin-editor-properties.md`: `SelectionColor` FF3096FA).
+pub const TEXT_SELECTION: u32 = 0xFF30_96FA;
+/// Schrift markierten Texts (Vorgabe `SelectionTextColor` FFFFFFFF).
+pub const TEXT_SELECTION_FG: u32 = 0xFFFF_FFFF;
+
+/// Gesetzten Text eines Eingabefelds zeichnen; im Rechteck `sel` (Markierung) die Fläche
+/// [`TEXT_SELECTION`] und die Schrift in [`TEXT_SELECTION_FG`] (BUG-030).
+pub fn draw_edit_text(s: &mut Surface, l: &text::TextLayout, sel: Option<Rect>, clip: Rect) {
+    draw_edit_text_in(s, l, sel, clip, TEXT_SELECTION, TEXT_SELECTION_FG);
+}
+
+/// Wie [`draw_edit_text`] mit eigenen Farben für Fläche und Schrift der Markierung.
+pub fn draw_edit_text_in(
+    s: &mut Surface,
+    l: &text::TextLayout,
+    sel: Option<Rect>,
+    clip: Rect,
+    fill: u32,
+    fg: u32,
+) {
+    let clip = clip.intersect(&s.bounds());
+    let Some(r) = sel.map(|r| r.intersect(&clip)).filter(|r| !r.is_empty()) else {
+        text::draw_mask(s, &l.mask, l.color, &clip);
+        return;
+    };
+    s.fill_rect(r, Pargb::from_argb(fill), &clip);
+    let left = Rect::new(clip.x, clip.y, (r.x - clip.x).max(0), clip.h);
+    let right = Rect::new(r.right(), clip.y, (clip.right() - r.right()).max(0), clip.h);
+    for c in [left, right] {
+        if !c.is_empty() {
+            text::draw_mask(s, &l.mask, l.color, &c);
+        }
+    }
+    text::draw_mask(s, &l.mask, fg, &Rect::new(r.x, clip.y, r.w, clip.h));
+}
+
 /// Kleinster Kontrast Schrift/Hintergrund (WCAG 2, Rückfrage 201).
 pub const MIN_CONTRAST: f64 = 4.5;
 

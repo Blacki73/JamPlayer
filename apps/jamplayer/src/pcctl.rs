@@ -10,6 +10,14 @@
 //! gestreamt (spulbar über Range-Anfragen). Eine gemerkte Position wird angesprungen. Der
 //! Takt merkt die Position der laufenden Folge (gespeichert alle 10 s, bei Pause, Wechsel
 //! und Programmende); ab 95 % gilt die Folge als gehört.
+//!
+//! **Playlist „Podcasts“ (F6c, Wunsch des Projektinhabers):** enthält je Abo (Reihenfolge der
+//! Abos) dessen **ungehörte** Folgen in Feed-Reihenfolge. Album = Titel des Podcasts (die
+//! Playlist gruppiert nach Album), Interpret = Autor des Feeds (sonst der Titel). Gehörte
+//! Folgen verlassen die Playlist, die laufende erst nach dem Wechsel [UNBESTÄTIGT, Rückfrage
+//! 424]. Nach jedem Abruf, Download und jeder Statusänderung wird abgeglichen; Einträge, die
+//! keine Folge sind (selbst hinzugefügt), bleiben am Ende. Die Playlist „Radio“ bleibt
+//! unberührt.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use jam_core::PlayerState;
 use jam_desktop::chooser::{self, Choice, ChooseKind};
+use jam_net::podcast::search::{self, ItunesSearch, PodcastSource, SearchHit};
 use jam_net::podcast::{self, Fetched, Library, Status};
 use jam_net::Client;
 use jam_render::window::{ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
@@ -27,7 +36,7 @@ use jam_render::Surface;
 
 use super::FormWindow;
 use crate::i18n::{tr, trf};
-use crate::namewin::NamePane;
+use crate::pcsearch::{self, SearchPane, PCS_KEY, PCS_OFFSET, PCS_SIZE};
 use crate::pcwin::{Action, PcPane, PC_KEY, PC_OFFSET, PC_SIZE};
 use crate::rbrowser;
 
@@ -45,6 +54,8 @@ enum Msg {
     Downloaded(String, String, Result<String, String>),
     Image(String, Option<PathBuf>),
     Opml(bool, Choice),
+    /// Ergebnis der Podcast-Suche (F6c)
+    Search(Result<Vec<SearchHit>, String>),
 }
 
 /// Zustand der Podcasts.
@@ -67,6 +78,13 @@ pub struct PcState {
     dirty: bool,
     images: HashSet<String>,
     chooser: bool,
+    /// Playlist „Podcasts“ abgleichen (F6c); `synced` = schon einmal abgeglichen
+    pl_dirty: bool,
+    pl_synced: bool,
+    /// Dialog „Podcast suchen“ (F6c)
+    pub search: Option<SearchPane>,
+    /// Suchquelle (austauschbar; Vorgabe iTunes Search API)
+    pub source: Option<Arc<dyn PodcastSource>>,
 }
 
 impl PcState {
@@ -139,6 +157,97 @@ impl FormWindow {
         }
         self.pc.dirty = false;
         self.pc.saved_at = Some(Instant::now());
+        self.pc.pl_dirty = true;
+    }
+
+    /// Eintrag der Playlist „Podcasts“ für Folge `guid` des Abos `k`.
+    fn pc_entry(lib: &Library, k: usize, e: &podcast::Episode) -> jam_playlist::Entry {
+        let s = &lib.subs[k];
+        let loc = match lib.file_of(k, &e.guid) {
+            Some(f) => jam_playlist::Location::File(f),
+            None => jam_playlist::Location::Url(e.url.clone()),
+        };
+        let author = s.author.trim();
+        jam_playlist::Entry {
+            location: Some(loc),
+            title: Some(e.title.clone()),
+            artist: Some(if author.is_empty() { s.name() } else { author }.to_owned()),
+            album: Some(s.name().to_owned()),
+            duration: e.duration_secs.map(|d| Duration::from_secs(u64::from(d))),
+            ..Default::default()
+        }
+    }
+
+    /// Playlist „Podcasts“ mit den ungehörten Folgen abgleichen (F6c); `true` bei Änderung.
+    /// Angelegt wird sie nur, wenn es ungehörte Folgen gibt.
+    pub fn pc_sync_playlist(&mut self) -> bool {
+        self.pc_init();
+        let Some(lib) = self.pc.lib.as_ref() else {
+            return false;
+        };
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        self.pc.pl_dirty = false;
+        self.pc.pl_synced = true;
+        let mut wanted: Vec<jam_playlist::Entry> = Vec::new();
+        for (k, s) in lib.subs.iter().enumerate() {
+            for e in s.episodes.iter().filter(|e| e.status != Status::Played) {
+                wanted.push(Self::pc_entry(lib, k, e));
+            }
+        }
+        let s = &mut live.session;
+        let existing = s
+            .playlists
+            .all()
+            .iter()
+            .find(|p| p.name == PODCAST_PLAYLIST && p.smart.is_none())
+            .map(|p| p.id);
+        let id = match existing {
+            Some(id) => id,
+            None if wanted.is_empty() => return false,
+            None => s.playlists.create(PODCAST_PLAYLIST),
+        };
+        let playing = s
+            .now_playing()
+            .map(|(i, _)| *i)
+            .filter(|i| i.playlist == id)
+            .map(|i| i.entry);
+        let Ok(list) = s.playlists.get_mut(id) else {
+            return false;
+        };
+        // vorhandene Zeilen: Kennung je Folge (Datei bzw. Adresse) behalten
+        let mut rest: Vec<jam_playlist::Entry> = Vec::new();
+        for old in list.entries() {
+            let path = match &old.location {
+                Some(jam_playlist::Location::File(p)) => p.clone(),
+                Some(jam_playlist::Location::Url(u)) => PathBuf::from(u),
+                None => continue,
+            };
+            match lib.locate(&path) {
+                Some((k, g)) => {
+                    let Some(e) = lib.subs[k].episodes.iter().find(|e| e.guid == g) else {
+                        continue;
+                    };
+                    let want = Self::pc_entry(lib, k, e);
+                    let alt = jam_playlist::Location::Url(e.url.clone());
+                    if let Some(w) = wanted.iter_mut().find(|w| {
+                        w.id.0 == 0
+                            && (w.location == want.location || w.location.as_ref() == Some(&alt))
+                    }) {
+                        w.id = old.id;
+                    }
+                }
+                None => rest.push(old.clone()),
+            }
+        }
+        wanted.extend(rest);
+        let changed = list.replace_keeping(wanted, playing);
+        if changed {
+            s.refresh();
+            self.update();
+        }
+        changed
     }
 
     /// Fenster nachführen (Kopie der Abos).
@@ -168,13 +277,168 @@ impl FormWindow {
         true
     }
 
-    /// Dialog „Podcast abonnieren“.
+    /// Dialog „Podcast suchen und abonnieren“ (F6c; die Feed-Adresse lässt sich darin auch
+    /// von Hand eingeben).
     pub fn pc_subscribe_dialog(&mut self) -> bool {
-        let pos = self.plm.rename.as_ref().and_then(|p| p.pos);
-        let mut pane = NamePane::podcast(self.form.menu_look());
-        pane.pos = pos;
-        self.plm.rename = Some(pane);
+        if self.pc.search.is_some() {
+            return false;
+        }
+        let country = match self.settings.podcasts.search_country.trim() {
+            "" => search::country_from_env(),
+            c => c.to_owned(),
+        };
+        let name = self.pc_source().name().to_owned();
+        self.pc.search = Some(SearchPane::open(self.form.menu_look(), &country, &name));
         true
+    }
+
+    /// Suchquelle (Vorgabe: iTunes Search API).
+    fn pc_source(&mut self) -> Arc<dyn PodcastSource> {
+        self.pc
+            .source
+            .get_or_insert_with(|| Arc::new(ItunesSearch::new(Client::new())))
+            .clone()
+    }
+
+    /// Suche im Hintergrund starten; das Land wird gemerkt.
+    fn pc_search(&mut self, term: String, country: String) {
+        if self.settings.podcasts.search_country != country {
+            self.settings.podcasts.search_country = country.clone();
+            self.save_settings();
+        }
+        let src = self.pc_source();
+        let tx = self.pc.sender();
+        if super::debug_enabled() {
+            eprintln!("Podcasts: suche „{term}“ ({country}) über {}", src.name());
+        }
+        std::thread::spawn(move || {
+            let r = src.search(&term, pcsearch::SEARCH_LIMIT, &country);
+            let _ = tx.send(Msg::Search(r));
+        });
+    }
+
+    /// Bedienung des Suchdialogs.
+    pub fn pcs_action(&mut self, a: pcsearch::Action) -> Reaction {
+        let redraw = |on: bool| Reaction {
+            redraw: on,
+            ..Reaction::default()
+        };
+        match a {
+            pcsearch::Action::None => Reaction::default(),
+            pcsearch::Action::Redraw => redraw(true),
+            pcsearch::Action::Drag => Reaction {
+                start_drag: true,
+                ..Reaction::default()
+            },
+            pcsearch::Action::Close => redraw(self.pc.search.take().is_some()),
+            pcsearch::Action::Search(t, c) => {
+                self.pc_search(t, c);
+                redraw(true)
+            }
+            pcsearch::Action::Subscribe(u) => {
+                let added = self.pc_subscribe(&u);
+                if let Some(p) = self.pc.search.as_mut() {
+                    let key = if added {
+                        "pcs.subscribed"
+                    } else {
+                        "pc.already"
+                    };
+                    p.set_note(tr(key).to_owned(), false);
+                }
+                redraw(true)
+            }
+            pcsearch::Action::OpenPage(u) => {
+                super::menus::open_url(&u);
+                Reaction::default()
+            }
+        }
+    }
+
+    /// Bilder der Treffer anfordern.
+    fn pcs_request_images(&mut self) -> bool {
+        let Some(p) = self.pc.search.as_mut() else {
+            return false;
+        };
+        let want: Vec<String> = p
+            .hits
+            .iter()
+            .map(|h| h.artwork.clone())
+            .filter(|i| !i.is_empty() && !p.images.contains_key(i))
+            .collect();
+        let mut changed = false;
+        for url in want {
+            if self.pc.images.contains(&url) {
+                continue;
+            }
+            if let Some(img) = rbrowser::logo(&url) {
+                p.images.insert(url, Some(img));
+                p.generation += 1;
+                changed = true;
+                continue;
+            }
+            let Some(cache) = rbrowser::cache() else {
+                p.images.insert(url, None);
+                continue;
+            };
+            self.pc.images.insert(url.clone());
+            let tx = self.pc.chan.get_or_insert_with(channel).0.clone();
+            std::thread::spawn(move || {
+                let f = cache.fetch(&Client::new(), &url).ok();
+                let _ = tx.send(Msg::Image(url, f));
+            });
+        }
+        changed
+    }
+
+    pub(super) fn pcs_specs(&self, env: &PopupEnv) -> Vec<ExtraSpec> {
+        let origin = self.main_pos.unwrap_or(env.origin);
+        let Some(p) = self.pc.search.as_ref() else {
+            return Vec::new();
+        };
+        vec![ExtraSpec {
+            key: PCS_KEY,
+            title: format!("{} – JamPlayer", tr("pcs.title")),
+            size: PCS_SIZE,
+            pos: Some(
+                p.pos
+                    .unwrap_or((origin.0 + PCS_OFFSET.0, origin.1 + PCS_OFFSET.1)),
+            ),
+            generation: p.generation,
+            min_size: PCS_SIZE,
+            max_size: (Some(PCS_SIZE.0), Some(PCS_SIZE.1)),
+            ..ExtraSpec::default()
+        }]
+    }
+
+    pub(super) fn pcs_render(&mut self, size: (u32, u32)) -> Option<Surface> {
+        self.pc.search.as_ref()?.render(size)
+    }
+
+    pub(super) fn pcs_pointer(&mut self, event: PointerEvent) -> Reaction {
+        let Some(p) = self.pc.search.as_mut() else {
+            return Reaction::default();
+        };
+        let a = p.pointer(event, PCS_SIZE);
+        self.pcs_action(a)
+    }
+
+    pub(super) fn pcs_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        let m = self.modifiers;
+        let Some(p) = self.pc.search.as_mut() else {
+            return Reaction::default();
+        };
+        let a = p.key(k, text, m);
+        self.pcs_action(a)
+    }
+
+    pub(super) fn pcs_moved(&mut self, pos: (i32, i32)) {
+        if let Some(p) = self.pc.search.as_mut() {
+            p.pos = Some(pos);
+        }
+    }
+
+    pub(super) fn pcs_close(&mut self) -> Reaction {
+        self.pcs_action(pcsearch::Action::Close)
     }
 
     /// Feed abonnieren und gleich abrufen; `false`, wenn schon abonniert.
@@ -203,6 +467,7 @@ impl FormWindow {
     /// Takt nötig?
     pub(super) fn pc_active(&self) -> bool {
         self.pc.pane.is_some()
+            || self.pc.search.is_some()
             || !self.pc.refreshing.is_empty()
             || !self.pc.downloads.is_empty()
             || self.pc.playing.is_some()
@@ -273,6 +538,10 @@ impl FormWindow {
             changed |= self.pc_apply(m);
         }
         changed |= self.pc_track();
+        if (self.pc.pl_dirty || !self.pc.pl_synced) && self.live.is_some() {
+            changed |= self.pc_sync_playlist();
+        }
+        changed |= self.pcs_request_images();
         changed | self.pc_request_images()
     }
 
@@ -400,10 +669,23 @@ impl FormWindow {
                 self.pc_sync_pane();
                 true
             }
+            Msg::Search(r) => match self.pc.search.as_mut() {
+                Some(p) => {
+                    p.set_hits(r);
+                    true
+                }
+                None => false,
+            },
             Msg::Image(url, file) => {
                 let img = file
                     .filter(|f| rbrowser::logo_loaded(&url, f))
                     .and_then(|_| rbrowser::logo(&url));
+                if let Some(p) = self.pc.search.as_mut() {
+                    if p.hits.iter().any(|h| h.artwork == url) {
+                        p.images.insert(url.clone(), img.clone());
+                        p.generation += 1;
+                    }
+                }
                 if let Some(p) = self.pc.pane.as_mut() {
                     p.images.insert(url, img);
                     p.generation += 1;
@@ -578,10 +860,11 @@ impl FormWindow {
             location: Some(loc.clone()),
             ..Default::default()
         };
-        entry.title = Some(e.title.clone());
-        entry.artist = Some(s.name().to_owned());
-        entry.album = Some(s.name().to_owned());
-        entry.duration = e.duration_secs.map(|d| Duration::from_secs(u64::from(d)));
+        let full = Self::pc_entry(lib, k, e);
+        entry.title = full.title;
+        entry.artist = full.artist;
+        entry.album = full.album;
+        entry.duration = full.duration;
         let resume = (e.status != Status::Played && e.position_ms > MIN_POSITION_MS)
             .then(|| Duration::from_millis(e.position_ms));
         let debug = super::debug_enabled();
@@ -601,6 +884,8 @@ impl FormWindow {
         if !self.ensure_live() {
             return false;
         }
+        // ungehörte Folgen stehen nach dem Abgleich schon in ihrer Gruppe (F6c)
+        self.pc_sync_playlist();
         let Some(live) = self.live.as_mut() else {
             return false;
         };
@@ -1174,5 +1459,192 @@ mod tests {
         assert!(!looks_like_feed("http://h/live"));
         assert!(!looks_like_feed("http://h/podcast/folge.mp3"));
         assert!(!looks_like_feed("/home/x/feed.xml"));
+    }
+
+    /// F6c: Playlist „Podcasts“: ungehörte Folgen je Abo, Album = Podcast, Interpret = Autor;
+    /// gehörte verlassen sie, neue kommen in ihre Gruppe, Kennungen bleiben, „Radio“ bleibt.
+    #[test]
+    fn podcast_playlist_sync() {
+        let (player, pipe) = Player::offline(AudioSpec::new(8000, 1));
+        std::mem::forget(pipe);
+        player.set_volume(0.0);
+        let mut session = Session::new(player, 1);
+        let radio = session.playlists.create("Radio");
+        session
+            .playlists
+            .get_mut(radio)
+            .unwrap()
+            .add([jam_playlist::Entry::url("http://127.0.0.1:9/alt.mp3")])
+            .unwrap();
+        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        let ep = |g: &str, status: Status| podcast::Episode {
+            guid: g.into(),
+            title: format!("Folge {g}"),
+            url: format!("http://127.0.0.1:9/{g}.mp3"),
+            status,
+            ..Default::default()
+        };
+        let sub = |url: &str, title: &str, author: &str, eps: Vec<podcast::Episode>| {
+            podcast::Subscription {
+                title: title.into(),
+                author: author.into(),
+                episodes: eps,
+                ..podcast::Subscription::new(url)
+            }
+        };
+        win.pc.lib = Some(Library {
+            root: std::env::temp_dir().join(format!("jam-f6c-pc-{}", std::process::id())),
+            subs: vec![
+                sub(
+                    "http://127.0.0.1:9/a.xml",
+                    "Pod A",
+                    "Autorin A",
+                    vec![ep("a2", Status::New), ep("a1", Status::Played)],
+                ),
+                sub(
+                    "http://127.0.0.1:9/b.xml",
+                    "Pod B",
+                    "",
+                    vec![ep("b1", Status::Started)],
+                ),
+            ],
+            ..Library::default()
+        });
+        assert!(win.pc_sync_playlist());
+        let list = |w: &FormWindow| {
+            let s = &w.live.as_ref().unwrap().session;
+            let p = s
+                .playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap();
+            p.entries()
+                .iter()
+                .map(|e| {
+                    (
+                        e.id,
+                        e.title.clone().unwrap(),
+                        e.artist.clone().unwrap(),
+                        e.album.clone().unwrap(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let l = list(&win);
+        let rows: Vec<(&str, &str, &str)> = l
+            .iter()
+            .map(|(_, t, a, b)| (t.as_str(), a.as_str(), b.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Folge a2", "Autorin A", "Pod A"),
+                ("Folge b1", "Pod B", "Pod B")
+            ]
+        );
+        assert!(!win.pc_sync_playlist(), "unverändert");
+        // neue Folge in Pod A, b1 gehört
+        {
+            let lib = win.pc.lib.as_mut().unwrap();
+            lib.subs[0].episodes.insert(0, ep("a3", Status::New));
+            lib.subs[1].episodes[0].status = Status::Played;
+        }
+        assert!(win.pc_sync_playlist());
+        let l2 = list(&win);
+        let titles: Vec<&str> = l2.iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(titles, ["Folge a3", "Folge a2"]);
+        assert_eq!(l2[1].0, l[0].0, "Kennung von a2 bleibt");
+        // Gruppen nach Album in der angezeigten Playlist
+        let s = &mut win.live.as_mut().unwrap().session;
+        let pid = s
+            .playlists
+            .all()
+            .iter()
+            .find(|p| p.name == PODCAST_PLAYLIST)
+            .unwrap()
+            .id;
+        s.playlists.set_active(pid).unwrap();
+        let mut tracks = HashMap::new();
+        let st = super::super::playback_state(s, &mut tracks);
+        assert!(st.group_by_album);
+        assert_eq!(st.playlist[0].album.as_deref(), Some("Pod A"));
+        // „Radio“ unberührt
+        assert_eq!(s.playlists.get(radio).unwrap().len(), 1);
+    }
+
+    /// Attrappe einer Suchquelle (ohne Netz).
+    struct FakeSource(Mutex<Vec<(String, String)>>);
+
+    impl PodcastSource for FakeSource {
+        fn name(&self) -> &str {
+            "Attrappe"
+        }
+        fn search(&self, term: &str, limit: u32, country: &str) -> Result<Vec<SearchHit>, String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((term.to_owned(), country.to_owned()));
+            assert_eq!(limit, pcsearch::SEARCH_LIMIT);
+            Ok(vec![SearchHit {
+                title: format!("Treffer {term}"),
+                feed_url: "http://127.0.0.1:9/treffer.xml".into(),
+                ..SearchHit::default()
+            }])
+        }
+    }
+
+    /// F6c: Suchdialog mit austauschbarer Quelle: Land vorbelegt und gemerkt, Treffer
+    /// abonnieren (Feed aus dem Treffer).
+    #[test]
+    fn search_dialog_subscribes() {
+        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        let dir = std::env::temp_dir().join(format!("jam-f6c-pcs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        win.pc.dir = Some(dir.clone());
+        let mut s = Settings::default();
+        s.podcasts.search_country = "AT".into();
+        win.set_settings(s, None);
+        let src = Arc::new(FakeSource(Mutex::new(Vec::new())));
+        win.pc.source = Some(src.clone());
+        assert!(win.run_menu_command("podcast.subscribe").redraw);
+        let p = win.pc.search.as_mut().unwrap();
+        assert_eq!(p.country.text, "AT");
+        assert_eq!(p.source, "Attrappe");
+        p.key(None, Some("technik"), Default::default());
+        let a = p.key(Some(Key::Enter), None, Default::default());
+        win.pcs_action(a);
+        let t = Instant::now();
+        while win.pc.search.as_ref().unwrap().hits.is_empty() {
+            win.pc_tick();
+            assert!(t.elapsed() < Duration::from_secs(5), "keine Treffer");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            *src.0.lock().unwrap(),
+            [("technik".to_owned(), "AT".to_owned())]
+        );
+        let p = win.pc.search.as_mut().unwrap();
+        p.select(0);
+        assert_eq!(p.feed.text, "http://127.0.0.1:9/treffer.xml");
+        let a = p.activate(crate::pcsearch::Target::Button(0));
+        win.pcs_action(a);
+        assert!(win
+            .pc
+            .lib
+            .as_ref()
+            .unwrap()
+            .find("http://127.0.0.1:9/treffer.xml")
+            .is_some());
+        assert_eq!(
+            win.pc.search.as_ref().unwrap().note.as_ref().unwrap().0,
+            tr("pcs.subscribed")
+        );
+        win.pcs_close();
+        assert!(win.pc.search.is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

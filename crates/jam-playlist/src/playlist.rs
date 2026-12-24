@@ -188,6 +188,37 @@ impl Playlist {
         true
     }
 
+    /// Inhalt durch `wanted` ersetzen (Playlist „Podcasts“, F6c): Einträge mit einer Kennung
+    /// ≠ 0, die in der Playlist vorkommt, behalten sie; die übrigen bekommen eine neue.
+    /// `keep` (der laufende Titel) bleibt an seiner bisherigen Stelle (höchstens am Ende).
+    /// Liefert, ob sich etwas geändert hat.
+    pub fn replace_keeping(&mut self, wanted: Vec<Entry>, keep: Option<EntryId>) -> bool {
+        let mut out: Vec<Entry> = Vec::with_capacity(wanted.len() + 1);
+        for mut e in wanted {
+            let known = e.id != EntryId(0)
+                && self.index_of(e.id).is_some()
+                && !out.iter().any(|o| o.id == e.id);
+            if !known {
+                e.id = EntryId(self.next_entry);
+                self.next_entry += 1;
+            }
+            out.push(e);
+        }
+        if let Some(k) = keep {
+            if !out.iter().any(|e| e.id == k) {
+                if let Some(at) = self.index_of(k) {
+                    let e = self.entries[at].clone();
+                    out.insert(at.min(out.len()), e);
+                }
+            }
+        }
+        if out == self.entries {
+            return false;
+        }
+        self.entries = out;
+        true
+    }
+
     /// Entfernt die angegebenen Einträge; gibt die Anzahl zurück.
     pub fn remove(&mut self, ids: &[EntryId]) -> Result<usize> {
         self.remove_where(|e| ids.contains(&e.id))
@@ -645,5 +676,28 @@ mod tests {
         s.move_playlist(b, 0).unwrap();
         assert_eq!(s.all()[0].id, b);
         assert_eq!(s.set_active(PlaylistId(99)), Err(Error::UnknownPlaylist));
+    }
+
+    /// F6c: Ersetzen mit bekannten Kennungen (Playlist „Podcasts“).
+    #[test]
+    fn replace_keeping_ids() {
+        let mut p = Playlist::new(PlaylistId(1), "Podcasts");
+        p.add([Entry::url("http://a"), Entry::url("http://b")])
+            .unwrap();
+        let (a, b) = (p.entries()[0].id, p.entries()[1].id);
+        let with = |id: EntryId, u: &str| Entry {
+            id,
+            ..Entry::url(u)
+        };
+        assert!(!p.replace_keeping(vec![with(a, "http://a"), with(b, "http://b")], None));
+        // a gehört (fällt weg), c neu; b läuft und bleibt
+        assert!(p.replace_keeping(vec![with(EntryId(0), "http://c")], Some(b)));
+        let names: Vec<String> = p.entries().iter().map(|e| e.display_name()).collect();
+        assert_eq!(names, ["http://c", "http://b"]);
+        assert_eq!(p.entries()[1].id, b);
+        assert!(p.entries()[0].id != a && p.entries()[0].id != b);
+        // unbekannte Kennung: neue
+        assert!(p.replace_keeping(vec![with(EntryId(99), "http://d")], None));
+        assert!(p.entries()[0].id != EntryId(99));
     }
 }

@@ -432,3 +432,162 @@ Vorlage:
 - Lösung: Kennung und Titel stammen aus derselben Ablesung (`radio::title_id_with`).
 - Tests: `radio_track_id_per_icy_title` (unverändert) deckt den Fall ab.
 
+## BUG-026: Playlist: keine Bildlaufleiste rechts
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Playlist im Hauptfenster (Skin-Liste, `skin-list-controls`)
+- Symptom: In der Playlist wird rechts keine Bildlaufleiste angezeigt.
+- Ursache: Bildlaufleisten nennen die Liste in ihren Bindings oft beim `link`-Namen (`Playlist`, kein Skin-Objekt; Katalog Abschnitt B), dazu mit dem alten Pin `Scrolling` (`skin-migration.md` §4.6). Die Engine suchte nur Objekte dieses Namens: kein Ziel, `Playlist.Viewport` lieferte den Ruhewert 0, die Leiste war verborgen.
+- Lösung: `Form::local_index` findet eine Liste auch über ihren `link`; `Scrolling` gilt wie `Viewport` (Bindung an `Action` und an `Visibility`).
+- Tests: `scrollbar_bound_by_link_name` (playlist_t4; beide Pins: sichtbar, Schieber gezeichnet, Mausrad blättert).
+
+## BUG-027: Playlist-Fußleiste: Knöpfe „−“, der Knopf rechts daneben und „Blatt“ ohne Funktion
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Playlist-Fußleiste (Skin-Knöpfe, Aktionszuordnung)
+- Symptom: Der Knopf „−“ (Entfernen-Menü), der Knopf rechts daneben und der Knopf ganz rechts (Blatt-Symbol) tun beim Klick nichts; keine Meldung.
+- Ursache: Die Engine kannte nur die `PopupMenu`-Werte `pmMainMenu`, `pmPlaylistList`, `pmAdd`, `pmSorting`, `pmEqualizer`/`pmEQPresets`; andere (`pmDelete`, `pmManagePlaylist`, `pmQuickOptions`, `pmUtilities`, `pmMLGroupingPresets`) wurden still übergangen. Aktionen wie `acPlaylistDelete*` waren nicht angebunden.
+- Lösung: Menüs „Entfernen“ (ausgewählte, nicht ausgewählte, doppelte, nicht vorhandene, alle), „Playlist verwalten“, „Schnelleinstellungen“ [UNBESTÄTIGT], „Werkzeuge“ [UNBESTÄTIGT] und Gruppierungsvorlagen. Ein unbekanntes `PopupMenu` wird jetzt gemeldet („Menü „pm…“ wird noch nicht unterstützt“). Die Aktionen `acPlaylistDelete{Selected,NonSelected,Duplicates,NonExists,All}` sind angebunden. Welche Werte die drei Pandemic-Knöpfe tragen, kann ich nicht prüfen (Rückfrage 414); hat einer davon eine andere Aktion, nennt die Meldung sie jetzt.
+- Tests: `more_popup_menus_and_bookmarks` (ui_menus), `delete_sort_and_bookmark_menus`, `catalog_actions_run_menu_commands`, `playlist_context_menu` (angepasst: Untermenü „Entfernen“).
+
+## BUG-028: Sortiermenü der Playlist ohne „nach Album“ und „nach Ordner“
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Playlist-Sortierung (Menü des Sortierknopfs)
+- Symptom: Das Menü des Sortierknopfs bietet kein Sortieren nach Album oder nach Ordner an.
+- Ursache: Das Sortiermenü bot nur Titel, Interpret, Dateiname, Dauer, Umkehren und Zufall an, obwohl `jam_playlist::SortKey` Album und Pfad kennt.
+- Lösung: „nach Album“ (darin Titelnummer; fehlende Angaben aus dem Dateikopf) und „nach Ordner“ (vollständiger Pfad, natürliche Sortierung); `acPlaylistSortBy*`, `acPlaylistSortRandomize`, `acPlaylistReverse` angebunden.
+- Tests: `delete_sort_and_bookmark_menus`, `catalog_actions_run_menu_commands`.
+
+## BUG-029: Aktionen `acSearchAdvanced` und `acSearchQuick` nicht unterstützt
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Aktionszuordnung (Lupe und Doppelpfeil neben dem Suchfeld der Playlist-Fußleiste)
+- Symptom: Lupe: Hinweis „Aktion "acSearchAdvanced" wird noch nicht unterstützt (ignoriert)“. Doppelpfeil neben dem Suchfeld: Hinweis „Aktion "acSearchQuick" wird noch nicht unterstützt (ignoriert)“.
+- Ursache: nicht angebunden.
+- Lösung: `acSearchQuick` (Katalog): Fokus in die Schnellsuche, ist er schon dort, zum nächsten Treffer. `acSearchAdvanced`: Dialog „Erweiterte Suche“ (Suchtext in Titel, Interpret, Album, Pfad aller Playlists; die erste Playlist mit Treffern wird gezeigt und gefiltert) [UNBESTÄTIGT, Rückfrage 410].
+- Tests: `search_actions_and_selection`.
+
+## BUG-030: Textmarkierung im Suchfeld unsichtbar, allgemein kontrastarm
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Eingabefelder im Skin (Suchfeld der Playlist) und eigene Dialoge
+- Symptom: Im Suchfeld der Playlist ist markierter Text nicht hervorgehoben. Auch sonst ist die Markierung sehr kontrastarm (grau auf grau).
+- Ursache: Das `SearchEdit` zeichnete keine Markierung (der Player gab sie nicht an die Engine); die eigenen Dialoge malten die Markierung in der Hervorhebungsfarbe des Skin-Menüs (oft grau) unter unveränderter Schrift.
+- Lösung: Suchfeld: Markierung in `SelectionColor`, Schrift darin in `SelectionTextColor` des Felds, sonst die Vorgaben FF3096FA/FFFFFFFF (`skin-editor-properties.md`). Eigene Dialoge (Umbenennen/Adresse, Dateiinfo samt Liedtext, intelligente Playlist, Radio-Browser, Konverter): feste, kontrastreiche Markierung (FF3096FA, Schrift weiß) über `jam_ui::draw_edit_text`.
+- Tests: `search_actions_and_selection` (Markierung sichtbar), `selection_and_caret_use_drawn_width` (namewin).
+
+## BUG-031: Ziehen in der Playlist ohne Rückmeldung; Alben nicht verschiebbar
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Playlist (Ziehen und Ablegen)
+- Symptom: Titel lassen sich umsortieren, aber beim Ziehen gibt es keine Anzeige, was gezogen wird und wo es landen wird. Alben (Gruppen) lassen sich nicht per Ziehen umsortieren.
+- Ursache: Die Engine wertete das Ziehen erst beim Loslassen aus; ein Druck auf einen Gruppenkopf startete kein Ziehen.
+- Lösung: Ab der Ziehschwelle zeigt die Playlist eine Einfügelinie (2 px, Schriftfarbe der Einträge) an der Zielstelle und neben der Maus die Anzahl der gezogenen Einträge; außerhalb der Liste nur die Anzahl [UNBESTÄTIGT, Rückfrage 412]. Ein Gruppenkopf lässt sich ziehen und verschiebt die ganze Gruppe. Einen eigenen Mauszeiger mit Zahl gibt es nicht (die Anzahl steht neben dem Zeiger).
+- Tests: `drag_feedback_line_and_count`, `drag_group_header_moves_album` (playlist_u2).
+
+## BUG-032: Titel lassen sich nicht in eine andere Playlist kopieren oder verschieben
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Playlist (Zwischenablage, Ziehen auf Playlist-Reiter)
+- Symptom: Weder Strg+C → Strg+V noch Strg+A → Strg+C → Strg+V noch Ziehen auf die andere Playlist überträgt Titel.
+- Ursache: Strg+C/X/V waren in der Playlist nicht belegt, Ablegen auf einer Registerkarte nicht vorgesehen.
+- Lösung: Strg+C/Strg+X legen die gewählten Einträge in eine eigene Ablage (alle Angaben) und als `text/uri-list` in die Zwischenablage; Strg+V hängt sie an die angezeigte Playlist an (liegt in der Zwischenablage inzwischen anderes, gelten deren Dateien) [UNBESTÄTIGT, Rückfrage 413]. Ziehen auf eine Registerkarte (`prvPlaylistManager`) verschiebt, mit Strg kopiert. `acPlaylistCopySelectedToClipboard` angebunden.
+- Tests: `copy_cut_paste_and_drop_between_playlists`, `uri_lists` (plclip), `drag_entries_onto_playlist_tab` (playlist_u2).
+
+## BUG-033: Playlist-Kopf: Stern- und Menü-Symbol ohne Funktion
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Playlist-Kopf (drei Symbole rechts unter dem Playlist-Namen)
+- Symptom: Das erste Symbol öffnet die Playlist-Verwaltung (funktioniert). Das zweite (Stern) und das dritte (Hamburger-Menü) tun nichts.
+- Ursache: [UNBESTÄTIGT] wie BUG-027: Der Katalog nennt als einzigen Provider mit Pin `ContextMenu` `prvBookmarks` – ein Knopf daran öffnete nichts; ein `PopupMenu` wie `pmManagePlaylist` wurde übergangen.
+- Lösung: Knopf an `prvBookmarks.ContextMenu`: Menü der Lesezeichen (abspielen an der gemerkten Stelle, „Lesezeichen hinzufügen“). `pmManagePlaylist` öffnet die Playlist-Verwaltung. Die tatsächliche Bindung der beiden Pandemic-Symbole prüfe ich nicht (Rückfrage 414); andernfalls nennt die Meldung jetzt Aktion bzw. Menü.
+- Tests: `more_popup_menus_and_bookmarks` (ui_menus), `delete_sort_and_bookmark_menus`.
+
+## BUG-034: Schreibmarke in Eingabefeldern versetzt; Löschen trifft falsche Zeichen
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Eingabefelder (Umbenennen der Playlist, auch andere Felder)
+- Symptom: Beim Umbenennen einer Playlist steht die Schreibmarke optisch zwei Zeichen zu weit rechts; Markieren markiert zwei Leerzeichen; Entf bzw. Löschen der Markierung löscht die letzten Zeichen des sichtbaren Titels. Mit weniger Zeichen ist der Versatz kleiner. Auch in anderen Eingabefeldern beobachtet.
+- Ursache: [UNBESTÄTIGT] Gleiche Ursache wie BUG-024: Position der Schreibmarke wird mit dem Textmaß M (skin-text §5.1) statt mit der gezeichneten Breite berechnet; die Behebung in Z4 galt nur für `jam_ui` (Editor/Dialoge), nicht für Eingabefelder im Skin.
+- Lösung: Bestätigt: Umbenennen/Adresse (`namewin`), Dateiinfo samt Liedtext (`infowin`) und intelligente Playlist (`smartwin`) maßen mit `text::measure` (Textmaß M). Sie nehmen jetzt `text::drawn_width` wie BUG-024; Radio-Browser und Konverter nutzten schon `jam_ui::measure`. Das Suchfeld im Skin rechnete schon mit den Vorschüben.
+- Tests: `selection_and_caret_use_drawn_width` (fünf Texte verschiedener Länge: Markierung genau bis zur gezeichneten Breite, Schreibmarke dort, Umschalt+Pos1 und Rücktaste löschen alles).
+
+## BUG-035: Hauptfenster (Pandemic) nur in der Höhe änderbar, nicht in der Breite
+- Status: kein Fehler (geprüft vom Spec-Team am 2026-12-24 in der Referenzumgebung: AIMP hält das Pandemic-Hauptfenster bei 369 px Breite – Größenwünsche 50×50 → 369×476, 3000×3000 → 369×1012, 600×700 → 369×700; Breite ist Skin-Vorgabe)
+- Komponente(n): Hauptfenster, Größenänderung an den Rändern
+- Symptom: Am unteren Rand der Playlist lässt sich die Höhe ändern, links und rechts nicht die Breite. Mit AimpModern geht es.
+- Ursache: [UNBESTÄTIGT] Mindest- und Höchstbreite gleich (Inspektor zeigt für AIMPMainForm 369 × 476 bis 369 × frei) – dann wäre es Skin-Absicht; mit der Referenzumgebung prüfen.
+- Lösung: –
+- Tests: –
+
+## BUG-036: Titelleisten-Knöpfe: Optionen, Minimieren, „Immer im Vordergrund“ ohne Funktion
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Titelleiste des Hauptfensters (Aktionszuordnung)
+- Symptom: Links: Knopf 1 öffnet das Menü (geht); Knopf 2 meldet „Aktion „acOptions“ wird noch nicht unterstützt (ignoriert)“; Knopf 3 ohne Funktion. Rechts: Knopf 1 meldet „Aktion „AIMPMainForm.Minimize“ wird noch nicht unterstützt (ignoriert)“; Knopf 2 meldet „Aktion „acMainStayOnTop“ wird noch nicht unterstützt (ignoriert)“.
+- Ursache: Wunsch des Projektinhabers dazu (siehe PLAN): Aktionsnamen der Skins intern auf eigene Namen abbilden (z. B. `AIMPMainForm.Minimize` → `JAMPMainForm.Minimize`); Meldungen zeigen den eigenen Namen.
+- Lösung: `acOptions` → Einstellungen; `<Formular>.Minimize` → minimieren; `acMainStayOnTop` schaltet um, `acMainStayOnTop.State` folgt dem Zustand (Knopf zeigt ihn, als Aktion immer verfügbar). Meldungen nennen eigene Namen (`AIMPMainForm.X` → `JAMPMainForm.X`). Knopf 3 links: Bindung unbekannt; trägt er ein unbekanntes `PopupMenu`, wird das jetzt gemeldet (Rückfrage 414).
+- Tests: `catalog_actions_run_menu_commands`, `library_action_and_state`.
+
+## BUG-037: Knopf für die Musikbibliothek (unter dem Equalizer-Knopf) ohne Wirkung
+- Status: behoben (F6a, t09-f6; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic)
+- Komponente(n): Hauptfenster, Knopf unter dem EQ-Knopf rechts
+- Symptom: Der Knopf öffnet die Musikbibliothek nicht. Strg+M und das Menü in der Titelleiste funktionieren.
+- Ursache: [UNBESTÄTIGT] Der Katalog nennt für das Bibliotheksfenster `acUtilsAudioLibrary` (mit `State`); nicht angebunden. Dass keine Meldung kam, spricht für einen Knopf ohne eigene Aktion (Menü bzw. Zustandspin) – Rückfrage 414.
+- Lösung: `acUtilsAudioLibrary` und `acUtilsAudioLibrary.State` schalten das Bibliotheksfenster wie Strg+M; `State` folgt dem Fenster.
+- Tests: `library_action_and_state`.
+
+## BUG-038: Musikbibliothek: Fenster nicht in der Größe änderbar
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Fenster Musikbibliothek
+- Symptom: Das Fenster lässt sich weder vergrößern noch verkleinern (Pandemic und AimpModern).
+- Ursache: Ränder zum Ändern der Größe (`edge_hit_at`) kannten nur Hauptfenster, abgelöste Playlist und Equalizer; jeder andere Fensterschlüssel fiel in den Zweig des Equalizers (feste Größe bzw. bei geschlossenem Equalizer gar keine Ränder).
+- Lösung: Eigener Zweig für das Bibliotheksfenster (Grenzen aus dem Formular, Größe zuletzt gezeichnet); andere weitere Fenster bekommen keine Ränder des Equalizers mehr. Größe und Lage gehen wie bisher in die Sitzung.
+- Tests: `mlwin::library_window_resizable` (Ränder, 400×300 und 1200×900, Lage).
+
+## BUG-039: Musikbibliothek: Gruppierungsauswahl ohne Funktion
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek, Auswahlfeld „Keine Gruppierung“
+- Symptom: Das Auswahlfeld reagiert nicht.
+- Ursache: Menüwünsche aus dem Bibliotheksfenster (`PopupMenu` an Knöpfen) wurden verworfen (`ml_pointer` ignorierte `resp.menu`); ein Knopf, der nur über `DisplayValue` an `prvMusicLibraryManager.GroupingPresets` gebunden ist, hatte gar keine Wirkung.
+- Lösung: Menüwünsche des Bibliotheksfensters öffnen das Menü unter dem Knopf (Gruppierungsvorlagen als Bibliotheksmenü); ein an `GroupingPresets` gebundener Knopf öffnet die Liste der Vorlagen [Vorschlag, Rückfrage 418]. Baum und Index folgen der gewählten Gruppierung (wie bisher).
+- Tests: ui_menus `grouping_button_opens_presets`; mlwin `grouping_and_tree_filter`.
+
+## BUG-040: Musikbibliothek: Bildlaufleisten fehlen bzw. funktionieren nicht
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek, Titelliste
+- Symptom: Die waagerechte Bildlaufleiste unter den Titeln funktioniert nicht (Umschalt+Mausrad scrollt waagerecht). Rechts neben den Titeln ist keine senkrechte Bildlaufleiste (Mausrad scrollt senkrecht).
+- Ursache: Die eingebaute waagerechte Leiste der Tabelle wurde nur gezeichnet (keine Bedienung); eine senkrechte gab es nicht; eine `ScrollBar` des Skins an `MLTable` war nicht angebunden (nur Playlist und `LayoutScrollView`), `MLTable.Viewport` lieferte keinen Wert, die Leiste blieb also verborgen.
+- Lösung: Waagerechte Leiste bedienbar (Knöpfe, Spur, Schieber, Mausrad über der Leiste); neue senkrechte Leiste rechts neben den Zeilen; `ScrollBar` des Skins an `MLTable`/`MLGroupingTree` über `Viewport`/`Scrolling`/`ScrollBarVert` (auch Verknüpfungsname) mit Lage, Pfeilen, Seite und Ziehen; Rückfrage 419.
+- Tests: lists_v03 `mltable_builtin_bars`, `mltable_bound_scrollbar`; mlwin `table_scrollbars_click_drag_wheel`.
+
+## BUG-041: Musikbibliothek: Alphabet-Index zeigt nur „*“ und „R“
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek, Index unter dem Gruppierungsfeld
+- Symptom: Bei etwa 500 indizierten Titeln verschiedener Interpreten, Genres und Alben zeigt der Index nur „*“ und „R“.
+- Ursache: Bestätigt: Ohne Gruppierung kommen die Buchstaben aus der linken Liste, also aus den Musikordnern (Pfad `/root/…` → „R“), Regel nach Rückfrage 268.
+- Lösung: Ohne Gruppierung bilden die Interpreten aller Titel den Index; ein Buchstabe beschränkt die Tabelle (Vorschlag, Rückfrage 417). Mit Gruppierung unverändert.
+- Tests: mlwin `content_without_grouping` (angepasst: Index A/B/M/Z statt Ordnerbuchstabe), `library_not_rebuilt_without_change` (500 Titel, 26 Buchstaben).
+
+## BUG-042: Musikbibliothek träge; Visualisierung ruckelt, solange sie offen ist
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): Musikbibliothek (Zeichnen/Aktualisieren), Hauptfenster-Visualisierung
+- Symptom: Die Bibliothek reagiert insgesamt träge; die Visualisierung im Player ruckelt, solange die Bibliothek geöffnet ist. Nach dem Schließen läuft sie wieder normal.
+- Ursache: Bestätigt und gemessen: Jede Zustandsänderung (beim Abspielen jeder Takt, neue Position) kopierte und verglich den ganzen Inhalt der Tabelle (alle Zeilen, je 12 Texte) zweimal und zeichnete das Bibliotheksfenster neu; dazu baute der Abgleich nach dem ersten Aufbau einmal unnötig neu auf (Schlüssel vor statt nach dem Setzen des Knotens). Release, 10 000 Titel: `update` 4,8 ms, Takt mit neuer Position 10,6 ms, Bibliothek in 49 von 50 Takten neu gezeichnet (je 4,6 ms).
+- Lösung: Zeilen geteilt (`Arc`, Vergleich über den Zeiger); Bibliotheksfenster nur neu zeichnen, wenn sich mehr als die Position innerhalb einer Sekunde ändert; Schlüssel nach dem Aufbau. Nachher: `update` 4 µs, Takt 0,14 ms, Bibliothek in 1 von 50 Takten neu gezeichnet.
+- Tests: mlwin `library_not_rebuilt_without_change`; Messung `library_frame_times` (ignoriert, von Hand).
+
+## BUG-043: Skin-Editor: Bedienung reagiert schlecht
+- Status: behoben (F6b, t09-f6b; gemeldet vom Projektinhaber am 2026-12-23, Testversion 0.8.0, Skin Pandemic, vermutlich auch andere Skins)
+- Komponente(n): apps/jam-skin-editor
+- Symptom: Reagiert in vielen Bereichen schlecht; Mouseover-Rückmeldung fehlt; Doppelklick auf ein Skript öffnet den Skript-Editor nicht (nur Enter/Strg+T).
+- Ursache: Es gab keine Rückmeldung unter der Maus; Doppelklick in der Ressourcenliste war nicht belegt. Das Neuzeichnen ist nicht die Ursache: Mausbewegungen zeichneten nichts neu, kein Takt ohne Animation; ein Bild kostet 6 ms (Release, Testskin).
+- Lösung: Rückmeldung unter der Maus (Zeilen in Baum, Ressourcen, Inspektor und Menüs, Knöpfe und Karten im Kopf, Rahmen um das Element der Vorschau); gezeichnet nur bei Wechsel. Doppelklick auf ein Bild öffnet den Textur-, auf ein Skript den Skript-Editor.
+- Tests: jam-skin-editor `tests_f6b` (Rückmeldung, Doppelklick; Messung `editor_frame_times` ignoriert).
+
+## BUG-044: `make ci` baute in jedem Lauf jam-net, jamplayer und Teile von rustls neu
+- Status: behoben (verifiziert am 2026-12-24; zwei `make ci` hintereinander, im zweiten kein „Compiling“ im Bauschritt)
+- Komponente(n): Makefile, tools/ci-run.sh, tools/wayland-test.sh
+- Symptom: Jeder `make ci`-Lauf übersetzte ring, rustls, rustls-webpki, rcgen, jam-net und jamplayer neu (35–50 s), obwohl sich nichts geändert hatte.
+- Ursache: zwei Dinge. (1) `$(REAP)` war `cargo run -q -p jam-reap --`; `cargo run` gibt dem gestarteten Programm `CARGO_PKG_NAME`, `CARGO_MANIFEST_DIR` usw. von jam-reap mit, und darunter gestartete cargo-Aufrufe galten damit als geändert gegenüber `clippy` (ohne jam-reap) – einzeln nachgestellt: `CARGO_PKG_NAME=jam-reap cargo test --workspace --no-run` baut dieselben sechs Crates neu. (2) Die Stufen mit Bildschirm riefen `cargo test -p jamplayer --test …` auf, die Unit-Tests `cargo test --workspace`; beim Wechsel wurden jam-net und jamplayer neu gebaut (das Programm `jamplayer` trägt keinen Hash im Namen).
+- Lösung: `REAP` baut jam-reap und startet `target/debug/jam-reap` direkt (Umgebungen wie `CARGO=…` jetzt hinter `env` nach jam-reap); die Stufen mit Bildschirm nutzen `cargo test --workspace --test NAME` (auch `tools/wayland-test.sh`).
+- Tests: Messung, `target/ci-logs/build.log` des zweiten Laufs ohne „Compiling“.
+
+## BUG-045: Test `raw_mp3_segments_with_id3` (jam-net, HLS) schlägt zeitweise fehl
+- Status: behoben (2026-12-24, F6c, Branch t09-f6c)
+- Komponente(n): crates/jam-net (HLS, ID3-Titel je Abschnitt), crates/jam-audio (stream.rs, player.rs), Test crates/jam-net/tests/hls.rs
+- Symptom: `titles.first()` ist „Ton - Stück 1“ statt „Ton - Stück 0“.
+- Ursache: Echter Fehler – der Titel folgte dem *gelesenen*, nicht dem hörbaren Abschnitt. `apply_titles` wertete die vom Dekoder verbrauchten Bytes aus; symphonia liest bis zu 32 KiB voraus, dazu kamen bis zu 16 dekodierte Blöcke und der Ausgabepuffer. Bei kurzen Abschnitten (Test: 1 s, 8 kbit/s) war der Titel so um einen ganzen Abschnitt zu früh. Ein zweiter Fehler zeigte sich beim Beheben: Beim Schließen des Dekoders (Stromende) wurde der Status entfernt, bevor der letzte Abschnitt hörbar war.
+- Lösung: Byte-Marken bis zur Ausgabe: `SharedReader` liest höchstens 4 KiB je Aufruf und zählt; jeder dekodierte Block trägt den Bytestand (`Block::Samples(_, mark)`), der Player legt ihn mit der Ausgabe-Position ab (`byte_marks`) und meldet ihn über `OpenedStream.played`, sobald das Sample hörbar ist (`update_audible`). jam-net wendet Titel nach dem gemeldeten Stand an (ohne Player wie bisher nach dem gelesenen). Der Status bleibt nach dem Schließen bestehen, bis der nächste Strom schließt (Rückfrage 429).
+- Tests: hls.rs `raw_mp3_segments_with_id3` verschärft statt aufgeweicht: Wiedergabe annähernd in Echtzeit (10 ms je Block), jeder Titel muss in seinem Abschnitt ±0,35 s hörbar sein (vorher nur „erster Titel = Stück 0“); 25 von 25 Läufen grün, die HLS-Datei 5 von 5.

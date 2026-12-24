@@ -92,6 +92,7 @@ impl FormWindow {
             quick_info: self.has_quick_info().then(|| self.quick_info_enabled()),
             on_top: self.on_top,
             close_to_tray: self.close_to_tray(),
+            tooltips: self.settings.show_tooltips,
             bindings: self.bindings.clone(),
             library: self.library_model(),
             record: self.settings.record.clone(),
@@ -100,6 +101,11 @@ impl FormWindow {
                 .to_string(),
             scrobble: self.scrobble_model(),
             podcasts: self.settings.podcasts.clone(),
+            formats: self.settings.formats.clone(),
+            auto_soundfont: jam_audio::formats::soundfont_in(std::path::Path::new(
+                jam_audio::formats::SOUNDFONT_DIR,
+            ))
+            .map(|p| p.display().to_string()),
         }
     }
 
@@ -242,6 +248,12 @@ impl FormWindow {
                 }
             }
             Change::QuickInfo(on) => self.set_quick_info(on),
+            Change::Tooltips(on) => {
+                self.settings.show_tooltips = on;
+                if !on {
+                    r.redraw |= self.tip_hide();
+                }
+            }
             Change::OnTop(on) => {
                 self.on_top = on;
                 r.on_top = Some(on);
@@ -272,6 +284,12 @@ impl FormWindow {
             Change::ScrobbleAction(a) => self.scrob_action(a),
             // Podcasts (Y5): gilt sofort (nächstes Aktualisieren nach dem neuen Abstand)
             Change::Podcasts(pc) => self.settings.podcasts = pc,
+            // Formate (F4): gilt ab dem nächsten geöffneten Titel
+            Change::Formats(f) => {
+                f.apply();
+                self.settings.formats = f;
+            }
+            Change::SoundFont => self.start_soundfont_chooser(),
             Change::RebindGlobal => {
                 let ok = self
                     .desktop
@@ -285,6 +303,24 @@ impl FormWindow {
             }
         }
         r
+    }
+
+    /// SoundFont aus der Dateiauswahl (F4): wird geprüft (lesbar, SF2), dann übernommen und
+    /// sofort gespeichert; sonst Meldung.
+    pub(super) fn set_soundfont(&mut self, file: &std::path::Path) -> bool {
+        if let Err(e) = jam_audio::formats::check_soundfont(file) {
+            self.notice(tr("msg.soundfont_failed"), &e.to_string());
+            return true;
+        }
+        self.settings.formats.soundfont = file.display().to_string();
+        self.settings.formats.apply();
+        self.save_settings();
+        let model = self.settings_model();
+        if let Some(p) = self.prefs.as_mut() {
+            p.model = model;
+            p.generation += 1;
+        }
+        true
     }
 
     /// Zielordner der Aufnahme aus der Ordnerauswahl (Y3); speichert sofort.

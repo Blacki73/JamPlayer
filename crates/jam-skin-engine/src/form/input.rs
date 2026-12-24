@@ -117,7 +117,36 @@ fn is_button(n: &Node) -> bool {
     n.kind == NodeKind::Control && is_button_class(&n.class)
 }
 
+/// Kurzinfo eines Elements unter der Maus (F6c): `Hint` aus dem Skin und die gebundene
+/// Aktion (Knöpfe); das Fenster wählt den Text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tooltip {
+    /// Eigenschaft `Hint` (nicht leer)
+    pub hint: Option<String>,
+    /// Name der Aktion des Knopfs (`Source` bzw. `Source.Pin`)
+    pub action: Option<String>,
+    /// Element (gleiches Element = gleiche Kurzinfo)
+    pub target: HitTarget,
+}
+
 impl Form {
+    /// Kurzinfo des Elements unter (`x`, `y`) (F6c); `None` ohne `Hint` und Aktion.
+    pub fn tooltip_at(&self, x: i32, y: i32) -> Option<Tooltip> {
+        let t = self.hit_test(x, y)?;
+        let f = self.target_form(&t.forms)?;
+        let n = f.nodes.get(t.node)?;
+        let hint = crate::props::value(&n.properties, "Hint")
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .map(str::to_owned);
+        let action = is_button(n).then(|| f.action_name_of(t.node)).flatten();
+        (hint.is_some() || action.is_some()).then_some(Tooltip {
+            hint,
+            action,
+            target: t,
+        })
+    }
+
     /// Oberstes sichtbares Steuerelement (`control`) unter (`x`, `y`), über alle eingebetteten
     /// Formulare (`ui-behaviour.md` §2.1): Zeichenreihenfolge wie [`Form::render`], das zuletzt
     /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen).
@@ -319,7 +348,13 @@ impl Form {
                 }
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
-            Press::Button(_) | Press::Ignored | Press::Playlist { .. } | Press::Tab { .. } => {}
+            Press::Button(_) | Press::Ignored | Press::Tab { .. } => {}
+            // Ziehen in der Playlist: Einfügelinie und Anzahl (F6a, BUG-031)
+            Press::Playlist { t, item, y0, .. } => {
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    r.redraw = f.playlist_drag_move(t.node, item, y0, x, y);
+                }
+            }
             Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
                     r.redraw = f.scrollbar_drag(t.node, y, grab);
@@ -521,6 +556,14 @@ impl Form {
             .target_form(&t.forms)
             .is_some_and(|f| f.is_rating(t.node) && f.rating_state(t.node).0);
         if !n.available {
+            // F6b: Druck auf einen gesperrten Knopf melden (sonst „keine Reaktion“)
+            if is_button(n) {
+                if let Some(f) = self.target_form(&t.forms) {
+                    if let (Some(a), Some(name)) = (&f.actions, f.action_name_of(t.node)) {
+                        a.unavailable_pressed(&name);
+                    }
+                }
+            }
             self.input.press = Press::Ignored;
         } else if rating {
             // Bewertung (W3): gesetzt wird beim Loslassen über dem Element
@@ -662,8 +705,10 @@ impl Form {
                     if let Some(f) = self.target_form_mut(&t.forms) {
                         cancel = f.nodes[t.node].available && f.has_search_cancel_action(t.node);
                         // Knopf mit `PopupMenu` ohne Aktion: Menü unter dem Knopf (U3)
+                        // F6a: an `<Provider>.ContextMenu` gebunden (Lesezeichen) ebenso
+                        let ctx = f.context_menu_of(t.node).is_some();
                         match f.button_menu(t.node) {
-                            Some(req) if !f.has_action_binding(t.node) => {
+                            Some(req) if ctx || !f.has_action_binding(t.node) => {
                                 r.menu = Some(req);
                                 if let Some(name) = f.nodes[t.node].name.clone() {
                                     if let Err(e) = f.run_element_event(&name, "Click", Vec::new())
@@ -672,7 +717,27 @@ impl Form {
                                     }
                                 }
                             }
-                            _ => r.acted = f.press_action(t.node),
+                            _ => {
+                                // F6a: unbekanntes Menü melden statt still nichts zu tun
+                                let mut reported = false;
+                                if !f.has_action_binding(t.node) {
+                                    if let Some(v) = f.unknown_popup_menu(t.node) {
+                                        if let Some(a) = &f.actions {
+                                            a.unknown_menu(&v);
+                                            reported = true;
+                                        }
+                                    }
+                                }
+                                r.acted = f.press_action(t.node);
+                                // F6b (Bedienprobe 414): Knopf ohne Aktion, Menü und Skript
+                                // melden
+                                if !r.acted && !reported && is_button(&f.nodes[t.node]) {
+                                    if let Some(a) = &f.actions {
+                                        let name = f.nodes[t.node].name.clone().unwrap_or_default();
+                                        a.no_effect(&name);
+                                    }
+                                }
+                            }
                         }
                     }
                     if cancel {
@@ -696,10 +761,31 @@ impl Form {
                 deferred,
                 y0,
             } => {
+                // F6a (BUG-032): auf eine Registerkarte gezogen → in diese Playlist verschieben
+                // (mit Strg kopieren)
+                let dragged = (y - y0).abs() >= super::lists::DRAG_THRESHOLD
+                    || self
+                        .target_form(&t.forms)
+                        .is_some_and(|f| f.pl_drag.is_some());
+                let tab = self
+                    .hit_test(x, y)
+                    .filter(|_| dragged)
+                    .and_then(|h| self.target_form(&h.forms)?.tab_at(h.node, x, y));
+                let copy = self.input.modifiers.ctrl;
                 if let Some(f) = self.target_form_mut(&t.forms) {
-                    let (redraw, acted) = f.playlist_release(t.node, item, deferred, y0, x, y);
-                    r.redraw = redraw;
-                    r.acted = acted;
+                    if let Some((k, src, pin)) = tab {
+                        let items = f.playlist_drag_items(t.node, item);
+                        f.playlist_drag_end();
+                        r.acted = f
+                            .actions
+                            .as_ref()
+                            .is_some_and(|a| a.drop_on_tab(&src, &pin, k, &items, copy));
+                        r.redraw = true;
+                    } else {
+                        let (redraw, acted) = f.playlist_release(t.node, item, deferred, y0, x, y);
+                        r.redraw = redraw;
+                        r.acted = acted;
+                    }
                 }
                 r.redraw |= self.update_hover(self.hit_test(x, y));
             }
@@ -1007,15 +1093,10 @@ impl Form {
     /// Aktion eines Knopfs: `OnClick`-Skript und die über `Action` gebundene Aktion (wie
     /// [`Form::click`]). Bei einem anderen `SourcePin` als `Action` heißt die Aktion
     /// `Quelle.Pin`. Liefert, ob etwas ausgeführt wurde.
-    fn press_action(&mut self, k: usize) -> bool {
-        let mut ran = false;
-        if let Some(name) = self.nodes[k].name.clone() {
-            match self.run_element_event(&name, "Click", Vec::new()) {
-                Ok(v) => ran = v,
-                Err(e) => self.report_runtime(e),
-            }
-        }
-        let action = self.nodes[k]
+    /// Name der Aktion von Element `k` (`Source` bzw. `Source.Pin` der letzten Bindung an
+    /// `Action`).
+    pub(super) fn action_name_of(&self, k: usize) -> Option<String> {
+        self.nodes[k]
             .bindings
             .iter()
             .rev()
@@ -1027,7 +1108,18 @@ impl Form {
                 } else {
                     format!("{s}.{p}")
                 }
-            });
+            })
+    }
+
+    fn press_action(&mut self, k: usize) -> bool {
+        let mut ran = false;
+        if let Some(name) = self.nodes[k].name.clone() {
+            match self.run_element_event(&name, "Click", Vec::new()) {
+                Ok(v) => ran = v,
+                Err(e) => self.report_runtime(e),
+            }
+        }
+        let action = self.action_name_of(k);
         let mut acted = false;
         if let Some(a) = action {
             // `<SearchEdit>.Cancel` leert das Feld im Formular (V4), sonst an den Player

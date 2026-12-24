@@ -32,6 +32,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // eigenes Symbol und eigene Kennung (F5b, Rückfrage 375)
+    jam_render::icon::set_app(jam_render::icon::App::SkinEditor);
     i18n::set_english(i18n::english_from_env());
     let mut file: Option<PathBuf> = None;
     for a in std::env::args_os().skip(1) {

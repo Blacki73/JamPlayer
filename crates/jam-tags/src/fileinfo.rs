@@ -4,7 +4,9 @@
 //! - Gelesen wird zuerst das Haupttag des Formats, fehlende Felder aus den übrigen Tags (z. B.
 //!   RIFF-INFO neben ID3v2 in WAV).
 //! - Geschrieben wird in das Haupttag (angelegt, falls es fehlt); bei WAV zusätzlich in
-//!   RIFF-INFO, das JamPlayer selbst zum Anzeigen liest. Formate, deren Haupttag `lofty` nur
+//!   RIFF-INFO, das JamPlayer selbst zum Anzeigen liest; bei APE/WavPack/TTA zusätzlich in ein
+//!   schon vorhandenes ID3v1 (F2). TTA kennt `lofty` nicht: Kopf und Anhang über
+//!   [`crate::apefile`] (Rückfrage 380). Formate, deren Haupttag `lofty` nur
 //!   lesen kann, sind nicht schreibbar ([`FileInfo::writable`]).
 //! - **Sicherheit (Auftrag V2):** [`write_tags`] schreibt nur in die gelesene Datei und nur,
 //!   wenn Größe und Änderungszeit noch dem Stand beim Lesen entsprechen ([`Stamp`]).
@@ -95,6 +97,8 @@ pub struct FileInfo {
     pub channels: Option<u8>,
     /// ReplayGain Titel und Album (Text aus dem Tag, z. B. „-6.50 dB“).
     pub replay_gain: (Option<String>, Option<String>),
+    /// ReplayGain-Spitzenwerte Titel und Album (Text aus dem Tag).
+    pub replay_gain_peak: (Option<String>, Option<String>),
     /// Eingebettetes Cover (Vorderseite, sonst das erste Bild).
     pub cover: Option<Cover>,
 }
@@ -174,8 +178,38 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
         bit_depth: None,
         channels: None,
         replay_gain: (None, None),
+        replay_gain_peak: (None, None),
         cover: None,
     };
+    if let Some(h) = crate::apefile::tta_header(path) {
+        read_tta(path, &mut info, h);
+        return Ok(info);
+    }
+    if crate::elementary::sniff_file(path).is_some() {
+        if let Ok(Some((_, s))) = crate::elementary::read_file(path) {
+            read_elementary(path, &mut info, &s);
+            return Ok(info);
+        }
+    }
+    // F4: DSD, Tracker-Module, MIDI – eigene Leser; schreibbar nur DSF (ID3v2, F6c)
+    if crate::dsd::sniff_file(path).is_some() {
+        if let Ok(d) = crate::dsd::parse(path) {
+            read_dsd(path, &mut info, &d);
+            return Ok(info);
+        }
+    }
+    if crate::tracker::sniff_file(path).is_some() {
+        if let Ok(m) = crate::tracker::read(path) {
+            read_module(&mut info, &m);
+            return Ok(info);
+        }
+    }
+    if crate::midi::sniff_file(path) {
+        if let Ok(m) = crate::midi::read(path) {
+            read_midi(&mut info, &m);
+            return Ok(info);
+        }
+    }
     let Ok(file) = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))
         .and_then(|p| p.read())
@@ -198,6 +232,154 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
             .iter()
             .filter(|t| t.tag_type() != ft.primary_tag_type()),
     );
+    fill_tags(&mut info, &tags);
+    if matches!(ft, FileType::Ape | FileType::WavPack | FileType::Mpc) {
+        ape_cover(path, &mut info);
+    }
+    Ok(info)
+}
+
+/// Titelbild aus dem APEv2 am Dateiende (`lofty` überträgt APE-Bilder nicht ins `Tag`).
+fn ape_cover(path: &Path, info: &mut FileInfo) {
+    if let Ok((Some(ape), _)) = crate::apefile::read_raw(path) {
+        if let Some(p) = crate::apefile::cover(&ape) {
+            info.cover = Some(Cover {
+                mime: p.mime_type().map(|m| m.as_str().to_owned()),
+                data: p.data().to_vec(),
+            });
+        }
+    }
+}
+
+/// Titelbild ins APEv2 am Dateiende schreiben (`.ape`/`.wv` nach dem Speichern über `lofty`).
+fn write_ape_cover(path: &Path, c: &Cover) -> std::io::Result<()> {
+    let (ape, _) = crate::apefile::read_raw(path)?;
+    let mut ape = ape.unwrap_or_default();
+    crate::apefile::set_cover(&mut ape, &c.data, c.mime.as_deref());
+    crate::apefile::write_tags(path, &ape, None)
+}
+
+/// TTA (F2): technische Daten aus dem Kopf, Tags aus APEv2 und ID3v1 am Ende.
+fn read_tta(path: &Path, info: &mut FileInfo, h: crate::apefile::TtaHeader) {
+    info.format = Some("TTA".into());
+    info.writable = true;
+    info.sample_rate = Some(h.sample_rate).filter(|&r| r > 0);
+    info.bit_depth = u8::try_from(h.bits).ok();
+    info.channels = u8::try_from(h.channels).ok();
+    if h.sample_rate > 0 {
+        let secs = f64::from(h.samples) / f64::from(h.sample_rate);
+        info.duration = Some(Duration::from_secs_f64(secs));
+        let end = std::fs::File::open(path)
+            .and_then(|mut f| crate::apefile::scan(&mut f))
+            .map(|t| t.audio_end)
+            .unwrap_or(info.stamp.size);
+        if secs > 0.0 {
+            let kbit = end.saturating_sub(h.offset) as f64 * 8.0 / secs / 1000.0;
+            info.bitrate = Some(kbit.round() as u32);
+        }
+    }
+    let Ok((ape, id3)) = crate::apefile::read_tags(path) else {
+        return;
+    };
+    let tags: Vec<&Tag> = ape.iter().chain(id3.iter()).collect();
+    fill_tags(info, &tags);
+    ape_cover(path, info);
+}
+
+/// AC-3/E-AC-3/DTS (F3): technische Daten aus den Rahmenköpfen. Tags werden nur gelesen,
+/// falls vorhanden (ID3v2 am Anfang, APEv2/ID3v1 am Ende), nie geschrieben (Antwort 390).
+fn read_elementary(path: &Path, info: &mut FileInfo, s: &crate::elementary::Stream) {
+    let name = s.kind.name();
+    info.format = Some(if s.in_wav {
+        format!("{name} (in WAV)")
+    } else {
+        name.to_owned()
+    });
+    info.sample_rate = Some(s.sample_rate);
+    info.channels = u8::try_from(s.channels()).ok().filter(|&c| c > 0);
+    if s.sample_rate > 0 {
+        info.duration = Some(Duration::from_secs_f64(
+            s.total_samples as f64 / f64::from(s.sample_rate),
+        ));
+    }
+    info.bitrate = s.bitrate().map(|b| (b as f64 / 1000.0).round() as u32);
+    let mut tags: Vec<Tag> = Vec::new();
+    if !s.in_wav {
+        tags.extend(leading_id3(path));
+    }
+    if let Ok((ape, id3)) = crate::apefile::read_tags(path) {
+        tags.extend(ape);
+        tags.extend(id3);
+    }
+    if !tags.is_empty() {
+        fill_tags(info, &tags.iter().collect::<Vec<_>>());
+    }
+}
+
+/// ID3v2 am Dateianfang (Rohströme).
+fn leading_id3(path: &Path) -> Option<Tag> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 10];
+    f.read_exact(&mut head).ok()?;
+    let len = crate::rawid3::id3v2_len(&head);
+    if len == 0 || len > 64 << 20 {
+        return None;
+    }
+    let mut b = head.to_vec();
+    b.resize(len, 0);
+    f.read_exact(&mut b[10..]).ok()?;
+    crate::rawid3::parse(&b)
+}
+
+/// DSF/DSDIFF (F4): Kopfdaten (Rate = DSD-Abtastrate, 1 Bit), Tags aus ID3v2 bzw. `DIIN`.
+fn read_dsd(path: &Path, info: &mut FileInfo, d: &crate::dsd::DsdFile) {
+    info.format = Some(d.format_name());
+    info.sample_rate = Some(d.rate);
+    info.bit_depth = Some(1);
+    info.channels = u8::try_from(d.channels).ok();
+    info.duration = Some(d.duration());
+    info.bitrate = Some((u64::from(d.rate) * u64::from(d.channels) / 1000) as u32);
+    info.writable = d.container == crate::dsd::Container::Dsf;
+    if let Some(t) = crate::dsd::read_tag(path, d) {
+        fill_tags(info, &[&t]);
+    }
+}
+
+/// Tracker-Modul (F4): Titel aus dem Modul, Instrumentennamen (und IT-Nachricht) als
+/// Kommentar, Dauer aus der Zeitleiste; Wiedergabe in Stereo.
+fn read_module(info: &mut FileInfo, m: &crate::tracker::ModuleInfo) {
+    info.format = Some(m.kind.name().into());
+    info.duration = Some(m.duration);
+    info.channels = Some(2);
+    info.tags.title = m.title.clone();
+    let mut c = m.instruments.join("\n");
+    if !m.message.is_empty() {
+        c = if c.is_empty() {
+            m.message.clone()
+        } else {
+            format!("{}\n\n{c}", m.message)
+        };
+    }
+    info.tags.comment = c;
+}
+
+/// MIDI (F4): Titel (Spurname bzw. Karaoke-`@T`), Copyright als Kommentar, Dauer.
+fn read_midi(info: &mut FileInfo, m: &crate::midi::Smf) {
+    info.format = Some(if m.karaoke {
+        format!("MIDI (Format {}, Karaoke)", m.format)
+    } else {
+        format!("MIDI (Format {})", m.format)
+    });
+    info.duration = Some(m.duration);
+    info.channels = Some(2);
+    info.tags.title = m.title.clone().unwrap_or_default();
+    info.tags.comment = m.copyright.clone().unwrap_or_default();
+}
+
+/// Felder, ReplayGain und Cover aus `tags` (Haupttag zuerst).
+fn fill_tags(info: &mut FileInfo, tags: &[&Tag]) {
+    let tags = tags.to_vec();
     info.tags = TagFields {
         title: lookup(&tags, &[ItemKey::TrackTitle]),
         artist: lookup(&tags, &[ItemKey::TrackArtist]),
@@ -214,6 +396,19 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
         rg(ItemKey::ReplayGainTrackGain),
         rg(ItemKey::ReplayGainAlbumGain),
     );
+    // Opus: R128-Gain (F3), nur ohne ReplayGain-Tags
+    if info.replay_gain == (None, None) {
+        let r128 = |k| {
+            rg(k)
+                .and_then(|v| r128_gain_db(&v))
+                .map(|g| format!("{g:+.2} dB"))
+        };
+        info.replay_gain = (r128(ItemKey::R128TrackGain), r128(ItemKey::R128AlbumGain));
+    }
+    info.replay_gain_peak = (
+        rg(ItemKey::ReplayGainTrackPeak),
+        rg(ItemKey::ReplayGainAlbumPeak),
+    );
     info.cover = tags.iter().find_map(|t| {
         let pic = t
             .get_picture_type(PictureType::CoverFront)
@@ -223,7 +418,15 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
             data: pic.data().to_vec(),
         })
     });
-    Ok(info)
+}
+
+/// Opus-Tag `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (ganze Zahl in 1/256 dB, Bezug −23 LUFS,
+/// RFC 7845 §5.2.1) als ReplayGain-Wert in dB (Bezug −18 LUFS, also 5 dB mehr; F3).
+pub fn r128_gain_db(s: &str) -> Option<f32> {
+    let q: i32 = s.trim().parse().ok()?;
+    (-32768..=32767)
+        .contains(&q)
+        .then(|| q as f32 / 256.0 + 5.0)
 }
 
 /// Setzt bzw. entfernt die Felder in `tag`.
@@ -264,7 +467,66 @@ pub fn write_new(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Resu
     write_file(path, fields, cover)
 }
 
+/// Setzt das Titelbild (Vorderseite) in `tag`.
+fn set_cover(tag: &mut Tag, c: &Cover) {
+    tag.remove_picture_type(PictureType::CoverFront);
+    let mut b = Picture::unchecked(c.data.clone()).pic_type(PictureType::CoverFront);
+    if let Some(m) = &c.mime {
+        b = b.mime_type(MimeType::from_str(m));
+    }
+    tag.push_picture(b.build());
+}
+
+/// TTA (F2): APEv2 am Ende ersetzen, ein vorhandenes ID3v1 mitschreiben.
+fn write_tta(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    let fail = |e: std::io::Error| WriteError::Failed(e.to_string());
+    let (ape, id3) = crate::apefile::read_tags(path).map_err(fail)?;
+    let mut ape = ape.unwrap_or_else(|| Tag::new(TagType::Ape));
+    apply(&mut ape, fields, true);
+    let mut ape = lofty::ape::ApeTag::from(ape);
+    if let Some(c) = cover {
+        crate::apefile::set_cover(&mut ape, &c.data, c.mime.as_deref());
+    }
+    let id3 = id3.map(|mut t| {
+        apply(&mut t, fields, false);
+        t
+    });
+    crate::apefile::write_tags(path, &ape, id3.as_ref()).map_err(fail)
+}
+
+/// DSF (F6c, Antwort 397): ID3v2 am Metadatenzeiger ersetzen bzw. anhängen.
+fn write_dsf(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    use lofty::tag::TagExt;
+    let fail = |e: std::io::Error| WriteError::Failed(e.to_string());
+    let d = crate::dsd::parse(path).map_err(fail)?;
+    if d.container != crate::dsd::Container::Dsf {
+        return Err(WriteError::ReadOnly);
+    }
+    // vorhandenes ID3v2 als Grundlage (übrige Felder und Bilder bleiben)
+    let mut tag = d
+        .id3
+        .and_then(|_| crate::dsd::read_tag(path, &d))
+        .unwrap_or_else(|| Tag::new(TagType::Id3v2));
+    apply(&mut tag, fields, true);
+    if let Some(c) = cover {
+        set_cover(&mut tag, c);
+    }
+    let id3 = lofty::id3::v2::Id3v2Tag::from(tag);
+    let mut bytes = Vec::new();
+    id3.dump_to(&mut bytes, WriteOptions::default())
+        .map_err(|e| WriteError::Failed(e.to_string()))?;
+    crate::dsd::write_dsf_id3(path, &bytes).map_err(fail)
+}
+
 fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    if crate::apefile::tta_header(path).is_some() {
+        return write_tta(path, fields, cover);
+    }
+    match crate::dsd::sniff_file(path) {
+        Some(crate::dsd::Container::Dsf) => return write_dsf(path, fields, cover),
+        Some(crate::dsd::Container::Dff) => return Err(WriteError::ReadOnly),
+        None => {}
+    }
     let mut file = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))
         .and_then(|p| p.read())
@@ -280,12 +542,13 @@ fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<
     if let Some(t) = file.tag_mut(primary) {
         apply(t, fields, true);
         if let Some(c) = cover {
-            t.remove_picture_type(PictureType::CoverFront);
-            let mut b = Picture::unchecked(c.data.clone()).pic_type(PictureType::CoverFront);
-            if let Some(m) = &c.mime {
-                b = b.mime_type(MimeType::from_str(m));
-            }
-            t.push_picture(b.build());
+            set_cover(t, c);
+        }
+    }
+    // APE/WavPack (F2), Musepack (F3): ein vorhandenes ID3v1 am Ende mit den neuen Werten
+    if matches!(ft, FileType::Ape | FileType::WavPack | FileType::Mpc) {
+        if let Some(t) = file.tag_mut(TagType::Id3v1) {
+            apply(t, fields, false);
         }
     }
     // WAV: auch RIFF-INFO (liest JamPlayer selbst); ohne Liedtext (kein Feld dafür)
@@ -298,7 +561,13 @@ fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<
         }
     }
     file.save_to_path(path, WriteOptions::default())
-        .map_err(|e| WriteError::Failed(e.to_string()))
+        .map_err(|e| WriteError::Failed(e.to_string()))?;
+    match cover {
+        Some(c) if matches!(ft, FileType::Ape | FileType::WavPack | FileType::Mpc) => {
+            write_ape_cover(path, c).map_err(|e| WriteError::Failed(e.to_string()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Zahl mit Tausenderpunkten (deutsch): 16758158 → „16.758.158“.
@@ -411,6 +680,15 @@ pub fn replay_gain_text(info: &FileInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r128_to_replay_gain() {
+        assert_eq!(r128_gain_db("0"), Some(5.0));
+        assert_eq!(r128_gain_db("-2560"), Some(-5.0));
+        assert_eq!(r128_gain_db(" 128 "), Some(5.5));
+        assert_eq!(r128_gain_db("-6 dB"), None);
+        assert_eq!(r128_gain_db("40000"), None);
+    }
 
     #[test]
     fn number_and_time_formats() {

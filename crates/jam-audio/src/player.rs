@@ -410,6 +410,9 @@ struct Engine {
     pending_pos: usize,
     written: u64,
     marks: VecDeque<Mark>,
+    /// Hörposition von Netzströmen (BUG-045): ab Ausgabe-Sample `.0` sind die Bytes bis `.1`
+    /// hörbar; `.2` meldet es dem Öffner
+    byte_marks: VecDeque<(u64, u64, crate::stream::PlayedFn)>,
     audible: Option<Mark>,
     stopped_track: Option<TrackSource>,
     state: PlayerState,
@@ -453,6 +456,7 @@ impl Engine {
             pending_pos: 0,
             written: 0,
             marks: VecDeque::new(),
+            byte_marks: VecDeque::new(),
             audible: None,
             stopped_track: None,
             state: PlayerState::Stopped,
@@ -604,6 +608,7 @@ impl Engine {
         self.pending.clear();
         self.pending_pos = 0;
         self.marks.clear();
+        self.byte_marks.clear();
         self.audible = None;
         self.converter = None;
         self.shaper = None;
@@ -1108,6 +1113,14 @@ impl Engine {
                     match r {
                         Ok(()) => {
                             self.emit_converted();
+                            let played = match self.decoding.as_mut().map(|d| &mut d.dec) {
+                                Some(Dec::Stream(s)) => s.take_played(),
+                                _ => None,
+                            };
+                            if let Some((bytes, f)) = played {
+                                let at = self.write_head();
+                                self.byte_marks.push_back((at, bytes, f));
+                            }
                             if section_end {
                                 self.decoding = None;
                                 self.advance();
@@ -1143,6 +1156,10 @@ impl Engine {
 
     fn update_audible(&mut self) {
         let consumed = self.shared.consumed.load(Ordering::Acquire);
+        while self.byte_marks.front().is_some_and(|m| m.0 <= consumed) {
+            let (_, bytes, f) = self.byte_marks.pop_front().expect("geprüft");
+            f(bytes);
+        }
         while self.marks.front().is_some_and(|m| m.at <= consumed) {
             let m = self.marks.pop_front().expect("geprüft");
             if m.announce {

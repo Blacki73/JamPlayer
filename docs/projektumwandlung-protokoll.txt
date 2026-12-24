@@ -5166,3 +5166,297 @@ Angepasste Tests: keine. Rückfragen: keine.
 2026-12-23 Spec-Team: Z7 zusammengeführt (dfeebd6); make ci grün (1068 Tests), make dist grün.
   jamplayer_0.8.0-1_amd64.deb mit /usr/bin/jam-skin-editor und Desktop-Datei; AppImage meldet
   „jamplayer 0.8.0“ bzw. mit --skin-editor „jam-skin-editor 0.8.0“. Wartet auf Freigabe.
+
+2026-12-23 Spec-Team: 0.8.0 vom Projektinhaber freigegeben; testversion-0.8 nach main zusammengeführt,
+  Tag v0.8.0 gesetzt (nicht gepusht). Projektinhaber wünscht Skin-Editor als eigenes AppImage und
+  eigenes .deb und wählt als nächsten Meilenstein 0.9.0 „Formate“ (F1–F7 in PLAN); Branch testversion-0.9.
+
+2026-12-23 Implementierungs-Team: F1 „Pakete trennen“ auf t09-f1 (ab 486dd52).
+- packaging/appimage/build-appimage.sh und packaging/deb/build-deb.sh mit Argument
+  player|editor (statt Kopie): JamPlayer-<v>-x86_64.AppImage nur mit jamplayer (AppRun ohne
+  --skin-editor), neu JamSkinEditor-<v>-x86_64.AppImage (AppRun.skin-editor, Desktop-Datei
+  und Metainfo io.github.blacki73.JamPlayer.SkinEditor als Haupteintrag, Symbol unter dieser
+  ID, Schriften mit Lizenzen); .deb jamplayer (Suggests: jamplayer-skin-editor) und neu
+  jamplayer-skin-editor (ohne ALSA, ohne Beziehung zum Player; Recommends für die
+  Zwischenablage). Neue Metainfo des Editors mit Release 0.8.0; die Player-Metainfo nennt
+  jam-skin-editor nicht mehr. Desktop-Datei des Editors: Icon unter der Editor-ID.
+- packaging/check-dist.sh (läuft in make dist vor SHA256SUMS): Versionen beider AppImages,
+  kein jam-skin-editor im Player-AppImage (und umgekehrt), Schriften mit Lizenzen, Inhalt
+  beider .deb, keine gemeinsamen Dateien, Suggests/keine Player-Abhängigkeit, beide zusammen
+  per dpkg --root installiert, min-glibc je Paket = libc6-Abhängigkeit. Lintian ist im
+  Container nicht installiert (nicht geprüft, wie bisher).
+- README (Installation, Skin-Editor, Checkliste), BUILD.md, CHANGELOG 0.9.0 „in Arbeit“.
+  Release-Workflow lädt dist/* hoch (keine festen Dateinamen, unverändert). Hilfe des
+  Players verweist auf Paket bzw. AppImage des Editors. Version bleibt 0.8.0.
+Angepasste Tests: keine. Rückfragen: 374–375.
+
+2026-12-23 Spec-Team: F1 zusammengeführt (5fd688e), Antworten 374–375; make ci grün (1068 Tests),
+  make dist grün (zwei AppImages, zwei .deb).
+
+2026-12-23 Spec-Team: Fehlermeldungen des Projektinhabers zur Testversion 0.8.0 als BUG-026–BUG-043
+  in BUGS.md aufgenommen (Playlist, Titelleiste, Musikbibliothek, Eingabefelder, Skin-Editor);
+  Wünsche (eigene Aktionsnamen, Tooltips, Editor-Vergleich mit dem Original, Editor-Symbol) in PLAN.
+2026-12-23 Implementierungs-Team: F2 „Verlustfreie Formate“ auf t09-f2 (ab 6b11bdb).
+- Bestandsaufnahme als Rückfragen 376–382 (Crates, Lizenzen, Prüfung mit eigenen Dateien):
+  WavPack über oxideav-wavpack 0.0.6, TTA über oxideav-tta 0.0.5, Monkey's Audio über
+  oxideav-ape 0.0.6 (alle MIT, reines Rust, genau gepinnt); APE-SDK seit 10.18 (08/2023)
+  BSD-3 (Lizenzseite, Versionsgeschichte, License.txt im SDK 13.72). ape-decoder scheitert an
+  32 Bit, symphonia-codec-wavpack/wavicle ohne .wvc. Keine C-Bibliothek.
+- jam-audio/src/lossless.rs: Erkennung über die Kennung (auch hinter ID3v2), Dekodieren je
+  Block/Rahmen, sample-genaues Spulen, Gapless, WavPack mit .wvc, Lautsprechermaske; Fehler
+  statt Panik (8-Bit-TTA, Float-APE, DSD-WavPack: „nicht unterstützt“). FileDecoder trennt
+  symphonia- und F2-Zweig; Tags des F2-Zweigs über jam-tags.
+- jam-tags/src/apefile.rs: APEv2/ID3v1 am Dateiende (TTA), Cover „Cover Art (Front)“ für
+  TTA/APE/WV (lofty überträgt APE-Bilder nicht ins Tag); fileinfo: TTA-Kopf, Bitrate,
+  ReplayGain-Spitzen, ID3v1 mitschreiben.
+- Endungen wv/tta/ape (Ordner, Bibliothek), Dateidialog-Filter (Portal, zenity, kdialog),
+  Hilfe „Formate“, Konverter-Test mit den drei Quellen. MSRV 1.95.
+- Containerfile: wavpack, cmake, unzip; ttaenc 3.4.1 und mac 13.72 aus den Quellen (SHA-256).
+  make test-formats führt zusätzlich tests/lossless.rs aus (Bit-Vergleich aller Bittiefen und
+  APE-Stufen, Spulen, Gapless, Tags, beschädigte Dateien).
+- PLAN §3/F2, CHANGELOG, README. Version bleibt 0.8.0.
+Angepasste Tests: keine. Rückfragen: 376–382.
+
+2026-12-23 Spec-Team: F2 zusammengeführt (319107d), Antworten 376–382; make ci grün (1085 Tests).
+  Neue Crates oxideav-wavpack/-tta/-ape gesichtet (MIT, forbid(unsafe_code)).
+2026-12-23 Implementierungs-Team: F3 „Verlustbehaftete Formate“ auf t09-f3 (ab 2c332df).
+- Bestandsaufnahme als Rückfragen 383–390 (Crates, Lizenzen, Patentlage, Messungen gegen
+  mpcdec/ffmpeg/opusdec und gegen die Quelle): Musepack SV8 über musepack-rs 0.2.0 (BSD-3),
+  AC-3/E-AC-3 über oxideav-ac3 0.0.13, DTS-Kern über oxideav-dts 0.0.4 (MIT); SV7 abgelehnt
+  (oxideav-musepack ~11-fache Echtzeit); Opus über symphonia-opus 0.1.3 (MPL-2.0) hinter dem
+  Cargo-Feature opus, Vorgabe aus; WMA nur eingeschätzt (oxideav-wma + eigener ASF-Leser).
+- jam-audio/src/lossy.rs: Musepack gestreamt im eigenen Thread (Gapless, Spulen per Neustart),
+  AC-3/E-AC-3/DTS-Rohströme mit Rahmenindex (Spulen mit Vorlauf), FrameDecoder auch für
+  Spuren in MKA/MP4 (symphonia zerlegt den Behälter); DTS-Kanäle in WAV-Ordnung.
+  decoder.rs: Opus-Pre-Skip, Endkürzung, Vorbis→WAV-Kanalordnung, 240 ms Vorlauf; R128-Gain.
+- jam-tags/src/elementary.rs: Rahmenköpfe AC-3/E-AC-3/DTS (alle vier DTS-Wortformen), DTS in
+  WAV, Dateiinfo aus den Köpfen; fileinfo: MPC mit APEv2-Cover/ID3v1, R128 → ReplayGain.
+- Endungen mpc/ac3/eac3/ec3/dts (Ordner, Bibliothek, Dateidialog), Hilfe „Formate“,
+  Konverter-Test mit MPC/AC-3/DTS als Quelle; Feature opus auch in jamplayer.
+- Containerfile: ffmpeg (nur Testwerkzeug), musepack-tools. make test-formats führt
+  tests/lossy.rs aus, zusätzlich mit --features opus; make clippy auch mit --features opus.
+- PLAN §3/F3, CHANGELOG (F3, bekannte Grenzen inkl. Antwort 379), README/BUILD.md (MSRV 1.95).
+  Version bleibt 0.8.0.
+Angepasste Tests: keine. Rückfragen: 383–390.
+
+2026-12-23 Spec-Team: F3 zusammengeführt (2cc9f16), Antworten 383–390; make ci grün (1112 Tests).
+  Projektinhaber entscheidet: Opus einschalten (386), WMA später (387); PLAN §6 aktualisiert.
+
+2026-12-23 Implementierungs-Team: F4 „DSD, Tracker-Module, MIDI“ auf t09-f4 (ab 27d4152).
+- Opus eingeschaltet (Entscheidung 386): Feature opus in jam-audio Vorgabe, .opus in
+  Endungsliste/Dateidialog/Bibliothek, Konverter-Test mit Opus-Quelle, Hilfe. MPL-2.0:
+  packaging/common/licenses/{THIRD-PARTY.txt,MPL-2.0.txt} ins .deb (dazu copyright-Absatz)
+  und ins Player-AppImage, check-dist.sh prüft. make test-formats/clippy zusätzlich ohne opus.
+- DSD (eigene Umsetzung): jam-tags/src/dsd.rs (DSF/DSDIFF-Köpfe, DST erkannt, ID3v2/DIIN),
+  jam-audio/src/dsd.rs (Kaiser-FIR 110 dB, Bytetabellen, Dezimation auf 88,2/176,4 kHz,
+  Verzögerung ausgeglichen, sample-genaues Spulen, −6-dB-Konvention).
+- Tracker-Module über xmrsplayer =0.15.0/xmrs =0.15.2 (MIT, forbid unsafe): Spieler im
+  eigenen Thread, Dauer aus der Zeitleiste, Spulen zeilengenau; Info in jam-tags/src/tracker.rs.
+- MIDI über rustysynth =1.3.8 mit eigenem SMF-Leser/Sequenzer (jam-tags/src/midi.rs,
+  jam-audio/src/midi.rs); SoundFont aus den Einstellungen, ohne SoundFont Meldung.
+- jam-tags/src/rawid3.rs: ID3v2 aus rohen Bytes (DSD, F3-Rohströme nur lesen, Antwort 390).
+- jam-audio/src/formats.rs: prozessweite Format-Einstellungen; jam-session FormatSettings
+  (dsd_pcm_rate, soundfont); Einstellungen → Wiedergabe: „DSD → PCM“, „SoundFont (MIDI)“
+  mit Dateiauswahl (Filter SF2).
+- Endungen dsf/dff/mod/s3m/xm/it/mid/midi/kar/rmi; Hilfe „Formate“ (mit SV7-Hinweis mpc2sv8).
+- Tests: tests/dsd_tracker_midi.rs (alle Dateien im Test erzeugt: Sigma-Delta-Modulator,
+  MOD/S3M/XM/IT-Bauer, SMF und Mini-SF2), Einheitentests in jam-tags/jam-audio/jam-session.
+- PLAN §3/F4, CHANGELOG, BUILD.md, Rückfragen 391–398. Version bleibt 0.8.0.
+Angepasste Tests: lossy.rs opus_is_off_by_default → opus_without_feature_is_rejected (nur noch
+mit --no-default-features), convert.rs lossy_sources_convert_to_wav um Opus erweitert.
+Rückfragen: 391–398.
+
+2026-12-23 Spec-Team: F4 zusammengeführt (8ccf1ed), Antworten 391–398; make ci grün (1116 Tests).
+  SoundFont-Lizenzen geprüft (FluidR3 MIT/145 MB, TimGM6mb GPL-2-only): keine mitliefern, nur vorschlagen.
+
+2026-12-23 Implementierungs-Team: F5 „Eingebaute Encoder im Konverter“ auf t09-f5 (ab ad06b77).
+- Bestandsaufnahme reiner Rust-Encoder als Rückfragen 399–403 (FLAC flac-codec/flacenc,
+  WavPack oxideav-wavpack, Opus opus-rs/oxideav-opus, MP3 shine-rs/oxideav-mp3, Vorbis
+  oxideav-vorbis, AAC oxideav-aac; Lizenz, Reife, unsafe, Tempo/Größe gemessen).
+- jam-convert: eingebaut und Vorgabe WAV (wav.rs, Kopf als Funktion), AIFF (aiff.rs, eigen),
+  FLAC (flac.rs, flac-codec =1.3.3, Stufen 0–8 nach Referenz-Voreinstellungen, Flush-Fehler
+  gemeldet), WavPack verlustfrei (wavpack.rs, oxideav-wavpack =0.0.6, Länge nachgetragen);
+  pcm.rs: Quantisierer mit TPDF-Dither (nur bei Auflösungsverlust). format.rs: neue Ziele
+  AIFF, WavPack, Monkey's Audio (extern mac, WAV mit offener Länge über die Pipe), Engine
+  eingebaut/extern, Encoders::engine, target_bits. Options: external, bits, dither.
+- jam-session ConvertSettings: wavpack_level, ape_level, bits, dither, external (Liste),
+  Raten 88,2/96 kHz; CONVERT_FORMATS/CONVERT_RATES. Dialog: Format|Encoder und
+  Bit-Tiefe|Dither als Doppelzeilen (Fenster bleibt 540×400 für Xvfb 640×480).
+  jam-net-Aufnahme übernimmt die Encoder-Wahl.
+- Testerzeuger aus jam-audio/tests/dsd_tracker_midi.rs nach tests/synth/mod.rs verschoben,
+  auch von jam-convert/tests/convert.rs genutzt (DSF, MOD, XM, MIDI+SF2 → FLAC).
+- Tests: builtin_flac_round_trip_is_bit_exact (+ flac -t/-d), wavpack_round_trip_is_bit_exact
+  (+ wvunpack -v/-r, auch extern), wav_and_aiff_round_trip_bit_exact, ape_external_round_trip,
+  depth_and_dither, cancel_builtin_removes_part, dsd_module_midi_sources_convert; Einheiten-
+  tests aiff/pcm/flac/format, convwin paired_rows_hit_separately.
+- .deb: flac nicht mehr Recommends, flac/wavpack in Suggests. PLAN §3/F5, CHANGELOG, README,
+  Containerfile-Kommentar. Version bleibt 0.8.0.
+Angepasste Tests: convert.rs flac_round_trip_is_bit_exact jetzt explizit extern; batch-Test
+„Encoder fehlt“ mit external=true (FLAC ist eingebaut immer da); lossy_sources_convert_to_wav
+ohne Dither (Dither ist Vorgabe); convwin-Tests (Formatreihenfolge, eingebautes FLAC),
+convctl (WAV-Bit-Tiefe in Zeile „Bit-Tiefe“), gui.rs Koordinaten des Zielordners (Zeile 6).
+Rückfragen: 399–404.
+
+2026-12-23 Spec-Team: F5 zusammengeführt (8b31aec), Antworten 399–404. Neues Verfahren: kein zweiter
+  make-ci-Lauf, wenn der Schritt-Branch auf dem aktuellen Stand aufsetzt und sich beim Zusammenführen
+  nur Doku-Dateien unterscheiden (Code identisch mit dem geprüften Stand).
+  Projektinhaber hat assets/JAMSkinEditorIcon.svg geliefert (Editor-Symbol, Rückfrage 375).
+
+2026-12-23 Implementierungs-Team: F5b „Editor-Symbol, schnellere CI“ auf t09-f5b (ab a764ddd).
+- A: assets/JAMSkinEditorIcon.svg → packaging/common/icons/io.github.blacki73.JamPlayer.SkinEditor.svg
+  (assets/ unverändert); jam-icons erzeugt PNG 32–256 für Player und Editor, Test
+  committed_pngs_are_current über beide. jam-render icon: App {Player, SkinEditor}, set_app/app_id/
+  instance/images_of; window.rs nimmt Kennung und Fensterbild der gesetzten App. Editor-main setzt
+  App::SkinEditor. Editor-Desktop-Datei StartupWMClass = App-ID. build-deb.sh/build-appimage.sh
+  (editor) eigenes Symbol, check-dist.sh vergleicht installierte Symbole mit den Quellen.
+  Editor-GUI-Test prüft _NET_WM_ICON und WM_CLASS; Test editor_icons_differ.
+- B: Cargo.toml [profile.dev.package."*"] opt-level 2, [profile.test] opt-level 1. Makefile:
+  TEST_THREADS (nproc) → RUST_TEST_THREADS, GUI_SHARDS (3); ci = fmt-check, clippy, dann
+  tools/ci-run.sh --build "test formats" "gui-player gui-editor wayland desktop" (einmal bauen,
+  Gruppen gleichzeitig, je Stufe eigenes Xvfb/weston, Session-Bus, XDG-Verzeichnisse, Protokoll
+  target/ci-logs/<stufe>.log, Zeiten summary.txt). Stufen mit Bildschirm über
+  `cargo test --workspace --test NAME` (kein Neubau beim Wechsel); wayland-test.sh ebenso.
+  test-gui/test-desktop über dasselbe Skript.
+- Langsamste Tests je Test gemessen; mlwin-Testhilfen (point_of, row_geometry, Einrückung, Index)
+  fragen nicht mehr jedes Pixel ab (347 s → 0,3 s); Podcast-GUI-Test 4 s → 1 s Weiterspielen.
+- REAP startet target/debug/jam-reap direkt (cargo run vererbte CARGO_PKG_* → Neubau je Lauf,
+  BUG-044).
+- Messung make ci (12 Kerne, warm): vorher 747 s / 753 s, nachher 102 s / 94 s (BUILD.md
+  „CI-Laufzeit“).
+- CHANGELOG: Editor-Symbol, schnellere CI, Tempo eingebauter FLAC/WavPack als bekannte Grenze
+  hervorgehoben. Version bleibt 0.8.0.
+Angepasste Tests: mlwin-Testhilfen (gleiche Prüfungen, andere Suche), gui.rs Podcast-Wartezeit,
+Editor-gui.rs (neue Prüfung), jam-icons-Tests über beide Symbole.
+Rückfragen: 405–408.
+
+2026-12-24 Spec-Team: F5b zusammengeführt (9a29758), Antworten 405–408; make ci grün (1130 Tests),
+  warm 94 s statt ~750 s. Editor-Symbol des Projektinhabers eingebaut.
+
+2026-12-24 Spec-Team: BUG-035 in der Referenzumgebung geprüft – AIMP lässt beim Skin Pandemic die
+  Breite des Hauptfensters ebenfalls nicht ändern (fest 369 px, Höhe 476…frei); kein Fehler.
+2026-12-24 Implementierungs-Team: F6a „Playlist, Eingabefelder, Hauptfenster“ auf t09-f6 (ab b81b7e3),
+  BUG-026 bis BUG-037 (BUG-035 kein Fehler, Eintrag unverändert).
+- BUG-026: Form::local_index findet Listen auch über ihren link (`Playlist.Viewport`), `Scrolling`
+  gilt wie `Viewport` (Bindungen an Action und Visibility).
+- BUG-027/033: PopupMenu kennt pmDelete, pmManagePlaylist, pmQuickOptions, pmUtilities,
+  pmMLGroupingPresets und Knöpfe an `prvBookmarks.ContextMenu` (Lesezeichen); unbekannte Werte
+  meldet ActionHandler::unknown_menu. App: Menüs Entfernen, Playlist verwalten,
+  Schnelleinstellungen, Werkzeuge, Gruppierung, Lesezeichen (abspielen an der Stelle,
+  hinzufügen); Kontextmenü der Playlist mit „Entfernen ▸“.
+- BUG-028: sort.album / sort.folder (SortKey::Album/Path).
+- BUG-029: acSearchQuick (Fokus bzw. nächster Treffer), acSearchAdvanced (Dialog
+  NamePane Purpose::Search, sucht in allen Playlists).
+- BUG-030: SearchEdit zeichnet die Markierung (QuickSearch.anchor, SelectionColor/
+  SelectionTextColor, Vorgaben FF3096FA/FFFFFFFF); eigene Dialoge über jam_ui::draw_edit_text
+  (namewin, infowin inkl. Liedtext, smartwin, rbwin, convwin).
+- BUG-031: PlDrag in der Engine: Einfügelinie und Anzahl beim Ziehen; Gruppenkopf ziehbar.
+- BUG-032: plclip.rs: Strg+C/X/V (eigene Ablage + text/uri-list, jam_desktop::clipboard::
+  copy_typed), ActionHandler::drop_on_tab → Command::DropOnTab (verschieben, Strg kopiert).
+- BUG-034: namewin/infowin/smartwin messen mit text::drawn_width.
+- BUG-036/037: skinwin::MENU_ACTIONS (Katalog-Aktion → Menübefehl, auch `….State`),
+  `<Formular>.Minimize`, acPlayableFileSetMark0–5; PlaybackState on_top/library_window als
+  Umschalter `acMainStayOnTop.State`/`acUtilsAudioLibrary.State`; Meldungen mit eigenem Namen
+  (AIMP… → JAMP…).
+- BUG-035: nur Test fixed_width_from_form_limits (resources).
+- Bereit-Signal für GUI-Tests nicht umgesetzt (die acht Wartestellen warten auf Verschiedenes;
+  nicht klein) – offen.
+Angepasste Tests: playlist_context_menu und gui.rs expected_context_menu_in/Klick auf
+„Ausgewählte entfernen“ (Untermenü „Entfernen“, y 187 → 207), ui_menus form_buttons_request_menus
+(pmQuickOptions ist jetzt bekannt), pointer_drives_session (Testskin-Knopf „Opt“ jetzt an
+acQueueManager statt acOptions, das unterstützt wird).
+make ci grün (1143 Tests, warm 96 s), make dist ok.
+Rückfragen: 409–415.
+
+2026-12-24 Spec-Team: F6a zusammengeführt (83414ca), Antworten 409–415; Bedienprobe mit Pandemic
+  (Fußleiste/Titelleiste) – Restpunkte an F6b; AIMP-Bibliotheksfenster ist größenveränderbar.
+
+2026-12-24 Implementierungs-Team: F6b „Musikbibliothek, Skin-Editor, Restpunkte 414“ auf t09-f6b
+  (ab 2b48107), BUG-038 bis BUG-043, Antwort 413, Bedienprobe 414.
+- Antwort 413: plclip pl_paste fügt nach dem fokussierten Eintrag ein (ohne Fokus am Ende);
+  Ziehen auf eine Karte weiter ans Ende.
+- 414 Escape: jam-render setzt ohne Fenstermanager (kein `_NET_ACTIVE_WINDOW`) den Fokus eines
+  neuen Fensters mit Tastatur nach dem ersten Bild selbst (x11rb set_input_focus); vorher gingen
+  die Tasten ans Hauptfenster. Schließt ein so fokussierter Dialog, geht der Fokus ans
+  Hauptfenster zurück (sonst an die Wurzel; settings_language_and_skin fiel daran zunächst).
+  Alle eigenen Dialoge behandeln Escape (geprüft). GUI-Test
+  radio_open_address_shows_icy_titles: Escape schließt „Adresse öffnen“, ohne Fokus von Hand.
+- 414 Drei-Punkte-Knopf/Knopf 2: Skin nicht einsehbar; ActionHandler::unavailable_pressed (Druck
+  auf gesperrten Knopf) und no_effect (Knopf ohne Aktion/Menü/Skript) melden auf stderr;
+  acPlaylistFocusedItemShowQTE/OpenFolderWithSelectedFile verfügbar bei Einträgen; acOptions
+  öffnet das Einstellungsfenster (Test). Rückfragen 416, 420.
+- BUG-038: winlayout::edge_hit_at mit Zweig für ML_KEY (vorher Equalizer-Zweig für alle).
+- BUG-039: ml_pointer nimmt resp.menu (Gruppierungsvorlagen als Bibliotheksmenü, sonst Menü mit
+  Elternfenster ML_KEY); context_menu_of: Bindung an prvMusicLibraryManager.GroupingPresets.
+- BUG-040: Engine: LibraryBar/LibraryMetrics.hbar/vbar, eingebaute senkrechte Leiste,
+  ScrollTarget::Library (ScrollBar des Skins an MLTable/MLGroupingTree), Pins Viewport/Scrolling/
+  ScrollBarVert der Listen, Form::take_library_scroll; App: Press::Bar, Knöpfe/Spur/Ziehen,
+  Mausrad über der waagerechten Leiste.
+- BUG-041: Index ohne Gruppierung aus den Interpreten (artist_letter), Buchstabe filtert die
+  Tabelle (Rückfrage 417).
+- BUG-042: LibraryView.rows als Arc; set_state zeichnet die Bibliothek nur bei Änderung über die
+  Sekunde hinaus; BuildKey nach dem Aufbau. Messung (Release, mlwin library_frame_times):
+  vorher 10 000 Titel update 4,8 ms, Takt 10,6 ms, Bibliothek 49/50 Takte; nachher 4 µs,
+  0,14 ms, 1/50 (500 Titel: Takt 5,2 ms → 0,14 ms).
+- BUG-043: Editor: Hover (Zeilen, Knöpfe, Menüs, Rahmen um das Vorschau-Element), Zeichnen nur
+  bei Wechsel; Doppelklick in der Ressourcenliste öffnet Textur- bzw. Skript-Editor. Bild 6 ms
+  (Release, Testskin), kein Takt ohne Animation.
+- BUG-045 neu (offen): jam-net hls raw_mp3_segments_with_id3 zeitweise rot (einzeln 2 von 5),
+  jam-net in F6b unverändert.
+Angepasste Tests: mlwin content_without_grouping (Index A/B/M/Z statt Ordnerbuchstabe; Buchstabe
+filtert die Tabelle), gui.rs radio_open_address_shows_icy_titles (kein set_input_focus mehr auf
+den Dialog, dafür Escape-Probe).
+
+2026-12-24 Spec-Team: F6b zusammengeführt (a5613ae), Antworten 416–420; Menü pmMisc in AIMP beobachtet
+  (ui-menus.md §5 ergänzt).
+
+2026-12-24 Implementierungs-Team: F6c „pmMisc, Podcasts, Suche, Aktionsnamen, Kurzinfos, Formate, BUG-045“
+  auf t09-f6c (ab 199a6f7), Rückfragen 421–433.
+- pmMisc (ui-menus.md §5): plmisc.rs (Menü, Titelliste, Tags neu lesen, neue/fehlende Dateien),
+  MenuStack::open_at mit `above`, ListKey ClearSelection/SelectAvailable/ShowCurrent,
+  MsgPurpose::RemoveMissing.
+- Podcasts: pcctl::pc_sync_playlist (Playlist „Podcasts“, Ids bleiben über
+  Playlist::replace_keeping), PlaylistData.group_by_album (Gruppe nach Album, auch für Ströme).
+- Suche: jam-net podcast/search.rs (PodcastSource, ItunesSearch mit Drossel 20/min und Cache 1 h,
+  parse_itunes, country_from_locale), pcsearch.rs (Dialog); eine echte Anfrage von Hand
+  (Feldnamen geprüft), Tests nur gegen 127.0.0.1.
+- Aktionsnamen: actnames.rs (100 Einträge, Fallbacks JAMP*/cmd.*), --action-names erzeugt
+  docs/spec/eigene-aktionsnamen.md (Test vergleicht).
+- Kurzinfos: Form::tooltip_at (Engine), tipctl.rs (Verweilen 600 ms, Zeitlimit 8 s, passives
+  Fenster TIP_KEY 18), Einstellung show_tooltips.
+- Formate: jam-audio tta8.rs (8-Bit-TTA; Stufen am MIT-Crate oxideav-tta nachvollzogen, Stufe B
+  k = 4 für 8 Bit am Ergebnis von ttaenc geprüft), dsd::boost (+6 dB, weiche Begrenzung ab 0,9
+  auf 0,999), formats::soundfont_in/effective_soundfont, jam-tags dsd::write_dsf_id3,
+  menus::FORMAT_GROUPS; .deb Suggests fluid-soundfont-gm (check-dist prüft).
+- BUG-045 behoben (Byte-Marken bis zur hörbaren Ausgabe, siehe BUGS.md).
+Angepasste Tests: skinwin (Meldung nennt „cmd.QueueManager“), ui_menus misc_button_opens_above
+(neu), lossless tta_is_bit_exact (8 Bit jetzt bitgleich statt Fehlermeldung), dsd_tracker_midi
+(DSF schreibbar statt nur lesbar; MIDI-Meldung nur ohne automatisch gefundene SoundFont),
+hls raw_mp3_segments_with_id3 (verschärft), menus filter_tests (mehr Filter).
+
+2026-12-24 Spec-Team: F6c zusammengeführt, Antworten 421–433; BUG-045 als echter Fehler behoben.
+
+2026-12-24 Implementierungs-Team: F7 „Freigabe 0.9.0 vorbereiten“ auf t09-f7 (ab b8dec4b), Rückfragen
+  434–435.
+- tta8.rs: Herkunft im Modulkopf (oxideav-tta 0.0.5 MIT; k = 4 aus der Ausgabe von ttaenc), zu 432.
+- Version 0.9.0: Cargo.toml (Workspace, Cargo.lock), Hilfe de/en („Testversion 0.9“), Release
+  0.9.0 vom 2026-12-24 in beiden Metainfo-Dateien.
+- CHANGELOG 0.9.0 „Formate“ (Testversion, 2026-12-24): Neu F1–F6c, Behoben BUG-026–034, 036–045
+  (035 kein Fehler), Bekannte Grenzen neu gegliedert und um die noch gültigen aus 0.8.0/0.7.0
+  ergänzt (Opus nicht mehr als Grenze).
+- README: Status 0.9.0, „Checkliste 0.9.0“ (Formate, Konverter FLAC eingebaut, Podcast-Suche,
+  Playlist „Podcasts“, Kurzinfos, Pandemic-Knöpfe, Bibliothek, Kopieren zwischen Playlists),
+  Checkliste 0.8.0 unter „Bisheriges“, Installation mit den vier Paketen und Lizenzhinweis.
+- Smoke-Test: dazu je ein Formattest (lossless wavpack/tta/ape, lossy musepack/ac3/dts/opus,
+  dsd_tracker_midi, convert builtin_flac_round_trip_is_bit_exact) und die Podcast-Suche gegen
+  die Attrappe (jam-net itunes_search_mock, jamplayer search_dialog_subscribes); keine neuen
+  Testfunktionen.
+- Lizenzhinweise (Rückfrage 434): tools/third-party.py, THIRD-PARTY-LICENSES-<programm>.txt,
+  build-deb/build-appimage installieren sie, check-dist prüft Liste und Inhalt. Makefile: SHA256SUMS
+  nur über die Pakete der aktuellen Version (vorher kamen alte Pakete aus dist/ mit hinein).
+- Geprüft: make ci (1183 Tests), make dist, make smoke grün; alle vier Pakete melden 0.9.0
+  (`jamplayer 0.9.0`, `jam-skin-editor 0.9.0`). Kein Tag, nicht nach main zusammengeführt.
+Angepasste Tests: keine.
+
+2026-12-24 Spec-Team: F7 zusammengeführt (c48da3d), Antworten 434–435; 0.9.0 wartet auf Freigabe.
+2026-12-24 Projektinhaber: 0.9.0 freigegeben; Merge nach main, Tag v0.9.0 (nicht gepusht).
+  Zu 434: Hinweis + Lizenzdatei an den alten Releases (dist/release-notes/).

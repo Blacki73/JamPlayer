@@ -4,11 +4,17 @@
 //! `jam-audio` über symphonia; Ausbau siehe docs/PLAN.md.
 #![forbid(unsafe_code)]
 
+pub mod apefile;
+pub mod dsd;
+pub mod elementary;
 pub mod fileinfo;
 pub mod lrc;
 pub mod lyrics;
+pub mod midi;
 pub mod rating;
+pub mod rawid3;
 pub mod riff;
+pub mod tracker;
 
 pub use riff::{read_riff_info, BasicTags};
 

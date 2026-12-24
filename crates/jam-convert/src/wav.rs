@@ -13,6 +13,46 @@ const PCM_GUID_TAIL: [u8; 14] = [
     0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
 ];
 
+/// Kopf einer WAV-Datei bis einschließlich der Länge des `data`-Chunks; `data_len`
+/// `u32::MAX` heißt „Länge offen“ (Strom, dann auch die RIFF-Länge `u32::MAX`).
+pub fn header(rate: u32, channels: u16, bits: u8, data_len: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(68);
+    let block = u16::from(bits / 8) * channels;
+    let extensible = channels > 2 || bits > 16;
+    let fmt_len: u32 = if extensible { 40 } else { 16 };
+    let riff = if data_len == u32::MAX {
+        u32::MAX
+    } else {
+        (4 + 8 + fmt_len + 8).saturating_add(data_len)
+    };
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&fmt_len.to_le_bytes());
+    out.extend_from_slice(&(if extensible { 0xFFFEu16 } else { 1 }).to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
+    out.extend_from_slice(&block.to_le_bytes());
+    out.extend_from_slice(&u16::from(bits).to_le_bytes());
+    if extensible {
+        out.extend_from_slice(&22u16.to_le_bytes());
+        out.extend_from_slice(&u16::from(bits).to_le_bytes());
+        let mask: u32 = if channels >= 18 {
+            0x3FFFF
+        } else {
+            (1u32 << channels) - 1
+        };
+        out.extend_from_slice(&mask.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&PCM_GUID_TAIL);
+    }
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out
+}
+
 /// Schreibt eine WAV-Datei in Blöcken.
 pub struct WavWriter {
     out: BufWriter<File>,
@@ -32,37 +72,11 @@ impl WavWriter {
                 "nur 16/24 bit, mindestens 1 Kanal",
             ));
         }
+        let head = header(rate, channels, bits, 0);
         let mut out = BufWriter::new(File::create(path)?);
-        let block = u16::from(bits / 8) * channels;
-        let extensible = channels > 2 || bits > 16;
-        out.write_all(b"RIFF")?;
+        out.write_all(&head)?;
         let riff_at = 4;
-        out.write_all(&0u32.to_le_bytes())?;
-        out.write_all(b"WAVE")?;
-        out.write_all(b"fmt ")?;
-        let fmt_len: u32 = if extensible { 40 } else { 16 };
-        out.write_all(&fmt_len.to_le_bytes())?;
-        out.write_all(&(if extensible { 0xFFFEu16 } else { 1 }).to_le_bytes())?;
-        out.write_all(&channels.to_le_bytes())?;
-        out.write_all(&rate.to_le_bytes())?;
-        out.write_all(&(rate * u32::from(block)).to_le_bytes())?;
-        out.write_all(&block.to_le_bytes())?;
-        out.write_all(&u16::from(bits).to_le_bytes())?;
-        if extensible {
-            out.write_all(&22u16.to_le_bytes())?;
-            out.write_all(&u16::from(bits).to_le_bytes())?;
-            let mask: u32 = if channels >= 18 {
-                0x3FFFF
-            } else {
-                (1u32 << channels) - 1
-            };
-            out.write_all(&mask.to_le_bytes())?;
-            out.write_all(&1u16.to_le_bytes())?;
-            out.write_all(&PCM_GUID_TAIL)?;
-        }
-        out.write_all(b"data")?;
-        let data_at = out.stream_position()?;
-        out.write_all(&0u32.to_le_bytes())?;
+        let data_at = head.len() as u64 - 4;
         Ok(WavWriter {
             out,
             bits,
@@ -76,6 +90,15 @@ impl WavWriter {
     pub fn write(&mut self, samples: &[f32]) -> io::Result<()> {
         let mut buf = Vec::with_capacity(samples.len() * usize::from(self.bits / 8));
         encode_pcm(samples, self.bits, &mut buf);
+        self.out.write_all(&buf)?;
+        self.data_bytes += buf.len() as u64;
+        Ok(())
+    }
+
+    /// Verschachtelte Ganzzahlen (16/24 bit wie beim Anlegen) anhängen.
+    pub fn write_int(&mut self, samples: &[i32]) -> io::Result<()> {
+        let mut buf = Vec::with_capacity(samples.len() * usize::from(self.bits / 8));
+        crate::pcm::to_le(samples, self.bits, &mut buf);
         self.out.write_all(&buf)?;
         self.data_bytes += buf.len() as u64;
         Ok(())

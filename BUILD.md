@@ -8,24 +8,78 @@ Alle Abläufe laufen über das `Makefile`.
 | `make release` | Release-Build |
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
-| `make test-formats` | Formattests (FLAC/Vorbis/MP3) mit Dateien, die `flac`, `oggenc` und `lame` zur Laufzeit erzeugen |
-| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test); ohne `xvfb-run` übersprungen |
+| `make test-formats` | Formattests mit Dateien, die zur Laufzeit erzeugt werden (`flac`, `oggenc`, `lame`, `wavpack`, `ttaenc`, `mac`, `mpcenc`, `ffmpeg`, `opusenc`); zusätzlich ohne das Feature `opus`. DSD, Tracker-Module und MIDI testet `make test` mit im Test erzeugten Dateien |
+| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test), dazu der Skin-Editor; die jamplayer-Tests in `GUI_SHARDS` Teilen (Vorgabe 3) gleichzeitig, jeder Teil und der Editor mit eigenem Xvfb (`tools/ci-run.sh`); ohne `xvfb-run` übersprungen |
 | `make smoke` | Smoke-Test der Testversion unter Xvfb (`tools/smoke-test.sh`): eigener Testskin, erzeugte WAVs, Abspielen/Pause/Weiter/Stopp/Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung geschrieben. Ohne Audiogerät stumme Wiedergabe. Optional `SMOKE_SKINS=a.acs5:b.acs4` (lokale Skins, keine Skriptfehler) |
 | `make test-skin-scripts` | Nur die Skript-Prüfung mit `SMOKE_SKINS` (ohne: eigener Testskin) |
 | `make test-wayland` | Start unter Wayland ohne Bildschirm (`tools/wayland-test.sh`, weston headless): eigener Testskin und Varianten mit einseitiger Höchstgröße, prüft den Protokollmitschnitt auf gültige Größen (BUG-010); ohne `weston` übersprungen |
 | `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `xvfb-run`, `dbus-run-session` oder `playerctl` übersprungen |
 | `make icons` | Programmsymbol-PNGs (hicolor 32–256) aus dem SVG neu erzeugen (`apps/jam-icons`, resvg); eingecheckt, der Test von jam-icons meldet veraltete Dateien |
-| `make ci` | lint + test + test-formats + test-gui + test-wayland + test-desktop (wie CI) |
+| `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
-| `make deb` | Debian-Paket → `dist/jamplayer_<ver>-1_amd64.deb` |
-| `make appimage` | AppImage → `dist/JamPlayer-<ver>-x86_64.AppImage` |
+| `make deb` | Debian-Pakete → `dist/jamplayer_<ver>-1_amd64.deb` (Player), `dist/jamplayer-skin-editor_<ver>-1_amd64.deb` (Skin-Editor) |
+| `make appimage` | AppImages → `dist/JamPlayer-<ver>-x86_64.AppImage` (Player), `dist/JamSkinEditor-<ver>-x86_64.AppImage` (Skin-Editor) |
 | `make dist` | beide Pakete + `dist/SHA256SUMS` |
 | `make container-ci` | `make ci` im Container (`Containerfile`, podman/docker via `CONTAINER=`) |
 
+## CI-Laufzeit (F5b)
+
+`make ci` ist der einzige Einstieg. Nach `fmt-check` und `clippy` baut `tools/ci-run.sh --build`
+alle Testprogramme einmal mit genau den cargo-Aufrufen der Stufen (`--no-run`); danach halten
+die gleichzeitigen Läufe die Sperre des Build-Verzeichnisses nicht mehr. Dann laufen
+gleichzeitig:
+
+1. Unit-Tests (`cargo test --workspace`) und Formattests,
+2. die Stufen mit Bildschirm: jamplayer-Oberflächentests in `GUI_SHARDS` Teilen (Vorgabe 3,
+   je eigenes `xvfb-run -a`), Skin-Editor (eigenes Xvfb 1280×1024), Wayland (eigenes weston,
+   eigener Session-Bus), Desktop (eigenes Xvfb, eigener Session-Bus).
+
+Jede Stufe hat eigene XDG-Verzeichnisse (Einstellungen, Bibliothek, Zwischenspeicher unter
+`target/ci-logs/<stufe>.home/`) und schreibt nach `target/ci-logs/<stufe>.log`; schlägt eine
+Stufe fehl, wird ihr Protokoll vollständig ausgegeben. Die Zeiten je Stufe stehen in
+`target/ci-logs/summary.txt`.
+
+Stellschrauben (Makefile-Variablen): `TEST_THREADS` (Threads der Unit-Tests, Vorgabe
+`nproc`; als `RUST_TEST_THREADS` exportiert – die Oberflächentests laufen je Teil immer mit
+einem Thread), `GUI_SHARDS` (Teile der jamplayer-Oberflächentests, `1` = ein Lauf).
+
+Bauprofile: Abhängigkeiten werden auch im Entwicklungsbau mit `opt-level = 2` übersetzt
+(`[profile.dev.package."*"]`), die eigenen Crates im Testprofil mit `opt-level = 1`;
+Debug-Assertions und Überlaufprüfungen bleiben an. Der erste Bau nach der Umstellung dauert
+dadurch länger (gemessen: alle Testprogramme des Workspaces 3,5 min mit 8 Aufträgen), danach
+sind die Abhängigkeiten im Zwischenspeicher.
+
+Gemessen 2026-12-23 auf der Entwicklungsmaschine (12 Kerne), Zwischenstände vorhanden, je
+zweimal hintereinander:
+
+| Stufe | vorher (nacheinander, 4 Threads) | nachher |
+|---|---|---|
+| fmt-check | 2,2 s | 2 s |
+| clippy | 10,3 s | 8–12 s |
+| Bauen der Testprogramme | (in den Stufen) | 1,4 s (nichts zu tun; BUG-044) |
+| test | 421–424 s | 29 s (gleichzeitig mit test-formats, 3 s) |
+| test-formats | 33 s | |
+| test-gui | 259–262 s | 60 s (gleichzeitig: 3 Teile 60/47/36 s, Editor 15 s, Wayland 14 s, Desktop 4 s) |
+| test-wayland | 15 s | |
+| test-desktop | 7 s | |
+| **gesamt** (`time make ci`) | **747 s / 753 s** | **102 s / 94 s** |
+
+Die Stufenzeiten misst `tools/ci-run.sh` auf etwa 0,5 s genau (Abfrage alle 0,5 s).
+
+Woher der Gewinn kommt: der Unit-Test `mlwin::tests::content_without_grouping` fragte jedes
+Pixel der Bibliotheksliste ab (347 s, jetzt 0,3 s); die optimierten Abhängigkeiten
+beschleunigen alles, was dekodiert, rendert oder Schriften setzt (jamplayer-Unit-Tests ohne
+den einen Test von 97 s auf 17 s in Summe, Formattests von 33 s auf 3 s); die
+Oberflächentests laufen in drei Teilen gleichzeitig mit den übrigen Bildschirm-Stufen; und
+`make ci` baut nicht mehr in jedem Lauf jam-net/jamplayer neu (BUG-044, vorher 35–50 s).
+
 ## Voraussetzungen
 
-- Rust stable (siehe `rust-toolchain.toml`), MSRV in `Cargo.toml`
+- Rust stable (siehe `rust-toolchain.toml`), mindestens **Rust 1.95** (MSRV, `rust-version` in
+  `Cargo.toml`; seit 0.9.0 wegen der Dekoder-Crates)
+- Cargo-Feature `opus` (`jam-audio`): Opus-Wiedergabe, Vorgabe an (Entscheidung 386);
+  ohne Opus bauen mit `--no-default-features`
 - Systempakete: siehe `Containerfile` (einzige gepflegte Liste)
 
 Das Makefile ergänzt `~/.cargo/bin` im `PATH`, falls rustup dort installiert ist.
@@ -37,20 +91,30 @@ Die Pakete entstehen aus dem Cargo-Profil `dist` (Release, gestrippt). Die Skrip
 | Datei | Zweck |
 |---|---|
 | `packaging/common/` | `.desktop`-Dateien, Icon (SVG), AppStream-Metainfo, Hilfsskripte |
-| `packaging/deb/build-deb.sh` | baut das `.deb` mit `dpkg-deb` (ohne root). `Depends: libc6 (>= X)` wird aus den Binaries ermittelt |
-| `packaging/appimage/build-appimage.sh` | baut das AppImage. `appimagetool` und der Runtime sind in `tools.lock` fest versioniert und per SHA-256 geprüft, Ablage in `build/tools/`. Braucht kein FUSE |
+| `packaging/deb/build-deb.sh player\|editor` | baut ein `.deb` mit `dpkg-deb` (ohne root). `Depends: libc6 (>= X)` wird aus dem Binary ermittelt |
+| `packaging/appimage/build-appimage.sh player\|editor` | baut ein AppImage (`AppRun` bzw. `AppRun.skin-editor`). `appimagetool` und der Runtime sind in `tools.lock` fest versioniert und per SHA-256 geprüft, Ablage in `build/tools/`. Braucht kein FUSE |
 
 **Zielsysteme:** glibc ≥ 2.34 (Wert steht in der Ausgabe des Bauskripts), also Debian 12+,
 Ubuntu 22.04+, Linux Mint 21+ (.deb). Das AppImage läuft zusätzlich auf anderen Distributionen mit
 glibc ≥ 2.34. Derzeit nur x86_64/amd64.
 
-Das AppImage startet mit `--skin-editor` als erstem Argument den Skin-Editor. Ohne FUSE (z. B. in
+`make dist` baut alle vier Pakete, prüft sie mit `packaging/check-dist.sh` (Versionen, kein
+Editor im Player-AppImage und umgekehrt, Schriften mit Lizenzen, Inhalt beider .deb ohne
+gemeinsame Dateien, beide zusammen per `dpkg --root` installierbar, min-glibc je Paket,
+Lizenzhinweise) und schreibt `SHA256SUMS`. **Lizenzhinweise (F7):** Jedes Paket enthält
+`THIRD-PARTY-LICENSES` mit Urhebervermerk und Lizenztext aller hineingebundenen Crates
+(`packaging/common/licenses/THIRD-PARTY-LICENSES-<programm>.txt`, eingecheckt). Ändern sich
+die Abhängigkeiten (`Cargo.lock`), bricht `make dist` ab, bis die Dateien mit
+`python3 tools/third-party.py write` neu erzeugt sind (braucht die Quellen im Cargo-Register,
+also einen Bau vorher). Ohne FUSE (z. B. in
 Containern) startet man es mit `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 **Release erstellen:** Version in `Cargo.toml` (`[workspace.package]`) und in
-`packaging/common/io.github.blacki73.JamPlayer.metainfo.xml` (`<releases>`) anheben, committen und
-das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut daraufhin beide
-Pakete und hängt sie an ein GitHub-Release.
+`packaging/common/io.github.blacki73.JamPlayer.metainfo.xml` sowie
+`packaging/common/io.github.blacki73.JamPlayer.SkinEditor.metainfo.xml` (`<releases>`) anheben,
+committen und das Tag `v<version>` pushen. Der Workflow `.github/workflows/release.yml` baut
+daraufhin alle vier Pakete (`make dist`, mit Prüfung) und hängt sie samt `SHA256SUMS` an ein
+GitHub-Release.
 
 ## Player über die Kommandozeile
 

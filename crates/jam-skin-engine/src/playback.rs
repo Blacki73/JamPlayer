@@ -187,6 +187,10 @@ pub struct PlaybackState {
     pub tray_pin: bool,
     /// siehe [`PlaybackState::tray_pin`]
     pub tray_on_top: bool,
+    /// Hauptfenster im Vordergrund (`acMainStayOnTop.State`, F6a BUG-036).
+    pub on_top: bool,
+    /// Fenster der Musikbibliothek offen (`acUtilsAudioLibrary.State`, F6a BUG-037).
+    pub library_window: bool,
     /// Inhalt der Musikbibliothek (W2); `None` = Ruhezustand.
     pub library: Option<crate::library::LibraryView>,
     /// Cover des laufenden Titels (`prvPlayingFileInfo.CoverArt`, W3).
@@ -202,6 +206,8 @@ pub struct PlaybackState {
     pub missing_text: String,
     /// Name der Gruppe der Radio-Einträge, siehe [`PlaylistData::radio_group`] (Y6).
     pub radio_group: String,
+    /// siehe [`PlaylistData::group_by_album`] (F6c)
+    pub group_by_album: bool,
     /// Zeitplaner (X3): laufende Aufgabe (Name, Restzeit in ms) für `prvScheduler` und
     /// `acOptionShutdown.State`; `None` = aus (Ruhewerte).
     pub scheduler: Option<(String, u64)>,
@@ -259,6 +265,9 @@ pub struct PlaylistData {
     /// Name der Gruppe der Radio-Einträge (Y6, JamPlayer übersetzt, Antwort 287); leer =
     /// [`RADIO_GROUP`].
     pub radio_group: String,
+    /// Gruppen nach Album statt nach Ordner, auch für Netzadressen (Playlist „Podcasts“,
+    /// F6c: Gruppe = Titel des Podcasts)
+    pub group_by_album: bool,
 }
 
 /// Name der Gruppe der Radio-Einträge ohne Übersetzung (Y2, JamPlayer-Festlegung; übersetzt
@@ -356,6 +365,8 @@ impl Default for PlaybackState {
             qfi: None,
             tray_pin: false,
             tray_on_top: false,
+            on_top: false,
+            library_window: false,
             library: None,
             cover: None,
             qfi_cover: None,
@@ -363,6 +374,7 @@ impl Default for PlaybackState {
             playlist_tab: 0,
             missing_text: String::new(),
             radio_group: String::new(),
+            group_by_album: false,
             scheduler: None,
             radio_capture: None,
         }
@@ -442,6 +454,7 @@ impl PlaybackState {
             current: self.playlist_current,
             missing_text: self.missing_text.clone(),
             radio_group: self.radio_group.clone(),
+            group_by_album: self.group_by_album,
         };
         r.set_display(
             "Playlist",
@@ -481,6 +494,19 @@ impl PlaybackState {
         ] {
             r.set_builtin(src, "State", ExprValue::Int(i64::from(on)));
         }
+        // F6b: Aktionen am fokussierten Eintrag (angebunden seit F6a) sind verfügbar, sobald die
+        // Playlist Einträge hat [UNBESTÄTIGT, Rückfrage 416]; Ruhezustand: nicht verfügbar (v0.9)
+        if !self.playlist.is_empty() {
+            for a in [
+                "acPlaylistFocusedItemShowQTE",
+                "acPlaylistOpenFolderWithSelectedFile",
+            ] {
+                r.set_builtin(a, "Action", ExprValue::Int(1));
+            }
+        }
+        // F6a (BUG-036/037): Zustand am Knopf; auch als Aktion `….State` immer verfügbar
+        r.set_toggle("acMainStayOnTop", "State", self.on_top);
+        r.set_toggle("acUtilsAudioLibrary", "State", self.library_window);
         r.set_slider("prvPlayerState", "Action", self.fraction());
         // Mausrad an der Position: 5 s je Raste (`SeekInc=5`, Antwort 130 b)
         let dur_ms = cur.map_or(0, |t| t.duration_ms);

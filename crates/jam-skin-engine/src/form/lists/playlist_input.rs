@@ -33,6 +33,12 @@ pub enum ListKey {
     Delete,
     /// Strg+A
     SelectAll,
+    /// Auswahl aufheben (Menü `pmMisc`, F6c)
+    ClearSelection,
+    /// alle verfügbaren Einträge wählen (nicht fehlende; `pmMisc` „Alle aktiven auswählen“)
+    SelectAvailable,
+    /// aktuellen Titel fokussieren, wählen und zeigen (`pmMisc` „Aktuellen zeigen“)
+    ShowCurrent,
 }
 
 /// Zustand der Umschalt- und Strg-Taste.
@@ -42,6 +48,21 @@ pub struct Modifiers {
     pub shift: bool,
     /// Strg
     pub ctrl: bool,
+}
+
+/// Rückmeldung beim Ziehen in einer Playlist (F6a, BUG-031) [UNBESTÄTIGT, Rückfrage 412]:
+/// Einfügelinie vor Eintrag `target` (`len` = am Ende; `None` = Maus außerhalb der Liste) und
+/// Anzahl der gezogenen Einträge neben der Maus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlDrag {
+    /// Playlist (Knoten)
+    pub node: usize,
+    /// Einfügestelle
+    pub target: Option<usize>,
+    /// gezogene Einträge
+    pub count: usize,
+    /// Mausposition
+    pub at: (i32, i32),
 }
 
 /// Ergebnis eines Drucks in die Playlist.
@@ -333,6 +354,10 @@ impl Form {
                     }
                 } else {
                     self.pl_select_click(&mut ui, PlRowKind::Header(g), button, m, &view);
+                    // F6a (BUG-031): Kopf ziehen verschiebt die ganze Gruppe (Album)
+                    if button == MouseButton::Left && !m.shift && !m.ctrl {
+                        out.item = view.groups.get(g).and_then(|g| g.1.first().copied());
+                    }
                 }
             }
             Ok(PlRowKind::Item(k)) => {
@@ -404,6 +429,7 @@ impl Form {
         let Some(view) = self.pl_view(i) else {
             return (false, false);
         };
+        self.pl_drag = None;
         let before = self.playlist_ui(i);
         let mut ui = before.clone();
         if (y - y0).abs() < DRAG_THRESHOLD {
@@ -416,26 +442,8 @@ impl Form {
             return (false, false);
         };
         let len = data.entries.len();
-        let r = self.nodes[i].rect;
-        let target = match self.pl_row_at(i, x, y.clamp(r.y, r.bottom() - 1)) {
-            Some(Ok(PlRowKind::Item(t))) => {
-                let (rows, _) = self.playlist_rows(i);
-                let row = rows.iter().find(|row| row.kind == PlRowKind::Item(t));
-                let lower = row.is_some_and(|row| y >= row.y + row.h / 2);
-                t + usize::from(lower)
-            }
-            Some(Ok(PlRowKind::Header(g))) => view
-                .groups
-                .get(g)
-                .and_then(|g| g.1.first().copied())
-                .unwrap_or(0),
-            _ => len,
-        };
-        let moved: Vec<usize> = if ui.is_selected(PlRowKind::Item(item)) {
-            ui.selected_items()
-        } else {
-            vec![item]
-        };
+        let target = self.pl_drop_target(i, x, y);
+        let moved = self.playlist_drag_items(i, item);
         let order = moved_order(len, &moved, target);
         if order.iter().copied().eq(0..len) {
             if deferred {
@@ -493,6 +501,7 @@ impl Form {
                 .and_then(|c| order.iter().position(|&k| k == c)),
             missing_text: data.missing_text.clone(),
             radio_group: data.radio_group.clone(),
+            group_by_album: data.group_by_album,
         };
         let groups = playlist_groups(&new);
         let collapsed: Vec<bool> = groups
@@ -675,6 +684,32 @@ impl Form {
                 ui.selected.iter_mut().for_each(|s| *s = true);
                 ui.selected_headers.iter_mut().for_each(|s| *s = true);
             }
+            ListKey::ClearSelection => {
+                ui.selected.iter_mut().for_each(|s| *s = false);
+                ui.selected_headers.iter_mut().for_each(|s| *s = false);
+            }
+            ListKey::SelectAvailable => {
+                let missing: Vec<bool> = self
+                    .pin_source
+                    .playlist()
+                    .map(|d| d.entries.iter().map(|e| e.missing).collect())
+                    .unwrap_or_default();
+                for (k, s) in ui.selected.iter_mut().enumerate() {
+                    *s = !missing.get(k).copied().unwrap_or(false);
+                }
+                ui.selected_headers.iter_mut().for_each(|s| *s = false);
+            }
+            ListKey::ShowCurrent => {
+                let Some(c) = self.pin_source.playlist().and_then(|d| d.current) else {
+                    return (false, false);
+                };
+                let row = PlRowKind::Item(c);
+                if view.pos(row).is_none() {
+                    return (false, false);
+                }
+                select_only(&mut ui, row, &view.groups);
+                ensure_visible(&mut ui, row, &view);
+            }
             ListKey::Delete => return self.pl_delete(i, &ui),
         }
         (self.store_ui(i, ui, &before), false)
@@ -719,6 +754,83 @@ impl Form {
             self.docked
                 .iter()
                 .find_map(|d| d.form.playlist_item_at(x, y))
+        })
+    }
+
+    /// Einfügestelle beim Ziehen in Playlist `i` (Maus über bzw. ober-/unterhalb der Liste):
+    /// obere Hälfte eines Eintrags davor, untere danach, Gruppenkopf vor dem ersten Eintrag
+    /// der Gruppe, sonst ans Ende.
+    pub(in crate::form) fn pl_drop_target(&self, i: usize, x: i32, y: i32) -> usize {
+        let len = self.pin_source.playlist().map_or(0, |d| d.entries.len());
+        let Some(view) = self.pl_view(i) else {
+            return len;
+        };
+        let r = self.nodes[i].rect;
+        match self.pl_row_at(i, x, y.clamp(r.y, r.bottom() - 1)) {
+            Some(Ok(PlRowKind::Item(t))) => {
+                let (rows, _) = self.playlist_rows(i);
+                let row = rows.iter().find(|row| row.kind == PlRowKind::Item(t));
+                let lower = row.is_some_and(|row| y >= row.y + row.h / 2);
+                t + usize::from(lower)
+            }
+            Some(Ok(PlRowKind::Header(g))) => view
+                .groups
+                .get(g)
+                .and_then(|g| g.1.first().copied())
+                .unwrap_or(0),
+            _ => len,
+        }
+    }
+
+    /// Gezogene Einträge nach einem Druck auf `item`: die Auswahl, wenn er dazugehört, sonst
+    /// nur er.
+    pub(in crate::form) fn playlist_drag_items(&self, i: usize, item: usize) -> Vec<usize> {
+        let ui = self.playlist_ui(i);
+        if ui.is_selected(PlRowKind::Item(item)) {
+            ui.selected_items()
+        } else {
+            vec![item]
+        }
+    }
+
+    /// Maus bewegt bei gedrücktem Eintrag `item` (Druck bei `y0`): ab [`DRAG_THRESHOLD`]
+    /// Rückmeldung zeigen (Einfügelinie, Anzahl; BUG-031). Liefert, ob neu zu zeichnen ist.
+    pub(in crate::form) fn playlist_drag_move(
+        &mut self,
+        i: usize,
+        item: usize,
+        y0: i32,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        let next = if (y - y0).abs() < DRAG_THRESHOLD && self.pl_drag.is_none() {
+            None
+        } else {
+            let inside = self.nodes[i].rect.contains(x, y);
+            Some(PlDrag {
+                node: i,
+                target: inside.then(|| self.pl_drop_target(i, x, y)),
+                count: self.playlist_drag_items(i, item).len(),
+                at: (x, y),
+            })
+        };
+        let changed = next != self.pl_drag;
+        self.pl_drag = next;
+        changed
+    }
+
+    /// Rückmeldung beim Ziehen beenden (Loslassen, Abbruch).
+    pub(in crate::form) fn playlist_drag_end(&mut self) -> bool {
+        self.pl_drag.take().is_some()
+    }
+
+    /// Rückmeldung beim Ziehen (auch in eingebetteten Formularen): Einfügestelle und Anzahl.
+    pub fn playlist_drag(&self) -> Option<(Option<usize>, usize)> {
+        self.pl_drag.map(|d| (d.target, d.count)).or_else(|| {
+            self.docked
+                .iter()
+                .chain(self.undocked.iter())
+                .find_map(|d| d.form.playlist_drag())
         })
     }
 

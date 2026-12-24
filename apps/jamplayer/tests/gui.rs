@@ -1005,6 +1005,9 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
     let sort = [
         t("nach Titel", "by title"),
         t("nach Interpret", "by artist"),
+        // F6a (BUG-028)
+        t("nach Album", "by album"),
+        t("nach Ordner", "by folder"),
         t("nach Dateiname", "by file name"),
         t("nach Dauer", "by duration"),
     ]
@@ -1040,20 +1043,14 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
             .shortcut(t("Strg+R", "Ctrl+R"))
             .enabled(false),
         MenuItem::separator(),
+        // F6a (BUG-027): Untermenü „Entfernen“ vor „Ausgewählte entfernen“
+        MenuItem::submenu("remove", t("Entfernen", "Remove"), Vec::new()).glyph(18),
         MenuItem::new(
             "remove.selected",
             t("Ausgewählte entfernen", "Remove selected"),
         )
         .shortcut(t("Entf", "Del"))
         .glyph(15),
-        MenuItem::new(
-            "remove.duplicates",
-            t("Doppelte entfernen", "Remove duplicates"),
-        ),
-        MenuItem::new(
-            "remove.missing",
-            t("Nicht vorhandene entfernen", "Remove missing files"),
-        ),
         MenuItem::separator(),
         MenuItem::submenu("sort", t("Sortieren", "Sort"), sort),
     ];
@@ -1191,7 +1188,7 @@ fn menus_open_choose_and_shortcuts() {
     fake_key(&conn, root, XK_ESCAPE, false);
     wait_root(mx, my, None, Some(border), "Menü zu");
     // erneut öffnen, „Ausgewählte entfernen“ (W3/X4/Y2/Y3: nach „Bewertung“, „Konvertieren …“,
-    // „Sender speichern“ und „Aufnahme starten“ y 177…196); vorher die Maus
+    // „Sender speichern“ und „Aufnahme starten“, F6a: nach „Entfernen ▸“, y 197…216); vorher die Maus
     // neu bewegen (die erste Bewegung nach dem Schließen meldet X ohne Lage im Hauptfenster)
     std::thread::sleep(Duration::from_millis(300));
     fake(&conn, root, "move", mx + 1, my);
@@ -1199,9 +1196,9 @@ fn menus_open_choose_and_shortcuts() {
     fake_right(&conn, root, mx, my, true);
     fake_right(&conn, root, mx, my, false);
     wait_root(mx, my, Some(border), None, "Kontextmenü 2");
-    fake(&conn, root, "move", mx + 40, my + 187);
-    fake(&conn, root, "down", mx + 40, my + 187);
-    fake(&conn, root, "up", mx + 40, my + 187);
+    fake(&conn, root, "move", mx + 40, my + 207);
+    fake(&conn, root, "down", mx + 40, my + 207);
+    fake(&conn, root, "up", mx + 40, my + 207);
     wait_root(mx, my, None, Some(border), "Menü nach Auswahl zu");
     // Hauptmenü am Knopf `MenuBtn` (60, 34, 20, 14): Menü bei (60, 48)
     fake(&conn, root, "move", wx + 70, wy + 41);
@@ -4152,9 +4149,9 @@ fn convert_two_titles(format: &str, ext: &str) {
     std::thread::sleep(Duration::from_millis(300));
     let dlg = find_titled(&conn, root, "Konverter").unwrap();
     let (dx, dy) = origin(&conn, dlg, root);
-    // Zielordner (Zeile 5: y 184…206, Feld ab x 170) → Testauswahl; „Konvertieren“ (220…370,
-    // 369…393)
-    click(dx + 347, dy + 195);
+    // Zielordner (Zeile 6 seit F5: y 216…238, Feld ab x 170) → Testauswahl; „Konvertieren“
+    // (220…370, 369…393)
+    click(dx + 347, dy + 227);
     std::thread::sleep(Duration::from_millis(400));
     click(dx + 295, dy + 381);
     let outs: Vec<_> = (1..=2).map(|n| target.join(format!("{n}.{ext}"))).collect();
@@ -4342,19 +4339,31 @@ fn radio_open_address_shows_icy_titles() {
     conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
         .unwrap();
     conn.flush().unwrap();
-    // Strg+U: Dialog „Adresse öffnen“
+    // Strg+U: Dialog „Adresse öffnen“; Escape schließt ihn (F6b, Bedienprobe 414: ohne
+    // Fenstermanager bekommt der Dialog die Tastatur selbst)
     fake_key(&conn, root, XK_CONTROL_L, true);
     tap(&conn, root, 0x75);
     fake_key(&conn, root, XK_CONTROL_L, false);
     wait("kein Dialog „Adresse öffnen“", &|| {
         find_titled(&conn, root, "Adresse öffnen").is_some()
     });
-    std::thread::sleep(Duration::from_millis(300));
-    let dlg = find_titled(&conn, root, "Adresse öffnen").unwrap();
-    conn.set_input_focus(xproto::InputFocus::PARENT, dlg, x11rb::CURRENT_TIME)
+    std::thread::sleep(Duration::from_millis(500));
+    tap(&conn, root, XK_ESCAPE);
+    wait("Escape schließt den Dialog nicht", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_none()
+    });
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
         .unwrap();
     conn.flush().unwrap();
     std::thread::sleep(Duration::from_millis(200));
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    tap(&conn, root, 0x75);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("kein Dialog „Adresse öffnen“", &|| {
+        find_titled(&conn, root, "Adresse öffnen").is_some()
+    });
+    // F6b: der Dialog nimmt die Tastatur selbst (auch ohne Fenstermanager)
+    std::thread::sleep(Duration::from_millis(500));
     // ohne Schema: http:// wird ergänzt
     type_text(&conn, root, &format!("127.0.0.1:{port}/live"));
     tap(&conn, root, XK_RETURN);
@@ -5381,11 +5390,12 @@ fn podcast_subscribe_stream_resume() {
     std::thread::sleep(Duration::from_millis(300));
     focus(find_titled(&conn, root, "Podcasts").unwrap());
     tap(&conn, root, XK_INSERT);
-    wait("kein Dialog „Podcast abonnieren“", &|| {
-        find_titled(&conn, root, "Podcast abonnieren").is_some()
+    // F6c: Suchdialog; eine Feed-Adresse im Suchfeld abonniert direkt
+    wait("kein Dialog „Podcast suchen und abonnieren“", &|| {
+        find_titled(&conn, root, "Podcast suchen und abonnieren").is_some()
     });
     std::thread::sleep(Duration::from_millis(300));
-    focus(find_titled(&conn, root, "Podcast abonnieren").unwrap());
+    focus(find_titled(&conn, root, "Podcast suchen und abonnieren").unwrap());
     type_text(&conn, root, &format!("127.0.0.1:{port}/feed.xml"));
     tap(&conn, root, XK_RETURN);
     wait("Feed nicht abgerufen", &|| {
@@ -5428,8 +5438,8 @@ fn podcast_subscribe_stream_resume() {
         !ranges.lock().unwrap().is_empty()
     });
     // kurz weiterspielen, beenden: die gemerkte Position liegt hinter der alten (von vorn
-    // wären es nur wenige Sekunden)
-    std::thread::sleep(Duration::from_secs(4));
+    // wäre es nur etwa eine Sekunde, die alte liegt bei mindestens 8 s; F5b: 1 s statt 4 s)
+    std::thread::sleep(Duration::from_secs(1));
     quit(&mut child, win);
     let after = position();
     assert!(

@@ -43,7 +43,7 @@ pub use form::{
 pub use form::{
     draw_skin_image, load_schema, ml_line_height, skin_config_path, Alignment, BackgroundProps,
     ForeignObject, Form, HitTarget, LayoutDirection, MenuRequest, MouseButton, MouseLook, Node,
-    NodeKind, PlaceInfo, PointerResponse, PopupMenu, TabItem, TextItem, MAX_FORM_SIZE,
+    NodeKind, PlaceInfo, PointerResponse, PopupMenu, TabItem, TextItem, Tooltip, MAX_FORM_SIZE,
     MAX_LAYOUT_PASSES, ML_COLUMNS, ML_ROW_EXTRA, SEARCH_HINT,
 };
 pub use form::{equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL};
@@ -55,7 +55,7 @@ pub use form::{
     playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
     PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
-pub use library::{LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
+pub use library::{LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
 pub use playback::{
     format_size, CoverArt, EqualizerValues, PlayStatus, PlaybackState, PlaylistData, RadioCapture,
     StateFile, TrackData,

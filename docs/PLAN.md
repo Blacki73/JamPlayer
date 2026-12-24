@@ -74,11 +74,15 @@ jam-ui (gemeinsame Zeichenhilfen der Dialoge: Palette, Text, Knöpfe; seit Z2, a
 
 | Bereich | Kandidat | Anmerkung |
 |---|---|---|
-| Dekodierung | `symphonia` 0.6 (MPL-2.0) | im Einsatz: MP1/2/3, AAC-**LC**, ALAC, FLAC, Vorbis, PCM/ADPCM; Container WAV, AIFF, CAF, MP4, MKV/WebM, Ogg. **Fehlt:** HE-AAC/AAC+ (wichtig für Radio, Phase 11), Opus, alle übrigen Formate aus Phase 9 |
-| Opus | Rust-Opus-Decoder [UNBESTÄTIGT: Reifegrad prüfen] | sonst Eigenimplementierung nach RFC 6716 |
-| APE, WV, MPC, TTA, TAK, OFR, WMA, DSD, AC3/DTS | Eigenimplementierung pro Format (öffentliche Spezifikationen bzw. offene Referenzimplementierungen) | größter Aufwand, Phase 9 |
-| Tracker-Module | Eigenimplementierung [MO3: Format prüfen] | Phase 9 |
-| MIDI | Rust-Synthesizer mit SoundFont (z. B. `rustysynth`) | |
+| Dekodierung | `symphonia` 0.6 (MPL-2.0) | im Einsatz: MP1/2/3, AAC-**LC**, ALAC, FLAC, Vorbis, PCM/ADPCM; Container WAV, AIFF, CAF, MP4, MKV/WebM, Ogg. **Fehlt:** HE-AAC/AAC+ (wichtig für Radio, Phase 11); Opus, Musepack, AC-3/DTS seit F3 (siehe unten), übrige Formate aus Phase 9 |
+| Opus (F3/F4) | `symphonia-opus` =0.1.3 (MPL-2.0, `forbid(unsafe_code)`, nutzt das vorhandene `symphonia-core`), Cargo-Feature `opus`, **seit F4 Vorgabe an** (Entscheidung 386) | In `jam-audio/src/decoder.rs` (Pre-Skip, Endkürzung, Kanalordnung, 240 ms Vorlauf beim Spulen); 135 dB gegen `opusdec --float`. Lizenzhinweis `THIRD-PARTY` und MPL-Text in den Paketen (`packaging/common/licenses/`, Rückfrage 398) |
+| Musepack, AC-3/E-AC-3, DTS (F3) | `musepack-rs` =0.2.0 (BSD-3, SV8, keine Abhängigkeiten), `oxideav-ac3` =0.0.13 und `oxideav-dts` =0.0.4 (MIT, ziehen nur das schon vorhandene `oxideav-core`); alle reines Rust, genau gepinnt | **Seit F3 (Rückfragen 383–390)** in `jam-audio/src/lossy.rs`: Musepack gestreamt (eigener Thread), AC-3/DTS-Rohströme ganz im Speicher mit Rahmenindex, als Spur in MKA/MP4 über symphonia zerlegt; Rahmenköpfe und DTS-in-WAV-Erkennung in `jam-tags/src/elementary.rs`. Grenzen: Musepack SV7, DTS-HD. Abgesichert durch Vergleichstests gegen `mpcdec`/`ffmpeg` in `make test-formats` |
+| WavPack, TTA, Monkey's Audio (F2) | `oxideav-wavpack` =0.0.6 (MIT; zieht `oxideav-core` 0.1 (MIT) mit `bytemuck`, `serde_json`, `thiserror`), `oxideav-tta` =0.0.5 und `oxideav-ape` =0.0.6 (MIT, ohne Standard-Features, keine Abhängigkeiten); alle `forbid(unsafe_code)`, genau gepinnt (0.0.x) | **Seit F2 (Rückfragen 376–382)** in `jam-audio/src/lossless.rs` neben symphonia: Erkennung über die Kennung, ganze Datei im Speicher, Dekodieren je Block/Rahmen, sample-genaues Spulen; WavPack mit `.wvc`. Grenzen: TTA 8 Bit, APE mit Gleitkomma (`MACF`). Junge Crates eines einzelnen Betreuers – abgesichert durch Bit-Vergleichstests in `make test-formats` (Encoder `wavpack`, `ttaenc`, `mac` im Containerfile). APEv2 für `.tta` über `jam-tags/src/apefile.rs` (Schlüssel über `lofty`). MSRV dadurch 1.95 |
+| DSD (F4) | Eigenimplementierung nach den öffentlichen Beschreibungen (DSF 1.01, DSDIFF 1.5), keine Abhängigkeit | **Seit F4 (Rückfragen 391–393):** Köpfe/Tags `jam-tags/src/dsd.rs`, Wandlung `jam-audio/src/dsd.rs` (Kaiser-FIR mit Bytetabellen, Dezimation auf 88,2/176,4 kHz, −6-dB-Konvention). DST und DoP offen |
+| Tracker-Module (F4) | `xmrsplayer` =0.15.0 mit `xmrs` =0.15.2 (MIT, `forbid(unsafe_code)`; zieht `serde`, `oplon` (MIT, OPL2 für S3M-AdLib)) | **Seit F4 (Rückfrage 394):** MOD/S3M/XM/IT, Spieler im eigenen Thread (`jam-audio/src/tracker.rs`), Info und Dauer aus der Zeitleiste (`jam-tags/src/tracker.rs`). [MO3, 15-Sample-MOD: nicht erkannt] |
+| MIDI (F4) | `rustysynth` =1.3.8 (MIT, keine Abhängigkeiten; zwei `unsafe`-Blöcke beim Lesen der Sampledaten) | **Seit F4 (Rückfragen 395/396):** eigener SMF-Leser/Sequenzer (`jam-tags/src/midi.rs`, `jam-audio/src/midi.rs`), SoundFont aus den Einstellungen, keine mitgeliefert |
+| Konverter-Encoder (F5) | `flac-codec` =1.3.3 (MIT/Apache-2.0, `forbid(unsafe_code)`; zieht `bitstream-io`, `md5`, `arrayvec`, `no_std_io2`, alle MIT/Apache), WavPack-Encoder aus `oxideav-wavpack` =0.0.6 (schon Dekoder), WAV/AIFF eigen | **Seit F5 (Rückfrage 399):** `jam-convert/src/{flac,wavpack,aiff,wav,pcm}.rs`, eingebaut zuerst, extern wählbar. Opus/MP3/Vorbis/AAC weiter extern (`opus-rs` zu viel `unsafe`; `oxideav-opus`/`-mp3`/`-vorbis`/`-aac` jung, später messen; Rückfragen 400–403) |
+| TAK, OFR, WMA | Eigenimplementierung pro Format (öffentliche Spezifikationen bzw. offene Referenzimplementierungen) | größter Aufwand, Phase 9; WMA später (Entscheidung 387) |
 | Resampling | `rubato` 5 (MIT/Apache) | im Einsatz: synchroner FFT-Resampler, Latenz ausgeglichen, exakte Ausgabelänge |
 | Ringpuffer | `rtrb` (MIT/Apache) | lock-frei, Echtzeit-tauglich |
 | FFT (Visualisierung, Waveform) | `rustfft` (geplant) | seit 0.3-U4 eigene kleine Radix-2-FFT (2048 Punkte, `jam-skin-engine/src/visual.rs`, ohne Abhängigkeit); `rustfft` erst, falls Vollbild-Visualisierungen mehr brauchen |
@@ -353,6 +357,47 @@ Grundsatz: Testskins nur selbst erstellt (`testdata/own/`); Vergleiche mit fremd
 
 Branch: `testversion-0.8` (ab `main`), Schritte als `t08-zN`.
 
+### Meilenstein Testversion v0.9.0 „Formate“ (festgelegt 2026-12-23)
+
+**Ziel:** Phase 9 – Formatabdeckung – plus Aufteilung der Pakete (Wunsch des Projektinhabers 2026-12-23:
+Skin-Editor als eigenes AppImage und eigenes .deb). Grundsatz: reines Rust; wo es keinen reifen
+Rust-Weg gibt, **vorher Rückfrage** an den Projektinhaber (wie bei ring/Opus). Fremde Open-Source-
+Decoder dürfen als Referenz gelesen werden, sofern die Lizenz zu GPL-3.0-or-later passt (Cleanroom
+gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quellen eigene WAVs).
+
+| Schritt | Inhalt | Spec-Arbeit vorab | Abnahme |
+|---|---|---|---|
+| **F1** | **Pakete trennen:** `JamPlayer-<v>-x86_64.AppImage` nur Player, `JamSkinEditor-<v>-x86_64.AppImage` nur Editor (eigener AppRun, Desktop-Datei, Icon, Metainfo, Schriften); .deb `jamplayer` und `jamplayer-skin-editor` (Editor schlägt Player nicht vor; Player `Suggests: jamplayer-skin-editor`); README/Installation, Smoke-Test, Release-Workflow | – | beide AppImages und beide .deb starten bzw. installieren getrennt — **Umgesetzt (t09-f1)**, Rückfragen 374–375 |
+| **F2** | **Verlustfreie Formate:** WavPack, TTA, Monkey's Audio (APE), dazu APEv2-Tags lesen/schreiben (Tag-Editor, Bibliothek); Weg je Format (Crate oder eigene Umsetzung nach öffentlicher Beschreibung) mit Rückfrage **Umgesetzt (t09-f2):** `oxideav-wavpack`/`-tta`/`-ape` in `jam-audio` (Bit-Vergleich, Spulen, Gapless), APEv2 mit Cover und ID3v1, Dateidialog-Filter, Hilfe „Formate“ (Rückfragen 376–382) | – | Bit-Vergleich gegen Referenz-WAVs |
+| **F3** | **Verlustbehaftete Formate:** Musepack (SV7/SV8), AC3 und DTS-Kern, Opus neu bewerten (Entscheidung 2026-12-22, Rückfrage 330); WMA nur nach Prüfung des Aufwands. **Umgesetzt (t09-f3):** Musepack SV8 (`musepack-rs`), AC-3/E-AC-3 (`oxideav-ac3`), DTS-Kern inkl. DTS in WAV (`oxideav-dts`), auch in MKA/MP4; Opus mit `symphonia-opus` hinter Feature `opus` (Vorgabe aus); SV7 abgelehnt, WMA nur eingeschätzt (Rückfragen 383–390) | – | Vergleich gegen Referenz-Dekodierung (Toleranz) |
+| **F4** | **DSD und Module:** DSF/DFF (DSD → PCM, optional DoP), Tracker-Module (MOD/S3M/XM/IT), MIDI mit SoundFont (Nutzer wählt SF2; Lizenzfrage einer mitgelieferten SoundFont als Rückfrage). **Umgesetzt (t09-f4):** Opus eingeschaltet (MPL-Hinweise in den Paketen); DSD eigene Wandlung (Einstellung „DSD → PCM“), Module über `xmrsplayer`, MIDI über `rustysynth` mit eigenem Sequenzer (Einstellung „SoundFont (MIDI)“); DST, DoP und mitgelieferte SoundFont nur als Rückfrage (391–398) | – | Tests mit eigenen Dateien |
+| **F5** | **Konverter:** eingebaute Encoder wo reines Rust reif (z. B. FLAC, WAV/AIFF), externe Encoder bleiben; neue Formate als Quelle. **Umgesetzt (t09-f5):** eingebaut und Vorgabe WAV, AIFF (eigene Schreiber), FLAC (`flac-codec`), WavPack verlustfrei (`oxideav-wavpack`); je Format „eingebaut“/„extern“ (`flac`, `wavpack`, `mac`, `oggenc`, `lame`, `opusenc`); neue Ziele AIFF, WavPack, Monkey's Audio (extern); Bit-Tiefe, Dither (TPDF), 88,2/96 kHz; DSD/Module/MIDI als Quelle geprüft. Opus/MP3/Vorbis/AAC in reinem Rust nur bewertet (Rückfragen 399–404) | – | Round-Trip-Tests, Gegenprobe `flac -t`/`-d`, `wvunpack -v`/`-r` |
+| **F6** | **Reste und Fehlerbehebung** (Entscheidung des Projektinhabers 2026-12-23): BUG-026–BUG-043 aus BUGS.md (Playlist, Titelleiste, Musikbibliothek, Eingabefelder, Skin-Editor), eigene Aktionsnamen (Zuordnung Original → JAMP), Tooltips, Podcasts-Playlist mit Gruppe je Podcast und Podcast-Suche (iTunes); dazu Formatliste in Dateidialogen, Bibliothek/Tag-Editor für neue Formate, Dauer/Bitrate/Info-Anzeige, Gapless wo das Format es erlaubt | – | Tests |
+| **F7** | **Freigabe 0.9.0**: Version, CHANGELOG, README-Checkliste, Smoke-Test (Formate, Podcast-Suche), Lizenzhinweise aller Crates in den Paketen | – | Projektinhaber testet; Tag `v0.9.0` nur nach seiner Freigabe — **Vorbereitet (t09-f7)**, Rückfragen 434–435 |
+
+Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
+
+### Wünsche des Projektinhabers (2026-12-23, noch keinem Schritt zugeordnet)
+
+- **Eigene Aktionsnamen:** Skins rufen weiter die Original-Aktionsnamen auf (z. B. `AIMPMainForm.Minimize`,
+  `acOptions`); intern bildet eine Zuordnungstabelle sie auf eigene Namen ab (z. B. `JAMPMainForm.Minimize`).
+  Ziel: spätere eigene Theme-Engine mit eigenen Namen, kompatibel zu den Original-Skins. Meldungen und
+  Doku verwenden die eigenen Namen.
+- **Tooltips:** in den Einstellungen abschaltbar; Knöpfe der Skins und der eigenen Fenster erhalten Tooltips.
+- **Skin-Editor mit dem Original vergleichen:** je geladenem Skin Aussehen und Eigenschaften gegen den
+  Original-Editor prüfen (Spec-Team, E0-Fortsetzung).
+- **Eigenes Symbol für den Skin-Editor:** liefert der Projektinhaber (Rückfrage 375).
+- **Podcasts in eigener Playlist** (2026-12-24): Folgen landen in einer Playlist „Podcasts“ (nicht „Radio“);
+  Gruppe = Titel des Podcasts (in der Albumansicht als Albumname), darunter die ungehörten Folgen.
+- **Podcast-Suche zum Abonnieren** (2026-12-24): Suche über ein Verzeichnis (Vorschlag des Projektinhabers:
+  iTunes Search API `https://itunes.apple.com/search?media=podcast`), manuelle Feed-Adresse bleibt.
+  Nutzungsbedingungen geprüft (performance-partners.apple.com/search-api): etwa 20 Abrufe/min, kein
+  Schlüssel; Inhalte nur „to promote store content“ mit Badge/Link – Eignung für einen Player offen,
+  **Entscheidung des Projektinhabers (2026-12-24):** iTunes als Quelle mit Vermerk „Suche über Apple
+  Podcasts“ und Link zur Podcast-Seite; Quelle austauschbar gebaut; manuelle Feed-Adresse bleibt.
+  Beide Podcast-Wünsche in F6c.
+- Fehlermeldungen BUG-026–BUG-043 (Testversion 0.8.0) siehe BUGS.md; Behebung in F6 (Entscheidung 2026-12-23).
+
 ## 5. Risiken
 
 | ID | Risiko | Gegenmaßnahme |
@@ -375,7 +420,8 @@ Getroffen am 2026-12-11 durch den Projektinhaber:
 | Thema | Entscheidung | Folge |
 |---|---|---|
 | Kryptografie (HTTPS) | `ring` (über rustls) als Ausnahme von „C nur für Systemschnittstellen“ | Entscheidung des Projektinhabers 2026-12-22 (Rückfrage 272): Kryptografie gilt wie eine Systemschnittstelle; `ring` ist weit verbreitet und geprüft. |
-| Opus-Dekodierung | vorerst nicht; reine Rust-Dekoder später neu bewerten, kein libopus | Entscheidung des Projektinhabers 2026-12-22 (Rückfrage 330) |
+| Opus-Dekodierung | `symphonia-opus` (reines Rust, MPL-2.0), standardmäßig an; ersetzt die Entscheidung vom 2026-12-22 | Entscheidung des Projektinhabers 2026-12-23 (Rückfrage 386) |
+| WMA | nicht in 0.9.0; später eigener Schritt nach Klärung der Patentlage | Entscheidung des Projektinhabers 2026-12-23 (Rückfrage 387) |
 | Lizenz | GPL-3.0 (im Projekt als `GPL-3.0-or-later` eingetragen) | Alle Abhängigkeiten müssen GPL-3-kompatibel sein (MIT, Apache-2.0, BSD, MPL-2.0, LGPL, GPL-3). Prüfung per `cargo-deny`, sobald es Abhängigkeiten gibt. |
 | Name | JamPlayer | – |
 | Quellen | Alle öffentlich verfügbaren Informationen | Skin-Editor-Hilfe, Foren, Blog und SDK-*Dokumentation* sind Spec-Quellen. Keine Disassemblierung von AIMP-Binärdateien (Cleanroom). |

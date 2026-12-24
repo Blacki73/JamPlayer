@@ -19,7 +19,7 @@ pub use playlist::{
     text_offset as playlist_text_offset, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
     FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
-pub use playlist_input::{moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
+pub use playlist_input::{moved_order, ListKey, Modifiers, PlDrag, DRAG_THRESHOLD};
 
 /// Vorgabe-Spalten der Tabelle (§3.2): Kopf, Breite, Filterknopf.
 pub const ML_COLUMNS: [(&str, i32, bool); 12] = [
@@ -56,6 +56,9 @@ struct ListGeom {
     max_hscroll: i32,
     /// Linke Kante der ersten Spalte nach dem waagerechten Bildlauf (Tabelle, W4)
     cols_x: i32,
+    /// Eingebaute Bildlaufleisten der Tabelle (F6b, BUG-040)
+    hbar: Option<crate::library::LibraryBar>,
+    vbar: Option<crate::library::LibraryBar>,
 }
 
 /// Ein Zeichenschritt einer Liste; jeder mit eigenem Beschnitt.
@@ -138,6 +141,14 @@ pub const ML_TREE_TEXT_INSET: i32 = 3;
 /// Antwort 271: Pandemic ≈ 3 px), wenn die Zellentextur `AlphabeticIndexCell` keinen linken
 /// Innenabstand B hat; sonst B links [Vorschlag, Rückfrage 329].
 pub const ML_INDEX_LETTER_INSET: i32 = 3;
+
+/// Breite der senkrechten Leiste der Tabelle ohne Texturen (F6b, BUG-040, Vorschlag).
+const ML_VBAR_WIDTH: i32 = 10;
+/// Mindestlänge ihres Schiebers.
+const ML_VBAR_MIN_THUMB: i32 = 12;
+/// Farben der Spur und des Schiebers ohne Texturen.
+const ML_VBAR_TRACK: u32 = 0xFFD8_D8D8;
+const ML_VBAR_THUMB: u32 = 0xFF8C_8C8C;
 
 /// Textfläche eines Buchstabens im Alphabet-Index: Zelle ab `inset` (linksbündig zu setzen).
 pub fn index_letter_rect(cell: Rect, inset: i32) -> Rect {
@@ -336,11 +347,13 @@ impl Form {
             None => h,
         }
         .max(1);
-        let rows_area;
+        let mut rows_area;
         let mut cell_rect = Rect::new(0, 0, 0, 0);
         let mut letter_rects = Vec::new();
         let mut max_hs = 0;
         let mut cols_x = 0;
+        let mut hbar = None;
+        let mut vbar = None;
         if table {
             // Kopfzeile (§3.2)
             let head = self.limg(i, "ColumnHeader");
@@ -384,8 +397,34 @@ impl Form {
                 content.w,
                 (content.h - hh - sbh).max(0),
             );
+            // F6b (BUG-040): senkrechte Leiste rechts neben den Zeilen, wenn nicht alle Zeilen
+            // passen und keine `ScrollBar` des Skins an die Tabelle gebunden ist [Vorschlag,
+            // Rückfrage 419]
+            let pitch0 = rh + i32::from(grid.is_some() && hgrid);
+            let nrows = lib.map_or(0, |l| l.rows.len());
+            let vis = if pitch0 > 0 {
+                ((rows_area.h + pitch0 - rh) / pitch0).max(1) as usize
+            } else {
+                1
+            };
+            let vw = if nrows > vis && !self.has_skin_scrollbar(i) {
+                [
+                    frame("TextureButtonsVert").map(|b| b.1),
+                    frame("TextureBackgroundVert").map(|b| b.1),
+                    frame("TextureThumbVert").map(|b| b.1),
+                ]
+                .into_iter()
+                .flatten()
+                .max()
+                .filter(|&w| w > 0)
+                .unwrap_or(if sbh > 0 { sbh } else { ML_VBAR_WIDTH })
+                .min(rows_area.w / 2)
+            } else {
+                0
+            };
+            rows_area.w -= vw;
             // waagerechter Bildlauf (W2): Spalten und Kopf um `hs` nach links
-            max_hs = (total - content.w).max(0);
+            max_hs = (total - rows_area.w).max(0);
             let hs = lib.map_or(0, |l| l.hscroll.clamp(0, max_hs));
             cols_x = content.x - hs;
             self.rows(&mut ops, i, rows_area, rh, grid.filter(|_| hgrid));
@@ -405,6 +444,16 @@ impl Form {
                         ));
                     }
                 }
+            }
+            if vw > 0 {
+                let max = nrows.saturating_sub(vis) as i32;
+                let pos = lib.map_or(0, |l| l.scroll as i32).clamp(0, max);
+                vbar = Some(self.ml_vbar(
+                    &mut ops,
+                    i,
+                    Rect::new(rows_area.right(), rows_area.y, vw, rows_area.h),
+                    (pos, max, vis as i32, nrows as i32),
+                ));
             }
             let hclip = Rect::new(content.x, content.y, content.w, hh).intersect(&content);
             let filter = self
@@ -476,16 +525,25 @@ impl Form {
                 if let Some(t) = self.ltex(i, "TextureBackgroundHorz") {
                     ops.push(Op::Image(t, 0, track, bar));
                 }
+                let len = (i64::from(track.w) * i64::from(content.w) / i64::from(total)) as i32;
+                // Lage nach dem Bildlauf (W2; im Ruhezustand am linken Ende)
+                let off = if max_hs > 0 {
+                    (i64::from(track.w - len) * i64::from(hs) / i64::from(max_hs)) as i32
+                } else {
+                    0
+                };
+                let thumb = Rect::new(track.x + off, y, len, bh);
                 if let Some(t) = self.ltex(i, "TextureThumbHorz") {
-                    let len = (i64::from(track.w) * i64::from(content.w) / i64::from(total)) as i32;
-                    // Lage nach dem Bildlauf (W2; im Ruhezustand am linken Ende)
-                    let off = if max_hs > 0 {
-                        (i64::from(track.w - len) * i64::from(hs) / i64::from(max_hs)) as i32
-                    } else {
-                        0
-                    };
-                    ops.push(Op::Image(t, 0, Rect::new(track.x + off, y, len, bh), bar));
+                    ops.push(Op::Image(t, 0, thumb, bar));
                 }
+                hbar = Some(crate::library::LibraryBar {
+                    bar,
+                    track,
+                    thumb,
+                    max: max_hs,
+                    pos: hs,
+                    page: rows_area.w,
+                });
             }
         } else {
             // Alphabet-Index (§3.3) mit einer ausgewählten Zelle `*`
@@ -635,8 +693,109 @@ impl Form {
             rect: r,
             max_hscroll: max_hs,
             cols_x,
+            hbar,
+            vbar,
         };
         (ops, Some(geom))
+    }
+
+    /// Senkrechte Leiste der Tabelle in `bar` zeichnen (F6b, BUG-040); `(lage, max, seite,
+    /// zeilen)` in Zeilen. Texturen `TextureButtonsVert` (Einzelbild 0 oben, 4 unten),
+    /// `TextureBackgroundVert`, `TextureThumbVert` nach dem Muster der waagerechten Leiste
+    /// [UNBESTÄTIGT: Namen]; ersatzweise deren waagerechte Texturen bzw. graue Flächen.
+    fn ml_vbar(
+        &self,
+        ops: &mut Vec<Op>,
+        i: usize,
+        bar: Rect,
+        (pos, max, page, rows): (i32, i32, i32, i32),
+    ) -> crate::library::LibraryBar {
+        let buttons = self.limg(i, "TextureButtonsVert").and_then(|(t, im)| {
+            let f = im.frame_rect(0)?;
+            Some((t, f.height as i32))
+        });
+        let bh = buttons.as_ref().map_or(0, |b| b.1).min(bar.h / 3);
+        if let Some((t, _)) = buttons.as_ref().filter(|_| bh > 0) {
+            ops.push(Op::Image(
+                t.clone(),
+                0,
+                Rect::new(bar.x, bar.y, bar.w, bh),
+                bar,
+            ));
+            ops.push(Op::Image(
+                t.clone(),
+                4,
+                Rect::new(bar.x, bar.bottom() - bh, bar.w, bh),
+                bar,
+            ));
+        }
+        let track = Rect::new(bar.x, bar.y + bh, bar.w, (bar.h - 2 * bh).max(0));
+        let len = if rows > 0 {
+            (i64::from(track.h) * i64::from(page) / i64::from(rows)) as i32
+        } else {
+            track.h
+        }
+        .clamp(track.h.min(ML_VBAR_MIN_THUMB), track.h);
+        let off = if max > 0 {
+            (i64::from(track.h - len) * i64::from(pos) / i64::from(max)) as i32
+        } else {
+            0
+        };
+        let thumb = Rect::new(track.x, track.y + off, track.w, len);
+        let tex = |a: &str, b: &str| self.ltex(i, a).or_else(|| self.ltex(i, b));
+        match tex("TextureBackgroundVert", "TextureBackgroundHorz") {
+            Some(t) => ops.push(Op::Image(t, 0, track, bar)),
+            None => ops.push(Op::Fill(track, ML_VBAR_TRACK, bar)),
+        }
+        match tex("TextureThumbVert", "TextureThumbHorz") {
+            Some(t) => ops.push(Op::Image(t, 0, thumb, bar)),
+            None => ops.push(Op::Fill(thumb, ML_VBAR_THUMB, bar)),
+        }
+        crate::library::LibraryBar {
+            bar,
+            track,
+            thumb,
+            max,
+            pos,
+            page,
+        }
+    }
+
+    /// Ist eine senkrechte `ScrollBar` des Skins an die Bibliotheksliste `k` gebunden (F6b)?
+    pub(in crate::form) fn has_skin_scrollbar(&self, k: usize) -> bool {
+        (0..self.nodes.len())
+            .any(|s| self.scrollbar_target(s) == Some(super::scroll::ScrollTarget::Library(k)))
+    }
+
+    /// Ist `k` eine Bibliotheksliste (`MLTable`, `MLGroupingTree`)?
+    pub(in crate::form) fn is_library_list(&self, k: usize) -> bool {
+        self.nodes[k].link.as_deref().is_some_and(|l| {
+            l.eq_ignore_ascii_case("MLTable") || l.eq_ignore_ascii_case("MLGroupingTree")
+        })
+    }
+
+    /// (Zeilen gesamt, ganz sichtbare Zeilen, erste sichtbare, Zeilenabstand) der
+    /// Bibliotheksliste `k` (F6b, Bildlaufleisten des Skins).
+    pub(in crate::form) fn library_list_metrics(&self, k: usize) -> Option<(i32, i32, i32, i32)> {
+        let g = self.list_ops_geom(k).1?;
+        let lib = self.pin_source.library();
+        let (len, first) = match lib {
+            Some(l) if g.table => (l.rows.len(), l.scroll),
+            Some(l) => (l.tree.len(), l.tree_scroll),
+            None => (0, 0),
+        };
+        let vis = if g.pitch > 0 {
+            ((g.rows.h + g.pitch - g.rh) / g.pitch).max(1)
+        } else {
+            1
+        };
+        Some((len as i32, vis, first as i32, g.pitch.max(1)))
+    }
+
+    /// Gewünschter Bildlauf einer Bibliotheksliste durch eine `ScrollBar` des Skins (F6b):
+    /// (Tabelle?, erste sichtbare Zeile); der Player übernimmt ihn in seinen Inhalt.
+    pub fn take_library_scroll(&mut self) -> Option<(bool, usize)> {
+        self.library_scroll.take()
     }
 
     /// Textstil der Zeilen (`Font`) und Abstände `RowContentOffsets`.
@@ -866,6 +1025,8 @@ impl Form {
             if g.table {
                 m.table_rows = n;
                 m.max_hscroll = g.max_hscroll;
+                m.hbar = g.hbar;
+                m.vbar = g.vbar;
             } else {
                 m.tree_rows = n;
             }

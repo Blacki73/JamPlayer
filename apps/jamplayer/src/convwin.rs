@@ -1,10 +1,12 @@
 //! Dialog „Konverter“ (X4, JamPlayer-Festlegung): eigenes Fenster im Stil der Einstellungen.
 //!
-//! **Einstellen:** Format, Qualität (je Format; MP3: VBR/CBR und Stufe), Abtastrate (wie die
-//! Quelle, 44,1 oder 48 kHz), gleichzeitige Aufträge, Zielordner (Auswahl über die
+//! **Einstellen:** Format, Encoder („eingebaut“ oder „extern“, je Format gespeichert; F5),
+//! Qualität bzw. Stufe (je Format; MP3: VBR/CBR und Stufe), Bit-Tiefe (WAV/AIFF 16/24; FLAC,
+//! WavPack, Monkey's Audio auch „wie die Quelle“), Abtastrate (wie die Quelle, 44,1, 48,
+//! 88,2 oder 96 kHz), Dither, gleichzeitige Aufträge, Zielordner (Auswahl über die
 //! Dateiauswahl), Vorlage für Ordner und Namen (Textfeld) und ein Beispiel aus dem ersten
-//! Titel. Fehlt der Encoder des Formats, ist es ausgegraut, ein Hinweis nennt das Paket, und
-//! „Konvertieren“ ist gesperrt.
+//! Titel. Fehlt der gewählte Encoder, ist das Format ausgegraut, ein Hinweis nennt das Paket,
+//! und „Konvertieren“ ist gesperrt.
 //!
 //! **Lauf:** je laufender Datei Name und Fortschritt, darunter der Gesamtfortschritt;
 //! „Abbrechen“. **Ende:** Zusammenfassung, Fehlerliste, „In Playlist aufnehmen“ und
@@ -12,12 +14,12 @@
 
 use std::path::{Path, PathBuf};
 
-use jam_convert::format::{MP3_CBR, OPUS_KBPS};
+use jam_convert::format::{Engine, MP3_CBR, OPUS_KBPS, WAVPACK_LEVELS};
 use jam_convert::template::{self, Values};
 use jam_convert::{Encoders, FileState, FileStatus, Format, Mp3Mode};
 use jam_render::window::{Key, KeyModifiers, PointerButton, PointerEvent};
 use jam_render::{Pargb, Rect, Surface};
-use jam_session::settings::ConvertSettings;
+use jam_session::settings::{ConvertSettings, CONVERT_FORMATS, CONVERT_RATES};
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign};
 
@@ -40,24 +42,32 @@ const ROW_H: i32 = 32;
 const FIELD_H: i32 = 22;
 const FOOT_BTN: (i32, i32) = (150, 24);
 /// Formate in der Reihenfolge der Auswahl
-const FORMATS: [&str; 5] = ["wav", "flac", "vorbis", "mp3", "opus"];
-const RATES: [u32; 3] = [0, 44100, 48000];
+const FORMATS: [&str; 8] = CONVERT_FORMATS;
+const RATES: [u32; 5] = CONVERT_RATES;
+/// Bit-Tiefen von FLAC, WavPack, Monkey's Audio (0 = wie die Quelle)
+const DEPTHS: [u8; 3] = [0, 16, 24];
 
 /// Zeilen der Einstellungen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Format,
+    Engine,
     Quality,
+    Bits,
     Rate,
+    Dither,
     Jobs,
     Folder,
     Template,
 }
 
-const ROWS: [Row; 6] = [
+const ROWS: [Row; 9] = [
     Row::Format,
+    Row::Engine,
     Row::Quality,
+    Row::Bits,
     Row::Rate,
+    Row::Dither,
     Row::Jobs,
     Row::Folder,
     Row::Template,
@@ -96,6 +106,11 @@ pub enum Action {
 pub fn format_of(c: &ConvertSettings) -> Format {
     match c.format.as_str() {
         "wav" => Format::Wav { bits: c.wav_bits },
+        "aiff" => Format::Aiff { bits: c.wav_bits },
+        "wavpack" => Format::WavPack {
+            level: c.wavpack_level,
+        },
+        "ape" => Format::Ape { level: c.ape_level },
         "vorbis" => Format::Vorbis {
             quality: c.vorbis_quality,
         },
@@ -109,6 +124,11 @@ pub fn format_of(c: &ConvertSettings) -> Format {
             level: c.flac_level,
         },
     }
+}
+
+/// Externes Programm für das gewählte Format (Einstellung „Encoder“)?
+pub fn external_of(c: &ConvertSettings) -> bool {
+    c.external.contains(&c.format)
 }
 
 /// Zielordner aus den Einstellungen (leer: „konvertiert“ neben der ersten Quelle).
@@ -139,8 +159,31 @@ impl ConvModel {
         format_of(&self.cfg)
     }
 
+    /// Externes Programm gewählt?
+    pub fn external(&self) -> bool {
+        external_of(&self.cfg)
+    }
+
+    /// Weg zum gewählten Format (`None`: Programm fehlt).
+    pub fn engine(&self) -> Option<Engine> {
+        self.encoders.engine(self.format(), self.external())
+    }
+
     pub fn available(&self) -> bool {
-        self.encoders.available(self.format())
+        self.engine().is_some()
+    }
+
+    /// Lässt sich die Zeile bedienen?
+    pub fn enabled(&self, row: Row) -> bool {
+        let f = self.format();
+        match row {
+            Row::Format => self.available(),
+            // Wahl nur, wo es beides gibt
+            Row::Engine => f.has_builtin() && f.program().is_some(),
+            Row::Quality => !matches!(f, Format::Wav { .. } | Format::Aiff { .. }),
+            Row::Bits => f.lossless(),
+            _ => true,
+        }
     }
 
     pub fn jobs(&self) -> u32 {
@@ -167,6 +210,7 @@ impl ConvModel {
 
     /// Wert einer Zeile ändern (`dir` ±1).
     pub fn step(&mut self, row: Row, part: u8, dir: i32) {
+        let engine_choice = self.enabled(Row::Engine);
         let c = &mut self.cfg;
         let cycle = |k: usize, n: usize| (k as i32 + dir).rem_euclid(n as i32) as usize;
         let list16 = |list: &[u16], v: u16| {
@@ -182,8 +226,34 @@ impl ConvModel {
                 let k = FORMATS.iter().position(|f| *f == c.format).unwrap_or(1);
                 c.format = FORMATS[cycle(k, FORMATS.len())].into();
             }
+            Row::Engine => {
+                if engine_choice {
+                    let f = c.format.clone();
+                    if c.external.contains(&f) {
+                        c.external.retain(|x| *x != f);
+                    } else {
+                        c.external.push(f);
+                        c.external.sort();
+                    }
+                }
+            }
+            Row::Bits => match c.format.as_str() {
+                "wav" | "aiff" => c.wav_bits = if c.wav_bits == 16 { 24 } else { 16 },
+                "flac" | "wavpack" | "ape" => {
+                    let k = DEPTHS.iter().position(|b| *b == c.bits).unwrap_or(0);
+                    c.bits = DEPTHS[cycle(k, DEPTHS.len())];
+                }
+                _ => {}
+            },
+            Row::Dither => c.dither = !c.dither,
             Row::Quality => match c.format.as_str() {
-                "wav" => c.wav_bits = if c.wav_bits == 16 { 24 } else { 16 },
+                "wav" | "aiff" => {}
+                "wavpack" => {
+                    c.wavpack_level = (i32::from(c.wavpack_level) + dir)
+                        .clamp(0, i32::from(WAVPACK_LEVELS) - 1)
+                        as u8;
+                }
+                "ape" => c.ape_level = (i32::from(c.ape_level) + dir).clamp(1, 5) as u8,
                 "vorbis" => c.vorbis_quality = (c.vorbis_quality + dir as i8).clamp(-1, 10),
                 "mp3" if part == 0 => c.mp3_vbr = !c.mp3_vbr,
                 // V0 ist die beste Stufe: › = besser
@@ -223,8 +293,35 @@ impl ConvModel {
                     trf("conv.format.missing", &[("name", f.name())])
                 }
             }
+            Row::Engine => match (self.format().has_builtin(), self.external()) {
+                (true, false) => tr("conv.engine.builtin").into(),
+                _ => trf(
+                    "conv.engine.external",
+                    &[("prog", self.format().program().unwrap_or(""))],
+                ),
+            },
+            Row::Bits => match c.format.as_str() {
+                "wav" | "aiff" => trf("conv.bits", &[("n", &c.wav_bits.to_string())]),
+                "flac" | "wavpack" | "ape" if c.bits == 0 => tr("conv.bits.source").into(),
+                "flac" | "wavpack" | "ape" => trf("conv.bits", &[("n", &c.bits.to_string())]),
+                _ => trf("conv.bits", &[("n", "16")]),
+            },
+            Row::Dither => tr(if c.dither {
+                "conv.dither.on"
+            } else {
+                "conv.dither.off"
+            })
+            .into(),
             Row::Quality => match c.format.as_str() {
-                "wav" => trf("conv.bits", &[("n", &c.wav_bits.to_string())]),
+                "wav" | "aiff" => "–".into(),
+                "wavpack" => tr(match c.wavpack_level {
+                    0 => "conv.wv.fast",
+                    1 => "conv.wv.normal",
+                    2 => "conv.wv.high",
+                    _ => "conv.wv.extra",
+                })
+                .into(),
+                "ape" => trf("conv.level", &[("n", &c.ape_level.to_string())]),
                 "vorbis" => trf("conv.quality", &[("n", &c.vorbis_quality.to_string())]),
                 "mp3" if part == 0 => tr(if c.mp3_vbr { "conv.vbr" } else { "conv.cbr" }).into(),
                 "mp3" if c.mp3_vbr => format!("V{}", c.mp3_quality),
@@ -235,6 +332,7 @@ impl ConvModel {
             Row::Rate => match c.sample_rate {
                 0 => tr("conv.rate.source").into(),
                 44100 => "44,1 kHz".into(),
+                88200 => "88,2 kHz".into(),
                 r => format!("{} kHz", r / 1000),
             },
             Row::Jobs => self.jobs().to_string(),
@@ -246,7 +344,12 @@ impl ConvModel {
     fn label(row: Row) -> &'static str {
         tr(match row {
             Row::Format => "conv.format",
+            // steht rechts neben „Format“
+            Row::Engine => "conv.format",
             Row::Quality => "conv.quality.label",
+            Row::Bits => "conv.bits.label",
+            // steht rechts neben „Bit-Tiefe“ (ohne eigene Beschriftung)
+            Row::Dither => "conv.bits.label",
             Row::Rate => "conv.rate",
             Row::Jobs => "conv.jobs",
             Row::Folder => "conv.folder",
@@ -295,12 +398,41 @@ pub struct ConvPane {
     pub generation: u64,
 }
 
+/// Zeilen des Fensters; Encoder und Dither stehen rechts neben Format bzw. Bit-Tiefe (das
+/// Fenster muss auf 640×480 passen).
+const LINES: [&[Row]; 7] = [
+    &[Row::Format, Row::Engine],
+    &[Row::Quality],
+    &[Row::Bits, Row::Dither],
+    &[Row::Rate],
+    &[Row::Jobs],
+    &[Row::Folder],
+    &[Row::Template],
+];
+
+/// Zeile und Hälfte (`None`: ganze Breite) von `row`.
+fn slot(row: Row) -> (usize, Option<usize>) {
+    for (k, line) in LINES.iter().enumerate() {
+        if let Some(h) = line.iter().position(|r| *r == row) {
+            return (k, (line.len() > 1).then_some(h));
+        }
+    }
+    (0, None)
+}
+
 fn row_y(row: Row) -> i32 {
-    TOP + ROWS.iter().position(|r| *r == row).unwrap_or(0) as i32 * ROW_H
+    TOP + slot(row).0 as i32 * ROW_H
 }
 
 fn ctrl(row: Row, size: (u32, u32)) -> Rect {
-    Rect::new(CTRL_X, row_y(row), size.0 as i32 - CTRL_X - 16, FIELD_H)
+    let w = size.0 as i32 - CTRL_X - 16;
+    match slot(row).1 {
+        None => Rect::new(CTRL_X, row_y(row), w, FIELD_H),
+        Some(h) => {
+            let half = (w - 8) / 2;
+            Rect::new(CTRL_X + h as i32 * (half + 8), row_y(row), half, FIELD_H)
+        }
+    }
 }
 
 impl ConvPane {
@@ -561,20 +693,19 @@ impl ConvPane {
         let e = &self.edit;
         let caret = measure(look, &st, &e.text[..e.cursor]);
         let scroll = (caret - inner.w + 2).max(0);
-        if let Some((a, b)) = e.selection().filter(|_| self.editing) {
+        let sel = e.selection().filter(|_| self.editing).map(|(a, b)| {
             let (xa, xb) = (
                 measure(look, &st, &e.text[..a]),
                 measure(look, &st, &e.text[..b]),
             );
-            let sr = Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2);
-            s.fill_rect(sr, Pargb::from_argb(c.select), &inner);
-        }
+            Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2)
+        });
         let clip = inner.intersect(&s.bounds());
         let tr_ = Rect::new(inner.x - scroll, inner.y, inner.w + scroll + 2000, inner.h);
         if !e.text.is_empty() {
             if let Some(l) = text::layout_text_in(&look.fonts, &st, &e.text, tr_, clip, s.bounds())
             {
-                text::draw_mask(s, &l.mask, l.color, &clip);
+                jam_ui::draw_edit_text(s, &l, sel, clip);
             }
         }
         if self.editing {
@@ -606,13 +737,15 @@ impl ConvPane {
         let look = &self.look;
         let w = size.0 as i32;
         for row in ROWS {
-            draw_text(
-                s,
-                look,
-                &style(look, false),
-                ConvModel::label(row),
-                Rect::new(LABEL_X, row_y(row), CTRL_X - LABEL_X - 8, FIELD_H),
-            );
+            if slot(row).1.is_none_or(|h| h == 0) {
+                draw_text(
+                    s,
+                    look,
+                    &style(look, false),
+                    ConvModel::label(row),
+                    Rect::new(LABEL_X, row_y(row), CTRL_X - LABEL_X - 8, FIELD_H),
+                );
+            }
             match row {
                 Row::Folder => {
                     let r = ctrl(row, size);
@@ -624,7 +757,7 @@ impl ConvPane {
                 }
                 Row::Template => self.render_input(s, ctrl(row, size)),
                 _ => {
-                    let on = row != Row::Format || self.model.available();
+                    let on = self.model.enabled(row);
                     for (part, r) in self.fields(row, size) {
                         choice(s, look, c, r, &self.model.value(row, part), on);
                     }
@@ -660,13 +793,11 @@ impl ConvPane {
         if !self.model.available() {
             let mut st = style(look, false);
             st.color = c.error;
-            let msg = trf(
-                "conv.missing",
-                &[
-                    ("prog", f.program().unwrap_or("")),
-                    ("pkg", f.package().unwrap_or("")),
-                ],
-            );
+            let prog = f.program().unwrap_or("");
+            let msg = match f.package() {
+                Some(pkg) => trf("conv.missing", &[("prog", prog), ("pkg", pkg)]),
+                None => trf("conv.missing.nopkg", &[("prog", prog)]),
+            };
             draw_text(
                 s,
                 look,
@@ -852,10 +983,40 @@ mod tests {
         assert_eq!(m.cfg.flac_level, 8);
         assert_eq!(m.example(), "Band/Platte/01 - Lied.flac");
         assert_eq!(m.folder(), PathBuf::from("/m/a/konvertiert"));
+        // FLAC: eingebaut (Vorgabe) oder extern
+        assert_eq!(m.value(Row::Engine, 0), "eingebaut");
+        assert_eq!(m.engine(), Some(Engine::Builtin));
+        m.step(Row::Engine, 0, 1);
+        assert_eq!(m.value(Row::Engine, 0), "extern (flac)");
+        assert_eq!(m.engine(), Some(Engine::External));
+        assert_eq!(m.cfg.external, ["flac"]);
+        m.step(Row::Engine, 0, 1);
+        assert!(m.cfg.external.is_empty());
+        // Bit-Tiefe: wie die Quelle → 16 → 24
+        assert_eq!(m.value(Row::Bits, 0), "wie die Quelle");
+        m.step(Row::Bits, 0, 1);
+        assert_eq!(m.value(Row::Bits, 0), "16 bit");
+        m.step(Row::Dither, 0, 1);
+        assert!(!m.cfg.dither);
+        assert_eq!(m.value(Row::Dither, 0), "Dither aus");
+        // WavPack: Stufen mit Namen, eingebaut
+        m.step(Row::Format, 0, 1);
+        assert_eq!(m.format(), Format::WavPack { level: 1 });
+        assert_eq!(m.value(Row::Quality, 0), "normal");
+        m.step(Row::Quality, 0, 1);
+        assert_eq!(m.value(Row::Quality, 0), "hoch");
+        assert!(m.available());
+        // Monkey's Audio: nur extern, `mac` fehlt
+        m.step(Row::Format, 0, 1);
+        assert_eq!(m.format(), Format::Ape { level: 2 });
+        assert!(!m.available());
+        assert!(!m.enabled(Row::Engine));
+        assert_eq!(m.value(Row::Engine, 0), "extern (mac)");
         // MP3: zwei Felder; VBR › = bessere Stufe
         m.step(Row::Format, 0, 1);
         m.step(Row::Format, 0, 1);
         assert_eq!(m.cfg.format, "mp3");
+        assert!(!m.enabled(Row::Engine));
         assert!(m.split(Row::Quality));
         assert_eq!(m.value(Row::Quality, 1), "V2");
         m.step(Row::Quality, 1, 1);
@@ -875,6 +1036,9 @@ mod tests {
         // Rate, Aufträge
         m.step(Row::Rate, 0, 1);
         assert_eq!(m.value(Row::Rate, 0), "44,1 kHz");
+        m.step(Row::Rate, 0, 1);
+        m.step(Row::Rate, 0, 1);
+        assert_eq!(m.value(Row::Rate, 0), "88,2 kHz");
         assert_eq!(m.jobs(), 4);
         m.step(Row::Jobs, 0, -1);
         assert_eq!(m.jobs(), 3);
@@ -884,10 +1048,42 @@ mod tests {
         assert_eq!(m.jobs(), 8);
     }
 
+    /// Encoder und Dither stehen rechts neben Format bzw. Bit-Tiefe; alle Felder getrennt
+    /// treffbar, das Fenster bleibt 540×400 (passt auf 640×480).
+    #[test]
+    fn paired_rows_hit_separately() {
+        let p = pane(Encoders::only(&["flac"]));
+        let size = CONV_SIZE;
+        assert!(size.1 <= 400);
+        for row in ROWS {
+            if matches!(row, Row::Folder | Row::Template) {
+                continue;
+            }
+            for t in [Target::Prev(row, 0), Target::Next(row, 0)] {
+                let (x, y) = p.target_center(t, size).unwrap();
+                assert_eq!(p.hit(x, y, size), Some(t), "{t:?}");
+            }
+        }
+        assert_eq!(row_y(Row::Engine), row_y(Row::Format));
+        assert_eq!(row_y(Row::Dither), row_y(Row::Bits));
+        assert!(ctrl(Row::Format, size).right() < ctrl(Row::Engine, size).x);
+        // Beispiel und Hinweise enden über der Fußleiste
+        assert!(
+            row_y(Row::Template) + ROW_H + 2 * (FIELD_H + 4) + FIELD_H <= size.1 as i32 - FOOT_H
+        );
+    }
+
     #[test]
     fn missing_encoder_blocks_start() {
         let mut p = pane(Encoders::only(&[]));
         let size = CONV_SIZE;
+        // FLAC geht eingebaut immer, extern nur mit `flac`
+        assert!(p.model.available());
+        p.activate(Target::Next(Row::Engine, 0));
+        assert!(!p.model.available());
+        assert!(p.render(size).is_some());
+        p.activate(Target::Next(Row::Engine, 0));
+        p.model.cfg.format = "vorbis".into();
         assert!(!p.model.available());
         let (x, y) = p.target_center(Target::Button(0), size).unwrap();
         assert_eq!(p.hit(x, y, size), None, "gesperrt");
@@ -895,9 +1091,12 @@ mod tests {
             p.key(Some(Key::Enter), None, KeyModifiers::default()),
             Action::Redraw
         );
-        // WAV geht immer
+        // Monkey's Audio fehlt auch, WavPack ist eingebaut
         p.activate(Target::Prev(Row::Format, 0));
-        assert_eq!(p.model.cfg.format, "wav");
+        assert_eq!(p.model.cfg.format, "ape");
+        assert_eq!(p.activate(Target::Button(0)), Action::Redraw);
+        p.activate(Target::Prev(Row::Format, 0));
+        assert_eq!(p.model.cfg.format, "wavpack");
         assert_eq!(p.activate(Target::Button(0)), Action::Start);
         assert!(p.render(size).is_some());
     }

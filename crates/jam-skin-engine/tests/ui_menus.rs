@@ -141,6 +141,11 @@ fn button(name: &str, r: (i32, i32, i32, i32), extra: Vec<Element>) -> Element {
 /// `PopupMenu = pmMainMenu` ohne Aktion, `ListBtn` (40, 6, 12, 11) mit `pmPlaylistList` und
 /// Aktion.
 fn skin(with_menu: bool) -> Skin {
+    skin_with(with_menu, Vec::new())
+}
+
+/// Wie [`skin`], `MenuBtn` und `ListBtn` durch `buttons` ersetzt (falls nicht leer).
+fn skin_with(with_menu: bool, buttons: Vec<Element>) -> Skin {
     let mut c = Element::new("controls");
     c.children = vec![
         button(
@@ -163,6 +168,9 @@ fn skin(with_menu: bool) -> Skin {
             ],
         ),
     ];
+    if !buttons.is_empty() {
+        c.children = buttons;
+    }
     let root = Element::new("item")
         .attr("class", "LayoutContainer")
         .attr("name", "Root")
@@ -407,7 +415,137 @@ fn form_buttons_request_menus() {
     );
     f.pointer_up(45, 10, MouseButton::Right);
     assert_eq!(PopupMenu::parse("PMSORTING"), Some(PopupMenu::Sorting));
-    assert_eq!(PopupMenu::parse("pmQuickOptions"), None);
+    assert_eq!(
+        PopupMenu::parse("pmQuickOptions"),
+        Some(PopupMenu::QuickOptions)
+    );
+}
+
+/// Merkt sich gemeldete unbekannte Menüs (F6a).
+#[derive(Debug, Default)]
+struct Probe {
+    menus: std::sync::Mutex<Vec<String>>,
+    locked: std::sync::Mutex<Vec<String>>,
+}
+
+impl jam_skin_engine::ActionHandler for Probe {
+    fn execute(&self, _name: &str) -> bool {
+        false
+    }
+    fn set_slider(&self, _source: &str, _pin: &str, _value: f64) -> bool {
+        false
+    }
+    fn unknown_menu(&self, name: &str) {
+        self.menus.lock().unwrap().push(name.to_owned());
+    }
+    fn unavailable_pressed(&self, name: &str) {
+        self.locked.lock().unwrap().push(name.to_owned());
+    }
+    fn no_effect(&self, element: &str) {
+        self.locked.lock().unwrap().push(format!("ohne:{element}"));
+    }
+}
+
+/// F6b (Bedienprobe 414): Ein gesperrter Knopf (Aktion im Ruhezustand nicht verfügbar) meldet
+/// den Druck, statt still nichts zu tun.
+#[test]
+fn locked_button_reports_press() {
+    let bind = nested(
+        "Bindings",
+        vec![Element::new("link")
+            .attr("Source", "acPlayerStopAtEnd")
+            .attr("SourcePin", "Action")
+            .attr("TargetPin", "Action")],
+    );
+    let s = skin_with(true, vec![button("Dots", (0, 0, 10, 10), vec![bind])]);
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.set_pin_source(Arc::new(
+        jam_skin_engine::PlaybackState::default().pin_source(),
+    ));
+    f.layout((100, 40));
+    assert!(
+        !f.nodes()[f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("Dots"))
+            .unwrap()]
+        .available
+    );
+    f.pointer_down(5, 5, MouseButton::Left);
+    assert!(!f.pointer_up(5, 5, MouseButton::Left).acted);
+    assert_eq!(
+        *probe.locked.lock().unwrap(),
+        ["acPlayerStopAtEnd".to_owned()]
+    );
+    // Knopf ganz ohne Bindung, Menü und Skript
+    let s = skin_with(true, vec![button("Bare", (0, 0, 10, 10), vec![])]);
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.layout((100, 40));
+    f.pointer_down(5, 5, MouseButton::Left);
+    assert!(!f.pointer_up(5, 5, MouseButton::Left).acted);
+    assert_eq!(*probe.locked.lock().unwrap(), ["ohne:Bare".to_owned()]);
+}
+
+/// F6a (BUG-027/033): `pmDelete`, `pmManagePlaylist`, `pmUtilities` öffnen ihr Menü; ein
+/// Knopf an `prvBookmarks.ContextMenu` (Katalog) öffnet die Lesezeichen, auch wenn die Bindung
+/// `TargetPin = Action` hat; ein unbekanntes `PopupMenu` wird gemeldet.
+#[test]
+fn more_popup_menus_and_bookmarks() {
+    let ctx = nested(
+        "Bindings",
+        vec![Element::new("link")
+            .attr("Source", "prvBookmarks")
+            .attr("SourcePin", "ContextMenu")
+            .attr("TargetPin", "Action")],
+    );
+    let s = skin_with(
+        true,
+        vec![
+            button("Del", (0, 0, 10, 10), vec![prop("PopupMenu", "pmDelete")]),
+            button(
+                "Mgr",
+                (10, 0, 10, 10),
+                vec![prop("PopupMenu", "pmManagePlaylist")],
+            ),
+            button(
+                "Utl",
+                (20, 0, 10, 10),
+                vec![prop("PopupMenu", "pmUtilities")],
+            ),
+            button("Star", (30, 0, 10, 10), vec![ctx]),
+            button("Odd", (40, 0, 10, 10), vec![prop("PopupMenu", "pmJump")]),
+        ],
+    );
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.layout((100, 40));
+    let mut click = |x: i32| {
+        f.pointer_down(x, 5, MouseButton::Left);
+        f.pointer_up(x, 5, MouseButton::Left).menu
+    };
+    assert_eq!(
+        click(5),
+        Some(MenuRequest::Button(PopupMenu::Delete, 0, 10))
+    );
+    assert_eq!(
+        click(15),
+        Some(MenuRequest::Button(PopupMenu::ManagePlaylist, 10, 10))
+    );
+    assert_eq!(
+        click(25),
+        Some(MenuRequest::Button(PopupMenu::Utilities, 20, 10))
+    );
+    assert_eq!(
+        click(35),
+        Some(MenuRequest::Button(PopupMenu::Bookmarks, 30, 10))
+    );
+    assert_eq!(click(45), None);
+    assert_eq!(*probe.menus.lock().unwrap(), vec!["pmJump".to_owned()]);
 }
 
 /// Ohne Gruppe `menu`: Vorgabe (Rückfrage 161).
@@ -608,4 +746,86 @@ fn screen_edges() {
     st.key(MenuKey::Right);
     let s = st.levels()[1].rect;
     assert_eq!(s.right(), r.x + 2, "links vom Elternmenü");
+}
+
+/// F6b (BUG-039): Ein Knopf, dessen Beschriftung an `prvMusicLibraryManager.GroupingPresets`
+/// gebunden ist (ohne Aktion und `PopupMenu`), öffnet die Gruppierungsvorlagen.
+#[test]
+fn grouping_button_opens_presets() {
+    let bind = nested(
+        "Bindings",
+        vec![Element::new("link")
+            .attr("Source", "prvMusicLibraryManager")
+            .attr("SourcePin", "GroupingPresets")
+            .attr("TargetPin", "DisplayValue")],
+    );
+    let s = skin_with(true, vec![button("Grp", (0, 0, 10, 10), vec![bind])]);
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.layout((100, 40));
+    f.pointer_down(5, 5, MouseButton::Left);
+    let r = f.pointer_up(5, 5, MouseButton::Left);
+    assert!(matches!(
+        r.menu,
+        Some(MenuRequest::Button(PopupMenu::GroupingPresets, _, _))
+    ));
+    assert!(probe.locked.lock().unwrap().is_empty());
+}
+
+/// `pmMisc` (F6c, `ui-menus.md` §5): Menü am oberen Rand des Knopfs (öffnet nach oben).
+#[test]
+fn misc_button_opens_above() {
+    let s = skin_with(
+        true,
+        vec![button(
+            "Misc",
+            (20, 30, 16, 15),
+            vec![prop("PopupMenu", "pmMisc")],
+        )],
+    );
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    f.layout((100, 60));
+    f.pointer_down(25, 35, MouseButton::Left);
+    let r = f.pointer_up(25, 35, MouseButton::Left);
+    assert_eq!(r.menu, Some(MenuRequest::Button(PopupMenu::Misc, 20, 30)));
+}
+
+/// F6c: Kurzinfo – `Hint` aus dem Skin, sonst die Aktion des Knopfs; ohne beides keine.
+#[test]
+fn tooltip_hint_and_action() {
+    let bind = |src: &str| {
+        nested(
+            "Bindings",
+            vec![Element::new("link")
+                .attr("Source", src)
+                .attr("SourcePin", "Action")
+                .attr("TargetPin", "Action")],
+        )
+    };
+    let s = skin_with(
+        true,
+        vec![
+            button(
+                "Play",
+                (0, 0, 10, 10),
+                vec![bind("acPlayerPlay"), prop("Hint", "Abspielen!")],
+            ),
+            button("Stop", (20, 0, 10, 10), vec![bind("acPlayerStop")]),
+            button("Leer", (40, 0, 10, 10), vec![]),
+        ],
+    );
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    f.layout((100, 40));
+    let t = f.tooltip_at(5, 5).unwrap();
+    assert_eq!(t.hint.as_deref(), Some("Abspielen!"));
+    assert_eq!(t.action.as_deref(), Some("acPlayerPlay"));
+    let t2 = f.tooltip_at(25, 5).unwrap();
+    assert_eq!(
+        (t2.hint, t2.action.as_deref()),
+        (None, Some("acPlayerStop"))
+    );
+    assert!(t2.target != t.target);
+    assert!(f.tooltip_at(45, 5).is_none());
+    assert!(f.tooltip_at(80, 30).is_none());
 }

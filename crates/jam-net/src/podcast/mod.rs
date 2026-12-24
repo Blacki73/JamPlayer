@@ -10,6 +10,7 @@
 
 pub mod feed;
 pub mod opml;
+pub mod search;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

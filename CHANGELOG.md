@@ -1,5 +1,198 @@
 # Änderungen
 
+## 0.9.0 – Testversion „Formate“ (2026-12-24)
+
+**Hinweis zu älteren Versionen:** Den Paketen 0.5.0–0.8.0 fehlten die Lizenzhinweise der MIT/BSD/Apache/ISC/Zlib-Bibliotheken; ab 0.9.0 vollständig enthalten. Die alten GitHub-Releases erhalten einen Hinweis und die Lizenzdatei als Anhang.
+
+Schwerpunkt: Formate (F1–F7) – Player und Skin-Editor als getrennte Pakete, neue verlustfreie
+und verlustbehaftete Formate, DSD, Tracker-Module und MIDI, eingebaute Encoder im Konverter;
+dazu die Fehlerbehebungen aus der Testversion 0.8.0 (Playlist, Titelleiste, Musikbibliothek,
+Skin-Editor), Playlist „Podcasts“ mit Podcast-Suche, eigene Aktionsnamen, Kurzinfos und das
+Playlist-Menü „Weiteres“ (F6a–F6c).
+
+### Neu
+
+- **Getrennte Pakete (F1), eigenes Editor-Symbol und schnellere CI (F5b):** Player und
+  Skin-Editor als eigene .deb und AppImages, der Editor mit eigenem Symbol; `make ci` etwa
+  100 s statt 750 s (Details unter „Geändert“).
+- **Verlustfreie Formate (F2):** WavPack (`.wv`; Hybrid mit `.wvc` daneben verlustfrei, ohne
+  `.wvc` die verlustbehaftete Fassung), TTA (`.tta`, 16/24 Bit, seit F6c auch 8 Bit) und Monkey's Audio (`.ape`,
+  alle Kompressionsstufen) spielen bitgleich, mit sample-genauem Spulen und lückenlosen
+  Übergängen; 8/16/24/32 Bit, bei WavPack auch Gleitkomma, Mehrkanal mit
+  Lautsprecherbelegung. Dekoder: `oxideav-wavpack`, `oxideav-tta`, `oxideav-ape` (reines Rust,
+  MIT). Tags: APEv2 lesen und schreiben (Dateiinfo, Bibliothek, Konverter) samt Titelbild
+  `Cover Art (Front)`; ID3v1 am Dateiende als Rückfall gelesen und beim Speichern
+  mitgeschrieben. Die drei Formate zählen beim Ordner-Durchsuchen und in der Bibliothek,
+  der Konverter nimmt sie als Quelle (Rückfragen 376–382).
+- **Verlustbehaftete Formate (F3):** Musepack SV8 (`.mpc`, gestreamt, lückenlos, mit
+  APEv2-Tags, Titelbild und ReplayGain aus Tag oder Kopf), AC-3 und E-AC-3 (`.ac3`,
+  `.eac3`/`.ec3`) und der DTS-Kern (`.dts`, auch DTS in WAV mit 14/16-Bit-Wörtern), die drei
+  letzten auch als Spur in MKA/MKV/MP4; Mehrkanal (5.1) mit Lautsprecherbelegung, Spulen,
+  Dauer, Bitrate und Dateiinfo aus den Rahmenköpfen. Dekoder: `musepack-rs` (BSD-3),
+  `oxideav-ac3`, `oxideav-dts` (MIT), reines Rust. Die Formate zählen beim
+  Ordner-Durchsuchen, in der Bibliothek und als Konverter-Quelle. Musepack SV7 wird nicht
+  abgespielt: vorher mit `mpc2sv8` (musepack-tools) verlustfrei nach SV8 umwandeln
+  (Rückfragen 383–390).
+- **Opus (F3/F4):** Ogg Opus spielt mit `symphonia-opus` (reines Rust, MPL-2.0): lückenlos
+  (Pre-Skip, Endkürzung), Mehrkanal in Lautsprecherreihenfolge, Spulen, Titelbild
+  (`METADATA_BLOCK_PICTURE`), R128-Gain als ReplayGain-Ersatz. `.opus` zählt beim
+  Ordner-Durchsuchen, in der Bibliothek, im Dateidialog und als Konverter-Quelle. Die
+  Lizenzhinweise der MPL-2.0-Bibliotheken (symphonia, symphonia-opus) liegen im Paket unter
+  `/usr/share/doc/jamplayer/` (`THIRD-PARTY`, `MPL-2.0`; Entscheidung 386, Rückfrage 398).
+- **DSD (F4):** DSF und DSDIFF (`.dsf`, `.dff`, DSD64 bis DSD512) werden in PCM gewandelt –
+  eigener linearphasiger Tiefpass mit Dezimation auf 88,2 kHz (Vorgabe) oder 176,4 kHz
+  (Einstellungen → Wiedergabe → „DSD → PCM“), sample-genaues Spulen, Mehrkanal mit
+  Lautsprecherbelegung. Pegel nach der −6-dB-Konvention: der SACD-Referenzpegel (50 %
+  Modulation) erscheint mit −6 dBFS, nichts wird angehoben. Tags aus ID3v2 (DSF, DSDIFF) bzw.
+  `DIIN` (DSDIFF), Dateiinfo mit DSD-Rate (Rückfragen 391–393, 397).
+- **Tracker-Module (F4):** MOD, S3M, XM und IT spielen über `xmrsplayer` (reines Rust, MIT);
+  Dauer bis zur ersten Wiederholung des Liedes, Spulen auf Zeilenanfang, Liedtitel als Titel,
+  Instrumentennamen als Kommentar (Rückfrage 394).
+- **MIDI (F4):** `.mid`, `.midi`, `.kar`, `.rmi` mit einer SoundFont (SF2), die in den
+  Einstellungen unter „Wiedergabe“ gewählt wird; Synthesizer `rustysynth` (reines Rust,
+  MIT), eigener Sequenzer mit Tempokarte. Ohne SoundFont erscheint eine Meldung, Dateiinfo und
+  Bibliothek (Titel, Dauer) gehen trotzdem. Es wird keine SoundFont mitgeliefert
+  (Rückfragen 395, 396).
+- **Konverter mit eingebauten Encodern (F5):** WAV, AIFF, FLAC und WavPack (verlustfrei)
+  schreibt JamPlayer selbst (reines Rust: eigene WAV/AIFF-Schreiber, `flac-codec`,
+  `oxideav-wavpack`) – das ist die Vorgabe, ein externes Programm ist dafür nicht mehr nötig.
+  Externe Encoder bleiben je Format wählbar (Zeile „Format“, rechts „eingebaut“/„extern“):
+  `flac`, `wavpack`, `mac` (Monkey's Audio, neu als Ziel), `oggenc`, `lame`, `opusenc`.
+  Neue Einstellungen: Bit-Tiefe (WAV/AIFF 16/24; FLAC, WavPack, Monkey's Audio auch „wie die
+  Quelle“), Dither (TPDF, Vorgabe an, nur wenn Auflösung verloren geht), Abtastrate auch
+  88,2 und 96 kHz; WavPack-Stufen schnell bis sehr hoch. Tags, Titelbild, mehrere Aufträge,
+  Fortschritt und Abbruch wie bisher. DSD, Tracker-Module und MIDI (mit SoundFont) lassen
+  sich ebenfalls umwandeln (Rückfragen 399–404).
+- **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
+  (alle bekannten Endungen), seit F6c je Formatgruppe einen Filter, „Playlists“ und „Alle
+  Dateien“ (Portal, zenity, kdialog).
+- `jamplayer --help` nennt die unterstützten Formate.
+- **Playlist-Menü „Weiteres“ (F6c):** der Knopf mit drei Punkten (`pmMisc`) öffnet über dem
+  Knopf: Laufenden Titel zeigen, Tags neu lesen (alle/markierte), Titelliste als Textdatei
+  speichern, Rückgängig/Wiederholen (ausgegraut), Neue Dateien suchen, Fehlende Dateien
+  suchen…, Alle markieren, Alle verfügbaren markieren, Markierung aufheben (Rückfragen
+  421–423).
+- **Podcasts in eigener Playlist (F6c):** Playlist „Podcasts“, je Podcast eine Gruppe
+  (Titel als Album, Autor als Interpret); nur ungehörte Folgen, gehörte gehen beim nächsten
+  Abgleich; neue Folgen landen beim Aktualisieren in ihrer Gruppe. Radio-Einträge bleiben
+  unberührt (Rückfrage 424).
+- **Podcast-Suche (F6c):** „Podcast abonnieren“ sucht über die iTunes Search API (Apple
+  Podcasts): Bild, Titel, Autor, Genre, „Abonnieren“, Link zur Podcast-Seite; Land aus der
+  Sprache, einstellbar; höchstens 20 Anfragen je Minute, Ergebnisse eine Stunde
+  zwischengespeichert. Die Feed-Adresse lässt sich im selben Dialog eingeben (Rückfrage 428).
+- **Eigene Aktionsnamen (F6c):** Tabelle der Skin-Aktionen mit eigenen Namen
+  (`docs/spec/eigene-aktionsnamen.md`, `jamplayer --action-names`); Meldungen nennen nur noch
+  eigene Namen (Rückfrage 427).
+- **Kurzinfos (F6c):** Knöpfe zeigen nach kurzem Verweilen den `Hint` des Skins, sonst die
+  Bezeichnung ihrer Aktion (Hauptfenster, abgelöste Playlist, Bibliothek); abschaltbar unter
+  „Oberfläche“ (Rückfragen 425, 426).
+- **Formate (F6c):** TTA mit 8 Bit (eigene Dekodierung); Einstellung „DSD +6 dB (mit
+  Begrenzer)“, Vorgabe aus; ohne gewählte SoundFont wird `/usr/share/sounds/sf2/` durchsucht
+  (das .deb schlägt `fluid-soundfont-gm` vor); Tags von DSF schreibbar (ID3v2) (Rückfragen
+  430–433).
+
+### Geändert
+
+- **Pakete getrennt (F1):** Player und Skin-Editor sind eigene Pakete – `jamplayer` und
+  `jamplayer-skin-editor` (.deb, zusammen installierbar; der Player schlägt den Editor vor,
+  der Editor hängt nicht vom Player ab) sowie `JamPlayer-<v>-x86_64.AppImage` (nur Player) und
+  `JamSkinEditor-<v>-x86_64.AppImage` (nur Editor, eigene Desktop-Datei und Metainfo
+  `io.github.blacki73.JamPlayer.SkinEditor`, Schriften enthalten). Das Player-AppImage kennt
+  `--skin-editor` nicht mehr.
+- Mindestversion von Rust (MSRV) 1.95 (wegen der neuen Dekoder).
+- `.deb`: `flac` ist nicht mehr empfohlen, sondern wie `wavpack` nur vorgeschlagen
+  (Suggests), weil der Konverter FLAC und WavPack selbst schreibt.
+- AC-3/E-AC-3/DTS-Rohströme: vorhandene Tags (ID3v2 am Anfang, APEv2/ID3v1 am Ende) werden
+  gelesen, nie geschrieben (Antwort 390).
+- **Eigenes Symbol für den Skin-Editor (F5b):** Desktop-Datei, .deb, AppImage und das
+  Fensterbild des Editors zeigen das Editor-Symbol des Projektinhabers (SVG und PNG 32–256
+  unter der App-ID `io.github.blacki73.JamPlayer.SkinEditor`). Das Editorfenster meldet als
+  WM_CLASS `jam-skin-editor` / `io.github.blacki73.JamPlayer.SkinEditor` und unter Wayland die
+  App-ID des Editors; `StartupWMClass` der Desktop-Datei passt dazu (Rückfragen 375, 405).
+- **Schnellere CI (F5b):** `make ci` baut einmal und lässt die Teststufen gleichzeitig laufen
+  (Oberflächentests in drei Teilen, je eigener Bildschirm und Session-Bus, Protokolle je
+  Stufe); Abhängigkeiten auch im Entwicklungsbau optimiert, Unit-Tests mit so vielen Threads
+  wie Kerne. Auf der Entwicklungsmaschine etwa 100 s statt 750 s (Rückfragen 406–408, BUG-044, BUILD.md).
+- **Aktionen der Skins (F6a):** Viele Katalog-Aktionen sind jetzt angebunden, u. a.
+  Einstellungen (`acOptions`), Minimieren (`<Formular>.Minimize`), „Immer im Vordergrund“ und
+  Musikbibliothek als Umschalter mit Zustand am Knopf, Entfernen-, Sortier- und
+  Playlist-Aktionen, Schnellsuche und erweiterte Suche, Lesezeichen, Bewertung des laufenden
+  Titels. Meldungen über nicht unterstützte Aktionen und Menüs nennen eigene Namen
+  (`JAMPMainForm.…` statt `AIMPMainForm.…`); auch unbekannte Knopfmenüs werden gemeldet
+  (Rückfragen 409–415).
+
+### Behoben
+
+- **Playlist (F6a):** Bildlaufleiste erscheint auch, wenn der Skin sie an `Playlist` bzw. den
+  alten Pin `Scrolling` bindet (BUG-026). Knopfmenüs „Entfernen“, „Playlist verwalten“,
+  „Schnelleinstellungen“, „Werkzeuge“, Gruppierungsvorlagen und Lesezeichen
+  (BUG-027, BUG-033). Sortieren nach Album und nach Ordner (BUG-028). Beim Ziehen eine
+  Einfügelinie und die Anzahl neben der Maus; Alben (Gruppenköpfe) lassen sich ziehen
+  (BUG-031). Strg+C/X/V kopieren bzw. verschieben Titel zwischen Playlists (auch als
+  Dateiliste für andere Programme), Ziehen auf eine Registerkarte verschiebt, mit Strg kopiert
+  (BUG-032).
+- **Eingabefelder (F6a):** Markierter Text ist im Suchfeld zu sehen (Skin-Farben
+  `SelectionColor`/`SelectionTextColor`, sonst Blau mit weißer Schrift) und in den eigenen
+  Dialogen kontrastreich (BUG-030). Schreibmarke und Markierung sitzen in Umbenennen,
+  Adresse, Dateiinfo und intelligenter Playlist genau am Text; Löschen trifft die markierten
+  Zeichen (BUG-034).
+- **Hauptfenster (F6a):** Titelleisten-Knöpfe Einstellungen, Minimieren und „Immer im
+  Vordergrund“ (BUG-036), Bibliotheksknopf (BUG-037), `acSearchQuick`/`acSearchAdvanced`
+  (BUG-029).
+- **Musikbibliothek (F6b):** Fenster frei in der Größe änderbar (BUG-038). Die
+  Gruppierungsauswahl öffnet ihre Liste (BUG-039). Bildlaufleisten der Titelliste in beide
+  Richtungen, auch die des Skins (BUG-040). Der Buchstabenindex zeigt ohne Gruppierung die
+  Anfangsbuchstaben der Interpreten (BUG-041). Kein Ruckeln der Visualisierung mehr bei offener
+  Bibliothek: der Inhalt wird nicht mehr bei jedem Takt kopiert und neu gezeichnet (BUG-042).
+- **Skin-Editor (F6b):** Rückmeldung unter der Maus in Listen, Knöpfen und Vorschau (Rahmen um
+  das Element); Doppelklick auf ein Bild bzw. Skript öffnet den Textur- bzw. Skript-Editor
+  (BUG-043).
+- **Bedienung (F6b):** Escape schließt die eigenen Dialoge auch ohne Fenstermanager (der
+  Dialog bekommt die Tastatur selbst). Strg+V fügt nach dem fokussierten Titel ein. Ein
+  gesperrter Knopf bzw. ein Knopf ohne Aktion meldet sich auf stderr.
+- **Radio/HLS (F6c):** Der Stream-Titel wechselt, wenn der neue Abschnitt hörbar wird, nicht
+  schon beim Laden (BUG-045).
+- **CI (F5b):** `make ci` baute in jedem Lauf Teile neu (BUG-044).
+- Kein Fehler: Das Pandemic-Hauptfenster lässt sich nur in der Höhe ändern – die Breite gibt
+  der Skin vor, wie in der Referenz (BUG-035).
+
+### Bekannte Grenzen
+
+- **Ganze Datei im Speicher (F2/F3):** WavPack, TTA, Monkey's Audio sowie AC-3/E-AC-3/DTS
+  als Rohstrom werden beim Öffnen ganz in den Speicher gelesen und lassen sich nicht als
+  Netzstrom abspielen (Rückfragen 379, 388).
+- **Nicht abspielbar:** Musepack SV7 (vorher mit `mpc2sv8` verlustfrei nach SV8 umwandeln),
+  Monkey's Audio mit Gleitkomma, DSDIFF mit DST-Kompression (nur erkannt), WMA (Rückfrage
+  387), HE-AAC/AAC+ (symphonia kann nur AAC-LC), Soundtracker-MODs mit 15 Samples (ohne
+  Kennung, werden nicht erkannt), SF3-SoundFonts.
+- **DSD:** kein DoP (DSD an den DAC), immer Wandlung in PCM (Rückfrage 393). „DSD +6 dB“
+  begrenzt weich je Sample, ohne Vorschau (Rückfrage 430).
+- **DTS, AC-3:** DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS ohne Gapless-Angaben (die
+  Kodierverzögerung von 256 bzw. 512 Samples bleibt als kurze Stille am Anfang).
+- **Spulen:** Tracker-Module nur zeilengenau; bei MIDI fehlen Noten, die vor der
+  Sprungstelle angeschlagen wurden.
+- **Tags:** DSDIFF, Module und MIDI nur lesbar (DSF schreibbar); AC-3/E-AC-3/DTS-Rohströme
+  nur lesen (Antwort 390).
+- **Konverter (F5):** Ogg Vorbis, MP3 und Opus brauchen weiter die externen Programme; AAC ist
+  kein Ziel (Rückfragen 400–403); Monkey's Audio nur mit `mac` (kein Debian-Paket).
+  **Tempo der eingebauten Encoder:** WavPack etwa 20-fache statt 260-fache Echtzeit von
+  `wavpack` bei „normal“, FLAC etwa ein Viertel so schnell wie `flac` bei gleicher Größe.
+- **Playlist:** Rückgängig/Wiederholen im Menü „Weiteres“ ist ausgegraut – es gibt noch keinen
+  Verlauf (Rückfrage 422, vorgemerkt).
+- **Podcast-Suche** nur über Apple Podcasts (iTunes Search API), höchstens 20 Anfragen je
+  Minute; Kurzinfos nur in den Skin-Fenstern, nicht in den eigenen Dialogen (Rückfrage 426).
+- **Weiter gültig aus 0.8.0:** Skin-Editor öffnet kein ACS2/ACS3 A, speichert immer als
+  `.acs5`; Skript-Kommentare gehen beim Speichern verloren, nicht abbildbare Konstrukte lehnt
+  der Parser ab; Schriften nur TrueType; Wertebereiche nur teilweise geprüft; Vorgaben teils
+  „unbekannt“/`[OCR?]`; Lage nach Ziehen in der Vorschau als Vorschlag zurückgerechnet.
+- **Weiter gültig aus 0.7.0:** AAC in Strömen ungetestet mit echtem AAC; HLS ohne
+  LATM-AAC/`SAMPLE-AES` und ohne Anpassung der Variante; Last.fm/Libre.fm ungetestet gegen die
+  echten Dienste; Scrobbling-Zugangsdaten in einer 0600-Datei; keine Aufnahme von
+  WAV/FLAC-Sendern, abgebrochene Neukodierung bleibt als `….part`; Ziehen aus der
+  Musikbibliothek nur unter X11; angedockte Musikbibliothek nicht bedienbar; winit
+  0.31.0-beta.5; Wecker nur bei laufendem JamPlayer; Podcast-Spulen ohne `Range` liest vor
+  (Details in den Abschnitten 0.8.0 und 0.7.0).
+
 ## 0.8.0 – Testversion (2026-12-23)
 
 Schwerpunkt: Editor – der Skin-Editor `jam-skin-editor` (Z1–Z6) als eigenes Programm im .deb

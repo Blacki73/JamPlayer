@@ -965,3 +965,68 @@ fn missing_entry_without_scheme_color() {
     // Zeile 2 schwarz (FF000000) → halbe Deckkraft
     assert_eq!(note.layout.color, 0x7F00_0000);
 }
+
+/// BUG-026: Die Bildlaufleiste eines Skins nennt die Liste in ihren Bindings beim `link`-Namen
+/// (`Playlist`, kein Skin-Objekt; Katalog Abschnitt B) und oft mit dem alten Pin `Scrolling`
+/// (`skin-migration.md` §4.6). Die Leiste ist dann sichtbar (Bindung `Playlist.Viewport` →
+/// `Visibility`), zeigt den Schieber und blättert die Liste.
+#[test]
+fn scrollbar_bound_by_link_name() {
+    for pin in ["Viewport", "Scrolling"] {
+        let mut res = base_fonts();
+        res.push(prop("HeaderSwitches", "hs"));
+        res.push(prop("ItemSwitches", "is"));
+        let mut bar = control(
+            ("class", "ScrollBar"),
+            "Bar",
+            (200, 0, 10, 100),
+            vec![prop("SkinThumb", "Thumb")],
+        );
+        bar.children[0].children.push(nested(
+            "Bindings",
+            vec![
+                Element::new("link")
+                    .attr("Source", "Playlist")
+                    .attr("SourcePin", pin)
+                    .attr("TargetPin", "Action"),
+                Element::new("link")
+                    .attr("Source", "Playlist")
+                    .attr("SourcePin", pin)
+                    .attr("TargetPin", "Visibility"),
+            ],
+        ));
+        let s = skin(
+            vec![playlist(200, 100, res), bar],
+            vec![
+                image("hs", 12, 20, &[RED, GREEN]),
+                image("is", 10, 20, &[RED, GREEN]),
+                image("Thumb", 10, 10, &[BLUE]),
+            ],
+        );
+        let many = state(
+            (1..=30).map(|n| track("/own/audio", n, 60, 1000)).collect(),
+            None,
+        );
+        let (mut f, sf) = load(&s, (220, 100), &many, false);
+        let bar = idx(&f, "Bar");
+        assert!(f.nodes()[bar].visible, "{pin}: Leiste verborgen");
+        assert_eq!(
+            f.pin_value("Playlist", pin).map(|v| v.is_true()),
+            Some(true),
+            "{pin}"
+        );
+        // Schieber oben in der Leiste gezeichnet
+        assert!(
+            (0..100).any(|y| at(&sf, 205, y)[3] != 0),
+            "{pin}: kein Schieber"
+        );
+        // Mausrad über der Leiste blättert die Liste
+        let list = idx(&f, "P");
+        let before = f.playlist_scroll_offset(list);
+        f.wheel(205, 50, -1.0);
+        assert!(
+            f.playlist_scroll_offset(list) > before,
+            "{pin}: kein Bildlauf"
+        );
+    }
+}

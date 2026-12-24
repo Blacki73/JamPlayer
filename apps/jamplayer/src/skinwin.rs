@@ -21,8 +21,12 @@ pub mod menus;
 pub mod mlwin;
 #[path = "pcctl.rs"]
 pub mod pcctl;
+#[path = "plclip.rs"]
+pub mod plclip;
 #[path = "plmanage.rs"]
 pub mod plmanage;
+#[path = "plmisc.rs"]
+pub mod plmisc;
 #[path = "qsearch.rs"]
 mod qsearch;
 #[path = "rbctl.rs"]
@@ -35,6 +39,8 @@ pub mod scrobctl;
 pub mod settingsctl;
 #[path = "smartctl.rs"]
 pub mod smartctl;
+#[path = "tipctl.rs"]
+pub mod tipctl;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 
@@ -129,6 +135,9 @@ fn entry_track(entry: &jam_playlist::Entry, cache: &mut HashMap<PathBuf, TrackDa
         return TrackData {
             title: entry.title.clone(),
             artist: entry.artist.clone(),
+            // Podcast-Folgen (F6c): Album = Titel des Podcasts (Gruppe)
+            album: entry.album.clone(),
+            date: entry.date.clone(),
             duration_ms: entry.duration.map_or(0, |d| d.as_millis() as u64),
             ..TrackData::default()
         };
@@ -302,6 +311,10 @@ pub fn playback_state(
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
         // Gruppe der Radio-Einträge (Y6, Antwort 287)
         radio_group: crate::i18n::tr("pl.group.radio").to_owned(),
+        // Playlist „Podcasts“ (F6c): Gruppen nach Album (Titel des Podcasts)
+        group_by_album: list_id
+            .and_then(|id| session.playlists.get(id))
+            .is_some_and(|p| p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none()),
         // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
         radio_capture: session
             .now_playing()
@@ -342,6 +355,74 @@ pub const ACTIONS: &[&str] = &[
     // Y6: nur den laufenden Titel aufnehmen (Antwort 295)
     "acPlayerRadioCaptureSingleTrack",
 ];
+
+/// Aktionen des Katalogs, die einen Menübefehl ausführen (F6a; `skin-data-providers-katalog.md`):
+/// (Aktion, Befehl in [`FormWindow::run_menu_command`]).
+pub const MENU_ACTIONS: &[(&str, &str)] = &[
+    ("acOptions", "settings"),
+    ("acOptionSkins", "settings"),
+    ("acOptionHotkeys", "settings"),
+    ("acOptionLangs", "settings"),
+    ("acOptionPlugins", "settings"),
+    ("acMainStayOnTop", "ontop"),
+    ("acUtilsAudioLibrary", "library"),
+    ("acMainOpenFiles", "open.files"),
+    ("acMainOpenFolder", "open.folder"),
+    ("acMainAddFiles", "add.files"),
+    ("acMainAddFolder", "add.folder"),
+    ("acMainAddURL", "open.url"),
+    ("acMainAbout", "about"),
+    ("acUtilsAudioConverter", "convert"),
+    ("acSendToAudioConverter", "convert"),
+    ("acPlaylistDeleteSelected", "remove.selected"),
+    ("acPlaylistDeleteNonSelected", "remove.nonselected"),
+    ("acPlaylistDeleteDuplicates", "remove.duplicates"),
+    ("acPlaylistDeleteNonExists", "remove.missing"),
+    ("acPlaylistDeleteAll", "remove.all"),
+    ("acPlaylistSortByTitle", "sort.title"),
+    ("acPlaylistSortByArtist", "sort.artist"),
+    ("acPlaylistSortByFileName", "sort.filename"),
+    ("acPlaylistSortByDuration", "sort.duration"),
+    ("acPlaylistSortRandomize", "sort.shuffle"),
+    ("acPlaylistReverse", "sort.reverse"),
+    ("acPlaylistNew", "plm.new"),
+    ("acPlaylistRename", "playlist.rename"),
+    ("acPlaylistNext", "playlist.next"),
+    ("acPlaylistPrev", "playlist.prev"),
+    ("acPlaylistPlayFocusedItem", "play"),
+    ("acPlaylistOpenFolderWithSelectedFile", "locate"),
+    ("acPlayableFileFolder", "locate"),
+    ("acPlaylistFocusedItemShowQTE", "info"),
+    ("acSearchQuick", "search.quick"),
+    ("acSearchAdvanced", "search.advanced"),
+    ("acPlayableFileAddBookmark", "bookmark.add"),
+    ("acPlaylistAddSelectedToBookmarks", "bookmark.add"),
+    ("acPlaylistCopySelectedToClipboard", "pl.copy"),
+    ("acMainOpenPlaylist", "plm.import"),
+    ("acMainAddPlaylist", "plm.import"),
+    ("acPlaylistClose", "playlist.close"),
+    ("acPlaylistSave", "playlist.export"),
+    ("acUtilsTagEditor", "info"),
+    ("acSendToTagEditor", "info"),
+    ("acHelp", "about"),
+];
+
+/// Menübefehl einer Katalog-Aktion ([`MENU_ACTIONS`]); `<Aktion>.State` bzw. `.Action` wie
+/// die Aktion (Umschalter, deren Knopf an den Zustand gebunden ist).
+pub fn menu_action(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    let base = match name.rsplit_once('.') {
+        Some((a, p)) if p.eq_ignore_ascii_case("State") || p.eq_ignore_ascii_case("Action") => a,
+        _ => name,
+    };
+    MENU_ACTIONS
+        .iter()
+        .find(|(a, _)| a.eq_ignore_ascii_case(base))
+        .map(|(_, id)| *id)
+}
+
+/// Eigener Name einer Skin-Aktion für Meldungen (BUG-036, F6c: zentrale Tabelle).
+pub use crate::actnames::own_action_name;
 
 /// Aktionen, die das Equalizer-Fenster öffnen/schließen (U5, Rückfrage 175).
 pub const EQ_WINDOW_ACTIONS: &[&str] = &[
@@ -401,6 +482,23 @@ pub enum Command {
     SelectTab(usize),
     /// Registerkarte von Stelle `from` nach `to` ziehen (X2).
     MoveTab(usize, usize),
+    /// Einträge der angezeigten Playlist auf Registerkarte k gezogen; `true` = kopieren
+    /// (F6a, BUG-032).
+    DropOnTab(usize, Vec<usize>, bool),
+}
+
+/// Ergebnis `b` in `a` übernehmen (F6a: Menübefehle aus Aktionen).
+pub fn merge_reaction(a: &mut Reaction, b: Reaction) {
+    a.redraw |= b.redraw;
+    a.start_drag |= b.start_drag;
+    a.close |= b.close;
+    a.minimize |= b.minimize;
+    a.raise |= b.raise;
+    a.move_by = b.move_by.or(a.move_by);
+    a.on_top = b.on_top.or(a.on_top);
+    a.resize = b.resize.or(a.resize);
+    a.drag_extra = b.drag_extra.or(a.drag_extra);
+    a.visible = b.visible.or(a.visible);
 }
 
 /// Playlist, die das Fenster zeigt: die aktive (Playlist-Liste, U3), sonst die des aktuellen
@@ -460,6 +558,18 @@ impl Commands {
         v
     }
 
+    /// Druck auf einen gesperrten Knopf: je Aktion einmal melden (F6b).
+    fn report_unavailable(&self, name: &str) {
+        let new = self
+            .unknown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(format!("gesperrt:{name}"));
+        if new {
+            eprintln!("Hinweis: Aktion „{name}“ ist gerade nicht verfügbar");
+        }
+    }
+
     fn report_unknown(&self, what: String) {
         let new = self
             .unknown
@@ -490,10 +600,46 @@ impl ActionHandler for Handler {
                 true
             }
             None => {
-                self.0.report_unknown(format!("Aktion „{name}“"));
+                if menu_action(name).is_some() {
+                    self.0.push(Command::Action(name.to_owned()));
+                    return true;
+                }
+                // `<Formular>.Minimize` (Titelleiste, BUG-036): Fenster minimieren
+                if let Some((_, pin)) = name.rsplit_once('.') {
+                    if pin.eq_ignore_ascii_case("Minimize") {
+                        self.0.push(Command::Action("acMainMinimize".to_owned()));
+                        return true;
+                    }
+                }
+                // Bewertung des laufenden Titels (`acPlayableFileSetMark0` … `5`)
+                if let Some(n) = name
+                    .get(..21)
+                    .filter(|p| p.eq_ignore_ascii_case("acPlayableFileSetMark"))
+                    .and_then(|_| name[21..].parse::<u8>().ok())
+                    .filter(|n| *n <= 5)
+                {
+                    self.0
+                        .push(Command::Rate("prvPlayingFileInfo".to_owned(), n));
+                    return true;
+                }
+                self.0
+                    .report_unknown(format!("Aktion „{}“", own_action_name(name)));
                 false
             }
         }
+    }
+
+    fn unknown_menu(&self, name: &str) {
+        self.0.report_unknown(format!("Menü „{name}“"));
+    }
+
+    fn unavailable_pressed(&self, name: &str) {
+        self.0.report_unavailable(&own_action_name(name.trim()));
+    }
+
+    fn no_effect(&self, element: &str) {
+        self.0
+            .report_unknown(format!("Knopf „{element}“ ohne Aktion"));
     }
 
     fn set_slider(&self, source: &str, pin: &str, value: f64) -> bool {
@@ -573,6 +719,23 @@ impl ActionHandler for Handler {
             && pin.trim().eq_ignore_ascii_case("Action");
         if ok {
             self.0.push(Command::MoveTab(from, to));
+        }
+        ok
+    }
+
+    fn drop_on_tab(
+        &self,
+        source: &str,
+        pin: &str,
+        tab: usize,
+        entries: &[usize],
+        copy: bool,
+    ) -> bool {
+        let ok = source.trim().eq_ignore_ascii_case("prvPlaylistManager")
+            && pin.trim().eq_ignore_ascii_case("Action")
+            && !entries.is_empty();
+        if ok {
+            self.0.push(Command::DropOnTab(tab, entries.to_vec(), copy));
         }
         ok
     }
@@ -680,6 +843,8 @@ pub struct FormWindow {
     search: crate::textedit::TextEdit,
     /// Ablage für Strg+C/X/V in der Schnellsuche (V4)
     search_clip: jam_desktop::clipboard::Clipboard,
+    /// Ablage der Playlist (Strg+C/X/V, F6a BUG-032)
+    pl_clip: plclip::PlClip,
     /// Lokale Tastenkürzel (V5)
     bindings: crate::keys::Bindings,
     /// Einstellungen aus `settings.json` (V5)
@@ -702,6 +867,8 @@ pub struct FormWindow {
     scrob: scrobctl::ScrobState,
     /// Podcasts (Y5)
     pc: pcctl::PcState,
+    /// Kurzinfos an Knöpfen (F6c)
+    tips: tipctl::TipState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
     /// Musikbibliothek (W1)
@@ -756,6 +923,7 @@ impl FormWindow {
             forms,
             search: crate::textedit::TextEdit::default(),
             search_clip: jam_desktop::clipboard::Clipboard::default(),
+            pl_clip: plclip::PlClip::default(),
             bindings: crate::keys::Bindings::default(),
             settings: jam_session::settings::Settings::default(),
             settings_path: None,
@@ -767,6 +935,7 @@ impl FormWindow {
             rb: rbctl::RbState::default(),
             scrob: scrobctl::ScrobState::default(),
             pc: pcctl::PcState::default(),
+            tips: tipctl::TipState::default(),
             pending_on_top: None,
             library: None,
             covers: Arc::default(),
@@ -1031,13 +1200,22 @@ impl FormWindow {
 
     /// Setzt einen Wiedergabezustand; `true`, wenn er sich geändert hat (dann sind Bindings,
     /// Ausdrücke, Vorlagen und Sichtbarkeit neu berechnet).
-    pub fn set_state(&mut self, state: PlaybackState) -> bool {
+    pub fn set_state(&mut self, mut state: PlaybackState) -> bool {
         if state == self.state {
             return false;
         }
         let pins = Arc::new(state.pin_source());
         self.form.set_pin_source(pins.clone());
-        self.forms_set_pins(&pins);
+        // Bibliothek nur neu zeichnen, wenn sich mehr als die Position innerhalb einer Sekunde
+        // geändert hat (F6b, BUG-042)
+        // (ohne Kopie: Positionen kurz auf Sekunden runden)
+        let (now, before) = (state.position_ms, self.state.position_ms);
+        state.position_ms = now / 1000 * 1000;
+        self.state.position_ms = before / 1000 * 1000;
+        let library_dirty = state != self.state;
+        state.position_ms = now;
+        self.state.position_ms = before;
+        self.forms_set_pins(&pins, library_dirty);
         if let Some(e) = self.eq.as_mut() {
             e.form.set_pin_source(pins);
             e.generation += 1;
@@ -1168,6 +1346,11 @@ impl FormWindow {
                     let open = !self.equalizer_open();
                     r.redraw |= self.set_equalizer_open(open);
                 }
+                Command::Action(a) if menu_action(&a).is_some() => {
+                    let id = menu_action(&a).unwrap_or_default();
+                    let rr = self.run_menu_command(id);
+                    merge_reaction(r, rr);
+                }
                 Command::Action(a) if self.forms_command(&a, r) => {}
                 Command::Action(a) if self.ml_command(&a, r) => {}
                 Command::Rate(src, v) => {
@@ -1182,6 +1365,10 @@ impl FormWindow {
                 }
                 Command::SelectTab(k) => r.redraw |= self.show_playlist(k),
                 Command::MoveTab(from, to) => r.redraw |= self.pl_move(from, to),
+                Command::DropOnTab(k, ks, copy) => {
+                    let rr = self.pl_drop_on_tab(k, &ks, copy);
+                    merge_reaction(r, rr);
+                }
                 // intelligente Playlist (W5): Entf blendet aus, Verschieben geht nicht
                 Command::RemoveEntries(ks) if self.shown_smart().is_some() => {
                     r.redraw |= self.smart_hide(&ks);
@@ -1215,6 +1402,31 @@ impl FormWindow {
     #[cfg(test)]
     pub fn frame(&mut self, size: (u32, u32)) -> Option<Vec<u32>> {
         self.render(size).map(|s| s.to_frame())
+    }
+}
+
+impl FormWindow {
+    fn extra_pointer_inner(&mut self, key: u64, event: PointerEvent) -> Reaction {
+        match key {
+            tipctl::TIP_KEY => Reaction {
+                redraw: self.tip_hide(),
+                ..Reaction::default()
+            },
+            eqwin::EQ_KEY => self.eq_pointer(event),
+            winlayout::PL_KEY => self.pl_pointer(event),
+            crate::infowin::INFO_KEY => self.info_pointer(event),
+            crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
+            crate::smartwin::SMART_KEY => self.smart_pointer(event),
+            crate::namewin::NAME_KEY => self.pl_name_pointer(event),
+            crate::schedwin::SCHED_KEY => self.sched_pointer(event),
+            crate::msgwin::MSG_KEY => self.msg_pointer(event),
+            crate::convwin::CONV_KEY => self.conv_pointer(event),
+            crate::rbwin::RB_KEY => self.rb_pointer(event),
+            crate::pcwin::PC_KEY => self.pc_pointer(event),
+            crate::pcsearch::PCS_KEY => self.pcs_pointer(event),
+            mlwin::ML_KEY => self.ml_pointer(event),
+            k => self.forms_pointer(k, event),
+        }
     }
 }
 
@@ -1269,6 +1481,7 @@ impl WindowContent for FormWindow {
         } else if self.menu.is_some()
             || self.chooser.is_some()
             || self.qfi_waiting()
+            || self.tip_waiting()
             || self.forms.lyrics_follow.moving()
             || self.info.as_ref().is_some_and(|p| p.lyrics_moving())
         {
@@ -1328,6 +1541,7 @@ impl WindowContent for FormWindow {
         }
         changed |= self.visual_tick();
         changed |= self.qfi_tick_at(Instant::now());
+        changed |= self.tip_tick_at(Instant::now());
         changed |= self.library_tick();
         self.report_script_errors();
         if self.form.has_running_text() {
@@ -1356,6 +1570,7 @@ impl WindowContent for FormWindow {
             }
         }
         let qfi = self.qfi_hover(None, event);
+        let tip = self.tip_pointer(None, event);
         let resp = form_pointer(&mut self.form, event);
         // Schnellsuche und Visualisierung (V4)
         let search = self.sync_search();
@@ -1368,7 +1583,7 @@ impl WindowContent for FormWindow {
             }
         }
         let mut r = Reaction {
-            redraw: resp.redraw || qfi || search,
+            redraw: resp.redraw || qfi || search || tip,
             start_drag: resp.window_drag_started,
             move_by: resp.move_window,
             ..Reaction::default()
@@ -1401,6 +1616,7 @@ impl WindowContent for FormWindow {
             let pos = match from {
                 Some(eqwin::EQ_KEY) => self.eq.as_ref().and_then(|e| e.pos),
                 Some(winlayout::PL_KEY) => self.pl.as_ref().and_then(|p| p.pos),
+                Some(mlwin::ML_KEY) => self.forms.library.as_ref().and_then(|p| p.pos),
                 _ => None,
             };
             // Wayland: Lagen relativ zum Elternfenster (V6), Wunschlagen gelten nicht
@@ -1424,8 +1640,10 @@ impl WindowContent for FormWindow {
         v.extend(self.conv_specs(env));
         v.extend(self.rb_specs(env));
         v.extend(self.pc_specs(env));
+        v.extend(self.pcs_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
+        v.extend(self.tip_specs());
         v
     }
 
@@ -1442,27 +1660,20 @@ impl WindowContent for FormWindow {
             crate::convwin::CONV_KEY => self.conv_render(size),
             crate::rbwin::RB_KEY => self.rb_render(size),
             crate::pcwin::PC_KEY => self.pc_render(size),
+            crate::pcsearch::PCS_KEY => self.pcs_render(size),
+            tipctl::TIP_KEY => self.tip_render(size),
             mlwin::ML_KEY => self.ml_render(size),
             k => self.forms_render(k, size),
         }
     }
 
     fn extra_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
-        match key {
-            eqwin::EQ_KEY => self.eq_pointer(event),
-            winlayout::PL_KEY => self.pl_pointer(event),
-            crate::infowin::INFO_KEY => self.info_pointer(event),
-            crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
-            crate::smartwin::SMART_KEY => self.smart_pointer(event),
-            crate::namewin::NAME_KEY => self.pl_name_pointer(event),
-            crate::schedwin::SCHED_KEY => self.sched_pointer(event),
-            crate::msgwin::MSG_KEY => self.msg_pointer(event),
-            crate::convwin::CONV_KEY => self.conv_pointer(event),
-            crate::rbwin::RB_KEY => self.rb_pointer(event),
-            crate::pcwin::PC_KEY => self.pc_pointer(event),
-            mlwin::ML_KEY => self.ml_pointer(event),
-            k => self.forms_pointer(k, event),
-        }
+        // Kurzinfos (F6c) in abgelöster Playlist und Bibliothek
+        let tip =
+            matches!(key, winlayout::PL_KEY | mlwin::ML_KEY) && self.tip_pointer(Some(key), event);
+        let mut r = self.extra_pointer_inner(key, event);
+        r.redraw |= tip;
+        r
     }
 
     fn extra_wants_keys(&self, key: u64) -> bool {
@@ -1475,6 +1686,7 @@ impl WindowContent for FormWindow {
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
             || (key == crate::rbwin::RB_KEY && self.rb.pane.is_some())
             || (key == crate::pcwin::PC_KEY && self.pc.pane.is_some())
+            || (key == crate::pcsearch::PCS_KEY && self.pc.search.is_some())
             // Tray-Steuerung: Fokus beim Öffnen, damit ein Verlust sie schließt (V3)
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
@@ -1511,6 +1723,9 @@ impl WindowContent for FormWindow {
         if key == crate::pcwin::PC_KEY {
             return self.pc_key(k, text);
         }
+        if key == crate::pcsearch::PCS_KEY {
+            return self.pcs_key(k, text);
+        }
         if key == mlwin::ML_KEY {
             return self.ml_key(k, text);
         }
@@ -1536,6 +1751,11 @@ impl WindowContent for FormWindow {
             crate::convwin::CONV_KEY => self.conv_close(),
             crate::rbwin::RB_KEY => self.rb_close(),
             crate::pcwin::PC_KEY => self.pc_close(),
+            crate::pcsearch::PCS_KEY => self.pcs_close(),
+            tipctl::TIP_KEY => Reaction {
+                redraw: self.tip_hide(),
+                ..Reaction::default()
+            },
             mlwin::ML_KEY => Reaction {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
@@ -1557,6 +1777,7 @@ impl WindowContent for FormWindow {
             crate::convwin::CONV_KEY => self.conv_moved(pos),
             crate::rbwin::RB_KEY => self.rb_moved(pos),
             crate::pcwin::PC_KEY => self.pc_moved(pos),
+            crate::pcsearch::PCS_KEY => self.pcs_moved(pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -1727,6 +1948,15 @@ impl FormWindow {
         if let Some(id) = self.bindings.action(key, self.modifiers) {
             return self.key_action(id);
         }
+        // Titel kopieren, ausschneiden, einfügen (F6a, BUG-032)
+        if self.modifiers.ctrl && !self.modifiers.alt {
+            match key {
+                Key::Char('c') => return self.pl_copy(false),
+                Key::Char('x') => return self.pl_copy(true),
+                Key::Char('v') => return self.pl_paste(),
+                _ => {}
+            }
+        }
         let k = match key {
             Key::Up => ListKey::Up,
             Key::Down => ListKey::Down,
@@ -1820,7 +2050,8 @@ impl Live {
             Command::Rate(..)
             | Command::RateEntries(..)
             | Command::SelectTab(_)
-            | Command::MoveTab(..) => {}
+            | Command::MoveTab(..)
+            | Command::DropOnTab(..) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;
@@ -2539,12 +2770,16 @@ mod tests {
             let r = win.pointer(PointerEvent::Released(95, 15, PointerButton::Left));
             assert!(!r.close);
         }
-        assert_eq!(win.commands().unknown(), ["Aktion „acOptions“"]);
+        assert_eq!(
+            win.commands().unknown(),
+            ["Aktion „cmd.QueueManager“"],
+            "eigener Name (F6c)"
+        );
         assert!(win
             .form()
             .script_log()
             .iter()
-            .any(|l| l.contains("acOptions")));
+            .any(|l| l.contains("acQueueManager")));
         // freie Fläche: Fenster folgt der Maus
         let r = win.pointer(PointerEvent::Pressed(5, 40, PointerButton::Left));
         assert!(r.start_drag);
@@ -2832,15 +3067,15 @@ mod tests {
                 // Y3 (ohne Radiostrom ausgegraut)
                 "Aufnahme starten",
                 "",
+                // F6a (BUG-027): Untermenü „Entfernen“ (`ui-menus.md` §5: Removal ▸)
+                "Entfernen",
                 "Ausgewählte entfernen",
-                "Doppelte entfernen",
-                "Nicht vorhandene entfernen",
                 "",
                 "Sortieren"
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 11 * 20 + 4 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);
@@ -3340,6 +3575,303 @@ mod tests {
         assert_eq!((m.folders.len(), m.count), (1, 1));
         lib.shutdown();
         assert!(dir.join("library/library.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn act(w: &mut FormWindow, name: &str) -> Reaction {
+        assert!(Handler(w.commands.clone()).execute(name), "{name}");
+        let mut r = Reaction::default();
+        w.run_commands(&mut r);
+        w.update();
+        r
+    }
+
+    fn menu_texts(items: &[jam_skin_engine::menu::MenuItem]) -> Vec<String> {
+        items.iter().map(|i| i.text.clone()).collect()
+    }
+
+    /// F6a: Aktionen des Katalogs an Knöpfen führen den passenden Menübefehl aus (Sortieren,
+    /// Entfernen, Playlists wechseln, Vordergrund, Bibliothek, Minimieren); unbekannte werden
+    /// mit dem eigenen Namen gemeldet (BUG-036).
+    #[test]
+    fn catalog_actions_run_menu_commands() {
+        let (mut win, dir) = playlist_window("f6a-actions");
+        act(&mut win, "acPlaylistSortByTitle");
+        assert_eq!(titles(&win), ["Drei", "Eins", "Fünf", "Vier", "Zwei"]);
+        act(&mut win, "acPlaylistReverse");
+        assert_eq!(titles(&win), ["Zwei", "Vier", "Fünf", "Eins", "Drei"]);
+        // BUG-028: nach Ordner (Pfad 1.wav … 5.wav)
+        assert!(win.run_menu_command("sort.folder").redraw);
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Drei", "Vier", "Fünf"]);
+        // Umschalter mit Zustand am Knopf (`State`)
+        let r = act(&mut win, "acMainStayOnTop");
+        assert_eq!(r.on_top, Some(true));
+        assert_eq!(
+            win.form
+                .pin_value("acMainStayOnTop", "State")
+                .map(|v| v.is_true()),
+            Some(true)
+        );
+        assert_eq!(act(&mut win, "acMainStayOnTop").on_top, Some(false));
+        assert!(act(&mut win, "AIMPMainForm.Minimize").minimize);
+        // Entfernen: nicht ausgewählte, dann alle
+        win.list_form_mut().key_down(ListKey::End);
+        let sel = win.list_form().key_playlist_ui().unwrap().selected_items();
+        assert_eq!(sel, [4]);
+        act(&mut win, "acPlaylistDeleteNonSelected");
+        assert_eq!(titles(&win), ["Fünf"]);
+        act(&mut win, "acPlaylistDeleteAll");
+        assert!(titles(&win).is_empty());
+        // unbekannt: eigener Name in der Meldung
+        assert!(!Handler(win.commands.clone()).execute("AIMPMainForm.Gibts"));
+        assert_eq!(
+            win.commands.unknown(),
+            ["Aktion „JAMPMainForm.Gibts“".to_owned()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// F6a (BUG-027/028/033): Inhalt der Menüs „Entfernen“, „Sortieren“ und „Lesezeichen“;
+    /// ein Lesezeichen wird angelegt und wieder abgespielt.
+    #[test]
+    fn delete_sort_and_bookmark_menus() {
+        let (mut win, dir) = playlist_window("f6a-menus");
+        let del = win.menu_items(MenuRequest::Button(
+            jam_skin_engine::PopupMenu::Delete,
+            0,
+            0,
+        ));
+        assert_eq!(
+            menu_texts(&del),
+            [
+                "Ausgewählte entfernen",
+                "Nicht ausgewählte entfernen",
+                "Doppelte entfernen",
+                "Nicht vorhandene entfernen",
+                "",
+                "Alle entfernen"
+            ]
+        );
+        let sort = win.menu_items(MenuRequest::Button(
+            jam_skin_engine::PopupMenu::Sorting,
+            0,
+            0,
+        ));
+        let st = menu_texts(&sort);
+        assert!(st.iter().any(|t| t == "nach Album"), "{st:?}");
+        assert!(st.iter().any(|t| t == "nach Ordner"), "{st:?}");
+        let bm = win.menu_items(MenuRequest::Button(
+            jam_skin_engine::PopupMenu::Bookmarks,
+            0,
+            0,
+        ));
+        assert_eq!(
+            menu_texts(&bm),
+            ["(keine Lesezeichen)", "", "Lesezeichen hinzufügen"]
+        );
+        // ohne laufenden Titel nicht verfügbar
+        assert!(!bm[2].enabled);
+        // Lesezeichen auf Titel 3 (wie von „Lesezeichen hinzufügen“ angelegt)
+        let session = &mut win.live.as_mut().unwrap().session;
+        session.bookmarks.add(jam_playlist::Bookmark {
+            name: "Mitte von Drei".into(),
+            location: jam_playlist::Location::File(dir.join("lieder/3.wav")),
+            range: None,
+            position: Duration::from_secs(2),
+        });
+        let bm = win.menu_items(MenuRequest::Button(
+            jam_skin_engine::PopupMenu::Bookmarks,
+            0,
+            0,
+        ));
+        assert_eq!(
+            menu_texts(&bm),
+            ["Mitte von Drei", "", "Lesezeichen hinzufügen"]
+        );
+        assert_eq!(bm[0].id, "bookmark:0");
+        // anderen Titel spielen, dann das Lesezeichen
+        win.commands.push(Command::PlayEntry(0));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        win.update();
+        assert_eq!(win.state().playlist_current, Some(0));
+        assert!(win.run_menu_command("bookmark:0").redraw);
+        assert_eq!(win.state().playlist_current, Some(2));
+        // Datei in keiner Playlist: wird angehängt
+        let session = &mut win.live.as_mut().unwrap().session;
+        session.bookmarks.add(jam_playlist::Bookmark {
+            name: "Neu".into(),
+            location: jam_playlist::Location::File(
+                dir.join("lieder/1.wav").with_file_name("x.wav"),
+            ),
+            range: None,
+            position: Duration::ZERO,
+        });
+        std::fs::copy(dir.join("lieder/1.wav"), dir.join("lieder/x.wav")).unwrap();
+        assert!(win.run_menu_command("bookmark:1").redraw);
+        assert_eq!(win.state().playlist.len(), 6);
+        assert_eq!(win.state().playlist_current, Some(5));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// F6a (BUG-036/037): `acMainStayOnTop` und `acUtilsAudioLibrary` schalten um, ihr Pin
+    /// `State` folgt dem Zustand (Knopf zeigt ihn).
+    #[test]
+    fn library_action_and_state() {
+        // F6b (Bedienprobe 414, Titelleiste Knopf 2): `acOptions` öffnet das
+        // Einstellungsfenster als weiteres Fenster mit Bild
+        {
+            let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+            let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            win.render((300, 300));
+            act(&mut win, "acOptions");
+            let specs = win.extra_windows(&ENV);
+            let s = specs
+                .iter()
+                .find(|s| s.key == crate::settingswin::SETTINGS_KEY)
+                .expect("Einstellungsfenster");
+            assert!(win.render_extra(s.key, s.size).is_some(), "ohne Bild");
+        }
+        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.render((300, 300));
+        assert!(!win.library_open());
+        act(&mut win, "acUtilsAudioLibrary");
+        assert!(win.library_open());
+        let st = |w: &FormWindow, a: &str| w.form.pin_value(a, "State").map(|v| v.is_true());
+        assert_eq!(st(&win, "acUtilsAudioLibrary"), Some(true));
+        act(&mut win, "acUtilsAudioLibrary");
+        assert!(!win.library_open());
+        assert_eq!(st(&win, "acUtilsAudioLibrary"), Some(false));
+        assert_eq!(st(&win, "acMainStayOnTop"), Some(false));
+        act(&mut win, "acMainStayOnTop");
+        assert_eq!(st(&win, "acMainStayOnTop"), Some(true));
+        // Knopf an den Zustand gebunden (`….State` als Aktion): ebenso
+        act(&mut win, "acUtilsAudioLibrary.State");
+        assert!(win.library_open());
+    }
+
+    /// F6a (BUG-029): `acSearchQuick` fokussiert die Schnellsuche, ein zweites Mal geht es zum
+    /// nächsten Treffer; `acSearchAdvanced` öffnet den Dialog, der alle Playlists durchsucht.
+    /// BUG-030: die Markierung im Suchfeld ist in `SelectionColor` (Vorgabe) zu sehen.
+    #[test]
+    fn search_actions_and_selection() {
+        let (mut win, dir) = search_window("f6a");
+        act(&mut win, "acSearchQuick");
+        assert!(win.wants_text());
+        type_text(&mut win, "o");
+        let (_, sel) = rows_and_selection(&win);
+        act(&mut win, "acSearchQuick");
+        let (_, sel2) = rows_and_selection(&win);
+        assert_ne!(sel, sel2, "nächster Treffer");
+        // Markierung: Umschalt+Pos1
+        let blue = |w: &mut FormWindow| {
+            w.frame((120, 250))
+                .unwrap()
+                .iter()
+                .any(|p| p & 0xFF_FFFF == jam_ui::TEXT_SELECTION & 0xFF_FFFF)
+        };
+        assert!(!blue(&mut win));
+        win.modifiers(KeyModifiers {
+            shift: true,
+            ..KeyModifiers::default()
+        });
+        win.text_key(Some(Key::Home), None);
+        win.modifiers(KeyModifiers::default());
+        assert_eq!(win.form.quick_search().anchor, Some(1));
+        assert!(blue(&mut win), "Markierung nicht sichtbar");
+        // erweiterte Suche
+        win.text_key(Some(Key::Escape), None);
+        win.text_key(Some(Key::Escape), None);
+        act(&mut win, "acSearchAdvanced");
+        let p = win.pl_name_pane().expect("Dialog");
+        assert_eq!(p.purpose, crate::namewin::Purpose::Search);
+        p.edit = crate::textedit::TextEdit::new("river", false);
+        let a = p.key(Some(Key::Enter), None, KeyModifiers::default());
+        win.pl_name_action(a);
+        assert_eq!(win.form.quick_search().text, "river");
+        assert_eq!(rows_and_selection(&win), (2, vec![1]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ctrl_key(w: &mut FormWindow, c: char) -> Reaction {
+        w.modifiers(KeyModifiers {
+            ctrl: true,
+            ..KeyModifiers::default()
+        });
+        let r = w.key(Key::Char(c));
+        w.modifiers(KeyModifiers::default());
+        r
+    }
+
+    fn shown_k(w: &FormWindow) -> usize {
+        w.shown_index().unwrap().0
+    }
+
+    /// F6a (BUG-032): Strg+C/X/V kopieren bzw. verschieben Titel zwischen Playlists (eigene
+    /// Ablage, Dateiliste `text/uri-list`); Ziehen auf eine Registerkarte verschiebt bzw.
+    /// kopiert (Strg).
+    #[test]
+    fn copy_cut_paste_and_drop_between_playlists() {
+        let (mut win, dir) = playlist_window("f6a-clip");
+        win.search_clip.local_only = true;
+        // Vier und Fünf wählen, kopieren
+        win.list_form_mut().key_down(ListKey::End);
+        let shift = jam_skin_engine::Modifiers {
+            shift: true,
+            ctrl: false,
+        };
+        win.list_form_mut().set_modifiers(shift);
+        win.list_form_mut().key_down(ListKey::Up);
+        win.list_form_mut()
+            .set_modifiers(jam_skin_engine::Modifiers::default());
+        ctrl_key(&mut win, 'c');
+        assert_eq!(win.pl_clip.entries.len(), 2);
+        assert!(
+            win.pl_clip.text.contains("/lieder/4.wav\r\n"),
+            "{}",
+            win.pl_clip.text
+        );
+        assert!(win.pl_clip.text.starts_with("file://"));
+        // neue Playlist, einfügen
+        win.run_menu_command("plm.new");
+        assert_eq!(shown_k(&win), 1);
+        assert!(titles(&win).is_empty());
+        assert!(ctrl_key(&mut win, 'v').redraw);
+        assert_eq!(titles(&win), ["Vier", "Fünf"]);
+        // ausschneiden: weg aus Playlist 2, einfügen in Playlist 1 (ohne Fokus am Ende)
+        win.list_form_mut().key_down(ListKey::SelectAll);
+        ctrl_key(&mut win, 'x');
+        assert!(titles(&win).is_empty());
+        win.show_playlist(0);
+        ctrl_key(&mut win, 'v');
+        assert_eq!(
+            titles(&win),
+            ["Eins", "Zwei", "Drei", "Vier", "Fünf", "Vier", "Fünf"]
+        );
+        // Ziehen auf Karte 2: verschieben, mit Strg kopieren
+        let h = Handler(win.commands.clone());
+        assert!(h.drop_on_tab("prvPlaylistManager", "Action", 1, &[2, 3], false));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert!(r.redraw);
+        assert_eq!(titles(&win), ["Eins", "Zwei", "Fünf", "Vier", "Fünf"]);
+        assert!(h.drop_on_tab("prvPlaylistManager", "Action", 1, &[2], true));
+        win.run_commands(&mut r);
+        assert_eq!(titles(&win).len(), 5);
+        win.show_playlist(1);
+        assert_eq!(titles(&win), ["Drei", "Vier", "Fünf"]);
+        // auf die eigene Karte: nichts
+        assert!(h.drop_on_tab("prvPlaylistManager", "Action", 1, &[0], false));
+        win.run_commands(&mut r);
+        assert_eq!(titles(&win), ["Drei", "Vier", "Fünf"]);
+        // Antwort 413: mit Fokus nach dem fokussierten Eintrag einfügen
+        win.list_form_mut().key_down(ListKey::End);
+        win.list_form_mut().key_down(ListKey::Up);
+        ctrl_key(&mut win, 'c');
+        assert_eq!(win.pl_clip.entries.len(), 1);
+        ctrl_key(&mut win, 'v');
+        assert_eq!(titles(&win), ["Drei", "Vier", "Vier", "Fünf"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
