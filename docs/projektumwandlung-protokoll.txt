@@ -5871,3 +5871,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus (Hilfsfunktion current_becomes
   wartet bis zu 5 s nach PlayEntry(0), Lesezeichen 0 und Lesezeichen 1; Prüfung danach
   unverändert).
+
+2026-12-24  Merge t11-r8 (Freigabe 0.11.0 vorbereitet; make ci grün, 1292 Tests, Agent). make dist in /workspace:
+            4 Pakete 0.11.0, --version 0.11.0. Rauchtest AppImage (M5, Deep Dark): Start ok; Strg+C an die
+            Prozessgruppe speichert; kill an die AppImage-PID nicht → BUG-060 (bekannte Grenze).

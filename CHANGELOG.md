@@ -77,6 +77,7 @@ Signalen.
 
 ### Bekannte Grenzen
 
+- AppImage: `kill` an die PID des AppImage-Prozesses beendet ohne Speichern (BUG-060); Strg+C, Abmelden und das .deb-Paket speichern.
 - Inhalte der neuen Menüs, `TrayControl.*` und `<Zähler>.Position` sind eigene Deutungen, vom
   Spec-Team noch nicht beobachtet (487–489). `TrackSelection` bleibt 0.
 - Nach Datum sortiert zerfallen die Gruppen je Podcast in der Playlist „Podcasts“, wenn sich

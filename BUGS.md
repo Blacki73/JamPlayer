@@ -725,3 +725,10 @@ Vorlage:
 - Ursache: Kein Fehler im Programm [Ursache aus dem Code erschlossen, nicht im Lauf gemessen]. Solange die Sitzung die gestreamte Folge als hörbar führt, setzt die Oberfläche deren Zeile mit den Angaben aus dem Strom auf (Titel, Sender; wie bei Internetradio, Y1). `stop()` wirkt asynchron: bis der Wiedergabe-Faden den Halt meldet, kann `update()` noch die aufgesetzte Zeile liefern; unter Last geschah das.
 - Lösung: Der Test findet die Zeile über ihre Adresse (die Adresse der Folge), nicht über den angezeigten Titel; die Prüfung des Fortschritts („30 %“) bleibt unverändert streng (R4). In R8 nachgetragen und mit dem Nachtrag zu BUG-054 abgesichert.
 - Tests: pcctl.rs `progress_resume_sort_and_menus`; jamplayer-Unit-Tests 3-mal hintereinander grün, `make ci` grün.
+
+## BUG-060: AppImage: `kill <PID des AppImage>` beendet ohne Speichern (Signal wird nicht weitergereicht)
+- Status: offen, bekannte Grenze 0.11.0 (gefunden vom Spec-Team am 2026-12-24, Rauchtest 0.11.0)
+- Komponente(n): AppImage-Laufzeit (Elternprozess, startet `jamplayer` als Kind)
+- Symptom: SIGTERM an die PID des AppImage-Prozesses beendet diesen; das Kind `jamplayer` speichert nicht (Exit 143, `-wal`/`-shm` bleiben, keine `settings.json`). Strg+C im Terminal (Signal an die ganze Prozessgruppe), Abmelden/Herunterfahren (Signal an alle Prozesse der Sitzung), `kill` an die PID von `jamplayer` und das .deb-Paket sind nicht betroffen: Dort wird geordnet beendet und gespeichert (geprüft).
+- Ursache: Die AppImage-Laufzeit reicht Signale nicht an das Kind weiter [UNBESTÄTIGT: Verhalten der Laufzeit nicht im Einzelnen untersucht].
+- Mögliche Abhilfe: `AppRun` als kleines Skript mit `exec`, oder das Kind beendet sich, wenn der Elternprozess verschwindet (Elternwechsel erkennen) – Entscheidung offen.
