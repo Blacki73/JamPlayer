@@ -5366,3 +5366,6 @@ Angepasste Tests: playlist_context_menu und gui.rs expected_context_menu_in/Klic
 acQueueManager statt acOptions, das unterstützt wird).
 make ci grün (1143 Tests, warm 96 s), make dist ok.
 Rückfragen: 409–415.
+
+2026-12-24 Spec-Team: F6a zusammengeführt (83414ca), Antworten 409–415; Bedienprobe mit Pandemic
+  (Fußleiste/Titelleiste) – Restpunkte an F6b; AIMP-Bibliotheksfenster ist größenveränderbar.

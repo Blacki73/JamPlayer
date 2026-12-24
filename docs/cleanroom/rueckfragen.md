@@ -1926,3 +1926,19 @@ Nachgemessen nach dem Zusammenführen (9a29758): erster Lauf nach der Profiländ
 | 413 | 2026-12-24 | BUG-032 | **Kopieren/Verschieben zwischen Playlists.** Strg+C/Strg+X: eigene Ablage (alle Angaben inkl. CUE-Abschnitt) und Dateiliste `text/uri-list` (RFC 2483, `file://`, Adressen unverändert) in die Zwischenablage (`wl-copy --type`/`xclip -t`). Strg+V hängt **am Ende** der angezeigten Playlist an; liegt in der Zwischenablage inzwischen etwas anderes, gelten deren Dateien bzw. Pfade (eine je Zeile). Ziehen auf eine Registerkarte: verschieben, mit Strg kopieren (in eine intelligente Playlist nichts; aus einer intelligenten wird „verschieben“ zu „ausblenden“). Einfügen nach dem fokussierten Eintrag statt am Ende? | [UNBESTÄTIGT] am Ende. |
 | 414 | 2026-12-24 | BUG-027/033/036/037 | **Bitte gegen das Original prüfen (Pandemic, Inspektor):** welche Bindung bzw. welches `PopupMenu` haben (a) der Knopf rechts neben „−“ und der „Blatt“-Knopf in der Playlist-Fußleiste, (b) Stern und Hamburger im Playlist-Kopf, (c) der dritte linke Titelleisten-Knopf, (d) der Bibliotheksknopf unter dem EQ-Knopf? Ich vermute (b) Stern = `prvBookmarks.ContextMenu`, Hamburger = `pmManagePlaylist`; (d) `acUtilsAudioLibrary` bzw. `.State`. Alles Unbekannte wird jetzt gemeldet (Aktion oder „Menü „pm…““), der Projektinhaber kann die Meldung also auch nennen. | Vermutungen umgesetzt (siehe links). |
 | 415 | 2026-12-24 | BUG-030, `skin-editor-properties.md` (`TASESearchEdit`) | **Farben der Markierung.** `SearchEdit`: `SelectionColor`/`SelectionTextColor` des Felds, sonst die Vorgaben FF3096FA/FFFFFFFF aus `skin-editor-properties.md` (Wert dort mit [OCR?]). Eigene Dialoge: immer FF3096FA mit weißer Schrift, unabhängig vom Skin (Kontrast in hellen und dunklen Paletten). Einverstanden? | [UNBESTÄTIGT] wie links. |
+
+### Antwort des Spec-Teams zu 409–415 (2026-12-24)
+
+Einverstanden (409–413, 415); zu 413: Einfügen nach dem fokussierten Eintrag, ohne Fokus am Ende.
+Zu 414 – Spec-Team hat JamPlayer (Stand 83414ca) mit Pandemic im Referenz-Xvfb bedient
+(`spec-ref/shots/ref/bug035/g-*.png`, `h-*.png`, nicht im Repo):
+- Fußleiste: „−“ öffnet „Entfernen“ ✓; Blatt-Knopf öffnet „Playlist verwalten“ ✓; Lupe öffnet
+  „Erweiterte Suche“ ✓ – **aber Escape schließt den Dialog nicht**; Doppelpfeil fokussiert die
+  Schnellsuche ✓; der Knopf rechts neben „−“ (drei Punkte, x≈97) zeigt **keine Reaktion**.
+- Titelleiste links: Knopf 1 Hauptmenü ✓, Knopf 3 Menü „Werkzeuge“ ✓, Knopf 2 öffnet **kein
+  sichtbares Fenster** (acOptions? Einstellungsfenster prüfen). Rechts: unter Xvfb ohne Fenstermanager
+  nicht beurteilbar.
+Referenz AIMP (BUG-038): Bibliotheksfenster bei Pandemic frei in der Größe änderbar (400×300 und
+1200×900 übernommen).
+
+Zusammengeführt (83414ca); Code identisch mit dem geprüften Stand t09-f6 (make ci grün, 1143 Tests).
