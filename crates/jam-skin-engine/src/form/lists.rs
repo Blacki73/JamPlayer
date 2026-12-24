@@ -19,7 +19,7 @@ pub use playlist::{
     text_offset as playlist_text_offset, PlMetrics, PlRow, PlRowKind, PlaylistUi, FORMAT_MAIN_LINE,
     FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
-pub use playlist_input::{moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
+pub use playlist_input::{moved_order, ListKey, Modifiers, PlDrag, DRAG_THRESHOLD};
 
 /// Vorgabe-Spalten der Tabelle (§3.2): Kopf, Breite, Filterknopf.
 pub const ML_COLUMNS: [(&str, i32, bool); 12] = [

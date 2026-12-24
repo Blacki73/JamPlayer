@@ -606,7 +606,8 @@ impl SmartPane {
         if txt.is_empty() {
             return 0;
         }
-        text::measure(&self.look.fonts, &self.style(false), txt).unwrap_or(0)
+        // BUG-034: gezeichnete Breite (wie BUG-024), nicht das Textmaß M
+        text::drawn_width(&self.look.fonts, &self.style(false), txt).unwrap_or(0)
     }
 
     fn render_choice(&self, s: &mut Surface, r: Rect, value: &str, enabled: bool) {
@@ -658,22 +659,19 @@ impl SmartPane {
             (self.text_of(f), 0)
         };
         let scroll = (caret - inner.w + 2).max(0);
-        if focused {
-            if let Some((a, b)) = self.edit.selection() {
-                let (xa, xb) = (
-                    self.measure(&self.edit.text[..a]),
-                    self.measure(&self.edit.text[..b]),
-                );
-                let sr = Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2);
-                s.fill_rect(sr, Pargb::from_argb(c.select), &inner);
-            }
-        }
+        let sel = self.edit.selection().filter(|_| focused).map(|(a, b)| {
+            let (xa, xb) = (
+                self.measure(&self.edit.text[..a]),
+                self.measure(&self.edit.text[..b]),
+            );
+            Rect::new(inner.x + xa - scroll, inner.y + 1, xb - xa, inner.h - 2)
+        });
         let clip = inner.intersect(&s.bounds());
         let tr = Rect::new(inner.x - scroll, inner.y, inner.w + scroll + 2000, inner.h);
         if !txt.is_empty() {
             if let Some(l) = text::layout_text_in(&self.look.fonts, &st, &txt, tr, clip, s.bounds())
             {
-                text::draw_mask(s, &l.mask, l.color, &clip);
+                jam_ui::draw_edit_text(s, &l, sel, clip);
             }
         }
         if focused {

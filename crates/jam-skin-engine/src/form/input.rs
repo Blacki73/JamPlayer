@@ -319,7 +319,13 @@ impl Form {
                 }
             }
             // eingefangen: Bild 2 bleibt, auch außerhalb (§2.2)
-            Press::Button(_) | Press::Ignored | Press::Playlist { .. } | Press::Tab { .. } => {}
+            Press::Button(_) | Press::Ignored | Press::Tab { .. } => {}
+            // Ziehen in der Playlist: Einfügelinie und Anzahl (F6a, BUG-031)
+            Press::Playlist { t, item, y0, .. } => {
+                if let Some(f) = self.target_form_mut(&t.forms) {
+                    r.redraw = f.playlist_drag_move(t.node, item, y0, x, y);
+                }
+            }
             Press::ScrollBar(t, grab) => {
                 if let Some(f) = self.target_form_mut(&t.forms) {
                     r.redraw = f.scrollbar_drag(t.node, y, grab);
@@ -662,8 +668,10 @@ impl Form {
                     if let Some(f) = self.target_form_mut(&t.forms) {
                         cancel = f.nodes[t.node].available && f.has_search_cancel_action(t.node);
                         // Knopf mit `PopupMenu` ohne Aktion: Menü unter dem Knopf (U3)
+                        // F6a: an `<Provider>.ContextMenu` gebunden (Lesezeichen) ebenso
+                        let ctx = f.context_menu_of(t.node).is_some();
                         match f.button_menu(t.node) {
-                            Some(req) if !f.has_action_binding(t.node) => {
+                            Some(req) if ctx || !f.has_action_binding(t.node) => {
                                 r.menu = Some(req);
                                 if let Some(name) = f.nodes[t.node].name.clone() {
                                     if let Err(e) = f.run_element_event(&name, "Click", Vec::new())
@@ -672,7 +680,17 @@ impl Form {
                                     }
                                 }
                             }
-                            _ => r.acted = f.press_action(t.node),
+                            _ => {
+                                // F6a: unbekanntes Menü melden statt still nichts zu tun
+                                if !f.has_action_binding(t.node) {
+                                    if let Some(v) = f.unknown_popup_menu(t.node) {
+                                        if let Some(a) = &f.actions {
+                                            a.unknown_menu(&v);
+                                        }
+                                    }
+                                }
+                                r.acted = f.press_action(t.node);
+                            }
                         }
                     }
                     if cancel {
@@ -696,10 +714,31 @@ impl Form {
                 deferred,
                 y0,
             } => {
+                // F6a (BUG-032): auf eine Registerkarte gezogen → in diese Playlist verschieben
+                // (mit Strg kopieren)
+                let dragged = (y - y0).abs() >= super::lists::DRAG_THRESHOLD
+                    || self
+                        .target_form(&t.forms)
+                        .is_some_and(|f| f.pl_drag.is_some());
+                let tab = self
+                    .hit_test(x, y)
+                    .filter(|_| dragged)
+                    .and_then(|h| self.target_form(&h.forms)?.tab_at(h.node, x, y));
+                let copy = self.input.modifiers.ctrl;
                 if let Some(f) = self.target_form_mut(&t.forms) {
-                    let (redraw, acted) = f.playlist_release(t.node, item, deferred, y0, x, y);
-                    r.redraw = redraw;
-                    r.acted = acted;
+                    if let Some((k, src, pin)) = tab {
+                        let items = f.playlist_drag_items(t.node, item);
+                        f.playlist_drag_end();
+                        r.acted = f
+                            .actions
+                            .as_ref()
+                            .is_some_and(|a| a.drop_on_tab(&src, &pin, k, &items, copy));
+                        r.redraw = true;
+                    } else {
+                        let (redraw, acted) = f.playlist_release(t.node, item, deferred, y0, x, y);
+                        r.redraw = redraw;
+                        r.acted = acted;
+                    }
                 }
                 r.redraw |= self.update_hover(self.hit_test(x, y));
             }

@@ -684,3 +684,19 @@ keys.podcasts = Open podcasts
 keys.podcast_subscribe = Subscribe to podcast
 pl.group.radio = Radio
 pl.radio = Radio
+
+# F6a
+menu.sort.album = by album
+menu.sort.folder = by folder
+menu.remove = Remove
+menu.remove.nonselected = Remove unselected
+menu.remove.all = Remove all
+menu.repeat = Repeat
+menu.shuffle = Shuffle
+menu.bookmark.none = (no bookmarks)
+menu.bookmark.add = Add bookmark
+search.title = Advanced search
+search.label = Search for
+search.ok = Search
+search.err = Please enter a search text.
+search.none = No entry contains "{text}".

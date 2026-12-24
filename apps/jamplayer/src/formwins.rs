@@ -487,6 +487,9 @@ impl FormWindow {
     pub(super) fn forms_apply(&mut self, st: &mut PlaybackState) {
         // Musikbibliothek (W2): Inhalt nur bei offenem Fenster
         st.library = self.ml_view();
+        // Umschalter der Titelleiste bzw. des Bibliotheksknopfs (F6a, BUG-036/037)
+        st.on_top = self.on_top;
+        st.library_window = self.library_open();
         let f = &mut self.forms;
         for p in [&f.infobox, &f.qfi, &f.tray, &f.library]
             .into_iter()

@@ -215,6 +215,56 @@ impl FormWindow {
         true
     }
 
+    /// Dialog „Erweiterte Suche“ öffnen (`acSearchAdvanced`, F6a).
+    pub fn search_dialog(&mut self) -> bool {
+        let pos = self.plm.rename.as_ref().and_then(|p| p.pos);
+        let text = self.form.quick_search().text.clone();
+        let mut pane = NamePane::search(self.form.menu_look(), &text);
+        pane.pos = pos;
+        self.plm.rename = Some(pane);
+        true
+    }
+
+    /// Erweiterte Suche (F6a) [UNBESTÄTIGT, Rückfrage 410]: Text in Titel, Interpret, Album
+    /// oder Pfad aller Playlists suchen, zuerst in der angezeigten; die erste Playlist mit
+    /// Treffern wird gezeigt und mit der Schnellsuche gefiltert. Liefert, ob es Treffer gibt.
+    pub fn search_all(&mut self, text: &str) -> bool {
+        let needle = text.trim().to_lowercase();
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &live.session;
+        let shown = super::shown_playlist(s);
+        // Angaben wie angezeigt (fehlende aus dem Dateikopf)
+        let mut hit = |e: &jam_playlist::Entry| {
+            let t = entry_track(e, &mut live.tracks);
+            [&t.title, &t.artist, &t.album]
+                .into_iter()
+                .flatten()
+                .any(|t| t.to_lowercase().contains(&needle))
+                || t.path.to_string_lossy().to_lowercase().contains(&needle)
+        };
+        let all = s.playlists.all();
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by_key(|&k| Some(all[k].id) != shown);
+        let found = order
+            .into_iter()
+            .find(|&k| all[k].entries().iter().any(&mut hit))
+            .map(|k| (k, Some(all[k].id) != shown));
+        let Some((k, other)) = found else {
+            self.notice(tr("search.title"), &trf("search.none", &[("text", text)]));
+            return false;
+        };
+        if other {
+            self.show_playlist(k);
+        }
+        if self.focus_search() {
+            self.search = crate::textedit::TextEdit::new(text.trim(), false);
+            self.search_changed();
+        }
+        true
+    }
+
     /// Playlist `id` umbenennen (bei einer intelligenten auch ihre Definition).
     pub fn pl_rename(&mut self, id: PlaylistId, name: &str) -> bool {
         let name = name.trim();
@@ -628,6 +678,9 @@ impl FormWindow {
                     // Podcasts (Y5): Feed abonnieren
                     Some((Purpose::Podcast, _)) => {
                         self.pc_subscribe(&name);
+                    }
+                    Some((Purpose::Search, _)) => {
+                        self.search_all(&name);
                     }
                     None => {}
                 }

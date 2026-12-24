@@ -185,6 +185,21 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn select_tab(&self, _source: &str, _pin: &str, _index: usize) -> bool {
         false
     }
+    /// Einträge der angezeigten Playlist (0-basiert) wurden auf Registerkarte `tab` des
+    /// `TabControl` mit Datenquelle `source.pin` gezogen (F6a, BUG-032): verschieben, mit Strg
+    /// kopieren (`copy`). Liefert, ob es übernommen wurde. Vorgabe: nein.
+    fn drop_on_tab(
+        &self,
+        _source: &str,
+        _pin: &str,
+        _tab: usize,
+        _entries: &[usize],
+        _copy: bool,
+    ) -> bool {
+        false
+    }
+    /// Ein Knopf hat ein `PopupMenu`, das der Player nicht anbietet (F6a). Vorgabe: nichts.
+    fn unknown_menu(&self, _name: &str) {}
     /// Registerkarte `from` per Ziehen auf die Stelle `to` verschieben (X2, Playlist-Karten
     /// `prvPlaylistManager`). Liefert, ob es ausgeführt wurde.
     fn move_tab(&self, _source: &str, _pin: &str, _from: usize, _to: usize) -> bool {

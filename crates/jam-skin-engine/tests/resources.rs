@@ -1035,3 +1035,28 @@ fn acl_font_applies_in_lists_only() {
     let d = texts.iter().find(|t| t.text == "HH").unwrap();
     assert_eq!(d.layout.color, 0xFF00_0000);
 }
+
+/// BUG-035 (kein Fehler, Abgleich des Koordinators): Mindest- und Höchstbreite gleich (wie das
+/// Pandemic-Hauptfenster, 369) → die Breite bleibt fest, nur die Höhe folgt (50×50 → 369×476,
+/// 600×700 → 369×700).
+#[test]
+fn fixed_width_from_form_limits() {
+    let spec = SchemaSpec::default();
+    let root = item(
+        "LayoutContainer",
+        "Root",
+        vec![prop("SizeMinimal", "369,476"), prop("SizeMaximal", "369,0")],
+    );
+    let f = Form::load(&skin(root, spec, vec![]), "Main").unwrap();
+    assert_eq!(f.min_size(), (369, 476));
+    assert_eq!(f.max_size(), (Some(369), None));
+    // Begrenzung wie das Fenster (`jam_render::window::clamp_size`)
+    let clamp = |(w, h): (u32, u32)| {
+        let (min, max) = (f.min_size(), f.max_size());
+        let w = w.max(min.0).min(max.0.unwrap_or(u32::MAX));
+        let h = h.max(min.1).min(max.1.unwrap_or(u32::MAX));
+        (w, h)
+    };
+    assert_eq!(clamp((50, 50)), (369, 476));
+    assert_eq!(clamp((600, 700)), (369, 700));
+}

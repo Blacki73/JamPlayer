@@ -141,6 +141,11 @@ fn button(name: &str, r: (i32, i32, i32, i32), extra: Vec<Element>) -> Element {
 /// `PopupMenu = pmMainMenu` ohne Aktion, `ListBtn` (40, 6, 12, 11) mit `pmPlaylistList` und
 /// Aktion.
 fn skin(with_menu: bool) -> Skin {
+    skin_with(with_menu, Vec::new())
+}
+
+/// Wie [`skin`], `MenuBtn` und `ListBtn` durch `buttons` ersetzt (falls nicht leer).
+fn skin_with(with_menu: bool, buttons: Vec<Element>) -> Skin {
     let mut c = Element::new("controls");
     c.children = vec![
         button(
@@ -163,6 +168,9 @@ fn skin(with_menu: bool) -> Skin {
             ],
         ),
     ];
+    if !buttons.is_empty() {
+        c.children = buttons;
+    }
     let root = Element::new("item")
         .attr("class", "LayoutContainer")
         .attr("name", "Root")
@@ -407,7 +415,86 @@ fn form_buttons_request_menus() {
     );
     f.pointer_up(45, 10, MouseButton::Right);
     assert_eq!(PopupMenu::parse("PMSORTING"), Some(PopupMenu::Sorting));
-    assert_eq!(PopupMenu::parse("pmQuickOptions"), None);
+    assert_eq!(
+        PopupMenu::parse("pmQuickOptions"),
+        Some(PopupMenu::QuickOptions)
+    );
+}
+
+/// Merkt sich gemeldete unbekannte Menüs (F6a).
+#[derive(Debug, Default)]
+struct Probe {
+    menus: std::sync::Mutex<Vec<String>>,
+}
+
+impl jam_skin_engine::ActionHandler for Probe {
+    fn execute(&self, _name: &str) -> bool {
+        false
+    }
+    fn set_slider(&self, _source: &str, _pin: &str, _value: f64) -> bool {
+        false
+    }
+    fn unknown_menu(&self, name: &str) {
+        self.menus.lock().unwrap().push(name.to_owned());
+    }
+}
+
+/// F6a (BUG-027/033): `pmDelete`, `pmManagePlaylist`, `pmUtilities` öffnen ihr Menü; ein
+/// Knopf an `prvBookmarks.ContextMenu` (Katalog) öffnet die Lesezeichen, auch wenn die Bindung
+/// `TargetPin = Action` hat; ein unbekanntes `PopupMenu` wird gemeldet.
+#[test]
+fn more_popup_menus_and_bookmarks() {
+    let ctx = nested(
+        "Bindings",
+        vec![Element::new("link")
+            .attr("Source", "prvBookmarks")
+            .attr("SourcePin", "ContextMenu")
+            .attr("TargetPin", "Action")],
+    );
+    let s = skin_with(
+        true,
+        vec![
+            button("Del", (0, 0, 10, 10), vec![prop("PopupMenu", "pmDelete")]),
+            button(
+                "Mgr",
+                (10, 0, 10, 10),
+                vec![prop("PopupMenu", "pmManagePlaylist")],
+            ),
+            button(
+                "Utl",
+                (20, 0, 10, 10),
+                vec![prop("PopupMenu", "pmUtilities")],
+            ),
+            button("Star", (30, 0, 10, 10), vec![ctx]),
+            button("Odd", (40, 0, 10, 10), vec![prop("PopupMenu", "pmJump")]),
+        ],
+    );
+    let mut f = Form::load(&s, "AIMPMainForm").unwrap();
+    let probe = Arc::new(Probe::default());
+    f.set_action_handler(probe.clone());
+    f.layout((100, 40));
+    let mut click = |x: i32| {
+        f.pointer_down(x, 5, MouseButton::Left);
+        f.pointer_up(x, 5, MouseButton::Left).menu
+    };
+    assert_eq!(
+        click(5),
+        Some(MenuRequest::Button(PopupMenu::Delete, 0, 10))
+    );
+    assert_eq!(
+        click(15),
+        Some(MenuRequest::Button(PopupMenu::ManagePlaylist, 10, 10))
+    );
+    assert_eq!(
+        click(25),
+        Some(MenuRequest::Button(PopupMenu::Utilities, 20, 10))
+    );
+    assert_eq!(
+        click(35),
+        Some(MenuRequest::Button(PopupMenu::Bookmarks, 30, 10))
+    );
+    assert_eq!(click(45), None);
+    assert_eq!(*probe.menus.lock().unwrap(), vec!["pmJump".to_owned()]);
 }
 
 /// Ohne Gruppe `menu`: Vorgabe (Rückfrage 161).

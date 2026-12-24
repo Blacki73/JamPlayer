@@ -46,9 +46,11 @@ impl FormWindow {
     }
 
     /// Text und Schreibmarke an die Engine; abgelöstes Playlist-Fenster neu zeichnen.
-    fn search_changed(&mut self) {
+    pub(super) fn search_changed(&mut self) {
         let (text, cursor) = (self.search.text.clone(), self.search.cursor);
         self.form.set_search_text(&text, cursor);
+        // BUG-030: Markierung sichtbar
+        self.form.set_search_selection(self.search.anchor);
         if let Some(p) = self.pl.as_mut() {
             p.generation += 1;
         }
