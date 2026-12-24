@@ -181,7 +181,12 @@ impl Expression {
     /// Groß-/Kleinschreibung, Leerraum bedeutungslos.
     pub fn parse(source: &str) -> Result<Expression, ExprError> {
         let tokens = lex(source)?;
-        let mut p = Parser { tokens, pos: 0 };
+        let mut p = Parser {
+            tokens,
+            pos: 0,
+            depth: 0,
+            nodes: 0,
+        };
         let ast = p.comparison()?;
         if let Some(t) = p.tokens.get(p.pos) {
             return Err(ExprError {
@@ -320,9 +325,18 @@ fn lex(src: &str) -> Result<Vec<Token>, ExprError> {
 
 // ---------------------------------------------------------------------------- Parser
 
+/// H2 (BUG-050): größte Schachtelungstiefe (Klammern, `not`, Vorzeichen, Funktionsaufrufe)
+/// und größte Zahl zweistelliger Operationen eines Ausdrucks. Parser, Auswertung und Abbau
+/// des Baums sind rekursiv; ohne Grenze lief der Stapel bei tausenden `(` über.
+pub const MAX_DEPTH: usize = 64;
+/// Siehe [`MAX_DEPTH`].
+pub const MAX_NODES: usize = 1024;
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
+    nodes: usize,
 }
 
 impl Parser {
@@ -377,6 +391,7 @@ impl Parser {
                 _ => return Ok(left),
             };
             self.pos += 1;
+            self.count_node()?;
             let right = self.product()?;
             left = Expr::Bin(op, Box::new(left), Box::new(right));
         }
@@ -394,12 +409,31 @@ impl Parser {
                 _ => return Ok(left),
             };
             self.pos += 1;
+            self.count_node()?;
             let right = self.unary()?;
             left = Expr::Bin(op, Box::new(left), Box::new(right));
         }
     }
 
+    fn count_node(&mut self) -> Result<(), ExprError> {
+        self.nodes += 1;
+        if self.nodes > MAX_NODES {
+            return self.error("Ausdruck zu lang");
+        }
+        Ok(())
+    }
+
     fn unary(&mut self) -> Result<Expr, ExprError> {
+        if self.depth >= MAX_DEPTH {
+            return self.error("Ausdruck zu tief geschachtelt");
+        }
+        self.depth += 1;
+        let r = self.unary_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn unary_inner(&mut self) -> Result<Expr, ExprError> {
         if self.keyword().as_deref() == Some("not") {
             self.pos += 1;
             return Ok(Expr::Not(Box::new(self.unary()?)));

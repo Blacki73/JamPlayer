@@ -720,6 +720,65 @@ fn seek_inside_section_is_relative() {
         .any(|e| matches!(e, PlayerEvent::QueueFinished)));
 }
 
+/// H2: kaputte Dateien aller Formate (richtige Kennung, danach Unsinn ohne MPEG-Sync) vor
+/// einer gültigen WAV – jede wird gemeldet und übersprungen, die Engine spielt danach die
+/// WAV vollständig und bleibt bedienbar.
+#[test]
+fn broken_files_are_skipped_and_playback_continues() {
+    let dir = TempDir::new("broken");
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut noise = |n: usize| -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                (seed >> 33) as u8 & 0x7F
+            })
+            .collect()
+    };
+    let heads: [(&str, &[u8]); 16] = [
+        ("a.flac", b"fLaC\0\0\0\x22"),
+        ("a.ogg", b"OggS\0\x02"),
+        ("a.opus", b"OggS\0\x02"),
+        ("a.mp3", b"ID3\x04\0\0\0\0\x01\0"),
+        ("a.wav", b"RIFF\x10\0\0\0WAVEfmt \x10\0\0\0"),
+        ("a.ape", b"MAC \x96\x0f"),
+        ("a.wv", b"wvpk\x20\0\0\0"),
+        ("a.tta", b"TTA1\x01\0\x02\0"),
+        ("a.dsf", b"DSD \x1c\0\0\0\0\0\0\0"),
+        ("a.dff", b"FRM8\0\0\0\0\0\0\x10\0DSD "),
+        ("a.mid", b"MThd\0\0\0\x06\0\x01\0\x01"),
+        ("a.mod", b""),
+        ("a.it", b"IMPM"),
+        ("a.m4a", b"\0\0\0\x18ftypM4A "),
+        ("a.ac3", b"\x0b\x77"),
+        ("a.mpc", b"MPCK"),
+    ];
+    let mut queue = Vec::new();
+    for (k, (name, head)) in heads.iter().enumerate() {
+        let p = dir.path(&format!("{k}{name}"));
+        let mut b = head.to_vec();
+        b.extend(noise(3000));
+        std::fs::write(&p, b).unwrap();
+        queue.push(p);
+    }
+    let good = dir.path("gut.wav");
+    write_wav16(&good, CD, 1000, ramp(0));
+    queue.push(good);
+    let (player, mut pipe) = exact(CD);
+    player.load(queue);
+    let (out, events) = render_all(&player, &mut pipe);
+    let want = expected(1000, 0);
+    assert!(out.len() >= want.len());
+    assert_eq!(&out[out.len() - want.len()..], &want[..]);
+    let errors = events
+        .iter()
+        .filter(|e| matches!(e, PlayerEvent::TrackError { .. }))
+        .count();
+    assert!(errors >= 8, "nur {errors} Fehlermeldungen");
+}
+
 #[test]
 fn bad_section_reports_tag_and_continues() {
     let dir = TempDir::new("badsec");
@@ -779,4 +838,32 @@ fn silent_output_plays_in_real_time() {
         "{:?}",
         start.elapsed()
     );
+}
+
+/// BUG-052 (H1-Fund, Fremd-Crate): AIFF mit 32 Bit und 0x4000 Kanälen ließ
+/// symphonia-format-riff beim Erkennen in einen Überlauf laufen (`(bits / 8) * Kanäle` als
+/// u16). `FileDecoder::open` fängt die Panik ab und meldet einen Fehler.
+#[test]
+fn aiff_with_absurd_channel_count_is_an_error() {
+    let dir = TempDir::new("aiff-ch");
+    let path = dir.path("x.aiff");
+    let mut comm = Vec::new();
+    comm.extend_from_slice(&0x4000u16.to_be_bytes()); // Kanäle
+    comm.extend_from_slice(&4u32.to_be_bytes()); // Frames
+    comm.extend_from_slice(&32u16.to_be_bytes()); // Bits
+                                                  // 44100 als 80-Bit-Gleitkomma
+    comm.extend_from_slice(&[0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0]);
+    let mut body = b"AIFF".to_vec();
+    body.extend_from_slice(b"COMM");
+    body.extend_from_slice(&(comm.len() as u32).to_be_bytes());
+    body.extend_from_slice(&comm);
+    body.extend_from_slice(b"SSND");
+    body.extend_from_slice(&(8u32 + 64).to_be_bytes());
+    body.extend_from_slice(&[0; 8 + 64]);
+    let mut file = b"FORM".to_vec();
+    file.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    file.extend_from_slice(&body);
+    std::fs::write(&path, file).unwrap();
+    let r = FileDecoder::open(&path, TrackId(1));
+    assert!(r.is_err());
 }

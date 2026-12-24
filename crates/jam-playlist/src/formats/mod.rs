@@ -73,11 +73,30 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// H2: größte Playlist-Datei (64 MiB, weit über einer Liste mit 100 000 Einträgen).
+pub const MAX_FILE: u64 = 64 << 20;
+
+/// Datei lesen, höchstens [`MAX_FILE`] Bytes (größere sind ein Fehler).
+fn read_limited(path: &Path) -> Result<Vec<u8>, Error> {
+    use std::io::Read;
+    let mut b = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FILE + 1)
+        .read_to_end(&mut b)?;
+    if b.len() as u64 > MAX_FILE {
+        return Err(Error::Parse(format!(
+            "Datei größer als {} MiB",
+            MAX_FILE >> 20
+        )));
+    }
+    Ok(b)
+}
+
 /// Liest eine Playlist-Datei mit Name und markiertem Eintrag, soweit das Format sie kennt
 /// (`.aimppl4`: `Name`, `PlaybackCursor`; X6). Andere Formate: nur die Einträge.
 pub fn read_list(path: &Path, fallback: &'static Encoding) -> Result<aimppl::Parsed, Error> {
     if Format::from_path(path) == Some(Format::Aimppl4) {
-        let text = text::decode(&std::fs::read(path)?, fallback);
+        let text = text::decode(&read_limited(path)?, fallback);
         let base = path.parent().unwrap_or(Path::new(""));
         return Ok(aimppl::parse(&text, base));
     }
@@ -90,7 +109,7 @@ pub fn read_list(path: &Path, fallback: &'static Encoding) -> Result<aimppl::Par
 /// Liest eine Playlist-Datei. Relative Pfade beziehen sich auf ihren Ordner.
 pub fn read(path: &Path, fallback: &'static Encoding) -> Result<Vec<Entry>, Error> {
     let format = Format::from_path(path).ok_or(Error::UnknownFormat)?;
-    let bytes = std::fs::read(path)?;
+    let bytes = read_limited(path)?;
     let text = if format == Format::M3u8 {
         text::decode(&bytes, encoding_rs::UTF_8)
     } else {
@@ -293,6 +312,21 @@ pub(crate) fn percent_encode_path(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// H2: Playlist-Datei über `MAX_FILE` ist ein Fehler (dünn belegte Datei, kein Platz nötig).
+    #[test]
+    fn oversized_file_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("jam-pl-big-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("gross.m3u");
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_len(MAX_FILE + 1).unwrap();
+        drop(f);
+        assert!(matches!(read(&p, encoding_rs::UTF_8), Err(Error::Parse(_))));
+        std::fs::write(&p, "#EXTM3U\n/a.mp3\n").unwrap();
+        assert_eq!(read(&p, encoding_rs::UTF_8).unwrap().len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn resolves_references() {

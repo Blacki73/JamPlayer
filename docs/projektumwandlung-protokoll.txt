@@ -5461,3 +5461,25 @@ Angepasste Tests: keine.
 2026-12-24 Projektinhaber: 0.9.0 freigegeben; Merge nach main, Tag v0.9.0 (nicht gepusht).
   Zu 434: Hinweis + Lizenzdatei an den alten Releases (dist/release-notes/).
 2026-12-24 Projektinhaber: nächster Meilenstein 0.10.0 „Härtung“ (H1–H7 in PLAN.md).
+
+2026-12-24 Implementierungs-Team: H1 „Fuzzing“ und H2 „Robustheit“ auf t10-h1 (ab a1fd867),
+  Rückfragen 436–440, BUG-046 bis BUG-052. Version bleibt 0.9.0.
+- Werkzeug (436): eigene Harness crates/jam-fuzz auf stable, keine neue Abhängigkeit; 23 Ziele
+  (Skin-Container ACS2–5, XML, Skripte Quelltext/FSXMLBIN, Ausdrücke, Sprachdateien, ganzer
+  Skin, Bilder, PNG, Tags ID3/APE/lofty/DSD, Tracker/MIDI/AC-3/DTS/LRC, Playlists, ICY, HLS,
+  RSS/Atom, OPML, Radio-Browser/iTunes-JSON, TS/fMP4/Ogg, Dekoder aller F2/F3-Formate).
+  Startdateien nur selbst erzeugt. make fuzz (FUZZ_SECS/SEED/TARGETS/JOBS), Kurzlauf als
+  CI-Stufe fuzz (440). Regressionskorpus testdata/own/fuzz (alle Funde, Test
+  findings_do_not_panic).
+- Funde: BUG-046 (jam-net id3), 047 (M3U/PLS Dauer), 048 (CUE Zeit), 049 (DSDIFF), 050
+  (Ausdruck Stapelüberlauf), 051 (lofty, umgangen), 052 (symphonia riff/flac, umgangen);
+  Fehlerberichte docs/upstream/ (nicht gesendet, 439).
+- H2 (437, 438): jam_core::guard/guard_result; abgeschottet FileDecoder (Öffnen, Dekodieren,
+  Spulen), Engine, Tag-Leser, Bibliothek, Radio-Pumpe, Konverter, Skript-Interpreter, Skin
+  laden, Cover-Bilder. Grenzen: Bilder 64 Mpx, entpackt 256 MiB je Strom, Playlist 64 MiB,
+  OPML 16 MiB, Ausdrücke Tiefe 64/1024 Knoten. Durchsicht unwrap/Index/Größen in den Parsern;
+  from_secs_f64 mit Fremdwerten ersetzt (PLS, MIDI, Terminal-Spulbefehl).
+- Tests mit kaputten Dateien: engine broken_files_are_skipped_and_playback_continues,
+  aiff_with_absurd_channel_count_is_an_error, Grenzen-Tests (PNG, Skin-Bild, Playlist).
+- Doku: BUILD.md (make fuzz, Abschnitt Fuzzing), PLAN §3 (Fuzzing), CHANGELOG 0.10.0 (in Arbeit).
+Angepasste Tests: keine.

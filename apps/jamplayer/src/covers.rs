@@ -23,14 +23,27 @@ pub const MEM_ENTRIES: usize = 512;
 /// Höchstzahl der Dateien im Plattenspeicher; darüber fallen die ältesten weg.
 pub const DISK_FILES: usize = 2000;
 
-/// Bild aus PNG- oder JPEG-Daten.
+/// Bild aus PNG- oder JPEG-Daten. H2: Bilder kommen aus fremden Dateien (Tags, Ordner) und
+/// werden auch im Oberflächen-Thread gelesen – eine Panik der Dekoder ergibt „kein Bild“.
 pub fn decode_image(data: &[u8]) -> Option<Surface> {
+    jam_core::guard("Bild lesen", || decode_image_unguarded(data))
+        .ok()
+        .flatten()
+}
+
+fn decode_image_unguarded(data: &[u8]) -> Option<Surface> {
     if data.starts_with(b"\x89PNG") {
         let img = jam_render::decode_png(data).ok()?;
         return Surface::from_rgba(img.width, img.height, &img.data);
     }
     if data.starts_with(&[0xFF, 0xD8]) {
         let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(data));
+        // H2: Abmessungen prüfen, bevor der Dekoder Speicher anfordert
+        dec.read_info().ok()?;
+        let i = dec.info()?;
+        if !jam_render::decode_size_ok(u32::from(i.width), u32::from(i.height)) {
+            return None;
+        }
         let px = dec.decode().ok()?;
         let info = dec.info()?;
         let (w, h) = (u32::from(info.width), u32::from(info.height));

@@ -31,6 +31,13 @@ pub fn export(items: &[Outline]) -> String {
 
 /// Abos aus OPML lesen (Reihenfolge wie in der Datei, doppelte Adressen einmal).
 pub fn import(bytes: &[u8]) -> Result<Vec<Outline>, String> {
+    // H2: dieselbe Grenze wie für Feeds
+    if bytes.len() > super::MAX_FEED {
+        return Err(format!(
+            "OPML: Datei größer als {} MiB",
+            super::MAX_FEED >> 20
+        ));
+    }
     let text = super::feed::decode(bytes);
     let mut reader = Reader::from_str(&text);
     let mut out: Vec<Outline> = Vec::new();

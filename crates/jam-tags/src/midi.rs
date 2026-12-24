@@ -301,7 +301,8 @@ pub fn parse(bytes: &[u8]) -> Result<Smf, String> {
         format,
         tracks: tracks.len() as u16,
         events,
-        duration: Duration::from_secs_f64(end.max(0.0)),
+        // H2: unendliche/riesige Werte (extreme Tempi) → keine Panik
+        duration: Duration::try_from_secs_f64(end.max(0.0)).unwrap_or(Duration::MAX),
         title,
         copyright: tracks.iter().find_map(|t| t.copyright.clone()),
         karaoke: tracks.iter().any(|t| t.lyrics),

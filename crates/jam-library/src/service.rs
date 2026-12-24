@@ -333,9 +333,14 @@ impl LibraryService {
                 let Some(sh) = weak.upgrade() else {
                     return;
                 };
-                match c {
+                // H2: Panik bei einer Änderung beendet die Überwachung nicht
+                let r = jam_core::guard("Bibliothek aktualisieren", || match c {
                     Change::Paths(p) => sh.update_paths(&p),
                     Change::Rescan => sh.full_scan(),
+                });
+                if let Err(m) = r {
+                    eprintln!("{m}");
+                    lock(&sh.progress).running = false;
                 }
             }) {
                 Ok(w) => *lock(&self.watcher) = Some(w),
@@ -360,9 +365,18 @@ impl LibraryService {
             p.running = true;
             p.searching = true;
         }
+        // H2: Panik beim Einlesen beendet nur den Lauf (Fortschritt zurückgesetzt), nicht
+        // das Programm; Sperren werden über `lock` auch vergiftet weiter benutzt.
         let h = std::thread::Builder::new()
             .name("jam-library-scan".into())
-            .spawn(move || sh.full_scan());
+            .spawn(move || {
+                if let Err(m) = jam_core::guard("Bibliothek einlesen", || sh.full_scan()) {
+                    eprintln!("{m}");
+                    let mut p = lock(&sh.progress);
+                    p.running = false;
+                    p.searching = false;
+                }
+            });
         match h {
             Ok(h) => *lock(&self.scanner) = Some(h),
             Err(e) => {

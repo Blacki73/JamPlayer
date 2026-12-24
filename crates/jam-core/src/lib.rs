@@ -4,12 +4,14 @@
 
 pub mod audio;
 pub mod channels;
+pub mod guard;
 pub mod playback;
 pub mod player;
 pub mod track;
 
 pub use audio::AudioSpec;
 pub use channels::{ChannelMode, ChannelSettings, OutputOrder, Speaker};
+pub use guard::{guard, guard_result};
 pub use playback::{
     PlaybackSettings, ReplayGain, ReplayGainMode, ReplayGainSettings, SilenceSettings,
 };

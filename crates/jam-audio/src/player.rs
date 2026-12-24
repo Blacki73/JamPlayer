@@ -325,20 +325,22 @@ impl Dec {
         }
     }
 
+    /// H2: Eine Panik im Dekoder (eigener Code oder Fremd-Crate) wird zum Dekodierfehler;
+    /// die Engine überspringt den Titel wie bei jedem anderen Fehler.
     fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<Step> {
-        match self {
+        jam_core::guard_result("Dekoder", || match self {
             Dec::File(d) => d
                 .decode_next(out)
                 .map(|more| if more { Step::Data } else { Step::End }),
             Dec::Stream(d) => d.decode_next(out),
-        }
+        })
     }
 
     fn seek_frame(&mut self, target: u64) -> Result<u64> {
-        match self {
+        jam_core::guard_result("Dekoder (Spulen)", || match self {
             Dec::File(d) => d.seek_frame(target),
             Dec::Stream(d) => d.seek_frame(target),
-        }
+        })
     }
 
     /// Spulen möglich (Dateien immer, Netzströme nur mit spulbarer Quelle, Y5)?
@@ -661,7 +663,8 @@ impl Engine {
                 "Netzstrom: nur über die Warteschlange".into(),
             ));
         }
-        let (d, info) = FileDecoder::open(&source.path, id)?;
+        let (d, info) =
+            jam_core::guard_result("Dekoder (Öffnen)", || FileDecoder::open(&source.path, id))?;
         Self::decoding_of(source, Dec::File(d), info)
     }
 

@@ -27,7 +27,8 @@ pub fn parse(text: &str, base: &Path) -> Vec<Entry> {
                     .parse::<f64>()
                     .ok()
                     .filter(|s| *s >= 0.0)
-                    .map(Duration::from_secs_f64)
+                    // wie BUG-047 (M3U): „inf“/riesige Werte → keine Dauer
+                    .and_then(|s| Duration::try_from_secs_f64(s).ok())
             }
             _ => {}
         }
@@ -59,6 +60,15 @@ pub fn render(entries: &[Entry], base: &Path) -> String {
 mod tests {
     use super::*;
     use crate::Location;
+
+    /// Wie BUG-047 (bei der Durchsicht gefunden): `LengthN=inf` bzw. riesige Werte.
+    #[test]
+    fn huge_lengths_are_ignored() {
+        let text = "[playlist]\nFile1=a.mp3\nLength1=inf\nFile2=b.mp3\nLength2=1e300\n";
+        let e = parse(text, Path::new("/m"));
+        assert_eq!(e.len(), 2);
+        assert!(e.iter().all(|e| e.duration.is_none()));
+    }
 
     #[test]
     fn parse_and_roundtrip() {

@@ -74,6 +74,11 @@ pub const TICK: Duration = Duration::from_millis(100);
 /// Liest eine Skin-Datei und wandelt sie in das ACS5-Modell um (wie `skin-render`). Warnungen
 /// der Umwandlung kommen zurück.
 pub fn load_skin(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
+    // H2: Panik beim Lesen eines fremden Skins → Fehlermeldung „Skin nicht ladbar“
+    jam_core::guard_result("Skin lesen", || load_skin_unguarded(data))
+}
+
+fn load_skin_unguarded(data: &[u8]) -> Result<(Skin, Vec<String>), String> {
     let loaded = read_skin(data).map_err(|e| e.to_string())?;
     let m = migrate_skin(&loaded.skin).map_err(|e| e.to_string())?;
     let warnings = m.warnings.iter().map(|w| w.to_string()).collect();
@@ -100,7 +105,9 @@ pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
-    let content = FormWindow::load(&skin, MAIN_FORM, format!("JamPlayer – {name}"))
+    let title = format!("JamPlayer – {name}");
+    let content = jam_core::guard("Skin laden", || FormWindow::load(&skin, MAIN_FORM, title))
+        .map_err(|m| err("msg.skin_unloadable", &m))?
         .map_err(|e| err("msg.skin_no_main_form", &e))?;
     Ok((content, warnings))
 }

@@ -1,0 +1,31 @@
+[package]
+name = "jam-fuzz"
+description = "Eigene Fuzzing-Harness auf stable (H1): Mutation, Überwachung, Fuzz-Ziele aller Parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "jam-fuzz"
+path = "src/main.rs"
+
+# Keine fremden Abhängigkeiten (Rückfrage 436): Zufall, Mutation und Überwachung sind eigen;
+# die Ziele rufen die Parser der eigenen Crates.
+[dependencies]
+jam-core = { path = "../jam-core" }
+jam-audio = { path = "../jam-audio" }
+jam-tags = { path = "../jam-tags" }
+jam-playlist = { path = "../jam-playlist" }
+jam-net = { path = "../jam-net" }
+jam-render = { path = "../jam-render" }
+jam-skin-format = { path = "../jam-skin-format" }
+jam-skin-engine = { path = "../jam-skin-engine" }
+# zlib für die ACS3/ACS4-Startdateien (wie jam-skin-format); Lizenz: MIT OR Zlib OR Apache-2.0
+miniz_oxide = "0.8"
+# Ersatzkodierung der Playlists (wie jam-playlist); Lizenz: (Apache-2.0 OR MIT) AND BSD-3-Clause
+encoding_rs = "0.8"
+# ID3-Tag der DSD-Startdateien (gemeinsamer Erzeuger aus jam-audio/tests/synth); Lizenz:
+# MIT OR Apache-2.0; im Workspace bereits verwendet
+lofty = "0.26"

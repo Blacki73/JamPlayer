@@ -18,7 +18,7 @@ test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSA
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -112,7 +112,21 @@ doc:
 # Skin-Editor, Wayland, Desktop) gleichzeitig, jede mit eigenem Xvfb bzw. weston und Session-Bus.
 # Zeiten je Stufe in target/ci-logs/summary.txt.
 ci: fmt-check clippy
-	$(REAP) $(CI_RUN) --build "test formats" "gui-player gui-editor wayland desktop"
+	$(REAP) $(CI_RUN) --build "test formats fuzz" "gui-player gui-editor wayland desktop"
+
+# H1: Fuzzing mit der eigenen Harness (crates/jam-fuzz, stable, Rückfrage 436). Jedes Ziel
+# läuft FUZZ_SECS Sekunden in einem eigenen Prozess (Überwachung auf Panik, Hänger, Speicher);
+# Funde mit Eingabe unter target/fuzz/findings/, Übersicht target/fuzz/summary.txt.
+# Beispiele: make fuzz FUZZ_SECS=600 · make fuzz FUZZ_TARGETS="playlist net-hls" FUZZ_SEED=7
+# Erneut ausführen: target/debug/jam-fuzz run ZIEL target/fuzz/findings/<fund>.case
+FUZZ_SECS ?= 60
+FUZZ_SEED ?= 1
+FUZZ_TARGETS ?= all
+FUZZ_JOBS ?= $(TEST_THREADS)
+fuzz:
+	$(CARGO) build -q --workspace --bin jam-fuzz
+	target/debug/jam-fuzz $(FUZZ_TARGETS) --secs $(FUZZ_SECS) --seed $(FUZZ_SEED) \
+	  --jobs $(FUZZ_JOBS) --out target/fuzz
 
 clean:
 	$(CARGO) clean

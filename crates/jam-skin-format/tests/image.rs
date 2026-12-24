@@ -731,3 +731,17 @@ fn bits_extra_bytes_ignored() {
     assert_eq!(p.data, px[..8].to_vec());
     assert!(read_image(&aclimg(&[(b"bits", bits(3, 2, 1, &px[..7]))])).is_err());
 }
+
+/// H2: Bildgröße über `MAX_IMAGE_PIXELS` (hier 16384×8192 = 128 Mpx) ist ein Fehler, bevor
+/// entpackt wird – ein kleiner `bitz`-Strom kann sonst Gigabytes anfordern.
+#[test]
+fn oversized_image_is_rejected() {
+    use jam_skin_format::image::MAX_IMAGE_PIXELS;
+    assert_eq!(MAX_IMAGE_PIXELS, 1 << 26);
+    let e = read_image(&aclimg(&[(b"bitz", bitz(3, 16_384, 8_192, &[0; 64]))])).unwrap_err();
+    assert!(e.to_string().contains("zu groß"), "{e}");
+    assert!(read_image(&aclimg(&[(b"bits", bits(3, 16_384, 8_192, &[]))])).is_err());
+    // genau an der Grenze: nur die Größenangabe, Daten fehlen → anderer Fehler
+    let e = read_image(&aclimg(&[(b"bits", bits(3, 8_192, 8_192, &[]))])).unwrap_err();
+    assert!(!e.to_string().contains("zu groß"), "{e}");
+}

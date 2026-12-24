@@ -114,7 +114,14 @@ fn samples_per_frame(version: MpegVersion, layer: Layer) -> u32 {
 }
 
 /// Synchroner Liedtext aus einem ID3v2-`SYLT`-Rahmen der Datei; `None` ohne Rahmen.
+/// H2: Panik im Leser → `None`.
 pub fn sylt(path: &Path) -> Option<Synced> {
+    jam_core::guard("Liedtext lesen", || sylt_unguarded(path))
+        .ok()
+        .flatten()
+}
+
+fn sylt_unguarded(path: &Path) -> Option<Synced> {
     let ft = lofty::probe::Probe::open(path)
         .ok()?
         .guess_file_type()

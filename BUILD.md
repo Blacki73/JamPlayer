@@ -15,7 +15,8 @@ Alle Abläufe laufen über das `Makefile`.
 | `make test-wayland` | Start unter Wayland ohne Bildschirm (`tools/wayland-test.sh`, weston headless): eigener Testskin und Varianten mit einseitiger Höchstgröße, prüft den Protokollmitschnitt auf gültige Größen (BUG-010); ohne `weston` übersprungen |
 | `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `xvfb-run`, `dbus-run-session` oder `playerctl` übersprungen |
 | `make icons` | Programmsymbol-PNGs (hicolor 32–256) aus dem SVG neu erzeugen (`apps/jam-icons`, resvg); eingecheckt, der Test von jam-icons meldet veraltete Dateien |
-| `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
+| `make fuzz` | Fuzzing aller Parser mit der eigenen Harness (`crates/jam-fuzz`, siehe „Fuzzing“): `FUZZ_SECS` je Ziel (Vorgabe 60), `FUZZ_SEED` (1), `FUZZ_TARGETS` (`all` oder Namen aus `target/debug/jam-fuzz list`), `FUZZ_JOBS` (Kerne) |
+| `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats + Fuzz-Kurzlauf gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
 | `make deb` | Debian-Pakete → `dist/jamplayer_<ver>-1_amd64.deb` (Player), `dist/jamplayer-skin-editor_<ver>-1_amd64.deb` (Skin-Editor) |
@@ -73,6 +74,29 @@ beschleunigen alles, was dekodiert, rendert oder Schriften setzt (jamplayer-Unit
 den einen Test von 97 s auf 17 s in Summe, Formattests von 33 s auf 3 s); die
 Oberflächentests laufen in drei Teilen gleichzeitig mit den übrigen Bildschirm-Stufen; und
 `make ci` baut nicht mehr in jedem Lauf jam-net/jamplayer neu (BUG-044, vorher 35–50 s).
+
+## Fuzzing (H1)
+
+`make fuzz` baut `jam-fuzz` (Entwicklungsprofil: Überlaufprüfungen und Debug-Assertions an) und
+lässt jedes Ziel `FUZZ_SECS` Sekunden in einem eigenen Kindprozess laufen, bis zu `FUZZ_JOBS`
+gleichzeitig. Die Harness braucht kein nightly und keine C-Teile (Rückfrage 436): sie mutiert
+selbst erzeugte Startdateien (Bitkipper, Grenzwerte in Längenfeldern, Einfügen/Löschen/
+Verdoppeln, Wörterbuch für Textformate) und nimmt Eingaben mit neuem Ergebnis (Fehlerart,
+Größenklassen) in den Korpus auf. Der Elternprozess meldet als Fund: Panik (auch eine, die das
+Programm mit `jam_core::guard` abfangen würde), Abbruch (z. B. Stapelüberlauf), Hänger (eine
+Eingabe länger als 10 s) und Speicher über 1,5 GiB. Funde: `target/fuzz/findings/<ziel>-<art>-
+<kennung>.case` (Eingabe) und `.txt` (Meldung); Übersicht mit Ausführungen je Ziel in
+`target/fuzz/summary.txt`; Exit-Code 1 bei Funden. Erneut ausführen:
+`target/debug/jam-fuzz run <ziel> <fund>.case`.
+
+Startdateien entstehen nur im Code (eigene Schreiber für Skins, Bilder, Tags, Playlists,
+Feeds, TS/fMP4/Ogg; DSD/Tracker/MIDI aus `jam-audio/tests/synth`) und – falls installiert – mit
+den Encodern des Containers aus einer eigenen Sinus-WAV; nichts aus `testdata/thirdparty`.
+Bekannte Paniken in Fremd-Crates, die an der Aufrufstelle abgefangen werden, stehen in
+`jam_fuzz::KNOWN_THIRD_PARTY` und zählen als „bekannt“, nicht als Fund.
+
+`make ci` enthält einen Kurzlauf (`FUZZ_CI_SECS`, Vorgabe 1 s je Ziel, Startwert 1, 4 Ziele
+gleichzeitig) als Stufe `fuzz` neben `test` und `formats`; Protokoll `target/ci-logs/fuzz.log`.
 
 ## Voraussetzungen
 

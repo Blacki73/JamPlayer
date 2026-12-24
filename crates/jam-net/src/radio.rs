@@ -633,9 +633,18 @@ impl StreamOpener for Radio {
         let s2 = shared.clone();
         std::thread::Builder::new()
             .name("jam-net-radio".into())
-            .spawn(move || match r {
-                Source::Icy(r) => pump(&client, r, s2, settings),
-                Source::Hls(h) => pump_hls(&client, h, first, s2, settings),
+            .spawn(move || {
+                // H2: Panik beim Lesen/Auspacken (ICY, HLS, TS, fMP4 …) beendet den Strom wie
+                // ein Verbindungsende – die Wiedergabe meldet das Ende, der Player läuft weiter.
+                let s6 = s2.clone();
+                let r = jam_core::guard("Radio", move || match r {
+                    Source::Icy(r) => pump(&client, r, s2, settings),
+                    Source::Hls(h) => pump_hls(&client, h, first, s2, settings),
+                });
+                if let Err(m) = r {
+                    eprintln!("{m}");
+                    s6.end();
+                }
             })
             .map_err(|e| e.to_string())?;
         let streams = self.streams.clone();

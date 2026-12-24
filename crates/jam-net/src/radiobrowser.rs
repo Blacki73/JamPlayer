@@ -293,6 +293,21 @@ impl Query {
     }
 }
 
+/// Senderliste aus einer JSON-Antwort (Liste von Objekten; Einträge ohne Kennung entfallen).
+pub fn stations_of(v: &Value) -> Result<Vec<Station>, RbError> {
+    match v {
+        Value::Array(a) => Ok(a.iter().filter_map(Station::from_json).collect()),
+        _ => Err(RbError::Format("keine Liste".into())),
+    }
+}
+
+/// Antwort-Bytes lesen (wie [`RadioBrowser::search`] nach dem Abruf; auch für H1-Fuzzing).
+pub fn parse_stations(body: &[u8]) -> Result<Vec<Station>, RbError> {
+    let v: Value =
+        serde_json::from_slice(body).map_err(|e| RbError::Format(format!("JSON: {e}")))?;
+    stations_of(&v)
+}
+
 /// Prozentkodierung für Abfrage und Pfad (alles außer `A–Z a–z 0–9 - _ . ~`).
 pub fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -475,10 +490,7 @@ impl RadioBrowser {
     }
 
     fn stations(&self, path: &str) -> Result<Vec<Station>, RbError> {
-        match self.request(path)? {
-            Value::Array(a) => Ok(a.iter().filter_map(Station::from_json).collect()),
-            _ => Err(RbError::Format("keine Liste".into())),
-        }
+        stations_of(&self.request(path)?)
     }
 
     /// Sender suchen.
