@@ -514,12 +514,12 @@ fn platform_attrs(wayland: bool, x11_menu: bool) -> Box<dyn PlatformWindowAttrib
         use winit::platform::wayland::WindowAttributesWayland;
         Box::new(
             WindowAttributesWayland::default()
-                .with_name(crate::icon::APP_ID, crate::icon::INSTANCE),
+                .with_name(crate::icon::app_id(), crate::icon::instance()),
         )
     } else {
         use winit::platform::x11::{WindowAttributesX11, WindowType as X11Type};
-        let a =
-            WindowAttributesX11::default().with_name(crate::icon::APP_ID, crate::icon::INSTANCE);
+        let a = WindowAttributesX11::default()
+            .with_name(crate::icon::app_id(), crate::icon::instance());
         Box::new(if x11_menu {
             a.with_override_redirect(true)
                 .with_x11_window_type(vec![X11Type::PopupMenu])

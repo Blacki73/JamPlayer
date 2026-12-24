@@ -21,7 +21,8 @@ case "${1:-player}" in
     app_id="io.github.blacki73.JamPlayer"; appname="JamPlayer"; bins=(jamplayer)
     apprun="$here/AppRun"; docname="jamplayer" ;;
   editor)
-    app_id="io.github.blacki73.JamPlayer.SkinEditor"; appname="JamSkinEditor"; bins=(jam-skin-editor)
+    # F5b: eigenes Symbol des Editors (Rückfrage 375)
+    app_id="io.github.blacki73.JamPlayer.SkinEditor"; icon_src="$app_id"; appname="JamSkinEditor"; bins=(jam-skin-editor)
     apprun="$here/AppRun.skin-editor"; docname="jamplayer-skin-editor" ;;
   *) echo "Aufruf: $0 [player|editor]" >&2; exit 2 ;;
 esac

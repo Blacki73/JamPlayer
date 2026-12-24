@@ -48,7 +48,8 @@ bus=""
 if command -v dbus-run-session > /dev/null 2>&1 && command -v dbus-send > /dev/null 2>&1; then
     bus="dbus-run-session --"
 fi
-# Optional: Testname als Filter (make smoke: nur der Smoke-Test)
+# Optional: Testname als Filter (make smoke: nur der Smoke-Test). `--workspace` statt
+# `-p jamplayer` wie in tools/ci-run.sh (gleiche Vereinheitlichung, kein Neubau; F5b)
 # shellcheck disable=SC2086 # $bus bewusst getrennt
 XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" JAM_WL_SCREENSHOT="$shot" \
-    $bus "$CARGO" test -p jamplayer --test wayland -- --ignored --nocapture --test-threads=1 "$@"
+    $bus "$CARGO" test --workspace --test wayland -- --ignored --nocapture --test-threads=1 "$@"

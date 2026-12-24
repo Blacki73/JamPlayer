@@ -14,6 +14,15 @@ license = "GPL-3.0-or-later"
 incremental = false
 debug = "line-tables-only"
 
+# F5b (CI schneller): Abhängigkeiten auch im Entwicklungs- und Testbau optimiert (einmal gebaut,
+# danach aus dem Zwischenspeicher); eigene Crates im Testprofil leicht optimiert. Debug-
+# Assertions und Überlaufprüfungen bleiben an.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

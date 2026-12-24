@@ -9,4 +9,4 @@ Icon=io.github.blacki73.JamPlayer.SkinEditor
 Terminal=false
 Categories=Graphics;AudioVideo;
 Keywords=skin;theme;editor;
-StartupWMClass=jam-skin-editor
+StartupWMClass=io.github.blacki73.JamPlayer.SkinEditor

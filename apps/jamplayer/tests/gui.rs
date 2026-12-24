@@ -5428,8 +5428,8 @@ fn podcast_subscribe_stream_resume() {
         !ranges.lock().unwrap().is_empty()
     });
     // kurz weiterspielen, beenden: die gemerkte Position liegt hinter der alten (von vorn
-    // wären es nur wenige Sekunden)
-    std::thread::sleep(Duration::from_secs(4));
+    // wäre es nur etwa eine Sekunde, die alte liegt bei mindestens 8 s; F5b: 1 s statt 4 s)
+    std::thread::sleep(Duration::from_secs(1));
     quit(&mut child, win);
     let after = position();
     assert!(

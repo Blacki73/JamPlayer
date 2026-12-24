@@ -575,3 +575,11 @@ Vorlage:
 - Ursache: noch nicht untersucht
 - Lösung: –
 - Tests: –
+
+## BUG-044: `make ci` baute in jedem Lauf jam-net, jamplayer und Teile von rustls neu
+- Status: behoben (verifiziert am 2026-12-24; zwei `make ci` hintereinander, im zweiten kein „Compiling“ im Bauschritt)
+- Komponente(n): Makefile, tools/ci-run.sh, tools/wayland-test.sh
+- Symptom: Jeder `make ci`-Lauf übersetzte ring, rustls, rustls-webpki, rcgen, jam-net und jamplayer neu (35–50 s), obwohl sich nichts geändert hatte.
+- Ursache: zwei Dinge. (1) `$(REAP)` war `cargo run -q -p jam-reap --`; `cargo run` gibt dem gestarteten Programm `CARGO_PKG_NAME`, `CARGO_MANIFEST_DIR` usw. von jam-reap mit, und darunter gestartete cargo-Aufrufe galten damit als geändert gegenüber `clippy` (ohne jam-reap) – einzeln nachgestellt: `CARGO_PKG_NAME=jam-reap cargo test --workspace --no-run` baut dieselben sechs Crates neu. (2) Die Stufen mit Bildschirm riefen `cargo test -p jamplayer --test …` auf, die Unit-Tests `cargo test --workspace`; beim Wechsel wurden jam-net und jamplayer neu gebaut (das Programm `jamplayer` trägt keinen Hash im Namen).
+- Lösung: `REAP` baut jam-reap und startet `target/debug/jam-reap` direkt (Umgebungen wie `CARGO=…` jetzt hinter `env` nach jam-reap); die Stufen mit Bildschirm nutzen `cargo test --workspace --test NAME` (auch `tools/wayland-test.sh`).
+- Tests: Messung, `target/ci-logs/build.log` des zweiten Laufs ohne „Compiling“.

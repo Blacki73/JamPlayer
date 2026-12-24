@@ -73,6 +73,55 @@ fn title(conn: &RustConnection, w: Window) -> String {
     out
 }
 
+/// Eigenschaft `name` vom Typ `ty` am Fenster `w`.
+fn property(conn: &RustConnection, w: Window, name: &[u8], ty: AtomEnum) -> Option<Vec<u8>> {
+    let atom = conn.intern_atom(false, name).ok()?.reply().ok()?.atom;
+    let r = conn
+        .get_property(false, w, atom, ty, 0, u32::MAX / 4)
+        .ok()?
+        .reply()
+        .ok()?;
+    (!r.value.is_empty()).then_some(r.value)
+}
+
+/// WM_CLASS des Editors und `_NET_WM_ICON` = eingebettetes Editor-Symbol (32/64/128 px).
+fn check_identity(conn: &RustConnection, win: Window) {
+    use jam_render::icon::{images_of, App};
+    let want: Vec<u32> = images_of(App::SkinEditor)
+        .iter()
+        .flat_map(|i| {
+            [i.size, i.size]
+                .into_iter()
+                .chain(i.rgba.as_chunks::<4>().0.iter().map(|p| {
+                    u32::from(p[3]) << 24
+                        | u32::from(p[0]) << 16
+                        | u32::from(p[1]) << 8
+                        | u32::from(p[2])
+                }))
+        })
+        .collect();
+    let start = Instant::now();
+    let icon = loop {
+        if let Some(v) = property(conn, win, b"_NET_WM_ICON", AtomEnum::CARDINAL) {
+            break v;
+        }
+        assert!(start.elapsed() < TIMEOUT, "kein _NET_WM_ICON");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let words: Vec<u32> = icon
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_ne_bytes(*c))
+        .collect();
+    assert!(words == want, "Fensterbild ist nicht das Editor-Symbol");
+    let class = property(conn, win, b"WM_CLASS", AtomEnum::STRING).unwrap_or_default();
+    assert_eq!(
+        class,
+        b"jam-skin-editor\0io.github.blacki73.JamPlayer.SkinEditor\0"
+    );
+}
+
 fn find_window(conn: &RustConnection, w: Window) -> Option<Window> {
     let tree = conn.query_tree(w).ok()?.reply().ok()?;
     for &c in &tree.children {
@@ -214,6 +263,8 @@ fn open_filter_select_inspect() {
     };
     // geöffnet, Formular gewählt
     wait_state(&state, &["selected=AIMPMainForm/AIMPMainForm/Form"]);
+    // F5b: eigene Kennung und eigenes Fensterbild (Rückfrage 375)
+    check_identity(&conn, win);
 
     // Vorschau im Fensterbild = Ruhebild auf dem Schachbrett (RGB)
     let want = expected_preview(&file);

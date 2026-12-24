@@ -1631,12 +1631,15 @@ mod tests {
         }
     }
 
+    /// Liegt der Treffer in der Tabelle (sonst im Baum)? `library_hit` baut die Liste bei
+    /// jeder Abfrage neu auf; die Suchen fragen darum nur die passende Liste ab (F5b).
+    fn in_table(want: LibraryHit) -> bool {
+        matches!(want, LibraryHit::Row(_) | LibraryHit::Table)
+    }
+
     /// Erster Punkt in `r` mit dem Treffer `want` (zeilenweise gesucht).
     fn point_of(f: &jam_skin_engine::Form, want: LibraryHit) -> (i32, i32) {
-        for table in [false, true] {
-            let Some(r) = f.library_rect(table) else {
-                continue;
-            };
+        if let Some(r) = f.library_rect(in_table(want)) {
             for y in r.y..r.bottom() {
                 let x = r.x + 20;
                 if f.library_hit(x, y) == Some(want) {
@@ -2078,24 +2081,20 @@ mod tests {
         assert_eq!(stars_text(3), "★★★☆☆");
     }
 
-    /// Zeilenhöhe (Bereich eines Treffers) und Abstand der ersten beiden Zeilen.
+    /// Zeilenhöhe (Bereich eines Treffers) und Abstand der ersten beiden Zeilen (`b` folgt
+    /// auf `a`); gesucht nur in der passenden Liste und nur bis zum Anfang von `b` (F5b).
     fn row_geometry(f: &jam_skin_engine::Form, a: LibraryHit, b: LibraryHit) -> (i32, i32) {
-        let ys = |want: LibraryHit| -> Vec<i32> {
-            let mut v = Vec::new();
-            for table in [false, true] {
-                let Some(r) = f.library_rect(table) else {
-                    continue;
-                };
-                for y in r.y..r.bottom() {
-                    if f.library_hit(r.x + 20, y) == Some(want) {
-                        v.push(y);
-                    }
-                }
+        let r = f.library_rect(in_table(a)).unwrap();
+        let mut ya: Vec<i32> = Vec::new();
+        for y in r.y..r.bottom() {
+            let hit = f.library_hit(r.x + 20, y);
+            if hit == Some(a) {
+                ya.push(y);
+            } else if hit == Some(b) && !ya.is_empty() {
+                return (ya.len() as i32, y - ya[0]);
             }
-            v
-        };
-        let (ya, yb) = (ys(a), ys(b));
-        (ya.len() as i32, yb.first().map_or(0, |y| y - ya[0]))
+        }
+        (ya.len() as i32, 0)
     }
 
     /// X6 (`skin-list-controls.md` §3.10): Bibliothek mit Inhalt, „Keine Gruppierung“: linke
@@ -2137,15 +2136,19 @@ mod tests {
         // vom linken Rand der Zeile; Tinte = Stift + Vorlauf des ersten Zeichens (0…3 px)
         {
             let f = fx.win.ml_form().unwrap();
+            // erste Zeile des Treffers über eine Spalte nahe am linken Rand (Zeilen und Knoten
+            // reichen über die ganze Breite), dann darin der linke Rand – statt jedes Pixel der
+            // Liste abzufragen (`library_hit` baut die Liste jedes Mal neu auf; F5b: 347 s)
             let left = |want: LibraryHit, table: bool| {
                 let r = f.library_rect(table).unwrap();
-                (r.y..r.bottom())
-                    .find_map(|y| {
-                        (r.x..r.right())
-                            .find(|&x| f.library_hit(x, y) == Some(want))
-                            .map(|x| (x, y))
-                    })
-                    .unwrap()
+                let x0 = r.x + 20;
+                let y = (r.y..r.bottom())
+                    .find(|&y| f.library_hit(x0, y) == Some(want))
+                    .unwrap();
+                let x = (r.x..=x0)
+                    .find(|&x| f.library_hit(x, y) == Some(want))
+                    .unwrap();
+                (x, y)
             };
             let ink = |t: &str| {
                 f.texts_in(jam_render::Rect::new(0, 0, 4000, 4000))
@@ -2204,9 +2207,11 @@ mod tests {
         assert_eq!(fx.win.ml().view.index, ["A", "B", "M", "Z"]);
         let f = fx.win.ml_form().unwrap();
         let r = f.library_rect(false).unwrap();
-        // Index oben in der Liste (ohne Textur: Zellen rechts neben „*“)
+        // Index oben in der Liste (ohne Textur: Zellen rechts neben „*“); Raster mit 3 px
+        // Abstand genügt für eine Zelle (jeder Punkt darin gilt)
         let at = (r.y..r.y + 30)
-            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .step_by(3)
+            .flat_map(|y| (r.x..r.right()).step_by(3).map(move |x| (x, y)))
             .find(|&(x, y)| f.library_hit(x, y) == Some(LibraryHit::IndexCell(1)))
             .expect("Zelle „B“");
         click(&mut fx.win, at);

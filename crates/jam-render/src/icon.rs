@@ -5,11 +5,68 @@
 //!   `jamplayer`/`io.github.blacki73.JamPlayer`.
 //! - Wayland: `app_id` = `io.github.blacki73.JamPlayer`; das Bild kommt dort aus der
 //!   Desktop-Datei gleichen Namens.
+//! - Skin-Editor (F5b, Rückfrage 375): nach [`set_app`]`(`[`App::SkinEditor`]`)` eigenes Symbol,
+//!   `app_id`/Klasse `io.github.blacki73.JamPlayer.SkinEditor`, Instanz `jam-skin-editor`.
 
-/// Anwendungskennung (Wayland `app_id`, X11-Klasse, Name der Desktop-Datei).
+use std::sync::OnceLock;
+
+/// Anwendungskennung des Players (Wayland `app_id`, X11-Klasse, Name der Desktop-Datei).
 pub const APP_ID: &str = "io.github.blacki73.JamPlayer";
-/// X11-Instanzname (WM_CLASS, erster Teil).
+/// X11-Instanzname des Players (WM_CLASS, erster Teil).
 pub const INSTANCE: &str = "jamplayer";
+/// Anwendungskennung des Skin-Editors.
+pub const EDITOR_APP_ID: &str = "io.github.blacki73.JamPlayer.SkinEditor";
+/// X11-Instanzname des Skin-Editors.
+pub const EDITOR_INSTANCE: &str = "jam-skin-editor";
+
+/// Welches Programm läuft (Symbol, Kennung).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum App {
+    /// JamPlayer (Vorgabe)
+    Player,
+    /// Skin-Editor
+    SkinEditor,
+}
+
+static APP: OnceLock<App> = OnceLock::new();
+
+/// Programm festlegen (einmal beim Start, vor dem ersten Fenster; Vorgabe: Player).
+pub fn set_app(app: App) {
+    let _ = APP.set(app);
+}
+
+/// Laufendes Programm.
+pub fn app() -> App {
+    APP.get().copied().unwrap_or(App::Player)
+}
+
+/// Anwendungskennung des laufenden Programms.
+pub fn app_id() -> &'static str {
+    match app() {
+        App::Player => APP_ID,
+        App::SkinEditor => EDITOR_APP_ID,
+    }
+}
+
+/// X11-Instanzname des laufenden Programms.
+pub fn instance() -> &'static str {
+    match app() {
+        App::Player => INSTANCE,
+        App::SkinEditor => EDITOR_INSTANCE,
+    }
+}
+
+const EDITOR_PNGS: [&[u8]; 3] = [
+    include_bytes!(
+        "../../../packaging/common/icons/hicolor/32x32/apps/io.github.blacki73.JamPlayer.SkinEditor.png"
+    ),
+    include_bytes!(
+        "../../../packaging/common/icons/hicolor/64x64/apps/io.github.blacki73.JamPlayer.SkinEditor.png"
+    ),
+    include_bytes!(
+        "../../../packaging/common/icons/hicolor/128x128/apps/io.github.blacki73.JamPlayer.SkinEditor.png"
+    ),
+];
 
 const PNGS: [&[u8]; 3] = [
     include_bytes!(
@@ -31,9 +88,18 @@ pub struct IconImage {
     pub rgba: Vec<u8>,
 }
 
-/// Eingebettete Fensterbilder (32, 64, 128 px).
+/// Eingebettete Fensterbilder (32, 64, 128 px) des laufenden Programms.
 pub fn images() -> Vec<IconImage> {
-    PNGS.iter()
+    images_of(app())
+}
+
+/// Eingebettete Fensterbilder (32, 64, 128 px) von `app`.
+pub fn images_of(app: App) -> Vec<IconImage> {
+    let pngs = match app {
+        App::Player => &PNGS,
+        App::SkinEditor => &EDITOR_PNGS,
+    };
+    pngs.iter()
         .filter_map(|bytes| {
             let mut r = png::Decoder::new(std::io::Cursor::new(*bytes))
                 .read_info()
@@ -113,5 +179,24 @@ mod tests {
         assert_eq!(data[2] >> 24, 0);
         let top_mid = data[2 + 16];
         assert_eq!(top_mid >> 24, 0xff, "{top_mid:08x}");
+    }
+
+    /// F5b: der Skin-Editor hat ein eigenes Fensterbild (gleiche Größen, anderer Inhalt).
+    #[test]
+    fn editor_icons_differ() {
+        let ed = images_of(App::SkinEditor);
+        let pl = images_of(App::Player);
+        assert_eq!(ed.iter().map(|i| i.size).collect::<Vec<_>>(), [32, 64, 128]);
+        for (e, p) in ed.iter().zip(&pl) {
+            assert_eq!(e.rgba.len(), p.rgba.len());
+            assert_ne!(e.rgba, p.rgba, "{} px gleich", e.size);
+            // Ecke durchsichtig, Inhalt vorhanden
+            assert_eq!(e.rgba[3], 0);
+            assert!(
+                e.rgba.chunks(4).filter(|px| px[3] > 128).count() > (e.size * e.size / 10) as usize
+            );
+        }
+        assert_eq!(app(), App::Player, "Vorgabe");
+        assert_eq!(app_id(), APP_ID);
     }
 }
