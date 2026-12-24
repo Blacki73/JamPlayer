@@ -30,6 +30,8 @@ impl std::fmt::Display for InflateError {
 /// `limit` Bytes erzeugt; der Ausgabepuffer wächst nur mit den tatsächlich entpackten Daten.
 /// Die Adler-32-Prüfsumme wird geprüft.
 pub(crate) fn inflate_zlib(input: &[u8], limit: usize) -> Result<(Vec<u8>, usize), InflateError> {
+    // H2: unabhängig von Größenangaben der Datei nie mehr als MAX_UNPACKED
+    let limit = limit.min(crate::MAX_UNPACKED);
     let mut state = InflateState::new_boxed(DataFormat::Zlib);
     let mut out = Vec::new();
     let mut buf = vec![0u8; 64 * 1024];

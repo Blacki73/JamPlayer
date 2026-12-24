@@ -151,7 +151,14 @@ pub fn write_rating(path: &Path, stamp: Option<Stamp>, stars: u8) -> Result<Stam
 
 /// Bewertung aus der Datei (`POPM` bzw. `FMPS_RATING`, siehe oben); `None`, wenn keine da ist
 /// oder das Format keine kennt. `POPM` mit [`POPM_EMAIL`] hat Vorrang vor anderen Kennungen.
+/// H2: Panik im Leser → `None`.
 pub fn read_rating(path: &Path) -> Option<u8> {
+    jam_core::guard("Bewertung lesen", || read_rating_unguarded(path))
+        .ok()
+        .flatten()
+}
+
+fn read_rating_unguarded(path: &Path) -> Option<u8> {
     let ft = lofty::probe::Probe::open(path)
         .ok()?
         .guess_file_type()

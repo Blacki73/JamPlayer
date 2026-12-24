@@ -132,6 +132,16 @@ pub struct Surface {
 /// Größte erlaubte Fläche eines Bildpuffers (Pixel), Schutz vor übergroßen Anforderungen.
 pub const MAX_PIXELS: u64 = 1 << 28;
 
+/// H2: größte Fläche eines Bildes aus einer Datei (PNG, JPEG: Cover, Logos, Skin-Ressourcen):
+/// 64 Mpx (z. B. 8192×8192, 256 MiB RGBA). Größere Angaben im Kopf werden abgelehnt, bevor
+/// Speicher angefordert wird (ein kleines PNG/JPEG kann sonst Gigabytes verlangen).
+pub const MAX_DECODE_PIXELS: u64 = 1 << 26;
+
+/// Ist ein Bild `width`×`height` aus einer Datei zulässig ([`MAX_DECODE_PIXELS`])?
+pub fn decode_size_ok(width: u32, height: u32) -> bool {
+    u64::from(width) * u64::from(height) <= MAX_DECODE_PIXELS
+}
+
 impl Surface {
     /// Neuer, ganz durchsichtiger Puffer. `None`, wenn größer als [`MAX_PIXELS`].
     pub fn new(width: u32, height: u32) -> Option<Self> {

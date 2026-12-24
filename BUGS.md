@@ -591,3 +591,59 @@ Vorlage:
 - Ursache: Echter Fehler – der Titel folgte dem *gelesenen*, nicht dem hörbaren Abschnitt. `apply_titles` wertete die vom Dekoder verbrauchten Bytes aus; symphonia liest bis zu 32 KiB voraus, dazu kamen bis zu 16 dekodierte Blöcke und der Ausgabepuffer. Bei kurzen Abschnitten (Test: 1 s, 8 kbit/s) war der Titel so um einen ganzen Abschnitt zu früh. Ein zweiter Fehler zeigte sich beim Beheben: Beim Schließen des Dekoders (Stromende) wurde der Status entfernt, bevor der letzte Abschnitt hörbar war.
 - Lösung: Byte-Marken bis zur Ausgabe: `SharedReader` liest höchstens 4 KiB je Aufruf und zählt; jeder dekodierte Block trägt den Bytestand (`Block::Samples(_, mark)`), der Player legt ihn mit der Ausgabe-Position ab (`byte_marks`) und meldet ihn über `OpenedStream.played`, sobald das Sample hörbar ist (`update_audible`). jam-net wendet Titel nach dem gemeldeten Stand an (ohne Player wie bisher nach dem gelesenen). Der Status bleibt nach dem Schließen bestehen, bis der nächste Strom schließt (Rückfrage 429).
 - Tests: hls.rs `raw_mp3_segments_with_id3` verschärft statt aufgeweicht: Wiedergabe annähernd in Echtzeit (10 ms je Block), jeder Titel muss in seinem Abschnitt ±0,35 s hörbar sein (vorher nur „erster Titel = Stück 0“); 25 von 25 Läufen grün, die HLS-Datei 5 von 5.
+
+## BUG-046: Radio/HLS: ID3-Block mit ungültigem erweitertem Kopf lässt den Titel-Leser abstürzen
+- Status: behoben (verifiziert am 2026-12-24, H1, Branch t10-h1)
+- Komponente(n): crates/jam-net/src/id3.rs (`artist_title`, `display`)
+- Symptom: H1-Fund (Ziel `tags-id3`): Panik „attempt to add with overflow“; im Release-Bau Index-Panik. Betroffen: ID3-Blöcke in HLS-Segmenten (Titelanzeige des Senders) – der Radio-Thread endete.
+- Ursache: Ein erweiterter v2.4-Kopf mit ungültiger Länge (Bit 7 gesetzt) setzt die Leseposition auf `usize::MAX` (sättigend); die Schleifenbedingung `i + 10 <= end` lief über.
+- Lösung: Bedingung ohne Addition (`end.checked_sub(i)` ≥ 10).
+- Tests: `id3::tests::huge_extended_header_does_not_panic` (v2.4 und v2.3).
+
+## BUG-047: M3U/PLS: Dauer „inf“ oder riesige Zahl bringt das Laden der Playlist zum Absturz
+- Status: behoben (verifiziert am 2026-12-24, H1, Branch t10-h1)
+- Komponente(n): crates/jam-playlist/src/formats/m3u.rs, pls.rs
+- Symptom: H1-Fund (Ziel `playlist`, M3U im ersten, PLS im zweiten Lauf): Panik „cannot convert float seconds to Duration“ beim Öffnen einer M3U mit `#EXTINF:inf,…` bzw. einer PLS mit `LengthN=inf` oder einer riesigen Zahl (auch Radio-Listen aus dem Netz).
+- Ursache: `Duration::from_secs_f64` gerät bei unendlichen oder zu großen Werten in Panik.
+- Lösung: `Duration::try_from_secs_f64`; ungültige Dauer = keine Angabe.
+- Tests: `m3u::tests::huge_durations_are_ignored`, `pls::tests::huge_lengths_are_ignored`. Bei der Durchsicht ebenso abgesichert: MIDI-Dauer, Spulbefehl der Terminal-Oberfläche.
+
+## BUG-048: CUE: riesige Minutenzahl in `INDEX` lässt das Lesen abstürzen
+- Status: behoben (verifiziert am 2026-12-24, H1, Branch t10-h1)
+- Komponente(n): crates/jam-playlist/src/formats/cue.rs (`parse_time`)
+- Symptom: H1-Fund (Ziel `playlist`): Panik „attempt to multiply with overflow“ (Release: falsche Zeit durch Umbruch).
+- Ursache: `(m * 60 + sec) * 75 + f` und `frames * 1e9` ohne Überlaufprüfung.
+- Lösung: geprüfte Rechnung; Überlauf = keine Zeit.
+- Tests: `cue::tests::time_format` (erweitert).
+
+## BUG-049: DSDIFF mit riesiger Chunk-Länge: Absturz beim Lesen (Tags, Dekoder)
+- Status: behoben (verifiziert am 2026-12-24, H1, Branch t10-h1)
+- Komponente(n): crates/jam-tags/src/dsd.rs (`dff_chunks`, `parse_dff`)
+- Symptom: H1-Fund (Ziele `tags-file`, `decoder`): Panik „attempt to add with overflow“; im Release-Bau Umbruch der Leseposition (erneutes Lesen am Dateianfang, im ungünstigen Fall lange Schleife).
+- Ursache: Nach einer Chunk-Länge nahe 2⁶⁴ ist die Position `u64::MAX` (sättigend); `pos + 12 <= end` lief über. Ebenso `12 + Formlänge`.
+- Lösung: Bedingung ohne Addition, Formlänge sättigend.
+- Tests: `dsd::tests::dff_huge_lengths_do_not_panic`.
+
+## BUG-050: Bindungsausdruck mit tausenden Klammern: Stapelüberlauf beendet das Programm
+- Status: behoben (verifiziert am 2026-12-24, H1, Branch t10-h1)
+- Komponente(n): crates/jam-skin-engine/src/expr.rs (`Expression::parse`)
+- Symptom: H1-Fund (Ziel `skin-expr`): „thread has overflowed its stack“, Abbruch des Prozesses (nicht abfangbar) beim Laden eines Skins mit einem solchen Ausdruck.
+- Ursache: rekursiver Abstiegsparser ohne Tiefengrenze; Auswertung und Abbau des Baums sind ebenfalls rekursiv.
+- Lösung: Tiefe höchstens 64 (`MAX_DEPTH`: Klammern, `not`, Vorzeichen, Funktionsaufrufe), höchstens 1024 zweistellige Operationen (`MAX_NODES`); darüber Fehler „zu tief geschachtelt“ bzw. „zu lang“ (der Skin meldet den Ausdruck wie andere fehlerhafte).
+- Tests: `expressions.rs` `deep_and_long_expressions_are_errors`.
+
+## BUG-051: lofty 0.26.0: Überlauf bei DSF mit riesiger Dateigrößenangabe (Fremd-Crate)
+- Status: umgangen (2026-12-24, H1/H2, Branch t10-h1); Fehlerbericht vorbereitet, nicht gesendet
+- Komponente(n): lofty 0.26.0 `dsf/properties.rs:191` → `util/math.rs` `div_round`; Aufrufer crates/jam-tags/src/fileinfo.rs, rating.rs
+- Symptom: H1-Fund (Ziel `tags-file`): Panik „attempt to add with overflow“ im Entwicklungsbau (Tests, Fuzzing). Im Release-Bau keine Panik, nur eine falsche Gesamtbitrate.
+- Ursache: `total_file_size.saturating_mul(8)` ergibt `u64::MAX`, `div_round` addiert dann `rhs / 2`.
+- Lösung: Aufrufstelle abgeschottet (`jam_core::guard` in `fileinfo::read`, `read_rating`, `lyrics::sylt`): Panik → Fehler bzw. keine Angabe. In der Harness als bekannt geführt (`jam_fuzz::KNOWN_THIRD_PARTY`). Bericht für den Autor: `docs/upstream/lofty-0.26-dsf-div-round.md` (Rückfrage 439).
+- Tests: `dsd::tests::dsf_huge_size_field_is_caught`.
+
+## BUG-052: symphonia 0.6.1: Überläufe bei AIFF (Kanalzahl) und FLAC (Mitte/Seite) (Fremd-Crate)
+- Status: umgangen (2026-12-24, H1/H2, Branch t10-h1); Fehlerbericht vorbereitet, nicht gesendet
+- Komponente(n): symphonia-format-riff 0.6.1 `common.rs:215` (`FormatPcm::make_packet_info`), symphonia-bundle-flac 0.6.1 `decoder.rs:73` (`decorrelate_mid_side`); Aufrufer crates/jam-audio/src/decoder.rs
+- Symptom: H1-Funde (Ziel `decoder`, zweiter Lauf): Panik „attempt to multiply/add with overflow“ im Entwicklungsbau beim Erkennen einer AIFF mit absurder Kanalzahl bzw. beim Dekodieren einer beschädigten FLAC-Spur in MKA. Im Release-Bau Umbruch (falsche Paketgröße bzw. Samples), keine Panik. Engine und Konverter waren über ihre Abschottung schon geschützt, die übrigen Nutzer von `FileDecoder` (z. B. Analyse) nicht.
+- Ursache: `(bits / 8) * Kanäle` als u16; `mid + side` als i32.
+- Lösung: `FileDecoder::open`, `from_source`, `decode_next`, `seek_frame`, `seek` selbst abgeschottet (`jam_core::guard_result` → `AudioError::Decode`), gilt damit für alle Nutzer. In der Harness als bekannt geführt (`KNOWN_THIRD_PARTY`, jetzt je Datei und Zeile). Bericht: `docs/upstream/symphonia-0.6-overflows.md` (Rückfrage 439).
+- Tests: engine.rs `aiff_with_absurd_channel_count_is_an_error`; Regressionskorpus `testdata/own/fuzz/` mit allen Funden (jam-fuzz `findings_do_not_panic`).

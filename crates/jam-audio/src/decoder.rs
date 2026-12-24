@@ -145,7 +145,15 @@ fn sym_err(e: SymError) -> AudioError {
 
 impl FileDecoder {
     /// Öffnet `path`. `id` wird in die zurückgegebenen Titelinformationen übernommen.
+    ///
+    /// H2: Öffnen, Dekodieren und Spulen sind abgeschottet – eine Panik in einem Dekoder
+    /// (eigener Code oder Fremd-Crate, z. B. Überlaufprüfungen in symphonia, BUG-052) wird zu
+    /// [`AudioError::Decode`]. Gilt für alle Nutzer (Engine, Konverter, Analyse).
     pub fn open(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
+        jam_core::guard_result("Dekoder (Öffnen)", || Self::open_unguarded(path, id))
+    }
+
+    fn open_unguarded(path: &Path, id: TrackId) -> Result<(Self, TrackInfo)> {
         if let Some(kind) = lossless::sniff_file(path) {
             return Self::open_lossless(path, kind, id);
         }
@@ -157,7 +165,7 @@ impl FileDecoder {
         }
         let file = File::open(path)?;
         let ext = path.extension().and_then(|e| e.to_str());
-        let (dec, mut info) = Self::from_source(Box::new(file), ext, None, path, id)?;
+        let (dec, mut info) = Self::from_source_unguarded(Box::new(file), ext, None, path, id)?;
         read_riff_info(path, &mut info);
         Ok((dec, info))
     }
@@ -165,6 +173,18 @@ impl FileDecoder {
     /// Öffnet eine beliebige Quelle (auch nicht suchbar, z. B. ein Netzstrom, Y1). `ext` und
     /// `mime` helfen beim Erkennen des Formats; `path` kommt in die Titelinformationen.
     pub fn from_source(
+        source: Box<dyn MediaSource>,
+        ext: Option<&str>,
+        mime: Option<&str>,
+        path: &Path,
+        id: TrackId,
+    ) -> Result<(Self, TrackInfo)> {
+        jam_core::guard_result("Dekoder (Öffnen)", || {
+            Self::from_source_unguarded(source, ext, mime, path, id)
+        })
+    }
+
+    fn from_source_unguarded(
         source: Box<dyn MediaSource>,
         ext: Option<&str>,
         mime: Option<&str>,
@@ -496,27 +516,31 @@ impl FileDecoder {
 
     /// Hängt die Samples des nächsten Pakets an `out` an. `Ok(false)` am Dateiende.
     pub fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<bool> {
-        match &mut self.inner {
+        jam_core::guard_result("Dekoder", || match &mut self.inner {
             Inner::Sym(d) => d.decode_next(out),
             Inner::Lossless(d) => d.decode_next(out),
             Inner::Lossy(d) => d.decode_next(out),
             Inner::Other(d) => d.decode_next(out),
-        }
+        })
     }
 
     /// Springt exakt zu Frame `target` (Ausgabe beginnt genau dort). Liefert das erreichte Frame
     /// (nur größer als `target`, wenn das Format nicht genauer suchen kann).
     pub fn seek_frame(&mut self, target: u64) -> Result<u64> {
-        match &mut self.inner {
+        jam_core::guard_result("Dekoder (Spulen)", || match &mut self.inner {
             Inner::Sym(d) => d.seek_frame(target),
             Inner::Lossless(d) => Ok(d.seek_frame(target)),
             Inner::Lossy(d) => d.seek_frame(target),
             Inner::Other(d) => d.seek_frame(target),
-        }
+        })
     }
 
     /// Springt an `pos`. Gibt die erreichte Position zurück.
     pub fn seek(&mut self, pos: Duration) -> Result<Duration> {
+        jam_core::guard_result("Dekoder (Spulen)", || self.seek_unguarded(pos))
+    }
+
+    fn seek_unguarded(&mut self, pos: Duration) -> Result<Duration> {
         match &mut self.inner {
             Inner::Sym(d) => d.seek(pos),
             Inner::Lossless(d) => {

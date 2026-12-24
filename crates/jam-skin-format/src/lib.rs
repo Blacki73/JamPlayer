@@ -46,5 +46,9 @@ pub use container::{
 };
 pub use error::{Error, Result, Warning};
 
+/// H2: größte entpackte Größe eines zlib-Stroms (Ressource, Archiv, Bilddaten): 256 MiB.
+/// Schützt vor Entpack-Bomben (Deflate erreicht etwa 1000:1); echte Skins liegen weit darunter.
+pub const MAX_UNPACKED: usize = 256 << 20;
+
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

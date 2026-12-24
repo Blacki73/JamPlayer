@@ -1,5 +1,34 @@
 # Änderungen
 
+## 0.10.0 – Testversion „Härtung“ (in Arbeit)
+
+### Neu
+
+- **Fuzzing (H1):** eigene Harness `jam-fuzz` auf stable (keine neue Abhängigkeit,
+  Rückfrage 436) mit 23 Zielen: Skin-Container ACS2–ACS5 (roh und unverschleiert),
+  Skin-XML, Skript-Quelltext und FSXMLBIN samt Interpreter, Bindungsausdrücke,
+  Sprachdateien/INI, ganzer Skin bis zum Zeichnen, Skin-Bilder, PNG, Tag-Leser (ID3, APE,
+  Dateien über lofty: Vorbis, MP4, RIFF; DSD), Tracker/MIDI/AC-3/DTS/LRC, Playlists
+  (M3U/M3U8, PLS, XSPF, CUE, AIMPPL4), ICY, HLS, RSS/Atom, OPML, Radio-Browser- und
+  iTunes-JSON, TS/fMP4/Ogg und der Dekoder-Einstieg aller F2/F3-Formate. `make fuzz`
+  (`FUZZ_SECS` je Ziel), Kurzlauf in `make ci`.
+- **Robustheit (H2):** Paniken in Dekoder, Tag-Lesern, Bibliothek, Radio, Konverter und
+  Skript-Interpreter werden abgefangen (`jam_core::guard`): der Titel wird übersprungen bzw.
+  der Fehler gemeldet, der Player läuft weiter (Rückfrage 437). Neue Grenzen: Bilder aus
+  Dateien höchstens 64 Mpx (PNG, JPEG, Skin-Bilder), entpackte Skin-Daten je Strom höchstens
+  256 MiB, Playlist-Dateien 64 MiB, OPML 16 MiB, Bindungsausdrücke Tiefe 64 (Rückfrage 438).
+
+### Behoben
+
+- BUG-046: ID3 in HLS-Segmenten mit ungültigem erweitertem Kopf beendete den Radio-Thread.
+- BUG-047: M3U mit `#EXTINF:inf` oder riesiger Dauer ließ das Laden abstürzen.
+- BUG-048: CUE mit riesiger Minutenzahl ließ das Laden abstürzen.
+- BUG-049: DSDIFF mit riesiger Chunk-Länge ließ Tag-Leser und Dekoder abstürzen.
+- BUG-050: Bindungsausdruck mit tausenden Klammern: Stapelüberlauf beim Laden des Skins.
+- BUG-051 (lofty 0.26.0, umgangen): DSF mit riesiger Größenangabe; Fehlerbericht vorbereitet.
+- BUG-052 (symphonia 0.6.1, umgangen): AIFF mit absurder Kanalzahl, beschädigtes FLAC in MKA;
+  Dekoder jetzt selbst abgeschottet; Fehlerbericht vorbereitet.
+
 ## 0.9.0 – Testversion „Formate“ (2026-12-24)
 
 **Hinweis zu älteren Versionen:** Den Paketen 0.5.0–0.8.0 fehlten die Lizenzhinweise der MIT/BSD/Apache/ISC/Zlib-Bibliotheken; ab 0.9.0 vollständig enthalten. Die alten GitHub-Releases erhalten einen Hinweis und die Lizenzdatei als Anhang.

@@ -9,15 +9,16 @@
 # gleichzeitigen Läufe nicht um die Sperre des Build-Verzeichnisses streiten (cargo hält sie nur
 # beim Bauen, nicht beim Ausführen der Tests).
 #
-# Stufen: test, formats, gui-player (in GUI_SHARDS Teilen, je eigener Bildschirm), gui-editor,
-# desktop, wayland. Jede Stufe schreibt nach target/ci-logs/<stufe>.log; bei Fehlschlag wird
+# Stufen: test, formats, fuzz (H1: Kurzlauf aller Fuzz-Ziele, fester Startwert), gui-player (in
+# GUI_SHARDS Teilen, je eigener Bildschirm), gui-editor, desktop, wayland. Jede Stufe schreibt nach target/ci-logs/<stufe>.log; bei Fehlschlag wird
 # das Protokoll der Stufe vollständig ausgegeben. Jede Stufe mit Bildschirm hat ihr eigenes
 # Xvfb (`xvfb-run -a`), die Desktop-Stufe ihren eigenen Session-Bus; jede Stufe bekommt eigene
 # XDG-Verzeichnisse (Einstellungen, Bibliothek, Zwischenspeicher), damit gleichzeitig laufende
 # Programme sich nicht in die Quere kommen.
 #
 # Umgebung: CARGO (cargo), TEST_THREADS (Threads der Unit-Tests, Vorgabe nproc), GUI_SHARDS
-# (Teile der jamplayer-Oberflächentests, Vorgabe 3).
+# (Teile der jamplayer-Oberflächentests, Vorgabe 3), FUZZ_CI_SECS (Sekunden je Fuzz-Ziel im
+# Kurzlauf, Vorgabe 1), FUZZ_CI_JOBS (gleichzeitige Ziele, Vorgabe 4).
 set -u
 
 CARGO=${CARGO:-cargo}
@@ -42,6 +43,7 @@ cargo_args() {
         test) echo "test --workspace" ;;
         formats) echo "test -p jam-audio --test formats --test lossless --test lossy" \
             "|test -p jam-audio --no-default-features --test lossy" ;;
+        fuzz) echo "build --workspace --bin jam-fuzz" ;;
         gui-*) echo "test --workspace --test gui" ;;
         desktop) echo "test --workspace --test desktop" ;;
         wayland) echo "test --workspace --test wayland" ;;
@@ -68,6 +70,13 @@ run_stage() {
     case $stage in
         test)
             $CARGO test --workspace
+            ;;
+        fuzz)
+            # H1: alle Fuzz-Ziele kurz mit festem Startwert (Funde → Exit-Code 1, Eingaben
+            # unter target/ci-logs/fuzz/findings/)
+            rm -rf "$logs/fuzz"
+            target/debug/jam-fuzz all --secs "${FUZZ_CI_SECS:-1}" --seed 1 \
+                --jobs "${FUZZ_CI_JOBS:-4}" --out "$logs/fuzz"
             ;;
         formats)
             # Formattests mit selbst erzeugten Dateien, zusätzlich ohne Opus
@@ -172,10 +181,13 @@ if [ -n "$build" ]; then
         for c in "${calls[@]}"; do
             case $seen in *"|$c|"*) continue ;; esac
             seen="$seen$c|"
+            # `cargo build` (fuzz) kennt kein --no-run
+            norun=--no-run
+            case $c in build*) norun= ;; esac
             # shellcheck disable=SC2086 # Argumente bewusst getrennt
-            echo "== $CARGO $c --no-run" >> "$logs/build.log"
-            if ! $CARGO $c --no-run >> "$logs/build.log" 2>&1; then
-                echo "ci: Bauen fehlgeschlagen ($CARGO $c --no-run):"
+            echo "== $CARGO $c $norun" >> "$logs/build.log"
+            if ! $CARGO $c $norun >> "$logs/build.log" 2>&1; then
+                echo "ci: Bauen fehlgeschlagen ($CARGO $c $norun):"
                 cat "$logs/build.log"
                 exit 1
             fi

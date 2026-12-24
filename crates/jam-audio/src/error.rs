@@ -32,6 +32,13 @@ impl std::error::Error for AudioError {
     }
 }
 
+/// Abgefangene Panik ([`jam_core::guard_result`], H2) als Dekodierfehler.
+impl From<String> for AudioError {
+    fn from(m: String) -> Self {
+        AudioError::Decode(m)
+    }
+}
+
 impl From<std::io::Error> for AudioError {
     fn from(e: std::io::Error) -> Self {
         AudioError::Io(e)

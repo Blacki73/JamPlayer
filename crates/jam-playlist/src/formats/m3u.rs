@@ -21,7 +21,10 @@ pub fn parse(text: &str, base: &Path) -> Vec<Entry> {
                 .split_whitespace()
                 .next()
                 .and_then(|d| d.parse::<f64>().ok());
-            let duration = secs.filter(|s| *s >= 0.0).map(Duration::from_secs_f64);
+            // BUG-047: „inf“ und riesige Zahlen ließen `from_secs_f64` in Panik geraten
+            let duration = secs
+                .filter(|s| *s >= 0.0)
+                .and_then(|s| Duration::try_from_secs_f64(s).ok());
             let title = Some(title.trim().to_owned()).filter(|t| !t.is_empty());
             pending = Some((duration, title));
             // „Interpret - Titel“ (X2): getrennt übernommen, bis die Tags gelesen sind
@@ -88,6 +91,19 @@ pub fn render(entries: &[Entry], base: &Path) -> String {
 mod tests {
     use super::*;
     use crate::Location;
+
+    /// BUG-047 (H1-Fund `playlist`): `#EXTINF:` mit „inf“ oder einer riesigen Zahl ließ
+    /// `Duration::from_secs_f64` in Panik geraten. Jetzt ohne Dauer.
+    #[test]
+    fn huge_durations_are_ignored() {
+        let text = format!(
+            "#EXTINF:{},A\n/a.mp3\n#EXTINF:inf,B\n/b.mp3\n#EXTINF:1e300,C\n/c.mp3\n",
+            "1".repeat(80)
+        );
+        let e = parse(&text, Path::new("/m"));
+        assert_eq!(e.len(), 3);
+        assert!(e.iter().all(|e| e.duration.is_none()));
+    }
 
     #[test]
     fn parse_and_roundtrip() {

@@ -1020,7 +1020,9 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                     }
                 }
                 Some("s") => match parts.next().and_then(|v| v.parse::<f64>().ok()) {
-                    Some(sec) if sec >= 0.0 => session.seek(Duration::from_secs_f64(sec)),
+                    Some(sec) if Duration::try_from_secs_f64(sec).is_ok() => {
+                        session.seek(Duration::from_secs_f64(sec))
+                    }
                     _ => eprintln!("{}", i18n::tr("line.usage_seek")),
                 },
                 Some("+") => {
