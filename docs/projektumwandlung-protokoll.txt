@@ -5821,3 +5821,6 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   report_on_acs4_test_skin) unverändert grün: der Startzustand gilt erst mit restore_layout.
   Angepasste Tests: jam-session state.rs window_layout_roundtrip (neues Feld skin_frames im
   Initialisierer, Rundreise mit einem Eintrag).
+
+2026-12-24  Merge t11-r2c (BUG-055 Bindungen/Bilder, BUG-058 Startansicht); make ci grün (1290 Tests, Agent).
+            Sichtprüfung: Messa wie AIMP; Deep Dark Breite 1046 statt 700 → R2d. Antworten 498–501.

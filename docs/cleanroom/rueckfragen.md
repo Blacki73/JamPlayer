@@ -2280,3 +2280,21 @@ Zusammengeführt; Code identisch mit dem geprüften Stand t11-r4 (make ci grün,
 | 499 | 2026-12-24 | BUG-058 | **Welche Skins starten kompakt?** Gilt die Regel für alle aus ACS4 umgewandelten Skins und auch für ACS5-Dateien mit `CompatibilityMode` 4 (z. B. von AIMP umgewandelt), nicht für native ACS5- und ACS3-Skins? Gemerkt wird je Skin-Dateiname. | Ja, wie beschrieben: nur `CompatibilityMode` 4. Ohne gemerkten Zustand sind die eingebetteten `PlaylistFrame` und `MusicLibraryFrame` verborgen (ein Bibliotheksfenster bleibt zu). Gemerkt werden Sichtbarkeit beider und die Fenstergröße (`windows.skin_frames` im Sitzungszustand). |
 | 500 | 2026-12-24 | BUG-058 | **Grundgröße und Aufklappen:** Wie groß ist die kompakte Ansicht, und wie wächst das Fenster beim Aufklappen? | Grundgröße = Startgröße des Hauptformulars minus Platz der eingeklappten Dock-Bereiche (Breite bei `laLeft`/`laRight`, sonst Höhe, auch bei `laClient`), begrenzt auf Mindest-/Höchstgröße. `<Formular>.Visible` klappt bei diesen Skins auf bzw. zu: Das Fenster wächst bzw. schrumpft um denselben Platz (beim ersten Aufklappen um den vor dem Einklappen gemessenen, sonst um die Startgröße des eingebetteten Formulars). Ob AIMP die Größe so oder anders bestimmt (Messa 550×235, Deep Dark 700×190), bitte bei der Sichtprüfung vergleichen. |
 | 501 | 2026-12-24 | BUG-055 | **Bild in der Schnellinfo für Sender und Podcast-Folgen:** Welches Bild zeigt AIMP? | Podcast-Folge: Cover der geladenen Datei, sonst Bild der Folge, sonst Bild des Podcasts – nur aus dem Bildspeicher, das Überfahren lädt nichts herunter. Sender: Logo (Radio-Browser, Favoriten). Sonst der Platzhalter des Skins, nie das laufende Cover. |
+
+### Antwort des Spec-Teams zu 498–501 (2026-12-24)
+
+Sichtprüfung (Release nach Merge t11-r2c, erster Start, Vergleich mit AIMP in der Referenzumgebung):
+- **Messa:** kompakt 550×235 wie AIMP; ≡ klappt die Playlist auf (562×643) – stimmt.
+- **Deep Dark:** Höhe kompakt (190), aber **Breite 1046 statt 700**. Folge: Der Container
+  `mwCaptionLayoutSwitcher` (`AutoHide` = True, `AutoHideParentSizeThreshold` = 900, rechts ausgerichtet)
+  bleibt sichtbar, dadurch erscheint die breite Knopfgruppe `mwb…` (Aufnahme, Zeitplan, A-B) statt
+  der Gruppe `Button…Button6`. In AIMP ist das Fenster 700 breit (< 900), der Container verborgen.
+- **500 (Grundgröße):** Regel [UNBESTÄTIGT, belegt durch zwei Skins]: Die kompakte Startgröße ist die
+  **Mindestgröße des Hauptformulars nach `SizeMinimal`** seiner Layout-Elemente (Deep Dark:
+  `mwCaptionArea` 700×190 → Fenster 700×190; Messa ergibt 550×235), nicht „Startgröße minus
+  eingeklappte Bereiche“. Beim Aufklappen wächst das Fenster nur in der Höhe.
+- **498, 499, 501:** einverstanden. 498 prüft das Spec-Team mit AimpModern, sobald die Datei vorliegt.
+- Spaltenköpfe der Bibliothek in Deep Dark: weiter offen (AIMP-Vergleich steht aus).
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r2c (make ci grün, 1290 Tests).
+Nachtrag als **R2d**.
