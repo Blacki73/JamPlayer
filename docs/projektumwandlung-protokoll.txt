@@ -5558,3 +5558,4 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
 2026-12-24 Spec-Team: H5/H6 zusammengeführt (a633d92), Antworten 445–449.
 2026-12-24 Projektinhaber: AIMP-SDK – Doku als Spec-Quelle; Header/Beispiele nur Spec-Team als Funktionsreferenz, Verhalten in eigenen Worten (PROCESS.md 4a).
 2026-12-24 Spec-Team: SDK-Dokumente ausgewertet – playlist-aimppl.md v0.2, neu playlist-xspf-aimp.md und addon-package.md; Schritt H5c.
+2026-12-24 Projektinhaber: Bibliothek künftig in SQLite (Variante 1, FTS5-Trigramm); Schritt H5d.
