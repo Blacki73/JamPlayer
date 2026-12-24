@@ -288,21 +288,85 @@ fn ape_is_bit_exact_at_all_levels() {
     for (name, src) in sources() {
         let wav = dir.path(&format!("{name}.wav"));
         src.write_wav(&wav);
-        let levels: &[u32] = if name == "s16" {
+        // Gleitkomma seit H5 (Rückfrage 446) ebenfalls auf allen Stufen
+        let levels: &[u32] = if name == "s16" || src.float {
             &[1000, 2000, 3000, 4000, 5000]
         } else {
             &[2000]
         };
         for &l in levels {
-            let ape = to_ape(&wav, l);
-            if src.float {
-                // Rückfrage 378: Float-APE nicht unterstützt
-                assert!(matches!(open(&ape), Err(AudioError::Unsupported(_))));
-                continue;
-            }
-            check_exact(&ape, src);
+            check_exact(&to_ape(&wav, l), src);
         }
     }
+}
+
+/// Gleitkomma-APE (H5, Rückfrage 446): beliebige Bitmuster (±0, ±∞, NaN mit Nutzlast,
+/// subnormale Zahlen, Zufallswörter), mono und 6 Kanäle – Bit für Bit wie das Quell-WAV.
+#[test]
+#[ignore = "benötigt mac: make test-formats"]
+fn ape_float_keeps_every_bit_pattern() {
+    let dir = TempDir::new("apef");
+    let special = [
+        0u32,
+        0x8000_0000,
+        0x7F80_0000,
+        0xFF80_0000,
+        0x7FC0_0001,
+        0xFFFF_FFFF,
+        1,
+        0x807F_FFFF,
+        0x3F80_0000,
+        0xBF80_0000,
+        0x7F7F_FFFF,
+        0x3C00_0000,
+        0xC3FF_FFFF,
+    ];
+    let mut x = 0x1234_5678u32;
+    for ch in [1u16, 2, 6] {
+        let frames = 9000usize;
+        let words: Vec<u32> = (0..frames * usize::from(ch))
+            .map(|i| match i % 4 {
+                0 => special[(i / 4) % special.len()],
+                1 => {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    x
+                }
+                _ => ((i as f32 * 0.003).sin() * 0.7).to_bits(),
+            })
+            .collect();
+        let wav = dir.path(&format!("b{ch}.wav"));
+        let data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        write_float_wav(&wav, ch, &data);
+        for l in [1000, 3000, 5000] {
+            let ape = to_ape(&wav, l);
+            let got: Vec<u32> = decode_all(&ape).iter().map(|f| f.to_bits()).collect();
+            assert_eq!(got.len(), words.len(), "{ch} Kanäle, Stufe {l}");
+            let diff = got.iter().zip(&words).position(|(a, b)| a != b);
+            assert_eq!(diff, None, "{ch} Kanäle, Stufe {l}");
+        }
+    }
+}
+
+/// WAV mit 32-Bit-Float (Format 3; bei mehr als zwei Kanälen trotzdem einfach, `mac` liest beides).
+fn write_float_wav(path: &Path, ch: u16, data: &[u8]) {
+    let rate = 48_000u32;
+    let mut f = Vec::new();
+    f.extend_from_slice(b"RIFF");
+    f.extend_from_slice(&(4 + 8 + 16 + 8 + data.len() as u32).to_le_bytes());
+    f.extend_from_slice(b"WAVEfmt ");
+    f.extend_from_slice(&16u32.to_le_bytes());
+    f.extend_from_slice(&3u16.to_le_bytes());
+    f.extend_from_slice(&ch.to_le_bytes());
+    f.extend_from_slice(&rate.to_le_bytes());
+    f.extend_from_slice(&(rate * 4 * u32::from(ch)).to_le_bytes());
+    f.extend_from_slice(&(4 * ch).to_le_bytes());
+    f.extend_from_slice(&32u16.to_le_bytes());
+    f.extend_from_slice(b"data");
+    f.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    f.extend_from_slice(data);
+    std::fs::write(path, f).unwrap();
 }
 
 /// Spulen auf Sample-Genauigkeit: an Block-/Rahmengrenzen, mittendrin, am Ende.

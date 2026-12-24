@@ -48,7 +48,7 @@ pub struct DsdFile {
     pub block: u32,
     /// Bits LSB zuerst (DSF mit 1 Bit je Sample).
     pub lsb_first: bool,
-    /// DST-komprimiert (DSDIFF): nicht dekodierbar, nur Info.
+    /// DST-komprimiert (DSDIFF; dekodiert in jam-audio seit H5).
     pub dst: bool,
     /// Lautsprecher je Kanal in Dateireihenfolge (WAVE-Bit, 0 = unbekannt).
     pub speakers: Vec<u32>,

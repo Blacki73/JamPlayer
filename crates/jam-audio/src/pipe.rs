@@ -24,6 +24,11 @@ pub struct SharedState {
     declick_ms: AtomicU32,
     /// Abgriff für die Visualisierung (U4).
     pub(crate) vis: crate::vis::VisTap,
+    /// Ganzzahlformat des Geräts, das DoP unverändert weitergibt (0 = keins, 1 = S32; H5).
+    dop_output: std::sync::atomic::AtomicU8,
+    /// Samples `dop_from..dop_until` sind DoP: an ihnen ändert die Ausgabe nichts (H5).
+    pub(crate) dop_from: AtomicU64,
+    pub(crate) dop_until: AtomicU64,
 }
 
 impl SharedState {
@@ -42,7 +47,27 @@ impl SharedState {
             volume_bits: AtomicU32::new(1.0f32.to_bits()),
             underruns: AtomicU64::new(0),
             vis: Default::default(),
+            dop_output: std::sync::atomic::AtomicU8::new(0),
+            dop_from: AtomicU64::new(0),
+            dop_until: AtomicU64::new(0),
         })
+    }
+
+    /// Gerät für DoP (H5).
+    pub(crate) fn dop_output(&self) -> Option<crate::dop::DopFormat> {
+        match self.dop_output.load(Ordering::Relaxed) {
+            1 => Some(crate::dop::DopFormat::S32),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_dop_output(&self, f: Option<crate::dop::DopFormat>) {
+        let v = match f {
+            Some(crate::dop::DopFormat::S32) => 1,
+            // S24 im f32-Pfad nicht vorgesehen (Geräte melden I32)
+            Some(crate::dop::DopFormat::S24) | None => 0,
+        };
+        self.dop_output.store(v, Ordering::Relaxed);
     }
 
     pub fn volume(&self) -> f32 {
@@ -89,6 +114,8 @@ pub struct OutputPipe {
     fadein_len: usize,
     /// Es wurde zuletzt hörbar ausgegeben (dann wird vor dem Verwerfen ausgeblendet).
     sounding: bool,
+    /// Zählerstand vor dem letzten `pop` (Lage der Samples im Strom, für DoP)
+    last_start: u64,
 }
 
 impl OutputPipe {
@@ -111,6 +138,7 @@ impl OutputPipe {
             fadein_left: 0,
             fadein_len: 0,
             sounding: false,
+            last_start: 0,
         }
     }
 
@@ -153,7 +181,7 @@ impl OutputPipe {
     fn pop(&mut self, out: &mut [f32]) -> usize {
         let (filled, _) = self.consumer.pop_partial_slice(out);
         let n = filled.len();
-        self.shared.consumed.fetch_add(n as u64, Ordering::Release);
+        self.last_start = self.shared.consumed.fetch_add(n as u64, Ordering::Release);
         n
     }
 
@@ -164,7 +192,13 @@ impl OutputPipe {
         self.sync_dsp();
         let ch = usize::from(self.spec.channels);
         let paused = self.shared.paused.load(Ordering::Acquire);
-        let pause_frames = self.ms_frames(self.shared.pause_fade_ms.load(Ordering::Relaxed));
+        // DoP (H5): keine Blenden – sie würden die Kennungen zerstören
+        let dop = self.in_dop(self.shared.consumed.load(Ordering::Relaxed));
+        let pause_frames = if dop {
+            0
+        } else {
+            self.ms_frames(self.shared.pause_fade_ms.load(Ordering::Relaxed))
+        };
         if paused && (pause_frames == 0 || self.env <= 0.0) {
             self.env = 0.0;
             return 0;
@@ -176,7 +210,7 @@ impl OutputPipe {
         let consumed = self.shared.consumed.load(Ordering::Relaxed);
         if consumed < until {
             let declick = self.ms_frames(self.shared.declick_ms.load(Ordering::Relaxed));
-            if self.sounding && declick > 0 && self.env > 0.0 {
+            if self.sounding && declick > 0 && self.env > 0.0 && !dop {
                 let k = (declick * ch)
                     .min((until - consumed) as usize)
                     .min(self.consumer.slots())
@@ -220,6 +254,9 @@ impl OutputPipe {
         } else {
             1.0 / pause_frames as f32
         };
+        if dop {
+            self.fadein_left = 0;
+        }
         let shaping = paused || self.env < 1.0 || self.fadein_left > 0;
         if shaping {
             for frame in out[..n].chunks_exact_mut(ch) {
@@ -244,8 +281,38 @@ impl OutputPipe {
     }
 
     /// Klangbearbeitung, Abgriff der Visualisierung (vor der Lautstärke, Rückfrage 168),
-    /// Lautstärke.
+    /// Lautstärke. DoP-Samples (H5) bleiben unberührt: nur die Teile davor und danach.
     fn process(&mut self, buf: &mut [f32], vol: f32) {
+        let start = self.last_start;
+        let end = start + buf.len() as u64;
+        let from = self.shared.dop_from.load(Ordering::Acquire);
+        let until = self.shared.dop_until.load(Ordering::Acquire);
+        if from >= until || until <= start || from >= end {
+            self.process_pcm(buf, vol);
+            return;
+        }
+        let ch = self.spec.channels.max(1) as u64;
+        // auf ganze Frames (Grenzen liegen immer auf Frames)
+        let a = ((from.max(start) - start) / ch * ch) as usize;
+        let b = ((until.min(end) - start) / ch * ch) as usize;
+        let (head, rest) = buf.split_at_mut(a);
+        let (_dop, tail) = rest.split_at_mut(b - a);
+        if !head.is_empty() {
+            self.process_pcm(head, vol);
+        }
+        if !tail.is_empty() {
+            self.process_pcm(tail, vol);
+        }
+    }
+
+    /// Liegt Sample `at` im DoP-Bereich?
+    fn in_dop(&self, at: u64) -> bool {
+        let from = self.shared.dop_from.load(Ordering::Acquire);
+        let until = self.shared.dop_until.load(Ordering::Acquire);
+        (from..until).contains(&at)
+    }
+
+    fn process_pcm(&mut self, buf: &mut [f32], vol: f32) {
         let ch = usize::from(self.spec.channels);
         self.chain.process_effects(buf);
         self.shared.vis.write(buf, ch);

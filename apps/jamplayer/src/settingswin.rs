@@ -124,6 +124,7 @@ pub enum RowId {
     DsdRate,
     /// „DSD +6 dB“ (F6c)
     DsdBoost,
+    DsdDop,
     SoundFont,
     Skin,
     Language,
@@ -544,6 +545,12 @@ impl Model {
                         enabled: true,
                     },
                     Row {
+                        id: RowId::DsdDop,
+                        label: tr("set.dsd_dop"),
+                        kind: Kind::Toggle(self.formats.dsd_dop),
+                        enabled: true,
+                    },
+                    Row {
                         id: RowId::SoundFont,
                         label: tr("set.soundfont"),
                         kind: Kind::Button(if !self.formats.soundfont.is_empty() {
@@ -798,6 +805,10 @@ impl Model {
             }
             RowId::DsdBoost => {
                 self.formats.dsd_boost = !self.formats.dsd_boost;
+                Change::Formats(self.formats.clone())
+            }
+            RowId::DsdDop => {
+                self.formats.dsd_dop = !self.formats.dsd_dop;
                 Change::Formats(self.formats.clone())
             }
             RowId::SoundFont => Change::SoundFont,

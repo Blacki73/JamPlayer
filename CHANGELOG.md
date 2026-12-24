@@ -27,6 +27,17 @@
   sichert vor dem Beenden Playlists, Sitzung, Einstellungen und Bibliothek; Dateien werden
   atomar geschrieben, jetzt mit `fsync` (Rückfrage 443).
 - **`make bench` (H3):** Messungen zu Speicher und Tempo (Rückfrage 441), siehe BUILD.md.
+- **Musepack SV7 (H5):** `.mpc` mit Kennung `MP+` wird abgespielt, gapless und sample-genau
+  spulbar (Rückfrage 445).
+- **Monkey's Audio mit Gleitkomma (H5):** 32-Bit-Float-APE (`MACF`) bitgenau (Rückfrage 446).
+- **DST-komprimiertes DSDIFF (H5):** `.dff` mit DST wird abgespielt und gespult (Rückfrage 448).
+- **DSD als DoP (H5):** Einstellung „DSD als DoP ausgeben“ (Vorgabe aus) unter Wiedergabe:
+  DSD geht unverändert als DoP an den Wandler, wenn die Lautstärke 100 % ist, keine
+  Klangbearbeitung, Blende oder ReplayGain aktiv ist und das Gerät in der DoP-Rate mit 32 Bit
+  Ganzzahl läuft; sonst wie bisher als PCM. Das Gerät wird je Titel noch nicht umgeschaltet
+  (Rückfrage 447).
+- **`make audit` und `make msrv` (H6):** Abgleich von `Cargo.lock` mit einer lokal geholten
+  RustSec-Datenbank (eigenes Werkzeug `tools/audit.py`); Prüfbau mit der MSRV 1.95.
 
 ### Geändert
 
@@ -58,6 +69,15 @@
   Entfernen, Verschieben, Doppelte entfernen und das Ergänzen der Angaben vor dem Sortieren
   waren quadratisch, Sortieren nach Pfad bildet die Schlüssel einmal. Die Bibliothek war
   nicht der Engpass und ist unverändert.
+
+- Abhängigkeiten (H6, Rückfrage 449): `cargo update` auf die neuesten kompatiblen Fassungen;
+  winit bleibt bei 0.31.0-beta.5 (0.31.0 noch nicht erschienen). Keine RustSec-Meldung trifft
+  zu; als nicht mehr gepflegt gemeldet: chrono, ttf-parser, zvariant/zbus_names (zbus 5),
+  paste (nur beim Bauen). Neu: `oxideav-musepack` 0.0.5, `dsd-dst` 0.1.0.
+- Beim Sichern nach einem Absturz der Oberfläche bleibt die vorige Fassung von Sitzung und
+  Einstellungen als `.bak` erhalten (Antwort 443).
+- Beschädigte Skin-Bilder erscheinen beim ersten Entpacken zusätzlich in der Warnliste des
+  Skins (Antwort 444).
 
 ### Behoben
 

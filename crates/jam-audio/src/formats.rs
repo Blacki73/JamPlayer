@@ -30,6 +30,9 @@ pub struct FormatOptions {
     pub dsd_rate: DsdRate,
     /// DSD um +6 dB anheben, mit Begrenzer (F6c, Antwort 392; Vorgabe aus)
     pub dsd_boost: bool,
+    /// DSD als DoP ausgeben (H5, Rückfrage 447; Vorgabe aus): nur ohne Klangbearbeitung,
+    /// Lautstärke 100 %, ohne Blenden/Mischen und mit passendem Gerät
+    pub dsd_dop: bool,
     /// SoundFont (SF2) für MIDI; `None` = keine gewählt (MIDI wird mit Meldung abgelehnt).
     pub soundfont: Option<PathBuf>,
 }

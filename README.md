@@ -329,9 +329,10 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
   [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
 - Formate und Konverter: Grenzen im [CHANGELOG.md](CHANGELOG.md) (0.9.0, „Bekannte
-  Grenzen“), u. a. kein DoP, keine WMA, Playlist-Rückgängig noch ausgegraut.
-- Monkey's Audio mit Gleitkomma, Musepack SV7 und DST-komprimiertes DSDIFF werden nicht
-  abgespielt; WavPack-, TTA-, APE- und AC-3/DTS-Dateien werden beim Öffnen ganz in den
+  Grenzen“), u. a. keine WMA.
+- DSD als DoP nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
+  Ganzzahl läuft; das Gerät wird je Titel noch nicht umgeschaltet (Rückfrage 447).
+  WavPack-, TTA-, APE-, Musepack-SV7- und AC-3/DTS-Dateien werden beim Öffnen ganz in den
   Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst gewählt oder aus
   `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene

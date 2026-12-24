@@ -328,9 +328,9 @@ fn provider_chains_and_cycles() {
     assert_eq!(f.pin_value("X", "Result"), None);
     assert_eq!(f.pin_value("Self", "Result"), None);
     assert_eq!(f.pin_value("AfterCycle", "Result"), None);
-    let cycles: Vec<&String> = f
+    let cycles: Vec<String> = f
         .warnings()
-        .iter()
+        .into_iter()
         .filter(|w| w.contains("Zyklus"))
         .collect();
     assert_eq!(cycles.len(), 2, "{:?}", f.warnings());

@@ -530,3 +530,16 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), Error> {
     drop(f);
     std::fs::rename(&tmp, path).map_err(Error::Io)
 }
+
+/// Antwort 443: die bisherige Fassung von `path` als `<name>.bak` behalten (eine Generation,
+/// ersetzt eine ältere); ohne Datei nichts. Atomar wie [`write_atomic`].
+pub fn keep_backup(path: &Path) -> Result<(), Error> {
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(Error::Io(e)),
+    };
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    write_atomic(Path::new(&name), &data)
+}

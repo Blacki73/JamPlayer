@@ -404,12 +404,55 @@ fn musepack_matches_reference_and_source() {
     let lag = check_against_source("mpc", &got, S44, 64, 30.0);
     assert_eq!(lag, 0, "Musepack ohne Verzögerung");
     check_seek(&mpc, &got, 0.0);
-    // SV7 (Kennung „MP+“): klare Meldung
-    let mut sv7 = b"MP+\x17".to_vec();
-    sv7.extend([0u8; 64]);
-    let p7 = dir.path("old.mpc");
-    std::fs::write(&p7, sv7).unwrap();
-    assert!(matches!(open(&p7), Err(AudioError::Unsupported(m)) if m.contains("SV7")));
+}
+
+/// Musepack SV7 (H5, Rückfrage 445): Datei mit dem SV7-Kodierer von `oxideav-musepack`
+/// erzeugt (kein `mppenc` im Container), gegen `mpcdec` (Referenzdekoder, kann SV7; 16 Bit,
+/// daher ≥ 70 dB), gegen die Quelle ≥ 30 dB, Länge exakt, Spulen bitgleich zum Durchlauf,
+/// mit ID3v2 davor. Beschädigte Datei: Fehler, keine Panik.
+#[test]
+#[ignore = "benötigt mpcdec: make test-formats"]
+fn musepack_sv7_matches_reference_and_source() {
+    use oxideav_musepack::sv7_pcm_encode::{encode_sv7_from_pcm_s16, Sv7EncoderSettings};
+    let dir = TempDir::new("mpc7");
+    for (src, idx) in [(S44, 0u8), (S48, 1)] {
+        let enc = encode_sv7_from_pcm_s16(&src.samples(), 2, idx, &Sv7EncoderSettings::default())
+            .unwrap();
+        let mpc = dir.path(&format!("s{}.mpc", src.rate));
+        std::fs::write(&mpc, &enc.bytes).unwrap();
+        let refw = dir.path(&format!("ref{}.wav", src.rate));
+        run("mpcdec", &[s(&mpc), s(&refw)]);
+        let (_, info) = open(&mpc).unwrap();
+        assert_eq!(info.source_spec, AudioSpec::new(src.rate, 2));
+        let got = decode(&mpc);
+        assert_eq!(got.frames(), src.frames(), "gapless: genaue Länge");
+        check_against_ref("mpc7", &got, &read_wav(&refw), 70.0);
+        let lag = check_against_source("mpc7", &got, src, 64, 30.0);
+        assert_eq!(lag, 0, "Musepack SV7 ohne Verzögerung");
+        check_seek(&mpc, &got, 0.0);
+        // mit ID3v2 davor
+        let mut tagged = b"ID3\x03\x00\x00\x00\x00\x00\x0a".to_vec();
+        tagged.extend([0u8; 10]);
+        tagged.extend_from_slice(&enc.bytes);
+        let p = dir.path("tagged.mpc");
+        std::fs::write(&p, &tagged).unwrap();
+        assert_eq!(decode(&p).data, got.data);
+    }
+    // beschädigt: abgeschnitten und verfälscht
+    let enc =
+        encode_sv7_from_pcm_s16(&S44.samples(), 2, 0, &Sv7EncoderSettings::default()).unwrap();
+    let p = dir.path("bad.mpc");
+    std::fs::write(&p, &enc.bytes[..enc.bytes.len() / 2]).unwrap();
+    assert!(open(&p).is_err());
+    let mut bad = enc.bytes.clone();
+    for b in bad.iter_mut().skip(100).step_by(13) {
+        *b ^= 0xa5;
+    }
+    std::fs::write(&p, &bad).unwrap();
+    if let Ok((mut d, _)) = open(&p) {
+        let mut out = Vec::new();
+        while let Ok(true) = d.decode_next(&mut out) {}
+    }
 }
 
 /// Gapless: zwei aufeinanderfolgende Teile ergeben ohne Lücke die Länge des Ganzen und

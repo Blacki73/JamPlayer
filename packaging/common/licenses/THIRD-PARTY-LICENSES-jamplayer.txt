@@ -326,6 +326,11 @@ dpi 0.1.2
   Autoren: –
   Texte: [6dc0e068dcf3], [e07664cb9e31]
 
+dsd-dst 0.1.0
+  Lizenz: MIT OR Apache-2.0
+  Autoren: –
+  Texte: [85ad950cce87], [3cb25e2b13f9]
+
 either 1.19.0
   Lizenz: MIT OR Apache-2.0
   Autoren: –
@@ -466,12 +471,12 @@ ident_case 1.0.1
   Autoren: Ted Driggs <ted.driggs@outlook.com>
   Texte: [1847e0e06981]
 
-indexmap 2.14.2
+indexmap 2.15.0
   Lizenz: Apache-2.0 OR MIT
   Autoren: –
   Texte: [954f335b8baf], [4f2ac128e429]
 
-indoc 2.0.8
+indoc 2.0.9
   Lizenz: MIT OR Apache-2.0
   Autoren: David Tolnay <dtolnay@gmail.com>
   Texte: [85ad950cce87], [30fefc3a7d6a]
@@ -516,12 +521,17 @@ lazy_static 1.5.1
   Autoren: Marvin Löbel <loebel.marvin@gmail.com>
   Texte: [954f335b8baf], [30fefc3a7d6a]
 
-libc 0.2.191
+libc 0.2.192
   Lizenz: MIT OR Apache-2.0
   Autoren: –
   Texte: [85ad950cce87], [c96302294382]
 
 libloading 0.8.9
+  Lizenz: ISC
+  Autoren: Simonas Kazlauskas <libloading@kazlauskas.me>
+  Texte: [bbf1ea3140c4]
+
+libloading 0.9.1
   Lizenz: ISC
   Autoren: Simonas Kazlauskas <libloading@kazlauskas.me>
   Texte: [bbf1ea3140c4]
@@ -591,7 +601,7 @@ miniz_oxide 0.9.1
   Autoren: Frommi <daniil.liferenko@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>, Rich Geldreich richgel99@gmail.com
   Texte: [7427abc63036], [4bf96504d6e8], [ac9859ce4e9a], [eac3911cc3d4]
 
-mio 1.2.5
+mio 1.2.6
   Lizenz: MIT
   Autoren: Carl Lerche <me@carllerche.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>, Tokio Contributors <team@tokio.rs>
   Texte: [c804065b0956]
@@ -667,6 +677,11 @@ oxideav-core 0.1.44
   Texte: [6ee6a712c47c]
 
 oxideav-dts 0.0.4
+  Lizenz: MIT
+  Autoren: Mark Karpeles
+  Texte: [6ee6a712c47c]
+
+oxideav-musepack 0.0.5
   Lizenz: MIT
   Autoren: Mark Karpeles
   Texte: [6ee6a712c47c]
@@ -816,7 +831,7 @@ rustfft 6.4.1
   Autoren: Allen Welkie <allen.welkie at gmail>, Elliott Mahler <join.together at gmail>
   Texte: [6dc0e068dcf3], [c79d4b24c568]
 
-rustix 1.1.6
+rustix 1.1.7
   Lizenz: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Autoren: Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
   Texte: [fde2a68c47d2], [954f335b8baf], [2f213ec6b135], [30fefc3a7d6a]
@@ -926,7 +941,7 @@ slab 0.4.12
   Autoren: Carl Lerche <me@carllerche.com>
   Texte: [12c7116c4425]
 
-smallvec 1.16.6
+smallvec 1.16.7
   Lizenz: MIT OR Apache-2.0
   Autoren: The Servo Project Developers
   Texte: [954f335b8baf], [7f194ae45c25]
@@ -1071,7 +1086,7 @@ thiserror 1.0.69
   Autoren: David Tolnay <dtolnay@gmail.com>
   Texte: [85ad950cce87], [30fefc3a7d6a]
 
-thiserror 2.0.21
+thiserror 2.0.24
   Lizenz: MIT OR Apache-2.0
   Autoren: David Tolnay <dtolnay@gmail.com>
   Texte: [85ad950cce87], [30fefc3a7d6a]
@@ -1081,7 +1096,7 @@ thiserror-impl 1.0.69
   Autoren: David Tolnay <dtolnay@gmail.com>
   Texte: [85ad950cce87], [30fefc3a7d6a]
 
-thiserror-impl 2.0.21
+thiserror-impl 2.0.24
   Lizenz: MIT OR Apache-2.0
   Autoren: David Tolnay <dtolnay@gmail.com>
   Texte: [85ad950cce87], [30fefc3a7d6a]
@@ -1096,7 +1111,7 @@ toml_datetime 1.1.3+spec-1.1.0
   Autoren: –
   Texte: [9b689eac99cd], [4498464c2864]
 
-toml_edit 0.25.21+spec-1.1.0
+toml_edit 0.25.22+spec-1.1.0
   Lizenz: MIT OR Apache-2.0
   Autoren: –
   Texte: [9b689eac99cd], [4498464c2864]
@@ -1161,7 +1176,7 @@ untrusted 0.9.0
   Autoren: Brian Smith <brian@briansmith.org>
   Texte: [a1fff3442978]
 
-uuid 1.29.3
+uuid 1.30.0
   Lizenz: Apache-2.0 OR MIT
   Autoren: –
   Texte: [954f335b8baf], [11cd7e6caed4]
@@ -1764,7 +1779,7 @@ limitations under the License.
 
 ------------------------------------------------------------------------
 
-[30fefc3a7d6a] für: adler2 2.0.1 (LICENSE-MIT); allocator-api2 0.2.22 (LICENSE-MIT); async-channel 2.5.0 (LICENSE-MIT); async-executor 1.14.1 (LICENSE-MIT); async-io 2.7.0 (LICENSE-MIT); async-lock 3.5.0 (LICENSE-MIT); async-process 2.6.0 (LICENSE-MIT); async-recursion 1.2.0 (LICENSE-MIT); async-signal 0.2.15 (LICENSE-MIT); async-task 4.8.0 (LICENSE-MIT); async-trait 0.1.92 (LICENSE-MIT); atomic-waker 1.1.2 (LICENSE-MIT); blocking 1.7.0 (LICENSE-MIT); concurrent-queue 2.5.0 (LICENSE-MIT); endi 1.1.1 (LICENSE-MIT); event-listener 5.4.2 (LICENSE-MIT); event-listener-strategy 0.5.4 (LICENSE-MIT); fastrand 2.5.0 (LICENSE-MIT); futures-lite 2.7.0 (LICENSE-MIT); indoc 2.0.8 (LICENSE-MIT); itoa 1.0.19 (LICENSE-MIT); lazy_static 1.5.1 (LICENSE-MIT); linux-raw-sys 0.12.1 (LICENSE-MIT); once_cell 1.21.4 (LICENSE-MIT); ordered-stream 0.2.1 (LICENSE-MIT); parking 2.2.1 (LICENSE-MIT); paste 1.0.15 (LICENSE-MIT); pin-project-lite 0.2.19 (LICENSE-MIT); piper 0.2.5 (LICENSE-MIT); polling 3.12.0 (LICENSE-MIT); proc-macro-crate 3.5.0 (LICENSE-MIT); proc-macro2 1.0.107 (LICENSE-MIT); quote 1.0.47 (LICENSE-MIT); rtrb 0.4.1 (LICENSE-MIT); rustix 1.1.6 (LICENSE-MIT); rustversion 1.0.23 (LICENSE-MIT); serde 1.0.230 (LICENSE-MIT); serde_core 1.0.230 (LICENSE-MIT); serde_derive 1.0.230 (LICENSE-MIT); serde_json 1.0.157 (LICENSE-MIT); serde_repr 0.1.21 (LICENSE-MIT); smol_str 0.3.7 (LICENSE-MIT); syn 2.0.119 (LICENSE-MIT); syn 3.0.10 (LICENSE-MIT); thiserror 1.0.69 (LICENSE-MIT); thiserror 2.0.21 (LICENSE-MIT); thiserror-impl 1.0.69 (LICENSE-MIT); thiserror-impl 2.0.21 (LICENSE-MIT); unicode-ident 1.0.27 (LICENSE-MIT); x11-dl 2.21.0 (LICENSE-MIT); zmij 1.0.23 (LICENSE-MIT); zvariant_utils 4.2.0 (LICENSE)
+[30fefc3a7d6a] für: adler2 2.0.1 (LICENSE-MIT); allocator-api2 0.2.22 (LICENSE-MIT); async-channel 2.5.0 (LICENSE-MIT); async-executor 1.14.1 (LICENSE-MIT); async-io 2.7.0 (LICENSE-MIT); async-lock 3.5.0 (LICENSE-MIT); async-process 2.6.0 (LICENSE-MIT); async-recursion 1.2.0 (LICENSE-MIT); async-signal 0.2.15 (LICENSE-MIT); async-task 4.8.0 (LICENSE-MIT); async-trait 0.1.92 (LICENSE-MIT); atomic-waker 1.1.2 (LICENSE-MIT); blocking 1.7.0 (LICENSE-MIT); concurrent-queue 2.5.0 (LICENSE-MIT); endi 1.1.1 (LICENSE-MIT); event-listener 5.4.2 (LICENSE-MIT); event-listener-strategy 0.5.4 (LICENSE-MIT); fastrand 2.5.0 (LICENSE-MIT); futures-lite 2.7.0 (LICENSE-MIT); indoc 2.0.9 (LICENSE-MIT); itoa 1.0.19 (LICENSE-MIT); lazy_static 1.5.1 (LICENSE-MIT); linux-raw-sys 0.12.1 (LICENSE-MIT); once_cell 1.21.4 (LICENSE-MIT); ordered-stream 0.2.1 (LICENSE-MIT); parking 2.2.1 (LICENSE-MIT); paste 1.0.15 (LICENSE-MIT); pin-project-lite 0.2.19 (LICENSE-MIT); piper 0.2.5 (LICENSE-MIT); polling 3.12.0 (LICENSE-MIT); proc-macro-crate 3.5.0 (LICENSE-MIT); proc-macro2 1.0.107 (LICENSE-MIT); quote 1.0.47 (LICENSE-MIT); rtrb 0.4.1 (LICENSE-MIT); rustix 1.1.7 (LICENSE-MIT); rustversion 1.0.23 (LICENSE-MIT); serde 1.0.230 (LICENSE-MIT); serde_core 1.0.230 (LICENSE-MIT); serde_derive 1.0.230 (LICENSE-MIT); serde_json 1.0.157 (LICENSE-MIT); serde_repr 0.1.21 (LICENSE-MIT); smol_str 0.3.7 (LICENSE-MIT); syn 2.0.119 (LICENSE-MIT); syn 3.0.10 (LICENSE-MIT); thiserror 1.0.69 (LICENSE-MIT); thiserror 2.0.24 (LICENSE-MIT); thiserror-impl 1.0.69 (LICENSE-MIT); thiserror-impl 2.0.24 (LICENSE-MIT); unicode-ident 1.0.27 (LICENSE-MIT); x11-dl 2.21.0 (LICENSE-MIT); zmij 1.0.23 (LICENSE-MIT); zvariant_utils 4.2.0 (LICENSE)
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2029,7 +2044,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[85ad950cce87] für: allocator-api2 0.2.22 (LICENSE-APACHE); async-trait 0.1.92 (LICENSE-APACHE); audio-codec-algorithms 0.8.1 (LICENSE-APACHE); indoc 2.0.8 (LICENSE-APACHE); itoa 1.0.19 (LICENSE-APACHE); libc 0.2.191 (LICENSE-APACHE); litrs 1.1.0 (LICENSE-APACHE); paste 1.0.15 (LICENSE-APACHE); proc-macro2 1.0.107 (LICENSE-APACHE); quote 1.0.47 (LICENSE-APACHE); rustversion 1.0.23 (LICENSE-APACHE); ryu 1.0.23 (LICENSE-APACHE); serde 1.0.230 (LICENSE-APACHE); serde_core 1.0.230 (LICENSE-APACHE); serde_derive 1.0.230 (LICENSE-APACHE); serde_json 1.0.157 (LICENSE-APACHE); serde_repr 0.1.21 (LICENSE-APACHE); syn 2.0.119 (LICENSE-APACHE); syn 3.0.10 (LICENSE-APACHE); thiserror 1.0.69 (LICENSE-APACHE); thiserror 2.0.21 (LICENSE-APACHE); thiserror-impl 1.0.69 (LICENSE-APACHE); thiserror-impl 2.0.21 (LICENSE-APACHE); unicode-ident 1.0.27 (LICENSE-APACHE)
+[85ad950cce87] für: allocator-api2 0.2.22 (LICENSE-APACHE); async-trait 0.1.92 (LICENSE-APACHE); audio-codec-algorithms 0.8.1 (LICENSE-APACHE); dsd-dst 0.1.0 (LICENSE-APACHE); indoc 2.0.9 (LICENSE-APACHE); itoa 1.0.19 (LICENSE-APACHE); libc 0.2.192 (LICENSE-APACHE); litrs 1.1.0 (LICENSE-APACHE); paste 1.0.15 (LICENSE-APACHE); proc-macro2 1.0.107 (LICENSE-APACHE); quote 1.0.47 (LICENSE-APACHE); rustversion 1.0.23 (LICENSE-APACHE); ryu 1.0.23 (LICENSE-APACHE); serde 1.0.230 (LICENSE-APACHE); serde_core 1.0.230 (LICENSE-APACHE); serde_derive 1.0.230 (LICENSE-APACHE); serde_json 1.0.157 (LICENSE-APACHE); serde_repr 0.1.21 (LICENSE-APACHE); syn 2.0.119 (LICENSE-APACHE); syn 3.0.10 (LICENSE-APACHE); thiserror 1.0.69 (LICENSE-APACHE); thiserror 2.0.24 (LICENSE-APACHE); thiserror-impl 1.0.69 (LICENSE-APACHE); thiserror-impl 2.0.24 (LICENSE-APACHE); unicode-ident 1.0.27 (LICENSE-APACHE)
 
 Apache License
                         Version 2.0, January 2004
@@ -2262,7 +2277,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[954f335b8baf] für: arrayvec 0.7.9 (LICENSE-APACHE); async-channel 2.5.0 (LICENSE-APACHE); async-executor 1.14.1 (LICENSE-APACHE); async-io 2.7.0 (LICENSE-APACHE); async-lock 3.5.0 (LICENSE-APACHE); async-process 2.6.0 (LICENSE-APACHE); async-recursion 1.2.0 (LICENSE-APACHE); async-signal 0.2.15 (LICENSE-APACHE); async-task 4.8.0 (LICENSE-APACHE); atomic-waker 1.1.2 (LICENSE-APACHE); bitflags 1.3.2 (LICENSE-APACHE); bitflags 2.13.2 (LICENSE-APACHE); bitstream-io 4.10.0 (LICENSE-APACHE); blocking 1.7.0 (LICENSE-APACHE); cfg-if 1.0.5 (LICENSE-APACHE); concurrent-queue 2.5.0 (LICENSE-APACHE); core_detect 1.0.0 (LICENSE-APACHE); critical-section 1.2.0 (LICENSE-APACHE); crossbeam-utils 0.8.23 (LICENSE-APACHE); either 1.19.0 (LICENSE-APACHE); equivalent 1.0.3 (LICENSE-APACHE); errno 0.3.15 (LICENSE-APACHE); event-listener 5.4.2 (LICENSE-APACHE); event-listener-strategy 0.5.4 (LICENSE-APACHE); fastrand 2.5.0 (LICENSE-APACHE); flac-codec 1.3.3 (LICENSE-APACHE); flate2 1.1.11 (LICENSE-APACHE); futures-lite 2.7.0 (LICENSE-APACHE); gethostname 1.1.0 (LICENSE); hashbrown 0.17.2 (LICENSE-APACHE); heck 0.5.0 (LICENSE-APACHE); indexmap 2.14.2 (LICENSE-APACHE); itertools 0.14.0 (LICENSE-APACHE); jpeg-decoder 0.3.2 (LICENSE-APACHE); keyboard-types 0.8.3 (LICENSE-APACHE); lazy_static 1.5.1 (LICENSE-APACHE); linux-raw-sys 0.12.1 (LICENSE-APACHE); lock_api 0.4.14 (LICENSE-APACHE); log 0.4.35 (LICENSE-APACHE); num-complex 0.4.6 (LICENSE-APACHE); num-integer 0.1.47 (LICENSE-APACHE); num-traits 0.2.19 (LICENSE-APACHE); once_cell 1.21.4 (LICENSE-APACHE); openssl-probe 0.2.2 (LICENSE-APACHE); ordered-stream 0.2.1 (LICENSE-APACHE); parking 2.2.1 (LICENSE-APACHE); parking_lot 0.12.5 (LICENSE-APACHE); parking_lot_core 0.9.12 (LICENSE-APACHE); percent-encoding 2.3.2 (LICENSE-APACHE); piper 0.2.5 (LICENSE-APACHE); png 0.17.16 (LICENSE-APACHE); polling 3.12.0 (LICENSE-APACHE); primal-check 0.3.4 (LICENSE-APACHE); regex-lite 0.1.9 (LICENSE-APACHE); rtrb 0.4.1 (LICENSE-APACHE); rustix 1.1.6 (LICENSE-APACHE); rustls 0.23.49 (LICENSE-APACHE); rustls-native-certs 0.8.5 (LICENSE-APACHE); scoped-tls 1.0.1 (LICENSE-APACHE); scopeguard 1.2.0 (LICENSE-APACHE); signal-hook 0.3.18 (LICENSE-APACHE); signal-hook-mio 0.2.5 (LICENSE-APACHE); signal-hook-registry 1.4.9 (LICENSE-APACHE); smallvec 1.16.6 (LICENSE-APACHE); smol_str 0.3.7 (LICENSE-APACHE); ttf-parser 0.25.1 (LICENSE-APACHE); unicode-segmentation 1.14.0 (LICENSE-APACHE); unicode-truncate 2.0.1 (LICENSE-APACHE); unicode-width 0.2.3 (LICENSE-APACHE); uuid 1.29.3 (LICENSE-APACHE)
+[954f335b8baf] für: arrayvec 0.7.9 (LICENSE-APACHE); async-channel 2.5.0 (LICENSE-APACHE); async-executor 1.14.1 (LICENSE-APACHE); async-io 2.7.0 (LICENSE-APACHE); async-lock 3.5.0 (LICENSE-APACHE); async-process 2.6.0 (LICENSE-APACHE); async-recursion 1.2.0 (LICENSE-APACHE); async-signal 0.2.15 (LICENSE-APACHE); async-task 4.8.0 (LICENSE-APACHE); atomic-waker 1.1.2 (LICENSE-APACHE); bitflags 1.3.2 (LICENSE-APACHE); bitflags 2.13.2 (LICENSE-APACHE); bitstream-io 4.10.0 (LICENSE-APACHE); blocking 1.7.0 (LICENSE-APACHE); cfg-if 1.0.5 (LICENSE-APACHE); concurrent-queue 2.5.0 (LICENSE-APACHE); core_detect 1.0.0 (LICENSE-APACHE); critical-section 1.2.0 (LICENSE-APACHE); crossbeam-utils 0.8.23 (LICENSE-APACHE); either 1.19.0 (LICENSE-APACHE); equivalent 1.0.3 (LICENSE-APACHE); errno 0.3.15 (LICENSE-APACHE); event-listener 5.4.2 (LICENSE-APACHE); event-listener-strategy 0.5.4 (LICENSE-APACHE); fastrand 2.5.0 (LICENSE-APACHE); flac-codec 1.3.3 (LICENSE-APACHE); flate2 1.1.11 (LICENSE-APACHE); futures-lite 2.7.0 (LICENSE-APACHE); gethostname 1.1.0 (LICENSE); hashbrown 0.17.2 (LICENSE-APACHE); heck 0.5.0 (LICENSE-APACHE); indexmap 2.15.0 (LICENSE-APACHE); itertools 0.14.0 (LICENSE-APACHE); jpeg-decoder 0.3.2 (LICENSE-APACHE); keyboard-types 0.8.3 (LICENSE-APACHE); lazy_static 1.5.1 (LICENSE-APACHE); linux-raw-sys 0.12.1 (LICENSE-APACHE); lock_api 0.4.14 (LICENSE-APACHE); log 0.4.35 (LICENSE-APACHE); num-complex 0.4.6 (LICENSE-APACHE); num-integer 0.1.47 (LICENSE-APACHE); num-traits 0.2.19 (LICENSE-APACHE); once_cell 1.21.4 (LICENSE-APACHE); openssl-probe 0.2.2 (LICENSE-APACHE); ordered-stream 0.2.1 (LICENSE-APACHE); parking 2.2.1 (LICENSE-APACHE); parking_lot 0.12.5 (LICENSE-APACHE); parking_lot_core 0.9.12 (LICENSE-APACHE); percent-encoding 2.3.2 (LICENSE-APACHE); piper 0.2.5 (LICENSE-APACHE); png 0.17.16 (LICENSE-APACHE); polling 3.12.0 (LICENSE-APACHE); primal-check 0.3.4 (LICENSE-APACHE); regex-lite 0.1.9 (LICENSE-APACHE); rtrb 0.4.1 (LICENSE-APACHE); rustix 1.1.7 (LICENSE-APACHE); rustls 0.23.49 (LICENSE-APACHE); rustls-native-certs 0.8.5 (LICENSE-APACHE); scoped-tls 1.0.1 (LICENSE-APACHE); scopeguard 1.2.0 (LICENSE-APACHE); signal-hook 0.3.18 (LICENSE-APACHE); signal-hook-mio 0.2.5 (LICENSE-APACHE); signal-hook-registry 1.4.9 (LICENSE-APACHE); smallvec 1.16.7 (LICENSE-APACHE); smol_str 0.3.7 (LICENSE-APACHE); ttf-parser 0.25.1 (LICENSE-APACHE); unicode-segmentation 1.14.0 (LICENSE-APACHE); unicode-truncate 2.0.1 (LICENSE-APACHE); unicode-width 0.2.3 (LICENSE-APACHE); uuid 1.30.0 (LICENSE-APACHE)
 
 Apache License
                         Version 2.0, January 2004
@@ -4962,6 +4977,32 @@ have been licensed under extremely permissive terms.
 
 ------------------------------------------------------------------------
 
+[3cb25e2b13f9] für: dsd-dst 0.1.0 (LICENSE-MIT)
+
+MIT License
+
+Copyright (c) 2026 The dsd-pcm authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+
 [fdd1c2117bcf] für: either 1.19.0 (LICENSE-MIT); itertools 0.14.0 (LICENSE-MIT)
 
 Copyright (c) 2015
@@ -6401,7 +6442,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[4f2ac128e429] für: indexmap 2.14.2 (LICENSE-MIT)
+[4f2ac128e429] für: indexmap 2.15.0 (LICENSE-MIT)
 
 Copyright (c) 2016--2017
 
@@ -6772,7 +6813,7 @@ THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[c96302294382] für: libc 0.2.191 (LICENSE-MIT)
+[c96302294382] für: libc 0.2.192 (LICENSE-MIT)
 
 Copyright (c) The Rust Project Developers
 
@@ -6802,7 +6843,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[bbf1ea3140c4] für: libloading 0.8.9 (LICENSE)
+[bbf1ea3140c4] für: libloading 0.8.9 (LICENSE); libloading 0.9.1 (LICENSE)
 
 Copyright © 2015, Simonas Kazlauskas
 
@@ -7085,7 +7126,7 @@ at your option.
 
 ------------------------------------------------------------------------
 
-[2f213ec6b135] für: linux-raw-sys 0.12.1 (LICENSE-Apache-2.0_WITH_LLVM-exception); rustix 1.1.6 (LICENSE-Apache-2.0_WITH_LLVM-exception)
+[2f213ec6b135] für: linux-raw-sys 0.12.1 (LICENSE-Apache-2.0_WITH_LLVM-exception); rustix 1.1.7 (LICENSE-Apache-2.0_WITH_LLVM-exception)
 
 Apache License
                            Version 2.0, January 2004
@@ -7763,7 +7804,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ------------------------------------------------------------------------
 
-[c804065b0956] für: mio 1.2.5 (LICENSE)
+[c804065b0956] für: mio 1.2.6 (LICENSE)
 
 Copyright (c) 2014 Carl Lerche and other MIO contributors
 
@@ -7890,7 +7931,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[6ee6a712c47c] für: oxideav-ac3 0.0.13 (LICENSE); oxideav-ape 0.0.6 (LICENSE); oxideav-core 0.1.44 (LICENSE); oxideav-dts 0.0.4 (LICENSE); oxideav-tta 0.0.5 (LICENSE); oxideav-wavpack 0.0.6 (LICENSE)
+[6ee6a712c47c] für: oxideav-ac3 0.0.13 (LICENSE); oxideav-ape 0.0.6 (LICENSE); oxideav-core 0.1.44 (LICENSE); oxideav-dts 0.0.4 (LICENSE); oxideav-musepack 0.0.5 (LICENSE); oxideav-tta 0.0.5 (LICENSE); oxideav-wavpack 0.0.6 (LICENSE)
 
 MIT License
 
@@ -8716,7 +8757,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[fde2a68c47d2] für: rustix 1.1.6 (COPYRIGHT)
+[fde2a68c47d2] für: rustix 1.1.7 (COPYRIGHT)
 
 Short version for non-lawyers:
 
@@ -9218,7 +9259,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[7f194ae45c25] für: smallvec 1.16.6 (LICENSE-MIT)
+[7f194ae45c25] für: smallvec 1.16.7 (LICENSE-MIT)
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -9782,7 +9823,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ------------------------------------------------------------------------
 
-[9b689eac99cd] für: toml_datetime 1.1.3+spec-1.1.0 (LICENSE-APACHE); toml_edit 0.25.21+spec-1.1.0 (LICENSE-APACHE); toml_parser 1.1.7+spec-1.1.0 (LICENSE-APACHE)
+[9b689eac99cd] für: toml_datetime 1.1.3+spec-1.1.0 (LICENSE-APACHE); toml_edit 0.25.22+spec-1.1.0 (LICENSE-APACHE); toml_parser 1.1.7+spec-1.1.0 (LICENSE-APACHE)
 
 Apache License
                            Version 2.0, January 2004
@@ -9988,7 +10029,7 @@ Apache License
 
 ------------------------------------------------------------------------
 
-[4498464c2864] für: toml_datetime 1.1.3+spec-1.1.0 (LICENSE-MIT); toml_edit 0.25.21+spec-1.1.0 (LICENSE-MIT); toml_parser 1.1.7+spec-1.1.0 (LICENSE-MIT)
+[4498464c2864] für: toml_datetime 1.1.3+spec-1.1.0 (LICENSE-MIT); toml_edit 0.25.22+spec-1.1.0 (LICENSE-MIT); toml_parser 1.1.7+spec-1.1.0 (LICENSE-MIT)
 
 Copyright (c) Individual contributors
 
@@ -10644,7 +10685,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-[11cd7e6caed4] für: uuid 1.29.3 (LICENSE-MIT)
+[11cd7e6caed4] für: uuid 1.30.0 (LICENSE-MIT)
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon

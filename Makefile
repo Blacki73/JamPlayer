@@ -18,7 +18,7 @@ test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSA
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: bench fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: audit msrv bench fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -46,7 +46,8 @@ test:
 # Formattests mit selbst erzeugten Dateien (benötigt flac, oggenc, lame, wavpack, ttaenc, mac,
 # mpcenc, ffmpeg, opusenc – siehe Containerfile); zusätzlich ohne Opus (Feature abgeschaltet)
 test-formats:
-	$(CARGO) test -p jam-audio --test formats --test lossless --test lossy -- --ignored
+	$(CARGO) test -p jam-audio --test formats --test lossless --test lossy \
+	  --test dsd_tracker_midi -- --ignored
 	$(CARGO) test -p jam-audio --no-default-features --test lossy -- --ignored opus
 
 # Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile),
@@ -127,6 +128,26 @@ fuzz:
 	$(CARGO) build -q --workspace --bin jam-fuzz
 	target/debug/jam-fuzz $(FUZZ_TARGETS) --secs $(FUZZ_SECS) --seed $(FUZZ_SEED) \
 	  --jobs $(FUZZ_JOBS) --out target/fuzz
+
+# H6: Sicherheitsmeldungen. Holt die RustSec-Datenbank als Archiv nach AUDIT_DIR (nicht ins
+# Repo) und gleicht Cargo.lock mit tools/audit.py ab (Funde: Exit-Code 1; „unmaintained“ nur als
+# Hinweis). Braucht Netz, deshalb nicht in ci.
+AUDIT_DIR ?= $(HOME)/.cache/jamplayer-audit
+AUDIT_URL ?= https://github.com/rustsec/advisory-db/archive/refs/heads/main.tar.gz
+audit:
+	python3 tools/audit.py --selftest
+	mkdir -p "$(AUDIT_DIR)"
+	curl -fsSL -o "$(AUDIT_DIR)/advisory-db.tar.gz" "$(AUDIT_URL)"
+	rm -rf "$(AUDIT_DIR)/db" && mkdir -p "$(AUDIT_DIR)/db"
+	tar -xzf "$(AUDIT_DIR)/advisory-db.tar.gz" -C "$(AUDIT_DIR)/db"
+	python3 tools/audit.py --db "$$(ls -d "$(AUDIT_DIR)"/db/*/ | head -n1)" Cargo.lock
+
+# H6: Bau mit der kleinsten unterstützten Rust-Version (MSRV = `rust-version` im Workspace,
+# vorgegeben von den oxideav-Crates). Braucht die Toolchain (`rustup toolchain install 1.95
+# --profile minimal`), deshalb nicht in ci; eigenes Zielverzeichnis.
+MSRV ?= $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+msrv:
+	$(CARGO) +$(MSRV) check --workspace --all-targets --target-dir target/msrv
 
 # H3: Messungen (Speicher, Start, Zeit je Bild, Skinwechsel; Bibliothek und Playlist mit
 # 50 000 Titeln). Release-Bau, jeder Fall in einem eigenen Prozess (Speicherwerte ohne

@@ -518,3 +518,23 @@ fn hidden_textures_stay_packed() {
         );
     }
 }
+
+/// Antwort 444: beschädigte Bilder (gültige Signatur, kaputter Inhalt) stehen nach dem ersten
+/// Zugriff (Layout, Zeichnen) in der Warnliste.
+#[test]
+fn broken_images_reach_warning_list() {
+    let (mut skin, _) = load_skin(&testskin::acs5_scaled(1, 0)).unwrap();
+    for r in &mut skin.resources {
+        if r.kind == jam_skin_format::ResourceKind::Image {
+            r.data.truncate(12);
+        }
+    }
+    let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+    let size = win.initial_size();
+    let _ = win.render(size);
+    assert!(
+        win.warnings().iter().any(|w| w.contains("nicht lesbar")),
+        "{:?}",
+        win.warnings()
+    );
+}

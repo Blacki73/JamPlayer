@@ -1,4 +1,6 @@
-//! DSD → PCM (F4): DSF und unkomprimiertes DSDIFF, eigene Umsetzung (Rückfrage 391).
+//! DSD → PCM (F4): DSF und DSDIFF, eigene Umsetzung (Rückfrage 391); DST-komprimiertes
+//! DSDIFF seit H5 über `dsd-dst` (Rückfrage 448: Rahmen zu 1/75 s, unabhängig voneinander,
+//! daher Spulen ohne Vorlauf; der zuletzt dekodierte Rahmen bleibt zwischengespeichert).
 //!
 //! **Wandlung:** linearphasiger FIR-Tiefpass (Fensterverfahren mit Kaiser-Fenster, 110 dB
 //! Sperrdämpfung) direkt auf dem 1-Bit-Strom, berechnet nur an jedem D-ten Sample
@@ -144,15 +146,90 @@ pub struct Dsd {
     raw: Vec<u8>,
     /// „+6 dB“ mit Begrenzer
     boost: bool,
+    /// DST-komprimiert (H5)
+    dst: Option<Box<Dst>>,
+}
+
+/// DST-Rahmen einer DSDIFF-Datei.
+struct Dst {
+    /// Lage und Länge jedes `DSTF`-Rumpfs
+    index: Vec<(u64, u32)>,
+    dec: dsd_dst::Decoder,
+    /// zuletzt dekodierter Rahmen und seine Bytes (verschachtelt, MSB zuerst)
+    cached: Option<usize>,
+    frame: Vec<u8>,
+    raw: Vec<u8>,
+}
+
+impl Dst {
+    /// Rahmenindex aus dem `DST `-Chunk (`data_offset`, `data_len`).
+    fn open(file: &mut File, d: &DsdFile) -> Result<Dst> {
+        let dec = dsd_dst::Decoder::new(d.rate, usize::from(d.channels))
+            .map_err(|e| AudioError::Unsupported(format!("DST: {e}")))?;
+        // großzügige Obergrenze je Rahmen (unkomprimiert + Kopf)
+        let max = dec.frame_bytes() as u64 * 2 + 1024;
+        let mut index = Vec::new();
+        let (mut pos, end) = (d.data_offset, d.data_offset + d.data_len);
+        let mut head = [0u8; 12];
+        while pos + 12 <= end {
+            file.seek(SeekFrom::Start(pos))?;
+            if file.read_exact(&mut head).is_err() {
+                break;
+            }
+            let len = u64::from_be_bytes(head[4..12].try_into().unwrap_or([0; 8]));
+            if pos + 12 + len > end {
+                break;
+            }
+            if &head[..4] == b"DSTF" {
+                if len == 0 || len > max {
+                    return Err(AudioError::Decode(
+                        "DST: Rahmen mit ungültiger Länge".into(),
+                    ));
+                }
+                index.push((pos + 12, len as u32));
+            }
+            pos += 12 + len + (len & 1);
+        }
+        if index.is_empty() {
+            return Err(AudioError::Decode("DST: keine Rahmen".into()));
+        }
+        Ok(Dst {
+            frame: vec![IDLE; dec.frame_bytes()],
+            index,
+            dec,
+            cached: None,
+            raw: Vec::new(),
+        })
+    }
+
+    /// Rahmen `k` in `self.frame`.
+    fn load(&mut self, file: &mut File, k: usize) -> Result<()> {
+        if self.cached == Some(k) {
+            return Ok(());
+        }
+        self.cached = None;
+        let (pos, len) = self.index[k];
+        self.raw.resize(len as usize, 0);
+        file.seek(SeekFrom::Start(pos))?;
+        file.read_exact(&mut self.raw)?;
+        self.dec
+            .decode(&self.raw, &mut self.frame)
+            .map_err(|e| AudioError::Decode(format!("DST-Rahmen {k}: {e}")))?;
+        self.cached = Some(k);
+        Ok(())
+    }
 }
 
 impl Dsd {
     /// Öffnet `path` mit der Zielrate aus den Einstellungen.
     pub fn open(path: &Path, rate: DsdRate) -> Result<Dsd> {
         let d = jam_tags::dsd::parse(path).map_err(|e| AudioError::Decode(format!("DSD: {e}")))?;
-        if d.dst {
-            return Err(AudioError::Unsupported("DSDIFF mit DST-Kompression".into()));
-        }
+        let mut file = File::open(path)?;
+        let dst = if d.dst {
+            Some(Box::new(Dst::open(&mut file, &d)?))
+        } else {
+            None
+        };
         let base = if d.rate.is_multiple_of(44_100) {
             44_100
         } else {
@@ -174,9 +251,21 @@ impl Dsd {
                 b as u8
             };
         }
-        let frames = d.frames.div_ceil(step * 8);
+        let bytes_per_ch = match &dst {
+            // DST: Rahmen × Bytes je Rahmen, höchstens die erklärte Länge
+            Some(t) => {
+                let all = t.index.len() as u64 * t.dec.bytes_per_channel() as u64;
+                if d.frames > 0 {
+                    all.min(d.frames.div_ceil(8))
+                } else {
+                    all
+                }
+            }
+            None => d.bytes_per_channel().min(d.frames.div_ceil(8)),
+        };
+        let frames = (bytes_per_ch * 8).div_ceil(step * 8);
         Ok(Dsd {
-            file: File::open(path)?,
+            file,
             rate: out,
             ch: usize::from(d.channels),
             step,
@@ -184,13 +273,14 @@ impl Dsd {
             // Filtermitte auf Bit m·D: neuestes Byte m·step + L/2 − 1
             delay: (len / 2 - 1) as u64,
             tables,
-            bytes_per_ch: d.bytes_per_channel().min(d.frames.div_ceil(8)),
+            bytes_per_ch,
             frames,
             pos: 0,
             reverse,
             buf: vec![Vec::new(); usize::from(d.channels)],
             raw: Vec::new(),
             boost: crate::formats::options().dsd_boost,
+            dst,
             d,
         })
     }
@@ -213,6 +303,23 @@ impl Dsd {
         &self.d.speakers
     }
 
+    /// DSD-Rate der Datei (Hz).
+    pub fn dsd_rate(&self) -> u32 {
+        self.d.rate
+    }
+
+    /// Datenbytes je Kanal (ohne Auffüllung am Ende).
+    pub fn bytes_per_channel(&self) -> u64 {
+        self.bytes_per_ch
+    }
+
+    /// Rohbytes `first..first + n` je Kanal, MSB zuerst (älteste Bit oben); vor dem Anfang und
+    /// hinter dem Ende Ruhemuster `0x69`. Für DoP (H5).
+    pub fn raw(&mut self, first: u64, n: usize) -> Result<&[Vec<u8>]> {
+        self.fill(first as i64, n)?;
+        Ok(&self.buf)
+    }
+
     /// Bytes `first..first + n` je Kanal in `self.buf` (MSB zuerst); außerhalb Ruhemuster.
     fn fill(&mut self, first: i64, n: usize) -> Result<()> {
         for b in &mut self.buf {
@@ -228,6 +335,17 @@ impl Dsd {
         let (lo, hi) = (lo as u64, hi as u64);
         let ch = self.ch as u64;
         let off = (lo as i64 - first) as usize;
+        if let Some(t) = self.dst.as_mut() {
+            let bpf = t.dec.bytes_per_channel() as u64;
+            for q in lo..hi {
+                t.load(&mut self.file, (q / bpf) as usize)?;
+                let at = ((q % bpf) * ch) as usize;
+                for c in 0..self.ch {
+                    self.buf[c][off + (q - lo) as usize] = t.frame[at + c];
+                }
+            }
+            return Ok(());
+        }
         match self.d.container {
             Container::Dff => {
                 let count = ((hi - lo) * ch) as usize;

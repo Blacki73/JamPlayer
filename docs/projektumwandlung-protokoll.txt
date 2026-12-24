@@ -5517,3 +5517,41 @@ Angepasste Tests: plmisc misc_menu_items (Rückgängig/Wiederholen nach dem Verl
 
 2026-12-24 Spec-Team: H3/H4 zusammengeführt (9b2c4b1), Antworten 441–444.
 2026-12-24 Projektinhaber: Entwicklung auf ACS5/ACS4-Skins beschränken, ältere ggf. später (PLAN §6, Schritt H5b).
+
+2026-12-24 Implementierungs-Team: H5 „Format-Grenzen“ und H6 „Abhängigkeiten“ auf t10-h5 (ab
+  ba71b25), Rückfragen 445–449; dazu Antworten 443 (.bak beim Notfall-Sichern) und 444
+  (kaputte Bilder in die Warnliste). Version bleibt 0.9.0.
+- 443: jam_session::state::keep_backup; main::save_all(…, emergency) legt vor dem Notfall-
+  Sichern <datei>.bak von Sitzung und Einstellungen an (eine Generation); SaveFn mit Notfall-
+  Kennung. 444: Form::warnings() liefert zusätzlich die beim Entpacken gemeldeten Bildfehler
+  (LazyImage meldet in eine geteilte Liste, ohne Doppelte); Rückgabe jetzt Vec<String>.
+- H5 SV7 (445): jam-audio/src/mpc7.rs mit oxideav-musepack =0.0.5 (Kopf, Bitleser, Rahmen,
+  M/S), eigene Synthese (vorab berechnete Matrix, bitgleich zur Crate), Rahmenindex aus den
+  Längenfeldern, Spulen über Bitstrom-Vorlauf, Gapless nach Kopf; lossy.rs Source::Mpc7.
+- H5 APE-Gleitkomma (446): lossless.rs nimmt MACF wie 32 Bit an und wandelt die Wörter zurück
+  (ape_float; Abbildung aus Beobachtung von mac an eigenen Dateien, SDK-Quelltext nicht gelesen).
+- H5 DoP (447): jam-audio/src/dop.rs (Packung, DopReader, Bedingungen, DopSink), Dsd::raw,
+  FileDecoder::open_dop, Engine::try_dop (Einstellung, Lautstärke 100 %, Klang aus, keine
+  Blenden, Gerät S32 in DSD/16), Ausgabe lässt den DoP-Bereich unberührt (SharedState dop_from/
+  dop_until), DeviceOutput::dop_format, Player::set_dop_output; Einstellung dsd_dop (Session,
+  Einstellungsfenster, Sprachdateien, Hilfe).
+- H5 DST (448): dsd.rs mit dsd-dst =0.1.0 (Rahmenindex DSTF, Rahmen-Zwischenspeicher);
+  Test-Kodierer der Crate unverändert nach jam-audio/tests/dst_enc/ (Herkunft im Kopf).
+- H6 (449): winit bleibt 0.31.0-beta.5 (keine stabile 0.31.0); cargo update (18 Pakete);
+  =-Pins geprüft (alle aktuell); RustSec-Archiv nach ~/.cache/jamplayer-audit, tools/audit.py
+  (eigener Abgleich mit Selbsttest), make audit (nicht in ci): keine Funde, Hinweise
+  „unmaintained“ bewertet; MSRV 1.95 mit make msrv (Toolchain 1.95) geprüft; Lizenzliste neu
+  (tools/third-party.py write).
+- Tests: mpc7 matches_crate_decoder_and_seeks_exactly, broken_files_are_errors; lossy
+  musepack_sv7_matches_reference_and_source (mpcdec); lossless ape_float_keeps_every_bit_pattern;
+  dop word_layout, conditions; dsd_tracker_midi dsd_as_dop_is_bit_exact (Attrappe),
+  dop_through_engine_is_bit_exact, dst_decodes_like_uncompressed, dst_frames_are_valid_for_ffmpeg;
+  bench broken_images_reach_warning_list; Fuzz-Startdatei SV7. make test-formats und die
+  ci-Stufe formats laufen jetzt auch mit --test dsd_tracker_midi.
+- Doku: rueckfragen 445–449, PLAN H5/H6 und §3 (neue Crates), BUILD.md (make audit, make
+  msrv, MSRV), README (Grenzen), Hilfe de/en, CHANGELOG 0.10.0.
+Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung entfernt, SV7
+  eigener Test), lossy garbage_is_not_sniffed (kaputtes SV7 jetzt Decode- statt
+  Unsupported-Fehler), lossless ape_is_bit_exact_at_all_levels (Gleitkomma jetzt bitgleich
+  statt abgelehnt), dsd_tracker_midi dsd_to_pcm (DST ohne Rahmen: Decode-Fehler),
+  plmisc emergency_save_writes_session_and_settings (.bak), providers_v12 (warnings() als Vec).

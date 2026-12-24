@@ -287,17 +287,23 @@ impl Lossless {
         })
     }
 
-    fn ape(data: Vec<u8>) -> Result<Lossless> {
+    fn ape(mut data: Vec<u8>) -> Result<Lossless> {
         let junk = id3v2_len(&data);
-        if data.get(junk..junk + 4) == Some(b"MACF") {
-            return Err(AudioError::Unsupported(
-                "Monkey's Audio mit Gleitkomma".into(),
-            ));
+        // Gleitkomma (H5, Rückfrage 446): Kennung `MACF`, sonst wie 32 Bit Ganzzahl; die Wörter
+        // werden nach dem Dekodieren zurückgewandelt (`ape_float`)
+        let float = data.get(junk..junk + 4) == Some(b"MACF");
+        if float {
+            data[junk + 3] = b' ';
         }
         let info = oxideav_ape::FileInfo::parse_at(&data, junk).map_err(dec)?;
         // Prüft auch, dass die Daten vollständig sind
         oxideav_ape::ApeDecoder::from_parsed(&data, info.clone()).map_err(dec)?;
         let bits = u32::from(info.bits_per_sample);
+        if float && bits != 32 {
+            return Err(AudioError::Decode(
+                "Monkey's Audio: Gleitkomma ohne 32 Bit".into(),
+            ));
+        }
         check_layout(info.sample_rate, info.channels, bits)?;
         let mask = wav_channel_mask(&info.wav_header);
         let format = StreamFormat {
@@ -305,7 +311,7 @@ impl Lossless {
             sample_rate: info.sample_rate,
             channels: info.channels,
             bits,
-            float: false,
+            float,
             frames: info.total_blocks(),
             channel_mask: mask,
             lossy: false,
@@ -415,6 +421,11 @@ impl Lossless {
                     .decode_frame_bytes(i)
                     .map_err(dec)?;
                 self.buf = pcm_to_i32(&bytes, info.bits_per_sample);
+                if self.format.float {
+                    for s in &mut self.buf {
+                        *s = ape_float(*s as u32) as i32;
+                    }
+                }
                 Ok(self.pos - u64::from(i) * per)
             }
         }
@@ -424,6 +435,19 @@ impl Lossless {
     pub fn seek_frame(&mut self, frame: u64) -> u64 {
         self.pos = frame.min(self.format.frames);
         self.pos
+    }
+}
+
+/// Gleitkomma-APE (`MACF`): dekodiertes 32-Bit-Wort → IEEE-754-Bits. Ermittelt durch
+/// Beobachtung des Werkzeugs `mac` an eigenen Dateien (alle Bitmuster, Rückfrage 446): das Wort
+/// ist `f ^ 0x3C000000`, bei gesetztem Vorzeichen zusätzlich mit umgekehrtem Betrag
+/// (`^ 0x7FFFFFFF`), damit benachbarte Werte benachbarte Ganzzahlen bleiben.
+fn ape_float(w: u32) -> u32 {
+    let t = w ^ 0x3C00_0000;
+    if t & 0x8000_0000 != 0 {
+        t ^ 0x7FFF_FFFF
+    } else {
+        t
     }
 }
 
