@@ -5555,3 +5555,4 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
   Unsupported-Fehler), lossless ape_is_bit_exact_at_all_levels (Gleitkomma jetzt bitgleich
   statt abgelehnt), dsd_tracker_midi dsd_to_pcm (DST ohne Rahmen: Decode-Fehler),
   plmisc emergency_save_writes_session_and_settings (.bak), providers_v12 (warnings() als Vec).
+2026-12-24 Spec-Team: H5/H6 zusammengeführt (a633d92), Antworten 445–449.
