@@ -29,6 +29,13 @@
 # `script_error_fix_save_engine` (Skriptfehler eintippen und korrigieren, die Engine führt das
 # gespeicherte Skript aus) und `new_skin_drag_undo_paste_save_player` (kopieren, Strg+N, ziehen,
 # Strg+Z, einfügen, speichern; der eben gebaute jamplayer öffnet den neuen Skin).
+# F7 (0.9.0), Formate und Podcast-Suche (ohne Fenster, nur eigene Testdateien bzw. 127.0.0.1):
+# je ein Formattest der neuen Gruppen – verlustfrei (F2: WavPack, TTA inkl. 8 Bit, Monkey's
+# Audio, mit `wavpack`/`ttaenc`/`mac`), verlustbehaftet (F3: Musepack, AC-3/E-AC-3, DTS, Opus,
+# mit `mpcenc`/`ffmpeg`/`opusenc`), DSD/Module/MIDI (F4), eingebauter FLAC-Encoder (F5) – und
+# die Podcast-Suche gegen die iTunes-Attrappe (`itunes_search_mock`, Dialog
+# `search_dialog_subscribes`). Der GUI-Test `podcast_subscribe_stream_resume` geht seit F6c
+# über den Suchdialog.
 # Ohne Audiogerät spielt jamplayer über den stummen Ausgabeweg.
 #
 # Optional: SMOKE_SKINS=/pfad/a.acs5:/pfad/b.acs4 lässt zusätzlich jeden dieser Skins einige
@@ -37,6 +44,18 @@
 set -eu
 
 CARGO=${CARGO:-cargo}
+
+# Formate (F7): Encoder aus dem Containerfile; fehlt einer, schlägt der Test fehl
+"$CARGO" test -p jam-audio --test lossless -- --ignored \
+    wavpack_is_bit_exact tta_is_bit_exact ape_is_bit_exact_at_all_levels
+"$CARGO" test -p jam-audio --test lossy -- --ignored \
+    musepack_matches_reference_and_source ac3_and_eac3_match_reference_and_source \
+    dts_matches_reference_and_source opus_matches_reference_and_source
+"$CARGO" test -p jam-audio --test dsd_tracker_midi
+"$CARGO" test -p jam-convert --test convert builtin_flac_round_trip_is_bit_exact
+# Podcast-Suche gegen die Attrappe (127.0.0.1)
+"$CARGO" test -p jam-net --test podcast itunes_search_mock
+"$CARGO" test -p jamplayer --bin jamplayer search_dialog_subscribes
 
 if ! command -v xvfb-run > /dev/null 2>&1; then
     echo "smoke: xvfb-run nicht gefunden (Paket xvfb, siehe Containerfile)" >&2

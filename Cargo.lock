@@ -1303,7 +1303,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jam-audio"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "alsa",
  "cpal",
@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "jam-convert"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "flac-codec",
  "jam-audio",
@@ -1341,14 +1341,14 @@ dependencies = [
 
 [[package]]
 name = "jam-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "jam-desktop"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "serde",
  "zbus",
@@ -1357,7 +1357,7 @@ dependencies = [
 
 [[package]]
 name = "jam-dsp"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "rubato",
  "serde",
@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "jam-icons"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "png",
  "resvg",
@@ -1373,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "jam-library"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "hound",
  "jam-core",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "jam-net"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "aes",
  "cbc",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "jam-playlist"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "encoding_rs",
  "quick-xml 0.42.0",
@@ -1415,18 +1415,18 @@ dependencies = [
 
 [[package]]
 name = "jam-plugin-api"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "jam-reap"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "jam-render"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "png",
  "softbuffer",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "jam-session"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "encoding_rs",
  "hound",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "jam-skin-editor"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "jam-desktop",
  "jam-render",
@@ -1465,7 +1465,7 @@ dependencies = [
 
 [[package]]
 name = "jam-skin-engine"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "jam-audio",
@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "jam-skin-format"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "quick-xml 0.42.0",
@@ -1486,7 +1486,7 @@ dependencies = [
 
 [[package]]
 name = "jam-tags"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "chrono",
  "lofty",
@@ -1495,11 +1495,11 @@ dependencies = [
 
 [[package]]
 name = "jam-tools"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "jam-ui"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "jam-render",
  "jam-skin-engine",
@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "jamplayer"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "chrono",
  "encoding_rs",

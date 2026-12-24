@@ -73,6 +73,9 @@ if [[ "$appname" == JamPlayer ]]; then
   install -Dm644 "$common/licenses/THIRD-PARTY.txt" "$appdir/usr/share/doc/$docname/THIRD-PARTY"
   install -Dm644 "$common/licenses/MPL-2.0.txt" "$appdir/usr/share/doc/$docname/MPL-2.0"
 fi
+# F7: Urhebervermerke und Lizenztexte aller hineingebundenen Crates (tools/third-party.py)
+install -Dm644 "$common/licenses/THIRD-PARTY-LICENSES-${bins[0]}.txt" \
+  "$appdir/usr/share/doc/$docname/THIRD-PARTY-LICENSES"
 ln -s "$app_id.svg" "$appdir/.DirIcon"
 
 # Schriften wie die Referenzumgebung (skin-text.md §3) aus den Paketen des Bau-Rechners

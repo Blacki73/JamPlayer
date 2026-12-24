@@ -7,7 +7,10 @@
 #   Player `Suggests: jamplayer-skin-editor`, Editor ohne Abhängigkeit vom Player;
 # - beide .deb zusammen installierbar (dpkg in ein leeres Wurzelverzeichnis, Abhängigkeiten
 #   außer Acht);
-# - min-glibc je Paket (aus den Programmen) = `libc6 (>= …)` im .deb.
+# - min-glibc je Paket (aus den Programmen) = `libc6 (>= …)` im .deb;
+# - F7: Lizenzhinweise – `THIRD-PARTY-LICENSES` in allen vier Paketen, die Liste der Crates
+#   darin stimmt mit `cargo tree` des Programms überein (neu erzeugen: tools/third-party.py
+#   write), MPL-2.0-Hinweis und -Text beim Player.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,6 +32,25 @@ done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+# --- Lizenzhinweise: Liste der Crates je Programm aktuell?
+crates_of() { # programm → „name version“ je Zeile, sortiert
+  (cd "$root" && cargo tree -p "$1" -e normal --prefix none --target x86_64-unknown-linux-gnu \
+     --format '{p}') | sed 's/ (\*)//' | grep -v '(/' | awk 'NF {sub(/^v/, "", $2); print $1, $2}' \
+     | sort -u
+}
+listed_in() { # datei → Crates aus dem Abschnitt „Bibliotheken“
+  awk '/^Bibliotheken$/ {f=1; next} /^Lizenztexte$/ {f=0} f && /^[^ -]/ {print $1, $2}' "$1" | sort -u
+}
+for prog in jamplayer jam-skin-editor; do
+  lic="$common/licenses/THIRD-PARTY-LICENSES-$prog.txt"
+  [[ -f "$lic" ]] || fail "$lic fehlt (tools/third-party.py write)"
+  diff <(crates_of "$prog") <(listed_in "$lic") > "$work/lic.diff" \
+    || fail "Lizenzhinweise $prog veraltet (tools/third-party.py write): $(head -c 400 "$work/lic.diff")"
+  grep -q '^MPL-2.0 *$\|Lizenz: .*MPL-2.0' "$lic" || [[ "$prog" != jamplayer ]] \
+    || fail "Lizenzhinweise $prog ohne MPL-2.0-Bibliotheken"
+  echo "check-dist: Lizenzhinweise $prog: $(listed_in "$lic" | wc -l) Crates, Liste aktuell"
+done
 
 # --- AppImages
 check_appimage() { # datei programm anderes-programm
@@ -55,6 +77,11 @@ check_appimage() { # datei programm anderes-programm
       [[ -f "$r/usr/share/doc/jamplayer/$f" ]] || fail "$(basename "$img"): doc/$f fehlt"
     done
   fi
+  local docdir=jamplayer
+  [[ "$prog" == jamplayer ]] || docdir=jamplayer-skin-editor
+  cmp -s "$r/usr/share/doc/$docdir/THIRD-PARTY-LICENSES" \
+    "$common/licenses/THIRD-PARTY-LICENSES-$prog.txt" \
+    || fail "$(basename "$img"): doc/THIRD-PARTY-LICENSES fehlt oder veraltet"
   local g
   g="$("$common/min-glibc.sh" "$r/usr/bin/$prog")"
   echo "check-dist: $(basename "$img"): $v, nur $prog, Schriften mit Lizenzen, glibc >= $g"
@@ -84,6 +111,8 @@ check_deb() { # datei paket programm app-id
       grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
     done
   fi
+  grep -qxF "./usr/share/doc/$pkg/THIRD-PARTY-LICENSES" <<< "$list" \
+    || fail "$(basename "$deb"): THIRD-PARTY-LICENSES fehlt"
   mkdir -p "$work/$pkg.deb"
   dpkg-deb -x "$deb" "$work/$pkg.deb"
   # eigenes Symbol je Paket (F5b), auch die Rastergrößen

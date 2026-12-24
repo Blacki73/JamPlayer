@@ -1989,3 +1989,11 @@ gewollt. Zu 432: Nachvollziehen am MIT-Quelltext ist zulässig (nur AIMP unterli
 Herkunft im Modulkopf nennen. Zu 422: Undo/Redo der Playlist als späterer Schritt vormerken.
 
 Zusammengeführt; Code identisch mit dem geprüften Stand t09-f6c (make ci grün, 1183 Tests).
+
+
+## Rückfragen zu F7 „Freigabe 0.9.0 vorbereiten“ (2026-12-24, Branch t09-f7)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 434 | 2026-12-24 | Auftrag F7 Punkt 5 (Lizenzhinweise) | **Befund: Pflichthinweise fehlten.** Bis 0.9.0-Vorbereitung lag den Paketen nur der MPL-2.0-Hinweis (symphonia, symphonia-opus) bei. MIT, BSD-3-Clause, Apache-2.0, ISC und Zlib verlangen bei Weitergabe in Binärform ebenfalls Urhebervermerk und Lizenztext; das betraf schon die Pakete 0.5.0–0.8.0. Jetzt: `tools/third-party.py write` erzeugt je Programm `packaging/common/licenses/THIRD-PARTY-LICENSES-<programm>.txt` (jamplayer 269 Crates, jam-skin-editor 133) aus `cargo tree -e normal` und den mitgelieferten Lizenz-/NOTICE-Dateien (gleiche Texte einmal); 5 Crates ohne Datei (dasp_sample, lofty, lofty_attr, ogg_pager, rustysynth) bekommen den MIT-Text mit den Autoren aus Cargo.toml. Installiert als `/usr/share/doc/<paket>/THIRD-PARTY-LICENSES` (.deb, AppImage), dazu ein Absatz in `copyright`. `check-dist` vergleicht die Liste mit `cargo tree` und bricht bei Abweichung ab. Kein `cargo about` (wäre ein weiteres Werkzeug im Container); Python nur zum Erzeugen, geprüft wird in Bash. | Wie beschrieben. Frage: Sollen die älteren Pakete (0.5.0–0.8.0) nachträglich ergänzt bzw. als Hinweis im Release vermerkt werden? |
+| 435 | 2026-12-24 | Auftrag F7 Punkt 5 | **Umfang der Liste.** Grundlage sind alle normalen Abhängigkeiten der Programme für x86_64-Linux einschließlich der prozeduralen Makros (laufen nur beim Bauen, landen nicht im Programm) – lieber zu viel als zu wenig. Bei „A OR B“ werden alle mitgelieferten Texte beigelegt. Die Debian-`copyright` nennt die Lizenzen zusammengefasst und verweist auf die Datei (kein maschinenlesbarer Absatz je Crate). | Wie beschrieben. Frage: Makros herausnehmen bzw. `copyright` je Crate aufschlüsseln? |

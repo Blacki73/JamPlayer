@@ -1,5 +1,12 @@
 //! Eigene TTA-Dekodierung für 8 Bit (F6c, Antwort 377): `oxideav-tta` lehnt 8 Bit ab,
-//! `ttaenc` schreibt es. Umgesetzt nach der Formatbeschreibung (TTA1, Format 1): Kopf mit
+//! `ttaenc` schreibt es.
+//!
+//! **Herkunft (Rückfrage 432):** Aufbau und Stufen nachvollzogen am Quelltext des Crates
+//! `oxideav-tta` 0.0.5 (MIT, crates.io) und dessen Formatbeschreibung; nicht an `libtta`
+//! bzw. `ttaenc` (LGPL/GPL). Die Abweichung bei 8 Bit (Stufe B, k = 4) ist aus der Ausgabe
+//! von `ttaenc` 3.4.1 abgeleitet (Blackbox: eigene WAV kodiert, Ergebnis verglichen).
+//!
+//! Format TTA1, Format 1: Kopf mit
 //! CRC, Rahmentabelle, je Rahmen adaptiver Rice-Code → LMS-Filter (Stufe A) → festes
 //! Vorhersageglied (Stufe B) → Kanal-Entkopplung rückwärts; Zustände je Rahmen neu.
 //! Die Stufen arbeiten für jede Breite gleich; von der Breite hängen nur die LMS-Verschiebung

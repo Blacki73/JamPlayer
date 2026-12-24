@@ -72,6 +72,17 @@ if [[ "$package" == jamplayer ]]; then
   install -m644 "$common/licenses/THIRD-PARTY.txt" "$doc/THIRD-PARTY"
   install -m644 "$common/licenses/MPL-2.0.txt" "$doc/MPL-2.0"
 fi
+# F7: Urhebervermerke und Lizenztexte aller hineingebundenen Crates (MIT, BSD, Apache-2.0,
+# ISC, Zlib, MPL-2.0 …), erzeugt mit tools/third-party.py, geprüft von check-dist
+{
+  echo
+  echo "Files: usr/bin/${bins[0]} (hineingebundene Rust-Bibliotheken)"
+  echo "Copyright: siehe /usr/share/doc/$package/THIRD-PARTY-LICENSES"
+  echo "License: MIT, BSD-3-Clause, Apache-2.0, ISC, Zlib, MPL-2.0 und weitere"
+  echo " Urhebervermerke und vollständige Lizenztexte je Bibliothek in"
+  echo " /usr/share/doc/$package/THIRD-PARTY-LICENSES."
+} >> "$doc/copyright"
+install -m644 "$common/licenses/THIRD-PARTY-LICENSES-${bins[0]}.txt" "$doc/THIRD-PARTY-LICENSES"
 cat > "$work/changelog" <<CL
 $package ($version-$rev) unstable; urgency=medium
 
