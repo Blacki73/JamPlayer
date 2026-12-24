@@ -66,7 +66,7 @@ pub fn allowed(min: (u32, u32), max: (Option<u32>, Option<u32>)) -> (bool, bool)
 }
 
 /// Größe auf die Grenzen des Formulars `f` bringen.
-fn clamp_to(f: &Form, size: (u32, u32)) -> (u32, u32) {
+pub(super) fn clamp_to(f: &Form, size: (u32, u32)) -> (u32, u32) {
     jam_render::window::clamp_size(size, f.min_size(), f.max_size())
 }
 
@@ -346,8 +346,12 @@ impl FormWindow {
                 .map(|e| geom(e.pos, e.form.initial_size())),
             visualization: (self.form.visual_mode() != VisualMode::Off)
                 .then(|| self.form.visual_mode().name().to_owned()),
+            skin_frames: self.skin_frames.clone(),
             ..WindowLayout::default()
         };
+        if let Some((k, e)) = self.frame_state_now() {
+            l.skin_frames.insert(k, e);
+        }
         self.forms.save(&mut l);
         l
     }
@@ -371,6 +375,11 @@ impl FormWindow {
         self.forms.restore(l);
         if let Some(v) = &l.visualization {
             self.form.set_visual_mode(VisualMode::from_name(v));
+        }
+        // R2c (BUG-058): ACS4-Skin – Zustand je Skin, sonst kompakt
+        self.skin_frames = l.skin_frames.clone();
+        if let Some(s) = self.apply_frame_state() {
+            self.saved_size = Some(s);
         }
         self.update();
     }

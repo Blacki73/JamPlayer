@@ -43,11 +43,16 @@
 
 ### Behoben
 
+- BUG-055 (R2c): Die Schnellinfo zeigte beim Überfahren von Einträgen einer anderen Playlist
+  (Radio, Podcasts) das Cover des laufenden Titels, wenn der Skin sie an
+  `prvPlayingFileInfo` bindet; jetzt immer der überfahrene Eintrag – Sender-Logo, Bild der
+  Folge bzw. des Podcasts oder der Platzhalter (Rückfragen 498, 501).
+- BUG-058 (R2c): ACS4-Skins starten ohne gemerkten Zustand kompakt – eingebettete Playlist und
+  Bibliothek eingeklappt, Fenster in der Grundgröße; die Knöpfe `…Visible` klappen auf und zu,
+  das Fenster folgt; Zustand und Größe werden je Skin gemerkt (Rückfragen 499, 500).
 - BUG-057: `kill`/Strg+C beendeten ohne Speichern, Nebendateien der Datenbank blieben liegen.
 - BUG-056 (in Arbeit): Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht
   unterstützte Aktionen, unbekannte Menüs); Nachmessung mit M5 steht aus.
-- BUG-055 (in Arbeit): mit eigenem Skin nicht nachgestellt; der Bericht nennt jetzt die
-  Bindungen der Schnellinfo (Rückfrage 485).
 
 ### Bekannte Grenzen
 

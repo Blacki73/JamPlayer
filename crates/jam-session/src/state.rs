@@ -288,6 +288,24 @@ pub struct WindowLayout {
     pub library_split: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_grouping: Option<usize>,
+    /// R2c (BUG-058): Zustand je ACS4-Skin (Schlüssel: Dateiname in Kleinbuchstaben) –
+    /// eingebettete Playlist und Musikbibliothek sichtbar, Größe des Hauptfensters. Fehlt ein
+    /// Eintrag, startet der Skin kompakt.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub skin_frames: std::collections::BTreeMap<String, SkinFrames>,
+}
+
+/// R2c (BUG-058): gemerkter Zustand eines ACS4-Skins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinFrames {
+    /// `PlaylistFrame` sichtbar
+    pub playlist: bool,
+    /// `MusicLibraryFrame` sichtbar (eingebettet bzw. Fenster offen)
+    pub library: bool,
+    /// Größe des Hauptfensters
+    pub w: u32,
+    pub h: u32,
 }
 
 impl WindowLayout {

@@ -665,7 +665,7 @@ Vorlage:
 - Tests: jamplayer-Unit-Tests 8-mal hintereinander grün (196 Tests), `make ci` grün.
 
 ## BUG-055: Playlist-Detailinfo beim Überfahren zeigt das Cover des laufenden Titels statt des überfahrenen
-- Status: in Arbeit (R1, Branch t11-r1: mit eigenem Muster-Skin nicht nachgestellt; Angaben zu M5 ausstehend, Rückfrage 485)
+- Status: behoben (verifiziert am 2026-12-24, R2c, Branch t11-r2c; mit eigenem Muster nachgestellt, Sichtprüfung mit AimpModern durch Projektinhaber/Spec-Team ausstehend)
 - Komponente(n): Playlist-Fenster, Hinweis/Detailinfo beim Überfahren mit der Maus [UNBESTÄTIGT: genaue Stelle]
 - Symptom: Fährt man im Playlist-Editor mit der Maus über einen Eintrag, erscheint die Detailinfo. Das Bild darin ist immer das Cover des gerade spielenden Titels, nicht das des Eintrags unter dem Mauszeiger.
 - Erwartet: Bild (und Angaben) des überfahrenen Eintrags; ohne eigenes Cover ein Platzhalter bzw. kein Bild, nicht das laufende Cover.
@@ -675,6 +675,9 @@ Vorlage:
 - Befund R1: Bindet die Schnellinfo (Formular `QFI`) Cover, Name und Bewertung an `prvQFI.*`, zeigt JamPlayer die Angaben des überfahrenen Eintrags (ohne eigenes Cover den Platzhalter); der Fehler tritt also nur bei einer anderen Bindung bzw. einem anderen Fenster auf. `--skin-report` listet jetzt die Bindungen der Schnellinfo („Schnellinfo (QFI): Bindungen“), damit das Spec-Team die Quellen in M5 nennen kann.
 - Lösung (soweit R1): `acPlayableFileShowFileInfoAtCursor` (Schnellinfo der laufenden Datei an der Maus, Rückfrage 490), Aktion `prvQFI.FileName` (Ordner öffnen, Rückfrage 486), weitere Pins `prvQFI.Bitrate/SampleRate/BitDepth/Source/Duration`.
 - Tests: formwins.rs `quick_info_shows_cover_of_hovered_entry`, `quick_info_of_playing_file_and_r2_menus`; skinreport.rs `report_on_m5_pattern`.
+- Befund R2c: Index-Zuordnung (`hover.shown` → `st.playlist`, die angezeigte Playlist; `playlist_current` dort `None`) und `hover.playing` (nur bei `acPlayableFileShowFileInfoAtCursor`) sind richtig. Nachgestellt wurde der Fehler mit einer Schnellinfo, deren Cover/Name an `prvPlayingFileInfo` gebunden ist: dann erscheint beim Überfahren jedes Eintrags das laufende Cover. Außerdem nahm das Cover der Schnellinfo für Sender und Podcast-Folgen nur den Dateiweg (für URLs ohne Bild, also Platzhalter), Logos und Podcast-Bilder fehlten.
+- Lösung (R2c): (a) Im Formular `QFI` werden Bindungen an `prvPlayingFileInfo` beim Laden auf `prvQFI` umgestellt (`Form::rebind_source`, Rückfrage 498); (b) Cover der Schnellinfo über `entry_cover`: Podcast-Folge → Cover der geladenen Datei, Bild der Folge, Bild des Podcasts; Sender → `rbrowser::stream_logo`; Datei → eingebettet/Ordnerbild; sonst Platzhalter, nie das laufende Cover (Rückfrage 501).
+- Tests (R2c): formwins.rs `quick_info_in_other_playlist_never_shows_playing_cover` (Titel aus „Default“ mit rotem Cover spielt; Playlist „Radio“ mit Sender, Podcast-Folge eines Abos und Datei ohne Cover; je Eintrag Platzhalter und nicht der laufende Name; mit `prvQFI`- und mit `prvPlayingFileInfo`-gebundener Schnellinfo – Letztere war ohne die Umstellung rot).
 
 ## BUG-056: Skins M5, Deep Dark und Messa: Darstellungs-/Bedienprobleme
 - Status: in Arbeit (R2, Branch t11-r1: alle Befunde des Spec-Teams mit eigenem Muster-Skin umgesetzt; Nachmessung von M5 durch das Spec-Team ausstehend; „Deep Dark“ und „Messa“ liegen nicht vor)
@@ -698,10 +701,13 @@ Vorlage:
 - Tests: gui.rs `sigterm_saves_and_exits` (Xvfb: Start mit Titel, SIGTERM → Exit 0, Titel in der Datenbank, keine `-wal`/`-journal`-Reste); signals.rs `signal_list`.
 
 ## BUG-058: ACS4 Messa/Deep Dark: Startansicht weicht von AIMP ab (Playlist und Bibliothek sofort offen, breite Knopfleiste)
-- Status: offen (Spec-Team, Vergleich mit der Referenzumgebung am 2026-12-24; Skins vom Projektinhaber)
+- Status: behoben für den Startzustand (verifiziert am 2026-12-24, R2c, Branch t11-r2c, eigenes ACS4-Muster; Sichtprüfung Messa/Deep Dark durch das Spec-Team ausstehend; Knopfgruppe und Spaltenköpfe von Deep Dark offen)
 - Komponente(n): ACS4-Formulare `PlaylistFrame`, `MusicLibraryFrame` (Andock-/Sichtbarkeitszustand beim ersten Start), Fenstergröße
 - Beobachtet in AIMP (erster Start mit dem Skin, kein gespeicherter Zustand): **kompakte Ansicht** – Messa ca. 550×235, Deep Dark ca. 700×190; Playlist zugeklappt (erst der Knopf ≡ mit `PlaylistFrame.Visible` → `Action` klappt sie auf), Bibliothek verborgen (Knopf mit `MusicLibraryFrame.Visible` → `Action`); Deep Dark zeigt die Knopfgruppe `Button`…`Button6` (⏪ ■ ▶ ❚❚ ⏩, ohne Aufnahme-, Zeitplan- und A-B-Knopf).
 - JamPlayer: Playlist (Messa) bzw. Bibliothek und Playlist (Deep Dark, Fenster 1046×602) sind sofort offen; Deep Dark zeigt die zweite Knopfgruppe `mwb…` (|◀ ■ ▶ ❚❚ ▶|, dazu `mwbRadioCap`, `mwbScheduler`, `mwbRepeatTrackPart` „A-B“).
 - Hinweis: AIMP wandelt ACS4-Skins beim ersten Laden in ACS5 um (`Profile/Skins/<Name>.acs5`); unser `migrate` ergibt für Deep Dark dieselben Ressourcen und ein inhaltsgleiches `AIMPMainForm` – die Abweichung liegt also im Laufzeitzustand, nicht in der Umwandlung.
 - Erwartet [UNBESTÄTIGT: Regel aus zwei Skins]: Beim ersten Start eines ACS4-Skins (kein gespeicherter Zustand) sind `PlaylistFrame` und `MusicLibraryFrame` nicht sichtbar, das Hauptformular hat seine Grundgröße; der Zustand wird danach je Skin gemerkt.
 - Weitere Auffälligkeit Deep Dark in JamPlayer [UNBESTÄTIGT, AIMP-Vergleich steht aus]: Spaltenköpfe der Bibliothek (`#`, `File Name`, `Title`, `Album`) schwarz auf dunklem Grund; Gruppierungsliste mit hellem Balken.
+- Lösung (R2c, Rückfragen 499, 500): Skins mit `CompatibilityMode` 4 starten ohne gemerkten Zustand mit verborgenen eingebetteten `PlaylistFrame`/`MusicLibraryFrame` (Bibliotheksfenster zu) und in der Grundgröße (Startgröße minus Platz der eingeklappten Dock-Bereiche). `<Formular>.Visible` klappt auf bzw. zu, das Fenster wächst bzw. schrumpft entsprechend (eingebettete Bibliothek: `MusicLibraryFrame.Visible` geht an den Dock-Bereich statt an das Bibliotheksfenster). Sichtbarkeit und Fenstergröße werden je Skin-Dateiname gemerkt (`WindowLayout::skin_frames`), auch beim Skinwechsel. Native ACS5-Skins unverändert.
+- Ob die zweite Knopfgruppe von Deep Dark (`mwb…`) mit eingeklappter Playlist verschwindet, hängt an den Bindungen des Skins; bitte bei der Sichtprüfung nachsehen.
+- Tests: winvis.rs `acs4_frames_start_compact_and_unfold` (Muster `testskin::acs4_frames`: Kopf 200×40, Playlist 120 hoch in `laClient`, Bibliothek 80 hoch in `laBottom`, `ControlName`-Dock-Bereiche, Knöpfe `…Visible` → `Action`; Start 200×40, Aufklappen 200×160 und 200×240, Zuklappen, gemerkter Zustand beim nächsten Start, anderer Skin wieder kompakt, ACS5 unverändert); jam-session state.rs `window_layout_roundtrip` (mit `skin_frames`).

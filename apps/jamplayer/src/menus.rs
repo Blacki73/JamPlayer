@@ -1191,6 +1191,12 @@ impl FormWindow {
         };
         let eq_open = self.equalizer_open();
         let visual = self.form.visual_mode();
+        // R2c (BUG-058): Zustand des bisherigen ACS4-Skins merken
+        if let Some((k, e)) = self.frame_state_now() {
+            self.skin_frames.insert(k, e);
+        }
+        self.acs4 = new.acs4;
+        self.folds.clear();
         self.form = new.form;
         self.form.set_visual_mode(visual);
         self.search = crate::textedit::TextEdit::default();
@@ -1246,10 +1252,13 @@ impl FormWindow {
         if let Some(p) = self.pc.search.as_mut() {
             p.set_look(look);
         }
+        let size = self
+            .apply_frame_state()
+            .unwrap_or_else(|| self.form.initial_size());
         self.update();
         Reaction {
             redraw: true,
-            resize: Some(self.form.initial_size()),
+            resize: Some(size),
             ..Reaction::default()
         }
     }

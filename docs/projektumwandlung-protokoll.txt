@@ -5799,3 +5799,25 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-24  Skins des Projektinhabers (testdata/thirdparty/skins/user: M5, Messa, Deep_Dark) geprüft: Berichte
             0–1 Warnungen; Schnellinfo korrekt in Datei-Playlists. BUG-055-Nachtrag (AimpModern, Radio-/
             Podcast-Playlist), BUG-058 (ACS4-Startansicht vs. AIMP). Plan R2c.
+
+2026-12-24 Implementierungs-Team: R2c (Branch t11-r2c ab 9e559dd, t11-r4 zusammengeführt).
+  Version bleibt 0.10.0; CHANGELOG 0.11.0 ergänzt.
+  BUG-055 (Nachtrag AimpModern): Wege geprüft – hover.shown indiziert st.playlist (angezeigte
+  Playlist), playlist_current ist dort None, hover.playing nur bei der Aktion „Infokarte der
+  laufenden Datei“; richtig. Nachgestellt mit einer Schnellinfo, die an prvPlayingFileInfo
+  bindet (laufendes Cover bei jedem Eintrag). Lösung: Form::rebind_source stellt im Formular QFI
+  prvPlayingFileInfo auf prvQFI um (Rückfrage 498); entry_cover für das Cover der Schnellinfo:
+  Podcast-Folge (Datei, Folgenbild, Podcastbild aus dem Bildspeicher), Sender (stream_logo),
+  Datei, sonst Platzhalter (Rückfrage 501).
+  BUG-058: Skins mit CompatibilityMode 4 starten ohne gemerkten Zustand mit verborgenen
+  eingebetteten PlaylistFrame/MusicLibraryFrame und in der Grundgröße (Startgröße minus Platz der
+  Dock-Bereiche); <Formular>.Visible klappt auf/zu, das Fenster folgt (Form::docked_shown,
+  set_docked_shown, docked_extent, docked_initial_extent; winvis fold_toggle); eingebettete
+  Bibliothek: MusicLibraryFrame.Visible geht an den Dock-Bereich. Zustand und Größe je
+  Skin-Dateiname in WindowLayout::skin_frames (Start, Skinwechsel). Rückfragen 499, 500.
+  Eigenes ACS4-Muster testskin::acs4_frames (BXML-Layouts, ControlName-Dock-Bereiche).
+  Neue Tests: formwins.rs quick_info_in_other_playlist_never_shows_playing_cover, winvis.rs
+  acs4_frames_start_compact_and_unfold. Bestehende ACS4-Tests (acs4_many, acs4_wmp,
+  report_on_acs4_test_skin) unverändert grün: der Startzustand gilt erst mit restore_layout.
+  Angepasste Tests: jam-session state.rs window_layout_roundtrip (neues Feld skin_frames im
+  Initialisierer, Rundreise mit einem Eintrag).
