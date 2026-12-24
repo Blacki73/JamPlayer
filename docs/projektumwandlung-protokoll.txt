@@ -5880,3 +5880,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Projektinhaber: Schnellinfo ok. Neu: BUG-061/062 (Messa Playlist aus-/abdocken), BUG-063
             (Terminal: Sendertitel), W7 (Podcasts ohne Bewertung), W8 (Terminal: Playlist-Verwaltung).
             Plan 0.12.0 „Feinschliff“ S1–S6.
+
+2026-12-24  Prüfliste 0.11.0 vom Projektinhaber: Schnellinfo (AimpModern), Podcast-Fortschritt/Fortsetzen,
+            Gehört, Datumssortierung, Hinzufügen-Menü, Aufklapplisten, M5: ok; Messa/Deep Dark teilweise.
+            Neu: BUG-064 (Sortierung nach „gehört“), BUG-065 (Schriftfarben Bibliothek), BUG-066 (EQ/Bibliothek
+            ausgegraut), BUG-067 (Zurück überspringt Deaktivierte nicht). Plan S7–S10.

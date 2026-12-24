@@ -751,3 +751,26 @@ Vorlage:
 - Komponente(n): apps/jamplayer/src/tui.rs
 - Symptom: In der Terminal-Oberfläche wird bei einem Sender aus einer Playlist nur der Sender angezeigt, nicht der laufende Titel (Strom-Metadaten); die Skin-Oberfläche zeigt ihn.
 - Erwartet: Titelzeile wie in der Skin-Oberfläche („Interpret – Titel“ aus dem Strom, darunter bzw. daneben der Sender).
+
+## BUG-064: „Als gehört markieren“ im Kontextmenü stellt die Sortierung der Playlist „Podcasts“ um
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): pcctl (Abgleich der Playlist „Podcasts“, R4/R5)
+- Symptom: Nach „Als gehört markieren“ über das Kontextmenü ist die eingestellte Sortierung (z. B. nach Datum) nicht mehr wirksam.
+- Erwartet: Die gewählte Sortierung (Einstellung aus R5) bleibt nach jedem Abgleich und jeder Markierung erhalten.
+
+## BUG-065: Musikbibliothek: Schriftfarben stimmen in mehreren Skins nicht
+- Status: offen, Einzelheiten ausstehend (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): Bibliothekslisten (MLTable, MLGroupingTree), Stilgruppen (skin-migration v0.5 §4.7, skin-list-controls)
+- Symptom: Die Schriftfarben der Bibliothek weichen in verschiedenen Skins ab. Welche Skins und welche Texte (Zeilen, Gruppen, Köpfe, ausgewählt) – Vergleich mit AIMP durch das Spec-Team.
+
+## BUG-066: Deep Dark: Musikbibliothek und Equalizer lassen sich nicht öffnen (im Hauptmenü ausgegraut); Messa: Equalizer ebenso
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): Hauptmenü (Einträge Musikbibliothek/Equalizer), ACS4-Formulare
+- Befund Spec-Team: Deep Dark und Messa enthalten **kein** Equalizer-Formular; die Bibliothek ist in Deep Dark als eingebetteter Bereich `MusicLibraryFrame` vorhanden (kein eigenes Fenster), in Messa offenbar als eigenes Fenster.
+- Erwartet: (1) Menüeintrag „Musikbibliothek“ schaltet bei eingebetteter Bibliothek den Bereich `MusicLibraryFrame` (wie der Knopf mit `MusicLibraryFrame.Visible`). (2) Ohne Equalizer-Formular im Skin öffnet „Equalizer“ ein JamPlayer-eigenes Equalizer-Fenster (wie die übrigen eigenen Dialoge gezeichnet) statt ausgegraut zu sein [UNBESTÄTIGT: AIMP zeigt dann seinen eingebauten Equalizer; Spec-Team prüft].
+
+## BUG-067: Deaktivierte Einträge werden beim Zurückspringen nicht übersprungen
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): Wiedergabereihenfolge (vorheriger Titel), H5d/470
+- Symptom: Beim Weiterschalten werden deaktivierte Einträge übersprungen, bei „Vorheriger Titel“ nicht.
+- Erwartet: Auch „Vorheriger Titel“ (und Zurück im Zufallsverlauf, soweit nicht gerade gespielt) überspringt deaktivierte Einträge; nur ausdrückliches Starten (Doppelklick) spielt einen deaktivierten Eintrag.
