@@ -5328,3 +5328,6 @@ Rückfragen: 399–404.
 Angepasste Tests: mlwin-Testhilfen (gleiche Prüfungen, andere Suche), gui.rs Podcast-Wartezeit,
 Editor-gui.rs (neue Prüfung), jam-icons-Tests über beide Symbole.
 Rückfragen: 405–408.
+
+2026-12-24 Spec-Team: F5b zusammengeführt (9a29758), Antworten 405–408; make ci grün (1130 Tests),
+  warm 94 s statt ~750 s. Editor-Symbol des Projektinhabers eingebaut.
