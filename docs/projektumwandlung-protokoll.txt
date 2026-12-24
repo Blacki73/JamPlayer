@@ -5483,3 +5483,4 @@ Angepasste Tests: keine.
   aiff_with_absurd_channel_count_is_an_error, Grenzen-Tests (PNG, Skin-Bild, Playlist).
 - Doku: BUILD.md (make fuzz, Abschnitt Fuzzing), PLAN §3 (Fuzzing), CHANGELOG 0.10.0 (in Arbeit).
 Angepasste Tests: keine.
+2026-12-24 Spec-Team: H1/H2 zusammengeführt (b09967f), Antworten 436–440; BUG-046–052 behoben bzw. umgangen.
