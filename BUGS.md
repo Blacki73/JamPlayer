@@ -793,3 +793,14 @@ Vorlage:
 - Komponente(n): jam-render/icon.rs (`app_id` = `io.github.blacki73.JamPlayer`), Pakete (.desktop, Symbole)
 - Symptom: In der Anwendungsleiste erscheint ein Wayland-Symbol. Beobachtet mit dem **AppImage** (Rückmeldung des Projektinhabers); .deb nicht geprüft.
 - Hinweise: Unter Wayland findet die Leiste das Symbol über die Desktop-Datei mit dem Namen der `app_id`. Zu prüfen [UNBESTÄTIGT]: (1) wird `xdg_toplevel.set_app_id` für alle Fenster tatsächlich gesendet (auch Nebenfenster, abgedockte Playlist)? (2) beim AppImage gibt es keine installierte Desktop-Datei – dann Symbol über das Protokoll `xdg-toplevel-icon-v1` (falls vom Compositor angeboten) oder einmalige, abschaltbare Desktop-Integration nach `~/.local/share/applications` und `~/.local/share/icons`; (3) .deb: Desktop-Datei und Symbole an den richtigen Orten.
+
+## BUG-070: Geräteauswahl zeigt alle ALSA-Namen (rund 80 Einträge, viele doppelt oder unbrauchbar)
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0; System mit PipeWire, pipewire-alsa/-pulse/-jack)
+- Komponente(n): jam-audio (Geräteliste), Einstellungen „Ausgabegerät“ (Aufklappliste, R6), `--list-devices`
+- Symptom: Die Liste enthält ALSA-Erweiterungen (null, lavrate, samplerate, speexrate, speex, upmix, vdownmix, jack, oss), je Karte hw/plughw/hdmi/dmix/front/sysdefault/surround21…71/iec958/usbstream, und alle hw/plughw nochmals mit Kartennummer statt Kartenname (`CARD=0`, `CARD=2` …).
+- Erwartet (Spec-Team):
+  1. **Standardliste:** „Systemstandard“ (`default`), bei vorhandenem Soundserver „PipeWire“ bzw. „PulseAudio“ (`pipewire`/`pulse`, nur wenn vorhanden), dann **je Ausgang einer Karte genau ein Eintrag** mit lesbarem Namen „<Karte> – <Ausgang>“ (z. B. „Arctis Nova 7 – USB Audio“, „HD-Audio Generic – ALC1220 Analog“), intern `plughw:CARD=<Name>,DEV=<n>`.
+  2. **Erweitert** (Schalter „Alle ALSA-Geräte anzeigen“ in den Einstellungen bzw. `--list-devices --all`): zusätzlich je Ausgang „direkt, bit-genau“ (`hw:`) mit Hinweis, dass der Ausgang dann für andere Programme gesperrt ist und am Soundserver vorbei läuft; danach alle übrigen ALSA-Namen wie bisher.
+  3. Immer ausgeblendet: Einträge mit Kartennummer, wenn derselbe Ausgang mit Kartennamen vorhanden ist; `usbstream`; reine Eingabe-/Umwandlungs-Erweiterungen (`null`, `*rate`, `speex`, `upmix`, `vdownmix`) außer unter „Alle“.
+  4. Ein gespeichertes Gerät, das nicht in der kurzen Liste steht, bleibt gültig und wird als eigener Eintrag gezeigt.
+- [UNBESTÄTIGT] Eine echte PipeWire-Geräteliste (Senken mit ihren Beschreibungen) bräuchte eine eigene PipeWire-/Pulse-Ausgabe; vorgemerkt für später, nicht Teil dieses Fehlers.
