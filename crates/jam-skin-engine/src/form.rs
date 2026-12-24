@@ -877,6 +877,71 @@ impl Form {
         r
     }
 
+    /// Dock-Bereich dieses Formulars, der das Formular `name` zeigt.
+    fn docked_node(&self, name: &str) -> Option<usize> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let want = stem(name);
+        self.docked
+            .iter()
+            .find(|d| stem(&d.form.name) == want)
+            .map(|d| d.node)
+    }
+
+    /// R2c (BUG-058): Ist der Dock-Bereich mit dem Formular `name` sichtbar? `None`, wenn
+    /// kein Dock-Bereich dieses Formulars es zeigt.
+    pub fn docked_shown(&self, name: &str) -> Option<bool> {
+        self.docked_node(name).map(|i| self.nodes[i].visible)
+    }
+
+    /// R2c (BUG-058): Dock-Bereich mit dem Formular `name` zeigen bzw. verbergen; liefert die
+    /// bisherige Sichtbarkeit (`None` ohne Dock-Bereich).
+    pub fn set_docked_shown(&mut self, name: &str, shown: bool) -> Option<bool> {
+        let node = self.docked_node(name)?;
+        let was = self.nodes[node].visible;
+        self.vis_override.insert(node, shown);
+        self.refresh_bindings();
+        Some(was)
+    }
+
+    /// R2c (BUG-058): Platz des Dock-Bereichs mit dem Formular `name` im letzten Layout in der
+    /// Richtung, in der er das Fenster füllt: (Breite, 0) bei `laLeft`/`laRight`, (0, Höhe)
+    /// bei `laTop`/`laBottom` und `laClient` (Fenster klappen nach unten auf)
+    /// [UNBESTÄTIGT, Rückfrage 500].
+    pub fn docked_extent(&self, name: &str) -> Option<(u32, u32)> {
+        let i = self.docked_node(name)?;
+        let r = self.nodes[i].rect;
+        let (w, h) = (r.w.max(0) as u32, r.h.max(0) as u32);
+        Some(if self.docked_folds_horizontally(i) {
+            (w, 0)
+        } else {
+            (0, h)
+        })
+    }
+
+    /// R2c: wie [`Form::docked_extent`] aus der Startgröße des eingebetteten Formulars (wenn
+    /// der Dock-Bereich noch nie sichtbar angeordnet war).
+    pub fn docked_initial_extent(&self, name: &str) -> Option<(u32, u32)> {
+        let i = self.docked_node(name)?;
+        let (w, h) = self
+            .docked
+            .iter()
+            .find(|d| d.node == i)?
+            .form
+            .initial_size();
+        Some(if self.docked_folds_horizontally(i) {
+            (w, 0)
+        } else {
+            (0, h)
+        })
+    }
+
+    fn docked_folds_horizontally(&self, i: usize) -> bool {
+        matches!(
+            self.nodes[i].background.unwrap_or_default().alignment,
+            Alignment::Left | Alignment::Right
+        )
+    }
+
     /// Mindestgröße im angedockten Zustand (§7.12 v0.12): `Docked` = 1, §7.5 vollständig
     /// angewandt. Angeordnet wird in der jeweils aktuellen Mindestgröße, bis sie sich nicht
     /// mehr ändert (höchstens [`MAX_LAYOUT_PASSES`] Runden) [UNBESTÄTIGT, Rückfrage 59].
@@ -1905,6 +1970,25 @@ impl Form {
         self.name_index
             .get(&name.to_ascii_lowercase())
             .map(|&k| &self.nodes[k])
+    }
+
+    /// Quelle `from` in allen Bindungen des Formulars (auch eingebetteter und abgelöster
+    /// Formulare) durch `to` ersetzen (R2c, BUG-055: in der Schnellinfo zeigt
+    /// `prvPlayingFileInfo` den überfahrenen Eintrag, Rückfrage 498). Liefert die Anzahl.
+    pub fn rebind_source(&mut self, from: &str, to: &str) -> usize {
+        let mut n = 0;
+        for node in &mut self.nodes {
+            for b in &mut node.bindings {
+                if b.source.eq_ignore_ascii_case(from) {
+                    b.source = to.to_owned();
+                    n += 1;
+                }
+            }
+        }
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            n += d.form.rebind_source(from, to);
+        }
+        n
     }
 
     /// Ist das Formular `name` in einen Dock-Bereich eingebettet (auch verschachtelt)?
@@ -3586,6 +3670,7 @@ impl Form {
         let rect = line.unwrap_or_else(|| self.text_rect(i));
         // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
         // Textrechteck beschnitten
+        let mut single_overflow = false;
         let txt = if hint_shown {
             tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
                 text::measure(&self.fonts, &style, s)
@@ -3597,13 +3682,29 @@ impl Form {
             // Button-Beschriftung (`skin-text.md` §5 v0.18): gekürzt mit „…“ (U+2026) bei
             // Platzbedarf P = M + Schattenzuschlag Z
             let z = button_shadow_allowance(style.shadow.as_ref());
-            tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
-                text::measure(&self.fonts, &style, s).map(|m| m + z)
-            })
+            let need = |s: &str| text::measure(&self.fonts, &style, s).map(|m| m + z);
+            if txt.trim().chars().count() == 1 {
+                // R2b (`skin-text.md` §5 v0.21, Abweichung von der Referenzumgebung): ein
+                // einzelnes Zeichen nie kürzen; passt es nicht, mittig zeichnen und am Rand
+                // beschneiden (Schatten, soweit er hineinpasst)
+                single_overflow = need(&txt).is_some_and(|p| p > rect.w);
+                txt
+            } else {
+                tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &need)
+            }
         } else {
             txt
         };
-        let layout = text::layout_text(&self.fonts, &style, &txt, rect, n.rect)?;
+        let mut layout = text::layout_text(&self.fonts, &style, &txt, rect, n.rect)?;
+        if single_overflow {
+            // R2b: das Zeichen (Vorschub) mittig im Textrechteck, beschnitten auf dieses
+            let want = rect.x + (rect.w - layout.advance).div_euclid(2);
+            let dx = want - layout.pen;
+            if dx != 0 {
+                let moved = Rect::new(rect.x + dx, rect.y, rect.w, rect.h);
+                layout = text::layout_text_in(&self.fonts, &style, &txt, moved, rect, n.rect)?;
+            }
+        }
         Some((txt, layout))
     }
 

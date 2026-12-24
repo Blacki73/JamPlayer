@@ -135,6 +135,9 @@ pub struct TrackData {
     pub stream: bool,
     /// Bitrate in kbit/s aus dem Strom (`icy-br`, Y1); sonst aus Größe und Dauer berechnet.
     pub bitrate: Option<u32>,
+    /// R4 (W1): Hörstand einer Podcast-Folge („30 %“, „gehört“); die Playlist stellt ihn der
+    /// Zeile 2 voran (JamPlayer-Festlegung, Rückfrage 493).
+    pub progress: Option<String>,
 }
 
 impl TrackData {
@@ -161,6 +164,7 @@ impl TrackData {
             disabled: false,
             stream: false,
             bitrate: None,
+            progress: None,
         }
     }
 
@@ -272,6 +276,14 @@ pub struct PlaybackState {
     /// Stream-Aufnahme (Y3, `acPlayerRadioCapture`); `None` = kein Radiostrom (Aktion nicht
     /// verfügbar, §10).
     pub radio_capture: Option<RadioCapture>,
+    /// „Nach dem aktuellen Titel stoppen“ gewählt (R2: `acPlayerStop.Flashing` blinkt,
+    /// Katalog `acPlayerStop`).
+    pub stop_after_current: bool,
+    /// Hauptfenster im Infobereich versteckt (R2: `TrayControl.State` [UNBESTÄTIGT,
+    /// Rückfrage 487]).
+    pub in_tray: bool,
+    /// Sekundentakt für `Flashing` (R2): ungerade Sekunde = 1.
+    pub blink: bool,
 }
 
 /// Zustand der Stream-Aufnahme für `acPlayerRadioCapture` (Katalog).
@@ -435,6 +447,9 @@ impl Default for PlaybackState {
             group_by_album: false,
             scheduler: None,
             radio_capture: None,
+            stop_after_current: false,
+            in_tray: false,
+            blink: false,
         }
     }
 }
@@ -492,6 +507,17 @@ impl PlaybackState {
             ExprValue::Int(i64::from(self.status == PlayStatus::Playing)),
         );
         let time = |ms| TextValue::Time { ms, days: false };
+        // R2 (BUG-056): auch als Zahl (Katalog: Sekunden), etwa als Eingang eines Providers
+        r.set_builtin(
+            "prvPlayerState",
+            "TrackPosition",
+            ExprValue::Int((pos / 1000) as i64),
+        );
+        r.set_builtin(
+            "prvPlayerState",
+            "TrackDuration",
+            ExprValue::Int((dur / 1000) as i64),
+        );
         r.set_display("prvPlayerState", "TrackPosition", time(pos));
         r.set_display("prvPlayerState", "TrackDuration", time(dur));
         r.set_display(
@@ -648,6 +674,11 @@ impl PlaybackState {
                 "RecordingFileName",
                 TextValue::Text(c.file_name.clone()),
             );
+            r.set_builtin(
+                src,
+                "RecordingFileName",
+                ExprValue::Text(c.file_name.clone()),
+            );
             r.set_display(
                 src,
                 "RecordingFileSize",
@@ -702,6 +733,29 @@ impl PlaybackState {
                 TextValue::Number(i64::from(t.rating.unwrap_or(0))),
             );
             r.set_builtin("prvQFI", "MarkAvailable", ExprValue::Int(1));
+            // R1 (Katalog `prvQFI`): weitere Angaben des Eintrags, als Zahl und Text
+            let kbps = t.bitrate_kbps().round() as i64;
+            let khz = i64::from(t.sample_rate / 1000);
+            let bits = t.bit_depth.map_or(0, i64::from);
+            let remote = i64::from(t.stream) * 2;
+            for (pin, n, text) in [
+                ("Bitrate", kbps, kbps.to_string()),
+                ("SampleRate", khz, khz.to_string()),
+                (
+                    "BitDepth",
+                    bits,
+                    t.bit_depth.map(|b| b.to_string()).unwrap_or_default(),
+                ),
+                ("Source", remote, remote.to_string()),
+            ] {
+                r.set_builtin("prvQFI", pin, ExprValue::Int(n));
+                r.set_display("prvQFI", pin, TextValue::Text(text));
+            }
+            r.set_builtin(
+                "prvQFI",
+                "Duration",
+                ExprValue::Int((t.duration_ms / 1000) as i64),
+            );
             if let Some(c) = &self.qfi_cover {
                 r.set_cover("prvQFI", c.0.clone());
             }
@@ -715,6 +769,23 @@ impl PlaybackState {
             "prvPlaylistManager",
             "ActivePlaylistName",
             TextValue::Text(self.playlist_name.clone()),
+        );
+        r.set_builtin(
+            "prvPlaylistManager",
+            "ActivePlaylistName",
+            ExprValue::Text(self.playlist_name.clone()),
+        );
+        // R2 (Katalog `acPlayerStop`): blinkt, solange „nach dem aktuellen Titel stoppen“
+        // gewählt ist [UNBESTÄTIGT: Takt, wie `prvScheduler.Flashing`]
+        r.set_builtin(
+            "acPlayerStop",
+            "Flashing",
+            ExprValue::Int(i64::from(self.stop_after_current && self.blink)),
+        );
+        r.set_builtin(
+            "TrayControl",
+            "State",
+            ExprValue::Int(i64::from(self.in_tray)),
         );
         let (bitrate, khz) = cur.map_or((0, 0), |t| {
             (t.bitrate_kbps().round() as i64, t.sample_rate / 1000)

@@ -4,7 +4,7 @@
 `skin-script-runtime.md` §3.3). Ein Ausdruck rechnet den Wert eines Provider-Ausgangs um, bevor
 er beim Eingang des Elements ankommt.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.1
+**Stand:** 2026-12-12 · Spec-Team · Version 0.2
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40, Seite „Functions“ (`bindings_functions`), gelesen am
@@ -66,6 +66,15 @@ Primär    = Zahl | Zeichenkette | Variable | Funktion "(" [Ausdruck {"," Ausdru
 ```
 Rangfolge wie in Pascal (`skin-script.md`). Belegt ist das durch die Klammerung in den Daten:
 Vergleiche werden mit `AND` immer geklammert, z. B. `(Value> 1) AND (Value <3)` in der Hilfe.
+**Nachtrag v0.2 (2026-12-24, Befund Skin M5):** Es gibt Skins mit ungeklammerten Vergleichen
+neben `AND`, z. B. `Value > 0 AND Value < 39` und `Value1 = 0 AND Value2 = 2 AND Value3 = 0`. Nach der
+Pascal-Rangfolge oben sind das verkettete Vergleiche und damit Fehler. Regel [UNBESTÄTIGT: Verhalten des
+Originals nicht beobachtet; Ziel: die erkennbare Absicht des Skin-Autors]: Lässt sich ein Ausdruck nach der
+Grammatik oben **nicht** übersetzen, wird er ein zweites Mal mit einer Ersatz-Rangfolge übersetzt, in der
+Vergleiche stärker binden als `AND`, `OR`, `XOR` (von stark nach schwach: Einstellig; `*` `/` `DIV` `MOD`;
+`+` `-`; Vergleiche; `AND`; `OR` `XOR`). Gelingt das, gilt der Ausdruck ohne Warnung (Hinweis nur im
+`--skin-report`); sonst Fehler wie in §5. Ausdrücke, die sich nach der Pascal-Rangfolge übersetzen lassen,
+behalten deren Bedeutung (z. B. `5 AND 3 = 1` bleibt `(5 AND 3) = 1`).
 Zeichenkettenliterale in `'…'` sind nicht beobachtet [UNBESTÄTIGT]. Zahlen sind dezimal,
 Gleitkommazahlen mit Punkt.
 
@@ -108,3 +117,5 @@ Element- und Pin-Namen. Die Verknüpfung arbeitet dann ohne Ausdruck. Für Divis
    `-7 DIV 2` = −3; `-7 MOD 2` = −1.
 3. `If(Value = 100,0,Value)` mit 100 → 0 und mit 50 → 50.
 4. Fehler: `Value +`, `Foo + 1`, unausgeglichene Klammern → Warnung, kein Absturz.
+5. Ersatz-Rangfolge: `Value > 0 AND Value < 39` mit 0 → 0, 5 → 1, 39 → 0; `Value1 = 0 AND Value2 = 2 AND
+   Value3 = 0` (soweit mehrere Werte angeboten) → 1 nur bei 0/2/0; `5 AND 3 = 1` → 1 (Pascal-Bedeutung bleibt).

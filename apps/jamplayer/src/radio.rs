@@ -95,7 +95,12 @@ pub fn tooltip_line(st: &StreamStatus) -> String {
 
 /// Musikordner: `XDG_MUSIC_DIR` (Umgebung oder `user-dirs.dirs`), sonst `~/Music`.
 pub fn music_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+    music_dir_with(&|k| std::env::var_os(k))
+}
+
+/// Wie [`music_dir`] mit den Umgebungsvariablen aus `env` (Tests ohne echte Umgebung, R7).
+pub fn music_dir_with(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let home = env("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
     let expand = |v: &str| -> PathBuf {
         let v = v.trim().trim_matches('"');
         match v.strip_prefix("$HOME") {
@@ -103,10 +108,10 @@ pub fn music_dir() -> PathBuf {
             None => PathBuf::from(v),
         }
     };
-    if let Some(v) = std::env::var_os("XDG_MUSIC_DIR").filter(|v| !v.is_empty()) {
+    if let Some(v) = env("XDG_MUSIC_DIR").filter(|v| !v.is_empty()) {
         return expand(&v.to_string_lossy());
     }
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+    let config = env("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map_or_else(|| home.join(".config"), PathBuf::from);
     if let Ok(text) = std::fs::read_to_string(config.join("user-dirs.dirs")) {
@@ -290,6 +295,49 @@ mod tests {
         let line = record_tooltip_line(&st).unwrap();
         assert!(line.contains("1:02:03"), "{line}");
         assert!(record_tooltip_line(&RecordStatus::default()).is_none());
+    }
+
+    /// R7: Musikordner (und damit `<Musikordner>/Podcasts`) mit und ohne `XDG_MUSIC_DIR`,
+    /// aus `user-dirs.dirs`, sonst `~/Music` – nur mit erfundener Umgebung.
+    #[test]
+    fn music_dir_sources() {
+        let dir = std::env::temp_dir().join(format!("jam-r7-music-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = dir.join("cfg");
+        std::fs::create_dir_all(&cfg).unwrap();
+        let home = dir.join("home");
+        let env = |music: Option<&str>| {
+            let home = home.clone();
+            let cfg = cfg.clone();
+            let music = music.map(str::to_owned);
+            move |k: &str| -> Option<std::ffi::OsString> {
+                match k {
+                    "HOME" => Some(home.clone().into_os_string()),
+                    "XDG_CONFIG_HOME" => Some(cfg.clone().into_os_string()),
+                    "XDG_MUSIC_DIR" => music.clone().map(Into::into),
+                    _ => None,
+                }
+            }
+        };
+        // ohne alles: ~/Music
+        assert_eq!(music_dir_with(&env(None)), home.join("Music"));
+        // aus user-dirs.dirs ($HOME wird ersetzt)
+        std::fs::write(
+            cfg.join("user-dirs.dirs"),
+            "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_MUSIC_DIR=\"$HOME/Musik\"\n",
+        )
+        .unwrap();
+        assert_eq!(music_dir_with(&env(None)), home.join("Musik"));
+        // Umgebung geht vor
+        assert_eq!(
+            music_dir_with(&env(Some("/srv/lieder"))),
+            PathBuf::from("/srv/lieder")
+        );
+        assert_eq!(
+            music_dir_with(&env(Some("/srv/lieder"))).join("Podcasts"),
+            PathBuf::from("/srv/lieder/Podcasts")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

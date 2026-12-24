@@ -442,3 +442,64 @@ fn docked_form_sees_parent_objects() {
     assert!(visible(&f, "MainUsesKapat"));
     assert!(!f.write_pin("Nirgends", "Visible", &ExprValue::Int(1)));
 }
+
+/// R2 (BUG-056, M5 `ShowHideArt3.Position`): Knopf an `Position` eines Zählers des Skins
+/// schaltet ihn weiter (ohne Ausdruck +1 modulo `Module`, mit Ausdruck dessen Ergebnis); die
+/// Sichtbarkeit daran folgt. Knopf an `<CustomContextMenu>.ContextMenu` gilt als Menü.
+#[test]
+fn counter_position_and_custom_menu() {
+    let main = form(
+        "Main",
+        vec![
+            button("BArt", 0, "ShowHideArt3", "Position", None),
+            button("BBack", 30, "ShowHideArt3", "Position", Some("value + 2")),
+        ],
+        vec![container(
+            "Art",
+            vec![bindings(vec![link(
+                "ShowHideArt3",
+                "Position",
+                "Visibility",
+                Some("Value = 1"),
+            )])],
+            vec![],
+        )],
+    );
+    let mut s = skin(vec![("Main", main)]);
+    let providers = Element::new("providers")
+        .child(
+            Element::new("provider")
+                .attr("name", "ShowHideArt3")
+                .attr("class", "LogicalOperatorCounter")
+                .child(Element::new("properties").child(prop("Module", "3"))),
+        )
+        .child(
+            Element::new("provider")
+                .attr("name", "Menu1")
+                .attr("class", "CustomContextMenu"),
+        );
+    let schema = Element::new("skin")
+        .child(Element::new("forms").child(Element::new("form").attr("name", "Main")))
+        .child(providers);
+    s.resources[0].data = write_sxml(&schema).unwrap();
+    let mut f = Form::load(&s, "Main").unwrap();
+    let player = Arc::new(Player::default());
+    f.set_action_handler(player.clone());
+    f.layout((200, 100));
+    let pos = |f: &Form| f.pin_value("ShowHideArt3", "Position");
+    assert_eq!(pos(&f), Some(ExprValue::Int(0)));
+    assert!(!visible(&f, "Art"));
+    click(&mut f, 0);
+    assert_eq!(pos(&f), Some(ExprValue::Int(1)));
+    assert!(visible(&f, "Art"));
+    click(&mut f, 0);
+    click(&mut f, 0);
+    assert_eq!(pos(&f), Some(ExprValue::Int(0)), "modulo Module 3");
+    click(&mut f, 30);
+    assert_eq!(pos(&f), Some(ExprValue::Int(2)), "Ausdruck value + 2");
+    assert!(player.actions.lock().unwrap().is_empty());
+    assert_eq!(f.pin_action_kind("ShowHideArt3", "Position"), Some("Pin"));
+    assert_eq!(f.pin_action_kind("Menu1", "ContextMenu"), Some("Menü"));
+    assert!(f.is_custom_context_menu("menu1"));
+    assert!(!f.is_custom_context_menu("ShowHideArt3"));
+}

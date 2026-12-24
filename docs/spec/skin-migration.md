@@ -6,7 +6,7 @@ wird. Das gilt beim Laden in der Skin-Engine und beim Schreiben einer ACS5-Datei
 `skin-image-formats.md` und `skin-script.md`. Diese Spec behandelt die **Inhalte**: Namen,
 Dokumente, Eigenschaften und Kompatibilitätsstufe.
 
-**Stand:** 2026-12-12 · Spec-Team · Version 0.3 (v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27; v0.3: Schnellsuche §4.1, `clNone` §4.5, Bilder §5, Gegenprobe 2; v0.4: §4.1 Orientation-Vorgabe, §4.8 Offsets → Bild, Gegenprobe 3, Rückfragen 28/29)
+**Stand:** 2026-12-12 · Spec-Team · Version 0.5 (v0.5: §4.7 Listen-Elemente in Layout-Dokumenten; v0.2: Gegenprobe, §4.6 präzisiert, §4.7 `misc`, Rückfragen 22–27; v0.3: Schnellsuche §4.1, `clNone` §4.5, Bilder §5, Gegenprobe 2; v0.4: §4.1 Orientation-Vorgabe, §4.8 Offsets → Bild, Gegenprobe 3, Rückfragen 28/29)
 
 ## Quellen
 - 23 alte Skins der Stichprobe (lokal, nicht eingecheckt; Erlaubnis wie in
@@ -232,6 +232,26 @@ Beobachtet bei Stufe 2 und 4:
 - `StyleFilterBox/StyleButton`: `TextColor*` → `ColorText*` (`Hover`, `Pressed`, `Disabled`).
   `StyleTreeListBackground`, `StyleTreeListCheckBox` und `StyleTreeListContent` werden zu einem
   `StyleTreeList` zusammengefasst [UNBESTÄTIGT: Abbildung im Einzelnen].
+- **Listen-Elemente in Layout-Dokumenten (v0.5, beobachtet 2026-12-24):** Dieselbe Umstellung macht
+  AIMP auch an den Listen-Elementen der Formulare (beobachtet in `MusicLibraryFrame` von Deep Dark,
+  ACS4 → ACS5 durch AIMP in `Profile/Skins/<Name>.acs5`; dort Tabelle und Gruppierungsbaum, je zweimal):
+  1. Die alte Gruppe `Style` (mit `ColorBorder`, `ColorContent`, `ColorContentDisabled`, `ColorText`,
+     `ColorTextDisabled`) wird in **`_`** umbenannt und bleibt unverändert stehen (ohne Wirkung).
+  2. Die alte Gruppe **`StyleContent` wird zu `Style`**.
+  3. Am Ende dieser neuen `Style`-Gruppe werden angefügt, mit den Werten aus der alten Gruppe (Wert
+     oder `ID` unverändert übernommen): `BorderColor` ← `ColorBorder`, `BackgroundColor` ←
+     `ColorContent`, `BackgroundColorDisabled` ← `ColorContentDisabled`, `RowColorText` ← `ColorText`,
+     `RowColorDisabledText` ← `ColorTextDisabled` (damit auch die Zuordnung oben bestätigt).
+  4. In `StyleFilterBox`: `StyleButton/TextColor*` → `ColorText*`; `StyleTreeListBackground` und
+     `StyleTreeListCheckBox` werden zu `_`; **`StyleTreeListContent` wird zu `StyleTreeList`**, an
+     dessen Ende kommen `BorderColor`, `BackgroundColor`, `BackgroundColorDisabled`, `RowColorText`,
+     `RowColorDisabledText` (Werte aus `StyleTreeListBackground` bzw. dessen Farbgruppe) und
+     `CheckMark` (Verweis auf die Textur aus `StyleTreeListCheckBox`).
+  - Folge ohne diese Regel (JamPlayer 0.11-Stand, BUG-058): Spaltenköpfe der Bibliothek klein und
+    schwarz, Gruppierungsliste mit hellem Balken; AIMP zeigt helle Köpfe in Schriftgröße 17 auf dunklem
+    Grund.
+  - Prüfung: `--write-acs5` von Deep Dark ergibt danach für `MusicLibraryFrame` dieselbe Struktur wie
+    die Datei von AIMP (Vergleich als Text-XML, Einrückung ignoriert).
 - **`misc` (v0.2):** Hat das Schema keinen Abschnitt `misc`, ergänzt AIMP am Ende von
   `properties` (bei allen 11 Proben der Stufen 2 und 4):
   ```

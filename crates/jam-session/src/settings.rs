@@ -171,6 +171,23 @@ pub struct PodcastSettings {
     pub delete_after_days: u32,
     /// Land der Podcast-Suche (ISO 3166, zwei Buchstaben; leer = aus dem Gebietsschema, F6c)
     pub search_country: String,
+    /// R7 (W6): Zielordner neuer Folgen (Unterordner je Abo); leer = `<Musikordner>/Podcasts`
+    pub folder: String,
+    /// R5 (W3): Reihenfolge der Playlist „Podcasts“
+    pub sort: PodcastSort,
+}
+
+/// Reihenfolge der Playlist „Podcasts“ (R5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PodcastSort {
+    /// je Abo in Feed-Reihenfolge (bis 0.10)
+    Feed,
+    /// nach Veröffentlichung, neueste zuerst (Vorgabe)
+    #[default]
+    NewestFirst,
+    /// nach Veröffentlichung, älteste zuerst
+    OldestFirst,
 }
 
 impl Default for PodcastSettings {
@@ -180,6 +197,8 @@ impl Default for PodcastSettings {
             auto_download: false,
             delete_after_days: 0,
             search_country: String::new(),
+            folder: String::new(),
+            sort: PodcastSort::default(),
         }
     }
 }

@@ -98,6 +98,9 @@ Nicht aufgeführte Namen: `AIMP…` → `JAMP…`, `ac…` → `cmd.…`,
 | `prvQFI.ActionCopyInfo` | `qfi.copy_info` | Titelangaben kopieren | Copy track info |
 | `prvQFI.ActionCopyFile` | `qfi.copy_file` | Datei kopieren | Copy file |
 | `prvQFI.ActionClose` | `qfi.close` | Schließen | Close |
+| `prvQFI.FileName` | `qfi.folder` | Ordner der Datei öffnen | Open file folder |
+| `acPlayableFileShowFileInfoAtCursor` | `file.quick_info` | Schnellinfo der laufenden Datei | Quick info of the playing file |
+| `TrayControl.MinimizedToTray` | `tray.minimize` | In den Infobereich | Minimize to tray |
 | `TrayControl.RestoreFromTray` | `tray.restore` | Wiederherstellen | Restore |
 | `TrayControl.Pin` | `tray.pin` | Anheften | Pin |
 | `TrayControl.StayOnTop` | `tray.on_top` | Immer im Vordergrund | Stay on top |

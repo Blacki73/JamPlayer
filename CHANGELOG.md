@@ -1,5 +1,97 @@
 # Änderungen
 
+## 0.11.0 – Testversion „Rückmeldungen“ (2026-12-24)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.10.0; die Datenbank wird nicht
+umgestellt. Neu geladene Podcast-Folgen landen in `<Musikordner>/Podcasts/<Abo>` (einstellbar
+unter Einstellungen › Podcasts); schon geladene Folgen bleiben an ihrem bisherigen Ort und
+werden dort weiter gefunden und gelöscht. ACS4-Skins starten beim ersten Mal kompakt
+(eingeklappte Playlist und Bibliothek); danach merkt sich JamPlayer den Zustand je Skin.
+
+Schwerpunkt: Rückmeldungen des Projektinhabers (R1–R8) – Schnellinfo und Skins M5, Messa und
+Deep Dark im Vergleich mit dem Original, Podcast-Hörstand, Sortierung nach Datum und
+Zielordner, „Hinzufügen“-Menü, Aufklapplisten in den Einstellungen, geordnetes Beenden bei
+Signalen.
+
+### Neu
+
+- **Schnellinfo der laufenden Datei (R1):** Aktion `acPlayableFileShowFileInfoAtCursor` zeigt
+  die Schnellinfo der laufenden Datei an der Maus (Rückfrage 490); Klick auf den Dateinamen
+  (`prvQFI.FileName`) öffnet ihren Ordner (486); weitere Angaben `prvQFI.Bitrate`,
+  `SampleRate`, `BitDepth`, `Source`, `Duration`.
+- **Skin M5 (R2, BUG-056):** Quellen `acPlayerRadioCapture.State/Flashing/RecordingFileName`,
+  `acPlayerStop.Flashing` (blinkt bei „nach dem aktuellen Titel stoppen“),
+  `acPlayerPauseOnNextTrack.State/Flashing`, `prvScheduler.Flashing`, `TrayControl.State`,
+  `prvPlayerState.TrackDuration/TrackPosition/TrackSelection`,
+  `prvPlaylistManager.ActivePlaylistName`; Aktionen `TrayControl.MinimizedToTray`,
+  `<Zähler>.Position` (schaltet einen Zähler des Skins weiter) und `<Menü>.ContextMenu` eines
+  `CustomContextMenu`; Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`,
+  `CopyToClipboardContextMenu` mit eigenen Inhalten (Rückfragen 487–489).
+- **Bindungsausdrücke (R2, Spec v0.2):** ungeklammerte Vergleiche neben `AND`/`OR`
+  (`Value > 0 AND Value < 39`) gelten jetzt mit Vergleichen vor `AND`/`OR`/`XOR`, wenn die
+  Pascal-Rangfolge scheitert; keine Warnung mehr, Hinweis im `--skin-report`.
+- **`--skin-report`:** Abschnitte „Hinweise: Ausdrücke mit Ersatz-Rangfolge“ und
+  „Schnellinfo (QFI): Bindungen“.
+- **Symbolknöpfe (R2b, BUG-056, `skin-text.md` v0.21):** Eine Beschriftung aus einem
+  Zeichen wird nie zu „…“ gekürzt, sondern mittig gezeichnet und beschnitten (mit Schatten,
+  soweit er passt) – die Transportknöpfe von M5 zeigen ihre Symbole statt eines Kästchens.
+- **Podcast-Hörstand (R4, W1/W2):** Fortschritt in Prozent im Podcast-Fenster („30 % (0:06)“)
+  und vor Zeile 2 der Playlist („30 %“, „gehört“); Abspielen aus der Playlist setzt an der
+  gemerkten Stelle fort. „Gehört“ erst, wenn der Rest unter 30 s bzw. 2 % der Dauer liegt
+  (der kleinere Wert), am Ende oder von Hand; Kontextmenü der Playlist „Als gehört
+  markieren“/„Als nicht gehört markieren“ (Rückfragen 492, 493).
+- **Playlist „Podcasts“ nach Veröffentlichung (R5, W3):** Sortiermenü „nach Datum (neueste
+  zuerst)“/„(älteste zuerst)“, gemerkt als Einstellung (Vorgabe neueste zuerst, auch „wie im
+  Feed“); in anderen Playlists einmalig nach Datum. **„Hinzufügen“** im Kontextmenü der
+  Playlist bietet „Podcast hinzufügen …“ und „Radiosender hinzufügen …“ (Rückfrage 494).
+- **Einstellungen (R6, W5):** Ausgabegerät, Skin und Sprache als Aufklappliste (Rückfrage 495).
+- **Podcast-Zielordner (R7, W6):** einstellbar (Seite „Podcasts“), Vorgabe
+  `<Musikordner>/Podcasts/<Abo>` wie bei den Aufnahmen; schon geladene Folgen bleiben, wo sie
+  sind (Rückfrage 496).
+- **Signale (R3, BUG-057):** SIGTERM, SIGINT und SIGHUP beenden geordnet wie das Schließen
+  über das Fenster (Sitzung speichern, Datenbank abschließen); ein zweites Signal beendet
+  sofort (Rückfrage 491). Neue Abhängigkeit `signal-hook` (MIT/Apache-2.0, schon im Baum).
+
+### Behoben
+
+- BUG-055 (R2c): Die Schnellinfo zeigte beim Überfahren von Einträgen einer anderen Playlist
+  (Radio, Podcasts) das Cover des laufenden Titels, wenn der Skin sie an
+  `prvPlayingFileInfo` bindet; jetzt immer der überfahrene Eintrag – Sender-Logo, Bild der
+  Folge bzw. des Podcasts oder der Platzhalter (Rückfragen 498, 501).
+- BUG-058 (R2c): ACS4-Skins starten ohne gemerkten Zustand kompakt – eingebettete Playlist und
+  Bibliothek eingeklappt, Fenster in der Grundgröße; die Knöpfe `…Visible` klappen auf und zu,
+  das Fenster folgt; Zustand und Größe werden je Skin gemerkt (Rückfragen 499, 500). R2d: Die
+  kompakte Größe ist die Mindestgröße des Hauptformulars (`SizeMinimal`); Aufklappen ändert
+  nur die Höhe – Deep Dark startet 700 statt 1046 breit, `AutoHide`-Bereiche unter ihrer
+  Schwelle bleiben verborgen (Rückfrage 502).
+- BUG-058 (R2d, `skin-migration.md` v0.5 §4.7): Die Umwandlung ACS4 → ACS5 stellt jetzt auch
+  die Stilgruppen der Listen-Elemente in Layout-Dokumenten um (`StyleContent` → `Style` mit
+  den alten Farben, `StyleTreeListContent` → `StyleTreeList`); die Spaltenköpfe der
+  Bibliothek von Deep Dark sind nicht mehr klein und schwarz (Rückfrage 503).
+- BUG-057: `kill`/Strg+C beendeten ohne Speichern, Nebendateien der Datenbank blieben liegen.
+- BUG-056: Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht unterstützte Aktionen,
+  unbekannte Menüs, Symbolknöpfe als Kästchen); vom Spec-Team an M5, Messa und Deep Dark
+  gegen das Original geprüft.
+- BUG-054, BUG-059: zeitweise rote Oberflächen-Tests abgesichert (aktueller Titel und Zeile
+  der gestreamten Podcast-Folge werden erst nach der Meldung der Wiedergabe geprüft).
+
+### Bekannte Grenzen
+
+- AppImage: `kill` an die PID des AppImage-Prozesses beendet ohne Speichern (BUG-060); Strg+C, Abmelden und das .deb-Paket speichern.
+- Inhalte der neuen Menüs, `TrayControl.*` und `<Zähler>.Position` sind eigene Deutungen, vom
+  Spec-Team noch nicht beobachtet (487–489). `TrackSelection` bleibt 0.
+- Nach Datum sortiert zerfallen die Gruppen je Podcast in der Playlist „Podcasts“, wenn sich
+  Folgen verschiedener Podcasts abwechseln („wie im Feed“ hält sie zusammen).
+- Die Schnellinfo mit AimpModern (BUG-055) ist mit einem eigenen Muster nachgestellt; die
+  Prüfung mit dem Skin selbst steht aus (Rückfrage 498).
+- Kompakter Start und Aufklappen von ACS4-Skins folgen einer aus zwei Skins (Messa, Deep Dark)
+  abgeleiteten Regel (Mindestgröße, Aufklappen nur in der Höhe; Rückfragen 499–502). Die
+  Umstellung der Listen-Stile (`StyleTreeList`, `CheckMark`) ist im Einzelnen eigene Deutung
+  (Rückfrage 503).
+- Senderlogos und Podcast-Bilder erscheinen in der Schnellinfo nur, wenn sie schon im
+  Bildspeicher liegen; das Überfahren lädt nichts herunter (Rückfrage 501).
+- Weiter gültig: die Grenzen aus 0.10.0, 0.9.0, 0.8.0 und 0.7.0 (siehe dort).
+
 ## 0.10.0 – Testversion „Härtung“ (2026-12-24)
 
 **Hinweis zum Update – neue Ablageorte, einmalige Übernahme:** Sitzung, Playlists,

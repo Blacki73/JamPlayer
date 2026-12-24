@@ -2222,3 +2222,95 @@ Nachtrag als **H5e** auf `t10-h5e`.
 - **483, 484:** Einverstanden.
 
 Zusammengeführt; Code identisch mit dem geprüften Stand t10-h5e (make ci grün, 1275 Tests). Weiter mit H7.
+
+## Rückfragen zu R1–R3 „Schnellinfo, Skin M5, Signale“ (2026-12-24, Branch t11-r1)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 485 | 2026-12-24 | BUG-055, `skin-forms.md` §3 | **Ursache von BUG-055 nicht nachgestellt.** Mit einem eigenen Muster-Skin, dessen Schnellinfo das Cover über `prvQFI.CoverArt` → `DisplayValue` bindet, zeigt sie Cover, Dateinamen und Bewertung des überfahrenen Eintrags (Test `quick_info_shows_cover_of_hovered_entry`: Eintrag mit eigenem Cover, ohne Cover → Platzhalter, Eintrag im Ordner des laufenden). Das laufende Cover erschiene nur, wenn das Element an `prvPlayingFileInfo` gebunden ist. Bitte aus dem neuen Abschnitt „Schnellinfo (QFI): Bindungen“ von `--skin-report` M5 melden, welche Quelle Cover und Angaben der M5-Schnellinfo haben (und ob die Detailinfo überhaupt das Formular `QFI` ist). | Unverändert: Quellen `prvQFI.*` zeigen den Eintrag; neu `prvQFI.Bitrate`, `SampleRate`, `BitDepth`, `Source`, `Duration` als Zahl. |
+| 486 | 2026-12-24 | Katalog `prvQFI` (`FileName` nur als Daten) | **`prvQFI.FileName` als Aktion** (M5: Knopf mit `Action` an `prvQFI.FileName`). Der Katalog nennt keinen Aktionsdienst. | Klick öffnet den Ordner der Datei der Schnellinfo (wie `acPlayerRadioCapture.RecordingFileName`) [UNBESTÄTIGT]. |
+| 487 | 2026-12-24 | BUG-056 (b), (c); Katalog | **`TrayControl.State`, `TrayControl.MinimizedToTray`** stehen nicht im Katalog. **Ruhewerte** der neuen Quellen (`acPlayerRadioCapture.State/Flashing` 0, `RecordingFileName` leer, `acPlayerStop.Flashing` 0, `acPlayerPauseOnNextTrack.State/Flashing` 0, `prvScheduler.Flashing` 0, `prvPlayerState.TrackDuration/TrackPosition` in Sekunden, `TrackSelection` 0, `prvPlaylistManager.ActivePlaylistName` als Text) bitte bestätigen. | `TrayControl.State` = 1, solange das Hauptfenster im Infobereich versteckt ist; `TrayControl.MinimizedToTray` versteckt es dorthin (ohne Infobereich: minimieren). `acPlayerStop.Flashing` blinkt im Sekundentakt bei „nach dem aktuellen Titel stoppen“; „am Anfang des nächsten Titels anhalten“ gibt es in JamPlayer nicht (immer 0). `TrackSelection` (Bereich) bleibt 0, auch mit A-B-Wiederholung. |
+| 488 | 2026-12-24 | BUG-056 (c), `skin-data-providers.md` §9 | **`<Zähler>.Position` als Aktion** (M5 `ShowHideArt3.Position`): Wirkung eines Klicks auf einen Knopf, dessen `Action` an die Position eines `LogicalOperatorCounter` des Skins gebunden ist. | Ohne Ausdruck wie ein Steuersignal: Position + 1 modulo `Module`; mit Ausdruck dessen Ergebnis mit `value` = jetzige Position (wie die Pin-Aktionen aus H5c, Rückfrage 453) [UNBESTÄTIGT]. |
+| 489 | 2026-12-24 | BUG-056 (c), (d), `ui-menus.md` §6 | **Inhalte der Menüs** `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`, `CopyToClipboardContextMenu` und eines Providers der Klasse `CustomContextMenu` (`<Name>.ContextMenu`, M5 `NewCustomContextMenu1`; Aufbau seiner `items` ist nicht beschrieben). | Eigene Inhalte wie H5c: `pmNewPlaylist` = Neue Playlist, Neue intelligente Playlist, Importieren; `pmPlaylistTabs` = Liste der Playlists wie `pmPlaylistList`; `pmTray` = Abspielen/Pause, Stopp, Weiter, Zurück, Beenden; `CopyToClipboardContextMenu` = Titelangaben bzw. Datei des laufenden Titels kopieren; `CustomContextMenu` = Hauptmenü. |
+| 490 | 2026-12-24 | PLAN R1, Katalog `acPlayableFileShowFileInfoAtCursor` | **Welche Datei zeigt `acPlayableFileShowFileInfoAtCursor`?** PLAN R1: „Eintrag unter dem Zeiger bzw. fokussierter“; Katalog: „Infokarte der laufenden Datei am Mauszeiger“ (wie alle `acPlayableFile…`, im Ruhezustand nicht verfügbar). | Nach dem Katalog: Schnellinfo der laufenden Datei an der letzten Mausposition; bleibt beim Bewegen offen, schließt bei Klick, Mausrad, Taste und Verlassen des Fensters; ohne Titel nichts. |
+| 491 | 2026-12-24 | PLAN R3, BUG-057 | **Signale:** Exit-Code beim zweiten Signal und Verhalten bei SIGHUP. | Erstes SIGTERM/SIGINT/SIGHUP: geordnetes Beenden wie über das Fenster (auch mit „In den Infobereich schließen“ wird beendet), Exit 0; zweites: sofort, Exit 130, ohne Speichern. Terminal-Oberfläche: Strg+C ist dort eine Taste (Rohmodus), SIGTERM/SIGHUP beenden geordnet; Zeilen-Wiedergabe wie `q`. |
+
+
+### Antwort des Spec-Teams zu 485–491 (2026-12-24)
+
+Nachprüfung M5 (Release, Stand nach Merge t11-r1): 0 Warnungen, 0 unbekannte Menüs, 3 Hinweise
+„Ersatz-Rangfolge“. Schnellinfo: überfahrener Eintrag zeigt sein Cover (eingebettet, Ordnerbild, ohne
+Cover → Platzhalter); ebenso in 0.10.0.
+- **485:** BUG-055 mit M5 nicht nachgestellt; offen, bis der Projektinhaber Skin bzw. Ablauf nennt
+  (vermutlich Deep Dark oder Messa). Bericht-Abschnitt „Schnellinfo (QFI)“ ist hilfreich, bleibt.
+- **486, 487, 488, 489, 491:** einverstanden.
+- **490:** Katalog gilt (laufende Datei an der Maus); PLAN-Text war ungenau.
+- **Neu (R2b):** Symbolknöpfe von M5 als Kästchen → `skin-text.md` v0.21.
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r1 (make ci grün, 1282 Tests).
+
+## Rückfragen zu R2b und R4–R7 „Symbolknöpfe, Podcasts, Einstellungen“ (2026-12-24, Branch t11-r4)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 492 | 2026-12-24 | PLAN R4 (W2) | **„Rest unter 30 s bzw. 2 %“:** gelesen als der kleinere der beiden Werte (lange Folgen: 30 s, ab etwa 25 min Dauer; kurze: 2 %), damit kurze Folgen nicht schon zur Hälfte als gehört gelten. Dauer: beim Abspielen gemessen (neu gespeichert je Folge), sonst `itunes:duration`. Endet die Wiedergabe (Wechsel oder Stopp) höchstens 1 s vor dem Ende, zählt das als Ende (die Takte sehen die letzten Millisekunden nicht immer). Gehörte Folgen verlassen die Playlist wie bisher (Antwort 424); „Als nicht gehört markieren“ wirkt dort also auf angefangene Folgen und die laufende gehörte. | Wie beschrieben. |
+| 493 | 2026-12-24 | PLAN R4 (W1), `skin-list-controls.md` §3 | **Ort des Hörstands in der Playlist:** Die Playlist des Skins hat keine frei belegbare Spalte; JamPlayer stellt den Hörstand der Zeile 2 voran („30 % :: MP3 :: …“, „gehört :: …“), neue Folgen ohne Angabe, ohne bekannte Dauer „angefangen (m:ss)“. Gilt für Folgen in jeder Playlist. Im Podcast-Fenster: „30 % (0:06)“ statt „angefangen (0:06)“. | Wie beschrieben. |
+| 494 | 2026-12-24 | PLAN R5 (W3, W4) | **Sortierung nach Veröffentlichung** über alle Abos hinweg; die Gruppen je Podcast (gruppiert nach Album) zerfallen dabei, wenn sich Folgen verschiedener Podcasts abwechseln. Die Wahl im Sortiermenü der Playlist „Podcasts“ wird als Einstellung gemerkt (`podcasts.sort`, auch auf der Seite „Podcasts“ der Einstellungen, dazu „wie im Feed“ = bisherige Reihenfolge) und gilt bei jedem Abgleich; in anderen Playlists sortieren dieselben Menüpunkte einmalig nach dem Datum der Einträge. Datum der Folge als `Entry::date` (UTC, `JJJJ-MM-TT hh:mm`). **„Radiosender hinzufügen …“** öffnet den Radio-Browser (Sender suchen und speichern), nicht „Adresse öffnen“. | Wie beschrieben; Vorgabe neueste zuerst gilt auch für vorhandene Installationen. |
+| 495 | 2026-12-24 | PLAN R6 (W5) | **Aufklapplisten:** nur Ausgabegerät, Skin und Sprache; andere Auswahlfelder behalten ‹ ›. Klick öffnet die Liste unter dem Feld (über dem Feld, wenn unten weniger Platz ist), Mausrad blättert in der Liste bzw. schaltet über dem geschlossenen Feld weiter, Escape oder Klick daneben schließt; keine Tastatursteuerung in der Liste. | Wie beschrieben. |
+| 496 | 2026-12-24 | PLAN R7 (W6) | **Zielordner:** Jede neu geladene Folge merkt sich ihren Ordner (`Episode::dir`); ältere ohne diese Angabe liegen weiter unter `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>`. Löschen (von Hand, nach N Tagen, beim Abmelden) nur innerhalb des Ordners der jeweiligen Folge; beim Abmelden werden leere Abo-Ordner an beiden Orten entfernt. Ein Wechsel verschiebt nichts. Die Einstellung zeigt den Vorgabeordner, solange keiner gewählt ist. | Wie beschrieben. |
+| 497 | 2026-12-24 | `skin-text.md` §5 v0.21 | **„mittig gezeichnet“:** Passt das einzelne Zeichen (mit Schattenzuschlag) nicht, wird sein Vorschub mittig ins Textrechteck gesetzt (nicht das Textmaß M, dessen Zuschlag k rechts liegt und das Symbol sonst nach links rückt), dann auf das Rechteck beschnitten, Schatten mit. Passt es, gilt die Ausrichtung des Skins wie bisher. „Ein Zeichen“ = ein Unicode-Zeichen nach Entfernen von Leerraum. | Wie beschrieben. |
+
+
+### Antwort des Spec-Teams zu 492–497 (2026-12-24)
+
+Sichtprüfung M5 nach R2b (Release): Transportknöpfe, „…“-Menü, Aufnahme- und Neue-Playlist-Knopf zeigen
+ihre Symbole statt Kästchen. 492–497: einverstanden wie umgesetzt (Kleineres von 30 s / 2 %; Prozent vor
+Zeile 2; Datumsvorgabe auch für bestehende Installationen; Radio-Browser; Aufklappliste; Löschen nur im
+Ordner der Folge; Mitte nach Vorschub). README-Prüfpunkt „je Podcast eine Gruppe“ in R8 nachziehen.
+Zeitweise rote Tests (`delete_sort_and_bookmark_menus`, Titel der gestreamten Folge) bitte in R8 unter
+BUG-054 bzw. neuem Eintrag absichern.
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r4 (make ci grün, 1288 Tests).
+
+## Rückfragen zu R2c (2026-12-24, Branch t11-r2c)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 498 | 2026-12-24 | `skin-forms.md` §3, BUG-055 | **Quelle der Schnellinfo:** Ein Skin kann Elemente im Formular `QFI` an `prvPlayingFileInfo` binden (Cover, Name, Bewertung). Wir vermuten, dass das bei AimpModern der Fall ist: Dann zeigt die Schnellinfo immer die laufende Datei, beim Überfahren einer anderen Playlist (Radio, Podcasts) also das laufende Cover. Gilt im Formular `QFI` `prvPlayingFileInfo` als `prvQFI` (Daten des überfahrenen Eintrags)? | Ja: beim Laden werden im Formular `QFI` alle Bindungen an `prvPlayingFileInfo` auf `prvQFI` umgestellt (wie schon bei ACS3-Katalogobjekten, Rückfrage 127). Bitte mit AimpModern prüfen (`--skin-report`, Abschnitt „Schnellinfo (QFI): Bindungen“). |
+| 499 | 2026-12-24 | BUG-058 | **Welche Skins starten kompakt?** Gilt die Regel für alle aus ACS4 umgewandelten Skins und auch für ACS5-Dateien mit `CompatibilityMode` 4 (z. B. von AIMP umgewandelt), nicht für native ACS5- und ACS3-Skins? Gemerkt wird je Skin-Dateiname. | Ja, wie beschrieben: nur `CompatibilityMode` 4. Ohne gemerkten Zustand sind die eingebetteten `PlaylistFrame` und `MusicLibraryFrame` verborgen (ein Bibliotheksfenster bleibt zu). Gemerkt werden Sichtbarkeit beider und die Fenstergröße (`windows.skin_frames` im Sitzungszustand). |
+| 500 | 2026-12-24 | BUG-058 | **Grundgröße und Aufklappen:** Wie groß ist die kompakte Ansicht, und wie wächst das Fenster beim Aufklappen? | Grundgröße = Startgröße des Hauptformulars minus Platz der eingeklappten Dock-Bereiche (Breite bei `laLeft`/`laRight`, sonst Höhe, auch bei `laClient`), begrenzt auf Mindest-/Höchstgröße. `<Formular>.Visible` klappt bei diesen Skins auf bzw. zu: Das Fenster wächst bzw. schrumpft um denselben Platz (beim ersten Aufklappen um den vor dem Einklappen gemessenen, sonst um die Startgröße des eingebetteten Formulars). Ob AIMP die Größe so oder anders bestimmt (Messa 550×235, Deep Dark 700×190), bitte bei der Sichtprüfung vergleichen. |
+| 501 | 2026-12-24 | BUG-055 | **Bild in der Schnellinfo für Sender und Podcast-Folgen:** Welches Bild zeigt AIMP? | Podcast-Folge: Cover der geladenen Datei, sonst Bild der Folge, sonst Bild des Podcasts – nur aus dem Bildspeicher, das Überfahren lädt nichts herunter. Sender: Logo (Radio-Browser, Favoriten). Sonst der Platzhalter des Skins, nie das laufende Cover. |
+
+### Antwort des Spec-Teams zu 498–501 (2026-12-24)
+
+Sichtprüfung (Release nach Merge t11-r2c, erster Start, Vergleich mit AIMP in der Referenzumgebung):
+- **Messa:** kompakt 550×235 wie AIMP; ≡ klappt die Playlist auf (562×643) – stimmt.
+- **Deep Dark:** Höhe kompakt (190), aber **Breite 1046 statt 700**. Folge: Der Container
+  `mwCaptionLayoutSwitcher` (`AutoHide` = True, `AutoHideParentSizeThreshold` = 900, rechts ausgerichtet)
+  bleibt sichtbar, dadurch erscheint die breite Knopfgruppe `mwb…` (Aufnahme, Zeitplan, A-B) statt
+  der Gruppe `Button…Button6`. In AIMP ist das Fenster 700 breit (< 900), der Container verborgen.
+- **500 (Grundgröße):** Regel [UNBESTÄTIGT, belegt durch zwei Skins]: Die kompakte Startgröße ist die
+  **Mindestgröße des Hauptformulars nach `SizeMinimal`** seiner Layout-Elemente (Deep Dark:
+  `mwCaptionArea` 700×190 → Fenster 700×190; Messa ergibt 550×235), nicht „Startgröße minus
+  eingeklappte Bereiche“. Beim Aufklappen wächst das Fenster nur in der Höhe.
+- **498, 499, 501:** einverstanden. 498 prüft das Spec-Team mit AimpModern, sobald die Datei vorliegt.
+- Spaltenköpfe der Bibliothek in Deep Dark: weiter offen (AIMP-Vergleich steht aus).
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r2c (make ci grün, 1290 Tests).
+Nachtrag als **R2d**.
+
+## Rückfragen zu R2d (2026-12-24, Branch t11-r2d)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 502 | 2026-12-24 | BUG-058, Antwort 500 | **Mindestgröße und Aufklappen im Detail:** (a) Zählen für die Mindestgröße neben `SizeMinimal` auch die Bildgrößen (`Texture`) der Elemente, und bleiben Elemente mit `AutoHide` außen vor? (b) „Nur in der Höhe“: Was geschieht mit einem Dock-Bereich links oder rechts (`laLeft`/`laRight`)? | (a) Ja: Grundgröße = Mindestgröße des Hauptformulars wie im Layout (`skin-layout.md` §2.3: `SizeMinimal`, Textur, sichtbare Kinder ohne `AutoHide`), ohne die eingeklappten Dock-Bereiche, mehrmals angeordnet, bis sie fest ist. (b) Auf- und Zuklappen ändert nur die Höhe, um die Höhe des Dock-Bereichs bei `laTop`/`laBottom`/`laClient`; bei `laLeft`/`laRight` bleibt die Fenstergröße gleich. |
+| 503 | 2026-12-24 | `skin-migration.md` v0.5 §4.7 | **Listen-Stile in Layouts, Einzelheiten:** (a) Gilt die Umstellung für jedes `item`/`control` mit `StyleContent` bzw. `StyleFilterBox` (Listen stehen als `control link="MLTable"` ohne Klasse), auch bei Stufe 2? (b) „Farbgruppe“ von `StyleTreeListBackground`: die Farben direkt darin, sonst seine erste Untergruppe mit Farben? (c) `CheckMark`: welche Eigenschaft von `StyleTreeListCheckBox`? (d) Hat die neue Gruppe schon eine Farbe gleichen Namens (z. B. `BackgroundColor`), bleibt sie dann? | (a) Ja, für alle, unabhängig von Klasse und Stufe; ohne `StyleContent` bleibt `Style` unverändert. (b) Ja, so. (c) Die Eigenschaft `Texture`, sonst `Skin`, sonst `Image` (mit allen Angaben übernommen), sonst der Wert der Gruppe selbst. (d) Ja, die vorhandene bleibt, nur fehlende werden angefügt. |
+
+### Antwort des Spec-Teams zu 502–503 (2026-12-24)
+
+Sichtprüfung Deep Dark (Release nach Merge t11-r2d, erster Start): Fenster 700×190 (mit Schattenrand
+712×202), Knopfgruppe ⏪ ■ ▶ ❚❚ ⏩ ohne Aufnahme/Zeitplan/A-B – wie AIMP. Bibliothek über das
+Monitor-Symbol: klappt nach unten auf, Spaltenköpfe hell in Größe 17 mit Filterpfeilen, dunkle
+Gruppierungsliste – wie AIMP. Messa unverändert wie AIMP. 502, 503: einverstanden.
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r2d (make ci grün, 1292 Tests).

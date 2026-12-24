@@ -296,11 +296,34 @@ impl Default for RestState {
             ("acPlaylistOpenFolderWithSelectedFile", &["Action"][..]),
             // keine Hintergrundaufgabe der Bibliothek (v0.10)
             ("prvMusicLibraryManager", &["BackgroundTaskCount"][..]),
+            // R2 (BUG-056, Katalog): ohne Aufnahme, ohne „Stopp nach dem Titel“, ohne
+            // Zeitplaner blinkt nichts; Position und Dauer 0; keine A-B-Auswahl
+            // [UNBESTÄTIGT: Ruhewerte, Rückfrage 487]
+            ("acPlayerRadioCapture", &["State", "Flashing"][..]),
+            ("acPlayerStop", &["Flashing"][..]),
+            ("acPlayerPauseOnNextTrack", &["State", "Flashing"][..]),
+            ("prvScheduler", &["Flashing"][..]),
+            (
+                "prvPlayerState",
+                &["TrackDuration", "TrackPosition", "TrackSelection"][..],
+            ),
+            ("TrayControl", &["State"][..]),
         ] {
             for pin in pins {
                 r.set_builtin(source, pin, zero.clone());
             }
         }
+        // R2: Texte ohne Wert leer (Aufnahmedatei, Name der Playlist im Ruhezustand)
+        r.set_builtin(
+            "acPlayerRadioCapture",
+            "RecordingFileName",
+            ExprValue::Text(String::new()),
+        );
+        r.set_builtin(
+            "prvPlaylistManager",
+            "ActivePlaylistName",
+            ExprValue::Text("Default".into()),
+        );
         // Einstellung „Wellenform-Navigator“ an, unabhängig vom Titel (v0.13)
         r.set_builtin("prvPlayingFileInfo", "WaveformEnabled", ExprValue::Int(1));
         // alle `acPlayableFile…`-Aktionen: kein Titel geladen (v0.9)

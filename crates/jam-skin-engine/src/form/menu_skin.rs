@@ -85,7 +85,19 @@ pub const EXTRA_MENUS: &[&str] = &[
     "pmMLDelete",
     "pmMLTableViews",
     "LyricsBoxFontScalingContextMenu",
+    // R2 (BUG-056, M5): Inhalte noch nicht beobachtet [UNBESTÄTIGT, Rückfrage 489]
+    "pmNewPlaylist",
+    "pmPlaylistTabs",
+    "pmTray",
+    "CopyToClipboardContextMenu",
+    // Menü eines Providers der Klasse `CustomContextMenu` des Skins (`<Name>.ContextMenu`)
+    CUSTOM_CONTEXT_MENU,
 ];
+
+/// Name für [`PopupMenu::Extra`] bei einem Knopf an `<CustomContextMenu>.ContextMenu` (R2);
+/// der Inhalt (`items` des Providers) ist nicht beschrieben, der Player zeigt eigene
+/// Einträge [UNBESTÄTIGT, Rückfrage 489].
+pub const CUSTOM_CONTEXT_MENU: &str = "CustomContextMenu";
 
 impl PopupMenu {
     /// Wert von `PopupMenu` (ohne Groß-/Kleinschreibung); andere Werte: `None`.
@@ -256,10 +268,21 @@ impl Form {
             {
                 return Some(PopupMenu::GroupingPresets);
             }
-            pin.eq_ignore_ascii_case("ContextMenu")
-                .then(|| PopupMenu::of_provider(&b.source))
-                .flatten()
+            if !pin.eq_ignore_ascii_case("ContextMenu") {
+                return None;
+            }
+            PopupMenu::of_provider(&b.source).or_else(|| {
+                self.is_custom_context_menu(&b.source)
+                    .then_some(PopupMenu::Extra(CUSTOM_CONTEXT_MENU))
+            })
         })
+    }
+
+    /// Ist `source` ein Provider des Skins der Klasse `CustomContextMenu` (R2)?
+    pub fn is_custom_context_menu(&self, source: &str) -> bool {
+        self.providers
+            .get(source.trim())
+            .is_some_and(|p| p.class.eq_ignore_ascii_case(CUSTOM_CONTEXT_MENU))
     }
 
     /// Hat Knopf `k` eine über `Action` gebundene Aktion?

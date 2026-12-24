@@ -29,6 +29,7 @@ mod rbwin;
 mod sched;
 mod schedwin;
 mod settingswin;
+mod signals;
 mod skinwin;
 mod smartwin;
 mod start;
@@ -599,6 +600,8 @@ fn desktop_or_hand_over(args: &Args) -> Option<Option<desktop::Desktop>> {
 }
 
 fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<(), String> {
+    // R3 (BUG-057): SIGTERM/SIGINT/SIGHUP beenden geordnet (zweites Signal sofort)
+    signals::install();
     let Some(desk) = desktop_or_hand_over(args) else {
         return Ok(());
     };
@@ -1053,6 +1056,8 @@ fn print_playlist(session: &Session, id: PlaylistId) {
 
 fn run_play(args: &Args) -> Result<(), String> {
     use std::io::IsTerminal;
+    // R3 (BUG-057): wie in der Skin-Oberfläche
+    signals::install();
     let use_tui =
         args.tui || !args.line && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // eine Instanz und MPRIS nur für die Terminal-Oberfläche (U1)
@@ -1113,7 +1118,10 @@ fn run_play(args: &Args) -> Result<(), String> {
             .flatten()
             .and_then(|s| s.skin);
         let shown = path.display().to_string();
-        match st.save(path) {
+        let saved = st.save(path);
+        // R3: Datenbank abschließen (WAL übertragen) wie in der Skin-Oberfläche
+        jam_session::state::finish(path);
+        match saved {
             Ok(()) => println!("{}", i18n::trf("line.session_saved", &[("path", &shown)])),
             Err(e) => eprintln!(
                 "{}",
@@ -1184,6 +1192,11 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
     });
 
     loop {
+        // R3 (BUG-057): Signal wie `q`
+        if signals::requested() {
+            println!();
+            return Ok(());
+        }
         while let Ok(line) = rx.try_recv() {
             let mut parts = line.split_whitespace();
             match parts.next() {

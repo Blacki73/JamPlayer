@@ -5730,3 +5730,148 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   durch den Projektinhaber `make dist` in /workspace (Pakete nach /workspace/dist).
   Angepasste Tests: plmisc `undo_redo_menu_and_keys` wartet bis zu 5 s auf den Zustand „spielt“
   (Prüfung danach unverändert); skinwin `delete_sort_and_bookmark_menus` nur Kommentar (BUG-054).
+
+2026-12-24  Nach Freigabe 0.10.0 (main 9bba0f4, Tag v0.10.0, nicht gepusht): Branch testversion-0.11.
+            Meldungen des Projektinhabers aufgenommen: BUG-055 (Detailinfo-Cover), BUG-056 (Skins M5,
+            Deep Dark, Messa), Wünsche W1–W6 (Podcast-Fortschritt/Gehört/Sortierung/Zielordner,
+            Kontextmenü Hinzufügen, Dropdowns in den Einstellungen); BUG-057 (Signale) vom Spec-Team.
+
+2026-12-24 Implementierungs-Team: R1–R3 (Meilenstein 0.11.0 „Rückmeldungen“, Branch t11-r1 ab 026f595,
+  testversion-0.11 mit Spec skin-binding-expressions v0.2 zusammengeführt). Version bleibt 0.10.0;
+  CHANGELOG-Abschnitt 0.11.0 (unveröffentlicht) angelegt.
+  R1 (BUG-055): Mit einem eigenen Muster-Skin (Schnellinfo an prvQFI.*) zeigt die Schnellinfo Cover,
+  Name und Bewertung des überfahrenen Eintrags bereits richtig (neuer Test mit drei Ordnern: eigenes
+  Cover, kein Cover → Platzhalter, Ordner des laufenden) – Ursache in M5 offen, Rückfrage 485;
+  --skin-report listet dafür die Bindungen der Schnellinfo. Neu: acPlayableFileShowFileInfoAtCursor
+  (laufende Datei an der Maus, nach Katalog, Rückfrage 490), prvQFI.FileName als Aktion (Ordner,
+  486), weitere prvQFI-Pins.
+  R2 (BUG-056): (a) Expression::parse übersetzt zuerst nach Pascal, sonst mit Ersatz-Rangfolge
+  (Vergleiche vor AND, OR/XOR zuletzt), Expression::relaxed() für den Hinweis im Bericht;
+  (b) Ruhe- und Live-Werte der genannten Quellen (Rückfrage 487); (c) Zähler-Position als
+  Pin-Schreiben (488), CustomContextMenu als Menü, TrayControl.MinimizedToTray; (d) vier Menüs mit
+  eigenen Inhalten (489). Muster-Skin testskin::skin_r2 bildet die M5-Befunde nach (M5 selbst nicht
+  gelesen); Bericht darauf: 0 Warnungen, keine Quelle ohne Wert, keine unbekannten Menüs.
+  R3 (BUG-057): signals.rs über signal-hook 0.3 (PLAN §3), Skin-Oberfläche (external/Takt),
+  Terminal-Oberfläche und Zeilen-Wiedergabe; Terminal-Wiedergabe überträgt jetzt auch das WAL.
+  Rückfragen 485–491.
+  Angepasste Tests: keine bestehenden geändert; neu expressions.rs relaxed_precedence, pins_h5c.rs
+  counter_position_and_custom_menu, formwins.rs quick_info_shows_cover_of_hovered_entry und
+  quick_info_of_playing_file_and_r2_menus, skinreport.rs report_on_m5_pattern, gui.rs
+  sigterm_saves_and_exits, signals.rs signal_list.
+
+2026-12-24  Merge t11-r1 (R1–R3). Spec-Team-Prüfung M5: 0 Warnungen, 0 unbekannte Menüs; Schnellinfo zeigt
+            das überfahrene Cover (BUG-055 mit M5 nicht nachgestellt). Neuer Befund: Symbolknöpfe als
+            Kästchen (Kürzung nach Wine-Verhalten) → skin-text.md v0.21, PLAN R2b.
+
+2026-12-24 Implementierungs-Team: R2b und R4–R7 (Branch t11-r4 ab f7d64e4, t11-r1 zusammengeführt,
+  Antworten 485–491 gelesen). Version bleibt 0.10.0; CHANGELOG 0.11.0 ergänzt.
+  R2b (BUG-056, skin-text v0.21): Form::text_layout kürzt Button-Beschriftungen aus einem Zeichen
+  nie; passt es nicht, wird der Vorschub mittig gesetzt und auf das Textrechteck beschnitten
+  (Schatten mit), Rückfrage 497.
+  R4 (W1, W2): Episode::length_ms (gemessene Dauer), progress_percent, rest_counts_as_played
+  (Rest unter min(30 s, 2 %)); natürliches Ende über die zuletzt gesehene Stelle (1 s Spielraum);
+  Fortsetzen beim Start aus der Playlist im Takt (pc_track); Hörstand als TrackData::progress vor
+  Zeile 2 der Playlist und im Podcast-Fenster; Kontextmenü „Als gehört/nicht gehört markieren“.
+  Rückfragen 492, 493.
+  R5 (W3, W4): SortKey::Date (jam-playlist), Entry::date der Folgen, Einstellung podcasts.sort
+  (Vorgabe neueste zuerst) beim Abgleich, Menüpunkte im Sortiermenü und unter „Hinzufügen“.
+  Rückfrage 494.
+  R6 (W5): Kind::Dropdown im Einstellungsfenster für Gerät, Skin, Sprache (Liste über allem,
+  Escape/Klick daneben schließt, Rad blättert). Rückfrage 495.
+  R7 (W6): podcasts.folder, Vorgabe <Musikordner>/Podcasts (radio::music_dir_with für Tests ohne
+  echte Umgebung), Library::download_root, Episode::dir; ältere Folgen bleiben, Löschen nur im
+  Ordner der Folge. Rückfrage 496.
+  Angepasste Tests: text.rs case21_button_ellipsis_symbol_font → case21_button_single_char_symbol_font
+  (bildete das Kästchen nach; jetzt Zeichen mittig mit Schatten, zwei Zeichen weiter gekürzt),
+  text.rs button_shadow_allowance_table (Grenzen jetzt mit zwei Zeichen `HH`, M 35),
+  jam-net podcast positions_played_and_file_names (95 % → Rest-Regel),
+  pcctl.rs subscribe_stream_resume_played_download (nur Doku zur Regel),
+  settingswin.rs pages_and_choices (Gerät, Skin, Sprache über die Aufklappliste),
+  gui.rs settings_language_and_skin und smoke_settings_fileinfo_infobox (Klick ins Feld, dann
+  auf den Wert), gui.rs context_menu_items (neue Untermenüpunkte). Neu: jam-net
+  played_rule_and_progress, download_root_keeps_old_episodes; jam-playlist sort_by_date;
+  pcctl.rs progress_resume_sort_and_menus; settingswin.rs podcast_folder_and_order; radio.rs
+  music_dir_sources.
+
+2026-12-24  Merge t11-r4 (R2b, R4–R7); make ci grün (1288 Tests, Agent). Sichtprüfung M5: Symbolknöpfe
+            sichtbar. Antworten 492–497. Offen vor R8: BUG-055 (nicht nachgestellt), Deep Dark/Messa.
+
+2026-12-24  Skins des Projektinhabers (testdata/thirdparty/skins/user: M5, Messa, Deep_Dark) geprüft: Berichte
+            0–1 Warnungen; Schnellinfo korrekt in Datei-Playlists. BUG-055-Nachtrag (AimpModern, Radio-/
+            Podcast-Playlist), BUG-058 (ACS4-Startansicht vs. AIMP). Plan R2c.
+
+2026-12-24 Implementierungs-Team: R2c (Branch t11-r2c ab 9e559dd, t11-r4 zusammengeführt).
+  Version bleibt 0.10.0; CHANGELOG 0.11.0 ergänzt.
+  BUG-055 (Nachtrag AimpModern): Wege geprüft – hover.shown indiziert st.playlist (angezeigte
+  Playlist), playlist_current ist dort None, hover.playing nur bei der Aktion „Infokarte der
+  laufenden Datei“; richtig. Nachgestellt mit einer Schnellinfo, die an prvPlayingFileInfo
+  bindet (laufendes Cover bei jedem Eintrag). Lösung: Form::rebind_source stellt im Formular QFI
+  prvPlayingFileInfo auf prvQFI um (Rückfrage 498); entry_cover für das Cover der Schnellinfo:
+  Podcast-Folge (Datei, Folgenbild, Podcastbild aus dem Bildspeicher), Sender (stream_logo),
+  Datei, sonst Platzhalter (Rückfrage 501).
+  BUG-058: Skins mit CompatibilityMode 4 starten ohne gemerkten Zustand mit verborgenen
+  eingebetteten PlaylistFrame/MusicLibraryFrame und in der Grundgröße (Startgröße minus Platz der
+  Dock-Bereiche); <Formular>.Visible klappt auf/zu, das Fenster folgt (Form::docked_shown,
+  set_docked_shown, docked_extent, docked_initial_extent; winvis fold_toggle); eingebettete
+  Bibliothek: MusicLibraryFrame.Visible geht an den Dock-Bereich. Zustand und Größe je
+  Skin-Dateiname in WindowLayout::skin_frames (Start, Skinwechsel). Rückfragen 499, 500.
+  Eigenes ACS4-Muster testskin::acs4_frames (BXML-Layouts, ControlName-Dock-Bereiche).
+  Neue Tests: formwins.rs quick_info_in_other_playlist_never_shows_playing_cover, winvis.rs
+  acs4_frames_start_compact_and_unfold. Bestehende ACS4-Tests (acs4_many, acs4_wmp,
+  report_on_acs4_test_skin) unverändert grün: der Startzustand gilt erst mit restore_layout.
+  Angepasste Tests: jam-session state.rs window_layout_roundtrip (neues Feld skin_frames im
+  Initialisierer, Rundreise mit einem Eintrag).
+
+2026-12-24  Merge t11-r2c (BUG-055 Bindungen/Bilder, BUG-058 Startansicht); make ci grün (1290 Tests, Agent).
+            Sichtprüfung: Messa wie AIMP; Deep Dark Breite 1046 statt 700 → R2d. Antworten 498–501.
+
+2026-12-24 Implementierungs-Team: R2d (Branch t11-r2d ab 17b27f0, t11-r2c zusammengeführt,
+  Antwort zu 498–501 gelesen). Version bleibt 0.10.0.
+  BUG-058 Nachtrag (Deep Dark 1046 statt 700 breit): winvis apply_frame_state setzt beim ersten
+  Start die Grundgröße jetzt auf Form::min_size ohne die eingeklappten Dock-Bereiche (angeordnet,
+  bis sie fest ist), statt Startgröße minus Dock-Bereiche; fold_toggle ändert nur die Höhe.
+  Damit bleiben AutoHide-Container unter ihrer AutoHideParentSizeThreshold verborgen.
+  Rückfrage 502 (Textur zählt mit, AutoHide außen vor; Dock links/rechts ändert die Größe nicht).
+  Muster testskin::acs4_frames erweitert: InitialSize 400 breit, Kopf SizeMinimal 200,40,
+  Container Wide (laRight, AutoHide, Schwelle 300).
+  Angepasste Tests: winvis.rs acs4_frames_start_compact_and_unfold (erweitert um InitialSize,
+  AutoHide unter/über der Schwelle und „nur Höhe“; erwartete Größen unverändert).
+
+2026-12-24 Implementierungs-Team: R2d, zweiter Teil (Branch t11-r2d, testversion-0.11 mit
+  skin-migration.md v0.5 zusammengeführt; Konflikt in docs/PLAN.md, Zeile R2d, aufgelöst).
+  migrate::migrate_list_styles (aus walk für jedes item/control, auch control link="MLTable"
+  ohne Klasse): alte Style → _, StyleContent → Style mit den fünf Farben unter neuen Namen am
+  Ende (vorhandene bleiben); StyleFilterBox: StyleButton/TextColor* → ColorText*,
+  StyleTreeListBackground/StyleTreeListCheckBox → _, StyleTreeListContent → StyleTreeList mit
+  Farben (direkt oder aus der ersten Farbgruppe) und CheckMark (Texture/Skin/Image). Rückfrage 503.
+  Neue Tests: jam-skin-format migrate.rs list_styles_in_layouts, jam-skin-engine list_controls.rs
+  ml_table_uses_migrated_style_group.
+  Angepasste Tests: keine.
+
+2026-12-24  Merge t11-r2d (Startgröße nach SizeMinimal, Listen-Stile v0.5); make ci grün (1292 Tests, Agent).
+            Sichtprüfung Deep Dark und Messa: wie AIMP. BUG-058 behoben. Offen: BUG-055 mit AimpModern.
+
+2026-12-24 Implementierungs-Team: R8 Freigabe 0.11.0 vorbereitet (Branch t11-r8 ab 5997fee).
+  Version 0.11.0 in Cargo.toml (alle Crates über version.workspace) und Cargo.lock, Hilfe de/en
+  („Testversion 0.11“), metainfo von Player und Skin-Editor je mit Release 0.11.0 vom
+  2026-12-24; `jamplayer --version` und `jam-skin-editor --version` melden 0.11.0.
+  CHANGELOG 0.11.0 abgeschlossen (Datum, Hinweis zum Update: Ablageorte unverändert, neuer
+  Podcast-Zielordner, kompakter ACS4-Start; Schwerpunkt „Rückmeldungen“; Bekannte Grenzen um
+  AimpModern, ACS4-Regel, Listen-Stile, Bildspeicher der Schnellinfo und die weiter gültigen
+  Grenzen ergänzt; BUG-056 als behoben). README: Status 0.11.0, „Prüfliste 0.11.0“ (Schnellinfo
+  mit AimpModern in Radio/Podcasts, Podcast-Fortschritt/Fortsetzen/„gehört“/Datumssortierung/
+  Zielordner, „Hinzufügen“-Menü, Aufklapplisten, M5, Messa/Deep Dark, Strg+C/kill),
+  Prüfliste 0.10.0 als „bisheriges“, Prüfpunkt Playlist „Podcasts“ an die Datumssortierung
+  angepasst, Paketnamen 0.11.0. Lizenzlisten mit tools/third-party.py write neu erzeugt
+  (unverändert; 277 bzw. 134 Crates), check grün; make audit ohne Funde (sechs Hinweise
+  „unmaintained“ wie bisher); make msrv (1.95) grün. BUGS.md: Nachtrag BUG-054
+  (delete_sort_and_bookmark_menus, alle Prüfungen des aktuellen Titels warten), BUG-059 neu
+  (Zeile der gestreamten Folge über die Adresse statt den Titel). Kein Tag, kein Merge, nicht
+  gepusht; nach der Freigabe durch den Projektinhaber `make dist` in /workspace.
+  Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus (Hilfsfunktion current_becomes
+  wartet bis zu 5 s nach PlayEntry(0), Lesezeichen 0 und Lesezeichen 1; Prüfung danach
+  unverändert).
+
+2026-12-24  Merge t11-r8 (Freigabe 0.11.0 vorbereitet; make ci grün, 1292 Tests, Agent). make dist in /workspace:
+            4 Pakete 0.11.0, --version 0.11.0. Rauchtest AppImage (M5, Deep Dark): Start ok; Strg+C an die
+            Prozessgruppe speichert; kill an die AppImage-PID nicht → BUG-060 (bekannte Grenze).

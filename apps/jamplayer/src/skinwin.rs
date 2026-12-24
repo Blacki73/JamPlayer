@@ -208,6 +208,8 @@ pub struct RowCache {
     patch: Vec<(usize, TrackData)>,
     patched: Tracks,
     rated: Option<(Tracks, u64, Tracks)>,
+    /// R4: Hörstand der Podcast-Folgen (Zeilen, Stand, Ergebnis)
+    progressed: Option<(Tracks, u64, Tracks)>,
 }
 
 impl RowCache {
@@ -247,6 +249,38 @@ impl RowCache {
             }
         }
         self.rated = Some((rows.clone(), generation, out.clone()));
+        out
+    }
+
+    /// Hörstand der Podcast-Folgen eintragen (R4); wie [`RowCache::rated`] nur bei
+    /// geänderten Zeilen oder geändertem Stand (`generation`).
+    pub fn with_progress(
+        &mut self,
+        rows: &Tracks,
+        generation: u64,
+        progress: impl Fn(&Path) -> Option<String>,
+    ) -> Tracks {
+        if let Some((src, g, out)) = &self.progressed {
+            if src.same(rows) && *g == generation {
+                return out.clone();
+            }
+        }
+        let changed: Vec<(usize, Option<String>)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(k, t)| {
+                let p = progress(&t.path);
+                (p != t.progress).then_some((k, p))
+            })
+            .collect();
+        let mut out = rows.clone();
+        if !changed.is_empty() {
+            let v: &mut Vec<TrackData> = &mut out;
+            for (k, p) in changed {
+                v[k].progress = p;
+            }
+        }
+        self.progressed = Some((rows.clone(), generation, out.clone()));
         out
     }
 }
@@ -1040,6 +1074,12 @@ pub struct FormWindow {
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
     saved_size: Option<(u32, u32)>,
+    /// R2c (BUG-058): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4).
+    acs4: bool,
+    /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
+    skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
+    /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
+    folds: std::collections::HashMap<String, (u32, u32)>,
     /// Alle Fenster versteckt (Infobereich, V1).
     hidden: bool,
     /// Schließen versteckt die Fenster im Infobereich (Einstellung, V1).
@@ -1134,6 +1174,9 @@ impl FormWindow {
             positions: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
+            acs4: skin.compatibility_mode == Some(4),
+            skin_frames: Default::default(),
+            folds: Default::default(),
             hidden: false,
             close_to_tray: false,
             info: None,
@@ -1579,6 +1622,14 @@ impl FormWindow {
             }
         }
         st.scheduler = scheduler;
+        // R2 (BUG-056): `acPlayerStop.Flashing` blinkt im Sekundentakt, solange „nach dem
+        // aktuellen Titel stoppen“ gewählt ist; `TrayControl.State` = im Infobereich
+        st.stop_after_current = live.session.nav.stop_after_current;
+        st.blink = st.stop_after_current
+            && std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .is_ok_and(|d| d.as_secs() % 2 == 1);
+        st.in_tray = self.hidden;
         if let Some(v) = live.muted {
             st.mute = true;
             st.volume = f64::from(v);
@@ -1597,6 +1648,13 @@ impl FormWindow {
                     .rows
                     .rated(&st.playlist, l.generation(), |p| l.rating(p));
             });
+        }
+        // R4: Hörstand der Podcast-Folgen vor Zeile 2
+        if let Some(live) = self.live.as_mut() {
+            let map = &self.pc.progress;
+            st.playlist = live
+                .rows
+                .with_progress(&st.playlist, self.pc.progress_gen, |p| map.get(p).cloned());
         }
         // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
         st.cover = st.track.as_ref().and_then(|t| {
@@ -1820,6 +1878,8 @@ impl WindowContent for FormWindow {
             let now = self.loaded.elapsed().as_millis() as u64;
             Duration::from_millis(t.saturating_sub(now).max(5))
         });
+        // R3: mit Signalbehandlung immer ein Takt (die Marke wird in `external` geprüft)
+        let base = base.or_else(|| crate::signals::installed().then_some(TICK));
         match (base, clock) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -2133,6 +2193,14 @@ impl WindowContent for FormWindow {
     }
 
     fn external(&mut self) -> Reaction {
+        // R3 (BUG-057): Signal beendet wie das Schließen (nicht in den Infobereich);
+        // gespeichert wird nach dem Ende der Ereignisschleife
+        if crate::signals::requested() {
+            return Reaction {
+                close: true,
+                ..Reaction::default()
+            };
+        }
         // gespeichertes „Immer im Vordergrund“ (V5)
         let on_top = self.pending_on_top.take();
         // Schlaftimer „JamPlayer beenden“ (X3)
@@ -4150,21 +4218,26 @@ mod tests {
             ["Mitte von Drei", "", "Lesezeichen hinzufügen"]
         );
         assert_eq!(bm[0].id, "bookmark:0");
+        // BUG-054 (H5e, R8): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet
+        // ist, kann er noch der vorige heißen (in make ci gesehen, auch vor H5e); jede Prüfung
+        // des aktuellen Titels wartet daher bis zu 5 s auf die Meldung
+        let current_becomes = |w: &mut FormWindow, k: usize| {
+            let start = std::time::Instant::now();
+            w.update();
+            while w.state().playlist_current != Some(k) && start.elapsed() < Duration::from_secs(5)
+            {
+                std::thread::sleep(Duration::from_millis(10));
+                w.update();
+            }
+            assert_eq!(w.state().playlist_current, Some(k));
+        };
         // anderen Titel spielen, dann das Lesezeichen
         win.commands.push(Command::PlayEntry(0));
         let mut r = Reaction::default();
         win.run_commands(&mut r);
-        win.update();
-        assert_eq!(win.state().playlist_current, Some(0));
+        current_becomes(&mut win, 0);
         assert!(win.run_menu_command("bookmark:0").redraw);
-        // BUG-054 (H5e): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet ist,
-        // kann er noch Titel 1 heißen (in make ci gesehen, auch vor H5e)
-        let start = std::time::Instant::now();
-        while win.state().playlist_current != Some(2) && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-            win.update();
-        }
-        assert_eq!(win.state().playlist_current, Some(2));
+        current_becomes(&mut win, 2);
         // Datei in keiner Playlist: wird angehängt
         let session = &mut win.live.as_mut().unwrap().session;
         session.bookmarks.add(jam_playlist::Bookmark {
@@ -4178,7 +4251,7 @@ mod tests {
         std::fs::copy(dir.join("lieder/1.wav"), dir.join("lieder/x.wav")).unwrap();
         assert!(win.run_menu_command("bookmark:1").redraw);
         assert_eq!(win.state().playlist.len(), 6);
-        assert_eq!(win.state().playlist_current, Some(5));
+        current_becomes(&mut win, 5);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -483,10 +483,20 @@ impl PcPane {
         }
         parts.push(match e.status {
             Status::New => tr("pc.status.new").to_owned(),
-            Status::Started => trf(
-                "pc.status.started",
-                &[("pos", &clock(e.position_ms / 1000))],
-            ),
+            // R4 (W1): Fortschritt in Prozent, dahinter die Stelle
+            Status::Started => match e.progress_percent() {
+                Some(p) => trf(
+                    "pc.status.progress",
+                    &[
+                        ("pct", &p.to_string()),
+                        ("pos", &clock(e.position_ms / 1000)),
+                    ],
+                ),
+                None => trf(
+                    "pc.status.started",
+                    &[("pos", &clock(e.position_ms / 1000))],
+                ),
+            },
             Status::Played => tr("pc.status.played").to_owned(),
         });
         if let Some((n, t)) = self.downloads.get(&(sub.to_owned(), e.guid.clone())) {

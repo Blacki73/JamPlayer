@@ -206,3 +206,9 @@ Im Terminal startet eine vorläufige Oberfläche (Playlists als Registerkarten, 
 `--line` gilt der Zeilenmodus: `p` Pause, `n`/`b` nächster/vorheriger Titel, `j 3` Titel 3, `s 42`
 springen, `+`/`-` Lautstärke, `l` Playlist, `r` Wiederholmodus, `z` Zufall, `k` nach diesem Titel
 anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.
+
+## Plattenplatz
+`target/debug/build` sammelt je Bau neue Ordner, die cargo nie entfernt (nach vielen `make ci` über
+100 GB, auch in Agenten-Arbeitskopien unter `.claude/worktrees/*/target`). `make clean-stale` löscht
+dort Ordner, die seit 3 Stunden (`STALE_MIN=180`) unbenutzt sind; ein laufender Bau bleibt unberührt.
+`make clean` entfernt alles.

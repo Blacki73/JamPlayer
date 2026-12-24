@@ -1644,6 +1644,10 @@ impl FormWindow {
     pub(super) fn ml_command(&mut self, a: &str, r: &mut Reaction) -> bool {
         let paths = || self.forms.ml.selected_paths();
         match a {
+            // R2c (BUG-058): eingebettet klappt `winvis` den Dock-Bereich auf bzw. zu
+            "MusicLibraryFrame.Visible" if self.form.docked_shown(ML_FORM).is_some() => {
+                return false
+            }
             "MusicLibraryFrame.Visible" => {
                 let open = !self.library_open();
                 r.redraw |= self.set_library_open(open);

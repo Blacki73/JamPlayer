@@ -264,9 +264,22 @@ fn window_layout_roundtrip() {
         library_open: true,
         library_split: Some(180),
         library_grouping: Some(2),
+        // R2c (BUG-058): Zustand je ACS4-Skin
+        skin_frames: [(
+            "klappen.acs4".to_owned(),
+            jam_session::state::SkinFrames {
+                playlist: true,
+                library: false,
+                w: 550,
+                h: 235,
+            },
+        )]
+        .into_iter()
+        .collect(),
     };
     let json = st.to_json();
     assert!(json.contains("visualization") && json.contains("scope"));
+    assert!(json.contains("klappen.acs4"));
     let back = SessionState::from_json(&json).unwrap();
     assert_eq!(back.windows, st.windows);
 }

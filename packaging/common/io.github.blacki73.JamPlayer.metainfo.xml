@@ -18,6 +18,9 @@
     <binary>jamplayer</binary>
   </provides>
   <releases>
+    <release version="0.11.0" date="2026-12-24">
+      <description><p>Testversion „Rückmeldungen“: Schnellinfo zeigt immer den überfahrenen Eintrag (auch in den Playlists Radio und Podcasts); Podcast-Fortschritt in Prozent, Fortsetzen aus der Playlist, „gehört“ erst am Ende, Sortierung nach Datum, einstellbarer Zielordner; „Hinzufügen“ im Kontextmenü mit Podcast und Radiosender; Aufklapplisten in den Einstellungen; Skins M5, Messa und Deep Dark wie im Original (Symbolknöpfe, kompakter Start von ACS4-Skins, Listen-Stile der Bibliothek); Strg+C bzw. kill speichern vor dem Beenden.</p></description>
+    </release>
     <release version="0.10.0" date="2026-12-24">
       <description><p>Testversion „Härtung“: gemeinsame Datenbank für Sitzung, Playlists, Bibliothek und Podcasts unter ~/.config/jamplayer (einmalige Übernahme der bisherigen Dateien, tägliche Sicherung, Prüfung beim Start); Rückgängig/Wiederholen in der Playlist; Einträge deaktivieren; ACS4-Skins vollständiger und schneller, Skins installieren (.aimppack), .aimppl4 und XSPF mit AIMP-Erweiterungen; Musepack SV7, Monkey's Audio mit Gleitkomma, DSDIFF mit DST, DSD als DoP; Fuzzing und abgefangene Abstürze; schneller bei großen Skins und Playlists.</p></description>
     </release>

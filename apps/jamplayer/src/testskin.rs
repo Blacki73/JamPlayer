@@ -839,6 +839,12 @@ fn simple_form(name: &str, bg: &str, controls: Vec<Element>) -> Resource {
 /// Liedtext, vier Knöpfe), `QFI` ([`QFI_SIZE`]: Dateiname, Schließen) und `TrayControl`
 /// ([`TRAY_SIZE`]: zwei Pegel, Knöpfe Wiederherstellen/Anheften/Im Vordergrund).
 pub fn skin_with_forms() -> Skin {
+    skin_with_forms_qfi("prvQFI")
+}
+
+/// R2c (BUG-055): wie [`skin_with_forms`], die Schnellinfo mit Quelle `qfi` (z. B.
+/// `prvPlayingFileInfo` wie ein Skin, der sie an die Wiedergabe bindet).
+pub fn skin_with_forms_qfi(qfi: &str) -> Skin {
     let mut s = skin_with_playlist();
     let text = |name: &str, r, template: &str, src: (&str, &str, &str)| {
         let mut props = vec![Element::new("property")
@@ -949,11 +955,11 @@ pub fn skin_with_forms() -> Skin {
                 "QName",
                 (4, 4, 100, 14),
                 "",
-                ("prvQFI", "FileName", "DisplayValue"),
+                (qfi, "FileName", "DisplayValue"),
             ),
             btn("QClose", QFI_CLOSE, "prvQFI", "ActionClose"),
-            cover_ctl("QCover", QFI_COVER, "prvQFI", true),
-            rating_ctl("QRating", QFI_RATING, "prvQFI"),
+            cover_ctl("QCover", QFI_COVER, qfi, true),
+            rating_ctl("QRating", QFI_RATING, qfi),
         ],
     ));
     let gauge = |name: &str, r, pin: &str| {
@@ -1276,6 +1282,13 @@ fn ml_form() -> Vec<Resource> {
 /// [`skin_with_forms`] als ACS5-Datei.
 pub fn acs5_forms() -> Vec<u8> {
     write_acs5(&skin_with_forms(), &[7u8; 16]).unwrap().data
+}
+
+/// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
+pub fn acs5_forms_qfi_playing() -> Vec<u8> {
+    write_acs5(&skin_with_forms_qfi("prvPlayingFileInfo"), &[7u8; 16])
+        .unwrap()
+        .data
 }
 
 /// [`skin_with_playlist`] als ACS5-Datei.
@@ -1823,4 +1836,342 @@ fn acs4_build(images: u32, big: u32, scripts: u32, groups: u32) -> Vec<u8> {
     let arc = archive(&toc, &area);
     let info = info_block("Viele Bilder", "Test", "", None);
     acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}
+
+/// R2c (BUG-058): Kopf des ACS4-Musters [`acs4_frames`] (laTop, Breite × Höhe).
+pub const FRAMES_TOP: (u32, u32) = (200, 40);
+/// R2c: Höhe der Playlist (`PlaylistFrame`, Bild 200×120) im ACS4-Muster.
+pub const FRAMES_PL_H: u32 = 120;
+/// R2c: Höhe der Musikbibliothek (`MusicLibraryFrame`, Bild 200×80) im ACS4-Muster.
+pub const FRAMES_ML_H: u32 = 80;
+/// R2d: `InitialSize`-Breite des Hauptformulars im ACS4-Muster (breiter als
+/// [`FRAMES_WIDE_THRESHOLD`]).
+pub const FRAMES_INITIAL_W: u32 = 400;
+/// R2d: `AutoHideParentSizeThreshold` des Containers `Wide` (rechts im Kopf, `AutoHide`).
+pub const FRAMES_WIDE_THRESHOLD: u32 = 300;
+/// R2c: Knopf `PlaylistFrame.Visible` → `Action` im Kopf.
+pub const FRAMES_PL_BTN: (i32, i32, i32, i32) = (10, 10, 20, 20);
+/// R2c: Knopf `MusicLibraryFrame.Visible` → `Action` im Kopf.
+pub const FRAMES_ML_BTN: (i32, i32, i32, i32) = (40, 10, 20, 20);
+
+/// R2c (BUG-058): eigenes ACS4-Muster nach den Befunden zu Messa und Deep Dark (keine fremden
+/// Daten): Hauptformular (`InitialSize` 200×240) mit Kopf [`FRAMES_TOP`] und den Knöpfen
+/// [`FRAMES_PL_BTN`] (`PlaylistFrame.Visible` → `Action`) und [`FRAMES_ML_BTN`]
+/// (`MusicLibraryFrame.Visible` → `Action`); darunter die Dock-Bereiche `MLSite` (laBottom,
+/// `ControlName = MusicLibraryFrame`) und `PLSite` (laClient, `ControlName = PlaylistFrame`)
+/// in ACS4-Schreibweise. Layouts als BXML (`.xml`), Bilder ACLIMG32 (`.img`). R2d: Kopf mit
+/// `SizeMinimal` 200,40, `InitialSize` [`FRAMES_INITIAL_W`] breit und rechts im Kopf ein
+/// Container `Wide` (60 breit, `AutoHide`, Schwelle [`FRAMES_WIDE_THRESHOLD`]) – wie die
+/// breite Knopfgruppe von Deep Dark.
+pub fn acs4_frames() -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
+    let (tw, th) = FRAMES_TOP;
+    let bind = |src: &str, pin: &str| {
+        Element::new("property").attr("name", "Bindings").child(
+            Element::new("link")
+                .attr("Source", src)
+                .attr("SourcePin", pin)
+                .attr("TargetPin", "Action"),
+        )
+    };
+    let knob = |name: &str, (x, y, w, h): (i32, i32, i32, i32), src: &str| {
+        Element::new("control")
+            .attr("class", "Button")
+            .attr("name", name)
+            .child(
+                Element::new("properties")
+                    .child(
+                        Element::new("property")
+                            .attr("name", "PlaceInfo")
+                            .attr("anchors", "1,1,0,0")
+                            .attr("margins", format!("{x},{y},0,0"))
+                            .attr("Size", format!("{w},{h}")),
+                    )
+                    .child(prop("Skin", "Knob.img"))
+                    .child(bind(src, "Visible")),
+            )
+    };
+    let mut top = item(
+        "LayoutContainer",
+        "Top",
+        vec![
+            prop("Alignment", "laTop"),
+            prop("Texture", "Head.img"),
+            prop("SizeMinimal", &format!("{tw},{th}")),
+        ],
+    );
+    top.children.push(
+        Element::new("controls")
+            .child(knob("BtnPlaylist", FRAMES_PL_BTN, "PlaylistFrame"))
+            .child(knob("BtnLibrary", FRAMES_ML_BTN, "MusicLibraryFrame")),
+    );
+    top.children.push(Element::new("items").child(item(
+        "LayoutContainer",
+        "Wide",
+        vec![
+            prop("Alignment", "laRight"),
+            prop("SizeMinimal", &format!("60,{th}")),
+            prop("AutoHide", "True"),
+            prop(
+                "AutoHideParentSizeThreshold",
+                &FRAMES_WIDE_THRESHOLD.to_string(),
+            ),
+        ],
+    )));
+    let site = |name: &str, align: &str, form: &str| {
+        item(
+            "LayoutDockSite",
+            name,
+            vec![prop("Alignment", align), prop("ControlName", form)],
+        )
+    };
+    let main = layout(vec![
+        top,
+        site("MLSite", "laBottom", "MusicLibraryFrame"),
+        site("PLSite", "laClient", "PlaylistFrame"),
+    ]);
+    let frame = |name: &str, tex: &str| {
+        layout(vec![item(
+            "LayoutContainer",
+            name,
+            vec![prop("Alignment", "laClient"), prop("Texture", tex)],
+        )])
+    };
+    let full = th + FRAMES_PL_H + FRAMES_ML_H;
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(
+                Element::new("form").attr("name", "AIMPMainForm").child(
+                    Element::new("properties")
+                        .child(prop("InitialSize", &format!("{FRAMES_INITIAL_W},{full}"))),
+                ),
+            )
+            .child(Element::new("form").attr("name", "PlaylistFrame"))
+            .child(Element::new("form").attr("name", "MusicLibraryFrame")),
+    );
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for (name, doc) in [
+        ("Schema", schema),
+        ("AIMPMainForm", main),
+        ("PlaylistFrame", frame("PLBody", "PLBody.img")),
+        ("MusicLibraryFrame", frame("MLBody", "MLBody.img")),
+    ] {
+        entries.push((
+            format!("{name}.xml"),
+            jam_skin_format::xml::write_bxml(&doc).unwrap(),
+        ));
+    }
+    for r in [
+        image("Head", tw, th, 1, |_, _, _| px(60, 60, 60)),
+        image("Knob", 20, 20, 1, |_, _, _| px(200, 200, 0)),
+        image("PLBody", tw, FRAMES_PL_H, 1, |_, _, _| px(0, 0, 200)),
+        image("MLBody", tw, FRAMES_ML_H, 1, |_, _, _| px(0, 160, 0)),
+    ] {
+        entries.push((format!("{}.img", r.name), r.data));
+    }
+    let mut area = Vec::new();
+    let mut toc = Vec::new();
+    for (n, d) in &entries {
+        toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+        area.extend_from_slice(d);
+    }
+    let arc = archive(&toc, &area);
+    let info = info_block("Klappen", "Test", "", None);
+    acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}
+
+/// R2 (BUG-056): Muster nach den Befunden des Spec-Teams zu M5 (eigener Nachbau, keine
+/// fremden Daten): [`skin_with_forms`], dazu Provider im Schema – Zähler `ShowHideArt3`
+/// (`Module` 2), Umschalter `VisWaveSeekBar` mit `Value1 = 0 AND Value2 = 2 AND Value3 = 0`,
+/// `Notificator` (`StringOperatorConcatenatorNotificator`) und `RadioCaptureStatusHelper`
+/// (`StringOperatorConcatenator`) an den Pins der Aufnahme, `NewCustomContextMenu1`
+/// (`CustomContextMenu`) – und in der Schnellinfo `QFI` Elemente mit den genannten Quellen,
+/// Aktionen und Menüs (je 4×4 rechts unten gestapelt).
+pub fn skin_r2() -> Skin {
+    let mut s = skin_with_forms();
+    let link = |src: &str, pin: &str, target: &str| {
+        Element::new("link")
+            .attr("Source", src)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", target)
+    };
+    let provider = |name: &str, class: &str, props: Vec<Element>, links: Vec<Element>| {
+        let mut p = Element::new("properties");
+        p.children = props;
+        if !links.is_empty() {
+            let mut b = Element::new("property").attr("name", "Bindings");
+            b.children = links;
+            p.children.push(b);
+        }
+        Element::new("provider")
+            .attr("name", name)
+            .attr("class", class)
+            .child(p)
+    };
+    let providers = Element::new("providers")
+        .child(provider(
+            "ShowHideArt3",
+            "LogicalOperatorCounter",
+            vec![prop("Module", "2")],
+            vec![],
+        ))
+        .child(provider(
+            "VisWaveSeekBar",
+            "LogicalOperatorCommutator",
+            vec![prop(
+                "Expression",
+                "Value1 = 0 AND Value2 = 2 AND Value3 = 0",
+            )],
+            vec![
+                link("prvPlayerState", "State", "Value1"),
+                link("acPlayerRepeat", "State", "Value2"),
+                link("acPlayerShuffle", "State", "Value3"),
+            ],
+        ))
+        .child(provider(
+            "Notificator",
+            "StringOperatorConcatenatorNotificator",
+            vec![prop("Expression", "%TextValue1 / %TextValue2")],
+            vec![
+                link("acPlayerRadioCapture", "RecordingFileName", "Value1"),
+                link("prvPlaylistManager", "ActivePlaylistName", "Value2"),
+            ],
+        ))
+        .child(provider(
+            "RadioCaptureStatusHelper",
+            "StringOperatorConcatenator",
+            vec![prop("Expression", "%Value1")],
+            vec![link("acPlayerRadioCapture", "State", "Value1")],
+        ))
+        .child(provider(
+            "NewCustomContextMenu1",
+            "CustomContextMenu",
+            vec![],
+            vec![],
+        ));
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut root = jam_skin_format::xml::read_sxml(&r.data)
+                .unwrap()
+                .roots
+                .remove(0);
+            root.children.push(providers.clone());
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    // Elemente der Schnellinfo, je 4×4 rechts unten
+    let mut k = 0;
+    let mut at = || {
+        k += 1;
+        (136 - (k % 8) * 4, 36 - (k / 8) * 4, 4, 4)
+    };
+    let shown = |name: &str, r, src: &str, pin: &str, expr: Option<&str>| {
+        let mut l = Element::new("link")
+            .attr("Source", src)
+            .attr("SourcePin", pin)
+            .attr("TargetPin", "Visibility");
+        if let Some(x) = expr {
+            l = l.attr("Expression", x);
+        }
+        let (x, y, w, h) = r;
+        Element::new("control")
+            .attr("class", "TextDisplay")
+            .attr("name", name)
+            .child(
+                Element::new("properties")
+                    .child(
+                        Element::new("property")
+                            .attr("name", "PlaceInfo")
+                            .attr("anchors", "1,1,0,0")
+                            .attr("margins", format!("{x},{y},0,0"))
+                            .attr("Size", format!("{w},{h}")),
+                    )
+                    .child(Element::new("property").attr("name", "Bindings").child(l)),
+            )
+    };
+    let act = |name: &str, r, src: &str, pin: &str| {
+        bound_at(
+            "Button",
+            name,
+            r,
+            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+            (src, pin, "Action"),
+        )
+    };
+    let mut controls = vec![
+        bound_at(
+            "TextDisplay",
+            "QName",
+            (4, 4, 100, 14),
+            vec![Element::new("property")
+                .attr("name", "Font")
+                .child(prop("Color", "-1"))],
+            ("prvQFI", "FileName", "DisplayValue"),
+        ),
+        act("QClose", QFI_CLOSE, "prvQFI", "ActionClose"),
+        cover_ctl("QCover", QFI_COVER, "prvQFI", true),
+        rating_ctl("QRating", QFI_RATING, "prvQFI"),
+        // (a) Ausdrücke mit Ersatz-Rangfolge
+        shown(
+            "SizeAnimTimer1",
+            at(),
+            "prvPlayerState",
+            "State",
+            Some("Value > 0 AND Value < 39"),
+        ),
+        shown("WaveBar", at(), "VisWaveSeekBar", "Result", None),
+    ];
+    // (b) Quellen
+    for (src, pin) in [
+        ("acPlayerRadioCapture", "State"),
+        ("acPlayerRadioCapture", "Flashing"),
+        ("acPlayerRadioCapture", "RecordingFileName"),
+        ("acPlayerStop", "Flashing"),
+        ("acPlayerPauseOnNextTrack", "Flashing"),
+        ("prvScheduler", "Flashing"),
+        ("TrayControl", "State"),
+        ("prvPlayerState", "TrackDuration"),
+        ("prvPlayerState", "TrackPosition"),
+        ("prvPlayerState", "TrackSelection"),
+        ("prvPlaylistManager", "ActivePlaylistName"),
+        ("Notificator", "Result"),
+        ("RadioCaptureStatusHelper", "Result"),
+    ] {
+        let name = format!("Src{src}{pin}");
+        controls.push(shown(&name, at(), src, pin, None));
+    }
+    // (c) Aktionen, R1
+    for (name, src, pin) in [
+        ("ToTray", "TrayControl", "MinimizedToTray"),
+        ("ArtToggle", "ShowHideArt3", "Position"),
+        ("CustomMenu", "NewCustomContextMenu1", "ContextMenu"),
+        (
+            "InfoAtCursor",
+            "acPlayableFileShowFileInfoAtCursor",
+            "Action",
+        ),
+        ("QFolder", "prvQFI", "FileName"),
+    ] {
+        controls.push(act(name, at(), src, pin));
+    }
+    // (d) Menüs
+    for m in [
+        "pmNewPlaylist",
+        "pmPlaylistTabs",
+        "pmTray",
+        "CopyToClipboardContextMenu",
+    ] {
+        controls.push(menu_button(m, at(), m));
+    }
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "QFI" {
+            *r = simple_form("QFI", "QFIBg", controls.clone());
+        }
+    }
+    s
+}
+
+/// [`skin_r2`] als ACS5-Datei.
+pub fn acs5_r2() -> Vec<u8> {
+    write_acs5(&skin_r2(), &[7u8; 16]).unwrap().data
 }

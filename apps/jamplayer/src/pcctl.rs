@@ -10,7 +10,15 @@
 //! vorhandene Zeile wird wiederverwendet) und startet sie – geladen von der Platte, sonst
 //! gestreamt (spulbar über Range-Anfragen). Eine gemerkte Position wird angesprungen. Der
 //! Takt merkt die Position der laufenden Folge (gespeichert alle 10 s, bei Pause, Wechsel
-//! und Programmende); ab 95 % gilt die Folge als gehört.
+//! und Programmende); gehört ist sie, wenn der Rest unter 30 s bzw. 2 % der Dauer liegt
+//! (R4, W2) oder von Hand markiert. Wird eine Folge aus der Playlist gestartet (nicht über das
+//! Podcast-Fenster), springt der Takt beim Wechsel ebenso an die gemerkte Stelle (R4).
+//!
+//! **Hörstand (R4, W1):** je Folge in Prozent im Podcast-Fenster und vor Zeile 2 der Playlist
+//! (`TrackData::progress`, „30 %“, „gehört“). **Reihenfolge (R5, W3):** Einstellung
+//! `podcasts.sort`, Vorgabe neueste zuerst (Datum der Veröffentlichung, `Entry::date`).
+//! **Zielordner (R7, W6):** neue Downloads unter `podcasts.folder` bzw.
+//! `<Musikordner>/Podcasts/<Abo>`; ältere bleiben, wo sie sind (`Episode::dir`).
 //!
 //! **Playlist „Podcasts“ (F6c, Wunsch des Projektinhabers):** enthält je Abo (Reihenfolge der
 //! Abos) dessen **ungehörte** Folgen in Feed-Reihenfolge. Album = Titel des Podcasts (die
@@ -34,6 +42,7 @@ use jam_net::podcast::{self, Fetched, Library, Status};
 use jam_net::Client;
 use jam_render::window::{ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
 use jam_render::Surface;
+use jam_session::settings::PodcastSort;
 
 use super::FormWindow;
 use crate::i18n::{tr, trf};
@@ -52,7 +61,7 @@ const MIN_POSITION_MS: u64 = 2000;
 enum Msg {
     Fetched(String, Result<Fetched, String>),
     Progress(String, String, u64, Option<u64>),
-    Downloaded(String, String, Result<String, String>),
+    Downloaded(String, String, Result<PathBuf, String>),
     Image(String, Option<PathBuf>),
     Opml(bool, Choice),
     /// Ergebnis der Podcast-Suche (F6c)
@@ -88,6 +97,43 @@ pub struct PcState {
     pub search: Option<SearchPane>,
     /// Suchquelle (austauschbar; Vorgabe iTunes Search API)
     pub source: Option<Arc<dyn PodcastSource>>,
+    /// R4: Hörstand je Datei bzw. Adresse für die Playlist und sein Stand
+    pub progress: HashMap<PathBuf, String>,
+    pub progress_gen: u64,
+    /// R4: zuletzt gesehene Stelle der laufenden Folge (Abo, Kennung, Position, Dauer in ms),
+    /// um das natürliche Ende zwischen zwei Takten zu erkennen
+    last_pos: Option<((String, String), u64, u64)>,
+}
+
+/// R4: Endet die Wiedergabe höchstens so weit vor dem Ende (Wechsel bzw. Stopp), zählt das
+/// als Ende (die Takte sehen die letzten Millisekunden nicht immer).
+const END_SLACK_MS: u64 = 1000;
+
+/// Hörstand einer Folge für die Anzeige (R4): neu → nichts, angefangen → „30 %“ (ohne Dauer
+/// „angefangen (mm:ss)“), gehört → „gehört“.
+pub fn progress_label(e: &podcast::Episode) -> Option<String> {
+    match e.status {
+        Status::New => None,
+        Status::Played => Some(tr("pc.status.played").to_owned()),
+        Status::Started => Some(match e.progress_percent() {
+            Some(p) => trf("pc.progress", &[("pct", &p.to_string())]),
+            None => trf(
+                "pc.status.started",
+                &[("pos", &crate::pcwin::clock(e.position_ms / 1000))],
+            ),
+        }),
+    }
+}
+
+/// R7: Vorgabe-Zielordner der Folgen: `<Musikordner>/Podcasts`.
+pub fn default_folder() -> PathBuf {
+    crate::radio::music_dir().join("Podcasts")
+}
+
+/// Datum der Veröffentlichung als sortierbarer Text (UTC, `JJJJ-MM-TT hh:mm`, R5).
+fn published_text(t: Option<i64>) -> Option<String> {
+    let d = chrono::DateTime::from_timestamp(t?, 0)?;
+    Some(d.format("%Y-%m-%d %H:%M").to_string())
 }
 
 impl PcState {
@@ -155,6 +201,92 @@ impl FormWindow {
             (None, None) => Library::load(None),
         };
         self.pc.lib = Some(lib);
+        self.pc_refresh_progress();
+    }
+
+    /// Podcast-Folgen, auf die das Kontextmenü der Playlist wirkt (R4): (Abo-Adresse,
+    /// Kennung, angefangen oder gehört, gehört).
+    pub fn pc_menu_episodes(&self) -> Vec<(String, String, bool, bool)> {
+        let Some(lib) = self.pc.lib.as_ref() else {
+            return Vec::new();
+        };
+        self.playlist_menu_locations()
+            .iter()
+            .filter_map(|p| {
+                let (k, g) = lib.locate(p)?;
+                let s = &lib.subs[k];
+                let e = s.episodes.iter().find(|e| e.guid == g)?;
+                Some((
+                    s.url.clone(),
+                    g,
+                    e.status != Status::New,
+                    e.status == Status::Played,
+                ))
+            })
+            .collect()
+    }
+
+    /// „Als gehört markieren“ bzw. „Als nicht gehört markieren“ aus der Playlist (R4):
+    /// Fortschritt 100 % bzw. 0.
+    pub fn pc_mark_menu(&mut self, played: bool) -> bool {
+        let eps = self.pc_menu_episodes();
+        if eps.is_empty() {
+            return false;
+        }
+        let t = now();
+        let lib = self.pc_lib();
+        for (u, g, _, _) in &eps {
+            if let Some(k) = lib.find(u) {
+                if let Some(e) = lib.subs[k].episode_mut(g) {
+                    e.mark_played(played, t);
+                }
+            }
+        }
+        // die laufende Folge nicht gleich wieder fortschreiben (Stand der Markierung gilt)
+        self.pc.dirty = false;
+        self.pc_save();
+        self.pc_sync_pane();
+        self.pc_sync_playlist();
+        self.update();
+        true
+    }
+
+    /// Nach Datum sortieren (R5): die Playlist „Podcasts“ über die Einstellung (bleibt beim
+    /// Abgleich), andere Playlists einmalig nach `Entry::date`.
+    pub fn sort_by_date(&mut self, newest_first: bool) -> bool {
+        let podcasts = self.live.as_ref().is_some_and(|l| {
+            let s = &l.session;
+            super::shown_playlist(s)
+                .and_then(|id| s.playlists.get(id))
+                .is_some_and(|p| p.name == PODCAST_PLAYLIST && p.smart.is_none())
+        });
+        if podcasts {
+            self.settings.podcasts.sort = if newest_first {
+                PodcastSort::NewestFirst
+            } else {
+                PodcastSort::OldestFirst
+            };
+            self.save_settings();
+            self.pc_sync_playlist();
+            self.update();
+            return true;
+        }
+        let Some(live) = self.live.as_mut() else {
+            return false;
+        };
+        let s = &mut live.session;
+        let Some(id) = super::shown_playlist(s) else {
+            return false;
+        };
+        let Ok(list) = s.playlists.get_mut(id) else {
+            return false;
+        };
+        if let Err(e) = list.sort(jam_playlist::SortKey::Date, newest_first) {
+            eprintln!("Playlist nicht geändert: {e}");
+        }
+        s.refresh();
+        self.update();
+        true
     }
 
     fn pc_lib(&mut self) -> &mut Library {
@@ -171,6 +303,45 @@ impl FormWindow {
         self.pc.dirty = false;
         self.pc.saved_at = Some(Instant::now());
         self.pc.pl_dirty = true;
+        self.pc_refresh_progress();
+    }
+
+    /// Hörstand je Datei bzw. Adresse neu bilden (R4); `true` bei Änderung.
+    pub fn pc_refresh_progress(&mut self) -> bool {
+        let Some(lib) = self.pc.lib.as_ref() else {
+            return false;
+        };
+        let mut m = HashMap::new();
+        for (k, s) in lib.subs.iter().enumerate() {
+            for e in &s.episodes {
+                let Some(label) = progress_label(e) else {
+                    continue;
+                };
+                if let Some(p) = lib.file_location(k, e) {
+                    m.insert(p, label.clone());
+                }
+                m.insert(PathBuf::from(&e.url), label);
+            }
+        }
+        if m == self.pc.progress {
+            return false;
+        }
+        self.pc.progress = m;
+        self.pc.progress_gen += 1;
+        true
+    }
+
+    /// R7: Zielordner neuer Folgen: Einstellung, sonst `<Musikordner>/Podcasts`. In Tests
+    /// ohne Einstellung der bisherige Ort (nie der echte Musikordner).
+    pub fn pc_download_root(&self) -> Option<PathBuf> {
+        let f = self.settings.podcasts.folder.trim();
+        if !f.is_empty() {
+            return Some(PathBuf::from(f));
+        }
+        if cfg!(test) || self.pc.dir.is_some() {
+            return None;
+        }
+        Some(default_folder())
     }
 
     /// Eintrag der Playlist „Podcasts“ für Folge `guid` des Abos `k`.
@@ -187,6 +358,8 @@ impl FormWindow {
             artist: Some(if author.is_empty() { s.name() } else { author }.to_owned()),
             album: Some(s.name().to_owned()),
             duration: e.duration_secs.map(|d| Duration::from_secs(u64::from(d))),
+            // R5: Veröffentlichung, sortierbar
+            date: published_text(e.published),
             ..Default::default()
         }
     }
@@ -208,6 +381,21 @@ impl FormWindow {
             for e in s.episodes.iter().filter(|e| e.status != Status::Played) {
                 wanted.push(Self::pc_entry(lib, k, e));
             }
+        }
+        // R5: nach Veröffentlichung (ohne Datum am Ende, sonst stabil in Feed-Reihenfolge)
+        let newest = match self.settings.podcasts.sort {
+            PodcastSort::Feed => None,
+            PodcastSort::NewestFirst => Some(true),
+            PodcastSort::OldestFirst => Some(false),
+        };
+        if let Some(desc) = newest {
+            wanted.sort_by(|a, b| match (&a.date, &b.date) {
+                (Some(x), Some(y)) if desc => y.cmp(x),
+                (Some(x), Some(y)) => x.cmp(y),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            });
         }
         let s = &mut live.session;
         let existing = s
@@ -656,14 +844,22 @@ impl FormWindow {
                     p.downloads.remove(&(url.clone(), guid.clone()));
                 }
                 match r {
-                    Ok(name) => {
+                    Ok(path) => {
                         if debug {
-                            eprintln!("Podcasts: geladen {name}");
+                            eprintln!("Podcasts: geladen {}", path.display());
                         }
                         if let Some(lib) = self.pc.lib.as_mut() {
                             if let Some(k) = lib.find(&url) {
                                 if let Some(e) = lib.subs[k].episode_mut(&guid) {
-                                    e.file = name;
+                                    // R7: Name und Ordner (bleibt bei späterem Wechsel)
+                                    e.file = path
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_default();
+                                    e.dir = path
+                                        .parent()
+                                        .map(|d| d.to_string_lossy().into_owned())
+                                        .unwrap_or_default();
                                 }
                             }
                         }
@@ -802,7 +998,10 @@ impl FormWindow {
         if self.pc.downloads.contains_key(&key) {
             return;
         }
+        // R7: Zielordner nach den Einstellungen (ältere Folgen bleiben, wo sie sind)
+        let target = self.pc_download_root();
         let lib = self.pc_lib();
+        lib.download_root = target;
         let Some(k) = lib.find(url) else {
             return;
         };
@@ -835,14 +1034,9 @@ impl FormWindow {
                     let _ = tx2.send(Msg::Progress(u.clone(), g.clone(), n, t));
                 }
             };
-            let r = podcast::download(
-                &Client::new(),
-                &src,
-                &dir.join(&name),
-                &mut progress,
-                &cancel,
-            )
-            .map(|()| name);
+            let dest = dir.join(&name);
+            let r = podcast::download(&Client::new(), &src, &dest, &mut progress, &cancel)
+                .map(|()| dest);
             let _ = tx.send(Msg::Downloaded(key.0, key.1, r));
         });
     }
@@ -968,18 +1162,82 @@ impl FormWindow {
                 .unwrap_or_default();
             (url, g.clone())
         });
+        // R4: natürliches Ende (Wechsel oder Stopp kurz vor dem Ende) → gehört
+        let stopped = cur
+            .as_ref()
+            .is_none_or(|(_, _, _, st)| *st == PlayerState::Stopped);
+        let mut ended = false;
+        if let Some((old, pos, dur)) = self.pc.last_pos.clone() {
+            if self.pc.playing != key || stopped {
+                self.pc.last_pos = None;
+                if dur > 0 && pos + END_SLACK_MS >= dur {
+                    let t = now();
+                    let e = self.pc.lib.as_mut().and_then(|l| {
+                        let k = l.find(&old.0)?;
+                        l.subs[k].episode_mut(&old.1)
+                    });
+                    if let Some(e) = e.filter(|e| e.status != Status::Played) {
+                        if super::debug_enabled() {
+                            eprintln!("Podcasts: gehört „{}“ (Ende)", e.title);
+                        }
+                        e.mark_played(true, t);
+                        self.pc.dirty = true;
+                        ended = true;
+                    }
+                }
+            }
+        }
+        if ended {
+            self.pc_save();
+            self.pc_sync_pane();
+            changed = true;
+        }
         // Wechsel bzw. Ende: alte Folge speichern
+        let mut resume = None;
         if self.pc.playing != key {
             if self.pc.dirty {
                 self.pc_save();
                 changed = true;
             }
             self.pc.playing = key.clone();
+            // R4: aus der Playlist gestartet → an die gemerkte Stelle (über das Fenster
+            // springt `pc_play` selbst und setzt `playing` vorher)
+            if let (Some((k, g)), Some((_, _, pos, _))) = (&located, &cur) {
+                let e = self
+                    .pc
+                    .lib
+                    .as_ref()
+                    .and_then(|l| l.subs[*k].episodes.iter().find(|e| e.guid == *g));
+                if let Some(e) = e {
+                    if e.status != Status::Played
+                        && e.position_ms > MIN_POSITION_MS
+                        && (pos.as_millis() as u64) < MIN_POSITION_MS
+                    {
+                        resume = Some(Duration::from_millis(e.position_ms));
+                    }
+                }
+            }
+        }
+        if let Some(r) = resume {
+            if super::debug_enabled() {
+                eprintln!("Podcasts: setze fort ab {} ms", r.as_millis());
+            }
+            if let Some(l) = self.live.as_mut() {
+                l.session.seek(r);
+            }
+            self.pc.saved_at = Some(Instant::now());
+            return true;
         }
         let (Some((k, guid)), Some((_, dur, pos, state))) = (located, cur) else {
             return changed;
         };
         let pos_ms = pos.as_millis() as u64;
+        if state == PlayerState::Playing {
+            if let Some(key) = &self.pc.playing {
+                let d = dur.map_or(0, |d| d.as_millis() as u64);
+                self.pc.last_pos = Some((key.clone(), pos_ms, d));
+            }
+        }
         if state != PlayerState::Stopped && pos_ms >= MIN_POSITION_MS {
             let dur_ms = dur.map(|d| d.as_millis() as u64);
             let t = now();
@@ -1001,6 +1259,8 @@ impl FormWindow {
                         changed = true;
                     } else if before != (e.status, e.position_ms / 1000) {
                         self.pc.dirty = true;
+                        // R4: Hörstand in der Playlist nachführen
+                        changed |= self.pc_refresh_progress();
                     }
                 }
             }
@@ -1222,6 +1482,7 @@ mod tests {
     use super::super::{load_skin, MAIN_FORM};
     use super::*;
     use crate::testskin;
+    use jam_skin_engine::ListKey;
 
     /// WAV 8 kHz mono, `secs` Sekunden Stille.
     fn wav(secs: u32) -> Vec<u8> {
@@ -1277,6 +1538,27 @@ mod tests {
                             .ok()
                     });
                     lg.lock().unwrap().push(format!("{path} {range:?}"));
+                    // R4/R5: zwei Folgen mit Datum, die ältere zuerst im Feed
+                    if path == "/feed2.xml" {
+                        let body = format!(
+                            "<rss><channel><title>Zwei-Folgen-Podcast</title>\
+                             <item><title>Alte Folge</title><guid>alt</guid>\
+                             <pubDate>Mon, 30 Nov 2026 08:00:00 GMT</pubDate>\
+                             <enclosure url=\"{base}/alt.wav\" type=\"audio/wav\"/>\
+                             <itunes:duration>20</itunes:duration></item>\
+                             <item><title>Neue Folge</title><guid>neu</guid>\
+                             <pubDate>Tue, 15 Dec 2026 08:00:00 GMT</pubDate>\
+                             <enclosure url=\"{base}/neu.wav\" type=\"audio/wav\"/>\
+                             <itunes:duration>20</itunes:duration></item>\
+                             </channel></rss>"
+                        );
+                        let _ = write!(
+                            s,
+                            "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        );
+                        return;
+                    }
                     if path == "/feed.xml" {
                         let body = format!(
                             "<rss><channel><title>Attrappen-Podcast</title><item>\
@@ -1333,8 +1615,9 @@ mod tests {
         win.pc.lib.as_ref().unwrap().subs[0].episodes[0].clone()
     }
 
-    /// Abonnieren, streamen, Position merken (auch auf der Platte), fortsetzen, gehört ab
-    /// 95 %, laden und von der Platte spielen, Abo entfernen.
+    /// Abonnieren, streamen, Position merken (auch auf der Platte), fortsetzen, gehört kurz
+    /// vor dem Ende (R4: Rest unter 2 % von 20 s), laden und von der Platte spielen, Abo
+    /// entfernen.
     #[test]
     fn subscribe_stream_resume_played_download() {
         let (base, log) = mock();
@@ -1459,6 +1742,202 @@ mod tests {
         assert!(win.pc.lib.as_ref().unwrap().subs.is_empty());
         win.pc_close();
         assert!(win.pc.pane.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R4/R5: Reihenfolge nach Veröffentlichung (Vorgabe neueste zuerst, umschaltbar über das
+    /// Sortiermenü), Hörstand „30 %“ im Fenster und in der Playlist, Fortsetzen beim Start aus
+    /// der Playlist, „gehört“ am Ende, Markieren über das Kontextmenü der Playlist, Menüpunkte
+    /// unter „Hinzufügen“.
+    #[test]
+    fn progress_resume_sort_and_menus() {
+        let (base, _log) = mock();
+        let dir = std::env::temp_dir().join(format!("jam-r4-pc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (player, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
+        player.set_volume(0.0);
+        crate::radio::attach(&player, 2, 0);
+        std::thread::spawn(move || {
+            let mut buf = vec![0f32; 160];
+            for _ in 0..6000 {
+                pipe.pull(&mut buf);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let mut session = Session::new(player, 1);
+        session.playlists.create("Default");
+        let (skin, _) = load_skin(&testskin::acs5_playlist()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        win.pc.dir = Some(dir.clone());
+        win.set_settings(Settings::default(), None);
+        let feed = format!("{base}/feed2.xml");
+        assert!(win.pc_subscribe(&feed));
+        wait(&mut win, "Feed nicht abgerufen", |w| {
+            w.pc.lib.as_ref().unwrap().subs[0].checked > 0
+        });
+        win.pc_sync_playlist();
+        let titles = |w: &FormWindow| -> Vec<String> {
+            let s = &w.live.as_ref().unwrap().session;
+            let pl = s
+                .playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap();
+            pl.entries()
+                .iter()
+                .map(|e| e.title.clone().unwrap_or_default())
+                .collect()
+        };
+        // R5: Vorgabe neueste zuerst
+        assert_eq!(titles(&win), ["Neue Folge", "Alte Folge"]);
+        let id = {
+            let s = &mut win.live.as_mut().unwrap().session;
+            let id = s
+                .playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap()
+                .id;
+            s.playlists.set_active(id).unwrap();
+            id
+        };
+        win.update();
+        // Sortiermenü und „Hinzufügen“ (R5, W3/W4)
+        let menu = win.playlist_menu();
+        let sub = |id: &str| {
+            menu.iter()
+                .find(|m| m.id == id)
+                .unwrap()
+                .submenu
+                .iter()
+                .flatten()
+                .map(|m| m.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(sub("sort").contains(&"sort.date_asc".to_owned()));
+        assert!(sub("sort").contains(&"sort.date_desc".to_owned()));
+        let add = sub("add");
+        assert!(add.ends_with(&["podcast.subscribe".to_owned(), "radio.browser".to_owned()]));
+        assert!(win.run_menu_command("sort.date_asc").redraw);
+        assert_eq!(win.settings.podcasts.sort, PodcastSort::OldestFirst);
+        assert_eq!(titles(&win), ["Alte Folge", "Neue Folge"]);
+        win.pc_sync_playlist();
+        assert_eq!(
+            titles(&win),
+            ["Alte Folge", "Neue Folge"],
+            "bleibt beim Abgleich"
+        );
+        assert!(win.run_menu_command("sort.date_desc").redraw);
+        assert_eq!(titles(&win), ["Neue Folge", "Alte Folge"]);
+        // Abspielen über das Fenster, Abbruch bei 30 %
+        assert!(win.pc_play(&feed, "neu"));
+        let neu = |w: &FormWindow| {
+            w.pc.lib.as_ref().unwrap().subs[0]
+                .episodes
+                .iter()
+                .find(|e| e.guid == "neu")
+                .unwrap()
+                .clone()
+        };
+        wait(&mut win, "Position nicht gemerkt", |w| {
+            neu(w).position_ms >= 6000
+        });
+        win.live.as_mut().unwrap().session.stop();
+        // genau 30 % (Takte sind ungenau): Stand setzen und speichern
+        {
+            let lib = win.pc.lib.as_mut().unwrap();
+            let e = lib.subs[0].episode_mut("neu").unwrap();
+            e.set_position(6_000, Some(20_000), 1);
+        }
+        win.pc_save();
+        assert_eq!(neu(&win).progress_percent(), Some(30));
+        let pane_text = {
+            let p = win.pc.pane.as_ref().unwrap();
+            p.details(&feed, &neu(&win))
+        };
+        assert!(pane_text.contains("30 % (0:06)"), "{pane_text}");
+        win.update();
+        let row = win
+            .state()
+            .playlist
+            .iter()
+            .find(|t| t.path == Path::new(&neu(&win).url))
+            .unwrap_or_else(|| {
+                let rows: Vec<_> = win
+                    .state()
+                    .playlist
+                    .iter()
+                    .map(|t| t.path.clone())
+                    .collect();
+                panic!("{rows:?} / {:?}", neu(&win).url)
+            })
+            .clone();
+        assert_eq!(row.progress.as_deref(), Some("30 %"));
+        // aus der Playlist starten (Eintrag 0): fortgesetzt ab 6 s
+        let _ = win.list_key(ListKey::Home);
+        win.commands.push(super::super::Command::PlayEntry(0));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        wait(&mut win, "nicht fortgesetzt", |w| {
+            let s = &w.live.as_ref().unwrap().session;
+            s.state() == PlayerState::Playing && s.position().as_millis() >= 5_500
+        });
+        // ans Ende: gehört (natürliches Ende, Wechsel auf die nächste Folge)
+        win.live
+            .as_mut()
+            .unwrap()
+            .session
+            .seek(Duration::from_millis(18_500));
+        wait(&mut win, "nicht gehört", |w| {
+            neu(w).status == Status::Played
+        });
+        win.live.as_mut().unwrap().session.stop();
+        assert_eq!(neu(&win).progress_percent(), Some(100));
+        // Kontextmenü: laufende (gehörte) Folge steht noch in der Liste → nicht gehört
+        win.list_form_mut().key_playlist_select(&[0]);
+        let menu = win.playlist_menu();
+        let item = |id: &str| menu.iter().find(|m| m.id == id).cloned();
+        let focused = win
+            .list_form()
+            .key_playlist_ui()
+            .and_then(|u| u.focused_item());
+        assert_eq!(focused, Some(0));
+        let k0 = titles(&win)[0].clone();
+        let g0 = if k0 == "Neue Folge" { "neu" } else { "alt" };
+        let e0 = win.pc.lib.as_ref().unwrap().subs[0]
+            .episodes
+            .iter()
+            .find(|e| e.guid == g0)
+            .unwrap()
+            .clone();
+        assert_eq!(
+            item("pc.mark_played").map(|m| m.enabled),
+            Some(e0.status != Status::Played)
+        );
+        assert!(win.run_menu_command("pc.mark_played").redraw);
+        let e0 = win.pc.lib.as_ref().unwrap().subs[0]
+            .episodes
+            .iter()
+            .find(|e| e.guid == g0)
+            .unwrap()
+            .clone();
+        assert_eq!(e0.status, Status::Played);
+        let _ = id;
+        // „Als nicht gehört markieren“ auf der (jetzt) ersten Zeile setzt auf 0 zurück
+        win.list_form_mut().key_playlist_select(&[0]);
+        assert!(win.run_menu_command("pc.mark_unplayed").redraw);
+        let first = titles(&win)[0].clone();
+        let g = if first == "Neue Folge" { "neu" } else { "alt" };
+        let e = win.pc.lib.as_ref().unwrap().subs[0]
+            .episodes
+            .iter()
+            .find(|e| e.guid == g)
+            .unwrap()
+            .clone();
+        assert_eq!((e.status, e.position_ms), (Status::New, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
