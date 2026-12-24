@@ -857,6 +857,11 @@ Vorlage:
 - Symptom: Knöpfe, Reiter, Aufklapplisten und deren Einträge zeigen weder beim Überfahren noch beim Drücken eine Veränderung – gilt für alle eigenen Dialoge.
 - Erwartet: Zustände normal / Hover / gedrückt / deaktiviert / Tastaturfokus für alle Bedienelemente, Hover-Hervorhebung der Einträge in geöffneten Aufklapplisten, Farben aus dem Farbschema der eigenen Oberfläche (heller/dunkler als Grundfarbe, Akzent für gedrückt und Fokus).
 
-## BUG-074: M5: Playlist lässt sich nicht abdocken [UNBESTÄTIGT, ob Fehler]
-- Status: zu prüfen (Frage des Projektinhabers am 2026-12-24, Stand 0.12.0)
+## BUG-074: M5: Playlist lässt sich nicht abdocken
+- Status: offen, als Fehler bestätigt (Frage des Projektinhabers am 2026-12-24, Stand 0.12.0)
 - Befund Spec-Team (Skin-Daten): M5 nutzt wie Messa den Zustand `playlistframe.Docked` (Elemente nur im abgedockten Zustand sichtbar), die Playlist liegt in einer `LayoutDockSite` neben der Bibliothek. Ein Knopf mit Abdock-Aktion fehlt in beiden Skins. Ob und wie AIMP bei M5 das Abdocken anbietet, prüft das Spec-Team in der Referenzumgebung.
+
+## Befund Spec-Team zu BUG-061/072/074 (2026-12-24, AIMP 5.40 Referenzumgebung)
+- **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).
+- **Maximieren** in der abgedockten Playlist wirkt auf das Playlist-Fenster (es rückt auf −3,−3 und schaltet in den maximierten Zustand, Kopf ändert sich), nicht auf das Hauptfenster (`u-d.png`; Xvfb ohne Fensterverwaltung ändert die Größe nicht).
+- **M5:** Ziehen des Playlist-Reiterkopfs dockt die Playlist ebenso ab (Fenster „Playlist“ 290×345, Kopf mit Maximieren/Schließen); das Hauptfenster behält 752×511, die Bibliothek nimmt die frei gewordene Breite ein (`m5-c.png`). BUG-074 ist also ein Fehler von JamPlayer.
