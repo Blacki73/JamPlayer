@@ -198,6 +198,11 @@ pub trait ActionHandler: Debug + Send + Sync {
     ) -> bool {
         false
     }
+    /// Ein gesperrter Knopf (Aktion `name` nicht verfügbar) wurde gedrückt (F6b). Vorgabe:
+    /// nichts.
+    fn unavailable_pressed(&self, _name: &str) {}
+    /// Ein Knopf ohne Aktion, Menü und Skript-Ereignis wurde gedrückt (F6b). Vorgabe: nichts.
+    fn no_effect(&self, _element: &str) {}
     /// Ein Knopf hat ein `PopupMenu`, das der Player nicht anbietet (F6a). Vorgabe: nichts.
     fn unknown_menu(&self, _name: &str) {}
     /// Registerkarte `from` per Ziehen auf die Stelle `to` verschieben (X2, Playlist-Karten

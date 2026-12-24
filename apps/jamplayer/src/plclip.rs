@@ -4,7 +4,8 @@
 //!   Abschnitte von CUE-Dateien) und als Dateiliste (`text/uri-list`, RFC 2483) in die
 //!   Zwischenablage des Desktops; Strg+X entfernt sie danach (in intelligenten Playlists:
 //!   ausblenden).
-//! - Strg+V: hängt die Einträge an die angezeigte Playlist an. Liegt in der Zwischenablage des
+//! - Strg+V: fügt die Einträge in der angezeigten Playlist nach dem fokussierten Eintrag ein,
+//!   ohne Fokus am Ende (Antwort 413). Liegt in der Zwischenablage des
 //!   Desktops inzwischen etwas anderes, gelten dessen Dateien bzw. Adressen (eine je Zeile,
 //!   `file://`-Adressen oder Pfade) [UNBESTÄTIGT, Rückfrage 413].
 //! - Ziehen auf eine Registerkarte (`prvPlaylistManager.Action`): verschieben, mit Strg
@@ -142,7 +143,12 @@ impl FormWindow {
             let Some(pid) = self.live.as_ref().and_then(|l| shown_playlist(&l.session)) else {
                 return r;
             };
-            r.redraw = self.pl_insert(pid, self.pl_clip.entries.clone());
+            let at = self
+                .list_form()
+                .key_playlist_ui()
+                .and_then(|u| u.focused_item())
+                .map(|k| k + 1);
+            r.redraw = self.pl_insert(pid, at, self.pl_clip.entries.clone());
         } else if let Some(t) = desktop {
             let paths = parse_uri_list(&t);
             if !paths.is_empty() {
@@ -152,9 +158,9 @@ impl FormWindow {
         r
     }
 
-    /// Einträge an Playlist `pid` anhängen (nicht in intelligente). Liefert, ob etwas
-    /// hinzukam.
-    fn pl_insert(&mut self, pid: PlaylistId, entries: Vec<Entry>) -> bool {
+    /// Einträge in Playlist `pid` an Position `at` einfügen (`None` = am Ende; nicht in
+    /// intelligente). Liefert, ob etwas hinzukam.
+    fn pl_insert(&mut self, pid: PlaylistId, at: Option<usize>, entries: Vec<Entry>) -> bool {
         let Some(live) = self.live.as_mut() else {
             return false;
         };
@@ -166,7 +172,8 @@ impl FormWindow {
         let Ok(list) = s.playlists.get_mut(pid) else {
             return false;
         };
-        let ok = list.add(entries).is_ok_and(|ids| !ids.is_empty());
+        let at = at.unwrap_or(list.entries().len());
+        let ok = list.insert(at, entries).is_ok_and(|ids| !ids.is_empty());
         s.refresh();
         self.update();
         ok
@@ -188,7 +195,7 @@ impl FormWindow {
             return r;
         }
         let entries = self.entries_of(from, ks);
-        if entries.is_empty() || !self.pl_insert(to, entries) {
+        if entries.is_empty() || !self.pl_insert(to, None, entries) {
             return r;
         }
         r.redraw = true;

@@ -57,6 +57,9 @@ pub(in crate::form) enum ScrollTarget {
     Playlist(usize),
     /// `LayoutScrollView` (Bindung `Ansicht.ScrollBarVert` → `Action`, W4)
     View(usize),
+    /// Bibliotheksliste `MLTable`/`MLGroupingTree` (Bindung `Liste.Viewport`/`Scrolling`/
+    /// `ScrollBarVert` → `Action`, F6b BUG-040)
+    Library(usize),
 }
 
 /// Lage einer senkrechten Bildlaufleiste ([`Form::scrollbar_geometry`]).
@@ -417,13 +420,26 @@ impl Form {
         {
             return None;
         }
-        n.bindings.iter().find_map(|b| {
+        let view = n.bindings.iter().find_map(|b| {
             (b.target_pin.eq_ignore_ascii_case("Action")
                 && b.source_pin.trim().eq_ignore_ascii_case("ScrollBarVert"))
             .then(|| self.local_index(b.source.trim()))
             .flatten()
             .filter(|&k| self.is_scroll_view(k))
             .map(ScrollTarget::View)
+        });
+        view.or_else(|| {
+            n.bindings.iter().find_map(|b| {
+                let pin = b.source_pin.trim();
+                (b.target_pin.eq_ignore_ascii_case("Action")
+                    && ["Viewport", "Scrolling", "ScrollBarVert"]
+                        .iter()
+                        .any(|p| pin.eq_ignore_ascii_case(p)))
+                .then(|| self.local_index(b.source.trim()))
+                .flatten()
+                .filter(|&k| self.is_library_list(k))
+                .map(ScrollTarget::Library)
+            })
         })
     }
 
@@ -440,6 +456,12 @@ impl Form {
                 self.nodes[v].rect.h,
                 self.scroll_view_offset(v),
             ),
+            // in Zeilen mal Abstand, damit der Schieber wie sonst in Pixeln rechnet
+            ScrollTarget::Library(k) => self
+                .library_list_metrics(k)
+                .map_or((0, 0, 0), |(len, vis, first, p)| {
+                    (len * p, vis * p, first * p)
+                }),
         }
     }
 
@@ -447,7 +469,26 @@ impl Form {
         match t {
             ScrollTarget::Playlist(list) => self.playlist_scroll_to(list, pos),
             ScrollTarget::View(v) => self.set_scroll_view_offset(v, pos),
+            ScrollTarget::Library(k) => self.library_scroll_to_px(k, pos),
         }
+    }
+
+    /// Bibliotheksliste `k` auf Pixel-Lage `pos` (Zeile = gerundet) blättern lassen: Wunsch an
+    /// den Player ([`Form::take_library_scroll`]).
+    fn library_scroll_to_px(&mut self, k: usize, pos: i32) -> bool {
+        let Some((len, vis, first, pitch)) = self.library_list_metrics(k) else {
+            return false;
+        };
+        let row = ((pos + pitch / 2) / pitch).clamp(0, (len - vis).max(0));
+        if row == first {
+            return false;
+        }
+        let table = self.nodes[k]
+            .link
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("MLTable"));
+        self.library_scroll = Some((table, row as usize));
+        true
     }
 
     /// Lage einer senkrechten Bildlaufleiste (§7.13): Bahn zwischen den Knöpfen (absolut) und
@@ -499,6 +540,11 @@ impl Form {
                     let line = self.scroll_view_line(v);
                     self.scroll_view_by(v, if up { -line } else { line })
                 }
+                ScrollTarget::Library(k) => {
+                    let (_, _, pos) = self.target_metrics(g.target);
+                    let pitch = self.library_list_metrics(k).map_or(1, |m| m.3);
+                    self.library_scroll_to_px(k, pos + if up { -pitch } else { pitch })
+                }
             };
             return Some((changed, None));
         }
@@ -514,6 +560,15 @@ impl Form {
                 let page = self.nodes[v].rect.h.max(1);
                 let changed = self.scroll_view_by(v, if y < top { -page } else { page });
                 Some((changed, None))
+            }
+            // wie eine Ansicht: Schieber mit Griffpunkt, Bahn eine Seite
+            ScrollTarget::Library(k) => {
+                if (top..top + len).contains(&y) {
+                    return Some((false, Some(y - top)));
+                }
+                let (_, page, pos) = self.target_metrics(g.target);
+                let to = pos + if y < top { -page } else { page };
+                Some((self.library_scroll_to_px(k, to), None))
             }
         }
     }

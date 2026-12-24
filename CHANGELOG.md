@@ -108,6 +108,17 @@ Schwerpunkt: Formate (F1–F7).
 - **Hauptfenster (F6a):** Titelleisten-Knöpfe Einstellungen, Minimieren und „Immer im
   Vordergrund“ (BUG-036), Bibliotheksknopf (BUG-037), `acSearchQuick`/`acSearchAdvanced`
   (BUG-029).
+- **Musikbibliothek (F6b):** Fenster frei in der Größe änderbar (BUG-038). Die
+  Gruppierungsauswahl öffnet ihre Liste (BUG-039). Bildlaufleisten der Titelliste in beide
+  Richtungen, auch die des Skins (BUG-040). Der Buchstabenindex zeigt ohne Gruppierung die
+  Anfangsbuchstaben der Interpreten (BUG-041). Kein Ruckeln der Visualisierung mehr bei offener
+  Bibliothek: der Inhalt wird nicht mehr bei jedem Takt kopiert und neu gezeichnet (BUG-042).
+- **Skin-Editor (F6b):** Rückmeldung unter der Maus in Listen, Knöpfen und Vorschau (Rahmen um
+  das Element); Doppelklick auf ein Bild bzw. Skript öffnet den Textur- bzw. Skript-Editor
+  (BUG-043).
+- **Bedienung (F6b):** Escape schließt die eigenen Dialoge auch ohne Fenstermanager (der
+  Dialog bekommt die Tastatur selbst). Strg+V fügt nach dem fokussierten Titel ein. Ein
+  gesperrter Knopf bzw. ein Knopf ohne Aktion meldet sich auf stderr.
 
 ### Bekannte Grenzen
 

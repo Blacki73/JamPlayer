@@ -553,6 +553,18 @@ impl Commands {
         v
     }
 
+    /// Druck auf einen gesperrten Knopf: je Aktion einmal melden (F6b).
+    fn report_unavailable(&self, name: &str) {
+        let new = self
+            .unknown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(format!("gesperrt:{name}"));
+        if new {
+            eprintln!("Hinweis: Aktion „{name}“ ist gerade nicht verfügbar");
+        }
+    }
+
     fn report_unknown(&self, what: String) {
         let new = self
             .unknown
@@ -614,6 +626,15 @@ impl ActionHandler for Handler {
 
     fn unknown_menu(&self, name: &str) {
         self.0.report_unknown(format!("Menü „{name}“"));
+    }
+
+    fn unavailable_pressed(&self, name: &str) {
+        self.0.report_unavailable(&own_action_name(name.trim()));
+    }
+
+    fn no_effect(&self, element: &str) {
+        self.0
+            .report_unknown(format!("Knopf „{element}“ ohne Aktion"));
     }
 
     fn set_slider(&self, source: &str, pin: &str, value: f64) -> bool {
@@ -1171,13 +1192,22 @@ impl FormWindow {
 
     /// Setzt einen Wiedergabezustand; `true`, wenn er sich geändert hat (dann sind Bindings,
     /// Ausdrücke, Vorlagen und Sichtbarkeit neu berechnet).
-    pub fn set_state(&mut self, state: PlaybackState) -> bool {
+    pub fn set_state(&mut self, mut state: PlaybackState) -> bool {
         if state == self.state {
             return false;
         }
         let pins = Arc::new(state.pin_source());
         self.form.set_pin_source(pins.clone());
-        self.forms_set_pins(&pins);
+        // Bibliothek nur neu zeichnen, wenn sich mehr als die Position innerhalb einer Sekunde
+        // geändert hat (F6b, BUG-042)
+        // (ohne Kopie: Positionen kurz auf Sekunden runden)
+        let (now, before) = (state.position_ms, self.state.position_ms);
+        state.position_ms = now / 1000 * 1000;
+        self.state.position_ms = before / 1000 * 1000;
+        let library_dirty = state != self.state;
+        state.position_ms = now;
+        self.state.position_ms = before;
+        self.forms_set_pins(&pins, library_dirty);
         if let Some(e) = self.eq.as_mut() {
             e.form.set_pin_source(pins);
             e.generation += 1;
@@ -1550,6 +1580,7 @@ impl WindowContent for FormWindow {
             let pos = match from {
                 Some(eqwin::EQ_KEY) => self.eq.as_ref().and_then(|e| e.pos),
                 Some(winlayout::PL_KEY) => self.pl.as_ref().and_then(|p| p.pos),
+                Some(mlwin::ML_KEY) => self.forms.library.as_ref().and_then(|p| p.pos),
                 _ => None,
             };
             // Wayland: Lagen relativ zum Elternfenster (V6), Wunschlagen gelten nicht
@@ -3642,6 +3673,20 @@ mod tests {
     /// `State` folgt dem Zustand (Knopf zeigt ihn).
     #[test]
     fn library_action_and_state() {
+        // F6b (Bedienprobe 414, Titelleiste Knopf 2): `acOptions` öffnet das
+        // Einstellungsfenster als weiteres Fenster mit Bild
+        {
+            let (skin, _) = load_skin(&testskin::acs5()).unwrap();
+            let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            win.render((300, 300));
+            act(&mut win, "acOptions");
+            let specs = win.extra_windows(&ENV);
+            let s = specs
+                .iter()
+                .find(|s| s.key == crate::settingswin::SETTINGS_KEY)
+                .expect("Einstellungsfenster");
+            assert!(win.render_extra(s.key, s.size).is_some(), "ohne Bild");
+        }
         let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         win.render((300, 300));
@@ -3749,7 +3794,7 @@ mod tests {
         assert!(titles(&win).is_empty());
         assert!(ctrl_key(&mut win, 'v').redraw);
         assert_eq!(titles(&win), ["Vier", "Fünf"]);
-        // ausschneiden: weg aus Playlist 2, einfügen in Playlist 1 (am Ende)
+        // ausschneiden: weg aus Playlist 2, einfügen in Playlist 1 (ohne Fokus am Ende)
         win.list_form_mut().key_down(ListKey::SelectAll);
         ctrl_key(&mut win, 'x');
         assert!(titles(&win).is_empty());
@@ -3775,6 +3820,13 @@ mod tests {
         assert!(h.drop_on_tab("prvPlaylistManager", "Action", 1, &[0], false));
         win.run_commands(&mut r);
         assert_eq!(titles(&win), ["Drei", "Vier", "Fünf"]);
+        // Antwort 413: mit Fokus nach dem fokussierten Eintrag einfügen
+        win.list_form_mut().key_down(ListKey::End);
+        win.list_form_mut().key_down(ListKey::Up);
+        ctrl_key(&mut win, 'c');
+        assert_eq!(win.pl_clip.entries.len(), 1);
+        ctrl_key(&mut win, 'v');
+        assert_eq!(titles(&win), ["Drei", "Vier", "Vier", "Fünf"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

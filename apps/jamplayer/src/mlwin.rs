@@ -19,10 +19,13 @@
 //! - Bibliothek mit Inhalt (X6, `skin-list-controls.md` §3.10): bei „Keine Gruppierung“ zeigt
 //!   die linke Liste „(alle anzeigen)“ (anfangs gewählt) und je Musikordner einen Eintrag, der
 //!   die Tabelle auf den Ordner beschränkt. Der Buchstabenindex hat nach „*“ je Anfangsbuchstabe
-//!   der linken Liste eine Zelle; sie beschränkt die linke Liste. Die Tabelle ist nach
+//!   der oberen Ebene der linken Liste eine Zelle; sie beschränkt die linke Liste. Ohne
+//!   Gruppierung kommen die Buchstaben von den Interpreten der Titel und beschränken die
+//!   Tabelle (F6b, BUG-041, Rückfrage 417). Die Tabelle ist nach
 //!   Dateipfad sortiert, Spalte „#“ ist die Titelnummer.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jam_library::{Filter, GroupBy, Library, Sort, SortKey, Track};
@@ -31,7 +34,9 @@ use jam_render::window::{
 };
 use jam_render::Rect;
 use jam_skin_engine::menu::{Mark, MenuItem, MenuStack};
-use jam_skin_engine::{LibraryHit, LibraryView, TreeNode, DRAG_THRESHOLD, ML_COLUMNS};
+use jam_skin_engine::{
+    LibraryHit, LibraryView, MenuRequest, PopupMenu, TreeNode, DRAG_THRESHOLD, ML_COLUMNS,
+};
 
 use super::formwins::SkinPane;
 use super::{form_pointer, shown_playlist, FormWindow};
@@ -108,6 +113,9 @@ enum Press {
     },
     /// Druck auf einen Baumknoten (Ziehen in die Playlist)
     Node { at: (i32, i32), dragging: bool },
+    /// Schieber einer eingebauten Bildlaufleiste der Tabelle wird gezogen; Griffpunkt im
+    /// Schieber (F6b, BUG-040)
+    Bar { vertical: bool, grab: i32 },
 }
 
 /// Filter eines Eintrags der linken Liste: Gruppen und/oder Musikordner (X6).
@@ -124,6 +132,12 @@ pub fn index_letter(label: &str) -> Option<String> {
         .chars()
         .find(|c| c.is_alphanumeric())
         .map(|c| c.to_uppercase().collect())
+}
+
+/// Indexbuchstabe des Interpreten eines Titels (ohne Interpret: der von „(unbekannt)“, wie
+/// in der Gruppierung nach Interpret; F6b, BUG-041).
+fn artist_letter(t: &Track) -> Option<String> {
+    index_letter(&label_or_unknown(&t.tags.artist))
 }
 
 /// Zustand der Bibliothek im Fenster (unabhängig vom Skin).
@@ -353,6 +367,7 @@ impl MlState {
             if *k == key {
                 return false;
             }
+
             // während des Einlesens nicht bei jeder Änderung
             let only_data = BuildKey {
                 generation: k.generation,
@@ -381,6 +396,7 @@ impl MlState {
             ..LibraryView::default()
         };
         let mut paths = Vec::new();
+        let mut rows = Vec::new();
         self.nodes.clear();
         if self.source == 0 {
             if let Some(lib) = lib {
@@ -423,12 +439,22 @@ impl MlState {
                         ));
                     }
                 }
-                // Buchstabenindex: Anfangsbuchstaben der oberen Ebene (ohne „(alle anzeigen)“)
-                let mut letters: Vec<String> = all[fixed..]
-                    .iter()
-                    .filter(|(n, _)| n.depth == 0)
-                    .filter_map(|(n, _)| index_letter(&n.label))
-                    .collect();
+                // Buchstabenindex: Anfangsbuchstaben der oberen Ebene (ohne „(alle anzeigen)“);
+                // ohne Gruppierung die der Interpreten aller Titel (F6b, BUG-041, Rückfrage 417 –
+                // vorher die der Ordnerpfade, also meist nur ein Buchstabe)
+                let by_artist = levels.is_empty();
+                let mut letters: Vec<String> = if by_artist {
+                    lib.query(&Filter::default(), &[])
+                        .into_iter()
+                        .filter_map(artist_letter)
+                        .collect()
+                } else {
+                    all[fixed..]
+                        .iter()
+                        .filter(|(n, _)| n.depth == 0)
+                        .filter_map(|(n, _)| index_letter(&n.label))
+                        .collect()
+                };
                 letters.sort();
                 letters.dedup();
                 if self.letter.as_ref().is_some_and(|l| !letters.contains(l)) {
@@ -443,7 +469,7 @@ impl MlState {
                 // gehören zu ihrem oberen Eintrag)
                 let mut keep = true;
                 for (k, (n, f)) in all.into_iter().enumerate() {
-                    if k >= fixed && n.depth == 0 {
+                    if k >= fixed && n.depth == 0 && !by_artist {
                         keep = self
                             .letter
                             .as_ref()
@@ -474,11 +500,16 @@ impl MlState {
                 };
                 // Vorgabesortierung: Dateipfad (§3.10)
                 let sort = [Sort::asc(SortKey::Path)];
+                let letter = self.letter.clone().filter(|_| by_artist);
                 for t in lib.query(&filter, &sort) {
                     if !search_hit(t, &needle) {
                         continue;
                     }
-                    v.rows.push(row_cells(t));
+                    // ohne Gruppierung beschränkt der Buchstabe die Tabelle (Interpret)
+                    if letter.is_some() && artist_letter(t) != letter {
+                        continue;
+                    }
+                    rows.push(row_cells(t));
                     v.total_ms += t.duration_ms.unwrap_or(0);
                     v.total_size += t.size;
                     paths.push(t.path.clone());
@@ -508,11 +539,12 @@ impl MlState {
                     v.total_ms += t.duration_ms.unwrap_or(0);
                     v.total_size += t.size;
                 }
-                v.rows.push(cells);
+                rows.push(cells);
                 paths.push(p.clone());
             }
             self.node = None;
         }
+        v.rows = Arc::new(rows);
         v.tree_selected = self.node;
         v.selected = paths.iter().map(|p| old_sel.contains(p)).collect();
         v.focus = old_focus.and_then(|f| paths.iter().position(|p| *p == f));
@@ -520,6 +552,13 @@ impl MlState {
         v.tree_scroll = self.view.tree_scroll.min(v.tree.len().saturating_sub(1));
         self.paths = paths;
         self.view = v;
+        // mit dem Knoten und Buchstaben nach dem Aufbau (die er selbst setzen kann), sonst
+        // baut der nächste Abgleich noch einmal auf (F6b, BUG-042)
+        let key = BuildKey {
+            node: self.node_filter.clone(),
+            letter: self.letter.clone(),
+            ..key
+        };
         self.built = Some((key, Instant::now()));
         true
     }
@@ -793,6 +832,10 @@ impl FormWindow {
                             return Reaction::default();
                         }
                     }
+                    // F6b (BUG-040): eingebaute Bildlaufleisten der Tabelle
+                    if let Some(r) = self.ml_bar_press(x, y) {
+                        return r;
+                    }
                     if let Some(k) = self.ml_tab_at(x, y) {
                         if k != self.forms.ml.source && k < SOURCES.len() {
                             self.forms.ml.source = k;
@@ -805,7 +848,11 @@ impl FormWindow {
                         };
                     }
                 }
-                let hit = p.form.library_hit(x, y);
+                let hit = self
+                    .forms
+                    .library
+                    .as_ref()
+                    .and_then(|p| p.form.library_hit(x, y));
                 if let Some(hit) = hit {
                     return self.ml_list_press(hit, x, y, b, m);
                 }
@@ -863,6 +910,12 @@ impl FormWindow {
                             ..Reaction::default()
                         };
                     }
+                    Some(Press::Bar { vertical, grab }) => {
+                        return Reaction {
+                            redraw: self.ml_bar_drag(vertical, grab, x, y),
+                            ..Reaction::default()
+                        };
+                    }
                     Some(Press::Row { at, .. }) | Some(Press::Node { at, .. }) => {
                         if (x - at.0).abs() >= DRAG_THRESHOLD || (y - at.1).abs() >= DRAG_THRESHOLD
                         {
@@ -888,14 +941,22 @@ impl FormWindow {
                 }
             }
             PointerEvent::Wheel(x, y, n) => {
-                let hit = self
+                let (hit, on_hbar) = self
                     .forms
                     .library
                     .as_ref()
-                    .and_then(|p| p.form.library_hit(x, y));
+                    .map(|p| {
+                        let hbar = p.form.library_metrics().hbar;
+                        (
+                            p.form.library_hit(x, y),
+                            hbar.is_some_and(|b| b.bar.contains(x, y)),
+                        )
+                    })
+                    .unwrap_or((None, false));
                 if let Some(hit) = hit {
+                    // über der waagerechten Leiste waagerecht (F6b)
                     return Reaction {
-                        redraw: self.ml_wheel(hit, n, m.shift),
+                        redraw: self.ml_wheel(hit, n, m.shift || on_hbar),
                         ..Reaction::default()
                     };
                 }
@@ -911,6 +972,17 @@ impl FormWindow {
             p.generation += 1;
         }
         let errors = p.form.take_script_errors();
+        // `ScrollBar` des Skins an Tabelle bzw. Baum (F6b, BUG-040)
+        let scrolled = p.form.take_library_scroll();
+        if let Some((table, row)) = scrolled {
+            let v = &mut self.forms.ml.view;
+            if table {
+                v.scroll = row.min(v.rows.len().saturating_sub(1));
+            } else {
+                v.tree_scroll = row.min(v.tree.len().saturating_sub(1));
+            }
+            redraw = self.ml_redraw();
+        }
         let mut r = Reaction {
             redraw: resp.redraw || redraw,
             start_drag: resp.window_drag_started,
@@ -920,6 +992,16 @@ impl FormWindow {
         if resp.acted {
             self.run_commands(&mut r);
             r.redraw |= self.update();
+        }
+        // F6b (BUG-039): Menü eines Knopfs (Gruppierungsvorlagen u. a.) unter dem Knopf
+        if let Some(req) = resp.menu {
+            match req {
+                MenuRequest::Button(PopupMenu::GroupingPresets, x, y) => {
+                    self.forms.ml.menu_request = Some((MlMenu::Grouping, (x, y)));
+                }
+                req => self.menu_request = Some((req, Some(ML_KEY))),
+            }
+            r.start_drag = false;
         }
         // Suchtext (z. B. `Cancel`) und Fokus übernehmen
         r.redraw |= self.ml_sync_search();
@@ -1028,7 +1110,7 @@ impl FormWindow {
     fn ml_release(&mut self, press: Press, x: i32, y: i32) -> Reaction {
         let mut r = Reaction::default();
         match press {
-            Press::Splitter { .. } => {}
+            Press::Splitter { .. } | Press::Bar { .. } => {}
             Press::Row {
                 row,
                 deferred,
@@ -1051,6 +1133,87 @@ impl FormWindow {
             }
         }
         r
+    }
+
+    /// Druck auf eine eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): Knopf eine Zeile
+    /// bzw. [`WHEEL_PIXELS`], Spur vor/hinter dem Schieber eine Seite, Schieber ziehen.
+    fn ml_bar_press(&mut self, x: i32, y: i32) -> Option<Reaction> {
+        let m = self.forms.library.as_ref()?.form.library_metrics();
+        for (vertical, bar) in [(true, m.vbar), (false, m.hbar)] {
+            let Some(b) = bar.filter(|b| b.bar.contains(x, y)) else {
+                continue;
+            };
+            let (v, t0, tlen, h0, hlen, step) = if vertical {
+                (y, b.track.y, b.track.h, b.thumb.y, b.thumb.h, 1)
+            } else {
+                (
+                    x,
+                    b.track.x,
+                    b.track.w,
+                    b.thumb.x,
+                    b.thumb.w,
+                    WHEEL_PIXELS as i32,
+                )
+            };
+            let to = if v < t0 {
+                b.pos - step
+            } else if v >= t0 + tlen {
+                b.pos + step
+            } else if (h0..h0 + hlen).contains(&v) {
+                self.forms.ml.press = Some(Press::Bar {
+                    vertical,
+                    grab: v - h0,
+                });
+                return Some(Reaction::default());
+            } else if v < h0 {
+                b.pos - b.page
+            } else {
+                b.pos + b.page
+            };
+            return Some(Reaction {
+                redraw: self.ml_set_scroll(vertical, to, b.max),
+                ..Reaction::default()
+            });
+        }
+        None
+    }
+
+    /// Schieber einer eingebauten Leiste mit Griffpunkt `grab` zur Maus ziehen.
+    fn ml_bar_drag(&mut self, vertical: bool, grab: i32, x: i32, y: i32) -> bool {
+        let Some(m) = self
+            .forms
+            .library
+            .as_ref()
+            .map(|p| p.form.library_metrics())
+        else {
+            return false;
+        };
+        let Some(b) = (if vertical { m.vbar } else { m.hbar }) else {
+            return false;
+        };
+        let (v, t0, free) = if vertical {
+            (y, b.track.y, b.track.h - b.thumb.h)
+        } else {
+            (x, b.track.x, b.track.w - b.thumb.w)
+        };
+        if free <= 0 || b.max <= 0 {
+            return false;
+        }
+        let at = i64::from((v - grab - t0).clamp(0, free));
+        let to = ((at * i64::from(b.max) + i64::from(free) / 2) / i64::from(free)) as i32;
+        self.ml_set_scroll(vertical, to, b.max)
+    }
+
+    /// Bildlauf der Tabelle setzen: senkrecht in Zeilen, waagerecht in Pixeln.
+    fn ml_set_scroll(&mut self, vertical: bool, to: i32, max: i32) -> bool {
+        let to = to.clamp(0, max.max(0));
+        let v = &mut self.forms.ml.view;
+        let changed = if vertical {
+            std::mem::replace(&mut v.scroll, to as usize) != to as usize
+        } else {
+            std::mem::replace(&mut v.hscroll, to) != to
+        };
+        changed && self.ml_redraw()
     }
 
     /// Ablegen außerhalb des Fensters bei (`x`, `y`) (Fensterkoordinaten): über einer Playlist
@@ -2181,8 +2344,8 @@ mod tests {
         );
         assert_eq!(ml.view.tree_selected, Some(0), "„(alle anzeigen)“ gewählt");
         assert_eq!(ml.view.rows.len(), 5);
-        let letter = index_letter(&music.to_string_lossy()).unwrap();
-        assert_eq!(ml.view.index, [letter]);
+        // F6b (BUG-041): ohne Gruppierung Buchstaben der Interpreten, nicht der Ordnerpfade
+        assert_eq!(ml.view.index, ["A", "B", "M", "Z"]);
         assert_eq!(ml.view.index_selected, None);
         // Ordner filtert die Tabelle
         assert!(ml.select_node(Some(2)));
@@ -2191,12 +2354,17 @@ mod tests {
         assert!(ml.select_node(Some(1)));
         fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
         assert_eq!(ml.view.rows.len(), 5);
-        // Buchstabe beschränkt die linke Liste, „*“ hebt auf
+        // Buchstabe beschränkt ohne Gruppierung die Tabelle (Interpret), die linke Liste bleibt;
+        // „*“ hebt auf
         assert!(ml.select_letter(Some(0)));
         fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
         assert_eq!(ml.view.index_selected, Some(0));
         assert_eq!(ml.view.tree.len(), 3);
+        let titles: Vec<&str> = ml.view.rows.iter().map(|r| r[2].as_str()).collect();
+        assert_eq!(titles, ["Zwei", "Vier"]);
         assert!(ml.select_letter(None));
+        fx.lib.read(|l| ml.rebuild(Some(l), &[], &folders));
+        assert_eq!(ml.view.rows.len(), 5);
         // Index-Buchstaben: erstes Zeichen, das Buchstabe oder Ziffer ist
         assert_eq!(index_letter("/home/x").as_deref(), Some("H"));
         assert_eq!(index_letter("(unbekannt)").as_deref(), Some("U"));
@@ -2266,5 +2434,205 @@ mod tests {
         assert!(pitch == rh || pitch == rh + 1, "{pitch}");
         let (th, tpitch) = row_geometry(f, LibraryHit::TreeNode(0), LibraryHit::TreeNode(1));
         assert_eq!((th, tpitch), (rh, pitch), "Baum wie Tabelle");
+    }
+
+    /// F6b (BUG-038): Das Bibliotheksfenster hat Ränder zum Ändern der Größe (Grenzen aus dem
+    /// Formular) und merkt Größe und Lage in der Sitzung.
+    #[test]
+    fn library_window_resizable() {
+        use jam_render::dock::{Edge, EdgeHit};
+        let mut fx = fixture("f6b-size", &[("A", "B", "C")]);
+        let (w, h) = testskin::ML_SIZE;
+        let (w, h) = (w as i32, h as i32);
+        assert_eq!(
+            fx.win.edge_hit_at(Some(ML_KEY), w - 1, h - 1),
+            Some(EdgeHit::Resize(Edge::SouthEast))
+        );
+        assert_eq!(
+            fx.win.edge_hit_at(Some(ML_KEY), w - 1, h / 2),
+            Some(EdgeHit::Resize(Edge::East))
+        );
+        assert_eq!(fx.win.edge_hit_at(Some(ML_KEY), w / 2, h / 2), None);
+        // Größe frei (400×300, 1200×900), nicht unter der Mindestgröße des Formulars
+        let spec = fx.win.ml_spec((0, 0, 1920, 1080)).unwrap();
+        assert!(spec.max_size.0.is_none_or(|m| m >= 1200), "{spec:?}");
+        assert!(spec.max_size.1.is_none_or(|m| m >= 900), "{spec:?}");
+        assert!(spec.min_size.0 <= 400 && spec.min_size.1 <= 300, "{spec:?}");
+        for size in [(400, 300), (1200, 900)] {
+            assert!(fx.win.render_extra(ML_KEY, size).is_some());
+            let spec = fx.win.ml_spec((0, 0, 1920, 1080)).unwrap();
+            assert_eq!(spec.size, size);
+        }
+        // Lage und Größe gehen in die Fensterlagen der Sitzung
+        fx.win.extra_moved(ML_KEY, (123, 45));
+        let spec = fx.win.ml_spec((0, 0, 1920, 1080)).unwrap();
+        assert_eq!((spec.pos, spec.size), (Some((123, 45)), (1200, 900)));
+        // andere weitere Fenster erben keine Ränder des Equalizers
+        assert_eq!(fx.win.edge_hit_at(Some(9999), 0, 0), None);
+    }
+
+    /// Bibliothek aus `n` Titeln (ohne Dateien; Interpreten „A…Z“ mit Nummer, je 7 Titel ein
+    /// Album) für Messungen und den Index (F6b, BUG-041/042).
+    fn fixture_many(tag: &str, n: usize) -> Fixture {
+        let mut fx = fixture(tag, &[]);
+        fx.lib.write(|l| {
+            for k in 0..n {
+                let letter = char::from(b'A' + (k % 26) as u8);
+                l.apply_scanned(
+                    Scanned {
+                        path: fx.dir.join("m").join(format!("{k:05}.wav")),
+                        size: 1000 + k as u64,
+                        mtime_ns: 1,
+                        fingerprint: k as u64,
+                        format: Some("WAV".into()),
+                        duration_ms: Some(60_000),
+                        tags: jam_library::model::Tags {
+                            title: format!("Titel {k}"),
+                            artist: format!("{letter}-Interpret {}", k % 97).as_str().into(),
+                            album: format!("Album {}", k / 7).as_str().into(),
+                            track: Some((k % 7) as u32 + 1),
+                            ..Default::default()
+                        },
+                        cover: Default::default(),
+                        rating: 0,
+                    },
+                    1,
+                );
+            }
+        });
+        // Neuaufbau während des Einlesens höchstens alle `REBUILD_EVERY`
+        std::thread::sleep(REBUILD_EVERY + Duration::from_millis(50));
+        fx.win.update();
+        assert_eq!(fx.win.ml().view.rows.len(), n);
+        fx
+    }
+
+    /// Messung (F6b, BUG-042; nur von Hand: `cargo test -p jamplayer --release -- --ignored
+    /// library_frame_times --nocapture`): Zeit je `update`, Bild der Bibliothek, Bild des
+    /// Hauptfensters und Mausbewegung über der Tabelle, mit 500 bzw. 10 000 Titeln.
+    #[test]
+    #[ignore]
+    fn library_frame_times() {
+        for n in [500usize, 10_000] {
+            let mut fx = fixture_many(&format!("perf{n}"), n);
+            let (w, h) = testskin::ML_SIZE;
+            let reps = 50u32;
+            let t = Instant::now();
+            for _ in 0..reps {
+                fx.win.update();
+            }
+            let update = t.elapsed() / reps;
+            let t = Instant::now();
+            for _ in 0..reps {
+                fx.win.render_extra(ML_KEY, (w, h));
+            }
+            let ml = t.elapsed() / reps;
+            let t = Instant::now();
+            for _ in 0..reps {
+                fx.win.update();
+                fx.win.render((300, 300));
+            }
+            let main = t.elapsed() / reps;
+            let t = Instant::now();
+            for k in 0..reps {
+                let x = 150 + (k % 40) as i32;
+                fx.win.extra_pointer(ML_KEY, PointerEvent::Moved(x, 100));
+            }
+            let mv = t.elapsed() / reps;
+            // Wiedergabe: neue Position je Takt (Zustand übernehmen, Bibliothek zeichnen, wenn
+            // sie dabei ungültig wurde)
+            let g0 = fx.win.forms.library.as_ref().unwrap().generation;
+            let t = Instant::now();
+            for k in 0..reps {
+                let mut st = fx.win.state.clone();
+                st.position_ms = u64::from(k) * 40;
+                let g = fx.win.forms.library.as_ref().unwrap().generation;
+                fx.win.set_state(st);
+                if fx.win.forms.library.as_ref().unwrap().generation != g {
+                    fx.win.render_extra(ML_KEY, (w, h));
+                }
+            }
+            let tick = t.elapsed() / reps;
+            let redraws = fx.win.forms.library.as_ref().unwrap().generation - g0;
+            eprintln!(
+                "Messung {n} Titel: update {update:?}, Bild Bibliothek {ml:?}, \
+                 update+Bild Hauptfenster {main:?}, Mausbewegung {mv:?}, \
+                 Takt mit neuer Position {tick:?} ({redraws} von {reps} Takten zeichnen \
+                 die Bibliothek)"
+            );
+        }
+    }
+
+    /// F6b (BUG-042): Ohne Änderung wird die Tabelle nicht neu aufgebaut und nicht kopiert
+    /// (Zeilen geteilt); eine neue Position innerhalb derselben Sekunde zeichnet die Bibliothek
+    /// nicht neu, eine neue Sekunde schon. Index aus vielen Interpreten (BUG-041).
+    #[test]
+    fn library_not_rebuilt_without_change() {
+        let mut fx = fixture_many("f6b-calm", 500);
+        let rows = fx.win.ml().view.rows.clone();
+        fx.win.update();
+        fx.win.update();
+        assert!(Arc::ptr_eq(&rows, &fx.win.ml().view.rows), "neu aufgebaut");
+        let shared = fx.win.state.library.as_ref().unwrap().rows.clone();
+        assert!(Arc::ptr_eq(&rows, &shared), "kopiert");
+        // 26 Anfangsbuchstaben der Interpreten
+        assert_eq!(fx.win.ml().view.index.len(), 26);
+        let gen = |w: &FormWindow| w.forms.library.as_ref().unwrap().generation;
+        let mut st = fx.win.state.clone();
+        st.position_ms = 1_000;
+        fx.win.set_state(st.clone());
+        let g = gen(&fx.win);
+        st.position_ms = 1_400;
+        assert!(fx.win.set_state(st.clone()));
+        assert_eq!(gen(&fx.win), g, "Bibliothek ohne Grund neu gezeichnet");
+        st.position_ms = 2_000;
+        assert!(fx.win.set_state(st.clone()));
+        assert_eq!(gen(&fx.win), g + 1);
+        st.volume = 0.25;
+        assert!(fx.win.set_state(st));
+        assert_eq!(gen(&fx.win), g + 2);
+    }
+
+    /// F6b (BUG-040): Eingebaute Bildlaufleisten der Tabelle: Klick in die Spur blättert eine
+    /// Seite, Ziehen des Schiebers bis ans Ende, Mausrad über der waagerechten Leiste
+    /// waagerecht.
+    #[test]
+    fn table_scrollbars_click_drag_wheel() {
+        let mut fx = fixture_many("f6b-bars", 500);
+        let metrics = |w: &FormWindow| w.forms.library.as_ref().unwrap().form.library_metrics();
+        let m = metrics(&fx.win);
+        let v = m.vbar.expect("senkrechte Leiste");
+        let page = m.table_rows;
+        assert!(page > 0 && v.max as usize == 500 - page);
+        // Klick unter den Schieber: eine Seite
+        click(&mut fx.win, (v.track.x + 1, v.track.bottom() - 1));
+        assert_eq!(fx.win.ml().view.scroll, page);
+        rerender(&mut fx.win);
+        // Schieber bis ans Ende ziehen
+        let v = metrics(&fx.win).vbar.unwrap();
+        let (x, y) = (v.thumb.x + 1, v.thumb.y + 1);
+        fx.win
+            .extra_pointer(ML_KEY, PointerEvent::Pressed(x, y, PointerButton::Left));
+        fx.win
+            .extra_pointer(ML_KEY, PointerEvent::Moved(x, v.track.bottom() + 50));
+        fx.win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(x, v.track.bottom() + 50, PointerButton::Left),
+        );
+        assert_eq!(fx.win.ml().view.scroll, 500 - page);
+        rerender(&mut fx.win);
+        // waagerecht: Klick rechts in die Spur, dann Rad über der Leiste zurück
+        let h = metrics(&fx.win).hbar.expect("waagerechte Leiste");
+        click(&mut fx.win, (h.track.right() - 1, h.track.y + 1));
+        let hs = fx.win.ml().view.hscroll;
+        assert!(hs > 0, "{hs}");
+        rerender(&mut fx.win);
+        fx.win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Wheel(h.track.x + 5, h.track.y + 1, 1.0),
+        );
+        assert!(fx.win.ml().view.hscroll < hs);
+        // senkrecht blieb dabei, wo es war
+        assert_eq!(fx.win.ml().view.scroll, 500 - page);
     }
 }

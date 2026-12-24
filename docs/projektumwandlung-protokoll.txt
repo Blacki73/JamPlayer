@@ -5369,3 +5369,39 @@ Rückfragen: 409–415.
 
 2026-12-24 Spec-Team: F6a zusammengeführt (83414ca), Antworten 409–415; Bedienprobe mit Pandemic
   (Fußleiste/Titelleiste) – Restpunkte an F6b; AIMP-Bibliotheksfenster ist größenveränderbar.
+
+2026-12-24 Implementierungs-Team: F6b „Musikbibliothek, Skin-Editor, Restpunkte 414“ auf t09-f6b
+  (ab 2b48107), BUG-038 bis BUG-043, Antwort 413, Bedienprobe 414.
+- Antwort 413: plclip pl_paste fügt nach dem fokussierten Eintrag ein (ohne Fokus am Ende);
+  Ziehen auf eine Karte weiter ans Ende.
+- 414 Escape: jam-render setzt ohne Fenstermanager (kein `_NET_ACTIVE_WINDOW`) den Fokus eines
+  neuen Fensters mit Tastatur nach dem ersten Bild selbst (x11rb set_input_focus); vorher gingen
+  die Tasten ans Hauptfenster. Schließt ein so fokussierter Dialog, geht der Fokus ans
+  Hauptfenster zurück (sonst an die Wurzel; settings_language_and_skin fiel daran zunächst).
+  Alle eigenen Dialoge behandeln Escape (geprüft). GUI-Test
+  radio_open_address_shows_icy_titles: Escape schließt „Adresse öffnen“, ohne Fokus von Hand.
+- 414 Drei-Punkte-Knopf/Knopf 2: Skin nicht einsehbar; ActionHandler::unavailable_pressed (Druck
+  auf gesperrten Knopf) und no_effect (Knopf ohne Aktion/Menü/Skript) melden auf stderr;
+  acPlaylistFocusedItemShowQTE/OpenFolderWithSelectedFile verfügbar bei Einträgen; acOptions
+  öffnet das Einstellungsfenster (Test). Rückfragen 416, 420.
+- BUG-038: winlayout::edge_hit_at mit Zweig für ML_KEY (vorher Equalizer-Zweig für alle).
+- BUG-039: ml_pointer nimmt resp.menu (Gruppierungsvorlagen als Bibliotheksmenü, sonst Menü mit
+  Elternfenster ML_KEY); context_menu_of: Bindung an prvMusicLibraryManager.GroupingPresets.
+- BUG-040: Engine: LibraryBar/LibraryMetrics.hbar/vbar, eingebaute senkrechte Leiste,
+  ScrollTarget::Library (ScrollBar des Skins an MLTable/MLGroupingTree), Pins Viewport/Scrolling/
+  ScrollBarVert der Listen, Form::take_library_scroll; App: Press::Bar, Knöpfe/Spur/Ziehen,
+  Mausrad über der waagerechten Leiste.
+- BUG-041: Index ohne Gruppierung aus den Interpreten (artist_letter), Buchstabe filtert die
+  Tabelle (Rückfrage 417).
+- BUG-042: LibraryView.rows als Arc; set_state zeichnet die Bibliothek nur bei Änderung über die
+  Sekunde hinaus; BuildKey nach dem Aufbau. Messung (Release, mlwin library_frame_times):
+  vorher 10 000 Titel update 4,8 ms, Takt 10,6 ms, Bibliothek 49/50 Takte; nachher 4 µs,
+  0,14 ms, 1/50 (500 Titel: Takt 5,2 ms → 0,14 ms).
+- BUG-043: Editor: Hover (Zeilen, Knöpfe, Menüs, Rahmen um das Vorschau-Element), Zeichnen nur
+  bei Wechsel; Doppelklick in der Ressourcenliste öffnet Textur- bzw. Skript-Editor. Bild 6 ms
+  (Release, Testskin), kein Takt ohne Animation.
+- BUG-045 neu (offen): jam-net hls raw_mp3_segments_with_id3 zeitweise rot (einzeln 2 von 5),
+  jam-net in F6b unverändert.
+Angepasste Tests: mlwin content_without_grouping (Index A/B/M/Z statt Ordnerbuchstabe; Buchstabe
+filtert die Tabelle), gui.rs radio_open_address_shows_icy_titles (kein set_input_focus mehr auf
+den Dialog, dafür Escape-Probe).

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use jam_render::{Rect, Surface};
-use jam_skin_engine::Form;
+use jam_skin_engine::{Form, MouseButton};
 use jam_skin_format::image::{
     write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Margins, Orientation,
     Pixels, SkinImage, StretchMode,
@@ -1073,4 +1073,103 @@ fn mltable_scrollbar_height_from_largest_texture() {
     assert!([ROW1, ROW2, BLUE].contains(&above), "Zeile 187: {above:?}");
     // Rahmen darunter unverändert
     assert_eq!(at(&sf, 150, 199), RED);
+}
+
+/// Tabelle mit `n` Zeilen im Zustand (F6b, BUG-040).
+fn table_with_rows(n: usize, extra: Vec<Element>) -> Form {
+    let t = control(
+        ("link", "MLTable"),
+        "L",
+        (0, 0, 300, 200),
+        table_props(vec![]),
+    );
+    let mut controls = vec![t];
+    controls.extend(extra);
+    let s = skin(controls, table_images([0; 4]));
+    let mut f = Form::load(&s, "Main").unwrap();
+    f.set_text_enabled(false);
+    let mut st = jam_skin_engine::RestState::default();
+    st.set_library(jam_skin_engine::LibraryView {
+        rows: std::sync::Arc::new(
+            (0..n)
+                .map(|k| vec![k.to_string(); jam_skin_engine::ML_COLUMNS.len()])
+                .collect(),
+        ),
+        ..Default::default()
+    });
+    f.set_pin_source(std::sync::Arc::new(st));
+    f.layout((300, 200));
+    f
+}
+
+/// F6b (BUG-040): Passen nicht alle Zeilen, steht rechts neben den Zeilen eine senkrechte
+/// Leiste (Schieber anteilig); mit wenigen Zeilen keine. Die waagerechte Leiste meldet Spur
+/// und Schieber.
+#[test]
+fn mltable_builtin_bars() {
+    let f = table_with_rows(3, vec![]);
+    let m = f.library_metrics();
+    assert!(m.vbar.is_none());
+    let h = m.hbar.expect("waagerechte Leiste");
+    assert_eq!(h.pos, 0);
+    assert!(h.max > 0 && h.thumb.w > 0 && h.track.contains(h.thumb.x, h.thumb.y));
+    let f = table_with_rows(200, vec![]);
+    let m = f.library_metrics();
+    let v = m.vbar.expect("senkrechte Leiste");
+    assert_eq!((v.pos, v.page), (0, m.table_rows as i32));
+    assert_eq!(v.max, 200 - m.table_rows as i32);
+    assert!(v.thumb.h < v.track.h && v.thumb.y == v.track.y);
+    // rechts in der Liste (Rahmen 1 px), über der waagerechten Leiste
+    assert_eq!(v.bar.right(), 298);
+    assert!(v.bar.bottom() <= m.hbar.unwrap().bar.y);
+    let mut sf = Surface::new(300, 200).unwrap();
+    f.render(&mut sf);
+    // Schieber aus der waagerechten Schieber-Textur (weiß)
+    assert_eq!(at(&sf, v.thumb.x + 1, v.thumb.y + 1), WHITE);
+}
+
+/// F6b (BUG-040): Eine `ScrollBar` des Skins an `MLTable.Viewport` (Verknüpfungsname wie
+/// BUG-026) zeigt die Lage, ist nur bei Bedarf sichtbar, blättert per Pfeil und Ziehen (Wunsch
+/// an den Player); die eingebaute senkrechte Leiste entfällt dann.
+#[test]
+fn mltable_bound_scrollbar() {
+    let bar = |vis: &str| {
+        Element::new("control")
+            .attr("class", "ScrollBar")
+            .attr("name", "SB")
+            .child(
+                Element::new("properties")
+                    .child(place(300, 0, 10, 200))
+                    .child(nested(
+                        "Bindings",
+                        vec![
+                            Element::new("link")
+                                .attr("Source", "MLTable")
+                                .attr("SourcePin", "Viewport")
+                                .attr("TargetPin", "Action"),
+                            Element::new("link")
+                                .attr("Source", "MLTable")
+                                .attr("SourcePin", vis)
+                                .attr("TargetPin", "Visibility"),
+                        ],
+                    )),
+            )
+    };
+    let few = table_with_rows(3, vec![bar("Scrolling")]);
+    let sb = few
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("SB"))
+        .unwrap();
+    assert!(!few.nodes()[sb].visible, "Leiste ohne Bedarf sichtbar");
+    let mut f = table_with_rows(200, vec![bar("Scrolling")]);
+    f.layout((320, 200));
+    assert!(f.nodes()[sb].visible);
+    assert!(f.library_metrics().vbar.is_none(), "doppelte Leiste");
+    // Druck unten in die Bahn: eine Seite weiter (Wunsch an den Player)
+    f.pointer_down(305, 190, MouseButton::Left);
+    f.pointer_up(305, 190, MouseButton::Left);
+    let (table, row) = f.take_library_scroll().expect("Bildlauf");
+    assert!(table && row > 0, "{row}");
+    assert_eq!(f.take_library_scroll(), None);
 }

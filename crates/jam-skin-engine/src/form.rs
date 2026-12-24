@@ -333,6 +333,8 @@ pub struct Form {
     quick_search: QuickSearch,
     /// Rückmeldung beim Ziehen in einer Playlist (F6a, BUG-031).
     pl_drag: Option<lists::PlDrag>,
+    /// Bildlauf einer Bibliotheksliste durch eine `ScrollBar` des Skins (F6b, BUG-040)
+    library_scroll: Option<(bool, usize)>,
     /// Wellenform und eingebaute Visualisierung (V4).
     wave: wave::WaveState,
 }
@@ -495,6 +497,7 @@ impl Form {
             visual: Default::default(),
             quick_search: QuickSearch::default(),
             pl_drag: None,
+            library_scroll: None,
             wave: Default::default(),
         };
         let layout = doc
@@ -1117,6 +1120,19 @@ impl Form {
                 if self.pin_source.playlist().is_some() {
                     return Some(ExprValue::Int(self.playlist_viewport(k)));
                 }
+            }
+        }
+        // F6b (BUG-040): `MLTable`/`MLGroupingTree` `.Viewport`/`Scrolling`/`ScrollBarVert`:
+        // 1, wenn nicht alle Zeilen passen (die Leiste des Skins wird gezeigt)
+        if is_viewport_pin(pin) || pin.eq_ignore_ascii_case("ScrollBarVert") {
+            if let Some(k) = self
+                .local_index(source)
+                .filter(|&k| self.is_library_list(k))
+            {
+                let more = self
+                    .library_list_metrics(k)
+                    .is_some_and(|(len, vis, _, _)| len > vis);
+                return Some(ExprValue::Int(i64::from(more)));
             }
         }
         self.pin_source
