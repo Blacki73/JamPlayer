@@ -94,6 +94,12 @@ eigene Sprachdatei.
   · Preferences (Ctrl+P) · Plugins · Skins · Hotkeys · — · Exit.
 - **Playlist-Liste (`btnPlaylistsListMenu`):** je Playlist ein Eintrag mit Radio-Punkt
   (aktive Playlist).
+- **Menü `pmMisc`** (Knopf mit drei Punkten rechts neben „−“ in der Playlist-Fußleiste, beobachtet
+  2026-12-24, leere Playlist, `spec-ref/shots/ref/pmmisc/menu-c.png`): Show current (nicht verfügbar) ·
+  Reload tags for all entries (Symbol) · Reload tags for selected entries · Save tracklist (Symbol) ·
+  — · Undo (Ctrl+Z, nicht verfügbar) · Redo (Shift+Ctrl+Z, nicht verfügbar) · — · Find new files ·
+  Find missed files… · — · Select all files (nicht verfügbar) · Select all enabled · Clear selection.
+  Öffnet oberhalb des Knopfs, linksbündig am Knopf.
 - **Symbole (`Glyphs`-Index, Pandemic):** Play 4, Add 17, File info 3, File location 5,
   User Rating 50, Send to 7, Removal 18, Remove selected files 15, Scheduler 2, Utilities 28,
   Preferences 8, Plugins 46, Skins 39, Hotkeys 36. Ob die Zuordnung Index → Befehl für alle

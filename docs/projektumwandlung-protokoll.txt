@@ -5405,3 +5405,6 @@ Rückfragen: 409–415.
 Angepasste Tests: mlwin content_without_grouping (Index A/B/M/Z statt Ordnerbuchstabe; Buchstabe
 filtert die Tabelle), gui.rs radio_open_address_shows_icy_titles (kein set_input_focus mehr auf
 den Dialog, dafür Escape-Probe).
+
+2026-12-24 Spec-Team: F6b zusammengeführt (a5613ae), Antworten 416–420; Menü pmMisc in AIMP beobachtet
+  (ui-menus.md §5 ergänzt).
