@@ -780,3 +780,16 @@ Vorlage:
 - Komponente(n): Wiedergabereihenfolge (vorheriger Titel), H5d/470
 - Symptom: Beim Weiterschalten werden deaktivierte Einträge übersprungen, bei „Vorheriger Titel“ nicht.
 - Erwartet: Auch „Vorheriger Titel“ (und Zurück im Zufallsverlauf, soweit nicht gerade gespielt) überspringt deaktivierte Einträge; nur ausdrückliches Starten (Doppelklick) spielt einen deaktivierten Eintrag.
+
+## BUG-068: PipeWire zeigt die Wiedergabe als „PipeWire ALSA [jamplayer]“
+- Status: offen (Wunsch des Projektinhabers am 2026-12-24, Stand 0.11.0)
+- Komponente(n): jam-audio (Ausgabe über ALSA → pipewire-alsa)
+- Symptom: In PipeWire-Werkzeugen (Lautstärkeregelung, Patchbay) heißt der Strom „PipeWire ALSA [jamplayer]“.
+- Erwartet: Anzeigename **„JAM|Player“** (Wunsch des Projektinhabers), passendes Symbol (`application.icon-name` = App-ID), Medienrolle Musik.
+- Hinweise [UNBESTÄTIGT, vom Agenten zu prüfen]: pipewire-alsa übernimmt Knoteneigenschaften aus Umgebungsvariablen (`PIPEWIRE_ALSA` bzw. `PIPEWIRE_PROPS`, z. B. `application.name`, `node.description`, `media.role`); ein Setzen im eigenen Prozess ist in Rust 2024 `unsafe` (`set_var`) – daher vor dem Start setzen (Startskript/`AppRun`, .desktop-`Exec` oder Neustart des Prozesses mit gesetzter Umgebung) oder eine Schnittstelle mit Eigenschaften nutzen. Bei PulseAudio/ALSA ohne PipeWire darf nichts brechen.
+
+## BUG-069: Anwendungsleiste zeigt unter Wayland das allgemeine Wayland-Symbol statt des JamPlayer-Symbols
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Komponente(n): jam-render/icon.rs (`app_id` = `io.github.blacki73.JamPlayer`), Pakete (.desktop, Symbole)
+- Symptom: In der Anwendungsleiste erscheint ein Wayland-Symbol.
+- Hinweise: Unter Wayland findet die Leiste das Symbol über die Desktop-Datei mit dem Namen der `app_id`. Zu prüfen [UNBESTÄTIGT]: (1) wird `xdg_toplevel.set_app_id` für alle Fenster tatsächlich gesendet (auch Nebenfenster, abgedockte Playlist)? (2) beim AppImage gibt es keine installierte Desktop-Datei – dann Symbol über das Protokoll `xdg-toplevel-icon-v1` (falls vom Compositor angeboten) oder einmalige, abschaltbare Desktop-Integration nach `~/.local/share/applications` und `~/.local/share/icons`; (3) .deb: Desktop-Datei und Symbole an den richtigen Orten.
