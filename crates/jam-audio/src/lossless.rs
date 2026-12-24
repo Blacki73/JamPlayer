@@ -1,5 +1,6 @@
 //! Verlustfreie Formate neben symphonia (F2, Rückfragen 376–379): WavPack (`oxideav-wavpack`,
-//! auch Hybrid mit `.wvc`), TTA (`oxideav-tta`) und Monkey's Audio (`oxideav-ape`).
+//! auch Hybrid mit `.wvc`), TTA (`oxideav-tta`, 8 Bit eigene Umsetzung `tta8`, F6c) und
+//! Monkey's Audio (`oxideav-ape`).
 //!
 //! Die Crates arbeiten auf dem Bytepuffer der ganzen Datei; die Datei wird beim Öffnen gelesen.
 //! Dekodiert wird je Block bzw. Rahmen; Spulen ist sample-genau, die Länge steht im Format
@@ -94,6 +95,11 @@ enum Source {
     Ape {
         data: Vec<u8>,
         info: oxideav_ape::FileInfo,
+    },
+    /// TTA mit 8 Bit (eigene Dekodierung, Antwort 377)
+    Tta8 {
+        data: Vec<u8>,
+        tta: crate::tta8::Tta,
     },
 }
 
@@ -216,6 +222,10 @@ impl Lossless {
     }
 
     fn tta(data: Vec<u8>) -> Result<Lossless> {
+        let at = id3v2_len(&data);
+        if data.get(at..at + 4) == Some(b"TTA1") && data.get(at + 8..at + 10) == Some(&[8, 0]) {
+            return Self::tta8(data, at);
+        }
         let (header, frames) = {
             let d = oxideav_tta::Decoder::new(&data).map_err(|e| match e {
                 oxideav_tta::Error::UnsupportedBitDepth(b) => {
@@ -250,6 +260,28 @@ impl Lossless {
             },
             format,
             scale_bits: bits,
+            pos: 0,
+            buf: Vec::new(),
+        })
+    }
+
+    fn tta8(data: Vec<u8>, at: usize) -> Result<Lossless> {
+        let tta = crate::tta8::Tta::parse(&data, at)?;
+        check_layout(tta.sample_rate, tta.channels, 8)?;
+        let format = StreamFormat {
+            kind: Kind::Tta,
+            sample_rate: tta.sample_rate,
+            channels: tta.channels,
+            bits: 8,
+            float: false,
+            frames: u64::from(tta.total),
+            channel_mask: None,
+            lossy: false,
+        };
+        Ok(Lossless {
+            src: Source::Tta8 { data, tta },
+            format,
+            scale_bits: 8,
             pos: 0,
             buf: Vec::new(),
         })
@@ -367,6 +399,12 @@ impl Lossless {
                     .ok_or_else(|| AudioError::Decode("TTA: Datei gekürzt".into()))?;
                 self.buf = oxideav_tta::decode_frame(header, fd, bytes).map_err(dec)?;
                 Ok(self.pos - i as u64 * frame_len)
+            }
+            Source::Tta8 { data, tta } => {
+                let len = u64::from(tta.frame_len);
+                let i = (self.pos / len) as usize;
+                self.buf = tta.decode_frame(data, i)?;
+                Ok(self.pos - i as u64 * len)
             }
             Source::Ape { data, info } => {
                 let per = u64::from(info.blocks_per_frame.max(1));

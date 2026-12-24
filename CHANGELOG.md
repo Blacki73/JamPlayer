@@ -14,8 +14,8 @@ Schwerpunkt: Formate (F1–F7).
   MIT). Tags: APEv2 lesen und schreiben (Dateiinfo, Bibliothek, Konverter) samt Titelbild
   `Cover Art (Front)`; ID3v1 am Dateiende als Rückfall gelesen und beim Speichern
   mitgeschrieben. Die drei Formate zählen beim Ordner-Durchsuchen und in der Bibliothek,
-  der Konverter nimmt sie als Quelle. Grenzen: TTA mit 8 Bit und Monkey's Audio mit
-  Gleitkomma werden mit Meldung übersprungen; die Datei wird beim Öffnen ganz in den Speicher
+  der Konverter nimmt sie als Quelle. Grenzen: Monkey's Audio mit Gleitkomma wird mit
+  Meldung übersprungen (TTA mit 8 Bit seit F6c abspielbar); die Datei wird beim Öffnen ganz in den Speicher
   gelesen (Rückfragen 376–382).
 - **Verlustbehaftete Formate (F3):** Musepack SV8 (`.mpc`, gestreamt, lückenlos, mit
   APEv2-Tags, Titelbild und ReplayGain aus Tag oder Kopf), AC-3 und E-AC-3 (`.ac3`,
@@ -59,6 +59,29 @@ Schwerpunkt: Formate (F1–F7).
 - **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
   (alle bekannten Endungen) und „Alle Dateien“ (Portal, zenity, kdialog).
 - `jamplayer --help` nennt die unterstützten Formate.
+- **Playlist-Menü „Weiteres“ (F6c):** der Knopf mit drei Punkten (`pmMisc`) öffnet über dem
+  Knopf: Laufenden Titel zeigen, Tags neu lesen (alle/markierte), Titelliste als Textdatei
+  speichern, Rückgängig/Wiederholen (ausgegraut), Neue Dateien suchen, Fehlende Dateien
+  suchen…, Alle markieren, Alle verfügbaren markieren, Markierung aufheben (Rückfragen
+  421–423).
+- **Podcasts in eigener Playlist (F6c):** Playlist „Podcasts“, je Podcast eine Gruppe
+  (Titel als Album, Autor als Interpret); nur ungehörte Folgen, gehörte gehen beim nächsten
+  Abgleich; neue Folgen landen beim Aktualisieren in ihrer Gruppe. Radio-Einträge bleiben
+  unberührt (Rückfrage 424).
+- **Podcast-Suche (F6c):** „Podcast abonnieren“ sucht über die iTunes Search API (Apple
+  Podcasts): Bild, Titel, Autor, Genre, „Abonnieren“, Link zur Podcast-Seite; Land aus der
+  Sprache, einstellbar; höchstens 20 Anfragen je Minute, Ergebnisse eine Stunde
+  zwischengespeichert. Die Feed-Adresse lässt sich im selben Dialog eingeben (Rückfrage 428).
+- **Eigene Aktionsnamen (F6c):** Tabelle der Skin-Aktionen mit eigenen Namen
+  (`docs/spec/eigene-aktionsnamen.md`, `jamplayer --action-names`); Meldungen nennen nur noch
+  eigene Namen (Rückfrage 427).
+- **Kurzinfos (F6c):** Knöpfe zeigen nach kurzem Verweilen den `Hint` des Skins, sonst die
+  Bezeichnung ihrer Aktion (Hauptfenster, abgelöste Playlist, Bibliothek); abschaltbar unter
+  „Oberfläche“ (Rückfragen 425, 426).
+- **Formate (F6c):** TTA mit 8 Bit (eigene Dekodierung); Einstellung „DSD +6 dB (mit
+  Begrenzer)“; ohne gewählte SoundFont wird `/usr/share/sounds/sf2/` durchsucht (das .deb
+  schlägt `fluid-soundfont-gm` vor); Tags von DSF schreibbar (ID3v2); die Dateiauswahl hat
+  zusätzlich je Formatgruppe einen Filter und „Playlists“ (Rückfragen 430–433).
 
 ### Geändert
 
@@ -119,6 +142,8 @@ Schwerpunkt: Formate (F1–F7).
 - **Bedienung (F6b):** Escape schließt die eigenen Dialoge auch ohne Fenstermanager (der
   Dialog bekommt die Tastatur selbst). Strg+V fügt nach dem fokussierten Titel ein. Ein
   gesperrter Knopf bzw. ein Knopf ohne Aktion meldet sich auf stderr.
+- **Radio/HLS (F6c):** Der Stream-Titel wechselt, wenn der neue Abschnitt hörbar wird, nicht
+  schon beim Laden (BUG-045).
 
 ### Bekannte Grenzen
 
@@ -131,8 +156,8 @@ Schwerpunkt: Formate (F1–F7).
 - **F4:** DSDIFF mit DST-Kompression wird nur erkannt, nicht abgespielt; kein DoP (DSD an
   den DAC, Rückfrage 393). Tracker-Module: Soundtracker-MODs mit 15 Samples (ohne Kennung)
   werden nicht erkannt, Spulen nur zeilengenau. MIDI: beim Spulen fehlen Noten, die vor der
-  Sprungstelle angeschlagen wurden; SF3-SoundFonts werden nicht gelesen. Tags von DSD,
-  Modulen und MIDI sind nur lesbar.
+  Sprungstelle angeschlagen wurden; SF3-SoundFonts werden nicht gelesen. Tags von DSDIFF,
+  Modulen und MIDI sind nur lesbar (DSF seit F6c schreibbar).
 - **F5:** Ogg Vorbis, MP3 und Opus brauchen weiter die externen Programme; AAC ist kein Ziel
   (Rückfragen 400–403). **Tempo der eingebauten Encoder (Antwort zu 399–404):** der
   eingebaute WavPack-Encoder ist deutlich langsamer als `wavpack`

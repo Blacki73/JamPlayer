@@ -345,6 +345,41 @@ fn parse_dff(f: &mut File, size: u64) -> std::io::Result<DsdFile> {
     Ok(d)
 }
 
+/// ID3v2-Tag `id3` (fertige Bytes, `ID3…`) in die DSF-Datei `path` schreiben (F6c, Antwort
+/// 397): ersetzt ein vorhandenes Tag am Metadatenzeiger bzw. hängt es hinter den Daten an;
+/// danach Dateigröße und Metadatenzeiger im `DSD `-Chunk. Die Audiodaten bleiben unberührt
+/// (die Datei wird an Ort und Stelle gekürzt bzw. verlängert).
+pub fn write_dsf_id3(path: &Path, id3: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let d = parse(path)?;
+    if d.container != Container::Dsf {
+        return Err(bad("nur DSF"));
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    let size = f.metadata()?.len();
+    let mut head = [0u8; 92];
+    f.seek(SeekFrom::Start(0))?;
+    f.read_exact(&mut head)?;
+    // Ende der Audiodaten: vorhandenes Tag, sonst Ende des `data`-Chunks
+    let data_end = 80u64.saturating_add(le64(&head, 84)).min(size);
+    let audio_end = d.id3.map_or(data_end, |(pos, _)| pos.max(d.data_offset));
+    if audio_end < d.data_offset {
+        return Err(bad("DSF: Daten fehlen"));
+    }
+    f.set_len(audio_end)?;
+    f.seek(SeekFrom::Start(audio_end))?;
+    f.write_all(id3)?;
+    let total = audio_end + id3.len() as u64;
+    let meta = if id3.is_empty() { 0 } else { audio_end };
+    f.seek(SeekFrom::Start(12))?;
+    f.write_all(&total.to_le_bytes())?;
+    f.write_all(&meta.to_le_bytes())?;
+    f.sync_all()
+}
+
 /// Tags: ID3v2 (DSF, DSDIFF `ID3 `), bei DSDIFF ersatzweise Titel/Interpret aus `DIIN`.
 pub fn read_tag(path: &Path, d: &DsdFile) -> Option<Tag> {
     let mut tag = d.id3.and_then(|(pos, len)| {
@@ -403,6 +438,31 @@ mod tests {
         v.resize(v.len() + data as usize, 0x69);
         v.extend_from_slice(id3);
         v
+    }
+
+    /// F6c: ID3v2 an eine DSF ohne Tag anhängen, ersetzen und entfernen.
+    #[test]
+    fn dsf_write_id3() {
+        let dir = std::env::temp_dir().join(format!("jam-dsdw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("w.dsf");
+        let orig = dsf_bytes(1, 100_000, &[]);
+        std::fs::write(&p, &orig).unwrap();
+        let tag = b"ID3\x04\x00\x00\x00\x00\x00\x02ab";
+        write_dsf_id3(&p, tag).unwrap();
+        let d = parse(&p).unwrap();
+        assert_eq!(d.id3, Some((orig.len() as u64, tag.len() as u64)));
+        let now = std::fs::read(&p).unwrap();
+        assert_eq!(&now[92..orig.len()], &orig[92..]);
+        assert_eq!(le64(&now, 12), now.len() as u64);
+        write_dsf_id3(&p, &tag[..10]).unwrap();
+        assert_eq!(parse(&p).unwrap().id3, Some((orig.len() as u64, 10)));
+        write_dsf_id3(&p, &[]).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), orig);
+        let dff = dir.join("x.dff");
+        std::fs::write(&dff, b"FRM8\0\0\0\0\0\0\0\x04DSD ").unwrap();
+        assert!(write_dsf_id3(&dff, tag).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

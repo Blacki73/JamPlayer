@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod actnames;
 mod clock;
 mod convwin;
 mod covers;
@@ -20,6 +21,7 @@ mod keys;
 mod lyricsync;
 mod msgwin;
 mod namewin;
+mod pcsearch;
 mod pcwin;
 mod radio;
 mod rbrowser;
@@ -88,6 +90,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "--help",
     "-V",
     "--version",
+    "--action-names",
     "--device",
     "--volume",
     "--curve",
@@ -239,6 +242,11 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
             }
             "-V" | "--version" => {
                 println!("jamplayer {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
+            // eigene Aktionsnamen als Markdown (F6c)
+            "--action-names" => {
+                print!("{}", actnames::table_markdown());
                 return Ok(None);
             }
             "--list-devices" => a.list_devices = true,

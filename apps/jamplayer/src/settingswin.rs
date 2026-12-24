@@ -122,12 +122,16 @@ pub enum RowId {
     VolumeStep,
     /// Formate (F4): Zielrate DSD → PCM, SoundFont für MIDI
     DsdRate,
+    /// „DSD +6 dB“ (F6c)
+    DsdBoost,
     SoundFont,
     Skin,
     Language,
     QuickInfo,
     OnTop,
     CloseToTray,
+    /// Kurzinfos an Knöpfen (F6c)
+    Tooltips,
     /// Aufnahme (Y3)
     RecFolder,
     RecTemplate,
@@ -245,6 +249,8 @@ pub enum Change {
     Language(Lang),
     QuickInfo(bool),
     OnTop(bool),
+    /// Kurzinfos an Knöpfen (F6c)
+    Tooltips(bool),
     CloseToTray(bool),
     Shortcuts(Bindings),
     RebindGlobal,
@@ -298,6 +304,8 @@ pub struct Model {
     pub quick_info: Option<bool>,
     pub on_top: bool,
     pub close_to_tray: bool,
+    /// Kurzinfos an Knöpfen (F6c)
+    pub tooltips: bool,
     pub bindings: Bindings,
     /// Bibliothek; `None` = nicht verfügbar (ohne Sitzungsdatei)
     pub library: Option<LibraryModel>,
@@ -310,6 +318,8 @@ pub struct Model {
     pub podcasts: PodcastSettings,
     /// Formate (F4)
     pub formats: FormatSettings,
+    /// ohne gewählte SoundFont: automatisch gefundene (F6c)
+    pub auto_soundfont: Option<String>,
 }
 
 /// Werte der Seite „Bibliothek“ (W1).
@@ -367,6 +377,7 @@ impl Default for Model {
             quick_info: None,
             on_top: false,
             close_to_tray: false,
+            tooltips: true,
             bindings: Bindings::default(),
             library: None,
             record: RecordSettings::default(),
@@ -374,6 +385,7 @@ impl Default for Model {
             scrobble: ScrobbleModel::default(),
             podcasts: PodcastSettings::default(),
             formats: FormatSettings::default(),
+            auto_soundfont: None,
         }
     }
 }
@@ -526,12 +538,20 @@ impl Model {
                         enabled: true,
                     },
                     Row {
+                        id: RowId::DsdBoost,
+                        label: tr("set.dsd_boost"),
+                        kind: Kind::Toggle(self.formats.dsd_boost),
+                        enabled: true,
+                    },
+                    Row {
                         id: RowId::SoundFont,
                         label: tr("set.soundfont"),
-                        kind: Kind::Button(if self.formats.soundfont.is_empty() {
-                            tr("set.soundfont.none").to_owned()
-                        } else {
+                        kind: Kind::Button(if !self.formats.soundfont.is_empty() {
                             self.formats.soundfont.clone()
+                        } else if let Some(p) = &self.auto_soundfont {
+                            trf("set.soundfont.auto", &[("path", p)])
+                        } else {
+                            tr("set.soundfont.none").to_owned()
                         }),
                         enabled: true,
                     },
@@ -584,6 +604,12 @@ impl Model {
                         id: RowId::CloseToTray,
                         label: tr("set.close_to_tray"),
                         kind: Kind::Toggle(self.close_to_tray),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::Tooltips,
+                        label: tr("set.tooltips"),
+                        kind: Kind::Toggle(self.tooltips),
                         enabled: true,
                     },
                 ]
@@ -770,6 +796,10 @@ impl Model {
                 self.formats.dsd_pcm_rate = DSD_PCM_RATES[cycle(DSD_PCM_RATES.len(), k)];
                 Change::Formats(self.formats.clone())
             }
+            RowId::DsdBoost => {
+                self.formats.dsd_boost = !self.formats.dsd_boost;
+                Change::Formats(self.formats.clone())
+            }
             RowId::SoundFont => Change::SoundFont,
             RowId::Skin => {
                 if self.skins.len() < 2 {
@@ -797,6 +827,10 @@ impl Model {
             RowId::OnTop => {
                 self.on_top = !self.on_top;
                 Change::OnTop(self.on_top)
+            }
+            RowId::Tooltips => {
+                self.tooltips = !self.tooltips;
+                Change::Tooltips(self.tooltips)
             }
             RowId::CloseToTray => {
                 self.close_to_tray = !self.close_to_tray;

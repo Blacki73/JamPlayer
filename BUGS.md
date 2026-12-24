@@ -585,9 +585,9 @@ Vorlage:
 - Tests: Messung, `target/ci-logs/build.log` des zweiten Laufs ohne „Compiling“.
 
 ## BUG-045: Test `raw_mp3_segments_with_id3` (jam-net, HLS) schlägt zeitweise fehl
-- Status: offen (beobachtet am 2026-12-24 in F6b, `make ci` Stufe test; einzeln 2 von 5 Läufen rot; jam-net in F6b unverändert)
-- Komponente(n): crates/jam-net (HLS, ID3-Titel je Abschnitt), Test crates/jam-net/tests/hls.rs
+- Status: behoben (2026-12-24, F6c, Branch t09-f6c)
+- Komponente(n): crates/jam-net (HLS, ID3-Titel je Abschnitt), crates/jam-audio (stream.rs, player.rs), Test crates/jam-net/tests/hls.rs
 - Symptom: `titles.first()` ist „Ton - Stück 1“ statt „Ton - Stück 0“.
-- Ursache: [UNBESTÄTIGT] Der Test fragt den Titel erst ab dem ersten gezeichneten Block ab; bis dahin ist zeitweise schon Abschnitt 1 geladen. Offen, ob `stream_title` dem geladenen statt dem hörbaren Abschnitt folgt (dann ein echter Fehler: Titel zu früh).
-- Lösung: –
-- Tests: –
+- Ursache: Echter Fehler – der Titel folgte dem *gelesenen*, nicht dem hörbaren Abschnitt. `apply_titles` wertete die vom Dekoder verbrauchten Bytes aus; symphonia liest bis zu 32 KiB voraus, dazu kamen bis zu 16 dekodierte Blöcke und der Ausgabepuffer. Bei kurzen Abschnitten (Test: 1 s, 8 kbit/s) war der Titel so um einen ganzen Abschnitt zu früh. Ein zweiter Fehler zeigte sich beim Beheben: Beim Schließen des Dekoders (Stromende) wurde der Status entfernt, bevor der letzte Abschnitt hörbar war.
+- Lösung: Byte-Marken bis zur Ausgabe: `SharedReader` liest höchstens 4 KiB je Aufruf und zählt; jeder dekodierte Block trägt den Bytestand (`Block::Samples(_, mark)`), der Player legt ihn mit der Ausgabe-Position ab (`byte_marks`) und meldet ihn über `OpenedStream.played`, sobald das Sample hörbar ist (`update_audible`). jam-net wendet Titel nach dem gemeldeten Stand an (ohne Player wie bisher nach dem gelesenen). Der Status bleibt nach dem Schließen bestehen, bis der nächste Strom schließt (Rückfrage 429).
+- Tests: hls.rs `raw_mp3_segments_with_id3` verschärft statt aufgeweicht: Wiedergabe annähernd in Echtzeit (10 ms je Block), jeder Titel muss in seinem Abschnitt ±0,35 s hörbar sein (vorher nur „erster Titel = Stück 0“); 25 von 25 Läufen grün, die HLS-Datei 5 von 5.

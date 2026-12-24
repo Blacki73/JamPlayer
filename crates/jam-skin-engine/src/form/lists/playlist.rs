@@ -133,6 +133,22 @@ pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     let mut last_key: Option<String> = None;
     for (k, t) in data.entries.iter().enumerate() {
+        // Playlist „Podcasts“ (F6c): Gruppe = Album (Titel des Podcasts), auch für Adressen
+        let album = data
+            .group_by_album
+            .then(|| t.album.clone().filter(|a| !a.is_empty()))
+            .flatten();
+        if let Some(a) = album {
+            let key = format!("\0album\0{a}");
+            if last_key.as_ref() != Some(&key) {
+                out.push((a, Vec::new()));
+                last_key = Some(key);
+            }
+            if let Some(g) = out.last_mut() {
+                g.1.push(k);
+            }
+            continue;
+        }
         let key = if t.stream {
             "\0radio".to_owned()
         } else {
@@ -929,6 +945,31 @@ mod tests {
             ..data
         };
         assert_eq!(playlist_groups(&data)[1].0, "Rádio");
+    }
+
+    /// Playlist „Podcasts“ (F6c): Gruppen nach Album, auch für Adressen; ohne Album wie sonst.
+    #[test]
+    fn groups_by_album() {
+        let t = |path: &str, album: Option<&str>, stream: bool| TrackData {
+            path: path.into(),
+            album: album.map(str::to_owned),
+            stream,
+            ..TrackData::default()
+        };
+        let data = PlaylistData {
+            entries: vec![
+                t("http://x/1.mp3", Some("Pod A"), true),
+                t("/p/a/2.mp3", Some("Pod A"), false),
+                t("http://y/3.mp3", Some("Pod B"), true),
+                t("http://z/radio", None, true),
+            ],
+            group_by_album: true,
+            ..PlaylistData::default()
+        };
+        let g = playlist_groups(&data);
+        let names: Vec<&str> = g.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Pod A", "Pod B", crate::playback::RADIO_GROUP]);
+        assert_eq!(g[0].1, vec![0, 1]);
     }
 
     #[test]

@@ -33,6 +33,12 @@ pub enum ListKey {
     Delete,
     /// Strg+A
     SelectAll,
+    /// Auswahl aufheben (Menü `pmMisc`, F6c)
+    ClearSelection,
+    /// alle verfügbaren Einträge wählen (nicht fehlende; `pmMisc` „Alle aktiven auswählen“)
+    SelectAvailable,
+    /// aktuellen Titel fokussieren, wählen und zeigen (`pmMisc` „Aktuellen zeigen“)
+    ShowCurrent,
 }
 
 /// Zustand der Umschalt- und Strg-Taste.
@@ -495,6 +501,7 @@ impl Form {
                 .and_then(|c| order.iter().position(|&k| k == c)),
             missing_text: data.missing_text.clone(),
             radio_group: data.radio_group.clone(),
+            group_by_album: data.group_by_album,
         };
         let groups = playlist_groups(&new);
         let collapsed: Vec<bool> = groups
@@ -676,6 +683,32 @@ impl Form {
             ListKey::SelectAll => {
                 ui.selected.iter_mut().for_each(|s| *s = true);
                 ui.selected_headers.iter_mut().for_each(|s| *s = true);
+            }
+            ListKey::ClearSelection => {
+                ui.selected.iter_mut().for_each(|s| *s = false);
+                ui.selected_headers.iter_mut().for_each(|s| *s = false);
+            }
+            ListKey::SelectAvailable => {
+                let missing: Vec<bool> = self
+                    .pin_source
+                    .playlist()
+                    .map(|d| d.entries.iter().map(|e| e.missing).collect())
+                    .unwrap_or_default();
+                for (k, s) in ui.selected.iter_mut().enumerate() {
+                    *s = !missing.get(k).copied().unwrap_or(false);
+                }
+                ui.selected_headers.iter_mut().for_each(|s| *s = false);
+            }
+            ListKey::ShowCurrent => {
+                let Some(c) = self.pin_source.playlist().and_then(|d| d.current) else {
+                    return (false, false);
+                };
+                let row = PlRowKind::Item(c);
+                if view.pos(row).is_none() {
+                    return (false, false);
+                }
+                select_only(&mut ui, row, &view.groups);
+                ensure_visible(&mut ui, row, &view);
             }
             ListKey::Delete => return self.pl_delete(i, &ui),
         }

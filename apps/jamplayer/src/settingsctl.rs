@@ -92,6 +92,7 @@ impl FormWindow {
             quick_info: self.has_quick_info().then(|| self.quick_info_enabled()),
             on_top: self.on_top,
             close_to_tray: self.close_to_tray(),
+            tooltips: self.settings.show_tooltips,
             bindings: self.bindings.clone(),
             library: self.library_model(),
             record: self.settings.record.clone(),
@@ -101,6 +102,10 @@ impl FormWindow {
             scrobble: self.scrobble_model(),
             podcasts: self.settings.podcasts.clone(),
             formats: self.settings.formats.clone(),
+            auto_soundfont: jam_audio::formats::soundfont_in(std::path::Path::new(
+                jam_audio::formats::SOUNDFONT_DIR,
+            ))
+            .map(|p| p.display().to_string()),
         }
     }
 
@@ -243,6 +248,12 @@ impl FormWindow {
                 }
             }
             Change::QuickInfo(on) => self.set_quick_info(on),
+            Change::Tooltips(on) => {
+                self.settings.show_tooltips = on;
+                if !on {
+                    r.redraw |= self.tip_hide();
+                }
+            }
             Change::OnTop(on) => {
                 self.on_top = on;
                 r.on_top = Some(on);

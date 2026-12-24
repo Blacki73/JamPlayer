@@ -55,6 +55,8 @@ pub enum PopupMenu {
     EqPresets,
     /// `pmDelete`: Entfernen (F6a, BUG-027)
     Delete,
+    /// `pmMisc`: Verschiedenes (`ui-menus.md` §5, F6c); öffnet oberhalb des Knopfs
+    Misc,
     /// `pmManagePlaylist`: Playlist verwalten (F6a)
     ManagePlaylist,
     /// `pmQuickOptions`: Schnelleinstellungen (F6a)
@@ -79,6 +81,7 @@ impl PopupMenu {
             ("pmEqualizer", PopupMenu::Equalizer),
             ("pmEQPresets", PopupMenu::EqPresets),
             ("pmDelete", PopupMenu::Delete),
+            ("pmMisc", PopupMenu::Misc),
             ("pmManagePlaylist", PopupMenu::ManagePlaylist),
             ("pmQuickOptions", PopupMenu::QuickOptions),
             ("pmUtilities", PopupMenu::Utilities),
@@ -248,6 +251,12 @@ impl Form {
     pub(super) fn button_menu(&self, k: usize) -> Option<MenuRequest> {
         let m = self.popup_menu_of(k).or_else(|| self.context_menu_of(k))?;
         let r: Rect = self.nodes[k].rect;
-        Some(MenuRequest::Button(m, r.x, r.bottom()))
+        // `pmMisc` öffnet oberhalb: obere Kante des Knopfs (F6c)
+        let y = if m == PopupMenu::Misc {
+            r.y
+        } else {
+            r.bottom()
+        };
+        Some(MenuRequest::Button(m, r.x, y))
     }
 }

@@ -37,6 +37,13 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 const DECODED_BLOCKS: usize = 16;
 /// Längste Wartezeit auf das Ergebnis eines Spulbefehls (Netz).
 const SEEK_TIMEOUT: Duration = Duration::from_secs(20);
+/// Höchstens so viele Bytes je Lesezugriff des Dekoders auf einen Livestrom: Symphonia liest
+/// sonst Blöcke bis 32 KiB voraus, und die gelesene Lage eilte dem Dekoder weit voraus
+/// (BUG-045).
+const STREAM_READ_CHUNK: usize = 4096;
+
+/// Meldefunktion der Hörposition ([`OpenedStream::played`]).
+pub type PlayedFn = Arc<dyn Fn(u64) + Send + Sync>;
 
 /// Spulbare Quelle mit bekannter (oder unbekannter) Länge in Bytes (Y5).
 pub trait SeekSource: Read + Seek + Send + Sync {
@@ -83,6 +90,10 @@ pub struct OpenedStream {
     pub restart: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// Spulbare Quelle (Y5): wird statt `reader` gelesen; der Titel behält seine Länge.
     pub seekable: Option<Box<dyn SeekSource>>,
+    /// Hörposition (BUG-045): die Engine meldet, bis zu welchem Byte von `reader` (gezählt
+    /// ab dem Öffnen, über Teilströme hinweg) sie dekodiertes Audio übernommen hat. Damit
+    /// folgen Titelwechsel dem hörbaren statt dem gelesenen Abschnitt.
+    pub played: Option<Arc<dyn Fn(u64) + Send + Sync>>,
 }
 
 /// Öffnet Netzadressen für die Engine.
@@ -112,7 +123,8 @@ pub(crate) enum Step {
 
 /// Nachricht des Dekodier-Threads.
 enum Block {
-    Samples(Vec<f32>),
+    /// Samples und gelesene Bytes des Lesers nach ihrem Dekodieren
+    Samples(Vec<f32>, u64),
     /// neuer Teilstrom mit anderem Format
     Format(AudioSpec, Vec<Speaker>),
     Error(String),
@@ -132,6 +144,10 @@ pub(crate) struct StreamDecoder {
     thread: Option<JoinHandle<()>>,
     /// Spulbefehle an den Dekodier-Thread (nur spulbare Quellen)
     seek_tx: Option<mpsc::Sender<u64>>,
+    /// Meldung der Hörposition an den Öffner ([`OpenedStream::played`])
+    played: Option<Arc<dyn Fn(u64) + Send + Sync>>,
+    /// gelesene Bytes nach dem zuletzt abgeholten Block (für [`StreamDecoder::take_played`])
+    mark: Option<u64>,
 }
 
 impl StreamDecoder {
@@ -145,6 +161,11 @@ impl StreamDecoder {
     ) -> Result<(Self, TrackInfo)> {
         let s = opener.open(url, tag).map_err(AudioError::Decode)?;
         let close = s.close.clone();
+        let played = s.played.clone();
+        // Hörposition ab jetzt von der Engine (vor dem ersten Lesen des Dekoders)
+        if let Some(f) = &played {
+            f(0);
+        }
         let (info_tx, info_rx) = mpsc::channel();
         let (tx, rx) = mpsc::sync_channel(DECODED_BLOCKS);
         let path = PathBuf::from(url);
@@ -184,6 +205,8 @@ impl StreamDecoder {
                 close,
                 thread: Some(thread),
                 seek_tx: seekable.then_some(seek_tx),
+                played,
+                mark: None,
             },
             info,
         ))
@@ -213,7 +236,7 @@ impl StreamDecoder {
                     self.format_change = Some(layout);
                 }
                 Ok(Block::Error(e)) => return Err(AudioError::Decode(e)),
-                Ok(Block::Samples(_) | Block::End) => {}
+                Ok(Block::Samples(..) | Block::End) => {}
                 Err(RecvTimeoutError::Timeout) => {
                     return Err(AudioError::Decode("Spulen: Zeitüberschreitung".into()))
                 }
@@ -228,6 +251,13 @@ impl StreamDecoder {
         self.spec
     }
 
+    /// Byte-Marke des zuletzt abgeholten Blocks samt Meldefunktion des Öffners (einmal): die
+    /// Engine ruft sie auf, sobald die Ausgabe diesen Block erreicht hat (BUG-045).
+    pub(crate) fn take_played(&mut self) -> Option<(u64, PlayedFn)> {
+        let m = self.mark.take()?;
+        Some((m, self.played.clone()?))
+    }
+
     /// Neue Kanalbelegung nach einem Formatwechsel (einmal); das Format steht in
     /// [`StreamDecoder::spec`].
     pub(crate) fn take_format_change(&mut self) -> Option<Vec<Speaker>> {
@@ -238,8 +268,9 @@ impl StreamDecoder {
     /// kommt einmal `Data` ohne Samples (siehe [`StreamDecoder::take_format_change`]).
     pub(crate) fn decode_next(&mut self, out: &mut Vec<f32>) -> Result<Step> {
         match self.rx.try_recv() {
-            Ok(Block::Samples(v)) => {
+            Ok(Block::Samples(v, mark)) => {
                 out.extend_from_slice(&v);
+                self.mark = Some(mark);
                 Ok(Step::Data)
             }
             Ok(Block::Format(spec, layout)) => {
@@ -273,16 +304,36 @@ impl Drop for StreamDecoder {
 
 type ProbeResult = std::result::Result<(AudioSpec, TrackInfo), String>;
 
-/// Ein Leser für mehrere Dekoder nacheinander (Teilströme).
+/// Ein Leser für mehrere Dekoder nacheinander (Teilströme); zählt die gelesenen Bytes und
+/// liest höchstens [`STREAM_READ_CHUNK`] auf einmal.
 #[derive(Clone)]
-struct SharedReader(Arc<Mutex<Box<dyn Read + Send + Sync>>>);
+struct SharedReader(
+    Arc<Mutex<Box<dyn Read + Send + Sync>>>,
+    Arc<std::sync::atomic::AtomicU64>,
+);
+
+impl SharedReader {
+    fn new(r: Box<dyn Read + Send + Sync>) -> Self {
+        SharedReader(Arc::new(Mutex::new(r)), Arc::default())
+    }
+
+    /// Bisher gelesene Bytes.
+    fn count(&self) -> u64 {
+        self.1.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
 
 impl Read for SharedReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.0
+        let n = buf.len().min(STREAM_READ_CHUNK);
+        let got = self
+            .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .read(buf)
+            .read(&mut buf[..n])?;
+        self.1
+            .fetch_add(got as u64, std::sync::atomic::Ordering::AcqRel);
+        Ok(got)
     }
 }
 
@@ -355,7 +406,10 @@ fn run_seekable(
         buf.clear();
         match dec.decode_next(&mut buf) {
             Ok(true) => {
-                if tx.send(Block::Samples(std::mem::take(&mut buf))).is_err() {
+                if tx
+                    .send(Block::Samples(std::mem::take(&mut buf), 0))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -389,7 +443,7 @@ fn run(
         restart,
         ..
     } = s;
-    let reader = SharedReader(Arc::new(Mutex::new(reader)));
+    let reader = SharedReader::new(reader);
     let (mut dec, mut spec) =
         match open_decoder(&reader, ext.as_deref(), mime.as_deref(), &path, id) {
             Ok((dec, mut info)) => {
@@ -410,7 +464,11 @@ fn run(
         buf.clear();
         let failure = match dec.decode_next(&mut buf) {
             Ok(true) => {
-                if tx.send(Block::Samples(std::mem::take(&mut buf))).is_err() {
+                let mark = reader.count();
+                if tx
+                    .send(Block::Samples(std::mem::take(&mut buf), mark))
+                    .is_err()
+                {
                     return;
                 }
                 continue;

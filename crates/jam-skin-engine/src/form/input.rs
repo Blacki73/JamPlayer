@@ -117,7 +117,36 @@ fn is_button(n: &Node) -> bool {
     n.kind == NodeKind::Control && is_button_class(&n.class)
 }
 
+/// Kurzinfo eines Elements unter der Maus (F6c): `Hint` aus dem Skin und die gebundene
+/// Aktion (Knöpfe); das Fenster wählt den Text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tooltip {
+    /// Eigenschaft `Hint` (nicht leer)
+    pub hint: Option<String>,
+    /// Name der Aktion des Knopfs (`Source` bzw. `Source.Pin`)
+    pub action: Option<String>,
+    /// Element (gleiches Element = gleiche Kurzinfo)
+    pub target: HitTarget,
+}
+
 impl Form {
+    /// Kurzinfo des Elements unter (`x`, `y`) (F6c); `None` ohne `Hint` und Aktion.
+    pub fn tooltip_at(&self, x: i32, y: i32) -> Option<Tooltip> {
+        let t = self.hit_test(x, y)?;
+        let f = self.target_form(&t.forms)?;
+        let n = f.nodes.get(t.node)?;
+        let hint = crate::props::value(&n.properties, "Hint")
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .map(str::to_owned);
+        let action = is_button(n).then(|| f.action_name_of(t.node)).flatten();
+        (hint.is_some() || action.is_some()).then_some(Tooltip {
+            hint,
+            action,
+            target: t,
+        })
+    }
+
     /// Oberstes sichtbares Steuerelement (`control`) unter (`x`, `y`), über alle eingebetteten
     /// Formulare (`ui-behaviour.md` §2.1): Zeichenreihenfolge wie [`Form::render`], das zuletzt
     /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen).

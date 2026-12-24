@@ -21,7 +21,8 @@ const CHUNK: usize = 1024;
 
 /// Meldung ohne SoundFont.
 pub const NO_SOUNDFONT: &str =
-    "MIDI braucht eine SoundFont (SF2) – in den Einstellungen unter „Wiedergabe“ wählen";
+    "MIDI braucht eine SoundFont (SF2) – in den Einstellungen unter „Wiedergabe“ wählen oder \
+     das Paket fluid-soundfont-gm installieren";
 
 /// Geöffnete MIDI-Datei.
 pub struct Midi {
@@ -43,8 +44,7 @@ fn frame_of(e: &Event) -> u64 {
 impl Midi {
     pub fn open(path: &Path) -> Result<Midi> {
         let smf = jam_tags::midi::read(path).map_err(AudioError::Decode)?;
-        let sf_path = crate::formats::options()
-            .soundfont
+        let sf_path = crate::formats::effective_soundfont()
             .ok_or_else(|| AudioError::Unsupported(NO_SOUNDFONT.into()))?;
         let sf = crate::formats::soundfont(&sf_path)?;
         Self::with_soundfont(smf, &sf)

@@ -206,6 +206,8 @@ pub struct PlaybackState {
     pub missing_text: String,
     /// Name der Gruppe der Radio-Einträge, siehe [`PlaylistData::radio_group`] (Y6).
     pub radio_group: String,
+    /// siehe [`PlaylistData::group_by_album`] (F6c)
+    pub group_by_album: bool,
     /// Zeitplaner (X3): laufende Aufgabe (Name, Restzeit in ms) für `prvScheduler` und
     /// `acOptionShutdown.State`; `None` = aus (Ruhewerte).
     pub scheduler: Option<(String, u64)>,
@@ -263,6 +265,9 @@ pub struct PlaylistData {
     /// Name der Gruppe der Radio-Einträge (Y6, JamPlayer übersetzt, Antwort 287); leer =
     /// [`RADIO_GROUP`].
     pub radio_group: String,
+    /// Gruppen nach Album statt nach Ordner, auch für Netzadressen (Playlist „Podcasts“,
+    /// F6c: Gruppe = Titel des Podcasts)
+    pub group_by_album: bool,
 }
 
 /// Name der Gruppe der Radio-Einträge ohne Übersetzung (Y2, JamPlayer-Festlegung; übersetzt
@@ -369,6 +374,7 @@ impl Default for PlaybackState {
             playlist_tab: 0,
             missing_text: String::new(),
             radio_group: String::new(),
+            group_by_album: false,
             scheduler: None,
             radio_capture: None,
         }
@@ -448,6 +454,7 @@ impl PlaybackState {
             current: self.playlist_current,
             missing_text: self.missing_text.clone(),
             radio_group: self.radio_group.clone(),
+            group_by_album: self.group_by_album,
         };
         r.set_display(
             "Playlist",

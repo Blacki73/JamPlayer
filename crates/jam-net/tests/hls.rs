@@ -350,11 +350,19 @@ fn raw_mp3_segments_with_id3() {
     player.play();
     let mut out = Vec::new();
     let mut titles: Vec<String> = Vec::new();
+    // erstes Erscheinen je Titels: zwischen Anfang und Ende des eben gespielten Blocks
+    // (Ausgabe-Samples, 8000 Hz)
+    let mut seen_at: Vec<(usize, usize)> = Vec::new();
     let ev = render_until_finished(&player, &mut pipe, Duration::from_secs(10), |b| {
+        let before = out.len();
         out.extend_from_slice(b);
+        // Offline läuft die Ausgabe schneller als Echtzeit: der Engine Zeit für ihren Takt
+        // (≤ 5 ms) lassen, damit die Hörposition nachzieht
+        std::thread::sleep(Duration::from_millis(10));
         if let Some(t) = radio.status(9).and_then(|s| s.stream_title) {
             if titles.last() != Some(&t) {
                 titles.push(t);
+                seen_at.push((before, out.len()));
             }
         }
     })
@@ -369,6 +377,16 @@ fn raw_mp3_segments_with_id3() {
     assert!(rms > 0.1, "{rms}");
     assert_eq!(titles.first().map(String::as_str), Some("Ton - Stück 0"));
     assert!(titles.contains(&"Ton - Stück 2".to_owned()), "{titles:?}");
+    // BUG-045: Titel folgen dem hörbaren Abschnitt (Segmente zu je 1 s), nicht dem
+    // gelesenen; Spielraum: Lesevorlauf des Dekoders (höchstens 4 KiB ≈ 0,25 s) und Takt
+    assert_eq!(titles.len(), 3, "{titles:?} {seen_at:?}");
+    for (k, &(from, to)) in seen_at.iter().enumerate().skip(1) {
+        let (from, to) = (from as f64 / 8000.0, to as f64 / 8000.0);
+        assert!(
+            from <= k as f64 + 0.35 && to >= k as f64 - 0.35,
+            "Titel {k} zwischen {from:.2} und {to:.2} s ({seen_at:?})"
+        );
+    }
 }
 
 fn encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8> {

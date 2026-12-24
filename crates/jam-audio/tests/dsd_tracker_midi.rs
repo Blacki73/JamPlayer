@@ -129,7 +129,7 @@ fn dsd_to_pcm() {
     for (rate, factor) in [(DsdRate::X2, 2u32), (DsdRate::X4, 4)] {
         set_options(FormatOptions {
             dsd_rate: rate,
-            soundfont: None,
+            ..FormatOptions::default()
         });
         let out = 44_100 * factor;
         let d = u64::from(DSD64 / out);
@@ -163,6 +163,25 @@ fn dsd_to_pcm() {
             let min = if factor == 2 { 60.0 } else { 45.0 };
             assert!(snr >= min, "{out} Kanal {c}: SNR {snr:.1} dB");
         }
+        // „DSD +6 dB“ (F6c): jedes Sample über die Begrenzer-Kennlinie, nie ≥ 1
+        set_options(FormatOptions {
+            dsd_rate: rate,
+            dsd_boost: true,
+            ..FormatOptions::default()
+        });
+        let boosted = decode(&dsf);
+        assert_eq!(boosted.data.len(), a.data.len());
+        assert!(boosted
+            .data
+            .iter()
+            .zip(&a.data)
+            .all(|(&b, &x)| b == jam_audio::dsd::boost(x) && b.abs() < 1.0));
+        let lvl = db(amp(&boosted.channel(0, 0.4, 0.9)));
+        assert!(lvl > -1.5 && lvl < 0.0, "+6 dB: Pegel {lvl} dB");
+        set_options(FormatOptions {
+            dsd_rate: rate,
+            ..FormatOptions::default()
+        });
         // DSDIFF (MSB zuerst, Bytes abwechselnd) liefert dasselbe
         let b = decode(&dff);
         assert_eq!(b.rate, a.rate);
@@ -185,8 +204,39 @@ fn dsd_to_pcm() {
         (Some(DSD64), Some(1), Some(2))
     );
     assert!((fi.duration.unwrap().as_secs_f64() - 1.0).abs() < 1e-6);
-    assert!(!fi.writable);
+    // F6c (Antwort 397): ID3v2 in DSF schreibbar, Audiodaten unverändert; DSDIFF nicht
+    assert!(fi.writable);
+    let before = decode(&dsf);
+    let mut fields = fi.tags.clone();
+    fields.title = "Neuer längerer DSD-Titel".into();
+    fields.album = "Album".into();
+    let stamp = jam_tags::fileinfo::Stamp::of(&dsf).unwrap();
+    jam_tags::fileinfo::write_tags(&dsf, stamp, &fields).unwrap();
+    let fi2 = jam_tags::fileinfo::read(&dsf).unwrap();
+    assert_eq!(fi2.tags.title, "Neuer längerer DSD-Titel");
+    assert_eq!(
+        (fi2.tags.artist.as_str(), fi2.tags.album.as_str()),
+        ("DSD-Band", "Album")
+    );
+    let parsed = jam_tags::dsd::parse(&dsf).unwrap();
+    let (pos, len) = parsed.id3.unwrap();
+    assert_eq!(pos + len, std::fs::metadata(&dsf).unwrap().len());
+    assert_eq!(decode(&dsf).data, before.data);
+    // kürzer schreiben: Datei schrumpft wieder
+    fields.title = "K".into();
+    fields.album.clear();
+    let stamp = jam_tags::fileinfo::Stamp::of(&dsf).unwrap();
+    jam_tags::fileinfo::write_tags(&dsf, stamp, &fields).unwrap();
+    assert_eq!(jam_tags::fileinfo::read(&dsf).unwrap().tags.title, "K");
+    assert!(std::fs::metadata(&dsf).unwrap().len() < pos + len);
+    assert_eq!(decode(&dsf).data, before.data);
     let fi = jam_tags::fileinfo::read(&dff).unwrap();
+    assert!(!fi.writable);
+    let stamp = jam_tags::fileinfo::Stamp::of(&dff).unwrap();
+    assert!(matches!(
+        jam_tags::fileinfo::write_tags(&dff, stamp, &fields),
+        Err(jam_tags::fileinfo::WriteError::ReadOnly)
+    ));
     assert_eq!(fi.tags.title, "Titel aus DIIN");
     assert_eq!(fi.format.as_deref(), Some("DSDIFF (DSD64)"));
     // ID3 im DSDIFF hat Vorrang vor DIIN
@@ -321,10 +371,13 @@ fn midi_with_soundfont() {
     let sf2 = dir.path("mini.sf2");
     std::fs::write(&sf2, build_sf2()).unwrap();
     set_options(FormatOptions::default());
-    match FileDecoder::open(&mid, TrackId(0)) {
-        Err(AudioError::Unsupported(m)) => assert!(m.contains("SoundFont"), "{m}"),
-        Err(e) => panic!("falscher Fehler: {e}"),
-        Ok(_) => panic!("ohne SoundFont geöffnet"),
+    // ohne gewählte SoundFont: automatisch aus /usr/share/sounds/sf2 (F6c), sonst Meldung
+    if jam_audio::formats::effective_soundfont().is_none() {
+        match FileDecoder::open(&mid, TrackId(0)) {
+            Err(AudioError::Unsupported(m)) => assert!(m.contains("SoundFont"), "{m}"),
+            Err(e) => panic!("falscher Fehler: {e}"),
+            Ok(_) => panic!("ohne SoundFont geöffnet"),
+        }
     }
     // Dateiinfo geht ohne SoundFont
     let fi = jam_tags::fileinfo::read(&mid).unwrap();

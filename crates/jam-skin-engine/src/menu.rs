@@ -635,7 +635,24 @@ pub struct MenuStack {
 impl MenuStack {
     /// Öffnet `items` mit linker oberer Ecke bei `at` (Bildschirm), verschoben in `screen`.
     pub fn open(look: MenuLook, items: Vec<MenuItem>, at: (i32, i32), screen: Rect) -> MenuStack {
+        Self::open_at(look, items, at, false, screen)
+    }
+
+    /// Wie [`MenuStack::open`]; mit `above` steht das Menü über `at` (untere Kante bei
+    /// `at.1`, linksbündig; `pmMisc`, `ui-menus.md` §5), passt es dort nicht, darunter.
+    pub fn open_at(
+        look: MenuLook,
+        items: Vec<MenuItem>,
+        at: (i32, i32),
+        above: bool,
+        screen: Rect,
+    ) -> MenuStack {
         let l = layout(&items, &look);
+        let at = if above && at.1 - l.height >= screen.y {
+            (at.0, at.1 - l.height)
+        } else {
+            at
+        };
         let (x, y) = place(at, (l.width, l.height), screen);
         let rect = Rect::new(x, y, l.width, l.height);
         MenuStack {
@@ -938,6 +955,20 @@ mod tests {
         assert_eq!(width_rule(31, [(27, 19), (36, 46), (39, 0), (23, 37)]), 148);
         // Playlist-Liste: „Default“ 42
         assert_eq!(width_rule(31, [(42, 0)]), 118);
+    }
+
+    #[test]
+    fn open_above_button() {
+        let look = MenuLook::fallback(Arc::new(FontDb::default()));
+        let items = vec![MenuItem::new("a", "A"), MenuItem::new("b", "B")];
+        let screen = Rect::new(0, 0, 640, 480);
+        let h = layout(&items, &look).height;
+        let st = MenuStack::open_at(look.clone(), items.clone(), (20, 300), true, screen);
+        let r = st.levels()[0].rect;
+        assert_eq!((r.x, r.bottom()), (20, 300));
+        // kein Platz darüber: darunter
+        let st = MenuStack::open_at(look, items, (20, h - 1), true, screen);
+        assert_eq!(st.levels()[0].rect.y, h - 1);
     }
 
     #[test]

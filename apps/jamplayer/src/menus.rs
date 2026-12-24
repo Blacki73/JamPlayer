@@ -600,6 +600,7 @@ impl FormWindow {
                 PopupMenu::Utilities => self.utilities_items(),
                 PopupMenu::GroupingPresets => self.ml_menu_items(&super::mlwin::MlMenu::Grouping),
                 PopupMenu::Bookmarks => self.bookmark_items(),
+                PopupMenu::Misc => self.misc_items(),
             },
         }
     }
@@ -616,7 +617,14 @@ impl FormWindow {
         let (sx, sy, sw, sh) = env.screen;
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
         let items = self.menu_items(req);
-        self.menu = Some(MenuStack::open(self.form.menu_look(), items, at, screen));
+        let above = matches!(req, MenuRequest::Button(PopupMenu::Misc, ..));
+        self.menu = Some(MenuStack::open_at(
+            self.form.menu_look(),
+            items,
+            at,
+            above,
+            screen,
+        ));
         // Nachfrage eines Befehls daraus an derselben Stelle (X2)
     }
 
@@ -685,6 +693,7 @@ impl FormWindow {
             "open.url" => r.redraw = self.url_open(),
             "radio.browser" => r.redraw = self.rb_open(),
             "podcasts" => r.redraw = self.pc_open(),
+            m if m.starts_with("misc.") => return self.misc_command(m).unwrap_or_default(),
             "podcast.subscribe" => r.redraw = self.pc_subscribe_dialog(),
             "locate" => self.locate(),
             "info" => return self.open_info(),
@@ -816,7 +825,7 @@ impl FormWindow {
     }
 
     /// Taste an die Playlist (wie Eingabe/Entf).
-    fn list_key(&mut self, k: ListKey) -> Reaction {
+    pub(super) fn list_key(&mut self, k: ListKey) -> Reaction {
         let resp = self.list_form_mut().key_down(k);
         let mut r = Reaction {
             redraw: resp.redraw,
@@ -1144,6 +1153,9 @@ impl FormWindow {
             p.set_look(look.clone());
         }
         if let Some(p) = self.pc.pane.as_mut() {
+            p.set_look(look.clone());
+        }
+        if let Some(p) = self.pc.search.as_mut() {
             p.set_look(look);
         }
         self.update();
@@ -1163,6 +1175,20 @@ fn forms_placeholder() -> super::formwins::Panes {
 /// Pfad ohne Verweise (zum Vergleichen), sonst wie gegeben.
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Netzadresse (`http(s)://`) im Browser öffnen (`xdg-open`; Podcast-Seite, F6c).
+pub fn open_url(url: &str) {
+    let l = url.to_ascii_lowercase();
+    if !(l.starts_with("http://") || l.starts_with("https://")) || cfg!(test) {
+        return;
+    }
+    match std::process::Command::new("xdg-open").arg(url).spawn() {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
+        }
+        Err(e) => eprintln!("xdg-open {url}: {e}"),
+    }
 }
 
 /// Ordner der Datei `path` im Dateimanager öffnen (`xdg-open`).
@@ -1187,13 +1213,55 @@ pub fn open_folder(path: &Path) {
 
 /// Filter der Dialoge „Dateien hinzufügen/öffnen“ (F2, Rückfrage 382): alle Audio-Endungen
 /// und Playlists, dazu „Alle Dateien“.
+/// Einzelne Formatgruppen der Dateiauswahl (F6c): Name (fest, Formatnamen) und Endungen.
+/// Zusammen genau [`jam_core::track::AUDIO_EXTENSIONS`] (Test).
+pub const FORMAT_GROUPS: &[(&str, &[&str])] = &[
+    ("MPEG Audio (MP1, MP2, MP3)", &["mp1", "mp2", "mp3"]),
+    ("FLAC", &["flac"]),
+    ("Ogg Vorbis / Opus", &["ogg", "oga", "opus"]),
+    (
+        "WAV / AIFF / CAF",
+        &["wav", "wave", "aif", "aiff", "aifc", "caf"],
+    ),
+    ("MP4 / AAC / ALAC", &["m4a", "m4b", "mp4"]),
+    ("Matroska / WebM", &["mka", "mkv", "webm"]),
+    ("WavPack", &["wv"]),
+    ("TTA", &["tta"]),
+    ("Monkey's Audio", &["ape"]),
+    ("Musepack", &["mpc"]),
+    ("AC-3 / E-AC-3 / DTS", &["ac3", "eac3", "ec3", "dts"]),
+    ("DSD (DSF, DSDIFF)", &["dsf", "dff"]),
+    ("Tracker (MOD, S3M, XM, IT)", &["mod", "s3m", "xm", "it"]),
+    ("MIDI", &["mid", "midi", "kar", "rmi"]),
+];
+
+/// Endungen der Playlists in der Dateiauswahl.
+pub const PLAYLIST_EXTENSIONS: [&str; 5] = ["m3u", "m3u8", "pls", "xspf", "cue"];
+
 pub fn audio_filters() -> Vec<chooser::FileFilter> {
     let mut exts: Vec<&str> = jam_core::track::AUDIO_EXTENSIONS.to_vec();
-    exts.extend(["m3u", "m3u8", "pls", "xspf", "cue"]);
-    vec![
-        chooser::FileFilter::extensions(tr("chooser.filter.audio"), &exts),
-        chooser::FileFilter::all(tr("chooser.filter.all")),
-    ]
+    exts.extend(PLAYLIST_EXTENSIONS);
+    let mut v = vec![chooser::FileFilter::extensions(
+        tr("chooser.filter.audio"),
+        &exts,
+    )];
+    // F6c: vollständige Liste, je Formatgruppe ein Filter
+    for (name, e) in FORMAT_GROUPS {
+        let label = format!(
+            "{name} ({})",
+            e.iter()
+                .map(|x| format!("*.{x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        v.push(chooser::FileFilter::extensions(&label, e));
+    }
+    v.push(chooser::FileFilter::extensions(
+        tr("chooser.filter.playlists"),
+        &PLAYLIST_EXTENSIONS,
+    ));
+    v.push(chooser::FileFilter::all(tr("chooser.filter.all")));
+    v
 }
 
 #[cfg(test)]
@@ -1201,7 +1269,7 @@ mod filter_tests {
     #[test]
     fn audio_filter_lists_lossless_formats_and_playlists() {
         let f = super::audio_filters();
-        assert_eq!(f.len(), 2);
+        assert_eq!(f.len(), super::FORMAT_GROUPS.len() + 3);
         for p in [
             "*.wv", "*.WV", "*.tta", "*.ape", "*.flac", "*.m3u8", "*.cue", "*.opus", "*.dsf",
             "*.dff", "*.mod", "*.xm", "*.it", "*.s3m", "*.mid", "*.kar",
@@ -1209,6 +1277,25 @@ mod filter_tests {
             assert!(f[0].patterns.iter().any(|x| x == p), "{p} fehlt");
         }
         assert!(!f[0].patterns.iter().any(|x| x == "*.wvc"));
-        assert_eq!(f[1].patterns, ["*"]);
+        assert_eq!(f.last().unwrap().patterns, ["*"]);
+        assert!(f[f.len() - 2].patterns.iter().any(|x| x == "*.xspf"));
+    }
+
+    /// F6c: Die Gruppen decken genau die Audio-Endungen ab, jede einmal.
+    #[test]
+    fn format_groups_complete() {
+        let mut all: Vec<&str> = super::FORMAT_GROUPS
+            .iter()
+            .flat_map(|(_, e)| e.iter().copied())
+            .collect();
+        let n = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), n, "doppelt");
+        let mut want = jam_core::track::AUDIO_EXTENSIONS.to_vec();
+        want.sort_unstable();
+        assert_eq!(all, want);
+        let f = super::audio_filters();
+        assert!(f[8].name.starts_with("TTA (*.tta)"), "{}", f[8].name);
     }
 }

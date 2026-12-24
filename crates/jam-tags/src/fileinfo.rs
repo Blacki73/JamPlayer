@@ -191,7 +191,7 @@ pub fn read(path: &Path) -> Result<FileInfo, String> {
             return Ok(info);
         }
     }
-    // F4: DSD, Tracker-Module, MIDI – eigene Leser, keine Tags schreibbar
+    // F4: DSD, Tracker-Module, MIDI – eigene Leser; schreibbar nur DSF (ID3v2, F6c)
     if crate::dsd::sniff_file(path).is_some() {
         if let Ok(d) = crate::dsd::parse(path) {
             read_dsd(path, &mut info, &d);
@@ -340,6 +340,7 @@ fn read_dsd(path: &Path, info: &mut FileInfo, d: &crate::dsd::DsdFile) {
     info.channels = u8::try_from(d.channels).ok();
     info.duration = Some(d.duration());
     info.bitrate = Some((u64::from(d.rate) * u64::from(d.channels) / 1000) as u32);
+    info.writable = d.container == crate::dsd::Container::Dsf;
     if let Some(t) = crate::dsd::read_tag(path, d) {
         fill_tags(info, &[&t]);
     }
@@ -493,9 +494,38 @@ fn write_tta(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(
     crate::apefile::write_tags(path, &ape, id3.as_ref()).map_err(fail)
 }
 
+/// DSF (F6c, Antwort 397): ID3v2 am Metadatenzeiger ersetzen bzw. anhängen.
+fn write_dsf(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
+    use lofty::tag::TagExt;
+    let fail = |e: std::io::Error| WriteError::Failed(e.to_string());
+    let d = crate::dsd::parse(path).map_err(fail)?;
+    if d.container != crate::dsd::Container::Dsf {
+        return Err(WriteError::ReadOnly);
+    }
+    // vorhandenes ID3v2 als Grundlage (übrige Felder und Bilder bleiben)
+    let mut tag = d
+        .id3
+        .and_then(|_| crate::dsd::read_tag(path, &d))
+        .unwrap_or_else(|| Tag::new(TagType::Id3v2));
+    apply(&mut tag, fields, true);
+    if let Some(c) = cover {
+        set_cover(&mut tag, c);
+    }
+    let id3 = lofty::id3::v2::Id3v2Tag::from(tag);
+    let mut bytes = Vec::new();
+    id3.dump_to(&mut bytes, WriteOptions::default())
+        .map_err(|e| WriteError::Failed(e.to_string()))?;
+    crate::dsd::write_dsf_id3(path, &bytes).map_err(fail)
+}
+
 fn write_file(path: &Path, fields: &TagFields, cover: Option<&Cover>) -> Result<(), WriteError> {
     if crate::apefile::tta_header(path).is_some() {
         return write_tta(path, fields, cover);
+    }
+    match crate::dsd::sniff_file(path) {
+        Some(crate::dsd::Container::Dsf) => return write_dsf(path, fields, cover),
+        Some(crate::dsd::Container::Dff) => return Err(WriteError::ReadOnly),
+        None => {}
     }
     let mut file = lofty::probe::Probe::open(path)
         .and_then(|p| p.guess_file_type().map_err(Into::into))

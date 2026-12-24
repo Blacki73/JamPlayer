@@ -50,6 +50,8 @@ pub enum MsgPurpose {
     Power(PowerAction, Duration),
     /// Hinweis mit „OK“ (X6: statt `zenity`/`kdialog`)
     Notice,
+    /// Nachfrage „Fehlende Dateien entfernen?“ (`pmMisc`, F6c)
+    RemoveMissing(PlaylistId),
 }
 
 /// Zustand im Fenster.
@@ -727,6 +729,9 @@ impl FormWindow {
                         self.pl_delete(pid);
                     }
                     (MsgPurpose::Power(a, _), "now") => self.power_now(a),
+                    (MsgPurpose::RemoveMissing(pid), "yes") => {
+                        self.remove_missing(pid);
+                    }
                     _ => {}
                 }
                 redraw(true)
