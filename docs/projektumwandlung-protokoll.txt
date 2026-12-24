@@ -5758,3 +5758,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   counter_position_and_custom_menu, formwins.rs quick_info_shows_cover_of_hovered_entry und
   quick_info_of_playing_file_and_r2_menus, skinreport.rs report_on_m5_pattern, gui.rs
   sigterm_saves_and_exits, signals.rs signal_list.
+
+2026-12-24  Merge t11-r1 (R1–R3). Spec-Team-Prüfung M5: 0 Warnungen, 0 unbekannte Menüs; Schnellinfo zeigt
+            das überfahrene Cover (BUG-055 mit M5 nicht nachgestellt). Neuer Befund: Symbolknöpfe als
+            Kästchen (Kürzung nach Wine-Verhalten) → skin-text.md v0.21, PLAN R2b.

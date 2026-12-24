@@ -4,7 +4,7 @@
 Größe gilt, wo der Text im Element liegt, wie er gerastert wird und wie er im Bildvergleich
 geprüft wird.
 
-**Stand:** 2026-12-17 · Spec-Team · Version 0.20 (v0.20: §3 MS Sans Serif → Liberation Sans, beobachtet; Entwurf; v0.19: §6 Schriften ohne Instruktionen am Raster; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
+**Stand:** 2026-12-17 · Spec-Team · Version 0.21 (v0.21: §5 Ein-Zeichen-Beschriftungen nie kürzen (Abweichung von Wine); v0.20: §3 MS Sans Serif → Liberation Sans, beobachtet; Entwurf; v0.19: §6 Schriften ohne Instruktionen am Raster; v0.18: §3 fehlendes Zeichen, §5 Kürzung von Button-Beschriftungen mit Schatten; v0.17: §6 Hinting-Ziel je Element; v0.16: §2/§2.2 Vorgabeschrift Liberation Sans nach `gasp`; v0.15: §2.2 fette Vorgabeschrift; v0.14: §4 Zeilenmaße bei ppem; v0.2: §7 Toleranzen je Kante; v0.3: §7 Hintergrund aus `--no-text`; v0.4: §2.1 Kurzform, §2.2; v0.5: §6 eingebettete Bitmaps, §7 `bitmap`; v0.6: §6 Ausrichtung mit Schatten; v0.7: §1.2 Ruhewerte gebundener Textanzeigen; v0.8: §5.1 Textmaß und Beschnitt, §1.2 Ergänzungen; v0.9: §4 ppem bei positiver Höhe, §5.1 Schatten; v0.10: §1.2 prvScheduler; v0.11: §1.2 MLTable; v0.12: §1.2 MLTable.ContentInfo; v0.13: §6 Konturen mit ppem)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -305,6 +305,17 @@ Texte von 1 bis 16 Zeichen, rechtsbündig und mittig, 51 Zeilen):
     einzelnes Kästchen (Ersatzglyphe von `Segoe Fluent Icons` für „…“), weil Symbol und Schatten
     (Blur 8) nicht in 26 px passen. Ursache sind weder Skripte noch die Schriftkette
     (Gegenproben `JAMTEST-M5NS` ohne Skripte, `JAMTEST-FC8`).
+  - **Abweichung von der Referenzumgebung (v0.21, Entscheidung Spec-Team 2026-12-24, BUG-056):**
+    Die Kürzung zu „…“ entsteht in der Referenzumgebung (Wine) durch das dort große Textmaß von
+    Symbolschriften (M = 24 bei Vorschub 16). Unter Windows sind die Symbolknöpfe von M5 vermutlich
+    lesbar (sonst wäre der Skin kaum bedienbar; der Projektinhaber meldet Probleme mit M5 unter Linux)
+    [UNBESTÄTIGT: Textmaß unter Windows nicht gemessen]; das
+    Kästchen ist also ein Merkmal der Referenzumgebung, kein gewolltes Aussehen. Regel für JamPlayer:
+    **Eine Beschriftung aus genau einem Zeichen** (nach Entfernen von Leerraum; typisch ein Symbol im
+    privaten Bereich U+E000–U+F8FF) wird **nie gekürzt**, sondern mittig gezeichnet und am Rand
+    beschnitten; der Schatten wird dabei mitgezeichnet, soweit er hineinpasst. Für Beschriftungen mit
+    mehreren Zeichen gilt die Kürzung wie oben. Tests, die das Kästchen von M5 nachbilden, sind
+    entsprechend anzupassen.
 - `AutoSize` (`csWidth`, `csHeight`): Laut Hilfe passt sich das Element an den Text an. Die
   Umsetzung folgt mit `skin-layout.md` (offen).
 
