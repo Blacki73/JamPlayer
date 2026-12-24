@@ -100,8 +100,13 @@ glibc ≥ 2.34. Derzeit nur x86_64/amd64.
 
 `make dist` baut alle vier Pakete, prüft sie mit `packaging/check-dist.sh` (Versionen, kein
 Editor im Player-AppImage und umgekehrt, Schriften mit Lizenzen, Inhalt beider .deb ohne
-gemeinsame Dateien, beide zusammen per `dpkg --root` installierbar, min-glibc je Paket) und
-schreibt `SHA256SUMS`. Ohne FUSE (z. B. in
+gemeinsame Dateien, beide zusammen per `dpkg --root` installierbar, min-glibc je Paket,
+Lizenzhinweise) und schreibt `SHA256SUMS`. **Lizenzhinweise (F7):** Jedes Paket enthält
+`THIRD-PARTY-LICENSES` mit Urhebervermerk und Lizenztext aller hineingebundenen Crates
+(`packaging/common/licenses/THIRD-PARTY-LICENSES-<programm>.txt`, eingecheckt). Ändern sich
+die Abhängigkeiten (`Cargo.lock`), bricht `make dist` ab, bis die Dateien mit
+`python3 tools/third-party.py write` neu erzeugt sind (braucht die Quellen im Cargo-Register,
+also einen Bau vorher). Ohne FUSE (z. B. in
 Containern) startet man es mit `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 **Release erstellen:** Version in `Cargo.toml` (`[workspace.package]`) und in

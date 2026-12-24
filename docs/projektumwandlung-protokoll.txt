@@ -5434,3 +5434,25 @@ Angepasste Tests: skinwin (Meldung nennt „cmd.QueueManager“), ui_menus misc_
 hls raw_mp3_segments_with_id3 (verschärft), menus filter_tests (mehr Filter).
 
 2026-12-24 Spec-Team: F6c zusammengeführt, Antworten 421–433; BUG-045 als echter Fehler behoben.
+
+2026-12-24 Implementierungs-Team: F7 „Freigabe 0.9.0 vorbereiten“ auf t09-f7 (ab b8dec4b), Rückfragen
+  434–435.
+- tta8.rs: Herkunft im Modulkopf (oxideav-tta 0.0.5 MIT; k = 4 aus der Ausgabe von ttaenc), zu 432.
+- Version 0.9.0: Cargo.toml (Workspace, Cargo.lock), Hilfe de/en („Testversion 0.9“), Release
+  0.9.0 vom 2026-12-24 in beiden Metainfo-Dateien.
+- CHANGELOG 0.9.0 „Formate“ (Testversion, 2026-12-24): Neu F1–F6c, Behoben BUG-026–034, 036–045
+  (035 kein Fehler), Bekannte Grenzen neu gegliedert und um die noch gültigen aus 0.8.0/0.7.0
+  ergänzt (Opus nicht mehr als Grenze).
+- README: Status 0.9.0, „Checkliste 0.9.0“ (Formate, Konverter FLAC eingebaut, Podcast-Suche,
+  Playlist „Podcasts“, Kurzinfos, Pandemic-Knöpfe, Bibliothek, Kopieren zwischen Playlists),
+  Checkliste 0.8.0 unter „Bisheriges“, Installation mit den vier Paketen und Lizenzhinweis.
+- Smoke-Test: dazu je ein Formattest (lossless wavpack/tta/ape, lossy musepack/ac3/dts/opus,
+  dsd_tracker_midi, convert builtin_flac_round_trip_is_bit_exact) und die Podcast-Suche gegen
+  die Attrappe (jam-net itunes_search_mock, jamplayer search_dialog_subscribes); keine neuen
+  Testfunktionen.
+- Lizenzhinweise (Rückfrage 434): tools/third-party.py, THIRD-PARTY-LICENSES-<programm>.txt,
+  build-deb/build-appimage installieren sie, check-dist prüft Liste und Inhalt. Makefile: SHA256SUMS
+  nur über die Pakete der aktuellen Version (vorher kamen alte Pakete aus dist/ mit hinein).
+- Geprüft: make ci (1183 Tests), make dist, make smoke grün; alle vier Pakete melden 0.9.0
+  (`jamplayer 0.9.0`, `jam-skin-editor 0.9.0`). Kein Tag, nicht nach main zusammengeführt.
+Angepasste Tests: keine.

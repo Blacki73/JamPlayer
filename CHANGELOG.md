@@ -1,22 +1,27 @@
 # Änderungen
 
-## 0.9.0 – in Arbeit
+## 0.9.0 – Testversion „Formate“ (2026-12-24)
 
-Schwerpunkt: Formate (F1–F7).
+Schwerpunkt: Formate (F1–F7) – Player und Skin-Editor als getrennte Pakete, neue verlustfreie
+und verlustbehaftete Formate, DSD, Tracker-Module und MIDI, eingebaute Encoder im Konverter;
+dazu die Fehlerbehebungen aus der Testversion 0.8.0 (Playlist, Titelleiste, Musikbibliothek,
+Skin-Editor), Playlist „Podcasts“ mit Podcast-Suche, eigene Aktionsnamen, Kurzinfos und das
+Playlist-Menü „Weiteres“ (F6a–F6c).
 
 ### Neu
 
+- **Getrennte Pakete (F1), eigenes Editor-Symbol und schnellere CI (F5b):** Player und
+  Skin-Editor als eigene .deb und AppImages, der Editor mit eigenem Symbol; `make ci` etwa
+  100 s statt 750 s (Details unter „Geändert“).
 - **Verlustfreie Formate (F2):** WavPack (`.wv`; Hybrid mit `.wvc` daneben verlustfrei, ohne
-  `.wvc` die verlustbehaftete Fassung), TTA (`.tta`, 16/24 Bit) und Monkey's Audio (`.ape`,
+  `.wvc` die verlustbehaftete Fassung), TTA (`.tta`, 16/24 Bit, seit F6c auch 8 Bit) und Monkey's Audio (`.ape`,
   alle Kompressionsstufen) spielen bitgleich, mit sample-genauem Spulen und lückenlosen
   Übergängen; 8/16/24/32 Bit, bei WavPack auch Gleitkomma, Mehrkanal mit
   Lautsprecherbelegung. Dekoder: `oxideav-wavpack`, `oxideav-tta`, `oxideav-ape` (reines Rust,
   MIT). Tags: APEv2 lesen und schreiben (Dateiinfo, Bibliothek, Konverter) samt Titelbild
   `Cover Art (Front)`; ID3v1 am Dateiende als Rückfall gelesen und beim Speichern
   mitgeschrieben. Die drei Formate zählen beim Ordner-Durchsuchen und in der Bibliothek,
-  der Konverter nimmt sie als Quelle. Grenzen: Monkey's Audio mit Gleitkomma wird mit
-  Meldung übersprungen (TTA mit 8 Bit seit F6c abspielbar); die Datei wird beim Öffnen ganz in den Speicher
-  gelesen (Rückfragen 376–382).
+  der Konverter nimmt sie als Quelle (Rückfragen 376–382).
 - **Verlustbehaftete Formate (F3):** Musepack SV8 (`.mpc`, gestreamt, lückenlos, mit
   APEv2-Tags, Titelbild und ReplayGain aus Tag oder Kopf), AC-3 und E-AC-3 (`.ac3`,
   `.eac3`/`.ec3`) und der DTS-Kern (`.dts`, auch DTS in WAV mit 14/16-Bit-Wörtern), die drei
@@ -57,7 +62,8 @@ Schwerpunkt: Formate (F1–F7).
   Fortschritt und Abbruch wie bisher. DSD, Tracker-Module und MIDI (mit SoundFont) lassen
   sich ebenfalls umwandeln (Rückfragen 399–404).
 - **Dateidialog-Filter:** „Dateien hinzufügen/öffnen“ zeigen „Audiodateien und Playlists“
-  (alle bekannten Endungen) und „Alle Dateien“ (Portal, zenity, kdialog).
+  (alle bekannten Endungen), seit F6c je Formatgruppe einen Filter, „Playlists“ und „Alle
+  Dateien“ (Portal, zenity, kdialog).
 - `jamplayer --help` nennt die unterstützten Formate.
 - **Playlist-Menü „Weiteres“ (F6c):** der Knopf mit drei Punkten (`pmMisc`) öffnet über dem
   Knopf: Laufenden Titel zeigen, Tags neu lesen (alle/markierte), Titelliste als Textdatei
@@ -79,9 +85,9 @@ Schwerpunkt: Formate (F1–F7).
   Bezeichnung ihrer Aktion (Hauptfenster, abgelöste Playlist, Bibliothek); abschaltbar unter
   „Oberfläche“ (Rückfragen 425, 426).
 - **Formate (F6c):** TTA mit 8 Bit (eigene Dekodierung); Einstellung „DSD +6 dB (mit
-  Begrenzer)“; ohne gewählte SoundFont wird `/usr/share/sounds/sf2/` durchsucht (das .deb
-  schlägt `fluid-soundfont-gm` vor); Tags von DSF schreibbar (ID3v2); die Dateiauswahl hat
-  zusätzlich je Formatgruppe einen Filter und „Playlists“ (Rückfragen 430–433).
+  Begrenzer)“, Vorgabe aus; ohne gewählte SoundFont wird `/usr/share/sounds/sf2/` durchsucht
+  (das .deb schlägt `fluid-soundfont-gm` vor); Tags von DSF schreibbar (ID3v2) (Rückfragen
+  430–433).
 
 ### Geändert
 
@@ -144,26 +150,46 @@ Schwerpunkt: Formate (F1–F7).
   gesperrter Knopf bzw. ein Knopf ohne Aktion meldet sich auf stderr.
 - **Radio/HLS (F6c):** Der Stream-Titel wechselt, wenn der neue Abschnitt hörbar wird, nicht
   schon beim Laden (BUG-045).
+- **CI (F5b):** `make ci` baute in jedem Lauf Teile neu (BUG-044).
+- Kein Fehler: Das Pandemic-Hauptfenster lässt sich nur in der Höhe ändern – die Breite gibt
+  der Skin vor, wie in der Referenz (BUG-035).
 
 ### Bekannte Grenzen
 
-- **Audioformate (F2/F3):** WavPack, TTA, Monkey's Audio sowie AC-3/E-AC-3/DTS als Rohstrom
-  werden beim Öffnen ganz in den Speicher gelesen und lassen sich nicht als Netzstrom
-  abspielen (Rückfragen 379, 388). Musepack SV7 wird nicht unterstützt (mit `mpc2sv8`
-  verlustfrei nach SV8 umwandeln); DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS haben keine
-  Gapless-Angaben (die Kodierverzögerung von 256 bzw. 512 Samples bleibt als kurze Stille
-  am Anfang); WMA fehlt noch (Rückfrage 387).
-- **F4:** DSDIFF mit DST-Kompression wird nur erkannt, nicht abgespielt; kein DoP (DSD an
-  den DAC, Rückfrage 393). Tracker-Module: Soundtracker-MODs mit 15 Samples (ohne Kennung)
-  werden nicht erkannt, Spulen nur zeilengenau. MIDI: beim Spulen fehlen Noten, die vor der
-  Sprungstelle angeschlagen wurden; SF3-SoundFonts werden nicht gelesen. Tags von DSDIFF,
-  Modulen und MIDI sind nur lesbar (DSF seit F6c schreibbar).
-- **F5:** Ogg Vorbis, MP3 und Opus brauchen weiter die externen Programme; AAC ist kein Ziel
-  (Rückfragen 400–403). **Tempo der eingebauten Encoder (Antwort zu 399–404):** der
-  eingebaute WavPack-Encoder ist deutlich langsamer als `wavpack`
-  (etwa 20-fache statt 260-fache Echtzeit bei „normal“), der eingebaute FLAC-Encoder etwa
-  ein Viertel so schnell wie `flac` bei gleicher Größe. Monkey's Audio nur mit `mac` (kein
-  Debian-Paket).
+- **Ganze Datei im Speicher (F2/F3):** WavPack, TTA, Monkey's Audio sowie AC-3/E-AC-3/DTS
+  als Rohstrom werden beim Öffnen ganz in den Speicher gelesen und lassen sich nicht als
+  Netzstrom abspielen (Rückfragen 379, 388).
+- **Nicht abspielbar:** Musepack SV7 (vorher mit `mpc2sv8` verlustfrei nach SV8 umwandeln),
+  Monkey's Audio mit Gleitkomma, DSDIFF mit DST-Kompression (nur erkannt), WMA (Rückfrage
+  387), HE-AAC/AAC+ (symphonia kann nur AAC-LC), Soundtracker-MODs mit 15 Samples (ohne
+  Kennung, werden nicht erkannt), SF3-SoundFonts.
+- **DSD:** kein DoP (DSD an den DAC), immer Wandlung in PCM (Rückfrage 393). „DSD +6 dB“
+  begrenzt weich je Sample, ohne Vorschau (Rückfrage 430).
+- **DTS, AC-3:** DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS ohne Gapless-Angaben (die
+  Kodierverzögerung von 256 bzw. 512 Samples bleibt als kurze Stille am Anfang).
+- **Spulen:** Tracker-Module nur zeilengenau; bei MIDI fehlen Noten, die vor der
+  Sprungstelle angeschlagen wurden.
+- **Tags:** DSDIFF, Module und MIDI nur lesbar (DSF schreibbar); AC-3/E-AC-3/DTS-Rohströme
+  nur lesen (Antwort 390).
+- **Konverter (F5):** Ogg Vorbis, MP3 und Opus brauchen weiter die externen Programme; AAC ist
+  kein Ziel (Rückfragen 400–403); Monkey's Audio nur mit `mac` (kein Debian-Paket).
+  **Tempo der eingebauten Encoder:** WavPack etwa 20-fache statt 260-fache Echtzeit von
+  `wavpack` bei „normal“, FLAC etwa ein Viertel so schnell wie `flac` bei gleicher Größe.
+- **Playlist:** Rückgängig/Wiederholen im Menü „Weiteres“ ist ausgegraut – es gibt noch keinen
+  Verlauf (Rückfrage 422, vorgemerkt).
+- **Podcast-Suche** nur über Apple Podcasts (iTunes Search API), höchstens 20 Anfragen je
+  Minute; Kurzinfos nur in den Skin-Fenstern, nicht in den eigenen Dialogen (Rückfrage 426).
+- **Weiter gültig aus 0.8.0:** Skin-Editor öffnet kein ACS2/ACS3 A, speichert immer als
+  `.acs5`; Skript-Kommentare gehen beim Speichern verloren, nicht abbildbare Konstrukte lehnt
+  der Parser ab; Schriften nur TrueType; Wertebereiche nur teilweise geprüft; Vorgaben teils
+  „unbekannt“/`[OCR?]`; Lage nach Ziehen in der Vorschau als Vorschlag zurückgerechnet.
+- **Weiter gültig aus 0.7.0:** AAC in Strömen ungetestet mit echtem AAC; HLS ohne
+  LATM-AAC/`SAMPLE-AES` und ohne Anpassung der Variante; Last.fm/Libre.fm ungetestet gegen die
+  echten Dienste; Scrobbling-Zugangsdaten in einer 0600-Datei; keine Aufnahme von
+  WAV/FLAC-Sendern, abgebrochene Neukodierung bleibt als `….part`; Ziehen aus der
+  Musikbibliothek nur unter X11; angedockte Musikbibliothek nicht bedienbar; winit
+  0.31.0-beta.5; Wecker nur bei laufendem JamPlayer; Podcast-Spulen ohne `Range` liest vor
+  (Details in den Abschnitten 0.8.0 und 0.7.0).
 
 ## 0.8.0 – Testversion (2026-12-23)
 

@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.9.0" date="2026-12-24">
+      <description><p>Eigenes Paket bzw. AppImage mit eigenem Symbol; flüssigere Bedienung (Hervorhebung unter der Maus, Doppelklick in der Ressourcenliste öffnet Textur- bzw. Skript-Editor).</p></description>
+    </release>
     <release version="0.8.0" date="2026-12-23">
       <description><p>Erste Testversion des Skin-Editors: Inspektor, Bearbeiten mit Rückgängig und Speichern als ACS5, Ressourcen, Textur-Editor, Skript-Editor und Bindungen, Kopieren und Einfügen auch zwischen Skins, neuer Skin aus eigener Vorlage, Verschieben und Ausrichten in der Vorschau.</p></description>
     </release>

@@ -138,7 +138,9 @@ appimage: dist-build
 
 dist: deb appimage
 	packaging/check-dist.sh
-	cd dist && sha256sum *.deb *.AppImage > SHA256SUMS && cat SHA256SUMS
+	# nur die Pakete der aktuellen Version (ältere in dist/ bleiben außen vor, F7)
+	v=$$(packaging/common/version.sh) && cd dist && \
+	  sha256sum *_$$v-*.deb *-$$v-*.AppImage > SHA256SUMS && cat SHA256SUMS
 
 # --- Referenzumgebung des Spec-Teams (AIMP unter Wine), siehe docs/cleanroom/REFERENZUMGEBUNG.md
 REF_IMAGE ?= jam-spec-ref
