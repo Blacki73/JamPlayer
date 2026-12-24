@@ -18,7 +18,7 @@ test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSA
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: bench fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -127,6 +127,18 @@ fuzz:
 	$(CARGO) build -q --workspace --bin jam-fuzz
 	target/debug/jam-fuzz $(FUZZ_TARGETS) --secs $(FUZZ_SECS) --seed $(FUZZ_SEED) \
 	  --jobs $(FUZZ_JOBS) --out target/fuzz
+
+# H3: Messungen (Speicher, Start, Zeit je Bild, Skinwechsel; Bibliothek und Playlist mit
+# 50 000 Titeln). Release-Bau, jeder Fall in einem eigenen Prozess (Speicherwerte ohne
+# Reste des vorigen Falls); Ergebnis auch in target/bench/results.txt (angehängt). Nicht in ci.
+BENCH_CASES ?= bench_a_skin_1x bench_a_skin_2x bench_a_skin_4x bench_b_library_50k \
+  bench_b_playlist_50k
+bench:
+	$(CARGO) test -q --release -p jamplayer --no-run
+	@set -e; for c in $(BENCH_CASES); do \
+	  $(CARGO) test -q --release -p jamplayer --bin jamplayer -- --ignored --nocapture \
+	    --exact skinwin::bench::$$c; \
+	done
 
 clean:
 	$(CARGO) clean

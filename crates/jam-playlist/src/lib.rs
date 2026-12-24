@@ -9,8 +9,10 @@ pub mod formats;
 pub mod order;
 pub mod playlist;
 pub mod text;
+pub mod undo;
 
 pub use bookmarks::{Bookmark, Bookmarks};
 pub use entry::{Entry, EntryId, Location, Range};
 pub use order::{Advance, ItemRef, Navigator, PlayMode, Repeat};
-pub use playlist::{Error, Playlist, PlaylistId, PlaylistSet, SortKey};
+pub use playlist::{Error, Playlist, PlaylistId, PlaylistSet, SortKey, Undone};
+pub use undo::EditKind;

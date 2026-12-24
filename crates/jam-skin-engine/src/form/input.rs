@@ -226,7 +226,7 @@ impl Form {
         Some(f)
     }
 
-    fn target_form_mut(&mut self, forms: &[usize]) -> Option<&mut Form> {
+    pub(in crate::form) fn target_form_mut(&mut self, forms: &[usize]) -> Option<&mut Form> {
         let mut f = self;
         for &k in forms {
             f = f

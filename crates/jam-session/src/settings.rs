@@ -693,14 +693,9 @@ impl Settings {
         Ok(s)
     }
 
-    /// Schreibt die Datei (Ordner anlegen, erst in eine Zwischendatei).
+    /// Schreibt die Datei atomar (Ordner anlegen, erst in eine Zwischendatei, `fsync`).
     pub fn save(&self, path: &Path) -> Result<(), Error> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(Error::Io)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, self.to_json()).map_err(Error::Io)?;
-        std::fs::rename(&tmp, path).map_err(Error::Io)
+        crate::state::write_atomic(path, self.to_json().as_bytes())
     }
 
     /// Liest die Datei; ohne Datei die Vorgaben.

@@ -257,7 +257,7 @@ impl ActionHandler for Recorder {
 fn load(text: bool) -> (Form, Arc<Recorder>) {
     let mut f = Form::load(&skin(), "Main").unwrap();
     let st = PlaybackState {
-        playlist: tracks(),
+        playlist: tracks().into(),
         playlist_current: Some(0),
         ..PlaybackState::default()
     };

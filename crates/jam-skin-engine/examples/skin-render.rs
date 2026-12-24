@@ -62,7 +62,7 @@ fn load_state(path: &str) -> Result<PlaybackState, String> {
         .and_then(|_| entries.get(st.index - 1).cloned());
     let mut pb = st.playback(track);
     pb.playlist_current = st.current_file().map(|_| st.index - 1);
-    pb.playlist = entries;
+    pb.playlist = entries.into();
     Ok(pb)
 }
 

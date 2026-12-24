@@ -875,10 +875,11 @@ impl FormWindow {
             let known: Vec<_> = list
                 .entries()
                 .iter()
-                .map(|e| (e.id, super::entry_track(e, &mut live.tracks)))
+                .map(|e| super::entry_track(e, &mut live.tracks))
                 .collect();
-            for (eid, t) in known {
-                list.update(eid, |e| {
+            // H3: in einem Durchgang (je Kennung suchen war quadratisch)
+            list.update_all(|k, e| {
+                if let Some(t) = known.get(k) {
                     if e.title.is_none() {
                         e.title = t.title.clone();
                     }
@@ -894,8 +895,8 @@ impl FormWindow {
                     if e.duration.is_none() && t.duration_ms > 0 {
                         e.duration = Some(std::time::Duration::from_millis(t.duration_ms));
                     }
-                });
-            }
+                }
+            });
         }
         let res = match id {
             "remove.duplicates" => list.remove_duplicates().map(|_| ()),

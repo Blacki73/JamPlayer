@@ -350,12 +350,7 @@ impl SessionState {
 
     /// Schreibt atomar (temporäre Datei, dann umbenennen).
     pub fn save(&self, path: &Path) -> Result<(), Error> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(Error::Io)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, self.to_json()).map_err(Error::Io)?;
-        std::fs::rename(&tmp, path).map_err(Error::Io)
+        write_atomic(path, self.to_json().as_bytes())
     }
 
     /// Liest den Zustand; `Ok(None)`, wenn es noch keine Datei gibt.
@@ -462,6 +457,8 @@ impl Session {
             let id = self.playlists.create(p.name.clone());
             if let Ok(list) = self.playlists.get_mut(id) {
                 let _ = list.add(p.entries.iter().map(EntryState::to_entry));
+                // H4: Wiederherstellen ist kein Schritt (Verlauf nicht über einen Neustart)
+                list.clear_history();
                 list.set_locked(p.locked);
                 list.smart = p.smart;
             }
@@ -516,4 +513,20 @@ impl Session {
         }
         true
     }
+}
+
+/// Schreibt `data` atomar nach `path`: Ordner anlegen, Zwischendatei `<name>.json.tmp`
+/// schreiben und auf die Platte bringen (`fsync`), dann umbenennen. Ein Absturz oder
+/// Stromausfall hinterlässt die alte oder die neue Datei, nie eine halbe (Antwort 437).
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), Error> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(Error::Io)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut f = std::fs::File::create(&tmp).map_err(Error::Io)?;
+    f.write_all(data).map_err(Error::Io)?;
+    f.sync_all().map_err(Error::Io)?;
+    drop(f);
+    std::fs::rename(&tmp, path).map_err(Error::Io)
 }

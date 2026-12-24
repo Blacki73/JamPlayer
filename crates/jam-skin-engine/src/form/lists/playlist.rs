@@ -4,6 +4,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use super::{find_in, Op};
 use crate::form::tabs::ellipsize_with;
@@ -116,9 +117,15 @@ pub struct PlMetrics {
     pub right: i32,
 }
 
+/// Wert von [`GROUP_FORMAT_LINE`] (`%FileDir`) eines Eintrags; H3: direkt statt über die
+/// Vorlage (je Eintrag eine Kopie der Titeldaten).
+fn group_key(t: &TrackData) -> String {
+    t.dir()
+}
+
 /// Gruppenname: letzter Bestandteil des Ordners (§3.6 [UNBESTÄTIGT]).
 fn group_name(t: &TrackData) -> String {
-    let dir = template::render(GROUP_FORMAT_LINE, &TextValue::FileInfo(Box::new(t.clone())));
+    let dir = group_key(t);
     dir.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
@@ -152,7 +159,7 @@ pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
         let key = if t.stream {
             "\0radio".to_owned()
         } else {
-            template::render(GROUP_FORMAT_LINE, &TextValue::FileInfo(Box::new(t.clone())))
+            group_key(t)
         };
         if last_key.as_ref() != Some(&key) {
             let name = if t.stream {
@@ -191,6 +198,54 @@ pub fn search_matches(t: &TrackData, needle: &str) -> bool {
     .flatten()
     .any(|s| s.to_lowercase().contains(needle));
     hit
+}
+
+/// Gruppen einer Playlist: (Name, Einträge).
+pub type Groups = Vec<(String, Vec<usize>)>;
+
+/// Zeilen vor dem Bildlauf und Inhaltshöhe, geteilt.
+type SharedRows = Arc<(Vec<PlRow>, i32)>;
+
+/// H3: Zwischenspeicher der Playlist-Liste je Inhalt (geteilte Einträge, `Tracks::same`):
+/// Kennung, Gruppen und Zeilen (vor dem Bildlauf) werden nur bei geändertem Inhalt bzw.
+/// geänderter Ansicht neu berechnet – vorher mehrfach je Bild und Tastendruck.
+#[derive(Debug, Clone, Default)]
+pub(in crate::form) struct PlCache {
+    entries: crate::playback::Tracks,
+    by_album: bool,
+    radio: String,
+    sig: u64,
+    groups: Arc<Groups>,
+    rows: Option<(RowsKey, SharedRows)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RowsKey {
+    node: usize,
+    needle: String,
+    collapsed: Vec<bool>,
+    header_h: i32,
+    item_h: i32,
+    top: i32,
+}
+
+impl PlCache {
+    fn valid(&self, data: &PlaylistData) -> bool {
+        self.entries.same(&data.entries)
+            && self.by_album == data.group_by_album
+            && self.radio == data.radio_group_name()
+    }
+
+    fn of(data: &PlaylistData) -> PlCache {
+        PlCache {
+            entries: data.entries.clone(),
+            by_album: data.group_by_album,
+            radio: data.radio_group_name().to_owned(),
+            sig: signature(data),
+            groups: Arc::new(playlist_groups(data)),
+            rows: None,
+        }
+    }
 }
 
 pub(super) fn signature(data: &PlaylistData) -> u64 {
@@ -233,6 +288,25 @@ pub fn state_names(playing: bool, selected: bool, focused: bool, odd: bool) -> V
 }
 
 impl Form {
+    /// Zwischenspeicher zu `data` (neu, wenn sich der Inhalt geändert hat).
+    fn pl_cache<R>(&self, data: &PlaylistData, f: impl FnOnce(&mut PlCache) -> R) -> R {
+        let mut c = self.pl_cache.borrow_mut();
+        if !c.valid(data) {
+            *c = PlCache::of(data);
+        }
+        f(&mut c)
+    }
+
+    /// Kennung des Inhalts (Pfade), zwischengespeichert.
+    pub(super) fn pl_signature(&self, data: &PlaylistData) -> u64 {
+        self.pl_cache(data, |c| c.sig)
+    }
+
+    /// Gruppen ([`playlist_groups`]), zwischengespeichert.
+    pub(super) fn pl_groups(&self, data: &PlaylistData) -> Arc<Groups> {
+        self.pl_cache(data, |c| c.groups.clone())
+    }
+
     /// Eigenschaft der Playlist: unter `Resources`, sonst wie bei den anderen Listen.
     fn pl_prop(&self, i: usize, name: &str) -> Option<&Element> {
         self.resources_prop(i, name).or_else(|| self.lprop(i, name))
@@ -434,7 +508,7 @@ impl Form {
         let Some(data) = self.pin_source.playlist() else {
             return PlaylistUi::default();
         };
-        let sig = signature(data);
+        let sig = self.pl_signature(data);
         if let Some(u) = self.playlist_ui.get(&i).filter(|u| u.sig == sig) {
             return u.clone();
         }
@@ -442,7 +516,7 @@ impl Form {
         if let Some(c) = data.current.filter(|&c| c < selected.len()) {
             selected[c] = true;
         }
-        let groups = playlist_groups(data).len();
+        let groups = self.pl_groups(data).len();
         let focus = data
             .current
             .filter(|&c| c < data.entries.len())
@@ -473,52 +547,93 @@ impl Form {
     /// Wirksamer Bildlauf (gespeicherter Wert, begrenzt auf den Inhalt, z. B. nach dem
     /// Entfernen von Einträgen).
     pub fn playlist_scroll_offset(&self, i: usize) -> i32 {
-        let (_, content) = self.playlist_rows_unscrolled(i);
+        let content = self.playlist_rows_shared(i).1;
         let h = self.nodes[i].rect.h;
         self.playlist_ui(i).scroll.clamp(0, (content - h).max(0))
     }
 
     fn playlist_rows_unscrolled(&self, i: usize) -> (Vec<PlRow>, i32) {
+        let (rows, h) = &*self.playlist_rows_shared(i);
+        (rows.clone(), *h)
+    }
+
+    /// Zeilen vor dem Bildlauf, geteilt (H3: zwischengespeichert je Inhalt und Ansicht).
+    fn playlist_rows_shared(&self, i: usize) -> SharedRows {
         let Some(data) = self.pin_source.playlist() else {
-            return (Vec::new(), 0);
+            return Arc::default();
         };
         let m = self.playlist_metrics(i);
         let ui = self.playlist_ui(i);
         let r = self.nodes[i].rect;
-        let mut rows = Vec::new();
+        let key = RowsKey {
+            node: i,
+            needle: self.quick_search.needle(),
+            collapsed: ui.collapsed,
+            header_h: m.header_h,
+            item_h: m.item_h,
+            top: r.y,
+        };
+        self.pl_cache(data, |c| {
+            if let Some((k, rows)) = &c.rows {
+                if *k == key {
+                    return rows.clone();
+                }
+            }
+            let rows = Arc::new(build_rows(data, &c.groups, &key));
+            c.rows = Some((key, rows.clone()));
+            rows
+        })
+    }
+}
+
+/// Zeilen der Playlist vor dem Bildlauf und Inhaltshöhe (§3.7, §3.8).
+fn build_rows(data: &PlaylistData, groups: &Groups, key: &RowsKey) -> (Vec<PlRow>, i32) {
+    let RowsKey {
+        needle,
+        collapsed,
+        header_h,
+        item_h,
+        top,
+        ..
+    } = key;
+    let (header_h, item_h, top) = (*header_h, *item_h, *top);
+    {
+        let mut rows = Vec::with_capacity(data.entries.len() + groups.len());
         let mut y = 0;
         // Schnellsuche (§3.8): nur Treffer; Gruppen ohne Treffer fallen ganz weg, zugeklappte
         // Gruppen zeigen ihre Treffer [Vorschlag, Rückfrage 209]
-        let needle = self.quick_search.needle();
-        for (g, (_, entries)) in playlist_groups(data).into_iter().enumerate() {
+        for (g, (_, entries)) in groups.iter().enumerate() {
             let entries: Vec<usize> = entries
-                .into_iter()
-                .filter(|&k| search_matches(&data.entries[k], &needle))
+                .iter()
+                .copied()
+                .filter(|&k| search_matches(&data.entries[k], needle))
                 .collect();
             if !needle.is_empty() && entries.is_empty() {
                 continue;
             }
             rows.push(PlRow {
                 kind: PlRowKind::Header(g),
-                y: r.y + y,
-                h: m.header_h,
+                y: top + y,
+                h: header_h,
             });
-            y += m.header_h;
-            if needle.is_empty() && ui.collapsed.get(g).copied().unwrap_or(false) {
+            y += header_h;
+            if needle.is_empty() && collapsed.get(g).copied().unwrap_or(false) {
                 continue;
             }
             for k in entries {
                 rows.push(PlRow {
                     kind: PlRowKind::Item(k),
-                    y: r.y + y,
-                    h: m.item_h,
+                    y: top + y,
+                    h: item_h,
                 });
-                y += m.item_h;
+                y += item_h;
             }
         }
         (rows, y)
     }
+}
 
+impl Form {
     /// Bewertungsbild unter (`x`, `y`) (`ItemMarks`, W3): (Eintrag, Stern 1…5); `None`
     /// außerhalb der Bilder oder ohne `ItemMarks`.
     pub fn playlist_mark_at(&self, i: usize, x: i32, y: i32) -> Option<(usize, u8)> {
@@ -542,14 +657,14 @@ impl Form {
     /// `Playlist.Viewport`: 1, wenn der Inhalt höher als die Liste ist (Bildlauf nötig), sonst
     /// 0 (`skin-data-providers.md` §10 v0.14) [UNBESTÄTIGT: Bedeutung bei Bildlauf].
     pub fn playlist_viewport(&self, i: usize) -> i64 {
-        let (_, content) = self.playlist_rows(i);
+        let content = self.playlist_rows_shared(i).1;
         i64::from(content > self.nodes[i].rect.h)
     }
 
     /// Schieber einer Bildlaufleiste für die Playlist `i` in einer Bahn der Länge `track`:
     /// (Anfang, Länge) oder `None`, wenn nichts zu blättern ist.
     pub fn playlist_thumb(&self, i: usize, track: i32, min_len: i32) -> Option<(i32, i32)> {
-        let (_, content) = self.playlist_rows(i);
+        let content = self.playlist_rows_shared(i).1;
         let view = self.nodes[i].rect.h;
         if content <= view || track <= 0 {
             return None;
@@ -572,13 +687,23 @@ impl Form {
         let r = self.nodes[i].rect;
         let m = self.playlist_metrics(i);
         let ui = self.playlist_ui(i);
-        let groups = playlist_groups(data);
-        let (rows, _) = self.playlist_rows(i);
+        let groups = self.pl_groups(data);
+        // H3: nur die sichtbaren Zeilen (Suche über die sortierten Oberkanten)
+        let shared = self.playlist_rows_shared(i);
+        let scroll = ui.scroll.clamp(0, (shared.1 - r.h).max(0));
+        let all = &shared.0;
+        let first = all.partition_point(|row| row.y - scroll + row.h <= r.y);
         let (bw, right_btn) = self.pl_button(i);
         let x0 = r.x;
         let numw_text = format!("{}.", data.entries.len());
-        for row in rows {
-            if row.y >= r.bottom() || row.y + row.h <= r.y {
+        for row in all[first..].iter().map(|row| PlRow {
+            y: row.y - scroll,
+            ..*row
+        }) {
+            if row.y >= r.bottom() {
+                break;
+            }
+            if row.y + row.h <= r.y {
                 continue;
             }
             match row.kind {
@@ -932,7 +1057,8 @@ mod tests {
                 radio("http://127.0.0.1:1/x"),
                 radio("http://127.0.0.1:2/y"),
                 file("/musik/a/2.wav"),
-            ],
+            ]
+            .into(),
             ..PlaylistData::default()
         };
         let g: Vec<(String, Vec<usize>)> = playlist_groups(&data);
@@ -962,7 +1088,8 @@ mod tests {
                 t("/p/a/2.mp3", Some("Pod A"), false),
                 t("http://y/3.mp3", Some("Pod B"), true),
                 t("http://z/radio", None, true),
-            ],
+            ]
+            .into(),
             group_by_album: true,
             ..PlaylistData::default()
         };

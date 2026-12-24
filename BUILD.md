@@ -16,6 +16,7 @@ Alle Abläufe laufen über das `Makefile`.
 | `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `xvfb-run`, `dbus-run-session` oder `playerctl` übersprungen |
 | `make icons` | Programmsymbol-PNGs (hicolor 32–256) aus dem SVG neu erzeugen (`apps/jam-icons`, resvg); eingecheckt, der Test von jam-icons meldet veraltete Dateien |
 | `make fuzz` | Fuzzing aller Parser mit der eigenen Harness (`crates/jam-fuzz`, siehe „Fuzzing“): `FUZZ_SECS` je Ziel (Vorgabe 60), `FUZZ_SEED` (1), `FUZZ_TARGETS` (`all` oder Namen aus `target/debug/jam-fuzz list`), `FUZZ_JOBS` (Kerne) |
+| `make bench` | Messungen zu Speicher und Tempo (H3, siehe „Messungen“): 4K-Skin (1×/2×/4×), Bibliothek und Playlist mit 50 000 Titeln; Release-Bau, nicht in `make ci`; `BENCH_CASES` wählt Fälle |
 | `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats + Fuzz-Kurzlauf gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
@@ -97,6 +98,23 @@ Bekannte Paniken in Fremd-Crates, die an der Aufrufstelle abgefangen werden, ste
 
 `make ci` enthält einen Kurzlauf (`FUZZ_CI_SECS`, Vorgabe 1 s je Ziel, Startwert 1, 4 Ziele
 gleichzeitig) als Stufe `fuzz` neben `test` und `formats`; Protokoll `target/ci-logs/fuzz.log`.
+
+## Messungen (H3)
+
+`make bench` baut die Tests von `jamplayer` im Release-Profil und führt die Messfälle
+(`#[ignore]`-Tests `skinwin::bench::bench_*`, Quelltext `apps/jamplayer/src/bench.rs`) je in
+einem eigenen Prozess aus, damit Speicherwerte nicht vom vorigen Fall abhängen. Jede Zeile
+`BENCH <Fall> <Größe> <Wert> <Einheit>` steht auf stdout und wird an
+`target/bench/results.txt` angehängt. Fälle (`BENCH_CASES`, Vorgabe alle):
+
+- `bench_a_skin_1x`, `_2x`, `_4x`: Test-Skin mit Formularen, hochskaliert (k = 1, 2, 4) und mit
+  8 großen Texturen in verborgenen Containern – Start bis zum ersten Bild, Speicher (Zuwachs,
+  Spitze), Takt und Bild im Leerlauf, Takt+Bild bei Wiedergabe mit Spektrum, Skinwechsel.
+- `bench_b_library_50k`: Bibliothek mit 50 000 Titeln öffnen und anzeigen, Suche, Gruppieren.
+- `bench_b_playlist_50k`: Playlist mit 50 000 Einträgen laden, Bildlauf, Sortieren, Speichern,
+  Rückgängig/Wiederholen, Takt im Leerlauf und bei Wiedergabe.
+
+Alle Daten entstehen im Test (Temp-Ordner); kein Netz, keine fremden Dateien (Rückfrage 441).
 
 ## Voraussetzungen
 

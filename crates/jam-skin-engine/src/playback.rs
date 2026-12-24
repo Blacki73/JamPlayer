@@ -7,6 +7,7 @@
 //! `PlaybackState::default()`: `PlaybackState::default().pin_source() == RestState::default()`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::expr::ExprValue;
 use crate::reststate::RestState;
@@ -32,6 +33,58 @@ impl PlayStatus {
             PlayStatus::Playing => 1,
             PlayStatus::Paused => 2,
         }
+    }
+}
+
+/// H3: Einträge einer Playlist, geteilt statt kopiert (Zustand, Pin-Tabelle, Formulare,
+/// Zwischenspeicher der Liste). Vergleich zuerst über den Zeiger, dann über den Inhalt;
+/// Änderungen über `DerefMut` kopieren nur, wenn die Einträge noch geteilt sind.
+#[derive(Debug, Clone, Default)]
+pub struct Tracks(Arc<Vec<TrackData>>);
+
+impl Tracks {
+    /// Dieselben Einträge (gleicher Speicher)?
+    pub fn same(&self, other: &Tracks) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl PartialEq for Tracks {
+    fn eq(&self, other: &Tracks) -> bool {
+        self.same(other) || *self.0 == *other.0
+    }
+}
+
+impl std::ops::Deref for Tracks {
+    type Target = Vec<TrackData>;
+    fn deref(&self) -> &Vec<TrackData> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Tracks {
+    fn deref_mut(&mut self) -> &mut Vec<TrackData> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<Vec<TrackData>> for Tracks {
+    fn from(v: Vec<TrackData>) -> Tracks {
+        Tracks(Arc::new(v))
+    }
+}
+
+impl<'a> IntoIterator for &'a Tracks {
+    type Item = &'a TrackData;
+    type IntoIter = std::slice::Iter<'a, TrackData>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl FromIterator<TrackData> for Tracks {
+    fn from_iter<I: IntoIterator<Item = TrackData>>(it: I) -> Tracks {
+        Tracks(Arc::new(it.into_iter().collect()))
     }
 }
 
@@ -166,8 +219,9 @@ pub struct PlaybackState {
     pub repeat: bool,
     /// Stumm (`acPlayerVolumeMute.State`).
     pub mute: bool,
-    /// Einträge der aktiven Playlist (Testversion T4, `skin-list-controls.md` §3.6).
-    pub playlist: Vec<TrackData>,
+    /// Einträge der aktiven Playlist (Testversion T4, `skin-list-controls.md` §3.6); geteilt
+    /// (H3).
+    pub playlist: Tracks,
     /// Aktueller Titel der Playlist (Index in `playlist`), auch gestoppt.
     pub playlist_current: Option<usize>,
     /// Equalizer des Players (`skin-data-providers.md` §12); `None` = Ruhewerte (0 dB).
@@ -255,8 +309,8 @@ pub struct EqualizerValues {
 /// Inhalt der aktiven Playlist für die Liste `Playlist` (`skin-list-controls.md` §3.6).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlaylistData {
-    /// Einträge in Reihenfolge.
-    pub entries: Vec<TrackData>,
+    /// Einträge in Reihenfolge (geteilt, H3).
+    pub entries: Tracks,
     /// Aktueller Titel (Index in `entries`).
     pub current: Option<usize>,
     /// Zeile 2 nicht verfügbarer Einträge (§3.9; JamPlayer übersetzt); leer =
@@ -355,7 +409,7 @@ impl Default for PlaybackState {
             shuffle: false,
             repeat: false,
             mute: false,
-            playlist: Vec::new(),
+            playlist: Tracks::default(),
             playlist_current: None,
             equalizer: None,
             balance: 0.0,
