@@ -4218,21 +4218,26 @@ mod tests {
             ["Mitte von Drei", "", "Lesezeichen hinzufügen"]
         );
         assert_eq!(bm[0].id, "bookmark:0");
+        // BUG-054 (H5e, R8): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet
+        // ist, kann er noch der vorige heißen (in make ci gesehen, auch vor H5e); jede Prüfung
+        // des aktuellen Titels wartet daher bis zu 5 s auf die Meldung
+        let current_becomes = |w: &mut FormWindow, k: usize| {
+            let start = std::time::Instant::now();
+            w.update();
+            while w.state().playlist_current != Some(k) && start.elapsed() < Duration::from_secs(5)
+            {
+                std::thread::sleep(Duration::from_millis(10));
+                w.update();
+            }
+            assert_eq!(w.state().playlist_current, Some(k));
+        };
         // anderen Titel spielen, dann das Lesezeichen
         win.commands.push(Command::PlayEntry(0));
         let mut r = Reaction::default();
         win.run_commands(&mut r);
-        win.update();
-        assert_eq!(win.state().playlist_current, Some(0));
+        current_becomes(&mut win, 0);
         assert!(win.run_menu_command("bookmark:0").redraw);
-        // BUG-054 (H5e): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet ist,
-        // kann er noch Titel 1 heißen (in make ci gesehen, auch vor H5e)
-        let start = std::time::Instant::now();
-        while win.state().playlist_current != Some(2) && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-            win.update();
-        }
-        assert_eq!(win.state().playlist_current, Some(2));
+        current_becomes(&mut win, 2);
         // Datei in keiner Playlist: wird angehängt
         let session = &mut win.live.as_mut().unwrap().session;
         session.bookmarks.add(jam_playlist::Bookmark {
@@ -4246,7 +4251,7 @@ mod tests {
         std::fs::copy(dir.join("lieder/1.wav"), dir.join("lieder/x.wav")).unwrap();
         assert!(win.run_menu_command("bookmark:1").redraw);
         assert_eq!(win.state().playlist.len(), 6);
-        assert_eq!(win.state().playlist_current, Some(5));
+        current_becomes(&mut win, 5);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

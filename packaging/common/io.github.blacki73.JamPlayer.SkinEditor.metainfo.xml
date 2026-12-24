@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.11.0" date="2026-12-24">
+      <description><p>Wartungsversion zusammen mit JamPlayer 0.11.0: ACS4-Skins werden vollständiger umgewandelt (Listen-Stile in Layout-Dokumenten), Ein-Zeichen-Beschriftungen von Knöpfen (Symbolschriften) werden nicht mehr gekürzt, Bindungsausdrücke mit ungeklammerten Vergleichen neben AND/OR.</p></description>
+    </release>
     <release version="0.10.0" date="2026-12-24">
       <description><p>Wartungsversion zusammen mit JamPlayer 0.10.0: robuster gegen beschädigte Skins (Grenzen für Bilder, entpackte Daten und Bindungsausdrücke), aktualisierte Abhängigkeiten.</p></description>
     </release>

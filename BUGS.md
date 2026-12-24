@@ -663,6 +663,7 @@ Vorlage:
 - Ursache: Kein Fehler im Programm. Titelwechsel und Zustand meldet der Wiedergabe-Faden asynchron; die Tests prüften sofort nach dem Befehl, unter Last stand die Meldung noch aus.
 - Lösung: Die Tests warten bis zu 5 s auf die Meldung (mit `update()`), prüfen danach unverändert streng; ein echter Halt oder falscher Titel bleibt rot. Programmcode unverändert.
 - Tests: jamplayer-Unit-Tests 8-mal hintereinander grün (196 Tests), `make ci` grün.
+- Nachtrag R8 (Antwort 492–497, Branch t11-r8): `delete_sort_and_bookmark_menus` war in R4 unter Last erneut zeitweise rot (allein grün). Ursache wie oben: außer der schon abgesicherten Stelle prüfte der Test den aktuellen Titel auch direkt nach `PlayEntry(0)` und nach dem Lesezeichen auf eine neue Datei sofort. Lösung: alle drei Prüfungen über eine Hilfsfunktion, die bis zu 5 s auf die Meldung wartet; danach unverändert streng. Programmcode unverändert. Tests: jamplayer-Unit-Tests 3-mal hintereinander grün (205 Tests), `make ci` grün.
 
 ## BUG-055: Playlist-Detailinfo beim Überfahren zeigt das Cover des laufenden Titels statt des überfahrenen
 - Status: behoben (verifiziert am 2026-12-24, R2c, Branch t11-r2c; mit eigenem Muster nachgestellt, Sichtprüfung mit AimpModern durch Projektinhaber/Spec-Team ausstehend)
@@ -716,3 +717,11 @@ Vorlage:
 - Lösung (R2d, Antwort 500, Rückfrage 502): Grundgröße = Mindestgröße des Hauptformulars nach `SizeMinimal` (und Texturen) der sichtbaren Elemente ohne `AutoHide`, ohne die eingeklappten Dock-Bereiche – nicht mehr „Startgröße minus Dock-Bereiche“. Auf- und Zuklappen ändert nur die Höhe.
 - Tests (R2d): winvis.rs `acs4_frames_start_compact_and_unfold` erweitert – Muster mit `InitialSize` 400 breit, Kopf `SizeMinimal` 200,40 und Container `Wide` (`AutoHide`, Schwelle 300): Start 200×40, `Wide` verborgen, Aufklappen nur in der Höhe; bei 400 Breite erscheint `Wide` (Gegenprobe).
 - Tests: winvis.rs `acs4_frames_start_compact_and_unfold` (Muster `testskin::acs4_frames`: Kopf 200×40, Playlist 120 hoch in `laClient`, Bibliothek 80 hoch in `laBottom`, `ControlName`-Dock-Bereiche, Knöpfe `…Visible` → `Action`; Start 200×40, Aufklappen 200×160 und 200×240, Zuklappen, gemerkter Zustand beim nächsten Start, anderer Skin wieder kompakt, ACS5 unverändert); jam-session state.rs `window_layout_roundtrip` (mit `skin_frames`).
+
+## BUG-059: Podcast-Test fand die Zeile der gestreamten Folge zeitweise nicht über den Titel
+- Status: behoben (verifiziert am 2026-12-24, R4/R8, Branches t11-r4 und t11-r8)
+- Komponente(n): Test apps/jamplayer/src/pcctl.rs (`progress_resume_sort_and_menus`)
+- Symptom: In der vollen Testsuite (parallel, `make ci`) hatte die Playlist-Zeile der eben gestreamten Folge nach dem Stopp zeitweise nicht den Titel „Neue Folge“; der Test suchte die Zeile über den Titel und brach ab. Allein lief er grün.
+- Ursache: Kein Fehler im Programm [Ursache aus dem Code erschlossen, nicht im Lauf gemessen]. Solange die Sitzung die gestreamte Folge als hörbar führt, setzt die Oberfläche deren Zeile mit den Angaben aus dem Strom auf (Titel, Sender; wie bei Internetradio, Y1). `stop()` wirkt asynchron: bis der Wiedergabe-Faden den Halt meldet, kann `update()` noch die aufgesetzte Zeile liefern; unter Last geschah das.
+- Lösung: Der Test findet die Zeile über ihre Adresse (die Adresse der Folge), nicht über den angezeigten Titel; die Prüfung des Fortschritts („30 %“) bleibt unverändert streng (R4). In R8 nachgetragen und mit dem Nachtrag zu BUG-054 abgesichert.
+- Tests: pcctl.rs `progress_resume_sort_and_menus`; jamplayer-Unit-Tests 3-mal hintereinander grün, `make ci` grün.
