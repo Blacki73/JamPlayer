@@ -680,7 +680,7 @@ Vorlage:
 - Tests (R2c): formwins.rs `quick_info_in_other_playlist_never_shows_playing_cover` (Titel aus „Default“ mit rotem Cover spielt; Playlist „Radio“ mit Sender, Podcast-Folge eines Abos und Datei ohne Cover; je Eintrag Platzhalter und nicht der laufende Name; mit `prvQFI`- und mit `prvPlayingFileInfo`-gebundener Schnellinfo – Letztere war ohne die Umstellung rot).
 
 ## BUG-056: Skins M5, Deep Dark und Messa: Darstellungs-/Bedienprobleme
-- Status: in Arbeit (R2, Branch t11-r1: alle Befunde des Spec-Teams mit eigenem Muster-Skin umgesetzt; Nachmessung von M5 durch das Spec-Team ausstehend; „Deep Dark“ und „Messa“ liegen nicht vor)
+- Status: behoben (verifiziert vom Spec-Team am 2026-12-24: M5 Symbolknöpfe/Bericht nach R2/R2b; Messa und Deep Dark nach R2c/R2d, Sichtprüfung gegen AIMP)
 - Komponente(n): Skin-Engine (ACS5) [UNBESTÄTIGT]
 - Symptom: Beim Testen der Skins „M5“, „Deep Dark“ und „Messa“ bestehen laut Projektinhaber „noch einige Probleme“. Was genau falsch ist, steht noch aus.
 - Erste Befunde (Spec-Team, `--skin-report`, Stand 0.10.0): 11 Warnungen – Ausdrücke mit Vergleichen innerhalb von `AND` werden abgelehnt (`Value > 0 AND Value < 39` in „SizeAnimTimer1/2“, `Value1 = 0 AND Value2 = 2 AND Value3 = 0` im Provider „VisWaveSeekBar“, je in Hauptformular, `ml`, `playlistframe`), dadurch Animationen und Wellenform-Suchleiste ohne Wirkung; Sichtbarkeit nach `acPlayerRadioCapture.State` und `TrayControl.State` nicht angeboten; nicht unterstützte Aktionen `TrayControl.MinimizedToTray`, `ShowHideArt3.Position`, `NewCustomContextMenu1.ContextMenu`, `acPlayableFileShowFileInfoAtCursor`, `prvQFI.FileName`; unbekannte Menüs `pmNewPlaylist`, `pmPlaylistTabs`, `pmTray`, `CopyToClipboardContextMenu`. Die Schnellinfo (Formular `QFI`, `prvQFI.*`) hängt mit BUG-055 zusammen. Umsetzung: PLAN R1/R2.
@@ -701,7 +701,7 @@ Vorlage:
 - Tests: gui.rs `sigterm_saves_and_exits` (Xvfb: Start mit Titel, SIGTERM → Exit 0, Titel in der Datenbank, keine `-wal`/`-journal`-Reste); signals.rs `signal_list`.
 
 ## BUG-058: ACS4 Messa/Deep Dark: Startansicht weicht von AIMP ab (Playlist und Bibliothek sofort offen, breite Knopfleiste)
-- Status: behoben für den Startzustand (verifiziert am 2026-12-24, R2c, Branch t11-r2c, eigenes ACS4-Muster; Sichtprüfung Messa/Deep Dark durch das Spec-Team ausstehend; Knopfgruppe von Deep Dark nach R2d zu prüfen; Spaltenköpfe R2d)
+- Status: behoben (verifiziert vom Spec-Team am 2026-12-24 nach R2d: Deep Dark 700×190 mit kompakter Knopfgruppe, Spaltenköpfe wie AIMP; Messa wie AIMP)
 - Komponente(n): ACS4-Formulare `PlaylistFrame`, `MusicLibraryFrame` (Andock-/Sichtbarkeitszustand beim ersten Start), Fenstergröße
 - Beobachtet in AIMP (erster Start mit dem Skin, kein gespeicherter Zustand): **kompakte Ansicht** – Messa ca. 550×235, Deep Dark ca. 700×190; Playlist zugeklappt (erst der Knopf ≡ mit `PlaylistFrame.Visible` → `Action` klappt sie auf), Bibliothek verborgen (Knopf mit `MusicLibraryFrame.Visible` → `Action`); Deep Dark zeigt die Knopfgruppe `Button`…`Button6` (⏪ ■ ▶ ❚❚ ⏩, ohne Aufnahme-, Zeitplan- und A-B-Knopf).
 - JamPlayer: Playlist (Messa) bzw. Bibliothek und Playlist (Deep Dark, Fenster 1046×602) sind sofort offen; Deep Dark zeigt die zweite Knopfgruppe `mwb…` (|◀ ■ ▶ ❚❚ ▶|, dazu `mwbRadioCap`, `mwbScheduler`, `mwbRepeatTrackPart` „A-B“).

@@ -5847,3 +5847,6 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   Neue Tests: jam-skin-format migrate.rs list_styles_in_layouts, jam-skin-engine list_controls.rs
   ml_table_uses_migrated_style_group.
   Angepasste Tests: keine.
+
+2026-12-24  Merge t11-r2d (Startgröße nach SizeMinimal, Listen-Stile v0.5); make ci grün (1292 Tests, Agent).
+            Sichtprüfung Deep Dark und Messa: wie AIMP. BUG-058 behoben. Offen: BUG-055 mit AimpModern.
