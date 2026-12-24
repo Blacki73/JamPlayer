@@ -53,6 +53,10 @@
   kompakte Größe ist die Mindestgröße des Hauptformulars (`SizeMinimal`); Aufklappen ändert
   nur die Höhe – Deep Dark startet 700 statt 1046 breit, `AutoHide`-Bereiche unter ihrer
   Schwelle bleiben verborgen (Rückfrage 502).
+- BUG-058 (R2d, `skin-migration.md` v0.5 §4.7): Die Umwandlung ACS4 → ACS5 stellt jetzt auch
+  die Stilgruppen der Listen-Elemente in Layout-Dokumenten um (`StyleContent` → `Style` mit
+  den alten Farben, `StyleTreeListContent` → `StyleTreeList`); die Spaltenköpfe der
+  Bibliothek von Deep Dark sind nicht mehr klein und schwarz (Rückfrage 503).
 - BUG-057: `kill`/Strg+C beendeten ohne Speichern, Nebendateien der Datenbank blieben liegen.
 - BUG-056 (in Arbeit): Befunde des Spec-Teams zu M5 umgesetzt (11 Warnungen, nicht
   unterstützte Aktionen, unbekannte Menüs); Nachmessung mit M5 steht aus.

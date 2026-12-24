@@ -810,3 +810,51 @@ fn vertical_autosize_width_is_max_of_area_and_frame() {
         assert_eq!(l.pen, x + 5 + (b - l.measure).div_euclid(2), "{offset}");
     }
 }
+
+/// `skin-migration.md` v0.5 §4.7 (R2d, BUG-058 Deep Dark): eine `MLTable` aus einem ACS4-Skin mit
+/// alter `Style` (Farben) und `StyleContent` (Kopfschrift 40 px) nutzt nach der Umwandlung
+/// Schrift und Farben der neuen `Style`-Gruppe: Hintergrund aus `ColorContent` →
+/// `BackgroundColor` (rot), hohe Kopfzeile, also weniger ganz sichtbare Zeilen. Ohne Umwandlung
+/// (Gruppen wie im ACS4) gilt beides nicht.
+#[test]
+fn ml_table_uses_migrated_style_group() {
+    if !fonts_present() {
+        return;
+    }
+    let color = |name: &str, v: &str| nested(name, vec![prop("Value", v)]);
+    let mut tbl = control(
+        "X",
+        "Tbl",
+        (0, 0, 200, 200),
+        vec![
+            nested(
+                "Style",
+                vec![
+                    color("ColorBorder", "4278190080"),
+                    color("ColorContent", "4294901760"),
+                    color("ColorText", "4294967295"),
+                ],
+            ),
+            nested("StyleContent", vec![font("ColumnHeaderFont", "-40", "")]),
+        ],
+    );
+    // Listen-Elemente stehen als `control link="MLTable"` (ohne Klasse) im Dokument
+    tbl.attributes.retain(|(k, _)| k != "class");
+    tbl.attributes.push(("link".into(), "MLTable".into()));
+    let mut s = skin(vec![tbl], vec![], vec![]);
+    s.format = jam_skin_format::ContainerFormat::Acs4;
+    let m = jam_skin_format::migrate::migrate_skin(&s).unwrap().skin;
+    let (f, sf) = load(&m, (200, 200));
+    assert_eq!(
+        rgb(&sf, 100, 150),
+        (255, 0, 0),
+        "BackgroundColor aus der alten Style"
+    );
+    let rows = f.library_metrics().table_rows;
+    // Vergleich: dieselben Gruppen ohne Umwandlung
+    s.format = jam_skin_format::ContainerFormat::Acs5;
+    let (g, sg) = load(&s, (200, 200));
+    assert_ne!(rgb(&sg, 100, 150), (255, 0, 0));
+    let plain = g.library_metrics().table_rows;
+    assert!(rows < plain, "hohe Kopfzeile: {rows} < {plain}");
+}
