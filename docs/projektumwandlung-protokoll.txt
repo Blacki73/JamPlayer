@@ -5792,3 +5792,6 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   played_rule_and_progress, download_root_keeps_old_episodes; jam-playlist sort_by_date;
   pcctl.rs progress_resume_sort_and_menus; settingswin.rs podcast_folder_and_order; radio.rs
   music_dir_sources.
+
+2026-12-24  Merge t11-r4 (R2b, R4–R7); make ci grün (1288 Tests, Agent). Sichtprüfung M5: Symbolknöpfe
+            sichtbar. Antworten 492–497. Offen vor R8: BUG-055 (nicht nachgestellt), Deep Dark/Messa.

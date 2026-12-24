@@ -2260,3 +2260,14 @@ Zusammengeführt; Code identisch mit dem geprüften Stand t11-r1 (make ci grün,
 | 496 | 2026-12-24 | PLAN R7 (W6) | **Zielordner:** Jede neu geladene Folge merkt sich ihren Ordner (`Episode::dir`); ältere ohne diese Angabe liegen weiter unter `$XDG_DATA_HOME/jamplayer/podcasts/<Abo>`. Löschen (von Hand, nach N Tagen, beim Abmelden) nur innerhalb des Ordners der jeweiligen Folge; beim Abmelden werden leere Abo-Ordner an beiden Orten entfernt. Ein Wechsel verschiebt nichts. Die Einstellung zeigt den Vorgabeordner, solange keiner gewählt ist. | Wie beschrieben. |
 | 497 | 2026-12-24 | `skin-text.md` §5 v0.21 | **„mittig gezeichnet“:** Passt das einzelne Zeichen (mit Schattenzuschlag) nicht, wird sein Vorschub mittig ins Textrechteck gesetzt (nicht das Textmaß M, dessen Zuschlag k rechts liegt und das Symbol sonst nach links rückt), dann auf das Rechteck beschnitten, Schatten mit. Passt es, gilt die Ausrichtung des Skins wie bisher. „Ein Zeichen“ = ein Unicode-Zeichen nach Entfernen von Leerraum. | Wie beschrieben. |
 
+
+### Antwort des Spec-Teams zu 492–497 (2026-12-24)
+
+Sichtprüfung M5 nach R2b (Release): Transportknöpfe, „…“-Menü, Aufnahme- und Neue-Playlist-Knopf zeigen
+ihre Symbole statt Kästchen. 492–497: einverstanden wie umgesetzt (Kleineres von 30 s / 2 %; Prozent vor
+Zeile 2; Datumsvorgabe auch für bestehende Installationen; Radio-Browser; Aufklappliste; Löschen nur im
+Ordner der Folge; Mitte nach Vorschub). README-Prüfpunkt „je Podcast eine Gruppe“ in R8 nachziehen.
+Zeitweise rote Tests (`delete_sort_and_bookmark_menus`, Titel der gestreamten Folge) bitte in R8 unter
+BUG-054 bzw. neuem Eintrag absichern.
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r4 (make ci grün, 1288 Tests).
