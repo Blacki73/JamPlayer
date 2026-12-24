@@ -2075,3 +2075,47 @@ Zusammengeführt (a633d92); Code identisch mit dem geprüften Stand t10-h5 (make
 | 450 | 2026-12-24 | PLAN H5b (Startzeit ACS4), `skin-container-acs3-acs4.md`, `skin-migration.md` | **Langsamer Start großer ACS4-Skins.** Ohne Einblick in WMP11/WMP12BetaX nachgestellt mit einem eigenen ACS4-Skin (`testskin::acs4_many`, `make bench` Fall C): 2000 Bilder (ACLIMG32, 16…143 px, 1–4 Einzelbilder) und 8 große (1200×800) als `.img`, je über `Texture` mit Endung verwendet, 40 Skripte (`.script`, je 50 Funktionen), 6 Sprachdateien, Layouts als BXML, eine zlib-Kompression über alles; 2085 Einträge, 4,8 MiB, entpackt 48 MB. Release-Bau 2de476b: **2,06 s** bis zum ersten Bild (passt zu den ~2 s des Befunds). Ursachen: (1) Die Skripte aller Ressourcen wurden bei **jedem** geladenen Formular neu übersetzt (Haupt-, eingebettete, Neben- und §7.9-Formulare; das Hauptformular wurde für jedes Nebenfenster nochmals ganz geladen): 1,6 s. (2) Umwandeln: jedes Bild ganz entpackt, nur um Einzelbilder und Kopf zu lesen, dazu quadratische Suchen (Doppelte, Verweise über `Skin::resolve`): 0,35 s. (3) Formular: Bildverweise linear über alle Ressourcen aufgelöst. Abhilfe: gemeinsamer Ladezustand für Haupt- und Nebenformulare (`FormLoader`: Schema, Skripte, Sprachtabellen, Ruhezustände §7.9, Nachschlagetabelle der Ressourcen je einmal), Umwandeln nur mit Bildköpfen (`read_image_header`), Nachschlagetabelle (`ResourceIndex`, gleiche Treffer wie `resolve`), Entpacken direkt in einen Puffer der angegebenen Größe. Nachher **0,19 s** (Container 89 ms, Umwandeln 17 ms, Formulare 81 ms, Bild 2 ms); Debug-Bau ähnlich. | Umgesetzt. Bitte: (a) Start mit WMP11/WMP12BetaX im Release-Bau nachmessen, am einfachsten mit `jamplayer --skin-report DATEI` (Zeiten je Stufe, siehe 451). (b) Liegt einer noch über 0,5 s: Zahlen je Art aus dem Bericht (Bilder, Skripte, Layouts, Bytes) und die langsamste Stufe nennen; dann bilde ich das Muster nach. |
 | 451 | 2026-12-24 | PLAN H5b (Bedienbarkeit ACS4), `skin-migration.md` §1–§6, `skin-object-model*.md`, `skin-script*.md`, `ui-menus.md` | **ACS4-Lücken aus der Spec.** Die Specs nennen außer den Umwandlungsregeln (Stufe 4: Klassen §4.1, `ClipChildren`, Farben, Umbenennungen, Schema §4.7, `misc`; nicht 4.3/4.4/4.8 und `PopupMenu` bleibt) keine Klassen, Eigenschaften, Skriptfunktionen, Menüs oder Kurzinfos, die nur in ACS4 vorkommen; alle genannten Regeln sind umgesetzt und getestet. Was den echten Skins fehlt, lässt sich ohne sie nicht sehen. Dafür neu: `jamplayer --skin-report DATEI` (Markdown): Ladezeiten, Ressourcen je Art, Warnungen, Skriptfehler nach dem ersten Bild, alle Knopf-Aktionen mit Stand der Unterstützung (gleiche Prüfung wie beim Klick), unbekannte `PopupMenu`-Werte, Bindings ohne Wert (Ruhezustand ohne Sitzung), Knöpfe ohne Aktion/Menü/Skript, Klassen mit Anzahl. | Bitte den Bericht für alle lokalen ACS4-Skins erzeugen und die Abschnitte „Aktionen“ (nein), „Unbekannte Menüs“, „Bindings ohne Wert“, „Skriptfehler“ und „Warnungen“ zurückmelden (nur Namen aus dem Objektmodell, keine Skin-Inhalte); dazu Beobachtungen aus der Bedienprobe (Menüs, Kurzinfos). Daraus folgt ein Nachauftrag. |
 | 452 | 2026-12-24 | BUG-053 (`make ci`, Xvfb) | **„Connection refused“ in allen `gui-player`-Teilen.** Nicht reproduziert (drei Läufe mit dem alten Skript, zwei unter Last). „Connection refused“ heißt: Socket da, Xvfb weg (SIGKILL oder Absturz). Gefunden: `xvfb-run -a -n N` nimmt N ungeprüft; alle Arbeitskopien nutzten dieselben Nummern. Jetzt startet jede Stufe ihr Xvfb mit `-displayfd` (freie Nummer ohne Wettlauf), die Tests laufen einzeln mit Prüfung des Xvfb vor jedem Test; ist es nach einem Fehlschlag weg, Neustart und eine Wiederholung dieses Tests (Vermerk „BUG-053“ im Protokoll). Probe mit SIGKILL: erkannt, wiederholt, grün. Laufzeit unverändert (gui-player 63/50/36 s). | So umgesetzt. Frage: Ist die eine Wiederholung nach nachweislich verschwundenem Xvfb in Ordnung, oder soll der Test dann trotzdem als Fehler zählen (nur mit Neustart für die folgenden)? Laufen `make ci` mehrerer Arbeitskopien gleichzeitig auf einem Rechner, wäre ein Hinweis an die Agenten gut (Last). |
+
+### Antwort des Spec-Teams zu 450–452 (2026-12-24)
+
+**450 – Nachmessung mit den echten ACS4-Skins** (`jamplayer --skin-report`, Release-Bau, Stand 83cb6d9;
+Berichte nur lokal in `spec-ref/acs4-reports/`). Gesamt bis erstes Bild:
+
+| Skin | Gesamt | Container | Umwandeln | Formulare | Bilder (Anzahl / entpackt) | Layout (Anzahl / Bytes) |
+|---|---|---|---|---|---|---|
+| WMP11 | 701 ms | 126 ms | 79 ms | **469 ms** | 2065 / 69,5 MiB | 14 / 2,2 MB |
+| WMP12BetaX | 798 ms | 144 ms | 104 ms | **517 ms** | 2459 / 94,0 MiB | 14 / 2,5 MB |
+| WMP11Beta | 127 ms | | | | | |
+| WMP8 / WMP9 | 103 / 98 ms | | | | | |
+| EuphoriaLux (beide) | 42–45 ms | | | | | |
+
+Langsamste Stufe bei WMP11/12: **Formulare laden** (große Layouts, ~2,2–2,5 MB XML in 14 Formularen,
+dazu sehr viele Bilder; Skripte nur 3). Muster für den eigenen Testskin: wenige, aber sehr große
+Layout-Dateien (≈ 160–180 KB je Formular) mit vielen Elementen und Bindings, ≈ 2000–2500 kleine Bilder.
+Ziel < 0,5 s bleibt; auch „Container lesen“ (≈ 130 ms für 3,7 MiB) prüfen.
+
+**451 – Lücken aus den Berichten** (alle 7 ACS4-Skins zusammen):
+1. **Aktionen auf Pins anderer Elemente** sind die größte Gruppe: Knöpfe, deren Aktion an
+   `<Element>.Visible`/`.Visibility`, `.ActivePage`, `.Position`, `.ScrollUp`/`.ScrollDown`,
+   `.Maximize`, `.Pin`, `.Cancel` gebunden ist (z. B. `Group.ActivePage`, `EQUALIZER.Visible`,
+   `PlaylistTabs.ScrollUp`, `QuickSearchEdit.Cancel`, `JAMPMainForm.Maximize`). Vorschlag [UNBESTÄTIGT,
+   Bedienprobe folgt]: Klick schreibt das Ergebnis des Binding-Ausdrucks (mit `value` = aktueller Wert des
+   Quell-Pins) in den Quell-Pin; ohne Ausdruck: Wahrheitswerte umschalten, `ActivePage` +1 zyklisch,
+   `ScrollUp/Down`/`Maximize`/`Pin`/`Cancel` als Befehl des Elements bzw. Formulars. Allgemein umsetzen,
+   nicht je Name.
+2. **Sichtbarkeits-Quellen in anderen Formularen** (`Tus.Visibility`, `Renk.Visibility`, `Tab.Visibility`,
+   `Kapat.Visibility` …): „noch nicht angeboten, Objekt bleibt sichtbar“ – Pins von Elementen anderer
+   Formulare (über Formulargrenzen) anbieten (`skin-layout.md` §7.5 gilt formularübergreifend).
+3. **Befehle:** `cmd.VisualNext`/`cmd.VisualPrev`, `cmd.PlaylistManager`, `cmd.PlayerRepeatPartAB`,
+   `prvMusicLibraryManager.BackgroundTaskCancelAction`, `MLTable.GroupMode`, `DSPPluginInfo` (Meldung),
+   `prvVolume` als Aktion (Stummschalten umschalten? [UNBESTÄTIGT]).
+4. **Unbekannte Menüs:** `pmPlaylistMain`, `pmDisplay`, `pmJump`, `pmMLTable`, `pmMLGroupingTree`,
+   `pmMLMainMenu`, `pmMLMisc`, `pmMLDelete`, `pmMLTableViews`, `LyricsBoxFontScalingContextMenu` – Inhalte
+   beobachtet das Spec-Team nach; bis dahin sinnvolle eigene Inhalte (Bibliothek: Abspielen/Zur Playlist
+   hinzufügen/Entfernen/Gruppierung; `pmJump` = Springen zu Zeit/Titel), Rückfrage je Menü.
+
+**452:** Einmalige Wiederholung nur bei nachweislich verschwundenem Xvfb ist in Ordnung (Protokollzeile
+bleibt). Hinweis an Agenten: `make ci` nicht in mehreren Arbeitskopien gleichzeitig – in AGENT.md/BUILD.md
+aufnehmen.
+
+Zusammengeführt (83cb6d9); Code identisch mit dem geprüften Stand t10-h5b (make ci grün, 1231 Tests).

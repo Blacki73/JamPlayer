@@ -5592,3 +5592,4 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
   acs4_many_images_load, skinreport report_on_acs4_test_skin; jam-audio lossy
   musepack_sv7_header_replay_gain. tests/gui.rs, desktop.rs und wayland.rs binden die Byte-Builder ein (für testskin).
 Angepasste Tests: keine.
+2026-12-24 Spec-Team: H5b zusammengeführt (83cb6d9), Antworten 450–452 mit Nachmessung der ACS4-Skins.
