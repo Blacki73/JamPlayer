@@ -1,6 +1,25 @@
 # Änderungen
 
-## 0.10.0 – Testversion „Härtung“ (in Arbeit)
+## 0.10.0 – Testversion „Härtung“ (2026-12-24)
+
+**Hinweis zum Update – neue Ablageorte, einmalige Übernahme:** Sitzung, Playlists,
+Musikbibliothek und Podcast-Abos liegen jetzt in einer Datenbank
+`~/.config/jamplayer/jamplayer.db` (`$XDG_CONFIG_HOME/jamplayer`), daneben `settings.json`,
+`smart-playlists.json`, `scrobble-queue.json` und `scrobble-credentials.json`; zusätzliche Skins
+kommen aus `~/.config/jamplayer/skins`. Beim **ersten Start** übernimmt 0.10.0 einmalig die
+bisherigen Dateien: `session.json` aus `~/.config/jamplayer`, `library/library.json` und
+`podcasts.json` aus `~/.local/share/jamplayer` in die Datenbank (die Bibliothek im Hintergrund,
+das Fenster öffnet sofort), Warteschlange und intelligente Playlists nach
+`~/.config/jamplayer`. Die Originale bleiben unverändert liegen – auch als Rückweg zu 0.9.0,
+die neue Datenbank liest 0.9.0 nicht. Skins im bisherigen Ordner
+`~/.local/share/jamplayer/skins` bleiben gültig; heruntergeladene Podcast-Folgen und Caches
+bleiben, wo sie waren. Täglich beim Beenden entsteht die Sicherung `jamplayer.db.bak`.
+
+Schwerpunkt: Härtung (H1–H7) – Fuzzing und abgefangene Abstürze, Messungen und schnellere
+große Skins und Playlists, Rückgängig/Wiederholen in der Playlist, Sichern bei einem Absturz,
+ACS4-Kompatibilität (Bedienprobe mit fremden Skins, Skins installieren, AIMP-Playlists),
+gemeinsame SQLite-Datenbank mit neuen Ablageorten und Sicherung; dazu Musepack SV7, Monkey's
+Audio mit Gleitkomma, DSDIFF mit DST und DSD als DoP.
 
 ### Neu
 
@@ -196,12 +215,49 @@
   Dekoder jetzt selbst abgeschottet; Fehlerbericht vorbereitet.
 - BUG-053 (abgesichert, Ursache nicht reproduziert): `make ci` – alle Oberflächentests nach
   einem Zeitpunkt mit „Connection refused“ zum Xvfb.
+- BUG-054 (Tests): zwei Oberflächen-Unit-Tests prüften den Zustand der Wiedergabe, bevor der
+  Wiedergabe-Faden ihn gemeldet hatte, und waren in `make ci` zeitweise rot.
 
 ### Bekannte Grenzen
 
 - **DSD als DoP:** nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
   Ganzzahl läuft. JamPlayer schaltet das Gerät nicht je Titel um; das bleibt in 0.10.0 so
-  (Antwort 447). Sonst wird DSD wie bisher als PCM ausgegeben.
+  (Antwort 447). Sonst wird DSD wie bisher als PCM ausgegeben. „DSD +6 dB“ begrenzt weich je
+  Sample, ohne Vorschau (Rückfrage 430).
+- **Datenbank:** Die Bibliothek bleibt ganz im Speicher, die Datenbank ist Ablage und
+  Suchindex („nur sichtbare Zeilen im Speicher“ folgt nach 0.10.0, Antwort 473). Ganz
+  gespeichert wird nur bei der Übernahme und beim ersten Einlesen, im Hintergrund: etwa 0,5 s
+  bei 50 000 und 2 s bei 200 000 Titeln (Antwort 481). `settings.json`,
+  `smart-playlists.json` und die Scrobbling-Dateien bleiben JSON. 0.9.0 liest die Datenbank
+  nicht (die alten Dateien bleiben aber liegen). Eine eigene JSON-Sitzung
+  (`--session x.json`) hält die Bibliothek weiter in `library/library.json` daneben.
+- **Rückgängig/Wiederholen** nur in der Playlist und nicht über einen Neustart; je Playlist bis
+  zu 50 Schritte bzw. 64 MiB (Rückfrage 442).
+- **ACS4:** Fensterbefehle `<Formular>.Visible`/`.Pin` und `TrayControl.PinChildren` nach
+  eigener Deutung, vom Spec-Team noch nicht bestätigt (476, 477 [UNBESTÄTIGT]). Deaktivierte
+  Einträge: Strg+Leertaste (Leertaste bleibt Abspielen/Pause, 478). Skin-Pakete mit Plugins
+  werden abgelehnt (472).
+- **Ganze Datei im Speicher (F2/F3):** WavPack, TTA, Monkey's Audio, Musepack SV7 sowie
+  AC-3/E-AC-3/DTS als Rohstrom werden beim Öffnen ganz in den Speicher gelesen und lassen sich
+  nicht als Netzstrom abspielen (Rückfragen 379, 388).
+- **Nicht abspielbar:** WMA (Rückfrage 387), HE-AAC/AAC+ (symphonia kann nur AAC-LC),
+  Soundtracker-MODs mit 15 Samples, SF3-SoundFonts.
+- **DTS, AC-3:** DTS nur Kern ohne HD-Erweiterungen; AC-3/DTS ohne Gapless-Angaben.
+- **Spulen:** Tracker-Module nur zeilengenau; bei MIDI fehlen Noten, die vor der
+  Sprungstelle angeschlagen wurden.
+- **Tags:** DSDIFF, Module und MIDI nur lesbar (DSF schreibbar); AC-3/E-AC-3/DTS-Rohströme
+  nur lesen (Antwort 390).
+- **Konverter:** Ogg Vorbis, MP3 und Opus brauchen die externen Programme; AAC ist kein Ziel;
+  Monkey's Audio nur mit `mac`. Eingebauter WavPack-Encoder etwa 20-fache Echtzeit, FLAC etwa
+  ein Viertel so schnell wie `flac`.
+- **Podcast-Suche** nur über Apple Podcasts (höchstens 20 Anfragen je Minute); Kurzinfos nur
+  in den Skin-Fenstern.
+- **Fremd-Crates:** zwei Überläufe in lofty 0.26.0 und symphonia 0.6.1 sind abgeschottet
+  (BUG-051, BUG-052), die Fehlerberichte vorbereitet, aber nicht gesendet.
+- **Weiter gültig aus 0.8.0 und 0.7.0:** siehe dort (Skin-Editor öffnet kein ACS2/ACS3 A, speichert
+  immer als `.acs5`, Skript-Kommentare gehen verloren; HLS ohne LATM-AAC/`SAMPLE-AES`;
+  Last.fm/Libre.fm ungetestet gegen die echten Dienste; Ziehen aus der Musikbibliothek nur unter
+  X11; winit 0.31.0-beta.5; Wecker nur bei laufendem JamPlayer).
 
 ## 0.9.0 – Testversion „Formate“ (2026-12-24)
 

@@ -707,6 +707,15 @@ mod tests {
         win.run_menu_command("misc.undo");
         assert_eq!(names(&win), start);
         assert_eq!(win.misc_selected(), vec![0, 1, 2]);
+        // BUG-054: der Zustand kommt vom Wiedergabe-Faden; unter Last kann „spielt“ noch
+        // ausstehen – warten (höchstens 5 s), ein Halt bliebe aber bestehen
+        let t = std::time::Instant::now();
+        while win.live.as_ref().unwrap().session.state() != jam_core::PlayerState::Playing
+            && t.elapsed() < std::time::Duration::from_secs(5)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            win.update();
+        }
         assert_eq!(
             win.live.as_ref().unwrap().session.state(),
             jam_core::PlayerState::Playing,

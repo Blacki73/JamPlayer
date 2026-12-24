@@ -4157,8 +4157,8 @@ mod tests {
         win.update();
         assert_eq!(win.state().playlist_current, Some(0));
         assert!(win.run_menu_command("bookmark:0").redraw);
-        // H5e: der aktuelle Titel ist der hörbare – bis die Wiedergabe von Titel 1 gemeldet
-        // ist, kann er noch Titel 1 heißen (unter Last in make ci gesehen, auch vor H5e)
+        // BUG-054 (H5e): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet ist,
+        // kann er noch Titel 1 heißen (in make ci gesehen, auch vor H5e)
         let start = std::time::Instant::now();
         while win.state().playlist_current != Some(2) && start.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(10));
