@@ -377,6 +377,21 @@ gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quell
 
 Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
 
+### Meilenstein Testversion v0.10.0 „Härtung“ (festgelegt 2026-12-24)
+
+Entscheidung des Projektinhabers 2026-12-24: Stabilität vor neuen Funktionen (Teil von Phase 13 und
+Restpunkte aus Phase 9). Branch `testversion-0.10`, Schritt-Branches `t10-hN`.
+
+| # | Schritt | Abnahme |
+|---|---|---|
+| **H1** | **Fuzzing:** Ziele für Skin-Container (ACS3/4/5), Skin-XML/Skripte/Ausdrücke, Bildformate, Tag-Leser (ID3/APE/Vorbis/MP4/DSD), Playlist-Formate (M3U/PLS/XSPF/CUE/AIMPPL), Netz (ICY, HLS-Listen, Feeds, JSON). Werkzeug nach Prüfung (cargo-fuzz braucht nightly; Alternative auf stable) – Rückfrage; gefundene Fehler als BUG-Einträge mit Regressionstest; Korpus nur aus eigenen Testdaten | `make fuzz` (zeitbegrenzt) läuft; Kurzlauf in `make ci`; keine Panik/Endlosschleife/Speicherexplosion in N min je Ziel |
+| **H2** | **Robustheit:** Panik in Dekoder-, Netz- und Skript-Threads darf den Player nicht beenden (Titel überspringen, Meldung); `unwrap`/Indexzugriffe in Parsern prüfen; Grenzen für Größen (Bilder, Archive, Feeds) | Tests mit kaputten Dateien; Player läuft weiter |
+| **H3** | **Speicher und Tempo:** großer 4K-Skin und Bibliothek 50 000 Titel messen (Speicher, Startzeit, Zeit je Bild); Engpässe beheben | Messwerte vorher/nachher im CHANGELOG |
+| **H4** | **Playlist Rückgängig/Wiederholen** (Strg+Z / Umschalt+Strg+Z, Menü `pmMisc`; Rückfrage 422) | Tests für alle Änderungsarten |
+| **H5** | **Format-Grenzen:** Musepack SV7, APE Gleitkomma, DSD DoP-Ausgabe, DST [nach Aufwand, sonst Rückfrage] | Testdateien selbst erzeugt, bitgenaue bzw. Referenzvergleiche |
+| **H6** | **Abhängigkeiten:** winit 0.31.0 (falls erschienen) statt Beta, Aktualisierungen, Lizenzliste, Sicherheitsmeldungen (RustSec, offline gespiegelt) | `make ci`, Wayland-/Xvfb-Tests grün |
+| **H7** | **Freigabe 0.10.0** | wie F7; Pakete auch in `/workspace/dist/` |
+
 ### Wünsche des Projektinhabers (2026-12-23, noch keinem Schritt zugeordnet)
 
 - **Eigene Aktionsnamen:** Skins rufen weiter die Original-Aktionsnamen auf (z. B. `AIMPMainForm.Minimize`,
