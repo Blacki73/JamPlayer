@@ -23,6 +23,8 @@ pub mod libctl;
 pub mod menus;
 #[path = "mlwin.rs"]
 pub mod mlwin;
+#[path = "owneq.rs"]
+pub mod owneq;
 #[path = "pcctl.rs"]
 pub mod pcctl;
 #[path = "plclip.rs"]
@@ -258,26 +260,28 @@ impl RowCache {
         &mut self,
         rows: &Tracks,
         generation: u64,
-        progress: impl Fn(&Path) -> Option<String>,
+        progress: impl Fn(&Path) -> (Option<String>, bool),
     ) -> Tracks {
         if let Some((src, g, out)) = &self.progressed {
             if src.same(rows) && *g == generation {
                 return out.clone();
             }
         }
-        let changed: Vec<(usize, Option<String>)> = rows
+        // S1 (W7): Folgen ohne Bewertung
+        let changed: Vec<(usize, Option<String>, bool)> = rows
             .iter()
             .enumerate()
             .filter_map(|(k, t)| {
-                let p = progress(&t.path);
-                (p != t.progress).then_some((k, p))
+                let (p, pod) = progress(&t.path);
+                (p != t.progress || pod != t.no_rating).then_some((k, p, pod))
             })
             .collect();
         let mut out = rows.clone();
         if !changed.is_empty() {
             let v: &mut Vec<TrackData> = &mut out;
-            for (k, p) in changed {
+            for (k, p, pod) in changed {
                 v[k].progress = p;
+                v[k].no_rating = pod;
             }
         }
         self.progressed = Some((rows.clone(), generation, out.clone()));
@@ -1062,6 +1066,8 @@ pub struct FormWindow {
     vis: VisClock,
     /// Equalizer-Fenster des Skins (U5).
     eq: Option<eqwin::EqPane>,
+    /// S8 (BUG-066): eigenes Equalizer-Fenster, wenn der Skin keines hat.
+    own_eq: owneq::OwnEq,
     /// Zuletzt gezeichnete Größe des Hauptfensters.
     size: (u32, u32),
     /// Ablösbares eingebettetes Formular (U6).
@@ -1168,6 +1174,7 @@ impl FormWindow {
             chooser: None,
             vis: VisClock::default(),
             eq,
+            own_eq: owneq::OwnEq::default(),
             size,
             pl,
             main_pos: None,
@@ -1583,6 +1590,7 @@ impl FormWindow {
         let Some(live) = self.live.as_mut() else {
             let mut st = PlaybackState {
                 open_forms: Vec::new(),
+                closed_forms: Vec::new(),
                 qfi: None,
                 ..self.state.clone()
             };
@@ -1651,10 +1659,16 @@ impl FormWindow {
         }
         // R4: Hörstand der Podcast-Folgen vor Zeile 2
         if let Some(live) = self.live.as_mut() {
-            let map = &self.pc.progress;
+            let (map, eps) = (&self.pc.progress, &self.pc.episodes);
             st.playlist = live
                 .rows
-                .with_progress(&st.playlist, self.pc.progress_gen, |p| map.get(p).cloned());
+                .with_progress(&st.playlist, self.pc.progress_gen, |p| {
+                    (map.get(p).cloned(), eps.contains(p))
+                });
+        }
+        // S1 (W7): laufende Podcast-Folge ohne Bewertung
+        if let Some(t) = st.track.as_mut() {
+            t.no_rating = self.pc.episodes.contains(&t.path);
         }
         // Cover des laufenden Titels (W3); bei Sendern aus dem Radio-Browser das Logo (Y3b)
         st.cover = st.track.as_ref().and_then(|t| {

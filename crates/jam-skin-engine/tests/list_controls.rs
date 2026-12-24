@@ -858,3 +858,127 @@ fn ml_table_uses_migrated_style_group() {
     let plain = g.library_metrics().table_rows;
     assert!(rows < plain, "hohe Kopfzeile: {rows} < {plain}");
 }
+
+/// S10 (BUG-065): Bibliothekslisten eines umgewandelten ACS4-Musters zeichnen den Zeilentext
+/// in `RowColorText` (Tabelle aus der alten `Style`/`ColorText`, Baum aus
+/// `StyleTreeListBackground`), den fokussierten bzw. gewählten Eintrag in
+/// `RowColorFocusedText` (als `ID` einer Farbressource bzw. als Wert) und die Zeile unter der
+/// Maus in `RowColorHoveredText` – nicht in der (weißen) Farbe der Schrift `Font`.
+#[test]
+fn library_rows_use_row_text_colors() {
+    if !fonts_present() {
+        return;
+    }
+    let argb = |c: u32| (0xFF00_0000u32 | c).to_string();
+    let color = |name: &str, v: &str| nested(name, vec![prop("Value", v)]);
+    let mut tbl = control(
+        "X",
+        "Tbl",
+        (0, 0, 300, 100),
+        vec![
+            font("Font", "-11", ""),
+            nested("Style", vec![color("ColorText", &argb(0x80_8080))]),
+            nested(
+                "StyleContent",
+                vec![
+                    nested("RowColorFocusedText", vec![prop("ID", "Fokus")]),
+                    color("RowColorHoveredText", &argb(0x00_C000)),
+                ],
+            ),
+        ],
+    );
+    tbl.attributes.retain(|(k, _)| k != "class");
+    tbl.attributes.push(("link".into(), "MLTable".into()));
+    let mut tree = control(
+        "X",
+        "Baum",
+        (0, 100, 300, 100),
+        vec![
+            font("Font", "-11", ""),
+            nested(
+                "StyleFilterBox",
+                vec![
+                    nested(
+                        "StyleTreeListBackground",
+                        vec![color("ColorText", &argb(0x70_7070))],
+                    ),
+                    nested(
+                        "StyleTreeListContent",
+                        vec![color("RowColorFocusedText", &argb(0xD6_D6D6))],
+                    ),
+                ],
+            ),
+        ],
+    );
+    tree.attributes.retain(|(k, _)| k != "class");
+    tree.attributes
+        .push(("link".into(), "MLGroupingTree".into()));
+    let mut s = skin(vec![tbl, tree], vec![], vec![]);
+    // Farbressource „Fokus“ im Schema
+    let res = Element::new("item")
+        .child(prop("ID", "Fokus"))
+        .child(prop("ResourceClassName", "TACLResourceColor"))
+        .child(nested("Resource", vec![prop("Value", &argb(0xD6_D6D6))]));
+    let schema = Element::new("skin")
+        .child(Element::new("properties").child(Element::new("resources").child(res)))
+        .child(Element::new("providers"))
+        .child(Element::new("forms").child(Element::new("form").attr("name", "Main")));
+    s.resources[0].data = write_sxml(&schema).unwrap();
+    s.format = jam_skin_format::ContainerFormat::Acs4;
+    let m = jam_skin_format::migrate::migrate_skin(&s).unwrap().skin;
+    let mut f = Form::load(&m, "Main").unwrap();
+    let mut st = jam_skin_engine::RestState::default();
+    let cells = vec!["MMMM".to_string(); jam_skin_engine::ML_COLUMNS.len()];
+    st.set_library(jam_skin_engine::LibraryView {
+        rows: std::sync::Arc::new(vec![cells.clone(), cells]),
+        selected: vec![false, false],
+        focus: Some(0),
+        tree: ["MMMM", "MMMM"]
+            .map(|l| jam_skin_engine::TreeNode {
+                label: l.into(),
+                depth: 0,
+            })
+            .to_vec(),
+        tree_selected: Some(0),
+        ..Default::default()
+    });
+    f.set_pin_source(std::sync::Arc::new(st));
+    f.layout((300, 200));
+    // Farben je getroffener Zeile (Tabelle bzw. Baum)
+    let rows: Vec<(i32, String)> = (0..200)
+        .filter_map(|y| match f.library_hit(150, y) {
+            Some(jam_skin_engine::LibraryHit::Row(r)) => Some((y, format!("t{r}"))),
+            Some(jam_skin_engine::LibraryHit::TreeNode(r)) => Some((y, format!("b{r}"))),
+            _ => None,
+        })
+        .collect();
+    let colors = |f: &Form| {
+        let mut sf = Surface::new(300, 200).unwrap();
+        f.render(&mut sf);
+        let mut out: std::collections::BTreeMap<String, Vec<(u8, u8, u8)>> = Default::default();
+        for (y, key) in &rows {
+            for x in 0..300 {
+                out.entry(key.clone()).or_default().push(rgb(&sf, x, *y));
+            }
+        }
+        out
+    };
+    let has = |c: &std::collections::BTreeMap<String, Vec<(u8, u8, u8)>>, k: &str, v: u32| {
+        let want = ((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        c.get(k).is_some_and(|px| px.contains(&want))
+    };
+    let c = colors(&f);
+    assert!(has(&c, "t0", 0xD6_D6D6), "Tabelle fokussiert (ID)");
+    assert!(has(&c, "t1", 0x80_8080), "Tabelle Zeilentext");
+    assert!(!has(&c, "t1", 0xD6_D6D6) && !has(&c, "t1", 0xFF_FFFF));
+    assert!(has(&c, "b0", 0xD6_D6D6), "Baum gewählt");
+    assert!(has(&c, "b1", 0x70_7070), "Baum Zeilentext");
+    // Maus über Tabellenzeile 1
+    let y1 = rows.iter().find(|(_, k)| k == "t1").unwrap().0;
+    f.pointer_move(150, y1 + 2);
+    let c = colors(&f);
+    assert!(has(&c, "t1", 0x00_C000), "unter der Maus");
+    f.pointer_leave();
+    let c = colors(&f);
+    assert!(has(&c, "t1", 0x80_8080) && !has(&c, "t1", 0x00_C000));
+}

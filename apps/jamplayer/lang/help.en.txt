@@ -77,7 +77,8 @@ Options:
   --line               Line mode instead of the terminal interface (control via input lines)
   --new-instance       Own instance even if JamPlayer is already running
   --list-presets       List equalizer presets
-  --list-devices       List output devices
+  --list-devices       List output devices (short list)
+  --all                with --list-devices: all ALSA devices
   --render OUT.wav     Render into a WAV file (32 bit float) without a device
   --rate HZ            Sample rate for --render (default 44100)
   --channels N         Channels for --render (default 2)

@@ -536,68 +536,8 @@ mod tests {
     /// WAV-Daten, Titel wechselt nach 5 s).
     #[test]
     fn radio_track_id_per_icy_title() {
-        use std::io::{Read, Write};
-        // WAV 8 kHz mono, 20 s Stille, Kopf mit „unbegrenzter“ Länge
-        let mut audio = b"RIFF\xff\xff\xff\xffWAVEfmt ".to_vec();
-        audio.extend_from_slice(&16u32.to_le_bytes());
-        audio.extend_from_slice(&[1, 0, 1, 0]);
-        audio.extend_from_slice(&8000u32.to_le_bytes());
-        audio.extend_from_slice(&16000u32.to_le_bytes());
-        audio.extend_from_slice(&[2, 0, 16, 0]);
-        audio.extend_from_slice(b"data\xff\xff\xff\xff");
-        audio.resize(audio.len() + 16000 * 20, 0);
-        const METAINT: usize = 8000;
-        let mut body = Vec::new();
-        for (k, c) in audio.chunks(METAINT).enumerate() {
-            body.extend_from_slice(c);
-            if c.len() == METAINT {
-                let t = if k < 10 { "Band - Eins" } else { "Band - Zwei" };
-                let text = format!("StreamTitle='{t}';");
-                let n = text.len().div_ceil(16);
-                body.push(n as u8);
-                let mut b = text.into_bytes();
-                b.resize(n * 16, 0);
-                body.extend(b);
-            }
-        }
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/live", l.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for s in l.incoming() {
-                let Ok(mut s) = s else { continue };
-                let mut head = Vec::new();
-                let mut b = [0u8; 1];
-                while !head.ends_with(b"\r\n\r\n") {
-                    if s.read(&mut b).unwrap_or(0) == 0 {
-                        break;
-                    }
-                    head.push(b[0]);
-                }
-                let _ = write!(
-                    s,
-                    "ICY 200 OK\r\nicy-name: Testsender\r\nicy-metaint: {METAINT}\r\n\
-                     content-type: audio/wav\r\n\r\n"
-                );
-                // in Echtzeit (16 000 Byte/s)
-                for c in body.chunks(4000) {
-                    if s.write_all(c).is_err() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(250));
-                }
-            }
-        });
-        let (p, mut pipe) = Player::offline(AudioSpec::new(8000, 1));
-        p.set_volume(0.0);
-        crate::radio::attach(&p, 1, 0);
-        std::thread::spawn(move || {
-            let mut buf = vec![0f32; 80];
-            for _ in 0..3000 {
-                pipe.pull(&mut buf);
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        });
-        let mut s = Session::new(p, 1);
+        let url = crate::radio::test_icy_server();
+        let (mut s, _radio) = crate::radio::test_radio_session();
         let list = s.playlists.create("Radio");
         let ids = s
             .playlists

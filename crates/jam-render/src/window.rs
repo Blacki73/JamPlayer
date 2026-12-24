@@ -1402,6 +1402,11 @@ impl<C: WindowContent> App<C> {
             .with_surface_size(sized(l.inner.0, l.inner.1))
             .with_min_surface_size(sized(l.min.0, l.min.1))
             .with_platform_attributes(platform_attrs(self.wayland, false));
+        // S12 (BUG-069): Wayland – Fensterbild über `xdg-toplevel-icon-v1` (falls angeboten);
+        // die Leiste findet es so auch ohne installierte Desktop-Datei (AppImage)
+        if self.wayland {
+            attrs = attrs.with_window_icon(crate::icon::window_icon());
+        }
         if let Some(hi) = l.max {
             attrs = attrs.with_max_surface_size(sized(hi.0, hi.1));
         }
@@ -1450,6 +1455,10 @@ impl<C: WindowContent> App<C> {
             .with_transparent(true)
             .with_surface_size(sized(spec.size.0.max(1), spec.size.1.max(1)))
             .with_platform_attributes(platform_attrs(self.wayland, false));
+        // S12 (BUG-069): auch weitere Fenster (abgedockte Playlist, Dialoge) mit Bild
+        if self.wayland && spec.anchor.is_none() {
+            attrs = attrs.with_window_icon(crate::icon::window_icon());
+        }
         let l = window_limits(spec.size, spec.min_size, spec.max_size);
         let fixed = l.max.is_some_and(|m| m == l.min);
         attrs = attrs

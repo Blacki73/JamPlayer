@@ -1,5 +1,57 @@
 # Änderungen
 
+## 0.12.0 – Testversion „Feinschliff“ (unveröffentlicht)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.11.0.
+
+### Neu
+
+- **Terminal-Oberfläche: Playlisten verwalten (S4, W8):** Fußzeile mit Funktionstasten – F1
+  Hilfe, F2 Playlist-Menü (Neu, Laden …, Speichern unter …, Umbenennen, Schließen), F3 Suche,
+  F4 Hinzufügen (Datei, Ordner oder Adresse; Tab ergänzt Pfade), F5 Sortieren, F7 neue
+  Playlist, F8 Eintrag entfernen, F10 Beenden (Rückfrage 504). Die Fußzeile passt sich der
+  Breite an.
+- **Eigenes Equalizer-Fenster (S8, BUG-066):** Skins ohne Equalizer-Formular (etwa Deep Dark,
+  Messa) öffnen über „Equalizer“ ein eigenes Fenster mit allen Reglern, Ein/Aus,
+  Voreinstellungen und Zurücksetzen (Rückfrage 506).
+- **AppImage: Desktop-Integration (S12, BUG-069):** Ohne installierte Desktop-Datei legt das
+  AppImage beim Start eine eigene unter `~/.local/share/applications` an (mit Symbolen), damit
+  die Anwendungsleiste unter Wayland das JamPlayer-Symbol zeigt; abschaltbar mit
+  `appimage_desktop_integration = false` (Rückfrage 511).
+
+### Geändert
+
+- **Podcasts ohne Bewertung (S1, W7):** Folgen zeigen in der Playlist keine Sterne, lassen sich
+  nicht bewerten, das Kontextmenü hat für sie keine „Bewertung“; Schnellinfo und Infobox melden
+  keine Bewertung (Rückfrage 505).
+- **Hauptmenü „Musikbibliothek“ (S8, BUG-066):** schaltet bei eingebetteter Bibliothek den
+  Bereich `MusicLibraryFrame`; „Musikbibliothek“ und „Equalizer“ sind nicht mehr ausgegraut.
+- **PipeWire (S11, BUG-068):** Der Wiedergabestrom heißt „JAM|Player“, mit Symbol und
+  Medienrolle Musik (Rückfrage 510).
+- **Geräteauswahl (S13, BUG-070):** kurze Liste – Systemstandard, PipeWire/PulseAudio (falls
+  vorhanden), je Kartenausgang ein Eintrag „Karte – Ausgang“; „Alle ALSA-Geräte anzeigen“ in
+  den Einstellungen bzw. `--list-devices --all` zeigt zusätzlich die direkten Zugänge (`hw:`,
+  bit-genau) und den Rest. Ein gespeichertes Gerät bleibt gültig (Rückfrage 512).
+
+### Behoben
+
+- **Messa: Playlist aus-/abdocken (S2, BUG-061, BUG-062):** Ausblenden der eingedockten
+  Playlist verkleinert das Hauptfenster, Einblenden vergrößert es; ebenso Abdocken und
+  Andocken. Abgedockt blendet der Knopf ihr Fenster aus und ein, der Schließen-Knopf verbirgt
+  sie; keine Meldung „nicht unterstützt“ mehr.
+- **Terminal-Oberfläche: Sendertitel (S3, BUG-063):** zeigt „Interpret – Titel“ aus dem Strom
+  und daneben den Sender; Titelwechsel erscheinen sofort.
+- **AppImage: SIGTERM (S5, BUG-060):** `kill` an die PID des AppImage beendet den Player
+  geordnet und speichert (Rückfrage 507).
+- **Sortierung der Playlist „Podcasts“ (S7, BUG-064):** bleibt nach „Als gehört markieren“ und
+  jedem Abgleich erhalten, auch eine Sortierung nach Titel, Interpret usw. (Rückfrage 508).
+- **„Vorheriger Titel“ (S9, BUG-067):** überspringt deaktivierte Einträge wie „Nächster“.
+- **Bibliothek: Schriftfarben (S10, BUG-065):** Zeilen in `RowColorText`, fokussiert/ausgewählt
+  in `RowColorFocusedText`/`RowColorSelectedText(Inactive)`, unter der Maus in
+  `RowColorHoveredText` statt schwarz (Rückfrage 509).
+- **Wayland-Symbol (S12, BUG-069):** Fenster schicken ihr Bild zusätzlich über
+  `xdg-toplevel-icon-v1`, wo der Compositor es anbietet.
+
 ## 0.11.0 – Testversion „Rückmeldungen“ (2026-12-24)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.10.0; die Datenbank wird nicht

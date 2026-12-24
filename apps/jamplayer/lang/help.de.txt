@@ -77,7 +77,8 @@ Optionen:
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --new-instance       Eigene Instanz, auch wenn JamPlayer schon läuft
   --list-presets       Equalizer-Voreinstellungen auflisten
-  --list-devices       Ausgabegeräte auflisten
+  --list-devices       Ausgabegeräte auflisten (kurze Liste)
+  --all                mit --list-devices: alle ALSA-Geräte
   --render AUS.wav     Ohne Gerät in eine WAV-Datei (32 Bit float) rendern
   --rate HZ            Abtastrate für --render (Standard 44100)
   --channels N         Kanäle für --render (Standard 2)

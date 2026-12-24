@@ -4,7 +4,8 @@
 //!   `packaging/common/icons/hicolor`, erzeugt mit `make icons`), WM_CLASS
 //!   `jamplayer`/`io.github.blacki73.JamPlayer`.
 //! - Wayland: `app_id` = `io.github.blacki73.JamPlayer`; das Bild kommt dort aus der
-//!   Desktop-Datei gleichen Namens.
+//!   Desktop-Datei gleichen Namens, zusätzlich (S12, BUG-069) als Fensterbild über
+//!   `xdg-toplevel-icon-v1`, wo der Compositor das Protokoll anbietet.
 //! - Skin-Editor (F5b, Rückfrage 375): nach [`set_app`]`(`[`App::SkinEditor`]`)` eigenes Symbol,
 //!   `app_id`/Klasse `io.github.blacki73.JamPlayer.SkinEditor`, Instanz `jam-skin-editor`.
 
@@ -86,6 +87,21 @@ pub struct IconImage {
     pub size: u32,
     /// Pixel zeilenweise, je 4 Byte R, G, B, A.
     pub rgba: Vec<u8>,
+}
+
+/// S12 (BUG-069): eingebettete Symbole des Players als PNG-Dateien (Kantenlänge, Daten) für
+/// die Desktop-Integration des AppImage.
+pub fn png_files() -> Vec<(u32, &'static [u8])> {
+    [32, 64, 128].into_iter().zip(PNGS).collect()
+}
+
+/// S12 (BUG-069): Fensterbild für winit (128 px des laufenden Programms); unter Wayland über
+/// `xdg-toplevel-icon-v1`, wo der Compositor es anbietet.
+pub fn window_icon() -> Option<winit::icon::Icon> {
+    let img = images().into_iter().max_by_key(|i| i.size)?;
+    winit::icon::RgbaIcon::new(img.rgba, img.size, img.size)
+        .ok()
+        .map(Into::into)
 }
 
 /// Eingebettete Fensterbilder (32, 64, 128 px) des laufenden Programms.
@@ -198,5 +214,10 @@ mod tests {
         }
         assert_eq!(app(), App::Player, "Vorgabe");
         assert_eq!(app_id(), APP_ID);
+        // S12: PNG-Dateien und Fensterbild
+        let f = png_files();
+        assert_eq!(f.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [32, 64, 128]);
+        assert!(f.iter().all(|(_, b)| b.starts_with(b"\x89PNG")));
+        assert!(window_icon().is_some());
     }
 }

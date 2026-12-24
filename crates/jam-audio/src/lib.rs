@@ -11,6 +11,7 @@
 
 pub mod convert;
 pub mod decoder;
+pub mod devices;
 pub mod dop;
 pub mod dsd;
 pub mod error;
@@ -32,6 +33,7 @@ pub mod player;
 pub mod stream;
 pub mod vis;
 
+pub use devices::{short_list, DeviceKind};
 pub use output::{list_devices, take_alsa_messages, DeviceEntry, DeviceOutput};
 pub use pipe::OutputPipe;
 pub use player::{render_until_finished, Player};

@@ -64,22 +64,18 @@ impl FormWindow {
     /// Werte für den Dialog.
     fn settings_model(&self) -> Model {
         let devices = jam_audio::list_devices()
-            .map(|v| {
-                v.into_iter()
-                    .map(|d| {
-                        let name = if d.name.is_empty() || d.name == d.id {
-                            d.id.clone()
-                        } else {
-                            format!("{} ({})", d.name, d.id)
-                        };
-                        (Some(d.id), name)
-                    })
-                    .collect()
+            .map(|all| {
+                device_options(
+                    &all,
+                    self.settings.output_device.as_deref(),
+                    self.settings.output_device_all,
+                )
             })
             .unwrap_or_default();
         Model {
             devices,
             device: self.settings.output_device.clone(),
+            device_all: self.settings.output_device_all,
             playback: self.live.as_ref().map(|l| l.session.player().playback()),
             volume_step: self.settings.volume_step,
             skins: self.skin_list(),
@@ -213,6 +209,14 @@ impl FormWindow {
         let mut r = Reaction::default();
         match c {
             Change::Device(d) => self.settings.output_device = d,
+            Change::DeviceAll(on) => {
+                self.settings.output_device_all = on;
+                let model = self.settings_model();
+                if let Some(p) = self.prefs.as_mut() {
+                    p.model.devices = model.devices;
+                    p.model.device_all = on;
+                }
+            }
             Change::Playback(pb) => {
                 if let Some(l) = self.live.as_ref() {
                     l.session.player().set_playback(pb);
@@ -380,5 +384,106 @@ impl FormWindow {
                 )
             );
         }
+    }
+}
+
+/// S13 (BUG-070): Einträge der Geräteauswahl. Kurze Liste (Soundserver, je Kartenausgang ein
+/// Eintrag) bzw. mit `all` alle Geräte; das gespeicherte Gerät `saved` bleibt dabei. Der
+/// Systemstandard steht im Dialog schon als „Systemstandard“ (`None`) und fehlt hier.
+pub(crate) fn device_options(
+    all: &[jam_audio::DeviceEntry],
+    saved: Option<&str>,
+    show_all: bool,
+) -> Vec<(Option<String>, String)> {
+    use jam_audio::DeviceKind;
+    let list = if show_all {
+        all.to_vec()
+    } else {
+        jam_audio::short_list(all, saved)
+    };
+    list.into_iter()
+        .filter(|d| d.kind != DeviceKind::Default)
+        .map(|d| {
+            let name = device_label(&d);
+            (Some(d.id), name)
+        })
+        .collect()
+}
+
+/// Lesbarer Name eines Geräts (Dialog und `--list-devices`).
+pub(crate) fn device_label(d: &jam_audio::DeviceEntry) -> String {
+    use jam_audio::DeviceKind;
+    match d.kind {
+        DeviceKind::Default => crate::i18n::tr("set.device.default").to_owned(),
+        DeviceKind::Server | DeviceKind::Output => d.name.clone(),
+        DeviceKind::Direct => crate::i18n::trf("set.device.direct", &[("name", &d.name)]),
+        DeviceKind::Other => {
+            let pcm = d.id.strip_prefix("alsa:").unwrap_or(&d.id);
+            if d.name.is_empty() || d.name == pcm {
+                pcm.to_owned()
+            } else {
+                format!("{} ({pcm})", d.name)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod device_tests {
+    use super::*;
+    use jam_audio::{DeviceEntry, DeviceKind};
+
+    fn e(id: &str, name: &str, kind: DeviceKind) -> DeviceEntry {
+        DeviceEntry {
+            id: id.into(),
+            name: name.into(),
+            is_default: false,
+            kind,
+        }
+    }
+
+    /// Kurze Liste ohne Systemstandard (steht als `None` davor), alle mit `hw:` und Rest,
+    /// gespeichertes Gerät außerhalb der kurzen Liste bleibt mit lesbarem Namen.
+    #[test]
+    fn device_options_short_all_and_saved() {
+        crate::i18n::set_lang(crate::i18n::Lang::De);
+        let all = vec![
+            e("alsa:default", "Default ALSA Output", DeviceKind::Default),
+            e("alsa:pipewire", "PipeWire", DeviceKind::Server),
+            e(
+                "alsa:plughw:CARD=Nova7,DEV=0",
+                "Arctis Nova 7 – USB Audio",
+                DeviceKind::Output,
+            ),
+            e(
+                "alsa:hw:CARD=Nova7,DEV=0",
+                "Arctis Nova 7 – USB Audio",
+                DeviceKind::Direct,
+            ),
+            e("alsa:null", "Discard all samples", DeviceKind::Other),
+        ];
+        let short = device_options(&all, None, false);
+        assert_eq!(
+            short,
+            [
+                (Some("alsa:pipewire".into()), "PipeWire".into()),
+                (
+                    Some("alsa:plughw:CARD=Nova7,DEV=0".into()),
+                    "Arctis Nova 7 – USB Audio".into()
+                ),
+            ]
+        );
+        let full = device_options(&all, None, true);
+        assert_eq!(full.len(), 4);
+        assert_eq!(full[2].1, "Arctis Nova 7 – USB Audio – direkt, bit-genau");
+        assert_eq!(full[3].1, "Discard all samples (null)");
+        let saved = device_options(&all, Some("alsa:hw:CARD=Nova7,DEV=0"), false);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved[2].0.as_deref(), Some("alsa:hw:CARD=Nova7,DEV=0"));
+        assert!(is_direct("alsa:hw:CARD=Nova7,DEV=0") && !is_direct("alsa:plughw:CARD=X,DEV=0"));
+    }
+
+    fn is_direct(id: &str) -> bool {
+        id.strip_prefix("alsa:").unwrap_or(id).starts_with("hw:")
     }
 }

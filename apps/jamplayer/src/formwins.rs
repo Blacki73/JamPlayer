@@ -508,6 +508,10 @@ impl FormWindow {
         // Umschalter der Titelleiste bzw. des Bibliotheksknopfs (F6a, BUG-036/037)
         st.on_top = self.on_top;
         st.library_window = self.library_open();
+        // S2 (BUG-062): abgedockte, ausgeblendete Playlist → `PlaylistFrame.Visible` = 0
+        if let Some(p) = self.pl.as_ref().filter(|p| p.open && p.hidden) {
+            st.closed_forms.push(p.name.clone());
+        }
         let f = &mut self.forms;
         for p in [&f.infobox, &f.qfi, &f.tray, &f.library]
             .into_iter()
@@ -2061,6 +2065,85 @@ mod tests {
         // Eintrag 1 im Ordner des laufenden: dessen (rotes) Ordnerbild
         let (px, _) = hover(&mut win, 1);
         assert_eq!(px, Some(red));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S1 (W7): Podcast-Folgen ohne Bewertung. Playlist mit einer Datei und einer Folge eines
+    /// Abos: die Zeile der Folge zeigt keine Sterne (Bereich leer), die Datei fünf; Bewerten
+    /// der Folge (Befehl, Menü) wirkt nicht, das Kontextmenü der Folge hat keine „Bewertung“,
+    /// die der Datei schon; die Schnellinfo der Folge meldet `prvQFI.MarkAvailable` = 0.
+    #[test]
+    fn podcast_entries_without_rating() {
+        let (mut win, dir) = window("s1", &testskin::acs5_forms());
+        let (lib, _) = jam_library::LibraryService::open(Some(dir.join("lib/library.json")));
+        let lib = Arc::new(lib);
+        win.set_library(lib.clone());
+        let url = "http://127.0.0.1:9/folge.mp3";
+        let mut sub = jam_net::podcast::Subscription::new("http://127.0.0.1:9/feed.xml");
+        sub.episodes.push(jam_net::podcast::Episode {
+            guid: "f1".into(),
+            url: url.into(),
+            ..Default::default()
+        });
+        win.pc.lib = Some(jam_net::podcast::Library {
+            subs: vec![sub],
+            ..Default::default()
+        });
+        win.pc_refresh_progress();
+        let file = dir.join("lieder/1.wav");
+        {
+            let s = win.session().unwrap();
+            let id = s.playlists.create("Gemischt");
+            s.playlists
+                .get_mut(id)
+                .unwrap()
+                .add([
+                    jam_playlist::Entry::file(file.clone()),
+                    jam_playlist::Entry::url(url),
+                ])
+                .unwrap();
+            s.playlists.set_active(id).unwrap();
+        }
+        win.update();
+        assert_eq!(win.state().playlist.len(), 2);
+        assert!(!win.state().playlist[0].no_rating);
+        assert!(win.state().playlist[1].no_rating, "Folge ohne Bewertung");
+        // nur die Datei zeigt ihre fünf (leeren) Sterne
+        let unset = testskin::px(3, 3, 3);
+        let main = win.render((120, 250)).unwrap();
+        let marks = count(&main, unset) + count(&main, testskin::PL_MARK_SET);
+        assert_eq!(marks, 5 * 9 * 14, "eine Zeile mit Sternen");
+        // Bewerten: die Folge nicht, die Datei schon
+        win.commands
+            .push(super::super::Command::RateEntries(vec![0, 1], 3));
+        let mut r = Reaction::default();
+        win.run_commands(&mut r);
+        assert_eq!(lib.rating(&file), Some(3));
+        assert_eq!(lib.rating(Path::new(url)), None);
+        // Kontextmenü: Folge ohne „Bewertung“, Datei mit
+        let has_rating = |w: &mut FormWindow, k: usize| {
+            w.list_form_mut().key_playlist_select(&[k]);
+            w.playlist_menu().iter().any(|m| m.id == "rating")
+        };
+        assert!(!has_rating(&mut win, 1));
+        assert!(has_rating(&mut win, 0));
+        // Schnellinfo der Folge: keine Bewertung verfügbar
+        win.forms.hover.shown = Some((1, (0, 0)));
+        win.update();
+        assert_eq!(
+            win.form
+                .pin_value("prvQFI", "MarkAvailable")
+                .map(|v| v.as_int()),
+            Some(0)
+        );
+        win.forms.hover.shown = Some((0, (0, 0)));
+        win.update();
+        assert_eq!(
+            win.form
+                .pin_value("prvQFI", "MarkAvailable")
+                .map(|v| v.as_int()),
+            Some(1)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

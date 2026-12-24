@@ -74,11 +74,17 @@ impl FormWindow {
         let Some(lib) = self.library.clone() else {
             return false;
         };
+        // S1 (W7): Podcast-Folgen erhalten keine Bewertung
+        let paths: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| !self.pc.episodes.contains(*p))
+            .cloned()
+            .collect();
         if paths.is_empty() {
             return false;
         }
         let write = self.settings.library_write_ratings;
-        for p in paths {
+        for p in &paths {
             if let Err(e) = lib.set_rating(p, stars.min(5), write) {
                 eprintln!("{}: {e}", p.display());
             }

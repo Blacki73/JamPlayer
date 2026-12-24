@@ -131,6 +131,8 @@ impl Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowId {
     Device,
+    /// „Alle ALSA-Geräte anzeigen“ (S13)
+    DeviceAll,
     ReplayGain,
     Crossfade,
     Gap,
@@ -263,6 +265,8 @@ pub enum Target {
 pub enum Change {
     /// Ausgabegerät (`None` = Standard), ab dem nächsten Start
     Device(Option<String>),
+    /// Alle ALSA-Geräte zeigen (S13)
+    DeviceAll(bool),
     Playback(PlaybackSettings),
     VolumeStep(u32),
     Skin(PathBuf),
@@ -316,6 +320,8 @@ pub struct Model {
     /// Geräte: Kennung (`None` = Standardgerät) und Name
     pub devices: Vec<(Option<String>, String)>,
     pub device: Option<String>,
+    /// Alle ALSA-Geräte statt der kurzen Liste (S13)
+    pub device_all: bool,
     /// Übergänge und ReplayGain; `None` ohne Sitzung (ausgegraut)
     pub playback: Option<PlaybackSettings>,
     pub volume_step: u32,
@@ -397,6 +403,7 @@ impl Default for Model {
         Self {
             devices: Vec::new(),
             device: None,
+            device_all: false,
             playback: None,
             volume_step: jam_session::settings::DEFAULT_VOLUME_STEP,
             skins: Vec::new(),
@@ -477,6 +484,11 @@ fn skin_name(p: &std::path::Path) -> String {
 fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     let c = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     c(a) == c(b)
+}
+
+/// Direkter Kartenzugang (`hw:`, S13)?
+fn is_direct_device(id: &str) -> bool {
+    id.strip_prefix("alsa:").unwrap_or(id).starts_with("hw:")
 }
 
 impl Model {
@@ -609,6 +621,12 @@ impl Model {
                         } else {
                             tr("set.soundfont.none").to_owned()
                         }),
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::DeviceAll,
+                        label: tr("set.device.all"),
+                        kind: Kind::Toggle(self.device_all),
                         enabled: true,
                     },
                 ]
@@ -911,6 +929,10 @@ impl Model {
             RowId::OnTop => {
                 self.on_top = !self.on_top;
                 Change::OnTop(self.on_top)
+            }
+            RowId::DeviceAll => {
+                self.device_all = !self.device_all;
+                Change::DeviceAll(self.device_all)
             }
             RowId::Tooltips => {
                 self.tooltips = !self.tooltips;
@@ -1459,8 +1481,14 @@ impl SettingsPane {
         self.message = None;
         match self.model.step(id, step) {
             Some(c) => {
-                if matches!(c, Change::Device(_)) {
-                    self.message = Some((tr("set.device.next_start").to_owned(), false));
+                if let Change::Device(d) = &c {
+                    // S13: direkter Kartenzugang – Hinweis auf Sperre und Soundserver
+                    let key = if d.as_deref().is_some_and(is_direct_device) {
+                        "set.device.direct_note"
+                    } else {
+                        "set.device.next_start"
+                    };
+                    self.message = Some((tr(key).to_owned(), false));
                 }
                 Action::Apply(c)
             }
@@ -2273,6 +2301,35 @@ mod tests {
             Action::Apply(Change::Podcasts(pc)) => assert_eq!(pc.sort, PodcastSort::Feed),
             a => panic!("{a:?}"),
         }
+    }
+
+    /// S13: Schalter „Alle ALSA-Geräte anzeigen“ auf der Seite Wiedergabe; Wahl eines
+    /// direkten Kartenzugangs (`hw:`) meldet Sperre und Soundserver.
+    #[test]
+    fn device_all_toggle_and_direct_note() {
+        let mut p = pane();
+        assert!(p
+            .model
+            .rows(Page::Playback)
+            .iter()
+            .any(|r| r.id == RowId::DeviceAll && r.kind == Kind::Toggle(false)));
+        assert_eq!(
+            p.apply_step(RowId::DeviceAll, 1),
+            Action::Apply(Change::DeviceAll(true))
+        );
+        p.model.devices = vec![(
+            Some("alsa:hw:CARD=X,DEV=0".into()),
+            "X – Y – direkt, bit-genau".into(),
+        )];
+        p.model.device = None;
+        assert_eq!(
+            p.apply_step(RowId::Device, 1),
+            Action::Apply(Change::Device(Some("alsa:hw:CARD=X,DEV=0".into())))
+        );
+        assert_eq!(
+            p.message.as_ref().map(|m| m.0.as_str()),
+            Some(tr("set.device.direct_note"))
+        );
     }
 
     #[test]

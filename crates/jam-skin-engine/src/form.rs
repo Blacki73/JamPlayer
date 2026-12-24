@@ -336,6 +336,8 @@ pub struct Form {
     link_index: HashMap<String, usize>,
     /// H5c: per Klick gesetzte Sichtbarkeit von Objekten (`<Element>.Visible`, `ActivePage`).
     vis_override: HashMap<usize, bool>,
+    /// S10 (BUG-065): Bibliothekszeile unter der Maus (`RowColorHoveredText`)
+    library_hover: Option<crate::library::LibraryHit>,
     /// H5c: Stelle des letzten Drucks (Menüs von Aktionen ohne `PopupMenu` dort öffnen).
     last_press: Option<(i32, i32)>,
     /// H5c: per Klick geschriebene andere Pins von Objekten (Index, Pin klein).
@@ -712,6 +714,7 @@ impl Form {
             name_index: HashMap::new(),
             link_index: HashMap::new(),
             vis_override: HashMap::new(),
+            library_hover: None,
             last_press: None,
             pin_writes: HashMap::new(),
             images: HashMap::new(),

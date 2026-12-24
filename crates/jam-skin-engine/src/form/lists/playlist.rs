@@ -648,6 +648,15 @@ impl Form {
         let PlRowKind::Item(k) = row.kind else {
             return None;
         };
+        // S1 (W7): Podcast-Folgen haben keine Sterne
+        if self
+            .pin_source
+            .playlist()
+            .and_then(|d| d.entries.get(k))
+            .is_some_and(|t| t.no_rating)
+        {
+            return None;
+        }
         let my = row.y + 3 + m.line1_h + (m.line2_h - h) / 2;
         let mx = r.x + m.right - 5 * w;
         let inside = x >= mx && x < mx + 5 * w && y >= my && y < my + h;
@@ -864,9 +873,11 @@ impl Form {
                     if let Some((tex, img, w, h)) = self.pl_img(i, "ItemMarks") {
                         let my = y2 + (m.line2_h - h) / 2;
                         marks_x = m.right - 5 * w;
+                        // S1 (W7): Podcast-Folge – Bereich bleibt leer
+                        let stars_shown = if t.no_rating { 0 } else { 5 };
                         let set_frame = 1.min(img.frame_count().saturating_sub(1));
                         let stars = i32::from(t.rating.unwrap_or(0));
-                        for j in 0..5 {
+                        for j in 0..stars_shown {
                             ops.push(Op::Image(
                                 tex.clone(),
                                 if j < stars { set_frame } else { 0 },
