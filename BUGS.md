@@ -791,5 +791,5 @@ Vorlage:
 ## BUG-069: Anwendungsleiste zeigt unter Wayland das allgemeine Wayland-Symbol statt des JamPlayer-Symbols
 - Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
 - Komponente(n): jam-render/icon.rs (`app_id` = `io.github.blacki73.JamPlayer`), Pakete (.desktop, Symbole)
-- Symptom: In der Anwendungsleiste erscheint ein Wayland-Symbol.
+- Symptom: In der Anwendungsleiste erscheint ein Wayland-Symbol. Beobachtet mit dem **AppImage** (Rückmeldung des Projektinhabers); .deb nicht geprüft.
 - Hinweise: Unter Wayland findet die Leiste das Symbol über die Desktop-Datei mit dem Namen der `app_id`. Zu prüfen [UNBESTÄTIGT]: (1) wird `xdg_toplevel.set_app_id` für alle Fenster tatsächlich gesendet (auch Nebenfenster, abgedockte Playlist)? (2) beim AppImage gibt es keine installierte Desktop-Datei – dann Symbol über das Protokoll `xdg-toplevel-icon-v1` (falls vom Compositor angeboten) oder einmalige, abschaltbare Desktop-Integration nach `~/.local/share/applications` und `~/.local/share/icons`; (3) .deb: Desktop-Datei und Symbole an den richtigen Orten.
