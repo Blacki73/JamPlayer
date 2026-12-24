@@ -5928,3 +5928,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Beschreibung behoben). Lizenzlisten neu erzeugt (unverändert), make audit ohne Funde,
             make msrv grün.
             Angepasste Tests: keine (winvis.rs prüft die Größe über OWN_EQ_SIZE).
+
+2026-12-24  Merge t12-s6 (Freigabe 0.12.0 vorbereitet; make ci grün, 1313 Tests, Agent). make dist in /workspace:
+            4 Pakete 0.12.0. Rauchtest AppImage (Messa): eigener Equalizer, Beschriftungen ohne Überlappung (BUG-071
+            verifiziert); kill an die AppImage-PID → geordnet beendet und gespeichert (BUG-060 verifiziert);
+            Desktop-Datei unter XDG_DATA_HOME/applications angelegt.
