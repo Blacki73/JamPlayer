@@ -5707,3 +5707,6 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
   skinwin delete_sort_and_bookmark_menus wartet nach „Lesezeichen“ bis zu 5 s, bis der
   hörbare Titel gewechselt hat (mit LANG=C.UTF-8 wie in make ci etwa jeder fünfte Lauf rot,
   auch auf fc14b2e nachgestellt).
+
+2026-12-24  Merge t10-h5e: Übernahme im Hintergrund, Schema 2, Sicherung/quick_check, Gruppieren 40 → 22 ms;
+            make ci grün (1275 Tests, Agent). Antworten 481–484 (UNIQUE(path) bleibt). Weiter mit H7.
