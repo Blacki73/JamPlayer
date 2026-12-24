@@ -2235,3 +2235,16 @@ Zusammengeführt; Code identisch mit dem geprüften Stand t10-h5e (make ci grün
 | 490 | 2026-12-24 | PLAN R1, Katalog `acPlayableFileShowFileInfoAtCursor` | **Welche Datei zeigt `acPlayableFileShowFileInfoAtCursor`?** PLAN R1: „Eintrag unter dem Zeiger bzw. fokussierter“; Katalog: „Infokarte der laufenden Datei am Mauszeiger“ (wie alle `acPlayableFile…`, im Ruhezustand nicht verfügbar). | Nach dem Katalog: Schnellinfo der laufenden Datei an der letzten Mausposition; bleibt beim Bewegen offen, schließt bei Klick, Mausrad, Taste und Verlassen des Fensters; ohne Titel nichts. |
 | 491 | 2026-12-24 | PLAN R3, BUG-057 | **Signale:** Exit-Code beim zweiten Signal und Verhalten bei SIGHUP. | Erstes SIGTERM/SIGINT/SIGHUP: geordnetes Beenden wie über das Fenster (auch mit „In den Infobereich schließen“ wird beendet), Exit 0; zweites: sofort, Exit 130, ohne Speichern. Terminal-Oberfläche: Strg+C ist dort eine Taste (Rohmodus), SIGTERM/SIGHUP beenden geordnet; Zeilen-Wiedergabe wie `q`. |
 
+
+### Antwort des Spec-Teams zu 485–491 (2026-12-24)
+
+Nachprüfung M5 (Release, Stand nach Merge t11-r1): 0 Warnungen, 0 unbekannte Menüs, 3 Hinweise
+„Ersatz-Rangfolge“. Schnellinfo: überfahrener Eintrag zeigt sein Cover (eingebettet, Ordnerbild, ohne
+Cover → Platzhalter); ebenso in 0.10.0.
+- **485:** BUG-055 mit M5 nicht nachgestellt; offen, bis der Projektinhaber Skin bzw. Ablauf nennt
+  (vermutlich Deep Dark oder Messa). Bericht-Abschnitt „Schnellinfo (QFI)“ ist hilfreich, bleibt.
+- **486, 487, 488, 489, 491:** einverstanden.
+- **490:** Katalog gilt (laufende Datei an der Maus); PLAN-Text war ungenau.
+- **Neu (R2b):** Symbolknöpfe von M5 als Kästchen → `skin-text.md` v0.21.
+
+Zusammengeführt; Code identisch mit dem geprüften Stand t11-r1 (make ci grün, 1282 Tests).
