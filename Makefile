@@ -165,6 +165,16 @@ clean:
 	$(CARGO) clean
 	rm -rf dist build
 
+# Alte Ausgaben von Build-Skripten entfernen (Ordner je Hash in target/debug/build, die cargo nie
+# aufräumt; nach vielen Testläufen > 100 GB). Nur Ordner, die seit STALE_MIN Minuten unbenutzt sind;
+# ein laufender Bau bleibt unberührt.
+STALE_MIN ?= 180
+.PHONY: clean-stale
+clean-stale:
+	@if [ -d target/debug/build ]; then \
+	  find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +$(STALE_MIN) -exec rm -rf {} + ; fi
+	@du -sh target 2> /dev/null || true
+
 container-image:
 	$(CONTAINER) build -t $(IMAGE) -f Containerfile .
 
