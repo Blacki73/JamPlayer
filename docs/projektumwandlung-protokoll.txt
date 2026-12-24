@@ -5561,3 +5561,4 @@ Angepasste Tests: lossy musepack_matches_reference_and_source (SV7-Ablehnung ent
 2026-12-24 Projektinhaber: Bibliothek künftig in SQLite (Variante 1, FTS5-Trigramm); Schritt H5d.
 2026-12-24 Projektinhaber: auch podcasts.json in SQLite (H5d).
 2026-12-24 Projektinhaber: auch Sitzung (sitzung.json/session.json) in SQLite; übrige JSON-Dateien bleiben vorerst (H5d).
+2026-12-24 Projektinhaber: Datenbank/Einstellungen nach ~/.config/jamplayer, Skins zusätzlich aus ~/.config/jamplayer/skins (H5d).
