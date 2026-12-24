@@ -41,6 +41,10 @@ check_appimage() { # datei programm anderes-programm
   [[ -x "$r/usr/bin/$prog" ]] || fail "$(basename "$img"): usr/bin/$prog fehlt"
   [[ ! -e "$r/usr/bin/$other" ]] || fail "$(basename "$img") enthält $other"
   [[ "$(ls "$r/usr/bin")" == "$prog" ]] || fail "$(basename "$img"): weitere Programme in usr/bin"
+  # eigenes Symbol je Programm (F5b): Desktop-Symbol gleich dem SVG der App-ID
+  local id
+  id="$(sed -n 's/^Icon=//p' "$r"/*.desktop)"
+  cmp -s "$r/$id.svg" "$common/icons/$id.svg" || fail "$(basename "$img"): Symbol $id.svg falsch"
   local pkg
   for pkg in fonts-liberation fonts-dejavu-core fonts-wine; do
     ls "$r/usr/share/fonts/$pkg/"*.ttf > /dev/null 2>&1 || fail "$(basename "$img"): Schriften $pkg fehlen"
@@ -82,6 +86,11 @@ check_deb() { # datei paket programm app-id
   fi
   mkdir -p "$work/$pkg.deb"
   dpkg-deb -x "$deb" "$work/$pkg.deb"
+  # eigenes Symbol je Paket (F5b), auch die Rastergrößen
+  cmp -s "$work/$pkg.deb/usr/share/icons/hicolor/scalable/apps/$id.svg" "$common/icons/$id.svg" \
+    || fail "$(basename "$deb"): Symbol $id.svg falsch"
+  cmp -s "$work/$pkg.deb/usr/share/icons/hicolor/64x64/apps/$id.png" \
+    "$common/icons/hicolor/64x64/apps/$id.png" || fail "$(basename "$deb"): Symbol $id.png falsch"
   local g
   g="$("$common/min-glibc.sh" "$work/$pkg.deb/usr/bin/$prog")"
   field "$deb" Depends | grep -qF "libc6 (>= $g)" || fail "$(basename "$deb"): libc6 (>= $g) fehlt in Depends"

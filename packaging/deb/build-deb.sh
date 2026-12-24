@@ -16,8 +16,9 @@ arch="$(dpkg --print-architecture)"
 icon_src="io.github.blacki73.JamPlayer"
 case "${1:-player}" in
   player) package=jamplayer; app_id="io.github.blacki73.JamPlayer"; bins=(jamplayer) ;;
+  # F5b: eigenes Symbol des Editors (Rückfrage 375)
   editor) package=jamplayer-skin-editor; app_id="io.github.blacki73.JamPlayer.SkinEditor"
-          bins=(jam-skin-editor) ;;
+          icon_src="$app_id"; bins=(jam-skin-editor) ;;
   *) echo "Aufruf: $0 [player|editor]" >&2; exit 2 ;;
 esac
 

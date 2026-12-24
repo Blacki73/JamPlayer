@@ -9,19 +9,70 @@ Alle Abläufe laufen über das `Makefile`.
 | `make test` | Alle Tests |
 | `make lint` | `rustfmt --check` + `clippy -D warnings` |
 | `make test-formats` | Formattests mit Dateien, die zur Laufzeit erzeugt werden (`flac`, `oggenc`, `lame`, `wavpack`, `ttaenc`, `mac`, `mpcenc`, `ffmpeg`, `opusenc`); zusätzlich ohne das Feature `opus`. DSD, Tracker-Module und MIDI testet `make test` mit im Test erzeugten Dateien |
-| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test); ohne `xvfb-run` übersprungen |
+| `make test-gui` | Smoke-Tests des Skin-Fensters (`jamplayer --skin`) unter Xvfb: Bild, Größe, Schließen, Klicks per XTEST (nacheinander, ein Fenster je Test), dazu der Skin-Editor; die jamplayer-Tests in `GUI_SHARDS` Teilen (Vorgabe 3) gleichzeitig, jeder Teil und der Editor mit eigenem Xvfb (`tools/ci-run.sh`); ohne `xvfb-run` übersprungen |
 | `make smoke` | Smoke-Test der Testversion unter Xvfb (`tools/smoke-test.sh`): eigener Testskin, erzeugte WAVs, Abspielen/Pause/Weiter/Stopp/Beenden per XTEST; prüft Exit-Code 0, keine Skriptfehler, Sitzung geschrieben. Ohne Audiogerät stumme Wiedergabe. Optional `SMOKE_SKINS=a.acs5:b.acs4` (lokale Skins, keine Skriptfehler) |
 | `make test-skin-scripts` | Nur die Skript-Prüfung mit `SMOKE_SKINS` (ohne: eigener Testskin) |
 | `make test-wayland` | Start unter Wayland ohne Bildschirm (`tools/wayland-test.sh`, weston headless): eigener Testskin und Varianten mit einseitiger Höchstgröße, prüft den Protokollmitschnitt auf gültige Größen (BUG-010); ohne `weston` übersprungen |
 | `make test-desktop` | Desktop-Einbindung (U1) unter Xvfb mit privatem Session-Bus (`dbus-run-session`): `playerctl` steuert Skin- und Terminal-Oberfläche (MPRIS), zweiter Aufruf übergibt Dateien, `--new-instance`, `_NET_WM_ICON`/WM_CLASS; ohne `xvfb-run`, `dbus-run-session` oder `playerctl` übersprungen |
 | `make icons` | Programmsymbol-PNGs (hicolor 32–256) aus dem SVG neu erzeugen (`apps/jam-icons`, resvg); eingecheckt, der Test von jam-icons meldet veraltete Dateien |
-| `make ci` | lint + test + test-formats + test-gui + test-wayland + test-desktop (wie CI) |
+| `make ci` | lint, dann einmal alle Testprogramme bauen, dann test + test-formats gleichzeitig, dann test-gui (in Teilen) + test-wayland + test-desktop gleichzeitig (`tools/ci-run.sh`, siehe „CI-Laufzeit“) |
 | `make run` | Player starten |
 | `make editor` | Skin-Editor starten |
 | `make deb` | Debian-Pakete → `dist/jamplayer_<ver>-1_amd64.deb` (Player), `dist/jamplayer-skin-editor_<ver>-1_amd64.deb` (Skin-Editor) |
 | `make appimage` | AppImages → `dist/JamPlayer-<ver>-x86_64.AppImage` (Player), `dist/JamSkinEditor-<ver>-x86_64.AppImage` (Skin-Editor) |
 | `make dist` | beide Pakete + `dist/SHA256SUMS` |
 | `make container-ci` | `make ci` im Container (`Containerfile`, podman/docker via `CONTAINER=`) |
+
+## CI-Laufzeit (F5b)
+
+`make ci` ist der einzige Einstieg. Nach `fmt-check` und `clippy` baut `tools/ci-run.sh --build`
+alle Testprogramme einmal mit genau den cargo-Aufrufen der Stufen (`--no-run`); danach halten
+die gleichzeitigen Läufe die Sperre des Build-Verzeichnisses nicht mehr. Dann laufen
+gleichzeitig:
+
+1. Unit-Tests (`cargo test --workspace`) und Formattests,
+2. die Stufen mit Bildschirm: jamplayer-Oberflächentests in `GUI_SHARDS` Teilen (Vorgabe 3,
+   je eigenes `xvfb-run -a`), Skin-Editor (eigenes Xvfb 1280×1024), Wayland (eigenes weston,
+   eigener Session-Bus), Desktop (eigenes Xvfb, eigener Session-Bus).
+
+Jede Stufe hat eigene XDG-Verzeichnisse (Einstellungen, Bibliothek, Zwischenspeicher unter
+`target/ci-logs/<stufe>.home/`) und schreibt nach `target/ci-logs/<stufe>.log`; schlägt eine
+Stufe fehl, wird ihr Protokoll vollständig ausgegeben. Die Zeiten je Stufe stehen in
+`target/ci-logs/summary.txt`.
+
+Stellschrauben (Makefile-Variablen): `TEST_THREADS` (Threads der Unit-Tests, Vorgabe
+`nproc`; als `RUST_TEST_THREADS` exportiert – die Oberflächentests laufen je Teil immer mit
+einem Thread), `GUI_SHARDS` (Teile der jamplayer-Oberflächentests, `1` = ein Lauf).
+
+Bauprofile: Abhängigkeiten werden auch im Entwicklungsbau mit `opt-level = 2` übersetzt
+(`[profile.dev.package."*"]`), die eigenen Crates im Testprofil mit `opt-level = 1`;
+Debug-Assertions und Überlaufprüfungen bleiben an. Der erste Bau nach der Umstellung dauert
+dadurch länger (gemessen: alle Testprogramme des Workspaces 3,5 min mit 8 Aufträgen), danach
+sind die Abhängigkeiten im Zwischenspeicher.
+
+Gemessen 2026-12-23 auf der Entwicklungsmaschine (12 Kerne), Zwischenstände vorhanden, je
+zweimal hintereinander:
+
+| Stufe | vorher (nacheinander, 4 Threads) | nachher |
+|---|---|---|
+| fmt-check | 2,2 s | 2 s |
+| clippy | 10,3 s | 8–12 s |
+| Bauen der Testprogramme | (in den Stufen) | 1,4 s (nichts zu tun; BUG-044) |
+| test | 421–424 s | 29 s (gleichzeitig mit test-formats, 3 s) |
+| test-formats | 33 s | |
+| test-gui | 259–262 s | 60 s (gleichzeitig: 3 Teile 60/47/36 s, Editor 15 s, Wayland 14 s, Desktop 4 s) |
+| test-wayland | 15 s | |
+| test-desktop | 7 s | |
+| **gesamt** (`time make ci`) | **747 s / 753 s** | **102 s / 94 s** |
+
+Die Stufenzeiten misst `tools/ci-run.sh` auf etwa 0,5 s genau (Abfrage alle 0,5 s).
+
+Woher der Gewinn kommt: der Unit-Test `mlwin::tests::content_without_grouping` fragte jedes
+Pixel der Bibliotheksliste ab (347 s, jetzt 0,3 s); die optimierten Abhängigkeiten
+beschleunigen alles, was dekodiert, rendert oder Schriften setzt (jamplayer-Unit-Tests ohne
+den einen Test von 97 s auf 17 s in Summe, Formattests von 33 s auf 3 s); die
+Oberflächentests laufen in drei Teilen gleichzeitig mit den übrigen Bildschirm-Stufen; und
+`make ci` baut nicht mehr in jedem Lauf jam-net/jamplayer neu (BUG-044, vorher 35–50 s).
 
 ## Voraussetzungen
 

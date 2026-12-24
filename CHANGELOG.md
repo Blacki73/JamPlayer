@@ -73,6 +73,15 @@ Schwerpunkt: Formate (F1–F7).
   (Suggests), weil der Konverter FLAC und WavPack selbst schreibt.
 - AC-3/E-AC-3/DTS-Rohströme: vorhandene Tags (ID3v2 am Anfang, APEv2/ID3v1 am Ende) werden
   gelesen, nie geschrieben (Antwort 390).
+- **Eigenes Symbol für den Skin-Editor (F5b):** Desktop-Datei, .deb, AppImage und das
+  Fensterbild des Editors zeigen das Editor-Symbol des Projektinhabers (SVG und PNG 32–256
+  unter der App-ID `io.github.blacki73.JamPlayer.SkinEditor`). Das Editorfenster meldet als
+  WM_CLASS `jam-skin-editor` / `io.github.blacki73.JamPlayer.SkinEditor` und unter Wayland die
+  App-ID des Editors; `StartupWMClass` der Desktop-Datei passt dazu (Rückfragen 375, 405).
+- **Schnellere CI (F5b):** `make ci` baut einmal und lässt die Teststufen gleichzeitig laufen
+  (Oberflächentests in drei Teilen, je eigener Bildschirm und Session-Bus, Protokolle je
+  Stufe); Abhängigkeiten auch im Entwicklungsbau optimiert, Unit-Tests mit so vielen Threads
+  wie Kerne. Auf der Entwicklungsmaschine etwa 100 s statt 750 s (Rückfragen 406–408, BUG-044, BUILD.md).
 
 ### Bekannte Grenzen
 
@@ -88,7 +97,8 @@ Schwerpunkt: Formate (F1–F7).
   Sprungstelle angeschlagen wurden; SF3-SoundFonts werden nicht gelesen. Tags von DSD,
   Modulen und MIDI sind nur lesbar.
 - **F5:** Ogg Vorbis, MP3 und Opus brauchen weiter die externen Programme; AAC ist kein Ziel
-  (Rückfragen 400–403). Der eingebaute WavPack-Encoder ist deutlich langsamer als `wavpack`
+  (Rückfragen 400–403). **Tempo der eingebauten Encoder (Antwort zu 399–404):** der
+  eingebaute WavPack-Encoder ist deutlich langsamer als `wavpack`
   (etwa 20-fache statt 260-fache Echtzeit bei „normal“), der eingebaute FLAC-Encoder etwa
   ein Viertel so schnell wie `flac` bei gleicher Größe. Monkey's Audio nur mit `mac` (kein
   Debian-Paket).

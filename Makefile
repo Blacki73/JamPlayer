@@ -4,6 +4,12 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 CARGO ?= cargo
 CONTAINER ?= podman
 IMAGE ?= jamplayer-build
+# F5b: Threads der Unit-Tests = Zahl der Kerne (statt fest 4); Teile der jamplayer-
+# Oberflächentests, die in `make ci` gleichzeitig auf je eigenem Xvfb laufen
+TEST_THREADS ?= $(shell nproc 2> /dev/null || echo 4)
+GUI_SHARDS ?= 3
+export RUST_TEST_THREADS := $(TEST_THREADS)
+CI_RUN = env CARGO="$(CARGO)" TEST_THREADS="$(TEST_THREADS)" GUI_SHARDS="$(GUI_SHARDS)" tools/ci-run.sh
 # Oberflächentexte der Tests auf Deutsch (V5: die Sprache folgt sonst LANG; C gilt als Deutsch)
 test test-gui test-desktop test-wayland test-skin-scripts smoke: export LANG := C.UTF-8
 test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_ALL :=
@@ -29,7 +35,10 @@ icons:
 
 # BUG-021: Befehle mit Xvfb, dbus-run-session oder weston laufen unter `jam-reap`, das die
 # dabei verwaisten Prozesse erntet (im Container räumt PID 1 sonst nicht ab).
-REAP = $(CARGO) run -q -p jam-reap --
+# F5b: jam-reap gebaut und direkt gestartet, nicht über `cargo run` – das gab den Befehlen
+# darunter CARGO_PKG_NAME, CARGO_MANIFEST_DIR usw. von jam-reap mit, und cargo baute deshalb in
+# jedem Lauf jam-net, jamplayer und Teile von rustls neu (etwa 35 s je `make ci`).
+REAP = $(CARGO) build -q -p jam-reap && target/debug/jam-reap
 
 test:
 	$(CARGO) test --workspace
@@ -43,35 +52,23 @@ test-formats:
 # Smoke-Test der Skin-Oberfläche unter Xvfb (Testversion T1; benötigt xvfb – siehe Containerfile),
 # danach der Skin-Editor (Z1) auf einem größeren Bildschirm.
 # Ohne xvfb-run wird er mit Hinweis übersprungen.
+# F5b: über tools/ci-run.sh (Protokolle je Stufe in target/ci-logs/, bei Fehler ausgegeben)
 test-gui:
-	@if command -v xvfb-run > /dev/null 2>&1; then \
-	  $(REAP) xvfb-run -a -s "-screen 0 640x480x24" \
-	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 && \
-	  $(REAP) xvfb-run -a -s "-screen 0 1280x1024x24" \
-	    $(CARGO) test -p jam-skin-editor --test gui -- --ignored --nocapture --test-threads=1; \
-	else \
-	  echo "test-gui: xvfb-run nicht gefunden – übersprungen (Paket xvfb, siehe Containerfile)"; \
-	fi
+	$(REAP) $(CI_RUN) --build "gui-player gui-editor"
 
 # Desktop-Einbindung (U1): MPRIS per playerctl, eine Instanz, Fensterbild – mit privatem
 # Session-Bus (dbus-run-session) unter Xvfb; ohne die Werkzeuge übersprungen (siehe Containerfile).
 test-desktop:
-	@if command -v xvfb-run > /dev/null 2>&1 && command -v dbus-run-session > /dev/null 2>&1 \
-	    && command -v playerctl > /dev/null 2>&1; then \
-	  $(REAP) xvfb-run -a -s "-screen 0 640x480x24" dbus-run-session -- \
-	    $(CARGO) test -p jamplayer --test desktop -- --ignored --nocapture --test-threads=1; \
-	else \
-	  echo "test-desktop: xvfb-run, dbus-run-session oder playerctl fehlt – übersprungen"; \
-	fi
+	$(REAP) $(CI_RUN) desktop
 
 # Start unter Wayland ohne Bildschirm (weston headless, BUG-010); ohne weston übersprungen.
 test-wayland:
-	CARGO="$(CARGO)" $(REAP) tools/wayland-test.sh
+	$(REAP) env CARGO="$(CARGO)" tools/wayland-test.sh
 
 # T7: Smoke-Test der Testversion unter Xvfb (eigener Testskin, erzeugte WAVs, Klicks per XTEST;
 # Exit-Code, Skriptfehler, Sitzung). Optional SMOKE_SKINS wie bei test-skin-scripts.
 smoke:
-	CARGO="$(CARGO)" SMOKE_SKINS="$(SMOKE_SKINS)" $(REAP) tools/smoke-test.sh
+	$(REAP) env CARGO="$(CARGO)" SMOKE_SKINS="$(SMOKE_SKINS)" tools/smoke-test.sh
 
 # T6: Skripte im Betrieb unter Xvfb ohne Laufzeitfehler (nur lokal, nicht in ci). Fremde
 # Skins liegen nicht im Repo; Pfade durch `:` getrennt, ohne SMOKE_SKINS der eigene Testskin:
@@ -79,7 +76,7 @@ smoke:
 SMOKE_SKINS ?=
 test-skin-scripts:
 	@if command -v xvfb-run > /dev/null 2>&1; then \
-	  JAM_SMOKE_SKINS="$(SMOKE_SKINS)" $(REAP) xvfb-run -a -s "-screen 0 1280x1024x24" \
+	  $(REAP) env JAM_SMOKE_SKINS="$(SMOKE_SKINS)" xvfb-run -a -s "-screen 0 1280x1024x24" \
 	    $(CARGO) test -p jamplayer --test gui -- --ignored --nocapture --test-threads=1 \
 	    skins_run_scripts_without_errors; \
 	else \
@@ -110,7 +107,12 @@ editor:
 doc:
 	$(CARGO) doc --workspace --no-deps
 
-ci: fmt-check clippy test test-formats test-gui test-wayland test-desktop
+# F5b: nach fmt-check und clippy einmal alle Testprogramme bauen, dann Unit- und Formattests
+# gleichzeitig, danach die Stufen mit Bildschirm (jamplayer-Oberfläche in GUI_SHARDS Teilen,
+# Skin-Editor, Wayland, Desktop) gleichzeitig, jede mit eigenem Xvfb bzw. weston und Session-Bus.
+# Zeiten je Stufe in target/ci-logs/summary.txt.
+ci: fmt-check clippy
+	$(REAP) $(CI_RUN) --build "test formats" "gui-player gui-editor wayland desktop"
 
 clean:
 	$(CARGO) clean
