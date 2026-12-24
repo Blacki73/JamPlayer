@@ -5623,3 +5623,4 @@ Angepasste Tests: keine.
 Angepasste Tests: ui_menus.rs more_popup_menus_and_bookmarks (pmJump ist jetzt bekannt →
   pmNochUnbekannt); skinwin main_menu_on_top_and_skins (Skins-Untermenü hat jetzt Trenner und
   „Skin installieren …“, 4 statt 2 Einträge).
+2026-12-24 Spec-Team: H5c zusammengeführt (e7ccd0e), Antworten 453–472; ACS4 nachgemessen.

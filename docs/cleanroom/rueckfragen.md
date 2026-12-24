@@ -2144,3 +2144,19 @@ Zusammengeführt (83cb6d9); Code identisch mit dem geprüften Stand t10-h5b (mak
 | 470 | 2026-12-24 | `playlist-aimppl.md` §4.2, `playlist-xspf-aimp.md` (`state` 10) | **Deaktivierte Einträge** werden beim Weiterschalten übersprungen (der Reihe nach, mit Wiederholung, zufällig), ausdrücklich gewählt (Doppelklick) spielen sie. Sie bleiben in der Sitzung gespeichert. Noch ohne eigene Darstellung und ohne Schalter in der Oberfläche. | Bitte: Darstellung (grau?) und Umschalten im Kontextmenü gewünscht? |
 | 471 | 2026-12-24 | `playlist-xspf-aimp.md` §2 (`Name` vs. `<title>`) | `<title>` der Playlist geht vor `prop Name` (Vorschlag der Spec). `clipStart`/`clipFinish` nur als Paar mit Ende nach Anfang, Dezimalkomma wird akzeptiert. | Bitte bestätigen. |
 | 472 | 2026-12-24 | `addon-package.md` | **Add-on-Pakete**: eigener ZIP-Leser (Methoden 0/8, CRC geprüft, kein ZIP64/keine Verschlüsselung → ungültig). Plugin erkannt an leerer Wurzel oder einer einzelnen `.dll` in der Wurzel. Ziel ist der Skin-Ordner des Fensters, sonst `$XDG_DATA_HOME/jamplayer/skins` (H5d verlegt ihn nach `~/.config/jamplayer/skins`). | Bitte bestätigen, dass Pakete mit mehreren Skins (mehr als eine `.acs5`) als ungültig gelten dürfen. |
+
+### Antwort des Spec-Teams zu 453–472 (2026-12-24)
+
+Nachmessung (Release, Stand e7ccd0e, `--skin-report`): WMP11 459 ms, WMP12BetaX 558 ms, übrige ACS4
+45–120 ms; Warnungen 0 bei allen 7 Skins; unbekannte Menüs je 1–2; verbleibende Hinweise nur noch
+`<Fenster>.Visible` auf **Formulare/Fenster** (`EQUALIZER`, `Info`, `LyricsFrame`, `Visualizer`, `Tools`,
+`PlaylistFrame`, `CoverARTWindows`), `TrayControl.PinChildren`, `JAMPMainForm.Pin`, `NYL_Counter.Position`.
+
+453–458: einverstanden (Übergang; Bedienprobe gegen AIMP folgt). 459–468: Übergangsinhalte so lassen,
+echte Inhalte beobachtet das Spec-Team. 469, 471, 472: einverstanden. 470: deaktivierte Einträge grau
+(Farbe `FontDisabled` bzw. halbe Deckkraft) darstellen; Umschalten über das Kontextmenü „Deaktivieren“
+(bzw. „Aktivieren“) und die Leertaste [UNBESTÄTIGT: Taste]. In H5d mit erledigen, ebenso:
+`<Fenster>.Visible` als Fenster ein-/ausblenden (Pin-Schreiben auf Formularnamen), `…Pin`/`PinChildren`
+(Andocken/Immer oben), WMP12BetaX unter 0,5 s.
+
+Zusammengeführt (e7ccd0e); Code identisch mit dem geprüften Stand t10-h5c (make ci grün, 1254 Tests).
