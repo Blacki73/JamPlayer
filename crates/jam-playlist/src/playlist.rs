@@ -42,6 +42,9 @@ pub enum SortKey {
     /// Vollständiger Pfad bzw. URL (natürliche Sortierung).
     Path,
     FileName,
+    /// R5: Datum (`Entry::date`, Text im Format `JJJJ-MM-TT…`; Podcasts: Veröffentlichung).
+    /// Einträge ohne Datum stehen in beiden Richtungen am Ende.
+    Date,
 }
 
 #[derive(Debug, Clone)]
@@ -397,6 +400,13 @@ impl Playlist {
                 .map(Some)
                 .collect();
             self.entries = idx.iter().filter_map(|&i| old[i].take()).collect();
+        } else if key == SortKey::Date {
+            self.entries.sort_by(|a, b| match (&a.date, &b.date) {
+                (Some(x), Some(y)) => dir(x.cmp(y)),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            });
         } else {
             self.entries.sort_by(|a, b| dir(compare(a, b, key)));
         }
@@ -538,6 +548,7 @@ fn compare(a: &Entry, b: &Entry, key: SortKey) -> Ordering {
                 .unwrap_or_default(),
         )
         .then(start(a).cmp(&start(b))),
+        SortKey::Date => opt_cmp(&a.date, &b.date),
     }
 }
 
@@ -843,6 +854,32 @@ mod tests {
     use super::*;
     use crate::Location;
     use std::time::Duration;
+
+    /// R5: nach Datum auf- und absteigend; ohne Datum immer am Ende, untereinander in der
+    /// bisherigen Reihenfolge.
+    #[test]
+    fn sort_by_date() {
+        let mut p = Playlist::new(PlaylistId(1), "Podcasts");
+        let e = |n: &str, d: Option<&str>| Entry {
+            date: d.map(str::to_owned),
+            ..Entry::file(format!("/{n}"))
+        };
+        p.add([
+            e("b", Some("2026-11-02 08:00")),
+            e("x", None),
+            e("a", Some("2026-10-30 12:00")),
+            e("c", Some("2026-12-01 06:30")),
+            e("y", None),
+        ])
+        .unwrap();
+        let names = |p: &Playlist| -> Vec<String> {
+            p.entries().iter().map(|e| e.display_name()).collect()
+        };
+        p.sort(SortKey::Date, true).unwrap();
+        assert_eq!(names(&p), ["c", "b", "a", "x", "y"]);
+        p.sort(SortKey::Date, false).unwrap();
+        assert_eq!(names(&p), ["a", "b", "c", "x", "y"]);
+    }
 
     fn entry(title: &str, artist: &str, path: &str) -> Entry {
         Entry {

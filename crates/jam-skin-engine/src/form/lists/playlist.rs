@@ -881,6 +881,11 @@ impl Form {
                     } else {
                         template::render(FORMAT_SECOND_LINE, &info)
                     };
+                    // R4: Hörstand der Podcast-Folge vor Zeile 2
+                    let second_text = match &t.progress {
+                        Some(p) if !t.missing => format!("{p} :: {second_text}"),
+                        _ => second_text,
+                    };
                     let second = self.fit(&s2, &second_text, second_w);
                     self.push_text(ops, &second, &s2, line(tx, second_w, t2), r);
                 }

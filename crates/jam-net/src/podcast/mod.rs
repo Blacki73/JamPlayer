@@ -26,8 +26,20 @@ pub use feed::{Feed, FeedEpisode};
 
 /// Größter Feed (Bytes).
 pub const MAX_FEED: usize = 16 * 1024 * 1024;
-/// Ab diesem Anteil der Länge gilt eine Folge als gehört.
-pub const PLAYED_FRACTION: f64 = 0.95;
+/// R4 (W2): Eine Folge gilt als gehört, wenn der Rest unter dem kleineren der beiden Werte
+/// liegt: 30 s bzw. 2 % der Dauer (lange Folgen 30 s, kurze 2 %; Rückfrage 492).
+pub const PLAYED_REST_MS: u64 = 30_000;
+/// Anteil der Dauer für den Rest (siehe [`PLAYED_REST_MS`]).
+pub const PLAYED_REST_FRACTION: f64 = 0.02;
+
+/// Ist bei `pos_ms` von `dur_ms` der Rest klein genug für „gehört“ (R4)?
+pub fn rest_counts_as_played(pos_ms: u64, dur_ms: u64) -> bool {
+    if dur_ms == 0 {
+        return false;
+    }
+    let limit = PLAYED_REST_MS.min((dur_ms as f64 * PLAYED_REST_FRACTION) as u64);
+    dur_ms.saturating_sub(pos_ms) < limit.max(1)
+}
 /// Name der Datei mit den Abos.
 pub const STORE_FILE: &str = "podcasts.json";
 /// Ordner der geladenen Folgen.
@@ -82,10 +94,22 @@ pub struct Episode {
     /// geladene Datei im Ordner des Abos (Name), leer = nicht geladen
     #[serde(skip_serializing_if = "String::is_empty")]
     pub file: String,
+    /// R7: Ordner der geladenen Datei (absolut); leer = bisheriger Ort (Ordner des Abos unter
+    /// [`Library::root`]). So bleiben ältere Folgen nach einem Wechsel des Zielordners, wo sie
+    /// sind.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub dir: String,
     /// Zeitpunkt „gehört“ (Unix-Sekunden, 0 = nie)
     pub played_at: i64,
     /// zuerst gesehen (Unix-Sekunden)
     pub added: i64,
+    /// R4: Dauer beim Abspielen gemessen (ms, 0 = unbekannt; genauer als die Feed-Angabe)
+    #[serde(skip_serializing_if = "is_zero")]
+    pub length_ms: u64,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 
 impl Episode {
@@ -115,13 +139,35 @@ impl Episode {
         self.length = f.length;
     }
 
-    /// Position merken; ab 95 % der Länge (`duration`, sonst die Angabe im Feed) gehört.
-    /// `true` = jetzt gehört.
-    pub fn set_position(&mut self, pos_ms: u64, duration_ms: Option<u64>, now: i64) -> bool {
-        let dur = duration_ms
+    /// Dauer in ms: gemessen, sonst die Angabe im Feed.
+    pub fn duration_ms(&self) -> Option<u64> {
+        (self.length_ms > 0)
+            .then_some(self.length_ms)
+            .or_else(|| self.duration_secs.map(|s| u64::from(s) * 1000))
             .filter(|&d| d > 0)
-            .or_else(|| self.duration_secs.map(|s| u64::from(s) * 1000));
-        if dur.is_some_and(|d| pos_ms as f64 >= d as f64 * PLAYED_FRACTION) {
+    }
+
+    /// R4 (W1): Fortschritt in Prozent – gehört 100, neu 0, angefangen Position/Dauer
+    /// (abgerundet, höchstens 99); ohne bekannte Dauer `None`.
+    pub fn progress_percent(&self) -> Option<u8> {
+        match self.status {
+            Status::Played => Some(100),
+            Status::New => Some(0),
+            Status::Started => {
+                let d = self.duration_ms()?;
+                Some((self.position_ms.saturating_mul(100) / d).min(99) as u8)
+            }
+        }
+    }
+
+    /// Position merken; gehört, wenn der Rest unter 30 s bzw. 2 % der Länge (`duration`,
+    /// sonst die gemessene bzw. im Feed angegebene) liegt (R4). `true` = jetzt gehört.
+    pub fn set_position(&mut self, pos_ms: u64, duration_ms: Option<u64>, now: i64) -> bool {
+        if let Some(d) = duration_ms.filter(|&d| d > 0) {
+            self.length_ms = d;
+        }
+        let dur = self.duration_ms();
+        if dur.is_some_and(|d| rest_counts_as_played(pos_ms, d)) {
             self.mark_played(true, now);
             return true;
         }
@@ -289,8 +335,10 @@ pub struct Library {
     pub subs: Vec<Subscription>,
     /// Datenbank (H5d; bzw. eine `.json`-Datei) – `None` = nur im Speicher
     pub path: Option<PathBuf>,
-    /// Ordner der geladenen Folgen
+    /// Ordner der geladenen Folgen (bisheriger Ort; Folgen ohne eigenen Ordner)
     pub root: PathBuf,
+    /// R7: Zielordner neuer Downloads (Unterordner je Abo); `None` = [`Library::root`]
+    pub download_root: Option<PathBuf>,
     /// Stand der Zeilen in der Datenbank (nur Änderungen schreiben)
     #[doc(hidden)]
     pub saved: std::sync::Arc<std::sync::Mutex<store::Saved>>,
@@ -341,6 +389,7 @@ impl Library {
                 subs,
                 path: Some(db),
                 root,
+                download_root: None,
                 saved: std::sync::Arc::new(std::sync::Mutex::new(saved)),
             },
             Err(e) => {
@@ -422,17 +471,40 @@ impl Library {
             }
             self.subs[k].folder = name;
         }
-        Some(self.root.join(&self.subs[k].folder))
+        Some(self.download_base().join(&self.subs[k].folder))
+    }
+
+    /// Zielordner neuer Downloads (R7).
+    pub fn download_base(&self) -> &Path {
+        self.download_root.as_deref().unwrap_or(&self.root)
+    }
+
+    /// Pfad der geladenen Datei von Folge `e` des Abos `k` (ohne Prüfung, ob sie existiert).
+    pub fn file_location(&self, k: usize, e: &Episode) -> Option<PathBuf> {
+        self.file_place(self.subs.get(k)?, e).map(|(p, _)| p)
+    }
+
+    /// Ordner der geladenen Datei von `e` im Abo `s` und die Grenze fürs Löschen: eigener
+    /// Ordner (R7) bzw. der bisherige unter `root`.
+    fn file_place(&self, s: &Subscription, e: &Episode) -> Option<(PathBuf, PathBuf)> {
+        if e.file.is_empty() {
+            return None;
+        }
+        if !e.dir.is_empty() {
+            let d = PathBuf::from(&e.dir);
+            return Some((d.join(&e.file), d));
+        }
+        if s.folder.is_empty() {
+            return None;
+        }
+        Some((self.root.join(&s.folder).join(&e.file), self.root.clone()))
     }
 
     /// Geladene Datei einer Folge (nur wenn sie im Ordner des Abos liegt und existiert).
     pub fn file_of(&self, k: usize, guid: &str) -> Option<PathBuf> {
         let s = self.subs.get(k)?;
         let e = s.episodes.iter().find(|e| e.guid == guid)?;
-        if e.file.is_empty() || s.folder.is_empty() {
-            return None;
-        }
-        let p = self.root.join(&s.folder).join(&e.file);
+        let (p, _) = self.file_place(s, e)?;
         p.is_file().then_some(p)
     }
 
@@ -444,10 +516,7 @@ impl Library {
                 if e.url == text {
                     return Some((k, e.guid.clone()));
                 }
-                if !e.file.is_empty()
-                    && !s.folder.is_empty()
-                    && self.root.join(&s.folder).join(&e.file) == path
-                {
+                if self.file_place(s, e).is_some_and(|(p, _)| p == path) {
                     return Some((k, e.guid.clone()));
                 }
             }
@@ -462,14 +531,27 @@ impl Library {
             return None;
         }
         let s = self.subs.remove(k);
-        if !s.folder.is_empty() {
-            let dir = self.root.join(&s.folder);
-            for e in &s.episodes {
-                if !e.file.is_empty() {
-                    let _ = remove_own(&self.root, &dir.join(&e.file));
+        let mut dirs = Vec::new();
+        for e in &s.episodes {
+            if let Some((p, bound)) = self.file_place(&s, e) {
+                let _ = remove_own(&bound, &p);
+                if let Some(d) = p.parent() {
+                    if !dirs.contains(&d.to_path_buf()) {
+                        dirs.push(d.to_path_buf());
+                    }
                 }
             }
-            let _ = std::fs::remove_dir(&dir);
+        }
+        if !s.folder.is_empty() {
+            for base in [self.root.clone(), self.download_base().to_path_buf()] {
+                let d = base.join(&s.folder);
+                if !dirs.contains(&d) {
+                    dirs.push(d);
+                }
+            }
+        }
+        for d in dirs {
+            let _ = std::fs::remove_dir(&d);
         }
         Some(s)
     }
@@ -479,9 +561,16 @@ impl Library {
         let Some(p) = self.file_of(k, guid) else {
             return false;
         };
-        let ok = remove_own(&self.root, &p);
+        let bound = self.subs[k]
+            .episodes
+            .iter()
+            .find(|e| e.guid == guid)
+            .and_then(|e| self.file_place(&self.subs[k], e))
+            .map_or_else(|| self.root.clone(), |(_, b)| b);
+        let ok = remove_own(&bound, &p);
         if let Some(e) = self.subs[k].episode_mut(guid) {
             e.file.clear();
+            e.dir.clear();
         }
         ok
     }
@@ -495,26 +584,24 @@ impl Library {
             return gone;
         }
         let limit = i64::from(days) * 86_400;
-        let root = self.root.clone();
-        for s in &mut self.subs {
-            if s.folder.is_empty() {
-                continue;
-            }
-            let dir = root.join(&s.folder);
-            for e in &mut s.episodes {
-                if e.file.is_empty()
-                    || e.status != Status::Played
-                    || e.played_at == 0
-                    || now - e.played_at < limit
-                {
+        let mut due = Vec::new();
+        for (k, s) in self.subs.iter().enumerate() {
+            for (j, e) in s.episodes.iter().enumerate() {
+                if e.status != Status::Played || e.played_at == 0 || now - e.played_at < limit {
                     continue;
                 }
-                let p = dir.join(&e.file);
-                if remove_own(&root, &p) {
-                    gone.push(p);
+                if let Some(place) = self.file_place(s, e) {
+                    due.push((k, j, place));
                 }
-                e.file.clear();
             }
+        }
+        for (k, j, (p, bound)) in due {
+            if remove_own(&bound, &p) {
+                gone.push(p);
+            }
+            let e = &mut self.subs[k].episodes[j];
+            e.file.clear();
+            e.dir.clear();
         }
         gone
     }
@@ -745,26 +832,119 @@ mod tests {
         assert_eq!(s.title, "Probe");
     }
 
+    /// R4 (W2): Rest unter dem kleineren von 30 s und 2 %; 30 % bleiben 30 %.
+    #[test]
+    fn played_rule_and_progress() {
+        // 1 h: 30 s gelten (2 % = 72 s)
+        let h = 3_600_000;
+        assert!(!rest_counts_as_played(h - 30_000, h));
+        assert!(rest_counts_as_played(h - 29_999, h));
+        assert!(!rest_counts_as_played(h - 60_000, h));
+        // 10 min: 2 % = 12 s
+        let m = 600_000;
+        assert!(!rest_counts_as_played(m - 12_000, m));
+        assert!(rest_counts_as_played(m - 11_000, m));
+        assert!(rest_counts_as_played(m, m));
+        assert!(!rest_counts_as_played(0, 0));
+        let mut e = Episode::from_feed(&fe("x", 1_796_083_200), 0);
+        assert_eq!(e.progress_percent(), Some(0));
+        assert!(!e.set_position(30_000, Some(h / 36), 1));
+        assert_eq!(e.length_ms, 100_000);
+        assert_eq!(e.progress_percent(), Some(30));
+        e.mark_played(true, 2);
+        assert_eq!(e.progress_percent(), Some(100));
+        e.mark_played(false, 3);
+        assert_eq!((e.progress_percent(), e.position_ms), (Some(0), 0));
+        // ohne Dauer kein Prozentwert
+        let mut u = Episode::from_feed(&fe("y", 1_796_083_200), 0);
+        u.duration_secs = None;
+        u.set_position(5_000, None, 1);
+        assert_eq!(u.progress_percent(), None);
+    }
+
     #[test]
     fn positions_played_and_file_names() {
         let mut e = Episode::from_feed(&fe("x", 1_796_083_200), 0);
         assert!(!e.set_position(50_000, Some(100_000), 5));
         assert_eq!((e.status, e.position_ms), (Status::Started, 50_000));
-        assert!(e.set_position(95_000, Some(100_000), 6));
+        assert_eq!(e.progress_percent(), Some(50));
+        // R4: 100 s → Rest unter 2 s; 95 % reichen nicht mehr
+        assert!(!e.set_position(95_000, Some(100_000), 6));
+        assert!(e.set_position(98_500, Some(100_000), 6));
         assert_eq!(
             (e.status, e.position_ms, e.played_at),
             (Status::Played, 0, 6)
         );
         e.mark_played(false, 7);
         assert_eq!((e.status, e.played_at), (Status::New, 0));
+        // gemessene Länge (100 s) gilt weiter
+        assert!(e.set_position(98_100, None, 8));
+        e.mark_played(false, 9);
+        e.length_ms = 0;
         // Länge aus dem Feed (100 s)
-        assert!(e.set_position(96_000, None, 8));
+        assert!(!e.set_position(96_000, None, 8));
+        assert!(e.set_position(98_100, None, 8));
         assert_eq!(e.file_name(), "2026-12-01 Folge x.mp3");
         e.title = "../../etc/passwd".into();
         e.url = "http://h/dl?id=3".into();
         e.mime = "audio/x-m4a".into();
         assert_eq!(e.file_name(), "2026-12-01 .._.._etc_passwd.m4a");
         assert_eq!(sanitize("  .versteckt/ Name: ", 60), "versteckt_ Name");
+    }
+
+    /// R7: Zielordner neuer Downloads; eine früher geladene Folge (ohne eigenen Ordner) bleibt
+    /// am bisherigen Ort abspielbar, neue liegen mit ihrem Ordner im neuen Ziel.
+    #[test]
+    fn download_root_keeps_old_episodes() {
+        let d = tmp("dlroot");
+        let mut lib = Library::load(Some(d.clone()));
+        assert!(lib.subscribe("http://127.0.0.1:9/f.xml", "Abo"));
+        lib.subs[0].merge(
+            &Feed {
+                title: "Abo".into(),
+                episodes: vec![fe("alt", 100), fe("neu", 200)],
+                ..Feed::default()
+            },
+            10,
+        );
+        let old_dir = lib.folder(0).unwrap();
+        assert_eq!(old_dir, d.join("podcasts").join("Abo"));
+        std::fs::create_dir_all(&old_dir).unwrap();
+        std::fs::write(old_dir.join("alt.mp3"), b"x").unwrap();
+        lib.subs[0].episode_mut("alt").unwrap().file = "alt.mp3".into();
+        // Zielordner wechseln
+        let target = d.join("Musik").join("Podcasts");
+        lib.download_root = Some(target.clone());
+        let new_dir = lib.folder(0).unwrap();
+        assert_eq!(new_dir, target.join("Abo"));
+        std::fs::create_dir_all(&new_dir).unwrap();
+        std::fs::write(new_dir.join("neu.mp3"), b"y").unwrap();
+        {
+            let e = lib.subs[0].episode_mut("neu").unwrap();
+            e.file = "neu.mp3".into();
+            e.dir = new_dir.to_string_lossy().into_owned();
+        }
+        assert_eq!(lib.file_of(0, "alt"), Some(old_dir.join("alt.mp3")));
+        assert_eq!(lib.file_of(0, "neu"), Some(new_dir.join("neu.mp3")));
+        assert_eq!(
+            lib.locate(&new_dir.join("neu.mp3")),
+            Some((0, "neu".into()))
+        );
+        assert_eq!(
+            lib.locate(&old_dir.join("alt.mp3")),
+            Some((0, "alt".into()))
+        );
+        // gespeichert und wieder geladen
+        lib.save().unwrap();
+        let mut lib2 = Library::load(Some(d.clone()));
+        assert_eq!(lib2.file_of(0, "neu"), Some(new_dir.join("neu.mp3")));
+        assert!(lib2.delete_file(0, "neu"));
+        assert!(!new_dir.join("neu.mp3").exists());
+        assert!(old_dir.join("alt.mp3").exists());
+        // Abmelden entfernt die alte Datei und beide leeren Ordner
+        lib2.download_root = Some(target.clone());
+        assert!(lib2.unsubscribe(0).is_some());
+        assert!(!old_dir.exists() && !new_dir.exists());
     }
 
     #[test]

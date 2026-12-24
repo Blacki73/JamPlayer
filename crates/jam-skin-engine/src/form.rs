@@ -3586,6 +3586,7 @@ impl Form {
         let rect = line.unwrap_or_else(|| self.text_rect(i));
         // Hinweistext wie der Reitertext gekürzt, mit „…“ (U+2026, v0.10 §2.2), dann auf das
         // Textrechteck beschnitten
+        let mut single_overflow = false;
         let txt = if hint_shown {
             tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
                 text::measure(&self.fonts, &style, s)
@@ -3597,13 +3598,29 @@ impl Form {
             // Button-Beschriftung (`skin-text.md` §5 v0.18): gekürzt mit „…“ (U+2026) bei
             // Platzbedarf P = M + Schattenzuschlag Z
             let z = button_shadow_allowance(style.shadow.as_ref());
-            tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &|s| {
-                text::measure(&self.fonts, &style, s).map(|m| m + z)
-            })
+            let need = |s: &str| text::measure(&self.fonts, &style, s).map(|m| m + z);
+            if txt.trim().chars().count() == 1 {
+                // R2b (`skin-text.md` §5 v0.21, Abweichung von der Referenzumgebung): ein
+                // einzelnes Zeichen nie kürzen; passt es nicht, mittig zeichnen und am Rand
+                // beschneiden (Schatten, soweit er hineinpasst)
+                single_overflow = need(&txt).is_some_and(|p| p > rect.w);
+                txt
+            } else {
+                tabs::ellipsize_with(&txt, rect.w, "\u{2026}", &need)
+            }
         } else {
             txt
         };
-        let layout = text::layout_text(&self.fonts, &style, &txt, rect, n.rect)?;
+        let mut layout = text::layout_text(&self.fonts, &style, &txt, rect, n.rect)?;
+        if single_overflow {
+            // R2b: das Zeichen (Vorschub) mittig im Textrechteck, beschnitten auf dieses
+            let want = rect.x + (rect.w - layout.advance).div_euclid(2);
+            let dx = want - layout.pen;
+            if dx != 0 {
+                let moved = Rect::new(rect.x + dx, rect.y, rect.w, rect.h);
+                layout = text::layout_text_in(&self.fonts, &style, &txt, moved, rect, n.rect)?;
+            }
+        }
         Some((txt, layout))
     }
 

@@ -97,6 +97,7 @@ impl FormWindow {
                 .to_string(),
             scrobble: self.scrobble_model(),
             podcasts: self.settings.podcasts.clone(),
+            podcast_folder: self.podcast_folder_shown(),
             formats: self.settings.formats.clone(),
             auto_soundfont: jam_audio::formats::soundfont_in(std::path::Path::new(
                 jam_audio::formats::SOUNDFONT_DIR,
@@ -278,8 +279,16 @@ impl FormWindow {
                 self.scrob_apply();
             }
             Change::ScrobbleAction(a) => self.scrob_action(a),
-            // Podcasts (Y5): gilt sofort (nächstes Aktualisieren nach dem neuen Abstand)
-            Change::Podcasts(pc) => self.settings.podcasts = pc,
+            // Podcasts (Y5): gilt sofort (nächstes Aktualisieren nach dem neuen Abstand);
+            // geänderte Reihenfolge (R5) sofort in der Playlist
+            Change::Podcasts(pc) => {
+                let resort = pc.sort != self.settings.podcasts.sort;
+                self.settings.podcasts = pc;
+                if resort {
+                    self.pc_sync_playlist();
+                }
+            }
+            Change::PodcastFolder => self.start_podcast_chooser(),
             // Formate (F4): gilt ab dem nächsten geöffneten Titel
             Change::Formats(f) => {
                 f.apply();
@@ -310,6 +319,29 @@ impl FormWindow {
         }
         self.settings.formats.soundfont = file.display().to_string();
         self.settings.formats.apply();
+        self.save_settings();
+        let model = self.settings_model();
+        if let Some(p) = self.prefs.as_mut() {
+            p.model = model;
+            p.generation += 1;
+        }
+        true
+    }
+
+    /// Angezeigter Zielordner der Podcast-Folgen (R7): Einstellung, sonst die Vorgabe.
+    fn podcast_folder_shown(&self) -> String {
+        let f = self.settings.podcasts.folder.trim();
+        if f.is_empty() {
+            super::pcctl::default_folder().display().to_string()
+        } else {
+            f.to_owned()
+        }
+    }
+
+    /// Zielordner der Podcast-Folgen aus der Ordnerauswahl (R7); speichert sofort. Schon
+    /// geladene Folgen bleiben, wo sie sind.
+    pub(super) fn set_podcast_folder(&mut self, dir: &std::path::Path) -> bool {
+        self.settings.podcasts.folder = dir.display().to_string();
         self.save_settings();
         let model = self.settings_model();
         if let Some(p) = self.prefs.as_mut() {

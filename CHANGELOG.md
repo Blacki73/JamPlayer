@@ -21,6 +21,22 @@
   Pascal-Rangfolge scheitert; keine Warnung mehr, Hinweis im `--skin-report`.
 - **`--skin-report`:** Abschnitte „Hinweise: Ausdrücke mit Ersatz-Rangfolge“ und
   „Schnellinfo (QFI): Bindungen“.
+- **Symbolknöpfe (R2b, BUG-056, `skin-text.md` v0.21):** Eine Beschriftung aus einem
+  Zeichen wird nie zu „…“ gekürzt, sondern mittig gezeichnet und beschnitten (mit Schatten,
+  soweit er passt) – die Transportknöpfe von M5 zeigen ihre Symbole statt eines Kästchens.
+- **Podcast-Hörstand (R4, W1/W2):** Fortschritt in Prozent im Podcast-Fenster („30 % (0:06)“)
+  und vor Zeile 2 der Playlist („30 %“, „gehört“); Abspielen aus der Playlist setzt an der
+  gemerkten Stelle fort. „Gehört“ erst, wenn der Rest unter 30 s bzw. 2 % der Dauer liegt
+  (der kleinere Wert), am Ende oder von Hand; Kontextmenü der Playlist „Als gehört
+  markieren“/„Als nicht gehört markieren“ (Rückfragen 492, 493).
+- **Playlist „Podcasts“ nach Veröffentlichung (R5, W3):** Sortiermenü „nach Datum (neueste
+  zuerst)“/„(älteste zuerst)“, gemerkt als Einstellung (Vorgabe neueste zuerst, auch „wie im
+  Feed“); in anderen Playlists einmalig nach Datum. **„Hinzufügen“** im Kontextmenü der
+  Playlist bietet „Podcast hinzufügen …“ und „Radiosender hinzufügen …“ (Rückfrage 494).
+- **Einstellungen (R6, W5):** Ausgabegerät, Skin und Sprache als Aufklappliste (Rückfrage 495).
+- **Podcast-Zielordner (R7, W6):** einstellbar (Seite „Podcasts“), Vorgabe
+  `<Musikordner>/Podcasts/<Abo>` wie bei den Aufnahmen; schon geladene Folgen bleiben, wo sie
+  sind (Rückfrage 496).
 - **Signale (R3, BUG-057):** SIGTERM, SIGINT und SIGHUP beenden geordnet wie das Schließen
   über das Fenster (Sitzung speichern, Datenbank abschließen); ein zweites Signal beendet
   sofort (Rückfrage 491). Neue Abhängigkeit `signal-hook` (MIT/Apache-2.0, schon im Baum).
@@ -37,6 +53,8 @@
 
 - Inhalte der neuen Menüs, `TrayControl.*` und `<Zähler>.Position` sind eigene Deutungen, vom
   Spec-Team noch nicht beobachtet (487–489). `TrackSelection` bleibt 0.
+- Nach Datum sortiert zerfallen die Gruppen je Podcast in der Playlist „Podcasts“, wenn sich
+  Folgen verschiedener Podcasts abwechseln („wie im Feed“ hält sie zusammen).
 
 ## 0.10.0 – Testversion „Härtung“ (2026-12-24)
 

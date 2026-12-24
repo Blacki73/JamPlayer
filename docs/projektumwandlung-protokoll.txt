@@ -5762,3 +5762,33 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-24  Merge t11-r1 (R1–R3). Spec-Team-Prüfung M5: 0 Warnungen, 0 unbekannte Menüs; Schnellinfo zeigt
             das überfahrene Cover (BUG-055 mit M5 nicht nachgestellt). Neuer Befund: Symbolknöpfe als
             Kästchen (Kürzung nach Wine-Verhalten) → skin-text.md v0.21, PLAN R2b.
+
+2026-12-24 Implementierungs-Team: R2b und R4–R7 (Branch t11-r4 ab f7d64e4, t11-r1 zusammengeführt,
+  Antworten 485–491 gelesen). Version bleibt 0.10.0; CHANGELOG 0.11.0 ergänzt.
+  R2b (BUG-056, skin-text v0.21): Form::text_layout kürzt Button-Beschriftungen aus einem Zeichen
+  nie; passt es nicht, wird der Vorschub mittig gesetzt und auf das Textrechteck beschnitten
+  (Schatten mit), Rückfrage 497.
+  R4 (W1, W2): Episode::length_ms (gemessene Dauer), progress_percent, rest_counts_as_played
+  (Rest unter min(30 s, 2 %)); natürliches Ende über die zuletzt gesehene Stelle (1 s Spielraum);
+  Fortsetzen beim Start aus der Playlist im Takt (pc_track); Hörstand als TrackData::progress vor
+  Zeile 2 der Playlist und im Podcast-Fenster; Kontextmenü „Als gehört/nicht gehört markieren“.
+  Rückfragen 492, 493.
+  R5 (W3, W4): SortKey::Date (jam-playlist), Entry::date der Folgen, Einstellung podcasts.sort
+  (Vorgabe neueste zuerst) beim Abgleich, Menüpunkte im Sortiermenü und unter „Hinzufügen“.
+  Rückfrage 494.
+  R6 (W5): Kind::Dropdown im Einstellungsfenster für Gerät, Skin, Sprache (Liste über allem,
+  Escape/Klick daneben schließt, Rad blättert). Rückfrage 495.
+  R7 (W6): podcasts.folder, Vorgabe <Musikordner>/Podcasts (radio::music_dir_with für Tests ohne
+  echte Umgebung), Library::download_root, Episode::dir; ältere Folgen bleiben, Löschen nur im
+  Ordner der Folge. Rückfrage 496.
+  Angepasste Tests: text.rs case21_button_ellipsis_symbol_font → case21_button_single_char_symbol_font
+  (bildete das Kästchen nach; jetzt Zeichen mittig mit Schatten, zwei Zeichen weiter gekürzt),
+  text.rs button_shadow_allowance_table (Grenzen jetzt mit zwei Zeichen `HH`, M 35),
+  jam-net podcast positions_played_and_file_names (95 % → Rest-Regel),
+  pcctl.rs subscribe_stream_resume_played_download (nur Doku zur Regel),
+  settingswin.rs pages_and_choices (Gerät, Skin, Sprache über die Aufklappliste),
+  gui.rs settings_language_and_skin und smoke_settings_fileinfo_infobox (Klick ins Feld, dann
+  auf den Wert), gui.rs context_menu_items (neue Untermenüpunkte). Neu: jam-net
+  played_rule_and_progress, download_root_keeps_old_episodes; jam-playlist sort_by_date;
+  pcctl.rs progress_resume_sort_and_menus; settingswin.rs podcast_folder_and_order; radio.rs
+  music_dir_sources.
