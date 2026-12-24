@@ -495,6 +495,10 @@ fn walk(el: &mut Element, ctx: &mut Ctx<'_>) {
             }
         }
     }
+    // §4.7 v0.5: Stilgruppen der Listen-Elemente (`control link="MLTable"` u. a., auch mit Klasse)
+    if matches!(el.name.as_str(), "item" | "control") {
+        migrate_list_styles(el);
+    }
     if matches!(el.name.as_str(), "item" | "control") && el.get_attr("class").is_some() {
         migrate_object(el, ctx);
     } else if el.name == "control"
@@ -748,6 +752,113 @@ fn has_player_state_link(obj: &Element) -> bool {
             is(head, "prvPlayerState")
         })
     })
+}
+
+/// §4.7 v0.5: Farben der alten Listen-Stilgruppe → neue Namen am Ende der neuen Gruppe.
+const LIST_STYLE_COLORS: [(&str, &str); 5] = [
+    ("BorderColor", "ColorBorder"),
+    ("BackgroundColor", "ColorContent"),
+    ("BackgroundColorDisabled", "ColorContentDisabled"),
+    ("RowColorText", "ColorText"),
+    ("RowColorDisabledText", "ColorTextDisabled"),
+];
+
+/// Hängt an `target` die Farben aus `src` unter neuen Namen an ([`LIST_STYLE_COLORS`]; Wert
+/// bzw. `ID` und Kinder unverändert), soweit `target` sie noch nicht hat.
+fn append_list_colors(target: &mut Element, src: &Element) {
+    for (new, old) in LIST_STYLE_COLORS {
+        if find_prop(target, new).is_some() {
+            continue;
+        }
+        if let Some(i) = find_prop(src, old) {
+            let mut e = src.children[i].clone();
+            set_attr(&mut e, "name", new);
+            target.children.push(e);
+        }
+    }
+}
+
+/// Benennt die Gruppe `name` in `_` um (bleibt ohne Wirkung stehen) und liefert ihren Inhalt.
+fn retire_group(parent: &mut Element, name: &str) -> Option<Element> {
+    let i = find_prop(parent, name)?;
+    set_attr(&mut parent.children[i], "name", "_");
+    Some(parent.children[i].clone())
+}
+
+/// §4.7 v0.5 (Listen-Elemente in Layout-Dokumenten, beobachtet an `MusicLibraryFrame` von
+/// Deep Dark): Gibt es `StyleContent`, wird die alte `Style` zu `_`, `StyleContent` zu `Style`
+/// und bekommt deren Farben unter neuen Namen. In `StyleFilterBox`: `StyleButton/TextColor*`
+/// → `ColorText*`, `StyleTreeListBackground`/`StyleTreeListCheckBox` → `_`,
+/// `StyleTreeListContent` → `StyleTreeList` mit den Farben des Hintergrunds (bzw. dessen
+/// Farbgruppe) und `CheckMark` (Textur des Kästchens) [UNBESTÄTIGT, Rückfrage 503].
+fn migrate_list_styles(obj: &mut Element) {
+    let Some(pi) = obj.children.iter().position(|c| c.name == "properties") else {
+        return;
+    };
+    let p = &mut obj.children[pi];
+    if find_prop(p, "StyleContent").is_some() {
+        let old = retire_group(p, "Style");
+        if let Some(ci) = find_prop(p, "StyleContent") {
+            let content = &mut p.children[ci];
+            set_attr(content, "name", "Style");
+            if let Some(old) = old {
+                append_list_colors(content, &old);
+            }
+        }
+    }
+    let Some(fi) = find_prop(p, "StyleFilterBox") else {
+        return;
+    };
+    let f = &mut p.children[fi];
+    if let Some(i) = find_prop(f, "StyleButton") {
+        let b = &mut f.children[i];
+        for suffix in ["", "Hover", "Pressed", "Disabled"] {
+            rename_prop(
+                b,
+                &format!("TextColor{suffix}"),
+                &format!("ColorText{suffix}"),
+            );
+        }
+    }
+    if find_prop(f, "StyleTreeListContent").is_none() {
+        return;
+    }
+    let bg = retire_group(f, "StyleTreeListBackground");
+    let cb = retire_group(f, "StyleTreeListCheckBox");
+    let Some(ti) = find_prop(f, "StyleTreeListContent") else {
+        return;
+    };
+    let t = &mut f.children[ti];
+    set_attr(t, "name", "StyleTreeList");
+    if let Some(bg) = bg {
+        // Farben direkt im Hintergrund, sonst in seiner ersten Gruppe mit Farben
+        let has = |e: &Element| {
+            LIST_STYLE_COLORS
+                .iter()
+                .any(|(_, o)| find_prop(e, o).is_some())
+        };
+        let src = if has(&bg) {
+            Some(&bg)
+        } else {
+            bg.children.iter().find(|c| has(c))
+        };
+        if let Some(src) = src {
+            append_list_colors(t, src);
+        }
+    }
+    if let Some(cb) = cb {
+        if find_prop(t, "CheckMark").is_none() {
+            let tex = ["Texture", "Skin", "Image"]
+                .iter()
+                .find_map(|n| find_prop(&cb, n))
+                .map(|i| cb.children[i].clone())
+                .or_else(|| cb.get_attr("value").map(|_| cb.clone()));
+            if let Some(mut m) = tex {
+                set_attr(&mut m, "name", "CheckMark");
+                t.children.push(m);
+            }
+        }
+    }
 }
 
 /// §4.7: Wurzel des Schema-Dokuments, Menü- und Filter-Stil-Umbenennungen.

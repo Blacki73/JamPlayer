@@ -905,3 +905,106 @@ fn resource_index_matches_resolve() {
         }
     }
 }
+
+/// `skin-migration.md` v0.5 §4.7 (Listen-Elemente in Layout-Dokumenten, R2d): eigenes ACS4-Muster
+/// mit `MLTable` (alte `Style` mit fünf Farben, `StyleContent` mit Kopfschrift) und
+/// `MLGroupingTree` (`StyleFilterBox` mit `StyleButton`, Hintergrund mit Farbgruppe, Kästchen,
+/// `StyleTreeListContent`). Nach der Umwandlung und nach Schreiben/Wiederlesen (`--write-acs5`):
+/// alte Gruppen heißen `_`, `StyleContent` → `Style` mit den Farben am Ende,
+/// `StyleTreeListContent` → `StyleTreeList` mit Farben und `CheckMark`.
+#[test]
+fn list_styles_in_layouts() {
+    let ml = r#"<layout><items><item class="LayoutContainer" name="Root"><controls>
+<control link="MLTable" name="Tbl"><properties>
+  <property name="Style">
+    <property name="ColorBorder" value="$FF111111"/>
+    <property name="ColorContent" ID="Dunkel"/>
+    <property name="ColorContentDisabled" value="$FF222222"/>
+    <property name="ColorText" value="$FFEEEEEE"/>
+    <property name="ColorTextDisabled" value="$FF777777"/>
+  </property>
+  <property name="StyleContent">
+    <property name="ColumnHeaderFont"><property name="Height" value="-17"/></property>
+    <property name="BackgroundColor" value="$FF000000"/>
+  </property>
+</properties></control>
+<control link="MLGroupingTree" name="Tree"><properties>
+  <property name="StyleFilterBox">
+    <property name="StyleButton"><property name="TextColor" value="1"/><property name="TextColorHover" value="2"/></property>
+    <property name="StyleTreeListBackground">
+      <property name="Colors">
+        <property name="ColorBorder" value="$FF010101"/>
+        <property name="ColorText" value="$FF020202"/>
+      </property>
+    </property>
+    <property name="StyleTreeListCheckBox"><property name="Texture" value="Check"/></property>
+    <property name="StyleTreeListContent"><property name="Font"><property name="Height" value="-12"/></property></property>
+  </property>
+</properties></control>
+</controls></item></items></layout>"#;
+    let check = ase(1, 0, 0);
+    let file = acs4_of(&[
+        ("MusicLibraryFrame.xml", ml.as_bytes()),
+        ("Check.img", &check),
+    ]);
+    let src = read_skin(&file).unwrap().skin;
+    let m = migrate_skin(&src).unwrap();
+    let w = write_acs5(&m.skin, &[3u8; 16]).unwrap();
+    let back = read_skin(&w.data).unwrap().skin;
+    let names = |g: &Element| -> Vec<String> {
+        g.children
+            .iter()
+            .map(|c| c.get_attr("name").unwrap_or("").to_owned())
+            .collect()
+    };
+    for s in [&m.skin, &back] {
+        let d = doc(s, "MusicLibraryFrame");
+        let tbl = find(&d, "Tbl").unwrap();
+        let groups: Vec<_> = props(tbl).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(groups, ["_", "Style"]);
+        let old = prop(tbl, "_").unwrap();
+        assert_eq!(names(old)[0], "ColorBorder", "alte Gruppe unverändert");
+        let st = prop(tbl, "Style").unwrap();
+        assert_eq!(
+            names(st),
+            [
+                "ColumnHeaderFont",
+                "BackgroundColor",
+                "BorderColor",
+                "BackgroundColorDisabled",
+                "RowColorText",
+                "RowColorDisabledText",
+            ],
+            "eigene BackgroundColor bleibt, die übrigen vier kommen ans Ende"
+        );
+        assert_eq!(st.children[2].get_attr("value"), Some("$FF111111"));
+        assert_eq!(st.children[4].get_attr("value"), Some("$FFEEEEEE"));
+        let tree = find(&d, "Tree").unwrap();
+        let fb = prop(tree, "StyleFilterBox").unwrap();
+        assert_eq!(names(fb), ["StyleButton", "_", "_", "StyleTreeList"]);
+        assert_eq!(names(&fb.children[0]), ["ColorText", "ColorTextHover"]);
+        let tl = &fb.children[3];
+        assert_eq!(
+            names(tl),
+            ["Font", "BorderColor", "RowColorText", "CheckMark"]
+        );
+        assert_eq!(tl.children[1].get_attr("value"), Some("$FF010101"));
+        assert_eq!(tl.children[3].get_attr("value"), Some("Check"));
+    }
+    // `ID` statt Wert wird unverändert übernommen
+    let only_old = ml.replace(
+        r#"<property name="BackgroundColor" value="$FF000000"/>"#,
+        "",
+    );
+    let file = acs4_of(&[("MusicLibraryFrame.xml", only_old.as_bytes())]);
+    let m = migrate_skin(&read_skin(&file).unwrap().skin).unwrap();
+    let d = doc(&m.skin, "MusicLibraryFrame");
+    let st = prop(find(&d, "Tbl").unwrap(), "Style").unwrap();
+    let bc = st
+        .children
+        .iter()
+        .find(|c| c.get_attr("name") == Some("BackgroundColor"))
+        .unwrap();
+    assert_eq!(bc.get_attr("ID"), Some("Dunkel"));
+    assert_eq!(bc.get_attr("value"), None);
+}

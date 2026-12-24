@@ -1844,6 +1844,11 @@ pub const FRAMES_TOP: (u32, u32) = (200, 40);
 pub const FRAMES_PL_H: u32 = 120;
 /// R2c: Höhe der Musikbibliothek (`MusicLibraryFrame`, Bild 200×80) im ACS4-Muster.
 pub const FRAMES_ML_H: u32 = 80;
+/// R2d: `InitialSize`-Breite des Hauptformulars im ACS4-Muster (breiter als
+/// [`FRAMES_WIDE_THRESHOLD`]).
+pub const FRAMES_INITIAL_W: u32 = 400;
+/// R2d: `AutoHideParentSizeThreshold` des Containers `Wide` (rechts im Kopf, `AutoHide`).
+pub const FRAMES_WIDE_THRESHOLD: u32 = 300;
 /// R2c: Knopf `PlaylistFrame.Visible` → `Action` im Kopf.
 pub const FRAMES_PL_BTN: (i32, i32, i32, i32) = (10, 10, 20, 20);
 /// R2c: Knopf `MusicLibraryFrame.Visible` → `Action` im Kopf.
@@ -1854,7 +1859,10 @@ pub const FRAMES_ML_BTN: (i32, i32, i32, i32) = (40, 10, 20, 20);
 /// [`FRAMES_PL_BTN`] (`PlaylistFrame.Visible` → `Action`) und [`FRAMES_ML_BTN`]
 /// (`MusicLibraryFrame.Visible` → `Action`); darunter die Dock-Bereiche `MLSite` (laBottom,
 /// `ControlName = MusicLibraryFrame`) und `PLSite` (laClient, `ControlName = PlaylistFrame`)
-/// in ACS4-Schreibweise. Layouts als BXML (`.xml`), Bilder ACLIMG32 (`.img`).
+/// in ACS4-Schreibweise. Layouts als BXML (`.xml`), Bilder ACLIMG32 (`.img`). R2d: Kopf mit
+/// `SizeMinimal` 200,40, `InitialSize` [`FRAMES_INITIAL_W`] breit und rechts im Kopf ein
+/// Container `Wide` (60 breit, `AutoHide`, Schwelle [`FRAMES_WIDE_THRESHOLD`]) – wie die
+/// breite Knopfgruppe von Deep Dark.
 pub fn acs4_frames() -> Vec<u8> {
     use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
     let (tw, th) = FRAMES_TOP;
@@ -1886,13 +1894,30 @@ pub fn acs4_frames() -> Vec<u8> {
     let mut top = item(
         "LayoutContainer",
         "Top",
-        vec![prop("Alignment", "laTop"), prop("Texture", "Head.img")],
+        vec![
+            prop("Alignment", "laTop"),
+            prop("Texture", "Head.img"),
+            prop("SizeMinimal", &format!("{tw},{th}")),
+        ],
     );
     top.children.push(
         Element::new("controls")
             .child(knob("BtnPlaylist", FRAMES_PL_BTN, "PlaylistFrame"))
             .child(knob("BtnLibrary", FRAMES_ML_BTN, "MusicLibraryFrame")),
     );
+    top.children.push(Element::new("items").child(item(
+        "LayoutContainer",
+        "Wide",
+        vec![
+            prop("Alignment", "laRight"),
+            prop("SizeMinimal", &format!("60,{th}")),
+            prop("AutoHide", "True"),
+            prop(
+                "AutoHideParentSizeThreshold",
+                &FRAMES_WIDE_THRESHOLD.to_string(),
+            ),
+        ],
+    )));
     let site = |name: &str, align: &str, form: &str| {
         item(
             "LayoutDockSite",
@@ -1915,9 +1940,12 @@ pub fn acs4_frames() -> Vec<u8> {
     let full = th + FRAMES_PL_H + FRAMES_ML_H;
     let schema = Element::new("skin").child(
         Element::new("forms")
-            .child(Element::new("form").attr("name", "AIMPMainForm").child(
-                Element::new("properties").child(prop("InitialSize", &format!("{tw},{full}"))),
-            ))
+            .child(
+                Element::new("form").attr("name", "AIMPMainForm").child(
+                    Element::new("properties")
+                        .child(prop("InitialSize", &format!("{FRAMES_INITIAL_W},{full}"))),
+                ),
+            )
             .child(Element::new("form").attr("name", "PlaylistFrame"))
             .child(Element::new("form").attr("name", "MusicLibraryFrame")),
     );

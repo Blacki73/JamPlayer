@@ -2298,3 +2298,10 @@ Sichtprüfung (Release nach Merge t11-r2c, erster Start, Vergleich mit AIMP in d
 
 Zusammengeführt; Code identisch mit dem geprüften Stand t11-r2c (make ci grün, 1290 Tests).
 Nachtrag als **R2d**.
+
+## Rückfragen zu R2d (2026-12-24, Branch t11-r2d)
+
+| # | Datum | Spec/Abschnitt | Frage | Übergangslösung |
+|---|---|---|---|---|
+| 502 | 2026-12-24 | BUG-058, Antwort 500 | **Mindestgröße und Aufklappen im Detail:** (a) Zählen für die Mindestgröße neben `SizeMinimal` auch die Bildgrößen (`Texture`) der Elemente, und bleiben Elemente mit `AutoHide` außen vor? (b) „Nur in der Höhe“: Was geschieht mit einem Dock-Bereich links oder rechts (`laLeft`/`laRight`)? | (a) Ja: Grundgröße = Mindestgröße des Hauptformulars wie im Layout (`skin-layout.md` §2.3: `SizeMinimal`, Textur, sichtbare Kinder ohne `AutoHide`), ohne die eingeklappten Dock-Bereiche, mehrmals angeordnet, bis sie fest ist. (b) Auf- und Zuklappen ändert nur die Höhe, um die Höhe des Dock-Bereichs bei `laTop`/`laBottom`/`laClient`; bei `laLeft`/`laRight` bleibt die Fenstergröße gleich. |
+| 503 | 2026-12-24 | `skin-migration.md` v0.5 §4.7 | **Listen-Stile in Layouts, Einzelheiten:** (a) Gilt die Umstellung für jedes `item`/`control` mit `StyleContent` bzw. `StyleFilterBox` (Listen stehen als `control link="MLTable"` ohne Klasse), auch bei Stufe 2? (b) „Farbgruppe“ von `StyleTreeListBackground`: die Farben direkt darin, sonst seine erste Untergruppe mit Farben? (c) `CheckMark`: welche Eigenschaft von `StyleTreeListCheckBox`? (d) Hat die neue Gruppe schon eine Farbe gleichen Namens (z. B. `BackgroundColor`), bleibt sie dann? | (a) Ja, für alle, unabhängig von Klasse und Stufe; ohne `StyleContent` bleibt `Style` unverändert. (b) Ja, so. (c) Die Eigenschaft `Texture`, sonst `Skin`, sonst `Image` (mit allen Angaben übernommen), sonst der Wert der Gruppe selbst. (d) Ja, die vorhandene bleibt, nur fehlende werden angefügt. |
