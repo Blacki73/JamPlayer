@@ -762,6 +762,12 @@ Vorlage:
 - Status: offen, Einzelheiten ausstehend (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
 - Komponente(n): Bibliothekslisten (MLTable, MLGroupingTree), Stilgruppen (skin-migration v0.5 §4.7, skin-list-controls)
 - Symptom: Die Schriftfarben der Bibliothek weichen in verschiedenen Skins ab. Welche Skins und welche Texte (Zeilen, Gruppen, Köpfe, ausgewählt) – Vergleich mit AIMP durch das Spec-Team.
+- Befund Spec-Team (2026-12-24, Messa, Bibliothek mit 5 eigenen Titeln, AIMP vs. JamPlayer 0.11-Stand, Pixelwerte):
+  - Tabellenzeilen: AIMP Text 0x808080 = `RowColorText` der `Style`-Gruppe des `MLTable` (4286611584); JamPlayer **schwarz** (≤ 0x19), kaum lesbar.
+  - Gruppierungsbaum: Ordnerzeile AIMP 0x707070 = `RowColorText` des `MLGroupingTree` (4285558896); fokussierter Eintrag „(alle anzeigen)“ AIMP 0xD6D6D6 = `RowColorFocusedText`/`RowColorSelectedTextInactive` (4292269782); JamPlayer beides schwarz.
+  - Zusätzlich zeichnet JamPlayer in den Spalten Interpret/Genre die **Anfangsbuchstaben der Wörter fett** („**J**am **T**est **B**…“); AIMP nicht. Vermutlich wird die Hervorhebung der Schnellsuche (`IncSearchColor*`) oder des Alphabet-Index ohne aktive Suche gezeichnet [UNBESTÄTIGT].
+  - Umwandlung ist inhaltsgleich mit AIMP (`--write-acs5` vs. `Profile/Skins/Messa.acs5`, nach R2d): Die Abweichung liegt beim Zeichnen – die Listen nutzen die `RowColor*`-Eigenschaften der (umgewandelten) `Style`-Gruppe nicht bzw. fallen auf Schwarz zurück.
+  - Bilder: `spec-ref/shots/ref-messa-lib.png` (AIMP), `spec-ref/shots/jam-messa-lib.png` (JamPlayer).
 
 ## BUG-066: Deep Dark: Musikbibliothek und Equalizer lassen sich nicht öffnen (im Hauptmenü ausgegraut); Messa: Equalizer ebenso
 - Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
