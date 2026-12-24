@@ -5875,3 +5875,61 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-24  Merge t11-r8 (Freigabe 0.11.0 vorbereitet; make ci grün, 1292 Tests, Agent). make dist in /workspace:
             4 Pakete 0.11.0, --version 0.11.0. Rauchtest AppImage (M5, Deep Dark): Start ok; Strg+C an die
             Prozessgruppe speichert; kill an die AppImage-PID nicht → BUG-060 (bekannte Grenze).
+
+2026-12-24  Nach Freigabe 0.11.0 (main 1cbc85a, Tag v0.11.0, nicht gepusht): Branch testversion-0.12.
+            Projektinhaber: Schnellinfo ok. Neu: BUG-061/062 (Messa Playlist aus-/abdocken), BUG-063
+            (Terminal: Sendertitel), W7 (Podcasts ohne Bewertung), W8 (Terminal: Playlist-Verwaltung).
+            Plan 0.12.0 „Feinschliff“ S1–S6.
+
+2026-12-24  Prüfliste 0.11.0 vom Projektinhaber: Schnellinfo (AimpModern), Podcast-Fortschritt/Fortsetzen,
+            Gehört, Datumssortierung, Hinzufügen-Menü, Aufklapplisten, M5: ok; Messa/Deep Dark teilweise.
+            Neu: BUG-064 (Sortierung nach „gehört“), BUG-065 (Schriftfarben Bibliothek), BUG-066 (EQ/Bibliothek
+            ausgegraut), BUG-067 (Zurück überspringt Deaktivierte nicht). Plan S7–S10.
+
+2026-12-24 Implementierungs-Team: 0.12.0 „Feinschliff“ S1–S5, S7–S10 auf t12-s1 (testversion-0.12 bis 8461372
+            hineingeholt). S1 Podcast-Folgen ohne Bewertung (Zeile ohne Sterne, Klick/Menü/Befehl ohne
+            Wirkung, MarkAvailable 0). S2 Messa: Ab-/Andocken ändert nur die Höhe um den Dock-Bereich,
+            abgedockte Playlist per PlaylistFrame.Visible bzw. Schließen-Knopf aus-/einblendbar.
+            S3 Terminal: „Interpret – Titel · Sender“ aus dem Strom. S4 Terminal: Fußzeile F1–F10 mit
+            Menüs und Eingabezeile (Tab-Vervollständigung). S5 AppImage: Laufzeit ist Elternprozess und
+            reicht SIGTERM nicht weiter (nachgestellt) → Player beendet sich bei Wechsel des Eltern-
+            prozesses geordnet. S7 gemerkte Sortierung der Playlist „Podcasts“. S8 Hauptmenü
+            Musikbibliothek schaltet MusicLibraryFrame, eigenes Equalizer-Fenster ohne EqualizerFrame.
+            S9 Zurück überspringt deaktivierte Einträge. S10 Bibliothekstext in RowColor*Text, Hover.
+            Version bleibt 0.11.0, CHANGELOG 0.12.0 (unveröffentlicht). Rückfragen 504–509.
+            Angepasste Tests: eqwin.rs restored_values_show_in_window (ohne EqualizerFrame jetzt eigenes
+            Fenster, Menüeintrag verfügbar); desktop.rs radio_track_id_per_icy_title (ICY-Server und
+            Radio-Sitzung als gemeinsame Testhilfe, Sperre gegen gleichzeitige Strom-Tests); pcctl.rs
+            subscribe_stream_resume_played_download, progress_resume_sort_and_menus (dieselbe Sperre);
+            tui.rs keys_move_queue_search_delete_lock unverändert (F3 öffnet jetzt die Suche);
+            testskin.rs acs4_frames (Reihenfolge der Dock-Bereiche: PLSite vor MLSite).
+
+2026-12-24 Implementierungs-Team: 0.12.0 S11–S13 auf t12-s1 (testversion-0.12 hineingeholt).
+            S11 PipeWire-Name „JAM|Player“ mit Symbol und Rolle Musik über PIPEWIRE_ALSA
+            (einmaliger exec-Neustart beim Start, Rückfrage 510). S12 Wayland-Symbol: app_id für
+            alle Fenster geprüft, Fensterbild über xdg-toplevel-icon-v1, abschaltbare Desktop-
+            Integration des AppImage unter ~/.local/share (Rückfrage 511); .deb geprüft.
+            S13 kurze Geräteliste, „Alle ALSA-Geräte anzeigen“, --list-devices --all (Rückfrage 512).
+            Angepasste Tests: keine (Schalter „Alle ALSA-Geräte“ steht am Ende der Seite
+            Wiedergabe, die übrigen Zeilen behalten ihre Lage).
+
+2026-12-24  Merge t12-s1 (S1–S5, S7–S13; make ci grün, 1312 Tests, Agent). Rückfragen 504–512 bestätigt.
+            Sichtprüfung Spec-Team (Messa): Playlist ein/aus ändert Höhe 247↔643; Equalizer ohne Skin-Formular
+            öffnet eigenes Fenster; Bibliothekstexte grau wie AIMP. Offen: PipeWire-Name und Wayland-Symbol am
+            System des Projektinhabers.
+
+2026-12-24 Implementierungs-Team: S6 Freigabe 0.12.0 vorbereitet (Branch t12-s6 auf testversion-0.12).
+            Version 0.12.0 (Workspace, Cargo.lock, Hilfe „Testversion 0.12“, metainfo Player und
+            Skin-Editor), CHANGELOG 0.12.0 mit Datum, Hinweis zum Update und Bekannten Grenzen,
+            README mit Status, Paketnamen und „Prüfliste 0.12.0“ (PipeWire-Name, Wayland-Symbol mit
+            AppImage, Geräteliste, Terminal-Fußzeile, Messa abdocken u. a.). BUG-071: Beschriftungen
+            im eigenen Equalizer-Fenster überlappten – Frequenzen in zwei Zeilen, breitere Fläche
+            für „Vorverst.“, Fenster 690×356 (Bild unter spec-ref nicht angesehen, nach der
+            Beschreibung behoben). Lizenzlisten neu erzeugt (unverändert), make audit ohne Funde,
+            make msrv grün.
+            Angepasste Tests: keine (winvis.rs prüft die Größe über OWN_EQ_SIZE).
+
+2026-12-24  Merge t12-s6 (Freigabe 0.12.0 vorbereitet; make ci grün, 1313 Tests, Agent). make dist in /workspace:
+            4 Pakete 0.12.0. Rauchtest AppImage (Messa): eigener Equalizer, Beschriftungen ohne Überlappung (BUG-071
+            verifiziert); kill an die AppImage-PID → geordnet beendet und gespeichert (BUG-060 verifiziert);
+            Desktop-Datei unter XDG_DATA_HOME/applications angelegt.

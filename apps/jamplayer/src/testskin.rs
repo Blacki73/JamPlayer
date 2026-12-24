@@ -1857,8 +1857,9 @@ pub const FRAMES_ML_BTN: (i32, i32, i32, i32) = (40, 10, 20, 20);
 /// R2c (BUG-058): eigenes ACS4-Muster nach den Befunden zu Messa und Deep Dark (keine fremden
 /// Daten): Hauptformular (`InitialSize` 200×240) mit Kopf [`FRAMES_TOP`] und den Knöpfen
 /// [`FRAMES_PL_BTN`] (`PlaylistFrame.Visible` → `Action`) und [`FRAMES_ML_BTN`]
-/// (`MusicLibraryFrame.Visible` → `Action`); darunter die Dock-Bereiche `MLSite` (laBottom,
-/// `ControlName = MusicLibraryFrame`) und `PLSite` (laClient, `ControlName = PlaylistFrame`)
+/// (`MusicLibraryFrame.Visible` → `Action`); darunter die Dock-Bereiche `PLSite` (laClient,
+/// `ControlName = PlaylistFrame`, das ablösbare Formular) und `MLSite` (laBottom,
+/// `ControlName = MusicLibraryFrame`)
 /// in ACS4-Schreibweise. Layouts als BXML (`.xml`), Bilder ACLIMG32 (`.img`). R2d: Kopf mit
 /// `SizeMinimal` 200,40, `InitialSize` [`FRAMES_INITIAL_W`] breit und rechts im Kopf ein
 /// Container `Wide` (60 breit, `AutoHide`, Schwelle [`FRAMES_WIDE_THRESHOLD`]) – wie die
@@ -1927,8 +1928,8 @@ pub fn acs4_frames() -> Vec<u8> {
     };
     let main = layout(vec![
         top,
-        site("MLSite", "laBottom", "MusicLibraryFrame"),
         site("PLSite", "laClient", "PlaylistFrame"),
+        site("MLSite", "laBottom", "MusicLibraryFrame"),
     ]);
     let frame = |name: &str, tex: &str| {
         layout(vec![item(

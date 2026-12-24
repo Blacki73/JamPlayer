@@ -484,3 +484,37 @@ Umsetzung der Meldungen des Projektinhabers nach 0.10.0 (BUG-055–057, W1–W6)
 | **R2c** | *(umgesetzt t11-r2c, Rückfragen 498–501)* **BUG-055 Nachtrag und BUG-058:** Schnellinfo beim Überfahren von Einträgen einer **nicht spielenden** Playlist (Radio, Podcasts) zeigt den überfahrenen Eintrag (Sender-Logo bzw. Folgen-/Podcast-Bild oder Platzhalter), nie das laufende Cover; ACS4-Startzustand: `PlaylistFrame`/`MusicLibraryFrame` beim ersten Start verborgen, danach je Skin gemerkt | Tests: Titel aus „Default“ spielt, Überfahren in zweiter Playlist mit Sender und Podcast-Folge; Muster-ACS4 mit beiden Frames und Knöpfen `…Visible` → `Action`; Sichtprüfung Messa/Deep Dark durch das Spec-Team |
 | **R2d** | *(umgesetzt t11-r2d, Rückfragen 502–503)* **BUG-058 Nachtrag:** kompakte Startgröße von ACS4-Skins = Mindestgröße des Hauptformulars nach `SizeMinimal` (Antwort 500); `AutoHide` mit `AutoHideParentSizeThreshold` muss bei dieser Breite greifen; Umwandlung der Listen-Stile in Layout-Dokumenten (`skin-migration.md` v0.5 §4.7) | Test mit Muster: Mindestbreite < Schwelle → Container verborgen; Sichtprüfung Deep Dark 700×190 durch das Spec-Team |
 | **R8** | *(vorbereitet t11-r8, Freigabe durch den Projektinhaber)* **Freigabe 0.11.0** | wie H7; Pakete auch in `/workspace/dist/` |
+
+## Meilenstein Testversion v0.12.0 „Feinschliff“ (ab 2026-12-24, Branch testversion-0.12)
+
+Weitere Meldungen des Projektinhabers nach 0.11.0 (BUG-060–063, W7, W8).
+
+| Schritt | Inhalt | Abnahme |
+|---|---|---|
+| **S1** *(erledigt)* | **W7 Podcasts ohne Bewertung:** In der Playlist „Podcasts“ (und für Einträge, die Podcast-Folgen sind) wird keine Sternbewertung gezeichnet und keine gesetzt (Klick auf die Sterne ohne Wirkung, Kontextmenü ohne „Bewertung“); ohne Änderung am Skin – JamPlayer lässt den Bewertungsbereich der Zeile leer. Schnellinfo und Infobox einer Folge zeigen ebenfalls keine Bewertung (`…MarkAvailable` = 0) | Tests: Podcast-Playlist ohne Sterne, andere Playlists unverändert |
+| **S2** *(erledigt)* | **BUG-061, BUG-062 (Messa):** `PlaylistFrame.Visible` bei eingedockter Playlist ändert die Fensterhöhe wie beim Auf-/Zuklappen (R2c/R2d); Abdocken verkleinert, Andocken vergrößert das Hauptfenster; bei abgedockter Playlist blendet `PlaylistFrame.Visible` deren eigenes Fenster aus/ein (Zustand am Knopf), der Schließen-Knopf der abgedockten Playlist verbirgt sie; keine Meldung „nicht unterstützt“ mehr | Tests mit ACS4-Muster: ausblenden/einblenden, abdocken/andocken, Knopf und Schließen im abgedockten Zustand; Sichtprüfung Messa durch das Spec-Team |
+| **S3** *(erledigt)* | **BUG-063 Terminal-Oberfläche:** Bei Sendern laufenden Titel aus den Strom-Metadaten anzeigen (wie Skin-Oberfläche), Sendername daneben; Wechsel des Titels sofort nachführen | Test mit lokalem Mock-Strom (127.0.0.1) mit Titelwechsel |
+| **S4** *(erledigt)* | **W8 Playlisten in der Terminal-Oberfläche:** Fußzeile mit Funktionstasten (Stil wie bekannte Terminal-Dateimanager), z. B. F1 Hilfe, F2 Playlist-Menü (Neu, Laden …, Speichern unter …, Umbenennen, Schließen/Löschen), F3 Suchen (wie bisher), F4 Einträge hinzufügen (Datei/Ordner/Adresse über eine einfache Eingabezeile mit Pfad-Vervollständigung per Tab), F5 Sortieren, F7 Neue Playlist, F8 Eintrag entfernen, F10 Beenden; Tab/Umschalt+Tab wechseln die Playlist wie bisher; einfache Auswahl-Dialoge im Terminal; Änderungen wirken auf dieselbe Sitzung wie die Skin-Oberfläche | Tests: Playlist anlegen, umbenennen, laden (M3U/XSPF), speichern, Eintrag hinzufügen/entfernen über Tasten; Fußzeile passt sich der Breite an |
+| **S5** *(erledigt)* | **BUG-060 AppImage-Signale:** SIGTERM an die AppImage-PID führt zum geordneten Beenden des Players (z. B. `AppRun` als Skript mit `exec`, sodass der Player den Prozess ersetzt, oder Weiterreichen) | Test im AppImage-Bau bzw. Rauchtest: `kill <AppImage-PID>` → gespeichert |
+| **S7** *(erledigt)* | **BUG-064:** Sortierung der Playlist „Podcasts“ bleibt nach „Als gehört markieren“ und jedem Abgleich erhalten | Test: Datum absteigend, Folge markieren, Reihenfolge unverändert |
+| **S8** *(erledigt)* | **BUG-066:** Hauptmenü „Musikbibliothek“ schaltet bei eingebetteter Bibliothek den Bereich `MusicLibraryFrame`; ohne Equalizer-Formular öffnet „Equalizer“ ein eigenes Equalizer-Fenster (eigene Zeichnung wie Einstellungen, alle Funktionen des Equalizers), Menüeinträge nicht ausgegraut | Tests mit ACS4-Muster ohne Equalizer-Formular und mit eingebetteter Bibliothek |
+| **S9** *(erledigt)* | **BUG-067:** „Vorheriger Titel“ überspringt deaktivierte Einträge (wie „Nächster“) | Test: A, B (deaktiviert), C; von C zurück → A |
+| **S10** *(erledigt)* | **BUG-065:** Bibliothekslisten zeichnen Zeilentext mit `RowColorText`, fokussiert/ausgewählt mit `RowColorFocusedText`/`RowColorSelectedText(Inactive)`, Hover mit `RowColorHoveredText` aus der `Style`-Gruppe (bzw. `StyleTreeList`), kein Rückfall auf Schwarz; keine fetten Anfangsbuchstaben ohne aktive Schnellsuche | Test mit umgewandeltem ACS4-Muster (Farben als Wert und als `ID`); Sichtprüfung Messa/Deep Dark durch das Spec-Team |
+| **S11** *(erledigt)* | **BUG-068:** Strom in PipeWire als „JAM|Player“ (Symbol, Medienrolle Musik); ohne `unsafe` im eigenen Code; ohne PipeWire unverändert lauffähig | Test: Umgebung/Eigenschaften gesetzt (Einheitentest); Rauchtest mit `pw-dump` bzw. `pactl list sink-inputs`, falls verfügbar |
+| **S12** *(erledigt)* | **BUG-069:** richtiges Symbol in der Anwendungsleiste unter Wayland für .deb und AppImage (app_id aller Fenster prüfen; AppImage: `xdg-toplevel-icon-v1` oder abschaltbare Desktop-Integration) | Wayland-Test (`make test-wayland`): app_id gesetzt; Prüfpunkt für den Projektinhaber |
+| **S13** *(erledigt)* | **BUG-070:** Kurze Geräteliste (Systemstandard, Soundserver, je Kartenausgang ein lesbarer Eintrag); „Alle ALSA-Geräte anzeigen“ bzw. `--list-devices --all` für den Rest; gespeichertes Gerät bleibt gültig | Tests mit festen Hinweis-Listen (Namen/Beschreibungen wie in BUG-070) |
+| **S6** | *(vorbereitet t12-s6, Freigabe durch den Projektinhaber)* **Freigabe 0.12.0** (dazu: Beschriftungen im eigenen Equalizer-Fenster überlappen – „Vorverst.“ abgeschnitten, „11.2k“/„16k“ ineinander; Abstände bzw. Schrift anpassen) | wie R8; Pakete auch in `/workspace/dist/` |
+
+## Meilenstein Testversion v0.13.0 „Skalierung“ (geplant, Entscheidung des Projektinhabers 2026-12-24)
+
+Anlass: Projektinhaber nutzt 4K mit 130 % Desktop-Skalierung; JamPlayer zeichnet fest mit 100 % (T1, Rückfrage 128).
+Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` §4, `ui-window.md`.
+
+| Schritt | Inhalt |
+|---|---|
+| **D1** | Skalierungsfaktor je Fenster aus dem Desktop (winit `scale_factor`, Wayland fractional-scale, X11 Xft.dpi/Einstellung), Wechsel zwischen Bildschirmen |
+| **D2** | Einstellung „Skalierung: Automatisch / 100 / 125 / 150 / 175 / 200 %“ |
+| **D3** | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
+| **D4** | Eigene Oberflächen (Einstellungen, Dialoge, Equalizer, Menüs, Schnellinfo) skaliert |
+| **D5** | Skin-Editor: Vorschau mit wählbarer Skalierung |
+| **D6** | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |

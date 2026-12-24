@@ -64,6 +64,90 @@ pub fn stream_title_id(tag: u64, changes: u64) -> u64 {
     (1 << 63) | (tag & 0x7F_FFFF_FFFF) << 24 | (changes & 0xFF_FFFF)
 }
 
+/// Eigener ICY-Server auf 127.0.0.1 für Tests (Sender „Testsender“, stille WAV-Daten 8 kHz
+/// mono in Echtzeit, 20 s; `StreamTitle` zuerst „Band - Eins“, nach 5 s „Band - Zwei“).
+/// Liefert die Adresse.
+#[cfg(test)]
+pub fn test_icy_server() -> String {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    // WAV 8 kHz mono, 20 s Stille, Kopf mit „unbegrenzter“ Länge
+    let mut audio = b"RIFF\xff\xff\xff\xffWAVEfmt ".to_vec();
+    audio.extend_from_slice(&16u32.to_le_bytes());
+    audio.extend_from_slice(&[1, 0, 1, 0]);
+    audio.extend_from_slice(&8000u32.to_le_bytes());
+    audio.extend_from_slice(&16000u32.to_le_bytes());
+    audio.extend_from_slice(&[2, 0, 16, 0]);
+    audio.extend_from_slice(b"data\xff\xff\xff\xff");
+    audio.resize(audio.len() + 16000 * 20, 0);
+    const METAINT: usize = 8000;
+    let mut body = Vec::new();
+    for (k, c) in audio.chunks(METAINT).enumerate() {
+        body.extend_from_slice(c);
+        if c.len() == METAINT {
+            let t = if k < 10 { "Band - Eins" } else { "Band - Zwei" };
+            let text = format!("StreamTitle='{t}';");
+            let n = text.len().div_ceil(16);
+            body.push(n as u8);
+            let mut b = text.into_bytes();
+            b.resize(n * 16, 0);
+            body.extend(b);
+        }
+    }
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/live", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if s.read(&mut b).unwrap_or(0) == 0 {
+                    break;
+                }
+                head.push(b[0]);
+            }
+            let _ = write!(
+                s,
+                "ICY 200 OK\r\nicy-name: Testsender\r\nicy-metaint: {METAINT}\r\n\
+                 content-type: audio/wav\r\n\r\n"
+            );
+            // in Echtzeit (16 000 Byte/s)
+            for c in body.chunks(4000) {
+                if s.write_all(c).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    });
+    url
+}
+
+/// Sitzung mit stummem Offline-Player (8 kHz mono) und Radio für Tests; ein Faden zieht die
+/// Ausgabe ab (etwa 30 s). Die Sperre hält, solange der Test läuft: Das Radio ist gemeinsam
+/// und kennt Ströme nach der Kennung der Quelle, die jeder Player von vorn zählt.
+#[cfg(test)]
+pub fn test_radio_session() -> (jam_session::Session, std::sync::MutexGuard<'static, ()>) {
+    use std::time::Duration;
+    let guard = TEST_RADIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (p, mut pipe) = Player::offline(jam_core::AudioSpec::new(8000, 1));
+    p.set_volume(0.0);
+    attach(&p, 1, 0);
+    std::thread::spawn(move || {
+        let mut buf = vec![0f32; 80];
+        for _ in 0..3000 {
+            pipe.pull(&mut buf);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    (jam_session::Session::new(p, 1), guard)
+}
+
+/// Sperre für Tests, die Ströme über das gemeinsame Radio abspielen.
+#[cfg(test)]
+pub static TEST_RADIO_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Titeldaten mit den Angaben des Stroms: Titel/Interpret aus `StreamTitle`, sonst der
 /// Sendername; Sender als Album, Genre und Bitrate aus den Kopfzeilen.
 pub fn apply(t: &mut TrackData, st: &StreamStatus) {

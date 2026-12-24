@@ -666,7 +666,7 @@ Vorlage:
 - Nachtrag R8 (Antwort 492–497, Branch t11-r8): `delete_sort_and_bookmark_menus` war in R4 unter Last erneut zeitweise rot (allein grün). Ursache wie oben: außer der schon abgesicherten Stelle prüfte der Test den aktuellen Titel auch direkt nach `PlayEntry(0)` und nach dem Lesezeichen auf eine neue Datei sofort. Lösung: alle drei Prüfungen über eine Hilfsfunktion, die bis zu 5 s auf die Meldung wartet; danach unverändert streng. Programmcode unverändert. Tests: jamplayer-Unit-Tests 3-mal hintereinander grün (205 Tests), `make ci` grün.
 
 ## BUG-055: Playlist-Detailinfo beim Überfahren zeigt das Cover des laufenden Titels statt des überfahrenen
-- Status: behoben (verifiziert am 2026-12-24, R2c, Branch t11-r2c; mit eigenem Muster nachgestellt, Sichtprüfung mit AimpModern durch Projektinhaber/Spec-Team ausstehend)
+- Status: behoben (verifiziert am 2026-12-24, R2c; vom Projektinhaber mit AimpModern in 0.11.0 bestätigt: „Schnellinfo sieht im Moment ok aus“)
 - Komponente(n): Playlist-Fenster, Hinweis/Detailinfo beim Überfahren mit der Maus [UNBESTÄTIGT: genaue Stelle]
 - Symptom: Fährt man im Playlist-Editor mit der Maus über einen Eintrag, erscheint die Detailinfo. Das Bild darin ist immer das Cover des gerade spielenden Titels, nicht das des Eintrags unter dem Mauszeiger.
 - Erwartet: Bild (und Angaben) des überfahrenen Eintrags; ohne eigenes Cover ein Platzhalter bzw. kein Bild, nicht das laufende Cover.
@@ -727,8 +727,117 @@ Vorlage:
 - Tests: pcctl.rs `progress_resume_sort_and_menus`; jamplayer-Unit-Tests 3-mal hintereinander grün, `make ci` grün.
 
 ## BUG-060: AppImage: `kill <PID des AppImage>` beendet ohne Speichern (Signal wird nicht weitergereicht)
-- Status: offen, bekannte Grenze 0.11.0 (gefunden vom Spec-Team am 2026-12-24, Rauchtest 0.11.0)
+- Status: behoben in 0.12.0 (S5, 2026-12-24)
 - Komponente(n): AppImage-Laufzeit (Elternprozess, startet `jamplayer` als Kind)
 - Symptom: SIGTERM an die PID des AppImage-Prozesses beendet diesen; das Kind `jamplayer` speichert nicht (Exit 143, `-wal`/`-shm` bleiben, keine `settings.json`). Strg+C im Terminal (Signal an die ganze Prozessgruppe), Abmelden/Herunterfahren (Signal an alle Prozesse der Sitzung), `kill` an die PID von `jamplayer` und das .deb-Paket sind nicht betroffen: Dort wird geordnet beendet und gespeichert (geprüft).
 - Ursache: Die AppImage-Laufzeit reicht Signale nicht an das Kind weiter [UNBESTÄTIGT: Verhalten der Laufzeit nicht im Einzelnen untersucht].
 - Mögliche Abhilfe: `AppRun` als kleines Skript mit `exec`, oder das Kind beendet sich, wenn der Elternprozess verschwindet (Elternwechsel erkennen) – Entscheidung offen.
+- Ursache (nachgestellt): `AppRun` führt bereits `exec` aus; der Elternprozess ist die AppImage-Laufzeit (Type 2), die `AppRun` als Kind startet und SIGTERM nicht weiterreicht. Eigenes Test-AppImage im Extrahier-Modus: die Laufzeit endet mit 143, das Kind läuft verwaist weiter (im FUSE-Modus verliert es zusätzlich das eingehängte Abbild).
+- Lösung: Mit `APPIMAGE` beobachtet der Player seinen Elternprozess (alle 200 ms) und beendet sich bei einem Wechsel geordnet wie bei SIGTERM; die Programmdatei wird beim Start einmal ganz gelesen (Seiten-Cache), damit sie nach dem Aushängen lesbar bleibt (Rückfrage 507).
+- Tests: signals.rs `parent_change_requests_exit`; gui.rs `appimage_parent_term_saves` (Elternprozess `sh` mit `APPIMAGE`, `kill` an ihn → Exit des Players, Sitzung gespeichert, keine `-wal`-Reste).
+
+## BUG-061: Messa: Ausblenden der Playlist (`PlaylistFrame.Visible`) verkleinert das Hauptfenster nicht
+- Status: behoben in 0.12.0 (S2, 2026-12-24)
+- Komponente(n): ACS4-Dock-Bereiche, Fenstergröße (R2c/R2d)
+- Symptom: Bei eingedockter Playlist blendet der Knopf mit `PlaylistFrame.Visible` → `Action` die Playlist aus, das Fenster bleibt aber so groß wie mit Playlist. Ebenso beim **Abdocken** der Playlist: Das Hauptfenster behält die Größe.
+- Erwartet: Wie beim ersten Start (R2c/R2d): Ausblenden bzw. Abdocken verkleinert das Fenster um den Bereich der Playlist (nur in der Höhe), Einblenden bzw. Andocken vergrößert es wieder. [UNBESTÄTIGT: AIMP-Verhalten beim Abdocken; Spec-Team prüft]
+- Ursache: Abdocken und Andocken setzten das Hauptfenster auf `InitialSize` statt um den Dock-Bereich zu verkleinern bzw. zu vergrößern. Das Ausblenden im eingedockten Zustand verkleinerte im eigenen Muster schon (R2c); ein Unterschied zu Messa ließ sich ohne den Skin nicht feststellen – abgesichert mit gemerktem Zustand (Neustart mit sichtbarer Playlist) [UNBESTÄTIGT: Sichtprüfung Messa].
+- Lösung: ACS4: Abdocken verkleinert die Höhe um den Dock-Bereich (gemessen vor dem Abdocken), Andocken zeigt den Bereich und vergrößert um diese Höhe.
+- Tests: winvis.rs `acs4_playlist_hide_detach_and_close`.
+
+## BUG-062: Abgedockte Playlist: `PlaylistFrame.Visible` meldet „Fenster … wird noch nicht unterstützt“
+- Status: behoben in 0.12.0 (S2, 2026-12-24)
+- Komponente(n): `<Formular>.Visible` (H5d, Antwort 476), abgedockte Playlist (U6)
+- Symptom: Ist die Playlist abgedockt, erscheinen beim Knopf ≡ im Player und beim Schließen-Knopf der abgedockten Playlist die Meldung „Hinweis: Fenster „PlaylistFrame.Visible“ wird noch nicht unterstützt (ignoriert)“; nichts passiert.
+- Erwartet: `PlaylistFrame.Visible` blendet die abgedockte Playlist als eigenes Fenster aus bzw. ein (Zustand am Knopf); der Schließen-Knopf der abgedockten Playlist verbirgt sie.
+- Ursache: `<Formular>.Visible` kennt nur eingedockte Bereiche und die festen Fenster (Equalizer, Infobox, Bibliothek), nicht die abgedockte Playlist.
+- Lösung: Abgedockte Playlist mit Zustand „verborgen“: `PlaylistFrame.Visible` (Knopf im Player wie Schließen-Knopf der abgedockten Playlist) blendet ihr Fenster aus und ein; `PlaylistFrame.Visible` meldet dann 0 bzw. 1 (Zustand am Knopf). Andocken zeigt sie wieder.
+- Tests: winvis.rs `acs4_playlist_hide_detach_and_close` (keine Meldung „nicht unterstützt“).
+
+## BUG-063: Terminal-Oberfläche: bei Radiosendern fehlt der laufende Titel
+- Status: behoben in 0.12.0 (S3, 2026-12-24)
+- Komponente(n): apps/jamplayer/src/tui.rs
+- Symptom: In der Terminal-Oberfläche wird bei einem Sender aus einer Playlist nur der Sender angezeigt, nicht der laufende Titel (Strom-Metadaten); die Skin-Oberfläche zeigt ihn.
+- Erwartet: Titelzeile wie in der Skin-Oberfläche („Interpret – Titel“ aus dem Strom, darunter bzw. daneben der Sender).
+- Ursache: Die Statuszeile nutzte nur den Namen des Eintrags.
+- Lösung: Bei Sendern „Interpret – Titel“ aus `StreamTitle`, daneben der Sender (`icy-name`); ohne Titel im Strom der Sender.
+- Tests: tui.rs `stream_title_and_station_in_status` (eigener ICY-Server auf 127.0.0.1 mit Titelwechsel); Strom-Tests über das gemeinsame Radio laufen nacheinander (Sperre `TEST_RADIO_LOCK`: Kennungen der Quellen zählen je Player von vorn und trafen sich bei gleichzeitigen Tests).
+
+## BUG-064: „Als gehört markieren“ im Kontextmenü stellt die Sortierung der Playlist „Podcasts“ um
+- Status: behoben in 0.12.0 (S7, 2026-12-24)
+- Komponente(n): pcctl (Abgleich der Playlist „Podcasts“, R4/R5)
+- Symptom: Nach „Als gehört markieren“ über das Kontextmenü ist die eingestellte Sortierung (z. B. nach Datum) nicht mehr wirksam.
+- Erwartet: Die gewählte Sortierung (Einstellung aus R5) bleibt nach jedem Abgleich und jeder Markierung erhalten.
+- Ursache: Mit der Datumssortierung (Einstellung R5) im Test nicht nachstellbar. Angenommen: eine andere Sortierung über das Menü wirkte nur einmal und fiel beim Abgleich nach dem Markieren auf die Datumsreihenfolge zurück [UNBESTÄTIGT, Rückfrage 508].
+- Lösung: Zuletzt gewählte Sortierung der Playlist „Podcasts“ wird gemerkt und nach jedem Abgleich angewandt; „Umkehren“ dreht sie bzw. die Datumsreihenfolge; „nach Datum“ hebt sie auf.
+- Tests: pcctl.rs `podcast_sort_kept_after_marking`.
+
+## BUG-065: Musikbibliothek: Schriftfarben stimmen in mehreren Skins nicht
+- Status: behoben in 0.12.0 (S10, 2026-12-24); fette Anfangsbuchstaben nicht nachgestellt (Rückfrage 509)
+- Komponente(n): Bibliothekslisten (MLTable, MLGroupingTree), Stilgruppen (skin-migration v0.5 §4.7, skin-list-controls)
+- Symptom: Die Schriftfarben der Bibliothek weichen in verschiedenen Skins ab. Welche Skins und welche Texte (Zeilen, Gruppen, Köpfe, ausgewählt) – Vergleich mit AIMP durch das Spec-Team.
+- Befund Spec-Team (2026-12-24, Messa, Bibliothek mit 5 eigenen Titeln, AIMP vs. JamPlayer 0.11-Stand, Pixelwerte):
+  - Tabellenzeilen: AIMP Text 0x808080 = `RowColorText` der `Style`-Gruppe des `MLTable` (4286611584); JamPlayer **schwarz** (≤ 0x19), kaum lesbar.
+  - Gruppierungsbaum: Ordnerzeile AIMP 0x707070 = `RowColorText` des `MLGroupingTree` (4285558896); fokussierter Eintrag „(alle anzeigen)“ AIMP 0xD6D6D6 = `RowColorFocusedText`/`RowColorSelectedTextInactive` (4292269782); JamPlayer beides schwarz.
+  - Zusätzlich zeichnet JamPlayer in den Spalten Interpret/Genre die **Anfangsbuchstaben der Wörter fett** („**J**am **T**est **B**…“); AIMP nicht. Vermutlich wird die Hervorhebung der Schnellsuche (`IncSearchColor*`) oder des Alphabet-Index ohne aktive Suche gezeichnet [UNBESTÄTIGT].
+  - Umwandlung ist inhaltsgleich mit AIMP (`--write-acs5` vs. `Profile/Skins/Messa.acs5`, nach R2d): Die Abweichung liegt beim Zeichnen – die Listen nutzen die `RowColor*`-Eigenschaften der (umgewandelten) `Style`-Gruppe nicht bzw. fallen auf Schwarz zurück.
+  - Bilder: `spec-ref/shots/ref-messa-lib.png` (AIMP), `spec-ref/shots/jam-messa-lib.png` (JamPlayer).
+- Ursache: Baum und Tabelle zeichneten den Text in der Farbe der Schrift `Font`; die `RowColor*Text` der (umgewandelten) Stilgruppen wurden nicht gelesen.
+- Lösung: Zeilentext `RowColorText`, fokussiert `RowColorFocusedText`, ausgewählt `RowColorSelectedText`/`…Inactive`, unter der Maus `RowColorHoveredText` (Wert oder `ID`; beim Baum auch `StyleTreeList`, auch unter `StyleFilterBox`); ohne sie wie bisher die Farbe der `Font`.
+- Tests: list_controls.rs `library_rows_use_row_text_colors` (umgewandeltes ACS4-Muster).
+
+## BUG-066: Deep Dark: Musikbibliothek und Equalizer lassen sich nicht öffnen (im Hauptmenü ausgegraut); Messa: Equalizer ebenso
+- Status: behoben in 0.12.0 (S8, 2026-12-24)
+- Komponente(n): Hauptmenü (Einträge Musikbibliothek/Equalizer), ACS4-Formulare
+- Befund Spec-Team: Deep Dark und Messa enthalten **kein** Equalizer-Formular; die Bibliothek ist in Deep Dark als eingebetteter Bereich `MusicLibraryFrame` vorhanden (kein eigenes Fenster), in Messa offenbar als eigenes Fenster.
+- Erwartet: (1) Menüeintrag „Musikbibliothek“ schaltet bei eingebetteter Bibliothek den Bereich `MusicLibraryFrame` (wie der Knopf mit `MusicLibraryFrame.Visible`). (2) Ohne Equalizer-Formular im Skin öffnet „Equalizer“ ein JamPlayer-eigenes Equalizer-Fenster (wie die übrigen eigenen Dialoge gezeichnet) statt ausgegraut zu sein [UNBESTÄTIGT: AIMP zeigt dann seinen eingebauten Equalizer; Spec-Team prüft].
+- Lösung: Hauptmenü „Musikbibliothek“ schaltet bei eingebettetem `MusicLibraryFrame` den Bereich (wie der Knopf); ohne `EqualizerFrame` öffnet „Equalizer“ ein eigenes Equalizer-Fenster (owneq.rs, Rückfrage 506); beide Einträge nie ausgegraut.
+- Tests: winvis.rs `acs4_menu_library_frame_and_own_equalizer`, owneq.rs `hit_areas`; angepasst eqwin.rs `restored_values_show_in_window`.
+
+## BUG-067: Deaktivierte Einträge werden beim Zurückspringen nicht übersprungen
+- Status: behoben in 0.12.0 (S9, 2026-12-24)
+- Komponente(n): Wiedergabereihenfolge (vorheriger Titel), H5d/470
+- Symptom: Beim Weiterschalten werden deaktivierte Einträge übersprungen, bei „Vorheriger Titel“ nicht.
+- Erwartet: Auch „Vorheriger Titel“ (und Zurück im Zufallsverlauf, soweit nicht gerade gespielt) überspringt deaktivierte Einträge; nur ausdrückliches Starten (Doppelklick) spielt einen deaktivierten Eintrag.
+- Lösung: `Navigator::previous` sucht rückwärts den nächsten nicht deaktivierten Eintrag (mit „Playlist wiederholen“ ringsum); im Zufallsverlauf werden deaktivierte übersprungen.
+- Tests: order.rs `previous_skips_disabled_entries`.
+
+## BUG-068: PipeWire zeigt die Wiedergabe als „PipeWire ALSA [jamplayer]“
+- Status: behoben in 0.12.0 (S11, 2026-12-24; Rückfrage 510, Bestätigung am System mit PipeWire offen)
+- Komponente(n): jam-audio (Ausgabe über ALSA → pipewire-alsa)
+- Symptom: In PipeWire-Werkzeugen (Lautstärkeregelung, Patchbay) heißt der Strom „PipeWire ALSA [jamplayer]“.
+- Erwartet: Anzeigename **„JAM|Player“** (Wunsch des Projektinhabers), passendes Symbol (`application.icon-name` = App-ID), Medienrolle Musik.
+- Hinweise [UNBESTÄTIGT, vom Agenten zu prüfen]: pipewire-alsa übernimmt Knoteneigenschaften aus Umgebungsvariablen (`PIPEWIRE_ALSA` bzw. `PIPEWIRE_PROPS`, z. B. `application.name`, `node.description`, `media.role`); ein Setzen im eigenen Prozess ist in Rust 2024 `unsafe` (`set_var`) – daher vor dem Start setzen (Startskript/`AppRun`, .desktop-`Exec` oder Neustart des Prozesses mit gesetzter Umgebung) oder eine Schnittstelle mit Eigenschaften nutzen. Bei PulseAudio/ALSA ohne PipeWire darf nichts brechen.
+- Ursache: Ohne eigene Eigenschaften benennt das ALSA-Modul von PipeWire den Strom nach dem Programmnamen.
+- Lösung: `pwprops.rs` – beim Programmstart einmaliger Neustart (`exec`, gleiche PID) mit `PIPEWIRE_ALSA` (`application.name`/`node.description`/`media.name` = „JAM|Player“, `application.icon-name` = App-ID, `media.role` = Music), nur wenn die Variable fehlt; ohne `unsafe`.
+- Tests: pwprops.rs `properties_and_restart_rule`.
+
+## BUG-069: Anwendungsleiste zeigt unter Wayland das allgemeine Wayland-Symbol statt des JamPlayer-Symbols
+- Status: behoben in 0.12.0 (S12, 2026-12-24; Rückfrage 511, Sichtprüfung offen)
+- Komponente(n): jam-render/icon.rs (`app_id` = `io.github.blacki73.JamPlayer`), Pakete (.desktop, Symbole)
+- Symptom: In der Anwendungsleiste erscheint ein Wayland-Symbol. Beobachtet mit dem **AppImage** (Rückmeldung des Projektinhabers); .deb nicht geprüft.
+- Hinweise: Unter Wayland findet die Leiste das Symbol über die Desktop-Datei mit dem Namen der `app_id`. Zu prüfen [UNBESTÄTIGT]: (1) wird `xdg_toplevel.set_app_id` für alle Fenster tatsächlich gesendet (auch Nebenfenster, abgedockte Playlist)? (2) beim AppImage gibt es keine installierte Desktop-Datei – dann Symbol über das Protokoll `xdg-toplevel-icon-v1` (falls vom Compositor angeboten) oder einmalige, abschaltbare Desktop-Integration nach `~/.local/share/applications` und `~/.local/share/icons`; (3) .deb: Desktop-Datei und Symbole an den richtigen Orten.
+- Ursache: Das AppImage bringt seine Desktop-Datei nur im eigenen Abbild mit; ohne installierte Datei findet die Leiste kein Symbol zur `app_id`. `app_id` war für alle Fenster gesetzt; das .deb installiert Desktop-Datei und Symbole richtig.
+- Lösung: Fensterbild über `xdg-toplevel-icon-v1` (winit `with_window_icon`, nur Wayland); `deskint.rs` legt im AppImage ohne vorhandene Desktop-Datei eine eigene samt Symbolen unter `~/.local/share` an (abschaltbar, `appimage_desktop_integration`).
+- Tests: deskint.rs `appimage_desktop_integration`, `places_from_env`; icon.rs `embedded_icons` (PNG-Dateien, Fensterbild).
+
+## BUG-070: Geräteauswahl zeigt alle ALSA-Namen (rund 80 Einträge, viele doppelt oder unbrauchbar)
+- Status: behoben in 0.12.0 (S13, 2026-12-24; Rückfrage 512) – gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0; System mit PipeWire, pipewire-alsa/-pulse/-jack
+- Komponente(n): jam-audio (Geräteliste), Einstellungen „Ausgabegerät“ (Aufklappliste, R6), `--list-devices`
+- Symptom: Die Liste enthält ALSA-Erweiterungen (null, lavrate, samplerate, speexrate, speex, upmix, vdownmix, jack, oss), je Karte hw/plughw/hdmi/dmix/front/sysdefault/surround21…71/iec958/usbstream, und alle hw/plughw nochmals mit Kartennummer statt Kartenname (`CARD=0`, `CARD=2` …).
+- Erwartet (Spec-Team):
+  1. **Standardliste:** „Systemstandard“ (`default`), bei vorhandenem Soundserver „PipeWire“ bzw. „PulseAudio“ (`pipewire`/`pulse`, nur wenn vorhanden), dann **je Ausgang einer Karte genau ein Eintrag** mit lesbarem Namen „<Karte> – <Ausgang>“ (z. B. „Arctis Nova 7 – USB Audio“, „HD-Audio Generic – ALC1220 Analog“), intern `plughw:CARD=<Name>,DEV=<n>`.
+  2. **Erweitert** (Schalter „Alle ALSA-Geräte anzeigen“ in den Einstellungen bzw. `--list-devices --all`): zusätzlich je Ausgang „direkt, bit-genau“ (`hw:`) mit Hinweis, dass der Ausgang dann für andere Programme gesperrt ist und am Soundserver vorbei läuft; danach alle übrigen ALSA-Namen wie bisher.
+  3. Immer ausgeblendet: Einträge mit Kartennummer, wenn derselbe Ausgang mit Kartennamen vorhanden ist; `usbstream`; reine Eingabe-/Umwandlungs-Erweiterungen (`null`, `*rate`, `speex`, `upmix`, `vdownmix`) außer unter „Alle“.
+  4. Ein gespeichertes Gerät, das nicht in der kurzen Liste steht, bleibt gültig und wird als eigener Eintrag gezeigt.
+- [UNBESTÄTIGT] Eine echte PipeWire-Geräteliste (Senken mit ihren Beschreibungen) bräuchte eine eigene PipeWire-/Pulse-Ausgabe; vorgemerkt für später, nicht Teil dieses Fehlers.
+- Lösung: `jam-audio/devices.rs` ordnet die Namen (Systemstandard, Soundserver, `plughw` je Kartenausgang, `hw`, Rest), blendet Kartennummern mit benanntem Gegenstück und `usbstream` aus; `short_list` für die kurze Liste mit gespeichertem Gerät; Schalter „Alle ALSA-Geräte anzeigen“, `--list-devices --all`.
+- Tests: devices.rs `short_list_one_entry_per_output`, `all_list_direct_then_rest_without_duplicates`, `saved_device_outside_short_list_stays`; settingsctl.rs `device_options_short_all_and_saved`; settingswin.rs `device_all_toggle_and_direct_note`.
+
+## BUG-071: Eigenes Equalizer-Fenster: Beschriftungen überlappen
+- Status: behoben in 0.12.0 (S6, 2026-12-24)
+- Komponente(n): apps/jamplayer/src/owneq.rs (eigenes Equalizer-Fenster, S8)
+- Symptom: „Vorverst.“ ist abgeschnitten, „11.2k“ und „16k“ laufen ineinander (Sichtprüfung des Spec-Teams mit Messa).
+- Ursache: Jede Frequenz hatte nur die Spaltenbreite des Schiebers (27 px), die Vorverstärkung 50 px; mit der Schrift des Skins reicht das nicht.
+- Lösung: Frequenzen abwechselnd in zwei Zeilen, je zwei Spalten breit um den Schieber zentriert; Vorverstärkung mit eigener Fläche (88 px); Fenster 690×356 statt 640×340.
+- Tests: owneq.rs `labels_do_not_overlap` (keine Überlappung, gemessene Textbreite passt, de/en), `hit_areas`.

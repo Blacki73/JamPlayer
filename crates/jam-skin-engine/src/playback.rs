@@ -138,6 +138,9 @@ pub struct TrackData {
     /// R4 (W1): Hörstand einer Podcast-Folge („30 %“, „gehört“); die Playlist stellt ihn der
     /// Zeile 2 voran (JamPlayer-Festlegung, Rückfrage 493).
     pub progress: Option<String>,
+    /// S1 (W7): Podcast-Folge – keine Bewertung (die Playlist lässt den Bereich der Sterne
+    /// leer, `…MarkAvailable` = 0).
+    pub no_rating: bool,
 }
 
 impl TrackData {
@@ -165,6 +168,7 @@ impl TrackData {
             stream: false,
             bitrate: None,
             progress: None,
+            no_rating: false,
         }
     }
 
@@ -241,6 +245,9 @@ pub struct PlaybackState {
     /// Weitere offene Formularfenster (`<Formular>.Visible` = 1, V3: `InfoBoxWindow`, `QFI`,
     /// `TrayControl`).
     pub open_forms: Vec<String>,
+    /// Verborgene Formularfenster (`<Formular>.Visible` = 0; S2: abgedockte, ausgeblendete
+    /// Playlist, deren Ruhewert sonst 1 wäre).
+    pub closed_forms: Vec<String>,
     /// Liedtext des laufenden Titels (`prvPlayingFileInfo.LiveLyrics`, V3).
     pub lyrics: Option<String>,
     /// Eintrag der Schnellinfo (`prvQFI`, `skin-forms.md` §3, V3).
@@ -431,6 +438,7 @@ impl Default for PlaybackState {
             balance: 0.0,
             equalizer_window: false,
             open_forms: Vec::new(),
+            closed_forms: Vec::new(),
             lyrics: None,
             qfi: None,
             tray_pin: false,
@@ -695,6 +703,9 @@ impl PlaybackState {
         for f in &self.open_forms {
             r.set_named_form_pin(f, "Visible", ExprValue::Int(1));
         }
+        for f in &self.closed_forms {
+            r.set_named_form_pin(f, "Visible", ExprValue::Int(0));
+        }
         // Umschalter der offenen Tray-Steuerung (Wert und als Aktion verfügbar)
         if self.open_forms.iter().any(|f| {
             f.eq_ignore_ascii_case("TrayControl") || f.eq_ignore_ascii_case("TrayControlFlow")
@@ -730,9 +741,18 @@ impl PlaybackState {
             r.set_display(
                 "prvQFI",
                 "Mark",
-                TextValue::Number(i64::from(t.rating.unwrap_or(0))),
+                TextValue::Number(if t.no_rating {
+                    0
+                } else {
+                    i64::from(t.rating.unwrap_or(0))
+                }),
             );
-            r.set_builtin("prvQFI", "MarkAvailable", ExprValue::Int(1));
+            // S1 (W7): Podcast-Folgen ohne Bewertung
+            r.set_builtin(
+                "prvQFI",
+                "MarkAvailable",
+                ExprValue::Int(i64::from(!t.no_rating)),
+            );
             // R1 (Katalog `prvQFI`): weitere Angaben des Eintrags, als Zahl und Text
             let kbps = t.bitrate_kbps().round() as i64;
             let khz = i64::from(t.sample_rate / 1000);
@@ -799,10 +819,18 @@ impl PlaybackState {
         r.set_display(
             "prvPlayingFileInfo",
             "Mark",
-            TextValue::Number(cur.map_or(0, |t| i64::from(t.rating.unwrap_or(0)))),
+            TextValue::Number(
+                cur.filter(|t| !t.no_rating)
+                    .map_or(0, |t| i64::from(t.rating.unwrap_or(0))),
+            ),
         );
-        if cur.is_some() {
-            r.set_builtin("prvPlayingFileInfo", "MarkAvailable", ExprValue::Int(1));
+        if let Some(t) = cur {
+            // S1 (W7): Podcast-Folgen ohne Bewertung
+            r.set_builtin(
+                "prvPlayingFileInfo",
+                "MarkAvailable",
+                ExprValue::Int(i64::from(!t.no_rating)),
+            );
             if let Some(c) = &self.cover {
                 r.set_cover("prvPlayingFileInfo", c.0.clone());
             }

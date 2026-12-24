@@ -1025,6 +1025,107 @@ fn sigterm_saves_and_exits() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// S5 (BUG-060): Nachbildung der AppImage-Laufzeit – ein Elternprozess (`sh`) startet den
+/// Player mit `APPIMAGE` als Kind und reicht SIGTERM nicht weiter. `kill` an den
+/// Elternprozess: der Player bemerkt den Wechsel des Elternprozesses, beendet sich geordnet
+/// und speichert (Sitzung in der Datenbank, keine `-wal`-Reste). Alle Dateien im Testordner.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn appimage_parent_term_saves() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-s5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lieder")).unwrap();
+    let skin = dir.join("liste.acs5");
+    std::fs::write(&skin, testskin::acs5_playlist()).unwrap();
+    let song = dir.join("lieder/eltern.wav");
+    silent_wav(&song, 30);
+    let db = dir.join("cfg/jamplayer/jamplayer.db");
+    let log = dir.join("stderr.txt");
+    let pidfile = dir.join("pid");
+    let parent = Command::new("sh")
+        .arg("-c")
+        .arg("\"$@\" & echo $! > \"$PIDFILE\"; wait")
+        .arg("sh")
+        .arg(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&db)
+        .arg("--skin")
+        .arg(&skin)
+        .arg(&song)
+        .env("PIDFILE", &pidfile)
+        .env("APPIMAGE", dir.join("JamPlayer-test.AppImage"))
+        .env("XDG_CONFIG_HOME", dir.join("cfg"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut parent = Kill(parent);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    loop {
+        if find_window(&conn, root).is_some() {
+            break;
+        }
+        assert!(
+            parent.0.try_wait().unwrap().is_none(),
+            "vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let pid = std::fs::read_to_string(&pidfile).unwrap().trim().to_owned();
+    // läuft der Player noch (Zombie zählt als beendet)?
+    let alive = |pid: &str| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| {
+                s.rsplit_once(") ")
+                    .and_then(|(_, r)| r.chars().next())
+                    .map(|c| c != 'Z')
+            })
+            .unwrap_or(false)
+    };
+    assert!(alive(&pid));
+    let sent = Command::new("kill")
+        .args(["-TERM", &parent.0.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let _ = parent.0.wait();
+    while alive(&pid) {
+        if start.elapsed() > TIMEOUT * 2 {
+            let _ = Command::new("kill").args(["-KILL", &pid]).status();
+            panic!(
+                "Player nach Ende des Elternprozesses nicht beendet:\n{}",
+                stderr()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(stderr().contains("Elternprozess beendet"), "{}", stderr());
+    let json = jam_session::state::SessionState::load(&db)
+        .unwrap()
+        .expect("Sitzung gespeichert")
+        .to_json();
+    assert!(json.contains("lieder/eltern.wav"), "{json}");
+    for ext in ["db-wal", "db-journal"] {
+        let side = db.with_extension(ext);
+        let len = std::fs::metadata(&side).map_or(0, |m| m.len());
+        assert_eq!(len, 0, "{} bleibt liegen", side.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 const XK_ESCAPE: u32 = 0xff1b;
 const XK_MINUS: u32 = 0x002d;
 const XK_RIGHT: u32 = 0xff53;
