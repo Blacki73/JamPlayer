@@ -2005,3 +2005,6 @@ Zusammengeführt; Code identisch mit dem geprüften Stand t09-f6c (make ci grün
 
 Zusammengeführt (c48da3d); Code identisch mit dem geprüften Stand t09-f7 (make ci/dist/smoke grün,
 1183 Tests); Pakete stichprobenartig geprüft (`--version` 0.9.0, THIRD-PARTY-LICENSES enthalten).
+
+Entscheidung des Projektinhabers zu 434 (2026-12-24): alte Releases 0.5.0–0.8.0 erhalten einen Hinweis
+und die Lizenzdatei als Anhang (Projektinhaber lädt beim Pushen hoch); keine Neubauten.

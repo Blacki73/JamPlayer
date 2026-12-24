@@ -5458,3 +5458,5 @@ hls raw_mp3_segments_with_id3 (verschärft), menus filter_tests (mehr Filter).
 Angepasste Tests: keine.
 
 2026-12-24 Spec-Team: F7 zusammengeführt (c48da3d), Antworten 434–435; 0.9.0 wartet auf Freigabe.
+2026-12-24 Projektinhaber: 0.9.0 freigegeben; Merge nach main, Tag v0.9.0 (nicht gepusht).
+  Zu 434: Hinweis + Lizenzdatei an den alten Releases (dist/release-notes/).

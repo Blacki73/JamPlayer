@@ -2,6 +2,8 @@
 
 ## 0.9.0 – Testversion „Formate“ (2026-12-24)
 
+**Hinweis zu älteren Versionen:** Den Paketen 0.5.0–0.8.0 fehlten die Lizenzhinweise der MIT/BSD/Apache/ISC/Zlib-Bibliotheken; ab 0.9.0 vollständig enthalten. Die alten GitHub-Releases erhalten einen Hinweis und die Lizenzdatei als Anhang.
+
 Schwerpunkt: Formate (F1–F7) – Player und Skin-Editor als getrennte Pakete, neue verlustfreie
 und verlustbehaftete Formate, DSD, Tracker-Module und MIDI, eingebaute Encoder im Konverter;
 dazu die Fehlerbehebungen aus der Testversion 0.8.0 (Playlist, Titelleiste, Musikbibliothek,
