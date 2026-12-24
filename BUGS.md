@@ -841,3 +841,22 @@ Vorlage:
 - Ursache: Jede Frequenz hatte nur die Spaltenbreite des Schiebers (27 px), die Vorverstärkung 50 px; mit der Schrift des Skins reicht das nicht.
 - Lösung: Frequenzen abwechselnd in zwei Zeilen, je zwei Spalten breit um den Schieber zentriert; Vorverstärkung mit eigener Fläche (88 px); Fenster 690×356 statt 640×340.
 - Tests: owneq.rs `labels_do_not_overlap` (keine Überlappung, gemessene Textbreite passt, de/en), `hit_areas`.
+
+## BUG-061 Nachtrag (2026-12-24, Prüfliste 0.12.0)
+- Status: **wieder offen, teilweise**: Ausblenden über `PlaylistFrame.Visible` verkleinert das Fenster (verifiziert), **Abdocken** der Playlist verkleinert das Hauptfenster beim Projektinhaber aber weiterhin nicht (Messa).
+
+## BUG-072: Abgedockte Playlist: Knopf „Vollbild/Maximieren“ vergrößert das Hauptfenster statt der Playlist
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.12.0; Messa und Deep Dark)
+- Komponente(n): Fensteraktionen in abgedockten Formularen (U6), Aktion des Knopfs (vermutlich `Maximize`/`FullScreen` ohne Zielfenster)
+- Symptom: Der Maximieren-/Vollbild-Knopf im Kopf der abgedockten Playlist wirkt auf das Hauptfenster.
+- Erwartet: Fensteraktionen (Schließen, Minimieren, Maximieren/Vollbild, Verschieben, Größe ändern) wirken auf das Fenster, in dem der Knopf liegt; im eingedockten Zustand auf das Hauptfenster.
+
+## BUG-073: Eigene Dialoge ohne Hover- und Klick-Rückmeldung
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.12.0)
+- Komponente(n): eigene Oberflächen (Einstellungen, Equalizer-Fenster, Dialoge, Aufklapplisten und ihre Optionen, Reiter)
+- Symptom: Knöpfe, Reiter, Aufklapplisten und deren Einträge zeigen weder beim Überfahren noch beim Drücken eine Veränderung – gilt für alle eigenen Dialoge.
+- Erwartet: Zustände normal / Hover / gedrückt / deaktiviert / Tastaturfokus für alle Bedienelemente, Hover-Hervorhebung der Einträge in geöffneten Aufklapplisten, Farben aus dem Farbschema der eigenen Oberfläche (heller/dunkler als Grundfarbe, Akzent für gedrückt und Fokus).
+
+## BUG-074: M5: Playlist lässt sich nicht abdocken [UNBESTÄTIGT, ob Fehler]
+- Status: zu prüfen (Frage des Projektinhabers am 2026-12-24, Stand 0.12.0)
+- Befund Spec-Team (Skin-Daten): M5 nutzt wie Messa den Zustand `playlistframe.Docked` (Elemente nur im abgedockten Zustand sichtbar), die Playlist liegt in einer `LayoutDockSite` neben der Bibliothek. Ein Knopf mit Abdock-Aktion fehlt in beiden Skins. Ob und wie AIMP bei M5 das Abdocken anbietet, prüft das Spec-Team in der Referenzumgebung.

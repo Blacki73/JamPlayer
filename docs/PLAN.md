@@ -512,6 +512,9 @@ Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` �
 
 | Schritt | Inhalt |
 |---|---|
+| **D0a** | **BUG-061 Rest:** Abdocken der Playlist verkleinert das Hauptfenster (Andocken vergrößert) wie das Ausblenden |
+| **D0b** | **BUG-072:** Fensteraktionen wirken auf das Fenster des Knopfs (abgedockte Playlist maximiert sich selbst) |
+| **D0c** | **BUG-073:** Zustände normal/Hover/gedrückt/deaktiviert/Fokus für alle Bedienelemente der eigenen Oberflächen; zusammen mit D4 (gleiche Zeichenschicht) |
 | **D1** | Skalierungsfaktor je Fenster aus dem Desktop (winit `scale_factor`, Wayland fractional-scale, X11 Xft.dpi/Einstellung), Wechsel zwischen Bildschirmen |
 | **D2** | Einstellung „Skalierung: Automatisch / 100 / 125 / 150 / 175 / 200 %“ |
 | **D3** | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
