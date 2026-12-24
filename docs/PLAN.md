@@ -372,7 +372,7 @@ gilt nur für AIMP). Testdateien nur selbst erzeugt (Encoder im Container, Quell
 | **F3** | **Verlustbehaftete Formate:** Musepack (SV7/SV8), AC3 und DTS-Kern, Opus neu bewerten (Entscheidung 2026-12-22, Rückfrage 330); WMA nur nach Prüfung des Aufwands. **Umgesetzt (t09-f3):** Musepack SV8 (`musepack-rs`), AC-3/E-AC-3 (`oxideav-ac3`), DTS-Kern inkl. DTS in WAV (`oxideav-dts`), auch in MKA/MP4; Opus mit `symphonia-opus` hinter Feature `opus` (Vorgabe aus); SV7 abgelehnt, WMA nur eingeschätzt (Rückfragen 383–390) | – | Vergleich gegen Referenz-Dekodierung (Toleranz) |
 | **F4** | **DSD und Module:** DSF/DFF (DSD → PCM, optional DoP), Tracker-Module (MOD/S3M/XM/IT), MIDI mit SoundFont (Nutzer wählt SF2; Lizenzfrage einer mitgelieferten SoundFont als Rückfrage). **Umgesetzt (t09-f4):** Opus eingeschaltet (MPL-Hinweise in den Paketen); DSD eigene Wandlung (Einstellung „DSD → PCM“), Module über `xmrsplayer`, MIDI über `rustysynth` mit eigenem Sequenzer (Einstellung „SoundFont (MIDI)“); DST, DoP und mitgelieferte SoundFont nur als Rückfrage (391–398) | – | Tests mit eigenen Dateien |
 | **F5** | **Konverter:** eingebaute Encoder wo reines Rust reif (z. B. FLAC, WAV/AIFF), externe Encoder bleiben; neue Formate als Quelle. **Umgesetzt (t09-f5):** eingebaut und Vorgabe WAV, AIFF (eigene Schreiber), FLAC (`flac-codec`), WavPack verlustfrei (`oxideav-wavpack`); je Format „eingebaut“/„extern“ (`flac`, `wavpack`, `mac`, `oggenc`, `lame`, `opusenc`); neue Ziele AIFF, WavPack, Monkey's Audio (extern); Bit-Tiefe, Dither (TPDF), 88,2/96 kHz; DSD/Module/MIDI als Quelle geprüft. Opus/MP3/Vorbis/AAC in reinem Rust nur bewertet (Rückfragen 399–404) | – | Round-Trip-Tests, Gegenprobe `flac -t`/`-d`, `wvunpack -v`/`-r` |
-| **F6** | **Reste und Fehlerbehebung** (Entscheidung des Projektinhabers 2026-12-23): BUG-026–BUG-043 aus BUGS.md (Playlist, Titelleiste, Musikbibliothek, Eingabefelder, Skin-Editor), eigene Aktionsnamen (Zuordnung Original → JAMP), Tooltips; dazu Formatliste in Dateidialogen, Bibliothek/Tag-Editor für neue Formate, Dauer/Bitrate/Info-Anzeige, Gapless wo das Format es erlaubt | – | Tests |
+| **F6** | **Reste und Fehlerbehebung** (Entscheidung des Projektinhabers 2026-12-23): BUG-026–BUG-043 aus BUGS.md (Playlist, Titelleiste, Musikbibliothek, Eingabefelder, Skin-Editor), eigene Aktionsnamen (Zuordnung Original → JAMP), Tooltips, Podcasts-Playlist mit Gruppe je Podcast und Podcast-Suche (iTunes); dazu Formatliste in Dateidialogen, Bibliothek/Tag-Editor für neue Formate, Dauer/Bitrate/Info-Anzeige, Gapless wo das Format es erlaubt | – | Tests |
 | **F7** | **Freigabe 0.9.0** | – | Projektinhaber testet; Tag `v0.9.0` nur nach seiner Freigabe |
 
 Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
@@ -393,7 +393,9 @@ Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
   iTunes Search API `https://itunes.apple.com/search?media=podcast`), manuelle Feed-Adresse bleibt.
   Nutzungsbedingungen geprüft (performance-partners.apple.com/search-api): etwa 20 Abrufe/min, kein
   Schlüssel; Inhalte nur „to promote store content“ mit Badge/Link – Eignung für einen Player offen,
-  Entscheidung des Projektinhabers nötig.
+  **Entscheidung des Projektinhabers (2026-12-24):** iTunes als Quelle mit Vermerk „Suche über Apple
+  Podcasts“ und Link zur Podcast-Seite; Quelle austauschbar gebaut; manuelle Feed-Adresse bleibt.
+  Beide Podcast-Wünsche in F6c.
 - Fehlermeldungen BUG-026–BUG-043 (Testversion 0.8.0) siehe BUGS.md; Behebung in F6 (Entscheidung 2026-12-23).
 
 ## 5. Risiken
