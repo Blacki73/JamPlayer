@@ -5671,3 +5671,8 @@ Angepasste Tests: skinwin playlist_context_menu (neuer Eintrag „Deaktivieren�
   make ci unter Last vor der Prüfung „läuft weiter“ endete (zweimal rot, einzeln grün).
 - Vor dem Commit gefunden: der Podcast-Ort wurde erst nach set_settings gesetzt (pc_init
   dort), die Abos landeten am Standardort; jetzt davor (GUI-Test podcast_subscribe_stream_resume).
+
+2026-12-24  Merge t10-h5d (5461136): SQLite (jam-store), ~/.config/jamplayer, ACS4-Reste; make ci grün
+            (1266 Tests, Agent). Spec-Team-Nachmessung: WMP11 454 ms, WMP12BetaX 518 ms, 0 Warnungen.
+            Antworten 473–480; Nachtrag H5e: Übernahme im Hintergrund, schnelleres ganzes Speichern,
+            Datenbank-Sicherung (.bak, quick_check), Gruppieren prüfen.

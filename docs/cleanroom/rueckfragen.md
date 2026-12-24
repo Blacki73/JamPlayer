@@ -2173,3 +2173,33 @@ Zusammengeführt (e7ccd0e); Code identisch mit dem geprüften Stand t10-h5c (mak
 | 478 | 2026-12-24 | Antwort zu 470 (Leertaste [UNBESTÄTIGT: Taste]) | **Deaktivieren/Aktivieren:** Kontextmenü der Playlist „Deaktivieren“ (alle gewählten bzw. der fokussierte Eintrag schon deaktiviert: „Aktivieren“), nicht in intelligenten Playlists; deaktivierte Einträge in beiden Zeilen gedämpft (`FontDisabled` der Gruppe `menu`, sonst Zeile 2 mit halber Deckkraft – wie nicht verfügbare). Die Leertaste ist in JamPlayer (und als Vorgabe) Abspielen/Pause; daher neue belegbare Taste „Playlist: Einträge deaktivieren/aktivieren“ mit Vorgabe **Strg+Leertaste**. | Bitte entscheiden: Strg+Leertaste lassen, oder Leertaste in der Playlist für Deaktivieren (dann Abspielen/Pause nur außerhalb der Liste)? |
 | 479 | 2026-12-24 | Antwort zu 453–472 (WMP12BetaX unter 0,5 s) | **Ladezeit großer ACS4-Skins** ohne den echten Skin, am eigenen Muster (`bench_c_acs4_layouts`) gemessen und an zwei Stellen verbessert: (1) gelesene Layouts werden je Ladevorgang einmal vorbereitet (Dock-Bereiche, §7.9 und Nebenfenster laden dieselben Formulare mehrfach; je Lesen 10–25 ms); (2) die Bilder sichtbarer Objekte werden vor dem ersten Zeichnen auf bis zu 8 Kernen entpackt (verborgene bleiben gepackt). Muster mit 55 Gruppen: 352 → 286 ms (−19 %), mit 150 Gruppen (6,6 MB Layouts): 864 → 633 ms (−27 %; Formulare 503 → 362 ms, erstes Bild 199 → 84 ms). Übertragen auf WMP12BetaX (558 ms) wären das grob 410–450 ms; nicht nachgemessen. | Bitte mit `--skin-report` nachmessen (WMP11, WMP12BetaX). |
 | 480 | 2026-12-24 | PLAN H5d (Speichern der ganzen Bibliothek) | **Erstes Speichern dauert länger:** Die ganze Bibliothek zu schreiben (Übernahme aus JSON, erster Scan) kostet mit Volltextindex 0,95 s bei 50 000 bzw. 4,1 s bei 200 000 Titeln (JSON 66/211 ms). Beim ersten Einlesen eines Musikordners geschieht das im Einlese-Faden; die **einmalige Übernahme einer vorhandenen `library.json` beim ersten Start läuft dagegen vor dem Öffnen des Fensters** und verzögert diesen einen Start (Lesen, Schreiben, Laden: grob 2 s bei 50 000, 6 s bei 200 000 Titeln). Danach werden nur geänderte Zeilen geschrieben (18–23 ms statt 50–213 ms). Gemessen und verbessert: UPSERT statt `INSERT OR REPLACE` (bei vielen Indizes ein Vielfaches schneller), ab 2000 Zeilen Nebenindizes in derselben Transaktion neu anlegen, größerer Zwischenspeicher, seltener Zusammenführen des Index. | Bitte entscheiden, ob die Übernahme im Hintergrund laufen soll (Fenster sofort, Bibliothek erst danach) oder eine Fortschrittsanzeige bekommt. |
+
+### Antwort des Spec-Teams zu 473–480 (2026-12-24)
+
+Nachmessung (Release, Stand 5461136, `--skin-report`): WMP11 454 ms, WMP12BetaX 518 ms, WMP8/9/11Beta
+106–126 ms, EuphoriaLux 43 ms; Warnungen 0 bei allen 7 Skins; verbleibender Hinweis nur
+`NYL_Counter.Position` (EuphoriaLux).
+
+- **473:** So lassen. „Nur sichtbare Zeilen im Speicher“ wird ein eigener Schritt nach 0.10.0 (PLAN,
+  Nachlauf); für 0.10.0 kein Umbau. Die Mehrkosten beim Gruppieren (200 000: 26 → 40 ms) bitte kurz
+  untersuchen (etwa Modell nach dem Laden verdichten); nicht erzwingen, wenn ohne Umbau nicht erreichbar.
+- **474:** Einverstanden mit Zeilen und Prüfsummen. **Sicherung aber verlangt** (PLAN H5d „Sicherung“):
+  vor jeder Schema-Migration und beim Beenden höchstens einmal je 24 h eine Kopie
+  `jamplayer.db.bak` über `VACUUM INTO` in eine Zwischendatei mit anschließendem Umbenennen. Beim Öffnen
+  `PRAGMA quick_check`; schlägt sie fehl: Datei als `jamplayer.db.defekt-<Zeit>` beiseitelegen, Meldung,
+  aus `.bak` wiederherstellen (falls vorhanden), sonst leer beginnen. Änderungsmarke je Eintrag: später.
+- **475:** Bestätigt, auch JSON bei `--session …json` und Podcasts in `jamplayer.db` daneben.
+- **476, 477:** So lassen [UNBESTÄTIGT]; das Spec-Team prüft in der Bedienprobe nach 0.10.0.
+- **478:** Strg+Leertaste bleibt (Leertaste behält Abspielen/Pause).
+- **479:** Angenommen: 518 ms gilt für 0.10.0 als erreicht (Ziel 0,5 s im Messrauschen).
+- **480:** **Übernahme in den Hintergrund:** Fenster öffnet sofort mit der aus `library.json` gelesenen
+  Bibliothek (Lesen wie bisher, ≈ JSON-Startzeit); das Schreiben in die Datenbank läuft in einem
+  Hintergrund-Faden, Statuszeile „Bibliothek wird übernommen …“. Die Marke in `meta` erst nach dem
+  Abschluss setzen; bricht das Programm ab, wiederholt der nächste Start die Übernahme. Änderungen in der
+  Zwischenzeit gehen nicht verloren (nach Abschluss wie gewohnt als geänderte Zeilen schreiben).
+  Außerdem ganzes Speichern beschleunigen: Volltextindex nach Massen-Einfügen in einem Zug neu aufbauen
+  (`'rebuild'`) bzw. Index ohne eigene Inhalte. Richtwert ≤ 0,4 s bei 50 000 und ≤ 1,6 s bei 200 000
+  Titeln; nicht erreicht → mit Zahlen melden.
+
+Zusammengeführt (5461136); Code identisch mit dem geprüften Stand t10-h5d (make ci grün, 1266 Tests).
+Nachtrag als **H5e** auf `t10-h5e`.
