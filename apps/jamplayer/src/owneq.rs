@@ -20,16 +20,18 @@ use super::FormWindow;
 use crate::i18n::tr;
 
 /// Größe des Fensters.
-pub const OWN_EQ_SIZE: (u32, u32) = (640, 340);
+pub const OWN_EQ_SIZE: (u32, u32) = (690, 356);
 
 // Maße (Pixel)
 const ROW_Y: i32 = 52;
 const ROW_H: i32 = 24;
 const TRACK_TOP: i32 = 104;
 const LABEL_H: i32 = 16;
-const COL_W: i32 = 27;
-const PREAMP_X: i32 = 14;
-const BANDS_X: i32 = 66;
+const COL_W: i32 = 28;
+const PREAMP_X: i32 = 30;
+const BANDS_X: i32 = 104;
+/// Breite der Beschriftung der Vorverstärkung (S6: „Vorverst.“ nicht abgeschnitten).
+const PREAMP_LABEL_W: i32 = 88;
 const KNOB: (i32, i32) = (18, 8);
 const FOOT_BTN: (i32, i32) = (110, 24);
 
@@ -59,7 +61,20 @@ pub struct OwnEq {
 }
 
 fn track_bottom(size: (u32, u32)) -> i32 {
-    size.1 as i32 - jam_ui::FOOT_H - 8 - LABEL_H - 6
+    size.1 as i32 - jam_ui::FOOT_H - 8 - 2 * LABEL_H - 6
+}
+
+/// Fläche der Beschriftung unter Schieber `k` (S6): Bänder abwechselnd in zwei Zeilen, je zwei
+/// Spalten breit, damit lange Frequenzen („11.2k“, „16k“) nicht ineinanderlaufen; die
+/// Vorverstärkung hat eine eigene, breite Fläche.
+fn label_rect(k: usize, size: (u32, u32)) -> Rect {
+    let y = track_bottom(size) + 8;
+    let cx = column_x(k) + COL_W / 2;
+    if k == 0 {
+        return Rect::new(cx - PREAMP_LABEL_W / 2, y, PREAMP_LABEL_W, LABEL_H);
+    }
+    let row = ((k - 1) % 2) as i32;
+    Rect::new(cx - COL_W, y + row * LABEL_H, 2 * COL_W, LABEL_H)
 }
 
 /// Spalte (links) des Schiebers `k`.
@@ -145,6 +160,15 @@ fn freq_label(f: f32) -> String {
         }
     } else {
         format!("{f}")
+    }
+}
+
+/// Beschriftung unter Schieber `k`.
+fn slider_label(k: usize) -> String {
+    if k == 0 {
+        tr("eq.preamp").to_owned()
+    } else {
+        freq_label(BAND_FREQS[k - 1])
     }
 }
 
@@ -243,24 +267,7 @@ impl FormWindow {
                 if eq.enabled { c.select } else { c.head },
                 c.border,
             );
-            let label = if k == 0 {
-                tr("eq.preamp").to_owned()
-            } else {
-                freq_label(BAND_FREQS[k - 1])
-            };
-            let lw = if k == 0 {
-                BANDS_X - PREAMP_X - 2
-            } else {
-                COL_W
-            };
-            let lx = if k == 0 { PREAMP_X } else { x };
-            draw_text(
-                &mut s,
-                &look,
-                &small,
-                &label,
-                Rect::new(lx, bottom + 8, lw, LABEL_H),
-            );
+            draw_text(&mut s, &look, &small, &slider_label(k), label_rect(k, size));
             // Wert über dem Schieber
             draw_text(
                 &mut s,
@@ -418,5 +425,29 @@ mod tests {
         assert_eq!(freq_label(31.0), "31");
         assert_eq!(freq_label(1400.0), "1.4k");
         assert_eq!(freq_label(22000.0), "22k");
+    }
+
+    /// S6: Beschriftungen überlappen nicht und passen in ihre Fläche (beide Sprachen); alles
+    /// innerhalb des Fensters, über der Fußleiste.
+    #[test]
+    fn labels_do_not_overlap() {
+        let s = OWN_EQ_SIZE;
+        let look = jam_skin_engine::menu::MenuLook::fallback(Default::default());
+        let (_, look) = jam_ui::palette(&look);
+        let st = style(&look, false);
+        for lang in [crate::i18n::Lang::De, crate::i18n::Lang::En] {
+            crate::i18n::set_lang(lang);
+            let rects: Vec<Rect> = (0..=BANDS).map(|k| label_rect(k, s)).collect();
+            for (k, r) in rects.iter().enumerate() {
+                assert!(r.x >= 0 && r.right() <= s.0 as i32, "{k}: {r:?}");
+                assert!(r.bottom() <= s.1 as i32 - jam_ui::FOOT_H, "{k}: {r:?}");
+                let w = jam_ui::measure(&look, &st, &slider_label(k));
+                assert!(w <= r.w, "{k} {:?}: {w} > {}", slider_label(k), r.w);
+                for (j, o) in rects.iter().enumerate().skip(k + 1) {
+                    assert!(r.intersect(o).w <= 0 || r.intersect(o).h <= 0, "{k}/{j}");
+                }
+            }
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::De);
     }
 }

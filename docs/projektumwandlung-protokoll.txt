@@ -5917,3 +5917,14 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Sichtprüfung Spec-Team (Messa): Playlist ein/aus ändert Höhe 247↔643; Equalizer ohne Skin-Formular
             öffnet eigenes Fenster; Bibliothekstexte grau wie AIMP. Offen: PipeWire-Name und Wayland-Symbol am
             System des Projektinhabers.
+
+2026-12-24 Implementierungs-Team: S6 Freigabe 0.12.0 vorbereitet (Branch t12-s6 auf testversion-0.12).
+            Version 0.12.0 (Workspace, Cargo.lock, Hilfe „Testversion 0.12“, metainfo Player und
+            Skin-Editor), CHANGELOG 0.12.0 mit Datum, Hinweis zum Update und Bekannten Grenzen,
+            README mit Status, Paketnamen und „Prüfliste 0.12.0“ (PipeWire-Name, Wayland-Symbol mit
+            AppImage, Geräteliste, Terminal-Fußzeile, Messa abdocken u. a.). BUG-071: Beschriftungen
+            im eigenen Equalizer-Fenster überlappten – Frequenzen in zwei Zeilen, breitere Fläche
+            für „Vorverst.“, Fenster 690×356 (Bild unter spec-ref nicht angesehen, nach der
+            Beschreibung behoben). Lizenzlisten neu erzeugt (unverändert), make audit ohne Funde,
+            make msrv grün.
+            Angepasste Tests: keine (winvis.rs prüft die Größe über OWN_EQ_SIZE).
