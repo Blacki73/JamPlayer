@@ -387,6 +387,13 @@ Branch: `testversion-0.9` (ab `main`), Schritte als `t09-fN`.
 - **Skin-Editor mit dem Original vergleichen:** je geladenem Skin Aussehen und Eigenschaften gegen den
   Original-Editor prüfen (Spec-Team, E0-Fortsetzung).
 - **Eigenes Symbol für den Skin-Editor:** liefert der Projektinhaber (Rückfrage 375).
+- **Podcasts in eigener Playlist** (2026-12-24): Folgen landen in einer Playlist „Podcasts“ (nicht „Radio“);
+  Gruppe = Titel des Podcasts (in der Albumansicht als Albumname), darunter die ungehörten Folgen.
+- **Podcast-Suche zum Abonnieren** (2026-12-24): Suche über ein Verzeichnis (Vorschlag des Projektinhabers:
+  iTunes Search API `https://itunes.apple.com/search?media=podcast`), manuelle Feed-Adresse bleibt.
+  Nutzungsbedingungen geprüft (performance-partners.apple.com/search-api): etwa 20 Abrufe/min, kein
+  Schlüssel; Inhalte nur „to promote store content“ mit Badge/Link – Eignung für einen Player offen,
+  Entscheidung des Projektinhabers nötig.
 - Fehlermeldungen BUG-026–BUG-043 (Testversion 0.8.0) siehe BUGS.md; Behebung in F6 (Entscheidung 2026-12-23).
 
 ## 5. Risiken
