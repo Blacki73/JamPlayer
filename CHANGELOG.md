@@ -14,6 +14,10 @@
 - **Eigenes Equalizer-Fenster (S8, BUG-066):** Skins ohne Equalizer-Formular (etwa Deep Dark,
   Messa) öffnen über „Equalizer“ ein eigenes Fenster mit allen Reglern, Ein/Aus,
   Voreinstellungen und Zurücksetzen (Rückfrage 506).
+- **AppImage: Desktop-Integration (S12, BUG-069):** Ohne installierte Desktop-Datei legt das
+  AppImage beim Start eine eigene unter `~/.local/share/applications` an (mit Symbolen), damit
+  die Anwendungsleiste unter Wayland das JamPlayer-Symbol zeigt; abschaltbar mit
+  `appimage_desktop_integration = false` (Rückfrage 511).
 
 ### Geändert
 
@@ -22,6 +26,12 @@
   keine Bewertung (Rückfrage 505).
 - **Hauptmenü „Musikbibliothek“ (S8, BUG-066):** schaltet bei eingebetteter Bibliothek den
   Bereich `MusicLibraryFrame`; „Musikbibliothek“ und „Equalizer“ sind nicht mehr ausgegraut.
+- **PipeWire (S11, BUG-068):** Der Wiedergabestrom heißt „JAM|Player“, mit Symbol und
+  Medienrolle Musik (Rückfrage 510).
+- **Geräteauswahl (S13, BUG-070):** kurze Liste – Systemstandard, PipeWire/PulseAudio (falls
+  vorhanden), je Kartenausgang ein Eintrag „Karte – Ausgang“; „Alle ALSA-Geräte anzeigen“ in
+  den Einstellungen bzw. `--list-devices --all` zeigt zusätzlich die direkten Zugänge (`hw:`,
+  bit-genau) und den Rest. Ein gespeichertes Gerät bleibt gültig (Rückfrage 512).
 
 ### Behoben
 
@@ -39,6 +49,8 @@
 - **Bibliothek: Schriftfarben (S10, BUG-065):** Zeilen in `RowColorText`, fokussiert/ausgewählt
   in `RowColorFocusedText`/`RowColorSelectedText(Inactive)`, unter der Maus in
   `RowColorHoveredText` statt schwarz (Rückfrage 509).
+- **Wayland-Symbol (S12, BUG-069):** Fenster schicken ihr Bild zusätzlich über
+  `xdg-toplevel-icon-v1`, wo der Compositor es anbietet.
 
 ## 0.11.0 – Testversion „Rückmeldungen“ (2026-12-24)
 

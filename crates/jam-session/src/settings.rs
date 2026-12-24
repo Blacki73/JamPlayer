@@ -54,6 +54,14 @@ pub struct Settings {
     /// Bewertungen auch in die Tags der Dateien schreiben (W1, Vorgabe aus).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub library_write_ratings: bool,
+    /// S12 (BUG-069): als AppImage ohne installierte Desktop-Datei eine eigene unter
+    /// `~/.local/share/applications` anlegen (Symbol in der Anwendungsleiste unter Wayland;
+    /// Vorgabe an, `false` entfernt die eigene wieder).
+    #[serde(skip_serializing_if = "is_true")]
+    pub appimage_desktop_integration: bool,
+    /// S13 (BUG-070): Geräteauswahl zeigt alle ALSA-Geräte statt der kurzen Liste.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub output_device_all: bool,
     /// Zuletzt gewählte Einstellungen des Schlaftimers (X3). Ein laufender Timer übersteht
     /// keinen Neustart.
     #[serde(skip_serializing_if = "SleepSettings::is_default")]
@@ -675,6 +683,8 @@ impl Default for Settings {
             shortcuts: BTreeMap::new(),
             library_folders: Vec::new(),
             library_write_ratings: false,
+            appimage_desktop_integration: true,
+            output_device_all: false,
             sleep: SleepSettings::default(),
             alarm: AlarmSettings::default(),
             convert: ConvertSettings::default(),

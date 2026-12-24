@@ -5903,3 +5903,12 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             subscribe_stream_resume_played_download, progress_resume_sort_and_menus (dieselbe Sperre);
             tui.rs keys_move_queue_search_delete_lock unverändert (F3 öffnet jetzt die Suche);
             testskin.rs acs4_frames (Reihenfolge der Dock-Bereiche: PLSite vor MLSite).
+
+2026-12-24 Implementierungs-Team: 0.12.0 S11–S13 auf t12-s1 (testversion-0.12 hineingeholt).
+            S11 PipeWire-Name „JAM|Player“ mit Symbol und Rolle Musik über PIPEWIRE_ALSA
+            (einmaliger exec-Neustart beim Start, Rückfrage 510). S12 Wayland-Symbol: app_id für
+            alle Fenster geprüft, Fensterbild über xdg-toplevel-icon-v1, abschaltbare Desktop-
+            Integration des AppImage unter ~/.local/share (Rückfrage 511); .deb geprüft.
+            S13 kurze Geräteliste, „Alle ALSA-Geräte anzeigen“, --list-devices --all (Rückfrage 512).
+            Angepasste Tests: keine (Schalter „Alle ALSA-Geräte“ steht am Ende der Seite
+            Wiedergabe, die übrigen Zeilen behalten ihre Lage).

@@ -15,13 +15,7 @@ pub struct DeviceOutput {
     stream: Option<cpal::Stream>,
 }
 
-/// Name und Kennung eines Ausgabegeräts.
-#[derive(Debug, Clone)]
-pub struct DeviceEntry {
-    pub id: String,
-    pub name: String,
-    pub is_default: bool,
-}
+pub use crate::devices::{DeviceEntry, DeviceKind};
 
 fn out_err(e: impl std::fmt::Display) -> AudioError {
     AudioError::Output(e.to_string())
@@ -60,28 +54,35 @@ pub fn take_alsa_messages() -> String {
     ALSA_MESSAGES.with_borrow_mut(std::mem::take)
 }
 
-/// Listet die Ausgabegeräte des Standard-Hosts (ALSA).
+/// Listet die Ausgabegeräte des Standard-Hosts (ALSA), geordnet nach Art (S13, siehe
+/// [`crate::devices`]); die kurze Liste liefert [`crate::devices::short_list`].
 pub fn list_devices() -> Result<Vec<DeviceEntry>> {
     quiet_alsa(list_devices_inner)
 }
 
 fn list_devices_inner() -> Result<Vec<DeviceEntry>> {
     let host = cpal::default_host();
-    let default_id = host.default_output_device().and_then(|d| d.id().ok());
-    let mut list = Vec::new();
+    let default_id = host
+        .default_output_device()
+        .and_then(|d| d.id().ok())
+        .map(|id| id.to_string());
+    let mut raw = Vec::new();
     for d in host.output_devices().map_err(out_err)? {
         let Ok(id) = d.id() else { continue };
-        let name = d
-            .description()
-            .map(|desc| desc.to_string())
-            .unwrap_or_else(|_| id.to_string());
-        list.push(DeviceEntry {
-            is_default: Some(&id) == default_id.as_ref(),
+        let desc = d.description().ok().map(|desc| {
+            let lines: Vec<&str> = desc.extended().collect();
+            if lines.is_empty() {
+                desc.name().to_owned()
+            } else {
+                lines.join("\n")
+            }
+        });
+        raw.push(crate::devices::RawDevice {
             id: id.to_string(),
-            name,
+            desc,
         });
     }
-    Ok(list)
+    Ok(crate::devices::classify(&raw, default_id.as_deref()))
 }
 
 impl DeviceOutput {

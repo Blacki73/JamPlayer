@@ -803,20 +803,26 @@ Vorlage:
 - Tests: order.rs `previous_skips_disabled_entries`.
 
 ## BUG-068: PipeWire zeigt die Wiedergabe als „PipeWire ALSA [jamplayer]“
-- Status: offen (Wunsch des Projektinhabers am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S11, 2026-12-24; Rückfrage 510, Bestätigung am System mit PipeWire offen)
 - Komponente(n): jam-audio (Ausgabe über ALSA → pipewire-alsa)
 - Symptom: In PipeWire-Werkzeugen (Lautstärkeregelung, Patchbay) heißt der Strom „PipeWire ALSA [jamplayer]“.
 - Erwartet: Anzeigename **„JAM|Player“** (Wunsch des Projektinhabers), passendes Symbol (`application.icon-name` = App-ID), Medienrolle Musik.
 - Hinweise [UNBESTÄTIGT, vom Agenten zu prüfen]: pipewire-alsa übernimmt Knoteneigenschaften aus Umgebungsvariablen (`PIPEWIRE_ALSA` bzw. `PIPEWIRE_PROPS`, z. B. `application.name`, `node.description`, `media.role`); ein Setzen im eigenen Prozess ist in Rust 2024 `unsafe` (`set_var`) – daher vor dem Start setzen (Startskript/`AppRun`, .desktop-`Exec` oder Neustart des Prozesses mit gesetzter Umgebung) oder eine Schnittstelle mit Eigenschaften nutzen. Bei PulseAudio/ALSA ohne PipeWire darf nichts brechen.
+- Ursache: Ohne eigene Eigenschaften benennt das ALSA-Modul von PipeWire den Strom nach dem Programmnamen.
+- Lösung: `pwprops.rs` – beim Programmstart einmaliger Neustart (`exec`, gleiche PID) mit `PIPEWIRE_ALSA` (`application.name`/`node.description`/`media.name` = „JAM|Player“, `application.icon-name` = App-ID, `media.role` = Music), nur wenn die Variable fehlt; ohne `unsafe`.
+- Tests: pwprops.rs `properties_and_restart_rule`.
 
 ## BUG-069: Anwendungsleiste zeigt unter Wayland das allgemeine Wayland-Symbol statt des JamPlayer-Symbols
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0)
+- Status: behoben in 0.12.0 (S12, 2026-12-24; Rückfrage 511, Sichtprüfung offen)
 - Komponente(n): jam-render/icon.rs (`app_id` = `io.github.blacki73.JamPlayer`), Pakete (.desktop, Symbole)
 - Symptom: In der Anwendungsleiste erscheint ein Wayland-Symbol. Beobachtet mit dem **AppImage** (Rückmeldung des Projektinhabers); .deb nicht geprüft.
 - Hinweise: Unter Wayland findet die Leiste das Symbol über die Desktop-Datei mit dem Namen der `app_id`. Zu prüfen [UNBESTÄTIGT]: (1) wird `xdg_toplevel.set_app_id` für alle Fenster tatsächlich gesendet (auch Nebenfenster, abgedockte Playlist)? (2) beim AppImage gibt es keine installierte Desktop-Datei – dann Symbol über das Protokoll `xdg-toplevel-icon-v1` (falls vom Compositor angeboten) oder einmalige, abschaltbare Desktop-Integration nach `~/.local/share/applications` und `~/.local/share/icons`; (3) .deb: Desktop-Datei und Symbole an den richtigen Orten.
+- Ursache: Das AppImage bringt seine Desktop-Datei nur im eigenen Abbild mit; ohne installierte Datei findet die Leiste kein Symbol zur `app_id`. `app_id` war für alle Fenster gesetzt; das .deb installiert Desktop-Datei und Symbole richtig.
+- Lösung: Fensterbild über `xdg-toplevel-icon-v1` (winit `with_window_icon`, nur Wayland); `deskint.rs` legt im AppImage ohne vorhandene Desktop-Datei eine eigene samt Symbolen unter `~/.local/share` an (abschaltbar, `appimage_desktop_integration`).
+- Tests: deskint.rs `appimage_desktop_integration`, `places_from_env`; icon.rs `embedded_icons` (PNG-Dateien, Fensterbild).
 
 ## BUG-070: Geräteauswahl zeigt alle ALSA-Namen (rund 80 Einträge, viele doppelt oder unbrauchbar)
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0; System mit PipeWire, pipewire-alsa/-pulse/-jack)
+- Status: behoben in 0.12.0 (S13, 2026-12-24; Rückfrage 512) – gemeldet vom Projektinhaber am 2026-12-24, Stand 0.11.0; System mit PipeWire, pipewire-alsa/-pulse/-jack
 - Komponente(n): jam-audio (Geräteliste), Einstellungen „Ausgabegerät“ (Aufklappliste, R6), `--list-devices`
 - Symptom: Die Liste enthält ALSA-Erweiterungen (null, lavrate, samplerate, speexrate, speex, upmix, vdownmix, jack, oss), je Karte hw/plughw/hdmi/dmix/front/sysdefault/surround21…71/iec958/usbstream, und alle hw/plughw nochmals mit Kartennummer statt Kartenname (`CARD=0`, `CARD=2` …).
 - Erwartet (Spec-Team):
@@ -825,3 +831,5 @@ Vorlage:
   3. Immer ausgeblendet: Einträge mit Kartennummer, wenn derselbe Ausgang mit Kartennamen vorhanden ist; `usbstream`; reine Eingabe-/Umwandlungs-Erweiterungen (`null`, `*rate`, `speex`, `upmix`, `vdownmix`) außer unter „Alle“.
   4. Ein gespeichertes Gerät, das nicht in der kurzen Liste steht, bleibt gültig und wird als eigener Eintrag gezeigt.
 - [UNBESTÄTIGT] Eine echte PipeWire-Geräteliste (Senken mit ihren Beschreibungen) bräuchte eine eigene PipeWire-/Pulse-Ausgabe; vorgemerkt für später, nicht Teil dieses Fehlers.
+- Lösung: `jam-audio/devices.rs` ordnet die Namen (Systemstandard, Soundserver, `plughw` je Kartenausgang, `hw`, Rest), blendet Kartennummern mit benanntem Gegenstück und `usbstream` aus; `short_list` für die kurze Liste mit gespeichertem Gerät; Schalter „Alle ALSA-Geräte anzeigen“, `--list-devices --all`.
+- Tests: devices.rs `short_list_one_entry_per_output`, `all_list_direct_then_rest_without_duplicates`, `saved_device_outside_short_list_stays`; settingsctl.rs `device_options_short_all_and_saved`; settingswin.rs `device_all_toggle_and_direct_note`.

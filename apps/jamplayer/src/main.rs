@@ -14,6 +14,7 @@ mod actnames;
 mod clock;
 mod convwin;
 mod covers;
+mod deskint;
 mod desktop;
 mod i18n;
 mod infowin;
@@ -23,6 +24,7 @@ mod msgwin;
 mod namewin;
 mod pcsearch;
 mod pcwin;
+mod pwprops;
 mod radio;
 mod rbrowser;
 mod rbwin;
@@ -77,6 +79,8 @@ struct Args {
     device: Option<String>,
     volume: f32,
     list_devices: bool,
+    /// `--list-devices --all` (S13)
+    list_all: bool,
     render: Option<PathBuf>,
     rate: u32,
     channels: u16,
@@ -124,6 +128,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "--new-instance",
     "--list-presets",
     "--list-devices",
+    "--all",
     "--render",
     "--rate",
     "--channels",
@@ -206,6 +211,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
         device: None,
         volume: 1.0,
         list_devices: false,
+        list_all: false,
         render: None,
         rate: 44_100,
         channels: 2,
@@ -261,6 +267,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 return Ok(None);
             }
             "--list-devices" => a.list_devices = true,
+            "--all" => a.list_all = true,
             "--list-presets" => a.list_presets = true,
             "--no-limiter" => a.dsp.limiter = false,
             "--skip-silence" => a.playback.silence.enabled = true,
@@ -446,6 +453,9 @@ fn load_settings(session_file: Option<&std::path::Path>) -> jam_session::setting
 }
 
 fn main() -> ExitCode {
+    // S11 (BUG-068): Name, Symbol und Rolle des Stroms in PipeWire (einmaliger Neustart mit
+    // `PIPEWIRE_ALSA`, vor allen Fäden)
+    pwprops::restart_with_properties(jam_render::icon::APP_ID);
     // Sprache (V5): Einstellung am Standardort, sonst LANG; nach den Optionen die Einstellung
     // neben der gewählten Sitzungsdatei
     let default_lang = jam_session::settings::default_path()
@@ -481,7 +491,7 @@ fn main() -> ExitCode {
         run_list_presets();
         Ok(())
     } else if args.list_devices {
-        run_list()
+        run_list(args.list_all, settings.output_device.as_deref())
     } else if args.files.is_empty() && (args.render.is_some() || args.session_file.is_none()) {
         eprint!("{}\n\n{}", i18n::tr("cli.no_files"), help());
         return ExitCode::from(2);
@@ -499,10 +509,29 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_list() -> Result<(), String> {
-    for d in list_devices().map_err(|e| e.to_string())? {
+/// `--list-devices` (S13, BUG-070): kurze Liste, mit `--all` alle ALSA-Geräte; ein
+/// gespeichertes Gerät erscheint auch außerhalb der kurzen Liste.
+fn run_list(all: bool, saved: Option<&str>) -> Result<(), String> {
+    let full = list_devices().map_err(|e| e.to_string())?;
+    let list = if all {
+        full
+    } else {
+        jam_audio::short_list(&full, saved)
+    };
+    let mut direct = false;
+    for d in &list {
         let mark = if d.is_default { "*" } else { " " };
-        println!("{mark} {:<30} {}", d.id, d.name);
+        direct |= d.kind == jam_audio::DeviceKind::Direct;
+        println!(
+            "{mark} {:<36} {}",
+            d.id,
+            skinwin::settingsctl::device_label(d)
+        );
+    }
+    if direct {
+        println!("\n{}", i18n::tr("set.device.direct_note"));
+    } else if !all {
+        println!("\n{}", i18n::tr("cli.list_all_hint"));
     }
     Ok(())
 }
@@ -600,6 +629,8 @@ fn desktop_or_hand_over(args: &Args) -> Option<Option<desktop::Desktop>> {
 }
 
 fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<(), String> {
+    // S12 (BUG-069): AppImage ohne Desktop-Datei – eigene anlegen (abschaltbar)
+    deskint::on_start(settings.appimage_desktop_integration);
     // R3 (BUG-057): SIGTERM/SIGINT/SIGHUP beenden geordnet (zweites Signal sofort); S5
     // (BUG-060): im AppImage auch das Ende der Laufzeit
     signals::install();
