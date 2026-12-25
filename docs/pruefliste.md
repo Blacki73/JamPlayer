@@ -7,6 +7,17 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3
+
+Rückmeldungen nach 0.14.2. Pakete in `dist/` mit 0.14.3 im Namen.
+
+- [ ] **Dateidialog aus Eingabefeld:** Einstellungen › Zielordner für Radioaufnahmen anklicken: Fenster behält seine Größe, Schließen-Knopf wirkt danach (BUG-109). Falls nicht: welches Fenster, größer/kleiner, öffnet sich ein Ordnerdialog des Desktops oder eine Meldung?
+- [ ] **Skin-Editor Zoom:** Vorschau bei allen Zoomstufen inkl. 130 %: Rahmen passen, Elemente lassen sich anklicken, ziehen und in der Größe ändern (BUG-110).
+- [ ] **Skin-Editor verwendete Ressourcen:** Messa öffnen, `mwbMenu` wählen: Kette `Skin.TextureEx.Button.Menu` → `…MenuResource` → Bildsatz → Varianten -120/-144/-192 sichtbar und anklickbar (BUG-111).
+- [ ] **Bibliothek M5/Messa:** Zeile beim Überfahren lesbar (keine Hervorhebung, wie im Skin vorgesehen) (BUG-107/108).
+- [ ] **Sortieren nach Album:** Gruppenüberschriften zeigen den Albumnamen (BUG-106).
+- [ ] **Playlist-Kontextmenü:** „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“ (W-6).
+
 ## Prüfliste 0.14.2
 
 Korrekturen und Wünsche aus der Prüfliste 0.14.1. Pakete in `dist/` mit 0.14.2 im Namen.
