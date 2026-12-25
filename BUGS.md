@@ -1123,6 +1123,8 @@ Vorlage:
 **Grenze:** Erzwungene Skalierung, die nicht zum Ausgabefaktor passt (130 % auf Faktor 2), rundet über die Größe des Compositors: ±1–4 px (z. B. 560 × 231), ungerade Puffergrößen bei Puffer-Faktor 2 (Rückfrage 544).
 **Status:** behoben (0.14.2, t142-n2; Bestätigung am echten System offen, Rückfrage 544).
 
+
+**Nachtrag Prüfliste 0.14.2 (Projektinhaber, Wayland 130 %):** noch nicht ok; Behebung für Ausgabefaktor 2 (N2) reicht am echten System nicht. Vom Projektinhaber zurückgestellt („kümmern wir uns später drum“). Offen: Skalierungseinstellung (Automatisch/fest) und gebrochener Faktor des Compositors (Rückfrage 544).
 ## BUG-100 – Lesezeichen von Radiosendern: kryptischer Name, nicht in der Bibliothek
 
 **Gemeldet:** Prüfliste 0.14.1. Ein aus der Radio-Playlist hinzugefügtes Lesezeichen erscheint im Lesezeichen-Menü des Hauptfensters mit einem Namen wie `regc-90s90srnb9791660-mp3-192-2459421` (letzter Teil der Stream-Adresse) und fehlt im Reiter „Lesezeichen“ der Musikbibliothek.
@@ -1184,3 +1186,5 @@ Vorlage:
 - W-2: Zeile 2 einer Podcast-Folge in der Playlist: Datum `:: Dauer` (was bekannt ist; Datum nach Antwort 543 in Ortszeit, Deutsch `TT.MM.JJJJ`, Englisch `JJJJ-MM-TT`, auch im Podcast-Fenster; t142-n2, Test `date_format_per_language`), statt Format/Abtastrate/Größe (`TrackData::second_line`). Datum als Sortierschlüssel gibt es schon (Sortieren › Datum, vergleicht jetzt Zeitpunkte, BUG-104). Test: `pcctl.rs` `podcast_playlist_sorted_by_publication_time`.
 - W-3: Lesezeichen-Menü zeigt rechts den Typ (Datei/Podcast/Radio), die Bibliothek in der Spalte „Labels“ des Reiters „Lesezeichen“. Tests: `skinwin.rs` `delete_sort_and_bookmark_menus`, `mlwin.rs` `bookmarks_tab_lists_urls_and_removes_bookmarks`.
 - W-4: Spaltenköpfe 5 px höher (`theme-jamdark.md` v0.5; Theme-Baukette kennt dafür `content="l,t,r,b"`). Tests: `winvis.rs` `jamdark_library_header_taller`, `jam-tools` `theme`-Test.
+
+- **W-5 JAM Dark:** Spaltenköpfe der Bibliothek noch etwas mehr Innenabstand (Prüfliste 0.14.2; nach W-4 +5 px „ok, aber gerne noch etwas mehr padding“).
