@@ -36,3 +36,4 @@ Geplante Specs (Reihenfolge = Priorität):
 - `skin-library.md` v0.1 – Musikbibliothek im Skin (`MusicLibraryFrame`)
 | `jamps-format.md` | Eigenes Skinformat `.jamps` (ACS5-Aufbau, Signatur JAMS, Erweiterungen, `jam.LevelMeter`) | v0.2 (2026-12-25) |
 | `theme-jamdark.md` | Mitgelieferter Standard-Skin JAM Dark | v0.2 (2026-12-25) |
+| `ui-scaling.md` | Skalierung (HiDPI): Faktor, Bildvarianten, Kantenregel, Fenster, eigene Oberflächen | v0.1 (2026-12-25) |

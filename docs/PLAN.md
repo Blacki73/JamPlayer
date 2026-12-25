@@ -508,7 +508,7 @@ Weitere Meldungen des Projektinhabers nach 0.11.0 (BUG-060–063, W7, W8).
 ## Meilenstein Testversion v0.13.0 „Skalierung und JAM Dark“ (geplant, Entscheidungen des Projektinhabers 2026-12-24/25)
 
 Anlass: Projektinhaber nutzt 4K mit 130 % Desktop-Skalierung; JamPlayer zeichnet fest mit 100 % (T1, Rückfrage 128).
-Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` §4, `ui-window.md`.
+Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 
 | Schritt | Inhalt |
 |---|---|

@@ -5947,3 +5947,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Wunsch Projektinhaber für JAM Dark: mehr Titelinformationen neben dem Cover, Pegelanzeige rechts der
             Dateiinfo. jamps-format.md v0.2 (erste Erweiterung jam.LevelMeter, optional; ACS5-Export entfernt
             optionale Erweiterungen), theme-jamdark.md v0.2 (§5.1 Informationsblock, Pegelanzeige).
+
+2026-12-25  Spec ui-scaling.md v0.1 (Skalierung, 0.13.0 D1–D6). Beobachtung: AIMP unter Wine mit LogPixels 144
+            skaliert nicht (Messa 562×247 unverändert) – Regeln daher eigene Festlegungen; Wine-Registry und
+            AIMP.ini danach zurückgesetzt.
