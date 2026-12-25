@@ -6136,3 +6136,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Antwort zu Rückfrage 534: Übergangslösung bestätigt.
             Angepasste Tests: keine; neu: mlwin.rs embedded_library_found_by_controls
             (Muster testskin::acs5_forms_embedded_ml_as("ml")).
+
+2026-12-25  Merge t14-n6 (Spaltenköpfe, JAM-Dark-InitialVisible) und t14-n7 (Bibliothek an MLTable/MLGroupingTree
+            erkannt). Prüfung mit echtem M5 (Spec-Team): Bibliothek geladen (5 Titel), Sortieren per Spaltenkopf,
+            Reiter wechseln – BUG-082 bestätigt behoben.
