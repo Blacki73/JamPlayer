@@ -1201,10 +1201,11 @@ Vorlage:
 ## BUG-107 – M5: Hervorhebung beim Überfahren in der Musikbibliothek weiß auf weiß
 
 **Gemeldet:** nach 0.14.2. Beim Überfahren einer Zeile in der Bibliothek (Tabelle/Baum) sind Hintergrund und Text weiß; der Text ist unlesbar. Verdacht [UNBESTÄTIGT]: Hot-Zustand nimmt Textfarbe bzw. Hintergrund aus falscher Quelle (z. B. Auswahlfarbe statt Hot-Farbe der Liste, oder Schrift „Hot“ fehlt → weiß).
-**Status:** behoben in 0.14.3 (t143-n1), Übergangslösung bis Rückfrage 545.
+**Status:** behoben in 0.14.3 (t143-n1, nach Antwort 545 überarbeitet in t143-n2).
 **Ursache:** JamPlayer zeichnet für die Zeile unter der Maus keinen eigenen Hintergrund (keine Spec beschreibt einen), nahm aber seit S10 (BUG-065) die Textfarbe `RowColorHoveredText` der Stilgruppe. Diese Farbe ist für den Hot-Hintergrund des Skins gedacht; auf dem normalen Listenhintergrund ist sie in M5 weiß auf weiß, in Messa dunkelgrau auf dunkelgrau.
-**Lösung:** Unter der Maus gilt die normale Zeilenfarbe (`RowColorText`, ohne sie die Farbe der `Font`); die Zeile bekommt eine leichte Fläche in dieser Farbe (Deckkraft 0x28, wie die Auswahl mit 0x50 [Festlegung]). `RowColorHoveredText` kommt zurück, sobald der Hot-Hintergrund bekannt ist (Rückfrage 545).
-**Tests:** `list_controls.rs` `library_rows_use_row_text_colors` (angepasst).
+**Lösung (t143-n1, Übergang):** normale Zeilenfarbe und eine eigene Fläche mit Deckkraft 0x28.
+**Lösung (t143-n2, Antwort 545):** Ursache laut Spec-Team: M5 und Messa verweisen bei `RowColorHovered` und `RowColorHoveredText` auf `Skin.Color.None` (Value 0, durchsichtig); die durchsichtige Farbe wurde als echte Textfarbe genommen. Jetzt: `RowColorHovered` wird nach Zeilen-/Wechselfarbe und vor Auswahl/Fokus gezeichnet, `RowColorHoveredText` gilt als Textfarbe – beide nur mit Alpha > 0, sonst normale Textfarbe ohne Fläche. Die eigene Fläche 0x28 entfällt. Regel in `skin-list-controls.md` §3.1 nachgetragen. Die Playlist hat keine `RowColor*`-Eigenschaften und keinen Hover-Zustand; sie braucht die Regel nicht (Rückfrage 547).
+**Tests:** `list_controls.rs` `library_rows_use_row_text_colors` (angepasst: Farben gesetzt → Hintergrund und Text unter der Maus), neu `library_hover_with_transparent_colors_draws_nothing`.
 
 ## BUG-108 – Messa: Hervorhebung beim Überfahren in der Musikbibliothek dunkelgrau auf dunkelgrau
 

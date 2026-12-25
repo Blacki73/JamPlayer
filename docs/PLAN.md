@@ -527,6 +527,13 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
 
+## Meilenstein Testversion v0.14.3 (Freigabe vorbereitet t143-n2)
+
+| Schritt | Inhalt |
+|---|---|
+| **N1** *(erledigt, t143-n1)* | Prüfliste 0.14.2: BUG-106 (Gruppen nach Album), BUG-107/108 (Hervorhebung in der Bibliothek), BUG-109 abgesichert (Dialoge fester Größe), BUG-110/111 (Skin-Editor: Zoom der Vorschau, Ressourcenkette), W-6 (alle Gruppen ein-/ausklappen) |
+| **N2** *(erledigt, t143-n2)* | Antwort 545: `RowColorHovered`/`RowColorHoveredText` nur mit Alpha > 0 (`skin-list-controls.md` §3.1); Freigabe 0.14.3: Version, CHANGELOG, metainfo |
+
 ## Meilenstein Testversion v0.14.2 (Freigabe vorbereitet t142-n2)
 
 | Schritt | Inhalt |

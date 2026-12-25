@@ -6,7 +6,7 @@ Musikbibliothek) und `SearchEdit` (Schnellsuche) im **Ruhezustand** zeichnet. Ru
 Eingabe. Die Listen-Elemente (`Playlist`, `MLTable`, `MLGroupingTree`) folgen in einer späteren
 Version (§3, offen).
 
-**Stand:** 2026-12-21 · Spec-Team · Version 0.16 (v0.16: §3.8 Schnellsuche; v0.15: §3.7 Bedienung der Playlist; Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
+**Stand:** 2026-12-25 · Spec-Team · Version 0.16 (Nachtrag 2026-12-25: §3.1 Zeile unter der Maus nach Antwort 545, eingetragen vom Implementierungs-Team; v0.16: §3.8 Schnellsuche; v0.15: §3.7 Bedienung der Playlist; Entwurf; v0.14: §3.6 Playlist mit Einträgen (Entwurf, ergänzt: rechter Rand, Einrückung, aktueller Titel, ContentInfo); v0.13: §1.4 senkrechte Kartenbreite bei AutoSize; v0.12: §3.3 Zellenschrift bestimmt die Zellengröße nicht, v0.11 zurückgenommen; v0.11: (zurückgenommen); v0.10: §2.2 Auslassungszeichen „…“, §2.4 Schrift des SearchEdit ohne eingebettete Schriften; v0.9: §3.2 Höhe der waagerechten Bildlaufleiste; v0.8: §2.2 Kürzung mit „...“, M5-Belege; v0.7: §3.3 Lage der Indexzelle, Indexhöhe; v0.6: §3.1 Format RowContentOffsets, §3.3 Index ohne Texturen; v0.5: §3.5 Playlist-Hintergrund; v0.2: §2.1 `Color` unter der Textur; v0.3: §2.3 Pins, §3 MLTable und MLGroupingTree; v0.4: §1.5 Beschnitt)
 
 ## Quellen
 - Hilfe des AIMP Skin Editors 5.40 (öffentliche Dokumentation, PROCESS.md Regel 4), sinngemäß:
@@ -282,6 +282,15 @@ Eigenschaften unter `Style` (Farben als ARGB, Alpha als Deckkraft):
       (h 13 + 2 + 2), Gitterlinie danach.
   - Farbe: Zeile 0, 2, 4, … `Style.RowColor1`; Zeile 1, 3, … `Style.RowColor2`. Mit Alpha 0
     scheint der Hintergrund durch (beobachtet).
+  - **Zeile unter der Maus** (Antwort 545, Skin-Daten M5 `ml`, Messa `MusicLibraryFrame`):
+    - `RowColorHovered` ist der Hintergrund der Zeile unter der Maus. Er wird nach Zeilen- bzw.
+      Wechselfarbe und vor Auswahl und Fokus über die Zeile gezeichnet, nur wenn sein Alpha > 0
+      ist.
+    - `RowColorHoveredText` ist die Textfarbe unter der Maus, ebenfalls nur bei Alpha > 0;
+      sonst gilt die normale Zeilentextfarbe (`RowColorText`, ohne sie die Farbe der `Font`).
+    - M5 und Messa verweisen bei beiden auf `Skin.Color.None` (`TACLResourceColor`, `Value` 0):
+      dort gibt es keine Hervorhebung beim Überfahren.
+    - Gilt für `MLTable` und `MLGroupingTree` (beim Baum auch aus `StyleTreeList`).
 - **Gitterlinien** (`GridLines`), Farbe `Style.GridColor`, je 1 Pixel:
   - Fehlt die Eigenschaft: waagerecht und senkrecht.
   - `tlglVertical`: nur senkrecht.

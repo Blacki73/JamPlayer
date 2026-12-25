@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.14.3 – Testversion (in Arbeit)
+## 0.14.3 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Playlists speichern „Gruppen nach Album“ (`group_by_album`); ältere
 Versionen übergehen das Feld.
@@ -11,8 +11,9 @@ Versionen übergehen das Feld.
   Playlist den Albumnamen aus den Tags statt des Ordners; eine andere Sortierung kehrt zu den
   Ordnern zurück.
 - **Hervorhebung in der Bibliothek (BUG-107, BUG-108):** Die Zeile unter der Maus war in M5
-  weiß auf weiß, in Messa dunkelgrau auf dunkelgrau. Sie behält jetzt ihre Textfarbe und wird
-  leicht hinterlegt.
+  weiß auf weiß, in Messa dunkelgrau auf dunkelgrau. Sie folgt jetzt den Farben des Skins für
+  Hintergrund und Text unter der Maus; durchsichtige Farben gelten als nicht gesetzt (in M5 und
+  Messa also keine Hervorhebung).
 - **Dialoge fester Größe (BUG-109):** behalten ihre Größe, wenn der Compositor sie verändert
   (etwa beim Öffnen einer Ordnerauswahl); Knöpfe und Klickflächen passen dann zusammen. Unter
   weston nicht nachgestellt, Bestätigung am echten System offen.

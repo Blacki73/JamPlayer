@@ -6356,3 +6356,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             preview_hits_at_every_zoom_and_window_scale und
             used_resources_follow_directory_chain, skinwin.rs sort_by_album_groups_by_album und
             playlist_menu_collapses_and_expands_all_groups.
+
+2026-12-25 Implementierungs-Team: 0.14.3/N2 auf t143-n2. Antwort 545: Bibliothekslisten
+            zeichnen RowColorHovered (nach Zeilen-/Wechselfarbe, vor Auswahl/Fokus) und nehmen
+            RowColorHoveredText als Textfarbe, beide nur mit Alpha > 0; die eigene Fläche 0x28
+            aus N1 entfällt. Regel in skin-list-controls.md §3.1 nachgetragen. Playlist geprüft:
+            keine RowColor*-Eigenschaften, kein Hover-Zustand, Regel nicht nötig (Rückfrage
+            547). Freigabe 0.14.3 vorbereitet: Version, CHANGELOG mit Datum, metainfo, PLAN.
+            Beobachtet: jam-net radio.rs status_from_headers_and_metadata einmal rot (Zustand
+            noch Connected statt Ended direkt nach Stromende, Zeitabhängigkeit), danach grün.
+            Angepasste Tests: list_controls.rs library_rows_use_row_text_colors (Hover mit
+            gesetzten Farben); neu: list_controls.rs
+            library_hover_with_transparent_colors_draws_nothing.
