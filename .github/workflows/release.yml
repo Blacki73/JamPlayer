@@ -44,8 +44,9 @@ jobs:
           ref: ${{ env.REF }}
       - name: Rust-Toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      # Schriften: das AppImage bündelt Liberation, DejaVu und Tahoma (fonts-wine).
       - name: Systempakete (Paketbau)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends make pkg-config binutils ca-certificates curl file libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends make pkg-config binutils ca-certificates curl file libasound2-dev fonts-liberation fonts-dejavu-core fonts-wine
       - name: Pakete bauen
         run: make dist
       - name: Artefakte
