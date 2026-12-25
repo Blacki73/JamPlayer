@@ -6159,3 +6159,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-25  Prüfliste 0.14.0 vom Projektinhaber: Anzeigename, M5-Bibliothek, Spaltenköpfe, Skalierungsschrift,
             Logo, Skin-Editor ok; neue Funde BUG-086 bis BUG-094; Freigabe zurückgestellt, Plan N9.
+
+2026-12-25  README auf Wunsch des Projektinhabers umgebaut: README.md englisch (Hauptsprache), README.de.md
+            deutsch, deutliche Alpha-Warnung (nur mit Kopie der Musiksammlung), Prüflisten 0.9.0–0.14.0 nach
+            docs/pruefliste.md verschoben; Regel in AGENT.md.

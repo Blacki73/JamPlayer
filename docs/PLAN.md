@@ -539,4 +539,4 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **N6** *(erledigt, t14-n6)* | **Spaltenköpfe der Bibliothek** (`skin-library.md` §3a, Rückfrage 533): Sortieren per Klick (auf/ab/aus), Filter-Popup je Spalte; JAM Dark `InitialVisible` (Rückfrage 532) |
 | **N4** *(erledigt, t13-fix)* | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |
 | **N9** | **Rückmeldungen zur Prüfliste 0.14.0** (vor der Freigabe): BUG-086 (M5 Playlist abdocken), BUG-087 (Bildlaufleisten Bibliothek), BUG-088 (Schrift Skin-Editor), BUG-089 (Wiederandocken durch Ziehen), BUG-090 (Spaltenbreiten), BUG-091 (Über-Dialog friert ein), BUG-092 (Wiederholen/Zufall sofort), BUG-093 (EQ-Vorgabename), BUG-094 (JAM Dark Spektrum) |
-| **N8** *(vorbereitet t14-rel)* | Freigabe 0.14.0: Version, CHANGELOG, Prüfliste im README, Lizenzlisten, audit, msrv, `make dist` mit `JAMDark-0.14.0.jamps` |
+| **N8** *(vorbereitet t14-rel)* | Freigabe 0.14.0: Version, CHANGELOG, Prüfliste (jetzt `docs/pruefliste.md`), Lizenzlisten, audit, msrv, `make dist` mit `JAMDark-0.14.0.jamps` |
