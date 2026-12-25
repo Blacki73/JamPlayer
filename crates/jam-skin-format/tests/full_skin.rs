@@ -54,6 +54,7 @@ fn build() -> Skin {
         author: "JamPlayer-Tests".into(),
         description: "Selbst erzeugt\r\nnach docs/spec".into(),
         preview: Some(bmp32(120, 90)),
+        meta: Vec::new(),
     }));
     let mut add = |kind, name: &str, data: Vec<u8>| {
         s.resources.push(Resource {

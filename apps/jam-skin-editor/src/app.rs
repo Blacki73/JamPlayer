@@ -111,6 +111,8 @@ pub enum Cmd {
     Open,
     Save,
     SaveAs,
+    /// J1: Als ACS5 exportieren (ohne `.jamps`-Erweiterungen)
+    ExportAcs5,
     Quit,
     Undo,
     Redo,
@@ -258,6 +260,8 @@ pub struct TreeDrag {
 enum Chooser {
     Open(Receiver<Choice>),
     SaveAs(Receiver<Choice>, Option<After>),
+    /// J1: Export als ACS5
+    ExportAcs5(Receiver<Choice>),
     /// Dateien importieren
     Import(Receiver<Choice>),
     /// Inhalt der Ressource (Index in `Skin::resources`) ersetzen
@@ -275,6 +279,7 @@ impl Chooser {
         match self {
             Chooser::Open(r)
             | Chooser::SaveAs(r, _)
+            | Chooser::ExportAcs5(r)
             | Chooser::Import(r)
             | Chooser::Replace(r, _)
             | Chooser::Export(r, _, _)
@@ -292,6 +297,8 @@ pub struct Areas {
     pub menu_edit: Rect,
     pub menu_res: Rect,
     pub menu_arrange: Rect,
+    /// D5: Auswahl „Skalierung“ der Vorschau
+    pub scale: Rect,
     pub tab_tree: Rect,
     pub tab_res: Rect,
     pub filter: Rect,
@@ -315,6 +322,7 @@ impl Areas {
             menu_edit: Rect::new(92, HEAD_H + 5, 100, 22),
             menu_res: Rect::new(196, HEAD_H + 5, 100, 22),
             menu_arrange: Rect::new(300, HEAD_H + 5, 100, 22),
+            scale: Rect::new(w - 168, HEAD_H + 5, 160, 22),
             tab_tree: Rect::new(6, top + 4, tabw, 22),
             tab_res: Rect::new(10 + tabw, top + 4, tabw, 22),
             filter: Rect::new(6, top + 30, LEFT_W - 12, 22),
@@ -437,6 +445,9 @@ pub struct Editor {
     pub hover: Option<Hover>,
     /// Raster beim Verschieben (Z6)
     pub grid: bool,
+    /// D5 (`ui-scaling.md` §6): Skalierung der Vorschau in Prozent; `None` = Faktor des
+    /// Editorfensters
+    pub preview_scale: Option<u16>,
     /// Zwischenablage (Z6; in Tests nur lokal)
     pub clip: jam_desktop::clipboard::Clipboard,
     look: MenuLook,
@@ -498,6 +509,7 @@ impl Editor {
             pdrag: None,
             hover: None,
             grid: true,
+            preview_scale: None,
             look,
             palette,
             mods: KeyModifiers::default(),
@@ -1063,6 +1075,55 @@ impl Editor {
         (self.insp_area().h / ROW_H).max(1) as usize
     }
 
+    /// D5: Stufen der Skalierung der Vorschau.
+    pub const PREVIEW_SCALES: [u16; 5] = [100, 125, 150, 175, 200];
+
+    /// D5: gewählte Skalierung der Vorschau (Vorgabe: Faktor des Editorfensters).
+    pub fn preview_pct(&self) -> u16 {
+        self.preview_scale.unwrap_or_else(jam_render::ui_scale_pct)
+    }
+
+    /// D5: Vorschau skaliert (anders als das Editorfenster)? Dann zeigt sie das skalierte
+    /// Ruhebild und nimmt keine Bearbeitung mit der Maus an.
+    pub fn preview_scaled(&self) -> bool {
+        self.preview_pct() != jam_render::ui_scale_pct()
+    }
+
+    /// D5: nächste Stufe (ringsum).
+    pub fn next_preview_scale(&mut self) {
+        let cur = self.preview_pct();
+        let next = Self::PREVIEW_SCALES
+            .iter()
+            .copied()
+            .find(|&p| p > cur)
+            .unwrap_or(Self::PREVIEW_SCALES[0]);
+        self.preview_scale = Some(next);
+        self.pdrag = None;
+    }
+
+    /// D5: skaliertes Ruhebild des aktuellen Formulars bereitstellen.
+    fn update_scaled_preview(&mut self) {
+        let pct = self.preview_pct();
+        let scaled = self.preview_scaled();
+        let fi = self.current_form();
+        let Some(m) = self.model.as_mut() else {
+            return;
+        };
+        for (k, f) in m.forms.iter_mut().enumerate() {
+            if !scaled || Some(k) != fi {
+                continue;
+            }
+            if f.scaled.as_ref().map(|s| s.0) != Some(pct) {
+                f.scaled = f
+                    .form
+                    .as_mut()
+                    .ok()
+                    .and_then(|form| crate::model::rest_image_at(form, pct))
+                    .map(|s| (pct, s));
+            }
+        }
+    }
+
     /// Ursprung des Ruhebilds im Fenster.
     pub fn preview_origin(&self) -> (i32, i32) {
         let a = Areas::of(self.size);
@@ -1091,13 +1152,34 @@ impl Editor {
             return;
         }
         let Some(m) = &self.model else { return };
-        let suggested = m.path.with_extension("acs5");
+        // J1: `.jamps` bleibt `.jamps`, alles andere wird `.acs5`
+        let ext = if matches!(m.format, jam_skin_format::ContainerFormat::Jamps { .. }) {
+            "jamps"
+        } else {
+            "acs5"
+        };
+        let suggested = m.path.with_extension(ext);
         let (tx, rx) = std::sync::mpsc::channel();
         let title = tr("chooser.save").to_owned();
         std::thread::spawn(move || {
             let _ = tx.send(chooser::choose_save(&title, &suggested));
         });
         self.chooser = Some(Chooser::SaveAs(rx, then));
+    }
+
+    /// J1: Dateiauswahl für „Als ACS5 exportieren“.
+    fn start_export_acs5_chooser(&mut self) {
+        if self.chooser.is_some() {
+            return;
+        }
+        let Some(m) = &self.model else { return };
+        let suggested = m.path.with_extension("acs5");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let title = tr("chooser.export_acs5").to_owned();
+        std::thread::spawn(move || {
+            let _ = tx.send(chooser::choose_save(&title, &suggested));
+        });
+        self.chooser = Some(Chooser::ExportAcs5(rx));
     }
 
     /// Nach „Speichern“ bzw. „Verwerfen“.
@@ -1204,6 +1286,10 @@ impl Editor {
                 if a.menu_arrange.contains(x, y) {
                     self.close_editor(true);
                     self.menu = Some(Menu::Arrange);
+                    return redraw();
+                }
+                if a.scale.contains(x, y) {
+                    self.next_preview_scale();
                     return redraw();
                 }
                 if self.editor.is_some() && a.panel().contains(x, y) {
@@ -1950,6 +2036,7 @@ impl WindowContent for Editor {
 
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
         self.size = size;
+        self.update_scaled_preview();
         let s = self.draw(size);
         self.write_state();
         s
@@ -1990,12 +2077,18 @@ impl WindowContent for Editor {
             }
             (Some(Chooser::SaveAs(_, then)), Choice::Chosen(paths)) => {
                 if let Some(p) = paths.first() {
-                    let p = ops::with_acs5_extension(p);
+                    let p = ops::with_skin_extension(p);
                     if self.write_to(&p).is_ok() {
                         if let Some(then) = then {
                             let _ = self.proceed(then);
                         }
                     }
+                }
+                true
+            }
+            (Some(Chooser::ExportAcs5(_)), Choice::Chosen(paths)) => {
+                if let Some(p) = paths.first() {
+                    let _ = self.export_acs5_to(&ops::with_acs5_extension(p));
                 }
                 true
             }

@@ -3,7 +3,8 @@
 //! Einzige Formatquelle sind die Specs unter `docs/spec/` (Cleanroom-Prozess,
 //! `docs/cleanroom/PROCESS.md`). Module:
 //!
-//! - [`container`]: ACS5, ACS4, ACS3 (Varianten A/B), ACS2 lesen → [`Skin`]; ACS5 schreiben.
+//! - [`container`]: ACS5, ACS4, ACS3 (Varianten A/B), ACS2, `.jamps` lesen → [`Skin`]; ACS5 und
+//!   `.jamps` schreiben ([`container::jamps`]: Erweiterungen, Export nach ACS5).
 //! - [`image`]: `ACLIMG32`, `ASEIMG32`, `MySknImg` → [`image::SkinImage`]; Einzelbilder,
 //!   9-Slice, Umwandlung und Schreiben als `ACLIMG32`; BMP-Vorschau.
 //! - [`xml`]: Text-XML, `BXML`, `SXML` → [`xml::Element`]; Schreiben SXML/Text-XML; `imageSet`.
@@ -41,10 +42,12 @@ pub mod xml;
 mod zlib;
 
 pub use container::fold_ci;
+pub use container::jamps;
 pub use container::{
     classify, compatibility_mode_of, detect_format, random_key, read_skin, roundtrip, sniff,
-    strip_extension, write_acs5, write_acs5_with_random_key, Acs5Output, ContainerFormat,
-    DataFormat, LoadedSkin, Resource, ResourceIndex, ResourceKind, RoundTripReport, Skin, SkinInfo,
+    strip_extension, write_acs5, write_acs5_with_random_key, write_jamps, Acs5Output,
+    ContainerFormat, DataFormat, LoadedSkin, Resource, ResourceIndex, ResourceKind,
+    RoundTripReport, Skin, SkinInfo,
 };
 pub use error::{Error, Result, Warning};
 

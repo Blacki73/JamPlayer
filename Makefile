@@ -18,7 +18,7 @@ test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSA
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: audit msrv bench fuzz icons dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: audit msrv bench fuzz icons themes themes-gen dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -32,6 +32,19 @@ release:
 # Dateien sind eingecheckt, der Test von jam-icons prüft, dass sie aktuell sind
 icons:
 	$(CARGO) run -q -p jam-icons -- packaging/common/icons
+
+# J2: mitgelieferte Skins aus themes/<name>/ (Text-XML + SVG) als .jamps nach target/themes
+# (theme-jamdark.md §1; nicht eingecheckt). Die Pakete liefern sie unter
+# /usr/share/jamplayer/skins aus.
+THEMES_OUT ?= target/themes
+themes:
+	$(CARGO) build -q -p jam-tools --bin jam-theme
+	@set -e; for d in themes/*/; do target/debug/jam-theme build "$$d" $(THEMES_OUT); done
+
+# Quellen der Themes neu erzeugen (themes/<name>/gen/*.py, GPL: bevorzugte Form zur Bearbeitung,
+# theme-jamdark.md §1); danach `make themes`
+themes-gen:
+	@set -e; for d in themes/*/gen/; do for f in "$$d"*.py; do python3 "$$f"; done; done
 
 # BUG-021: Befehle mit Xvfb, dbus-run-session oder weston laufen unter `jam-reap`, das die
 # dabei verwaisten Prozesse erntet (im Container räumt PID 1 sonst nicht ab).
@@ -185,11 +198,11 @@ dist-build:
 	$(CARGO) build --workspace --profile dist --locked
 
 # F1: Player und Skin-Editor als getrennte Pakete (je .deb und AppImage)
-deb: dist-build
+deb: dist-build themes
 	BINDIR=$(DIST_BINDIR) packaging/deb/build-deb.sh player
 	BINDIR=$(DIST_BINDIR) packaging/deb/build-deb.sh editor
 
-appimage: dist-build
+appimage: dist-build themes
 	BINDIR=$(DIST_BINDIR) packaging/appimage/build-appimage.sh player
 	BINDIR=$(DIST_BINDIR) packaging/appimage/build-appimage.sh editor
 

@@ -264,7 +264,13 @@ fn mpris_single_instance_and_icon() {
     let win = win.unwrap();
     let class = property(&conn, win, b"WM_CLASS", AtomEnum::STRING).unwrap();
     assert_eq!(class, b"jamplayer\0io.github.blacki73.JamPlayer\0");
-    let icon = property(&conn, win, b"_NET_WM_ICON", AtomEnum::CARDINAL).expect("_NET_WM_ICON");
+    // BUG-075: das Fenster kann schon sichtbar sein, bevor das Fensterbild gesetzt ist
+    let mut icon = None;
+    wait("_NET_WM_ICON", &log, || {
+        icon = property(&conn, win, b"_NET_WM_ICON", AtomEnum::CARDINAL);
+        icon.is_some()
+    });
+    let icon = icon.unwrap();
     let words: Vec<u32> = icon
         .as_chunks::<4>()
         .0

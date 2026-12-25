@@ -23,6 +23,7 @@ mod displays;
 mod input;
 mod lists;
 mod menu_skin;
+mod meter;
 mod pinwrite;
 mod runtime;
 mod script_config;
@@ -40,6 +41,7 @@ pub use lists::{
     ML_COLUMNS, ML_ROW_EXTRA,
 };
 
+pub use meter::{to_dbfs, MeterProps, LEVEL_METER_CLASS, METER_FALL_DB_PER_S};
 pub use scroll::LineMark;
 pub use tabs::TabItem;
 
@@ -281,6 +283,69 @@ struct LazyImage {
     cell: Arc<std::sync::OnceLock<Option<Arc<SkinImage>>>>,
     /// Warnliste für Fehler beim Entpacken (Antwort 444), geteilt mit dem Formular.
     late: LateWarnings,
+    /// D3: weitere Varianten des Bildsatzes (dpi, Bild) und dpi dieses Bildes
+    /// (`ui-scaling.md` §3.2); leer ohne Bildsatz.
+    alts: Arc<[(u32, LazyImage)]>,
+    dpi: u32,
+}
+
+/// D3: Varianten je entpacktem Grundbild (Adresse → schwacher Verweis, dpi, Varianten). Der
+/// schwache Verweis hält die Adresse fest, solange der Eintrag besteht.
+type VariantMap =
+    std::collections::HashMap<usize, (std::sync::Weak<SkinImage>, u32, Arc<[(u32, LazyImage)]>)>;
+
+static VARIANTS: std::sync::Mutex<Option<VariantMap>> = std::sync::Mutex::new(None);
+
+fn register_variants(img: &Arc<SkinImage>, dpi: u32, alts: &Arc<[(u32, LazyImage)]>) {
+    if alts.is_empty() {
+        return;
+    }
+    if let Ok(mut m) = VARIANTS.lock() {
+        let m = m.get_or_insert_with(Default::default);
+        if m.len() > 4096 {
+            m.retain(|_, v| v.0.strong_count() > 0);
+        }
+        m.insert(
+            Arc::as_ptr(img) as usize,
+            (Arc::downgrade(img), dpi, alts.clone()),
+        );
+    }
+}
+
+/// D3 (`ui-scaling.md` §1): Ziel-dpi beim Faktor `pct` Prozent: 96 · s.
+pub fn target_dpi(pct: u16) -> u32 {
+    (96.0 * f64::from(pct) / 100.0).round() as u32
+}
+
+/// D3: Variante von `img` für den Faktor `s` (Prozent): (Bild, Dichte relativ zu `img`).
+/// `None`, wenn `img` keinen Bildsatz hat oder das Grundbild schon passt.
+fn variant_for(img: &SkinImage, pct: u16) -> Option<(Arc<SkinImage>, f32)> {
+    let key = img as *const SkinImage as usize;
+    let (dpi, alts) = {
+        let m = VARIANTS.lock().ok()?;
+        let (weak, dpi, alts) = m.as_ref()?.get(&key)?;
+        // derselbe Speicher wie beim Eintragen?
+        let base = weak.upgrade()?;
+        if Arc::as_ptr(&base) as usize != key {
+            return None;
+        }
+        (*dpi, alts.clone())
+    };
+    let target = target_dpi(pct);
+    // kleinste Variante mit dpi ≥ Ziel, sonst die größte (Grundbild eingeschlossen)
+    let all = std::iter::once(dpi).chain(alts.iter().map(|a| a.0));
+    let pick = all
+        .clone()
+        .filter(|&d| d >= target)
+        .min()
+        .or_else(|| all.max())?;
+    if pick == dpi {
+        return None;
+    }
+    let (vd, v) = alts.iter().find(|a| a.0 == pick)?;
+    let v = v.get()?.clone();
+    // gleich viele Einzelbilder, sonst passt die Variante nicht
+    (v.frame_count() == img.frame_count()).then(|| (v, *vd as f32 / dpi as f32))
 }
 
 /// Warnungen, die erst beim Zeichnen entstehen (Antwort 444); geteilt zwischen Formular und
@@ -294,6 +359,8 @@ impl LazyImage {
             data: None,
             cell: Arc::new(std::sync::OnceLock::from(None)),
             late: LateWarnings::default(),
+            alts: Arc::new([]),
+            dpi: 96,
         }
     }
 
@@ -302,7 +369,11 @@ impl LazyImage {
             .get_or_init(|| {
                 let data = self.data.as_ref()?;
                 match read_image(data) {
-                    Ok(i) => Some(Arc::new(i)),
+                    Ok(i) => {
+                        let img = Arc::new(i);
+                        register_variants(&img, self.dpi, &self.alts);
+                        Some(img)
+                    }
                     Err(e) => {
                         // Signatur wurde beim Laden geprüft; Fehler im Inhalt erst jetzt:
                         // auf stderr und in die Warnliste (Antwort 444)
@@ -631,6 +702,10 @@ pub fn load_schema(skin: &Skin) -> Option<Element> {
         .find_map(|r| root_of(&r.data))
 }
 
+/// D0d: Mindestbreite eines Nachbarbereichs neben einem Dock-Bereich (schmalere Streifen sind
+/// Ränder).
+pub const SIDE_NEIGHBOR_MIN_W: i32 = 48;
+
 /// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
 pub const MAX_LAYOUT_PASSES: usize = 4;
 
@@ -938,6 +1013,51 @@ impl Form {
         })
     }
 
+    /// D0a/D0d (BUG-061, BUG-074): Liegt neben dem Dock-Bereich mit dem Formular `name` (im
+    /// letzten Layout) ein sichtbarer Nachbarbereich – links oder rechts, also mit
+    /// überlappender Höhe? Geprüft werden die Geschwister des Bereichs und seiner Vorfahren;
+    /// schmale Streifen (unter [`SIDE_NEIGHBOR_MIN_W`] Pixel breit, etwa Ränder) zählen nicht
+    /// [UNBESTÄTIGT, Rückfrage 513]. Mit Nachbar behält das Fenster beim Abdocken seine Größe
+    /// und der Nachbar nimmt den Platz ein (M5); ohne Nachbar verliert es die Höhe (Messa).
+    pub fn docked_beside_neighbor(&self, name: &str) -> Option<bool> {
+        let site = self.docked_node(name)?;
+        let r = self.nodes[site].rect;
+        let mut cur = site;
+        while let Some(p) = self.nodes[cur].parent {
+            let beside = self.nodes[p].items.iter().any(|&k| {
+                let n = &self.nodes[k];
+                k != cur
+                    && n.visible
+                    && n.rect.w >= SIDE_NEIGHBOR_MIN_W
+                    && n.rect.h > 0
+                    && n.rect.y < r.bottom()
+                    && r.y < n.rect.bottom()
+                    && (n.rect.right() <= r.x || n.rect.x >= r.right())
+            });
+            if beside {
+                return Some(true);
+            }
+            cur = p;
+        }
+        Some(false)
+    }
+
+    /// D0a (BUG-061): wie [`Form::undock`], dazu wird der leere Dock-Bereich verborgen, damit
+    /// er weder Platz noch Mindestgröße beansprucht; [`Form::dock`] mit
+    /// [`Form::set_docked_shown`] zeigt ihn wieder.
+    pub fn undock_hiding_site(&mut self, form: &str) -> bool {
+        let node = self.docked_node(form);
+        if !self.undock_only(form) {
+            return false;
+        }
+        if let Some(i) = node {
+            self.vis_override.insert(i, false);
+            self.refresh_bindings();
+        }
+        self.relayout();
+        true
+    }
+
     fn docked_folds_horizontally(&self, i: usize) -> bool {
         matches!(
             self.nodes[i].background.unwrap_or_default().alignment,
@@ -1243,6 +1363,13 @@ impl Form {
     pub fn pin_value(&self, source: &str, pin: &str) -> Option<ExprValue> {
         let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
         self.source_value(source, pin, &snapshot)
+    }
+
+    /// Anzeigewert `Quelle.Pin` (Text für `DisplayValue`, `skin-text.md` §1.2), falls die
+    /// Quelle einen anbietet.
+    pub fn pin_display(&self, source: &str, pin: &str) -> Option<TextValue> {
+        self.pin_source
+            .display_value(source, self.object_class(source), pin)
     }
 
     /// Ändert Provider des Skins; danach werden die Bindings neu ausgewertet
@@ -2040,8 +2167,13 @@ impl Form {
         let name = el.get_attr("name").map(str::to_owned);
         let label = name.clone().unwrap_or_else(|| class.clone());
         let bool_prop = |n: &str| props::value(&props, n).and_then(props::parse_bool);
-        let visible =
-            bool_prop("Visible").unwrap_or(true) && bool_prop("InitialVisible").unwrap_or(true);
+        // J1 (`jamps-format.md` §3): Elemente unbekannter Erweiterungen (`jam.*`) werden
+        // übergangen – unsichtbar, ohne Bindungen; der Platz bleibt leer
+        let unknown_ext = jam_skin_format::jamps::is_extension_name(&class)
+            && !jam_skin_format::jamps::is_known_extension(&class);
+        let visible = !unknown_ext
+            && bool_prop("Visible").unwrap_or(true)
+            && bool_prop("InitialVisible").unwrap_or(true);
         let image_prop = match kind {
             NodeKind::Background => "Texture",
             NodeKind::Control => "Skin",
@@ -2056,7 +2188,10 @@ impl Form {
             warnings.extend(w.into_iter().map(|w| format!("„{label}“: {w}")));
             c
         });
-        let bindings = Binding::parse_all(&props, &label, &mut warnings);
+        let mut bindings = Binding::parse_all(&props, &label, &mut warnings);
+        if unknown_ext {
+            bindings.clear();
+        }
         let background = (kind == NodeKind::Background).then(|| {
             let alignment = match props::value(&props, "Alignment") {
                 None => Alignment::Top,
@@ -2207,18 +2342,48 @@ impl Form {
         }
         let before = self.warnings.len();
         let mut target = reference.to_owned();
+        // D3: übrige Varianten des Bildsatzes (dpi, Ressourcenname) und dpi des Grundbilds
+        let mut others: Vec<(u32, String)> = Vec::new();
+        let mut base_dpi = 96;
         if let Some(set) = index.resolve(skin, Some(ResourceKind::ImageSet), reference) {
             let parsed = read_any(&set.data)
                 .ok()
                 .and_then(|(_, d)| d.into_single_root().ok())
                 .and_then(|e| ImageSet::from_element(&e).ok());
             match parsed.as_ref().and_then(|s| s.select(96)) {
-                Some(v) => target = v.image.clone(),
+                Some(v) => {
+                    target = v.image.clone();
+                    base_dpi = v.dpi.max(1);
+                    others = parsed
+                        .iter()
+                        .flat_map(|s| s.variants.iter())
+                        .filter(|o| o.dpi != v.dpi && o.dpi > 0)
+                        .map(|o| (o.dpi, o.image.clone()))
+                        .collect();
+                }
                 None => self
                     .warnings
                     .push(format!("Bildsatz „{reference}“ nicht lesbar")),
             }
         }
+        let lazy = |name: &str, late: &LateWarnings| {
+            let r = index.resolve(skin, Some(ResourceKind::Image), name)?;
+            [&b"ACLIMG32"[..], b"ASEIMG32", b"MySknImg"]
+                .iter()
+                .any(|m| r.data.starts_with(m))
+                .then(|| LazyImage {
+                    reference: name.to_owned(),
+                    data: Some(Arc::from(r.data.as_slice())),
+                    cell: Arc::default(),
+                    late: late.clone(),
+                    alts: Arc::new([]),
+                    dpi: 96,
+                })
+        };
+        let alts: Arc<[(u32, LazyImage)]> = others
+            .iter()
+            .filter_map(|(d, n)| Some((*d, lazy(n, &self.late_warnings)?)))
+            .collect();
         let img = match index.resolve(skin, Some(ResourceKind::Image), &target) {
             None => {
                 self.warnings
@@ -2241,6 +2406,8 @@ impl Form {
                 data: Some(Arc::from(r.data.as_slice())),
                 cell: Arc::default(),
                 late: self.late_warnings.clone(),
+                alts,
+                dpi: base_dpi,
             },
         };
         shared.insert(key.clone(), (img.clone(), self.warnings[before..].to_vec()));
@@ -2981,6 +3148,9 @@ impl Form {
         } else if self.gauge_channel(i).is_some() {
             // Pegel (V3, Vorschlag, Rückfrage 205)
             self.render_gauge(i, s, clip);
+        } else if self.is_meter(i) {
+            // J1: Erweiterung `jam.LevelMeter` (`jamps-format.md` §3.1)
+            self.render_meter(i, s, clip);
         } else if self.is_digit_display(i) {
             // Zeit- und Ziffernanzeigen (`skin-displays.md` §1–§3)
             self.render_digits(i, s, clip);
@@ -3462,7 +3632,7 @@ impl Form {
         if n.class.eq_ignore_ascii_case("SearchEdit") {
             let q = &self.quick_search;
             return match (q.text.is_empty(), q.focused) {
-                (true, false) => Some(SEARCH_HINT.to_owned()),
+                (true, false) => Some(crate::uitext::ui_texts().search_hint.clone()),
                 (true, true) => None,
                 (false, _) => Some(q.text.clone()),
             };
@@ -4038,6 +4208,14 @@ fn schema_form<'a>(schema: &'a Element, name: &str) -> Option<&'a Element> {
 /// Zeichnet Einzelbild `frame` eines Skin-Bildes in `dst` (§4.2): Tile Areas bei `draw` Bit 2,
 /// sonst 9-Slice bei Rändern A ≠ 0, sonst ganzes Einzelbild nach dem Streckmodus.
 pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, clip: &Rect) {
+    // D3 (`ui-scaling.md` §3.2): skaliert die passende Variante des Bildsatzes
+    if s.is_scaled() {
+        if let Some((v, density)) = variant_for(img, s.scale_pct()) {
+            if draw_variant(s, &v, density, frame, dst, clip) {
+                return;
+            }
+        }
+    }
     let Some(px) = &img.pixels else {
         return;
     };
@@ -4104,6 +4282,53 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         return;
     }
     draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+}
+
+/// D3: Einzelbild `frame` der Variante `v` (Dichte `density`) nach `dst`; `false`, wenn die
+/// Variante dafür nicht taugt (dann zeichnet der Aufrufer das Grundbild).
+fn draw_variant(
+    s: &mut Surface,
+    v: &SkinImage,
+    density: f32,
+    frame: u32,
+    dst: Rect,
+    clip: &Rect,
+) -> bool {
+    let Some(px) = &v.pixels else {
+        return false;
+    };
+    let Some(view) = ImageView::new(px.width, px.height, &px.data) else {
+        return false;
+    };
+    let k = if frame < v.frame_count() { frame } else { 0 };
+    let Some(fr) = v.frame_rect(k) else {
+        return false;
+    };
+    let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
+    if let Some(c) = uniform_color(px.width, &px.data, src) {
+        s.fill_rect(dst, Pargb(c), clip);
+        return true;
+    }
+    let mode = match v.draw.map(|d| d.stretch) {
+        Some(StretchMode::Tile) => FillMode::Tile,
+        Some(StretchMode::Center) => FillMode::Center,
+        _ => FillMode::Stretch,
+    };
+    let m = v.margins();
+    let margins = [m.left, m.top, m.right, m.bottom].map(|x| x.min(i32::MAX as u32) as i32);
+    if v.uses_tile_areas() {
+        let l = v.layout.unwrap_or_default();
+        let areas = TileAreas {
+            vertical: l.tile_direction == TileDirection::Vertical,
+            areas: l.tile_areas.map(|a| (a.position, a.length)),
+        };
+        s.draw_tile_areas_at(&view, src, density, &areas, dst, mode, clip);
+    } else if margins != [0; 4] && mode != FillMode::Center {
+        s.draw_nine_slice_at(&view, src, density, margins, dst, mode, clip);
+    } else {
+        s.draw_image_at(&view, src, density, dst, mode, clip);
+    }
+    true
 }
 
 /// Zeichnet `src` nach `dst`: Tile Areas, sonst 9-Slice bei Rändern A (nicht bei Streckmodus 2,

@@ -6,8 +6,9 @@
 //! Seiten:
 //! - **Wiedergabe:** Ausgabegerät (wirkt beim nächsten Start), ReplayGain, Überblendung, Pause
 //!   zwischen Titeln, Lautstärkeschritt.
-//! - **Oberfläche:** Skin (sofort angewandt), Sprache, Schnellinfo, Immer im Vordergrund,
-//!   Schließen in den Infobereich.
+//! - **Oberfläche:** Skin (sofort angewandt), Sprache, Skalierung (D2, `ui-scaling.md` §2;
+//!   „Eigener Wert“ in einer zweiten Zeile), Schnellinfo, Immer im Vordergrund, Schließen in
+//!   den Infobereich.
 //! - **Tastenkürzel:** lokale Kürzel; Klick auf die Taste, dann die neue Taste drücken
 //!   (Escape bricht ab, Rücktaste entfernt die Taste); Konflikte stehen in der Fußleiste.
 //!   Globale Kürzel legt der Desktop fest; der Knopf fragt beim Portal erneut an.
@@ -41,8 +42,9 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
 use crate::i18n::{tr, trf, Lang};
-use crate::infowin::{blit_fit, button, field_box, outline, palette, Palette};
+use crate::infowin::{blit_fit, field_box, outline, palette, Palette};
 use crate::keys::{action_label, Bindings, Combo, Conflict, ACTIONS};
+use jam_ui::{state_box, ui_button, CtrlState, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const SETTINGS_KEY: u64 = 9;
@@ -145,6 +147,10 @@ pub enum RowId {
     SoundFont,
     Skin,
     Language,
+    /// Skalierung (D2): Automatisch, feste Stufen, „Eigener Wert“
+    Scale,
+    /// Eigener Wert der Skalierung (100 … 300 % in 5-%-Schritten)
+    ScaleCustom,
     QuickInfo,
     OnTop,
     CloseToTray,
@@ -271,6 +277,8 @@ pub enum Change {
     VolumeStep(u32),
     Skin(PathBuf),
     Language(Lang),
+    /// Skalierung in Prozent (0 = automatisch, D2)
+    Scale(u16),
     QuickInfo(bool),
     OnTop(bool),
     /// Kurzinfos an Knöpfen (F6c)
@@ -328,6 +336,8 @@ pub struct Model {
     pub skins: Vec<PathBuf>,
     pub skin: Option<PathBuf>,
     pub lang: Lang,
+    /// Skalierung in Prozent (0 = automatisch, D2)
+    pub scale: u16,
     /// Schnellinfo an; `None`, wenn der Skin keine hat
     pub quick_info: Option<bool>,
     pub on_top: bool,
@@ -398,6 +408,17 @@ impl LibraryModel {
     }
 }
 
+impl Model {
+    /// D2: eigener Faktor für die zweite Zeile (bei einer festen Stufe der Startwert).
+    fn scale_custom(&self) -> u16 {
+        if SCALE_PRESETS.contains(&self.scale) {
+            SCALE_CUSTOM_START
+        } else {
+            self.scale
+        }
+    }
+}
+
 impl Default for Model {
     fn default() -> Self {
         Self {
@@ -409,6 +430,7 @@ impl Default for Model {
             skins: Vec::new(),
             skin: None,
             lang: Lang::De,
+            scale: 0,
             quick_info: None,
             on_top: false,
             close_to_tray: false,
@@ -424,6 +446,16 @@ impl Default for Model {
             auto_soundfont: None,
         }
     }
+}
+
+/// D2: feste Stufen der Skalierung (0 = automatisch); danach folgt „Eigener Wert“.
+pub const SCALE_PRESETS: [u16; 6] = [0, 100, 125, 150, 175, 200];
+/// D2: Startwert für „Eigener Wert“, wenn noch keiner gewählt ist [Festlegung JamPlayer].
+pub const SCALE_CUSTOM_START: u16 = 130;
+
+/// D2: Werte des eigenen Faktors (100 … 300 % in 5-%-Schritten).
+fn scale_custom_values() -> Vec<u32> {
+    (100..=300).step_by(5).collect()
 }
 
 /// Art einer Zeile.
@@ -476,9 +508,7 @@ fn nearest(list: &[u32], v: u32) -> usize {
 }
 
 fn skin_name(p: &std::path::Path) -> String {
-    p.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    crate::start::skin_display_name(p)
 }
 
 fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
@@ -685,6 +715,37 @@ impl Model {
                         label: tr("set.tooltips"),
                         kind: Kind::Toggle(self.tooltips),
                         enabled: true,
+                    },
+                    Row {
+                        id: RowId::Scale,
+                        label: tr("set.scale"),
+                        kind: Kind::Choice {
+                            options: SCALE_PRESETS
+                                .iter()
+                                .map(|&p| match p {
+                                    0 => tr("set.scale.auto").to_owned(),
+                                    p => format!("{p} %"),
+                                })
+                                .chain(std::iter::once(tr("set.scale.custom").to_owned()))
+                                .collect(),
+                            index: SCALE_PRESETS
+                                .iter()
+                                .position(|&p| p == self.scale)
+                                .unwrap_or(SCALE_PRESETS.len()),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::ScaleCustom,
+                        label: tr("set.scale.custom_value"),
+                        kind: Kind::Choice {
+                            options: scale_custom_values()
+                                .iter()
+                                .map(|v| format!("{v} %"))
+                                .collect(),
+                            index: nearest(&scale_custom_values(), u32::from(self.scale_custom())),
+                        },
+                        enabled: !SCALE_PRESETS.contains(&self.scale),
                     },
                 ]
             }
@@ -921,6 +982,28 @@ impl Model {
                 self.lang = Lang::ALL[cycle(Lang::ALL.len(), k)];
                 Change::Language(self.lang)
             }
+            RowId::Scale => {
+                let n = SCALE_PRESETS.len() + 1;
+                let k = SCALE_PRESETS
+                    .iter()
+                    .position(|&p| p == self.scale)
+                    .unwrap_or(SCALE_PRESETS.len());
+                let k = cycle(n, k);
+                self.scale = match SCALE_PRESETS.get(k) {
+                    Some(&p) => p,
+                    None => SCALE_CUSTOM_START,
+                };
+                Change::Scale(self.scale)
+            }
+            RowId::ScaleCustom => {
+                if SCALE_PRESETS.contains(&self.scale) {
+                    return None;
+                }
+                let vals = scale_custom_values();
+                self.scale =
+                    vals[cycle(vals.len(), nearest(&vals, u32::from(self.scale_custom())))] as u16;
+                Change::Scale(self.scale)
+            }
             RowId::QuickInfo => {
                 let on = !self.quick_info?;
                 self.quick_info = Some(on);
@@ -1040,6 +1123,8 @@ pub struct SettingsPane {
     keys_drag: Option<(i32, usize)>,
     /// R6: geöffnete Aufklappliste (Zeile, erste sichtbare Option)
     dropdown: Option<(RowId, usize)>,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    ui: Interact,
 }
 
 impl SettingsPane {
@@ -1057,6 +1142,7 @@ impl SettingsPane {
             keys_scroll: 0,
             keys_drag: None,
             dropdown: None,
+            ui: Interact::default(),
         }
     }
 
@@ -1155,8 +1241,12 @@ impl SettingsPane {
             let y = rect.y + 1 + (j - first) as i32 * DD_ROW;
             let r = Rect::new(rect.x + 1, y, rect.w - 2, DD_ROW);
             let mut st = self.style(j == index);
-            if j == index {
-                s.fill_rect(r, Pargb::from_argb(c.head), &all);
+            // D0c: Eintrag unter der Maus hervorgehoben, gedrückt zum Akzent
+            let hs = self.ui.state(r, true);
+            let base = if j == index { c.head } else { c.field };
+            let fill = c.state_fill(base, hs);
+            if fill != c.field {
+                s.fill_rect(r, Pargb::from_argb(fill), &all);
             }
             st.halign = HAlign::Left;
             self.draw_text(s, &st, text, Rect::new(r.x + 6, r.y, r.w - 12, r.h));
@@ -1546,8 +1636,20 @@ impl SettingsPane {
         }
     }
 
-    /// Mausereignis (Koordinaten im Fenster).
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken werden nachgeführt.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         if let Some(a) = self.dropdown_pointer(ev, size) {
             return a;
         }
@@ -1644,7 +1746,8 @@ impl SettingsPane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
+        self.ui.begin();
         let c = &self.palette;
         let all = s.bounds();
         let (w, h) = (size.0 as i32, size.1 as i32);
@@ -1673,12 +1776,12 @@ impl SettingsPane {
         for (k, p) in Page::ALL.iter().enumerate() {
             let r = Self::page_rect(k);
             let on = *p == self.page;
-            s.fill_rect(
-                r,
-                Pargb::from_argb(if on { c.select } else { c.field }),
-                &all,
-            );
-            outline(&mut s, r, c.border);
+            // D0c: Reiter mit Hover/gedrückt; der gewählte trägt den Tastaturfokus (Auf/Ab)
+            let st = self
+                .ui
+                .state(r, true)
+                .focused(on && self.dropdown.is_none());
+            state_box(&mut s, c, r, if on { c.select } else { c.field }, st);
             let mut st = self.style(on);
             if on {
                 st.color = c.select_fg;
@@ -1721,7 +1824,7 @@ impl SettingsPane {
             );
         }
         let r = Self::close_rect(size);
-        button(&mut s, r, c.field, c.border);
+        ui_button(&mut s, c, &self.ui, r, c.field, true);
         let mut st = self.style(false);
         st.halign = HAlign::Center;
         self.draw_text(&mut s, &st, tr("set.close"), r);
@@ -1750,7 +1853,7 @@ impl SettingsPane {
                     field_box(s, r, c.field, c.border);
                     for (x, glyph) in [(r.x, "‹"), (r.right() - ARROW_W, "›")] {
                         let b = Rect::new(x, r.y, ARROW_W, r.h);
-                        button(s, b, c.head, c.border);
+                        ui_button(s, c, &self.ui, b, c.head, row.enabled);
                         let mut g = st.clone();
                         g.halign = HAlign::Center;
                         g.bold = true;
@@ -1767,10 +1870,13 @@ impl SettingsPane {
                     );
                 }
                 Kind::Dropdown { options, index } => {
-                    // Feld mit Wert und Knopf ▾ (Dreieck gezeichnet)
-                    field_box(s, r, c.field, c.border);
+                    // Feld mit Wert und Knopf ▾ (Dreieck gezeichnet); D0c: Zustand des
+                    // ganzen Felds, offen = Fokus
+                    let open = self.dropdown.is_some_and(|(d, _)| d == row.id);
+                    let fs = self.ui.state(r, row.enabled).focused(open);
+                    state_box(s, c, r, c.field, fs);
                     let b = Rect::new(r.right() - ARROW_W, r.y, ARROW_W, r.h);
-                    button(s, b, c.head, c.border);
+                    state_box(s, c, b, c.head, CtrlState { focus: false, ..fs });
                     let fg = Pargb::from_argb(if row.enabled { c.fg } else { c.dim });
                     let (cx, cy) = (b.x + b.w / 2, b.y + b.h / 2 - 2);
                     for d in 0..4 {
@@ -1786,7 +1892,9 @@ impl SettingsPane {
                 }
                 Kind::Toggle(on) => {
                     let b = Rect::new(r.x, r.y + (r.h - 14) / 2, 14, 14);
-                    field_box(s, b, c.field, c.border);
+                    // D0c: Zustand über die ganze Zeile (Klickfläche), gezeigt am Kästchen
+                    let ts = self.ui.state(r, row.enabled);
+                    state_box(s, c, b, c.field, ts);
                     if *on {
                         s.fill_rect(
                             Rect::new(b.x + 3, b.y + 3, 8, 8),
@@ -1798,7 +1906,7 @@ impl SettingsPane {
                     self.draw_text(s, &st, label, Rect::new(b.right() + 8, r.y, r.w - 24, r.h));
                 }
                 Kind::Button(text) => {
-                    button(s, r, c.field, c.border);
+                    ui_button(s, c, &self.ui, r, c.field, row.enabled);
                     self.draw_text(s, &st, text, Rect::new(r.x + 6, r.y, r.w - 12, r.h));
                 }
             }
@@ -1861,7 +1969,9 @@ impl SettingsPane {
             );
             let on = self.capture == Some(k);
             let fill = if on { c.select } else { c.field };
-            field_box(s, r, fill, c.border);
+            // D0c: wartendes Kürzel trägt den Tastaturfokus
+            let ks = self.ui.state(r, true).focused(on);
+            state_box(s, c, r, fill, ks);
             let mut v = st.clone();
             v.halign = HAlign::Center;
             if on {
@@ -1887,7 +1997,7 @@ impl SettingsPane {
             (reset, tr("set.keys.reset")),
             (global, tr("set.global.rebind")),
         ] {
-            button(s, r, c.field, c.border);
+            ui_button(s, c, &self.ui, r, c.field, true);
             let mut st = self.style(false);
             st.halign = HAlign::Center;
             self.draw_text(s, &st, t, r);
@@ -1974,14 +2084,15 @@ impl SettingsPane {
                 .into_iter()
                 .zip([tr("set.lib.add"), tr("set.lib.remove"), scan])
         {
-            button(s, r, c.field, c.border);
+            ui_button(s, c, &self.ui, r, c.field, true);
             let mut st = self.style(false);
             st.halign = HAlign::Center;
             self.draw_text(s, &st, t, r);
         }
         let r = Self::lib_toggle_rect(size);
         let b = Rect::new(r.x, r.y + (r.h - 14) / 2, 14, 14);
-        field_box(s, b, c.field, c.border);
+        let ts = self.ui.state(r, true);
+        state_box(s, c, b, c.field, ts);
         if lib.write_ratings {
             s.fill_rect(
                 Rect::new(b.x + 3, b.y + 3, 8, 8),
@@ -2112,10 +2223,11 @@ mod tests {
         );
         // Aufteilen aus: „Ersten Titel verwerfen“ ausgegraut
         assert!(!rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
-        assert_eq!(
+        // ausgegraut: keine Änderung (D0c: ggf. neu zeichnen, weil die Maus wechselt)
+        assert!(matches!(
             click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE)),
-            Action::None
-        );
+            Action::None | Action::Redraw
+        ));
         assert!(rec(click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE))).split);
         assert!(rec(click(&mut p, SettingsPane::ctrl_rect(4, SETTINGS_SIZE))).discard_first);
         // Tastenkürzel: beide Knöpfe und der Hinweis im Fenster, die Liste darüber
@@ -2194,6 +2306,59 @@ mod tests {
     }
 
     /// Wert Nr. `i` der unter dem Feld `r` geöffneten Aufklappliste (R6).
+    /// D0c (BUG-073): Rückmeldung unter der Maus und beim Drücken. Überfahren des Knopfs
+    /// „Schließen“ zeichnet ihn heller bzw. dunkler (neu gezeichnet nur bei Wechsel des
+    /// Elements), Drücken mit Akzent; Verlassen stellt ihn zurück. In der geöffneten
+    /// Aufklappliste ist der Eintrag unter der Maus hervorgehoben; der gewählte Reiter trägt
+    /// den Fokusring.
+    #[test]
+    fn hover_press_and_focus_feedback() {
+        let mut p = pane();
+        let size = SETTINGS_SIZE;
+        let at = |s: &Surface, x: i32, y: i32| s.pixel(x, y).unwrap();
+        let r = SettingsPane::close_rect(size);
+        let (px, py) = (r.x + 4, r.y + 4);
+        let normal = p.render(size).unwrap();
+        let g = p.generation;
+        assert_eq!(p.pointer(PointerEvent::Moved(px, py), size), Action::Redraw);
+        assert!(p.generation > g);
+        let hover = p.render(size).unwrap();
+        assert_ne!(at(&normal, px, py), at(&hover, px, py), "Hover");
+        assert_eq!(
+            p.pointer(PointerEvent::Moved(px + 1, py), size),
+            Action::None,
+            "gleiches Element: nicht neu zeichnen"
+        );
+        // Druck auf eine freie Stelle neben dem Knopf ist kein Drücken des Knopfs
+        p.pointer(PointerEvent::Pressed(px, py, PointerButton::Right), size);
+        let pressed_state = p.ui.peek(r, true);
+        assert!(pressed_state.hover && !pressed_state.pressed);
+        assert_eq!(p.pointer(PointerEvent::Left, size), Action::Redraw);
+        let left = p.render(size).unwrap();
+        assert_eq!(at(&normal, px, py), at(&left, px, py), "zurück");
+        // gewählter Reiter: Fokusring in der Akzentfarbe
+        let tab = SettingsPane::page_rect(0);
+        let argb =
+            |q: [u8; 4]| 0xFF00_0000 | (q[2] as u32) << 16 | (q[1] as u32) << 8 | q[0] as u32;
+        assert_eq!(
+            argb(at(&left, tab.x + 1, tab.y + tab.h / 2)),
+            p.palette.accent()
+        );
+        // Aufklappliste: Eintrag unter der Maus
+        p.toggle_dropdown(RowId::Device);
+        let (_, _, _, rect, _) = p.dropdown_geometry(size).unwrap();
+        let item = Rect::new(rect.x + 1, rect.y + 1 + DD_ROW, rect.w - 2, DD_ROW);
+        let (ix, iy) = (item.right() - 8, item.y + 3);
+        let closed_hover = p.render(size).unwrap();
+        assert_eq!(p.pointer(PointerEvent::Moved(ix, iy), size), Action::Redraw);
+        let item_hover = p.render(size).unwrap();
+        assert_ne!(
+            at(&closed_hover, ix, iy),
+            at(&item_hover, ix, iy),
+            "Eintrag hervorgehoben"
+        );
+    }
+
     fn dd_item(r: Rect, i: i32) -> Rect {
         Rect::new(r.x + 10, r.bottom() + 1 + i * DD_ROW + 5, 5, 5)
     }
@@ -2265,6 +2430,25 @@ mod tests {
         assert_eq!(
             click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE)),
             Action::Apply(Change::OnTop(true))
+        );
+        // D2: Skalierung Automatisch → 100 %; „Eigener Wert“ (rückwärts) → 130 %, dann 135 %
+        let r = SettingsPane::ctrl_rect(6, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(100))
+        );
+        assert_eq!(
+            click(&mut p, Rect::new(r.x, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(0))
+        );
+        assert_eq!(
+            click(&mut p, Rect::new(r.x, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(SCALE_CUSTOM_START))
+        );
+        let r = SettingsPane::ctrl_rect(7, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(135))
         );
         assert!(p.render(SETTINGS_SIZE).is_some());
         // Schließen

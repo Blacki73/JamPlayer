@@ -16,6 +16,7 @@ use crate::infowin::{field_box, palette, Palette};
 use crate::msgwin::{
     choice, draw_text, foot_button, foot_line, frame, style, ARROW_W, FOOT_H, HEAD_H,
 };
+use jam_ui::Interact;
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const SCHED_KEY: u64 = 13;
@@ -341,6 +342,8 @@ pub struct SchedPane {
     pub status: String,
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
 }
 
 fn row_y(row: Row) -> i32 {
@@ -366,6 +369,7 @@ impl SchedPane {
             status: String::new(),
             pos: None,
             generation: 0,
+            ui: Interact::default(),
         }
     }
 
@@ -509,7 +513,21 @@ impl SchedPane {
     }
 
     /// Mausereignis (Koordinaten im Fenster).
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -531,7 +549,8 @@ impl SchedPane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        self.ui.begin();
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let c = &self.palette;
         let look = &self.look;
         let (w, h) = (size.0 as i32, size.1 as i32);
@@ -584,11 +603,27 @@ impl SchedPane {
                 }
                 Row::SourceValue if self.model.alarm.source == AlarmSource::File => {
                     let r = ctrl(row, size);
-                    foot_button(&mut s, look, c, r, &self.model.value(row, 0), false);
+                    foot_button(
+                        &mut s,
+                        look,
+                        c,
+                        r,
+                        &self.model.value(row, 0),
+                        false,
+                        self.ui.state(r, true),
+                    );
                 }
                 _ => {
                     for (part, r) in self.fields(row, size) {
-                        choice(&mut s, look, c, r, &self.model.value(row, part), enabled);
+                        choice(
+                            &mut s,
+                            look,
+                            c,
+                            &self.ui,
+                            r,
+                            &self.model.value(row, part),
+                            enabled,
+                        );
                     }
                 }
             }
@@ -611,7 +646,15 @@ impl SchedPane {
             } else {
                 tr("sched.cancel")
             };
-            foot_button(&mut s, look, c, r, label, t == Target::Ok);
+            foot_button(
+                &mut s,
+                look,
+                c,
+                r,
+                label,
+                t == Target::Ok,
+                self.ui.state(r, true).focused(t == Target::Ok),
+            );
         }
         Some(s)
     }

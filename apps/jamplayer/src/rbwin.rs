@@ -22,10 +22,11 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign};
 
 use crate::i18n::{tr, trf};
-use crate::infowin::{button, field_box, outline, palette, Palette};
+use crate::infowin::{field_box, outline, palette, Palette};
 use crate::msgwin::{choice, draw_text, foot_line, frame, measure, style, ARROW_W, FOOT_H, HEAD_H};
 use crate::rbrowser::station_of;
 use crate::textedit::TextEdit;
+use jam_ui::{ui_button, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const RB_KEY: u64 = 15;
@@ -113,6 +114,8 @@ pub struct RbPane {
     pub palette: Palette,
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
     pub tab: Tab,
     pub edit: TextEdit,
     pub editing: bool,
@@ -145,6 +148,7 @@ impl RbPane {
             palette,
             pos: None,
             generation: 0,
+            ui: Interact::default(),
             tab: Tab::Search,
             edit: TextEdit::new("", false),
             editing: true,
@@ -517,7 +521,21 @@ impl RbPane {
         }
     }
 
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -642,12 +660,7 @@ impl RbPane {
     fn render_input(&self, s: &mut Surface, r: Rect) {
         let c = &self.palette;
         let look = &self.look;
-        field_box(
-            s,
-            r,
-            c.field,
-            if self.editing { c.select } else { c.border },
-        );
+        jam_ui::input_box(s, c, &self.ui, r, true, self.editing);
         let inner = Rect::new(r.x + 4, r.y + 1, r.w - 8, r.h - 2);
         let st = style(look, false);
         let e = &self.edit;
@@ -795,7 +808,8 @@ impl RbPane {
     }
 
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        self.ui.begin();
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let c = &self.palette;
         let look = &self.look;
         let all = s.bounds();
@@ -803,7 +817,14 @@ impl RbPane {
         for t in Tab::ALL {
             let r = Self::tab_rect(t);
             let on = t == self.tab;
-            button(&mut s, r, if on { c.select } else { c.field }, c.border);
+            ui_button(
+                &mut s,
+                c,
+                &self.ui,
+                r,
+                if on { c.select } else { c.field },
+                true,
+            );
             let mut st = style(look, on);
             st.halign = HAlign::Center;
             if on {
@@ -814,7 +835,7 @@ impl RbPane {
         if self.tab == Tab::Search {
             self.render_input(&mut s, Self::search_rect(size));
             let b = Self::search_button(size);
-            button(&mut s, b, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, b, c.field, true);
             let mut st = style(look, true);
             st.halign = HAlign::Center;
             draw_text(&mut s, look, &st, tr("rb.search"), b);
@@ -824,6 +845,7 @@ impl RbPane {
                     &mut s,
                     look,
                     c,
+                    &self.ui,
                     Self::filter_rect(k, size),
                     &self.filter_value(k),
                     on,
@@ -847,7 +869,7 @@ impl RbPane {
         );
         if self.tab != Tab::Favorites {
             let r = Self::more_rect(size);
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = style(look, false);
             st.halign = HAlign::Center;
             if !self.more_enabled() {
@@ -901,7 +923,7 @@ impl RbPane {
             tr("rb.close"),
         ];
         for (k, r) in Self::foot_buttons(size).into_iter().enumerate() {
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = style(look, k == 0);
             st.halign = HAlign::Center;
             if k < 3 && sel.is_none() {

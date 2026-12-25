@@ -209,12 +209,12 @@ mod tests {
         let p = places(&dir);
         let id = jam_render::icon::APP_ID;
         let icons: Vec<(u32, &[u8])> = vec![(32, b"png32"), (64, b"png64")];
-        let ai = Path::new("/opt/Jam Player/JamPlayer-0.12.0-x86_64.AppImage");
+        let ai = Path::new("/opt/Jam Player/JamPlayer-0.13.0-x86_64.AppImage");
         let out = apply(&p, id, ai, TEMPLATE, &icons, true).unwrap();
         assert_eq!(out, Outcome::Installed);
         let text = std::fs::read_to_string(p.desktop_file(id)).unwrap();
         assert!(
-            text.contains("Exec=\"/opt/Jam Player/JamPlayer-0.12.0-x86_64.AppImage\" %U"),
+            text.contains("Exec=\"/opt/Jam Player/JamPlayer-0.13.0-x86_64.AppImage\" %U"),
             "{text}"
         );
         assert!(text.contains("Icon=io.github.blacki73.JamPlayer"));

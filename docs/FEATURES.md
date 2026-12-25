@@ -52,7 +52,7 @@ Status: ☐ offen · ◐ teilweise · ☑ fertig. Phase = Phase in `docs/PLAN.md
 | ACS5-Skins laden | 4 | ◐ (Container/Ressourcen lesbar und schreibbar: `jam-skin-format`; Engine fehlt) |
 | ACS3/ACS4-Skins laden (inkl. Umwandlung in ACS5) | 4 | ◐ (ACS2/ACS3/ACS4 lesbar, Bilder nach ACLIMG32 umwandelbar, Schreiben als ACS5; Engine fehlt) |
 | Skin-Engine: alle Elementklassen, Provider, Bindings, Skripte | 5 | ☐ |
-| Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ☐ |
+| Hi-DPI (100–200 %), Animationen, Masken, Blur, Cover-Anzeige | 5 | ◐ (0.13-D1–D6: Skalierung 100–300 % aus dem Desktop bzw. Einstellung/`--scale`, Bildsatz-Varianten, scharfe Schrift; Animationen, Blur offen) |
 | Visualisierungen | 5 | ◐ (0.3-U4: `SpectrumDisplay` mit FFT, Bändern, Abfall und Spitzen, `EqualizerDisplay`-Kurve; 0.4-V4: `WaveformDisplay`, eingebaute Visualisierung in `VisualDisplay` (Spektrum, Oszilloskop); Vollbild-Visualisierungen fehlen) |
 | Menüs aus der Skin-Gruppe `menu`: Kontextmenü der Playlist, Hauptmenü (Skinwechsel, Vordergrund), Playlist-Liste; Dateiauswahl (Portal, zenity, kdialog) | 6 | ◐ (0.3-U3; Dateiinfo seit 0.4-V2; unter Wayland Popups am Fenster seit 0.4-V6; weitere Befehle, Bildlauf langer Menüs fehlen) |
 | Andocken/Transformer-Skins, Mini-Player, Tray | 6 | ◐ (0.3-U6: Größe am Rand, Ablösen/Andocken der Playlist, Einrasten, gemeinsames Verschieben, Lagen in der Sitzung; 0.4-V1: Symbol im Infobereich mit Menü, Zeigen/Verstecken, Mausrad-Lautstärke, Schließen in den Infobereich; 0.4-V3: Infobox, Schnellinfo und Tray-Steuerung aus den Formularen des Skins, Pegelanzeigen; 0.4-V6: Menüs und Schnellinfo unter Wayland als Popups am Fenster; Transformer, Mini-Player offen) |

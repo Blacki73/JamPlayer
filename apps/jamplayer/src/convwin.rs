@@ -24,9 +24,10 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign};
 
 use crate::i18n::{tr, trf};
-use crate::infowin::{button, field_box, palette, Palette};
+use crate::infowin::{field_box, palette, Palette};
 use crate::msgwin::{choice, draw_text, foot_line, frame, measure, style, ARROW_W, FOOT_H, HEAD_H};
 use crate::textedit::TextEdit;
+use jam_ui::{ui_button, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const CONV_KEY: u64 = 14;
@@ -396,6 +397,8 @@ pub struct ConvPane {
     pub run: Option<RunView>,
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
 }
 
 /// Zeilen des Fensters; Encoder und Dither stehen rechts neben Format bzw. Bit-Tiefe (das
@@ -448,6 +451,7 @@ impl ConvPane {
             run: None,
             pos: None,
             generation: 0,
+            ui: Interact::default(),
         }
     }
 
@@ -613,7 +617,21 @@ impl ConvPane {
     }
 
     /// Mausereignis (Koordinaten im Fenster).
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -682,12 +700,7 @@ impl ConvPane {
     fn render_input(&self, s: &mut Surface, r: Rect) {
         let c = &self.palette;
         let look = &self.look;
-        field_box(
-            s,
-            r,
-            c.field,
-            if self.editing { c.select } else { c.border },
-        );
+        jam_ui::input_box(s, c, &self.ui, r, true, self.editing);
         let inner = Rect::new(r.x + 4, r.y + 1, r.w - 8, r.h - 2);
         let st = style(look, false);
         let e = &self.edit;
@@ -749,7 +762,7 @@ impl ConvPane {
             match row {
                 Row::Folder => {
                     let r = ctrl(row, size);
-                    button(s, r, c.field, c.border);
+                    ui_button(s, c, &self.ui, r, c.field, true);
                     let mut st = style(look, false);
                     st.halign = HAlign::Left;
                     let inner = Rect::new(r.x + 6, r.y, r.w - 12, r.h);
@@ -759,7 +772,7 @@ impl ConvPane {
                 _ => {
                     let on = self.model.enabled(row);
                     for (part, r) in self.fields(row, size) {
-                        choice(s, look, c, r, &self.model.value(row, part), on);
+                        choice(s, look, c, &self.ui, r, &self.model.value(row, part), on);
                     }
                 }
             }
@@ -905,7 +918,8 @@ impl ConvPane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        self.ui.begin();
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let c = &self.palette;
         let look = &self.look;
         frame(&mut s, look, c, tr("conv.title"));
@@ -935,7 +949,7 @@ impl ConvPane {
             let Some((label, on)) = self.button_labels()[k] else {
                 continue;
             };
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = style(look, k == 0);
             st.halign = HAlign::Center;
             if !on {

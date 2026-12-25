@@ -7,5 +7,5 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-jam-render = { path = "../jam-render" }
+jam-render = { path = "../jam-render", features = ["window"] }
 jam-skin-engine = { path = "../jam-skin-engine" }

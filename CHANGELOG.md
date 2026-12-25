@@ -1,5 +1,93 @@
 # Änderungen
 
+## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0. Neu in `settings.json` ist
+`ui_scale` (fehlt = automatisch); in der Sitzung merken sich die Fensterlagen zusätzlich den
+Faktor. JAM Dark ist nur beim ersten Start der Standard; ein bisher gewählter Skin bleibt.
+
+Schwerpunkt: Skalierung für hochauflösende Bildschirme (D1–D6), eigener Standard-Skin JAM Dark
+und das eigene Skinformat `.jamps` (J1–J4), dazu Rückmeldungen zu 0.12.0 (D0a–D0d).
+
+### Neu
+
+- **Eigenes Skinformat `.jamps` (J1):** Aufbau wie ACS5 mit der Signatur „JAMS“ und
+  JamPlayer-Erweiterungen; erkannt wird am Inhalt, nicht an der Endung. Erste Erweiterung:
+  Pegelanzeige `jam.LevelMeter` (Rückfragen 516, 517). `.jamps` lässt sich per Doppelklick,
+  Ziehen, Menü „Skin installieren“ oder als Programmargument installieren; Dateityp
+  `application/x-jamplayer-skin` in den Paketen. `--skin-report` nennt die Erweiterungen.
+- **Skin-Editor:** speichert `.jamps` oder `.acs5` nach Dateiendung; „Als ACS5 exportieren …“
+  entfernt optionale Erweiterungen und meldet sie, erforderliche verhindern den Export. Unsere
+  `.acs5` bleiben streng kompatibel.
+- **Baukette für mitgelieferte Skins (J2):** `make themes` baut aus `themes/<name>/` (Text-XML
+  und SVG) eine `.jamps` mit Bildvarianten für 96, 120, 144 und 192 dpi (Werkzeug `jam-theme`,
+  Rückfragen 518, 519).
+- **Standard-Skin JAM Dark (J3):** eigener dunkler Skin mit den Logo-Farben, eigenen
+  Liniensymbolen und der Schrift Noto Sans (OFL-1.1, Rückfrage 520). Hauptfenster kompakt mit
+  Cover, Informationsblock in bis zu fünf Zeilen (leere Felder rücken nach) und Pegelanzeige;
+  Playlist unten angedockt, ein-/ausblendbar und abdockbar (Rückfrage 521); Bibliothek,
+  Equalizer, Schnellinfo, Infobox, Tray-Fenster und Menübilder. Liegt in den Paketen unter
+  `/usr/share/jamplayer/skins` und ist Standard beim ersten Start.
+- **Vorlagen:** `%Total` liefert die Anzahl der Einträge der Playlist (Rückfrage 522).
+- **`.jamps`: Fensterhöhe folgt den Dock-Bereichen** (`jamps-format.md` v0.3 §6): Playlist
+  ein-/ausblenden oder ab-/andocken vergrößert bzw. verkleinert das Hauptfenster, Start
+  kompakt. JAM Dark setzt dafür kein `CompatibilityMode` mehr (Rückfrage 521).
+- **Erzeugungsskripte von JAM Dark** unter `themes/jamdark/gen/`, nutzbar mit
+  `make themes-gen` (bevorzugte Form zur Bearbeitung im Sinne der GPL).
+- **Skalierung (HiDPI, D1–D6, `ui-scaling.md` v0.1):** Skins und eigene Fenster werden mit dem
+  Faktor des Desktops gezeichnet (winit `scale_factor`; Wayland gebrochen, X11 `Xft.dpi`), z. B.
+  130 % auf 4K. Layout in Skin-Pixeln, Kanten nach `round(x · s)`; Bildsätze liefern die
+  passende Variante (kleinste ≥ 96 · s, sonst größte; dazwischen verkleinert bzw. bilinear
+  vergrößert), 9-Slice-Ränder und Einzelbilder getrennt skaliert; Schrift scharf in der
+  entstehenden Pixelgröße. Mausklicks, Mindest-/Höchstgrößen, Einrasten und Griffzonen
+  folgen dem Faktor. Ein Wechsel (anderer Bildschirm, Einstellung) setzt die Fenstergröße auf
+  logische Größe · s, die Ecke bleibt, angedockte Fenster bleiben angedockt (Rückfragen
+  525–528).
+- **Einstellung „Skalierung“** (Seite Oberfläche): Automatisch, 100–200 % und „Eigener Wert“
+  (100–300 % in 5-%-Schritten); gilt sofort. Kommandozeile `--scale <Prozent|auto>` mit
+  Vorrang vor der Einstellung.
+- **Skin-Editor:** Vorschau mit Auswahl „Vorschau: N %“ (100–200 %); die Ressourcenansicht
+  eines Bildsatzes markiert die dabei genommene Variante (Rückfrage 529). `jam-theme preview`
+  nimmt `--scale=<Prozent>`.
+
+### Geändert
+
+- **Rückmeldung der Bedienelemente (D0c, BUG-073):** Knöpfe, Reiter, Auswahl- und
+  Aufklappfelder samt Einträgen, Schalter und Eingabefelder der eigenen Fenster zeigen Hover,
+  Drücken, deaktiviert und Tastaturfokus in den Farben des eigenen Farbschemas (Rückfrage 515).
+
+### Behoben
+
+- **Spaltenköpfe der Bibliothek und Suchhinweis englisch (BUG-076):** Die Engine zeichnet sie
+  jetzt in der Sprache der Oberfläche (Rückfrage 524).
+- **JAM Dark:** Zeitanzeige bündig mit dem Cover und ohne doppelten Abstand (Rückfrage 523).
+- **Skin-Bericht:** Textquellen mit Ruhewert (z. B. `Playlist.ContentInfo`) stehen nicht mehr
+  unter „Bindings ohne Wert“.
+
+- **Abdocken der Playlist (D0a, BUG-061):** Ziehen der Reiterleiste bzw. einer freien Fläche
+  der Playlist aus dem Hauptfenster dockt sie ab; das Hauptfenster wird um ihren Bereich
+  kleiner (auch wenn der Bereich eine Mindestgröße hat), Andocken vergrößert es wieder
+  (Rückfrage 513).
+- **M5: Playlist abdocken (D0d, BUG-074):** Liegt die Playlist neben der Bibliothek, behält
+  das Hauptfenster beim Abdocken seine Größe und die Bibliothek nimmt den Platz ein.
+- **Maximieren der abgedockten Playlist (D0b, BUG-072):** Minimieren und Maximieren wirken
+  auf das Fenster, in dem der Knopf liegt (Rückfrage 514).
+
+### Bekannte Grenzen
+
+- JAM Dark als ACS5 in AIMP: Bibliothekslisten hell, Nebenfenster beim ersten Laden offen (BUG-077); in JamPlayer nicht betroffen.
+- Ein Faktor gilt für alle Fenster, nämlich der des Hauptfensters; bei Bildschirmen mit
+  verschiedenen Faktoren folgen die übrigen Fenster dem Hauptfenster (Rückfrage 527).
+- Textmaße (Kürzen, „…“, Lauftext) werden logisch gemessen; Bitmap-Schriften und Schatten
+  werden vergrößert statt in Gerätepixeln gezeichnet und wirken bei s ≠ 1 gröber (Rückfrage
+  526). `XDPI` einzelner Bilder ohne Bildsatz wird nicht ausgewertet (Rückfrage 525).
+- Beim Ziehen bewegen sich Fenster in Schritten von s Gerätepixeln (Rückfrage 528).
+- Skin-Editor: Die Vorschau bei einer anderen Skalierung als der des Editors ist nur zum
+  Ansehen (Rückfrage 529).
+- JAM Dark: ACS5-Export in der Referenzumgebung und Sichtprüfung beim Projektinhaber stehen aus
+  (Prüfliste).
+- Weiter gültig: die Grenzen aus 0.12.0 und älter (siehe dort).
+
 ## 0.12.0 – Testversion „Feinschliff“ (2026-12-24)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.11.0; die Datenbank wird nicht

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JAM Dark: mitgelieferter Standard-Skin (docs/spec/theme-jamdark.md). Eigene Arbeit,
+     GPL-3.0-or-later; eingebettete Schrift Noto Sans unter OFL-1.1 (fonts/OFL.txt).
+     Bauen: make themes (jam-theme build themes/jamdark target/themes). -->
+<theme name="JAM Dark" author="JamPlayer-Projekt" version="1.0" license="GPL-3.0-or-later"
+       file="JAMDark.jamps" extensions="jam.LevelMeter" dpi="96,120,144,192">
+  <description>Dunkler, ruhiger Standard-Skin von JamPlayer.
+    Kompaktes Hauptfenster mit Titelinformation und Pegelanzeige, andockbare Playlist.</description>
+  <colors>
+    <color id="Window" value="#1B1B1E"/>
+    <color id="Surface" value="#222226"/>
+    <color id="Line" value="#303036"/>
+    <color id="Hover" value="#2A2A30"/>
+    <color id="Text" value="#DADADA"/>
+    <color id="Text2" value="#8E8E94"/>
+    <color id="Disabled" value="#56565C"/>
+    <color id="Accent1" value="#F5622D"/>
+    <color id="Accent1L" value="#F78155"/>
+    <color id="Accent2" value="#2D8D6C"/>
+    <color id="Accent2D" value="#167B63"/>
+    <color id="High" value="#E0443A"/>
+    <color id="Selected" value="#3A2A24"/>
+    <color id="Playing" value="#1F2E29"/>
+  </colors>
+  <preview svg="preview.svg"/>
+  <layout name="Schema" file="Schema.xml"/>
+  <layout name="AIMPMainForm" file="AIMPMainForm.xml"/>
+  <layout name="PlaylistFrame" file="PlaylistFrame.xml"/>
+  <layout name="MusicLibraryFrame" file="MusicLibraryFrame.xml"/>
+  <layout name="EqualizerFrame" file="EqualizerFrame.xml"/>
+  <layout name="InfoBoxWindow" file="InfoBoxWindow.xml"/>
+  <layout name="QFI" file="QFI.xml"/>
+  <layout name="TrayControl" file="TrayControl.xml"/>
+  <font name="NotoSans-Regular" file="fonts/NotoSans-Regular.ttf"/>
+  <font name="NotoSans-Bold" file="fonts/NotoSans-Bold.ttf"/>
+  <image name="Btn.Prev" svg="icons/prev-l.svg" size="32,32" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Stop" svg="icons/stop-l.svg" size="32,32" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Next" svg="icons/next-l.svg" size="32,32" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Plus" svg="icons/plus.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Add" svg="icons/add.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Remove" svg="icons/remove.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Sort" svg="icons/sort.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.More" svg="icons/more.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Info" svg="icons/info.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Copy" svg="icons/copy.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.File" svg="icons/file.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Folder" svg="icons/folder.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.Reset" svg="icons/reset.svg" size="24,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.MenuS" svg="icons/menu-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.MinimizeS" svg="icons/minimize-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.MaximizeS" svg="icons/maximize-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.CloseS" svg="icons/close-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Btn.RestoreS" svg="icons/restore-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none"/>
+  <image name="Tgl.PlayPause" svg="icons/play-l.svg,icons/pause-l.svg" size="32,32" fg="Text,Text,Accent1,Disabled,Text,Text,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Mute" svg="icons/speaker.svg,icons/mute.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent1,Accent1L,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Equalizer" svg="icons/equalizer.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Shuffle" svg="icons/shuffle.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Repeat" svg="icons/repeat.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Library" svg="icons/library.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Playlist" svg="icons/playlist.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Power" svg="icons/power.svg" size="24,24" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Pin" svg="icons/pin-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Tgl.Top" svg="icons/top-s.svg" size="20,20" fg="Text2,Text,Accent1,Disabled,Accent2,Accent2,Accent1,Disabled" bg="none,Hover,Hover,none,none,Hover,Hover,none"/>
+  <image name="Seek.Track" svg="shapes/track-h.svg" size="40,14" fg="Line,Accent1" margins="4,0,4,0" orientation="vertical"/>
+  <image name="Vol.Track" svg="shapes/track-h.svg" size="40,14" fg="Line,Accent1" margins="4,0,4,0" orientation="vertical"/>
+  <image name="Bal.Track" svg="shapes/track-h.svg" size="40,14" fg="Line,Accent1" margins="4,0,4,0" orientation="vertical"/>
+  <image name="Eq.Track" svg="shapes/track-v.svg" size="14,40" fg="Line,Accent1" margins="0,4,0,4"/>
+  <image name="Seek.Thumb" svg="shapes/thumb-12.svg" size="12,12" fg="Text"/>
+  <image name="Vol.Thumb" svg="shapes/thumb-10.svg" size="10,10" fg="Text"/>
+  <image name="Eq.Thumb" svg="shapes/thumb-eq.svg" size="14,8" fg="Text"/>
+  <image name="Eq.Curve" svg="shapes/eq-curve.svg" size="40,24"  margins="5,5,5,5"/>
+  <image name="Window.Frame" svg="shapes/window.svg" size="16,16"  margins="3,3,3,3"/>
+  <image name="Tab" svg="shapes/tab.svg" size="40,26" fg="none,Accent1,none,Accent1" bg="none,Surface,Hover,Surface" margins="8,4,8,4"/>
+  <image name="Edit" svg="shapes/edit.svg" size="40,24" fg="Line" margins="6,6,6,6"/>
+  <image name="Field" svg="shapes/field.svg" size="40,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none" margins="6,6,20,6"/>
+  <image name="Scroll.Thumb" svg="shapes/scroll-thumb.svg" size="8,24" fg="Line" margins="0,5,0,5"/>
+  <image name="Splitter" svg="shapes/splitter.svg" size="4,16"  margins="0,2,0,2"/>
+  <image name="ML.Index" svg="shapes/ml-index.svg" size="40,30"  margins="4,4,4,4"/>
+  <image name="ML.IndexCell" svg="shapes/ml-cell.svg" size="40,20" bg="none,Hover,Accent1,Accent1L" margins="6,6,6,6"/>
+  <image name="ML.ColumnHeader" svg="shapes/ml-header.svg" size="40,24"  margins="6,6,6,6"/>
+  <image name="ML.Filter" svg="shapes/ml-filter.svg" size="10,10" fg="Disabled"/>
+  <image name="Scroll.Track" svg="shapes/scroll-track.svg" size="24,8"  margins="2,0,2,0"/>
+  <image name="Scroll.TrackV" svg="shapes/scroll-track-v.svg" size="8,24"  margins="0,2,0,2"/>
+  <image name="Scroll.ThumbH" svg="shapes/scroll-thumb-h.svg" size="24,8" fg="Line" margins="5,0,5,0"/>
+  <image name="Cover.Placeholder" svg="shapes/cover.svg,icons/empty.svg,shapes/cover-frame.svg" size="128,128" fg="Text,Text,Text"/>
+  <image name="Cover.Small" svg="shapes/cover-small.svg,icons/empty.svg,shapes/cover-small-frame.svg" size="88,88" fg="Text,Text,Text"/>
+  <image name="Cover.Tiny" svg="shapes/cover-tiny.svg,icons/empty.svg,shapes/cover-tiny-frame.svg" size="48,48" fg="Text,Text,Text"/>
+  <image name="Rate.Star" svg="icons/rate-star.svg" size="14,14" fg="none,Accent1,none,Text" bg="Disabled,Accent1,Text2,Text"/>
+  <image name="PL.Mark" svg="icons/rate-star.svg" size="12,12" fg="none,Accent1" bg="Disabled,Accent1"/>
+  <image name="PL.Switch" svg="icons/switch-off.svg,icons/switch-on.svg" size="12,12" fg="Disabled,Text2"/>
+  <image name="PL.Expand" svg="icons/chevron-right.svg,icons/chevron-down.svg" size="12,12" fg="Text2,Text2"/>
+  <image name="Menu.Item" svg="shapes/menu-item.svg" size="40,22" bg="none,Hover" margins="4,4,4,4"/>
+  <image name="Menu.Gutter" svg="shapes/gutter.svg,shapes/gutter.svg,shapes/gutter-check.svg,shapes/gutter-check.svg,shapes/gutter-radio.svg,shapes/gutter-radio.svg" size="26,22" fg="Accent1,Accent1,Accent1,Accent1,Accent1,Accent1" bg="Surface,Hover,Surface,Hover,Surface,Hover"/>
+  <image name="Menu.Separator" svg="shapes/menu-sep.svg" size="40,7"  margins="6,0,6,0"/>
+  <image name="MenuImages" svg="icons/empty.svg,icons/empty.svg,icons/glyph-clock.svg,icons/glyph-info.svg,icons/glyph-play.svg,icons/glyph-folder.svg,icons/empty.svg,icons/glyph-send.svg,icons/glyph-gear.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/glyph-remove.svg,icons/empty.svg,icons/glyph-add.svg,icons/glyph-remove.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/glyph-tools.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/glyph-keys.svg,icons/empty.svg,icons/empty.svg,icons/glyph-brush.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/glyph-plug.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/glyph-star.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg,icons/empty.svg" size="16,16" fg="Text2"/>
+</theme>

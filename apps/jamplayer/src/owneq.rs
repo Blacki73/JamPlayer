@@ -13,7 +13,7 @@ use jam_dsp::{window_presets, BANDS, BAND_FREQS};
 use jam_render::window::{ExtraSpec, PointerButton, PointerEvent, PopupEnv, Reaction};
 use jam_render::{Pargb, Rect, Surface};
 use jam_skin_engine::text::HAlign;
-use jam_ui::{button, choice, draw_text, field_box, foot_button, foot_line, frame, style};
+use jam_ui::{choice, draw_text, field_box, foot_button, foot_line, frame, style};
 
 use super::eqwin::{apply_preset, change_dsp, eq_slider, reset_eq, EQ_KEY};
 use super::FormWindow;
@@ -58,6 +58,8 @@ pub struct OwnEq {
     drag: Option<usize>,
     /// zuletzt gewählte Voreinstellung (Index in [`window_presets`])
     preset: usize,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    ui: jam_ui::Interact,
 }
 
 fn track_bottom(size: (u32, u32)) -> i32 {
@@ -214,8 +216,10 @@ impl FormWindow {
             .as_ref()
             .map(|l| l.session.player().dsp().eq)
             .unwrap_or_default();
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let all = s.bounds();
+        let ui = &self.own_eq.ui;
+        ui.begin();
         frame(&mut s, &look, &c, tr("title.equalizer"));
         // Ein/Aus (markiert, wenn ein), Voreinstellung, Zurücksetzen
         let er = enabled_rect();
@@ -224,15 +228,24 @@ impl FormWindow {
         } else {
             (c.field, c.fg)
         };
-        button(&mut s, er, fill, c.border);
+        jam_ui::ui_button(&mut s, &c, ui, er, fill, true);
         let mut st = style(&look, eq.enabled);
         st.halign = HAlign::Center;
         st.color = fg;
         draw_text(&mut s, &look, &st, tr("menu.eq.enabled"), er);
         let presets = window_presets();
         let name = presets.get(self.own_eq.preset).map_or("", |p| p.name);
-        choice(&mut s, &look, &c, preset_rect(), name, true);
-        foot_button(&mut s, &look, &c, reset_rect(), tr("menu.eq.reset"), false);
+        choice(&mut s, &look, &c, ui, preset_rect(), name, true);
+        let rr = reset_rect();
+        foot_button(
+            &mut s,
+            &look,
+            &c,
+            rr,
+            tr("menu.eq.reset"),
+            false,
+            ui.state(rr, true),
+        );
         // Schieber
         let (top, bottom) = (TRACK_TOP, track_bottom(size));
         let zero = top + (bottom - top) / 2;
@@ -261,11 +274,16 @@ impl FormWindow {
             let p = f64::from((db + 15.0) / 30.0).clamp(0.0, 1.0);
             let ky = bottom - (p * f64::from(bottom - top)).round() as i32;
             let knob = Rect::new(cx - KNOB.0 / 2, ky - KNOB.1 / 2, KNOB.0, KNOB.1);
-            button(
+            // Schieber: Hover über der Spalte, gedrückt beim Ziehen
+            let col = Rect::new(x, top - KNOB.1, COL_W, bottom - top + 2 * KNOB.1);
+            let mut st = ui.state(col, true);
+            st.pressed |= self.own_eq.drag == Some(k);
+            jam_ui::state_box(
                 &mut s,
+                &c,
                 knob,
                 if eq.enabled { c.select } else { c.head },
-                c.border,
+                st,
             );
             draw_text(&mut s, &look, &small, &slider_label(k), label_rect(k, size));
             // Wert über dem Schieber
@@ -278,7 +296,16 @@ impl FormWindow {
             );
         }
         foot_line(&mut s, &c, size);
-        foot_button(&mut s, &look, &c, close_rect(size), tr("set.close"), true);
+        let cr = close_rect(size);
+        foot_button(
+            &mut s,
+            &look,
+            &c,
+            cr,
+            tr("set.close"),
+            true,
+            ui.state(cr, true),
+        );
         Some(s)
     }
 
@@ -292,6 +319,11 @@ impl FormWindow {
                 .as_ref()
                 .is_some_and(|l| change_dsp(&l.session, |d| eq_slider(d, &slider_pin(k), p)))
         };
+        // D0c: Hover und Drücken der Bedienelemente
+        if self.own_eq.ui.pointer(&event) {
+            self.own_eq.generation += 1;
+            r.redraw = true;
+        }
         let changed = match event {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match hit(x, y, size) {
                 Some(Target::Head) => {

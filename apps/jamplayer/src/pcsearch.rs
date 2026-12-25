@@ -21,10 +21,11 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign};
 
 use crate::i18n::{tr, trf};
-use crate::infowin::{button, field_box, outline, palette, Palette};
+use crate::infowin::{field_box, outline, palette, Palette};
 use crate::msgwin::{draw_text, foot_line, frame, style, FOOT_H, HEAD_H};
 use crate::namewin::normalize_address;
 use crate::textedit::TextEdit;
+use jam_ui::{ui_button, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const PCS_KEY: u64 = 17;
@@ -86,6 +87,8 @@ pub struct SearchPane {
     pub palette: Palette,
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
     pub term: TextEdit,
     pub country: TextEdit,
     pub feed: TextEdit,
@@ -111,6 +114,7 @@ impl SearchPane {
             palette,
             pos: None,
             generation: 0,
+            ui: Interact::default(),
             term: TextEdit::new("", false),
             country: TextEdit::new(country, false),
             feed: TextEdit::new("", false),
@@ -318,7 +322,21 @@ impl SearchPane {
     }
 
     /// Mausereignis.
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit_test(x, y, size) {
                 Some(t) => self.activate(t),
@@ -400,7 +418,7 @@ impl SearchPane {
         let c = &self.palette;
         let r = Self::field_rect(f, size);
         let focused = self.focus == f;
-        field_box(s, r, c.field, if focused { c.select } else { c.border });
+        jam_ui::input_box(s, c, &self.ui, r, true, focused);
         let e = match f {
             Field::Term => &self.term,
             Field::Country => &self.country,
@@ -490,7 +508,8 @@ impl SearchPane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        self.ui.begin();
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let c = &self.palette;
         let look = &self.look;
         frame(&mut s, look, c, tr("pcs.title"));
@@ -498,7 +517,7 @@ impl SearchPane {
             self.render_field(&mut s, f, size);
         }
         let r = Self::search_rect(size);
-        button(&mut s, r, c.field, c.border);
+        ui_button(&mut s, c, &self.ui, r, c.field, true);
         let mut st = style(look, true);
         st.halign = HAlign::Center;
         if self.busy {
@@ -541,7 +560,7 @@ impl SearchPane {
         let page = self.hit().is_some_and(|h| !h.page_url.is_empty());
         let labels = [tr("pcs.subscribe"), tr("pcs.page"), tr("pc.close")];
         for (k, r) in Self::foot_buttons(size).into_iter().enumerate() {
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = style(look, k == 0);
             st.halign = HAlign::Center;
             if k == 1 && !page {

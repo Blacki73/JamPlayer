@@ -293,6 +293,17 @@ pub struct WindowLayout {
     /// Eintrag, startet der Skin kompakt.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub skin_frames: std::collections::BTreeMap<String, SkinFrames>,
+    /// D2 (`ui-scaling.md` §4): Faktor in Prozent beim Speichern (fehlt = 100). Lagen und
+    /// Größen oben sind logisch (Skin-Pixel).
+    #[serde(default, skip_serializing_if = "scale_is_default")]
+    pub scale: u16,
+    /// D2: Lage des Hauptfensters in Gerätepixeln (nur bei einem Faktor ≠ 100 %).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_screen: Option<(i32, i32)>,
+}
+
+fn scale_is_default(v: &u16) -> bool {
+    *v <= 100
 }
 
 /// R2c (BUG-058): gemerkter Zustand eines ACS4-Skins.

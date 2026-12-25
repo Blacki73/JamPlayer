@@ -26,6 +26,23 @@ impl<'a> ImageView<'a> {
         Rect::new(0, 0, self.width as i32, self.height as i32)
     }
 
+    pub(crate) fn data_ptr(&self) -> usize {
+        self.data.as_ptr() as usize
+    }
+
+    pub(crate) fn data_len(&self) -> usize {
+        self.data.len()
+    }
+
+    pub(crate) fn raw(&self) -> &[u8] {
+        self.data
+    }
+
+    /// Byte-Index von Pixel (x, y) (innerhalb).
+    pub(crate) fn offset(&self, x: i32, y: i32) -> usize {
+        (y as usize * self.width as usize + x as usize) * 4
+    }
+
     fn px(&self, x: i32, y: i32) -> [u8; 4] {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return [0; 4];
@@ -91,6 +108,10 @@ impl Surface {
         mode: FillMode,
         clip: &Rect,
     ) {
+        if self.is_scaled() {
+            self.draw_image_at(img, src, 1.0, dst, mode, clip);
+            return;
+        }
         let src = src.intersect(&img.bounds());
         if src.is_empty() || dst.is_empty() {
             return;
@@ -154,6 +175,10 @@ impl Surface {
         mode: FillMode,
         clip: &Rect,
     ) {
+        if self.is_scaled() {
+            self.draw_nine_slice_at(img, src, 1.0, margins, dst, mode, clip);
+            return;
+        }
         let src = src.intersect(&img.bounds());
         if src.is_empty() || dst.is_empty() {
             return;
@@ -201,6 +226,10 @@ impl Surface {
         mode: FillMode,
         clip: &Rect,
     ) {
+        if self.is_scaled() {
+            self.draw_tile_areas_at(img, src, 1.0, areas, dst, mode, clip);
+            return;
+        }
         let src = src.intersect(&img.bounds());
         if src.is_empty() || dst.is_empty() {
             return;
@@ -277,7 +306,7 @@ impl Surface {
 /// Ränder im Quellbild (`skin-image-formats.md` §3 v1.8): Ist a + b ≥ Länge, werden beide
 /// anteilig gekürzt, a' = ⌊a·(Länge − 1)/(a + b)⌋, b' = Länge − 1 − a'; eine Mittelspalte bzw.
 /// -zeile bleibt übrig.
-fn fit_src(a: i32, b: i32, total: i32) -> (i32, i32) {
+pub(crate) fn fit_src(a: i32, b: i32, total: i32) -> (i32, i32) {
     let total = total.max(0);
     if a + b < total || a + b == 0 || total == 0 {
         return (a.min(total), b.min(total));
@@ -286,7 +315,7 @@ fn fit_src(a: i32, b: i32, total: i32) -> (i32, i32) {
     (na, total - 1 - na)
 }
 
-fn fit(a: i32, b: i32, total: i32) -> (i32, i32) {
+pub(crate) fn fit(a: i32, b: i32, total: i32) -> (i32, i32) {
     let total = total.max(0);
     if a + b <= total {
         return (a, b);

@@ -345,6 +345,7 @@ pub fn playback_state_cached(
             .map(|t| t.file_size)
             .unwrap_or_else(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
         let mut t = TrackData::from_core(info, size, index);
+        t.total = list.map_or(0, |l| l.entries().len());
         // Internetradio (Y1): Titel, Sender und Bitrate aus dem Strom
         if let Some(st) = crate::radio::status_of(info) {
             if t.title.is_none() {
@@ -382,11 +383,15 @@ pub fn playback_state_cached(
     if let Some(list) = list_id.and_then(|id| session.playlists.get(id)) {
         let key = (list.id, list.revision(), rows.gen);
         if rows.key != Some(key) {
+            let total = list.entries().len();
             rows.base = list
                 .entries()
                 .iter()
                 .enumerate()
-                .map(|(k, e)| base_row(e, k, tracks))
+                .map(|(k, e)| TrackData {
+                    total,
+                    ..base_row(e, k, tracks)
+                })
                 .collect();
             rows.key = Some(key);
             rows.patch.clear();
@@ -1074,14 +1079,22 @@ pub struct FormWindow {
     pl: Option<winlayout::PlPane>,
     /// Lage des Hauptfensters (Bildschirm), soweit bekannt (U6).
     main_pos: Option<(i32, i32)>,
+    /// D2: gespeicherter Faktor, Lage in Gerätepixeln und logische Lage des Hauptfensters;
+    /// bis zur ersten Lagemeldung (dann werden die übrigen Lagen mitverschoben).
+    scale_restore: Option<ScaleRestore>,
     /// Fensterlagen steuerbar (X11, U6).
     positions: bool,
+    /// D0a: Druck auf den Kopf (Reiter) bzw. eine freie Fläche des eingebetteten Formulars;
+    /// verlässt die Maus mit gedrückter Taste das Hauptfenster, wird abgedockt.
+    detach_press: Option<(i32, i32)>,
     /// Durchsichtiger Rand des letzten Bilds des Hauptfensters (U6).
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
     saved_size: Option<(u32, u32)>,
-    /// R2c (BUG-058): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4).
-    acs4: bool,
+    /// R2c (BUG-058): Die Höhe des Hauptfensters folgt den Dock-Bereichen (auf-/zuklappen,
+    /// ab-/andocken, Zustand je Skin): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4)
+    /// oder `.jamps` (`jamps-format.md` v0.3 §6, Rückfrage 521).
+    fold_docks: bool,
     /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
     skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
     /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
@@ -1178,10 +1191,13 @@ impl FormWindow {
             size,
             pl,
             main_pos: None,
+            scale_restore: None,
             positions: false,
+            detach_press: None,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
-            acs4: skin.compatibility_mode == Some(4),
+            fold_docks: skin.compatibility_mode == Some(4)
+                || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),
             folds: Default::default(),
             hidden: false,
@@ -1368,7 +1384,11 @@ impl FormWindow {
     pub fn skin_list(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.skins_dir.iter().cloned().collect();
         dirs.extend(self.extra_skin_dirs.iter().cloned());
-        crate::start::skins_in_all(&dirs)
+        // J3: mitgelieferte Skins zuerst
+        crate::start::bundled_first(
+            crate::start::skins_in_all(&dirs),
+            &crate::start::bundled_skin_dirs(),
+        )
     }
 
     /// Laufender Skin (nach einem Wechsel über das Menü der neue).
@@ -1828,10 +1848,11 @@ impl WindowContent for FormWindow {
     }
 
     fn initial_position(&self) -> Option<(i32, i32)> {
-        self.main_pos
+        self.restored_main_pos().or(self.main_pos)
     }
 
     fn moved(&mut self, pos: (i32, i32)) {
+        self.apply_scale_restore();
         self.main_pos = Some(pos);
     }
 
@@ -1855,7 +1876,7 @@ impl WindowContent for FormWindow {
         self.rendered = true;
         self.size = size;
         self.form.layout(size);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         self.form.render(&mut s);
         self.insets = jam_render::dock::visible_insets(&s);
         Some(s)
@@ -1960,6 +1981,10 @@ impl WindowContent for FormWindow {
                 PointerEvent::Left | PointerEvent::Released(..) => {}
                 _ => return Reaction::default(),
             }
+        }
+        // D0a (BUG-061): Kopf der eingebetteten Playlist aus dem Hauptfenster ziehen dockt ab
+        if let Some(r) = self.detach_gesture(event) {
+            return r;
         }
         let qfi = self.qfi_hover(None, event);
         let tip = self.tip_pointer(None, event);
@@ -2235,7 +2260,19 @@ impl WindowContent for FormWindow {
         let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session), !self.hidden);
         let mut redraw = out.changed;
         if !out.open.is_empty() {
-            redraw |= self.open_paths(&out.open);
+            // J1: Doppelklick auf eine Skin-Datei (zweite Instanz) installiert und wendet an
+            let (skins, files): (Vec<PathBuf>, Vec<PathBuf>) = out
+                .open
+                .iter()
+                .cloned()
+                .partition(|p| addonctl::is_skin_file(p));
+            if let Some(s) = skins.last() {
+                let r = self.install_and_apply(s);
+                redraw |= r.redraw;
+            }
+            if !files.is_empty() {
+                redraw |= self.open_paths(&files);
+            }
         }
         if redraw {
             self.update();
@@ -2305,8 +2342,9 @@ impl WindowContent for FormWindow {
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
         // H5c: Add-on-Pakete installieren (`addon-package.md` §2)
+        // J1: auch Skin-Dateien (`.jamps`, `.acs5` …) direkt
         let (addons, paths): (Vec<PathBuf>, Vec<PathBuf>) =
-            paths.into_iter().partition(|p| addonctl::is_addon(p));
+            paths.into_iter().partition(|p| addonctl::is_installable(p));
         let mut installed = false;
         for a in &addons {
             installed |= self.install_addon(a);
@@ -2697,6 +2735,9 @@ pub struct Windows {
     /// H5e: Hinweis beim Start (Titel, Text), etwa „Datenbank beschädigt“
     pub startup_notice: Option<(String, String)>,
 }
+
+/// D2: gespeicherter Faktor (Prozent), Gerätelage und logische Lage des Hauptfensters.
+type ScaleRestore = (u16, (i32, i32), (i32, i32));
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
 pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";
@@ -3108,6 +3149,7 @@ mod tests {
         let t = win.state().track.clone().unwrap();
         assert_eq!(t.title.as_deref(), Some("Erster"));
         assert_eq!(t.index, 1);
+        assert_eq!(t.total, 2, "%Total (J3)");
         assert_eq!(t.sample_rate, 8000);
         assert_eq!(win.state().playlist_name, "Default");
         // Playlist mit Einträgen (T4): beide Dateien, aktueller Titel 1
@@ -3120,6 +3162,7 @@ mod tests {
         assert_eq!(titles, ["Erster", "Zweiter"]);
         assert_eq!(win.state().playlist_current, Some(0));
         assert_eq!(win.state().playlist[1].index, 2);
+        assert_eq!(win.state().playlist[1].total, 2);
         assert!(win.state().playlist[1].file_size > 0);
         let r = win.state().pin_source();
         use jam_skin_engine::PinSource;

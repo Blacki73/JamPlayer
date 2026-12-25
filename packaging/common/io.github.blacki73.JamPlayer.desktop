@@ -10,5 +10,5 @@ Icon=io.github.blacki73.JamPlayer
 Terminal=false
 Categories=AudioVideo;Audio;Player;
 Keywords=music;audio;player;playlist;skin;
-MimeType=audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/wav;audio/x-wav;audio/aiff;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-musepack;audio/x-tta;audio/x-ms-wma;audio/midi;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;
+MimeType=audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/wav;audio/x-wav;audio/aiff;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-musepack;audio/x-tta;audio/x-ms-wma;audio/midi;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;application/x-jamplayer-skin;
 StartupWMClass=io.github.blacki73.JamPlayer

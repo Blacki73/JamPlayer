@@ -5933,3 +5933,111 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             4 Pakete 0.12.0. Rauchtest AppImage (Messa): eigener Equalizer, Beschriftungen ohne Überlappung (BUG-071
             verifiziert); kill an die AppImage-PID → geordnet beendet und gespeichert (BUG-060 verifiziert);
             Desktop-Datei unter XDG_DATA_HOME/applications angelegt.
+
+2026-12-24  Prüfliste 0.12.0 vom Projektinhaber: PipeWire-Name, Wayland-Symbol, Geräteliste, Terminal-Fußzeile,
+            Equalizer, Bibliotheksfarben, Podcasts, Zurück: ok. Messa abdocken teilweise (BUG-061 Rest).
+            Neu: BUG-072 (Maximieren der abgedockten Playlist), BUG-073 (Hover/Klick in eigenen Dialogen),
+            BUG-074 (M5 abdocken, zu prüfen). Plan 0.13.0: D0a–D0c vor der Skalierung.
+
+2026-12-25  Projektinhaber wünscht ungebrandeten Standard-Skin „JAMDark.jamps“. Entscheidungen: eigenes Design
+            (nicht aus Messa abgeleitet, Lizenz), Logo-Farben, .jamps = eigenes Format mit ACS5-Aufbau und
+            künftigen Erweiterungen, .acs5 bleibt AIMP-kompatibel. Specs jamps-format.md v0.1 und
+            theme-jamdark.md v0.1; Plan 0.13.0 J1–J4.
+
+2026-12-25  Wunsch Projektinhaber für JAM Dark: mehr Titelinformationen neben dem Cover, Pegelanzeige rechts der
+            Dateiinfo. jamps-format.md v0.2 (erste Erweiterung jam.LevelMeter, optional; ACS5-Export entfernt
+            optionale Erweiterungen), theme-jamdark.md v0.2 (§5.1 Informationsblock, Pegelanzeige).
+
+2026-12-25  Spec ui-scaling.md v0.1 (Skalierung, 0.13.0 D1–D6). Beobachtung: AIMP unter Wine mit LogPixels 144
+            skaliert nicht (Messa 562×247 unverändert) – Regeln daher eigene Festlegungen; Wine-Registry und
+            AIMP.ini danach zurückgesetzt.
+
+2026-12-25 Implementierungs-Team: 0.13.0 D0a–D0d auf t13-d0. D0a Abdocken durch Ziehen der Reiterleiste
+            bzw. freien Fläche aus dem Hauptfenster; leerer Dock-Bereich (ACS4) verborgen, damit seine
+            Mindestgröße das Verkleinern nicht verhindert (vermutete Ursache, nachgestellt). D0d
+            Nachbarbereich neben der Playlist: Größe bleibt, Nachbar füllt. D0b Minimieren/Maximieren
+            wirken auf das weitere Fenster. D0c jam_ui::Interact mit Zuständen normal/Hover/gedrückt/
+            deaktiviert/Fokus in allen eigenen Dialogen des Players. Rückfragen 513–515. Version
+            bleibt 0.12.0, CHANGELOG 0.13.0 (unveröffentlicht).
+            Angepasste Tests: settingswin.rs record_page und infowin.rs lyrics_scroll_and_bar (ein
+            Druck bzw. Rad auf ein anderes Element darf jetzt „neu zeichnen“ melden).
+
+2026-12-25 Implementierungs-Team: 0.13.0 J1–J4 auf t13-j. J1 Format .jamps (Signatur JAMS, Version 1,
+            Erweiterungsfeld im Info-Block), Erweiterung jam.LevelMeter in der Engine, Editor speichert
+            .jamps/.acs5, Export nach ACS5 entfernt optionale Erweiterungen; MIME-Typ in den Paketen.
+            J2 Werkzeug jam-theme (jam-tools, resvg) und make themes: themes/<name>/theme.xml mit
+            Farbtabelle, Layouts, SVG-Bildern → .jamps mit 96/120/144/192 dpi. J3 JAM Dark unter
+            themes/jamdark (eigene Symbole und Formen, Noto Sans OFL), Pakete installieren
+            target/themes/*.jamps nach /usr/share/jamplayer/skins; Engine-Makro %Total. J4 Bericht ohne
+            Warnungen und ohne nicht unterstützte Aktionen (Test report_on_jamdark), Ein-/Ausblenden und
+            Ab-/Andocken (jamdark_playlist_hide_and_detach), GUI-Test jamdark_default_skin.
+            Rückfragen 516–522.
+            Angepasste Tests: template.rs file_info_macros (`%Total` hat jetzt einen Wert, wenn die
+            Anzahl bekannt ist; Prüfung ergänzt), skinwin.rs live_session_drives_providers (prüft
+            zusätzlich `total`), desktop.rs mpris_single_instance_and_icon (wartet auf
+            `_NET_WM_ICON`, BUG-075).
+
+2026-12-25  Merge t13-j (D0a–D0d, J1–J4; make ci grün, 1340 Tests, Agent) in neuen Branch testversion-0.13.
+            Sichtprüfung JAM Dark (Spec-Team): kompakt 560×230, Infoblock, Pegelanzeige, Playlist 560×450,
+            Equalizer, Bibliothek ok. Nachbesserungen: Zeitanzeige eingerückt, Spaltenköpfe der Bibliothek englisch,
+            Erzeugungsskripte fehlen im Repo, CompatibilityMode=4 durch .jamps-Regel ersetzen (jamps-format v0.3 §6).
+            Rückfragen 520–522 beantwortet.
+
+2026-12-25 Implementierungs-Team: Nachbesserungen JAM Dark auf t13-d. Erzeugungsskripte nach
+            themes/jamdark/gen/ (icons.py, layouts.py; make themes-gen, erzeugen die eingecheckten
+            Quellen byte-gleich). CompatibilityMode=4 entfernt; Regel jamps-format.md v0.3 §6: Merkmal
+            fold_docks (bisher acs4) gilt für ACS4 und für Signatur JAMS (Testfall 7: dieselbe Datei als
+            .acs5 behält die Größe). Zeitanzeige ab x 13, Dauer an drei Stellen je nach Länge der
+            Position (Rückfrage 523). Spaltenköpfe der Bibliothek und Suchhinweis: Texte der Engine,
+            jetzt in der Sprache der Oberfläche (BUG-076, Rückfrage 524). Bericht „Bindings ohne Wert“:
+            Ursache für ContentInfo/Preset/Mark war, dass der Bericht nur Zahlenwerte prüfte; Textquellen
+            mit Anzeigewert zählen jetzt als belegt. Übrig (6): prvPlayingFileInfo.FileInfo,
+            prvQFI.FileInfo/Mark (erst bei Wiedergabe bzw. Schnellinfo), prvEqualizer.Enabled,
+            TrayControl.Pin/StayOnTop (liefert der Player mit Sitzung; der Bericht läuft ohne).
+            Angepasste Tests: winvis.rs jamdark_playlist_hide_and_detach (ohne CompatibilityMode, dazu
+            ACS5-Gegenprobe), skinreport.rs report_on_jamdark (prüft die Bindings ohne Wert).
+
+2026-12-25 Implementierungs-Team: D1–D6 Skalierung nach ui-scaling.md v0.1 auf t13-d.
+            D3: jam_render::Surface trägt einen Faktor (new_scaled, logische Größe, Kantenregel
+            round(x·s)); Rechtecke, Pixel, Bilder (scaled.rs: Varianten mit Dichte, 9-Slice-Ränder ·
+            s/d, Kacheln erst skaliert, Einzelbilder einzeln; Zwischenspeicher je Bild/Ausschnitt/
+            Größe, geleert beim Faktorwechsel). Engine: Bildsätze merken alle Varianten, gezeichnet
+            wird die kleinste mit dpi ≥ 96·s, sonst die größte (Rückfrage 525 zu XDPI ohne Satz);
+            Text: Masken tragen die Glyphen und werden im skalierten Puffer in Gerätepixeln neu
+            gerastert (Rückfrage 526). D1: Fensterschicht rechnet für den Inhalt alles logisch
+            (Größen, Lagen, Maus / s), Faktor aus Einstellung bzw. winit scale_factor, ein Faktor für
+            alle Fenster (Rückfrage 527), ScaleFactorChanged und geänderte Einstellung: Größe =
+            logisch · s, Ecke bleibt, weitere Fenster behalten den logischen Abstand. D2: settings
+            ui_scale (0 = automatisch), Dialogzeilen „Skalierung“ und „Eigener Wert der Skalierung“,
+            --scale <Prozent|auto> mit Vorrang; Fensterlagen gespeichert logisch plus scale und
+            main_screen (Rückfrage 528). D4: eigene Fenster zeichnen in Surface::for_ui (Faktor der
+            Oberfläche), Bilder (blit_fit) und graue Menüsymbole in Gerätepixeln. D5: Skin-Editor
+            „Vorschau: N %“, Ressourcenansicht markiert die Variante (Rückfrage 529); jam-theme
+            preview --scale=. D6: Tests scaling_d6.rs (100 % unverändert, Varianten 200/150/125 %,
+            Kantenregel 130 %, Klick bei 100/130/200 %), jam-render window_size_follows_scale
+            (560×230 → 728×299 → 560×230), wayland_scale_150_buffer (120×58 → 180×87 unter weston),
+            Einstellung und --scale (settings.rs ui_scale_setting, main.rs scale_option).
+            Angepasste Tests: settingswin.rs pages_and_choices (Skalierungszeilen am Ende der Seite
+            Oberfläche ergänzt).
+
+2026-12-25  Merge t13-d (JAM-Dark-Nachbesserungen, Skalierung D1–D6). make ci in /workspace nach dem Merge grün.
+            Sichtprüfung Spec-Team unter Xvfb mit --scale 130: JAM Dark 728×299 (Playlist 728×585), Schrift scharf;
+            Messa (ACS4) 731×321. Rückfragen 525–529 beantwortet, ui-scaling.md v0.2.
+
+2026-12-25 Implementierungs-Team: D6-Freigabe 0.13.0 vorbereitet auf t13-rel. Version 0.13.0
+            (Workspace, Cargo.lock, Hilfe „Testversion 0.13“, metainfo von Player und Skin-Editor mit
+            Release vom 2026-12-25, Beispielpfad in deskint.rs). CHANGELOG 0.13.0 mit Datum, Hinweis
+            zum Update (settings ui_scale, Faktor in den Fensterlagen, JAM Dark nur beim ersten Start),
+            Schwerpunkt und Bekannte Grenzen (Rückfragen 525–529). README: Status, Paketnamen,
+            „Prüfliste 0.13.0“ (JAM Dark beim ersten Start mit Hover, Pegel, Infoblock, Playlist
+            ein/aus und abdocken; Skalierung automatisch bei 130 % und von Hand, --scale; Messa
+            abdocken und Maximieren der abgedockten Playlist; M5 abdocken; Hover in den Dialogen;
+            .jamps per Doppelklick; Skin-Editor-Vorschau mit Skalierung). Lizenzlisten neu erzeugt
+            (unverändert: resvg steckt nur in den Bauwerkzeugen jam-theme/jam-icons, nicht in Player
+            oder Editor; Noto Sans liegt als OFL-1.1-NotoSans in beiden Paketformaten, check-dist
+            prüft es). make audit ohne Funde (Hinweise „unmaintained“ ohne Behebung), make msrv grün.
+            Angepasste Tests: deskint.rs (Beispielpfad des AppImage auf 0.13.0).
+
+2026-12-25  Merge t13-rel (Freigabe 0.13.0 vorbereitet; make ci grün, 1358 Tests). make dist in /workspace: 4 Pakete
+            0.13.0. Rauchtest AppImage: erster Start mit JAM Dark 560×230, kill → gespeichert. ACS5-Export von
+            JAM Dark lädt in AIMP 5.40 (Kompatibilität ok), Abweichungen als BUG-077 (bekannte Grenze).

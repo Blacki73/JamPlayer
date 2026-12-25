@@ -32,9 +32,11 @@ mod sbit;
 pub mod script;
 pub mod template;
 pub mod text;
+pub mod uitext;
 pub mod visual;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
+pub use form::target_dpi;
 pub use form::LineMark;
 pub use form::{
     digit_frame, fit_cells, running_offset, slider_masked_frame, time_text, RUNNING_LINE_TEMPLATE,
@@ -55,6 +57,7 @@ pub use form::{
     playlist_groups, playlist_text_offset, search_matches, state_names, PlMetrics, PlRow,
     PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
+pub use form::{to_dbfs, MeterProps, LEVEL_METER_CLASS, METER_FALL_DB_PER_S};
 pub use library::{LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
 pub use playback::{
     format_size, CoverArt, EqualizerValues, PlayStatus, PlaybackState, PlaylistData, RadioCapture,

@@ -81,6 +81,7 @@ impl FormWindow {
             skins: self.skin_list(),
             skin: self.skin_path.clone(),
             lang: i18n::lang(),
+            scale: self.settings.ui_scale,
             quick_info: self.has_quick_info().then(|| self.quick_info_enabled()),
             on_top: self.on_top,
             close_to_tray: self.close_to_tray(),
@@ -249,6 +250,14 @@ impl FormWindow {
                 }
             }
             Change::QuickInfo(on) => self.set_quick_info(on),
+            Change::Scale(v) => {
+                // D2: gilt sofort (Fensterschicht übernimmt ihn beim nächsten Ereignis)
+                self.settings.ui_scale = jam_session::settings::clamp_ui_scale(v);
+                jam_render::set_scale_setting(
+                    (self.settings.ui_scale != 0).then_some(self.settings.ui_scale),
+                );
+                r.redraw = true;
+            }
             Change::Tooltips(on) => {
                 self.settings.show_tooltips = on;
                 if !on {

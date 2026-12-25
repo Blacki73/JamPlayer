@@ -16,8 +16,9 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
 use crate::i18n::{tr, trf};
-use crate::infowin::{blit_fit, button, field_box, outline, palette, Palette};
+use crate::infowin::{blit_fit, field_box, outline, palette, Palette};
 use crate::textedit::TextEdit;
+use jam_ui::{ui_button, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const SMART_KEY: u64 = 10;
@@ -176,6 +177,8 @@ pub struct SmartPane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
 }
 
 impl SmartPane {
@@ -200,6 +203,7 @@ impl SmartPane {
             message: None,
             pos: None,
             generation: 0,
+            ui: Interact::default(),
         }
     }
 
@@ -515,7 +519,21 @@ impl SmartPane {
     }
 
     /// Mausereignis (Koordinaten im Fenster).
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -620,7 +638,7 @@ impl SmartPane {
         if enabled {
             for (x, glyph) in [(r.x, "‹"), (r.right() - ARROW_W, "›")] {
                 let b = Rect::new(x, r.y, ARROW_W, r.h);
-                button(s, b, c.head, c.border);
+                ui_button(s, c, &self.ui, b, c.head, enabled);
                 let mut g = st.clone();
                 g.halign = HAlign::Center;
                 g.bold = true;
@@ -639,12 +657,7 @@ impl SmartPane {
     fn render_input(&self, s: &mut Surface, r: Rect, f: Focus, enabled: bool) {
         let c = &self.palette;
         let focused = self.focus == Some(f) && enabled;
-        field_box(
-            s,
-            r,
-            if enabled { c.field } else { c.bg },
-            if focused { c.select } else { c.border },
-        );
+        jam_ui::input_box(s, c, &self.ui, r, enabled, focused);
         let inner = Rect::new(r.x + 4, r.y + 1, r.w - 8, r.h - 2);
         let mut st = self.style(false);
         if !enabled {
@@ -694,7 +707,8 @@ impl SmartPane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        self.ui.begin();
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let c = &self.palette;
         let all = s.bounds();
         let (w, h) = (size.0 as i32, size.1 as i32);
@@ -756,14 +770,14 @@ impl SmartPane {
             self.render_choice(&mut s, fr, field_label(r.field), true);
             self.render_choice(&mut s, or, op_label(r.op, r.field), true);
             self.render_input(&mut s, vr, Focus::Value(k), true);
-            button(&mut s, dr, c.head, c.border);
+            ui_button(&mut s, c, &self.ui, dr, c.head, true);
             let mut g = self.style(true);
             g.halign = HAlign::Center;
             self.draw_text(&mut s, &g, "×", dr);
         }
         let full = self.def.rules.len() >= MAX_RULES;
         let ar = Self::add_rect(size);
-        button(&mut s, ar, if full { c.bg } else { c.field }, c.border);
+        ui_button(&mut s, c, &self.ui, ar, c.field, !full);
         let mut st = self.style(false);
         st.halign = HAlign::Center;
         if full {
@@ -818,7 +832,7 @@ impl SmartPane {
             Rect::new(12, foot_y, w - 2 * FOOT_BTN.0 - 44, FOOT_H),
         );
         for (t, r) in Self::foot_buttons(size) {
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = self.style(t == Target::Save);
             st.halign = HAlign::Center;
             let label = if t == Target::Save {

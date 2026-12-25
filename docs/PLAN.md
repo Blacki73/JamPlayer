@@ -505,16 +505,24 @@ Weitere Meldungen des Projektinhabers nach 0.11.0 (BUG-060–063, W7, W8).
 | **S13** *(erledigt)* | **BUG-070:** Kurze Geräteliste (Systemstandard, Soundserver, je Kartenausgang ein lesbarer Eintrag); „Alle ALSA-Geräte anzeigen“ bzw. `--list-devices --all` für den Rest; gespeichertes Gerät bleibt gültig | Tests mit festen Hinweis-Listen (Namen/Beschreibungen wie in BUG-070) |
 | **S6** | *(vorbereitet t12-s6, Freigabe durch den Projektinhaber)* **Freigabe 0.12.0** (dazu: Beschriftungen im eigenen Equalizer-Fenster überlappen – „Vorverst.“ abgeschnitten, „11.2k“/„16k“ ineinander; Abstände bzw. Schrift anpassen) | wie R8; Pakete auch in `/workspace/dist/` |
 
-## Meilenstein Testversion v0.13.0 „Skalierung“ (geplant, Entscheidung des Projektinhabers 2026-12-24)
+## Meilenstein Testversion v0.13.0 „Skalierung und JAM Dark“ (Freigabe vorbereitet t13-rel, Entscheidungen des Projektinhabers 2026-12-24/25)
 
 Anlass: Projektinhaber nutzt 4K mit 130 % Desktop-Skalierung; JamPlayer zeichnet fest mit 100 % (T1, Rückfrage 128).
-Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` §4, `ui-window.md`.
+Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 
 | Schritt | Inhalt |
 |---|---|
-| **D1** | Skalierungsfaktor je Fenster aus dem Desktop (winit `scale_factor`, Wayland fractional-scale, X11 Xft.dpi/Einstellung), Wechsel zwischen Bildschirmen |
-| **D2** | Einstellung „Skalierung: Automatisch / 100 / 125 / 150 / 175 / 200 %“ |
-| **D3** | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
-| **D4** | Eigene Oberflächen (Einstellungen, Dialoge, Equalizer, Menüs, Schnellinfo) skaliert |
-| **D5** | Skin-Editor: Vorschau mit wählbarer Skalierung |
-| **D6** | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
+| **D0a** *(erledigt)* | **BUG-061 Rest:** Abdocken der Playlist verkleinert das Hauptfenster (Andocken vergrößert) wie das Ausblenden |
+| **D0b** *(erledigt)* | **BUG-072:** Fensteraktionen wirken auf das Fenster des Knopfs (abgedockte Playlist maximiert sich selbst) |
+| **D0d** *(erledigt)* | **BUG-074:** M5 – Playlist durch Ziehen des Reiterkopfs abdockbar; frei werdender Platz geht an den Nachbarbereich (Bibliothek), Hauptfenster behält die Größe, wenn der Bereich nicht am Rand der Höhe liegt |
+| **D0c** *(erledigt)* | **BUG-073:** Zustände normal/Hover/gedrückt/deaktiviert/Fokus für alle Bedienelemente der eigenen Oberflächen; zusammen mit D4 (gleiche Zeichenschicht) |
+| **D1** *(erledigt, t13-d)* | Skalierungsfaktor je Fenster aus dem Desktop (winit `scale_factor`, Wayland fractional-scale, X11 Xft.dpi/Einstellung), Wechsel zwischen Bildschirmen |
+| **D2** *(erledigt, t13-d)* | Einstellung „Skalierung: Automatisch / 100 / 125 / 150 / 175 / 200 %“ |
+| **D3** *(erledigt, t13-d; Rückfragen 525, 526)* | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
+| **D4** *(erledigt, t13-d)* | Eigene Oberflächen (Einstellungen, Dialoge, Equalizer, Menüs, Schnellinfo) skaliert |
+| **D5** *(erledigt, t13-d; Rückfrage 529)* | Skin-Editor: Vorschau mit wählbarer Skalierung |
+| **J1** | **Format `.jamps`** (`jamps-format.md` v0.1): Lesen/Schreiben (Signatur JAMS, Version 1, `JamExtensions`), Laden nach Signatur, Skin-Editor Öffnen/Speichern/Export ACS5, MIME-Typ in den Paketen – *erledigt (t13-j)* |
+| **J2** | **Baukette für mitgelieferte Skins:** `themes/<name>/` (Text-XML + SVG) → `make themes` → `.jamps` mit Bildvarianten 96/120/144/192 dpi; Werkzeug in `jam-tools`; SVG-Rasterung als Bau-Abhängigkeit (Wahl als Rückfrage) – *erledigt (t13-j, Rückfragen 518, 519)* |
+| **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start – *erledigt (t13-j, Rückfragen 520–522)* |
+| **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
+| **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |

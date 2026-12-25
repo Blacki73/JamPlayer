@@ -114,7 +114,7 @@ impl SkinPane {
 
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
         self.form.layout(size);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         self.form.render(&mut s);
         Some(s)
     }

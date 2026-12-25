@@ -1,4 +1,4 @@
-JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.12)
+JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.13)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
@@ -73,6 +73,8 @@ Optionen:
   --no-session         Sitzung weder laden noch speichern
   --skin DATEI         Skin (.acs5/.acs4/.acs3) für das Fenster; Schließen beendet und
                        speichert die Sitzung (mit dem Skin)
+  --scale PROZENT|auto Skalierung der Oberfläche (100–300 %, auto = wie der Desktop); hat
+                       Vorrang vor der Einstellung
   --tui                Terminal-Oberfläche statt Skin-Fenster
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
   --new-instance       Eigene Instanz, auch wenn JamPlayer schon läuft

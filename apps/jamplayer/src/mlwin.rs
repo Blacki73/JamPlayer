@@ -776,7 +776,7 @@ impl FormWindow {
                 p.form.set_split_size(n, s);
             }
         }
-        let mut s = jam_render::Surface::new(size.0, size.1)?;
+        let mut s = jam_render::Surface::for_ui(size.0, size.1)?;
         p.form.render(&mut s);
         Some(s)
     }

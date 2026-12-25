@@ -62,6 +62,10 @@ pub struct Settings {
     /// S13 (BUG-070): Geräteauswahl zeigt alle ALSA-Geräte statt der kurzen Liste.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub output_device_all: bool,
+    /// D2 (`ui-scaling.md` §2): Skalierung der Oberfläche in Prozent (100 … 300 in
+    /// 5-%-Schritten); 0 = automatisch (Vorgabe). `--scale` hat Vorrang.
+    #[serde(skip_serializing_if = "is_zero_u16")]
+    pub ui_scale: u16,
     /// Zuletzt gewählte Einstellungen des Schlaftimers (X3). Ein laufender Timer übersteht
     /// keinen Neustart.
     #[serde(skip_serializing_if = "SleepSettings::is_default")]
@@ -671,6 +675,19 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+fn is_zero_u16(v: &u16) -> bool {
+    *v == 0
+}
+
+/// D2: Skalierung auf 0 (automatisch) bzw. 100 … 300 % in 5-%-Schritten bringen.
+pub fn clamp_ui_scale(v: u16) -> u16 {
+    if v == 0 {
+        return 0;
+    }
+    let v = (u32::from(v) + 2) / 5 * 5;
+    v.clamp(100, 300) as u16
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -685,6 +702,7 @@ impl Default for Settings {
             library_write_ratings: false,
             appimage_desktop_integration: true,
             output_device_all: false,
+            ui_scale: 0,
             sleep: SleepSettings::default(),
             alarm: AlarmSettings::default(),
             convert: ConvertSettings::default(),
@@ -713,6 +731,7 @@ impl Settings {
         if !(1..=50).contains(&s.volume_step) {
             s.volume_step = DEFAULT_VOLUME_STEP;
         }
+        s.ui_scale = clamp_ui_scale(s.ui_scale);
         s.sleep.clamp();
         s.alarm.clamp();
         s.convert.clamp();
@@ -778,6 +797,18 @@ mod tests {
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
         assert!(!json.contains("sleep") && !json.contains("alarm"));
         assert!(!json.contains("formats"));
+    }
+
+    /// D2: Skalierung – Vorgabe automatisch (nicht gespeichert), Werte in 5-%-Schritten.
+    #[test]
+    fn ui_scale_setting() {
+        assert!(!Settings::default().to_json().contains("ui_scale"));
+        let s = Settings::from_json(r#"{"ui_scale": 130}"#).unwrap();
+        assert_eq!(s.ui_scale, 130);
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap().ui_scale, 130);
+        for (v, want) in [(0, 0), (50, 100), (132, 130), (133, 135), (999, 300)] {
+            assert_eq!(clamp_ui_scale(v), want, "{v}");
+        }
     }
 
     /// F4: Format-Einstellungen; unbekannte DSD-Rate fällt auf 88,2 kHz zurück.

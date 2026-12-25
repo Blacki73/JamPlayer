@@ -34,3 +34,6 @@ Geplante Specs (Reihenfolge = Priorität):
 - `ui-fileinfo.md` v0.1 – Dateiinfo-Fenster (Inhalt, Aufbau, Bedienung)
 - `skin-forms.md` v0.1 – weitere Formulare (Infobox, Schnellinfo, Tray-Steuerung)
 - `skin-library.md` v0.1 – Musikbibliothek im Skin (`MusicLibraryFrame`)
+| `jamps-format.md` | Eigenes Skinformat `.jamps` (ACS5-Aufbau, Signatur JAMS, Erweiterungen, `jam.LevelMeter`, Dock-Regel) | v0.3 (2026-12-25) |
+| `theme-jamdark.md` | Mitgelieferter Standard-Skin JAM Dark | v0.2 (2026-12-25) |
+| `ui-scaling.md` | Skalierung (HiDPI): Faktor, Bildvarianten, Kantenregel, Fenster, eigene Oberflächen | v0.2 (2026-12-25) |

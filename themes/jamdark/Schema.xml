@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<skin>
+  <properties>
+    <resources>
+      <item>
+        <property name="ID" value="Skin.Color.Window"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Window}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Surface"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Surface}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Line"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Line}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Hover"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Hover}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Text"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Text}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Text2"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Text2}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Disabled"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Disabled}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Accent1"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Accent1}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Accent1L"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Accent1L}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Accent2"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Accent2}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Accent2D"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Accent2D}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.High"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${High}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Selected"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Selected}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Color.Playing"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Playing}"/>
+        </property>
+      </item>
+    </resources>
+    <menu>
+      <property name="Font">
+        <property name="Name" value="Noto Sans"/>
+        <property name="Height" value="-12"/>
+        <property name="ColorID" value="Skin.Color.Text"/>
+      </property>
+      <property name="FontDisabled">
+        <property name="Name" value="Noto Sans"/>
+        <property name="Height" value="-12"/>
+        <property name="ColorID" value="Skin.Color.Disabled"/>
+      </property>
+      <property name="FontSelected">
+        <property name="Name" value="Noto Sans"/>
+        <property name="Height" value="-12"/>
+        <property name="ColorID" value="Skin.Color.Text"/>
+      </property>
+      <property name="ColorBorder1">
+        <property name="ID" value="Skin.Color.Line"/>
+      </property>
+      <property name="ColorBorder2">
+        <property name="ID" value="Skin.Color.Surface"/>
+      </property>
+      <property name="Texture" value="Menu.Item"/>
+      <property name="TextureGutter" value="Menu.Gutter"/>
+      <property name="TextureSeparator" value="Menu.Separator"/>
+      <property name="Glyphs" value="MenuImages"/>
+    </menu>
+  </properties>
+  <forms>
+    <form name="AIMPMainForm"/>
+    <form name="PlaylistFrame"/>
+    <form name="EqualizerFrame"/>
+    <form name="MusicLibraryFrame"/>
+    <form name="InfoBoxWindow"/>
+    <form name="QFI"/>
+    <form name="TrayControl"/>
+  </forms>
+</skin>

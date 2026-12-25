@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use jam_render::window::{Key, Reaction};
 use jam_render::Rect;
 use jam_skin_format::xml::{Element, XmlEncoding};
-use jam_skin_format::{random_key, write_acs5, ContainerFormat, Resource, ResourceKind};
+use jam_skin_format::{
+    random_key, write_acs5, write_jamps, ContainerFormat, Resource, ResourceKind,
+};
 
 use super::{redraw, After, Cmd, Editor, Focus, Menu, Modal, PromptFor, Tab, MENU_ROW};
 use crate::arrange::Align;
@@ -25,6 +27,20 @@ pub fn with_acs5_extension(p: &Path) -> PathBuf {
             PathBuf::from(s)
         }
     }
+}
+
+/// J1: Endung für „Speichern unter“: `.acs5` und `.jamps` bleiben, sonst `.acs5` angehängt.
+pub fn with_skin_extension(p: &Path) -> PathBuf {
+    match p.extension() {
+        Some(e) if e.eq_ignore_ascii_case("jamps") => p.to_owned(),
+        _ => with_acs5_extension(p),
+    }
+}
+
+/// J1: Wird `path` als `.jamps` geschrieben (nach der Endung)?
+pub fn is_jamps_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jamps"))
 }
 
 /// Datei sicher schreiben: Temp-Datei im selben Ordner, `fsync`, Umbenennen.
@@ -77,6 +93,7 @@ pub fn menu_items(m: Menu) -> Vec<Option<Cmd>> {
             Some(Cmd::Open),
             Some(Cmd::Save),
             Some(Cmd::SaveAs),
+            Some(Cmd::ExportAcs5),
             None,
             Some(Cmd::Quit),
         ],
@@ -177,6 +194,7 @@ pub fn shortcut(c: Cmd) -> &'static str {
         Cmd::Open => "Strg+O",
         Cmd::Save => "Strg+S",
         Cmd::SaveAs => "Strg+Umschalt+S",
+        Cmd::ExportAcs5 => "",
         Cmd::Quit => "Strg+Q",
         Cmd::Undo => "Strg+Z",
         Cmd::Redo => "Strg+Y",
@@ -318,7 +336,7 @@ impl Editor {
                 };
                 self.tab == Tab::Tree && self.selected_paths().len() >= need
             }
-            Cmd::Save | Cmd::SaveAs | Cmd::NewForm => has,
+            Cmd::Save | Cmd::SaveAs | Cmd::ExportAcs5 | Cmd::NewForm => has,
             Cmd::Undo => self.history.undo_label().is_some(),
             Cmd::Redo => self.history.redo_label().is_some(),
             Cmd::NewElement => sel.is_some(),
@@ -388,6 +406,7 @@ impl Editor {
                 Cmd::Open => "cmd.open",
                 Cmd::Save => "cmd.save",
                 Cmd::SaveAs => "cmd.save_as",
+                Cmd::ExportAcs5 => "cmd.export_acs5",
                 Cmd::Quit => "cmd.quit",
                 Cmd::NewElement => "cmd.new_element",
                 Cmd::Duplicate => "cmd.duplicate",
@@ -457,6 +476,7 @@ impl Editor {
             Cmd::Quit => return self.guarded(After::Close),
             Cmd::Save => return self.save(None),
             Cmd::SaveAs => self.start_save_chooser(None),
+            Cmd::ExportAcs5 => self.start_export_acs5_chooser(),
             Cmd::Undo => self.undo(),
             Cmd::Redo => self.redo(),
             Cmd::NewElement => {
@@ -564,7 +584,11 @@ impl Editor {
                 return redraw();
             }
         }
-        if m.format == ContainerFormat::Acs5 && !m.untitled {
+        if matches!(
+            m.format,
+            ContainerFormat::Acs5 | ContainerFormat::Jamps { .. }
+        ) && !m.untitled
+        {
             let p = m.path.clone();
             if self.write_to(&p).is_ok() {
                 if let Some(then) = then {
@@ -578,22 +602,45 @@ impl Editor {
         redraw()
     }
 
-    /// Als ACS5 nach `path` schreiben (Temp-Datei, Umbenennen).
+    /// Nach `path` schreiben (Temp-Datei, Umbenennen): J1 `.jamps` mit allen Erweiterungen,
+    /// sonst ACS5 – streng kompatibel, also ohne Elemente und Ressourcen optionaler
+    /// Erweiterungen (Meldung mit der Liste); mit erforderlichen Erweiterungen nicht möglich.
     pub fn write_to(&mut self, path: &Path) -> Result<(), String> {
         let Some(m) = &mut self.model else {
             return Err(String::new());
         };
-        let res = write_acs5(&m.skin, &random_key())
-            .map_err(|e| e.to_string())
-            .and_then(|o| write_atomic(path, &o.data).map_err(|e| e.to_string()));
+        let jamps = is_jamps_path(path);
+        let mut stripped = jam_skin_format::jamps::Stripped::default();
+        let res = if jamps {
+            write_jamps(&m.skin, &random_key()).map_err(|e| e.to_string())
+        } else {
+            match jam_skin_format::jamps::strip_for_acs5(&m.skin) {
+                Ok(jam_skin_format::jamps::Acs5Export::Ready(s, st)) => {
+                    stripped = st;
+                    write_acs5(&s, &random_key()).map_err(|e| e.to_string())
+                }
+                Ok(jam_skin_format::jamps::Acs5Export::Blocked(list)) => {
+                    Err(trf("err.export_required", &[("list", &list.join(", "))]))
+                }
+                Err(e) => Err(e.to_string()),
+            }
+        }
+        .and_then(|o| write_atomic(path, &o.data).map_err(|e| e.to_string()));
         match res {
             Ok(()) => {
                 m.path = path.to_owned();
-                m.format = ContainerFormat::Acs5;
+                m.format = if jamps {
+                    ContainerFormat::Jamps {
+                        version: jam_skin_format::jamps::JAMPS_VERSION,
+                    }
+                } else {
+                    ContainerFormat::Acs5
+                };
                 m.untitled = false;
                 self.history.mark_saved();
                 self.message = None;
                 self.info = Some(trf("info.saved", &[("file", &path.display().to_string())]));
+                self.report_stripped(&stripped);
                 Ok(())
             }
             Err(e) => {
@@ -605,6 +652,67 @@ impl Editor {
                 Err(msg)
             }
         }
+    }
+
+    /// J1: Kopie als ACS5 nach `path` (`jamps-format.md` §5): entfernt Elemente und
+    /// Ressourcen optionaler Erweiterungen und listet sie; mit erforderlichen Erweiterungen
+    /// eine Meldung mit den betroffenen Elementen, nichts geschrieben. Datei und Zustand des
+    /// geöffneten Skins bleiben.
+    pub fn export_acs5_to(&mut self, path: &Path) -> Result<(), String> {
+        let Some(m) = &self.model else {
+            return Err(String::new());
+        };
+        let res = match jam_skin_format::jamps::strip_for_acs5(&m.skin) {
+            Ok(jam_skin_format::jamps::Acs5Export::Ready(s, st)) => write_acs5(&s, &random_key())
+                .map_err(|e| e.to_string())
+                .and_then(|o| write_atomic(path, &o.data).map_err(|e| e.to_string()))
+                .map(|()| st),
+            Ok(jam_skin_format::jamps::Acs5Export::Blocked(list)) => {
+                self.modal = Some(Modal::Report {
+                    title: tr("dlg.export_blocked").to_owned(),
+                    lines: list,
+                    scroll: 0,
+                });
+                return Err(tr("dlg.export_blocked").to_owned());
+            }
+            Err(e) => Err(e.to_string()),
+        };
+        match res {
+            Ok(st) => {
+                self.info = Some(trf(
+                    "info.exported_acs5",
+                    &[("file", &path.display().to_string())],
+                ));
+                self.report_stripped(&st);
+                Ok(())
+            }
+            Err(e) => {
+                let msg = trf(
+                    "err.save",
+                    &[("file", &path.display().to_string()), ("error", &e)],
+                );
+                self.message = Some(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    /// Meldung mit den beim ACS5-Schreiben entfernten Erweiterungen.
+    fn report_stripped(&mut self, st: &jam_skin_format::jamps::Stripped) {
+        if st.is_empty() {
+            return;
+        }
+        let mut lines = st.elements.clone();
+        lines.extend(
+            st.resources
+                .iter()
+                .map(|r| trf("dlg.stripped_res", &[("name", r)])),
+        );
+        self.modal = Some(Modal::Report {
+            title: tr("dlg.stripped").to_owned(),
+            lines,
+            scroll: 0,
+        });
     }
 
     // ---------- Editor ----------

@@ -26,7 +26,7 @@ use crate::i18n::{tr, trf};
 use crate::textedit::TextEdit;
 
 // Farben und Zeichenhilfen: gemeinsam mit dem Skin-Editor in jam-ui (Z2)
-pub(crate) use jam_ui::{blit_fit, button, field_box, outline};
+pub(crate) use jam_ui::{blit_fit, field_box, outline};
 pub use jam_ui::{contrast, palette, Palette, MIN_CONTRAST};
 
 /// Schlüssel des Fensters (weitere Fenster).
@@ -164,6 +164,8 @@ pub struct InfoPane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: jam_ui::Interact,
     selecting: bool,
     /// Schreibmarke und Textlänge, zu denen der Liedtext zuletzt der Schreibmarke gefolgt ist
     /// (W4: Rad und Leiste blättern frei, bis sich die Schreibmarke bewegt)
@@ -235,6 +237,7 @@ impl InfoPane {
             message: None,
             pos: None,
             generation: 0,
+            ui: jam_ui::Interact::default(),
             selecting: false,
             lyrics_follow: (usize::MAX, 0),
             lyrics_drag: None,
@@ -628,7 +631,9 @@ impl InfoPane {
         self.draw_text(s, &st, &name, line, line);
         for (k, b) in Self::ask_buttons(size).into_iter().enumerate() {
             let focused = ask.button == k;
-            field_box(s, b, if focused { c.select } else { c.field }, c.border);
+            // D0c: Tastaturfokus auf dem gewählten Knopf, Hover/gedrückt aus der Maus
+            let st = self.ui.state(b, true).focused(focused);
+            jam_ui::state_box(s, c, b, if focused { c.select } else { c.field }, st);
             let mut st = self.style(focused);
             st.halign = HAlign::Center;
             if focused {
@@ -673,7 +678,8 @@ impl InfoPane {
 
     /// Bild des Fensters.
     pub fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
+        self.ui.begin();
         let c = self.colors();
         let all = s.bounds();
         let (w, h) = (size.0 as i32, size.1 as i32);
@@ -722,7 +728,7 @@ impl InfoPane {
                 Target::Next => self.index + 1 < self.items.len(),
                 _ => true,
             };
-            button(&mut s, r, c.field, c.border);
+            jam_ui::ui_button(&mut s, &c, &self.ui, r, c.field, enabled);
             let col = if enabled { c.fg } else { c.dim };
             draw_icon(&mut s, t, r, col);
         }
@@ -733,12 +739,15 @@ impl InfoPane {
         ] {
             let r = Self::tab_rect(t, size);
             let on = self.tab == t;
-            s.fill_rect(
+            // D0c: Reiter mit Hover/gedrückt
+            jam_ui::ui_button(
+                &mut s,
+                &c,
+                &self.ui,
                 r,
-                Pargb::from_argb(if on { c.select } else { c.field }),
-                &all,
+                if on { c.select } else { c.field },
+                true,
             );
-            outline(&mut s, r, c.border);
             let mut st = self.style(on);
             st.halign = HAlign::Center;
             if on {
@@ -775,7 +784,7 @@ impl InfoPane {
                 Target::Save => (tr("info.save"), self.writable()),
                 _ => (tr("info.close"), true),
             };
-            button(&mut s, r, c.field, c.border);
+            jam_ui::ui_button(&mut s, &c, &self.ui, r, c.field, enabled);
             let mut st = self.style(false);
             st.halign = HAlign::Center;
             if !enabled {
@@ -856,12 +865,7 @@ impl InfoPane {
     fn render_input(&mut self, s: &mut Surface, f: Focus, size: (u32, u32), c: &Palette) {
         let r = Self::input_rect(f, size);
         let focused = self.focus == Some(f);
-        field_box(
-            s,
-            r,
-            if self.writable() { c.field } else { c.bg },
-            if focused { c.select } else { c.border },
-        );
+        jam_ui::input_box(s, c, &self.ui, r, self.writable(), focused);
         let inner = Rect::new(r.x + 4, r.y + 1, r.w - 8, r.h - 2);
         let st = {
             let mut st = self.style(false);
@@ -1030,6 +1034,19 @@ impl InfoPane {
 
     /// Mausereignis (Fensterkoordinaten).
     pub fn pointer(&mut self, ev: PointerEvent, mods: KeyModifiers, size: (u32, u32)) -> Action {
+        // D0c: Hover und Drücken der Bedienelemente
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, mods, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, mods: KeyModifiers, size: (u32, u32)) -> Action {
         if self.ask.is_some() {
             // nur die Knöpfe der Rückfrage
             if let PointerEvent::Pressed(x, y, PointerButton::Left) = ev {
@@ -1496,8 +1513,12 @@ mod tests {
         );
         p.pointer(PointerEvent::Moved(track.x + 4, 0), m, INFO_SIZE);
         assert_eq!(p.lyrics.scroll, max);
-        // Rad über das Ende hinaus: nichts
-        assert_eq!(p.pointer(wheel, m, INFO_SIZE), Action::None);
+        // Rad über das Ende hinaus: nichts (D0c: ggf. neu zeichnen, weil die Maus wechselt)
+        assert!(matches!(
+            p.pointer(wheel, m, INFO_SIZE),
+            Action::None | Action::Redraw
+        ));
+        assert_eq!(p.lyrics.scroll, max);
         // Bild ↓ von oben: Schreibmarke und Bildlauf eine Seite
         p.lyrics.move_to(0, false);
         p.key(Some(Key::Home), None, m);
