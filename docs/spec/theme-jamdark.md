@@ -23,7 +23,7 @@
 - **Kein fremdes Markenzeichen:** kein AIMP-Logo und keine AIMP-Namen in Bildern oder Texten.
   „Ungebrandet“ heißt: auch kein großes JamPlayer-Logo in der Oberfläche. Das kleine Programmsymbol
   im Menüknopf ist erlaubt.
-- **Quellen im Repo:** unter `themes/jamdark/`, als Text-XML und SVG. Die `.jamps` wird beim Bauen
+- **Quellen im Repo:** unter `themes/jamdark/`, als Text-XML und SVG; **auch die Erzeugungsskripte** (bevorzugte Form zur Bearbeitung im Sinne der GPL), z. B. unter `themes/jamdark/gen/`. Die `.jamps` wird beim Bauen
   erzeugt (`make themes`) und nicht eingecheckt. Lizenz `GPL-3.0-or-later`, eingebettete Schriften
   unter ihrer eigenen Lizenz (OFL-1.1) mit Lizenztext im Paket.
 - **Bildvarianten:** 96, 120, 144 und 192 dpi, aus den SVG-Quellen gerastert. Das bereitet die
@@ -49,8 +49,7 @@ nur das Schema tauschen.
 
 ## 3. Schrift
 - Eine eingebettete Schrift unter OFL-1.1 mit Latein, Latein-erweitert, Griechisch und Kyrillisch,
-  in den Schnitten Regular und SemiBold. Vorschlag: Noto Sans; die Wahl ist eine Rückfrage des
-  Agenten.
+  in den Schnitten Regular und Bold: Noto Sans (Rückfrage 520).
 - Größen: 12 px Grundtext, 11 px zweitrangig, 14 px Titel im Player, 10 px Spaltenköpfe.
 
 ## 4. Symbole

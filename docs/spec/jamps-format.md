@@ -1,8 +1,8 @@
-# Spec: JamPlayer-Skinpaket `.jamps` (v0.2)
+# Spec: JamPlayer-Skinpaket `.jamps` (v0.3)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
 
-**Änderungen:** v0.2: erste Erweiterung `jam.LevelMeter` (§3.1); Export nach ACS5 entfernt optionale Erweiterungen (§5).
+**Änderungen:** v0.3: §6 Fenstergröße folgt den Dock-Bereichen (Rückfrage 521). v0.2: erste Erweiterung `jam.LevelMeter` (§3.1); Export nach ACS5 entfernt optionale Erweiterungen (§5).
 
 ## Quellen
 - Entscheidung des Projektinhabers vom 2026-12-25: „jamps lädt wie acs5, auf lange Sicht wird jamps
@@ -92,6 +92,12 @@ Der Info-Block enthält wie bei ACS5 Name, Autor, Version, Beschreibung und Vors
     eingetragen über eine shared-mime-info-Datei.
   - Doppelklick auf eine `.jamps` installiert den Skin und wendet ihn an.
 
+## 6. Verhaltensregeln für `.jamps`
+- **Fenstergröße und Dock-Bereiche:** Bei einer `.jamps` (Signatur JAMS) folgt die Höhe des
+  Hauptfensters den Dock-Bereichen. Ausblenden oder Abdocken verkleinert das Fenster um den
+  Bereich, Einblenden oder Andocken vergrößert es. Das entspricht dem Verhalten im ACS4-Modus
+  (BUG-061). `CompatibilityMode` wird dafür nicht gesetzt; andere ACS4-Regeln gelten nicht.
+
 ## Testfälle
 1. Eine `.jamps` (Signatur JAMS, Version 1, ohne Erweiterungen) lädt mit demselben Ergebnis wie
    dieselbe Datei als ACS5. Das Bild beider Fassungen muss gleich sein.
@@ -101,3 +107,4 @@ Der Info-Block enthält wie bei ACS5 Name, Autor, Version, Beschreibung und Vors
    Hinweis im Bericht.
 5. Datei `x.jamps` mit Signatur „ACS5“ → geladen.
 6. `jam.LevelMeter` in einer `.jamps` → angezeigt (Pegel eines 1-kHz-Tons bei −6 dBFS links, Stille rechts); Export als `.acs5` → Element entfernt, Meldung, Datei lädt.
+7. `.jamps` ohne `CompatibilityMode`: Playlist ausblenden verkleinert das Hauptfenster; dieselbe Datei als `.acs5` ausgegeben behält die Größe (ACS5-Regel).

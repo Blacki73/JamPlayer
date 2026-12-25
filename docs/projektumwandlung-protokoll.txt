@@ -5976,3 +5976,9 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Anzahl bekannt ist; Prüfung ergänzt), skinwin.rs live_session_drives_providers (prüft
             zusätzlich `total`), desktop.rs mpris_single_instance_and_icon (wartet auf
             `_NET_WM_ICON`, BUG-075).
+
+2026-12-25  Merge t13-j (D0a–D0d, J1–J4; make ci grün, 1340 Tests, Agent) in neuen Branch testversion-0.13.
+            Sichtprüfung JAM Dark (Spec-Team): kompakt 560×230, Infoblock, Pegelanzeige, Playlist 560×450,
+            Equalizer, Bibliothek ok. Nachbesserungen: Zeitanzeige eingerückt, Spaltenköpfe der Bibliothek englisch,
+            Erzeugungsskripte fehlen im Repo, CompatibilityMode=4 durch .jamps-Regel ersetzen (jamps-format v0.3 §6).
+            Rückfragen 520–522 beantwortet.
