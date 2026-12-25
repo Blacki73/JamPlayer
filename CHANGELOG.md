@@ -46,7 +46,9 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
   - **M5: „Playlist abdocken“ (BUG-086):** löst wieder die Playlist und nicht die eingebettete
     Bibliothek; die Bibliothek wird nie als Playlist abgedockt.
   - **Wiederandocken durch Ziehen (BUG-089):** wirkt auch nach einem Neustart mit abgelöster
-    Playlist, nach Abdocken über das Menü und beim Ziehen am Fensterrand.
+    Playlist, nach Abdocken über das Menü und beim Ziehen am Fensterrand. Wiederandocken stellt
+    die Aufteilung von vor dem Abdocken wieder her (M5: Playlist wieder neben der Bibliothek in
+    alter Breite); bei ACS5-Skins kehrt auch die vorher gewählte Fenstergröße zurück.
   - **Wiederholen und Zufall (BUG-092):** gelten sofort, auch für den schon vorgemerkten nächsten
     Titel am Ende des laufenden.
   - **Equalizer-Voreinstellung (BUG-093):** Die Auswahl zeigt den Namen der gewählten

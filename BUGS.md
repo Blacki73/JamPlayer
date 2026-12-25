@@ -1012,6 +1012,9 @@ Vorlage:
 - Lösung: Jede Mausbewegung im abgelösten Fenster abseits der Andockstelle macht es bereit (`arm_redock_away`, hebt nie auf); ein Druck wie bisher.
 - Grenze: Hat ein Nachbarbereich den Platz übernommen (M5), liegt die Andockstelle außen an der Kante, an der die Playlist lag (Rückfrage 536). Unter Wayland gibt es keine Fensterlagen, dort nur über das Menü.
 - Tests: gui.rs `redock_by_edge_drag_after_restore` (schlägt ohne die Änderung fehl).
+- Nachtrag N10 (t14-n10, Antwort 536): Wiederandocken ist Abdocken rückwärts – über das Menü und durch Ziehen. Geprüft mit dem M5-Muster `testskin::acs5_ml_beside_playlist` (`playlistframe` links neben `ml` in einem SplitView): Mit `CompatibilityMode` 4 (wie M5) behält das Hauptfenster seine Größe, `ml` gibt den Platz zurück, die Playlist liegt wieder an alter Stelle in alter Breite – auch nach einem Neustart mit abgelöster Playlist; das galt schon, jetzt durch Tests abgesichert. Behoben: Bei nativen ACS5-Skins nahm das Hauptfenster beim Andocken die Startgröße des Skins an, eine vorher vom Nutzer gewählte Größe ging verloren. Jetzt merkt sich das Abdocken die Größenänderung (`PlPane::detach_delta`), das Andocken nimmt sie zurück (abgedockt vergrößert: der abgegebene Platz kommt dazu); nach einem Neustart wie bisher die Startgröße.
+- Grenze (N10): Bei nativen ACS5-Skins übernimmt der Nachbar den Platz beim Abdocken weiterhin nicht (der leere Dock-Bereich bleibt, wie BUG-083). Den Teiler im Hauptfenster kann man nicht ziehen; seine Lage wird nicht gemerkt.
+- Tests (N10): winlayout.rs `redock_restores_split_beside_library` (M5: Menü, Ziehen, Neustart), `redock_restores_size_acs5` (schlägt ohne die Änderung fehl: 420 × 250 statt 500 × 300).
 
 ## BUG-090 – Bibliothek: Spaltenbreiten nicht veränderbar
 - Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Projektinhaber, 2026-12-25

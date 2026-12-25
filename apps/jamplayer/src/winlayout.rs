@@ -54,6 +54,9 @@ pub struct PlPane {
     /// (0, 0), wenn ein Nachbarbereich den Platz übernahm. Andocken vergrößert um denselben
     /// Wert.
     pub detach_extent: Option<(u32, u32)>,
+    /// N10 (Antwort 536): ACS5 – Änderung der Größe des Hauptfensters beim Abdocken (vorher
+    /// minus nachher, Breite, Höhe); Andocken nimmt sie zurück. `None` nach einem Neustart.
+    pub detach_delta: Option<(i64, i64)>,
     /// BUG-083: Seite des Hauptfensters, an der das Formular angedockt war
     pub side: DockSide,
     /// BUG-083: Beim letzten Druck in das Fenster (bzw. am Ende des Ablöse-Ziehens) lag es
@@ -121,6 +124,7 @@ pub fn pane_of(form: &Form) -> Option<PlPane> {
         insets: Insets::default(),
         hidden: false,
         detach_extent: None,
+        detach_delta: None,
         side: DockSide::Bottom,
         redock_armed: false,
     })
@@ -246,6 +250,7 @@ impl FormWindow {
             p.side = side;
             p.redock_armed = false;
         }
+        let before = self.size;
         let main = match fold {
             Some(e) => {
                 if e != (0, 0) {
@@ -267,6 +272,14 @@ impl FormWindow {
                 self.size
             }
         };
+        if let Some(p) = self.pl.as_mut() {
+            p.detach_delta = fold.is_none().then(|| {
+                (
+                    i64::from(before.0) - i64::from(main.0),
+                    i64::from(before.1) - i64::from(main.1),
+                )
+            });
+        }
         Reaction {
             redraw: true,
             resize: Some(main),
@@ -284,11 +297,13 @@ impl FormWindow {
             return Reaction::default();
         }
         let mut stored = None;
+        let mut delta = None;
         if let Some(p) = self.pl.as_mut() {
             p.open = false;
             p.hidden = false;
             p.generation += 1;
             stored = p.detach_extent.take();
+            delta = p.detach_delta.take();
         }
         // S2/D0a (BUG-061): ACS4 und .jamps – das Hauptfenster wächst um den beim Abdocken abgegebenen
         // Platz; D0d: mit Nachbarbereich bleibt die Größe (der Nachbar gibt den Platz zurück)
@@ -303,6 +318,13 @@ impl FormWindow {
                 .or_else(|| self.form.docked_initial_extent(&name))
                 .unwrap_or_default();
             let s = clamp_to(&self.form, (self.size.0 + e.0, self.size.1 + e.1));
+            self.size = s;
+            s
+        } else if let Some((dw, dh)) = delta {
+            // N10 (Antwort 536): Abdocken rückwärts – die Größe von vor dem Abdocken (bzw. die
+            // seitdem veränderte Größe plus den beim Abdocken abgegebenen Platz)
+            let grow = |v: u32, d: i64| (i64::from(v) + d).clamp(1, i64::from(u32::MAX)) as u32;
+            let s = clamp_to(&self.form, (grow(self.size.0, dw), grow(self.size.1, dh)));
             self.size = s;
             s
         } else {
@@ -834,6 +856,143 @@ mod tests {
             assert_eq!(w.form.docked_form_names(), ["ml", "PlaylistFrame"]);
             w.frame(w.initial_size());
         }
+    }
+
+    /// N10 (Antwort 536, BUG-089, M5): Playlist (`playlistframe`) links neben der Bibliothek
+    /// `ml` in einem SplitView, Teiler verschoben. Abdocken: das Hauptfenster behält seine
+    /// Größe, `ml` übernimmt den Platz. Wiederandocken – über das Menü, durch Ziehen an die
+    /// Andockseite und nach einem Neustart mit abgelöster Playlist – ist Abdocken rückwärts:
+    /// `ml` gibt den Platz zurück, die Playlist liegt an der alten Stelle in der alten Größe.
+    #[test]
+    fn redock_restores_split_beside_library() {
+        let load = || {
+            let (mut skin, _) = load_skin(&testskin::acs5_ml_beside_playlist()).unwrap();
+            // M5: Skin mit `CompatibilityMode` 4 (leerer Bereich verborgen, Nachbar füllt)
+            skin.compatibility_mode = Some(4);
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w
+        };
+        let rects = |w: &FormWindow| {
+            (
+                w.form.docked_form_rect("playlistframe"),
+                w.form.docked_form_rect("ml"),
+            )
+        };
+        let mut w = load();
+        let size = (420, 250);
+        w.extra_windows(&ENV);
+        w.frame(size);
+        assert_eq!(
+            w.pl.as_ref().map(|p| p.name.as_str()),
+            Some("PlaylistFrame")
+        );
+        let sp = w.form.first_splitter().expect("Teiler");
+        w.form.set_split_size(sp, 70);
+        w.frame(size);
+        let before = rects(&w);
+        let (pl, ml) = (before.0.unwrap(), before.1.unwrap());
+        assert_eq!((pl.x, pl.w), (0, 70), "{before:?}");
+        assert!(ml.x > pl.right(), "Bibliothek rechts daneben: {before:?}");
+        let ml_full = |w: &FormWindow| {
+            let (p, m) = rects(w);
+            assert!(p.is_none());
+            let m = m.unwrap();
+            assert_eq!((m.x, m.w), (0, size.0 as i32), "Bibliothek füllt");
+        };
+        // 1. Menü
+        let r = w.run_menu_command("pl.detach");
+        assert_eq!(r.resize, Some(size), "Größe bleibt");
+        w.frame(size);
+        ml_full(&w);
+        let r = w.run_menu_command("pl.dock");
+        assert_eq!(r.resize, Some(size));
+        w.frame(size);
+        assert_eq!(rects(&w), before, "Menü: Aufteilung wie vor dem Abdocken");
+        // 2. abdocken, dann durch Ziehen zurück an die linke Kante des Hauptfensters
+        let r = w.run_menu_command("pl.detach");
+        assert_eq!(r.resize, Some(size), "{r:?}");
+        assert_eq!(w.pl.as_ref().unwrap().side, DockSide::Left);
+        w.frame(size);
+        ml_full(&w);
+        let pl_size = w.pl.as_ref().unwrap().size;
+        w.render_extra(PL_KEY, pl_size).unwrap();
+        w.extra_moved(PL_KEY, (400, 500));
+        let saved = w.window_layout();
+        w.extra_pointer(PL_KEY, PointerEvent::Moved(5, 5));
+        w.extra_moved(PL_KEY, (100 - pl_size.0 as i32 - 3, 100 + pl.y));
+        let r = WindowContent::external(&mut w);
+        assert_eq!(r.resize, Some(size), "{r:?}");
+        assert!(!w.playlist_detached());
+        w.frame(size);
+        assert_eq!(rects(&w), before, "Ziehen: Aufteilung wie vor dem Abdocken");
+        // 3. Neustart mit abgelöster Playlist, dann andocken. Den Teiler im Hauptfenster
+        // verschiebt nur die Engine (nicht gemerkt): alte Aufteilung = die des Skins
+        assert!(saved.playlist_detached);
+        let mut w = load();
+        w.extra_windows(&ENV);
+        w.frame(size);
+        let before = rects(&w);
+        let mut w = load();
+        w.restore_layout(&saved);
+        assert!(w.playlist_detached());
+        assert_eq!(w.initial_size(), size);
+        w.extra_windows(&ENV);
+        w.frame(size);
+        ml_full(&w);
+        let r = w.run_menu_command("pl.dock");
+        assert_eq!(r.resize, Some(size), "{r:?}");
+        w.frame(size);
+        assert_eq!(
+            rects(&w),
+            before,
+            "Neustart: Aufteilung wie vor dem Abdocken"
+        );
+    }
+
+    /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Abdocken nimmt die Startgröße an
+    /// (BUG-083); Andocken stellt die vom Nutzer gewählte Größe von vor dem Abdocken und die
+    /// Aufteilung wieder her (vorher: Startgröße), über das Menü und durch Ziehen. Hat der Nutzer
+    /// das Fenster abgedockt vergrößert, kommt der abgegebene Platz dazu.
+    #[test]
+    fn redock_restores_size_acs5() {
+        let (skin, _) = load_skin(&testskin::acs5_ml_beside_playlist()).unwrap();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.moved((100, 100));
+        w.extra_windows(&ENV);
+        let rects = |w: &FormWindow| {
+            (
+                w.form.docked_form_rect("playlistframe"),
+                w.form.docked_form_rect("ml"),
+            )
+        };
+        let size = (500, 300);
+        w.frame(size);
+        let before = rects(&w);
+        assert!(before.0.is_some() && before.1.is_some());
+        let r = w.run_menu_command("pl.detach");
+        let small = r.resize.expect("Startgröße ohne Playlist");
+        assert_ne!(small, size);
+        w.frame(small);
+        let r = w.run_menu_command("pl.dock");
+        assert_eq!(r.resize, Some(size), "Menü: Größe wie vor dem Abdocken");
+        w.frame(size);
+        assert_eq!(rects(&w), before, "Menü: Aufteilung wie vor dem Abdocken");
+        // abdocken, abgedockt 30 px breiter ziehen, durch Ziehen an die linke Kante andocken
+        let r = w.run_menu_command("pl.detach");
+        let small = r.resize.unwrap();
+        assert_eq!(w.pl.as_ref().unwrap().side, DockSide::Left);
+        let wider = (small.0 + 30, small.1);
+        w.frame(wider);
+        let pl_size = w.pl.as_ref().unwrap().size;
+        w.render_extra(PL_KEY, pl_size).unwrap();
+        w.extra_moved(PL_KEY, (400, 500));
+        w.extra_pointer(PL_KEY, PointerEvent::Moved(5, 5));
+        let y = before.0.unwrap().y;
+        w.extra_moved(PL_KEY, (100 - pl_size.0 as i32 - 3, 100 + y));
+        let r = WindowContent::external(&mut w);
+        assert_eq!(r.resize, Some((size.0 + 30, size.1)), "{r:?}");
+        assert!(!w.playlist_detached());
     }
 
     /// BUG-083: Zurückziehen an die Unterkante des Hauptfensters dockt wieder an – erst nach
