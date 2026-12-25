@@ -170,7 +170,9 @@ jam-skin-editor skin.acs5       # skin editor (see below)
 - **Windows:** dragging at the window edge resizes (if the skin allows it), elsewhere moves the
   window. The embedded playlist can be undocked by dragging or via the main menu. Windows snap
   to each other and to the screen edge within 8 px (X11). Positions, sizes and docking state
-  are saved in the session. Under Wayland only resizing and undocking via the menu work.
+  are saved in the session. To dock the undocked playlist again, Ctrl+drag it by its title bar
+  and drop it onto the main window (also under Wayland), or use the main menu. Under Wayland
+  undocking works only via the menu.
 - **Without an audio device** the window still opens; playback then runs silently.
 - **Desktop (MPRIS):** media keys, the panel's media controls and `playerctl` work; name
   `jamplayer`.

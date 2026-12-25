@@ -208,8 +208,10 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   die Größe, soweit der Skin es erlaubt; sonst verschiebt es das Fenster. Die eingebettete
   Playlist lässt sich durch Ziehen an einer freien Fläche als eigenes Fenster ablösen
   (Hauptmenü „Playlist abdocken“/„Playlist andocken“ geht ebenso). Fenster rasten bis 8 px
-  aneinander und am Bildschirmrand ein; das Hauptfenster nimmt eingerastete Fenster mit. Unter
-  Wayland nur Größe ändern und Ablösen über das Menü. Lagen, Größen und der Andockzustand
+  aneinander und am Bildschirmrand ein; das Hauptfenster nimmt eingerastete Fenster mit. Zum
+  Wiederandocken die abgelöste Playlist mit Strg an der Titelzeile ziehen und über dem
+  Hauptfenster loslassen (auch unter Wayland) oder das Hauptmenü nutzen. Unter Wayland Ablösen
+  nur über das Menü. Lagen, Größen und der Andockzustand
   bleiben in der Sitzung.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
