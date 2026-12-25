@@ -275,6 +275,8 @@ fn window_layout_roundtrip() {
                 hidden: [(5, vec!["Jazz".to_owned(), String::new()])]
                     .into_iter()
                     .collect(),
+                // BUG-090: Spaltenbreiten
+                widths: [(2, 180), (4, 60)].into_iter().collect(),
             },
         )]
         .into_iter()

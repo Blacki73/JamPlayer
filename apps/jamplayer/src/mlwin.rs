@@ -120,9 +120,36 @@ enum Press {
     },
     /// Druck auf einen Baumknoten (Ziehen in die Playlist)
     Node { at: (i32, i32), dragging: bool },
-    /// Schieber einer eingebauten Bildlaufleiste der Tabelle wird gezogen; Griffpunkt im
-    /// Schieber (F6b, BUG-040)
-    Bar { vertical: bool, grab: i32 },
+    /// Schieber einer eingebauten Bildlaufleiste der Tabelle bzw. des Baums (BUG-087) wird
+    /// gezogen; Griffpunkt im Schieber (F6b, BUG-040)
+    Bar { bar: BarKind, grab: i32 },
+    /// BUG-090: Grenze rechts von Spalte `col` wird gezogen: Druckpunkt (x) und Breite beim Druck
+    Column { col: usize, at: i32, width: i32 },
+}
+
+/// Eingebaute Bildlaufleiste der Bibliothek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BarKind {
+    /// Tabelle senkrecht (Zeilen)
+    TableV,
+    /// Tabelle waagerecht (Pixel)
+    TableH,
+    /// Baum senkrecht (Knoten, BUG-087)
+    TreeV,
+}
+
+impl BarKind {
+    fn vertical(self) -> bool {
+        self != BarKind::TableH
+    }
+
+    fn of(self, m: &jam_skin_engine::LibraryMetrics) -> Option<jam_skin_engine::LibraryBar> {
+        match self {
+            BarKind::TableV => m.vbar,
+            BarKind::TableH => m.hbar,
+            BarKind::TreeV => m.tree_vbar,
+        }
+    }
 }
 
 /// Filter eines Eintrags der linken Liste: Gruppen und/oder Musikordner (X6).
@@ -186,6 +213,8 @@ pub struct MlState {
     pub unhandled: bool,
     /// N6 (`skin-library.md` v0.2 §3a): Sortierung und Filter je Ansicht (Quelle, Gruppierung)
     pub columns: BTreeMap<(usize, usize), ColumnState>,
+    /// BUG-090: Spaltenbreiten je Ansicht (Quelle, Gruppierung); Spalte → Breite
+    pub widths: BTreeMap<(usize, usize), BTreeMap<usize, i32>>,
     /// N6: Zellen aller Zeilen der Ansicht vor den Spaltenfiltern (Werte für das Filtermenü)
     unfiltered: Arc<Vec<Vec<String>>>,
     /// N6: Spalte und Werte des offenen Filtermenüs (Reihenfolge der Kästchen)
@@ -265,6 +294,7 @@ impl Default for MlState {
             mouse: (0, 0),
             unhandled: false,
             columns: BTreeMap::new(),
+            widths: BTreeMap::new(),
             unfiltered: Arc::new(Vec::new()),
             filter_menu: None,
             menu_checked: Vec::new(),
@@ -629,6 +659,7 @@ impl MlState {
             });
         }
         v.sort = cs.sort;
+        v.widths = self.view_widths();
         v.filtered = cs
             .hidden
             .iter()
@@ -660,6 +691,34 @@ impl MlState {
         };
         self.built = Some((key, Instant::now()));
         true
+    }
+
+    /// BUG-090: Breite der Spalte `c` der aktuellen Ansicht setzen (mindestens
+    /// [`jam_skin_engine::ML_COLUMN_MIN_WIDTH`]); ohne Neuaufbau der Zeilen. `true` bei Änderung.
+    pub fn set_column_width(&mut self, c: usize, w: i32) -> bool {
+        if c >= ML_COLUMNS.len() {
+            return false;
+        }
+        let w = w.max(jam_skin_engine::ML_COLUMN_MIN_WIDTH);
+        if jam_skin_engine::column_width(Some(&self.view), c) == w {
+            return false;
+        }
+        self.widths
+            .entry((self.source, self.grouping))
+            .or_default()
+            .insert(c, w);
+        self.view.widths = self.view_widths();
+        true
+    }
+
+    /// BUG-090: Breiten der aktuellen Ansicht für [`LibraryView::widths`] (0 = Vorgabe).
+    fn view_widths(&self) -> Vec<i32> {
+        match self.widths.get(&(self.source, self.grouping)) {
+            Some(m) if !m.is_empty() => (0..ML_COLUMNS.len())
+                .map(|c| m.get(&c).copied().unwrap_or(0))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// N6: Sortierung und Filter der aktuellen Ansicht.
@@ -1154,9 +1213,16 @@ impl FormWindow {
                             ..Reaction::default()
                         };
                     }
-                    Some(Press::Bar { vertical, grab }) => {
+                    Some(Press::Bar { bar, grab }) => {
                         return Reaction {
-                            redraw: self.ml_bar_drag(vertical, grab, x, y),
+                            redraw: self.ml_bar_drag(bar, grab, x, y),
+                            ..Reaction::default()
+                        };
+                    }
+                    Some(Press::Column { col, at, width }) => {
+                        let changed = self.forms.ml.set_column_width(col, width + x - at);
+                        return Reaction {
+                            redraw: changed && self.ml_redraw(),
                             ..Reaction::default()
                         };
                     }
@@ -1346,6 +1412,16 @@ impl FormWindow {
             (LibraryHit::Table | LibraryHit::Tree, PointerButton::Right) => {
                 ml.menu_request = Some((MlMenu::Context, (x, y)));
             }
+            // BUG-090: Spaltengrenze ziehen
+            (LibraryHit::HeaderDivider(c), PointerButton::Left) => {
+                let width = jam_skin_engine::column_width(Some(&ml.view), c);
+                ml.press = Some(Press::Column {
+                    col: c,
+                    at: x,
+                    width,
+                });
+                return Reaction::default();
+            }
             // N6 (§3a Nr. 1/6): Kopf sortiert, Filterknopf öffnet das Filtermenü
             (LibraryHit::Header(c), PointerButton::Left) => ml.cycle_sort(c),
             // Filtermenü unter dem Kopf (§3a Nr. 2)
@@ -1371,7 +1447,7 @@ impl FormWindow {
     fn ml_release(&mut self, press: Press, x: i32, y: i32) -> Reaction {
         let mut r = Reaction::default();
         match press {
-            Press::Splitter { .. } | Press::Bar { .. } => {}
+            Press::Splitter { .. } | Press::Bar { .. } | Press::Column { .. } => {}
             Press::Row {
                 row,
                 deferred,
@@ -1396,15 +1472,40 @@ impl FormWindow {
         r
     }
 
-    /// Druck auf eine eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): Knopf eine Zeile
-    /// bzw. [`WHEEL_PIXELS`], Spur vor/hinter dem Schieber eine Seite, Schieber ziehen.
+    /// BUG-090: Mauszeiger ↔ über einer Spaltengrenze der Bibliothekstabelle und während sie
+    /// gezogen wird – im eigenen Fenster (`ML_KEY`) und eingebettet (Hauptfenster).
+    pub(super) fn ml_cursor_hint(
+        &self,
+        key: Option<u64>,
+        x: i32,
+        y: i32,
+    ) -> Option<jam_render::window::CursorHint> {
+        let mine = match key {
+            Some(ML_KEY) => !self.ml_embedded(),
+            None => self.ml_embedded(),
+            _ => false,
+        };
+        if !mine {
+            return None;
+        }
+        let on = matches!(self.forms.ml.press, Some(Press::Column { .. }))
+            || matches!(
+                self.ml_host().and_then(|f| f.library_hit(x, y)),
+                Some(LibraryHit::HeaderDivider(_))
+            );
+        on.then_some(jam_render::window::CursorHint::ColResize)
+    }
+
+    /// Druck auf eine eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040) bzw. des Baums
+    /// (BUG-087): Knopf eine Zeile bzw. [`WHEEL_PIXELS`], Spur vor/hinter dem Schieber eine
+    /// Seite, Schieber ziehen.
     fn ml_bar_press(&mut self, x: i32, y: i32) -> Option<Reaction> {
         let m = self.ml_host()?.library_metrics();
-        for (vertical, bar) in [(true, m.vbar), (false, m.hbar)] {
-            let Some(b) = bar.filter(|b| b.bar.contains(x, y)) else {
+        for kind in [BarKind::TableV, BarKind::TableH, BarKind::TreeV] {
+            let Some(b) = kind.of(&m).filter(|b| b.bar.contains(x, y)) else {
                 continue;
             };
-            let (v, t0, tlen, h0, hlen, step) = if vertical {
+            let (v, t0, tlen, h0, hlen, step) = if kind.vertical() {
                 (y, b.track.y, b.track.h, b.thumb.y, b.thumb.h, 1)
             } else {
                 (
@@ -1422,7 +1523,7 @@ impl FormWindow {
                 b.pos + step
             } else if (h0..h0 + hlen).contains(&v) {
                 self.forms.ml.press = Some(Press::Bar {
-                    vertical,
+                    bar: kind,
                     grab: v - h0,
                 });
                 return Some(Reaction::default());
@@ -1432,7 +1533,7 @@ impl FormWindow {
                 b.pos + b.page
             };
             return Some(Reaction {
-                redraw: self.ml_set_scroll(vertical, to, b.max),
+                redraw: self.ml_set_scroll(kind, to, b.max),
                 ..Reaction::default()
             });
         }
@@ -1440,14 +1541,14 @@ impl FormWindow {
     }
 
     /// Schieber einer eingebauten Leiste mit Griffpunkt `grab` zur Maus ziehen.
-    fn ml_bar_drag(&mut self, vertical: bool, grab: i32, x: i32, y: i32) -> bool {
+    fn ml_bar_drag(&mut self, kind: BarKind, grab: i32, x: i32, y: i32) -> bool {
         let Some(m) = self.ml_host().map(|f| f.library_metrics()) else {
             return false;
         };
-        let Some(b) = (if vertical { m.vbar } else { m.hbar }) else {
+        let Some(b) = kind.of(&m) else {
             return false;
         };
-        let (v, t0, free) = if vertical {
+        let (v, t0, free) = if kind.vertical() {
             (y, b.track.y, b.track.h - b.thumb.h)
         } else {
             (x, b.track.x, b.track.w - b.thumb.w)
@@ -1457,17 +1558,17 @@ impl FormWindow {
         }
         let at = i64::from((v - grab - t0).clamp(0, free));
         let to = ((at * i64::from(b.max) + i64::from(free) / 2) / i64::from(free)) as i32;
-        self.ml_set_scroll(vertical, to, b.max)
+        self.ml_set_scroll(kind, to, b.max)
     }
 
-    /// Bildlauf der Tabelle setzen: senkrecht in Zeilen, waagerecht in Pixeln.
-    fn ml_set_scroll(&mut self, vertical: bool, to: i32, max: i32) -> bool {
+    /// Bildlauf setzen: Tabelle senkrecht in Zeilen, waagerecht in Pixeln; Baum in Knoten.
+    fn ml_set_scroll(&mut self, kind: BarKind, to: i32, max: i32) -> bool {
         let to = to.clamp(0, max.max(0));
         let v = &mut self.forms.ml.view;
-        let changed = if vertical {
-            std::mem::replace(&mut v.scroll, to as usize) != to as usize
-        } else {
-            std::mem::replace(&mut v.hscroll, to) != to
+        let changed = match kind {
+            BarKind::TableV => std::mem::replace(&mut v.scroll, to as usize) != to as usize,
+            BarKind::TableH => std::mem::replace(&mut v.hscroll, to) != to,
+            BarKind::TreeV => std::mem::replace(&mut v.tree_scroll, to as usize) != to as usize,
         };
         changed && self.ml_redraw()
     }
@@ -2813,6 +2914,7 @@ mod tests {
             bitmaps: true,
             mono_hinting: false,
             embedded_fonts: true,
+            smooth: false,
         };
         let h = jam_skin_engine::text::line_height(f.fonts(), &style).unwrap();
         assert_eq!(jam_skin_engine::ml_line_height(f.fonts(), &style), h);
@@ -2990,6 +3092,163 @@ mod tests {
         st.volume = 0.25;
         assert!(fx.win.set_state(st));
         assert_eq!(gen(&fx.win), g + 2);
+    }
+
+    /// BUG-090: Spaltenbreite durch Ziehen der Grenze im Kopf: Mauszeiger ↔ an der Grenze,
+    /// Breite folgt der Maus, nicht unter der Mindestbreite; je Ansicht in der Sitzung, auch
+    /// wiederhergestellt; Klick in den Kopf sortiert weiterhin.
+    #[test]
+    fn column_width_by_dragging_divider() {
+        use jam_render::window::{CursorHint, WindowContent};
+        let mut fx = fixture(
+            "bug090",
+            &[("A", "X", "Eins"), ("B", "Y", "Zwei"), ("C", "Z", "Drei")],
+        );
+        let win = &mut fx.win;
+        rerender(win);
+        let d = header_point(win.ml_form().unwrap(), LibraryHit::HeaderDivider(0));
+        assert_eq!(
+            win.cursor_hint(Some(ML_KEY), d.0, d.1),
+            Some(CursorHint::ColResize)
+        );
+        let head = header_point(win.ml_form().unwrap(), LibraryHit::Header(0));
+        assert_eq!(win.cursor_hint(Some(ML_KEY), head.0, head.1), None);
+        let w0 = jam_skin_engine::column_width(Some(&win.ml().view), 0);
+        // um 40 nach rechts ziehen
+        win.extra_pointer(ML_KEY, PointerEvent::Pressed(d.0, d.1, PointerButton::Left));
+        win.extra_pointer(ML_KEY, PointerEvent::Moved(d.0 + 40, d.1 + 30));
+        assert_eq!(
+            win.cursor_hint(Some(ML_KEY), d.0 + 40, d.1 + 30),
+            Some(CursorHint::ColResize),
+            "↔ auch beim Ziehen neben der Grenze"
+        );
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(d.0 + 40, d.1 + 30, PointerButton::Left),
+        );
+        assert_eq!(
+            jam_skin_engine::column_width(Some(&win.ml().view), 0),
+            w0 + 40
+        );
+        assert_eq!(win.ml().view.sort, None, "Ziehen sortiert nicht");
+        rerender(win);
+        let d2 = header_point(win.ml_form().unwrap(), LibraryHit::HeaderDivider(0));
+        assert_eq!(d2.0, d.0 + 40, "Grenze folgt der Maus");
+        // weit nach links: Mindestbreite
+        let d = header_point(win.ml_form().unwrap(), LibraryHit::HeaderDivider(0));
+        win.extra_pointer(ML_KEY, PointerEvent::Pressed(d.0, d.1, PointerButton::Left));
+        win.extra_pointer(ML_KEY, PointerEvent::Moved(d.0 - 500, d.1));
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(d.0 - 500, d.1, PointerButton::Left),
+        );
+        let min = jam_skin_engine::ML_COLUMN_MIN_WIDTH;
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), min);
+        // Sitzung je Ansicht; andere Gruppierung mit Vorgabebreite
+        let l = win.window_layout();
+        assert_eq!(l.library_columns["0:0"].widths[&0], min);
+        win.run_menu_command("ml.group:1");
+        rerender(win);
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), w0);
+        win.run_menu_command("ml.group:0");
+        rerender(win);
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), min);
+        // Wiederherstellen
+        win.forms.ml.widths.clear();
+        win.forms.restore(&l);
+        rerender(win);
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), min);
+        // Kopf sortiert weiterhin
+        let head = header_point(win.ml_form().unwrap(), LibraryHit::Header(1));
+        click(win, head);
+        assert_eq!(win.ml().view.sort, Some((1, false)));
+    }
+
+    /// BUG-087: Senkrechte Leiste auch am Gruppierungsbaum – im eigenen Fenster und
+    /// eingebettet: Klick in die Spur blättert eine Seite, der Schieber zieht bis ans Ende, das
+    /// Mausrad über der Leiste rollt den Baum.
+    #[test]
+    fn tree_scrollbar_own_window_and_embedded() {
+        let tracks: Vec<(String, String, String)> = (0..60)
+            .map(|k| {
+                (
+                    format!("Interpret {k:02}"),
+                    format!("Album {k}"),
+                    format!("Titel {k}"),
+                )
+            })
+            .collect();
+        let tracks: Vec<(&str, &str, &str)> = tracks
+            .iter()
+            .map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str()))
+            .collect();
+        for embedded in [false, true] {
+            let skin = if embedded {
+                testskin::acs5_forms_embedded_ml_as("ml")
+            } else {
+                testskin::acs5_forms()
+            };
+            let mut fx = fixture_skin(
+                if embedded { "bug087-e" } else { "bug087-w" },
+                &tracks,
+                &skin,
+                !embedded,
+            );
+            let win = &mut fx.win;
+            win.run_menu_command("ml.group:1");
+            win.update();
+            assert_eq!(win.ml().view.tree.len(), 60);
+            let size = win.initial_size();
+            let draw = |win: &mut FormWindow| {
+                win.update();
+                if embedded {
+                    win.render(size).unwrap();
+                } else {
+                    win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+                }
+            };
+            let send = |win: &mut FormWindow, ev: PointerEvent| {
+                if embedded {
+                    win.pointer(ev);
+                } else {
+                    win.extra_pointer(ML_KEY, ev);
+                }
+            };
+            draw(win);
+            let metrics = |w: &FormWindow| w.ml_host().unwrap().library_metrics();
+            let m = metrics(win);
+            let v = m.tree_vbar.expect("senkrechte Leiste am Baum");
+            let page = m.tree_rows;
+            assert!(page > 0 && v.max as usize == 60 - page, "{v:?} {page}");
+            let tree = win.ml_host().unwrap().library_rect(false).unwrap();
+            assert!(
+                tree.contains(v.bar.x, v.bar.y)
+                    && (tree.right() - 2..=tree.right()).contains(&v.bar.right()),
+                "rechts im Baum: {v:?} {tree:?}"
+            );
+            // Spur unter dem Schieber: eine Seite
+            let at = (v.track.x + 1, v.track.bottom() - 1);
+            send(win, PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+            send(win, PointerEvent::Released(at.0, at.1, PointerButton::Left));
+            assert_eq!(win.ml().view.tree_scroll, page, "eingebettet: {embedded}");
+            assert_eq!(win.ml().view.tree_selected, None, "kein Knoten gewählt");
+            draw(win);
+            // Schieber bis ans Ende ziehen
+            let v = metrics(win).tree_vbar.unwrap();
+            let (x, y) = (v.thumb.x + 1, v.thumb.y + 1);
+            send(win, PointerEvent::Pressed(x, y, PointerButton::Left));
+            send(win, PointerEvent::Moved(x, v.track.bottom() + 50));
+            send(
+                win,
+                PointerEvent::Released(x, v.track.bottom() + 50, PointerButton::Left),
+            );
+            assert_eq!(win.ml().view.tree_scroll, 60 - page);
+            draw(win);
+            // Mausrad über der Leiste: zurück
+            let v = metrics(win).tree_vbar.unwrap();
+            send(win, PointerEvent::Wheel(v.track.x + 1, v.track.y + 5, 2.0));
+            assert!(win.ml().view.tree_scroll < 60 - page);
+        }
     }
 
     /// F6b (BUG-040): Eingebaute Bildlaufleisten der Tabelle: Klick in die Spur blättert eine

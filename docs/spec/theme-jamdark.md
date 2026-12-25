@@ -1,8 +1,8 @@
-# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.2)
+# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.3)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
 
-**Änderungen:** v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
+**Änderungen:** v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
 
 ## Quellen
 - Wunsch und Entscheidungen des Projektinhabers vom 2026-12-25:
@@ -77,6 +77,11 @@ nur das Schema tauschen.
      `jam.LevelMeter` (`jamps-format.md` §3.1), vertikal, Stereo, etwa 2 × 6 × 110 px, 24 Stufen,
      Farben Akzent 2 (grün) bis −12 dBFS, Akzent 1 (orange) bis −3 dBFS, darüber `#E0443A`,
      Spitzenmarke Text-Farbe. Im ACS5-Export entfällt sie, der Platz bleibt frei.
+   - **Spektrumanzeige** (v0.3, BUG-094) rechts neben dem Informationsblock, links von der
+     Pegelanzeige (8 px Abstand): ACS5-`SpectrumDisplay`, `Source` `ssCommon`, 24 Bänder
+     (`ColumnsCount` 24, `ColumnsIndent` 1, Säulen 2 px breit, 71 × 110 px, oben bündig mit der
+     Pegelanzeige), Säulen in Akzent 2, Spitzenmarke in Akzent 1. Sie gehört zu ACS5 und bleibt im
+     Export erhalten. Der Informationsblock wird um ihre Breite schmaler.
    - Zeitleiste über die volle Breite, Zeit links („0:00 / 3:45“), Klick wechselt zur Restzeit.
    - Transportknöpfe mittig, Lautstärke rechts.
    - Rechts oben Fensterknöpfe (Menü, Minimieren, Maximieren, Schließen).

@@ -478,6 +478,7 @@ pub fn playback_state_cached(
             gains_db: eq.gains_db.iter().map(|&v| f64::from(v)).collect(),
             preamp_db: f64::from(eq.preamp_db),
             enabled: eq.enabled,
+            preset: eqwin::preset_of(&eq).map(str::to_owned),
         }),
         balance: f64::from(dsp.balance),
         equalizer_window: false,
@@ -1055,6 +1056,9 @@ pub struct FormWindow {
     /// Testzugang (V6): Kontextmenü an dieser Stelle des Hauptfensters öffnen, sobald es
     /// gezeichnet ist (`JAMPLAYER_TEST_MENU=x,y`; ohne Eingabegerät unter weston).
     test_menu: Option<(i32, i32)>,
+    /// BUG-091: Testzugang – Menübefehl nach dem ersten Bild (`JAMPLAYER_TEST_COMMAND`,
+    /// z. B. `about` oder `settings.about`; ohne Eingabegerät unter weston).
+    test_command: Option<String>,
     /// Hauptfenster schon einmal gezeichnet.
     rendered: bool,
     /// Immer im Vordergrund.
@@ -1182,6 +1186,9 @@ impl FormWindow {
             menu_request: None,
             menu_parent: None,
             test_menu: test_menu_from_env(),
+            test_command: std::env::var(TEST_COMMAND_ENV)
+                .ok()
+                .filter(|v| !v.is_empty()),
             rendered: false,
             on_top: false,
             skin_path: None,
@@ -1864,6 +1871,15 @@ impl WindowContent for FormWindow {
         self.edge_hit_at(key, x, y)
     }
 
+    fn cursor_hint(
+        &self,
+        key: Option<u64>,
+        x: i32,
+        y: i32,
+    ) -> Option<jam_render::window::CursorHint> {
+        self.ml_cursor_hint(key, x, y)
+    }
+
     fn visible_insets(&self, key: Option<u64>) -> jam_render::dock::Insets {
         self.insets_of(key)
     }
@@ -2036,6 +2052,16 @@ impl WindowContent for FormWindow {
         if self.rendered && self.menu.is_none() {
             if let Some((x, y)) = self.test_menu.take() {
                 self.menu_request = Some((MenuRequest::PlaylistContext(x, y), None));
+            }
+            if let Some(c) = self.test_command.take() {
+                if c == "settings.about" {
+                    self.open_settings();
+                    if let Some(p) = self.prefs.as_mut() {
+                        p.page = crate::settingswin::Page::About;
+                    }
+                } else {
+                    self.run_menu_command(&c);
+                }
             }
         }
         if self.menu.is_none() || self.forms.ml.menu_request.is_some() {
@@ -2600,7 +2626,7 @@ impl Live {
                 "acPlayerShuffle" => {
                     let mut m = s.nav.mode();
                     m.shuffle = !m.shuffle;
-                    s.nav.set_mode(m);
+                    s.set_mode(m);
                 }
                 "acEqualizerSwitch" | "acEqualizerSwitch.State" | "prvEqualizer.Enabled" => {
                     eqwin::change_dsp(s, |d| {
@@ -2616,7 +2642,7 @@ impl Live {
                     } else {
                         Repeat::Off
                     };
-                    s.nav.set_mode(m);
+                    s.set_mode(m);
                 }
                 _ => {}
             },
@@ -2767,6 +2793,9 @@ pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";
 pub fn debug_enabled() -> bool {
     std::env::var_os(DEBUG_ENV).is_some_and(|v| !v.is_empty() && v != "0")
 }
+
+/// Umgebungsvariable des Testzugangs für Menübefehle (BUG-091, Wayland-Test ohne Eingabegerät).
+pub const TEST_COMMAND_ENV: &str = "JAMPLAYER_TEST_COMMAND";
 
 /// Umgebungsvariable des Testzugangs für Menüs (V6, Wayland-Test ohne Eingabegerät).
 pub const TEST_MENU_ENV: &str = "JAMPLAYER_TEST_MENU";
@@ -4081,6 +4110,40 @@ mod tests {
         assert_eq!((m.folders.len(), m.count), (1, 1));
         lib.shutdown();
         assert!(dir.join("library/library.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-092: Wiederholen und Zufall wirken sofort – Knopfzustand und der schon vorab
+    /// eingereihte nächste Titel (Ende des laufenden Titels); „Weiter“ folgt dem neuen Plan.
+    #[test]
+    fn repeat_and_shuffle_apply_at_once() {
+        let (mut win, dir) = playlist_window("bug092");
+        act(&mut win, "acPlayerPlayPause");
+        use jam_playlist::ItemRef;
+        let sess = |w: &FormWindow| -> (Option<ItemRef>, Option<ItemRef>) {
+            let s = &w.live.as_ref().unwrap().session;
+            (s.nav.current(), s.enqueued())
+        };
+        let (cur, next) = sess(&win);
+        let cur = cur.expect("spielt");
+        assert!(next.is_some_and(|n| n != cur), "{next:?}");
+        act(&mut win, "acPlayerRepeat");
+        assert!(win.state().repeat, "Knopf sofort an");
+        assert_eq!(
+            sess(&win).1,
+            Some(cur),
+            "Titelwiederholung gilt am Ende dieses Titels"
+        );
+        act(&mut win, "acPlayerRepeat");
+        assert!(!win.state().repeat);
+        assert_eq!(sess(&win).1, next);
+        act(&mut win, "acPlayerShuffle");
+        assert!(win.state().shuffle, "Knopf sofort an");
+        let planned = {
+            let s = &mut win.live.as_mut().unwrap().session;
+            s.nav.peek(jam_playlist::Advance::Auto, &s.playlists)
+        };
+        assert_eq!(sess(&win).1, planned, "eingereiht nach dem neuen Modus");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

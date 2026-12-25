@@ -468,6 +468,9 @@ pub struct TextStyle {
     /// Schriftsuche mit Schritt 1 (im Skin eingebettete Schriften, §3). `false` für das
     /// `SearchEdit` (`skin-list-controls.md` v0.10 §2.4).
     pub embedded_fonts: bool,
+    /// BUG-088: immer geglättet, unabhängig von `gasp` – nur für die eigene Oberfläche
+    /// (Skin-Editor), nie für Skin-Texte (die folgen `gasp`, §6).
+    pub smooth: bool,
 }
 
 /// Abdeckung (0…1) in einem Rechteck mit absoluter Lage.
@@ -497,6 +500,8 @@ struct GlyphRun {
     origin: (i32, i32),
     slant: f32,
     bold: bool,
+    /// BUG-088: geglättet trotz `gasp` ([`TextStyle::smooth`])
+    smooth: bool,
     /// Linien (y, Dicke, x, Breite) relativ zu `origin`: Unter-/Durchstreichen
     lines: Vec<(i32, i32, i32, i32)>,
     /// Beschnitt relativ zu `origin`
@@ -854,7 +859,7 @@ pub fn layout_text_in(
         .collect();
     // Glättung nach `gasp` bei ppem (§2.2 v0.16, §6); einfarbig gezeichnete Konturen mit
     // einfarbig gehinteten Vorschüben (Rückfrage 113)
-    let gray = gasp_gray(&face, ppem.min(65535) as u16);
+    let gray = style.smooth || gasp_gray(&face, ppem.min(65535) as u16);
     let hinted = hint::hinted_advances(
         &m.file.data,
         m.file.index,
@@ -1017,6 +1022,7 @@ pub fn layout_text_in(
             glyphs: list,
             baseline: baseline - mrect.y,
             origin: (mrect.x, mrect.y),
+            smooth: style.smooth,
             slant,
             bold: m.synthetic_bold,
             lines: Vec::new(),
@@ -1202,7 +1208,7 @@ fn raster_device(run: &GlyphRun, at: Rect, pct: u16) -> Option<(Rect, Vec<f32>)>
     // Glättung nach `gasp` bei der entstehenden Pixelgröße (BUG-079): kleine Schriften, die
     // bei 100 % einfarbig sind, werden skaliert meist geglättet
     let dev_ppem = (run.scale * sc * f32::from(face.units_per_em())).round();
-    let gray = gasp_gray(&face, dev_ppem.clamp(1.0, 65535.0) as u16);
+    let gray = run.smooth || gasp_gray(&face, dev_ppem.clamp(1.0, 65535.0) as u16);
     let (ox, oy) = (at.x as f32 * sc, at.y as f32 * sc);
     let mut r = Rasterizer::new(dev.w as usize, dev.h as usize);
     for &(g, pen) in &run.glyphs {

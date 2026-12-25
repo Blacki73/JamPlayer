@@ -340,7 +340,7 @@ impl Default for RestState {
         r.set_display(
             "prvEqualizer",
             "Preset",
-            TextValue::Text("User defined preset".into()),
+            TextValue::Text(crate::playback::EQ_CUSTOM_PRESET.into()),
         );
         r.set_display(
             "prvMusicLibraryManager",

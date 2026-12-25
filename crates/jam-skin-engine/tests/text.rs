@@ -2160,6 +2160,7 @@ fn plain_style(family: &str, height: i32, bold: bool) -> text::TextStyle {
         // glattes Hinting-Ziel wie bei allen Elementen außer Textanzeigen (§6 v0.17)
         mono_hinting: false,
         embedded_fonts: true,
+        smooth: false,
     }
 }
 

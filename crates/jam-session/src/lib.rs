@@ -274,6 +274,19 @@ impl Session {
         self.player.seek(position);
     }
 
+    /// BUG-092: Wiederholen/Zufall setzen; gilt sofort, auch für den schon vorab eingereihten
+    /// nächsten Titel (Ende des laufenden Titels). Ein Titel, den die Engine für den lückenlosen
+    /// Übergang schon geöffnet hat (letzte Pufferlänge), bleibt wie bei [`Session::refresh`].
+    pub fn set_mode(&mut self, mode: jam_playlist::PlayMode) {
+        self.nav.set_mode(mode);
+        self.refresh();
+    }
+
+    /// Der vorab eingereihte nächste Eintrag (lückenloser Übergang).
+    pub fn enqueued(&self) -> Option<ItemRef> {
+        self.enqueued.map(|(i, _)| i)
+    }
+
     /// Nach Änderungen an Playlists, Modus oder Warteschlange: den vorab eingereihten Titel neu
     /// bestimmen. (Hat die Engine ihn für den lückenlosen Übergang schon geöffnet, bleibt er.)
     pub fn refresh(&mut self) {

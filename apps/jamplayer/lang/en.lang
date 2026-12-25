@@ -15,6 +15,7 @@ menu.infobox = Info box
 menu.qfi = Quick info
 menu.eq = Equalizer settings
 menu.eq.enabled = Equalizer on
+eq.preset.custom = User defined
 menu.eq.reset = Reset
 menu.pl.dock = Dock playlist
 menu.pl.detach = Detach playlist

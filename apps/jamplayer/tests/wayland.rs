@@ -655,3 +655,71 @@ fn wayland_scale_150_buffer() {
     let want = |v: i64| (v as f64 * 1.5).round() as i64;
     assert_eq!(scaled, (want(plain.0), want(plain.1)), "{plain:?}");
 }
+
+/// BUG-091: „Über“ unter Wayland bei 130 % – Hauptmenü › „Über“ (Meldungsfenster) und
+/// Einstellungen › Seite „Über“ (Logo): das Programm bleibt bedienbar und beendet sich auf
+/// SIGTERM sauber (vorher: Player und Dialog eingefroren).
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston headless)"]
+fn wayland_about_stays_responsive() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-about-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let mut failed = Vec::new();
+    for cmd in ["about", "settings.about"] {
+        let log = dir.join(format!("{cmd}.txt"));
+        let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .arg("--no-session")
+            .arg("--skin")
+            .arg(&skin)
+            .args(["--scale", "130"])
+            .env_remove("DISPLAY")
+            .env("WAYLAND_DEBUG", "1")
+            .env("JAMPLAYER_TEST_COMMAND", cmd)
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let mut child = Kill(child);
+        let text = || std::fs::read_to_string(&log).unwrap_or_default();
+        // zweites Fenster (Dialog)
+        let start = Instant::now();
+        while text().matches(".get_toplevel(").count() < 2
+            && start.elapsed() < Duration::from_secs(10)
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_secs(3));
+        let pid = child.0.id().to_string();
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let start = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break Some(s);
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let t = text();
+        eprintln!(
+            "test-wayland: {cmd}: Ende {status:?}, Fenster {}, Zeilen {}, commits {}",
+            t.matches(".get_toplevel(").count(),
+            t.lines().count(),
+            t.matches(".commit()").count()
+        );
+        if !status.is_some_and(|s| s.success()) || t.matches(".get_toplevel(").count() < 2 {
+            let tail: Vec<&str> = t.lines().rev().take(40).collect();
+            let tail: Vec<&str> = tail.into_iter().rev().collect();
+            failed.push(format!("{cmd}: {status:?}\n{}", tail.join("\n")));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n\n"));
+}

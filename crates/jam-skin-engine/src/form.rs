@@ -992,6 +992,26 @@ impl Form {
         }
     }
 
+    /// BUG-086: Enthält das Formular (oder ein darin eingebettetes) eine Playlist (Element mit
+    /// `link` `Playlist`)?
+    pub fn has_playlist_list(&self) -> bool {
+        (0..self.nodes.len()).any(|k| self.is_playlist(k))
+            || self.docked.iter().any(|d| d.form.has_playlist_list())
+    }
+
+    /// BUG-086 (M5: `ml` vor `playlistframe`): das als Playlist ablösbare eingebettete Formular
+    /// (direkt eingebettet): zuerst eines mit Playlist, das nicht selbst die Bibliothek ist,
+    /// sonst das erste, das nicht die Bibliothek ist. Die Bibliothek wird nie als Playlist
+    /// abgelöst.
+    pub fn detachable_playlist_form(&self) -> Option<&str> {
+        let lib = |f: &Form| f.has_library_lists();
+        self.docked
+            .iter()
+            .find(|d| !lib(&d.form) && d.form.has_playlist_list())
+            .or_else(|| self.docked.iter().find(|d| !lib(&d.form)))
+            .map(|d| d.form.name())
+    }
+
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
     pub fn docked_form_names(&self) -> Vec<&str> {
         self.docked.iter().map(|d| d.form.name()).collect()
@@ -4061,6 +4081,7 @@ impl Form {
             // je Element (`skin-text.md` §6 v0.17), gesetzt in `text_layout`
             mono_hinting: false,
             embedded_fonts: true,
+            smooth: false,
         }
     }
 

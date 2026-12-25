@@ -108,9 +108,10 @@ pub fn at_dock_side(side: DockSide, main: jam_render::Rect, pl: jam_render::Rect
     }
 }
 
-/// Ablösbares Formular: das erste in einem Dock-Bereich des Hauptformulars.
+/// Ablösbares Formular: die eingebettete Playlist des Hauptformulars, nie die Bibliothek
+/// (BUG-086: M5 bettet `ml` vor `playlistframe` ein).
 pub fn pane_of(form: &Form) -> Option<PlPane> {
-    let name = form.docked_form_names().first()?.to_string();
+    let name = form.detachable_playlist_form()?.to_string();
     Some(PlPane {
         name,
         open: false,
@@ -411,6 +412,10 @@ impl FormWindow {
         };
         if matches!(event, PointerEvent::Pressed(..)) {
             self.arm_redock();
+        } else {
+            // BUG-089: Ein Druck in die Griffzone am Rand verschiebt in der Fensterschicht und
+            // kommt hier nie an – schon die Maus im Fenster (abseits der Andockstelle) gilt
+            self.arm_redock_away();
         }
         // BUG-083: Ziehen endet an der Andockseite – gleich andocken
         if matches!(event, PointerEvent::Released(..)) {
@@ -521,6 +526,18 @@ impl FormWindow {
     pub(super) fn arm_redock(&mut self) {
         let main = self.main_pos.map(|m| self.insets.visible(m, self.size));
         let Some(p) = self.pl.as_mut().filter(|p| p.open) else {
+            return;
+        };
+        if let (Some(main), Some(pos)) = (main, p.pos) {
+            p.redock_armed = !at_dock_side(p.side, main, p.insets.visible(pos, p.size));
+        }
+    }
+
+    /// BUG-089: wie [`FormWindow::arm_redock`], hebt eine Bereitschaft aber nie auf (Maus im
+    /// abgelösten Fenster, während es schon zur Andockstelle gezogen wird).
+    pub(super) fn arm_redock_away(&mut self) {
+        let main = self.main_pos.map(|m| self.insets.visible(m, self.size));
+        let Some(p) = self.pl.as_mut().filter(|p| p.open && !p.redock_armed) else {
             return;
         };
         if let (Some(main), Some(pos)) = (main, p.pos) {
@@ -780,6 +797,43 @@ mod tests {
         assert_eq!(pl2.size, pl.size);
         // Tasten gehen an die abgelöste Playlist
         assert!(w2.list_form().key_playlist_ui().is_some() || w2.list_form().name() != MAIN_FORM);
+    }
+
+    /// BUG-086 (M5): Hauptformular mit der Bibliothek `ml` vor der Playlist –
+    /// „Playlist abdocken“ löst die Playlist, die Bibliothek bleibt eingebettet; nach dem
+    /// Andocken lässt sich die Playlist erneut abdocken.
+    #[test]
+    fn detach_playlist_not_library() {
+        let (skin, _) = load_skin(&testskin::acs5_ml_before_playlist()).unwrap();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.moved((100, 100));
+        w.extra_windows(&ENV);
+        w.frame(w.initial_size());
+        assert_eq!(w.form.docked_form_names(), ["ml", "PlaylistFrame"]);
+        assert_eq!(
+            w.pl.as_ref().map(|p| p.name.as_str()),
+            Some("PlaylistFrame")
+        );
+        for round in 0..2 {
+            let r = w.run_menu_command("pl.detach");
+            assert!(r.resize.is_some(), "Runde {round}: {r:?}");
+            assert!(w.playlist_detached());
+            assert_eq!(
+                w.form.undocked_form_names(),
+                ["PlaylistFrame"],
+                "Runde {round}"
+            );
+            assert!(
+                w.form.docked_form_named("ml").is_some(),
+                "Bibliothek bleibt eingebettet"
+            );
+            assert!(w.ml_embedded(), "Runde {round}");
+            w.frame(w.initial_size());
+            w.run_menu_command("pl.dock");
+            assert!(!w.playlist_detached());
+            assert_eq!(w.form.docked_form_names(), ["ml", "PlaylistFrame"]);
+            w.frame(w.initial_size());
+        }
     }
 
     /// BUG-083: Zurückziehen an die Unterkante des Hauptfensters dockt wieder an – erst nach

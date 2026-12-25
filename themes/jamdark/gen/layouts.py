@@ -193,6 +193,9 @@ INFO = [F_ARTIST, F_ALBUM, F_GENRE, F_TECH]
 # ---------------------------------------------------------------- Hauptfenster (§5.1)
 W, H_TOP, H_BOTTOM, W_RIGHT, H_MAIN = 560, 28, 68, 36, 230
 H_INFO = H_MAIN - H_TOP - H_BOTTOM
+# BUG-094: Spektrumanzeige (ACS5 `SpectrumDisplay`): 24 Bänder je 2 px + 1 px Abstand
+SPEC_BANDS = 24
+SPEC_W = SPEC_BANDS * 3 - 1
 W_INFO = W - W_RIGHT
 
 
@@ -250,18 +253,20 @@ def main_form():
         bar.append(button(name, img, 6, 3 + 26 * k, 24, 24, (src, p),
                           toggle=(src, pin or 'State')))
     right = container('mfRightBar', 'laRight', f'{W_RIGHT},0', controls=bar)
-    tw = W_INFO - 152 - 40
+    # BUG-094 (§5.1 v0.3): Spektrumanzeige links neben der Pegelanzeige
+    tw = W_INFO - 152 - 40 - SPEC_W - 8
+    TEXT_RIGHT = 40 + SPEC_W + 8
     lines = [
         text('mfTitle', 152, 8, tw, 22, ('prvPlayingFileInfo', 'FileInfo'), F_TITLE, -14,
-             'Text', True, '1,1,1,0', 40),
+             'Text', True, '1,1,1,0', TEXT_RIGHT),
         text('mfLine2', 152, 32, tw, 18, ('prvPlayingFileInfo', 'FileInfo'), nth(0, INFO), -12,
-             'Text', False, '1,1,1,0', 40),
+             'Text', False, '1,1,1,0', TEXT_RIGHT),
         text('mfLine3', 152, 52, tw, 18, ('prvPlayingFileInfo', 'FileInfo'), nth(1, INFO), -12,
-             'Text2', False, '1,1,1,0', 40),
+             'Text2', False, '1,1,1,0', TEXT_RIGHT),
         text('mfLine4', 152, 72, tw, 16, ('prvPlayingFileInfo', 'FileInfo'), nth(2, INFO), -11,
-             'Text2', False, '1,1,1,0', 40),
+             'Text2', False, '1,1,1,0', TEXT_RIGHT),
         text('mfLine5', 152, 90, tw, 16, ('prvPlayingFileInfo', 'FileInfo'), nth(3, INFO), -11,
-             'Text2', False, '1,1,1,0', 40),
+             'Text2', False, '1,1,1,0', TEXT_RIGHT),
     ]
     rating = control('Rating', 'mfRating', place(152, 110, 70, 14), P('Skin', 'Rate.Star'),
                      binds(link('prvPlayingFileInfo', 'Mark', 'DisplayValue'),
@@ -275,7 +280,12 @@ def main_form():
     cover = control('CoverArtDisplay', 'mfCover', place(12, 3, 128, 128),
                     P('Skin', 'Cover.Placeholder'), P('ContentOffsets', '1,1,1,1'),
                     binds(link('prvPlayingFileInfo', 'CoverArt', 'DisplayValue')))
-    info = container('mfInfo', 'laClient', controls=[cover, *lines, rating, meter])
+    spectrum = control('SpectrumDisplay', 'mfSpectrum',
+                       place(0, 12, SPEC_W, 110, '0,1,1,0', 12 + 16 + 8),
+                       P('ColumnsCount', str(SPEC_BANDS)), P('ColumnsIndent', '1'),
+                       P('Source', 'ssCommon'), color('Color', 'Accent2'),
+                       color('PeakColor', 'Accent1'))
+    info = container('mfInfo', 'laClient', controls=[cover, *lines, rating, spectrum, meter])
     main = container('mfMain', 'laTop', f'{W},{H_MAIN}', f'0,{H_MAIN}', texture='Window.Frame',
                      items=[title, bottom, right, info])
     site = item('LayoutDockSite', 'PlaylistFrameSite', [

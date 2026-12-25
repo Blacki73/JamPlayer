@@ -1376,6 +1376,39 @@ pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
+/// BUG-086 (echtes M5): wie [`acs5_forms_embedded_ml_as`]`("ml")`, der Dock-Bereich der
+/// Bibliothek steht aber vor dem der Playlist (`PlaylistFrame` mit `link="Playlist"`): `ml` ist
+/// das erste eingebettete Formular.
+pub fn acs5_ml_before_playlist() -> Vec<u8> {
+    let data = acs5_forms_embedded_ml_as("ml");
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let items = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "items")
+                .expect("items des Hauptformulars");
+            let ml = items
+                .children
+                .iter()
+                .position(|c| c.get_attr("name") == Some("MLSite"))
+                .expect("MLSite");
+            let site = items.children.remove(ml);
+            let pl = items
+                .children
+                .iter()
+                .position(|c| c.get_attr("name") == Some("Site"))
+                .expect("Dock-Bereich der Playlist");
+            items.children.insert(pl, site);
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
 pub fn acs5_forms_qfi_playing() -> Vec<u8> {
     write_acs5(&skin_with_forms_qfi("prvPlayingFileInfo"), &[7u8; 16])

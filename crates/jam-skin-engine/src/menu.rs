@@ -216,6 +216,7 @@ fn default_font(color: u32) -> TextStyle {
         bitmaps: true,
         mono_hinting: false,
         embedded_fonts: true,
+        smooth: false,
     }
 }
 

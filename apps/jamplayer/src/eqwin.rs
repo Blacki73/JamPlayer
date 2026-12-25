@@ -100,6 +100,15 @@ pub fn apply_preset(d: &mut DspSettings, k: usize) -> bool {
     true
 }
 
+/// BUG-093: Name der Voreinstellung aus [`window_presets`], deren Werte der Equalizer gerade
+/// hat (nach der Wahl im Menü, auch nach dem Neustart); von Hand verändert `None`.
+pub fn preset_of(eq: &jam_dsp::EqSettings) -> Option<&'static str> {
+    window_presets()
+        .into_iter()
+        .find(|p| p.gains_db == eq.gains_db && p.preamp_db == eq.preamp_db)
+        .map(|p| p.name)
+}
+
 /// Alle Bänder und die Vorverstärkung auf 0 dB.
 pub fn reset_eq(d: &mut DspSettings) {
     d.eq.gains_db = [0.0; jam_dsp::BANDS];
@@ -460,6 +469,24 @@ mod tests {
             Some((100, 158)),
             "alte Lage"
         );
+    }
+
+    /// BUG-093: `prvEqualizer.Preset` zeigt den Namen der gewählten Voreinstellung; erst ein
+    /// Regler von Hand macht daraus „User defined preset“.
+    #[test]
+    fn preset_name_until_slider_moved() {
+        let mut win = eq_window(None);
+        click(&mut win, false, testskin::EQ_BUTTON, 7);
+        let preset = |w: &FormWindow| w.state().equalizer.clone().unwrap().preset;
+        assert_eq!(preset(&win).as_deref(), Some("Flat"), "Anfang: alles 0 dB");
+        assert!(win.run_menu_command("eq.preset:1").redraw);
+        assert_eq!(preset(&win).as_deref(), Some(window_presets()[1].name));
+        assert!(win.run_menu_command("eq.preset:4").redraw);
+        assert_eq!(preset(&win).as_deref(), Some(window_presets()[4].name));
+        click(&mut win, true, testskin::EQ_BAND1, 0);
+        assert_eq!(preset(&win), None, "von Hand verändert");
+        assert!(win.run_menu_command("eq.reset").redraw);
+        assert_eq!(preset(&win).as_deref(), Some("Flat"));
     }
 
     /// U5: Neustart mit gespeicherten Werten: Schieber und Kurve zeigen sie.

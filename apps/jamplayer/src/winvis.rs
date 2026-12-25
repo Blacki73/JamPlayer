@@ -526,6 +526,52 @@ mod tests {
         }
     }
 
+    /// BUG-094 (`theme-jamdark.md` §5.1 v0.3): JAM Dark hat rechts neben dem Informationsblock
+    /// eine ACS5-Spektrumanzeige mit 24 Bändern in den Farben des Themes, links neben der
+    /// schmalen Pegelanzeige `jam.LevelMeter`, die bleibt; die Textzeilen enden davor.
+    #[test]
+    fn jamdark_spectrum_beside_level_meter() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let mut form = jam_skin_engine::Form::load(&built.skin, MAIN_FORM).unwrap();
+        form.layout((560, 230));
+        let i = form
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("mfSpectrum"))
+            .expect("Spektrumanzeige");
+        let spec = form.nodes()[i].clone();
+        assert!(spec.class.eq_ignore_ascii_case("SpectrumDisplay"));
+        let (n, w, gap) = form.spectrum_columns(i);
+        assert_eq!((n, w, gap), (24, 2, 1));
+        let meter = form.find("mfLevel").expect("Pegelanzeige bleibt").rect;
+        assert_eq!(
+            spec.rect.right() + 8,
+            meter.x,
+            "links neben der Pegelanzeige"
+        );
+        assert_eq!((spec.rect.y, spec.rect.h), (meter.y, meter.h));
+        for line in ["mfTitle", "mfLine2", "mfLine3", "mfLine4", "mfLine5"] {
+            let r = form.find(line).unwrap().rect;
+            assert!(
+                r.right() <= spec.rect.x,
+                "{line} endet vor der Anzeige: {r:?}"
+            );
+        }
+        // Farben des Themes (Quelle): Säulen Akzent 2, Spitzen Akzent 1
+        let xml = std::fs::read_to_string(dir.join("AIMPMainForm.xml")).unwrap();
+        let at = xml.find("name=\"mfSpectrum\"").unwrap();
+        let block = &xml[at..at + xml[at..].find("</control>").unwrap()];
+        let accent = |name: &str| {
+            let k = block.find(&format!("name=\"{name}\"")).unwrap();
+            let v = &block[k..];
+            let k = v.find("value=\"").unwrap() + 7;
+            v[k..k + v[k..].find('"').unwrap()].to_owned()
+        };
+        assert_eq!(accent("Color"), "Skin.Color.Accent2");
+        assert_eq!(accent("PeakColor"), "Skin.Color.Accent1");
+    }
+
     /// Nachbesserung JAM Dark: Die Zeitanzeige beginnt bündig mit dem Cover (x 13); von den drei
     /// Anzeigen der Dauer ist genau die zur Länge der Position passende sichtbar (m:ss, mm:ss,
     /// h:mm:ss), sie beginnt ein Leerzeichen hinter der Position.
