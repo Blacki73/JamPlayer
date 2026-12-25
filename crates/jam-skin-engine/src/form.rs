@@ -345,7 +345,7 @@ fn variant_for(img: &SkinImage, pct: u16) -> Option<(Arc<SkinImage>, f32)> {
     let (vd, v) = alts.iter().find(|a| a.0 == pick)?;
     let v = v.get()?.clone();
     // gleich viele Einzelbilder, sonst passt die Variante nicht
-    (v.frame_count() == img.frame_count()).then(|| (v, *vd as f32 / dpi as f32))
+    (v.frame_count() == img.frame_count()).then_some((v, *vd as f32 / dpi as f32))
 }
 
 /// Warnungen, die erst beim Zeichnen entstehen (Antwort 444); geteilt zwischen Formular und

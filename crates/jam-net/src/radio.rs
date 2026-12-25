@@ -566,7 +566,7 @@ impl StreamOpener for Radio {
                 .filter(|&b| b > 0),
             (Source::Hls(h), Some(c)) => h.bandwidth.map(|b| (b / 1000) as u32).or_else(|| {
                 (c.duration > 0.0)
-                    .then(|| (c.bytes.len() as f64 * 8.0 / c.duration / 1000.0) as u32)
+                    .then_some((c.bytes.len() as f64 * 8.0 / c.duration / 1000.0) as u32)
             }),
             (Source::Hls(h), None) => h.bandwidth.map(|b| (b / 1000) as u32),
         };
