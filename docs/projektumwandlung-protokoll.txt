@@ -6037,3 +6037,24 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             oder Editor; Noto Sans liegt als OFL-1.1-NotoSans in beiden Paketformaten, check-dist
             prüft es). make audit ohne Funde (Hinweise „unmaintained“ ohne Behebung), make msrv grün.
             Angepasste Tests: deskint.rs (Beispielpfad des AppImage auf 0.13.0).
+
+2026-12-25 Implementierungs-Team: Rückmeldungen zur Prüfliste 0.13.0 auf t13-fix (von t13-rel).
+            BUG-079 Schrift: gasp bei der Gerätepixelgröße, Glyphenlauf auch für Schriften mit
+            Bitmaps, Stiftlagen ungerundet aus hmtx (nur skaliert; 100 % unverändert). BUG-084
+            Tastennamen und weitere Texte ohne Pfeilzeichen (de/en, Skin-Editor). BUG-080 Logo auf der
+            Seite „Über“ (make icons rastert assets/JAMPlayer-Logo.svg nach
+            packaging/common/icons/jamplayer-logo.png, 192 px hoch). BUG-081 Skin-Editor:
+            Bildlaufleiste der linken Liste, ziehbare Trennlinie der rechten Spalte (Areas::with,
+            Editor::areas), Schreibmarke im leeren Filter. BUG-082 Engine: beim Abdocken leere
+            Elternbereiche ohne Textur/Bedienelemente mit verbergen, frei gewordenen Client-Platz
+            übernimmt das innerste Randkind; Teil „Bibliothek reagiert kaum“ offen (Rückfrage 531).
+            BUG-083 Wieder andocken durch Ziehen an die Andockseite (Rückfrage 530), Skinwechsel
+            übernimmt das ablösbare Formular des neuen Skins. Neues Testmuster
+            FramesVariant::SideNested. Rückfragen 530, 531.
+            Angepasste Tests: gui.rs window_resize_detach_snap_restore (Einrasten rechts statt unten,
+            da unten jetzt andockt; zusätzlich Wiederandocken im 2. Lauf), winlayout.rs
+            detach_dock_and_restore (Andockseite nach Wiederherstellen); neu: winvis.rs
+            acs4_nested_side_playlist_detach_fills, winlayout.rs drag_back_redocks,
+            dock_side_and_flush, switch_skin_resets_detachable, settingswin.rs about_shows_logo,
+            jam-icons committed_logo_is_current, Skin-Editor tests.rs filter_caret_when_empty,
+            list_scrollbar_and_splitter.

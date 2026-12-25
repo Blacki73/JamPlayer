@@ -328,4 +328,4 @@ info.align_need = Select at least {n} elements for this (Ctrl+click or rubber ba
 new_skin.file = New skin.acs5
 tool.scale = Preview: {pct} %
 res.variant = {dpi} dpi: {image}
-res.variant.chosen = {dpi} dpi: {image}  ◀ at {pct} %
+res.variant.chosen = {dpi} dpi: {image}  (used at {pct} %)

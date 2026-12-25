@@ -387,3 +387,84 @@ fn areas_head_and_close() {
         .edge_hit(None, SIZE.0 as i32 - 1, SIZE.1 as i32 - 1)
         .is_some());
 }
+
+/// BUG-081: Die Schreibmarke steht auch im leeren Filterfeld (vor dem Hinweis).
+#[test]
+fn filter_caret_when_empty() {
+    let mut e = editor();
+    e.focus = Focus::List;
+    let a = Areas::of(SIZE);
+    let caret = |e: &Editor| {
+        let s = e.draw(SIZE).unwrap().flattened();
+        let x = a.filter.x + 5;
+        let want = e.palette.fg;
+        let px = [want as u8, (want >> 8) as u8, (want >> 16) as u8, 255];
+        s.pixel(x, a.filter.y + a.filter.h / 2) == Some(px)
+    };
+    assert!(e.tree_filter.is_empty());
+    assert!(caret(&e), "Schreibmarke im leeren Feld");
+    e.focus = Focus::Inspector;
+    assert!(!caret(&e), "ohne Fokus keine Schreibmarke");
+}
+
+/// BUG-081: Linke Liste mit Bildlaufleiste (Klick neben den Schieber blättert, Schieber
+/// ziehen), rechte Spalte über die Trennlinie verstellbar und begrenzt.
+#[test]
+fn list_scrollbar_and_splitter() {
+    let mut e = editor();
+    // alles sichtbar: keine Leiste
+    assert!(e.list_bar().is_none());
+    let size = (1100, 200);
+    e.size = size;
+    e.key_event(Some(Key::Down), None);
+    e.key_event(Some(Key::Right), None);
+    let len = e.list_len();
+    let rows = e.list_rows();
+    assert!(len > rows, "{len} > {rows}");
+    e.tree_scroll = 0;
+    let (track, thumb) = e.list_bar().expect("Leiste");
+    let a = e.areas();
+    assert_eq!(track.right(), a.list.right() - 1);
+    assert_eq!(thumb.y, track.y);
+    assert_eq!(e.list_row_w(), a.list.w - 2 - BAR_W - 1);
+    // Klick unter den Schieber: eine Seite weiter (begrenzt)
+    let (bx, by) = (track.x + 2, track.bottom() - 1);
+    e.pointer_event(PointerEvent::Pressed(bx, by, PointerButton::Left));
+    e.pointer_event(PointerEvent::Released(bx, by, PointerButton::Left));
+    assert_eq!(e.tree_scroll, rows.min(len - rows));
+    // Schieber ganz nach oben bzw. unten ziehen
+    let (_, th) = e.list_bar().unwrap();
+    e.pointer_event(PointerEvent::Pressed(
+        th.x + 2,
+        th.y + 2,
+        PointerButton::Left,
+    ));
+    e.pointer_event(PointerEvent::Moved(th.x + 2, track.y - 50));
+    assert_eq!(e.tree_scroll, 0);
+    e.pointer_event(PointerEvent::Moved(th.x + 2, track.bottom() + 50));
+    assert_eq!(e.tree_scroll, len - rows);
+    e.pointer_event(PointerEvent::Released(th.x + 2, 0, PointerButton::Left));
+    assert!(e.bar_drag.is_none());
+    assert!(e.draw(size).is_some());
+    // Trennlinie: nach links ziehen verbreitert die rechte Spalte
+    e.size = SIZE;
+    let a = e.areas();
+    assert_eq!(a.right.w, RIGHT_W);
+    let (sx, sy) = (a.splitter.x + 3, a.splitter.y + 40);
+    assert_eq!(e.hover_at(sx, sy), Some(Hover::Button(a.splitter)));
+    e.pointer_event(PointerEvent::Pressed(sx, sy, PointerButton::Left));
+    e.pointer_event(PointerEvent::Moved(sx - 100, sy));
+    assert_eq!(e.areas().right.w, RIGHT_W + 100);
+    assert_eq!(e.areas().preview.right() + 6, e.areas().right.x);
+    // Grenzen: Vorschau behält PREVIEW_MIN, Spalte mindestens RIGHT_MIN
+    e.pointer_event(PointerEvent::Moved(-2000, sy));
+    assert_eq!(e.areas().preview.w, PREVIEW_MIN);
+    e.pointer_event(PointerEvent::Moved(5000, sy));
+    assert_eq!(e.areas().right.w, RIGHT_MIN);
+    e.pointer_event(PointerEvent::Released(5000, sy, PointerButton::Left));
+    assert_eq!(e.right_w, RIGHT_MIN);
+    // weitere Bewegung ohne Ziehen ändert nichts
+    e.pointer_event(PointerEvent::Moved(sx, sy));
+    assert_eq!(e.right_w, RIGHT_MIN);
+    assert!(e.draw(SIZE).is_some());
+}

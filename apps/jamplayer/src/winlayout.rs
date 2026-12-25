@@ -13,6 +13,12 @@
 //!   steuerbar sind (X11). Hauptmenü „Playlist abdocken“/„Playlist andocken“ geht überall
 //!   (unter Wayland legt die Fensterverwaltung die Lage fest). Schließt die Fensterverwaltung
 //!   das abgelöste Fenster, wird es wieder angedockt (Rückfrage 183).
+//! - **Wieder andocken durch Ziehen** (BUG-083, Prüfliste 0.13.0, Rückfrage 530): Wird das
+//!   abgelöste Fenster an die Seite des Hauptfensters gezogen, an der es angedockt war (unten,
+//!   rechts bzw. links), und rastet es dort bündig ein (sichtbare Ränder höchstens
+//!   [`dock::SNAP`] auseinander, quer dazu mindestens zur Hälfte überdeckt), dockt es wieder
+//!   an – sofern es beim letzten Druck in das Fenster bzw. am Ende des Ablöse-Ziehens nicht
+//!   dort lag (sonst dockte es beim Ablösen bzw. durch Lagen beim Öffnen sofort wieder an).
 //! - **Speichern** (§4 des Auftrags): Lage und Größe des Hauptfensters, der abgelösten Playlist
 //!   und des Equalizers sowie der Andockzustand ([`WindowLayout`]).
 
@@ -48,6 +54,58 @@ pub struct PlPane {
     /// (0, 0), wenn ein Nachbarbereich den Platz übernahm. Andocken vergrößert um denselben
     /// Wert.
     pub detach_extent: Option<(u32, u32)>,
+    /// BUG-083: Seite des Hauptfensters, an der das Formular angedockt war
+    pub side: DockSide,
+    /// BUG-083: Beim letzten Druck in das Fenster (bzw. am Ende des Ablöse-Ziehens) lag es
+    /// nicht an der Andockstelle; Zurückziehen dorthin dockt an
+    pub redock_armed: bool,
+}
+
+/// BUG-083: Seite des Hauptfensters, an der das ablösbare Formular angedockt ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DockSide {
+    #[default]
+    Bottom,
+    Right,
+    Left,
+}
+
+/// BUG-083: Seite des Dock-Bereichs `r` im Hauptfenster der Größe `size`: unten, wenn er
+/// unten anliegt und mindestens die halbe Breite hat, sonst rechts bzw. links anliegend,
+/// sonst unten.
+pub fn dock_side(r: jam_render::Rect, size: (u32, u32)) -> DockSide {
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    if r.bottom() >= h - 2 && r.w * 2 >= w {
+        DockSide::Bottom
+    } else if r.right() >= w - 2 {
+        DockSide::Right
+    } else if r.x <= 2 {
+        DockSide::Left
+    } else {
+        DockSide::Bottom
+    }
+}
+
+/// BUG-083: Liegt das sichtbare Rechteck `pl` des abgelösten Fensters bündig an der Seite
+/// `side` des sichtbaren Hauptfensters `main` (Abstand höchstens [`dock::SNAP`], quer dazu zur
+/// Hälfte überdeckt)?
+pub fn at_dock_side(side: DockSide, main: jam_render::Rect, pl: jam_render::Rect) -> bool {
+    let overlap = |a0: i32, a1: i32, b0: i32, b1: i32| (a1.min(b1) - a0.max(b0)).max(0);
+    match side {
+        DockSide::Bottom => {
+            (pl.y - main.bottom()).abs() <= dock::SNAP
+                && overlap(pl.x, pl.right(), main.x, main.right()) * 2 >= pl.w.min(main.w).max(1)
+        }
+        DockSide::Right | DockSide::Left => {
+            let gap = if side == DockSide::Right {
+                pl.x - main.right()
+            } else {
+                main.x - pl.right()
+            };
+            gap.abs() <= dock::SNAP
+                && overlap(pl.y, pl.bottom(), main.y, main.bottom()) * 2 >= pl.h.min(main.h).max(1)
+        }
+    }
 }
 
 /// Ablösbares Formular: das erste in einem Dock-Bereich des Hauptformulars.
@@ -62,6 +120,8 @@ pub fn pane_of(form: &Form) -> Option<PlPane> {
         insets: Insets::default(),
         hidden: false,
         detach_extent: None,
+        side: DockSide::Bottom,
+        redock_armed: false,
     })
 }
 
@@ -127,7 +187,18 @@ impl FormWindow {
         let Some(name) = self.pl.as_ref().filter(|p| !p.open).map(|p| p.name.clone()) else {
             return Reaction::default();
         };
+        // BUG-083: vor dem ersten Bild (Wiederherstellen beim Start) ist noch nichts angeordnet
+        if self
+            .form
+            .docked_form_rect(&name)
+            .is_none_or(|r| r.is_empty())
+        {
+            self.form.layout(self.size);
+        }
         let rect = self.form.docked_form_rect(&name);
+        let side = rect
+            .filter(|r| !r.is_empty())
+            .map_or(DockSide::Bottom, |r| dock_side(r, self.size));
         // S2/D0a (BUG-061): ACS4 und .jamps – das Hauptfenster verliert den Platz des Dock-Bereichs; liegt
         // ein Nachbarbereich daneben (D0d, BUG-074: M5), übernimmt er den Platz und das
         // Hauptfenster behält seine Größe
@@ -171,6 +242,8 @@ impl FormWindow {
             p.pos = pos;
             p.generation += 1;
             p.detach_extent = fold;
+            p.side = side;
+            p.redock_armed = false;
         }
         let main = match fold {
             Some(e) => {
@@ -187,7 +260,11 @@ impl FormWindow {
                 self.size = s;
                 s
             }
-            None => self.form.initial_size(),
+            None => {
+                // BUG-083: Größe gleich übernehmen (Andockstelle beim Ende des Ziehens)
+                self.size = self.form.initial_size();
+                self.size
+            }
         };
         Reaction {
             redraw: true,
@@ -228,7 +305,8 @@ impl FormWindow {
             self.size = s;
             s
         } else {
-            self.form.initial_size()
+            self.size = self.form.initial_size();
+            self.size
         };
         Reaction {
             redraw: true,
@@ -261,7 +339,11 @@ impl FormWindow {
                     return Some(self.detach_playlist(self.positions));
                 }
             }
-            PointerEvent::Released(..) | PointerEvent::Cancel => self.detach_press = None,
+            PointerEvent::Released(..) | PointerEvent::Cancel => {
+                self.detach_press = None;
+                // BUG-083: Ende des Ablöse-Ziehens
+                self.arm_redock();
+            }
             _ => {}
         }
         None
@@ -327,6 +409,15 @@ impl FormWindow {
         let Some(name) = self.pl.as_ref().filter(|p| p.open).map(|p| p.name.clone()) else {
             return Reaction::default();
         };
+        if matches!(event, PointerEvent::Pressed(..)) {
+            self.arm_redock();
+        }
+        // BUG-083: Ziehen endet an der Andockseite – gleich andocken
+        if matches!(event, PointerEvent::Released(..)) {
+            if let Some(r) = self.take_redock() {
+                return r;
+            }
+        }
         let Some(f) = self.form.undocked_form_mut(&name) else {
             return Reaction::default();
         };
@@ -408,11 +499,41 @@ impl FormWindow {
         }
     }
 
-    /// Lage des abgelösten Fensters merken.
+    /// Lage des abgelösten Fensters merken; BUG-083: bündig an der Andockseite → wieder
+    /// andocken (im nächsten Takt, [`FormWindow::take_redock`]).
     pub(super) fn pl_moved(&mut self, pos: (i32, i32)) {
-        if let Some(p) = self.pl.as_mut() {
-            p.pos = Some(pos);
+        let main = self.main_pos.map(|m| self.insets.visible(m, self.size));
+        let Some(p) = self.pl.as_mut() else {
+            return;
+        };
+        p.pos = Some(pos);
+        let (Some(main), true, false) = (main, p.open, p.hidden) else {
+            return;
+        };
+        if p.redock_armed && at_dock_side(p.side, main, p.insets.visible(pos, p.size)) {
+            self.redock_pending = true;
         }
+    }
+
+    /// BUG-083: Nutzeraktion am abgelösten Fenster (Druck darin, Ende des Ablöse-Ziehens):
+    /// liegt es dann nicht an der Andockstelle, darf Zurückziehen wieder andocken. Lagen, die
+    /// die Fensterschicht beim Öffnen meldet, zählen so nicht.
+    pub(super) fn arm_redock(&mut self) {
+        let main = self.main_pos.map(|m| self.insets.visible(m, self.size));
+        let Some(p) = self.pl.as_mut().filter(|p| p.open) else {
+            return;
+        };
+        if let (Some(main), Some(pos)) = (main, p.pos) {
+            p.redock_armed = !at_dock_side(p.side, main, p.insets.visible(pos, p.size));
+        }
+    }
+
+    /// BUG-083: anstehendes Wiederandocken ausführen.
+    pub(super) fn take_redock(&mut self) -> Option<Reaction> {
+        if !std::mem::take(&mut self.redock_pending) || !self.playlist_detached() {
+            return None;
+        }
+        Some(self.dock_playlist())
     }
 
     /// Fensterlagen steuerbar (aus der Umgebung der Fensterschicht)?
@@ -513,6 +634,7 @@ impl FormWindow {
             self.detach_playlist(false);
             if let (Some(g), Some(p)) = (l.playlist, self.pl.as_mut()) {
                 p.pos = Some((g.x, g.y));
+                p.redock_armed = false;
                 p.size = (g.w.max(1), g.h.max(1));
             }
         }
@@ -648,6 +770,8 @@ mod tests {
         let mut w2 = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         w2.restore_layout(&saved);
         assert!(w2.playlist_detached());
+        // BUG-083: Andockseite auch beim Wiederherstellen vor dem ersten Bild
+        assert_eq!(w2.pl.as_ref().unwrap().side, DockSide::Bottom);
         assert_eq!(w2.initial_position(), Some((100, 100)));
         assert_eq!(w2.initial_size(), (testskin::WINDOW_SIZE.0, 50));
         let specs = w2.extra_windows(&ENV);
@@ -656,6 +780,119 @@ mod tests {
         assert_eq!(pl2.size, pl.size);
         // Tasten gehen an die abgelöste Playlist
         assert!(w2.list_form().key_playlist_ui().is_some() || w2.list_form().name() != MAIN_FORM);
+    }
+
+    /// BUG-083: Zurückziehen an die Unterkante des Hauptfensters dockt wieder an – erst nach
+    /// Verlassen der Andockstelle, nur bündig und zur Hälfte überdeckt.
+    #[test]
+    fn drag_back_redocks() {
+        let mut w = window();
+        let top = testskin::WINDOW_TOP;
+        let y = top + 20;
+        w.pointer(PointerEvent::Pressed(30, y, PointerButton::Left));
+        assert!(w.playlist_detached());
+        assert_eq!(w.pl.as_ref().unwrap().side, DockSide::Bottom);
+        w.pointer(PointerEvent::Released(30, y, PointerButton::Left));
+        w.frame((testskin::WINDOW_SIZE.0, top as u32));
+        let pl_size = w.pl.as_ref().unwrap().size;
+        let render = w.render_extra(PL_KEY, pl_size);
+        assert!(render.is_some());
+        // Lagen beim Öffnen (auch 0,0) und Ziehen ohne vorherigen Druck: kein Andocken
+        w.extra_moved(PL_KEY, (0, 0));
+        w.extra_moved(PL_KEY, (100, 100 + top));
+        w.extra_moved(PL_KEY, (100, 300));
+        w.extra_moved(PL_KEY, (100, 100 + top + 3));
+        assert!(w.take_redock().is_none());
+        // Druck an der Andockstelle: nicht scharf
+        w.extra_pointer(PL_KEY, PointerEvent::Pressed(5, 5, PointerButton::Left));
+        w.extra_pointer(PL_KEY, PointerEvent::Released(5, 5, PointerButton::Left));
+        w.extra_moved(PL_KEY, (100, 100 + top + 2));
+        assert!(w.take_redock().is_none());
+        // Druck abseits, dann seitlich zu weit versetzt heran: bleibt abgelöst
+        w.extra_moved(PL_KEY, (100, 300));
+        w.extra_pointer(PL_KEY, PointerEvent::Pressed(5, 5, PointerButton::Left));
+        w.extra_moved(PL_KEY, (100 + pl_size.0 as i32, 100 + top + 3));
+        assert!(w.take_redock().is_none());
+        // 20 px darunter: kein Einrasten
+        w.extra_moved(PL_KEY, (100, 100 + top + 20));
+        assert!(w.take_redock().is_none());
+        // bündig (Abstand 5): dockt an, das Hauptfenster wächst wieder
+        w.extra_moved(PL_KEY, (110, 100 + top + 5));
+        let r = WindowContent::external(&mut w);
+        assert_eq!(r.resize, Some(testskin::WINDOW_SIZE), "{r:?}");
+        assert!(!w.playlist_detached());
+        assert!(w.extra_windows(&ENV).iter().all(|s| s.key != PL_KEY));
+        assert!(w.take_redock().is_none());
+    }
+
+    /// BUG-083: Seiten des Dock-Bereichs und bündige Lage.
+    #[test]
+    fn dock_side_and_flush() {
+        use jam_render::Rect;
+        assert_eq!(
+            dock_side(Rect::new(0, 50, 300, 150), (300, 200)),
+            DockSide::Bottom
+        );
+        assert_eq!(
+            dock_side(Rect::new(200, 40, 100, 160), (300, 200)),
+            DockSide::Right
+        );
+        assert_eq!(
+            dock_side(Rect::new(0, 40, 100, 160), (300, 200)),
+            DockSide::Left
+        );
+        let main = Rect::new(100, 100, 300, 200);
+        assert!(at_dock_side(
+            DockSide::Bottom,
+            main,
+            Rect::new(100, 308, 300, 100)
+        ));
+        assert!(!at_dock_side(
+            DockSide::Bottom,
+            main,
+            Rect::new(100, 309, 300, 100)
+        ));
+        assert!(!at_dock_side(
+            DockSide::Bottom,
+            main,
+            Rect::new(260, 300, 300, 100)
+        ));
+        assert!(at_dock_side(
+            DockSide::Right,
+            main,
+            Rect::new(398, 120, 100, 150)
+        ));
+        assert!(at_dock_side(
+            DockSide::Left,
+            main,
+            Rect::new(4, 120, 100, 150)
+        ));
+        assert!(!at_dock_side(
+            DockSide::Left,
+            main,
+            Rect::new(398, 120, 100, 150)
+        ));
+    }
+
+    /// BUG-083 (Messa nach Skinwechsel): Der Skinwechsel übernimmt das ablösbare Formular des
+    /// neuen Skins – auch wenn im bisherigen die Playlist abgelöst war.
+    #[test]
+    fn switch_skin_resets_detachable() {
+        let dir = std::env::temp_dir().join(format!("jam-bug081-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Fenster.acs5");
+        std::fs::write(&file, testskin::acs5_window()).unwrap();
+        let mut w = window();
+        w.run_menu_command("pl.detach");
+        assert!(w.playlist_detached());
+        w.switch_skin(&file);
+        assert!(!w.playlist_detached(), "neuer Skin beginnt angedockt");
+        assert!(w.has_detachable());
+        w.frame(testskin::WINDOW_SIZE);
+        let y = testskin::WINDOW_TOP + 20;
+        w.pointer(PointerEvent::Pressed(30, y, PointerButton::Left));
+        assert!(w.playlist_detached(), "nach dem Wechsel abdockbar");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Ohne steuerbare Fensterlagen (Wayland) löst Ziehen nicht ab.

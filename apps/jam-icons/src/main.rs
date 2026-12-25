@@ -3,6 +3,9 @@
 //! 32/64/128 für das Fensterbild zur Laufzeit (`_NET_WM_ICON`, in jam-render eingebettet),
 //! 64/128/256 für .deb und AppImage.
 //!
+//! Dazu das Logo `assets/JAMPlayer-Logo.svg` als `<ICONS-ORDNER>/jamplayer-logo.png` mit
+//! [`LOGO_HEIGHT`] Pixeln Höhe (Seite „Über“ der Einstellungen, scharf bis 300 %; BUG-080).
+//!
 //! Aufruf (`make icons`): `jam-icons [ICONS-ORDNER]`. Der Test `committed_pngs_are_current`
 //! prüft, dass die eingecheckten Dateien zum SVG passen.
 
@@ -20,6 +23,42 @@ pub const APP_IDS: [&str; 2] = [
 ];
 /// Erzeugte Kantenlängen.
 pub const SIZES: [u32; 4] = [32, 64, 128, 256];
+/// Höhe des Logos in Pixeln (64 logische Pixel bei 300 %).
+pub const LOGO_HEIGHT: u32 = 192;
+
+/// Logo-SVG relativ zum Symbol-Ordner.
+pub fn logo_svg(icons: &Path) -> PathBuf {
+    icons.join("../../../assets/JAMPlayer-Logo.svg")
+}
+
+/// PNG-Datei des Logos unter `icons`.
+pub fn logo_png(icons: &Path) -> PathBuf {
+    icons.join("jamplayer-logo.png")
+}
+
+/// Rastert das SVG auf die Höhe `h` (Breite nach Seitenverhältnis): (Breite, RGBA ohne
+/// Vormultiplikation).
+pub fn render_height(svg: &[u8], h: u32) -> Result<(u32, Vec<u8>), String> {
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).map_err(|e| e.to_string())?;
+    let size = tree.size();
+    let scale = h as f32 / size.height();
+    let w = (size.width() * scale).ceil() as u32;
+    let mut pix = tiny_skia::Pixmap::new(w, h).ok_or("Größe 0")?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
+    let rgba = pix
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Ok((w, rgba))
+}
 
 /// Rastert das SVG quadratisch auf `n`×`n` (zentriert, Seitenverhältnis erhalten); RGBA ohne
 /// Vormultiplikation.
@@ -44,8 +83,13 @@ pub fn render(svg: &[u8], n: u32) -> Result<Vec<u8>, String> {
 
 /// PNG aus RGBA.
 pub fn encode(rgba: &[u8], n: u32) -> Result<Vec<u8>, String> {
+    encode_rect(rgba, n, n)
+}
+
+/// PNG aus RGBA der Größe `w`×`h`.
+pub fn encode_rect(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, n, n);
+    let mut enc = png::Encoder::new(&mut out, w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut w = enc.write_header().map_err(|e| e.to_string())?;
@@ -73,6 +117,13 @@ fn run(icons: &Path) -> Result<(), String> {
             println!("{}", p.display());
         }
     }
+    let svg_path = logo_svg(icons);
+    let svg = std::fs::read(&svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
+    let (w, rgba) = render_height(&svg, LOGO_HEIGHT)?;
+    let p = logo_png(icons);
+    std::fs::write(&p, encode_rect(&rgba, w, LOGO_HEIGHT)?)
+        .map_err(|e| format!("{}: {e}", p.display()))?;
+    println!("{}", p.display());
     Ok(())
 }
 
@@ -99,13 +150,30 @@ mod tests {
     }
 
     fn decode(path: &Path) -> (u32, Vec<u8>) {
+        let (w, h, buf) = decode_rect(path);
+        assert_eq!(w, h);
+        (w, buf)
+    }
+
+    fn decode_rect(path: &Path) -> (u32, u32, Vec<u8>) {
         let dec = png::Decoder::new(std::fs::File::open(path).unwrap());
         let mut r = dec.read_info().unwrap();
         let mut buf = vec![0; r.output_buffer_size()];
         let info = r.next_frame(&mut buf).unwrap();
         assert_eq!(info.color_type, png::ColorType::Rgba);
-        assert_eq!(info.width, info.height);
-        (info.width, buf)
+        buf.truncate(info.buffer_size());
+        (info.width, info.height, buf)
+    }
+
+    /// BUG-080: Das eingecheckte Logo entspricht dem SVG (sonst `make icons`).
+    #[test]
+    fn committed_logo_is_current() {
+        let svg = std::fs::read(logo_svg(&icons())).unwrap();
+        let (w, h, got) = decode_rect(&logo_png(&icons()));
+        let (want_w, want) = render_height(&svg, LOGO_HEIGHT).unwrap();
+        assert_eq!((w, h), (want_w, LOGO_HEIGHT));
+        assert!(got == want, "Logo veraltet: make icons");
+        assert!(got.chunks(4).filter(|p| p[3] > 128).count() > 1000);
     }
 
     /// Die eingecheckten PNGs beider Symbole entsprechen den SVGs (sonst `make icons`).

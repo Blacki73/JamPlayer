@@ -132,19 +132,31 @@ impl Editor {
             Tab::Resources => &self.res_filter,
         };
         let inner = Rect::new(filter.x + 5, filter.y, filter.w - 10, filter.h);
+        let st = ui::style(look, false);
         if f.is_empty() {
             ui::draw_colored(s, look, tr("filter.hint"), inner, c.dim, false);
         } else {
-            let st = ui::style(look, false);
             ui::draw_text(s, look, &st, f, inner);
-            if list_focus {
-                let x = inner.x + ui::measure(look, &st, f) + 1;
-                ui::fill(s, Rect::new(x, inner.y + 4, 1, inner.h - 8), c.fg);
-            }
+        }
+        // Schreibmarke auch im leeren Feld (BUG-081), vor dem Hinweis
+        if list_focus {
+            let x = inner.x
+                + if f.is_empty() {
+                    0
+                } else {
+                    ui::measure(look, &st, f) + 1
+                };
+            ui::fill(s, Rect::new(x, inner.y + 4, 1, inner.h - 8), c.fg);
         }
         ui::field_box(s, c, a.list, false);
         let Some(m) = &self.model else { return };
         let rows = self.list_rows();
+        let row_w = self.list_row_w();
+        if let Some((track, thumb)) = self.list_bar() {
+            ui::fill(s, track, ui::mix(c.border, c.field, 0.35));
+            let on = self.bar_drag.is_some() || self.hover == Some(super::Hover::Button(thumb));
+            ui::fill(s, thumb, if on { c.dim } else { c.border });
+        }
         match self.tab {
             Tab::Tree => {
                 let v = self.visible_tree();
@@ -157,7 +169,7 @@ impl Editor {
                 for (i, &k) in v.iter().skip(self.tree_scroll).take(rows).enumerate() {
                     let e = &m.tree[k];
                     let y = a.list.y + 1 + i as i32 * ROW_H;
-                    let row = Rect::new(a.list.x + 1, y, a.list.w - 2, ROW_H);
+                    let row = Rect::new(a.list.x + 1, y, row_w, ROW_H);
                     if self.selected == Some(k) {
                         ui::fill(
                             s,
@@ -216,7 +228,7 @@ impl Editor {
                 for (i, &k) in v.iter().skip(self.res_scroll).take(rows).enumerate() {
                     let r = &m.resources[k];
                     let y = a.list.y + 1 + i as i32 * ROW_H;
-                    let row = Rect::new(a.list.x + 1, y, a.list.w - 2, ROW_H);
+                    let row = Rect::new(a.list.x + 1, y, row_w, ROW_H);
                     if self.res_selected == Some(k) {
                         ui::fill(s, row, c.select);
                     }
@@ -722,7 +734,7 @@ impl Editor {
     /// Fensterbild.
     pub fn draw(&self, size: (u32, u32)) -> Option<Surface> {
         let mut s = Surface::for_ui(size.0.max(1), size.1.max(1))?;
-        let a = Areas::of(size);
+        let a = Areas::with(size, self.right_w);
         let all = s.bounds();
         ui::fill(&mut s, all, self.palette.bg);
         self.draw_head(&mut s, &a);

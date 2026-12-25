@@ -1214,6 +1214,11 @@ impl FormWindow {
         self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;
+        // BUG-083: ablösbares Formular des neuen Skins (vorher blieb das des bisherigen, nach
+        // einem Wechsel mit abgelöster Playlist war die neue nicht mehr abdockbar)
+        self.pl = new.pl;
+        self.detach_press = None;
+        self.redock_pending = false;
         self.form.set_visual_mode(visual);
         self.search = crate::textedit::TextEdit::default();
         self.eq = new.eq;
