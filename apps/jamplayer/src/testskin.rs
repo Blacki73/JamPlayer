@@ -1409,6 +1409,68 @@ pub fn acs5_ml_before_playlist() -> Vec<u8> {
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
+/// N10 (Antwort 536, echtes M5): Playlist und Bibliothek nebeneinander in einem
+/// `LayoutSplitView` (`MLSplit`-Teiler): links der Dock-Bereich der Playlist (`laLeft`,
+/// Formular `playlistframe` klein geschrieben wie in M5, Breite [`SPLIT_PL_W`]), rechts `ml`
+/// (`laClient`). Abgedockt übernimmt `ml` den Platz.
+pub fn acs5_ml_beside_playlist() -> Vec<u8> {
+    let data = acs5_forms_embedded_ml_as("ml");
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let items = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "items")
+                .expect("items des Hauptformulars");
+            items
+                .children
+                .retain(|c| !matches!(c.get_attr("name"), Some("MLSite" | "Site")));
+            let site = |name: &str, align: &str, min: &str, form: &str| {
+                item(
+                    "LayoutDockSite",
+                    name,
+                    vec![
+                        prop("Alignment", align),
+                        prop("SizeMinimal", min),
+                        Element::new("property")
+                            .attr("name", "AllowedForms")
+                            .attr("value", form)
+                            .attr("default", form)
+                            .child(Element::new("form").attr("name", form)),
+                    ],
+                )
+            };
+            let mut split = item(
+                "LayoutSplitView",
+                "Split",
+                vec![
+                    prop("Alignment", "laClient"),
+                    prop("TextureSplitter", "MLSplit"),
+                ],
+            );
+            split.children.push(
+                Element::new("items")
+                    .child(site(
+                        "Site",
+                        "laLeft",
+                        &format!("{SPLIT_PL_W},40"),
+                        "playlistframe",
+                    ))
+                    .child(site("MLSite", "laClient", "20,40", "ml")),
+            );
+            items.children.push(split);
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// N10: Breite des Dock-Bereichs der Playlist in [`acs5_ml_beside_playlist`].
+pub const SPLIT_PL_W: i32 = 50;
+
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
 pub fn acs5_forms_qfi_playing() -> Vec<u8> {
     write_acs5(&skin_with_forms_qfi("prvPlayingFileInfo"), &[7u8; 16])

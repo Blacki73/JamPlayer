@@ -6192,3 +6192,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Branches, 13 Tags neu annotiert mit ursprünglichem Datum); Dateistände aller Branches und Tags
             unverändert geprüft. Sicherung der alten Historie: .git/backup-pre-english.bundle. Ältere
             Commit-Kennungen in BUGS.md/Protokoll verweisen auf die alte Historie (im Bundle).
+
+2026-12-25 Implementierungs-Team: N10 auf t14-n10 (Antwort 536, BUG-089, M5).
+            Wiederandocken = Abdocken rückwärts, über Menü und Ziehen. Neues Muster
+            testskin::acs5_ml_beside_playlist (playlistframe links neben ml in einem
+            LayoutSplitView). Mit CompatibilityMode 4 (M5) stellten Menü, Ziehen und
+            Neustart die Aufteilung schon her (jetzt getestet). Behoben für native ACS5:
+            Andocken setzte die Startgröße statt der Größe von vor dem Abdocken; jetzt
+            nimmt dock_playlist die beim Abdocken gemerkte Größenänderung
+            (PlPane::detach_delta) zurück. Grenze: bei nativem ACS5 füllt der Nachbar
+            beim Abdocken weiterhin nicht; Teiler im Hauptfenster nicht ziehbar/gemerkt.
+            Angepasste Tests: keine; neu: winlayout.rs
+            redock_restores_split_beside_library, redock_restores_size_acs5.
