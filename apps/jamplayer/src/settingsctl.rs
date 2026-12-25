@@ -256,6 +256,8 @@ impl FormWindow {
             Change::Language(l) => {
                 i18n::set_lang(l);
                 self.settings.language = Some(l.code().to_owned());
+                // Antwort 543: Datum der Podcast-Folgen im Format der Sprache
+                self.pc_refresh_progress();
                 // Texte des Dialogs neu (Gerätename „Standard“ usw.)
                 let model = self.settings_model();
                 if let Some(p) = self.prefs.as_mut() {

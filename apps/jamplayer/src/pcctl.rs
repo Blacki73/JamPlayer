@@ -138,14 +138,26 @@ pub fn default_folder() -> PathBuf {
     crate::radio::music_dir().join("Podcasts")
 }
 
-/// Datum der Veröffentlichung als sortierbarer Text (UTC, `JJJJ-MM-TT hh:mm`, R5).
-/// W-2: Zeile 2 einer Folge in der Playlist: Erscheinungsdatum (`JJJJ-MM-TT`) und Dauer, soweit
+/// Antwort 543: Erscheinungsdatum zur Anzeige – Ortszeit, ohne Uhrzeit, Format nach Sprache
+/// (Deutsch `TT.MM.JJJJ`, Englisch `JJJJ-MM-TT`).
+pub fn published_date(t: i64) -> Option<String> {
+    let d = chrono::DateTime::from_timestamp(t, 0)?.with_timezone(&chrono::Local);
+    Some(date_in(d.date_naive(), crate::i18n::lang()))
+}
+
+/// Datum `d` im Format der Sprache `lang` (Antwort 543).
+pub fn date_in(d: chrono::NaiveDate, lang: crate::i18n::Lang) -> String {
+    match lang {
+        crate::i18n::Lang::De => d.format("%d.%m.%Y"),
+        crate::i18n::Lang::En => d.format("%Y-%m-%d"),
+    }
+    .to_string()
+}
+
+/// W-2: Zeile 2 einer Folge in der Playlist: Erscheinungsdatum (Antwort 543) und Dauer, soweit
 /// bekannt.
 fn second_line(e: &podcast::Episode) -> Option<String> {
-    let date = e
-        .published
-        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-        .map(|d| d.format("%Y-%m-%d").to_string());
+    let date = e.published.and_then(published_date);
     let dur = e
         .duration_secs
         .filter(|&d| d > 0)
@@ -156,6 +168,8 @@ fn second_line(e: &podcast::Episode) -> Option<String> {
     }
 }
 
+/// Datum der Veröffentlichung als sortierbarer Text im Eintrag (UTC, `JJJJ-MM-TT hh:mm`, R5);
+/// Daten des Eintrags, nicht zur Anzeige.
 fn published_text(t: Option<i64>) -> Option<String> {
     let d = chrono::DateTime::from_timestamp(t?, 0)?;
     Some(d.format("%Y-%m-%d %H:%M").to_string())
@@ -2235,23 +2249,47 @@ mod tests {
                 .id;
             s.playlists.set_active(id).unwrap();
         }
-        win.update();
-        let lines: Vec<Option<String>> = win
-            .state()
-            .playlist
-            .iter()
-            .map(|t| t.second_line.clone())
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                Some("2026-11-30".to_owned()),
-                Some("2026-12-01".to_owned()),
-                Some("2026-12-01 :: 45:10".to_owned()),
-                Some("2026-12-04".to_owned()),
+        // Antwort 543: Ortszeit ohne Uhrzeit, Format nach Sprache
+        let local = |t: i64, f: &str| {
+            chrono::DateTime::from_timestamp(t, 0)
+                .unwrap()
+                .with_timezone(&chrono::Local)
+                .format(f)
+                .to_string()
+        };
+        let want = |f: &str| {
+            vec![
+                Some(local(t0 - 86_400, f)),
+                Some(local(t0, f)),
+                Some(format!("{} :: 45:10", local(t0 + 30, f))),
+                Some(local(t0 + 3 * 86_400, f)),
                 None,
             ]
-        );
+        };
+        let lines = |w: &mut FormWindow| -> Vec<Option<String>> {
+            w.update();
+            w.state()
+                .playlist
+                .iter()
+                .map(|t| t.second_line.clone())
+                .collect()
+        };
+        assert_eq!(lines(&mut win), want("%d.%m.%Y"));
+        assert!(lines(&mut win)[0].as_ref().unwrap().len() == 10);
+        // Sprachwechsel: Englisch JJJJ-MM-TT
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert!(win.pc_refresh_progress());
+        assert_eq!(lines(&mut win), want("%Y-%m-%d"));
+        crate::i18n::set_lang(crate::i18n::Lang::De);
+    }
+
+    /// Antwort 543: Datumsformat je Sprache.
+    #[test]
+    fn date_format_per_language() {
+        use crate::i18n::Lang;
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        assert_eq!(date_in(d, Lang::De), "01.12.2026");
+        assert_eq!(date_in(d, Lang::En), "2026-12-01");
     }
 
     /// F6c: Playlist „Podcasts“: ungehörte Folgen je Abo, Album = Podcast, Interpret = Autor;

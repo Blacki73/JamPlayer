@@ -547,6 +547,33 @@ fn at(x: i32, y: i32) -> winit::dpi::Position {
 }
 
 /// Größe (logisch) für winit (Gerätepixel, höchstens [`MAX_WINDOW_SIDE`]).
+/// BUG-099: Logische Größe eines Fensters vor einer Änderung des Systemfaktors `old_f` →
+/// `new_f`: winit schlägt die Größe des Compositors mal neuem Faktor vor; vorher war es die
+/// mal altem Faktor, geteilt durch die eigene Skalierung.
+fn logical_before(
+    writer: &winit::event::SurfaceSizeWriter,
+    old_f: f64,
+    new_f: f64,
+) -> Option<(u32, u32)> {
+    let s = writer.surface_size().ok()?;
+    Some(logical_from((s.width, s.height), old_f, new_f, pct()))
+}
+
+/// Rechnung zu [`logical_before`]: vorgeschlagene Gerätegröße `suggested` beim Wechsel
+/// `old_f` → `new_f`, eigene Skalierung `pct`.
+pub fn logical_from(suggested: (u32, u32), old_f: f64, new_f: f64, pct: u16) -> (u32, u32) {
+    let k = if new_f > 0.0 && old_f > 0.0 {
+        old_f / new_f
+    } else {
+        1.0
+    };
+    let f = |v: u32| {
+        let d = (f64::from(v) * k).round().min(f64::from(i32::MAX)) as i32;
+        to_logical(d, pct).max(1) as u32
+    };
+    (f(suggested.0), f(suggested.1))
+}
+
 fn sized(w: u32, h: u32) -> winit::dpi::Size {
     let (w, h) = crate::scale_size((w, h), pct());
     PhysicalSize::new(w.min(MAX_WINDOW_SIDE), h.min(MAX_WINDOW_SIDE)).into()
@@ -946,6 +973,8 @@ struct ExtraWin {
     /// Fokus selbst gesetzt (ohne Fensterverwaltung): beim Schließen geht er ans Hauptfenster
     /// zurück, sonst fiele er an die Wurzel und Tasten gingen verloren (F6b).
     self_focused: bool,
+    /// BUG-099: Skalierungsfaktor des Systems für dieses Fenster (winit), zuletzt gesehen
+    factor: f64,
 }
 
 struct App<C: WindowContent> {
@@ -1686,6 +1715,7 @@ impl<C: WindowContent> App<C> {
         let surface =
             softbuffer::Surface::new(&context, window.clone()).map_err(|e| err("softbuffer", e))?;
         window.request_redraw();
+        let factor = window.scale_factor();
         Ok(ExtraWin {
             window,
             surface,
@@ -1694,6 +1724,7 @@ impl<C: WindowContent> App<C> {
             last_press: None,
             focus_pending: false,
             self_focused: false,
+            factor,
         })
     }
 
@@ -1822,6 +1853,29 @@ impl<C: WindowContent> App<C> {
             }
             WindowEvent::SurfaceResized(_) => {
                 self.extras[i].window.request_redraw();
+                return;
+            }
+            // BUG-099: neuer Faktor des Systems (Wayland: Fenster auf einer Ausgabe mit
+            // Faktor 2) – logische Größe behalten, nicht die des Compositors
+            WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                mut surface_size_writer,
+            } => {
+                let e = &mut self.extras[i];
+                if let Some(l) = logical_before(&surface_size_writer, e.factor, scale_factor) {
+                    let lim = window_limits(l, e.spec.min_size, e.spec.max_size);
+                    e.window
+                        .set_min_surface_size(Some(sized(lim.min.0, lim.min.1)));
+                    e.window
+                        .set_max_surface_size(lim.max.map(|m| sized(m.0, m.1)));
+                    let (w, h) = crate::scale_size(lim.inner, pct());
+                    let _ = surface_size_writer.request_surface_size(PhysicalSize::new(
+                        w.min(MAX_WINDOW_SIDE),
+                        h.min(MAX_WINDOW_SIDE),
+                    ));
+                }
+                e.factor = scale_factor;
+                e.window.request_redraw();
                 return;
             }
             WindowEvent::PointerMoved { position, .. }
@@ -2150,14 +2204,28 @@ impl<C: WindowContent> App<C> {
     /// bleiben angedockte Fenster angedockt. Der Zwischenspeicher leert sich
     /// ([`crate::set_ui_scale_pct`]).
     fn check_scale(&mut self, writer: Option<&mut winit::event::SurfaceSizeWriter>) {
+        self.check_scale_keeping(writer, None);
+    }
+
+    /// Wie [`App::check_scale`]; `main_l` = logische Größe des Hauptfensters vor einer
+    /// Änderung des Systemfaktors (BUG-099). Dann wird das Hauptfenster auch bei gleichem
+    /// Prozentwert (erzwungene Skalierung) auf `main_l` · s gebracht: winit behält sonst die
+    /// Größe des Compositors, und die logische Größe verdoppelte sich (Wayland, Ausgabe mit
+    /// Faktor 2).
+    fn check_scale_keeping(
+        &mut self,
+        writer: Option<&mut winit::event::SurfaceSizeWriter>,
+        main_l: Option<(u32, u32)>,
+    ) {
         let new = crate::effective_scale(crate::scale_setting(), self.system_scale);
         let old = pct();
-        if new == old {
+        let changed = new != old;
+        if !changed && main_l.is_none() {
             return;
         }
         let main = self.open.as_ref().map(|o| {
             (
-                o.window.lsize(),
+                main_l.map_or_else(|| o.window.lsize(), |l| PhysicalSize::new(l.0, l.1)),
                 o.window.lpos().ok(),
                 o.window.outer_position().ok(),
             )
@@ -2167,7 +2235,9 @@ impl<C: WindowContent> App<C> {
             .iter()
             .map(|e| (e.window.lsize(), e.window.lpos().ok()))
             .collect();
-        crate::set_ui_scale_pct(new);
+        if changed {
+            crate::set_ui_scale_pct(new);
+        }
         self.drag = None;
         self.resize = None;
         let mut main_lpos = None;
@@ -2199,6 +2269,10 @@ impl<C: WindowContent> App<C> {
             o.window.request_redraw();
             main_lpos = lp;
             main_dpos = dp;
+        }
+        if !changed {
+            // nur der Faktor des Hauptfensters: die übrigen melden ihren eigenen
+            return;
         }
         let mut moved = Vec::new();
         for (e, (ls, lp)) in self.extras.iter_mut().zip(extras) {
@@ -2371,9 +2445,13 @@ impl<C: WindowContent> App<C> {
                 scale_factor,
                 mut surface_size_writer,
             } => {
-                // D1 (§2.4): neuer Faktor des Systems (z. B. anderer Bildschirm)
+                // D1 (§2.4): neuer Faktor des Systems (z. B. anderer Bildschirm). BUG-099:
+                // logische Größe von vorher (winit behält die des Compositors)
+                let old_f = self.system_scale.unwrap_or(scale_factor);
+                let main_l = logical_before(&surface_size_writer, old_f, scale_factor)
+                    .filter(|_| (old_f - scale_factor).abs() > f64::EPSILON);
                 self.system_scale = Some(scale_factor);
-                self.check_scale(Some(&mut surface_size_writer));
+                self.check_scale_keeping(Some(&mut surface_size_writer), main_l);
             }
             WindowEvent::SurfaceResized(_) => {
                 if let Some(o) = &self.open {
@@ -2643,6 +2721,21 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-099: logische Größe vor einem Wechsel des Systemfaktors (Wayland: Fenster betritt
+    /// eine Ausgabe mit Faktor 2; winit schlägt die Größe des Compositors · 2 vor).
+    #[test]
+    fn logical_size_before_scale_change() {
+        // 560 × 450 bei 130 % = 728 × 585 Gerätepixel bei Faktor 1, vorgeschlagen 1456 × 1170
+        assert_eq!(logical_from((1456, 1170), 1.0, 2.0, 130), (560, 450));
+        // automatisch: Faktor 1 → 2, eigene Skalierung noch 100 %
+        assert_eq!(logical_from((1120, 900), 1.0, 2.0, 100), (560, 450));
+        // zurück auf Faktor 1 bei 200 %
+        assert_eq!(logical_from((560, 450), 2.0, 1.0, 200), (560, 450));
+        // gebrochen (1,3) und unbekannt
+        assert_eq!(logical_from((946, 761), 1.0, 1.3, 100), (728, 585));
+        assert_eq!(logical_from((10, 0), 0.0, 2.0, 100), (10, 1));
+    }
 
     /// D0b (BUG-072): Minimieren/Maximieren aus einem weiteren Fenster gehen an dieses
     /// Fenster; die übrige Antwort (neu zeichnen, Größe, Schließen) bleibt.

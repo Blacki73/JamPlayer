@@ -6308,3 +6308,20 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             podcast_playlist_sorted_by_publication_time, winvis.rs
             jamdark_detach_never_enlarges, jamdark_library_header_taller, jam-playlist
             dates_compare_as_points_in_time, jam-skin-editor jamps_in_open_dialog_and_drop.
+
+2026-12-25 Implementierungs-Team: 0.14.2/N2 auf t142-n2. Antwort 543: Erscheinungsdatum der
+            Podcast-Folgen in Ortszeit ohne Uhrzeit, Format nach Sprache (Deutsch TT.MM.JJJJ,
+            Englisch JJJJ-MM-TT) in Zeile 2 der Playlist und im Podcast-Fenster; Sprachwechsel
+            erneuert die Zeilen. BUG-099 unter weston headless mit --scale=2 nachgestellt
+            (Testzugang JAMPLAYER_TEST_COMMAND jetzt als Befehlsfolge mit click:x,y, Reaktion
+            an die Fensterschicht): logische Größe verdoppelt beim Betreten der Ausgabe,
+            Abdocken ließ die Breite, Neustart verdoppelte erneut. Ursache in jam-render
+            check_scale (Faktorwechsel von winit falsch zurückgerechnet bzw. bei erzwungener
+            Skalierung übergangen, weitere Fenster ohne Behandlung); behoben, Wayland-Test
+            vorher rot, nachher grün. Freigabe 0.14.2 vorbereitet: Version, CHANGELOG,
+            metainfo, PLAN. Rückfrage 544 (Bestätigung am echten System, feste Skalierung bei
+            Faktor 2).
+            Angepasste Tests: pcctl.rs podcast_playlist_sorted_by_publication_time (Datum in
+            Ortszeit, beide Sprachen); neu: pcctl.rs date_format_per_language, wayland.rs
+            wayland_scale2_detach_keeps_player_size und command_size_parser, jam-render
+            logical_size_before_scale_change.

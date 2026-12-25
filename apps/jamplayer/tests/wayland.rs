@@ -1118,3 +1118,151 @@ fn wayland_ctrl_drag_docks_playlist() {
     );
     drop(procs);
 }
+
+/// BUG-099: „Testbefehl <befehl>: Größe (w, h)“ (`JAMPLAYER_DEBUG`) → (Befehl, logische
+/// Größe des Hauptfensters).
+fn command_sizes(log: &str) -> Vec<(String, (u32, u32))> {
+    log.lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("Testbefehl ")?;
+            let (cmd, rest) = rest.split_once(": Größe (")?;
+            let (w, rest) = rest.split_once(", ")?;
+            let (h, _) = rest.split_once(')')?;
+            Some((cmd.to_owned(), (w.parse().ok()?, h.parse().ok()?)))
+        })
+        .collect()
+}
+
+#[test]
+fn command_size_parser() {
+    let log = "x\nTestbefehl pl.detach: Größe (560, 230) → Some((560, 230))\n";
+    assert_eq!(command_sizes(log), [("pl.detach".to_owned(), (560, 230))]);
+}
+
+/// BUG-099 (Wayland, Ausgabe mit Faktor 2, z. B. 4K mit 130 %): JAM Dark, Playlist
+/// einblenden, über das Menü abdocken – das Hauptfenster hat danach die reine Player-Größe
+/// 560 × 230 (logisch). Vorher verdoppelte sich die logische Größe, sobald das Fenster die
+/// Ausgabe mit Faktor 2 betrat (winit behält die Größe des Compositors; erzwungene 130 %:
+/// 1120 × 900 statt 560 × 450), und nach dem Abdocken blieb das Fenster 1120 breit. Auch nach
+/// einem Neustart mit abgedockter Playlist. Eigener weston (headless, `--scale`), ohne
+/// weston übersprungen.
+#[test]
+#[ignore = "braucht weston (make test-wayland)"]
+fn wayland_scale2_detach_keeps_player_size() {
+    let have = Command::new("sh")
+        .args(["-c", "command -v weston"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !have {
+        eprintln!("test-wayland: weston fehlt, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-s2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("JAMDark.jamps");
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+    jam_tools::theme::build_to(&themes, &skin).unwrap();
+    let mut failures = Vec::new();
+    for (out_scale, ui) in [(2, Some("130")), (2, None), (1, Some("130"))] {
+        let name = format!("s{out_scale}-{}", ui.unwrap_or("auto"));
+        let rt = dir.join(format!("{name}-rt"));
+        std::fs::create_dir_all(&rt).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let weston = Kill(
+            Command::new("weston")
+                .args([
+                    "--backend=headless-backend.so",
+                    "--socket=jam-s2",
+                    "--idle-time=0",
+                    "--use-pixman",
+                    "--width=1920",
+                    "--height=1080",
+                    &format!("--scale={out_scale}"),
+                ])
+                .env("XDG_RUNTIME_DIR", &rt)
+                .stderr(std::fs::File::create(dir.join(format!("{name}-weston.txt"))).unwrap())
+                .spawn()
+                .unwrap(),
+        );
+        let start = Instant::now();
+        while !rt.join("jam-s2").exists() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "weston startet nicht"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let cfg = dir.join(format!("{name}-cfg"));
+        // Programm mit Testbefehlen (je Takt einer), danach beenden wie per Signal (die
+        // Sitzung wird gespeichert); Rückgabe: Befehle mit logischer Größe
+        let run = |round: u32, command: &str| -> Vec<(String, (u32, u32))> {
+            let log = dir.join(format!("{name}-{round}.txt"));
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+            cmd.arg("--skin").arg(&skin);
+            if let Some(s) = ui {
+                cmd.arg("--scale").arg(s);
+            }
+            let mut child = Kill(
+                cmd.env_remove("DISPLAY")
+                    .env("XDG_RUNTIME_DIR", &rt)
+                    .env("WAYLAND_DISPLAY", "jam-s2")
+                    .env("XDG_CONFIG_HOME", cfg.join("config"))
+                    .env("XDG_DATA_HOME", cfg.join("data"))
+                    .env("XDG_CACHE_HOME", cfg.join("cache"))
+                    .env("JAMPLAYER_DEBUG", "1")
+                    .env("JAMPLAYER_TEST_COMMAND", command)
+                    .stderr(std::fs::File::create(&log).unwrap())
+                    .spawn()
+                    .unwrap(),
+            );
+            let n = command.split(';').count();
+            let start = Instant::now();
+            while command_sizes(&std::fs::read_to_string(&log).unwrap_or_default()).len() < n
+                && start.elapsed() < Duration::from_secs(20)
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = Command::new("kill").arg(child.0.id().to_string()).status();
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10)
+                && child.0.try_wait().ok().flatten().is_none()
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            drop(child);
+            command_sizes(&std::fs::read_to_string(&log).unwrap_or_default())
+        };
+        let near = |s: Option<(u32, u32)>, w: (u32, u32)| {
+            s.is_some_and(|s| s.0.abs_diff(w.0) <= 1 && s.1.abs_diff(w.1) <= 1)
+        };
+        let waits = "wait;wait;wait;wait;wait;wait";
+        // 1. Lauf: Playlist einblenden (Knopf rechts), abdocken
+        let sizes = run(1, &format!("click:530,135;{waits};pl.detach;{waits}"));
+        eprintln!("test-wayland: {name}: {sizes:?}");
+        let k = sizes.iter().position(|(c, _)| c == "pl.detach");
+        let shown = k
+            .and_then(|k| sizes.get(k.checked_sub(1)?))
+            .map(|(_, s)| *s);
+        let detached = k.and(sizes.last()).map(|(_, s)| *s);
+        if !near(shown, (560, 450)) {
+            failures.push(format!("{name}: eingeblendet {shown:?} statt 560 × 450"));
+        }
+        if !near(detached, (560, 230)) {
+            failures.push(format!("{name}: abgedockt {detached:?} statt 560 × 230"));
+        }
+        // 2. Lauf: Neustart mit abgedockter Playlist
+        let sizes = run(2, waits);
+        eprintln!("test-wayland: {name} Neustart: {sizes:?}");
+        let last = sizes.last().map(|(_, s)| *s);
+        if !near(last, (560, 230)) {
+            failures.push(format!("{name}: nach Neustart {last:?} statt 560 × 230"));
+        }
+        drop(weston);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
