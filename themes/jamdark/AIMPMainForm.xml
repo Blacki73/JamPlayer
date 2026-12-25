@@ -73,23 +73,22 @@
             </control>
             <control class="TextDisplay" name="mfPosition">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,0,0" margins="8,22,0,0" Size="56,16"/>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="13,22,0,0" Size="64,16"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-11"/>
                   <property name="ColorID" value="Skin.Color.Text2"/>
                 </property>
                 <property name="Template" value="%time(HMS;:;Z)"/>
-                <property name="Alignment" value="taRightJustify"/>
                 <property name="Bindings">
                   <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="DisplayValue"/>
                   <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="Action"/>
                 </property>
               </properties>
             </control>
-            <control class="TextDisplay" name="mfDuration">
+            <control class="TextDisplay" name="mfDuration0">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,0,0" margins="68,22,0,0" Size="70,16"/>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="37,22,0,0" Size="80,16"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-11"/>
@@ -98,6 +97,37 @@
                 <property name="Template" value="/ %time(HMS;:;Z)"/>
                 <property name="Bindings">
                   <link Source="prvPlayerState" SourcePin="TrackDuration" TargetPin="DisplayValue"/>
+                  <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="Visibility" Expression="Value &lt; 600"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfDuration1">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="43,22,0,0" Size="80,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="/ %time(HMS;:;Z)"/>
+                <property name="Bindings">
+                  <link Source="prvPlayerState" SourcePin="TrackDuration" TargetPin="DisplayValue"/>
+                  <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="Visibility" Expression="If(Value &lt; 600, 0, Value &lt; 3600)"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfDuration2">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="52,22,0,0" Size="80,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="/ %time(HMS;:;Z)"/>
+                <property name="Bindings">
+                  <link Source="prvPlayerState" SourcePin="TrackDuration" TargetPin="DisplayValue"/>
+                  <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="Visibility" Expression="Value &gt;= 3600"/>
                 </property>
               </properties>
             </control>

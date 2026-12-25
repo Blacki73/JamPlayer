@@ -24,7 +24,7 @@
 use super::{eqwin, formwins, merge_reaction, mlwin, FormWindow, Reaction, MAIN_FORM};
 use jam_session::state::SkinFrames;
 
-/// R2c (BUG-058): Formulare, die ACS4-Skins beim ersten Start einklappen.
+/// R2c (BUG-058): Formulare, die ACS4-Skins und .jamps beim ersten Start einklappen.
 pub const FOLD_FRAMES: [&str; 2] = ["PlaylistFrame", mlwin::ML_FORM];
 
 /// Pins, die als Fensterbefehl auf einen Formularnamen gelten.
@@ -107,8 +107,8 @@ impl FormWindow {
             r.redraw = true;
             return true;
         }
-        // R2c (BUG-058): ACS4 – aufklappen bzw. einklappen, das Fenster folgt
-        if self.acs4 {
+        // R2c (BUG-058): ACS4 und .jamps (jamps-format.md v0.3 §6) – aufklappen bzw. einklappen, das Fenster folgt
+        if self.fold_docks {
             if let Some(size) = self.fold_toggle(form) {
                 r.redraw = true;
                 r.resize = Some(size);
@@ -144,9 +144,9 @@ impl FormWindow {
         Some(p.file_name()?.to_string_lossy().to_lowercase())
     }
 
-    /// Aktueller Zustand des ACS4-Skins zum Merken; `None` bei anderen Skins.
+    /// Aktueller Zustand des ACS4-Skins bzw. der .jamps zum Merken; `None` bei anderen Skins.
     pub(super) fn frame_state_now(&self) -> Option<(String, SkinFrames)> {
-        if !self.acs4 {
+        if !self.fold_docks {
             return None;
         }
         let key = self.skin_key()?;
@@ -162,10 +162,10 @@ impl FormWindow {
         ))
     }
 
-    /// Zustand des ACS4-Skins anwenden: gemerkt, sonst erster Start (eingebettete Formulare
+    /// Zustand des ACS4-Skins bzw. der .jamps anwenden: gemerkt, sonst erster Start (eingebettete Formulare
     /// verborgen, Grundgröße). Liefert die Größe des Hauptfensters; `None` bei anderen Skins.
     pub(super) fn apply_frame_state(&mut self) -> Option<(u32, u32)> {
-        if !self.acs4 {
+        if !self.fold_docks {
             return None;
         }
         let key = self.skin_key()?;
@@ -362,14 +362,16 @@ mod tests {
         assert!(win.extra_windows(&env).iter().all(|s| s.key != EQ_KEY));
     }
 
-    /// J4 (`theme-jamdark.md` §5.1/§7): JAM Dark aus `themes/jamdark` (`CompatibilityMode` 4,
-    /// Rückfrage 521) – erster Start kompakt 560×230 ohne Playlist; der Knopf „Playlist“ der
-    /// rechten Leiste blendet die angedockte Playlist ein (560×450) und wieder aus; Abdocken
-    /// verkleinert, Andocken vergrößert das Hauptfenster; keine Meldung „nicht unterstützt“.
+    /// J4 (`theme-jamdark.md` §5.1/§7), `jamps-format.md` v0.3 §6 und Testfall 7: JAM Dark aus
+    /// `themes/jamdark` (ohne `CompatibilityMode`, Rückfrage 521) – erster Start kompakt 560×230
+    /// ohne Playlist; der Knopf „Playlist“ der rechten Leiste blendet die angedockte Playlist ein
+    /// (560×450) und wieder aus; Abdocken verkleinert, Andocken vergrößert das Hauptfenster; keine
+    /// Meldung „nicht unterstützt“. Dieselbe Datei als `.acs5` behält die Größe (ACS5-Regel).
     #[test]
     fn jamdark_playlist_hide_and_detach() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
         let built = jam_tools::theme::build(&dir).unwrap();
+        assert_eq!(built.skin.compatibility_mode, None);
         let data = jam_skin_format::write_jamps(&built.skin, &[3; 16])
             .unwrap()
             .data;
@@ -402,6 +404,57 @@ mod tests {
             "{:?}",
             win.commands.unknown()
         );
+        // Testfall 7: als ACS5 ausgegeben – Playlist sichtbar, Ausblenden ändert die Größe nicht
+        let jam_skin_format::jamps::Acs5Export::Ready(acs5, _) =
+            jam_skin_format::jamps::strip_for_acs5(&built.skin).unwrap()
+        else {
+            panic!("Export blockiert")
+        };
+        let data = jam_skin_format::write_acs5(&acs5, &[3; 16]).unwrap().data;
+        let (skin, _) = super::super::load_skin(&data).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(Path::new("/nirgends/JAMDark.acs5"), None);
+        win.restore_layout(&WindowLayout::default());
+        assert_eq!(win.initial_size(), (560, 450));
+        win.render((560, 450)).unwrap();
+        let r = click(&mut win, btn);
+        assert_eq!(r.resize, None, "ACS5: Größe bleibt");
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
+    }
+
+    /// Nachbesserung JAM Dark: Die Zeitanzeige beginnt bündig mit dem Cover (x 13); von den drei
+    /// Anzeigen der Dauer ist genau die zur Länge der Position passende sichtbar (m:ss, mm:ss,
+    /// h:mm:ss), sie beginnt ein Leerzeichen hinter der Position.
+    #[test]
+    fn jamdark_time_display_follows_position() {
+        use jam_skin_engine::playback::{PlayStatus, PlaybackState, TrackData};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let mut form = jam_skin_engine::Form::load(&built.skin, MAIN_FORM).unwrap();
+        let x_of = |f: &jam_skin_engine::Form, n: &str| f.find(n).map(|n| (n.rect.x, n.visible));
+        for (pos_s, shown) in [(14, 0), (754, 1), (3700, 2)] {
+            let st = PlaybackState {
+                status: PlayStatus::Playing,
+                position_ms: pos_s * 1000,
+                track: Some(TrackData {
+                    duration_ms: 4_000_000,
+                    ..TrackData::default()
+                }),
+                ..PlaybackState::default()
+            };
+            form.set_pin_source(std::sync::Arc::new(st.pin_source()));
+            form.refresh_bindings();
+            form.layout((560, 450));
+            assert_eq!(x_of(&form, "mfPosition"), Some((13, true)));
+            for k in 0..3 {
+                let (_, vis) = x_of(&form, &format!("mfDuration{k}")).unwrap();
+                assert_eq!(vis, k == shown, "Position {pos_s} s, Dauer {k}");
+            }
+        }
+        let xs: Vec<i32> = (0..3)
+            .map(|k| x_of(&form, &format!("mfDuration{k}")).unwrap().0)
+            .collect();
+        assert_eq!(xs, [13 + 21 + 3, 13 + 27 + 3, 13 + 36 + 3]);
     }
 
     /// S2 (BUG-061, BUG-062): ACS4-Muster mit gemerktem Zustand (Playlist sichtbar). Der Knopf
@@ -586,7 +639,7 @@ mod tests {
         let (tw, th) = testskin::FRAMES_TOP;
         let (pl, ml) = (testskin::FRAMES_PL_H, testskin::FRAMES_ML_H);
         let mut win = frames_window(&WindowLayout::default());
-        assert!(win.acs4);
+        assert!(win.fold_docks);
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
         assert_eq!(win.form.docked_shown("MusicLibraryFrame"), Some(false));
         // R2d: Startgröße des Formulars breiter als die Schwelle von `Wide`
@@ -644,7 +697,7 @@ mod tests {
         let mut w4 = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         w4.set_skin(Path::new("/nirgends/Test.acs5"), None);
         w4.restore_layout(&WindowLayout::default());
-        assert!(!w4.acs4);
+        assert!(!w4.fold_docks);
         assert_eq!(w4.form.docked_shown("PlaylistFrame"), Some(true));
         assert!(w4.window_layout().skin_frames.is_empty());
     }

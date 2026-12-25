@@ -32,6 +32,7 @@ mod sbit;
 pub mod script;
 pub mod template;
 pub mod text;
+pub mod uitext;
 pub mod visual;
 
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};

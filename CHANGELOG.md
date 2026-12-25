@@ -24,6 +24,11 @@
   Equalizer, Schnellinfo, Infobox, Tray-Fenster und Menübilder. Liegt in den Paketen unter
   `/usr/share/jamplayer/skins` und ist Standard beim ersten Start.
 - **Vorlagen:** `%Total` liefert die Anzahl der Einträge der Playlist (Rückfrage 522).
+- **`.jamps`: Fensterhöhe folgt den Dock-Bereichen** (`jamps-format.md` v0.3 §6): Playlist
+  ein-/ausblenden oder ab-/andocken vergrößert bzw. verkleinert das Hauptfenster, Start
+  kompakt. JAM Dark setzt dafür kein `CompatibilityMode` mehr (Rückfrage 521).
+- **Erzeugungsskripte von JAM Dark** unter `themes/jamdark/gen/`, nutzbar mit
+  `make themes-gen` (bevorzugte Form zur Bearbeitung im Sinne der GPL).
 
 ### Geändert
 
@@ -32,6 +37,12 @@
   Drücken, deaktiviert und Tastaturfokus in den Farben des eigenen Farbschemas (Rückfrage 515).
 
 ### Behoben
+
+- **Spaltenköpfe der Bibliothek und Suchhinweis englisch (BUG-076):** Die Engine zeichnet sie
+  jetzt in der Sprache der Oberfläche (Rückfrage 524).
+- **JAM Dark:** Zeitanzeige bündig mit dem Cover und ohne doppelten Abstand (Rückfrage 523).
+- **Skin-Bericht:** Textquellen mit Ruhewert (z. B. `Playlist.ContentInfo`) stehen nicht mehr
+  unter „Bindings ohne Wert“.
 
 - **Abdocken der Playlist (D0a, BUG-061):** Ziehen der Reiterleiste bzw. einer freien Fläche
   der Playlist aus dem Hauptfenster dockt sie ab; das Hauptfenster wird um ihren Bereich

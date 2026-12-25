@@ -5982,3 +5982,17 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Equalizer, Bibliothek ok. Nachbesserungen: Zeitanzeige eingerückt, Spaltenköpfe der Bibliothek englisch,
             Erzeugungsskripte fehlen im Repo, CompatibilityMode=4 durch .jamps-Regel ersetzen (jamps-format v0.3 §6).
             Rückfragen 520–522 beantwortet.
+
+2026-12-25 Implementierungs-Team: Nachbesserungen JAM Dark auf t13-d. Erzeugungsskripte nach
+            themes/jamdark/gen/ (icons.py, layouts.py; make themes-gen, erzeugen die eingecheckten
+            Quellen byte-gleich). CompatibilityMode=4 entfernt; Regel jamps-format.md v0.3 §6: Merkmal
+            fold_docks (bisher acs4) gilt für ACS4 und für Signatur JAMS (Testfall 7: dieselbe Datei als
+            .acs5 behält die Größe). Zeitanzeige ab x 13, Dauer an drei Stellen je nach Länge der
+            Position (Rückfrage 523). Spaltenköpfe der Bibliothek und Suchhinweis: Texte der Engine,
+            jetzt in der Sprache der Oberfläche (BUG-076, Rückfrage 524). Bericht „Bindings ohne Wert“:
+            Ursache für ContentInfo/Preset/Mark war, dass der Bericht nur Zahlenwerte prüfte; Textquellen
+            mit Anzeigewert zählen jetzt als belegt. Übrig (6): prvPlayingFileInfo.FileInfo,
+            prvQFI.FileInfo/Mark (erst bei Wiedergabe bzw. Schnellinfo), prvEqualizer.Enabled,
+            TrayControl.Pin/StayOnTop (liefert der Player mit Sitzung; der Bericht läuft ohne).
+            Angepasste Tests: winvis.rs jamdark_playlist_hide_and_detach (ohne CompatibilityMode, dazu
+            ACS5-Gegenprobe), skinreport.rs report_on_jamdark (prüft die Bindings ohne Wert).

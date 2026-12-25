@@ -876,6 +876,13 @@ Vorlage:
 - Tests: desktop.rs `mpris_single_instance_and_icon`.
 - Komponente(n): Tests (tests/desktop.rs)
 
+## BUG-076: Spaltenköpfe der Bibliothek und Suchhinweis auch bei deutscher Oberfläche englisch
+- Status: behoben in 0.13.0 (2026-12-25; Rückfrage 524) – gemeldet vom Spec-Team (Sichtprüfung JAM Dark, auch Messa)
+- Ursache: Die Vorgabe-Spalten der Tabelle (`ML_COLUMNS`) und der Hinweis des leeren Suchfelds sind Texte der Engine, nicht des Skins; sie waren fest englisch.
+- Lösung: `jam_skin_engine::uitext` (Texte für alle Formulare, Vorgabe englisch); der Player setzt sie mit der Sprache (`i18n::set_lang`).
+- Tests: i18n.rs `engine_texts_per_language`; uitext.rs `defaults_are_english`.
+- Komponente(n): Skin-Engine (Bibliothekstabelle, `SearchEdit`), Player (Sprache)
+
 ## Befund Spec-Team zu BUG-061/072/074 (2026-12-24, AIMP 5.40 Referenzumgebung)
 - **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).
 - **Maximieren** in der abgedockten Playlist wirkt auf das Playlist-Fenster (es rückt auf −3,−3 und schaltet in den maximierten Zustand, Kopf ändert sich), nicht auf das Hauptfenster (`u-d.png`; Xvfb ohne Fensterverwaltung ändert die Größe nicht).

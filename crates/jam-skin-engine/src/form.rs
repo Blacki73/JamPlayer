@@ -1296,6 +1296,13 @@ impl Form {
         self.source_value(source, pin, &snapshot)
     }
 
+    /// Anzeigewert `Quelle.Pin` (Text für `DisplayValue`, `skin-text.md` §1.2), falls die
+    /// Quelle einen anbietet.
+    pub fn pin_display(&self, source: &str, pin: &str) -> Option<TextValue> {
+        self.pin_source
+            .display_value(source, self.object_class(source), pin)
+    }
+
     /// Ändert Provider des Skins; danach werden die Bindings neu ausgewertet
     /// ([`Form::refresh_bindings`]).
     pub fn update_providers(&mut self, f: impl FnOnce(&mut SkinProviders)) {
@@ -3524,7 +3531,7 @@ impl Form {
         if n.class.eq_ignore_ascii_case("SearchEdit") {
             let q = &self.quick_search;
             return match (q.text.is_empty(), q.focused) {
-                (true, false) => Some(SEARCH_HINT.to_owned()),
+                (true, false) => Some(crate::uitext::ui_texts().search_hint.clone()),
                 (true, true) => None,
                 (false, _) => Some(q.text.clone()),
             };

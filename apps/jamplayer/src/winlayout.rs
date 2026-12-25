@@ -128,11 +128,11 @@ impl FormWindow {
             return Reaction::default();
         };
         let rect = self.form.docked_form_rect(&name);
-        // S2/D0a (BUG-061): ACS4 – das Hauptfenster verliert den Platz des Dock-Bereichs; liegt
+        // S2/D0a (BUG-061): ACS4 und .jamps – das Hauptfenster verliert den Platz des Dock-Bereichs; liegt
         // ein Nachbarbereich daneben (D0d, BUG-074: M5), übernimmt er den Platz und das
         // Hauptfenster behält seine Größe
         let fold = self
-            .acs4
+            .fold_docks
             .then(|| {
                 self.form.layout(self.size);
                 if self.form.docked_beside_neighbor(&name) == Some(true) {
@@ -142,8 +142,8 @@ impl FormWindow {
                 }
             })
             .flatten();
-        // D0a: ACS4 – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
-        let undocked = if self.acs4 {
+        // D0a: ACS4 und .jamps – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
+        let undocked = if self.fold_docks {
             self.form.undock_hiding_site(&name)
         } else {
             self.form.undock(&name)
@@ -212,9 +212,9 @@ impl FormWindow {
             p.generation += 1;
             stored = p.detach_extent.take();
         }
-        // S2/D0a (BUG-061): ACS4 – das Hauptfenster wächst um den beim Abdocken abgegebenen
+        // S2/D0a (BUG-061): ACS4 und .jamps – das Hauptfenster wächst um den beim Abdocken abgegebenen
         // Platz; D0d: mit Nachbarbereich bleibt die Größe (der Nachbar gibt den Platz zurück)
-        let resize = if self.acs4 {
+        let resize = if self.fold_docks {
             self.form.set_docked_shown(&name, true);
             let e = stored
                 .or_else(|| {
@@ -473,7 +473,7 @@ impl FormWindow {
         if let Some(v) = &l.visualization {
             self.form.set_visual_mode(VisualMode::from_name(v));
         }
-        // R2c (BUG-058): ACS4-Skin – Zustand je Skin, sonst kompakt
+        // R2c (BUG-058): ACS4-Skin bzw. .jamps (jamps-format.md §6) – Zustand je Skin, sonst kompakt
         self.skin_frames = l.skin_frames.clone();
         if let Some(s) = self.apply_frame_state() {
             self.saved_size = Some(s);

@@ -18,7 +18,7 @@ test test-gui test-desktop test-wayland test-skin-scripts smoke: export LC_MESSA
 # Pakete: target/dist enthält die gestrippten Release-Binaries
 DIST_BINDIR := target/dist
 
-.PHONY: audit msrv bench fuzz icons themes dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
+.PHONY: audit msrv bench fuzz icons themes themes-gen dist-build deb appimage dist all build release test test-formats test-gui test-desktop test-skin-scripts smoke test-wayland check fmt fmt-check clippy lint run editor doc clean ci container-image container-ci
 
 all: build
 
@@ -40,6 +40,11 @@ THEMES_OUT ?= target/themes
 themes:
 	$(CARGO) build -q -p jam-tools --bin jam-theme
 	@set -e; for d in themes/*/; do target/debug/jam-theme build "$$d" $(THEMES_OUT); done
+
+# Quellen der Themes neu erzeugen (themes/<name>/gen/*.py, GPL: bevorzugte Form zur Bearbeitung,
+# theme-jamdark.md §1); danach `make themes`
+themes-gen:
+	@set -e; for d in themes/*/gen/; do for f in "$$d"*.py; do python3 "$$f"; done; done
 
 # BUG-021: Befehle mit Xvfb, dbus-run-session oder weston laufen unter `jam-reap`, das die
 # dabei verwaisten Prozesse erntet (im Container räumt PID 1 sonst nicht ab).

@@ -1088,8 +1088,10 @@ pub struct FormWindow {
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
     saved_size: Option<(u32, u32)>,
-    /// R2c (BUG-058): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4).
-    acs4: bool,
+    /// R2c (BUG-058): Die Höhe des Hauptfensters folgt den Dock-Bereichen (auf-/zuklappen,
+    /// ab-/andocken, Zustand je Skin): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4)
+    /// oder `.jamps` (`jamps-format.md` v0.3 §6, Rückfrage 521).
+    fold_docks: bool,
     /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
     skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
     /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
@@ -1190,7 +1192,8 @@ impl FormWindow {
             detach_press: None,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
-            acs4: skin.compatibility_mode == Some(4),
+            fold_docks: skin.compatibility_mode == Some(4)
+                || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),
             folds: Default::default(),
             hidden: false,
