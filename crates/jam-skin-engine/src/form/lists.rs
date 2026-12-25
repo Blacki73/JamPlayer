@@ -480,10 +480,8 @@ impl Form {
                     hh - b.top - b.bottom,
                 );
                 let tclip = col.intersect(&hclip);
-                let shown = ellipsize(title, trect.w, &|s| text::measure(&self.fonts, &hstyle, s));
-                if let Some(l) =
-                    text::layout_text_in(&self.fonts, &hstyle, &shown, trect, tclip, tclip)
-                {
+                let shown = self.ellipsize_cached(i, 0, title, trect.w, &hstyle);
+                if let Some(l) = self.list_text(&hstyle, &shown, trect, tclip, tclip) {
                     ops.push(Op::Text(shown, l, tclip));
                 }
                 if let Some((t, bw, bh)) = btn {
@@ -651,8 +649,7 @@ impl Form {
             let cclip = cell.intersect(&content);
             let all = lib.is_none_or(|l| l.index_selected.is_none());
             let star_style = if all { &sel_style } else { &cell_style };
-            if let Some(l) = text::layout_text_in(&self.fonts, star_style, "*", cell, cclip, cclip)
-            {
+            if let Some(l) = self.list_text(star_style, "*", cell, cclip, cclip) {
                 ops.push(Op::Text("*".into(), l, cclip));
             }
             if let Some(lib) = lib {
@@ -667,7 +664,7 @@ impl Form {
                     let clip = c.intersect(&content);
                     let t = &lib.index[k];
                     let tr = index_letter_rect(*c, letter_inset);
-                    if let Some(l) = text::layout_text_in(&self.fonts, &st, t, tr, clip, clip) {
+                    if let Some(l) = self.list_text(&st, t, tr, clip, clip) {
                         ops.push(Op::Text(t.clone(), l, clip));
                     }
                 }
@@ -780,7 +777,7 @@ impl Form {
     /// (Zeilen gesamt, ganz sichtbare Zeilen, erste sichtbare, Zeilenabstand) der
     /// Bibliotheksliste `k` (F6b, Bildlaufleisten des Skins).
     pub(in crate::form) fn library_list_metrics(&self, k: usize) -> Option<(i32, i32, i32, i32)> {
-        let g = self.list_ops_geom(k).1?;
+        let g = self.list_geom(k)?;
         let lib = self.pin_source.library();
         let (len, first) = match lib {
             Some(l) if g.table => (l.rows.len(), l.scroll),
@@ -921,10 +918,8 @@ impl Form {
                 if !cell.is_empty() && x + w > area.x && x < area.right() {
                     let tr = Rect::new(x + ol, y, (w - ol - or).max(0), rh);
                     let clip = Rect::new(x, y, *w, rh).intersect(&area);
-                    let shown = ellipsize(cell, tr.w, &|s| text::measure(&self.fonts, &style, s));
-                    if let Some(l) =
-                        text::layout_text_in(&self.fonts, &style, &shown, tr, clip, clip)
-                    {
+                    let shown = self.ellipsize_cached(i, 1, cell, tr.w, &style);
+                    if let Some(l) = self.list_text(&style, &shown, tr, clip, clip) {
                         ops.push(Op::Text(shown, l, clip));
                     }
                 }
@@ -963,10 +958,8 @@ impl Form {
             let ind = ol + crate::library::TREE_INDENT * i32::from(node.depth);
             let tr = Rect::new(area.x + ind, y, (area.w - ind - or).max(0), rh);
             let clip = row.intersect(&area);
-            let shown = ellipsize(&node.label, tr.w, &|s| {
-                text::measure(&self.fonts, &style, s)
-            });
-            if let Some(l) = text::layout_text_in(&self.fonts, &style, &shown, tr, clip, clip) {
+            let shown = self.ellipsize_cached(i, 2, &node.label, tr.w, &style);
+            if let Some(l) = self.list_text(&style, &shown, tr, clip, clip) {
                 ops.push(Op::Text(shown, l, clip));
             }
             y += pitch;
@@ -974,6 +967,45 @@ impl Form {
     }
 
     /// Bibliothekslisten dieses Formulars (sichtbar, mit Fläche).
+    /// Gekürzter Text einer Zelle von Liste `i` (Art `kind`: Kopf, Zeile, Baum), zwischen-
+    /// gespeichert (N5, BUG-085). Die Schrift ist je Liste und Art fest, nur die Farbe wechselt.
+    fn ellipsize_cached(&self, i: usize, kind: u8, s: &str, w: i32, style: &TextStyle) -> String {
+        let key = (i, kind, w, s.to_owned());
+        if let Some(v) = self.ellipsis_cache.borrow().get(&key) {
+            return v.clone();
+        }
+        let shown = ellipsize(s, w, &|t| text::measure(&self.fonts, style, t));
+        let mut c = self.ellipsis_cache.borrow_mut();
+        if c.len() > 20_000 {
+            c.clear();
+        }
+        c.insert(key, shown.clone());
+        shown
+    }
+
+    /// Nur die Lage der Liste `k`, ohne Texte zu setzen (Trefferprüfung, Maße; N5, BUG-085).
+    fn list_geom(&self, k: usize) -> Option<ListGeom> {
+        self.geom_only.set(true);
+        let g = self.list_ops_geom(k).1;
+        self.geom_only.set(false);
+        g
+    }
+
+    /// Text einer Liste setzen; bei [`Self::list_geom`] nicht (dort zählt nur die Lage).
+    fn list_text(
+        &self,
+        style: &TextStyle,
+        s: &str,
+        rect: Rect,
+        clip: Rect,
+        shadow_clip: Rect,
+    ) -> Option<text::TextLayout> {
+        if self.geom_only.get() {
+            return None;
+        }
+        text::layout_text_in(&self.fonts, style, s, rect, clip, shadow_clip)
+    }
+
     fn ml_lists(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.nodes.len()).filter(|&k| {
             let n = &self.nodes[k];
@@ -1014,7 +1046,7 @@ impl Form {
             if !self.nodes[k].rect.contains(x, y) {
                 continue;
             }
-            let Some(g) = self.list_ops_geom(k).1 else {
+            let Some(g) = self.list_geom(k) else {
                 continue;
             };
             let row_at = |first: usize, len: usize| -> Option<usize> {
@@ -1059,7 +1091,7 @@ impl Form {
         self.ml_lists()
             .filter(|&k| self.nodes[k].rect.contains(x, y))
             .find_map(|k| {
-                let g = self.list_ops_geom(k).1.filter(|g| g.table)?;
+                let g = self.list_geom(k).filter(|g| g.table)?;
                 let (style, [ol, ..]) = self.ml_row_style(k);
                 let star_w = text::measure(&self.fonts, &style, "\u{2605}")
                     .filter(|&w| w > 0)
@@ -1086,7 +1118,7 @@ impl Form {
         let mut m = crate::library::LibraryMetrics::default();
         let mut found = false;
         for k in self.ml_lists() {
-            let Some(g) = self.list_ops_geom(k).1 else {
+            let Some(g) = self.list_geom(k) else {
                 continue;
             };
             found = true;

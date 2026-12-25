@@ -412,6 +412,11 @@ pub struct Form {
     undock_hidden: HashMap<usize, Vec<usize>>,
     /// S10 (BUG-065): Bibliothekszeile unter der Maus (`RowColorHoveredText`)
     library_hover: Option<crate::library::LibraryHit>,
+    /// N5 (BUG-085): gekürzte Zelltexte der Bibliothekslisten je (Liste, Art, Breite, Text);
+    /// das Kürzen misst den Text mehrfach und lief bei jedem Bild und jeder Trefferprüfung.
+    ellipsis_cache: std::cell::RefCell<HashMap<(usize, u8, i32, String), String>>,
+    /// N5: Listenschritte nur für die Lage aufbauen (ohne Texte), siehe `list_geom`.
+    geom_only: std::cell::Cell<bool>,
     /// H5c: Stelle des letzten Drucks (Menüs von Aktionen ohne `PopupMenu` dort öffnen).
     last_press: Option<(i32, i32)>,
     /// H5c: per Klick geschriebene andere Pins von Objekten (Index, Pin klein).
@@ -794,6 +799,8 @@ impl Form {
             vis_override: HashMap::new(),
             undock_hidden: HashMap::new(),
             library_hover: None,
+            ellipsis_cache: Default::default(),
+            geom_only: Default::default(),
             last_press: None,
             pin_writes: HashMap::new(),
             images: HashMap::new(),

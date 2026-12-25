@@ -6089,3 +6089,17 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Skin-Editor gui.rs, jam-desktop tray_portal.rs, jam-net listenbrainz.rs; neu:
             mlwin.rs embedded_library_loads_groups_and_escape (fixture_skin), winvis.rs
             jamdark_library_colors_explicit.
+
+2026-12-25 Implementierungs-Team: N5 (BUG-085, Bibliothek träge) auf t14-n. Gemessen mit
+            make bench-library: neu bench_e_library_input (10k/50k/100k erzeugte Einträge,
+            eigenes Fenster und eingebettet) und bench_f_library_files (521 echte WAV-Dateien
+            mit Tags und Cover, 1,2 GB, JAM Dark, Phasen Eingabe/Takt/Hauptfenster/Bibliothek).
+            Ursache nicht die Größe, sondern Arbeit je Text und Pixel bei jedem Bild bzw. jeder
+            Mausbewegung: neue HintingInstance je Textmaß, Kürzen Zeichen für Zeichen,
+            Texte setzen bei Trefferprüfung/Maßen, Mischen Pixel für Pixel. Behoben durch
+            Zwischenspeicher (Vorschübe/Konturen je Schrift und Größe, gekürzte Zelltexte),
+            Halbierungssuche, Lage ohne Texte und zeilenweises Zeichnen (pixelgleich).
+            521 Dateien: Klick auf Zeile 256 → 7,6 ms, Überfahren 118 → 7,2 ms.
+            Angepasste Tests: keine; neu: jam-render fast_paths_match_per_pixel_blend,
+            hint.rs caches_match_uncached, tabs.rs ellipsis_bisection_matches_linear,
+            bench.rs bench_e_library_input, bench_f_library_files (nur make bench-library).

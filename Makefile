@@ -266,6 +266,11 @@ bench-library:
 	  target/release/examples/library-bench gen $$n $(BENCH_DIR)/library-$$n.json || exit 1; \
 	  target/release/examples/library-bench load $(BENCH_DIR)/library-$$n.json || exit 1; \
 	done
+	# N5 (BUG-085): Bedienung der Bibliothek im Player (eigenes Fenster und eingebettet)
+	$(CARGO) test --release -p jamplayer --bin jamplayer -- --ignored --nocapture \
+	  --test-threads=1 --exact skinwin::bench::bench_e_library_input
+	$(CARGO) test --release -p jamplayer --bin jamplayer -- --ignored --nocapture \
+	  --test-threads=1 --exact skinwin::bench::bench_f_library_files
 
 # Werkzeuge für den Bildvergleich (Phase 5): skin-render, png-compare
 .PHONY: skin-tools

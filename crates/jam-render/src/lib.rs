@@ -110,6 +110,20 @@ fn div255(v: u32) -> u8 {
     ((v + 128 + ((v + 128) >> 8)) >> 8) as u8
 }
 
+/// N5 (BUG-085): Zeile `src` über `dst` mischen (gleich lang, BGRA vormultipliziert); wie
+/// `blend_over` je Pixel, ganz durchsichtige Pixel bleiben aus, deckende werden kopiert.
+pub(crate) fn blend_row(dst: &mut [u8], src: &[u8]) {
+    let d = dst.as_chunks_mut::<4>().0;
+    let s = src.as_chunks::<4>().0;
+    for (d, s) in d.iter_mut().zip(s) {
+        if s[3] == 255 {
+            *d = *s;
+        } else if *s != [0; 4] {
+            *d = blend_over(*d, *s);
+        }
+    }
+}
+
 /// „source over“ für einen Pixel (PARGB): `ziel = quelle + ziel · (255 − quelle.a) / 255`.
 pub fn blend_over(dst: [u8; 4], src: [u8; 4]) -> [u8; 4] {
     let inv = 255 - u32::from(src[3]);
@@ -365,9 +379,27 @@ impl Surface {
     /// Füllt ein Rechteck in Gerätepixeln („source over“), beschnitten auf `clip` (Geräte).
     pub fn fill_device_rect(&mut self, rect: Rect, color: Pargb, clip: &Rect) {
         let r = rect.intersect(clip).intersect(&self.device_bounds());
+        self.fill_span_rows(r, color.0);
+    }
+
+    /// N5 (BUG-085): Fläche `r` (Geräte, schon beschnitten) zeilenweise mit `c` mischen;
+    /// deckend ohne Mischung. Pixelgleich zu `blend_pixel` je Pixel, nur ohne Prüfungen je
+    /// Pixel (große Flächen kosteten mehrere Millisekunden je Bild).
+    fn fill_span_rows(&mut self, r: Rect, c: [u8; 4]) {
+        if r.is_empty() || c == [0; 4] {
+            return;
+        }
+        let w = self.width as usize;
         for y in r.y..r.bottom() {
-            for x in r.x..r.right() {
-                self.blend_device_pixel(x, y, color.0, &r);
+            let a = (y as usize * w + r.x as usize) * 4;
+            let b = a + r.w as usize * 4;
+            let row = self.data[a..b].as_chunks_mut::<4>().0;
+            if c[3] == 255 {
+                row.fill(c);
+            } else {
+                for p in row {
+                    *p = blend_over(*p, c);
+                }
             }
         }
     }
@@ -468,11 +500,7 @@ impl Surface {
             return;
         }
         let r = rect.intersect(clip).intersect(&self.bounds());
-        for y in r.y..r.bottom() {
-            for x in r.x..r.right() {
-                self.blend_pixel(x, y, color.0, clip);
-            }
-        }
+        self.fill_span_rows(r, color.0);
     }
 
     /// Mit einer Farbe überschreiben (ohne Mischung).
@@ -526,6 +554,89 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Zufällige vormultiplizierte Pixel (auch ganz durchsichtig und deckend).
+    fn noise(n: usize, mut seed: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(n * 4);
+        for k in 0..n {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let a = match k % 5 {
+                0 => 0,
+                1 => 255,
+                _ => (seed >> 24) as u8,
+            };
+            for c in 0..3 {
+                out.push(premul((seed >> (8 * c)) as u8, a));
+            }
+            out.push(a);
+        }
+        out
+    }
+
+    /// N5 (BUG-085): Flächen und Bilder zeilenweise gezeichnet sind pixelgleich zum Mischen
+    /// Pixel für Pixel (`blend_pixel`), in allen Streckmodi, beschnitten und durchscheinend.
+    #[test]
+    fn fast_paths_match_per_pixel_blend() {
+        let (w, h) = (37u32, 23u32);
+        let base = noise((w * h) as usize, 7);
+        let img_data = noise(11 * 9, 99);
+        let img = ImageView::new(11, 9, &img_data).unwrap();
+        let clip = Rect::new(3, 2, 30, 18);
+        for color in [[0u8; 4], [10, 20, 30, 255], [5, 6, 7, 128], [40, 0, 0, 0]] {
+            let mut fast = Surface::from_data(w, h, base.clone()).unwrap();
+            fast.fill_rect(Rect::new(-4, 1, 40, 30), Pargb(color), &clip);
+            let mut slow = Surface::from_data(w, h, base.clone()).unwrap();
+            let r = Rect::new(-4, 1, 40, 30).intersect(&clip);
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    slow.blend_pixel(x, y, color, &clip);
+                }
+            }
+            assert_eq!(fast, slow, "Fläche {color:?}");
+        }
+        for mode in [FillMode::Stretch, FillMode::Tile, FillMode::Center] {
+            for (src, dst) in [
+                (Rect::new(0, 0, 11, 9), Rect::new(1, 1, 33, 20)),
+                (Rect::new(2, 1, 5, 6), Rect::new(-3, 4, 50, 7)),
+                (Rect::new(0, 0, 11, 9), Rect::new(10, 5, 4, 3)),
+            ] {
+                let mut fast = Surface::from_data(w, h, base.clone()).unwrap();
+                fast.draw_image(&img, src, dst, mode, &clip);
+                let mut slow = Surface::from_data(w, h, base.clone()).unwrap();
+                let area = dst.intersect(&clip).intersect(&slow.bounds());
+                let (ox, oy) = (
+                    dst.x + (dst.w - src.w).div_euclid(2),
+                    dst.y + (dst.h - src.h).div_euclid(2),
+                );
+                let pos = |d: i32, s0: i32, sl: i32, dl: i32, o: i32, p: i32| match mode {
+                    FillMode::Stretch => Some(
+                        s0 + ((2 * i64::from(d) + 1) * i64::from(sl) / (2 * i64::from(dl))) as i32,
+                    ),
+                    FillMode::Tile => Some(s0 + d.rem_euclid(sl)),
+                    FillMode::Center => (p - o >= 0 && p - o < sl).then_some(s0 + p - o),
+                };
+                for y in area.y..area.bottom() {
+                    let Some(sy) = pos(y - dst.y, src.y, src.h, dst.h, oy, y) else {
+                        continue;
+                    };
+                    for x in area.x..area.right() {
+                        let Some(sx) = pos(x - dst.x, src.x, src.w, dst.w, ox, x) else {
+                            continue;
+                        };
+                        let i = img.offset(sx, sy);
+                        let p = [
+                            img_data[i],
+                            img_data[i + 1],
+                            img_data[i + 2],
+                            img_data[i + 3],
+                        ];
+                        slow.blend_pixel(x, y, p, &area);
+                    }
+                }
+                assert_eq!(fast, slow, "Bild {mode:?} {src:?} → {dst:?}");
+            }
+        }
+    }
 
     /// D6 (`ui-scaling.md` §7 Testfall 4): 560 × 230 wird bei 130 % 728 × 299 und zurück bei
     /// 100 % wieder 560 × 230; die Gerätelage der Ecke ergibt dieselbe logische Lage.

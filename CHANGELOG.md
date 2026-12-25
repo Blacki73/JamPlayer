@@ -11,6 +11,10 @@
 - **Anzeigename (BUG-078):** überall „JAM|Player“ (Fenster, Menüs, Dialoge, Hilfe,
   `--version`, Desktop-Einträge, Infobereich, MPRIS). Befehl, Pakete und Pfade heißen weiter
   `jamplayer`.
+- **Bibliothek flüssig (BUG-085):** Überfahren, Rollen und Klicken in der Musikbibliothek
+  zeichnen in wenigen Millisekunden statt 100–250 ms (Schriftmaße, gekürzte Zellen und
+  Trefferprüfung zwischengespeichert, Zeichnen von Flächen und Bildern beschleunigt). Gilt
+  auch für alle anderen Fenster mit viel Text.
 - **JAM Dark (BUG-077, teilweise):** Die Farben von Bibliotheksbaum und -tabelle stehen
   ausdrücklich im Skin (`Style`/`StyleTreeList`), damit auch die ACS5-Fassung dunkel bleibt.
 
