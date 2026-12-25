@@ -658,7 +658,10 @@ fn wayland_scale_150_buffer() {
 
 /// BUG-091: „Über“ unter Wayland bei 130 % – Hauptmenü › „Über“ (Meldungsfenster) und
 /// Einstellungen › Seite „Über“ (Logo): das Programm bleibt bedienbar und beendet sich auf
-/// SIGTERM sauber (vorher: Player und Dialog eingefroren).
+/// SIGTERM sauber (vorher: Player und Dialog eingefroren). N11: im Leerlauf mit offenem
+/// Dialog höchstens 0,08 s Rechenzeit und 10 `commit` in 2 s (vorher 0,18 s mit dem Testskin,
+/// mit JAM Dark mehr: die Größe des Meldungsfensters wurde bei jedem Takt dreimal aus dem
+/// ganzen Text neu umbrochen; nachher 0–0,01 s).
 #[test]
 #[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston headless)"]
 fn wayland_about_stays_responsive() {
@@ -694,8 +697,33 @@ fn wayland_about_stays_responsive() {
         {
             std::thread::sleep(Duration::from_millis(100));
         }
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(1));
+        // N11 (BUG-091): Leerlauf mit offenem Dialog – kaum Rechenzeit, kaum neue Bilder
         let pid = child.0.id().to_string();
+        let cpu = || {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            // nach dem Programmnamen in Klammern: Feld 14/15 (utime/stime) = Index 11/12
+            let rest = stat.rsplit_once(')').map_or("", |r| r.1);
+            let f: Vec<u64> = rest
+                .split_whitespace()
+                .map(|v| v.parse().unwrap_or(0))
+                .collect();
+            f.get(11).copied().unwrap_or(0) + f.get(12).copied().unwrap_or(0)
+        };
+        let (cpu0, commits0) = (cpu(), text().matches(".commit()").count());
+        std::thread::sleep(Duration::from_secs(2));
+        let (cpu1, commits1) = (cpu(), text().matches(".commit()").count());
+        // Takte zu 1/100 s (Linux USER_HZ)
+        let idle_cpu = cpu1.saturating_sub(cpu0);
+        let idle_commits = commits1.saturating_sub(commits0);
+        eprintln!(
+            "test-wayland: {cmd}: Leerlauf 2 s: CPU {idle_cpu}/100 s, commits {idle_commits}"
+        );
+        if idle_cpu > 8 || idle_commits > 10 {
+            failed.push(format!(
+                "{cmd}: Leerlauf 2 s zu teuer: CPU {idle_cpu}/100 s, commits {idle_commits}"
+            ));
+        }
         let _ = Command::new("kill").args(["-TERM", &pid]).status();
         let start = Instant::now();
         let status = loop {
