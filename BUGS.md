@@ -1106,3 +1106,46 @@ Vorlage:
 **Lösung:** Allgemeine Ersatzschrift (nicht nur für die Bewertung). N1 setzte bei fehlenden Zeichen den ganzen Text in einer Systemschrift; seit N2 nach `skin-text.md` §3 v0.24 (Antwort 537) **je Zeichen**: Nur Zeichenfolgen ohne Glyphe gehen in eine Ersatzschrift (bevorzugt DejaVu Sans, Liberation Sans, Noto Sans, Noto Sans Symbols/Symbols2/CJK, dann die übrigen, keine Symbolschriften; je Zeichen und Schnitt gemerkt), der Rest bleibt in der Skin-Schrift. Größe (em, ppem), Zeilenbox und Grundlinie kommen von der Skin-Schrift; die Abschnitte folgen einander mit ihren Vorschüben, das Textmaß ist ihre Summe plus k der Skin-Schrift (`layout_mixed`, `layout_with`). Für skaliertes Zeichnen (D3) trägt die Maske die Glyphen aller Abschnitte. Symbolschriften (Symbol-Zeichensatz oder keine Glyphen für `A`–`Z`) bekommen keine Ersatzschrift, dort bleibt das Ersatzkästchen. Hat keine Schrift das Zeichen, ebenfalls das Ersatzkästchen.
 **Tests:** `jam-skin-engine/tests/text.rs`: `stars_fall_back_to_system_font` (Testschrift ohne ★: Sterne aus DejaVu Sans, Breite und Tinte wie Sterne); `fallback_per_character` (in „H★“ bleibt `H` in der Testschrift auf derselben Grundlinie, der Stern folgt; k einmal; U+10FFFD weiter Ersatzkästchen); `fallback_per_character_scaled` (200 %: `H` und Stern gezeichnet); `case22_missing_char_draws_notdef` wieder wie Testfall 22 v0.18, jetzt mit einer Symbolschrift (nur U+E700/U+E701): `B` als Ersatzkästchen, keine Ersatzschrift.
 **Status:** behoben (0.14.1, t141-n1, je Zeichen t141-n2).
+
+## BUG-099 – JAM Dark: Abdocken der Playlist vergrößert das Hauptfenster
+
+**Gemeldet:** Prüfliste 0.14.1 (Projektinhaber, Wayland). Erwartet: Bei JAM Dark (natives ACS5, kein Nachbar übernimmt den Platz) wird das Hauptfenster beim Abdocken um den Playlist-Bereich kleiner (Verhalten seit BUG-083/N10). Beobachtet: es wird größer. Verdacht [UNBESTÄTIGT]: Die N2-Regel „Abdocken behält die Größe, wenn ein Nachbar daneben liegt“ greift fälschlich, oder der leere Dock-Bereich zählt nach N2 in der Mindestgröße nicht mehr, während die Fenstergröße um `detach_delta` falsch herum angepasst wird.
+**Status:** offen (0.14.2).
+
+## BUG-100 – Lesezeichen von Radiosendern: kryptischer Name, nicht in der Bibliothek
+
+**Gemeldet:** Prüfliste 0.14.1. Ein aus der Radio-Playlist hinzugefügtes Lesezeichen erscheint im Lesezeichen-Menü des Hauptfensters mit einem Namen wie `regc-90s90srnb9791660-mp3-192-2459421` (letzter Teil der Stream-Adresse) und fehlt im Reiter „Lesezeichen“ der Musikbibliothek.
+**Erwartet:** Name = Sendername (Titel des Playlist-Eintrags bzw. ICY-Name), Eintrag auch in der Bibliothek.
+**Status:** offen (0.14.2).
+
+## BUG-101 – Lesezeichen von Podcast-Folgen fehlen in der Bibliothek
+
+**Gemeldet:** Prüfliste 0.14.1. Aus der Podcast-Playlist hinzugefügte Lesezeichen erscheinen nicht im Reiter „Lesezeichen“ der Musikbibliothek. Name soll Folgentitel (Podcastname) sein.
+**Status:** offen (0.14.2).
+
+## BUG-102 – Lesezeichen lassen sich nicht mehr entfernen
+
+**Gemeldet:** Prüfliste 0.14.1. Regression [UNBESTÄTIGT, seit wann]. Weder im Hauptfenster-Menü noch in der Bibliothek lässt sich ein Lesezeichen löschen.
+**Status:** offen (0.14.2).
+
+## BUG-103 – Podcast: Player zeigt nur den Podcastnamen, nicht die laufende Folge
+
+**Gemeldet:** Prüfliste 0.14.1. Bei Wiedergabe einer Folge steht oben im Player nur der Titel des Podcasts. Erwartet: Titel der Folge als Titel, Podcastname als Interpret/Album.
+**Status:** offen (0.14.2).
+
+## BUG-104 – Podcast-Playlist: Sortierung nach Datum falsch
+
+**Gemeldet:** Prüfliste 0.14.1. Sortieren nach Datum ergibt nicht die Reihenfolge der Erscheinungsdaten. Verdacht [UNBESTÄTIGT]: Es wird nach Dateidatum/Text statt nach Erscheinungsdatum (`pubDate`) sortiert, oder das Datum wird als Text (RFC 2822) verglichen.
+**Status:** offen (0.14.2).
+
+## BUG-105 – Skin-Editor: `.jamps` erscheinen nicht im Datei-Öffnen-Dialog
+
+**Gemeldet:** Prüfliste 0.14.1. Der Dateibrowser des Skin-Editors zeigt `.jamps`-Dateien nicht an; damit lässt sich z. B. `JAMDark-0.14.1.jamps` nicht öffnen.
+**Status:** offen (0.14.2).
+
+## Wünsche aus der Prüfliste 0.14.1 (0.14.2)
+
+- **W-1 Lautstärkeverlauf einstellbar:** Einstellungen › Wiedergabe: Auswahl „Lautstärkeregler: logarithmisch (Standard) / linear / gehörrichtig (Loudness)“ – die Kennlinien gibt es schon (`VolumeCurve`, bisher nur `--curve`). Sofort wirksam, in der Sitzung gespeichert.
+- **W-2 Podcast-Einträge in der Playlist:** zweite Zeile zeigt bei Podcast-Folgen das Erscheinungsdatum (und Dauer) statt Herkunft/Qualität/Größe; Datum auch als Spalte bzw. Sortierschlüssel sichtbar.
+- **W-3 Lesezeichen mit Typ:** Lesezeichen zeigen ihren Typ (Datei, Podcast, Radio) – Symbol bzw. Kennzeichen im Menü und in der Bibliothek.
+- **W-4 JAM Dark:** Spaltenköpfe der Bibliothek etwas höher.
