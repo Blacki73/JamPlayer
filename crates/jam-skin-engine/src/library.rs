@@ -52,6 +52,11 @@ pub struct LibraryView {
     pub grouping: String,
     /// siehe `grouping`
     pub group_mode: i64,
+    /// N6 (`skin-library.md` v0.2 §3a): Sortierspalte (Index in [`crate::ML_COLUMNS`]) und
+    /// absteigend; `None` = unsortiert (Vorgabe der Ansicht).
+    pub sort: Option<(usize, bool)>,
+    /// N6: Spalten mit wirksamem Filter (Filtersymbol in der Akzentfarbe).
+    pub filtered: Vec<usize>,
     /// Summen der gezeigten Einträge: Dauer (ms) und Größe (Bytes).
     pub total_ms: u64,
     /// siehe `total_ms`
@@ -94,6 +99,10 @@ pub enum LibraryHit {
     Row(usize),
     /// freie Fläche, Kopf oder Bildlaufleiste der Tabelle
     Table,
+    /// N6: Spaltenkopf `k` außerhalb des Filterknopfs (sortiert)
+    Header(usize),
+    /// N6: Filterknopf im Spaltenkopf `k`
+    HeaderFilter(usize),
 }
 
 /// Eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): ganze Leiste, Spur zwischen den

@@ -95,6 +95,10 @@ fn spectrum() -> Element {
 /// Anfangsgröße des Hauptformulars.
 pub const SIZE: (u32, u32) = (120, 58);
 
+/// N6: Farben des Filterknopfs der Bibliothekstabelle (ruhend, wirksamer Filter).
+pub const ML_FILTER_OFF: [u8; 4] = px(90, 90, 90);
+pub const ML_FILTER_ON: [u8; 4] = px(250, 100, 40);
+
 /// Deckende Farbe als BGRA-Pixel.
 pub const fn px(r: u8, g: u8, b: u8) -> [u8; 4] {
     [b, g, r, 255]
@@ -1224,7 +1228,8 @@ fn ml_form() -> Vec<Resource> {
                     .child(font("ColumnHeaderFont"))
                     .child(font("AlphabeticIndexCellFont"))
                     .child(prop("TextureBackgroundHorz", "MLsbBg"))
-                    .child(prop("TextureThumbHorz", "MLsbTh")),
+                    .child(prop("TextureThumbHorz", "MLsbTh"))
+                    .child(prop("ColumnHeaderFilterButton", "MLFilter")),
             )
     };
     let pane = |name: &str, align: &str, min: &str, control: Element| {
@@ -1279,6 +1284,14 @@ fn ml_form() -> Vec<Resource> {
         }),
         image("MLsbBg", 10, 6, 1, |_, _, _| px(70, 70, 70)),
         image("MLsbTh", 10, 6, 1, |_, _, _| px(160, 160, 160)),
+        // N6: Filterknopf, Einzelbild 1 = wirksamer Filter
+        image("MLFilter", 8, 8, 2, |k, _, _| {
+            if k == 0 {
+                ML_FILTER_OFF
+            } else {
+                ML_FILTER_ON
+            }
+        }),
     ]
 }
 

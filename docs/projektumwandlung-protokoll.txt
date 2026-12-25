@@ -6108,3 +6108,21 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Bild, nachher ≤ 8 ms je Eingabe bei 521 echten Dateien. Rückfragen 532 (InitialVisible in Schema
             forms) und 533 (Spaltenköpfe, beobachtet in AIMP: Sortierzyklus, Filter-Popup) beantwortet;
             skin-library.md v0.2; Plan N6.
+
+2026-12-25 Implementierungs-Team: N6 auf t14-n6. (1) Spaltenköpfe der Musikbibliothek nach
+            skin-library.md v0.2 §3a (Antwort 533): Engine meldet Treffer Header(k) und
+            HeaderFilter(k), zeichnet Sortierpfeil (ColumnHeaderSortingArrow, sonst Dreieck)
+            und aktiven Filter (Einzelbild 1 des Filterknopfs); Menüs kennen Kästchen, die
+            beim Anklicken offen bleiben („alle“ führt nach), und liefern die angehakten
+            Einträge zum gewählten Befehl. Player: Sortierzyklus auf/ab/unsortiert, Filter je
+            Spalte (abgewählte Werte), beides je Ansicht (Quelle, Gruppierung), in der Sitzung
+            als library_columns; Filtermenü unter dem Kopf; eigenes Fenster und eingebettet.
+            (2) JAM Dark (Antwort 532, BUG-077): Schema gibt EqualizerFrame, MusicLibraryFrame,
+            InfoBoxWindow master="AIMPMainForm", InitialVisible=False, RegisterInMenu=True,
+            DisplayName; Filtersymbol mit zweitem Einzelbild in Accent1; Form::form_property.
+            (3) CHANGELOG: „Unveröffentlicht (t13-fix)“ in 0.14.0 eingeordnet. Rückfrage 534
+            (Pfeil-Einzelbilder, Akzentfarbe, Popup-Details).
+            Angepasste Tests: jam-session tests/state.rs window_layout_roundtrip (Feld
+            library_columns); neu: mlwin.rs column_headers_sort_and_filter,
+            column_headers_embedded, menu.rs toggle_items_stay_open, winvis.rs
+            jamdark_side_windows_hidden_initially.

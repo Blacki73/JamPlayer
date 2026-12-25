@@ -267,6 +267,18 @@ fn window_layout_roundtrip() {
         library_open: true,
         library_split: Some(180),
         library_grouping: Some(2),
+        // N6: Sortierung und Spaltenfilter je Ansicht
+        library_columns: [(
+            "0:2".to_owned(),
+            jam_session::state::LibraryColumns {
+                sort: Some((4, true)),
+                hidden: [(5, vec!["Jazz".to_owned(), String::new()])]
+                    .into_iter()
+                    .collect(),
+            },
+        )]
+        .into_iter()
+        .collect(),
         // R2c (BUG-058): Zustand je ACS4-Skin
         skin_frames: [(
             "klappen.acs4".to_owned(),

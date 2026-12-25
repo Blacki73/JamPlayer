@@ -248,6 +248,17 @@ pub struct WindowGeom {
 
 /// Fenster der Skin-Oberfläche (U6): Hauptfenster, abgelöste Playlist, Equalizer. `None` =
 /// unbekannt (die Fensterverwaltung wählt).
+/// N6: Sortierung (Spalte, absteigend) und abgewählte Werte je Spalte einer Ansicht der
+/// Bibliothek.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryColumns {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort: Option<(usize, bool)>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hidden: std::collections::BTreeMap<usize, Vec<String>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowLayout {
@@ -288,6 +299,10 @@ pub struct WindowLayout {
     pub library_split: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_grouping: Option<usize>,
+    /// N6 (`skin-library.md` v0.2 §3a): Sortierung und Spaltenfilter der Bibliothek je Ansicht
+    /// (Schlüssel „Quelle:Gruppierung“).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub library_columns: std::collections::BTreeMap<String, LibraryColumns>,
     /// R2c (BUG-058): Zustand je ACS4-Skin (Schlüssel: Dateiname in Kleinbuchstaben) –
     /// eingebettete Playlist und Musikbibliothek sichtbar, Größe des Hauptfensters. Fehlt ein
     /// Eintrag, startet der Skin kompakt.

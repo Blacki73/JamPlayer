@@ -2034,6 +2034,12 @@ impl Form {
         }
     }
 
+    /// Eigenschaft des Formulars im Schema (`skin/forms/form/properties`, z. B.
+    /// `InitialVisible`, `DisplayName`; Antwort 532).
+    pub fn form_property(&self, name: &str) -> Option<&str> {
+        props::value(&self.form_props, name)
+    }
+
     /// Anfangsgröße (`skin-layout.md` §7.3): `InitialSize` aus dem Schema, begrenzt auf
     /// Mindest- und Höchstgröße; ohne `InitialSize` die Mindestgröße.
     pub fn initial_size(&self) -> (u32, u32) {

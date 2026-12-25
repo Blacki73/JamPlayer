@@ -60,6 +60,9 @@ struct ListGeom {
     /// Eingebaute Bildlaufleisten der Tabelle (F6b, BUG-040)
     hbar: Option<crate::library::LibraryBar>,
     vbar: Option<crate::library::LibraryBar>,
+    /// N6: Kopfzeile (beschnitten) und je Spalte Kopf und Filterknopf (Tabelle)
+    header: Rect,
+    heads: Vec<(Rect, Option<Rect>)>,
 }
 
 /// Ein Zeichenschritt einer Liste; jeder mit eigenem Beschnitt.
@@ -355,6 +358,8 @@ impl Form {
         let mut cols_x = 0;
         let mut hbar = None;
         let mut vbar = None;
+        let mut header = Rect::new(0, 0, 0, 0);
+        let mut heads: Vec<(Rect, Option<Rect>)> = Vec::new();
         if table {
             // Kopfzeile (§3.2)
             let head = self.limg(i, "ColumnHeader");
@@ -463,16 +468,59 @@ impl Form {
                     let f = im.frame_rect(0)?;
                     Some((t, f.width as i32, f.height as i32))
                 });
+            // N6 (§3a): Sortierpfeil `ColumnHeaderSortingArrow` (Einzelbild 0 auf, 1 ab
+            // [UNBESTÄTIGT, Rückfrage 534]); ohne Bild ein Dreieck in der Kopfschrift
+            let arrow = self
+                .limg(i, "ColumnHeaderSortingArrow")
+                .and_then(|(t, im)| {
+                    let f = im.frame_rect(0)?;
+                    Some((t, f.width as i32, f.height as i32, im.frame_count()))
+                });
+            let (sort, filtered) = lib.map_or((None, Vec::new()), |l| (l.sort, l.filtered.clone()));
+            header = hclip;
             let mut x = content.x - hs;
             // Köpfe in der Sprache der Oberfläche (Rückfrage 524)
             let texts = crate::uitext::ui_texts();
-            for (&(_, w, has_filter), title) in ML_COLUMNS.iter().zip(texts.columns.iter()) {
+            for (c, (&(_, w, has_filter), title)) in
+                ML_COLUMNS.iter().zip(texts.columns.iter()).enumerate()
+            {
                 let col = Rect::new(x, content.y, w, hh);
                 if let Some((t, _)) = &head {
                     ops.push(Op::Image(t.clone(), 0, col, hclip));
                 }
                 let btn = filter.as_ref().filter(|_| has_filter);
-                let tw = w - b.left - b.right - btn.map_or(0, |f| f.1 + 2);
+                let mut right = x + w - b.right - btn.map_or(0, |f| f.1 + 2);
+                if let Some((_, desc)) = sort.filter(|s| s.0 == c) {
+                    let tclip = col.intersect(&hclip);
+                    match &arrow {
+                        Some((t, aw, ah, frames)) => {
+                            let ar = Rect::new(
+                                right - aw,
+                                content.y + (hh - ah).div_euclid(2),
+                                *aw,
+                                *ah,
+                            );
+                            let k = u32::from(desc && *frames > 1);
+                            ops.push(Op::Image(t.clone(), k, ar, tclip));
+                            right -= aw + 2;
+                        }
+                        None => {
+                            // Dreieck 7 × 4, Spitze nach oben (auf) bzw. unten (ab)
+                            let color = hstyle.color | 0xFF00_0000;
+                            let (ax, ay) = (right - 7, content.y + (hh - 4).div_euclid(2));
+                            for r in 0..4 {
+                                let row = if desc { r } else { 3 - r };
+                                ops.push(Op::Fill(
+                                    Rect::new(ax + r, ay + row, 7 - 2 * r, 1),
+                                    color,
+                                    tclip,
+                                ));
+                            }
+                            right -= 9;
+                        }
+                    }
+                }
+                let tw = right - x - b.left;
                 let trect = Rect::new(
                     x + b.left,
                     content.y + b.top,
@@ -484,6 +532,7 @@ impl Form {
                 if let Some(l) = self.list_text(&hstyle, &shown, trect, tclip, tclip) {
                     ops.push(Op::Text(shown, l, tclip));
                 }
+                let mut btn_rect = None;
                 if let Some((t, bw, bh)) = btn {
                     let br = Rect::new(
                         x + w - b.right - bw,
@@ -491,8 +540,18 @@ impl Form {
                         *bw,
                         *bh,
                     );
-                    ops.push(Op::Image(t.clone(), 0, br, hclip));
+                    // N6: wirksamer Filter → Einzelbild 1 (Akzentfarbe), wenn vorhanden
+                    // [UNBESTÄTIGT, Rückfrage 534]
+                    let k = u32::from(
+                        filtered.contains(&c)
+                            && self
+                                .image_named(&t.image)
+                                .is_some_and(|im| im.frame_count() > 1),
+                    );
+                    ops.push(Op::Image(t.clone(), k, br, hclip));
+                    btn_rect = Some(br);
                 }
+                heads.push((col.intersect(&hclip), btn_rect));
                 x += w;
             }
             if let Some((t, _)) = &head {
@@ -695,6 +754,8 @@ impl Form {
             cols_x,
             hbar,
             vbar,
+            header,
+            heads,
         };
         (ops, Some(geom))
     }
@@ -1060,6 +1121,20 @@ impl Form {
                 let r = first + (d / g.pitch) as usize;
                 (r < len).then_some(r)
             };
+            if g.table && g.header.contains(x, y) {
+                // N6: Filterknopf (etwas großzügiger gefasst) vor dem Kopf
+                for (c, (col, btn)) in g.heads.iter().enumerate() {
+                    if btn.is_some_and(|b| {
+                        Rect::new(b.x - 2, g.header.y, b.w + 4, g.header.h).contains(x, y)
+                    }) {
+                        return Some(LibraryHit::HeaderFilter(c));
+                    }
+                    if col.contains(x, y) {
+                        return Some(LibraryHit::Header(c));
+                    }
+                }
+                return Some(LibraryHit::Table);
+            }
             return Some(if g.table {
                 match lib.and_then(|l| row_at(l.scroll, l.rows.len())) {
                     Some(r) => LibraryHit::Row(r),
@@ -1110,6 +1185,20 @@ impl Form {
                 self.docked
                     .iter()
                     .find_map(|d| d.form.library_rating_at(x, y))
+            })
+    }
+
+    /// N6: Untere Kante der Kopfzeile der Bibliothekstabelle (Lage des Filtermenüs, §3a Nr. 2).
+    pub fn library_header_bottom(&self) -> Option<i32> {
+        self.ml_lists()
+            .find_map(|k| {
+                let g = self.list_geom(k).filter(|g| g.table)?;
+                (g.header.h > 0).then(|| g.header.bottom())
+            })
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.library_header_bottom())
             })
     }
 

@@ -736,6 +736,12 @@ impl FormWindow {
                 Reaction::default()
             }
             MenuOutcome::Chosen(id) => {
+                // N6: angehakte Kästchen (Filter der Bibliothek) vor dem Schließen merken
+                self.forms.ml.menu_checked = self
+                    .menu
+                    .as_mut()
+                    .map(|m| m.take_checked())
+                    .unwrap_or_default();
                 self.menu = None;
                 self.run_menu_command(&id)
             }

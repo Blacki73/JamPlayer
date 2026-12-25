@@ -24,6 +24,7 @@
 //!   Tabelle (F6b, BUG-041, Rückfrage 417). Die Tabelle ist nach
 //!   Dateipfad sortiert, Spalte „#“ ist die Titelnummer.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -33,7 +34,7 @@ use jam_render::window::{
     ExtraSpec, Key, KeyModifiers, PointerButton, PointerEvent, PopupEnv, Reaction, WindowContent,
 };
 use jam_render::Rect;
-use jam_skin_engine::menu::{Mark, MenuItem, MenuStack};
+use jam_skin_engine::menu::{Mark, MenuItem, MenuStack, Toggle};
 use jam_skin_engine::{
     LibraryHit, LibraryView, MenuRequest, PopupMenu, TreeNode, DRAG_THRESHOLD, ML_COLUMNS,
 };
@@ -96,6 +97,8 @@ pub enum MlMenu {
     Grouping,
     /// Nachfrage vor dem Entfernen dieser Dateien
     AskRemove(Vec<PathBuf>),
+    /// N6: Filter der Spalte (Index in `ML_COLUMNS`)
+    Filter(usize),
 }
 
 /// Laufender Druck im Fenster.
@@ -181,6 +184,50 @@ pub struct MlState {
     /// N0: eingebettet – das letzte Mausereignis war keines der Bibliothek (das Hauptfenster
     /// behandelt es weiter)
     pub unhandled: bool,
+    /// N6 (`skin-library.md` v0.2 §3a): Sortierung und Filter je Ansicht (Quelle, Gruppierung)
+    pub columns: BTreeMap<(usize, usize), ColumnState>,
+    /// N6: Zellen aller Zeilen der Ansicht vor den Spaltenfiltern (Werte für das Filtermenü)
+    unfiltered: Arc<Vec<Vec<String>>>,
+    /// N6: Spalte und Werte des offenen Filtermenüs (Reihenfolge der Kästchen)
+    filter_menu: Option<(usize, Vec<String>)>,
+    /// N6: angehakte Kästchen beim zuletzt gewählten Menübefehl
+    pub menu_checked: Vec<String>,
+}
+
+/// N6: Sortierung und Spaltenfilter einer Ansicht.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ColumnState {
+    /// Sortierspalte und absteigend; `None` = Vorgabe der Ansicht
+    pub sort: Option<(usize, bool)>,
+    /// je Spalte die abgewählten Werte (neue Werte bleiben sichtbar)
+    pub hidden: BTreeMap<usize, BTreeSet<String>>,
+}
+
+/// N6: Zeile vor Filter und Sortierung.
+struct RowEntry {
+    cells: Vec<String>,
+    keys: Vec<String>,
+    path: PathBuf,
+    ms: u64,
+    size: u64,
+}
+
+/// N6: Sortierschlüssel je Spalte: Zahlen mit führenden Nullen (Nr., Jahr, Dauer, Bewertung,
+/// letzte Wiedergabe), Texte klein geschrieben.
+fn sort_keys(t: Option<&Track>, cells: &[String]) -> Vec<String> {
+    let num = |v: Option<u64>| v.map(|n| format!("{n:020}")).unwrap_or_default();
+    cells
+        .iter()
+        .enumerate()
+        .map(|(c, cell)| match (c, t) {
+            (0, Some(t)) => num(t.tags.track.map(u64::from)),
+            (6, _) => num(cell.trim().parse().ok()),
+            (8, Some(t)) => num(t.duration_ms),
+            (9 | 10, Some(t)) => num(Some(u64::from(t.stats.rating))),
+            (11, Some(t)) => num(t.stats.last_played.map(|v| v.max(0) as u64)),
+            _ => cell.to_lowercase(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +240,7 @@ struct BuildKey {
     folders: Vec<PathBuf>,
     search: String,
     bookmarks: usize,
+    columns: ColumnState,
 }
 
 impl Default for MlState {
@@ -216,6 +264,10 @@ impl Default for MlState {
             ask: None,
             mouse: (0, 0),
             unhandled: false,
+            columns: BTreeMap::new(),
+            unfiltered: Arc::new(Vec::new()),
+            filter_menu: None,
+            menu_checked: Vec::new(),
         }
     }
 }
@@ -370,6 +422,7 @@ impl MlState {
             folders: folders.to_vec(),
             search: self.search.text.to_lowercase(),
             bookmarks: bookmarks.len(),
+            columns: self.column_state(),
         };
         if let Some((k, at)) = &self.built {
             if *k == key {
@@ -403,8 +456,7 @@ impl MlState {
             hscroll: self.view.hscroll,
             ..LibraryView::default()
         };
-        let mut paths = Vec::new();
-        let mut rows = Vec::new();
+        let mut entries: Vec<RowEntry> = Vec::new();
         self.nodes.clear();
         if self.source == 0 {
             if let Some(lib) = lib {
@@ -517,10 +569,14 @@ impl MlState {
                     if letter.is_some() && artist_letter(t) != letter {
                         continue;
                     }
-                    rows.push(row_cells(t));
-                    v.total_ms += t.duration_ms.unwrap_or(0);
-                    v.total_size += t.size;
-                    paths.push(t.path.clone());
+                    let cells = row_cells(t);
+                    entries.push(RowEntry {
+                        keys: sort_keys(Some(t), &cells),
+                        cells,
+                        path: t.path.clone(),
+                        ms: t.duration_ms.unwrap_or(0),
+                        size: t.size,
+                    });
                 }
             }
         } else {
@@ -543,14 +599,49 @@ impl MlState {
                 {
                     continue;
                 }
-                if let Some(t) = track {
-                    v.total_ms += t.duration_ms.unwrap_or(0);
-                    v.total_size += t.size;
-                }
-                rows.push(cells);
-                paths.push(p.clone());
+                entries.push(RowEntry {
+                    keys: sort_keys(track, &cells),
+                    cells,
+                    path: p.clone(),
+                    ms: track.and_then(|t| t.duration_ms).unwrap_or(0),
+                    size: track.map_or(0, |t| t.size),
+                });
             }
             self.node = None;
+        }
+        // N6 (§3a): Werte vor den Spaltenfiltern; dann filtern und sortieren (stabil, bei
+        // gleichem Schlüssel bleibt die Vorgabe-Reihenfolge)
+        self.unfiltered = Arc::new(entries.iter().map(|e| e.cells.clone()).collect());
+        let cs = key.columns.clone();
+        entries.retain(|e| {
+            cs.hidden
+                .iter()
+                .all(|(c, h)| e.cells.get(*c).is_none_or(|v| !h.contains(v)))
+        });
+        if let Some((c, desc)) = cs.sort {
+            entries.sort_by(|a, b| {
+                let o = a.keys.get(c).cmp(&b.keys.get(c));
+                if desc {
+                    o.reverse()
+                } else {
+                    o
+                }
+            });
+        }
+        v.sort = cs.sort;
+        v.filtered = cs
+            .hidden
+            .iter()
+            .filter(|(_, h)| !h.is_empty())
+            .map(|(c, _)| *c)
+            .collect();
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut paths = Vec::with_capacity(entries.len());
+        for e in entries {
+            v.total_ms += e.ms;
+            v.total_size += e.size;
+            rows.push(e.cells);
+            paths.push(e.path);
         }
         v.rows = Arc::new(rows);
         v.tree_selected = self.node;
@@ -569,6 +660,68 @@ impl MlState {
         };
         self.built = Some((key, Instant::now()));
         true
+    }
+
+    /// N6: Sortierung und Filter der aktuellen Ansicht.
+    pub fn column_state(&self) -> ColumnState {
+        self.columns
+            .get(&(self.source, self.grouping))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn column_state_mut(&mut self) -> &mut ColumnState {
+        self.columns
+            .entry((self.source, self.grouping))
+            .or_default()
+    }
+
+    /// N6 (§3a Nr. 1): Klick auf den Kopf von Spalte `c`: aufsteigend → absteigend →
+    /// unsortiert; eine andere Spalte beginnt mit aufsteigend.
+    pub fn cycle_sort(&mut self, c: usize) {
+        let st = self.column_state_mut();
+        st.sort = match st.sort {
+            Some((k, false)) if k == c => Some((c, true)),
+            Some((k, true)) if k == c => None,
+            _ => Some((c, false)),
+        };
+        self.view.scroll = 0;
+    }
+
+    /// N6 (§3a Nr. 2): unterschiedliche Werte der Spalte `c` (alphabetisch, ohne Rücksicht auf
+    /// Groß-/Kleinschreibung) und ob sie sichtbar sind.
+    pub fn filter_values(&self, c: usize) -> Vec<(String, bool)> {
+        let hidden = self.column_state().hidden.remove(&c).unwrap_or_default();
+        let mut vals: Vec<String> = self
+            .unfiltered
+            .iter()
+            .filter_map(|r| r.get(c).cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        vals.sort_by_key(|v| v.to_lowercase());
+        vals.into_iter()
+            .map(|v| {
+                let on = !hidden.contains(&v);
+                (v, on)
+            })
+            .collect()
+    }
+
+    /// N6 (§3a Nr. 3/5): Filter der Spalte `c` übernehmen: sichtbar sind die Werte `shown`.
+    pub fn set_filter(&mut self, c: usize, values: &[String], shown: &BTreeSet<String>) {
+        let hidden: BTreeSet<String> = values
+            .iter()
+            .filter(|v| !shown.contains(*v))
+            .cloned()
+            .collect();
+        let st = self.column_state_mut();
+        if hidden.is_empty() {
+            st.hidden.remove(&c);
+        } else {
+            st.hidden.insert(c, hidden);
+        }
+        self.view.scroll = 0;
     }
 
     /// Neuaufbau erzwingen (beim nächsten Abgleich).
@@ -1183,6 +1336,19 @@ impl FormWindow {
             (LibraryHit::Table | LibraryHit::Tree, PointerButton::Right) => {
                 ml.menu_request = Some((MlMenu::Context, (x, y)));
             }
+            // N6 (§3a Nr. 1/6): Kopf sortiert, Filterknopf öffnet das Filtermenü
+            (LibraryHit::Header(c), PointerButton::Left) => ml.cycle_sort(c),
+            // Filtermenü unter dem Kopf (§3a Nr. 2)
+            (LibraryHit::HeaderFilter(c), PointerButton::Left) => {
+                let vals = ml.filter_values(c).into_iter().map(|(v, _)| v).collect();
+                ml.filter_menu = Some((c, vals));
+                let below = self
+                    .ml_host()
+                    .and_then(|f| f.library_header_bottom())
+                    .unwrap_or(y);
+                let ml = &mut self.forms.ml;
+                ml.menu_request = Some((MlMenu::Filter(c), (x, below)));
+            }
             _ => {}
         }
         Reaction {
@@ -1597,6 +1763,26 @@ impl FormWindow {
                         .mark(Mark::Radio, k == ml.grouping)
                 })
                 .collect(),
+            MlMenu::Filter(c) => {
+                let vals = ml.filter_values(*c);
+                let all = vals.iter().all(|(_, on)| *on);
+                let mut items =
+                    vec![MenuItem::new("ml.filter.all", tr("ml.filter.all"))
+                        .toggle(Toggle::All, all)];
+                for (k, (v, on)) in vals.iter().enumerate() {
+                    let text = if v.is_empty() {
+                        tr("ml.filter.empty")
+                    } else {
+                        v
+                    };
+                    items
+                        .push(MenuItem::new(&format!("ml.fv:{k}"), text).toggle(Toggle::Item, *on));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::new("ml.filter.ok", tr("ml.filter.ok")).bold());
+                items.push(MenuItem::new("ml.filter.cancel", tr("ml.filter.cancel")));
+                items
+            }
             MlMenu::AskRemove(paths) => vec![
                 MenuItem::new(
                     "ml.ask",
@@ -1697,6 +1883,19 @@ impl FormWindow {
                 }
             }
             "ml.remove.no" => self.forms.ml.ask = None,
+            "ml.filter.cancel" => self.forms.ml.filter_menu = None,
+            "ml.filter.ok" => {
+                let ml = &mut self.forms.ml;
+                if let Some((c, values)) = ml.filter_menu.take() {
+                    let shown: BTreeSet<String> = std::mem::take(&mut ml.menu_checked)
+                        .iter()
+                        .filter_map(|id| id.strip_prefix("ml.fv:")?.parse::<usize>().ok())
+                        .filter_map(|k| values.get(k).cloned())
+                        .collect();
+                    ml.set_filter(c, &values, &shown);
+                    r.redraw = self.ml_redraw();
+                }
+            }
             _ => {
                 if let Some(g) = id.strip_prefix("ml.group:").and_then(|g| g.parse().ok()) {
                     if self.forms.ml.set_grouping(g) {
@@ -2822,5 +3021,246 @@ mod tests {
         assert!(fx.win.ml().view.hscroll < hs);
         // senkrecht blieb dabei, wo es war
         assert_eq!(fx.win.ml().view.scroll, 500 - page);
+    }
+
+    /// N6: erster Punkt der Tabelle mit dem Treffer `want` (flächig gesucht – Köpfe liegen
+    /// nebeneinander).
+    fn header_point(f: &jam_skin_engine::Form, want: LibraryHit) -> (i32, i32) {
+        let r = f.library_rect(true).expect("Tabelle");
+        let pts: Vec<(i32, i32)> = (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| f.library_hit(x, y) == Some(want))
+            .collect();
+        // Mitte der Fläche (Ränder gehören womöglich dem Teiler)
+        let n = pts.len().max(1) as i32;
+        let cx = pts.iter().map(|p| p.0).sum::<i32>() / n;
+        let cy = pts.iter().map(|p| p.1).sum::<i32>() / n;
+        assert!(
+            f.library_hit(cx, cy) == Some(want),
+            "{want:?} nicht gefunden"
+        );
+        (cx, cy)
+    }
+
+    /// N6: Eintrag `k` des offenen Menüs anklicken (Lage relativ zum Menü).
+    fn menu_click(win: &mut FormWindow, k: usize) {
+        let (w, (ry, rh)) = {
+            let l = &win.menu.as_ref().expect("Menü offen").levels()[0];
+            (l.rect.w, l.layout.rows[k])
+        };
+        let (x, y) = (w / 2, ry + rh / 2);
+        win.popup_pointer(0, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.popup_pointer(0, PointerEvent::Released(x, y, PointerButton::Left));
+    }
+
+    /// N6: Haken der Einträge des offenen Menüs.
+    fn menu_marks(win: &FormWindow) -> Vec<(String, bool)> {
+        win.menu.as_ref().unwrap().levels()[0]
+            .items
+            .iter()
+            .filter(|i| i.toggle != Toggle::No)
+            .map(|i| (i.text.clone(), i.mark == Mark::Check))
+            .collect()
+    }
+
+    fn numbers(win: &FormWindow) -> Vec<String> {
+        win.ml().view.rows.iter().map(|r| r[0].clone()).collect()
+    }
+
+    const TRACKS3: [(&str, &str, &str); 3] = [
+        ("Stone", "Rock", "Granite"),
+        ("River Band", "Flow", "Delta"),
+        ("Alpha", "Air", "Rapids"),
+    ];
+
+    /// N6 (`skin-library.md` v0.2 §3a, eigenes Fenster): Kopf sortiert auf → ab → unsortiert,
+    /// Filterknopf öffnet das Kästchenmenü ohne zu sortieren, OK filtert (Zähler folgt,
+    /// Symbol in der Akzentfarbe), Escape und Abbrechen ändern nichts, „alle“ + OK hebt auf;
+    /// der Zustand geht je Ansicht in die Sitzung.
+    #[test]
+    fn column_headers_sort_and_filter() {
+        let mut fx = fixture("n6-headers", &TRACKS3);
+        let win = &mut fx.win;
+        rerender(win);
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        // Sortieren über den Kopf „#“
+        let head = header_point(win.ml_form().unwrap(), LibraryHit::Header(0));
+        let strip = |win: &mut FormWindow| -> Vec<[u8; 4]> {
+            let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+            (head.1 - 3..head.1 + 3)
+                .flat_map(|y| (head.0 - 40..head.0 + 45).map(move |x| (x, y)))
+                .map(|(x, y)| s.pixel(x, y).unwrap())
+                .collect()
+        };
+        let plain = strip(win);
+        click(win, head);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, Some((0, false)));
+        assert_ne!(strip(win), plain, "Sortierpfeil gezeichnet");
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        click(win, head);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, Some((0, true)));
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        click(win, head);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, None);
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        // andere Spalte (Dateiname) beginnt aufsteigend, danach ab
+        let file = header_point(win.ml_form().unwrap(), LibraryHit::Header(1));
+        click(win, file);
+        click(win, file);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, Some((1, true)));
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        // Kopf „File Name“ hat keinen Filterknopf
+        let f = win.ml_form().unwrap();
+        let r = f.library_rect(true).unwrap();
+        assert!(!(r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .any(|(x, y)| f.library_hit(x, y) == Some(LibraryHit::HeaderFilter(1))));
+        // Filterknopf „#“: Menü, Sortierung bleibt
+        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(0));
+        click(win, btn);
+        assert_eq!(
+            win.ml().view.sort,
+            Some((1, true)),
+            "Filterknopf sortiert nicht"
+        );
+        assert_eq!(
+            win.forms.ml.menu_request.as_ref().map(|m| &m.0),
+            Some(&MlMenu::Filter(0))
+        );
+        let at = win.forms.ml.menu_request.as_ref().unwrap().1;
+        let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
+        assert_eq!(at, (btn.0, hb), "Menü unter dem Kopf");
+        assert!(hb > btn.1);
+        win.popups(&ENV);
+        let all = |on: bool| (tr("ml.filter.all").to_owned(), on);
+        let v = |s: &str, on: bool| (s.to_owned(), on);
+        assert_eq!(
+            menu_marks(win),
+            [all(true), v("1", true), v("2", true), v("3", true)]
+        );
+        // „2“ abwählen: Menü bleibt offen, „alle“ folgt
+        menu_click(win, 2);
+        assert!(win.menu.is_some(), "Kästchen schließt das Menü nicht");
+        assert_eq!(
+            menu_marks(win),
+            [all(false), v("1", true), v("2", false), v("3", true)]
+        );
+        // OK (nach der Trennlinie)
+        menu_click(win, 5);
+        assert!(win.menu.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        assert_eq!(win.ml().view.filtered, [0]);
+        assert!(info(win).starts_with("2 / "), "{}", info(win));
+        // Filtersymbol in der Akzentfarbe (Einzelbild 1)
+        let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+        let btn_on = (btn.1 - 4..btn.1 + 4)
+            .flat_map(|y| (btn.0 - 4..btn.0 + 4).map(move |x| (x, y)))
+            .any(|(x, y)| s.pixel(x, y).unwrap() == testskin::ML_FILTER_ON);
+        assert!(btn_on, "Filterknopf in der Akzentfarbe");
+        // erneut öffnen: Zustand wie gefiltert; Escape ändert nichts
+        click(win, btn);
+        win.popups(&ENV);
+        assert_eq!(
+            menu_marks(win),
+            [all(false), v("1", true), v("2", false), v("3", true)]
+        );
+        menu_click(win, 1);
+        win.key(Key::Escape);
+        assert!(win.menu.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        // Abbrechen ändert nichts
+        click(win, btn);
+        win.popups(&ENV);
+        menu_click(win, 3);
+        menu_click(win, 6);
+        assert!(win.menu.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        // Sitzung: je Ansicht (Quelle 0, Gruppierung 0)
+        let l = win.window_layout();
+        let c = &l.library_columns["0:0"];
+        assert_eq!(c.sort, Some((1, true)));
+        assert_eq!(c.hidden[&0], ["2"]);
+        // andere Gruppierung: eigener Zustand (unsortiert, ungefiltert)
+        win.run_menu_command("ml.group:1");
+        rerender(win);
+        assert_eq!(win.ml().view.sort, None);
+        assert!(win.ml().view.filtered.is_empty());
+        win.run_menu_command("ml.group:0");
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        // „alle“ + OK hebt den Filter auf
+        click(win, btn);
+        win.popups(&ENV);
+        menu_click(win, 0);
+        assert_eq!(
+            menu_marks(win),
+            [all(true), v("1", true), v("2", true), v("3", true)]
+        );
+        menu_click(win, 5);
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        assert!(win.ml().view.filtered.is_empty());
+        // Wiederherstellen aus der Sitzung
+        let mut l = win.window_layout();
+        l.library_columns.get_mut("0:0").unwrap().hidden =
+            [(0, vec!["1".to_owned()])].into_iter().collect();
+        win.forms.ml.columns.clear();
+        win.forms.restore(&l);
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "2"]);
+        assert_eq!(win.ml().view.sort, Some((1, true)));
+    }
+
+    /// N6: dasselbe eingebettet (M5-Bauart, Menü am Hauptfenster).
+    #[test]
+    fn column_headers_embedded() {
+        let mut fx = fixture_skin(
+            "n6-embedded",
+            &TRACKS3,
+            &testskin::acs5_forms_embedded_ml(),
+            false,
+        );
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert!(win.ml_embedded());
+        win.update();
+        win.render(size).unwrap();
+        let press = |win: &mut FormWindow, (x, y): (i32, i32)| {
+            win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            win.render(size).unwrap();
+        };
+        let head = header_point(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::Header(0),
+        );
+        press(win, head);
+        press(win, head);
+        assert_eq!(win.ml().view.sort, Some((0, true)));
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        let btn = header_point(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::HeaderFilter(0),
+        );
+        press(win, btn);
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Filtermenü offen");
+        assert_eq!(win.menu_parent, None, "Menü am Hauptfenster");
+        assert_eq!(win.ml().view.sort, Some((0, true)));
+        menu_click(win, 3);
+        menu_click(win, 5);
+        win.update();
+        assert_eq!(numbers(win), ["2", "1"]);
+        assert_eq!(win.ml().view.filtered, [0]);
     }
 }

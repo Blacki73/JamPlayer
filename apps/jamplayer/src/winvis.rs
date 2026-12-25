@@ -422,6 +422,30 @@ mod tests {
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
     }
 
+    /// N6 (BUG-077, Antwort 532): Startzustand der Nebenfenster steht im Schema.
+    #[test]
+    fn jamdark_side_windows_hidden_initially() {
+        // Antwort 532: Equalizer, Bibliothek und Infobox beim ersten Laden verborgen, im Menü
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        for (name, display) in [
+            ("EqualizerFrame", "Equalizer"),
+            ("MusicLibraryFrame", "Music Library"),
+            ("InfoBoxWindow", "Information Box"),
+        ] {
+            let form = jam_skin_engine::Form::load(&built.skin, name).unwrap();
+            assert_eq!(
+                form.form_property("InitialVisible"),
+                Some("False"),
+                "{name}"
+            );
+            assert_eq!(form.form_property("RegisterInMenu"), Some("True"), "{name}");
+            assert_eq!(form.form_property("DisplayName"), Some(display), "{name}");
+        }
+        let main = jam_skin_engine::Form::load(&built.skin, "AIMPMainForm").unwrap();
+        assert_eq!(main.form_property("InitialVisible"), None);
+    }
+
     /// N2 (BUG-077): JAM Dark setzt die Farben der Bibliothekslisten selbst, und zwar dort, wo
     /// die Referenzumgebung sie liest: unter `Style` (`skin-list-controls.md` §3.1), beim
     /// Gruppierungsbaum zusätzlich unter `StyleTreeList` (Rückfrage 509); nichts davon auf
