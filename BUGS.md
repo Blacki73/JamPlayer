@@ -1188,3 +1188,4 @@ Vorlage:
 - W-4: Spaltenköpfe 5 px höher (`theme-jamdark.md` v0.5; Theme-Baukette kennt dafür `content="l,t,r,b"`). Tests: `winvis.rs` `jamdark_library_header_taller`, `jam-tools` `theme`-Test.
 
 - **W-5 JAM Dark:** Spaltenköpfe der Bibliothek noch etwas mehr Innenabstand (Prüfliste 0.14.2; nach W-4 +5 px „ok, aber gerne noch etwas mehr padding“).
+  **Umsetzung (0.14.2, t142-n3):** 10 px höher als in 0.14.1 (Inhaltsabstand oben und unten je 5 px), Text 8 px vom linken und rechten Rand (`content="8,5,8,5"`, `theme-jamdark.md` v0.6, `make themes-gen`). Test: `winvis.rs` `jamdark_library_header_taller` (angepasst: +10 px, Abstände je dpi-Variante).

@@ -1,8 +1,8 @@
-# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.5)
+# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.6)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
 
-**Änderungen:** v0.5: Spaltenköpfe der Bibliothek 5 px höher (§5 Nr. 3, Wunsch W-4 aus der Prüfliste 0.14.1). v0.4: Bildlaufleisten (§5 Nr. 7, BUG-097). v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
+**Änderungen:** v0.6: Spaltenköpfe mit mehr Innenabstand: 10 px höher als in v0.4, Text 8 px vom linken und rechten Rand (§5 Nr. 3, Wunsch W-5 aus der Prüfliste 0.14.2). v0.5: Spaltenköpfe der Bibliothek 5 px höher (§5 Nr. 3, Wunsch W-4 aus der Prüfliste 0.14.1). v0.4: Bildlaufleisten (§5 Nr. 7, BUG-097). v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
 
 ## Quellen
 - Wunsch und Entscheidungen des Projektinhabers vom 2026-12-25:
@@ -97,8 +97,9 @@ nur das Schema tauschen.
    - Abgedockt als eigenes Fenster mit Kopf „Playlist“, Maximieren und Schließen.
 3. **Musikbibliothek (`MusicLibraryFrame`):** Eigenes Fenster bzw. andockbar rechts. Gruppierungsbaum links mit
    Alphabet-Index, Tabelle rechts, Reiter (Lokale Dateien, Lesezeichen, Podcasts), Schnellsuche.
-   - Spaltenköpfe (v0.5, W-4): Höhe = Zeilenhöhe der 10-px-Schrift + 5 px (Inhaltsabstand
-     oben 3 px, unten 2 px im Bild `ML.ColumnHeader`, `content="0,3,0,2"` in `theme.xml`).
+   - Spaltenköpfe (v0.6, W-4/W-5): Höhe = Zeilenhöhe der 10-px-Schrift + 10 px (Inhaltsabstand
+     oben und unten je 5 px), Text 8 px vom linken und rechten Rand (Bild `ML.ColumnHeader`,
+     `content="8,5,8,5"` in `theme.xml`).
 4. **Equalizer (`EqualizerFrame`):**
    - Eigenes Fenster.
    - Ein/Aus, Voreinstellungen, Zurücksetzen.
