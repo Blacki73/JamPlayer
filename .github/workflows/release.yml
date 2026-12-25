@@ -3,23 +3,49 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Manuell (z. B. von main aus) für eine schon vorhandene Version: Eingabe „tag“ = v0.14.0.
+  # Dann gilt diese Workflow-Datei, gebaut wird aber der Stand des Tags.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Versions-Tag, der gebaut und veröffentlicht wird (z. B. v0.14.0)"
+        required: true
 
 permissions:
   contents: write
 
+env:
+  REF: ${{ inputs.tag || github.ref }}
+  TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
+  # Prüfen in derselben Umgebung wie lokal (Containerfile: Debian 12 mit Xvfb, weston, D-Bus,
+  # Encodern für die Testdateien usw.). Der nackte Runner hat diese Pakete nicht, `make ci`
+  # schlug dort fehl.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - name: Testumgebung bauen (Containerfile)
+        run: docker build -t jamplayer-ci -f Containerfile .
+      - name: Prüfen
+        run: docker run --rm -v "$PWD:/src" -w /src jamplayer-ci make ci
+
   packages:
-    # Älteste unterstützte Basis, damit die Pakete auch auf Ubuntu 22.04 / Mint 21 laufen.
+    needs: check
+    # Älteste unterstützte Basis, damit die Pakete auch auf Ubuntu 22.04 / Mint 21 laufen
+    # (glibc); deshalb nicht im Debian-12-Container bauen.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
       - name: Rust-Toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Systempakete (siehe Containerfile)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends make pkg-config binutils ca-certificates curl file libasound2-dev flac vorbis-tools lame
-      - name: Prüfen
-        run: make ci
+      - name: Systempakete (Paketbau)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends make pkg-config binutils ca-certificates curl file libasound2-dev
       - name: Pakete bauen
         run: make dist
       - name: Artefakte
@@ -28,7 +54,7 @@ jobs:
           name: jamplayer-packages
           path: dist/*
       - name: GitHub-Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(env.TAG, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "JamPlayer $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$TAG" dist/* --verify-tag --title "JamPlayer $TAG" --generate-notes

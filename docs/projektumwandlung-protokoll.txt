@@ -6218,3 +6218,9 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-25  Merge t14-n10 (Wiederandocken stellt Aufteilung/Fenstergröße wieder her) und t14-n11 (BUG-091:
             Textumbruch des Meldungsfensters je Takt → Größe zwischengespeichert). Prüfliste 0.14.0 Nachtrag angepasst.
+
+2026-12-25  Release-Workflow repariert: `make ci` lief auf dem nackten ubuntu-22.04-Runner ohne Xvfb, weston,
+            D-Bus, Encoder (Paketliste seit Phase 1 nicht nachgezogen) und schlug fehl. Neu: Job „check“ baut
+            die Testumgebung aus dem Containerfile und führt darin `make ci` aus; Job „packages“ baut wie
+            bisher auf ubuntu-22.04 (glibc). workflow_dispatch mit Eingabe „tag“ baut eine schon vorhandene
+            Version mit der aktuellen Workflow-Datei.
