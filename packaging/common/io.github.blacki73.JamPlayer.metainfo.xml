@@ -18,6 +18,9 @@
     <binary>jamplayer</binary>
   </provides>
   <releases>
+    <release version="0.13.0" date="2026-12-25">
+      <description><p>Testversion „Skalierung“: Skalierung für hochauflösende Bildschirme (automatisch nach dem Desktop, z. B. 130 %, oder von Hand 100–300 %, Kommandozeile --scale) mit scharfer Schrift und Bildvarianten der Skins; eigener Standard-Skin JAM Dark; eigenes Skinformat .jamps (Installation per Doppelklick); Rückmeldung der Bedienelemente in den Dialogen (Hover, Drücken, Fokus); Abdocken der Playlist verkleinert das Hauptfenster, Maximieren wirkt auf das Fenster des Knopfs; Spaltenköpfe der Bibliothek in der Sprache der Oberfläche.</p></description>
+    </release>
     <release version="0.12.0" date="2026-12-24">
       <description><p>Testversion „Feinschliff“: Podcast-Folgen ohne Bewertung; Terminal-Oberfläche mit Funktionstasten-Fußzeile zum Verwalten von Playlisten und Sendertitel; eigenes Equalizer-Fenster für Skins ohne Equalizer-Formular; Messa: Playlist aus-/abdocken ändert die Fensterhöhe; Bibliothek in den Zeilenfarben des Skins; kurze Geräteliste; Wiedergabestrom in PipeWire als „JAM|Player“; Symbol in der Anwendungsleiste unter Wayland auch für das AppImage; geordnetes Beenden bei kill an das AppImage.</p></description>
     </release>
