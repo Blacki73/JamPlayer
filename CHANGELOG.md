@@ -11,7 +11,7 @@ unter Wayland, Bildlaufleisten, fehlende Zeichen.
 
 - **Playlist abdocken in M5 (BUG-095):** Die Bibliothek übernimmt den frei gewordenen Platz,
   das Hauptfenster behält seine Größe (vorher blieb ein durchsichtiger Streifen in
-  Playlist-Breite). Das gilt für Playlist und Bibliothek in einem Teiler wie in M5 und auch,
+  Playlist-Breite). Die abgedockte Playlist öffnet dann neben dem Hauptfenster statt darüber. Das gilt für Playlist und Bibliothek in einem Teiler wie in M5 und auch,
   wenn die Playlist in einer eigenen Spalte mit Bild, Knöpfen, fester Größe, als Seite einer
   Registergruppe oder mit gebundener Sichtbarkeit liegt oder die Bibliothek eine feste Breite
   hat. Andocken stellt die Aufteilung von vorher her.
