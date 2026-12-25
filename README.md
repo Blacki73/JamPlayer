@@ -12,8 +12,10 @@
 
 <img src="manual/images/TerminalUI.png" alt="JAM|Player TerminalUI" width="260">
 <img src="manual/images/JAMDarkPlayer.png" alt="JAM|Player JAMDark" width="160">
-<img src="manual/images/AIMPM5Skin.png" alt="JAM|Player AIMPM5Skin" width="240">
-<img src="manual/images/AIMPPandemicSkin.png" alt="JAM|Player AIMPPandemicSkin" width="160">
+<img src="manual/images/skin-m5.png" alt="JAM|Player with the M5 skin" width="240">
+<img src="manual/images/skin-pandemic.png" alt="JAM|Player with the Pandemic skin" width="160">
+
+<sub>Screenshots: terminal UI, JAM Dark, and the third-party skins M5 and Pandemic running in JAM|Player. The third-party skins and cover art belong to their authors and are not included.</sub>
 
 A skinnable audio player for Linux in pure Rust – a **clean-room reimplementation** of the
 feature set of AIMP, including support for original AIMP skins (ACS3/ACS4/ACS5), its own skin
