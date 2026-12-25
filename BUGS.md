@@ -1068,7 +1068,8 @@ Vorlage:
 
 **Gemeldet:** Prüfliste 0.14.0 Nachtrag; nur über das Hauptmenü möglich. Der Projektinhaber nutzt Wayland.
 **Ursache:** Unter Wayland (xdg-shell) kennt die Anwendung keine Fensterpositionen; das Verschieben macht der Compositor. Die Erkennung „Fenster liegt an der Andockstelle“ (BUG-089) greift deshalb nur unter X11. Bekannte Grenze laut N9-Bericht, nicht in der Prüfliste vermerkt.
-**Status:** offen, Lösungsweg mit dem Projektinhaber klären (0.14.1).
+**Entscheidung (Projektinhaber, 2026-12-25):** Unter Wayland dockt Strg+Ziehen an der Titelzeile/am Griff der abgedockten Playlist an: Das startet ein internes Drag & Drop (eigener MIME-Typ), Loslassen über dem Hauptfenster dockt an. Ziehen ohne Strg verschiebt das Fenster weiter. Unter X11 bleibt das bisherige Verhalten; Strg+Ziehen darf dort ebenfalls wirken.
+**Status:** offen (0.14.1).
 
 ## BUG-097 – JAM Dark: Bibliothek ohne Bildlaufleiste
 
