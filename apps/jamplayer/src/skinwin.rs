@@ -1073,7 +1073,9 @@ pub struct FormWindow {
     /// gezeichnet ist (`JAMPLAYER_TEST_MENU=x,y`; ohne Eingabegerät unter weston).
     test_menu: Option<(i32, i32)>,
     /// BUG-091: Testzugang – Menübefehl nach dem ersten Bild (`JAMPLAYER_TEST_COMMAND`,
-    /// z. B. `about` oder `settings.about`; ohne Eingabegerät unter weston).
+    /// z. B. `about` oder `settings.about`; ohne Eingabegerät unter weston). BUG-099: mehrere
+    /// durch `;` getrennt, je Takt einer; `click:x,y` klickt ins Hauptfenster (logisch),
+    /// `wait` tut nichts. Die Reaktion (z. B. Größenänderung) geht an die Fensterschicht.
     test_command: Option<String>,
     /// Hauptfenster schon einmal gezeichnet.
     rendered: bool,
@@ -2071,16 +2073,6 @@ impl WindowContent for FormWindow {
             if let Some((x, y)) = self.test_menu.take() {
                 self.menu_request = Some((MenuRequest::PlaylistContext(x, y), None));
             }
-            if let Some(c) = self.test_command.take() {
-                if c == "settings.about" {
-                    self.open_settings();
-                    if let Some(p) = self.prefs.as_mut() {
-                        p.page = crate::settingswin::Page::About;
-                    }
-                } else {
-                    self.run_menu_command(&c);
-                }
-            }
         }
         if self.menu.is_none() || self.forms.ml.menu_request.is_some() {
             self.ml_open_menu(env);
@@ -2313,6 +2305,9 @@ impl WindowContent for FormWindow {
         }
         // BUG-083: abgelöste Playlist an ihrer Andockseite eingerastet
         if let Some(r) = self.take_redock() {
+            return r;
+        }
+        if let Some(r) = self.next_test_command() {
             return r;
         }
         // gespeichertes „Immer im Vordergrund“ (V5)
@@ -2823,6 +2818,48 @@ pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";
 /// `JAMPLAYER_DEBUG` gesetzt und weder leer noch `0`.
 pub fn debug_enabled() -> bool {
     std::env::var_os(DEBUG_ENV).is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+impl FormWindow {
+    /// Testzugang (BUG-091, BUG-099): nächsten Befehl aus [`TEST_COMMAND_ENV`] ausführen,
+    /// sobald das Hauptfenster gezeichnet ist und kein Menü offen ist.
+    fn next_test_command(&mut self) -> Option<Reaction> {
+        if !self.rendered || self.menu.is_some() {
+            return None;
+        }
+        let all = self.test_command.take()?;
+        let (c, rest) = all.split_once(';').unwrap_or((all.as_str(), ""));
+        let c = c.trim().to_owned();
+        self.test_command = Some(rest.to_owned()).filter(|r| !r.trim().is_empty());
+        let mut r = match c.as_str() {
+            "settings.about" => {
+                self.open_settings();
+                if let Some(p) = self.prefs.as_mut() {
+                    p.page = crate::settingswin::Page::About;
+                }
+                Reaction::default()
+            }
+            "" | "wait" => Reaction::default(),
+            c if c.starts_with("click:") => match parse_test_menu(&c["click:".len()..]) {
+                Some((x, y)) => {
+                    use jam_render::window::PointerButton;
+                    let a = self.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+                    let b = self.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+                    Reaction {
+                        resize: b.resize.or(a.resize),
+                        ..b
+                    }
+                }
+                None => Reaction::default(),
+            },
+            c => self.run_menu_command(c),
+        };
+        r.redraw = true;
+        if std::env::var_os("JAMPLAYER_DEBUG").is_some() {
+            eprintln!("Testbefehl {c}: Größe {:?} → {:?}", self.size, r.resize);
+        }
+        Some(r)
+    }
 }
 
 /// Umgebungsvariable des Testzugangs für Menübefehle (BUG-091, Wayland-Test ohne Eingabegerät).

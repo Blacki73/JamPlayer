@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.14.2 – Testversion (in Arbeit)
+## 0.14.2 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Lesezeichen speichern ihren Typ (`kind`, „podcast“ bzw. „radio“);
 ältere Versionen übergehen das Feld.
@@ -19,7 +19,13 @@ Rückmeldungen zur Prüfliste 0.14.1.
 - **Podcast-Sortierung (BUG-104):** nach Erscheinungszeitpunkt; „Sortieren nach Datum“
   vergleicht in allen Playlists Zeitpunkte statt Text.
 - **Skin-Editor (BUG-105):** `.jamps` im Öffnen-Dialog und beim Ablegen.
-- **Abdocken in JAM Dark (BUG-099):** Das Hauptfenster wird beim Abdocken nie größer.
+- **Abdocken unter Wayland mit Skalierung (BUG-099):** Auf einem Bildschirm mit Faktor 2
+  (z. B. 4K mit 130 %) verdoppelte sich die Fenstergröße, sobald das Fenster den Bildschirm
+  betrat; nach dem Abdocken der Playlist blieb das Hauptfenster deshalb zu groß, nach einem
+  Neustart wurde es noch größer. Die Fenster behalten jetzt ihre Größe, und das Hauptfenster
+  geht beim Abdocken auf die reine Player-Größe zurück.
+- **Datum der Podcast-Folgen:** in Ortszeit und im Format der Sprache (Deutsch 01.12.2026,
+  Englisch 2026-12-01), ohne Uhrzeit.
 
 ### Neu
 
