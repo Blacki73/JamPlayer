@@ -407,6 +407,9 @@ pub struct Form {
     link_index: HashMap<String, usize>,
     /// H5c: per Klick gesetzte Sichtbarkeit von Objekten (`<Element>.Visible`, `ActivePage`).
     vis_override: HashMap<usize, bool>,
+    /// BUG-082: beim Abdocken verborgener Dock-Bereich → mit ihm verborgene, dadurch leere
+    /// Elternbereiche (ohne Textur und Bedienelemente)
+    undock_hidden: HashMap<usize, Vec<usize>>,
     /// S10 (BUG-065): Bibliothekszeile unter der Maus (`RowColorHoveredText`)
     library_hover: Option<crate::library::LibraryHit>,
     /// H5c: Stelle des letzten Drucks (Menüs von Aktionen ohne `PopupMenu` dort öffnen).
@@ -789,6 +792,7 @@ impl Form {
             name_index: HashMap::new(),
             link_index: HashMap::new(),
             vis_override: HashMap::new(),
+            undock_hidden: HashMap::new(),
             library_hover: None,
             last_press: None,
             pin_writes: HashMap::new(),
@@ -977,6 +981,12 @@ impl Form {
         let node = self.docked_node(name)?;
         let was = self.nodes[node].visible;
         self.vis_override.insert(node, shown);
+        // BUG-082: mit dem Bereich verborgene Elternbereiche wieder nach ihren Bindings
+        if shown {
+            for a in self.undock_hidden.remove(&node).unwrap_or_default() {
+                self.vis_override.remove(&a);
+            }
+        }
         self.refresh_bindings();
         Some(was)
     }
@@ -1053,9 +1063,41 @@ impl Form {
         if let Some(i) = node {
             self.vis_override.insert(i, false);
             self.refresh_bindings();
+            // BUG-082 (M5): Elternbereiche, die dadurch leer sind und nichts zeigen, ebenfalls
+            // verbergen – sonst bliebe dort eine durchsichtige Fläche
+            let mut hidden = Vec::new();
+            let mut cur = self.nodes[i].parent;
+            while let Some(c) = cur {
+                let n = &self.nodes[c];
+                if n.parent.is_none()
+                    || !n.visible
+                    || n.texture.is_some()
+                    || !n.controls.is_empty()
+                    || n.items.iter().any(|&k| self.nodes[k].visible)
+                {
+                    break;
+                }
+                self.vis_override.insert(c, false);
+                hidden.push(c);
+                cur = n.parent;
+            }
+            if !hidden.is_empty() {
+                self.refresh_bindings();
+            }
+            self.undock_hidden.insert(i, hidden);
         }
         self.relayout();
         true
+    }
+
+    /// BUG-082: Wurde Objekt `k` beim Abdocken verborgen (Dock-Bereich oder leerer
+    /// Elternbereich) und ist es noch verborgen?
+    fn hidden_by_undock(&self, k: usize) -> bool {
+        !self.nodes[k].visible
+            && self
+                .undock_hidden
+                .iter()
+                .any(|(&site, list)| site == k || list.contains(&k))
     }
 
     fn docked_folds_horizontally(&self, i: usize) -> bool {
@@ -2723,6 +2765,31 @@ impl Form {
                 }
             };
             placed.push((c, cr));
+        }
+        // BUG-082 (M5): War das beim Abdocken verborgene Objekt das Client-Kind und bleibt
+        // keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (wie AIMP:
+        // „die Bibliothek nimmt die frei gewordene Breite ein“, Befund Spec-Team)
+        if clients.is_empty() && !r.is_empty() {
+            let freed = self.nodes[i].items.iter().any(|&k| {
+                self.hidden_by_undock(k)
+                    && self.nodes[k].background.unwrap_or_default().alignment == Alignment::Client
+            });
+            if let Some((c, cr)) = placed.last_mut().filter(|_| freed) {
+                match self.layout_background(*c).alignment {
+                    Alignment::Left => cr.w += r.w,
+                    Alignment::Right => {
+                        cr.x -= r.w;
+                        cr.w += r.w;
+                    }
+                    Alignment::Top => cr.h += r.h,
+                    Alignment::Bottom => {
+                        cr.y -= r.h;
+                        cr.h += r.h;
+                    }
+                    Alignment::Client => {}
+                }
+                r = Rect::new(r.x, r.y, 0, 0);
+            }
         }
         // `LayoutSplitView` mit genau zwei sichtbaren Kindern, eines `laClient` (§7.14 v0.16):
         // Teilerspur direkt nach dem anderen Kind, auf der Seite des Client-Kinds, quer über

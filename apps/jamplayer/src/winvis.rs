@@ -624,6 +624,57 @@ mod tests {
         assert_eq!(plr.w, testskin::FRAMES_SIDE_PL_W as i32);
     }
 
+    /// BUG-082 (M5, Prüfliste 0.13.0): Playlist-Bereich `laClient` in einem Behälter ohne
+    /// Textur, Bibliothek `laRight` mit fester Breite. Nach dem Abdocken ist der leere Behälter
+    /// verborgen und die Bibliothek nimmt die ganze Breite ein (keine durchsichtige Fläche);
+    /// Klicks in den frei gewordenen Teil treffen die Bibliothek. Andocken stellt alles her.
+    #[test]
+    fn acs4_nested_side_playlist_detach_fills() {
+        use jam_render::window::{PointerButton, WindowContent};
+        let (_, th) = testskin::FRAMES_TOP;
+        let size = (
+            testskin::FRAMES_INITIAL_W.max(testskin::FRAMES_SIDE_PL_W + testskin::FRAMES_SIDE_ML_W),
+            th + testskin::FRAMES_PL_H,
+        );
+        let l = frames_memory(true, size.0, size.1);
+        let mut win = frames_window_variant(&l, testskin::FramesVariant::SideNested);
+        win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
+        let ml_w = mlr.w;
+        assert!(ml_w >= testskin::FRAMES_SIDE_ML_W as i32, "{mlr:?}");
+        assert!(ml_w < size.0 as i32 / 2 + 60, "{mlr:?}");
+        assert_eq!(plr.right(), mlr.x, "Playlist links daneben");
+        assert_eq!(win.form.docked_beside_neighbor("PlaylistFrame"), Some(true));
+        let (x, y) = (10, th as i32 + 5);
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        let r = win.pointer(PointerEvent::Moved(-20, y));
+        assert_eq!(r.resize, Some(size), "Größe bleibt");
+        assert!(win.playlist_detached());
+        let s = win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        assert_eq!(
+            (mlr.x, mlr.w),
+            (0, size.0 as i32),
+            "Bibliothek füllt die Breite"
+        );
+        // keine durchsichtige Fläche, wo die Playlist war
+        let s = s.flattened();
+        let alpha = s.pixel(x, y + 20).map(|p| p[3]);
+        assert_eq!(alpha, Some(255), "Fläche gedeckt");
+        assert_eq!(
+            win.form.class_at(x, y + 20).is_some(),
+            win.form.class_at(mlr.right() - 5, y + 20).is_some()
+        );
+        let r = win.dock_playlist();
+        assert_eq!(r.resize, Some(size), "Größe bleibt beim Andocken");
+        win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
+        assert_eq!(mlr.w, ml_w);
+        assert_eq!(plr.right(), mlr.x);
+    }
+
     /// R2c (BUG-058): eigenes ACS4-Muster mit `PlaylistFrame` und `MusicLibraryFrame` in
     /// Dock-Bereichen und Knöpfen `…Visible` → `Action`. Erster Start ohne gemerkten Zustand:
     /// beide verborgen, Hauptfenster in der Grundgröße (nur der Kopf); die Knöpfe klappen auf

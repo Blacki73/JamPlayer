@@ -1308,7 +1308,7 @@ impl Editor {
 
     /// Rechteck des aufgeklappten Menüs und seiner Einträge.
     pub(super) fn menu_rects(&self, m: Menu) -> (Rect, Vec<(Option<Cmd>, Rect)>) {
-        let a = super::Areas::of(self.size);
+        let a = self.areas();
         let b = match m {
             Menu::File => a.menu_file,
             Menu::Edit => a.menu_edit,

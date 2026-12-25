@@ -1087,6 +1087,9 @@ pub struct FormWindow {
     /// D0a: Druck auf den Kopf (Reiter) bzw. eine freie Fläche des eingebetteten Formulars;
     /// verlässt die Maus mit gedrückter Taste das Hauptfenster, wird abgedockt.
     detach_press: Option<(i32, i32)>,
+    /// BUG-083: abgelöste Playlist bündig an ihre Andockseite gezogen – im nächsten Takt
+    /// andocken
+    redock_pending: bool,
     /// Durchsichtiger Rand des letzten Bilds des Hauptfensters (U6).
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
@@ -1194,6 +1197,7 @@ impl FormWindow {
             scale_restore: None,
             positions: false,
             detach_press: None,
+            redock_pending: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
             fold_docks: skin.compatibility_mode == Some(4)
@@ -1888,6 +1892,8 @@ impl WindowContent for FormWindow {
         } else if self.visual_running() {
             Some(VIS_TICK)
         } else if self.menu.is_some()
+            // BUG-083: anstehendes Wiederandocken auch ohne sonstigen Takt
+            || self.redock_pending
             || self.chooser.is_some()
             || self.qfi_waiting()
             || self.tip_waiting()
@@ -2239,6 +2245,10 @@ impl WindowContent for FormWindow {
                 close: true,
                 ..Reaction::default()
             };
+        }
+        // BUG-083: abgelöste Playlist an ihrer Andockseite eingerastet
+        if let Some(r) = self.take_redock() {
+            return r;
         }
         // gespeichertes „Immer im Vordergrund“ (V5)
         let on_top = self.pending_on_top.take();

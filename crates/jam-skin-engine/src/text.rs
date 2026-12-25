@@ -489,14 +489,13 @@ struct GlyphRun {
     index: u32,
     /// Konturmaßstab logisch: Pixel je Font-Einheit
     scale: f32,
-    /// (Glyphe, Stift) relativ zu `origin`
-    glyphs: Vec<(u16, i32)>,
+    /// (Glyphe, Stift) relativ zu `origin`, ungerundet (Vorschub aus `hmtx`)
+    glyphs: Vec<(u16, f32)>,
     /// Grundlinie relativ zu `origin`
     baseline: i32,
     /// linke obere Ecke der Maske beim Setzen (absolut)
     origin: (i32, i32),
     slant: f32,
-    gray: bool,
     bold: bool,
     /// Linien (y, Dicke, x, Breite) relativ zu `origin`: Unter-/Durchstreichen
     lines: Vec<(i32, i32, i32, i32)>,
@@ -998,15 +997,18 @@ pub fn layout_text_in(
         pen += adv;
     }
     let mut mask = Mask::new(mrect);
-    // D3: Glyphen für das Zeichnen in skalierte Puffer (nur Konturen, ohne Bitmaps)
-    if bitmap_glyphs.is_none() {
-        let mut pen = x0;
+    // D3: Glyphen für das Zeichnen in skalierte Puffer – auch bei eingebetteten Bitmaps,
+    // sofern die Schrift Konturen hat (BUG-079); Stiftlagen ungerundet aus `hmtx`
+    let has_outlines = face.tables().glyf.is_some() || face.tables().cff.is_some();
+    if has_outlines {
+        let mut pen = (x0 - mrect.x) as f32;
         let mut list = Vec::with_capacity(glyphs.len());
-        for (g, adv) in &glyphs {
+        for (g, _) in &glyphs {
             if let Some(g) = g {
-                list.push((g.0, pen - mrect.x));
+                list.push((g.0, pen));
+                pen +=
+                    f32::from(face.glyph_hor_advance(*g).unwrap_or(0)) * s_outline + extra as f32;
             }
-            pen += adv;
         }
         mask.run = Some(Box::new(GlyphRun {
             data: m.file.data.clone(),
@@ -1016,7 +1018,6 @@ pub fn layout_text_in(
             baseline: baseline - mrect.y,
             origin: (mrect.x, mrect.y),
             slant,
-            gray,
             bold: m.synthetic_bold,
             lines: Vec::new(),
             clip: Rect::new(0, 0, mrect.w, mrect.h),
@@ -1198,13 +1199,17 @@ fn raster_device(run: &GlyphRun, at: Rect, pct: u16) -> Option<(Rect, Vec<f32>)>
         return None;
     }
     let face = Face::parse(&run.data, run.index).ok()?;
+    // Glättung nach `gasp` bei der entstehenden Pixelgröße (BUG-079): kleine Schriften, die
+    // bei 100 % einfarbig sind, werden skaliert meist geglättet
+    let dev_ppem = (run.scale * sc * f32::from(face.units_per_em())).round();
+    let gray = gasp_gray(&face, dev_ppem.clamp(1.0, 65535.0) as u16);
     let (ox, oy) = (at.x as f32 * sc, at.y as f32 * sc);
     let mut r = Rasterizer::new(dev.w as usize, dev.h as usize);
     for &(g, pen) in &run.glyphs {
         let mut b = Builder {
             r: &mut r,
             s: run.scale * sc,
-            ox: ox + pen as f32 * sc - dev.x as f32,
+            ox: ox + pen * sc - dev.x as f32,
             oy: oy + run.baseline as f32 * sc - dev.y as f32,
             slant: run.slant,
             start: point(0.0, 0.0),
@@ -1215,7 +1220,7 @@ fn raster_device(run: &GlyphRun, at: Rect, pct: u16) -> Option<(Rect, Vec<f32>)>
     let mut cov = vec![0f32; dev.w as usize * dev.h as usize];
     r.for_each_pixel_2d(|x, y, a| {
         let a = a.clamp(0.0, 1.0);
-        cov[y as usize * dev.w as usize + x as usize] = if run.gray {
+        cov[y as usize * dev.w as usize + x as usize] = if gray {
             a
         } else if a >= 0.5 {
             1.0

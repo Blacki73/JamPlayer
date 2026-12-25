@@ -9,7 +9,7 @@ use jam_render::{Pargb, Rect, Surface};
 use jam_skin_format::image::SkinImage;
 use jam_skin_format::ResourceKind;
 
-use super::{redraw, Areas, Editor, Focus, InspLine, Tab, ROW_H};
+use super::{redraw, Editor, Focus, InspLine, Tab, ROW_H};
 use crate::edit::{PropKey, Step};
 use crate::i18n::{tr, trf};
 use crate::inspect::{Default as Dflt, EditKind, Kind, Row};
@@ -364,7 +364,7 @@ impl Editor {
     // ---------- Flächen ----------
 
     pub(super) fn tex_rects(&self) -> TexRects {
-        let a = Areas::of(self.size);
+        let a = self.areas();
         let p = a.preview;
         let mut r = TexRects::default();
         // zwei Zeilen: Zoom und DPI; Einzelbild und Animation
@@ -729,7 +729,7 @@ impl Editor {
     pub(super) fn draw_tex(&self, s: &mut Surface) {
         let c = &self.palette;
         let look = &self.look;
-        let a = Areas::of(self.size);
+        let a = self.areas();
         ui::fill(s, a.preview, c.field);
         let r = self.tex_rects();
         let Some(t) = &self.tex else { return };

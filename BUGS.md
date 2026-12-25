@@ -883,6 +883,47 @@ Vorlage:
 - Tests: i18n.rs `engine_texts_per_language`; uitext.rs `defaults_are_english`.
 - Komponente(n): Skin-Engine (Bibliothekstabelle, `SearchEdit`), Player (Sprache)
 
+## BUG-079: Schrift wirkt in vielen Skalierungsstufen pixelig (auch im Skin-Editor)
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Ursache: (a) Die Glättung richtete sich nach `gasp` bei der logischen Pixelgröße; kleine Schriften, die bei 100 % einfarbig gezeichnet werden (z. B. 11–13 ppem), blieben auch bei 130/150 % einfarbig – treppig. (b) Schriften mit eingebetteten Bitmaps hatten keinen Glyphenlauf und wurden aus dem 100-%-Bild hochgerechnet (Klötzchen). (c) Die Stiftlagen waren auf ganze logische Pixel gerundete gehintete Vorschübe, skaliert ergab das ungleiche Abstände.
+- Lösung: Beim Zeichnen in skalierte Puffer gilt `gasp` bei der entstehenden Pixelgröße; der Glyphenlauf entsteht für jede Schrift mit Konturen (auch mit Bitmaps), die Stiftlagen ungerundet aus `hmtx`. Bei 100 % bleibt alles wie bisher.
+- Tests: bestehende Text- und Skalierungstests (scaling_d6.rs, text.rs) unverändert grün; Sichtprüfung 100/130/150 %.
+- Komponente(n): Skin-Engine (`text.rs`, `draw_mask`/`raster_device`)
+
+## BUG-080: Seite „Über“ ohne Grafik
+- Status: behoben auf t13-fix (2026-12-25) – Wunsch des Projektinhabers (Prüfliste 0.13.0)
+- Lösung: Logo aus `assets/JAMPlayer-Logo.svg` ganz oben (40 px hoch); `make icons` rastert es als `packaging/common/icons/jamplayer-logo.png` (192 px hoch, scharf bis 480 %), der Player bindet es ein. `assets/JAMPlayerIcon.svg` bleibt unberührt.
+- Tests: settingswin.rs `about_shows_logo`; jam-icons `committed_logo_is_current`.
+- Komponente(n): Einstellungen (Seite „Über“), jam-icons
+
+## BUG-081: Skin-Editor: keine Bildlaufleiste links, rechte Spalte fest, keine Schreibmarke im leeren Filter
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Lösung: Struktur- und Ressourcenliste mit Bildlaufleiste (Schieber ziehen, Klick daneben blättert seitenweise, Rad wie bisher); die Trennlinie zwischen Vorschau und rechter Spalte lässt sich ziehen (280 px bis Vorschau 160 px); das Filterfeld zeigt die Schreibmarke auch leer, sobald die Liste den Fokus hat. Die Breite wird nicht gespeichert (der Editor hat keine eigenen Einstellungen).
+- Tests: tests.rs `filter_caret_when_empty`, `list_scrollbar_and_splitter`.
+- Komponente(n): Skin-Editor (`app.rs`, `app/draw.rs`)
+
+## BUG-082: M5: Abdocken hinterlässt eine durchsichtige Fläche im Hauptfenster; Bibliothek reagiert kaum
+- Status: **teilweise behoben** auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Ursache (nachgestellt im eigenen Muster, ohne M5): Liegt der Dock-Bereich der Playlist als `laClient` in einem eigenen Behälter ohne Textur und die Bibliothek daneben als Randkind (`laRight`/`laLeft`), blieb nach dem Abdocken der leere Behälter stehen bzw. der Client-Platz leer – dort wurde nichts gezeichnet.
+- Lösung: Beim Abdocken werden Elternbereiche, die dadurch leer sind und weder Textur noch Bedienelemente haben, mit verborgen (Andocken zeigt sie wieder). War das verborgene Objekt das Client-Kind und bleibt keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (Befund Spec-Team: „die Bibliothek nimmt die frei gewordene Breite ein“).
+- Offen: „Die Bibliothek reagiert größtenteils nicht“ ließ sich ohne den Skin nicht nachstellen; ob das nur die Fläche betraf, in die geklickt wurde (vorher leer), oder die Bibliothek allgemein, klärt Rückfrage 531.
+- Tests: winvis.rs `acs4_nested_side_playlist_detach_fills` (Muster `FramesVariant::SideNested`).
+- Komponente(n): Skin-Engine (Layout, `undock_hiding_site`), Player (Abdocken)
+
+## BUG-083: Andocken: Zurückziehen dockt nicht wieder an; nach Skinwechsel nicht mehr abdockbar
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0: JAM Dark, Messa, „Dockverhalten allgemein problematisch“)
+- Ursache: (a) Wieder andocken ging nur über das Hauptmenü (Rückfrage 183: eingerastet bleibt die Playlist ein eigenes Fenster). (b) Der Skinwechsel übernahm Formular, Equalizer und weitere Fenster des neuen Skins, behielt aber den Ablösezustand des bisherigen; war die Playlist dort abgelöst, galt sie im neuen Skin als abgelöst und ließ sich nicht abdocken.
+- Lösung: (a) Rastet das abgelöste Fenster bündig an der Seite ein, an der es angedockt war (unten, rechts oder links; Abstand ≤ 8, quer mindestens zur Hälfte überdeckt), dockt es wieder an – sofern es beim letzten Druck in das Fenster bzw. am Ende des Ablöse-Ziehens nicht dort lag (Rückfrage 530). Dazu übernimmt das Hauptfenster beim Ab- und Andocken die neue Größe sofort, nicht erst mit dem nächsten Bild. Die Andockseite wird auch beim Wiederherstellen einer abgelösten Playlist (vor dem ersten Bild) richtig bestimmt. (b) Der Skinwechsel übernimmt das ablösbare Formular des neuen Skins; er beginnt angedockt.
+- Tests: winlayout.rs `drag_back_redocks`, `dock_side_and_flush`, `switch_skin_resets_detachable`, `detach_dock_and_restore` (erweitert); gui.rs `window_resize_detach_snap_restore` (Einrasten jetzt rechts, unten dockt an).
+- Komponente(n): Player (`winlayout.rs`, `menus.rs` Skinwechsel, Takt `external`)
+
+## BUG-084: Tastenkürzel teilweise nur als Kästchen
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Ursache: Die Tastennamen ↑ ↓ ← → (und Bild↑/Bild↓) stehen in der Schrift der eigenen Dialoge nicht; ebenso → in „DSD → PCM“, ↑/↓ im Hinweis des Adressverlaufs und ◀ im Skin-Editor.
+- Lösung: Wörter statt Pfeilzeichen („Pfeil hoch“, „Bild runter“, „Up“, „PgDn“ …).
+- Tests: Sichtprüfung; bestehende Sprachtests (gleiche Schlüssel de/en).
+- Komponente(n): Sprachdateien Player und Skin-Editor
+
 ## Befund Spec-Team zu BUG-061/072/074 (2026-12-24, AIMP 5.40 Referenzumgebung)
 - **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).
 - **Maximieren** in der abgedockten Playlist wirkt auf das Playlist-Fenster (es rückt auf −3,−3 und schaltet in den maximierten Zustand, Kopf ändert sich), nicht auf das Hauptfenster (`u-d.png`; Xvfb ohne Fensterverwaltung ändert die Größe nicht).

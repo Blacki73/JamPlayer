@@ -1,5 +1,28 @@
 # Änderungen
 
+## Unveröffentlicht (t13-fix)
+
+Rückmeldungen zur Prüfliste 0.13.0.
+
+### Behoben
+
+- **Schrift skaliert glatt (BUG-079):** In skalierten Fenstern richtet sich die Glättung nach
+  der entstehenden Pixelgröße; Schriften mit eingebetteten Bitmaps werden aus den Konturen
+  gezeichnet statt hochgerechnet. Gilt für Skins, Dialoge und den Skin-Editor.
+- **Tastenkürzel ohne Kästchen (BUG-084):** Pfeiltasten heißen jetzt „Pfeil hoch“ usw.
+- **Andocken (BUG-083):** Die abgelöste Playlist dockt wieder an, wenn man sie an die Seite des
+  Hauptfensters zieht, an der sie angedockt war (Rückfrage 530). Nach einem Skinwechsel ist die
+  Playlist des neuen Skins wieder abdockbar.
+- **Abdocken ohne Loch (BUG-082):** Liegt die Playlist neben der Bibliothek in einem eigenen
+  Behälter, nimmt die Bibliothek nach dem Abdocken den Platz ein; keine durchsichtige Fläche
+  mehr.
+- **Skin-Editor (BUG-081):** Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt
+  sich an der Trennlinie breiter und schmaler ziehen, Schreibmarke im leeren Filterfeld.
+
+### Neu
+
+- **Logo auf der Seite „Über“ (BUG-080).**
+
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0. Neu in `settings.json` ist

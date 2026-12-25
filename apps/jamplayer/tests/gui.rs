@@ -1671,8 +1671,9 @@ fn drag_by(conn: &RustConnection, root: Window, (x, y): (i32, i32), (dx, dy): (i
 }
 
 /// U6 (`ui-window.md` v0.2): Größe per Ziehen am unteren Rand (Breite fest), Ablösen der
-/// eingebetteten Playlist durch Ziehen, Einrasten unter dem Hauptfenster, gemeinsames
-/// Verschieben, Wiederherstellen nach Neustart.
+/// eingebetteten Playlist durch Ziehen, Einrasten rechts am Hauptfenster, gemeinsames
+/// Verschieben, Wiederherstellen nach Neustart; BUG-083: Einrasten unten (Andockseite) dockt
+/// wieder an.
 #[test]
 #[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
 fn window_resize_detach_snap_restore() {
@@ -1749,15 +1750,18 @@ fn window_resize_detach_snap_restore() {
         "abgelöst und verschoben"
     );
     assert_eq!((pw, ph), (w0, mh - top as u32));
-    // Einrasten: so ziehen, dass die Playlist 5 px unter dem Hauptfenster steht, x 3 daneben
-    let target = (mx + 3, my + top + 5);
+    // Einrasten: so ziehen, dass die Playlist 5 px rechts neben dem Hauptfenster steht, 20 px
+    // tiefer (unten wäre die Andockseite, BUG-083; oben rastete sie am Bildschirmrand ein)
+    let target = (mx + w0 as i32 + 5, my + 20);
     drag_by(
         &conn,
         root,
         (px + 30, py + 20),
         (target.0 - px, target.1 - py),
     );
-    let (px, py, _, _) = wait_geom(pl, "eingerastet", &|g| g.1 == my + top && g.0 == mx + 3);
+    let (px, py, _, _) = wait_geom(pl, "eingerastet", &|g| {
+        g.0 == mx + w0 as i32 && g.1 == my + 20
+    });
     // gemeinsames Verschieben: Hauptfenster an freier Fläche um (+40, +25)
     drag_by(&conn, root, (mx + 5, my + 40), (40, 25));
     let (mx2, my2, _, _) = wait_geom(main, "Hauptfenster verschoben", &|g| g.0 == mx + 40);
@@ -1800,6 +1804,24 @@ fn window_resize_detach_snap_restore() {
     wait_geom(pl, "Playlist wiederhergestellt", &|g| {
         (g.0, g.1, g.2, g.3) == (pg.x, pg.y, pg.w, pg.h)
     });
+    // BUG-083: unter das Hauptfenster ziehen (5 px Abstand) → wieder angedockt
+    drag_by(
+        &conn,
+        root,
+        (pg.x + 30, pg.y + 20),
+        (mx2 + 2 - pg.x, my2 + top + 5 - pg.y),
+    );
+    // Hauptfenster in der Anfangsgröße mit Playlist (wie Andocken über das Menü, Rückfrage 183)
+    wait_geom(main, "wieder angedockt", &|g| g.3 == h0);
+    let t = Instant::now();
+    while find_titled(&conn, root, "Playlist").is_some() {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Fenster „Playlist“ bleibt\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     exit(&mut child, mx2, my2);
     let _ = std::fs::remove_dir_all(&dir);
 }

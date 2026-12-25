@@ -1880,7 +1880,13 @@ pub enum FramesVariant {
     /// nach dem Befund zu M5 (D0d): Playlist (`laLeft`, [`FRAMES_SIDE_PL_W`] breit) neben der
     /// Bibliothek (`laClient`), Reiterleiste wie `StackedTabs`
     Side,
+    /// BUG-082: Playlist-Bereich `laClient` in einem eigenen Behälter ohne Textur (`laClient`),
+    /// daneben die Bibliothek `laRight` mit fester Breite [`FRAMES_SIDE_ML_W`]
+    SideNested,
 }
+
+/// BUG-082: Breite der Bibliothek in [`FramesVariant::SideNested`].
+pub const FRAMES_SIDE_ML_W: u32 = 180;
 
 /// D0a: Höhe der Reiterleiste in [`FramesVariant::StackedTabs`] und [`FramesVariant::Side`].
 pub const FRAMES_TABS_H: u32 = 20;
@@ -1976,6 +1982,29 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
             ),
             site("MLSite", "laClient", "MusicLibraryFrame", None),
         ]),
+        FramesVariant::SideNested => {
+            let mut boxed = item(
+                "LayoutContainer",
+                "PLBox",
+                vec![prop("Alignment", "laClient")],
+            );
+            boxed.children.push(Element::new("items").child(site(
+                "PLSite",
+                "laClient",
+                "PlaylistFrame",
+                Some(format!("{FRAMES_SIDE_PL_W},{FRAMES_PL_H}")),
+            )));
+            layout(vec![
+                top,
+                boxed,
+                site(
+                    "MLSite",
+                    "laRight",
+                    "MusicLibraryFrame",
+                    Some(format!("{FRAMES_SIDE_ML_W},{FRAMES_PL_H}")),
+                ),
+            ])
+        }
     };
     let tabs = variant != FramesVariant::Stacked;
     let frame = |name: &str, tex: &str, with_tabs: bool| {

@@ -9,7 +9,7 @@ use jam_render::{Rect, Surface};
 use jam_skin_format::script::source::{self, SourceError, TokenKind};
 use jam_skin_format::ResourceKind;
 
-use super::{redraw, Areas, Cmd, Editor, Focus, Tab, ROW_H};
+use super::{redraw, Cmd, Editor, Focus, Tab, ROW_H};
 use crate::i18n::{tr, trf};
 use crate::script;
 use crate::ui;
@@ -64,7 +64,7 @@ pub struct ScriptRects {
 
 impl Editor {
     pub(super) fn script_rects(&self) -> ScriptRects {
-        let a = Areas::of(self.size);
+        let a = self.areas();
         let all = Rect::new(
             a.preview.x,
             a.preview.y,
