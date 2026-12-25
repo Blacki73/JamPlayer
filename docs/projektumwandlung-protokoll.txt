@@ -6065,3 +6065,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             dock_side_and_flush, switch_skin_resets_detachable, settingswin.rs about_shows_logo,
             jam-icons committed_logo_is_current, Skin-Editor tests.rs filter_caret_when_empty,
             list_scrollbar_and_splitter.
+
+2026-12-25  Merge t13-fix (Prüfliste 0.13.0 des Projektinhabers direkt an den Agenten: BUG-079–084; make ci grün,
+            1366 Tests) in neuen Branch testversion-0.14. Rückfrage 530 bestätigt; 531: Spec-Team prüft M5 –
+            eingebettete Bibliothek leer, Gruppierung ohne Wirkung, Escape schließt Menü nicht (Plan N0).

@@ -908,6 +908,7 @@ Vorlage:
 - Lösung: Beim Abdocken werden Elternbereiche, die dadurch leer sind und weder Textur noch Bedienelemente haben, mit verborgen (Andocken zeigt sie wieder). War das verborgene Objekt das Client-Kind und bleibt keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (Befund Spec-Team: „die Bibliothek nimmt die frei gewordene Breite ein“).
 - Offen: „Die Bibliothek reagiert größtenteils nicht“ ließ sich ohne den Skin nicht nachstellen; ob das nur die Fläche betraf, in die geklickt wurde (vorher leer), oder die Bibliothek allgemein, klärt Rückfrage 531.
 - Tests: winvis.rs `acs4_nested_side_playlist_detach_fills` (Muster `FramesVariant::SideNested`).
+- Befund Spec-Team (2026-12-25, Rückfrage 531): (1) eingebettete Bibliothek bleibt leer, obwohl Bibliotheksordner gesetzt sind (Messa mit eigenem Fenster zeigt die Titel); (2) Gruppierungswahl führt Beschriftung nicht nach („No grouping“ bleibt, englisch); (3) Escape schließt das Gruppierungsmenü nicht.
 - Komponente(n): Skin-Engine (Layout, `undock_hiding_site`), Player (Abdocken)
 
 ## BUG-083: Andocken: Zurückziehen dockt nicht wieder an; nach Skinwechsel nicht mehr abdockbar
