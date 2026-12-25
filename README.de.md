@@ -11,6 +11,11 @@
 > sondern mit einer Kopie.** Eine Sicherung von `~/.config/jamplayer` vor jedem Update ist
 > ebenfalls ratsam.
 
+<img src="manual/images/TerminalUI.png" alt="JAM|Player TerminalUI" width="260">
+<img src="manual/images/JAMDarkPlayer.png" alt="JAM|Player JAMDark" width="160">
+<img src="manual/images/AIMPM5Skin.png" alt="JAM|Player AIMPM5Skin" width="240">
+<img src="manual/images/AIMPPandemicSkin.png" alt="JAM|Player AIMPPandemicSkin" width="160">
+
 Skinfähiger Audioplayer für Linux in reinem Rust – eine **Cleanroom-Neuimplementierung**
 des Funktionsumfangs von AIMP, inklusive Unterstützung der originalen AIMP-Skins
 (ACS3/ACS4/ACS5), eines eigenen Skinformats `.jamps` und eines eigenen Skin-/Theme-Editors.
@@ -271,17 +276,17 @@ Skin-Editor“) bzw. `JamSkinEditor-0.14.0-x86_64.AppImage [DATEI]`; `--help`, `
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
 Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`. `--scale auto|PROZENT` setzt die Skalierung; ohne Angabe gilt die Einstellung `ui_scale` des Players.
 
-| Bereich | Tasten |
-|---|---|
-| Datei | Strg+N neuer Skin, Strg+O öffnen, Strg+S speichern (ACS5), Strg+Umschalt+S speichern unter, Strg+Q beenden |
-| Rückgängig | Strg+Z, Strg+Y bzw. Strg+Umschalt+Z (unbegrenzt; Menü zeigt den Schritt) |
-| Liste | Tippen filtert, ↑/↓, Bild ↑/↓, Pos1/Ende wählen, ←/→ klappen, Tab zum Inspektor |
-| Elemente | Einfg anlegen, Entf löschen, F2 umbenennen, Strg+D duplizieren, Alt+Pfeile verschieben, Strg+C/X/V kopieren/ausschneiden/einfügen (auch zwischen Fenstern und Skins), Strg+Umschalt+N neues Formular, Menü „Bearbeiten › Formular klonen …“ |
-| Inspektor | Eingabe/F2 öffnet den Editor des Werts, Entf setzt auf die Vorgabe zurück |
-| Vorschau | Klick wählt, Ziehen verschiebt, Griffe ändern die Größe, Pfeile 1 px (Umschalt 10 px), Strg+Klick oder Rahmen wählt mehrere, Strg+G Raster, Menü „Anordnen“ (ausrichten, verteilen), Escape bricht ab |
-| Ressourcen | Strg+I importieren, Strg+E exportieren (Strg+Umschalt+E alle), Menü „Ressourcen“ (ersetzen, umbenennen, löschen, ungenutzte finden) |
-| Textur | Enter/Strg+T öffnet, Strg+Plus/Minus bzw. Strg+Rad zoomt, Strg+P spielt Einzelbilder ab, Escape schließt |
-| Skript | Enter/Strg+T öffnet, Strg+F suchen, Strg+G zum Fehler, Tab/Umschalt+Tab einrücken, Strg+H Handler anlegen, Escape schließt |
+| Bereich    | Tasten                                                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Datei      | Strg+N neuer Skin, Strg+O öffnen, Strg+S speichern (ACS5), Strg+Umschalt+S speichern unter, Strg+Q beenden                                                                                                                                  |
+| Rückgängig | Strg+Z, Strg+Y bzw. Strg+Umschalt+Z (unbegrenzt; Menü zeigt den Schritt)                                                                                                                                                                    |
+| Liste      | Tippen filtert, ↑/↓, Bild ↑/↓, Pos1/Ende wählen, ←/→ klappen, Tab zum Inspektor                                                                                                                                                             |
+| Elemente   | Einfg anlegen, Entf löschen, F2 umbenennen, Strg+D duplizieren, Alt+Pfeile verschieben, Strg+C/X/V kopieren/ausschneiden/einfügen (auch zwischen Fenstern und Skins), Strg+Umschalt+N neues Formular, Menü „Bearbeiten › Formular klonen …“ |
+| Inspektor  | Eingabe/F2 öffnet den Editor des Werts, Entf setzt auf die Vorgabe zurück                                                                                                                                                                   |
+| Vorschau   | Klick wählt, Ziehen verschiebt, Griffe ändern die Größe, Pfeile 1 px (Umschalt 10 px), Strg+Klick oder Rahmen wählt mehrere, Strg+G Raster, Menü „Anordnen“ (ausrichten, verteilen), Escape bricht ab                                       |
+| Ressourcen | Strg+I importieren, Strg+E exportieren (Strg+Umschalt+E alle), Menü „Ressourcen“ (ersetzen, umbenennen, löschen, ungenutzte finden)                                                                                                         |
+| Textur     | Enter/Strg+T öffnet, Strg+Plus/Minus bzw. Strg+Rad zoomt, Strg+P spielt Einzelbilder ab, Escape schließt                                                                                                                                    |
+| Skript     | Enter/Strg+T öffnet, Strg+F suchen, Strg+G zum Fehler, Tab/Umschalt+Tab einrücken, Strg+H Handler anlegen, Escape schließt                                                                                                                  |
 
 ## Bekannte Einschränkungen
 
@@ -319,15 +324,15 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`. `--
 Prüfliste des Spec-Teams (Bildvergleich mit dem Original in der Referenzumgebung; Anteil
 abweichender Pixel). Die Skins gehören ihren Autoren und liegen nicht bei.
 
-| Zustand | Skin | Abweichung |
-|---|---|---|
-| gestoppt mit Playlist | Pandemic | 0,17 % |
-| | Bliss 4K | 1,6 % |
-| | Fantasy | 1,2 % |
-| | WMP8 | 4,4 % |
-| Ruhebild | Obsidian AIO, EuphoriaLux, WMP8, WMP12BetaX | 0 % |
-| | GPM, WMP11, Pandemic | < 0,01 % |
-| | Fantasy, WMP11Beta | < 0,04 % |
-| | WMP9 | 0,12 % |
-| | Bliss | 0,25 % |
-| | M5 | 0,55 % |
+| Zustand               | Skin                                        | Abweichung |
+| --------------------- | ------------------------------------------- | ---------- |
+| gestoppt mit Playlist | Pandemic                                    | 0,17 %     |
+|                       | Bliss 4K                                    | 1,6 %      |
+|                       | Fantasy                                     | 1,2 %      |
+|                       | WMP8                                        | 4,4 %      |
+| Ruhebild              | Obsidian AIO, EuphoriaLux, WMP8, WMP12BetaX | 0 %        |
+|                       | GPM, WMP11, Pandemic                        | < 0,01 %   |
+|                       | Fantasy, WMP11Beta                          | < 0,04 %   |
+|                       | WMP9                                        | 0,12 %     |
+|                       | Bliss                                       | 0,25 %     |
+|                       | M5                                          | 0,55 %     |
