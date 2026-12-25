@@ -19,6 +19,7 @@ use jam_skin_format::{Resource, ResourceKind, Skin};
 
 const TAHOMA: &str = "/usr/share/wine/fonts/tahoma.ttf";
 const TAHOMA_BOLD: &str = "/usr/share/wine/fonts/tahomabd.ttf";
+const DEJAVU: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 const LIBERATION: &str = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
 
 /// Prüft, ob die Schriftdateien da sind; sonst Hinweis und `false`.
@@ -2596,11 +2597,13 @@ fn button_shadow_allowance_table() {
     }
 }
 
-/// Testfall 22 (v0.18): TextDisplay mit der Symbolschrift; fehlende Zeichen (`B`, „…“,
-/// privater Bereich) → je die Ersatzglyphe der Schrift (Vorschub 500), kein Rückgriff auf
-/// andere Schriften.
+/// Testfall 22 (v0.18), seit BUG-098 (Auftrag 0.14.1/N1, Rückfrage 537) geändert: TextDisplay
+/// mit der Symbolschrift `Sym` (hat nur `H`). Fehlende Zeichen setzt eine installierte
+/// Ersatzschrift, die alle Zeichen des Texts hat (hier DejaVu Sans, falls vorhanden; der ganze
+/// Text wechselt). Nur ein Zeichen, das keine Schrift hat, zeichnet weiter die Ersatzglyphe
+/// der Schrift (Vorschub 500 → 10 bei ppem 20; Rechteck 50…450 × 0…300 → 8 × 6).
 #[test]
-fn case22_missing_char_draws_notdef() {
+fn case22_missing_char_falls_back_else_notdef() {
     let run = |text: &str| {
         let doc = form_doc(vec![control(
             "TextDisplay",
@@ -2619,20 +2622,66 @@ fn case22_missing_char_draws_notdef() {
         let (f, _) = load(&skin(doc, vec![], sym_res()), (200, 40));
         f.text_layout(node(&f, "T")).unwrap().1
     };
-    // ppem 20: `H` Vorschub 12, Ersatzglyphe 10; k = 6
-    let b = run("B");
-    let ink = b.ink().expect("Ersatzglyphe gezeichnet");
-    assert_eq!((b.advance, b.measure), (10, 16));
-    // Rechteck 50…450 × 0…300 → 8 breit, 6 hoch, auf der Grundlinie
+    // `H` hat die Schrift selbst
+    let h = run("H");
+    assert_eq!(h.font_origin, "sym.ttf");
+    // Zeichen aus der höchsten Ebene des privaten Bereichs hat keine Schrift: Ersatzglyphe
+    let none = run("\u{10FFFD}");
+    assert_eq!(none.font_origin, "sym.ttf");
+    let ink = none.ink().expect("Ersatzglyphe gezeichnet");
+    assert_eq!((none.advance, none.measure), (10, 16));
     assert_eq!((ink.w, ink.h), (8, 6), "{ink:?}");
-    assert_eq!(ink.y + ink.h, b.baseline, "{ink:?}");
-    let h = run("H").ink().unwrap();
-    assert!(h.h > ink.h);
-    // `H…B`: Vorschub 12 + 10 + 10
-    let t = run("H\u{2026}B");
-    assert_eq!((t.advance, t.measure), (32, 38));
-    // Zeichen des privaten Bereichs ebenso
-    assert_eq!(run("\u{F8AC}").advance, 10);
+    assert_eq!(ink.y + ink.h, none.baseline, "{ink:?}");
+    if !fonts_present(&[DEJAVU]) {
+        return;
+    }
+    // `B` fehlt: ganzer Text in DejaVu Sans, echtes `B` (höher als die Ersatzglyphe)
+    let b = run("HB");
+    assert!(b.font_origin.contains("DejaVuSans"), "{}", b.font_origin);
+    assert!(b.ink().unwrap().h > 6);
+}
+
+/// BUG-098 (Messa): Die Bewertung „★★★☆☆“ in einer Schrift ohne ★/☆ zeigt keine Kästchen,
+/// sondern Sterne aus der Ersatzschrift – über alle Wege, die Text messen und zeichnen
+/// (Textmaß, gezeichnete Breite).
+#[test]
+fn stars_fall_back_to_system_font() {
+    if !fonts_present(&[DEJAVU]) {
+        return;
+    }
+    let db = FontDb::from_skin(&skin(form_doc(vec![]), vec![], sym_res()));
+    let st = text::TextStyle {
+        family: "Sym".into(),
+        height: -20,
+        color: -1i32 as u32,
+        bold: false,
+        italic: false,
+        underline: false,
+        strikeout: false,
+        shadow: None,
+        halign: text::HAlign::Left,
+        valign: text::VAlign::Top,
+        bitmaps: true,
+        mono_hinting: false,
+        embedded_fonts: true,
+        smooth: false,
+    };
+    let l = text::layout_text(
+        &db,
+        &st,
+        "\u{2605}\u{2605}\u{2605}\u{2606}\u{2606}",
+        Rect::new(0, 0, 300, 40),
+        Rect::new(0, 0, 300, 40),
+    )
+    .unwrap();
+    assert!(l.font_origin.contains("DejaVuSans"), "{}", l.font_origin);
+    // fünf Sterne, je deutlich breiter als die Ersatzglyphe (10) und hoch
+    assert!(l.advance > 5 * 10, "{}", l.advance);
+    let ink = l.ink().unwrap();
+    assert!(ink.h > 10 && ink.w > 50, "{ink:?}");
+    assert!(text::measure(&db, &st, "\u{2605}").is_some_and(|m| m > 10));
+    let one = text::drawn_width(&db, &st, "\u{2605}").unwrap();
+    assert!(one > 10, "{one}");
 }
 
 /// `skin-list-controls.md` v0.10 §2.4/§2.2: Das SearchEdit findet keine eingebetteten

@@ -3164,6 +3164,58 @@ mod tests {
         assert_eq!(win.ml().view.sort, Some((1, false)));
     }
 
+    /// BUG-097 (`theme-jamdark.md` §5.3 v0.4): In JAM Dark sind die Bildlaufleisten der
+    /// Bibliothek sichtbar – Tabelle und Baum haben eine Leiste, deren Schieber sich deutlich
+    /// von Spur und Liste abhebt (vorher Schieber `#303036` auf Spur `#222226`: unsichtbar).
+    #[test]
+    fn jamdark_library_scrollbars_visible() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let out = std::env::temp_dir().join(format!("jam-bug097-{}.jamps", std::process::id()));
+        jam_tools::theme::build_to(&dir, &out).unwrap();
+        let bytes = std::fs::read(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let tracks: Vec<(String, String, String)> = (0..80)
+            .map(|k| {
+                (
+                    format!("Interpret {k:02}"),
+                    format!("Album {k}"),
+                    format!("Titel {k}"),
+                )
+            })
+            .collect();
+        let tracks: Vec<(&str, &str, &str)> = tracks
+            .iter()
+            .map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str()))
+            .collect();
+        let mut fx = fixture_skin("bug097", &tracks, &bytes, true);
+        let win = &mut fx.win;
+        win.run_menu_command("ml.group:1");
+        win.update();
+        assert!(win.extra_windows(&ENV).iter().any(|s| s.key == ML_KEY));
+        let s = win.render_extra(ML_KEY, (800, 500)).unwrap();
+        let m = win.ml_host().unwrap().library_metrics();
+        let lum = |c: Option<[u8; 4]>| {
+            let c = c.unwrap();
+            (u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2])) as i32 / 3
+        };
+        for (what, bar) in [("Tabelle", m.vbar), ("Baum", m.tree_vbar)] {
+            let v = bar.unwrap_or_else(|| panic!("{what}: senkrechte Leiste"));
+            let thumb = lum(s.pixel(v.thumb.x + v.thumb.w / 2, v.thumb.y + v.thumb.h / 2));
+            let ty = if v.thumb.bottom() + 4 < v.track.bottom() {
+                v.track.bottom() - 2
+            } else {
+                v.track.y + 1
+            };
+            let track = lum(s.pixel(v.track.x + v.track.w / 2, ty));
+            let list = lum(s.pixel(v.bar.x - 6, v.bar.y + v.bar.h / 2));
+            assert!(
+                (thumb - track).abs() >= 60 && (thumb - list).abs() >= 60,
+                "{what}: Schieber {thumb}, Spur {track}, Liste {list}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&fx.dir);
+    }
+
     /// BUG-087: Senkrechte Leiste auch am Gruppierungsbaum – im eigenen Fenster und
     /// eingebettet: Klick in die Spur blättert eine Seite, der Schieber zieht bis ans Ende, das
     /// Mausrad über der Leiste rollt den Baum.

@@ -1414,6 +1414,50 @@ pub fn acs5_ml_before_playlist() -> Vec<u8> {
 /// Formular `playlistframe` klein geschrieben wie in M5, Breite [`SPLIT_PL_W`]), rechts `ml`
 /// (`laClient`). Abgedockt übernimmt `ml` den Platz.
 pub fn acs5_ml_beside_playlist() -> Vec<u8> {
+    acs5_m5_variant(M5Variant::Split)
+}
+
+/// N10: Breite des Dock-Bereichs der Playlist in [`acs5_ml_beside_playlist`].
+pub const SPLIT_PL_W: i32 = 50;
+
+/// BUG-095: Aufbauten, in denen die Playlist (`playlistframe`) neben der Bibliothek (`ml`)
+/// liegt – wie M5 aufgebaut sein kann. Die Spalte der Playlist heißt `PLCol` (außer bei
+/// [`M5Variant::Split`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum M5Variant {
+    /// `LayoutSplitView`: Dock-Bereich `laLeft`, `ml` `laClient` (N10)
+    Split,
+    /// Spalte `laLeft` mit fester Breite, Bild und Knopf, darin der Dock-Bereich; `ml` `laClient`
+    FixedColumn,
+    /// Spalte `laClient` mit Bild; `ml` `laRight` mit fester Breite
+    FixedLibrary,
+    /// Spalte `laLeft`, `ml` `laRight` mit fester Breite, kein `laClient`
+    SideBoth,
+    /// wie `FixedLibrary`, Sichtbarkeit der Spalte per Binding an `playlistframe.Docked`
+    Bound,
+    /// Spalte ist eine `LayoutTabbedGroup` (Bild) mit einer Seite, darin der Dock-Bereich
+    Tabbed,
+    /// Spalte `laLeft` und `ml` `laClient` mit Rändern (`AlignmentMargins`)
+    Margins,
+    /// `LayoutSplitView` aus Spalte `laLeft` (Bild, Knopf, darin der Dock-Bereich) und `ml`
+    Split2,
+}
+
+impl M5Variant {
+    pub const ALL: [M5Variant; 8] = [
+        M5Variant::Split,
+        M5Variant::FixedColumn,
+        M5Variant::FixedLibrary,
+        M5Variant::SideBoth,
+        M5Variant::Bound,
+        M5Variant::Tabbed,
+        M5Variant::Margins,
+        M5Variant::Split2,
+    ];
+}
+
+/// BUG-095: Muster [`M5Variant`] (auf Grundlage von [`acs5_forms_embedded_ml_as`]`("ml")`).
+pub fn acs5_m5_variant(v: M5Variant) -> Vec<u8> {
     let data = acs5_forms_embedded_ml_as("ml");
     let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
     for r in &mut s.resources {
@@ -1443,33 +1487,173 @@ pub fn acs5_ml_beside_playlist() -> Vec<u8> {
                     ],
                 )
             };
-            let mut split = item(
-                "LayoutSplitView",
-                "Split",
+            let with_items = |mut e: Element, list: Vec<Element>| {
+                let mut it = Element::new("items");
+                it.children = list;
+                e.children.push(it);
+                e
+            };
+            let pl_site = || site("Site", "laClient", "40,40", "playlistframe");
+            let column = |class: &str, align: &str, extra: Vec<Element>, button: bool| {
+                let mut props = vec![prop("Alignment", align)];
+                props.extend(extra);
+                let mut c = item(class, "PLCol", props);
+                if button {
+                    c.children.push(Element::new("controls").child(button_at(
+                        "PLBtn",
+                        (2, 2, 12, 12),
+                        "acPlayerStop",
+                    )));
+                }
+                c
+            };
+            let fixed_w = |w: i32| {
                 vec![
-                    prop("Alignment", "laClient"),
-                    prop("TextureSplitter", "MLSplit"),
+                    prop("SizeMinimal", &format!("{w},40")),
+                    prop("SizeMaximal", &format!("{w},4000")),
+                ]
+            };
+            let ml_client = || site("MLSite", "laClient", "20,40", "ml");
+            let ml_fixed = || {
+                let mut e = site("MLSite", "laRight", "200,40", "ml");
+                if let Some(p) = e.children.iter_mut().find(|c| c.name == "properties") {
+                    p.children.push(prop("SizeMaximal", "200,4000"));
+                }
+                e
+            };
+            let added: Vec<Element> = match v {
+                M5Variant::Split => {
+                    let split = item(
+                        "LayoutSplitView",
+                        "Split",
+                        vec![
+                            prop("Alignment", "laClient"),
+                            prop("TextureSplitter", "MLSplit"),
+                        ],
+                    );
+                    vec![with_items(
+                        split,
+                        vec![
+                            site(
+                                "Site",
+                                "laLeft",
+                                &format!("{SPLIT_PL_W},40"),
+                                "playlistframe",
+                            ),
+                            ml_client(),
+                        ],
+                    )]
+                }
+                M5Variant::FixedColumn => {
+                    let mut extra = fixed_w(90);
+                    extra.push(prop("Texture", "PL"));
+                    vec![
+                        with_items(
+                            column("LayoutContainer", "laLeft", extra, true),
+                            vec![pl_site()],
+                        ),
+                        ml_client(),
+                    ]
+                }
+                M5Variant::FixedLibrary => vec![
+                    ml_fixed(),
+                    with_items(
+                        column(
+                            "LayoutContainer",
+                            "laClient",
+                            vec![prop("Texture", "PL")],
+                            true,
+                        ),
+                        vec![pl_site()],
+                    ),
                 ],
-            );
-            split.children.push(
-                Element::new("items")
-                    .child(site(
-                        "Site",
-                        "laLeft",
-                        &format!("{SPLIT_PL_W},40"),
-                        "playlistframe",
-                    ))
-                    .child(site("MLSite", "laClient", "20,40", "ml")),
-            );
-            items.children.push(split);
+                M5Variant::SideBoth => vec![
+                    with_items(
+                        column("LayoutContainer", "laLeft", fixed_w(90), false),
+                        vec![pl_site()],
+                    ),
+                    ml_fixed(),
+                ],
+                M5Variant::Bound => {
+                    let bind = Element::new("property").attr("name", "Bindings").child(
+                        Element::new("link")
+                            .attr("Source", "playlistframe")
+                            .attr("SourcePin", "Docked")
+                            .attr("TargetPin", "Visibility"),
+                    );
+                    vec![
+                        ml_fixed(),
+                        with_items(
+                            column(
+                                "LayoutContainer",
+                                "laClient",
+                                vec![prop("Texture", "PL"), bind],
+                                false,
+                            ),
+                            vec![pl_site()],
+                        ),
+                    ]
+                }
+                M5Variant::Tabbed => {
+                    let mut extra = fixed_w(90);
+                    extra.push(prop("Texture", "PL"));
+                    let page = item(
+                        "LayoutContainer",
+                        "PLPage",
+                        vec![prop("Alignment", "laClient")],
+                    );
+                    vec![
+                        with_items(
+                            column("LayoutTabbedGroup", "laLeft", extra, false),
+                            vec![with_items(page, vec![pl_site()])],
+                        ),
+                        ml_client(),
+                    ]
+                }
+                M5Variant::Margins => {
+                    let mut extra = fixed_w(90);
+                    extra.push(prop("AlignmentMargins", "4,4,4,4"));
+                    let mut ml = ml_client();
+                    if let Some(p) = ml.children.iter_mut().find(|c| c.name == "properties") {
+                        p.children.push(prop("AlignmentMargins", "2,2,2,2"));
+                    }
+                    vec![
+                        with_items(
+                            column("LayoutContainer", "laLeft", extra, false),
+                            vec![pl_site()],
+                        ),
+                        ml,
+                    ]
+                }
+                M5Variant::Split2 => {
+                    let split = item(
+                        "LayoutSplitView",
+                        "Split",
+                        vec![
+                            prop("Alignment", "laClient"),
+                            prop("TextureSplitter", "MLSplit"),
+                        ],
+                    );
+                    let mut extra = vec![prop("SizeMinimal", "90,40")];
+                    extra.push(prop("Texture", "PL"));
+                    vec![with_items(
+                        split,
+                        vec![
+                            with_items(
+                                column("LayoutContainer", "laLeft", extra, true),
+                                vec![pl_site()],
+                            ),
+                            ml_client(),
+                        ],
+                    )]
+                }
+            };
+            items.children.extend(added);
             r.data = write_sxml(&root).unwrap();
         }
     }
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
-
-/// N10: Breite des Dock-Bereichs der Playlist in [`acs5_ml_beside_playlist`].
-pub const SPLIT_PL_W: i32 = 50;
 
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
 pub fn acs5_forms_qfi_playing() -> Vec<u8> {

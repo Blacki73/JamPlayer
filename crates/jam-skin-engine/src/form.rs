@@ -1115,6 +1115,14 @@ impl Form {
     /// und der Nachbar nimmt den Platz ein (M5); ohne Nachbar verliert es die Höhe (Messa).
     pub fn docked_beside_neighbor(&self, name: &str) -> Option<bool> {
         let site = self.docked_node(name)?;
+        Some(self.beside_slot(site).is_some())
+    }
+
+    /// BUG-095: Spalte des Dock-Bereichs `site` neben einem Nachbarbereich – der Bereich selbst
+    /// oder der Vorfahr, dessen Geschwister links oder rechts daneben liegt (wie
+    /// [`Form::docked_beside_neighbor`]); `None` ohne Nachbar. Alles zwischen `site` und der
+    /// Spalte liegt über oder unter dem Bereich und gehört zu ihm.
+    fn beside_slot(&self, site: usize) -> Option<usize> {
         let r = self.nodes[site].rect;
         let mut cur = site;
         while let Some(p) = self.nodes[cur].parent {
@@ -1129,11 +1137,11 @@ impl Form {
                     && (n.rect.right() <= r.x || n.rect.x >= r.right())
             });
             if beside {
-                return Some(true);
+                return Some(cur);
             }
             cur = p;
         }
-        Some(false)
+        None
     }
 
     /// D0a (BUG-061): wie [`Form::undock`], dazu wird der leere Dock-Bereich verborgen, damit
@@ -1141,10 +1149,30 @@ impl Form {
     /// [`Form::set_docked_shown`] zeigt ihn wieder.
     pub fn undock_hiding_site(&mut self, form: &str) -> bool {
         let node = self.docked_node(form);
+        // BUG-095: Spalte neben dem Nachbarn, im Layout vor dem Abdocken bestimmt
+        let slot = node.and_then(|i| self.beside_slot(i));
         if !self.undock_only(form) {
             return false;
         }
-        if let Some(i) = node {
+        if let (Some(i), Some(slot)) = (node, slot) {
+            // BUG-095 (M5, Antwort 536): Liegt ein Nachbar daneben, wird die ganze Spalte des
+            // Bereichs verborgen – auch Behälter mit Bild, Knöpfen, fester Größe, Seiten einer
+            // `LayoutTabbedGroup` oder per Binding gesteuerter Sichtbarkeit –, damit der Nachbar
+            // den Platz bekommt. Andocken ([`Form::set_docked_shown`]) gibt sie zurück.
+            self.vis_override.insert(i, false);
+            let mut hidden = Vec::new();
+            let mut cur = i;
+            while cur != slot {
+                let Some(p) = self.nodes[cur].parent else {
+                    break;
+                };
+                self.vis_override.insert(p, false);
+                hidden.push(p);
+                cur = p;
+            }
+            self.refresh_bindings();
+            self.undock_hidden.insert(i, hidden);
+        } else if let Some(i) = node {
             self.vis_override.insert(i, false);
             self.refresh_bindings();
             // BUG-082 (M5): Elternbereiche, die dadurch leer sind und nichts zeigen, ebenfalls
@@ -2864,12 +2892,14 @@ impl Form {
         }
         // BUG-082 (M5): War das beim Abdocken verborgene Objekt das Client-Kind und bleibt
         // keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (wie AIMP:
-        // „die Bibliothek nimmt die frei gewordene Breite ein“, Befund Spec-Team)
+        // „die Bibliothek nimmt die frei gewordene Breite ein“, Befund Spec-Team). BUG-095:
+        // ebenso, wenn es ein Randkind war (z. B. Playlist `laLeft`, Bibliothek `laRight` mit
+        // fester Breite) – sonst bliebe der Platz leer.
         if clients.is_empty() && !r.is_empty() {
-            let freed = self.nodes[i].items.iter().any(|&k| {
-                self.hidden_by_undock(k)
-                    && self.nodes[k].background.unwrap_or_default().alignment == Alignment::Client
-            });
+            let freed = self.nodes[i]
+                .items
+                .iter()
+                .any(|&k| self.hidden_by_undock(k));
             if let Some((c, cr)) = placed.last_mut().filter(|_| freed) {
                 match self.layout_background(*c).alignment {
                     Alignment::Left => cr.w += r.w,

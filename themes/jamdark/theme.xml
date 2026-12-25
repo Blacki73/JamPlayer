@@ -73,7 +73,7 @@
   <image name="Tab" svg="shapes/tab.svg" size="40,26" fg="none,Accent1,none,Accent1" bg="none,Surface,Hover,Surface" margins="8,4,8,4"/>
   <image name="Edit" svg="shapes/edit.svg" size="40,24" fg="Line" margins="6,6,6,6"/>
   <image name="Field" svg="shapes/field.svg" size="40,24" fg="Text2,Text,Accent1,Disabled" bg="none,Hover,Hover,none" margins="6,6,20,6"/>
-  <image name="Scroll.Thumb" svg="shapes/scroll-thumb.svg" size="8,24" fg="Line" margins="0,5,0,5"/>
+  <image name="Scroll.Thumb" svg="shapes/scroll-thumb.svg" size="8,24" fg="Text2" margins="0,5,0,5"/>
   <image name="Splitter" svg="shapes/splitter.svg" size="4,16"  margins="0,2,0,2"/>
   <image name="ML.Index" svg="shapes/ml-index.svg" size="40,30"  margins="4,4,4,4"/>
   <image name="ML.IndexCell" svg="shapes/ml-cell.svg" size="40,20" bg="none,Hover,Accent1,Accent1L" margins="6,6,6,6"/>
@@ -81,7 +81,7 @@
   <image name="ML.Filter" svg="shapes/ml-filter.svg" size="10,10" fg="Disabled,Accent1"/>
   <image name="Scroll.Track" svg="shapes/scroll-track.svg" size="24,8"  margins="2,0,2,0"/>
   <image name="Scroll.TrackV" svg="shapes/scroll-track-v.svg" size="8,24"  margins="0,2,0,2"/>
-  <image name="Scroll.ThumbH" svg="shapes/scroll-thumb-h.svg" size="24,8" fg="Line" margins="5,0,5,0"/>
+  <image name="Scroll.ThumbH" svg="shapes/scroll-thumb-h.svg" size="24,8" fg="Text2" margins="5,0,5,0"/>
   <image name="Cover.Placeholder" svg="shapes/cover.svg,icons/empty.svg,shapes/cover-frame.svg" size="128,128" fg="Text,Text,Text"/>
   <image name="Cover.Small" svg="shapes/cover-small.svg,icons/empty.svg,shapes/cover-small-frame.svg" size="88,88" fg="Text,Text,Text"/>
   <image name="Cover.Tiny" svg="shapes/cover-tiny.svg,icons/empty.svg,shapes/cover-tiny-frame.svg" size="48,48" fg="Text,Text,Text"/>

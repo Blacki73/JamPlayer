@@ -264,6 +264,86 @@ impl FontDb {
     }
 }
 
+/// BUG-098: Zeichen, die eine Ersatzschrift brauchen: sichtbare Zeichen ohne Glyphe in `face`
+/// (Leerraum und Steuerzeichen zählen nicht), sortiert, ohne Wiederholung.
+fn missing_chars(face: &Face<'_>, text: &str) -> String {
+    let mut out: Vec<char> = text
+        .chars()
+        .filter(|&c| !c.is_whitespace() && !c.is_control() && face.glyph_index(c).is_none())
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out.into_iter().collect()
+}
+
+/// BUG-098 (Auftrag 0.14.1/N1, Rückfrage 537): Ersatzschrift für Zeichen, die der gewählten
+/// Schrift fehlen – die erste installierte Schrift, die **alle** Zeichen von `text` hat
+/// (zuerst DejaVu Sans, Liberation Sans, Noto Sans, Noto-Symbolschriften, dann die übrigen
+/// in Dateireihenfolge), im passenden Schnitt; sonst die erste, die wenigstens alle fehlenden
+/// hat. Der ganze Text wird dann in ihr gesetzt (eine Schrift je Text). `None`: keine hat
+/// sie – es bleibt die Ersatzglyphe (§3). Ergebnis je Zeichen und Schnitt gemerkt.
+fn fallback_font(text: &str, missing: &str, bold: bool, italic: bool) -> Option<FontMatch> {
+    type Key = (String, bool, bool);
+    static CACHE: OnceLock<Mutex<HashMap<Key, Option<FontMatch>>>> = OnceLock::new();
+    let mut all: Vec<char> = text
+        .chars()
+        .filter(|&c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    let all: String = all.into_iter().collect();
+    let key = (format!("{all}\u{0}{missing}"), bold, italic);
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return hit;
+    }
+    const PREFERRED: [&str; 6] = [
+        "dejavu sans",
+        "liberation sans",
+        "noto sans",
+        "noto sans symbols",
+        "noto sans symbols2",
+        "noto sans cjk sc",
+    ];
+    let has = |f: &FontFile, chars: &str| {
+        f.face()
+            .is_some_and(|face| chars.chars().all(|c| face.glyph_index(c).is_some()))
+    };
+    let fonts = system_fonts();
+    let ordered = PREFERRED
+        .iter()
+        .flat_map(|fam| fonts.iter().filter(move |f| f.family == *fam))
+        .chain(
+            fonts
+                .iter()
+                .filter(|f| !PREFERRED.contains(&f.family.as_str())),
+        );
+    let mut best = None;
+    let mut partial = None;
+    let mut seen = std::collections::HashSet::new();
+    for f in ordered {
+        if !seen.insert(f.family.as_str()) {
+            continue;
+        }
+        let family: Vec<&FontFile> = fonts.iter().filter(|g| g.family == f.family).collect();
+        let Some(m) = pick_style(&family, bold, italic) else {
+            continue;
+        };
+        if has(&m.file, &all) {
+            best = Some(m);
+            break;
+        }
+        if partial.is_none() && has(&m.file, missing) {
+            partial = Some(m);
+        }
+    }
+    let found = best.or(partial);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, found.clone());
+    }
+    found
+}
+
 /// Metriken einer Schrift in Schrifteinheiten (§4).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontMetrics {
@@ -810,12 +890,19 @@ pub fn layout_text_in(
     if text.is_empty() || clip.w <= 0 || clip.h <= 0 {
         return None;
     }
-    let m = db.find_with(
+    let mut m = db.find_with(
         &style.family,
         style.bold,
         style.italic,
         style.embedded_fonts,
     )?;
+    // BUG-098: fehlen der Schrift Zeichen, setzt eine Ersatzschrift den ganzen Text
+    let missing = missing_chars(&m.file.face()?, text);
+    if !missing.is_empty() {
+        if let Some(f) = fallback_font(text, &missing, style.bold, style.italic) {
+            m = f;
+        }
+    }
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
     let em = fm.em_for_height(style.height);
@@ -829,8 +916,9 @@ pub fn layout_text_in(
     let hmtx_advance = |g: ttf_parser::GlyphId| {
         (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
     };
-    // §3 v0.18: fehlt der Schrift ein Zeichen, gilt ihre Ersatzglyphe 0 (`.notdef`); kein
-    // Rückgriff auf andere Schriften. Das Textmaß nutzt deren Vorschub.
+    // §3 v0.18: fehlt der Schrift ein Zeichen, gilt ihre Ersatzglyphe 0 (`.notdef`), das
+    // Textmaß nutzt deren Vorschub – seit BUG-098 nur, wenn auch keine Ersatzschrift das
+    // Zeichen hat (Rückfrage 537).
     let glyph_of = |c: char| Some(face.glyph_index(c).unwrap_or(ttf_parser::GlyphId(0)));
     // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = ppem (§4 v0.9), Bittiefe 1.
     // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
