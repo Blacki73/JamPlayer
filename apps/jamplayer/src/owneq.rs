@@ -233,8 +233,8 @@ impl FormWindow {
         st.halign = HAlign::Center;
         st.color = fg;
         draw_text(&mut s, &look, &st, tr("menu.eq.enabled"), er);
-        let presets = window_presets();
-        let name = presets.get(self.own_eq.preset).map_or("", |p| p.name);
+        // BUG-093: Name der Voreinstellung, deren Werte gelten; von Hand verändert „benutzerdefiniert“
+        let name = super::eqwin::preset_of(&eq).unwrap_or(tr("eq.preset.custom"));
         choice(&mut s, &look, &c, ui, preset_rect(), name, true);
         let rr = reset_rect();
         foot_button(

@@ -3,8 +3,8 @@
 ## 0.14.0 – Testversion „Bibliothek“ (2026-12-25)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.13.0. Neu in der Sitzung sind
-Sortierung und Spaltenfilter der Musikbibliothek je Ansicht (`library_columns`); ältere
-Versionen übergehen das Feld.
+Sortierung, Spaltenfilter und Spaltenbreiten der Musikbibliothek je Ansicht
+(`library_columns`); ältere Versionen übergehen das Feld.
 
 Schwerpunkt: Musikbibliothek – eingebettet in M5 voll bedienbar (BUG-082), Spaltenköpfe mit
 Sortieren und Filtern, flüssig auch mit großen Sammlungen (BUG-085) –, Anzeigename „JAM|Player“
@@ -42,6 +42,20 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
     mehr.
   - **Skin-Editor (BUG-081):** Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt
     sich an der Trennlinie breiter und schmaler ziehen, Schreibmarke im leeren Filterfeld.
+- Aus den Rückmeldungen zur Prüfliste 0.14.0:
+  - **M5: „Playlist abdocken“ (BUG-086):** löst wieder die Playlist und nicht die eingebettete
+    Bibliothek; die Bibliothek wird nie als Playlist abgedockt.
+  - **Wiederandocken durch Ziehen (BUG-089):** wirkt auch nach einem Neustart mit abgelöster
+    Playlist, nach Abdocken über das Menü und beim Ziehen am Fensterrand.
+  - **Wiederholen und Zufall (BUG-092):** gelten sofort, auch für den schon vorgemerkten nächsten
+    Titel am Ende des laufenden.
+  - **Equalizer-Voreinstellung (BUG-093):** Die Auswahl zeigt den Namen der gewählten
+    Voreinstellung, erst nach Verstellen eines Reglers „benutzerdefiniert“ (Skin:
+    „User defined preset“).
+  - **Bildlaufleiste am Gruppierungsbaum (BUG-087):** wie an der Tabelle, mit Ziehen, Klick in die
+    Spur und Mausrad, im eigenen Fenster und eingebettet; in JAM Dark dunkel.
+  - **Skin-Editor (BUG-088):** übernimmt die Skalierung des Players (`ui_scale`) oder
+    `--scale auto|PROZENT`; die Schrift der Oberfläche ist immer geglättet.
 
 ### Neu
 
@@ -51,6 +65,10 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
   wirksamer Filter färbt das Symbol, der Zähler folgt. Sortierung und Filter gelten je Ansicht
   und bleiben in der Sitzung erhalten, im eigenen Fenster und eingebettet.
 - **Logo auf der Seite „Über“ (BUG-080).**
+- **Spaltenbreiten der Musikbibliothek (BUG-090):** Ziehen an der Grenze zweier Spaltenköpfe
+  (Mauszeiger ↔) ändert die Breite, mindestens 24 px; je Ansicht in der Sitzung gemerkt.
+- **JAM Dark mit Spektrumanzeige (BUG-094):** 24 Bänder rechts neben den Titelinformationen,
+  links neben der schmalen Pegelanzeige; als ACS5-Element auch im Export.
 
 ### Pakete
 
@@ -71,6 +89,8 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
 - JAM Dark als ACS5 in der Referenzumgebung (vom Spec-Team geprüft): Bibliothekslisten dunkel,
   Equalizer/Bibliothek/Infobox beim ersten Laden verborgen; die waagerechte Bildlaufleiste der
   Bibliothekstabelle erscheint dort noch hell.
+- „Über“ friert ein (BUG-091): in den Testumgebungen (X11 und Wayland, 100 % und 130 %) nicht
+  nachstellbar; Rückfrage 535.
 
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 

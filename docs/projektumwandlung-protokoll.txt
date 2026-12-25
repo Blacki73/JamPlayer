@@ -6159,3 +6159,27 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-25  Prüfliste 0.14.0 vom Projektinhaber: Anzeigename, M5-Bibliothek, Spaltenköpfe, Skalierungsschrift,
             Logo, Skin-Editor ok; neue Funde BUG-086 bis BUG-094; Freigabe zurückgestellt, Plan N9.
+
+2026-12-25 Implementierungs-Team: N9 auf t14-n9 (Rückmeldungen Prüfliste 0.14.0, BUG-086
+            bis BUG-094). BUG-086: abzulösendes Formular ist das eingebettete mit Playlist
+            und nicht die Bibliothek (Form::detachable_playlist_form) statt des ersten.
+            BUG-089: abgelöstes Fenster wird auch durch Mausbewegung bereit zum
+            Wiederandocken (Druck in die Griffzone erreichte den Inhalt nie). BUG-092:
+            Session::set_mode bestimmt den eingereihten Titel neu. BUG-093:
+            prvEqualizer.Preset zeigt den Namen der geltenden Voreinstellung. BUG-087:
+            eingebaute senkrechte Leiste am Gruppierungsbaum. BUG-090: Spaltenbreiten per
+            Ziehen an der Kopfgrenze (CursorHint ColResize, Mindestbreite 24, Sitzung
+            library_columns.widths). BUG-088: Skin-Editor mit --scale bzw. ui_scale des
+            Players, TextStyle::smooth für die eigene Oberfläche. BUG-094: JAM Dark mit
+            SpectrumDisplay (24 Bänder) neben jam.LevelMeter, theme-jamdark.md v0.3,
+            make themes-gen. BUG-091 nicht nachstellbar (X11/Wayland, 100/130 %),
+            Regressionstests und Testzugang JAMPLAYER_TEST_COMMAND; Rückfragen 535, 536.
+            Angepasste Tests: jam-session tests/state.rs (Rundreise mit widths), Literale
+            von TextStyle (smooth) in tests/text.rs und tests/lists_v03.rs; neu:
+            gui.rs about_dialog_stays_responsive, redock_by_edge_drag_after_restore,
+            wayland.rs wayland_about_stays_responsive, skinwin.rs
+            repeat_and_shuffle_apply_at_once, winlayout.rs detach_playlist_not_library,
+            eqwin.rs preset_name_until_slider_moved, playback.rs eq_preset_display, mlwin.rs
+            tree_scrollbar_own_window_and_embedded, column_width_by_dragging_divider,
+            Skin-Editor scale.rs scale_from_cli_or_player_settings, ui.rs
+            ui_text_smoothed_at_scale, winvis.rs jamdark_spectrum_beside_level_meter.

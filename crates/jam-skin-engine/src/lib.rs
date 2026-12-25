@@ -58,7 +58,10 @@ pub use form::{
     PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
 pub use form::{to_dbfs, MeterProps, LEVEL_METER_CLASS, METER_FALL_DB_PER_S};
-pub use library::{LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode, TREE_INDENT};
+pub use library::{
+    column_width, LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode,
+    ML_COLUMN_MIN_WIDTH, TREE_INDENT,
+};
 pub use playback::{
     format_size, CoverArt, EqualizerValues, PlayStatus, PlaybackState, PlaylistData, RadioCapture,
     StateFile, TrackData, Tracks,

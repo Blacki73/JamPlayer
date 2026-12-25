@@ -30,7 +30,18 @@ pub struct Palette {
 
 /// Schrift und Farben (Vorgabe der Menüs, wie die Player-Dialoge ohne Skin-Farben).
 pub fn look() -> (MenuLook, Palette) {
-    let look = MenuLook::fallback(Arc::new(FontDb::default()));
+    let mut look = MenuLook::fallback(Arc::new(FontDb::default()));
+    // BUG-088: Text der Oberfläche immer aus den Konturen, geglättet (keine eingebetteten
+    // Bitmaps der Schrift wie bei Skin-Texten)
+    for f in [
+        &mut look.font,
+        &mut look.font_disabled,
+        &mut look.font_selected,
+    ] {
+        f.bitmaps = false;
+        f.mono_hinting = false;
+        f.smooth = true;
+    }
     let b = jam_ui::default_palette(&look);
     let p = Palette {
         bg: b.bg,
@@ -163,4 +174,43 @@ pub fn ellipsize(look: &MenuLook, st: &TextStyle, txt: &str, width: i32) -> Stri
         }
     }
     chars[..lo].iter().collect::<String>() + "…"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BUG-088: Oberflächentext bei 130 % in Gerätepixeln und geglättet (Zwischentöne), ohne
+    /// eingebettete Bitmaps.
+    #[test]
+    fn ui_text_smoothed_at_scale() {
+        let (look, _) = look();
+        assert!(!look.font.bitmaps && look.font.smooth);
+        let mut s = Surface::new_scaled(120, 20, 130).unwrap();
+        fill(&mut s, Rect::new(0, 0, 120, 20), 0xFFFF_FFFF);
+        draw_colored(
+            &mut s,
+            &look,
+            "Eigenschaften",
+            Rect::new(2, 0, 116, 20),
+            0xFF00_0000,
+            false,
+        );
+        let (w, h) = (s.width() as i32, s.height() as i32);
+        assert_eq!((w, h), (156, 26), "Gerätepixel");
+        let mut dark = 0;
+        let mut mid = 0;
+        for y in 0..h {
+            for x in 0..w {
+                let v = s.device_pixel(x, y).unwrap()[1];
+                if v < 0x30 {
+                    dark += 1;
+                } else if (0x40..0xC0).contains(&v) {
+                    mid += 1;
+                }
+            }
+        }
+        assert!(dark > 20, "Text gezeichnet ({dark})");
+        assert!(mid > 10, "geglättet ({mid} Zwischentöne)");
+    }
 }

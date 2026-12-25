@@ -773,6 +773,7 @@ fn fake_key(conn: &RustConnection, root: Window, keysym: u32, down: bool) {
 
 const XK_SHIFT_L: u32 = 0xffe1;
 const XK_CONTROL_L: u32 = 0xffe3;
+const XK_P: u32 = 0x0070;
 const XK_DELETE: u32 = 0xffff;
 const XK_DOWN: u32 = 0xff54;
 const XK_UP: u32 = 0xff52;
@@ -5844,5 +5845,273 @@ fn jamdark_default_skin() {
     assert!(status.success(), "{status:?}\n{}", stderr());
     let err = stderr();
     assert!(!err.contains("Skriptfehler"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// BUG-091: JAM Dark bei 130 %: Hauptmenü › „Über JAM|Player“ öffnet das Meldungsfenster,
+/// „OK“ schließt es; Einstellungen › Seite „Über“ zeigt das Logo, der Dialog wechselt danach
+/// die Seite – Player und Dialoge bleiben bedienbar.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn about_dialog_stays_responsive() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-about-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+    let skin = dir.join("JAMDark.jamps");
+    jam_tools::theme::build_to(&themes, &skin).unwrap();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(&session)
+        .arg("--skin")
+        .arg(&skin)
+        .args(["--scale", "130"])
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let shot_png = |name: &str| {
+        let shot = root_shot(&conn, root, (0, 0, 640, 480));
+        let rgba: Vec<u8> = shot
+            .iter()
+            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 255])
+            .collect();
+        let p = dir.join(format!("{name}.png"));
+        let _ = std::fs::write(&p, jam_render::encode_png(640, 480, &rgba).unwrap());
+        p
+    };
+    let start = Instant::now();
+    let win = loop {
+        if let Some(w) = find_titled(&conn, root, "JAM|Player") {
+            break w;
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "kein Fenster erschienen");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(800));
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let (wx, wy) = origin(&conn, win, root);
+    // 130 %: logische Lagen × 1,3
+    let sc = |v: i32| (v * 13 / 10) as i16;
+    let click = |x: i16, y: i16| {
+        fake(&conn, root, "move", x - 1, y);
+        std::thread::sleep(Duration::from_millis(50));
+        fake(&conn, root, "move", x, y);
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+    };
+    let wait = |what: &str, cond: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !cond() {
+            if t.elapsed() > TIMEOUT {
+                let p = shot_png(what);
+                panic!("{what} (Bild {})\n{}", p.display(), stderr());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let about =
+        || find_titled(&conn, root, "Über JAM").or_else(|| find_titled(&conn, root, "About JAM"));
+    let settings = || {
+        find_titled(&conn, root, "Einstellungen – JAM")
+            .or_else(|| find_titled(&conn, root, "Settings – JAM"))
+    };
+    // Hauptmenü am Knopf `mfMenu` (8, 4, 20, 20), erster Eintrag „Über …“ (Menü unter dem Knopf)
+    let row0 = {
+        let built = jam_tools::theme::build(&themes).unwrap();
+        let form = Form::load(&built.skin, "AIMPMainForm").unwrap();
+        let items = vec![
+            jam_skin_engine::menu::MenuItem::new("about", "Über JAM|Player"),
+            jam_skin_engine::menu::MenuItem::new("settings", "Einstellungen"),
+        ];
+        jam_skin_engine::menu::layout(&items, &form.menu_look()).rows[0]
+    };
+    // neues sichtbares Fenster oberhalb des Hauptfensters = Menü
+    let viewable = || -> Vec<Window> {
+        conn.query_tree(root)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .children
+            .into_iter()
+            .filter(|&c| {
+                conn.get_window_attributes(c)
+                    .ok()
+                    .and_then(|x| x.reply().ok())
+                    .is_some_and(|a| a.map_state == MapState::VIEWABLE)
+            })
+            .collect()
+    };
+    let before = viewable();
+    click(wx + sc(18), wy + sc(14));
+    let t = Instant::now();
+    let menu = loop {
+        if let Some(&m) = viewable().iter().find(|w| !before.contains(w)) {
+            break m;
+        }
+        assert!(t.elapsed() < TIMEOUT, "kein Hauptmenü\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(400));
+    let (mx, my) = origin(&conn, menu, root);
+    click(mx + sc(40), my + sc(row0.0 + row0.1 / 2));
+    wait("kein Über-Fenster", &|| about().is_some());
+    std::thread::sleep(Duration::from_millis(500));
+    let msg = about().unwrap();
+    let g = conn.get_geometry(msg).unwrap().reply().unwrap();
+    let (gx, gy) = origin(&conn, msg, root);
+    click(gx + g.width as i16 - sc(67), gy + g.height as i16 - sc(19));
+    wait("Über-Fenster reagiert nicht auf OK", &|| about().is_none());
+    // Einstellungen › „Über“: Logo, dann zurück zur ersten Seite
+    conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    fake_key(&conn, root, XK_P, true);
+    fake_key(&conn, root, XK_P, false);
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait("keine Einstellungen", &|| settings().is_some());
+    std::thread::sleep(Duration::from_millis(500));
+    let dlg = settings().unwrap();
+    let (dx, dy) = origin(&conn, dlg, root);
+    click(dx + sc(78), dy + sc(50 + 7 * 30 + 13));
+    let orange = |p: [u8; 3]| p[2] > 200 && p[1] > 70 && p[1] < 140 && p[0] < 80;
+    let logo = || {
+        win_shot(&conn, dlg, (210, 65, 234, 52))
+            .iter()
+            .filter(|&&p| orange(p))
+            .count()
+    };
+    wait("Seite „Über“ ohne Logo", &|| logo() > 200);
+    std::thread::sleep(Duration::from_millis(500));
+    click(dx + sc(78), dy + sc(63));
+    wait("Einstellungen reagieren nicht", &|| logo() < 50);
+    // Player bedienbar: Hauptmenü öffnet sich erneut
+    conn.set_input_focus(xproto::InputFocus::PARENT, dlg, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    fake_key(&conn, root, XK_ESCAPE, true);
+    fake_key(&conn, root, XK_ESCAPE, false);
+    wait("Einstellungen bleiben offen", &|| settings().is_none());
+    assert!(child.0.try_wait().unwrap().is_none(), "{}", stderr());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// BUG-089: Wiederandocken durch Ziehen auch, wenn das abgelöste Fenster an seinem Rand
+/// (Griffzone „verschieben“ der Fensterschicht) gezogen wird und vorher kein Druck in seinen
+/// Inhalt ging – hier nach dem Neustart mit wiederhergestellter abgelöster Playlist.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn redock_by_edge_drag_after_restore() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-redock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_window()).unwrap();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_geom = |win: Window, what: &str, f: &dyn Fn((i32, i32, u32, u32)) -> bool| {
+        let t = Instant::now();
+        loop {
+            let g = geometry(&conn, win, root);
+            if f(g) {
+                return g;
+            }
+            assert!(t.elapsed() < TIMEOUT, "{what}: {g:?}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let exit = |child: &mut Kill, x: i32, y: i32| {
+        fake(&conn, root, "move", (x + 70) as i16, (y + 20) as i16);
+        fake(&conn, root, "down", (x + 70) as i16, (y + 20) as i16);
+        fake(&conn, root, "up", (x + 70) as i16, (y + 20) as i16);
+        let t = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break s;
+            }
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status:?}\n{}", stderr());
+    };
+    let (w0, h0) = testskin::WINDOW_SIZE;
+    let top = testskin::WINDOW_TOP;
+    // 1. Lauf: Playlist durch Ziehen ablösen, beenden
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JAM|Player");
+    std::thread::sleep(Duration::from_millis(400));
+    let (mx, my, _, _) = wait_geom(main, "Anfangsgröße", &|g| (g.2, g.3) == (w0, h0));
+    drag_by(&conn, root, (mx + 30, my + top + 20), (150, 30));
+    wait_win(&mut child, "Playlist");
+    wait_geom(main, "Hauptfenster ohne Playlist", &|g| g.3 == top as u32);
+    exit(&mut child, mx, my);
+    // 2. Lauf: abgelöst wiederhergestellt; am oberen Rand (Griffzone) unter das Hauptfenster
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JAM|Player");
+    let pl = wait_win(&mut child, "Playlist");
+    let (mx, my, _, _) = wait_geom(main, "wiederhergestellt", &|g| g.3 == top as u32);
+    std::thread::sleep(Duration::from_millis(400));
+    let (px, py, _, _) = geometry(&conn, pl, root);
+    drag_by(
+        &conn,
+        root,
+        (px + 30, py + 1),
+        (mx + 2 - px, my + top + 5 - py),
+    );
+    wait_geom(main, "wieder angedockt", &|g| g.3 == h0);
+    let t = Instant::now();
+    while find_titled(&conn, root, "Playlist").is_some() {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Fenster „Playlist“ bleibt\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    exit(&mut child, mx, my);
     let _ = std::fs::remove_dir_all(&dir);
 }

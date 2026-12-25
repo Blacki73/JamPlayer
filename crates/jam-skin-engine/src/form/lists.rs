@@ -57,7 +57,7 @@ struct ListGeom {
     max_hscroll: i32,
     /// Linke Kante der ersten Spalte nach dem waagerechten Bildlauf (Tabelle, W4)
     cols_x: i32,
-    /// Eingebaute Bildlaufleisten der Tabelle (F6b, BUG-040)
+    /// Eingebaute Bildlaufleisten der Tabelle (F6b, BUG-040); `vbar` auch am Baum (BUG-087)
     hbar: Option<crate::library::LibraryBar>,
     vbar: Option<crate::library::LibraryBar>,
     /// N6: Kopfzeile (beschnitten) und je Spalte Kopf und Filterknopf (Tabelle)
@@ -148,6 +148,8 @@ pub const ML_INDEX_LETTER_INSET: i32 = 3;
 
 /// Breite der senkrechten Leiste der Tabelle ohne Texturen (F6b, BUG-040, Vorschlag).
 const ML_VBAR_WIDTH: i32 = 10;
+/// BUG-090: Griffbreite links und rechts einer Spaltengrenze im Kopf.
+const ML_DIVIDER_GRIP: i32 = 3;
 /// Mindestlänge ihres Schiebers.
 const ML_VBAR_MIN_THUMB: i32 = 12;
 /// Farben der Spur und des Schiebers ohne Texturen.
@@ -370,7 +372,9 @@ impl Form {
             let hstyle = self.lstyle(i, "ColumnHeaderFont", HAlign::Left, VAlign::Center);
             let hh = text::line_height(&self.fonts, &hstyle).unwrap_or(0) + b.top + b.bottom;
             // waagerechte Bildlaufleiste
-            let total: i32 = ML_COLUMNS.iter().map(|c| c.1).sum();
+            let total: i32 = (0..ML_COLUMNS.len())
+                .map(|c| crate::library::column_width(lib, c))
+                .sum();
             // Höhe = größte Einzelbildhöhe der drei Texturen (v0.9); leere Knopftextur (0×0)
             // → Knöpfe 0 breit
             let frame = |name: &str| {
@@ -441,8 +445,8 @@ impl Form {
             if vgrid {
                 if let Some(g) = grid {
                     let mut x = content.x - hs;
-                    for (_, w, _) in ML_COLUMNS {
-                        x += w;
+                    for c in 0..ML_COLUMNS.len() {
+                        x += crate::library::column_width(lib, c);
                         ops.push(Op::Fill(
                             Rect::new(x - 1, rows_area.y, 1, rows_area.h),
                             g,
@@ -481,9 +485,10 @@ impl Form {
             let mut x = content.x - hs;
             // Köpfe in der Sprache der Oberfläche (Rückfrage 524)
             let texts = crate::uitext::ui_texts();
-            for (c, (&(_, w, has_filter), title)) in
+            for (c, (&(_, _, has_filter), title)) in
                 ML_COLUMNS.iter().zip(texts.columns.iter()).enumerate()
             {
+                let w = crate::library::column_width(lib, c);
                 let col = Rect::new(x, content.y, w, hh);
                 if let Some((t, _)) = &head {
                     ops.push(Op::Image(t.clone(), 0, col, hclip));
@@ -735,10 +740,35 @@ impl Form {
                 content.w,
                 (content.h - ih).max(0),
             );
+            // BUG-087: senkrechte Leiste auch am Baum (wie an der Tabelle, F6b), wenn nicht
+            // alle Knoten passen und keine `ScrollBar` des Skins an den Baum gebunden ist
+            let pitch0 = rh + i32::from(grid.is_some() && hgrid);
+            let nrows = lib.map_or(0, |l| l.tree.len());
+            let vis = if pitch0 > 0 {
+                ((rows_area.h + pitch0 - rh) / pitch0).max(1) as usize
+            } else {
+                1
+            };
+            let vw = if nrows > vis && !self.has_skin_scrollbar(i) {
+                self.ml_vbar_width(i).min(rows_area.w / 2)
+            } else {
+                0
+            };
+            rows_area.w -= vw;
             self.rows(&mut ops, i, rows_area, rh, grid.filter(|_| hgrid));
             if let Some(l) = lib {
                 let pitch = rh + i32::from(grid.is_some() && hgrid);
                 self.ml_tree_rows(&mut ops, i, l, rows_area, rh, pitch);
+            }
+            if vw > 0 {
+                let max = nrows.saturating_sub(vis) as i32;
+                let pos = lib.map_or(0, |l| l.tree_scroll as i32).clamp(0, max);
+                vbar = Some(self.ml_vbar(
+                    &mut ops,
+                    i,
+                    Rect::new(rows_area.right(), rows_area.y, vw, rows_area.h),
+                    (pos, max, vis as i32, nrows as i32),
+                ));
             }
         }
         let pitch = rh + i32::from(grid.is_some() && hgrid);
@@ -758,6 +788,40 @@ impl Form {
             heads,
         };
         (ops, Some(geom))
+    }
+
+    /// BUG-087: Breite der senkrechten Leiste des Baums: größte Einzelbildbreite der
+    /// senkrechten Texturen, sonst die Höhe der waagerechten Leiste, sonst [`ML_VBAR_WIDTH`].
+    fn ml_vbar_width(&self, i: usize) -> i32 {
+        let w = |name: &str| {
+            self.limg(i, name)
+                .and_then(|(_, im)| im.frame_rect(0).map(|f| f.width as i32))
+        };
+        let h = |name: &str| {
+            self.limg(i, name)
+                .and_then(|(_, im)| im.frame_rect(0).map(|f| f.height as i32))
+        };
+        [
+            w("TextureButtonsVert"),
+            w("TextureBackgroundVert"),
+            w("TextureThumbVert"),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .filter(|&w| w > 0)
+        .or_else(|| {
+            [
+                h("TextureButtonsHorz"),
+                h("TextureBackgroundHorz"),
+                h("TextureThumbHorz"),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+            .filter(|&h| h > 0)
+        })
+        .unwrap_or(ML_VBAR_WIDTH)
     }
 
     /// Senkrechte Leiste der Tabelle in `bar` zeichnen (F6b, BUG-040); `(lage, max, seite,
@@ -974,11 +1038,12 @@ impl Form {
             let mut style = base.clone();
             style.color = self.ml_text_color(i, base.color, focus, sel, hover);
             let mut x = x0;
-            for (c, (_, w, _)) in ML_COLUMNS.iter().enumerate() {
+            for c in 0..ML_COLUMNS.len() {
+                let w = crate::library::column_width(Some(lib), c);
                 let cell = lib.rows[k].get(c).map(String::as_str).unwrap_or("");
                 if !cell.is_empty() && x + w > area.x && x < area.right() {
                     let tr = Rect::new(x + ol, y, (w - ol - or).max(0), rh);
-                    let clip = Rect::new(x, y, *w, rh).intersect(&area);
+                    let clip = Rect::new(x, y, w, rh).intersect(&area);
                     let shown = self.ellipsize_cached(i, 1, cell, tr.w, &style);
                     if let Some(l) = self.list_text(&style, &shown, tr, clip, clip) {
                         ops.push(Op::Text(shown, l, clip));
@@ -1122,6 +1187,14 @@ impl Form {
                 (r < len).then_some(r)
             };
             if g.table && g.header.contains(x, y) {
+                // BUG-090: Spaltengrenze (± ML_DIVIDER_GRIP) vor Filterknopf und Kopf
+                if let Some(c) = g
+                    .heads
+                    .iter()
+                    .position(|(col, _)| (x - col.right()).abs() <= ML_DIVIDER_GRIP)
+                {
+                    return Some(LibraryHit::HeaderDivider(c));
+                }
                 // N6: Filterknopf (etwas großzügiger gefasst) vor dem Kopf
                 for (c, (col, btn)) in g.heads.iter().enumerate() {
                     if btn.is_some_and(|b| {
@@ -1172,7 +1245,10 @@ impl Form {
                     .filter(|&w| w > 0)
                     .unwrap_or(10);
                 let mut cx = g.cols_x;
-                for (name, w, _) in ML_COLUMNS {
+                let lib = self.pin_source.library();
+                for (c, (name, _, _)) in ML_COLUMNS.iter().enumerate() {
+                    let w = crate::library::column_width(lib, c);
+                    let name = *name;
                     if (cx..cx + w).contains(&x) && (name == "Rating" || name == "User Rating") {
                         let k = (x - cx - ol).div_euclid(star_w);
                         return (0..5).contains(&k).then_some((row, k as u8 + 1));
@@ -1223,6 +1299,7 @@ impl Form {
                 m.vbar = g.vbar;
             } else {
                 m.tree_rows = n;
+                m.tree_vbar = g.vbar;
             }
         }
         if !found {

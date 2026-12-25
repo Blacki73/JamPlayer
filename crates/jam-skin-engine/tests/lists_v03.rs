@@ -907,6 +907,7 @@ fn case24_search_hint_ellipsis() {
         bitmaps: true,
         mono_hinting: false,
         embedded_fonts: true,
+        smooth: false,
     };
     let db = jam_skin_engine::text::FontDb::default();
     let m = |t: &str| jam_skin_engine::text::measure(&db, &st, t).unwrap();

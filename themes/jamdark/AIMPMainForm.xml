@@ -275,7 +275,7 @@
             </control>
             <control class="TextDisplay" name="mfTitle">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,8,40,0" Size="332,22"/>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,8,119,0" Size="253,22"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-14"/>
@@ -290,7 +290,7 @@
             </control>
             <control class="TextDisplay" name="mfLine2">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,32,40,0" Size="332,18"/>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,32,119,0" Size="253,18"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-12"/>
@@ -304,7 +304,7 @@
             </control>
             <control class="TextDisplay" name="mfLine3">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,52,40,0" Size="332,18"/>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,52,119,0" Size="253,18"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-12"/>
@@ -318,7 +318,7 @@
             </control>
             <control class="TextDisplay" name="mfLine4">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,72,40,0" Size="332,16"/>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,72,119,0" Size="253,16"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-11"/>
@@ -332,7 +332,7 @@
             </control>
             <control class="TextDisplay" name="mfLine5">
               <properties>
-                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,90,40,0" Size="332,16"/>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,90,119,0" Size="253,16"/>
                 <property name="Font">
                   <property name="Name" value="Noto Sans"/>
                   <property name="Height" value="-11"/>
@@ -351,6 +351,20 @@
                 <property name="Bindings">
                   <link Source="prvPlayingFileInfo" SourcePin="Mark" TargetPin="DisplayValue"/>
                   <link Source="prvPlayingFileInfo" SourcePin="MarkAvailable" TargetPin="Visibility"/>
+                </property>
+              </properties>
+            </control>
+            <control class="SpectrumDisplay" name="mfSpectrum">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,12,36,0" Size="71,110"/>
+                <property name="ColumnsCount" value="24"/>
+                <property name="ColumnsIndent" value="1"/>
+                <property name="Source" value="ssCommon"/>
+                <property name="Color">
+                  <property name="ID" value="Skin.Color.Accent2"/>
+                </property>
+                <property name="PeakColor">
+                  <property name="ID" value="Skin.Color.Accent1"/>
                 </property>
               </properties>
             </control>

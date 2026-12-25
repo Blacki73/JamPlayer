@@ -257,6 +257,9 @@ pub struct LibraryColumns {
     pub sort: Option<(usize, bool)>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub hidden: std::collections::BTreeMap<usize, Vec<String>>,
+    /// BUG-090: gezogene Spaltenbreiten (Spalte → Breite in Pixeln).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub widths: std::collections::BTreeMap<usize, i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
