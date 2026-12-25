@@ -506,7 +506,8 @@ mod tests {
         assert_eq!(main.form_property("InitialVisible"), None);
     }
 
-    /// W-4: Spaltenköpfe der Bibliothek in JAM Dark 5 px höher (`theme-jamdark.md` v0.5).
+    /// W-4/W-5: Spaltenköpfe der Bibliothek in JAM Dark 10 px höher als in 0.14.1, Text 8 px vom
+    /// linken und rechten Rand (`theme-jamdark.md` v0.6).
     #[test]
     fn jamdark_library_header_taller() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
@@ -533,12 +534,21 @@ mod tests {
         }) {
             let mut img = jam_skin_format::image::read_image(&r.data).unwrap();
             let l = img.layout.as_mut().unwrap();
-            assert!(l.content_offsets.top + l.content_offsets.bottom > 0);
+            let c = l.content_offsets;
+            // Varianten je dpi: umgerechnet (96 dpi: 8, 5, 8, 5)
+            let k = f64::from(img.xdpi.unwrap_or(96)) / 96.0;
+            let px = |v: f64| (v * k).round() as i32;
+            assert_eq!(
+                (c.left, c.top, c.right, c.bottom),
+                (px(8.0), px(5.0), px(8.0), px(5.0)),
+                "{}",
+                r.name
+            );
             l.content_offsets = Default::default();
             r.data = jam_skin_format::image::write_aclimg32(&img).unwrap();
         }
         let before = header(&old);
-        assert_eq!(now - before, 5, "{before} → {now}");
+        assert_eq!(now - before, 10, "{before} → {now}");
     }
 
     /// N2 (BUG-077): JAM Dark setzt die Farben der Bibliothekslisten selbst, und zwar dort, wo

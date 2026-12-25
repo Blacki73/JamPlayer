@@ -19,11 +19,10 @@ Rückmeldungen zur Prüfliste 0.14.1.
 - **Podcast-Sortierung (BUG-104):** nach Erscheinungszeitpunkt; „Sortieren nach Datum“
   vergleicht in allen Playlists Zeitpunkte statt Text.
 - **Skin-Editor (BUG-105):** `.jamps` im Öffnen-Dialog und beim Ablegen.
-- **Abdocken unter Wayland mit Skalierung (BUG-099):** Auf einem Bildschirm mit Faktor 2
-  (z. B. 4K mit 130 %) verdoppelte sich die Fenstergröße, sobald das Fenster den Bildschirm
-  betrat; nach dem Abdocken der Playlist blieb das Hauptfenster deshalb zu groß, nach einem
-  Neustart wurde es noch größer. Die Fenster behalten jetzt ihre Größe, und das Hauptfenster
-  geht beim Abdocken auf die reine Player-Größe zurück.
+- **Fenstergröße unter Wayland bei Ausgabefaktor 2 (Teil von BUG-099):** Betrat ein Fenster
+  einen Bildschirm mit Faktor 2, verdoppelte sich seine Größe; nach dem Abdocken der Playlist
+  blieb das Hauptfenster deshalb zu groß, nach einem Neustart wurde es noch größer. Die Fenster
+  behalten jetzt ihre Größe (nachgestellt unter weston).
 - **Datum der Podcast-Folgen:** in Ortszeit und im Format der Sprache (Deutsch 01.12.2026,
   Englisch 2026-12-01), ohne Uhrzeit.
 
@@ -32,7 +31,14 @@ Rückmeldungen zur Prüfliste 0.14.1.
 - Einstellungen › Wiedergabe: Lautstärkeregler logarithmisch, linear oder gehörrichtig.
 - Podcast-Folgen zeigen in der Playlist Erscheinungsdatum und Dauer.
 - Lesezeichen zeigen ihren Typ (Datei, Podcast, Radio).
-- JAM Dark: höhere Spaltenköpfe in der Bibliothek.
+- JAM Dark: höhere Spaltenköpfe in der Bibliothek mit mehr Abstand um den Text.
+
+### Bekannte Grenzen
+
+- **Abdocken unter Wayland mit 130 % (BUG-099):** Auf dem gemeldeten System (Wayland, 4K,
+  130 %) ist das Hauptfenster nach dem Abdocken der Playlist weiterhin größer als die reine
+  Player-Größe. Die Behebung für Ausgabefaktor 2 reicht dort nicht; der Fall ist
+  zurückgestellt (Rückfrage 544).
 
 ## 0.14.1 – Testversion (2026-12-25)
 

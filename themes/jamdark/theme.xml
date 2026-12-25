@@ -77,7 +77,7 @@
   <image name="Splitter" svg="shapes/splitter.svg" size="4,16"  margins="0,2,0,2"/>
   <image name="ML.Index" svg="shapes/ml-index.svg" size="40,30"  margins="4,4,4,4"/>
   <image name="ML.IndexCell" svg="shapes/ml-cell.svg" size="40,20" bg="none,Hover,Accent1,Accent1L" margins="6,6,6,6"/>
-  <image name="ML.ColumnHeader" svg="shapes/ml-header.svg" size="40,24" content="0,3,0,2" margins="6,6,6,6"/>
+  <image name="ML.ColumnHeader" svg="shapes/ml-header.svg" size="40,24" content="8,5,8,5" margins="6,6,6,6"/>
   <image name="ML.Filter" svg="shapes/ml-filter.svg" size="10,10" fg="Disabled,Accent1"/>
   <image name="Scroll.Track" svg="shapes/scroll-track.svg" size="24,8"  margins="2,0,2,0"/>
   <image name="Scroll.TrackV" svg="shapes/scroll-track-v.svg" size="8,24"  margins="0,2,0,2"/>

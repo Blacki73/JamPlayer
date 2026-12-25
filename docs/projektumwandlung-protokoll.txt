@@ -6325,3 +6325,12 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Ortszeit, beide Sprachen); neu: pcctl.rs date_format_per_language, wayland.rs
             wayland_scale2_detach_keeps_player_size und command_size_parser, jam-render
             logical_size_before_scale_change.
+
+2026-12-25 Implementierungs-Team: 0.14.2/N3 auf t142-n3. W-5: Spaltenköpfe der JAM-Dark-
+            Bibliothek 10 px höher als in 0.14.1 und Text 8 px vom linken und rechten Rand
+            (theme-jamdark.md v0.6, content="8,5,8,5", make themes-gen). BUG-099 am echten
+            System weiter offen und zurückgestellt: im CHANGELOG 0.14.2 unter „Bekannte
+            Grenzen“, die Behebung aus N2 dort als Teil (Ausgabefaktor 2) beschrieben; Code
+            unverändert.
+            Angepasste Tests: winvis.rs jamdark_library_header_taller (+10 px, Inhaltsabstände
+            je dpi-Variante).
