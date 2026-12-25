@@ -68,8 +68,9 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
 - Spaltenköpfe: Bildfolge des Sortierpfeils und Akzentfarbe des Filtersymbols nach der
   Übergangslösung zu Rückfrage 534; das Filter-Popup ist ein Menü mit Kästchen (ohne
   Einklapp-Pfeil).
-- JAM Dark als ACS5 in der Referenzumgebung: Sichtprüfung der Farben und Startzustände steht
-  aus.
+- JAM Dark als ACS5 in der Referenzumgebung (vom Spec-Team geprüft): Bibliothekslisten dunkel,
+  Equalizer/Bibliothek/Infobox beim ersten Laden verborgen; die waagerechte Bildlaufleiste der
+  Bibliothekstabelle erscheint dort noch hell.
 
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 
