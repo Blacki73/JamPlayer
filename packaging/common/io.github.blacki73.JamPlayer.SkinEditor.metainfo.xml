@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.14.1" date="2026-12-25">
+      <description><p>Zusammen mit JAM|Player 0.14.1: senkrechte Bildlaufleisten von Listen, Tabellen und Bäumen in der Vorschau; fehlende Zeichen der Skin-Schrift aus einer Systemschrift.</p></description>
+    </release>
     <release version="0.14.0" date="2026-12-25">
       <description><p>Zusammen mit JAM|Player 0.14.0: Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt sich an der Trennlinie verbreitern und verschmälern, Schreibmarke im leeren Filterfeld; Schrift bei Skalierung glatt; Anzeigename „JAM|Player Skin Editor“.</p></description>
     </release>

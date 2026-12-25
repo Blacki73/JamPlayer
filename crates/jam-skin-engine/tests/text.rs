@@ -149,6 +149,19 @@ fn synthetic_ttf_ext(
     extra: Vec<(&'static [u8; 4], Vec<u8>)>,
     glyph1: &[[i16; 4]],
 ) -> Vec<u8> {
+    synthetic_ttf_chars(family, bold, win, extra, glyph1, [0x41, 0x48])
+}
+
+/// Wie [`synthetic_ttf_ext`], Glyphe 1 für die beiden Zeichen `chars` (aufsteigend) statt
+/// 'A' und 'H' (BUG-098: Symbolschrift nur mit Zeichen des privaten Bereichs).
+fn synthetic_ttf_chars(
+    family: &str,
+    bold: bool,
+    win: (u16, u16),
+    extra: Vec<(&'static [u8; 4], Vec<u8>)>,
+    glyph1: &[[i16; 4]],
+    chars: [u16; 2],
+) -> Vec<u8> {
     let mut head = Vec::new();
     be32(&mut head, 0x0001_0000);
     be32(&mut head, 0x0001_0000);
@@ -207,8 +220,8 @@ fn synthetic_ttf_ext(
     be16(&mut cmap, 3);
     be16(&mut cmap, 1);
     be32(&mut cmap, 12);
-    // Format 4: Segmente 'A', 'H', 0xFFFF
-    let segs: [(u16, u16); 3] = [(0x41, 0x41), (0x48, 0x48), (0xFFFF, 0xFFFF)];
+    // Format 4: Segmente 'A', 'H' (bzw. `chars`), 0xFFFF
+    let segs: [(u16, u16); 3] = [(chars[0], chars[0]), (chars[1], chars[1]), (0xFFFF, 0xFFFF)];
     be16(&mut cmap, 4);
     be16(&mut cmap, (16 + 8 * segs.len()) as u16);
     be16(&mut cmap, 0);
@@ -2597,13 +2610,55 @@ fn button_shadow_allowance_table() {
     }
 }
 
-/// Testfall 22 (v0.18), seit BUG-098 (Auftrag 0.14.1/N1, Rückfrage 537) geändert: TextDisplay
-/// mit der Symbolschrift `Sym` (hat nur `H`). Fehlende Zeichen setzt eine installierte
-/// Ersatzschrift, die alle Zeichen des Texts hat (hier DejaVu Sans, falls vorhanden; der ganze
-/// Text wechselt). Nur ein Zeichen, das keine Schrift hat, zeichnet weiter die Ersatzglyphe
-/// der Schrift (Vorschub 500 → 10 bei ppem 20; Rechteck 50…450 × 0…300 → 8 × 6).
+/// Testfall 22 (v0.18, weiter gültig nach §3 v0.24): TextDisplay mit einer Symbolschrift
+/// (`Icons`: nur Zeichen des privaten Bereichs U+E700/U+E701, keine Glyphen für `A`–`Z`).
+/// Fehlende Zeichen zeichnen die Ersatzglyphe der Schrift (Vorschub 500 → 10 bei ppem 20;
+/// Rechteck 50…450 × 0…300 → 8 × 6, auf der Grundlinie); Symbolschriften bekommen keine
+/// Ersatzschrift, auch wenn eine installierte Schrift das Zeichen hat.
 #[test]
-fn case22_missing_char_falls_back_else_notdef() {
+fn case22_missing_char_draws_notdef() {
+    let res = vec![Resource {
+        kind: ResourceKind::Font,
+        name: "icons.ttf".into(),
+        data: synthetic_ttf_chars(
+            "Icons",
+            false,
+            (800, 200),
+            Vec::new(),
+            &[RECT_H],
+            [0xE700, 0xE701],
+        ),
+    }];
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 40),
+        vec![
+            prop("Template", "B"),
+            font(
+                "Font",
+                &[("Name", "Icons"), ("Height", "-20"), ("Color", "-1")],
+                vec![],
+            ),
+            prop("Alignment", "taLeftJustify"),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], res), (200, 40));
+    let t = f.text_layout(node(&f, "T")).unwrap().1;
+    assert_eq!(t.font_origin, "icons.ttf");
+    let ink = t.ink().expect("Ersatzglyphe gezeichnet");
+    assert_eq!((t.advance, t.measure), (10, 16));
+    assert_eq!((ink.w, ink.h), (8, 6), "{ink:?}");
+    assert_eq!(ink.y + ink.h, t.baseline, "{ink:?}");
+}
+
+/// BUG-098 (`skin-text.md` §3 v0.24): Textschrift `Sym` (hat `A` und `H`). Ein Zeichen, das
+/// keine installierte Schrift hat, zeichnet weiter die Ersatzglyphe von `Sym`. Fehlt nur
+/// einzelnen Zeichen die Glyphe, setzt eine Ersatzschrift **nur diese**: in „H★“ bleibt `H` in
+/// `Sym` (Rechteck 2…10 × Grundlinie − 14), der Stern folgt nach dem Vorschub von `H` (12) auf
+/// derselben Grundlinie; das Textmaß ist die Summe plus k von `Sym`.
+#[test]
+fn fallback_per_character() {
     let run = |text: &str| {
         let doc = form_doc(vec![control(
             "TextDisplay",
@@ -2622,23 +2677,95 @@ fn case22_missing_char_falls_back_else_notdef() {
         let (f, _) = load(&skin(doc, vec![], sym_res()), (200, 40));
         f.text_layout(node(&f, "T")).unwrap().1
     };
-    // `H` hat die Schrift selbst
     let h = run("H");
     assert_eq!(h.font_origin, "sym.ttf");
+    assert_eq!((h.advance, h.measure), (12, 18));
     // Zeichen aus der höchsten Ebene des privaten Bereichs hat keine Schrift: Ersatzglyphe
     let none = run("\u{10FFFD}");
     assert_eq!(none.font_origin, "sym.ttf");
     let ink = none.ink().expect("Ersatzglyphe gezeichnet");
     assert_eq!((none.advance, none.measure), (10, 16));
     assert_eq!((ink.w, ink.h), (8, 6), "{ink:?}");
-    assert_eq!(ink.y + ink.h, none.baseline, "{ink:?}");
     if !fonts_present(&[DEJAVU]) {
         return;
     }
-    // `B` fehlt: ganzer Text in DejaVu Sans, echtes `B` (höher als die Ersatzglyphe)
-    let b = run("HB");
-    assert!(b.font_origin.contains("DejaVuSans"), "{}", b.font_origin);
-    assert!(b.ink().unwrap().h > 6);
+    let mixed = run("H\u{2605}");
+    // Herkunft: erster Abschnitt (`H` in Sym)
+    assert_eq!(mixed.font_origin, "sym.ttf");
+    assert_eq!(mixed.baseline, h.baseline, "gleiche Grundlinie");
+    assert_eq!(mixed.line_top, h.line_top);
+    assert!(
+        mixed.advance > h.advance + 8,
+        "Stern nach H: {}",
+        mixed.advance
+    );
+    assert_eq!(
+        mixed.measure - mixed.advance,
+        h.measure - h.advance,
+        "k einmal"
+    );
+    let ink = mixed.ink().unwrap();
+    let m = &mixed.mask;
+    let at = |x: i32, y: i32| m.cov[((y - m.rect.y) * m.rect.w + (x - m.rect.x)) as usize];
+    let col = |x: i32| {
+        (ink.y..ink.bottom())
+            .filter(|&y| at(x, y) > 0.0)
+            .collect::<Vec<_>>()
+    };
+    // `H` aus Sym: linker Rand bei Vorschub 0 + lsb 2, Spalte 5 von Grundlinie − 14 bis zur
+    // Grundlinie
+    assert_eq!(ink.x, 2, "{ink:?}");
+    let h_col = col(5);
+    assert_eq!(
+        (h_col.first().copied(), h_col.last().copied()),
+        (Some(h.baseline - 14), Some(h.baseline - 1)),
+        "{ink:?}"
+    );
+    // Stern gezeichnet: Tinte rechts über das `H` (bis 10) hinaus
+    assert!(ink.right() > 14, "{ink:?}");
+    // zwischen H und Stern nichts von `Sym`: Spalte 11 frei
+    assert!(col(11).is_empty(), "Lücke nach H");
+}
+
+/// BUG-098 (D3): Gemischter Text („H★“, Stern aus der Ersatzschrift) wird auch in einen
+/// skalierten Puffer (200 %) ganz gezeichnet: `H` aus `Sym` und der Stern in Gerätepixeln.
+#[test]
+fn fallback_per_character_scaled() {
+    if !fonts_present(&[DEJAVU]) {
+        return;
+    }
+    let db = FontDb::from_skin(&skin(form_doc(vec![]), vec![], sym_res()));
+    let st = text::TextStyle {
+        family: "Sym".into(),
+        height: -20,
+        color: 0xFFFF_FFFF,
+        bold: false,
+        italic: false,
+        underline: false,
+        strikeout: false,
+        shadow: None,
+        halign: text::HAlign::Left,
+        valign: text::VAlign::Top,
+        bitmaps: true,
+        mono_hinting: false,
+        embedded_fonts: true,
+        smooth: false,
+    };
+    let r = Rect::new(0, 0, 60, 30);
+    let l = text::layout_text(&db, &st, "H\u{2605}", r, r).unwrap();
+    let mut sf = Surface::new_scaled(60, 30, 200).unwrap();
+    text::draw_mask(&mut sf, &l.mask, l.color, &r);
+    let lit = |x0: i32, x1: i32| {
+        (x0..x1).any(|x| (0..60).any(|y| sf.device_pixel(x, y).is_some_and(|p| p[3] > 0)))
+    };
+    // `H`: logisch 2…10 → Gerät 4…20; Stern ab logisch 12 → Gerät ab 24
+    assert!(lit(4, 20), "H fehlt");
+    assert!(
+        lit(26, 2 * l.advance),
+        "Stern fehlt (Vorschub {})",
+        l.advance
+    );
+    assert!(!lit(21, 23), "Lücke nach H");
 }
 
 /// BUG-098 (Messa): Die Bewertung „★★★☆☆“ in einer Schrift ohne ★/☆ zeigt keine Kästchen,

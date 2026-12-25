@@ -6236,3 +6236,20 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             mlwin.rs jamdark_library_scrollbars_visible, winlayout.rs
             m5_library_takes_space_in_all_layouts, wayland.rs wayland_ctrl_drag_docks_playlist
             und pointer_and_toplevel_parser, gui.rs ctrl_drag_onto_main_window_docks_x11.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N2 auf t141-n2 (Antworten 537–539) und Freigabe 0.14.1
+            vorbereitet. BUG-095 mit echtem M5: M5 ist natives ACS5; ohne CompatibilityMode 4
+            blieb der leere Dock-Bereich im LayoutSplitView sichtbar (durchsichtiger Streifen,
+            weil dort kein Element malt). skin-layout.md §7.14 v0.6 umgesetzt (leerer
+            LayoutDockSite im SplitView zählt nicht, das andere Kind füllt), Abdocken behält
+            ohne Modus 4 die Größe, wenn ein Nachbar daneben liegt; neunte Variante
+            M5Variant::Float. BUG-098: Ersatzschrift je Zeichen (skin-text.md §3 v0.24),
+            Größe/Grundlinie der Skin-Schrift, keine Ersatzschrift für Symbolschriften.
+            BUG-096: Vermerk zur Kennmarke (Antwort 538). Freigabe: Version 0.14.1
+            (Workspace, Cargo.lock), CHANGELOG „0.14.1 – Testversion“, metainfo von Player
+            und Skin-Editor, PLAN. Kein make dist, kein Tag (Koordinator).
+            Angepasste Tests: winlayout.rs redock_restores_size_acs5 (Abdocken behält die
+            Größe); text.rs case22_missing_char_falls_back_else_notdef → wieder
+            case22_missing_char_draws_notdef mit Symbolschrift; neu: winlayout.rs
+            m5_native_split_library_takes_space, text.rs fallback_per_character,
+            fallback_per_character_scaled.

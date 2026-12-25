@@ -18,6 +18,9 @@
     <binary>jamplayer</binary>
   </provides>
   <releases>
+    <release version="0.14.1" date="2026-12-25">
+      <description><p>Testversion 0.14.1: In M5 übernimmt die Bibliothek nach dem Abdocken der Playlist den Platz; Strg+Ziehen der abgelösten Playlist auf das Hauptfenster dockt sie an, auch unter Wayland; Bildlaufleisten in Listen, Tabellen und Bäumen (JAM Dark mit dunklen Leisten); fehlende Zeichen wie die Bewertungssterne kommen aus einer Systemschrift statt als Kästchen.</p></description>
+    </release>
     <release version="0.14.0" date="2026-12-25">
       <description><p>Testversion „Bibliothek“: Spaltenköpfe der Musikbibliothek sortieren (auf, ab, aus) und filtern (Werteliste mit Kästchen); eingebettete Bibliothek (z. B. M5) lädt und reagiert wie im eigenen Fenster; Bibliothek flüssig auch mit großen Sammlungen; Anzeigename überall „JAM|Player“; Schrift in skalierten Fenstern glatt; Logo im Über-Dialog; Playlist dockt durch Zurückziehen wieder an; JAM Dark setzt Farben und Startzustände selbst und liegt in dist auch als einzelne .jamps.</p></description>
     </release>

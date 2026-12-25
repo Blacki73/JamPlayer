@@ -2623,6 +2623,34 @@ impl Form {
             .collect()
     }
 
+    /// BUG-095 (`skin-layout.md` §7.14 v0.6, Antwort 539): Kinder von `i`, die angeordnet werden
+    /// und Platz brauchen. Bei einem `LayoutSplitView` mit zwei sichtbaren Kindern zählt ein
+    /// leerer `LayoutDockSite` (kein Formular angedockt, z. B. nach dem Abdocken in M5) nicht:
+    /// das andere Kind bekommt den ganzen Inhalt, keine Teilerspur, sein `SizeMinimal` zählt
+    /// nicht zur Mindestgröße.
+    fn layout_items(&self, i: usize) -> Vec<usize> {
+        let mut items = self.visible_items(i);
+        if self.nodes[i].class.eq_ignore_ascii_case("LayoutSplitView") && items.len() == 2 {
+            let empty: Vec<usize> = items
+                .iter()
+                .copied()
+                .filter(|&c| self.is_empty_dock_site(c))
+                .collect();
+            if empty.len() == 1 {
+                items.retain(|c| !empty.contains(c));
+            }
+        }
+        items
+    }
+
+    /// Dock-Bereich ohne angedocktes Formular?
+    fn is_empty_dock_site(&self, c: usize) -> bool {
+        let n = &self.nodes[c];
+        n.kind == NodeKind::Background
+            && n.class.eq_ignore_ascii_case("LayoutDockSite")
+            && !self.docked.iter().any(|d| d.node == c)
+    }
+
     /// Richtung, in der die Client-Kinder von `i` liegen (§2.1 v0.11): `ldDefault` bei
     /// oben/unten nebeneinander, bei links/rechts untereinander, sonst die berechnete Richtung
     /// des Elternobjekts; an der Wurzel `layout` waagerecht.
@@ -2682,7 +2710,7 @@ impl Form {
                 .map_or((0, 0), |&c| self.preferred_size(c));
         }
         let mut items: Vec<usize> = self
-            .visible_items(i)
+            .layout_items(i)
             .into_iter()
             .filter(|&c| !self.nodes[c].background.unwrap_or_default().auto_hide)
             .collect();
@@ -2828,7 +2856,13 @@ impl Form {
             self.layout_controls(i);
             return;
         }
-        let mut items = self.visible_items(i);
+        let mut items = self.layout_items(i);
+        // BUG-095: ausgelassene Kinder (leerer Dock-Bereich im SplitView) ohne Fläche
+        for c in self.visible_items(i) {
+            if !items.contains(&c) {
+                self.layout_node(c, Rect::new(rect.x, rect.y, 0, 0));
+            }
+        }
         sort_for_layout(&self.nodes, &mut items);
         let mut r = rect;
         let mut clients = Vec::new();
