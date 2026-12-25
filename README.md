@@ -1,6 +1,6 @@
-# JAMPlayer – Just another (vibecoded) media Player
+# JAM|Player – Just another (vibecoded) media Player
 
-<img src="assets/JAMPlayer-Logo.svg" alt="JAMPlayer-Logo" width="360">
+<img src="assets/JAMPlayer-Logo.svg" alt="JAM|Player-Logo" width="360">
 
 Skinfähiger Audioplayer für Linux in reinem Rust – eine **Cleanroom-Neuimplementierung**
 des Funktionsumfangs von AIMP, inklusive Unterstützung der originalen AIMP-Skins

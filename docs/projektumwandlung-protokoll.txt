@@ -6041,3 +6041,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t13-rel (Freigabe 0.13.0 vorbereitet; make ci grün, 1358 Tests). make dist in /workspace: 4 Pakete
             0.13.0. Rauchtest AppImage: erster Start mit JAM Dark 560×230, kill → gespeichert. ACS5-Export von
             JAM Dark lädt in AIMP 5.40 (Kompatibilität ok), Abweichungen als BUG-077 (bekannte Grenze).
+
+2026-12-25  Release 0.13.0 (main 2605a04, Tag v0.13.0, nicht gepusht). Entscheidungen Projektinhaber: Anzeigename
+            überall „JAM|Player“ (BUG-078, technische Namen bleiben); JAMDark.jamps bei Freigaben als Einzeldatei
+            in dist/ (für 0.13.0 von Hand: dist/JAMDark-0.13.0.jamps). Plan 0.14.0 N1–N4.

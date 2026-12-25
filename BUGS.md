@@ -895,3 +895,8 @@ Vorlage:
   1. Gruppierungsbaum und Tabelle der Bibliothek haben in AIMP einen **weißen** Grund mit hellen Streifen; JamPlayer zeichnet sie dunkel. Der Skin verlässt sich auf Vorgaben von JamPlayer statt die Farben (`Style`/`StyleTreeList`: BackgroundColor, RowColor1/2 …) selbst zu setzen.
   2. Equalizer, Musikbibliothek und Infobox sind in AIMP beim ersten Laden **sichtbar**; in JamPlayer nicht.
 - Erwartet: Alle Farben und Startzustände ausdrücklich im Skin; die ACS5-Fassung sieht in AIMP wie in JamPlayer aus (bis auf die Pegelanzeige).
+
+## BUG-078: Anzeigename uneinheitlich („JamPlayer“, „JAMPlayer“, „JAM|Player“)
+- Status: offen (Entscheidung des Projektinhabers am 2026-12-25)
+- Erwartet: Anzeigename **überall „JAM|Player“** wie beim PipeWire-Knoten: Fenstertitel, Menüs, Dialoge, Hilfe/`--help`/`--version`-Text, Info-Dialog, Desktop-Dateien (`Name=`; Skin-Editor „JAM|Player Skin Editor“), metainfo, Tray/MPRIS-Identität, Benachrichtigungen, README/CHANGELOG/Doku-Überschriften.
+- Unverändert bleiben technische Namen (Projektentscheidung Spec-Team, Begründung: bestehende Installationen und Einstellungen): Befehl `jamplayer`, Paketnamen, App-ID `io.github.blacki73.JamPlayer`, Konfigurations- und Datenpfade, Crate-Namen. Dateinamen der Pakete ohne „|“ (z. B. `JamPlayer-<v>-x86_64.AppImage` bleibt).

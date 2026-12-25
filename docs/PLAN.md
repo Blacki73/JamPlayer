@@ -526,3 +526,12 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start – *erledigt (t13-j, Rückfragen 520–522)* |
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
+
+## Meilenstein Testversion v0.14.0 (geplant)
+
+| Schritt | Inhalt |
+|---|---|
+| **N1** | **BUG-078:** Anzeigename überall „JAM|Player“ (technische Namen bleiben) |
+| **N2** | **BUG-077:** JAM Dark setzt alle Farben und Startzustände selbst; ACS5-Fassung sieht in AIMP aus wie in JamPlayer (ohne Pegel) |
+| **N3** | `make dist` legt `JAMDark-<version>.jamps` zusätzlich als Einzeldatei nach `dist/` (in SHA256SUMS) |
+| **N4** | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |
