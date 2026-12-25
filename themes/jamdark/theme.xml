@@ -2,9 +2,9 @@
 <!-- JAM Dark: mitgelieferter Standard-Skin (docs/spec/theme-jamdark.md). Eigene Arbeit,
      GPL-3.0-or-later; eingebettete Schrift Noto Sans unter OFL-1.1 (fonts/OFL.txt).
      Bauen: make themes (jam-theme build themes/jamdark target/themes). -->
-<theme name="JAM Dark" author="JamPlayer-Projekt" version="1.0" license="GPL-3.0-or-later"
+<theme name="JAM Dark" author="JAM|Player-Projekt" version="1.0" license="GPL-3.0-or-later"
        file="JAMDark.jamps" extensions="jam.LevelMeter" dpi="96,120,144,192">
-  <description>Dunkler, ruhiger Standard-Skin von JamPlayer.
+  <description>Dunkler, ruhiger Standard-Skin von JAM|Player.
     Kompaktes Hauptfenster mit Titelinformation und Pegelanzeige, andockbare Playlist.</description>
   <colors>
     <color id="Window" value="#1B1B1E"/>

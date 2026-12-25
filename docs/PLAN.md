@@ -1,4 +1,4 @@
-# JamPlayer – Umsetzungsplan
+# JAM|Player – Umsetzungsplan
 
 Stand: 2026-12-18 (Meilenstein Testversion ergänzt) · Referenzversion: AIMP 5.40 (Windows; unter Linux offiziell nur über Wine)
 

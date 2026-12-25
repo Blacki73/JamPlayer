@@ -115,7 +115,7 @@ pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
-    let title = format!("JamPlayer – {name}");
+    let title = format!("JAM|Player – {name}");
     let content = jam_core::guard("Skin laden", || FormWindow::load(&skin, MAIN_FORM, title))
         .map_err(|m| err("msg.skin_unloadable", &m))?
         .map_err(|e| err("msg.skin_no_main_form", &e))?;
@@ -1907,6 +1907,8 @@ impl WindowContent for FormWindow {
                 || self.desktop.is_some()
                 || self.library_busy()
                 || self.library_open()
+                // N0: eingebettete Bibliothek nachführen
+                || self.ml_embedded()
                 || self.sched_active()
                 || self.conv_active()
                 || self.rb_active()
@@ -1992,11 +1994,17 @@ impl WindowContent for FormWindow {
         if let Some(r) = self.detach_gesture(event) {
             return r;
         }
+        // N0 (BUG-082): eingebettete Bibliothek (Baum, Tabelle, Reiter, Teiler, Leisten)
+        if let Some(r) = self.ml_embedded_pointer(event) {
+            return r;
+        }
         let qfi = self.qfi_hover(None, event);
         let tip = self.tip_pointer(None, event);
         let resp = form_pointer(&mut self.form, event);
+        // N0: `ScrollBar` der eingebetteten Bibliothek
+        let ml_scrolled = self.ml_embedded_scroll();
         // Schnellsuche und Visualisierung (V4)
-        let search = self.sync_search();
+        let search = self.sync_search() | ml_scrolled;
         self.visual_mode_changed(resp.visual_mode);
         // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
         if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
@@ -2394,6 +2402,9 @@ impl FormWindow {
                 Key::Left => MenuKey::Left,
                 Key::Right => MenuKey::Right,
                 Key::Enter => MenuKey::Enter,
+                // N0 (BUG-082): Escape schließt das oberste Menü auch als Taste (Fenster mit
+                // eigener Tastatur, Bibliotheksfenster)
+                Key::Escape => MenuKey::Escape,
                 _ => return Reaction::default(),
             };
             let o = st.key(k);

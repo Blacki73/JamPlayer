@@ -422,6 +422,80 @@ mod tests {
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
     }
 
+    /// N2 (BUG-077): JAM Dark setzt die Farben der Bibliothekslisten selbst, und zwar dort, wo
+    /// die Referenzumgebung sie liest: unter `Style` (`skin-list-controls.md` §3.1), beim
+    /// Gruppierungsbaum zusätzlich unter `StyleTreeList` (Rückfrage 509); nichts davon auf
+    /// Elementebene. Gezeichnet: Grund und Zeilen in den Skin-Farben, nicht hell.
+    #[test]
+    fn jamdark_library_colors_explicit() {
+        use jam_skin_format::xml::Element;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let mut form = jam_skin_engine::Form::load(&built.skin, "MusicLibraryFrame").unwrap();
+        let find = |ps: &[Element], n: &str| -> bool {
+            ps.iter().any(|e| {
+                e.get_attr("name")
+                    .is_some_and(|v| v.eq_ignore_ascii_case(n))
+            })
+        };
+        let group = |ps: &[Element], g: &str| -> Vec<Element> {
+            ps.iter()
+                .find(|e| e.get_attr("name") == Some(g))
+                .map(|e| e.children.clone())
+                .unwrap_or_default()
+        };
+        const COLORS: [&str; 6] = [
+            "BackgroundColor",
+            "RowColor1",
+            "RowColor2",
+            "RowColorText",
+            "RowColorSelectedText",
+            "RowColorFocusedText",
+        ];
+        for (link, tree) in [("MLTable", false), ("MLGroupingTree", true)] {
+            let n = form
+                .nodes()
+                .iter()
+                .find(|n| n.link.as_deref() == Some(link))
+                .unwrap_or_else(|| panic!("{link} fehlt"));
+            let style = group(&n.properties, "Style");
+            for c in COLORS {
+                assert!(find(&style, c), "{link}: Style.{c} fehlt");
+                assert!(!find(&n.properties, c), "{link}: {c} auf Elementebene");
+            }
+            assert!(find(&style, "Borders") && find(&style, "ParentBackground"));
+            if tree {
+                let t = group(&n.properties, "StyleTreeList");
+                for c in COLORS {
+                    assert!(find(&t, c), "StyleTreeList.{c} fehlt");
+                }
+            }
+        }
+        let size = form.initial_size();
+        form.layout(size);
+        let mut surf = jam_render::Surface::new(size.0, size.1).unwrap();
+        form.render(&mut surf);
+        let px = |x: i32, y: i32| {
+            let p = surf.pixel(x, y).unwrap();
+            [p[2], p[1], p[0]] // BGRA
+        };
+        let (window, surface) = ([0x1B, 0x1B, 0x1E], [0x22, 0x22, 0x26]);
+        for link in ["MLTable", "MLGroupingTree"] {
+            let r = form
+                .nodes()
+                .iter()
+                .find(|n| n.link.as_deref() == Some(link))
+                .unwrap()
+                .rect;
+            // unten links im Zeilenbereich (ohne Bildlaufleisten, Kopf und Index)
+            let c = px(r.x + 2, r.y + r.h - 20);
+            assert!(
+                c == window || c == surface,
+                "{link}: Grund {c:?} statt Skin-Farbe"
+            );
+        }
+    }
+
     /// Nachbesserung JAM Dark: Die Zeitanzeige beginnt bündig mit dem Cover (x 13); von den drei
     /// Anzeigen der Dauer ist genau die zur Länge der Position passende sichtbar (m:ss, mm:ss,
     /// h:mm:ss), sie beginnt ein Leerzeichen hinter der Position.

@@ -621,7 +621,7 @@ impl FormWindow {
             .unwrap_or((origin.0 + NAME_OFFSET.0, origin.1 + NAME_OFFSET.1));
         vec![ExtraSpec {
             key: NAME_KEY,
-            title: format!("{} – JamPlayer", tr(p.purpose.texts()[0])),
+            title: format!("{} – JAM|Player", tr(p.purpose.texts()[0])),
             size: NAME_SIZE,
             pos: Some(pos),
             generation: p.generation,

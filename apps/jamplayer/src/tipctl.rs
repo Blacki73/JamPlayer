@@ -232,7 +232,7 @@ impl FormWindow {
         let (ox, oy) = TIP_OFFSET;
         vec![ExtraSpec {
             key: TIP_KEY,
-            title: "Kurzinfo – JamPlayer".to_owned(),
+            title: "Kurzinfo – JAM|Player".to_owned(),
             size,
             pos: Some(pos),
             generation: self.tips.generation,

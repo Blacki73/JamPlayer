@@ -658,7 +658,7 @@ impl FormWindow {
         };
         vec![ExtraSpec {
             key: PCS_KEY,
-            title: format!("{} – JamPlayer", tr("pcs.title")),
+            title: format!("{} – JAM|Player", tr("pcs.title")),
             size: PCS_SIZE,
             pos: Some(
                 p.pos
@@ -1400,7 +1400,7 @@ impl FormWindow {
         };
         vec![ExtraSpec {
             key: PC_KEY,
-            title: format!("{} – JamPlayer", tr("pc.title")),
+            title: format!("{} – JAM|Player", tr("pc.title")),
             size: PC_SIZE,
             pos: Some(
                 p.pos

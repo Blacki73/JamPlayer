@@ -209,8 +209,10 @@ appimage: dist-build themes
 dist: deb appimage
 	packaging/check-dist.sh
 	# nur die Pakete der aktuellen Version (ältere in dist/ bleiben außen vor, F7)
-	v=$$(packaging/common/version.sh) && cd dist && \
-	  sha256sum *_$$v-*.deb *-$$v-*.AppImage > SHA256SUMS && cat SHA256SUMS
+	# N3: der mitgelieferte Skin zusätzlich als eigene Datei JAMDark-<version>.jamps
+	v=$$(packaging/common/version.sh) && \
+	  install -m644 $(THEMES_OUT)/JAMDark.jamps dist/JAMDark-$$v.jamps && cd dist && \
+	  sha256sum *_$$v-*.deb *-$$v-*.AppImage JAMDark-$$v.jamps > SHA256SUMS && cat SHA256SUMS
 
 # --- Referenzumgebung des Spec-Teams (AIMP unter Wine), siehe docs/cleanroom/REFERENZUMGEBUNG.md
 REF_IMAGE ?= jam-spec-ref

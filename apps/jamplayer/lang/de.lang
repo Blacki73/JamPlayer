@@ -2,7 +2,7 @@
 # Format: schlüssel = Text; „\n“ = Zeilenumbruch, {name} = Platzhalter. Siehe src/i18n.rs.
 
 # Hauptmenü und Kontextmenü der Playlist
-menu.about = Über JamPlayer
+menu.about = Über JAM|Player
 menu.settings = Einstellungen …
 menu.open.files = Dateien öffnen …
 menu.open.folder = Ordner öffnen …
@@ -101,7 +101,7 @@ global.next = Nächster Titel
 global.previous = Vorheriger Titel
 global.volume_up = Lauter
 global.volume_down = Leiser
-global.show_window = JamPlayer-Fenster zeigen
+global.show_window = JAM|Player-Fenster zeigen
 
 # Infobereich
 tray.pause = Pause
@@ -147,7 +147,7 @@ info.path_copied = Pfad kopiert.
 info.saved = Gespeichert.
 
 # Einstellungen
-set.title = JamPlayer – Einstellungen
+set.title = JAM|Player – Einstellungen
 set.window_title = Einstellungen
 set.close = Schließen
 set.page.playback = Wiedergabe
@@ -209,8 +209,8 @@ msg.skin_unreadable = Skin „{skin}“ nicht lesbar: {error}
 msg.skin_unloadable = Skin „{skin}“ nicht ladbar: {error}
 msg.skin_no_main_form = Skin „{skin}“: Hauptformular nicht ladbar: {error}
 msg.folder_failed = Ordner {dir} nicht geöffnet (xdg-open: {error})
-msg.handed_over.raise = JamPlayer läuft schon; Fenster nach vorn geholt.
-msg.handed_over.files = JamPlayer läuft schon; {n} Angabe(n) übergeben.
+msg.handed_over.raise = JAM|Player läuft schon; Fenster nach vorn geholt.
+msg.handed_over.files = JAM|Player läuft schon; {n} Angabe(n) übergeben.
 msg.no_audio = Kein Audiogerät verfügbar ({error}); Wiedergabe ohne Ton.
 msg.nothing_playable = nichts abspielbar
 msg.nothing_playable_found = keine abspielbaren Einträge gefunden
@@ -480,7 +480,7 @@ sched.n_min = {n} min
 sched.n_s = {n} s
 sched.action = Dann
 sched.action.stop = Wiedergabe anhalten
-sched.action.quit = JamPlayer beenden
+sched.action.quit = JAM|Player beenden
 sched.action.suspend = Ruhezustand
 sched.action.power_off = Herunterfahren
 sched.fade = Ausklingen
@@ -811,7 +811,7 @@ act.radio.capture_track = Nur laufenden Titel aufnehmen
 act.main.exit = Beenden
 act.main.minimize = Minimieren
 act.main.on_top = Immer im Vordergrund
-act.main.about = Über JamPlayer
+act.main.about = Über JAM|Player
 act.main.help = Hilfe
 act.main.open_files = Dateien öffnen
 act.main.open_folder = Ordner öffnen
@@ -914,7 +914,7 @@ act.dsp.plugin_info = Info zu DSP-Plugins
 act.library.cancel_task = Einlesen der Bibliothek abbrechen
 act.library.group_mode = Gruppierung der Bibliothek
 dsp.plugin_info = DSP-Plugins
-dsp.plugin_info.none = JamPlayer lädt keine DSP-Plugins; Equalizer und Effekte sind eingebaut.
+dsp.plugin_info.none = JAM|Player lädt keine DSP-Plugins; Equalizer und Effekte sind eingebaut.
 ab.off = aus
 menu.vis.off = Visualisierung aus
 menu.vis.spectrum = Spektrum

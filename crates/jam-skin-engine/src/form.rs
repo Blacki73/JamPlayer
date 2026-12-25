@@ -928,6 +928,25 @@ impl Form {
         self.docked.iter().find(|d| d.node == i).map(|d| &*d.form)
     }
 
+    /// N0 (BUG-082): eingebettetes Formular nach Namen (ohne Endung, ohne Groß-/Kleinschreibung);
+    /// Rechtecke wie bei [`Form::docked_form`] absolut im Fenster.
+    pub fn docked_form_named(&self, name: &str) -> Option<&Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(name))
+            .map(|d| &*d.form)
+    }
+
+    /// Wie [`Form::docked_form_named`], veränderbar.
+    pub fn docked_form_named_mut(&mut self, name: &str) -> Option<&mut Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter_mut()
+            .find(|d| stem(&d.form.name) == stem(name))
+            .map(|d| &mut *d.form)
+    }
+
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
     pub fn docked_form_names(&self) -> Vec<&str> {
         self.docked.iter().map(|d| d.form.name()).collect()

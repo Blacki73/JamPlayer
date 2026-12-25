@@ -849,7 +849,7 @@ fn find_player(conn: &RustConnection, w: Window) -> Option<Window> {
             .and_then(|x| x.reply().ok())
             .is_some_and(|a| a.map_state == MapState::VIEWABLE);
         let t = title(conn, c);
-        if viewable && t.contains("JamPlayer") && !t.contains("Skin-Editor") {
+        if viewable && t.contains("JAM|Player") && !t.contains("Skin-Editor") {
             return Some(c);
         }
         if let Some(f) = find_player(conn, c) {

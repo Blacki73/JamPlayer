@@ -253,7 +253,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 return Ok(None);
             }
             "-V" | "--version" => {
-                println!("jamplayer {}", env!("CARGO_PKG_VERSION"));
+                println!("JAM|Player {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
             // eigene Aktionsnamen als Markdown (F6c)

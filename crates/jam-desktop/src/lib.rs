@@ -187,7 +187,7 @@ impl Root {
     }
     #[zbus(property(emits_changed_signal = "const"))]
     fn identity(&self) -> String {
-        "JamPlayer".into()
+        "JAM|Player".into()
     }
     #[zbus(property(emits_changed_signal = "const"))]
     fn desktop_entry(&self) -> String {

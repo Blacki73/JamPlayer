@@ -361,11 +361,21 @@ MW, MH = 760, 480
 
 
 def ml_form():
+    # BUG-077: alle Angaben der Liste unter `Style` (skin-list-controls.md §3.1), die Farben
+    # beim Baum zusätzlich unter `StyleTreeList` (Rückfrage 509) – sonst nimmt die
+    # Referenzumgebung ihre hellen Vorgaben
+    def colors():
+        return [color('BackgroundColor', 'Surface'), color('RowColor1', 'Surface'),
+                color('RowColor2', 'Window'), color('RowColorText', 'Text'),
+                color('RowColorSelectedText', 'Text'), color('RowColorFocusedText', 'Text'),
+                color('RowColorDisabledText', 'Disabled'), color('GridColor', 'Line'),
+                color('BorderColor', 'Line')]
+
     def lst(link_name, name, w, h):
-        return control(None, name, place(0, 0, w, h, '1,1,1,1'),
+        tree = [P('StyleTreeList', None, *colors())] if link_name == 'MLGroupingTree' else []
+        return control(None, name, place(0, 0, w, h, '1,1,1,1'), P('Style', None,
                        P('Borders', ''), P('GridLines', ''), P('ParentBackground', 'False'),
-                       color('BackgroundColor', 'Surface'), color('RowColor1', 'Surface'),
-                       color('RowColor2', 'Window'), font('Font', -12, 'Text'),
+                       *colors(), font('Font', -12, 'Text'),
                        font('ColumnHeaderFont', -10, 'Text2', True),
                        font('AlphabeticIndexCellFont', -11, 'Text2'),
                        font('AlphabeticIndexCellFontSelected', -11, 'Window', True),
@@ -375,12 +385,10 @@ def ml_form():
                        P('ColumnHeaderFilterButton', 'ML.Filter'),
                        P('RowContentOffsets', None, P('Left', value='6'), P('Top', value='3'),
                          P('Right', value='6'), P('Bottom', value='3')),
-                       color('RowColorText', 'Text'), color('RowColorSelectedText', 'Text'),
-                       color('RowColorFocusedText', 'Text'), color('GridColor', 'Line'),
                        P('TextureBackgroundHorz', 'Scroll.Track'),
                        P('TextureThumbHorz', 'Scroll.ThumbH'),
                        P('TextureBackgroundVert', 'Scroll.TrackV'),
-                       P('TextureThumbVert', 'Scroll.Thumb'),
+                       P('TextureThumbVert', 'Scroll.Thumb')), *tree,
                        link_=link_name)
     head = container('mlHead', 'laTop', '0,36', color_id='Window', controls=[
         control('TabControl', 'mlSources', place(8, 5, 360, 26),
@@ -772,9 +780,9 @@ def theme_xml():
 <!-- JAM Dark: mitgelieferter Standard-Skin (docs/spec/theme-jamdark.md). Eigene Arbeit,
      GPL-3.0-or-later; eingebettete Schrift Noto Sans unter OFL-1.1 (fonts/OFL.txt).
      Bauen: make themes (jam-theme build themes/jamdark target/themes). -->
-<theme name="JAM Dark" author="JamPlayer-Projekt" version="1.0" license="GPL-3.0-or-later"
+<theme name="JAM Dark" author="JAM|Player-Projekt" version="1.0" license="GPL-3.0-or-later"
        file="JAMDark.jamps" extensions="jam.LevelMeter" dpi="96,120,144,192">
-  <description>Dunkler, ruhiger Standard-Skin von JamPlayer.
+  <description>Dunkler, ruhiger Standard-Skin von JAM|Player.
     Kompaktes Hauptfenster mit Titelinformation und Pegelanzeige, andockbare Playlist.</description>
   <colors>
 {chr(10).join(f'    <color id="{c}" value="{v}"/>' for c, v in COLORS)}

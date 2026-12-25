@@ -8,7 +8,7 @@ des Funktionsumfangs von AIMP, inklusive Unterstützung der originalen AIMP-Skin
 
 Lizenz: [GPL-3.0-or-later](LICENSE).
 
-> JamPlayer ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
+> JAM|Player ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
 Status: **Testversion 0.13.0 „Skalierung“** – Skalierung für hochauflösende Bildschirme
@@ -106,7 +106,7 @@ Profil: `HOME=$(mktemp -d) jamplayer`.
   Auswahl- und Aufklappfelder samt Einträgen, Schalter und Eingabefelder zeigen Hover, Drücken,
   deaktiviert und Tastaturfokus (Tab).
 - [ ] **`.jamps` per Doppelklick:** eine `.jamps` (z. B. aus `/usr/share/jamplayer/skins`
-  kopiert und umbenannt) im Dateimanager doppelklicken – JamPlayer installiert sie nach
+  kopiert und umbenannt) im Dateimanager doppelklicken – JAM|Player installiert sie nach
   `~/.config/jamplayer/skins` und wendet sie an; sie steht danach in der Skinauswahl.
 - [ ] **Skin-Editor-Vorschau mit Skalierung:** JAM Dark öffnen, in der Werkzeugleiste
   „Vorschau: N %“ durchschalten (100 → 125 → 150 → 175 → 200 %) – die Vorschau zeigt das
@@ -121,9 +121,9 @@ Daten und Ablageorte sind dieselben wie in 0.11.0.
   `pw-dump | grep -A3 '"application.name"'`) – der Strom heißt „JAM|Player“
   (`application.name`, `node.description`), `media.role` = „Music“,
   `application.icon-name` = `io.github.blacki73.JamPlayer`; in der Lautstärkeregelung mit
-  JamPlayer-Symbol. Mit selbst gesetztem `PIPEWIRE_ALSA` bleibt dessen Inhalt.
+  JAM|Player-Symbol. Mit selbst gesetztem `PIPEWIRE_ALSA` bleibt dessen Inhalt.
 - [ ] **Wayland-Symbol mit dem AppImage:** ohne installiertes .deb das AppImage starten – die
-  Anwendungsleiste zeigt das JamPlayer-Symbol, auch für die abgedockte Playlist und das
+  Anwendungsleiste zeigt das JAM|Player-Symbol, auch für die abgedockte Playlist und das
   Einstellungsfenster. `~/.local/share/applications/io.github.blacki73.JamPlayer.desktop`
   (mit `X-JamPlayer-AppImage=true`) ist angelegt; mit `appimage_desktop_integration = false`
   in `~/.config/jamplayer/settings.toml` ist sie nach dem nächsten Start wieder weg. Mit
@@ -295,7 +295,7 @@ Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das an
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
   Konverter, vorgeschlagen `fluid-soundfont-gm` (SoundFont für MIDI). Der Skin-Editor:
   `sudo apt install ./jamplayer-skin-editor_0.13.0-1_amd64.deb`
-  (Menüeintrag „JamPlayer Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
+  (Menüeintrag „JAM|Player Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
   Zwischenablage). Beide lassen sich zusammen installieren.
 - **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.13.0-x86_64.AppImage`, dann
   direkt starten; der Skin-Editor ist `JamSkinEditor-0.13.0-x86_64.AppImage`. Die Schriften
@@ -374,7 +374,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 - **Konverter (0.6, in Arbeit):** Titel in der Playlist oder Bibliothek wählen, Rechtsklick →
   „Konvertieren …“. WAV, AIFF, FLAC, WavPack, Monkey's Audio, Ogg Vorbis, MP3 oder Opus,
   Zielordner mit Vorlage (`%Artist%/%Album%/%TrackNumber% - %Title%`), Tags und Cover werden
-  übernommen, mehrere Titel gleichzeitig. WAV, AIFF, FLAC und WavPack schreibt JamPlayer
+  übernommen, mehrere Titel gleichzeitig. WAV, AIFF, FLAC und WavPack schreibt JAM|Player
   selbst (seit 0.9/F5); wahlweise und für Ogg/MP3/Opus/Monkey's Audio externe Programme:
   `flac`, `wavpack`, `vorbis-tools`, `lame`, `opus-tools` bzw. `mac`.
 - **Synchroner Liedtext (0.6, in Arbeit):** Liedtext mit LRC-Zeitmarken im Tag, als
@@ -384,10 +384,10 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   Zeile der Infobox springt dorthin.
 - **Schlaftimer und Wecker (0.6, in Arbeit):** Hauptmenü „Schlaftimer …“ bzw. „Wecker …“.
   Schlaftimer nach N Minuten, zu einer Uhrzeit, am Ende des Titels oder der Playlist: anhalten
-  (wahlweise ausklingen lassen), JamPlayer beenden, Ruhezustand oder Herunterfahren (über
+  (wahlweise ausklingen lassen), JAM|Player beenden, Ruhezustand oder Herunterfahren (über
   logind, 30 s Meldung mit Abbrechen); Restzeit im Tooltip des Infobereichs. Wecker startet
   eine Playlist oder Datei zu einer Uhrzeit an gewählten Wochentagen mit ansteigender
-  Lautstärke, solange JamPlayer läuft.
+  Lautstärke, solange JAM|Player läuft.
 - **Einstellungen (0.4, in Arbeit):** Hauptmenü „Einstellungen …“ oder Strg+P. Seiten
   Wiedergabe (Ausgabegerät – gilt ab dem nächsten Start, `--device` hat Vorrang –,
   ReplayGain, Überblendung, Pause zwischen Titeln, Lautstärkeschritt), Oberfläche (Skin,
@@ -425,7 +425,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 - **Desktop (MPRIS):** Skin- und Terminal-Oberfläche lassen sich über den Desktop steuern
   (Medientasten, Mediensteuerung der Leiste, `playerctl play-pause`, `playerctl next`,
   `playerctl volume 0.5`, `playerctl metadata`); Name `jamplayer`. Ohne Session-Bus läuft
-  JamPlayer ohne diese Einbindung (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
+  JAM|Player ohne diese Einbindung (Hinweis nur mit `JAMPLAYER_DEBUG=1`).
 - **Infobereich (0.4, in Arbeit):** Symbol mit Tooltip (aktueller Titel) und Menü
   (Abspielen/Pause, Stopp, Weiter, Zurück, Fenster zeigen/verstecken, Beenden); Linksklick
   zeigt/versteckt alle Fenster, Mittelklick Abspielen/Pause, Mausrad Lautstärke. Mit
@@ -443,7 +443,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   speichern?“ (Ja/Nein/Abbrechen, Tasten J/N/Escape). Gespeichert wird nur,
   wenn die Datei seit dem Öffnen unverändert ist; Playlist und MPRIS zeigen die neuen Werte
   sofort. Nicht beschreibbare Formate sind nur lesbar. Die Zwischenablage des Desktops nutzt
-  `wl-copy`/`wl-paste` (Wayland) bzw. `xclip`/`xsel` (X11), sonst nur innerhalb von JamPlayer.
+  `wl-copy`/`wl-paste` (Wayland) bzw. `xclip`/`xsel` (X11), sonst nur innerhalb von JAM|Player.
 - **Infobox, Schnellinfo, Tray-Steuerung (0.4, in Arbeit):** bringt der Skin die Formulare
   mit, öffnet „Infobox“ im Hauptmenü die Infobox zum laufenden Titel (mittig, danach an der
   gemerkten Stelle; Knöpfe Tags bearbeiten, Info/Datei kopieren). Nach 1 s über einem
@@ -462,7 +462,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   z. B. KDE Plasma, GNOME ab 48): Abspielen/Pause, Stopp, Weiter, Zurück, Lauter, Leiser,
   Fenster zeigen; Vorschläge Strg+Alt+Pos1/Ende/Bild↓/Bild↑/Plus/Minus/J, der Desktop fragt
   beim ersten Start nach und legt die Tasten fest.
-- **Eine Instanz:** Läuft JamPlayer schon, hängt `jamplayer titel.flac` (auch Doppelklick im
+- **Eine Instanz:** Läuft JAM|Player schon, hängt `jamplayer titel.flac` (auch Doppelklick im
   Dateimanager) die Eingaben an die Playlist der laufenden Instanz an, spielt den ersten neuen
   Titel und endet sofort; `jamplayer` ohne Eingaben holt das Fenster nach vorn.
   `jamplayer --new-instance …` startet trotzdem ein weiteres Fenster.
@@ -478,7 +478,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 
 ### Skin-Editor
 
-Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JamPlayer
+Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JAM|Player
 Skin-Editor“) bzw. `JamSkinEditor-0.13.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
@@ -520,7 +520,7 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
   werden beim Öffnen ganz in den Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst
   gewählt oder aus `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
 - DSD als DoP nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
-  Ganzzahl läuft. JamPlayer schaltet das Gerät nicht je Titel um, auch nicht in 0.13.0
+  Ganzzahl läuft. JAM|Player schaltet das Gerät nicht je Titel um, auch nicht in 0.13.0
   (bekannte Grenze, Antwort 447); sonst wird DSD wie bisher als PCM ausgegeben.
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der

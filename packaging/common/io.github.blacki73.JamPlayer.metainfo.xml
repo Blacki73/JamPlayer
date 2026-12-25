@@ -3,12 +3,12 @@
   <id>io.github.blacki73.JamPlayer</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>JamPlayer</name>
+  <name>JAM|Player</name>
   <summary>Skinnable audio player</summary>
   <summary xml:lang="de">Skinfähiger Audioplayer</summary>
   <description>
-    <p>JamPlayer is a skinnable audio player for Linux written in Rust. The skin editor is available as a separate package.</p>
-    <p xml:lang="de">JamPlayer ist ein skinfähiger Audioplayer für Linux in Rust. Der Skin-Editor ist als eigenes Paket erhältlich.</p>
+    <p>JAM|Player is a skinnable audio player for Linux written in Rust. The skin editor is available as a separate package.</p>
+    <p xml:lang="de">JAM|Player ist ein skinfähiger Audioplayer für Linux in Rust. Der Skin-Editor ist als eigenes Paket erhältlich.</p>
   </description>
   <launchable type="desktop-id">io.github.blacki73.JamPlayer.desktop</launchable>
   <url type="homepage">https://github.com/Blacki73/JamPlayer</url>

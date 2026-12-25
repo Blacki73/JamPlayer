@@ -910,7 +910,12 @@ Vorlage:
 - Tests: winvis.rs `acs4_nested_side_playlist_detach_fills` (Muster `FramesVariant::SideNested`).
 - Befund Spec-Team (2026-12-25, Rückfrage 531): (1) eingebettete Bibliothek bleibt leer, obwohl Bibliotheksordner gesetzt sind (Messa mit eigenem Fenster zeigt die Titel); (2) Gruppierungswahl führt Beschriftung nicht nach („No grouping“ bleibt, englisch); (3) Escape schließt das Gruppierungsmenü nicht.
 - Nachtrag Projektinhaber (2026-12-25): In der M5-Bibliothek reagieren **nicht**: die Reiter „Local files“, „Bookmarks“, „My Clouds“, „Podcasts“ und die **Spaltenköpfe** der Tabelle (Sortieren, Filterknopf). Es reagieren nur: Aufklappliste „No grouping“, der Menüknopf links daneben, das Suchfeld unten links und der Knopf „+“. Vermutung Spec-Team [UNBESTÄTIGT]: Treffer-/Eingabeprüfung erreicht Elemente in diesem verschachtelten Layout nicht (z. B. verdeckt durch einen darüberliegenden, durchsichtigen Bereich, oder Reiterleiste/Tabelle gelten als nicht aktiv, solange die Bibliothek leer ist).
-- Komponente(n): Skin-Engine (Layout, `undock_hiding_site`), Player (Abdocken)
+- Ursache (N0, t14-n): Die gesamte Bedienung der Bibliothek (Laden der Ansicht, Reiter, Baum- und Tabellenklicks, Teiler, Bildlaufleisten, Gruppierungsmenü) hing am **eigenen Bibliotheksfenster**. Eingebettet in einen Dock-Bereich des Hauptfensters wurde keine Ansicht aufgebaut (Liste leer, Gruppierung ohne Wirkung, Beschriftung blieb die englische Vorgabe), und Klicks gingen nur an die allgemeine Formularbehandlung – deshalb reagierten nur Knöpfe mit eigener Aktion bzw. eigenem Menü (Gruppierung, Menüknopf, Suchfeld, „+“). Escape wurde bei offenem Popup-Menü nicht weitergegeben.
+- Lösung (N0): Die Bibliothek arbeitet auf dem Formular, in dem sie gerade liegt (eigenes Fenster oder eingebettet, `ml_host`); eingebettet wird die Ansicht beim Start geladen und abgeglichen, Zeigerereignisse im Rechteck der eingebetteten Bibliothek gehen an die Bibliothekslogik (Reiter, Baum, Tabelle, Teiler, Bildlauf, Rad), Menüs öffnen am Hauptfenster. Escape schließt offene Popup-Menüs.
+- Status N0: behoben auf t14-n (2026-12-25) für Leere, Gruppierung, Escape und Reiter. **Spaltenköpfe:** Sortieren bzw. Filtern über die Spaltenköpfe gibt es in JamPlayer bisher auch im eigenen Fenster nicht (die Spec beschreibt nur den Ruhezustand); Rückfrage 533.
+- Bekannte Grenze: Tastatur und Schnellsuche-Tasten der Bibliothek wirken eingebettet noch nicht (nur im eigenen Fenster).
+- Tests (N0): mlwin.rs `embedded_library_loads_groups_and_escape` (Muster `testskin::acs5_forms_embedded_ml`: Bibliothek mit Reiterleiste über Baum und Tabelle, unten im Hauptfenster eingebettet, Playlist daneben im selben Formular, kein eigenes Fenster) – Zeilen ohne Fenster, Gruppierungsmenü am Hauptfenster, Escape/Abbruch schließen es, Gruppierung „Interpret“ führt Beschriftung und Baum nach, Baumklick filtert, Reiterklick wählt die Quelle, Rad über der Tabelle geht an die Bibliothek.
+- Komponente(n): Skin-Engine (Layout, `undock_hiding_site`, `docked_form_named`), Player (Abdocken, `mlwin.rs`, `skinwin.rs`)
 
 ## BUG-083: Andocken: Zurückziehen dockt nicht wieder an; nach Skinwechsel nicht mehr abdockbar
 - Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0: JAM Dark, Messa, „Dockverhalten allgemein problematisch“)
@@ -932,14 +937,19 @@ Vorlage:
 - **M5:** Ziehen des Playlist-Reiterkopfs dockt die Playlist ebenso ab (Fenster „Playlist“ 290×345, Kopf mit Maximieren/Schließen); das Hauptfenster behält 752×511, die Bibliothek nimmt die frei gewordene Breite ein (`m5-c.png`). BUG-074 ist also ein Fehler von JamPlayer.
 
 ## BUG-077: JAM Dark als ACS5 in AIMP: Bibliothekslisten hell, Nebenfenster beim Start offen
-- Status: offen, bekannte Grenze 0.13.0 (gefunden vom Spec-Team am 2026-12-25)
+- Status: **teilweise behoben** auf t14-n (2026-12-25, N2): Farben ja, Startzustände offen (Rückfrage 532) – gefunden vom Spec-Team am 2026-12-25
 - Komponente(n): themes/jamdark (Skin-Daten), ACS5-Export (`strip_for_acs5`)
 - Befund: Die ACS5-Fassung von JAM Dark (Export mit `jam-skin-format`, `jam.LevelMeter` entfernt) lädt in AIMP 5.40 ohne Fehlermeldung (Kompatibilität grundsätzlich gegeben, `spec-ref/shots/jd-aimp-a.png`). Abweichungen:
   1. Gruppierungsbaum und Tabelle der Bibliothek haben in AIMP einen **weißen** Grund mit hellen Streifen; JamPlayer zeichnet sie dunkel. Der Skin verlässt sich auf Vorgaben von JamPlayer statt die Farben (`Style`/`StyleTreeList`: BackgroundColor, RowColor1/2 …) selbst zu setzen.
   2. Equalizer, Musikbibliothek und Infobox sind in AIMP beim ersten Laden **sichtbar**; in JamPlayer nicht.
 - Erwartet: Alle Farben und Startzustände ausdrücklich im Skin; die ACS5-Fassung sieht in AIMP wie in JamPlayer aus (bis auf die Pegelanzeige).
+- Lösung (1): JAM Dark legt alle Angaben von `MLTable` und `MLGroupingTree` (Rahmen, Hintergrund, Zeilenfarben, Textfarben, Gitter, Schriften, Texturen) unter `Style` ab (`skin-list-controls.md` §3.1), beim Baum die Farben zusätzlich unter `StyleTreeList` (Rückfrage 509); bisher standen sie auf Elementebene, die nur JamPlayer liest. Sichtprüfung in der Referenzumgebung steht aus.
+- Offen (2): Die Spec nennt keinen Weg, mit dem ein Skin eigene Fenster (Equalizer, Bibliothek, Infobox) beim ersten Laden verborgen festlegt; JamPlayer hält sie nach `skin-data-providers.md` §10 verborgen. Rückfrage 532.
+- Tests: winvis.rs `jamdark_library_colors_explicit`.
 
 ## BUG-078: Anzeigename uneinheitlich („JamPlayer“, „JAMPlayer“, „JAM|Player“)
-- Status: offen (Entscheidung des Projektinhabers am 2026-12-25)
+- Status: behoben auf t14-n (2026-12-25, N1) – Entscheidung des Projektinhabers am 2026-12-25
+- Lösung: Anzeigename „JAM|Player“ in Fenstertiteln, Menüs, Dialogen, Hilfe, `--version` („JAM|Player 0.13.0“, Skin-Editor „JAM|Player Skin Editor 0.13.0“), Info-Dialog, Desktop-Dateien, metainfo, MIME-Kommentar, Paketbeschreibung, Tray-Titel, MPRIS-`Identity`, ListenBrainz-Client, OPML-Titel, Skin-Info von JAM Dark, README und Planüberschrift. Technische Namen bleiben (`jamplayer`, App-ID, Pfade, Crates, Paketdateien, Tray-`Id`, HTTP-User-Agent `JamPlayer/<v>`, WM_CLASS). Alte Versionshinweise (CHANGELOG, metainfo `<releases>`) bleiben unverändert. `docs/spec/eigene-aktionsnamen.md` ist mit `jamplayer --action-names` neu erzeugt (Bezeichnung „Über JAM|Player“).
+- Tests: angepasst gui.rs/desktop.rs (Fenstersuche am Titel), Skin-Editor gui.rs, tray_portal.rs, listenbrainz.rs; check-dist.sh prüft die neue `--version`-Ausgabe.
 - Erwartet: Anzeigename **überall „JAM|Player“** wie beim PipeWire-Knoten: Fenstertitel, Menüs, Dialoge, Hilfe/`--help`/`--version`-Text, Info-Dialog, Desktop-Dateien (`Name=`; Skin-Editor „JAM|Player Skin Editor“), metainfo, Tray/MPRIS-Identität, Benachrichtigungen, README/CHANGELOG/Doku-Überschriften.
 - Unverändert bleiben technische Namen (Projektentscheidung Spec-Team, Begründung: bestehende Installationen und Einstellungen): Befehl `jamplayer`, Paketnamen, App-ID `io.github.blacki73.JamPlayer`, Konfigurations- und Datenpfade, Crate-Namen. Dateinamen der Pakete ohne „|“ (z. B. `JamPlayer-<v>-x86_64.AppImage` bleibt).

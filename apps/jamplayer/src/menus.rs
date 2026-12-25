@@ -61,7 +61,7 @@ pub type ChooserRx = Receiver<(AfterChoose, Choice)>;
 /// Einstellungen).
 pub fn about_text() -> String {
     format!(
-        "JamPlayer {}\n{}",
+        "JAM|Player {}\n{}",
         env!("CARGO_PKG_VERSION"),
         crate::settingswin::about_lines().join("\n")
     )

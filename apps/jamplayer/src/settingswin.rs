@@ -2149,7 +2149,7 @@ impl SettingsPane {
         self.draw_text(
             s,
             &st,
-            &format!("JamPlayer {}", env!("CARGO_PKG_VERSION")),
+            &format!("JAM|Player {}", env!("CARGO_PKG_VERSION")),
             Rect::new(BODY_X, y, w - BODY_X - 12, 20),
         );
         y += 26;
