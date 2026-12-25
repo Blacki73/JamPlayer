@@ -217,6 +217,13 @@ impl Form {
         }
     }
 
+    /// D0a: Klasse des obersten Steuerelements unter (`x`, `y`) (etwa `PlaylistTabs`).
+    pub fn class_at(&self, x: i32, y: i32) -> Option<&str> {
+        let t = self.hit_test(x, y)?;
+        let f = self.target_form(&t.forms)?;
+        f.nodes.get(t.node).map(|n| n.class.as_str())
+    }
+
     /// Formular am Ende des Wegs `forms` (eingebettete Formulare).
     pub fn target_form(&self, forms: &[usize]) -> Option<&Form> {
         let mut f = self;

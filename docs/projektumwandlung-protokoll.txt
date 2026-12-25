@@ -5938,3 +5938,13 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Equalizer, Bibliotheksfarben, Podcasts, Zurück: ok. Messa abdocken teilweise (BUG-061 Rest).
             Neu: BUG-072 (Maximieren der abgedockten Playlist), BUG-073 (Hover/Klick in eigenen Dialogen),
             BUG-074 (M5 abdocken, zu prüfen). Plan 0.13.0: D0a–D0c vor der Skalierung.
+
+2026-12-25 Implementierungs-Team: 0.13.0 D0a–D0d auf t13-d0. D0a Abdocken durch Ziehen der Reiterleiste
+            bzw. freien Fläche aus dem Hauptfenster; leerer Dock-Bereich (ACS4) verborgen, damit seine
+            Mindestgröße das Verkleinern nicht verhindert (vermutete Ursache, nachgestellt). D0d
+            Nachbarbereich neben der Playlist: Größe bleibt, Nachbar füllt. D0b Minimieren/Maximieren
+            wirken auf das weitere Fenster. D0c jam_ui::Interact mit Zuständen normal/Hover/gedrückt/
+            deaktiviert/Fokus in allen eigenen Dialogen des Players. Rückfragen 513–515. Version
+            bleibt 0.12.0, CHANGELOG 0.13.0 (unveröffentlicht).
+            Angepasste Tests: settingswin.rs record_page und infowin.rs lyrics_scroll_and_bar (ein
+            Druck bzw. Rad auf ein anderes Element darf jetzt „neu zeichnen“ melden).

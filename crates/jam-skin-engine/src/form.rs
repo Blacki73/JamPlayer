@@ -631,6 +631,10 @@ pub fn load_schema(skin: &Skin) -> Option<Element> {
         .find_map(|r| root_of(&r.data))
 }
 
+/// D0d: Mindestbreite eines Nachbarbereichs neben einem Dock-Bereich (schmalere Streifen sind
+/// Ränder).
+pub const SIDE_NEIGHBOR_MIN_W: i32 = 48;
+
 /// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
 pub const MAX_LAYOUT_PASSES: usize = 4;
 
@@ -936,6 +940,51 @@ impl Form {
         } else {
             (0, h)
         })
+    }
+
+    /// D0a/D0d (BUG-061, BUG-074): Liegt neben dem Dock-Bereich mit dem Formular `name` (im
+    /// letzten Layout) ein sichtbarer Nachbarbereich – links oder rechts, also mit
+    /// überlappender Höhe? Geprüft werden die Geschwister des Bereichs und seiner Vorfahren;
+    /// schmale Streifen (unter [`SIDE_NEIGHBOR_MIN_W`] Pixel breit, etwa Ränder) zählen nicht
+    /// [UNBESTÄTIGT, Rückfrage 513]. Mit Nachbar behält das Fenster beim Abdocken seine Größe
+    /// und der Nachbar nimmt den Platz ein (M5); ohne Nachbar verliert es die Höhe (Messa).
+    pub fn docked_beside_neighbor(&self, name: &str) -> Option<bool> {
+        let site = self.docked_node(name)?;
+        let r = self.nodes[site].rect;
+        let mut cur = site;
+        while let Some(p) = self.nodes[cur].parent {
+            let beside = self.nodes[p].items.iter().any(|&k| {
+                let n = &self.nodes[k];
+                k != cur
+                    && n.visible
+                    && n.rect.w >= SIDE_NEIGHBOR_MIN_W
+                    && n.rect.h > 0
+                    && n.rect.y < r.bottom()
+                    && r.y < n.rect.bottom()
+                    && (n.rect.right() <= r.x || n.rect.x >= r.right())
+            });
+            if beside {
+                return Some(true);
+            }
+            cur = p;
+        }
+        Some(false)
+    }
+
+    /// D0a (BUG-061): wie [`Form::undock`], dazu wird der leere Dock-Bereich verborgen, damit
+    /// er weder Platz noch Mindestgröße beansprucht; [`Form::dock`] mit
+    /// [`Form::set_docked_shown`] zeigt ihn wieder.
+    pub fn undock_hiding_site(&mut self, form: &str) -> bool {
+        let node = self.docked_node(form);
+        if !self.undock_only(form) {
+            return false;
+        }
+        if let Some(i) = node {
+            self.vis_override.insert(i, false);
+            self.refresh_bindings();
+        }
+        self.relayout();
+        true
     }
 
     fn docked_folds_horizontally(&self, i: usize) -> bool {

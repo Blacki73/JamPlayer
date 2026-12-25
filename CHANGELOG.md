@@ -1,5 +1,26 @@
 # Änderungen
 
+## 0.13.0 – Testversion „Skalierung“ (unveröffentlicht)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0.
+
+### Geändert
+
+- **Rückmeldung der Bedienelemente (D0c, BUG-073):** Knöpfe, Reiter, Auswahl- und
+  Aufklappfelder samt Einträgen, Schalter und Eingabefelder der eigenen Fenster zeigen Hover,
+  Drücken, deaktiviert und Tastaturfokus in den Farben des eigenen Farbschemas (Rückfrage 515).
+
+### Behoben
+
+- **Abdocken der Playlist (D0a, BUG-061):** Ziehen der Reiterleiste bzw. einer freien Fläche
+  der Playlist aus dem Hauptfenster dockt sie ab; das Hauptfenster wird um ihren Bereich
+  kleiner (auch wenn der Bereich eine Mindestgröße hat), Andocken vergrößert es wieder
+  (Rückfrage 513).
+- **M5: Playlist abdocken (D0d, BUG-074):** Liegt die Playlist neben der Bibliothek, behält
+  das Hauptfenster beim Abdocken seine Größe und die Bibliothek nimmt den Platz ein.
+- **Maximieren der abgedockten Playlist (D0b, BUG-072):** Minimieren und Maximieren wirken
+  auf das Fenster, in dem der Knopf liegt (Rückfrage 514).
+
 ## 0.12.0 – Testversion „Feinschliff“ (2026-12-24)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.11.0; die Datenbank wird nicht

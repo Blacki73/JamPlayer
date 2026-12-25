@@ -6,6 +6,9 @@
 
 use jam_render::{Pargb, Rect, Surface};
 use jam_skin_engine::menu::MenuLook;
+
+pub mod interact;
+pub use interact::{input_box, state_box, ui_button, CtrlState, Interact, FOCUS_RING};
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
 /// Höhe des Kopfs (Symbol, Titel) der Dialoge.
@@ -292,7 +295,7 @@ pub fn foot_line(s: &mut Surface, c: &Palette, size: (u32, u32)) {
     );
 }
 
-/// Knopf mit mittiger Beschriftung (Standardknopf fett).
+/// Knopf mit mittiger Beschriftung (Standardknopf fett) im Zustand `state` (D0c).
 pub fn foot_button(
     s: &mut Surface,
     look: &MenuLook,
@@ -300,23 +303,44 @@ pub fn foot_button(
     r: Rect,
     label: &str,
     default: bool,
+    state: CtrlState,
 ) {
-    button(s, r, c.field, c.border);
+    state_box(s, c, r, c.field, state);
     let mut st = style(look, default);
     st.halign = HAlign::Center;
+    st.color = c.state_text(state);
     draw_text(s, look, &st, label, r);
 }
 
-/// Auswahlfeld „‹ Wert ›“ (wie in den Einstellungen); `enabled = false` gedämpft.
-pub fn choice(s: &mut Surface, look: &MenuLook, c: &Palette, r: Rect, value: &str, enabled: bool) {
+/// Auswahlfeld „‹ Wert ›“ (wie in den Einstellungen); `enabled = false` gedämpft. Die
+/// Pfeilknöpfe zeigen ihren Zustand aus `ui` (D0c).
+pub fn choice(
+    s: &mut Surface,
+    look: &MenuLook,
+    c: &Palette,
+    ui: &Interact,
+    r: Rect,
+    value: &str,
+    enabled: bool,
+) {
     let mut st = style(look, false);
     if !enabled {
         st.color = c.dim;
     }
-    field_box(s, r, c.field, c.border);
+    let field = ui.peek(r, enabled);
+    state_box(
+        s,
+        c,
+        r,
+        c.field,
+        CtrlState {
+            pressed: false,
+            ..field
+        },
+    );
     for (x, glyph) in [(r.x, "‹"), (r.right() - ARROW_W, "›")] {
         let b = Rect::new(x, r.y, ARROW_W, r.h);
-        button(s, b, c.head, c.border);
+        ui_button(s, c, ui, b, c.head, enabled);
         let mut g = st.clone();
         g.halign = HAlign::Center;
         g.bold = true;

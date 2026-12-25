@@ -21,8 +21,9 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::HAlign;
 
 use crate::i18n::{tr, trf};
-use crate::infowin::{button, field_box, outline, palette, Palette};
+use crate::infowin::{field_box, outline, palette, Palette};
 use crate::msgwin::{draw_text, foot_line, frame, style, wrap, FOOT_H, HEAD_H};
+use jam_ui::{ui_button, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const PC_KEY: u64 = 16;
@@ -82,6 +83,8 @@ pub struct PcPane {
     pub palette: Palette,
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
     pub subs: Vec<Subscription>,
     /// Abo-Adresse des gewählten Abos
     pub selected_sub: Option<String>,
@@ -109,6 +112,7 @@ impl PcPane {
             palette,
             pos: None,
             generation: 0,
+            ui: Interact::default(),
             subs,
             selected_sub,
             selected_ep: None,
@@ -399,7 +403,21 @@ impl PcPane {
         Action::Redraw
     }
 
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -702,6 +720,7 @@ impl PcPane {
     }
 
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
+        self.ui.begin();
         let mut s = Surface::new(size.0, size.1)?;
         let c = &self.palette;
         let look = &self.look;
@@ -714,7 +733,7 @@ impl PcPane {
         ];
         for (k, label) in tools.iter().enumerate() {
             let r = Self::tool_rect(k as u8);
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = style(look, k == 0);
             st.halign = HAlign::Center;
             if k == 1 && self.refreshing > 0 {
@@ -756,7 +775,7 @@ impl PcPane {
         };
         let labels = [tr("pc.play"), load, played, remove, tr("pc.close")];
         for (k, r) in Self::foot_buttons(size).into_iter().enumerate() {
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = style(look, k == 0);
             st.halign = HAlign::Center;
             let enabled = match k {

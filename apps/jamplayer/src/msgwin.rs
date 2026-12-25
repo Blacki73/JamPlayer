@@ -58,6 +58,8 @@ pub struct MsgPane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Knöpfe
+    pub ui: jam_ui::Interact,
 }
 
 impl MsgPane {
@@ -78,6 +80,7 @@ impl MsgPane {
             buttons,
             pos: None,
             generation: 0,
+            ui: jam_ui::Interact::default(),
         }
     }
 
@@ -138,12 +141,18 @@ impl MsgPane {
 
     /// Mausereignis (Koordinaten im Fenster).
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> MsgAction {
+        // D0c: Hover und Drücken der Knöpfe
+        let changed = self.ui.pointer(&ev);
+        if changed {
+            self.generation += 1;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(k) => self.activate(k),
                 None if y < HEAD_H => MsgAction::Drag,
                 None => MsgAction::None,
             },
+            _ if changed => MsgAction::Redraw,
             _ => MsgAction::None,
         }
     }
@@ -171,6 +180,7 @@ impl MsgPane {
     /// Bild des Fensters.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
         let mut s = Surface::new(size.0, size.1)?;
+        self.ui.begin();
         let (w, h) = (size.0 as i32, size.1 as i32);
         frame(&mut s, &self.look, &self.palette, &self.title);
         let st = style(&self.look, false);
@@ -192,6 +202,8 @@ impl MsgPane {
                 r,
                 label,
                 k == self.default,
+                // Tastaturfokus: der Standardknopf (Pfeile/Tab wechseln, Eingabe wählt)
+                self.ui.state(r, true).focused(k == self.default),
             );
         }
         Some(s)

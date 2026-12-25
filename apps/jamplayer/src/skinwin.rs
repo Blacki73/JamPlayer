@@ -1076,6 +1076,9 @@ pub struct FormWindow {
     main_pos: Option<(i32, i32)>,
     /// Fensterlagen steuerbar (X11, U6).
     positions: bool,
+    /// D0a: Druck auf den Kopf (Reiter) bzw. eine freie Fläche des eingebetteten Formulars;
+    /// verlässt die Maus mit gedrückter Taste das Hauptfenster, wird abgedockt.
+    detach_press: Option<(i32, i32)>,
     /// Durchsichtiger Rand des letzten Bilds des Hauptfensters (U6).
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
@@ -1179,6 +1182,7 @@ impl FormWindow {
             pl,
             main_pos: None,
             positions: false,
+            detach_press: None,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
             acs4: skin.compatibility_mode == Some(4),
@@ -1960,6 +1964,10 @@ impl WindowContent for FormWindow {
                 PointerEvent::Left | PointerEvent::Released(..) => {}
                 _ => return Reaction::default(),
             }
+        }
+        // D0a (BUG-061): Kopf der eingebetteten Playlist aus dem Hauptfenster ziehen dockt ab
+        if let Some(r) = self.detach_gesture(event) {
+            return r;
         }
         let qfi = self.qfi_hover(None, event);
         let tip = self.tip_pointer(None, event);

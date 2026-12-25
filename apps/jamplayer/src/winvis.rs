@@ -262,7 +262,11 @@ mod tests {
     }
 
     fn frames_window(layout: &WindowLayout) -> FormWindow {
-        let (skin, _) = super::super::load_skin(&testskin::acs4_frames()).unwrap();
+        frames_window_variant(layout, testskin::FramesVariant::Stacked)
+    }
+
+    fn frames_window_variant(layout: &WindowLayout, v: testskin::FramesVariant) -> FormWindow {
+        let (skin, _) = super::super::load_skin(&testskin::acs4_frames_variant(v)).unwrap();
         let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         w.set_skin(Path::new("/nirgends/Klappen.acs4"), None);
         w.restore_layout(layout);
@@ -427,6 +431,102 @@ mod tests {
         assert_eq!(r.resize, Some((tw, th + pl)), "andocken vergrößert");
         assert!(!win.playlist_detached());
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(true));
+    }
+
+    /// Gemerkter Zustand des Musters: Playlist sichtbar, Bibliothek wie `library`, Größe.
+    fn frames_memory(library: bool, w: u32, h: u32) -> WindowLayout {
+        let mut l = WindowLayout::default();
+        l.skin_frames.insert(
+            "klappen.acs4".into(),
+            SkinFrames {
+                playlist: true,
+                library,
+                w,
+                h,
+            },
+        );
+        l
+    }
+
+    /// D0a (BUG-061, Befund Messa): Abdocken durch Ziehen der Reiterleiste aus dem
+    /// Hauptfenster. Innerhalb des Fensters bleibt alles, ein Loslassen vergisst den Druck;
+    /// verlässt die Maus mit gedrückter Taste das Fenster, dockt die Playlist ab und das
+    /// Hauptfenster verliert ihre Höhe – auch wenn ihr Dock-Bereich eine Mindesthöhe hat (der
+    /// leere Bereich ist verborgen). Andocken stellt die Höhe wieder her.
+    #[test]
+    fn acs4_drag_playlist_head_detaches_and_shrinks() {
+        use jam_render::window::{PointerButton, WindowContent};
+        let (tw, th) = testskin::FRAMES_TOP;
+        let pl = testskin::FRAMES_PL_H;
+        let l = frames_memory(false, tw, th + pl);
+        let mut win = frames_window_variant(&l, testskin::FramesVariant::StackedTabs);
+        assert_eq!(win.initial_size(), (tw, th + pl));
+        win.render((tw, th + pl)).unwrap();
+        let (x, y) = (10, th as i32 + 5);
+        // ACS4: `PlaylistTabs` wird beim Umwandeln zu `TabControl`
+        assert_eq!(win.form.class_at(x, y), Some("TabControl"));
+        // Druck, Loslassen, dann hinaus: nichts
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+        let r = win.pointer(PointerEvent::Moved(x, (th + pl) as i32 + 30));
+        assert_eq!(r.resize, None);
+        assert!(!win.playlist_detached());
+        // Druck, innerhalb ziehen: nichts; hinaus: abgedockt, Fenster kleiner
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        let r = win.pointer(PointerEvent::Moved(x + 30, y + 40));
+        assert_eq!(r.resize, None);
+        let r = win.pointer(PointerEvent::Moved(x, (th + pl) as i32 + 30));
+        assert_eq!(r.resize, Some((tw, th)), "abdocken verkleinert");
+        assert!(win.playlist_detached());
+        assert_eq!(win.pl_specs().len(), 1);
+        assert!(
+            win.form.min_size().1 <= th,
+            "keine Mindesthöhe des leeren Bereichs"
+        );
+        win.render((tw, th)).unwrap();
+        // andocken: wieder mit Playlist
+        let r = win.dock_playlist();
+        assert_eq!(r.resize, Some((tw, th + pl)), "andocken vergrößert");
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(true));
+    }
+
+    /// D0d (BUG-074, Befund M5): Playlist neben der Bibliothek. Ziehen der Reiterleiste aus
+    /// dem Fenster dockt ab; das Hauptfenster behält seine Größe, die Bibliothek nimmt die
+    /// ganze Breite ein. Andocken: gleiche Größe, Playlist wieder links.
+    #[test]
+    fn acs4_side_playlist_detach_keeps_size() {
+        use jam_render::window::{PointerButton, WindowContent};
+        let (_, th) = testskin::FRAMES_TOP;
+        let pl = testskin::FRAMES_PL_H;
+        let size = (testskin::FRAMES_INITIAL_W, th + pl);
+        let l = frames_memory(true, size.0, size.1);
+        let mut win = frames_window_variant(&l, testskin::FramesVariant::Side);
+        assert_eq!(win.initial_size(), size);
+        win.render(size).unwrap();
+        let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        assert_eq!(plr.w, testskin::FRAMES_SIDE_PL_W as i32, "{plr:?}");
+        assert_eq!(mlr.x, plr.right(), "Bibliothek rechts daneben");
+        assert_eq!(win.form.docked_beside_neighbor("PlaylistFrame"), Some(true));
+        let (x, y) = (10, th as i32 + 5);
+        // ACS4: `PlaylistTabs` wird beim Umwandeln zu `TabControl`
+        assert_eq!(win.form.class_at(x, y), Some("TabControl"));
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        let r = win.pointer(PointerEvent::Moved(-20, y));
+        assert_eq!(r.resize, Some(size), "Größe bleibt");
+        assert!(win.playlist_detached());
+        win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        assert_eq!(
+            (mlr.x, mlr.w),
+            (0, size.0 as i32),
+            "Bibliothek füllt die Breite"
+        );
+        let r = win.dock_playlist();
+        assert_eq!(r.resize, Some(size), "Größe bleibt beim Andocken");
+        win.render(size).unwrap();
+        let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
+        assert_eq!(plr.w, testskin::FRAMES_SIDE_PL_W as i32);
     }
 
     /// R2c (BUG-058): eigenes ACS4-Muster mit `PlaylistFrame` und `MusicLibraryFrame` in
