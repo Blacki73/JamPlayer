@@ -950,6 +950,62 @@ mod tests {
         );
     }
 
+    /// BUG-095 (M5, Antwort 536): In jedem Aufbau, in dem die Playlist neben der Bibliothek
+    /// liegt ([`testskin::M5Variant`]: Teiler, Spalte mit fester Größe, Bild und Knopf,
+    /// Bibliothek mit fester Breite, kein `laClient`, Sichtbarkeit per Binding, Seite einer
+    /// `LayoutTabbedGroup`, Ränder), nimmt `ml` nach „Playlist abdocken“ die ganze Breite ein
+    /// (die Spalte ist verborgen), das Hauptfenster behält seine Größe. Andocken stellt die
+    /// Aufteilung von vorher her.
+    #[test]
+    fn m5_library_takes_space_in_all_layouts() {
+        for v in testskin::M5Variant::ALL {
+            let (mut skin, _) = load_skin(&testskin::acs5_m5_variant(v)).unwrap();
+            skin.compatibility_mode = Some(4);
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w.restore_layout(&WindowLayout::default());
+            w.extra_windows(&ENV);
+            let size = w.initial_size();
+            w.frame(size);
+            let rects = |w: &FormWindow| {
+                (
+                    w.form.docked_form_rect("playlistframe"),
+                    w.form.docked_form_rect("ml"),
+                    w.form.find("PLCol").map(|n| (n.rect, n.visible)),
+                )
+            };
+            let before = rects(&w);
+            let (Some(pl), Some(ml)) = (before.0, before.1) else {
+                panic!("{v:?}: beide eingebettet: {before:?}");
+            };
+            let col = before.2.map_or(pl, |c| c.0);
+            assert!(!pl.is_empty() && !ml.is_empty(), "{v:?}: {before:?}");
+            assert_eq!(
+                w.form.docked_beside_neighbor("playlistframe"),
+                Some(true),
+                "{v:?}: nebeneinander {before:?}"
+            );
+            let r = w.run_menu_command("pl.detach");
+            assert_eq!(r.resize, Some(size), "{v:?}: Größe bleibt");
+            assert!(w.playlist_detached(), "{v:?}");
+            w.frame(size);
+            let after = rects(&w);
+            let ml2 = after.1.unwrap_or_else(|| panic!("{v:?}: ml bleibt"));
+            let (left, right) = (col.x.min(ml.x), col.right().max(ml.right()));
+            assert!(
+                ml2.x <= left + 4 && ml2.right() >= right - 4,
+                "{v:?}: Bibliothek füllt nicht: Spalte {col:?}, ml {ml:?} → {ml2:?}"
+            );
+            if let Some((_, vis)) = after.2 {
+                assert!(!vis, "{v:?}: Spalte verborgen");
+            }
+            let r = w.run_menu_command("pl.dock");
+            assert_eq!(r.resize, Some(size), "{v:?}");
+            w.frame(size);
+            assert_eq!(rects(&w), before, "{v:?}: Aufteilung wie vor dem Abdocken");
+        }
+    }
+
     /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Abdocken nimmt die Startgröße an
     /// (BUG-083); Andocken stellt die vom Nutzer gewählte Größe von vor dem Abdocken und die
     /// Aufteilung wieder her (vorher: Startgröße), über das Menü und durch Ziehen. Hat der Nutzer

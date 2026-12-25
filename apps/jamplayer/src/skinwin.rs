@@ -2124,6 +2124,19 @@ impl WindowContent for FormWindow {
         }
     }
 
+    // BUG-096: Strg+Ziehen der abgelösten Playlist auf das Hauptfenster dockt sie an
+    fn dock_drag_source(&self, key: u64) -> bool {
+        key == winlayout::PL_KEY && self.playlist_detached()
+    }
+
+    fn dock_dropped(&mut self, key: u64) -> Reaction {
+        if self.dock_drag_source(key) {
+            self.dock_playlist()
+        } else {
+            Reaction::default()
+        }
+    }
+
     fn extra_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
         // Kurzinfos (F6c) in abgelöster Playlist und Bibliothek
         let tip =

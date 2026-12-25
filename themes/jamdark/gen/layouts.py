@@ -657,8 +657,9 @@ def shapes():
         '<rect x="39" y="5" width="1" height="14" fill="${Line}"/>')
     svg('ml-filter', 10, 10, '<path d="M2 3 H8 L5.8 5.8 V8 L4.2 7.2 V5.8 Z" fill="none" '
         'stroke="{fg}" stroke-width="1" stroke-linejoin="round"/>')
-    svg('scroll-track', 24, 8, '<rect width="24" height="8" fill="${Surface}"/>')
-    svg('scroll-track-v', 8, 24, '<rect width="8" height="24" fill="${Surface}"/>')
+    # BUG-097 (§5.7 v0.4): Spur im Fenstergrund, abgesetzt von der Listenfläche
+    svg('scroll-track', 24, 8, '<rect width="24" height="8" fill="${Window}"/>')
+    svg('scroll-track-v', 8, 24, '<rect width="8" height="24" fill="${Window}"/>')
     svg('scroll-thumb-h', 24, 8, '<rect x="0.5" y="1.5" width="23" height="5" rx="2.5" fill="{fg}"/>')
     svg('splitter', 4, 16, '<rect x="1.5" y="0" width="1" height="16" fill="${Line}"/>')
     svg('eq-curve', 40, 24, '<rect x="0.5" y="0.5" width="39" height="23" rx="4" fill="${Surface}" '
@@ -763,7 +764,8 @@ def theme_xml():
         'bg="none,Surface,Hover,Surface"', '8,4,8,4')
     add('Edit', 'shapes/edit.svg', '40,24', 'fg="Line"', '6,6,6,6')
     add('Field', 'shapes/field.svg', '40,24', BTN4, '6,6,20,6')
-    add('Scroll.Thumb', 'shapes/scroll-thumb.svg', '8,24', 'fg="Line"', '0,5,0,5')
+    # BUG-097: Schieber in „Text zweitrangig“ – auf Spur und Liste deutlich sichtbar
+    add('Scroll.Thumb', 'shapes/scroll-thumb.svg', '8,24', 'fg="Text2"', '0,5,0,5')
     add('Splitter', 'shapes/splitter.svg', '4,16', '', '0,2,0,2')
     add('ML.Index', 'shapes/ml-index.svg', '40,30', '', '4,4,4,4')
     add('ML.IndexCell', 'shapes/ml-cell.svg', '40,20', 'bg="none,Hover,Accent1,Accent1L"',
@@ -773,7 +775,7 @@ def theme_xml():
     add('ML.Filter', 'shapes/ml-filter.svg', '10,10', 'fg="Disabled,Accent1"')
     add('Scroll.Track', 'shapes/scroll-track.svg', '24,8', '', '2,0,2,0')
     add('Scroll.TrackV', 'shapes/scroll-track-v.svg', '8,24', '', '0,2,0,2')
-    add('Scroll.ThumbH', 'shapes/scroll-thumb-h.svg', '24,8', 'fg="Line"', '5,0,5,0')
+    add('Scroll.ThumbH', 'shapes/scroll-thumb-h.svg', '24,8', 'fg="Text2"', '5,0,5,0')
     for n, f, s in [('Cover.Placeholder', 'cover', 128), ('Cover.Small', 'cover-small', 88),
                     ('Cover.Tiny', 'cover-tiny', 48)]:
         add(n, f'shapes/{f}.svg,icons/empty.svg,shapes/{f}-frame.svg', f'{s},{s}',

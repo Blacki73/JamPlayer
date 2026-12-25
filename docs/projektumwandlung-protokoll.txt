@@ -6218,3 +6218,21 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-25  Merge t14-n10 (Wiederandocken stellt Aufteilung/Fenstergröße wieder her) und t14-n11 (BUG-091:
             Textumbruch des Meldungsfensters je Takt → Größe zwischengespeichert). Prüfliste 0.14.0 Nachtrag angepasst.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N1 auf t141-n1 (BUG-095, BUG-096, BUG-097, BUG-098).
+            BUG-096-Eintrag aus abcc657 (testversion-0.14.1) übernommen. BUG-095: Abdocken
+            verbirgt die ganze Spalte neben dem Nachbarn (Bild, Knöpfe, feste Größe,
+            LayoutTabbedGroup, Bindings), Füllregel auch ohne laClient; acht M5-Aufbauten
+            getestet (Rückfrage 539). BUG-096: Strg+Ziehen der abgelösten Playlist startet
+            unter Wayland start_drag (Kennmarke als text/plain, Rückfrage 538), Ablegen über
+            dem Hauptfenster dockt an; X11: Loslassen über dem Hauptfenster dockt an. Test
+            unter weston mit X11-Backend in eigenem Xvfb (headless hat keine Eingabe).
+            BUG-097: senkrechte Bildlaufleisten-Bilder wurden nie dekodiert (alle Skins);
+            JAM Dark mit dunklen, kontrastreichen Leisten (theme-jamdark.md v0.4).
+            BUG-098: allgemeine Ersatzschrift je Text aus den Systemschriften, notdef nur
+            ohne passende Schrift (Abweichung skin-text.md §3, Rückfrage 537).
+            Angepasste Tests: jam-skin-engine/tests/text.rs case22_missing_char_draws_notdef
+            → case22_missing_char_falls_back_else_notdef; neu: stars_fall_back_to_system_font,
+            mlwin.rs jamdark_library_scrollbars_visible, winlayout.rs
+            m5_library_takes_space_in_all_layouts, wayland.rs wayland_ctrl_drag_docks_playlist
+            und pointer_and_toplevel_parser, gui.rs ctrl_drag_onto_main_window_docks_x11.

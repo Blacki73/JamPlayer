@@ -271,12 +271,18 @@ impl Form {
             }
             return v;
         }
+        // BUG-097: auch die senkrechten Leisten und der Sortierpfeil – sonst bleiben ihre Bilder
+        // unentpackt (H3) und werden nicht gezeichnet
         [
             "ColumnHeader",
             "ColumnHeaderFilterButton",
+            "ColumnHeaderSortingArrow",
             "TextureButtonsHorz",
             "TextureBackgroundHorz",
             "TextureThumbHorz",
+            "TextureButtonsVert",
+            "TextureBackgroundVert",
+            "TextureThumbVert",
             "AlphabeticIndex",
             "AlphabeticIndexCell",
         ]

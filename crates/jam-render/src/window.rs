@@ -377,6 +377,18 @@ pub trait WindowContent {
     fn render_extra(&mut self, _key: u64, _size: (u32, u32)) -> Option<Surface> {
         None
     }
+    /// BUG-096: Lässt sich das weitere Fenster `key` per Strg+Ziehen an das Hauptfenster
+    /// andocken (abgelöste Playlist)? Dann startet Strg+Ziehen an seiner Griffzone bzw. einer
+    /// Fläche, die das Fenster verschiebt, unter Wayland ein internes Ziehen und Ablegen; unter
+    /// X11 wird das Fenster verschoben und beim Loslassen über dem Hauptfenster angedockt.
+    fn dock_drag_source(&self, _key: u64) -> bool {
+        false
+    }
+    /// BUG-096: Das weitere Fenster `key` wurde per Strg+Ziehen über dem Hauptfenster
+    /// losgelassen.
+    fn dock_dropped(&mut self, _key: u64) -> Reaction {
+        Reaction::default()
+    }
     /// Mausereignis im weiteren Fenster `key` (Koordinaten relativ zu ihm). `start_drag` und
     /// `move_by` verschieben dieses Fenster, `redraw` das Hauptfenster, `close` beendet.
     fn extra_pointer(&mut self, _key: u64, _event: PointerEvent) -> Reaction {
@@ -965,7 +977,23 @@ struct App<C: WindowContent> {
     panicked: bool,
     /// D1: Faktor des Systems für das Hauptfenster (winit `scale_factor`), soweit bekannt.
     system_scale: Option<f64>,
+    /// BUG-096: gedrückte Zusatztasten (für Strg+Ziehen)
+    mods: KeyModifiers,
+    /// BUG-096 (Wayland): Strg+Ziehen an diesem Fenster angefordert, Ziehen startet gleich
+    dnd_pending: Option<u64>,
+    /// BUG-096 (Wayland): laufendes eigenes Ziehen (Kennmarke, Fenster)
+    own_dnd: Option<(String, u64)>,
+    /// BUG-096 (Wayland): das eigene Ziehen wurde über dem Hauptfenster losgelassen, die
+    /// Kennmarke ist angefordert
+    own_fetch: bool,
+    /// BUG-096 (X11): Strg+Ziehen des Fensters läuft, beim Loslassen über dem Hauptfenster
+    /// andocken
+    dock_drag: Option<u64>,
 }
+
+/// BUG-096: Präfix der Kennmarke des internen Ziehens (Inhalt `text/plain`; ein eigener
+/// MIME-Typ lässt sich mit winit 0.31 nicht anbieten, Rückfrage 538).
+pub const DOCK_DND_PREFIX: &str = "x-jamplayer-dock:";
 
 impl<C: WindowContent> App<C> {
     /// Fenster `t` (`None` = Hauptfenster).
@@ -1010,6 +1038,15 @@ impl<C: WindowContent> App<C> {
     /// eingerasteten Fenstern; sonst über die Fensterverwaltung).
     fn begin_drag(&mut self, target: Option<u64>) {
         self.drag = None;
+        self.dock_drag = None;
+        // BUG-096: Strg+Ziehen an einem andockbaren Fenster
+        if let Some(k) = target.filter(|&k| self.mods.ctrl && self.content.dock_drag_source(k)) {
+            if self.wayland {
+                self.dnd_pending = Some(k);
+                return;
+            }
+            self.dock_drag = Some(k);
+        }
         let Some(w) = self.win_of(target) else {
             return;
         };
@@ -1479,11 +1516,68 @@ impl<C: WindowContent> App<C> {
 
     fn modifiers_changed(&mut self, m: winit::event::Modifiers) {
         let s = m.state();
-        self.content.modifiers(KeyModifiers {
+        self.mods = KeyModifiers {
             shift: s.shift_key(),
             ctrl: s.control_key(),
             alt: s.alt_key(),
+        };
+        self.content.modifiers(self.mods);
+    }
+
+    /// BUG-096 (Wayland): angefordertes Strg+Ziehen starten – internes Ziehen und Ablegen mit
+    /// einer Kennmarke (`text/plain`), Aktion „verschieben“, Programmbild als Ziehbild.
+    fn start_dock_dnd(&mut self, el: &dyn ActiveEventLoop) {
+        use winit::data_transfer::{DataTransferSendBuilder, TypeHint};
+        use winit::event_loop::{DndAction, DragIcon};
+        let Some(k) = self.dnd_pending.take() else {
+            return;
+        };
+        let Some(w) = self.win_of(Some(k)) else {
+            return;
+        };
+        static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let token = format!("{DOCK_DND_PREFIX}{}:{k}:{n}:{nanos}", std::process::id());
+        let data = DataTransferSendBuilder::new(token.clone())
+            .with_type(TypeHint::Plaintext, |t: &String, _| Some(t.clone()))
+            .build();
+        let icon = crate::icon::drag_icon().map(|icon| DragIcon {
+            icon,
+            offset_x: -16,
+            offset_y: -16,
         });
+        match el.start_drag(w.id(), data, &[DndAction::Move], icon) {
+            Ok(_) => self.own_dnd = Some((token, k)),
+            Err(e) => eprintln!("Warnung: Ziehen zum Andocken nicht möglich ({e})"),
+        }
+    }
+
+    /// BUG-096 (X11): Endet ein Strg+Ziehen des Fensters `key` mit dem Zeiger über dem
+    /// Hauptfenster, dockt es an. `true`, wenn angedockt wurde.
+    fn finish_dock_drag(&mut self, el: &dyn ActiveEventLoop, key: u64) -> bool {
+        if self.dock_drag != Some(key) {
+            return false;
+        }
+        self.dock_drag = None;
+        let pointer = self
+            .root_pointer
+            .as_ref()
+            .and_then(Option::as_ref)
+            .and_then(RootPointer::position);
+        let over = match (pointer, self.visible_rect(None)) {
+            (Some((x, y)), Some(r)) => r.contains(x, y),
+            _ => false,
+        };
+        if !over {
+            return false;
+        }
+        self.drag = None;
+        let r = self.content.dock_dropped(key);
+        self.simple_reaction(el, r);
+        true
     }
     fn open(&mut self, el: &dyn ActiveEventLoop) -> Result<Open, WindowError> {
         // D1: Faktor vor dem Öffnen – Einstellung, sonst der des Hauptbildschirms
@@ -1800,6 +1894,14 @@ impl<C: WindowContent> App<C> {
                 self.modifiers_changed(m);
                 return;
             }
+            // BUG-096: eigenes Ziehen abgebrochen oder anderswo abgelegt (nicht über dem
+            // Hauptfenster: dann bleibt keine Kennmarke für spätere Dateien stehen)
+            WindowEvent::OutgoingDragCanceled { .. } | WindowEvent::OutgoingDragDropped { .. } => {
+                if !self.own_fetch {
+                    self.own_dnd = None;
+                }
+                return;
+            }
             WindowEvent::Focused(f) => {
                 if f {
                     self.extras[i].focus_pending = false;
@@ -1816,10 +1918,15 @@ impl<C: WindowContent> App<C> {
     /// Mausereignis an ein weiteres Fenster geben; Ziehen verschiebt dieses Fenster.
     fn extra_pointer(&mut self, el: &dyn ActiveEventLoop, key: u64, event: PointerEvent) {
         if matches!(event, PointerEvent::Released(..)) {
+            if self.finish_dock_drag(el, key) {
+                return;
+            }
             self.drag = None;
             self.resize = None;
+            self.dock_drag = None;
         }
         if self.edge_press(Some(key), event) {
+            self.start_dock_dnd(el);
             return;
         }
         let r = self.content.extra_pointer(key, event);
@@ -1839,6 +1946,7 @@ impl<C: WindowContent> App<C> {
             }
             if r.start_drag {
                 self.begin_drag(Some(key));
+                self.start_dock_dnd(el);
             }
             if self.drag.is_some() {
                 if r.move_by.is_some() {
@@ -2305,7 +2413,34 @@ impl<C: WindowContent> App<C> {
             }
             WindowEvent::DragDropped { id, .. } => {
                 use winit::data_transfer::TypeHint;
-                let _ = el.fetch_data_transfer(id, &TypeHint::UriList);
+                // BUG-096: eigenes Strg+Ziehen – Kennmarke anfordern und prüfen
+                let hint = if self.own_dnd.is_some() {
+                    self.own_fetch = true;
+                    TypeHint::Plaintext
+                } else {
+                    TypeHint::UriList
+                };
+                let _ = el.fetch_data_transfer(id, &hint);
+            }
+            WindowEvent::DataTransferReceived { value, .. }
+                if value.type_().hint() == Some(winit::data_transfer::TypeHint::Plaintext) =>
+            {
+                // BUG-096: nur die eigene Kennmarke dockt an; fremde Texte werden übergangen
+                let text = value.try_as_string().unwrap_or_default();
+                let own = self
+                    .own_dnd
+                    .as_ref()
+                    .filter(|(t, _)| *t == text.trim_end_matches(['\r', '\n']))
+                    .map(|&(_, k)| k);
+                self.own_fetch = false;
+                self.own_dnd = None;
+                if let Some(k) = own {
+                    if let Some(o) = self.open.as_mut() {
+                        o.drag_pos = None;
+                    }
+                    let r = self.content.dock_dropped(k);
+                    self.simple_reaction(el, r);
+                }
             }
             WindowEvent::DataTransferReceived { value, .. } => {
                 let paths = value
@@ -2486,6 +2621,11 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         wayland: false,
         panicked: false,
         system_scale: None,
+        mods: KeyModifiers::default(),
+        dnd_pending: None,
+        own_dnd: None,
+        own_fetch: false,
+        dock_drag: None,
     };
     // Bis zum Ende laufen und danach den Inhalt zurückgeben: `run_app_on_demand` mit `&mut`
     let mut event_loop = event_loop;
@@ -2571,6 +2711,11 @@ mod tests {
             wayland: false,
             panicked: false,
             system_scale: None,
+            mods: KeyModifiers::default(),
+            dnd_pending: None,
+            own_dnd: None,
+            own_fetch: false,
+            dock_drag: None,
         };
         assert!(!app.catch_panic(|a| a.content.events += 1));
         assert!(app.error.is_none());
