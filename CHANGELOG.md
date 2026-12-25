@@ -1,6 +1,15 @@
 # Änderungen
 
-## 0.14.0 (unveröffentlicht)
+## 0.14.0 – Testversion „Bibliothek“ (2026-12-25)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.13.0. Neu in der Sitzung sind
+Sortierung und Spaltenfilter der Musikbibliothek je Ansicht (`library_columns`); ältere
+Versionen übergehen das Feld.
+
+Schwerpunkt: Musikbibliothek – eingebettet in M5 voll bedienbar (BUG-082), Spaltenköpfe mit
+Sortieren und Filtern, flüssig auch mit großen Sammlungen (BUG-085) –, Anzeigename „JAM|Player“
+(BUG-078), JAM Dark mit eigenen Farben und Startzuständen (BUG-077), dazu die Rückmeldungen zur
+Prüfliste 0.13.0 (BUG-079 bis BUG-084).
 
 ### Behoben
 
@@ -47,6 +56,20 @@
 
 - `make dist` legt den mitgelieferten Skin zusätzlich als `JAMDark-<version>.jamps` nach
   `dist/` und führt ihn in `SHA256SUMS`.
+
+### Bekannte Grenzen
+
+- Tastatur und Schnellsuche-Tasten der Bibliothek wirken eingebettet noch nicht, nur im
+  eigenen Fenster.
+- Ein eigenes (nicht eingedocktes) Bibliotheksfenster wird nur unter dem Namen
+  `MusicLibraryFrame` erkannt.
+- Das erste Öffnen der Bibliothek baut die Ansicht noch im Ereignisablauf auf (bei 50 000
+  Einträgen etwa 150 ms, bei 100 000 etwa 300 ms).
+- Spaltenköpfe: Bildfolge des Sortierpfeils und Akzentfarbe des Filtersymbols nach der
+  Übergangslösung zu Rückfrage 534; das Filter-Popup ist ein Menü mit Kästchen (ohne
+  Einklapp-Pfeil).
+- JAM Dark als ACS5 in der Referenzumgebung: Sichtprüfung der Farben und Startzustände steht
+  aus.
 
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 

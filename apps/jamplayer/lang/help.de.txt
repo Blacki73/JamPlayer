@@ -1,4 +1,4 @@
-JAM|Player – Audioplayer mit Skin-Oberfläche (Testversion 0.13)
+JAM|Player – Audioplayer mit Skin-Oberfläche (Testversion 0.14)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem

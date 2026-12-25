@@ -6140,3 +6140,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t14-n6 (Spaltenköpfe, JAM-Dark-InitialVisible) und t14-n7 (Bibliothek an MLTable/MLGroupingTree
             erkannt). Prüfung mit echtem M5 (Spec-Team): Bibliothek geladen (5 Titel), Sortieren per Spaltenkopf,
             Reiter wechseln – BUG-082 bestätigt behoben.
+
+2026-12-25 Implementierungs-Team: Freigabe 0.14.0 vorbereitet auf t14-rel. Version 0.14.0
+            (Workspace, Cargo.lock, Hilfe „Testversion 0.14“, metainfo von Player und
+            Skin-Editor mit Release vom 2026-12-25). CHANGELOG 0.14.0 „Bibliothek“ mit Datum,
+            Hinweis zum Update, Schwerpunkt und Bekannte Grenzen (t13-fix schon in N6
+            eingeordnet). README: Status, Paketnamen 0.14.0, „Prüfliste 0.14.0“ (Anzeigename,
+            M5-Bibliothek, Bibliothek flüssig, Spaltenköpfe in Messa und JAM Dark, Schrift bei
+            Skalierung, Logo, Skin-Editor, Wiederandocken, JAMDark-0.14.0.jamps). PLAN: N0–N6
+            erledigt, N8 Freigabe vorbereitet. Lizenzlisten neu erzeugt (unverändert), make
+            audit ohne Funde (nur Hinweise „unmaintained“), make msrv grün, make dist mit
+            JAMDark-0.14.0.jamps.
+            Angepasste Tests: deskint.rs (Beispielpfad des AppImage auf 0.14.0).
