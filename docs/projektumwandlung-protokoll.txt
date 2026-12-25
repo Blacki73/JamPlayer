@@ -5938,3 +5938,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Equalizer, Bibliotheksfarben, Podcasts, Zurück: ok. Messa abdocken teilweise (BUG-061 Rest).
             Neu: BUG-072 (Maximieren der abgedockten Playlist), BUG-073 (Hover/Klick in eigenen Dialogen),
             BUG-074 (M5 abdocken, zu prüfen). Plan 0.13.0: D0a–D0c vor der Skalierung.
+
+2026-12-25  Projektinhaber wünscht ungebrandeten Standard-Skin „JAMDark.jamps“. Entscheidungen: eigenes Design
+            (nicht aus Messa abgeleitet, Lizenz), Logo-Farben, .jamps = eigenes Format mit ACS5-Aufbau und
+            künftigen Erweiterungen, .acs5 bleibt AIMP-kompatibel. Specs jamps-format.md v0.1 und
+            theme-jamdark.md v0.1; Plan 0.13.0 J1–J4.
