@@ -54,7 +54,7 @@ Profil: `HOME=$(mktemp -d) jamplayer`.
 - [ ] **Bibliothek:** senkrechte Bildlaufleiste am Gruppierungsbaum (BUG-087); Spaltenbreiten durch Ziehen an der Kopftrennlinie, bleiben nach Neustart (BUG-090).
 - [ ] **Skin-Editor:** Schrift geglättet und in der Größe deiner Skalierung (130 %), ggf. `jam-skin-editor --scale 130` (BUG-088).
 - [ ] **JAM Dark:** Spektrumanzeige links neben der Pegelanzeige (BUG-094).
-- [ ] **„Über“-Dialog:** öffnen über Hauptmenü und über Einstellungen › Über; friert es noch ein? Bitte dann X11/Wayland, Skin und die Ausgabe im Terminal notieren (BUG-091).
+- [ ] **„Über“-Dialog:** über Hauptmenü öffnen und offen lassen; Player bleibt flüssig, CPU-Last des Prozesses steigt nicht spürbar (vorher 8–9 %) (BUG-091).
 
 ## Prüfliste 0.13.0 (bisheriges)
 

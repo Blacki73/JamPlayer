@@ -6215,3 +6215,6 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Countdown). Nachher 1,6 %. Wayland-Test prüft den Leerlauf (CPU, commits).
             Angepasste Tests: wayland.rs wayland_about_stays_responsive (Leerlauf-Grenzen);
             neu: msgwin.rs size_cached_until_text_changes.
+
+2026-12-25  Merge t14-n10 (Wiederandocken stellt Aufteilung/Fenstergröße wieder her) und t14-n11 (BUG-091:
+            Textumbruch des Meldungsfensters je Takt → Größe zwischengespeichert). Prüfliste 0.14.0 Nachtrag angepasst.
