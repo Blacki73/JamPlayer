@@ -1189,3 +1189,36 @@ Vorlage:
 
 - **W-5 JAM Dark:** Spaltenköpfe der Bibliothek noch etwas mehr Innenabstand (Prüfliste 0.14.2; nach W-4 +5 px „ok, aber gerne noch etwas mehr padding“).
   **Umsetzung (0.14.2, t142-n3):** 10 px höher als in 0.14.1 (Inhaltsabstand oben und unten je 5 px), Text 8 px vom linken und rechten Rand (`content="8,5,8,5"`, `theme-jamdark.md` v0.6, `make themes-gen`). Test: `winvis.rs` `jamdark_library_header_taller` (angepasst: +10 px, Abstände je dpi-Variante).
+
+## BUG-106 – Playlist: „Sortieren nach Album“ zeigt in den Gruppenüberschriften den Ordnernamen
+
+**Gemeldet:** nach 0.14.2 (Projektinhaber). Erwartet: Nach dem Sortieren nach Album tragen die Gruppenüberschriften den Albumnamen (aus den Tags), nicht den Ordnernamen.
+**Status:** offen (0.14.3).
+
+## BUG-107 – M5: Hervorhebung beim Überfahren in der Musikbibliothek weiß auf weiß
+
+**Gemeldet:** nach 0.14.2. Beim Überfahren einer Zeile in der Bibliothek (Tabelle/Baum) sind Hintergrund und Text weiß; der Text ist unlesbar. Verdacht [UNBESTÄTIGT]: Hot-Zustand nimmt Textfarbe bzw. Hintergrund aus falscher Quelle (z. B. Auswahlfarbe statt Hot-Farbe der Liste, oder Schrift „Hot“ fehlt → weiß).
+**Status:** offen (0.14.3).
+
+## BUG-108 – Messa: Hervorhebung beim Überfahren in der Musikbibliothek dunkelgrau auf dunkelgrau
+
+**Gemeldet:** nach 0.14.2. Wie BUG-107, dunkle Farben. Vermutlich dieselbe Ursache.
+**Status:** offen (0.14.3).
+
+## BUG-109 – Eingabefeld mit Dateidialog: Fenster ändert Größe, Fensterknöpfe tot
+
+**Gemeldet:** nach 0.14.2. Klick auf ein Eingabefeld, das einen Ordner-/Dateidialog öffnet (z. B. Einstellungen › Zielordner für Radioaufnahmen): Das Fenster ändert seine Größe, die Fensterknöpfe (Schließen usw.) reagieren danach nicht mehr; schließen nur noch mit Esc. Projektinhaber: Wayland, 4K/130 %.
+**Status:** offen (0.14.3).
+
+## BUG-110 – Skin-Editor: Klickbereiche der Vorschau passen nach Zoomwechsel nicht mehr
+
+**Gemeldet:** nach 0.14.2. Seit der Skalierung (BUG-088): Beim ersten Start steht die Vorschau auf 130 %, Rahmen passen und sind bearbeitbar. Nach einem Wechsel der Zoomstufe kommt man nicht mehr auf 130 % zurück, und bei keiner Zoomstufe passen Rahmen bzw. Klickbereiche noch zu den Elementen; Elemente lassen sich nicht mehr auswählen/verändern. Verdacht [UNBESTÄTIGT]: Oberflächen-Skalierung (`--scale`/`ui_scale`) und Vorschau-Zoom werden bei der Umrechnung Maus ↔ Skin-Koordinaten doppelt oder gar nicht berücksichtigt; die Zoomliste kennt 130 % nicht.
+**Status:** offen (0.14.3).
+
+## BUG-111 – Skin-Editor: „Verwendete Ressourcen“ folgt Verweisen über das Ressourcenverzeichnis nicht
+
+**Gemeldet:** nach 0.14.2, Beispiel Messa `mwbMenu`. Beobachtet (Spec-Team, Skin-Daten): `mwbMenu.Skin` → `link="Skin.TextureEx.Button.Menu"`; im Ressourcenverzeichnis (Schema) ist das ein Eintrag `ResourceClassName` `TASETexture` mit `Resource` = `Skin.TextureEx.Button.MenuResource` (`Scalable="1"`); dazu gibt es den Bildsatz `Skin.TextureEx.Button.MenuResource.imgset` mit `dpi` 96/120/144/192 → `…MenuResource`, `…-120`, `…-144`, `…-192`. Der Editor zeigt beim Button unter „verwendete Ressourcen“ nichts.
+**Erwartet:** Die Kette Element → Verzeichniseintrag → Ressource → Bildsatz → DPI-Varianten wird angezeigt (und ist anklickbar).
+**Status:** offen (0.14.3).
+
+- **W-6 Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“.
