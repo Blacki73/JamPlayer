@@ -1,6 +1,8 @@
-# Spec: JamPlayer-Skinpaket `.jamps` (v0.1)
+# Spec: JamPlayer-Skinpaket `.jamps` (v0.2)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
+
+**Änderungen:** v0.2: erste Erweiterung `jam.LevelMeter` (§3.1); Export nach ACS5 entfernt optionale Erweiterungen (§5).
 
 ## Quellen
 - Entscheidung des Projektinhabers vom 2026-12-25: „jamps lädt wie acs5, auf lange Sicht wird jamps
@@ -49,6 +51,25 @@ Gleich aufgebaut wie ACS5 (`skin-container-acs5.md` §1–§5), mit eigener Sign
   - erforderliche Erweiterung (`:required`): die Datei wird abgelehnt (§2).
 - Jede künftige Erweiterung bekommt einen eigenen Abschnitt in dieser Spec, mit Ausweichverhalten.
 
+### 3.1 Erweiterung `jam.LevelMeter` (optional, ab Formatversion 1)
+- **Zweck:** Pegelanzeige links/rechts. ACS5 hat dafür kein Element; `SpectrumDisplay` zeigt
+  Frequenzbänder, keinen Kanalpegel.
+- **Element:** Klasse `jam.LevelMeter`, Platzierung wie jedes sichtbare Element.
+- **Eigenschaften:**
+  - `Orientation` (`Vertical` | `Horizontal`, Vorgabe vertikal), `Channels` (`Stereo` | `Mono`);
+  - `Segments` (0 = durchgehend, sonst Anzahl der Stufen), `SegmentGap` (px);
+  - `ColorLow`, `ColorMid`, `ColorHigh` mit den Schwellen `MidFrom` (Vorgabe −12 dBFS) und
+    `HighFrom` (Vorgabe −3 dBFS);
+  - `ColorBackground`, `PeakColor`, `PeakHold` (ms, Vorgabe 1000), `Range` (dB, Vorgabe 48);
+  - `Texture` (optional): Bild statt Farben, wird je Kanal bis zur Pegelhöhe gezeigt.
+- **Messung:**
+  - Spitzenwert je Kanal nach Lautstärke und Equalizer (das, was ausgegeben wird), in dBFS.
+  - Anstieg sofort, Abfall 20 dB/s, Spitzenmarke hält `PeakHold` und fällt dann ebenso.
+  - Takt wie `SpectrumDisplay`.
+  - Bei Pause und Stopp fällt die Anzeige auf null.
+- **Ausweichverhalten:** Ein Leser ohne diese Erweiterung übergeht das Element. Der Platz bleibt
+  leer, das übrige Layout bleibt unverändert.
+
 ## 4. Metadaten
 Der Info-Block enthält wie bei ACS5 Name, Autor, Version, Beschreibung und Vorschaubild. Dazu kommen:
 - `JamFormat` = `1`;
@@ -63,8 +84,9 @@ Der Info-Block enthält wie bei ACS5 Name, Autor, Version, Beschreibung und Vors
     im AppImage.
 - **Skin-Editor:**
   - Öffnen und Speichern als `.jamps` und als `.acs5`.
-  - „Als ACS5 exportieren“ ist nur möglich, wenn keine Erweiterung benutzt wird. Sonst nennt eine
-    Meldung die betroffenen Elemente.
+  - „Als ACS5 exportieren“ entfernt Elemente und Ressourcen **optionaler** Erweiterungen und listet
+    sie in einer Meldung auf. Bei **erforderlichen** Erweiterungen ist der Export nicht möglich;
+    eine Meldung nennt die betroffenen Elemente.
 - **Pakete:**
   - Die Desktop-Datei bekommt den MIME-Typ `application/x-jamplayer-skin` (Endung `.jamps`),
     eingetragen über eine shared-mime-info-Datei.
@@ -78,3 +100,4 @@ Der Info-Block enthält wie bei ACS5 Name, Autor, Version, Beschreibung und Vors
 4. Version 2 mit `JamExtensions=jam.Foo` und einem Element `jam.Foo` → geladen, Element übergangen,
    Hinweis im Bericht.
 5. Datei `x.jamps` mit Signatur „ACS5“ → geladen.
+6. `jam.LevelMeter` in einer `.jamps` → angezeigt (Pegel eines 1-kHz-Tons bei −6 dBFS links, Stille rechts); Export als `.acs5` → Element entfernt, Meldung, Datei lädt.

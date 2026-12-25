@@ -5943,3 +5943,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             (nicht aus Messa abgeleitet, Lizenz), Logo-Farben, .jamps = eigenes Format mit ACS5-Aufbau und
             künftigen Erweiterungen, .acs5 bleibt AIMP-kompatibel. Specs jamps-format.md v0.1 und
             theme-jamdark.md v0.1; Plan 0.13.0 J1–J4.
+
+2026-12-25  Wunsch Projektinhaber für JAM Dark: mehr Titelinformationen neben dem Cover, Pegelanzeige rechts der
+            Dateiinfo. jamps-format.md v0.2 (erste Erweiterung jam.LevelMeter, optional; ACS5-Export entfernt
+            optionale Erweiterungen), theme-jamdark.md v0.2 (§5.1 Informationsblock, Pegelanzeige).

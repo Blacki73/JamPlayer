@@ -1,6 +1,8 @@
-# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.1)
+# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.2)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
+
+**Änderungen:** v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
 
 ## Quellen
 - Wunsch und Entscheidungen des Projektinhabers vom 2026-12-25:
@@ -64,9 +66,18 @@ nur das Schema tauschen.
 1. **Hauptfenster, kompakt (Grundzustand):**
    - Kleinstgröße 560 × 230, Breite veränderbar.
    - Cover 128 × 128 links.
-   - Rechts daneben:
-     - Titel (14 px, Lauftext bei Überlänge), darunter Interpret · Album;
-     - darunter Technikzeile (Format, kHz, kbit/s), zweitrangig.
+   - **Titelinformation rechts neben dem Cover** (Wunsch des Projektinhabers: mehr als nur das Album):
+     1. Titel (14 px SemiBold, Lauftext bei Überlänge);
+     2. Interpret (12 px);
+     3. Album · Jahr (12 px, zweitrangig);
+     4. Genre · Platz in der Playlist „3 / 12“ (11 px, zweitrangig);
+     5. Technikzeile: Format · kHz · Bit · kbit/s · Kanäle · Dateigröße (11 px, zweitrangig);
+     6. bei Radiosendern statt 3./4.: Sendername und laufender Strom-Titel; bei Podcast-Folgen: Abo und Datum.
+     Leere Felder fallen weg, die Zeilen rücken nach (keine Lücken, keine „unbekannt“-Texte).
+   - **Pegelanzeige** rechts neben dem Informationsblock, links von der rechten Knopfleiste:
+     `jam.LevelMeter` (`jamps-format.md` §3.1), vertikal, Stereo, etwa 2 × 6 × 110 px, 24 Stufen,
+     Farben Akzent 2 (grün) bis −12 dBFS, Akzent 1 (orange) bis −3 dBFS, darüber `#E0443A`,
+     Spitzenmarke Text-Farbe. Im ACS5-Export entfällt sie, der Platz bleibt frei.
    - Zeitleiste über die volle Breite, Zeit links („0:00 / 3:45“), Klick wechselt zur Restzeit.
    - Transportknöpfe mittig, Lautstärke rechts.
    - Rechts oben Fensterknöpfe (Menü, Minimieren, Maximieren, Schließen).
