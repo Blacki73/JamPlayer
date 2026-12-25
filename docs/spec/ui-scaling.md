@@ -1,6 +1,15 @@
-# Spec: Skalierung (HiDPI) (v0.1)
+# Spec: Skalierung (HiDPI) (v0.2)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
+
+**Änderungen:** v0.2 nach der Umsetzung (Rückfragen 525–529):
+- §3.2: `XDPI` einzelner Bilder ohne Bildsatz wird vorerst nicht ausgewertet; es gilt 96.
+- §2: In 0.13.0 gilt ein Faktor für alle Fenster, nämlich der des Hauptfensters.
+- Vorgemerkte Nacharbeit:
+  - gerätegenaue Textmaße (§3.4);
+  - Bitmap-Schriften und Schatten in Gerätepixeln;
+  - Faktor je Fenster bei gemischten Bildschirmen;
+  - Bearbeiten in der skalierten Editor-Vorschau.
 
 ## Quellen
 - Entscheidung des Projektinhabers vom 2026-12-24 (Meilenstein 0.13.0). Sein System: 4K-Bildschirm,

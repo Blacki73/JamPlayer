@@ -6019,3 +6019,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Einstellung und --scale (settings.rs ui_scale_setting, main.rs scale_option).
             Angepasste Tests: settingswin.rs pages_and_choices (Skalierungszeilen am Ende der Seite
             Oberfläche ergänzt).
+
+2026-12-25  Merge t13-d (JAM-Dark-Nachbesserungen, Skalierung D1–D6). make ci in /workspace nach dem Merge grün.
+            Sichtprüfung Spec-Team unter Xvfb mit --scale 130: JAM Dark 728×299 (Playlist 728×585), Schrift scharf;
+            Messa (ACS4) 731×321. Rückfragen 525–529 beantwortet, ui-scaling.md v0.2.
