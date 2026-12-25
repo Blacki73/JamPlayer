@@ -66,6 +66,37 @@ pub fn skin_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
+/// J3: Ordner der mitgelieferten Skins (`theme-jamdark.md` §6, `jamps-format.md` §5): im
+/// AppImage `$APPDIR/usr/share/jamplayer/skins` (nur absolut), dann `jamplayer/skins` unter
+/// jedem Eintrag von `$XDG_DATA_DIRS` (ohne Angabe `/usr/local/share:/usr/share`).
+pub fn bundled_skin_dirs() -> Vec<PathBuf> {
+    bundled_skin_dirs_from(
+        std::env::var_os("APPDIR"),
+        std::env::var_os("XDG_DATA_DIRS"),
+    )
+}
+
+/// Wie [`bundled_skin_dirs`] aus den Werten der Variablen (für Tests).
+pub fn bundled_skin_dirs_from(
+    appdir: Option<std::ffi::OsString>,
+    data_dirs: Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if let Some(a) = appdir.map(PathBuf::from).filter(|p| p.is_absolute()) {
+        v.push(a.join("usr/share").join(APP).join(SKINS));
+    }
+    let dirs = data_dirs
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    for d in std::env::split_paths(&dirs).filter(|p| p.is_absolute()) {
+        let p = d.join(APP).join(SKINS);
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
 /// Ziel für „Skin installieren“.
 pub fn install_skin_dir() -> Option<PathBuf> {
     config_dir().map(|d| d.join(SKINS))

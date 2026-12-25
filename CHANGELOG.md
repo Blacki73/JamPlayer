@@ -4,6 +4,20 @@
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0.
 
+### Neu
+
+- **Eigenes Skinformat `.jamps` (J1):** Aufbau wie ACS5 mit der Signatur „JAMS“ und
+  JamPlayer-Erweiterungen; erkannt wird am Inhalt, nicht an der Endung. Erste Erweiterung:
+  Pegelanzeige `jam.LevelMeter` (Rückfragen 516, 517). `.jamps` lässt sich per Doppelklick,
+  Ziehen, Menü „Skin installieren“ oder als Programmargument installieren; Dateityp
+  `application/x-jamplayer-skin` in den Paketen. `--skin-report` nennt die Erweiterungen.
+- **Skin-Editor:** speichert `.jamps` oder `.acs5` nach Dateiendung; „Als ACS5 exportieren …“
+  entfernt optionale Erweiterungen und meldet sie, erforderliche verhindern den Export. Unsere
+  `.acs5` bleiben streng kompatibel.
+- **Baukette für mitgelieferte Skins (J2):** `make themes` baut aus `themes/<name>/` (Text-XML
+  und SVG) eine `.jamps` mit Bildvarianten für 96, 120, 144 und 192 dpi (Werkzeug `jam-theme`,
+  Rückfragen 518, 519).
+
 ### Geändert
 
 - **Rückmeldung der Bedienelemente (D0c, BUG-073):** Knöpfe, Reiter, Auswahl- und

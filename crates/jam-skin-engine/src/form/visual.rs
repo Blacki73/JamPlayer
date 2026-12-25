@@ -40,6 +40,8 @@ pub(super) struct VisualState {
     analyzer: Option<Box<Analyzer>>,
     /// Pegel links, rechts (0…1) für `Gauge` (V3)
     levels: [f32; 2],
+    /// J1: Pegelanzeigen `jam.LevelMeter`
+    pub(super) meters: Vec<super::meter::MeterView>,
 }
 
 /// Größter Abfall des Pegels je Bild (1/25 s): von voll auf 0 in 0,5 s (V3, Rückfrage 205).
@@ -116,7 +118,7 @@ impl Form {
 
     /// Braucht das Formular Daten der Ausgabe (Spektrum oder Pegel)?
     pub fn has_visual(&self) -> bool {
-        self.has_spectrum() || self.has_level_gauge() || self.has_wave()
+        self.has_spectrum() || self.has_level_gauge() || self.has_wave() || self.has_level_meter()
     }
 
     /// Zeigt eine Spektrum- oder Pegelanzeige noch etwas (Takt im Stillstand)?
@@ -124,6 +126,7 @@ impl Form {
         self.spectrum_active()
             || self.wave_active()
             || self.visual.levels.iter().any(|&l| l > 0.0)
+            || self.meter_active()
             || self
                 .docked
                 .iter()
@@ -211,6 +214,7 @@ impl Form {
             changed |= d.form.visual_step(input);
         }
         changed |= self.level_step(input);
+        changed |= self.meter_step(input);
         changed |= self.wave_step(input);
         let nodes = self.spectrum_nodes();
         if nodes.is_empty() {
@@ -277,7 +281,7 @@ impl Form {
         (n, w, indent.max(0))
     }
 
-    fn color_prop(&self, i: usize, name: &str) -> Option<u32> {
+    pub(super) fn color_prop(&self, i: usize, name: &str) -> Option<u32> {
         let p = props::find(&self.nodes[i].properties, name)?;
         let c = ColorRef::parse_property(p, &mut Vec::new())?;
         self.resources.resolve_color(&c)

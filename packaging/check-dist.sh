@@ -106,8 +106,9 @@ check_deb() { # datei paket programm app-id
     grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
   done
   [[ "$(grep -c '^\./usr/bin/' <<< "$list")" == 1 ]] || fail "$(basename "$deb"): weitere Programme"
-  if [[ "$pkg" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386)
-    for f in "./usr/share/doc/$pkg/THIRD-PARTY" "./usr/share/doc/$pkg/MPL-2.0"; do
+  if [[ "$pkg" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386); J1: MIME
+    for f in "./usr/share/doc/$pkg/THIRD-PARTY" "./usr/share/doc/$pkg/MPL-2.0" \
+             "./usr/share/mime/packages/$id.xml"; do
       grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
     done
   fi

@@ -230,6 +230,7 @@ pub fn skin() -> Skin {
         author: "JamPlayer".into(),
         description: "selbst erzeugt".into(),
         preview: Some(bmp24(4, 3)),
+        meta: Vec::new(),
     }));
     s.resources.push(Resource {
         kind: ResourceKind::Layout,

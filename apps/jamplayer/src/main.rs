@@ -661,14 +661,31 @@ fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<()
         None => None,
     };
     let dirs = start::skin_dirs();
+    // J1 (`jamps-format.md` §5): Skin-Dateien unter den Eingaben (Doppelklick) installieren
+    // und anwenden; der Rest sind Titel
+    let (skin_files, files): (Vec<std::ffi::OsString>, Vec<std::ffi::OsString>) = args
+        .files
+        .iter()
+        .cloned()
+        .partition(|f| skinwin::addonctl::is_skin_file(std::path::Path::new(f)));
+    let installed = skin_files.last().and_then(|f| {
+        let dir = start::skins_dir()?;
+        match skinwin::addonctl::copy_skin_into(std::path::Path::new(f), &dir) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                eprintln!("✗ {}: {e}", std::path::Path::new(f).display());
+                None
+            }
+        }
+    });
     let skin = start::choose_skin(
-        args.skin.as_deref(),
+        installed.as_deref().or(args.skin.as_deref()),
         saved.as_ref().and_then(|s| s.skin.as_deref()),
         &dirs,
     )?;
     let mut entries = Vec::new();
-    if !args.files.is_empty() {
-        let c = collect(&args.files, args.codepage);
+    if !files.is_empty() {
+        let c = collect(&files, args.codepage);
         for (p, e) in &c.errors {
             eprintln!("✗ {}: {e}", p.display());
         }

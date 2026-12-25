@@ -477,9 +477,7 @@ fn nearest(list: &[u32], v: u32) -> usize {
 }
 
 fn skin_name(p: &std::path::Path) -> String {
-    p.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    crate::start::skin_display_name(p)
 }
 
 fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {

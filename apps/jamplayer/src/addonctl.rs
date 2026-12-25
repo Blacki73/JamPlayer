@@ -21,11 +21,56 @@ use crate::msgwin::MsgPane;
 /// Endungen von Add-on-Paketen.
 pub const ADDON_EXTENSIONS: &[&str] = &["aimppack", "zip"];
 
-/// Ist `p` ein Add-on-Paket (nach der Endung)?
-pub fn is_addon(p: &Path) -> bool {
+/// J1: Endungen für „Skin installieren …“: Skin-Dateien und Add-on-Pakete.
+pub const INSTALL_EXTENSIONS: [&str; 6] = ["jamps", "acs5", "acs4", "acs3", "aimppack", "zip"];
+
+fn has_ext(p: &Path, list: &[&str]) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| ADDON_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .is_some_and(|e| list.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Ist `p` ein Add-on-Paket (nach der Endung)?
+pub fn is_addon(p: &Path) -> bool {
+    has_ext(p, ADDON_EXTENSIONS)
+}
+
+/// J1: Ist `p` eine Skin-Datei (`.jamps`, `.acs5`, `.acs4`, `.acs3`)?
+pub fn is_skin_file(p: &Path) -> bool {
+    has_ext(p, crate::start::SKIN_EXTENSIONS)
+}
+
+/// Lässt sich `p` als Skin installieren (Paket oder Skin-Datei)?
+pub fn is_installable(p: &Path) -> bool {
+    is_addon(p) || is_skin_file(p)
+}
+
+/// J1: Skin-Datei `src` in den Ordner `dir` kopieren (gleicher Dateiname; liegt sie schon
+/// dort, bleibt sie). Vorher wird sie gelesen: Fehler (z. B. „braucht eine neuere
+/// JamPlayer-Version“) als Text. Liefert den Zielpfad.
+pub fn copy_skin_into(src: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let data = read_package(src)?;
+    jam_skin_format::read_skin(&data).map_err(|e| e.to_string())?;
+    let name = src
+        .file_name()
+        .ok_or_else(|| tr("addon.invalid").to_owned())?;
+    let to = dir.join(name);
+    let same = |a: &Path, b: &Path| {
+        std::fs::canonicalize(a).ok().is_some()
+            && std::fs::canonicalize(a).ok() == std::fs::canonicalize(b).ok()
+    };
+    if same(src, &to) {
+        return Ok(to);
+    }
+    std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::write(&to, &data))
+        .map_err(|e| {
+            trf(
+                "addon.write_failed",
+                &[("name", &name.to_string_lossy()), ("error", &e.to_string())],
+            )
+        })?;
+    Ok(to)
 }
 
 /// Wartende Entscheidung nach dem Installieren.
@@ -54,7 +99,31 @@ impl FormWindow {
                 return true;
             }
         };
-        match addon::inspect(&data) {
+        // J1: Skin-Datei direkt (nach der Signatur geprüft; Fehler wie „neuere Version“ melden)
+        let parsed = if is_skin_file(path) && !is_addon(path) {
+            match jam_skin_format::read_skin(&data) {
+                Ok(l) => Ok(Addon::Skin {
+                    name: path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    limited: matches!(
+                        l.skin.format,
+                        jam_skin_format::ContainerFormat::Acs3A
+                            | jam_skin_format::ContainerFormat::Acs3B
+                            | jam_skin_format::ContainerFormat::Acs2 { .. }
+                    ),
+                    data,
+                }),
+                Err(e) => {
+                    self.notice(title, &e.to_string());
+                    return true;
+                }
+            }
+        } else {
+            addon::inspect(&data)
+        };
+        match parsed {
             Ok(Addon::Skin {
                 name,
                 data,
@@ -141,6 +210,28 @@ impl FormWindow {
         self.addon_pending = Some(AddonPending::Apply(file.to_path_buf()));
         self.msg_show(MsgPurpose::AddonApply, pane);
         true
+    }
+
+    /// J1: Doppelklick auf eine Skin-Datei (`jamps-format.md` §5): installieren und sofort
+    /// anwenden (ohne Rückfrage; gleichnamige Datei wird ersetzt).
+    pub fn install_and_apply(&mut self, path: &Path) -> jam_render::window::Reaction {
+        let Some(dir) = self.install_dir() else {
+            self.notice(tr("addon.title"), tr("addon.no_dir"));
+            return jam_render::window::Reaction {
+                redraw: true,
+                ..Default::default()
+            };
+        };
+        match copy_skin_into(path, &dir) {
+            Ok(to) => self.switch_skin(&to),
+            Err(e) => {
+                self.notice(tr("addon.title"), &e);
+                jam_render::window::Reaction {
+                    redraw: true,
+                    ..Default::default()
+                }
+            }
+        }
     }
 
     /// Antwort im Meldungsfenster (`AddonReplace`: „yes“, `AddonApply`: „apply“).
@@ -261,6 +352,49 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(&skins).unwrap().count(), before);
         assert!(!d.join("x.acs5").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// J1: `.jamps` direkt installieren (Dateiauswahl/Ziehen: mit „Anwenden?“), per
+    /// Doppelklick sofort angewendet; unbekannte erforderliche Erweiterung: abgelehnt.
+    #[test]
+    fn install_jamps_file() {
+        let d = dir("jamps");
+        let skins = d.join("skins");
+        let mut win = window(&skins);
+        let mut skin = jam_skin_format::read_skin(&crate::testskin::acs5_playlist())
+            .unwrap()
+            .skin;
+        let data = jam_skin_format::write_jamps(&skin, &[1; 16]).unwrap().data;
+        let src = d.join("Neu.jamps");
+        std::fs::write(&src, &data).unwrap();
+        assert!(is_skin_file(&src) && is_installable(&src) && !is_addon(&src));
+        assert!(win.install_addon(&src));
+        assert_eq!(std::fs::read(skins.join("Neu.jamps")).unwrap(), data);
+        assert_eq!(
+            win.addon_pending(),
+            Some(&AddonPending::Apply(skins.join("Neu.jamps")))
+        );
+        win.msg_action(MsgAction::Button("ok".into()));
+        // Doppelklick: sofort angewendet
+        std::fs::remove_file(skins.join("Neu.jamps")).unwrap();
+        win.install_and_apply(&src);
+        assert_eq!(win.skin_path(), Some(skins.join("Neu.jamps").as_path()));
+        // erforderliche unbekannte Erweiterung: nichts installiert
+        skin.info
+            .get_or_insert_with(Default::default)
+            .set_meta("JamExtensions", "jam.Foo:required");
+        let bad = d.join("Neu2.jamps");
+        std::fs::write(
+            &bad,
+            jam_skin_format::write_jamps(&skin, &[1; 16]).unwrap().data,
+        )
+        .unwrap();
+        assert!(win.install_addon(&bad));
+        assert_eq!(win.addon_pending(), None);
+        assert!(!skins.join("Neu2.jamps").exists());
+        let e = copy_skin_into(&bad, &skins).unwrap_err();
+        assert!(e.contains("jam.Foo"), "{e}");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

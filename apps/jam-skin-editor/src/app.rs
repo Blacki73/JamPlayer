@@ -111,6 +111,8 @@ pub enum Cmd {
     Open,
     Save,
     SaveAs,
+    /// J1: Als ACS5 exportieren (ohne `.jamps`-Erweiterungen)
+    ExportAcs5,
     Quit,
     Undo,
     Redo,
@@ -258,6 +260,8 @@ pub struct TreeDrag {
 enum Chooser {
     Open(Receiver<Choice>),
     SaveAs(Receiver<Choice>, Option<After>),
+    /// J1: Export als ACS5
+    ExportAcs5(Receiver<Choice>),
     /// Dateien importieren
     Import(Receiver<Choice>),
     /// Inhalt der Ressource (Index in `Skin::resources`) ersetzen
@@ -275,6 +279,7 @@ impl Chooser {
         match self {
             Chooser::Open(r)
             | Chooser::SaveAs(r, _)
+            | Chooser::ExportAcs5(r)
             | Chooser::Import(r)
             | Chooser::Replace(r, _)
             | Chooser::Export(r, _, _)
@@ -1091,13 +1096,34 @@ impl Editor {
             return;
         }
         let Some(m) = &self.model else { return };
-        let suggested = m.path.with_extension("acs5");
+        // J1: `.jamps` bleibt `.jamps`, alles andere wird `.acs5`
+        let ext = if matches!(m.format, jam_skin_format::ContainerFormat::Jamps { .. }) {
+            "jamps"
+        } else {
+            "acs5"
+        };
+        let suggested = m.path.with_extension(ext);
         let (tx, rx) = std::sync::mpsc::channel();
         let title = tr("chooser.save").to_owned();
         std::thread::spawn(move || {
             let _ = tx.send(chooser::choose_save(&title, &suggested));
         });
         self.chooser = Some(Chooser::SaveAs(rx, then));
+    }
+
+    /// J1: Dateiauswahl für „Als ACS5 exportieren“.
+    fn start_export_acs5_chooser(&mut self) {
+        if self.chooser.is_some() {
+            return;
+        }
+        let Some(m) = &self.model else { return };
+        let suggested = m.path.with_extension("acs5");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let title = tr("chooser.export_acs5").to_owned();
+        std::thread::spawn(move || {
+            let _ = tx.send(chooser::choose_save(&title, &suggested));
+        });
+        self.chooser = Some(Chooser::ExportAcs5(rx));
     }
 
     /// Nach „Speichern“ bzw. „Verwerfen“.
@@ -1990,12 +2016,18 @@ impl WindowContent for Editor {
             }
             (Some(Chooser::SaveAs(_, then)), Choice::Chosen(paths)) => {
                 if let Some(p) = paths.first() {
-                    let p = ops::with_acs5_extension(p);
+                    let p = ops::with_skin_extension(p);
                     if self.write_to(&p).is_ok() {
                         if let Some(then) = then {
                             let _ = self.proceed(then);
                         }
                     }
+                }
+                true
+            }
+            (Some(Chooser::ExportAcs5(_)), Choice::Chosen(paths)) => {
+                if let Some(p) = paths.first() {
+                    let _ = self.export_acs5_to(&ops::with_acs5_extension(p));
                 }
                 true
             }

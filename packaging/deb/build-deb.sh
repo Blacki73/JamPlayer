@@ -40,6 +40,10 @@ for n in 32 64 128 256; do
     "$pkg/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
 done
 install -Dm644 "$common/$app_id.metainfo.xml" "$pkg/usr/share/metainfo/$app_id.metainfo.xml"
+if [[ "$package" == jamplayer ]]; then
+  # J1: Dateityp .jamps (application/x-jamplayer-skin)
+  install -Dm644 "$common/$app_id.mime.xml" "$pkg/usr/share/mime/packages/$app_id.xml"
+fi
 
 doc="$pkg/usr/share/doc/$package"
 install -d "$doc"

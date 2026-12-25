@@ -1372,7 +1372,11 @@ impl FormWindow {
     pub fn skin_list(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.skins_dir.iter().cloned().collect();
         dirs.extend(self.extra_skin_dirs.iter().cloned());
-        crate::start::skins_in_all(&dirs)
+        // J3: mitgelieferte Skins zuerst
+        crate::start::bundled_first(
+            crate::start::skins_in_all(&dirs),
+            &crate::start::bundled_skin_dirs(),
+        )
     }
 
     /// Laufender Skin (nach einem Wechsel über das Menü der neue).
@@ -2243,7 +2247,19 @@ impl WindowContent for FormWindow {
         let out = desktop.pump(self.live.as_mut().map(|l| &mut l.session), !self.hidden);
         let mut redraw = out.changed;
         if !out.open.is_empty() {
-            redraw |= self.open_paths(&out.open);
+            // J1: Doppelklick auf eine Skin-Datei (zweite Instanz) installiert und wendet an
+            let (skins, files): (Vec<PathBuf>, Vec<PathBuf>) = out
+                .open
+                .iter()
+                .cloned()
+                .partition(|p| addonctl::is_skin_file(p));
+            if let Some(s) = skins.last() {
+                let r = self.install_and_apply(s);
+                redraw |= r.redraw;
+            }
+            if !files.is_empty() {
+                redraw |= self.open_paths(&files);
+            }
         }
         if redraw {
             self.update();
@@ -2313,8 +2329,9 @@ impl WindowContent for FormWindow {
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
         // H5c: Add-on-Pakete installieren (`addon-package.md` §2)
+        // J1: auch Skin-Dateien (`.jamps`, `.acs5` …) direkt
         let (addons, paths): (Vec<PathBuf>, Vec<PathBuf>) =
-            paths.into_iter().partition(|p| addonctl::is_addon(p));
+            paths.into_iter().partition(|p| addonctl::is_installable(p));
         let mut installed = false;
         for a in &addons {
             installed |= self.install_addon(a);

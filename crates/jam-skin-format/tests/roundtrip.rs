@@ -24,6 +24,7 @@ fn acs5_skin() -> Skin {
         author: "Тест".into(),
         description: "Zeile 1\r\nZeile 2 🎵".into(),
         preview: Some(bmp32(12, 9)),
+        meta: Vec::new(),
     }));
     for (kind, name, data) in [
         (ResourceKind::Image, "A.Skin", img.clone()),

@@ -204,6 +204,29 @@ pub fn skin_report(path: &Path) -> Result<String, String> {
         size.0,
         size.1
     );
+    // J1 (`jamps-format.md` §3): Erweiterungen; unbekannte optionale als Hinweis
+    if let Some(info) = &loaded.skin.info {
+        let ext = info.extensions();
+        if !ext.is_empty() || !info.meta.is_empty() {
+            let _ = writeln!(
+                out,
+                "## Erweiterungen (.jamps)
+"
+            );
+            for (k, v) in &info.meta {
+                let _ = writeln!(out, "- {k} = {v}");
+            }
+            for e in &ext {
+                let state = if e.known() {
+                    "bekannt"
+                } else {
+                    "unbekannt – übergangen (Hinweis)"
+                };
+                let _ = writeln!(out, "- `{}`: {state}", e.name);
+            }
+            let _ = writeln!(out);
+        }
+    }
     let mut kinds: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for r in &loaded.skin.resources {
         let e = kinds.entry(kind_label(r.kind)).or_default();

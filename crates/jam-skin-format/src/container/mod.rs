@@ -1,4 +1,5 @@
-//! Skin-Container: Erkennen, Lesen (ACS2, ACS3 A/B, ACS4, ACS5) und Schreiben (nur ACS5).
+//! Skin-Container: Erkennen, Lesen (ACS2, ACS3 A/B, ACS4, ACS5, `.jamps`) und Schreiben (ACS5,
+//! `.jamps`).
 //!
 //! Grundlage: `docs/spec/skin-container-acs5.md` und `docs/spec/skin-container-acs3-acs4.md`.
 //! Alle Varianten werden in das einheitliche Modell [`Skin`] überführt.
@@ -6,9 +7,12 @@
 mod acs2;
 mod acs3;
 mod acs5;
+pub mod jamps;
 mod roundtrip;
 
-pub use acs5::{random_key, write_acs5, write_acs5_with_random_key, Acs5Output, ACS5_KEY_LEN};
+pub use acs5::{
+    random_key, write_acs5, write_acs5_with_random_key, write_jamps, Acs5Output, ACS5_KEY_LEN,
+};
 pub use roundtrip::{compare_content, roundtrip, RoundTripReport};
 
 use crate::error::{Error, Result, Warning};
@@ -18,6 +22,11 @@ use crate::error::{Error, Result, Warning};
 pub enum ContainerFormat {
     /// `ACS5` (Ressourcen einzeln komprimiert, Typfeld je Ressource).
     Acs5,
+    /// J1: eigenes Format `.jamps` (Signatur `JAMS`, Aufbau wie ACS5, `jamps-format.md`).
+    Jamps {
+        /// Formatversion aus dem Kopf (1).
+        version: u32,
+    },
     /// `ACS4` (Solid-Kompression mit Größenfeld).
     Acs4,
     /// `ACS3` Variante A (V = 2, ohne Info-Block).
@@ -35,6 +44,7 @@ impl std::fmt::Display for ContainerFormat {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ContainerFormat::Acs5 => f.write_str("ACS5"),
+            ContainerFormat::Jamps { version } => write!(f, "JAMPS (Version {version})"),
             ContainerFormat::Acs4 => f.write_str("ACS4"),
             ContainerFormat::Acs3A => f.write_str("ACS3 (Variante A)"),
             ContainerFormat::Acs3B => f.write_str("ACS3 (Variante B)"),
@@ -216,6 +226,9 @@ pub struct SkinInfo {
     /// Vorschaubild als BMP-Rohdaten, evtl. abgeschnitten (dekodieren mit
     /// [`crate::image::decode_bmp`]).
     pub preview: Option<Vec<u8>>,
+    /// J1: Metadaten von `.jamps` (`JamFormat`, `JamExtensions`, `License`, `Version`; siehe
+    /// [`jamps`]). ACS5 kennt sie nicht: leer gelesen, nie geschrieben.
+    pub meta: Vec<(String, String)>,
 }
 
 /// Eine Ressource: Art, Name und entpackte Rohdaten.
@@ -345,7 +358,7 @@ pub fn compatibility_mode_of(format: ContainerFormat) -> Option<u8> {
         ContainerFormat::Acs2 { .. } | ContainerFormat::Acs3A => Some(1),
         ContainerFormat::Acs3B => Some(2),
         ContainerFormat::Acs4 => Some(4),
-        ContainerFormat::Acs5 => None,
+        ContainerFormat::Acs5 | ContainerFormat::Jamps { .. } => None,
     }
 }
 
@@ -456,6 +469,12 @@ pub fn detect_format(data: &[u8]) -> Option<ContainerFormat> {
     let v = data.get(4).copied();
     match (sig, v) {
         (b"ACS5", _) => Some(ContainerFormat::Acs5),
+        (b"JAMS", _) => {
+            let v = data.get(5..9)?;
+            Some(ContainerFormat::Jamps {
+                version: u32::from_le_bytes([v[0], v[1], v[2], v[3]]),
+            })
+        }
         (b"ACS4", Some(0)) => Some(ContainerFormat::Acs4),
         (b"ACS3", Some(2)) => Some(ContainerFormat::Acs3A),
         (b"ACS3", Some(6)) => Some(ContainerFormat::Acs3B),
@@ -468,6 +487,12 @@ pub fn detect_format(data: &[u8]) -> Option<ContainerFormat> {
 pub fn read_skin(data: &[u8]) -> Result<LoadedSkin> {
     match detect_format(data) {
         Some(ContainerFormat::Acs5) => acs5::read(data),
+        // J1: nach Signatur, nicht nach Endung; unbekannte erforderliche Erweiterung → abgelehnt
+        Some(ContainerFormat::Jamps { .. }) => {
+            let loaded = acs5::read_jamps(data)?;
+            jamps::check_extensions(&loaded)?;
+            Ok(loaded)
+        }
         Some(f @ (ContainerFormat::Acs4 | ContainerFormat::Acs3A | ContainerFormat::Acs3B)) => {
             acs3::read(data, f)
         }
@@ -501,5 +526,6 @@ pub(crate) fn parse_info(block: &[u8]) -> Result<SkinInfo> {
         author,
         description,
         preview,
+        meta: Vec::new(),
     })
 }

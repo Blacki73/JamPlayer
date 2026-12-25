@@ -67,6 +67,8 @@ for n in 32 64 128 256; do
     "$appdir/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
 done
 install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
+# J1: Dateityp .jamps (nur Player)
+[[ -f "$common/$app_id.mime.xml" ]] && install -Dm644 "$common/$app_id.mime.xml" "$appdir/usr/share/mime/packages/$app_id.xml"
 install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/$docname/LICENSE"
 # Player: hineingebundene MPL-2.0-Bibliotheken (symphonia, symphonia-opus; Entscheidung 386)
 if [[ "$appname" == JamPlayer ]]; then

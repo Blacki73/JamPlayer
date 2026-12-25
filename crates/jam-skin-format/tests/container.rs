@@ -198,6 +198,7 @@ fn sample_skin() -> Skin {
         author: "Иван".into(),
         description: desc().into(),
         preview: Some(bmp32(4, 3)),
+        meta: Vec::new(),
     }));
     for (kind, name, data) in [
         (ResourceKind::Image, "B.Skin", b"ACLIMG32xyz".to_vec()),
