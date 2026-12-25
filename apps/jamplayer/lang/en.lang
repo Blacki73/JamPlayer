@@ -344,6 +344,11 @@ ml.group.genre = Genre
 ml.group.year = Year
 ml.group.folder = Folder
 ml.unknown = (unknown)
+# N6: Filter der Spaltenköpfe (skin-library.md §3a)
+ml.filter.all = all
+ml.filter.ok = OK
+ml.filter.cancel = Cancel
+ml.filter.empty = (empty)
 ml.show_all = (show all)
 # Spaltenköpfe der Bibliothekstabelle und Hinweis im leeren Suchfeld des Skins (Rückfrage 524)
 ml.col.num = #

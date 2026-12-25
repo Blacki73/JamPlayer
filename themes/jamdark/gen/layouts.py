@@ -599,9 +599,17 @@ def schema():
         P('TextureSeparator', 'Menu.Separator'), P('Glyphs', 'MenuImages'),
     ])
     res = E('resources', {}, [resource(c, v) for c, v in COLORS])
-    forms = E('forms', {}, [E('form', {'name': f}) for f in
-                            ['AIMPMainForm', 'PlaylistFrame', 'EqualizerFrame',
-                             'MusicLibraryFrame', 'InfoBoxWindow', 'QFI', 'TrayControl']])
+    # Antwort 532: Nebenfenster beim ersten Laden verborgen, im Menü geführt, am Hauptfenster
+    def form(name, display=None):
+        if display is None:
+            return E('form', {'name': name})
+        return E('form', {'name': name, 'master': 'AIMPMainForm'}, [E('properties', {}, [
+            P('InitialVisible', 'False'), P('RegisterInMenu', 'True'),
+            P('DisplayName', display)])])
+    forms = E('forms', {}, [
+        form('AIMPMainForm'), form('PlaylistFrame'), form('EqualizerFrame', 'Equalizer'),
+        form('MusicLibraryFrame', 'Music Library'), form('InfoBoxWindow', 'Information Box'),
+        form('QFI'), form('TrayControl')])
     root = E('skin', {}, [E('properties', {}, [res, menu]), forms])
     write('Schema', root)
 
@@ -751,7 +759,8 @@ def theme_xml():
     add('ML.IndexCell', 'shapes/ml-cell.svg', '40,20', 'bg="none,Hover,Accent1,Accent1L"',
         '6,6,6,6')
     add('ML.ColumnHeader', 'shapes/ml-header.svg', '40,24', '', '6,6,6,6')
-    add('ML.Filter', 'shapes/ml-filter.svg', '10,10', 'fg="Disabled"')
+    # N6: Einzelbild 1 = wirksamer Filter (Akzentfarbe, skin-library.md §3a)
+    add('ML.Filter', 'shapes/ml-filter.svg', '10,10', 'fg="Disabled,Accent1"')
     add('Scroll.Track', 'shapes/scroll-track.svg', '24,8', '', '2,0,2,0')
     add('Scroll.TrackV', 'shapes/scroll-track-v.svg', '8,24', '', '0,2,0,2')
     add('Scroll.ThumbH', 'shapes/scroll-thumb-h.svg', '24,8', 'fg="Line"', '5,0,5,0')

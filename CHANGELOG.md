@@ -15,36 +15,37 @@
   zeichnen in wenigen Millisekunden statt 100–250 ms (Schriftmaße, gekürzte Zellen und
   Trefferprüfung zwischengespeichert, Zeichnen von Flächen und Bildern beschleunigt). Gilt
   auch für alle anderen Fenster mit viel Text.
-- **JAM Dark (BUG-077, teilweise):** Die Farben von Bibliotheksbaum und -tabelle stehen
-  ausdrücklich im Skin (`Style`/`StyleTreeList`), damit auch die ACS5-Fassung dunkel bleibt.
+- **JAM Dark (BUG-077):** Die Farben von Bibliotheksbaum und -tabelle stehen ausdrücklich im
+  Skin (`Style`/`StyleTreeList`), damit auch die ACS5-Fassung dunkel bleibt. Equalizer,
+  Musikbibliothek und Infobox sind beim ersten Laden verborgen und im Menü geführt
+  (`InitialVisible`/`RegisterInMenu` im Schema).
+- Aus den Rückmeldungen zur Prüfliste 0.13.0:
+  - **Schrift skaliert glatt (BUG-079):** In skalierten Fenstern richtet sich die Glättung nach
+    der entstehenden Pixelgröße; Schriften mit eingebetteten Bitmaps werden aus den Konturen
+    gezeichnet statt hochgerechnet. Gilt für Skins, Dialoge und den Skin-Editor.
+  - **Tastenkürzel ohne Kästchen (BUG-084):** Pfeiltasten heißen jetzt „Pfeil hoch“ usw.
+  - **Andocken (BUG-083):** Die abgelöste Playlist dockt wieder an, wenn man sie an die Seite des
+    Hauptfensters zieht, an der sie angedockt war (Rückfrage 530). Nach einem Skinwechsel ist die
+    Playlist des neuen Skins wieder abdockbar.
+  - **Abdocken ohne Loch (BUG-082):** Liegt die Playlist neben der Bibliothek in einem eigenen
+    Behälter, nimmt die Bibliothek nach dem Abdocken den Platz ein; keine durchsichtige Fläche
+    mehr.
+  - **Skin-Editor (BUG-081):** Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt
+    sich an der Trennlinie breiter und schmaler ziehen, Schreibmarke im leeren Filterfeld.
+
+### Neu
+
+- **Spaltenköpfe der Musikbibliothek:** Klick auf einen Spaltenkopf sortiert aufsteigend,
+  erneut absteigend, ein dritter Klick hebt die Sortierung auf (Pfeil im Kopf). Der Filterknopf
+  öffnet eine Liste aller Werte der Spalte mit Kästchen, „alle“, OK und Abbrechen; ein
+  wirksamer Filter färbt das Symbol, der Zähler folgt. Sortierung und Filter gelten je Ansicht
+  und bleiben in der Sitzung erhalten, im eigenen Fenster und eingebettet.
+- **Logo auf der Seite „Über“ (BUG-080).**
 
 ### Pakete
 
 - `make dist` legt den mitgelieferten Skin zusätzlich als `JAMDark-<version>.jamps` nach
   `dist/` und führt ihn in `SHA256SUMS`.
-
-## Unveröffentlicht (t13-fix)
-
-Rückmeldungen zur Prüfliste 0.13.0.
-
-### Behoben
-
-- **Schrift skaliert glatt (BUG-079):** In skalierten Fenstern richtet sich die Glättung nach
-  der entstehenden Pixelgröße; Schriften mit eingebetteten Bitmaps werden aus den Konturen
-  gezeichnet statt hochgerechnet. Gilt für Skins, Dialoge und den Skin-Editor.
-- **Tastenkürzel ohne Kästchen (BUG-084):** Pfeiltasten heißen jetzt „Pfeil hoch“ usw.
-- **Andocken (BUG-083):** Die abgelöste Playlist dockt wieder an, wenn man sie an die Seite des
-  Hauptfensters zieht, an der sie angedockt war (Rückfrage 530). Nach einem Skinwechsel ist die
-  Playlist des neuen Skins wieder abdockbar.
-- **Abdocken ohne Loch (BUG-082):** Liegt die Playlist neben der Bibliothek in einem eigenen
-  Behälter, nimmt die Bibliothek nach dem Abdocken den Platz ein; keine durchsichtige Fläche
-  mehr.
-- **Skin-Editor (BUG-081):** Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt
-  sich an der Trennlinie breiter und schmaler ziehen, Schreibmarke im leeren Filterfeld.
-
-### Neu
-
-- **Logo auf der Seite „Über“ (BUG-080).**
 
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 
