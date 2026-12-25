@@ -6186,3 +6186,9 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             tree_scrollbar_own_window_and_embedded, column_width_by_dragging_divider,
             Skin-Editor scale.rs scale_from_cli_or_player_settings, ui.rs
             ui_text_smoothed_at_scale, winvis.rs jamdark_spectrum_beside_level_meter.
+
+2026-12-25  Merge t14-n9 (BUG-086–090, 092–094 behoben; BUG-091 nicht nachstellbar). Auf Wunsch des
+            Projektinhabers alle Commit- und Tag-Meldungen ins Englische übersetzt (git filter-branch über alle
+            Branches, 13 Tags neu annotiert mit ursprünglichem Datum); Dateistände aller Branches und Tags
+            unverändert geprüft. Sicherung der alten Historie: .git/backup-pre-english.bundle. Ältere
+            Commit-Kennungen in BUGS.md/Protokoll verweisen auf die alte Historie (im Bundle).
