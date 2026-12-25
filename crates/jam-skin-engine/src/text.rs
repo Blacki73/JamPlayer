@@ -477,6 +477,59 @@ pub struct Mask {
     pub rect: Rect,
     /// Abdeckung zeilenweise, Länge = B·H.
     pub cov: Vec<f32>,
+    /// D3: Glyphen, aus denen die Abdeckung entstand; damit zeichnet [`draw_mask`] in einen
+    /// skalierten Puffer in der entstehenden Pixelgröße (`ui-scaling.md` §3.4).
+    run: Option<Box<GlyphRun>>,
+}
+
+/// D3: gesetzte Glyphen einer Textzeile (Lagen logisch, bezogen auf `origin`).
+#[derive(Clone)]
+struct GlyphRun {
+    data: Arc<Vec<u8>>,
+    index: u32,
+    /// Konturmaßstab logisch: Pixel je Font-Einheit
+    scale: f32,
+    /// (Glyphe, Stift) relativ zu `origin`
+    glyphs: Vec<(u16, i32)>,
+    /// Grundlinie relativ zu `origin`
+    baseline: i32,
+    /// linke obere Ecke der Maske beim Setzen (absolut)
+    origin: (i32, i32),
+    slant: f32,
+    gray: bool,
+    bold: bool,
+    /// Linien (y, Dicke, x, Breite) relativ zu `origin`: Unter-/Durchstreichen
+    lines: Vec<(i32, i32, i32, i32)>,
+    /// Beschnitt relativ zu `origin`
+    clip: Rect,
+}
+
+impl std::fmt::Debug for GlyphRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GlyphRun")
+            .field("glyphs", &self.glyphs.len())
+            .finish()
+    }
+}
+
+impl PartialEq for GlyphRun {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.data, &o.data)
+            && self.index == o.index
+            && self.scale == o.scale
+            && self.glyphs == o.glyphs
+            && self.baseline == o.baseline
+            && self.origin == o.origin
+            && self.lines == o.lines
+            && self.clip == o.clip
+    }
+}
+
+impl GlyphRun {
+    fn clip_abs(&mut self, r: Rect) {
+        let rel = Rect::new(r.x - self.origin.0, r.y - self.origin.1, r.w, r.h);
+        self.clip = self.clip.intersect(&rel);
+    }
 }
 
 impl Mask {
@@ -494,6 +547,9 @@ impl Mask {
                 }
             }
         }
+        if let Some(r) = &mut self.run {
+            r.clip_abs(Rect::new(lo, i32::MIN / 4, hi - lo, i32::MAX / 2));
+        }
     }
 
     fn new(rect: Rect) -> Mask {
@@ -501,6 +557,7 @@ impl Mask {
         Mask {
             rect,
             cov: vec![0.0; n],
+            run: None,
         }
     }
 
@@ -531,6 +588,9 @@ impl Mask {
 
     /// Alles außerhalb von `r` auf 0 setzen.
     fn clip_to(&mut self, r: &Rect) {
+        if let Some(run) = &mut self.run {
+            run.clip_abs(*r);
+        }
         for ly in 0..self.rect.h {
             for lx in 0..self.rect.w {
                 if !r.contains(self.rect.x + lx, self.rect.y + ly) {
@@ -938,6 +998,30 @@ pub fn layout_text_in(
         pen += adv;
     }
     let mut mask = Mask::new(mrect);
+    // D3: Glyphen für das Zeichnen in skalierte Puffer (nur Konturen, ohne Bitmaps)
+    if bitmap_glyphs.is_none() {
+        let mut pen = x0;
+        let mut list = Vec::with_capacity(glyphs.len());
+        for (g, adv) in &glyphs {
+            if let Some(g) = g {
+                list.push((g.0, pen - mrect.x));
+            }
+            pen += adv;
+        }
+        mask.run = Some(Box::new(GlyphRun {
+            data: m.file.data.clone(),
+            index: m.file.index,
+            scale: s_outline,
+            glyphs: list,
+            baseline: baseline - mrect.y,
+            origin: (mrect.x, mrect.y),
+            slant,
+            gray,
+            bold: m.synthetic_bold,
+            lines: Vec::new(),
+            clip: Rect::new(0, 0, mrect.w, mrect.h),
+        }));
+    }
     r.for_each_pixel_2d(|x, y, a| {
         let a = a.clamp(0.0, 1.0);
         let v = if gray {
@@ -984,6 +1068,9 @@ pub fn layout_text_in(
     let mut line = |pos: f32, thick: f32| {
         let t = (thick * s).round().max(1.0) as i32;
         let y = (baseline as f32 - pos * s).round() as i32;
+        if let Some(run) = &mut mask.run {
+            run.lines.push((y - mrect.y, t, x0 - mrect.x, width));
+        }
         for yy in y..y + t {
             for xx in x0..x0 + width {
                 let (lx, ly) = (xx - mrect.x, yy - mrect.y);
@@ -1102,10 +1189,98 @@ fn box_blur(m: &mut Mask, r: i32) {
     }
 }
 
+/// D3: Glyphen von `run` (Maske bei `at`) in Gerätepixeln rastern: (Geräterechteck,
+/// Abdeckung). Schriftgröße · s, Lagen · s (`ui-scaling.md` §3.4).
+fn raster_device(run: &GlyphRun, at: Rect, pct: u16) -> Option<(Rect, Vec<f32>)> {
+    let sc = f32::from(pct) / 100.0;
+    let dev = jam_render::scale_rect(at, pct);
+    if dev.is_empty() {
+        return None;
+    }
+    let face = Face::parse(&run.data, run.index).ok()?;
+    let (ox, oy) = (at.x as f32 * sc, at.y as f32 * sc);
+    let mut r = Rasterizer::new(dev.w as usize, dev.h as usize);
+    for &(g, pen) in &run.glyphs {
+        let mut b = Builder {
+            r: &mut r,
+            s: run.scale * sc,
+            ox: ox + pen as f32 * sc - dev.x as f32,
+            oy: oy + run.baseline as f32 * sc - dev.y as f32,
+            slant: run.slant,
+            start: point(0.0, 0.0),
+            last: point(0.0, 0.0),
+        };
+        face.outline_glyph(ttf_parser::GlyphId(g), &mut b);
+    }
+    let mut cov = vec![0f32; dev.w as usize * dev.h as usize];
+    r.for_each_pixel_2d(|x, y, a| {
+        let a = a.clamp(0.0, 1.0);
+        cov[y as usize * dev.w as usize + x as usize] = if run.gray {
+            a
+        } else if a >= 0.5 {
+            1.0
+        } else {
+            0.0
+        };
+    });
+    if run.bold {
+        // künstlich fett: um s Pixel nach rechts verbreitern
+        let n = sc.round().max(1.0) as usize;
+        let w = dev.w as usize;
+        for row in cov.chunks_mut(w) {
+            for x in (1..w).rev() {
+                for k in 1..=n.min(x) {
+                    row[x] = row[x].max(row[x - k]);
+                }
+            }
+        }
+    }
+    for &(y, t, x, w) in &run.lines {
+        let d = jam_render::scale_rect(Rect::new(at.x + x, at.y + y, w, t), pct);
+        let d = d.intersect(&dev);
+        for yy in d.y..d.bottom() {
+            for xx in d.x..d.right() {
+                cov[((yy - dev.y) * dev.w + (xx - dev.x)) as usize] = 1.0;
+            }
+        }
+    }
+    Some((dev, cov))
+}
+
 /// Zeichnet eine Abdeckung in Farbe `argb` (Alpha als Deckkraft, §6).
 pub fn draw_mask(s: &mut jam_render::Surface, m: &Mask, argb: u32, clip: &Rect) {
     let a = (argb >> 24) as f32 / 255.0;
     let (r, g, b) = ((argb >> 16) as u8, (argb >> 8) as u8, argb as u8);
+    if s.is_scaled() {
+        if let Some(run) = &m.run {
+            // Maske seit dem Setzen verschoben (z. B. Menüs)?
+            let at = Rect::new(run.origin.0, run.origin.1, m.rect.w, m.rect.h);
+            let (dx, dy) = (m.rect.x - run.origin.0, m.rect.y - run.origin.1);
+            let moved = Rect::new(at.x + dx, at.y + dy, at.w, at.h);
+            if let Some((dev, cov)) = raster_device(run, moved, s.scale_pct()) {
+                let rc = Rect::new(
+                    moved.x + run.clip.x,
+                    moved.y + run.clip.y,
+                    run.clip.w,
+                    run.clip.h,
+                );
+                let c = s.to_device(clip.intersect(&rc)).intersect(&dev);
+                for y in c.y..c.bottom() {
+                    for x in c.x..c.right() {
+                        let cv = cov[((y - dev.y) * dev.w + (x - dev.x)) as usize];
+                        if cv <= 0.0 {
+                            continue;
+                        }
+                        let al = (cv * a).clamp(0.0, 1.0);
+                        let pm = |v: u8| (f32::from(v) * al).round() as u8;
+                        let px = [pm(b), pm(g), pm(r), (255.0 * al).round() as u8];
+                        s.blend_device_pixel(x, y, px, &c);
+                    }
+                }
+                return;
+            }
+        }
+    }
     for ly in 0..m.rect.h {
         for lx in 0..m.rect.w {
             let c = m.cov[(ly * m.rect.w + lx) as usize];

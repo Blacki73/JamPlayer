@@ -192,6 +192,24 @@ pub fn blit_fit(s: &mut Surface, img: &Surface, dst: Rect) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
+    if s.is_scaled() {
+        // D4: in Gerätepixeln umrechnen (scharf statt vergrößerter Pixel)
+        let (d, c) = (s.to_device(r), s.to_device(dst));
+        if d.w <= 0 || d.h <= 0 {
+            return;
+        }
+        let Some(scaled) = jam_render::resample(img, d.w as u32, d.h as u32) else {
+            return;
+        };
+        for y in 0..d.h {
+            for x in 0..d.w {
+                if let Some(p) = scaled.pixel(x, y) {
+                    s.blend_device_pixel(d.x + x, d.y + y, p, &c);
+                }
+            }
+        }
+        return;
+    }
     let Some(scaled) = jam_render::resample(img, r.w as u32, r.h as u32) else {
         return;
     };
