@@ -132,9 +132,27 @@
   <forms>
     <form name="AIMPMainForm"/>
     <form name="PlaylistFrame"/>
-    <form name="EqualizerFrame"/>
-    <form name="MusicLibraryFrame"/>
-    <form name="InfoBoxWindow"/>
+    <form name="EqualizerFrame" master="AIMPMainForm">
+      <properties>
+        <property name="InitialVisible" value="False"/>
+        <property name="RegisterInMenu" value="True"/>
+        <property name="DisplayName" value="Equalizer"/>
+      </properties>
+    </form>
+    <form name="MusicLibraryFrame" master="AIMPMainForm">
+      <properties>
+        <property name="InitialVisible" value="False"/>
+        <property name="RegisterInMenu" value="True"/>
+        <property name="DisplayName" value="Music Library"/>
+      </properties>
+    </form>
+    <form name="InfoBoxWindow" master="AIMPMainForm">
+      <properties>
+        <property name="InitialVisible" value="False"/>
+        <property name="RegisterInMenu" value="True"/>
+        <property name="DisplayName" value="Information Box"/>
+      </properties>
+    </form>
     <form name="QFI"/>
     <form name="TrayControl"/>
   </forms>

@@ -412,6 +412,11 @@ pub trait WindowContent {
     fn edge_hit(&self, _key: Option<u64>, _x: i32, _y: i32) -> Option<EdgeHit> {
         None
     }
+    /// BUG-090: Mauszeiger, den der Inhalt bei (`x`, `y`) des Haupt- bzw. weiteren Fensters
+    /// wünscht (außerhalb der Griffzonen), z. B. an einer Spaltengrenze.
+    fn cursor_hint(&self, _key: Option<u64>, _x: i32, _y: i32) -> Option<CursorHint> {
+        None
+    }
     /// Durchsichtiger Rand des Haupt- bzw. weiteren Fensters (Einrasten, U6).
     fn visible_insets(&self, _key: Option<u64>) -> Insets {
         Insets::default()
@@ -431,6 +436,15 @@ pub trait WindowContent {
             ..Reaction::default()
         }
     }
+}
+
+/// BUG-090: Mauszeiger, den der Inhalt wünschen kann ([`WindowContent::cursor_hint`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorHint {
+    /// Breite ziehen (↔), z. B. an einer Spaltengrenze
+    ColResize,
+    /// Höhe ziehen (↕)
+    RowResize,
 }
 
 /// Mauszeiger über einer Griffzone.
@@ -1174,7 +1188,14 @@ impl<C: WindowContent> App<C> {
         if self.drag.is_some() || self.resize.is_some() {
             return;
         }
-        let icon = cursor_for(self.content.edge_hit(t, x, y));
+        let icon = match self.content.edge_hit(t, x, y) {
+            None => match self.content.cursor_hint(t, x, y) {
+                Some(CursorHint::ColResize) => CursorIcon::ColResize,
+                Some(CursorHint::RowResize) => CursorIcon::RowResize,
+                None => CursorIcon::Default,
+            },
+            hit => cursor_for(hit),
+        };
         let k = self.cursors.iter().position(|(w, _)| *w == t);
         if k.is_some_and(|k| self.cursors[k].1 == icon)
             || (k.is_none() && icon == CursorIcon::Default)

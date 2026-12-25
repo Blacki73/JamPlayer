@@ -305,7 +305,7 @@ impl Item {
     }
     #[zbus(property(emits_changed_signal = "false"))]
     fn title(&self) -> String {
-        "JamPlayer".into()
+        "JAM|Player".into()
     }
     #[zbus(property(emits_changed_signal = "false"))]
     fn status(&self) -> String {
@@ -363,7 +363,7 @@ impl Item {
             text.push('\n');
             text.push_str(&extra);
         }
-        (ICON_NAME.into(), Vec::new(), "JamPlayer".into(), text)
+        (ICON_NAME.into(), Vec::new(), "JAM|Player".into(), text)
     }
     #[zbus(property(emits_changed_signal = "const"))]
     fn item_is_menu(&self) -> bool {

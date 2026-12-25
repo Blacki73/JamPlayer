@@ -24,6 +24,7 @@
 //!   Tabelle (F6b, BUG-041, Rückfrage 417). Die Tabelle ist nach
 //!   Dateipfad sortiert, Spalte „#“ ist die Titelnummer.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -33,7 +34,7 @@ use jam_render::window::{
     ExtraSpec, Key, KeyModifiers, PointerButton, PointerEvent, PopupEnv, Reaction, WindowContent,
 };
 use jam_render::Rect;
-use jam_skin_engine::menu::{Mark, MenuItem, MenuStack};
+use jam_skin_engine::menu::{Mark, MenuItem, MenuStack, Toggle};
 use jam_skin_engine::{
     LibraryHit, LibraryView, MenuRequest, PopupMenu, TreeNode, DRAG_THRESHOLD, ML_COLUMNS,
 };
@@ -96,6 +97,8 @@ pub enum MlMenu {
     Grouping,
     /// Nachfrage vor dem Entfernen dieser Dateien
     AskRemove(Vec<PathBuf>),
+    /// N6: Filter der Spalte (Index in `ML_COLUMNS`)
+    Filter(usize),
 }
 
 /// Laufender Druck im Fenster.
@@ -117,9 +120,36 @@ enum Press {
     },
     /// Druck auf einen Baumknoten (Ziehen in die Playlist)
     Node { at: (i32, i32), dragging: bool },
-    /// Schieber einer eingebauten Bildlaufleiste der Tabelle wird gezogen; Griffpunkt im
-    /// Schieber (F6b, BUG-040)
-    Bar { vertical: bool, grab: i32 },
+    /// Schieber einer eingebauten Bildlaufleiste der Tabelle bzw. des Baums (BUG-087) wird
+    /// gezogen; Griffpunkt im Schieber (F6b, BUG-040)
+    Bar { bar: BarKind, grab: i32 },
+    /// BUG-090: Grenze rechts von Spalte `col` wird gezogen: Druckpunkt (x) und Breite beim Druck
+    Column { col: usize, at: i32, width: i32 },
+}
+
+/// Eingebaute Bildlaufleiste der Bibliothek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BarKind {
+    /// Tabelle senkrecht (Zeilen)
+    TableV,
+    /// Tabelle waagerecht (Pixel)
+    TableH,
+    /// Baum senkrecht (Knoten, BUG-087)
+    TreeV,
+}
+
+impl BarKind {
+    fn vertical(self) -> bool {
+        self != BarKind::TableH
+    }
+
+    fn of(self, m: &jam_skin_engine::LibraryMetrics) -> Option<jam_skin_engine::LibraryBar> {
+        match self {
+            BarKind::TableV => m.vbar,
+            BarKind::TableH => m.hbar,
+            BarKind::TreeV => m.tree_vbar,
+        }
+    }
 }
 
 /// Filter eines Eintrags der linken Liste: Gruppen und/oder Musikordner (X6).
@@ -178,6 +208,55 @@ pub struct MlState {
     ask: Option<Vec<PathBuf>>,
     /// Letzte Mauslage im Fenster.
     mouse: (i32, i32),
+    /// N0: eingebettet – das letzte Mausereignis war keines der Bibliothek (das Hauptfenster
+    /// behandelt es weiter)
+    pub unhandled: bool,
+    /// N6 (`skin-library.md` v0.2 §3a): Sortierung und Filter je Ansicht (Quelle, Gruppierung)
+    pub columns: BTreeMap<(usize, usize), ColumnState>,
+    /// BUG-090: Spaltenbreiten je Ansicht (Quelle, Gruppierung); Spalte → Breite
+    pub widths: BTreeMap<(usize, usize), BTreeMap<usize, i32>>,
+    /// N6: Zellen aller Zeilen der Ansicht vor den Spaltenfiltern (Werte für das Filtermenü)
+    unfiltered: Arc<Vec<Vec<String>>>,
+    /// N6: Spalte und Werte des offenen Filtermenüs (Reihenfolge der Kästchen)
+    filter_menu: Option<(usize, Vec<String>)>,
+    /// N6: angehakte Kästchen beim zuletzt gewählten Menübefehl
+    pub menu_checked: Vec<String>,
+}
+
+/// N6: Sortierung und Spaltenfilter einer Ansicht.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ColumnState {
+    /// Sortierspalte und absteigend; `None` = Vorgabe der Ansicht
+    pub sort: Option<(usize, bool)>,
+    /// je Spalte die abgewählten Werte (neue Werte bleiben sichtbar)
+    pub hidden: BTreeMap<usize, BTreeSet<String>>,
+}
+
+/// N6: Zeile vor Filter und Sortierung.
+struct RowEntry {
+    cells: Vec<String>,
+    keys: Vec<String>,
+    path: PathBuf,
+    ms: u64,
+    size: u64,
+}
+
+/// N6: Sortierschlüssel je Spalte: Zahlen mit führenden Nullen (Nr., Jahr, Dauer, Bewertung,
+/// letzte Wiedergabe), Texte klein geschrieben.
+fn sort_keys(t: Option<&Track>, cells: &[String]) -> Vec<String> {
+    let num = |v: Option<u64>| v.map(|n| format!("{n:020}")).unwrap_or_default();
+    cells
+        .iter()
+        .enumerate()
+        .map(|(c, cell)| match (c, t) {
+            (0, Some(t)) => num(t.tags.track.map(u64::from)),
+            (6, _) => num(cell.trim().parse().ok()),
+            (8, Some(t)) => num(t.duration_ms),
+            (9 | 10, Some(t)) => num(Some(u64::from(t.stats.rating))),
+            (11, Some(t)) => num(t.stats.last_played.map(|v| v.max(0) as u64)),
+            _ => cell.to_lowercase(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,6 +269,7 @@ struct BuildKey {
     folders: Vec<PathBuf>,
     search: String,
     bookmarks: usize,
+    columns: ColumnState,
 }
 
 impl Default for MlState {
@@ -212,6 +292,12 @@ impl Default for MlState {
             menu_request: None,
             ask: None,
             mouse: (0, 0),
+            unhandled: false,
+            columns: BTreeMap::new(),
+            widths: BTreeMap::new(),
+            unfiltered: Arc::new(Vec::new()),
+            filter_menu: None,
+            menu_checked: Vec::new(),
         }
     }
 }
@@ -366,6 +452,7 @@ impl MlState {
             folders: folders.to_vec(),
             search: self.search.text.to_lowercase(),
             bookmarks: bookmarks.len(),
+            columns: self.column_state(),
         };
         if let Some((k, at)) = &self.built {
             if *k == key {
@@ -399,8 +486,7 @@ impl MlState {
             hscroll: self.view.hscroll,
             ..LibraryView::default()
         };
-        let mut paths = Vec::new();
-        let mut rows = Vec::new();
+        let mut entries: Vec<RowEntry> = Vec::new();
         self.nodes.clear();
         if self.source == 0 {
             if let Some(lib) = lib {
@@ -513,10 +599,14 @@ impl MlState {
                     if letter.is_some() && artist_letter(t) != letter {
                         continue;
                     }
-                    rows.push(row_cells(t));
-                    v.total_ms += t.duration_ms.unwrap_or(0);
-                    v.total_size += t.size;
-                    paths.push(t.path.clone());
+                    let cells = row_cells(t);
+                    entries.push(RowEntry {
+                        keys: sort_keys(Some(t), &cells),
+                        cells,
+                        path: t.path.clone(),
+                        ms: t.duration_ms.unwrap_or(0),
+                        size: t.size,
+                    });
                 }
             }
         } else {
@@ -539,14 +629,50 @@ impl MlState {
                 {
                     continue;
                 }
-                if let Some(t) = track {
-                    v.total_ms += t.duration_ms.unwrap_or(0);
-                    v.total_size += t.size;
-                }
-                rows.push(cells);
-                paths.push(p.clone());
+                entries.push(RowEntry {
+                    keys: sort_keys(track, &cells),
+                    cells,
+                    path: p.clone(),
+                    ms: track.and_then(|t| t.duration_ms).unwrap_or(0),
+                    size: track.map_or(0, |t| t.size),
+                });
             }
             self.node = None;
+        }
+        // N6 (§3a): Werte vor den Spaltenfiltern; dann filtern und sortieren (stabil, bei
+        // gleichem Schlüssel bleibt die Vorgabe-Reihenfolge)
+        self.unfiltered = Arc::new(entries.iter().map(|e| e.cells.clone()).collect());
+        let cs = key.columns.clone();
+        entries.retain(|e| {
+            cs.hidden
+                .iter()
+                .all(|(c, h)| e.cells.get(*c).is_none_or(|v| !h.contains(v)))
+        });
+        if let Some((c, desc)) = cs.sort {
+            entries.sort_by(|a, b| {
+                let o = a.keys.get(c).cmp(&b.keys.get(c));
+                if desc {
+                    o.reverse()
+                } else {
+                    o
+                }
+            });
+        }
+        v.sort = cs.sort;
+        v.widths = self.view_widths();
+        v.filtered = cs
+            .hidden
+            .iter()
+            .filter(|(_, h)| !h.is_empty())
+            .map(|(c, _)| *c)
+            .collect();
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut paths = Vec::with_capacity(entries.len());
+        for e in entries {
+            v.total_ms += e.ms;
+            v.total_size += e.size;
+            rows.push(e.cells);
+            paths.push(e.path);
         }
         v.rows = Arc::new(rows);
         v.tree_selected = self.node;
@@ -565,6 +691,96 @@ impl MlState {
         };
         self.built = Some((key, Instant::now()));
         true
+    }
+
+    /// BUG-090: Breite der Spalte `c` der aktuellen Ansicht setzen (mindestens
+    /// [`jam_skin_engine::ML_COLUMN_MIN_WIDTH`]); ohne Neuaufbau der Zeilen. `true` bei Änderung.
+    pub fn set_column_width(&mut self, c: usize, w: i32) -> bool {
+        if c >= ML_COLUMNS.len() {
+            return false;
+        }
+        let w = w.max(jam_skin_engine::ML_COLUMN_MIN_WIDTH);
+        if jam_skin_engine::column_width(Some(&self.view), c) == w {
+            return false;
+        }
+        self.widths
+            .entry((self.source, self.grouping))
+            .or_default()
+            .insert(c, w);
+        self.view.widths = self.view_widths();
+        true
+    }
+
+    /// BUG-090: Breiten der aktuellen Ansicht für [`LibraryView::widths`] (0 = Vorgabe).
+    fn view_widths(&self) -> Vec<i32> {
+        match self.widths.get(&(self.source, self.grouping)) {
+            Some(m) if !m.is_empty() => (0..ML_COLUMNS.len())
+                .map(|c| m.get(&c).copied().unwrap_or(0))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// N6: Sortierung und Filter der aktuellen Ansicht.
+    pub fn column_state(&self) -> ColumnState {
+        self.columns
+            .get(&(self.source, self.grouping))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn column_state_mut(&mut self) -> &mut ColumnState {
+        self.columns
+            .entry((self.source, self.grouping))
+            .or_default()
+    }
+
+    /// N6 (§3a Nr. 1): Klick auf den Kopf von Spalte `c`: aufsteigend → absteigend →
+    /// unsortiert; eine andere Spalte beginnt mit aufsteigend.
+    pub fn cycle_sort(&mut self, c: usize) {
+        let st = self.column_state_mut();
+        st.sort = match st.sort {
+            Some((k, false)) if k == c => Some((c, true)),
+            Some((k, true)) if k == c => None,
+            _ => Some((c, false)),
+        };
+        self.view.scroll = 0;
+    }
+
+    /// N6 (§3a Nr. 2): unterschiedliche Werte der Spalte `c` (alphabetisch, ohne Rücksicht auf
+    /// Groß-/Kleinschreibung) und ob sie sichtbar sind.
+    pub fn filter_values(&self, c: usize) -> Vec<(String, bool)> {
+        let hidden = self.column_state().hidden.remove(&c).unwrap_or_default();
+        let mut vals: Vec<String> = self
+            .unfiltered
+            .iter()
+            .filter_map(|r| r.get(c).cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        vals.sort_by_key(|v| v.to_lowercase());
+        vals.into_iter()
+            .map(|v| {
+                let on = !hidden.contains(&v);
+                (v, on)
+            })
+            .collect()
+    }
+
+    /// N6 (§3a Nr. 3/5): Filter der Spalte `c` übernehmen: sichtbar sind die Werte `shown`.
+    pub fn set_filter(&mut self, c: usize, values: &[String], shown: &BTreeSet<String>) {
+        let hidden: BTreeSet<String> = values
+            .iter()
+            .filter(|v| !shown.contains(*v))
+            .cloned()
+            .collect();
+        let st = self.column_state_mut();
+        if hidden.is_empty() {
+            st.hidden.remove(&c);
+        } else {
+            st.hidden.insert(c, hidden);
+        }
+        self.view.scroll = 0;
     }
 
     /// Neuaufbau erzwingen (beim nächsten Abgleich).
@@ -707,9 +923,78 @@ impl FormWindow {
         self.forms.library.as_ref().map(|p| &p.form)
     }
 
-    /// Inhalt für den Wiedergabezustand (nur bei offenem Fenster aufgebaut).
+    /// N0 (BUG-082, Antwort 531): Bibliothek im Hauptformular eingebettet und sichtbar (M5),
+    /// ohne offenes eigenes Fenster?
+    pub fn ml_embedded(&self) -> bool {
+        !self.library_open() && self.form.docked_shown(&self.ml_docked_name()) == Some(true)
+    }
+
+    /// N7 (BUG-082): Name des eingebetteten Bibliotheksformulars – erkannt an `MLTable` bzw.
+    /// `MLGroupingTree` (M5: `ml`); ohne solches [`ML_FORM`].
+    pub fn ml_docked_name(&self) -> String {
+        self.form
+            .docked_library_form()
+            .unwrap_or(ML_FORM)
+            .to_owned()
+    }
+
+    /// Bibliothek sichtbar (eigenes Fenster oder eingebettet).
+    pub fn ml_visible(&self) -> bool {
+        self.library_open() || self.ml_embedded()
+    }
+
+    /// Formular, das die Bibliothek zeigt: das des Bibliotheksfensters bzw. (eingebettet) das
+    /// in das Hauptformular eingebettete; beide in Koordinaten ihres Fensters.
+    pub(super) fn ml_host(&self) -> Option<&jam_skin_engine::Form> {
+        if self.ml_embedded() {
+            self.form.docked_form_named(&self.ml_docked_name())
+        } else {
+            self.forms.library.as_ref().map(|p| &p.form)
+        }
+    }
+
+    /// Wie [`FormWindow::ml_host`], veränderbar.
+    pub(super) fn ml_host_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
+        if self.ml_embedded() {
+            let name = self.ml_docked_name();
+            self.form.docked_form_named_mut(&name)
+        } else {
+            self.forms.library.as_mut().map(|p| &mut p.form)
+        }
+    }
+
+    /// Bildschirmlage des Fensters, das die Bibliothek zeigt.
+    fn ml_origin(&self) -> Option<(i32, i32)> {
+        if self.ml_embedded() {
+            self.main_pos
+        } else {
+            self.forms.library.as_ref().and_then(|p| p.pos)
+        }
+    }
+
+    /// N0: Soll das Mausereignis des Hauptfensters zuerst an die eingebettete Bibliothek?
+    pub(super) fn ml_wants(&self, event: PointerEvent) -> bool {
+        if !self.ml_embedded() {
+            return false;
+        }
+        let inside = |x: i32, y: i32| {
+            self.form
+                .docked_form_rect(&self.ml_docked_name())
+                .is_some_and(|r| r.contains(x, y))
+        };
+        match event {
+            PointerEvent::Pressed(x, y, _)
+            | PointerEvent::DoubleClicked(x, y)
+            | PointerEvent::Wheel(x, y, _) => inside(x, y),
+            PointerEvent::Moved(..) => true,
+            PointerEvent::Released(..) | PointerEvent::Cancel => self.forms.ml.press.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Inhalt für den Wiedergabezustand (nur bei sichtbarer Bibliothek aufgebaut).
     pub(super) fn ml_view(&mut self) -> Option<LibraryView> {
-        if !self.library_open() {
+        if !self.ml_visible() {
             return None;
         }
         let bookmarks: Vec<(PathBuf, String)> = self
@@ -795,7 +1080,7 @@ impl FormWindow {
 
     /// Registerkarte der Datenquellen unter (`x`, `y`).
     fn ml_tab_at(&self, x: i32, y: i32) -> Option<usize> {
-        let f = &self.forms.library.as_ref()?.form;
+        let f = self.ml_host()?;
         (0..f.nodes().len()).find_map(|i| {
             f.tabs(i)
                 .into_iter()
@@ -804,7 +1089,36 @@ impl FormWindow {
         })
     }
 
-    /// Mausereignis im Bibliotheksfenster.
+    /// N0: Mausereignis des Hauptfensters an die eingebettete Bibliothek; `None`, wenn es
+    /// keines der Bibliothek ist (das Hauptformular bekommt es dann wie sonst).
+    pub(super) fn ml_embedded_pointer(&mut self, event: PointerEvent) -> Option<Reaction> {
+        if !self.ml_wants(event) {
+            return None;
+        }
+        self.forms.ml.unhandled = false;
+        let r = self.ml_pointer(event);
+        (!std::mem::take(&mut self.forms.ml.unhandled)).then_some(r)
+    }
+
+    /// N0: nach dem Hauptformular – Bildlauf durch eine `ScrollBar` der eingebetteten
+    /// Bibliothek übernehmen; `true` = neu zeichnen.
+    pub(super) fn ml_embedded_scroll(&mut self) -> bool {
+        if !self.ml_embedded() {
+            return false;
+        }
+        let Some((table, row)) = self.ml_host_mut().and_then(|f| f.take_library_scroll()) else {
+            return false;
+        };
+        let v = &mut self.forms.ml.view;
+        if table {
+            v.scroll = row.min(v.rows.len().saturating_sub(1));
+        } else {
+            v.tree_scroll = row.min(v.tree.len().saturating_sub(1));
+        }
+        self.ml_redraw()
+    }
+
+    /// Mausereignis im Bibliotheksfenster (bzw. N0: in der eingebetteten Bibliothek).
     pub(super) fn ml_pointer(&mut self, event: PointerEvent) -> Reaction {
         if self.menu.is_some() {
             if matches!(
@@ -821,12 +1135,12 @@ impl FormWindow {
         match event {
             PointerEvent::Pressed(x, y, b) => {
                 self.forms.ml.mouse = (x, y);
-                let Some(p) = self.forms.library.as_ref() else {
+                let Some(p) = self.ml_host() else {
                     return Reaction::default();
                 };
                 if b == PointerButton::Left {
-                    if let Some(node) = p.form.splitter_at(x, y) {
-                        if let Some((size, vertical)) = p.form.split_size(node) {
+                    if let Some(node) = p.splitter_at(x, y) {
+                        if let Some((size, vertical)) = p.split_size(node) {
                             self.forms.ml.press = Some(Press::Splitter {
                                 node,
                                 at: (x, y),
@@ -852,21 +1166,13 @@ impl FormWindow {
                         };
                     }
                 }
-                let hit = self
-                    .forms
-                    .library
-                    .as_ref()
-                    .and_then(|p| p.form.library_hit(x, y));
+                let hit = self.ml_host().and_then(|f| f.library_hit(x, y));
                 if let Some(hit) = hit {
                     return self.ml_list_press(hit, x, y, b, m);
                 }
             }
             PointerEvent::DoubleClicked(x, y) => {
-                let hit = self
-                    .forms
-                    .library
-                    .as_ref()
-                    .and_then(|p| p.form.library_hit(x, y));
+                let hit = self.ml_host().and_then(|f| f.library_hit(x, y));
                 if let Some(LibraryHit::Row(k)) = hit {
                     self.forms.ml.press = None;
                     let ml = &self.forms.ml;
@@ -895,17 +1201,10 @@ impl FormWindow {
                     }) => {
                         let d = if vertical { x - at.0 } else { y - at.1 };
                         let changed = self
-                            .forms
-                            .library
-                            .as_mut()
-                            .is_some_and(|p| p.form.set_split_size(node, size + d));
+                            .ml_host_mut()
+                            .is_some_and(|f| f.set_split_size(node, size + d));
                         if changed {
-                            let now = self
-                                .forms
-                                .library
-                                .as_ref()
-                                .and_then(|p| p.form.split_size(node))
-                                .map(|s| s.0);
+                            let now = self.ml_host().and_then(|f| f.split_size(node)).map(|s| s.0);
                             self.forms.ml.split = now;
                             redraw = self.ml_redraw();
                         }
@@ -914,9 +1213,16 @@ impl FormWindow {
                             ..Reaction::default()
                         };
                     }
-                    Some(Press::Bar { vertical, grab }) => {
+                    Some(Press::Bar { bar, grab }) => {
                         return Reaction {
-                            redraw: self.ml_bar_drag(vertical, grab, x, y),
+                            redraw: self.ml_bar_drag(bar, grab, x, y),
+                            ..Reaction::default()
+                        };
+                    }
+                    Some(Press::Column { col, at, width }) => {
+                        let changed = self.forms.ml.set_column_width(col, width + x - at);
+                        return Reaction {
+                            redraw: changed && self.ml_redraw(),
                             ..Reaction::default()
                         };
                     }
@@ -946,13 +1252,11 @@ impl FormWindow {
             }
             PointerEvent::Wheel(x, y, n) => {
                 let (hit, on_hbar) = self
-                    .forms
-                    .library
-                    .as_ref()
-                    .map(|p| {
-                        let hbar = p.form.library_metrics().hbar;
+                    .ml_host()
+                    .map(|f| {
+                        let hbar = f.library_metrics().hbar;
                         (
-                            p.form.library_hit(x, y),
+                            f.library_hit(x, y),
                             hbar.is_some_and(|b| b.bar.contains(x, y)),
                         )
                     })
@@ -966,6 +1270,14 @@ impl FormWindow {
                 }
             }
             _ => {}
+        }
+        // N0: eingebettet gehen die übrigen Ereignisse an das Hauptformular (Aufrufer)
+        if self.ml_embedded() {
+            self.forms.ml.unhandled = true;
+            return Reaction {
+                redraw,
+                ..Reaction::default()
+            };
         }
         // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen)
         let Some(p) = self.ml_pane() else {
@@ -1025,17 +1337,15 @@ impl FormWindow {
         m: KeyModifiers,
     ) -> Reaction {
         // Klick in die Liste nimmt dem Suchfeld den Fokus
-        if let Some(p) = self.forms.library.as_mut() {
-            p.form.set_search_focus(false);
+        if let Some(f) = self.ml_host_mut() {
+            f.set_search_focus(false);
         }
         // Stern in „Rating“/„User Rating“ (W4, Antwort 227): Zeile wählen und bewerten wie das
         // Element `Rating` (Klick auf den Stern der aktuellen Bewertung setzt 0)
         if let (LibraryHit::Row(k), PointerButton::Left) = (hit, b) {
             let star = self
-                .forms
-                .library
-                .as_ref()
-                .and_then(|p| p.form.library_rating_at(x, y))
+                .ml_host()
+                .and_then(|f| f.library_rating_at(x, y))
                 .filter(|&(row, _)| row == k)
                 .map(|(_, s)| s);
             let path = self.forms.ml.paths.get(k).cloned();
@@ -1102,6 +1412,29 @@ impl FormWindow {
             (LibraryHit::Table | LibraryHit::Tree, PointerButton::Right) => {
                 ml.menu_request = Some((MlMenu::Context, (x, y)));
             }
+            // BUG-090: Spaltengrenze ziehen
+            (LibraryHit::HeaderDivider(c), PointerButton::Left) => {
+                let width = jam_skin_engine::column_width(Some(&ml.view), c);
+                ml.press = Some(Press::Column {
+                    col: c,
+                    at: x,
+                    width,
+                });
+                return Reaction::default();
+            }
+            // N6 (§3a Nr. 1/6): Kopf sortiert, Filterknopf öffnet das Filtermenü
+            (LibraryHit::Header(c), PointerButton::Left) => ml.cycle_sort(c),
+            // Filtermenü unter dem Kopf (§3a Nr. 2)
+            (LibraryHit::HeaderFilter(c), PointerButton::Left) => {
+                let vals = ml.filter_values(c).into_iter().map(|(v, _)| v).collect();
+                ml.filter_menu = Some((c, vals));
+                let below = self
+                    .ml_host()
+                    .and_then(|f| f.library_header_bottom())
+                    .unwrap_or(y);
+                let ml = &mut self.forms.ml;
+                ml.menu_request = Some((MlMenu::Filter(c), (x, below)));
+            }
             _ => {}
         }
         Reaction {
@@ -1114,7 +1447,7 @@ impl FormWindow {
     fn ml_release(&mut self, press: Press, x: i32, y: i32) -> Reaction {
         let mut r = Reaction::default();
         match press {
-            Press::Splitter { .. } | Press::Bar { .. } => {}
+            Press::Splitter { .. } | Press::Bar { .. } | Press::Column { .. } => {}
             Press::Row {
                 row,
                 deferred,
@@ -1139,15 +1472,40 @@ impl FormWindow {
         r
     }
 
-    /// Druck auf eine eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): Knopf eine Zeile
-    /// bzw. [`WHEEL_PIXELS`], Spur vor/hinter dem Schieber eine Seite, Schieber ziehen.
+    /// BUG-090: Mauszeiger ↔ über einer Spaltengrenze der Bibliothekstabelle und während sie
+    /// gezogen wird – im eigenen Fenster (`ML_KEY`) und eingebettet (Hauptfenster).
+    pub(super) fn ml_cursor_hint(
+        &self,
+        key: Option<u64>,
+        x: i32,
+        y: i32,
+    ) -> Option<jam_render::window::CursorHint> {
+        let mine = match key {
+            Some(ML_KEY) => !self.ml_embedded(),
+            None => self.ml_embedded(),
+            _ => false,
+        };
+        if !mine {
+            return None;
+        }
+        let on = matches!(self.forms.ml.press, Some(Press::Column { .. }))
+            || matches!(
+                self.ml_host().and_then(|f| f.library_hit(x, y)),
+                Some(LibraryHit::HeaderDivider(_))
+            );
+        on.then_some(jam_render::window::CursorHint::ColResize)
+    }
+
+    /// Druck auf eine eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040) bzw. des Baums
+    /// (BUG-087): Knopf eine Zeile bzw. [`WHEEL_PIXELS`], Spur vor/hinter dem Schieber eine
+    /// Seite, Schieber ziehen.
     fn ml_bar_press(&mut self, x: i32, y: i32) -> Option<Reaction> {
-        let m = self.forms.library.as_ref()?.form.library_metrics();
-        for (vertical, bar) in [(true, m.vbar), (false, m.hbar)] {
-            let Some(b) = bar.filter(|b| b.bar.contains(x, y)) else {
+        let m = self.ml_host()?.library_metrics();
+        for kind in [BarKind::TableV, BarKind::TableH, BarKind::TreeV] {
+            let Some(b) = kind.of(&m).filter(|b| b.bar.contains(x, y)) else {
                 continue;
             };
-            let (v, t0, tlen, h0, hlen, step) = if vertical {
+            let (v, t0, tlen, h0, hlen, step) = if kind.vertical() {
                 (y, b.track.y, b.track.h, b.thumb.y, b.thumb.h, 1)
             } else {
                 (
@@ -1165,7 +1523,7 @@ impl FormWindow {
                 b.pos + step
             } else if (h0..h0 + hlen).contains(&v) {
                 self.forms.ml.press = Some(Press::Bar {
-                    vertical,
+                    bar: kind,
                     grab: v - h0,
                 });
                 return Some(Reaction::default());
@@ -1175,7 +1533,7 @@ impl FormWindow {
                 b.pos + b.page
             };
             return Some(Reaction {
-                redraw: self.ml_set_scroll(vertical, to, b.max),
+                redraw: self.ml_set_scroll(kind, to, b.max),
                 ..Reaction::default()
             });
         }
@@ -1183,19 +1541,14 @@ impl FormWindow {
     }
 
     /// Schieber einer eingebauten Leiste mit Griffpunkt `grab` zur Maus ziehen.
-    fn ml_bar_drag(&mut self, vertical: bool, grab: i32, x: i32, y: i32) -> bool {
-        let Some(m) = self
-            .forms
-            .library
-            .as_ref()
-            .map(|p| p.form.library_metrics())
-        else {
+    fn ml_bar_drag(&mut self, kind: BarKind, grab: i32, x: i32, y: i32) -> bool {
+        let Some(m) = self.ml_host().map(|f| f.library_metrics()) else {
             return false;
         };
-        let Some(b) = (if vertical { m.vbar } else { m.hbar }) else {
+        let Some(b) = kind.of(&m) else {
             return false;
         };
-        let (v, t0, free) = if vertical {
+        let (v, t0, free) = if kind.vertical() {
             (y, b.track.y, b.track.h - b.thumb.h)
         } else {
             (x, b.track.x, b.track.w - b.thumb.w)
@@ -1205,17 +1558,17 @@ impl FormWindow {
         }
         let at = i64::from((v - grab - t0).clamp(0, free));
         let to = ((at * i64::from(b.max) + i64::from(free) / 2) / i64::from(free)) as i32;
-        self.ml_set_scroll(vertical, to, b.max)
+        self.ml_set_scroll(kind, to, b.max)
     }
 
-    /// Bildlauf der Tabelle setzen: senkrecht in Zeilen, waagerecht in Pixeln.
-    fn ml_set_scroll(&mut self, vertical: bool, to: i32, max: i32) -> bool {
+    /// Bildlauf setzen: Tabelle senkrecht in Zeilen, waagerecht in Pixeln; Baum in Knoten.
+    fn ml_set_scroll(&mut self, kind: BarKind, to: i32, max: i32) -> bool {
         let to = to.clamp(0, max.max(0));
         let v = &mut self.forms.ml.view;
-        let changed = if vertical {
-            std::mem::replace(&mut v.scroll, to as usize) != to as usize
-        } else {
-            std::mem::replace(&mut v.hscroll, to) != to
+        let changed = match kind {
+            BarKind::TableV => std::mem::replace(&mut v.scroll, to as usize) != to as usize,
+            BarKind::TableH => std::mem::replace(&mut v.hscroll, to) != to,
+            BarKind::TreeV => std::mem::replace(&mut v.tree_scroll, to as usize) != to as usize,
         };
         changed && self.ml_redraw()
     }
@@ -1223,7 +1576,7 @@ impl FormWindow {
     /// Ablegen außerhalb des Fensters bei (`x`, `y`) (Fensterkoordinaten): über einer Playlist
     /// des Hauptfensters bzw. der abgelösten Playlist an der Einfügestelle einfügen.
     fn ml_drop(&mut self, paths: &[PathBuf], x: i32, y: i32) -> bool {
-        let Some(origin) = self.forms.library.as_ref().and_then(|p| p.pos) else {
+        let Some(origin) = self.ml_origin() else {
             return false;
         };
         let (sx, sy) = (origin.0 + x, origin.1 + y);
@@ -1251,10 +1604,8 @@ impl FormWindow {
     /// Bildlauf in Baum oder Tabelle; `true` bei Änderung.
     fn ml_wheel(&mut self, hit: LibraryHit, n: f64, shift: bool) -> bool {
         let metrics = self
-            .forms
-            .library
-            .as_ref()
-            .map(|p| p.form.library_metrics())
+            .ml_host()
+            .map(|f| f.library_metrics())
             .unwrap_or_default();
         let ml = &mut self.forms.ml;
         let step = |v: usize, len: usize, page: usize| -> usize {
@@ -1338,11 +1689,7 @@ impl FormWindow {
             redraw: true,
             ..Reaction::default()
         };
-        let focused = self
-            .forms
-            .library
-            .as_ref()
-            .is_some_and(|p| p.form.quick_search().focused);
+        let focused = self.ml_host().is_some_and(|f| f.quick_search().focused);
         let m = self.modifiers;
         if self.menu.is_some() {
             return k.map_or_else(Reaction::default, |k| self.key(k));
@@ -1360,8 +1707,8 @@ impl FormWindow {
             match k {
                 Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
                 Key::Escape | Key::Tab => {
-                    if let Some(p) = self.forms.library.as_mut() {
-                        p.form.set_search_focus(false);
+                    if let Some(f) = self.ml_host_mut() {
+                        f.set_search_focus(false);
                     }
                 }
                 Key::Left => e.left(m.shift),
@@ -1381,10 +1728,13 @@ impl FormWindow {
         }
         match k {
             Some(Key::Char('f')) if m.ctrl => {
-                if let Some(p) = self.forms.library.as_mut() {
-                    p.form.set_search_focus(true);
+                if self
+                    .ml_host_mut()
+                    .map(|f| f.set_search_focus(true))
+                    .is_some()
+                {
                     self.forms.ml.search.select_all();
-                    p.generation += 1;
+                    self.ml_redraw();
                 }
                 redraw
             }
@@ -1398,10 +1748,8 @@ impl FormWindow {
     fn ml_list_key(&mut self, k: Key) -> Reaction {
         let m = self.modifiers;
         let page = self
-            .forms
-            .library
-            .as_ref()
-            .map(|p| p.form.library_metrics().table_rows)
+            .ml_host()
+            .map(|f| f.library_metrics().table_rows)
             .unwrap_or(1)
             .max(1);
         let len = self.forms.ml.paths.len();
@@ -1468,8 +1816,10 @@ impl FormWindow {
             self.forms.ml.search.text.clone(),
             self.forms.ml.search.cursor,
         );
+        if let Some(f) = self.ml_host_mut() {
+            f.set_search_text(&text, cursor);
+        }
         if let Some(p) = self.forms.library.as_mut() {
-            p.form.set_search_text(&text, cursor);
             p.generation += 1;
         }
         self.forms.ml.view.scroll = 0;
@@ -1478,10 +1828,10 @@ impl FormWindow {
 
     /// Nach Mausereignissen: Suchtext des Formulars (z. B. nach `Cancel`) übernehmen.
     fn ml_sync_search(&mut self) -> bool {
-        let Some(p) = self.forms.library.as_ref() else {
+        let Some(f) = self.ml_host() else {
             return false;
         };
-        let text = p.form.quick_search().text.clone();
+        let text = f.quick_search().text.clone();
         if text == self.forms.ml.search.text {
             return false;
         }
@@ -1524,6 +1874,26 @@ impl FormWindow {
                         .mark(Mark::Radio, k == ml.grouping)
                 })
                 .collect(),
+            MlMenu::Filter(c) => {
+                let vals = ml.filter_values(*c);
+                let all = vals.iter().all(|(_, on)| *on);
+                let mut items =
+                    vec![MenuItem::new("ml.filter.all", tr("ml.filter.all"))
+                        .toggle(Toggle::All, all)];
+                for (k, (v, on)) in vals.iter().enumerate() {
+                    let text = if v.is_empty() {
+                        tr("ml.filter.empty")
+                    } else {
+                        v
+                    };
+                    items
+                        .push(MenuItem::new(&format!("ml.fv:{k}"), text).toggle(Toggle::Item, *on));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::new("ml.filter.ok", tr("ml.filter.ok")).bold());
+                items.push(MenuItem::new("ml.filter.cancel", tr("ml.filter.cancel")));
+                items
+            }
             MlMenu::AskRemove(paths) => vec![
                 MenuItem::new(
                     "ml.ask",
@@ -1580,10 +1950,7 @@ impl FormWindow {
         let Some((menu, (x, y))) = self.forms.ml.menu_request.take() else {
             return false;
         };
-        let origin = match (
-            env.positions,
-            self.forms.library.as_ref().and_then(|p| p.pos),
-        ) {
+        let origin = match (env.positions, self.ml_origin()) {
             (true, Some(p)) => p,
             _ => env.origin,
         };
@@ -1594,7 +1961,8 @@ impl FormWindow {
             MlMenu::AskRemove(p) => Some(p),
             _ => None,
         };
-        self.menu_parent = Some(ML_KEY);
+        // N0: eingebettet gehört das Menü zum Hauptfenster
+        self.menu_parent = (!self.ml_embedded()).then_some(ML_KEY);
         self.menu = Some(MenuStack::open(
             self.form.menu_look(),
             items,
@@ -1626,6 +1994,19 @@ impl FormWindow {
                 }
             }
             "ml.remove.no" => self.forms.ml.ask = None,
+            "ml.filter.cancel" => self.forms.ml.filter_menu = None,
+            "ml.filter.ok" => {
+                let ml = &mut self.forms.ml;
+                if let Some((c, values)) = ml.filter_menu.take() {
+                    let shown: BTreeSet<String> = std::mem::take(&mut ml.menu_checked)
+                        .iter()
+                        .filter_map(|id| id.strip_prefix("ml.fv:")?.parse::<usize>().ok())
+                        .filter_map(|k| values.get(k).cloned())
+                        .collect();
+                    ml.set_filter(c, &values, &shown);
+                    r.redraw = self.ml_redraw();
+                }
+            }
             _ => {
                 if let Some(g) = id.strip_prefix("ml.group:").and_then(|g| g.parse().ok()) {
                     if self.forms.ml.set_grouping(g) {
@@ -1645,7 +2026,9 @@ impl FormWindow {
         let paths = || self.forms.ml.selected_paths();
         match a {
             // R2c (BUG-058): eingebettet klappt `winvis` den Dock-Bereich auf bzw. zu
-            "MusicLibraryFrame.Visible" if self.form.docked_shown(ML_FORM).is_some() => {
+            "MusicLibraryFrame.Visible"
+                if self.form.docked_shown(&self.ml_docked_name()).is_some() =>
+            {
                 return false
             }
             "MusicLibraryFrame.Visible" => {
@@ -1693,8 +2076,8 @@ impl FormWindow {
                 r.redraw = true;
             }
             "MLTable.QuickSearch" => {
-                if let Some(p) = self.forms.library.as_mut() {
-                    r.redraw |= p.form.set_search_focus(true);
+                if let Some(f) = self.ml_host_mut() {
+                    r.redraw |= f.set_search_focus(true);
                 }
             }
             _ => return false,
@@ -1752,6 +2135,15 @@ mod tests {
     /// Fenster mit dem Test-Skin (Formulare) und einer Bibliothek aus `tracks` (Interpret,
     /// Album, Titel) als echte WAV-Dateien; Bibliotheksfenster offen und gezeichnet.
     fn fixture(tag: &str, tracks: &[(&str, &str, &str)]) -> Fixture {
+        fixture_skin(tag, tracks, &testskin::acs5_forms(), true)
+    }
+
+    fn fixture_skin(
+        tag: &str,
+        tracks: &[(&str, &str, &str)],
+        skin_bytes: &[u8],
+        open_window: bool,
+    ) -> Fixture {
         let dir = std::env::temp_dir().join(format!("jam-w2-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("m")).unwrap();
@@ -1759,7 +2151,7 @@ mod tests {
         player.set_volume(0.0);
         let mut session = Session::new(player, 1);
         session.playlists.create("Default");
-        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let (skin, _) = load_skin(skin_bytes).unwrap();
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         win.attach(session);
         let (lib, warn) = LibraryService::open(Some(dir.join("library.json")));
@@ -1795,10 +2187,12 @@ mod tests {
             });
             files.push(p);
         }
-        assert!(win.has_library_window());
-        assert!(win.set_library_open(true));
-        win.extra_moved(ML_KEY, (500, 100));
-        assert!(win.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+        if open_window {
+            assert!(win.has_library_window());
+            assert!(win.set_library_open(true));
+            win.extra_moved(ML_KEY, (500, 100));
+            assert!(win.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+        }
         Fixture {
             win,
             lib,
@@ -1839,6 +2233,98 @@ mod tests {
 
     fn info(win: &FormWindow) -> String {
         win.ml().view.content_info()
+    }
+
+    /// N0 (BUG-082, Antwort 531): im Hauptfenster eingebettete Bibliothek (M5-Bauart) – ihr
+    /// Inhalt entsteht ohne eigenes Fenster; der Gruppierungsknopf öffnet das Menü am
+    /// Hauptfenster, die Wahl wirkt und führt die übersetzte Beschriftung nach; Escape (als
+    /// Abbruch und als Taste) schließt das Menü; Klick in den Baum wählt einen Knoten.
+    #[test]
+    fn embedded_library_loads_groups_and_escape() {
+        let mut fx = fixture_skin(
+            "embedded",
+            &[
+                ("River Band", "Flow", "Delta"),
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Rapids"),
+            ],
+            &testskin::acs5_forms_embedded_ml(),
+            false,
+        );
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert!(!win.library_open());
+        assert!(win.ml_embedded(), "Bibliothek eingebettet sichtbar");
+        win.update();
+        assert_eq!(win.ml().view.rows.len(), 3, "Inhalt ohne eigenes Fenster");
+        assert_eq!(win.ml().view.grouping, tr("ml.group.none"));
+        win.render(size).unwrap();
+        let site = win.form.docked_form_rect(ML_FORM).unwrap();
+        // Gruppierungsknopf (Lage im eingebetteten Formular = Fenster)
+        let (x, y, w, h) = testskin::ML_GROUP_BTN;
+        let at = (site.x + x + w / 2, site.y + y + h / 2);
+        win.pointer(PointerEvent::Moved(at.0, at.1));
+        win.pointer(PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+        win.pointer(PointerEvent::Released(at.0, at.1, PointerButton::Left));
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Gruppierungsmenü offen");
+        assert_eq!(win.menu_parent, None, "Menü am Hauptfenster");
+        // Escape als Abbruch der Fensterschicht
+        win.pointer(PointerEvent::Cancel);
+        assert!(win.menu.is_none(), "Escape schließt das Menü");
+        // erneut öffnen, Escape als Taste
+        win.pointer(PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+        win.pointer(PointerEvent::Released(at.0, at.1, PointerButton::Left));
+        win.popups(&ENV);
+        assert!(win.menu.is_some());
+        win.key(Key::Escape);
+        assert!(win.menu.is_none(), "Escape-Taste schließt das Menü");
+        // Wahl „Künstler“ wirkt, Beschriftung übersetzt
+        win.run_menu_command("ml.group:1");
+        win.update();
+        assert_eq!(win.ml().view.grouping, tr("ml.group.artist"));
+        let labels: Vec<String> = win.ml().view.tree.iter().map(|n| n.label.clone()).collect();
+        assert_eq!(labels, ["River Band", "Stone"]);
+        // Klick auf den Knoten „Stone“ im eingebetteten Baum
+        win.render(size).unwrap();
+        let at = point_of(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::TreeNode(1),
+        );
+        win.pointer(PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+        win.pointer(PointerEvent::Released(at.0, at.1, PointerButton::Left));
+        win.update();
+        assert_eq!(win.ml().view.tree_selected, Some(1));
+        assert_eq!(win.ml().view.rows.len(), 1);
+        // Reiter der Datenquellen (Befund Projektinhaber: reagierten eingebettet nicht)
+        assert_eq!(win.ml().view.sources.len(), 2, "Quellen des Players");
+        let tabs = {
+            let f = win.form.docked_form_named(ML_FORM).unwrap();
+            (0..f.nodes().len())
+                .flat_map(|i| f.tabs(i))
+                .collect::<Vec<_>>()
+        };
+        let second = tabs
+            .iter()
+            .find(|t| t.index == 1)
+            .expect("Reiter „Lesezeichen“");
+        let (tx, ty) = (second.clip.x + 2, second.clip.y + second.clip.h / 2);
+        assert!(
+            site.contains(tx, ty),
+            "Reiter im eingebetteten Bereich: {:?}",
+            second.clip
+        );
+        win.pointer(PointerEvent::Pressed(tx, ty, PointerButton::Left));
+        win.pointer(PointerEvent::Released(tx, ty, PointerButton::Left));
+        assert_eq!(win.ml().source, 1, "Klick auf den Reiter wählt die Quelle");
+        // Rad über der Tabelle wird nicht vom Hauptformular verschluckt
+        let (wx, wy) = point_of(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::Table,
+        );
+        assert!(win.ml_wants(PointerEvent::Wheel(wx, wy, -1.0)));
     }
 
     /// Testfall 1: leere Bibliothek → Infotext „0 / 00:00:00:00 / 0 B“, Baum nur „*“
@@ -2428,6 +2914,7 @@ mod tests {
             bitmaps: true,
             mono_hinting: false,
             embedded_fonts: true,
+            smooth: false,
         };
         let h = jam_skin_engine::text::line_height(f.fonts(), &style).unwrap();
         assert_eq!(jam_skin_engine::ml_line_height(f.fonts(), &style), h);
@@ -2607,6 +3094,163 @@ mod tests {
         assert_eq!(gen(&fx.win), g + 2);
     }
 
+    /// BUG-090: Spaltenbreite durch Ziehen der Grenze im Kopf: Mauszeiger ↔ an der Grenze,
+    /// Breite folgt der Maus, nicht unter der Mindestbreite; je Ansicht in der Sitzung, auch
+    /// wiederhergestellt; Klick in den Kopf sortiert weiterhin.
+    #[test]
+    fn column_width_by_dragging_divider() {
+        use jam_render::window::{CursorHint, WindowContent};
+        let mut fx = fixture(
+            "bug090",
+            &[("A", "X", "Eins"), ("B", "Y", "Zwei"), ("C", "Z", "Drei")],
+        );
+        let win = &mut fx.win;
+        rerender(win);
+        let d = header_point(win.ml_form().unwrap(), LibraryHit::HeaderDivider(0));
+        assert_eq!(
+            win.cursor_hint(Some(ML_KEY), d.0, d.1),
+            Some(CursorHint::ColResize)
+        );
+        let head = header_point(win.ml_form().unwrap(), LibraryHit::Header(0));
+        assert_eq!(win.cursor_hint(Some(ML_KEY), head.0, head.1), None);
+        let w0 = jam_skin_engine::column_width(Some(&win.ml().view), 0);
+        // um 40 nach rechts ziehen
+        win.extra_pointer(ML_KEY, PointerEvent::Pressed(d.0, d.1, PointerButton::Left));
+        win.extra_pointer(ML_KEY, PointerEvent::Moved(d.0 + 40, d.1 + 30));
+        assert_eq!(
+            win.cursor_hint(Some(ML_KEY), d.0 + 40, d.1 + 30),
+            Some(CursorHint::ColResize),
+            "↔ auch beim Ziehen neben der Grenze"
+        );
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(d.0 + 40, d.1 + 30, PointerButton::Left),
+        );
+        assert_eq!(
+            jam_skin_engine::column_width(Some(&win.ml().view), 0),
+            w0 + 40
+        );
+        assert_eq!(win.ml().view.sort, None, "Ziehen sortiert nicht");
+        rerender(win);
+        let d2 = header_point(win.ml_form().unwrap(), LibraryHit::HeaderDivider(0));
+        assert_eq!(d2.0, d.0 + 40, "Grenze folgt der Maus");
+        // weit nach links: Mindestbreite
+        let d = header_point(win.ml_form().unwrap(), LibraryHit::HeaderDivider(0));
+        win.extra_pointer(ML_KEY, PointerEvent::Pressed(d.0, d.1, PointerButton::Left));
+        win.extra_pointer(ML_KEY, PointerEvent::Moved(d.0 - 500, d.1));
+        win.extra_pointer(
+            ML_KEY,
+            PointerEvent::Released(d.0 - 500, d.1, PointerButton::Left),
+        );
+        let min = jam_skin_engine::ML_COLUMN_MIN_WIDTH;
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), min);
+        // Sitzung je Ansicht; andere Gruppierung mit Vorgabebreite
+        let l = win.window_layout();
+        assert_eq!(l.library_columns["0:0"].widths[&0], min);
+        win.run_menu_command("ml.group:1");
+        rerender(win);
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), w0);
+        win.run_menu_command("ml.group:0");
+        rerender(win);
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), min);
+        // Wiederherstellen
+        win.forms.ml.widths.clear();
+        win.forms.restore(&l);
+        rerender(win);
+        assert_eq!(jam_skin_engine::column_width(Some(&win.ml().view), 0), min);
+        // Kopf sortiert weiterhin
+        let head = header_point(win.ml_form().unwrap(), LibraryHit::Header(1));
+        click(win, head);
+        assert_eq!(win.ml().view.sort, Some((1, false)));
+    }
+
+    /// BUG-087: Senkrechte Leiste auch am Gruppierungsbaum – im eigenen Fenster und
+    /// eingebettet: Klick in die Spur blättert eine Seite, der Schieber zieht bis ans Ende, das
+    /// Mausrad über der Leiste rollt den Baum.
+    #[test]
+    fn tree_scrollbar_own_window_and_embedded() {
+        let tracks: Vec<(String, String, String)> = (0..60)
+            .map(|k| {
+                (
+                    format!("Interpret {k:02}"),
+                    format!("Album {k}"),
+                    format!("Titel {k}"),
+                )
+            })
+            .collect();
+        let tracks: Vec<(&str, &str, &str)> = tracks
+            .iter()
+            .map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str()))
+            .collect();
+        for embedded in [false, true] {
+            let skin = if embedded {
+                testskin::acs5_forms_embedded_ml_as("ml")
+            } else {
+                testskin::acs5_forms()
+            };
+            let mut fx = fixture_skin(
+                if embedded { "bug087-e" } else { "bug087-w" },
+                &tracks,
+                &skin,
+                !embedded,
+            );
+            let win = &mut fx.win;
+            win.run_menu_command("ml.group:1");
+            win.update();
+            assert_eq!(win.ml().view.tree.len(), 60);
+            let size = win.initial_size();
+            let draw = |win: &mut FormWindow| {
+                win.update();
+                if embedded {
+                    win.render(size).unwrap();
+                } else {
+                    win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+                }
+            };
+            let send = |win: &mut FormWindow, ev: PointerEvent| {
+                if embedded {
+                    win.pointer(ev);
+                } else {
+                    win.extra_pointer(ML_KEY, ev);
+                }
+            };
+            draw(win);
+            let metrics = |w: &FormWindow| w.ml_host().unwrap().library_metrics();
+            let m = metrics(win);
+            let v = m.tree_vbar.expect("senkrechte Leiste am Baum");
+            let page = m.tree_rows;
+            assert!(page > 0 && v.max as usize == 60 - page, "{v:?} {page}");
+            let tree = win.ml_host().unwrap().library_rect(false).unwrap();
+            assert!(
+                tree.contains(v.bar.x, v.bar.y)
+                    && (tree.right() - 2..=tree.right()).contains(&v.bar.right()),
+                "rechts im Baum: {v:?} {tree:?}"
+            );
+            // Spur unter dem Schieber: eine Seite
+            let at = (v.track.x + 1, v.track.bottom() - 1);
+            send(win, PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+            send(win, PointerEvent::Released(at.0, at.1, PointerButton::Left));
+            assert_eq!(win.ml().view.tree_scroll, page, "eingebettet: {embedded}");
+            assert_eq!(win.ml().view.tree_selected, None, "kein Knoten gewählt");
+            draw(win);
+            // Schieber bis ans Ende ziehen
+            let v = metrics(win).tree_vbar.unwrap();
+            let (x, y) = (v.thumb.x + 1, v.thumb.y + 1);
+            send(win, PointerEvent::Pressed(x, y, PointerButton::Left));
+            send(win, PointerEvent::Moved(x, v.track.bottom() + 50));
+            send(
+                win,
+                PointerEvent::Released(x, v.track.bottom() + 50, PointerButton::Left),
+            );
+            assert_eq!(win.ml().view.tree_scroll, 60 - page);
+            draw(win);
+            // Mausrad über der Leiste: zurück
+            let v = metrics(win).tree_vbar.unwrap();
+            send(win, PointerEvent::Wheel(v.track.x + 1, v.track.y + 5, 2.0));
+            assert!(win.ml().view.tree_scroll < 60 - page);
+        }
+    }
+
     /// F6b (BUG-040): Eingebaute Bildlaufleisten der Tabelle: Klick in die Spur blättert eine
     /// Seite, Ziehen des Schiebers bis ans Ende, Mausrad über der waagerechten Leiste
     /// waagerecht.
@@ -2648,5 +3292,338 @@ mod tests {
         assert!(fx.win.ml().view.hscroll < hs);
         // senkrecht blieb dabei, wo es war
         assert_eq!(fx.win.ml().view.scroll, 500 - page);
+    }
+
+    /// N6: erster Punkt der Tabelle mit dem Treffer `want` (flächig gesucht – Köpfe liegen
+    /// nebeneinander).
+    fn header_point(f: &jam_skin_engine::Form, want: LibraryHit) -> (i32, i32) {
+        let r = f.library_rect(true).expect("Tabelle");
+        let pts: Vec<(i32, i32)> = (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| f.library_hit(x, y) == Some(want))
+            .collect();
+        // Mitte der Fläche (Ränder gehören womöglich dem Teiler)
+        let n = pts.len().max(1) as i32;
+        let cx = pts.iter().map(|p| p.0).sum::<i32>() / n;
+        let cy = pts.iter().map(|p| p.1).sum::<i32>() / n;
+        assert!(
+            f.library_hit(cx, cy) == Some(want),
+            "{want:?} nicht gefunden"
+        );
+        (cx, cy)
+    }
+
+    /// N6: Eintrag `k` des offenen Menüs anklicken (Lage relativ zum Menü).
+    fn menu_click(win: &mut FormWindow, k: usize) {
+        let (w, (ry, rh)) = {
+            let l = &win.menu.as_ref().expect("Menü offen").levels()[0];
+            (l.rect.w, l.layout.rows[k])
+        };
+        let (x, y) = (w / 2, ry + rh / 2);
+        win.popup_pointer(0, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.popup_pointer(0, PointerEvent::Released(x, y, PointerButton::Left));
+    }
+
+    /// N6: Haken der Einträge des offenen Menüs.
+    fn menu_marks(win: &FormWindow) -> Vec<(String, bool)> {
+        win.menu.as_ref().unwrap().levels()[0]
+            .items
+            .iter()
+            .filter(|i| i.toggle != Toggle::No)
+            .map(|i| (i.text.clone(), i.mark == Mark::Check))
+            .collect()
+    }
+
+    fn numbers(win: &FormWindow) -> Vec<String> {
+        win.ml().view.rows.iter().map(|r| r[0].clone()).collect()
+    }
+
+    const TRACKS3: [(&str, &str, &str); 3] = [
+        ("Stone", "Rock", "Granite"),
+        ("River Band", "Flow", "Delta"),
+        ("Alpha", "Air", "Rapids"),
+    ];
+
+    /// N6 (`skin-library.md` v0.2 §3a, eigenes Fenster): Kopf sortiert auf → ab → unsortiert,
+    /// Filterknopf öffnet das Kästchenmenü ohne zu sortieren, OK filtert (Zähler folgt,
+    /// Symbol in der Akzentfarbe), Escape und Abbrechen ändern nichts, „alle“ + OK hebt auf;
+    /// der Zustand geht je Ansicht in die Sitzung.
+    #[test]
+    fn column_headers_sort_and_filter() {
+        let mut fx = fixture("n6-headers", &TRACKS3);
+        let win = &mut fx.win;
+        rerender(win);
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        // Sortieren über den Kopf „#“
+        let head = header_point(win.ml_form().unwrap(), LibraryHit::Header(0));
+        let strip = |win: &mut FormWindow| -> Vec<[u8; 4]> {
+            let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+            (head.1 - 3..head.1 + 3)
+                .flat_map(|y| (head.0 - 40..head.0 + 45).map(move |x| (x, y)))
+                .map(|(x, y)| s.pixel(x, y).unwrap())
+                .collect()
+        };
+        let plain = strip(win);
+        click(win, head);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, Some((0, false)));
+        assert_ne!(strip(win), plain, "Sortierpfeil gezeichnet");
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        click(win, head);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, Some((0, true)));
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        click(win, head);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, None);
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        // andere Spalte (Dateiname) beginnt aufsteigend, danach ab
+        let file = header_point(win.ml_form().unwrap(), LibraryHit::Header(1));
+        click(win, file);
+        click(win, file);
+        rerender(win);
+        assert_eq!(win.ml().view.sort, Some((1, true)));
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        // Kopf „File Name“ hat keinen Filterknopf
+        let f = win.ml_form().unwrap();
+        let r = f.library_rect(true).unwrap();
+        assert!(!(r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .any(|(x, y)| f.library_hit(x, y) == Some(LibraryHit::HeaderFilter(1))));
+        // Filterknopf „#“: Menü, Sortierung bleibt
+        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(0));
+        click(win, btn);
+        assert_eq!(
+            win.ml().view.sort,
+            Some((1, true)),
+            "Filterknopf sortiert nicht"
+        );
+        assert_eq!(
+            win.forms.ml.menu_request.as_ref().map(|m| &m.0),
+            Some(&MlMenu::Filter(0))
+        );
+        let at = win.forms.ml.menu_request.as_ref().unwrap().1;
+        let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
+        assert_eq!(at, (btn.0, hb), "Menü unter dem Kopf");
+        assert!(hb > btn.1);
+        win.popups(&ENV);
+        let all = |on: bool| (tr("ml.filter.all").to_owned(), on);
+        let v = |s: &str, on: bool| (s.to_owned(), on);
+        assert_eq!(
+            menu_marks(win),
+            [all(true), v("1", true), v("2", true), v("3", true)]
+        );
+        // „2“ abwählen: Menü bleibt offen, „alle“ folgt
+        menu_click(win, 2);
+        assert!(win.menu.is_some(), "Kästchen schließt das Menü nicht");
+        assert_eq!(
+            menu_marks(win),
+            [all(false), v("1", true), v("2", false), v("3", true)]
+        );
+        // OK (nach der Trennlinie)
+        menu_click(win, 5);
+        assert!(win.menu.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        assert_eq!(win.ml().view.filtered, [0]);
+        assert!(info(win).starts_with("2 / "), "{}", info(win));
+        // Filtersymbol in der Akzentfarbe (Einzelbild 1)
+        let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+        let btn_on = (btn.1 - 4..btn.1 + 4)
+            .flat_map(|y| (btn.0 - 4..btn.0 + 4).map(move |x| (x, y)))
+            .any(|(x, y)| s.pixel(x, y).unwrap() == testskin::ML_FILTER_ON);
+        assert!(btn_on, "Filterknopf in der Akzentfarbe");
+        // erneut öffnen: Zustand wie gefiltert; Escape ändert nichts
+        click(win, btn);
+        win.popups(&ENV);
+        assert_eq!(
+            menu_marks(win),
+            [all(false), v("1", true), v("2", false), v("3", true)]
+        );
+        menu_click(win, 1);
+        win.key(Key::Escape);
+        assert!(win.menu.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        // Abbrechen ändert nichts
+        click(win, btn);
+        win.popups(&ENV);
+        menu_click(win, 3);
+        menu_click(win, 6);
+        assert!(win.menu.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        // Sitzung: je Ansicht (Quelle 0, Gruppierung 0)
+        let l = win.window_layout();
+        let c = &l.library_columns["0:0"];
+        assert_eq!(c.sort, Some((1, true)));
+        assert_eq!(c.hidden[&0], ["2"]);
+        // andere Gruppierung: eigener Zustand (unsortiert, ungefiltert)
+        win.run_menu_command("ml.group:1");
+        rerender(win);
+        assert_eq!(win.ml().view.sort, None);
+        assert!(win.ml().view.filtered.is_empty());
+        win.run_menu_command("ml.group:0");
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "1"]);
+        // „alle“ + OK hebt den Filter auf
+        click(win, btn);
+        win.popups(&ENV);
+        menu_click(win, 0);
+        assert_eq!(
+            menu_marks(win),
+            [all(true), v("1", true), v("2", true), v("3", true)]
+        );
+        menu_click(win, 5);
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        assert!(win.ml().view.filtered.is_empty());
+        // Wiederherstellen aus der Sitzung
+        let mut l = win.window_layout();
+        l.library_columns.get_mut("0:0").unwrap().hidden =
+            [(0, vec!["1".to_owned()])].into_iter().collect();
+        win.forms.ml.columns.clear();
+        win.forms.restore(&l);
+        rerender(win);
+        assert_eq!(numbers(win), ["3", "2"]);
+        assert_eq!(win.ml().view.sort, Some((1, true)));
+    }
+
+    /// N6: dasselbe eingebettet (M5-Bauart, Menü am Hauptfenster).
+    #[test]
+    fn column_headers_embedded() {
+        let mut fx = fixture_skin(
+            "n6-embedded",
+            &TRACKS3,
+            &testskin::acs5_forms_embedded_ml(),
+            false,
+        );
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert!(win.ml_embedded());
+        win.update();
+        win.render(size).unwrap();
+        let press = |win: &mut FormWindow, (x, y): (i32, i32)| {
+            win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            win.render(size).unwrap();
+        };
+        let head = header_point(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::Header(0),
+        );
+        press(win, head);
+        press(win, head);
+        assert_eq!(win.ml().view.sort, Some((0, true)));
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        let btn = header_point(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::HeaderFilter(0),
+        );
+        press(win, btn);
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Filtermenü offen");
+        assert_eq!(win.menu_parent, None, "Menü am Hauptfenster");
+        assert_eq!(win.ml().view.sort, Some((0, true)));
+        menu_click(win, 3);
+        menu_click(win, 5);
+        win.update();
+        assert_eq!(numbers(win), ["2", "1"]);
+        assert_eq!(win.ml().view.filtered, [0]);
+    }
+
+    /// N7 (BUG-082, echtes M5): Das Bibliotheksformular heißt `ml` und ist über eine
+    /// `LayoutDockSite` eingedockt; erkannt an `MLTable`/`MLGroupingTree`. Laden, Reiter,
+    /// Gruppierung, Baum, Spaltenkopf und Suche wirken dort.
+    #[test]
+    fn embedded_library_found_by_controls() {
+        let mut fx = fixture_skin(
+            "n7-ml",
+            &[
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Delta"),
+                ("River Band", "Flow", "Rapids"),
+            ],
+            &testskin::acs5_forms_embedded_ml_as("ml"),
+            false,
+        );
+        let win = &mut fx.win;
+        assert!(!win.has_library_window(), "kein Formular MusicLibraryFrame");
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert_eq!(win.ml_docked_name(), "ml");
+        assert!(win.ml_embedded(), "Bibliothek in „ml“ erkannt");
+        win.update();
+        assert_eq!(win.ml().view.rows.len(), 3, "Bibliothek geladen");
+        win.render(size).unwrap();
+        let press = |win: &mut FormWindow, (x, y): (i32, i32)| {
+            win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            win.render(size).unwrap();
+        };
+        // Spaltenkopf „#“: absteigend nach zwei Klicks
+        let head = header_point(
+            win.form.docked_form_named("ml").unwrap(),
+            LibraryHit::Header(0),
+        );
+        press(win, head);
+        press(win, head);
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        // Gruppierungsknopf öffnet das Menü, Wahl „Interpret“ füllt den Baum
+        let site = win.form.docked_form_rect("ml").unwrap();
+        let (x, y, w, h) = testskin::ML_GROUP_BTN;
+        press(win, (site.x + x + w / 2, site.y + y + h / 2));
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Gruppierungsmenü offen");
+        win.key(Key::Escape);
+        win.run_menu_command("ml.group:1");
+        win.update();
+        win.render(size).unwrap();
+        let labels: Vec<String> = win.ml().view.tree.iter().map(|n| n.label.clone()).collect();
+        assert_eq!(labels, ["River Band", "Stone"]);
+        // Baumknoten „River Band“
+        let at = point_of(
+            win.form.docked_form_named("ml").unwrap(),
+            LibraryHit::TreeNode(0),
+        );
+        press(win, at);
+        assert_eq!(win.ml().view.rows.len(), 2);
+        // Reiter „Lesezeichen“ und zurück
+        let tab = |win: &FormWindow, k: usize| {
+            let f = win.form.docked_form_named("ml").unwrap();
+            let t = (0..f.nodes().len())
+                .flat_map(|i| f.tabs(i))
+                .find(|t| t.index == k)
+                .expect("Reiter");
+            (t.clip.x + 2, t.clip.y + t.clip.h / 2)
+        };
+        let t1 = tab(win, 1);
+        press(win, t1);
+        assert_eq!(win.ml().source, 1, "Reiter wirkt");
+        let t0 = tab(win, 0);
+        press(win, t0);
+        assert_eq!(win.ml().source, 0);
+        // Suche im eingebetteten Formular
+        win.run_menu_command("ml.group:0");
+        win.update();
+        win.forms.ml.search = crate::textedit::TextEdit::new("granite", false);
+        win.ml_search_changed();
+        assert_eq!(win.ml().view.rows.len(), 1, "Suche wirkt");
+        assert_eq!(
+            win.form
+                .docked_form_named("ml")
+                .unwrap()
+                .quick_search()
+                .text,
+            "granite"
+        );
+        // Menü „Musikbibliothek“ klappt den Bereich „ml“
+        win.run_menu_command("library");
+        assert_eq!(win.form.docked_shown("ml"), Some(false));
     }
 }

@@ -95,6 +95,10 @@ fn spectrum() -> Element {
 /// Anfangsgröße des Hauptformulars.
 pub const SIZE: (u32, u32) = (120, 58);
 
+/// N6: Farben des Filterknopfs der Bibliothekstabelle (ruhend, wirksamer Filter).
+pub const ML_FILTER_OFF: [u8; 4] = px(90, 90, 90);
+pub const ML_FILTER_ON: [u8; 4] = px(250, 100, 40);
+
 /// Deckende Farbe als BGRA-Pixel.
 pub const fn px(r: u8, g: u8, b: u8) -> [u8; 4] {
     [b, g, r, 255]
@@ -1102,6 +1106,9 @@ pub const ML_SPLITTER: i32 = 4;
 pub const ML_SPLIT_COLOR: [u8; 4] = px(200, 200, 0);
 /// W2: Knöpfe und Felder (x, y, w, h im Fenster; Kopf- und Fußleiste je 20 hoch).
 pub const ML_GROUP_BTN: (i32, i32, i32, i32) = (2, 2, 60, 16);
+/// N0 (BUG-082): Reiter der Datenquellen (`TabControl` an
+/// `prvMusicLibraryManager.DataSources`), nur in [`acs5_forms_embedded_ml`].
+pub const ML_TABS: (i32, i32, i32, i32) = (66, 2, 210, 16);
 pub const ML_INFO: (i32, i32, i32, i32) = (66, 3, 150, 14);
 pub const ML_CLOSE: (i32, i32, i32, i32) = (280, 2, 16, 16);
 pub const ML_ADD: (i32, i32, i32, i32) = (2, 182, 16, 16);
@@ -1221,7 +1228,8 @@ fn ml_form() -> Vec<Resource> {
                     .child(font("ColumnHeaderFont"))
                     .child(font("AlphabeticIndexCellFont"))
                     .child(prop("TextureBackgroundHorz", "MLsbBg"))
-                    .child(prop("TextureThumbHorz", "MLsbTh")),
+                    .child(prop("TextureThumbHorz", "MLsbTh"))
+                    .child(prop("ColumnHeaderFilterButton", "MLFilter")),
             )
     };
     let pane = |name: &str, align: &str, min: &str, control: Element| {
@@ -1276,6 +1284,14 @@ fn ml_form() -> Vec<Resource> {
         }),
         image("MLsbBg", 10, 6, 1, |_, _, _| px(70, 70, 70)),
         image("MLsbTh", 10, 6, 1, |_, _, _| px(160, 160, 160)),
+        // N6: Filterknopf, Einzelbild 1 = wirksamer Filter
+        image("MLFilter", 8, 8, 2, |k, _, _| {
+            if k == 0 {
+                ML_FILTER_OFF
+            } else {
+                ML_FILTER_ON
+            }
+        }),
     ]
 }
 
@@ -1283,6 +1299,177 @@ fn ml_form() -> Vec<Resource> {
 pub fn acs5_forms() -> Vec<u8> {
     write_acs5(&skin_with_forms(), &[7u8; 16]).unwrap().data
 }
+
+/// N0 (BUG-082, M5-Bauart): wie [`acs5_forms`], das Formular `MusicLibraryFrame` zusätzlich
+/// unten im Hauptfenster eingebettet (`LayoutDockSite` `laBottom`, [`ML_SIZE`]).
+pub fn acs5_forms_embedded_ml() -> Vec<u8> {
+    acs5_forms_embedded_ml_as("MusicLibraryFrame")
+}
+
+/// N7 (BUG-082, echtes M5): wie [`acs5_forms_embedded_ml`], das Bibliotheksformular heißt
+/// aber `form` (M5: `ml`, im Schema mit `master="AIMPMainForm"`); ein Formular
+/// `MusicLibraryFrame` gibt es dann nicht.
+pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
+    let mut s = skin_with_forms();
+    let (mw, mh) = ML_SIZE;
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let site = item(
+                "LayoutDockSite",
+                "MLSite",
+                vec![
+                    prop("Alignment", "laBottom"),
+                    prop("SizeMinimal", &format!("{mw},{mh}")),
+                    Element::new("property")
+                        .attr("name", "AllowedForms")
+                        .attr("value", form)
+                        .attr("default", form)
+                        .child(Element::new("form").attr("name", form)),
+                ],
+            );
+            let items = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "items")
+                .expect("items des Hauptformulars");
+            items.children.push(site);
+            r.data = write_sxml(&root).unwrap();
+        }
+        if r.kind == ResourceKind::Layout && r.name == "MusicLibraryFrame" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let mut tab_opts = Element::new("property").attr("name", "TabsOptions");
+            tab_opts.children.push(prop("Skin", "PLTab"));
+            assert!(add_control(
+                &mut root,
+                "MLHead",
+                bound_at(
+                    "TabControl",
+                    "MLTabs",
+                    ML_TABS,
+                    vec![tab_opts],
+                    ("prvMusicLibraryManager", "DataSources", "Action"),
+                ),
+            ));
+            r.data = write_sxml(&root).unwrap();
+            r.name = form.to_owned();
+        }
+        if r.kind == ResourceKind::Layout && r.name == "Schema" && form != "MusicLibraryFrame" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let f = root
+                .children
+                .iter_mut()
+                .filter(|c| c.name == "forms")
+                .flat_map(|c| c.children.iter_mut())
+                .find(|c| c.get_attr("name") == Some("MusicLibraryFrame"))
+                .expect("Formular im Schema");
+            f.attributes = vec![
+                ("name".into(), form.to_owned()),
+                ("master".into(), "AIMPMainForm".into()),
+            ];
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// BUG-086 (echtes M5): wie [`acs5_forms_embedded_ml_as`]`("ml")`, der Dock-Bereich der
+/// Bibliothek steht aber vor dem der Playlist (`PlaylistFrame` mit `link="Playlist"`): `ml` ist
+/// das erste eingebettete Formular.
+pub fn acs5_ml_before_playlist() -> Vec<u8> {
+    let data = acs5_forms_embedded_ml_as("ml");
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let items = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "items")
+                .expect("items des Hauptformulars");
+            let ml = items
+                .children
+                .iter()
+                .position(|c| c.get_attr("name") == Some("MLSite"))
+                .expect("MLSite");
+            let site = items.children.remove(ml);
+            let pl = items
+                .children
+                .iter()
+                .position(|c| c.get_attr("name") == Some("Site"))
+                .expect("Dock-Bereich der Playlist");
+            items.children.insert(pl, site);
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// N10 (Antwort 536, echtes M5): Playlist und Bibliothek nebeneinander in einem
+/// `LayoutSplitView` (`MLSplit`-Teiler): links der Dock-Bereich der Playlist (`laLeft`,
+/// Formular `playlistframe` klein geschrieben wie in M5, Breite [`SPLIT_PL_W`]), rechts `ml`
+/// (`laClient`). Abgedockt übernimmt `ml` den Platz.
+pub fn acs5_ml_beside_playlist() -> Vec<u8> {
+    let data = acs5_forms_embedded_ml_as("ml");
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let items = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "items")
+                .expect("items des Hauptformulars");
+            items
+                .children
+                .retain(|c| !matches!(c.get_attr("name"), Some("MLSite" | "Site")));
+            let site = |name: &str, align: &str, min: &str, form: &str| {
+                item(
+                    "LayoutDockSite",
+                    name,
+                    vec![
+                        prop("Alignment", align),
+                        prop("SizeMinimal", min),
+                        Element::new("property")
+                            .attr("name", "AllowedForms")
+                            .attr("value", form)
+                            .attr("default", form)
+                            .child(Element::new("form").attr("name", form)),
+                    ],
+                )
+            };
+            let mut split = item(
+                "LayoutSplitView",
+                "Split",
+                vec![
+                    prop("Alignment", "laClient"),
+                    prop("TextureSplitter", "MLSplit"),
+                ],
+            );
+            split.children.push(
+                Element::new("items")
+                    .child(site(
+                        "Site",
+                        "laLeft",
+                        &format!("{SPLIT_PL_W},40"),
+                        "playlistframe",
+                    ))
+                    .child(site("MLSite", "laClient", "20,40", "ml")),
+            );
+            items.children.push(split);
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// N10: Breite des Dock-Bereichs der Playlist in [`acs5_ml_beside_playlist`].
+pub const SPLIT_PL_W: i32 = 50;
 
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
 pub fn acs5_forms_qfi_playing() -> Vec<u8> {
@@ -1880,7 +2067,13 @@ pub enum FramesVariant {
     /// nach dem Befund zu M5 (D0d): Playlist (`laLeft`, [`FRAMES_SIDE_PL_W`] breit) neben der
     /// Bibliothek (`laClient`), Reiterleiste wie `StackedTabs`
     Side,
+    /// BUG-082: Playlist-Bereich `laClient` in einem eigenen Behälter ohne Textur (`laClient`),
+    /// daneben die Bibliothek `laRight` mit fester Breite [`FRAMES_SIDE_ML_W`]
+    SideNested,
 }
+
+/// BUG-082: Breite der Bibliothek in [`FramesVariant::SideNested`].
+pub const FRAMES_SIDE_ML_W: u32 = 180;
 
 /// D0a: Höhe der Reiterleiste in [`FramesVariant::StackedTabs`] und [`FramesVariant::Side`].
 pub const FRAMES_TABS_H: u32 = 20;
@@ -1976,6 +2169,29 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
             ),
             site("MLSite", "laClient", "MusicLibraryFrame", None),
         ]),
+        FramesVariant::SideNested => {
+            let mut boxed = item(
+                "LayoutContainer",
+                "PLBox",
+                vec![prop("Alignment", "laClient")],
+            );
+            boxed.children.push(Element::new("items").child(site(
+                "PLSite",
+                "laClient",
+                "PlaylistFrame",
+                Some(format!("{FRAMES_SIDE_PL_W},{FRAMES_PL_H}")),
+            )));
+            layout(vec![
+                top,
+                boxed,
+                site(
+                    "MLSite",
+                    "laRight",
+                    "MusicLibraryFrame",
+                    Some(format!("{FRAMES_SIDE_ML_W},{FRAMES_PL_H}")),
+                ),
+            ])
+        }
     };
     let tabs = variant != FramesVariant::Stacked;
     let frame = |name: &str, tex: &str, with_tabs: bool| {

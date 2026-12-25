@@ -2,9 +2,9 @@
 <!-- JAM Dark: mitgelieferter Standard-Skin (docs/spec/theme-jamdark.md). Eigene Arbeit,
      GPL-3.0-or-later; eingebettete Schrift Noto Sans unter OFL-1.1 (fonts/OFL.txt).
      Bauen: make themes (jam-theme build themes/jamdark target/themes). -->
-<theme name="JAM Dark" author="JamPlayer-Projekt" version="1.0" license="GPL-3.0-or-later"
+<theme name="JAM Dark" author="JAM|Player-Projekt" version="1.0" license="GPL-3.0-or-later"
        file="JAMDark.jamps" extensions="jam.LevelMeter" dpi="96,120,144,192">
-  <description>Dunkler, ruhiger Standard-Skin von JamPlayer.
+  <description>Dunkler, ruhiger Standard-Skin von JAM|Player.
     Kompaktes Hauptfenster mit Titelinformation und Pegelanzeige, andockbare Playlist.</description>
   <colors>
     <color id="Window" value="#1B1B1E"/>
@@ -78,7 +78,7 @@
   <image name="ML.Index" svg="shapes/ml-index.svg" size="40,30"  margins="4,4,4,4"/>
   <image name="ML.IndexCell" svg="shapes/ml-cell.svg" size="40,20" bg="none,Hover,Accent1,Accent1L" margins="6,6,6,6"/>
   <image name="ML.ColumnHeader" svg="shapes/ml-header.svg" size="40,24"  margins="6,6,6,6"/>
-  <image name="ML.Filter" svg="shapes/ml-filter.svg" size="10,10" fg="Disabled"/>
+  <image name="ML.Filter" svg="shapes/ml-filter.svg" size="10,10" fg="Disabled,Accent1"/>
   <image name="Scroll.Track" svg="shapes/scroll-track.svg" size="24,8"  margins="2,0,2,0"/>
   <image name="Scroll.TrackV" svg="shapes/scroll-track-v.svg" size="8,24"  margins="0,2,0,2"/>
   <image name="Scroll.ThumbH" svg="shapes/scroll-thumb-h.svg" size="24,8" fg="Line" margins="5,0,5,0"/>

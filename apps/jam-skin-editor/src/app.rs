@@ -65,8 +65,14 @@ pub const TOOL_H: i32 = 32;
 pub const STATUS_H: i32 = 22;
 /// Breite der linken Spalte
 pub const LEFT_W: i32 = 300;
-/// Breite der rechten Spalte
+/// Breite der rechten Spalte (Vorgabe; mit der Trennlinie verstellbar, BUG-081)
 pub const RIGHT_W: i32 = 420;
+/// Kleinste Breite der rechten Spalte
+pub const RIGHT_MIN: i32 = 280;
+/// Kleinste Breite der Vorschau beim Verbreitern der rechten Spalte
+pub const PREVIEW_MIN: i32 = 160;
+/// Breite der Bildlaufleiste der linken Liste (BUG-081)
+pub const BAR_W: i32 = 10;
 /// Zeilenhöhe der Listen
 pub const ROW_H: i32 = 18;
 /// Einrückung je Ebene im Baum
@@ -305,13 +311,23 @@ pub struct Areas {
     pub list: Rect,
     pub preview: Rect,
     pub right: Rect,
+    /// Trennlinie zwischen Vorschau und rechter Spalte (zum Ziehen, BUG-081)
+    pub splitter: Rect,
     pub status: Rect,
 }
 
 impl Areas {
-    /// Flächen für die Fenstergröße.
+    /// Flächen für die Fenstergröße (rechte Spalte in Vorgabebreite).
+    #[cfg(test)]
     pub fn of(size: (u32, u32)) -> Areas {
+        Areas::with(size, RIGHT_W)
+    }
+
+    /// Flächen für die Fenstergröße und die gewünschte Breite der rechten Spalte (begrenzt
+    /// auf [`RIGHT_MIN`] und so, dass die Vorschau [`PREVIEW_MIN`] behält).
+    pub fn with(size: (u32, u32), right_w: i32) -> Areas {
         let (w, h) = (size.0 as i32, size.1 as i32);
+        let right_w = right_w.min(w - LEFT_W - PREVIEW_MIN - 12).max(RIGHT_MIN);
         let top = HEAD_H + TOOL_H;
         let body_h = (h - top - STATUS_H).max(0);
         let left = Rect::new(0, top, LEFT_W, body_h);
@@ -330,10 +346,11 @@ impl Areas {
             preview: Rect::new(
                 LEFT_W + 6,
                 top + 6,
-                (w - LEFT_W - RIGHT_W - 12).max(0),
+                (w - LEFT_W - right_w - 12).max(0),
                 (body_h - 12).max(0),
             ),
-            right: Rect::new(w - RIGHT_W, top, RIGHT_W, body_h),
+            right: Rect::new(w - right_w, top, right_w, body_h),
+            splitter: Rect::new(w - right_w - 4, top, 7, body_h),
             status: Rect::new(0, h - STATUS_H, w, STATUS_H),
         }
     }
@@ -450,6 +467,12 @@ pub struct Editor {
     pub preview_scale: Option<u16>,
     /// Zwischenablage (Z6; in Tests nur lokal)
     pub clip: jam_desktop::clipboard::Clipboard,
+    /// BUG-081: Breite der rechten Spalte (gewünscht; begrenzt in [`Areas::with`])
+    pub right_w: i32,
+    /// BUG-081: Ziehen der Trennlinie (Maus-x und Breite beim Drücken)
+    split_drag: Option<(i32, i32)>,
+    /// BUG-081: Ziehen des Schiebers der linken Liste (Abstand Maus – Schieberanfang)
+    bar_drag: Option<i32>,
     look: MenuLook,
     palette: Palette,
     mods: KeyModifiers,
@@ -508,6 +531,9 @@ impl Editor {
             },
             pdrag: None,
             hover: None,
+            right_w: RIGHT_W,
+            split_drag: None,
+            bar_drag: None,
             grid: true,
             preview_scale: None,
             look,
@@ -643,7 +669,71 @@ impl Editor {
     }
 
     fn list_rows(&self) -> usize {
-        (Areas::of(self.size).list.h / ROW_H).max(1) as usize
+        (self.areas().list.h / ROW_H).max(1) as usize
+    }
+
+    /// Flächen mit der eingestellten Breite der rechten Spalte (BUG-081).
+    pub fn areas(&self) -> Areas {
+        Areas::with(self.size, self.right_w)
+    }
+
+    /// Einträge der linken Liste (Baum bzw. Ressourcen, gefiltert).
+    fn list_len(&self) -> usize {
+        match self.tab {
+            Tab::Tree => self.visible_tree().len(),
+            Tab::Resources => self.visible_resources().len(),
+        }
+    }
+
+    /// Bildlauf der linken Liste.
+    fn list_scroll(&self) -> usize {
+        match self.tab {
+            Tab::Tree => self.tree_scroll,
+            Tab::Resources => self.res_scroll,
+        }
+    }
+
+    /// Setzt den Bildlauf der linken Liste (begrenzt).
+    fn set_list_scroll(&mut self, v: isize) {
+        let max = self.list_len().saturating_sub(self.list_rows());
+        let v = v.clamp(0, max as isize) as usize;
+        match self.tab {
+            Tab::Tree => self.tree_scroll = v,
+            Tab::Resources => self.res_scroll = v,
+        }
+    }
+
+    /// BUG-081: Bildlaufleiste der linken Liste (Leiste, Schieber), nur wenn nicht alle
+    /// Einträge passen.
+    pub fn list_bar(&self) -> Option<(Rect, Rect)> {
+        let a = self.areas();
+        let (len, rows) = (self.list_len(), self.list_rows());
+        if len <= rows {
+            return None;
+        }
+        let track = Rect::new(
+            a.list.right() - 1 - BAR_W,
+            a.list.y + 1,
+            BAR_W,
+            a.list.h - 2,
+        );
+        let th = ((track.h as usize * rows / len) as i32).clamp(16.min(track.h), track.h);
+        let max = len - rows;
+        let ty =
+            track.y + ((track.h - th) as usize * self.list_scroll().min(max) / max.max(1)) as i32;
+        Some((track, Rect::new(track.x, ty, BAR_W, th)))
+    }
+
+    /// Breite der Zeilen der linken Liste (ohne Bildlaufleiste).
+    pub fn list_row_w(&self) -> i32 {
+        let a = self.areas();
+        a.list.w
+            - 2
+            - if self.list_bar().is_some() {
+                BAR_W + 1
+            } else {
+                0
+            }
     }
 
     fn filter_mut(&mut self) -> &mut String {
@@ -1061,7 +1151,7 @@ impl Editor {
     }
 
     fn insp_area(&self) -> Rect {
-        let a = Areas::of(self.size);
+        let a = self.areas();
         let top = a.right.y + 4 + ROW_H + 4;
         let bottom = if self.editor.is_some() {
             a.panel().y - 2
@@ -1126,7 +1216,7 @@ impl Editor {
 
     /// Ursprung des Ruhebilds im Fenster.
     pub fn preview_origin(&self) -> (i32, i32) {
-        let a = Areas::of(self.size);
+        let a = self.areas();
         (
             a.preview.x - self.preview_scroll.0,
             a.preview.y - self.preview_scroll.1,
@@ -1236,7 +1326,7 @@ impl Editor {
                 if let Some(cmd) = self.menu_hit(menu, x, y) {
                     return self.run(cmd);
                 }
-                let a = Areas::of(self.size);
+                let a = self.areas();
                 for (r, m) in [
                     (a.menu_file, Menu::File),
                     (a.menu_edit, Menu::Edit),
@@ -1255,7 +1345,7 @@ impl Editor {
             }
             return Reaction::default();
         }
-        let a = Areas::of(self.size);
+        let a = self.areas();
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => {
                 self.pdrag = None;
@@ -1292,8 +1382,27 @@ impl Editor {
                     self.next_preview_scale();
                     return redraw();
                 }
+                // BUG-081: Trennlinie ziehen verstellt die Breite der rechten Spalte
+                if a.splitter.contains(x, y) {
+                    self.split_drag = Some((x, a.right.w));
+                    return redraw();
+                }
                 if self.editor.is_some() && a.panel().contains(x, y) {
                     return self.panel_pointer(x, y);
+                }
+                // BUG-081: Bildlaufleiste der linken Liste
+                if let Some((track, thumb)) = self.list_bar().filter(|(t, _)| t.contains(x, y)) {
+                    self.close_editor(true);
+                    self.focus = Focus::List;
+                    if thumb.contains(x, y) {
+                        self.bar_drag = Some(y - thumb.y);
+                    } else {
+                        let page = self.list_rows() as isize;
+                        let cur = self.list_scroll() as isize;
+                        self.set_list_scroll(if y < thumb.y { cur - page } else { cur + page });
+                    }
+                    let _ = track;
+                    return redraw();
                 }
                 if a.tab_tree.contains(x, y) {
                     self.tab = Tab::Tree;
@@ -1377,6 +1486,37 @@ impl Editor {
                     return self.preview_pointer(ev);
                 }
                 Reaction::default()
+            }
+            PointerEvent::Moved(x, _) if self.split_drag.is_some() => {
+                let (x0, w0) = self.split_drag.unwrap_or((x, self.right_w));
+                let w = Areas::with(self.size, w0 - (x - x0)).right.w;
+                if w == self.right_w {
+                    return Reaction::default();
+                }
+                self.right_w = w;
+                redraw()
+            }
+            PointerEvent::Moved(_, y) if self.bar_drag.is_some() => {
+                let Some((track, thumb)) = self.list_bar() else {
+                    return Reaction::default();
+                };
+                let grab = self.bar_drag.unwrap_or(0);
+                let max = self.list_len().saturating_sub(self.list_rows());
+                let span = (track.h - thumb.h).max(1);
+                let pos = (y - grab - track.y).clamp(0, span);
+                let v = ((pos as usize * max + span as usize / 2) / span as usize) as isize;
+                if v as usize == self.list_scroll() {
+                    return Reaction::default();
+                }
+                self.set_list_scroll(v);
+                redraw()
+            }
+            PointerEvent::Released(..) | PointerEvent::Cancel | PointerEvent::Left
+                if self.split_drag.is_some() || self.bar_drag.is_some() =>
+            {
+                self.split_drag = None;
+                self.bar_drag = None;
+                redraw()
             }
             PointerEvent::Moved(..)
             | PointerEvent::Released(..)
@@ -1470,13 +1610,7 @@ impl Editor {
             PointerEvent::Wheel(x, y, d) => {
                 let steps = if d > 0.0 { -3isize } else { 3 };
                 if a.list.contains(x, y) {
-                    let (len, scroll) = match self.tab {
-                        Tab::Tree => (self.visible_tree().len(), &mut self.tree_scroll),
-                        Tab::Resources => (self.visible_resources().len(), &mut self.res_scroll),
-                    };
-                    let rows = (a.list.h / ROW_H).max(1) as usize;
-                    let max = len.saturating_sub(rows);
-                    *scroll = (*scroll as isize + steps).clamp(0, max as isize) as usize;
+                    self.set_list_scroll(self.list_scroll() as isize + steps);
                     return redraw();
                 }
                 if self.editor.is_some() && a.panel().contains(x, y) {
@@ -1542,7 +1676,7 @@ impl Editor {
                 .find(|(c, r)| c.is_some_and(|c| self.enabled(c)) && r.contains(x, y))
                 .map(|(_, r)| Hover::Row(r));
         }
-        let a = Areas::of(self.size);
+        let a = self.areas();
         for r in [
             a.close,
             a.menu_file,
@@ -1551,10 +1685,15 @@ impl Editor {
             a.menu_arrange,
             a.tab_tree,
             a.tab_res,
+            a.splitter,
         ] {
             if r.contains(x, y) {
                 return Some(Hover::Button(r));
             }
+        }
+        if let Some((track, thumb)) = self.list_bar().filter(|(t, _)| t.contains(x, y)) {
+            let _ = track;
+            return thumb.contains(x, y).then_some(Hover::Button(thumb));
         }
         if self.script.is_some()
             && self.tab == Tab::Resources
@@ -1575,7 +1714,7 @@ impl Editor {
                 Hover::Row(Rect::new(
                     a.list.x + 1,
                     a.list.y + 1 + i as i32 * ROW_H,
-                    a.list.w - 2,
+                    self.list_row_w(),
                     ROW_H,
                 ))
             });
@@ -1607,7 +1746,7 @@ impl Editor {
     /// Ziel beim Ziehen im Baum: Zeile unter dem Zeiger, oberes/unteres Viertel davor/dahinter,
     /// sonst hinein.
     fn drop_target(&self, x: i32, y: i32, from: usize) -> Option<(usize, Place)> {
-        let a = Areas::of(self.size);
+        let a = self.areas();
         if !a.list.contains(x, y) {
             return None;
         }

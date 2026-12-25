@@ -3,13 +3,13 @@
   <id>io.github.blacki73.JamPlayer.SkinEditor</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>JamPlayer Skin Editor</name>
-  <name xml:lang="de">JamPlayer Skin-Editor</name>
-  <summary>Create and edit JamPlayer skins</summary>
-  <summary xml:lang="de">Skins für JamPlayer erstellen und bearbeiten</summary>
+  <name>JAM|Player Skin Editor</name>
+  <name xml:lang="de">JAM|Player Skin-Editor</name>
+  <summary>Create and edit JAM|Player skins</summary>
+  <summary xml:lang="de">Skins für JAM|Player erstellen und bearbeiten</summary>
   <description>
-    <p>The JamPlayer skin editor opens skins (ACS5, ACS4, ACS3), shows their structure, properties and resources with a live preview and edits them: properties, elements and forms with undo, images, fonts and scripts, textures, scripts and bindings, copy and paste between skins, new skins from a template. Skins are saved as ACS5.</p>
-    <p xml:lang="de">Der Skin-Editor von JamPlayer öffnet Skins (ACS5, ACS4, ACS3), zeigt Struktur, Eigenschaften und Ressourcen mit Live-Vorschau und bearbeitet sie: Eigenschaften, Elemente und Formulare mit Rückgängig, Bilder, Schriften und Skripte, Texturen, Skripte und Bindungen, Kopieren und Einfügen zwischen Skins, neue Skins aus einer Vorlage. Gespeichert wird als ACS5.</p>
+    <p>The JAM|Player skin editor opens skins (ACS5, ACS4, ACS3), shows their structure, properties and resources with a live preview and edits them: properties, elements and forms with undo, images, fonts and scripts, textures, scripts and bindings, copy and paste between skins, new skins from a template. Skins are saved as ACS5.</p>
+    <p xml:lang="de">Der Skin-Editor von JAM|Player öffnet Skins (ACS5, ACS4, ACS3), zeigt Struktur, Eigenschaften und Ressourcen mit Live-Vorschau und bearbeitet sie: Eigenschaften, Elemente und Formulare mit Rückgängig, Bilder, Schriften und Skripte, Texturen, Skripte und Bindungen, Kopieren und Einfügen zwischen Skins, neue Skins aus einer Vorlage. Gespeichert wird als ACS5.</p>
   </description>
   <launchable type="desktop-id">io.github.blacki73.JamPlayer.SkinEditor.desktop</launchable>
   <url type="homepage">https://github.com/Blacki73/JamPlayer</url>
@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.14.0" date="2026-12-25">
+      <description><p>Zusammen mit JAM|Player 0.14.0: Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt sich an der Trennlinie verbreitern und verschmälern, Schreibmarke im leeren Filterfeld; Schrift bei Skalierung glatt; Anzeigename „JAM|Player Skin Editor“.</p></description>
+    </release>
     <release version="0.13.0" date="2026-12-25">
       <description><p>Zusammen mit JamPlayer 0.13.0: speichert das eigene Format .jamps oder ACS5 nach Dateiendung, „Als ACS5 exportieren“ entfernt optionale JamPlayer-Erweiterungen; Vorschau mit wählbarer Skalierung (100–200 %), die Ressourcenansicht markiert die dabei genommene Bildvariante; die Oberfläche folgt der Skalierung des Desktops.</p></description>
     </release>

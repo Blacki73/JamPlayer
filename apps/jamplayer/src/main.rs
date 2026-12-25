@@ -253,7 +253,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
                 return Ok(None);
             }
             "-V" | "--version" => {
-                println!("jamplayer {}", env!("CARGO_PKG_VERSION"));
+                println!("JAM|Player {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
             // eigene Aktionsnamen als Markdown (F6c)
@@ -1325,8 +1325,7 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                         Repeat::Playlist => Repeat::Track,
                         Repeat::Track => Repeat::Off,
                     };
-                    session.nav.set_mode(m);
-                    session.refresh();
+                    session.set_mode(m);
                     println!(
                         "\n{}",
                         i18n::trf("line.repeat", &[("repeat", repeat_text(m.repeat))])
@@ -1335,8 +1334,7 @@ fn play_loop(session: &mut Session, list_id: PlaylistId) -> Result<(), String> {
                 Some("z") => {
                     let mut m = session.nav.mode();
                     m.shuffle = !m.shuffle;
-                    session.nav.set_mode(m);
-                    session.refresh();
+                    session.set_mode(m);
                     println!(
                         "\n{}",
                         i18n::trf("line.shuffle", &[("shuffle", on_off(m.shuffle))])

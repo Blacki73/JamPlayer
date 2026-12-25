@@ -703,7 +703,7 @@ impl InfoPane {
         self.draw_text(
             &mut s,
             &bold,
-            &format!("JamPlayer – {}", tr("info.title")),
+            &format!("JAM|Player – {}", tr("info.title")),
             Rect::new(46, 0, w - 160, HEAD_H),
             all,
         );

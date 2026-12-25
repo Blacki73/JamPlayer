@@ -42,19 +42,6 @@ impl<'a> ImageView<'a> {
     pub(crate) fn offset(&self, x: i32, y: i32) -> usize {
         (y as usize * self.width as usize + x as usize) * 4
     }
-
-    fn px(&self, x: i32, y: i32) -> [u8; 4] {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
-            return [0; 4];
-        }
-        let i = (y as usize * self.width as usize + x as usize) * 4;
-        [
-            self.data[i],
-            self.data[i + 1],
-            self.data[i + 2],
-            self.data[i + 3],
-        ]
-    }
 }
 
 impl Surface {
@@ -124,6 +111,29 @@ impl Surface {
             dst.x + (dst.w - src.w).div_euclid(2),
             dst.y + (dst.h - src.h).div_euclid(2),
         );
+        // N5 (BUG-085): Quellspalten einmal je Aufruf, Zeilen ohne Prüfungen je Pixel
+        let cols: Vec<Option<usize>> = (area.x..area.right())
+            .map(|x| {
+                let dx = x - dst.x;
+                let sx = match mode {
+                    FillMode::Stretch => {
+                        src.x
+                            + ((2 * i64::from(dx) + 1) * i64::from(src.w) / (2 * i64::from(dst.w)))
+                                as i32
+                    }
+                    FillMode::Tile => src.x + dx.rem_euclid(src.w),
+                    FillMode::Center => {
+                        let s = x - ox;
+                        if s < 0 || s >= src.w {
+                            return None;
+                        }
+                        src.x + s
+                    }
+                };
+                Some(sx as usize)
+            })
+            .collect();
+        let (iw, dw) = (img.width as usize, self.width() as usize);
         for y in area.y..area.bottom() {
             let dy = y - dst.y;
             let sy = match mode {
@@ -141,24 +151,25 @@ impl Surface {
                     src.y + s
                 }
             };
-            for x in area.x..area.right() {
-                let dx = x - dst.x;
-                let sx = match mode {
-                    FillMode::Stretch => {
-                        src.x
-                            + ((2 * i64::from(dx) + 1) * i64::from(src.w) / (2 * i64::from(dst.w)))
-                                as i32
-                    }
-                    FillMode::Tile => src.x + dx.rem_euclid(src.w),
-                    FillMode::Center => {
-                        let s = x - ox;
-                        if s < 0 || s >= src.w {
-                            continue;
-                        }
-                        src.x + s
-                    }
+            let srow = sy as usize * iw;
+            let d0 = (y as usize * dw + area.x as usize) * 4;
+            let drow = &mut self.data[d0..d0 + area.w as usize * 4];
+            for (d, sx) in drow.as_chunks_mut::<4>().0.iter_mut().zip(&cols) {
+                let Some(sx) = sx else {
+                    continue;
                 };
-                self.blend_pixel(x, y, img.px(sx, sy), &area);
+                let i = (srow + sx) * 4;
+                let s = [
+                    img.data[i],
+                    img.data[i + 1],
+                    img.data[i + 2],
+                    img.data[i + 3],
+                ];
+                if s[3] == 255 {
+                    *d = s;
+                } else if s != [0; 4] {
+                    *d = crate::blend_over(*d, s);
+                }
             }
         }
     }

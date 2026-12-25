@@ -6041,3 +6041,180 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t13-rel (Freigabe 0.13.0 vorbereitet; make ci grün, 1358 Tests). make dist in /workspace: 4 Pakete
             0.13.0. Rauchtest AppImage: erster Start mit JAM Dark 560×230, kill → gespeichert. ACS5-Export von
             JAM Dark lädt in AIMP 5.40 (Kompatibilität ok), Abweichungen als BUG-077 (bekannte Grenze).
+
+2026-12-25  Release 0.13.0 (main 2605a04, Tag v0.13.0, nicht gepusht). Entscheidungen Projektinhaber: Anzeigename
+            überall „JAM|Player“ (BUG-078, technische Namen bleiben); JAMDark.jamps bei Freigaben als Einzeldatei
+            in dist/ (für 0.13.0 von Hand: dist/JAMDark-0.13.0.jamps). Plan 0.14.0 N1–N4.
+2026-12-25 Implementierungs-Team: Rückmeldungen zur Prüfliste 0.13.0 auf t13-fix (von t13-rel).
+            BUG-079 Schrift: gasp bei der Gerätepixelgröße, Glyphenlauf auch für Schriften mit
+            Bitmaps, Stiftlagen ungerundet aus hmtx (nur skaliert; 100 % unverändert). BUG-084
+            Tastennamen und weitere Texte ohne Pfeilzeichen (de/en, Skin-Editor). BUG-080 Logo auf der
+            Seite „Über“ (make icons rastert assets/JAMPlayer-Logo.svg nach
+            packaging/common/icons/jamplayer-logo.png, 192 px hoch). BUG-081 Skin-Editor:
+            Bildlaufleiste der linken Liste, ziehbare Trennlinie der rechten Spalte (Areas::with,
+            Editor::areas), Schreibmarke im leeren Filter. BUG-082 Engine: beim Abdocken leere
+            Elternbereiche ohne Textur/Bedienelemente mit verbergen, frei gewordenen Client-Platz
+            übernimmt das innerste Randkind; Teil „Bibliothek reagiert kaum“ offen (Rückfrage 531).
+            BUG-083 Wieder andocken durch Ziehen an die Andockseite (Rückfrage 530), Skinwechsel
+            übernimmt das ablösbare Formular des neuen Skins. Neues Testmuster
+            FramesVariant::SideNested. Rückfragen 530, 531.
+            Angepasste Tests: gui.rs window_resize_detach_snap_restore (Einrasten rechts statt unten,
+            da unten jetzt andockt; zusätzlich Wiederandocken im 2. Lauf), winlayout.rs
+            detach_dock_and_restore (Andockseite nach Wiederherstellen); neu: winvis.rs
+            acs4_nested_side_playlist_detach_fills, winlayout.rs drag_back_redocks,
+            dock_side_and_flush, switch_skin_resets_detachable, settingswin.rs about_shows_logo,
+            jam-icons committed_logo_is_current, Skin-Editor tests.rs filter_caret_when_empty,
+            list_scrollbar_and_splitter.
+
+2026-12-25  Merge t13-fix (Prüfliste 0.13.0 des Projektinhabers direkt an den Agenten: BUG-079–084; make ci grün,
+            1366 Tests) in neuen Branch testversion-0.14. Rückfrage 530 bestätigt; 531: Spec-Team prüft M5 –
+            eingebettete Bibliothek leer, Gruppierung ohne Wirkung, Escape schließt Menü nicht (Plan N0).
+
+2026-12-25 Implementierungs-Team: Plan „Testversion v0.14.0“ N0–N3 auf Branch t14-n (Version bleibt
+            0.13.0, CHANGELOG-Abschnitt 0.14.0 unveröffentlicht).
+            N0 (BUG-082 Rest, Rückfrage 531 und Nachtrag des Projektinhabers): Die Bibliothek
+            arbeitet auf dem Formular, in dem sie liegt (eigenes Fenster oder eingebettet im
+            Hauptfenster); eingebettet wird sie beim Start geladen, Reiter/Baum/Tabelle/Teiler/
+            Bildlauf/Rad gehen an die Bibliothekslogik, Menüs öffnen am Hauptfenster; Escape
+            schließt Popup-Menüs. Eigenes Muster acs5_forms_embedded_ml (Reiterleiste über Baum
+            und Tabelle, eingebettet unten im Hauptfenster neben der Playlist). Spaltenköpfe:
+            Rückfrage 533 (Sortieren/Filtern nicht spezifiziert).
+            N1 (BUG-078): Anzeigename „JAM|Player“ in allen Oberflächentexten, --version,
+            Desktop-Dateien, metainfo, Tray/MPRIS, Paketbeschreibung, README; technische Namen
+            unverändert; check-dist.sh an die neue --version-Ausgabe angepasst.
+            N2 (BUG-077): JAM Dark legt die Angaben der Bibliothekslisten unter Style ab (Baum
+            zusätzlich StyleTreeList); Startzustand eigener Fenster: Rückfrage 532.
+            N3: make dist legt JAMDark-<version>.jamps nach dist/ und in SHA256SUMS.
+            Angepasste Tests: gui.rs, desktop.rs (Fenstersuche am Titel „JAM|Player“),
+            Skin-Editor gui.rs, jam-desktop tray_portal.rs, jam-net listenbrainz.rs; neu:
+            mlwin.rs embedded_library_loads_groups_and_escape (fixture_skin), winvis.rs
+            jamdark_library_colors_explicit.
+
+2026-12-25 Implementierungs-Team: N5 (BUG-085, Bibliothek träge) auf t14-n. Gemessen mit
+            make bench-library: neu bench_e_library_input (10k/50k/100k erzeugte Einträge,
+            eigenes Fenster und eingebettet) und bench_f_library_files (521 echte WAV-Dateien
+            mit Tags und Cover, 1,2 GB, JAM Dark, Phasen Eingabe/Takt/Hauptfenster/Bibliothek).
+            Ursache nicht die Größe, sondern Arbeit je Text und Pixel bei jedem Bild bzw. jeder
+            Mausbewegung: neue HintingInstance je Textmaß, Kürzen Zeichen für Zeichen,
+            Texte setzen bei Trefferprüfung/Maßen, Mischen Pixel für Pixel. Behoben durch
+            Zwischenspeicher (Vorschübe/Konturen je Schrift und Größe, gekürzte Zelltexte),
+            Halbierungssuche, Lage ohne Texte und zeilenweises Zeichnen (pixelgleich).
+            521 Dateien: Klick auf Zeile 256 → 7,6 ms, Überfahren 118 → 7,2 ms.
+            Angepasste Tests: keine; neu: jam-render fast_paths_match_per_pixel_blend,
+            hint.rs caches_match_uncached, tabs.rs ellipsis_bisection_matches_linear,
+            bench.rs bench_e_library_input, bench_f_library_files (nur make bench-library).
+
+2026-12-25  Merge t14-n (N0–N3, N5; make ci grün, 1371 Tests). BUG-085: Ursache Textmaß/Kürzen/Pixelmischung je
+            Bild, nachher ≤ 8 ms je Eingabe bei 521 echten Dateien. Rückfragen 532 (InitialVisible in Schema
+            forms) und 533 (Spaltenköpfe, beobachtet in AIMP: Sortierzyklus, Filter-Popup) beantwortet;
+            skin-library.md v0.2; Plan N6.
+
+2026-12-25 Implementierungs-Team: N6 auf t14-n6. (1) Spaltenköpfe der Musikbibliothek nach
+            skin-library.md v0.2 §3a (Antwort 533): Engine meldet Treffer Header(k) und
+            HeaderFilter(k), zeichnet Sortierpfeil (ColumnHeaderSortingArrow, sonst Dreieck)
+            und aktiven Filter (Einzelbild 1 des Filterknopfs); Menüs kennen Kästchen, die
+            beim Anklicken offen bleiben („alle“ führt nach), und liefern die angehakten
+            Einträge zum gewählten Befehl. Player: Sortierzyklus auf/ab/unsortiert, Filter je
+            Spalte (abgewählte Werte), beides je Ansicht (Quelle, Gruppierung), in der Sitzung
+            als library_columns; Filtermenü unter dem Kopf; eigenes Fenster und eingebettet.
+            (2) JAM Dark (Antwort 532, BUG-077): Schema gibt EqualizerFrame, MusicLibraryFrame,
+            InfoBoxWindow master="AIMPMainForm", InitialVisible=False, RegisterInMenu=True,
+            DisplayName; Filtersymbol mit zweitem Einzelbild in Accent1; Form::form_property.
+            (3) CHANGELOG: „Unveröffentlicht (t13-fix)“ in 0.14.0 eingeordnet. Rückfrage 534
+            (Pfeil-Einzelbilder, Akzentfarbe, Popup-Details).
+            Angepasste Tests: jam-session tests/state.rs window_layout_roundtrip (Feld
+            library_columns); neu: mlwin.rs column_headers_sort_and_filter,
+            column_headers_embedded, menu.rs toggle_items_stay_open, winvis.rs
+            jamdark_side_windows_hidden_initially.
+
+2026-12-25 Implementierungs-Team: N7 auf t14-n7 (BUG-082, echtes M5). Die eingebettete
+            Bibliothek wurde über den Formularnamen MusicLibraryFrame gesucht; M5 nennt das
+            Formular „ml“. Jetzt erkennt die Engine das eingedockte Formular an MLTable bzw.
+            MLGroupingTree (Form::docked_library_form, auch tiefer eingebettet), der Player
+            nutzt diesen Namen für Erkennung, Treffer, Hauptmenü, MusicLibraryFrame.Visible
+            und Ein-/Ausklappen; docked_form_named/docked_form_rect suchen auch verschachtelt.
+            Antwort zu Rückfrage 534: Übergangslösung bestätigt.
+            Angepasste Tests: keine; neu: mlwin.rs embedded_library_found_by_controls
+            (Muster testskin::acs5_forms_embedded_ml_as("ml")).
+
+2026-12-25  Merge t14-n6 (Spaltenköpfe, JAM-Dark-InitialVisible) und t14-n7 (Bibliothek an MLTable/MLGroupingTree
+            erkannt). Prüfung mit echtem M5 (Spec-Team): Bibliothek geladen (5 Titel), Sortieren per Spaltenkopf,
+            Reiter wechseln – BUG-082 bestätigt behoben.
+
+2026-12-25 Implementierungs-Team: Freigabe 0.14.0 vorbereitet auf t14-rel. Version 0.14.0
+            (Workspace, Cargo.lock, Hilfe „Testversion 0.14“, metainfo von Player und
+            Skin-Editor mit Release vom 2026-12-25). CHANGELOG 0.14.0 „Bibliothek“ mit Datum,
+            Hinweis zum Update, Schwerpunkt und Bekannte Grenzen (t13-fix schon in N6
+            eingeordnet). README: Status, Paketnamen 0.14.0, „Prüfliste 0.14.0“ (Anzeigename,
+            M5-Bibliothek, Bibliothek flüssig, Spaltenköpfe in Messa und JAM Dark, Schrift bei
+            Skalierung, Logo, Skin-Editor, Wiederandocken, JAMDark-0.14.0.jamps). PLAN: N0–N6
+            erledigt, N8 Freigabe vorbereitet. Lizenzlisten neu erzeugt (unverändert), make
+            audit ohne Funde (nur Hinweise „unmaintained“), make msrv grün, make dist mit
+            JAMDark-0.14.0.jamps.
+            Angepasste Tests: deskint.rs (Beispielpfad des AppImage auf 0.14.0).
+
+2026-12-25  Merge t14-rel (Freigabe 0.14.0 vorbereitet). make dist in /workspace neu gebaut (AppImage meldet
+            „JAM|Player 0.14.0“, SIGTERM sauber). JAM Dark 0.14.0 als ACS5 in AIMP geprüft: Startzustände
+            und dunkle Bibliothekslisten in Ordnung (BUG-077).
+
+2026-12-25  Prüfliste 0.14.0 vom Projektinhaber: Anzeigename, M5-Bibliothek, Spaltenköpfe, Skalierungsschrift,
+            Logo, Skin-Editor ok; neue Funde BUG-086 bis BUG-094; Freigabe zurückgestellt, Plan N9.
+
+2026-12-25  README auf Wunsch des Projektinhabers umgebaut: README.md englisch (Hauptsprache), README.de.md
+            deutsch, deutliche Alpha-Warnung (nur mit Kopie der Musiksammlung), Prüflisten 0.9.0–0.14.0 nach
+            docs/pruefliste.md verschoben; Regel in AGENT.md.
+2026-12-25 Implementierungs-Team: N9 auf t14-n9 (Rückmeldungen Prüfliste 0.14.0, BUG-086
+            bis BUG-094). BUG-086: abzulösendes Formular ist das eingebettete mit Playlist
+            und nicht die Bibliothek (Form::detachable_playlist_form) statt des ersten.
+            BUG-089: abgelöstes Fenster wird auch durch Mausbewegung bereit zum
+            Wiederandocken (Druck in die Griffzone erreichte den Inhalt nie). BUG-092:
+            Session::set_mode bestimmt den eingereihten Titel neu. BUG-093:
+            prvEqualizer.Preset zeigt den Namen der geltenden Voreinstellung. BUG-087:
+            eingebaute senkrechte Leiste am Gruppierungsbaum. BUG-090: Spaltenbreiten per
+            Ziehen an der Kopfgrenze (CursorHint ColResize, Mindestbreite 24, Sitzung
+            library_columns.widths). BUG-088: Skin-Editor mit --scale bzw. ui_scale des
+            Players, TextStyle::smooth für die eigene Oberfläche. BUG-094: JAM Dark mit
+            SpectrumDisplay (24 Bänder) neben jam.LevelMeter, theme-jamdark.md v0.3,
+            make themes-gen. BUG-091 nicht nachstellbar (X11/Wayland, 100/130 %),
+            Regressionstests und Testzugang JAMPLAYER_TEST_COMMAND; Rückfragen 535, 536.
+            Angepasste Tests: jam-session tests/state.rs (Rundreise mit widths), Literale
+            von TextStyle (smooth) in tests/text.rs und tests/lists_v03.rs; neu:
+            gui.rs about_dialog_stays_responsive, redock_by_edge_drag_after_restore,
+            wayland.rs wayland_about_stays_responsive, skinwin.rs
+            repeat_and_shuffle_apply_at_once, winlayout.rs detach_playlist_not_library,
+            eqwin.rs preset_name_until_slider_moved, playback.rs eq_preset_display, mlwin.rs
+            tree_scrollbar_own_window_and_embedded, column_width_by_dragging_divider,
+            Skin-Editor scale.rs scale_from_cli_or_player_settings, ui.rs
+            ui_text_smoothed_at_scale, winvis.rs jamdark_spectrum_beside_level_meter.
+
+2026-12-25  Merge t14-n9 (BUG-086–090, 092–094 behoben; BUG-091 nicht nachstellbar). Auf Wunsch des
+            Projektinhabers alle Commit- und Tag-Meldungen ins Englische übersetzt (git filter-branch über alle
+            Branches, 13 Tags neu annotiert mit ursprünglichem Datum); Dateistände aller Branches und Tags
+            unverändert geprüft. Sicherung der alten Historie: .git/backup-pre-english.bundle. Ältere
+            Commit-Kennungen in BUGS.md/Protokoll verweisen auf die alte Historie (im Bundle).
+
+2026-12-25 Implementierungs-Team: N10 auf t14-n10 (Antwort 536, BUG-089, M5).
+            Wiederandocken = Abdocken rückwärts, über Menü und Ziehen. Neues Muster
+            testskin::acs5_ml_beside_playlist (playlistframe links neben ml in einem
+            LayoutSplitView). Mit CompatibilityMode 4 (M5) stellten Menü, Ziehen und
+            Neustart die Aufteilung schon her (jetzt getestet). Behoben für native ACS5:
+            Andocken setzte die Startgröße statt der Größe von vor dem Abdocken; jetzt
+            nimmt dock_playlist die beim Abdocken gemerkte Größenänderung
+            (PlPane::detach_delta) zurück. Grenze: bei nativem ACS5 füllt der Nachbar
+            beim Abdocken weiterhin nicht; Teiler im Hauptfenster nicht ziehbar/gemerkt.
+            Angepasste Tests: keine; neu: winlayout.rs
+            redock_restores_split_beside_library, redock_restores_size_acs5.
+
+2026-12-25 Implementierungs-Team: N11 auf t14-n11 (BUG-091, Angaben zu Rückfrage 535).
+            Gemessen unter weston headless mit WAYLAND_DEBUG: mit „Über“ 46,9 % CPU statt
+            1 % (Debug-Bau), ohne nennenswerten Wayland-Verkehr – keine Neuzeichnungs- oder
+            Configure-Schleife. Ursache: Das offene Meldungsfenster hält den 100-ms-Takt an,
+            bei jedem Takt fragte extra_windows MsgPane::size() dreimal ab, jede Abfrage
+            brach den ganzen Text quadratisch neu um. Lösung: Größe zwischengespeichert
+            (ungültig bei Text, Aussehen, Faktor), gilt für alle Meldungsfenster (Löschen,
+            Countdown). Nachher 1,6 %. Wayland-Test prüft den Leerlauf (CPU, commits).
+            Angepasste Tests: wayland.rs wayland_about_stays_responsive (Leerlauf-Grenzen);
+            neu: msgwin.rs size_cached_until_text_changes.
+
+2026-12-25  Merge t14-n10 (Wiederandocken stellt Aufteilung/Fenstergröße wieder her) und t14-n11 (BUG-091:
+            Textumbruch des Meldungsfensters je Takt → Größe zwischengespeichert). Prüfliste 0.14.0 Nachtrag angepasst.

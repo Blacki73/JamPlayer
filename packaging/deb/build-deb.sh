@@ -143,7 +143,7 @@ if [[ $package == jamplayer ]]; then
   suggests="zenity | kdialog, jamplayer-skin-editor, flac, wavpack, fluid-soundfont-gm"
   section=sound
   description="Skinnable audio player
- JamPlayer is a skinnable audio player for Linux written in Rust. It shows
+ JAM|Player is a skinnable audio player for Linux written in Rust. It shows
  AIMP-compatible skins (ACS3/ACS4/ACS5). The skin editor is available in the
  package jamplayer-skin-editor."
 else
@@ -152,8 +152,8 @@ else
   recommends="libwayland-client0, xdg-desktop-portal, wl-clipboard | xclip | xsel"
   suggests="zenity | kdialog"
   section=graphics
-  description="Skin editor for JamPlayer
- The JamPlayer skin editor opens AIMP-compatible skins (ACS5, ACS4, ACS3),
+  description="Skin editor for JAM|Player
+ The JAM|Player skin editor opens AIMP-compatible skins (ACS5, ACS4, ACS3),
  shows structure, properties and resources with a live preview and edits
  them (properties, elements, forms, images, fonts, textures, scripts and
  bindings, copy and paste between skins, new skins from a template).

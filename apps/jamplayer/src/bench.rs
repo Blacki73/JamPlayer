@@ -383,6 +383,204 @@ fn bench_b_library_50k() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// N5 (BUG-085): Bedienung der Bibliothek mit `n` Titeln, im eigenen Fenster bzw. eingebettet
+/// im Hauptfenster (`testskin::acs5_forms_embedded_ml`). Gemessen je Eingabe die Zeit bis zum
+/// fertigen Bild (Takt + Bild): Leerlauf, Überfahren (Hover), Rad, Klick auf eine Zeile,
+/// Klick in den Baum, Wechsel der Gruppierung; außerdem der erste Aufbau.
+/// Die Titel stehen nur in der Bibliothek (keine Dateien, keine Prüfung).
+fn library_input_case(n: usize, embedded: bool) {
+    use jam_render::window::{PointerButton, PointerEvent};
+    use jam_skin_engine::LibraryHit;
+    let case = format!(
+        "E Bibl. {n} {}",
+        if embedded { "eingeb." } else { "Fenster" }
+    );
+    let case = case.as_str();
+    let dir = tmp("libin");
+    let root = dir.join("musik");
+    let (session, _pipe) = session(&dir, Vec::new());
+    let skin_bytes = if embedded {
+        testskin::acs5_forms_embedded_ml()
+    } else {
+        testskin::acs5_forms()
+    };
+    let (skin, _) = load_skin(&skin_bytes).unwrap();
+    let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+    win.attach(session);
+    let (lib, _) = LibraryService::open(None);
+    let lib = std::sync::Arc::new(lib);
+    lib.write(|l| {
+        for i in 0..n {
+            l.apply_scanned(scanned(&root, i), 1);
+        }
+    });
+    win.set_library(lib.clone());
+    win.moved((100, 100));
+    let main = win.initial_size();
+    let ml_size = testskin::ML_SIZE;
+    let (_, t) = timed(|| {
+        if !embedded {
+            assert!(win.set_library_open(true));
+            win.extra_moved(ML_KEY, (500, 100));
+        }
+        win.tick();
+        win.render(main);
+        if !embedded {
+            win.render_extra(ML_KEY, ml_size).unwrap();
+        }
+    });
+    report(case, "Öffnen bis erstes Bild", ms(t), "ms");
+    win.tick();
+    win.render(main);
+    assert_eq!(win.ml().view.rows.len(), n, "alle Titel sichtbar");
+    let host = |w: &FormWindow| -> jam_skin_engine::Form {
+        if embedded {
+            w.form
+                .docked_form_named(super::mlwin::ML_FORM)
+                .unwrap()
+                .clone()
+        } else {
+            w.pane_form(ML_KEY).unwrap().clone()
+        }
+    };
+    let f = host(&win);
+    let row_rect = f.library_rect(true).unwrap();
+    let tree_rect = f.library_rect(false).unwrap();
+    let find = |f: &jam_skin_engine::Form, r: jam_render::Rect, want: fn(LibraryHit) -> bool| {
+        (r.y..r.bottom())
+            .find_map(|y| {
+                f.library_hit(r.x + 20, y)
+                    .filter(|h| want(*h))
+                    .map(|_| (r.x + 20, y))
+            })
+            .expect("Treffer")
+    };
+    let row = find(&f, row_rect, |h| matches!(h, LibraryHit::Row(_)));
+    let row2 = (row.0, row.1 + 20);
+    drop(f);
+    let frame = |w: &mut FormWindow| {
+        w.tick();
+        // Abgleich wie nach jeder Eingabe im Player (Ereignisschleife)
+        w.update();
+        w.render(main);
+        if !embedded {
+            w.render_extra(ML_KEY, ml_size).unwrap();
+        }
+    };
+    let send = |w: &mut FormWindow, e: PointerEvent| {
+        if embedded {
+            w.pointer(e);
+        } else {
+            w.extra_pointer(ML_KEY, e);
+        }
+    };
+    let runs = 20;
+    report(
+        case,
+        "Leerlauf: Takt + Bild",
+        ms(mean(runs, || frame(&mut win))),
+        "ms",
+    );
+    report(
+        case,
+        "Leerlauf: nur Takt",
+        ms(mean(runs, || {
+            win.tick();
+        })),
+        "ms",
+    );
+    let mut k = 0;
+    let t = mean(runs, || {
+        k += 1;
+        let p = if k % 2 == 0 { row } else { row2 };
+        send(&mut win, PointerEvent::Moved(p.0, p.1));
+        frame(&mut win);
+    });
+    report(case, "Hover + Bild", ms(t), "ms");
+    let t = mean(runs, || {
+        k += 1;
+        let d = if k % 2 == 0 { -1.0 } else { 1.0 };
+        send(&mut win, PointerEvent::Wheel(row.0, row.1, d));
+        frame(&mut win);
+    });
+    report(case, "Rad + Bild", ms(t), "ms");
+    let t = mean(runs, || {
+        k += 1;
+        let p = if k % 2 == 0 { row } else { row2 };
+        send(
+            &mut win,
+            PointerEvent::Pressed(p.0, p.1, PointerButton::Left),
+        );
+        send(
+            &mut win,
+            PointerEvent::Released(p.0, p.1, PointerButton::Left),
+        );
+        frame(&mut win);
+    });
+    report(case, "Klick Zeile + Bild", ms(t), "ms");
+    // Gruppierung Interpret, dann Baumklicks (gefilterte Tabelle) und zurück auf „alle“
+    let groupings = super::mlwin::GROUPINGS.len();
+    let mut worst = Duration::ZERO;
+    let mut sum = Duration::ZERO;
+    for g in (0..groupings).rev().chain([1]) {
+        let (_, t) = timed(|| {
+            win.forms.ml.set_grouping(g);
+            frame(&mut win);
+        });
+        worst = worst.max(t);
+        sum += t;
+    }
+    report(
+        case,
+        "Gruppierung (Mittel)",
+        ms(sum / (groupings as u32 + 1)),
+        "ms",
+    );
+    report(case, "Gruppierung (längste)", ms(worst), "ms");
+    assert_eq!(win.forms.ml.grouping, 1);
+    assert_eq!(
+        win.ml().view.grouping,
+        crate::i18n::tr(super::mlwin::GROUPINGS[1].0),
+        "Ansicht nach der Gruppierung neu aufgebaut"
+    );
+    let f = host(&win);
+    let node = find(&f, tree_rect, |h| {
+        matches!(h, LibraryHit::TreeNode(_) | LibraryHit::TreeAll)
+    });
+    drop(f);
+    let t = mean(runs, || {
+        k += 1;
+        let p = if k % 2 == 0 {
+            node
+        } else {
+            (node.0, node.1 + 18)
+        };
+        send(
+            &mut win,
+            PointerEvent::Pressed(p.0, p.1, PointerButton::Left),
+        );
+        send(
+            &mut win,
+            PointerEvent::Released(p.0, p.1, PointerButton::Left),
+        );
+        frame(&mut win);
+    });
+    report(case, "Klick Baum + Bild", ms(t), "ms");
+    lib.shutdown();
+    drop(win);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "Messung, nur mit make bench-library"]
+fn bench_e_library_input() {
+    for n in [10_000, 50_000, 100_000] {
+        for embedded in [false, true] {
+            library_input_case(n, embedded);
+        }
+    }
+}
+
 #[test]
 #[ignore = "Messung, nur mit make bench"]
 fn bench_b_playlist_50k() {
@@ -823,4 +1021,287 @@ fn dir_kb(dir: &Path) -> u64 {
                 .sum()
         })
         .unwrap_or(0)
+}
+
+/// N5 (BUG-085), nachgestellt wie beim Projektinhaber: rund 500 echte Dateien auf der Platte
+/// (WAV mit ID3-Tags und eingebettetem Cover, je etwa 2 MB), eingelesen über den Musikordner,
+/// Skin JAM Dark, Bibliothek im eigenen Fenster, ein Titel spielt. Zeiten je Phase und je
+/// Eingabe, aufgeteilt in Takt (`tick`), Hauptfenster und Bibliotheksfenster.
+#[test]
+#[ignore = "Messung, nur mit make bench-library"]
+fn bench_f_library_files() {
+    use jam_render::window::{PointerButton, PointerEvent};
+    use jam_skin_engine::LibraryHit;
+    let n: usize = std::env::var("JAM_BENCH_FILES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(521);
+    let case = format!("F {n} Dateien JAMDark");
+    let case = case.as_str();
+    let dir = tmp("libfiles");
+    let root = dir.join("musik");
+    // Cover 600×600 (Rauschen, kaum komprimierbar → etwa 1 MB PNG)
+    let (_, t) = timed(|| {
+        let mut seed = 12345u32;
+        let rgba: Vec<u8> = (0..600 * 600 * 4)
+            .map(|k| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                if k % 4 == 3 {
+                    255
+                } else {
+                    (seed >> 16) as u8
+                }
+            })
+            .collect();
+        let png = jam_render::encode_png(600, 600, &rgba).unwrap();
+        for i in 0..n {
+            let (artist, album) = (i / 40, i / 10);
+            let d = root.join(format!("Interpret {artist}/Album {album}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let p = d.join(format!("{:02} Titel {i}.wav", i % 10 + 1));
+            // 44,1 kHz mono 16 Bit, 12 s ≈ 1 MB Audio
+            wav_tone(&p, 44_100, 120, &format!("Titel {i}"), 0.0, 0.0);
+            let fields = jam_tags::fileinfo::TagFields {
+                title: format!("Titel {i}"),
+                artist: format!("Interpret {artist}"),
+                album: format!("Album {album}"),
+                genre: format!("Genre {}", artist % 5),
+                year: format!("{}", 1980 + artist),
+                track: format!("{}", i % 10 + 1),
+                ..Default::default()
+            };
+            let cover = jam_tags::fileinfo::Cover {
+                mime: Some("image/png".into()),
+                data: png.clone(),
+            };
+            jam_tags::fileinfo::write_new(&p, &fields, Some(&cover)).unwrap();
+        }
+    });
+    report(case, "Dateien erzeugen", ms(t), "ms");
+    let total: u64 = walk_size(&root);
+    report(case, "Größe", total as f64 / 1048576.0, "MiB");
+    let tone = first_file(&root);
+    let (player, mut pipe) = Player::offline(AudioSpec::new(44_100, 1));
+    player.set_volume(0.0);
+    let mut session = Session::new(player, 1);
+    let id = session.playlists.create("Default");
+    session
+        .playlists
+        .get_mut(id)
+        .unwrap()
+        .add([jam_playlist::Entry::file(&tone)])
+        .unwrap();
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+    let built = jam_tools::theme::build(&theme).unwrap();
+    let data = jam_skin_format::write_jamps(&built.skin, &[3; 16])
+        .unwrap()
+        .data;
+    let (skin, _) = load_skin(&data).unwrap();
+    let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+    win.set_skin(Path::new("/nirgends/JAMDark.jamps"), None);
+    win.attach(session);
+    let (lib, _) = LibraryService::open(Some(dir.join("library.json")));
+    let lib = std::sync::Arc::new(lib);
+    win.set_library(lib.clone());
+    let (_, t) = timed(|| {
+        lib.set_folders(vec![root.clone()]);
+        assert!(lib.wait_idle(Duration::from_secs(600)));
+    });
+    report(case, "Einlesen (Hintergrund)", ms(t), "ms");
+    assert_eq!(lib.read(|l| l.len()), n);
+    win.moved((100, 100));
+    let main = win.initial_size();
+    win.render(main);
+    let ml_size = win.forms.library.as_ref().unwrap().size();
+    let (_, t) = timed(|| {
+        assert!(win.set_library_open(true));
+        win.extra_moved(ML_KEY, (100, 400));
+        win.tick();
+        win.render(main);
+        win.render_extra(ML_KEY, ml_size).unwrap();
+    });
+    report(case, "Öffnen bis erstes Bild", ms(t), "ms");
+    // Wiedergabe des ersten Titels (mit Cover)
+    assert!(win.live.as_mut().unwrap().session.play());
+    let mut buf = vec![0f32; 441];
+    for _ in 0..5 {
+        pipe.pull(&mut buf);
+        win.tick();
+    }
+    win.render(main);
+    win.render_extra(ML_KEY, ml_size).unwrap();
+    assert_eq!(win.ml().view.rows.len(), n);
+    let f = win.pane_form(ML_KEY).unwrap().clone();
+    let rr = f.library_rect(true).unwrap();
+    let tr = f.library_rect(false).unwrap();
+    let find = |f: &jam_skin_engine::Form, r: jam_render::Rect, want: fn(LibraryHit) -> bool| {
+        (r.y..r.bottom())
+            .find_map(|y| {
+                f.library_hit(r.x + 20, y)
+                    .filter(|h| want(*h))
+                    .map(|_| (r.x + 20, y))
+            })
+            .expect("Treffer")
+    };
+    let row = find(&f, rr, |h| matches!(h, LibraryHit::Row(_)));
+    let row2 = (row.0, row.1 + 25);
+    let node = find(&f, tr, |h| {
+        matches!(h, LibraryHit::TreeNode(_)) || h == LibraryHit::TreeAll
+    });
+    drop(f);
+    // Bild in Phasen: Takt, Hauptfenster, Bibliotheksfenster
+    let phases = std::cell::Cell::new([Duration::ZERO; 4]);
+    let count = std::cell::Cell::new(0u32);
+    let mut step = |win: &mut FormWindow,
+                    pipe: &mut jam_audio::OutputPipe,
+                    ev: Option<PointerEvent>,
+                    ev2: Option<PointerEvent>| {
+        pipe.pull(&mut buf);
+        let t0 = Instant::now();
+        if let Some(e) = ev {
+            win.extra_pointer(ML_KEY, e);
+        }
+        if let Some(e) = ev2 {
+            win.extra_pointer(ML_KEY, e);
+        }
+        let t1 = Instant::now();
+        win.tick();
+        let t2 = Instant::now();
+        win.render(main);
+        let t3 = Instant::now();
+        win.render_extra(ML_KEY, ml_size).unwrap();
+        let t4 = Instant::now();
+        let mut ph = phases.get();
+        ph[0] += t1 - t0;
+        ph[1] += t2 - t1;
+        ph[2] += t3 - t2;
+        ph[3] += t4 - t3;
+        phases.set(ph);
+        count.set(count.get() + 1);
+    };
+    // Aufschlüsselung des Bibliotheksbilds: Anordnen, Zeichnen, Trefferprüfung, Maße
+    {
+        let mut f = win.pane_form(ML_KEY).unwrap().clone();
+        let t = mean(10, || f.layout(ml_size));
+        report(case, "X: layout", ms(t), "ms");
+        let t = mean(10, || {
+            let mut s = jam_render::Surface::for_ui(ml_size.0, ml_size.1).unwrap();
+            f.render(&mut s);
+        });
+        report(case, "X: render", ms(t), "ms");
+        let t = mean(10, || {
+            let _ = f.library_hit(row.0, row.1);
+        });
+        report(case, "X: library_hit", ms(t), "ms");
+        let t = mean(10, || {
+            let _ = f.library_metrics();
+        });
+        report(case, "X: library_metrics", ms(t), "ms");
+    }
+    let runs = 20u32;
+    let out =
+        |label: &str, phases: &std::cell::Cell<[Duration; 4]>, count: &std::cell::Cell<u32>| {
+            let c = count.get().max(1);
+            let ph = phases.get();
+            let sum: Duration = ph.iter().sum();
+            report(case, &format!("{label}: gesamt"), ms(sum / c), "ms");
+            for (k, name) in ["Eingabe", "Takt", "Hauptfenster", "Bibliothek"]
+                .iter()
+                .enumerate()
+            {
+                report(case, &format!("{label}: {name}"), ms(ph[k] / c), "ms");
+            }
+            phases.set([Duration::ZERO; 4]);
+            count.set(0);
+        };
+    for _ in 0..runs {
+        step(&mut win, &mut pipe, None, None);
+    }
+    out("Leerlauf", &phases, &count);
+    for k in 0..runs {
+        let p = if k % 2 == 0 { row } else { row2 };
+        step(
+            &mut win,
+            &mut pipe,
+            Some(PointerEvent::Moved(p.0, p.1)),
+            None,
+        );
+    }
+    out("Hover", &phases, &count);
+    for k in 0..runs {
+        let d = if k % 2 == 0 { -1.0 } else { 1.0 };
+        step(
+            &mut win,
+            &mut pipe,
+            Some(PointerEvent::Wheel(row.0, row.1, d)),
+            None,
+        );
+    }
+    out("Rad", &phases, &count);
+    for k in 0..runs {
+        let p = if k % 2 == 0 { row } else { row2 };
+        step(
+            &mut win,
+            &mut pipe,
+            Some(PointerEvent::Pressed(p.0, p.1, PointerButton::Left)),
+            Some(PointerEvent::Released(p.0, p.1, PointerButton::Left)),
+        );
+    }
+    out("Klick Zeile", &phases, &count);
+    for k in 0..runs {
+        let p = if k % 2 == 0 {
+            node
+        } else {
+            (node.0, node.1 + 20)
+        };
+        step(
+            &mut win,
+            &mut pipe,
+            Some(PointerEvent::Pressed(p.0, p.1, PointerButton::Left)),
+            Some(PointerEvent::Released(p.0, p.1, PointerButton::Left)),
+        );
+    }
+    out("Klick Baum", &phases, &count);
+    let groupings = super::mlwin::GROUPINGS.len();
+    let mut worst = Duration::ZERO;
+    for g in (0..groupings).rev() {
+        let (_, t) = timed(|| {
+            win.forms.ml.set_grouping(g);
+            step(&mut win, &mut pipe, None, None);
+        });
+        worst = worst.max(t);
+    }
+    out("Gruppierung", &phases, &count);
+    report(case, "Gruppierung (längste)", ms(worst), "ms");
+    lib.shutdown();
+    drop(win);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn walk_size(d: &Path) -> u64 {
+    let mut s = 0;
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            s += walk_size(&p);
+        } else {
+            s += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    s
+}
+
+fn first_file(d: &Path) -> PathBuf {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(d)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    v.sort();
+    let p = v.remove(0);
+    if p.is_dir() {
+        first_file(&p)
+    } else {
+        p
+    }
 }

@@ -115,7 +115,7 @@ pub fn open_skin(path: &Path) -> Result<(FormWindow, Vec<String>), String> {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
-    let title = format!("JamPlayer – {name}");
+    let title = format!("JAM|Player – {name}");
     let content = jam_core::guard("Skin laden", || FormWindow::load(&skin, MAIN_FORM, title))
         .map_err(|m| err("msg.skin_unloadable", &m))?
         .map_err(|e| err("msg.skin_no_main_form", &e))?;
@@ -478,6 +478,7 @@ pub fn playback_state_cached(
             gains_db: eq.gains_db.iter().map(|&v| f64::from(v)).collect(),
             preamp_db: f64::from(eq.preamp_db),
             enabled: eq.enabled,
+            preset: eqwin::preset_of(&eq).map(str::to_owned),
         }),
         balance: f64::from(dsp.balance),
         equalizer_window: false,
@@ -1055,6 +1056,9 @@ pub struct FormWindow {
     /// Testzugang (V6): Kontextmenü an dieser Stelle des Hauptfensters öffnen, sobald es
     /// gezeichnet ist (`JAMPLAYER_TEST_MENU=x,y`; ohne Eingabegerät unter weston).
     test_menu: Option<(i32, i32)>,
+    /// BUG-091: Testzugang – Menübefehl nach dem ersten Bild (`JAMPLAYER_TEST_COMMAND`,
+    /// z. B. `about` oder `settings.about`; ohne Eingabegerät unter weston).
+    test_command: Option<String>,
     /// Hauptfenster schon einmal gezeichnet.
     rendered: bool,
     /// Immer im Vordergrund.
@@ -1087,6 +1091,9 @@ pub struct FormWindow {
     /// D0a: Druck auf den Kopf (Reiter) bzw. eine freie Fläche des eingebetteten Formulars;
     /// verlässt die Maus mit gedrückter Taste das Hauptfenster, wird abgedockt.
     detach_press: Option<(i32, i32)>,
+    /// BUG-083: abgelöste Playlist bündig an ihre Andockseite gezogen – im nächsten Takt
+    /// andocken
+    redock_pending: bool,
     /// Durchsichtiger Rand des letzten Bilds des Hauptfensters (U6).
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
@@ -1179,6 +1186,9 @@ impl FormWindow {
             menu_request: None,
             menu_parent: None,
             test_menu: test_menu_from_env(),
+            test_command: std::env::var(TEST_COMMAND_ENV)
+                .ok()
+                .filter(|v| !v.is_empty()),
             rendered: false,
             on_top: false,
             skin_path: None,
@@ -1194,6 +1204,7 @@ impl FormWindow {
             scale_restore: None,
             positions: false,
             detach_press: None,
+            redock_pending: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
             fold_docks: skin.compatibility_mode == Some(4)
@@ -1860,6 +1871,15 @@ impl WindowContent for FormWindow {
         self.edge_hit_at(key, x, y)
     }
 
+    fn cursor_hint(
+        &self,
+        key: Option<u64>,
+        x: i32,
+        y: i32,
+    ) -> Option<jam_render::window::CursorHint> {
+        self.ml_cursor_hint(key, x, y)
+    }
+
     fn visible_insets(&self, key: Option<u64>) -> jam_render::dock::Insets {
         self.insets_of(key)
     }
@@ -1888,6 +1908,8 @@ impl WindowContent for FormWindow {
         } else if self.visual_running() {
             Some(VIS_TICK)
         } else if self.menu.is_some()
+            // BUG-083: anstehendes Wiederandocken auch ohne sonstigen Takt
+            || self.redock_pending
             || self.chooser.is_some()
             || self.qfi_waiting()
             || self.tip_waiting()
@@ -1901,6 +1923,8 @@ impl WindowContent for FormWindow {
                 || self.desktop.is_some()
                 || self.library_busy()
                 || self.library_open()
+                // N0: eingebettete Bibliothek nachführen
+                || self.ml_embedded()
                 || self.sched_active()
                 || self.conv_active()
                 || self.rb_active()
@@ -1986,11 +2010,17 @@ impl WindowContent for FormWindow {
         if let Some(r) = self.detach_gesture(event) {
             return r;
         }
+        // N0 (BUG-082): eingebettete Bibliothek (Baum, Tabelle, Reiter, Teiler, Leisten)
+        if let Some(r) = self.ml_embedded_pointer(event) {
+            return r;
+        }
         let qfi = self.qfi_hover(None, event);
         let tip = self.tip_pointer(None, event);
         let resp = form_pointer(&mut self.form, event);
+        // N0: `ScrollBar` der eingebetteten Bibliothek
+        let ml_scrolled = self.ml_embedded_scroll();
         // Schnellsuche und Visualisierung (V4)
-        let search = self.sync_search();
+        let search = self.sync_search() | ml_scrolled;
         self.visual_mode_changed(resp.visual_mode);
         // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
         if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
@@ -2022,6 +2052,16 @@ impl WindowContent for FormWindow {
         if self.rendered && self.menu.is_none() {
             if let Some((x, y)) = self.test_menu.take() {
                 self.menu_request = Some((MenuRequest::PlaylistContext(x, y), None));
+            }
+            if let Some(c) = self.test_command.take() {
+                if c == "settings.about" {
+                    self.open_settings();
+                    if let Some(p) = self.prefs.as_mut() {
+                        p.page = crate::settingswin::Page::About;
+                    }
+                } else {
+                    self.run_menu_command(&c);
+                }
             }
         }
         if self.menu.is_none() || self.forms.ml.menu_request.is_some() {
@@ -2240,6 +2280,10 @@ impl WindowContent for FormWindow {
                 ..Reaction::default()
             };
         }
+        // BUG-083: abgelöste Playlist an ihrer Andockseite eingerastet
+        if let Some(r) = self.take_redock() {
+            return r;
+        }
         // gespeichertes „Immer im Vordergrund“ (V5)
         let on_top = self.pending_on_top.take();
         // Schlaftimer „JamPlayer beenden“ (X3)
@@ -2384,6 +2428,9 @@ impl FormWindow {
                 Key::Left => MenuKey::Left,
                 Key::Right => MenuKey::Right,
                 Key::Enter => MenuKey::Enter,
+                // N0 (BUG-082): Escape schließt das oberste Menü auch als Taste (Fenster mit
+                // eigener Tastatur, Bibliotheksfenster)
+                Key::Escape => MenuKey::Escape,
                 _ => return Reaction::default(),
             };
             let o = st.key(k);
@@ -2579,7 +2626,7 @@ impl Live {
                 "acPlayerShuffle" => {
                     let mut m = s.nav.mode();
                     m.shuffle = !m.shuffle;
-                    s.nav.set_mode(m);
+                    s.set_mode(m);
                 }
                 "acEqualizerSwitch" | "acEqualizerSwitch.State" | "prvEqualizer.Enabled" => {
                     eqwin::change_dsp(s, |d| {
@@ -2595,7 +2642,7 @@ impl Live {
                     } else {
                         Repeat::Off
                     };
-                    s.nav.set_mode(m);
+                    s.set_mode(m);
                 }
                 _ => {}
             },
@@ -2746,6 +2793,9 @@ pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";
 pub fn debug_enabled() -> bool {
     std::env::var_os(DEBUG_ENV).is_some_and(|v| !v.is_empty() && v != "0")
 }
+
+/// Umgebungsvariable des Testzugangs für Menübefehle (BUG-091, Wayland-Test ohne Eingabegerät).
+pub const TEST_COMMAND_ENV: &str = "JAMPLAYER_TEST_COMMAND";
 
 /// Umgebungsvariable des Testzugangs für Menüs (V6, Wayland-Test ohne Eingabegerät).
 pub const TEST_MENU_ENV: &str = "JAMPLAYER_TEST_MENU";
@@ -4060,6 +4110,40 @@ mod tests {
         assert_eq!((m.folders.len(), m.count), (1, 1));
         lib.shutdown();
         assert!(dir.join("library/library.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-092: Wiederholen und Zufall wirken sofort – Knopfzustand und der schon vorab
+    /// eingereihte nächste Titel (Ende des laufenden Titels); „Weiter“ folgt dem neuen Plan.
+    #[test]
+    fn repeat_and_shuffle_apply_at_once() {
+        let (mut win, dir) = playlist_window("bug092");
+        act(&mut win, "acPlayerPlayPause");
+        use jam_playlist::ItemRef;
+        let sess = |w: &FormWindow| -> (Option<ItemRef>, Option<ItemRef>) {
+            let s = &w.live.as_ref().unwrap().session;
+            (s.nav.current(), s.enqueued())
+        };
+        let (cur, next) = sess(&win);
+        let cur = cur.expect("spielt");
+        assert!(next.is_some_and(|n| n != cur), "{next:?}");
+        act(&mut win, "acPlayerRepeat");
+        assert!(win.state().repeat, "Knopf sofort an");
+        assert_eq!(
+            sess(&win).1,
+            Some(cur),
+            "Titelwiederholung gilt am Ende dieses Titels"
+        );
+        act(&mut win, "acPlayerRepeat");
+        assert!(!win.state().repeat);
+        assert_eq!(sess(&win).1, next);
+        act(&mut win, "acPlayerShuffle");
+        assert!(win.state().shuffle, "Knopf sofort an");
+        let planned = {
+            let s = &mut win.live.as_mut().unwrap().session;
+            s.nav.peek(jam_playlist::Advance::Auto, &s.playlists)
+        };
+        assert_eq!(sess(&win).1, planned, "eingereiht nach dem neuen Modus");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

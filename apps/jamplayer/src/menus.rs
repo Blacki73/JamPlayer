@@ -61,7 +61,7 @@ pub type ChooserRx = Receiver<(AfterChoose, Choice)>;
 /// Einstellungen).
 pub fn about_text() -> String {
     format!(
-        "JamPlayer {}\n{}",
+        "JAM|Player {}\n{}",
         env!("CARGO_PKG_VERSION"),
         crate::settingswin::about_lines().join("\n")
     )
@@ -574,7 +574,7 @@ impl FormWindow {
         // als Popup, V6)
         // W2: Musikbibliothek (Haken = Fenster offen); S8 (BUG-066): eingebettet der Bereich
         // `MusicLibraryFrame` (Haken = sichtbar)
-        let docked_lib = self.form.docked_shown(super::mlwin::ML_FORM);
+        let docked_lib = self.form.docked_shown(&self.ml_docked_name());
         v.push(
             with_key(
                 MenuItem::new("library", tr("menu.library")),
@@ -736,6 +736,12 @@ impl FormWindow {
                 Reaction::default()
             }
             MenuOutcome::Chosen(id) => {
+                // N6: angehakte Kästchen (Filter der Bibliothek) vor dem Schließen merken
+                self.forms.ml.menu_checked = self
+                    .menu
+                    .as_mut()
+                    .map(|m| m.take_checked())
+                    .unwrap_or_default();
                 self.menu = None;
                 self.run_menu_command(&id)
             }
@@ -803,8 +809,9 @@ impl FormWindow {
             }
             "library" => {
                 // S8 (BUG-066): eingebettete Bibliothek wie der Knopf `MusicLibraryFrame.Visible`
-                if self.form.docked_shown(super::mlwin::ML_FORM).is_some() {
-                    let a = format!("{}.Visible", super::mlwin::ML_FORM);
+                let name = self.ml_docked_name();
+                if self.form.docked_shown(&name).is_some() {
+                    let a = format!("{name}.Visible");
                     self.window_command(&a, &mut r);
                 } else {
                     let open = !self.library_open();
@@ -1214,6 +1221,11 @@ impl FormWindow {
         self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;
+        // BUG-083: ablösbares Formular des neuen Skins (vorher blieb das des bisherigen, nach
+        // einem Wechsel mit abgelöster Playlist war die neue nicht mehr abdockbar)
+        self.pl = new.pl;
+        self.detach_press = None;
+        self.redock_pending = false;
         self.form.set_visual_mode(visual);
         self.search = crate::textedit::TextEdit::default();
         self.eq = new.eq;

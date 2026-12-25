@@ -330,7 +330,13 @@ pub struct EqualizerValues {
     pub preamp_db: f64,
     /// Equalizer eingeschaltet (`prvEqualizer.Enabled`, `acEqualizerSwitch.State`).
     pub enabled: bool,
+    /// BUG-093: Name der gewählten Voreinstellung (`prvEqualizer.Preset`); `None` = von Hand
+    /// eingestellt ([`EQ_CUSTOM_PRESET`]).
+    pub preset: Option<String>,
 }
+
+/// Text von `prvEqualizer.Preset` ohne gewählte Voreinstellung (`skin-text.md` §1.2).
+pub const EQ_CUSTOM_PRESET: &str = "User defined preset";
 
 /// Inhalt der aktiven Playlist für die Liste `Playlist` (`skin-list-controls.md` §3.6).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -623,6 +629,11 @@ impl PlaybackState {
             r.set_slider("prvEqualizer", "Preamp", p(eq.preamp_db));
             r.set_toggle("prvEqualizer", "Enabled", eq.enabled);
             r.set_toggle("acEqualizerSwitch", "State", eq.enabled);
+            r.set_display(
+                "prvEqualizer",
+                "Preset",
+                TextValue::Text(eq.preset.clone().unwrap_or_else(|| EQ_CUSTOM_PRESET.into())),
+            );
         }
         // Balance (§12): p = (b + 100) / 200, hier b in −1 … +1
         r.set_slider(
@@ -994,6 +1005,32 @@ mod tests {
             index: 1,
             ..TrackData::default()
         }
+    }
+
+    /// BUG-093: `prvEqualizer.Preset` = Name der Voreinstellung, ohne „User defined preset“.
+    #[test]
+    fn eq_preset_display() {
+        let mut s = PlaybackState {
+            equalizer: Some(EqualizerValues {
+                preset: Some("Rock".into()),
+                ..EqualizerValues::default()
+            }),
+            ..PlaybackState::default()
+        };
+        let d = |s: &PlaybackState| {
+            s.pin_source()
+                .display_value("prvEqualizer", None, "Preset")
+                .unwrap()
+                .display()
+        };
+        assert_eq!(d(&s), "Rock");
+        s.equalizer.as_mut().unwrap().preset = None;
+        assert_eq!(d(&s), EQ_CUSTOM_PRESET);
+        assert_eq!(
+            d(&PlaybackState::default()),
+            EQ_CUSTOM_PRESET,
+            "Ruhezustand"
+        );
     }
 
     /// §11: pausiert bei 5,53 s im 95-s-Titel.

@@ -193,6 +193,9 @@ INFO = [F_ARTIST, F_ALBUM, F_GENRE, F_TECH]
 # ---------------------------------------------------------------- Hauptfenster (§5.1)
 W, H_TOP, H_BOTTOM, W_RIGHT, H_MAIN = 560, 28, 68, 36, 230
 H_INFO = H_MAIN - H_TOP - H_BOTTOM
+# BUG-094: Spektrumanzeige (ACS5 `SpectrumDisplay`): 24 Bänder je 2 px + 1 px Abstand
+SPEC_BANDS = 24
+SPEC_W = SPEC_BANDS * 3 - 1
 W_INFO = W - W_RIGHT
 
 
@@ -250,18 +253,20 @@ def main_form():
         bar.append(button(name, img, 6, 3 + 26 * k, 24, 24, (src, p),
                           toggle=(src, pin or 'State')))
     right = container('mfRightBar', 'laRight', f'{W_RIGHT},0', controls=bar)
-    tw = W_INFO - 152 - 40
+    # BUG-094 (§5.1 v0.3): Spektrumanzeige links neben der Pegelanzeige
+    tw = W_INFO - 152 - 40 - SPEC_W - 8
+    TEXT_RIGHT = 40 + SPEC_W + 8
     lines = [
         text('mfTitle', 152, 8, tw, 22, ('prvPlayingFileInfo', 'FileInfo'), F_TITLE, -14,
-             'Text', True, '1,1,1,0', 40),
+             'Text', True, '1,1,1,0', TEXT_RIGHT),
         text('mfLine2', 152, 32, tw, 18, ('prvPlayingFileInfo', 'FileInfo'), nth(0, INFO), -12,
-             'Text', False, '1,1,1,0', 40),
+             'Text', False, '1,1,1,0', TEXT_RIGHT),
         text('mfLine3', 152, 52, tw, 18, ('prvPlayingFileInfo', 'FileInfo'), nth(1, INFO), -12,
-             'Text2', False, '1,1,1,0', 40),
+             'Text2', False, '1,1,1,0', TEXT_RIGHT),
         text('mfLine4', 152, 72, tw, 16, ('prvPlayingFileInfo', 'FileInfo'), nth(2, INFO), -11,
-             'Text2', False, '1,1,1,0', 40),
+             'Text2', False, '1,1,1,0', TEXT_RIGHT),
         text('mfLine5', 152, 90, tw, 16, ('prvPlayingFileInfo', 'FileInfo'), nth(3, INFO), -11,
-             'Text2', False, '1,1,1,0', 40),
+             'Text2', False, '1,1,1,0', TEXT_RIGHT),
     ]
     rating = control('Rating', 'mfRating', place(152, 110, 70, 14), P('Skin', 'Rate.Star'),
                      binds(link('prvPlayingFileInfo', 'Mark', 'DisplayValue'),
@@ -275,7 +280,12 @@ def main_form():
     cover = control('CoverArtDisplay', 'mfCover', place(12, 3, 128, 128),
                     P('Skin', 'Cover.Placeholder'), P('ContentOffsets', '1,1,1,1'),
                     binds(link('prvPlayingFileInfo', 'CoverArt', 'DisplayValue')))
-    info = container('mfInfo', 'laClient', controls=[cover, *lines, rating, meter])
+    spectrum = control('SpectrumDisplay', 'mfSpectrum',
+                       place(0, 12, SPEC_W, 110, '0,1,1,0', 12 + 16 + 8),
+                       P('ColumnsCount', str(SPEC_BANDS)), P('ColumnsIndent', '1'),
+                       P('Source', 'ssCommon'), color('Color', 'Accent2'),
+                       color('PeakColor', 'Accent1'))
+    info = container('mfInfo', 'laClient', controls=[cover, *lines, rating, spectrum, meter])
     main = container('mfMain', 'laTop', f'{W},{H_MAIN}', f'0,{H_MAIN}', texture='Window.Frame',
                      items=[title, bottom, right, info])
     site = item('LayoutDockSite', 'PlaylistFrameSite', [
@@ -361,11 +371,21 @@ MW, MH = 760, 480
 
 
 def ml_form():
+    # BUG-077: alle Angaben der Liste unter `Style` (skin-list-controls.md §3.1), die Farben
+    # beim Baum zusätzlich unter `StyleTreeList` (Rückfrage 509) – sonst nimmt die
+    # Referenzumgebung ihre hellen Vorgaben
+    def colors():
+        return [color('BackgroundColor', 'Surface'), color('RowColor1', 'Surface'),
+                color('RowColor2', 'Window'), color('RowColorText', 'Text'),
+                color('RowColorSelectedText', 'Text'), color('RowColorFocusedText', 'Text'),
+                color('RowColorDisabledText', 'Disabled'), color('GridColor', 'Line'),
+                color('BorderColor', 'Line')]
+
     def lst(link_name, name, w, h):
-        return control(None, name, place(0, 0, w, h, '1,1,1,1'),
+        tree = [P('StyleTreeList', None, *colors())] if link_name == 'MLGroupingTree' else []
+        return control(None, name, place(0, 0, w, h, '1,1,1,1'), P('Style', None,
                        P('Borders', ''), P('GridLines', ''), P('ParentBackground', 'False'),
-                       color('BackgroundColor', 'Surface'), color('RowColor1', 'Surface'),
-                       color('RowColor2', 'Window'), font('Font', -12, 'Text'),
+                       *colors(), font('Font', -12, 'Text'),
                        font('ColumnHeaderFont', -10, 'Text2', True),
                        font('AlphabeticIndexCellFont', -11, 'Text2'),
                        font('AlphabeticIndexCellFontSelected', -11, 'Window', True),
@@ -375,12 +395,10 @@ def ml_form():
                        P('ColumnHeaderFilterButton', 'ML.Filter'),
                        P('RowContentOffsets', None, P('Left', value='6'), P('Top', value='3'),
                          P('Right', value='6'), P('Bottom', value='3')),
-                       color('RowColorText', 'Text'), color('RowColorSelectedText', 'Text'),
-                       color('RowColorFocusedText', 'Text'), color('GridColor', 'Line'),
                        P('TextureBackgroundHorz', 'Scroll.Track'),
                        P('TextureThumbHorz', 'Scroll.ThumbH'),
                        P('TextureBackgroundVert', 'Scroll.TrackV'),
-                       P('TextureThumbVert', 'Scroll.Thumb'),
+                       P('TextureThumbVert', 'Scroll.Thumb')), *tree,
                        link_=link_name)
     head = container('mlHead', 'laTop', '0,36', color_id='Window', controls=[
         control('TabControl', 'mlSources', place(8, 5, 360, 26),
@@ -591,9 +609,17 @@ def schema():
         P('TextureSeparator', 'Menu.Separator'), P('Glyphs', 'MenuImages'),
     ])
     res = E('resources', {}, [resource(c, v) for c, v in COLORS])
-    forms = E('forms', {}, [E('form', {'name': f}) for f in
-                            ['AIMPMainForm', 'PlaylistFrame', 'EqualizerFrame',
-                             'MusicLibraryFrame', 'InfoBoxWindow', 'QFI', 'TrayControl']])
+    # Antwort 532: Nebenfenster beim ersten Laden verborgen, im Menü geführt, am Hauptfenster
+    def form(name, display=None):
+        if display is None:
+            return E('form', {'name': name})
+        return E('form', {'name': name, 'master': 'AIMPMainForm'}, [E('properties', {}, [
+            P('InitialVisible', 'False'), P('RegisterInMenu', 'True'),
+            P('DisplayName', display)])])
+    forms = E('forms', {}, [
+        form('AIMPMainForm'), form('PlaylistFrame'), form('EqualizerFrame', 'Equalizer'),
+        form('MusicLibraryFrame', 'Music Library'), form('InfoBoxWindow', 'Information Box'),
+        form('QFI'), form('TrayControl')])
     root = E('skin', {}, [E('properties', {}, [res, menu]), forms])
     write('Schema', root)
 
@@ -743,7 +769,8 @@ def theme_xml():
     add('ML.IndexCell', 'shapes/ml-cell.svg', '40,20', 'bg="none,Hover,Accent1,Accent1L"',
         '6,6,6,6')
     add('ML.ColumnHeader', 'shapes/ml-header.svg', '40,24', '', '6,6,6,6')
-    add('ML.Filter', 'shapes/ml-filter.svg', '10,10', 'fg="Disabled"')
+    # N6: Einzelbild 1 = wirksamer Filter (Akzentfarbe, skin-library.md §3a)
+    add('ML.Filter', 'shapes/ml-filter.svg', '10,10', 'fg="Disabled,Accent1"')
     add('Scroll.Track', 'shapes/scroll-track.svg', '24,8', '', '2,0,2,0')
     add('Scroll.TrackV', 'shapes/scroll-track-v.svg', '8,24', '', '0,2,0,2')
     add('Scroll.ThumbH', 'shapes/scroll-thumb-h.svg', '24,8', 'fg="Line"', '5,0,5,0')
@@ -772,9 +799,9 @@ def theme_xml():
 <!-- JAM Dark: mitgelieferter Standard-Skin (docs/spec/theme-jamdark.md). Eigene Arbeit,
      GPL-3.0-or-later; eingebettete Schrift Noto Sans unter OFL-1.1 (fonts/OFL.txt).
      Bauen: make themes (jam-theme build themes/jamdark target/themes). -->
-<theme name="JAM Dark" author="JamPlayer-Projekt" version="1.0" license="GPL-3.0-or-later"
+<theme name="JAM Dark" author="JAM|Player-Projekt" version="1.0" license="GPL-3.0-or-later"
        file="JAMDark.jamps" extensions="jam.LevelMeter" dpi="96,120,144,192">
-  <description>Dunkler, ruhiger Standard-Skin von JamPlayer.
+  <description>Dunkler, ruhiger Standard-Skin von JAM|Player.
     Kompaktes Hauptfenster mit Titelinformation und Pegelanzeige, andockbare Playlist.</description>
   <colors>
 {chr(10).join(f'    <color id="{c}" value="{v}"/>' for c, v in COLORS)}

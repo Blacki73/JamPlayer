@@ -1,5 +1,100 @@
 # Änderungen
 
+## 0.14.0 – Testversion „Bibliothek“ (2026-12-25)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.13.0. Neu in der Sitzung sind
+Sortierung, Spaltenfilter und Spaltenbreiten der Musikbibliothek je Ansicht
+(`library_columns`); ältere Versionen übergehen das Feld.
+
+Schwerpunkt: Musikbibliothek – eingebettet in M5 voll bedienbar (BUG-082), Spaltenköpfe mit
+Sortieren und Filtern, flüssig auch mit großen Sammlungen (BUG-085) –, Anzeigename „JAM|Player“
+(BUG-078), JAM Dark mit eigenen Farben und Startzuständen (BUG-077), dazu die Rückmeldungen zur
+Prüfliste 0.13.0 (BUG-079 bis BUG-084).
+
+### Behoben
+
+- **Eingebettete Musikbibliothek (BUG-082, Rest):** Liegt die Bibliothek im Hauptfenster (z. B.
+  M5), wird sie beim Start geladen; Reiter, Baum, Tabelle, Teiler, Bildlauf und
+  Gruppierungswahl reagieren dort wie im eigenen Fenster, die Gruppierung führt ihre
+  Beschriftung nach. Escape schließt offene Popup-Menüs. Die Bibliothek wird an Baum und
+  Tabelle erkannt, nicht am Formularnamen (M5: Formular `ml`).
+- **Anzeigename (BUG-078):** überall „JAM|Player“ (Fenster, Menüs, Dialoge, Hilfe,
+  `--version`, Desktop-Einträge, Infobereich, MPRIS). Befehl, Pakete und Pfade heißen weiter
+  `jamplayer`.
+- **Bibliothek flüssig (BUG-085):** Überfahren, Rollen und Klicken in der Musikbibliothek
+  zeichnen in wenigen Millisekunden statt 100–250 ms (Schriftmaße, gekürzte Zellen und
+  Trefferprüfung zwischengespeichert, Zeichnen von Flächen und Bildern beschleunigt). Gilt
+  auch für alle anderen Fenster mit viel Text.
+- **JAM Dark (BUG-077):** Die Farben von Bibliotheksbaum und -tabelle stehen ausdrücklich im
+  Skin (`Style`/`StyleTreeList`), damit auch die ACS5-Fassung dunkel bleibt. Equalizer,
+  Musikbibliothek und Infobox sind beim ersten Laden verborgen und im Menü geführt
+  (`InitialVisible`/`RegisterInMenu` im Schema).
+- Aus den Rückmeldungen zur Prüfliste 0.13.0:
+  - **Schrift skaliert glatt (BUG-079):** In skalierten Fenstern richtet sich die Glättung nach
+    der entstehenden Pixelgröße; Schriften mit eingebetteten Bitmaps werden aus den Konturen
+    gezeichnet statt hochgerechnet. Gilt für Skins, Dialoge und den Skin-Editor.
+  - **Tastenkürzel ohne Kästchen (BUG-084):** Pfeiltasten heißen jetzt „Pfeil hoch“ usw.
+  - **Andocken (BUG-083):** Die abgelöste Playlist dockt wieder an, wenn man sie an die Seite des
+    Hauptfensters zieht, an der sie angedockt war (Rückfrage 530). Nach einem Skinwechsel ist die
+    Playlist des neuen Skins wieder abdockbar.
+  - **Abdocken ohne Loch (BUG-082):** Liegt die Playlist neben der Bibliothek in einem eigenen
+    Behälter, nimmt die Bibliothek nach dem Abdocken den Platz ein; keine durchsichtige Fläche
+    mehr.
+  - **Skin-Editor (BUG-081):** Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt
+    sich an der Trennlinie breiter und schmaler ziehen, Schreibmarke im leeren Filterfeld.
+- Aus den Rückmeldungen zur Prüfliste 0.14.0:
+  - **M5: „Playlist abdocken“ (BUG-086):** löst wieder die Playlist und nicht die eingebettete
+    Bibliothek; die Bibliothek wird nie als Playlist abgedockt.
+  - **Wiederandocken durch Ziehen (BUG-089):** wirkt auch nach einem Neustart mit abgelöster
+    Playlist, nach Abdocken über das Menü und beim Ziehen am Fensterrand. Wiederandocken stellt
+    die Aufteilung von vor dem Abdocken wieder her (M5: Playlist wieder neben der Bibliothek in
+    alter Breite); bei ACS5-Skins kehrt auch die vorher gewählte Fenstergröße zurück.
+  - **Wiederholen und Zufall (BUG-092):** gelten sofort, auch für den schon vorgemerkten nächsten
+    Titel am Ende des laufenden.
+  - **Equalizer-Voreinstellung (BUG-093):** Die Auswahl zeigt den Namen der gewählten
+    Voreinstellung, erst nach Verstellen eines Reglers „benutzerdefiniert“ (Skin:
+    „User defined preset“).
+  - **Bildlaufleiste am Gruppierungsbaum (BUG-087):** wie an der Tabelle, mit Ziehen, Klick in die
+    Spur und Mausrad, im eigenen Fenster und eingebettet; in JAM Dark dunkel.
+  - **„Über“ macht den Player nicht mehr träge (BUG-091):** Ein offenes Meldungsfenster brach
+    seinen Text bei jedem Takt neu um; beim langen „Über“-Text kostete das spürbar Rechenzeit.
+    Die Größe wird jetzt einmal berechnet.
+  - **Skin-Editor (BUG-088):** übernimmt die Skalierung des Players (`ui_scale`) oder
+    `--scale auto|PROZENT`; die Schrift der Oberfläche ist immer geglättet.
+
+### Neu
+
+- **Spaltenköpfe der Musikbibliothek:** Klick auf einen Spaltenkopf sortiert aufsteigend,
+  erneut absteigend, ein dritter Klick hebt die Sortierung auf (Pfeil im Kopf). Der Filterknopf
+  öffnet eine Liste aller Werte der Spalte mit Kästchen, „alle“, OK und Abbrechen; ein
+  wirksamer Filter färbt das Symbol, der Zähler folgt. Sortierung und Filter gelten je Ansicht
+  und bleiben in der Sitzung erhalten, im eigenen Fenster und eingebettet.
+- **Logo auf der Seite „Über“ (BUG-080).**
+- **Spaltenbreiten der Musikbibliothek (BUG-090):** Ziehen an der Grenze zweier Spaltenköpfe
+  (Mauszeiger ↔) ändert die Breite, mindestens 24 px; je Ansicht in der Sitzung gemerkt.
+- **JAM Dark mit Spektrumanzeige (BUG-094):** 24 Bänder rechts neben den Titelinformationen,
+  links neben der schmalen Pegelanzeige; als ACS5-Element auch im Export.
+
+### Pakete
+
+- `make dist` legt den mitgelieferten Skin zusätzlich als `JAMDark-<version>.jamps` nach
+  `dist/` und führt ihn in `SHA256SUMS`.
+
+### Bekannte Grenzen
+
+- Tastatur und Schnellsuche-Tasten der Bibliothek wirken eingebettet noch nicht, nur im
+  eigenen Fenster.
+- Ein eigenes (nicht eingedocktes) Bibliotheksfenster wird nur unter dem Namen
+  `MusicLibraryFrame` erkannt.
+- Das erste Öffnen der Bibliothek baut die Ansicht noch im Ereignisablauf auf (bei 50 000
+  Einträgen etwa 150 ms, bei 100 000 etwa 300 ms).
+- Spaltenköpfe: Bildfolge des Sortierpfeils und Akzentfarbe des Filtersymbols nach der
+  Übergangslösung zu Rückfrage 534; das Filter-Popup ist ein Menü mit Kästchen (ohne
+  Einklapp-Pfeil).
+- JAM Dark als ACS5 in der Referenzumgebung (vom Spec-Team geprüft): Bibliothekslisten dunkel,
+  Equalizer/Bibliothek/Infobox beim ersten Laden verborgen; die waagerechte Bildlaufleiste der
+  Bibliothekstabelle erscheint dort noch hell.
+
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0. Neu in `settings.json` ist

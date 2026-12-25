@@ -254,6 +254,39 @@ impl Panes {
         if let Some(g) = l.library_grouping {
             self.ml.set_grouping(g);
         }
+        // N6: Sortierung und Filter je Ansicht
+        self.ml.columns = l
+            .library_columns
+            .iter()
+            .filter_map(|(k, c)| {
+                let (s, g) = k.split_once(':')?;
+                let st = super::mlwin::ColumnState {
+                    sort: c.sort.filter(|s| s.0 < jam_skin_engine::ML_COLUMNS.len()),
+                    hidden: c
+                        .hidden
+                        .iter()
+                        .map(|(c, v)| (*c, v.iter().cloned().collect()))
+                        .collect(),
+                };
+                Some(((s.parse().ok()?, g.parse().ok()?), st))
+            })
+            .collect();
+        // BUG-090: Spaltenbreiten je Ansicht
+        self.ml.widths = l
+            .library_columns
+            .iter()
+            .filter(|(_, c)| !c.widths.is_empty())
+            .filter_map(|(k, c)| {
+                let (s, g) = k.split_once(':')?;
+                let w = c
+                    .widths
+                    .iter()
+                    .filter(|(c, _)| **c < jam_skin_engine::ML_COLUMNS.len())
+                    .map(|(c, w)| (*c, (*w).max(jam_skin_engine::ML_COLUMN_MIN_WIDTH)))
+                    .collect();
+                Some(((s.parse().ok()?, g.parse().ok()?), w))
+            })
+            .collect();
         self.qfi_enabled = !l.quick_info_off;
         self.tray_pin = l.tray_pinned;
         self.tray_on_top = l.tray_on_top;
@@ -277,6 +310,33 @@ impl Panes {
         }
         l.library_split = self.ml.split;
         l.library_grouping = (self.ml.grouping != 0).then_some(self.ml.grouping);
+        l.library_columns = self
+            .ml
+            .columns
+            .iter()
+            .filter(|(_, c)| c.sort.is_some() || !c.hidden.is_empty())
+            .map(|((s, g), c)| {
+                (
+                    format!("{s}:{g}"),
+                    jam_session::state::LibraryColumns {
+                        sort: c.sort,
+                        hidden: c
+                            .hidden
+                            .iter()
+                            .map(|(c, v)| (*c, v.iter().cloned().collect()))
+                            .collect(),
+                        widths: Default::default(),
+                    },
+                )
+            })
+            .collect();
+        // BUG-090: Spaltenbreiten je Ansicht dazu
+        for ((s, g), w) in self.ml.widths.iter().filter(|(_, w)| !w.is_empty()) {
+            l.library_columns
+                .entry(format!("{s}:{g}"))
+                .or_default()
+                .widths = w.clone();
+        }
         l.quick_info_off = !self.qfi_enabled;
         l.tray_pinned = self.tray_pin;
         l.tray_on_top = self.tray_on_top;

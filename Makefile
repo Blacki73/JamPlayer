@@ -209,8 +209,10 @@ appimage: dist-build themes
 dist: deb appimage
 	packaging/check-dist.sh
 	# nur die Pakete der aktuellen Version (ältere in dist/ bleiben außen vor, F7)
-	v=$$(packaging/common/version.sh) && cd dist && \
-	  sha256sum *_$$v-*.deb *-$$v-*.AppImage > SHA256SUMS && cat SHA256SUMS
+	# N3: der mitgelieferte Skin zusätzlich als eigene Datei JAMDark-<version>.jamps
+	v=$$(packaging/common/version.sh) && \
+	  install -m644 $(THEMES_OUT)/JAMDark.jamps dist/JAMDark-$$v.jamps && cd dist && \
+	  sha256sum *_$$v-*.deb *-$$v-*.AppImage JAMDark-$$v.jamps > SHA256SUMS && cat SHA256SUMS
 
 # --- Referenzumgebung des Spec-Teams (AIMP unter Wine), siehe docs/cleanroom/REFERENZUMGEBUNG.md
 REF_IMAGE ?= jam-spec-ref
@@ -264,6 +266,11 @@ bench-library:
 	  target/release/examples/library-bench gen $$n $(BENCH_DIR)/library-$$n.json || exit 1; \
 	  target/release/examples/library-bench load $(BENCH_DIR)/library-$$n.json || exit 1; \
 	done
+	# N5 (BUG-085): Bedienung der Bibliothek im Player (eigenes Fenster und eingebettet)
+	$(CARGO) test --release -p jamplayer --bin jamplayer -- --ignored --nocapture \
+	  --test-threads=1 --exact skinwin::bench::bench_e_library_input
+	$(CARGO) test --release -p jamplayer --bin jamplayer -- --ignored --nocapture \
+	  --test-threads=1 --exact skinwin::bench::bench_f_library_files
 
 # Werkzeuge für den Bildvergleich (Phase 5): skin-render, png-compare
 .PHONY: skin-tools

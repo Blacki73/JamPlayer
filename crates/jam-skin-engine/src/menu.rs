@@ -82,6 +82,21 @@ pub struct MenuItem {
     pub submenu: Option<Vec<MenuItem>>,
     /// Trennlinie
     pub separator: bool,
+    /// N6: Kästchen, das ein Klick umschaltet, ohne das Menü zu schließen (Filter der
+    /// Bibliothek, `skin-library.md` §3a)
+    pub toggle: Toggle,
+}
+
+/// N6: Art eines umschaltbaren Eintrags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Toggle {
+    /// gewöhnlicher Befehl
+    #[default]
+    No,
+    /// eigenes Kästchen
+    Item,
+    /// „alle“: setzt bzw. löscht alle Kästchen des Menüs; angehakt, wenn alle angehakt sind
+    All,
 }
 
 impl MenuItem {
@@ -120,6 +135,13 @@ impl MenuItem {
     /// mit Haken bzw. Radio-Punkt, falls `on`
     pub fn mark(mut self, mark: Mark, on: bool) -> MenuItem {
         self.mark = if on { mark } else { Mark::None };
+        self
+    }
+
+    /// N6: als Kästchen (Haken nach `on`), das ein Klick umschaltet, ohne zu schließen
+    pub fn toggle(mut self, kind: Toggle, on: bool) -> MenuItem {
+        self.toggle = kind;
+        self.mark = if on { Mark::Check } else { Mark::None };
         self
     }
 
@@ -194,6 +216,7 @@ fn default_font(color: u32) -> TextStyle {
         bitmaps: true,
         mono_hinting: false,
         embedded_fonts: true,
+        smooth: false,
     }
 }
 
@@ -634,9 +657,57 @@ pub struct MenuStack {
     /// Verweilen über (Ebene, Eintrag) seit …: danach Untermenüs dieser Ebene anpassen.
     pending: Option<(usize, Option<usize>, Instant)>,
     generation: u64,
+    /// N6: angehakte Kästchen ([`Toggle::Item`]) des Menüs, aus dem zuletzt ein Befehl kam
+    checked: Vec<String>,
 }
 
 impl MenuStack {
+    /// N6: Kennungen der angehakten Kästchen beim zuletzt gewählten Befehl (z. B. „OK“).
+    pub fn take_checked(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.checked)
+    }
+
+    /// N6: Kästchen `k` der Ebene `level` umschalten; „alle“ setzt alle, die übrigen führen
+    /// „alle“ nach.
+    fn toggle_item(&mut self, level: usize, k: usize) -> MenuOutcome {
+        let Some(m) = self.levels.get_mut(level) else {
+            return MenuOutcome::Nothing;
+        };
+        let on = m.items[k].mark != Mark::Check;
+        let set = |i: &mut MenuItem, on: bool| i.mark = if on { Mark::Check } else { Mark::None };
+        if m.items[k].toggle == Toggle::All {
+            for i in m.items.iter_mut().filter(|i| i.toggle != Toggle::No) {
+                set(i, on);
+            }
+        } else {
+            set(&mut m.items[k], on);
+            let all = m
+                .items
+                .iter()
+                .filter(|i| i.toggle == Toggle::Item)
+                .all(|i| i.mark == Mark::Check);
+            for i in m.items.iter_mut().filter(|i| i.toggle == Toggle::All) {
+                set(i, all);
+            }
+        }
+        self.changed()
+    }
+
+    /// Befehl `k` der Ebene `level` gewählt: angehakte Kästchen merken, alle Menüs zu.
+    fn choose(&mut self, level: usize, k: usize) -> MenuOutcome {
+        let m = &self.levels[level];
+        let id = m.items[k].id.clone();
+        self.checked = m
+            .items
+            .iter()
+            .filter(|i| i.toggle == Toggle::Item && i.mark == Mark::Check)
+            .map(|i| i.id.clone())
+            .collect();
+        self.levels.clear();
+        self.pending = None;
+        MenuOutcome::Chosen(id)
+    }
+
     /// Öffnet `items` mit linker oberer Ecke bei `at` (Bildschirm), verschoben in `screen`.
     pub fn open(look: MenuLook, items: Vec<MenuItem>, at: (i32, i32), screen: Rect) -> MenuStack {
         Self::open_at(look, items, at, false, screen)
@@ -671,6 +742,7 @@ impl MenuStack {
             at,
             pending: None,
             generation: 1,
+            checked: Vec::new(),
         }
     }
 
@@ -826,12 +898,12 @@ impl MenuStack {
         let Some(m) = self.levels.get(level) else {
             return MenuOutcome::Nothing;
         };
-        match m.layout.hit(x, y).map(|k| &m.items[k]) {
-            Some(i) if i.selectable() && i.submenu.is_none() => {
-                let id = i.id.clone();
-                self.levels.clear();
-                self.pending = None;
-                MenuOutcome::Chosen(id)
+        match m.layout.hit(x, y).map(|k| (k, &m.items[k])) {
+            Some((k, i)) if i.selectable() && i.submenu.is_none() => {
+                if i.toggle != Toggle::No {
+                    return self.toggle_item(level, k);
+                }
+                self.choose(level, k)
             }
             _ => MenuOutcome::Nothing,
         }
@@ -900,9 +972,10 @@ impl MenuStack {
                     return MenuOutcome::Nothing;
                 }
                 if key == MenuKey::Enter {
-                    let id = item.id.clone();
-                    self.levels.clear();
-                    return MenuOutcome::Chosen(id);
+                    if item.toggle != Toggle::No {
+                        return self.toggle_item(d, c);
+                    }
+                    return self.choose(d, c);
                 }
                 MenuOutcome::Nothing
             }
@@ -959,6 +1032,44 @@ mod tests {
         assert_eq!(width_rule(31, [(27, 19), (36, 46), (39, 0), (23, 37)]), 148);
         // Playlist-Liste: „Default“ 42
         assert_eq!(width_rule(31, [(42, 0)]), 118);
+    }
+
+    /// N6: Kästchen schalten ohne zu schließen, „alle“ setzt alle und folgt ihnen; der
+    /// gewählte Befehl liefert die angehakten Kästchen.
+    #[test]
+    fn toggle_items_stay_open() {
+        let look = MenuLook::fallback(Arc::new(FontDb::default()));
+        let items = vec![
+            MenuItem::new("all", "alle").toggle(Toggle::All, true),
+            MenuItem::new("v0", "A").toggle(Toggle::Item, true),
+            MenuItem::new("v1", "B").toggle(Toggle::Item, true),
+            MenuItem::separator(),
+            MenuItem::new("ok", "OK"),
+        ];
+        let mut st = MenuStack::open(look, items, (0, 0), Rect::new(0, 0, 640, 480));
+        let click = |st: &mut MenuStack, k: usize| {
+            let (y, h) = st.levels()[0].layout.rows[k];
+            let x = st.levels()[0].rect.w / 2;
+            st.release(0, x, y + h / 2)
+        };
+        let marks = |st: &MenuStack| -> Vec<bool> {
+            st.levels()[0]
+                .items
+                .iter()
+                .map(|i| i.mark == Mark::Check)
+                .collect()
+        };
+        assert_eq!(click(&mut st, 1), MenuOutcome::Redraw);
+        assert_eq!(marks(&st), [false, false, true, false, false]);
+        click(&mut st, 0);
+        assert_eq!(marks(&st), [true, true, true, false, false]);
+        click(&mut st, 0);
+        assert_eq!(marks(&st), [false, false, false, false, false]);
+        click(&mut st, 2);
+        assert!(!st.is_closed());
+        assert_eq!(click(&mut st, 4), MenuOutcome::Chosen("ok".into()));
+        assert!(st.is_closed());
+        assert_eq!(st.take_checked(), ["v1"]);
     }
 
     #[test]

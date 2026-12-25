@@ -206,7 +206,7 @@ impl ConfigStore {
             return;
         };
         let mut text =
-            String::from("; JamPlayer – Skin-Konfiguration (ConfigGet/ConfigSet)\n[Config]\n");
+            String::from("; JAM|Player – Skin-Konfiguration (ConfigGet/ConfigSet)\n[Config]\n");
         for (k, v) in &self.values {
             text.push_str(&format!("{}={}\n", escape(k), v.encode()));
         }

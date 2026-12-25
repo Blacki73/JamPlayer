@@ -129,6 +129,10 @@ impl FormWindow {
                 let open = !self.infobox_open();
                 r.redraw |= self.set_infobox_open(open);
             }
+            // N7 (BUG-082): eingebettete Bibliothek unter anderem Namen (M5: `ml`)
+            Some(Known::Library) if self.form.toggle_docked(&self.ml_docked_name()).is_some() => {
+                r.redraw = true;
+            }
             Some(Known::Library) => {
                 let open = !self.library_open();
                 r.redraw |= self.set_library_open(open);
@@ -155,7 +159,7 @@ impl FormWindow {
             key,
             SkinFrames {
                 playlist: shown(FOLD_FRAMES[0]).unwrap_or(true),
-                library: shown(FOLD_FRAMES[1]).unwrap_or_else(|| self.library_open()),
+                library: shown(&self.ml_docked_name()).unwrap_or_else(|| self.library_open()),
                 w: self.size.0,
                 h: self.size.1,
             },
@@ -174,7 +178,8 @@ impl FormWindow {
                 // Platz der Dock-Bereiche in der Startgröße (fürs spätere Aufklappen)
                 let full = self.form.initial_size();
                 self.form.layout(full);
-                for n in FOLD_FRAMES {
+                for n in [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()] {
+                    let n = n.as_str();
                     if self.form.docked_shown(n) == Some(true) {
                         let e = self.form.docked_extent(n).unwrap_or_default();
                         self.folds.insert(n.to_ascii_lowercase(), e);
@@ -196,8 +201,9 @@ impl FormWindow {
                 Some(super::winlayout::clamp_to(&self.form, size))
             }
             Some(e) => {
-                for (n, want) in FOLD_FRAMES.into_iter().zip([e.playlist, e.library]) {
-                    if self.form.set_docked_shown(n, want).is_none() && n == mlwin::ML_FORM {
+                let names = [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()];
+                for (k, (n, want)) in names.iter().zip([e.playlist, e.library]).enumerate() {
+                    if self.form.set_docked_shown(n, want).is_none() && k == 1 {
                         self.set_library_open(want);
                     }
                 }
@@ -422,6 +428,150 @@ mod tests {
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
     }
 
+    /// N6 (BUG-077, Antwort 532): Startzustand der Nebenfenster steht im Schema.
+    #[test]
+    fn jamdark_side_windows_hidden_initially() {
+        // Antwort 532: Equalizer, Bibliothek und Infobox beim ersten Laden verborgen, im Menü
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        for (name, display) in [
+            ("EqualizerFrame", "Equalizer"),
+            ("MusicLibraryFrame", "Music Library"),
+            ("InfoBoxWindow", "Information Box"),
+        ] {
+            let form = jam_skin_engine::Form::load(&built.skin, name).unwrap();
+            assert_eq!(
+                form.form_property("InitialVisible"),
+                Some("False"),
+                "{name}"
+            );
+            assert_eq!(form.form_property("RegisterInMenu"), Some("True"), "{name}");
+            assert_eq!(form.form_property("DisplayName"), Some(display), "{name}");
+        }
+        let main = jam_skin_engine::Form::load(&built.skin, "AIMPMainForm").unwrap();
+        assert_eq!(main.form_property("InitialVisible"), None);
+    }
+
+    /// N2 (BUG-077): JAM Dark setzt die Farben der Bibliothekslisten selbst, und zwar dort, wo
+    /// die Referenzumgebung sie liest: unter `Style` (`skin-list-controls.md` §3.1), beim
+    /// Gruppierungsbaum zusätzlich unter `StyleTreeList` (Rückfrage 509); nichts davon auf
+    /// Elementebene. Gezeichnet: Grund und Zeilen in den Skin-Farben, nicht hell.
+    #[test]
+    fn jamdark_library_colors_explicit() {
+        use jam_skin_format::xml::Element;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let mut form = jam_skin_engine::Form::load(&built.skin, "MusicLibraryFrame").unwrap();
+        let find = |ps: &[Element], n: &str| -> bool {
+            ps.iter().any(|e| {
+                e.get_attr("name")
+                    .is_some_and(|v| v.eq_ignore_ascii_case(n))
+            })
+        };
+        let group = |ps: &[Element], g: &str| -> Vec<Element> {
+            ps.iter()
+                .find(|e| e.get_attr("name") == Some(g))
+                .map(|e| e.children.clone())
+                .unwrap_or_default()
+        };
+        const COLORS: [&str; 6] = [
+            "BackgroundColor",
+            "RowColor1",
+            "RowColor2",
+            "RowColorText",
+            "RowColorSelectedText",
+            "RowColorFocusedText",
+        ];
+        for (link, tree) in [("MLTable", false), ("MLGroupingTree", true)] {
+            let n = form
+                .nodes()
+                .iter()
+                .find(|n| n.link.as_deref() == Some(link))
+                .unwrap_or_else(|| panic!("{link} fehlt"));
+            let style = group(&n.properties, "Style");
+            for c in COLORS {
+                assert!(find(&style, c), "{link}: Style.{c} fehlt");
+                assert!(!find(&n.properties, c), "{link}: {c} auf Elementebene");
+            }
+            assert!(find(&style, "Borders") && find(&style, "ParentBackground"));
+            if tree {
+                let t = group(&n.properties, "StyleTreeList");
+                for c in COLORS {
+                    assert!(find(&t, c), "StyleTreeList.{c} fehlt");
+                }
+            }
+        }
+        let size = form.initial_size();
+        form.layout(size);
+        let mut surf = jam_render::Surface::new(size.0, size.1).unwrap();
+        form.render(&mut surf);
+        let px = |x: i32, y: i32| {
+            let p = surf.pixel(x, y).unwrap();
+            [p[2], p[1], p[0]] // BGRA
+        };
+        let (window, surface) = ([0x1B, 0x1B, 0x1E], [0x22, 0x22, 0x26]);
+        for link in ["MLTable", "MLGroupingTree"] {
+            let r = form
+                .nodes()
+                .iter()
+                .find(|n| n.link.as_deref() == Some(link))
+                .unwrap()
+                .rect;
+            // unten links im Zeilenbereich (ohne Bildlaufleisten, Kopf und Index)
+            let c = px(r.x + 2, r.y + r.h - 20);
+            assert!(
+                c == window || c == surface,
+                "{link}: Grund {c:?} statt Skin-Farbe"
+            );
+        }
+    }
+
+    /// BUG-094 (`theme-jamdark.md` §5.1 v0.3): JAM Dark hat rechts neben dem Informationsblock
+    /// eine ACS5-Spektrumanzeige mit 24 Bändern in den Farben des Themes, links neben der
+    /// schmalen Pegelanzeige `jam.LevelMeter`, die bleibt; die Textzeilen enden davor.
+    #[test]
+    fn jamdark_spectrum_beside_level_meter() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let mut form = jam_skin_engine::Form::load(&built.skin, MAIN_FORM).unwrap();
+        form.layout((560, 230));
+        let i = form
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("mfSpectrum"))
+            .expect("Spektrumanzeige");
+        let spec = form.nodes()[i].clone();
+        assert!(spec.class.eq_ignore_ascii_case("SpectrumDisplay"));
+        let (n, w, gap) = form.spectrum_columns(i);
+        assert_eq!((n, w, gap), (24, 2, 1));
+        let meter = form.find("mfLevel").expect("Pegelanzeige bleibt").rect;
+        assert_eq!(
+            spec.rect.right() + 8,
+            meter.x,
+            "links neben der Pegelanzeige"
+        );
+        assert_eq!((spec.rect.y, spec.rect.h), (meter.y, meter.h));
+        for line in ["mfTitle", "mfLine2", "mfLine3", "mfLine4", "mfLine5"] {
+            let r = form.find(line).unwrap().rect;
+            assert!(
+                r.right() <= spec.rect.x,
+                "{line} endet vor der Anzeige: {r:?}"
+            );
+        }
+        // Farben des Themes (Quelle): Säulen Akzent 2, Spitzen Akzent 1
+        let xml = std::fs::read_to_string(dir.join("AIMPMainForm.xml")).unwrap();
+        let at = xml.find("name=\"mfSpectrum\"").unwrap();
+        let block = &xml[at..at + xml[at..].find("</control>").unwrap()];
+        let accent = |name: &str| {
+            let k = block.find(&format!("name=\"{name}\"")).unwrap();
+            let v = &block[k..];
+            let k = v.find("value=\"").unwrap() + 7;
+            v[k..k + v[k..].find('"').unwrap()].to_owned()
+        };
+        assert_eq!(accent("Color"), "Skin.Color.Accent2");
+        assert_eq!(accent("PeakColor"), "Skin.Color.Accent1");
+    }
+
     /// Nachbesserung JAM Dark: Die Zeitanzeige beginnt bündig mit dem Cover (x 13); von den drei
     /// Anzeigen der Dauer ist genau die zur Länge der Position passende sichtbar (m:ss, mm:ss,
     /// h:mm:ss), sie beginnt ein Leerzeichen hinter der Position.
@@ -622,6 +772,57 @@ mod tests {
         win.render(size).unwrap();
         let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
         assert_eq!(plr.w, testskin::FRAMES_SIDE_PL_W as i32);
+    }
+
+    /// BUG-082 (M5, Prüfliste 0.13.0): Playlist-Bereich `laClient` in einem Behälter ohne
+    /// Textur, Bibliothek `laRight` mit fester Breite. Nach dem Abdocken ist der leere Behälter
+    /// verborgen und die Bibliothek nimmt die ganze Breite ein (keine durchsichtige Fläche);
+    /// Klicks in den frei gewordenen Teil treffen die Bibliothek. Andocken stellt alles her.
+    #[test]
+    fn acs4_nested_side_playlist_detach_fills() {
+        use jam_render::window::{PointerButton, WindowContent};
+        let (_, th) = testskin::FRAMES_TOP;
+        let size = (
+            testskin::FRAMES_INITIAL_W.max(testskin::FRAMES_SIDE_PL_W + testskin::FRAMES_SIDE_ML_W),
+            th + testskin::FRAMES_PL_H,
+        );
+        let l = frames_memory(true, size.0, size.1);
+        let mut win = frames_window_variant(&l, testskin::FramesVariant::SideNested);
+        win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
+        let ml_w = mlr.w;
+        assert!(ml_w >= testskin::FRAMES_SIDE_ML_W as i32, "{mlr:?}");
+        assert!(ml_w < size.0 as i32 / 2 + 60, "{mlr:?}");
+        assert_eq!(plr.right(), mlr.x, "Playlist links daneben");
+        assert_eq!(win.form.docked_beside_neighbor("PlaylistFrame"), Some(true));
+        let (x, y) = (10, th as i32 + 5);
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        let r = win.pointer(PointerEvent::Moved(-20, y));
+        assert_eq!(r.resize, Some(size), "Größe bleibt");
+        assert!(win.playlist_detached());
+        let s = win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        assert_eq!(
+            (mlr.x, mlr.w),
+            (0, size.0 as i32),
+            "Bibliothek füllt die Breite"
+        );
+        // keine durchsichtige Fläche, wo die Playlist war
+        let s = s.flattened();
+        let alpha = s.pixel(x, y + 20).map(|p| p[3]);
+        assert_eq!(alpha, Some(255), "Fläche gedeckt");
+        assert_eq!(
+            win.form.class_at(x, y + 20).is_some(),
+            win.form.class_at(mlr.right() - 5, y + 20).is_some()
+        );
+        let r = win.dock_playlist();
+        assert_eq!(r.resize, Some(size), "Größe bleibt beim Andocken");
+        win.render(size).unwrap();
+        let mlr = win.form.docked_form_rect("MusicLibraryFrame").unwrap();
+        let plr = win.form.docked_form_rect("PlaylistFrame").unwrap();
+        assert_eq!(mlr.w, ml_w);
+        assert_eq!(plr.right(), mlr.x);
     }
 
     /// R2c (BUG-058): eigenes ACS4-Muster mit `PlaylistFrame` und `MusicLibraryFrame` in

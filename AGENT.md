@@ -61,3 +61,16 @@ Regeln:
 
 7. Erfinde keine Fehler und markiere
    unbestätigte Vermutungen entsprechend.
+
+## README und Prüflisten
+- Das Projekt-README gibt es zweisprachig: **`README.md` (Englisch, Hauptsprache)** und
+  `README.de.md` (Deutsch). Änderungen an Installation, Bedienung oder Grenzen in **beiden**
+  Dateien nachziehen.
+- Die Warnung „sehr frühe Alpha-Version, nur mit einer Kopie der Musiksammlung benutzen“ bleibt
+  oben in beiden READMEs stehen, bis der Projektinhaber sie aufhebt.
+- Prüflisten der Testversionen stehen **nicht** im README, sondern in `docs/pruefliste.md`
+  (neueste zuerst).
+
+## Commit-Meldungen
+- Commit-Meldungen und Tag-Meldungen werden **auf Englisch** geschrieben (Entscheidung des
+  Projektinhabers, 2026-12-25). Die übrige Projektdokumentation bleibt deutsch.

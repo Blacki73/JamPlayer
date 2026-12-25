@@ -1,4 +1,4 @@
-# JamPlayer – Umsetzungsplan
+# JAM|Player – Umsetzungsplan
 
 Stand: 2026-12-18 (Meilenstein Testversion ergänzt) · Referenzversion: AIMP 5.40 (Windows; unter Linux offiziell nur über Wine)
 
@@ -526,3 +526,17 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start – *erledigt (t13-j, Rückfragen 520–522)* |
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
+
+## Meilenstein Testversion v0.14.0 „Bibliothek“ (Freigabe vorbereitet t14-rel)
+
+| Schritt | Inhalt |
+|---|---|
+| **N1** *(erledigt, t14-n)* | **BUG-078:** Anzeigename überall „JAM|Player“ (technische Namen bleiben) |
+| **N2** *(erledigt, t14-n/t14-n6)* | **BUG-077:** JAM Dark setzt alle Farben und Startzustände selbst; ACS5-Fassung sieht in AIMP aus wie in JamPlayer (ohne Pegel) |
+| **N3** *(erledigt, t14-n)* | `make dist` legt `JAMDark-<version>.jamps` zusätzlich als Einzeldatei nach `dist/` (in SHA256SUMS) |
+| **N0** *(erledigt, t14-n, t14-n7)* | **BUG-082 Rest (Rückfrage 531):** eingebettete Bibliothek wird beim Start geladen/abgeglichen; Gruppierungswahl wirkt und führt die (übersetzte) Beschriftung nach; Escape schließt Popup-Menüs; Reiter (Local files, Bookmarks, My Clouds, Podcasts) und Spaltenköpfe der Tabelle reagieren in M5 (Nachtrag BUG-082) |
+| **N5** *(erledigt, t14-n)* | **BUG-085 Leistung der Bibliothek:** messen (Profil bei 10k/50k/100k Einträgen, eingebettet und eigenes Fenster), dann nur sichtbare Zeilen zeichnen und messen, Abfragen/Sortieren/Gruppieren zwischenspeichern und im Hintergrund, keine Arbeit pro Bild proportional zur Bibliotheksgröße; Zielwerte siehe BUG-085 |
+| **N6** *(erledigt, t14-n6)* | **Spaltenköpfe der Bibliothek** (`skin-library.md` §3a, Rückfrage 533): Sortieren per Klick (auf/ab/aus), Filter-Popup je Spalte; JAM Dark `InitialVisible` (Rückfrage 532) |
+| **N4** *(erledigt, t13-fix)* | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |
+| **N9** | **Rückmeldungen zur Prüfliste 0.14.0** (vor der Freigabe): BUG-086 (M5 Playlist abdocken), BUG-087 (Bildlaufleisten Bibliothek), BUG-088 (Schrift Skin-Editor), BUG-089 (Wiederandocken durch Ziehen), BUG-090 (Spaltenbreiten), BUG-091 (Über-Dialog friert ein), BUG-092 (Wiederholen/Zufall sofort), BUG-093 (EQ-Vorgabename), BUG-094 (JAM Dark Spektrum) |
+| **N8** *(vorbereitet t14-rel)* | Freigabe 0.14.0: Version, CHANGELOG, Prüfliste (jetzt `docs/pruefliste.md`), Lizenzlisten, audit, msrv, `make dist` mit `JAMDark-0.14.0.jamps` |

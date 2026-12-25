@@ -3,7 +3,7 @@
 use jam_render::window::{Key, Reaction};
 use jam_render::{Rect, Surface};
 
-use super::{redraw, Areas, Editor, Focus, ROW_H};
+use super::{redraw, Editor, Focus, ROW_H};
 use crate::editors::{FieldEditor, PALETTE};
 use crate::i18n::tr;
 use crate::inspect::{EditKind, ResKind};
@@ -152,7 +152,7 @@ impl Editor {
         let Some(ed) = &self.editor else { return };
         let c = &self.palette;
         let look = &self.look;
-        let p = Areas::of(self.size).panel();
+        let p = self.areas().panel();
         ui::fill(s, p, c.bg);
         ui::fill(s, Rect::new(p.x + 4, p.y, p.w - 8, 1), c.line);
         let r = rects(ed, p);
@@ -261,7 +261,7 @@ impl Editor {
 
     /// Klick in den Editor.
     pub(super) fn panel_pointer(&mut self, x: i32, y: i32) -> Reaction {
-        let p = Areas::of(self.size).panel();
+        let p = self.areas().panel();
         let Some(ed) = &self.editor else {
             return Reaction::default();
         };

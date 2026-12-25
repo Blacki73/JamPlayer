@@ -52,10 +52,30 @@ pub struct LibraryView {
     pub grouping: String,
     /// siehe `grouping`
     pub group_mode: i64,
+    /// N6 (`skin-library.md` v0.2 §3a): Sortierspalte (Index in [`crate::ML_COLUMNS`]) und
+    /// absteigend; `None` = unsortiert (Vorgabe der Ansicht).
+    pub sort: Option<(usize, bool)>,
+    /// N6: Spalten mit wirksamem Filter (Filtersymbol in der Akzentfarbe).
+    pub filtered: Vec<usize>,
+    /// BUG-090: Spaltenbreiten der Ansicht (Index in [`crate::ML_COLUMNS`]); fehlt eine oder
+    /// ist sie 0, gilt die Vorgabe.
+    pub widths: Vec<i32>,
     /// Summen der gezeigten Einträge: Dauer (ms) und Größe (Bytes).
     pub total_ms: u64,
     /// siehe `total_ms`
     pub total_size: u64,
+}
+
+/// BUG-090: kleinste Spaltenbreite beim Ziehen der Spaltengrenze [Festlegung JamPlayer].
+pub const ML_COLUMN_MIN_WIDTH: i32 = 24;
+
+/// BUG-090: Breite der Spalte `c`: aus `view` ([`LibraryView::widths`]), sonst die Vorgabe aus
+/// [`crate::ML_COLUMNS`].
+pub fn column_width(view: Option<&LibraryView>, c: usize) -> i32 {
+    view.and_then(|v| v.widths.get(c).copied())
+        .filter(|&w| w > 0)
+        .map(|w| w.max(ML_COLUMN_MIN_WIDTH))
+        .unwrap_or_else(|| crate::ML_COLUMNS.get(c).map_or(0, |d| d.1))
 }
 
 impl LibraryView {
@@ -94,6 +114,12 @@ pub enum LibraryHit {
     Row(usize),
     /// freie Fläche, Kopf oder Bildlaufleiste der Tabelle
     Table,
+    /// N6: Spaltenkopf `k` außerhalb des Filterknopfs (sortiert)
+    Header(usize),
+    /// N6: Filterknopf im Spaltenkopf `k`
+    HeaderFilter(usize),
+    /// BUG-090: Grenze rechts von Spalte `k` im Kopf (Breite ziehen)
+    HeaderDivider(usize),
 }
 
 /// Eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): ganze Leiste, Spur zwischen den
@@ -127,4 +153,6 @@ pub struct LibraryMetrics {
     pub hbar: Option<LibraryBar>,
     /// siehe `hbar`
     pub vbar: Option<LibraryBar>,
+    /// BUG-087: eingebaute senkrechte Leiste des Baums (Werte in Knoten).
+    pub tree_vbar: Option<LibraryBar>,
 }

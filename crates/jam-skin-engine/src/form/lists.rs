@@ -57,9 +57,12 @@ struct ListGeom {
     max_hscroll: i32,
     /// Linke Kante der ersten Spalte nach dem waagerechten Bildlauf (Tabelle, W4)
     cols_x: i32,
-    /// Eingebaute Bildlaufleisten der Tabelle (F6b, BUG-040)
+    /// Eingebaute Bildlaufleisten der Tabelle (F6b, BUG-040); `vbar` auch am Baum (BUG-087)
     hbar: Option<crate::library::LibraryBar>,
     vbar: Option<crate::library::LibraryBar>,
+    /// N6: Kopfzeile (beschnitten) und je Spalte Kopf und Filterknopf (Tabelle)
+    header: Rect,
+    heads: Vec<(Rect, Option<Rect>)>,
 }
 
 /// Ein Zeichenschritt einer Liste; jeder mit eigenem Beschnitt.
@@ -145,6 +148,8 @@ pub const ML_INDEX_LETTER_INSET: i32 = 3;
 
 /// Breite der senkrechten Leiste der Tabelle ohne Texturen (F6b, BUG-040, Vorschlag).
 const ML_VBAR_WIDTH: i32 = 10;
+/// BUG-090: Griffbreite links und rechts einer Spaltengrenze im Kopf.
+const ML_DIVIDER_GRIP: i32 = 3;
 /// Mindestlänge ihres Schiebers.
 const ML_VBAR_MIN_THUMB: i32 = 12;
 /// Farben der Spur und des Schiebers ohne Texturen.
@@ -355,6 +360,8 @@ impl Form {
         let mut cols_x = 0;
         let mut hbar = None;
         let mut vbar = None;
+        let mut header = Rect::new(0, 0, 0, 0);
+        let mut heads: Vec<(Rect, Option<Rect>)> = Vec::new();
         if table {
             // Kopfzeile (§3.2)
             let head = self.limg(i, "ColumnHeader");
@@ -365,7 +372,9 @@ impl Form {
             let hstyle = self.lstyle(i, "ColumnHeaderFont", HAlign::Left, VAlign::Center);
             let hh = text::line_height(&self.fonts, &hstyle).unwrap_or(0) + b.top + b.bottom;
             // waagerechte Bildlaufleiste
-            let total: i32 = ML_COLUMNS.iter().map(|c| c.1).sum();
+            let total: i32 = (0..ML_COLUMNS.len())
+                .map(|c| crate::library::column_width(lib, c))
+                .sum();
             // Höhe = größte Einzelbildhöhe der drei Texturen (v0.9); leere Knopftextur (0×0)
             // → Knöpfe 0 breit
             let frame = |name: &str| {
@@ -436,8 +445,8 @@ impl Form {
             if vgrid {
                 if let Some(g) = grid {
                     let mut x = content.x - hs;
-                    for (_, w, _) in ML_COLUMNS {
-                        x += w;
+                    for c in 0..ML_COLUMNS.len() {
+                        x += crate::library::column_width(lib, c);
                         ops.push(Op::Fill(
                             Rect::new(x - 1, rows_area.y, 1, rows_area.h),
                             g,
@@ -463,16 +472,60 @@ impl Form {
                     let f = im.frame_rect(0)?;
                     Some((t, f.width as i32, f.height as i32))
                 });
+            // N6 (§3a): Sortierpfeil `ColumnHeaderSortingArrow` (Einzelbild 0 auf, 1 ab
+            // [UNBESTÄTIGT, Rückfrage 534]); ohne Bild ein Dreieck in der Kopfschrift
+            let arrow = self
+                .limg(i, "ColumnHeaderSortingArrow")
+                .and_then(|(t, im)| {
+                    let f = im.frame_rect(0)?;
+                    Some((t, f.width as i32, f.height as i32, im.frame_count()))
+                });
+            let (sort, filtered) = lib.map_or((None, Vec::new()), |l| (l.sort, l.filtered.clone()));
+            header = hclip;
             let mut x = content.x - hs;
             // Köpfe in der Sprache der Oberfläche (Rückfrage 524)
             let texts = crate::uitext::ui_texts();
-            for (&(_, w, has_filter), title) in ML_COLUMNS.iter().zip(texts.columns.iter()) {
+            for (c, (&(_, _, has_filter), title)) in
+                ML_COLUMNS.iter().zip(texts.columns.iter()).enumerate()
+            {
+                let w = crate::library::column_width(lib, c);
                 let col = Rect::new(x, content.y, w, hh);
                 if let Some((t, _)) = &head {
                     ops.push(Op::Image(t.clone(), 0, col, hclip));
                 }
                 let btn = filter.as_ref().filter(|_| has_filter);
-                let tw = w - b.left - b.right - btn.map_or(0, |f| f.1 + 2);
+                let mut right = x + w - b.right - btn.map_or(0, |f| f.1 + 2);
+                if let Some((_, desc)) = sort.filter(|s| s.0 == c) {
+                    let tclip = col.intersect(&hclip);
+                    match &arrow {
+                        Some((t, aw, ah, frames)) => {
+                            let ar = Rect::new(
+                                right - aw,
+                                content.y + (hh - ah).div_euclid(2),
+                                *aw,
+                                *ah,
+                            );
+                            let k = u32::from(desc && *frames > 1);
+                            ops.push(Op::Image(t.clone(), k, ar, tclip));
+                            right -= aw + 2;
+                        }
+                        None => {
+                            // Dreieck 7 × 4, Spitze nach oben (auf) bzw. unten (ab)
+                            let color = hstyle.color | 0xFF00_0000;
+                            let (ax, ay) = (right - 7, content.y + (hh - 4).div_euclid(2));
+                            for r in 0..4 {
+                                let row = if desc { r } else { 3 - r };
+                                ops.push(Op::Fill(
+                                    Rect::new(ax + r, ay + row, 7 - 2 * r, 1),
+                                    color,
+                                    tclip,
+                                ));
+                            }
+                            right -= 9;
+                        }
+                    }
+                }
+                let tw = right - x - b.left;
                 let trect = Rect::new(
                     x + b.left,
                     content.y + b.top,
@@ -480,12 +533,11 @@ impl Form {
                     hh - b.top - b.bottom,
                 );
                 let tclip = col.intersect(&hclip);
-                let shown = ellipsize(title, trect.w, &|s| text::measure(&self.fonts, &hstyle, s));
-                if let Some(l) =
-                    text::layout_text_in(&self.fonts, &hstyle, &shown, trect, tclip, tclip)
-                {
+                let shown = self.ellipsize_cached(i, 0, title, trect.w, &hstyle);
+                if let Some(l) = self.list_text(&hstyle, &shown, trect, tclip, tclip) {
                     ops.push(Op::Text(shown, l, tclip));
                 }
+                let mut btn_rect = None;
                 if let Some((t, bw, bh)) = btn {
                     let br = Rect::new(
                         x + w - b.right - bw,
@@ -493,8 +545,18 @@ impl Form {
                         *bw,
                         *bh,
                     );
-                    ops.push(Op::Image(t.clone(), 0, br, hclip));
+                    // N6: wirksamer Filter → Einzelbild 1 (Akzentfarbe), wenn vorhanden
+                    // [UNBESTÄTIGT, Rückfrage 534]
+                    let k = u32::from(
+                        filtered.contains(&c)
+                            && self
+                                .image_named(&t.image)
+                                .is_some_and(|im| im.frame_count() > 1),
+                    );
+                    ops.push(Op::Image(t.clone(), k, br, hclip));
+                    btn_rect = Some(br);
                 }
+                heads.push((col.intersect(&hclip), btn_rect));
                 x += w;
             }
             if let Some((t, _)) = &head {
@@ -651,8 +713,7 @@ impl Form {
             let cclip = cell.intersect(&content);
             let all = lib.is_none_or(|l| l.index_selected.is_none());
             let star_style = if all { &sel_style } else { &cell_style };
-            if let Some(l) = text::layout_text_in(&self.fonts, star_style, "*", cell, cclip, cclip)
-            {
+            if let Some(l) = self.list_text(star_style, "*", cell, cclip, cclip) {
                 ops.push(Op::Text("*".into(), l, cclip));
             }
             if let Some(lib) = lib {
@@ -667,7 +728,7 @@ impl Form {
                     let clip = c.intersect(&content);
                     let t = &lib.index[k];
                     let tr = index_letter_rect(*c, letter_inset);
-                    if let Some(l) = text::layout_text_in(&self.fonts, &st, t, tr, clip, clip) {
+                    if let Some(l) = self.list_text(&st, t, tr, clip, clip) {
                         ops.push(Op::Text(t.clone(), l, clip));
                     }
                 }
@@ -679,10 +740,35 @@ impl Form {
                 content.w,
                 (content.h - ih).max(0),
             );
+            // BUG-087: senkrechte Leiste auch am Baum (wie an der Tabelle, F6b), wenn nicht
+            // alle Knoten passen und keine `ScrollBar` des Skins an den Baum gebunden ist
+            let pitch0 = rh + i32::from(grid.is_some() && hgrid);
+            let nrows = lib.map_or(0, |l| l.tree.len());
+            let vis = if pitch0 > 0 {
+                ((rows_area.h + pitch0 - rh) / pitch0).max(1) as usize
+            } else {
+                1
+            };
+            let vw = if nrows > vis && !self.has_skin_scrollbar(i) {
+                self.ml_vbar_width(i).min(rows_area.w / 2)
+            } else {
+                0
+            };
+            rows_area.w -= vw;
             self.rows(&mut ops, i, rows_area, rh, grid.filter(|_| hgrid));
             if let Some(l) = lib {
                 let pitch = rh + i32::from(grid.is_some() && hgrid);
                 self.ml_tree_rows(&mut ops, i, l, rows_area, rh, pitch);
+            }
+            if vw > 0 {
+                let max = nrows.saturating_sub(vis) as i32;
+                let pos = lib.map_or(0, |l| l.tree_scroll as i32).clamp(0, max);
+                vbar = Some(self.ml_vbar(
+                    &mut ops,
+                    i,
+                    Rect::new(rows_area.right(), rows_area.y, vw, rows_area.h),
+                    (pos, max, vis as i32, nrows as i32),
+                ));
             }
         }
         let pitch = rh + i32::from(grid.is_some() && hgrid);
@@ -698,8 +784,44 @@ impl Form {
             cols_x,
             hbar,
             vbar,
+            header,
+            heads,
         };
         (ops, Some(geom))
+    }
+
+    /// BUG-087: Breite der senkrechten Leiste des Baums: größte Einzelbildbreite der
+    /// senkrechten Texturen, sonst die Höhe der waagerechten Leiste, sonst [`ML_VBAR_WIDTH`].
+    fn ml_vbar_width(&self, i: usize) -> i32 {
+        let w = |name: &str| {
+            self.limg(i, name)
+                .and_then(|(_, im)| im.frame_rect(0).map(|f| f.width as i32))
+        };
+        let h = |name: &str| {
+            self.limg(i, name)
+                .and_then(|(_, im)| im.frame_rect(0).map(|f| f.height as i32))
+        };
+        [
+            w("TextureButtonsVert"),
+            w("TextureBackgroundVert"),
+            w("TextureThumbVert"),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .filter(|&w| w > 0)
+        .or_else(|| {
+            [
+                h("TextureButtonsHorz"),
+                h("TextureBackgroundHorz"),
+                h("TextureThumbHorz"),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+            .filter(|&h| h > 0)
+        })
+        .unwrap_or(ML_VBAR_WIDTH)
     }
 
     /// Senkrechte Leiste der Tabelle in `bar` zeichnen (F6b, BUG-040); `(lage, max, seite,
@@ -780,7 +902,7 @@ impl Form {
     /// (Zeilen gesamt, ganz sichtbare Zeilen, erste sichtbare, Zeilenabstand) der
     /// Bibliotheksliste `k` (F6b, Bildlaufleisten des Skins).
     pub(in crate::form) fn library_list_metrics(&self, k: usize) -> Option<(i32, i32, i32, i32)> {
-        let g = self.list_ops_geom(k).1?;
+        let g = self.list_geom(k)?;
         let lib = self.pin_source.library();
         let (len, first) = match lib {
             Some(l) if g.table => (l.rows.len(), l.scroll),
@@ -916,15 +1038,14 @@ impl Form {
             let mut style = base.clone();
             style.color = self.ml_text_color(i, base.color, focus, sel, hover);
             let mut x = x0;
-            for (c, (_, w, _)) in ML_COLUMNS.iter().enumerate() {
+            for c in 0..ML_COLUMNS.len() {
+                let w = crate::library::column_width(Some(lib), c);
                 let cell = lib.rows[k].get(c).map(String::as_str).unwrap_or("");
                 if !cell.is_empty() && x + w > area.x && x < area.right() {
                     let tr = Rect::new(x + ol, y, (w - ol - or).max(0), rh);
-                    let clip = Rect::new(x, y, *w, rh).intersect(&area);
-                    let shown = ellipsize(cell, tr.w, &|s| text::measure(&self.fonts, &style, s));
-                    if let Some(l) =
-                        text::layout_text_in(&self.fonts, &style, &shown, tr, clip, clip)
-                    {
+                    let clip = Rect::new(x, y, w, rh).intersect(&area);
+                    let shown = self.ellipsize_cached(i, 1, cell, tr.w, &style);
+                    if let Some(l) = self.list_text(&style, &shown, tr, clip, clip) {
                         ops.push(Op::Text(shown, l, clip));
                     }
                 }
@@ -963,10 +1084,8 @@ impl Form {
             let ind = ol + crate::library::TREE_INDENT * i32::from(node.depth);
             let tr = Rect::new(area.x + ind, y, (area.w - ind - or).max(0), rh);
             let clip = row.intersect(&area);
-            let shown = ellipsize(&node.label, tr.w, &|s| {
-                text::measure(&self.fonts, &style, s)
-            });
-            if let Some(l) = text::layout_text_in(&self.fonts, &style, &shown, tr, clip, clip) {
+            let shown = self.ellipsize_cached(i, 2, &node.label, tr.w, &style);
+            if let Some(l) = self.list_text(&style, &shown, tr, clip, clip) {
                 ops.push(Op::Text(shown, l, clip));
             }
             y += pitch;
@@ -974,6 +1093,45 @@ impl Form {
     }
 
     /// Bibliothekslisten dieses Formulars (sichtbar, mit Fläche).
+    /// Gekürzter Text einer Zelle von Liste `i` (Art `kind`: Kopf, Zeile, Baum), zwischen-
+    /// gespeichert (N5, BUG-085). Die Schrift ist je Liste und Art fest, nur die Farbe wechselt.
+    fn ellipsize_cached(&self, i: usize, kind: u8, s: &str, w: i32, style: &TextStyle) -> String {
+        let key = (i, kind, w, s.to_owned());
+        if let Some(v) = self.ellipsis_cache.borrow().get(&key) {
+            return v.clone();
+        }
+        let shown = ellipsize(s, w, &|t| text::measure(&self.fonts, style, t));
+        let mut c = self.ellipsis_cache.borrow_mut();
+        if c.len() > 20_000 {
+            c.clear();
+        }
+        c.insert(key, shown.clone());
+        shown
+    }
+
+    /// Nur die Lage der Liste `k`, ohne Texte zu setzen (Trefferprüfung, Maße; N5, BUG-085).
+    fn list_geom(&self, k: usize) -> Option<ListGeom> {
+        self.geom_only.set(true);
+        let g = self.list_ops_geom(k).1;
+        self.geom_only.set(false);
+        g
+    }
+
+    /// Text einer Liste setzen; bei [`Self::list_geom`] nicht (dort zählt nur die Lage).
+    fn list_text(
+        &self,
+        style: &TextStyle,
+        s: &str,
+        rect: Rect,
+        clip: Rect,
+        shadow_clip: Rect,
+    ) -> Option<text::TextLayout> {
+        if self.geom_only.get() {
+            return None;
+        }
+        text::layout_text_in(&self.fonts, style, s, rect, clip, shadow_clip)
+    }
+
     fn ml_lists(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.nodes.len()).filter(|&k| {
             let n = &self.nodes[k];
@@ -1014,7 +1172,7 @@ impl Form {
             if !self.nodes[k].rect.contains(x, y) {
                 continue;
             }
-            let Some(g) = self.list_ops_geom(k).1 else {
+            let Some(g) = self.list_geom(k) else {
                 continue;
             };
             let row_at = |first: usize, len: usize| -> Option<usize> {
@@ -1028,6 +1186,28 @@ impl Form {
                 let r = first + (d / g.pitch) as usize;
                 (r < len).then_some(r)
             };
+            if g.table && g.header.contains(x, y) {
+                // BUG-090: Spaltengrenze (± ML_DIVIDER_GRIP) vor Filterknopf und Kopf
+                if let Some(c) = g
+                    .heads
+                    .iter()
+                    .position(|(col, _)| (x - col.right()).abs() <= ML_DIVIDER_GRIP)
+                {
+                    return Some(LibraryHit::HeaderDivider(c));
+                }
+                // N6: Filterknopf (etwas großzügiger gefasst) vor dem Kopf
+                for (c, (col, btn)) in g.heads.iter().enumerate() {
+                    if btn.is_some_and(|b| {
+                        Rect::new(b.x - 2, g.header.y, b.w + 4, g.header.h).contains(x, y)
+                    }) {
+                        return Some(LibraryHit::HeaderFilter(c));
+                    }
+                    if col.contains(x, y) {
+                        return Some(LibraryHit::Header(c));
+                    }
+                }
+                return Some(LibraryHit::Table);
+            }
             return Some(if g.table {
                 match lib.and_then(|l| row_at(l.scroll, l.rows.len())) {
                     Some(r) => LibraryHit::Row(r),
@@ -1059,13 +1239,16 @@ impl Form {
         self.ml_lists()
             .filter(|&k| self.nodes[k].rect.contains(x, y))
             .find_map(|k| {
-                let g = self.list_ops_geom(k).1.filter(|g| g.table)?;
+                let g = self.list_geom(k).filter(|g| g.table)?;
                 let (style, [ol, ..]) = self.ml_row_style(k);
                 let star_w = text::measure(&self.fonts, &style, "\u{2605}")
                     .filter(|&w| w > 0)
                     .unwrap_or(10);
                 let mut cx = g.cols_x;
-                for (name, w, _) in ML_COLUMNS {
+                let lib = self.pin_source.library();
+                for (c, (name, _, _)) in ML_COLUMNS.iter().enumerate() {
+                    let w = crate::library::column_width(lib, c);
+                    let name = *name;
                     if (cx..cx + w).contains(&x) && (name == "Rating" || name == "User Rating") {
                         let k = (x - cx - ol).div_euclid(star_w);
                         return (0..5).contains(&k).then_some((row, k as u8 + 1));
@@ -1081,12 +1264,26 @@ impl Form {
             })
     }
 
+    /// N6: Untere Kante der Kopfzeile der Bibliothekstabelle (Lage des Filtermenüs, §3a Nr. 2).
+    pub fn library_header_bottom(&self) -> Option<i32> {
+        self.ml_lists()
+            .find_map(|k| {
+                let g = self.list_geom(k).filter(|g| g.table)?;
+                (g.header.h > 0).then(|| g.header.bottom())
+            })
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.library_header_bottom())
+            })
+    }
+
     /// Maße der Bibliothekslisten (W2): ganz sichtbare Zeilen, größter waagerechter Bildlauf.
     pub fn library_metrics(&self) -> crate::library::LibraryMetrics {
         let mut m = crate::library::LibraryMetrics::default();
         let mut found = false;
         for k in self.ml_lists() {
-            let Some(g) = self.list_ops_geom(k).1 else {
+            let Some(g) = self.list_geom(k) else {
                 continue;
             };
             found = true;
@@ -1102,6 +1299,7 @@ impl Form {
                 m.vbar = g.vbar;
             } else {
                 m.tree_rows = n;
+                m.tree_vbar = g.vbar;
             }
         }
         if !found {

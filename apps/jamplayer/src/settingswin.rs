@@ -2129,11 +2129,27 @@ impl SettingsPane {
     fn render_about(&self, s: &mut Surface, size: (u32, u32)) {
         let w = size.0 as i32;
         let mut y = TOP;
+        // BUG-080: Logo ganz oben, in Gerätepixeln aus dem hochaufgelösten Bild
+        if let Some(logo) = about_logo() {
+            let r = about_logo_rect(logo);
+            if let Some(v) = jam_render::ImageView::new(logo.width(), logo.height(), logo.data()) {
+                let all = s.bounds();
+                s.draw_image_at(
+                    &v,
+                    v.bounds(),
+                    ABOUT_LOGO_DENSITY,
+                    r,
+                    jam_render::FillMode::Stretch,
+                    &all,
+                );
+            }
+            y = r.bottom() + 12;
+        }
         let mut st = self.style(true);
         self.draw_text(
             s,
             &st,
-            &format!("JamPlayer {}", env!("CARGO_PKG_VERSION")),
+            &format!("JAM|Player {}", env!("CARGO_PKG_VERSION")),
             Rect::new(BODY_X, y, w - BODY_X - 12, 20),
         );
         y += 26;
@@ -2147,6 +2163,28 @@ impl SettingsPane {
             y += 17;
         }
     }
+}
+
+/// Logo der Seite „Über“ (`make icons`, aus `assets/JAMPlayer-Logo.svg`; BUG-080).
+const ABOUT_LOGO_PNG: &[u8] = include_bytes!("../../../packaging/common/icons/jamplayer-logo.png");
+/// Bildpixel je logischem Pixel: 192 px hoch, gezeigt 40 px hoch (scharf bis 480 %).
+const ABOUT_LOGO_DENSITY: f32 = 4.8;
+
+/// Entschlüsseltes Logo (einmal).
+fn about_logo() -> Option<&'static Surface> {
+    static LOGO: std::sync::OnceLock<Option<Surface>> = std::sync::OnceLock::new();
+    LOGO.get_or_init(|| {
+        let img = jam_render::decode_png(ABOUT_LOGO_PNG).ok()?;
+        Surface::from_rgba(img.width, img.height, &img.data)
+    })
+    .as_ref()
+}
+
+/// Lage des Logos auf der Seite „Über“ (logische Pixel).
+fn about_logo_rect(logo: &Surface) -> Rect {
+    let w = (logo.width() as f32 / ABOUT_LOGO_DENSITY).round() as i32;
+    let h = (logo.height() as f32 / ABOUT_LOGO_DENSITY).round() as i32;
+    Rect::new(BODY_X, TOP, w, h)
 }
 
 /// Zeilen der Seite „Über“ (ohne Versionszeile).
@@ -2593,6 +2631,45 @@ mod tests {
         assert!(text.contains("GPL-3.0-or-later"));
         assert!(text.to_lowercase().contains("cleanroom"));
         assert_eq!(i18n::lang(), Lang::De);
+    }
+
+    /// BUG-080: Die Seite „Über“ zeigt oben das Logo (orange Pixel), auch bei 150 %.
+    #[test]
+    fn about_shows_logo() {
+        let logo = about_logo().expect("Logo entschlüsselbar");
+        let r = about_logo_rect(logo);
+        assert_eq!((r.w, r.h), (179, 40));
+        assert!(r.right() < SETTINGS_SIZE.0 as i32 - 12);
+        let mut p = pane();
+        p.page = Page::About;
+        let s = p.render(SETTINGS_SIZE).unwrap().flattened();
+        let orange = |s: &Surface, x: i32, y: i32| {
+            s.pixel(x, y)
+                .is_some_and(|[b, g, r, a]| a > 200 && r > 200 && g > 70 && g < 140 && b < 80)
+        };
+        let hits = (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| orange(&s, x, y))
+            .count();
+        assert!(hits > 500, "{hits} orange Pixel");
+        let mut big = Surface::new_scaled(SETTINGS_SIZE.0, SETTINGS_SIZE.1, 150).unwrap();
+        let all = big.bounds();
+        let v = jam_render::ImageView::new(logo.width(), logo.height(), logo.data()).unwrap();
+        big.draw_image_at(
+            &v,
+            v.bounds(),
+            ABOUT_LOGO_DENSITY,
+            r,
+            jam_render::FillMode::Stretch,
+            &all,
+        );
+        let big = big.flattened();
+        assert_eq!(big.width(), SETTINGS_SIZE.0 * 3 / 2);
+        let hits = (r.y * 3 / 2..r.bottom() * 3 / 2)
+            .flat_map(|y| (r.x * 3 / 2..r.right() * 3 / 2).map(move |x| (x, y)))
+            .filter(|&(x, y)| orange(&big, x, y))
+            .count();
+        assert!(hits > 1100, "{hits} orange Pixel bei 150 %");
     }
 
     /// W1: Seite „Bibliothek“: Ordner wählen und entfernen, hinzufügen, Einlesen bzw.

@@ -407,8 +407,16 @@ pub struct Form {
     link_index: HashMap<String, usize>,
     /// H5c: per Klick gesetzte Sichtbarkeit von Objekten (`<Element>.Visible`, `ActivePage`).
     vis_override: HashMap<usize, bool>,
+    /// BUG-082: beim Abdocken verborgener Dock-Bereich → mit ihm verborgene, dadurch leere
+    /// Elternbereiche (ohne Textur und Bedienelemente)
+    undock_hidden: HashMap<usize, Vec<usize>>,
     /// S10 (BUG-065): Bibliothekszeile unter der Maus (`RowColorHoveredText`)
     library_hover: Option<crate::library::LibraryHit>,
+    /// N5 (BUG-085): gekürzte Zelltexte der Bibliothekslisten je (Liste, Art, Breite, Text);
+    /// das Kürzen misst den Text mehrfach und lief bei jedem Bild und jeder Trefferprüfung.
+    ellipsis_cache: std::cell::RefCell<HashMap<(usize, u8, i32, String), String>>,
+    /// N5: Listenschritte nur für die Lage aufbauen (ohne Texte), siehe `list_geom`.
+    geom_only: std::cell::Cell<bool>,
     /// H5c: Stelle des letzten Drucks (Menüs von Aktionen ohne `PopupMenu` dort öffnen).
     last_press: Option<(i32, i32)>,
     /// H5c: per Klick geschriebene andere Pins von Objekten (Index, Pin klein).
@@ -789,7 +797,10 @@ impl Form {
             name_index: HashMap::new(),
             link_index: HashMap::new(),
             vis_override: HashMap::new(),
+            undock_hidden: HashMap::new(),
             library_hover: None,
+            ellipsis_cache: Default::default(),
+            geom_only: Default::default(),
             last_press: None,
             pin_writes: HashMap::new(),
             images: HashMap::new(),
@@ -924,6 +935,83 @@ impl Form {
         self.docked.iter().find(|d| d.node == i).map(|d| &*d.form)
     }
 
+    /// N0 (BUG-082): eingebettetes Formular nach Namen (ohne Endung, ohne Groß-/Kleinschreibung);
+    /// Rechtecke wie bei [`Form::docked_form`] absolut im Fenster.
+    pub fn docked_form_named(&self, name: &str) -> Option<&Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(name))
+            .map(|d| &*d.form)
+            // N7: auch tiefer eingebettet
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.docked_form_named(name))
+            })
+    }
+
+    /// N7 (BUG-082): Enthält das Formular selbst Baum oder Tabelle der Bibliothek (Element mit
+    /// `link` `MLTable` bzw. `MLGroupingTree`)?
+    pub fn has_library_lists(&self) -> bool {
+        self.nodes.iter().any(|n| {
+            n.link.as_deref().is_some_and(|l| {
+                l.eq_ignore_ascii_case("MLTable") || l.eq_ignore_ascii_case("MLGroupingTree")
+            })
+        })
+    }
+
+    /// N7 (BUG-082): Name des eingebetteten Formulars mit der Bibliothek, erkannt an ihren
+    /// Steuerelementen statt am Namen (M5: `ml`), auch tiefer eingebettet.
+    pub fn docked_library_form(&self) -> Option<&str> {
+        self.docked
+            .iter()
+            .find(|d| d.form.has_library_lists())
+            .map(|d| d.form.name())
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.docked_library_form())
+            })
+    }
+
+    /// Wie [`Form::docked_form_named`], veränderbar.
+    pub fn docked_form_named_mut(&mut self, name: &str) -> Option<&mut Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let k = self
+            .docked
+            .iter()
+            .position(|d| stem(&d.form.name) == stem(name));
+        match k {
+            Some(k) => Some(&mut *self.docked[k].form),
+            // N7: auch tiefer eingebettet
+            None => self
+                .docked
+                .iter_mut()
+                .find_map(|d| d.form.docked_form_named_mut(name)),
+        }
+    }
+
+    /// BUG-086: Enthält das Formular (oder ein darin eingebettetes) eine Playlist (Element mit
+    /// `link` `Playlist`)?
+    pub fn has_playlist_list(&self) -> bool {
+        (0..self.nodes.len()).any(|k| self.is_playlist(k))
+            || self.docked.iter().any(|d| d.form.has_playlist_list())
+    }
+
+    /// BUG-086 (M5: `ml` vor `playlistframe`): das als Playlist ablösbare eingebettete Formular
+    /// (direkt eingebettet): zuerst eines mit Playlist, das nicht selbst die Bibliothek ist,
+    /// sonst das erste, das nicht die Bibliothek ist. Die Bibliothek wird nie als Playlist
+    /// abgelöst.
+    pub fn detachable_playlist_form(&self) -> Option<&str> {
+        let lib = |f: &Form| f.has_library_lists();
+        self.docked
+            .iter()
+            .find(|d| !lib(&d.form) && d.form.has_playlist_list())
+            .or_else(|| self.docked.iter().find(|d| !lib(&d.form)))
+            .map(|d| d.form.name())
+    }
+
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
     pub fn docked_form_names(&self) -> Vec<&str> {
         self.docked.iter().map(|d| d.form.name()).collect()
@@ -977,6 +1065,12 @@ impl Form {
         let node = self.docked_node(name)?;
         let was = self.nodes[node].visible;
         self.vis_override.insert(node, shown);
+        // BUG-082: mit dem Bereich verborgene Elternbereiche wieder nach ihren Bindings
+        if shown {
+            for a in self.undock_hidden.remove(&node).unwrap_or_default() {
+                self.vis_override.remove(&a);
+            }
+        }
         self.refresh_bindings();
         Some(was)
     }
@@ -1053,9 +1147,41 @@ impl Form {
         if let Some(i) = node {
             self.vis_override.insert(i, false);
             self.refresh_bindings();
+            // BUG-082 (M5): Elternbereiche, die dadurch leer sind und nichts zeigen, ebenfalls
+            // verbergen – sonst bliebe dort eine durchsichtige Fläche
+            let mut hidden = Vec::new();
+            let mut cur = self.nodes[i].parent;
+            while let Some(c) = cur {
+                let n = &self.nodes[c];
+                if n.parent.is_none()
+                    || !n.visible
+                    || n.texture.is_some()
+                    || !n.controls.is_empty()
+                    || n.items.iter().any(|&k| self.nodes[k].visible)
+                {
+                    break;
+                }
+                self.vis_override.insert(c, false);
+                hidden.push(c);
+                cur = n.parent;
+            }
+            if !hidden.is_empty() {
+                self.refresh_bindings();
+            }
+            self.undock_hidden.insert(i, hidden);
         }
         self.relayout();
         true
+    }
+
+    /// BUG-082: Wurde Objekt `k` beim Abdocken verborgen (Dock-Bereich oder leerer
+    /// Elternbereich) und ist es noch verborgen?
+    fn hidden_by_undock(&self, k: usize) -> bool {
+        !self.nodes[k].visible
+            && self
+                .undock_hidden
+                .iter()
+                .any(|(&site, list)| site == k || list.contains(&k))
     }
 
     fn docked_folds_horizontally(&self, i: usize) -> bool {
@@ -1514,6 +1640,12 @@ impl Form {
             .iter()
             .find(|d| stem(&d.form.name) == stem(form))
             .map(|d| self.nodes[d.node].rect)
+            // N7: auch tiefer eingebettet (gleiche Fensterkoordinaten)
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.docked_form_rect(form))
+            })
     }
 
     /// Bindings und Layout neu berechnen (nach Änderungen durch Skripte oder Ereignisse), mit
@@ -1964,6 +2096,12 @@ impl Form {
         for n in names {
             self.load_image(skin, index, &n, shared);
         }
+    }
+
+    /// Eigenschaft des Formulars im Schema (`skin/forms/form/properties`, z. B.
+    /// `InitialVisible`, `DisplayName`; Antwort 532).
+    pub fn form_property(&self, name: &str) -> Option<&str> {
+        props::value(&self.form_props, name)
     }
 
     /// Anfangsgröße (`skin-layout.md` §7.3): `InitialSize` aus dem Schema, begrenzt auf
@@ -2723,6 +2861,31 @@ impl Form {
                 }
             };
             placed.push((c, cr));
+        }
+        // BUG-082 (M5): War das beim Abdocken verborgene Objekt das Client-Kind und bleibt
+        // keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (wie AIMP:
+        // „die Bibliothek nimmt die frei gewordene Breite ein“, Befund Spec-Team)
+        if clients.is_empty() && !r.is_empty() {
+            let freed = self.nodes[i].items.iter().any(|&k| {
+                self.hidden_by_undock(k)
+                    && self.nodes[k].background.unwrap_or_default().alignment == Alignment::Client
+            });
+            if let Some((c, cr)) = placed.last_mut().filter(|_| freed) {
+                match self.layout_background(*c).alignment {
+                    Alignment::Left => cr.w += r.w,
+                    Alignment::Right => {
+                        cr.x -= r.w;
+                        cr.w += r.w;
+                    }
+                    Alignment::Top => cr.h += r.h,
+                    Alignment::Bottom => {
+                        cr.y -= r.h;
+                        cr.h += r.h;
+                    }
+                    Alignment::Client => {}
+                }
+                r = Rect::new(r.x, r.y, 0, 0);
+            }
         }
         // `LayoutSplitView` mit genau zwei sichtbaren Kindern, eines `laClient` (§7.14 v0.16):
         // Teilerspur direkt nach dem anderen Kind, auf der Seite des Client-Kinds, quer über
@@ -3918,6 +4081,7 @@ impl Form {
             // je Element (`skin-text.md` §6 v0.17), gesetzt in `text_layout`
             mono_hinting: false,
             embedded_fonts: true,
+            smooth: false,
         }
     }
 

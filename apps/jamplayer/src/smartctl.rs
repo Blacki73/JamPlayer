@@ -404,7 +404,7 @@ impl FormWindow {
         };
         vec![ExtraSpec {
             key: SMART_KEY,
-            title: format!("{title} – JamPlayer"),
+            title: format!("{title} – JAM|Player"),
             size: SMART_SIZE,
             pos: Some(pos),
             generation: p.generation,

@@ -1,4 +1,4 @@
-JamPlayer – Audioplayer mit Skin-Oberfläche (Testversion 0.13)
+JAM|Player – Audioplayer mit Skin-Oberfläche (Testversion 0.14)
 
 Aufruf:
   jamplayer [--skin DATEI] [EINGABE...]   Skin-Oberfläche; mit Eingaben neue Playlist ab dem
@@ -16,7 +16,7 @@ Fenster trotzdem; die Wiedergabe läuft dann ohne Ton.
 Hinweise zu Skins (z. B. nicht unterstützte Quellen) mit JAMPLAYER_DEBUG=1 auf stderr.
 
 Desktop: Skin- und Terminal-Oberfläche melden sich per MPRIS am Session-Bus an (Medientasten,
-playerctl, Desktop-Steuerung). Läuft JamPlayer schon, übergibt ein weiterer Aufruf seine Eingaben
+playerctl, Desktop-Steuerung). Läuft JAM|Player schon, übergibt ein weiterer Aufruf seine Eingaben
 an die laufende Instanz (angehängt, der erste neue Titel spielt) und endet; ohne Eingaben holt er
 deren Fenster nach vorn. --new-instance startet trotzdem eine weitere Instanz.
 
@@ -77,7 +77,7 @@ Optionen:
                        Vorrang vor der Einstellung
   --tui                Terminal-Oberfläche statt Skin-Fenster
   --line               Zeilenmodus statt Terminal-Oberfläche (Steuerung über Eingabezeilen)
-  --new-instance       Eigene Instanz, auch wenn JamPlayer schon läuft
+  --new-instance       Eigene Instanz, auch wenn JAM|Player schon läuft
   --list-presets       Equalizer-Voreinstellungen auflisten
   --list-devices       Ausgabegeräte auflisten (kurze Liste)
   --all                mit --list-devices: alle ALSA-Geräte

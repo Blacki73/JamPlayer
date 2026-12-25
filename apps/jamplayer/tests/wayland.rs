@@ -655,3 +655,99 @@ fn wayland_scale_150_buffer() {
     let want = |v: i64| (v as f64 * 1.5).round() as i64;
     assert_eq!(scaled, (want(plain.0), want(plain.1)), "{plain:?}");
 }
+
+/// BUG-091: „Über“ unter Wayland bei 130 % – Hauptmenü › „Über“ (Meldungsfenster) und
+/// Einstellungen › Seite „Über“ (Logo): das Programm bleibt bedienbar und beendet sich auf
+/// SIGTERM sauber (vorher: Player und Dialog eingefroren). N11: im Leerlauf mit offenem
+/// Dialog höchstens 0,08 s Rechenzeit und 10 `commit` in 2 s (vorher 0,18 s mit dem Testskin,
+/// mit JAM Dark mehr: die Größe des Meldungsfensters wurde bei jedem Takt dreimal aus dem
+/// ganzen Text neu umbrochen; nachher 0–0,01 s).
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston headless)"]
+fn wayland_about_stays_responsive() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-about-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let mut failed = Vec::new();
+    for cmd in ["about", "settings.about"] {
+        let log = dir.join(format!("{cmd}.txt"));
+        let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .arg("--no-session")
+            .arg("--skin")
+            .arg(&skin)
+            .args(["--scale", "130"])
+            .env_remove("DISPLAY")
+            .env("WAYLAND_DEBUG", "1")
+            .env("JAMPLAYER_TEST_COMMAND", cmd)
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let mut child = Kill(child);
+        let text = || std::fs::read_to_string(&log).unwrap_or_default();
+        // zweites Fenster (Dialog)
+        let start = Instant::now();
+        while text().matches(".get_toplevel(").count() < 2
+            && start.elapsed() < Duration::from_secs(10)
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        // N11 (BUG-091): Leerlauf mit offenem Dialog – kaum Rechenzeit, kaum neue Bilder
+        let pid = child.0.id().to_string();
+        let cpu = || {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            // nach dem Programmnamen in Klammern: Feld 14/15 (utime/stime) = Index 11/12
+            let rest = stat.rsplit_once(')').map_or("", |r| r.1);
+            let f: Vec<u64> = rest
+                .split_whitespace()
+                .map(|v| v.parse().unwrap_or(0))
+                .collect();
+            f.get(11).copied().unwrap_or(0) + f.get(12).copied().unwrap_or(0)
+        };
+        let (cpu0, commits0) = (cpu(), text().matches(".commit()").count());
+        std::thread::sleep(Duration::from_secs(2));
+        let (cpu1, commits1) = (cpu(), text().matches(".commit()").count());
+        // Takte zu 1/100 s (Linux USER_HZ)
+        let idle_cpu = cpu1.saturating_sub(cpu0);
+        let idle_commits = commits1.saturating_sub(commits0);
+        eprintln!(
+            "test-wayland: {cmd}: Leerlauf 2 s: CPU {idle_cpu}/100 s, commits {idle_commits}"
+        );
+        if idle_cpu > 8 || idle_commits > 10 {
+            failed.push(format!(
+                "{cmd}: Leerlauf 2 s zu teuer: CPU {idle_cpu}/100 s, commits {idle_commits}"
+            ));
+        }
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let start = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break Some(s);
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let t = text();
+        eprintln!(
+            "test-wayland: {cmd}: Ende {status:?}, Fenster {}, Zeilen {}, commits {}",
+            t.matches(".get_toplevel(").count(),
+            t.lines().count(),
+            t.matches(".commit()").count()
+        );
+        if !status.is_some_and(|s| s.success()) || t.matches(".get_toplevel(").count() < 2 {
+            let tail: Vec<&str> = t.lines().rev().take(40).collect();
+            let tail: Vec<&str> = tail.into_iter().rev().collect();
+            failed.push(format!("{cmd}: {status:?}\n{}", tail.join("\n")));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n\n"));
+}

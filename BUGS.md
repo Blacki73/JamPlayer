@@ -883,15 +883,177 @@ Vorlage:
 - Tests: i18n.rs `engine_texts_per_language`; uitext.rs `defaults_are_english`.
 - Komponente(n): Skin-Engine (Bibliothekstabelle, `SearchEdit`), Player (Sprache)
 
+## BUG-079: Schrift wirkt in vielen Skalierungsstufen pixelig (auch im Skin-Editor)
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Ursache: (a) Die Glättung richtete sich nach `gasp` bei der logischen Pixelgröße; kleine Schriften, die bei 100 % einfarbig gezeichnet werden (z. B. 11–13 ppem), blieben auch bei 130/150 % einfarbig – treppig. (b) Schriften mit eingebetteten Bitmaps hatten keinen Glyphenlauf und wurden aus dem 100-%-Bild hochgerechnet (Klötzchen). (c) Die Stiftlagen waren auf ganze logische Pixel gerundete gehintete Vorschübe, skaliert ergab das ungleiche Abstände.
+- Lösung: Beim Zeichnen in skalierte Puffer gilt `gasp` bei der entstehenden Pixelgröße; der Glyphenlauf entsteht für jede Schrift mit Konturen (auch mit Bitmaps), die Stiftlagen ungerundet aus `hmtx`. Bei 100 % bleibt alles wie bisher.
+- Tests: bestehende Text- und Skalierungstests (scaling_d6.rs, text.rs) unverändert grün; Sichtprüfung 100/130/150 %.
+- Komponente(n): Skin-Engine (`text.rs`, `draw_mask`/`raster_device`)
+
+## BUG-080: Seite „Über“ ohne Grafik
+- Status: behoben auf t13-fix (2026-12-25) – Wunsch des Projektinhabers (Prüfliste 0.13.0)
+- Lösung: Logo aus `assets/JAMPlayer-Logo.svg` ganz oben (40 px hoch); `make icons` rastert es als `packaging/common/icons/jamplayer-logo.png` (192 px hoch, scharf bis 480 %), der Player bindet es ein. `assets/JAMPlayerIcon.svg` bleibt unberührt.
+- Tests: settingswin.rs `about_shows_logo`; jam-icons `committed_logo_is_current`.
+- Komponente(n): Einstellungen (Seite „Über“), jam-icons
+
+## BUG-081: Skin-Editor: keine Bildlaufleiste links, rechte Spalte fest, keine Schreibmarke im leeren Filter
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Lösung: Struktur- und Ressourcenliste mit Bildlaufleiste (Schieber ziehen, Klick daneben blättert seitenweise, Rad wie bisher); die Trennlinie zwischen Vorschau und rechter Spalte lässt sich ziehen (280 px bis Vorschau 160 px); das Filterfeld zeigt die Schreibmarke auch leer, sobald die Liste den Fokus hat. Die Breite wird nicht gespeichert (der Editor hat keine eigenen Einstellungen).
+- Tests: tests.rs `filter_caret_when_empty`, `list_scrollbar_and_splitter`.
+- Komponente(n): Skin-Editor (`app.rs`, `app/draw.rs`)
+
+## BUG-082: M5: Abdocken hinterlässt eine durchsichtige Fläche im Hauptfenster; Bibliothek reagiert kaum
+- Status: **teilweise behoben** auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Ursache (nachgestellt im eigenen Muster, ohne M5): Liegt der Dock-Bereich der Playlist als `laClient` in einem eigenen Behälter ohne Textur und die Bibliothek daneben als Randkind (`laRight`/`laLeft`), blieb nach dem Abdocken der leere Behälter stehen bzw. der Client-Platz leer – dort wurde nichts gezeichnet.
+- Lösung: Beim Abdocken werden Elternbereiche, die dadurch leer sind und weder Textur noch Bedienelemente haben, mit verborgen (Andocken zeigt sie wieder). War das verborgene Objekt das Client-Kind und bleibt keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (Befund Spec-Team: „die Bibliothek nimmt die frei gewordene Breite ein“).
+- Offen: „Die Bibliothek reagiert größtenteils nicht“ ließ sich ohne den Skin nicht nachstellen; ob das nur die Fläche betraf, in die geklickt wurde (vorher leer), oder die Bibliothek allgemein, klärt Rückfrage 531.
+- Tests: winvis.rs `acs4_nested_side_playlist_detach_fills` (Muster `FramesVariant::SideNested`).
+- Befund Spec-Team (2026-12-25, Rückfrage 531): (1) eingebettete Bibliothek bleibt leer, obwohl Bibliotheksordner gesetzt sind (Messa mit eigenem Fenster zeigt die Titel); (2) Gruppierungswahl führt Beschriftung nicht nach („No grouping“ bleibt, englisch); (3) Escape schließt das Gruppierungsmenü nicht.
+- Nachtrag Projektinhaber (2026-12-25): In der M5-Bibliothek reagieren **nicht**: die Reiter „Local files“, „Bookmarks“, „My Clouds“, „Podcasts“ und die **Spaltenköpfe** der Tabelle (Sortieren, Filterknopf). Es reagieren nur: Aufklappliste „No grouping“, der Menüknopf links daneben, das Suchfeld unten links und der Knopf „+“. Vermutung Spec-Team [UNBESTÄTIGT]: Treffer-/Eingabeprüfung erreicht Elemente in diesem verschachtelten Layout nicht (z. B. verdeckt durch einen darüberliegenden, durchsichtigen Bereich, oder Reiterleiste/Tabelle gelten als nicht aktiv, solange die Bibliothek leer ist).
+- Ursache (N0, t14-n): Die gesamte Bedienung der Bibliothek (Laden der Ansicht, Reiter, Baum- und Tabellenklicks, Teiler, Bildlaufleisten, Gruppierungsmenü) hing am **eigenen Bibliotheksfenster**. Eingebettet in einen Dock-Bereich des Hauptfensters wurde keine Ansicht aufgebaut (Liste leer, Gruppierung ohne Wirkung, Beschriftung blieb die englische Vorgabe), und Klicks gingen nur an die allgemeine Formularbehandlung – deshalb reagierten nur Knöpfe mit eigener Aktion bzw. eigenem Menü (Gruppierung, Menüknopf, Suchfeld, „+“). Escape wurde bei offenem Popup-Menü nicht weitergegeben.
+- Lösung (N0): Die Bibliothek arbeitet auf dem Formular, in dem sie gerade liegt (eigenes Fenster oder eingebettet, `ml_host`); eingebettet wird die Ansicht beim Start geladen und abgeglichen, Zeigerereignisse im Rechteck der eingebetteten Bibliothek gehen an die Bibliothekslogik (Reiter, Baum, Tabelle, Teiler, Bildlauf, Rad), Menüs öffnen am Hauptfenster. Escape schließt offene Popup-Menüs.
+- Status N0: behoben auf t14-n (2026-12-25) für Leere, Gruppierung, Escape und Reiter. **Spaltenköpfe:** Sortieren bzw. Filtern über die Spaltenköpfe gibt es in JamPlayer bisher auch im eigenen Fenster nicht (die Spec beschreibt nur den Ruhezustand); Rückfrage 533.
+- Spaltenköpfe (N6, t14-n6, nach `skin-library.md` v0.2 §3a / Antwort 533): Klick auf einen Kopf sortiert aufsteigend → absteigend → unsortiert (eine Sortierspalte, andere Spalte beginnt aufsteigend; Pfeil aus `ColumnHeaderSortingArrow`, sonst ein gezeichnetes Dreieck). Der Filterknopf (nur Spalten mit Filterknopf, §3.2) öffnet ein Menü mit „alle“, je Wert einem Kästchen (alphabetisch) sowie OK und Abbrechen; Kästchen schalten, ohne das Menü zu schließen. OK filtert, der Zähler folgt, das Symbol nimmt Einzelbild 1 (Akzentfarbe); Abbrechen, Escape und Klick daneben ändern nichts; „alle“ + OK hebt auf; der Filterknopf sortiert nicht. Zustand je Ansicht (Quelle, Gruppierung), in der Sitzung (`library_columns`). Eigenes Fenster und eingebettet. Offene Details (Bildfolge des Pfeils, Akzentdarstellung): Rückfrage 534.
+- Tests (N6): mlwin.rs `column_headers_sort_and_filter`, `column_headers_embedded`; menu.rs `toggle_items_stay_open`; jam-session tests/state.rs `window_layout_roundtrip` (um `library_columns` erweitert).
+- Bekannte Grenze: Tastatur und Schnellsuche-Tasten der Bibliothek wirken eingebettet noch nicht (nur im eigenen Fenster).
+- Tests (N0): mlwin.rs `embedded_library_loads_groups_and_escape` (Muster `testskin::acs5_forms_embedded_ml`: Bibliothek mit Reiterleiste über Baum und Tabelle, unten im Hauptfenster eingebettet, Playlist daneben im selben Formular, kein eigenes Fenster) – Zeilen ohne Fenster, Gruppierungsmenü am Hauptfenster, Escape/Abbruch schließen es, Gruppierung „Interpret“ führt Beschriftung und Baum nach, Baumklick filtert, Reiterklick wählt die Quelle, Rad über der Tabelle geht an die Bibliothek.
+- Komponente(n): Skin-Engine (Layout, `undock_hiding_site`, `docked_form_named`), Player (Abdocken, `mlwin.rs`, `skinwin.rs`)
+
+- **Prüfung Spec-Team nach N0/N6 (2026-12-25, testversion-0.14 70f99cc, echtes M5):** unverändert – Bibliothek leer („0 / 00:00:00:00 / 0 B“), Klick auf Spaltenkopf „Titel“ ohne Wirkung, Reiter „Bookmarks“ ohne Wirkung, „No grouping“ bleibt. Ursache laut Skin-Daten: In M5 heißt das Bibliotheksformular **nicht** `MusicLibraryFrame`, sondern **`ml`** (`<form name="ml" master="AIMPMainForm">` in Schema.xml), eingedockt über eine `LayoutDockSite` des Hauptfensters (wie `playlistframe`). Darin: `control link="MLTable"` (in `mlTablePaneClient`), `control link="MLGroupingTree"` (in `mlTreePaneClient`), `LayoutSplitView` `mlClientArea`, `TabControl` `clfTabControl`, drei `SearchEdit`. Die Bibliothek muss also am Vorhandensein der Steuerelemente `MLTable`/`MLGroupingTree` (bzw. der Bibliotheks-Datenquellen) erkannt werden, **nicht am Formularnamen**; dasselbe gilt für eingedockte Formulare mit beliebigem Namen.
+- Ursache (N7, t14-n7): Die Player-Seite suchte die eingebettete Bibliothek über den Formularnamen `MusicLibraryFrame` (`docked_shown`/`docked_form_named`). In M5 heißt das Formular `ml`; damit galt die Bibliothek als nicht eingebettet – keine Ansicht, Klicks gingen an die allgemeine Formularbehandlung. Das eigene Muster aus N0 hieß `MusicLibraryFrame` und traf den Fehler nicht.
+- Lösung (N7): Die Engine erkennt das eingebettete Bibliotheksformular an seinen Steuerelementen (`link` `MLTable` bzw. `MLGroupingTree`, `Form::docked_library_form`, auch tiefer eingebettet); der Player nimmt diesen Namen für Erkennung, Treffer, Menüs (Hauptmenü „Musikbibliothek“, `MusicLibraryFrame.Visible`) und Ein-/Ausklappen. `docked_form_named`/`docked_form_rect` suchen auch in tiefer eingebetteten Formularen. Ohne solches Formular gilt wie bisher `MusicLibraryFrame`.
+- Tests (N7): mlwin.rs `embedded_library_found_by_controls` (Muster `testskin::acs5_forms_embedded_ml_as("ml")`: Formular `ml` mit `master="AIMPMainForm"` über `LayoutDockSite` eingedockt, kein `MusicLibraryFrame`) – geladen, Spaltenkopf sortiert, Gruppierungsmenü und Gruppierung, Baumklick, Reiter, Suche, Hauptmenü klappt den Bereich.
+- Bekannte Grenze (N7): Ein **eigenes** (nicht eingedocktes) Bibliotheksfenster unter anderem Namen als `MusicLibraryFrame` wird weiterhin nicht erkannt.
+
+## BUG-083: Andocken: Zurückziehen dockt nicht wieder an; nach Skinwechsel nicht mehr abdockbar
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0: JAM Dark, Messa, „Dockverhalten allgemein problematisch“)
+- Ursache: (a) Wieder andocken ging nur über das Hauptmenü (Rückfrage 183: eingerastet bleibt die Playlist ein eigenes Fenster). (b) Der Skinwechsel übernahm Formular, Equalizer und weitere Fenster des neuen Skins, behielt aber den Ablösezustand des bisherigen; war die Playlist dort abgelöst, galt sie im neuen Skin als abgelöst und ließ sich nicht abdocken.
+- Lösung: (a) Rastet das abgelöste Fenster bündig an der Seite ein, an der es angedockt war (unten, rechts oder links; Abstand ≤ 8, quer mindestens zur Hälfte überdeckt), dockt es wieder an – sofern es beim letzten Druck in das Fenster bzw. am Ende des Ablöse-Ziehens nicht dort lag (Rückfrage 530). Dazu übernimmt das Hauptfenster beim Ab- und Andocken die neue Größe sofort, nicht erst mit dem nächsten Bild. Die Andockseite wird auch beim Wiederherstellen einer abgelösten Playlist (vor dem ersten Bild) richtig bestimmt. (b) Der Skinwechsel übernimmt das ablösbare Formular des neuen Skins; er beginnt angedockt.
+- Tests: winlayout.rs `drag_back_redocks`, `dock_side_and_flush`, `switch_skin_resets_detachable`, `detach_dock_and_restore` (erweitert); gui.rs `window_resize_detach_snap_restore` (Einrasten jetzt rechts, unten dockt an).
+- Komponente(n): Player (`winlayout.rs`, `menus.rs` Skinwechsel, Takt `external`)
+
+## BUG-084: Tastenkürzel teilweise nur als Kästchen
+- Status: behoben auf t13-fix (2026-12-25) – gemeldet vom Projektinhaber (Prüfliste 0.13.0)
+- Ursache: Die Tastennamen ↑ ↓ ← → (und Bild↑/Bild↓) stehen in der Schrift der eigenen Dialoge nicht; ebenso → in „DSD → PCM“, ↑/↓ im Hinweis des Adressverlaufs und ◀ im Skin-Editor.
+- Lösung: Wörter statt Pfeilzeichen („Pfeil hoch“, „Bild runter“, „Up“, „PgDn“ …).
+- Tests: Sichtprüfung; bestehende Sprachtests (gleiche Schlüssel de/en).
+- Komponente(n): Sprachdateien Player und Skin-Editor
+
 ## Befund Spec-Team zu BUG-061/072/074 (2026-12-24, AIMP 5.40 Referenzumgebung)
 - **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).
 - **Maximieren** in der abgedockten Playlist wirkt auf das Playlist-Fenster (es rückt auf −3,−3 und schaltet in den maximierten Zustand, Kopf ändert sich), nicht auf das Hauptfenster (`u-d.png`; Xvfb ohne Fensterverwaltung ändert die Größe nicht).
 - **M5:** Ziehen des Playlist-Reiterkopfs dockt die Playlist ebenso ab (Fenster „Playlist“ 290×345, Kopf mit Maximieren/Schließen); das Hauptfenster behält 752×511, die Bibliothek nimmt die frei gewordene Breite ein (`m5-c.png`). BUG-074 ist also ein Fehler von JamPlayer.
 
 ## BUG-077: JAM Dark als ACS5 in AIMP: Bibliothekslisten hell, Nebenfenster beim Start offen
-- Status: offen, bekannte Grenze 0.13.0 (gefunden vom Spec-Team am 2026-12-25)
+- Status: **behoben** auf t14-n6 (2026-12-25, N6; Farben schon N2 auf t14-n) – gefunden vom Spec-Team am 2026-12-25
 - Komponente(n): themes/jamdark (Skin-Daten), ACS5-Export (`strip_for_acs5`)
 - Befund: Die ACS5-Fassung von JAM Dark (Export mit `jam-skin-format`, `jam.LevelMeter` entfernt) lädt in AIMP 5.40 ohne Fehlermeldung (Kompatibilität grundsätzlich gegeben, `spec-ref/shots/jd-aimp-a.png`). Abweichungen:
   1. Gruppierungsbaum und Tabelle der Bibliothek haben in AIMP einen **weißen** Grund mit hellen Streifen; JamPlayer zeichnet sie dunkel. Der Skin verlässt sich auf Vorgaben von JamPlayer statt die Farben (`Style`/`StyleTreeList`: BackgroundColor, RowColor1/2 …) selbst zu setzen.
   2. Equalizer, Musikbibliothek und Infobox sind in AIMP beim ersten Laden **sichtbar**; in JamPlayer nicht.
 - Erwartet: Alle Farben und Startzustände ausdrücklich im Skin; die ACS5-Fassung sieht in AIMP wie in JamPlayer aus (bis auf die Pegelanzeige).
+- Lösung (1): JAM Dark legt alle Angaben von `MLTable` und `MLGroupingTree` (Rahmen, Hintergrund, Zeilenfarben, Textfarben, Gitter, Schriften, Texturen) unter `Style` ab (`skin-list-controls.md` §3.1), beim Baum die Farben zusätzlich unter `StyleTreeList` (Rückfrage 509); bisher standen sie auf Elementebene, die nur JamPlayer liest. Sichtprüfung in der Referenzumgebung steht aus.
+- Offen (2): Die Spec nennt keinen Weg, mit dem ein Skin eigene Fenster (Equalizer, Bibliothek, Infobox) beim ersten Laden verborgen festlegt; JamPlayer hält sie nach `skin-data-providers.md` §10 verborgen. Rückfrage 532.
+- Lösung (2) (N6, Antwort 532): Der Startzustand steht im Schema als Formular-Eigenschaft. `Schema.xml` von JAM Dark (erzeugt von `gen/layouts.py`) gibt EqualizerFrame, MusicLibraryFrame und InfoBoxWindow `master="AIMPMainForm"` und unter `properties` `InitialVisible=False`, `RegisterInMenu=True` und `DisplayName` („Equalizer“, „Music Library“, „Information Box“). JamPlayer hielt diese Fenster schon verborgen; die Engine stellt die Formular-Eigenschaften des Schemas jetzt über `Form::form_property` bereit. Sichtprüfung in der Referenzumgebung steht aus.
+- Tests: winvis.rs `jamdark_library_colors_explicit`, `jamdark_side_windows_hidden_initially`.
+
+- Prüfung Spec-Team (2026-12-25, dist/JAMDark-0.14.0.jamps → ACS5, AIMP 5.40): beim ersten Laden nur das Hauptfenster sichtbar; Bibliothek mit dunklen Listen, Kopfzeile und Zeilen lesbar (`spec-ref/shots/jd14-lib.png`). Rest: waagerechte Bildlaufleiste der Tabelle hell [Kleinigkeit, für später].
+## BUG-078: Anzeigename uneinheitlich („JamPlayer“, „JAMPlayer“, „JAM|Player“)
+- Status: behoben auf t14-n (2026-12-25, N1) – Entscheidung des Projektinhabers am 2026-12-25
+- Lösung: Anzeigename „JAM|Player“ in Fenstertiteln, Menüs, Dialogen, Hilfe, `--version` („JAM|Player 0.13.0“, Skin-Editor „JAM|Player Skin Editor 0.13.0“), Info-Dialog, Desktop-Dateien, metainfo, MIME-Kommentar, Paketbeschreibung, Tray-Titel, MPRIS-`Identity`, ListenBrainz-Client, OPML-Titel, Skin-Info von JAM Dark, README und Planüberschrift. Technische Namen bleiben (`jamplayer`, App-ID, Pfade, Crates, Paketdateien, Tray-`Id`, HTTP-User-Agent `JamPlayer/<v>`, WM_CLASS). Alte Versionshinweise (CHANGELOG, metainfo `<releases>`) bleiben unverändert. `docs/spec/eigene-aktionsnamen.md` ist mit `jamplayer --action-names` neu erzeugt (Bezeichnung „Über JAM|Player“).
+- Tests: angepasst gui.rs/desktop.rs (Fenstersuche am Titel), Skin-Editor gui.rs, tray_portal.rs, listenbrainz.rs; check-dist.sh prüft die neue `--version`-Ausgabe.
+- Erwartet: Anzeigename **überall „JAM|Player“** wie beim PipeWire-Knoten: Fenstertitel, Menüs, Dialoge, Hilfe/`--help`/`--version`-Text, Info-Dialog, Desktop-Dateien (`Name=`; Skin-Editor „JAM|Player Skin Editor“), metainfo, Tray/MPRIS-Identität, Benachrichtigungen, README/CHANGELOG/Doku-Überschriften.
+- Unverändert bleiben technische Namen (Projektentscheidung Spec-Team, Begründung: bestehende Installationen und Einstellungen): Befehl `jamplayer`, Paketnamen, App-ID `io.github.blacki73.JamPlayer`, Konfigurations- und Datenpfade, Crate-Namen. Dateinamen der Pakete ohne „|“ (z. B. `JamPlayer-<v>-x86_64.AppImage` bleibt).
+
+## BUG-085: Musikbibliothek sehr träge, Player friert fast ein
+- Status: behoben auf t14-n (2026-12-25, N5) – gemeldet vom Projektinhaber am 2026-12-25, Stand 0.13.0
+- Komponente(n): Bibliotheksfenster und eingebettete Bibliothek (MLTable, MLGroupingTree), Ereignisschleife des Players
+- Symptom: Auch im eigenen Bibliotheksfenster reagiert die Bibliothek sehr träge, „quasi nicht zu bedienen“; der Player friert dabei fast ein.
+- Vermutung Spec-Team [UNBESTÄTIGT]: Arbeit, die von der Größe der Bibliothek abhängt (Abfragen, Sortieren, Gruppieren, Textmessung aller Zeilen, Neuaufbau des Layouts), läuft in der Ereignisschleife bei jedem Bild oder jeder Mausbewegung, statt einmal bei Änderungen und nur für die sichtbaren Zeilen. Der lange zurückgestellte Punkt „nur sichtbare Zeilen im Speicher“ gehört dazu.
+- Erwartet: Bei 50 000 Titeln: Bild nach einer Eingabe (Klick, Scrollen, Hover) in höchstens 16 ms, Wechsel von Gruppierung oder Sortierung höchstens 300 ms, ohne die Wiedergabe oder die übrigen Fenster zu blockieren. Lange Arbeiten laufen im Hintergrund, mit Fortschrittsanzeige.
+- **Nachtrag Projektinhaber (2026-12-25):** Bibliothek mit nur **521 Titeln (3,78 GB)**, Skin JAM Dark. Die Trägheit hängt also nicht an einer großen Bibliothek: Bei 521 Einträgen deutet sie auf teure Arbeit **je Zeile und je Bild** hin, vermutlich Ein-/Ausgabe (Datei-/Tag-/Cover-Lesen, Datenbankabfrage je Zeile, Dateisystem-Abfragen) oder vollständigen Neuaufbau bei jeder Mausbewegung [UNBESTÄTIGT].
+- Messung: zuerst mit ~500 echten Dateien auf der Platte (nicht nur erzeugten JSON-Einträgen) und mit Profil (z. B. Zeitstempel je Phase); dann `make bench-library` (10 000/50 000/100 000 erzeugte Einträge) und ein neuer GUI-Zeitmesstest mit eingebetteter und eigener Bibliothek.
+- Nachgestellt (N5): `bench_f_library_files` – 521 echte WAV-Dateien mit ID3-Tags und eingebettetem Cover (zusammen 1,2 GB), über den Musikordner eingelesen, JAM Dark, Bibliothek im eigenen Fenster, ein Titel spielt; Zeit je Eingabe aufgeteilt in Eingabe, Takt, Hauptfenster, Bibliotheksfenster. Vorher: Bild im Leerlauf 74 ms (davon Bibliothek 62 ms), Überfahren 118 ms, Rad 216 ms, Klick auf Zeile 256 ms.
+- Ursache: Nicht die Größe der Bibliothek, sondern Arbeit **je Text und je Pixel**, bei jedem Bild und jeder Mausbewegung: (1) jedes Textmaß legte für die Schrift eine neue `HintingInstance` an (bei Schriften wie Noto Sans mit Analyse durch den Autohinter, Millisekunden je Aufruf); (2) das Kürzen der Zellen auf Spaltenbreite („…“) maß Zeichen für Zeichen, bei langen Pfaden Dutzende Male je Zelle; (3) Trefferprüfung und Maße der Listen (`library_hit`, `library_metrics`, mehrmals je Eingabe) setzten alle sichtbaren Texte neu; (4) Flächen und Bilder wurden Pixel für Pixel mit Prüfungen gemischt (große Fenster: mehrere Millisekunden).
+- Lösung: Gehintete Vorschübe und Konturen je Schrift, Größe und Glyphe zwischengespeichert (`hint.rs`); gekürzte Zelltexte je Liste zwischengespeichert, Kürzen per Halbierungssuche; Trefferprüfung und Maße bauen nur die Lage auf (ohne Texte); Flächen, Bilder und Geräte-Blits zeilenweise, deckend ohne Mischung (pixelgleich). Gezeichnet und gemessen werden weiterhin nur die sichtbaren Zeilen.
+- Nachher (521 Dateien): Leerlauf 7,8 ms (Bibliothek 5,0), Überfahren 7,2 ms, Rad 7,6 ms, Klick Zeile 7,6 ms, Klick Baum 8,2 ms, Gruppierungswechsel längstens 22 ms (jeweils beide Fenster neu gezeichnet). Synthetisch (`bench_e_library_input`, Testskin): bei 50 000 Einträgen Bild nach Eingabe 1,0–1,8 ms (vorher 11–15 ms), Gruppierung längstens 21 ms; bei 100 000: 1,0–1,8 ms bzw. 45 ms.
+- Grenze: Der erste Aufbau der Ansicht läuft weiter in der Ereignisschleife (50 000: 150 ms, 100 000: 300 ms); die Wiedergabe läuft in eigenem Faden und stockt dabei nicht.
+- Tests: jam-render `fast_paths_match_per_pixel_blend`, hint.rs `caches_match_uncached`, tabs.rs `ellipsis_bisection_matches_linear`; Messungen `bench_e_library_input`, `bench_f_library_files` (`make bench-library`).
+
+## BUG-086 – M5: „Playlist abdocken“ dockt die Musikbibliothek ab
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Prüfliste 0.14.0, Projektinhaber, 2026-12-25
+- Befund: Mit M5 dockt der Befehl/Knopf „Playlist abdocken“ die eingebettete Bibliothek (`ml`) ab, „andocken“ dockt sie wieder an. Die Playlist (`playlistframe`) lässt sich gar nicht mehr abdocken.
+- Vermutung [UNBESTÄTIGT]: Seit N7 (Bibliothek an `MLTable`/`MLGroupingTree` erkannt, verschachtelte Suche in `docked_form_named*`) findet die Suche nach dem abzudockenden Formular das falsche eingedockte Formular, z. B. das erste statt `playlistframe`.
+- Erwartet: Abdocken/Andocken wirkt auf das im Befehl genannte Formular; die Bibliothek nur über ihren eigenen Befehl.
+- Ursache: Nicht die verschachtelte Suche aus N7, sondern die Wahl des ablösbaren Formulars beim Laden (`winlayout::pane_of`): Es war schlicht das erste eingebettete Formular des Hauptformulars. In M5 steht der Dock-Bereich der Bibliothek (`ml`) vor dem der Playlist, also hingen „Playlist abdocken/andocken“ an `ml`, und für die Playlist gab es keinen Befehl mehr.
+- Lösung: `Form::detachable_playlist_form`: das eingebettete Formular mit einer Playlist (`link="Playlist"`, auch tiefer eingebettet), das nicht selbst die Bibliothek ist; sonst das erste, das nicht die Bibliothek ist. Die Bibliothek (`has_library_lists`) wird nie als Playlist abgelöst.
+- Tests: winlayout.rs `detach_playlist_not_library` (Muster `testskin::acs5_ml_before_playlist`: `ml` vor `PlaylistFrame`, zweimal ab- und andocken; schlägt mit der alten Wahl fehl).
+
+## BUG-087 – Bibliothek: Bildlaufleisten fehlen
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Prüfliste 0.14.0
+- Befund: In der Bibliothek fehlt in beiden Listenbereichen (Gruppierungsbaum und Tabelle) eine Bildlaufleiste. Der Projektinhaber testet vor allem mit JAM Dark; in M5 bitte ebenfalls prüfen.
+- Erwartet: senkrechte (und bei Bedarf waagerechte) Bildlaufleiste nach dem Skin (`ScrollBar`-Stil des Skins bzw. Rückfall), mit Ziehen, Klick in die Bahn und Mausrad.
+- Ursache: Die Tabelle hatte seit F6b (BUG-040) eingebaute Leisten (senkrecht, waagerecht mit den Texturen des Skins), der Gruppierungsbaum gar keine.
+- Lösung: Auch der Baum bekommt eine eingebaute senkrechte Leiste, wenn nicht alle Knoten passen und keine `ScrollBar` des Skins an ihn gebunden ist – Breite und Texturen wie an der Tabelle (`TextureBackgroundVert`/`TextureThumbVert`, JAM Dark: dunkle Spur `Surface`, Schieber `Line`), sonst graue Flächen. `LibraryMetrics::tree_vbar`; Klick in die Spur blättert eine Seite, Knöpfe/Spurenden eine Zeile, Schieber ziehen, Mausrad – im eigenen Fenster und eingebettet. [Nicht geprüft: M5, Rückfall der Tabellenleiste auf die waagerechten Texturen.]
+- Tests: mlwin.rs `tree_scrollbar_own_window_and_embedded` (60 Interpreten, eigenes Fenster und eingebettet als `ml`).
+
+## BUG-088 – Skin-Editor: Schrift klein und unsauber
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Prüfliste 0.14.0; Desktop 4K, Skalierung 130 %
+- Befund: Die Schrift der Oberfläche des Skin-Editors sieht „komisch“ aus und ist sehr klein.
+- Vermutung [UNBESTÄTIGT]: Der Editor übernimmt den Skalierungsfaktor nicht (`ui-scaling.md`: ein Faktor, auch für den Editor) und/oder zeichnet seine Oberflächenschrift ohne Hinting/Glättung.
+- Ursache (beides bestätigt): (1) Der Editor kannte weder `--scale` noch die Einstellung `ui_scale` des Players und lief mit dem Faktor des Systems (unter X11 meist 1,0); (2) seine Oberflächenschrift folgte wie Skin-Texte der `gasp`-Tabelle – die Vorgabeschrift (Liberation Sans) ist bei 9…17 ppem einfarbig, also ungeglättet.
+- Lösung: `jam-skin-editor --scale auto|PROZENT`; ohne Angabe gilt `ui_scale` aus den Einstellungen des Players (`~/.config/jamplayer/settings.json`), sonst automatisch. Neues Stilmerkmal `TextStyle::smooth` (immer geglättet, nur für die eigene Oberfläche, nie für Skin-Texte); der Editor setzt es und verzichtet auf eingebettete Bitmaps.
+- Tests: scale.rs `scale_from_cli_or_player_settings`, ui.rs `ui_text_smoothed_at_scale` (130 %: Gerätepixel, Zwischentöne vorhanden; vorher 0).
+
+## BUG-089 – Wiederandocken durch Ziehen wirkt nicht
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Prüfliste 0.14.0, Punkt „Wiederandocken durch Ziehen“
+- Befund: Ein abgedocktes Fenster lässt sich nicht durch Ziehen auf seinen Andockbereich wieder andocken (vgl. BUG-074/084).
+- Nachgestellt: GUI-Test mit echtem Ziehen (XTEST-Bewegungen) nach dem Neustart mit abgelöster Playlist, gezogen am oberen Rand des Fensters – bleibt abgelöst.
+- Ursache: Wiederandocken setzt seit BUG-083 eine Nutzeraktion am abgelösten Fenster voraus („bereit“, damit Lagen beim Öffnen nicht zählen). Bereit wurde es nur durch einen Druck, der beim Inhalt ankam. Ein Druck in die Griffzone am Fensterrand verschiebt aber in der Fensterschicht und erreicht den Inhalt nie – nach Neustart oder Abdocken über das Menü wurde das Fenster so nie bereit.
+- Lösung: Jede Mausbewegung im abgelösten Fenster abseits der Andockstelle macht es bereit (`arm_redock_away`, hebt nie auf); ein Druck wie bisher.
+- Grenze: Hat ein Nachbarbereich den Platz übernommen (M5), liegt die Andockstelle außen an der Kante, an der die Playlist lag (Rückfrage 536). Unter Wayland gibt es keine Fensterlagen, dort nur über das Menü.
+- Tests: gui.rs `redock_by_edge_drag_after_restore` (schlägt ohne die Änderung fehl).
+- Nachtrag N10 (t14-n10, Antwort 536): Wiederandocken ist Abdocken rückwärts – über das Menü und durch Ziehen. Geprüft mit dem M5-Muster `testskin::acs5_ml_beside_playlist` (`playlistframe` links neben `ml` in einem SplitView): Mit `CompatibilityMode` 4 (wie M5) behält das Hauptfenster seine Größe, `ml` gibt den Platz zurück, die Playlist liegt wieder an alter Stelle in alter Breite – auch nach einem Neustart mit abgelöster Playlist; das galt schon, jetzt durch Tests abgesichert. Behoben: Bei nativen ACS5-Skins nahm das Hauptfenster beim Andocken die Startgröße des Skins an, eine vorher vom Nutzer gewählte Größe ging verloren. Jetzt merkt sich das Abdocken die Größenänderung (`PlPane::detach_delta`), das Andocken nimmt sie zurück (abgedockt vergrößert: der abgegebene Platz kommt dazu); nach einem Neustart wie bisher die Startgröße.
+- Grenze (N10): Bei nativen ACS5-Skins übernimmt der Nachbar den Platz beim Abdocken weiterhin nicht (der leere Dock-Bereich bleibt, wie BUG-083). Den Teiler im Hauptfenster kann man nicht ziehen; seine Lage wird nicht gemerkt.
+- Tests (N10): winlayout.rs `redock_restores_split_beside_library` (M5: Menü, Ziehen, Neustart), `redock_restores_size_acs5` (schlägt ohne die Änderung fehl: 420 × 250 statt 500 × 300).
+
+## BUG-090 – Bibliothek: Spaltenbreiten nicht veränderbar
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Projektinhaber, 2026-12-25
+- Erwartet: Ziehen an der Trennlinie zwischen zwei Spaltenköpfen ändert die Breite (Mauszeiger ↔, Mindestbreite); Breiten bleiben je Ansicht in der Sitzung erhalten (wie `library_columns`).
+- Lösung: Engine: `LibraryView::widths`, `column_width` (Vorgabe aus `ML_COLUMNS`), Treffer `LibraryHit::HeaderDivider` (±3 px um die rechte Kante eines Kopfs, vor Filterknopf und Kopf); Fensterschicht: neuer Inhaltswunsch `WindowContent::cursor_hint` (↔ `ColResize`). Player: Ziehen setzt die Breite (mindestens `ML_COLUMN_MIN_WIDTH` = 24 px, ohne Neuaufbau der Zeilen), je Ansicht (Quelle, Gruppierung) gemerkt und in der Sitzung unter `library_columns[…].widths`; Wiederherstellen beim Start.
+- Tests: mlwin.rs `column_width_by_dragging_divider`; jam-session tests/state.rs (Rundreise mit `widths`).
+
+## BUG-091 – „Über“-Dialog friert Player und Dialog ein
+- Status: behoben auf t14-n11 (2026-12-25, N11) – gemeldet Projektinhaber, 2026-12-25 (N9 nicht nachstellbar, Rückfrage 535 beantwortet)
+- Befund: Nach dem Öffnen von „Über“ reagieren weder der Dialog noch der Player.
+- Vermutung [UNBESTÄTIGT]: seit dem Logo im Über-Dialog (BUG-080) – z. B. Endlosschleife beim Skalieren/Zeichnen des Logos oder modale Schleife ohne Ereignisverarbeitung.
+- Nachstellversuche (N9): Xvfb (X11, ohne Fensterverwaltung) bei 100 % und 130 %, JAM Dark und eigener Testskin; weston headless bei Ausgabefaktor 1 und 2, jeweils `--scale 130`. Beide Wege – Hauptmenü › „Über JAM|Player“ (Meldungsfenster) und Einstellungen › Seite „Über“ (Logo) – reagieren: „OK“ schließt, Seitenwechsel, Escape, Beenden auf SIGTERM. Das Logo (857 × 192, einmal entschlüsselt) kostet je Bild unter 1 ms; Umbruch und Größenberechnung des Meldungsfensters enden immer. Keine modale Schleife im Code.
+- Ohne nachgestellte Ursache kein Eingriff; Rückfrage 535 bittet um Weg, Sitzungsart, Skin, CPU-Last und stderr.
+- Tests (Regression): gui.rs `about_dialog_stays_responsive` (JAM Dark, 130 %, beide Wege), wayland.rs `wayland_about_stays_responsive` (Testzugang `JAMPLAYER_TEST_COMMAND=about` bzw. `settings.about`).
+
+
+**Nachtrag 2026-12-25 (Projektinhaber):** Hauptmenü › „Über“, Wayland, alle Skins; kein völliges Einfrieren, sondern Player und Dialog reagieren träge, CPU des Prozesses 2,9 % → 8–9 %. stderr nur der Hinweistext. Verdacht [UNBESTÄTIGT]: Meldungsfenster unter Wayland wird dauernd neu gezeichnet oder blockiert die Ereignisschleife (z. B. Frame-Callback/Configure-Schleife, Größenaushandlung des höheren „Über“-Fensters). Auftrag N11.
+- Messung (N11): weston headless, `WAYLAND_DEBUG=1`, JAM Dark, 8 s nach dem Start. Ohne Dialog 1,0 % CPU, mit „Über“ 46,9 % (Debug-Bau) – bei nahezu keinem Wayland-Verkehr im Leerlauf (keine `commit`, keine Frame-Callbacks, kein Configure). Also keine Neuzeichnungs- oder Configure-Schleife, sondern Rechenarbeit in der Ereignisschleife. `generation` und Größe des Fensters bleiben gleich; kein `request_redraw` ohne Ende.
+- Ursache: Ein offenes Meldungsfenster hält den Takt an (`sched_active`, alle 100 ms). Bei jedem Takt baut die Fensterschicht die Liste der weiteren Fenster (`extra_windows`), und deren Eintrag für das Meldungsfenster fragte `MsgPane::size()` dreimal ab (Größe, Mindest-, Höchstgröße). Jede Abfrage brach den ganzen Text neu um, und der Umbruch misst jede Zeile mit jedem weiteren Wort von vorn (quadratisch in der Wortzahl). Beim langen „Über“-Text (Version, Lizenz, Hinweise) kostete das je Takt viele Millisekunden; die Ereignisse warteten so lange (träge). Die kurzen Nachfragen (Löschen, Countdown) nutzen dasselbe Fenster, kosteten aber wegen des kurzen Texts kaum etwas.
+- Lösung: `MsgPane::size()` speichert die Größe zwischen, bis sich Text (`set_text`, z. B. Countdown einmal je Sekunde), Aussehen (`set_look`) oder der Faktor ändern. Gilt für alle Meldungsfenster. Nachher mit „Über“ 1,6 % (Debug-Bau, wie ohne Dialog); bei Ausgabefaktor 2 und `--scale 130` „Über“ wie Leerlauf.
+- Tests: msgwin.rs `size_cached_until_text_changes`; wayland.rs `wayland_about_stays_responsive` prüft jetzt den Leerlauf mit offenem Dialog: höchstens 0,08 s Rechenzeit und 10 `commit` in 2 s (ohne die Änderung 0,18 s mit dem Testskin, nachher 0–0,01 s).
+## BUG-092 – Wiederholen und Zufall wirken erst beim nächsten Titel
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Projektinhaber, 2026-12-25
+- Befund: Nach Klick auf Wiederholen/Zufall ändert sich das Verhalten (bzw. die Anzeige) erst, wenn der nächste Titel beginnt.
+- Erwartet: Knopfzustand sofort; die neue Einstellung gilt sofort für die Wahl des nächsten Titels (auch bei „Weiter“ von Hand) und für das Ende des laufenden Titels. [UNBESTÄTIGT, ob die Anzeige oder die Wirkung verzögert ist – bitte beides prüfen.]
+- Ursache: Die Wirkung. Die Knöpfe des Skins (`acPlayerShuffle`, `acPlayerRepeat`) setzten nur den Modus der Navigation; der für den lückenlosen Übergang schon in der Engine eingereihte nächste Titel blieb (die Textoberfläche rief `refresh` auf, die Skin-Oberfläche nicht). „Weiter“ von Hand und der Knopfzustand galten schon sofort.
+- Lösung: `Session::set_mode` (Modus setzen und den eingereihten Titel neu bestimmen); Skin-Oberfläche und Zeilenmodus nutzen es. Grenze: Hat die Engine den nächsten Titel in der letzten Pufferlänge schon geöffnet, bleibt er (wie bei jeder Änderung der Playlist).
+- Tests: skinwin.rs `repeat_and_shuffle_apply_at_once` (schlägt ohne die Änderung fehl).
+
+## BUG-093 – Equalizer: Auswahlliste zeigt immer „User defined preset“
+- Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Projektinhaber, 2026-12-25
+- Erwartet: Die Auswahl zeigt den Namen der gewählten Vorgabe; erst wenn ein Regler danach von Hand verändert wird, „benutzerdefiniert“.
+- Ursache: `prvEqualizer.Preset` hatte nur den Ruhewert „User defined preset“ (`skin-text.md` §1.2), der Player setzte ihn nie.
+- Lösung: `EqualizerValues::preset` = Name der Voreinstellung, deren Werte gerade gelten (`eqwin::preset_of`, auch nach Neustart); von Hand verändert „User defined preset“ (`EQ_CUSTOM_PRESET`). Das eigene Equalizer-Fenster zeigt ebenso den Namen bzw. „benutzerdefiniert“ (vorher blieb dort der zuletzt gewählte Name stehen).
+- Tests: eqwin.rs `preset_name_until_slider_moved`, playback.rs `eq_preset_display`.
+
+## BUG-094 – JAM Dark: mehrspurige Pegelanzeige gewünscht
+- Status: umgesetzt auf t14-n9 (2026-12-25, N9) – Wunsch Projektinhaber, 2026-12-25
+- Wunsch: rechts nicht nur die Links/Rechts-Pegelanzeige, sondern eine mehrspurige (Frequenzband-)Anzeige.
+- Entscheidung Spec-Team: ACS5 hat dafür `SpectrumDisplay`; JAM Dark bekommt rechts neben dem Info-Block eine Spektrumanzeige (z. B. 24–32 Bänder, Farben des Themes) und behält die schmale L/R-Anzeige `jam.LevelMeter` daneben. Vorteil: Die Spektrumanzeige ist ACS5 und wirkt auch in der exportierten Fassung.
+- Umsetzung: `theme-jamdark.md` v0.3 §5.1; `mfSpectrum` (`SpectrumDisplay`, `ssCommon`, 24 Bänder je 2 px + 1 px Abstand, 71 × 110, Säulen Akzent 2, Spitzen Akzent 1) links neben `mfLevel`, die Textzeilen enden davor; `make themes-gen`.
+- Tests: winvis.rs `jamdark_spectrum_beside_level_meter`.

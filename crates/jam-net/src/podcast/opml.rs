@@ -16,7 +16,7 @@ pub struct Outline {
 pub fn export(items: &[Outline]) -> String {
     let mut s = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head>\n    \
-         <title>JamPlayer – Podcasts</title>\n  </head>\n  <body>\n",
+         <title>JAM|Player – Podcasts</title>\n  </head>\n  <body>\n",
     );
     for o in items {
         let t = escape(o.title.as_str());

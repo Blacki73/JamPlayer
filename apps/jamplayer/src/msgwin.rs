@@ -60,6 +60,9 @@ pub struct MsgPane {
     pub generation: u64,
     /// D0c: Hover/gedrückt der Knöpfe
     pub ui: jam_ui::Interact,
+    /// BUG-091: zuletzt berechnete Fenstergröße (Faktor in Prozent, Größe). Die Größe wird bei
+    /// jedem Takt für die Fensterliste gebraucht; der Umbruch misst den ganzen Text.
+    size_cache: std::cell::Cell<Option<(u16, (u32, u32))>>,
 }
 
 impl MsgPane {
@@ -81,6 +84,7 @@ impl MsgPane {
             pos: None,
             generation: 0,
             ui: jam_ui::Interact::default(),
+            size_cache: std::cell::Cell::new(None),
         }
     }
 
@@ -89,6 +93,7 @@ impl MsgPane {
         let (p, l) = palette(&look);
         self.palette = p;
         self.look = l;
+        self.size_cache.set(None);
         self.generation += 1;
     }
 
@@ -98,17 +103,27 @@ impl MsgPane {
             return false;
         }
         self.text = text.to_owned();
+        self.size_cache.set(None);
         self.generation += 1;
         true
     }
 
     /// Fenstergröße: Breite [`MSG_SIZE`], Höhe nach der Zahl der Textzeilen (mindestens
     /// [`MSG_SIZE`], höchstens [`MSG_MAX_H`]; X6, Hinweise wie „Über“ oder Fehler).
+    /// Zwischengespeichert, bis sich Text, Aussehen oder Faktor ändern (BUG-091).
     pub fn size(&self) -> (u32, u32) {
+        let pct = jam_render::ui_scale_pct();
+        if let Some((p, size)) = self.size_cache.get() {
+            if p == pct {
+                return size;
+            }
+        }
         let st = style(&self.look, false);
         let n = wrap(&self.look, &st, &self.text, MSG_SIZE.0 as i32 - 24).len() as i32;
         let h = (HEAD_H + 12 + n * LINE_H + 12 + FOOT_H).clamp(MSG_SIZE.1 as i32, MSG_MAX_H);
-        (MSG_SIZE.0, h as u32)
+        let size = (MSG_SIZE.0, h as u32);
+        self.size_cache.set(Some((pct, size)));
+        size
     }
 
     fn button_rects(&self, size: (u32, u32)) -> Vec<Rect> {
@@ -225,6 +240,33 @@ mod tests {
             ],
             0,
         )
+    }
+
+    /// BUG-091: Die Größe (Umbruch des ganzen Texts) wird einmal berechnet und bis zur
+    /// nächsten Änderung von Text, Aussehen oder Faktor wiederverwendet – die Fensterliste
+    /// fragt sie bei jedem Takt mehrmals ab.
+    #[test]
+    fn size_cached_until_text_changes() {
+        let mut p = pane();
+        assert!(p.size_cache.get().is_none());
+        let small = p.size();
+        let pct = jam_render::ui_scale_pct();
+        assert_eq!(p.size_cache.get(), Some((pct, small)));
+        // Zwischenspeicher wird genutzt (hier absichtlich verfälscht)
+        p.size_cache.set(Some((pct, (1, 2))));
+        assert_eq!(p.size(), (1, 2));
+        // neuer Text: neu berechnet, längerer Text → höher
+        let long = ["Zeile mit etwas Text"; 12].join("\n");
+        assert!(p.set_text(&long));
+        let big = p.size();
+        assert!(big.1 > small.1, "{small:?} {big:?}");
+        // Aussehen: neu berechnet
+        p.size_cache.set(Some((pct, (1, 2))));
+        p.set_look(MenuLook::fallback(Default::default()));
+        assert_eq!(p.size(), big);
+        // anderer Faktor: neu berechnet
+        p.size_cache.set(Some((pct.wrapping_add(1), (1, 2))));
+        assert_eq!(p.size(), big);
     }
 
     #[test]

@@ -68,14 +68,25 @@ pub(super) fn ellipsize_with(
     if measure(textw).is_none_or(|m| m <= width) {
         return textw.to_owned();
     }
+    // N5 (BUG-085): Halbierungssuche statt Zeichen für Zeichen (die Breite wächst mit dem
+    // Präfix); vorher bis zu eine Messung je Zeichen, bei langen Pfaden Dutzende je Zelle
     let chars: Vec<char> = textw.chars().collect();
-    for k in (1..chars.len()).rev() {
-        let p: String = chars[..k].iter().collect::<String>() + e;
-        if measure(&p).is_some_and(|m| m <= width) {
-            return p;
+    let with = |k: usize| chars[..k].iter().collect::<String>() + e;
+    let fits = |k: usize| measure(&with(k)).is_some_and(|m| m <= width);
+    let (mut lo, mut hi) = (0usize, chars.len().saturating_sub(1));
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
         }
     }
-    e.to_owned()
+    if lo >= 1 && fits(lo) {
+        with(lo)
+    } else {
+        e.to_owned()
+    }
 }
 
 impl Form {
@@ -354,5 +365,49 @@ mod tests {
         assert_eq!(ellipsize("abcdef", 59, &m), "ab...");
         assert_eq!(ellipsize("abcdef", 40, &m), "a...");
         assert_eq!(ellipsize("abcdef", 39, &m), "...");
+    }
+
+    /// N5 (BUG-085): Die Halbierungssuche liefert dasselbe wie die Suche Zeichen für Zeichen
+    /// (längstes Präfix, das mit „...“ passt), bei unterschiedlich breiten Zeichen.
+    #[test]
+    fn ellipsis_bisection_matches_linear() {
+        let w = |c: char| match c {
+            'i' | 'l' | '.' => 3,
+            'm' | 'w' => 11,
+            _ => 7,
+        };
+        let calls = std::cell::Cell::new(0);
+        let m = |s: &str| {
+            calls.set(calls.get() + 1);
+            Some(s.chars().map(w).sum::<i32>())
+        };
+        let linear = |t: &str, width: i32| {
+            let chars: Vec<char> = t.chars().collect();
+            if m(t).unwrap() <= width {
+                return t.to_owned();
+            }
+            for k in (1..chars.len()).rev() {
+                let p: String = chars[..k].iter().collect::<String>() + "...";
+                if m(&p).unwrap() <= width {
+                    return p;
+                }
+            }
+            "...".to_owned()
+        };
+        let text = "/home/nutzer/Musik/Interpret mit langem Namen/Album/01 Titel.wav";
+        for width in [0, 5, 9, 10, 15, 30, 77, 120, 300, 1000] {
+            assert_eq!(
+                ellipsize(text, width, &m),
+                linear(text, width),
+                "Breite {width}"
+            );
+        }
+        calls.set(0);
+        ellipsize(text, 120, &m);
+        assert!(
+            calls.get() <= 10,
+            "{} Messungen statt höchstens 10",
+            calls.get()
+        );
     }
 }
