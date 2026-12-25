@@ -180,7 +180,7 @@ Start: `jam-skin-editor [FILE]` (package `jamplayer-skin-editor`, menu entry "JA
 Skin-Editor") or `JamSkinEditor-0.14.0-x86_64.AppImage [FILE]`; `--help`, `--version`. Opens
 ACS5, ACS4 and ACS3 variant B (older formats are saved as new `.acs5`), also via Ctrl+O or
 drag and drop. Window: structure or resources on the left (F4 switches), preview in the middle,
-inspector on the right. German/English according to `LANG`.
+inspector on the right. German/English according to `LANG`. `--scale auto|PERCENT` sets the UI scale; without it the player's `ui_scale` setting applies.
 
 | Area | Keys |
 |---|---|

@@ -269,7 +269,7 @@ Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag
 Skin-Editor“) bzw. `JamSkinEditor-0.14.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
-Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
+Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`. `--scale auto|PROZENT` setzt die Skalierung; ohne Angabe gilt die Einstellung `ui_scale` des Players.
 
 | Bereich | Tasten |
 |---|---|

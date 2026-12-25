@@ -45,6 +45,17 @@ Profil: `HOME=$(mktemp -d) jamplayer`.
 - [ ] **JAMDark-0.14.0.jamps in dist:** neben den vier Paketen liegt
   `JAMDark-0.14.0.jamps` (in `SHA256SUMS`); per Doppelklick installieren und anwenden.
 
+### Nachträge 0.14.0 (nach den Rückmeldungen, N9)
+
+- [ ] **M5 abdocken:** „Playlist abdocken“ löst die Playlist, nicht die Bibliothek; „andocken“ holt sie zurück (BUG-086).
+- [ ] **Wiederandocken durch Ziehen:** abgedocktes Fenster an seine Stelle ziehen, auch nach einem Neustart (BUG-089).
+- [ ] **Wiederholen/Zufall:** wirken sofort, auch für den nächsten Titel beim laufenden (BUG-092).
+- [ ] **Equalizer:** die Auswahl zeigt den Namen der Voreinstellung, erst nach Verstellen „User defined preset“ (BUG-093).
+- [ ] **Bibliothek:** senkrechte Bildlaufleiste am Gruppierungsbaum (BUG-087); Spaltenbreiten durch Ziehen an der Kopftrennlinie, bleiben nach Neustart (BUG-090).
+- [ ] **Skin-Editor:** Schrift geglättet und in der Größe deiner Skalierung (130 %), ggf. `jam-skin-editor --scale 130` (BUG-088).
+- [ ] **JAM Dark:** Spektrumanzeige links neben der Pegelanzeige (BUG-094).
+- [ ] **„Über“-Dialog:** öffnen über Hauptmenü und über Einstellungen › Über; friert es noch ein? Bitte dann X11/Wayland, Skin und die Ausgabe im Terminal notieren (BUG-091).
+
 ## Prüfliste 0.13.0 (bisheriges)
 
 Daten und Ablageorte sind dieselben wie in 0.12.0.
