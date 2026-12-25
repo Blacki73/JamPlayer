@@ -24,6 +24,26 @@
   Equalizer, Schnellinfo, Infobox, Tray-Fenster und Menübilder. Liegt in den Paketen unter
   `/usr/share/jamplayer/skins` und ist Standard beim ersten Start.
 - **Vorlagen:** `%Total` liefert die Anzahl der Einträge der Playlist (Rückfrage 522).
+- **`.jamps`: Fensterhöhe folgt den Dock-Bereichen** (`jamps-format.md` v0.3 §6): Playlist
+  ein-/ausblenden oder ab-/andocken vergrößert bzw. verkleinert das Hauptfenster, Start
+  kompakt. JAM Dark setzt dafür kein `CompatibilityMode` mehr (Rückfrage 521).
+- **Erzeugungsskripte von JAM Dark** unter `themes/jamdark/gen/`, nutzbar mit
+  `make themes-gen` (bevorzugte Form zur Bearbeitung im Sinne der GPL).
+- **Skalierung (HiDPI, D1–D6, `ui-scaling.md` v0.1):** Skins und eigene Fenster werden mit dem
+  Faktor des Desktops gezeichnet (winit `scale_factor`; Wayland gebrochen, X11 `Xft.dpi`), z. B.
+  130 % auf 4K. Layout in Skin-Pixeln, Kanten nach `round(x · s)`; Bildsätze liefern die
+  passende Variante (kleinste ≥ 96 · s, sonst größte; dazwischen verkleinert bzw. bilinear
+  vergrößert), 9-Slice-Ränder und Einzelbilder getrennt skaliert; Schrift scharf in der
+  entstehenden Pixelgröße. Mausklicks, Mindest-/Höchstgrößen, Einrasten und Griffzonen
+  folgen dem Faktor. Ein Wechsel (anderer Bildschirm, Einstellung) setzt die Fenstergröße auf
+  logische Größe · s, die Ecke bleibt, angedockte Fenster bleiben angedockt (Rückfragen
+  525–528).
+- **Einstellung „Skalierung“** (Seite Oberfläche): Automatisch, 100–200 % und „Eigener Wert“
+  (100–300 % in 5-%-Schritten); gilt sofort. Kommandozeile `--scale <Prozent|auto>` mit
+  Vorrang vor der Einstellung.
+- **Skin-Editor:** Vorschau mit Auswahl „Vorschau: N %“ (100–200 %); die Ressourcenansicht
+  eines Bildsatzes markiert die dabei genommene Variante (Rückfrage 529). `jam-theme preview`
+  nimmt `--scale=<Prozent>`.
 
 ### Geändert
 
@@ -32,6 +52,12 @@
   Drücken, deaktiviert und Tastaturfokus in den Farben des eigenen Farbschemas (Rückfrage 515).
 
 ### Behoben
+
+- **Spaltenköpfe der Bibliothek und Suchhinweis englisch (BUG-076):** Die Engine zeichnet sie
+  jetzt in der Sprache der Oberfläche (Rückfrage 524).
+- **JAM Dark:** Zeitanzeige bündig mit dem Cover und ohne doppelten Abstand (Rückfrage 523).
+- **Skin-Bericht:** Textquellen mit Ruhewert (z. B. `Playlist.ContentInfo`) stehen nicht mehr
+  unter „Bindings ohne Wert“.
 
 - **Abdocken der Playlist (D0a, BUG-061):** Ziehen der Reiterleiste bzw. einer freien Fläche
   der Playlist aus dem Hauptfenster dockt sie ab; das Hauptfenster wird um ihren Bereich

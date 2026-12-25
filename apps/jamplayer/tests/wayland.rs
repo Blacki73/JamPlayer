@@ -585,3 +585,73 @@ fn wayland_menu_is_popup_at_anchor() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
+
+/// Größen (Breite, Höhe) der `wl_shm_pool.create_buffer`-Aufrufe.
+fn buffer_sizes(log: &str) -> Vec<(i64, i64)> {
+    log.lines()
+        .filter(|l| l.contains("wl_shm_pool") && l.contains("create_buffer("))
+        .filter_map(|l| {
+            let args: Vec<i64> = l
+                .rsplit_once('(')?
+                .1
+                .split_once(')')?
+                .0
+                .split(',')
+                .skip(2)
+                .filter_map(|v| v.trim().parse().ok())
+                .collect();
+            Some((*args.first()?, *args.get(1)?))
+        })
+        .collect()
+}
+
+#[test]
+fn buffer_size_parser() {
+    let log = "[1.0]  -> wl_shm_pool@25.create_buffer(new id wl_buffer@26, 0, 120, 58, 480, 0)";
+    assert_eq!(buffer_sizes(log), [(120, 58)]);
+}
+
+/// D6 (`ui-scaling.md` §7 Testfall 6): mit erzwungenem Faktor 1,5 (`--scale 150`) ist der Puffer
+/// des Hauptfensters die logische Größe · 1,5.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston headless)"]
+fn wayland_scale_150_buffer() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-scale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let first_buffer = |scale: Option<&str>| {
+        let log = dir.join(format!("log-{}.txt", scale.unwrap_or("auto")));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+        cmd.arg("--no-session").arg("--skin").arg(&skin);
+        if let Some(s) = scale {
+            cmd.arg("--scale").arg(s);
+        }
+        let child = cmd
+            .env_remove("DISPLAY")
+            .env("WAYLAND_DEBUG", "1")
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let child = Kill(child);
+        let start = Instant::now();
+        let mut sizes = Vec::new();
+        while start.elapsed() < Duration::from_secs(5) && sizes.is_empty() {
+            std::thread::sleep(Duration::from_millis(200));
+            sizes = buffer_sizes(&std::fs::read_to_string(&log).unwrap_or_default());
+        }
+        drop(child);
+        eprintln!("test-wayland: Skalierung {scale:?}: Puffer {sizes:?}");
+        sizes.first().copied()
+    };
+    let plain = first_buffer(None).expect("Puffer ohne --scale");
+    let scaled = first_buffer(Some("150")).expect("Puffer mit --scale 150");
+    let _ = std::fs::remove_dir_all(&dir);
+    let want = |v: i64| (v as f64 * 1.5).round() as i64;
+    assert_eq!(scaled, (want(plain.0), want(plain.1)), "{plain:?}");
+}

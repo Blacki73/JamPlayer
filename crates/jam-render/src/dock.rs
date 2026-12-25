@@ -51,7 +51,8 @@ impl Insets {
 /// Durchsichtiger Rand eines gezeichneten Fensterbilds.
 pub fn visible_insets(s: &Surface) -> Insets {
     let (w, h) = (s.width() as i32, s.height() as i32);
-    let seen = |x: i32, y: i32| s.pixel(x, y).is_some_and(|p| p[3] >= VISIBLE_ALPHA);
+    // in Gerätepixeln (D3: auch bei skaliertem Bild)
+    let seen = |x: i32, y: i32| s.device_pixel(x, y).is_some_and(|p| p[3] >= VISIBLE_ALPHA);
     let row = |y: i32| (0..w).any(|x| seen(x, y));
     let col = |x: i32| (0..h).any(|y| seen(x, y));
     let Some(top) = (0..h).find(|&y| row(y)) else {

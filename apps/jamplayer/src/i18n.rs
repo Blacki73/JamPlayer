@@ -102,6 +102,32 @@ pub fn set_lang(l: Lang) {
         Lang::De => 0,
         Lang::En => 1,
     });
+    // Texte, die die Skin-Engine selbst zeichnet (Rückfrage 524); in den Tests bleibt die
+    // englische Vorgabe der Engine (Tests laufen parallel, die Engine-Texte gelten global)
+    #[cfg(not(test))]
+    jam_skin_engine::uitext::set_ui_texts(Some(engine_texts(l)));
+}
+
+/// Spaltenköpfe der Bibliothekstabelle und Suchhinweis des Skins in der Sprache `l`.
+pub fn engine_texts(l: Lang) -> jam_skin_engine::uitext::UiTexts {
+    const KEYS: [&str; jam_skin_engine::ML_COLUMNS.len()] = [
+        "ml.col.num",
+        "ml.col.file_name",
+        "ml.col.title",
+        "ml.col.album",
+        "ml.col.artist",
+        "ml.col.genre",
+        "ml.col.year",
+        "ml.col.labels",
+        "ml.col.duration",
+        "ml.col.rating",
+        "ml.col.user_rating",
+        "ml.col.last_played",
+    ];
+    jam_skin_engine::uitext::UiTexts {
+        columns: KEYS.map(|k| tr_in(l, k).to_owned()),
+        search_hint: tr_in(l, "skin.search_hint").to_owned(),
+    }
 }
 
 /// Hilfetext von `jamplayer --help` (eigene Datei je Sprache, `lang/help.*.txt`).
@@ -252,6 +278,20 @@ mod tests {
     }
 
     /// Jeder im Quelltext benutzte Schlüssel steht in der deutschen Datei.
+    /// Rückfrage 524: Spaltenköpfe der Bibliothek und Suchhinweis des Skins übersetzt; Englisch
+    /// gleich den Vorgaben der Engine.
+    #[test]
+    fn engine_texts_per_language() {
+        let de = engine_texts(Lang::De);
+        assert_eq!(de.columns[1], "Dateiname");
+        assert_eq!(de.columns[11], "Zuletzt gespielt");
+        assert_eq!(de.search_hint, "Schnellsuche");
+        assert_eq!(
+            engine_texts(Lang::En),
+            jam_skin_engine::uitext::UiTexts::default()
+        );
+    }
+
     #[test]
     fn used_keys_exist() {
         let de = parse(DE).unwrap();

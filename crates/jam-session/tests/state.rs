@@ -234,6 +234,9 @@ fn window_layout_roundtrip() {
             h: 198,
         }),
         playlist_detached: true,
+        // D2: Faktor und Gerätelage beim Speichern
+        scale: 130,
+        main_screen: Some((13, 26)),
         playlist: Some(WindowGeom {
             x: 10,
             y: 218,

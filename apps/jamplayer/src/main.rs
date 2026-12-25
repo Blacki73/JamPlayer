@@ -71,6 +71,8 @@ struct Args {
     /// `--new-instance`: nicht an eine laufende Instanz übergeben (U1).
     new_instance: bool,
     skin: Option<PathBuf>,
+    /// D2: `--scale <Prozent|auto>`: `Some(None)` = automatisch; hat Vorrang vor der Einstellung
+    scale: Option<Option<u16>>,
     given: Given,
     session_file: Option<PathBuf>,
     mode: PlayMode,
@@ -123,6 +125,7 @@ const KNOWN_OPTIONS: &[&str] = &[
     "--session",
     "--no-session",
     "--skin",
+    "--scale",
     "--tui",
     "--line",
     "--new-instance",
@@ -203,6 +206,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
         tui: false,
         new_instance: false,
         skin: None,
+        scale: None,
         given: Given::default(),
         session_file: jam_session::state::default_path(),
         mode: PlayMode::default(),
@@ -417,6 +421,7 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
             "--tui" => a.tui = true,
             "--new-instance" => a.new_instance = true,
             "--skin" => a.skin = Some(value("--skin")?.into()),
+            "--scale" => a.scale = Some(parse_scale(&value("--scale")?.to_string_lossy())?),
             _ if s.starts_with('-') && s != "-" => return Err(unknown_option(&s)),
             _ => a.files.push(arg),
         }
@@ -424,9 +429,26 @@ fn parse_args_from(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ar
     Ok(Some(a))
 }
 
+/// D2: Wert von `--scale`: `auto` oder Prozent 100 … 300 (auf 5-%-Schritte gerundet).
+fn parse_scale(v: &str) -> Result<Option<u16>, String> {
+    let v = v.trim().trim_end_matches('%').trim();
+    if v.eq_ignore_ascii_case("auto") {
+        return Ok(None);
+    }
+    match v.parse::<u16>() {
+        Ok(p) if (100..=300).contains(&p) => Ok(Some(jam_session::settings::clamp_ui_scale(p))),
+        _ => Err(opt_err("cli.expects_scale", "--scale")),
+    }
+}
+
 fn fmt_time(d: Duration) -> String {
     let s = d.as_secs();
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// D2: gewählter Faktor: `--scale` vor der Einstellung (0 = automatisch).
+fn scale_choice(cli: Option<Option<u16>>, setting: u16) -> Option<u16> {
+    cli.unwrap_or((setting != 0).then_some(setting))
 }
 
 /// Einstellungen zur Sitzungsdatei (V5); Fehler: Meldung, dann die Vorgaben.
@@ -629,6 +651,8 @@ fn desktop_or_hand_over(args: &Args) -> Option<Option<desktop::Desktop>> {
 }
 
 fn run_skin(args: &Args, settings: jam_session::settings::Settings) -> Result<(), String> {
+    // D2 (`ui-scaling.md` §2): `--scale` vor der Einstellung „Skalierung“
+    jam_render::set_scale_setting(scale_choice(args.scale, settings.ui_scale));
     // S12 (BUG-069): AppImage ohne Desktop-Datei – eigene anlegen (abschaltbar)
     deskint::on_start(settings.appimage_desktop_integration);
     // R3 (BUG-057): SIGTERM/SIGINT/SIGHUP beenden geordnet (zweites Signal sofort); S5
@@ -1423,6 +1447,26 @@ mod arg_tests {
         i18n::set_lang(i18n::Lang::De);
         let e = parse(&["--volume", "laut"]).err().unwrap();
         assert_eq!(e, "--volume: Zahl 0-100 erwartet");
+    }
+
+    /// D6 (`ui-scaling.md` §7 Testfall 7): `--scale` nimmt Prozent oder `auto` und hat Vorrang
+    /// vor der gespeicherten Einstellung.
+    #[test]
+    fn scale_option() {
+        let a = parse(&["--scale", "150"]).unwrap().unwrap();
+        assert_eq!(a.scale, Some(Some(150)));
+        assert_eq!(scale_choice(a.scale, 125), Some(150));
+        let a = parse(&["--scale", "auto"]).unwrap().unwrap();
+        assert_eq!(scale_choice(a.scale, 125), None);
+        let a = parse(&["--scale", "133%"]).unwrap().unwrap();
+        assert_eq!(a.scale, Some(Some(135)));
+        // ohne Option: die Einstellung (0 = automatisch)
+        let a = parse(&[]).unwrap().unwrap();
+        assert_eq!(scale_choice(a.scale, 125), Some(125));
+        assert_eq!(scale_choice(a.scale, 0), None);
+        for bad in ["99", "301", "gross"] {
+            assert!(parse(&["--scale", bad]).is_err(), "{bad}");
+        }
     }
 
     /// `-` allein und alles nach `--` sind Eingaben; Werte mit `-` (z. B. `--pitch -3`) bleiben

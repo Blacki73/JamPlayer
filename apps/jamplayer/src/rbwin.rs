@@ -809,7 +809,7 @@ impl RbPane {
 
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
         self.ui.begin();
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let c = &self.palette;
         let look = &self.look;
         let all = s.bounds();

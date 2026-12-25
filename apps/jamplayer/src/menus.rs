@@ -1211,7 +1211,7 @@ impl FormWindow {
         if let Some((k, e)) = self.frame_state_now() {
             self.skin_frames.insert(k, e);
         }
-        self.acs4 = new.acs4;
+        self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;
         self.form.set_visual_mode(visual);

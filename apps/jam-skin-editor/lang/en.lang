@@ -326,3 +326,6 @@ info.item_margins = Background objects can only move within their alignment (Ali
 info.root_move = The form itself cannot be moved
 info.align_need = Select at least {n} elements for this (Ctrl+click or rubber band)
 new_skin.file = New skin.acs5
+tool.scale = Preview: {pct} %
+res.variant = {dpi} dpi: {image}
+res.variant.chosen = {dpi} dpi: {image}  ◀ at {pct} %

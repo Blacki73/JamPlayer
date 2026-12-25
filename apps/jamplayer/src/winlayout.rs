@@ -128,11 +128,11 @@ impl FormWindow {
             return Reaction::default();
         };
         let rect = self.form.docked_form_rect(&name);
-        // S2/D0a (BUG-061): ACS4 – das Hauptfenster verliert den Platz des Dock-Bereichs; liegt
+        // S2/D0a (BUG-061): ACS4 und .jamps – das Hauptfenster verliert den Platz des Dock-Bereichs; liegt
         // ein Nachbarbereich daneben (D0d, BUG-074: M5), übernimmt er den Platz und das
         // Hauptfenster behält seine Größe
         let fold = self
-            .acs4
+            .fold_docks
             .then(|| {
                 self.form.layout(self.size);
                 if self.form.docked_beside_neighbor(&name) == Some(true) {
@@ -142,8 +142,8 @@ impl FormWindow {
                 }
             })
             .flatten();
-        // D0a: ACS4 – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
-        let undocked = if self.acs4 {
+        // D0a: ACS4 und .jamps – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
+        let undocked = if self.fold_docks {
             self.form.undock_hiding_site(&name)
         } else {
             self.form.undock(&name)
@@ -212,9 +212,9 @@ impl FormWindow {
             p.generation += 1;
             stored = p.detach_extent.take();
         }
-        // S2/D0a (BUG-061): ACS4 – das Hauptfenster wächst um den beim Abdocken abgegebenen
+        // S2/D0a (BUG-061): ACS4 und .jamps – das Hauptfenster wächst um den beim Abdocken abgegebenen
         // Platz; D0d: mit Nachbarbereich bleibt die Größe (der Nachbar gibt den Platz zurück)
-        let resize = if self.acs4 {
+        let resize = if self.fold_docks {
             self.form.set_docked_shown(&name, true);
             let e = stored
                 .or_else(|| {
@@ -302,7 +302,7 @@ impl FormWindow {
         let f = self.form.undocked_form_mut(&name)?;
         let size = clamp_to(f, size);
         f.layout(size);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         f.render(&mut s);
         let insets = dock::visible_insets(&s);
         if let Some(p) = self.pl.as_mut() {
@@ -450,7 +450,61 @@ impl FormWindow {
             l.skin_frames.insert(k, e);
         }
         self.forms.save(&mut l);
+        // D2 (`ui-scaling.md` §4): Lagen logisch, dazu Faktor und Gerätelage
+        let pct = jam_render::ui_scale_pct();
+        if pct != 100 {
+            l.scale = pct;
+            l.main_screen = self.main_pos.map(|(x, y)| {
+                (
+                    jam_render::scale_edge(x, pct),
+                    jam_render::scale_edge(y, pct),
+                )
+            });
+        }
         l
+    }
+
+    /// D2: Lage des Hauptfensters beim Start, wenn der Faktor seit dem Speichern wechselte:
+    /// aus der Gerätelage (die Ecke bleibt auf dem Bildschirm, wo sie war).
+    pub(super) fn restored_main_pos(&self) -> Option<(i32, i32)> {
+        let (saved, screen, _) = self.scale_restore?;
+        let pct = jam_render::ui_scale_pct();
+        (saved != pct).then(|| {
+            (
+                jam_render::to_logical(screen.0, pct),
+                jam_render::to_logical(screen.1, pct),
+            )
+        })
+    }
+
+    /// D2: nach dem Öffnen einmal: übrige gespeicherte Lagen um denselben logischen Betrag
+    /// verschieben wie das Hauptfenster, so bleiben Abstände und Andocken erhalten.
+    pub(super) fn apply_scale_restore(&mut self) {
+        let Some(new) = self.restored_main_pos() else {
+            self.scale_restore = None;
+            return;
+        };
+        let Some((_, _, old)) = self.scale_restore.take() else {
+            return;
+        };
+        let (dx, dy) = (new.0 - old.0, new.1 - old.1);
+        let shift = |p: &mut Option<(i32, i32)>| {
+            if let Some((x, y)) = p {
+                *p = Some((*x + dx, *y + dy));
+            }
+        };
+        if let Some(p) = self.pl.as_mut() {
+            shift(&mut p.pos);
+        }
+        if let Some(e) = self.eq.as_mut() {
+            shift(&mut e.pos);
+        }
+        if let Some(p) = self.forms.infobox.as_mut() {
+            shift(&mut p.pos);
+        }
+        if let Some(p) = self.forms.library.as_mut() {
+            shift(&mut p.pos);
+        }
     }
 
     /// Gespeicherten Zustand übernehmen (vor dem Öffnen der Fenster).
@@ -465,6 +519,13 @@ impl FormWindow {
         if let Some(g) = l.main {
             self.main_pos = Some((g.x, g.y));
             self.saved_size = Some(clamp_to(&self.form, (g.w, g.h)));
+            // D2: Faktor beim Speichern und Gerätelage (bei 100 % gleich der Lage)
+            let saved = l.scale.max(100);
+            let screen = l.main_screen.unwrap_or((
+                jam_render::scale_edge(g.x, saved),
+                jam_render::scale_edge(g.y, saved),
+            ));
+            self.scale_restore = Some((saved, screen, (g.x, g.y)));
         }
         if let (Some(g), Some(e)) = (l.equalizer, self.eq.as_mut()) {
             e.pos = Some((g.x, g.y));
@@ -473,7 +534,7 @@ impl FormWindow {
         if let Some(v) = &l.visualization {
             self.form.set_visual_mode(VisualMode::from_name(v));
         }
-        // R2c (BUG-058): ACS4-Skin – Zustand je Skin, sonst kompakt
+        // R2c (BUG-058): ACS4-Skin bzw. .jamps (jamps-format.md §6) – Zustand je Skin, sonst kompakt
         self.skin_frames = l.skin_frames.clone();
         if let Some(s) = self.apply_frame_state() {
             self.saved_size = Some(s);

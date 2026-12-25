@@ -326,3 +326,6 @@ info.item_margins = Hintergrundobjekte lassen sich nur innerhalb ihrer Ausrichtu
 info.root_move = Das Formular selbst lässt sich nicht verschieben
 info.align_need = Dafür mindestens {n} Elemente wählen (Strg+Klick oder Rahmen)
 new_skin.file = Neuer Skin.acs5
+tool.scale = Vorschau: {pct} %
+res.variant = {dpi} dpi: {image}
+res.variant.chosen = {dpi} dpi: {image}  ◀ bei {pct} %

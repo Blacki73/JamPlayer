@@ -36,6 +36,8 @@ pub struct FormEntry {
     pub form: Result<Form, String>,
     /// Ruhebild in Anfangsgröße (wie `skin-render`)
     pub preview: Option<Surface>,
+    /// D5: Ruhebild bei der gewählten Skalierung der Vorschau (Prozent, Bild in Gerätepixeln)
+    pub scaled: Option<(u16, Surface)>,
 }
 
 /// Fundstelle eines Verweises auf eine Ressource.
@@ -133,6 +135,15 @@ pub fn rest_image(form: &mut Form) -> Option<Surface> {
     let mut s = Surface::new(size.0.max(1), size.1.max(1))?;
     form.render(&mut s);
     Some(s)
+}
+
+/// D5: Ruhebild bei `pct` Prozent (`ui-scaling.md` §3) als Bild in Gerätepixeln.
+pub fn rest_image_at(form: &mut Form, pct: u16) -> Option<Surface> {
+    let size = form.initial_size();
+    form.layout(size);
+    let mut s = Surface::new_scaled(size.0.max(1), size.1.max(1), pct)?;
+    form.render(&mut s);
+    Some(s.flattened())
 }
 
 /// Prüfsumme aller Ressourcen außer den Layouts (Bilder, Schriften, Skripte …): ändert sich
@@ -306,6 +317,7 @@ impl SkinModel {
                 built_from: key,
                 form,
                 preview,
+                scaled: None,
             });
         }
         self.forms = forms;

@@ -149,6 +149,26 @@ impl ScaledImage {
 
     /// In `dst` einpassen ([`fit_rect`]) und „source over“ zeichnen, beschnitten auf `clip`.
     pub fn draw_fit(&self, s: &mut Surface, dst: Rect, clip: &Rect) {
+        if s.is_scaled() {
+            // D3: in Gerätepixeln einpassen und umrechnen (scharf statt vergrößert)
+            let d = s.to_device(dst);
+            let r = fit_rect(self.src.width(), self.src.height(), d);
+            if r.w <= 0 || r.h <= 0 {
+                return;
+            }
+            let Some(img) = self.scaled(r.w as u32, r.h as u32) else {
+                return;
+            };
+            let c = s.to_device(*clip).intersect(&r);
+            for y in c.y..c.bottom() {
+                for x in c.x..c.right() {
+                    if let Some(p) = img.device_pixel(x - r.x, y - r.y) {
+                        s.blend_device_pixel(x, y, p, &c);
+                    }
+                }
+            }
+            return;
+        }
         let r = fit_rect(self.src.width(), self.src.height(), dst);
         if r.w <= 0 || r.h <= 0 {
             return;

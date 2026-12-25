@@ -179,7 +179,7 @@ impl MsgPane {
 
     /// Bild des Fensters.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         self.ui.begin();
         let (w, h) = (size.0 as i32, size.1 as i32);
         frame(&mut s, &self.look, &self.palette, &self.title);

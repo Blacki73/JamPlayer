@@ -283,6 +283,69 @@ struct LazyImage {
     cell: Arc<std::sync::OnceLock<Option<Arc<SkinImage>>>>,
     /// Warnliste für Fehler beim Entpacken (Antwort 444), geteilt mit dem Formular.
     late: LateWarnings,
+    /// D3: weitere Varianten des Bildsatzes (dpi, Bild) und dpi dieses Bildes
+    /// (`ui-scaling.md` §3.2); leer ohne Bildsatz.
+    alts: Arc<[(u32, LazyImage)]>,
+    dpi: u32,
+}
+
+/// D3: Varianten je entpacktem Grundbild (Adresse → schwacher Verweis, dpi, Varianten). Der
+/// schwache Verweis hält die Adresse fest, solange der Eintrag besteht.
+type VariantMap =
+    std::collections::HashMap<usize, (std::sync::Weak<SkinImage>, u32, Arc<[(u32, LazyImage)]>)>;
+
+static VARIANTS: std::sync::Mutex<Option<VariantMap>> = std::sync::Mutex::new(None);
+
+fn register_variants(img: &Arc<SkinImage>, dpi: u32, alts: &Arc<[(u32, LazyImage)]>) {
+    if alts.is_empty() {
+        return;
+    }
+    if let Ok(mut m) = VARIANTS.lock() {
+        let m = m.get_or_insert_with(Default::default);
+        if m.len() > 4096 {
+            m.retain(|_, v| v.0.strong_count() > 0);
+        }
+        m.insert(
+            Arc::as_ptr(img) as usize,
+            (Arc::downgrade(img), dpi, alts.clone()),
+        );
+    }
+}
+
+/// D3 (`ui-scaling.md` §1): Ziel-dpi beim Faktor `pct` Prozent: 96 · s.
+pub fn target_dpi(pct: u16) -> u32 {
+    (96.0 * f64::from(pct) / 100.0).round() as u32
+}
+
+/// D3: Variante von `img` für den Faktor `s` (Prozent): (Bild, Dichte relativ zu `img`).
+/// `None`, wenn `img` keinen Bildsatz hat oder das Grundbild schon passt.
+fn variant_for(img: &SkinImage, pct: u16) -> Option<(Arc<SkinImage>, f32)> {
+    let key = img as *const SkinImage as usize;
+    let (dpi, alts) = {
+        let m = VARIANTS.lock().ok()?;
+        let (weak, dpi, alts) = m.as_ref()?.get(&key)?;
+        // derselbe Speicher wie beim Eintragen?
+        let base = weak.upgrade()?;
+        if Arc::as_ptr(&base) as usize != key {
+            return None;
+        }
+        (*dpi, alts.clone())
+    };
+    let target = target_dpi(pct);
+    // kleinste Variante mit dpi ≥ Ziel, sonst die größte (Grundbild eingeschlossen)
+    let all = std::iter::once(dpi).chain(alts.iter().map(|a| a.0));
+    let pick = all
+        .clone()
+        .filter(|&d| d >= target)
+        .min()
+        .or_else(|| all.max())?;
+    if pick == dpi {
+        return None;
+    }
+    let (vd, v) = alts.iter().find(|a| a.0 == pick)?;
+    let v = v.get()?.clone();
+    // gleich viele Einzelbilder, sonst passt die Variante nicht
+    (v.frame_count() == img.frame_count()).then(|| (v, *vd as f32 / dpi as f32))
 }
 
 /// Warnungen, die erst beim Zeichnen entstehen (Antwort 444); geteilt zwischen Formular und
@@ -296,6 +359,8 @@ impl LazyImage {
             data: None,
             cell: Arc::new(std::sync::OnceLock::from(None)),
             late: LateWarnings::default(),
+            alts: Arc::new([]),
+            dpi: 96,
         }
     }
 
@@ -304,7 +369,11 @@ impl LazyImage {
             .get_or_init(|| {
                 let data = self.data.as_ref()?;
                 match read_image(data) {
-                    Ok(i) => Some(Arc::new(i)),
+                    Ok(i) => {
+                        let img = Arc::new(i);
+                        register_variants(&img, self.dpi, &self.alts);
+                        Some(img)
+                    }
                     Err(e) => {
                         // Signatur wurde beim Laden geprüft; Fehler im Inhalt erst jetzt:
                         // auf stderr und in die Warnliste (Antwort 444)
@@ -1296,6 +1365,13 @@ impl Form {
         self.source_value(source, pin, &snapshot)
     }
 
+    /// Anzeigewert `Quelle.Pin` (Text für `DisplayValue`, `skin-text.md` §1.2), falls die
+    /// Quelle einen anbietet.
+    pub fn pin_display(&self, source: &str, pin: &str) -> Option<TextValue> {
+        self.pin_source
+            .display_value(source, self.object_class(source), pin)
+    }
+
     /// Ändert Provider des Skins; danach werden die Bindings neu ausgewertet
     /// ([`Form::refresh_bindings`]).
     pub fn update_providers(&mut self, f: impl FnOnce(&mut SkinProviders)) {
@@ -2266,18 +2342,48 @@ impl Form {
         }
         let before = self.warnings.len();
         let mut target = reference.to_owned();
+        // D3: übrige Varianten des Bildsatzes (dpi, Ressourcenname) und dpi des Grundbilds
+        let mut others: Vec<(u32, String)> = Vec::new();
+        let mut base_dpi = 96;
         if let Some(set) = index.resolve(skin, Some(ResourceKind::ImageSet), reference) {
             let parsed = read_any(&set.data)
                 .ok()
                 .and_then(|(_, d)| d.into_single_root().ok())
                 .and_then(|e| ImageSet::from_element(&e).ok());
             match parsed.as_ref().and_then(|s| s.select(96)) {
-                Some(v) => target = v.image.clone(),
+                Some(v) => {
+                    target = v.image.clone();
+                    base_dpi = v.dpi.max(1);
+                    others = parsed
+                        .iter()
+                        .flat_map(|s| s.variants.iter())
+                        .filter(|o| o.dpi != v.dpi && o.dpi > 0)
+                        .map(|o| (o.dpi, o.image.clone()))
+                        .collect();
+                }
                 None => self
                     .warnings
                     .push(format!("Bildsatz „{reference}“ nicht lesbar")),
             }
         }
+        let lazy = |name: &str, late: &LateWarnings| {
+            let r = index.resolve(skin, Some(ResourceKind::Image), name)?;
+            [&b"ACLIMG32"[..], b"ASEIMG32", b"MySknImg"]
+                .iter()
+                .any(|m| r.data.starts_with(m))
+                .then(|| LazyImage {
+                    reference: name.to_owned(),
+                    data: Some(Arc::from(r.data.as_slice())),
+                    cell: Arc::default(),
+                    late: late.clone(),
+                    alts: Arc::new([]),
+                    dpi: 96,
+                })
+        };
+        let alts: Arc<[(u32, LazyImage)]> = others
+            .iter()
+            .filter_map(|(d, n)| Some((*d, lazy(n, &self.late_warnings)?)))
+            .collect();
         let img = match index.resolve(skin, Some(ResourceKind::Image), &target) {
             None => {
                 self.warnings
@@ -2300,6 +2406,8 @@ impl Form {
                 data: Some(Arc::from(r.data.as_slice())),
                 cell: Arc::default(),
                 late: self.late_warnings.clone(),
+                alts,
+                dpi: base_dpi,
             },
         };
         shared.insert(key.clone(), (img.clone(), self.warnings[before..].to_vec()));
@@ -3524,7 +3632,7 @@ impl Form {
         if n.class.eq_ignore_ascii_case("SearchEdit") {
             let q = &self.quick_search;
             return match (q.text.is_empty(), q.focused) {
-                (true, false) => Some(SEARCH_HINT.to_owned()),
+                (true, false) => Some(crate::uitext::ui_texts().search_hint.clone()),
                 (true, true) => None,
                 (false, _) => Some(q.text.clone()),
             };
@@ -4100,6 +4208,14 @@ fn schema_form<'a>(schema: &'a Element, name: &str) -> Option<&'a Element> {
 /// Zeichnet Einzelbild `frame` eines Skin-Bildes in `dst` (§4.2): Tile Areas bei `draw` Bit 2,
 /// sonst 9-Slice bei Rändern A ≠ 0, sonst ganzes Einzelbild nach dem Streckmodus.
 pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, clip: &Rect) {
+    // D3 (`ui-scaling.md` §3.2): skaliert die passende Variante des Bildsatzes
+    if s.is_scaled() {
+        if let Some((v, density)) = variant_for(img, s.scale_pct()) {
+            if draw_variant(s, &v, density, frame, dst, clip) {
+                return;
+            }
+        }
+    }
     let Some(px) = &img.pixels else {
         return;
     };
@@ -4166,6 +4282,53 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         return;
     }
     draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+}
+
+/// D3: Einzelbild `frame` der Variante `v` (Dichte `density`) nach `dst`; `false`, wenn die
+/// Variante dafür nicht taugt (dann zeichnet der Aufrufer das Grundbild).
+fn draw_variant(
+    s: &mut Surface,
+    v: &SkinImage,
+    density: f32,
+    frame: u32,
+    dst: Rect,
+    clip: &Rect,
+) -> bool {
+    let Some(px) = &v.pixels else {
+        return false;
+    };
+    let Some(view) = ImageView::new(px.width, px.height, &px.data) else {
+        return false;
+    };
+    let k = if frame < v.frame_count() { frame } else { 0 };
+    let Some(fr) = v.frame_rect(k) else {
+        return false;
+    };
+    let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
+    if let Some(c) = uniform_color(px.width, &px.data, src) {
+        s.fill_rect(dst, Pargb(c), clip);
+        return true;
+    }
+    let mode = match v.draw.map(|d| d.stretch) {
+        Some(StretchMode::Tile) => FillMode::Tile,
+        Some(StretchMode::Center) => FillMode::Center,
+        _ => FillMode::Stretch,
+    };
+    let m = v.margins();
+    let margins = [m.left, m.top, m.right, m.bottom].map(|x| x.min(i32::MAX as u32) as i32);
+    if v.uses_tile_areas() {
+        let l = v.layout.unwrap_or_default();
+        let areas = TileAreas {
+            vertical: l.tile_direction == TileDirection::Vertical,
+            areas: l.tile_areas.map(|a| (a.position, a.length)),
+        };
+        s.draw_tile_areas_at(&view, src, density, &areas, dst, mode, clip);
+    } else if margins != [0; 4] && mode != FillMode::Center {
+        s.draw_nine_slice_at(&view, src, density, margins, dst, mode, clip);
+    } else {
+        s.draw_image_at(&view, src, density, dst, mode, clip);
+    }
+    true
 }
 
 /// Zeichnet `src` nach `dst`: Tile Areas, sonst 9-Slice bei Rändern A (nicht bei Streckmodus 2,

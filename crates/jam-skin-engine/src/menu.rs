@@ -399,15 +399,19 @@ fn draw_shortcut(
 /// Einzelbild `k` von `img` grau und halb durchsichtig zeichnen (nicht verfügbares Symbol,
 /// Umrechnung [UNBESTÄTIGT, Rückfrage 162]: Helligkeit 0,3 R + 0,59 G + 0,11 B, Deckkraft ½).
 fn draw_gray(s: &mut Surface, img: &SkinImage, k: u32, dst: Rect) {
-    let Some(mut tmp) = Surface::new(dst.w.max(1) as u32, dst.h.max(1) as u32) else {
+    // D3: Zwischenbild im Faktor des Ziels, gemischt in Gerätepixeln
+    let Some(mut tmp) =
+        Surface::new_scaled(dst.w.max(1) as u32, dst.h.max(1) as u32, s.scale_pct())
+    else {
         return;
     };
     let local = Rect::new(0, 0, dst.w, dst.h);
     draw_skin_image(&mut tmp, img, k, local, &local);
-    let clip = s.bounds();
-    for y in 0..dst.h {
-        for x in 0..dst.w {
-            let Some([b, g, r, a]) = tmp.pixel(x, y) else {
+    let clip = s.device_bounds();
+    let d = s.to_device(dst);
+    for y in 0..tmp.height() as i32 {
+        for x in 0..tmp.width() as i32 {
+            let Some([b, g, r, a]) = tmp.device_pixel(x, y) else {
                 continue;
             };
             if a == 0 {
@@ -417,7 +421,7 @@ fn draw_gray(s: &mut Surface, img: &SkinImage, k: u32, dst: Rect) {
             let a2 = a / 2;
             // vormultipliziert: Grauwert mit halber Deckkraft
             let c = ((u32::from(l) * u32::from(a2)) / u32::from(a.max(1))) as u8;
-            s.blend_pixel(dst.x + x, dst.y + y, [c, c, c, a2], &clip);
+            s.blend_device_pixel(d.x + x, d.y + y, [c, c, c, a2], &clip);
         }
     }
 }
@@ -462,7 +466,7 @@ fn draw_arrow(s: &mut Surface, width: i32, cy: i32, argb: u32) {
 /// Zeichnet ein Menü; `hover` = Eintrag unter der Maus bzw. mit offenem Untermenü.
 pub fn render(items: &[MenuItem], look: &MenuLook, hover: Option<usize>) -> Option<Surface> {
     let l = layout(items, look);
-    let mut s = Surface::new(l.width as u32, l.height as u32)?;
+    let mut s = Surface::for_ui(l.width as u32, l.height as u32)?;
     let all = s.bounds();
     let (w, h) = (l.width, l.height);
     s.fill_rect(all, Pargb::from_argb(look.border1), &all);

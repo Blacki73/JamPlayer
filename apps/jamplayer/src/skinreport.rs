@@ -115,7 +115,11 @@ impl Findings {
                         self.element_actions.insert(a.clone(), kind);
                     }
                     self.actions.entry(a).or_default().insert(form.clone());
-                } else if f.pin_value(s, p).is_none() {
+                } else if f.pin_value(s, p).is_none()
+                    // Textquellen (z. B. `Playlist.ContentInfo`) haben nur einen Anzeigewert
+                    && !(b.target_pin.eq_ignore_ascii_case("DisplayValue")
+                        && f.pin_display(s, p).is_some())
+                {
                     self.sources
                         .entry(format!("{s}.{p}"))
                         .or_default()
@@ -463,6 +467,17 @@ mod tests {
         }
         let actions = section(&r, "Aktionen");
         assert!(!actions.contains("| nein |"), "{actions}");
+        // Textquellen mit Ruhewert zählen nicht als „ohne Wert“; übrig bleiben Quellen, die erst
+        // Wiedergabe, Schnellinfo oder Sitzung liefern
+        let unbound = section(&r, "Bindings ohne Wert");
+        for src in [
+            "Playlist.ContentInfo",
+            "MLTable.ContentInfo",
+            "prvEqualizer.Preset",
+        ] {
+            assert!(!unbound.contains(src), "{src}: {unbound}");
+        }
+        assert!(unbound.contains("prvPlayingFileInfo.FileInfo"), "{unbound}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

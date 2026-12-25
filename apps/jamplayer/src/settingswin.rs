@@ -6,8 +6,9 @@
 //! Seiten:
 //! - **Wiedergabe:** Ausgabegerät (wirkt beim nächsten Start), ReplayGain, Überblendung, Pause
 //!   zwischen Titeln, Lautstärkeschritt.
-//! - **Oberfläche:** Skin (sofort angewandt), Sprache, Schnellinfo, Immer im Vordergrund,
-//!   Schließen in den Infobereich.
+//! - **Oberfläche:** Skin (sofort angewandt), Sprache, Skalierung (D2, `ui-scaling.md` §2;
+//!   „Eigener Wert“ in einer zweiten Zeile), Schnellinfo, Immer im Vordergrund, Schließen in
+//!   den Infobereich.
 //! - **Tastenkürzel:** lokale Kürzel; Klick auf die Taste, dann die neue Taste drücken
 //!   (Escape bricht ab, Rücktaste entfernt die Taste); Konflikte stehen in der Fußleiste.
 //!   Globale Kürzel legt der Desktop fest; der Knopf fragt beim Portal erneut an.
@@ -146,6 +147,10 @@ pub enum RowId {
     SoundFont,
     Skin,
     Language,
+    /// Skalierung (D2): Automatisch, feste Stufen, „Eigener Wert“
+    Scale,
+    /// Eigener Wert der Skalierung (100 … 300 % in 5-%-Schritten)
+    ScaleCustom,
     QuickInfo,
     OnTop,
     CloseToTray,
@@ -272,6 +277,8 @@ pub enum Change {
     VolumeStep(u32),
     Skin(PathBuf),
     Language(Lang),
+    /// Skalierung in Prozent (0 = automatisch, D2)
+    Scale(u16),
     QuickInfo(bool),
     OnTop(bool),
     /// Kurzinfos an Knöpfen (F6c)
@@ -329,6 +336,8 @@ pub struct Model {
     pub skins: Vec<PathBuf>,
     pub skin: Option<PathBuf>,
     pub lang: Lang,
+    /// Skalierung in Prozent (0 = automatisch, D2)
+    pub scale: u16,
     /// Schnellinfo an; `None`, wenn der Skin keine hat
     pub quick_info: Option<bool>,
     pub on_top: bool,
@@ -399,6 +408,17 @@ impl LibraryModel {
     }
 }
 
+impl Model {
+    /// D2: eigener Faktor für die zweite Zeile (bei einer festen Stufe der Startwert).
+    fn scale_custom(&self) -> u16 {
+        if SCALE_PRESETS.contains(&self.scale) {
+            SCALE_CUSTOM_START
+        } else {
+            self.scale
+        }
+    }
+}
+
 impl Default for Model {
     fn default() -> Self {
         Self {
@@ -410,6 +430,7 @@ impl Default for Model {
             skins: Vec::new(),
             skin: None,
             lang: Lang::De,
+            scale: 0,
             quick_info: None,
             on_top: false,
             close_to_tray: false,
@@ -425,6 +446,16 @@ impl Default for Model {
             auto_soundfont: None,
         }
     }
+}
+
+/// D2: feste Stufen der Skalierung (0 = automatisch); danach folgt „Eigener Wert“.
+pub const SCALE_PRESETS: [u16; 6] = [0, 100, 125, 150, 175, 200];
+/// D2: Startwert für „Eigener Wert“, wenn noch keiner gewählt ist [Festlegung JamPlayer].
+pub const SCALE_CUSTOM_START: u16 = 130;
+
+/// D2: Werte des eigenen Faktors (100 … 300 % in 5-%-Schritten).
+fn scale_custom_values() -> Vec<u32> {
+    (100..=300).step_by(5).collect()
 }
 
 /// Art einer Zeile.
@@ -685,6 +716,37 @@ impl Model {
                         kind: Kind::Toggle(self.tooltips),
                         enabled: true,
                     },
+                    Row {
+                        id: RowId::Scale,
+                        label: tr("set.scale"),
+                        kind: Kind::Choice {
+                            options: SCALE_PRESETS
+                                .iter()
+                                .map(|&p| match p {
+                                    0 => tr("set.scale.auto").to_owned(),
+                                    p => format!("{p} %"),
+                                })
+                                .chain(std::iter::once(tr("set.scale.custom").to_owned()))
+                                .collect(),
+                            index: SCALE_PRESETS
+                                .iter()
+                                .position(|&p| p == self.scale)
+                                .unwrap_or(SCALE_PRESETS.len()),
+                        },
+                        enabled: true,
+                    },
+                    Row {
+                        id: RowId::ScaleCustom,
+                        label: tr("set.scale.custom_value"),
+                        kind: Kind::Choice {
+                            options: scale_custom_values()
+                                .iter()
+                                .map(|v| format!("{v} %"))
+                                .collect(),
+                            index: nearest(&scale_custom_values(), u32::from(self.scale_custom())),
+                        },
+                        enabled: !SCALE_PRESETS.contains(&self.scale),
+                    },
                 ]
             }
             Page::Record => {
@@ -919,6 +981,28 @@ impl Model {
                 let k = Lang::ALL.iter().position(|&l| l == self.lang).unwrap_or(0);
                 self.lang = Lang::ALL[cycle(Lang::ALL.len(), k)];
                 Change::Language(self.lang)
+            }
+            RowId::Scale => {
+                let n = SCALE_PRESETS.len() + 1;
+                let k = SCALE_PRESETS
+                    .iter()
+                    .position(|&p| p == self.scale)
+                    .unwrap_or(SCALE_PRESETS.len());
+                let k = cycle(n, k);
+                self.scale = match SCALE_PRESETS.get(k) {
+                    Some(&p) => p,
+                    None => SCALE_CUSTOM_START,
+                };
+                Change::Scale(self.scale)
+            }
+            RowId::ScaleCustom => {
+                if SCALE_PRESETS.contains(&self.scale) {
+                    return None;
+                }
+                let vals = scale_custom_values();
+                self.scale =
+                    vals[cycle(vals.len(), nearest(&vals, u32::from(self.scale_custom())))] as u16;
+                Change::Scale(self.scale)
             }
             RowId::QuickInfo => {
                 let on = !self.quick_info?;
@@ -1662,7 +1746,7 @@ impl SettingsPane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         self.ui.begin();
         let c = &self.palette;
         let all = s.bounds();
@@ -2346,6 +2430,25 @@ mod tests {
         assert_eq!(
             click(&mut p, SettingsPane::ctrl_rect(3, SETTINGS_SIZE)),
             Action::Apply(Change::OnTop(true))
+        );
+        // D2: Skalierung Automatisch → 100 %; „Eigener Wert“ (rückwärts) → 130 %, dann 135 %
+        let r = SettingsPane::ctrl_rect(6, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(100))
+        );
+        assert_eq!(
+            click(&mut p, Rect::new(r.x, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(0))
+        );
+        assert_eq!(
+            click(&mut p, Rect::new(r.x, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(SCALE_CUSTOM_START))
+        );
+        let r = SettingsPane::ctrl_rect(7, SETTINGS_SIZE);
+        assert_eq!(
+            click(&mut p, Rect::new(r.right() - 5, r.y, 5, r.h)),
+            Action::Apply(Change::Scale(135))
         );
         assert!(p.render(SETTINGS_SIZE).is_some());
         // Schließen

@@ -73,6 +73,8 @@ Options:
   --no-session         Neither load nor save the session
   --skin FILE          Skin (.acs5/.acs4/.acs3) for the window; closing exits and
                        saves the session (with the skin)
+  --scale PERCENT|auto Interface scaling (100–300 %, auto = like the desktop); takes
+                       precedence over the setting
   --tui                Terminal interface instead of the skin window
   --line               Line mode instead of the terminal interface (control via input lines)
   --new-instance       Own instance even if JamPlayer is already running

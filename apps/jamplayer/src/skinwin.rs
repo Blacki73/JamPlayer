@@ -1079,6 +1079,9 @@ pub struct FormWindow {
     pl: Option<winlayout::PlPane>,
     /// Lage des Hauptfensters (Bildschirm), soweit bekannt (U6).
     main_pos: Option<(i32, i32)>,
+    /// D2: gespeicherter Faktor, Lage in Gerätepixeln und logische Lage des Hauptfensters;
+    /// bis zur ersten Lagemeldung (dann werden die übrigen Lagen mitverschoben).
+    scale_restore: Option<ScaleRestore>,
     /// Fensterlagen steuerbar (X11, U6).
     positions: bool,
     /// D0a: Druck auf den Kopf (Reiter) bzw. eine freie Fläche des eingebetteten Formulars;
@@ -1088,8 +1091,10 @@ pub struct FormWindow {
     insets: jam_render::dock::Insets,
     /// Gespeicherte Größe des Hauptfensters (Start, U6).
     saved_size: Option<(u32, u32)>,
-    /// R2c (BUG-058): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4).
-    acs4: bool,
+    /// R2c (BUG-058): Die Höhe des Hauptfensters folgt den Dock-Bereichen (auf-/zuklappen,
+    /// ab-/andocken, Zustand je Skin): Skin aus ACS4 umgewandelt (bzw. `CompatibilityMode` 4)
+    /// oder `.jamps` (`jamps-format.md` v0.3 §6, Rückfrage 521).
+    fold_docks: bool,
     /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
     skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
     /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
@@ -1186,11 +1191,13 @@ impl FormWindow {
             size,
             pl,
             main_pos: None,
+            scale_restore: None,
             positions: false,
             detach_press: None,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
-            acs4: skin.compatibility_mode == Some(4),
+            fold_docks: skin.compatibility_mode == Some(4)
+                || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),
             folds: Default::default(),
             hidden: false,
@@ -1841,10 +1848,11 @@ impl WindowContent for FormWindow {
     }
 
     fn initial_position(&self) -> Option<(i32, i32)> {
-        self.main_pos
+        self.restored_main_pos().or(self.main_pos)
     }
 
     fn moved(&mut self, pos: (i32, i32)) {
+        self.apply_scale_restore();
         self.main_pos = Some(pos);
     }
 
@@ -1868,7 +1876,7 @@ impl WindowContent for FormWindow {
         self.rendered = true;
         self.size = size;
         self.form.layout(size);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         self.form.render(&mut s);
         self.insets = jam_render::dock::visible_insets(&s);
         Some(s)
@@ -2727,6 +2735,9 @@ pub struct Windows {
     /// H5e: Hinweis beim Start (Titel, Text), etwa „Datenbank beschädigt“
     pub startup_notice: Option<(String, String)>,
 }
+
+/// D2: gespeicherter Faktor (Prozent), Gerätelage und logische Lage des Hauptfensters.
+type ScaleRestore = (u16, (i32, i32), (i32, i32));
 
 /// Umgebungsvariable für Hinweise zur Fehlersuche (Skin-Warnungen auf stderr).
 pub const DEBUG_ENV: &str = "JAMPLAYER_DEBUG";

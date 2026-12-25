@@ -455,11 +455,49 @@ fn resize_direction(e: Edge) -> ResizeDirection {
     }
 }
 
-/// Lage und Größe eines Bildschirms.
+/// D1 (`ui-scaling.md` §4): Der Inhalt sieht nur logische Pixel (Gerätepixel / s), auch für
+/// Bildschirmlagen.
+pub use crate::{pointer_to_logical, to_logical};
+
+fn pct() -> u16 {
+    crate::ui_scale_pct()
+}
+
+/// Lage und Größe eines Fensters in logischen Pixeln.
+trait Logical {
+    fn lpos(&self) -> Result<PhysicalPosition<i32>, winit::error::RequestError>;
+    fn lsize(&self) -> PhysicalSize<u32>;
+}
+
+impl<T: Window + ?Sized> Logical for T {
+    fn lpos(&self) -> Result<PhysicalPosition<i32>, winit::error::RequestError> {
+        let p = self.outer_position()?;
+        let k = pct();
+        Ok(PhysicalPosition::new(
+            to_logical(p.x, k),
+            to_logical(p.y, k),
+        ))
+    }
+    fn lsize(&self) -> PhysicalSize<u32> {
+        let s = self.surface_size();
+        let k = pct();
+        let f = |v: u32| (to_logical(v.min(i32::MAX as u32) as i32, k).max(1)) as u32;
+        PhysicalSize::new(f(s.width), f(s.height))
+    }
+}
+
+/// Lage und Größe eines Bildschirms (logisch).
 fn monitor_rect(m: &MonitorHandle) -> Option<(i32, i32, u32, u32)> {
     let p = m.position()?;
     let s = m.current_video_mode()?.size();
-    Some((p.x, p.y, s.width.max(1), s.height.max(1)))
+    let k = pct();
+    let f = |v: u32| (to_logical(v.min(i32::MAX as u32) as i32, k).max(1)) as u32;
+    Some((
+        to_logical(p.x, k),
+        to_logical(p.y, k),
+        f(s.width.max(1)),
+        f(s.height.max(1)),
+    ))
 }
 
 /// Bildschirm, auf dem das Fenster liegt.
@@ -472,17 +510,20 @@ fn screen_of(w: &dyn Window) -> Option<Rect> {
 fn content_pos(w: &dyn Window) -> Option<(i32, i32)> {
     let p = w.outer_position().ok()?;
     let s = w.surface_position();
-    Some((p.x + s.x, p.y + s.y))
+    let k = pct();
+    Some((to_logical(p.x + s.x, k), to_logical(p.y + s.y, k)))
 }
 
-/// Lage für winit.
+/// Lage (logisch) für winit (Gerätepixel).
 fn at(x: i32, y: i32) -> winit::dpi::Position {
-    PhysicalPosition::new(x, y).into()
+    let k = pct();
+    PhysicalPosition::new(crate::scale_edge(x, k), crate::scale_edge(y, k)).into()
 }
 
-/// Größe für winit.
+/// Größe (logisch) für winit (Gerätepixel, höchstens [`MAX_WINDOW_SIDE`]).
 fn sized(w: u32, h: u32) -> winit::dpi::Size {
-    PhysicalSize::new(w, h).into()
+    let (w, h) = crate::scale_size((w, h), pct());
+    PhysicalSize::new(w.min(MAX_WINDOW_SIDE), h.min(MAX_WINDOW_SIDE)).into()
 }
 
 /// Positioner für ein angebundenes Fenster: Rechteck `rect` relativ zum Elternfenster
@@ -573,9 +614,9 @@ fn split_window_ops(r: Reaction) -> (WindowOps, Reaction) {
     )
 }
 
-/// Mauslage in ganzen Pixeln.
+/// Mauslage in ganzen logischen Pixeln (D1).
 fn pixel(p: PhysicalPosition<f64>) -> (i32, i32) {
-    (p.x.floor() as i32, p.y.floor() as i32)
+    pointer_to_logical(p.x, p.y, pct())
 }
 
 /// Maustaste aus winit (Berührung zählt als linke Taste).
@@ -717,6 +758,9 @@ pub fn fit_frame(frame: &[u32], size: (u32, u32), window: (u32, u32)) -> Vec<u32
     out
 }
 
+/// Fertiges Bild des Hauptfensters: logische Größe, Gerätegröße, Pixel (D1).
+type Frame = ((u32, u32), (u32, u32), Vec<u32>);
+
 /// Fehler der Fensterschicht.
 #[derive(Debug)]
 pub struct WindowError(pub String);
@@ -737,7 +781,8 @@ struct Open {
     window: Rc<dyn Window>,
     surface: softbuffer::Surface<Rc<dyn Window>, Rc<dyn Window>>,
     /// Letzter Rahmen: Layoutgröße und Pixel.
-    frame: Option<((u32, u32), Vec<u32>)>,
+    /// Bild: logische Größe, Gerätegröße, Pixel
+    frame: Option<Frame>,
     /// Letzte Mausposition im Fenster.
     cursor: (i32, i32),
     /// Letzter Druck der linken Taste (Zeit, Lage) für Doppelklicks.
@@ -810,7 +855,11 @@ impl RootPointer {
     fn position(&self) -> Option<(i32, i32)> {
         use x11rb::protocol::xproto::ConnectionExt;
         let r = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
-        Some((i32::from(r.root_x), i32::from(r.root_y)))
+        let k = pct();
+        Some((
+            to_logical(i32::from(r.root_x), k),
+            to_logical(i32::from(r.root_y), k),
+        ))
     }
 }
 
@@ -900,6 +949,8 @@ struct App<C: WindowContent> {
     wayland: bool,
     /// Panik im Oberflächen-Thread (Antwort 437): keine Ereignisse mehr.
     panicked: bool,
+    /// D1: Faktor des Systems für das Hauptfenster (winit `scale_factor`), soweit bekannt.
+    system_scale: Option<f64>,
 }
 
 impl<C: WindowContent> App<C> {
@@ -918,8 +969,8 @@ impl<C: WindowContent> App<C> {
     /// Sichtbares Rechteck (Bildschirm) des Fensters `t`, soweit die Lage abfragbar ist.
     fn visible_rect(&self, t: Option<u64>) -> Option<Rect> {
         let w = self.win_of(t)?;
-        let p = w.outer_position().ok()?;
-        let s = w.surface_size();
+        let p = w.lpos().ok()?;
+        let s = w.lsize();
         Some(
             self.content
                 .visible_insets(t)
@@ -948,7 +999,7 @@ impl<C: WindowContent> App<C> {
         let Some(w) = self.win_of(target) else {
             return;
         };
-        let p = match w.outer_position() {
+        let p = match w.lpos() {
             Ok(p) => p,
             // Fensterlage nicht abfragbar (Wayland): Fensterverwaltung zieht
             Err(_) => {
@@ -976,7 +1027,7 @@ impl<C: WindowContent> App<C> {
             .iter()
             .filter_map(|&j| {
                 let k = keys[j]?;
-                let p = self.win_of(Some(k))?.outer_position().ok()?;
+                let p = self.win_of(Some(k))?.lpos().ok()?;
                 Some((k, (p.x, p.y)))
             })
             .collect();
@@ -984,7 +1035,7 @@ impl<C: WindowContent> App<C> {
             .filter(|&j| j != me && !group.contains(&j))
             .filter_map(|j| rects[j])
             .collect();
-        let s = w.surface_size();
+        let s = w.lsize();
         self.drag = Some(Drag {
             window: (p.x, p.y),
             pointer,
@@ -1052,9 +1103,9 @@ impl<C: WindowContent> App<C> {
         };
         let rp = self.root_pointer.get_or_insert_with(RootPointer::connect);
         let own = rp.as_ref().filter(|r| !r.wm_moveresize);
-        match (own.and_then(RootPointer::position), w.outer_position()) {
+        match (own.and_then(RootPointer::position), w.lpos()) {
             (Some(pointer), Ok(p)) => {
-                let s = w.surface_size();
+                let s = w.lsize();
                 self.resize = Some(ResizeOp {
                     target,
                     edge,
@@ -1103,12 +1154,12 @@ impl<C: WindowContent> App<C> {
         let Some(w) = self.win_of(target) else {
             return;
         };
-        let cur = w.surface_size();
+        let cur = w.lsize();
         if (cur.width, cur.height) != size {
             let _ = w.request_surface_size(sized(size.0, size.1));
             w.request_redraw();
         }
-        if w.outer_position().is_ok_and(|p| (p.x, p.y) != pos) {
+        if w.lpos().is_ok_and(|p| (p.x, p.y) != pos) {
             w.set_outer_position(at(pos.0, pos.1));
             let _ = w.outer_position();
             match target {
@@ -1163,7 +1214,7 @@ impl<C: WindowContent> App<C> {
             };
         };
         let origin = content_pos(&*o.window).unwrap_or((0, 0));
-        let positions = !self.wayland && o.window.outer_position().is_ok();
+        let positions = !self.wayland && o.window.lpos().is_ok();
         let unlimited = (0, 0, MAX_WINDOW_SIDE, MAX_WINDOW_SIDE);
         // Wayland: Lagen relativ zum Elternfenster, der Compositor hält Popups am Bildschirm
         let screen = if positions {
@@ -1284,6 +1335,7 @@ impl<C: WindowContent> App<C> {
         let Some(p) = self.popups.get_mut(i) else {
             return Ok(());
         };
+        let surface = surface.into_device(pct());
         let size = (surface.width(), surface.height());
         let ws = p.window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
@@ -1413,6 +1465,12 @@ impl<C: WindowContent> App<C> {
         });
     }
     fn open(&mut self, el: &dyn ActiveEventLoop) -> Result<Open, WindowError> {
+        // D1: Faktor vor dem Öffnen – Einstellung, sonst der des Hauptbildschirms
+        self.system_scale = el.primary_monitor().map(|m| m.scale_factor());
+        crate::set_ui_scale_pct(crate::effective_scale(
+            crate::scale_setting(),
+            self.system_scale,
+        ));
         let l = window_limits(
             self.content.initial_size(),
             self.content.min_size(),
@@ -1601,11 +1659,13 @@ impl<C: WindowContent> App<C> {
 
     fn draw_extra(&mut self, i: usize) -> Result<(), WindowError> {
         let key = self.extras[i].spec.key;
+        let ls = self.extras[i].window.lsize();
         let ws = self.extras[i].window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
-        let Some(surface) = self.content.render_extra(key, window) else {
+        let Some(surface) = self.content.render_extra(key, (ls.width, ls.height)) else {
             return Ok(());
         };
+        let surface = surface.into_device(pct());
         let e = &mut self.extras[i];
         let size = (surface.width(), surface.height());
         let (Some(nw), Some(nh)) = (NonZeroU32::new(window.0), NonZeroU32::new(window.1)) else {
@@ -1764,7 +1824,7 @@ impl<C: WindowContent> App<C> {
                     self.follow_drag();
                 }
             } else if let Some((dx, dy)) = r.move_by {
-                if let Ok(p) = w.outer_position() {
+                if let Ok(p) = w.lpos() {
                     w.set_outer_position(at(p.x + dx, p.y + dy));
                     let _ = w.outer_position();
                 }
@@ -1888,7 +1948,7 @@ impl<C: WindowContent> App<C> {
             return;
         };
         if let (None, Some((dx, dy))) = (self.drag.as_ref(), r.move_by) {
-            if let Ok(p) = o.window.outer_position() {
+            if let Ok(p) = o.window.lpos() {
                 o.window.set_outer_position(at(p.x + dx, p.y + dy));
                 let _ = o.window.outer_position();
             }
@@ -1918,17 +1978,24 @@ impl<C: WindowContent> App<C> {
         let Some(open) = self.open.as_mut() else {
             return Ok(());
         };
+        let ls = open.window.lsize();
         let ws = open.window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
-        let size = clamp_size(window, self.content.min_size(), self.content.max_size());
-        if open.frame.as_ref().map(|(s, _)| *s) != Some(size) {
+        let size = clamp_size(
+            (ls.width, ls.height),
+            self.content.min_size(),
+            self.content.max_size(),
+        );
+        if open.frame.as_ref().map(|(s, _, _)| *s) != Some(size) {
             let surface = self
                 .content
                 .render(size)
-                .ok_or_else(|| WindowError(format!("Größe {}×{} zu groß", size.0, size.1)))?;
-            open.frame = Some((size, surface.to_frame()));
+                .ok_or_else(|| WindowError(format!("Größe {}×{} zu groß", size.0, size.1)))?
+                .into_device(pct());
+            let dev = (surface.width(), surface.height());
+            open.frame = Some((size, dev, surface.to_frame()));
         }
-        let Some((size, frame)) = &open.frame else {
+        let Some((_, size, frame)) = &open.frame else {
             return Ok(());
         };
         let (Some(nw), Some(nh)) = (NonZeroU32::new(window.0), NonZeroU32::new(window.1)) else {
@@ -1948,6 +2015,93 @@ impl<C: WindowContent> App<C> {
 }
 
 impl<C: WindowContent> App<C> {
+    /// D1 (`ui-scaling.md` §2.4): Faktor aus Einstellung und System neu bestimmen; bei einer
+    /// Änderung alle Fenster auf logische Größe · s bringen. Die linke obere Ecke des
+    /// Hauptfensters bleibt; weitere Fenster behalten ihren logischen Abstand zu ihr, so
+    /// bleiben angedockte Fenster angedockt. Der Zwischenspeicher leert sich
+    /// ([`crate::set_ui_scale_pct`]).
+    fn check_scale(&mut self, writer: Option<&mut winit::event::SurfaceSizeWriter>) {
+        let new = crate::effective_scale(crate::scale_setting(), self.system_scale);
+        let old = pct();
+        if new == old {
+            return;
+        }
+        let main = self.open.as_ref().map(|o| {
+            (
+                o.window.lsize(),
+                o.window.lpos().ok(),
+                o.window.outer_position().ok(),
+            )
+        });
+        let extras: Vec<_> = self
+            .extras
+            .iter()
+            .map(|e| (e.window.lsize(), e.window.lpos().ok()))
+            .collect();
+        crate::set_ui_scale_pct(new);
+        self.drag = None;
+        self.resize = None;
+        let mut main_lpos = None;
+        let mut main_dpos = None;
+        if let (Some(o), Some((ls, lp, dp))) = (self.open.as_mut(), main) {
+            let l = window_limits(
+                (ls.width, ls.height),
+                self.content.min_size(),
+                self.content.max_size(),
+            );
+            o.window.set_min_surface_size(Some(sized(l.min.0, l.min.1)));
+            o.window
+                .set_max_surface_size(l.max.map(|m| sized(m.0, m.1)));
+            let (w, h) = crate::scale_size(l.inner, new);
+            let dev = PhysicalSize::new(w.min(MAX_WINDOW_SIDE), h.min(MAX_WINDOW_SIDE));
+            match writer {
+                Some(wr) => {
+                    let _ = wr.request_surface_size(dev);
+                }
+                None => {
+                    let _ = o.window.request_surface_size(dev.into());
+                }
+            }
+            if let Some(dp) = dp {
+                // Ecke bleibt (winit kann beim Umrechnen verschieben)
+                o.window.set_outer_position(dp.into());
+            }
+            o.frame = None;
+            o.window.request_redraw();
+            main_lpos = lp;
+            main_dpos = dp;
+        }
+        let mut moved = Vec::new();
+        for (e, (ls, lp)) in self.extras.iter_mut().zip(extras) {
+            let l = window_limits((ls.width, ls.height), e.spec.min_size, e.spec.max_size);
+            e.window.set_min_surface_size(Some(sized(l.min.0, l.min.1)));
+            e.window
+                .set_max_surface_size(l.max.map(|m| sized(m.0, m.1)));
+            let _ = e.window.request_surface_size(sized(l.inner.0, l.inner.1));
+            if let (Some(mp), Some(md), Some(p)) = (main_lpos, main_dpos, lp) {
+                let x = md.x + crate::scale_edge(p.x - mp.x, new);
+                let y = md.y + crate::scale_edge(p.y - mp.y, new);
+                e.window
+                    .set_outer_position(PhysicalPosition::new(x, y).into());
+                moved.push((e.spec.key, (to_logical(x, new), to_logical(y, new))));
+            }
+            e.window.request_redraw();
+        }
+        for p in &self.popups {
+            let _ = p
+                .window
+                .request_surface_size(sized(p.spec.size.0.max(1), p.spec.size.1.max(1)));
+            p.window.request_redraw();
+        }
+        if let Some(md) = main_dpos {
+            self.content
+                .moved((to_logical(md.x, new), to_logical(md.y, new)));
+        }
+        for (k, p) in moved {
+            self.content.extra_moved(k, p);
+        }
+    }
+
     /// Rohe Mausbewegung während des Verschiebens: winit meldet `CursorMoved` nicht, wenn die
     /// Maus relativ zum (mitbewegten) Fenster an derselben Stelle bleibt.
     fn on_device_event(
@@ -1968,6 +2122,8 @@ impl<C: WindowContent> App<C> {
     /// Takt (Testversion T2): nach Ablauf `tick`; bei Änderung den Rahmen verwerfen und neu
     /// zeichnen. Ohne Takt wartet die Schleife nur auf Ereignisse.
     fn on_about_to_wait(&mut self, el: &dyn ActiveEventLoop) {
+        // D2: geänderte Einstellung „Skalierung“ übernehmen
+        self.check_scale(None);
         // Fokus ganz verloren, während Menüs offen sind: schließen (U3)
         let mut focus_wake = None;
         if let Some(t) = self.focus_lost {
@@ -2038,10 +2194,14 @@ impl<C: WindowContent> App<C> {
         match self.open(el) {
             Ok(o) => {
                 o.window.request_redraw();
+                // D1: tatsächlicher Faktor des Fensters
+                let sf = o.window.scale_factor();
+                self.system_scale = Some(sf);
                 if let Some(p) = content_pos(&*o.window) {
                     self.content.moved(p);
                 }
                 self.open = Some(o);
+                self.check_scale(None);
                 self.sync_extras(el);
             }
             Err(e) => {
@@ -2078,6 +2238,14 @@ impl<C: WindowContent> App<C> {
                 self.simple_reaction(el, r);
             }
             WindowEvent::Destroyed => el.exit(),
+            WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                mut surface_size_writer,
+            } => {
+                // D1 (§2.4): neuer Faktor des Systems (z. B. anderer Bildschirm)
+                self.system_scale = Some(scale_factor);
+                self.check_scale(Some(&mut surface_size_writer));
+            }
             WindowEvent::SurfaceResized(_) => {
                 if let Some(o) = &self.open {
                     o.window.request_redraw();
@@ -2296,6 +2464,7 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
         hidden: false,
         wayland: false,
         panicked: false,
+        system_scale: None,
     };
     // Bis zum Ende laufen und danach den Inhalt zurückgeben: `run_app_on_demand` mit `&mut`
     let mut event_loop = event_loop;
@@ -2380,6 +2549,7 @@ mod tests {
             hidden: false,
             wayland: false,
             panicked: false,
+            system_scale: None,
         };
         assert!(!app.catch_panic(|a| a.content.events += 1));
         assert!(app.error.is_none());

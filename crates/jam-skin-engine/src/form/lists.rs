@@ -464,7 +464,9 @@ impl Form {
                     Some((t, f.width as i32, f.height as i32))
                 });
             let mut x = content.x - hs;
-            for (title, w, has_filter) in ML_COLUMNS {
+            // Köpfe in der Sprache der Oberfläche (Rückfrage 524)
+            let texts = crate::uitext::ui_texts();
+            for (&(_, w, has_filter), title) in ML_COLUMNS.iter().zip(texts.columns.iter()) {
                 let col = Rect::new(x, content.y, w, hh);
                 if let Some((t, _)) = &head {
                     ops.push(Op::Image(t.clone(), 0, col, hclip));
