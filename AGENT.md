@@ -70,3 +70,7 @@ Regeln:
   oben in beiden READMEs stehen, bis der Projektinhaber sie aufhebt.
 - Prüflisten der Testversionen stehen **nicht** im README, sondern in `docs/pruefliste.md`
   (neueste zuerst).
+
+## Commit-Meldungen
+- Commit-Meldungen und Tag-Meldungen werden **auf Englisch** geschrieben (Entscheidung des
+  Projektinhabers, 2026-12-25). Die übrige Projektdokumentation bleibt deutsch.
