@@ -1023,7 +1023,7 @@ Vorlage:
 - Tests: mlwin.rs `column_width_by_dragging_divider`; jam-session tests/state.rs (Rundreise mit `widths`).
 
 ## BUG-091 – „Über“-Dialog friert Player und Dialog ein
-- Status: offen, **schwer**, nicht nachstellbar (Projektinhaber, 2026-12-25; N9: Rückfrage 535)
+- Status: behoben auf t14-n11 (2026-12-25, N11) – gemeldet Projektinhaber, 2026-12-25 (N9 nicht nachstellbar, Rückfrage 535 beantwortet)
 - Befund: Nach dem Öffnen von „Über“ reagieren weder der Dialog noch der Player.
 - Vermutung [UNBESTÄTIGT]: seit dem Logo im Über-Dialog (BUG-080) – z. B. Endlosschleife beim Skalieren/Zeichnen des Logos oder modale Schleife ohne Ereignisverarbeitung.
 - Nachstellversuche (N9): Xvfb (X11, ohne Fensterverwaltung) bei 100 % und 130 %, JAM Dark und eigener Testskin; weston headless bei Ausgabefaktor 1 und 2, jeweils `--scale 130`. Beide Wege – Hauptmenü › „Über JAM|Player“ (Meldungsfenster) und Einstellungen › Seite „Über“ (Logo) – reagieren: „OK“ schließt, Seitenwechsel, Escape, Beenden auf SIGTERM. Das Logo (857 × 192, einmal entschlüsselt) kostet je Bild unter 1 ms; Umbruch und Größenberechnung des Meldungsfensters enden immer. Keine modale Schleife im Code.
@@ -1032,6 +1032,10 @@ Vorlage:
 
 
 **Nachtrag 2026-12-25 (Projektinhaber):** Hauptmenü › „Über“, Wayland, alle Skins; kein völliges Einfrieren, sondern Player und Dialog reagieren träge, CPU des Prozesses 2,9 % → 8–9 %. stderr nur der Hinweistext. Verdacht [UNBESTÄTIGT]: Meldungsfenster unter Wayland wird dauernd neu gezeichnet oder blockiert die Ereignisschleife (z. B. Frame-Callback/Configure-Schleife, Größenaushandlung des höheren „Über“-Fensters). Auftrag N11.
+- Messung (N11): weston headless, `WAYLAND_DEBUG=1`, JAM Dark, 8 s nach dem Start. Ohne Dialog 1,0 % CPU, mit „Über“ 46,9 % (Debug-Bau) – bei nahezu keinem Wayland-Verkehr im Leerlauf (keine `commit`, keine Frame-Callbacks, kein Configure). Also keine Neuzeichnungs- oder Configure-Schleife, sondern Rechenarbeit in der Ereignisschleife. `generation` und Größe des Fensters bleiben gleich; kein `request_redraw` ohne Ende.
+- Ursache: Ein offenes Meldungsfenster hält den Takt an (`sched_active`, alle 100 ms). Bei jedem Takt baut die Fensterschicht die Liste der weiteren Fenster (`extra_windows`), und deren Eintrag für das Meldungsfenster fragte `MsgPane::size()` dreimal ab (Größe, Mindest-, Höchstgröße). Jede Abfrage brach den ganzen Text neu um, und der Umbruch misst jede Zeile mit jedem weiteren Wort von vorn (quadratisch in der Wortzahl). Beim langen „Über“-Text (Version, Lizenz, Hinweise) kostete das je Takt viele Millisekunden; die Ereignisse warteten so lange (träge). Die kurzen Nachfragen (Löschen, Countdown) nutzen dasselbe Fenster, kosteten aber wegen des kurzen Texts kaum etwas.
+- Lösung: `MsgPane::size()` speichert die Größe zwischen, bis sich Text (`set_text`, z. B. Countdown einmal je Sekunde), Aussehen (`set_look`) oder der Faktor ändern. Gilt für alle Meldungsfenster. Nachher mit „Über“ 1,6 % (Debug-Bau, wie ohne Dialog); bei Ausgabefaktor 2 und `--scale 130` „Über“ wie Leerlauf.
+- Tests: msgwin.rs `size_cached_until_text_changes`; wayland.rs `wayland_about_stays_responsive` prüft jetzt den Leerlauf mit offenem Dialog: höchstens 0,08 s Rechenzeit und 10 `commit` in 2 s (ohne die Änderung 0,18 s mit dem Testskin, nachher 0–0,01 s).
 ## BUG-092 – Wiederholen und Zufall wirken erst beim nächsten Titel
 - Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Projektinhaber, 2026-12-25
 - Befund: Nach Klick auf Wiederholen/Zufall ändert sich das Verhalten (bzw. die Anzeige) erst, wenn der nächste Titel beginnt.

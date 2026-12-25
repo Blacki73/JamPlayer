@@ -6204,3 +6204,14 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             beim Abdocken weiterhin nicht; Teiler im Hauptfenster nicht ziehbar/gemerkt.
             Angepasste Tests: keine; neu: winlayout.rs
             redock_restores_split_beside_library, redock_restores_size_acs5.
+
+2026-12-25 Implementierungs-Team: N11 auf t14-n11 (BUG-091, Angaben zu Rückfrage 535).
+            Gemessen unter weston headless mit WAYLAND_DEBUG: mit „Über“ 46,9 % CPU statt
+            1 % (Debug-Bau), ohne nennenswerten Wayland-Verkehr – keine Neuzeichnungs- oder
+            Configure-Schleife. Ursache: Das offene Meldungsfenster hält den 100-ms-Takt an,
+            bei jedem Takt fragte extra_windows MsgPane::size() dreimal ab, jede Abfrage
+            brach den ganzen Text quadratisch neu um. Lösung: Größe zwischengespeichert
+            (ungültig bei Text, Aussehen, Faktor), gilt für alle Meldungsfenster (Löschen,
+            Countdown). Nachher 1,6 %. Wayland-Test prüft den Leerlauf (CPU, commits).
+            Angepasste Tests: wayland.rs wayland_about_stays_responsive (Leerlauf-Grenzen);
+            neu: msgwin.rs size_cached_until_text_changes.

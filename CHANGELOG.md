@@ -56,6 +56,9 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
     „User defined preset“).
   - **Bildlaufleiste am Gruppierungsbaum (BUG-087):** wie an der Tabelle, mit Ziehen, Klick in die
     Spur und Mausrad, im eigenen Fenster und eingebettet; in JAM Dark dunkel.
+  - **„Über“ macht den Player nicht mehr träge (BUG-091):** Ein offenes Meldungsfenster brach
+    seinen Text bei jedem Takt neu um; beim langen „Über“-Text kostete das spürbar Rechenzeit.
+    Die Größe wird jetzt einmal berechnet.
   - **Skin-Editor (BUG-088):** übernimmt die Skalierung des Players (`ui_scale`) oder
     `--scale auto|PROZENT`; die Schrift der Oberfläche ist immer geglättet.
 
@@ -91,8 +94,6 @@ Prüfliste 0.13.0 (BUG-079 bis BUG-084).
 - JAM Dark als ACS5 in der Referenzumgebung (vom Spec-Team geprüft): Bibliothekslisten dunkel,
   Equalizer/Bibliothek/Infobox beim ersten Laden verborgen; die waagerechte Bildlaufleiste der
   Bibliothekstabelle erscheint dort noch hell.
-- „Über“ friert ein (BUG-091): in den Testumgebungen (X11 und Wayland, 100 % und 130 %) nicht
-  nachstellbar; Rückfrage 535.
 
 ## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 
