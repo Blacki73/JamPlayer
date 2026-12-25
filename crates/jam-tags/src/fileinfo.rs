@@ -433,7 +433,7 @@ pub fn r128_gain_db(s: &str) -> Option<f32> {
     let q: i32 = s.trim().parse().ok()?;
     (-32768..=32767)
         .contains(&q)
-        .then(|| q as f32 / 256.0 + 5.0)
+        .then_some(q as f32 / 256.0 + 5.0)
 }
 
 /// Setzt bzw. entfernt die Felder in `tag`.

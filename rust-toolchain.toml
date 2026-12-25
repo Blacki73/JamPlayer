@@ -1,3 +1,6 @@
 [toolchain]
-channel = "stable"
+# Fest auf eine Version, damit lokale Prüfung und Release-Workflow dieselben Clippy-Regeln haben
+# (neue Stable-Versionen bringen neue Lints, `-D warnings` bricht sonst den Release ab).
+# Anheben bewusst: Version hier ändern, dann `make ci`.
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]

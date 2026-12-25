@@ -172,7 +172,7 @@ impl Editor {
         };
         let cur = v.cur;
         v.cur = clamp(cur);
-        v.anchor = v.anchor.map(&clamp);
+        v.anchor = v.anchor.map(clamp);
         if v.cur.0 < v.scroll {
             v.scroll = v.cur.0;
         } else if v.cur.0 >= v.scroll + rows {
