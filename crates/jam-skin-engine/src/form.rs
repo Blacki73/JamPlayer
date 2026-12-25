@@ -943,15 +943,53 @@ impl Form {
             .iter()
             .find(|d| stem(&d.form.name) == stem(name))
             .map(|d| &*d.form)
+            // N7: auch tiefer eingebettet
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.docked_form_named(name))
+            })
+    }
+
+    /// N7 (BUG-082): Enthält das Formular selbst Baum oder Tabelle der Bibliothek (Element mit
+    /// `link` `MLTable` bzw. `MLGroupingTree`)?
+    pub fn has_library_lists(&self) -> bool {
+        self.nodes.iter().any(|n| {
+            n.link.as_deref().is_some_and(|l| {
+                l.eq_ignore_ascii_case("MLTable") || l.eq_ignore_ascii_case("MLGroupingTree")
+            })
+        })
+    }
+
+    /// N7 (BUG-082): Name des eingebetteten Formulars mit der Bibliothek, erkannt an ihren
+    /// Steuerelementen statt am Namen (M5: `ml`), auch tiefer eingebettet.
+    pub fn docked_library_form(&self) -> Option<&str> {
+        self.docked
+            .iter()
+            .find(|d| d.form.has_library_lists())
+            .map(|d| d.form.name())
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.docked_library_form())
+            })
     }
 
     /// Wie [`Form::docked_form_named`], veränderbar.
     pub fn docked_form_named_mut(&mut self, name: &str) -> Option<&mut Form> {
         let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
-        self.docked
-            .iter_mut()
-            .find(|d| stem(&d.form.name) == stem(name))
-            .map(|d| &mut *d.form)
+        let k = self
+            .docked
+            .iter()
+            .position(|d| stem(&d.form.name) == stem(name));
+        match k {
+            Some(k) => Some(&mut *self.docked[k].form),
+            // N7: auch tiefer eingebettet
+            None => self
+                .docked
+                .iter_mut()
+                .find_map(|d| d.form.docked_form_named_mut(name)),
+        }
     }
 
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).
@@ -1582,6 +1620,12 @@ impl Form {
             .iter()
             .find(|d| stem(&d.form.name) == stem(form))
             .map(|d| self.nodes[d.node].rect)
+            // N7: auch tiefer eingebettet (gleiche Fensterkoordinaten)
+            .or_else(|| {
+                self.docked
+                    .iter()
+                    .find_map(|d| d.form.docked_form_rect(form))
+            })
     }
 
     /// Bindings und Layout neu berechnen (nach Änderungen durch Skripte oder Ereignisse), mit

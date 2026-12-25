@@ -574,7 +574,7 @@ impl FormWindow {
         // als Popup, V6)
         // W2: Musikbibliothek (Haken = Fenster offen); S8 (BUG-066): eingebettet der Bereich
         // `MusicLibraryFrame` (Haken = sichtbar)
-        let docked_lib = self.form.docked_shown(super::mlwin::ML_FORM);
+        let docked_lib = self.form.docked_shown(&self.ml_docked_name());
         v.push(
             with_key(
                 MenuItem::new("library", tr("menu.library")),
@@ -809,8 +809,9 @@ impl FormWindow {
             }
             "library" => {
                 // S8 (BUG-066): eingebettete Bibliothek wie der Knopf `MusicLibraryFrame.Visible`
-                if self.form.docked_shown(super::mlwin::ML_FORM).is_some() {
-                    let a = format!("{}.Visible", super::mlwin::ML_FORM);
+                let name = self.ml_docked_name();
+                if self.form.docked_shown(&name).is_some() {
+                    let a = format!("{name}.Visible");
                     self.window_command(&a, &mut r);
                 } else {
                     let open = !self.library_open();

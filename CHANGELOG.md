@@ -7,7 +7,8 @@
 - **Eingebettete Musikbibliothek (BUG-082, Rest):** Liegt die Bibliothek im Hauptfenster (z. B.
   M5), wird sie beim Start geladen; Reiter, Baum, Tabelle, Teiler, Bildlauf und
   Gruppierungswahl reagieren dort wie im eigenen Fenster, die Gruppierung führt ihre
-  Beschriftung nach. Escape schließt offene Popup-Menüs.
+  Beschriftung nach. Escape schließt offene Popup-Menüs. Die Bibliothek wird an Baum und
+  Tabelle erkannt, nicht am Formularnamen (M5: Formular `ml`).
 - **Anzeigename (BUG-078):** überall „JAM|Player“ (Fenster, Menüs, Dialoge, Hilfe,
   `--version`, Desktop-Einträge, Infobereich, MPRIS). Befehl, Pakete und Pfade heißen weiter
   `jamplayer`.

@@ -1303,6 +1303,13 @@ pub fn acs5_forms() -> Vec<u8> {
 /// N0 (BUG-082, M5-Bauart): wie [`acs5_forms`], das Formular `MusicLibraryFrame` zusätzlich
 /// unten im Hauptfenster eingebettet (`LayoutDockSite` `laBottom`, [`ML_SIZE`]).
 pub fn acs5_forms_embedded_ml() -> Vec<u8> {
+    acs5_forms_embedded_ml_as("MusicLibraryFrame")
+}
+
+/// N7 (BUG-082, echtes M5): wie [`acs5_forms_embedded_ml`], das Bibliotheksformular heißt
+/// aber `form` (M5: `ml`, im Schema mit `master="AIMPMainForm"`); ein Formular
+/// `MusicLibraryFrame` gibt es dann nicht.
+pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
     let mut s = skin_with_forms();
     let (mw, mh) = ML_SIZE;
     for r in &mut s.resources {
@@ -1317,9 +1324,9 @@ pub fn acs5_forms_embedded_ml() -> Vec<u8> {
                     prop("SizeMinimal", &format!("{mw},{mh}")),
                     Element::new("property")
                         .attr("name", "AllowedForms")
-                        .attr("value", "MusicLibraryFrame")
-                        .attr("default", "MusicLibraryFrame")
-                        .child(Element::new("form").attr("name", "MusicLibraryFrame")),
+                        .attr("value", form)
+                        .attr("default", form)
+                        .child(Element::new("form").attr("name", form)),
                 ],
             );
             let items = root
@@ -1346,6 +1353,23 @@ pub fn acs5_forms_embedded_ml() -> Vec<u8> {
                     ("prvMusicLibraryManager", "DataSources", "Action"),
                 ),
             ));
+            r.data = write_sxml(&root).unwrap();
+            r.name = form.to_owned();
+        }
+        if r.kind == ResourceKind::Layout && r.name == "Schema" && form != "MusicLibraryFrame" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let f = root
+                .children
+                .iter_mut()
+                .filter(|c| c.name == "forms")
+                .flat_map(|c| c.children.iter_mut())
+                .find(|c| c.get_attr("name") == Some("MusicLibraryFrame"))
+                .expect("Formular im Schema");
+            f.attributes = vec![
+                ("name".into(), form.to_owned()),
+                ("master".into(), "AIMPMainForm".into()),
+            ];
             r.data = write_sxml(&root).unwrap();
         }
     }

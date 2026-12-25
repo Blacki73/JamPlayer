@@ -129,6 +129,10 @@ impl FormWindow {
                 let open = !self.infobox_open();
                 r.redraw |= self.set_infobox_open(open);
             }
+            // N7 (BUG-082): eingebettete Bibliothek unter anderem Namen (M5: `ml`)
+            Some(Known::Library) if self.form.toggle_docked(&self.ml_docked_name()).is_some() => {
+                r.redraw = true;
+            }
             Some(Known::Library) => {
                 let open = !self.library_open();
                 r.redraw |= self.set_library_open(open);
@@ -155,7 +159,7 @@ impl FormWindow {
             key,
             SkinFrames {
                 playlist: shown(FOLD_FRAMES[0]).unwrap_or(true),
-                library: shown(FOLD_FRAMES[1]).unwrap_or_else(|| self.library_open()),
+                library: shown(&self.ml_docked_name()).unwrap_or_else(|| self.library_open()),
                 w: self.size.0,
                 h: self.size.1,
             },
@@ -174,7 +178,8 @@ impl FormWindow {
                 // Platz der Dock-Bereiche in der Startgröße (fürs spätere Aufklappen)
                 let full = self.form.initial_size();
                 self.form.layout(full);
-                for n in FOLD_FRAMES {
+                for n in [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()] {
+                    let n = n.as_str();
                     if self.form.docked_shown(n) == Some(true) {
                         let e = self.form.docked_extent(n).unwrap_or_default();
                         self.folds.insert(n.to_ascii_lowercase(), e);
@@ -196,8 +201,9 @@ impl FormWindow {
                 Some(super::winlayout::clamp_to(&self.form, size))
             }
             Some(e) => {
-                for (n, want) in FOLD_FRAMES.into_iter().zip([e.playlist, e.library]) {
-                    if self.form.set_docked_shown(n, want).is_none() && n == mlwin::ML_FORM {
+                let names = [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()];
+                for (k, (n, want)) in names.iter().zip([e.playlist, e.library]).enumerate() {
+                    if self.form.set_docked_shown(n, want).is_none() && k == 1 {
                         self.set_library_open(want);
                     }
                 }

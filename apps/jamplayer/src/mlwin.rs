@@ -867,7 +867,16 @@ impl FormWindow {
     /// N0 (BUG-082, Antwort 531): Bibliothek im Hauptformular eingebettet und sichtbar (M5),
     /// ohne offenes eigenes Fenster?
     pub fn ml_embedded(&self) -> bool {
-        !self.library_open() && self.form.docked_shown(ML_FORM) == Some(true)
+        !self.library_open() && self.form.docked_shown(&self.ml_docked_name()) == Some(true)
+    }
+
+    /// N7 (BUG-082): Name des eingebetteten Bibliotheksformulars – erkannt an `MLTable` bzw.
+    /// `MLGroupingTree` (M5: `ml`); ohne solches [`ML_FORM`].
+    pub fn ml_docked_name(&self) -> String {
+        self.form
+            .docked_library_form()
+            .unwrap_or(ML_FORM)
+            .to_owned()
     }
 
     /// Bibliothek sichtbar (eigenes Fenster oder eingebettet).
@@ -879,7 +888,7 @@ impl FormWindow {
     /// in das Hauptformular eingebettete; beide in Koordinaten ihres Fensters.
     pub(super) fn ml_host(&self) -> Option<&jam_skin_engine::Form> {
         if self.ml_embedded() {
-            self.form.docked_form_named(ML_FORM)
+            self.form.docked_form_named(&self.ml_docked_name())
         } else {
             self.forms.library.as_ref().map(|p| &p.form)
         }
@@ -888,7 +897,8 @@ impl FormWindow {
     /// Wie [`FormWindow::ml_host`], veränderbar.
     pub(super) fn ml_host_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
         if self.ml_embedded() {
-            self.form.docked_form_named_mut(ML_FORM)
+            let name = self.ml_docked_name();
+            self.form.docked_form_named_mut(&name)
         } else {
             self.forms.library.as_mut().map(|p| &mut p.form)
         }
@@ -910,7 +920,7 @@ impl FormWindow {
         }
         let inside = |x: i32, y: i32| {
             self.form
-                .docked_form_rect(ML_FORM)
+                .docked_form_rect(&self.ml_docked_name())
                 .is_some_and(|r| r.contains(x, y))
         };
         match event {
@@ -1915,7 +1925,9 @@ impl FormWindow {
         let paths = || self.forms.ml.selected_paths();
         match a {
             // R2c (BUG-058): eingebettet klappt `winvis` den Dock-Bereich auf bzw. zu
-            "MusicLibraryFrame.Visible" if self.form.docked_shown(ML_FORM).is_some() => {
+            "MusicLibraryFrame.Visible"
+                if self.form.docked_shown(&self.ml_docked_name()).is_some() =>
+            {
                 return false
             }
             "MusicLibraryFrame.Visible" => {
@@ -3262,5 +3274,97 @@ mod tests {
         win.update();
         assert_eq!(numbers(win), ["2", "1"]);
         assert_eq!(win.ml().view.filtered, [0]);
+    }
+
+    /// N7 (BUG-082, echtes M5): Das Bibliotheksformular heißt `ml` und ist über eine
+    /// `LayoutDockSite` eingedockt; erkannt an `MLTable`/`MLGroupingTree`. Laden, Reiter,
+    /// Gruppierung, Baum, Spaltenkopf und Suche wirken dort.
+    #[test]
+    fn embedded_library_found_by_controls() {
+        let mut fx = fixture_skin(
+            "n7-ml",
+            &[
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Delta"),
+                ("River Band", "Flow", "Rapids"),
+            ],
+            &testskin::acs5_forms_embedded_ml_as("ml"),
+            false,
+        );
+        let win = &mut fx.win;
+        assert!(!win.has_library_window(), "kein Formular MusicLibraryFrame");
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert_eq!(win.ml_docked_name(), "ml");
+        assert!(win.ml_embedded(), "Bibliothek in „ml“ erkannt");
+        win.update();
+        assert_eq!(win.ml().view.rows.len(), 3, "Bibliothek geladen");
+        win.render(size).unwrap();
+        let press = |win: &mut FormWindow, (x, y): (i32, i32)| {
+            win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            win.render(size).unwrap();
+        };
+        // Spaltenkopf „#“: absteigend nach zwei Klicks
+        let head = header_point(
+            win.form.docked_form_named("ml").unwrap(),
+            LibraryHit::Header(0),
+        );
+        press(win, head);
+        press(win, head);
+        assert_eq!(numbers(win), ["3", "2", "1"]);
+        // Gruppierungsknopf öffnet das Menü, Wahl „Interpret“ füllt den Baum
+        let site = win.form.docked_form_rect("ml").unwrap();
+        let (x, y, w, h) = testskin::ML_GROUP_BTN;
+        press(win, (site.x + x + w / 2, site.y + y + h / 2));
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Gruppierungsmenü offen");
+        win.key(Key::Escape);
+        win.run_menu_command("ml.group:1");
+        win.update();
+        win.render(size).unwrap();
+        let labels: Vec<String> = win.ml().view.tree.iter().map(|n| n.label.clone()).collect();
+        assert_eq!(labels, ["River Band", "Stone"]);
+        // Baumknoten „River Band“
+        let at = point_of(
+            win.form.docked_form_named("ml").unwrap(),
+            LibraryHit::TreeNode(0),
+        );
+        press(win, at);
+        assert_eq!(win.ml().view.rows.len(), 2);
+        // Reiter „Lesezeichen“ und zurück
+        let tab = |win: &FormWindow, k: usize| {
+            let f = win.form.docked_form_named("ml").unwrap();
+            let t = (0..f.nodes().len())
+                .flat_map(|i| f.tabs(i))
+                .find(|t| t.index == k)
+                .expect("Reiter");
+            (t.clip.x + 2, t.clip.y + t.clip.h / 2)
+        };
+        let t1 = tab(win, 1);
+        press(win, t1);
+        assert_eq!(win.ml().source, 1, "Reiter wirkt");
+        let t0 = tab(win, 0);
+        press(win, t0);
+        assert_eq!(win.ml().source, 0);
+        // Suche im eingebetteten Formular
+        win.run_menu_command("ml.group:0");
+        win.update();
+        win.forms.ml.search = crate::textedit::TextEdit::new("granite", false);
+        win.ml_search_changed();
+        assert_eq!(win.ml().view.rows.len(), 1, "Suche wirkt");
+        assert_eq!(
+            win.form
+                .docked_form_named("ml")
+                .unwrap()
+                .quick_search()
+                .text,
+            "granite"
+        );
+        // Menü „Musikbibliothek“ klappt den Bereich „ml“
+        win.run_menu_command("library");
+        assert_eq!(win.form.docked_shown("ml"), Some(false));
     }
 }

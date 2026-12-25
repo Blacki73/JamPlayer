@@ -6126,3 +6126,13 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             library_columns); neu: mlwin.rs column_headers_sort_and_filter,
             column_headers_embedded, menu.rs toggle_items_stay_open, winvis.rs
             jamdark_side_windows_hidden_initially.
+
+2026-12-25 Implementierungs-Team: N7 auf t14-n7 (BUG-082, echtes M5). Die eingebettete
+            Bibliothek wurde über den Formularnamen MusicLibraryFrame gesucht; M5 nennt das
+            Formular „ml“. Jetzt erkennt die Engine das eingedockte Formular an MLTable bzw.
+            MLGroupingTree (Form::docked_library_form, auch tiefer eingebettet), der Player
+            nutzt diesen Namen für Erkennung, Treffer, Hauptmenü, MusicLibraryFrame.Visible
+            und Ein-/Ausklappen; docked_form_named/docked_form_rect suchen auch verschachtelt.
+            Antwort zu Rückfrage 534: Übergangslösung bestätigt.
+            Angepasste Tests: keine; neu: mlwin.rs embedded_library_found_by_controls
+            (Muster testskin::acs5_forms_embedded_ml_as("ml")).
