@@ -56,7 +56,9 @@ done
 check_appimage() { # datei programm anderes-programm
   local img="$1" prog="$2" other="$3" dir="$work/$2.ai" v
   v="$(APPIMAGE_EXTRACT_AND_RUN=1 "$img" --version 2>/dev/null | tail -n1)"
-  [[ "$v" == "$prog $version" ]] || fail "$(basename "$img") --version: „$v“ statt „$prog $version“"
+  local want="JAM|Player $version" # N1 (BUG-078): Anzeigename
+  [[ "$prog" == jamplayer ]] || want="JAM|Player Skin Editor $version"
+  [[ "$v" == "$want" ]] || fail "$(basename "$img") --version: „$v“ statt „$want“"
   mkdir -p "$dir"
   (cd "$dir" && "$img" --appimage-extract > /dev/null)
   local r="$dir/squashfs-root"

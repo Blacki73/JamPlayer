@@ -1,6 +1,6 @@
 # Texte des Skin-Editors (Deutsch). Format wie im Player: schlüssel = Text, {name} Platzhalter.
-title = JamPlayer Skin-Editor
-title.file = {file} – JamPlayer Skin-Editor
+title = JAM|Player Skin-Editor
+title.file = {file} – JAM|Player Skin-Editor
 tool.info = {format} · {forms} Formulare · {res} Ressourcen
 tab.tree = Struktur
 tab.resources = Ressourcen
@@ -64,7 +64,7 @@ kind.bitmap = BMP
 kind.language = Sprache
 kind.script = Skript
 kind.other = sonstig
-help = JamPlayer Skin-Editor\n\nAufruf:\n  jam-skin-editor [DATEI]   Skin (ACS5, ACS4, ACS3) öffnen und bearbeiten\n  jam-skin-editor --help    diese Hilfe\n  jam-skin-editor --version Version\n\nListe: Tippen filtert, ↑/↓ wählt, ←/→ klappt, F4 Struktur/Ressourcen, Tab zum Inspektor,\nEinfg anlegen, Entf löschen, F2 umbenennen, Strg+D duplizieren, Alt+Pfeile verschieben.\nInspektor: Eingabe öffnet den Editor, Entf setzt auf die Vorgabe zurück.\nStrg+C/X/V kopieren/ausschneiden/einfügen (auch zwischen Skins), Strg+N neuer Skin,\nStrg+Umschalt+N neues Formular, Strg+I importieren, Strg+E exportieren, Strg+T Textur/Skript,\nStrg+H Handler anlegen. Vorschau: Ziehen verschiebt, Griffe ändern die Größe, Pfeile 1 px\n(Umschalt 10 px), Strg+Klick/Rahmen mehrere wählen, Strg+G Raster, Menü „Anordnen“.\nStrg+Z/Strg+Y rückgängig/wiederholen, Strg+S speichern (ACS5), Strg+Umschalt+S speichern unter,\nStrg+O öffnen, Strg+Q beenden.
+help = JAM|Player Skin-Editor\n\nAufruf:\n  jam-skin-editor [DATEI]   Skin (ACS5, ACS4, ACS3) öffnen und bearbeiten\n  jam-skin-editor --help    diese Hilfe\n  jam-skin-editor --version Version\n\nListe: Tippen filtert, ↑/↓ wählt, ←/→ klappt, F4 Struktur/Ressourcen, Tab zum Inspektor,\nEinfg anlegen, Entf löschen, F2 umbenennen, Strg+D duplizieren, Alt+Pfeile verschieben.\nInspektor: Eingabe öffnet den Editor, Entf setzt auf die Vorgabe zurück.\nStrg+C/X/V kopieren/ausschneiden/einfügen (auch zwischen Skins), Strg+N neuer Skin,\nStrg+Umschalt+N neues Formular, Strg+I importieren, Strg+E exportieren, Strg+T Textur/Skript,\nStrg+H Handler anlegen. Vorschau: Ziehen verschiebt, Griffe ändern die Größe, Pfeile 1 px\n(Umschalt 10 px), Strg+Klick/Rahmen mehrere wählen, Strg+G Raster, Menü „Anordnen“.\nStrg+Z/Strg+Y rückgängig/wiederholen, Strg+S speichern (ACS5), Strg+Umschalt+S speichern unter,\nStrg+O öffnen, Strg+Q beenden.
 # Z2: Bearbeiten
 chooser.save = Skin speichern unter (.acs5 oder .jamps)
 chooser.export_acs5 = Als ACS5 exportieren
@@ -267,7 +267,7 @@ step.new_handler = Handler {name} anlegen
 info.handler = {event} -> {name} (neues Skript)
 info.not_found = „{text}“ nicht gefunden
 dlg.script_errors = Skripte mit Fehlern
-dlg.stripped = Für ACS5 entfernt (JamPlayer-Erweiterungen)
+dlg.stripped = Für ACS5 entfernt (JAM|Player-Erweiterungen)
 dlg.stripped_res = Ressource {name}
 dlg.export_blocked = Export nicht möglich: erforderliche Erweiterungen
 err.export_required = erforderliche Erweiterungen, ACS5 nicht möglich ({list})

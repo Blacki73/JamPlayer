@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=JamPlayer Skin Editor
-Name[de]=JamPlayer Skin-Editor
-Comment=Create and edit JamPlayer skins
-Comment[de]=Skins für JamPlayer erstellen und bearbeiten
+Name=JAM|Player Skin Editor
+Name[de]=JAM|Player Skin-Editor
+Comment=Create and edit JAM|Player skins
+Comment[de]=Skins für JAM|Player erstellen und bearbeiten
 Exec=jam-skin-editor %F
 Icon=io.github.blacki73.JamPlayer.SkinEditor
 Terminal=false

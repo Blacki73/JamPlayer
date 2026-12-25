@@ -185,7 +185,7 @@ fn tray_registers_builds_menu_and_reports_clicks() {
     let (_, _, head, text): ToolTip = v.try_into().unwrap();
     assert_eq!(
         (head.as_str(), text.as_str()),
-        ("JamPlayer", "Künstler – Titel")
+        ("JAM|Player", "Künstler – Titel")
     );
     // X3: Schlaftimer als zweite Zeile
     tray.update(TrayState {

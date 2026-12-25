@@ -86,12 +86,16 @@ impl Surface {
     /// (Geräte).
     fn blit_device(&mut self, px: &[u8], w: i32, at: Rect, clip: &Rect) {
         let area = at.intersect(clip).intersect(&self.device_bounds());
+        if area.is_empty() {
+            return;
+        }
+        // N5 (BUG-085): zeilenweise ohne Prüfungen je Pixel
+        let dw = self.width() as usize;
+        let n = area.w as usize * 4;
         for y in area.y..area.bottom() {
-            let row = ((y - at.y) * w) as usize * 4;
-            for x in area.x..area.right() {
-                let i = row + (x - at.x) as usize * 4;
-                self.blend_device_pixel(x, y, [px[i], px[i + 1], px[i + 2], px[i + 3]], &area);
-            }
+            let s0 = (((y - at.y) * w) as usize + (area.x - at.x) as usize) * 4;
+            let d0 = (y as usize * dw + area.x as usize) * 4;
+            crate::blend_row(&mut self.data[d0..d0 + n], &px[s0..s0 + n]);
         }
     }
 

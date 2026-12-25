@@ -1102,6 +1102,9 @@ pub const ML_SPLITTER: i32 = 4;
 pub const ML_SPLIT_COLOR: [u8; 4] = px(200, 200, 0);
 /// W2: Knöpfe und Felder (x, y, w, h im Fenster; Kopf- und Fußleiste je 20 hoch).
 pub const ML_GROUP_BTN: (i32, i32, i32, i32) = (2, 2, 60, 16);
+/// N0 (BUG-082): Reiter der Datenquellen (`TabControl` an
+/// `prvMusicLibraryManager.DataSources`), nur in [`acs5_forms_embedded_ml`].
+pub const ML_TABS: (i32, i32, i32, i32) = (66, 2, 210, 16);
 pub const ML_INFO: (i32, i32, i32, i32) = (66, 3, 150, 14);
 pub const ML_CLOSE: (i32, i32, i32, i32) = (280, 2, 16, 16);
 pub const ML_ADD: (i32, i32, i32, i32) = (2, 182, 16, 16);
@@ -1282,6 +1285,58 @@ fn ml_form() -> Vec<Resource> {
 /// [`skin_with_forms`] als ACS5-Datei.
 pub fn acs5_forms() -> Vec<u8> {
     write_acs5(&skin_with_forms(), &[7u8; 16]).unwrap().data
+}
+
+/// N0 (BUG-082, M5-Bauart): wie [`acs5_forms`], das Formular `MusicLibraryFrame` zusätzlich
+/// unten im Hauptfenster eingebettet (`LayoutDockSite` `laBottom`, [`ML_SIZE`]).
+pub fn acs5_forms_embedded_ml() -> Vec<u8> {
+    let mut s = skin_with_forms();
+    let (mw, mh) = ML_SIZE;
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let site = item(
+                "LayoutDockSite",
+                "MLSite",
+                vec![
+                    prop("Alignment", "laBottom"),
+                    prop("SizeMinimal", &format!("{mw},{mh}")),
+                    Element::new("property")
+                        .attr("name", "AllowedForms")
+                        .attr("value", "MusicLibraryFrame")
+                        .attr("default", "MusicLibraryFrame")
+                        .child(Element::new("form").attr("name", "MusicLibraryFrame")),
+                ],
+            );
+            let items = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "items")
+                .expect("items des Hauptformulars");
+            items.children.push(site);
+            r.data = write_sxml(&root).unwrap();
+        }
+        if r.kind == ResourceKind::Layout && r.name == "MusicLibraryFrame" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let mut tab_opts = Element::new("property").attr("name", "TabsOptions");
+            tab_opts.children.push(prop("Skin", "PLTab"));
+            assert!(add_control(
+                &mut root,
+                "MLHead",
+                bound_at(
+                    "TabControl",
+                    "MLTabs",
+                    ML_TABS,
+                    vec![tab_opts],
+                    ("prvMusicLibraryManager", "DataSources", "Action"),
+                ),
+            ));
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).

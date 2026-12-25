@@ -207,67 +207,104 @@
                     <control link="MLGroupingTree" name="mlTree">
                       <properties>
                         <property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="220,378"/>
-                        <property name="Borders" value=""/>
-                        <property name="GridLines" value=""/>
-                        <property name="ParentBackground" value="False"/>
-                        <property name="BackgroundColor">
-                          <property name="ID" value="Skin.Color.Surface"/>
+                        <property name="Style">
+                          <property name="Borders" value=""/>
+                          <property name="GridLines" value=""/>
+                          <property name="ParentBackground" value="False"/>
+                          <property name="BackgroundColor">
+                            <property name="ID" value="Skin.Color.Surface"/>
+                          </property>
+                          <property name="RowColor1">
+                            <property name="ID" value="Skin.Color.Surface"/>
+                          </property>
+                          <property name="RowColor2">
+                            <property name="ID" value="Skin.Color.Window"/>
+                          </property>
+                          <property name="RowColorText">
+                            <property name="ID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="RowColorSelectedText">
+                            <property name="ID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="RowColorFocusedText">
+                            <property name="ID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="RowColorDisabledText">
+                            <property name="ID" value="Skin.Color.Disabled"/>
+                          </property>
+                          <property name="GridColor">
+                            <property name="ID" value="Skin.Color.Line"/>
+                          </property>
+                          <property name="BorderColor">
+                            <property name="ID" value="Skin.Color.Line"/>
+                          </property>
+                          <property name="Font">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-12"/>
+                            <property name="ColorID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="ColumnHeaderFont">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-10"/>
+                            <property name="ColorID" value="Skin.Color.Text2"/>
+                            <property name="Style" value="fsBold"/>
+                          </property>
+                          <property name="AlphabeticIndexCellFont">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-11"/>
+                            <property name="ColorID" value="Skin.Color.Text2"/>
+                          </property>
+                          <property name="AlphabeticIndexCellFontSelected">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-11"/>
+                            <property name="ColorID" value="Skin.Color.Window"/>
+                            <property name="Style" value="fsBold"/>
+                          </property>
+                          <property name="AlphabeticIndex" value="ML.Index"/>
+                          <property name="AlphabeticIndexCell" value="ML.IndexCell"/>
+                          <property name="AlphabeticIndexIndentBetweenCells" value="2"/>
+                          <property name="ColumnHeader" value="ML.ColumnHeader"/>
+                          <property name="ColumnHeaderFilterButton" value="ML.Filter"/>
+                          <property name="RowContentOffsets">
+                            <property name="Left" value="6"/>
+                            <property name="Top" value="3"/>
+                            <property name="Right" value="6"/>
+                            <property name="Bottom" value="3"/>
+                          </property>
+                          <property name="TextureBackgroundHorz" value="Scroll.Track"/>
+                          <property name="TextureThumbHorz" value="Scroll.ThumbH"/>
+                          <property name="TextureBackgroundVert" value="Scroll.TrackV"/>
+                          <property name="TextureThumbVert" value="Scroll.Thumb"/>
                         </property>
-                        <property name="RowColor1">
-                          <property name="ID" value="Skin.Color.Surface"/>
+                        <property name="StyleTreeList">
+                          <property name="BackgroundColor">
+                            <property name="ID" value="Skin.Color.Surface"/>
+                          </property>
+                          <property name="RowColor1">
+                            <property name="ID" value="Skin.Color.Surface"/>
+                          </property>
+                          <property name="RowColor2">
+                            <property name="ID" value="Skin.Color.Window"/>
+                          </property>
+                          <property name="RowColorText">
+                            <property name="ID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="RowColorSelectedText">
+                            <property name="ID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="RowColorFocusedText">
+                            <property name="ID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="RowColorDisabledText">
+                            <property name="ID" value="Skin.Color.Disabled"/>
+                          </property>
+                          <property name="GridColor">
+                            <property name="ID" value="Skin.Color.Line"/>
+                          </property>
+                          <property name="BorderColor">
+                            <property name="ID" value="Skin.Color.Line"/>
+                          </property>
                         </property>
-                        <property name="RowColor2">
-                          <property name="ID" value="Skin.Color.Window"/>
-                        </property>
-                        <property name="Font">
-                          <property name="Name" value="Noto Sans"/>
-                          <property name="Height" value="-12"/>
-                          <property name="ColorID" value="Skin.Color.Text"/>
-                        </property>
-                        <property name="ColumnHeaderFont">
-                          <property name="Name" value="Noto Sans"/>
-                          <property name="Height" value="-10"/>
-                          <property name="ColorID" value="Skin.Color.Text2"/>
-                          <property name="Style" value="fsBold"/>
-                        </property>
-                        <property name="AlphabeticIndexCellFont">
-                          <property name="Name" value="Noto Sans"/>
-                          <property name="Height" value="-11"/>
-                          <property name="ColorID" value="Skin.Color.Text2"/>
-                        </property>
-                        <property name="AlphabeticIndexCellFontSelected">
-                          <property name="Name" value="Noto Sans"/>
-                          <property name="Height" value="-11"/>
-                          <property name="ColorID" value="Skin.Color.Window"/>
-                          <property name="Style" value="fsBold"/>
-                        </property>
-                        <property name="AlphabeticIndex" value="ML.Index"/>
-                        <property name="AlphabeticIndexCell" value="ML.IndexCell"/>
-                        <property name="AlphabeticIndexIndentBetweenCells" value="2"/>
-                        <property name="ColumnHeader" value="ML.ColumnHeader"/>
-                        <property name="ColumnHeaderFilterButton" value="ML.Filter"/>
-                        <property name="RowContentOffsets">
-                          <property name="Left" value="6"/>
-                          <property name="Top" value="3"/>
-                          <property name="Right" value="6"/>
-                          <property name="Bottom" value="3"/>
-                        </property>
-                        <property name="RowColorText">
-                          <property name="ID" value="Skin.Color.Text"/>
-                        </property>
-                        <property name="RowColorSelectedText">
-                          <property name="ID" value="Skin.Color.Text"/>
-                        </property>
-                        <property name="RowColorFocusedText">
-                          <property name="ID" value="Skin.Color.Text"/>
-                        </property>
-                        <property name="GridColor">
-                          <property name="ID" value="Skin.Color.Line"/>
-                        </property>
-                        <property name="TextureBackgroundHorz" value="Scroll.Track"/>
-                        <property name="TextureThumbHorz" value="Scroll.ThumbH"/>
-                        <property name="TextureBackgroundVert" value="Scroll.TrackV"/>
-                        <property name="TextureThumbVert" value="Scroll.Thumb"/>
                       </properties>
                     </control>
                   </controls>
@@ -282,67 +319,75 @@
                 <control link="MLTable" name="mlTable">
                   <properties>
                     <property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="536,410"/>
-                    <property name="Borders" value=""/>
-                    <property name="GridLines" value=""/>
-                    <property name="ParentBackground" value="False"/>
-                    <property name="BackgroundColor">
-                      <property name="ID" value="Skin.Color.Surface"/>
+                    <property name="Style">
+                      <property name="Borders" value=""/>
+                      <property name="GridLines" value=""/>
+                      <property name="ParentBackground" value="False"/>
+                      <property name="BackgroundColor">
+                        <property name="ID" value="Skin.Color.Surface"/>
+                      </property>
+                      <property name="RowColor1">
+                        <property name="ID" value="Skin.Color.Surface"/>
+                      </property>
+                      <property name="RowColor2">
+                        <property name="ID" value="Skin.Color.Window"/>
+                      </property>
+                      <property name="RowColorText">
+                        <property name="ID" value="Skin.Color.Text"/>
+                      </property>
+                      <property name="RowColorSelectedText">
+                        <property name="ID" value="Skin.Color.Text"/>
+                      </property>
+                      <property name="RowColorFocusedText">
+                        <property name="ID" value="Skin.Color.Text"/>
+                      </property>
+                      <property name="RowColorDisabledText">
+                        <property name="ID" value="Skin.Color.Disabled"/>
+                      </property>
+                      <property name="GridColor">
+                        <property name="ID" value="Skin.Color.Line"/>
+                      </property>
+                      <property name="BorderColor">
+                        <property name="ID" value="Skin.Color.Line"/>
+                      </property>
+                      <property name="Font">
+                        <property name="Name" value="Noto Sans"/>
+                        <property name="Height" value="-12"/>
+                        <property name="ColorID" value="Skin.Color.Text"/>
+                      </property>
+                      <property name="ColumnHeaderFont">
+                        <property name="Name" value="Noto Sans"/>
+                        <property name="Height" value="-10"/>
+                        <property name="ColorID" value="Skin.Color.Text2"/>
+                        <property name="Style" value="fsBold"/>
+                      </property>
+                      <property name="AlphabeticIndexCellFont">
+                        <property name="Name" value="Noto Sans"/>
+                        <property name="Height" value="-11"/>
+                        <property name="ColorID" value="Skin.Color.Text2"/>
+                      </property>
+                      <property name="AlphabeticIndexCellFontSelected">
+                        <property name="Name" value="Noto Sans"/>
+                        <property name="Height" value="-11"/>
+                        <property name="ColorID" value="Skin.Color.Window"/>
+                        <property name="Style" value="fsBold"/>
+                      </property>
+                      <property name="AlphabeticIndex" value="ML.Index"/>
+                      <property name="AlphabeticIndexCell" value="ML.IndexCell"/>
+                      <property name="AlphabeticIndexIndentBetweenCells" value="2"/>
+                      <property name="ColumnHeader" value="ML.ColumnHeader"/>
+                      <property name="ColumnHeaderFilterButton" value="ML.Filter"/>
+                      <property name="RowContentOffsets">
+                        <property name="Left" value="6"/>
+                        <property name="Top" value="3"/>
+                        <property name="Right" value="6"/>
+                        <property name="Bottom" value="3"/>
+                      </property>
+                      <property name="TextureBackgroundHorz" value="Scroll.Track"/>
+                      <property name="TextureThumbHorz" value="Scroll.ThumbH"/>
+                      <property name="TextureBackgroundVert" value="Scroll.TrackV"/>
+                      <property name="TextureThumbVert" value="Scroll.Thumb"/>
                     </property>
-                    <property name="RowColor1">
-                      <property name="ID" value="Skin.Color.Surface"/>
-                    </property>
-                    <property name="RowColor2">
-                      <property name="ID" value="Skin.Color.Window"/>
-                    </property>
-                    <property name="Font">
-                      <property name="Name" value="Noto Sans"/>
-                      <property name="Height" value="-12"/>
-                      <property name="ColorID" value="Skin.Color.Text"/>
-                    </property>
-                    <property name="ColumnHeaderFont">
-                      <property name="Name" value="Noto Sans"/>
-                      <property name="Height" value="-10"/>
-                      <property name="ColorID" value="Skin.Color.Text2"/>
-                      <property name="Style" value="fsBold"/>
-                    </property>
-                    <property name="AlphabeticIndexCellFont">
-                      <property name="Name" value="Noto Sans"/>
-                      <property name="Height" value="-11"/>
-                      <property name="ColorID" value="Skin.Color.Text2"/>
-                    </property>
-                    <property name="AlphabeticIndexCellFontSelected">
-                      <property name="Name" value="Noto Sans"/>
-                      <property name="Height" value="-11"/>
-                      <property name="ColorID" value="Skin.Color.Window"/>
-                      <property name="Style" value="fsBold"/>
-                    </property>
-                    <property name="AlphabeticIndex" value="ML.Index"/>
-                    <property name="AlphabeticIndexCell" value="ML.IndexCell"/>
-                    <property name="AlphabeticIndexIndentBetweenCells" value="2"/>
-                    <property name="ColumnHeader" value="ML.ColumnHeader"/>
-                    <property name="ColumnHeaderFilterButton" value="ML.Filter"/>
-                    <property name="RowContentOffsets">
-                      <property name="Left" value="6"/>
-                      <property name="Top" value="3"/>
-                      <property name="Right" value="6"/>
-                      <property name="Bottom" value="3"/>
-                    </property>
-                    <property name="RowColorText">
-                      <property name="ID" value="Skin.Color.Text"/>
-                    </property>
-                    <property name="RowColorSelectedText">
-                      <property name="ID" value="Skin.Color.Text"/>
-                    </property>
-                    <property name="RowColorFocusedText">
-                      <property name="ID" value="Skin.Color.Text"/>
-                    </property>
-                    <property name="GridColor">
-                      <property name="ID" value="Skin.Color.Line"/>
-                    </property>
-                    <property name="TextureBackgroundHorz" value="Scroll.Track"/>
-                    <property name="TextureThumbHorz" value="Scroll.ThumbH"/>
-                    <property name="TextureBackgroundVert" value="Scroll.TrackV"/>
-                    <property name="TextureThumbVert" value="Scroll.Thumb"/>
                   </properties>
                 </control>
               </controls>

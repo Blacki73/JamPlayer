@@ -87,7 +87,7 @@ fn find_window(conn: &RustConnection, w: Window) -> Option<Window> {
             .ok()
             .and_then(|x| x.reply().ok())
             .is_some_and(|a| a.map_state == MapState::VIEWABLE);
-        if viewable && title(conn, c).contains("JamPlayer") {
+        if viewable && title(conn, c).contains("JAM|Player") {
             return Some(c);
         }
         if let Some(f) = find_window(conn, c) {
@@ -1058,7 +1058,7 @@ fn appimage_parent_term_saves() {
         .arg(&skin)
         .arg(&song)
         .env("PIDFILE", &pidfile)
-        .env("APPIMAGE", dir.join("JamPlayer-test.AppImage"))
+        .env("APPIMAGE", dir.join("JAM|Player-test.AppImage"))
         .env("XDG_CONFIG_HOME", dir.join("cfg"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("XDG_CACHE_HOME", dir.join("cache"))
@@ -1589,7 +1589,7 @@ fn equalizer_window_drag_and_restore() {
 
     // 1. Lauf: Fenster öffnen, Schieber ziehen
     let mut child = start_eq(&skin, &session, std::slice::from_ref(&wav), &log);
-    let main = wait_win(&mut child, "JamPlayer");
+    let main = wait_win(&mut child, "JAM|Player");
     std::thread::sleep(Duration::from_millis(400));
     assert!(
         find_titled(&conn, root, "Equalizer").is_none(),
@@ -1636,7 +1636,7 @@ fn equalizer_window_drag_and_restore() {
 
     // 2. Lauf: Fenster wieder offen, gleiche Kurve
     let mut child = start_eq(&skin, &session, &[], &log);
-    let main = wait_win(&mut child, "JamPlayer");
+    let main = wait_win(&mut child, "JAM|Player");
     let eq = wait_win(&mut child, "Equalizer");
     wait_until("Kurve wiederhergestellt", &|| curve(eq) == changed);
     exit(&mut child, main);
@@ -1728,7 +1728,7 @@ fn window_resize_detach_snap_restore() {
 
     // 1. Lauf
     let mut child = start_eq(&skin, &session, std::slice::from_ref(&wav), &log);
-    let main = wait_win(&mut child, "JamPlayer");
+    let main = wait_win(&mut child, "JAM|Player");
     std::thread::sleep(Duration::from_millis(400));
     let (mx, my, mw, mh) = wait_geom(main, "Anfangsgröße", &|g| (g.2, g.3) == (w0, h0));
     assert_eq!((mw, mh), (w0, h0));
@@ -1796,7 +1796,7 @@ fn window_resize_detach_snap_restore() {
 
     // 2. Lauf: gleiche Lagen, Playlist abgelöst
     let mut child = start_eq(&skin, &session, &[], &log);
-    let main = wait_win(&mut child, "JamPlayer");
+    let main = wait_win(&mut child, "JAM|Player");
     let pl = wait_win(&mut child, "Playlist");
     wait_geom(main, "Hauptfenster wiederhergestellt", &|g| {
         (g.0, g.1, g.3) == (mx2, my2, top as u32)
@@ -1877,7 +1877,7 @@ fn smoke_menu_equalizer_spectrum() {
             std::thread::sleep(Duration::from_millis(50));
         }
     };
-    let main = wait_win(&mut child, "JamPlayer");
+    let main = wait_win(&mut child, "JAM|Player");
     std::thread::sleep(Duration::from_millis(400));
     let (wx, wy) = origin(&conn, main, root);
     let click = |x: i16, y: i16| {
@@ -2154,7 +2154,7 @@ fn infobox_and_quick_info() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    let win = wait_titled("JamPlayer");
+    let win = wait_titled("JAM|Player");
     let ib = wait_titled("Infobox");
     // mittig auf dem Bildschirm, in Formulargröße
     let (iw, ih) = testskin::INFOBOX_SIZE;
@@ -2286,7 +2286,7 @@ fn quick_search_and_waveform() {
     let root = conn.setup().roots[screen].root;
     let t = Instant::now();
     let win = loop {
-        if let Some(w) = find_titled(&conn, root, "JamPlayer") {
+        if let Some(w) = find_titled(&conn, root, "JAM|Player") {
             break w;
         }
         assert!(
@@ -2643,7 +2643,7 @@ fn smoke_settings_fileinfo_infobox() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    let win = wait_titled("JamPlayer");
+    let win = wait_titled("JAM|Player");
     wait_titled("Infobox");
     let wait_gone = |prefix: &str| {
         let t = Instant::now();
@@ -2814,7 +2814,7 @@ fn music_library_window() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    let win = wait_titled(&mut child, "JamPlayer");
+    let win = wait_titled(&mut child, "JAM|Player");
     let ml = wait_titled(&mut child, "Musikbibliothek");
     let (_, _, w, h) = geometry(&conn, ml, root);
     assert_eq!((w, h), testskin::ML_SIZE);
@@ -3051,7 +3051,7 @@ fn rating_click_and_embedded_cover() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    let win = wait_titled(&mut child, "JamPlayer");
+    let win = wait_titled(&mut child, "JAM|Player");
     let ib = wait_titled(&mut child, "Infobox");
     let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
     let at = |w: Window, x: i32, y: i32| win_shot(&conn, w, (x, y, 1, 1)).first().copied();
@@ -3394,7 +3394,7 @@ fn smart_playlist_five_stars() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    let win = wait_titled(&mut child, "JamPlayer");
+    let win = wait_titled(&mut child, "JAM|Player");
     let ib = wait_titled(&mut child, "Infobox");
     let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
     let at = |w: Window, x: i32, y: i32| win_shot(&conn, w, (x, y, 1, 1)).first().copied();
@@ -3671,7 +3671,7 @@ fn smoke_library_smart_playlist() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    let win = wait_titled("JamPlayer");
+    let win = wait_titled("JAM|Player");
     let rgb = |c: [u8; 4]| [c[0], c[1], c[2]];
     let (tx, ty, _, th) = testskin::PL_TABS;
     let tab_w = testskin::PL_TAB_W;
@@ -3816,10 +3816,10 @@ fn playlist_manage_export_import() {
     };
     let mut win = None;
     wait("kein Hauptfenster", &|| {
-        find_titled(&conn, root, "JamPlayer").is_some()
+        find_titled(&conn, root, "JAM|Player").is_some()
     });
     std::thread::sleep(Duration::from_millis(500));
-    if let Some(w) = find_titled(&conn, root, "JamPlayer") {
+    if let Some(w) = find_titled(&conn, root, "JAM|Player") {
         win = Some(w);
     }
     let win = win.unwrap();
@@ -4029,10 +4029,10 @@ fn smoke_import_aimppl4() {
         }
     };
     wait("kein Hauptfenster", &|| {
-        find_titled(&conn, root, "JamPlayer").is_some()
+        find_titled(&conn, root, "JAM|Player").is_some()
     });
     std::thread::sleep(Duration::from_millis(500));
-    let win = find_titled(&conn, root, "JamPlayer").unwrap();
+    let win = find_titled(&conn, root, "JAM|Player").unwrap();
     conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
         .unwrap();
     conn.flush().unwrap();
@@ -4164,10 +4164,10 @@ fn sleep_timer_stops_playback() {
         }
     };
     wait("kein Hauptfenster", &|| {
-        find_titled(&conn, root, "JamPlayer").is_some()
+        find_titled(&conn, root, "JAM|Player").is_some()
     });
     std::thread::sleep(Duration::from_millis(500));
-    let win = find_titled(&conn, root, "JamPlayer").unwrap();
+    let win = find_titled(&conn, root, "JAM|Player").unwrap();
     let (wx, wy) = origin(&conn, win, root);
     let click = |x: i16, y: i16| {
         fake(&conn, root, "move", x, y);
@@ -4190,7 +4190,7 @@ fn sleep_timer_stops_playback() {
     // Adresse, Radio-Browser (Y3b), Podcasts und Podcast abonnieren (Y5), Aufnahme (Y3), —)
     use jam_skin_engine::menu::MenuItem;
     let items = vec![
-        MenuItem::new("about", "Über JamPlayer"),
+        MenuItem::new("about", "Über JAM|Player"),
         MenuItem::new("settings", "Einstellungen …").shortcut("Strg+P"),
         MenuItem::separator(),
         MenuItem::new("open.files", "Dateien öffnen …"),
@@ -4339,10 +4339,10 @@ fn convert_two_titles(format: &str, ext: &str) {
         }
     };
     wait("kein Hauptfenster", &|| {
-        find_titled(&conn, root, "JamPlayer").is_some()
+        find_titled(&conn, root, "JAM|Player").is_some()
     });
     std::thread::sleep(Duration::from_millis(500));
-    let win = find_titled(&conn, root, "JamPlayer").unwrap();
+    let win = find_titled(&conn, root, "JAM|Player").unwrap();
     let (wx, wy) = origin(&conn, win, root);
     conn.set_input_focus(xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME)
         .unwrap();
@@ -5750,7 +5750,7 @@ fn jamdark_default_skin() {
         fake(&conn, root, "up", wx + x, wy + y);
         std::thread::sleep(Duration::from_millis(150));
     };
-    let main = wait_win(&mut child, "JamPlayer");
+    let main = wait_win(&mut child, "JAM|Player");
     wait_until("Anfangsgröße kompakt 560×230", &|| {
         let g = geometry(&conn, main, root);
         (g.2, g.3) == (560, 230)

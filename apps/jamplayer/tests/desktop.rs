@@ -774,7 +774,7 @@ fn tray_control_from_menu() {
     let scr = &conn.setup().roots[screen];
     let (root, sw, sh) = (scr.root, scr.width_in_pixels, scr.height_in_pixels);
     wait("Hauptfenster", &log, || {
-        find_titled(&conn, root, "JamPlayer").is_some()
+        find_titled(&conn, root, "JAM|Player").is_some()
     });
     // Linksklick versteckt alle Fenster
     bus.call_method(
@@ -786,7 +786,7 @@ fn tray_control_from_menu() {
     )
     .unwrap();
     wait("versteckt", &log, || {
-        find_titled(&conn, root, "JamPlayer").is_none()
+        find_titled(&conn, root, "JAM|Player").is_none()
     });
     let menu = |id: i32| {
         bus.call_method(
@@ -824,7 +824,7 @@ fn tray_control_from_menu() {
         "im Bildschirm: ({x}, {y})"
     );
     assert!(
-        find_titled(&conn, root, "JamPlayer").is_none(),
+        find_titled(&conn, root, "JAM|Player").is_none(),
         "Hauptfenster bleibt versteckt"
     );
     // Beenden über das Menü des Symbols

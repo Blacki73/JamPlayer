@@ -33,7 +33,7 @@ Nicht aufgeführte Namen: `AIMP…` → `JAMP…`, `ac…` → `cmd.…`,
 | `prvMusicLibraryManager.BackgroundTaskCancelAction` | `library.cancel_task` | Einlesen der Bibliothek abbrechen | Cancel library scan |
 | `MLTable.GroupMode` | `library.group_mode` | Gruppierung der Bibliothek | Library grouping |
 | `acMainStayOnTop` | `main.on_top` | Immer im Vordergrund | Stay on top |
-| `acMainAbout` | `main.about` | Über JamPlayer | About JamPlayer |
+| `acMainAbout` | `main.about` | Über JAM|Player | About JAM|Player |
 | `acHelp` | `main.help` | Hilfe | Help |
 | `acMainOpenFiles` | `main.open_files` | Dateien öffnen | Open files |
 | `acMainOpenFolder` | `main.open_folder` | Ordner öffnen | Open folder |

@@ -35,8 +35,8 @@ fn metadata(t: &Track) -> Value {
             json!(u64::from(t.duration_secs) * 1000),
         );
     }
-    info.insert("media_player".into(), json!("JamPlayer"));
-    info.insert("submission_client".into(), json!("JamPlayer"));
+    info.insert("media_player".into(), json!("JAM|Player"));
+    info.insert("submission_client".into(), json!("JAM|Player"));
     info.insert(
         "submission_client_version".into(),
         json!(env!("CARGO_PKG_VERSION")),
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(md["track_name"], "Lied");
         assert!(md.get("release_name").is_none());
         assert_eq!(md["additional_info"]["duration_ms"], 61000);
-        assert_eq!(md["additional_info"]["submission_client"], "JamPlayer");
+        assert_eq!(md["additional_info"]["submission_client"], "JAM|Player");
         let one = body("single", &[(Some(1_700_000_000), &t)]);
         assert_eq!(one["payload"][0]["listened_at"], 1_700_000_000);
     }

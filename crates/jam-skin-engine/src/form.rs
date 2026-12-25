@@ -412,6 +412,11 @@ pub struct Form {
     undock_hidden: HashMap<usize, Vec<usize>>,
     /// S10 (BUG-065): Bibliothekszeile unter der Maus (`RowColorHoveredText`)
     library_hover: Option<crate::library::LibraryHit>,
+    /// N5 (BUG-085): gekürzte Zelltexte der Bibliothekslisten je (Liste, Art, Breite, Text);
+    /// das Kürzen misst den Text mehrfach und lief bei jedem Bild und jeder Trefferprüfung.
+    ellipsis_cache: std::cell::RefCell<HashMap<(usize, u8, i32, String), String>>,
+    /// N5: Listenschritte nur für die Lage aufbauen (ohne Texte), siehe `list_geom`.
+    geom_only: std::cell::Cell<bool>,
     /// H5c: Stelle des letzten Drucks (Menüs von Aktionen ohne `PopupMenu` dort öffnen).
     last_press: Option<(i32, i32)>,
     /// H5c: per Klick geschriebene andere Pins von Objekten (Index, Pin klein).
@@ -794,6 +799,8 @@ impl Form {
             vis_override: HashMap::new(),
             undock_hidden: HashMap::new(),
             library_hover: None,
+            ellipsis_cache: Default::default(),
+            geom_only: Default::default(),
             last_press: None,
             pin_writes: HashMap::new(),
             images: HashMap::new(),
@@ -926,6 +933,25 @@ impl Form {
     /// sind nach [`Form::layout`] absolut im Fenster dieses Formulars.
     pub fn docked_form(&self, i: usize) -> Option<&Form> {
         self.docked.iter().find(|d| d.node == i).map(|d| &*d.form)
+    }
+
+    /// N0 (BUG-082): eingebettetes Formular nach Namen (ohne Endung, ohne Groß-/Kleinschreibung);
+    /// Rechtecke wie bei [`Form::docked_form`] absolut im Fenster.
+    pub fn docked_form_named(&self, name: &str) -> Option<&Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(name))
+            .map(|d| &*d.form)
+    }
+
+    /// Wie [`Form::docked_form_named`], veränderbar.
+    pub fn docked_form_named_mut(&mut self, name: &str) -> Option<&mut Form> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        self.docked
+            .iter_mut()
+            .find(|d| stem(&d.form.name) == stem(name))
+            .map(|d| &mut *d.form)
     }
 
     /// Namen der eingebetteten Formulare; sie öffnen kein eigenes Fenster (§7.12).

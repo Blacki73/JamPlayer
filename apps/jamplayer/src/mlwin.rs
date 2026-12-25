@@ -178,6 +178,9 @@ pub struct MlState {
     ask: Option<Vec<PathBuf>>,
     /// Letzte Mauslage im Fenster.
     mouse: (i32, i32),
+    /// N0: eingebettet – das letzte Mausereignis war keines der Bibliothek (das Hauptfenster
+    /// behandelt es weiter)
+    pub unhandled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,6 +215,7 @@ impl Default for MlState {
             menu_request: None,
             ask: None,
             mouse: (0, 0),
+            unhandled: false,
         }
     }
 }
@@ -707,9 +711,68 @@ impl FormWindow {
         self.forms.library.as_ref().map(|p| &p.form)
     }
 
-    /// Inhalt für den Wiedergabezustand (nur bei offenem Fenster aufgebaut).
+    /// N0 (BUG-082, Antwort 531): Bibliothek im Hauptformular eingebettet und sichtbar (M5),
+    /// ohne offenes eigenes Fenster?
+    pub fn ml_embedded(&self) -> bool {
+        !self.library_open() && self.form.docked_shown(ML_FORM) == Some(true)
+    }
+
+    /// Bibliothek sichtbar (eigenes Fenster oder eingebettet).
+    pub fn ml_visible(&self) -> bool {
+        self.library_open() || self.ml_embedded()
+    }
+
+    /// Formular, das die Bibliothek zeigt: das des Bibliotheksfensters bzw. (eingebettet) das
+    /// in das Hauptformular eingebettete; beide in Koordinaten ihres Fensters.
+    pub(super) fn ml_host(&self) -> Option<&jam_skin_engine::Form> {
+        if self.ml_embedded() {
+            self.form.docked_form_named(ML_FORM)
+        } else {
+            self.forms.library.as_ref().map(|p| &p.form)
+        }
+    }
+
+    /// Wie [`FormWindow::ml_host`], veränderbar.
+    pub(super) fn ml_host_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
+        if self.ml_embedded() {
+            self.form.docked_form_named_mut(ML_FORM)
+        } else {
+            self.forms.library.as_mut().map(|p| &mut p.form)
+        }
+    }
+
+    /// Bildschirmlage des Fensters, das die Bibliothek zeigt.
+    fn ml_origin(&self) -> Option<(i32, i32)> {
+        if self.ml_embedded() {
+            self.main_pos
+        } else {
+            self.forms.library.as_ref().and_then(|p| p.pos)
+        }
+    }
+
+    /// N0: Soll das Mausereignis des Hauptfensters zuerst an die eingebettete Bibliothek?
+    pub(super) fn ml_wants(&self, event: PointerEvent) -> bool {
+        if !self.ml_embedded() {
+            return false;
+        }
+        let inside = |x: i32, y: i32| {
+            self.form
+                .docked_form_rect(ML_FORM)
+                .is_some_and(|r| r.contains(x, y))
+        };
+        match event {
+            PointerEvent::Pressed(x, y, _)
+            | PointerEvent::DoubleClicked(x, y)
+            | PointerEvent::Wheel(x, y, _) => inside(x, y),
+            PointerEvent::Moved(..) => true,
+            PointerEvent::Released(..) | PointerEvent::Cancel => self.forms.ml.press.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Inhalt für den Wiedergabezustand (nur bei sichtbarer Bibliothek aufgebaut).
     pub(super) fn ml_view(&mut self) -> Option<LibraryView> {
-        if !self.library_open() {
+        if !self.ml_visible() {
             return None;
         }
         let bookmarks: Vec<(PathBuf, String)> = self
@@ -795,7 +858,7 @@ impl FormWindow {
 
     /// Registerkarte der Datenquellen unter (`x`, `y`).
     fn ml_tab_at(&self, x: i32, y: i32) -> Option<usize> {
-        let f = &self.forms.library.as_ref()?.form;
+        let f = self.ml_host()?;
         (0..f.nodes().len()).find_map(|i| {
             f.tabs(i)
                 .into_iter()
@@ -804,7 +867,36 @@ impl FormWindow {
         })
     }
 
-    /// Mausereignis im Bibliotheksfenster.
+    /// N0: Mausereignis des Hauptfensters an die eingebettete Bibliothek; `None`, wenn es
+    /// keines der Bibliothek ist (das Hauptformular bekommt es dann wie sonst).
+    pub(super) fn ml_embedded_pointer(&mut self, event: PointerEvent) -> Option<Reaction> {
+        if !self.ml_wants(event) {
+            return None;
+        }
+        self.forms.ml.unhandled = false;
+        let r = self.ml_pointer(event);
+        (!std::mem::take(&mut self.forms.ml.unhandled)).then_some(r)
+    }
+
+    /// N0: nach dem Hauptformular – Bildlauf durch eine `ScrollBar` der eingebetteten
+    /// Bibliothek übernehmen; `true` = neu zeichnen.
+    pub(super) fn ml_embedded_scroll(&mut self) -> bool {
+        if !self.ml_embedded() {
+            return false;
+        }
+        let Some((table, row)) = self.ml_host_mut().and_then(|f| f.take_library_scroll()) else {
+            return false;
+        };
+        let v = &mut self.forms.ml.view;
+        if table {
+            v.scroll = row.min(v.rows.len().saturating_sub(1));
+        } else {
+            v.tree_scroll = row.min(v.tree.len().saturating_sub(1));
+        }
+        self.ml_redraw()
+    }
+
+    /// Mausereignis im Bibliotheksfenster (bzw. N0: in der eingebetteten Bibliothek).
     pub(super) fn ml_pointer(&mut self, event: PointerEvent) -> Reaction {
         if self.menu.is_some() {
             if matches!(
@@ -821,12 +913,12 @@ impl FormWindow {
         match event {
             PointerEvent::Pressed(x, y, b) => {
                 self.forms.ml.mouse = (x, y);
-                let Some(p) = self.forms.library.as_ref() else {
+                let Some(p) = self.ml_host() else {
                     return Reaction::default();
                 };
                 if b == PointerButton::Left {
-                    if let Some(node) = p.form.splitter_at(x, y) {
-                        if let Some((size, vertical)) = p.form.split_size(node) {
+                    if let Some(node) = p.splitter_at(x, y) {
+                        if let Some((size, vertical)) = p.split_size(node) {
                             self.forms.ml.press = Some(Press::Splitter {
                                 node,
                                 at: (x, y),
@@ -852,21 +944,13 @@ impl FormWindow {
                         };
                     }
                 }
-                let hit = self
-                    .forms
-                    .library
-                    .as_ref()
-                    .and_then(|p| p.form.library_hit(x, y));
+                let hit = self.ml_host().and_then(|f| f.library_hit(x, y));
                 if let Some(hit) = hit {
                     return self.ml_list_press(hit, x, y, b, m);
                 }
             }
             PointerEvent::DoubleClicked(x, y) => {
-                let hit = self
-                    .forms
-                    .library
-                    .as_ref()
-                    .and_then(|p| p.form.library_hit(x, y));
+                let hit = self.ml_host().and_then(|f| f.library_hit(x, y));
                 if let Some(LibraryHit::Row(k)) = hit {
                     self.forms.ml.press = None;
                     let ml = &self.forms.ml;
@@ -895,17 +979,10 @@ impl FormWindow {
                     }) => {
                         let d = if vertical { x - at.0 } else { y - at.1 };
                         let changed = self
-                            .forms
-                            .library
-                            .as_mut()
-                            .is_some_and(|p| p.form.set_split_size(node, size + d));
+                            .ml_host_mut()
+                            .is_some_and(|f| f.set_split_size(node, size + d));
                         if changed {
-                            let now = self
-                                .forms
-                                .library
-                                .as_ref()
-                                .and_then(|p| p.form.split_size(node))
-                                .map(|s| s.0);
+                            let now = self.ml_host().and_then(|f| f.split_size(node)).map(|s| s.0);
                             self.forms.ml.split = now;
                             redraw = self.ml_redraw();
                         }
@@ -946,13 +1023,11 @@ impl FormWindow {
             }
             PointerEvent::Wheel(x, y, n) => {
                 let (hit, on_hbar) = self
-                    .forms
-                    .library
-                    .as_ref()
-                    .map(|p| {
-                        let hbar = p.form.library_metrics().hbar;
+                    .ml_host()
+                    .map(|f| {
+                        let hbar = f.library_metrics().hbar;
                         (
-                            p.form.library_hit(x, y),
+                            f.library_hit(x, y),
                             hbar.is_some_and(|b| b.bar.contains(x, y)),
                         )
                     })
@@ -966,6 +1041,14 @@ impl FormWindow {
                 }
             }
             _ => {}
+        }
+        // N0: eingebettet gehen die übrigen Ereignisse an das Hauptformular (Aufrufer)
+        if self.ml_embedded() {
+            self.forms.ml.unhandled = true;
+            return Reaction {
+                redraw,
+                ..Reaction::default()
+            };
         }
         // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen)
         let Some(p) = self.ml_pane() else {
@@ -1025,17 +1108,15 @@ impl FormWindow {
         m: KeyModifiers,
     ) -> Reaction {
         // Klick in die Liste nimmt dem Suchfeld den Fokus
-        if let Some(p) = self.forms.library.as_mut() {
-            p.form.set_search_focus(false);
+        if let Some(f) = self.ml_host_mut() {
+            f.set_search_focus(false);
         }
         // Stern in „Rating“/„User Rating“ (W4, Antwort 227): Zeile wählen und bewerten wie das
         // Element `Rating` (Klick auf den Stern der aktuellen Bewertung setzt 0)
         if let (LibraryHit::Row(k), PointerButton::Left) = (hit, b) {
             let star = self
-                .forms
-                .library
-                .as_ref()
-                .and_then(|p| p.form.library_rating_at(x, y))
+                .ml_host()
+                .and_then(|f| f.library_rating_at(x, y))
                 .filter(|&(row, _)| row == k)
                 .map(|(_, s)| s);
             let path = self.forms.ml.paths.get(k).cloned();
@@ -1142,7 +1223,7 @@ impl FormWindow {
     /// Druck auf eine eingebaute Bildlaufleiste der Tabelle (F6b, BUG-040): Knopf eine Zeile
     /// bzw. [`WHEEL_PIXELS`], Spur vor/hinter dem Schieber eine Seite, Schieber ziehen.
     fn ml_bar_press(&mut self, x: i32, y: i32) -> Option<Reaction> {
-        let m = self.forms.library.as_ref()?.form.library_metrics();
+        let m = self.ml_host()?.library_metrics();
         for (vertical, bar) in [(true, m.vbar), (false, m.hbar)] {
             let Some(b) = bar.filter(|b| b.bar.contains(x, y)) else {
                 continue;
@@ -1184,12 +1265,7 @@ impl FormWindow {
 
     /// Schieber einer eingebauten Leiste mit Griffpunkt `grab` zur Maus ziehen.
     fn ml_bar_drag(&mut self, vertical: bool, grab: i32, x: i32, y: i32) -> bool {
-        let Some(m) = self
-            .forms
-            .library
-            .as_ref()
-            .map(|p| p.form.library_metrics())
-        else {
+        let Some(m) = self.ml_host().map(|f| f.library_metrics()) else {
             return false;
         };
         let Some(b) = (if vertical { m.vbar } else { m.hbar }) else {
@@ -1223,7 +1299,7 @@ impl FormWindow {
     /// Ablegen außerhalb des Fensters bei (`x`, `y`) (Fensterkoordinaten): über einer Playlist
     /// des Hauptfensters bzw. der abgelösten Playlist an der Einfügestelle einfügen.
     fn ml_drop(&mut self, paths: &[PathBuf], x: i32, y: i32) -> bool {
-        let Some(origin) = self.forms.library.as_ref().and_then(|p| p.pos) else {
+        let Some(origin) = self.ml_origin() else {
             return false;
         };
         let (sx, sy) = (origin.0 + x, origin.1 + y);
@@ -1251,10 +1327,8 @@ impl FormWindow {
     /// Bildlauf in Baum oder Tabelle; `true` bei Änderung.
     fn ml_wheel(&mut self, hit: LibraryHit, n: f64, shift: bool) -> bool {
         let metrics = self
-            .forms
-            .library
-            .as_ref()
-            .map(|p| p.form.library_metrics())
+            .ml_host()
+            .map(|f| f.library_metrics())
             .unwrap_or_default();
         let ml = &mut self.forms.ml;
         let step = |v: usize, len: usize, page: usize| -> usize {
@@ -1338,11 +1412,7 @@ impl FormWindow {
             redraw: true,
             ..Reaction::default()
         };
-        let focused = self
-            .forms
-            .library
-            .as_ref()
-            .is_some_and(|p| p.form.quick_search().focused);
+        let focused = self.ml_host().is_some_and(|f| f.quick_search().focused);
         let m = self.modifiers;
         if self.menu.is_some() {
             return k.map_or_else(Reaction::default, |k| self.key(k));
@@ -1360,8 +1430,8 @@ impl FormWindow {
             match k {
                 Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
                 Key::Escape | Key::Tab => {
-                    if let Some(p) = self.forms.library.as_mut() {
-                        p.form.set_search_focus(false);
+                    if let Some(f) = self.ml_host_mut() {
+                        f.set_search_focus(false);
                     }
                 }
                 Key::Left => e.left(m.shift),
@@ -1381,10 +1451,13 @@ impl FormWindow {
         }
         match k {
             Some(Key::Char('f')) if m.ctrl => {
-                if let Some(p) = self.forms.library.as_mut() {
-                    p.form.set_search_focus(true);
+                if self
+                    .ml_host_mut()
+                    .map(|f| f.set_search_focus(true))
+                    .is_some()
+                {
                     self.forms.ml.search.select_all();
-                    p.generation += 1;
+                    self.ml_redraw();
                 }
                 redraw
             }
@@ -1398,10 +1471,8 @@ impl FormWindow {
     fn ml_list_key(&mut self, k: Key) -> Reaction {
         let m = self.modifiers;
         let page = self
-            .forms
-            .library
-            .as_ref()
-            .map(|p| p.form.library_metrics().table_rows)
+            .ml_host()
+            .map(|f| f.library_metrics().table_rows)
             .unwrap_or(1)
             .max(1);
         let len = self.forms.ml.paths.len();
@@ -1468,8 +1539,10 @@ impl FormWindow {
             self.forms.ml.search.text.clone(),
             self.forms.ml.search.cursor,
         );
+        if let Some(f) = self.ml_host_mut() {
+            f.set_search_text(&text, cursor);
+        }
         if let Some(p) = self.forms.library.as_mut() {
-            p.form.set_search_text(&text, cursor);
             p.generation += 1;
         }
         self.forms.ml.view.scroll = 0;
@@ -1478,10 +1551,10 @@ impl FormWindow {
 
     /// Nach Mausereignissen: Suchtext des Formulars (z. B. nach `Cancel`) übernehmen.
     fn ml_sync_search(&mut self) -> bool {
-        let Some(p) = self.forms.library.as_ref() else {
+        let Some(f) = self.ml_host() else {
             return false;
         };
-        let text = p.form.quick_search().text.clone();
+        let text = f.quick_search().text.clone();
         if text == self.forms.ml.search.text {
             return false;
         }
@@ -1580,10 +1653,7 @@ impl FormWindow {
         let Some((menu, (x, y))) = self.forms.ml.menu_request.take() else {
             return false;
         };
-        let origin = match (
-            env.positions,
-            self.forms.library.as_ref().and_then(|p| p.pos),
-        ) {
+        let origin = match (env.positions, self.ml_origin()) {
             (true, Some(p)) => p,
             _ => env.origin,
         };
@@ -1594,7 +1664,8 @@ impl FormWindow {
             MlMenu::AskRemove(p) => Some(p),
             _ => None,
         };
-        self.menu_parent = Some(ML_KEY);
+        // N0: eingebettet gehört das Menü zum Hauptfenster
+        self.menu_parent = (!self.ml_embedded()).then_some(ML_KEY);
         self.menu = Some(MenuStack::open(
             self.form.menu_look(),
             items,
@@ -1693,8 +1764,8 @@ impl FormWindow {
                 r.redraw = true;
             }
             "MLTable.QuickSearch" => {
-                if let Some(p) = self.forms.library.as_mut() {
-                    r.redraw |= p.form.set_search_focus(true);
+                if let Some(f) = self.ml_host_mut() {
+                    r.redraw |= f.set_search_focus(true);
                 }
             }
             _ => return false,
@@ -1752,6 +1823,15 @@ mod tests {
     /// Fenster mit dem Test-Skin (Formulare) und einer Bibliothek aus `tracks` (Interpret,
     /// Album, Titel) als echte WAV-Dateien; Bibliotheksfenster offen und gezeichnet.
     fn fixture(tag: &str, tracks: &[(&str, &str, &str)]) -> Fixture {
+        fixture_skin(tag, tracks, &testskin::acs5_forms(), true)
+    }
+
+    fn fixture_skin(
+        tag: &str,
+        tracks: &[(&str, &str, &str)],
+        skin_bytes: &[u8],
+        open_window: bool,
+    ) -> Fixture {
         let dir = std::env::temp_dir().join(format!("jam-w2-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("m")).unwrap();
@@ -1759,7 +1839,7 @@ mod tests {
         player.set_volume(0.0);
         let mut session = Session::new(player, 1);
         session.playlists.create("Default");
-        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let (skin, _) = load_skin(skin_bytes).unwrap();
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         win.attach(session);
         let (lib, warn) = LibraryService::open(Some(dir.join("library.json")));
@@ -1795,10 +1875,12 @@ mod tests {
             });
             files.push(p);
         }
-        assert!(win.has_library_window());
-        assert!(win.set_library_open(true));
-        win.extra_moved(ML_KEY, (500, 100));
-        assert!(win.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+        if open_window {
+            assert!(win.has_library_window());
+            assert!(win.set_library_open(true));
+            win.extra_moved(ML_KEY, (500, 100));
+            assert!(win.render_extra(ML_KEY, testskin::ML_SIZE).is_some());
+        }
         Fixture {
             win,
             lib,
@@ -1839,6 +1921,98 @@ mod tests {
 
     fn info(win: &FormWindow) -> String {
         win.ml().view.content_info()
+    }
+
+    /// N0 (BUG-082, Antwort 531): im Hauptfenster eingebettete Bibliothek (M5-Bauart) – ihr
+    /// Inhalt entsteht ohne eigenes Fenster; der Gruppierungsknopf öffnet das Menü am
+    /// Hauptfenster, die Wahl wirkt und führt die übersetzte Beschriftung nach; Escape (als
+    /// Abbruch und als Taste) schließt das Menü; Klick in den Baum wählt einen Knoten.
+    #[test]
+    fn embedded_library_loads_groups_and_escape() {
+        let mut fx = fixture_skin(
+            "embedded",
+            &[
+                ("River Band", "Flow", "Delta"),
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Rapids"),
+            ],
+            &testskin::acs5_forms_embedded_ml(),
+            false,
+        );
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert!(!win.library_open());
+        assert!(win.ml_embedded(), "Bibliothek eingebettet sichtbar");
+        win.update();
+        assert_eq!(win.ml().view.rows.len(), 3, "Inhalt ohne eigenes Fenster");
+        assert_eq!(win.ml().view.grouping, tr("ml.group.none"));
+        win.render(size).unwrap();
+        let site = win.form.docked_form_rect(ML_FORM).unwrap();
+        // Gruppierungsknopf (Lage im eingebetteten Formular = Fenster)
+        let (x, y, w, h) = testskin::ML_GROUP_BTN;
+        let at = (site.x + x + w / 2, site.y + y + h / 2);
+        win.pointer(PointerEvent::Moved(at.0, at.1));
+        win.pointer(PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+        win.pointer(PointerEvent::Released(at.0, at.1, PointerButton::Left));
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Gruppierungsmenü offen");
+        assert_eq!(win.menu_parent, None, "Menü am Hauptfenster");
+        // Escape als Abbruch der Fensterschicht
+        win.pointer(PointerEvent::Cancel);
+        assert!(win.menu.is_none(), "Escape schließt das Menü");
+        // erneut öffnen, Escape als Taste
+        win.pointer(PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+        win.pointer(PointerEvent::Released(at.0, at.1, PointerButton::Left));
+        win.popups(&ENV);
+        assert!(win.menu.is_some());
+        win.key(Key::Escape);
+        assert!(win.menu.is_none(), "Escape-Taste schließt das Menü");
+        // Wahl „Künstler“ wirkt, Beschriftung übersetzt
+        win.run_menu_command("ml.group:1");
+        win.update();
+        assert_eq!(win.ml().view.grouping, tr("ml.group.artist"));
+        let labels: Vec<String> = win.ml().view.tree.iter().map(|n| n.label.clone()).collect();
+        assert_eq!(labels, ["River Band", "Stone"]);
+        // Klick auf den Knoten „Stone“ im eingebetteten Baum
+        win.render(size).unwrap();
+        let at = point_of(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::TreeNode(1),
+        );
+        win.pointer(PointerEvent::Pressed(at.0, at.1, PointerButton::Left));
+        win.pointer(PointerEvent::Released(at.0, at.1, PointerButton::Left));
+        win.update();
+        assert_eq!(win.ml().view.tree_selected, Some(1));
+        assert_eq!(win.ml().view.rows.len(), 1);
+        // Reiter der Datenquellen (Befund Projektinhaber: reagierten eingebettet nicht)
+        assert_eq!(win.ml().view.sources.len(), 2, "Quellen des Players");
+        let tabs = {
+            let f = win.form.docked_form_named(ML_FORM).unwrap();
+            (0..f.nodes().len())
+                .flat_map(|i| f.tabs(i))
+                .collect::<Vec<_>>()
+        };
+        let second = tabs
+            .iter()
+            .find(|t| t.index == 1)
+            .expect("Reiter „Lesezeichen“");
+        let (tx, ty) = (second.clip.x + 2, second.clip.y + second.clip.h / 2);
+        assert!(
+            site.contains(tx, ty),
+            "Reiter im eingebetteten Bereich: {:?}",
+            second.clip
+        );
+        win.pointer(PointerEvent::Pressed(tx, ty, PointerButton::Left));
+        win.pointer(PointerEvent::Released(tx, ty, PointerButton::Left));
+        assert_eq!(win.ml().source, 1, "Klick auf den Reiter wählt die Quelle");
+        // Rad über der Tabelle wird nicht vom Hauptformular verschluckt
+        let (wx, wy) = point_of(
+            win.form.docked_form_named(ML_FORM).unwrap(),
+            LibraryHit::Table,
+        );
+        assert!(win.ml_wants(PointerEvent::Wheel(wx, wy, -1.0)));
     }
 
     /// Testfall 1: leere Bibliothek → Infotext „0 / 00:00:00:00 / 0 B“, Baum nur „*“

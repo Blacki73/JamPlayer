@@ -501,7 +501,7 @@ impl FormWindow {
         if let Some(p) = self.sched.pane.as_ref() {
             v.push(ExtraSpec {
                 key: SCHED_KEY,
-                title: format!("{} – JamPlayer", tr("sched.title")),
+                title: format!("{} – JAM|Player", tr("sched.title")),
                 size: SCHED_SIZE,
                 pos: Some(
                     p.pos
@@ -516,7 +516,7 @@ impl FormWindow {
         if let Some((_, p)) = self.sched.msg.as_ref() {
             v.push(ExtraSpec {
                 key: MSG_KEY,
-                title: format!("{} – JamPlayer", p.title),
+                title: format!("{} – JAM|Player", p.title),
                 size: p.size(),
                 pos: Some(
                     p.pos

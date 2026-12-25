@@ -1,6 +1,6 @@
 # Skin editor texts (English). Same format as the player: key = text, {name} placeholders.
-title = JamPlayer Skin Editor
-title.file = {file} – JamPlayer Skin Editor
+title = JAM|Player Skin Editor
+title.file = {file} – JAM|Player Skin Editor
 tool.info = {format} · {forms} forms · {res} resources
 tab.tree = Structure
 tab.resources = Resources
@@ -64,7 +64,7 @@ kind.bitmap = BMP
 kind.language = Language
 kind.script = Script
 kind.other = other
-help = JamPlayer Skin Editor\n\nUsage:\n  jam-skin-editor [FILE]    open and edit a skin (ACS5, ACS4, ACS3)\n  jam-skin-editor --help    this help\n  jam-skin-editor --version version\n\nList: typing filters, ↑/↓ selects, ←/→ collapse/expand, F4 structure/resources, Tab to inspector,\nInsert adds, Delete removes, F2 renames, Ctrl+D duplicates, Alt+arrows move.\nInspector: Enter opens the editor, Delete resets to the default.\nCtrl+C/X/V copy/cut/paste (also between skins), Ctrl+N new skin, Ctrl+Shift+N new form,\nCtrl+I import, Ctrl+E export, Ctrl+T texture/script, Ctrl+H create handler.\nPreview: drag moves, handles resize, arrows 1 px (Shift 10 px), Ctrl+click/rubber band\nselect several, Ctrl+G grid, menu "Arrange".\nCtrl+Z/Ctrl+Y undo/redo, Ctrl+S saves (ACS5), Ctrl+Shift+S saves as,\nCtrl+O opens, Ctrl+Q quits.
+help = JAM|Player Skin Editor\n\nUsage:\n  jam-skin-editor [FILE]    open and edit a skin (ACS5, ACS4, ACS3)\n  jam-skin-editor --help    this help\n  jam-skin-editor --version version\n\nList: typing filters, ↑/↓ selects, ←/→ collapse/expand, F4 structure/resources, Tab to inspector,\nInsert adds, Delete removes, F2 renames, Ctrl+D duplicates, Alt+arrows move.\nInspector: Enter opens the editor, Delete resets to the default.\nCtrl+C/X/V copy/cut/paste (also between skins), Ctrl+N new skin, Ctrl+Shift+N new form,\nCtrl+I import, Ctrl+E export, Ctrl+T texture/script, Ctrl+H create handler.\nPreview: drag moves, handles resize, arrows 1 px (Shift 10 px), Ctrl+click/rubber band\nselect several, Ctrl+G grid, menu "Arrange".\nCtrl+Z/Ctrl+Y undo/redo, Ctrl+S saves (ACS5), Ctrl+Shift+S saves as,\nCtrl+O opens, Ctrl+Q quits.
 # Z2: editing
 chooser.save = Save skin as (.acs5 or .jamps)
 chooser.export_acs5 = Export as ACS5
@@ -267,7 +267,7 @@ step.new_handler = Create handler {name}
 info.handler = {event} -> {name} (new script)
 info.not_found = "{text}" not found
 dlg.script_errors = Scripts with errors
-dlg.stripped = Removed for ACS5 (JamPlayer extensions)
+dlg.stripped = Removed for ACS5 (JAM|Player extensions)
 dlg.stripped_res = Resource {name}
 dlg.export_blocked = Export not possible: required extensions
 err.export_required = required extensions, ACS5 not possible ({list})

@@ -6069,3 +6069,37 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t13-fix (Prüfliste 0.13.0 des Projektinhabers direkt an den Agenten: BUG-079–084; make ci grün,
             1366 Tests) in neuen Branch testversion-0.14. Rückfrage 530 bestätigt; 531: Spec-Team prüft M5 –
             eingebettete Bibliothek leer, Gruppierung ohne Wirkung, Escape schließt Menü nicht (Plan N0).
+
+2026-12-25 Implementierungs-Team: Plan „Testversion v0.14.0“ N0–N3 auf Branch t14-n (Version bleibt
+            0.13.0, CHANGELOG-Abschnitt 0.14.0 unveröffentlicht).
+            N0 (BUG-082 Rest, Rückfrage 531 und Nachtrag des Projektinhabers): Die Bibliothek
+            arbeitet auf dem Formular, in dem sie liegt (eigenes Fenster oder eingebettet im
+            Hauptfenster); eingebettet wird sie beim Start geladen, Reiter/Baum/Tabelle/Teiler/
+            Bildlauf/Rad gehen an die Bibliothekslogik, Menüs öffnen am Hauptfenster; Escape
+            schließt Popup-Menüs. Eigenes Muster acs5_forms_embedded_ml (Reiterleiste über Baum
+            und Tabelle, eingebettet unten im Hauptfenster neben der Playlist). Spaltenköpfe:
+            Rückfrage 533 (Sortieren/Filtern nicht spezifiziert).
+            N1 (BUG-078): Anzeigename „JAM|Player“ in allen Oberflächentexten, --version,
+            Desktop-Dateien, metainfo, Tray/MPRIS, Paketbeschreibung, README; technische Namen
+            unverändert; check-dist.sh an die neue --version-Ausgabe angepasst.
+            N2 (BUG-077): JAM Dark legt die Angaben der Bibliothekslisten unter Style ab (Baum
+            zusätzlich StyleTreeList); Startzustand eigener Fenster: Rückfrage 532.
+            N3: make dist legt JAMDark-<version>.jamps nach dist/ und in SHA256SUMS.
+            Angepasste Tests: gui.rs, desktop.rs (Fenstersuche am Titel „JAM|Player“),
+            Skin-Editor gui.rs, jam-desktop tray_portal.rs, jam-net listenbrainz.rs; neu:
+            mlwin.rs embedded_library_loads_groups_and_escape (fixture_skin), winvis.rs
+            jamdark_library_colors_explicit.
+
+2026-12-25 Implementierungs-Team: N5 (BUG-085, Bibliothek träge) auf t14-n. Gemessen mit
+            make bench-library: neu bench_e_library_input (10k/50k/100k erzeugte Einträge,
+            eigenes Fenster und eingebettet) und bench_f_library_files (521 echte WAV-Dateien
+            mit Tags und Cover, 1,2 GB, JAM Dark, Phasen Eingabe/Takt/Hauptfenster/Bibliothek).
+            Ursache nicht die Größe, sondern Arbeit je Text und Pixel bei jedem Bild bzw. jeder
+            Mausbewegung: neue HintingInstance je Textmaß, Kürzen Zeichen für Zeichen,
+            Texte setzen bei Trefferprüfung/Maßen, Mischen Pixel für Pixel. Behoben durch
+            Zwischenspeicher (Vorschübe/Konturen je Schrift und Größe, gekürzte Zelltexte),
+            Halbierungssuche, Lage ohne Texte und zeilenweises Zeichnen (pixelgleich).
+            521 Dateien: Klick auf Zeile 256 → 7,6 ms, Überfahren 118 → 7,2 ms.
+            Angepasste Tests: keine; neu: jam-render fast_paths_match_per_pixel_blend,
+            hint.rs caches_match_uncached, tabs.rs ellipsis_bisection_matches_linear,
+            bench.rs bench_e_library_input, bench_f_library_files (nur make bench-library).

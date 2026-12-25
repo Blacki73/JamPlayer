@@ -2,7 +2,7 @@
 # Format: key = text; "\n" = line break, {name} = placeholder. See src/i18n.rs.
 
 # Main menu and playlist context menu
-menu.about = About JamPlayer
+menu.about = About JAM|Player
 menu.settings = Settings …
 menu.open.files = Open files …
 menu.open.folder = Open folder …
@@ -101,7 +101,7 @@ global.next = Next track
 global.previous = Previous track
 global.volume_up = Volume up
 global.volume_down = Volume down
-global.show_window = Show the JamPlayer window
+global.show_window = Show the JAM|Player window
 
 # Notification area
 tray.pause = Pause
@@ -147,7 +147,7 @@ info.path_copied = Path copied.
 info.saved = Saved.
 
 # Settings
-set.title = JamPlayer – Settings
+set.title = JAM|Player – Settings
 set.window_title = Settings
 set.close = Close
 set.page.playback = Playback
@@ -209,8 +209,8 @@ msg.skin_unreadable = Skin "{skin}" not readable: {error}
 msg.skin_unloadable = Skin "{skin}" could not be loaded: {error}
 msg.skin_no_main_form = Skin "{skin}": main form could not be loaded: {error}
 msg.folder_failed = Folder {dir} not opened (xdg-open: {error})
-msg.handed_over.raise = JamPlayer is already running; window brought to the front.
-msg.handed_over.files = JamPlayer is already running; {n} input(s) handed over.
+msg.handed_over.raise = JAM|Player is already running; window brought to the front.
+msg.handed_over.files = JAM|Player is already running; {n} input(s) handed over.
 msg.no_audio = No audio device available ({error}); playing without sound.
 msg.nothing_playable = nothing playable
 msg.nothing_playable_found = no playable entries found
@@ -480,7 +480,7 @@ sched.n_min = {n} min
 sched.n_s = {n} s
 sched.action = Then
 sched.action.stop = Stop playback
-sched.action.quit = Quit JamPlayer
+sched.action.quit = Quit JAM|Player
 sched.action.suspend = Suspend
 sched.action.power_off = Shut down
 sched.fade = Fade out
@@ -811,7 +811,7 @@ act.radio.capture_track = Record current track only
 act.main.exit = Exit
 act.main.minimize = Minimize
 act.main.on_top = Stay on top
-act.main.about = About JamPlayer
+act.main.about = About JAM|Player
 act.main.help = Help
 act.main.open_files = Open files
 act.main.open_folder = Open folder
@@ -914,7 +914,7 @@ act.dsp.plugin_info = DSP plugin info
 act.library.cancel_task = Cancel library scan
 act.library.group_mode = Library grouping
 dsp.plugin_info = DSP plugins
-dsp.plugin_info.none = JamPlayer does not load DSP plugins; equalizer and effects are built in.
+dsp.plugin_info.none = JAM|Player does not load DSP plugins; equalizer and effects are built in.
 ab.off = off
 menu.vis.off = Visualization off
 menu.vis.spectrum = Spectrum

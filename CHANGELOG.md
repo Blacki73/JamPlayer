@@ -1,5 +1,28 @@
 # Änderungen
 
+## 0.14.0 (unveröffentlicht)
+
+### Behoben
+
+- **Eingebettete Musikbibliothek (BUG-082, Rest):** Liegt die Bibliothek im Hauptfenster (z. B.
+  M5), wird sie beim Start geladen; Reiter, Baum, Tabelle, Teiler, Bildlauf und
+  Gruppierungswahl reagieren dort wie im eigenen Fenster, die Gruppierung führt ihre
+  Beschriftung nach. Escape schließt offene Popup-Menüs.
+- **Anzeigename (BUG-078):** überall „JAM|Player“ (Fenster, Menüs, Dialoge, Hilfe,
+  `--version`, Desktop-Einträge, Infobereich, MPRIS). Befehl, Pakete und Pfade heißen weiter
+  `jamplayer`.
+- **Bibliothek flüssig (BUG-085):** Überfahren, Rollen und Klicken in der Musikbibliothek
+  zeichnen in wenigen Millisekunden statt 100–250 ms (Schriftmaße, gekürzte Zellen und
+  Trefferprüfung zwischengespeichert, Zeichnen von Flächen und Bildern beschleunigt). Gilt
+  auch für alle anderen Fenster mit viel Text.
+- **JAM Dark (BUG-077, teilweise):** Die Farben von Bibliotheksbaum und -tabelle stehen
+  ausdrücklich im Skin (`Style`/`StyleTreeList`), damit auch die ACS5-Fassung dunkel bleibt.
+
+### Pakete
+
+- `make dist` legt den mitgelieferten Skin zusätzlich als `JAMDark-<version>.jamps` nach
+  `dist/` und führt ihn in `SHA256SUMS`.
+
 ## Unveröffentlicht (t13-fix)
 
 Rückmeldungen zur Prüfliste 0.13.0.
