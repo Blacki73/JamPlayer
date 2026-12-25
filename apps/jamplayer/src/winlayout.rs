@@ -302,7 +302,7 @@ impl FormWindow {
         let f = self.form.undocked_form_mut(&name)?;
         let size = clamp_to(f, size);
         f.layout(size);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         f.render(&mut s);
         let insets = dock::visible_insets(&s);
         if let Some(p) = self.pl.as_mut() {
@@ -450,7 +450,61 @@ impl FormWindow {
             l.skin_frames.insert(k, e);
         }
         self.forms.save(&mut l);
+        // D2 (`ui-scaling.md` §4): Lagen logisch, dazu Faktor und Gerätelage
+        let pct = jam_render::ui_scale_pct();
+        if pct != 100 {
+            l.scale = pct;
+            l.main_screen = self.main_pos.map(|(x, y)| {
+                (
+                    jam_render::scale_edge(x, pct),
+                    jam_render::scale_edge(y, pct),
+                )
+            });
+        }
         l
+    }
+
+    /// D2: Lage des Hauptfensters beim Start, wenn der Faktor seit dem Speichern wechselte:
+    /// aus der Gerätelage (die Ecke bleibt auf dem Bildschirm, wo sie war).
+    pub(super) fn restored_main_pos(&self) -> Option<(i32, i32)> {
+        let (saved, screen, _) = self.scale_restore?;
+        let pct = jam_render::ui_scale_pct();
+        (saved != pct).then(|| {
+            (
+                jam_render::to_logical(screen.0, pct),
+                jam_render::to_logical(screen.1, pct),
+            )
+        })
+    }
+
+    /// D2: nach dem Öffnen einmal: übrige gespeicherte Lagen um denselben logischen Betrag
+    /// verschieben wie das Hauptfenster, so bleiben Abstände und Andocken erhalten.
+    pub(super) fn apply_scale_restore(&mut self) {
+        let Some(new) = self.restored_main_pos() else {
+            self.scale_restore = None;
+            return;
+        };
+        let Some((_, _, old)) = self.scale_restore.take() else {
+            return;
+        };
+        let (dx, dy) = (new.0 - old.0, new.1 - old.1);
+        let shift = |p: &mut Option<(i32, i32)>| {
+            if let Some((x, y)) = p {
+                *p = Some((*x + dx, *y + dy));
+            }
+        };
+        if let Some(p) = self.pl.as_mut() {
+            shift(&mut p.pos);
+        }
+        if let Some(e) = self.eq.as_mut() {
+            shift(&mut e.pos);
+        }
+        if let Some(p) = self.forms.infobox.as_mut() {
+            shift(&mut p.pos);
+        }
+        if let Some(p) = self.forms.library.as_mut() {
+            shift(&mut p.pos);
+        }
     }
 
     /// Gespeicherten Zustand übernehmen (vor dem Öffnen der Fenster).
@@ -465,6 +519,13 @@ impl FormWindow {
         if let Some(g) = l.main {
             self.main_pos = Some((g.x, g.y));
             self.saved_size = Some(clamp_to(&self.form, (g.w, g.h)));
+            // D2: Faktor beim Speichern und Gerätelage (bei 100 % gleich der Lage)
+            let saved = l.scale.max(100);
+            let screen = l.main_screen.unwrap_or((
+                jam_render::scale_edge(g.x, saved),
+                jam_render::scale_edge(g.y, saved),
+            ));
+            self.scale_restore = Some((saved, screen, (g.x, g.y)));
         }
         if let (Some(g), Some(e)) = (l.equalizer, self.eq.as_mut()) {
             e.pos = Some((g.x, g.y));

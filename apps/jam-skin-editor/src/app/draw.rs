@@ -64,6 +64,15 @@ impl Editor {
             tr("menu.arrange"),
             self.menu == Some(super::Menu::Arrange),
         );
+        // D5: Skalierung der Vorschau
+        ui::button(
+            s,
+            &self.look,
+            c,
+            a.scale,
+            &trf("tool.scale", &[("pct", &self.preview_pct().to_string())]),
+            self.preview_scaled(),
+        );
         if let Some(m) = &self.model {
             let info = trf(
                 "tool.info",
@@ -80,7 +89,7 @@ impl Editor {
                 Rect::new(
                     a.menu_arrange.right() + 12,
                     HEAD_H,
-                    w - a.menu_arrange.right() - 20,
+                    a.scale.x - a.menu_arrange.right() - 20,
                     TOOL_H,
                 ),
                 c.dim,
@@ -276,6 +285,26 @@ impl Editor {
                 };
                 let origin = self.preview_origin();
                 ui::fill_checker(s, a.preview, origin);
+                // D5: skalierte Vorschau (Gerätepixel 1:1, ohne Bearbeitungshilfen)
+                if self.preview_scaled() {
+                    if let Some((_, img)) = &m.forms[fi].scaled {
+                        let k = s.scale_pct();
+                        let dst = Rect::new(
+                            origin.0,
+                            origin.1,
+                            jam_render::to_logical(img.width() as i32, k),
+                            jam_render::to_logical(img.height() as i32, k),
+                        );
+                        s.draw_image(
+                            &img.as_image(),
+                            img.bounds(),
+                            dst,
+                            jam_render::FillMode::Stretch,
+                            &a.preview,
+                        );
+                        return;
+                    }
+                }
                 match &m.forms[fi].preview {
                     Some(img) => {
                         ui::blit(s, img, origin, a.preview);
@@ -335,6 +364,8 @@ impl Editor {
                         Rect::new(fit.x - 1, fit.y - 1, fit.w + 2, fit.h + 2),
                         c.border,
                     );
+                } else if r.kind == jam_skin_format::ResourceKind::ImageSet {
+                    self.draw_image_set(s, a.preview, r);
                 } else if r.kind == jam_skin_format::ResourceKind::Font {
                     self.draw_font_sample(s, a.preview, r);
                 } else if let Some(t) = m.text_of(r) {
@@ -358,6 +389,66 @@ impl Editor {
                     ui::draw_colored(s, &self.look, tr("res.no_preview"), msg_rect, c.dim, false);
                 }
             }
+        }
+    }
+
+    /// D5 (`ui-scaling.md` §6): Varianten eines Bildsatzes; die bei der gewählten Skalierung
+    /// der Vorschau genommene ist markiert.
+    fn draw_image_set(&self, s: &mut Surface, area: Rect, r: &crate::model::ResEntry) {
+        let Some(m) = &self.model else { return };
+        let c = &self.palette;
+        let set = m.skin.resources.get(r.index).and_then(|res| {
+            let (_, d) = jam_skin_format::xml::read_any(&res.data).ok()?;
+            jam_skin_format::xml::ImageSet::from_element(&d.into_single_root().ok()?).ok()
+        });
+        let Some(set) = set else {
+            ui::draw_colored(
+                s,
+                &self.look,
+                tr("res.no_preview"),
+                Rect::new(area.x + 10, area.y + 10, area.w - 20, 24),
+                c.dim,
+                false,
+            );
+            return;
+        };
+        let pct = self.preview_pct();
+        let picked = set.select(jam_skin_engine::target_dpi(pct)).map(|v| v.dpi);
+        let st = ui::style(&self.look, false);
+        let mut vars: Vec<_> = set.variants.iter().collect();
+        vars.sort_by_key(|v| v.dpi);
+        for (i, v) in vars.iter().enumerate() {
+            let y = area.y + 10 + i as i32 * ROW_H;
+            let row = Rect::new(area.x + 10, y, area.w - 20, ROW_H);
+            let chosen = Some(v.dpi) == picked;
+            let text = if chosen {
+                trf(
+                    "res.variant.chosen",
+                    &[
+                        ("dpi", &v.dpi.to_string()),
+                        ("image", &v.image),
+                        ("pct", &pct.to_string()),
+                    ],
+                )
+            } else {
+                trf(
+                    "res.variant",
+                    &[("dpi", &v.dpi.to_string()), ("image", &v.image)],
+                )
+            };
+            if chosen {
+                ui::fill(s, row, c.select);
+            }
+            let line = ui::ellipsize(&self.look, &st, &text, row.w - 8);
+            let col = c.fg;
+            ui::draw_colored(
+                s,
+                &self.look,
+                &line,
+                Rect::new(row.x + 4, row.y, row.w - 8, row.h),
+                col,
+                chosen,
+            );
         }
     }
 
@@ -630,7 +721,7 @@ impl Editor {
 
     /// Fensterbild.
     pub fn draw(&self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0.max(1), size.1.max(1))?;
+        let mut s = Surface::for_ui(size.0.max(1), size.1.max(1))?;
         let a = Areas::of(size);
         let all = s.bounds();
         ui::fill(&mut s, all, self.palette.bg);

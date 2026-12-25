@@ -216,7 +216,7 @@ impl FormWindow {
             .as_ref()
             .map(|l| l.session.player().dsp().eq)
             .unwrap_or_default();
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let all = s.bounds();
         let ui = &self.own_eq.ui;
         ui.begin();

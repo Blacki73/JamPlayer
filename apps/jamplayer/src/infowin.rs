@@ -678,7 +678,7 @@ impl InfoPane {
 
     /// Bild des Fensters.
     pub fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         self.ui.begin();
         let c = self.colors();
         let all = s.bounds();

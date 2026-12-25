@@ -29,6 +29,21 @@
   kompakt. JAM Dark setzt dafür kein `CompatibilityMode` mehr (Rückfrage 521).
 - **Erzeugungsskripte von JAM Dark** unter `themes/jamdark/gen/`, nutzbar mit
   `make themes-gen` (bevorzugte Form zur Bearbeitung im Sinne der GPL).
+- **Skalierung (HiDPI, D1–D6, `ui-scaling.md` v0.1):** Skins und eigene Fenster werden mit dem
+  Faktor des Desktops gezeichnet (winit `scale_factor`; Wayland gebrochen, X11 `Xft.dpi`), z. B.
+  130 % auf 4K. Layout in Skin-Pixeln, Kanten nach `round(x · s)`; Bildsätze liefern die
+  passende Variante (kleinste ≥ 96 · s, sonst größte; dazwischen verkleinert bzw. bilinear
+  vergrößert), 9-Slice-Ränder und Einzelbilder getrennt skaliert; Schrift scharf in der
+  entstehenden Pixelgröße. Mausklicks, Mindest-/Höchstgrößen, Einrasten und Griffzonen
+  folgen dem Faktor. Ein Wechsel (anderer Bildschirm, Einstellung) setzt die Fenstergröße auf
+  logische Größe · s, die Ecke bleibt, angedockte Fenster bleiben angedockt (Rückfragen
+  525–528).
+- **Einstellung „Skalierung“** (Seite Oberfläche): Automatisch, 100–200 % und „Eigener Wert“
+  (100–300 % in 5-%-Schritten); gilt sofort. Kommandozeile `--scale <Prozent|auto>` mit
+  Vorrang vor der Einstellung.
+- **Skin-Editor:** Vorschau mit Auswahl „Vorschau: N %“ (100–200 %); die Ressourcenansicht
+  eines Bildsatzes markiert die dabei genommene Variante (Rückfrage 529). `jam-theme preview`
+  nimmt `--scale=<Prozent>`.
 
 ### Geändert
 

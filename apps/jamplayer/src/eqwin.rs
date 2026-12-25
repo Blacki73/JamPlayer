@@ -188,7 +188,7 @@ impl FormWindow {
         }
         let e = self.eq.as_mut()?;
         e.form.layout(size);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         e.form.render(&mut s);
         e.insets = jam_render::dock::visible_insets(&s);
         Some(s)

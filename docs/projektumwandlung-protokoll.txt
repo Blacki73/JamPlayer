@@ -5996,3 +5996,26 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             TrayControl.Pin/StayOnTop (liefert der Player mit Sitzung; der Bericht läuft ohne).
             Angepasste Tests: winvis.rs jamdark_playlist_hide_and_detach (ohne CompatibilityMode, dazu
             ACS5-Gegenprobe), skinreport.rs report_on_jamdark (prüft die Bindings ohne Wert).
+
+2026-12-25 Implementierungs-Team: D1–D6 Skalierung nach ui-scaling.md v0.1 auf t13-d.
+            D3: jam_render::Surface trägt einen Faktor (new_scaled, logische Größe, Kantenregel
+            round(x·s)); Rechtecke, Pixel, Bilder (scaled.rs: Varianten mit Dichte, 9-Slice-Ränder ·
+            s/d, Kacheln erst skaliert, Einzelbilder einzeln; Zwischenspeicher je Bild/Ausschnitt/
+            Größe, geleert beim Faktorwechsel). Engine: Bildsätze merken alle Varianten, gezeichnet
+            wird die kleinste mit dpi ≥ 96·s, sonst die größte (Rückfrage 525 zu XDPI ohne Satz);
+            Text: Masken tragen die Glyphen und werden im skalierten Puffer in Gerätepixeln neu
+            gerastert (Rückfrage 526). D1: Fensterschicht rechnet für den Inhalt alles logisch
+            (Größen, Lagen, Maus / s), Faktor aus Einstellung bzw. winit scale_factor, ein Faktor für
+            alle Fenster (Rückfrage 527), ScaleFactorChanged und geänderte Einstellung: Größe =
+            logisch · s, Ecke bleibt, weitere Fenster behalten den logischen Abstand. D2: settings
+            ui_scale (0 = automatisch), Dialogzeilen „Skalierung“ und „Eigener Wert der Skalierung“,
+            --scale <Prozent|auto> mit Vorrang; Fensterlagen gespeichert logisch plus scale und
+            main_screen (Rückfrage 528). D4: eigene Fenster zeichnen in Surface::for_ui (Faktor der
+            Oberfläche), Bilder (blit_fit) und graue Menüsymbole in Gerätepixeln. D5: Skin-Editor
+            „Vorschau: N %“, Ressourcenansicht markiert die Variante (Rückfrage 529); jam-theme
+            preview --scale=. D6: Tests scaling_d6.rs (100 % unverändert, Varianten 200/150/125 %,
+            Kantenregel 130 %, Klick bei 100/130/200 %), jam-render window_size_follows_scale
+            (560×230 → 728×299 → 560×230), wayland_scale_150_buffer (120×58 → 180×87 unter weston),
+            Einstellung und --scale (settings.rs ui_scale_setting, main.rs scale_option).
+            Angepasste Tests: settingswin.rs pages_and_choices (Skalierungszeilen am Ende der Seite
+            Oberfläche ergänzt).

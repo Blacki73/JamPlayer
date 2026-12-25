@@ -304,6 +304,10 @@ impl Editor {
 
     /// Mausereignisse in der Vorschau (Strukturansicht).
     pub(super) fn preview_pointer(&mut self, ev: PointerEvent) -> Reaction {
+        // D5: skalierte Vorschau nur zum Ansehen
+        if self.preview_scaled() {
+            return Reaction::default();
+        }
         let (ox, oy) = self.preview_origin();
         let Some(fi) = self.current_form() else {
             return Reaction::default();

@@ -254,7 +254,7 @@ impl FormWindow {
         let (t, _) = self.tips.shown.as_ref()?;
         let look = self.form.menu_look();
         let (c, look) = jam_ui::palette(&look);
-        let mut s = Surface::new(size.0, size.1)?;
+        let mut s = Surface::for_ui(size.0, size.1)?;
         let all = s.bounds();
         s.fill_rect(all, Pargb::from_argb(c.field), &all);
         jam_ui::outline(&mut s, all, c.border);
