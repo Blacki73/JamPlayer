@@ -1239,3 +1239,9 @@ Vorlage:
 
 - **W-6 Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“.
   **Umsetzung (0.14.3, t143-n1):** zwei Einträge am Ende des Kontextmenüs (nach „Sortieren“), jeweils nur verfügbar, wenn es etwas zu tun gibt; ein Fokus auf einem verborgenen Eintrag geht an den Kopf seiner Gruppe, der Bildlauf bleibt in den Grenzen. Tests: `skinwin.rs` `playlist_menu_collapses_and_expands_all_groups`, `playlist_context_menu` und `gui.rs` `context_menu_items` (angepasst: drei Zeilen mehr).
+
+## Rückmeldungen Prüfliste 0.14.3 (für 0.14.4)
+
+- **BUG-112 – Farbschemata der Skins (M5, Messa):** Die Skins bieten Hell/Dunkel/Auto (Skript `ThemeSwitcher`, Menü `ThemeSwitcherMenu`, `AIMPMainForm.NightMode`); JamPlayer zeigt nicht die vorgesehenen Farben, u. a. die Hervorhebung beim Überfahren (`Skin.Color.Item.Hovered`). Prüfen: Umschalten über den Skin-Knopf, NightMode aus dem Desktop, Neuauflösen der Farben nach `EndUpdateResources`, Zuordnung der Listenfarben je Liste. Spec: skin-library.md §3d.
+- **BUG-106 Nachtrag:** Gruppenüberschrift nach „Sortieren nach Album“: „Interpret – Album“ (Interpret weiter davor); ohne Album: Ordnername in Klammern, z. B. „Interpret – (Ordner)“ [Vorschlag: ohne Interpret nur „(Ordner)“].
+- **W-7 Bibliotheksfilter je Spaltenart:** Textfilter mit Ergänzung (Album, Interpret, Titel) mit „(leer)“ und „alle“; Bereichsfilter von–bis für Jahr und Zuletzt gespielt (mit kleinem Kalender); Auswahlliste nur noch für Genre/Bewertung/Format; kein Filter bei #, Dateiname usw. Spec: skin-library.md §3c.

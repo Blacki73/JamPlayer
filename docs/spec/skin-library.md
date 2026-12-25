@@ -4,7 +4,7 @@
 für Schritt W2 der Testversion 0.5 (`docs/PLAN.md`). Die Listen-Elemente selbst (`MLTable`,
 `MLGroupingTree`, `TabControl`, `SearchEdit`) beschreibt `skin-list-controls.md`.
 
-**Stand:** 2026-12-25 · Spec-Team · Version 0.2 (Entwurf; v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
+**Stand:** 2026-12-25 · Spec-Team · Version 0.3 (Entwurf; v0.3: §3c Filter je Spaltenart (Wunsch Projektinhaber); v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
 
 ## Quellen
 - Skin-Dateien als Daten: Formular `MusicLibraryFrame` von Pandemic (Elemente, Bindungen).
@@ -79,6 +79,52 @@ Neustart. Ob AIMP sie speichert, wurde nicht geprüft; JamPlayer speichert sie i
   (M5, `LayoutDockSite`).
 - In beiden Fällen gelten dieselben Datenquellen und dieselbe Bedienung: Laden beim Start, wenn
   sichtbar; Reiter, Baum, Tabelle, Spaltenköpfe, Schnellsuche und Tastatur (BUG-082).
+
+## 3c. Filter je Spaltenart (v0.3, Wunsch des Projektinhabers 2026-12-25, JamPlayer-eigen)
+Die Auswahlliste mit einem Haken je Wert (§3a Nr. 3) wird bei großen Sammlungen unbrauchbar und
+passt nicht zu jeder Spalte. Der Filter richtet sich nach der Art der Spalte:
+1. **Textfilter mit Ergänzung** – Album, Interpret, Titel (auch Albuminterpret, Komponist):
+   - Oben eine Eingabezeile; beim Tippen erscheinen passende vorhandene Werte (enthält, ohne
+     Groß-/Kleinschreibung, höchstens ~10, häufigste/alphabetisch). Eingabe/Klick fügt den Wert der
+     **Filterliste** darunter hinzu; jeder Eintrag dort hat ein ✕ zum Entfernen.
+   - Feste Einträge: **„(leer)“** = Titel ohne Wert in dieser Spalte (an-/abwählbar) und
+     **„alle“** = Filter dieser Spalte löschen.
+   - Wirkung: Titel, deren Wert einem Eintrag der Filterliste gleicht (ODER innerhalb der Spalte;
+     UND zwischen Spalten). OK/Abbrechen wie bisher; Eingabe ohne Auswahl übernimmt den getippten
+     Text als „enthält“-Eintrag [Vorschlag].
+2. **Bereichsfilter** – Jahr, Zuletzt gespielt (auch Hinzugefügt):
+   - Zwei Felder **von – bis**, jedes darf leer sein (offen). Jahr: nur Jahreszahlen (vierstellig,
+     Pfeil ↑/↓ und Mausrad ändern um 1). Zuletzt gespielt: Datum `TT.MM.JJJJ` bzw. `JJJJ-MM-TT`
+     nach Sprache, daneben ein kleiner Kalender (Monat blättern, Tag anklicken).
+   - Dazu „(leer)“ (nie gespielt bzw. ohne Jahr) und „alle“.
+3. **Auswahlliste** (wie bisher) – nur Spalten mit wenigen Werten: Genre, Bewertung, Format/Typ.
+4. **Kein Filter** – #, Dateiname, Pfad, Dauer, Größe, Bitrate, Abtastrate, Spielzähler [Vorschlag;
+   der Projektinhaber kann Spalten umstellen]. Der Filterknopf entfällt dort.
+Aktiver Filter: Symbol in Akzentfarbe, Zähler folgt (wie §3a). Zustand je Ansicht in der Sitzung.
+
+## 3d. Farbschemata des Skins (Hell/Dunkel, beobachtet in Skin-Daten M5 und Messa, 2026-12-25)
+- Skins können ein Farbschema umschalten: Ein Skript (`ThemeSwitcher`, Messa) ruft für eine Liste
+  von Farbeinträgen (`Skin.Color.Content.Background`, `….Item.Selected`, `….Item.SelectedText`, …)
+  `FindResource(Name).Set('ID', Name + '.' + Suffix)` mit Suffix `Light` bzw. `Dark` auf, gebündelt
+  in `BeginUpdateResources`/`EndUpdateResources` – die Einträge verweisen danach auf die Varianten
+  `Name.Light`/`Name.Dark`.
+- Auslöser: `ThemeSwitcherHelper` (`LogicalOperatorCommutator`) mit
+  `If(Value1=0, Value2, Value1=2)`; `Value1` = `ThemeController.Position` (0 = Auto, 1 = Hell,
+  2 = Dunkel; `LogicalOperatorCounter` mit `Module` 3, also gespeicherte Einstellung), `Value2` =
+  `AIMPMainForm.NightMode`. Ergebnis 1 → dunkel.
+- Bedienung im Skin: ein Knopf (Textur `Skin.TextureEx.Button.Themes…`) öffnet das eigene
+  Kontextmenü `ThemeSwitcherMenu` (`CustomContextMenu`) mit „(Auto)“, „Light“, „Dark“ (Radio-
+  Einträge, Bindung `Action`/`State` an `ThemeController.Position`). M5 hat eine entsprechende
+  Logik (`ThemeSettingLayout`, `ThemeClickHandler`).
+- **JamPlayer:** `AIMPMainForm.NightMode` = 1, wenn der Desktop dunkles Aussehen bevorzugt
+  (XDG-Portal `org.freedesktop.appearance` `color-scheme` = 1), sonst 0; Änderungen zur Laufzeit
+  werden übernommen [UNBESTÄTIGT, wie AIMP NightMode unter Windows ermittelt – dort vermutlich die
+  App-Einstellung „dunkel“]. `ThemeController.Position` wird wie andere `Module`-Zähler je Skin
+  gespeichert. Nach `EndUpdateResources` werden alle abhängigen Farben neu aufgelöst und neu
+  gezeichnet (Listen, Bibliothek, Playlist).
+- Hervorhebung beim Überfahren: Einige Listen von M5/Messa verwenden `Skin.Color.Item.Hovered`
+  (Messa hell: ARGB `FFEDA559`) und `Skin.Color.Item.Hovered.Text` (→ `Skin.Color.Item.FocusedText`),
+  andere `Skin.Color.None`; es gilt die Regel aus Antwort 545 je Liste.
 
 ## Offene Punkte
 - Beobachtung mit Inhalt (Bibliothek mit den eigenen Testdateien): Baumdarstellung, Zeilen,
