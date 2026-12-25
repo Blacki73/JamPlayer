@@ -26,7 +26,7 @@ License: [GPL-3.0-or-later](LICENSE).
 > JAM|Player is an independent project and is not affiliated with AIMP or its developers.
 > "AIMP" is mentioned only to describe compatibility.
 
-Status: **Test version 0.14.0 "Library" (alpha).** Changes per version:
+Status: **Test version 0.14.1 (alpha).** Changes per version:
 [CHANGELOG.md](CHANGELOG.md) (German) · Plan: [docs/PLAN.md](docs/PLAN.md) · Clean-room
 rules: [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) · Build: [BUILD.md](BUILD.md) ·
 Test checklists: [docs/pruefliste.md](docs/pruefliste.md). Most project documentation is
@@ -84,18 +84,18 @@ with a copy of your music collection.**
 Player and skin editor are separate packages; each works without the other.
 
 - **.deb** (Debian 12, Ubuntu 22.04 and newer):
-  `sudo apt install ./jamplayer_0.14.0-1_amd64.deb` (player). The package pulls in the fonts
+  `sudo apt install ./jamplayer_0.14.1-1_amd64.deb` (player). The package pulls in the fonts
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), the X11 libraries and ALSA;
   recommended are `ca-certificates` (HTTPS stations and services) and the encoders for the
   converter, suggested is `fluid-soundfont-gm` (SoundFont for MIDI). The skin editor:
-  `sudo apt install ./jamplayer-skin-editor_0.14.0-1_amd64.deb`
+  `sudo apt install ./jamplayer-skin-editor_0.14.1-1_amd64.deb`
   (menu entry "JAM|Player Skin-Editor"; `wl-clipboard`, `xclip` or `xsel` are recommended for
   the clipboard). Both can be installed together.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.14.0-x86_64.AppImage`, then run
-  it; the skin editor is `JamSkinEditor-0.14.0-x86_64.AppImage`. Fonts are included.
-- Packages of test version 0.14.0 (plus `JAMDark-0.14.0.jamps`): `jamplayer_0.14.0-1_amd64.deb`,
-  `jamplayer-skin-editor_0.14.0-1_amd64.deb`, `JamPlayer-0.14.0-x86_64.AppImage`,
-  `JamSkinEditor-0.14.0-x86_64.AppImage` (checksums in `SHA256SUMS`). License notices of the
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.14.1-x86_64.AppImage`, then run
+  it; the skin editor is `JamSkinEditor-0.14.1-x86_64.AppImage`. Fonts are included.
+- Packages of test version 0.14.1 (plus `JAMDark-0.14.1.jamps`): `jamplayer_0.14.1-1_amd64.deb`,
+  `jamplayer-skin-editor_0.14.1-1_amd64.deb`, `JamPlayer-0.14.1-x86_64.AppImage`,
+  `JamSkinEditor-0.14.1-x86_64.AppImage` (checksums in `SHA256SUMS`). License notices of the
   bundled libraries: `/usr/share/doc/<package>/THIRD-PARTY`, or `usr/share/doc/` inside the
   AppImage.
 - Build it yourself: `make dist` (packages in `dist/`; Rust 1.95 or newer), see
@@ -186,7 +186,7 @@ jam-skin-editor skin.acs5       # skin editor (see below)
 ## Skin editor
 
 Start: `jam-skin-editor [FILE]` (package `jamplayer-skin-editor`, menu entry "JAM|Player
-Skin-Editor") or `JamSkinEditor-0.14.0-x86_64.AppImage [FILE]`; `--help`, `--version`. Opens
+Skin-Editor") or `JamSkinEditor-0.14.1-x86_64.AppImage [FILE]`; `--help`, `--version`. Opens
 ACS5, ACS4 and ACS3 variant B (older formats are saved as new `.acs5`), also via Ctrl+O or
 drag and drop. Window: structure or resources on the left (F4 switches), preview in the middle,
 inspector on the right. German/English according to `LANG`. `--scale auto|PERCENT` sets the UI scale; without it the player's `ui_scale` setting applies.
