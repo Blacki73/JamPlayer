@@ -293,6 +293,15 @@ impl FormWindow {
                 self.size
             }
         };
+        // BUG-099: Abdocken gibt Platz ab, vergrößert das Hauptfenster aber nie (die
+        // Startgröße bzw. die Mindestgröße ohne den Bereich kann größer sein als das Fenster)
+        let main = if main.0 > before.0 || main.1 > before.1 {
+            let s = clamp_to(&self.form, (main.0.min(before.0), main.1.min(before.1)));
+            self.size = s;
+            s
+        } else {
+            main
+        };
         if let Some(p) = self.pl.as_mut() {
             p.detach_delta = fold.is_none().then(|| {
                 (

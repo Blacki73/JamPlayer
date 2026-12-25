@@ -478,15 +478,9 @@ impl PcPane {
     /// Zweite Zeile einer Folge: Datum · Dauer · Status · geladen.
     pub fn details(&self, sub: &str, e: &Episode) -> String {
         let mut parts = Vec::new();
-        if let Some(d) = e
-            .published
-            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-        {
-            parts.push(
-                d.with_timezone(&chrono::Local)
-                    .format("%d.%m.%Y")
-                    .to_string(),
-            );
+        // Antwort 543: Ortszeit, Format nach Sprache
+        if let Some(d) = e.published.and_then(crate::skinwin::pcctl::published_date) {
+            parts.push(d);
         }
         if let Some(d) = e.duration_secs {
             parts.push(clock(u64::from(d)));

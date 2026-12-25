@@ -475,10 +475,20 @@ impl FormWindow {
                     .all()
                     .iter()
                     .enumerate()
-                    .map(|(k, b)| MenuItem::new(&format!("bookmark:{k}"), &b.name))
+                    .map(|(k, b)| {
+                        // W-3: Art als Kennzeichen rechts (wie ein Tastenkürzel)
+                        MenuItem::new(&format!("bookmark:{k}"), &b.name)
+                            .shortcut(super::bmctl::kind_label(b.kind))
+                    })
                     .collect()
             })
             .unwrap_or_default();
+        // BUG-102: je Lesezeichen ein Eintrag im Untermenü „Lesezeichen entfernen“
+        let remove: Vec<MenuItem> = v
+            .iter()
+            .enumerate()
+            .map(|(k, i)| MenuItem::new(&format!("bookmark.del:{k}"), &i.text))
+            .collect();
         if v.is_empty() {
             v.push(MenuItem::new("bookmark.none", tr("menu.bookmark.none")).enabled(false));
         }
@@ -486,6 +496,10 @@ impl FormWindow {
         v.push(
             MenuItem::new("bookmark.add", tr("menu.bookmark.add"))
                 .enabled(self.state.track.is_some()),
+        );
+        let any = !remove.is_empty();
+        v.push(
+            MenuItem::submenu("bookmark.remove", tr("menu.bookmark.remove"), remove).enabled(any),
         );
         v
     }
@@ -876,15 +890,19 @@ impl FormWindow {
             "pl.copy" => return self.pl_copy(false),
             "pl.cut" => return self.pl_copy(true),
             "pl.paste" => return self.pl_paste(),
-            "bookmark.add" => {
-                if let Some(live) = self.live.as_mut() {
-                    r.redraw = live.session.add_bookmark(None);
-                }
-            }
+            "bookmark.add" => r.redraw = self.add_bookmark_here(),
             _ if id.starts_with("eq.") => r.redraw = self.run_eq_command(id),
             _ if id.starts_with("ml.") => return self.ml_menu_command(id),
             _ if id.starts_with("smart.") => return self.smart_menu_command(id),
             _ if id.starts_with("plm.") => return self.pl_menu_command(id),
+            _ if id.starts_with("bookmark.del:") => {
+                if let Some(k) = id
+                    .strip_prefix("bookmark.del:")
+                    .and_then(|k| k.parse().ok())
+                {
+                    r.redraw = self.remove_bookmarks(&[k]) > 0;
+                }
+            }
             _ if id.starts_with("bookmark:") => {
                 if let Some(k) = id.strip_prefix("bookmark:").and_then(|k| k.parse().ok()) {
                     r.redraw = self.play_bookmark(k);

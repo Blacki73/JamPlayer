@@ -428,6 +428,60 @@ mod tests {
         assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
     }
 
+    /// BUG-099: Abdocken verkleinert das Hauptfenster von JAM Dark um den Bereich der Playlist –
+    /// auch nach Ändern der Größe, wiederholt und mit einem anders benannten Skin (Dateiname
+    /// mit Version) – und vergrößert es nie, auch nicht als ACS5 unter der Startgröße.
+    #[test]
+    fn jamdark_detach_never_enlarges() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let data = jam_skin_format::write_jamps(&built.skin, &[3; 16])
+            .unwrap()
+            .data;
+        let (skin, _) = super::super::load_skin(&data).unwrap();
+        let btn = (530, 135, 24, 24);
+        for name in ["JAMDark.jamps", "JAMDark-0.14.1.jamps"] {
+            let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            win.set_skin(&Path::new("/nirgends").join(name), None);
+            win.restore_layout(&WindowLayout::default());
+            win.render((560, 230)).unwrap();
+            assert_eq!(click(&mut win, btn).resize, Some((560, 450)));
+            // vom Nutzer vergrößert: nur die Höhe der Playlist geht weg
+            win.render((700, 600)).unwrap();
+            let r = win.detach_playlist(false);
+            assert_eq!(r.resize, Some((700, 230)), "{name}");
+            win.render((700, 230)).unwrap();
+            assert_eq!(win.dock_playlist().resize, Some((700, 600)), "{name}");
+            win.render((700, 600)).unwrap();
+            // wiederholt, auch durch Ziehen
+            for drag in [false, true, false] {
+                let r = win.detach_playlist(drag);
+                assert_eq!(r.resize, Some((700, 230)), "{name} {drag}");
+                win.render((700, 230)).unwrap();
+                assert_eq!(win.dock_playlist().resize, Some((700, 600)));
+                win.render((700, 600)).unwrap();
+            }
+        }
+        // als ACS5 (natives Verhalten, kein Nachbar): kleiner als die Startgröße gezogen,
+        // Abdocken vergrößert nicht auf die Startgröße
+        let jam_skin_format::jamps::Acs5Export::Ready(acs5, _) =
+            jam_skin_format::jamps::strip_for_acs5(&built.skin).unwrap()
+        else {
+            panic!("Export blockiert")
+        };
+        let data = jam_skin_format::write_acs5(&acs5, &[3; 16]).unwrap().data;
+        let (skin, _) = super::super::load_skin(&data).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(Path::new("/nirgends/JAMDark.acs5"), None);
+        win.restore_layout(&WindowLayout::default());
+        let min = win.form.min_size();
+        let small = (min.0.max(560), min.1.max(300));
+        win.render(small).unwrap();
+        let r = win.detach_playlist(false);
+        let s = r.resize.expect("Größe beim Abdocken");
+        assert!(s.0 <= small.0 && s.1 <= small.1, "{s:?} > {small:?}");
+    }
+
     /// N6 (BUG-077, Antwort 532): Startzustand der Nebenfenster steht im Schema.
     #[test]
     fn jamdark_side_windows_hidden_initially() {
@@ -450,6 +504,51 @@ mod tests {
         }
         let main = jam_skin_engine::Form::load(&built.skin, "AIMPMainForm").unwrap();
         assert_eq!(main.form_property("InitialVisible"), None);
+    }
+
+    /// W-4/W-5: Spaltenköpfe der Bibliothek in JAM Dark 10 px höher als in 0.14.1, Text 8 px vom
+    /// linken und rechten Rand (`theme-jamdark.md` v0.6).
+    #[test]
+    fn jamdark_library_header_taller() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let header = |skin: &jam_skin_format::Skin| {
+            let mut form = jam_skin_engine::Form::load(skin, "MusicLibraryFrame").unwrap();
+            let size = form.initial_size();
+            form.layout(size);
+            let mut surf = jam_render::Surface::new(size.0, size.1).unwrap();
+            form.render(&mut surf);
+            let r = form
+                .nodes()
+                .iter()
+                .find(|n| n.link.as_deref() == Some("MLTable"))
+                .unwrap()
+                .rect;
+            form.library_header_bottom().expect("Kopfzeile") - r.y
+        };
+        let now = header(&built.skin);
+        // Vergleich: dieselben Bilder ohne Inhaltsabstände (Stand 0.14.1)
+        let mut old = built.skin.clone();
+        for r in old.resources.iter_mut().filter(|r| {
+            r.kind == jam_skin_format::ResourceKind::Image && r.name.starts_with("ML.ColumnHeader@")
+        }) {
+            let mut img = jam_skin_format::image::read_image(&r.data).unwrap();
+            let l = img.layout.as_mut().unwrap();
+            let c = l.content_offsets;
+            // Varianten je dpi: umgerechnet (96 dpi: 8, 5, 8, 5)
+            let k = f64::from(img.xdpi.unwrap_or(96)) / 96.0;
+            let px = |v: f64| (v * k).round() as i32;
+            assert_eq!(
+                (c.left, c.top, c.right, c.bottom),
+                (px(8.0), px(5.0), px(8.0), px(5.0)),
+                "{}",
+                r.name
+            );
+            l.content_offsets = Default::default();
+            r.data = jam_skin_format::image::write_aclimg32(&img).unwrap();
+        }
+        let before = header(&old);
+        assert_eq!(now - before, 10, "{before} → {now}");
     }
 
     /// N2 (BUG-077): JAM Dark setzt die Farben der Bibliothekslisten selbst, und zwar dort, wo

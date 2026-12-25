@@ -1,5 +1,45 @@
 # Änderungen
 
+## 0.14.2 – Testversion (2026-12-25)
+
+**Hinweis zum Update:** Lesezeichen speichern ihren Typ (`kind`, „podcast“ bzw. „radio“);
+ältere Versionen übergehen das Feld.
+
+Rückmeldungen zur Prüfliste 0.14.1.
+
+### Behoben
+
+- **Lesezeichen entfernen (BUG-102):** im Lesezeichen-Menü über „Lesezeichen entfernen“, in der
+  Bibliothek (Reiter „Lesezeichen“) mit Entf oder Kontextmenü. Dort entfernte Entf bisher
+  versehentlich die Dateien aus der Bibliothek.
+- **Lesezeichen von Radio und Podcasts (BUG-100, BUG-101):** heißen nach Sender bzw.
+  „Folge – Podcast“ und erscheinen in der Bibliothek; ältere Lesezeichen werden beim Laden
+  umbenannt.
+- **Podcast im Player (BUG-103):** zeigt den Titel der Folge, den Podcast als Album.
+- **Podcast-Sortierung (BUG-104):** nach Erscheinungszeitpunkt; „Sortieren nach Datum“
+  vergleicht in allen Playlists Zeitpunkte statt Text.
+- **Skin-Editor (BUG-105):** `.jamps` im Öffnen-Dialog und beim Ablegen.
+- **Fenstergröße unter Wayland bei Ausgabefaktor 2 (Teil von BUG-099):** Betrat ein Fenster
+  einen Bildschirm mit Faktor 2, verdoppelte sich seine Größe; nach dem Abdocken der Playlist
+  blieb das Hauptfenster deshalb zu groß, nach einem Neustart wurde es noch größer. Die Fenster
+  behalten jetzt ihre Größe (nachgestellt unter weston).
+- **Datum der Podcast-Folgen:** in Ortszeit und im Format der Sprache (Deutsch 01.12.2026,
+  Englisch 2026-12-01), ohne Uhrzeit.
+
+### Neu
+
+- Einstellungen › Wiedergabe: Lautstärkeregler logarithmisch, linear oder gehörrichtig.
+- Podcast-Folgen zeigen in der Playlist Erscheinungsdatum und Dauer.
+- Lesezeichen zeigen ihren Typ (Datei, Podcast, Radio).
+- JAM Dark: höhere Spaltenköpfe in der Bibliothek mit mehr Abstand um den Text.
+
+### Bekannte Grenzen
+
+- **Abdocken unter Wayland mit 130 % (BUG-099):** Auf dem gemeldeten System (Wayland, 4K,
+  130 %) ist das Hauptfenster nach dem Abdocken der Playlist weiterhin größer als die reine
+  Player-Größe. Die Behebung für Ausgabefaktor 2 reicht dort nicht; der Fall ist
+  zurückgestellt (Rückfrage 544).
+
 ## 0.14.1 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.14.0.

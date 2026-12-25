@@ -24,7 +24,9 @@
 //!   (`orientation="vertical"`: untereinander). Bei weniger SVG-Dateien als Einzelbildern teilen
 //!   sie sich die Einzelbilder gleichmäßig (zwei Dateien bei acht Einzelbildern: 0–3 und 4–7,
 //!   etwa für Umschalter). Jedes SVG wird für jede dpi-Stufe mit dem Faktor dpi/96 auf
-//!   `size`·Faktor (gerundet) gerastert; `stretch` = `stretch` | `tile` | `center`. Ressourcen `Name@dpi` (Typ Bild, `XDPI` gesetzt,
+//!   `size`·Faktor (gerundet) gerastert; `stretch` = `stretch` | `tile` | `center`;
+//!   `content="l,t,r,b"` setzt die Inhaltsabstände (`ContentOffsets`, W-4 0.14.2), umgerechnet
+//!   wie die Ränder. Ressourcen `Name@dpi` (Typ Bild, `XDPI` gesetzt,
 //!   Ränder umgerechnet) und ein Bildsatz `Name` (Typ 2) mit allen Varianten.
 //! - **Layouts:** Text-XML → SXML (wie ACS5). **Schriften:** TrueType unverändert (Typ 4).
 //! - **Vorschau:** `preview.svg` → BMP 120 × 90, 32 Bit (Info-Block).
@@ -34,8 +36,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use jam_skin_format::image::{
-    write_aclimg32, Draw, DrawFlags, ImageFormat, Layout, Margins, Orientation, Pixels, SkinImage,
-    StretchMode,
+    write_aclimg32, ContentOffsets, Draw, DrawFlags, ImageFormat, Layout, Margins, Orientation,
+    Pixels, SkinImage, StretchMode,
 };
 use jam_skin_format::jamps::{META_EXTENSIONS, META_LICENSE, META_VERSION};
 use jam_skin_format::xml::{
@@ -178,6 +180,8 @@ struct ImageSpec {
     fg: Vec<u32>,
     bg: Vec<u32>,
     margins: [u32; 4],
+    /// Inhaltsabstände (W-4)
+    content: [u32; 4],
     vertical: bool,
     stretch: StretchMode,
 }
@@ -218,17 +222,21 @@ fn image_spec(e: &Element, dir: &Path, colors: &BTreeMap<String, u32>) -> Result
     }
     fg.resize(n, fg[0]);
     bg.resize(n, bg[0]);
-    let margins = match e.get_attr("margins") {
-        Some(m) => {
-            let v: Vec<u32> = m
-                .split(',')
-                .map(|x| x.trim().parse::<u32>())
-                .collect::<std::result::Result<_, _>>()
-                .map_err(|_| ctx(format!("Ränder „{m}“ ungültig")))?;
-            <[u32; 4]>::try_from(v).map_err(|_| ctx(format!("Ränder „{m}“: vier Werte")))?
+    let four = |a: &str| -> Result<[u32; 4]> {
+        match e.get_attr(a) {
+            Some(m) => {
+                let v: Vec<u32> = m
+                    .split(',')
+                    .map(|x| x.trim().parse::<u32>())
+                    .collect::<std::result::Result<_, _>>()
+                    .map_err(|_| ctx(format!("Ränder „{m}“ ungültig")))?;
+                <[u32; 4]>::try_from(v).map_err(|_| ctx(format!("Ränder „{m}“: vier Werte")))
+            }
+            None => Ok([0; 4]),
         }
-        None => [0; 4],
     };
+    let margins = four("margins")?;
+    let content = four("content")?;
     let stretch = match e.get_attr("stretch").unwrap_or("stretch") {
         s if s.eq_ignore_ascii_case("tile") => StretchMode::Tile,
         s if s.eq_ignore_ascii_case("center") => StretchMode::Center,
@@ -240,6 +248,7 @@ fn image_spec(e: &Element, dir: &Path, colors: &BTreeMap<String, u32>) -> Result
         fg,
         bg,
         margins,
+        content,
         vertical: e
             .get_attr("orientation")
             .is_some_and(|o| o.eq_ignore_ascii_case("vertical")),
@@ -301,6 +310,12 @@ fn build_image(spec: &ImageSpec, svgs: &BTreeMap<PathBuf, String>, dpi: u32) -> 
                 top: m(spec.margins[1]),
                 right: m(spec.margins[2]),
                 bottom: m(spec.margins[3]),
+            },
+            content_offsets: ContentOffsets {
+                left: m(spec.content[0]) as i32,
+                top: m(spec.content[1]) as i32,
+                right: m(spec.content[2]) as i32,
+                bottom: m(spec.content[3]) as i32,
             },
             ..Layout::default()
         }),
@@ -531,7 +546,8 @@ mod tests {
               <colors><color id="Accent1" value="#F5622D"/><color id="Text" value="#DADADA"/></colors>
               <preview svg="p.svg"/>
               <layout name="Schema" file="Schema.xml"/>
-              <image name="Knopf" svg="k.svg" size="10,8" fg="Text,Accent1" margins="2,2,2,2"/>
+              <image name="Knopf" svg="k.svg" size="10,8" fg="Text,Accent1" margins="2,2,2,2"
+                     content="0,3,0,2"/>
             </theme>"##,
         )
         .unwrap();
@@ -576,6 +592,9 @@ mod tests {
         let px2 = b2.pixels.as_ref().unwrap();
         assert_eq!((px2.width, px2.height), (40, 16));
         assert_eq!(b2.layout.unwrap().margins.left, 4);
+        // W-4: Inhaltsabstände umgerechnet wie die Ränder
+        assert_eq!(a.layout.unwrap().content_offsets.top, 3);
+        assert_eq!(b2.layout.unwrap().content_offsets.top, 6);
         assert_eq!(b2.xdpi, Some(192));
         let (_, set) = jam_skin_format::xml::read_any(
             &l.skin.get(ResourceKind::ImageSet, "Knopf").unwrap().data,

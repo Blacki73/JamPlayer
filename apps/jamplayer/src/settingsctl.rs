@@ -78,6 +78,10 @@ impl FormWindow {
             device_all: self.settings.output_device_all,
             playback: self.live.as_ref().map(|l| l.session.player().playback()),
             volume_step: self.settings.volume_step,
+            volume_curve: self
+                .live
+                .as_ref()
+                .map(|l| l.session.player().dsp().volume_curve),
             skins: self.skin_list(),
             skin: self.skin_path.clone(),
             lang: i18n::lang(),
@@ -227,6 +231,15 @@ impl FormWindow {
                 self.settings.volume_step = v;
                 self.apply_volume_step();
             }
+            // W-1: sofort; gespeichert mit den Klangeinstellungen der Sitzung
+            Change::VolumeCurve(c) => {
+                if let Some(l) = self.live.as_ref() {
+                    let p = l.session.player();
+                    let mut d = p.dsp();
+                    d.volume_curve = c;
+                    p.set_dsp(d);
+                }
+            }
             Change::Skin(path) => {
                 r = self.switch_skin(&path);
                 let look = self.form.menu_look();
@@ -243,6 +256,8 @@ impl FormWindow {
             Change::Language(l) => {
                 i18n::set_lang(l);
                 self.settings.language = Some(l.code().to_owned());
+                // Antwort 543: Datum der Podcast-Folgen im Format der Sprache
+                self.pc_refresh_progress();
                 // Texte des Dialogs neu (Gerätename „Standard“ usw.)
                 let model = self.settings_model();
                 if let Some(p) = self.prefs.as_mut() {

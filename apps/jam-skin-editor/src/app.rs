@@ -295,6 +295,24 @@ impl Chooser {
     }
 }
 
+/// BUG-105: Endungen der Skins, die der Editor öffnet (`.jamps` zuerst).
+pub const SKIN_EXTENSIONS: [&str; 5] = ["jamps", "acs5", "acs4", "acs3", "acs"];
+
+/// Ist `p` eine Skin-Datei (Endung aus [`SKIN_EXTENSIONS`], Groß-/Kleinschreibung egal)?
+pub fn is_skin_file(p: &std::path::Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SKIN_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// Filter der Dateiauswahl „Skin öffnen“: Skins, dann alle Dateien.
+pub fn open_filters() -> Vec<chooser::FileFilter> {
+    vec![
+        chooser::FileFilter::extensions(tr("chooser.filter.skins"), &SKIN_EXTENSIONS),
+        chooser::FileFilter::all(tr("chooser.filter.all")),
+    ]
+}
+
 /// Flächen des Fensters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Areas {
@@ -1231,8 +1249,14 @@ impl Editor {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let title = tr("chooser.title").to_owned();
+        // BUG-105: Skins (auch `.jamps`) voreingestellt, daneben alle Dateien
+        let filters = open_filters();
         std::thread::spawn(move || {
-            let _ = tx.send(chooser::choose(ChooseKind::Files, &title));
+            let _ = tx.send(chooser::choose_filtered(
+                ChooseKind::Files,
+                &title,
+                &filters,
+            ));
         });
         self.chooser = Some(Chooser::Open(rx));
     }
@@ -2274,14 +2298,7 @@ impl WindowContent for Editor {
 
     fn dropped(&mut self, paths: Vec<PathBuf>) -> Reaction {
         // Skins öffnen, alle anderen Dateien als Ressourcen importieren (Z3)
-        let is_skin = |p: &PathBuf| {
-            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                ["acs5", "acs4", "acs3", "acs"]
-                    .iter()
-                    .any(|x| e.eq_ignore_ascii_case(x))
-            })
-        };
-        if let Some(p) = paths.iter().find(|p| is_skin(p)) {
+        if let Some(p) = paths.iter().find(|p| is_skin_file(p)) {
             return self.guarded(After::Open(p.clone()));
         }
         if paths.is_empty() || self.model.is_none() {

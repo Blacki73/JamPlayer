@@ -401,8 +401,9 @@ impl Playlist {
                 .collect();
             self.entries = idx.iter().filter_map(|&i| old[i].take()).collect();
         } else if key == SortKey::Date {
+            // BUG-104: nach dem Zeitpunkt, nicht nach dem Text
             self.entries.sort_by(|a, b| match (&a.date, &b.date) {
-                (Some(x), Some(y)) => dir(x.cmp(y)),
+                (Some(x), Some(y)) => dir(crate::date::date_cmp(x, y)),
                 (Some(_), None) => Ordering::Less,
                 (None, Some(_)) => Ordering::Greater,
                 (None, None) => Ordering::Equal,
@@ -548,7 +549,10 @@ fn compare(a: &Entry, b: &Entry, key: SortKey) -> Ordering {
                 .unwrap_or_default(),
         )
         .then(start(a).cmp(&start(b))),
-        SortKey::Date => opt_cmp(&a.date, &b.date),
+        SortKey::Date => match (&a.date, &b.date) {
+            (Some(x), Some(y)) => crate::date::date_cmp(x, y),
+            _ => opt_cmp(&a.date, &b.date),
+        },
     }
 }
 

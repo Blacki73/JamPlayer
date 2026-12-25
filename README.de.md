@@ -27,7 +27,7 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JAM|Player ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.14.1 (Alpha).** Änderungen je Version:
+Status: **Testversion 0.14.2 (Alpha).** Änderungen je Version:
 [CHANGELOG.md](CHANGELOG.md) · Plan: [docs/PLAN.md](docs/PLAN.md) · Cleanroom-Regeln:
 [docs/cleanroom/PROCESS.md](docs/cleanroom/PROCESS.md) · Build: [BUILD.md](BUILD.md) ·
 Prüflisten der Testversionen: [docs/pruefliste.md](docs/pruefliste.md)
@@ -84,19 +84,19 @@ einer Kopie der Musiksammlung testen.**
 Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das andere.
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.14.1-1_amd64.deb` (Player). Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.14.2-1_amd64.deb` (Player). Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
   Konverter, vorgeschlagen `fluid-soundfont-gm` (SoundFont für MIDI). Der Skin-Editor:
-  `sudo apt install ./jamplayer-skin-editor_0.14.1-1_amd64.deb`
+  `sudo apt install ./jamplayer-skin-editor_0.14.2-1_amd64.deb`
   (Menüeintrag „JAM|Player Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
   Zwischenablage). Beide lassen sich zusammen installieren.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.14.1-x86_64.AppImage`, dann
-  direkt starten; der Skin-Editor ist `JamSkinEditor-0.14.1-x86_64.AppImage`. Die Schriften
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.14.2-x86_64.AppImage`, dann
+  direkt starten; der Skin-Editor ist `JamSkinEditor-0.14.2-x86_64.AppImage`. Die Schriften
   sind jeweils enthalten.
-- Die vier Pakete der Testversion 0.14.1 (dazu `JAMDark-0.14.1.jamps`): `jamplayer_0.14.1-1_amd64.deb`,
-  `jamplayer-skin-editor_0.14.1-1_amd64.deb`, `JamPlayer-0.14.1-x86_64.AppImage`,
-  `JamSkinEditor-0.14.1-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
+- Die vier Pakete der Testversion 0.14.2 (dazu `JAMDark-0.14.2.jamps`): `jamplayer_0.14.2-1_amd64.deb`,
+  `jamplayer-skin-editor_0.14.2-1_amd64.deb`, `JamPlayer-0.14.2-x86_64.AppImage`,
+  `JamSkinEditor-0.14.2-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
   eingebundenen Bibliotheken: `/usr/share/doc/<paket>/THIRD-PARTY` bzw. im AppImage unter
   `usr/share/doc/`.
 - Selbst bauen: `make dist` (Pakete unter `dist/`; Rust ab 1.95), siehe [BUILD.md](BUILD.md).
@@ -213,6 +213,8 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   Hauptfenster loslassen (auch unter Wayland) oder das Hauptmenü nutzen. Unter Wayland Ablösen
   nur über das Menü. Lagen, Größen und der Andockzustand
   bleiben in der Sitzung.
+- **Lautstärkeregler:** Einstellungen › Wiedergabe › „Lautstärkeregler“ wählt den Verlauf: logarithmisch (Standard), linear oder gehörrichtig.
+- **Lesezeichen** zeigen ihren Typ (Datei, Podcast, Radio) und lassen sich über das Hauptmenü („Lesezeichen entfernen“) oder mit Entf im Bibliotheksreiter „Lesezeichen“ entfernen.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.
@@ -275,7 +277,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 ## Skin-Editor
 
 Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JAM|Player
-Skin-Editor“) bzw. `JamSkinEditor-0.14.1-x86_64.AppImage [DATEI]`; `--help`, `--version`.
+Skin-Editor“) bzw. `JamSkinEditor-0.14.2-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
 Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`. `--scale auto|PROZENT` setzt die Skalierung; ohne Angabe gilt die Einstellung `ui_scale` des Players.

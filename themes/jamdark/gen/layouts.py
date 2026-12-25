@@ -770,7 +770,8 @@ def theme_xml():
     add('ML.Index', 'shapes/ml-index.svg', '40,30', '', '4,4,4,4')
     add('ML.IndexCell', 'shapes/ml-cell.svg', '40,20', 'bg="none,Hover,Accent1,Accent1L"',
         '6,6,6,6')
-    add('ML.ColumnHeader', 'shapes/ml-header.svg', '40,24', '', '6,6,6,6')
+    # W-4/W-5 (0.14.2): Spaltenköpfe 10 px höher (Inhaltsabstand oben und unten 5), Text 8 px vom Rand
+    add('ML.ColumnHeader', 'shapes/ml-header.svg', '40,24', 'content="8,5,8,5"', '6,6,6,6')
     # N6: Einzelbild 1 = wirksamer Filter (Akzentfarbe, skin-library.md §3a)
     add('ML.Filter', 'shapes/ml-filter.svg', '10,10', 'fg="Disabled,Accent1"')
     add('Scroll.Track', 'shapes/scroll-track.svg', '24,8', '', '2,0,2,0')

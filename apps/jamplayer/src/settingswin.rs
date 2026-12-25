@@ -53,6 +53,18 @@ pub const SETTINGS_SIZE: (u32, u32) = (580, 450);
 /// Abstand zum Hauptfenster beim ersten Öffnen.
 pub const SETTINGS_OFFSET: (i32, i32) = (60, 30);
 
+/// W-1: Kennlinien des Lautstärkereglers zur Wahl (logarithmisch ist die Vorgabe).
+pub const CURVES: [jam_dsp::VolumeCurve; 3] = [
+    jam_dsp::VolumeCurve::Logarithmic,
+    jam_dsp::VolumeCurve::Linear,
+    jam_dsp::VolumeCurve::Loudness,
+];
+
+/// Stelle der Kennlinie `c` in [`CURVES`].
+fn curve_index(c: jam_dsp::VolumeCurve) -> usize {
+    CURVES.iter().position(|x| *x == c).unwrap_or(0)
+}
+
 /// Überblendungen zur Wahl (ms).
 pub const CROSSFADES: [u32; 6] = [0, 500, 1000, 2000, 3000, 5000];
 /// Pausen zwischen Titeln zur Wahl (ms).
@@ -139,6 +151,8 @@ pub enum RowId {
     Crossfade,
     Gap,
     VolumeStep,
+    /// W-1 (0.14.2): Kennlinie des Lautstärkereglers
+    VolumeCurve,
     /// Formate (F4): Zielrate DSD → PCM, SoundFont für MIDI
     DsdRate,
     /// „DSD +6 dB“ (F6c)
@@ -275,6 +289,8 @@ pub enum Change {
     DeviceAll(bool),
     Playback(PlaybackSettings),
     VolumeStep(u32),
+    /// W-1: Kennlinie des Lautstärkereglers (sofort, in der Sitzung gespeichert)
+    VolumeCurve(jam_dsp::VolumeCurve),
     Skin(PathBuf),
     Language(Lang),
     /// Skalierung in Prozent (0 = automatisch, D2)
@@ -333,6 +349,8 @@ pub struct Model {
     /// Übergänge und ReplayGain; `None` ohne Sitzung (ausgegraut)
     pub playback: Option<PlaybackSettings>,
     pub volume_step: u32,
+    /// W-1: Kennlinie des Lautstärkereglers (`None` ohne Sitzung)
+    pub volume_curve: Option<jam_dsp::VolumeCurve>,
     pub skins: Vec<PathBuf>,
     pub skin: Option<PathBuf>,
     pub lang: Lang,
@@ -427,6 +445,7 @@ impl Default for Model {
             device_all: false,
             playback: None,
             volume_step: jam_session::settings::DEFAULT_VOLUME_STEP,
+            volume_curve: None,
             skins: Vec::new(),
             skin: None,
             lang: Lang::De,
@@ -619,6 +638,19 @@ impl Model {
                             index: nearest(&jam_session::settings::VOLUME_STEPS, self.volume_step),
                         },
                         enabled: true,
+                    },
+                    Row {
+                        id: RowId::VolumeCurve,
+                        label: tr("set.volume_curve"),
+                        kind: Kind::Choice {
+                            options: vec![
+                                tr("set.vc.log").into(),
+                                tr("set.vc.linear").into(),
+                                tr("set.vc.loudness").into(),
+                            ],
+                            index: curve_index(self.volume_curve.unwrap_or_default()),
+                        },
+                        enabled: self.volume_curve.is_some(),
                     },
                     Row {
                         id: RowId::DsdRate,
@@ -949,6 +981,12 @@ impl Model {
                 let steps = jam_session::settings::VOLUME_STEPS;
                 self.volume_step = steps[cycle(steps.len(), nearest(&steps, self.volume_step))];
                 Change::VolumeStep(self.volume_step)
+            }
+            RowId::VolumeCurve => {
+                let c = self.volume_curve?;
+                let next = CURVES[cycle(CURVES.len(), curve_index(c))];
+                self.volume_curve = Some(next);
+                Change::VolumeCurve(next)
             }
             RowId::DsdRate => {
                 let k = nearest(&DSD_PCM_RATES, self.formats.dsd_pcm_rate);

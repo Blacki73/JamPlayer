@@ -527,6 +527,13 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
 
+## Meilenstein Testversion v0.14.2 (Freigabe vorbereitet t142-n2)
+
+| Schritt | Inhalt |
+|---|---|
+| **N1** *(erledigt, t142-n1)* | Prüfliste 0.14.1: BUG-100 bis BUG-105 (Lesezeichen, Podcasts, Skin-Editor `.jamps`), Wünsche W-1 bis W-4 (Lautstärkeregler, Datum und Dauer der Folgen, Lesezeichen-Typ, Spaltenköpfe JAM Dark); BUG-099 abgesichert |
+| **N2** *(erledigt, t142-n2)* | Antwort 543 (Datum der Folgen in Ortszeit, Format nach Sprache); BUG-099 unter Wayland nachgestellt und behoben (Fenstergröße bei Faktor 2); Freigabe 0.14.2: Version, CHANGELOG, metainfo |
+
 ## Meilenstein Testversion v0.14.1 (Freigabe vorbereitet t141-n2)
 
 | Schritt | Inhalt |

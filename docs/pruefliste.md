@@ -7,6 +7,21 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.2
+
+Korrekturen und Wünsche aus der Prüfliste 0.14.1. Pakete in `dist/` mit 0.14.2 im Namen.
+
+- [ ] **JAM Dark abdocken (Wayland, 130 %):** Playlist einblenden, über das Menü abdocken: das Hauptfenster hat wieder die reine Player-Größe; auch nach einem Neustart mit abgedockter Playlist (BUG-099). Bitte notieren: Skalierung in den Einstellungen „Automatisch“ oder fest 130 %?
+- [ ] **Lesezeichen entfernen:** Hauptmenü › „Lesezeichen entfernen“ bzw. in der Bibliothek Reiter „Lesezeichen“ › Entf (mit Rückfrage) (BUG-102).
+- [ ] **Radio-Lesezeichen:** heißen wie der Sender, erscheinen in der Bibliothek; alte Lesezeichen mit kryptischem Namen sind umbenannt (BUG-100).
+- [ ] **Podcast-Lesezeichen:** „Folgentitel – Podcast“, erscheinen in der Bibliothek (BUG-101).
+- [ ] **Typ der Lesezeichen:** Datei/Podcast/Radio rechts im Menü und in der Spalte „Labels“ der Bibliothek.
+- [ ] **Podcast-Wiedergabe:** der Player zeigt den Titel der laufenden Folge (BUG-103).
+- [ ] **Podcast-Playlist:** nach Erscheinungsdatum sortiert; zweite Zeile zeigt Datum (TT.MM.JJJJ) und Dauer (BUG-104).
+- [ ] **Skin-Editor:** „Öffnen“ zeigt `.jamps`; `JAMDark-0.14.2.jamps` lässt sich öffnen, auch per Ziehen (BUG-105).
+- [ ] **Lautstärkeregler:** Einstellungen › Wiedergabe › „Lautstärkeregler“: logarithmisch / linear / gehörrichtig, wirkt sofort.
+- [ ] **JAM Dark:** Spaltenköpfe der Bibliothek höher.
+
 ## Prüfliste 0.14.1
 
 Korrekturen aus den Nachträgen zu 0.14.0. Pakete in `dist/` mit 0.14.1 im Namen.

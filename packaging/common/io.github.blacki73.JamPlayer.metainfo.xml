@@ -18,6 +18,9 @@
     <binary>jamplayer</binary>
   </provides>
   <releases>
+    <release version="0.14.2" date="2026-12-25">
+      <description><p>Testversion 0.14.2: Lesezeichen lassen sich entfernen, zeigen ihren Typ (Datei, Podcast, Radio) und heißen bei Radio und Podcasts nach Sender bzw. Folge; Podcast-Folgen erscheinen mit Titel im Player, sortiert nach Erscheinungsdatum und mit Datum und Dauer in der Playlist; Lautstärkeregler logarithmisch, linear oder gehörrichtig wählbar; unter Wayland mit Skalierung behalten die Fenster ihre Größe (Abdocken der Playlist); JAM Dark mit höheren Spaltenköpfen.</p></description>
+    </release>
     <release version="0.14.1" date="2026-12-25">
       <description><p>Testversion 0.14.1: In M5 übernimmt die Bibliothek nach dem Abdocken der Playlist den Platz; Strg+Ziehen der abgelösten Playlist auf das Hauptfenster dockt sie an, auch unter Wayland; Bildlaufleisten in Listen, Tabellen und Bäumen (JAM Dark mit dunklen Leisten); fehlende Zeichen wie die Bewertungssterne kommen aus einer Systemschrift statt als Kästchen.</p></description>
     </release>

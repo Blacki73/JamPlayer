@@ -583,6 +583,34 @@ fn menus() {
     assert!(e.state_text().contains("undo=Play duplizieren"));
 }
 
+/// BUG-105: Die Dateiauswahl „Skin öffnen“ zeigt `.jamps` (Filter „Skins“ voreingestellt,
+/// daneben alle Dateien); eine abgelegte `.jamps` (auch mit Version im Namen) wird geöffnet.
+#[test]
+fn jamps_in_open_dialog_and_drop() {
+    let f = open_filters();
+    for p in ["*.jamps", "*.JAMPS", "*.acs5", "*.acs4", "*.acs3"] {
+        assert!(
+            f[0].patterns.iter().any(|x| x == p),
+            "{p}: {:?}",
+            f[0].patterns
+        );
+    }
+    assert_eq!(f[1].patterns, ["*"]);
+    assert!(is_skin_file(Path::new("/x/JAMDark-0.14.1.jamps")));
+    assert!(is_skin_file(Path::new("/x/Alt.ACS5")));
+    assert!(!is_skin_file(Path::new("/x/bild.png")));
+    let skin = read_skin(&testskin::acs5()).unwrap().skin;
+    let bytes = jam_skin_format::write_jamps(&skin, &[5; 16]).unwrap().data;
+    let src = tmp("JAMDark-0.14.1.jamps");
+    std::fs::write(&src, &bytes).unwrap();
+    let mut e = Editor::new();
+    e.state_file = None;
+    e.dropped(vec![src.clone()]);
+    let m = e.model.as_ref().expect("geöffnet");
+    assert_eq!(m.path, src);
+    assert!(matches!(m.format, ContainerFormat::Jamps { .. }));
+}
+
 /// J1 (`jamps-format.md` §5, Testfälle 2 und 6): `.jamps` öffnen und als `.jamps` speichern
 /// (Erweiterung bleibt); „Als ACS5 exportieren“ entfernt `jam.LevelMeter`, meldet es und lässt
 /// den geöffneten Skin unverändert; erforderliche Erweiterung: Export abgelehnt.
