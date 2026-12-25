@@ -1,8 +1,8 @@
-# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.3)
+# Spec: Mitgelieferter Standard-Skin „JAM Dark“ (`JAMDark.jamps`, v0.4)
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
 
-**Änderungen:** v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
+**Änderungen:** v0.4: Bildlaufleisten (§5 Nr. 7, BUG-097). v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
 
 ## Quellen
 - Wunsch und Entscheidungen des Projektinhabers vom 2026-12-25:
@@ -105,6 +105,12 @@ nur das Schema tauschen.
 5. **Schnellinfo (`QFI`), Infobox, Taskleisten-/Tray-Steuerung (`TrayControl`), Visualisierung:**
    im selben Stil.
 6. **Menübilder (`MenuImages`)** für das Hauptmenü und die Kontextmenüs.
+7. **Bildlaufleisten** (v0.4, BUG-097): Playlist (`ScrollBar`), Bibliothekstabelle (senkrecht und
+   waagerecht) und Gruppierungsbaum (senkrecht) mit denselben Bildern, 8 px breit:
+   - Spur in Grund Fenster `#1B1B1E` (abgesetzt von der Listenfläche `#222226`);
+   - Schieber als abgerundeter Balken (5 px, 1,5 px Abstand zum Rand) in Text zweitrangig
+     `#8E8E94`, damit er auf Spur und Liste deutlich sichtbar ist (vorher Linienfarbe
+     `#303036`: auf der Fläche kaum zu sehen).
 
 Alle Knöpfe und Elemente brauchen die Zustände normal, Hover, gedrückt, deaktiviert und an, wo es
 passt.

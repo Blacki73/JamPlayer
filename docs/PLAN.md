@@ -527,6 +527,13 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
 
+## Meilenstein Testversion v0.14.1 (Freigabe vorbereitet t141-n2)
+
+| Schritt | Inhalt |
+|---|---|
+| **N1** *(erledigt, t141-n1)* | BUG-095 (M5 abdocken, Muster), BUG-096 (Strg+Ziehen unter Wayland), BUG-097 (Bildlaufleisten), BUG-098 (Ersatzschrift) |
+| **N2** *(erledigt, t141-n2)* | BUG-095 mit echtem M5 (SplitView mit einem Kind, §7.14 v0.6), BUG-098 je Zeichen (§3 v0.24), Vermerk BUG-096; Freigabe 0.14.1: Version, CHANGELOG, metainfo |
+
 ## Meilenstein Testversion v0.14.0 „Bibliothek“ (Freigabe vorbereitet t14-rel)
 
 | Schritt | Inhalt |

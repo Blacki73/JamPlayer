@@ -530,6 +530,12 @@ legt zwischen beide eine **Teilerspur** (Hilfe `layout_splitview`: „fixed mode
 - Ohne `TextureSplitter` oder mit leerem Bild ist die Spur 0 dick [UNBESTÄTIGT].
 - Beide Kinder `laClient` („float mode“), ein Kind unsichtbar oder mehr als zwei Kinder: wie ein
   einfacher Container [UNBESTÄTIGT für „float mode“].
+- **Ein Kind übrig (v0.6, Antwort 539):** Ist von zwei Kindern nur eines sichtbar – auch wenn der
+  andere ein leerer oder wegen Abdockens verborgener `LayoutDockSite` ist –, bekommt das sichtbare
+  Kind den ganzen Inhalt des SplitView, die Teilerspur entfällt, und `SizeMinimal` des verborgenen
+  Kinds zählt nicht zur Mindestgröße. Beispiel M5: `LayoutDockSite1` (ml) und `LayoutDockSite`
+  (playlistframe, `AlignmentLevel` 1), beide laClient; nach dem Abdocken der Playlist füllt `ml`
+  die ganze Breite.
 
 Beobachtet (Bliss 4K, `TextureSplitter` → 1×37, oben 4 Zeilen (222, 226, 226), darunter
 (64, 64, 64), Ränder A 0,0,0,35):

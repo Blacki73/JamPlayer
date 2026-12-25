@@ -1115,6 +1115,14 @@ impl Form {
     /// und der Nachbar nimmt den Platz ein (M5); ohne Nachbar verliert es die Höhe (Messa).
     pub fn docked_beside_neighbor(&self, name: &str) -> Option<bool> {
         let site = self.docked_node(name)?;
+        Some(self.beside_slot(site).is_some())
+    }
+
+    /// BUG-095: Spalte des Dock-Bereichs `site` neben einem Nachbarbereich – der Bereich selbst
+    /// oder der Vorfahr, dessen Geschwister links oder rechts daneben liegt (wie
+    /// [`Form::docked_beside_neighbor`]); `None` ohne Nachbar. Alles zwischen `site` und der
+    /// Spalte liegt über oder unter dem Bereich und gehört zu ihm.
+    fn beside_slot(&self, site: usize) -> Option<usize> {
         let r = self.nodes[site].rect;
         let mut cur = site;
         while let Some(p) = self.nodes[cur].parent {
@@ -1129,11 +1137,11 @@ impl Form {
                     && (n.rect.right() <= r.x || n.rect.x >= r.right())
             });
             if beside {
-                return Some(true);
+                return Some(cur);
             }
             cur = p;
         }
-        Some(false)
+        None
     }
 
     /// D0a (BUG-061): wie [`Form::undock`], dazu wird der leere Dock-Bereich verborgen, damit
@@ -1141,10 +1149,30 @@ impl Form {
     /// [`Form::set_docked_shown`] zeigt ihn wieder.
     pub fn undock_hiding_site(&mut self, form: &str) -> bool {
         let node = self.docked_node(form);
+        // BUG-095: Spalte neben dem Nachbarn, im Layout vor dem Abdocken bestimmt
+        let slot = node.and_then(|i| self.beside_slot(i));
         if !self.undock_only(form) {
             return false;
         }
-        if let Some(i) = node {
+        if let (Some(i), Some(slot)) = (node, slot) {
+            // BUG-095 (M5, Antwort 536): Liegt ein Nachbar daneben, wird die ganze Spalte des
+            // Bereichs verborgen – auch Behälter mit Bild, Knöpfen, fester Größe, Seiten einer
+            // `LayoutTabbedGroup` oder per Binding gesteuerter Sichtbarkeit –, damit der Nachbar
+            // den Platz bekommt. Andocken ([`Form::set_docked_shown`]) gibt sie zurück.
+            self.vis_override.insert(i, false);
+            let mut hidden = Vec::new();
+            let mut cur = i;
+            while cur != slot {
+                let Some(p) = self.nodes[cur].parent else {
+                    break;
+                };
+                self.vis_override.insert(p, false);
+                hidden.push(p);
+                cur = p;
+            }
+            self.refresh_bindings();
+            self.undock_hidden.insert(i, hidden);
+        } else if let Some(i) = node {
             self.vis_override.insert(i, false);
             self.refresh_bindings();
             // BUG-082 (M5): Elternbereiche, die dadurch leer sind und nichts zeigen, ebenfalls
@@ -2595,6 +2623,34 @@ impl Form {
             .collect()
     }
 
+    /// BUG-095 (`skin-layout.md` §7.14 v0.6, Antwort 539): Kinder von `i`, die angeordnet werden
+    /// und Platz brauchen. Bei einem `LayoutSplitView` mit zwei sichtbaren Kindern zählt ein
+    /// leerer `LayoutDockSite` (kein Formular angedockt, z. B. nach dem Abdocken in M5) nicht:
+    /// das andere Kind bekommt den ganzen Inhalt, keine Teilerspur, sein `SizeMinimal` zählt
+    /// nicht zur Mindestgröße.
+    fn layout_items(&self, i: usize) -> Vec<usize> {
+        let mut items = self.visible_items(i);
+        if self.nodes[i].class.eq_ignore_ascii_case("LayoutSplitView") && items.len() == 2 {
+            let empty: Vec<usize> = items
+                .iter()
+                .copied()
+                .filter(|&c| self.is_empty_dock_site(c))
+                .collect();
+            if empty.len() == 1 {
+                items.retain(|c| !empty.contains(c));
+            }
+        }
+        items
+    }
+
+    /// Dock-Bereich ohne angedocktes Formular?
+    fn is_empty_dock_site(&self, c: usize) -> bool {
+        let n = &self.nodes[c];
+        n.kind == NodeKind::Background
+            && n.class.eq_ignore_ascii_case("LayoutDockSite")
+            && !self.docked.iter().any(|d| d.node == c)
+    }
+
     /// Richtung, in der die Client-Kinder von `i` liegen (§2.1 v0.11): `ldDefault` bei
     /// oben/unten nebeneinander, bei links/rechts untereinander, sonst die berechnete Richtung
     /// des Elternobjekts; an der Wurzel `layout` waagerecht.
@@ -2654,7 +2710,7 @@ impl Form {
                 .map_or((0, 0), |&c| self.preferred_size(c));
         }
         let mut items: Vec<usize> = self
-            .visible_items(i)
+            .layout_items(i)
             .into_iter()
             .filter(|&c| !self.nodes[c].background.unwrap_or_default().auto_hide)
             .collect();
@@ -2800,7 +2856,13 @@ impl Form {
             self.layout_controls(i);
             return;
         }
-        let mut items = self.visible_items(i);
+        let mut items = self.layout_items(i);
+        // BUG-095: ausgelassene Kinder (leerer Dock-Bereich im SplitView) ohne Fläche
+        for c in self.visible_items(i) {
+            if !items.contains(&c) {
+                self.layout_node(c, Rect::new(rect.x, rect.y, 0, 0));
+            }
+        }
         sort_for_layout(&self.nodes, &mut items);
         let mut r = rect;
         let mut clients = Vec::new();
@@ -2864,12 +2926,14 @@ impl Form {
         }
         // BUG-082 (M5): War das beim Abdocken verborgene Objekt das Client-Kind und bleibt
         // keines übrig, nimmt das innerste Randkind den frei gewordenen Platz ein (wie AIMP:
-        // „die Bibliothek nimmt die frei gewordene Breite ein“, Befund Spec-Team)
+        // „die Bibliothek nimmt die frei gewordene Breite ein“, Befund Spec-Team). BUG-095:
+        // ebenso, wenn es ein Randkind war (z. B. Playlist `laLeft`, Bibliothek `laRight` mit
+        // fester Breite) – sonst bliebe der Platz leer.
         if clients.is_empty() && !r.is_empty() {
-            let freed = self.nodes[i].items.iter().any(|&k| {
-                self.hidden_by_undock(k)
-                    && self.nodes[k].background.unwrap_or_default().alignment == Alignment::Client
-            });
+            let freed = self.nodes[i]
+                .items
+                .iter()
+                .any(|&k| self.hidden_by_undock(k));
             if let Some((c, cr)) = placed.last_mut().filter(|_| freed) {
                 match self.layout_background(*c).alignment {
                     Alignment::Left => cr.w += r.w,

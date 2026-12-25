@@ -6014,6 +6014,221 @@ fn about_dialog_stays_responsive() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// BUG-095 (N3, echtes M5, Xvfb): Natives ACS5 mit Playlist und Bibliothek im SplitView
+/// ([`testskin::M5Variant::Float`]). Über das Menü abgedockt (Testzugang
+/// `JAMPLAYER_TEST_COMMAND=pl.detach`) behält das Hauptfenster seine Größe, und das
+/// Playlist-Fenster liegt außen daneben statt über der Fläche, die `ml` übernommen hat
+/// (vorher an der alten Stelle: in M5 schwarz ohne Compositor, `ml` scheinbar abgeschnitten).
+/// Nach dem Neustart mit abgedockter Playlist ebenso.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn m5_detached_playlist_beside_main_window() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-m5n3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("m5.acs5");
+    std::fs::write(&skin, testskin::acs5_m5_variant(testskin::M5Variant::Float)).unwrap();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = |cmd: Option<&str>| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+        c.arg("--new-instance")
+            .arg("--session")
+            .arg(&session)
+            .arg("--skin")
+            .arg(&skin)
+            .stderr(std::fs::File::create(&log).unwrap());
+        if let Some(cmd) = cmd {
+            c.env("JAMPLAYER_TEST_COMMAND", cmd);
+        }
+        Kill(c.spawn().unwrap())
+    };
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let stop = |child: &mut Kill| {
+        let pid = child.0.id().to_string();
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let t = Instant::now();
+        let status = loop {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                break s;
+            }
+            assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status:?}\n{}", stderr());
+    };
+    let apart = |main: Window, pl: Window, what: &str| {
+        let m = geometry(&conn, main, root);
+        let p = geometry(&conn, pl, root);
+        let overlap_x = (m.0 + m.2 as i32).min(p.0 + p.2 as i32) - m.0.max(p.0);
+        let overlap_y = (m.1 + m.3 as i32).min(p.1 + p.3 as i32) - m.1.max(p.1);
+        assert!(
+            overlap_x <= 0 || overlap_y <= 0,
+            "{what}: Playlist {p:?} über dem Hauptfenster {m:?}\n{}",
+            stderr()
+        );
+        m
+    };
+    // 1. Lauf: Größe ohne Abdocken merken
+    let mut child = start(None);
+    let main = wait_win(&mut child, "JAM|Player");
+    std::thread::sleep(Duration::from_millis(600));
+    let (_, _, w0, h0) = geometry(&conn, main, root);
+    stop(&mut child);
+    let _ = std::fs::remove_file(&session);
+    // 2. Lauf: über das Menü abdocken
+    let mut child = start(Some("pl.detach"));
+    let main = wait_win(&mut child, "JAM|Player");
+    let pl = wait_win(&mut child, "Playlist");
+    std::thread::sleep(Duration::from_millis(600));
+    let m = apart(main, pl, "abgedockt");
+    assert_eq!((m.2, m.3), (w0, h0), "Hauptfenster behält seine Größe");
+    stop(&mut child);
+    // 3. Lauf: Neustart mit abgedockter Playlist
+    let mut child = start(None);
+    let main = wait_win(&mut child, "JAM|Player");
+    let pl = wait_win(&mut child, "Playlist");
+    std::thread::sleep(Duration::from_millis(600));
+    let m = apart(main, pl, "nach Neustart");
+    assert_eq!((m.2, m.3), (w0, h0), "nach Neustart gleiche Größe");
+    stop(&mut child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// BUG-096 (X11): Strg+Ziehen der abgelösten Playlist an ihrem oberen Rand (Griffzone) in die
+/// Mitte des Hauptfensters dockt sie an; dasselbe Ziehen ohne Strg verschiebt sie nur (dort
+/// ist keine Andockstelle).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn ctrl_drag_onto_main_window_docks_x11() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-ctrldock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_window()).unwrap();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_geom = |win: Window, what: &str, f: &dyn Fn((i32, i32, u32, u32)) -> bool| {
+        let t = Instant::now();
+        loop {
+            let g = geometry(&conn, win, root);
+            if f(g) {
+                return g;
+            }
+            assert!(t.elapsed() < TIMEOUT, "{what}: {g:?}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let (w0, h0) = testskin::WINDOW_SIZE;
+    let top = testskin::WINDOW_TOP;
+    let mut child = start_eq(&skin, &session, &[], &log);
+    let main = wait_win(&mut child, "JAM|Player");
+    std::thread::sleep(Duration::from_millis(400));
+    let (mx, my, _, _) = wait_geom(main, "Anfangsgröße", &|g| (g.2, g.3) == (w0, h0));
+    // Playlist durch Ziehen ablösen und etwas abseits ablegen
+    drag_by(&conn, root, (mx + 30, my + top + 20), (150, 60));
+    let pl = wait_win(&mut child, "Playlist");
+    wait_geom(main, "Hauptfenster ohne Playlist", &|g| g.3 == top as u32);
+    std::thread::sleep(Duration::from_millis(400));
+    // Ziel: Mitte des Hauptfensters (keine Andockstelle). Der Weg dorthin führt von rechts
+    // neben dem Hauptfenster heran, nicht über die Andockstelle unten (dort dockt schon das
+    // Einrasten an, BUG-083).
+    let target = (mx + w0 as i32 / 2, my + top / 2);
+    let aside = (mx + w0 as i32 + 40, my);
+    let grab = |what: &str| {
+        let g = geometry(&conn, pl, root);
+        eprintln!("test-gui: Playlist {what}: {g:?}");
+        (g.0 + 30, g.1 + 1)
+    };
+    let to = |from: (i32, i32), p: (i32, i32)| (p.0 + 30 - from.0, p.1 + 1 - from.1);
+    // 1. ohne Strg: zur Seite, dann in die Mitte – nur verschoben
+    let from = grab("abgelöst");
+    drag_by(&conn, root, from, to(from, aside));
+    let from = grab("daneben");
+    drag_by(&conn, root, from, to(from, target));
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(
+        find_titled(&conn, root, "Playlist").is_some(),
+        "ohne Strg angedockt: Hauptfenster {:?}, Ziel {target:?}\n{}",
+        geometry(&conn, main, root),
+        stderr()
+    );
+    assert_eq!(geometry(&conn, main, root).3, top as u32, "{}", stderr());
+    // 2. wieder zur Seite, dann mit Strg in die Mitte: angedockt
+    let from = grab("über dem Hauptfenster");
+    drag_by(&conn, root, from, to(from, aside));
+    let from = grab("daneben");
+    conn.set_input_focus(xproto::InputFocus::PARENT, pl, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    fake_key(&conn, root, XK_CONTROL_L, true);
+    std::thread::sleep(Duration::from_millis(200));
+    drag_by(&conn, root, from, to(from, target));
+    fake_key(&conn, root, XK_CONTROL_L, false);
+    wait_geom(main, "angedockt", &|g| g.3 == h0);
+    let t = Instant::now();
+    while find_titled(&conn, root, "Playlist").is_some() {
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "Fenster „Playlist“ bleibt\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// BUG-089: Wiederandocken durch Ziehen auch, wenn das abgelöste Fenster an seinem Rand
 /// (Griffzone „verschieben“ der Fensterschicht) gezogen wird und vorher kein Druck in seinen
 /// Inhalt ging – hier nach dem Neustart mit wiederhergestellter abgelöster Playlist.

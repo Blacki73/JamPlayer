@@ -2124,6 +2124,19 @@ impl WindowContent for FormWindow {
         }
     }
 
+    // BUG-096: Strg+Ziehen der abgelösten Playlist auf das Hauptfenster dockt sie an
+    fn dock_drag_source(&self, key: u64) -> bool {
+        key == winlayout::PL_KEY && self.playlist_detached()
+    }
+
+    fn dock_dropped(&mut self, key: u64) -> Reaction {
+        if self.dock_drag_source(key) {
+            self.dock_playlist()
+        } else {
+            Reaction::default()
+        }
+    }
+
     fn extra_pointer(&mut self, key: u64, event: PointerEvent) -> Reaction {
         // Kurzinfos (F6c) in abgelöster Playlist und Bibliothek
         let tip =
@@ -3483,14 +3496,40 @@ mod tests {
         }
         let (skin, _) = load_skin(&testskin::acs5_playlist()).unwrap();
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
-        win.set_opener(Box::new(|| {
+        let alive = std::sync::Arc::new(());
+        win.set_opener(Box::new(move || {
             let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
-            std::mem::forget(pipe);
+            idle_output(pipe, std::sync::Arc::downgrade(&alive));
             Ok(Session::new(p, 1))
         }));
         win.dropped(vec![dir.join("lieder")]);
         win.render((120, 250));
         (win, dir)
+    }
+
+    /// N4: Ausgabe ohne Gerät, die nichts abspielt, aber wie ein Gerät die nach Laden/Spulen/
+    /// Weiter veralteten Samples verwirft. Ohne sie wird nach dem ersten vollen Puffer kein
+    /// neuer Titel mehr hörbar (`TrackStarted`), und ob ein Sprung ankommt, hinge davon ab,
+    /// wie weit die Engine bis dahin geschrieben hat. Läuft, bis `alive` wegfällt (Fenster weg).
+    fn idle_output(mut pipe: jam_audio::OutputPipe, alive: std::sync::Weak<()>) {
+        std::thread::spawn(move || {
+            while alive.strong_count() > 0 {
+                pipe.pull(&mut []);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+    }
+
+    /// BUG-054 (H5e) / N4: der aktuelle Titel ist der hörbare – bis die Engine den Wechsel
+    /// meldet, heißt er noch wie der vorige. Wartet bis zu 5 s auf Titel `k` (Zeile der Playlist).
+    fn current_becomes(w: &mut FormWindow, k: usize) {
+        let start = std::time::Instant::now();
+        w.update();
+        while w.state().playlist_current != Some(k) && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+            w.update();
+        }
+        assert_eq!(w.state().playlist_current, Some(k));
     }
 
     fn titles(w: &FormWindow) -> Vec<String> {
@@ -3848,19 +3887,18 @@ mod tests {
         win.key(Key::Char('-'));
         win.key(Key::Char('-'));
         assert!((vol(&mut win) - 0.48).abs() < 1e-4);
-        // Leertaste im Stopp: abspielen (erster Titel wird aktuell; Zustandswechsel meldet
-        // der Ausgabeweg erst beim Abspielen, hier ohne Audio-Thread)
-        let current = |w: &mut FormWindow| w.session().unwrap().nav.current().map(|i| i.entry);
-        assert_eq!(current(&mut win), None);
+        // Leertaste im Stopp: abspielen, der erste Titel wird hörbar. N4: geprüft wird der
+        // hörbare Titel mit Wartehilfe – die Navigation folgt dem Decoder, der Titel vorausliest
+        // (in make ci war sie schon zwei weiter, „nächster“ landete wieder dort)
+        assert_eq!(win.state().playlist_current, None);
         win.key(Key::Space);
-        let first = current(&mut win);
-        assert!(first.is_some(), "Leertaste startet");
+        current_becomes(&mut win, 0);
         win.modifiers(KeyModifiers {
             ctrl: true,
             ..KeyModifiers::default()
         });
         win.key(Key::Right);
-        assert_ne!(current(&mut win), first, "Strg+→: nächster Titel");
+        current_becomes(&mut win, 1);
         win.modifiers(KeyModifiers::default());
         win.key(Key::Right);
         win.key(Key::Left);
@@ -4124,26 +4162,30 @@ mod tests {
             let s = &w.live.as_ref().unwrap().session;
             (s.nav.current(), s.enqueued())
         };
+        // N4: die Navigation folgt dem Decoder, der ohne Abnehmer der Ausgabe noch Titel
+        // vorausliest – verglichen wird daher je mit dem Stand nach der Aktion, nicht mit
+        // einem früher gelesenen (in make ci war der Decoder dazwischen einen weiter)
+        let planned = |w: &mut FormWindow| {
+            let s = &mut w.live.as_mut().unwrap().session;
+            s.nav.peek(jam_playlist::Advance::Auto, &s.playlists)
+        };
         let (cur, next) = sess(&win);
         let cur = cur.expect("spielt");
         assert!(next.is_some_and(|n| n != cur), "{next:?}");
         act(&mut win, "acPlayerRepeat");
         assert!(win.state().repeat, "Knopf sofort an");
-        assert_eq!(
-            sess(&win).1,
-            Some(cur),
-            "Titelwiederholung gilt am Ende dieses Titels"
-        );
+        let (cur, next) = sess(&win);
+        assert!(cur.is_some());
+        assert_eq!(next, cur, "Titelwiederholung gilt am Ende dieses Titels");
         act(&mut win, "acPlayerRepeat");
         assert!(!win.state().repeat);
-        assert_eq!(sess(&win).1, next);
+        let (cur, next) = sess(&win);
+        assert!(next.is_some() && next != cur, "{next:?}");
+        assert_eq!(next, planned(&mut win));
         act(&mut win, "acPlayerShuffle");
         assert!(win.state().shuffle, "Knopf sofort an");
-        let planned = {
-            let s = &mut win.live.as_mut().unwrap().session;
-            s.nav.peek(jam_playlist::Advance::Auto, &s.playlists)
-        };
-        assert_eq!(sess(&win).1, planned, "eingereiht nach dem neuen Modus");
+        let p = planned(&mut win);
+        assert_eq!(sess(&win).1, p, "eingereiht nach dem neuen Modus");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4341,13 +4383,14 @@ mod tests {
         );
         // ohne laufenden Titel nicht verfügbar
         assert!(!bm[2].enabled);
-        // Lesezeichen auf Titel 3 (wie von „Lesezeichen hinzufügen“ angelegt)
+        // Lesezeichen auf Titel 3 (wie von „Lesezeichen hinzufügen“ angelegt); N4: in der
+        // Mitte des 0,5 s langen Titels – hinter dem Ende ginge es zum nächsten weiter
         let session = &mut win.live.as_mut().unwrap().session;
         session.bookmarks.add(jam_playlist::Bookmark {
             name: "Mitte von Drei".into(),
             location: jam_playlist::Location::File(dir.join("lieder/3.wav")),
             range: None,
-            position: Duration::from_secs(2),
+            position: Duration::from_millis(250),
         });
         let bm = win.menu_items(MenuRequest::Button(
             jam_skin_engine::PopupMenu::Bookmarks,
@@ -4359,20 +4402,8 @@ mod tests {
             ["Mitte von Drei", "", "Lesezeichen hinzufügen"]
         );
         assert_eq!(bm[0].id, "bookmark:0");
-        // BUG-054 (H5e, R8): der aktuelle Titel ist der hörbare – bis der Wechsel gemeldet
-        // ist, kann er noch der vorige heißen (in make ci gesehen, auch vor H5e); jede Prüfung
-        // des aktuellen Titels wartet daher bis zu 5 s auf die Meldung
-        let current_becomes = |w: &mut FormWindow, k: usize| {
-            let start = std::time::Instant::now();
-            w.update();
-            while w.state().playlist_current != Some(k) && start.elapsed() < Duration::from_secs(5)
-            {
-                std::thread::sleep(Duration::from_millis(10));
-                w.update();
-            }
-            assert_eq!(w.state().playlist_current, Some(k));
-        };
-        // anderen Titel spielen, dann das Lesezeichen
+        // BUG-054 (H5e, R8): jede Prüfung des aktuellen Titels wartet auf die Meldung
+        // (`current_becomes`); anderen Titel spielen, dann das Lesezeichen
         win.commands.push(Command::PlayEntry(0));
         let mut r = Reaction::default();
         win.run_commands(&mut r);

@@ -751,3 +751,370 @@ fn wayland_about_stays_responsive() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failed.is_empty(), "{}", failed.join("\n\n"));
 }
+
+/// BUG-096: Oberfläche und lokale Lage des Zeigers nach dem letzten `wl_pointer.enter` bzw.
+/// `motion` im Protokoll von `WAYLAND_DEBUG` (`surface`: zuletzt betretene Oberfläche,
+/// wird fortgeschrieben).
+fn pointer_at(log: &str, surface: &mut Option<u32>) -> Option<(u32, (f64, f64))> {
+    let mut last = None;
+    for line in log.lines() {
+        if !line.contains("wl_pointer@") || line.contains(" -> ") {
+            continue;
+        }
+        let enter = line.contains(".enter(");
+        let Some((_, args)) = line
+            .split_once(".enter(")
+            .or_else(|| line.split_once(".motion("))
+        else {
+            continue;
+        };
+        let f: Vec<&str> = args.trim_end_matches(')').split(", ").collect();
+        let (x, y) = if enter {
+            if f.len() < 4 {
+                continue;
+            }
+            *surface = f[1]
+                .strip_prefix("wl_surface@")
+                .and_then(|s| s.parse().ok());
+            (f[2], f[3])
+        } else {
+            if f.len() < 3 {
+                continue;
+            }
+            (f[1], f[2])
+        };
+        if let (Some(s), Ok(x), Ok(y)) = (*surface, x.parse(), y.parse()) {
+            last = Some((s, (x, y)));
+        }
+    }
+    last
+}
+
+/// BUG-096: `wl_surface`- und `xdg_toplevel`-Nummern der Fenster in der Reihenfolge ihres
+/// Entstehens (aus `get_xdg_surface` und `get_toplevel`).
+fn toplevels(log: &str) -> Vec<(u32, u32)> {
+    let num = |s: &str, pre: &str| -> Option<u32> {
+        let i = s.find(pre)? + pre.len();
+        s[i..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()
+    };
+    let mut xdg = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for line in log.lines().filter(|l| l.contains(" -> ")) {
+        if line.contains(".get_xdg_surface(") {
+            if let (Some(x), Some(s)) = (num(line, "xdg_surface@"), num(line, "wl_surface@")) {
+                xdg.insert(x, s);
+            }
+        } else if line.contains(".get_toplevel(") {
+            let (Some(x), Some(t)) = (num(line, "xdg_surface@"), num(line, "xdg_toplevel@")) else {
+                continue;
+            };
+            if let Some(&s) = xdg.get(&x) {
+                out.push((s, t));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn pointer_and_toplevel_parser() {
+    let log = "[1.0]  -> xdg_wm_base@6.get_xdg_surface(new id xdg_surface@20, wl_surface@18)\n\
+               [1.1]  -> xdg_surface@20.get_toplevel(new id xdg_toplevel@21)\n\
+               [2.0] wl_pointer@17.enter(55, wl_surface@18, 40.00000000, 8.50000000)\n\
+               [2.1] wl_pointer@17.motion(99, 42.00000000, 9.00000000)\n";
+    assert_eq!(toplevels(log), vec![(18, 21)]);
+    let mut s = None;
+    assert_eq!(pointer_at(log, &mut s), Some((18, (42.0, 9.0))));
+    let more = "[3.0] wl_pointer@17.motion(1, 1.0, 2.0)\n";
+    assert_eq!(pointer_at(more, &mut s), Some((18, (1.0, 2.0))));
+}
+
+/// BUG-096: gestartete Prozesse (Xvfb, weston, Programm) und ihr Laufzeitordner.
+struct Spawned(Vec<Kill>, std::path::PathBuf);
+
+impl Drop for Spawned {
+    fn drop(&mut self) {
+        // in umgekehrter Reihenfolge beenden: erst das Programm, zuletzt Xvfb
+        while let Some(k) = self.0.pop() {
+            drop(k);
+        }
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+/// BUG-096: Keycode der Taste `keysym` in der Belegung des X-Servers.
+fn x_keycode(conn: &x11rb::rust_connection::RustConnection, keysym: u32) -> u8 {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    let setup = conn.setup();
+    let (min, max) = (setup.min_keycode, setup.max_keycode);
+    let map = conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let per = map.keysyms_per_keycode as usize;
+    let k = map
+        .keysyms
+        .chunks(per)
+        .position(|c| c.contains(&keysym))
+        .expect("Taste in der Belegung");
+    min + k as u8
+}
+
+/// BUG-096: Strg+Ziehen an der Titelleiste der abgelösten Playlist auf das Hauptfenster dockt
+/// sie unter Wayland an: internes Ziehen und Ablegen (`wl_data_device.start_drag`), Ablegen
+/// über dem Hauptfenster, Kennmarke gelesen (`wl_data_offer.receive` mit `text/plain`), das
+/// Playlist-Fenster geht zu. Ohne Strg verschiebt Ziehen das Fenster weiter
+/// (`xdg_toplevel.move`, kein Ziehen und Ablegen). weston headless hat kein Eingabegerät –
+/// der Test startet deshalb weston mit dem X11-Backend in einem eigenen Xvfb und gibt Maus
+/// und Strg per XTEST ein. Ohne Xvfb oder weston übersprungen.
+#[test]
+#[ignore = "braucht weston und Xvfb (make test-wayland)"]
+fn wayland_ctrl_drag_docks_playlist() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{self, ConnectionExt as _};
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    let have = |b: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {b}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("weston") || !have("Xvfb") {
+        eprintln!("test-wayland: weston oder Xvfb fehlt, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-dock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut procs = Spawned(Vec::new(), dir.clone());
+    // freie Anzeige für Xvfb
+    let n = (0..100)
+        .map(|k| 300 + (k + std::process::id()) % 300)
+        .find(|k| !std::path::Path::new(&format!("/tmp/.X11-unix/X{k}")).exists())
+        .unwrap();
+    let display = format!(":{n}");
+    procs.0.push(Kill(
+        Command::new("Xvfb")
+            .args([
+                display.as_str(),
+                "-screen",
+                "0",
+                "1024x768x24",
+                "-nolisten",
+                "tcp",
+            ])
+            .stderr(std::fs::File::create(dir.join("xvfb.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    let (conn, screen) = loop {
+        if let Ok(c) = x11rb::rust_connection::RustConnection::connect(Some(&display)) {
+            break c;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "Xvfb startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let root = conn.setup().roots[screen].root;
+    procs.0.push(Kill(
+        Command::new("weston")
+            .args([
+                "--backend=x11-backend.so",
+                "--socket=jam-dock",
+                "--use-pixman",
+                "--width=1000",
+                "--height=740",
+                "--idle-time=0",
+            ])
+            .env("DISPLAY", &display)
+            .env("XDG_RUNTIME_DIR", &dir)
+            .stderr(std::fs::File::create(dir.join("weston.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    while !dir.join("jam-dock").exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Lage des weston-Fensters auf dem X-Bildschirm
+    let start = Instant::now();
+    let (wwin, (ox, oy)) = loop {
+        let tree = conn.query_tree(root).unwrap().reply().unwrap();
+        let found = tree.children.iter().find_map(|&w| {
+            let g = conn.get_geometry(w).ok()?.reply().ok()?;
+            let a = conn.get_window_attributes(w).ok()?.reply().ok()?;
+            (g.width == 1000 && a.map_state == xproto::MapState::VIEWABLE)
+                .then_some((w, (i32::from(g.x), i32::from(g.y))))
+        });
+        if let Some(f) = found {
+            break f;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston-Fenster fehlt"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    conn.set_input_focus(xproto::InputFocus::PARENT, wwin, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let skin = dir.join("JAMDark.jamps");
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+    jam_tools::theme::build_to(&themes, &skin).unwrap();
+    let log = dir.join("player.txt");
+    let cfg = dir.join("cfg");
+    procs.0.push(Kill(
+        Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .arg("--no-session")
+            .arg("--skin")
+            .arg(&skin)
+            .env_remove("DISPLAY")
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env("WAYLAND_DISPLAY", "jam-dock")
+            .env("XDG_CONFIG_HOME", cfg.join("config"))
+            .env("XDG_DATA_HOME", cfg.join("data"))
+            .env("XDG_CACHE_HOME", cfg.join("cache"))
+            .env("WAYLAND_DEBUG", "1")
+            .env("JAMPLAYER_TEST_COMMAND", "pl.detach")
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let text = || std::fs::read_to_string(&log).unwrap_or_default();
+    let start = Instant::now();
+    while toplevels(&text()).len() < 2 && start.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let tops = toplevels(&text());
+    assert!(tops.len() >= 2, "abgelöste Playlist fehlt: {tops:?}");
+    let (main_s, pl) = (tops[0].0, tops[1]);
+    let fake = |ty: u8, detail: u8, (x, y): (i32, i32)| {
+        let (x, y) = ((ox + x) as i16, (oy + y) as i16);
+        conn.xtest_fake_input(ty, detail, 0, root, x, y, 0).unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    // Lage beider Fenster: Zeiger über ein Raster führen, lokale Lage aus enter/motion
+    let mut seen = 0;
+    let mut surface = None;
+    let mut main_at = None;
+    let mut pl_origin = None;
+    'scan: for y in (20..720).step_by(40) {
+        for x in (20..980).step_by(40) {
+            fake(xproto::MOTION_NOTIFY_EVENT, 0, (x, y));
+            let t = text();
+            let new = &t[seen.min(t.len())..];
+            seen = t.len();
+            if let Some((s, (lx, ly))) = pointer_at(new, &mut surface) {
+                if s == main_s && main_at.is_none() {
+                    main_at = Some((x, y));
+                }
+                if s == pl.0 && pl_origin.is_none() {
+                    pl_origin = Some((x - lx as i32, y - ly as i32));
+                }
+            }
+            if main_at.is_some() && pl_origin.is_some() {
+                break 'scan;
+            }
+        }
+    }
+    let (Some(main_at), Some(po)) = (main_at, pl_origin) else {
+        panic!("Fenster nicht gefunden: Hauptfenster {main_at:?}, Playlist {pl_origin:?}");
+    };
+    eprintln!("test-wayland: Hauptfenster bei {main_at:?}, Playlist ab {po:?}");
+    // freie Stelle der Titelleiste (JAM Dark: Leiste 28 px hoch, Titel bis x = 212)
+    let grip = (po.0 + 240, po.1 + 14);
+    let ctrl = x_keycode(&conn, 0xffe3);
+    let moves = |t: &str| t.matches(&format!("xdg_toplevel@{}.move(", pl.1)).count();
+    let drags = |t: &str| t.matches(".start_drag(").count();
+    // 1. ohne Strg: Fenster verschieben wie bisher
+    fake(xproto::MOTION_NOTIFY_EVENT, 0, grip);
+    fake(xproto::BUTTON_PRESS_EVENT, 1, grip);
+    fake(xproto::MOTION_NOTIFY_EVENT, 0, (grip.0 + 5, grip.1 + 5));
+    fake(xproto::BUTTON_RELEASE_EVENT, 1, (grip.0 + 5, grip.1 + 5));
+    std::thread::sleep(Duration::from_millis(500));
+    let t = text();
+    assert!(moves(&t) >= 1, "ohne Strg kein xdg_toplevel.move");
+    assert_eq!(drags(&t), 0, "ohne Strg kein Ziehen und Ablegen");
+    // Lage nach dem Verschieben neu bestimmen
+    let seen = t.len();
+    let probe = (grip.0 + 6, grip.1 + 5);
+    fake(xproto::MOTION_NOTIFY_EVENT, 0, probe);
+    std::thread::sleep(Duration::from_millis(200));
+    let t = text();
+    let mut surface = None;
+    let grip = match pointer_at(&t[..], &mut surface).filter(|_| t.len() > seen) {
+        Some((s, (lx, ly))) if s == pl.0 => (probe.0 - lx as i32 + 240, probe.1 - ly as i32 + 14),
+        other => panic!("Zeiger nicht über der Playlist: {other:?}"),
+    };
+    // 2. Strg+Ziehen auf das Hauptfenster
+    let before = text().len();
+    fake(xproto::MOTION_NOTIFY_EVENT, 0, grip);
+    fake(xproto::KEY_PRESS_EVENT, ctrl, grip);
+    std::thread::sleep(Duration::from_millis(200));
+    fake(xproto::BUTTON_PRESS_EVENT, 1, grip);
+    std::thread::sleep(Duration::from_millis(200));
+    let steps = 12;
+    for i in 1..=steps {
+        let p = (
+            grip.0 + (main_at.0 - grip.0) * i / steps,
+            grip.1 + (main_at.1 - grip.1) * i / steps,
+        );
+        fake(xproto::MOTION_NOTIFY_EVENT, 0, p);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    fake(xproto::BUTTON_RELEASE_EVENT, 1, main_at);
+    fake(xproto::KEY_RELEASE_EVENT, ctrl, main_at);
+    let closed = format!("xdg_toplevel@{}.destroy()", pl.1);
+    let start = Instant::now();
+    while !text()[before..].contains(&closed) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let t = text();
+    let after = &t[before..];
+    let report = || {
+        let lines: Vec<&str> = after
+            .lines()
+            .filter(|l| l.contains("data_") || l.contains("xdg_toplevel") || l.contains("Warnung"))
+            .take(80)
+            .collect();
+        lines.join("\n")
+    };
+    assert_eq!(drags(after), 1, "kein start_drag:\n{}", report());
+    assert!(
+        after.contains(".receive(\"text/plain"),
+        "Kennmarke nicht gelesen:\n{}",
+        report()
+    );
+    assert!(
+        after.contains(&closed),
+        "Playlist nicht angedockt:\n{}",
+        report()
+    );
+    assert_eq!(
+        moves(after),
+        0,
+        "Strg+Ziehen verschiebt nicht:\n{}",
+        report()
+    );
+    drop(procs);
+}

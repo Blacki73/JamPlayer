@@ -7,6 +7,16 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.1
+
+Korrekturen aus den Nachträgen zu 0.14.0. Pakete in `dist/` mit 0.14.1 im Namen.
+
+- [ ] **M5 abdocken:** Hauptmenü › „Playlist abdocken“: die Bibliothek nimmt die ganze Breite ein, das Playlist-Fenster öffnet neben dem Hauptfenster; „Playlist andocken“ stellt die alte Aufteilung wieder her (BUG-095).
+- [ ] **Wiederandocken durch Ziehen (Wayland und X11):** abgelöste Playlist mit gedrückter **Strg** an der Titelzeile ziehen und über dem Hauptfenster loslassen → dockt an. Ohne Strg verschiebt Ziehen das Fenster wie bisher (BUG-096).
+- [ ] **JAM Dark:** Bibliothek mit dunklen senkrechten Bildlaufleisten in Tabelle und Baum (BUG-097).
+- [ ] **Messa:** Bewertung der Titel zeigt Sterne statt Kästchen (BUG-098).
+- [ ] **Andere Skins:** Symbole (z. B. in M5) sehen aus wie vorher (Ersatzschrift gilt nur für fehlende Zeichen in Textschriften).
+
 ## Prüfliste 0.14.0
 
 Für den Projektinhaber vor der Freigabe. Daten und Ablageorte sind dieselben wie in 0.13.0;

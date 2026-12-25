@@ -104,6 +104,14 @@ pub fn window_icon() -> Option<winit::icon::Icon> {
         .map(Into::into)
 }
 
+/// BUG-096: Ziehbild für Strg+Ziehen zum Andocken (kleinstes Programmbild, 32 px).
+pub fn drag_icon() -> Option<winit::icon::Icon> {
+    let img = images().into_iter().min_by_key(|i| i.size)?;
+    winit::icon::RgbaIcon::new(img.rgba, img.size, img.size)
+        .ok()
+        .map(Into::into)
+}
+
 /// Eingebettete Fensterbilder (32, 64, 128 px) des laufenden Programms.
 pub fn images() -> Vec<IconImage> {
     images_of(app())

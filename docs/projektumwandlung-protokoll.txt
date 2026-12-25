@@ -6219,8 +6219,69 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t14-n10 (Wiederandocken stellt Aufteilung/Fenstergröße wieder her) und t14-n11 (BUG-091:
             Textumbruch des Meldungsfensters je Takt → Größe zwischengespeichert). Prüfliste 0.14.0 Nachtrag angepasst.
 
+2026-12-25 Implementierungs-Team: 0.14.1/N1 auf t141-n1 (BUG-095, BUG-096, BUG-097, BUG-098).
+            BUG-096-Eintrag aus abcc657 (testversion-0.14.1) übernommen. BUG-095: Abdocken
+            verbirgt die ganze Spalte neben dem Nachbarn (Bild, Knöpfe, feste Größe,
+            LayoutTabbedGroup, Bindings), Füllregel auch ohne laClient; acht M5-Aufbauten
+            getestet (Rückfrage 539). BUG-096: Strg+Ziehen der abgelösten Playlist startet
+            unter Wayland start_drag (Kennmarke als text/plain, Rückfrage 538), Ablegen über
+            dem Hauptfenster dockt an; X11: Loslassen über dem Hauptfenster dockt an. Test
+            unter weston mit X11-Backend in eigenem Xvfb (headless hat keine Eingabe).
+            BUG-097: senkrechte Bildlaufleisten-Bilder wurden nie dekodiert (alle Skins);
+            JAM Dark mit dunklen, kontrastreichen Leisten (theme-jamdark.md v0.4).
+            BUG-098: allgemeine Ersatzschrift je Text aus den Systemschriften, notdef nur
+            ohne passende Schrift (Abweichung skin-text.md §3, Rückfrage 537).
+            Angepasste Tests: jam-skin-engine/tests/text.rs case22_missing_char_draws_notdef
+            → case22_missing_char_falls_back_else_notdef; neu: stars_fall_back_to_system_font,
+            mlwin.rs jamdark_library_scrollbars_visible, winlayout.rs
+            m5_library_takes_space_in_all_layouts, wayland.rs wayland_ctrl_drag_docks_playlist
+            und pointer_and_toplevel_parser, gui.rs ctrl_drag_onto_main_window_docks_x11.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N2 auf t141-n2 (Antworten 537–539) und Freigabe 0.14.1
+            vorbereitet. BUG-095 mit echtem M5: M5 ist natives ACS5; ohne CompatibilityMode 4
+            blieb der leere Dock-Bereich im LayoutSplitView sichtbar (durchsichtiger Streifen,
+            weil dort kein Element malt). skin-layout.md §7.14 v0.6 umgesetzt (leerer
+            LayoutDockSite im SplitView zählt nicht, das andere Kind füllt), Abdocken behält
+            ohne Modus 4 die Größe, wenn ein Nachbar daneben liegt; neunte Variante
+            M5Variant::Float. BUG-098: Ersatzschrift je Zeichen (skin-text.md §3 v0.24),
+            Größe/Grundlinie der Skin-Schrift, keine Ersatzschrift für Symbolschriften.
+            BUG-096: Vermerk zur Kennmarke (Antwort 538). Freigabe: Version 0.14.1
+            (Workspace, Cargo.lock), CHANGELOG „0.14.1 – Testversion“, metainfo von Player
+            und Skin-Editor, PLAN. Kein make dist, kein Tag (Koordinator).
+            Angepasste Tests: winlayout.rs redock_restores_size_acs5 (Abdocken behält die
+            Größe); text.rs case22_missing_char_falls_back_else_notdef → wieder
+            case22_missing_char_draws_notdef mit Symbolschrift; neu: winlayout.rs
+            m5_native_split_library_takes_space, text.rs fallback_per_character,
+            fallback_per_character_scaled.
+
 2026-12-25  Release-Workflow repariert: `make ci` lief auf dem nackten ubuntu-22.04-Runner ohne Xvfb, weston,
             D-Bus, Encoder (Paketliste seit Phase 1 nicht nachgezogen) und schlug fehl. Neu: Job „check“ baut
             die Testumgebung aus dem Containerfile und führt darin `make ci` aus; Job „packages“ baut wie
             bisher auf ubuntu-22.04 (glibc). workflow_dispatch mit Eingabe „tag“ baut eine schon vorhandene
             Version mit der aktuellen Workflow-Datei.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N3 auf t141-n3 (BUG-095, Befund mit echtem M5:
+            Layout richtig, sichtbar nur bis zur alten Kante von LayoutDockSite1, rechts
+            schwarz). Pixeltest des Hauptfenster-Bilds mit nachgebautem M5 (Float, nativ)
+            war grün: Engine und Fensterschicht beschneiden nicht. Ursache: Das über das
+            Menü abgedockte Playlist-Fenster öffnet an der alten Stelle (Antwort 183) und
+            liegt seit N2 (Hauptfenster behält die Größe) über ml; ohne Compositor schwarz.
+            Lösung: Übernimmt ein Nachbar den Platz, öffnet es außen an der Andockseite mit
+            16 px Abstand (Rückfrage 540, Bestätigung am echten Skin erbeten). Wiederandocken
+            und Neustart geprüft.
+            Angepasste Tests: keine; neu: winlayout.rs m5_native_library_painted_beyond_old_edge,
+            gui.rs m5_detached_playlist_beside_main_window.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N4 auf t141-n4 (Freigabeblocker: zeitweise rote
+            Unit-Tests delete_sort_and_bookmark_menus, playback_shortcuts). Unter Last
+            reproduziert (target/impl2/r1/n4loop.py, 16 Rechenprozesse: 8 von 40 rot).
+            Ursache im Testaufbau, nicht im Programm (Nachtrag N4 zu BUG-054): Die Ausgabe
+            des Offline-Players wurde nie gelesen, daher meldete nach dem ersten vollen
+            Puffer kein neuer Titel mehr „hörbar“ – ob der Sprung zum Lesezeichen ankam,
+            hing am Fortschritt des Engine-Fadens; das Lesezeichen lag hinter dem Titelende;
+            playback_shortcuts prüfte die dem Decoder folgende Navigation. Set_mode (BUG-092)
+            und N2/N3 nicht beteiligt. Lösung: Testausgabe idle_output (verwirft wie ein Gerät
+            nur veraltete Samples), gemeinsame Wartehilfe current_becomes, Lesezeichen in der
+            Titelmitte. Programmcode unverändert.
+            Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus, playback_shortcuts,
+            repeat_and_shuffle_apply_at_once (gleiche Wettlaufart in der Lastschleife).

@@ -218,6 +218,12 @@ impl FormWindow {
                 }
             })
             .flatten();
+        // BUG-095 (echtes M5, natives ACS5, Antwort 539): Liegt ein Nachbar daneben, übernimmt
+        // er den Platz (`skin-layout.md` §7.14 v0.6) und das Hauptfenster behält seine Größe
+        let keep_size = !self.fold_docks && {
+            self.form.layout(self.size);
+            self.form.docked_beside_neighbor(&name) == Some(true)
+        };
         // D0a: ACS4 und .jamps – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
         let undocked = if self.fold_docks {
             self.form.undock_hiding_site(&name)
@@ -236,7 +242,21 @@ impl FormWindow {
             |r| (r.w.max(1) as u32, r.h.max(1) as u32),
         );
         let size = clamp_to(f, size);
+        // Antwort 183: an derselben Stelle. BUG-095 (N3): Übernimmt ein Nachbar den Platz und
+        // behält das Hauptfenster seine Größe, läge das Fenster dort über dem Hauptfenster und
+        // verdeckte den Nachbarn (M5: schwarze Fläche ohne Compositor) – über das Menü
+        // abgedockt öffnet es deshalb außen an der Andockseite, mit Abstand (kein sofortiges
+        // Einrasten). Beim Ablöse-Ziehen folgt es der Maus wie bisher (Rückfrage 540).
+        let beside = !drag && (keep_size || fold == Some((0, 0)));
+        let gap = 2 * jam_render::dock::SNAP;
+        let ins = self.insets;
+        let (mw, mh) = (self.size.0 as i32, self.size.1 as i32);
         let pos = match (main_pos, rect) {
+            (Some(p), Some(r)) if beside => Some(match side {
+                DockSide::Right => (p.0 + mw - ins.right + gap, p.1 + r.y),
+                DockSide::Left => (p.0 + ins.left - size.0 as i32 - gap, p.1 + r.y),
+                DockSide::Bottom => (p.0 + r.x, p.1 + mh - ins.bottom + gap),
+            }),
             (Some(p), Some(r)) => Some((p.0 + r.x, p.1 + r.y)),
             _ => None,
         };
@@ -266,6 +286,7 @@ impl FormWindow {
                 self.size = s;
                 s
             }
+            None if keep_size => self.size,
             None => {
                 // BUG-083: Größe gleich übernehmen (Andockstelle beim Ende des Ziehens)
                 self.size = self.form.initial_size();
@@ -950,10 +971,202 @@ mod tests {
         );
     }
 
-    /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Abdocken nimmt die Startgröße an
-    /// (BUG-083); Andocken stellt die vom Nutzer gewählte Größe von vor dem Abdocken und die
-    /// Aufteilung wieder her (vorher: Startgröße), über das Menü und durch Ziehen. Hat der Nutzer
-    /// das Fenster abgedockt vergrößert, kommt der abgegebene Platz dazu.
+    /// BUG-095 (M5, Antwort 536): In jedem Aufbau, in dem die Playlist neben der Bibliothek
+    /// liegt ([`testskin::M5Variant`]: Teiler, Spalte mit fester Größe, Bild und Knopf,
+    /// Bibliothek mit fester Breite, kein `laClient`, Sichtbarkeit per Binding, Seite einer
+    /// `LayoutTabbedGroup`, Ränder), nimmt `ml` nach „Playlist abdocken“ die ganze Breite ein
+    /// (die Spalte ist verborgen), das Hauptfenster behält seine Größe. Andocken stellt die
+    /// Aufteilung von vorher her.
+    #[test]
+    fn m5_library_takes_space_in_all_layouts() {
+        for v in testskin::M5Variant::ALL {
+            let (mut skin, _) = load_skin(&testskin::acs5_m5_variant(v)).unwrap();
+            skin.compatibility_mode = Some(4);
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w.restore_layout(&WindowLayout::default());
+            w.extra_windows(&ENV);
+            let size = w.initial_size();
+            w.frame(size);
+            let rects = |w: &FormWindow| {
+                (
+                    w.form.docked_form_rect("playlistframe"),
+                    w.form.docked_form_rect("ml"),
+                    w.form.find("PLCol").map(|n| (n.rect, n.visible)),
+                )
+            };
+            let before = rects(&w);
+            let (Some(pl), Some(ml)) = (before.0, before.1) else {
+                panic!("{v:?}: beide eingebettet: {before:?}");
+            };
+            let col = before.2.map_or(pl, |c| c.0);
+            assert!(!pl.is_empty() && !ml.is_empty(), "{v:?}: {before:?}");
+            assert_eq!(
+                w.form.docked_beside_neighbor("playlistframe"),
+                Some(true),
+                "{v:?}: nebeneinander {before:?}"
+            );
+            let r = w.run_menu_command("pl.detach");
+            assert_eq!(r.resize, Some(size), "{v:?}: Größe bleibt");
+            assert!(w.playlist_detached(), "{v:?}");
+            w.frame(size);
+            let after = rects(&w);
+            let ml2 = after.1.unwrap_or_else(|| panic!("{v:?}: ml bleibt"));
+            let (left, right) = (col.x.min(ml.x), col.right().max(ml.right()));
+            assert!(
+                ml2.x <= left + 4 && ml2.right() >= right - 4,
+                "{v:?}: Bibliothek füllt nicht: Spalte {col:?}, ml {ml:?} → {ml2:?}"
+            );
+            if let Some((_, vis)) = after.2 {
+                assert!(!vis, "{v:?}: Spalte verborgen");
+            }
+            let r = w.run_menu_command("pl.dock");
+            assert_eq!(r.resize, Some(size), "{v:?}");
+            w.frame(size);
+            assert_eq!(rects(&w), before, "{v:?}: Aufteilung wie vor dem Abdocken");
+        }
+    }
+
+    /// BUG-095 (echtes M5, Antwort 539, `skin-layout.md` §7.14 v0.6): natives ACS5 (ohne
+    /// `CompatibilityMode` 4) mit Playlist und Bibliothek in einem `LayoutSplitView`. Nach
+    /// „Playlist abdocken“ bekommt `ml` den ganzen Inhalt des SplitView (vorher blieb der leere
+    /// Dock-Bereich in Playlist-Breite stehen: durchsichtiger Streifen), das Hauptfenster
+    /// behält seine Größe, Andocken stellt die Aufteilung her.
+    #[test]
+    fn m5_native_split_library_takes_space() {
+        for v in [testskin::M5Variant::Float, testskin::M5Variant::Split] {
+            let (skin, _) = load_skin(&testskin::acs5_m5_variant(v)).unwrap();
+            assert_eq!(skin.compatibility_mode, None);
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w.restore_layout(&WindowLayout::default());
+            w.extra_windows(&ENV);
+            let size = w.initial_size();
+            w.frame(size);
+            let split = w.form.find("Split").map(|n| n.rect).unwrap();
+            let pl = w.form.docked_form_rect("playlistframe").unwrap();
+            let ml = w.form.docked_form_rect("ml").unwrap();
+            let before = (pl, ml);
+            assert!(
+                !pl.is_empty() && w.form.docked_beside_neighbor("playlistframe") == Some(true),
+                "{v:?}: nebeneinander {before:?}"
+            );
+            let r = w.run_menu_command("pl.detach");
+            assert_eq!(r.resize, Some(size), "{v:?}: Größe bleibt");
+            w.frame(size);
+            let ml2 = w.form.docked_form_rect("ml").unwrap();
+            // ContentExtends: das Formular reicht über den Dock-Bereich hinaus
+            assert!(
+                ml2.x <= split.x && ml2.right() >= split.right(),
+                "{v:?}: ml füllt den SplitView {split:?} nicht: {ml:?} → {ml2:?}"
+            );
+            assert_eq!(
+                w.form.find("Split").unwrap().splitter,
+                None,
+                "{v:?}: keine Teilerspur"
+            );
+            let r = w.run_menu_command("pl.dock");
+            assert_eq!(r.resize, Some(size), "{v:?}");
+            w.frame(size);
+            assert_eq!(
+                (
+                    w.form.docked_form_rect("playlistframe").unwrap(),
+                    w.form.docked_form_rect("ml").unwrap()
+                ),
+                before,
+                "{v:?}: Aufteilung wie vor dem Abdocken"
+            );
+        }
+    }
+
+    /// BUG-095 (N3, echtes M5): Nach dem Abdocken ist die Fläche, die `ml` jetzt einnimmt, auch
+    /// rechts der alten Grenze des Dock-Bereichs gemalt (vorher: Layout richtig, gezeichnet
+    /// nur bis zur alten rechten Kante, rechts davon durchsichtig). Ebenso nach dem
+    /// Wiederandocken und nach einem Neustart mit abgedockter Playlist.
+    #[test]
+    fn m5_native_library_painted_beyond_old_edge() {
+        let data = testskin::acs5_m5_variant(testskin::M5Variant::Float);
+        let (skin, _) = load_skin(&data).unwrap();
+        let open = |layout: &WindowLayout| {
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w.restore_layout(layout);
+            w.extra_windows(&ENV);
+            w
+        };
+        let alpha = |w: &mut FormWindow, size: (u32, u32), x: i32, y: i32| {
+            let s = WindowContent::render(w, size).unwrap();
+            s.pixel(x, y).map_or(0, |p| p[3])
+        };
+        let mut w = open(&WindowLayout::default());
+        let size = w.initial_size();
+        w.frame(size);
+        let ml = w.form.docked_form_rect("ml").unwrap();
+        let pl = w.form.docked_form_rect("playlistframe").unwrap();
+        let site = w.form.find("MLSite").unwrap().rect;
+        let y = site.y + site.h / 2;
+        assert_eq!(
+            alpha(&mut w, size, site.x + site.w / 2, y),
+            255,
+            "ml gemalt: {ml:?}"
+        );
+        // Punkt rechts der alten Grenze, innerhalb des SplitView (vorher Playlist)
+        let x = (site.right() + pl.right()) / 2;
+        w.run_menu_command("pl.detach");
+        assert_eq!(
+            alpha(&mut w, size, x, y),
+            255,
+            "nach Abdocken bei ({x}, {y}) gemalt: Grenze alt {site:?}, ml jetzt {:?}",
+            w.form.docked_form_rect("ml")
+        );
+        // abgelöstes Fenster: Lage und Bild (Diagnose BUG-095 N3)
+        let spec = w
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == PL_KEY)
+            .expect("Playlist-Fenster");
+        let pls = w.render_extra(PL_KEY, spec.size).unwrap();
+        let (pw, ph) = (pls.width() as i32, pls.height() as i32);
+        let opaque = (0..ph)
+            .flat_map(|yy| (0..pw).map(move |xx| (xx, yy)))
+            .filter(|&(xx, yy)| pls.pixel(xx, yy).is_some_and(|p| p[3] > 0))
+            .count();
+        eprintln!(
+            "Playlist-Fenster: Lage {:?}, Größe {:?}, Hauptfenster bei (100, 100) {size:?}, \
+             gemalt {opaque} von {}",
+            spec.pos,
+            spec.size,
+            pw * ph
+        );
+        assert!(
+            opaque * 2 > (pw * ph) as usize,
+            "Playlist-Fenster kaum gemalt"
+        );
+        // N3: Das Fenster liegt nicht über dem Hauptfenster (sonst verdeckt es die Fläche, die
+        // `ml` übernommen hat; in M5 malt das abgelöste Formular dort kaum etwas: schwarz)
+        let (px, py) = spec.pos.expect("Lage");
+        let main_r = jam_render::Rect::new(100, 100, size.0 as i32, size.1 as i32);
+        let pl_r = jam_render::Rect::new(px, py, spec.size.0 as i32, spec.size.1 as i32);
+        assert!(
+            main_r.intersect(&pl_r).is_empty(),
+            "Playlist-Fenster {pl_r:?} über dem Hauptfenster {main_r:?}"
+        );
+        // Neustart mit abgedockter Playlist
+        let layout = w.window_layout();
+        let mut w2 = open(&layout);
+        assert!(w2.playlist_detached());
+        assert_eq!(alpha(&mut w2, size, x, y), 255, "nach Neustart gemalt");
+        // Wiederandocken: Playlist wieder an ihrer Stelle, gemalt
+        w.run_menu_command("pl.dock");
+        assert_eq!(w.form.docked_form_rect("playlistframe"), Some(pl));
+        assert_eq!(alpha(&mut w, size, site.x + site.w / 2, y), 255);
+    }
+
+    /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Andocken stellt die vom Nutzer
+    /// gewählte Größe von vor dem Abdocken und die Aufteilung wieder her (vorher: Startgröße),
+    /// über das Menü und durch Ziehen. BUG-095 (Antwort 539): Die Bibliothek liegt daneben und
+    /// übernimmt den Platz, das Fenster behält beim Abdocken seine Größe (vorher: Startgröße).
+    /// Hat der Nutzer das Fenster abgedockt vergrößert, bleibt es beim Andocken so groß.
     #[test]
     fn redock_restores_size_acs5() {
         let (skin, _) = load_skin(&testskin::acs5_ml_beside_playlist()).unwrap();
@@ -971,8 +1184,8 @@ mod tests {
         let before = rects(&w);
         assert!(before.0.is_some() && before.1.is_some());
         let r = w.run_menu_command("pl.detach");
-        let small = r.resize.expect("Startgröße ohne Playlist");
-        assert_ne!(small, size);
+        let small = r.resize.expect("Größe beim Abdocken");
+        assert_eq!(small, size, "Nachbar übernimmt, Größe bleibt");
         w.frame(small);
         let r = w.run_menu_command("pl.dock");
         assert_eq!(r.resize, Some(size), "Menü: Größe wie vor dem Abdocken");

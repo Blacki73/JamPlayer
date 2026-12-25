@@ -1,5 +1,37 @@
 # Änderungen
 
+## 0.14.1 – Testversion (2026-12-25)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.14.0.
+
+Rückmeldungen zur Prüfliste 0.14.0 (Nachtrag): Playlist abdocken in M5, Andocken durch Ziehen
+unter Wayland, Bildlaufleisten, fehlende Zeichen.
+
+### Behoben
+
+- **Playlist abdocken in M5 (BUG-095):** Die Bibliothek übernimmt den frei gewordenen Platz,
+  das Hauptfenster behält seine Größe (vorher blieb ein durchsichtiger Streifen in
+  Playlist-Breite). Die abgedockte Playlist öffnet dann neben dem Hauptfenster statt darüber. Das gilt für Playlist und Bibliothek in einem Teiler wie in M5 und auch,
+  wenn die Playlist in einer eigenen Spalte mit Bild, Knöpfen, fester Größe, als Seite einer
+  Registergruppe oder mit gebundener Sichtbarkeit liegt oder die Bibliothek eine feste Breite
+  hat. Andocken stellt die Aufteilung von vorher her.
+- **Andocken durch Ziehen unter Wayland (BUG-096):** Strg+Ziehen an der Titelleiste bzw. am
+  Rand der abgelösten Playlist und Loslassen über dem Hauptfenster dockt sie an (internes
+  Ziehen und Ablegen). Ohne Strg wird das Fenster weiter verschoben. Unter X11 wirkt
+  Strg+Ziehen auf das Hauptfenster ebenso; das Einrasten an der Andockseite bleibt.
+- **Bildlaufleisten (BUG-097):** Senkrechte Bildlaufleisten von Listen, Tabellen und Bäumen
+  wurden in keinem Skin gezeichnet (Bilder nicht geladen). JAM Dark hat dazu gut sichtbare
+  dunkle Leisten in Playlist und Bibliothek.
+- **Fehlende Zeichen (BUG-098):** Hat die Schrift des Skins ein Zeichen nicht (z. B. die
+  Bewertungssterne bei Messa), werden nur diese Zeichen in einer Systemschrift gezeichnet,
+  die sie hat – in Größe und auf der Grundlinie der Skin-Schrift –, statt Kästchen zu zeigen.
+  Symbolschriften bleiben unverändert.
+
+### Bekannte Grenzen
+
+- Das Ziehen zum Andocken (BUG-096) bietet eine Kennmarke als Text an; lässt man über einem
+  fremden Programm los, das Text annimmt, erhält es diese Kennmarke.
+
 ## 0.14.0 – Testversion „Bibliothek“ (2026-12-25)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.13.0. Neu in der Sitzung sind
