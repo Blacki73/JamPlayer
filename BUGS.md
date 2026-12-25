@@ -1057,3 +1057,25 @@ Vorlage:
 - Entscheidung Spec-Team: ACS5 hat dafür `SpectrumDisplay`; JAM Dark bekommt rechts neben dem Info-Block eine Spektrumanzeige (z. B. 24–32 Bänder, Farben des Themes) und behält die schmale L/R-Anzeige `jam.LevelMeter` daneben. Vorteil: Die Spektrumanzeige ist ACS5 und wirkt auch in der exportierten Fassung.
 - Umsetzung: `theme-jamdark.md` v0.3 §5.1; `mfSpectrum` (`SpectrumDisplay`, `ssCommon`, 24 Bänder je 2 px + 1 px Abstand, 71 × 110, Säulen Akzent 2, Spitzen Akzent 1) links neben `mfLevel`, die Textzeilen enden davor; `make themes-gen`.
 - Tests: winvis.rs `jamdark_spectrum_beside_level_meter`.
+
+## BUG-095 – M5: Bibliothek übernimmt nach „Playlist abdocken“ den frei gewordenen Platz nicht
+
+**Gemeldet:** Prüfliste 0.14.0 Nachtrag (Projektinhaber, Wayland). Die Playlist löst sich richtig, Andocken über das Menü holt sie zurück. Der Bereich der Playlist bleibt nach dem Abdocken aber leer, `ml` wird nicht breiter.
+**Erwartet:** Der Nachbar (`ml`) füllt den Platz, beim Wiederandocken gibt er ihn wieder ab (Antwort 536). N10 hatte das für den M5-Modus als „schon so“ gemeldet, beim echten M5 trifft es nicht zu. Verdacht [UNBESTÄTIGT]: Das Testmuster gleicht dem echten M5 nicht (Splitter/Container mit festen Größen, AutoHide-Bindung statt Sichtbarkeit).
+**Status:** offen (0.14.1).
+
+## BUG-096 – Wiederandocken durch Ziehen unter Wayland wirkungslos
+
+**Gemeldet:** Prüfliste 0.14.0 Nachtrag; nur über das Hauptmenü möglich. Der Projektinhaber nutzt Wayland.
+**Ursache:** Unter Wayland (xdg-shell) kennt die Anwendung keine Fensterpositionen; das Verschieben macht der Compositor. Die Erkennung „Fenster liegt an der Andockstelle“ (BUG-089) greift deshalb nur unter X11. Bekannte Grenze laut N9-Bericht, nicht in der Prüfliste vermerkt.
+**Status:** offen, Lösungsweg mit dem Projektinhaber klären (0.14.1).
+
+## BUG-097 – JAM Dark: Bibliothek ohne Bildlaufleiste
+
+**Gemeldet:** Prüfliste 0.14.0 Nachtrag. In JAM Dark zeigen die Listen der Bibliothek keine Bildlaufleiste (mit M5 vorhanden). Verdacht [UNBESTÄTIGT]: Das Bibliotheksformular von JAM Dark (`theme-jamdark.md`) hat keine ScrollBar-Objekte oder Texturen dafür, oder sie sind auf 0 px Breite gesetzt.
+**Status:** offen (0.14.1).
+
+## BUG-098 – Skin Messa: Bewertung der Titel zeigt nur Kästchen
+
+**Gemeldet:** Prüfliste 0.14.0 Nachtrag, Bibliothek mit Skin Messa (ACS4). Statt Sternen erscheinen Kästchen (fehlende Glyphen). Verdacht [UNBESTÄTIGT]: Die Bewertung wird als Text (★/☆) in der Skin-Schrift gezeichnet, die diese Zeichen nicht hat; eine Ersatzschrift für fehlende Glyphen fehlt, oder die Bewertung sollte als Grafik gezeichnet werden.
+**Status:** offen (0.14.1).
