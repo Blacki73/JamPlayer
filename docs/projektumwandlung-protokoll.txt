@@ -5951,3 +5951,28 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Spec ui-scaling.md v0.1 (Skalierung, 0.13.0 D1–D6). Beobachtung: AIMP unter Wine mit LogPixels 144
             skaliert nicht (Messa 562×247 unverändert) – Regeln daher eigene Festlegungen; Wine-Registry und
             AIMP.ini danach zurückgesetzt.
+
+2026-12-25 Implementierungs-Team: 0.13.0 D0a–D0d auf t13-d0. D0a Abdocken durch Ziehen der Reiterleiste
+            bzw. freien Fläche aus dem Hauptfenster; leerer Dock-Bereich (ACS4) verborgen, damit seine
+            Mindestgröße das Verkleinern nicht verhindert (vermutete Ursache, nachgestellt). D0d
+            Nachbarbereich neben der Playlist: Größe bleibt, Nachbar füllt. D0b Minimieren/Maximieren
+            wirken auf das weitere Fenster. D0c jam_ui::Interact mit Zuständen normal/Hover/gedrückt/
+            deaktiviert/Fokus in allen eigenen Dialogen des Players. Rückfragen 513–515. Version
+            bleibt 0.12.0, CHANGELOG 0.13.0 (unveröffentlicht).
+            Angepasste Tests: settingswin.rs record_page und infowin.rs lyrics_scroll_and_bar (ein
+            Druck bzw. Rad auf ein anderes Element darf jetzt „neu zeichnen“ melden).
+
+2026-12-25 Implementierungs-Team: 0.13.0 J1–J4 auf t13-j. J1 Format .jamps (Signatur JAMS, Version 1,
+            Erweiterungsfeld im Info-Block), Erweiterung jam.LevelMeter in der Engine, Editor speichert
+            .jamps/.acs5, Export nach ACS5 entfernt optionale Erweiterungen; MIME-Typ in den Paketen.
+            J2 Werkzeug jam-theme (jam-tools, resvg) und make themes: themes/<name>/theme.xml mit
+            Farbtabelle, Layouts, SVG-Bildern → .jamps mit 96/120/144/192 dpi. J3 JAM Dark unter
+            themes/jamdark (eigene Symbole und Formen, Noto Sans OFL), Pakete installieren
+            target/themes/*.jamps nach /usr/share/jamplayer/skins; Engine-Makro %Total. J4 Bericht ohne
+            Warnungen und ohne nicht unterstützte Aktionen (Test report_on_jamdark), Ein-/Ausblenden und
+            Ab-/Andocken (jamdark_playlist_hide_and_detach), GUI-Test jamdark_default_skin.
+            Rückfragen 516–522.
+            Angepasste Tests: template.rs file_info_macros (`%Total` hat jetzt einen Wert, wenn die
+            Anzahl bekannt ist; Prüfung ergänzt), skinwin.rs live_session_drives_providers (prüft
+            zusätzlich `total`), desktop.rs mpris_single_instance_and_icon (wartet auf
+            `_NET_WM_ICON`, BUG-075).

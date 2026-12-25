@@ -46,3 +46,5 @@ miniz_oxide = "0.8"
 # von jam-desktop, MIT
 zbus = { version = "5.13", default-features = false, features = ["async-io", "blocking-api"] }
 zvariant = { version = "5.15", default-features = false }
+# J4: JAM Dark aus themes/jamdark bauen (Bericht und GUI-Test, theme-jamdark.md §7)
+jam-tools = { path = "../../crates/jam-tools" }

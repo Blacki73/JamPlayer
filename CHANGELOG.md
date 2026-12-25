@@ -1,5 +1,47 @@
 # Änderungen
 
+## 0.13.0 – Testversion „Skalierung“ (unveröffentlicht)
+
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0.
+
+### Neu
+
+- **Eigenes Skinformat `.jamps` (J1):** Aufbau wie ACS5 mit der Signatur „JAMS“ und
+  JamPlayer-Erweiterungen; erkannt wird am Inhalt, nicht an der Endung. Erste Erweiterung:
+  Pegelanzeige `jam.LevelMeter` (Rückfragen 516, 517). `.jamps` lässt sich per Doppelklick,
+  Ziehen, Menü „Skin installieren“ oder als Programmargument installieren; Dateityp
+  `application/x-jamplayer-skin` in den Paketen. `--skin-report` nennt die Erweiterungen.
+- **Skin-Editor:** speichert `.jamps` oder `.acs5` nach Dateiendung; „Als ACS5 exportieren …“
+  entfernt optionale Erweiterungen und meldet sie, erforderliche verhindern den Export. Unsere
+  `.acs5` bleiben streng kompatibel.
+- **Baukette für mitgelieferte Skins (J2):** `make themes` baut aus `themes/<name>/` (Text-XML
+  und SVG) eine `.jamps` mit Bildvarianten für 96, 120, 144 und 192 dpi (Werkzeug `jam-theme`,
+  Rückfragen 518, 519).
+- **Standard-Skin JAM Dark (J3):** eigener dunkler Skin mit den Logo-Farben, eigenen
+  Liniensymbolen und der Schrift Noto Sans (OFL-1.1, Rückfrage 520). Hauptfenster kompakt mit
+  Cover, Informationsblock in bis zu fünf Zeilen (leere Felder rücken nach) und Pegelanzeige;
+  Playlist unten angedockt, ein-/ausblendbar und abdockbar (Rückfrage 521); Bibliothek,
+  Equalizer, Schnellinfo, Infobox, Tray-Fenster und Menübilder. Liegt in den Paketen unter
+  `/usr/share/jamplayer/skins` und ist Standard beim ersten Start.
+- **Vorlagen:** `%Total` liefert die Anzahl der Einträge der Playlist (Rückfrage 522).
+
+### Geändert
+
+- **Rückmeldung der Bedienelemente (D0c, BUG-073):** Knöpfe, Reiter, Auswahl- und
+  Aufklappfelder samt Einträgen, Schalter und Eingabefelder der eigenen Fenster zeigen Hover,
+  Drücken, deaktiviert und Tastaturfokus in den Farben des eigenen Farbschemas (Rückfrage 515).
+
+### Behoben
+
+- **Abdocken der Playlist (D0a, BUG-061):** Ziehen der Reiterleiste bzw. einer freien Fläche
+  der Playlist aus dem Hauptfenster dockt sie ab; das Hauptfenster wird um ihren Bereich
+  kleiner (auch wenn der Bereich eine Mindestgröße hat), Andocken vergrößert es wieder
+  (Rückfrage 513).
+- **M5: Playlist abdocken (D0d, BUG-074):** Liegt die Playlist neben der Bibliothek, behält
+  das Hauptfenster beim Abdocken seine Größe und die Bibliothek nimmt den Platz ein.
+- **Maximieren der abgedockten Playlist (D0b, BUG-072):** Minimieren und Maximieren wirken
+  auf das Fenster, in dem der Knopf liegt (Rückfrage 514).
+
 ## 0.12.0 – Testversion „Feinschliff“ (2026-12-24)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.11.0; die Datenbank wird nicht

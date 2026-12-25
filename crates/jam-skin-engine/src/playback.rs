@@ -121,6 +121,8 @@ pub struct TrackData {
     pub file_size: u64,
     /// Position in der Playlist (1-basiert).
     pub index: usize,
+    /// J3: Anzahl der Einträge der Playlist (`%Total`; 0 = unbekannt, dann leer).
+    pub total: usize,
     /// Bewertung 0–5 aus der Bibliothek (W1); `None` = nicht in der Bibliothek (angezeigt wie
     /// 0, W3).
     pub rating: Option<u8>,
@@ -162,6 +164,7 @@ impl TrackData {
             bit_depth: info.bits_per_sample,
             file_size,
             index,
+            total: 0,
             rating: None,
             missing: false,
             disabled: false,

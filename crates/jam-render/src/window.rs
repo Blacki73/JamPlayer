@@ -550,6 +550,29 @@ fn as_popup(
         .with_active(grab)
 }
 
+/// D0b (BUG-072): Fensteraktionen einer Antwort, die dem Fenster gelten, aus dem sie kommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct WindowOps {
+    minimize: bool,
+    maximize: bool,
+}
+
+/// Minimieren/Maximieren aus der Antwort eines weiteren Fensters lösen: Sie wirken auf dieses
+/// Fenster, nicht auf das Hauptfenster; der Rest der Antwort bleibt.
+fn split_window_ops(r: Reaction) -> (WindowOps, Reaction) {
+    (
+        WindowOps {
+            minimize: r.minimize,
+            maximize: r.maximize,
+        },
+        Reaction {
+            minimize: false,
+            maximize: false,
+            ..r
+        },
+    )
+}
+
 /// Mauslage in ganzen Pixeln.
 fn pixel(p: PhysicalPosition<f64>) -> (i32, i32) {
     (p.x.floor() as i32, p.y.floor() as i32)
@@ -1719,12 +1742,20 @@ impl<C: WindowContent> App<C> {
             return;
         }
         let r = self.content.extra_pointer(key, event);
+        // D0b (BUG-072): Minimieren und Maximieren wirken auf das Fenster des Knopfs
+        let (own, r) = split_window_ops(r);
         if let Some(w) = self
             .extras
             .iter()
             .find(|e| e.spec.key == key)
             .map(|e| e.window.clone())
         {
+            if own.minimize {
+                w.set_minimized(true);
+            }
+            if own.maximize {
+                w.set_maximized(!w.is_maximized());
+            }
             if r.start_drag {
                 self.begin_drag(Some(key));
             }
@@ -2282,6 +2313,26 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D0b (BUG-072): Minimieren/Maximieren aus einem weiteren Fenster gehen an dieses
+    /// Fenster; die übrige Antwort (neu zeichnen, Größe, Schließen) bleibt.
+    #[test]
+    fn extra_window_ops_stay_in_their_window() {
+        let r = Reaction {
+            maximize: true,
+            minimize: true,
+            redraw: true,
+            resize: Some((10, 20)),
+            ..Reaction::default()
+        };
+        let (own, rest) = split_window_ops(r);
+        assert!(own.maximize && own.minimize);
+        assert!(!rest.maximize && !rest.minimize);
+        assert!(rest.redraw);
+        assert_eq!(rest.resize, Some((10, 20)));
+        let (own, _) = split_window_ops(Reaction::default());
+        assert_eq!(own, WindowOps::default());
+    }
 
     /// Antwort 437: Panik in einem Ereignis → Sichern, Fehler, keine weiteren Ereignisse.
     #[test]

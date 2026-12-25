@@ -1,11 +1,22 @@
 [package]
 name = "jam-tools"
-description = "Konverter, CD-Grabber, Scheduler/Wecker, Tag-Editor-Logik"
+description = "Werkzeuge: Baukette der mitgelieferten Skins (jam-theme); später Konverter-, Scheduler- und Tag-Logik"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[[bin]]
+name = "jam-theme"
+path = "src/bin/jam-theme.rs"
+
 [dependencies]
 # Interne Abhängigkeiten werden ergänzt, sobald sie genutzt werden (Architektur: docs/PLAN.md §3).
+jam-skin-format = { path = "../jam-skin-format" }
+# J2: Vorschau der Formulare (`jam-theme preview`)
+jam-skin-engine = { path = "../jam-skin-engine" }
+jam-render = { path = "../jam-render" }
+# J2 (Rückfrage 519): SVG rastern – wie jam-icons (reines Rust, Apache-2.0 OR MIT), nur
+# Bauwerkzeug; Player und Editor enthalten es nicht
+resvg = { version = "0.45", default-features = false }

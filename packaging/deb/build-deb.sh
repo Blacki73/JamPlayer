@@ -9,6 +9,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 common="$root/packaging/common"
 bindir="${BINDIR:-$root/target/dist}"
+themes="${THEMES:-$root/target/themes}"
 outdir="${OUTDIR:-$root/dist}"
 rev="${DEB_REVISION:-1}"
 version="$("$common/version.sh")"
@@ -40,6 +41,14 @@ for n in 32 64 128 256; do
     "$pkg/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
 done
 install -Dm644 "$common/$app_id.metainfo.xml" "$pkg/usr/share/metainfo/$app_id.metainfo.xml"
+if [[ "$package" == jamplayer ]]; then
+  # J1: Dateityp .jamps (application/x-jamplayer-skin)
+  install -Dm644 "$common/$app_id.mime.xml" "$pkg/usr/share/mime/packages/$app_id.xml"
+  # J3: mitgelieferte Skins (make themes), theme-jamdark.md §6
+  skins=("$themes"/*.jamps)
+  [[ -f "${skins[0]}" ]] || { echo "fehlt: $themes/*.jamps (zuerst 'make themes')" >&2; exit 1; }
+  install -Dm644 -t "$pkg/usr/share/jamplayer/skins" "${skins[@]}"
+fi
 
 doc="$pkg/usr/share/doc/$package"
 install -d "$doc"
@@ -71,6 +80,17 @@ if [[ "$package" == jamplayer ]]; then
   } >> "$doc/copyright"
   install -m644 "$common/licenses/THIRD-PARTY.txt" "$doc/THIRD-PARTY"
   install -m644 "$common/licenses/MPL-2.0.txt" "$doc/MPL-2.0"
+  # J3: JAM Dark bettet Noto Sans ein (OFL-1.1, Lizenztext im Paket)
+  {
+    echo
+    echo "Files: usr/share/jamplayer/skins/JAMDark.jamps"
+    echo "Copyright: $(date +%Y) JamPlayer contributors"
+    echo "           2010, 2012-2020 Google Inc.; 2015-2020 Google LLC (Noto Sans)"
+    echo "License: GPL-3.0-or-later and OFL-1.1"
+    echo "Comment: Eingebettete Schrift Noto Sans unter der SIL Open Font License 1.1,"
+    echo " Lizenztext in /usr/share/doc/$package/OFL-1.1-NotoSans."
+  } >> "$doc/copyright"
+  install -m644 "$root/themes/jamdark/fonts/OFL.txt" "$doc/OFL-1.1-NotoSans"
 fi
 # F7: Urhebervermerke und Lizenztexte aller hineingebundenen Crates (MIT, BSD, Apache-2.0,
 # ISC, Zlib, MPL-2.0 …), erzeugt mit tools/third-party.py, geprüft von check-dist

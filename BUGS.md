@@ -844,22 +844,37 @@ Vorlage:
 
 ## BUG-061 Nachtrag (2026-12-24, Prüfliste 0.12.0)
 - Status: **wieder offen, teilweise**: Ausblenden über `PlaylistFrame.Visible` verkleinert das Fenster (verifiziert), **Abdocken** der Playlist verkleinert das Hauptfenster beim Projektinhaber aber weiterhin nicht (Messa).
+- Behoben in 0.13.0 (D0a, 2026-12-25; Rückfrage 513): Ursache vermutlich die Mindestgröße des leeren Dock-Bereichs (im eigenen Muster nachgestellt); der leere Bereich wird verborgen. Abdocken durch Ziehen der Reiterleiste bzw. einer freien Fläche aus dem Hauptfenster.
+- Tests: winvis.rs `acs4_drag_playlist_head_detaches_and_shrinks`, `acs4_playlist_hide_detach_and_close`.
 
 ## BUG-072: Abgedockte Playlist: Knopf „Vollbild/Maximieren“ vergrößert das Hauptfenster statt der Playlist
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.12.0; Messa und Deep Dark)
+- Status: behoben in 0.13.0 (D0b, 2026-12-25; Rückfrage 514) – gemeldet vom Projektinhaber am 2026-12-24, Stand 0.12.0; Messa und Deep Dark
+- Lösung: Die Fensterschicht wendet Minimieren/Maximieren aus der Antwort eines weiteren Fensters auf dieses an (`split_window_ops`).
+- Tests: window.rs `extra_window_ops_stay_in_their_window`.
 - Komponente(n): Fensteraktionen in abgedockten Formularen (U6), Aktion des Knopfs (vermutlich `Maximize`/`FullScreen` ohne Zielfenster)
 - Symptom: Der Maximieren-/Vollbild-Knopf im Kopf der abgedockten Playlist wirkt auf das Hauptfenster.
 - Erwartet: Fensteraktionen (Schließen, Minimieren, Maximieren/Vollbild, Verschieben, Größe ändern) wirken auf das Fenster, in dem der Knopf liegt; im eingedockten Zustand auf das Hauptfenster.
 
 ## BUG-073: Eigene Dialoge ohne Hover- und Klick-Rückmeldung
-- Status: offen (gemeldet vom Projektinhaber am 2026-12-24, Stand 0.12.0)
+- Status: behoben in 0.13.0 (D0c, 2026-12-25; Rückfrage 515) – gemeldet vom Projektinhaber am 2026-12-24, Stand 0.12.0
+- Lösung: `jam_ui::Interact` (Mauszustand je Fenster, Zustand je Rechteck, Neuzeichnen nur bei Wechsel) und `CtrlState`/`state_box`/`ui_button`/`input_box` mit Farben aus der Palette; in allen eigenen Dialogen des Players eingesetzt.
+- Tests: interact.rs `states_follow_pointer`, `state_colors_and_ring`; settingswin.rs `hover_press_and_focus_feedback`.
 - Komponente(n): eigene Oberflächen (Einstellungen, Equalizer-Fenster, Dialoge, Aufklapplisten und ihre Optionen, Reiter)
 - Symptom: Knöpfe, Reiter, Aufklapplisten und deren Einträge zeigen weder beim Überfahren noch beim Drücken eine Veränderung – gilt für alle eigenen Dialoge.
 - Erwartet: Zustände normal / Hover / gedrückt / deaktiviert / Tastaturfokus für alle Bedienelemente, Hover-Hervorhebung der Einträge in geöffneten Aufklapplisten, Farben aus dem Farbschema der eigenen Oberfläche (heller/dunkler als Grundfarbe, Akzent für gedrückt und Fokus).
 
 ## BUG-074: M5: Playlist lässt sich nicht abdocken
-- Status: offen, als Fehler bestätigt (Frage des Projektinhabers am 2026-12-24, Stand 0.12.0)
+- Status: behoben in 0.13.0 (D0d, 2026-12-25; Rückfrage 513) – als Fehler bestätigt (Frage des Projektinhabers am 2026-12-24, Stand 0.12.0)
+- Lösung: Abdocken durch Ziehen (wie D0a); mit Nachbarbereich neben der Playlist behält das Hauptfenster seine Größe, der leere Bereich wird verborgen, der Nachbar nimmt den Platz ein.
+- Tests: winvis.rs `acs4_side_playlist_detach_keeps_size`.
 - Befund Spec-Team (Skin-Daten): M5 nutzt wie Messa den Zustand `playlistframe.Docked` (Elemente nur im abgedockten Zustand sichtbar), die Playlist liegt in einer `LayoutDockSite` neben der Bibliothek. Ein Knopf mit Abdock-Aktion fehlt in beiden Skins. Ob und wie AIMP bei M5 das Abdocken anbietet, prüft das Spec-Team in der Referenzumgebung.
+
+## BUG-075: Desktop-Test `mpris_single_instance_and_icon` scheitert gelegentlich an `_NET_WM_ICON`
+- Status: behoben in 0.13.0 (2026-12-25) – beobachtet in `make ci` (Stufe desktop), Wiederholung grün
+- Ursache: Der Test las das Fensterbild sofort, nachdem das Fenster sichtbar war; der Player setzt es kurz danach (Wettlauf im Test, kein Fehler des Players).
+- Lösung: Der Test wartet bis zur Zeitgrenze auf die Eigenschaft.
+- Tests: desktop.rs `mpris_single_instance_and_icon`.
+- Komponente(n): Tests (tests/desktop.rs)
 
 ## Befund Spec-Team zu BUG-061/072/074 (2026-12-24, AIMP 5.40 Referenzumgebung)
 - **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).

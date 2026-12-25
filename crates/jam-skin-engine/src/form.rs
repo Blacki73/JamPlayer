@@ -23,6 +23,7 @@ mod displays;
 mod input;
 mod lists;
 mod menu_skin;
+mod meter;
 mod pinwrite;
 mod runtime;
 mod script_config;
@@ -40,6 +41,7 @@ pub use lists::{
     ML_COLUMNS, ML_ROW_EXTRA,
 };
 
+pub use meter::{to_dbfs, MeterProps, LEVEL_METER_CLASS, METER_FALL_DB_PER_S};
 pub use scroll::LineMark;
 pub use tabs::TabItem;
 
@@ -631,6 +633,10 @@ pub fn load_schema(skin: &Skin) -> Option<Element> {
         .find_map(|r| root_of(&r.data))
 }
 
+/// D0d: Mindestbreite eines Nachbarbereichs neben einem Dock-Bereich (schmalere Streifen sind
+/// Ränder).
+pub const SIDE_NEIGHBOR_MIN_W: i32 = 48;
+
 /// Höchstzahl der Layout-Durchläufe im iterativen Ablauf (`skin-layout.md` §7.5).
 pub const MAX_LAYOUT_PASSES: usize = 4;
 
@@ -936,6 +942,51 @@ impl Form {
         } else {
             (0, h)
         })
+    }
+
+    /// D0a/D0d (BUG-061, BUG-074): Liegt neben dem Dock-Bereich mit dem Formular `name` (im
+    /// letzten Layout) ein sichtbarer Nachbarbereich – links oder rechts, also mit
+    /// überlappender Höhe? Geprüft werden die Geschwister des Bereichs und seiner Vorfahren;
+    /// schmale Streifen (unter [`SIDE_NEIGHBOR_MIN_W`] Pixel breit, etwa Ränder) zählen nicht
+    /// [UNBESTÄTIGT, Rückfrage 513]. Mit Nachbar behält das Fenster beim Abdocken seine Größe
+    /// und der Nachbar nimmt den Platz ein (M5); ohne Nachbar verliert es die Höhe (Messa).
+    pub fn docked_beside_neighbor(&self, name: &str) -> Option<bool> {
+        let site = self.docked_node(name)?;
+        let r = self.nodes[site].rect;
+        let mut cur = site;
+        while let Some(p) = self.nodes[cur].parent {
+            let beside = self.nodes[p].items.iter().any(|&k| {
+                let n = &self.nodes[k];
+                k != cur
+                    && n.visible
+                    && n.rect.w >= SIDE_NEIGHBOR_MIN_W
+                    && n.rect.h > 0
+                    && n.rect.y < r.bottom()
+                    && r.y < n.rect.bottom()
+                    && (n.rect.right() <= r.x || n.rect.x >= r.right())
+            });
+            if beside {
+                return Some(true);
+            }
+            cur = p;
+        }
+        Some(false)
+    }
+
+    /// D0a (BUG-061): wie [`Form::undock`], dazu wird der leere Dock-Bereich verborgen, damit
+    /// er weder Platz noch Mindestgröße beansprucht; [`Form::dock`] mit
+    /// [`Form::set_docked_shown`] zeigt ihn wieder.
+    pub fn undock_hiding_site(&mut self, form: &str) -> bool {
+        let node = self.docked_node(form);
+        if !self.undock_only(form) {
+            return false;
+        }
+        if let Some(i) = node {
+            self.vis_override.insert(i, false);
+            self.refresh_bindings();
+        }
+        self.relayout();
+        true
     }
 
     fn docked_folds_horizontally(&self, i: usize) -> bool {
@@ -2040,8 +2091,13 @@ impl Form {
         let name = el.get_attr("name").map(str::to_owned);
         let label = name.clone().unwrap_or_else(|| class.clone());
         let bool_prop = |n: &str| props::value(&props, n).and_then(props::parse_bool);
-        let visible =
-            bool_prop("Visible").unwrap_or(true) && bool_prop("InitialVisible").unwrap_or(true);
+        // J1 (`jamps-format.md` §3): Elemente unbekannter Erweiterungen (`jam.*`) werden
+        // übergangen – unsichtbar, ohne Bindungen; der Platz bleibt leer
+        let unknown_ext = jam_skin_format::jamps::is_extension_name(&class)
+            && !jam_skin_format::jamps::is_known_extension(&class);
+        let visible = !unknown_ext
+            && bool_prop("Visible").unwrap_or(true)
+            && bool_prop("InitialVisible").unwrap_or(true);
         let image_prop = match kind {
             NodeKind::Background => "Texture",
             NodeKind::Control => "Skin",
@@ -2056,7 +2112,10 @@ impl Form {
             warnings.extend(w.into_iter().map(|w| format!("„{label}“: {w}")));
             c
         });
-        let bindings = Binding::parse_all(&props, &label, &mut warnings);
+        let mut bindings = Binding::parse_all(&props, &label, &mut warnings);
+        if unknown_ext {
+            bindings.clear();
+        }
         let background = (kind == NodeKind::Background).then(|| {
             let alignment = match props::value(&props, "Alignment") {
                 None => Alignment::Top,
@@ -2981,6 +3040,9 @@ impl Form {
         } else if self.gauge_channel(i).is_some() {
             // Pegel (V3, Vorschlag, Rückfrage 205)
             self.render_gauge(i, s, clip);
+        } else if self.is_meter(i) {
+            // J1: Erweiterung `jam.LevelMeter` (`jamps-format.md` §3.1)
+            self.render_meter(i, s, clip);
         } else if self.is_digit_display(i) {
             // Zeit- und Ziffernanzeigen (`skin-displays.md` §1–§3)
             self.render_digits(i, s, clip);

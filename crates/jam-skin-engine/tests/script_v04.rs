@@ -339,6 +339,7 @@ fn config_is_stored_in_file() {
         author: String::new(),
         description: String::new(),
         preview: None,
+        meta: Vec::new(),
     });
     let f = Form::load(&named, "Main").unwrap();
     let expected = skin_config_path(

@@ -506,10 +506,7 @@ impl FormWindow {
         let mut v: Vec<MenuItem> = skins
             .iter()
             .map(|p| {
-                let name = p
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let name = crate::start::skin_display_name(p);
                 let on = current.as_deref() == Some(canonical(p).as_path());
                 MenuItem::new(&format!("skin:{}", p.display()), &name).mark(Mark::Radio, on)
             })
@@ -1140,7 +1137,7 @@ impl FormWindow {
             (_, AfterChoose::InstallSkin) => vec![
                 chooser::FileFilter::extensions(
                     tr("chooser.filter.addons"),
-                    super::addonctl::ADDON_EXTENSIONS,
+                    &super::addonctl::INSTALL_EXTENSIONS,
                 ),
                 chooser::FileFilter::all(tr("chooser.filter.all")),
             ],

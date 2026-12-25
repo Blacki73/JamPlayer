@@ -1543,6 +1543,12 @@ dependencies = [
 [[package]]
 name = "jam-tools"
 version = "0.12.0"
+dependencies = [
+ "jam-render",
+ "jam-skin-engine",
+ "jam-skin-format",
+ "resvg",
+]
 
 [[package]]
 name = "jam-ui"
@@ -1573,6 +1579,7 @@ dependencies = [
  "jam-skin-format",
  "jam-store",
  "jam-tags",
+ "jam-tools",
  "jam-ui",
  "jpeg-decoder",
  "miniz_oxide 0.8.9",

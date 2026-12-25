@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="qfiRoot">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="SizeMinimal" value="360,112"/>
+        <property name="Texture" value="Window.Frame"/>
+      </properties>
+      <controls>
+        <control class="CoverArtDisplay" name="qfiCover">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="8,8,0,0" Size="88,88"/>
+            <property name="Skin" value="Cover.Small"/>
+            <property name="ContentOffsets" value="1,1,1,1"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="CoverArt" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="qfiTitle">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="104,8,36,0" Size="220,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-13"/>
+              <property name="ColorID" value="Skin.Color.Text"/>
+              <property name="Style" value="fsBold"/>
+            </property>
+            <property name="Template" value="%IF(%Title,%Title,%FileName)"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="qfiLine2">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="104,28,36,0" Size="220,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-12"/>
+              <property name="ColorID" value="Skin.Color.Text"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))))"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="qfiLine3">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="104,46,36,0" Size="220,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-11"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="qfiLine4">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="104,64,36,0" Size="220,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-11"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Rating" name="qfiRating">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="104,88,0,0" Size="70,14"/>
+            <property name="Skin" value="Rate.Star"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="Mark" TargetPin="DisplayValue"/>
+              <link Source="prvQFI" SourcePin="MarkAvailable" TargetPin="Visibility"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="qfiClose">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,8,8,0" Size="20,20"/>
+            <property name="Skin" value="Btn.CloseS"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="ActionClose" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="qfiEdit">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,32,6,0" Size="24,24"/>
+            <property name="Skin" value="Btn.Info"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="ActionEditInfo" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="qfiCopy">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,58,6,0" Size="24,24"/>
+            <property name="Skin" value="Btn.Copy"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="ActionCopyInfo" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="qfiCopyFile">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,84,6,0" Size="24,24"/>
+            <property name="Skin" value="Btn.File"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="prvQFI" SourcePin="ActionCopyFile" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+      </controls>
+    </item>
+  </items>
+</layout>

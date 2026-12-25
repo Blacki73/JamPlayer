@@ -582,3 +582,90 @@ fn menus() {
     assert_eq!(e.cmd_label(Cmd::Undo), "Rückgängig: Play duplizieren");
     assert!(e.state_text().contains("undo=Play duplizieren"));
 }
+
+/// J1 (`jamps-format.md` §5, Testfälle 2 und 6): `.jamps` öffnen und als `.jamps` speichern
+/// (Erweiterung bleibt); „Als ACS5 exportieren“ entfernt `jam.LevelMeter`, meldet es und lässt
+/// den geöffneten Skin unverändert; erforderliche Erweiterung: Export abgelehnt.
+#[test]
+fn jamps_save_and_export_acs5() {
+    use jam_skin_format::xml::{read_any, write_sxml};
+    let mut skin = read_skin(&testskin::acs5()).unwrap().skin;
+    skin.info
+        .get_or_insert_with(Default::default)
+        .set_meta("JamExtensions", "jam.LevelMeter");
+    // Pegelanzeige in das erste Formular mit Steuerelementen
+    let r = skin
+        .resources
+        .iter_mut()
+        .find(|r| r.kind == jam_skin_format::ResourceKind::Layout && r.name != "Schema")
+        .unwrap();
+    let (_, doc) = read_any(&r.data).unwrap();
+    let mut root = doc.roots[0].clone();
+    fn add(e: &mut Element) -> bool {
+        if e.name == "controls" {
+            e.children.push(
+                Element::new("control")
+                    .attr("class", "jam.LevelMeter")
+                    .attr("name", "Pegel")
+                    .child(
+                        Element::new("properties").child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,0,0")
+                                .attr("margins", "0,0,0,0")
+                                .attr("Size", "4,20"),
+                        ),
+                    ),
+            );
+            return true;
+        }
+        e.children.iter_mut().any(add)
+    }
+    assert!(add(&mut root));
+    r.data = write_sxml(&root).unwrap();
+    let bytes = jam_skin_format::write_jamps(&skin, &[5; 16]).unwrap().data;
+    let src = tmp("probe-j1.jamps");
+    std::fs::write(&src, &bytes).unwrap();
+    let mut e = Editor::new();
+    e.state_file = None;
+    e.open(&src);
+    assert!(matches!(
+        e.model.as_ref().unwrap().format,
+        ContainerFormat::Jamps { version: 1 }
+    ));
+    assert_eq!(ops::with_skin_extension(&src), src);
+    // Speichern: bleibt .jamps mit Erweiterung
+    e.write_to(&src).unwrap();
+    let back = read_skin(&std::fs::read(&src).unwrap()).unwrap().skin;
+    assert!(matches!(back.format, ContainerFormat::Jamps { .. }));
+    assert_eq!(jam_skin_format::jamps::extension_elements(&back).len(), 1);
+    assert!(e.modal.is_none());
+    // Export als ACS5: Element entfernt, Meldung, Datei lädt; Modell bleibt .jamps
+    let dst = tmp("probe-j1.acs5");
+    e.export_acs5_to(&dst).unwrap();
+    match &e.modal {
+        Some(Modal::Report { lines, .. }) => assert!(
+            lines.iter().any(|l| l.contains("Pegel (jam.LevelMeter)")),
+            "{lines:?}"
+        ),
+        _ => panic!("keine Meldung"),
+    }
+    let out = read_skin(&std::fs::read(&dst).unwrap()).unwrap().skin;
+    assert_eq!(out.format, ContainerFormat::Acs5);
+    assert!(jam_skin_format::jamps::extension_elements(&out).is_empty());
+    assert_eq!(e.model.as_ref().unwrap().path, src);
+    // erforderliche Erweiterung: kein Export
+    e.modal = None;
+    e.model
+        .as_mut()
+        .unwrap()
+        .skin
+        .info
+        .get_or_insert_with(Default::default)
+        .set_meta("JamExtensions", "jam.LevelMeter:required");
+    let _ = std::fs::remove_file(&dst);
+    assert!(e.export_acs5_to(&dst).is_err());
+    assert!(!dst.exists());
+    assert!(matches!(e.modal, Some(Modal::Report { .. })));
+    let _ = std::fs::remove_file(&src);
+}

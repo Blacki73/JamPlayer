@@ -1,0 +1,337 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="plRoot">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="SizeMinimal" value="560,220"/>
+        <property name="Texture" value="Window.Frame"/>
+      </properties>
+      <items>
+        <item class="LayoutContainer" name="plWindowBar">
+          <properties>
+            <property name="Alignment" value="laTop"/>
+            <property name="SizeMinimal" value="0,28"/>
+            <property name="Color">
+              <property name="ID" value="Skin.Color.Window"/>
+            </property>
+            <property name="Bindings">
+              <link Source="PlaylistFrame" SourcePin="Docked" TargetPin="Visibility" Expression="NOT Value"/>
+            </property>
+          </properties>
+          <controls>
+            <control class="TextDisplay" name="plCaption">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="12,6,0,0" Size="200,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-12"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                  <property name="Style" value="fsBold"/>
+                </property>
+                <property name="Template" value="Playlist"/>
+              </properties>
+            </control>
+            <control class="Button" name="plMaximize">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,32,0" Size="20,20"/>
+                <property name="Skin" value="Btn.MaximizeS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="PlaylistFrame" SourcePin="Maximize" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="plClose">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,8,0" Size="20,20"/>
+                <property name="Skin" value="Btn.CloseS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="PlaylistFrame" SourcePin="Visible" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="plHead">
+          <properties>
+            <property name="Alignment" value="laTop"/>
+            <property name="SizeMinimal" value="0,32"/>
+            <property name="Color">
+              <property name="ID" value="Skin.Color.Window"/>
+            </property>
+          </properties>
+          <controls>
+            <control class="TabControl" name="plTabs">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="8,3,40,0" Size="512,26"/>
+                <property name="TabsOptions">
+                  <property name="Skin" value="Tab"/>
+                  <property name="AutoSize" value="True"/>
+                  <property name="AutoSizeMaxWidth" value="180"/>
+                  <property name="TextOffsets" value="10,0,10,0"/>
+                  <property name="TextOffsetsActive" value="10,0,10,0"/>
+                  <property name="IndentBetweenTabs" value="2"/>
+                  <property name="Font">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text2"/>
+                  </property>
+                  <property name="FontHot">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text"/>
+                  </property>
+                  <property name="FontActive">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text"/>
+                  </property>
+                  <property name="FontActiveHot">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text"/>
+                  </property>
+                  <property name="FontPlaying">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Accent2"/>
+                  </property>
+                  <property name="FontPlayingHot">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Accent2"/>
+                  </property>
+                  <property name="FontPlayingActive">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Accent2"/>
+                  </property>
+                  <property name="FontPlayingActiveHot">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Accent2"/>
+                  </property>
+                </property>
+                <property name="DragDropIndicator">
+                  <property name="ID" value="Skin.Color.Accent1"/>
+                </property>
+                <property name="Bindings">
+                  <link Source="prvPlaylistManager" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="plNew">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,10,0" Size="24,24"/>
+                <property name="Skin" value="Btn.Plus"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlaylistNew" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="plFoot">
+          <properties>
+            <property name="Alignment" value="laBottom"/>
+            <property name="SizeMinimal" value="0,34"/>
+            <property name="Color">
+              <property name="ID" value="Skin.Color.Window"/>
+            </property>
+          </properties>
+          <controls>
+            <control class="Button" name="plAdd">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="8,5,0,0" Size="24,24"/>
+                <property name="Skin" value="Btn.Add"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acMainAddFiles" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="plDelete">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="34,5,0,0" Size="24,24"/>
+                <property name="Skin" value="Btn.Remove"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlaylistDeleteSelected" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="plSort">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="60,5,0,0" Size="24,24"/>
+                <property name="Skin" value="Btn.Sort"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="PopupMenu" value="pmSorting"/>
+              </properties>
+            </control>
+            <control class="Button" name="plMore">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="86,5,0,0" Size="24,24"/>
+                <property name="Skin" value="Btn.More"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="PopupMenu" value="pmMisc"/>
+              </properties>
+            </control>
+            <control class="SearchEdit" name="plSearch">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="120,5,0,0" Size="180,24"/>
+                <property name="Skin" value="Edit"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-12"/>
+                  <property name="ColorID" value="Skin.Color.Text"/>
+                </property>
+                <property name="HintTextColor">
+                  <property name="ID" value="Skin.Color.Disabled"/>
+                </property>
+                <property name="SelectionColor">
+                  <property name="ID" value="Skin.Color.Accent1"/>
+                </property>
+                <property name="SelectionTextColor">
+                  <property name="ID" value="Skin.Color.Window"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="plInfo">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,9,10,0" Size="230,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Alignment" value="taRightJustify"/>
+                <property name="Bindings">
+                  <link Source="Playlist" SourcePin="ContentInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="plBody">
+          <properties>
+            <property name="Alignment" value="laClient"/>
+            <property name="Color">
+              <property name="ID" value="Skin.Color.Surface"/>
+            </property>
+          </properties>
+          <controls>
+            <control link="Playlist" name="plList">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,12,0" Size="548,154"/>
+                <property name="Resources">
+                  <property name="HeaderFonts">
+                    <property name="Normal">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Text"/>
+                      <property name="Style" value="fsBold"/>
+                    </property>
+                    <property name="Selected">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Text"/>
+                      <property name="Style" value="fsBold"/>
+                    </property>
+                    <property name="Disabled">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Disabled"/>
+                      <property name="Style" value="fsBold"/>
+                    </property>
+                  </property>
+                  <property name="ItemLine1Fonts">
+                    <property name="Normal">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="Selected">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="Playing">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Accent2"/>
+                    </property>
+                    <property name="PlayingSelected">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Accent2"/>
+                    </property>
+                    <property name="Disabled">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Disabled"/>
+                    </property>
+                  </property>
+                  <property name="ItemLine2Fonts">
+                    <property name="Normal">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-11"/>
+                      <property name="ColorID" value="Skin.Color.Text2"/>
+                    </property>
+                    <property name="Selected">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-11"/>
+                      <property name="ColorID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="Disabled">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-11"/>
+                      <property name="ColorID" value="Skin.Color.Disabled"/>
+                    </property>
+                  </property>
+                  <property name="HeaderSwitches" value="PL.Switch"/>
+                  <property name="ItemSwitches" value="PL.Switch"/>
+                  <property name="ItemMarks" value="PL.Mark"/>
+                  <property name="HeaderExpandButtons" value="PL.Expand"/>
+                  <property name="ItemBackgroundColors">
+                    <property name="Selected">
+                      <property name="ID" value="Skin.Color.Selected"/>
+                    </property>
+                    <property name="Playing">
+                      <property name="ID" value="Skin.Color.Playing"/>
+                    </property>
+                    <property name="PlayingSelected">
+                      <property name="ID" value="Skin.Color.Selected"/>
+                    </property>
+                  </property>
+                  <property name="HeaderBackgroundColors">
+                    <property name="Selected">
+                      <property name="ID" value="Skin.Color.Hover"/>
+                    </property>
+                  </property>
+                  <property name="FocusRectColor">
+                    <property name="ID" value="Skin.Color.Accent1"/>
+                  </property>
+                  <property name="BackgroundColor">
+                    <property name="ID" value="Skin.Color.Surface"/>
+                  </property>
+                </property>
+              </properties>
+            </control>
+            <control class="ScrollBar" name="plScroll">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,1" margins="0,2,2,2" Size="8,150"/>
+                <property name="SkinThumb" value="Scroll.Thumb"/>
+                <property name="Bindings">
+                  <link Source="plList" SourcePin="Viewport" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+      </items>
+    </item>
+  </items>
+</layout>

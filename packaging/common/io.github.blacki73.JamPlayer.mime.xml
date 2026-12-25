@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- J1: eigener Skin-Dateityp .jamps (docs/spec/jamps-format.md); erkannt am Inhalt („JAMS“). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-jamplayer-skin">
+    <comment>JamPlayer skin</comment>
+    <comment xml:lang="de">JamPlayer-Skin</comment>
+    <magic priority="60">
+      <match type="string" offset="0" value="JAMS"/>
+    </magic>
+    <glob pattern="*.jamps"/>
+  </mime-type>
+</mime-info>

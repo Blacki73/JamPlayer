@@ -1,5 +1,6 @@
 //! ACS5 (Spec `skin-container-acs5.md`).
 
+use super::jamps::{meta_from_text, meta_to_text, JAMPS_SIGNATURE, JAMPS_VERSION, META_FORMAT};
 use super::{parse_info, ContainerFormat, LoadedSkin, Resource, ResourceKind, Skin, SkinInfo};
 use crate::bytes::{len_u32, put_str16, Reader, WriteLe};
 use crate::error::{Error, Result, Warning};
@@ -9,24 +10,63 @@ use crate::zlib::{deflate_zlib, inflate_zlib_sized, InflateError};
 pub const ACS5_KEY_LEN: usize = 16;
 
 pub(super) fn read(data: &[u8]) -> Result<LoadedSkin> {
+    read_container(data, false)
+}
+
+/// J1: `.jamps` lesen (Signatur `JAMS`, Info-Block mit Metadatenfeld).
+pub(super) fn read_jamps(data: &[u8]) -> Result<LoadedSkin> {
+    read_container(data, true)
+}
+
+/// Info-Block von `.jamps`: wie ACS5, nach der Beschreibung ein weiteres `str16` mit den
+/// Metadaten (`Schlüssel=Wert`, CR LF) [Festlegung JamPlayer, Rückfrage 516].
+fn parse_jamps_info(block: &[u8]) -> Result<SkinInfo> {
+    let mut r = Reader::new(block, "Info-Block");
+    let name = r.str16()?;
+    let author = r.str16()?;
+    let description = r.str16()?;
+    let meta = meta_from_text(&r.str16()?);
+    let preview = if r.is_empty() {
+        None
+    } else {
+        match r.u8()? {
+            0 => None,
+            _ => Some(r.rest().to_vec()),
+        }
+    };
+    Ok(SkinInfo {
+        name,
+        author,
+        description,
+        preview,
+        meta,
+    })
+}
+
+fn read_container(data: &[u8], jams: bool) -> Result<LoadedSkin> {
     let mut warnings = Vec::new();
-    let mut h = Reader::new(data, "ACS5-Kopf");
+    let what = if jams { "JAMPS-Kopf" } else { "ACS5-Kopf" };
+    let mut h = Reader::new(data, what);
     let sig = h.bytes(4)?;
-    if sig != b"ACS5" {
-        return Err(Error::Unsupported("keine ACS5-Signatur".into()));
+    let want: &[u8] = if jams { JAMPS_SIGNATURE } else { b"ACS5" };
+    if sig != want {
+        return Err(Error::Unsupported(format!("keine {what}-Signatur")));
     }
     let b4 = h.u8()?;
     let ver = h.u32()?;
     let b9 = h.u8()?;
     let k = h.u8()? as usize;
-    if b4 != 0 || ver != 500 || b9 != 0 {
+    // .jamps: jede Formatversion ≥ 1 wird gelesen; über die Erweiterungen entscheidet
+    // `jamps::check_extensions` (§2)
+    let odd_version = if jams { ver == 0 } else { ver != 500 };
+    if b4 != 0 || odd_version || b9 != 0 {
         warnings.push(Warning::new(
             None,
             format!("ungewöhnliche Kopfwerte: Byte 4 = {b4}, Version = {ver}, Byte 9 = {b9}"),
         ));
     }
     if k == 0 {
-        return Err(Error::invalid("ACS5-Kopf", "Schlüssellänge K = 0"));
+        return Err(Error::invalid(what, "Schlüssellänge K = 0"));
     }
     let key = h.bytes(k)?;
     let start = h.pos();
@@ -43,7 +83,11 @@ pub(super) fn read(data: &[u8]) -> Result<LoadedSkin> {
     let block = r
         .bytes(l)
         .map_err(|e| e.within("Info-Block (Länge L über Dateiende)"))?;
-    let info = parse_info(block)?;
+    let info = if jams {
+        parse_jamps_info(block)?
+    } else {
+        parse_info(block)?
+    };
     let n = r.u32()?;
     // Jede Ressource belegt mindestens 2 + 1 + 4 + 1 = 8 Bytes.
     if (n as usize) > r.remaining() / 8 {
@@ -136,7 +180,11 @@ pub(super) fn read(data: &[u8]) -> Result<LoadedSkin> {
     }
     Ok(LoadedSkin {
         skin: Skin {
-            format: ContainerFormat::Acs5,
+            format: if jams {
+                ContainerFormat::Jamps { version: ver }
+            } else {
+                ContainerFormat::Acs5
+            },
             compatibility_mode: super::schema_compatibility_mode(&resources),
             source_format: None,
             info: Some(info),
@@ -154,6 +202,17 @@ pub(super) fn read(data: &[u8]) -> Result<LoadedSkin> {
 /// (Spec `skin-container-acs3-acs4.md` §6, v1.1). Fehlt der Info-Block, wird ein leerer ohne
 /// Vorschau geschrieben.
 pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Acs5Output> {
+    write_container(skin, key, false)
+}
+
+/// J1: Schreibt einen Skin als `.jamps` (Signatur `JAMS`, Version [`JAMPS_VERSION`], Metadaten
+/// im Info-Block; `JamFormat` wird gesetzt). Sonst wie [`write_acs5`]. Erweiterungen bleiben
+/// erhalten; für ACS5 vorher `jamps::strip_for_acs5`.
+pub fn write_jamps(skin: &Skin, key: &[u8]) -> Result<Acs5Output> {
+    write_container(skin, key, true)
+}
+
+fn write_container(skin: &Skin, key: &[u8], jams: bool) -> Result<Acs5Output> {
     let k = u8::try_from(key.len())
         .ok()
         .filter(|&k| k > 0)
@@ -166,6 +225,16 @@ pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Acs5Output> {
     put_str16(&mut block, &info.name, "Name des Skins")?;
     put_str16(&mut block, &info.author, "Autor")?;
     put_str16(&mut block, &info.description, "Beschreibung")?;
+    if jams {
+        let mut meta = info.meta.clone();
+        if !meta
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case(META_FORMAT))
+        {
+            meta.insert(0, (META_FORMAT.to_owned(), JAMPS_VERSION.to_string()));
+        }
+        put_str16(&mut block, &meta_to_text(&meta), "Metadaten")?;
+    }
     match &info.preview {
         Some(bmp) => {
             block.put_u8(1);
@@ -204,9 +273,15 @@ pub fn write_acs5(skin: &Skin, key: &[u8]) -> Result<Acs5Output> {
     }
 
     let mut out = Vec::with_capacity(11 + key.len() + payload.len());
-    out.extend_from_slice(b"ACS5");
-    out.put_u8(0);
-    out.put_u32(500);
+    if jams {
+        out.extend_from_slice(JAMPS_SIGNATURE);
+        out.put_u8(0);
+        out.put_u32(JAMPS_VERSION);
+    } else {
+        out.extend_from_slice(b"ACS5");
+        out.put_u8(0);
+        out.put_u32(500);
+    }
     out.put_u8(0);
     out.put_u8(k);
     out.extend_from_slice(key);

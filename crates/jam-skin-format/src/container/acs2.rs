@@ -27,6 +27,7 @@ pub(super) fn read(data: &[u8], version: u8) -> Result<LoadedSkin> {
             author: str8(&names[0x25 - 5..]),
             description: String::new(),
             preview: None,
+            meta: Vec::new(),
         })
     } else {
         None

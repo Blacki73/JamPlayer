@@ -13,8 +13,9 @@ use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 
 use crate::i18n::tr;
-use crate::infowin::{blit_fit, button, field_box, outline, palette, Palette};
+use crate::infowin::{blit_fit, outline, palette, Palette};
 use crate::textedit::TextEdit;
+use jam_ui::{ui_button, Interact};
 
 /// Schlüssel des Fensters (weitere Fenster).
 pub const NAME_KEY: u64 = 11;
@@ -129,6 +130,8 @@ pub struct NamePane {
     /// Lage (Bildschirm), soweit bekannt
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
+    /// D0c: Hover/gedrückt der Bedienelemente
+    pub ui: Interact,
     /// Ablage für Strg+C/X/V (Desktop, sonst eigene)
     pub clipboard: jam_desktop::clipboard::Clipboard,
     /// Adresse (Y2, Antwort 279): letzte Adressen, neueste zuerst; ↑/↓ blättert
@@ -153,6 +156,7 @@ impl NamePane {
             message: None,
             pos: None,
             generation: 0,
+            ui: Interact::default(),
             clipboard: Default::default(),
             history: Vec::new(),
             hist_pos: None,
@@ -286,7 +290,21 @@ impl NamePane {
     }
 
     /// Mausereignis (Koordinaten im Fenster).
+    /// Mausereignis (Koordinaten im Fenster); D0c: Hover und Drücken der Bedienelemente
+    /// werden nachgeführt und neu gezeichnet, wenn sie sich ändern.
     pub fn pointer(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        let changed = self.ui.pointer(&ev);
+        let a = self.pointer_inner(ev, size);
+        if changed {
+            self.generation += 1;
+            if matches!(a, Action::None) {
+                return Action::Redraw;
+            }
+        }
+        a
+    }
+
+    fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -368,7 +386,8 @@ impl NamePane {
 
     fn render_input(&self, s: &mut Surface, r: Rect) {
         let c = &self.palette;
-        field_box(s, r, c.field, c.select);
+        // D0c: das einzige Eingabefeld hat immer den Tastaturfokus
+        jam_ui::input_box(s, c, &self.ui, r, true, true);
         let inner = Rect::new(r.x + 4, r.y + 1, r.w - 8, r.h - 2);
         let st = self.style(false);
         let e = &self.edit;
@@ -396,6 +415,7 @@ impl NamePane {
 
     /// Bild des Dialogs.
     pub fn render(&self, size: (u32, u32)) -> Option<Surface> {
+        self.ui.begin();
         let mut s = Surface::new(size.0, size.1)?;
         let c = &self.palette;
         let all = s.bounds();
@@ -464,7 +484,7 @@ impl NamePane {
             );
         }
         for (t, r) in Self::foot_buttons(size) {
-            button(&mut s, r, c.field, c.border);
+            ui_button(&mut s, c, &self.ui, r, c.field, true);
             let mut st = self.style(t == Target::Ok);
             st.halign = HAlign::Center;
             let label = if t == Target::Ok {

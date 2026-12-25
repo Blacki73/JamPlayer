@@ -44,6 +44,10 @@ pub struct PlPane {
     pub insets: Insets,
     /// S2 (BUG-062): abgedockt, aber ausgeblendet (`PlaylistFrame.Visible`, Schließen-Knopf)
     pub hidden: bool,
+    /// D0a/D0d: Platz, um den das Hauptfenster beim Abdocken kleiner wurde (Breite, Höhe);
+    /// (0, 0), wenn ein Nachbarbereich den Platz übernahm. Andocken vergrößert um denselben
+    /// Wert.
+    pub detach_extent: Option<(u32, u32)>,
 }
 
 /// Ablösbares Formular: das erste in einem Dock-Bereich des Hauptformulars.
@@ -57,6 +61,7 @@ pub fn pane_of(form: &Form) -> Option<PlPane> {
         generation: 0,
         insets: Insets::default(),
         hidden: false,
+        detach_extent: None,
     })
 }
 
@@ -123,15 +128,27 @@ impl FormWindow {
             return Reaction::default();
         };
         let rect = self.form.docked_form_rect(&name);
-        // S2 (BUG-061): ACS4 – das Hauptfenster verliert nur die Höhe des Dock-Bereichs
+        // S2/D0a (BUG-061): ACS4 – das Hauptfenster verliert den Platz des Dock-Bereichs; liegt
+        // ein Nachbarbereich daneben (D0d, BUG-074: M5), übernimmt er den Platz und das
+        // Hauptfenster behält seine Größe
         let fold = self
             .acs4
             .then(|| {
                 self.form.layout(self.size);
-                self.form.docked_extent(&name)
+                if self.form.docked_beside_neighbor(&name) == Some(true) {
+                    Some((0, 0))
+                } else {
+                    self.form.docked_extent(&name)
+                }
             })
             .flatten();
-        if !self.form.undock(&name) {
+        // D0a: ACS4 – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
+        let undocked = if self.acs4 {
+            self.form.undock_hiding_site(&name)
+        } else {
+            self.form.undock(&name)
+        };
+        if !undocked {
             return Reaction::default();
         }
         let main_pos = self.main_pos;
@@ -153,11 +170,20 @@ impl FormWindow {
             p.size = size;
             p.pos = pos;
             p.generation += 1;
+            p.detach_extent = fold;
         }
         let main = match fold {
             Some(e) => {
-                self.folds.insert(name.to_ascii_lowercase(), e);
-                let s = clamp_to(&self.form, (self.size.0, self.size.1.saturating_sub(e.1)));
+                if e != (0, 0) {
+                    self.folds.insert(name.to_ascii_lowercase(), e);
+                }
+                let s = clamp_to(
+                    &self.form,
+                    (
+                        self.size.0.saturating_sub(e.0),
+                        self.size.1.saturating_sub(e.1),
+                    ),
+                );
                 self.size = s;
                 s
             }
@@ -179,21 +205,26 @@ impl FormWindow {
         if !self.form.dock(&name) {
             return Reaction::default();
         }
+        let mut stored = None;
         if let Some(p) = self.pl.as_mut() {
             p.open = false;
             p.hidden = false;
             p.generation += 1;
+            stored = p.detach_extent.take();
         }
-        // S2 (BUG-061): ACS4 – das Hauptfenster wächst um die Höhe des Dock-Bereichs
+        // S2/D0a (BUG-061): ACS4 – das Hauptfenster wächst um den beim Abdocken abgegebenen
+        // Platz; D0d: mit Nachbarbereich bleibt die Größe (der Nachbar gibt den Platz zurück)
         let resize = if self.acs4 {
             self.form.set_docked_shown(&name, true);
-            let e = self
-                .folds
-                .get(&name.to_ascii_lowercase())
-                .copied()
+            let e = stored
+                .or_else(|| {
+                    self.form.layout(self.size);
+                    (self.form.docked_beside_neighbor(&name) == Some(true)).then_some((0, 0))
+                })
+                .or_else(|| self.folds.get(&name.to_ascii_lowercase()).copied())
                 .or_else(|| self.form.docked_initial_extent(&name))
                 .unwrap_or_default();
-            let s = clamp_to(&self.form, (self.size.0, self.size.1 + e.1));
+            let s = clamp_to(&self.form, (self.size.0 + e.0, self.size.1 + e.1));
             self.size = s;
             s
         } else {
@@ -204,6 +235,36 @@ impl FormWindow {
             resize: Some(resize),
             ..Reaction::default()
         }
+    }
+
+    /// D0a (BUG-061, Befund des Spec-Teams): Abdocken durch Ziehen. Ein Druck auf den Kopf der
+    /// eingebetteten Playlist (Reiter `PlaylistTabs`/`TabControl`) oder eine freie Fläche ihres
+    /// Dock-Bereichs wird gemerkt; verlässt die Maus danach mit gedrückter Taste das
+    /// Hauptfenster, dockt die Playlist ab (wo Fensterlagen steuerbar sind, folgt ihr Fenster
+    /// der Maus). `Some` = Ereignis verbraucht.
+    pub(super) fn detach_gesture(&mut self, event: PointerEvent) -> Option<Reaction> {
+        use jam_render::window::PointerButton;
+        match event {
+            PointerEvent::Pressed(x, y, PointerButton::Left) => {
+                let grip = self.in_detachable(x, y)
+                    && self.form.class_at(x, y).is_none_or(|c| {
+                        c.eq_ignore_ascii_case("PlaylistTabs")
+                            || c.eq_ignore_ascii_case("TabControl")
+                    });
+                self.detach_press = grip.then_some((x, y));
+            }
+            PointerEvent::Moved(x, y) if self.detach_press.is_some() => {
+                let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+                if x < 0 || y < 0 || x >= w || y >= h {
+                    self.detach_press = None;
+                    self.form.pointer_cancel();
+                    return Some(self.detach_playlist(self.positions));
+                }
+            }
+            PointerEvent::Released(..) | PointerEvent::Cancel => self.detach_press = None,
+            _ => {}
+        }
+        None
     }
 
     /// Lag der Druck (`x`, `y`) im Dock-Bereich des ablösbaren Formulars?

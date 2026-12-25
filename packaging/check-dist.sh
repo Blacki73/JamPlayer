@@ -73,8 +73,12 @@ check_appimage() { # datei programm anderes-programm
     [[ -f "$r/usr/share/fonts/$pkg/copyright" ]] || fail "$(basename "$img"): Lizenz $pkg fehlt"
   done
   if [[ "$prog" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386)
-    for f in THIRD-PARTY MPL-2.0; do
+    for f in THIRD-PARTY MPL-2.0 OFL-1.1-NotoSans; do
       [[ -f "$r/usr/share/doc/jamplayer/$f" ]] || fail "$(basename "$img"): doc/$f fehlt"
+    done
+    # J1/J3: Dateityp .jamps, mitgelieferter Skin
+    for f in "usr/share/mime/packages/$id.xml" usr/share/jamplayer/skins/JAMDark.jamps; do
+      [[ -f "$r/$f" ]] || fail "$(basename "$img"): $f fehlt"
     done
   fi
   local docdir=jamplayer
@@ -106,8 +110,10 @@ check_deb() { # datei paket programm app-id
     grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
   done
   [[ "$(grep -c '^\./usr/bin/' <<< "$list")" == 1 ]] || fail "$(basename "$deb"): weitere Programme"
-  if [[ "$pkg" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386)
-    for f in "./usr/share/doc/$pkg/THIRD-PARTY" "./usr/share/doc/$pkg/MPL-2.0"; do
+  if [[ "$pkg" == jamplayer ]]; then # MPL-2.0-Hinweis (symphonia, Entscheidung 386); J1: MIME
+    for f in "./usr/share/doc/$pkg/THIRD-PARTY" "./usr/share/doc/$pkg/MPL-2.0" \
+             "./usr/share/mime/packages/$id.xml" "./usr/share/jamplayer/skins/JAMDark.jamps" \
+             "./usr/share/doc/$pkg/OFL-1.1-NotoSans"; do
       grep -qxF "$f" <<< "$list" || fail "$(basename "$deb"): $f fehlt"
     done
   fi

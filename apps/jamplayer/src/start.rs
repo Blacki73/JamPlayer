@@ -8,8 +8,48 @@ use jam_playlist::Entry;
 use jam_session::state::SessionState;
 use jam_session::Session;
 
-/// Endungen von Skin-Dateien.
-pub const SKIN_EXTENSIONS: &[&str] = &["acs5", "acs4", "acs3"];
+/// Endungen von Skin-Dateien (J1: `.jamps` zuerst).
+pub const SKIN_EXTENSIONS: &[&str] = &["jamps", "acs5", "acs4", "acs3"];
+
+/// J3: Dateiname des Standard-Skins (`theme-jamdark.md` §6).
+pub const DEFAULT_SKIN_FILE: &str = "JAMDark.jamps";
+
+/// J3: Ordner der mitgelieferten Skins (nach den eigenen Skin-Ordnern gelistet).
+pub fn bundled_skin_dirs() -> Vec<PathBuf> {
+    jam_store::paths::bundled_skin_dirs()
+}
+
+/// J3: Liegt `p` in einem Ordner der mitgelieferten Skins?
+pub fn is_bundled(p: &Path) -> bool {
+    is_bundled_in(p, &bundled_skin_dirs())
+}
+
+/// Wie [`is_bundled`] mit gegebenen Ordnern.
+pub fn is_bundled_in(p: &Path, bundled: &[PathBuf]) -> bool {
+    p.parent().is_some_and(|d| bundled.iter().any(|b| b == d))
+}
+
+/// J3: Skin-Liste für Menü und Einstellungen: mitgelieferte zuerst (`theme-jamdark.md` §6),
+/// sonst wie [`skins_in_all`].
+pub fn bundled_first(list: Vec<PathBuf>, bundled: &[PathBuf]) -> Vec<PathBuf> {
+    let (mut a, b): (Vec<PathBuf>, Vec<PathBuf>) =
+        list.into_iter().partition(|p| is_bundled_in(p, bundled));
+    a.extend(b);
+    a
+}
+
+/// Anzeigename eines Skins: Dateiname ohne Endung, mitgelieferte mit Merkmal.
+pub fn skin_display_name(p: &Path) -> String {
+    let name = p
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if is_bundled(p) {
+        crate::i18n::trf("skin.bundled", &[("name", &name)])
+    } else {
+        name
+    }
+}
 
 /// Skin-Ordner für Installationen (H5d): `$XDG_CONFIG_HOME/jamplayer/skins` (nur absolut),
 /// sonst `$HOME/.config/jamplayer/skins`.
@@ -18,9 +58,12 @@ pub fn skins_dir() -> Option<PathBuf> {
 }
 
 /// Alle Skin-Ordner in der Reihenfolge des Vorrangs (H5d): `~/.config/jamplayer/skins`,
-/// dann der bisherige `~/.local/share/jamplayer/skins` (bzw. `$XDG_…`).
+/// dann der bisherige `~/.local/share/jamplayer/skins` (bzw. `$XDG_…`); J3: danach die Ordner
+/// der mitgelieferten Skins.
 pub fn skin_dirs() -> Vec<PathBuf> {
-    jam_store::paths::skin_dirs()
+    let mut v = jam_store::paths::skin_dirs();
+    v.extend(bundled_skin_dirs());
+    v
 }
 
 /// Skin-Dateien aller Ordner `dirs` (H5d): bei gleichem Dateinamen gilt der erste Ordner;
@@ -143,7 +186,8 @@ pub fn resolve_skin_arg(arg: &Path, dirs: &[PathBuf]) -> Result<PathBuf, String>
 }
 
 /// Skinwahl: `--skin` (Pfad oder Name in den Skin-Ordnern, [`resolve_skin_arg`]) > zuletzt
-/// benutzter Skin (falls vorhanden) > erster Skin der Skin-Ordner.
+/// benutzter Skin (falls vorhanden) > J3: Standard-Skin [`DEFAULT_SKIN_FILE`] > erster Skin der
+/// Skin-Ordner.
 pub fn choose_skin(
     arg: Option<&Path>,
     last: Option<&Path>,
@@ -155,7 +199,14 @@ pub fn choose_skin(
     if let Some(l) = last.filter(|l| l.is_file()) {
         return Ok(l.to_path_buf());
     }
-    if let Some(f) = skins_in_all(dirs).into_iter().next() {
+    let all = skins_in_all(dirs);
+    if let Some(d) = all.iter().find(|p| {
+        p.file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case(DEFAULT_SKIN_FILE))
+    }) {
+        return Ok(d.clone());
+    }
+    if let Some(f) = all.into_iter().next() {
         return Ok(f);
     }
     Err(no_skin_message(dirs))
@@ -490,6 +541,50 @@ mod tests {
             5,
         );
         assert!(none.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// J3: ohne gespeicherten Skin gilt `JAMDark.jamps` (auch aus dem Ordner der
+    /// mitgelieferten Skins), mitgelieferte stehen in der Liste vorn; Ordner aus APPDIR und
+    /// XDG_DATA_DIRS.
+    #[test]
+    fn default_skin_and_bundled_dirs() {
+        let d = std::env::temp_dir().join(format!("jam-start-j3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (user, bundled) = (d.join("user"), d.join("share/jamplayer/skins"));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&bundled).unwrap();
+        std::fs::write(user.join("Alpha.acs5"), b"x").unwrap();
+        std::fs::write(bundled.join("JAMDark.jamps"), b"x").unwrap();
+        let dirs = vec![user.clone(), bundled.clone()];
+        assert_eq!(
+            choose_skin(None, None, &dirs).unwrap(),
+            bundled.join("JAMDark.jamps")
+        );
+        // gespeicherter Skin hat Vorrang
+        let last = user.join("Alpha.acs5");
+        assert_eq!(choose_skin(None, Some(&last), &dirs).unwrap(), last);
+        let list = bundled_first(skins_in_all(&dirs), std::slice::from_ref(&bundled));
+        assert_eq!(list, vec![bundled.join("JAMDark.jamps"), last.clone()]);
+        assert!(is_bundled_in(&list[0], std::slice::from_ref(&bundled)));
+        assert!(!is_bundled_in(&list[1], std::slice::from_ref(&bundled)));
+        let v = jam_store::paths::bundled_skin_dirs_from(
+            Some("/app".into()),
+            Some("/a:/b:relativ".into()),
+        );
+        assert_eq!(
+            v,
+            vec![
+                PathBuf::from("/app/usr/share/jamplayer/skins"),
+                PathBuf::from("/a/jamplayer/skins"),
+                PathBuf::from("/b/jamplayer/skins"),
+            ]
+        );
+        let v = jam_store::paths::bundled_skin_dirs_from(None, None);
+        assert_eq!(v.last(), Some(&PathBuf::from("/usr/share/jamplayer/skins")));
+        // `.jamps` zählt als Skin
+        std::fs::write(user.join("Beta.jamps"), b"x").unwrap();
+        assert!(skins_in(&user).contains(&user.join("Beta.jamps")));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

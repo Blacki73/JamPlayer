@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="ibRoot">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="SizeMinimal" value="420,200"/>
+        <property name="Texture" value="Window.Frame"/>
+      </properties>
+      <controls>
+        <control class="CoverArtDisplay" name="ibCover">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="12,40,0,0" Size="136,136"/>
+            <property name="Skin" value="Cover.Placeholder"/>
+            <property name="ContentOffsets" value="1,1,1,1"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="CoverArt" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="ibCaption">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="12,10,0,0" Size="200,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-12"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+              <property name="Style" value="fsBold"/>
+            </property>
+            <property name="Template" value="Info"/>
+          </properties>
+        </control>
+        <control class="Button" name="ibClose">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,8,8,0" Size="20,20"/>
+            <property name="Skin" value="Btn.CloseS"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="InfoBoxWindow" SourcePin="Visible" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="ibTitle">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="160,40,12,0" Size="248,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-14"/>
+              <property name="ColorID" value="Skin.Color.Text"/>
+              <property name="Style" value="fsBold"/>
+            </property>
+            <property name="Template" value="%IF(%Title,%Title,%FileName)"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="ibLine2">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="160,64,12,0" Size="248,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-12"/>
+              <property name="ColorID" value="Skin.Color.Text"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))))"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="ibLine3">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="160,84,12,0" Size="248,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-12"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="ibLine4">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="160,104,12,0" Size="248,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-11"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="ibLine5">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="160,122,12,0" Size="248,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-11"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Rating" name="ibRating">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="160,144,0,0" Size="70,14"/>
+            <property name="Skin" value="Rate.Star"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="Mark" TargetPin="DisplayValue"/>
+              <link Source="prvPlayingFileInfo" SourcePin="MarkAvailable" TargetPin="Visibility"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="ibEdit">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="160,166,0,0" Size="24,24"/>
+            <property name="Skin" value="Btn.Info"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayableFileShowQTE" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="ibCopyInfo">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="188,166,0,0" Size="24,24"/>
+            <property name="Skin" value="Btn.Copy"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayableFileCopyInfoToClipboard" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="ibCopyFile">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="216,166,0,0" Size="24,24"/>
+            <property name="Skin" value="Btn.File"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayableFileCopyFileToClipboard" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="ibFolder">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="244,166,0,0" Size="24,24"/>
+            <property name="Skin" value="Btn.Folder"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayableFileFolder" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+      </controls>
+    </item>
+  </items>
+</layout>

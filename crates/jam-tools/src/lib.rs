@@ -1,7 +1,9 @@
-//! Konverter, CD-Grabber, Scheduler/Wecker, Tag-Editor-Logik
-//!
-//! Status: Gerüst (Phase 0). Siehe docs/PLAN.md.
+//! Werkzeuge. J2: [`theme`] – Baukette der mitgelieferten Skins (`themes/<name>/` → `.jamps`),
+//! Programm `jam-theme`. Konverter, CD-Grabber, Scheduler/Wecker, Tag-Editor-Logik: siehe
+//! docs/PLAN.md.
 #![forbid(unsafe_code)]
+
+pub mod theme;
 
 /// Name dieses Crates, für Diagnosezwecke.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

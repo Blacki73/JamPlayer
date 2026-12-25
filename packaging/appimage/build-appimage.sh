@@ -67,11 +67,19 @@ for n in 32 64 128 256; do
     "$appdir/usr/share/icons/hicolor/${n}x${n}/apps/$app_id.png"
 done
 install -Dm644 "$common/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
+# J1: Dateityp .jamps (nur Player)
+[[ -f "$common/$app_id.mime.xml" ]] && install -Dm644 "$common/$app_id.mime.xml" "$appdir/usr/share/mime/packages/$app_id.xml"
 install -Dm644 "$root/LICENSE" "$appdir/usr/share/doc/$docname/LICENSE"
 # Player: hineingebundene MPL-2.0-Bibliotheken (symphonia, symphonia-opus; Entscheidung 386)
 if [[ "$appname" == JamPlayer ]]; then
   install -Dm644 "$common/licenses/THIRD-PARTY.txt" "$appdir/usr/share/doc/$docname/THIRD-PARTY"
   install -Dm644 "$common/licenses/MPL-2.0.txt" "$appdir/usr/share/doc/$docname/MPL-2.0"
+  # J3: mitgelieferte Skins (make themes) und Lizenz der eingebetteten Schrift
+  themes="${THEMES:-$root/target/themes}"
+  skins=("$themes"/*.jamps)
+  [[ -f "${skins[0]}" ]] || { echo "fehlt: $themes/*.jamps (zuerst 'make themes')" >&2; exit 1; }
+  install -Dm644 -t "$appdir/usr/share/jamplayer/skins" "${skins[@]}"
+  install -Dm644 "$root/themes/jamdark/fonts/OFL.txt" "$appdir/usr/share/doc/$docname/OFL-1.1-NotoSans"
 fi
 # F7: Urhebervermerke und Lizenztexte aller hineingebundenen Crates (tools/third-party.py)
 install -Dm644 "$common/licenses/THIRD-PARTY-LICENSES-${bins[0]}.txt" \

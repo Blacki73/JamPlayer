@@ -1865,6 +1865,30 @@ pub const FRAMES_ML_BTN: (i32, i32, i32, i32) = (40, 10, 20, 20);
 /// Container `Wide` (60 breit, `AutoHide`, Schwelle [`FRAMES_WIDE_THRESHOLD`]) – wie die
 /// breite Knopfgruppe von Deep Dark.
 pub fn acs4_frames() -> Vec<u8> {
+    acs4_frames_variant(FramesVariant::Stacked)
+}
+
+/// D0a/D0d: Bauart des Musters [`acs4_frames_variant`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramesVariant {
+    /// wie bisher: Playlist (`laClient`) über der Bibliothek (`laBottom`)
+    Stacked,
+    /// nach dem Befund zu Messa (D0a): wie `Stacked`, die Playlist hat oben eine Reiterleiste
+    /// `PlaylistTabs` ([`FRAMES_TABS_H`] hoch) und ihr Dock-Bereich eine Mindesthöhe
+    /// (`SizeMinimal` 200,[`FRAMES_PL_H`])
+    StackedTabs,
+    /// nach dem Befund zu M5 (D0d): Playlist (`laLeft`, [`FRAMES_SIDE_PL_W`] breit) neben der
+    /// Bibliothek (`laClient`), Reiterleiste wie `StackedTabs`
+    Side,
+}
+
+/// D0a: Höhe der Reiterleiste in [`FramesVariant::StackedTabs`] und [`FramesVariant::Side`].
+pub const FRAMES_TABS_H: u32 = 20;
+/// D0d: Breite des Playlist-Bereichs in [`FramesVariant::Side`].
+pub const FRAMES_SIDE_PL_W: u32 = 200;
+
+/// [`acs4_frames`] in der Bauart `variant`.
+pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
     use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
     let (tw, th) = FRAMES_TOP;
     let bind = |src: &str, pin: &str| {
@@ -1919,24 +1943,66 @@ pub fn acs4_frames() -> Vec<u8> {
             ),
         ],
     )));
-    let site = |name: &str, align: &str, form: &str| {
-        item(
-            "LayoutDockSite",
-            name,
-            vec![prop("Alignment", align), prop("ControlName", form)],
-        )
+    let site = |name: &str, align: &str, form: &str, min: Option<String>| {
+        let mut props = vec![prop("Alignment", align), prop("ControlName", form)];
+        if let Some(m) = min {
+            props.push(prop("SizeMinimal", &m));
+        }
+        item("LayoutDockSite", name, props)
     };
-    let main = layout(vec![
-        top,
-        site("PLSite", "laClient", "PlaylistFrame"),
-        site("MLSite", "laBottom", "MusicLibraryFrame"),
-    ]);
-    let frame = |name: &str, tex: &str| {
-        layout(vec![item(
+    let main = match variant {
+        FramesVariant::Stacked => layout(vec![
+            top,
+            site("PLSite", "laClient", "PlaylistFrame", None),
+            site("MLSite", "laBottom", "MusicLibraryFrame", None),
+        ]),
+        FramesVariant::StackedTabs => layout(vec![
+            top,
+            site(
+                "PLSite",
+                "laClient",
+                "PlaylistFrame",
+                Some(format!("200,{FRAMES_PL_H}")),
+            ),
+            site("MLSite", "laBottom", "MusicLibraryFrame", None),
+        ]),
+        FramesVariant::Side => layout(vec![
+            top,
+            site(
+                "PLSite",
+                "laLeft",
+                "PlaylistFrame",
+                Some(format!("{FRAMES_SIDE_PL_W},{FRAMES_PL_H}")),
+            ),
+            site("MLSite", "laClient", "MusicLibraryFrame", None),
+        ]),
+    };
+    let tabs = variant != FramesVariant::Stacked;
+    let frame = |name: &str, tex: &str, with_tabs: bool| {
+        let mut body = item(
             "LayoutContainer",
             name,
             vec![prop("Alignment", "laClient"), prop("Texture", tex)],
-        )])
+        );
+        if with_tabs {
+            body.children.push(
+                Element::new("controls").child(
+                    Element::new("control")
+                        .attr("class", "PlaylistTabs")
+                        .attr("name", "Tabs")
+                        .child(
+                            Element::new("properties").child(
+                                Element::new("property")
+                                    .attr("name", "PlaceInfo")
+                                    .attr("anchors", "1,1,1,0")
+                                    .attr("margins", "0,0,0,0")
+                                    .attr("Size", format!("{tw},{FRAMES_TABS_H}")),
+                            ),
+                        ),
+                ),
+            );
+        }
+        layout(vec![body])
     };
     let full = th + FRAMES_PL_H + FRAMES_ML_H;
     let schema = Element::new("skin").child(
@@ -1954,8 +2020,8 @@ pub fn acs4_frames() -> Vec<u8> {
     for (name, doc) in [
         ("Schema", schema),
         ("AIMPMainForm", main),
-        ("PlaylistFrame", frame("PLBody", "PLBody.img")),
-        ("MusicLibraryFrame", frame("MLBody", "MLBody.img")),
+        ("PlaylistFrame", frame("PLBody", "PLBody.img", tabs)),
+        ("MusicLibraryFrame", frame("MLBody", "MLBody.img", false)),
     ] {
         entries.push((
             format!("{name}.xml"),
