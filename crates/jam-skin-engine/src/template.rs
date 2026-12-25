@@ -507,10 +507,13 @@ fn file_macro(name: &str, t: &TrackData) -> String {
         "bitdepth" => t.bit_depth.map(|b| format!("{b} bit")).unwrap_or_default(),
         "tracknumber" => t.track_number.map(|n| n.to_string()).unwrap_or_default(),
         "index" => format!("{:02}", t.index),
+        // J3 (theme-jamdark.md §5.1 „Platz in der Playlist 3 / 12“): Anzahl der Einträge der
+        // Playlist; ohne Angabe leer wie bisher (Rückfrage 520)
+        "total" if t.total > 0 => t.total.to_string(),
         "playcount" | "rating" => "-".into(),
         "albumartist" => opt(&t.album_artist),
         "comment" => opt(&t.comment),
-        // bekannt, ohne Wert (u. a. `%M`, `%Total`, Statistik, Dateizeiten)
+        // bekannt, ohne Wert (u. a. `%M`, Statistik, Dateizeiten)
         _ => String::new(),
     }
 }
@@ -633,6 +636,15 @@ mod tests {
                 "{m}"
             );
         }
+        // J3 (Rückfrage 520): `%Total` = Anzahl der Einträge der Playlist, sonst leer
+        let TextValue::FileInfo(mut t) = v.clone() else {
+            unreachable!()
+        };
+        t.index = 3;
+        t.total = 12;
+        let w = TextValue::FileInfo(t);
+        assert_eq!(render("%Inc(%Index,0) / %Total", &w), "3 / 12");
+        assert_eq!(render("[%IF(%Total,%Total,-)]", &v), "[-]");
         // Funktionen mit Titeldaten
         assert_eq!(
             render("%IF(%Artist,%Artist,?) - %Title", &v),

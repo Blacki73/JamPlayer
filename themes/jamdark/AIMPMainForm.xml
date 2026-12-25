@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="mfMain">
+      <properties>
+        <property name="Alignment" value="laTop"/>
+        <property name="SizeMinimal" value="560,230"/>
+        <property name="SizeMaximal" value="0,230"/>
+        <property name="Texture" value="Window.Frame"/>
+      </properties>
+      <items>
+        <item class="LayoutContainer" name="mfTitleBar">
+          <properties>
+            <property name="Alignment" value="laTop"/>
+            <property name="SizeMinimal" value="0,28"/>
+          </properties>
+          <controls>
+            <control class="Button" name="mfMenu">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="8,4,0,0" Size="20,20"/>
+                <property name="Skin" value="Btn.MenuS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="PopupMenu" value="pmMainMenu"/>
+              </properties>
+            </control>
+            <control class="Button" name="mfMinimize">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,56,0" Size="20,20"/>
+                <property name="Skin" value="Btn.MinimizeS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="AIMPMainForm" SourcePin="Minimize" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfMaximize">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,32,0" Size="20,20"/>
+                <property name="Skin" value="Btn.MaximizeS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="AIMPMainForm" SourcePin="Maximize" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfClose">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,8,0" Size="20,20"/>
+                <property name="Skin" value="Btn.CloseS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acMainExit" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="mfBottom">
+          <properties>
+            <property name="Alignment" value="laBottom"/>
+            <property name="SizeMinimal" value="0,68"/>
+          </properties>
+          <controls>
+            <control class="SeekBar" name="mfSeek">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="12,4,12,0" Size="536,14"/>
+                <property name="Skin" value="Seek.Track"/>
+                <property name="SkinThumb" value="Seek.Thumb"/>
+                <property name="Bindings">
+                  <link Source="prvPlayerState" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfPosition">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="8,22,0,0" Size="56,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="%time(HMS;:;Z)"/>
+                <property name="Alignment" value="taRightJustify"/>
+                <property name="Bindings">
+                  <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="DisplayValue"/>
+                  <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfDuration">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="68,22,0,0" Size="70,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="/ %time(HMS;:;Z)"/>
+                <property name="Bindings">
+                  <link Source="prvPlayerState" SourcePin="TrackDuration" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfPrev">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,0,0" margins="204,28,324,0" Size="32,32"/>
+                <property name="Skin" value="Btn.Prev"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerPrevTrack" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfStop">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,0,0" margins="244,28,284,0" Size="32,32"/>
+                <property name="Skin" value="Btn.Stop"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerStop" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfPlay">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,0,0" margins="284,28,244,0" Size="32,32"/>
+                <property name="Skin" value="Tgl.PlayPause"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerPlayPause" SourcePin="Action" TargetPin="Action"/>
+                  <link Source="acPlayerPlayPause" SourcePin="State" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfNext">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,0,0" margins="324,28,204,0" Size="32,32"/>
+                <property name="Skin" value="Btn.Next"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerNextTrack" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfMute">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,32,112,0" Size="24,24"/>
+                <property name="Skin" value="Tgl.Mute"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerVolumeMute" SourcePin="Action" TargetPin="Action"/>
+                  <link Source="acPlayerVolumeMute" SourcePin="State" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Slider" name="mfVolume">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,37,12,0" Size="96,14"/>
+                <property name="Skin" value="Vol.Track"/>
+                <property name="SkinThumb" value="Vol.Thumb"/>
+                <property name="Bindings">
+                  <link Source="prvVolume" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="mfRightBar">
+          <properties>
+            <property name="Alignment" value="laRight"/>
+            <property name="SizeMinimal" value="36,0"/>
+          </properties>
+          <controls>
+            <control class="Button" name="mfEqualizer">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="6,3,0,0" Size="24,24"/>
+                <property name="Skin" value="Tgl.Equalizer"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="EqualizerFrame" SourcePin="Visible" TargetPin="Action"/>
+                  <link Source="EqualizerFrame" SourcePin="Visible" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfShuffle">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="6,29,0,0" Size="24,24"/>
+                <property name="Skin" value="Tgl.Shuffle"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerShuffle" SourcePin="Action" TargetPin="Action"/>
+                  <link Source="acPlayerShuffle" SourcePin="State" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfRepeat">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="6,55,0,0" Size="24,24"/>
+                <property name="Skin" value="Tgl.Repeat"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acPlayerRepeat" SourcePin="Action" TargetPin="Action"/>
+                  <link Source="acPlayerRepeat" SourcePin="State" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfLibrary">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="6,81,0,0" Size="24,24"/>
+                <property name="Skin" value="Tgl.Library"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="MusicLibraryFrame" SourcePin="Visible" TargetPin="Action"/>
+                  <link Source="MusicLibraryFrame" SourcePin="Visible" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mfPlaylist">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="6,107,0,0" Size="24,24"/>
+                <property name="Skin" value="Tgl.Playlist"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="PlaylistFrame" SourcePin="Visible" TargetPin="Action"/>
+                  <link Source="PlaylistFrame" SourcePin="Visible" TargetPin="State"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="mfInfo">
+          <properties>
+            <property name="Alignment" value="laClient"/>
+          </properties>
+          <controls>
+            <control class="CoverArtDisplay" name="mfCover">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="12,3,0,0" Size="128,128"/>
+                <property name="Skin" value="Cover.Placeholder"/>
+                <property name="ContentOffsets" value="1,1,1,1"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="CoverArt" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfTitle">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,8,40,0" Size="332,22"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-14"/>
+                  <property name="ColorID" value="Skin.Color.Text"/>
+                  <property name="Style" value="fsBold"/>
+                </property>
+                <property name="Template" value="%IF(%Title,%Title,%FileName)"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfLine2">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,32,40,0" Size="332,18"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-12"/>
+                  <property name="ColorID" value="Skin.Color.Text"/>
+                </property>
+                <property name="Template" value="%IF(%Artist,%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))))"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfLine3">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,52,40,0" Size="332,18"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-12"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfLine4">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,72,40,0" Size="332,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mfLine5">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,1,0" margins="152,90,40,0" Size="332,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Template" value="%IF(%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))),%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,)),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),,))))"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Rating" name="mfRating">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="152,110,0,0" Size="70,14"/>
+                <property name="Skin" value="Rate.Star"/>
+                <property name="Bindings">
+                  <link Source="prvPlayingFileInfo" SourcePin="Mark" TargetPin="DisplayValue"/>
+                  <link Source="prvPlayingFileInfo" SourcePin="MarkAvailable" TargetPin="Visibility"/>
+                </property>
+              </properties>
+            </control>
+            <control class="jam.LevelMeter" name="mfLevel">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,12,12,0" Size="16,110"/>
+                <property name="Orientation" value="Vertical"/>
+                <property name="Channels" value="Stereo"/>
+                <property name="Segments" value="24"/>
+                <property name="SegmentGap" value="1"/>
+                <property name="ColorLow">
+                  <property name="ID" value="Skin.Color.Accent2"/>
+                </property>
+                <property name="ColorMid">
+                  <property name="ID" value="Skin.Color.Accent1"/>
+                </property>
+                <property name="ColorHigh">
+                  <property name="ID" value="Skin.Color.High"/>
+                </property>
+                <property name="ColorBackground">
+                  <property name="ID" value="Skin.Color.Surface"/>
+                </property>
+                <property name="PeakColor">
+                  <property name="ID" value="Skin.Color.Text"/>
+                </property>
+                <property name="MidFrom" value="-12"/>
+                <property name="HighFrom" value="-3"/>
+              </properties>
+            </control>
+          </controls>
+        </item>
+      </items>
+    </item>
+    <item class="LayoutDockSite" name="PlaylistFrameSite">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="AllowedForms" value="PlaylistFrame" default="PlaylistFrame">
+          <form name="PlaylistFrame"/>
+        </property>
+      </properties>
+    </item>
+  </items>
+</layout>

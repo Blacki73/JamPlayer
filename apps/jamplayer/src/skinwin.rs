@@ -345,6 +345,7 @@ pub fn playback_state_cached(
             .map(|t| t.file_size)
             .unwrap_or_else(|| std::fs::metadata(&info.path).map_or(0, |m| m.len()));
         let mut t = TrackData::from_core(info, size, index);
+        t.total = list.map_or(0, |l| l.entries().len());
         // Internetradio (Y1): Titel, Sender und Bitrate aus dem Strom
         if let Some(st) = crate::radio::status_of(info) {
             if t.title.is_none() {
@@ -382,11 +383,15 @@ pub fn playback_state_cached(
     if let Some(list) = list_id.and_then(|id| session.playlists.get(id)) {
         let key = (list.id, list.revision(), rows.gen);
         if rows.key != Some(key) {
+            let total = list.entries().len();
             rows.base = list
                 .entries()
                 .iter()
                 .enumerate()
-                .map(|(k, e)| base_row(e, k, tracks))
+                .map(|(k, e)| TrackData {
+                    total,
+                    ..base_row(e, k, tracks)
+                })
                 .collect();
             rows.key = Some(key);
             rows.patch.clear();
@@ -3133,6 +3138,7 @@ mod tests {
         let t = win.state().track.clone().unwrap();
         assert_eq!(t.title.as_deref(), Some("Erster"));
         assert_eq!(t.index, 1);
+        assert_eq!(t.total, 2, "%Total (J3)");
         assert_eq!(t.sample_rate, 8000);
         assert_eq!(win.state().playlist_name, "Default");
         // Playlist mit Einträgen (T4): beide Dateien, aktueller Titel 1
@@ -3145,6 +3151,7 @@ mod tests {
         assert_eq!(titles, ["Erster", "Zweiter"]);
         assert_eq!(win.state().playlist_current, Some(0));
         assert_eq!(win.state().playlist[1].index, 2);
+        assert_eq!(win.state().playlist[1].total, 2);
         assert!(win.state().playlist[1].file_size > 0);
         let r = win.state().pin_source();
         use jam_skin_engine::PinSource;

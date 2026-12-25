@@ -5664,3 +5664,163 @@ fn podcast_subscribe_stream_resume() {
     drop(conn);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// J4 (`theme-jamdark.md` §7): JAM Dark, aus den Quellen unter `themes/jamdark` gebaut, unter
+/// Xvfb. Erster Start kompakt 560×230; Hover und Klick ändern die Knöpfe; angedockte Playlist
+/// ein- und ausblenden (560×450 bzw. 560×230); Schnellinfo über einem Eintrag; Equalizer und Bibliothek
+/// öffnen (nach dem Abdocken der Playlist durch Ziehen des Kopfs); Beenden über den Schließen-Knopf.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn jamdark_default_skin() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-j4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+    let skin = dir.join("JAMDark.jamps");
+    jam_tools::theme::build_to(&themes, &skin).unwrap();
+    let files: Vec<_> = (1..=3)
+        .map(|k| {
+            let p = dir.join(format!("{k:02} Stille.wav"));
+            silent_wav(&p, 30);
+            p
+        })
+        .collect();
+    let session = dir.join("sitzung.json");
+    let log = dir.join("stderr.txt");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let mut child = start_eq(&skin, &session, &files, &log);
+    let wait_win = |child: &mut Kill, prefix: &str| -> Window {
+        let start = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, prefix) {
+                return w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(
+                start.elapsed() < TIMEOUT,
+                "kein Fenster „{prefix}“\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let wait_until = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let click = |win: Window, (x, y): (i16, i16)| {
+        let (wx, wy) = origin(&conn, win, root);
+        fake(&conn, root, "move", wx + x, wy + y);
+        fake(&conn, root, "down", wx + x, wy + y);
+        fake(&conn, root, "up", wx + x, wy + y);
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    let main = wait_win(&mut child, "JamPlayer");
+    wait_until("Anfangsgröße kompakt 560×230", &|| {
+        let g = geometry(&conn, main, root);
+        (g.2, g.3) == (560, 230)
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    // Hover: Knopf „Zufall“ (rechte Leiste) bekommt die Hover-Fläche
+    let shuffle = (530, 57, 24, 24);
+    let idle = win_shot(&conn, main, shuffle);
+    let (wx, wy) = origin(&conn, main, root);
+    fake(&conn, root, "move", wx + 542, wy + 69);
+    wait_until("Hover-Zustand", &|| win_shot(&conn, main, shuffle) != idle);
+    // Klick: Zufall an (Einzelbilder „an“ in Akzent 2)
+    let hover = win_shot(&conn, main, shuffle);
+    click(main, (542, 69));
+    wait_until("Zufall an", &|| win_shot(&conn, main, shuffle) != hover);
+    // Wiedergabe: Knopf wechselt auf Pause, Titelzeile zeigt den Dateinamen
+    let play = (284, 190, 32, 32);
+    let stopped = win_shot(&conn, main, play);
+    click(main, (300, 206));
+    fake(&conn, root, "move", wx + 5, wy + 100);
+    wait_until("Pause-Symbol", &|| win_shot(&conn, main, play) != stopped);
+    wait_until("Titel", &|| {
+        win_shot(&conn, main, (152, 36, 200, 22))
+            .iter()
+            .any(|p| p.iter().all(|&c| c > 180))
+    });
+    // Playlist ein-, aus- und wieder einblenden (Knopf unten in der rechten Leiste)
+    click(main, (542, 147));
+    wait_until("Playlist eingeblendet", &|| {
+        geometry(&conn, main, root).3 == 450
+    });
+    click(main, (542, 147));
+    wait_until("Playlist ausgeblendet", &|| {
+        geometry(&conn, main, root).3 == 230
+    });
+    click(main, (542, 147));
+    wait_until("wieder eingeblendet", &|| {
+        geometry(&conn, main, root).3 == 450
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    // Schnellinfo: Verweilen über Eintrag 2 der angedockten Playlist
+    let (wx, wy) = origin(&conn, main, root);
+    fake(&conn, root, "move", wx + 99, wy + 340);
+    fake(&conn, root, "move", wx + 100, wy + 340);
+    let qfi = wait_win(&mut child, "Schnellinfo");
+    assert_eq!(geometry(&conn, qfi, root).2, 360, "Breite der Schnellinfo");
+    fake(&conn, root, "move", wx + 5, wy + 100);
+    // Abdocken: Kopf der Playlist (Reiterleiste) greifen und aus dem Hauptfenster ziehen
+    let (wx, wy) = origin(&conn, main, root);
+    drag_by(
+        &conn,
+        root,
+        (i32::from(wx) + 450, i32::from(wy) + 246),
+        (140, 10),
+    );
+    let pl = wait_win(&mut child, "Playlist");
+    wait_until("Hauptfenster ohne Playlist", &|| {
+        geometry(&conn, main, root).3 == 230
+    });
+    let (_, _, pw, _) = geometry(&conn, pl, root);
+    assert_eq!(pw, 560, "abgedockte Playlist in Hauptfensterbreite");
+    // Equalizer und Bibliothek als eigene Fenster
+    click(main, (542, 43));
+    wait_win(&mut child, "Equalizer");
+    click(main, (542, 121));
+    let ml = wait_win(&mut child, "Musikbibliothek");
+    // Bibliothek schließen (Fenstermanager-Nachricht; sie deckt das Hauptfenster zu)
+    let atom = |n: &[u8]| conn.intern_atom(false, n).unwrap().reply().unwrap().atom;
+    let ev = ClientMessageEvent::new(
+        32,
+        ml,
+        atom(b"WM_PROTOCOLS"),
+        [atom(b"WM_DELETE_WINDOW"), 0, 0, 0, 0],
+    );
+    conn.send_event(false, ml, EventMask::NO_EVENT, ev).unwrap();
+    conn.flush().unwrap();
+    wait_until("Bibliothek zu", &|| {
+        find_titled(&conn, root, "Musikbibliothek").is_none()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    // Beenden über den Schließen-Knopf oben rechts
+    click(main, (542, 14));
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet:\n{}", stderr());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success(), "{status:?}\n{}", stderr());
+    let err = stderr();
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="trRoot">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="SizeMinimal" value="320,96"/>
+        <property name="Texture" value="Window.Frame"/>
+      </properties>
+      <controls>
+        <control class="CoverArtDisplay" name="trCover">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="8,8,0,0" Size="48,48"/>
+            <property name="Skin" value="Cover.Tiny"/>
+            <property name="ContentOffsets" value="1,1,1,1"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="CoverArt" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="trTitle">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="64,8,0,0" Size="180,18"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-13"/>
+              <property name="ColorID" value="Skin.Color.Text"/>
+              <property name="Style" value="fsBold"/>
+            </property>
+            <property name="Template" value="%IF(%Title,%Title,%FileName)"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="trArtist">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="64,28,0,0" Size="180,16"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-11"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%IF(%Artist,%Artist,%IF(%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%Album,%Album%IF(%Year, · %Year,),%Year),%IF(%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%Genre,%Genre%IF(%Total, · %Inc(%Index,0) / %Total,),%IF(%Total,%Inc(%Index,0) / %Total,)),%IF(%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),%FileFormat%IF(%SampleRate, · %SampleRate,)%IF(%BitDepth, · %BitDepth,)%IF(%Bitrate, · %Bitrate,)%IF(%Channels, · %Channels,)%IF(%FileSize, · %FileSize,),))))"/>
+            <property name="Bindings">
+              <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="TextDisplay" name="trTime">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="64,44,0,0" Size="120,14"/>
+            <property name="Font">
+              <property name="Name" value="Noto Sans"/>
+              <property name="Height" value="-11"/>
+              <property name="ColorID" value="Skin.Color.Text2"/>
+            </property>
+            <property name="Template" value="%time(HMS;:;Z)"/>
+            <property name="Bindings">
+              <link Source="prvPlayerState" SourcePin="TrackPosition" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="jam.LevelMeter" name="trLevel">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,12,8,0" Size="56,10"/>
+            <property name="Orientation" value="Horizontal"/>
+            <property name="Channels" value="Stereo"/>
+            <property name="Segments" value="16"/>
+            <property name="SegmentGap" value="1"/>
+            <property name="ColorLow">
+              <property name="ID" value="Skin.Color.Accent2"/>
+            </property>
+            <property name="ColorMid">
+              <property name="ID" value="Skin.Color.Accent1"/>
+            </property>
+            <property name="ColorHigh">
+              <property name="ID" value="Skin.Color.High"/>
+            </property>
+            <property name="ColorBackground">
+              <property name="ID" value="Skin.Color.Surface"/>
+            </property>
+            <property name="PeakColor">
+              <property name="ID" value="Skin.Color.Text"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trRestore">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,30,56,0" Size="20,20"/>
+            <property name="Skin" value="Btn.RestoreS"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="TrayControl" SourcePin="RestoreFromTray" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trPin">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,30,32,0" Size="20,20"/>
+            <property name="Skin" value="Tgl.Pin"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="TrayControl" SourcePin="Pin" TargetPin="Action"/>
+              <link Source="TrayControl" SourcePin="Pin" TargetPin="State"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trTop">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,30,8,0" Size="20,20"/>
+            <property name="Skin" value="Tgl.Top"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="TrayControl" SourcePin="StayOnTop" TargetPin="Action"/>
+              <link Source="TrayControl" SourcePin="StayOnTop" TargetPin="State"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Slider" name="trVolume">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,70,8,0" Size="64,14"/>
+            <property name="Skin" value="Vol.Track"/>
+            <property name="SkinThumb" value="Vol.Thumb"/>
+            <property name="Bindings">
+              <link Source="prvVolume" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trPrev">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="22,64,0,0" Size="28,28"/>
+            <property name="Skin" value="Btn.Prev"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayerPrevTrack" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trStop">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="54,64,0,0" Size="28,28"/>
+            <property name="Skin" value="Btn.Stop"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayerStop" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trPlay">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="86,64,0,0" Size="28,28"/>
+            <property name="Skin" value="Tgl.PlayPause"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayerPlayPause" SourcePin="Action" TargetPin="Action"/>
+              <link Source="acPlayerPlayPause" SourcePin="State" TargetPin="State"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trNext">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="118,64,0,0" Size="28,28"/>
+            <property name="Skin" value="Btn.Next"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayerNextTrack" SourcePin="Action" TargetPin="Action"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="trShuffle">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="150,64,0,0" Size="28,28"/>
+            <property name="Skin" value="Tgl.Shuffle"/>
+            <property name="FramesPerState" value="4"/>
+            <property name="Bindings">
+              <link Source="acPlayerShuffle" SourcePin="Action" TargetPin="Action"/>
+              <link Source="acPlayerShuffle" SourcePin="State" TargetPin="State"/>
+            </property>
+          </properties>
+        </control>
+      </controls>
+    </item>
+  </items>
+</layout>

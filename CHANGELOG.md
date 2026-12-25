@@ -17,6 +17,13 @@
 - **Baukette für mitgelieferte Skins (J2):** `make themes` baut aus `themes/<name>/` (Text-XML
   und SVG) eine `.jamps` mit Bildvarianten für 96, 120, 144 und 192 dpi (Werkzeug `jam-theme`,
   Rückfragen 518, 519).
+- **Standard-Skin JAM Dark (J3):** eigener dunkler Skin mit den Logo-Farben, eigenen
+  Liniensymbolen und der Schrift Noto Sans (OFL-1.1, Rückfrage 520). Hauptfenster kompakt mit
+  Cover, Informationsblock in bis zu fünf Zeilen (leere Felder rücken nach) und Pegelanzeige;
+  Playlist unten angedockt, ein-/ausblendbar und abdockbar (Rückfrage 521); Bibliothek,
+  Equalizer, Schnellinfo, Infobox, Tray-Fenster und Menübilder. Liegt in den Paketen unter
+  `/usr/share/jamplayer/skins` und ist Standard beim ersten Start.
+- **Vorlagen:** `%Total` liefert die Anzahl der Einträge der Playlist (Rückfrage 522).
 
 ### Geändert
 

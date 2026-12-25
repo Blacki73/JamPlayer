@@ -1,0 +1,355 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="mlRoot">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="SizeMinimal" value="760,480"/>
+        <property name="Texture" value="Window.Frame"/>
+      </properties>
+      <items>
+        <item class="LayoutContainer" name="mlHead">
+          <properties>
+            <property name="Alignment" value="laTop"/>
+            <property name="SizeMinimal" value="0,36"/>
+            <property name="Color">
+              <property name="ID" value="Skin.Color.Window"/>
+            </property>
+          </properties>
+          <controls>
+            <control class="TabControl" name="mlSources">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="8,5,0,0" Size="360,26"/>
+                <property name="TabsOptions">
+                  <property name="Skin" value="Tab"/>
+                  <property name="AutoSize" value="True"/>
+                  <property name="TextOffsets" value="10,0,10,0"/>
+                  <property name="TextOffsetsActive" value="10,0,10,0"/>
+                  <property name="IndentBetweenTabs" value="2"/>
+                  <property name="Font">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text2"/>
+                  </property>
+                  <property name="FontHot">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text"/>
+                  </property>
+                  <property name="FontActive">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text"/>
+                  </property>
+                  <property name="FontActiveHot">
+                    <property name="Name" value="Noto Sans"/>
+                    <property name="Height" value="-12"/>
+                    <property name="ColorID" value="Skin.Color.Text"/>
+                  </property>
+                </property>
+                <property name="Bindings">
+                  <link Source="prvMusicLibraryManager" SourcePin="DataSources" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="TextDisplay" name="mlInfo">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,10,86,0" Size="240,16"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Text2"/>
+                </property>
+                <property name="Alignment" value="taRightJustify"/>
+                <property name="Bindings">
+                  <link Source="MLTable" SourcePin="ContentInfo" TargetPin="DisplayValue"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mlMaximize">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,8,32,0" Size="20,20"/>
+                <property name="Skin" value="Btn.MaximizeS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="MusicLibraryFrame" SourcePin="Maximize" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mlClose">
+              <properties>
+                <property name="PlaceInfo" anchors="0,1,1,0" margins="0,8,8,0" Size="20,20"/>
+                <property name="Skin" value="Btn.CloseS"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="MusicLibraryFrame" SourcePin="Visible" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutContainer" name="mlFoot">
+          <properties>
+            <property name="Alignment" value="laBottom"/>
+            <property name="SizeMinimal" value="0,34"/>
+            <property name="Color">
+              <property name="ID" value="Skin.Color.Window"/>
+            </property>
+          </properties>
+          <controls>
+            <control class="Button" name="mlAdd">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="8,5,0,0" Size="24,24"/>
+                <property name="Skin" value="Btn.Add"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acMLAddFiles" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="Button" name="mlDelete">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="34,5,0,0" Size="24,24"/>
+                <property name="Skin" value="Btn.Remove"/>
+                <property name="FramesPerState" value="4"/>
+                <property name="Bindings">
+                  <link Source="acMLTableDeleteSelected" SourcePin="Action" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+            <control class="SearchEdit" name="mlSearch">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="66,5,0,0" Size="220,24"/>
+                <property name="Skin" value="Edit"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-12"/>
+                  <property name="ColorID" value="Skin.Color.Text"/>
+                </property>
+                <property name="HintTextColor">
+                  <property name="ID" value="Skin.Color.Disabled"/>
+                </property>
+                <property name="SelectionColor">
+                  <property name="ID" value="Skin.Color.Accent1"/>
+                </property>
+                <property name="SelectionTextColor">
+                  <property name="ID" value="Skin.Color.Window"/>
+                </property>
+                <property name="Bindings">
+                  <link Source="MLTable" SourcePin="QuickSearch" TargetPin="Action"/>
+                </property>
+              </properties>
+            </control>
+          </controls>
+        </item>
+        <item class="LayoutSplitView" name="mlContent">
+          <properties>
+            <property name="Alignment" value="laClient"/>
+            <property name="TextureSplitter" value="Splitter"/>
+          </properties>
+          <items>
+            <item class="LayoutContainer" name="mlTreePane">
+              <properties>
+                <property name="Alignment" value="laLeft"/>
+                <property name="SizeMinimal" value="220,0"/>
+                <property name="Color">
+                  <property name="ID" value="Skin.Color.Window"/>
+                </property>
+              </properties>
+              <items>
+                <item class="LayoutContainer" name="mlGroupBar">
+                  <properties>
+                    <property name="Alignment" value="laTop"/>
+                    <property name="SizeMinimal" value="0,32"/>
+                  </properties>
+                  <controls>
+                    <control class="Button" name="mlGrouping">
+                      <properties>
+                        <property name="PlaceInfo" anchors="1,1,0,0" margins="6,4,0,0" Size="208,24"/>
+                        <property name="Skin" value="Field"/>
+                        <property name="FramesPerState" value="4"/>
+                        <property name="Bindings">
+                          <link Source="prvMusicLibraryManager" SourcePin="GroupingPresets" TargetPin="Action"/>
+                          <link Source="prvMusicLibraryManager" SourcePin="GroupingPresets" TargetPin="DisplayValue"/>
+                        </property>
+                        <property name="Fonts">
+                          <property name="Normal">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-12"/>
+                            <property name="ColorID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="Hot">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-12"/>
+                            <property name="ColorID" value="Skin.Color.Text"/>
+                          </property>
+                          <property name="Pressed">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-12"/>
+                            <property name="ColorID" value="Skin.Color.Accent1"/>
+                          </property>
+                          <property name="Disabled">
+                            <property name="Name" value="Noto Sans"/>
+                            <property name="Height" value="-12"/>
+                            <property name="ColorID" value="Skin.Color.Disabled"/>
+                          </property>
+                        </property>
+                        <property name="Alignment" value="taLeftJustify"/>
+                      </properties>
+                    </control>
+                  </controls>
+                </item>
+                <item class="LayoutContainer" name="mlTreeBox">
+                  <properties>
+                    <property name="Alignment" value="laClient"/>
+                  </properties>
+                  <controls>
+                    <control link="MLGroupingTree" name="mlTree">
+                      <properties>
+                        <property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="220,378"/>
+                        <property name="Borders" value=""/>
+                        <property name="GridLines" value=""/>
+                        <property name="ParentBackground" value="False"/>
+                        <property name="BackgroundColor">
+                          <property name="ID" value="Skin.Color.Surface"/>
+                        </property>
+                        <property name="RowColor1">
+                          <property name="ID" value="Skin.Color.Surface"/>
+                        </property>
+                        <property name="RowColor2">
+                          <property name="ID" value="Skin.Color.Window"/>
+                        </property>
+                        <property name="Font">
+                          <property name="Name" value="Noto Sans"/>
+                          <property name="Height" value="-12"/>
+                          <property name="ColorID" value="Skin.Color.Text"/>
+                        </property>
+                        <property name="ColumnHeaderFont">
+                          <property name="Name" value="Noto Sans"/>
+                          <property name="Height" value="-10"/>
+                          <property name="ColorID" value="Skin.Color.Text2"/>
+                          <property name="Style" value="fsBold"/>
+                        </property>
+                        <property name="AlphabeticIndexCellFont">
+                          <property name="Name" value="Noto Sans"/>
+                          <property name="Height" value="-11"/>
+                          <property name="ColorID" value="Skin.Color.Text2"/>
+                        </property>
+                        <property name="AlphabeticIndexCellFontSelected">
+                          <property name="Name" value="Noto Sans"/>
+                          <property name="Height" value="-11"/>
+                          <property name="ColorID" value="Skin.Color.Window"/>
+                          <property name="Style" value="fsBold"/>
+                        </property>
+                        <property name="AlphabeticIndex" value="ML.Index"/>
+                        <property name="AlphabeticIndexCell" value="ML.IndexCell"/>
+                        <property name="AlphabeticIndexIndentBetweenCells" value="2"/>
+                        <property name="ColumnHeader" value="ML.ColumnHeader"/>
+                        <property name="ColumnHeaderFilterButton" value="ML.Filter"/>
+                        <property name="RowContentOffsets">
+                          <property name="Left" value="6"/>
+                          <property name="Top" value="3"/>
+                          <property name="Right" value="6"/>
+                          <property name="Bottom" value="3"/>
+                        </property>
+                        <property name="RowColorText">
+                          <property name="ID" value="Skin.Color.Text"/>
+                        </property>
+                        <property name="RowColorSelectedText">
+                          <property name="ID" value="Skin.Color.Text"/>
+                        </property>
+                        <property name="RowColorFocusedText">
+                          <property name="ID" value="Skin.Color.Text"/>
+                        </property>
+                        <property name="GridColor">
+                          <property name="ID" value="Skin.Color.Line"/>
+                        </property>
+                        <property name="TextureBackgroundHorz" value="Scroll.Track"/>
+                        <property name="TextureThumbHorz" value="Scroll.ThumbH"/>
+                        <property name="TextureBackgroundVert" value="Scroll.TrackV"/>
+                        <property name="TextureThumbVert" value="Scroll.Thumb"/>
+                      </properties>
+                    </control>
+                  </controls>
+                </item>
+              </items>
+            </item>
+            <item class="LayoutContainer" name="mlTablePane">
+              <properties>
+                <property name="Alignment" value="laClient"/>
+              </properties>
+              <controls>
+                <control link="MLTable" name="mlTable">
+                  <properties>
+                    <property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="536,410"/>
+                    <property name="Borders" value=""/>
+                    <property name="GridLines" value=""/>
+                    <property name="ParentBackground" value="False"/>
+                    <property name="BackgroundColor">
+                      <property name="ID" value="Skin.Color.Surface"/>
+                    </property>
+                    <property name="RowColor1">
+                      <property name="ID" value="Skin.Color.Surface"/>
+                    </property>
+                    <property name="RowColor2">
+                      <property name="ID" value="Skin.Color.Window"/>
+                    </property>
+                    <property name="Font">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-12"/>
+                      <property name="ColorID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="ColumnHeaderFont">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-10"/>
+                      <property name="ColorID" value="Skin.Color.Text2"/>
+                      <property name="Style" value="fsBold"/>
+                    </property>
+                    <property name="AlphabeticIndexCellFont">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-11"/>
+                      <property name="ColorID" value="Skin.Color.Text2"/>
+                    </property>
+                    <property name="AlphabeticIndexCellFontSelected">
+                      <property name="Name" value="Noto Sans"/>
+                      <property name="Height" value="-11"/>
+                      <property name="ColorID" value="Skin.Color.Window"/>
+                      <property name="Style" value="fsBold"/>
+                    </property>
+                    <property name="AlphabeticIndex" value="ML.Index"/>
+                    <property name="AlphabeticIndexCell" value="ML.IndexCell"/>
+                    <property name="AlphabeticIndexIndentBetweenCells" value="2"/>
+                    <property name="ColumnHeader" value="ML.ColumnHeader"/>
+                    <property name="ColumnHeaderFilterButton" value="ML.Filter"/>
+                    <property name="RowContentOffsets">
+                      <property name="Left" value="6"/>
+                      <property name="Top" value="3"/>
+                      <property name="Right" value="6"/>
+                      <property name="Bottom" value="3"/>
+                    </property>
+                    <property name="RowColorText">
+                      <property name="ID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="RowColorSelectedText">
+                      <property name="ID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="RowColorFocusedText">
+                      <property name="ID" value="Skin.Color.Text"/>
+                    </property>
+                    <property name="GridColor">
+                      <property name="ID" value="Skin.Color.Line"/>
+                    </property>
+                    <property name="TextureBackgroundHorz" value="Scroll.Track"/>
+                    <property name="TextureThumbHorz" value="Scroll.ThumbH"/>
+                    <property name="TextureBackgroundVert" value="Scroll.TrackV"/>
+                    <property name="TextureThumbVert" value="Scroll.Thumb"/>
+                  </properties>
+                </control>
+              </controls>
+            </item>
+          </items>
+        </item>
+      </items>
+    </item>
+  </items>
+</layout>

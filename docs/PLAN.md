@@ -521,8 +521,8 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **D3** | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
 | **D4** | Eigene Oberflächen (Einstellungen, Dialoge, Equalizer, Menüs, Schnellinfo) skaliert |
 | **D5** | Skin-Editor: Vorschau mit wählbarer Skalierung |
-| **J1** | **Format `.jamps`** (`jamps-format.md` v0.1): Lesen/Schreiben (Signatur JAMS, Version 1, `JamExtensions`), Laden nach Signatur, Skin-Editor Öffnen/Speichern/Export ACS5, MIME-Typ in den Paketen |
-| **J2** | **Baukette für mitgelieferte Skins:** `themes/<name>/` (Text-XML + SVG) → `make themes` → `.jamps` mit Bildvarianten 96/120/144/192 dpi; Werkzeug in `jam-tools`; SVG-Rasterung als Bau-Abhängigkeit (Wahl als Rückfrage) |
-| **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start |
-| **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) |
+| **J1** | **Format `.jamps`** (`jamps-format.md` v0.1): Lesen/Schreiben (Signatur JAMS, Version 1, `JamExtensions`), Laden nach Signatur, Skin-Editor Öffnen/Speichern/Export ACS5, MIME-Typ in den Paketen – *erledigt (t13-j)* |
+| **J2** | **Baukette für mitgelieferte Skins:** `themes/<name>/` (Text-XML + SVG) → `make themes` → `.jamps` mit Bildvarianten 96/120/144/192 dpi; Werkzeug in `jam-tools`; SVG-Rasterung als Bau-Abhängigkeit (Wahl als Rückfrage) – *erledigt (t13-j, Rückfragen 518, 519)* |
+| **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start – *erledigt (t13-j, Rückfragen 520–522)* |
+| **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |

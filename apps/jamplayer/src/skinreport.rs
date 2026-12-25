@@ -431,6 +431,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// J4 (`theme-jamdark.md` §7): Bericht über JAM Dark, aus `themes/jamdark` gebaut – Format
+    /// JAMPS mit der bekannten Erweiterung `jam.LevelMeter`, alle Formulare, keine Warnungen,
+    /// keine Skriptfehler, keine unbekannten Menüs, jede Aktion unterstützt, kein Knopf ohne
+    /// Aktion.
+    #[test]
+    fn report_on_jamdark() {
+        let dir = std::env::temp_dir().join(format!("jam-j4-report-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("JAMDark.jamps");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        jam_tools::theme::build_to(&src, &file).unwrap();
+        let r = skin_report(&file).unwrap();
+        assert!(r.contains("Format: JAMPS (Version 1)"), "{r}");
+        assert!(r.contains("- `jam.LevelMeter`: bekannt"), "{r}");
+        assert!(
+            r.contains(
+                "AIMPMainForm, EqualizerFrame, InfoBoxWindow, QFI, TrayControl, MusicLibraryFrame"
+            ),
+            "{r}"
+        );
+        assert!(r.contains("Eingebettet: PlaylistFrame"), "{r}");
+        for s in [
+            "Warnungen",
+            "Skriptfehler",
+            "Unbekannte Menüs",
+            "Knöpfe ohne Aktion, Menü und Skript",
+        ] {
+            assert!(r.contains(&format!("## {s} (0)")), "{s}\n{r}");
+        }
+        let actions = section(&r, "Aktionen");
+        assert!(!actions.contains("| nein |"), "{actions}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Abschnitt `## titel (n)` des Berichts (bis zum nächsten).
     fn section<'a>(r: &'a str, title: &str) -> &'a str {
         let start = r

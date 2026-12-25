@@ -362,6 +362,48 @@ mod tests {
         assert!(win.extra_windows(&env).iter().all(|s| s.key != EQ_KEY));
     }
 
+    /// J4 (`theme-jamdark.md` §5.1/§7): JAM Dark aus `themes/jamdark` (`CompatibilityMode` 4,
+    /// Rückfrage 521) – erster Start kompakt 560×230 ohne Playlist; der Knopf „Playlist“ der
+    /// rechten Leiste blendet die angedockte Playlist ein (560×450) und wieder aus; Abdocken
+    /// verkleinert, Andocken vergrößert das Hauptfenster; keine Meldung „nicht unterstützt“.
+    #[test]
+    fn jamdark_playlist_hide_and_detach() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let data = jam_skin_format::write_jamps(&built.skin, &[3; 16])
+            .unwrap()
+            .data;
+        let (skin, _) = super::super::load_skin(&data).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(Path::new("/nirgends/JAMDark.jamps"), None);
+        win.restore_layout(&WindowLayout::default());
+        let size = win.initial_size();
+        assert_eq!(size, (560, 230), "kompakt");
+        win.render(size).unwrap();
+        let btn = (530, 135, 24, 24);
+        let r = click(&mut win, btn);
+        assert_eq!(r.resize, Some((560, 450)), "einblenden vergrößert");
+        win.render((560, 450)).unwrap();
+        let r = click(&mut win, btn);
+        assert_eq!(r.resize, Some((560, 230)), "ausblenden verkleinert");
+        win.render((560, 230)).unwrap();
+        let r = click(&mut win, btn);
+        assert_eq!(r.resize, Some((560, 450)));
+        win.render((560, 450)).unwrap();
+        assert!(win.has_detachable());
+        let r = win.detach_playlist(false);
+        assert_eq!(r.resize, Some((560, 230)), "abdocken verkleinert");
+        win.render((560, 230)).unwrap();
+        assert!(win.playlist_detached());
+        let r = win.dock_playlist();
+        assert_eq!(r.resize, Some((560, 450)), "andocken vergrößert");
+        assert!(
+            win.commands.unknown().is_empty(),
+            "{:?}",
+            win.commands.unknown()
+        );
+    }
+
     /// S2 (BUG-061, BUG-062): ACS4-Muster mit gemerktem Zustand (Playlist sichtbar). Der Knopf
     /// `PlaylistFrame.Visible` blendet die eingedockte Playlist aus und ein, das Fenster
     /// schrumpft bzw. wächst um ihre Höhe (auch ohne vorher gemessenen Platz); Abdocken

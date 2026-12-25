@@ -869,6 +869,13 @@ Vorlage:
 - Tests: winvis.rs `acs4_side_playlist_detach_keeps_size`.
 - Befund Spec-Team (Skin-Daten): M5 nutzt wie Messa den Zustand `playlistframe.Docked` (Elemente nur im abgedockten Zustand sichtbar), die Playlist liegt in einer `LayoutDockSite` neben der Bibliothek. Ein Knopf mit Abdock-Aktion fehlt in beiden Skins. Ob und wie AIMP bei M5 das Abdocken anbietet, prüft das Spec-Team in der Referenzumgebung.
 
+## BUG-075: Desktop-Test `mpris_single_instance_and_icon` scheitert gelegentlich an `_NET_WM_ICON`
+- Status: behoben in 0.13.0 (2026-12-25) – beobachtet in `make ci` (Stufe desktop), Wiederholung grün
+- Ursache: Der Test las das Fensterbild sofort, nachdem das Fenster sichtbar war; der Player setzt es kurz danach (Wettlauf im Test, kein Fehler des Players).
+- Lösung: Der Test wartet bis zur Zeitgrenze auf die Eigenschaft.
+- Tests: desktop.rs `mpris_single_instance_and_icon`.
+- Komponente(n): Tests (tests/desktop.rs)
+
 ## Befund Spec-Team zu BUG-061/072/074 (2026-12-24, AIMP 5.40 Referenzumgebung)
 - **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).
 - **Maximieren** in der abgedockten Playlist wirkt auf das Playlist-Fenster (es rückt auf −3,−3 und schaltet in den maximierten Zustand, Kopf ändert sich), nicht auf das Hauptfenster (`u-d.png`; Xvfb ohne Fensterverwaltung ändert die Größe nicht).
