@@ -6271,3 +6271,17 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             und Neustart geprüft.
             Angepasste Tests: keine; neu: winlayout.rs m5_native_library_painted_beyond_old_edge,
             gui.rs m5_detached_playlist_beside_main_window.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N4 auf t141-n4 (Freigabeblocker: zeitweise rote
+            Unit-Tests delete_sort_and_bookmark_menus, playback_shortcuts). Unter Last
+            reproduziert (target/impl2/r1/n4loop.py, 16 Rechenprozesse: 8 von 40 rot).
+            Ursache im Testaufbau, nicht im Programm (Nachtrag N4 zu BUG-054): Die Ausgabe
+            des Offline-Players wurde nie gelesen, daher meldete nach dem ersten vollen
+            Puffer kein neuer Titel mehr „hörbar“ – ob der Sprung zum Lesezeichen ankam,
+            hing am Fortschritt des Engine-Fadens; das Lesezeichen lag hinter dem Titelende;
+            playback_shortcuts prüfte die dem Decoder folgende Navigation. Set_mode (BUG-092)
+            und N2/N3 nicht beteiligt. Lösung: Testausgabe idle_output (verwirft wie ein Gerät
+            nur veraltete Samples), gemeinsame Wartehilfe current_becomes, Lesezeichen in der
+            Titelmitte. Programmcode unverändert.
+            Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus, playback_shortcuts,
+            repeat_and_shuffle_apply_at_once (gleiche Wettlaufart in der Lastschleife).
