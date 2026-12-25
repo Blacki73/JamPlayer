@@ -11,10 +11,12 @@ Lizenz: [GPL-3.0-or-later](LICENSE).
 > JAM|Player ist ein unabhängiges Projekt und steht in keiner Verbindung zu AIMP
 > oder dessen Entwicklern. „AIMP“ wird nur zur Beschreibung der Kompatibilität genannt.
 
-Status: **Testversion 0.13.0 „Skalierung“** – Skalierung für hochauflösende Bildschirme
-(automatisch nach dem Desktop oder von Hand, scharfe Schrift, Bildvarianten), eigener
-Standard-Skin JAM Dark, eigenes Skinformat `.jamps`, Rückmeldung der Bedienelemente in den
-Dialogen. Seit 0.12.0: Podcast-Folgen ohne Bewertung,
+Status: **Testversion 0.14.0 „Bibliothek“** – Musikbibliothek mit sortier- und filterbaren
+Spaltenköpfen, eingebettet (z. B. M5) voll bedienbar und flüssig auch mit großen Sammlungen;
+Anzeigename „JAM|Player“; JAM Dark setzt Farben und Startzustände selbst. Seit 0.13.0:
+Skalierung für hochauflösende Bildschirme (automatisch nach dem Desktop oder von Hand, scharfe
+Schrift, Bildvarianten), eigener Standard-Skin JAM Dark, eigenes Skinformat `.jamps`,
+Rückmeldung der Bedienelemente in den Dialogen. Seit 0.12.0: Podcast-Folgen ohne Bewertung,
 Terminal-Oberfläche mit Funktionstasten und Playlist-Verwaltung, eigenes Equalizer-Fenster für
 Skins ohne Equalizer-Formular, Messa: Playlist aus-/abdocken, kurze Geräteliste, Strom in
 PipeWire als „JAM|Player“, Wayland-Symbol auch für das AppImage. Seit 0.11.0: Schnellinfo immer
@@ -60,8 +62,10 @@ docs/spec              Spezifikationen (Spec-Team, Cleanroom)
 
 ## Testen
 
-Die Testversion 0.13.0 bringt die Skalierung für hochauflösende Bildschirme, den eigenen
-Standard-Skin JAM Dark und das Format `.jamps`; 0.12.0 brachte den Feinschliff nach den
+Die Testversion 0.14.0 bringt die Spaltenköpfe der Musikbibliothek (Sortieren, Filtern), die
+voll bedienbare eingebettete Bibliothek (M5) und eine flüssige Bibliothek; 0.13.0 brachte die
+Skalierung für hochauflösende Bildschirme, den eigenen Standard-Skin JAM Dark und das Format
+`.jamps`; 0.12.0 brachte den Feinschliff nach den
 Rückmeldungen zu 0.11.0 (Podcasts, Terminal-Oberfläche, Messa und Deep Dark, Geräteliste,
 PipeWire, Wayland); 0.11.0 setzte die
 Rückmeldungen zu 0.10.0 um (Schnellinfo, Podcasts, Menüs, Einstellungen, Skins M5, Messa und
@@ -76,11 +80,47 @@ Equalizer-Fenster, Dateiinfo, Infobox, Schnellinfo, Einstellungen, Wiedergabe un
 Skripten der Skins. Mitgeliefert wird nur der eigene Skin JAM Dark; AIMP-Skins liegen
 **nicht** bei, es werden eigene, lokal vorhandene Skin-Dateien benutzt. Neu seit 0.10.0: [CHANGELOG.md](CHANGELOG.md).
 
-### Prüfliste 0.13.0
+### Prüfliste 0.14.0
 
-Für den Projektinhaber vor der Freigabe. Daten und Ablageorte sind dieselben wie in 0.12.0;
+Für den Projektinhaber vor der Freigabe. Daten und Ablageorte sind dieselben wie in 0.13.0;
 eine Kopie von `~/.config/jamplayer` schadet trotzdem nicht. Für den ersten Start mit leerem
 Profil: `HOME=$(mktemp -d) jamplayer`.
+
+- [ ] **Anzeigename:** Fenstertitel, Hauptmenü („Über JAM|Player“), Über-Dialog, Hilfe,
+  Infobereich, Anwendungsmenü und `jamplayer --version` bzw. `jam-skin-editor --version`
+  zeigen „JAM|Player“ (bzw. „JAM|Player Skin Editor“); Befehl und Pakete heißen weiter
+  `jamplayer`.
+- [ ] **M5-Bibliothek:** mit M5 und gesetzten Musikordnern starten – die eingebettete
+  Bibliothek zeigt die Titel (Zähler im Fuß stimmt). Reiter „Local files“/„Bookmarks“ wechseln
+  die Quelle; Klick auf einen Spaltenkopf sortiert auf → ab → unsortiert (Pfeil im Kopf);
+  Filterknopf öffnet die Werteliste unter dem Kopf, ein Wert abgewählt + OK filtert (Symbol
+  orange, Zähler folgt), „alle“ + OK hebt auf. Gruppierung „No grouping“ → „Interpret“ füllt
+  den Baum und führt die Beschriftung nach; Escape schließt Gruppierungs- und Filtermenü.
+  Nach einem Neustart sind Sortierung und Filter noch da.
+- [ ] **Bibliothek flüssig (BUG-085):** mit der eigenen Sammlung (eingebettet und im eigenen
+  Fenster) Maus über die Tabelle bewegen, rollen, Zeilen und Baumknoten anklicken,
+  Gruppierung wechseln – ohne spürbare Verzögerung, auch bei laufender Visualisierung.
+- [ ] **Spaltenköpfe in Messa und JAM Dark:** Bibliotheksfenster öffnen – Sortieren und
+  Filtern wie oben; „Dateiname“ und „Dauer“ haben keinen Filterknopf; ein Klick auf den
+  Filterknopf sortiert nicht; Abbrechen und Klick daneben ändern nichts. In JAM Dark ist das
+  Filtersymbol bei wirksamem Filter orange.
+- [ ] **Schrift bei Skalierung (BUG-079):** bei 130 % bzw. 150 % – Schrift in Skins (M5,
+  Messa, JAM Dark), Dialogen und im Skin-Editor glatt, ohne Treppen oder grobe Pixel.
+- [ ] **Logo im Über-Dialog:** Hauptmenü › Über JAM|Player – das JAM|Player-Logo steht oben,
+  scharf auch bei Skalierung.
+- [ ] **Skin-Editor:** einen großen Skin öffnen – Struktur und Ressourcen haben
+  Bildlaufleisten (Rad und Ziehen); die rechte Spalte lässt sich an der Trennlinie breiter
+  und schmaler ziehen; im leeren Filterfeld blinkt die Schreibmarke.
+- [ ] **Wiederandocken durch Ziehen:** Messa bzw. JAM Dark – Playlist abdocken, dann zurück an
+  die Seite des Hauptfensters ziehen, an der sie angedockt war: sie dockt wieder an. Nach einem
+  Skinwechsel ist die Playlist des neuen Skins wieder abdockbar; Pfeiltasten heißen in den
+  Tastenkürzeln „Pfeil hoch“ usw.
+- [ ] **JAMDark-0.14.0.jamps in dist:** neben den vier Paketen liegt
+  `JAMDark-0.14.0.jamps` (in `SHA256SUMS`); per Doppelklick installieren und anwenden.
+
+### Prüfliste 0.13.0 (bisheriges)
+
+Daten und Ablageorte sind dieselben wie in 0.12.0.
 
 - [ ] **JAM Dark beim ersten Start:** mit leerem Profil starten – JAM Dark erscheint kompakt
   (560 × 230 bei 100 %) mit Cover, Informationsblock und Pegelanzeige. Knöpfe zeigen Hover und
@@ -265,7 +305,7 @@ eigenen Quellen).
   Strg+V (fügt nach dem fokussierten Titel ein); Ziehen auf eine Registerkarte verschiebt, mit
   Strg kopiert.
 - [ ] **Bisheriges (0.8.0, Skin-Editor):** Skin öffnen und Element wählen
-  (`jam-skin-editor skin.acs5` bzw. `JamSkinEditor-0.13.0-x86_64.AppImage skin.acs5`), Wert
+  (`jam-skin-editor skin.acs5` bzw. `JamSkinEditor-0.14.0-x86_64.AppImage skin.acs5`), Wert
   ändern mit Strg+Z/Strg+Y und speichern (im Player prüfen), Bild importieren und zuweisen,
   Textur-Ränder, Skript-Fehler und -Korrektur (Strg+G), neuer Skin aus Vorlage (Strg+N),
   Kopieren zwischen Skins. Vorher eine Kopie des Skins anlegen – gespeichert wird als ACS5.
@@ -290,19 +330,19 @@ eigenen Quellen).
 Player und Skin-Editor sind getrennte Pakete (seit F1); jedes läuft ohne das andere.
 
 - **.deb** (Debian 12, Ubuntu 22.04 und neuer):
-  `sudo apt install ./jamplayer_0.13.0-1_amd64.deb` (Player). Das Paket zieht die Schriften
+  `sudo apt install ./jamplayer_0.14.0-1_amd64.deb` (Player). Das Paket zieht die Schriften
   (`fonts-liberation`, `fonts-wine`, `fonts-dejavu-core`), die X11-Bibliotheken und ALSA nach;
   empfohlen sind u. a. `ca-certificates` (HTTPS-Sender und -Dienste) und die Encoder für den
   Konverter, vorgeschlagen `fluid-soundfont-gm` (SoundFont für MIDI). Der Skin-Editor:
-  `sudo apt install ./jamplayer-skin-editor_0.13.0-1_amd64.deb`
+  `sudo apt install ./jamplayer-skin-editor_0.14.0-1_amd64.deb`
   (Menüeintrag „JAM|Player Skin-Editor“; empfohlen `wl-clipboard`, `xclip` oder `xsel` für die
   Zwischenablage). Beide lassen sich zusammen installieren.
-- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.13.0-x86_64.AppImage`, dann
-  direkt starten; der Skin-Editor ist `JamSkinEditor-0.13.0-x86_64.AppImage`. Die Schriften
+- **AppImage** (x86_64, glibc ≥ 2.35): `chmod +x JamPlayer-0.14.0-x86_64.AppImage`, dann
+  direkt starten; der Skin-Editor ist `JamSkinEditor-0.14.0-x86_64.AppImage`. Die Schriften
   sind jeweils enthalten.
-- Die vier Pakete der Testversion 0.13.0: `jamplayer_0.13.0-1_amd64.deb`,
-  `jamplayer-skin-editor_0.13.0-1_amd64.deb`, `JamPlayer-0.13.0-x86_64.AppImage`,
-  `JamSkinEditor-0.13.0-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
+- Die vier Pakete der Testversion 0.14.0 (dazu `JAMDark-0.14.0.jamps`): `jamplayer_0.14.0-1_amd64.deb`,
+  `jamplayer-skin-editor_0.14.0-1_amd64.deb`, `JamPlayer-0.14.0-x86_64.AppImage`,
+  `JamSkinEditor-0.14.0-x86_64.AppImage` (Prüfsummen in `SHA256SUMS`). Lizenzhinweise der
   eingebundenen Bibliotheken: `/usr/share/doc/<paket>/THIRD-PARTY` bzw. im AppImage unter
   `usr/share/doc/`.
 - Selbst bauen: `make dist` (Pakete unter `dist/`; Rust ab 1.95), siehe [BUILD.md](BUILD.md).
@@ -479,7 +519,7 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
 ### Skin-Editor
 
 Start: `jam-skin-editor [DATEI]` (Paket `jamplayer-skin-editor` mit Menüeintrag „JAM|Player
-Skin-Editor“) bzw. `JamSkinEditor-0.13.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
+Skin-Editor“) bzw. `JamSkinEditor-0.14.0-x86_64.AppImage [DATEI]`; `--help`, `--version`.
 Öffnet ACS5, ACS4 und ACS3 Variante B (ältere Formate werden als neue `.acs5` gespeichert),
 auch per Strg+O oder Ablegen. Fenster: links Struktur bzw. Ressourcen (F4 wechselt), Mitte die
 Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
@@ -516,11 +556,11 @@ Vorschau mit der Engine, rechts der Inspektor. Deutsch/Englisch nach `LANG`.
   [CHANGELOG.md](CHANGELOG.md) (0.8.0, „Bekannte Grenzen“).
 - Die Bibliothek ist leer.
 - Formate und Konverter: Grenzen im [CHANGELOG.md](CHANGELOG.md) (0.9.0, „Bekannte
-  Grenzen“; Stand 0.13.0 ebenda), u. a. keine WMA. WavPack-, TTA-, APE-, Musepack-SV7- und AC-3/DTS-Dateien
+  Grenzen“; Stand 0.14.0 ebenda), u. a. keine WMA. WavPack-, TTA-, APE-, Musepack-SV7- und AC-3/DTS-Dateien
   werden beim Öffnen ganz in den Speicher gelesen. MIDI braucht eine SoundFont (SF2): selbst
   gewählt oder aus `/usr/share/sounds/sf2/` (z. B. Paket `fluid-soundfont-gm`).
 - DSD als DoP nur, wenn das Ausgabegerät schon in der DoP-Rate (DSD-Rate/16) mit 32 Bit
-  Ganzzahl läuft. JAM|Player schaltet das Gerät nicht je Titel um, auch nicht in 0.13.0
+  Ganzzahl läuft. JAM|Player schaltet das Gerät nicht je Titel um, auch nicht in 0.14.0
   (bekannte Grenze, Antwort 447); sonst wird DSD wie bisher als PCM ausgegeben.
 - Scrobbling: Last.fm/Libre.fm ungetestet gegen den echten Dienst (nur gegen eigene
   Attrappen; deren API-Doku war nicht erreichbar, Antwort 306). ListenBrainz nach der

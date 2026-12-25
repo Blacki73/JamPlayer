@@ -19,6 +19,9 @@
     <binary>jam-skin-editor</binary>
   </provides>
   <releases>
+    <release version="0.14.0" date="2026-12-25">
+      <description><p>Zusammen mit JAM|Player 0.14.0: Bildlaufleisten in Struktur und Ressourcen, die rechte Spalte lässt sich an der Trennlinie verbreitern und verschmälern, Schreibmarke im leeren Filterfeld; Schrift bei Skalierung glatt; Anzeigename „JAM|Player Skin Editor“.</p></description>
+    </release>
     <release version="0.13.0" date="2026-12-25">
       <description><p>Zusammen mit JamPlayer 0.13.0: speichert das eigene Format .jamps oder ACS5 nach Dateiendung, „Als ACS5 exportieren“ entfernt optionale JamPlayer-Erweiterungen; Vorschau mit wählbarer Skalierung (100–200 %), die Ressourcenansicht markiert die dabei genommene Bildvariante; die Oberfläche folgt der Skalierung des Desktops.</p></description>
     </release>
