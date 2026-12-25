@@ -953,3 +953,12 @@ Vorlage:
 - Tests: angepasst gui.rs/desktop.rs (Fenstersuche am Titel), Skin-Editor gui.rs, tray_portal.rs, listenbrainz.rs; check-dist.sh prüft die neue `--version`-Ausgabe.
 - Erwartet: Anzeigename **überall „JAM|Player“** wie beim PipeWire-Knoten: Fenstertitel, Menüs, Dialoge, Hilfe/`--help`/`--version`-Text, Info-Dialog, Desktop-Dateien (`Name=`; Skin-Editor „JAM|Player Skin Editor“), metainfo, Tray/MPRIS-Identität, Benachrichtigungen, README/CHANGELOG/Doku-Überschriften.
 - Unverändert bleiben technische Namen (Projektentscheidung Spec-Team, Begründung: bestehende Installationen und Einstellungen): Befehl `jamplayer`, Paketnamen, App-ID `io.github.blacki73.JamPlayer`, Konfigurations- und Datenpfade, Crate-Namen. Dateinamen der Pakete ohne „|“ (z. B. `JamPlayer-<v>-x86_64.AppImage` bleibt).
+
+## BUG-085: Musikbibliothek sehr träge, Player friert fast ein
+- Status: offen (gemeldet vom Projektinhaber am 2026-12-25, Stand 0.13.0)
+- Komponente(n): Bibliotheksfenster und eingebettete Bibliothek (MLTable, MLGroupingTree), Ereignisschleife des Players
+- Symptom: Auch im eigenen Bibliotheksfenster reagiert die Bibliothek sehr träge, „quasi nicht zu bedienen“; der Player friert dabei fast ein.
+- Vermutung Spec-Team [UNBESTÄTIGT]: Arbeit, die von der Größe der Bibliothek abhängt (Abfragen, Sortieren, Gruppieren, Textmessung aller Zeilen, Neuaufbau des Layouts), läuft in der Ereignisschleife bei jedem Bild oder jeder Mausbewegung, statt einmal bei Änderungen und nur für die sichtbaren Zeilen. Der lange zurückgestellte Punkt „nur sichtbare Zeilen im Speicher“ gehört dazu.
+- Erwartet: Bei 50 000 Titeln: Bild nach einer Eingabe (Klick, Scrollen, Hover) in höchstens 16 ms, Wechsel von Gruppierung oder Sortierung höchstens 300 ms, ohne die Wiedergabe oder die übrigen Fenster zu blockieren. Lange Arbeiten laufen im Hintergrund, mit Fortschrittsanzeige.
+- **Nachtrag Projektinhaber (2026-12-25):** Bibliothek mit nur **521 Titeln (3,78 GB)**, Skin JAM Dark. Die Trägheit hängt also nicht an einer großen Bibliothek: Bei 521 Einträgen deutet sie auf teure Arbeit **je Zeile und je Bild** hin, vermutlich Ein-/Ausgabe (Datei-/Tag-/Cover-Lesen, Datenbankabfrage je Zeile, Dateisystem-Abfragen) oder vollständigen Neuaufbau bei jeder Mausbewegung [UNBESTÄTIGT].
+- Messung: zuerst mit ~500 echten Dateien auf der Platte (nicht nur erzeugten JSON-Einträgen) und mit Profil (z. B. Zeitstempel je Phase); dann `make bench-library` (10 000/50 000/100 000 erzeugte Einträge) und ein neuer GUI-Zeitmesstest mit eingebetteter und eigener Bibliothek.
