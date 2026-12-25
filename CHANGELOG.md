@@ -1,5 +1,33 @@
 # Änderungen
 
+## 0.14.2 – Testversion (in Arbeit)
+
+**Hinweis zum Update:** Lesezeichen speichern ihren Typ (`kind`, „podcast“ bzw. „radio“);
+ältere Versionen übergehen das Feld.
+
+Rückmeldungen zur Prüfliste 0.14.1.
+
+### Behoben
+
+- **Lesezeichen entfernen (BUG-102):** im Lesezeichen-Menü über „Lesezeichen entfernen“, in der
+  Bibliothek (Reiter „Lesezeichen“) mit Entf oder Kontextmenü. Dort entfernte Entf bisher
+  versehentlich die Dateien aus der Bibliothek.
+- **Lesezeichen von Radio und Podcasts (BUG-100, BUG-101):** heißen nach Sender bzw.
+  „Folge – Podcast“ und erscheinen in der Bibliothek; ältere Lesezeichen werden beim Laden
+  umbenannt.
+- **Podcast im Player (BUG-103):** zeigt den Titel der Folge, den Podcast als Album.
+- **Podcast-Sortierung (BUG-104):** nach Erscheinungszeitpunkt; „Sortieren nach Datum“
+  vergleicht in allen Playlists Zeitpunkte statt Text.
+- **Skin-Editor (BUG-105):** `.jamps` im Öffnen-Dialog und beim Ablegen.
+- **Abdocken in JAM Dark (BUG-099):** Das Hauptfenster wird beim Abdocken nie größer.
+
+### Neu
+
+- Einstellungen › Wiedergabe: Lautstärkeregler logarithmisch, linear oder gehörrichtig.
+- Podcast-Folgen zeigen in der Playlist Erscheinungsdatum und Dauer.
+- Lesezeichen zeigen ihren Typ (Datei, Podcast, Radio).
+- JAM Dark: höhere Spaltenköpfe in der Bibliothek.
+
 ## 0.14.1 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.14.0.

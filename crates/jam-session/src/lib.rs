@@ -308,6 +308,17 @@ impl Session {
 
     /// Lesezeichen an der aktuellen Position.
     pub fn add_bookmark(&mut self, name: Option<String>) -> bool {
+        self.add_bookmark_as(name, None)
+    }
+
+    /// Lesezeichen an der aktuellen Position mit Name und Art (`None`: aus dem Ort – Adresse
+    /// = Radio, sonst Datei). Ohne Namen: bei Adressen der Titel des Eintrags (Sendername,
+    /// BUG-100), sonst der Anzeigename des Titels.
+    pub fn add_bookmark_as(
+        &mut self,
+        name: Option<String>,
+        kind: Option<jam_playlist::BookmarkKind>,
+    ) -> bool {
         let Some((item, info)) = &self.playing else {
             return false;
         };
@@ -317,11 +328,17 @@ impl Session {
         let Some(location) = entry.location.clone() else {
             return false;
         };
+        let name = name.unwrap_or_else(|| match (&location, &entry.title) {
+            (Location::Url(_), Some(t)) if !t.trim().is_empty() => t.clone(),
+            _ => info.display_name(),
+        });
+        let kind = kind.unwrap_or_else(|| jam_playlist::BookmarkKind::from_key(None, &location));
         let b = Bookmark {
-            name: name.unwrap_or_else(|| info.display_name()),
+            name,
             location,
             range: entry.range,
             position: self.position,
+            kind,
         };
         self.bookmarks.add(b);
         true

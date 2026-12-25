@@ -360,10 +360,15 @@ pub fn parse_date(s: &str) -> Option<i64> {
         return Some(d.timestamp());
     }
     // nur Datum (JJJJ-MM-TT)
-    chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d")
-        .ok()
+    if let Some(t) = s
+        .get(..10)
+        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
         .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|d| d.and_utc().timestamp())
+    {
+        return Some(t.and_utc().timestamp());
+    }
+    // BUG-104: weitere Formen (Zonen wie `CET`, ausgeschriebene Monate, ohne Sekunden)
+    jam_playlist::date::date_key(s)
 }
 
 /// `itunes:duration`: Sekunden, `MM:SS` oder `HH:MM:SS`.
@@ -638,6 +643,15 @@ mod tests {
             Some(1_796_083_200)
         );
         assert_eq!(parse_date("unsinn"), None);
+        // BUG-104: Zonennamen und ausgeschriebene Monate
+        assert_eq!(
+            parse_date("Tuesday, 1 December 2026 01:00:00 CET"),
+            Some(1_796_083_200)
+        );
+        assert_eq!(
+            parse_date("Tue, 01 Dec 2026 02:00 CEST"),
+            Some(1_796_083_200)
+        );
         assert_eq!(
             plain_text("a<br/>b <style>p{}</style>c &#x263A; &#9731; &unbekannt;"),
             "a\nb c ☺ ☃ &unbekannt;"

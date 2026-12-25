@@ -102,6 +102,9 @@ pub struct PcState {
     pub progress_gen: u64,
     /// S1 (W7): Dateien und Adressen aller Folgen (ohne Bewertung); Stand wie `progress_gen`
     pub episodes: HashSet<PathBuf>,
+    /// W-2: Zeile 2 der Folgen in der Playlist (Erscheinungsdatum, Dauer); Stand wie
+    /// `progress_gen`
+    pub lines: HashMap<PathBuf, String>,
     /// S7 (BUG-064): zuletzt gewählte andere Sortierung der Playlist „Podcasts“ (Schlüssel,
     /// absteigend); gilt nach jedem Abgleich, bis wieder nach Datum sortiert wird
     pub manual_sort: Option<(jam_playlist::SortKey, bool)>,
@@ -136,6 +139,23 @@ pub fn default_folder() -> PathBuf {
 }
 
 /// Datum der Veröffentlichung als sortierbarer Text (UTC, `JJJJ-MM-TT hh:mm`, R5).
+/// W-2: Zeile 2 einer Folge in der Playlist: Erscheinungsdatum (`JJJJ-MM-TT`) und Dauer, soweit
+/// bekannt.
+fn second_line(e: &podcast::Episode) -> Option<String> {
+    let date = e
+        .published
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+        .map(|d| d.format("%Y-%m-%d").to_string());
+    let dur = e
+        .duration_secs
+        .filter(|&d| d > 0)
+        .map(|d| super::mlwin::duration_text(u64::from(d) * 1000));
+    match (date, dur) {
+        (Some(a), Some(b)) => Some(format!("{a} :: {b}")),
+        (a, b) => a.or(b),
+    }
+}
+
 fn published_text(t: Option<i64>) -> Option<String> {
     let d = chrono::DateTime::from_timestamp(t?, 0)?;
     Some(d.format("%Y-%m-%d %H:%M").to_string())
@@ -207,6 +227,8 @@ impl FormWindow {
         };
         self.pc.lib = Some(lib);
         self.pc_refresh_progress();
+        // BUG-101: Lesezeichen von Folgen mit den Angaben der Abos benennen
+        self.improve_bookmarks();
     }
 
     /// Podcast-Folgen, auf die das Kontextmenü der Playlist wirkt (R4): (Abo-Adresse,
@@ -319,12 +341,19 @@ impl FormWindow {
         };
         let mut m = HashMap::new();
         let mut eps = HashSet::new();
+        let mut lines = HashMap::new();
         for (k, s) in lib.subs.iter().enumerate() {
             for e in &s.episodes {
                 let file = lib.file_location(k, e);
                 eps.insert(PathBuf::from(&e.url));
                 if let Some(p) = &file {
                     eps.insert(p.clone());
+                }
+                if let Some(l) = second_line(e) {
+                    if let Some(p) = &file {
+                        lines.insert(p.clone(), l.clone());
+                    }
+                    lines.insert(PathBuf::from(&e.url), l);
                 }
                 let Some(label) = progress_label(e) else {
                     continue;
@@ -335,11 +364,12 @@ impl FormWindow {
                 m.insert(PathBuf::from(&e.url), label);
             }
         }
-        if m == self.pc.progress && eps == self.pc.episodes {
+        if m == self.pc.progress && eps == self.pc.episodes && lines == self.pc.lines {
             return false;
         }
         self.pc.progress = m;
         self.pc.episodes = eps;
+        self.pc.lines = lines;
         self.pc.progress_gen += 1;
         true
     }
@@ -429,20 +459,21 @@ impl FormWindow {
         };
         self.pc.pl_dirty = false;
         self.pc.pl_synced = true;
-        let mut wanted: Vec<jam_playlist::Entry> = Vec::new();
+        let mut dated: Vec<(Option<i64>, jam_playlist::Entry)> = Vec::new();
         for (k, s) in lib.subs.iter().enumerate() {
             for e in s.episodes.iter().filter(|e| e.status != Status::Played) {
-                wanted.push(Self::pc_entry(lib, k, e));
+                dated.push((e.published, Self::pc_entry(lib, k, e)));
             }
         }
-        // R5: nach Veröffentlichung (ohne Datum am Ende, sonst stabil in Feed-Reihenfolge)
+        // R5: nach Veröffentlichung (ohne Datum am Ende, sonst stabil in Feed-Reihenfolge);
+        // BUG-104: nach dem Zeitpunkt aus `pubDate` (Sekunden), nicht nach dem Text
         let newest = match self.settings.podcasts.sort {
             PodcastSort::Feed => None,
             PodcastSort::NewestFirst => Some(true),
             PodcastSort::OldestFirst => Some(false),
         };
         if let Some(desc) = newest {
-            wanted.sort_by(|a, b| match (&a.date, &b.date) {
+            dated.sort_by(|(a, _), (b, _)| match (a, b) {
                 (Some(x), Some(y)) if desc => y.cmp(x),
                 (Some(x), Some(y)) => x.cmp(y),
                 (Some(_), None) => std::cmp::Ordering::Less,
@@ -450,6 +481,7 @@ impl FormWindow {
                 (None, None) => std::cmp::Ordering::Equal,
             });
         }
+        let mut wanted: Vec<jam_playlist::Entry> = dated.into_iter().map(|(_, e)| e).collect();
         let s = &mut live.session;
         let existing = s
             .playlists
@@ -2120,6 +2152,106 @@ mod tests {
         win.update();
         assert_eq!(titles(&win), ["b4", "a5", "a3", "a1"], "Titel absteigend");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-104: Die Playlist „Podcasts“ ordnet nach dem Zeitpunkt der Veröffentlichung
+    /// (`pubDate` in Sekunden), über alle Abos – auch innerhalb derselben Minute, die der Text
+    /// des Datums nicht unterscheidet.
+    #[test]
+    fn podcast_playlist_sorted_by_publication_time() {
+        let (player, pipe) = Player::offline(AudioSpec::new(8000, 1));
+        std::mem::forget(pipe);
+        let session = Session::new(player, 1);
+        let (skin, _) = load_skin(&testskin::acs5_forms()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.attach(session);
+        let t0 = 1_796_083_200; // 2026-12-01 00:00 UTC
+        let ep = |g: &str, at: Option<i64>| podcast::Episode {
+            guid: g.into(),
+            title: g.into(),
+            url: format!("http://127.0.0.1:9/{g}.mp3"),
+            published: at,
+            ..Default::default()
+        };
+        let sub = |url: &str, eps: Vec<podcast::Episode>| podcast::Subscription {
+            title: url.into(),
+            episodes: eps,
+            ..podcast::Subscription::new(url)
+        };
+        win.pc.lib = Some(Library {
+            root: std::env::temp_dir().join(format!("jam-bug104-{}", std::process::id())),
+            subs: vec![
+                sub(
+                    "http://127.0.0.1:9/a.xml",
+                    vec![ep("a-früh", Some(t0)), ep("a-30s", Some(t0 + 30))],
+                ),
+                sub(
+                    "http://127.0.0.1:9/b.xml",
+                    vec![
+                        ep("b-ohne", None),
+                        ep("b-3tage", Some(t0 + 3 * 86_400)),
+                        ep("b-vorher", Some(t0 - 86_400)),
+                    ],
+                ),
+            ],
+            ..Library::default()
+        });
+        let titles = |w: &FormWindow| -> Vec<String> {
+            let s = &w.live.as_ref().unwrap().session;
+            let p = s
+                .playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap();
+            p.entries()
+                .iter()
+                .map(|e| e.title.clone().unwrap())
+                .collect()
+        };
+        assert_eq!(win.settings.podcasts.sort, PodcastSort::NewestFirst);
+        win.pc_sync_playlist();
+        assert_eq!(
+            titles(&win),
+            ["b-3tage", "a-30s", "a-früh", "b-vorher", "b-ohne"]
+        );
+        win.settings.podcasts.sort = PodcastSort::OldestFirst;
+        win.pc_sync_playlist();
+        assert_eq!(
+            titles(&win),
+            ["b-vorher", "a-früh", "a-30s", "b-3tage", "b-ohne"]
+        );
+        // W-2: Zeile 2 der Folgen: Erscheinungsdatum und Dauer statt Format und Größe
+        win.pc.lib.as_mut().unwrap().subs[0].episodes[1].duration_secs = Some(2710);
+        assert!(win.pc_refresh_progress());
+        {
+            let s = &mut win.live.as_mut().unwrap().session;
+            let id = s
+                .playlists
+                .all()
+                .iter()
+                .find(|p| p.name == PODCAST_PLAYLIST)
+                .unwrap()
+                .id;
+            s.playlists.set_active(id).unwrap();
+        }
+        win.update();
+        let lines: Vec<Option<String>> = win
+            .state()
+            .playlist
+            .iter()
+            .map(|t| t.second_line.clone())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                Some("2026-11-30".to_owned()),
+                Some("2026-12-01".to_owned()),
+                Some("2026-12-01 :: 45:10".to_owned()),
+                Some("2026-12-04".to_owned()),
+                None,
+            ]
+        );
     }
 
     /// F6c: Playlist „Podcasts“: ungehörte Folgen je Abo, Album = Podcast, Interpret = Autor;

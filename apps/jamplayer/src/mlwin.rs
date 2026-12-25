@@ -97,6 +97,8 @@ pub enum MlMenu {
     Grouping,
     /// Nachfrage vor dem Entfernen dieser Dateien
     AskRemove(Vec<PathBuf>),
+    /// BUG-102: Nachfrage vor dem Entfernen dieser Lesezeichen (Nummern in der Sitzung)
+    AskRemoveBookmarks(Vec<usize>),
     /// N6: Filter der Spalte (Index in `ML_COLUMNS`)
     Filter(usize),
 }
@@ -174,6 +176,18 @@ fn artist_letter(t: &Track) -> Option<String> {
     index_letter(&label_or_unknown(&t.tags.artist))
 }
 
+/// Lesezeichen als Zeile des Reiters „Lesezeichen“ (BUG-100/101: auch Adressen).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookmarkRow {
+    /// Nummer in der Sitzung
+    pub index: usize,
+    /// Datei bzw. Adresse (als Pfad)
+    pub path: PathBuf,
+    pub name: String,
+    /// Kennzeichen der Art (W-3), in der Spalte „Labels“
+    pub kind: String,
+}
+
 /// Zustand der Bibliothek im Fenster (unabhängig vom Skin).
 pub struct MlState {
     /// Gewählte Gruppierung (Index in [`GROUPINGS`]).
@@ -189,6 +203,8 @@ pub struct MlState {
     pub letter: Option<String>,
     /// Dateien der Tabellenzeilen.
     pub paths: Vec<PathBuf>,
+    /// BUG-102: Reiter „Lesezeichen“: Nummer des Lesezeichens je Tabellenzeile
+    pub bookmark_rows: Vec<usize>,
     /// Text der Schnellsuche.
     pub search: TextEdit,
     /// Gezeigter Inhalt.
@@ -206,6 +222,8 @@ pub struct MlState {
     pub menu_request: Option<(MlMenu, (i32, i32))>,
     /// Nachfrage im offenen Menü (Dateien zum Entfernen).
     ask: Option<Vec<PathBuf>>,
+    /// BUG-102: Nachfrage im offenen Menü (Lesezeichen zum Entfernen).
+    ask_bookmarks: Option<Vec<usize>>,
     /// Letzte Mauslage im Fenster.
     mouse: (i32, i32),
     /// N0: eingebettet – das letzte Mausereignis war keines der Bibliothek (das Hauptfenster
@@ -237,6 +255,8 @@ struct RowEntry {
     cells: Vec<String>,
     keys: Vec<String>,
     path: PathBuf,
+    /// Nummer des Lesezeichens (Reiter „Lesezeichen“)
+    bookmark: Option<usize>,
     ms: u64,
     size: u64,
 }
@@ -268,7 +288,7 @@ struct BuildKey {
     letter: Option<String>,
     folders: Vec<PathBuf>,
     search: String,
-    bookmarks: usize,
+    bookmarks: Vec<BookmarkRow>,
     columns: ColumnState,
 }
 
@@ -291,7 +311,9 @@ impl Default for MlState {
             press: None,
             menu_request: None,
             ask: None,
+            ask_bookmarks: None,
             mouse: (0, 0),
+            bookmark_rows: Vec::new(),
             unhandled: false,
             columns: BTreeMap::new(),
             widths: BTreeMap::new(),
@@ -436,11 +458,11 @@ pub fn tree_nodes(lib: &Library, levels: &[GroupBy]) -> Vec<(TreeNode, Vec<(Grou
 
 impl MlState {
     /// Neu aufbauen, falls sich Bibliothek oder Auswahl geändert haben; `true` bei Änderung.
-    /// `bookmarks`: Dateien und Namen der Lesezeichen der Sitzung; `folders`: Musikordner.
+    /// `bookmarks`: Lesezeichen der Sitzung; `folders`: Musikordner.
     pub fn rebuild(
         &mut self,
         lib: Option<&Library>,
-        bookmarks: &[(PathBuf, String)],
+        bookmarks: &[BookmarkRow],
         folders: &[PathBuf],
     ) -> bool {
         let key = BuildKey {
@@ -451,7 +473,7 @@ impl MlState {
             letter: self.letter.clone(),
             folders: folders.to_vec(),
             search: self.search.text.to_lowercase(),
-            bookmarks: bookmarks.len(),
+            bookmarks: bookmarks.to_vec(),
             columns: self.column_state(),
         };
         if let Some((k, at)) = &self.built {
@@ -604,25 +626,33 @@ impl MlState {
                         keys: sort_keys(Some(t), &cells),
                         cells,
                         path: t.path.clone(),
+                        bookmark: None,
                         ms: t.duration_ms.unwrap_or(0),
                         size: t.size,
                     });
                 }
             }
         } else {
-            // Lesezeichen: Name als Titel, übrige Spalten aus der Bibliothek, falls bekannt
-            for (p, name) in bookmarks {
+            // Lesezeichen: Name als Titel, übrige Spalten aus der Bibliothek, falls bekannt;
+            // Adressen (Radio, Podcast-Folgen) mit der Adresse als Dateiname (BUG-100/101),
+            // die Art in der Spalte „Labels“ (W-3)
+            for b in bookmarks {
+                let p = &b.path;
                 let track = lib.and_then(|l| l.get(p));
                 let mut cells = track.map(row_cells).unwrap_or_else(|| {
                     let mut c = vec![String::new(); ML_COLUMNS.len()];
-                    c[1] = p
-                        .file_name()
-                        .map(|f| f.to_string_lossy().into_owned())
-                        .unwrap_or_default();
+                    c[1] = if jam_audio::is_stream_url(p) {
+                        p.to_string_lossy().into_owned()
+                    } else {
+                        p.file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    };
                     c
                 });
-                cells[2] = name.clone();
-                let hay = format!("{}\n{}", name, cells[1]).to_lowercase();
+                cells[2] = b.name.clone();
+                cells[7] = b.kind.clone();
+                let hay = format!("{}\n{}", b.name, cells[1]).to_lowercase();
                 if !needle.is_empty()
                     && !hay.contains(&needle)
                     && !track.is_some_and(|t| search_hit(t, &needle))
@@ -633,6 +663,7 @@ impl MlState {
                     keys: sort_keys(track, &cells),
                     cells,
                     path: p.clone(),
+                    bookmark: Some(b.index),
                     ms: track.and_then(|t| t.duration_ms).unwrap_or(0),
                     size: track.map_or(0, |t| t.size),
                 });
@@ -668,12 +699,15 @@ impl MlState {
             .collect();
         let mut rows = Vec::with_capacity(entries.len());
         let mut paths = Vec::with_capacity(entries.len());
+        let mut marks = Vec::new();
         for e in entries {
             v.total_ms += e.ms;
             v.total_size += e.size;
             rows.push(e.cells);
             paths.push(e.path);
+            marks.extend(e.bookmark);
         }
+        self.bookmark_rows = marks;
         v.rows = Arc::new(rows);
         v.tree_selected = self.node;
         v.selected = paths.iter().map(|p| old_sel.contains(p)).collect();
@@ -789,6 +823,27 @@ impl MlState {
     }
 
     /// Gewählte Dateien (in Tabellenreihenfolge); ohne Auswahl die fokussierte.
+    /// BUG-102: Reiter „Lesezeichen“: Nummern der ausgewählten (sonst des fokussierten)
+    /// Lesezeichen; im Reiter „Lokale Dateien“ leer.
+    pub fn selected_bookmarks(&self) -> Vec<usize> {
+        if self.source == 0 {
+            return Vec::new();
+        }
+        let v: Vec<usize> = (0..self.bookmark_rows.len())
+            .filter(|&k| self.view.is_selected(k))
+            .map(|k| self.bookmark_rows[k])
+            .collect();
+        if v.is_empty() {
+            self.view
+                .focus
+                .and_then(|k| self.bookmark_rows.get(k).copied())
+                .into_iter()
+                .collect()
+        } else {
+            v
+        }
+    }
+
     pub fn selected_paths(&self) -> Vec<PathBuf> {
         let v: Vec<PathBuf> = (0..self.paths.len())
             .filter(|&k| self.view.is_selected(k))
@@ -997,7 +1052,7 @@ impl FormWindow {
         if !self.ml_visible() {
             return None;
         }
-        let bookmarks: Vec<(PathBuf, String)> = self
+        let bookmarks: Vec<BookmarkRow> = self
             .live
             .as_ref()
             .map(|l| {
@@ -1005,9 +1060,15 @@ impl FormWindow {
                     .bookmarks
                     .all()
                     .iter()
-                    .filter_map(|b| {
-                        let p = b.location.as_path()?.to_path_buf();
-                        Some((p, b.name.clone()))
+                    .enumerate()
+                    .map(|(index, b)| BookmarkRow {
+                        index,
+                        path: match &b.location {
+                            jam_playlist::Location::File(p) => p.clone(),
+                            jam_playlist::Location::Url(u) => PathBuf::from(u),
+                        },
+                        name: b.name.clone(),
+                        kind: super::bmctl::kind_label(b.kind).to_owned(),
                     })
                     .collect()
             })
@@ -1176,6 +1237,13 @@ impl FormWindow {
                 if let Some(LibraryHit::Row(k)) = hit {
                     self.forms.ml.press = None;
                     let ml = &self.forms.ml;
+                    // Lesezeichen: dieses abspielen (an seiner Stelle)
+                    if let Some(&b) = ml.bookmark_rows.get(k).filter(|_| ml.source == 1) {
+                        return Reaction {
+                            redraw: self.play_bookmark(b),
+                            ..Default::default()
+                        };
+                    }
                     let paths = if ml.view.is_selected(k) {
                         ml.selected_paths()
                     } else {
@@ -1762,15 +1830,13 @@ impl FormWindow {
             Key::Home if !m.ctrl || len > 0 => Some(0),
             Key::End => Some(len.saturating_sub(1)),
             Key::Enter => {
-                let paths = self.forms.ml.selected_paths();
                 return Reaction {
-                    redraw: self.ml_send(&paths, None, true),
+                    redraw: self.ml_send_selected(true),
                     ..Reaction::default()
                 };
             }
             Key::Delete => {
-                let paths = self.forms.ml.selected_paths();
-                self.ml_ask_remove(paths, None);
+                self.ml_ask_remove_selected();
                 return Reaction::default();
             }
             Key::Char('a') if m.ctrl => {
@@ -1840,6 +1906,35 @@ impl FormWindow {
         true
     }
 
+    /// Entfernen der Auswahl erfragen: im Reiter „Lesezeichen“ die Lesezeichen (BUG-102 –
+    /// vorher wurden dort die Dateien aus der Bibliothek ausgeschlossen), sonst die Titel.
+    fn ml_ask_remove_selected(&mut self) {
+        if self.forms.ml.source == 1 {
+            let b = self.forms.ml.selected_bookmarks();
+            if !b.is_empty() {
+                let at = self.forms.ml.mouse;
+                self.forms.ml.menu_request = Some((MlMenu::AskRemoveBookmarks(b), at));
+            }
+            return;
+        }
+        let paths = self.forms.ml.selected_paths();
+        self.ml_ask_remove(paths, None);
+    }
+
+    /// Auswahl abspielen bzw. an die Playlist anhängen; im Reiter „Lesezeichen“ das erste
+    /// Lesezeichen abspielen bzw. die Lesezeichen als Einträge anhängen (auch Adressen).
+    fn ml_send_selected(&mut self, play: bool) -> bool {
+        if self.forms.ml.source == 1 {
+            let b = self.forms.ml.selected_bookmarks();
+            if play {
+                return b.first().is_some_and(|&k| self.play_bookmark(k));
+            }
+            return self.append_bookmarks(&b) > 0;
+        }
+        let paths = self.forms.ml.selected_paths();
+        self.ml_send(&paths, None, play)
+    }
+
     /// Nachfrage vor dem Entfernen (als Menü an der Maus bzw. an `at`).
     fn ml_ask_remove(&mut self, paths: Vec<PathBuf>, at: Option<(i32, i32)>) {
         if paths.is_empty() {
@@ -1894,6 +1989,16 @@ impl FormWindow {
                 items.push(MenuItem::new("ml.filter.cancel", tr("ml.filter.cancel")));
                 items
             }
+            MlMenu::AskRemoveBookmarks(b) => vec![
+                MenuItem::new(
+                    "ml.ask",
+                    &trf("ml.ask.remove_bookmarks", &[("n", &b.len().to_string())]),
+                )
+                .enabled(false),
+                MenuItem::separator(),
+                MenuItem::new("ml.remove.yes", tr("ml.ask.yes")).bold(),
+                MenuItem::new("ml.remove.no", tr("ml.ask.no")),
+            ],
             MlMenu::AskRemove(paths) => vec![
                 MenuItem::new(
                     "ml.ask",
@@ -1907,6 +2012,7 @@ impl FormWindow {
             MlMenu::Context => {
                 let any = !ml.selected_paths().is_empty();
                 let local = ml.source == 0 && self.library.is_some();
+                let marks = ml.source == 1 && !ml.selected_bookmarks().is_empty();
                 let rating = ml
                     .selected_paths()
                     .first()
@@ -1936,10 +2042,15 @@ impl FormWindow {
                     MenuItem::separator(),
                     MenuItem::new("ml.add_folder", tr("ml.menu.add_folder"))
                         .enabled(self.library.is_some()),
-                    MenuItem::new("ml.remove", tr("ml.menu.remove"))
-                        .shortcut(tr("key.delete"))
-                        .glyph(15)
-                        .enabled(any && local),
+                    // BUG-102: im Reiter „Lesezeichen“ entfernt der Eintrag die Lesezeichen
+                    if ml.source == 1 {
+                        MenuItem::new("ml.remove", tr("ml.menu.remove_bookmarks"))
+                    } else {
+                        MenuItem::new("ml.remove", tr("ml.menu.remove"))
+                    }
+                    .shortcut(tr("key.delete"))
+                    .glyph(15)
+                    .enabled((any && local) || marks),
                 ]
             }
         }
@@ -1957,6 +2068,10 @@ impl FormWindow {
         let (sx, sy, sw, sh) = env.screen;
         let screen = Rect::new(sx, sy, sw as i32, sh as i32);
         let items = self.ml_menu_items(&menu);
+        self.forms.ml.ask_bookmarks = match &menu {
+            MlMenu::AskRemoveBookmarks(b) => Some(b.clone()),
+            _ => None,
+        };
         self.forms.ml.ask = match menu {
             MlMenu::AskRemove(p) => Some(p),
             _ => None,
@@ -1977,8 +2092,8 @@ impl FormWindow {
         let mut r = Reaction::default();
         let paths = self.forms.ml.selected_paths();
         match id {
-            "ml.play" => r.redraw = self.ml_send(&paths, None, true),
-            "ml.add" => r.redraw = self.ml_send(&paths, None, false),
+            "ml.play" => r.redraw = self.ml_send_selected(true),
+            "ml.add" => r.redraw = self.ml_send_selected(false),
             "ml.info" => return self.open_info_paths(paths, 0),
             "ml.locate" => {
                 if let Some(p) = paths.first() {
@@ -1987,13 +2102,20 @@ impl FormWindow {
             }
             "ml.add_folder" => self.start_library_chooser(),
             "ml.convert" => r.redraw = self.conv_open(paths),
-            "ml.remove" => self.ml_ask_remove(paths, None),
+            "ml.remove" => self.ml_ask_remove_selected(),
             "ml.remove.yes" => {
-                if let Some(p) = self.forms.ml.ask.take() {
+                if let Some(b) = self.forms.ml.ask_bookmarks.take() {
+                    r.redraw = self.remove_bookmarks(&b) > 0;
+                    self.forms.ml.view.selected.clear();
+                    self.forms.ml.view.focus = None;
+                } else if let Some(p) = self.forms.ml.ask.take() {
                     r.redraw = self.ml_remove(&p) > 0;
                 }
             }
-            "ml.remove.no" => self.forms.ml.ask = None,
+            "ml.remove.no" => {
+                self.forms.ml.ask = None;
+                self.forms.ml.ask_bookmarks = None;
+            }
             "ml.filter.cancel" => self.forms.ml.filter_menu = None,
             "ml.filter.ok" => {
                 let ml = &mut self.forms.ml;
@@ -2036,10 +2158,7 @@ impl FormWindow {
                 r.redraw |= self.set_library_open(open);
             }
             "acMLAddFiles" => self.start_library_chooser(),
-            "acMLTableDeleteSelected" => {
-                let p = paths();
-                self.ml_ask_remove(p, None);
-            }
+            "acMLTableDeleteSelected" => self.ml_ask_remove_selected(),
             "acMLGroupingTreeDeleteSelected" => {
                 // Inhalt des gewählten Knotens (ohne Knoten: nichts)
                 if self.forms.ml.node.is_some() {
@@ -2052,14 +2171,8 @@ impl FormWindow {
                     super::menus::open_folder(p);
                 }
             }
-            "acMLPlaySelectedFiles" => {
-                let p = paths();
-                r.redraw |= self.ml_send(&p, None, true);
-            }
-            "acMLSendFilesToActivePlaylist" => {
-                let p = paths();
-                r.redraw |= self.ml_send(&p, None, false);
-            }
+            "acMLPlaySelectedFiles" => r.redraw |= self.ml_send_selected(true),
+            "acMLSendFilesToActivePlaylist" => r.redraw |= self.ml_send_selected(false),
             "acMLTableFocusedItemShowQTE" => {
                 let p = paths();
                 let rr = self.open_info_paths(p, 0);
@@ -2657,6 +2770,96 @@ mod tests {
         assert!(lib.read(|l| l.is_excluded(&files[0])));
         rerender(win);
         assert_eq!(win.ml().view.rows.len(), 1);
+    }
+
+    /// BUG-100–102, W-3: der Reiter „Lesezeichen“ zeigt auch Adressen (Radio, Podcast-Folge)
+    /// mit ihrer Art; Entf entfernt dort die Lesezeichen (mit Nachfrage), nicht die Dateien aus
+    /// der Bibliothek.
+    #[test]
+    fn bookmarks_tab_lists_urls_and_removes_bookmarks() {
+        use jam_playlist::{Bookmark, BookmarkKind, Location};
+        let mut fx = fixture("bm-remove", &[("A", "X", "Eins"), ("B", "Y", "Zwei")]);
+        let files = fx.files.clone();
+        let lib = fx.lib.clone();
+        let win = &mut fx.win;
+        let s = &mut win.live.as_mut().unwrap().session;
+        for (name, location, kind) in [
+            (
+                "Eins bei 0:10",
+                Location::File(files[0].clone()),
+                BookmarkKind::File,
+            ),
+            (
+                "Sender 90s",
+                Location::Url("http://127.0.0.1:9/regc-90s-mp3-192".into()),
+                BookmarkKind::Radio,
+            ),
+            (
+                "Folge 3 – Mein Podcast",
+                Location::Url("http://127.0.0.1:9/feed/folge-3.mp3".into()),
+                BookmarkKind::Podcast,
+            ),
+        ] {
+            s.bookmarks.add(Bookmark {
+                name: name.into(),
+                location,
+                range: None,
+                position: Duration::from_secs(10),
+                kind,
+            });
+        }
+        win.forms.ml.source = 1;
+        rerender(win);
+        let rows = win.ml().view.rows.clone();
+        let col = |c: usize| rows.iter().map(|r| r[c].clone()).collect::<Vec<_>>();
+        assert_eq!(
+            col(2),
+            ["Eins bei 0:10", "Sender 90s", "Folge 3 – Mein Podcast"]
+        );
+        assert_eq!(col(7), ["Datei", "Radio", "Podcast"]);
+        assert_eq!(rows[1][1], "http://127.0.0.1:9/regc-90s-mp3-192");
+        // Kontextmenü: „Lesezeichen entfernen …“ verfügbar
+        win.forms.ml.select_only(1);
+        let items = win.ml_menu_items(&MlMenu::Context);
+        let rm = items.iter().find(|i| i.id == "ml.remove").unwrap();
+        assert!(rm.enabled);
+        assert_eq!(rm.text, "Lesezeichen entfernen …");
+        // Entf fragt nach; „Abbrechen“ lässt alles
+        win.extra_key(ML_KEY, Some(Key::Delete), None);
+        win.popups(&ENV);
+        assert!(win.menu.is_some());
+        win.menu = None;
+        win.run_menu_command("ml.remove.no");
+        assert_eq!(win.live.as_ref().unwrap().session.bookmarks.all().len(), 3);
+        // bestätigt: der Sender ist weg, die Bibliothek unverändert
+        win.extra_key(ML_KEY, Some(Key::Delete), None);
+        win.popups(&ENV);
+        win.menu = None;
+        win.run_menu_command("ml.remove.yes");
+        let names: Vec<String> = win
+            .live
+            .as_ref()
+            .unwrap()
+            .session
+            .bookmarks
+            .all()
+            .iter()
+            .map(|b| b.name.clone())
+            .collect();
+        assert_eq!(names, ["Eins bei 0:10", "Folge 3 – Mein Podcast"]);
+        assert_eq!(lib.read(Library::len), 2);
+        assert!(!lib.read(|l| l.is_excluded(&files[0])));
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 2);
+        // auch das Lesezeichen auf eine Datei: nur das Lesezeichen geht
+        win.forms.ml.select_only(0);
+        win.run_menu_command("ml.remove");
+        win.popups(&ENV);
+        win.menu = None;
+        win.run_menu_command("ml.remove.yes");
+        assert_eq!(win.live.as_ref().unwrap().session.bookmarks.all().len(), 1);
+        assert!(!lib.read(|l| l.is_excluded(&files[0])));
+        assert_eq!(lib.read(Library::len), 2);
     }
 
     /// Teiler verschieben (Vorschlag, Rückfrage 222); Lage in der Sitzung und beim nächsten
