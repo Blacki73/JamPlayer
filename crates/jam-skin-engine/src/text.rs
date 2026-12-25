@@ -264,37 +264,28 @@ impl FontDb {
     }
 }
 
-/// BUG-098: Zeichen, die eine Ersatzschrift brauchen: sichtbare Zeichen ohne Glyphe in `face`
-/// (Leerraum und Steuerzeichen zählen nicht), sortiert, ohne Wiederholung.
-fn missing_chars(face: &Face<'_>, text: &str) -> String {
-    let mut out: Vec<char> = text
-        .chars()
-        .filter(|&c| !c.is_whitespace() && !c.is_control() && face.glyph_index(c).is_none())
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out.into_iter().collect()
+/// BUG-098 (`skin-text.md` §3 v0.24): Symbolschrift – Symbol-Zeichensatz (`cmap` Windows,
+/// Kodierung 0) oder keine Glyphen für `A`–`Z`. Sie bekommt keine Ersatzschrift.
+fn is_symbol_font(face: &Face<'_>) -> bool {
+    let symbol_cmap = face.tables().cmap.is_some_and(|c| {
+        c.subtables
+            .into_iter()
+            .any(|t| t.platform_id == ttf_parser::PlatformId::Windows && t.encoding_id == 0)
+    });
+    symbol_cmap || ('A'..='Z').all(|c| face.glyph_index(c).is_none())
 }
 
-/// BUG-098 (Auftrag 0.14.1/N1, Rückfrage 537): Ersatzschrift für Zeichen, die der gewählten
-/// Schrift fehlen – die erste installierte Schrift, die **alle** Zeichen von `text` hat
-/// (zuerst DejaVu Sans, Liberation Sans, Noto Sans, Noto-Symbolschriften, dann die übrigen
-/// in Dateireihenfolge), im passenden Schnitt; sonst die erste, die wenigstens alle fehlenden
-/// hat. Der ganze Text wird dann in ihr gesetzt (eine Schrift je Text). `None`: keine hat
-/// sie – es bleibt die Ersatzglyphe (§3). Ergebnis je Zeichen und Schnitt gemerkt.
-fn fallback_font(text: &str, missing: &str, bold: bool, italic: bool) -> Option<FontMatch> {
-    type Key = (String, bool, bool);
+/// BUG-098 (`skin-text.md` §3 v0.24, Antwort 537): Ersatzschrift für das Zeichen `c` – die
+/// erste installierte Schrift, die es hat (zuerst DejaVu Sans, Liberation Sans, Noto Sans,
+/// Noto-Symbolschriften, dann die übrigen in Dateireihenfolge, keine Symbolschriften), im
+/// passenden Schnitt. `None`: keine hat es – es bleibt die Ersatzglyphe der gewählten
+/// Schrift. Ergebnis je Zeichen und Schnitt gemerkt.
+fn fallback_font(c: char, bold: bool, italic: bool) -> Option<FontMatch> {
+    type Key = (char, bool, bool);
     static CACHE: OnceLock<Mutex<HashMap<Key, Option<FontMatch>>>> = OnceLock::new();
-    let mut all: Vec<char> = text
-        .chars()
-        .filter(|&c| !c.is_whitespace() && !c.is_control())
-        .collect();
-    all.sort_unstable();
-    all.dedup();
-    let all: String = all.into_iter().collect();
-    let key = (format!("{all}\u{0}{missing}"), bold, italic);
+    let key = (c, bold, italic);
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+    if let Some(hit) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
         return hit;
     }
     const PREFERRED: [&str; 6] = [
@@ -305,10 +296,6 @@ fn fallback_font(text: &str, missing: &str, bold: bool, italic: bool) -> Option<
         "noto sans symbols2",
         "noto sans cjk sc",
     ];
-    let has = |f: &FontFile, chars: &str| {
-        f.face()
-            .is_some_and(|face| chars.chars().all(|c| face.glyph_index(c).is_some()))
-    };
     let fonts = system_fonts();
     let ordered = PREFERRED
         .iter()
@@ -318,8 +305,7 @@ fn fallback_font(text: &str, missing: &str, bold: bool, italic: bool) -> Option<
                 .iter()
                 .filter(|f| !PREFERRED.contains(&f.family.as_str())),
         );
-    let mut best = None;
-    let mut partial = None;
+    let mut found = None;
     let mut seen = std::collections::HashSet::new();
     for f in ordered {
         if !seen.insert(f.family.as_str()) {
@@ -329,19 +315,131 @@ fn fallback_font(text: &str, missing: &str, bold: bool, italic: bool) -> Option<
         let Some(m) = pick_style(&family, bold, italic) else {
             continue;
         };
-        if has(&m.file, &all) {
-            best = Some(m);
+        let ok = m
+            .file
+            .face()
+            .is_some_and(|face| face.glyph_index(c).is_some() && !is_symbol_font(&face));
+        if ok {
+            found = Some(m);
             break;
         }
-        if partial.is_none() && has(&m.file, missing) {
-            partial = Some(m);
-        }
     }
-    let found = best.or(partial);
-    if let Ok(mut c) = cache.lock() {
-        c.insert(key, found.clone());
+    if let Ok(mut m) = cache.lock() {
+        m.insert(key, found.clone());
     }
     found
+}
+
+/// BUG-098 (§3 v0.24): `text` in Abschnitte zerlegt – `None` = gewählte Schrift, sonst die
+/// Ersatzschrift für Zeichenfolgen ohne Glyphe in ihr. Leerraum und Steuerzeichen bleiben in
+/// der gewählten Schrift; Symbolschriften bekommen keine Ersatzschrift (ein Abschnitt).
+fn fallback_segments(
+    m: &FontMatch,
+    text: &str,
+    bold: bool,
+    italic: bool,
+) -> Vec<(Option<FontMatch>, String)> {
+    let whole = || vec![(None, text.to_string())];
+    let Some(face) = m.file.face() else {
+        return whole();
+    };
+    if is_symbol_font(&face) {
+        return whole();
+    }
+    let same = |a: &Option<FontMatch>, b: &Option<FontMatch>| match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.file.origin == b.file.origin && a.file.index == b.file.index,
+        _ => false,
+    };
+    let mut out: Vec<(Option<FontMatch>, String)> = Vec::new();
+    for c in text.chars() {
+        let font = if c.is_whitespace() || c.is_control() || face.glyph_index(c).is_some() {
+            None
+        } else {
+            fallback_font(c, bold, italic)
+        };
+        match out.last_mut() {
+            Some((f, run)) if same(f, &font) => run.push(c),
+            _ => out.push((font, c.to_string())),
+        }
+    }
+    out
+}
+
+/// BUG-098: Vorgaben für einen Abschnitt in der Ersatzschrift: Größe (em, ppem) und
+/// Grundlinie der gewählten Schrift, Stift am Abschnittsanfang. Ohne Schatten und Beschnitt,
+/// Textmaß ohne Zuschlag k (§5.1).
+#[derive(Debug, Clone, Copy)]
+struct Forced {
+    em: f32,
+    ppem: u32,
+    x0: i32,
+    baseline: i32,
+}
+
+/// Abdeckungen und Glyphen der Abschnitte zu einer Maske vereinen (BUG-098).
+fn merge_masks(parts: Vec<Mask>) -> Mask {
+    let mut rect = parts[0].rect;
+    for p in &parts[1..] {
+        rect = union(rect, p.rect);
+    }
+    let mut out = Mask::new(rect);
+    for p in &parts {
+        for ly in 0..p.rect.h {
+            for lx in 0..p.rect.w {
+                let c = p.cov[(ly * p.rect.w + lx) as usize];
+                if c > 0.0 {
+                    let (x, y) = (p.rect.x + lx - rect.x, p.rect.y + ly - rect.y);
+                    let k = (y * rect.w + x) as usize;
+                    out.cov[k] = out.cov[k].max(c);
+                }
+            }
+        }
+    }
+    // Glyphen für skaliertes Zeichnen: nur, wenn jeder Abschnitt welche hat
+    let mut runs = Vec::new();
+    for p in parts {
+        let Some(r) = p.run else {
+            return out;
+        };
+        runs.push(*r);
+    }
+    let rebase = |mut r: GlyphRun| {
+        let (dx, dy) = ((r.origin.0 - rect.x) as f32, r.origin.1 - rect.y);
+        for g in &mut r.glyphs {
+            g.1 += dx;
+        }
+        r.baseline += dy;
+        for l in &mut r.lines {
+            l.0 += dy;
+            l.2 += dx as i32;
+        }
+        r.origin = (rect.x, rect.y);
+        r.clip = Rect::new(0, 0, rect.w, rect.h);
+        r
+    };
+    let mut runs = runs.into_iter().map(rebase);
+    if let Some(mut first) = runs.next() {
+        first.more = runs.collect();
+        out.run = Some(Box::new(first));
+    }
+    out
+}
+
+/// Schattenerweiterung L, T, R, B des Textblocks (§6 v0.6).
+fn shadow_extents(style: &TextStyle) -> [i32; 4] {
+    style.shadow.map_or([0; 4], |sh| {
+        let n = sh.size.max(0);
+        match sh.direction {
+            ShadowDir::Around => [n; 4],
+            ShadowDir::Offset(dx, dy) => [
+                (-dx).max(0) * n,
+                (-dy).max(0) * n,
+                dx.max(0) * n,
+                dy.max(0) * n,
+            ],
+        }
+    })
 }
 
 /// Metriken einer Schrift in Schrifteinheiten (§4).
@@ -586,6 +684,8 @@ struct GlyphRun {
     lines: Vec<(i32, i32, i32, i32)>,
     /// Beschnitt relativ zu `origin`
     clip: Rect,
+    /// BUG-098: Abschnitte in Ersatzschriften (gleiche `origin`, gleicher Beschnitt)
+    more: Vec<GlyphRun>,
 }
 
 impl std::fmt::Debug for GlyphRun {
@@ -606,6 +706,7 @@ impl PartialEq for GlyphRun {
             && self.origin == o.origin
             && self.lines == o.lines
             && self.clip == o.clip
+            && self.more == o.more
     }
 }
 
@@ -613,6 +714,9 @@ impl GlyphRun {
     fn clip_abs(&mut self, r: Rect) {
         let rel = Rect::new(r.x - self.origin.0, r.y - self.origin.1, r.w, r.h);
         self.clip = self.clip.intersect(&rel);
+        for m in &mut self.more {
+            m.clip_abs(r);
+        }
     }
 }
 
@@ -890,24 +994,134 @@ pub fn layout_text_in(
     if text.is_empty() || clip.w <= 0 || clip.h <= 0 {
         return None;
     }
-    let mut m = db.find_with(
+    let m = db.find_with(
         &style.family,
         style.bold,
         style.italic,
         style.embedded_fonts,
     )?;
-    // BUG-098: fehlen der Schrift Zeichen, setzt eine Ersatzschrift den ganzen Text
-    let missing = missing_chars(&m.file.face()?, text);
-    if !missing.is_empty() {
-        if let Some(f) = fallback_font(text, &missing, style.bold, style.italic) {
-            m = f;
-        }
+    // BUG-098 (§3 v0.24): Zeichenfolgen ohne Glyphe in einer Ersatzschrift
+    let segs = fallback_segments(&m, text, style.bold, style.italic);
+    if segs.len() == 1 && segs[0].0.is_none() {
+        return layout_with(&m, style, text, rect, clip, shadow_clip, None);
     }
+    layout_mixed(&m, style, &segs, rect, clip, shadow_clip)
+}
+
+/// BUG-098 (§3 v0.24): Text aus Abschnitten in der gewählten Schrift und in Ersatzschriften.
+/// Größe, Zeilenbox und Grundlinie der gewählten Schrift; die Abschnitte folgen einander mit
+/// ihren Vorschüben; ausgerichtet nach der Summe ihrer Textmaße plus k der gewählten Schrift.
+fn layout_mixed(
+    m: &FontMatch,
+    style: &TextStyle,
+    segs: &[(Option<FontMatch>, String)],
+    rect: Rect,
+    clip: Rect,
+    shadow_clip: Rect,
+) -> Option<TextLayout> {
     let face = m.file.face()?;
     let fm = FontMetrics::of(&face);
     let em = fm.em_for_height(style.height);
-    // Ganzzahlige Pixelgröße für Strike, Textmaß, Konturen und Zeilenmaße (§4 v0.9/v0.14)
     let ppem = fm.ppem_for_height(style.height);
+    let (asc_f, desc_f, _) = fm.line(ppem as f32);
+    let (asc, lh) = (asc_f.round(), asc_f.round() + desc_f.round());
+    let [ext_l, ext_t, ext_r, ext_b] = shadow_extents(style);
+    let block = lh + (ext_t + ext_b) as f32;
+    let block_top = match style.valign {
+        VAlign::Top => rect.y,
+        VAlign::Center => rect.y + ((rect.h as f32 - block) / 2.0).floor() as i32,
+        VAlign::Bottom => rect.y + (rect.h as f32 - block).floor() as i32,
+    };
+    let top = block_top + ext_t;
+    let baseline = (top as f32 + asc).round() as i32;
+    let open = Rect::new(i32::MIN / 4, i32::MIN / 4, i32::MAX / 2, i32::MAX / 2);
+    // Abschnitte ab Stift 0 setzen, dann verschieben
+    let mut parts = Vec::new();
+    for (font, t) in segs {
+        let f = font.as_ref().unwrap_or(m);
+        let forced = Forced {
+            em,
+            ppem,
+            x0: 0,
+            baseline,
+        };
+        let l = layout_with(f, style, t, Rect::new(0, 0, 0, 0), open, open, Some(forced))?;
+        parts.push((l, font.is_some()));
+    }
+    let measured: i32 = parts.iter().map(|(l, _)| l.measure).sum();
+    let p = ppem as i32;
+    let k = if m.file.bold || m.synthetic_bold {
+        (p + 1).div_euclid(3)
+    } else {
+        (p - 1).div_euclid(3)
+    };
+    let measure = measured + k.max(0);
+    let x0 = match style.halign {
+        HAlign::Left => rect.x,
+        HAlign::Center => rect.x + (rect.w - (measure + ext_l + ext_r)).div_euclid(2) + ext_l,
+        HAlign::Right => rect.right() - ext_r - measure,
+    };
+    let mut pen = x0;
+    let mut masks = Vec::new();
+    let mut width = 0;
+    // Herkunft: Schrift des ersten Abschnitts mit sichtbaren Zeichen
+    let mut origin = None;
+    let mut bitmap = true;
+    for ((l, _), (font, t)) in parts.into_iter().zip(segs) {
+        let mut mask = l.mask;
+        mask.rect.x += pen;
+        if let Some(r) = &mut mask.run {
+            r.origin.0 += pen;
+        }
+        if origin.is_none() && t.chars().any(|c| !c.is_whitespace()) {
+            origin = Some(font.as_ref().unwrap_or(m).file.origin.clone());
+        }
+        bitmap &= l.bitmap;
+        pen += l.advance;
+        width += l.advance;
+        masks.push(mask);
+    }
+    let mut mask = merge_masks(masks);
+    let (cut_lo, cut_hi) = (x0 - ext_l, x0 + measure + ext_r);
+    mask.clip_columns(cut_lo, cut_hi);
+    let shadow = style.shadow.map(|sh| {
+        let mut sm = shadow_mask(&mask, &sh, &shadow_clip);
+        sm.clip_columns(cut_lo, cut_hi);
+        (sm, sh.color)
+    });
+    mask.clip_to(&clip);
+    Some(TextLayout {
+        mask,
+        shadow,
+        color: style.color,
+        font_origin: origin.unwrap_or_else(|| m.file.origin.clone()),
+        em,
+        line_top: top,
+        baseline,
+        bitmap,
+        pen: x0,
+        measure,
+        advance: width,
+        ppem,
+    })
+}
+
+/// Setzt `text` in der Schrift `m` (§3–§6); mit `forced` als Abschnitt eines gemischten
+/// Textes ([`layout_mixed`], BUG-098).
+fn layout_with(
+    m: &FontMatch,
+    style: &TextStyle,
+    text: &str,
+    rect: Rect,
+    clip: Rect,
+    shadow_clip: Rect,
+    forced: Option<Forced>,
+) -> Option<TextLayout> {
+    let face = m.file.face()?;
+    let fm = FontMetrics::of(&face);
+    let em = forced.map_or_else(|| fm.em_for_height(style.height), |f| f.em);
+    // Ganzzahlige Pixelgröße für Strike, Textmaß, Konturen und Zeilenmaße (§4 v0.9/v0.14)
+    let ppem = forced.map_or_else(|| fm.ppem_for_height(style.height), |f| f.ppem);
     // Zeilenbox mit ganzzahligem Auf- und Abstieg wie GDI (Rückfrage 62), bei ppem (§4 v0.14)
     let (asc_f, desc_f, _) = fm.line(ppem as f32);
     let (asc, lh) = (asc_f.round(), asc_f.round() + desc_f.round());
@@ -917,8 +1131,8 @@ pub fn layout_text_in(
         (f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * s).round() as i32
     };
     // §3 v0.18: fehlt der Schrift ein Zeichen, gilt ihre Ersatzglyphe 0 (`.notdef`), das
-    // Textmaß nutzt deren Vorschub – seit BUG-098 nur, wenn auch keine Ersatzschrift das
-    // Zeichen hat (Rückfrage 537).
+    // Textmaß nutzt deren Vorschub – seit BUG-098 (§3 v0.24) nur bei Symbolschriften oder
+    // wenn auch keine Ersatzschrift das Zeichen hat.
     let glyph_of = |c: char| Some(face.glyph_index(c).unwrap_or(ttf_parser::GlyphId(0)));
     // Eingebettete Bitmaps (§6 v0.5): Strike mit ppemY = ppem (§4 v0.9), Bittiefe 1.
     // Nur, wenn jedes Zeichen mit Kontur im Strike steht; Zeichen ohne Kontur (Leerzeichen)
@@ -1001,27 +1215,28 @@ pub fn layout_text_in(
     } else {
         (p - 1).div_euclid(3)
     };
-    let measure = measured + k.max(0);
+    // Abschnitt eines gemischten Textes: ohne k (das gilt einmal für den ganzen Text)
+    let measure = if forced.is_some() {
+        measured
+    } else {
+        measured + k.max(0)
+    };
     // Ausrichtung des Blocks aus Zeilenbox und Schatten (§6 v0.6): Der Block ist um den
     // Schattenversatz in dessen Richtung größer (`mzClient`: ringsum um Size); der Text liegt
     // um die Erweiterung links bzw. oben im Block. Waagerecht nur bei mittiger und
     // rechtsbündiger Ausrichtung (Rückfrage 65 b).
-    let [ext_l, ext_t, ext_r, ext_b] = style.shadow.map_or([0; 4], |sh| {
-        let n = sh.size.max(0);
-        match sh.direction {
-            ShadowDir::Around => [n; 4],
-            ShadowDir::Offset(dx, dy) => [
-                (-dx).max(0) * n,
-                (-dy).max(0) * n,
-                dx.max(0) * n,
-                dy.max(0) * n,
-            ],
+    let [ext_l, ext_t, ext_r, ext_b] = if forced.is_some() {
+        [0; 4]
+    } else {
+        shadow_extents(style)
+    };
+    let x0 = match (forced, style.halign) {
+        (Some(f), _) => f.x0,
+        (None, HAlign::Left) => rect.x,
+        (None, HAlign::Center) => {
+            rect.x + (rect.w - (measure + ext_l + ext_r)).div_euclid(2) + ext_l
         }
-    });
-    let x0 = match style.halign {
-        HAlign::Left => rect.x,
-        HAlign::Center => rect.x + (rect.w - (measure + ext_l + ext_r)).div_euclid(2) + ext_l,
-        HAlign::Right => rect.right() - ext_r - measure,
+        (None, HAlign::Right) => rect.right() - ext_r - measure,
     };
     let block = lh + (ext_t + ext_b) as f32;
     let block_top = match style.valign {
@@ -1031,6 +1246,11 @@ pub fn layout_text_in(
     };
     let top = block_top + ext_t;
     let baseline = (top as f32 + asc).round() as i32;
+    // BUG-098: Abschnitt auf der Grundlinie der gewählten Schrift
+    let (top, baseline) = match forced {
+        Some(f) => (f.baseline - asc as i32, f.baseline),
+        None => (top, baseline),
+    };
     let slant = if m.synthetic_italic {
         SYNTHETIC_SLANT
     } else {
@@ -1115,6 +1335,7 @@ pub fn layout_text_in(
             bold: m.synthetic_bold,
             lines: Vec::new(),
             clip: Rect::new(0, 0, mrect.w, mrect.h),
+            more: Vec::new(),
         }));
     }
     r.for_each_pixel_2d(|x, y, a| {
@@ -1192,8 +1413,10 @@ pub fn layout_text_in(
     // Beschnitt auf den Block aus Text und Schatten, Breite M + Schattenerweiterung
     // (§5.1 v0.8/v0.9: [Stift, Stift + M), mit `ShadowColor` M + 1); Text und Schatten
     let (cut_lo, cut_hi) = (x0 - ext_l, x0 + measure + ext_r);
-    mask.clip_columns(cut_lo, cut_hi);
-    let shadow = style.shadow.map(|sh| {
+    if forced.is_none() {
+        mask.clip_columns(cut_lo, cut_hi);
+    }
+    let shadow = style.shadow.filter(|_| forced.is_none()).map(|sh| {
         let mut sm = shadow_mask(&mask, &sh, &shadow_clip);
         sm.clip_columns(cut_lo, cut_hi);
         (sm, sh.color)
@@ -1340,6 +1563,16 @@ fn raster_device(run: &GlyphRun, at: Rect, pct: u16) -> Option<(Rect, Vec<f32>)>
         for yy in d.y..d.bottom() {
             for xx in d.x..d.right() {
                 cov[((yy - dev.y) * dev.w + (xx - dev.x)) as usize] = 1.0;
+            }
+        }
+    }
+    // BUG-098: Abschnitte in Ersatzschriften (gleiches Geräterechteck)
+    for m in &run.more {
+        if let Some((d2, c2)) = raster_device(m, at, pct) {
+            if d2 == dev {
+                for (a, b) in cov.iter_mut().zip(c2) {
+                    *a = a.max(b);
+                }
             }
         }
     }

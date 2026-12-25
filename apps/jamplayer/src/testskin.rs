@@ -1441,10 +1441,14 @@ pub enum M5Variant {
     Margins,
     /// `LayoutSplitView` aus Spalte `laLeft` (Bild, Knopf, darin der Dock-Bereich) und `ml`
     Split2,
+    /// Echtes M5 (Antwort 539): `LayoutSplitView` (`laClient`) mit genau zwei Dock-Bereichen,
+    /// beide `laClient` mit `ContentExtends` 13: erst `ml` (`SizeMinimal` 461,319), dann
+    /// `playlistframe` (`SizeMinimal` 264,319, `AlignmentLevel` 1)
+    Float,
 }
 
 impl M5Variant {
-    pub const ALL: [M5Variant; 8] = [
+    pub const ALL: [M5Variant; 9] = [
         M5Variant::Split,
         M5Variant::FixedColumn,
         M5Variant::FixedLibrary,
@@ -1453,6 +1457,7 @@ impl M5Variant {
         M5Variant::Tabbed,
         M5Variant::Margins,
         M5Variant::Split2,
+        M5Variant::Float,
     ];
 }
 
@@ -1625,6 +1630,7 @@ pub fn acs5_m5_variant(v: M5Variant) -> Vec<u8> {
                         ml,
                     ]
                 }
+                M5Variant::Float => Vec::new(),
                 M5Variant::Split2 => {
                     let split = item(
                         "LayoutSplitView",
@@ -1647,6 +1653,37 @@ pub fn acs5_m5_variant(v: M5Variant) -> Vec<u8> {
                         ],
                     )]
                 }
+            };
+            let added = if v == M5Variant::Float {
+                let ext = |mut e: Element, extra: &[(&str, &str)]| {
+                    if let Some(p) = e.children.iter_mut().find(|c| c.name == "properties") {
+                        p.children.push(prop("ContentExtends", "13,13,13,13"));
+                        for (k, val) in extra {
+                            p.children.push(prop(k, val));
+                        }
+                    }
+                    e
+                };
+                let split = item(
+                    "LayoutSplitView",
+                    "Split",
+                    vec![
+                        prop("Alignment", "laClient"),
+                        prop("TextureSplitter", "MLSplit"),
+                    ],
+                );
+                vec![with_items(
+                    split,
+                    vec![
+                        ext(site("MLSite", "laClient", "461,319", "ml"), &[]),
+                        ext(
+                            site("Site", "laClient", "264,319", "playlistframe"),
+                            &[("AlignmentLevel", "1")],
+                        ),
+                    ],
+                )]
+            } else {
+                added
             };
             items.children.extend(added);
             r.data = write_sxml(&root).unwrap();

@@ -218,6 +218,12 @@ impl FormWindow {
                 }
             })
             .flatten();
+        // BUG-095 (echtes M5, natives ACS5, Antwort 539): Liegt ein Nachbar daneben, übernimmt
+        // er den Platz (`skin-layout.md` §7.14 v0.6) und das Hauptfenster behält seine Größe
+        let keep_size = !self.fold_docks && {
+            self.form.layout(self.size);
+            self.form.docked_beside_neighbor(&name) == Some(true)
+        };
         // D0a: ACS4 und .jamps – der leere Dock-Bereich wird verborgen (kein Platz, keine Mindestgröße)
         let undocked = if self.fold_docks {
             self.form.undock_hiding_site(&name)
@@ -266,6 +272,7 @@ impl FormWindow {
                 self.size = s;
                 s
             }
+            None if keep_size => self.size,
             None => {
                 // BUG-083: Größe gleich übernehmen (Andockstelle beim Ende des Ziehens)
                 self.size = self.form.initial_size();
@@ -1006,10 +1013,63 @@ mod tests {
         }
     }
 
-    /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Abdocken nimmt die Startgröße an
-    /// (BUG-083); Andocken stellt die vom Nutzer gewählte Größe von vor dem Abdocken und die
-    /// Aufteilung wieder her (vorher: Startgröße), über das Menü und durch Ziehen. Hat der Nutzer
-    /// das Fenster abgedockt vergrößert, kommt der abgegebene Platz dazu.
+    /// BUG-095 (echtes M5, Antwort 539, `skin-layout.md` §7.14 v0.6): natives ACS5 (ohne
+    /// `CompatibilityMode` 4) mit Playlist und Bibliothek in einem `LayoutSplitView`. Nach
+    /// „Playlist abdocken“ bekommt `ml` den ganzen Inhalt des SplitView (vorher blieb der leere
+    /// Dock-Bereich in Playlist-Breite stehen: durchsichtiger Streifen), das Hauptfenster
+    /// behält seine Größe, Andocken stellt die Aufteilung her.
+    #[test]
+    fn m5_native_split_library_takes_space() {
+        for v in [testskin::M5Variant::Float, testskin::M5Variant::Split] {
+            let (skin, _) = load_skin(&testskin::acs5_m5_variant(v)).unwrap();
+            assert_eq!(skin.compatibility_mode, None);
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w.restore_layout(&WindowLayout::default());
+            w.extra_windows(&ENV);
+            let size = w.initial_size();
+            w.frame(size);
+            let split = w.form.find("Split").map(|n| n.rect).unwrap();
+            let pl = w.form.docked_form_rect("playlistframe").unwrap();
+            let ml = w.form.docked_form_rect("ml").unwrap();
+            let before = (pl, ml);
+            assert!(
+                !pl.is_empty() && w.form.docked_beside_neighbor("playlistframe") == Some(true),
+                "{v:?}: nebeneinander {before:?}"
+            );
+            let r = w.run_menu_command("pl.detach");
+            assert_eq!(r.resize, Some(size), "{v:?}: Größe bleibt");
+            w.frame(size);
+            let ml2 = w.form.docked_form_rect("ml").unwrap();
+            // ContentExtends: das Formular reicht über den Dock-Bereich hinaus
+            assert!(
+                ml2.x <= split.x && ml2.right() >= split.right(),
+                "{v:?}: ml füllt den SplitView {split:?} nicht: {ml:?} → {ml2:?}"
+            );
+            assert_eq!(
+                w.form.find("Split").unwrap().splitter,
+                None,
+                "{v:?}: keine Teilerspur"
+            );
+            let r = w.run_menu_command("pl.dock");
+            assert_eq!(r.resize, Some(size), "{v:?}");
+            w.frame(size);
+            assert_eq!(
+                (
+                    w.form.docked_form_rect("playlistframe").unwrap(),
+                    w.form.docked_form_rect("ml").unwrap()
+                ),
+                before,
+                "{v:?}: Aufteilung wie vor dem Abdocken"
+            );
+        }
+    }
+
+    /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Andocken stellt die vom Nutzer
+    /// gewählte Größe von vor dem Abdocken und die Aufteilung wieder her (vorher: Startgröße),
+    /// über das Menü und durch Ziehen. BUG-095 (Antwort 539): Die Bibliothek liegt daneben und
+    /// übernimmt den Platz, das Fenster behält beim Abdocken seine Größe (vorher: Startgröße).
+    /// Hat der Nutzer das Fenster abgedockt vergrößert, bleibt es beim Andocken so groß.
     #[test]
     fn redock_restores_size_acs5() {
         let (skin, _) = load_skin(&testskin::acs5_ml_beside_playlist()).unwrap();
@@ -1027,8 +1087,8 @@ mod tests {
         let before = rects(&w);
         assert!(before.0.is_some() && before.1.is_some());
         let r = w.run_menu_command("pl.detach");
-        let small = r.resize.expect("Startgröße ohne Playlist");
-        assert_ne!(small, size);
+        let small = r.resize.expect("Größe beim Abdocken");
+        assert_eq!(small, size, "Nachbar übernimmt, Größe bleibt");
         w.frame(small);
         let r = w.run_menu_command("pl.dock");
         assert_eq!(r.resize, Some(size), "Menü: Größe wie vor dem Abdocken");
