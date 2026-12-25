@@ -5939,6 +5939,19 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Neu: BUG-072 (Maximieren der abgedockten Playlist), BUG-073 (Hover/Klick in eigenen Dialogen),
             BUG-074 (M5 abdocken, zu prüfen). Plan 0.13.0: D0a–D0c vor der Skalierung.
 
+2026-12-25  Projektinhaber wünscht ungebrandeten Standard-Skin „JAMDark.jamps“. Entscheidungen: eigenes Design
+            (nicht aus Messa abgeleitet, Lizenz), Logo-Farben, .jamps = eigenes Format mit ACS5-Aufbau und
+            künftigen Erweiterungen, .acs5 bleibt AIMP-kompatibel. Specs jamps-format.md v0.1 und
+            theme-jamdark.md v0.1; Plan 0.13.0 J1–J4.
+
+2026-12-25  Wunsch Projektinhaber für JAM Dark: mehr Titelinformationen neben dem Cover, Pegelanzeige rechts der
+            Dateiinfo. jamps-format.md v0.2 (erste Erweiterung jam.LevelMeter, optional; ACS5-Export entfernt
+            optionale Erweiterungen), theme-jamdark.md v0.2 (§5.1 Informationsblock, Pegelanzeige).
+
+2026-12-25  Spec ui-scaling.md v0.1 (Skalierung, 0.13.0 D1–D6). Beobachtung: AIMP unter Wine mit LogPixels 144
+            skaliert nicht (Messa 562×247 unverändert) – Regeln daher eigene Festlegungen; Wine-Registry und
+            AIMP.ini danach zurückgesetzt.
+
 2026-12-25 Implementierungs-Team: 0.13.0 D0a–D0d auf t13-d0. D0a Abdocken durch Ziehen der Reiterleiste
             bzw. freien Fläche aus dem Hauptfenster; leerer Dock-Bereich (ACS4) verborgen, damit seine
             Mindestgröße das Verkleinern nicht verhindert (vermutete Ursache, nachgestellt). D0d

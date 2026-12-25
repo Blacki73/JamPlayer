@@ -505,10 +505,10 @@ Weitere Meldungen des Projektinhabers nach 0.11.0 (BUG-060–063, W7, W8).
 | **S13** *(erledigt)* | **BUG-070:** Kurze Geräteliste (Systemstandard, Soundserver, je Kartenausgang ein lesbarer Eintrag); „Alle ALSA-Geräte anzeigen“ bzw. `--list-devices --all` für den Rest; gespeichertes Gerät bleibt gültig | Tests mit festen Hinweis-Listen (Namen/Beschreibungen wie in BUG-070) |
 | **S6** | *(vorbereitet t12-s6, Freigabe durch den Projektinhaber)* **Freigabe 0.12.0** (dazu: Beschriftungen im eigenen Equalizer-Fenster überlappen – „Vorverst.“ abgeschnitten, „11.2k“/„16k“ ineinander; Abstände bzw. Schrift anpassen) | wie R8; Pakete auch in `/workspace/dist/` |
 
-## Meilenstein Testversion v0.13.0 „Skalierung“ (geplant, Entscheidung des Projektinhabers 2026-12-24)
+## Meilenstein Testversion v0.13.0 „Skalierung und JAM Dark“ (geplant, Entscheidungen des Projektinhabers 2026-12-24/25)
 
 Anlass: Projektinhaber nutzt 4K mit 130 % Desktop-Skalierung; JamPlayer zeichnet fest mit 100 % (T1, Rückfrage 128).
-Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` §4, `ui-window.md`.
+Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 
 | Schritt | Inhalt |
 |---|---|
@@ -521,4 +521,8 @@ Spec (Spec-Team, vor Beginn): Erweiterung `skin-layout.md` §5, `skin-text.md` �
 | **D3** | Skin-Zeichnen skaliert: Koordinaten, Ränder (9-Slice), Schriften, Fenstergrößen und Andock-Raster; Bildvarianten nach `imageSet`-Regel (kleinste Variante ≥ Ziel-dpi, sonst größte), Zwischenwerte durch Skalieren der gewählten Variante |
 | **D4** | Eigene Oberflächen (Einstellungen, Dialoge, Equalizer, Menüs, Schnellinfo) skaliert |
 | **D5** | Skin-Editor: Vorschau mit wählbarer Skalierung |
+| **J1** | **Format `.jamps`** (`jamps-format.md` v0.1): Lesen/Schreiben (Signatur JAMS, Version 1, `JamExtensions`), Laden nach Signatur, Skin-Editor Öffnen/Speichern/Export ACS5, MIME-Typ in den Paketen |
+| **J2** | **Baukette für mitgelieferte Skins:** `themes/<name>/` (Text-XML + SVG) → `make themes` → `.jamps` mit Bildvarianten 96/120/144/192 dpi; Werkzeug in `jam-tools`; SVG-Rasterung als Bau-Abhängigkeit (Wahl als Rückfrage) |
+| **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start |
+| **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) |
 | **D6** | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |

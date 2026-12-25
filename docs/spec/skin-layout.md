@@ -201,6 +201,7 @@ Bildformat, Einzelbilder, Ränder und `draw`/`layt` regelt `skin-image-formats.m
 ## 5. DPI-Varianten
 Bildsätze (`imageSet`, `skin-binary-xml.md`) haben Varianten je Skalierung. Schritt 1 rendert
 nur bei 100 % und nimmt die Variante mit `XDPI` 96 bzw. die Grundvariante.
+Skalierung ab 0.13.0: `ui-scaling.md`.
 
 ## 6. Bildvergleich (Abnahme Schritt 1)
 - **Referenz:**
