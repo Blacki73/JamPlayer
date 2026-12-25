@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bookmarks;
+pub mod date;
 pub mod entry;
 pub mod formats;
 pub mod order;
@@ -11,7 +12,7 @@ pub mod playlist;
 pub mod text;
 pub mod undo;
 
-pub use bookmarks::{Bookmark, Bookmarks};
+pub use bookmarks::{Bookmark, BookmarkKind, Bookmarks};
 pub use entry::{Entry, EntryId, Location, Range};
 pub use order::{Advance, ItemRef, Navigator, PlayMode, Repeat};
 pub use playlist::{Error, Playlist, PlaylistId, PlaylistSet, SortKey, Undone};

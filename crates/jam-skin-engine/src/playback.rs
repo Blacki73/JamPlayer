@@ -143,6 +143,9 @@ pub struct TrackData {
     /// S1 (W7): Podcast-Folge – keine Bewertung (die Playlist lässt den Bereich der Sterne
     /// leer, `…MarkAvailable` = 0).
     pub no_rating: bool,
+    /// W-2 (0.14.2): eigene Zeile 2 statt Format, Abtastrate, Bitrate und Größe (Podcast-Folge:
+    /// Erscheinungsdatum und Dauer).
+    pub second_line: Option<String>,
 }
 
 impl TrackData {
@@ -172,6 +175,7 @@ impl TrackData {
             bitrate: None,
             progress: None,
             no_rating: false,
+            second_line: None,
         }
     }
 

@@ -204,6 +204,9 @@ struct BookmarkState {
     #[serde(flatten)]
     source: EntryState,
     position_ns: u64,
+    /// W-3 (0.14.2): Art (`podcast`, `radio`); fehlt bei Dateien und in älteren Dateien
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 /// Gesamter gespeicherter Zustand.
@@ -534,6 +537,7 @@ impl Session {
                         ..Default::default()
                     }),
                     position_ns: ns(b.position),
+                    kind: b.kind.key().map(str::to_owned),
                 })
                 .collect(),
             volume: self.player().volume(),
@@ -593,9 +597,10 @@ impl Session {
             if let Some(location) = b.source.location() {
                 self.bookmarks.add(Bookmark {
                     name: b.name.clone(),
-                    location,
                     range: b.source.range(),
                     position: Duration::from_nanos(b.position_ns),
+                    kind: jam_playlist::BookmarkKind::from_key(b.kind.as_deref(), &location),
+                    location,
                 });
             }
         }

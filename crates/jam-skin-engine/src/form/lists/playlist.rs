@@ -889,6 +889,8 @@ impl Form {
                     let second_w = (marks_x - 6 - tx).max(0);
                     let second_text = if t.missing {
                         data.missing_line().to_owned()
+                    } else if let Some(l) = &t.second_line {
+                        l.clone()
                     } else {
                         template::render(FORMAT_SECOND_LINE, &info)
                     };

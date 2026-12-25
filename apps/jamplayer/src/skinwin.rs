@@ -7,6 +7,8 @@
 
 #[path = "addonctl.rs"]
 pub mod addonctl;
+#[path = "bmctl.rs"]
+pub mod bmctl;
 #[path = "convctl.rs"]
 pub mod convctl;
 #[path = "eqwin.rs"]
@@ -260,7 +262,7 @@ impl RowCache {
         &mut self,
         rows: &Tracks,
         generation: u64,
-        progress: impl Fn(&Path) -> (Option<String>, bool),
+        progress: impl Fn(&Path) -> (Option<String>, bool, Option<String>),
     ) -> Tracks {
         if let Some((src, g, out)) = &self.progressed {
             if src.same(rows) && *g == generation {
@@ -268,20 +270,24 @@ impl RowCache {
             }
         }
         // S1 (W7): Folgen ohne Bewertung
-        let changed: Vec<(usize, Option<String>, bool)> = rows
+        // W-2: Folgen mit Erscheinungsdatum und Dauer als Zeile 2
+        type Change = (usize, Option<String>, bool, Option<String>);
+        let changed: Vec<Change> = rows
             .iter()
             .enumerate()
             .filter_map(|(k, t)| {
-                let (p, pod) = progress(&t.path);
-                (p != t.progress || pod != t.no_rating).then_some((k, p, pod))
+                let (p, pod, line) = progress(&t.path);
+                (p != t.progress || pod != t.no_rating || line != t.second_line)
+                    .then_some((k, p, pod, line))
             })
             .collect();
         let mut out = rows.clone();
         if !changed.is_empty() {
             let v: &mut Vec<TrackData> = &mut out;
-            for (k, p, pod) in changed {
+            for (k, p, pod, line) in changed {
                 v[k].progress = p;
                 v[k].no_rating = pod;
+                v[k].second_line = line;
             }
         }
         self.progressed = Some((rows.clone(), generation, out.clone()));
@@ -352,6 +358,16 @@ pub fn playback_state_cached(
                 t.title = session.now_playing_entry().and_then(|e| e.title.clone());
             }
             crate::radio::apply(&mut t, &st);
+        }
+        // BUG-103: Podcast-Folge (Playlist „Podcasts“) – Titel der Folge, Podcast als
+        // Interpret bzw. Album aus dem Eintrag (Datei-Tags bzw. Strom nennen oft nur den Podcast)
+        if list.is_some_and(|l| l.name == pcctl::PODCAST_PLAYLIST && l.smart.is_none()) {
+            if let Some(e) = session.now_playing_entry() {
+                let some = |v: &Option<String>| v.clone().filter(|s| !s.trim().is_empty());
+                t.title = some(&e.title).or(t.title.take());
+                t.artist = some(&e.artist).or(t.artist.take());
+                t.album = some(&e.album).or(t.album.take());
+            }
         }
         t
     });
@@ -1483,6 +1499,8 @@ impl FormWindow {
             muted: None,
             volume_step: self.volume_step(),
         });
+        // BUG-100/101: ältere Lesezeichen mit Adressnamen benennen
+        self.improve_bookmarks();
         self.update();
     }
 
@@ -1690,11 +1708,11 @@ impl FormWindow {
         }
         // R4: Hörstand der Podcast-Folgen vor Zeile 2
         if let Some(live) = self.live.as_mut() {
-            let (map, eps) = (&self.pc.progress, &self.pc.episodes);
+            let (map, eps, lines) = (&self.pc.progress, &self.pc.episodes, &self.pc.lines);
             st.playlist = live
                 .rows
                 .with_progress(&st.playlist, self.pc.progress_gen, |p| {
-                    (map.get(p).cloned(), eps.contains(p))
+                    (map.get(p).cloned(), eps.contains(p), lines.get(p).cloned())
                 });
         }
         // S1 (W7): laufende Podcast-Folge ohne Bewertung
@@ -3809,6 +3827,19 @@ mod tests {
         win.key(Key::Char('+'));
         let vol = win.session().unwrap().player().volume();
         assert!((vol - 0.55).abs() < 1e-4, "{vol}");
+        // W-1: Lautstärkeregler logarithmisch → linear → gehörrichtig, sofort und in der Sitzung
+        let curve = |w: &mut FormWindow| w.session().unwrap().player().dsp().volume_curve;
+        assert_eq!(curve(&mut win), jam_dsp::VolumeCurve::Logarithmic);
+        for want in [jam_dsp::VolumeCurve::Linear, jam_dsp::VolumeCurve::Loudness] {
+            let a = win
+                .settings_pane()
+                .unwrap()
+                .activate(Target::Next(RowId::VolumeCurve));
+            win.settings_action(a);
+            assert_eq!(curve(&mut win), want);
+        }
+        let json = win.session().unwrap().snapshot().to_json();
+        assert!(json.contains("Loudness"), "{json}");
         // Oberfläche: Sprache Englisch → Menüs englisch
         let a = win
             .settings_pane()
@@ -3873,6 +3904,64 @@ mod tests {
         win.run_menu_command("settings");
         assert!(win.settings_pane().is_some());
         i18n::set_lang(Lang::De);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-103: Eine Podcast-Folge zeigt im Player den Titel der Folge, den Podcast als Album
+    /// und den Autor als Interpret – auch wenn die Datei-Tags nur den Podcast nennen. Andere
+    /// Playlists behalten die Angaben der Datei.
+    #[test]
+    fn podcast_episode_shows_episode_title() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        let dir = std::env::temp_dir().join(format!("jam-bug103-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("folge-7.wav");
+        wav(&f, 8000, 5, "Mein Podcast");
+        let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+        let alive = std::sync::Arc::new(());
+        idle_output(pipe, std::sync::Arc::downgrade(&alive));
+        let mut s = Session::new(p, 1);
+        let mut shown = |name: &str| {
+            let id = s.playlists.create(name);
+            let e = s
+                .playlists
+                .get_mut(id)
+                .unwrap()
+                .add([jam_playlist::Entry {
+                    location: Some(jam_playlist::Location::File(f.clone())),
+                    title: Some("Folge 7: Neues".into()),
+                    artist: Some("Autorin".into()),
+                    album: Some("Mein Podcast".into()),
+                    ..Default::default()
+                }])
+                .unwrap()[0];
+            s.play_item(jam_playlist::ItemRef {
+                playlist: id,
+                entry: e,
+            });
+            let start = std::time::Instant::now();
+            while s.now_playing().is_none_or(|(i, _)| i.playlist != id)
+                && start.elapsed() < Duration::from_secs(5)
+            {
+                s.poll();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let t = playback_state(&s, &mut HashMap::new()).track.unwrap();
+            (t.title, t.artist, t.album)
+        };
+        let some = |v: &str| Some(v.to_owned());
+        assert_eq!(
+            shown(pcctl::PODCAST_PLAYLIST),
+            (
+                some("Folge 7: Neues"),
+                some("Autorin"),
+                some("Mein Podcast")
+            )
+        );
+        // gewöhnliche Playlist: Titel aus der Datei
+        assert_eq!(shown("Default").0, some("Mein Podcast"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4379,10 +4468,16 @@ mod tests {
         ));
         assert_eq!(
             menu_texts(&bm),
-            ["(keine Lesezeichen)", "", "Lesezeichen hinzufügen"]
+            [
+                "(keine Lesezeichen)",
+                "",
+                "Lesezeichen hinzufügen",
+                "Lesezeichen entfernen"
+            ]
         );
-        // ohne laufenden Titel nicht verfügbar
+        // ohne laufenden Titel nicht verfügbar; ohne Lesezeichen nichts zu entfernen
         assert!(!bm[2].enabled);
+        assert!(!bm[3].enabled);
         // Lesezeichen auf Titel 3 (wie von „Lesezeichen hinzufügen“ angelegt); N4: in der
         // Mitte des 0,5 s langen Titels – hinter dem Ende ginge es zum nächsten weiter
         let session = &mut win.live.as_mut().unwrap().session;
@@ -4391,6 +4486,7 @@ mod tests {
             location: jam_playlist::Location::File(dir.join("lieder/3.wav")),
             range: None,
             position: Duration::from_millis(250),
+            kind: Default::default(),
         });
         let bm = win.menu_items(MenuRequest::Button(
             jam_skin_engine::PopupMenu::Bookmarks,
@@ -4399,9 +4495,21 @@ mod tests {
         ));
         assert_eq!(
             menu_texts(&bm),
-            ["Mitte von Drei", "", "Lesezeichen hinzufügen"]
+            [
+                "Mitte von Drei",
+                "",
+                "Lesezeichen hinzufügen",
+                "Lesezeichen entfernen"
+            ]
         );
         assert_eq!(bm[0].id, "bookmark:0");
+        // W-3: Art als Kennzeichen
+        assert_eq!(bm[0].shortcut.as_deref(), Some("Datei"));
+        // BUG-102: Untermenü „Lesezeichen entfernen“ mit je einem Eintrag
+        assert!(bm[3].enabled);
+        let sub = bm[3].submenu.as_ref().expect("Untermenü");
+        assert_eq!(menu_texts(sub), ["Mitte von Drei"]);
+        assert_eq!(sub[0].id, "bookmark.del:0");
         // BUG-054 (H5e, R8): jede Prüfung des aktuellen Titels wartet auf die Meldung
         // (`current_becomes`); anderen Titel spielen, dann das Lesezeichen
         win.commands.push(Command::PlayEntry(0));
@@ -4419,11 +4527,27 @@ mod tests {
             ),
             range: None,
             position: Duration::ZERO,
+            kind: Default::default(),
         });
         std::fs::copy(dir.join("lieder/1.wav"), dir.join("lieder/x.wav")).unwrap();
         assert!(win.run_menu_command("bookmark:1").redraw);
         assert_eq!(win.state().playlist.len(), 6);
         current_becomes(&mut win, 5);
+        // BUG-102: Entfernen über das Menü; das andere bleibt
+        assert!(win.run_menu_command("bookmark.del:0").redraw);
+        let names = |w: &mut FormWindow| -> Vec<String> {
+            w.session()
+                .unwrap()
+                .bookmarks
+                .all()
+                .iter()
+                .map(|b| b.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&mut win), ["Neu"]);
+        assert!(win.run_menu_command("bookmark.del:0").redraw);
+        assert!(names(&mut win).is_empty());
+        assert!(!win.run_menu_command("bookmark.del:0").redraw);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

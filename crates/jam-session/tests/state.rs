@@ -90,6 +90,7 @@ fn snapshot_roundtrip_is_lossless() {
         location: jam_playlist::Location::File(odd.clone()),
         range: None,
         position: Duration::from_secs(42),
+        kind: jam_playlist::BookmarkKind::Podcast,
     });
     s.player().set_volume(0.25);
     let mut pb = PlaybackSettings::default();
@@ -121,6 +122,12 @@ fn snapshot_roundtrip_is_lossless() {
     );
     assert_eq!(t.nav.queue().count(), 1);
     assert_eq!(t.player().playback().tempo, 1.25);
+    // W-3: Art des Lesezeichens bleibt
+    assert!(json.contains("\"kind\": \"podcast\"") || json.contains("\"kind\":\"podcast\""));
+    assert_eq!(
+        t.bookmarks.all()[0].kind,
+        jam_playlist::BookmarkKind::Podcast
+    );
 }
 
 #[test]

@@ -6285,3 +6285,26 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Titelmitte. Programmcode unverändert.
             Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus, playback_shortcuts,
             repeat_and_shuffle_apply_at_once (gleiche Wettlaufart in der Lastschleife).
+
+2026-12-25 Implementierungs-Team: 0.14.2/N1 auf t142-n1 (BUG-099 bis BUG-105, Wünsche W-1 bis
+            W-4 aus der Prüfliste 0.14.1). BUG-102 ist keine Regression: eine Bedienung zum
+            Entfernen gab es nie; dazu entfernte Entf im Reiter „Lesezeichen“ die Dateien
+            aus der Bibliothek. Lesezeichen mit Typ (Datei/Podcast/Radio, Sitzung `kind`),
+            Namen nach Sender bzw. „Folge – Podcast“, alle im Bibliotheksreiter, Entfernen
+            im Menü und in der Bibliothek, Verbesserung alter Namen beim Laden. Podcast:
+            Folgentitel im Player, Sortierung nach Zeitpunkt (neues Modul jam-playlist date,
+            auch für „Sortieren nach Datum“), Zeile 2 mit Datum und Dauer. Skin-Editor:
+            Dateifilter und Ablegen mit .jamps. Einstellung Lautstärkeregler. JAM Dark:
+            Spaltenköpfe +5 px (theme.xml-Attribut content, theme-jamdark.md v0.5,
+            make themes-gen). BUG-099 nicht nachgestellt, Absicherung gegen Vergrößern
+            beim Abdocken, Rückfrage 541; weitere Rückfragen 542, 543.
+            Angepasste Tests: skinwin.rs delete_sort_and_bookmark_menus (Untermenü
+            „Lesezeichen entfernen“, Typ im Menü) und Einstellungen-Test (Lautstärkeregler),
+            jam-session tests/state.rs (Typ), jam-tools theme-Test (content), jam-net
+            Feed-Test (Zonennamen); neu: bmctl.rs address_names_and_episode_names,
+            loading_improves_address_named_bookmarks, mlwin.rs
+            bookmarks_tab_lists_urls_and_removes_bookmarks, skinwin.rs
+            podcast_episode_shows_episode_title, pcctl.rs
+            podcast_playlist_sorted_by_publication_time, winvis.rs
+            jamdark_detach_never_enlarges, jamdark_library_header_taller, jam-playlist
+            dates_compare_as_points_in_time, jam-skin-editor jamps_in_open_dialog_and_drop.

@@ -1110,38 +1110,59 @@ Vorlage:
 ## BUG-099 – JAM Dark: Abdocken der Playlist vergrößert das Hauptfenster
 
 **Gemeldet:** Prüfliste 0.14.1 (Projektinhaber, Wayland). Erwartet: Bei JAM Dark (natives ACS5, kein Nachbar übernimmt den Platz) wird das Hauptfenster beim Abdocken um den Playlist-Bereich kleiner (Verhalten seit BUG-083/N10). Beobachtet: es wird größer. Verdacht [UNBESTÄTIGT]: Die N2-Regel „Abdocken behält die Größe, wenn ein Nachbar daneben liegt“ greift fälschlich, oder der leere Dock-Bereich zählt nach N2 in der Mindestgröße nicht mehr, während die Fenstergröße um `detach_delta` falsch herum angepasst wird.
-**Status:** offen (0.14.2).
+**Untersuchung:** Mit dem gebauten JAM Dark (auch unter dem Namen `JAMDark-0.14.1.jamps`) nicht nachvollziehbar: Abdocken verkleinert das Hauptfenster in allen geprüften Fällen (Standardgröße, vergrößert auf 700 × 600, mit Bibliothek, durch Ziehen, nach wiederhergestellter Lage, wiederholt, mit verborgener Playlist); die Nachbar-Regel (N2) greift bei JAM Dark nicht. Fensterschicht unter Wayland (Größenwunsch an den Compositor) und Skalierung nicht im Unit-Test abbildbar.
+**Lösung (Absicherung):** `winlayout.rs` `detach_playlist`: Ohne Nachbarn, der den Platz übernimmt, wird das Hauptfenster beim Abdocken nie größer als vorher (Breite und Höhe je höchstens wie vorher). Schritte zum Nachstellen erbeten (Rückfrage 541).
+**Tests:** `winvis.rs` `jamdark_detach_never_enlarges` (JAM Dark unter beiden Dateinamen, 700 × 600: Abdocken → 700 × 230, Andocken → 700 × 600, wiederholt und durch Ziehen; ACS5-Ausfuhr in kleinerer Größe wird nicht größer). M5-Tests unverändert grün.
+**Status:** abgesichert, nicht nachgestellt (0.14.2, t142-n1; Rückfrage 541).
 
 ## BUG-100 – Lesezeichen von Radiosendern: kryptischer Name, nicht in der Bibliothek
 
 **Gemeldet:** Prüfliste 0.14.1. Ein aus der Radio-Playlist hinzugefügtes Lesezeichen erscheint im Lesezeichen-Menü des Hauptfensters mit einem Namen wie `regc-90s90srnb9791660-mp3-192-2459421` (letzter Teil der Stream-Adresse) und fehlt im Reiter „Lesezeichen“ der Musikbibliothek.
 **Erwartet:** Name = Sendername (Titel des Playlist-Eintrags bzw. ICY-Name), Eintrag auch in der Bibliothek.
-**Status:** offen (0.14.2).
+**Ursache:** Der Name kam aus `TrackInfo::display_name` (bei Adressen der letzte Pfadteil); der Reiter „Lesezeichen“ übernahm nur Lesezeichen mit Dateipfad (`as_path`), Adressen fielen heraus.
+**Lösung:** Lesezeichen merken ihren Typ (`BookmarkKind`: Datei, Podcast, Radio; Sitzung `bookmarks[].kind`, bei Dateien weggelassen). Name eines Adress-Eintrags = Titel des Playlist-Eintrags (Sendername). Der Reiter „Lesezeichen“ zeigt alle Lesezeichen, Adressen mit der Adresse als Pfad. Beim Laden der Sitzung bzw. der Podcast-Bibliothek werden Lesezeichen, die noch die Adresse (oder deren letzten Teil) als Namen tragen, mit Sendername bzw. Folgentitel ergänzt (`bmctl.rs` `improve_bookmarks`).
+**Tests:** `bmctl.rs` `address_names_and_episode_names`, `loading_improves_address_named_bookmarks`; `mlwin.rs` `bookmarks_tab_lists_urls_and_removes_bookmarks`; `jam-session/tests/state.rs` (Typ gespeichert und geladen).
+**Status:** behoben (0.14.2, t142-n1).
 
 ## BUG-101 – Lesezeichen von Podcast-Folgen fehlen in der Bibliothek
 
 **Gemeldet:** Prüfliste 0.14.1. Aus der Podcast-Playlist hinzugefügte Lesezeichen erscheinen nicht im Reiter „Lesezeichen“ der Musikbibliothek. Name soll Folgentitel (Podcastname) sein.
-**Status:** offen (0.14.2).
+**Ursache:** wie BUG-100 (nur Dateipfade im Reiter; Name aus der Datei bzw. Adresse).
+**Lösung:** Lesezeichen einer Folge (Datei oder Adresse aus der Podcast-Bibliothek bzw. Eintrag der Playlist „Podcasts“) heißen „Folgentitel – Podcast“ und haben den Typ Podcast; sie erscheinen im Reiter „Lesezeichen“. Vorhandene Lesezeichen werden beim Laden verbessert (siehe BUG-100).
+**Tests:** wie BUG-100.
+**Status:** behoben (0.14.2, t142-n1).
 
 ## BUG-102 – Lesezeichen lassen sich nicht mehr entfernen
 
 **Gemeldet:** Prüfliste 0.14.1. Regression [UNBESTÄTIGT, seit wann]. Weder im Hauptfenster-Menü noch in der Bibliothek lässt sich ein Lesezeichen löschen.
-**Status:** offen (0.14.2).
+**Ursache:** Keine Regression: `Bookmarks::remove` gibt es seit Phase 3 (41e1c90), eine Bedienung dafür gab es laut Git-Verlauf nie (weder Menü noch Bibliothek). Zusätzlich gefunden: Im Reiter „Lesezeichen“ der Bibliothek schlossen Entf bzw. „Ausgewählte entfernen“ die *Dateien* der markierten Zeilen aus der Bibliothek aus, statt die Lesezeichen zu entfernen.
+**Lösung:** Lesezeichen-Menü des Hauptfensters: Untermenü „Lesezeichen entfernen“ mit allen Lesezeichen (gesperrt ohne Lesezeichen). Bibliothek, Reiter „Lesezeichen“: Entf, Kontextmenü „Lesezeichen entfernen …“ und die Aktion „Ausgewählte entfernen“ fragen nach und entfernen die markierten Lesezeichen; Doppelklick bzw. Eingabe spielt das Lesezeichen, „An Playlist senden“ hängt die Lesezeichen an.
+**Tests:** `skinwin.rs` `delete_sort_and_bookmark_menus` (erweitert: Untermenü, Entfernen bis leer), `mlwin.rs` `bookmarks_tab_lists_urls_and_removes_bookmarks`.
+**Status:** behoben (0.14.2, t142-n1).
 
 ## BUG-103 – Podcast: Player zeigt nur den Podcastnamen, nicht die laufende Folge
 
 **Gemeldet:** Prüfliste 0.14.1. Bei Wiedergabe einer Folge steht oben im Player nur der Titel des Podcasts. Erwartet: Titel der Folge als Titel, Podcastname als Interpret/Album.
-**Status:** offen (0.14.2).
+**Ursache:** Die Anzeige nahm die Tags der Datei bzw. des Streams; viele Folgen tragen dort nur den Podcastnamen.
+**Lösung:** Läuft ein Eintrag der Playlist „Podcasts“, gelten Titel, Interpret und Album des Eintrags (aus dem Feed: Folgentitel, Autor, Podcastname) für die Anzeige des Players, soweit nicht leer.
+**Tests:** `skinwin.rs` `podcast_episode_shows_episode_title`.
+**Status:** behoben (0.14.2, t142-n1).
 
 ## BUG-104 – Podcast-Playlist: Sortierung nach Datum falsch
 
 **Gemeldet:** Prüfliste 0.14.1. Sortieren nach Datum ergibt nicht die Reihenfolge der Erscheinungsdaten. Verdacht [UNBESTÄTIGT]: Es wird nach Dateidatum/Text statt nach Erscheinungsdatum (`pubDate`) sortiert, oder das Datum wird als Text (RFC 2822) verglichen.
-**Status:** offen (0.14.2).
+**Ursache:** Beides teilweise: Die Playlist „Podcasts“ wurde nach dem Datumstext der Einträge sortiert; Sortieren nach Datum verglich in allen Playlists Text. `pubDate` mit ausgeschriebenem Wochentag/Monat oder Zonennamen wie CET/CEST wurde nicht erkannt.
+**Lösung:** Neues Modul `jam-playlist` `date` (`date_key`: ISO, RFC 2822 mit Zonen ±HHMM und Namen, TT.MM.JJJJ → Zeitpunkt; `date_cmp`: erkannte Daten nach Zeitpunkt, erkannte vor unerkannten, sonst natürlicher Textvergleich). Playlist „Podcasts“ nach `published` (Zeitpunkt aus dem Feed) sortiert; „Sortieren nach Datum“ vergleicht Zeitpunkte; Feed-Leser nutzt dieselbe Erkennung.
+**Tests:** `jam-playlist` `date::dates_compare_as_points_in_time`; `pcctl.rs` `podcast_playlist_sorted_by_publication_time`; `jam-net` Feed-Tests (CET/CEST).
+**Status:** behoben (0.14.2, t142-n1).
 
 ## BUG-105 – Skin-Editor: `.jamps` erscheinen nicht im Datei-Öffnen-Dialog
 
 **Gemeldet:** Prüfliste 0.14.1. Der Dateibrowser des Skin-Editors zeigt `.jamps`-Dateien nicht an; damit lässt sich z. B. `JAMDark-0.14.1.jamps` nicht öffnen.
-**Status:** offen (0.14.2).
+**Ursache:** Die Dateiauswahl lief ohne Filter (das Portal zeigt dann je nach Umgebung nur bekannte Typen); das Ablegen erkannte nur `.acs5/.acs4/.acs3/.acs` als Skin – eine abgelegte `.jamps` wurde als Ressource importiert.
+**Lösung:** Dateiauswahl „Skin öffnen“ mit Filter „Skins (.jamps, .acs5, .acs4, .acs3)“ (voreingestellt, groß und klein) und „Alle Dateien“; Ablegen erkennt `.jamps` als Skin (`SKIN_EXTENSIONS`, `is_skin_file`).
+**Tests:** `jam-skin-editor` `jamps_in_open_dialog_and_drop`.
+**Status:** behoben (0.14.2, t142-n1).
 
 ## Wünsche aus der Prüfliste 0.14.1 (0.14.2)
 
@@ -1149,3 +1170,9 @@ Vorlage:
 - **W-2 Podcast-Einträge in der Playlist:** zweite Zeile zeigt bei Podcast-Folgen das Erscheinungsdatum (und Dauer) statt Herkunft/Qualität/Größe; Datum auch als Spalte bzw. Sortierschlüssel sichtbar.
 - **W-3 Lesezeichen mit Typ:** Lesezeichen zeigen ihren Typ (Datei, Podcast, Radio) – Symbol bzw. Kennzeichen im Menü und in der Bibliothek.
 - **W-4 JAM Dark:** Spaltenköpfe der Bibliothek etwas höher.
+
+**Umsetzung (0.14.2, t142-n1):**
+- W-1: Einstellungen › Wiedergabe › „Lautstärkeregler“ (logarithmisch (Standard) / linear / gehörrichtig); wirkt sofort, gespeichert mit den Klangeinstellungen der Sitzung (`dsp.volume_curve`). Test: `skinwin.rs` Einstellungen-Test (Lautstärkeregler durchschalten, Sitzung enthält `Loudness`).
+- W-2: Zeile 2 einer Podcast-Folge in der Playlist: `JJJJ-MM-TT :: Dauer` (was bekannt ist), statt Format/Abtastrate/Größe (`TrackData::second_line`). Datum als Sortierschlüssel gibt es schon (Sortieren › Datum, vergleicht jetzt Zeitpunkte, BUG-104). Test: `pcctl.rs` `podcast_playlist_sorted_by_publication_time`.
+- W-3: Lesezeichen-Menü zeigt rechts den Typ (Datei/Podcast/Radio), die Bibliothek in der Spalte „Labels“ des Reiters „Lesezeichen“. Tests: `skinwin.rs` `delete_sort_and_bookmark_menus`, `mlwin.rs` `bookmarks_tab_lists_urls_and_removes_bookmarks`.
+- W-4: Spaltenköpfe 5 px höher (`theme-jamdark.md` v0.5; Theme-Baukette kennt dafür `content="l,t,r,b"`). Tests: `winvis.rs` `jamdark_library_header_taller`, `jam-tools` `theme`-Test.
