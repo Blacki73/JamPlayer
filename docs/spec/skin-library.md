@@ -4,7 +4,7 @@
 für Schritt W2 der Testversion 0.5 (`docs/PLAN.md`). Die Listen-Elemente selbst (`MLTable`,
 `MLGroupingTree`, `TabControl`, `SearchEdit`) beschreibt `skin-list-controls.md`.
 
-**Stand:** 2026-12-22 · Spec-Team · Version 0.1 (Entwurf; Ruhezustand ohne Inhalt)
+**Stand:** 2026-12-25 · Spec-Team · Version 0.2 (Entwurf; v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
 
 ## Quellen
 - Skin-Dateien als Daten: Formular `MusicLibraryFrame` von Pandemic (Elemente, Bindungen).
@@ -45,6 +45,40 @@ für Schritt W2 der Testversion 0.5 (`docs/PLAN.md`). Die Listen-Elemente selbst
 - Ziehen von Einträgen oder Baumknoten in die Playlist: hinzufügen an der Ablagestelle.
 - Kontextmenü: Abspielen, Zur Playlist hinzufügen, Dateiinfo, Bewertung ▸, Ordner öffnen.
 - Hauptmenü-Eintrag „Musikbibliothek“ (Haken) und Strg+M (wie AIMP-Hauptmenü, `ui-menus.md` §5).
+
+## 3a. Spaltenköpfe der Tabelle (beobachtet, 2026-12-25)
+Beobachtet in der Referenzumgebung mit AIMP 5.40, Skin Messa, Bibliothek aus 5 eigenen Titeln.
+Bilder: `spec-ref/shots/h0`–`h5.png`.
+1. **Klick auf den Spaltenkopf** wechselt reihum zwischen drei Zuständen:
+   - **aufsteigend**, Pfeil ▲ rechts im Kopf (`ColumnHeaderSortingArrow`, Zustand „auf“);
+   - **absteigend**, Pfeil ▼;
+   - **unsortiert**, kein Pfeil; die Reihenfolge der Ansicht ist dann die Vorgabe (hier nach Nr.).
+
+   Es gilt nur eine Sortierspalte; ein Klick auf eine andere Spalte beginnt dort mit
+   aufsteigend. [UNBESTÄTIGT: Umschalt+Klick für Mehrfachsortierung nicht geprüft]
+2. **Filterknopf ▾ rechts im Kopf:** Spalten mit Filter haben ein Trichter-/Pfeilsymbol, z. B.
+   Titel, Album, Interpret, aber nicht „Dateiname“. Ein Klick öffnet ein Popup unter dem Kopf:
+   - eine oberste Zeile mit Kästchen „alle“ und einem Pfeil zum Einklappen;
+   - darunter je **unterschiedlichem Wert** der Spalte eine Zeile mit Kästchen, alphabetisch und
+     anfangs alle angehakt;
+   - die Knöpfe **OK** und **Abbrechen** (englisch „OK“/„Cancel“).
+3. **OK:** Die Tabelle zeigt nur Zeilen mit angehakten Werten. Der Zähler im Fuß folgt (z. B.
+   „4 / 00:00:07:51 / 79.24 MB“). Das Filtersymbol des Kopfs erscheint in der Akzentfarbe
+   (orange statt grau), solange der Filter wirkt. Sortierung und Filter sind unabhängig.
+4. **Abbrechen** schließt das Popup ohne Änderung. Escape und ein Klick außerhalb schließen es
+   ebenso [UNBESTÄTIGT].
+5. Der Filter wird zurückgesetzt, indem man „alle“ anhakt und OK drückt.
+6. Ein Klick auf den Kopf außerhalb des Filterknopfs sortiert; ein Klick auf den Filterknopf
+   sortiert nicht.
+
+Zustände merken: Sortierspalte, Richtung und Filter je Ansicht (Reiter/Gruppierung) bis zum
+Neustart. Ob AIMP sie speichert, wurde nicht geprüft; JamPlayer speichert sie in der Sitzung.
+
+## 3b. Eingebettete Bibliothek
+- `MusicLibraryFrame` kann ein eigenes Fenster sein (Messa) oder im Hauptfenster eingebettet
+  (M5, `LayoutDockSite`).
+- In beiden Fällen gelten dieselben Datenquellen und dieselbe Bedienung: Laden beim Start, wenn
+  sichtbar; Reiter, Baum, Tabelle, Spaltenköpfe, Schnellsuche und Tastatur (BUG-082).
 
 ## Offene Punkte
 - Beobachtung mit Inhalt (Bibliothek mit den eigenen Testdateien): Baumdarstellung, Zeilen,

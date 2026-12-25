@@ -536,4 +536,5 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **N3** | `make dist` legt `JAMDark-<version>.jamps` zusätzlich als Einzeldatei nach `dist/` (in SHA256SUMS) |
 | **N0** | **BUG-082 Rest (Rückfrage 531):** eingebettete Bibliothek wird beim Start geladen/abgeglichen; Gruppierungswahl wirkt und führt die (übersetzte) Beschriftung nach; Escape schließt Popup-Menüs; Reiter (Local files, Bookmarks, My Clouds, Podcasts) und Spaltenköpfe der Tabelle reagieren in M5 (Nachtrag BUG-082) |
 | **N5** | **BUG-085 Leistung der Bibliothek:** messen (Profil bei 10k/50k/100k Einträgen, eingebettet und eigenes Fenster), dann nur sichtbare Zeilen zeichnen und messen, Abfragen/Sortieren/Gruppieren zwischenspeichern und im Hintergrund, keine Arbeit pro Bild proportional zur Bibliotheksgröße; Zielwerte siehe BUG-085 |
+| **N6** | **Spaltenköpfe der Bibliothek** (`skin-library.md` §3a, Rückfrage 533): Sortieren per Klick (auf/ab/aus), Filter-Popup je Spalte; JAM Dark `InitialVisible` (Rückfrage 532) |
 | **N4** | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |

@@ -6103,3 +6103,8 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: keine; neu: jam-render fast_paths_match_per_pixel_blend,
             hint.rs caches_match_uncached, tabs.rs ellipsis_bisection_matches_linear,
             bench.rs bench_e_library_input, bench_f_library_files (nur make bench-library).
+
+2026-12-25  Merge t14-n (N0–N3, N5; make ci grün, 1371 Tests). BUG-085: Ursache Textmaß/Kürzen/Pixelmischung je
+            Bild, nachher ≤ 8 ms je Eingabe bei 521 echten Dateien. Rückfragen 532 (InitialVisible in Schema
+            forms) und 533 (Spaltenköpfe, beobachtet in AIMP: Sortierzyklus, Filter-Popup) beantwortet;
+            skin-library.md v0.2; Plan N6.
