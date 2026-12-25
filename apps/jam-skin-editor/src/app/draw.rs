@@ -314,6 +314,19 @@ impl Editor {
                             jam_render::FillMode::Stretch,
                             &a.preview,
                         );
+                        // BUG-110: Auswahl und Bearbeitungshilfen auch skaliert
+                        if let Some(r) = self.selected_rect() {
+                            let r = self.view_rect(r);
+                            for (k, col) in [(1, c.frame), (2, 0xFFFF_FFFF)] {
+                                ui::outline_clipped(
+                                    s,
+                                    Rect::new(r.x - k, r.y - k, r.w + 2 * k, r.h + 2 * k),
+                                    col,
+                                    a.preview,
+                                );
+                            }
+                        }
+                        self.draw_preview_overlay(s, a.preview);
                         return;
                     }
                 }

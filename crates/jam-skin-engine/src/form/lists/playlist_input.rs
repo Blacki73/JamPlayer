@@ -256,6 +256,37 @@ impl Form {
         self.store_ui(i, ui, &before)
     }
 
+    /// W-6: alle Gruppen zu- (`collapse`) bzw. aufklappen. Ein Fokus auf einem nun verborgenen
+    /// Eintrag geht an den Kopf seiner Gruppe; der Bildlauf bleibt in den neuen Grenzen und
+    /// zeigt den Fokus. Liefert, ob neu zu zeichnen ist.
+    pub(in crate::form) fn playlist_collapse_all(&mut self, i: usize, collapse: bool) -> bool {
+        let Some(view) = self.pl_view(i) else {
+            return false;
+        };
+        let before = self.playlist_ui(i);
+        let mut ui = before.clone();
+        ui.collapsed.fill(collapse);
+        if collapse {
+            if let Some(g) = ui
+                .focused_item()
+                .and_then(|k| view.groups.iter().position(|(_, e)| e.contains(&k)))
+            {
+                ui.focus = Some(PlRowKind::Header(g));
+            }
+        }
+        let changed = self.store_ui(i, ui, &before);
+        let Some(view) = self.pl_view(i) else {
+            return changed;
+        };
+        let mid = self.playlist_ui(i);
+        let mut ui = mid.clone();
+        ui.scroll = ui.scroll.clamp(0, view.max_scroll());
+        if let Some(row) = ui.focus {
+            ensure_visible(&mut ui, row, &view);
+        }
+        self.store_ui(i, ui, &mid) || changed
+    }
+
     /// Genau die Einträge `items` auswählen, Fokus und Anker auf den ersten, sichtbar machen
     /// (H4: nach Rückgängig/Wiederholen); leer = Auswahl unverändert. Liefert, ob neu zu
     /// zeichnen ist.

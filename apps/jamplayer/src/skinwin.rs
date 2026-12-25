@@ -511,10 +511,13 @@ pub fn playback_state_cached(
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
         // Gruppe der Radio-Einträge (Y6, Antwort 287)
         radio_group: crate::i18n::tr("pl.group.radio").to_owned(),
-        // Playlist „Podcasts“ (F6c): Gruppen nach Album (Titel des Podcasts)
+        // Playlist „Podcasts“ (F6c): Gruppen nach Album (Titel des Podcasts); BUG-106: nach
+        // „Sortieren nach Album“ ebenso
         group_by_album: list_id
             .and_then(|id| session.playlists.get(id))
-            .is_some_and(|p| p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none()),
+            .is_some_and(|p| {
+                p.group_by_album || (p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none())
+            }),
         // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
         radio_capture: session
             .now_playing()
@@ -3657,6 +3660,94 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// BUG-106: „Sortieren nach Album“ gruppiert nach dem Album aus den Tags (nicht nach dem
+    /// Ordner); eine andere Sortierung kehrt zu den Ordnern zurück; die Einstellung übersteht
+    /// das Sichern und Wiederherstellen der Sitzung.
+    #[test]
+    fn sort_by_album_groups_by_album() {
+        let (mut win, dir) = playlist_window("bug106");
+        // Album-Tags der Dateien (Titeldaten je Pfad): 1, 3, 5 „Beta“, 2, 4 „Alpha“
+        for (p, t) in win.live.as_mut().unwrap().tracks.iter_mut() {
+            let n: u32 = p.file_stem().unwrap().to_str().unwrap().parse().unwrap();
+            t.album = Some(if n % 2 == 1 { "Beta" } else { "Alpha" }.to_owned());
+        }
+        let groups = |w: &FormWindow| {
+            let st = w.state();
+            let data = jam_skin_engine::PlaylistData {
+                entries: st.playlist.clone(),
+                group_by_album: st.group_by_album,
+                ..Default::default()
+            };
+            jam_skin_engine::playlist_groups(&data)
+                .into_iter()
+                .map(|(n, e)| (n, e.len()))
+                .collect::<Vec<_>>()
+        };
+        win.update();
+        assert_eq!(groups(&win), [("lieder".to_owned(), 5)], "vorher: Ordner");
+        win.run_menu_command("sort.album");
+        assert_eq!(
+            groups(&win),
+            [("Alpha".to_owned(), 2), ("Beta".to_owned(), 3)],
+            "nach Album"
+        );
+        // Sitzung sichern und wiederherstellen: Gruppen nach Album bleiben
+        {
+            let s = &mut win.live.as_mut().unwrap().session;
+            let json = s.snapshot().to_json();
+            assert!(json.contains("group_by_album"), "{json}");
+            s.restore(&jam_session::state::SessionState::from_json(&json).unwrap());
+        }
+        win.update();
+        assert_eq!(groups(&win).len(), 2, "nach Wiederherstellen");
+        win.run_menu_command("sort.title");
+        assert_eq!(
+            groups(&win),
+            [("lieder".to_owned(), 5)],
+            "andere Sortierung"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// W-6: Kontextmenü der Playlist „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“;
+    /// verfügbar je nach Zustand, ein Fokus auf einem verborgenen Eintrag geht an den Kopf.
+    #[test]
+    fn playlist_menu_collapses_and_expands_all_groups() {
+        let (mut win, dir) = playlist_window("w6");
+        std::fs::create_dir_all(dir.join("andere")).unwrap();
+        wav(&dir.join("andere/6.wav"), 8000, 5, "Sechs");
+        win.dropped(vec![dir.join("andere")]);
+        win.render((120, 250));
+        let item = |w: &FormWindow, id: &str| {
+            w.playlist_menu()
+                .into_iter()
+                .find(|m| m.id == id)
+                .unwrap_or_else(|| panic!("{id} fehlt"))
+        };
+        let collapsed = |w: &FormWindow| w.list_form().key_playlist_ui().unwrap().collapsed;
+        assert_eq!(collapsed(&win), [false, false]);
+        assert_eq!(
+            item(&win, "groups.collapse").text,
+            "Alle Gruppen einklappen"
+        );
+        assert!(item(&win, "groups.collapse").enabled);
+        assert!(!item(&win, "groups.expand").enabled);
+        // Fokus auf Eintrag 2 (Gruppe 0)
+        assert!(win.list_form_mut().key_playlist_select(&[1]));
+        assert!(win.run_menu_command("groups.collapse").redraw);
+        assert_eq!(collapsed(&win), [true, true]);
+        let ui = win.list_form().key_playlist_ui().unwrap();
+        assert_eq!(ui.focus, Some(jam_skin_engine::PlRowKind::Header(0)));
+        assert!(!item(&win, "groups.collapse").enabled);
+        assert_eq!(item(&win, "groups.expand").text, "Alle Gruppen ausklappen");
+        assert!(item(&win, "groups.expand").enabled);
+        assert!(win.render((120, 250)).is_some());
+        assert!(win.run_menu_command("groups.expand").redraw);
+        assert_eq!(collapsed(&win), [false, false]);
+        assert!(!win.run_menu_command("groups.expand").redraw, "schon offen");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// U3: Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus; Untermenü per
     /// Tastatur, Escape schließt das oberste, Klick außerhalb alle; ein Eintrag führt seinen
     /// Befehl aus.
@@ -3698,11 +3789,15 @@ mod tests {
                 "Entfernen",
                 "Ausgewählte entfernen",
                 "",
-                "Sortieren"
+                "Sortieren",
+                // W-6
+                "",
+                "Alle Gruppen einklappen",
+                "Alle Gruppen ausklappen"
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 14 * 20 + 5 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

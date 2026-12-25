@@ -6334,3 +6334,25 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             unverändert.
             Angepasste Tests: winvis.rs jamdark_library_header_taller (+10 px, Inhaltsabstände
             je dpi-Variante).
+
+2026-12-25 Implementierungs-Team: 0.14.3/N1 auf t143-n1. BUG-109: unter weston (Xvfb,
+            XTEST) mit Faktor 2 (automatisch, 130 %) und Faktor 1/130 % nicht nachgestellt
+            (Dialog behält Größe, Schließen wirkt); abgesichert in jam-render: weitere Fenster
+            zeichnen in den Grenzen ihrer Mindest-/Höchstgröße, Fenster fester Größe erbitten
+            ihre Größe erneut, wenn der Compositor sie verändert (Rückfrage 546). BUG-110:
+            Skin-Editor, Zoomliste enthält die Stufe des Fensters, Umrechnung Maus ↔ Skin an
+            einer Stelle (Fensterfaktor und Zoom je einmal), skalierte Vorschau bearbeitbar.
+            BUG-111: Skin-Editor folgt link= über das Ressourcenverzeichnis bis zu Bild, Bildsatz
+            und DPI-Varianten (Inspektor, anklickbar; Rückweg in der Ressourcenansicht).
+            BUG-107/108: Bibliothekszeile unter der Maus in normaler Textfarbe mit leichter
+            Fläche statt RowColorHoveredText (Rückfrage 545). BUG-106: Sortieren nach Album
+            gruppiert nach Album (Playlist.group_by_album, mit der Sitzung gespeichert). W-6:
+            Kontextmenü „Alle Gruppen einklappen/ausklappen“.
+            Angepasste Tests: list_controls.rs library_rows_use_row_text_colors (Hover:
+            Zeilenfarbe und Fläche statt RowColorHoveredText), skinwin.rs playlist_context_menu
+            (drei Menüzeilen mehr), gui.rs context_menu_items (ebenso), jam-session state.rs (group_by_album im Rundweg); neu:
+            jam-render fixed_dialogs_keep_their_size, wayland.rs
+            wayland_settings_folder_field_keeps_dialog_usable, jam-skin-editor
+            preview_hits_at_every_zoom_and_window_scale und
+            used_resources_follow_directory_chain, skinwin.rs sort_by_album_groups_by_album und
+            playlist_menu_collapses_and_expands_all_groups.

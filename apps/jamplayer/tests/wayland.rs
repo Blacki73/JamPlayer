@@ -1266,3 +1266,269 @@ fn wayland_scale2_detach_keeps_player_size() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// BUG-109: Ablauf mit Eingaben per XTEST in weston (X11-Backend in eigenem Xvfb) mit
+/// Ausgabefaktor `out_scale` und Skalierung `ui`: Einstellungen öffnen, Seite „Aufnahme“,
+/// Klick auf das Feld „Zielordner“ (öffnet die Ordnerauswahl; ohne Portal und zenity eine
+/// Meldung, die den Fokus nimmt), danach „Schließen“ des Dialogs. Rückgabe: Protokoll des
+/// Programms und die Nummern der Oberfläche des Dialogs; `None` ohne weston/Xvfb.
+fn settings_folder_session(
+    dir: &std::path::Path,
+    out_scale: u32,
+    ui: Option<&str>,
+) -> Option<(String, (u32, u32), bool)> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{self, ConnectionExt as _};
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    let have = |b: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {b}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("weston") || !have("Xvfb") {
+        eprintln!("test-wayland: weston oder Xvfb fehlt, übersprungen");
+        return None;
+    }
+    std::fs::create_dir_all(dir).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut procs = Spawned(Vec::new(), dir.to_owned());
+    let n = (0..100)
+        .map(|k| 600 + (k + std::process::id()) % 300)
+        .find(|k| !std::path::Path::new(&format!("/tmp/.X11-unix/X{k}")).exists())
+        .unwrap();
+    let display = format!(":{n}");
+    procs.0.push(Kill(
+        Command::new("Xvfb")
+            .args([
+                display.as_str(),
+                "-screen",
+                "0",
+                "2400x1600x24",
+                "-nolisten",
+                "tcp",
+            ])
+            .stderr(std::fs::File::create(dir.join("xvfb.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    let (conn, screen) = loop {
+        if let Ok(c) = x11rb::rust_connection::RustConnection::connect(Some(&display)) {
+            break c;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "Xvfb startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let root = conn.setup().roots[screen].root;
+    let (ww, wh) = (1100u32, 760u32);
+    procs.0.push(Kill(
+        Command::new("weston")
+            .args([
+                "--backend=x11-backend.so",
+                "--socket=jam-bug109",
+                "--use-pixman",
+                &format!("--width={ww}"),
+                &format!("--height={wh}"),
+                &format!("--scale={out_scale}"),
+                "--idle-time=0",
+            ])
+            .env("DISPLAY", &display)
+            .env("XDG_RUNTIME_DIR", dir)
+            .stderr(std::fs::File::create(dir.join("weston.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    while !dir.join("jam-bug109").exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Lage des weston-Fensters auf dem X-Bildschirm (Gerätepixel: Größe · Faktor)
+    let start = Instant::now();
+    let (wwin, (ox, oy)) = loop {
+        let tree = conn.query_tree(root).unwrap().reply().unwrap();
+        let found = tree.children.iter().find_map(|&w| {
+            let g = conn.get_geometry(w).ok()?.reply().ok()?;
+            let a = conn.get_window_attributes(w).ok()?.reply().ok()?;
+            (u32::from(g.width) == ww * out_scale && a.map_state == xproto::MapState::VIEWABLE)
+                .then_some((w, (i32::from(g.x), i32::from(g.y))))
+        });
+        if let Some(f) = found {
+            break f;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston-Fenster fehlt"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    conn.set_input_focus(xproto::InputFocus::PARENT, wwin, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let log = dir.join("player.txt");
+    let cfg = dir.join("cfg");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+    cmd.arg("--no-session").arg("--skin").arg(&skin);
+    if let Some(s) = ui {
+        cmd.arg("--scale").arg(s);
+    }
+    procs.0.push(Kill(
+        cmd.env_remove("DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .env("XDG_RUNTIME_DIR", dir)
+            .env("WAYLAND_DISPLAY", "jam-bug109")
+            .env("XDG_CONFIG_HOME", cfg.join("config"))
+            .env("XDG_DATA_HOME", cfg.join("data"))
+            .env("XDG_CACHE_HOME", cfg.join("cache"))
+            .env("PATH", "/nirgends")
+            .env("WAYLAND_DEBUG", "1")
+            .env("JAMPLAYER_TEST_COMMAND", "settings")
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let text = || std::fs::read_to_string(&log).unwrap_or_default();
+    let start = Instant::now();
+    while toplevels(&text()).len() < 2 && start.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let tops = toplevels(&text());
+    assert!(tops.len() >= 2, "Einstellungen fehlen: {tops:?}");
+    let set = tops[1];
+    let fake = |ty: u8, detail: u8, (x, y): (i32, i32)| {
+        conn.xtest_fake_input(ty, detail, 0, root, (ox + x) as i16, (oy + y) as i16, 0)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    // Lage des Dialogs (Compositor-Pixel) über ein Zeigerraster
+    let s = out_scale as i32;
+    let mut seen = 0;
+    let mut surface = None;
+    let mut origin = None;
+    'scan: for y in (10..(wh as i32 * s - 10)).step_by(30) {
+        for x in (10..(ww as i32 * s - 10)).step_by(30) {
+            fake(xproto::MOTION_NOTIFY_EVENT, 0, (x, y));
+            let t = text();
+            let new = &t[seen.min(t.len())..];
+            seen = t.len();
+            if let Some((sf, (lx, ly))) = pointer_at(new, &mut surface) {
+                if sf == set.0 {
+                    origin = Some((
+                        f64::from(x) / f64::from(s) - lx,
+                        f64::from(y) / f64::from(s) - ly,
+                    ));
+                    break 'scan;
+                }
+            }
+        }
+    }
+    let origin = origin.expect("Dialog nicht gefunden");
+    // logische Pixel des Programms → Gerätepixel des X-Bildschirms
+    let pct = ui.map_or(f64::from(out_scale) * 100.0, |u| u.parse().unwrap());
+    let at = |(lx, ly): (i32, i32)| {
+        let k = pct / 100.0 / f64::from(s);
+        (
+            ((origin.0 + f64::from(lx) * k) * f64::from(s)).round() as i32,
+            ((origin.1 + f64::from(ly) * k) * f64::from(s)).round() as i32,
+        )
+    };
+    let click = |p: (i32, i32)| {
+        fake(xproto::MOTION_NOTIFY_EVENT, 0, at(p));
+        fake(xproto::BUTTON_PRESS_EVENT, 1, at(p));
+        std::thread::sleep(Duration::from_millis(80));
+        fake(xproto::BUTTON_RELEASE_EVENT, 1, at(p));
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    let before = text().len();
+    // Seite „Aufnahme“ (5. Seite), Feld „Zielordner“ (1. Zeile)
+    click((78, 50 + 4 * 30 + 13));
+    click((459, 61));
+    std::thread::sleep(Duration::from_millis(800));
+    // Meldung (falls offen) liegt jetzt vorn; Dialog „Schließen“
+    click((520, 431));
+    std::thread::sleep(Duration::from_millis(800));
+    let t = text();
+    let closed = t[before..].contains(&format!("xdg_toplevel@{}.destroy()", set.1));
+    drop(procs);
+    Some((t[before..].to_owned(), set, closed))
+}
+
+/// Gerätegrößen der Puffer, die an Oberfläche `surface` gehängt werden.
+fn surface_buffers(log: &str, surface: u32) -> Vec<(i64, i64)> {
+    let mut sizes = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for line in log.lines() {
+        if line.contains(".create_buffer(") {
+            if let Some((id, rest)) = line
+                .split_once("new id wl_buffer@")
+                .and_then(|(_, r)| r.split_once(", "))
+            {
+                let v: Vec<i64> = rest
+                    .trim_end_matches(')')
+                    .split(", ")
+                    .filter_map(|x| x.trim().parse().ok())
+                    .collect();
+                if v.len() >= 3 {
+                    sizes.insert(id.to_owned(), (v[1], v[2]));
+                }
+            }
+        } else if line.contains(&format!("wl_surface@{surface}.attach(wl_buffer@")) {
+            if let Some(id) = line
+                .split_once("attach(wl_buffer@")
+                .and_then(|(_, r)| r.split(',').next())
+            {
+                if let Some(s) = sizes.get(id) {
+                    out.push(*s);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// BUG-109: Klick auf ein Feld, das eine Ordnerauswahl öffnet (Einstellungen › Aufnahme ›
+/// Zielordner), ändert die Größe des Dialogs nicht, und sein Knopf „Schließen“ wirkt danach
+/// (weston mit Faktor 2, automatisch und 130 %, sowie Faktor 1).
+#[test]
+#[ignore = "braucht weston und Xvfb (make test-wayland)"]
+fn wayland_settings_folder_field_keeps_dialog_usable() {
+    let mut failures = Vec::new();
+    for (out_scale, ui) in [(2, None), (2, Some("130")), (1, Some("130"))] {
+        let name = format!("s{out_scale}-{}", ui.unwrap_or("auto"));
+        let dir =
+            std::env::temp_dir().join(format!("jamplayer-wl-109-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let Some((log, set, closed)) = settings_folder_session(&dir, out_scale, ui) else {
+            return;
+        };
+        let bufs = surface_buffers(&log, set.0);
+        eprintln!("test-wayland: {name}: Puffer des Dialogs {bufs:?}, geschlossen {closed}");
+        // Klick traf das Feld: Ordnerauswahl angestoßen (ohne Portal/zenity die Meldung)
+        if !log.contains("set_title(\"Keine Dateiauswahl") {
+            failures.push(format!("{name}: Ordnerauswahl nicht angestoßen"));
+        }
+        let mut uniq = bufs.clone();
+        uniq.dedup();
+        if uniq.len() > 1 {
+            failures.push(format!("{name}: Größe des Dialogs ändert sich: {uniq:?}"));
+        }
+        if !closed {
+            failures.push(format!("{name}: „Schließen“ wirkt nicht"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

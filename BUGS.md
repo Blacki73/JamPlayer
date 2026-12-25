@@ -1193,32 +1193,48 @@ Vorlage:
 ## BUG-106 – Playlist: „Sortieren nach Album“ zeigt in den Gruppenüberschriften den Ordnernamen
 
 **Gemeldet:** nach 0.14.2 (Projektinhaber). Erwartet: Nach dem Sortieren nach Album tragen die Gruppenüberschriften den Albumnamen (aus den Tags), nicht den Ordnernamen.
-**Status:** offen (0.14.3).
+**Status:** behoben in 0.14.3 (t143-n1).
+**Ursache:** Die Gruppen bildeten sich immer aus dem Ordner (`%FileDir`); nach Album gruppierte nur die Playlist „Podcasts“.
+**Lösung:** „Sortieren nach Album“ setzt an der Playlist `group_by_album` (Gruppen nach Album aus den Tags, Einträge ohne Album weiter nach Ordner); eine andere Sortierung oder Mischen kehrt zu den Ordnern zurück, Umkehren behält die Art. Die Einstellung wird mit der Sitzung gespeichert (`group_by_album`, ältere Versionen übergehen das Feld).
+**Tests:** `skinwin.rs` `sort_by_album_groups_by_album`; `jam-session` `state.rs` (Rundweg mit `group_by_album`).
 
 ## BUG-107 – M5: Hervorhebung beim Überfahren in der Musikbibliothek weiß auf weiß
 
 **Gemeldet:** nach 0.14.2. Beim Überfahren einer Zeile in der Bibliothek (Tabelle/Baum) sind Hintergrund und Text weiß; der Text ist unlesbar. Verdacht [UNBESTÄTIGT]: Hot-Zustand nimmt Textfarbe bzw. Hintergrund aus falscher Quelle (z. B. Auswahlfarbe statt Hot-Farbe der Liste, oder Schrift „Hot“ fehlt → weiß).
-**Status:** offen (0.14.3).
+**Status:** behoben in 0.14.3 (t143-n1), Übergangslösung bis Rückfrage 545.
+**Ursache:** JamPlayer zeichnet für die Zeile unter der Maus keinen eigenen Hintergrund (keine Spec beschreibt einen), nahm aber seit S10 (BUG-065) die Textfarbe `RowColorHoveredText` der Stilgruppe. Diese Farbe ist für den Hot-Hintergrund des Skins gedacht; auf dem normalen Listenhintergrund ist sie in M5 weiß auf weiß, in Messa dunkelgrau auf dunkelgrau.
+**Lösung:** Unter der Maus gilt die normale Zeilenfarbe (`RowColorText`, ohne sie die Farbe der `Font`); die Zeile bekommt eine leichte Fläche in dieser Farbe (Deckkraft 0x28, wie die Auswahl mit 0x50 [Festlegung]). `RowColorHoveredText` kommt zurück, sobald der Hot-Hintergrund bekannt ist (Rückfrage 545).
+**Tests:** `list_controls.rs` `library_rows_use_row_text_colors` (angepasst).
 
 ## BUG-108 – Messa: Hervorhebung beim Überfahren in der Musikbibliothek dunkelgrau auf dunkelgrau
 
 **Gemeldet:** nach 0.14.2. Wie BUG-107, dunkle Farben. Vermutlich dieselbe Ursache.
-**Status:** offen (0.14.3).
+**Status:** behoben in 0.14.3 (t143-n1), gemeinsam mit BUG-107 (dieselbe Ursache).
 
 ## BUG-109 – Eingabefeld mit Dateidialog: Fenster ändert Größe, Fensterknöpfe tot
 
 **Gemeldet:** nach 0.14.2. Klick auf ein Eingabefeld, das einen Ordner-/Dateidialog öffnet (z. B. Einstellungen › Zielordner für Radioaufnahmen): Das Fenster ändert seine Größe, die Fensterknöpfe (Schließen usw.) reagieren danach nicht mehr; schließen nur noch mit Esc. Projektinhaber: Wayland, 4K/130 %.
-**Status:** offen (0.14.3).
+**Status:** abgesichert in 0.14.3 (t143-n1), nicht nachgestellt; Bestätigung am echten System offen (Rückfrage 546).
+**Befund:** Unter weston (X11-Backend in Xvfb, Eingaben per XTEST) mit Ausgabefaktor 2 (Skalierung automatisch und 130 %) und Faktor 1 mit 130 %: Einstellungen › Aufnahme › Zielordner öffnet die Auswahl (im Container ohne Portal und zenity die Meldung „Keine Dateiauswahl“), der Dialog behält seine Puffergröße, „Schließen“ wirkt. Ein Mechanismus passt zum Bild: Dialoge fester Größe (Einstellungen, Konverter, Radio, Planer, Podcasts, intelligente Playlist, Info) werten die Maus nach ihrer festen Größe aus, gezeichnet wurde aber in der Größe, die der Compositor vorgab. Setzt der Compositor die Größe beim Öffnen bzw. Schließen des (modalen) Portal-Dialogs um, liegen die gezeichneten Knöpfe woanders als ihre Klickflächen; Esc wirkt weiter.
+**Lösung:** Die Fensterschicht zeichnet weitere Fenster in den Grenzen ihrer Mindest-/Höchstgröße (wie das Hauptfenster) und erbittet bei einem Fenster fester Größe die eigene Größe erneut, wenn der Compositor eine andere setzt (`fixed_size_mismatch`).
+**Tests:** `jam-render` `fixed_dialogs_keep_their_size`; `wayland.rs` `wayland_settings_folder_field_keeps_dialog_usable` (weston, Faktor 2 automatisch/130 %, Faktor 1/130 %).
 
 ## BUG-110 – Skin-Editor: Klickbereiche der Vorschau passen nach Zoomwechsel nicht mehr
 
 **Gemeldet:** nach 0.14.2. Seit der Skalierung (BUG-088): Beim ersten Start steht die Vorschau auf 130 %, Rahmen passen und sind bearbeitbar. Nach einem Wechsel der Zoomstufe kommt man nicht mehr auf 130 % zurück, und bei keiner Zoomstufe passen Rahmen bzw. Klickbereiche noch zu den Elementen; Elemente lassen sich nicht mehr auswählen/verändern. Verdacht [UNBESTÄTIGT]: Oberflächen-Skalierung (`--scale`/`ui_scale`) und Vorschau-Zoom werden bei der Umrechnung Maus ↔ Skin-Koordinaten doppelt oder gar nicht berücksichtigt; die Zoomliste kennt 130 % nicht.
-**Status:** offen (0.14.3).
+**Status:** behoben in 0.14.3 (t143-n1).
+**Ursache:** Die Stufen waren fest 100/125/150/175/200 %; die Startstufe (Faktor des Editorfensters, z. B. 130 %) fehlte. Bei jeder anderen Stufe als der des Fensters zeigte die Vorschau das skalierte Ruhebild, Maus und Rahmen rechneten aber weiter 1:1 in Skin-Pixeln (D5: „nur zum Ansehen“) – Rahmen passten nicht, Klicks gingen ins Leere.
+**Lösung:** Stufenliste = feste Stufen plus die des Fensters, aufsteigend, ringsum. Umrechnung an einer Stelle (`Editor::to_skin`/`to_view`): Skin = logisch · Fensterfaktor / Zoom (Fensterfaktor und Zoom je genau einmal); Klick, Griffe, Ziehen (Schwelle in Fensterpixeln), Auswahlrahmen, Hilfslinien und Gummiband nutzen sie. Die skalierte Vorschau ist damit auch bearbeitbar.
+**Tests:** `tests_z6.rs` `preview_hits_at_every_zoom_and_window_scale` (alle Stufen, Fenster 100 % und 130 %, Klick und Ziehen).
 
 ## BUG-111 – Skin-Editor: „Verwendete Ressourcen“ folgt Verweisen über das Ressourcenverzeichnis nicht
 
 **Gemeldet:** nach 0.14.2, Beispiel Messa `mwbMenu`. Beobachtet (Spec-Team, Skin-Daten): `mwbMenu.Skin` → `link="Skin.TextureEx.Button.Menu"`; im Ressourcenverzeichnis (Schema) ist das ein Eintrag `ResourceClassName` `TASETexture` mit `Resource` = `Skin.TextureEx.Button.MenuResource` (`Scalable="1"`); dazu gibt es den Bildsatz `Skin.TextureEx.Button.MenuResource.imgset` mit `dpi` 96/120/144/192 → `…MenuResource`, `…-120`, `…-144`, `…-192`. Der Editor zeigt beim Button unter „verwendete Ressourcen“ nichts.
 **Erwartet:** Die Kette Element → Verzeichniseintrag → Ressource → Bildsatz → DPI-Varianten wird angezeigt (und ist anklickbar).
-**Status:** offen (0.14.3).
+**Status:** behoben in 0.14.3 (t143-n1).
+**Ursache:** „Verwendete Ressourcen“ suchte nur Eigenschaftswerte, die einen Ressourcennamen nennen; ein `link` ist die ID eines Verzeichniseintrags (`skin-resources.md` §4.1) und wurde nicht aufgelöst.
+**Lösung:** Das Modell liest das Verzeichnis des Schemas (`Resources::from_schema`) und verfolgt Bildeigenschaften mit `link` über die Einträge (`TASETexture`/`TACLResourceTexture`, Verweisketten, Zyklen enden wie in der Engine) zur Bildressource, ihrem Bildsatz (`.imgset`) und dessen DPI-Varianten. Der Inspektor zeigt jedes Glied als Zeile (Eintrag mit Klasse und Zusatzattributen wie `Scalable=1`; fehlende Varianten als „fehlt“); Klick springt zur Ressource (Eintrag: zur Bildressource). Umgekehrt nennen Bild, Bildsatz und Varianten das Element („Skin → ID“).
+**Tests:** `tests_res.rs` `used_resources_follow_directory_chain` (eigenes Muster: zwei Einträge in Kette, Bildsatz 96/120/144/192, 192 fehlt).
 
 - **W-6 Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“.
+  **Umsetzung (0.14.3, t143-n1):** zwei Einträge am Ende des Kontextmenüs (nach „Sortieren“), jeweils nur verfügbar, wenn es etwas zu tun gibt; ein Fokus auf einem verborgenen Eintrag geht an den Kopf seiner Gruppe, der Bildlauf bleibt in den Grenzen. Tests: `skinwin.rs` `playlist_menu_collapses_and_expands_all_groups`, `playlist_context_menu` und `gui.rs` `context_menu_items` (angepasst: drei Zeilen mehr).

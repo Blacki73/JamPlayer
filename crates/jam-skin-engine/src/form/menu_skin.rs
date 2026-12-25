@@ -171,6 +171,16 @@ impl Form {
         Some(self.target_form(&forms)?.playlist_ui(k))
     }
 
+    /// W-6: alle Gruppen der Playlist, die Tasten erhält, zu- bzw. aufklappen. Liefert, ob neu
+    /// zu zeichnen ist.
+    pub fn key_playlist_collapse_all(&mut self, collapse: bool) -> bool {
+        let Some((forms, k)) = self.key_playlist() else {
+            return false;
+        };
+        self.target_form_mut(&forms)
+            .is_some_and(|f| f.playlist_collapse_all(k, collapse))
+    }
+
     /// Einträge `items` (Indizes) der Playlist, die Tasten erhält, auswählen und den ersten
     /// fokussieren und zeigen (H4). Liefert, ob neu zu zeichnen ist.
     pub fn key_playlist_select(&mut self, items: &[usize]) -> bool {

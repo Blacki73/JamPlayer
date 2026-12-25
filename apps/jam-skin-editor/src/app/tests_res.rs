@@ -583,3 +583,182 @@ fn import_assign_save_reopen() {
         Some(jam_render::Pargb::from_argb(0xFFFA_FA00).0)
     );
 }
+
+/// BUG-111: eigener Testskin mit Ressourcen-Verzeichnis (`skin-resources.md` §1, §4.1): `Play`
+/// verweist mit `link` auf `Test.Tex.Alias` → `Test.Tex.Menu` (`TASETexture`, `Scalable=1`)
+/// → Bild `MenuRes`; Bildsatz `MenuRes.imgset` mit 96/120/144/192 (192 fehlt als Bild).
+fn directory_skin() -> Vec<u8> {
+    use jam_skin_format::xml::{read_any, write_sxml, Element, ImageSet, ImageSetVariant};
+    let mut skin = testskin::skin();
+    let doc = |r: &Resource| read_any(&r.data).unwrap().1.into_single_root().unwrap();
+    let prop = |n: &str, v: &str| Element::new("property").attr("name", n).attr("value", v);
+    let item = |id: &str, res: Element| {
+        Element::new("item")
+            .child(prop("ID", id))
+            .child(prop("ResourceClassName", "TASETexture"))
+            .child(res)
+    };
+    let si = skin
+        .resources
+        .iter()
+        .position(|r| r.name == "Schema")
+        .unwrap();
+    let mut schema = doc(&skin.resources[si]);
+    let group = Element::new("resources")
+        .child(item(
+            "Test.Tex.Menu",
+            Element::new("property")
+                .attr("name", "Resource")
+                .attr("value", "MenuRes")
+                .attr("Scalable", "1"),
+        ))
+        .child(item(
+            "Test.Tex.Alias",
+            Element::new("property")
+                .attr("name", "Resource")
+                .attr("link", "Test.Tex.Menu"),
+        ));
+    schema
+        .children
+        .iter_mut()
+        .find(|c| c.name == "properties")
+        .unwrap()
+        .children
+        .push(group);
+    skin.resources[si].data = write_sxml(&schema).unwrap();
+    // Play: Skin über das Verzeichnis
+    fn relink(e: &mut Element, inside_play: bool) {
+        let play = inside_play || e.get_attr("name") == Some("Play");
+        for c in &mut e.children {
+            if play && c.name == "property" && c.get_attr("name") == Some("Skin") {
+                c.attributes.retain(|(k, _)| k != "value");
+                c.attributes.push(("link".into(), "Test.Tex.Alias".into()));
+            } else if c.get_attr("name") != Some("Inner") {
+                relink(c, play);
+            }
+        }
+    }
+    let fi = skin
+        .resources
+        .iter()
+        .position(|r| r.name == "AIMPMainForm")
+        .unwrap();
+    let mut form = doc(&skin.resources[fi]);
+    relink(&mut form, false);
+    skin.resources[fi].data = write_sxml(&form).unwrap();
+    let btn = skin
+        .resources
+        .iter()
+        .find(|r| r.name == "Btn")
+        .unwrap()
+        .clone();
+    for n in ["MenuRes", "MenuRes-120", "MenuRes-144"] {
+        skin.resources.push(Resource {
+            name: n.into(),
+            ..btn.clone()
+        });
+    }
+    let set = ImageSet {
+        variants: [
+            (96, "MenuRes"),
+            (120, "MenuRes-120"),
+            (144, "MenuRes-144"),
+            (192, "MenuRes-192"),
+        ]
+        .iter()
+        .map(|&(dpi, image)| ImageSetVariant {
+            dpi,
+            image: image.into(),
+        })
+        .collect(),
+    };
+    skin.resources.push(Resource {
+        kind: ResourceKind::ImageSet,
+        name: "MenuRes.imgset".into(),
+        data: write_sxml(&set.to_element()).unwrap(),
+    });
+    write_acs5(&skin, &[5u8; 16]).unwrap().data
+}
+
+/// BUG-111: „Verwendete Ressourcen“ zeigt die Kette Element → Verzeichniseinträge → Bild →
+/// Bildsatz → DPI-Varianten, jedes Glied mit Ressource anklickbar; umgekehrt nennt das Bild
+/// das Element.
+#[test]
+fn used_resources_follow_directory_chain() {
+    let mut e = editor_from(&directory_skin());
+    let m = e.model.as_ref().unwrap();
+    let k = m.tree.iter().position(|t| t.name == "Play").unwrap();
+    let idx = |n: &str| m.skin.resources.iter().position(|r| r.name == n).unwrap();
+    let (img, set, v120, v144) = (
+        idx("MenuRes"),
+        idx("MenuRes.imgset"),
+        idx("MenuRes-120"),
+        idx("MenuRes-144"),
+    );
+    e.reveal_entry(k);
+    let lines = e.inspector_lines();
+    let shown: Vec<String> = lines
+        .iter()
+        .filter_map(|l| match l {
+            InspLine::Link(a, b, Jump::Resource(i)) => Some(format!("{a}|{b}|{i}")),
+            InspLine::Text(a, b) => Some(format!("{a}|{b}|-")),
+            _ => None,
+        })
+        .collect();
+    let want = [
+        format!("Skin|Verzeichnis: Test.Tex.Alias (TASETexture)|{img}"),
+        format!("|Verzeichnis: Test.Tex.Menu (TASETexture, Scalable=1)|{img}"),
+        format!("|MenuRes (Bild)|{img}"),
+        format!(
+            "|MenuRes.imgset ({})|{set}",
+            kind_label(ResourceKind::ImageSet)
+        ),
+        format!("|96 dpi: MenuRes|{img}"),
+        format!("|120 dpi: MenuRes-120|{v120}"),
+        format!("|144 dpi: MenuRes-144|{v144}"),
+        "|MenuRes-192 (fehlt)|-".to_owned(),
+    ];
+    let at = shown
+        .iter()
+        .position(|s| s == &want[0])
+        .unwrap_or_else(|| panic!("{shown:#?}"));
+    assert_eq!(&shown[at..at + want.len()], &want, "{shown:#?}");
+    // Titel zählt verschiedene Ressourcen: Bild (= 96), Bildsatz, 120, 144 und Skript Klick
+    assert!(
+        lines
+            .iter()
+            .any(|l| matches!(l, InspLine::Title(t) if t == "Verwendete Ressourcen (5)")),
+        "{lines:#?}"
+    );
+    // Klick auf die Variante 120 springt in die Ressourcenliste
+    let i = lines
+        .iter()
+        .position(|l| matches!(l, InspLine::Link(_, v, _) if v == "120 dpi: MenuRes-120"))
+        .unwrap();
+    let vis = e.insp_rows_visible();
+    if i >= vis {
+        e.insp_scroll = i + 1 - vis;
+    }
+    let ia = e.insp_area();
+    let y = ia.y + (i - e.insp_scroll) as i32 * ROW_H + 3;
+    e.pointer_event(PointerEvent::Pressed(ia.x + 40, y, PointerButton::Left));
+    assert_eq!(e.tab, Tab::Resources);
+    assert!(
+        e.state_text().contains("resource=MenuRes-120"),
+        "{}",
+        e.state_text()
+    );
+    // umgekehrt: Bild und Variante nennen Play (über das Verzeichnis)
+    for n in ["MenuRes", "MenuRes-120", "MenuRes.imgset"] {
+        select_res(&mut e, n);
+        let lines = e.inspector_lines();
+        assert!(
+            lines
+                .iter()
+                .any(|l| matches!(l, InspLine::Link(_, t, Jump::Element(f, el))
+                if f == "AIMPMainForm" && el == "Play" && t.contains("Skin → Test.Tex.Alias"))),
+            "{n}: {lines:#?}"
+        );
+    }
+    assert!(e.draw(SIZE).is_some());
+}

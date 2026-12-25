@@ -1,5 +1,31 @@
 # Änderungen
 
+## 0.14.3 – Testversion (in Arbeit)
+
+**Hinweis zum Update:** Playlists speichern „Gruppen nach Album“ (`group_by_album`); ältere
+Versionen übergehen das Feld.
+
+### Behoben
+
+- **Gruppen nach Album (BUG-106):** Nach „Sortieren nach Album“ tragen die Gruppenköpfe der
+  Playlist den Albumnamen aus den Tags statt des Ordners; eine andere Sortierung kehrt zu den
+  Ordnern zurück.
+- **Hervorhebung in der Bibliothek (BUG-107, BUG-108):** Die Zeile unter der Maus war in M5
+  weiß auf weiß, in Messa dunkelgrau auf dunkelgrau. Sie behält jetzt ihre Textfarbe und wird
+  leicht hinterlegt.
+- **Dialoge fester Größe (BUG-109):** behalten ihre Größe, wenn der Compositor sie verändert
+  (etwa beim Öffnen einer Ordnerauswahl); Knöpfe und Klickflächen passen dann zusammen. Unter
+  weston nicht nachgestellt, Bestätigung am echten System offen.
+- **Skin-Editor, Zoom der Vorschau (BUG-110):** Die Startstufe (z. B. 130 %) ist wieder
+  wählbar; bei jeder Stufe treffen Klicks, Rahmen und Ziehen die Elemente.
+- **Skin-Editor, verwendete Ressourcen (BUG-111):** folgen Verweisen über das
+  Ressourcenverzeichnis: Verzeichniseintrag, Bild, Bildsatz und DPI-Varianten, jeweils
+  anklickbar.
+
+### Neu
+
+- **Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“ (W-6).
+
 ## 0.14.2 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Lesezeichen speichern ihren Typ (`kind`, „podcast“ bzw. „radio“);

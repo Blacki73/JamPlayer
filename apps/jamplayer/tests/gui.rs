@@ -1251,6 +1251,17 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
         .glyph(15),
         MenuItem::separator(),
         MenuItem::submenu("sort", t("Sortieren", "Sort"), sort),
+        // W-6: Gruppen (alle offen: nur Einklappen verfügbar)
+        MenuItem::separator(),
+        MenuItem::new(
+            "groups.collapse",
+            t("Alle Gruppen einklappen", "Collapse all groups"),
+        ),
+        MenuItem::new(
+            "groups.expand",
+            t("Alle Gruppen ausklappen", "Expand all groups"),
+        )
+        .enabled(false),
     ];
     items
 }

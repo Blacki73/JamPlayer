@@ -953,9 +953,12 @@ impl Form {
     /// S10 (BUG-065): Schriftfarbe einer Bibliothekszeile aus der Stilgruppe (`RowColor*Text`,
     /// als Wert oder `ID`): fokussiert `RowColorFocusedText`, ausgewählt
     /// `RowColorSelectedText` bzw. `RowColorSelectedTextInactive` (jeweils die anderen
-    /// ersatzweise), unter der Maus `RowColorHoveredText`, sonst `RowColorText`; ohne diese
-    /// die Farbe der Schrift `Font`.
-    fn ml_text_color(&self, i: usize, font: u32, focus: bool, sel: bool, hover: bool) -> u32 {
+    /// ersatzweise), sonst `RowColorText`; ohne diese die Farbe der Schrift `Font`.
+    ///
+    /// BUG-107/108: Unter der Maus gilt die normale Textfarbe. `RowColorHoveredText` gehört zu
+    /// einem Hintergrund der überfahrenen Zeile, den keine Spec beschreibt (Rückfrage 545);
+    /// ohne ihn war der Text unlesbar (M5 weiß auf weiß, Messa dunkelgrau auf dunkelgrau).
+    fn ml_text_color(&self, i: usize, font: u32, focus: bool, sel: bool) -> u32 {
         const FOCUS: [&str; 3] = [
             "RowColorFocusedText",
             "RowColorSelectedText",
@@ -970,8 +973,6 @@ impl Form {
             &FOCUS
         } else if sel {
             &SEL
-        } else if hover {
-            &["RowColorHoveredText"]
         } else {
             &[]
         };
@@ -999,10 +1000,23 @@ impl Form {
 
     /// Fläche einer ausgewählten Zeile: Schriftfarbe mit Deckkraft 0x50 [Festlegung W2,
     /// Rückfrage 223]; Fokus als 1 Pixel Rahmen in der Schriftfarbe mit Deckkraft 0xA0.
-    fn ml_mark_row(ops: &mut Vec<Op>, row: Rect, area: Rect, color: u32, sel: bool, focus: bool) {
+    /// BUG-107/108: Zeile unter der Maus (nicht ausgewählt) mit Deckkraft 0x28 [Festlegung,
+    /// Rückfrage 545].
+    #[allow(clippy::too_many_arguments)]
+    fn ml_mark_row(
+        ops: &mut Vec<Op>,
+        row: Rect,
+        area: Rect,
+        color: u32,
+        sel: bool,
+        focus: bool,
+        hover: bool,
+    ) {
         let rgb = color & 0x00FF_FFFF;
         if sel {
             ops.push(Op::Fill(row, 0x5000_0000 | rgb, area));
+        } else if hover {
+            ops.push(Op::Fill(row, ML_HOVER_ALPHA | rgb, area));
         }
         if focus {
             let c = 0xA000_0000 | rgb;
@@ -1031,7 +1045,7 @@ impl Form {
         x0: i32,
     ) {
         let (base, [ol, _, or, _]) = self.ml_text_offsets(i, true);
-        let plain = self.ml_text_color(i, base.color, false, false, false);
+        let plain = self.ml_text_color(i, base.color, false, false);
         let mut y = area.y;
         for k in lib.scroll..lib.rows.len() {
             if y >= area.bottom() {
@@ -1039,10 +1053,10 @@ impl Form {
             }
             let row = Rect::new(area.x, y, area.w, rh);
             let (sel, focus) = (lib.is_selected(k), lib.focus == Some(k));
-            Self::ml_mark_row(ops, row, area, plain, sel, focus);
             let hover = self.library_hover == Some(crate::library::LibraryHit::Row(k));
+            Self::ml_mark_row(ops, row, area, plain, sel, focus, hover);
             let mut style = base.clone();
-            style.color = self.ml_text_color(i, base.color, focus, sel, hover);
+            style.color = self.ml_text_color(i, base.color, focus, sel);
             let mut x = x0;
             for c in 0..ML_COLUMNS.len() {
                 let w = crate::library::column_width(Some(lib), c);
@@ -1073,7 +1087,7 @@ impl Form {
         pitch: i32,
     ) {
         let (base, [ol, _, or, _]) = self.ml_text_offsets(i, false);
-        let plain = self.ml_text_color(i, base.color, false, false, false);
+        let plain = self.ml_text_color(i, base.color, false, false);
         let mut y = area.y;
         for k in lib.tree_scroll..lib.tree.len() {
             if y >= area.bottom() {
@@ -1082,11 +1096,11 @@ impl Form {
             let node = &lib.tree[k];
             let row = Rect::new(area.x, y, area.w, rh);
             let sel = lib.tree_selected == Some(k);
-            Self::ml_mark_row(ops, row, area, plain, sel, false);
-            // der gewählte Knoten ist zugleich der fokussierte
             let hover = self.library_hover == Some(crate::library::LibraryHit::TreeNode(k));
+            Self::ml_mark_row(ops, row, area, plain, sel, false, hover);
+            // der gewählte Knoten ist zugleich der fokussierte
             let mut style = base.clone();
-            style.color = self.ml_text_color(i, base.color, sel, sel, hover);
+            style.color = self.ml_text_color(i, base.color, sel, sel);
             let ind = ol + crate::library::TREE_INDENT * i32::from(node.depth);
             let tr = Rect::new(area.x + ind, y, (area.w - ind - or).max(0), rh);
             let clip = row.intersect(&area);
@@ -1402,6 +1416,10 @@ impl Form {
             .collect()
     }
 }
+
+/// BUG-107/108: Deckkraft der Fläche einer Bibliothekszeile unter der Maus (Schriftfarbe der
+/// Zeile) [Festlegung, Rückfrage 545].
+const ML_HOVER_ALPHA: u32 = 0x2800_0000;
 
 #[cfg(test)]
 mod tests {

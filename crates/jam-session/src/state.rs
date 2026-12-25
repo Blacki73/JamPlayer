@@ -179,6 +179,9 @@ struct PlaylistState {
     /// Kennung der Definition einer intelligenten Playlist (W5)
     #[serde(skip_serializing_if = "Option::is_none")]
     smart: Option<u64>,
+    /// BUG-106: Gruppen nach Album
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    group_by_album: bool,
     entries: Vec<EntryState>,
 }
 
@@ -505,6 +508,7 @@ impl Session {
                     name: p.name.clone(),
                     locked: p.is_locked(),
                     smart: p.smart,
+                    group_by_album: p.group_by_album,
                     entries: p.entries().iter().map(EntryState::from).collect(),
                 })
                 .collect(),
@@ -568,6 +572,7 @@ impl Session {
                 list.clear_history();
                 list.set_locked(p.locked);
                 list.smart = p.smart;
+                list.group_by_album = p.group_by_album;
             }
         }
         if let Some(a) = state.active.and_then(|i| self.playlists.all().get(i)) {

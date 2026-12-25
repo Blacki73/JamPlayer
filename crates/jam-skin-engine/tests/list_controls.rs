@@ -862,8 +862,10 @@ fn ml_table_uses_migrated_style_group() {
 /// S10 (BUG-065): Bibliothekslisten eines umgewandelten ACS4-Musters zeichnen den Zeilentext
 /// in `RowColorText` (Tabelle aus der alten `Style`/`ColorText`, Baum aus
 /// `StyleTreeListBackground`), den fokussierten bzw. gewählten Eintrag in
-/// `RowColorFocusedText` (als `ID` einer Farbressource bzw. als Wert) und die Zeile unter der
-/// Maus in `RowColorHoveredText` – nicht in der (weißen) Farbe der Schrift `Font`.
+/// `RowColorFocusedText` (als `ID` einer Farbressource bzw. als Wert) – nicht in der (weißen)
+/// Farbe der Schrift `Font`. BUG-107/108: Die Zeile unter der Maus behält `RowColorText` (nicht
+/// `RowColorHoveredText`, deren Hintergrund keine Spec beschreibt) und bekommt eine leichte
+/// Fläche in dieser Farbe.
 #[test]
 fn library_rows_use_row_text_colors() {
     if !fonts_present() {
@@ -977,8 +979,21 @@ fn library_rows_use_row_text_colors() {
     let y1 = rows.iter().find(|(_, k)| k == "t1").unwrap().0;
     f.pointer_move(150, y1 + 2);
     let c = colors(&f);
-    assert!(has(&c, "t1", 0x00_C000), "unter der Maus");
+    assert!(has(&c, "t1", 0x80_8080), "unter der Maus: Zeilentext");
+    assert!(!has(&c, "t1", 0x00_C000), "nicht RowColorHoveredText");
+    let bg = |c: &std::collections::BTreeMap<String, Vec<(u8, u8, u8)>>| {
+        let px = &c["t1"];
+        let mut v = px.clone();
+        v.sort_unstable();
+        // häufigster Wert = Zeilenhintergrund
+        v.chunk_by(|a, b| a == b)
+            .max_by_key(|g| g.len())
+            .map(|g| g[0])
+            .unwrap()
+    };
+    let hot = bg(&c);
     f.pointer_leave();
     let c = colors(&f);
     assert!(has(&c, "t1", 0x80_8080) && !has(&c, "t1", 0x00_C000));
+    assert_ne!(bg(&c), hot, "Fläche unter der Maus");
 }

@@ -756,6 +756,17 @@ pub fn clamp_size(
     (one(size.0, min.0, max.0), one(size.1, min.1, max.1))
 }
 
+/// BUG-109: Größe, die ein Fenster fester Größe (Mindest- = Höchstgröße) erneut erbitten
+/// soll, wenn es logisch `actual` groß ist; `None` bei passender Größe (±1 px Rundung) oder
+/// veränderbarem Fenster.
+pub fn fixed_size_mismatch(spec: &ExtraSpec, actual: (u32, u32)) -> Option<(u32, u32)> {
+    let fixed = spec.max_size == (Some(spec.min_size.0), Some(spec.min_size.1))
+        && spec.min_size.0 > 0
+        && spec.min_size.1 > 0;
+    let off = actual.0.abs_diff(spec.min_size.0) > 1 || actual.1.abs_diff(spec.min_size.1) > 1;
+    (fixed && off).then_some(spec.min_size)
+}
+
 /// Größte Fensterseite, die an winit geht; steht auch für „unbegrenzt“. Wayland überträgt
 /// Größen als `i32` (negative Werte sind ein Protokollfehler, BUG-010), X11 als 32-Bit-Werte;
 /// 16384 liegt weit über jedem Bildschirm und unter allen Grenzen.
@@ -1808,7 +1819,12 @@ impl<C: WindowContent> App<C> {
         let ls = self.extras[i].window.lsize();
         let ws = self.extras[i].window.surface_size();
         let window = (ws.width.max(1), ws.height.max(1));
-        let Some(surface) = self.content.render_extra(key, (ls.width, ls.height)) else {
+        // BUG-109: wie beim Hauptfenster in den Grenzen des Fensters zeichnen – ein Dialog
+        // fester Größe bleibt so gezeichnet, wie er Mausereignisse auswertet, auch wenn der
+        // Compositor eine andere Größe vorgibt
+        let spec = &self.extras[i].spec;
+        let size = clamp_size((ls.width, ls.height), spec.min_size, spec.max_size);
+        let Some(surface) = self.content.render_extra(key, size) else {
             return Ok(());
         };
         let surface = surface.into_device(pct());
@@ -1852,6 +1868,13 @@ impl<C: WindowContent> App<C> {
                 return;
             }
             WindowEvent::SurfaceResized(_) => {
+                // BUG-109: Dialog fester Größe – vom Compositor anders gesetzt (etwa nach
+                // einem Auswahldialog): die eigene Größe erneut erbitten
+                let e = &self.extras[i];
+                let ls = e.window.lsize();
+                if let Some(want) = fixed_size_mismatch(&e.spec, (ls.width, ls.height)) {
+                    let _ = e.window.request_surface_size(sized(want.0, want.1));
+                }
                 self.extras[i].window.request_redraw();
                 return;
             }
@@ -2721,6 +2744,36 @@ pub fn run<C: WindowContent>(content: C) -> Result<C, WindowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-109: Dialoge fester Größe zeichnen in ihrer Größe und erbitten sie erneut, wenn der
+    /// Compositor sie verändert; veränderbare Fenster folgen.
+    #[test]
+    fn fixed_dialogs_keep_their_size() {
+        let fixed = ExtraSpec {
+            size: (580, 450),
+            min_size: (580, 450),
+            max_size: (Some(580), Some(450)),
+            ..ExtraSpec::default()
+        };
+        assert_eq!(fixed_size_mismatch(&fixed, (580, 450)), None);
+        assert_eq!(fixed_size_mismatch(&fixed, (581, 451)), None);
+        assert_eq!(fixed_size_mismatch(&fixed, (1160, 900)), Some((580, 450)));
+        assert_eq!(fixed_size_mismatch(&fixed, (446, 346)), Some((580, 450)));
+        assert_eq!(
+            clamp_size((1160, 900), fixed.min_size, fixed.max_size),
+            (580, 450)
+        );
+        let free = ExtraSpec {
+            size: (400, 300),
+            min_size: (200, 100),
+            ..ExtraSpec::default()
+        };
+        assert_eq!(fixed_size_mismatch(&free, (800, 600)), None);
+        assert_eq!(
+            clamp_size((800, 600), free.min_size, free.max_size),
+            (800, 600)
+        );
+    }
 
     /// BUG-099: logische Größe vor einem Wechsel des Systemfaktors (Wayland: Fenster betritt
     /// eine Ausgabe mit Faktor 2; winit schlägt die Größe des Compositors · 2 vor).

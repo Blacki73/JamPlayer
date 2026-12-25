@@ -390,6 +390,12 @@ impl FormWindow {
                 .enabled(selected),
             MenuItem::separator(),
             MenuItem::submenu("sort", tr("menu.sort"), sort_items(any)).enabled(any),
+            // W-6: alle Gruppen zu- bzw. aufklappen
+            MenuItem::separator(),
+            MenuItem::new("groups.collapse", tr("menu.groups.collapse"))
+                .enabled(ui.collapsed.iter().any(|c| !c)),
+            MenuItem::new("groups.expand", tr("menu.groups.expand"))
+                .enabled(ui.collapsed.iter().any(|&c| c)),
         ];
         // R4 (W2): Podcast-Folgen als gehört bzw. nicht gehört markieren
         let eps = self.pc_menu_episodes();
@@ -838,6 +844,12 @@ impl FormWindow {
                 r.redraw = true;
             }
             "quit" => r.close = true,
+            // W-6
+            "groups.collapse" | "groups.expand" => {
+                r.redraw = self
+                    .list_form_mut()
+                    .key_playlist_collapse_all(id == "groups.collapse");
+            }
             "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"
             | "sort.album" | "sort.folder" | "sort.filename" | "sort.duration" | "sort.reverse"
             | "sort.shuffle" => {
@@ -1037,6 +1049,9 @@ impl FormWindow {
         };
         if let Err(e) = res {
             eprintln!("Playlist nicht geändert: {e}");
+        } else if id.starts_with("sort.") && id != "sort.reverse" {
+            // BUG-106: nach Album sortiert → Gruppen nach Album; andere Sortierung → Ordner
+            list.group_by_album = id == "sort.album";
         }
         s.refresh();
         self.update();

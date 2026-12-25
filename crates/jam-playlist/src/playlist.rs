@@ -53,6 +53,9 @@ pub struct Playlist {
     pub name: String,
     /// Kennung der Definition, wenn dies eine intelligente Playlist ist (W5).
     pub smart: Option<u64>,
+    /// BUG-106: Gruppen nach Album (aus den Tags) statt nach Ordner – gesetzt durch
+    /// „Sortieren nach Album“, aufgehoben durch eine andere Sortierung bzw. Mischen.
+    pub group_by_album: bool,
     locked: bool,
     entries: Vec<Entry>,
     next_entry: u64,
@@ -79,6 +82,7 @@ impl Playlist {
             id,
             name: name.into(),
             smart: None,
+            group_by_album: false,
             locked: false,
             entries: Vec::new(),
             next_entry: 1,

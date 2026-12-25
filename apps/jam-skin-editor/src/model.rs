@@ -126,6 +126,41 @@ pub struct SkinModel {
     pub resources: Vec<ResEntry>,
     /// Neuer Skin ohne Datei (Z6): Speichern fragt nach dem Ort
     pub untitled: bool,
+    /// BUG-111: Ressourcen-Verzeichnis des Schemas (`skin-resources.md` §1)
+    pub directory: jam_skin_engine::resources::Resources,
+}
+
+/// BUG-111: Glied der Kette einer Bildeigenschaft: Element → Verzeichniseintrag(e) →
+/// Bildressource → Bildsatz → DPI-Varianten (`skin-resources.md` §4.1, `skin-dpi.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChainStep {
+    /// Verzeichniseintrag: ID, Klasse, Zusatzattribute (`Scalable=1` …)
+    Entry {
+        id: String,
+        class: String,
+        attrs: Vec<(String, String)>,
+    },
+    /// Bildressource (Index; `None` = Name ohne Ressource)
+    Image { name: String, index: Option<usize> },
+    /// Bildsatz (Index)
+    ImageSet { name: String, index: usize },
+    /// Variante eines Bildsatzes (dpi, Name, Index; `None` = fehlt)
+    Variant {
+        dpi: u32,
+        name: String,
+        index: Option<usize>,
+    },
+}
+
+impl ChainStep {
+    /// Ressource, zu der ein Klick springt (Verzeichniseintrag: seine Bildressource).
+    pub fn target(&self) -> Option<usize> {
+        match self {
+            ChainStep::Entry { .. } => None,
+            ChainStep::Image { index, .. } | ChainStep::Variant { index, .. } => *index,
+            ChainStep::ImageSet { index, .. } => Some(*index),
+        }
+    }
 }
 
 /// Ruhebild eines Formulars wie `skin-render` (Anfangsgröße, Ruhezustand, mit Text).
@@ -256,6 +291,7 @@ impl SkinModel {
             tree: Vec::new(),
             resources: Vec::new(),
             untitled: false,
+            directory: Default::default(),
         };
         m.rebuild();
         Ok(m)
@@ -321,8 +357,113 @@ impl SkinModel {
             });
         }
         self.forms = forms;
+        self.directory = edit::schema_index(&self.skin)
+            .and_then(|i| edit::read_doc(&self.skin.resources[i].data))
+            .map(|(_, root)| {
+                jam_skin_engine::resources::Resources::from_schema(&root, &mut Vec::new())
+            })
+            .unwrap_or_default();
         self.tree = self.build_tree();
         self.resources = self.build_resources();
+    }
+
+    /// BUG-111: Ketten der Bildeigenschaften des Elements `element` im Formular `form`, die
+    /// über das Ressourcen-Verzeichnis gehen (`link=`): (Eigenschaft, Glieder).
+    pub fn texture_chains(&self, form: &str, element: &str) -> Vec<(String, Vec<ChainStep>)> {
+        let Some(f) = self.forms.iter().find(|f| f.name == form) else {
+            return Vec::new();
+        };
+        let mut v = Vec::new();
+        collect_values(&f.layout, None, "", &mut v);
+        v.into_iter()
+            .filter(|(e, _, _)| e.as_deref() == Some(element))
+            .filter_map(|(_, prop, val)| {
+                let chain = self.chain_of(val.trim());
+                (!chain.is_empty()).then_some((prop, chain))
+            })
+            .collect()
+    }
+
+    /// BUG-111: Kette ab der Verzeichnis-ID `id` (leer, wenn `id` kein Texturen-Eintrag ist).
+    /// Zyklen enden wie in der Engine (`skin-resources.md` §2).
+    pub fn chain_of(&self, id: &str) -> Vec<ChainStep> {
+        use jam_skin_engine::resources::{ResourceClass, TextureRef};
+        let mut out = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut image = None;
+        let mut cur = Some(id.to_owned());
+        while let Some(link) = cur.take() {
+            if seen.contains(&link) {
+                break;
+            }
+            let Some(e) = self
+                .directory
+                .get(&link)
+                .filter(|e| e.class() == ResourceClass::Texture)
+            else {
+                break;
+            };
+            seen.push(link.clone());
+            let t = TextureRef::parse(&e.resource);
+            out.push(ChainStep::Entry {
+                id: e.id.clone(),
+                class: e.class_name.clone(),
+                attrs: t.attrs.clone(),
+            });
+            // weiterer Eintrag vor eigenem Bild (wie `Resources::resolve_texture`)
+            if t.value.is_some() {
+                image = t.value.clone();
+            }
+            cur = t.link;
+        }
+        if out.is_empty() {
+            return out;
+        }
+        // eine erreichbare Bildangabe: die des letzten Eintrags, der eine nennt
+        let Some(name) = image else {
+            return out;
+        };
+        let img = self.skin.resources.iter().position(|r| {
+            matches!(r.kind, ResourceKind::Image | ResourceKind::Bitmap)
+                && refers_to(&name, &r.name)
+        });
+        out.push(ChainStep::Image {
+            name: img.map_or(name.clone(), |i| self.skin.resources[i].name.clone()),
+            index: img,
+        });
+        let set = img
+            .and_then(|i| crate::tex::image_set(&self.skin, i).map(|(si, _)| si))
+            .or_else(|| {
+                self.skin
+                    .resources
+                    .iter()
+                    .position(|r| r.kind == ResourceKind::ImageSet && refers_to(&name, &r.name))
+            });
+        if let Some(si) = set {
+            out.push(ChainStep::ImageSet {
+                name: self.skin.resources[si].name.clone(),
+                index: si,
+            });
+            let mut vars = jam_skin_format::xml::read_any(&self.skin.resources[si].data)
+                .ok()
+                .and_then(|(_, d)| d.into_single_root().ok())
+                .and_then(|el| jam_skin_format::xml::ImageSet::from_element(&el).ok())
+                .map(|s| s.variants)
+                .unwrap_or_default();
+            vars.sort_by_key(|v| v.dpi);
+            for v in vars {
+                let index = self.skin.resources.iter().position(|r| {
+                    matches!(r.kind, ResourceKind::Image | ResourceKind::Bitmap)
+                        && r.name.eq_ignore_ascii_case(v.image.trim())
+                });
+                out.push(ChainStep::Variant {
+                    dpi: v.dpi,
+                    name: v.image.trim().to_owned(),
+                    index,
+                });
+            }
+        }
+        out
     }
 
     fn build_tree(&self) -> Vec<TreeEntry> {
@@ -394,6 +535,32 @@ impl SkinModel {
         }
         let fonts = FontDb::from_skin(&self.skin);
         let forms: Vec<String> = self.forms.iter().map(|f| f.name.clone()).collect();
+        // BUG-111: Verweise von Elementen über das Verzeichnis (Ressource → Verwendung)
+        let mut chains: std::collections::HashMap<String, Vec<ChainStep>> =
+            std::collections::HashMap::new();
+        let mut via: Vec<(usize, Use)> = Vec::new();
+        for (f, e, p, v) in &values {
+            if !f.as_ref().is_some_and(|f| forms.contains(f)) || e.is_none() {
+                continue;
+            }
+            let chain = chains
+                .entry(v.trim().to_owned())
+                .or_insert_with(|| self.chain_of(v.trim()));
+            let Some(ChainStep::Entry { id, .. }) = chain.first() else {
+                continue;
+            };
+            let property = format!("{p} → {id}");
+            for t in chain.iter().filter_map(ChainStep::target) {
+                let u = Use {
+                    form: f.clone(),
+                    element: e.clone(),
+                    property: property.clone(),
+                };
+                if !via.iter().any(|(i, x)| *i == t && *x == u) {
+                    via.push((t, u));
+                }
+            }
+        }
         let literals = crate::res::script_literals(&self.skin);
         self.skin
             .resources
@@ -424,6 +591,11 @@ impl SkinModel {
                         element: e.clone(),
                         property: p.clone(),
                     })
+                    .chain(
+                        via.iter()
+                            .filter(|(i, _)| *i == index)
+                            .map(|(_, u)| u.clone()),
+                    )
                     .collect();
                 let possibly = if uses.is_empty() {
                     crate::res::possibly_used(&self.skin, index, &forms, &literals)

@@ -295,6 +295,20 @@ impl Chooser {
     }
 }
 
+/// `v · num / den`, gerundet (BUG-110).
+fn scale_div(v: i32, num: i64, den: i64) -> i32 {
+    if num == den || den == 0 {
+        return v;
+    }
+    let p = i64::from(v) * num;
+    let q = if p >= 0 {
+        (p + den / 2) / den
+    } else {
+        (p - den / 2) / den
+    };
+    q.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
 /// BUG-105: Endungen der Skins, die der Editor öffnet (`.jamps` zuerst).
 pub const SKIN_EXTENSIONS: [&str; 5] = ["jamps", "acs5", "acs4", "acs3", "acs"];
 
@@ -483,6 +497,10 @@ pub struct Editor {
     /// D5 (`ui-scaling.md` §6): Skalierung der Vorschau in Prozent; `None` = Faktor des
     /// Editorfensters
     pub preview_scale: Option<u16>,
+    /// BUG-110: Faktor des Editorfensters in Prozent für die Umrechnung der Vorschau
+    /// (`None` = der der Fensterschicht; gesetzt in Tests, die nicht den gemeinsamen Faktor
+    /// verstellen dürfen)
+    pub ui_pct: Option<u16>,
     /// Zwischenablage (Z6; in Tests nur lokal)
     pub clip: jam_desktop::clipboard::Clipboard,
     /// BUG-081: Breite der rechten Spalte (gewünscht; begrenzt in [`Areas::with`])
@@ -554,6 +572,7 @@ impl Editor {
             bar_drag: None,
             grid: true,
             preview_scale: None,
+            ui_pct: None,
             look,
             palette,
             mods: KeyModifiers::default(),
@@ -1017,6 +1036,16 @@ impl Editor {
                     out.push(InspLine::Title(section_title(&s)));
                     out.extend(s.rows.into_iter().map(InspLine::Prop));
                 }
+                // BUG-111: Ketten über das Ressourcen-Verzeichnis
+                let chains = if e.name.is_empty() {
+                    Vec::new()
+                } else {
+                    m.texture_chains(&f.name, &e.name)
+                };
+                let in_chain: Vec<usize> = chains
+                    .iter()
+                    .flat_map(|(_, c)| c.iter().filter_map(|s| s.target()))
+                    .collect();
                 // verwendete Ressourcen (Sprung in die Ressourcenliste)
                 let used: Vec<&crate::model::ResEntry> = m
                     .resources
@@ -1029,11 +1058,30 @@ impl Editor {
                             })
                     })
                     .collect();
+                let mut all = in_chain.clone();
+                all.extend(used.iter().map(|r| r.index));
+                all.sort_unstable();
+                all.dedup();
                 out.push(InspLine::Title(trf(
                     "insp.uses_res",
-                    &[("n", &used.len().to_string())],
+                    &[("n", &all.len().to_string())],
                 )));
-                for r in used {
+                for (prop, chain) in &chains {
+                    // Verzeichniseintrag springt zur Bildressource der Kette
+                    let image = chain.iter().find_map(|s| match s {
+                        crate::model::ChainStep::Image { index, .. } => *index,
+                        _ => None,
+                    });
+                    for (k, step) in chain.iter().enumerate() {
+                        let label = if k == 0 { prop.clone() } else { String::new() };
+                        let (text, target) = chain_line(step, image);
+                        out.push(match target {
+                            Some(t) => InspLine::Link(label, text, Jump::Resource(t)),
+                            None => InspLine::Text(label, text),
+                        });
+                    }
+                }
+                for r in used.into_iter().filter(|r| !in_chain.contains(&r.index)) {
                     let props: Vec<&str> = r
                         .uses
                         .iter()
@@ -1186,27 +1234,71 @@ impl Editor {
     /// D5: Stufen der Skalierung der Vorschau.
     pub const PREVIEW_SCALES: [u16; 5] = [100, 125, 150, 175, 200];
 
+    /// BUG-110: Faktor des Editorfensters in Prozent.
+    pub fn window_pct(&self) -> u16 {
+        self.ui_pct.unwrap_or_else(jam_render::ui_scale_pct)
+    }
+
     /// D5: gewählte Skalierung der Vorschau (Vorgabe: Faktor des Editorfensters).
     pub fn preview_pct(&self) -> u16 {
-        self.preview_scale.unwrap_or_else(jam_render::ui_scale_pct)
+        self.preview_scale.unwrap_or_else(|| self.window_pct())
     }
 
     /// D5: Vorschau skaliert (anders als das Editorfenster)? Dann zeigt sie das skalierte
-    /// Ruhebild und nimmt keine Bearbeitung mit der Maus an.
+    /// Ruhebild. BUG-110: Bearbeiten mit der Maus geht auch dann ([`Editor::to_skin`]).
     pub fn preview_scaled(&self) -> bool {
-        self.preview_pct() != jam_render::ui_scale_pct()
+        self.preview_pct() != self.window_pct()
+    }
+
+    /// BUG-110: wählbare Stufen – die festen und die Stufe des Editorfensters (Start, z. B.
+    /// 130 %), aufsteigend.
+    pub fn preview_scales(&self) -> Vec<u16> {
+        let mut v = Self::PREVIEW_SCALES.to_vec();
+        v.push(self.window_pct());
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     /// D5: nächste Stufe (ringsum).
     pub fn next_preview_scale(&mut self) {
         let cur = self.preview_pct();
-        let next = Self::PREVIEW_SCALES
-            .iter()
-            .copied()
-            .find(|&p| p > cur)
-            .unwrap_or(Self::PREVIEW_SCALES[0]);
+        let all = self.preview_scales();
+        let next = all.iter().copied().find(|&p| p > cur).unwrap_or(all[0]);
         self.preview_scale = Some(next);
         self.pdrag = None;
+    }
+
+    /// BUG-110: Abstand in der Vorschau (logische Pixel des Editorfensters) → Skin-Pixel.
+    /// Fenster-Skalierung s und Vorschau-Zoom z wirken je genau einmal: Gerätepixel =
+    /// logisch · s, Skin = Gerät / z.
+    pub fn to_skin(&self, v: i32) -> i32 {
+        scale_div(
+            v,
+            i64::from(self.window_pct()),
+            i64::from(self.preview_pct()),
+        )
+    }
+
+    /// BUG-110: Skin-Pixel → logische Pixel der Vorschau (Umkehrung von [`Editor::to_skin`]).
+    pub fn to_view(&self, v: i32) -> i32 {
+        scale_div(
+            v,
+            i64::from(self.preview_pct()),
+            i64::from(self.window_pct()),
+        )
+    }
+
+    /// BUG-110: Rechteck in Skin-Pixeln → Rechteck in der Vorschau (mit Ursprung).
+    pub fn view_rect(&self, r: Rect) -> Rect {
+        let (ox, oy) = self.preview_origin();
+        let (x, y) = (self.to_view(r.x), self.to_view(r.y));
+        Rect::new(
+            x + ox,
+            y + oy,
+            self.to_view(r.x + r.w) - x,
+            self.to_view(r.y + r.h) - y,
+        )
     }
 
     /// D5: skaliertes Ruhebild des aktuellen Formulars bereitstellen.
@@ -2166,6 +2258,48 @@ pub fn default_text(d: &Dflt) -> (String, bool) {
 }
 
 /// Art einer Ressource für die Anzeige.
+/// BUG-111: Zeile eines Glieds der Kette (Text, Sprungziel).
+fn chain_line(step: &crate::model::ChainStep, image: Option<usize>) -> (String, Option<usize>) {
+    use crate::model::ChainStep as S;
+    use jam_skin_format::ResourceKind as R;
+    match step {
+        S::Entry { id, class, attrs } => {
+            let mut extra = vec![class.clone()];
+            extra.extend(attrs.iter().map(|(k, v)| format!("{k}={v}")));
+            (
+                trf(
+                    "insp.chain.entry",
+                    &[("id", id), ("info", &extra.join(", "))],
+                ),
+                image,
+            )
+        }
+        S::Image {
+            name,
+            index: Some(i),
+        } => (format!("{name} ({})", kind_label(R::Image)), Some(*i)),
+        S::Image { name, index: None }
+        | S::Variant {
+            name, index: None, ..
+        } => (trf("insp.chain.missing", &[("name", name)]), None),
+        S::ImageSet { name, index } => (
+            format!("{name} ({})", kind_label(R::ImageSet)),
+            Some(*index),
+        ),
+        S::Variant {
+            dpi,
+            name,
+            index: Some(i),
+        } => (
+            trf(
+                "insp.chain.variant",
+                &[("dpi", &dpi.to_string()), ("name", name)],
+            ),
+            Some(*i),
+        ),
+    }
+}
+
 pub fn kind_label(k: jam_skin_format::ResourceKind) -> &'static str {
     use jam_skin_format::ResourceKind as R;
     match k {
