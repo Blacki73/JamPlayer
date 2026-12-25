@@ -978,3 +978,46 @@ Vorlage:
 - Nachher (521 Dateien): Leerlauf 7,8 ms (Bibliothek 5,0), Überfahren 7,2 ms, Rad 7,6 ms, Klick Zeile 7,6 ms, Klick Baum 8,2 ms, Gruppierungswechsel längstens 22 ms (jeweils beide Fenster neu gezeichnet). Synthetisch (`bench_e_library_input`, Testskin): bei 50 000 Einträgen Bild nach Eingabe 1,0–1,8 ms (vorher 11–15 ms), Gruppierung längstens 21 ms; bei 100 000: 1,0–1,8 ms bzw. 45 ms.
 - Grenze: Der erste Aufbau der Ansicht läuft weiter in der Ereignisschleife (50 000: 150 ms, 100 000: 300 ms); die Wiedergabe läuft in eigenem Faden und stockt dabei nicht.
 - Tests: jam-render `fast_paths_match_per_pixel_blend`, hint.rs `caches_match_uncached`, tabs.rs `ellipsis_bisection_matches_linear`; Messungen `bench_e_library_input`, `bench_f_library_files` (`make bench-library`).
+
+## BUG-086 – M5: „Playlist abdocken“ dockt die Musikbibliothek ab
+- Status: offen (Prüfliste 0.14.0, Projektinhaber, 2026-12-25)
+- Befund: Mit M5 dockt der Befehl/Knopf „Playlist abdocken“ die eingebettete Bibliothek (`ml`) ab, „andocken“ dockt sie wieder an. Die Playlist (`playlistframe`) lässt sich gar nicht mehr abdocken.
+- Vermutung [UNBESTÄTIGT]: Seit N7 (Bibliothek an `MLTable`/`MLGroupingTree` erkannt, verschachtelte Suche in `docked_form_named*`) findet die Suche nach dem abzudockenden Formular das falsche eingedockte Formular, z. B. das erste statt `playlistframe`.
+- Erwartet: Abdocken/Andocken wirkt auf das im Befehl genannte Formular; die Bibliothek nur über ihren eigenen Befehl.
+
+## BUG-087 – Bibliothek: Bildlaufleisten fehlen
+- Status: offen (Prüfliste 0.14.0)
+- Befund: In der Bibliothek fehlt in beiden Listenbereichen (Gruppierungsbaum und Tabelle) eine Bildlaufleiste. Der Projektinhaber testet vor allem mit JAM Dark; in M5 bitte ebenfalls prüfen.
+- Erwartet: senkrechte (und bei Bedarf waagerechte) Bildlaufleiste nach dem Skin (`ScrollBar`-Stil des Skins bzw. Rückfall), mit Ziehen, Klick in die Bahn und Mausrad.
+
+## BUG-088 – Skin-Editor: Schrift klein und unsauber
+- Status: offen (Prüfliste 0.14.0; Desktop 4K, Skalierung 130 %)
+- Befund: Die Schrift der Oberfläche des Skin-Editors sieht „komisch“ aus und ist sehr klein.
+- Vermutung [UNBESTÄTIGT]: Der Editor übernimmt den Skalierungsfaktor nicht (`ui-scaling.md`: ein Faktor, auch für den Editor) und/oder zeichnet seine Oberflächenschrift ohne Hinting/Glättung.
+
+## BUG-089 – Wiederandocken durch Ziehen wirkt nicht
+- Status: offen (Prüfliste 0.14.0, Punkt „Wiederandocken durch Ziehen“)
+- Befund: Ein abgedocktes Fenster lässt sich nicht durch Ziehen auf seinen Andockbereich wieder andocken (vgl. BUG-074/084).
+
+## BUG-090 – Bibliothek: Spaltenbreiten nicht veränderbar
+- Status: offen (Projektinhaber, 2026-12-25)
+- Erwartet: Ziehen an der Trennlinie zwischen zwei Spaltenköpfen ändert die Breite (Mauszeiger ↔, Mindestbreite); Breiten bleiben je Ansicht in der Sitzung erhalten (wie `library_columns`).
+
+## BUG-091 – „Über“-Dialog friert Player und Dialog ein
+- Status: offen, **schwer** (Projektinhaber, 2026-12-25)
+- Befund: Nach dem Öffnen von „Über“ reagieren weder der Dialog noch der Player.
+- Vermutung [UNBESTÄTIGT]: seit dem Logo im Über-Dialog (BUG-080) – z. B. Endlosschleife beim Skalieren/Zeichnen des Logos oder modale Schleife ohne Ereignisverarbeitung.
+
+## BUG-092 – Wiederholen und Zufall wirken erst beim nächsten Titel
+- Status: offen (Projektinhaber, 2026-12-25)
+- Befund: Nach Klick auf Wiederholen/Zufall ändert sich das Verhalten (bzw. die Anzeige) erst, wenn der nächste Titel beginnt.
+- Erwartet: Knopfzustand sofort; die neue Einstellung gilt sofort für die Wahl des nächsten Titels (auch bei „Weiter“ von Hand) und für das Ende des laufenden Titels. [UNBESTÄTIGT, ob die Anzeige oder die Wirkung verzögert ist – bitte beides prüfen.]
+
+## BUG-093 – Equalizer: Auswahlliste zeigt immer „User defined preset“
+- Status: offen (Projektinhaber, 2026-12-25)
+- Erwartet: Die Auswahl zeigt den Namen der gewählten Vorgabe; erst wenn ein Regler danach von Hand verändert wird, „benutzerdefiniert“.
+
+## BUG-094 – JAM Dark: mehrspurige Pegelanzeige gewünscht
+- Status: Wunsch (Projektinhaber, 2026-12-25)
+- Wunsch: rechts nicht nur die Links/Rechts-Pegelanzeige, sondern eine mehrspurige (Frequenzband-)Anzeige.
+- Entscheidung Spec-Team: ACS5 hat dafür `SpectrumDisplay`; JAM Dark bekommt rechts neben dem Info-Block eine Spektrumanzeige (z. B. 24–32 Bänder, Farben des Themes) und behält die schmale L/R-Anzeige `jam.LevelMeter` daneben. Vorteil: Die Spektrumanzeige ist ACS5 und wirkt auch in der exportierten Fassung.

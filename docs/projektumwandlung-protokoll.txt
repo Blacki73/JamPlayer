@@ -6156,3 +6156,6 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t14-rel (Freigabe 0.14.0 vorbereitet). make dist in /workspace neu gebaut (AppImage meldet
             „JAM|Player 0.14.0“, SIGTERM sauber). JAM Dark 0.14.0 als ACS5 in AIMP geprüft: Startzustände
             und dunkle Bibliothekslisten in Ordnung (BUG-077).
+
+2026-12-25  Prüfliste 0.14.0 vom Projektinhaber: Anzeigename, M5-Bibliothek, Spaltenköpfe, Skalierungsschrift,
+            Logo, Skin-Editor ok; neue Funde BUG-086 bis BUG-094; Freigabe zurückgestellt, Plan N9.
