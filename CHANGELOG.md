@@ -75,6 +75,7 @@ und das eigene Skinformat `.jamps` (J1–J4), dazu Rückmeldungen zu 0.12.0 (D0a
 
 ### Bekannte Grenzen
 
+- JAM Dark als ACS5 in AIMP: Bibliothekslisten hell, Nebenfenster beim ersten Laden offen (BUG-077); in JamPlayer nicht betroffen.
 - Ein Faktor gilt für alle Fenster, nämlich der des Hauptfensters; bei Bildschirmen mit
   verschiedenen Faktoren folgen die übrigen Fenster dem Hauptfenster (Rückfrage 527).
 - Textmaße (Kürzen, „…“, Lauftext) werden logisch gemessen; Bitmap-Schriften und Schatten

@@ -6037,3 +6037,7 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             oder Editor; Noto Sans liegt als OFL-1.1-NotoSans in beiden Paketformaten, check-dist
             prüft es). make audit ohne Funde (Hinweise „unmaintained“ ohne Behebung), make msrv grün.
             Angepasste Tests: deskint.rs (Beispielpfad des AppImage auf 0.13.0).
+
+2026-12-25  Merge t13-rel (Freigabe 0.13.0 vorbereitet; make ci grün, 1358 Tests). make dist in /workspace: 4 Pakete
+            0.13.0. Rauchtest AppImage: erster Start mit JAM Dark 560×230, kill → gespeichert. ACS5-Export von
+            JAM Dark lädt in AIMP 5.40 (Kompatibilität ok), Abweichungen als BUG-077 (bekannte Grenze).

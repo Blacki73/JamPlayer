@@ -887,3 +887,11 @@ Vorlage:
 - **Abdocken geschieht durch Ziehen** des Playlist-Kopfs (Reiterleiste „Default“) aus dem Hauptfenster heraus; ein Knopf ist nicht nötig. Messa: Hauptfenster 562×647 → **562×247** (verkleinert um den Playlist-Bereich), abgedockte Playlist als eigenes Fenster „Playlist“ 562×412 mit Kopf „PLAYLIST“, Maximieren- und Schließen-Knopf (`spec-ref/shots/u-b.png`, `u-c.png`).
 - **Maximieren** in der abgedockten Playlist wirkt auf das Playlist-Fenster (es rückt auf −3,−3 und schaltet in den maximierten Zustand, Kopf ändert sich), nicht auf das Hauptfenster (`u-d.png`; Xvfb ohne Fensterverwaltung ändert die Größe nicht).
 - **M5:** Ziehen des Playlist-Reiterkopfs dockt die Playlist ebenso ab (Fenster „Playlist“ 290×345, Kopf mit Maximieren/Schließen); das Hauptfenster behält 752×511, die Bibliothek nimmt die frei gewordene Breite ein (`m5-c.png`). BUG-074 ist also ein Fehler von JamPlayer.
+
+## BUG-077: JAM Dark als ACS5 in AIMP: Bibliothekslisten hell, Nebenfenster beim Start offen
+- Status: offen, bekannte Grenze 0.13.0 (gefunden vom Spec-Team am 2026-12-25)
+- Komponente(n): themes/jamdark (Skin-Daten), ACS5-Export (`strip_for_acs5`)
+- Befund: Die ACS5-Fassung von JAM Dark (Export mit `jam-skin-format`, `jam.LevelMeter` entfernt) lädt in AIMP 5.40 ohne Fehlermeldung (Kompatibilität grundsätzlich gegeben, `spec-ref/shots/jd-aimp-a.png`). Abweichungen:
+  1. Gruppierungsbaum und Tabelle der Bibliothek haben in AIMP einen **weißen** Grund mit hellen Streifen; JamPlayer zeichnet sie dunkel. Der Skin verlässt sich auf Vorgaben von JamPlayer statt die Farben (`Style`/`StyleTreeList`: BackgroundColor, RowColor1/2 …) selbst zu setzen.
+  2. Equalizer, Musikbibliothek und Infobox sind in AIMP beim ersten Laden **sichtbar**; in JamPlayer nicht.
+- Erwartet: Alle Farben und Startzustände ausdrücklich im Skin; die ACS5-Fassung sieht in AIMP wie in JamPlayer aus (bis auf die Pegelanzeige).
