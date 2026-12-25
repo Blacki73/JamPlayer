@@ -177,7 +177,14 @@ Reihenfolge, Familienname ohne Groß- und Kleinschreibung:
   sonst künstlich verbreitert [UNBESTÄTIGT]. Kursiv sinngemäß.
 - **Fehlendes Zeichen (v0.18, beobachtet; ersetzt „nichts zeichnen“):** Fehlt der gewählten
   Schrift ein Zeichen, wird ihre Ersatzglyphe (Glyphe 0, `.notdef`) gezeichnet, meist ein
-  Kästchen. Es gibt **keinen** Rückgriff auf andere Schriften.
+  Kästchen. Für **Symbolschriften** gibt es **keinen** Rückgriff auf andere Schriften.
+- **Ersatzschrift (v0.24, Antwort 537):** Bei Textschriften (nicht Symbolschriften) werden
+  Zeichenfolgen ohne Glyphe in der gewählten Schrift **je Zeichen** in einer Systemschrift
+  gesetzt, die sie hat (bevorzugt DejaVu Sans, Liberation Sans, Noto Sans, Noto Sans Symbols);
+  Größe und Grundlinie wie die gewählte Schrift, der übrige Text bleibt in der gewählten Schrift.
+  Hat keine Schrift das Zeichen, `.notdef` der gewählten Schrift. Symbolschrift = Schrift mit
+  Symbol-Zeichensatz oder ohne Glyphen für `A`–`Z` [UNBESTÄTIGT als Kriterium; entspricht der
+  Windows-Schriftverknüpfung, die Symbolschriften ausnimmt].
   - Beobachtet mit `JAMTEST-SF` (Kopie von M5 mit eigenem Hauptfenster): Textanzeige mit
     `Segoe Fluent Icons` und Text `A…B` zeigt für `A` und `B` Kästchen. Mit `Segoe UI` zeigt
     sie für Zeichen des privaten Bereichs Kästchen.
