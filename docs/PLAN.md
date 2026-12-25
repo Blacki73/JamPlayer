@@ -554,3 +554,25 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **N4** *(erledigt, t13-fix)* | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |
 | **N9** | **Rückmeldungen zur Prüfliste 0.14.0** (vor der Freigabe): BUG-086 (M5 Playlist abdocken), BUG-087 (Bildlaufleisten Bibliothek), BUG-088 (Schrift Skin-Editor), BUG-089 (Wiederandocken durch Ziehen), BUG-090 (Spaltenbreiten), BUG-091 (Über-Dialog friert ein), BUG-092 (Wiederholen/Zufall sofort), BUG-093 (EQ-Vorgabename), BUG-094 (JAM Dark Spektrum) |
 | **N8** *(vorbereitet t14-rel)* | Freigabe 0.14.0: Version, CHANGELOG, Prüfliste (jetzt `docs/pruefliste.md`), Lizenzlisten, audit, msrv, `make dist` mit `JAMDark-0.14.0.jamps` |
+
+## Meilenstein Testversion v0.14.3 (ab 2026-12-25, Branch testversion-0.14.3)
+Rückmeldungen nach 0.14.2: BUG-106 bis BUG-111, W-6 (Auftrag 0.14.3/N1).
+
+## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
+Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor
+von AIMP 5 (aimp.ru/blogs/?p=1054, März 2021) beschreibt (nur als Funktionsliste, eigene Umsetzung,
+eigene Bedienung; was der Editor schon kann – Strukturfilter, ungenutzte Ressourcen, Duplizieren,
+Formulare klonen, Rückgängig – bleibt). Reihenfolge, Ressourcen zuerst (passt zu BUG-111):
+1. **Ressourcen:** Verweise verfolgen (Element → Verzeichniseintrag → Ressource → Bildsatz → DPI-
+   Varianten, ungenutzte grau), Abhängigkeiten einer Ressource suchen, Ressource ersetzen (in Skripten
+   nicht möglich, Hinweis), reine Verweis-Ressourcen ausblendbar.
+2. **Inspektor/Struktur:** Reiter „Eigenschaften“/„Ereignisse“; Hervorhebungsfarben für Einträge,
+   je Skin-Projekt gespeichert; „Spezial kopieren“ mit Auswahl der Eigenschaftsgruppen; Einfügen
+   benennt bei Namenskonflikten um und richtet Bindungen auf die Kopien aus.
+3. **Textur-Editor:** Textur skalieren; Transparenz der Hintergrundfarbe; aktuelles Vorschaubild in die
+   Zwischenablage; Umwandlung PARGB → ARGB für Bilder aus fremden Programmen; alle Auflösungen einer
+   Textur gemeinsam importieren/exportieren.
+4. **Sonstiges:** Bildschirmfoto der Vorschau als PNG (mit Transparenz); Arbeitsfläche mit
+   durchscheinender Farbe und Schachbrett; Gruppen für eigene Datenquellen; eingebaute Hilfe zu allen
+   Datenquellen, Zugriffspunkten und Skriptfunktionen (aus docs/spec, eigene Texte).
+Spec-Arbeit (Spec-Team) je Punkt vor der Umsetzung; Prüfliste je Runde.
