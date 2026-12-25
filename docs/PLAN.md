@@ -534,5 +534,5 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **N1** | **BUG-078:** Anzeigename überall „JAM|Player“ (technische Namen bleiben) |
 | **N2** | **BUG-077:** JAM Dark setzt alle Farben und Startzustände selbst; ACS5-Fassung sieht in AIMP aus wie in JamPlayer (ohne Pegel) |
 | **N3** | `make dist` legt `JAMDark-<version>.jamps` zusätzlich als Einzeldatei nach `dist/` (in SHA256SUMS) |
-| **N0** | **BUG-082 Rest (Rückfrage 531):** eingebettete Bibliothek wird beim Start geladen/abgeglichen; Gruppierungswahl wirkt und führt die (übersetzte) Beschriftung nach; Escape schließt Popup-Menüs |
+| **N0** | **BUG-082 Rest (Rückfrage 531):** eingebettete Bibliothek wird beim Start geladen/abgeglichen; Gruppierungswahl wirkt und führt die (übersetzte) Beschriftung nach; Escape schließt Popup-Menüs; Reiter (Local files, Bookmarks, My Clouds, Podcasts) und Spaltenköpfe der Tabelle reagieren in M5 (Nachtrag BUG-082) |
 | **N4** | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |

@@ -909,6 +909,7 @@ Vorlage:
 - Offen: „Die Bibliothek reagiert größtenteils nicht“ ließ sich ohne den Skin nicht nachstellen; ob das nur die Fläche betraf, in die geklickt wurde (vorher leer), oder die Bibliothek allgemein, klärt Rückfrage 531.
 - Tests: winvis.rs `acs4_nested_side_playlist_detach_fills` (Muster `FramesVariant::SideNested`).
 - Befund Spec-Team (2026-12-25, Rückfrage 531): (1) eingebettete Bibliothek bleibt leer, obwohl Bibliotheksordner gesetzt sind (Messa mit eigenem Fenster zeigt die Titel); (2) Gruppierungswahl führt Beschriftung nicht nach („No grouping“ bleibt, englisch); (3) Escape schließt das Gruppierungsmenü nicht.
+- Nachtrag Projektinhaber (2026-12-25): In der M5-Bibliothek reagieren **nicht**: die Reiter „Local files“, „Bookmarks“, „My Clouds“, „Podcasts“ und die **Spaltenköpfe** der Tabelle (Sortieren, Filterknopf). Es reagieren nur: Aufklappliste „No grouping“, der Menüknopf links daneben, das Suchfeld unten links und der Knopf „+“. Vermutung Spec-Team [UNBESTÄTIGT]: Treffer-/Eingabeprüfung erreicht Elemente in diesem verschachtelten Layout nicht (z. B. verdeckt durch einen darüberliegenden, durchsichtigen Bereich, oder Reiterleiste/Tabelle gelten als nicht aktiv, solange die Bibliothek leer ist).
 - Komponente(n): Skin-Engine (Layout, `undock_hiding_site`), Player (Abdocken)
 
 ## BUG-083: Andocken: Zurückziehen dockt nicht wieder an; nach Skinwechsel nicht mehr abdockbar
