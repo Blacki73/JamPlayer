@@ -6253,3 +6253,9 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             case22_missing_char_draws_notdef mit Symbolschrift; neu: winlayout.rs
             m5_native_split_library_takes_space, text.rs fallback_per_character,
             fallback_per_character_scaled.
+
+2026-12-25  Release-Workflow repariert: `make ci` lief auf dem nackten ubuntu-22.04-Runner ohne Xvfb, weston,
+            D-Bus, Encoder (Paketliste seit Phase 1 nicht nachgezogen) und schlug fehl. Neu: Job „check“ baut
+            die Testumgebung aus dem Containerfile und führt darin `make ci` aus; Job „packages“ baut wie
+            bisher auf ubuntu-22.04 (glibc). workflow_dispatch mit Eingabe „tag“ baut eine schon vorhandene
+            Version mit der aktuellen Workflow-Datei.
