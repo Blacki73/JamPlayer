@@ -213,6 +213,8 @@ jam-skin-editor skin.acs5       # Skin-Editor (siehe unten)
   Hauptfenster loslassen (auch unter Wayland) oder das Hauptmenü nutzen. Unter Wayland Ablösen
   nur über das Menü. Lagen, Größen und der Andockzustand
   bleiben in der Sitzung.
+- **Lautstärkeregler:** Einstellungen › Wiedergabe › „Lautstärkeregler“ wählt den Verlauf: logarithmisch (Standard), linear oder gehörrichtig.
+- **Lesezeichen** zeigen ihren Typ (Datei, Podcast, Radio) und lassen sich über das Hauptmenü („Lesezeichen entfernen“) oder mit Entf im Bibliotheksreiter „Lesezeichen“ entfernen.
 - **Ohne Audiogerät** öffnet das Fenster trotzdem; die Wiedergabe läuft dann ohne Ton
   (eine Meldung auf stderr; die Meldungen der ALSA-Bibliothek nur mit `JAMPLAYER_DEBUG=1`).
 - Skriptfehler eines Skins stehen als `Skriptfehler: …` auf stderr; der Skin läuft weiter.

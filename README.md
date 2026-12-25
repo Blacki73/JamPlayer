@@ -173,6 +173,8 @@ jam-skin-editor skin.acs5       # skin editor (see below)
   are saved in the session. To dock the undocked playlist again, Ctrl+drag it by its title bar
   and drop it onto the main window (also under Wayland), or use the main menu. Under Wayland
   undocking works only via the menu.
+- **Volume control:** Settings › Playback › "Lautstärkeregler" chooses the volume curve: logarithmic (default), linear or loudness-compensated.
+- **Bookmarks** show their type (file, podcast, radio) and can be removed via the main menu ("Lesezeichen entfernen") or with Del in the library tab "Lesezeichen".
 - **Without an audio device** the window still opens; playback then runs silently.
 - **Desktop (MPRIS):** media keys, the panel's media controls and `playerctl` work; name
   `jamplayer`.
