@@ -505,7 +505,7 @@ Weitere Meldungen des Projektinhabers nach 0.11.0 (BUG-060–063, W7, W8).
 | **S13** *(erledigt)* | **BUG-070:** Kurze Geräteliste (Systemstandard, Soundserver, je Kartenausgang ein lesbarer Eintrag); „Alle ALSA-Geräte anzeigen“ bzw. `--list-devices --all` für den Rest; gespeichertes Gerät bleibt gültig | Tests mit festen Hinweis-Listen (Namen/Beschreibungen wie in BUG-070) |
 | **S6** | *(vorbereitet t12-s6, Freigabe durch den Projektinhaber)* **Freigabe 0.12.0** (dazu: Beschriftungen im eigenen Equalizer-Fenster überlappen – „Vorverst.“ abgeschnitten, „11.2k“/„16k“ ineinander; Abstände bzw. Schrift anpassen) | wie R8; Pakete auch in `/workspace/dist/` |
 
-## Meilenstein Testversion v0.13.0 „Skalierung und JAM Dark“ (geplant, Entscheidungen des Projektinhabers 2026-12-24/25)
+## Meilenstein Testversion v0.13.0 „Skalierung und JAM Dark“ (Freigabe vorbereitet t13-rel, Entscheidungen des Projektinhabers 2026-12-24/25)
 
 Anlass: Projektinhaber nutzt 4K mit 130 % Desktop-Skalierung; JamPlayer zeichnet fest mit 100 % (T1, Rückfrage 128).
 Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
@@ -525,4 +525,4 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J2** | **Baukette für mitgelieferte Skins:** `themes/<name>/` (Text-XML + SVG) → `make themes` → `.jamps` mit Bildvarianten 96/120/144/192 dpi; Werkzeug in `jam-tools`; SVG-Rasterung als Bau-Abhängigkeit (Wahl als Rückfrage) – *erledigt (t13-j, Rückfragen 518, 519)* |
 | **J3** | **Standard-Skin JAM Dark** (`theme-jamdark.md` v0.1): Formulare, Symbole, Farben, Schrift; in Paketen unter `/usr/share/jamplayer/skins`; Standard beim ersten Start – *erledigt (t13-j, Rückfragen 520–522)* |
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
-| **D6** *(Tests erledigt, t13-d; Freigabe offen)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
+| **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |

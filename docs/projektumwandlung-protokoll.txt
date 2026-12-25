@@ -6023,3 +6023,17 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-25  Merge t13-d (JAM-Dark-Nachbesserungen, Skalierung D1–D6). make ci in /workspace nach dem Merge grün.
             Sichtprüfung Spec-Team unter Xvfb mit --scale 130: JAM Dark 728×299 (Playlist 728×585), Schrift scharf;
             Messa (ACS4) 731×321. Rückfragen 525–529 beantwortet, ui-scaling.md v0.2.
+
+2026-12-25 Implementierungs-Team: D6-Freigabe 0.13.0 vorbereitet auf t13-rel. Version 0.13.0
+            (Workspace, Cargo.lock, Hilfe „Testversion 0.13“, metainfo von Player und Skin-Editor mit
+            Release vom 2026-12-25, Beispielpfad in deskint.rs). CHANGELOG 0.13.0 mit Datum, Hinweis
+            zum Update (settings ui_scale, Faktor in den Fensterlagen, JAM Dark nur beim ersten Start),
+            Schwerpunkt und Bekannte Grenzen (Rückfragen 525–529). README: Status, Paketnamen,
+            „Prüfliste 0.13.0“ (JAM Dark beim ersten Start mit Hover, Pegel, Infoblock, Playlist
+            ein/aus und abdocken; Skalierung automatisch bei 130 % und von Hand, --scale; Messa
+            abdocken und Maximieren der abgedockten Playlist; M5 abdocken; Hover in den Dialogen;
+            .jamps per Doppelklick; Skin-Editor-Vorschau mit Skalierung). Lizenzlisten neu erzeugt
+            (unverändert: resvg steckt nur in den Bauwerkzeugen jam-theme/jam-icons, nicht in Player
+            oder Editor; Noto Sans liegt als OFL-1.1-NotoSans in beiden Paketformaten, check-dist
+            prüft es). make audit ohne Funde (Hinweise „unmaintained“ ohne Behebung), make msrv grün.
+            Angepasste Tests: deskint.rs (Beispielpfad des AppImage auf 0.13.0).

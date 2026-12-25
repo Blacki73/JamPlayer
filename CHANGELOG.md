@@ -1,8 +1,13 @@
 # Änderungen
 
-## 0.13.0 – Testversion „Skalierung“ (unveröffentlicht)
+## 0.13.0 – Testversion „Skalierung“ (2026-12-25)
 
-**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0.
+**Hinweis zum Update:** Daten und Ablageorte bleiben wie in 0.12.0. Neu in `settings.json` ist
+`ui_scale` (fehlt = automatisch); in der Sitzung merken sich die Fensterlagen zusätzlich den
+Faktor. JAM Dark ist nur beim ersten Start der Standard; ein bisher gewählter Skin bleibt.
+
+Schwerpunkt: Skalierung für hochauflösende Bildschirme (D1–D6), eigener Standard-Skin JAM Dark
+und das eigene Skinformat `.jamps` (J1–J4), dazu Rückmeldungen zu 0.12.0 (D0a–D0d).
 
 ### Neu
 
@@ -67,6 +72,20 @@
   das Hauptfenster beim Abdocken seine Größe und die Bibliothek nimmt den Platz ein.
 - **Maximieren der abgedockten Playlist (D0b, BUG-072):** Minimieren und Maximieren wirken
   auf das Fenster, in dem der Knopf liegt (Rückfrage 514).
+
+### Bekannte Grenzen
+
+- Ein Faktor gilt für alle Fenster, nämlich der des Hauptfensters; bei Bildschirmen mit
+  verschiedenen Faktoren folgen die übrigen Fenster dem Hauptfenster (Rückfrage 527).
+- Textmaße (Kürzen, „…“, Lauftext) werden logisch gemessen; Bitmap-Schriften und Schatten
+  werden vergrößert statt in Gerätepixeln gezeichnet und wirken bei s ≠ 1 gröber (Rückfrage
+  526). `XDPI` einzelner Bilder ohne Bildsatz wird nicht ausgewertet (Rückfrage 525).
+- Beim Ziehen bewegen sich Fenster in Schritten von s Gerätepixeln (Rückfrage 528).
+- Skin-Editor: Die Vorschau bei einer anderen Skalierung als der des Editors ist nur zum
+  Ansehen (Rückfrage 529).
+- JAM Dark: ACS5-Export in der Referenzumgebung und Sichtprüfung beim Projektinhaber stehen aus
+  (Prüfliste).
+- Weiter gültig: die Grenzen aus 0.12.0 und älter (siehe dort).
 
 ## 0.12.0 – Testversion „Feinschliff“ (2026-12-24)
 
