@@ -10,6 +10,11 @@
 > music library. **Do not use it with your real music collection; use a copy instead.**
 > Backing up `~/.config/jamplayer` before every update is also recommended.
 
+<img src="manual/images/TerminalUI.png" alt="JAM|Player TerminalUI" width="260">
+<img src="manual/images/JAMDarkPlayer.png" alt="JAM|Player JAMDark" width="160">
+<img src="manual/images/AIMPM5Skin.png" alt="JAM|Player AIMPM5Skin" width="240">
+<img src="manual/images/AIMPPandemicSkin.png" alt="JAM|Player AIMPPandemicSkin" width="160">
+
 A skinnable audio player for Linux in pure Rust – a **clean-room reimplementation** of the
 feature set of AIMP, including support for original AIMP skins (ACS3/ACS4/ACS5), its own skin
 format `.jamps`, and its own skin/theme editor.
@@ -182,17 +187,17 @@ ACS5, ACS4 and ACS3 variant B (older formats are saved as new `.acs5`), also via
 drag and drop. Window: structure or resources on the left (F4 switches), preview in the middle,
 inspector on the right. German/English according to `LANG`. `--scale auto|PERCENT` sets the UI scale; without it the player's `ui_scale` setting applies.
 
-| Area | Keys |
-|---|---|
-| File | Ctrl+N new skin, Ctrl+O open, Ctrl+S save (ACS5), Ctrl+Shift+S save as, Ctrl+Q quit |
-| Undo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (unlimited) |
-| List | typing filters, ↑/↓, Page ↑/↓, Home/End select, ←/→ collapse/expand, Tab to the inspector |
-| Elements | Ins add, Del delete, F2 rename, Ctrl+D duplicate, Alt+arrows move, Ctrl+C/X/V copy/cut/paste (also between windows and skins), Ctrl+Shift+N new form |
-| Inspector | Enter/F2 opens the value editor, Del resets to the default |
-| Preview | click selects, drag moves, handles resize, arrows 1 px (Shift 10 px), Ctrl+click or rubber band selects several, Ctrl+G grid, menu "Anordnen" (align, distribute), Escape cancels |
-| Resources | Ctrl+I import, Ctrl+E export (Ctrl+Shift+E all), menu "Ressourcen" |
-| Texture | Enter/Ctrl+T opens, Ctrl+Plus/Minus or Ctrl+wheel zooms, Ctrl+P plays frames, Escape closes |
-| Script | Enter/Ctrl+T opens, Ctrl+F find, Ctrl+G go to error, Tab/Shift+Tab indent, Ctrl+H create handler, Escape closes |
+| Area      | Keys                                                                                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| File      | Ctrl+N new skin, Ctrl+O open, Ctrl+S save (ACS5), Ctrl+Shift+S save as, Ctrl+Q quit                                                                                               |
+| Undo      | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (unlimited)                                                                                                                                        |
+| List      | typing filters, ↑/↓, Page ↑/↓, Home/End select, ←/→ collapse/expand, Tab to the inspector                                                                                         |
+| Elements  | Ins add, Del delete, F2 rename, Ctrl+D duplicate, Alt+arrows move, Ctrl+C/X/V copy/cut/paste (also between windows and skins), Ctrl+Shift+N new form                              |
+| Inspector | Enter/F2 opens the value editor, Del resets to the default                                                                                                                        |
+| Preview   | click selects, drag moves, handles resize, arrows 1 px (Shift 10 px), Ctrl+click or rubber band selects several, Ctrl+G grid, menu "Anordnen" (align, distribute), Escape cancels |
+| Resources | Ctrl+I import, Ctrl+E export (Ctrl+Shift+E all), menu "Ressourcen"                                                                                                                |
+| Texture   | Enter/Ctrl+T opens, Ctrl+Plus/Minus or Ctrl+wheel zooms, Ctrl+P plays frames, Escape closes                                                                                       |
+| Script    | Enter/Ctrl+T opens, Ctrl+F find, Ctrl+G go to error, Tab/Shift+Tab indent, Ctrl+H create handler, Escape closes                                                                   |
 
 ## Known limitations
 
@@ -213,15 +218,15 @@ inspector on the right. German/English according to `LANG`. `--scale auto|PERCEN
 Spec team checklist (image comparison with the original in the reference environment; share of
 differing pixels). The skins belong to their authors and are not included.
 
-| State | Skin | Difference |
-|---|---|---|
-| stopped with playlist | Pandemic | 0.17 % |
-| | Bliss 4K | 1.6 % |
-| | Fantasy | 1.2 % |
-| | WMP8 | 4.4 % |
-| idle image | Obsidian AIO, EuphoriaLux, WMP8, WMP12BetaX | 0 % |
-| | GPM, WMP11, Pandemic | < 0.01 % |
-| | Fantasy, WMP11Beta | < 0.04 % |
-| | WMP9 | 0.12 % |
-| | Bliss | 0.25 % |
-| | M5 | 0.55 % |
+| State                 | Skin                                        | Difference |
+| --------------------- | ------------------------------------------- | ---------- |
+| stopped with playlist | Pandemic                                    | 0.17 %     |
+|                       | Bliss 4K                                    | 1.6 %      |
+|                       | Fantasy                                     | 1.2 %      |
+|                       | WMP8                                        | 4.4 %      |
+| idle image            | Obsidian AIO, EuphoriaLux, WMP8, WMP12BetaX | 0 %        |
+|                       | GPM, WMP11, Pandemic                        | < 0.01 %   |
+|                       | Fantasy, WMP11Beta                          | < 0.04 %   |
+|                       | WMP9                                        | 0.12 %     |
+|                       | Bliss                                       | 0.25 %     |
+|                       | M5                                          | 0.55 %     |
