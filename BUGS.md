@@ -1030,6 +1030,8 @@ Vorlage:
 - Ohne nachgestellte Ursache kein Eingriff; Rückfrage 535 bittet um Weg, Sitzungsart, Skin, CPU-Last und stderr.
 - Tests (Regression): gui.rs `about_dialog_stays_responsive` (JAM Dark, 130 %, beide Wege), wayland.rs `wayland_about_stays_responsive` (Testzugang `JAMPLAYER_TEST_COMMAND=about` bzw. `settings.about`).
 
+
+**Nachtrag 2026-12-25 (Projektinhaber):** Hauptmenü › „Über“, Wayland, alle Skins; kein völliges Einfrieren, sondern Player und Dialog reagieren träge, CPU des Prozesses 2,9 % → 8–9 %. stderr nur der Hinweistext. Verdacht [UNBESTÄTIGT]: Meldungsfenster unter Wayland wird dauernd neu gezeichnet oder blockiert die Ereignisschleife (z. B. Frame-Callback/Configure-Schleife, Größenaushandlung des höheren „Über“-Fensters). Auftrag N11.
 ## BUG-092 – Wiederholen und Zufall wirken erst beim nächsten Titel
 - Status: behoben auf t14-n9 (2026-12-25, N9) – gemeldet Projektinhaber, 2026-12-25
 - Befund: Nach Klick auf Wiederholen/Zufall ändert sich das Verhalten (bzw. die Anzeige) erst, wenn der nächste Titel beginnt.
