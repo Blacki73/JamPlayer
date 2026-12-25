@@ -242,7 +242,21 @@ impl FormWindow {
             |r| (r.w.max(1) as u32, r.h.max(1) as u32),
         );
         let size = clamp_to(f, size);
+        // Antwort 183: an derselben Stelle. BUG-095 (N3): Übernimmt ein Nachbar den Platz und
+        // behält das Hauptfenster seine Größe, läge das Fenster dort über dem Hauptfenster und
+        // verdeckte den Nachbarn (M5: schwarze Fläche ohne Compositor) – über das Menü
+        // abgedockt öffnet es deshalb außen an der Andockseite, mit Abstand (kein sofortiges
+        // Einrasten). Beim Ablöse-Ziehen folgt es der Maus wie bisher (Rückfrage 540).
+        let beside = !drag && (keep_size || fold == Some((0, 0)));
+        let gap = 2 * jam_render::dock::SNAP;
+        let ins = self.insets;
+        let (mw, mh) = (self.size.0 as i32, self.size.1 as i32);
         let pos = match (main_pos, rect) {
+            (Some(p), Some(r)) if beside => Some(match side {
+                DockSide::Right => (p.0 + mw - ins.right + gap, p.1 + r.y),
+                DockSide::Left => (p.0 + ins.left - size.0 as i32 - gap, p.1 + r.y),
+                DockSide::Bottom => (p.0 + r.x, p.1 + mh - ins.bottom + gap),
+            }),
             (Some(p), Some(r)) => Some((p.0 + r.x, p.1 + r.y)),
             _ => None,
         };
@@ -1063,6 +1077,89 @@ mod tests {
                 "{v:?}: Aufteilung wie vor dem Abdocken"
             );
         }
+    }
+
+    /// BUG-095 (N3, echtes M5): Nach dem Abdocken ist die Fläche, die `ml` jetzt einnimmt, auch
+    /// rechts der alten Grenze des Dock-Bereichs gemalt (vorher: Layout richtig, gezeichnet
+    /// nur bis zur alten rechten Kante, rechts davon durchsichtig). Ebenso nach dem
+    /// Wiederandocken und nach einem Neustart mit abgedockter Playlist.
+    #[test]
+    fn m5_native_library_painted_beyond_old_edge() {
+        let data = testskin::acs5_m5_variant(testskin::M5Variant::Float);
+        let (skin, _) = load_skin(&data).unwrap();
+        let open = |layout: &WindowLayout| {
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.moved((100, 100));
+            w.restore_layout(layout);
+            w.extra_windows(&ENV);
+            w
+        };
+        let alpha = |w: &mut FormWindow, size: (u32, u32), x: i32, y: i32| {
+            let s = WindowContent::render(w, size).unwrap();
+            s.pixel(x, y).map_or(0, |p| p[3])
+        };
+        let mut w = open(&WindowLayout::default());
+        let size = w.initial_size();
+        w.frame(size);
+        let ml = w.form.docked_form_rect("ml").unwrap();
+        let pl = w.form.docked_form_rect("playlistframe").unwrap();
+        let site = w.form.find("MLSite").unwrap().rect;
+        let y = site.y + site.h / 2;
+        assert_eq!(
+            alpha(&mut w, size, site.x + site.w / 2, y),
+            255,
+            "ml gemalt: {ml:?}"
+        );
+        // Punkt rechts der alten Grenze, innerhalb des SplitView (vorher Playlist)
+        let x = (site.right() + pl.right()) / 2;
+        w.run_menu_command("pl.detach");
+        assert_eq!(
+            alpha(&mut w, size, x, y),
+            255,
+            "nach Abdocken bei ({x}, {y}) gemalt: Grenze alt {site:?}, ml jetzt {:?}",
+            w.form.docked_form_rect("ml")
+        );
+        // abgelöstes Fenster: Lage und Bild (Diagnose BUG-095 N3)
+        let spec = w
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == PL_KEY)
+            .expect("Playlist-Fenster");
+        let pls = w.render_extra(PL_KEY, spec.size).unwrap();
+        let (pw, ph) = (pls.width() as i32, pls.height() as i32);
+        let opaque = (0..ph)
+            .flat_map(|yy| (0..pw).map(move |xx| (xx, yy)))
+            .filter(|&(xx, yy)| pls.pixel(xx, yy).is_some_and(|p| p[3] > 0))
+            .count();
+        eprintln!(
+            "Playlist-Fenster: Lage {:?}, Größe {:?}, Hauptfenster bei (100, 100) {size:?}, \
+             gemalt {opaque} von {}",
+            spec.pos,
+            spec.size,
+            pw * ph
+        );
+        assert!(
+            opaque * 2 > (pw * ph) as usize,
+            "Playlist-Fenster kaum gemalt"
+        );
+        // N3: Das Fenster liegt nicht über dem Hauptfenster (sonst verdeckt es die Fläche, die
+        // `ml` übernommen hat; in M5 malt das abgelöste Formular dort kaum etwas: schwarz)
+        let (px, py) = spec.pos.expect("Lage");
+        let main_r = jam_render::Rect::new(100, 100, size.0 as i32, size.1 as i32);
+        let pl_r = jam_render::Rect::new(px, py, spec.size.0 as i32, spec.size.1 as i32);
+        assert!(
+            main_r.intersect(&pl_r).is_empty(),
+            "Playlist-Fenster {pl_r:?} über dem Hauptfenster {main_r:?}"
+        );
+        // Neustart mit abgedockter Playlist
+        let layout = w.window_layout();
+        let mut w2 = open(&layout);
+        assert!(w2.playlist_detached());
+        assert_eq!(alpha(&mut w2, size, x, y), 255, "nach Neustart gemalt");
+        // Wiederandocken: Playlist wieder an ihrer Stelle, gemalt
+        w.run_menu_command("pl.dock");
+        assert_eq!(w.form.docked_form_rect("playlistframe"), Some(pl));
+        assert_eq!(alpha(&mut w, size, site.x + site.w / 2, y), 255);
     }
 
     /// N10 (Antwort 536): ACS5 ohne `CompatibilityMode` 4 – Andocken stellt die vom Nutzer

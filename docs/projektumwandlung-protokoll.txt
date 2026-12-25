@@ -6259,3 +6259,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             die Testumgebung aus dem Containerfile und führt darin `make ci` aus; Job „packages“ baut wie
             bisher auf ubuntu-22.04 (glibc). workflow_dispatch mit Eingabe „tag“ baut eine schon vorhandene
             Version mit der aktuellen Workflow-Datei.
+
+2026-12-25 Implementierungs-Team: 0.14.1/N3 auf t141-n3 (BUG-095, Befund mit echtem M5:
+            Layout richtig, sichtbar nur bis zur alten Kante von LayoutDockSite1, rechts
+            schwarz). Pixeltest des Hauptfenster-Bilds mit nachgebautem M5 (Float, nativ)
+            war grün: Engine und Fensterschicht beschneiden nicht. Ursache: Das über das
+            Menü abgedockte Playlist-Fenster öffnet an der alten Stelle (Antwort 183) und
+            liegt seit N2 (Hauptfenster behält die Größe) über ml; ohne Compositor schwarz.
+            Lösung: Übernimmt ein Nachbar den Platz, öffnet es außen an der Andockseite mit
+            16 px Abstand (Rückfrage 540, Bestätigung am echten Skin erbeten). Wiederandocken
+            und Neustart geprüft.
+            Angepasste Tests: keine; neu: winlayout.rs m5_native_library_painted_beyond_old_edge,
+            gui.rs m5_detached_playlist_beside_main_window.
