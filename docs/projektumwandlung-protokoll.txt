@@ -6419,3 +6419,5 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Bereichswert in Ortszeit); neu: pins_h5c.rs custom_context_menu_items, themectl.rs
             theme_menu_from_button_context, theme_b112.rs filter_box_colors_follow_theme,
             filterwin.rs skin_filter_box_colors.
+
+2026-12-26 Spec-Team: Prüfliste 0.14.3 (2. Runde) – BUG-113 (Filter als Aufklappfeld am Spaltenkopf), BUG-114 (Farbschema-Menü M5 weiß auf weiß). skin-library.md v0.4 (§3c Darstellung, §3d Menüstil, Trennlinie/Häkchen).

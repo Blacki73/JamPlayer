@@ -1265,3 +1265,8 @@ Vorlage:
 - Leistung: 10 000 Titel, Vorschläge und Neuzeichnen je Taste im Debug-Build unter 150 ms (Messung im Test).
 - Ortszeit (Antwort 549, t143-n4): Spalte „Zuletzt gespielt“ und ihr Bereichsfilter rechnen in Ortszeit (Sommerzeit je Zeitpunkt, `mlwin::date_text`/`local_offset`, `filterwin::today`); gespeichert bleibt UTC. Test: `mlwin.rs` `texts` (angepasst: `date_text_at` mit festem Abstand, Bereichswert über Mitternacht).
 - Tests: `filterwin.rs` (`text_filter_completion_and_entries`, `at_most_ten_suggestions`, `completion_fast_with_10000_titles`, `year_range`, `date_range_with_calendar`), `mlwin.rs` `text_and_range_filters`, `text_filter_fluid_with_10000_titles` (neu), `column_headers_sort_and_filter` und `column_headers_embedded` (angepasst: Auswahlliste an „Genre“ statt „#“, Spalten schmal gezogen), `lists_v03.rs` `case15_mltable` und `case16_mltable_borders_empty` (angepasst: kein Filterknopf bei „#“, Lage am Knopf von „Title“ geprüft), `mlwin.rs` `rows_show_cells` (angepasst: Genre „G1“ der Testbibliothek).
+
+## Rückmeldungen Prüfliste 0.14.3, zweite Runde
+
+- **BUG-113 – Bibliotheksfilter als Dialogfenster:** Die neuen Filter (W-7) öffnen ein eigenes Fenster, das offen bleibt, wenn man ins Fenster dahinter klickt. Gewünscht: Aufklappfeld direkt am Spaltenkopf wie vorher, schließt bei erneutem Klick auf den Filterknopf oder Klick woanders. Spec: skin-library.md §3c v0.4.
+- **BUG-114 – Farbschema-Menü M5 unlesbar:** Rechtsklick auf das Paletten-Symbol zeigt 5 Einträge, weiße Schrift auf weißem Grund. Ursache vermutlich: Menüstil des Skins (`<menu>`, `ColorID` der Schrift) nicht verwendet oder nach dem Farbschema nicht neu aufgelöst [UNBESTÄTIGT]; Trennlinie (`-`) und Häkchen-Eintrag prüfen. Spec: skin-library.md §3d.

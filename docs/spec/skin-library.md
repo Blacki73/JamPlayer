@@ -4,7 +4,7 @@
 für Schritt W2 der Testversion 0.5 (`docs/PLAN.md`). Die Listen-Elemente selbst (`MLTable`,
 `MLGroupingTree`, `TabControl`, `SearchEdit`) beschreibt `skin-list-controls.md`.
 
-**Stand:** 2026-12-25 · Spec-Team · Version 0.3 (Entwurf; v0.3: §3c Filter je Spaltenart (Wunsch Projektinhaber); v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
+**Stand:** 2026-12-25 · Spec-Team · Version 0.4 (Entwurf; v0.4: §3c Filter als Aufklappfeld am Spaltenkopf, §3d Menüstil; v0.3: §3c Filter je Spaltenart (Wunsch Projektinhaber); v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
 
 ## Quellen
 - Skin-Dateien als Daten: Formular `MusicLibraryFrame` von Pandemic (Elemente, Bindungen).
@@ -101,6 +101,14 @@ passt nicht zu jeder Spalte. Der Filter richtet sich nach der Art der Spalte:
 4. **Kein Filter** – #, Dateiname, Pfad, Dauer, Größe, Bitrate, Abtastrate, Spielzähler [Vorschlag;
    der Projektinhaber kann Spalten umstellen]. Der Filterknopf entfällt dort.
 Aktiver Filter: Symbol in Akzentfarbe, Zähler folgt (wie §3a). Zustand je Ansicht in der Sitzung.
+**Darstellung (v0.4, Projektinhaber 2026-12-26):** Alle Filter erscheinen wie bisher als
+**Aufklappfeld direkt unter dem Spaltenkopf** (kein eigenes Dialogfenster): links am Kopf
+ausgerichtet, ohne Fensterrahmen/Titel, über der Tabelle. Es schließt sich bei erneutem Klick auf
+den Filterknopf, bei Klick irgendwo außerhalb (auch in dieselbe Tabelle oder ein anderes Fenster),
+bei Esc und beim Verschieben/Verkleinern des Fensters. Schließen ohne OK verwirft die Änderung
+[Vorschlag; bisheriges Verhalten der Auswahlliste beibehalten, falls es anders war]. Eingabe-
+zeile, Vorschlagsliste und Kalender liegen innerhalb des Aufklappfelds; die Vorschlagsliste ist
+Teil davon (kein zweites schwebendes Fenster), der Kalender klappt im Feld auf.
 
 ## 3d. Farbschemata des Skins (Hell/Dunkel, beobachtet in Skin-Daten M5 und Messa, 2026-12-25)
 - Skins können ein Farbschema umschalten: Ein Skript (`ThemeSwitcher`, Messa) ruft für eine Liste
@@ -127,6 +135,19 @@ Aktiver Filter: Symbol in Akzentfarbe, Zähler folgt (wie §3a). Zustand je Ansi
   `Action` (Klick schreibt den Ausdruckswert in den Quell-Pin) und `State` (gewählt, solange wahr).
   Messa bindet das Menü nirgends (nur Auto); M5 an Button10 (Hauptfenster) und in der Playlist,
   zusätzlich Knöpfe im Einstellungsfeld `opt`.
+- **Menüstil (Skin-Daten M5, 2026-12-26):** Ein `CustomContextMenu` wird mit dem Menüstil des Skins
+  gezeichnet wie das Hauptmenü (Abschnitt `<menu>` im Schema: `Texture`, `TextureGutter`,
+  `ColorItem`, `ColorItemSelected`, `Font`/`FontSelected`/`FontDisabled`, `Borders`,
+  `ColorBorder1/2`, `CornerRadius`, `TextureSeparator`, `Glyphs`). Die Schriften tragen in M5
+  `ID` **und** `ColorID` (`Skin.Color.ContextMenu`): `ColorID` bestimmt die Farbe und hat Vorrang
+  vor der Farbe der Schrift aus `ID`. Diese Einträge (`Skin.Color.ContextMenu`, `….Menu.Item`,
+  `….Menu.ItemSelected`, `….Skinopt.Opacity`, Texturen `Skin.TextureEx.CmTexture…` per `link`)
+  schaltet das Farbschema um; der Menüstil muss bei jedem Öffnen aus dem aktuellen Verzeichnis
+  aufgelöst werden. M5: hell = Schrift `FF323232` auf hellem Grund, dunkel = `FFEBEBEB` auf dunklem.
+- **Einträge (M5):** `Caption` = `-` ist eine **Trennlinie**. Ein Eintrag ohne `RadioItem` mit
+  `State`-Bindung ohne Ausdruck ist ein **Häkchen-Eintrag** (angehakt bei Wert ≠ 0); `Action`
+  mit Ausdruck `(value + 1) mod 2` schaltet um (`value` = aktueller Quellwert). M5 hat 5 Einträge:
+  „Use app settings“, „Light“, „Dark“, Trennlinie, „Show more button“ (Zähler `SMB`).
 - Hervorhebung beim Überfahren (Skin-Daten und Beobachtung in der Referenz, 2026-12-26): In M5 und
   Messa steht `Skin.Color.Item.Hovered` (orange) **nur** in `MLTable` › `StyleFilterBox` ›
   `StyleTreeList…` – der Liste im Spaltenfilter. Tabelle (`StyleContent`) und Baum haben
