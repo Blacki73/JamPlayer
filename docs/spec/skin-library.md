@@ -122,7 +122,18 @@ Aktiver Filter: Symbol in Akzentfarbe, Zähler folgt (wie §3a). Zustand je Ansi
   App-Einstellung „dunkel“]. `ThemeController.Position` wird wie andere `Module`-Zähler je Skin
   gespeichert. Nach `EndUpdateResources` werden alle abhängigen Farben neu aufgelöst und neu
   gezeichnet (Listen, Bibliothek, Playlist).
-- Hervorhebung beim Überfahren: Einige Listen von M5/Messa verwenden `Skin.Color.Item.Hovered`
+- Bedienung (Antwort 548): Das Menü ist das Kontextmenü eines Knopfs (Bindung `ContextMenu`);
+  Einträge `<items><item>` mit `Caption`, `RadioItem`, `RadioGroupIndex`, `Glyph`, Bindungen
+  `Action` (Klick schreibt den Ausdruckswert in den Quell-Pin) und `State` (gewählt, solange wahr).
+  Messa bindet das Menü nirgends (nur Auto); M5 an Button10 (Hauptfenster) und in der Playlist,
+  zusätzlich Knöpfe im Einstellungsfeld `opt`.
+- Hervorhebung beim Überfahren (Skin-Daten und Beobachtung in der Referenz, 2026-12-26): In M5 und
+  Messa steht `Skin.Color.Item.Hovered` (orange) **nur** in `MLTable` › `StyleFilterBox` ›
+  `StyleTreeList…` – der Liste im Spaltenfilter. Tabelle (`StyleContent`) und Baum haben
+  `Skin.Color.None`; die Referenz zeigt dort beim Überfahren keine Hervorhebung. JamPlayer
+  verwendet die `StyleFilterBox`-Farben (Hintergrund, Zeilen, Hover, Auswahl, Schrift) für die
+  Listen des Filterdialogs (§3c).
+- Bisheriger Satz: Einige Listen von M5/Messa verwenden `Skin.Color.Item.Hovered`
   (Messa hell: ARGB `FFEDA559`) und `Skin.Color.Item.Hovered.Text` (→ `Skin.Color.Item.FocusedText`),
   andere `Skin.Color.None`; es gilt die Regel aus Antwort 545 je Liste.
 

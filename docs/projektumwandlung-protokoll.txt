@@ -6396,3 +6396,5 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             theme_b112.rs (vier Tests), appearance_portal.rs (zwei), appearance.rs (zwei),
             themectl.rs theme_position_saved_per_skin, filterwin.rs (fünf), mlwin.rs
             text_and_range_filters und text_filter_fluid_with_10000_titles.
+
+2026-12-26 Spec-Team: t143-n3 übernommen (Farbschemata, Album-Überschriften, Filter je Spaltenart). Rückfragen 548 (CustomContextMenu: Aufbau, Action/State, Kontextmenü eines Knopfs) und 549 (Ortszeit) beantwortet. Referenz mit Messa geprüft: Hover-Farbe nur im Spaltenfilter (StyleFilterBox), Tabelle/Baum ohne Hervorhebung. skin-library.md §3d ergänzt.
