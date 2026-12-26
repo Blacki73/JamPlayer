@@ -304,3 +304,31 @@ danach zurückgesetzt (`EQ1`, `EQa`–`EQe`, `BAL-50`, `BAL0.5`, nur lokal).
    `Position` → `Visibility`, `Expression="Value = 1"` → unsichtbar. Commutator mit `Value1`=1,
    `Value2`=0 und `Value1 or Value2` → 1. Concatenator `%TextValue1 / %TextValue2` mit Texten „a“
    und „b“ → „a / b“. Delayer mit `Value1`=1 → 1.
+
+## Eigene Formulare des Skins als Fenster (v0.7, beobachtet in der Referenz mit M5, 2026-12-26)
+Quelle: Skin-Daten M5 (`Schema.xml` `<forms>`, `opt.xml`, Bindungen im Hauptfenster), Referenz-
+fotos `spec-ref/shots/m5-a.png` … `m5-d.png` (nur Spec-Team).
+- Ein Formular aus `<forms>` mit `master` und eigener Layoutdatei, das kein Dock-Bereich zeigt (M5:
+  `opt` „Skin Settings“, `EQ1`, `Lyrics`, `LyricsTRY`, `info`, `VisualizationFrame`, `QFI`,
+  `DropWheel`), ist ein **eigenes Fenster des Skins**.
+- `<Formular>.Visible` als `Action` eines Knopfs **schaltet das Fenster um** (zeigen ↔
+  verbergen). Lesen: `<Formular>.Visible` = 1, solange das Fenster sichtbar ist (ersetzt für solche
+  Formulare die bisherige Festlegung „0 für eigene Formulare“, §Pins). `<Formular>.Active` = 1,
+  solange es sichtbar ist [UNBESTÄTIGT: ob nur bei Fokus]; M5 blendet damit Knöpfe um.
+- Beobachtet (M5 `opt`): Fenster 314×526 ohne Systemrahmen, Titel „SKIN SETTINGS“
+  (`DisplayName` `@Lng:44;`) aus dem eigenen Layout, eigener Schließen-Knopf; **mittig über dem
+  Master-Fenster** geöffnet (Mitte = Mitte von `AIMPMainForm`), über ihm liegend. Schließen-Knopf
+  verbirgt es, erneuter Klick auf den Paletten-Knopf zeigt es an derselben Stelle.
+- `InitialVisible` (Formular-Eigenschaft): sichtbar beim Start, wenn nicht `False` [UNBESTÄTIGT:
+  Vorgabe; in der Referenz war `opt` beim Start sichtbar, möglicherweise aus gespeichertem Zustand].
+  JamPlayer: Vorgabe beim ersten Start verborgen, danach Sichtbarkeit und Lage je Skin speichern
+  [Vorschlag].
+- `RegisterInMenu` = False: kein Eintrag im Hauptmenü/Fenstermenü; True: Eintrag mit `DisplayName`.
+- Weitere Formular-Eigenschaften: `MagnetRectOffsets` (Andocken an Fensterkanten),
+  `SizingHitTestAreaWidth`, `BorderWidth`, `CaptionAreaHeight` (Ziehbereich oben), wie bei den
+  bekannten Fenstern; `AllowResizeByWidth/Height` aus dem Layout.
+- Das Fenster teilt Provider, Verzeichnis und Farbschema mit den übrigen Fenstern des Skins
+  (BUG-112), Skripte darin (`FindObject` auf andere Formulare) wirken fensterübergreifend.
+- Kontextmenü am Paletten-Knopf in der Referenz (m5-d): hell, dunkle Schrift, runde Ecken,
+  Radiopunkt bei „Use app settings“, Trennlinie vor „Show more button“ (BUG-114).
+
